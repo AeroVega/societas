@@ -9,3 +9,5 @@
 config.log
 # Godot
 game/.godot/
+*.o
+*.a
