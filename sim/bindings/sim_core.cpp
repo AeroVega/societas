@@ -1,4 +1,5 @@
 #include "sim_core.h"
+#include "societas/greeting.h"
 #include <godot_cpp/core/class_db.hpp>
 
 using namespace godot;
@@ -8,5 +9,5 @@ void SimCore::_bind_methods() {
 }
 
 String SimCore::hello() const {
-    return "Hello from the Societas C++ simulation core";
+    return String::utf8(societas::greeting().c_str());
 }

@@ -11,3 +11,7 @@ config.log
 game/.godot/
 *.o
 *.a
+
+# SCons / native test output
+build/
+game/bin/
