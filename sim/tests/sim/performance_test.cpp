@@ -3,7 +3,7 @@
 #include <chrono>
 
 #include "doctest/doctest.h"
-#include "societas/sim/simulation.h"
+#include "societas/sim/sim_runner.h"
 
 using namespace societas;
 
@@ -50,4 +50,30 @@ TEST_CASE("layer timings on the default planet") {
     b = Clock::now();
     MESSAGE("brush stroke " << ms(a, mid) << " ms, terrain-derived update " << ms(mid, b) << " ms");
     CHECK(out.temperature_c.size() == 655362u);
+}
+
+// Level 9 (2.6 million display cells, climate at level 7). Not run by default:
+//   build/sim_tests -tc="level 9 timings" --no-skip
+TEST_CASE("level 9 timings" * doctest::skip(true)) {
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.grid_level = 9;
+    Simulation sim;
+    std::string error;
+    auto t0 = Clock::now();
+    REQUIRE(sim.create(cfg, error));
+    auto t1 = Clock::now();
+    MESSAGE("level 9 create: " << ms(t0, t1) << " ms, climate level " << sim.climate_level());
+    sim.apply(Command::set_speed(3));
+    double total = 0;
+    for (int i = 0; i < 10; ++i) {
+        auto a = Clock::now();
+        sim.step();
+        total += ms(a, Clock::now());
+    }
+    MESSAGE("level 9 tick: " << total / 10 << " ms");
+    auto a = Clock::now();
+    auto snap = build_snapshot(sim, 1, 4);
+    MESSAGE("level 9 snapshot (downscale + textures, 4 threads): " << ms(a, Clock::now()) << " ms");
+    CHECK(snap->elevation.size() == 2621442u);
 }
