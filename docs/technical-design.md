@@ -180,7 +180,11 @@ This keeps to the core pillar: the player shapes the planet and the sun's positi
 - The atmosphere is its own layer with its own state. The greenhouse effect is computed from that state and feeds the climate layer.
 - **Three gases: Decided.** Carbon dioxide, oxygen and nitrogen. Methane is deferred and may be added later.
 - **State is a partial pressure per gas, in bar.** Total pressure is their sum. Earth today is about 0.78 bar nitrogen, 0.21 bar oxygen and 0.0004 bar carbon dioxide. Partial pressures let each gas have its own sources and sinks, such as volcanoes adding carbon dioxide, weathering and life removing it, and photosynthesis adding oxygen. Nitrogen is largely inert and cycles slowly.
-- **Oxygen starts near zero** on a barren planet, since free oxygen needs photosynthesis.
+- **Oxygen starts at zero** on a barren planet, since free oxygen needs photosynthesis.
+- **Starting pressure follows planet radius: Decided.** Total starting pressure rises linearly with radius, from 0.6 bar at the smallest planet (Mars-sized, 3,389.5 km) to 1.6 bar at the largest (2.5 times Earth, 15,927.5 km). An Earth-sized planet therefore starts at about 0.84 bar. This is one function in the core, so changing the curve later is a one-line edit.
+- **Starting composition is fixed, not a player dial: Decided.** The ratio is chosen to give life the best chance of forming. **Proposed starting values:** 97% nitrogen and 3% carbon dioxide by pressure, so about 0.81 bar of nitrogen and 0.025 bar of carbon dioxide on an Earth-sized planet. Nitrogen is the buffer gas that gives the atmosphere body, and carbon dioxide supplies carbon and warmth. 0.025 bar is about 60 times today's level and sits inside the commonly cited range for the early Earth, though estimates vary widely.
+- **The composition is tuned against the climate, not just argued.** The test is that an Earth-sized planet at the default orbit (3.8) ends up with liquid water over most of its surface. If the climate model says otherwise, adjust the ratio and record the change here.
+- **A consequence:** the ratio is the same at every orbit, so orbits near the cold edge of the zone start colder. That fits the player-chosen difficulty in 3.8.
 - **Water vapour is not a global gas.** It is the strongest greenhouse gas, but it depends on local temperature and ocean cover, so the climate layer computes it per cell as humidity.
 - **The gas list is data, not code.** Adding methane later means adding an entry with its sources, sinks and greenhouse strength, not changing the layer's structure.
 - **A feedback loop, handled with a lag.** Climate depends on the atmosphere, and life and geology depend on the climate and then change the atmosphere. The atmosphere layer reads the previous step's results from those layers, so there is no circular dependency within a step.
@@ -194,7 +198,7 @@ This keeps to the core pillar: the player shapes the planet and the sun's positi
 
 **Proposed:**
 
-- **A luminosity knob, not a stellar model.** The star's brightness in solar units is `L = D²`, which puts the zone at distance *D*. Star type, colour, spectrum, size and lifetime are not modelled, and the star's brightness does not change over time for now. A star as bright as 91 Suns (the Saturn end) is not a realistic long-lived star, and the game does not pretend otherwise.
+- **A luminosity knob, not a stellar model.** The star's brightness in solar units is `L = D²`, which puts the zone at distance *D*. Star type, colour, spectrum, size and lifetime are not modelled, and the star's brightness never changes over time (**Decided**). Real stars brighten over billions of years, which would eventually make any planet uninhabitable and put a cap on how long a society could be played. The game distorts the fact on purpose. A star as bright as 91 Suns (the Saturn end) is not a realistic long-lived star, and the game does not pretend otherwise.
 - **Star mass stays at one Sun.** Orbital mechanics then use Kepler's third law with a fixed mass: the year is `a^1.5` Earth years, with the semi-major axis *a* in AU. A planet at Mercury's distance gets Mercury's 88-day year, and one at Saturn's gets Saturn's 29.5-year year.
 - **Zone edges by sunlight.** The habitable zone is the range of semi-major axes where the planet receives between about 1.107 and 0.356 times Earth's sunlight, taken from published estimates for the inner and outer edges of the zone around a Sun-like star. Sunlight is `(D/a)²`, so the zone runs from about 0.95 *D* to 1.68 *D*. These are limits on the control, not climate results: the climate model decides what temperature a given orbit produces.
 - **Eccentricity raises average sunlight.** The orbit-averaged sunlight is `1/(a² √(1−e²))`, about 6% higher at *e* = 1/3 than on a circular orbit of the same *a*. This is a test case for the orbit code.
@@ -264,12 +268,14 @@ The first playable slice (see [ROADMAP.md](../ROADMAP.md), milestone 1) is done 
 
 ## 8. Open questions
 
+**Needed in milestone 1:** the rendering approach (5.1) and the seeded generation algorithm (2.6). The vertical-slice sprint settles both and records the choice in this document.
+
+**Deferred to much later development, by decision:** everything else below.
+
 - [ ] Whether level 9 is affordable, which depends on measurement (2.2). It decides whether super-Earths get finer cells, and is not urgent while Earth-sized is the tuned size.
 - [ ] Local detail beyond the global grid for city-scale zoom (2.4).
 - [ ] Rendering approach for the globe (5.1).
 - [ ] Algorithm for seeded terrain generation: noise-based, plate-based, or noise first and plates once tectonics exists (2.6).
 - [ ] The final list of first templates (2.6).
-- [ ] Whether the star's brightness should change over the game's billions of years, as real stars do (3.8). It would make the early planet colder and later ones warmer.
-- [ ] How much of each gas a new planet starts with, and how that depends on planet size, sun distance and the geology stand-in (3.7).
 - [ ] Terrain editing: undo and redo in the sandbox, and whether gravity limits maximum relief (3.5).
 - [ ] HDR and 10-bit output: whether Godot 4.7 supports it on the renderer we use, and whether it is worth the work (a presentation item, milestone 8).
