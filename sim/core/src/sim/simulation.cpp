@@ -10,6 +10,19 @@
 
 namespace societas {
 
+PlanetParams merge_params(const PlanetParams &dst, const PlanetParams &src, uint32_t mask) {
+    PlanetParams p = dst;
+    if (mask & kParamRadius) p.radius_km = src.radius_km;
+    if (mask & kParamZoneDistance) p.zone_distance_au = src.zone_distance_au;
+    if (mask & kParamOrbitRatio) p.orbit_ratio = src.orbit_ratio;
+    if (mask & kParamEccentricity) p.eccentricity = src.eccentricity;
+    if (mask & kParamTilt) p.axial_tilt_deg = src.axial_tilt_deg;
+    if (mask & kParamDayLength) p.day_length_hours = src.day_length_hours;
+    if (mask & kParamTidallyLocked) p.tidally_locked = src.tidally_locked;
+    if (mask & kParamOceanLevel) p.ocean_level_m = src.ocean_level_m;
+    return p;
+}
+
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -49,6 +62,7 @@ void write_command(ByteWriter &w, const RecordedCommand &rc) {
     w.put(rc.tick);
     w.put(static_cast<int32_t>(c.type));
     write_params(w, c.params);
+    w.put(c.param_mask);
     w.put(static_cast<int32_t>(c.brush.kind));
     w.put(c.brush.center.x);
     w.put(c.brush.center.y);
@@ -66,6 +80,7 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     r.get(rc.tick);
     r.get(type);
     read_params(r, c.params);
+    r.get(c.param_mask);
     r.get(kind);
     r.get(c.brush.center.x);
     r.get(c.brush.center.y);
@@ -181,7 +196,7 @@ void Simulation::apply(const Command &command) {
     switch (command.type) {
         case CommandType::SetParams: {
             const PlanetParams old = params_;
-            params_ = command.params.clamped();
+            params_ = merge_params(params_, command.params, command.param_mask).clamped();
             on_params_changed(old);
             break;
         }

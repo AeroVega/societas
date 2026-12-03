@@ -52,6 +52,24 @@ func _initialize() -> void:
 	sim.fetch_snapshot()
 	_check(sim.get_state().get("message", "x") == "", "save loads back")
 	_check(SimCore.speed_names().size() == 6, "speed names")
+	# A template planet, read the way the game reads it.
+	var png := FileAccess.get_file_as_bytes("res://assets/templates/archipelago.png")
+	_check(png.size() > 1000, "template file readable (Git LFS pulled)")
+	sim.new_planet({"seed": 1, "start_mode": "template", "template_name": "archipelago",
+		"template_bytes": png, "grid_level": 5, "climate_level": 4})
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var t_state: Dictionary = sim.get_state()
+	_check(t_state.get("message", "x") == "" and t_state.get("start_mode", "") == "template", "template planet created")
+	var ocean_share: float = t_state.get("climate", {}).get("ocean_share", 0.0)
+	_check(ocean_share > 0.75 and ocean_share < 0.95, "archipelago is mostly ocean")
+	# Partial parameter updates do not undo each other.
+	sim.set_params({"eccentricity": 0.2})
+	sim.set_params({"axial_tilt_deg": 50.0})
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var p: Dictionary = sim.get_state()["params"]
+	_check(absf(p["eccentricity"] - 0.2) < 1e-9 and absf(p["axial_tilt_deg"] - 50.0) < 1e-9, "partial parameter updates merge")
 	if _failures == 0:
 		print("PASS")
 		quit(0)

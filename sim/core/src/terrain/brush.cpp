@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <unordered_map>
 
 namespace societas {
 
@@ -16,7 +15,7 @@ BrushFootprint brush_footprint(const HexGrid &grid, double planet_radius_km, con
     const Vec3 center = normalize(center_in);
     const double max_angle = radius_km / planet_radius_km;
     const int start = grid.cell_at(center);
-    std::unordered_map<int, char> seen;
+    std::vector<char> seen(grid.cell_count(), 0);
     std::vector<int> frontier{start};
     seen[start] = 1;
     // Include the center cell even when the brush is smaller than a cell.
@@ -27,7 +26,7 @@ BrushFootprint brush_footprint(const HexGrid &grid, double planet_radius_km, con
         for (int c : frontier) {
             for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
                 const int nb = grid.neighbor(e);
-                if (seen.count(nb)) continue;
+                if (seen[nb]) continue;
                 seen[nb] = 1;
                 const double ang = angle_between(center, grid.center(nb));
                 if (ang <= max_angle) {
@@ -65,8 +64,19 @@ int apply_brush(const HexGrid &grid, double planet_radius_km, std::vector<float>
     // brush radius wide. Neighbor averaging spreads about one cell width per
     // iteration squared, so the iteration count scales with resolution and
     // the kernel stays the same size in km.
-    std::unordered_map<int, int> local;
+    // Neighbor table in footprint-local indices (-1: outside, read the field).
+    std::vector<int> local(grid.cell_count(), -1);
     for (size_t i = 0; i < m; ++i) local[fp.cells[i]] = static_cast<int>(i);
+    std::vector<int> nb_local;
+    std::vector<int> nb_off(m + 1, 0);
+    for (size_t i = 0; i < m; ++i) {
+        const int c = fp.cells[i];
+        for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
+            const int nb = grid.neighbor(e);
+            nb_local.push_back(local[nb] >= 0 ? local[nb] : -1 - nb);  // encode outside cells as -1 - id
+        }
+        nb_off[i + 1] = static_cast<int>(nb_local.size());
+    }
     const double cell_km = std::sqrt(4.0 * kPi / grid.cell_count()) * planet_radius_km;
     const double kernel_km = stroke.radius_km / 3.0;
     const int iterations = std::clamp(static_cast<int>(std::lround((kernel_km / cell_km) * (kernel_km / cell_km))), 1,
@@ -75,16 +85,12 @@ int apply_brush(const HexGrid &grid, double planet_radius_km, std::vector<float>
     for (size_t i = 0; i < m; ++i) cur[i] = elevation[fp.cells[i]];
     for (int it = 0; it < iterations; ++it) {
         for (size_t i = 0; i < m; ++i) {
-            const int c = fp.cells[i];
             double sum = cur[i];
-            int count = 1;
-            for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
-                const int nb = grid.neighbor(e);
-                auto it_nb = local.find(nb);
-                sum += it_nb != local.end() ? cur[it_nb->second] : elevation[nb];
-                ++count;
+            for (int k = nb_off[i]; k < nb_off[i + 1]; ++k) {
+                const int v = nb_local[k];
+                sum += v >= 0 ? cur[v] : elevation[-1 - v];
             }
-            nxt[i] = sum / count;
+            nxt[i] = sum / (1 + nb_off[i + 1] - nb_off[i]);
         }
         cur.swap(nxt);
     }

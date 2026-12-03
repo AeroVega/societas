@@ -176,3 +176,22 @@ TEST_CASE("changing the radius changes the level and the starting atmosphere") {
     CHECK(sim.elevation().size() == static_cast<size_t>(sim.grid().cell_count()));
     CHECK(sim.atmosphere().total_bar() > p0);
 }
+
+TEST_CASE("partial parameter updates merge when applied, not when sent") {
+    std::string error;
+    Simulation sim;
+    REQUIRE(sim.create(small_world(), error));
+    PlanetParams a;
+    a.eccentricity = 0.2;
+    PlanetParams b;
+    b.axial_tilt_deg = 50.0;  // b still carries the default eccentricity
+    sim.apply(Command::set_params(a, kParamEccentricity));
+    sim.apply(Command::set_params(b, kParamTilt));
+    CHECK(sim.params().eccentricity == doctest::Approx(0.2));
+    CHECK(sim.params().axial_tilt_deg == doctest::Approx(50.0));
+    // The mask survives a save and a replay.
+    const auto bytes = sim.save();
+    Simulation c;
+    REQUIRE(c.load(bytes.data(), bytes.size(), error));
+    CHECK(c.command_log()[0].command.param_mask == kParamEccentricity);
+}

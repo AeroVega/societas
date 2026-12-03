@@ -1,6 +1,7 @@
 #include "societas/sim/sim_runner.h"
 
 #include <chrono>
+#include <algorithm>
 #include <cmath>
 
 #include "societas/util/half.h"
@@ -60,7 +61,9 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->texture_a.assign(texels * 4, 0);
     s->texture_b.assign(texels * 4, 0);
     const FineClimate &f = s->climate;
-    for (int c = 0; c < n; ++c) {
+    // Pack in parallel chunks; each thread writes only its own cells.
+    auto pack = [&](int begin, int end) {
+    for (int c = begin; c < end; ++c) {
         uint16_t *a = &s->texture_a[4 * static_cast<size_t>(c)];
         uint16_t *b = &s->texture_b[4 * static_cast<size_t>(c)];
         a[0] = float_to_half(s->elevation[c]);
@@ -72,6 +75,16 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         b[2] = float_to_half(f.wind_north[c]);
         b[3] = float_to_half(f.annual_temperature_c[c]);
     }
+    };
+    const int workers = std::max(1, threads);
+    std::vector<std::thread> pool;
+    const int chunk = (n + workers - 1) / workers;
+    for (int t = 1; t < workers; ++t) {
+        const int b0 = t * chunk, e0 = std::min(n, b0 + chunk);
+        if (b0 < e0) pool.emplace_back(pack, b0, e0);
+    }
+    pack(0, std::min(n, chunk));
+    for (auto &th : pool) th.join();
     s->layer_times = sim.last_layer_times();
     s->publish_ms = ms_since(t0);
     return s;

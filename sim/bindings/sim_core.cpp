@@ -130,9 +130,18 @@ void SimCore::new_planet(const Dictionary &config) {
 }
 
 void SimCore::set_params(const Dictionary &params) {
-    // Partial updates apply on top of the newest published parameters.
-    const auto snap = runner_->latest();
-    runner_->push(core::Command::set_params(params_from(params, snap->params)));
+    // Only the given fields change; the core merges them when it applies the command.
+    uint32_t mask = 0;
+    const struct { const char *key; uint32_t bit; } fields[] = {
+        {"radius_km", core::kParamRadius},           {"zone_distance_au", core::kParamZoneDistance},
+        {"orbit_ratio", core::kParamOrbitRatio},     {"eccentricity", core::kParamEccentricity},
+        {"axial_tilt_deg", core::kParamTilt},        {"day_length_hours", core::kParamDayLength},
+        {"tidally_locked", core::kParamTidallyLocked}, {"ocean_level_m", core::kParamOceanLevel},
+    };
+    for (const auto &f : fields)
+        if (params.has(f.key)) mask |= f.bit;
+    if (mask == 0) return;
+    runner_->push(core::Command::set_params(params_from(params, core::PlanetParams{}), mask));
 }
 
 void SimCore::brush(int kind, const Vector3 &direction, double radius_km, double strength) {

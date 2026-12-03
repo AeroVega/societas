@@ -77,3 +77,17 @@ TEST_CASE("level 9 timings" * doctest::skip(true)) {
     MESSAGE("level 9 snapshot (downscale + textures, 4 threads): " << ms(a, Clock::now()) << " ms");
     CHECK(snap->elevation.size() == 2621442u);
 }
+
+TEST_CASE("a large smooth brush stays fast at level 8") {
+    const auto g = HexGrid::get(8);
+    std::vector<float> e(g->cell_count(), 0.0f);
+    BrushStroke s;
+    s.kind = BrushKind::Smooth;
+    s.radius_km = 3000.0;
+    s.strength = 0.5;
+    auto a = Clock::now();
+    apply_brush(*g, 6371.0, e, s);
+    const double t = ms(a, Clock::now());
+    MESSAGE("3000 km smooth stroke at level 8: " << t << " ms");
+    CHECK(t < 1500.0);
+}
