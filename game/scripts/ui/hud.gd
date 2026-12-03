@@ -789,5 +789,6 @@ func toggle_day_night() -> void:
 
 
 func on_settings_changed() -> void:
-	if not _state.is_empty():
-		_on_snapshot(_state)
+	# Developer mode changes the readouts; the limits follow with the next snapshot.
+	if _state.get("has_planet", false):
+		_readout.text = _readout_text(_state)

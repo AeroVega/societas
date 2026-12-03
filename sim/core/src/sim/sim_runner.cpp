@@ -127,6 +127,8 @@ void SimRunner::stop() {
     if (!running_.exchange(false)) return;
     wake_.notify_all();
     if (thread_.joinable()) thread_.join();
+    // A save asked for just before stopping (Save, then Quit) must still land.
+    finish_saves();
 }
 
 void SimRunner::new_planet(const WorldConfig &config) {
@@ -189,6 +191,16 @@ void SimRunner::write_save(const Request &req) {
     }
     last_save_ok_ = true;
     last_save_message_ = "Saved";
+}
+
+void SimRunner::finish_saves() {
+    std::deque<Request> pending;
+    {
+        std::lock_guard<std::mutex> lock(queue_mutex_);
+        pending.swap(requests_);
+    }
+    for (const Request &req : pending)
+        if (req.kind == Request::Save) write_save(req);
 }
 
 void SimRunner::push(const Command &command) {

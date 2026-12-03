@@ -179,9 +179,9 @@ func load_slot(slot: String) -> void:
 		if ui:
 			ui.flash("No save named %s" % slot)
 		return
-	sim.load_bytes(FileAccess.get_file_as_bytes(path))
-	var head := FileAccess.get_file_as_bytes(path).slice(0, 8192)
-	var info: Dictionary = SimCore.read_save_info(head)
+	var bytes := FileAccess.get_file_as_bytes(path)
+	sim.load_bytes(bytes)
+	var info: Dictionary = SimCore.read_save_info(bytes.slice(0, 8192))
 	slot_name = String(info.get("name", slot)) if not slot.begins_with(Game.AUTOSAVE_SLOT) else ""
 	selected_cell = -1
 	if globe:

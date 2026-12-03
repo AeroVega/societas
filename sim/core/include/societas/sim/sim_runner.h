@@ -153,6 +153,7 @@ private:
         SaveInfo info;
     };
     void write_save(const Request &req);
+    void finish_saves();  // writes queued saves, drops other requests (on stop)
     void loop();
     bool handle_requests();  // returns true if the world changed
     bool drain_commands();

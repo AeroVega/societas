@@ -91,5 +91,11 @@ func _show_options() -> void:
 	_show(p)
 
 
+func _exit_tree() -> void:
+	# The menu panel is detached while a sub-panel shows; free it with us.
+	if _menu and not _menu.is_inside_tree():
+		_menu.queue_free()
+
+
 func _gui_input(event: InputEvent) -> void:
 	accept_event()  # the globe below never sees clicks while the menu is up

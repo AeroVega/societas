@@ -49,6 +49,8 @@ func _ready() -> void:
 			ui_shot = a.trim_prefix("--ui-shot=")
 		elif a.begins_with("--ui-panel="):
 			ui_panel = a.trim_prefix("--ui-panel=")
+		elif a.begins_with("--ui-scale="):
+			settings.ui_scale = clampf(float(a.trim_prefix("--ui-scale=")), 0.75, 1.5)
 	automated = args.size() > 0 and ui_shot == ""
 	if ui_shot != "":
 		_capture_menu.call_deferred()

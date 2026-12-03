@@ -224,3 +224,47 @@ TEST_CASE("smooth globe mesh: one vertex per cell, one triangle per corner, same
     for (size_t i = 2; i < snap->texture_c.size(); i += 4) rain += half_to_float(snap->texture_c[i]);
     CHECK(rain > 0.0);
 }
+
+TEST_CASE("saves overwrite a slot and rotate the autosave every time") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "societas_overwrite_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const std::string slot = (dir / "named.societas").string();
+    const std::string autosave = (dir / "autosave.societas").string();
+    const std::string previous = (dir / "autosave_previous.societas").string();
+    SimRunner runner;
+    runner.new_planet(tiny());
+    runner.run_ticks_now(1);
+    SaveInfo info;
+    for (int i = 0; i < 4; ++i) {
+        info.name = "save " + std::to_string(i);
+        runner.save_to_file(slot, info);  // the same named slot, again and again
+        runner.run_ticks_now(1);
+        CHECK_MESSAGE(runner.latest()->last_save_ok, "overwrite " << i << ": " << runner.latest()->last_save_message);
+        runner.save_to_file(autosave, info, previous);  // the autosave rotation, past its third turn
+        runner.run_ticks_now(1);
+        CHECK_MESSAGE(runner.latest()->last_save_ok, "autosave " << i << ": " << runner.latest()->last_save_message);
+    }
+    CHECK(fs::exists(slot));
+    CHECK(fs::exists(previous));
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("a save requested just before the runner stops is still written") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "societas_stop_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const std::string path = (dir / "last.societas").string();
+    {
+        SimRunner runner;
+        runner.new_planet(tiny());
+        runner.start();
+        REQUIRE(wait_for([&] { return runner.latest()->has_planet && !runner.latest()->busy; }));
+        runner.save_to_file(path, SaveInfo{});
+        runner.stop();  // e.g. Quit to title right after Save
+    }
+    CHECK(fs::exists(path));
+    fs::remove_all(dir, ec);
+}
