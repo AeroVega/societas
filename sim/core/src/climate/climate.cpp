@@ -610,14 +610,14 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
     // tangent at t: with a convex outgoing flux the tangent understates the
     // energy flowing when the equilibrium is far away (a polar ocean in the
     // dark half of a strongly tilted year), which ran the seasons cold.
-    auto relax = [&](double t, double teq, double capacity, double extra_k, double swing) {
+    // olr_teq is the outgoing flux at the equilibrium, which its energy
+    // balance already gives (absorbed and carried heat, less transport).
+    auto relax = [&](double t, double teq, double olr_teq, double capacity, double extra_k, double swing) {
         const double gap = teq - t;
-        const double k = transport_k_ + extra_k;
-        double lambda = feedback(t, extra_k);
-        if (std::fabs(gap) > 1e-3) {
-            const double secant = (mean_olr(tuning_, forcing_, teq, swing) - mean_olr(tuning_, forcing_, t, swing)) / gap;
-            lambda = std::max(secant, 0.3) + k;
-        }
+        const double lambda = std::fabs(gap) > 1e-3
+                                  ? std::max((olr_teq - mean_olr(tuning_, forcing_, t, swing)) / gap, 0.3) +
+                                        transport_k_ + extra_k
+                                  : feedback(t, extra_k);
         const double tau = capacity / lambda;
         return teq + (t - teq) * std::exp(-dt_s / tau);
     };
@@ -643,7 +643,8 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         const double teq_o = equilibrium(s * (1.0 - a_o), forcing_, transport_k_, t_bar, 0.0, 0.0, current_wm2_[c],
                                          t_ocean_[c], sw_o);
         teq_ocean_[c] = static_cast<float>(teq_o);
-        t_ocean_[c] = static_cast<float>(relax(t_ocean_[c], teq_o, tuning_.heat_capacity_ocean, 0.0, sw_o));
+        const double olr_o = s * (1.0 - a_o) + current_wm2_[c] - transport_k_ * (teq_o - t_bar);
+        t_ocean_[c] = static_cast<float>(relax(t_ocean_[c], teq_o, olr_o, tuning_.heat_capacity_ocean, 0.0, sw_o));
 
         // Land surface, exchanging heat with sea air near coasts.
         const double snow = tuning_.ice_albedo_feedback ? snow_land_[c] : 0.0;
@@ -656,7 +657,8 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         const double teq_l = equilibrium(s * (1.0 - a_l), forcing_, transport_k_, t_bar, m, t_ocean_[c], 0.0,
                                          t_land_[c], sw_l);
         teq_land_[c] = static_cast<float>(teq_l);
-        t_land_[c] = static_cast<float>(relax(t_land_[c], teq_l, tuning_.heat_capacity_land, m, sw_l));
+        const double olr_l = s * (1.0 - a_l) - transport_k_ * (teq_l - t_bar) - m * (teq_l - t_ocean_[c]);
+        t_land_[c] = static_cast<float>(relax(t_land_[c], teq_l, olr_l, tuning_.heat_capacity_land, m, sw_l));
         if (annual) {
             const double so = transport_k_ / feedback(t_ocean_[c], 0.0);
             sens_o[c] = static_cast<float>(so);

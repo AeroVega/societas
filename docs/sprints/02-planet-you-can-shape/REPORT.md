@@ -29,7 +29,7 @@ A new planet's spin-up now starts from the annual mode's settled state. Results 
 | Default | 14.60 °C | 14.63 °C | +1.3 °C |
 | 60° of tilt | 17.20 °C | 16.95 °C | +2.5 °C |
 
-Tests now pin both: within 0.4 °C on the default planet and 0.6 °C at 60° of tilt. The cost is a 1 million year per second tick going from 14.3 to 18.9 ms at level 8, still well inside the 33 ms budget.
+Tests now pin both: within 0.4 °C on the default planet and 0.6 °C at 60° of tilt. The cost at level 8: a 1 million year per second tick goes from 14.3 to 18.9 ms and a seasonal one from 12.7 to 13.7 ms, both well inside the 33 ms budget. A sculpting tick, already tight, now runs past it, so simulated time slows a little more while you sculpt; the frame rate is unaffected (a rerun of the benchmark, with the first-life follow-up on top, holds 112 to 133 fps at the 1% low in every segment).
 
 Two knock-on changes:
 - **The thermostat recalibrated:** the weathering reference follows the default planet's settled annual mean, 15.45 °C (was 15.7). Over 10 million years its CO2 goes from 335.1 to 337.0 µbar; the e-folding time is 240,000 years.
