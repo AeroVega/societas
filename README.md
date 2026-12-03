@@ -1,0 +1,2 @@
+# societas
+a god-game
