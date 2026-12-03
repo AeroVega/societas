@@ -1,0 +1,11 @@
+# build output
+*.dll
+*.lib
+*.exp
+*.pdb
+*.obj
+.sconsign.dblite
+.sconf_temp/
+config.log
+# Godot
+game/.godot/
