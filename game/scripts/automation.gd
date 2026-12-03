@@ -13,6 +13,7 @@
 #   --shots=<dir>              capture the documentation screenshot set, then quit
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
+#   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
 extends Node
 
 var main: Node
@@ -47,6 +48,8 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/screenshot_set.gd").new().run(main, opts["shots"])
 	elif opts.has("benchmark"):
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
+	elif opts.has("kit"):
+		await load("res://scripts/review_kit.gd").new().run(main, opts["kit"])
 	elif opts.has("flow"):
 		var flow = load("res://tests/flow_test.gd")
 		if flow == null or not flow.can_instantiate():

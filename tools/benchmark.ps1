@@ -21,8 +21,8 @@ if (-not (Test-Path $outPath)) { throw "benchmark produced no report" }
 $r = Get-Content $outPath -Raw | ConvertFrom-Json
 Write-Host ("{0} | {1} | viewport {2}" -f $r.cpu, $r.gpu, $r.viewport)
 foreach ($s in $r.segments) {
-    Write-Host ("{0,-22} avg {1,7:N1} fps   1% low {2,7:N1} fps   max {3,6:N1} ms   sim tick {4,5:N1} ms" -f `
+    Write-Host ("{0,-32} avg {1,7:N1} fps   1% low {2,7:N1} fps   max {3,6:N1} ms   sim tick {4,5:N1} ms" -f `
         $s.label, $s.avg_fps, $s.low_1pct_fps, $s.max_frame_ms, $s.sim_tick_ms_avg)
 }
-Write-Host ("overall                avg {0,7:N1} fps   1% low {1,7:N1} fps" -f $r.overall.avg_fps, $r.overall.low_1pct_fps)
+Write-Host ("overall                          avg {0,7:N1} fps   1% low {1,7:N1} fps" -f $r.overall.avg_fps, $r.overall.low_1pct_fps)
 Write-Host "Report: $outPath"

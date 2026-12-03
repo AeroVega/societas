@@ -1,18 +1,22 @@
 # Repeatable frame-rate benchmark (technical design 6). Flies the camera
-# around the default planet at several time speeds, switching overlays and
-# sculpting in one segment, and reports average and 1%-low frame rates plus
-# the simulation's per-layer tick times. Run through tools/benchmark.ps1.
+# around the default planet at several time speeds, up to 1 million years per
+# second, switching overlays, and in two segments sculpts in drags (one of
+# them undoing every second drag). Reports average and 1%-low frame rates
+# plus the simulation's per-layer tick times. Run through tools/benchmark.ps1.
 extends RefCounted
 
 const SEGMENT_SECONDS := 15.0
 const WARMUP_SECONDS := 1.0
-# [label, speed index, sculpt while flying]
+# [label, speed index, sculpting: "" none, "sculpt" drags, "undo" drags with an undo after every second one]
 const SEGMENTS := [
-	["1 day/s", 1, false],
-	["1 month/s", 3, false],
-	["1 year/s", 4, false],
-	["10 years/s", 5, false],
-	["1 month/s, sculpting", 3, true],
+	["1 day/s", 1, ""],
+	["1 month/s", 3, ""],
+	["1 year/s", 4, ""],
+	["10 years/s", 5, ""],
+	["1,000 years/s", 7, ""],
+	["1 million years/s", 10, ""],
+	["1 month/s, sculpting", 3, "sculpt"],
+	["1 month/s, sculpting with undo", 3, "undo"],
 ]
 
 var main: Node
@@ -56,7 +60,7 @@ func run(main_node: Node, out_path: String) -> void:
 	print(JSON.stringify(report, "  "))
 
 
-func _segment(tree: SceneTree, label: String, speed: int, sculpt: bool) -> Dictionary:
+func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dictionary:
 	main.set_paused(false)
 	main.set_speed(speed)
 	var frames := PackedFloat64Array()
@@ -70,6 +74,9 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: bool) -> Dicti
 	var overlay := 0
 	var last_overlay_switch := 0.0
 	var last_stroke := 0.0
+	var drag_started := -1.0
+	var drags := 0
+	var undos := 0
 	while true:
 		await tree.process_frame
 		var now := Time.get_ticks_usec()
@@ -85,10 +92,21 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: bool) -> Dicti
 			overlay = (overlay + 1) % 6
 			main.set_overlay(overlay)
 			last_overlay_switch = t
-		if sculpt and t - last_stroke > 0.05:
+		if sculpt != "" and t - last_stroke > 0.05:
+			# Half-second drags at 20 strokes a second, as a player sculpts.
+			if drag_started < 0.0:
+				main.sim.begin_stroke()
+				drag_started = t
 			last_stroke = t
 			var dir := Vector3(cos(t), 0.4 * sin(t * 1.7), sin(t)).normalized()
 			main.sim.brush(0 if int(t) % 2 == 0 else 2, dir, 400.0, 150.0 if int(t) % 2 == 0 else 0.5)
+			if t - drag_started >= 0.5:
+				main.sim.end_stroke()
+				drag_started = -1.0
+				drags += 1
+				if sculpt == "undo" and drags % 2 == 0:
+					main.sim.undo()
+					undos += 1
 		var st: Dictionary = main.state
 		if st.get("version", -1) != last_version and st.has("timings"):
 			last_version = st["version"]
@@ -105,6 +123,8 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: bool) -> Dicti
 	r["sim_terrain_ms_avg"] = _avg(terrain)
 	r["sim_snapshot_build_ms_avg"] = _avg(publish)
 	r["snapshots_received"] = tick.size()
+	r["drags"] = drags
+	r["undos"] = undos
 	r["frames_ms"] = frames
 	return r
 
