@@ -432,10 +432,31 @@ uint64_t Simulation::state_hash() const {
     return h;
 }
 
-std::vector<uint8_t> Simulation::save() const {
+std::string Simulation::summary() const {
+    std::string start;
+    switch (config_.start_mode) {
+        case StartMode::Blank: start = "Blank slate"; break;
+        case StartMode::Template: start = "Template: " + config_.template_name; break;
+        default: start = "Seeded world, seed " + std::to_string(config_.seed); break;
+    }
+    return start + " · " + summarize(presets_).text;
+}
+
+std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     ByteWriter w;
     w.put_raw(kSaveMagic, sizeof(kSaveMagic));
     w.put(kSaveVersion);
+    // Version 2: a header for the slot list, prefixed by its size so a
+    // reader can skip it.
+    {
+        ByteWriter h;
+        h.put_string(info.name);
+        h.put_string(info.saved_at);
+        h.put(time_years_);
+        h.put_string(summary());
+        w.put<uint32_t>(static_cast<uint32_t>(h.bytes().size()));
+        w.put_raw(h.bytes().data(), h.bytes().size());
+    }
     // Configuration and parameters.
     w.put(config_.seed);
     w.put(static_cast<int32_t>(config_.start_mode));
@@ -465,6 +486,49 @@ std::vector<uint8_t> Simulation::save() const {
     return std::move(w.bytes());
 }
 
+bool Simulation::read_info(const uint8_t *data, size_t size, SaveInfo &out, std::string &error) {
+    ByteReader r(data, size);
+    char magic[8];
+    if (!r.get_raw(magic, sizeof(magic)) || std::memcmp(magic, kSaveMagic, sizeof(magic)) != 0) {
+        error = "not a Societas save file";
+        return false;
+    }
+    if (!r.get(out.version) || out.version < 1 || out.version > kSaveVersion) {
+        error = "unsupported save version " + std::to_string(out.version);
+        return false;
+    }
+    if (out.version >= 2) {
+        uint32_t header_size = 0;
+        if (!r.get(header_size) || !r.get_string(out.name, 4096) || !r.get_string(out.saved_at, 256) ||
+            !r.get(out.time_years) || !r.get_string(out.summary, 4096)) {
+            error = "corrupt save header";
+            return false;
+        }
+        return true;
+    }
+    // Version 1 has no header: its clock sits after the configuration.
+    uint64_t seed = 0, tick = 0;
+    int32_t mode = 0, grid_level = 0, climate_level = 0, level = 0;
+    std::string template_name;
+    PlanetParams params;
+    r.get(seed);
+    r.get(mode);
+    r.get_string(template_name);
+    r.get(grid_level);
+    r.get(climate_level);
+    read_params(r, params);
+    r.get(level);
+    r.get(tick);
+    if (!r.get(out.time_years)) {
+        error = "corrupt save header";
+        return false;
+    }
+    out.summary = (mode == 2 ? "Template: " + template_name
+                             : (mode == 0 ? std::string("Blank slate") : "Seeded world, seed " + std::to_string(seed))) +
+                  " · saved by an earlier version";
+    return true;
+}
+
 bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     ByteReader r(data, size);
     char magic[8];
@@ -476,6 +540,19 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     if (!r.get(version) || version < 1 || version > kSaveVersion) {
         error = "unsupported save version " + std::to_string(version);
         return false;
+    }
+    if (version >= 2) {
+        uint32_t header_size = 0;
+        std::vector<uint8_t> skip;
+        if (!r.get(header_size) || header_size > (1u << 20)) {
+            error = "corrupt save header";
+            return false;
+        }
+        skip.resize(header_size);
+        if (!r.get_raw(skip.data(), skip.size())) {
+            error = "corrupt save header";
+            return false;
+        }
     }
     WorldConfig cfg;
     int32_t mode = 0, grid_level = -1, climate_level = -1, level = 0, speed = 0;

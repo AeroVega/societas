@@ -18,6 +18,16 @@
 
 namespace societas {
 
+// What a save slot lists without loading the planet: the first bytes of a
+// version 2 file hold it (3.3).
+struct SaveInfo {
+    uint32_t version = 0;
+    std::string name;        // the slot's name, from the player
+    std::string saved_at;    // real date and time, from the game (the core keeps no wall clock)
+    double time_years = 0.0; // simulated time
+    std::string summary;     // the start and the presets, for the slot list
+};
+
 // How a new planet starts.
 struct WorldConfig {
     uint64_t seed = 1;
@@ -145,8 +155,14 @@ public:
     // the tuning band and developer mode. Version 1 saves (sprint 1) still
     // load, as Earth-like presets with the band centred on their parameters.
     static constexpr uint32_t kSaveVersion = 2;
-    std::vector<uint8_t> save() const;
+    // `info` supplies the name and date; the time and summary come from the state.
+    std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
+    // Reads only a save's header, so a slot list never loads whole planets.
+    // Works on a prefix of the file (a few kilobytes are enough).
+    static bool read_info(const uint8_t *data, size_t size, SaveInfo &out, std::string &error);
+    // "Seeded world, seed 1 · Gentle: Earth-like on every axis"
+    std::string summary() const;
 
 private:
     void rebuild_grid(int level);

@@ -1,3 +1,6 @@
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <chrono>
 #include <thread>
 
@@ -137,4 +140,57 @@ TEST_CASE("synchronous runs give the same state as the simulation alone") {
     FineClimate f;
     sim.climate().downscale(sim.elevation(), sim.params().ocean_level_m, f, 1);
     CHECK(runner.latest()->climate.temperature_c == f.temperature_c);
+}
+
+TEST_CASE("saves are written on the sim thread, atomically, with an autosave rotation") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "societas_save_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const std::string path = (dir / "slot.societas").string();
+    const std::string previous = (dir / "slot_previous.societas").string();
+    SimRunner runner;
+    runner.new_planet(tiny());
+    runner.run_ticks_now(3);
+    SaveInfo info;
+    info.name = "First";
+    info.saved_at = "2026-12-03 12:00";
+    runner.save_to_file(path, info, previous);
+    runner.run_ticks_now(0);
+    REQUIRE(runner.latest()->saves_done == 1);
+    CHECK(runner.latest()->last_save_ok);
+    CHECK(fs::exists(path));
+    CHECK_FALSE(fs::exists(path + ".tmp"));
+    CHECK_FALSE(fs::exists(previous));
+    // A second save moves the first aside.
+    info.name = "Second";
+    runner.run_ticks_now(3);
+    runner.save_to_file(path, info, previous);
+    runner.run_ticks_now(0);
+    CHECK(runner.latest()->saves_done == 2);
+    CHECK(fs::exists(previous));
+    auto read_name = [](const fs::path &p) {
+        std::ifstream in(p, std::ios::binary);
+        std::vector<uint8_t> head(4096);
+        in.read(reinterpret_cast<char *>(head.data()), static_cast<std::streamsize>(head.size()));
+        head.resize(static_cast<size_t>(in.gcount()));
+        SaveInfo got;
+        std::string error;
+        return Simulation::read_info(head.data(), head.size(), got, error) ? got.name : "unreadable: " + error;
+    };
+    CHECK(read_name(path) == "Second");
+    CHECK(read_name(previous) == "First");
+    // The saved file loads back.
+    std::ifstream in(path, std::ios::binary);
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    Simulation sim;
+    std::string error;
+    CHECK_MESSAGE(sim.load(bytes.data(), bytes.size(), error), error);
+    CHECK(sim.tick() == runner.latest()->tick);
+    // A path that can't be written fails with a message.
+    runner.save_to_file((dir / "slot.societas" / "inside_a_file.societas").string(), info);
+    runner.run_ticks_now(0);
+    CHECK_FALSE(runner.latest()->last_save_ok);
+    CHECK_FALSE(runner.latest()->last_save_message.empty());
+    fs::remove_all(dir, ec);
 }

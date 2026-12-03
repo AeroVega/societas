@@ -3,6 +3,9 @@
 #include <chrono>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 
 #include "societas/util/half.h"
 
@@ -27,6 +30,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->grid = sim.grid_ptr();
     s->climate_level = sim.climate_level();
     s->config = sim.config();
+    s->summary = sim.summary();
     s->params = sim.params();
     s->presets = sim.presets();
     s->band_center = sim.band_center();
@@ -120,16 +124,64 @@ void SimRunner::stop() {
 
 void SimRunner::new_planet(const WorldConfig &config) {
     std::lock_guard<std::mutex> lock(queue_mutex_);
-    Request r{Request::NewPlanet, config, {}};
+    Request r{Request::NewPlanet, config, {}, {}, {}, {}};
     requests_.push_back(std::move(r));
     busy_.store(true);
 }
 
 void SimRunner::load(std::vector<uint8_t> bytes) {
     std::lock_guard<std::mutex> lock(queue_mutex_);
-    Request r{Request::Load, WorldConfig{}, std::move(bytes)};
+    Request r{Request::Load, WorldConfig{}, std::move(bytes), {}, {}, {}};
     requests_.push_back(std::move(r));
     busy_.store(true);
+}
+
+void SimRunner::save_to_file(const std::string &path, const SaveInfo &info, const std::string &previous_path) {
+    std::lock_guard<std::mutex> lock(queue_mutex_);
+    Request r{Request::Save, WorldConfig{}, {}, path, previous_path, info};
+    requests_.push_back(std::move(r));
+}
+
+void SimRunner::write_save(const Request &req) {
+    namespace fs = std::filesystem;
+    std::vector<uint8_t> bytes;
+    {
+        std::lock_guard<std::mutex> lock(sim_mutex_);
+        if (has_planet_) bytes = sim_->save(req.info);
+    }
+    ++saves_done_;
+    last_save_path_ = req.path;
+    last_save_ok_ = false;
+    if (bytes.empty()) {
+        last_save_message_ = "Nothing to save yet.";
+        return;
+    }
+    const fs::path target = fs::u8path(req.path);
+    const fs::path tmp = fs::u8path(req.path + ".tmp");
+    std::error_code ec;
+    if (target.has_parent_path()) fs::create_directories(target.parent_path(), ec);
+    bool written = false;
+    {
+        // A path-based stream opens wide (Unicode) paths on Windows too.
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        out.close();
+        written = static_cast<bool>(out);
+    }
+    if (!written) {
+        fs::remove(tmp, ec);
+        last_save_message_ = "Could not write " + req.path;
+        return;
+    }
+    // The old file stays until the new one is complete: never lose a save.
+    if (!req.previous_path.empty() && fs::exists(target, ec)) fs::rename(target, fs::u8path(req.previous_path), ec);
+    fs::rename(tmp, target, ec);
+    if (ec) {
+        last_save_message_ = "Could not replace " + req.path + ": " + ec.message();
+        return;
+    }
+    last_save_ok_ = true;
+    last_save_message_ = "Saved";
 }
 
 void SimRunner::push(const Command &command) {
@@ -169,6 +221,11 @@ bool SimRunner::handle_requests() {
             if (requests_.empty()) break;
             req = std::move(requests_.front());
             requests_.pop_front();
+        }
+        if (req.kind == Request::Save) {
+            write_save(req);
+            changed = true;
+            continue;
         }
         // Build the new world aside, then swap it in, so queries keep
         // working on the old one while this takes seconds.
@@ -229,6 +286,10 @@ void SimRunner::publish(double tick_ms) {
     }
     snap->busy = busy_.load();
     snap->message = last_message_;
+    snap->saves_done = saves_done_;
+    snap->last_save_ok = last_save_ok_;
+    snap->last_save_path = last_save_path_;
+    snap->last_save_message = last_save_message_;
     if (tick_ms > 0.0) last_tick_ms_ = tick_ms;
     snap->tick_ms = last_tick_ms_;
     std::lock_guard<std::mutex> lock(snapshot_mutex_);

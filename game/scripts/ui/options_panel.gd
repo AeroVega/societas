@@ -1,0 +1,98 @@
+# Options: resolution, fullscreen, vsync, UI scale, autosave interval and
+# developer mode. Each change applies at once and is saved to
+# user://settings.cfg by the Game autoload. Settings are Godot's own; none of
+# them enters the simulation.
+class_name OptionsPanel
+extends PanelContainer
+
+signal closed
+
+var _resolution: OptionButton
+var _fullscreen: CheckBox
+var _vsync: CheckBox
+var _scale: HSlider
+var _scale_label: Label
+var _autosave: OptionButton
+var _developer: CheckBox
+
+
+func _ready() -> void:
+	custom_minimum_size = Vector2(520, 0)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	add_child(box)
+	box.add_child(UiTheme.heading("Options", UiTheme.FONT_SIZE + 6))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 10)
+	box.add_child(grid)
+
+	_resolution = OptionButton.new()
+	for r in Game.RESOLUTIONS:
+		_resolution.add_item("%d × %d" % [r.x, r.y])
+	_resolution.item_selected.connect(func(i): Game.set_setting("resolution", Game.RESOLUTIONS[i]))
+	_row(grid, "Window size", _resolution)
+
+	_fullscreen = CheckBox.new()
+	_fullscreen.text = "Fill the screen"
+	_fullscreen.toggled.connect(func(on): Game.set_setting("fullscreen", on))
+	_row(grid, "Fullscreen", _fullscreen)
+
+	_vsync = CheckBox.new()
+	_vsync.text = "Match the monitor's refresh"
+	_vsync.toggled.connect(func(on): Game.set_setting("vsync", on))
+	_row(grid, "Vsync", _vsync)
+
+	var scale_row := HBoxContainer.new()
+	_scale = HSlider.new()
+	_scale.min_value = 0.75
+	_scale.max_value = 1.5
+	_scale.step = 0.05
+	_scale.custom_minimum_size = Vector2(200, 0)
+	_scale.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_scale_label = Label.new()
+	_scale_label.custom_minimum_size = Vector2(56, 0)
+	scale_row.add_child(_scale)
+	scale_row.add_child(_scale_label)
+	# Applied on release, so the panel doesn't rescale under the cursor.
+	_scale.value_changed.connect(func(v): _scale_label.text = "%d%%" % int(round(v * 100.0)))
+	_scale.drag_ended.connect(func(_changed): Game.set_setting("ui_scale", _scale.value))
+	_row(grid, "Interface scale", scale_row)
+
+	_autosave = OptionButton.new()
+	for m in Game.AUTOSAVE_MINUTES:
+		_autosave.add_item("Off" if m == 0 else "Every %d minutes" % m)
+	_autosave.item_selected.connect(func(i): Game.set_setting("autosave_minutes", Game.AUTOSAVE_MINUTES[i]))
+	_row(grid, "Autosave", _autosave)
+
+	_developer = CheckBox.new()
+	_developer.text = "Raw hex cells, full engine ranges, debug readouts"
+	_developer.toggled.connect(func(on): Game.set_setting("developer_mode", on))
+	_row(grid, "Developer mode", _developer)
+
+	box.add_child(UiTheme.note("Saved to user://settings.cfg. The autosave keeps the previous one as a backup."))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_child(UiTheme.button("Back", func(): closed.emit()))
+	box.add_child(row)
+	refresh()
+	Game.settings_changed.connect(refresh)
+
+
+func _row(grid: GridContainer, label: String, control: Control) -> void:
+	var l := Label.new()
+	l.text = label
+	grid.add_child(l)
+	grid.add_child(control)
+
+
+func refresh() -> void:
+	var s: Dictionary = Game.settings
+	_resolution.select(maxi(0, Game.RESOLUTIONS.find(s.resolution)))
+	_fullscreen.set_pressed_no_signal(s.fullscreen)
+	_vsync.set_pressed_no_signal(s.vsync)
+	_scale.set_value_no_signal(s.ui_scale)
+	_scale_label.text = "%d%%" % int(round(s.ui_scale * 100.0))
+	_autosave.select(maxi(0, Game.AUTOSAVE_MINUTES.find(s.autosave_minutes)))
+	_developer.set_pressed_no_signal(s.developer_mode)

@@ -8,8 +8,10 @@
 #   --speed=<index>            time speed for --shot (0 = 1 hour/s ... 10 = 1 million years/s)
 #   --params=<k:v,k:v>         planet parameters to set for --shot, e.g. orbit_ratio:1.02
 #   --seconds=<s>              real seconds to wait before the --shot capture
+#   --menu=<pause|save|load|options>  open the pause menu (and a panel) for --shot
 #   --shots=<dir>              capture the documentation screenshot set, then quit
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
+#   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 extends Node
 
 var main: Node
@@ -44,6 +46,14 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/screenshot_set.gd").new().run(main, opts["shots"])
 	elif opts.has("benchmark"):
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
+	elif opts.has("flow"):
+		var flow = load("res://tests/flow_test.gd")
+		if flow == null or not flow.can_instantiate():
+			get_tree().quit(2)
+			return
+		var code: int = await flow.new().run(main)
+		get_tree().quit(code)
+		return
 	get_tree().quit()
 
 
@@ -68,6 +78,15 @@ func _single_shot() -> void:
 		select_lat_lon(float(ll[0]), float(ll[1]))
 	if opts.has("help"):
 		main.ui.toggle_help()
+	if opts.has("menu"):
+		main.pause_menu.open()
+		match String(opts["menu"]):
+			"save":
+				main.pause_menu._show_save()
+			"load":
+				main.pause_menu._show_load()
+			"options":
+				main.pause_menu._show_options()
 	for i in 20:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw

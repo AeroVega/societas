@@ -125,6 +125,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_watched_cell", "cell"), &SimCore::set_watched_cell);
     ClassDB::bind_method(D_METHOD("get_watched_explanation"), &SimCore::get_watched_explanation);
     ClassDB::bind_method(D_METHOD("save_bytes"), &SimCore::save_bytes);
+    ClassDB::bind_method(D_METHOD("save_to_file", "path", "name", "saved_at", "previous_path"), &SimCore::save_to_file);
+    ClassDB::bind_static_method("SimCore", D_METHOD("read_save_info", "head"), &SimCore::read_save_info);
     ClassDB::bind_static_method("SimCore", D_METHOD("speed_names"), &SimCore::speed_names);
     ClassDB::bind_static_method("SimCore", D_METHOD("biome_names"), &SimCore::biome_names);
     ClassDB::bind_static_method("SimCore", D_METHOD("speed_values"), &SimCore::speed_values);
@@ -228,6 +230,10 @@ Dictionary SimCore::get_state() const {
     d["has_planet"] = s.has_planet;
     d["busy"] = s.busy;
     d["message"] = String::utf8(s.message.c_str());
+    d["saves_done"] = static_cast<int64_t>(s.saves_done);
+    d["last_save_ok"] = s.last_save_ok;
+    d["last_save_path"] = String::utf8(s.last_save_path.c_str());
+    d["last_save_message"] = String::utf8(s.last_save_message.c_str());
     if (!s.has_planet) return d;
     d["tick"] = static_cast<int64_t>(s.tick);
     d["time_years"] = s.time_years;
@@ -244,6 +250,7 @@ Dictionary SimCore::get_state() const {
     d["params"] = params_to_dict(s.params);
     d["presets"] = presets_to_dict(s.presets);
     d["difficulty"] = String::utf8(core::summarize(s.presets).text.c_str());
+    d["summary"] = String::utf8(s.summary.c_str());
     d["band_center"] = params_to_dict(s.band_center);
     d["developer_mode"] = s.developer_mode;
     d["limits"] = limits_to_dict(s.limits);
@@ -463,6 +470,29 @@ PackedByteArray SimCore::save_bytes() {
     out.resize(static_cast<int64_t>(bytes.size()));
     if (!bytes.empty()) std::memcpy(out.ptrw(), bytes.data(), bytes.size());
     return out;
+}
+
+void SimCore::save_to_file(const String &path, const String &name, const String &saved_at, const String &previous_path) {
+    core::SaveInfo info;
+    info.name = name.utf8().get_data();
+    info.saved_at = saved_at.utf8().get_data();
+    runner_->save_to_file(path.utf8().get_data(), info, previous_path.utf8().get_data());
+}
+
+Dictionary SimCore::read_save_info(const PackedByteArray &head) {
+    core::SaveInfo info;
+    std::string error;
+    Dictionary d;
+    const bool ok = core::Simulation::read_info(head.ptr(), static_cast<size_t>(head.size()), info, error);
+    d["ok"] = ok;
+    d["error"] = String::utf8(error.c_str());
+    if (!ok) return d;
+    d["version"] = static_cast<int64_t>(info.version);
+    d["name"] = String::utf8(info.name.c_str());
+    d["saved_at"] = String::utf8(info.saved_at.c_str());
+    d["time_years"] = info.time_years;
+    d["summary"] = String::utf8(info.summary.c_str());
+    return d;
 }
 
 PackedStringArray SimCore::speed_names() {

@@ -282,3 +282,40 @@ TEST_CASE("saves keep the history and the annual climate") {
     for (int i = 0; i < 20; ++i) { a.step(); b.step(); }
     CHECK(b.state_hash() == a.state_hash());
 }
+
+TEST_CASE("a slot list reads a save's header from its first bytes") {
+    std::string error;
+    WorldConfig cfg = small_world(9);
+    cfg.use_presets = true;
+    cfg.presets.index[kAxisTilt] = preset_index(kAxisTilt, "steep");
+    Simulation sim;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::set_speed(10));
+    for (int i = 0; i < 3; ++i) sim.step();
+    SaveInfo info;
+    info.name = "Steep world";
+    info.saved_at = "2026-12-03 18:30";
+    const auto bytes = sim.save(info);
+    SaveInfo got;
+    REQUIRE_MESSAGE(Simulation::read_info(bytes.data(), 2048, got, error), error);
+    CHECK(got.version == 2);
+    CHECK(got.name == "Steep world");
+    CHECK(got.saved_at == "2026-12-03 18:30");
+    CHECK(got.time_years == sim.time_years());
+    CHECK(got.summary.find("Seeded world, seed 9") == 0);
+    CHECK(got.summary.find("Moderate: 1 harder choice") != std::string::npos);
+    // The header doesn't change what loads.
+    Simulation b;
+    REQUIRE(b.load(bytes.data(), bytes.size(), error));
+    CHECK(b.state_hash() == sim.state_hash());
+    // Version 1 files have no header, but their clock is readable.
+    const auto v1 = read_file("sim/tests/data/v1_level4.societas");
+    REQUIRE_FALSE(v1.empty());
+    REQUIRE(Simulation::read_info(v1.data(), 2048, got, error));
+    CHECK(got.version == 1);
+    CHECK(got.time_years == doctest::Approx(1.0));
+    CHECK(got.summary.find("earlier version") != std::string::npos);
+    // Not a save.
+    const uint8_t junk[16] = {1, 2, 3};
+    CHECK_FALSE(Simulation::read_info(junk, sizeof(junk), got, error));
+}

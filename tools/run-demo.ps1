@@ -15,8 +15,7 @@ if (-not $NoBuild) {
 }
 $godot = Get-GodotPath -Windowed
 $game = Join-Path (Get-RepoRoot) "game"
-if (-not (Test-Path (Join-Path $game ".godot\extension_list.cfg"))) {
-    # First run: import once so Godot registers the extension and scripts.
-    & (Get-GodotPath) --headless --path $game --import 2>&1 | Out-Null
-}
+# Import first (a few seconds), so Godot registers the extension and any
+# scripts added since the last run.
+& (Get-GodotPath) --headless --path $game --import 2>&1 | Out-Null
 Start-Process -FilePath $godot -ArgumentList @("--path", $game)

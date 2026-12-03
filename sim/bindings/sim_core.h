@@ -67,6 +67,11 @@ public:
     void set_watched_cell(int cell);
     godot::Dictionary get_watched_explanation() const;
     godot::PackedByteArray save_bytes();
+    // Saves on the sim thread to an absolute path (see SimRunner::save_to_file).
+    void save_to_file(const godot::String &path, const godot::String &name, const godot::String &saved_at,
+                      const godot::String &previous_path);
+    // {ok, error, version, name, saved_at, time_years, summary} from a save's first bytes.
+    static godot::Dictionary read_save_info(const godot::PackedByteArray &head);
 
     static godot::PackedStringArray speed_names();
     static godot::PackedFloat64Array speed_values();

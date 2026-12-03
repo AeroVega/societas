@@ -1,10 +1,9 @@
-# Entry point: owns the simulation handle, the globe view, the camera and the
-# UI, and moves data between them. Simulation logic lives in the C++ core;
+# The play scene: owns the simulation handle, the globe view, the camera and
+# the UI, and moves data between them. It starts with what the title flow
+# handed the Game autoload (a new planet or a save slot), or the default
+# Earth-like planet when run directly. Simulation logic lives in the C++ core;
 # this script only sends commands and displays snapshots.
 extends Node3D
-
-const SAVE_PATH := "user://planet.societas"
-const TEMPLATE_DIR := "res://assets/templates/"
 
 signal snapshot_applied(state: Dictionary)
 
@@ -14,6 +13,10 @@ var rig: CameraRig
 var ui: Control
 var state: Dictionary = {}
 var templates: Array = []
+var slot_name := ""        # the save slot this planet was last saved to or loaded from
+var pause_menu: PauseMenu
+var _autosave: Timer
+var _saves_seen := 0
 
 var brush_kind := -1  # -1 none, 0 raise, 1 lower, 2 smooth
 var brush_radius_km := 400.0
@@ -46,11 +49,15 @@ func _ready() -> void:
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	add_child(rig)
-	_load_template_index()
+	templates = Game.templates
 
 	sim = ClassDB.instantiate("SimCore")
 	sim.start()
-	new_planet({"seed": 1, "start_mode": "seeded", "presets": {}})  # Earth-like on every axis
+	var start := Game.take_pending()
+	if start.has("load"):
+		load_slot(String(start["load"]))
+	else:
+		new_planet(start.get("new", Game.default_config()))
 
 	var ui_layer := CanvasLayer.new()
 	ui_layer.name = "UI"
@@ -60,6 +67,17 @@ func _ready() -> void:
 	ui_layer.add_child(ui)
 	ui.setup(self)
 	globe.set_overlay(0)
+	pause_menu = PauseMenu.new()
+	pause_menu.name = "PauseMenu"
+	ui_layer.add_child(pause_menu)
+	pause_menu.setup(self)
+
+	_autosave = Timer.new()
+	_autosave.name = "Autosave"
+	_autosave.timeout.connect(_on_autosave)
+	add_child(_autosave)
+	_restart_autosave()
+	Game.settings_changed.connect(_on_settings_changed)
 
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0:
@@ -113,21 +131,11 @@ func _add_starfield() -> void:
 	add_child(stars)
 
 
-func _load_template_index() -> void:
-	var text := FileAccess.get_file_as_string(TEMPLATE_DIR + "templates.json")
-	var data = JSON.parse_string(text)
-	if data is Dictionary:
-		templates = data.get("templates", [])
-
-
 # --- Commands to the simulation ------------------------------------------------
 
 func new_planet(config: Dictionary) -> void:
-	var cfg := config.duplicate()
-	if cfg.get("start_mode", "") == "template":
-		var path := TEMPLATE_DIR + String(cfg.get("template_file", ""))
-		cfg["template_bytes"] = FileAccess.get_file_as_bytes(path)
-	sim.new_planet(cfg)
+	sim.new_planet(Game.with_template_bytes(config))
+	slot_name = ""
 	selected_cell = -1
 	globe.set_selected(-1)
 
@@ -154,23 +162,56 @@ func set_overlay(index: int) -> void:
 		ui.on_overlay_changed(index)
 
 
-func save_planet() -> String:
-	var bytes: PackedByteArray = sim.save_bytes()
-	if bytes.is_empty():
-		return "Nothing to save yet."
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f == null:
-		return "Could not write %s" % SAVE_PATH
-	f.store_buffer(bytes)
-	f.close()
-	return "Saved to %s" % ProjectSettings.globalize_path(SAVE_PATH)
+# Saves happen on the sim thread; the HUD reports the result when the
+# snapshot says it is done.
+func save_to_slot(name: String) -> void:
+	slot_name = name
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
+	sim.save_to_file(Game.slot_absolute_path(Game.slot_id(name)), name, Game.now_text(), "")
+	if ui:
+		ui.flash("Saving \"%s\"..." % name)
 
 
-func load_planet() -> String:
-	if not FileAccess.file_exists(SAVE_PATH):
-		return "No save at %s" % ProjectSettings.globalize_path(SAVE_PATH)
-	sim.load_bytes(FileAccess.get_file_as_bytes(SAVE_PATH))
-	return "Loading..."
+func load_slot(slot: String) -> void:
+	var path := Game.slot_path(slot)
+	if not FileAccess.file_exists(path):
+		if ui:
+			ui.flash("No save named %s" % slot)
+		return
+	sim.load_bytes(FileAccess.get_file_as_bytes(path))
+	var head := FileAccess.get_file_as_bytes(path).slice(0, 8192)
+	var info: Dictionary = SimCore.read_save_info(head)
+	slot_name = String(info.get("name", slot)) if not slot.begins_with(Game.AUTOSAVE_SLOT) else ""
+	selected_cell = -1
+	if globe:
+		globe.set_selected(-1)
+
+
+func quit_to_title() -> void:
+	if sim:
+		sim.stop()
+	Game.go_to_title()
+
+
+func _restart_autosave() -> void:
+	var minutes: int = Game.settings.autosave_minutes
+	_autosave.stop()
+	if minutes > 0 and not Game.automated:
+		_autosave.start(minutes * 60.0)
+
+
+func _on_settings_changed() -> void:
+	_restart_autosave()
+	ui.on_settings_changed()
+
+
+# The autosave keeps the one before it, so a bad moment never costs both.
+func _on_autosave() -> void:
+	if not state.get("has_planet", false) or state.get("busy", false):
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
+	sim.save_to_file(Game.slot_absolute_path(Game.AUTOSAVE_SLOT), "Autosave", Game.now_text(),
+		Game.slot_absolute_path(Game.AUTOSAVE_PREVIOUS_SLOT))
 
 
 # --- Per-frame -------------------------------------------------------------------
@@ -188,6 +229,12 @@ func _process(_delta: float) -> void:
 			if rebuilt:
 				selected_cell = -1
 				globe.set_selected(-1)
+		var saves: int = state.get("saves_done", 0)
+		if saves != _saves_seen:
+			_saves_seen = saves
+			if ui:
+				var path: String = state.get("last_save_path", "")
+				ui.flash(("Saved to %s" % path) if state.get("last_save_ok", false) else String(state.get("last_save_message", "")))
 		snapshot_applied.emit(state)
 	_update_sun()
 	_update_cursor()
@@ -252,6 +299,10 @@ func _update_cursor() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if sim == null:
+		return
+	if pause_menu and pause_menu.visible:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			pause_menu.back()
 		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -331,21 +382,23 @@ func _handle_key(key: InputEventKey) -> void:
 		KEY_M:
 			set_brush(2 if brush_kind != 2 else -1)
 		KEY_ESCAPE:
-			set_brush(-1)
-			selected_cell = -1
-			globe.set_selected(-1)
-			if ui:
-				ui.show_inspector(false)
+			# Esc closes the brush and the inspector first, then opens the menu.
+			if brush_kind >= 0 or selected_cell >= 0:
+				set_brush(-1)
+				selected_cell = -1
+				globe.set_selected(-1)
+				if ui:
+					ui.show_inspector(false)
+			else:
+				pause_menu.open()
 		KEY_BRACKETLEFT:
 			set_brush_radius(brush_radius_km / 1.25)
 		KEY_BRACKETRIGHT:
 			set_brush_radius(brush_radius_km * 1.25)
 		KEY_F5:
-			if ui:
-				ui.flash(save_planet())
+			save_to_slot("Quicksave")
 		KEY_F9:
-			if ui:
-				ui.flash(load_planet())
+			load_slot(Game.slot_id("Quicksave"))
 		KEY_H, KEY_F1:
 			if ui:
 				ui.toggle_help()

@@ -1,0 +1,246 @@
+# Autoload "Game": what lives across scenes. The player's settings (Godot's,
+# never the simulation's), the shared theme, the save slots on disk, and the
+# start the title flow hands to the main scene.
+extends Node
+
+const SAVE_EXT := ".societas"
+const AUTOSAVE_SLOT := "autosave"
+const AUTOSAVE_PREVIOUS_SLOT := "autosave_previous"
+const QUICKSAVE_SLOT := "quicksave"
+const TITLE_SCENE := "res://scenes/title.tscn"
+const NEW_GAME_SCENE := "res://scenes/new_game.tscn"
+const MAIN_SCENE := "res://scenes/main.tscn"
+const TEMPLATE_DIR := "res://assets/templates/"
+
+const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440),
+	Vector2i(3840, 2160)]
+const AUTOSAVE_MINUTES := [0, 2, 5, 10, 15, 30]  # 0: off
+
+signal settings_changed
+
+var theme: Theme
+var templates: Array = []
+var settings := {
+	"resolution": Vector2i(2560, 1440),
+	"fullscreen": false,
+	"vsync": true,
+	"ui_scale": 1.0,
+	"autosave_minutes": 5,
+	"developer_mode": false,
+}
+# What the main scene should start with: {"new": config} or {"load": path}.
+var _pending: Dictionary = {}
+var automated := false  # started by a tool script (benchmark, screenshots, review kit)
+# Where saves and settings live. Test runs point these elsewhere, so they never
+# touch the player's own files.
+var save_dir := "user://saves/"
+var settings_path := "user://settings.cfg"
+# Menu screenshots for the docs: --ui-shot=<png> captures the menu scene the
+# game opens with and quits; --ui-panel=load|options opens that panel first.
+var ui_shot := ""
+var ui_panel := ""
+
+
+func _ready() -> void:
+	theme = UiTheme.build()
+	var args := OS.get_cmdline_user_args()
+	for a in args:
+		if a.begins_with("--ui-shot="):
+			ui_shot = a.trim_prefix("--ui-shot=")
+		elif a.begins_with("--ui-panel="):
+			ui_panel = a.trim_prefix("--ui-panel=")
+	automated = args.size() > 0 and ui_shot == ""
+	if ui_shot != "":
+		_capture_menu.call_deferred()
+	_load_templates()
+	load_settings()
+	if not automated:
+		apply_display_settings()
+	apply_ui_scale()
+
+
+func _load_templates() -> void:
+	var data = JSON.parse_string(FileAccess.get_file_as_string(TEMPLATE_DIR + "templates.json"))
+	if data is Dictionary:
+		templates = data.get("templates", [])
+
+
+func _capture_menu() -> void:
+	for i in 30:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(ui_shot)
+	print("saved ", ui_shot)
+	get_tree().quit()
+
+
+# --- Settings (user://settings.cfg) -----------------------------------------------
+
+func load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(settings_path) != OK:
+		return
+	var res: String = cfg.get_value("display", "resolution", "%dx%d" % [settings.resolution.x, settings.resolution.y])
+	var parts := res.split("x")
+	if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+		settings.resolution = Vector2i(int(parts[0]), int(parts[1]))
+	settings.fullscreen = bool(cfg.get_value("display", "fullscreen", settings.fullscreen))
+	settings.vsync = bool(cfg.get_value("display", "vsync", settings.vsync))
+	settings.ui_scale = clampf(float(cfg.get_value("interface", "ui_scale", settings.ui_scale)), 0.75, 1.5)
+	var minutes := int(cfg.get_value("game", "autosave_minutes", settings.autosave_minutes))
+	settings.autosave_minutes = minutes if minutes in AUTOSAVE_MINUTES else 5
+	settings.developer_mode = bool(cfg.get_value("developer", "developer_mode", settings.developer_mode))
+
+
+func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("display", "resolution", "%dx%d" % [settings.resolution.x, settings.resolution.y])
+	cfg.set_value("display", "fullscreen", settings.fullscreen)
+	cfg.set_value("display", "vsync", settings.vsync)
+	cfg.set_value("interface", "ui_scale", settings.ui_scale)
+	cfg.set_value("game", "autosave_minutes", settings.autosave_minutes)
+	cfg.set_value("developer", "developer_mode", settings.developer_mode)
+	cfg.save(settings_path)
+
+
+func set_setting(key: String, value) -> void:
+	settings[key] = value
+	save_settings()
+	if key in ["resolution", "fullscreen", "vsync"]:
+		apply_display_settings()
+	elif key == "ui_scale":
+		apply_ui_scale()
+	settings_changed.emit()
+
+
+func apply_display_settings() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED)
+	if settings.fullscreen:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		var screen := DisplayServer.screen_get_usable_rect()
+		if settings.resolution.x >= screen.size.x or settings.resolution.y >= screen.size.y:
+			# As large as the screen allows: a maximized window.
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+			return
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		DisplayServer.window_set_size(settings.resolution)
+		DisplayServer.window_set_position(screen.position + (screen.size - settings.resolution) / 2)
+
+
+func apply_ui_scale() -> void:
+	get_tree().root.content_scale_factor = settings.ui_scale
+
+
+# --- The title flow ------------------------------------------------------------------
+
+func start_new(config: Dictionary) -> void:
+	_pending = {"new": config}
+	get_tree().change_scene_to_file(MAIN_SCENE)
+
+
+func start_load(slot: String) -> void:
+	_pending = {"load": slot}
+	get_tree().change_scene_to_file(MAIN_SCENE)
+
+
+func take_pending() -> Dictionary:
+	var p := _pending
+	_pending = {}
+	return p
+
+
+func go_to_title() -> void:
+	get_tree().change_scene_to_file(TITLE_SCENE)
+
+
+func go_to_new_game() -> void:
+	get_tree().change_scene_to_file(NEW_GAME_SCENE)
+
+
+# The default start: Earth-like presets on seed 1.
+static func default_config() -> Dictionary:
+	return {"seed": 1, "start_mode": "seeded", "presets": {}}
+
+
+# Reads a template's bytes for a config that names one.
+func with_template_bytes(config: Dictionary) -> Dictionary:
+	var cfg := config.duplicate()
+	if cfg.get("start_mode", "") == "template":
+		cfg["template_bytes"] = FileAccess.get_file_as_bytes(TEMPLATE_DIR + String(cfg.get("template_file", "")))
+	return cfg
+
+
+# --- Save slots (user://saves/<slot>.societas) ----------------------------------------
+
+# A slot id from a name: lower case letters, digits and underscores.
+static func slot_id(name: String) -> String:
+	var out := ""
+	for ch in name.strip_edges().to_lower():
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
+			out += ch
+		elif ch == " " or ch == "_" or ch == "-":
+			out += "_"
+	return out.left(48) if out != "" else "planet"
+
+
+func slot_path(slot: String) -> String:
+	return save_dir + slot + SAVE_EXT
+
+
+func slot_absolute_path(slot: String) -> String:
+	return ProjectSettings.globalize_path(slot_path(slot))
+
+
+static func now_text() -> String:
+	return Time.get_datetime_string_from_system(false, true)
+
+
+# Every slot with its header, newest first. Reads only each file's first
+# few kilobytes; whole planets are never loaded to list them.
+func list_slots() -> Array:
+	var out := []
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(save_dir))
+	var dir := DirAccess.open(save_dir)
+	if dir == null:
+		return out
+	for file in dir.get_files():
+		if not file.ends_with(SAVE_EXT):
+			continue
+		var path := save_dir + file
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f == null:
+			continue
+		var head := f.get_buffer(mini(8192, f.get_length()))
+		f.close()
+		var info: Dictionary = SimCore.read_save_info(head)
+		info["slot"] = file.trim_suffix(SAVE_EXT)
+		info["path"] = path
+		info["modified"] = FileAccess.get_modified_time(path)
+		if String(info.get("name", "")) == "":
+			info["name"] = info["slot"]
+		if String(info.get("saved_at", "")) == "":
+			info["saved_at"] = Time.get_datetime_string_from_unix_time(info["modified"], true)
+		out.append(info)
+	out.sort_custom(func(a, b): return a["modified"] > b["modified"])
+	return out
+
+
+# The age of a planet, as the slot list and the clock show it.
+static func format_age(years: float) -> String:
+	if years >= 1e9:
+		return "%.3f billion years" % (years / 1e9)
+	if years >= 1e6:
+		return "%.2f million years" % (years / 1e6)
+	if years >= 1e4:
+		return "%s years" % _thousands(years)
+	return "%.1f years" % years
+
+
+static func _thousands(v: float) -> String:
+	var s := "%d" % int(round(v))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return s + out

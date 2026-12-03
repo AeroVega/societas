@@ -21,6 +21,11 @@ struct Snapshot {
     bool has_planet = false;
     bool busy = false;          // a new planet or a load is in progress
     std::string message;        // last error or status line, if any
+    // The last save to a file: how many have finished, and how the last went.
+    uint64_t saves_done = 0;
+    bool last_save_ok = false;
+    std::string last_save_path;
+    std::string last_save_message;
 
     // Clock and controls.
     uint64_t tick = 0;
@@ -34,6 +39,7 @@ struct Snapshot {
     std::shared_ptr<const HexGrid> grid;
     int climate_level = 0;
     WorldConfig config;  // without template bytes
+    std::string summary;  // the start and the presets, as a slot list shows them
     PlanetParams params;
     PresetChoice presets;
     PlanetParams band_center;
@@ -110,6 +116,11 @@ public:
     void new_planet(const WorldConfig &config);
     void load(std::vector<uint8_t> bytes);
     void push(const Command &command);
+    // Writes a save on the sim thread, between ticks, so the view never waits:
+    // to path.tmp first, then renamed over path. With keep_previous, an
+    // existing file at path is first moved to previous_path (autosave
+    // rotation). The result appears in a later snapshot.
+    void save_to_file(const std::string &path, const SaveInfo &info, const std::string &previous_path = "");
 
     // The newest snapshot (never null after construction).
     std::shared_ptr<const Snapshot> latest() const;
@@ -134,10 +145,13 @@ public:
 
 private:
     struct Request {
-        enum Kind { NewPlanet, Load } kind;
+        enum Kind { NewPlanet, Load, Save } kind;
         WorldConfig config;
         std::vector<uint8_t> bytes;
+        std::string path, previous_path;
+        SaveInfo info;
     };
+    void write_save(const Request &req);
     void loop();
     bool handle_requests();  // returns true if the world changed
     bool drain_commands();
@@ -156,6 +170,9 @@ private:
     uint64_t version_ = 0;
     std::string last_message_;
     double last_tick_ms_ = 0.0;
+    uint64_t saves_done_ = 0;
+    bool last_save_ok_ = false;
+    std::string last_save_path_, last_save_message_;
 
     std::atomic<bool> running_{false};
     std::atomic<bool> busy_{false};

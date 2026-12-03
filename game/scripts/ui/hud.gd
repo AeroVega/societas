@@ -47,15 +47,13 @@ var _brush_size: HSlider
 var _brush_size_label: Label
 var _brush_strength: HSlider
 var _brush_strength_label: Label
-var _mode: OptionButton
-var _seed: SpinBox
-var _lesson: Label
 var _legend: VBoxContainer
 var _inspector: PanelContainer
 var _inspector_body: VBoxContainer
 var _help: PanelContainer
 var _busy: PanelContainer
 var _busy_label: Label
+var _busy_back: Button
 var _flash: Label
 var _undo_button: Button
 var _redo_button: Button
@@ -70,7 +68,7 @@ func setup(main_node: Node) -> void:
 	main = main_node
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	theme = _make_theme()
+	theme = Game.theme
 	_build_left_panel()
 	_build_time_bar()
 	_build_overlay_bar()
@@ -89,20 +87,6 @@ func setup(main_node: Node) -> void:
 	main.snapshot_applied.connect(_on_snapshot)
 	on_overlay_changed(0)
 	on_brush_changed()
-
-
-func _make_theme() -> Theme:
-	var t := Theme.new()
-	t.default_font_size = FONT_SIZE
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color(0.07, 0.08, 0.11, 0.86)
-	panel.set_corner_radius_all(8)
-	panel.set_content_margin_all(12)
-	panel.border_color = Color(1, 1, 1, 0.06)
-	panel.set_border_width_all(1)
-	t.set_stylebox("panel", "PanelContainer", panel)
-	t.set_color("font_color", "Label", Color(0.90, 0.91, 0.93))
-	return t
 
 
 # --- Builders ---------------------------------------------------------------------
@@ -200,32 +184,6 @@ func _build_left_panel() -> void:
 	box.add_child(title)
 	_note(box, "Shape the stage: the star, the orbit, the oceans and the land.")
 
-	# New planet
-	_heading(box, "New planet")
-	_mode = OptionButton.new()
-	_mode.focus_mode = Control.FOCUS_NONE
-	_mode.add_item("Seeded world")
-	for t in main.templates:
-		_mode.add_item("Template: " + String(t.get("name", "?")))
-	_mode.add_item("Blank slate")
-	_mode.item_selected.connect(func(_i): _update_lesson())
-	box.add_child(_mode)
-	var seed_row := HBoxContainer.new()
-	var seed_label := Label.new()
-	seed_label.text = "Seed"
-	seed_row.add_child(seed_label)
-	_seed = SpinBox.new()
-	_seed.min_value = 0
-	_seed.max_value = 2147483647
-	_seed.value = 1
-	_seed.rounded = true
-	_seed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	seed_row.add_child(_seed)
-	_button(seed_row, "Random", func(): _seed.value = randi() % 1000000)
-	box.add_child(seed_row)
-	_lesson = _note(box, "")
-	_button(box, "Create planet", _create_planet)
-
 	# Star and orbit
 	_heading(box, "Star and orbit")
 	_band_note = _note(box, "")
@@ -297,13 +255,10 @@ func _build_left_panel() -> void:
 	_note(box, "Drag on the globe to sculpt; right-drag spins the globe while a brush is active. Gravity caps how high and deep the land can go.")
 	_relief_note = _note(box, "")
 
-	_heading(box, "Save")
-	var save_row := HBoxContainer.new()
-	_button(save_row, "Save (F5)", func(): flash(main.save_planet()))
-	_button(save_row, "Load (F9)", func(): flash(main.load_planet()))
-	_button(save_row, "Help (H)", toggle_help)
-	box.add_child(save_row)
-	_update_lesson()
+	var menu_row := HBoxContainer.new()
+	_button(menu_row, "Menu (Esc)", func(): main.pause_menu.open())
+	_button(menu_row, "Help (H)", toggle_help)
+	box.add_child(menu_row)
 
 
 func _build_time_bar() -> void:
@@ -380,7 +335,8 @@ func _build_help() -> void:
 		["Esc", "Brush off, clear the inspector"],
 		["Ctrl+Z / Ctrl+Y", "Undo or redo a brush drag or a setting"],
 		["N", "Day-night shading on or off"],
-		["F5 / F9", "Save or load the planet"],
+		["F5 / F9", "Quicksave or quickload"],
+		["Esc", "Menu: save, load, options, quit (after closing the brush and inspector)"],
 		["H or F1", "This help"],
 	]:
 		var k := Label.new()
@@ -399,9 +355,14 @@ func _build_busy() -> void:
 	_busy = _panel(Control.PRESET_CENTER)
 	_busy.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_busy.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var box := VBoxContainer.new()
+	_busy.add_child(box)
 	_busy_label = Label.new()
 	_busy_label.text = "Building the planet: terrain, then a few years of climate..."
-	_busy.add_child(_busy_label)
+	box.add_child(_busy_label)
+	# Shown when the start failed (a damaged save, say) and there is no planet.
+	_busy_back = _button(box, "Back to title", func(): main.quit_to_title())
+	_busy_back.visible = false
 	_busy.visible = true
 
 
@@ -518,32 +479,6 @@ func _process(_delta: float) -> void:
 		refresh_inspector()
 
 
-func _create_planet() -> void:
-	var idx := _mode.selected
-	# A new terrain with the same presets.
-	var cfg := {"seed": int(_seed.value), "presets": _state.get("presets", {})}
-	if idx == 0:
-		cfg["start_mode"] = "seeded"
-	elif idx <= main.templates.size():
-		var t: Dictionary = main.templates[idx - 1]
-		cfg["start_mode"] = "template"
-		cfg["template_name"] = t.get("id", "")
-		cfg["template_file"] = t.get("file", "")
-	else:
-		cfg["start_mode"] = "blank"
-	main.new_planet(cfg)
-
-
-func _update_lesson() -> void:
-	var idx := _mode.selected
-	if idx == 0:
-		_lesson.text = "A random world from the seed. The same seed gives the same planet."
-	elif idx <= main.templates.size():
-		_lesson.text = String(main.templates[idx - 1].get("lesson", ""))
-	else:
-		_lesson.text = "Uniform bare rock. Raise the ocean for a water world, then sculpt."
-
-
 # --- Snapshot updates ------------------------------------------------------------------
 
 func _on_snapshot(state: Dictionary) -> void:
@@ -552,6 +487,9 @@ func _on_snapshot(state: Dictionary) -> void:
 	var msg: String = state.get("message", "")
 	if msg != "":
 		flash(msg)
+	var failed: bool = not state.get("has_planet", false) and not state.get("busy", false) and msg != ""
+	_busy_back.visible = failed
+	_busy_label.text = msg if failed else "Building the planet: terrain, then a few years of climate..."
 	if not state.get("has_planet", false):
 		return
 	var p: Dictionary = state["params"]
@@ -607,7 +545,7 @@ func _clock_text(state: Dictionary) -> String:
 	var t: float = state["time_years"]
 	if state.get("annual_climate", false):
 		# Geological speeds: the age of the planet, and whole-year climate.
-		return "%s   annual mean" % format_age(t)
+		return "%s   annual mean" % Game.format_age(t)
 	var year := int(floor(t / year_years)) + 1
 	var day := int(fmod(t, year_years) / year_years * o["year_days"]) + 1
 	var ls: float = o["solar_longitude_deg"]
@@ -615,15 +553,6 @@ func _clock_text(state: Dictionary) -> String:
 	if state["params"]["axial_tilt_deg"] < 0.5:
 		season = "no tilt"
 	return "Year %d   day %d of %.0f   %s" % [year, day, o["year_days"], season]
-
-
-# The planet's age at geological speeds: "123,400 years", "4.56 million years".
-static func format_age(years: float) -> String:
-	if years >= 1e9:
-		return "%.3f billion years" % (years / 1e9)
-	if years >= 1e6:
-		return "%.2f million years" % (years / 1e6)
-	return "%s years" % HistoryChart._thousands(years)
 
 
 func _readout_text(state: Dictionary) -> String:
@@ -862,3 +791,7 @@ func toggle_help() -> void:
 func toggle_day_night() -> void:
 	day_night_enabled = not day_night_enabled
 	flash("Day-night shading " + ("on" if day_night_enabled else "off"))
+
+
+func on_settings_changed() -> void:
+	pass
