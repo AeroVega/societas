@@ -7,7 +7,10 @@ The long-term path from an empty skeleton to a finished Societas, ordered by a l
 The first proof that the core idea works, before life enters the picture.
 
 - A 3D globe you can spin and zoom, with pause and variable time speed.
-- Sandbox controls for sun distance, orbit, oceans and planetary makeup.
+- Sandbox controls for planet size (Mars-sized to 2.5x Earth), sun distance, orbit, oceans and planetary makeup.
+- Direct terrain editing: raise mountains and carve ocean basins with brushes.
+- Three ways to start a planet: from a seed, from a hand-authored template, or from a blank slate.
+- A stable 60 fps minimum on the author's hardware while the simulation runs.
 - A rules-based climate model (elevation, latitude and poles, albedo, wind and ocean currents) whose zones visibly respond as you change the planet.
 - Rain shadows, wet and dry latitude bands, and warm and cold coastal currents that players can discover and explain.
 - A title screen with New game, Load game and Options, and save and load of a planet.

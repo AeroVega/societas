@@ -68,6 +68,7 @@ Then open `game/project.godot` in Godot and run the project. For now it prints a
 - [ROADMAP.md](ROADMAP.md): long-term milestones
 - [docs/design-notes.md](docs/design-notes.md): design, pillars and open questions
 - [docs/architecture.md](docs/architecture.md): repository layout and conventions
+- [docs/technical-design.md](docs/technical-design.md): planet grid, simulation model and technical decisions
 
 ## License
 

@@ -1,5 +1,7 @@
 # Architecture and repository layout
 
+For the technical decisions behind it (planet grid, simulation model, threading), see [technical-design.md](technical-design.md).
+
 Societas is a Godot game (`game/`) driven by a C++ planetary simulation (`sim/`). The simulation runs independently and Godot draws what it produces. See [design-notes.md](design-notes.md) for the design behind this.
 
 ## Layers

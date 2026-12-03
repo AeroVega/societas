@@ -1,0 +1,208 @@
+# Societas technical design
+
+Dec 3, 2026
+
+This document records the technical decisions behind the simulation and its link to Godot. [design-notes.md](design-notes.md) holds the game vision and stays the source for *what* the game is; this document covers *how* it is built. [architecture.md](architecture.md) covers repository layout.
+
+Each entry has a status:
+
+- **Decided:** chosen by the project owner.
+- **Proposed:** a recommendation awaiting review. Treat it as the working plan until changed.
+- **Open:** not yet decided. Do not build on it without settling it first.
+
+## 1. Goals and constraints
+
+- The simulation is the heart of the game. Its value comes from detail, and its surprises must be explainable (design notes, "Simulation model").
+- The player-visible planet is a sphere. Climate, and later life and society, are computed on it.
+- The sim must scale from a barren rock to a full civilization on one planet, with each layer ticking at its own pace.
+- Windows first, single executable plus a small native library.
+- **Built for the author's machine first: Decided.** The reference hardware is an AMD Ryzen 7 7800X3D (8 cores, 16 threads, 96 MB L3 cache), an AMD Radeon RX 9070 XT and 32 GB of DDR5 RAM. Other hardware is not a design target for now.
+- **Frame rate: Decided.** The game holds a stable 60 fps minimum on the reference hardware, judged by 1% lows (the slowest frames), not the average. Frame time stays at or under 16.7 ms.
+- The author is the only developer and plays the game, with Claude Code doing most of the implementation. Structure must therefore be checkable by automated tests, since there is no large team to catch mistakes by eye.
+
+## 2. Planet representation
+
+### 2.1 Hex-sphere: **Decided**
+
+The planet is a **hexagonal geodesic grid**: a subdivided icosahedron projected onto the sphere, with each vertex becoming a cell. Almost all cells are hexagons, and exactly 12 are pentagons.
+
+Why this over the alternatives:
+
+- **Latitude/longitude grid:** cells pinch together at the poles, so the poles would need special handling in a game where polar ice and albedo matter.
+- **Cube-sphere:** workable and easy to texture, but cells stretch near the cube's corners and edges, and neighbor relations are less uniform.
+- **Hex-sphere:** cell area and shape vary little across the globe, and every cell has neighbors at nearly equal distance. That suits spreading processes (wind, heat, moisture, ocean currents, migration, trade) and means no part of the planet is simulated at a different effective resolution.
+
+Costs accepted with this choice:
+
+- No `[x][y]` indexing. Neighbors come from a precomputed table.
+- The 12 pentagon cells have 5 neighbors, not 6, and every algorithm must handle that without special cases in the layers above the grid (see 2.3).
+- Mapping the grid to textures and meshes for rendering takes more work than a cube-sphere.
+
+### 2.2 Resolution levels: **Proposed**
+
+A grid at subdivision frequency *n* has `10 n² + 2` cells (12 pentagons, the rest hexagons). Sizes assume an Earth-like radius of 6,371 km; the planet radius is a game parameter, so cell sizes scale with it.
+
+| Level | Frequency *n* | Cells | Avg. cell area | Approx. cell width |
+| --- | --- | --- | --- | --- |
+| 6 | 64 | 40,962 | ~12,450 km² | ~110 km |
+| 7 | 128 | 163,842 | ~3,110 km² | ~55 km |
+| 8 | 256 | 655,362 | ~780 km² | ~28 km |
+| 9 | 512 | 2,621,442 | ~195 km² | ~14 km |
+
+Working plan:
+
+- Levels double *n* each step, so a coarse cell relates cleanly to the finer cells inside its footprint.
+- **Level follows planet size (see 2.5).** Cell area scales with the planet's surface area, so one fixed level would give 15 km cells on a Mars-sized planet and 70 km cells on a 2.5x super-Earth. Instead each planet picks the smallest level whose average cell width is about 30 to 35 km, which gives level 7 for a Mars-sized planet, level 8 for Earth, and level 9 at 2.5x Earth.
+- **Level 8 is the cap until measurement says otherwise.** An Earth-sized planet at level 8 is the first-slice target. Level-8 per-cell fields are about 2.6 MB each as 32-bit floats, so a couple dozen fit in the 7800X3D's 96 MB cache, which is a reason to keep layers as flat arrays. Level 9 is about 10.5 MB per field and would not fit. Until measured, planets that want level 9 run at level 8 with coarser cells.
+- Resolution is a configuration value read once per planet. The sim never hard-codes cell counts.
+- Layers may run at different levels: slow, smooth systems (tectonics, ocean currents) at a coarse level, and fast or detailed ones (weather, biomes, later society) at a finer one. Mapping between levels goes through the parent-child relation of the icosahedral subdivision.
+
+### 2.3 Grid interface: **Proposed**
+
+The grid is a self-contained module in the sim core (`sim/core/.../grid/`). Everything above it sees only this interface and never the geometry underneath:
+
+- Cell count and cell ids (dense integers `0..N-1`, so per-cell data lives in flat arrays).
+- Per-cell: center position (unit vector), latitude and longitude, area, and the ordered list of neighbor ids (5 or 6).
+- Per-neighbor-pair: distance and direction, so spreading algorithms are written once against "neighbors", not "six sides".
+- Parent and children lookup between levels.
+
+Why: the grid type then stays swappable, the climate rules never branch on pentagons, and the grid can be tested alone (neighbor symmetry, total area, 12 pentagons, no gaps) before anything depends on it.
+
+### 2.4 Local detail beyond the global grid: **Open**
+
+City-scale zoom may need finer detail than level 8 or 9 provides globally. Options: refine the grid locally around the viewed region, add procedural sub-cell detail at render time, or run societies at a finer level than climate. To be decided before milestone 5 (city-scale zoom); the grid interface above should not rule any of them out.
+
+### 2.5 Planet size: **Decided**
+
+The player sets the planet's radius within fixed bounds:
+
+- **Lower bound:** Mars's radius, 3,389.5 km (0.53 times Earth's).
+- **Upper bound:** 2.5 times Earth's radius, 15,927.5 km (a super-Earth).
+- **Density:** the same at every size, Earth's 5,513 kg/m³, so surface gravity is predictable: `g = (4/3) π G ρ R`, which grows in direct proportion to radius.
+
+| Planet | Radius | Surface gravity | Surface area | Mass | Escape velocity |
+| --- | --- | --- | --- | --- | --- |
+| Mars-sized | 3,389.5 km | 5.2 m/s² | 144 million km² | 0.15 Earth | 6.0 km/s |
+| Earth | 6,371 km | 9.8 m/s² | 510 million km² | 1.0 Earth | 11.2 km/s |
+| 2.5x Earth | 15,927.5 km | 24.5 m/s² | 3,188 million km² | 15.6 Earth | 28.0 km/s |
+
+"Mars-sized" refers to radius only. At Earth's density the planet is denser than real Mars, so its gravity is higher than the real 3.7 m/s².
+
+**Proposed:**
+
+- Gravity, mass and escape velocity are derived in one place in the core from radius and density. No other code computes them.
+- The grid is built once on a unit sphere. Cell areas and neighbor distances are scaled by the radius when queried, so one grid serves any planet size.
+- Climate rules take gravity as an input. It governs atmosphere retention and scale height, and may later limit mountain height.
+
+### 2.6 Starting terrain: **Decided**
+
+A new planet starts from one of three sources:
+
+1. **Seeded generation:** a random planet from a seed.
+2. **Hand-authored templates:** designed planets shipped with the game.
+3. **Blank slate:** a simple, featureless planet for the player to sculpt.
+
+**Proposed:**
+
+- **One output.** All three produce the same thing, a starting elevation for every cell, with ocean level set separately. Everything downstream is identical whatever the source.
+- **Blank slate** is a uniform elevation everywhere. Combined with the ocean level setting, it is a bare world or a water world to sculpt from.
+- **Templates** are stored as resolution-independent data, such as equirectangular 16-bit heightmaps tracked in Git LFS, and sampled onto the grid at whatever level and radius the planet uses. One template then works at every planet size.
+- **Seeded generation** is a deterministic function of the seed and parameters, defined on the sphere by position rather than per cell, so the same seed gives a recognizably similar planet at different resolutions. The generation algorithm is open (see section 8).
+
+## 3. Simulation model
+
+### 3.1 Rules-based layers: **Decided**
+
+The climate is a rules-based model (design notes). Real fluid dynamics is out of scope. Layers feed upward: tectonics, land, winds and currents, climate, biomes, life, society. Each layer is its own module.
+
+### 3.2 Per-layer tick rates: **Proposed**
+
+Each layer advances on its own schedule, driven by a shared simulation clock measured in simulated years. The clock's speed is set by the player's time control. At fast speeds, slow layers update on large steps and fast layers are averaged or skipped. At slow speeds, the reverse. A layer declares the time scale it needs, and the scheduler decides when to run it. This is what makes the powers-scale-with-time-speed rule in the design notes fall out of the structure rather than be special-cased.
+
+### 3.3 Determinism and saves: **Proposed**
+
+- The sim is deterministic given a seed and the player's recorded actions. This makes bugs reproducible and tests meaningful.
+- Use a seeded generator owned by the sim, never global randomness.
+- All sim state is plain data (flat arrays per layer), so a save is a serialization of that state plus the clock and seed. Save format is versioned from day one.
+- Avoid floating-point behavior that differs between runs on the same machine (fixed iteration orders, no data races in the core).
+
+### 3.4 Explainability: **Proposed**
+
+Surprising outcomes must be traceable. Each derived value (a cell's temperature, rainfall, biome) should be computable from named contributions (latitude, elevation, currents, rain shadow), so the game can later show "why is it dry here?" without reverse-engineering. Layers should store or be able to recompute those contributions, not only the final value.
+
+### 3.5 Direct terrain editing: **Decided**
+
+The player can raise mountains and carve ocean basins directly. This is geography, so it fits the core pillar.
+
+**Proposed:**
+
+- Elevation per cell is editable through **brush commands** (raise, lower, smooth). An ocean basin is carving elevation below the ocean level, not a separate mechanism.
+- Brush size is in kilometres, not cells, so a brush behaves the same at every resolution and planet size.
+- Edits go through the command queue (section 4.2) and are recorded with the seed, so a planet can be replayed (3.3).
+- After an edit, the layers above it (winds, currents, climate, biomes) recompute from the new terrain. Updating only the affected region first is an optimization to consider, not a requirement.
+- **No limits in the first slice.** The sandbox is forgiving, matching the design notes. Limits tied to time speed come with the later chapters.
+
+## 4. Sim and Godot boundary
+
+### 4.1 Core and bindings split: **Decided**
+
+`sim/core` is pure C++17 and never includes Godot headers. `sim/bindings` is a thin GDExtension layer that converts types and forwards calls. All simulation logic lives in the core. The core is built into native tests that run without Godot (`scons tests`).
+
+### 4.2 Threading and data flow: **Proposed**
+
+- The sim runs on its own thread, advancing the clock independently of the render frame rate.
+- Godot never reads live sim state. The sim publishes immutable **snapshots** of the data the view needs (per-cell values for the current overlay, plus events), and Godot reads the latest one.
+- The player's actions go the other way as **commands** queued to the sim and applied at a safe point in its loop.
+- Large per-cell arrays reach Godot as packed arrays or textures, not as per-cell objects or per-cell calls across the binding boundary.
+
+Why: it keeps the render smooth during heavy simulation, avoids locking, and keeps the bindings thin.
+
+### 4.3 What Godot owns: **Proposed**
+
+Godot owns rendering, camera, UI, input and audio. It does not own or modify simulation state. It sends commands and displays snapshots.
+
+## 5. Rendering the globe
+
+### 5.1 Approach: **Open**
+
+Not decided yet. Candidates: render the hex cells as a mesh with per-cell colors driven by a data texture, or render a smooth sphere with a shader that looks cells up from a texture. The choice affects how overlays, zooming and the flatten-on-zoom behavior work. It should be settled by a small prototype at the start of milestone 1, not by argument.
+
+### 5.2 Requirements any approach must meet
+
+- Spin and zoom a 3D globe, flattening toward a map view as the player zooms in.
+- Switch overlays (climate, tectonics, later trade and score metrics) without rebuilding geometry.
+- Draw the painterly base and the data-forward overlays (design notes, "Look and zoom levels").
+
+## 6. Testing and measurement
+
+- **Native tests (doctest)** cover the core: grid invariants, determinism (same seed gives identical state), and layer rules on small planets.
+- **Property checks** where cheap: neighbor relations symmetric, per-cell area sums to the sphere's area, every cell reachable.
+- **Performance budget:** set explicitly per milestone, and measured, not assumed. Measure tick time per layer and per resolution level before raising the level cap in 2.2. Report numbers with the machine they were measured on.
+- **The render thread is never starved. Proposed:** simulation worker threads are capped so some hardware threads stay free for rendering, UI and audio. The cap is set by measurement. Publishing a snapshot to Godot must not cause a frame to exceed 16.7 ms.
+- **Frame-rate check:** the frame-rate requirement in section 1 is verified with a repeatable run (a scripted camera path and time speeds on a reference planet) that reports average and 1% low frame rate.
+- **Godot-side checks:** a headless run of the project loads the extension and prints the core's output, as a smoke test of the bindings.
+
+## 7. Milestone 1 target
+
+The first playable slice (see [ROADMAP.md](../ROADMAP.md), milestone 1) is done when all of this is observable:
+
+- A hex-sphere planet appears in Godot as a 3D globe the player can spin and zoom, at the level chosen for its size.
+- A new planet can start from a seed, a hand-authored template or a blank slate.
+- Time can be paused and run at several speeds.
+- The player can change planet radius (within the bounds in 2.5), sun distance, orbit and ocean level, and can raise mountains and carve ocean basins with brushes. The climate overlay visibly updates after each change.
+- An Earth-sized planet at level 8 holds the 60 fps floor (1% lows) on the reference hardware while the simulation runs.
+- Climate shows believable large-scale structure: equator-to-pole temperature gradient, wet and dry latitude bands, rain shadows behind mountains, and warm and cold coastal currents.
+- A planet can be saved and loaded and reproduces the same state.
+- Core grid and climate behavior are covered by native tests, and `scons tests` passes.
+
+## 8. Open questions
+
+- [ ] Whether level 9 is affordable, which depends on measurement (2.2). It decides whether super-Earths get finer cells.
+- [ ] Local detail beyond the global grid for city-scale zoom (2.4).
+- [ ] Rendering approach for the globe (5.1).
+- [ ] Algorithm for seeded terrain generation: noise-based, plate-based, or noise first and plates once tectonics exists (2.6).
+- [ ] Which hand-authored templates to ship first, and who authors them.
+- [ ] Orbit and rotation parameters beyond sun distance: axial tilt, day length and orbital eccentricity all shape climate. Which does the player control?
+- [ ] Atmosphere: is pressure or composition player-controlled, or derived from planet size and sun distance?
+- [ ] Terrain editing: undo and redo in the sandbox, and whether gravity limits maximum relief (3.5).
+- [ ] The display resolution and refresh rate to test against. The 60 fps floor stands, but a higher-refresh monitor might justify a higher goal.
