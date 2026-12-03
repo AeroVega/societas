@@ -57,6 +57,10 @@ var _help: PanelContainer
 var _busy: PanelContainer
 var _busy_label: Label
 var _flash: Label
+var _undo_button: Button
+var _redo_button: Button
+var _relief_note: Label
+var _was_limited := false
 var _flash_until := 0
 var _state: Dictionary = {}
 var _inspector_dirty := false
@@ -286,7 +290,12 @@ func _build_left_panel() -> void:
 	_brush_strength = _slider(box, "brush_strength", "Strength", 0.0, 1.0, 0.01,
 		func(v): return _strength_text(v),
 		func(v): _set_strength(v))
-	_note(box, "Drag on the globe to sculpt; right-drag spins the globe while a brush is active.")
+	var undo_row := HBoxContainer.new()
+	_undo_button = _button(undo_row, "Undo (Ctrl+Z)", func(): main.undo())
+	_redo_button = _button(undo_row, "Redo (Ctrl+Y)", func(): main.redo())
+	box.add_child(undo_row)
+	_note(box, "Drag on the globe to sculpt; right-drag spins the globe while a brush is active. Gravity caps how high and deep the land can go.")
+	_relief_note = _note(box, "")
 
 	_heading(box, "Save")
 	var save_row := HBoxContainer.new()
@@ -369,6 +378,7 @@ func _build_help() -> void:
 		["R / L / M", "Raise, lower or smooth brush (again to turn off)"],
 		["[ / ]", "Smaller or larger brush"],
 		["Esc", "Brush off, clear the inspector"],
+		["Ctrl+Z / Ctrl+Y", "Undo or redo a brush drag or a setting"],
 		["N", "Day-night shading on or off"],
 		["F5 / F9", "Save or load the planet"],
 		["H or F1", "This help"],
@@ -567,6 +577,16 @@ func _on_snapshot(state: Dictionary) -> void:
 	_pause_button.text = "Resume" if state["paused"] else "Pause"
 	_clock.text = _clock_text(state)
 	_readout.text = _readout_text(state)
+	_undo_button.disabled = state.get("undo_count", 0) == 0
+	_redo_button.disabled = state.get("redo_count", 0) == 0
+	var relief: Dictionary = state.get("relief", {})
+	_relief_note.text = "This planet's gravity allows peaks up to %.1f km and basins down to %.1f km." % [
+		relief.get("max_height_m", 9000.0) / 1000.0, relief.get("max_depth_m", 11000.0) / 1000.0]
+	var limited: bool = state.get("stroke_limited", false)
+	if limited and not _was_limited:
+		flash("Limited by gravity: the land can't go past %.1f km up or %.1f km down here." % [
+			relief.get("max_height_m", 9000.0) / 1000.0, relief.get("max_depth_m", 11000.0) / 1000.0])
+	_was_limited = limited
 	_history.show_history(main.sim.get_history())
 	if state.get("annual_climate", false) != _legend_annual:
 		on_overlay_changed(_legend_overlay)
@@ -755,6 +775,13 @@ func refresh_inspector() -> void:
 	var lon: float = info["longitude_deg"]
 	_add_line("%.1f° %s, %.1f° %s" % [absf(lat), "N" if lat >= 0 else "S", absf(lon), "E" if lon >= 0 else "W"])
 	_add_line("%s, %+.0f m (%.0f km²)" % ["Land" if info["land"] else "Sea", info["elevation_m"], info["area_km2"]])
+	var relief: Dictionary = _state.get("relief", {})
+	var top: float = relief.get("max_height_m", 1e9)
+	var bottom: float = relief.get("max_depth_m", 1e9)
+	if info["elevation_m"] >= top - 1.0:
+		_add_line("Limited by gravity: %.1f km is as high as rock stands here." % (top / 1000.0))
+	elif info["elevation_m"] <= -bottom + 1.0:
+		_add_line("Limited by gravity: %.1f km is as deep as a basin goes here." % (bottom / 1000.0))
 	_add_line("Temperature: %.1f °C now, %.1f °C yearly mean" % [info["temperature_c"], info["annual_temperature_c"]])
 	_add_line("Rain: %.0f mm/yr now, %.0f mm/yr yearly" % [info["precipitation_mm_yr"], info["annual_precipitation_mm"]])
 	_add_line("Ice or snow: %.0f%%" % (info["ice"] * 100.0))

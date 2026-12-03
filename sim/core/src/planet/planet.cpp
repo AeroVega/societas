@@ -56,6 +56,15 @@ PlanetPhysics derive_physics(double radius_km) {
     return p;
 }
 
+ReliefLimits relief_limits(double radius_km) {
+    const double g = derive_physics(radius_km).gravity_ms2;
+    const double g_earth = derive_physics(kEarthRadiusKm).gravity_ms2;
+    ReliefLimits l;
+    l.max_height_m = kEarthMaxHeightM * g_earth / g;
+    l.max_depth_m = kEarthMaxDepthM * g_earth / g;
+    return l;
+}
+
 double star_luminosity(double zone_distance_au) { return zone_distance_au * zone_distance_au; }
 
 double relative_sunlight(double zone_distance_au, double semi_major_axis_au) {

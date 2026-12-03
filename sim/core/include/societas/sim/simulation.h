@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
@@ -118,6 +119,16 @@ public:
     // Global annual mean surface temperature.
     double mean_temperature_c() const { return climate_->global_annual_mean_temperature(); }
     const History &history() const { return history_; }
+
+    // Undo and redo (3.5): one step per brush drag (BeginStroke..EndStroke,
+    // or a lone stroke) or parameter change, up to kUndoDepth. Not saved.
+    static constexpr size_t kUndoDepth = 50;
+    size_t undo_count() const { return undo_.size(); }
+    size_t redo_count() const { return redo_.size(); }
+    // Gravity's limits on relief for this planet, and whether the stroke in
+    // progress (or the last one) ran into them.
+    ReliefLimits relief() const { return relief_limits(params_.radius_km); }
+    bool stroke_limited() const { return stroke_limited_; }
     const std::vector<RecordedCommand> &command_log() const { return log_; }
 
     // Wall time spent in each layer during the last step, in milliseconds.
@@ -145,6 +156,18 @@ private:
     void on_params_changed(const PlanetParams &old_params);
     void record_history();
 
+    struct UndoStep {
+        bool terrain = false;
+        std::vector<int32_t> cells;  // terrain: the cells the step changed
+        std::vector<float> before, after;
+        PlanetParams params_before, params_after;
+    };
+    void brush(const BrushStroke &stroke);
+    void close_stroke();
+    void push_undo(UndoStep step);
+    void restore(const UndoStep &step, bool forward);
+    void clear_undo();
+
     WorldConfig config_;
     PlanetParams params_;
     PresetChoice presets_ = PresetChoice::earth_like();
@@ -165,6 +188,14 @@ private:
     std::vector<RecordedCommand> log_;
     History history_;
     LayerTimes layer_times_;
+
+    // Undo state: deliberately outside saves and the state hash.
+    std::deque<UndoStep> undo_, redo_;
+    bool stroke_open_ = false;
+    bool stroke_limited_ = false;
+    std::vector<int32_t> group_cells_;
+    std::vector<float> group_before_;
+    std::vector<uint8_t> group_touched_;
 };
 
 }  // namespace societas

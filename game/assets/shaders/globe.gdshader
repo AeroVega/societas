@@ -19,6 +19,7 @@ uniform vec3 map_light = vec3(0.4, 0.6, 0.7);
 uniform vec3 cursor_dir = vec3(0.0, 1.0, 0.0);
 uniform float cursor_angle = 0.0;   // radians; 0 hides the ring
 uniform float cursor_width = 0.004;
+uniform vec3 cursor_color : source_color = vec3(1.0);  // amber when gravity limits the stroke
 uniform int selected_cell = -1;
 
 varying flat int cell_id;
@@ -147,7 +148,7 @@ void fragment() {
 	if (cursor_angle > 0.0) {
 		float ang = acos(clamp(dot(up, cursor_dir), -1.0, 1.0));
 		float ring = 1.0 - smoothstep(0.0, cursor_width, abs(ang - cursor_angle));
-		col = mix(col, vec3(1.0), ring * 0.85);
+		col = mix(col, cursor_color, ring * 0.85);
 	}
 	ALBEDO = col;
 }

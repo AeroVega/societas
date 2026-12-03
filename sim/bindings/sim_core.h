@@ -38,6 +38,10 @@ public:
     void set_speed(int index);
     void set_paused(bool paused);
     void set_developer_mode(bool on);
+    void begin_stroke();
+    void end_stroke();
+    void undo();
+    void redo();
     void load_bytes(const godot::PackedByteArray &bytes);
     void set_publish_interval(int ticks);
     void set_worker_threads(int threads);

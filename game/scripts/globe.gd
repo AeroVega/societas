@@ -158,6 +158,10 @@ func set_cursor(direction: Vector3, angle: float, width: float) -> void:
 	_material.set_shader_parameter("cursor_width", width)
 
 
+func set_cursor_limited(limited: bool) -> void:
+	_material.set_shader_parameter("cursor_color", Color(1.0, 0.62, 0.2) if limited else Color.WHITE)
+
+
 func set_selected(cell: int) -> void:
 	_material.set_shader_parameter("selected_cell", cell)
 

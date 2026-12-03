@@ -81,6 +81,22 @@ struct PlanetPhysics {
 
 PlanetPhysics derive_physics(double radius_km);
 
+// Gravity caps relief (3.5, Decided). Facts first: Earth's highest peak
+// stands about 8.8 km above sea level and its deepest trench about 11 km
+// below it, and the height rock can hold up scales inversely with surface
+// gravity. Terrain can't rise above max_height_m or sink below
+// -max_depth_m (metres from the datum, elevation 0).
+constexpr double kEarthMaxHeightM = 9000.0;
+constexpr double kEarthMaxDepthM = 11000.0;
+struct ReliefLimits {
+    double max_height_m = kEarthMaxHeightM;
+    double max_depth_m = kEarthMaxDepthM;
+    double clamp(double elevation_m) const {
+        return elevation_m > max_height_m ? max_height_m : (elevation_m < -max_depth_m ? -max_depth_m : elevation_m);
+    }
+};
+ReliefLimits relief_limits(double radius_km);
+
 // Star brightness in solar units for zone distance D: L = D^2.
 double star_luminosity(double zone_distance_au);
 // Sunlight relative to Earth's at semi-major axis a: (D / a)^2.

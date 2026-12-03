@@ -22,6 +22,7 @@ var selected_cell := -1
 
 var _version := -1
 var _left_down := false
+var _stroke_open := false
 var _right_down := false
 var _drag_moved := 0.0
 var _last_brush_ms := 0
@@ -243,6 +244,8 @@ func _update_cursor() -> void:
 	var radius_km: float = state.get("params", {}).get("radius_km", 6371.0)
 	var width := 0.0025 * clampf(rig.distance - 1.0, 0.3, 3.0)
 	globe.set_cursor(dir, brush_radius_km / radius_km, width)
+	# The ring turns amber while a stroke presses against gravity's limit.
+	globe.set_cursor_limited(_left_down and state.get("stroke_limited", false))
 
 
 # --- Input -------------------------------------------------------------------------
@@ -261,10 +264,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				_drag_moved = 0.0
 				if brush_kind >= 0:
+					# One drag, mouse down to mouse up, is one undo step.
+					sim.begin_stroke()
+					_stroke_open = true
 					_apply_brush(mb.position, true)
 				else:
 					rig.dragging = true
 			else:
+				_end_stroke()
 				rig.dragging = false
 				rig.end_drag()
 				if brush_kind < 0 and _drag_moved < 4.0:
@@ -285,7 +292,29 @@ func _unhandled_input(event: InputEvent) -> void:
 		_handle_key(event as InputEventKey)
 
 
+func _end_stroke() -> void:
+	if _stroke_open:
+		sim.end_stroke()
+		_stroke_open = false
+
+
+func undo() -> void:
+	_end_stroke()
+	sim.undo()
+
+
+func redo() -> void:
+	_end_stroke()
+	sim.redo()
+
+
 func _handle_key(key: InputEventKey) -> void:
+	if key.ctrl_pressed:
+		if key.keycode == KEY_Z and key.shift_pressed or key.keycode == KEY_Y:
+			redo()
+		elif key.keycode == KEY_Z:
+			undo()
+		return
 	match key.keycode:
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
 			set_overlay(key.keycode - KEY_1)
@@ -326,6 +355,7 @@ func _handle_key(key: InputEventKey) -> void:
 
 
 func set_brush(kind: int) -> void:
+	_end_stroke()
 	brush_kind = kind
 	if ui:
 		ui.on_brush_changed()

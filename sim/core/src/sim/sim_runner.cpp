@@ -32,6 +32,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->band_center = sim.band_center();
     s->developer_mode = sim.developer_mode();
     s->limits = sim.limits();
+    s->relief = sim.relief();
+    s->stroke_limited = sim.stroke_limited();
+    s->undo_count = sim.undo_count();
+    s->redo_count = sim.redo_count();
     s->physics = sim.physics();
 
     const Orbit orbit = sim.orbit();

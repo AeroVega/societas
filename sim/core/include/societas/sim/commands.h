@@ -15,9 +15,13 @@ enum class CommandType : int32_t {
     SetSpeed = 2,   // time speed index into Simulation::kSpeeds
     SetPaused = 3,
     SetDeveloperMode = 4,  // open (or close) the engine's full parameter ranges
+    BeginStroke = 5,       // brush strokes until EndStroke form one undo step
+    EndStroke = 6,
+    Undo = 7,
+    Redo = 8,
 };
 constexpr int32_t kLastCommandTypeV1 = 3;
-constexpr int32_t kLastCommandType = 4;
+constexpr int32_t kLastCommandType = 8;
 
 struct Command {
     CommandType type = CommandType::SetParams;
@@ -57,6 +61,11 @@ struct Command {
         Command c;
         c.type = CommandType::SetDeveloperMode;
         c.flag = on;
+        return c;
+    }
+    static Command of(CommandType type) {
+        Command c;
+        c.type = type;
         return c;
     }
 };

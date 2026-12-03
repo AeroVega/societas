@@ -112,6 +112,75 @@ void Simulation::rebuild_grid(int level) {
     terrain_dirty_ = true;
 }
 
+void Simulation::clear_undo() {
+    undo_.clear();
+    redo_.clear();
+    stroke_open_ = false;
+    stroke_limited_ = false;
+    group_cells_.clear();
+    group_before_.clear();
+    group_touched_.assign(elevation_.size(), 0);
+}
+
+void Simulation::push_undo(UndoStep step) {
+    undo_.push_back(std::move(step));
+    if (undo_.size() > kUndoDepth) undo_.pop_front();
+    redo_.clear();  // a new action ends the redo chain
+}
+
+void Simulation::brush(const BrushStroke &stroke) {
+    const BrushResult r = apply_brush(*grid_, params_.radius_km, elevation_, stroke, relief());
+    if (r.changed() > 0) terrain_dirty_ = true;
+    const bool lone = !stroke_open_;
+    if (lone) stroke_limited_ = false;
+    stroke_limited_ = stroke_limited_ || r.limited;
+    if (group_touched_.size() != elevation_.size()) group_touched_.assign(elevation_.size(), 0);
+    // Remember each cell's height before its first change in this drag.
+    for (size_t i = 0; i < r.cells.size(); ++i) {
+        const int c = r.cells[i];
+        if (group_touched_[c]) continue;
+        group_touched_[c] = 1;
+        group_cells_.push_back(c);
+        group_before_.push_back(r.before[i]);
+    }
+    if (lone) {
+        stroke_open_ = true;
+        close_stroke();
+    }
+}
+
+void Simulation::close_stroke() {
+    if (!stroke_open_) return;
+    stroke_open_ = false;
+    if (group_cells_.empty()) return;
+    UndoStep step;
+    step.terrain = true;
+    step.cells = std::move(group_cells_);
+    step.before = std::move(group_before_);
+    step.after.resize(step.cells.size());
+    for (size_t i = 0; i < step.cells.size(); ++i) {
+        step.after[i] = elevation_[step.cells[i]];
+        group_touched_[step.cells[i]] = 0;
+    }
+    group_cells_.clear();
+    group_before_.clear();
+    push_undo(std::move(step));
+}
+
+void Simulation::restore(const UndoStep &step, bool forward) {
+    if (step.terrain) {
+        const std::vector<float> &values = forward ? step.after : step.before;
+        for (size_t i = 0; i < step.cells.size(); ++i) elevation_[step.cells[i]] = values[i];
+        terrain_dirty_ = true;
+    } else {
+        // Settings come back through the current limits, so undo never
+        // steps outside the band either.
+        const PlanetParams old = params_;
+        params_ = limits().apply(forward ? step.params_after : step.params_before, band_center_).clamped();
+        if (params_ != old) on_params_changed(old);
+    }
+}
+
 int Simulation::pick_climate_level(int level) const {
     if (config_.climate_level >= 0) return std::min(config_.climate_level, level);
     return std::max(0, level - kClimateLevelOffset);
@@ -162,6 +231,10 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
             return false;
     }
 
+    // Gravity caps relief on generated and template terrain too.
+    const ReliefLimits relief_now = relief_limits(params.radius_km);
+    for (float &h : elevation) h = static_cast<float>(relief_now.clamp(h));
+
     // The oceans preset: flood the terrain to the intended share of sea.
     if (config.use_presets) {
         params.ocean_level_m = std::clamp(ocean_level_for_share(*grid, elevation, ocean_fraction_for(config.presets)),
@@ -188,6 +261,7 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     rebuild_climate(true);
     history_.clear();
     record_history();
+    clear_undo();
     return true;
 }
 
@@ -211,14 +285,22 @@ void Simulation::on_params_changed(const PlanetParams &old) {
         // atmosphere follows the new radius (3.7), and the grid level may change.
         atmosphere_ = starting_atmosphere(params_.radius_km);
         const int level = config_.grid_level >= 0 ? grid_->level() : grid_level_for_radius(params_.radius_km);
-        if (level != grid_->level()) {
+        const bool new_grid = level != grid_->level();
+        if (new_grid) {
             const auto next = HexGrid::get(level);
             std::vector<float> resampled(next->cell_count());
             for (int c = 0; c < next->cell_count(); ++c) resampled[c] = elevation_[grid_->cell_at(next->center(c))];
             elevation_ = std::move(resampled);
+        }
+        // A new size has new gravity, and so new relief limits.
+        const ReliefLimits limits_now = relief();
+        for (float &h : elevation_) h = static_cast<float>(limits_now.clamp(h));
+        if (new_grid) {
             rebuild_grid(level);
             rebuild_climate(true);
         }
+        // Undo steps refer to the old body and grid: a re-formed planet starts afresh.
+        clear_undo();
     }
     // Ocean level moves coasts; spin, tilt and orbit move the winds that set
     // maritime reach and currents.
@@ -231,12 +313,47 @@ void Simulation::apply(const Command &command) {
         case CommandType::SetParams: {
             // The core enforces the tuning band (or, in developer mode, the
             // engine's ranges), so no interface can step outside it.
+            close_stroke();
             const PlanetParams old = params_;
             params_ = limits().apply(merge_params(params_, command.params, command.param_mask), band_center_).clamped();
+            if (params_ == old) break;
             on_params_changed(old);
+            if (params_.radius_km == old.radius_km) {
+                UndoStep step;
+                step.params_before = old;
+                step.params_after = params_;
+                push_undo(std::move(step));
+            }
             break;
         }
+        case CommandType::BeginStroke:
+            close_stroke();
+            stroke_open_ = true;
+            stroke_limited_ = false;
+            break;
+        case CommandType::EndStroke:
+            close_stroke();
+            break;
+        case CommandType::Undo:
+            close_stroke();
+            if (!undo_.empty()) {
+                UndoStep step = std::move(undo_.back());
+                undo_.pop_back();
+                restore(step, false);
+                redo_.push_back(std::move(step));
+            }
+            break;
+        case CommandType::Redo:
+            close_stroke();
+            if (!redo_.empty()) {
+                UndoStep step = std::move(redo_.back());
+                redo_.pop_back();
+                restore(step, true);
+                undo_.push_back(std::move(step));
+            }
+            break;
         case CommandType::SetDeveloperMode: {
+            close_stroke();
             developer_mode_ = command.flag;
             // Closing developer mode brings the parameters back into the band.
             const PlanetParams old = params_;
@@ -245,8 +362,7 @@ void Simulation::apply(const Command &command) {
             break;
         }
         case CommandType::Brush:
-            apply_brush(*grid_, params_.radius_km, elevation_, command.brush);
-            terrain_dirty_ = true;
+            brush(command.brush);
             break;
         case CommandType::SetSpeed:
             speed_index_ = std::max(0, std::min(kSpeedCount - 1, command.speed_index));
@@ -459,6 +575,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     climate_->update_terrain(elevation_, params_, orbit());
     terrain_dirty_ = false;
     history_ = std::move(history);
+    clear_undo();  // the undo history isn't saved (author's decision)
     presets_ = presets;
     band_center_ = band_center;
     developer_mode_ = developer_mode != 0;

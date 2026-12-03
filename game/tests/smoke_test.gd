@@ -102,6 +102,29 @@ func _initialize() -> void:
 	sim.run_ticks_now(1)
 	sim.fetch_snapshot()
 	_check(absf(sim.get_state()["params"]["axial_tilt_deg"] - 80.0) < 1e-6, "developer mode opens the range")
+	# Undo: one drag is one step; gravity stops the brush and says so.
+	sim.set_developer_mode(false)
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var brushed: int = sim.cell_at(Vector3(0.3, 0.8, 0.2))
+	var before: float = sim.cell_info(brushed)["elevation_m"]
+	var undo_start: int = sim.get_state()["undo_count"]
+	sim.begin_stroke()
+	for i in 30:
+		sim.brush(0, Vector3(0.3, 0.8, 0.2), 900.0, 2000.0)
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var mid: Dictionary = sim.get_state()
+	_check(mid["stroke_limited"], "a tall stroke hits gravity's limit")
+	sim.end_stroke()
+	sim.undo()
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var after_undo: Dictionary = sim.get_state()
+	_check(after_undo["undo_count"] == undo_start and after_undo["redo_count"] == 1, "one drag is one undo step")
+	_check(mid["undo_count"] == undo_start, "the open drag is not a step yet")
+	_check(sim.cell_info(brushed)["elevation_m"] == before, "undo restores the terrain")
+	_check(absf(after_undo["relief"]["max_height_m"] - 9000.0) < 1.0, "relief limit in the state")
 	if _failures == 0:
 		print("PASS")
 		quit(0)

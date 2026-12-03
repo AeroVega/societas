@@ -168,7 +168,7 @@ These need the author's eyes. The sprint does not wait for them.
 | --- | --- | --- |
 | 1 | Geological time: speeds, yearly-average climate, stable and balanced atmosphere, history | done: balanced start (CO2 335.1 to 335.3 µbar over 10 Myr), e-folding 243,000 years, 1 My/s tick 12.8 ms |
 | 2 | Presets, ocean fraction, tuning band, habitability test | done: all 3,072 combinations pass; Cool and Very long year moved, locked transport bent (decision log) |
-| 3 | Undo and redo, gravity relief limits | not started |
+| 3 | Undo and redo, gravity relief limits | done: stroke groups, 50 steps, replay-exact; relief clamps brushes and created terrain |
 | 4 | Title, New game, pause menu, save slots, save version 2, options, autosave | not started |
 | 5 | True colour, smooth sampling, developer mode, shared palette | not started |
 | 6 | Review kit, readability tuning, benchmark, review, docs, report, pull request | not started |

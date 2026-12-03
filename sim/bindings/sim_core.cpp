@@ -100,6 +100,10 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_speed", "index"), &SimCore::set_speed);
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &SimCore::set_paused);
     ClassDB::bind_method(D_METHOD("set_developer_mode", "on"), &SimCore::set_developer_mode);
+    ClassDB::bind_method(D_METHOD("begin_stroke"), &SimCore::begin_stroke);
+    ClassDB::bind_method(D_METHOD("end_stroke"), &SimCore::end_stroke);
+    ClassDB::bind_method(D_METHOD("undo"), &SimCore::undo);
+    ClassDB::bind_method(D_METHOD("redo"), &SimCore::redo);
     ClassDB::bind_method(D_METHOD("load_bytes", "bytes"), &SimCore::load_bytes);
     ClassDB::bind_method(D_METHOD("set_publish_interval", "ticks"), &SimCore::set_publish_interval);
     ClassDB::bind_method(D_METHOD("set_worker_threads", "threads"), &SimCore::set_worker_threads);
@@ -197,6 +201,10 @@ void SimCore::brush(int kind, const Vector3 &direction, double radius_km, double
 void SimCore::set_speed(int index) { runner_->push(core::Command::set_speed(index)); }
 void SimCore::set_paused(bool paused) { runner_->push(core::Command::set_paused(paused)); }
 void SimCore::set_developer_mode(bool on) { runner_->push(core::Command::set_developer_mode(on)); }
+void SimCore::begin_stroke() { runner_->push(core::Command::of(core::CommandType::BeginStroke)); }
+void SimCore::end_stroke() { runner_->push(core::Command::of(core::CommandType::EndStroke)); }
+void SimCore::undo() { runner_->push(core::Command::of(core::CommandType::Undo)); }
+void SimCore::redo() { runner_->push(core::Command::of(core::CommandType::Redo)); }
 
 void SimCore::load_bytes(const PackedByteArray &bytes) {
     runner_->load(std::vector<uint8_t>(bytes.ptr(), bytes.ptr() + bytes.size()));
@@ -239,6 +247,13 @@ Dictionary SimCore::get_state() const {
     d["band_center"] = params_to_dict(s.band_center);
     d["developer_mode"] = s.developer_mode;
     d["limits"] = limits_to_dict(s.limits);
+    Dictionary relief;
+    relief["max_height_m"] = s.relief.max_height_m;
+    relief["max_depth_m"] = s.relief.max_depth_m;
+    d["relief"] = relief;
+    d["stroke_limited"] = s.stroke_limited;
+    d["undo_count"] = static_cast<int64_t>(s.undo_count);
+    d["redo_count"] = static_cast<int64_t>(s.redo_count);
 
     Dictionary phys;
     phys["gravity_ms2"] = s.physics.gravity_ms2;

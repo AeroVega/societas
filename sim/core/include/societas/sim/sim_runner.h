@@ -39,6 +39,9 @@ struct Snapshot {
     PlanetParams band_center;
     bool developer_mode = false;
     ParamLimits limits;  // what the player may set now: the band, or the engine's ranges
+    ReliefLimits relief;  // gravity's limits on terrain height
+    bool stroke_limited = false;  // the stroke in progress (or the last) hit them
+    size_t undo_count = 0, redo_count = 0;
     PlanetPhysics physics{};
 
     // Orbit and sun.
