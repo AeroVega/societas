@@ -159,7 +159,7 @@ The player controls these, besides sun distance:
 
 **Proposed:**
 
-- The star is a fixed Sun-like star for now. Year length follows from sun distance by Kepler's third law (a planet at 1 AU has a year of one Earth year).
+- Sun distance and year length follow the star and orbit rules in 3.8.
 - Tidal locking is a 1:1 spin-orbit lock only. Other resonances are not modelled.
 - The wind rules take rotation rate as an input. An Earth-like day gives the familiar bands of circulation, a 6-hour day gives more and narrower bands, and a tidally locked planet gets a day-side to night-side flow. These are test cases for the climate layer.
 - Day-night and seasonal cycles are derived from these three parameters plus sun distance, so layers that need them (climate, later life) get them from one place in the core.
@@ -177,9 +177,35 @@ This keeps to the core pillar: the player shapes the planet and the sun's positi
 
 **Proposed:**
 
-- The atmosphere is its own layer with its own state: total pressure and the fractions of a small set of gases. Which gases is open (section 8). The greenhouse effect is computed from that state and feeds the climate layer.
+- The atmosphere is its own layer with its own state. The greenhouse effect is computed from that state and feeds the climate layer.
+- **Three gases: Decided.** Carbon dioxide, oxygen and nitrogen. Methane is deferred and may be added later.
+- **State is a partial pressure per gas, in bar.** Total pressure is their sum. Earth today is about 0.78 bar nitrogen, 0.21 bar oxygen and 0.0004 bar carbon dioxide. Partial pressures let each gas have its own sources and sinks, such as volcanoes adding carbon dioxide, weathering and life removing it, and photosynthesis adding oxygen. Nitrogen is largely inert and cycles slowly.
+- **Oxygen starts near zero** on a barren planet, since free oxygen needs photosynthesis.
+- **Water vapour is not a global gas.** It is the strongest greenhouse gas, but it depends on local temperature and ocean cover, so the climate layer computes it per cell as humidity.
+- **The gas list is data, not code.** Adding methane later means adding an entry with its sources, sinks and greenhouse strength, not changing the layer's structure.
 - **A feedback loop, handled with a lag.** Climate depends on the atmosphere, and life and geology depend on the climate and then change the atmosphere. The atmosphere layer reads the previous step's results from those layers, so there is no circular dependency within a step.
 - **In the first slice only size and sun distance act.** Geological activity is a fixed stand-in, and biological processes contribute nothing, because life does not exist until milestone 3. The layer is built from the start to accept all four inputs, so adding them later changes no interfaces.
+
+### 3.8 Star and orbit: **Decided**
+
+**The planet's orbit stays within the habitable zone: Decided.** The player sets the semi-major axis (the orbit's average distance) only within the zone. Eccentricity can still carry the planet in and out of the zone over a year, and that is the player's choice to make the game harder. The interface should show the zone as a band and mark when an orbit's closest or farthest point leaves it.
+
+**The star varies only by moving the habitable zone: Decided.** This gives the player a knob over the length of a year. The knob is the habitable-zone distance *D*: the distance at which a planet receives the sunlight Earth receives today. It runs from Mercury's orbit equivalent (0.387 AU) to Saturn's (9.537 AU), and anywhere between. Playtesting focuses on *D* = 1 AU, an Earth-equivalent orbit.
+
+**Proposed:**
+
+- **A luminosity knob, not a stellar model.** The star's brightness in solar units is `L = D²`, which puts the zone at distance *D*. Star type, colour, spectrum, size and lifetime are not modelled, and the star's brightness does not change over time for now. A star as bright as 91 Suns (the Saturn end) is not a realistic long-lived star, and the game does not pretend otherwise.
+- **Star mass stays at one Sun.** Orbital mechanics then use Kepler's third law with a fixed mass: the year is `a^1.5` Earth years, with the semi-major axis *a* in AU. A planet at Mercury's distance gets Mercury's 88-day year, and one at Saturn's gets Saturn's 29.5-year year.
+- **Zone edges by sunlight.** The habitable zone is the range of semi-major axes where the planet receives between about 1.107 and 0.356 times Earth's sunlight, taken from published estimates for the inner and outer edges of the zone around a Sun-like star. Sunlight is `(D/a)²`, so the zone runs from about 0.95 *D* to 1.68 *D*. These are limits on the control, not climate results: the climate model decides what temperature a given orbit produces.
+- **Eccentricity raises average sunlight.** The orbit-averaged sunlight is `1/(a² √(1−e²))`, about 6% higher at *e* = 1/3 than on a circular orbit of the same *a*. This is a test case for the orbit code.
+
+| Zone position *D* | Star brightness | Allowed semi-major axis | Year length |
+| --- | --- | --- | --- |
+| 0.387 AU (Mercury equivalent) | 0.15 Suns | 0.37 to 0.65 AU | 81 to 191 days |
+| 1.0 AU (Earth equivalent, default) | 1 Sun | 0.95 to 1.68 AU | 338 days to 2.2 years |
+| 9.537 AU (Saturn equivalent) | 91 Suns | 9.1 to 16.0 AU | 27 to 64 years |
+
+The default new planet is *D* = 1 AU and *a* = 1 AU, which gives Earth's sunlight and year.
 
 ## 4. Sim and Godot boundary
 
@@ -228,7 +254,7 @@ The first playable slice (see [ROADMAP.md](../ROADMAP.md), milestone 1) is done 
 - A hex-sphere planet appears in Godot as a 3D globe the player can spin and zoom, at the level chosen for its size.
 - A new planet can start from a seed, a hand-authored template or a blank slate.
 - Time can be paused and run at several speeds.
-- The player can change sun distance, axial tilt, day length, eccentricity and ocean level, and can raise mountains and carve ocean basins with brushes. Planet radius can be changed within the bounds in 2.5, though only Earth-sized is tuned. The climate overlay visibly updates after each change.
+- The player can change the habitable-zone position, the planet's orbital distance within the zone, axial tilt, day length, eccentricity and ocean level, and can raise mountains and carve ocean basins with brushes. Planet radius can be changed within the bounds in 2.5, though only Earth-sized is tuned. The climate overlay visibly updates after each change.
 - Seasons appear when tilt or eccentricity is non-zero, and a tidally locked planet shows a permanent day side and night side.
 - The atmosphere responds to sun distance and planet size, and its effect on temperature is visible in the climate overlay.
 - An Earth-sized planet at level 8 holds the 60 fps floor (1% lows) on the reference hardware at 2560 × 1440 while the simulation runs.
@@ -243,8 +269,7 @@ The first playable slice (see [ROADMAP.md](../ROADMAP.md), milestone 1) is done 
 - [ ] Rendering approach for the globe (5.1).
 - [ ] Algorithm for seeded terrain generation: noise-based, plate-based, or noise first and plates once tectonics exists (2.6).
 - [ ] The final list of first templates (2.6).
-- [ ] The range of sun distance the player can choose.
-- [ ] Whether the star can vary, or stays a fixed Sun-like star.
-- [ ] Which gases and quantities the atmosphere layer tracks (3.7).
+- [ ] Whether the star's brightness should change over the game's billions of years, as real stars do (3.8). It would make the early planet colder and later ones warmer.
+- [ ] How much of each gas a new planet starts with, and how that depends on planet size, sun distance and the geology stand-in (3.7).
 - [ ] Terrain editing: undo and redo in the sandbox, and whether gravity limits maximum relief (3.5).
 - [ ] HDR and 10-bit output: whether Godot 4.7 supports it on the renderer we use, and whether it is worth the work (a presentation item, milestone 8).

@@ -7,8 +7,8 @@ The long-term path from an empty skeleton to a finished Societas, ordered by a l
 The first proof that the core idea works, before life enters the picture.
 
 - A 3D globe you can spin and zoom, with pause and variable time speed.
-- Sandbox controls for sun distance, axial tilt, day length (6 hours to tidally locked), orbital eccentricity, oceans and planet size (Mars-sized to 2.5x Earth), with Earth-sized the tuned size.
-- An atmosphere derived from planet size and sun distance, with geology and life joining it in later milestones.
+- Sandbox controls for the habitable-zone position (Mercury-equivalent to Saturn-equivalent, which sets year length), orbital distance within the zone, axial tilt, day length (6 hours to tidally locked), orbital eccentricity, oceans and planet size (Mars-sized to 2.5x Earth), with Earth-sized the tuned size.
+- An atmosphere of carbon dioxide, oxygen and nitrogen, derived from planet size and sun distance, with geology and life joining it in later milestones. Methane may be added later.
 - Seasons, and a permanent day side and night side on tidally locked planets.
 - Direct terrain editing: raise mountains and carve ocean basins with brushes.
 - Three ways to start a planet: from a seed, from a hand-authored template, or from a blank slate.
