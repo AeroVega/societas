@@ -124,6 +124,12 @@ std::vector<uint8_t> SimRunner::save() {
     return sim_->save();
 }
 
+void SimRunner::set_watched_cell(int cell) {
+    watched_cell_.store(cell);
+    force_publish_.store(true);
+    wake_.notify_all();
+}
+
 Explanation SimRunner::explain(int cell) {
     std::lock_guard<std::mutex> lock(sim_mutex_);
     if (!has_planet_ || cell < 0 || cell >= sim_->grid().cell_count()) return Explanation{};
@@ -189,6 +195,9 @@ void SimRunner::publish(double tick_ms) {
         std::lock_guard<std::mutex> lock(sim_mutex_);
         if (has_planet_) {
             snap = build_snapshot(*sim_, ++version_, worker_threads_.load());
+            const int watched = watched_cell_.load();
+            if (watched >= 0 && watched < sim_->grid().cell_count())
+                snap->watched = sim_->climate().explain(watched, sim_->elevation(), sim_->params().ocean_level_m);
         } else {
             snap = std::make_shared<Snapshot>();
             snap->version = ++version_;
@@ -225,6 +234,7 @@ void SimRunner::loop() {
             }
         }
         const int interval = publish_interval_.load();
+        if (force_publish_.exchange(false)) changed = true;
         if (changed || (time_runs && tick % static_cast<uint64_t>(interval) == 0)) {
             publish(tick_ms);
         }

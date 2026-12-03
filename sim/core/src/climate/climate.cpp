@@ -664,7 +664,7 @@ Explanation Climate::explain(int f, const std::vector<float> &elev, double ocean
     // Temperature: sequential attribution at each coarse cell, then the same
     // linear interpolation the downscale uses, so the parts sum exactly.
     const char *names[] = {"Sunlight", "Reflection (albedo, ice, snow)", "Atmosphere (reference greenhouse)",
-                           "Carbon dioxide and air pressure", "Water vapour", "Heat carried by winds",
+                           "Carbon dioxide and air pressure", "Water vapour (vs. air at 15 C)", "Heat carried by winds",
                            x.land ? "Sea air (maritime)" : "Ocean currents", "Heat storage (seasonal lag)"};
     double parts[8] = {0};
     double t_total = 0.0;

@@ -58,6 +58,8 @@ public:
 
     // Synchronous queries (wait for the current tick).
     godot::Dictionary explain(int cell);
+    void set_watched_cell(int cell);
+    godot::Dictionary get_watched_explanation() const;
     godot::PackedByteArray save_bytes();
 
     static godot::PackedStringArray speed_names();

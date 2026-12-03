@@ -84,6 +84,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("cell_info", "cell"), &SimCore::cell_info);
     ClassDB::bind_method(D_METHOD("cell_center", "cell"), &SimCore::cell_center);
     ClassDB::bind_method(D_METHOD("explain", "cell"), &SimCore::explain);
+    ClassDB::bind_method(D_METHOD("set_watched_cell", "cell"), &SimCore::set_watched_cell);
+    ClassDB::bind_method(D_METHOD("get_watched_explanation"), &SimCore::get_watched_explanation);
     ClassDB::bind_method(D_METHOD("save_bytes"), &SimCore::save_bytes);
     ClassDB::bind_static_method("SimCore", D_METHOD("speed_names"), &SimCore::speed_names);
     ClassDB::bind_static_method("SimCore", D_METHOD("biome_names"), &SimCore::biome_names);
@@ -316,8 +318,18 @@ Dictionary SimCore::cell_info(int cell) const {
     return d;
 }
 
-Dictionary SimCore::explain(int cell) {
-    const core::Explanation x = runner_->explain(cell);
+namespace {
+Dictionary explanation_to_dict(const core::Explanation &x);
+}
+
+Dictionary SimCore::explain(int cell) { return explanation_to_dict(runner_->explain(cell)); }
+
+void SimCore::set_watched_cell(int cell) { runner_->set_watched_cell(cell); }
+
+Dictionary SimCore::get_watched_explanation() const { return explanation_to_dict(held_->watched); }
+
+namespace {
+Dictionary explanation_to_dict(const core::Explanation &x) {
     Dictionary d;
     if (x.cell < 0) return d;
     auto parts = [](const std::vector<core::Contribution> &v) {
@@ -348,6 +360,7 @@ Dictionary SimCore::explain(int cell) {
     d["biome_name"] = core::biome_name(x.biome);
     return d;
 }
+}  // namespace
 
 PackedByteArray SimCore::save_bytes() {
     const std::vector<uint8_t> bytes = runner_->save();

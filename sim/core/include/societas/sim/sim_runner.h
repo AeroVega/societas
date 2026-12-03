@@ -68,6 +68,10 @@ struct Snapshot {
     int texture_height = 0;
     std::vector<uint16_t> texture_a, texture_b;
 
+    // Explanation of the watched cell (cell < 0 when none), computed on the
+    // sim thread so the view never waits for it.
+    Explanation watched;
+
     // Timings of the tick that produced this snapshot (ms).
     Simulation::LayerTimes layer_times;
     double tick_ms = 0.0;
@@ -97,6 +101,10 @@ public:
 
     // The newest snapshot (never null after construction).
     std::shared_ptr<const Snapshot> latest() const;
+
+    // The cell whose explanation each snapshot carries (-1 for none). Setting
+    // it publishes a fresh snapshot soon, even while paused.
+    void set_watched_cell(int cell);
 
     // Synchronous queries; they wait for the current tick to finish.
     std::vector<uint8_t> save();
@@ -141,6 +149,8 @@ private:
     std::atomic<bool> busy_{false};
     std::atomic<int> publish_interval_{2};
     std::atomic<int> worker_threads_{4};
+    std::atomic<int> watched_cell_{-1};
+    std::atomic<bool> force_publish_{false};
     std::thread thread_;
     std::condition_variable wake_;
     std::mutex wake_mutex_;
