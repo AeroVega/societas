@@ -45,7 +45,7 @@ struct ClimateTuning {
     // technical design's decision log).
     double locked_transport_factor = 5.5;
     double maritime_wm2k = 9.0;           // land-ocean air exchange at the coast
-    double current_wm2 = 22.0;            // strength of gyre boundary currents
+    double current_wm2 = 34.0;            // strength of gyre boundary currents (sprint 2: was 22; see the decision log)
     double lapse_rate_k_per_km = 6.5;
     bool ice_albedo_feedback = true;
     bool ocean_currents = true;
