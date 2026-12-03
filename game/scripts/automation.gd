@@ -5,6 +5,9 @@
 #   --select=<lat,lon>         select a cell and open the inspector for --shot
 #   --help                     show the help overlay for --shot
 #   --settle=<frames>          frames to wait after the planet is ready (default 30)
+#   --speed=<index>            time speed for --shot (0 = 1 hour/s ... 10 = 1 million years/s)
+#   --params=<k:v,k:v>         planet parameters to set for --shot, e.g. orbit_ratio:1.02
+#   --seconds=<s>              real seconds to wait before the --shot capture
 #   --shots=<dir>              capture the documentation screenshot set, then quit
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 extends Node
@@ -46,6 +49,17 @@ func _process(_delta: float) -> void:
 
 func _single_shot() -> void:
 	main.set_overlay(int(opts.get("overlay", "0")))
+	if opts.has("speed"):
+		main.set_speed(int(opts["speed"]))
+	if opts.has("params"):
+		# --params=key:value,key:value  (numbers), applied as one command
+		var p := {}
+		for kv in String(opts["params"]).split(","):
+			var pair := kv.split(":")
+			p[pair[0]] = float(pair[1])
+		main.set_params(p)
+	if opts.has("seconds"):
+		await get_tree().create_timer(float(opts["seconds"])).timeout
 	if opts.has("view"):
 		var v := String(opts["view"]).split(",")
 		main.rig.set_view(deg_to_rad(float(v[0])), deg_to_rad(float(v[1])), float(v[2]))

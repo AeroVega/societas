@@ -46,6 +46,7 @@ public:
     int64_t latest_version() const;
     int64_t fetch_snapshot();
     godot::Dictionary get_state() const;
+    godot::Dictionary get_history() const;
     godot::PackedByteArray get_texture_a() const;
     godot::PackedByteArray get_texture_b() const;
     int get_texture_width() const;

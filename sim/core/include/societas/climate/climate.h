@@ -69,6 +69,12 @@ struct WindModel {
     void at(double latitude, const Vec3 &dir, double &u_east, double &v_north, double &rising) const;
 };
 
+// Year-round average of clamp((t0 - T) / width, 0, 1) when T swings through
+// a year as mean + amplitude cos(phase). It turns an annual-mean temperature
+// into the annual-mean ice or snow cover the seasons would give. With
+// amplitude 0 it is the plain clamp.
+double seasonal_mean_ramp(double t0, double width, double mean, double amplitude);
+
 // Biomes from annual temperature and rainfall (Whittaker-style). On a lifeless
 // planet these are the potential biomes the climate would support.
 enum Biome : int32_t {
@@ -149,8 +155,13 @@ public:
     // seasons at time `start_time` are already settled.
     void spin_up(double start_time, double years, const ClimateDrivers &drivers);
 
-    // Advances from time t by dt (years).
-    void step(double t, double dt, const ClimateDrivers &drivers);
+    // Advances from time t by dt (years). With `annual`, the step sees the
+    // climate of a whole year instead of one season (for steps much longer
+    // than a year, at geological speeds): annual-mean sunlight, annual-mean
+    // winds, temperatures at their annual-mean equilibrium, and ice and snow
+    // from the annual mean plus an estimate of the seasonal swing.
+    void step(double t, double dt, const ClimateDrivers &drivers, bool annual = false);
+    bool last_step_annual() const { return annual_; }
 
     // Downscales to the fine grid (all of it, or one cell).
     void downscale(const std::vector<float> &fine_elevation, double ocean_level_m, FineClimate &out,
@@ -159,6 +170,9 @@ public:
 
     // Global summaries.
     double global_mean_temperature() const { return global_mean_t_; }
+    // Area-weighted mean of the annual-mean surface temperatures: what the
+    // atmosphere's weathering and the history graph read.
+    double global_annual_mean_temperature() const;
     double ocean_area_share() const;
     double liquid_ocean_share() const;  // share of the ocean surface free of ice (annual)
 
@@ -177,13 +191,24 @@ public:
 
     void hash(uint64_t &h) const;
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r);
+    // save_version 1 files lack the seasonal-swing fields; they start at zero.
+    bool load(ByteReader &r, uint32_t save_version);
+
+    // Annual-mean sunlight (W/m^2) and the amplitude of its yearly cycle, per
+    // coarse cell, for the current orbit (cached; recomputed when it changes).
+    const std::vector<float> &annual_insolation(const Orbit &orbit);
+    const std::vector<float> &annual_insolation_swing(const Orbit &orbit);
+    // Estimated seasonal swing (amplitude, K) of each surface's temperature
+    // in the last annual step; zero after a seasonal step.
+    const std::vector<float> &ocean_swing() const { return swing_ocean_; }
+    const std::vector<float> &land_swing() const { return swing_land_; }
 
 private:
     struct Surface;
     void compute_insolation(double t, double dt, const Orbit &orbit);
     void compute_winds(const Orbit &orbit, const SunState &mid);
-    void step_temperature(double dt, const ClimateDrivers &drivers);
+    void step_temperature(double dt, const ClimateDrivers &drivers, bool annual);
+    void ensure_annual_insolation(const Orbit &orbit);
     void step_moisture(double dt, int sweeps);
     double equilibrium(double absorbed, double forcing, double transport_k, double global_t, double extra_k,
                        double extra_target, double extra_flux, double guess) const;
@@ -208,7 +233,22 @@ private:
     std::vector<float> precip_, rain_base_, rain_rising_, rain_uplift_, rain_cold_;
     std::vector<float> annual_t_ocean_, annual_t_land_, annual_precip_;
     std::vector<float> albedo_o_, albedo_l_, teq_ocean_, teq_land_;
+    std::vector<float> swing_ocean_, swing_land_;
     double global_mean_t_ = 15.0;
+    bool annual_ = false;
+
+    // Cache of the annual-mean sunlight, keyed on the orbit it came from.
+    struct AnnualKey {
+        double flux = -1, a = 0, e = 0, tilt = 0, year = 0, sidereal = 0;
+        bool locked = false;
+        bool operator==(const AnnualKey &o) const {
+            return flux == o.flux && a == o.a && e == o.e && tilt == o.tilt && year == o.year &&
+                   sidereal == o.sidereal && locked == o.locked;
+        }
+    };
+    AnnualKey annual_key_;
+    std::vector<float> annual_insol_, annual_swing_;
+    SunState annual_sun_;  // declination 0; the mean substellar direction when locked
 };
 
 }  // namespace societas

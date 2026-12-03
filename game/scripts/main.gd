@@ -292,7 +292,7 @@ func _handle_key(key: InputEventKey) -> void:
 		KEY_SPACE:
 			toggle_pause()
 		KEY_EQUAL, KEY_KP_ADD, KEY_PERIOD:
-			set_speed(mini(state.get("speed_index", 3) + 1, 5))
+			set_speed(mini(state.get("speed_index", 3) + 1, SimCore.speed_names().size() - 1))
 		KEY_MINUS, KEY_KP_SUBTRACT, KEY_COMMA:
 			set_speed(maxi(state.get("speed_index", 3) - 1, 0))
 		KEY_R:

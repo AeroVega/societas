@@ -74,6 +74,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("latest_version"), &SimCore::latest_version);
     ClassDB::bind_method(D_METHOD("fetch_snapshot"), &SimCore::fetch_snapshot);
     ClassDB::bind_method(D_METHOD("get_state"), &SimCore::get_state);
+    ClassDB::bind_method(D_METHOD("get_history"), &SimCore::get_history);
     ClassDB::bind_method(D_METHOD("get_texture_a"), &SimCore::get_texture_a);
     ClassDB::bind_method(D_METHOD("get_texture_b"), &SimCore::get_texture_b);
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
@@ -183,6 +184,7 @@ Dictionary SimCore::get_state() const {
     d["time_years"] = s.time_years;
     d["speed_index"] = s.speed_index;
     d["paused"] = s.paused;
+    d["annual_climate"] = s.annual_climate;
     d["grid_generation"] = s.grid_generation;
     d["grid_level"] = s.grid->level();
     d["climate_level"] = s.climate_level;
@@ -228,6 +230,7 @@ Dictionary SimCore::get_state() const {
 
     Dictionary climate;
     climate["global_mean_temperature_c"] = s.global_mean_temperature_c;
+    climate["annual_mean_temperature_c"] = s.annual_mean_temperature_c;
     climate["ocean_share"] = s.ocean_share;
     climate["liquid_ocean_share"] = s.liquid_ocean_share;
     d["climate"] = climate;
@@ -240,6 +243,28 @@ Dictionary SimCore::get_state() const {
     times["terrain_ms"] = s.layer_times.terrain_ms;
     times["orbit_ms"] = s.layer_times.orbit_ms;
     d["timings"] = times;
+    return d;
+}
+
+Dictionary SimCore::get_history() const {
+    const auto &h = held_->history;
+    PackedFloat64Array time, co2, total, temp;
+    const int64_t n = static_cast<int64_t>(h.size());
+    time.resize(n);
+    co2.resize(n);
+    total.resize(n);
+    temp.resize(n);
+    for (int64_t i = 0; i < n; ++i) {
+        time.set(i, h[i].time_years);
+        co2.set(i, h[i].co2_bar);
+        total.set(i, h[i].total_bar);
+        temp.set(i, h[i].mean_temperature_c);
+    }
+    Dictionary d;
+    d["time_years"] = time;
+    d["co2_bar"] = co2;
+    d["total_bar"] = total;
+    d["temperature_c"] = temp;
     return d;
 }
 

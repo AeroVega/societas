@@ -27,3 +27,6 @@
 *.dll binary
 *.exe binary
 *.pck binary
+
+# Binary save files (test fixtures)
+*.societas filter=lfs diff=lfs merge=lfs -text

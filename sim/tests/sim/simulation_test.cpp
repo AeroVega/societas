@@ -1,4 +1,6 @@
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
 #include "doctest/doctest.h"
 #include "societas/sim/simulation.h"
@@ -194,4 +196,86 @@ TEST_CASE("partial parameter updates merge when applied, not when sent") {
     Simulation c;
     REQUIRE(c.load(bytes.data(), bytes.size(), error));
     CHECK(c.command_log()[0].command.param_mask == kParamEccentricity);
+}
+
+namespace {
+std::vector<uint8_t> read_file(const char *path) {
+    std::vector<uint8_t> bytes;
+    FILE *f = std::fopen(path, "rb");
+    if (!f) return bytes;
+    std::fseek(f, 0, SEEK_END);
+    bytes.resize(static_cast<size_t>(std::ftell(f)));
+    std::fseek(f, 0, SEEK_SET);
+    const size_t got = std::fread(bytes.data(), 1, bytes.size(), f);
+    std::fclose(f);
+    bytes.resize(got);
+    return bytes;
+}
+}  // namespace
+
+// The fixture was written by the sprint 1 code (commit 4f2a2af): seed 5,
+// level 4 with climate level 3, 20 ticks at 1 year per second, a raise
+// stroke, the tilt set to 30 degrees, then 10 more ticks.
+TEST_CASE("a version 1 save from sprint 1 loads and continues") {
+    const std::vector<uint8_t> v1 = read_file("sim/tests/data/v1_level4.societas");
+    REQUIRE_MESSAGE(v1.size() == 67488u, "run the tests from the repository root, with Git LFS pulled");
+    uint32_t version = 0;
+    std::memcpy(&version, v1.data() + 8, sizeof(version));
+    CHECK(version == 1);
+
+    Simulation sim;
+    std::string error;
+    REQUIRE_MESSAGE(sim.load(v1.data(), v1.size(), error), error);
+    CHECK(sim.tick() == 30);
+    CHECK(sim.time_years() == doctest::Approx(1.0));
+    CHECK(sim.params().axial_tilt_deg == 30.0);
+    CHECK(sim.config().seed == 5);
+    CHECK(sim.grid().level() == 4);
+    CHECK(sim.climate_level() == 3);
+    CHECK(sim.command_log().size() == 3);
+    CHECK(sim.history().samples().size() == 1);
+    // The stroke is in the terrain: the same seed without it differs.
+    Simulation fresh;
+    REQUIRE(fresh.create(small_world(5), error));
+    CHECK(fresh.elevation() != sim.elevation());
+    // The climate came across: a temperate planet, not a reset one.
+    CHECK(sim.mean_temperature_c() > 0.0);
+    CHECK(sim.mean_temperature_c() < 30.0);
+
+    // It continues at geological speed and saves in the current format.
+    sim.apply(Command::set_speed(10));
+    for (int i = 0; i < 30; ++i) sim.step();
+    CHECK(std::isfinite(sim.mean_temperature_c()));
+    const std::vector<uint8_t> v2 = sim.save();
+    std::memcpy(&version, v2.data() + 8, sizeof(version));
+    CHECK(version == Simulation::kSaveVersion);
+    Simulation again;
+    REQUIRE_MESSAGE(again.load(v2.data(), v2.size(), error), error);
+    CHECK(again.state_hash() == sim.state_hash());
+
+    // A damaged version 1 file is refused with a message, never half loaded.
+    const uint64_t hash = again.state_hash();
+    for (size_t cut : {size_t(12), size_t(200), v1.size() / 2, v1.size() - 1}) {
+        error.clear();
+        CHECK_FALSE(again.load(v1.data(), cut, error));
+        CHECK_FALSE(error.empty());
+    }
+    CHECK(again.state_hash() == hash);
+}
+
+TEST_CASE("saves keep the history and the annual climate") {
+    std::string error;
+    Simulation a;
+    REQUIRE(a.create(small_world(), error));
+    a.apply(Command::set_speed(10));
+    for (int i = 0; i < 41; ++i) a.step();
+    REQUIRE(a.history().samples().size() > 5);
+    const auto bytes = a.save();
+    Simulation b;
+    REQUIRE(b.load(bytes.data(), bytes.size(), error));
+    CHECK(b.history().samples().size() == a.history().samples().size());
+    CHECK(b.climate().land_swing() == a.climate().land_swing());
+    CHECK(b.state_hash() == a.state_hash());
+    for (int i = 0; i < 20; ++i) { a.step(); b.step(); }
+    CHECK(b.state_hash() == a.state_hash());
 }

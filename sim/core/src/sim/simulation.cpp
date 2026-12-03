@@ -168,7 +168,23 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     atmosphere_last_ = 0.0;
     log_.clear();
     rebuild_climate(true);
+    history_.clear();
+    record_history();
     return true;
+}
+
+bool Simulation::annual_climate() const {
+    return tick_dt_years() >= kAnnualClimateYearShare * orbit().year_years();
+}
+
+void Simulation::record_history() {
+    HistorySample s;
+    s.time_years = time_years_;
+    const int co2 = gas_index("carbon_dioxide");
+    s.co2_bar = co2 >= 0 ? atmosphere_.partial_bar[co2] : 0.0;
+    s.total_bar = atmosphere_.total_bar();
+    s.mean_temperature_c = climate_->global_annual_mean_temperature();
+    history_.push(s);
 }
 
 void Simulation::on_params_changed(const PlanetParams &old) {
@@ -230,23 +246,26 @@ void Simulation::step() {
     const Orbit o = orbit();
 
     // Climate: runs every tick, with insolation averaged over the tick so
-    // fast speeds average the seasons rather than alias them.
+    // fast speeds average the seasons rather than alias them, and in its
+    // annual mode when a tick spans most of a year or more.
     auto t0 = Clock::now();
-    climate_->step(time_years_, dt, drivers(o));
+    climate_->step(time_years_, dt, drivers(o), annual_climate());
     layer_times_.climate_ms = ms_since(t0);
     time_years_ += dt;
 
-    // Atmosphere: once per simulated year, reading the previous climate.
+    // Atmosphere: once per simulated year (every tick at geological speeds),
+    // reading the climate's annual mean with a one-step lag (3.7).
     t0 = Clock::now();
     if (time_years_ - atmosphere_last_ >= kAtmosphereIntervalYears) {
         AtmosphereInputs in;
-        in.mean_temperature_c = climate_->global_mean_temperature();
+        in.mean_temperature_c = climate_->global_annual_mean_temperature();
         in.escape_velocity_kms = physics().escape_velocity_kms;
         in.relative_sunlight = o.orbit_mean_flux() / constants::kSolarConstant;
         step_atmosphere(atmosphere_, in, time_years_ - atmosphere_last_);
         atmosphere_last_ = time_years_;
     }
     layer_times_.atmosphere_ms = ms_since(t0);
+    if (tick_ % History::kTicksPerSample == 0) record_history();
 }
 
 uint64_t Simulation::state_hash() const {
@@ -262,6 +281,7 @@ uint64_t Simulation::state_hash() const {
     fnv1a(h, elevation_.data(), elevation_.size() * sizeof(float));
     fnv1a(h, atmosphere_.partial_bar.data(), atmosphere_.partial_bar.size() * sizeof(double));
     climate_->hash(h);
+    history_.hash(h);
     return h;
 }
 
@@ -287,6 +307,7 @@ std::vector<uint8_t> Simulation::save() const {
     w.put_array(elevation_);
     w.put_array(atmosphere_.partial_bar);
     climate_->save(w);
+    history_.save(w);
     // Command log.
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
@@ -301,7 +322,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "not a Societas save file";
         return false;
     }
-    if (!r.get(version) || version != kSaveVersion) {
+    if (!r.get(version) || version < 1 || version > kSaveVersion) {
         error = "unsupported save version " + std::to_string(version);
         return false;
     }
@@ -340,10 +361,15 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         // Parse the climate into a scratch object so a bad file changes nothing.
         const int clevel = climate_level >= 0 ? std::min<int>(climate_level, level) : std::max(0, level - kClimateLevelOffset);
         loaded_climate = std::make_unique<Climate>(HexGrid::get(level), clevel);
-        if (!loaded_climate->load(r)) {
+        if (!loaded_climate->load(r, version)) {
             error = "corrupt climate state";
             return false;
         }
+    }
+    History history;
+    if (version >= 2 && !history.load(r)) {
+        error = "corrupt history";
+        return false;
     }
     uint64_t log_count = 0;
     if (!r.get(log_count) || log_count > (1u << 26)) {
@@ -381,6 +407,8 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     climate_ = std::move(loaded_climate);
     climate_->update_terrain(elevation_, params_, orbit());
     terrain_dirty_ = false;
+    history_ = std::move(history);
+    if (version < 2) record_history();  // version 1 kept no history: start it here
     return true;
 }
 

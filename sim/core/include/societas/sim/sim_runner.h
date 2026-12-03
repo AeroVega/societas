@@ -27,6 +27,7 @@ struct Snapshot {
     double time_years = 0.0;
     int speed_index = kDefaultSpeedIndex;
     bool paused = false;
+    bool annual_climate = false;  // the climate shows whole-year means (geological speeds)
 
     // Planet.
     int grid_generation = 0;
@@ -53,8 +54,12 @@ struct Snapshot {
 
     // Climate summary.
     double global_mean_temperature_c = 0.0;
+    double annual_mean_temperature_c = 0.0;
     double ocean_share = 0.0;
     double liquid_ocean_share = 0.0;
+
+    // CO2 and temperature over the last stretch of time, oldest first.
+    std::vector<HistorySample> history;
 
     // Per-cell fields on the display grid.
     std::vector<float> elevation;

@@ -7,6 +7,7 @@ extends Control
 const PANEL_WIDTH := 350
 const FONT_SIZE := 15
 const ZoneBar := preload("res://scripts/ui/zone_bar.gd")
+const HistoryChart := preload("res://scripts/ui/history_chart.gd")
 
 const MIN_ZONE := 0.387
 const MAX_ZONE := 9.537
@@ -28,6 +29,9 @@ var _last_send_ms := 0
 var _locked: CheckBox
 var _zone_bar: Control
 var _readout: Label
+var _history: Control
+var _legend_overlay := 0
+var _legend_annual := false
 var _clock: Label
 var _speed_label: Label
 var _pause_button: Button
@@ -255,6 +259,10 @@ func _build_left_panel() -> void:
 	_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_readout.add_theme_font_size_override("font_size", FONT_SIZE - 1)
 	box.add_child(_readout)
+	_heading(box, "Atmosphere over time")
+	_history = HistoryChart.new()
+	box.add_child(_history)
+	_note(box, "At 100,000 years per second or faster, nudge the orbit and watch carbon dioxide answer.")
 
 	# Sculpt
 	_heading(box, "Sculpt")
@@ -296,7 +304,7 @@ func _build_time_bar() -> void:
 	_speed_label.custom_minimum_size = Vector2(110, 0)
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	row.add_child(_speed_label)
-	_button(row, "+", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, 5)))
+	_button(row, "+", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, SimCore.speed_names().size() - 1)))
 	_clock = Label.new()
 	_clock.custom_minimum_size = Vector2(380, 0)
 	row.add_child(_clock)
@@ -501,6 +509,9 @@ func _on_snapshot(state: Dictionary) -> void:
 	_pause_button.text = "Resume" if state["paused"] else "Pause"
 	_clock.text = _clock_text(state)
 	_readout.text = _readout_text(state)
+	_history.show_history(main.sim.get_history())
+	if state.get("annual_climate", false) != _legend_annual:
+		on_overlay_changed(_legend_overlay)
 	if main.selected_cell >= 0:
 		_inspector_dirty = true
 
@@ -516,6 +527,9 @@ func _clock_text(state: Dictionary) -> String:
 	var o: Dictionary = state["orbit"]
 	var year_years: float = o["year_days"] / 365.25
 	var t: float = state["time_years"]
+	if state.get("annual_climate", false):
+		# Geological speeds: the age of the planet, and whole-year climate.
+		return "%s   annual mean" % format_age(t)
 	var year := int(floor(t / year_years)) + 1
 	var day := int(fmod(t, year_years) / year_years * o["year_days"]) + 1
 	var ls: float = o["solar_longitude_deg"]
@@ -523,6 +537,15 @@ func _clock_text(state: Dictionary) -> String:
 	if state["params"]["axial_tilt_deg"] < 0.5:
 		season = "no tilt"
 	return "Year %d   day %d of %.0f   %s" % [year, day, o["year_days"], season]
+
+
+# The planet's age at geological speeds: "123,400 years", "4.56 million years".
+static func format_age(years: float) -> String:
+	if years >= 1e9:
+		return "%.3f billion years" % (years / 1e9)
+	if years >= 1e6:
+		return "%.2f million years" % (years / 1e6)
+	return "%s years" % HistoryChart._thousands(years)
 
 
 func _readout_text(state: Dictionary) -> String:
@@ -542,7 +565,8 @@ func _readout_text(state: Dictionary) -> String:
 	lines.append("Air: %.2f bar (N₂ %.2f, O₂ %.2f)" % [atmo["total_bar"], partial.get("nitrogen", 0.0),
 		partial.get("oxygen", 0.0)])
 	lines.append("Greenhouse: %+.1f W/m² vs. Earth, CO₂ %.0f ppm" % [atmo["greenhouse_wm2"], co2_ppm])
-	lines.append("Mean temperature: %.1f °C" % cl["global_mean_temperature_c"])
+	lines.append("Mean temperature: %.1f °C now, %.1f °C annual mean" % [cl["global_mean_temperature_c"],
+		cl.get("annual_mean_temperature_c", cl["global_mean_temperature_c"])])
 	lines.append("Ocean: %.0f%% of surface, %.0f%% of it liquid" % [cl["ocean_share"] * 100.0, cl["liquid_ocean_share"] * 100.0])
 	lines.append("Grid: level %d (%d cells), climate level %d" % [state["grid_level"], state["cell_count"], state["climate_level"]])
 	var t: Dictionary = state["timings"]
@@ -553,6 +577,9 @@ func _readout_text(state: Dictionary) -> String:
 # --- Overlays and legends ---------------------------------------------------------------
 
 func on_overlay_changed(index: int) -> void:
+	_legend_overlay = index
+	_legend_annual = _state.get("annual_climate", false)
+	var when := "annual mean" if _legend_annual else "current"
 	for i in _overlay_buttons.size():
 		_overlay_buttons[i].set_pressed_no_signal(i == index)
 	for c in _legend.get_children():
@@ -563,11 +590,11 @@ func on_overlay_changed(index: int) -> void:
 		1:
 			_gradient_legend([-45.0, -25.0, -10.0, 0.0, 10.0, 20.0, 30.0, 42.0], [Color(0.20, 0.10, 0.42),
 				Color(0.17, 0.33, 0.72), Color(0.45, 0.68, 0.88), Color(0.93, 0.95, 0.95), Color(0.98, 0.86, 0.48),
-				Color(0.95, 0.58, 0.22), Color(0.80, 0.22, 0.13), Color(0.45, 0.05, 0.10)], "°C, current")
+				Color(0.95, 0.58, 0.22), Color(0.80, 0.22, 0.13), Color(0.45, 0.05, 0.10)], "°C, " + when)
 		2:
 			_gradient_legend([0.0, 150.0, 400.0, 800.0, 1400.0, 2200.0, 3500.0, 6000.0], [Color(0.78, 0.62, 0.42),
 				Color(0.88, 0.80, 0.56), Color(0.80, 0.86, 0.55), Color(0.55, 0.76, 0.45), Color(0.27, 0.62, 0.42),
-				Color(0.14, 0.50, 0.58), Color(0.12, 0.32, 0.62), Color(0.16, 0.14, 0.50)], "mm per year, current rate")
+				Color(0.14, 0.50, 0.58), Color(0.12, 0.32, 0.62), Color(0.16, 0.14, 0.50)], "mm per year, " + when + " rate")
 		3:
 			_biome_legend()
 		4:

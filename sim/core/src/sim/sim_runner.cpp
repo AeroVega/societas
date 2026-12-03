@@ -22,6 +22,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->time_years = sim.time_years();
     s->speed_index = sim.speed_index();
     s->paused = sim.paused();
+    s->annual_climate = sim.annual_climate();
     s->grid_generation = sim.grid_generation();
     s->grid = sim.grid_ptr();
     s->climate_level = sim.climate_level();
@@ -48,6 +49,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
 
     const Climate &climate = sim.climate();
     s->global_mean_temperature_c = climate.global_mean_temperature();
+    s->annual_mean_temperature_c = climate.global_annual_mean_temperature();
+    s->history = sim.history().samples();
     s->ocean_share = climate.ocean_area_share();
     s->liquid_ocean_share = climate.liquid_ocean_share();
 

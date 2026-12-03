@@ -11,6 +11,7 @@
 #include "societas/orbit/orbit.h"
 #include "societas/planet/planet.h"
 #include "societas/sim/commands.h"
+#include "societas/sim/history.h"
 #include "societas/terrain/terrain.h"
 
 namespace societas {
@@ -28,9 +29,10 @@ struct WorldConfig {
 
 // Seconds of real time per tick and the time speeds, in simulated years per
 // real second. The tick dt is fixed per speed, never measured from the wall
-// clock, so a run is reproducible from its command log.
+// clock, so a run is reproducible from its command log. The last five are
+// the geological speeds (3.2), where the climate runs in its annual mode.
 constexpr double kTickHz = 30.0;
-constexpr int kSpeedCount = 6;
+constexpr int kSpeedCount = 11;
 constexpr std::array<double, kSpeedCount> kSpeeds = {
     1.0 / constants::kHoursPerYear,       // 1 hour per second
     1.0 / constants::kDaysPerYear,        // 1 day per second
@@ -38,10 +40,21 @@ constexpr std::array<double, kSpeedCount> kSpeeds = {
     1.0 / 12.0,                           // 1 month per second
     1.0,                                  // 1 year per second
     10.0,                                 // 10 years per second
+    100.0,                                // 100 years per second
+    1e3,                                  // 1,000 years per second
+    1e4,                                  // 10,000 years per second
+    1e5,                                  // 100,000 years per second
+    1e6,                                  // 1 million years per second
 };
 constexpr std::array<const char *, kSpeedCount> kSpeedNames = {
-    "1 hour/s", "1 day/s", "1 week/s", "1 month/s", "1 year/s", "10 years/s"};
+    "1 hour/s",     "1 day/s",       "1 week/s",       "1 month/s",       "1 year/s",          "10 years/s",
+    "100 years/s",  "1,000 years/s", "10,000 years/s", "100,000 years/s", "1 million years/s"};
 constexpr int kDefaultSpeedIndex = 3;
+constexpr int kFirstGeologicalSpeed = 6;
+// The climate switches to its annual mode when a tick covers at least this
+// share of the planet's year: shorter steps resolve the seasons, longer ones
+// would only alias them.
+constexpr double kAnnualClimateYearShare = 0.5;
 constexpr int kClimateLevelOffset = 2;
 
 // The whole simulated world: parameters, terrain, atmosphere, climate, clock
@@ -86,6 +99,12 @@ public:
     int speed_index() const { return speed_index_; }
     bool paused() const { return paused_; }
     double tick_dt_years() const { return kSpeeds[speed_index_] / kTickHz; }
+    // True when a tick covers enough of a year that the climate runs in its
+    // annual mode (always at geological speeds on the preset planets).
+    bool annual_climate() const;
+    // Global annual mean surface temperature.
+    double mean_temperature_c() const { return climate_->global_annual_mean_temperature(); }
+    const History &history() const { return history_; }
     const std::vector<RecordedCommand> &command_log() const { return log_; }
 
     // Wall time spent in each layer during the last step, in milliseconds.
@@ -98,7 +117,9 @@ public:
     uint64_t state_hash() const;
 
     // --- Save and load (3.3) -------------------------------------------------
-    static constexpr uint32_t kSaveVersion = 1;
+    // Version 2 adds the climate's seasonal swing and the history. Version 1
+    // saves (sprint 1) still load.
+    static constexpr uint32_t kSaveVersion = 2;
     std::vector<uint8_t> save() const;
     bool load(const uint8_t *data, size_t size, std::string &error);
 
@@ -108,6 +129,7 @@ private:
     void rebuild_climate(bool spin_up);
     ClimateDrivers drivers(const Orbit &orbit) const;
     void on_params_changed(const PlanetParams &old_params);
+    void record_history();
 
     WorldConfig config_;
     PlanetParams params_;
@@ -124,6 +146,7 @@ private:
     double atmosphere_last_ = 0.0;
     bool terrain_dirty_ = true;
     std::vector<RecordedCommand> log_;
+    History history_;
     LayerTimes layer_times_;
 };
 

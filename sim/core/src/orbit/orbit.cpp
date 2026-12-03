@@ -8,6 +8,16 @@ namespace societas {
 
 using namespace constants;
 
+namespace {
+// Fraction of a period elapsed at time t, in [0, 1).
+double wrap_fraction(double t, double period) {
+    double r = std::fmod(t, period);
+    if (r < 0.0) r += period;
+    const double f = r / period;
+    return f < 1.0 ? f : 0.0;
+}
+}  // namespace
+
 double solve_kepler(double mean_anomaly, double eccentricity) {
     const double M = std::remainder(mean_anomaly, kTwoPi);
     // Danby's starting value converges for every eccentricity below 1.
@@ -57,8 +67,9 @@ SunState Orbit::at(double time_years) const {
     SunState s;
     s.time_years = time_years;
     // Time 0 is perihelion, which coincides with the northern winter solstice.
-    const double phase = time_years / year_;
-    s.mean_anomaly = kTwoPi * (phase - std::floor(phase));
+    // fmod is exact, so the phase stays as precise as the clock itself even
+    // billions of years in (geological speeds).
+    s.mean_anomaly = kTwoPi * wrap_fraction(time_years, year_);
     const double E = solve_kepler(s.mean_anomaly, e_);
     s.true_anomaly = 2.0 * std::atan2(std::sqrt(1.0 + e_) * std::sin(E / 2.0), std::sqrt(1.0 - e_) * std::cos(E / 2.0));
     s.distance_au = a_ * (1.0 - e_ * std::cos(E));
@@ -72,9 +83,8 @@ SunState Orbit::at(double time_years) const {
     const Vec3 x0{std::cos(tilt_), 0.0, -std::sin(tilt_)};
     const Vec3 y0{0.0, 1.0, 0.0};
     // Rotation angle; the offset puts the star over longitude 0 at time 0.
-    const double turns = time_years / sidereal_;
     const double theta0 = std::cos(tilt_) >= 0.0 ? kPi : 0.0;
-    const double theta = theta0 + spin_sign_ * kTwoPi * (turns - std::floor(turns));
+    const double theta = theta0 + spin_sign_ * kTwoPi * wrap_fraction(time_years, sidereal_);
     const Vec3 xb = x0 * std::cos(theta) + y0 * std::sin(theta);
     const Vec3 yb = x0 * -std::sin(theta) + y0 * std::cos(theta);
     s.sun_dir_body = normalize(Vec3{dot(sun_inertial, xb), dot(sun_inertial, yb), dot(sun_inertial, spin)});
