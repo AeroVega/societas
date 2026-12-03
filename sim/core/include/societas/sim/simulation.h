@@ -39,6 +39,8 @@ constexpr std::array<double, kSpeedCount> kSpeeds = {
     1.0,                                  // 1 year per second
     10.0,                                 // 10 years per second
 };
+constexpr std::array<const char *, kSpeedCount> kSpeedNames = {
+    "1 hour/s", "1 day/s", "1 week/s", "1 month/s", "1 year/s", "10 years/s"};
 constexpr int kDefaultSpeedIndex = 3;
 constexpr int kClimateLevelOffset = 2;
 

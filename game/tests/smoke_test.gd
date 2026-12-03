@@ -1,0 +1,60 @@
+# Headless smoke test of the GDExtension: loads it, creates a small planet,
+# runs a few ticks and checks the data the view depends on. Exits 0 on pass.
+#   godot --headless --path game --script res://tests/smoke_test.gd
+extends SceneTree
+
+var _failures := 0
+
+
+func _check(condition: bool, what: String) -> void:
+	if condition:
+		print("  ok    ", what)
+	else:
+		print("  FAIL  ", what)
+		_failures += 1
+
+
+func _initialize() -> void:
+	print("Societas smoke test")
+	if not ClassDB.class_exists("SimCore"):
+		print("  FAIL  SimCore class not registered: the extension did not load")
+		quit(1)
+		return
+	var sim: RefCounted = ClassDB.instantiate("SimCore")
+	sim.new_planet({"seed": 7, "start_mode": "seeded", "grid_level": 5, "climate_level": 4})
+	sim.run_ticks_now(10)
+	sim.fetch_snapshot()
+	var state: Dictionary = sim.get_state()
+	_check(state.get("has_planet", false), "planet created")
+	_check(state.get("message", "x") == "", "no error message")
+	_check(state.get("cell_count", 0) == 10242, "level 5 cell count")
+	_check(state.get("tick", 0) == 10, "ten ticks ran")
+	var tex: PackedByteArray = sim.get_texture_a()
+	_check(tex.size() == sim.get_texture_width() * sim.get_texture_height() * 8, "texture A size")
+	var arrays: Array = sim.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	_check(verts.size() == 10242 + 2 * 10242 - 4, "mesh vertex count")
+	_check(idx.size() % 3 == 0 and idx.size() > 0, "mesh indices")
+	var cell: int = sim.cell_at(Vector3(0, 1, 0))
+	_check(cell >= 0, "cell_at the north pole")
+	_check(sim.cell_center(cell).y > 0.99, "north pole is +Y in Godot")
+	var x: Dictionary = sim.explain(cell)
+	var total := 0.0
+	for part in x.get("temperature_parts", []):
+		total += part["value"]
+	_check(absf(total - x.get("temperature_c", 1e9)) < 1e-3, "explain parts sum to the temperature")
+	var bytes: PackedByteArray = sim.save_bytes()
+	_check(bytes.size() > 1000, "save produces bytes")
+	sim.set_paused(true)
+	sim.load_bytes(bytes)
+	sim.run_ticks_now(0)
+	sim.fetch_snapshot()
+	_check(sim.get_state().get("message", "x") == "", "save loads back")
+	_check(SimCore.speed_names().size() == 6, "speed names")
+	if _failures == 0:
+		print("PASS")
+		quit(0)
+	else:
+		print("FAILED: ", _failures)
+		quit(1)

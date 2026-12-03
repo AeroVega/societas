@@ -495,13 +495,18 @@ void Climate::step_moisture(double dt_years, int sweeps) {
     // from the previous step). Fixed sweep order keeps it deterministic.
     for (int it = 0; it < sweeps; ++it) {
         for (int c = 0; c < n; ++c) {
-            double in = 0.0;
+            double in = 0.0, mixed = 0.0;
             for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
                 const int j = g.neighbor(e);
                 in += moisture_[j] * out_rate[rev[e]] * coarse_area_km2_[j] / coarse_area_km2_[c];
+                mixed += moisture_[j];
             }
-            const double supply = evap[c] + in;
-            const double loss = rate[c] + out_total[c];
+            // Eddies also mix moisture with every neighbor, which keeps
+            // convergence lines from piling water into single cells.
+            const double mix = tu.eddy_mixing_per_day;
+            const int count = g.neighbor_count(c);
+            const double supply = evap[c] + in + mix * mixed;
+            const double loss = rate[c] + out_total[c] + mix * count;
             double w = supply / std::max(loss, 1e-6);
             if (w > cap[c]) w = (supply + cap[c]) / (loss + 1.0);  // cold air rains the excess out
             moisture_[c] = static_cast<float>(w);

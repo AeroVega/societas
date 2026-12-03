@@ -52,6 +52,7 @@ struct ClimateTuning {
     double sinking_air_cut = 0.75;        // less rain where air sinks (subtropics)
     double uplift_per_ms = 12.0;           // rain rate per m/s of forced uplift over terrain
     double downslope_cut = 2.5;           // drying of air descending a lee slope
+    double eddy_mixing_per_day = 0.35;    // moisture exchange with each neighbor
     int moisture_sweeps = 10;             // Gauss-Seidel sweeps per step
 };
 
