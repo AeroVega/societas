@@ -7,7 +7,9 @@ The long-term path from an empty skeleton to a finished Societas, ordered by a l
 The first proof that the core idea works, before life enters the picture.
 
 - A 3D globe you can spin and zoom, with pause and variable time speed.
-- Sandbox controls for planet size (Mars-sized to 2.5x Earth), sun distance, orbit, oceans and planetary makeup.
+- Sandbox controls for sun distance, axial tilt, day length (6 hours to tidally locked), orbital eccentricity, oceans and planet size (Mars-sized to 2.5x Earth), with Earth-sized the tuned size.
+- An atmosphere derived from planet size and sun distance, with geology and life joining it in later milestones.
+- Seasons, and a permanent day side and night side on tidally locked planets.
 - Direct terrain editing: raise mountains and carve ocean basins with brushes.
 - Three ways to start a planet: from a seed, from a hand-authored template, or from a blank slate.
 - A stable 60 fps minimum on the author's hardware while the simulation runs.
@@ -67,6 +69,7 @@ The first proof that the core idea works, before life enters the picture.
 - Camera and controls in the RTS tradition, with hotkeys and mouse.
 - Audio and music across the chapters.
 - A decision on whether a block-by-block zoom level is worth its cost, or whether the chronicles already cover it.
+- HDR and 10-bit colour output on displays that support them, if the engine allows it.
 - Accessibility and options.
 
 ## 9. Ending and endgame
