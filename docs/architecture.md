@@ -14,16 +14,32 @@ Societas is a Godot game (`game/`) driven by a C++ planetary simulation (`sim/`)
 
 The core/bindings split keeps the simulation testable without launching Godot and keeps it replaceable if the engine layer changes.
 
+## Simulation modules
+
+| Module | Path | What it holds |
+| --- | --- | --- |
+| Grid | `sim/core/*/grid/` | `HexGrid` (icosahedral hex-sphere, levels 0 to 9, neighbors, corners, `cell_at`) and `GridMapping` (parent, children and interpolation between levels). |
+| Planet | `sim/core/*/planet/` | `PlanetParams` with the decided bounds; gravity, mass and escape velocity; zone and year rules. |
+| Orbit | `sim/core/*/orbit/` | Kepler orbit, sun direction in the planet's frame, daily-mean and instantaneous sunlight. |
+| Atmosphere | `sim/core/*/atmosphere/` | Gas table (data), partial pressures, sources and sinks, greenhouse forcing. |
+| Terrain | `sim/core/*/terrain/` | Blank, seeded and template starts; PNG heightmap decoding; brushes. |
+| Climate | `sim/core/*/climate/` | Rules-based climate on a coarse grid, downscaling, biomes, `explain`. |
+| Sim | `sim/core/*/sim/` | `Simulation` (state, commands, clock, saves), `SimRunner` (sim thread, snapshots), `GlobeMesh`. |
+
+Data flow: the Godot side sends commands (`SimCore.set_params`, `brush`, `set_speed`, ...) that `SimRunner` queues and applies at the next 30 Hz tick; after ticks it publishes an immutable `Snapshot` (display-grid fields and two half-float textures), which `main.gd` uploads to the globe shader. The globe mesh is built once per grid from `build_globe_mesh`.
+
 ## Directory map
 
 ```
 societas/
   game/                 Godot project root (open game/project.godot)
     scenes/             .tscn scenes, one folder per feature as they grow
-    scripts/            GDScript
+    scripts/            GDScript: main (wiring and input), globe (view), camera_rig,
+                        ui/ (HUD), automation, benchmark and screenshot runs
+    tests/              headless smoke test of the extension
     ui/                 menus, HUD, overlays, themes
     assets/
-      art/ audio/ fonts/ shaders/
+      art/ audio/ fonts/ shaders/ templates/ (16-bit PNG heightmaps, LFS)
     bin/                built GDExtension DLLs (ignored by git)
   sim/
     core/
@@ -31,9 +47,10 @@ societas/
       src/              implementation, mirrors include/
     bindings/           godot-cpp wrappers and extension registration
     tests/              native unit tests (doctest), mirror core/src
-  extern/               third-party code (godot-cpp submodule, vendored doctest)
+  extern/               third-party code (godot-cpp submodule, vendored doctest and stb_image)
   docs/                 design notes, architecture, decisions
-  tools/                helper scripts (build, packaging, release)
+  tools/                common.ps1 (Godot and SCons lookup), build, run-demo, smoke-test,
+                        benchmark, screenshots, make_templates.py
   build/                native test output (ignored by git)
 ```
 
@@ -46,6 +63,9 @@ societas/
 
 ## Building and testing
 
-- Extension: `scons` from the repo root writes `game/bin/societas_sim.<platform>.<target>.<arch>.dll`.
-- Native tests: `scons tests`, then run `build/sim_tests`.
-- Both need `git submodule update --init` first for godot-cpp.
+- Extension: `scons platform=windows use_mingw=yes` from the repo root writes `game/bin/societas_sim.<platform>.<target>.<arch>.dll` (or `tools/build.ps1`).
+- Native tests: `scons tests platform=windows use_mingw=yes`, then run `build/sim_tests` from the repo root (some tests read the templates), or `tools/build.ps1 -Tests`.
+- Godot smoke test: `tools/smoke-test.ps1` (headless).
+- Frame-rate benchmark: `tools/benchmark.ps1`; screenshots: `tools/screenshots.ps1`.
+- All need `git submodule update --init` first for godot-cpp, and `git lfs pull` for the templates.
+- The core builds without exceptions (godot-cpp's flags): invariants use `SOCIETAS_CHECK`, recoverable errors are return values.

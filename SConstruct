@@ -18,7 +18,9 @@ def cpp_files(root):
 
 # sim/core is compiled once and shared by the extension and the tests.
 core_env = env.Clone()
-core_env.Append(CPPPATH=["sim/core/include/"])
+core_env.Append(CPPPATH=["sim/core/include/", "extern/"])
+if not env.get("is_msvc", False):
+    core_env.Append(CCFLAGS=["-Wall", "-Wextra"])
 core_objects = core_env.Object(cpp_files("sim/core/src"))
 
 # GDExtension library: core logic plus the thin Godot bindings.
@@ -33,6 +35,8 @@ Default(library)
 # Native tests: core only, never linked against Godot.
 test_env = core_env.Clone()
 test_env.Append(CPPPATH=["extern/"])
+# The core shares godot-cpp's -fno-exceptions; REQUIRE then aborts the test case.
+test_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"])
 tests = test_env.Program(
     "build/sim_tests",
     source=core_objects + test_env.Object(cpp_files("sim/tests")),

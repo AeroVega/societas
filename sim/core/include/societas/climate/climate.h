@@ -1,0 +1,214 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "societas/atmosphere/atmosphere.h"
+#include "societas/grid/grid_mapping.h"
+#include "societas/grid/hex_grid.h"
+#include "societas/orbit/orbit.h"
+#include "societas/planet/planet.h"
+#include "societas/util/binary_io.h"
+
+namespace societas {
+
+// Rules-based climate (technical design 3.1, 3.4; design notes "Simulation
+// model"). Not fluid dynamics: every value is built from named, explainable
+// contributions.
+//
+// The climate runs on a coarse grid (the display level minus two, about
+// 110 km cells on an Earth-sized planet) so large-scale transport converges
+// in a few iterations, and is downscaled to the display grid with the fine
+// elevation: lapse rate, snow line, coastlines and windward rain.
+//
+// Each coarse cell carries two surfaces, land and ocean, each with its own
+// temperature. A fine cell reads the surface it actually is.
+
+// Tunable rules. Defaults are the tuned values; tests flip switches to show
+// what a rule does.
+struct ClimateTuning {
+    // Energy balance
+    double albedo_ocean = 0.26;
+    double albedo_land = 0.31;
+    double albedo_sea_ice = 0.60;
+    double albedo_snow = 0.66;
+    double emissivity_ref = 0.607;        // effective emissivity at 15 C, reference atmosphere
+    double water_vapor_per_k = 0.0022;    // emissivity drop per kelvin of warming (water vapour)
+    double heat_capacity_ocean = 1.7e8;   // J/m^2/K, ~40 m mixed layer
+    double heat_capacity_land = 1.2e7;    // J/m^2/K
+    double transport_wm2k = 2.9;          // heat transport toward the global mean
+    double maritime_wm2k = 9.0;           // land-ocean air exchange at the coast
+    double current_wm2 = 22.0;            // strength of gyre boundary currents
+    double lapse_rate_k_per_km = 6.5;
+    bool ice_albedo_feedback = true;
+    bool ocean_currents = true;
+
+    // Water
+    double evaporation_mm_day = 3.4;      // open ocean at 15 C and moderate wind
+    double rain_rate_per_day = 0.11;      // base rate at which carried moisture rains out
+    double rising_air_gain = 1.6;         // extra rain where air rises (ITCZ, polar front)
+    double sinking_air_cut = 0.75;        // less rain where air sinks (subtropics)
+    double uplift_per_ms = 12.0;           // rain rate per m/s of forced uplift over terrain
+    double downslope_cut = 2.5;           // drying of air descending a lee slope
+    double eddy_mixing_per_day = 0.35;    // moisture exchange with each neighbor
+    int moisture_sweeps = 10;             // Gauss-Seidel sweeps per step
+};
+
+// Large-scale wind from rotation rate (3.6): circulation bands whose number
+// and width follow the day length, or a day-to-night flow when tidally locked.
+struct WindModel {
+    bool day_night_flow = false;
+    double cells_per_hemisphere = 3.0;
+    double thermal_equator = 0.0;  // radians, follows the sun with the seasons
+    Vec3 substellar{1.0, 0.0, 0.0};
+
+    static WindModel from(const Orbit &orbit, const SunState &sun);
+    // Surface wind (m/s, east and north) and vertical motion (+1 rising, -1 sinking).
+    void at(double latitude, const Vec3 &dir, double &u_east, double &v_north, double &rising) const;
+};
+
+// Biomes from annual temperature and rainfall (Whittaker-style). On a lifeless
+// planet these are the potential biomes the climate would support.
+enum Biome : int32_t {
+    kBiomeOcean = 0,
+    kBiomeSeaIce,
+    kBiomeIceSheet,
+    kBiomeTundra,
+    kBiomeBorealForest,
+    kBiomeColdDesert,
+    kBiomeTemperateDesert,
+    kBiomeGrassland,
+    kBiomeTemperateForest,
+    kBiomeTemperateRainforest,
+    kBiomeHotDesert,
+    kBiomeShrubland,
+    kBiomeSavanna,
+    kBiomeSeasonalForest,
+    kBiomeTropicalRainforest,
+    kBiomeCount
+};
+const char *biome_name(int biome);
+int classify_biome(bool land, double annual_temp_c, double annual_precip_mm, double ice_fraction);
+
+// Named contributions that sum exactly to a value (3.4).
+struct Contribution {
+    std::string name;
+    double value;
+};
+struct Explanation {
+    int cell = -1;
+    bool land = false;
+    double elevation_m = 0.0;
+    double temperature_c = 0.0;
+    std::vector<Contribution> temperature;  // sums to temperature_c
+    double precipitation_mm_yr = 0.0;
+    std::vector<Contribution> precipitation;  // sums to precipitation_mm_yr
+    double moisture_mm = 0.0;                 // water carried in the air
+    double moisture_vs_ocean = 0.0;           // relative to open ocean nearby
+    double annual_temperature_c = 0.0;
+    double annual_precipitation_mm = 0.0;
+    double ice_fraction = 0.0;
+    double wind_east_ms = 0.0, wind_north_ms = 0.0;
+    int biome = 0;
+};
+
+// Per-step drivers from the other layers.
+struct ClimateDrivers {
+    const Orbit *orbit = nullptr;
+    Greenhouse greenhouse;
+    double rotation_hours = 24.0;  // sidereal day, for the transport factor
+};
+
+// Fine-grid fields produced by downscaling, for snapshots and queries.
+struct FineClimate {
+    std::vector<float> temperature_c;
+    std::vector<float> precipitation_mm_yr;
+    std::vector<float> annual_temperature_c;
+    std::vector<float> annual_precipitation_mm;
+    std::vector<float> ice;
+    std::vector<float> wind_east, wind_north;
+    std::vector<uint8_t> biome;
+};
+
+class Climate {
+public:
+    Climate(std::shared_ptr<const HexGrid> fine, int climate_level, ClimateTuning tuning = {});
+
+    const HexGrid &coarse() const { return mapping_.coarse(); }
+    const HexGrid &fine() const { return mapping_.fine(); }
+    const GridMapping &mapping() const { return mapping_; }
+    const ClimateTuning &tuning() const { return tuning_; }
+
+    // Recomputes terrain-derived inputs (land share, relief, maritime
+    // influence, currents) from the fine elevation and the ocean level.
+    void update_terrain(const std::vector<float> &fine_elevation, const PlanetParams &params, const Orbit &orbit);
+
+    // Starts from a uniform state and runs years_of_spin_up years so the
+    // seasons at time `start_time` are already settled.
+    void spin_up(double start_time, double years, const ClimateDrivers &drivers);
+
+    // Advances from time t by dt (years).
+    void step(double t, double dt, const ClimateDrivers &drivers);
+
+    // Downscales to the fine grid (all of it, or one cell).
+    void downscale(const std::vector<float> &fine_elevation, double ocean_level_m, FineClimate &out,
+                   int threads = 4) const;
+    Explanation explain(int fine_cell, const std::vector<float> &fine_elevation, double ocean_level_m) const;
+
+    // Global summaries.
+    double global_mean_temperature() const { return global_mean_t_; }
+    double ocean_area_share() const;
+    double liquid_ocean_share() const;  // share of the ocean surface free of ice (annual)
+
+    // Coarse state, for tests and the inspector.
+    const std::vector<float> &ocean_temperature() const { return t_ocean_; }
+    const std::vector<float> &land_temperature() const { return t_land_; }
+    const std::vector<float> &precipitation() const { return precip_; }  // mm/day
+    const std::vector<float> &land_share() const { return land_frac_; }
+    const std::vector<float> &sea_ice() const { return ice_ocean_; }
+    const std::vector<float> &snow() const { return snow_land_; }
+    const std::vector<float> &wind_east() const { return wind_u_; }
+    const std::vector<float> &wind_north() const { return wind_v_; }
+    const std::vector<float> &albedo_ocean() const { return albedo_o_; }
+    const std::vector<float> &albedo_land() const { return albedo_l_; }
+    const std::vector<float> &insolation() const { return insol_; }
+
+    void hash(uint64_t &h) const;
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
+
+private:
+    struct Surface;
+    void compute_insolation(double t, double dt, const Orbit &orbit);
+    void compute_winds(const Orbit &orbit, const SunState &mid);
+    void step_temperature(double dt, const ClimateDrivers &drivers);
+    void step_moisture(double dt, int sweeps);
+    double equilibrium(double absorbed, double forcing, double transport_k, double global_t, double extra_k,
+                       double extra_target, double extra_flux, double guess) const;
+
+    ClimateTuning tuning_;
+    GridMapping mapping_;
+    std::vector<double> coarse_area_km2_;
+    std::vector<int> rev_;  // for each neighbor entry c->j, the entry j->c
+    double radius_km_ = 6371.0;
+
+    // Terrain-derived (recomputed by update_terrain).
+    std::vector<float> land_frac_, surface_height_m_, grad_e_, grad_n_, maritime_, current_wm2_;
+    std::vector<float> fine_grad_e_, fine_grad_n_;
+    bool locked_ = false;
+
+    // Drivers of the current step.
+    std::vector<float> insol_, wind_u_, wind_v_, rising_, upslope_;
+    double transport_k_ = 0.0, forcing_ = 0.0;
+
+    // State.
+    std::vector<float> t_ocean_, t_land_, ice_ocean_, snow_land_, moisture_;
+    std::vector<float> precip_, rain_base_, rain_rising_, rain_uplift_, rain_cold_;
+    std::vector<float> annual_t_ocean_, annual_t_land_, annual_precip_;
+    std::vector<float> albedo_o_, albedo_l_, teq_ocean_, teq_land_;
+    double global_mean_t_ = 15.0;
+};
+
+}  // namespace societas

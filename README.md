@@ -2,7 +2,9 @@
 
 A real-time god game on a planetary scale. Start with a lifeless rock, shape its oceans, orbit and continents, and watch life, culture and civilization grow out of the world you built, in the spirit of *Guns, Germs, and Steel*.
 
-> **Status: pre-alpha.** The repository currently holds the project skeleton and a placeholder simulation. There is nothing to play yet. Follow progress in the [roadmap](ROADMAP.md).
+> **Status: pre-alpha.** The first vertical slice is playable: a hex-sphere planet you can spin, sculpt and retune while a rules-based climate responds. There is no life yet. Follow progress in the [roadmap](ROADMAP.md) and the [sprint 1 report](docs/sprints/01-vertical-slice/REPORT.md).
+
+![The default planet](docs/sprints/01-vertical-slice/default_1_terrain.png)
 
 ## What it is
 
@@ -61,7 +63,21 @@ build/sim_tests
 
 If you cloned without `--recurse-submodules`, run `git submodule update --init`.
 
-Then open `game/project.godot` in Godot and run the project. For now it prints a greeting from the C++ core and quits.
+Then open `game/project.godot` in Godot and run the project, or use the one-command launch below.
+
+## Running the demo
+
+```powershell
+tools/run-demo.ps1
+```
+
+It builds the extension if needed and opens the demo. Godot is found through the `GODOT` environment variable (point it at `Godot_v4.7.2-stable_win64_console.exe`), then the standard install folder, then the PATH.
+
+For a standalone copy to play outside the repo, `tools/export-playtest.ps1` writes `build/playtest/Societas.exe` with its `.pck` and the simulation DLL. Keep the folder's files together. It needs no Godot export templates.
+
+In the demo: drag to spin, scroll to zoom, click a cell to see its climate and why. Keys `1` to `6` switch overlays (terrain, temperature, rainfall, biomes, winds, ice), `Space` pauses, `+` and `−` change speed, `R`, `L` and `M` pick the raise, lower and smooth brushes, `[` and `]` size them, `F5` and `F9` save and load, and `H` shows every control.
+
+Other scripts: `tools/smoke-test.ps1` (headless check of the extension), `tools/benchmark.ps1` (frame rate at 2560 × 1440), `tools/screenshots.ps1`, `tools/make_templates.py` (planet templates; needs `pip install -r tools/requirements.txt`).
 
 ## Documentation
 

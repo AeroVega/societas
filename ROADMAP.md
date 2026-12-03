@@ -6,16 +6,11 @@ The long-term path from an empty skeleton to a finished Societas, ordered by a l
 
 The first proof that the core idea works, before life enters the picture.
 
-- A 3D globe you can spin and zoom, with pause and variable time speed.
-- Sandbox controls for the habitable-zone position (Mercury-equivalent to Saturn-equivalent, which sets year length), orbital distance within the zone, axial tilt, day length (6 hours to tidally locked), orbital eccentricity, oceans and planet size (Mars-sized to 2.5x Earth), with Earth-sized the tuned size.
-- An atmosphere of carbon dioxide, oxygen and nitrogen, derived from planet size and sun distance, with geology and life joining it in later milestones. Methane may be added later.
-- Seasons, and a permanent day side and night side on tidally locked planets.
-- Direct terrain editing: raise mountains and carve ocean basins with brushes.
-- Three ways to start a planet: from a seed, from a hand-authored template, or from a blank slate.
-- A stable 60 fps minimum on the author's hardware while the simulation runs.
-- A rules-based climate model (elevation, latitude and poles, albedo, wind and ocean currents) whose zones visibly respond as you change the planet.
-- Rain shadows, wet and dry latitude bands, and warm and cold coastal currents that players can discover and explain.
-- A title screen with New game, Load game and Options, and save and load of a planet.
+- A title screen with New game, Load game and Options.
+- Preset planet sizes, spins and orbits as the way the player chooses difficulty, with much tighter player-facing limits on the orbit and planet controls, so every new planet can host life as we know it (see the steering section in [docs/design-notes.md](docs/design-notes.md)).
+- The author's review of the first templates and of the climate tuning against play.
+- Atmosphere that visibly answers sun distance within a play session (its sources and sinks act on geological time today).
+- Undo for terrain edits, and whether gravity should limit relief.
 
 ## 2. Living planet: tectonics, biomes and the layered simulation
 

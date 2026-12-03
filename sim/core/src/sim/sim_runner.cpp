@@ -1,0 +1,273 @@
+#include "societas/sim/sim_runner.h"
+
+#include <chrono>
+#include <algorithm>
+#include <cmath>
+
+#include "societas/util/half.h"
+
+namespace societas {
+
+namespace {
+using Clock = std::chrono::steady_clock;
+double ms_since(Clock::time_point t0) { return std::chrono::duration<double, std::milli>(Clock::now() - t0).count(); }
+}  // namespace
+
+std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version, int threads) {
+    auto s = std::make_shared<Snapshot>();
+    const auto t0 = Clock::now();
+    s->version = version;
+    s->has_planet = true;
+    s->tick = sim.tick();
+    s->time_years = sim.time_years();
+    s->speed_index = sim.speed_index();
+    s->paused = sim.paused();
+    s->grid_generation = sim.grid_generation();
+    s->grid = sim.grid_ptr();
+    s->climate_level = sim.climate_level();
+    s->config = sim.config();
+    s->params = sim.params();
+    s->physics = sim.physics();
+
+    const Orbit orbit = sim.orbit();
+    s->year_days = orbit.year_days();
+    s->solar_day_hours = orbit.solar_day_years() * constants::kHoursPerYear;
+    s->sunlight_relative = orbit.orbit_mean_flux() / constants::kSolarConstant;
+    s->sun = orbit.at(sim.time_years());
+    s->flux_now_wm2 = s->sun.flux_wm2;
+    s->distance_au = s->sun.distance_au;
+    s->semi_major_axis_au = orbit.semi_major_axis_au();
+    s->perihelion_au = orbit.perihelion_au();
+    s->aphelion_au = orbit.aphelion_au();
+    s->zone_inner_au = s->params.zone_distance_au * min_orbit_ratio();
+    s->zone_outer_au = s->params.zone_distance_au * max_orbit_ratio();
+
+    s->partial_bar = sim.atmosphere().partial_bar;
+    s->total_bar = sim.atmosphere().total_bar();
+    s->greenhouse_wm2 = sim.greenhouse().forcing_wm2;
+
+    const Climate &climate = sim.climate();
+    s->global_mean_temperature_c = climate.global_mean_temperature();
+    s->ocean_share = climate.ocean_area_share();
+    s->liquid_ocean_share = climate.liquid_ocean_share();
+
+    s->elevation = sim.elevation();
+    climate.downscale(s->elevation, s->params.ocean_level_m, s->climate, threads);
+
+    const int n = sim.grid().cell_count();
+    const int w = Snapshot::kTextureWidth;
+    s->texture_height = (n + w - 1) / w;
+    const size_t texels = static_cast<size_t>(w) * s->texture_height;
+    s->texture_a.assign(texels * 4, 0);
+    s->texture_b.assign(texels * 4, 0);
+    const FineClimate &f = s->climate;
+    // Pack in parallel chunks; each thread writes only its own cells.
+    auto pack = [&](int begin, int end) {
+    for (int c = begin; c < end; ++c) {
+        uint16_t *a = &s->texture_a[4 * static_cast<size_t>(c)];
+        uint16_t *b = &s->texture_b[4 * static_cast<size_t>(c)];
+        a[0] = float_to_half(s->elevation[c]);
+        a[1] = float_to_half(f.temperature_c[c]);
+        a[2] = float_to_half(f.precipitation_mm_yr[c]);
+        a[3] = float_to_half(f.ice[c]);
+        b[0] = float_to_half(static_cast<float>(f.biome[c]));
+        b[1] = float_to_half(f.wind_east[c]);
+        b[2] = float_to_half(f.wind_north[c]);
+        b[3] = float_to_half(f.annual_temperature_c[c]);
+    }
+    };
+    const int workers = std::max(1, threads);
+    std::vector<std::thread> pool;
+    const int chunk = (n + workers - 1) / workers;
+    for (int t = 1; t < workers; ++t) {
+        const int b0 = t * chunk, e0 = std::min(n, b0 + chunk);
+        if (b0 < e0) pool.emplace_back(pack, b0, e0);
+    }
+    pack(0, std::min(n, chunk));
+    for (auto &th : pool) th.join();
+    s->layer_times = sim.last_layer_times();
+    s->publish_ms = ms_since(t0);
+    return s;
+}
+
+SimRunner::SimRunner() : sim_(std::make_unique<Simulation>()) {
+    latest_ = std::make_shared<Snapshot>();
+}
+
+SimRunner::~SimRunner() { stop(); }
+
+void SimRunner::start() {
+    if (running_.exchange(true)) return;
+    thread_ = std::thread([this] { loop(); });
+}
+
+void SimRunner::stop() {
+    if (!running_.exchange(false)) return;
+    wake_.notify_all();
+    if (thread_.joinable()) thread_.join();
+}
+
+void SimRunner::new_planet(const WorldConfig &config) {
+    std::lock_guard<std::mutex> lock(queue_mutex_);
+    Request r{Request::NewPlanet, config, {}};
+    requests_.push_back(std::move(r));
+    busy_.store(true);
+}
+
+void SimRunner::load(std::vector<uint8_t> bytes) {
+    std::lock_guard<std::mutex> lock(queue_mutex_);
+    Request r{Request::Load, WorldConfig{}, std::move(bytes)};
+    requests_.push_back(std::move(r));
+    busy_.store(true);
+}
+
+void SimRunner::push(const Command &command) {
+    std::lock_guard<std::mutex> lock(queue_mutex_);
+    commands_.push_back(command);
+}
+
+std::shared_ptr<const Snapshot> SimRunner::latest() const {
+    std::lock_guard<std::mutex> lock(snapshot_mutex_);
+    return latest_;
+}
+
+std::vector<uint8_t> SimRunner::save() {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_) return {};
+    return sim_->save();
+}
+
+void SimRunner::set_watched_cell(int cell) {
+    watched_cell_.store(cell);
+    force_publish_.store(true);
+    wake_.notify_all();
+}
+
+Explanation SimRunner::explain(int cell) {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_ || cell < 0 || cell >= sim_->grid().cell_count()) return Explanation{};
+    return sim_->climate().explain(cell, sim_->elevation(), sim_->params().ocean_level_m);
+}
+
+bool SimRunner::handle_requests() {
+    bool changed = false;
+    for (;;) {
+        Request req;
+        {
+            std::lock_guard<std::mutex> lock(queue_mutex_);
+            if (requests_.empty()) break;
+            req = std::move(requests_.front());
+            requests_.pop_front();
+        }
+        // Build the new world aside, then swap it in, so queries keep
+        // working on the old one while this takes seconds.
+        auto next = std::make_unique<Simulation>();
+        std::string error;
+        bool ok = false;
+        if (req.kind == Request::NewPlanet) {
+            ok = next->create(req.config, error);
+            if (!ok) error = "Could not create the planet: " + error;
+        } else {
+            ok = next->load(req.bytes.data(), req.bytes.size(), error);
+            if (!ok) error = "Could not load the save: " + error;
+        }
+        if (ok) {
+            std::lock_guard<std::mutex> lock(sim_mutex_);
+            sim_ = std::move(next);
+            has_planet_ = true;
+            last_message_.clear();
+            changed = true;
+        } else {
+            last_message_ = error;
+            changed = true;
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(queue_mutex_);
+        if (requests_.empty()) busy_.store(false);
+    }
+    return changed;
+}
+
+bool SimRunner::drain_commands() {
+    std::deque<Command> pending;
+    {
+        std::lock_guard<std::mutex> lock(queue_mutex_);
+        pending.swap(commands_);
+    }
+    if (pending.empty()) return false;
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_) return false;
+    for (const Command &c : pending) sim_->apply(c);
+    return true;
+}
+
+void SimRunner::publish(double tick_ms) {
+    std::shared_ptr<Snapshot> snap;
+    {
+        std::lock_guard<std::mutex> lock(sim_mutex_);
+        if (has_planet_) {
+            snap = build_snapshot(*sim_, ++version_, worker_threads_.load());
+            const int watched = watched_cell_.load();
+            if (watched >= 0 && watched < sim_->grid().cell_count())
+                snap->watched = sim_->climate().explain(watched, sim_->elevation(), sim_->params().ocean_level_m);
+        } else {
+            snap = std::make_shared<Snapshot>();
+            snap->version = ++version_;
+        }
+    }
+    snap->busy = busy_.load();
+    snap->message = last_message_;
+    if (tick_ms > 0.0) last_tick_ms_ = tick_ms;
+    snap->tick_ms = last_tick_ms_;
+    std::lock_guard<std::mutex> lock(snapshot_mutex_);
+    latest_ = std::move(snap);
+}
+
+void SimRunner::loop() {
+    const auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / kTickHz));
+    auto next = Clock::now();
+    double tick_ms = 0.0;
+    bool was_busy = false;
+    while (running_.load()) {
+        if (busy_.load() && !was_busy) publish();  // let the view show progress
+        was_busy = busy_.load();
+        bool changed = handle_requests();
+        changed |= drain_commands();
+        bool time_runs = false;
+        uint64_t tick = 0;
+        {
+            std::lock_guard<std::mutex> lock(sim_mutex_);
+            if (has_planet_) {
+                const auto t0 = Clock::now();
+                sim_->step();
+                tick_ms = ms_since(t0);
+                time_runs = !sim_->paused();
+                tick = sim_->tick();
+            }
+        }
+        const int interval = publish_interval_.load();
+        if (force_publish_.exchange(false)) changed = true;
+        if (changed || (time_runs && tick % static_cast<uint64_t>(interval) == 0)) {
+            publish(tick_ms);
+        }
+        next += period;
+        const auto now = Clock::now();
+        if (next < now - period) next = now;  // fell behind: do not try to catch up
+        std::unique_lock<std::mutex> lock(wake_mutex_);
+        wake_.wait_until(lock, next, [this] { return !running_.load(); });
+    }
+}
+
+void SimRunner::run_ticks_now(int n) {
+    handle_requests();
+    drain_commands();
+    {
+        std::lock_guard<std::mutex> lock(sim_mutex_);
+        if (has_planet_)
+            for (int i = 0; i < n; ++i) sim_->step();
+    }
+    publish();
+}
+
+}  // namespace societas

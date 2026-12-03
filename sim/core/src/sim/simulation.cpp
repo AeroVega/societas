@@ -1,0 +1,387 @@
+#include "societas/sim/simulation.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+
+#include "societas/terrain/brush.h"
+#include "societas/util/binary_io.h"
+
+namespace societas {
+
+PlanetParams merge_params(const PlanetParams &dst, const PlanetParams &src, uint32_t mask) {
+    PlanetParams p = dst;
+    if (mask & kParamRadius) p.radius_km = src.radius_km;
+    if (mask & kParamZoneDistance) p.zone_distance_au = src.zone_distance_au;
+    if (mask & kParamOrbitRatio) p.orbit_ratio = src.orbit_ratio;
+    if (mask & kParamEccentricity) p.eccentricity = src.eccentricity;
+    if (mask & kParamTilt) p.axial_tilt_deg = src.axial_tilt_deg;
+    if (mask & kParamDayLength) p.day_length_hours = src.day_length_hours;
+    if (mask & kParamTidallyLocked) p.tidally_locked = src.tidally_locked;
+    if (mask & kParamOceanLevel) p.ocean_level_m = src.ocean_level_m;
+    return p;
+}
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+double ms_since(Clock::time_point t0) { return std::chrono::duration<double, std::milli>(Clock::now() - t0).count(); }
+
+constexpr char kSaveMagic[8] = {'S', 'O', 'C', 'I', 'E', 'T', 'A', 'S'};
+constexpr double kAtmosphereIntervalYears = 1.0;
+constexpr double kSpinUpYears = 4.0;
+
+void write_params(ByteWriter &w, const PlanetParams &p) {
+    w.put(p.radius_km);
+    w.put(p.zone_distance_au);
+    w.put(p.orbit_ratio);
+    w.put(p.eccentricity);
+    w.put(p.axial_tilt_deg);
+    w.put(p.day_length_hours);
+    w.put<uint8_t>(p.tidally_locked ? 1 : 0);
+    w.put(p.ocean_level_m);
+}
+
+bool read_params(ByteReader &r, PlanetParams &p) {
+    uint8_t locked = 0;
+    r.get(p.radius_km);
+    r.get(p.zone_distance_au);
+    r.get(p.orbit_ratio);
+    r.get(p.eccentricity);
+    r.get(p.axial_tilt_deg);
+    r.get(p.day_length_hours);
+    r.get(locked);
+    r.get(p.ocean_level_m);
+    p.tidally_locked = locked != 0;
+    return r.ok();
+}
+
+void write_command(ByteWriter &w, const RecordedCommand &rc) {
+    const Command &c = rc.command;
+    w.put(rc.tick);
+    w.put(static_cast<int32_t>(c.type));
+    write_params(w, c.params);
+    w.put(c.param_mask);
+    w.put(static_cast<int32_t>(c.brush.kind));
+    w.put(c.brush.center.x);
+    w.put(c.brush.center.y);
+    w.put(c.brush.center.z);
+    w.put(c.brush.radius_km);
+    w.put(c.brush.strength);
+    w.put(c.speed_index);
+    w.put<uint8_t>(c.paused ? 1 : 0);
+}
+
+bool read_command(ByteReader &r, RecordedCommand &rc) {
+    Command &c = rc.command;
+    int32_t type = 0, kind = 0;
+    uint8_t paused = 0;
+    r.get(rc.tick);
+    r.get(type);
+    read_params(r, c.params);
+    r.get(c.param_mask);
+    r.get(kind);
+    r.get(c.brush.center.x);
+    r.get(c.brush.center.y);
+    r.get(c.brush.center.z);
+    r.get(c.brush.radius_km);
+    r.get(c.brush.strength);
+    r.get(c.speed_index);
+    r.get(paused);
+    if (!r.ok() || type < 0 || type > 3 || kind < 0 || kind > 2) return false;
+    c.type = static_cast<CommandType>(type);
+    c.brush.kind = static_cast<BrushKind>(kind);
+    c.paused = paused != 0;
+    return true;
+}
+
+}  // namespace
+
+Simulation::Simulation() = default;
+Simulation::~Simulation() = default;
+
+void Simulation::rebuild_grid(int level) {
+    grid_ = HexGrid::get(level);
+    ++grid_generation_;
+    terrain_dirty_ = true;
+}
+
+int Simulation::pick_climate_level(int level) const {
+    if (config_.climate_level >= 0) return std::min(config_.climate_level, level);
+    return std::max(0, level - kClimateLevelOffset);
+}
+
+ClimateDrivers Simulation::drivers(const Orbit &orbit) const {
+    ClimateDrivers d;
+    d.orbit = &orbit;
+    d.greenhouse = compute_greenhouse(atmosphere_);
+    d.rotation_hours = orbit.sidereal_day_years() * constants::kHoursPerYear;
+    return d;
+}
+
+void Simulation::rebuild_climate(bool spin_up) {
+    climate_ = std::make_unique<Climate>(grid_, pick_climate_level(grid_->level()));
+    const Orbit o = orbit();
+    climate_->update_terrain(elevation_, params_, o);
+    terrain_dirty_ = false;
+    if (spin_up) climate_->spin_up(time_years_, std::max(kSpinUpYears, 2.0 * o.year_years()), drivers(o));
+}
+
+bool Simulation::create(const WorldConfig &config, std::string &error) {
+    const PlanetParams params = config.params.clamped();
+    const int level = config.grid_level >= 0 ? std::min(config.grid_level, HexGrid::kMaxLevel)
+                                             : grid_level_for_radius(params.radius_km);
+    const auto grid = HexGrid::get(level);
+
+    std::vector<float> elevation;
+    switch (config.start_mode) {
+        case StartMode::Blank:
+            generate_blank(*grid, elevation);
+            break;
+        case StartMode::Seeded:
+            generate_seeded(*grid, config.seed, elevation);
+            break;
+        case StartMode::Template: {
+            Heightmap map;
+            if (!decode_heightmap_png(config.template_png.data(), config.template_png.size(), map, error)) return false;
+            sample_template(*grid, map, elevation);
+            break;
+        }
+        default:
+            error = "unknown start mode";
+            return false;
+    }
+
+    config_ = config;
+    config_.template_png.clear();  // the elevation field is the state from here on
+    config_.params = params;
+    params_ = params;
+    grid_ = grid;
+    ++grid_generation_;
+    elevation_ = std::move(elevation);
+    atmosphere_ = starting_atmosphere(params_.radius_km);
+    tick_ = 0;
+    time_years_ = 0.0;
+    speed_index_ = kDefaultSpeedIndex;
+    paused_ = false;
+    atmosphere_last_ = 0.0;
+    log_.clear();
+    rebuild_climate(true);
+    return true;
+}
+
+void Simulation::on_params_changed(const PlanetParams &old) {
+    if (params_.radius_km != old.radius_km) {
+        // A different size is a different planet body: its starting
+        // atmosphere follows the new radius (3.7), and the grid level may change.
+        atmosphere_ = starting_atmosphere(params_.radius_km);
+        const int level = config_.grid_level >= 0 ? grid_->level() : grid_level_for_radius(params_.radius_km);
+        if (level != grid_->level()) {
+            const auto next = HexGrid::get(level);
+            std::vector<float> resampled(next->cell_count());
+            for (int c = 0; c < next->cell_count(); ++c) resampled[c] = elevation_[grid_->cell_at(next->center(c))];
+            elevation_ = std::move(resampled);
+            rebuild_grid(level);
+            rebuild_climate(true);
+        }
+    }
+    // Ocean level moves coasts; spin, tilt and orbit move the winds that set
+    // maritime reach and currents.
+    terrain_dirty_ = true;
+}
+
+void Simulation::apply(const Command &command) {
+    log_.push_back({tick_, command});
+    switch (command.type) {
+        case CommandType::SetParams: {
+            const PlanetParams old = params_;
+            params_ = merge_params(params_, command.params, command.param_mask).clamped();
+            on_params_changed(old);
+            break;
+        }
+        case CommandType::Brush:
+            apply_brush(*grid_, params_.radius_km, elevation_, command.brush);
+            terrain_dirty_ = true;
+            break;
+        case CommandType::SetSpeed:
+            speed_index_ = std::max(0, std::min(kSpeedCount - 1, command.speed_index));
+            break;
+        case CommandType::SetPaused:
+            paused_ = command.paused;
+            break;
+    }
+}
+
+void Simulation::settle() {
+    if (!terrain_dirty_) return;
+    const auto t0 = Clock::now();
+    climate_->update_terrain(elevation_, params_, orbit());
+    terrain_dirty_ = false;
+    layer_times_.terrain_ms = ms_since(t0);
+}
+
+void Simulation::step() {
+    layer_times_ = LayerTimes{};
+    settle();
+    ++tick_;
+    if (paused_) return;
+    const double dt = tick_dt_years();
+    const Orbit o = orbit();
+
+    // Climate: runs every tick, with insolation averaged over the tick so
+    // fast speeds average the seasons rather than alias them.
+    auto t0 = Clock::now();
+    climate_->step(time_years_, dt, drivers(o));
+    layer_times_.climate_ms = ms_since(t0);
+    time_years_ += dt;
+
+    // Atmosphere: once per simulated year, reading the previous climate.
+    t0 = Clock::now();
+    if (time_years_ - atmosphere_last_ >= kAtmosphereIntervalYears) {
+        AtmosphereInputs in;
+        in.mean_temperature_c = climate_->global_mean_temperature();
+        in.escape_velocity_kms = physics().escape_velocity_kms;
+        in.relative_sunlight = o.orbit_mean_flux() / constants::kSolarConstant;
+        step_atmosphere(atmosphere_, in, time_years_ - atmosphere_last_);
+        atmosphere_last_ = time_years_;
+    }
+    layer_times_.atmosphere_ms = ms_since(t0);
+}
+
+uint64_t Simulation::state_hash() const {
+    uint64_t h = kFnvOffset;
+    ByteWriter w;
+    write_params(w, params_);
+    w.put(tick_);
+    w.put(time_years_);
+    w.put(speed_index_);
+    w.put<uint8_t>(paused_);
+    w.put(atmosphere_last_);
+    fnv1a(h, w.bytes().data(), w.bytes().size());
+    fnv1a(h, elevation_.data(), elevation_.size() * sizeof(float));
+    fnv1a(h, atmosphere_.partial_bar.data(), atmosphere_.partial_bar.size() * sizeof(double));
+    climate_->hash(h);
+    return h;
+}
+
+std::vector<uint8_t> Simulation::save() const {
+    ByteWriter w;
+    w.put_raw(kSaveMagic, sizeof(kSaveMagic));
+    w.put(kSaveVersion);
+    // Configuration and parameters.
+    w.put(config_.seed);
+    w.put(static_cast<int32_t>(config_.start_mode));
+    w.put_string(config_.template_name);
+    w.put<int32_t>(config_.grid_level);
+    w.put<int32_t>(config_.climate_level);
+    write_params(w, params_);
+    w.put<int32_t>(grid_->level());
+    // Clock.
+    w.put(tick_);
+    w.put(time_years_);
+    w.put<int32_t>(speed_index_);
+    w.put<uint8_t>(paused_ ? 1 : 0);
+    w.put(atmosphere_last_);
+    // Layer state.
+    w.put_array(elevation_);
+    w.put_array(atmosphere_.partial_bar);
+    climate_->save(w);
+    // Command log.
+    w.put<uint64_t>(log_.size());
+    for (const auto &rc : log_) write_command(w, rc);
+    return std::move(w.bytes());
+}
+
+bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
+    ByteReader r(data, size);
+    char magic[8];
+    uint32_t version = 0;
+    if (!r.get_raw(magic, sizeof(magic)) || std::memcmp(magic, kSaveMagic, sizeof(magic)) != 0) {
+        error = "not a Societas save file";
+        return false;
+    }
+    if (!r.get(version) || version != kSaveVersion) {
+        error = "unsupported save version " + std::to_string(version);
+        return false;
+    }
+    WorldConfig cfg;
+    int32_t mode = 0, grid_level = -1, climate_level = -1, level = 0, speed = 0;
+    uint8_t paused = 0;
+    PlanetParams params;
+    r.get(cfg.seed);
+    r.get(mode);
+    r.get_string(cfg.template_name);
+    r.get(grid_level);
+    r.get(climate_level);
+    read_params(r, params);
+    r.get(level);
+    uint64_t tick = 0;
+    double time = 0.0, atmo_last = 0.0;
+    r.get(tick);
+    r.get(time);
+    r.get(speed);
+    r.get(paused);
+    r.get(atmo_last);
+    if (!r.ok() || mode < 0 || mode > 2 || level < 0 || level > HexGrid::kMaxLevel) {
+        error = "corrupt save header";
+        return false;
+    }
+    const size_t cells = static_cast<size_t>(HexGrid::cell_count_for_level(level));
+    std::unique_ptr<Climate> loaded_climate;
+    std::vector<float> elevation;
+    std::vector<double> partial;
+    if (!r.get_array(elevation, cells) || elevation.size() != cells || !r.get_array(partial, 64) ||
+        partial.size() != gas_table().size()) {
+        error = "corrupt save state";
+        return false;
+    }
+    {
+        // Parse the climate into a scratch object so a bad file changes nothing.
+        const int clevel = climate_level >= 0 ? std::min<int>(climate_level, level) : std::max(0, level - kClimateLevelOffset);
+        loaded_climate = std::make_unique<Climate>(HexGrid::get(level), clevel);
+        if (!loaded_climate->load(r)) {
+            error = "corrupt climate state";
+            return false;
+        }
+    }
+    uint64_t log_count = 0;
+    if (!r.get(log_count) || log_count > (1u << 26)) {
+        error = "corrupt command log";
+        return false;
+    }
+    std::vector<RecordedCommand> log(static_cast<size_t>(log_count));
+    for (auto &rc : log) {
+        if (!read_command(r, rc)) {
+            error = "corrupt command log";
+            return false;
+        }
+    }
+    if (!r.at_end()) {
+        error = "unexpected data after the end of the save";
+        return false;
+    }
+
+    cfg.start_mode = static_cast<StartMode>(mode);
+    cfg.grid_level = grid_level;
+    cfg.climate_level = climate_level;
+    cfg.params = params.clamped();
+    config_ = cfg;
+    params_ = params.clamped();
+    grid_ = HexGrid::get(level);
+    ++grid_generation_;
+    elevation_ = std::move(elevation);
+    atmosphere_.partial_bar = std::move(partial);
+    tick_ = tick;
+    time_years_ = time;
+    speed_index_ = std::max(0, std::min(kSpeedCount - 1, static_cast<int>(speed)));
+    paused_ = paused != 0;
+    atmosphere_last_ = atmo_last;
+    log_ = std::move(log);
+    climate_ = std::move(loaded_climate);
+    climate_->update_terrain(elevation_, params_, orbit());
+    terrain_dirty_ = false;
+    return true;
+}
+
+}  // namespace societas

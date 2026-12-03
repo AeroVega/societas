@@ -1,12 +1,73 @@
 #pragma once
-#include <godot_cpp/classes/ref_counted.hpp>
+#include <memory>
 
-// Godot-facing wrapper around the sim core (sim/core). Keep it thin: convert
-// types and forward calls, with no simulation logic.
+#include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
+#include <godot_cpp/variant/vector3.hpp>
+
+#include "societas/sim/sim_runner.h"
+
+// Godot-facing wrapper around the sim core (sim/core). Thin: it converts
+// types and coordinate frames and forwards to SimRunner. No simulation logic.
+//
+// Frames: the core uses z as the north pole; Godot uses y up. A core vector
+// (x, y, z) is the Godot vector (x, z, -y).
+//
+// Reading data: fetch_snapshot() pins the newest snapshot; every getter then
+// reads that same snapshot, so textures and numbers always match.
 class SimCore : public godot::RefCounted {
     GDCLASS(SimCore, godot::RefCounted)
+
 protected:
     static void _bind_methods();
+
 public:
-    godot::String hello() const;
+    SimCore();
+    ~SimCore() override;
+
+    // Lifecycle and commands (asynchronous; applied on the sim thread).
+    void start();
+    void stop();
+    void new_planet(const godot::Dictionary &config);
+    void set_params(const godot::Dictionary &params);
+    void brush(int kind, const godot::Vector3 &direction, double radius_km, double strength);
+    void set_speed(int index);
+    void set_paused(bool paused);
+    void load_bytes(const godot::PackedByteArray &bytes);
+    void set_publish_interval(int ticks);
+    void set_worker_threads(int threads);
+    void run_ticks_now(int ticks);
+
+    // Snapshot access.
+    int64_t latest_version() const;
+    int64_t fetch_snapshot();
+    godot::Dictionary get_state() const;
+    godot::PackedByteArray get_texture_a() const;
+    godot::PackedByteArray get_texture_b() const;
+    int get_texture_width() const;
+    int get_texture_height() const;
+    godot::Array get_mesh_arrays() const;
+    godot::Dictionary get_arrow_cells(int level) const;
+    int cell_at(const godot::Vector3 &direction) const;
+    godot::Dictionary cell_info(int cell) const;
+    godot::Vector3 cell_center(int cell) const;
+
+    // Synchronous queries (wait for the current tick).
+    godot::Dictionary explain(int cell);
+    void set_watched_cell(int cell);
+    godot::Dictionary get_watched_explanation() const;
+    godot::PackedByteArray save_bytes();
+
+    static godot::PackedStringArray speed_names();
+    static godot::PackedFloat64Array speed_values();
+    static godot::PackedStringArray biome_names();
+
+private:
+    societas::PlanetParams params_from(const godot::Dictionary &d, const societas::PlanetParams &base) const;
+    std::unique_ptr<societas::SimRunner> runner_;
+    std::shared_ptr<const societas::Snapshot> held_;
 };

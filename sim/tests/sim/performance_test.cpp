@@ -1,0 +1,93 @@
+// Times the layers on the default Earth-sized planet (level 8 display grid,
+// level 6 climate grid). Prints numbers for the report; only sanity-checks them.
+#include <chrono>
+
+#include "doctest/doctest.h"
+#include "societas/sim/sim_runner.h"
+
+using namespace societas;
+
+namespace {
+using Clock = std::chrono::steady_clock;
+double ms(Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); }
+}  // namespace
+
+TEST_CASE("layer timings on the default planet") {
+    WorldConfig cfg;
+    cfg.seed = 1;
+    Simulation sim;
+    std::string error;
+    auto t0 = Clock::now();
+    REQUIRE(sim.create(cfg, error));
+    auto t1 = Clock::now();
+    MESSAGE("create (grid, terrain, climate spin-up) at level " << sim.grid().level() << "/" << sim.climate_level()
+                                                                 << ": " << ms(t0, t1) << " ms");
+    for (int speed : {1, 3, 5}) {
+        sim.apply(Command::set_speed(speed));
+        double climate = 0, total = 0;
+        const int n = 30;
+        for (int i = 0; i < n; ++i) {
+            auto a = Clock::now();
+            sim.step();
+            auto b = Clock::now();
+            total += ms(a, b);
+            climate += sim.last_layer_times().climate_ms;
+        }
+        MESSAGE("speed " << speed << ": tick " << total / n << " ms (climate " << climate / n << " ms)");
+    }
+    FineClimate out;
+    auto a = Clock::now();
+    sim.climate().downscale(sim.elevation(), sim.params().ocean_level_m, out, 4);
+    auto b = Clock::now();
+    MESSAGE("downscale to 655,362 cells (4 threads): " << ms(a, b) << " ms");
+    BrushStroke brush;
+    brush.center = Vec3{0.5, 0.5, 0.7};
+    brush.radius_km = 500.0;
+    a = Clock::now();
+    sim.apply(Command::stroke(brush));
+    auto mid = Clock::now();
+    sim.settle();
+    b = Clock::now();
+    MESSAGE("brush stroke " << ms(a, mid) << " ms, terrain-derived update " << ms(mid, b) << " ms");
+    CHECK(out.temperature_c.size() == 655362u);
+}
+
+// Level 9 (2.6 million display cells, climate at level 7). Not run by default:
+//   build/sim_tests -tc="level 9 timings" --no-skip
+TEST_CASE("level 9 timings" * doctest::skip(true)) {
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.grid_level = 9;
+    Simulation sim;
+    std::string error;
+    auto t0 = Clock::now();
+    REQUIRE(sim.create(cfg, error));
+    auto t1 = Clock::now();
+    MESSAGE("level 9 create: " << ms(t0, t1) << " ms, climate level " << sim.climate_level());
+    sim.apply(Command::set_speed(3));
+    double total = 0;
+    for (int i = 0; i < 10; ++i) {
+        auto a = Clock::now();
+        sim.step();
+        total += ms(a, Clock::now());
+    }
+    MESSAGE("level 9 tick: " << total / 10 << " ms");
+    auto a = Clock::now();
+    auto snap = build_snapshot(sim, 1, 4);
+    MESSAGE("level 9 snapshot (downscale + textures, 4 threads): " << ms(a, Clock::now()) << " ms");
+    CHECK(snap->elevation.size() == 2621442u);
+}
+
+TEST_CASE("a large smooth brush stays fast at level 8") {
+    const auto g = HexGrid::get(8);
+    std::vector<float> e(g->cell_count(), 0.0f);
+    BrushStroke s;
+    s.kind = BrushKind::Smooth;
+    s.radius_km = 3000.0;
+    s.strength = 0.5;
+    auto a = Clock::now();
+    apply_brush(*g, 6371.0, e, s);
+    const double t = ms(a, Clock::now());
+    MESSAGE("3000 km smooth stroke at level 8: " << t << " ms");
+    CHECK(t < 1500.0);
+}
