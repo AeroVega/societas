@@ -8,7 +8,6 @@ The first proof that the core idea works, before life enters the picture. Sprint
 
 - The author's review of the first templates, the preset values and their difficulty labels, the logged distortions, True colour's tones, and the climate tuning against play (see the review list in the [sprint 2 report](docs/sprints/02-planet-you-can-shape/REPORT.md)).
 - A playtest of the whole flow by the author: title screen, New game, geological time, sculpting with undo, saves and options.
-- Closing the gap between the annual climate and the seasons it stands for on strongly tilted planets, if the playtest shows the jump between speeds.
 
 ## 2. Living planet: tectonics, biomes and the layered simulation
 

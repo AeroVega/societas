@@ -66,7 +66,7 @@ The table below is a first proposal. Connie reviews it, and the habitability tes
 | Size | Small, 0.8 × Earth (moderate) · Earth (gentle) · Large, 1.3 × Earth (moderate) · Super-Earth, 1.6 × Earth (hard) |
 | Day length | Short, 12 h (moderate) · Earth, 24 h (gentle) · Long, 3 days (moderate) · Tidally locked (hard) |
 | Tilt | Upright, 5° (moderate) · Earth, 23.4° (gentle) · Steep, 40° (moderate) · Extreme, 60° (hard) |
-| Orbit | Earth, *a/D* 1.00, *e* 0.017 (gentle) · Warm, *a/D* 0.97 (moderate) · Cool, *a/D* ~~1.10~~ 1.02 (moderate) · Eccentric, *a/D* 1.00, *e* 0.15 (hard) |
+| Orbit | Earth, *a/D* 1.00, *e* 0.017 (gentle) · Warm, *a/D* 0.97 (moderate) · Cool, *a/D* ~~1.10~~ ~~1.02~~ 1.01 (moderate) · Eccentric, *a/D* 1.00, *e* 0.15 (hard) |
 | Year length | Short, zone *D* 0.6 AU, about 170 days (moderate) · Earth, *D* 1.0 AU, 1 year (gentle) · Long, *D* 1.5 AU, about 1.8 years (moderate) · Very long, *D* ~~2.5 AU, about 4 years~~ 2.0 AU, about 2.8 years (hard) |
 | Oceans | Dry, 45% ocean (moderate) · Earth, 70% (gentle) · Water world, 90% (moderate) |
 

@@ -323,8 +323,37 @@ TEST_CASE("the annual mode agrees with the seasons it averages") {
     MESSAGE("seasonal mode, mean over a year: " << seasonal_mean << " C; annual mode: " << annual_mean
                                                 << " C; liquid ocean " << seasonal.climate().liquid_ocean_share()
                                                 << " vs " << annual.climate().liquid_ocean_share());
-    CHECK(std::fabs(annual_mean - seasonal_mean) < 1.0);
+    CHECK(std::fabs(annual_mean - seasonal_mean) < 0.4);
     CHECK(std::fabs(annual.climate().liquid_ocean_share() - seasonal.climate().liquid_ocean_share()) < 0.05);
+}
+
+TEST_CASE("the annual mode agrees with the seasons on a strongly tilted planet") {
+    // At 60 degrees of tilt the annual mode once ran 2.5 C warm: the seasonal
+    // step understated the flux of a polar ocean far from its equilibrium, the
+    // swing's radiation ignored water vapour, snow lingering into spring was
+    // missed, and the rain belts stood still. The seasons are given four
+    // years to settle; the planet's CO2 barely moves in that time.
+    std::string error;
+    WorldConfig cfg = world(5, 4);
+    cfg.params.axial_tilt_deg = 60.0;
+    Simulation seasonal;
+    REQUIRE(seasonal.create(cfg, error));
+    seasonal.apply(Command::set_speed(3));  // 1 month per second
+    run(seasonal, 3 * 360);
+    double sum = 0.0;
+    for (int i = 0; i < 360; ++i) {
+        seasonal.step();
+        sum += seasonal.climate().global_mean_temperature();
+    }
+    const double seasonal_mean = sum / 360.0;
+    Simulation annual;
+    REQUIRE(annual.create(cfg, error));
+    annual.apply(Command::set_speed(kFirstGeologicalSpeed));
+    run(annual, 10);
+    const double annual_mean = annual.climate().global_mean_temperature();
+    MESSAGE("60 degrees of tilt: seasonal mode, mean over a year " << seasonal_mean << " C; annual mode " << annual_mean
+                                                                   << " C");
+    CHECK(std::fabs(annual_mean - seasonal_mean) < 0.6);
 }
 
 TEST_CASE("the history records CO2 and temperature as time runs") {

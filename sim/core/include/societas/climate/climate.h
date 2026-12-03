@@ -196,6 +196,7 @@ public:
     const std::vector<float> &land_temperature() const { return t_land_; }
     const std::vector<float> &annual_ocean_temperature() const { return annual_t_ocean_; }
     const std::vector<float> &precipitation() const { return precip_; }  // mm/day
+    const std::vector<float> &annual_precipitation() const { return annual_precip_; }  // mm/day, annual mean
     const std::vector<float> &land_share() const { return land_frac_; }
     const std::vector<float> &sea_ice() const { return ice_ocean_; }
     const std::vector<float> &snow() const { return snow_land_; }
@@ -227,6 +228,7 @@ private:
     struct Surface;
     void compute_insolation(double t, double dt, const Orbit &orbit);
     void compute_winds(const Orbit &orbit, const SunState &mid);
+    void compute_annual_winds(const Orbit &orbit);  // the year's mean circulation (cached with the sunlight)
     void step_temperature(double dt, const ClimateDrivers &drivers, bool annual);
     void ensure_annual_insolation(const Orbit &orbit);
     void step_moisture(double dt, int sweeps);
@@ -268,6 +270,13 @@ private:
     };
     AnnualKey annual_key_;
     std::vector<float> annual_insol_, annual_swing_;
+    std::vector<float> annual_samples_;  // sunlight at the year's sample points, kAnnualSamples per cell
+    // Phase of the yearly cycle of sunlight, as cos and sin: the sunlight
+    // runs mean + swing cos(phase - p), phase = 2 pi t / year.
+    std::vector<float> annual_phase_c_, annual_phase_s_;
+    // The year's mean winds and the rising motion giving its mean rain
+    // factor; empty for a locked planet.
+    std::vector<float> annual_wind_u_, annual_wind_v_, annual_rising_;
     SunState annual_sun_;  // declination 0; the mean substellar direction when locked
 };
 

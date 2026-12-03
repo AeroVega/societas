@@ -10,8 +10,30 @@ Every one of the 3,072 preset combinations is a living planet, by test. At 2560 
 
 The roughest parts:
 - **Nobody has played it.** Every step of the outcome below was checked by script, test or screenshot; none by a person at the keyboard.
-- **The annual climate runs warm on strongly tilted planets.** On the default planet it stays within 0.6 °C of the seasons it stands for (15.5 against 16.1 °C at level 6), but at 60° of tilt it is 2 to 4 °C warmer, so switching speeds there shows a jump.
-- **Four distortions and two moved presets** came out of the habitability test (listed below) and need your review.
+- **Four distortions and two moved presets** came out of the habitability test (listed below) and need your review. Cool moved twice; the second move came with the climate fix below.
+
+## After review: the annual climate on tilted planets
+
+The first version of this report listed the annual climate running 2 to 4 °C warm on strongly tilted planets, so switching speeds showed a jump. It is fixed. A diagnostic test (`sim/tests/climate/annual_bias_test.cpp`) compares the two climate modes band by band on one planet. It found that the first comparison was itself unsettled: a new planet's ocean takes years to settle, longer than the spin-up ran. Settled, the gap was 1.3 °C on the default planet and 2.5 °C at 60° of tilt. Five causes, each fixed and measured (the decision log has the detail):
+
+1. The seasonal mode's step understated the heat flowing into or out of a surface far from its equilibrium, so polar seas in a dark winter ran 2.7 °C cold. This was a seasonal-mode error, not an annual one.
+2. The annual mode's radiation for a swinging temperature left out that a warm season is also a humid one.
+3. Snow that lingers into spring keeps land cold while the sun climbs. Land that can see snow now runs a quick model year of the seasonal equations.
+4. That model year also sees the sea's seasons, which come nearly three months after the sun's, and the global mean's.
+5. The annual mode's rain belts stood still. At 60° of tilt the seasonal rain belt reaches 24°, so the subtropics got a third of their rain and too little snow.
+
+A new planet's spin-up now starts from the annual mode's settled state. Results with the seasons settled (level 5):
+
+| Planet | Annual mode | Seasons | Gap before |
+| --- | --- | --- | --- |
+| Default | 14.60 °C | 14.63 °C | +1.3 °C |
+| 60° of tilt | 17.20 °C | 16.95 °C | +2.5 °C |
+
+Tests now pin both: within 0.4 °C on the default planet and 0.6 °C at 60° of tilt. The cost is a 1 million year per second tick going from 14.3 to 18.9 ms at level 8, still well inside the 33 ms budget.
+
+Two knock-on changes:
+- **The thermostat recalibrated:** the weathering reference follows the default planet's settled annual mean, 15.45 °C (was 15.7). Over 10 million years its CO2 goes from 335.1 to 337.0 µbar; the e-folding time is 240,000 years.
+- **Cool moved again, from 4% to 2% less sunlight (a/D 1.01).** With the warm bias gone, four of the 3,072 combinations started below 0 °C, all with Steep tilt, Cool and Very long year. Of the moves measured, this was the only single one that cleared them; the test did not change. All 3,072 combinations pass, with mean temperatures of 8.9 to 24.3 °C after 5 million years.
 
 ## How to launch
 
@@ -24,7 +46,7 @@ tools/review-kit.ps1        # renders the templates and default seed in every vi
 tools/screenshots.ps1       # the sprint 1 screenshot set
 ```
 
-The full habitability sweep (all 3,072 combinations, about 105 s on 14 threads) is a named test case:
+The full habitability sweep (all 3,072 combinations, about 175 s on 14 threads) is a named test case:
 
 ```powershell
 build/sim_tests -tc="every preset combination*all*" --no-skip
@@ -133,10 +155,10 @@ Only the currents moved: their flux rose from 22 to 34 W/m². Real subtropical c
 
 Every one is dated in the decision log at the end of [`docs/technical-design.md`](../../technical-design.md). The main ones:
 
-1. **The thermostat, facts first.** The volcanic source stays at 0.04 bar per million years, which turns out to be Earth's real rate (about 0.26 Gt of CO2 a year). Weathering is calibrated to balance it at the default planet's start: 0.04% CO2 and its annual mean of 15.7 °C. An ocean buffer of 12 (only 7 to 10% of added CO2 stays airborne once the ocean and its carbonate have taken their share) gives an e-folding time of 230,000 years in the final build (230,000 to 247,000 across the tuning runs) against about 240,000 in Earth-system models. No distortion was needed.
-2. **The default planet's mean is 15.7 °C, not 13.8.** Sprint 1's 13.8 °C was the global mean at time 0, northern winter. The annual mean was always higher.
+1. **The thermostat, facts first.** The volcanic source stays at 0.04 bar per million years, which turns out to be Earth's real rate (about 0.26 Gt of CO2 a year). Weathering is calibrated to balance it at the default planet's start: 0.04% CO2 and its annual mean of 15.45 °C (15.7 °C before the follow-up above). An ocean buffer of 12 (only 7 to 10% of added CO2 stays airborne once the ocean and its carbonate have taken their share) gives an e-folding time of 240,000 years (230,000 to 247,000 across the tuning runs) against about 240,000 in Earth-system models. No distortion was needed.
+2. **The default planet's mean is about 15.4 °C, not 13.8.** Sprint 1's 13.8 °C was the global mean at time 0, northern winter. The annual mean was always higher.
 3. **A 70 m ocean mixed layer, up from 40 m** (Earth's averages 50 to 70 m; energy-balance models use about 70 m). The 40 m layer let a 60°-tilt, 4-year-year planet freeze in the seasonal mode while the annual mode kept it at 16 °C.
-4. **Presets moved by the habitability test:** Cool from a/D 1.10 (17% less sunlight) to 1.02 (4% less), and Very long year from the zone at 2.5 AU (a 4-year year) to 2.0 AU (2.8 years). Each change alone left frozen combinations; together they pass.
+4. **Presets moved by the habitability test:** Cool from a/D 1.10 (17% less sunlight) to 1.02 (4% less), and Very long year from the zone at 2.5 AU (a 4-year year) to 2.0 AU (2.8 years). Each change alone left frozen combinations; together they passed. After the annual-climate fix, Cool moved again to a/D 1.01 (2% less sunlight).
 5. **Distortion: tidally locked heat transport.** Heat transport on a locked planet is now 5.5 times Earth's (sprint 1 had 2.2). Real locked ocean planets owe their open water past the terminator to ocean currents, which this model does not run on locked planets; the stronger transport stands in for them. At 3.5 times, 40 to 50% of the twilight band's ocean stayed liquid; at 5.0 every combination passed by a margin of 0.8%; 5.5 leaves room. Tidal locking itself, around a Sun-like star, is the distortion the design notes already accept.
 6. **The tuning band includes the zone distance (±5%)**, which the plan did not list. It changes only the year's length.
 7. **Smooth sampling blends values, not colours.** Blending the three cells' finished colours, as planned, left a triangle sawtooth on every coast. Each pixel is now coloured from the interpolated values, so the coast is the smooth sea-level contour.
@@ -149,15 +171,15 @@ Every one is dated in the decision log at the end of [`docs/technical-design.md`
 
 These need your eyes; nothing here blocks the merge.
 
-1. **The preset table** (values and difficulty labels), including the two the test moved: Cool (a/D 1.02) and Very long year (2.8 years). Should Cool be colder, at the cost of more ice?
+1. **The preset table** (values and difficulty labels), including the two the test moved: Cool (a/D 1.01, 2% less sunlight) and Very long year (2.8 years). Should Cool be colder, at the cost of moving another preset?
 2. **The distortions:** the tidally locked heat transport (5.5 times Earth's), and the 50% twilight criterion behind it.
 3. **The templates and the default seed** in [REVIEW.md](REVIEW.md), against your checklist: do rain shadows read, are the deserts in believable bands, are coasts milder than interiors, does anything look wrong without an explanation?
 4. **True colour's tones:** the rock runs from pale beige to dark basalt, and the sea is a fairly deep blue. Your Kenai reference has a paler sea.
-5. **The habitability bar:** more than half of the ocean liquid year-round, and a mean between 0 and 30 °C. The coldest combination ends at 4.8 °C.
+5. **The habitability bar:** more than half of the ocean liquid year-round, and a mean between 0 and 30 °C. The coldest combination ends at 8.9 °C.
 
 ## Known issues and rough edges
 
-- **The annual mode runs warm at high tilt:** 17.4 against 14.7 °C at 60° of tilt, 17.9 against 15.8 °C at 40° (level 5, Earth otherwise, measured during the phase 2 tuning). The annual albedo and radiation already include the seasonal swing; what remains is not found. On those planets the temperature jumps when the speed crosses 10 years per second.
+- **The annual mode's subtropics are still drier than the seasons' on strongly tilted planets,** by about a third at 60° of tilt: it averages the winds over the year, not the rain. Snowy land there runs about 0.9 °C warm. The global gap is 0.25 °C.
 - **Ice-albedo hysteresis:** nudging the orbit out and back can leave more ice and more CO2 than before. Real climates do this too; it is left in.
 - **A heavy sculpting tick is near the budget** (31 to 32 ms of 33 ms, plus the snapshot every second tick), so simulated time slows a little while sculpting.
 - **One 18 ms frame** in the benchmark's first segment, cause not found.
@@ -169,6 +191,6 @@ These need your eyes; nothing here blocks the merge.
 
 1. Play it: the title flow, a hard combination of presets, geological time with a nudge, sculpting at the gravity limit with undo, saving and loading.
 2. Review the presets, the distortions and the templates (above).
-3. Find the rest of the annual mode's warm bias at high tilt, or make the speed switch blend over a second.
+3. If the playtest shows it, average the annual mode's rain over the seasons rather than its winds, which would close the last of the gap in the subtropics of tilted planets.
 4. Speed up the terrain refresh while sculpting (incremental updates around the edit), which would also give the sculpting tick room.
 5. Start milestone 2: tectonics feeding the terrain, and biomes feeding later life.

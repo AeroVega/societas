@@ -332,13 +332,15 @@ TEST_CASE("preset sweep subset" * doctest::skip(true)) {
     }
     const auto outcomes = sweep(picked);
     int fails = 0;
-    double worst = 1e9;
+    double worst = 1e9, coldest_start = 1e9;
     for (const auto &o : outcomes) {
+        coldest_start = std::min(coldest_start, o.start.mean_temperature_c);
         for (const Habitability *h : {&o.start, &o.end, &o.back}) {
             const double v = h->locked ? h->twilight_liquid_share : h->liquid_ocean_share;
             worst = std::min(worst, v);
             if (!h->habitable) ++fails;
         }
     }
-    std::printf("%zu combinations, %d failing assessments, least liquid %.3f\n", picked.size(), fails, worst);
+    std::printf("%zu combinations, %d failing assessments, least liquid %.3f, coldest start %.2f C\n", picked.size(),
+                fails, worst, coldest_start);
 }

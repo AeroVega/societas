@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "societas/util/check.h"
+#include "societas/util/parallel.h"
 
 namespace societas {
 
@@ -30,6 +31,14 @@ double smoothstep(double e0, double e1, double x) {
     return t * t * (3.0 - 2.0 * t);
 }
 
+// How much faster carried moisture rains out where air rises (the tropical
+// rain belt, the polar front) and slower where it sinks (the subtropics), for
+// vertical motion r from -1 (sinking) to +1 (rising).
+double rain_factor(const ClimateTuning &tu, double r) {
+    const double rise = r > 0.0 ? tu.rising_air_gain * r : -tu.sinking_air_cut * -r;
+    return std::max(0.1, 1.0 + rise);
+}
+
 Vec3 east_at(const Vec3 &d) {
     const Vec3 e = cross(Vec3{0.0, 0.0, 1.0}, d);
     const double l = length(e);
@@ -38,23 +47,6 @@ Vec3 east_at(const Vec3 &d) {
 
 // Air temperature at which moisture saturates, as a cap on carried water (mm).
 double saturation_mm(double t_c) { return 24.0 * std::exp(0.065 * std::clamp(t_c - 15.0, -60.0, 35.0)); }
-
-// Runs fn(begin, end) over [0, n) in `threads` contiguous chunks. Each chunk
-// writes only its own range, so results never depend on scheduling.
-void parallel_for(int n, int threads, const std::function<void(int, int)> &fn) {
-    threads = std::max(1, std::min(threads, n / 4096 + 1));
-    if (threads == 1) {
-        fn(0, n);
-        return;
-    }
-    std::vector<std::thread> pool;
-    const int chunk = (n + threads - 1) / threads;
-    for (int t = 0; t < threads; ++t) {
-        const int b = t * chunk, e = std::min(n, b + chunk);
-        if (b < e) pool.emplace_back(fn, b, e);
-    }
-    for (auto &th : pool) th.join();
-}
 
 // Year-round means of max(c - cos(phase), 0) and of cos(phase) times it,
 // for a uniform phase.
@@ -406,60 +398,108 @@ void Climate::ensure_annual_insolation(const Orbit &orbit) {
     // Sunlight at kAnnualSamples points of the year: its mean, and the
     // amplitude of its yearly cycle (first harmonic), which sets the size of
     // the seasons in the annual mode.
+    // The samples themselves drive the land's model year (step_temperature).
     std::vector<double> mean(n, 0.0), ca(n, 0.0), sa(n, 0.0);
+    annual_samples_.assign(static_cast<size_t>(n) * kAnnualSamples, 0.0f);
     Vec3 dir_sum{0.0, 0.0, 0.0};
     constexpr int kBins = 721;
-    std::vector<double> tm, tc, ts;
-    if (!orbit.tidally_locked()) {
-        tm.assign(kBins, 0.0);
-        tc.assign(kBins, 0.0);
-        ts.assign(kBins, 0.0);
-    }
+    std::vector<double> table;
+    if (!orbit.tidally_locked()) table.assign(kBins, 0.0);
     for (int k = 0; k < kAnnualSamples; ++k) {
         const double phase = kTwoPi * (k + 0.5) / kAnnualSamples;
         const double wc = 2.0 * std::cos(phase) / kAnnualSamples, ws = 2.0 * std::sin(phase) / kAnnualSamples;
         const SunState sun = orbit.at((k + 0.5) / kAnnualSamples * year);
         dir_sum = dir_sum + sun.sun_dir_body;
-        if (orbit.tidally_locked()) {
-            // The star hangs in the sky: instantaneous sunlight, per cell.
-            for (int c = 0; c < n; ++c) {
-                const double s = instant_insolation(sun.flux_wm2, g.center(c), sun.sun_dir_body);
-                mean[c] += s / kAnnualSamples;
-                ca[c] += s * wc;
-                sa[c] += s * ws;
-            }
-        } else {
+        if (!orbit.tidally_locked()) {
             for (int b = 0; b < kBins; ++b) {
                 const double lat = -kPi / 2 + kPi * b / (kBins - 1);
-                const double s = daily_mean_insolation(sun.flux_wm2, lat, sun.declination);
-                tm[b] += s / kAnnualSamples;
-                tc[b] += s * wc;
-                ts[b] += s * ws;
+                table[b] = daily_mean_insolation(sun.flux_wm2, lat, sun.declination);
             }
         }
-    }
-    if (!orbit.tidally_locked()) {
         for (int c = 0; c < n; ++c) {
-            const double x = (g.latitude(c) + kPi / 2) / kPi * (kBins - 1);
-            const int b = std::clamp(static_cast<int>(x), 0, kBins - 2);
-            const double f = x - b;
-            mean[c] = tm[b] * (1 - f) + tm[b + 1] * f;
-            ca[c] = tc[b] * (1 - f) + tc[b + 1] * f;
-            sa[c] = ts[b] * (1 - f) + ts[b + 1] * f;
+            double s;
+            if (orbit.tidally_locked()) {
+                // The star hangs in the sky: instantaneous sunlight, per cell.
+                s = instant_insolation(sun.flux_wm2, g.center(c), sun.sun_dir_body);
+            } else {
+                const double x = (g.latitude(c) + kPi / 2) / kPi * (kBins - 1);
+                const int b = std::clamp(static_cast<int>(x), 0, kBins - 2);
+                const double f = x - b;
+                s = table[b] * (1 - f) + table[b + 1] * f;
+            }
+            annual_samples_[static_cast<size_t>(c) * kAnnualSamples + k] = static_cast<float>(s);
+            mean[c] += s / kAnnualSamples;
+            ca[c] += s * wc;
+            sa[c] += s * ws;
         }
     }
     annual_insol_.resize(n);
     annual_swing_.resize(n);
+    annual_phase_c_.resize(n);
+    annual_phase_s_.resize(n);
     for (int c = 0; c < n; ++c) {
+        const double s1 = std::sqrt(ca[c] * ca[c] + sa[c] * sa[c]);
         annual_insol_[c] = static_cast<float>(mean[c]);
-        annual_swing_[c] = static_cast<float>(std::sqrt(ca[c] * ca[c] + sa[c] * sa[c]));
+        annual_swing_[c] = static_cast<float>(s1);
+        annual_phase_c_[c] = static_cast<float>(s1 > 1e-9 ? ca[c] / s1 : 1.0);
+        annual_phase_s_[c] = static_cast<float>(s1 > 1e-9 ? sa[c] / s1 : 0.0);
     }
-    // The annual winds: no seasonal shift of the thermal equator, and for a
-    // locked planet the mean direction of its star.
+    // The annual winds. A locked planet's day-night flow follows the mean
+    // direction of its star. Otherwise the circulation bands follow the sun
+    // through the year (the rain belt reaches about 0.45 of the sun's
+    // declination), so the annual winds are the year's mean of the seasonal
+    // ones, sample by sample. Rain answers rising air nonlinearly, so the
+    // year's mean rain factor is kept (as the rising motion that gives it),
+    // not the mean rising motion: a band under the rain belt in summer and
+    // sinking air in winter is wetter than one that never sees either.
     annual_sun_ = orbit.at(0.0);
     annual_sun_.declination = 0.0;
     const double l = length(dir_sum);
     annual_sun_.sun_dir_body = l > 1e-9 ? dir_sum / l : Vec3{1.0, 0.0, 0.0};
+    annual_wind_u_.clear();
+    annual_wind_v_.clear();
+    annual_rising_.clear();
+    if (!orbit.tidally_locked()) {
+        std::vector<double> wu(kBins, 0.0), wv(kBins, 0.0), wf(kBins, 0.0);
+        for (int k = 0; k < kAnnualSamples; ++k) {
+            const WindModel wm = WindModel::from(orbit, orbit.at((k + 0.5) / kAnnualSamples * year));
+            for (int b = 0; b < kBins; ++b) {
+                const double lat = -kPi / 2 + kPi * b / (kBins - 1);
+                double u, v, r;
+                wm.at(lat, Vec3{1.0, 0.0, 0.0}, u, v, r);
+                wu[b] += u / kAnnualSamples;
+                wv[b] += v / kAnnualSamples;
+                wf[b] += rain_factor(tuning_, r) / kAnnualSamples;
+            }
+        }
+        annual_wind_u_.resize(n);
+        annual_wind_v_.resize(n);
+        annual_rising_.resize(n);
+        for (int c = 0; c < n; ++c) {
+            const double x = (g.latitude(c) + kPi / 2) / kPi * (kBins - 1);
+            const int b = std::clamp(static_cast<int>(x), 0, kBins - 2);
+            const double f = x - b;
+            annual_wind_u_[c] = static_cast<float>(wu[b] * (1 - f) + wu[b + 1] * f);
+            annual_wind_v_[c] = static_cast<float>(wv[b] * (1 - f) + wv[b + 1] * f);
+            const double factor = wf[b] * (1 - f) + wf[b + 1] * f;
+            annual_rising_[c] = static_cast<float>(factor >= 1.0 ? (factor - 1.0) / tuning_.rising_air_gain
+                                                                 : -(1.0 - factor) / tuning_.sinking_air_cut);
+        }
+    }
+}
+
+void Climate::compute_annual_winds(const Orbit &orbit) {
+    if (annual_wind_u_.empty()) {
+        compute_winds(orbit, annual_sun_);
+        return;
+    }
+    for (int c = 0; c < coarse().cell_count(); ++c) {
+        const double u = annual_wind_u_[c], v = annual_wind_v_[c];
+        wind_u_[c] = annual_wind_u_[c];
+        wind_v_[c] = annual_wind_v_[c];
+        rising_[c] = annual_rising_[c];
+        upslope_[c] = static_cast<float>((u * grad_e_[c] + v * grad_n_[c]) * 1e-3);
+    }
 }
 
 const std::vector<float> &Climate::annual_insolation(const Orbit &orbit) {
@@ -496,25 +536,41 @@ static double emissivity(const ClimateTuning &tu, double forcing, double t_c, bo
     return std::clamp(e, 0.25, 1.0);
 }
 
+// The year's mean outgoing longwave flux (W/m^2), and its slope per kelvin,
+// of a surface whose temperature swings as T + A cos(phase) through the year
+// (A = 0: the flux at T). The emissivity falls by w per kelvin of warming
+// (water vapour), so the mean is eps(T) <(T + d)^4> - w <d (T + d)^4>, with
+//   <(T + d)^4>   = T^4 + 3 T^2 A^2 + 3 A^4 / 8
+//   <d (T + d)^4> = 2 T^3 A^2 + 3 T A^4 / 2.
+// A planet with strong seasons radiates more than a steady one, but less
+// than T^4 alone suggests: its warm season is also its most humid.
+// forcing < -1e8 is the "no atmosphere" sentinel (black body, no water vapour).
+static double mean_olr(const ClimateTuning &tu, double forcing, double t_c, double swing, double *slope = nullptr) {
+    const bool bare = forcing < -1e8;
+    const double tk = t_c + kZeroCelsius, a2 = swing * swing;
+    const double eps = bare ? 1.0 : emissivity(tu, forcing, t_c, true);
+    const double w = (!bare && eps > 0.25 && eps < 1.0) ? tu.water_vapor_per_k : 0.0;
+    const double m4 = tk * tk * tk * tk + 3.0 * tk * tk * a2 + 0.375 * a2 * a2;
+    const double m5 = 2.0 * tk * tk * tk * a2 + 1.5 * tk * a2 * a2;
+    if (slope) {
+        const double dm4 = 4.0 * tk * tk * tk + 6.0 * tk * a2;
+        const double dm5 = 6.0 * tk * tk * a2 + 1.5 * a2 * a2;
+        *slope = kSigma * (eps * dm4 - w * m4 - w * dm5);
+    }
+    return kSigma * (eps * m4 - w * m5);
+}
+
 double Climate::equilibrium(double absorbed, double forcing, double k, double t_bar, double m, double t_m,
                             double flux, double guess, double swing) const {
-    // Solves eps(T) sigma <T^4> + k (T - Tbar) + m (T - Tm) = absorbed + flux,
-    // where <T^4> = T^4 + 3 T^2 A^2 + 3 A^4 / 8 is the year's mean of T^4 when
-    // T swings by amplitude A around its mean (A = 0 outside the annual mode):
-    // a planet with strong seasons radiates more than a steady one.
-    // forcing < 0 is the "no atmosphere" sentinel (black body, no water vapour).
-    const bool bare = forcing < -1e8;
-    const double a2 = swing * swing;
+    // Solves <OLR>(T, A) + k (T - Tbar) + m (T - Tm) = absorbed + flux, with
+    // the year's mean outgoing flux for a swing of amplitude A (A = 0 outside
+    // the annual mode).
     double t = std::clamp(guess, -140.0, 160.0);
     for (int i = 0; i < 40; ++i) {
-        const double tk = t + kZeroCelsius;
-        const double eps = bare ? 1.0 : emissivity(tuning_, forcing, t, true);
-        const double t4 = tk * tk * tk * tk + 3.0 * tk * tk * a2 + 0.375 * a2 * a2;
-        const double olr = eps * kSigma * t4;
+        double olr_slope = 0.0;
+        const double olr = mean_olr(tuning_, forcing, t, swing, &olr_slope);
         const double f = olr + k * (t - t_bar) + m * (t - t_m) - absorbed - flux;
-        double slope = eps * kSigma * (4.0 * tk * tk * tk + 6.0 * tk * a2) + k + m;
-        if (!bare && eps > 0.25 && eps < 1.0) slope -= tuning_.water_vapor_per_k * kSigma * t4;
-        slope = std::max(slope, 0.05);
+        const double slope = std::max(olr_slope + k + m, 0.05);
         const double dt = f / slope;
         t = std::clamp(t - dt, -200.0, 250.0);
         if (std::fabs(dt) < 1e-6) break;
@@ -549,8 +605,20 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         const double slope = 4.0 * eps * kSigma * tk * tk * tk - tuning_.water_vapor_per_k * kSigma * tk * tk * tk * tk;
         return std::max(slope, 0.3) + transport_k_ + extra_k;
     };
-    auto relax = [&](double t, double teq, double capacity, double extra_k) {
-        const double tau = capacity / feedback(t, extra_k);
+    // Moves a surface toward its equilibrium over the step. The rate is the
+    // secant slope of the outgoing flux between the two temperatures, not its
+    // tangent at t: with a convex outgoing flux the tangent understates the
+    // energy flowing when the equilibrium is far away (a polar ocean in the
+    // dark half of a strongly tilted year), which ran the seasons cold.
+    auto relax = [&](double t, double teq, double capacity, double extra_k, double swing) {
+        const double gap = teq - t;
+        const double k = transport_k_ + extra_k;
+        double lambda = feedback(t, extra_k);
+        if (std::fabs(gap) > 1e-3) {
+            const double secant = (mean_olr(tuning_, forcing_, teq, swing) - mean_olr(tuning_, forcing_, t, swing)) / gap;
+            lambda = std::max(secant, 0.3) + k;
+        }
+        const double tau = capacity / lambda;
         return teq + (t - teq) * std::exp(-dt_s / tau);
     };
 
@@ -575,7 +643,7 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         const double teq_o = equilibrium(s * (1.0 - a_o), forcing_, transport_k_, t_bar, 0.0, 0.0, current_wm2_[c],
                                          t_ocean_[c], sw_o);
         teq_ocean_[c] = static_cast<float>(teq_o);
-        t_ocean_[c] = static_cast<float>(relax(t_ocean_[c], teq_o, tuning_.heat_capacity_ocean, 0.0));
+        t_ocean_[c] = static_cast<float>(relax(t_ocean_[c], teq_o, tuning_.heat_capacity_ocean, 0.0, sw_o));
 
         // Land surface, exchanging heat with sea air near coasts.
         const double snow = tuning_.ice_albedo_feedback ? snow_land_[c] : 0.0;
@@ -588,7 +656,7 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         const double teq_l = equilibrium(s * (1.0 - a_l), forcing_, transport_k_, t_bar, m, t_ocean_[c], 0.0,
                                          t_land_[c], sw_l);
         teq_land_[c] = static_cast<float>(teq_l);
-        t_land_[c] = static_cast<float>(relax(t_land_[c], teq_l, tuning_.heat_capacity_land, m));
+        t_land_[c] = static_cast<float>(relax(t_land_[c], teq_l, tuning_.heat_capacity_land, m, sw_l));
         if (annual) {
             const double so = transport_k_ / feedback(t_ocean_[c], 0.0);
             sens_o[c] = static_cast<float>(so);
@@ -600,6 +668,7 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
     // global mean it is pulled toward must be the one it ends with. One
     // Newton step on that mean (linear in it) replaces the tick-to-tick lag
     // that would otherwise take dozens of ticks to settle after a change.
+    double year_t_bar = t_bar;  // the global mean the land's model year sees
     if (annual) {
         double mean = 0.0, sens = 0.0, area = 0.0;
         for (int c = 0; c < n; ++c) {
@@ -610,8 +679,10 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         }
         mean /= area;
         sens /= area;
+        year_t_bar = mean;
         if (sens < 0.95) {
             const double shift = (mean - t_bar) / (1.0 - sens);
+            year_t_bar = t_bar + shift;
             for (int c = 0; c < n; ++c) {
                 t_ocean_[c] += static_cast<float>(sens_o[c] * shift);
                 teq_ocean_[c] += static_cast<float>(sens_o[c] * shift);
@@ -664,8 +735,119 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         return shift;
     };
 
+    // Annual mode, snow on land: a model year. Snow that lingers into spring
+    // keeps the ground white while the sun climbs, which holds back the
+    // spring warm-up and keeps the snow longer still; the closed form above,
+    // with one albedo for the whole year, misses that and ran snowy land
+    // warm (2 to 4 C at 60 degrees of tilt). So land that sees snow runs the
+    // seasonal mode's own equations through a year, at the kAnnualSamples
+    // sunlight samples, with the ocean beside it and the global mean held at
+    // their annual values: the temperature relaxes toward the moment's
+    // equilibrium (the sunlight absorbed under the moment's snow), and the
+    // snow follows the temperature. From the land's current state, the first
+    // year settles the cycle and the second is measured.
+    struct LandYear {
+        double t = 0.0, swing = 0.0, cover = 0.0, sunlit = 0.0;
+    };
+    // A surface's yearly cycle A cos(phase - p) is kept as the complex
+    // amplitude A e^(i p): the sunlight's phase vector turned by the lag
+    // atan(C omega / lambda), whose vector is (lambda + i C omega) / root.
+    auto cycle = [&](int c, double amplitude, double lambda, double capacity, double &re, double &im) {
+        const double cw = capacity * omega, root = std::sqrt(lambda * lambda + cw * cw);
+        const double pc = annual_phase_c_[c], ps = annual_phase_s_[c];
+        re = amplitude * (pc * lambda - ps * cw) / root;
+        im = amplitude * (ps * lambda + pc * cw) / root;
+    };
+    // The global mean has seasons too, when one hemisphere holds more land:
+    // its yearly cycle, summed from each surface's (as of the last step).
+    double g_re = 0.0, g_im = 0.0;
+    if (annual) {
+        double area = 0.0;
+        for (int c = 0; c < n; ++c) {
+            const double a = g.area(c), lf = land_frac_[c];
+            const double m = tuning_.maritime_wm2k * maritime_[c];
+            double o_re, o_im, l_re, l_im;
+            cycle(c, swing_ocean_[c], feedback(t_ocean_[c], 0.0), tuning_.heat_capacity_ocean, o_re, o_im);
+            cycle(c, swing_land_[c], feedback(t_land_[c], m), tuning_.heat_capacity_land, l_re, l_im);
+            g_re += a * ((1.0 - lf) * o_re + lf * l_re);
+            g_im += a * ((1.0 - lf) * o_im + lf * l_im);
+            area += a;
+        }
+        g_re /= area;
+        g_im /= area;
+    }
+    const int kYear = kAnnualSamples;
+    std::array<double, kAnnualSamples> year_cos{}, year_sin{};
+    for (int i = 0; i < kYear; ++i) {
+        year_cos[i] = std::cos(kTwoPi * (i + 0.5) / kYear);
+        year_sin[i] = std::sin(kTwoPi * (i + 0.5) / kYear);
+    }
+    const double year_years = drv.orbit->year_years();
+    const double sample_s = year_years * kSecondsPerYear / kYear;
+    const double snow_step = 1.0 - std::exp(-year_years / kYear / kSnowTimeYears);
+    const double snow_da = tuning_.albedo_snow - tuning_.albedo_land;
+    auto land_year = [&](int c, double t_start, double snow_start, double wet) {
+        const float *sk = &annual_samples_[static_cast<size_t>(c) * kYear];
+        const double m = tuning_.maritime_wm2k * maritime_[c];
+        const double k = transport_k_ + m;
+        // Heat transport pulls toward the global mean, and sea air toward the
+        // sea beside the land, each with its own seasons; the sea's come
+        // nearly three months after the sun's, so a cold spring sea keeps the
+        // coast cold while the sun climbs.
+        double sea_re, sea_im;
+        cycle(c, swing_ocean_[c], feedback(t_ocean_[c], 0.0), tuning_.heat_capacity_ocean, sea_re, sea_im);
+        const double pull_mean = transport_k_ * year_t_bar + m * t_ocean_[c];
+        const double pull_cos = transport_k_ * g_re + m * sea_re, pull_sin = transport_k_ * g_im + m * sea_im;
+        double pull = 0.0;  // their pull at this moment
+        // Net outgoing flux at t (absorbed sunlight balances it at equilibrium).
+        auto net_out = [&](double t, double &slope) {
+            double olr_slope = 0.0;
+            const double v = mean_olr(tuning_, forcing_, t, 0.0, &olr_slope) + k * t - pull;
+            slope = std::max(olr_slope, 0.3) + k;
+            return v;
+        };
+        double t = t_start, snow = snow_start, t_eq = t_start;
+        double s_sum = 0.0, sn_sum = 0.0, ssn_sum = 0.0, t_sum = 0.0, t2_sum = 0.0;
+        for (int year = 0; year < 2; ++year) {
+            for (int i = 0; i < kYear; ++i) {
+                const double s_now = sk[i];
+                const double q = s_now * (1.0 - tuning_.albedo_land - snow * snow_da);
+                pull = pull_mean + pull_cos * year_cos[i] + pull_sin * year_sin[i];
+                for (int it = 0; it < 2; ++it) {  // Newton from the last sample's equilibrium
+                    double slope = 0.0;
+                    t_eq -= (net_out(t_eq, slope) - q) / slope;
+                }
+                // The secant rate, as in relax(): the flux at t is exact.
+                double slope = 0.0;
+                const double out = net_out(t, slope);
+                const double gap = t_eq - t;
+                const double lambda = std::fabs(gap) > 1e-3 ? std::max((q - out) / gap, 0.3 + k) : slope;
+                const double t_new = t_eq + (t - t_eq) * std::exp(-lambda * sample_s / tuning_.heat_capacity_land);
+                const double target = std::clamp((0.5 - t_new) / 6.0, 0.0, 1.0) * wet;
+                const double snow_new = snow + (target - snow) * snow_step;
+                if (year == 1) {
+                    const double sn = 0.5 * (snow + snow_new), tm = 0.5 * (t + t_new);
+                    s_sum += s_now;
+                    sn_sum += sn;
+                    ssn_sum += s_now * sn;
+                    t_sum += tm;
+                    t2_sum += tm * tm;
+                }
+                t = t_new;
+                snow = snow_new;
+            }
+        }
+        LandYear y;
+        y.t = t_sum / kYear;
+        y.swing = std::sqrt(std::max(0.0, 2.0 * (t2_sum / kYear - y.t * y.t)));
+        y.cover = sn_sum / kYear;
+        y.sunlit = s_sum > 1e-9 ? ssn_sum / s_sum : y.cover;
+        return y;
+    };
+
     // Pass 2: ice, snow and the running annual means.
-    double sum = 0.0, wsum = 0.0;
+    std::vector<int> year_cells;
+    std::vector<float> year_wet;
     for (int c = 0; c < n; ++c) {
         const double m = tuning_.maritime_wm2k * maritime_[c];
         const double wet = std::clamp(0.25 + annual_precip_[c] / 1.2, 0.0, 1.0);
@@ -683,17 +865,29 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
             teq_ocean_[c] += static_cast<float>(shift_o);
             ice_ocean_[c] = static_cast<float>(ice);
             albedo_o_[c] = static_cast<float>(a_o);
-            // Land: snow, with the sea air's change carried inland.
+            // Land: snow, with the sea air's change carried inland. Land whose
+            // year may reach the snow line runs its model year below.
             const double lam_l = feedback(t_land_[c], m);
             const double carried = m * shift_o / lam_l;
-            double snow = 0.0, a_l = 0.0;
-            const double shift_l = carried + settle(t_land_[c] + carried, lam_l, tuning_.heat_capacity_land, s, s1,
-                                                    albedo_l_[c], tuning_.albedo_land, tuning_.albedo_snow, 0.5, 6.0,
-                                                    wet, kSnowTimeYears, snow, a_l, sw_l);
-            t_land_[c] += static_cast<float>(shift_l);
-            teq_land_[c] += static_cast<float>(shift_l);
-            snow_land_[c] = static_cast<float>(snow);
-            albedo_l_[c] = static_cast<float>(a_l);
+            const double reach = 1.6 * std::max(static_cast<double>(swing_land_[c]),
+                                                s1 * (1.0 - albedo_l_[c]) / std::max(lam_l, 0.3));
+            const double t_l = t_land_[c] + carried;
+            if (tuning_.ice_albedo_feedback && land_frac_[c] > 0.0f && wet > 0.0 && t_l - reach < 3.0) {
+                t_land_[c] = static_cast<float>(t_l);
+                teq_land_[c] += static_cast<float>(carried);
+                year_cells.push_back(c);
+                year_wet.push_back(static_cast<float>(wet));
+                sw_l = swing_land_[c];
+            } else {
+                double snow = 0.0, a_l = 0.0;
+                const double shift_l = carried + settle(t_l, lam_l, tuning_.heat_capacity_land, s, s1, albedo_l_[c],
+                                                        tuning_.albedo_land, tuning_.albedo_snow, 0.5, 6.0, wet,
+                                                        kSnowTimeYears, snow, a_l, sw_l);
+                t_land_[c] += static_cast<float>(shift_l);
+                teq_land_[c] += static_cast<float>(shift_l);
+                snow_land_[c] = static_cast<float>(snow);
+                albedo_l_[c] = static_cast<float>(a_l);
+            }
         } else {
             const double ice_target = seasonal_mean_ramp(-1.0, 8.0, t_ocean_[c], 0.0);
             ice_ocean_[c] = static_cast<float>(ice_ocean_[c] + (ice_target - ice_ocean_[c]) * ice_rate);
@@ -702,7 +896,33 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         }
         swing_ocean_[c] = static_cast<float>(sw_o);
         swing_land_[c] = static_cast<float>(sw_l);
+    }
+    if (!year_cells.empty()) {
+        // Each model year reads only its own cell and the step's shared
+        // drivers, so the result never depends on the thread split.
+        std::vector<LandYear> years(year_cells.size());
+        parallel_for(
+            static_cast<int>(year_cells.size()), 8,
+            [&](int b, int e) {
+                for (int i = b; i < e; ++i) {
+                    const int c = year_cells[i];
+                    years[i] = land_year(c, t_land_[c], snow_land_[c], year_wet[i]);
+                }
+            },
+            256);
+        for (size_t i = 0; i < year_cells.size(); ++i) {
+            const int c = year_cells[i];
+            const LandYear &y = years[i];
+            teq_land_[c] += static_cast<float>(y.t - t_land_[c]);
+            t_land_[c] = static_cast<float>(y.t);
+            swing_land_[c] = static_cast<float>(y.swing);
+            snow_land_[c] = static_cast<float>(y.cover);
+            albedo_l_[c] = static_cast<float>(tuning_.albedo_land + y.sunlit * snow_da);
+        }
+    }
 
+    double sum = 0.0, wsum = 0.0;
+    for (int c = 0; c < n; ++c) {
         annual_t_ocean_[c] += static_cast<float>((t_ocean_[c] - annual_t_ocean_[c]) * annual_rate);
         annual_t_land_[c] += static_cast<float>((t_land_[c] - annual_t_land_[c]) * annual_rate);
 
@@ -746,10 +966,9 @@ void Climate::step_moisture(double dt_years, int sweeps) {
         // Rain rate (1/day): a base rate, more where air rises, less where it
         // sinks, more where wind is forced up a slope, less on lee slopes.
         const double r0 = tu.rain_rate_per_day;
-        const double rise = rising_[c] > 0.0f ? tu.rising_air_gain * rising_[c] : -tu.sinking_air_cut * -rising_[c];
         const double up = upslope_[c];
         dry[c] = static_cast<float>(std::exp(-tu.downslope_cut * std::max(0.0, -up) * 10.0));
-        rate[c] = static_cast<float>(r0 * std::max(0.1, 1.0 + rise) * dry[c] + tu.uplift_per_ms * std::max(0.0, up));
+        rate[c] = static_cast<float>(r0 * rain_factor(tu, rising_[c]) * dry[c] + tu.uplift_per_ms * std::max(0.0, up));
         // Air lifted over high ground cools and holds less water.
         const double t_air = lf * t_land_[c] + (1.0 - lf) * t_ocean_[c] -
                              tu.lapse_rate_k_per_km * 1e-3 * surface_height_m_[c];
@@ -782,8 +1001,7 @@ void Climate::step_moisture(double dt_years, int sweeps) {
     for (int c = 0; c < n; ++c) {
         const double w = moisture_[c];
         const double r0 = tu.rain_rate_per_day;
-        const double rise = rising_[c] > 0.0f ? tu.rising_air_gain * rising_[c] : -tu.sinking_air_cut * -rising_[c];
-        const double banded = r0 * std::max(0.1, 1.0 + rise);
+        const double banded = r0 * rain_factor(tu, rising_[c]);
         rain_base_[c] = static_cast<float>(w * r0);
         rain_rising_[c] = static_cast<float>(w * (banded - r0));
         // Lee-side drying counts against the mountain term, so uplift is the net terrain effect.
@@ -805,7 +1023,7 @@ void Climate::step(double t, double dt, const ClimateDrivers &drivers, bool annu
         // annual-mean pattern.
         ensure_annual_insolation(*drivers.orbit);
         insol_ = annual_insol_;
-        compute_winds(*drivers.orbit, annual_sun_);
+        compute_annual_winds(*drivers.orbit);
     } else {
         compute_insolation(t, dt, *drivers.orbit);
         compute_winds(*drivers.orbit, drivers.orbit->at(t + 0.5 * dt));
@@ -824,6 +1042,12 @@ void Climate::spin_up(double start_time, double years, const ClimateDrivers &dri
     std::fill(annual_precip_.begin(), annual_precip_.end(), 1.0f);
     global_mean_t_ = 15.0;
     const double year = drivers.orbit->year_years();
+    // Start the seasons from the annual mode's equilibrium. From a uniform
+    // start the ocean takes years to settle (about 3.4 years for the whole
+    // planet with a 70 m mixed layer), longer than the seasons below run,
+    // and a new planet then drifted by a degree or more in its first years.
+    // The annual mode settles in a few steps.
+    for (int i = 0; i < 6; ++i) step(start_time - years, 3.0 * year, drivers, true);
     // Steps of a twenty-fourth of a year (or shorter for very long years, so
     // every season is resolved), with extra moisture sweeps to converge.
     const int steps_per_year = 24;
