@@ -10,7 +10,8 @@ The first proof that the core idea works, before life enters the picture.
 - Preset planet sizes, spins and orbits as the way the player chooses difficulty, with much tighter player-facing limits on the orbit and planet controls, so every new planet can host life as we know it (see the steering section in [docs/design-notes.md](docs/design-notes.md)).
 - The author's review of the first templates and of the climate tuning against play.
 - Atmosphere that visibly answers sun distance within a play session (its sources and sinks act on geological time today).
-- Undo for terrain edits, and whether gravity should limit relief.
+- Undo for terrain edits and settings, and a gravity limit on relief.
+- A True colour default view with no visible hexes, and a developer mode that shows the raw cells and the engine's full ranges.
 
 ## 2. Living planet: tectonics, biomes and the layered simulation
 
@@ -87,5 +88,6 @@ The first proof that the core idea works, before life enters the picture.
 ## Ongoing practices
 
 - Every new power or feature is tested against the geography pillar: it must change the world, never place the actors.
+- Facts first, then distort: every system starts from the real science, and each deliberate departure from it is logged with the real value and the reason.
 - The simulation core stays independent of Godot and covered by native tests.
 - Open design questions are tracked in the design notes and resolved as the milestones that need them approach.

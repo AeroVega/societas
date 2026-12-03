@@ -124,6 +124,8 @@ The climate is a rules-based model (design notes). Real fluid dynamics is out of
 
 Each layer advances on its own schedule, driven by a shared simulation clock measured in simulated years. The clock's speed is set by the player's time control. At fast speeds, slow layers update on large steps and fast layers are averaged or skipped. At slow speeds, the reverse. A layer declares the time scale it needs, and the scheduler decides when to run it. This is what makes the powers-scale-with-time-speed rule in the design notes fall out of the structure rather than be special-cased.
 
+**Geological time speeds: Decided (2026-12-03).** The barren-rock era runs at speeds up to 1 million years per second, with the climate in yearly-average mode, so the atmosphere answers sun distance through its real geological mechanism. Its rates start from real values and may be shortened for play, with each change logged (design notes, "Science: facts first, then distort").
+
 ### 3.3 Determinism and saves: **Proposed**
 
 - The sim is deterministic given a seed and the player's recorded actions. This makes bugs reproducible and tests meaningful.
@@ -146,6 +148,8 @@ The player can raise mountains and carve ocean basins directly. This is geograph
 - Edits go through the command queue (section 4.2) and are recorded with the seed, so a planet can be replayed (3.3).
 - After an edit, the layers above it (winds, currents, climate, biomes) recompute from the new terrain. Updating only the affected region first is an optimization to consider, not a requirement.
 - **No limits in the first slice.** The sandbox is forgiving, matching the design notes. Limits tied to time speed come with the later chapters.
+- **Gravity limits relief: Decided (2026-12-03).** Terrain can't rise above, or sink below, heights set by surface gravity: about 9 km up and 11 km down on Earth, scaling inversely with gravity. The interface says when a brush hits the limit.
+- **Undo and redo: Decided (2026-12-03).** Terrain strokes and parameter changes can be undone and redone, about 50 steps, with Ctrl+Z and Ctrl+Y. The undo history isn't saved.
 
 ### 3.6 Orbit and rotation: **Decided**
 
@@ -279,7 +283,7 @@ The first playable slice (see [ROADMAP.md](../ROADMAP.md), milestone 1) is done 
 - [x] Rendering approach for the globe (5.1): hex-fan mesh with data textures (sprint 1, awaiting review).
 - [x] Algorithm for seeded terrain generation (2.6): noise first (sprint 1); plates once tectonics exists.
 - [ ] The final list of first templates (2.6). Sprint 1 drafted three (supercontinent, archipelago, twin continents) for review.
-- [ ] Terrain editing: undo and redo in the sandbox, and whether gravity limits maximum relief (3.5).
+- [x] Terrain editing: undo and redo in the sandbox, and whether gravity limits maximum relief (3.5). Both decided on 2026-12-03.
 - [ ] HDR and 10-bit output: whether Godot 4.7 supports it on the renderer we use, and whether it is worth the work (a presentation item, milestone 8).
 
 ## Decision log
@@ -311,3 +315,18 @@ Dated decisions made while building, including deviations from Proposed entries.
 - **2026-12-03, inspector without blocking.** The view picks a "watched" cell; the sim thread computes its explanation into each snapshot, so selecting a cell never waits on the simulation lock. A synchronous `explain` remains for tools and the smoke test.
 - **2026-12-03, partial parameter commands.** A parameter command carries a field mask, and the core merges it onto the current parameters when it applies the command. Before this, the bindings filled the missing fields from the last published snapshot, so two quick changes (a slider drag, then a checkbox) could undo each other. Found in the end-of-sprint review.
 - **2026-12-03, measured costs and level 9 (2.2, 6).** On the reference machine (Ryzen 7 7800X3D, RX 9070 XT), level 8 with climate level 6: climate tick about 12 to 15 ms, snapshot build (downscale plus texture packing) about 21 ms before packing went parallel, terrain-derived refresh after a brush stroke about 18 to 22 ms, planet creation with four years of spin-up about 3.5 s. Level 9 (climate level 7): tick 57 ms, snapshot 121 ms, creation 14 s. Level 9 is therefore not affordable on the 30 Hz sim thread without work (a parallel climate step, or keeping the climate at level 6 under a level-9 display grid); the cap stays at level 8. Rendering is far from the limit: about 600 fps average and 130 to 160 fps 1% lows at 2560 × 1440 (see the sprint report).
+- **2026-12-03, sprint 2 direction (2.5, 3.2, 3.5, 3.6, 3.8, 5), author's decisions.** Recorded in `design-notes.md`:
+  - Presets on six separate axes (size, day length, tilt, orbit, year length, oceans), labelled by difficulty, with an Earth-like reset. Tidally locked is the hardest day-length preset.
+  - A guiding principle for the science: "Get your facts first, and then you can distort them as much as you please" (design notes). Every distortion of a real value is logged with the real value and the reason.
+  - A small tuning band around the chosen presets during play.
+  - Geological time speeds up to 1 million years per second.
+  - Gravity limits relief.
+  - Undo and redo of about 50 steps, not saved.
+  - Named save slots with an autosave.
+  - Climate tuned slightly exaggerated for readability.
+  - True colour as the default view: lifeless rock in browns, greys and beiges, with green reserved for life.
+  - No visible hexes outside a developer mode.
+  - A modern instrument-panel UI.
+
+  The sprint 2 brief and plan are in `docs/sprints/02-planet-you-can-shape.md` and `docs/sprints/02-planet-you-can-shape-plan.md`.
+- **2026-12-03, atmosphere not in balance at the start (3.7), found while planning sprint 2.** At the Earth-like start (0.00034 bar of CO2, 13.8 °C), the volcanic source (0.04 bar per million years) is about three times the weathering sink (about 0.013 bar per million years). At sprint 1's speeds this is invisible. At geological speeds the default planet would warm within seconds of play. Sprint 2 retunes both so that the Earth-like start is the equilibrium.
