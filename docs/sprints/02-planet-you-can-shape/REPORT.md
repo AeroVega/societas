@@ -88,6 +88,7 @@ The review kit, with your checklist, is in [REVIEW.md](REVIEW.md).
   - readability targets (below)
 - **Godot smoke test** (`tools/smoke-test.ps1`, headless Godot 4.7.2): passes. Besides sprint 1's checks it covers the speeds, the annual flag, the history, the preset table and summary, a dry steep-tilted planet held in its band, developer mode, undo of a drag, the gravity flag, texture C, the smooth mesh and the absence of green in True colour.
 - **Flow test** (second stage of the smoke test, headless, through `main.tscn`): passes. Geological time and a nudge, undo of a drag, a save to a named slot, the slot list (name, age, presets), loading it back, listing and loading a version 1 save, two autosaves with the previous one kept, and the settings file. It uses `user://test_saves/` and its own settings file, never the player's.
+- **Clean checkout:** a fresh `git clone --recurse-submodules` of the branch at `7d20782` (the last code change), with `git lfs pull`, built with `scons` and `scons tests` from nothing, then passed all 103 native test cases, the smoke test and the flow test.
 - **Full habitability sweep:** all 3,072 combinations pass all three checks; mean temperatures 4.8 to 24.3 °C after 5 million years; at least 60% of the relevant ocean liquid (the whole ocean, or the twilight band on a locked planet).
 
 ## Benchmark
