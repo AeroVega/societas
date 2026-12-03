@@ -170,5 +170,5 @@ These need the author's eyes. The sprint does not wait for them.
 | 2 | Presets, ocean fraction, tuning band, habitability test | done: all 3,072 combinations pass; Cool and Very long year moved, locked transport bent (decision log) |
 | 3 | Undo and redo, gravity relief limits | done: stroke groups, 50 steps, replay-exact; relief clamps brushes and created terrain |
 | 4 | Title, New game, pause menu, save slots, save version 2, options, autosave | done: scripted walkthrough passes (save, list, load, version 1 load, autosave rotation) |
-| 5 | True colour, smooth sampling, developer mode, shared palette | not started |
+| 5 | True colour, smooth sampling, developer mode, shared palette | done: cell-center triangle mesh with per-pixel colour from interpolated values; hex fans in developer mode |
 | 6 | Review kit, readability tuning, benchmark, review, docs, report, pull request | not started |

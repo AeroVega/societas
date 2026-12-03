@@ -43,4 +43,32 @@ GlobeMesh build_globe_mesh(const HexGrid &grid) {
     return m;
 }
 
+GlobeMesh build_smooth_globe_mesh(const HexGrid &grid) {
+    GlobeMesh m;
+    const int n = grid.cell_count();
+    const int k = grid.corner_count();
+    m.center_count = n;
+    m.positions.resize(static_cast<size_t>(n) * 3);
+    m.custom.resize(static_cast<size_t>(n) * 4);
+    for (int c = 0; c < n; ++c) {
+        const Vec3 &p = grid.center(c);
+        m.positions[3 * c + 0] = static_cast<float>(p.x);
+        m.positions[3 * c + 1] = static_cast<float>(p.y);
+        m.positions[3 * c + 2] = static_cast<float>(p.z);
+        for (int i = 0; i < 3; ++i) m.custom[4 * c + i] = static_cast<float>(c);
+        m.custom[4 * c + 3] = 0.0f;
+    }
+    m.indices.reserve(static_cast<size_t>(k) * 3);
+    for (int q = 0; q < k; ++q) {
+        const int *cells = grid.corner_cells(q);
+        const Vec3 &a = grid.center(cells[0]), &b = grid.center(cells[1]), &c = grid.center(cells[2]);
+        // Clockwise seen from outside: the normal of (a, b, c) must point inward.
+        const bool ccw = dot(cross(b - a, c - a), grid.corner(q)) > 0.0;
+        m.indices.push_back(cells[0]);
+        m.indices.push_back(ccw ? cells[2] : cells[1]);
+        m.indices.push_back(ccw ? cells[1] : cells[2]);
+    }
+    return m;
+}
+
 }  // namespace societas

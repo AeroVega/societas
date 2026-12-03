@@ -9,6 +9,7 @@
 #   --params=<k:v,k:v>         planet parameters to set for --shot, e.g. orbit_ratio:1.02
 #   --seconds=<s>              real seconds to wait before the --shot capture
 #   --menu=<pause|save|load|options>  open the pause menu (and a panel) for --shot
+#   --dev                      developer mode (raw cells, debug readouts) for --shot
 #   --shots=<dir>              capture the documentation screenshot set, then quit
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
@@ -58,6 +59,10 @@ func _process(_delta: float) -> void:
 
 
 func _single_shot() -> void:
+	if opts.has("dev"):
+		Game.settings.developer_mode = true
+		main._sync_developer_mode()
+		main.ui.on_settings_changed()
 	main.set_overlay(int(opts.get("overlay", "0")))
 	if opts.has("speed"):
 		main.set_speed(int(opts["speed"]))

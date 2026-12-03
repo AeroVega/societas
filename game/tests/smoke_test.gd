@@ -31,6 +31,12 @@ func _initialize() -> void:
 	_check(state.get("tick", 0) == 10, "ten ticks ran")
 	var tex: PackedByteArray = sim.get_texture_a()
 	_check(tex.size() == sim.get_texture_width() * sim.get_texture_height() * 8, "texture A size")
+	_check(sim.get_texture_c().size() == tex.size(), "texture C (slope, annual rain) size")
+	var smooth: Array = sim.get_smooth_mesh_arrays()
+	_check((smooth[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() == 10242, "smooth mesh: one vertex per cell")
+	_check((smooth[Mesh.ARRAY_INDEX] as PackedInt32Array).size() == 3 * 20480, "smooth mesh: one triangle per corner")
+	# Green means life: True colour has none until life exists.
+	_check(Palette.greens_in_true_colour().is_empty(), "no green hue in the True colour palette")
 	var arrays: Array = sim.get_mesh_arrays()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]

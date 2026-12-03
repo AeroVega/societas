@@ -17,6 +17,7 @@ var slot_name := ""        # the save slot this planet was last saved to or load
 var pause_menu: PauseMenu
 var _autosave: Timer
 var _saves_seen := 0
+var _dev_sent = null  # the developer-mode value last sent to the core, until a snapshot shows it
 
 var brush_kind := -1  # -1 none, 0 raise, 1 lower, 2 smooth
 var brush_radius_km := 400.0
@@ -202,7 +203,29 @@ func _restart_autosave() -> void:
 
 func _on_settings_changed() -> void:
 	_restart_autosave()
+	_sync_developer_mode()
 	ui.on_settings_changed()
+
+
+# Developer mode is a player setting (Options, or F3). It shows the raw cells
+# and the debug readouts, and the core opens the engine's full ranges.
+func _sync_developer_mode() -> void:
+	var on: bool = Game.settings.developer_mode
+	globe.set_raw_cells(on)
+	if not state.get("has_planet", false) or state.get("busy", false):
+		return
+	if state.get("developer_mode", false) == on:
+		_dev_sent = null
+	elif _dev_sent != on:
+		sim.set_developer_mode(on)
+		_dev_sent = on
+
+
+func toggle_developer_mode() -> void:
+	Game.set_setting("developer_mode", not Game.settings.developer_mode)
+	if ui:
+		ui.flash("Developer mode on: raw cells, full ranges, debug readouts" if Game.settings.developer_mode
+			else "Developer mode off")
 
 
 # The autosave keeps the one before it, so a bad moment never costs both.
@@ -229,6 +252,7 @@ func _process(_delta: float) -> void:
 			if rebuilt:
 				selected_cell = -1
 				globe.set_selected(-1)
+		_sync_developer_mode()
 		var saves: int = state.get("saves_done", 0)
 		if saves != _saves_seen:
 			_saves_seen = saves
@@ -399,6 +423,8 @@ func _handle_key(key: InputEventKey) -> void:
 			save_to_slot("Quicksave")
 		KEY_F9:
 			load_slot(Game.slot_id("Quicksave"))
+		KEY_F3:
+			toggle_developer_mode()
 		KEY_H, KEY_F1:
 			if ui:
 				ui.toggle_help()

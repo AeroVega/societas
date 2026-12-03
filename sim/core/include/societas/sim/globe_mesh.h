@@ -24,4 +24,11 @@ struct GlobeMesh {
 
 GlobeMesh build_globe_mesh(const HexGrid &grid);
 
+// The smooth globe (no visible hexes): one vertex per cell center, carrying
+// (cell, cell, cell, 0), and one triangle per cell corner joining the three
+// cells that meet there. Colours and slopes interpolate between cell
+// centers, so no cell edge shows. Same winding and frame as above; about a
+// third of the triangles of the fan mesh.
+GlobeMesh build_smooth_globe_mesh(const HexGrid &grid);
+
 }  // namespace societas

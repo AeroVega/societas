@@ -53,8 +53,10 @@ func _ready() -> void:
 	if ui_shot != "":
 		_capture_menu.call_deferred()
 	_load_templates()
-	load_settings()
-	if not automated:
+	# Tool runs use the default settings, so benchmarks and screenshots never
+	# depend on the player's.
+	if not automated and ui_shot == "":
+		load_settings()
 		apply_display_settings()
 	apply_ui_scale()
 

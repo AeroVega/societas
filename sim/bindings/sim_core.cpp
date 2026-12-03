@@ -114,6 +114,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_history"), &SimCore::get_history);
     ClassDB::bind_method(D_METHOD("get_texture_a"), &SimCore::get_texture_a);
     ClassDB::bind_method(D_METHOD("get_texture_b"), &SimCore::get_texture_b);
+    ClassDB::bind_method(D_METHOD("get_texture_c"), &SimCore::get_texture_c);
+    ClassDB::bind_method(D_METHOD("get_smooth_mesh_arrays"), &SimCore::get_smooth_mesh_arrays);
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
     ClassDB::bind_method(D_METHOD("get_texture_height"), &SimCore::get_texture_height);
     ClassDB::bind_method(D_METHOD("get_mesh_arrays"), &SimCore::get_mesh_arrays);
@@ -338,14 +340,36 @@ Dictionary SimCore::get_history() const {
 
 PackedByteArray SimCore::get_texture_a() const { return to_bytes(held_->texture_a); }
 PackedByteArray SimCore::get_texture_b() const { return to_bytes(held_->texture_b); }
+PackedByteArray SimCore::get_texture_c() const { return to_bytes(held_->texture_c); }
 int SimCore::get_texture_width() const { return core::Snapshot::kTextureWidth; }
 int SimCore::get_texture_height() const { return held_->texture_height; }
 
+namespace {
+Array mesh_to_arrays(const core::GlobeMesh &m);
+}
+
 Array SimCore::get_mesh_arrays() const {
+    if (!held_->has_planet) {
+        Array arrays;
+        arrays.resize(Mesh::ARRAY_MAX);
+        return arrays;
+    }
+    return mesh_to_arrays(core::build_globe_mesh(*held_->grid));
+}
+
+Array SimCore::get_smooth_mesh_arrays() const {
+    if (!held_->has_planet) {
+        Array arrays;
+        arrays.resize(Mesh::ARRAY_MAX);
+        return arrays;
+    }
+    return mesh_to_arrays(core::build_smooth_globe_mesh(*held_->grid));
+}
+
+namespace {
+Array mesh_to_arrays(const core::GlobeMesh &m) {
     Array arrays;
     arrays.resize(Mesh::ARRAY_MAX);
-    if (!held_->has_planet) return arrays;
-    const core::GlobeMesh m = core::build_globe_mesh(*held_->grid);
     const int64_t verts = m.center_count + m.corner_count;
     PackedVector3Array pos;
     pos.resize(verts);
@@ -370,6 +394,7 @@ Array SimCore::get_mesh_arrays() const {
     arrays[Mesh::ARRAY_INDEX] = idx;
     return arrays;
 }
+}  // namespace
 
 Dictionary SimCore::get_arrow_cells(int level) const {
     Dictionary d;

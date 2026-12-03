@@ -327,7 +327,8 @@ func _build_help() -> void:
 		["Right-drag", "Spin the globe"],
 		["Mouse wheel", "Zoom"],
 		["Click", "Inspect a cell: values and why"],
-		["1 – 6", "Terrain, temperature, rainfall, biomes, winds, ice"],
+		["1 – 6", "True colour, temperature, rainfall, biomes, winds, ice"],
+		["F3", "Developer mode: raw cells, full ranges, debug readouts"],
 		["Space", "Pause or resume time"],
 		["+ / −  (or . / ,)", "Faster or slower time"],
 		["R / L / M", "Raise, lower or smooth brush (again to turn off)"],
@@ -576,9 +577,13 @@ func _readout_text(state: Dictionary) -> String:
 	lines.append("Mean temperature: %.1f °C now, %.1f °C annual mean" % [cl["global_mean_temperature_c"],
 		cl.get("annual_mean_temperature_c", cl["global_mean_temperature_c"])])
 	lines.append("Ocean: %.0f%% of surface, %.0f%% of it liquid" % [cl["ocean_share"] * 100.0, cl["liquid_ocean_share"] * 100.0])
-	lines.append("Grid: level %d (%d cells), climate level %d" % [state["grid_level"], state["cell_count"], state["climate_level"]])
-	var t: Dictionary = state["timings"]
-	lines.append("Sim: tick %.1f ms, snapshot %.1f ms" % [t["tick_ms"], t["publish_ms"]])
+	if Game.settings.developer_mode:
+		# Developer mode: the grid and the simulation's own timings.
+		lines.append("Grid: level %d (%d cells), climate level %d" % [state["grid_level"], state["cell_count"], state["climate_level"]])
+		var t: Dictionary = state["timings"]
+		lines.append("Sim: tick %.1f ms (climate %.1f, terrain %.1f), snapshot %.1f ms" % [t["tick_ms"],
+			t["climate_ms"], t["terrain_ms"], t["publish_ms"]])
+		lines.append("Undo: %d steps, redo %d" % [state.get("undo_count", 0), state.get("redo_count", 0)])
 	return "\n".join(lines)
 
 
@@ -594,15 +599,11 @@ func on_overlay_changed(index: int) -> void:
 		c.queue_free()
 	match index:
 		0:
-			_legend_note("Physical map of a lifeless world: sea by depth, bare rock by height (darker where wet), snow and ice.")
+			_legend_note("True colour: the planet as it would look from orbit. Bare rock, darker where wet and paler up high; snow and ice; sea by depth. No life yet, so no green.")
 		1:
-			_gradient_legend([-45.0, -25.0, -10.0, 0.0, 10.0, 20.0, 30.0, 42.0], [Color(0.20, 0.10, 0.42),
-				Color(0.17, 0.33, 0.72), Color(0.45, 0.68, 0.88), Color(0.93, 0.95, 0.95), Color(0.98, 0.86, 0.48),
-				Color(0.95, 0.58, 0.22), Color(0.80, 0.22, 0.13), Color(0.45, 0.05, 0.10)], "°C, " + when)
+			_gradient_legend(Palette.TEMPERATURE_STOPS, Palette.TEMPERATURE_COLORS, "°C, " + when)
 		2:
-			_gradient_legend([0.0, 150.0, 400.0, 800.0, 1400.0, 2200.0, 3500.0, 6000.0], [Color(0.78, 0.62, 0.42),
-				Color(0.88, 0.80, 0.56), Color(0.80, 0.86, 0.55), Color(0.55, 0.76, 0.45), Color(0.27, 0.62, 0.42),
-				Color(0.14, 0.50, 0.58), Color(0.12, 0.32, 0.62), Color(0.16, 0.14, 0.50)], "mm per year, " + when + " rate")
+			_gradient_legend(Palette.RAIN_STOPS, Palette.RAIN_COLORS, "mm per year, " + when + " rate")
 		3:
 			_biome_legend()
 		4:
@@ -645,12 +646,6 @@ func _gradient_legend(stops: Array, colors: Array, unit: String) -> void:
 	_legend.add_child(labels)
 
 
-const BIOME_COLORS := [Color(0.16, 0.32, 0.55), Color(0.84, 0.91, 0.96), Color(0.96, 0.97, 1.00),
-	Color(0.62, 0.66, 0.58), Color(0.24, 0.42, 0.34), Color(0.66, 0.62, 0.55), Color(0.82, 0.74, 0.55),
-	Color(0.72, 0.77, 0.43), Color(0.31, 0.56, 0.29), Color(0.15, 0.45, 0.33), Color(0.93, 0.80, 0.52),
-	Color(0.76, 0.68, 0.40), Color(0.78, 0.73, 0.33), Color(0.42, 0.62, 0.22), Color(0.10, 0.42, 0.16)]
-
-
 func _biome_legend() -> void:
 	var names: PackedStringArray = SimCore.biome_names()
 	var grid := GridContainer.new()
@@ -658,7 +653,7 @@ func _biome_legend() -> void:
 	for i in names.size():
 		var row := HBoxContainer.new()
 		var sw := ColorRect.new()
-		sw.color = BIOME_COLORS[i]
+		sw.color = Palette.BIOME_COLORS[i]
 		sw.custom_minimum_size = Vector2(14, 14)
 		row.add_child(sw)
 		var l := Label.new()
@@ -794,4 +789,5 @@ func toggle_day_night() -> void:
 
 
 func on_settings_changed() -> void:
-	pass
+	if not _state.is_empty():
+		_on_snapshot(_state)

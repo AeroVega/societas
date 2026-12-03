@@ -204,6 +204,10 @@ public:
     const std::vector<float> &albedo_ocean() const { return albedo_o_; }
     const std::vector<float> &albedo_land() const { return albedo_l_; }
     const std::vector<float> &insolation() const { return insol_; }
+    // Slope of the visible surface (land, or the flat sea) on the fine grid,
+    // m per km toward the east and the north.
+    const std::vector<float> &fine_slope_east() const { return fine_grad_e_; }
+    const std::vector<float> &fine_slope_north() const { return fine_grad_n_; }
 
     void hash(uint64_t &h) const;
     void save(ByteWriter &w) const;

@@ -82,9 +82,10 @@ struct Snapshot {
     // cell id i at (i % width, i / width).
     //   A: elevation m, temperature C, precipitation mm/yr, ice 0..1
     //   B: biome id, wind east m/s, wind north m/s, annual temperature C
+    //   C: surface slope east and north (m/km), annual precipitation mm, 0
     static constexpr int kTextureWidth = 2048;
     int texture_height = 0;
-    std::vector<uint16_t> texture_a, texture_b;
+    std::vector<uint16_t> texture_a, texture_b, texture_c;
 
     // Explanation of the watched cell (cell < 0 when none), computed on the
     // sim thread so the view never waits for it.

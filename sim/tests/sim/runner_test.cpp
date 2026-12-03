@@ -194,3 +194,33 @@ TEST_CASE("saves are written on the sim thread, atomically, with an autosave rot
     CHECK_FALSE(runner.latest()->last_save_message.empty());
     fs::remove_all(dir, ec);
 }
+
+TEST_CASE("smooth globe mesh: one vertex per cell, one triangle per corner, same winding") {
+    const auto g = HexGrid::get(4);
+    const GlobeMesh m = build_smooth_globe_mesh(*g);
+    CHECK(m.center_count == g->cell_count());
+    CHECK(m.positions.size() == static_cast<size_t>(g->cell_count()) * 3);
+    CHECK(m.indices.size() == static_cast<size_t>(g->corner_count()) * 3);
+    // Euler: V - E + F = 2 with E = 3F / 2 for a closed triangle mesh.
+    CHECK(g->cell_count() - g->corner_count() / 2 == 2);
+    std::vector<int> uses(g->cell_count(), 0);
+    for (size_t t = 0; t < m.indices.size(); t += 3) {
+        auto p = [&](int v) { return Vec3{m.positions[3 * v], m.positions[3 * v + 1], m.positions[3 * v + 2]}; };
+        const int a = m.indices[t], b = m.indices[t + 1], c = m.indices[t + 2];
+        CHECK(dot(cross(p(b) - p(a), p(c) - p(a)), p(a)) < 0.0);
+        ++uses[a];
+        ++uses[b];
+        ++uses[c];
+    }
+    // Every cell is the center of a fan of as many triangles as it has neighbors.
+    for (int c = 0; c < g->cell_count(); ++c) CHECK(uses[c] == g->neighbor_count(c));
+    // Texture C carries the slope and annual rain for the smooth view.
+    SimRunner runner;
+    runner.new_planet(tiny());
+    runner.run_ticks_now(1);
+    const auto snap = runner.latest();
+    REQUIRE(snap->texture_c.size() == snap->texture_a.size());
+    double rain = 0.0;
+    for (size_t i = 2; i < snap->texture_c.size(); i += 4) rain += half_to_float(snap->texture_c[i]);
+    CHECK(rain > 0.0);
+}

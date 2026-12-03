@@ -75,6 +75,9 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const size_t texels = static_cast<size_t>(w) * s->texture_height;
     s->texture_a.assign(texels * 4, 0);
     s->texture_b.assign(texels * 4, 0);
+    s->texture_c.assign(texels * 4, 0);
+    const std::vector<float> &slope_e = climate.fine_slope_east();
+    const std::vector<float> &slope_n = climate.fine_slope_north();
     const FineClimate &f = s->climate;
     // Pack in parallel chunks; each thread writes only its own cells.
     auto pack = [&](int begin, int end) {
@@ -89,6 +92,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         b[1] = float_to_half(f.wind_east[c]);
         b[2] = float_to_half(f.wind_north[c]);
         b[3] = float_to_half(f.annual_temperature_c[c]);
+        uint16_t *t = &s->texture_c[4 * static_cast<size_t>(c)];
+        t[0] = float_to_half(slope_e[c]);
+        t[1] = float_to_half(slope_n[c]);
+        t[2] = float_to_half(f.annual_precipitation_mm[c]);
     }
     };
     const int workers = std::max(1, threads);

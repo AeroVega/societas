@@ -54,9 +54,11 @@ public:
     godot::Dictionary get_history() const;
     godot::PackedByteArray get_texture_a() const;
     godot::PackedByteArray get_texture_b() const;
+    godot::PackedByteArray get_texture_c() const;
     int get_texture_width() const;
     int get_texture_height() const;
-    godot::Array get_mesh_arrays() const;
+    godot::Array get_mesh_arrays() const;         // hex fans: crisp cells (developer mode)
+    godot::Array get_smooth_mesh_arrays() const;  // cell-center triangles: no visible hexes
     godot::Dictionary get_arrow_cells(int level) const;
     int cell_at(const godot::Vector3 &direction) const;
     godot::Dictionary cell_info(int cell) const;
