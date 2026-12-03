@@ -35,6 +35,8 @@ Default(library)
 # Native tests: core only, never linked against Godot.
 test_env = core_env.Clone()
 test_env.Append(CPPPATH=["extern/"])
+# The core shares godot-cpp's -fno-exceptions; REQUIRE then aborts the test case.
+test_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"])
 tests = test_env.Program(
     "build/sim_tests",
     source=core_objects + test_env.Object(cpp_files("sim/tests")),

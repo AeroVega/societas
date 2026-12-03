@@ -1,5 +1,6 @@
 #include <chrono>
 #include <cmath>
+#include <initializer_list>
 #include <set>
 
 #include "doctest/doctest.h"
