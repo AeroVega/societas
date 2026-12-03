@@ -1,0 +1,99 @@
+#include "societas/terrain/brush.h"
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+
+namespace societas {
+
+namespace {
+constexpr double kMaxElevationM = 12000.0;
+constexpr int kMaxSmoothIterations = 200;
+}  // namespace
+
+BrushFootprint brush_footprint(const HexGrid &grid, double planet_radius_km, const Vec3 &center_in, double radius_km) {
+    BrushFootprint fp;
+    const Vec3 center = normalize(center_in);
+    const double max_angle = radius_km / planet_radius_km;
+    const int start = grid.cell_at(center);
+    std::unordered_map<int, char> seen;
+    std::vector<int> frontier{start};
+    seen[start] = 1;
+    // Include the center cell even when the brush is smaller than a cell.
+    fp.cells.push_back(start);
+    fp.distance_km.push_back(angle_between(center, grid.center(start)) * planet_radius_km);
+    while (!frontier.empty()) {
+        std::vector<int> next;
+        for (int c : frontier) {
+            for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
+                const int nb = grid.neighbor(e);
+                if (seen.count(nb)) continue;
+                seen[nb] = 1;
+                const double ang = angle_between(center, grid.center(nb));
+                if (ang <= max_angle) {
+                    fp.cells.push_back(nb);
+                    fp.distance_km.push_back(ang * planet_radius_km);
+                    next.push_back(nb);
+                }
+            }
+        }
+        frontier.swap(next);
+    }
+    return fp;
+}
+
+int apply_brush(const HexGrid &grid, double planet_radius_km, std::vector<float> &elevation, const BrushStroke &stroke) {
+    if (stroke.radius_km <= 0.0) return 0;
+    const BrushFootprint fp = brush_footprint(grid, planet_radius_km, stroke.center, stroke.radius_km);
+    const size_t m = fp.cells.size();
+    std::vector<double> weight(m);
+    for (size_t i = 0; i < m; ++i) {
+        const double t = std::min(1.0, fp.distance_km[i] / stroke.radius_km);
+        weight[i] = 0.5 * (1.0 + std::cos(kPi * t));  // smooth cosine falloff
+    }
+
+    if (stroke.kind == BrushKind::Raise || stroke.kind == BrushKind::Lower) {
+        const double sign = stroke.kind == BrushKind::Raise ? 1.0 : -1.0;
+        for (size_t i = 0; i < m; ++i) {
+            float &h = elevation[fp.cells[i]];
+            h = static_cast<float>(std::clamp(h + sign * stroke.strength * weight[i], -kMaxElevationM, kMaxElevationM));
+        }
+        return static_cast<int>(m);
+    }
+
+    // Smooth: diffuse inside the footprint with a kernel a third of the
+    // brush radius wide. Neighbor averaging spreads about one cell width per
+    // iteration squared, so the iteration count scales with resolution and
+    // the kernel stays the same size in km.
+    std::unordered_map<int, int> local;
+    for (size_t i = 0; i < m; ++i) local[fp.cells[i]] = static_cast<int>(i);
+    const double cell_km = std::sqrt(4.0 * kPi / grid.cell_count()) * planet_radius_km;
+    const double kernel_km = stroke.radius_km / 3.0;
+    const int iterations = std::clamp(static_cast<int>(std::lround((kernel_km / cell_km) * (kernel_km / cell_km))), 1,
+                                      kMaxSmoothIterations);
+    std::vector<double> cur(m), nxt(m);
+    for (size_t i = 0; i < m; ++i) cur[i] = elevation[fp.cells[i]];
+    for (int it = 0; it < iterations; ++it) {
+        for (size_t i = 0; i < m; ++i) {
+            const int c = fp.cells[i];
+            double sum = cur[i];
+            int count = 1;
+            for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
+                const int nb = grid.neighbor(e);
+                auto it_nb = local.find(nb);
+                sum += it_nb != local.end() ? cur[it_nb->second] : elevation[nb];
+                ++count;
+            }
+            nxt[i] = sum / count;
+        }
+        cur.swap(nxt);
+    }
+    const double amount = std::clamp(stroke.strength, 0.0, 1.0);
+    for (size_t i = 0; i < m; ++i) {
+        float &h = elevation[fp.cells[i]];
+        h = static_cast<float>(h + amount * weight[i] * (cur[i] - h));
+    }
+    return static_cast<int>(m);
+}
+
+}  // namespace societas

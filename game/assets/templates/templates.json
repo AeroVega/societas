@@ -1,0 +1,26 @@
+{
+  "elevation_range_m": [
+    -11000.0,
+    9000.0
+  ],
+  "templates": [
+    {
+      "id": "supercontinent",
+      "name": "Supercontinent",
+      "file": "supercontinent.png",
+      "lesson": "One vast landmass: its heart lies thousands of kilometres from the sea, and a western mountain wall steals the rain, so the interior turns to desert."
+    },
+    {
+      "id": "archipelago",
+      "name": "Archipelago",
+      "file": "archipelago.png",
+      "lesson": "Islands scattered across a world ocean: no place is far from water, so climates stay mild and wet, but the land is broken into many small pieces."
+    },
+    {
+      "id": "twin_continents",
+      "name": "Twin continents",
+      "file": "twin_continents.png",
+      "lesson": "Two continents across a wide ocean: one runs north to south through every climate band, the other spreads east to west along one band, and the ocean keeps them apart."
+    }
+  ]
+}

@@ -1,0 +1,120 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "societas/atmosphere/atmosphere.h"
+#include "societas/grid/hex_grid.h"
+#include "societas/orbit/orbit.h"
+#include "societas/planet/planet.h"
+#include "societas/sim/commands.h"
+#include "societas/terrain/terrain.h"
+
+namespace societas {
+
+// How a new planet starts.
+struct WorldConfig {
+    uint64_t seed = 1;
+    StartMode start_mode = StartMode::Seeded;
+    std::string template_name;              // for StartMode::Template
+    std::vector<uint8_t> template_png;      // heightmap bytes for StartMode::Template
+    PlanetParams params;
+    int grid_level = -1;     // -1: from the planet radius (2.2)
+    int climate_level = -1;  // -1: grid level minus kClimateLevelOffset
+};
+
+// Seconds of real time per tick and the time speeds, in simulated years per
+// real second. The tick dt is fixed per speed, never measured from the wall
+// clock, so a run is reproducible from its command log.
+constexpr double kTickHz = 30.0;
+constexpr int kSpeedCount = 6;
+constexpr std::array<double, kSpeedCount> kSpeeds = {
+    1.0 / constants::kHoursPerYear,       // 1 hour per second
+    1.0 / constants::kDaysPerYear,        // 1 day per second
+    7.0 / constants::kDaysPerYear,        // 1 week per second
+    1.0 / 12.0,                           // 1 month per second
+    1.0,                                  // 1 year per second
+    10.0,                                 // 10 years per second
+};
+constexpr int kDefaultSpeedIndex = 3;
+constexpr int kClimateLevelOffset = 2;
+
+// The whole simulated world: parameters, terrain, atmosphere, climate, clock
+// and the command log. Single-threaded; SimRunner owns one on its thread.
+class Simulation {
+public:
+    Simulation();
+    ~Simulation();
+    Simulation(const Simulation &) = delete;
+    Simulation &operator=(const Simulation &) = delete;
+
+    // Builds a new planet. Returns false (with a message) on bad input, such
+    // as an undecodable template.
+    bool create(const WorldConfig &config, std::string &error);
+
+    // Applies a command now and records it with the current tick.
+    void apply(const Command &command);
+    // Advances one tick: time moves by the speed's dt unless paused, and each
+    // layer runs when its interval is due.
+    void step();
+    // Recomputes terrain-derived inputs if a command changed them. step()
+    // calls it; callers that read state between steps may too.
+    void settle();
+
+    // --- State -------------------------------------------------------------
+    const WorldConfig &config() const { return config_; }
+    const PlanetParams &params() const { return params_; }
+    const HexGrid &grid() const { return *grid_; }
+    std::shared_ptr<const HexGrid> grid_ptr() const { return grid_; }
+    int grid_generation() const { return grid_generation_; }
+    const std::vector<float> &elevation() const { return elevation_; }
+    const AtmosphereState &atmosphere() const { return atmosphere_; }
+    PlanetPhysics physics() const { return derive_physics(params_.radius_km); }
+    Orbit orbit() const { return Orbit(params_); }
+    SunState sun() const { return orbit().at(time_years_); }
+
+    uint64_t tick() const { return tick_; }
+    double time_years() const { return time_years_; }
+    int speed_index() const { return speed_index_; }
+    bool paused() const { return paused_; }
+    double tick_dt_years() const { return kSpeeds[speed_index_] / kTickHz; }
+    const std::vector<RecordedCommand> &command_log() const { return log_; }
+
+    // Wall time spent in each layer during the last step, in milliseconds.
+    struct LayerTimes {
+        double orbit_ms = 0, atmosphere_ms = 0, terrain_ms = 0, climate_ms = 0;
+    };
+    const LayerTimes &last_layer_times() const { return layer_times_; }
+
+    // FNV-1a over every piece of simulation state, for determinism checks.
+    uint64_t state_hash() const;
+
+    // --- Save and load (3.3) -------------------------------------------------
+    static constexpr uint32_t kSaveVersion = 1;
+    std::vector<uint8_t> save() const;
+    bool load(const uint8_t *data, size_t size, std::string &error);
+
+private:
+    void rebuild_grid(int level);
+    void on_params_changed(const PlanetParams &old_params);
+
+    WorldConfig config_;
+    PlanetParams params_;
+    std::shared_ptr<const HexGrid> grid_;
+    int grid_generation_ = 0;
+    std::vector<float> elevation_;
+    AtmosphereState atmosphere_;
+
+    uint64_t tick_ = 0;
+    double time_years_ = 0.0;
+    int speed_index_ = kDefaultSpeedIndex;
+    bool paused_ = false;
+    double atmosphere_last_ = 0.0;
+    bool terrain_dirty_ = true;
+    std::vector<RecordedCommand> log_;
+    LayerTimes layer_times_;
+};
+
+}  // namespace societas

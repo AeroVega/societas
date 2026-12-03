@@ -18,7 +18,7 @@ def cpp_files(root):
 
 # sim/core is compiled once and shared by the extension and the tests.
 core_env = env.Clone()
-core_env.Append(CPPPATH=["sim/core/include/"])
+core_env.Append(CPPPATH=["sim/core/include/", "extern/"])
 if not env.get("is_msvc", False):
     core_env.Append(CCFLAGS=["-Wall", "-Wextra"])
 core_objects = core_env.Object(cpp_files("sim/core/src"))
