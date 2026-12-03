@@ -1,6 +1,6 @@
 # Sprint 1 report: the vertical slice
 
-Pull request: PR_LINK_PLACEHOLDER
+Pull request: https://github.com/AeroVega/societas/pull/1
 
 ## Summary
 
