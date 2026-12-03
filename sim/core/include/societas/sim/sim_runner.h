@@ -74,6 +74,13 @@ struct Snapshot {
     // CO2 and temperature over the last stretch of time, oldest first.
     std::vector<HistorySample> history;
 
+    // First life: the odds now, the chemistry so far, and once it has
+    // happened, when, where and by which route.
+    LifeOdds life_odds;
+    LifeState life;
+    enum LifeRoute : int { kRouteNone = 0, kRouteShore = 1, kRouteVents = 2 };
+    int life_route = kRouteNone;
+
     // Per-cell fields on the display grid.
     std::vector<float> elevation;
     FineClimate climate;
@@ -82,7 +89,8 @@ struct Snapshot {
     // cell id i at (i % width, i / width).
     //   A: elevation m, temperature C, precipitation mm/yr, ice 0..1
     //   B: biome id, wind east m/s, wind north m/s, annual temperature C
-    //   C: surface slope east and north (m/km), annual precipitation mm, 0
+    //   C: surface slope east and north (m/km), annual precipitation mm,
+    //      cradle: 0 where a cell is not low coast, else 0.05 + 0.95 x its region's score
     static constexpr int kTextureWidth = 2048;
     int texture_height = 0;
     std::vector<uint16_t> texture_a, texture_b, texture_c;

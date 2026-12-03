@@ -65,6 +65,11 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->history = sim.history().samples();
     s->ocean_share = climate.ocean_area_share();
     s->liquid_ocean_share = climate.liquid_ocean_share();
+    s->life_odds = sim.life_odds();
+    s->life = sim.life();
+    const int life_cell = s->life.first_life_cell;
+    if (s->life.present() && life_cell >= 0 && life_cell < static_cast<int>(sim.shores().fine.size()))
+        s->life_route = sim.shores().fine[life_cell] ? Snapshot::kRouteShore : Snapshot::kRouteVents;
 
     s->elevation = sim.elevation();
     climate.downscale(s->elevation, s->params.ocean_level_m, s->climate, threads);
@@ -79,6 +84,9 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const std::vector<float> &slope_e = climate.fine_slope_east();
     const std::vector<float> &slope_n = climate.fine_slope_north();
     const FineClimate &f = s->climate;
+    const std::vector<float> cradles = cradle_scores(climate, sim.shores());
+    const std::vector<uint8_t> &shore = sim.shores().fine;
+    const GridMapping &mapping = climate.mapping();
     // Pack in parallel chunks; each thread writes only its own cells.
     auto pack = [&](int begin, int end) {
     for (int c = begin; c < end; ++c) {
@@ -96,6 +104,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         t[0] = float_to_half(slope_e[c]);
         t[1] = float_to_half(slope_n[c]);
         t[2] = float_to_half(f.annual_precipitation_mm[c]);
+        t[3] = float_to_half(shore[c] ? 0.05f + 0.95f * cradles[mapping.parent(c)] : 0.0f);
     }
     };
     const int workers = std::max(1, threads);
