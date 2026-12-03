@@ -10,6 +10,7 @@
 #include "societas/grid/hex_grid.h"
 #include "societas/orbit/orbit.h"
 #include "societas/planet/planet.h"
+#include "societas/planet/presets.h"
 #include "societas/sim/commands.h"
 #include "societas/sim/history.h"
 #include "societas/terrain/terrain.h"
@@ -22,7 +23,13 @@ struct WorldConfig {
     StartMode start_mode = StartMode::Seeded;
     std::string template_name;              // for StartMode::Template
     std::vector<uint8_t> template_png;      // heightmap bytes for StartMode::Template
+    // With use_presets, the presets set the parameters and the ocean level is
+    // solved from the terrain for their ocean share; `params` is ignored.
+    // Without, `params` are used as given (tools, tests, old saves).
+    bool use_presets = false;
+    PresetChoice presets = PresetChoice::earth_like();
     PlanetParams params;
+    bool developer_mode = false;  // start with the engine's full ranges open
     int grid_level = -1;     // -1: from the planet radius (2.2)
     int climate_level = -1;  // -1: grid level minus kClimateLevelOffset
 };
@@ -82,6 +89,12 @@ public:
     // --- State -------------------------------------------------------------
     const WorldConfig &config() const { return config_; }
     const PlanetParams &params() const { return params_; }
+    // The presets the planet was made with, the parameters they set (the
+    // center of the tuning band) and the limits that apply now.
+    const PresetChoice &presets() const { return presets_; }
+    const PlanetParams &band_center() const { return band_center_; }
+    bool developer_mode() const { return developer_mode_; }
+    ParamLimits limits() const { return developer_mode_ ? engine_limits() : band_limits(band_center_); }
     const HexGrid &grid() const { return *grid_; }
     std::shared_ptr<const HexGrid> grid_ptr() const { return grid_; }
     int grid_generation() const { return grid_generation_; }
@@ -117,8 +130,9 @@ public:
     uint64_t state_hash() const;
 
     // --- Save and load (3.3) -------------------------------------------------
-    // Version 2 adds the climate's seasonal swing and the history. Version 1
-    // saves (sprint 1) still load.
+    // Version 2 adds the climate's seasonal swing, the history, the presets,
+    // the tuning band and developer mode. Version 1 saves (sprint 1) still
+    // load, as Earth-like presets with the band centred on their parameters.
     static constexpr uint32_t kSaveVersion = 2;
     std::vector<uint8_t> save() const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -133,6 +147,9 @@ private:
 
     WorldConfig config_;
     PlanetParams params_;
+    PresetChoice presets_ = PresetChoice::earth_like();
+    PlanetParams band_center_;
+    bool developer_mode_ = false;
     std::shared_ptr<const HexGrid> grid_;
     int grid_generation_ = 0;
     std::vector<float> elevation_;

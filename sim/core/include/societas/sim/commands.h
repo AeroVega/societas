@@ -14,24 +14,10 @@ enum class CommandType : int32_t {
     Brush = 1,      // one brush stroke
     SetSpeed = 2,   // time speed index into Simulation::kSpeeds
     SetPaused = 3,
+    SetDeveloperMode = 4,  // open (or close) the engine's full parameter ranges
 };
-
-// Which PlanetParams fields a SetParams command changes. Merging happens when
-// the command is applied, so two quick partial updates never undo each other.
-enum ParamField : uint32_t {
-    kParamRadius = 1u << 0,
-    kParamZoneDistance = 1u << 1,
-    kParamOrbitRatio = 1u << 2,
-    kParamEccentricity = 1u << 3,
-    kParamTilt = 1u << 4,
-    kParamDayLength = 1u << 5,
-    kParamTidallyLocked = 1u << 6,
-    kParamOceanLevel = 1u << 7,
-    kParamAll = 0xFFu,
-};
-
-// Copies the masked fields of `src` onto `dst`.
-PlanetParams merge_params(const PlanetParams &dst, const PlanetParams &src, uint32_t mask);
+constexpr int32_t kLastCommandTypeV1 = 3;
+constexpr int32_t kLastCommandType = 4;
 
 struct Command {
     CommandType type = CommandType::SetParams;
@@ -40,6 +26,7 @@ struct Command {
     BrushStroke brush;
     int32_t speed_index = 0;
     bool paused = false;
+    bool flag = false;  // SetDeveloperMode: on or off
 
     static Command set_params(const PlanetParams &p, uint32_t mask = kParamAll) {
         Command c;
@@ -64,6 +51,12 @@ struct Command {
         Command c;
         c.type = CommandType::SetPaused;
         c.paused = p;
+        return c;
+    }
+    static Command set_developer_mode(bool on) {
+        Command c;
+        c.type = CommandType::SetDeveloperMode;
+        c.flag = on;
         return c;
     }
 };

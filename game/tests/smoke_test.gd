@@ -67,7 +67,7 @@ func _initialize() -> void:
 	var png := FileAccess.get_file_as_bytes("res://assets/templates/archipelago.png")
 	_check(png.size() > 1000, "template file readable (Git LFS pulled)")
 	sim.new_planet({"seed": 1, "start_mode": "template", "template_name": "archipelago",
-		"template_bytes": png, "grid_level": 5, "climate_level": 4})
+		"template_bytes": png, "grid_level": 5, "climate_level": 4, "developer_mode": true})
 	sim.run_ticks_now(1)
 	sim.fetch_snapshot()
 	var t_state: Dictionary = sim.get_state()
@@ -81,6 +81,27 @@ func _initialize() -> void:
 	sim.fetch_snapshot()
 	var p: Dictionary = sim.get_state()["params"]
 	_check(absf(p["eccentricity"] - 0.2) < 1e-9 and absf(p["axial_tilt_deg"] - 50.0) < 1e-9, "partial parameter updates merge")
+	# Presets: a steep-tilted planet, held inside its tuning band.
+	var table: Array = SimCore.preset_table()
+	_check(table.size() == 6 and table[1]["options"].size() == 4, "preset table: six axes")
+	_check(SimCore.summarize_presets({"tilt": "steep"})["text"] == "Moderate: 1 harder choice", "difficulty summary")
+	sim.new_planet({"seed": 3, "start_mode": "seeded", "presets": {"tilt": "steep", "oceans": "dry"},
+		"grid_level": 5, "climate_level": 4})
+	sim.run_ticks_now(1)
+	sim.set_params({"axial_tilt_deg": 80.0})
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var ps: Dictionary = sim.get_state()
+	_check(ps["presets"]["tilt"] == "steep" and ps["presets"]["oceans"] == "dry", "presets in the state")
+	_check(absf(ps["params"]["axial_tilt_deg"] - 43.0) < 1e-6, "the core holds tilt inside the band (40 + 3)")
+	_check(ps["limits"]["axial_tilt_deg"] == Vector2(37.0, 43.0), "band limits in the state")
+	var sea: float = ps["climate"]["ocean_share"]
+	_check(sea > 0.40 and sea < 0.50, "dry preset: about 45% ocean")
+	sim.set_developer_mode(true)
+	sim.set_params({"axial_tilt_deg": 80.0})
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	_check(absf(sim.get_state()["params"]["axial_tilt_deg"] - 80.0) < 1e-6, "developer mode opens the range")
 	if _failures == 0:
 		print("PASS")
 		quit(0)

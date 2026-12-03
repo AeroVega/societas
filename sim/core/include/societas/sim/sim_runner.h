@@ -35,6 +35,10 @@ struct Snapshot {
     int climate_level = 0;
     WorldConfig config;  // without template bytes
     PlanetParams params;
+    PresetChoice presets;
+    PlanetParams band_center;
+    bool developer_mode = false;
+    ParamLimits limits;  // what the player may set now: the band, or the engine's ranges
     PlanetPhysics physics{};
 
     // Orbit and sun.

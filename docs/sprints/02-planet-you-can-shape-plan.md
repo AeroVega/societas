@@ -59,15 +59,15 @@ tools/        review-kit.ps1 (template and overlay renders for the author's revi
 
 ### Presets and the tuning band
 
-The table below is a first proposal. Connie reviews it, and the habitability test may move the values.
+The table below is a first proposal. Connie reviews it, and the habitability test may move the values. The struck-through values are ones the test moved (see the decision log).
 
 | Axis | Presets (difficulty) |
 | --- | --- |
 | Size | Small, 0.8 × Earth (moderate) · Earth (gentle) · Large, 1.3 × Earth (moderate) · Super-Earth, 1.6 × Earth (hard) |
 | Day length | Short, 12 h (moderate) · Earth, 24 h (gentle) · Long, 3 days (moderate) · Tidally locked (hard) |
 | Tilt | Upright, 5° (moderate) · Earth, 23.4° (gentle) · Steep, 40° (moderate) · Extreme, 60° (hard) |
-| Orbit | Earth, *a/D* 1.00, *e* 0.017 (gentle) · Warm, *a/D* 0.97 (moderate) · Cool, *a/D* 1.10 (moderate) · Eccentric, *a/D* 1.00, *e* 0.15 (hard) |
-| Year length | Short, zone *D* 0.6 AU, about 170 days (moderate) · Earth, *D* 1.0 AU, 1 year (gentle) · Long, *D* 1.5 AU, about 1.8 years (moderate) · Very long, *D* 2.5 AU, about 4 years (hard) |
+| Orbit | Earth, *a/D* 1.00, *e* 0.017 (gentle) · Warm, *a/D* 0.97 (moderate) · Cool, *a/D* ~~1.10~~ 1.02 (moderate) · Eccentric, *a/D* 1.00, *e* 0.15 (hard) |
+| Year length | Short, zone *D* 0.6 AU, about 170 days (moderate) · Earth, *D* 1.0 AU, 1 year (gentle) · Long, *D* 1.5 AU, about 1.8 years (moderate) · Very long, *D* ~~2.5 AU, about 4 years~~ 2.0 AU, about 2.8 years (hard) |
 | Oceans | Dry, 45% ocean (moderate) · Earth, 70% (gentle) · Water world, 90% (moderate) |
 
 - **Preset tables are data** in `planet/presets.h`, so tuning values never touch logic.
@@ -167,7 +167,7 @@ These need the author's eyes. The sprint does not wait for them.
 | Phase | Content | Status |
 | --- | --- | --- |
 | 1 | Geological time: speeds, yearly-average climate, stable and balanced atmosphere, history | done: balanced start (CO2 335.1 to 335.3 µbar over 10 Myr), e-folding 243,000 years, 1 My/s tick 12.8 ms |
-| 2 | Presets, ocean fraction, tuning band, habitability test | not started |
+| 2 | Presets, ocean fraction, tuning band, habitability test | done: all 3,072 combinations pass; Cool and Very long year moved, locked transport bent (decision log) |
 | 3 | Undo and redo, gravity relief limits | not started |
 | 4 | Title, New game, pause menu, save slots, save version 2, options, autosave | not started |
 | 5 | True colour, smooth sampling, developer mode, shared palette | not started |

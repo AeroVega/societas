@@ -40,6 +40,38 @@ core::StartMode mode_from(const String &s) {
     return core::StartMode::Seeded;
 }
 
+// {axis_id: option_id} to a choice; missing or unknown axes stay Earth-like.
+core::PresetChoice presets_from(const Dictionary &d) {
+    core::PresetChoice c = core::PresetChoice::earth_like();
+    for (int a = 0; a < core::kAxisCount; ++a) {
+        const String key = core::axis_id(a);
+        if (!d.has(key)) continue;
+        const int i = core::preset_index(a, String(d[key]).utf8().get_data());
+        if (i >= 0) c.index[a] = i;
+    }
+    return c;
+}
+
+Dictionary presets_to_dict(const core::PresetChoice &c) {
+    Dictionary d;
+    for (int a = 0; a < core::kAxisCount; ++a) d[String(core::axis_id(a))] = String::utf8(c.option(a).id.c_str());
+    return d;
+}
+
+Dictionary limits_to_dict(const core::ParamLimits &l) {
+    Dictionary d;
+    auto put = [&](const char *key, const core::Range &r) { d[key] = Vector2(static_cast<real_t>(r.lo), static_cast<real_t>(r.hi)); };
+    put("radius_km", l.radius_km);
+    put("zone_distance_au", l.zone_distance_au);
+    put("orbit_ratio", l.orbit_ratio);
+    put("eccentricity", l.eccentricity);
+    put("axial_tilt_deg", l.axial_tilt_deg);
+    put("day_length_hours", l.day_length_hours);
+    put("ocean_level_m", l.ocean_level_m);
+    d["tidal_lock_free"] = l.tidal_lock_free;
+    return d;
+}
+
 String mode_name(core::StartMode m) {
     switch (m) {
         case core::StartMode::Blank: return "blank";
@@ -67,6 +99,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("brush", "kind", "direction", "radius_km", "strength"), &SimCore::brush);
     ClassDB::bind_method(D_METHOD("set_speed", "index"), &SimCore::set_speed);
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &SimCore::set_paused);
+    ClassDB::bind_method(D_METHOD("set_developer_mode", "on"), &SimCore::set_developer_mode);
     ClassDB::bind_method(D_METHOD("load_bytes", "bytes"), &SimCore::load_bytes);
     ClassDB::bind_method(D_METHOD("set_publish_interval", "ticks"), &SimCore::set_publish_interval);
     ClassDB::bind_method(D_METHOD("set_worker_threads", "threads"), &SimCore::set_worker_threads);
@@ -91,6 +124,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_static_method("SimCore", D_METHOD("speed_names"), &SimCore::speed_names);
     ClassDB::bind_static_method("SimCore", D_METHOD("biome_names"), &SimCore::biome_names);
     ClassDB::bind_static_method("SimCore", D_METHOD("speed_values"), &SimCore::speed_values);
+    ClassDB::bind_static_method("SimCore", D_METHOD("preset_table"), &SimCore::preset_table);
+    ClassDB::bind_static_method("SimCore", D_METHOD("summarize_presets", "choice"), &SimCore::summarize_presets);
 }
 
 SimCore::SimCore() : runner_(std::make_unique<core::SimRunner>()) { held_ = runner_->latest(); }
@@ -125,6 +160,11 @@ void SimCore::new_planet(const Dictionary &config) {
         cfg.template_png.assign(bytes.ptr(), bytes.ptr() + bytes.size());
     }
     if (config.has("params")) cfg.params = params_from(config["params"], core::PlanetParams{});
+    if (config.has("presets")) {
+        cfg.use_presets = true;
+        cfg.presets = presets_from(config["presets"]);
+    }
+    if (config.has("developer_mode")) cfg.developer_mode = config["developer_mode"];
     if (config.has("grid_level")) cfg.grid_level = config["grid_level"];
     if (config.has("climate_level")) cfg.climate_level = config["climate_level"];
     runner_->new_planet(cfg);
@@ -156,6 +196,7 @@ void SimCore::brush(int kind, const Vector3 &direction, double radius_km, double
 
 void SimCore::set_speed(int index) { runner_->push(core::Command::set_speed(index)); }
 void SimCore::set_paused(bool paused) { runner_->push(core::Command::set_paused(paused)); }
+void SimCore::set_developer_mode(bool on) { runner_->push(core::Command::set_developer_mode(on)); }
 
 void SimCore::load_bytes(const PackedByteArray &bytes) {
     runner_->load(std::vector<uint8_t>(bytes.ptr(), bytes.ptr() + bytes.size()));
@@ -193,6 +234,11 @@ Dictionary SimCore::get_state() const {
     d["start_mode"] = mode_name(s.config.start_mode);
     d["template_name"] = String::utf8(s.config.template_name.c_str());
     d["params"] = params_to_dict(s.params);
+    d["presets"] = presets_to_dict(s.presets);
+    d["difficulty"] = String::utf8(core::summarize(s.presets).text.c_str());
+    d["band_center"] = params_to_dict(s.band_center);
+    d["developer_mode"] = s.developer_mode;
+    d["limits"] = limits_to_dict(s.limits);
 
     Dictionary phys;
     phys["gravity_ms2"] = s.physics.gravity_ms2;
@@ -414,6 +460,37 @@ PackedFloat64Array SimCore::speed_values() {
     PackedFloat64Array a;
     for (double v : core::kSpeeds) a.push_back(v);
     return a;
+}
+
+Array SimCore::preset_table() {
+    Array axes;
+    for (int a = 0; a < core::kAxisCount; ++a) {
+        Dictionary axis;
+        axis["id"] = String(core::axis_id(a));
+        axis["name"] = String(core::axis_name(a));
+        Array options;
+        for (const auto &o : core::preset_options(a)) {
+            Dictionary od;
+            od["id"] = String::utf8(o.id.c_str());
+            od["name"] = String::utf8(o.name.c_str());
+            od["summary"] = String::utf8(o.summary.c_str());
+            od["difficulty"] = String(core::difficulty_name(o.difficulty));
+            options.push_back(od);
+        }
+        axis["options"] = options;
+        axis["earth_like"] = core::earth_like_index(a);
+        axes.push_back(axis);
+    }
+    return axes;
+}
+
+Dictionary SimCore::summarize_presets(const Dictionary &choice) {
+    const core::DifficultySummary s = core::summarize(presets_from(choice));
+    Dictionary d;
+    d["text"] = String::utf8(s.text.c_str());
+    d["harder_choices"] = s.harder_choices;
+    d["harshest"] = String(core::difficulty_name(s.harshest));
+    return d;
 }
 
 PackedStringArray SimCore::biome_names() {

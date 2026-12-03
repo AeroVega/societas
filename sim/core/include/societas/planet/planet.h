@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 namespace societas {
 
@@ -26,6 +27,7 @@ constexpr double kMaxZoneDistanceAu = 9.537;  // Saturn equivalent
 constexpr double kMaxEccentricity = 1.0 / 3.0;
 constexpr double kMinDayHours = 6.0;
 constexpr double kMaxDayHours = 24.0 * 365.25 * 100.0;  // slow spin cap when not locked
+constexpr double kMaxOceanLevelM = 12000.0;
 }  // namespace constants
 
 // Player-set parameters. Everything is clamped to its decided range by
@@ -46,6 +48,23 @@ struct PlanetParams {
     bool operator==(const PlanetParams &o) const;
     bool operator!=(const PlanetParams &o) const { return !(*this == o); }
 };
+
+// Which PlanetParams fields a SetParams command changes. Merging happens when
+// the command is applied, so two quick partial updates never undo each other.
+enum ParamField : uint32_t {
+    kParamRadius = 1u << 0,
+    kParamZoneDistance = 1u << 1,
+    kParamOrbitRatio = 1u << 2,
+    kParamEccentricity = 1u << 3,
+    kParamTilt = 1u << 4,
+    kParamDayLength = 1u << 5,
+    kParamTidallyLocked = 1u << 6,
+    kParamOceanLevel = 1u << 7,
+    kParamAll = 0xFFu,
+};
+
+// Copies the masked fields of `src` onto `dst`.
+PlanetParams merge_params(const PlanetParams &dst, const PlanetParams &src, uint32_t mask);
 
 // Limits of the orbit ratio a / D (zone edges by sunlight).
 double min_orbit_ratio();

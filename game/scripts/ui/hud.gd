@@ -9,12 +9,15 @@ const FONT_SIZE := 15
 const ZoneBar := preload("res://scripts/ui/zone_bar.gd")
 const HistoryChart := preload("res://scripts/ui/history_chart.gd")
 
-const MIN_ZONE := 0.387
-const MAX_ZONE := 9.537
-const MIN_RATIO := 0.95046  # 1 / sqrt(1.107)
-const MAX_RATIO := 1.67600  # 1 / sqrt(0.356)
-const MIN_DAY_H := 6.0
-const MAX_DAY_H := 17532.0  # two Earth years
+# Slider ranges come from the core: the tuning band around the presets, or
+# the engine's full ranges in developer mode. Until the first snapshot:
+const DEFAULT_LIMITS := {
+	"radius_km": Vector2(6371.0, 6371.0), "zone_distance_au": Vector2(0.95, 1.05),
+	"orbit_ratio": Vector2(0.98, 1.02), "eccentricity": Vector2(0.0, 0.037),
+	"axial_tilt_deg": Vector2(20.4, 26.4), "day_length_hours": Vector2(20.4, 27.6),
+	"ocean_level_m": Vector2(-150.0, 150.0), "tidal_lock_free": false,
+}
+const MAX_DAY_H := 17532.0  # the day slider stops at two Earth years even in developer mode
 
 const SEASONS := ["northern spring", "northern summer", "northern autumn", "northern winter"]
 
@@ -27,6 +30,9 @@ var _dragging := {}       # name -> bool
 var _pending := {}        # params waiting to be sent
 var _last_send_ms := 0
 var _locked: CheckBox
+var _limits: Dictionary = DEFAULT_LIMITS
+var _band_note: Label
+var _radius_note: Label
 var _zone_bar: Control
 var _readout: Label
 var _history: Control
@@ -218,11 +224,12 @@ func _build_left_panel() -> void:
 
 	# Star and orbit
 	_heading(box, "Star and orbit")
+	_band_note = _note(box, "")
 	_slider(box, "zone", "Habitable zone", 0.0, 1.0, 0.001,
 		func(v): return "%.2f AU" % _zone_from(v),
 		func(v): _queue_param("zone_distance_au", _zone_from(v)))
 	_note(box, "Moves the zone, keeping your sunlight: sets the year's length.")
-	_slider(box, "ratio", "Orbit within zone", MIN_RATIO, MAX_RATIO, 0.001,
+	_slider(box, "ratio", "Orbit within zone", 0.95, 1.68, 0.001,
 		func(v): return "%.2f × zone" % v,
 		func(v): _queue_param("orbit_ratio", v))
 	_zone_bar = ZoneBar.new()
@@ -249,7 +256,7 @@ func _build_left_panel() -> void:
 	_slider(box, "radius", "Radius", 3389.5, 15927.5, 0.5,
 		func(v): return "%.0f km (%.2f × Earth)" % [v, v / 6371.0],
 		func(v): _queue_param("radius_km", v), true)
-	_note(box, "Applies on release; may rebuild the grid. Earth-sized is the tuned size.")
+	_radius_note = _note(box, "")
 	_slider(box, "ocean", "Ocean level", -4000.0, 4000.0, 10.0,
 		func(v): return "%+.0f m" % v,
 		func(v): _queue_param("ocean_level_m", v))
@@ -390,20 +397,66 @@ func _build_busy() -> void:
 
 # --- Value mapping ----------------------------------------------------------------
 
+func _lim(key: String) -> Vector2:
+	return _limits.get(key, DEFAULT_LIMITS[key])
+
+
+# Zone distance and day length span orders of magnitude in developer mode,
+# so their sliders run 0..1 on a log scale between the current limits.
+func _log_from(v: float, l: Vector2) -> float:
+	if l.y <= l.x * 1.0001:
+		return l.x
+	return l.x * pow(l.y / l.x, v)
+
+
+func _log_to(x: float, l: Vector2) -> float:
+	if l.y <= l.x * 1.0001:
+		return 0.5
+	return clampf(log(x / l.x) / log(l.y / l.x), 0.0, 1.0)
+
+
 func _zone_from(v: float) -> float:
-	return MIN_ZONE * pow(MAX_ZONE / MIN_ZONE, v)
+	return _log_from(v, _lim("zone_distance_au"))
 
 
 func _zone_to(d: float) -> float:
-	return log(d / MIN_ZONE) / log(MAX_ZONE / MIN_ZONE)
+	return _log_to(d, _lim("zone_distance_au"))
+
+
+func _day_limits() -> Vector2:
+	var l := _lim("day_length_hours")
+	return Vector2(l.x, minf(l.y, MAX_DAY_H))
 
 
 func _day_from(v: float) -> float:
-	return MIN_DAY_H * pow(MAX_DAY_H / MIN_DAY_H, v)
+	return _log_from(v, _day_limits())
 
 
 func _day_to(h: float) -> float:
-	return clampf(log(h / MIN_DAY_H) / log(MAX_DAY_H / MIN_DAY_H), 0.0, 1.0)
+	return _log_to(h, _day_limits())
+
+
+# Applies the core's limits to the sliders: their ranges, and which are fixed.
+func _apply_limits(developer: bool) -> void:
+	for pair in [["ratio", "orbit_ratio"], ["ecc", "eccentricity"], ["tilt", "axial_tilt_deg"],
+			["radius", "radius_km"], ["ocean", "ocean_level_m"]]:
+		var s: HSlider = _sliders[pair[0]]
+		var l := _lim(pair[1])
+		# A new range clamps the value and would emit a change: never send
+		# that to the simulation. The snapshot sets the value right after.
+		s.set_block_signals(true)
+		s.min_value = l.x
+		s.max_value = maxf(l.y, l.x + s.step)
+		s.set_block_signals(false)
+		s.editable = l.y > l.x
+	_sliders["zone"].editable = _lim("zone_distance_au").y > _lim("zone_distance_au").x
+	_locked.disabled = not _limits.get("tidal_lock_free", false)
+	if developer:
+		_band_note.text = "Developer mode: the engine's full ranges are open."
+		_radius_note.text = "Applies on release; may rebuild the grid. Earth-sized is the tuned size."
+	else:
+		_band_note.text = "Fine-tune within a small band around your presets."
+		_radius_note.text = "Set by the size preset."
 
 
 func _format_hours(h: float) -> String:
@@ -457,7 +510,8 @@ func _process(_delta: float) -> void:
 
 func _create_planet() -> void:
 	var idx := _mode.selected
-	var cfg := {"seed": int(_seed.value), "params": _state.get("params", {})}
+	# A new terrain with the same presets.
+	var cfg := {"seed": int(_seed.value), "presets": _state.get("presets", {})}
 	if idx == 0:
 		cfg["start_mode"] = "seeded"
 	elif idx <= main.templates.size():
@@ -492,6 +546,10 @@ func _on_snapshot(state: Dictionary) -> void:
 		return
 	var p: Dictionary = state["params"]
 	var o: Dictionary = state["orbit"]
+	var limits: Dictionary = state.get("limits", DEFAULT_LIMITS)
+	if limits != _limits:
+		_limits = limits
+		_apply_limits(state.get("developer_mode", false))
 	_sync_slider("zone", _zone_to(p["zone_distance_au"]), "%.2f AU" % p["zone_distance_au"])
 	_sync_slider("ratio", p["orbit_ratio"], "%.2f × zone" % p["orbit_ratio"])
 	_sync_slider("ecc", p["eccentricity"], "%.3f" % p["eccentricity"])
@@ -500,7 +558,7 @@ func _on_snapshot(state: Dictionary) -> void:
 	_sync_slider("radius", p["radius_km"], "%.0f km (%.2f × Earth)" % [p["radius_km"], p["radius_km"] / 6371.0])
 	_sync_slider("ocean", p["ocean_level_m"], "%+.0f m" % p["ocean_level_m"])
 	_locked.set_pressed_no_signal(p["tidally_locked"])
-	_sliders["day"].editable = not p["tidally_locked"]
+	_sliders["day"].editable = not p["tidally_locked"] and _day_limits().y > _day_limits().x
 	_zone_bar.show_orbit(p["zone_distance_au"], o["zone_inner_au"], o["zone_outer_au"], o["semi_major_axis_au"],
 		o["perihelion_au"], o["aphelion_au"])
 
@@ -556,6 +614,7 @@ func _readout_text(state: Dictionary) -> String:
 	var partial: Dictionary = atmo["partial_bar"]
 	var solar: float = o["solar_day_hours"]
 	var lines := []
+	lines.append("Presets: %s" % state.get("difficulty", ""))
 	lines.append("Year: %s" % _format_hours(o["year_days"] * 24.0))
 	lines.append("Solar day: %s" % ("none (tidally locked)" if solar < 0.0 else _format_hours(solar)))
 	lines.append("Sunlight: %.2f × Earth (now %.0f W/m²)" % [o["sunlight_relative"], o["flux_now_wm2"]])

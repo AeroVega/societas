@@ -36,9 +36,14 @@ struct ClimateTuning {
     double albedo_snow = 0.66;
     double emissivity_ref = 0.607;        // effective emissivity at 15 C, reference atmosphere
     double water_vapor_per_k = 0.0022;    // emissivity drop per kelvin of warming (water vapour)
-    double heat_capacity_ocean = 1.7e8;   // J/m^2/K, ~40 m mixed layer
+    double heat_capacity_ocean = 2.9e8;   // J/m^2/K, ~70 m mixed layer
     double heat_capacity_land = 1.2e7;    // J/m^2/K
     double transport_wm2k = 2.9;          // heat transport toward the global mean
+    // Tidally locked planets: heat transport times this. The model has no
+    // ocean currents on a locked planet, so this also stands in for the
+    // ocean's day-to-night heat transport (a logged distortion; see the
+    // technical design's decision log).
+    double locked_transport_factor = 5.5;
     double maritime_wm2k = 9.0;           // land-ocean air exchange at the coast
     double current_wm2 = 22.0;            // strength of gyre boundary currents
     double lapse_rate_k_per_km = 6.5;
@@ -74,6 +79,16 @@ struct WindModel {
 // into the annual-mean ice or snow cover the seasons would give. With
 // amplitude 0 it is the plain clamp.
 double seasonal_mean_ramp(double t0, double width, double mean, double amplitude);
+
+// The same cover, and its sunlight-weighted mean when the sunlight swings
+// as S0 (1 + r cos(phase + lag)) ahead of the temperature, with
+// sun_weight = r cos(lag). Ice that lies only in the dark season reflects
+// little sunlight, so its effect on the year's albedo is the sunlit mean.
+struct SeasonalCover {
+    double mean = 0.0;    // year-round mean cover
+    double sunlit = 0.0;  // weighted by sunlight: what sets the albedo
+};
+SeasonalCover seasonal_cover(double t0, double width, double mean, double amplitude, double sun_weight);
 
 // Biomes from annual temperature and rainfall (Whittaker-style). On a lifeless
 // planet these are the potential biomes the climate would support.
@@ -179,6 +194,7 @@ public:
     // Coarse state, for tests and the inspector.
     const std::vector<float> &ocean_temperature() const { return t_ocean_; }
     const std::vector<float> &land_temperature() const { return t_land_; }
+    const std::vector<float> &annual_ocean_temperature() const { return annual_t_ocean_; }
     const std::vector<float> &precipitation() const { return precip_; }  // mm/day
     const std::vector<float> &land_share() const { return land_frac_; }
     const std::vector<float> &sea_ice() const { return ice_ocean_; }
@@ -211,7 +227,7 @@ private:
     void ensure_annual_insolation(const Orbit &orbit);
     void step_moisture(double dt, int sweeps);
     double equilibrium(double absorbed, double forcing, double transport_k, double global_t, double extra_k,
-                       double extra_target, double extra_flux, double guess) const;
+                       double extra_target, double extra_flux, double guess, double swing = 0.0) const;
 
     ClimateTuning tuning_;
     GridMapping mapping_;

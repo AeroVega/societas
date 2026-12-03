@@ -165,6 +165,7 @@ TEST_CASE("changing the radius changes the level and the starting atmosphere") {
     WorldConfig cfg;
     cfg.start_mode = StartMode::Seeded;
     cfg.params.radius_km = constants::kMinRadiusKm;
+    cfg.developer_mode = true;  // in play the radius is fixed by the size preset
     Simulation sim;
     REQUIRE(sim.create(cfg, error));
     CHECK(sim.grid().level() == 7);
@@ -182,7 +183,9 @@ TEST_CASE("changing the radius changes the level and the starting atmosphere") {
 TEST_CASE("partial parameter updates merge when applied, not when sent") {
     std::string error;
     Simulation sim;
-    REQUIRE(sim.create(small_world(), error));
+    WorldConfig cfg = small_world();
+    cfg.developer_mode = true;  // values outside the tuning band
+    REQUIRE(sim.create(cfg, error));
     PlanetParams a;
     a.eccentricity = 0.2;
     PlanetParams b;

@@ -28,6 +28,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->climate_level = sim.climate_level();
     s->config = sim.config();
     s->params = sim.params();
+    s->presets = sim.presets();
+    s->band_center = sim.band_center();
+    s->developer_mode = sim.developer_mode();
+    s->limits = sim.limits();
     s->physics = sim.physics();
 
     const Orbit orbit = sim.orbit();

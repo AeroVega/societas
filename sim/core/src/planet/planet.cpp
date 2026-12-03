@@ -20,7 +20,20 @@ PlanetParams PlanetParams::clamped() const {
     p.eccentricity = std::clamp(eccentricity, 0.0, kMaxEccentricity);
     p.axial_tilt_deg = std::clamp(axial_tilt_deg, 0.0, 180.0);
     p.day_length_hours = std::clamp(day_length_hours, kMinDayHours, kMaxDayHours);
-    p.ocean_level_m = std::clamp(ocean_level_m, -12000.0, 12000.0);
+    p.ocean_level_m = std::clamp(ocean_level_m, -kMaxOceanLevelM, kMaxOceanLevelM);
+    return p;
+}
+
+PlanetParams merge_params(const PlanetParams &dst, const PlanetParams &src, uint32_t mask) {
+    PlanetParams p = dst;
+    if (mask & kParamRadius) p.radius_km = src.radius_km;
+    if (mask & kParamZoneDistance) p.zone_distance_au = src.zone_distance_au;
+    if (mask & kParamOrbitRatio) p.orbit_ratio = src.orbit_ratio;
+    if (mask & kParamEccentricity) p.eccentricity = src.eccentricity;
+    if (mask & kParamTilt) p.axial_tilt_deg = src.axial_tilt_deg;
+    if (mask & kParamDayLength) p.day_length_hours = src.day_length_hours;
+    if (mask & kParamTidallyLocked) p.tidally_locked = src.tidally_locked;
+    if (mask & kParamOceanLevel) p.ocean_level_m = src.ocean_level_m;
     return p;
 }
 

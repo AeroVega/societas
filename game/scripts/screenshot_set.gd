@@ -58,7 +58,7 @@ func run(main_node: Node, dir: String) -> void:
 
 	# A sculpted range: a water world, a raised continent in the westerlies
 	# and a ridge along its west coast. Rain falls on the windward side.
-	main.new_planet({"seed": 1, "start_mode": "blank", "params": {"ocean_level_m": 1000.0}})
+	main.new_planet({"seed": 1, "start_mode": "blank", "params": {"ocean_level_m": 1000.0}, "developer_mode": true})
 	await _wait_ready()
 	main.set_paused(true)
 	for lat in range(34, 64, 4):
@@ -107,7 +107,7 @@ func _clear_selection() -> void:
 
 
 func _new_planet(params: Dictionary, start_fraction_of_year: float) -> void:
-	main.new_planet({"seed": 1, "start_mode": "seeded", "params": params})
+	main.new_planet({"seed": 1, "start_mode": "seeded", "params": params, "developer_mode": true})
 	await _wait_ready()
 	if start_fraction_of_year > 0.0:
 		# Run to the requested point of the year at 1 year/s.

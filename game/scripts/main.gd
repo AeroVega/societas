@@ -49,7 +49,7 @@ func _ready() -> void:
 
 	sim = ClassDB.instantiate("SimCore")
 	sim.start()
-	new_planet({"seed": 1, "start_mode": "seeded"})
+	new_planet({"seed": 1, "start_mode": "seeded", "presets": {}})  # Earth-like on every axis
 
 	var ui_layer := CanvasLayer.new()
 	ui_layer.name = "UI"

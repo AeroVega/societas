@@ -109,6 +109,24 @@ void sample_template(const HexGrid &grid, const Heightmap &map, std::vector<floa
         elevation[c] = static_cast<float>(map.sample_m(grid.latitude(c), grid.longitude(c)));
 }
 
+double ocean_level_for_share(const HexGrid &grid, const std::vector<float> &elevation, double share) {
+    const int n = grid.cell_count();
+    if (n == 0) return 0.0;
+    std::vector<int> order(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) order[i] = i;
+    // Ties break by cell id, so the result never depends on the sort.
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
+        return elevation[a] != elevation[b] ? elevation[a] < elevation[b] : a < b;
+    });
+    const double target = std::clamp(share, 0.0, 1.0) * 4.0 * kPi;
+    double area = 0.0;
+    for (int c : order) {
+        area += grid.area(c);
+        if (area >= target) return elevation[c];
+    }
+    return elevation[order.back()];
+}
+
 double land_fraction(const HexGrid &grid, const std::vector<float> &elevation, double ocean_level_m) {
     double land = 0.0;
     for (int c = 0; c < grid.cell_count(); ++c)

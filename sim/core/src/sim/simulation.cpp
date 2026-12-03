@@ -10,19 +10,6 @@
 
 namespace societas {
 
-PlanetParams merge_params(const PlanetParams &dst, const PlanetParams &src, uint32_t mask) {
-    PlanetParams p = dst;
-    if (mask & kParamRadius) p.radius_km = src.radius_km;
-    if (mask & kParamZoneDistance) p.zone_distance_au = src.zone_distance_au;
-    if (mask & kParamOrbitRatio) p.orbit_ratio = src.orbit_ratio;
-    if (mask & kParamEccentricity) p.eccentricity = src.eccentricity;
-    if (mask & kParamTilt) p.axial_tilt_deg = src.axial_tilt_deg;
-    if (mask & kParamDayLength) p.day_length_hours = src.day_length_hours;
-    if (mask & kParamTidallyLocked) p.tidally_locked = src.tidally_locked;
-    if (mask & kParamOceanLevel) p.ocean_level_m = src.ocean_level_m;
-    return p;
-}
-
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -57,6 +44,20 @@ bool read_params(ByteReader &r, PlanetParams &p) {
     return r.ok();
 }
 
+void write_presets(ByteWriter &w, const PresetChoice &c) {
+    for (int a = 0; a < kAxisCount; ++a) w.put_string(c.option(a).id);
+}
+
+bool read_presets(ByteReader &r, PresetChoice &c) {
+    for (int a = 0; a < kAxisCount; ++a) {
+        std::string id;
+        if (!r.get_string(id, 64)) return false;
+        c.index[a] = preset_index(a, id);
+        if (c.index[a] < 0) return false;
+    }
+    return true;
+}
+
 void write_command(ByteWriter &w, const RecordedCommand &rc) {
     const Command &c = rc.command;
     w.put(rc.tick);
@@ -71,12 +72,13 @@ void write_command(ByteWriter &w, const RecordedCommand &rc) {
     w.put(c.brush.strength);
     w.put(c.speed_index);
     w.put<uint8_t>(c.paused ? 1 : 0);
+    w.put<uint8_t>(c.flag ? 1 : 0);  // version 2
 }
 
-bool read_command(ByteReader &r, RecordedCommand &rc) {
+bool read_command(ByteReader &r, RecordedCommand &rc, uint32_t version) {
     Command &c = rc.command;
     int32_t type = 0, kind = 0;
-    uint8_t paused = 0;
+    uint8_t paused = 0, flag = 0;
     r.get(rc.tick);
     r.get(type);
     read_params(r, c.params);
@@ -89,10 +91,13 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     r.get(c.brush.strength);
     r.get(c.speed_index);
     r.get(paused);
-    if (!r.ok() || type < 0 || type > 3 || kind < 0 || kind > 2) return false;
+    if (version >= 2) r.get(flag);
+    const int32_t last_type = version >= 2 ? kLastCommandType : kLastCommandTypeV1;
+    if (!r.ok() || type < 0 || type > last_type || kind < 0 || kind > 2) return false;
     c.type = static_cast<CommandType>(type);
     c.brush.kind = static_cast<BrushKind>(kind);
     c.paused = paused != 0;
+    c.flag = flag != 0;
     return true;
 }
 
@@ -129,7 +134,11 @@ void Simulation::rebuild_climate(bool spin_up) {
 }
 
 bool Simulation::create(const WorldConfig &config, std::string &error) {
-    const PlanetParams params = config.params.clamped();
+    if (config.use_presets && !config.presets.valid()) {
+        error = "unknown preset";
+        return false;
+    }
+    PlanetParams params = config.use_presets ? params_for(config.presets) : config.params.clamped();
     const int level = config.grid_level >= 0 ? std::min(config.grid_level, HexGrid::kMaxLevel)
                                              : grid_level_for_radius(params.radius_km);
     const auto grid = HexGrid::get(level);
@@ -153,10 +162,19 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
             return false;
     }
 
+    // The oceans preset: flood the terrain to the intended share of sea.
+    if (config.use_presets) {
+        params.ocean_level_m = std::clamp(ocean_level_for_share(*grid, elevation, ocean_fraction_for(config.presets)),
+                                          -constants::kMaxOceanLevelM, constants::kMaxOceanLevelM);
+    }
+
     config_ = config;
     config_.template_png.clear();  // the elevation field is the state from here on
     config_.params = params;
     params_ = params;
+    presets_ = config.use_presets ? config.presets : PresetChoice::earth_like();
+    band_center_ = params;
+    developer_mode_ = config.developer_mode;
     grid_ = grid;
     ++grid_generation_;
     elevation_ = std::move(elevation);
@@ -211,9 +229,19 @@ void Simulation::apply(const Command &command) {
     log_.push_back({tick_, command});
     switch (command.type) {
         case CommandType::SetParams: {
+            // The core enforces the tuning band (or, in developer mode, the
+            // engine's ranges), so no interface can step outside it.
             const PlanetParams old = params_;
-            params_ = merge_params(params_, command.params, command.param_mask).clamped();
+            params_ = limits().apply(merge_params(params_, command.params, command.param_mask), band_center_).clamped();
             on_params_changed(old);
+            break;
+        }
+        case CommandType::SetDeveloperMode: {
+            developer_mode_ = command.flag;
+            // Closing developer mode brings the parameters back into the band.
+            const PlanetParams old = params_;
+            params_ = limits().apply(params_, band_center_).clamped();
+            if (params_ != old) on_params_changed(old);
             break;
         }
         case CommandType::Brush:
@@ -277,6 +305,9 @@ uint64_t Simulation::state_hash() const {
     w.put(speed_index_);
     w.put<uint8_t>(paused_);
     w.put(atmosphere_last_);
+    write_presets(w, presets_);
+    write_params(w, band_center_);
+    w.put<uint8_t>(developer_mode_ ? 1 : 0);
     fnv1a(h, w.bytes().data(), w.bytes().size());
     fnv1a(h, elevation_.data(), elevation_.size() * sizeof(float));
     fnv1a(h, atmosphere_.partial_bar.data(), atmosphere_.partial_bar.size() * sizeof(double));
@@ -308,6 +339,10 @@ std::vector<uint8_t> Simulation::save() const {
     w.put_array(atmosphere_.partial_bar);
     climate_->save(w);
     history_.save(w);
+    // Presets, the tuning band and developer mode (version 2).
+    write_presets(w, presets_);
+    write_params(w, band_center_);
+    w.put<uint8_t>(developer_mode_ ? 1 : 0);
     // Command log.
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
@@ -371,6 +406,20 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "corrupt history";
         return false;
     }
+    PresetChoice presets = PresetChoice::earth_like();
+    PlanetParams band_center = params.clamped();
+    uint8_t developer_mode = 0;
+    if (version >= 2) {
+        if (!read_presets(r, presets)) {
+            error = "unknown presets";
+            return false;
+        }
+        if (!read_params(r, band_center) || !r.get(developer_mode)) {
+            error = "corrupt tuning band";
+            return false;
+        }
+        band_center = band_center.clamped();
+    }
     uint64_t log_count = 0;
     if (!r.get(log_count) || log_count > (1u << 26)) {
         error = "corrupt command log";
@@ -378,7 +427,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     }
     std::vector<RecordedCommand> log(static_cast<size_t>(log_count));
     for (auto &rc : log) {
-        if (!read_command(r, rc)) {
+        if (!read_command(r, rc, version)) {
             error = "corrupt command log";
             return false;
         }
@@ -392,6 +441,8 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     cfg.grid_level = grid_level;
     cfg.climate_level = climate_level;
     cfg.params = params.clamped();
+    cfg.presets = presets;
+    cfg.developer_mode = developer_mode != 0;
     config_ = cfg;
     params_ = params.clamped();
     grid_ = HexGrid::get(level);
@@ -408,6 +459,9 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     climate_->update_terrain(elevation_, params_, orbit());
     terrain_dirty_ = false;
     history_ = std::move(history);
+    presets_ = presets;
+    band_center_ = band_center;
+    developer_mode_ = developer_mode != 0;
     if (version < 2) record_history();  // version 1 kept no history: start it here
     return true;
 }

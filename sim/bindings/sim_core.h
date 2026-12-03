@@ -37,6 +37,7 @@ public:
     void brush(int kind, const godot::Vector3 &direction, double radius_km, double strength);
     void set_speed(int index);
     void set_paused(bool paused);
+    void set_developer_mode(bool on);
     void load_bytes(const godot::PackedByteArray &bytes);
     void set_publish_interval(int ticks);
     void set_worker_threads(int threads);
@@ -66,6 +67,10 @@ public:
     static godot::PackedStringArray speed_names();
     static godot::PackedFloat64Array speed_values();
     static godot::PackedStringArray biome_names();
+    // The preset tables: [{id, name, options: [{id, name, summary, difficulty}], earth_like}]
+    static godot::Array preset_table();
+    // {text, harder_choices, harshest} for a {axis_id: option_id} choice.
+    static godot::Dictionary summarize_presets(const godot::Dictionary &choice);
 
 private:
     societas::PlanetParams params_from(const godot::Dictionary &d, const societas::PlanetParams &base) const;

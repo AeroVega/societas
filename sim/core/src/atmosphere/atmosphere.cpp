@@ -19,7 +19,7 @@ constexpr double kStartCo2Fraction = 0.0004;   // Earth's share today (3.7, Deci
 // default planet's start is that steady state: at its CO2 and its global
 // annual mean temperature, the sink equals the source.
 constexpr double kVolcanicCo2BarPerMyr = 0.04;
-constexpr double kWeatheringRefC = 15.1;  // the default planet's global annual mean in the annual mode
+constexpr double kWeatheringRefC = 15.7;  // the default planet's global annual mean in the annual mode
 // The ocean holds most of the carbon the air exchanges with it. On these
 // timescales, after the sea floor's carbonate has dissolved back, only about
 // 7 to 10% of added CO2 stays airborne (Archer 2005), so a change in the air
