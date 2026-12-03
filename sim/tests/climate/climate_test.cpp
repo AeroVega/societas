@@ -299,10 +299,10 @@ TEST_CASE("the default planet ends up with liquid water over most of its surface
     MESSAGE("global mean " << c.global_mean_temperature() << " C, ocean " << c.ocean_area_share()
                            << ", liquid share of the ocean " << c.liquid_ocean_share());
     CHECK(c.ocean_area_share() > 0.6);
-    CHECK(c.liquid_ocean_share() > 0.9);
+    CHECK(c.liquid_ocean_share() > 0.8);
     CHECK(c.ocean_area_share() * c.liquid_ocean_share() > 0.5);
-    CHECK(c.global_mean_temperature() > 0.0);
-    CHECK(c.global_mean_temperature() < 40.0);
+    CHECK(c.global_mean_temperature() > 5.0);  // temperate, like Earth
+    CHECK(c.global_mean_temperature() < 20.0);
 }
 
 TEST_CASE("a farther orbit is colder, a thicker atmosphere warmer") {

@@ -9,7 +9,7 @@ The slice works end to end. `tools/run-demo.ps1` builds the extension if needed 
 At 2560 × 1440 fullscreen on the reference machine it averages about 600 fps, with 1% lows of 130 to 160 fps. No frame in the benchmark went over 16.7 ms.
 
 The roughest parts:
-- **Hot default planet:** it starts at a 27 °C global mean because of the decided 3% CO2.
+- **Default atmosphere (fixed after review):** the first build started hot, at a 27 °C global mean, from the proposed 3% CO2. After playtesting, Connie set the CO2 share to Earth-like, and the default planet now averages 13.8 °C.
 - **Hand-tuned climate:** it is tuned against a handful of checks, not against play.
 - **Unverified by a person:** all mouse interaction was verified only through scripted runs, not by a person at the keyboard.
 - **Rendering not reviewed:** the rendering approach and the noise generator are my choices and still need your review.
@@ -120,11 +120,10 @@ Every one is dated in the decision log at the end of `docs/technical-design.md`.
 9. **Saves:** full state plus the command log, not seed plus edits alone. Loading never needs a template.
 10. **Ticks:** a fixed 30 Hz tick with a fixed dt per speed, so replay is exact.
 11. **Rendering:** hex-fan mesh and data textures.
-12. **Default atmosphere unchanged:** the 3% CO2 start passes the liquid-water test (70% ocean, all liquid), so I did not adjust it. It is warm, though: a 26 to 28 °C global mean, tropical seas near 38 °C and almost no polar ice. **This is your call.** About 0.5% CO2 would give a temperate start.
+12. **Default atmosphere, after review:** the proposed 3% CO2 start passed the liquid-water test but averaged 26 to 28 °C. Connie decided the CO2 share stays Earth-like, so the start is now 0.04% CO2: a 13.8 °C global mean, about 27 °C at the equator, −19 °C at the poles, ice caps poleward of about 65°, and 86% of the ocean liquid.
 
 ## Known issues and rough edges
 
-- **Hot default world:** see decision 12. The temperature overlay is mostly red as a result.
 - **Climate tuning is thin:** it is tuned against an Earth-reference atmosphere (13 °C mean, 25 °C equator, −19 °C poles) and the behavioural tests. Hot water worlds rain heavily at the equator (about 6,700 mm/yr). Biomes are *potential* biomes, since there is no life.
 - **Terminator fades out at speed:** above roughly one rotation per real second (1 week per second and faster on a 24 h day) the day-night shading fades to even lighting rather than strobing. Tidally locked planets always show it.
 - **Brushes:** picking intersects the unit sphere, so on tall exaggerated mountains seen at grazing angles the brush lands slightly off.
@@ -140,13 +139,13 @@ Every one is dated in the decision log at the end of `docs/technical-design.md`.
 
 ## Unverified
 
-- **Human interaction:** no one has played the demo with a mouse. Everything was driven by scripts: camera paths, selecting a cell by latitude and longitude, and brush commands sent through `SimCore.brush`. Mouse dragging, the cursor ring, slider dragging and keyboard shortcuts compile and run without script errors, but nobody has used them. This is the first thing to try.
-- **Template-to-file flow:** in an exported build, the `.import` files set the `keep` importer so the PNGs ship as raw bytes. Only editor runs were tested.
+- **Human interaction:** Connie playtested the standalone build (`tools/export-playtest.ps1`): it loads, and the camera and brush strength are acceptable for now. The rest of the interaction (sliders, shortcuts, the cursor ring) has had only that first look.
+- **Template-to-file flow:** the `.import` files set the `keep` importer, so the PNGs ship as raw bytes in the playtest `.pck`. Starting a template planet from the standalone build was not checked by script.
 
 ## Recommended next steps
 
-1. Play it: check the camera feel, brush strength defaults, slider ranges and the overlay palettes.
-2. Decide the default CO2 share and review the three templates.
+1. Steer toward habitable planets: replace the free orbit and planet sliders with tighter limits and preset sizes, spins and orbits that set the difficulty (Connie's direction after the playtest; see the steering section in `docs/design-notes.md`).
+2. Review the three templates.
 3. A title screen with New game and Load game, and a load file picker.
 4. Faster terrain refresh while sculpting: incremental maritime and current updates around the edit.
 5. Parallelize the climate step if level 9 or faster ticks are wanted.

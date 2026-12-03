@@ -12,11 +12,12 @@ constexpr double kPressureForcingPerLn = 8.0;  // W/m^2 per e-fold of total pres
 }
 
 const std::vector<GasSpec> &gas_table() {
-    // Starting composition is 97% nitrogen, 3% carbon dioxide, no oxygen (3.7).
-    // CO2 forcing uses the standard 5.35 ln(C/C0) fit with C0 = 280 ppm of 1 bar.
+    // Starting composition is Earth-like: 0.04% carbon dioxide (Earth's share
+    // today), the rest nitrogen, no oxygen (3.7). CO2 forcing uses the
+    // standard 5.35 ln(C/C0) fit with C0 = 280 ppm of 1 bar.
     static const std::vector<GasSpec> table = {
-        {"nitrogen", 28.014, 0.97, 0.0, 0.78, 1e-6, 0.0, 0.0},
-        {"carbon_dioxide", 44.01, 0.03, 5.35, 280e-6, 1e-6, 0.04, 0.12},
+        {"nitrogen", 28.014, 0.9996, 0.0, 0.78, 1e-6, 0.0, 0.0},
+        {"carbon_dioxide", 44.01, 0.0004, 5.35, 280e-6, 1e-6, 0.04, 0.12},
         {"oxygen", 31.998, 0.0, 0.0, 0.21, 1e-6, 0.0, 0.0},
     };
     return table;

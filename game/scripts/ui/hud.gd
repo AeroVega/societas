@@ -537,9 +537,11 @@ func _readout_text(state: Dictionary) -> String:
 	lines.append("Solar day: %s" % ("none (tidally locked)" if solar < 0.0 else _format_hours(solar)))
 	lines.append("Sunlight: %.2f × Earth (now %.0f W/m²)" % [o["sunlight_relative"], o["flux_now_wm2"]])
 	lines.append("Gravity: %.1f m/s², escape %.1f km/s" % [phys["gravity_ms2"], phys["escape_velocity_kms"]])
-	lines.append("Air: %.2f bar (N₂ %.2f, CO₂ %.3f, O₂ %.2f)" % [atmo["total_bar"], partial.get("nitrogen", 0.0),
-		partial.get("carbon_dioxide", 0.0), partial.get("oxygen", 0.0)])
-	lines.append("Greenhouse: %+.1f W/m² vs. Earth's air" % atmo["greenhouse_wm2"])
+	# CO2 is a trace gas, so it reads as parts per million of the air.
+	var co2_ppm: float = 1e6 * partial.get("carbon_dioxide", 0.0) / maxf(atmo["total_bar"], 1e-9)
+	lines.append("Air: %.2f bar (N₂ %.2f, O₂ %.2f)" % [atmo["total_bar"], partial.get("nitrogen", 0.0),
+		partial.get("oxygen", 0.0)])
+	lines.append("Greenhouse: %+.1f W/m² vs. Earth, CO₂ %.0f ppm" % [atmo["greenhouse_wm2"], co2_ppm])
 	lines.append("Mean temperature: %.1f °C" % cl["global_mean_temperature_c"])
 	lines.append("Ocean: %.0f%% of surface, %.0f%% of it liquid" % [cl["ocean_share"] * 100.0, cl["liquid_ocean_share"] * 100.0])
 	lines.append("Grid: level %d (%d cells), climate level %d" % [state["grid_level"], state["cell_count"], state["climate_level"]])

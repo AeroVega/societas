@@ -7,7 +7,8 @@ The long-term path from an empty skeleton to a finished Societas, ordered by a l
 The first proof that the core idea works, before life enters the picture.
 
 - A title screen with New game, Load game and Options.
-- The author's review of the first templates, the default atmosphere's warmth, and the climate tuning against play.
+- Preset planet sizes, spins and orbits as the way the player chooses difficulty, with much tighter player-facing limits on the orbit and planet controls, so every new planet can host life as we know it (see the steering section in [docs/design-notes.md](docs/design-notes.md)).
+- The author's review of the first templates and of the climate tuning against play.
 - Atmosphere that visibly answers sun distance within a play session (its sources and sinks act on geological time today).
 - Undo for terrain edits, and whether gravity should limit relief.
 

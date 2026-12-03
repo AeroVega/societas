@@ -35,6 +35,17 @@ A new game starts on a barren rock, and each stage of life is earned before the 
 
 **Keep the opening a hook, not a chore.** The early eons must not become a two-hour grind every new game. Ideas so far: treat them as a tuning puzzle with live odds, fast-forward to milestones, and let veterans start at later chapters.
 
+## Steering: nudge toward a living planet
+
+Dec 3, 2026, after the first playtest. In the opening chapters, always ask how the game can nudge the player toward a planet that can host life as we know it. A planet on which a society can never develop is a dead end, not an interesting choice.
+
+- **Much tighter limits on the orbit and planet controls.** The engine's ranges (any zone from Mercury to Saturn, eccentricity up to 1/3, tilt up to 180°, days from 6 hours to tidally locked, radius from Mars to 2.5 Earths) let the player stray far from a livable world. The player-facing ranges should sit well inside them, around values that support life.
+- **Presets choose the difficulty.** Instead of free sliders, the player picks from preset planet sizes, spins and orbital characteristics. An Earth-like preset is the easy path; harsher presets, such as a small or large planet, a long or very short day, a high tilt or an eccentric orbit, are how a player asks for a harder game.
+- **Earth-like defaults.** The default planet starts Earth-like: Earth's sunlight and year, Earth's tilt and day, and Earth's share of carbon dioxide in the air.
+- **Nudge, don't block.** Within the allowed range, the game should keep showing the player whether the planet is heading toward or away from habitability, for example through the live odds of life planned for the opening chapters.
+
+This narrows "the planet is fully customizable" in the pitch: customization stays, but inside a range chosen so that life, and later a society, remains possible.
+
 ## Powers scale with the timescale
 
 What you can change depends on how fast time is moving. When millions of years fly by, moving continents is believable; once a civilization is in place, it is not.

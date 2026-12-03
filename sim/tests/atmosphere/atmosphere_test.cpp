@@ -14,15 +14,15 @@ TEST_CASE("starting pressure follows radius linearly (3.7, Decided)") {
     CHECK(starting_pressure_bar(1.0) == doctest::Approx(0.6));  // clamped
 }
 
-TEST_CASE("starting composition is 97% nitrogen, 3% carbon dioxide, no oxygen") {
+TEST_CASE("starting composition is Earth-like: 0.04% carbon dioxide, the rest nitrogen, no oxygen") {
     const AtmosphereState s = starting_atmosphere(kEarthRadiusKm);
     const int n2 = gas_index("nitrogen"), co2 = gas_index("carbon_dioxide"), o2 = gas_index("oxygen");
     REQUIRE(n2 >= 0);
     REQUIRE(co2 >= 0);
     REQUIRE(o2 >= 0);
     CHECK(gas_table().size() == 3);
-    CHECK(s.partial_bar[n2] == doctest::Approx(0.81).epsilon(0.01));
-    CHECK(s.partial_bar[co2] == doctest::Approx(0.025).epsilon(0.01));
+    CHECK(s.partial_bar[n2] == doctest::Approx(0.837).epsilon(0.01));
+    CHECK(s.partial_bar[co2] == doctest::Approx(0.000335).epsilon(0.01));
     CHECK(s.partial_bar[o2] == 0.0);
     CHECK(s.total_bar() == doctest::Approx(starting_pressure_bar(kEarthRadiusKm)));
 }
@@ -39,9 +39,10 @@ TEST_CASE("greenhouse forcing is computed from the state") {
     doubled.partial_bar[1] *= 2.0;
     CHECK(compute_greenhouse(doubled).gas_forcing_wm2 == doctest::Approx(3.7).epsilon(0.01));
 
-    // The default start is warmer than the reference, and more pressure adds warming.
+    // The default start is close to the reference (thinner air, a little more CO2),
+    // and more pressure adds warming.
     const Greenhouse start = compute_greenhouse(starting_atmosphere(kEarthRadiusKm));
-    CHECK(start.forcing_wm2 > 15.0);
+    CHECK(std::fabs(start.forcing_wm2) < 2.0);
     const Greenhouse big = compute_greenhouse(starting_atmosphere(kMaxRadiusKm));
     CHECK(big.forcing_wm2 > start.forcing_wm2);
     CHECK(big.heat_transport_factor > start.heat_transport_factor);
