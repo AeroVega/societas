@@ -32,7 +32,7 @@ func run(main_node: Node) -> int:
 	Game.save_dir = "user://test_saves/"
 	Game.settings_path = "user://test_settings.cfg"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
-	for slot in ["flow_test", "sprint_1_save", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
+	for slot in ["flow_test", "sprint_1_save", "near_life", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
 		DirAccess.remove_absolute(Game.slot_absolute_path(slot))
 
 	# Geological time and a nudge.
@@ -41,6 +41,13 @@ func run(main_node: Node) -> int:
 	await _wait_for(func(): return main.state.get("time_years", 0.0) > 2e5)
 	_check(main.state.get("annual_climate", false), "annual climate at 1 million years per second")
 	_check(absf(main.state["params"]["orbit_ratio"] - 1.02) < 1e-9, "orbit nudged within the band")
+	var life: Dictionary = main.state.get("life", {})
+	_check(life.get("factors", {}).size() == 5 and life.get("pace", 0.0) > 0.0, "the odds of life, with five factors")
+	_check(life.get("progress", 0.0) > 0.0 and not life.get("present", true), "life's chemistry builds at geological speed")
+	_check(main.ui._life_pace.text.begins_with("Pace:") and main.ui._life_hint.text != "", "the life panel shows the pace and a hint")
+	main.set_overlay(Globe.CRADLES)
+	_check(main.globe.overlay == Globe.CRADLES, "the cradles overlay")
+	main.set_overlay(0)
 	main.set_paused(true)
 
 	# Undo a drag.
@@ -98,6 +105,37 @@ func run(main_node: Node) -> int:
 	_check(main.state.get("grid_level", 0) == 4 and main.state.get("tick", 0) >= 30
 		and absf(main.state["params"]["axial_tilt_deg"] - 30.0) < 1e-9, "a version 1 save loads into the new format")
 	_check(main.state.get("message", "x") == "", "without an error")
+	_check(main.state.get("life", {}).get("progress", 1.0) < 1e-3, "an old save starts with no chemistry (it runs on)")
+
+	# First life: a planet whose chemistry is at 99%, run to the moment.
+	var near := FileAccess.get_file_as_bytes(
+		ProjectSettings.globalize_path("res://").path_join("../sim/tests/data/near_life_level4.societas"))
+	_check(near.size() > 1000, "near-life fixture readable")
+	f = FileAccess.open(Game.slot_path("near_life"), FileAccess.WRITE)
+	f.store_buffer(near)
+	f.close()
+	main.load_slot("near_life")
+	await _wait_for(func(): return (main.state.get("grid_level", 0) == 4 and not main.state.get("busy", true)
+		and main.state.get("life", {}).get("progress", 0.0) > 0.98))
+	_check(not main.state.get("life", {}).get("present", true), "the planet is on the verge of life")
+	main.run_to_life()
+	await _wait_for(func(): return main.state.get("life", {}).get("present", false))
+	await _wait_for(func(): return main.state.get("paused", false))
+	var born: Dictionary = main.state.get("life", {})
+	_check(born.get("present", false) and born.get("first_life_cell", -1) >= 0, "first life appears")
+	_check(main.state.get("paused", false) and not main.running_to_life, "the game pauses on the moment")
+	_check(main.ui._banner.visible and main.ui._banner_title.text == "First life", "and says so")
+	_check(main.ui._life_done.text.begins_with("Life began"), "the life panel tells when and where")
+	_check(main.globe._life_marker_on, "the place is marked on the globe")
+	# Loading a planet that already has life marks it without the fanfare.
+	main.ui._banner.visible = false
+	var with_life: PackedByteArray = main.sim.save_bytes()
+	f = FileAccess.open(Game.slot_path("near_life"), FileAccess.WRITE)
+	f.store_buffer(with_life)
+	f.close()
+	main.load_slot("near_life")
+	await _wait_for(func(): return not main.state.get("busy", true) and main._life_known == 1)
+	_check(main._life_known == 1 and not main.ui._banner.visible, "a loaded planet's life is no surprise")
 
 	# Autosave keeps the one before it.
 	saves = main.state.get("saves_done", 0)
@@ -118,7 +156,7 @@ func run(main_node: Node) -> int:
 	Game.settings.autosave_minutes = old_minutes
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.settings_path))
 
-	for slot in ["flow_test", "sprint_1_save", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
+	for slot in ["flow_test", "sprint_1_save", "near_life", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
 		DirAccess.remove_absolute(Game.slot_absolute_path(slot))
 	print("PASS" if _failures == 0 else "FAILED: %d" % _failures)
 	return 0 if _failures == 0 else 1
