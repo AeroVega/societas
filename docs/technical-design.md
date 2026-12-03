@@ -279,3 +279,11 @@ The first playable slice (see [ROADMAP.md](../ROADMAP.md), milestone 1) is done 
 - [ ] The final list of first templates (2.6).
 - [ ] Terrain editing: undo and redo in the sandbox, and whether gravity limits maximum relief (3.5).
 - [ ] HDR and 10-bit output: whether Godot 4.7 supports it on the renderer we use, and whether it is worth the work (a presentation item, milestone 8).
+
+## Decision log
+
+Dated decisions made while building, including deviations from Proposed entries. Newest last.
+
+- **2026-12-03, grid construction (2.3).** Cells are the vertices of an icosahedron subdivided at frequency 2^level, with two pentagons at the poles. Points use sine-weighted barycentric interpolation (edges are exact great-circle slerps), which brings the largest-to-smallest cell area ratio from 2.05 (normalized linear interpolation) to 1.24 at level 6. Cell polygons are Voronoi cells: each corner is the circumcenter of one triangle of the subdivision, so `cell_at` (nearest center) agrees with the drawn cells. Level 8 builds in about 0.25 s and `cell_at` takes about 0.35 µs (Ryzen 7 7800X3D). Grids are cached per level and shared, immutable, between planets.
+- **2026-12-03, level links (2.2).** A fine cell's parent is the coarse cell with the nearest center. Smooth fine-from-coarse interpolation uses barycentric weights over the coarse triangle that contains the fine center.
+- **2026-12-03, no exceptions in the core.** godot-cpp builds with `-fno-exceptions`, and the core shares its flags. Broken invariants abort through `SOCIETAS_CHECK`; recoverable errors (bad save files, bad input) are return values.
