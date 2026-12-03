@@ -20,9 +20,9 @@ The first proof that the core idea works, before life enters the picture. Sprint
 
 ## 3. First life and the opening chapters
 
-- Odds of life forming, shown live as the player tunes the planet.
+- Odds of life forming, shown live as the player tunes the planet. A first slice exists (the First life panel, the cradles overlay and the moment life appears, see [FIRST-LIFE.md](docs/sprints/02-planet-you-can-shape/FIRST-LIFE.md)); next, the author's review, tuning from play, and what first cells lead to.
 - Multicellular life and evolution responding to climate stability.
-- Fast-forward to the next milestone or event (first cells, a mass extinction).
+- Fast-forward to the next milestone or event (first cells, a mass extinction). First cells has "Run to first life"; later events need the same.
 - A hook, not a chore: the early eons must be engaging for a new player and skippable for a veteran.
 - Chapter select as drop-in points on the one continuous timeline.
 

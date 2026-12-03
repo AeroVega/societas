@@ -2,7 +2,7 @@
 
 A real-time god game on a planetary scale. Start with a lifeless rock, shape its oceans, orbit and continents, and watch life, culture and civilization grow out of the world you built, in the spirit of *Guns, Germs, and Steel*.
 
-> **Status: pre-alpha.** Milestone 1 is nearly done: a game you can start from a title screen, on a planet you pick by presets, then sculpt and retune while a rules-based climate and a carbonate-silicate thermostat respond, up to a million years per second. There is no life yet. Follow progress in the [roadmap](ROADMAP.md) and the sprint reports ([sprint 1](docs/sprints/01-vertical-slice/REPORT.md), [sprint 2](docs/sprints/02-planet-you-can-shape/REPORT.md)).
+> **Status: pre-alpha.** Milestone 1 is nearly done: a game you can start from a title screen, on a planet you pick by presets, then sculpt and retune while a rules-based climate and a carbonate-silicate thermostat respond, up to a million years per second. A first slice of milestone 3 shows the odds of life forming as you tune the planet, and marks the moment the first cells appear. Follow progress in the [roadmap](ROADMAP.md) and the sprint reports ([sprint 1](docs/sprints/01-vertical-slice/REPORT.md), [sprint 2](docs/sprints/02-planet-you-can-shape/REPORT.md)).
 
 ![The default planet in True colour, 600,000 years after its orbit was nudged outward](docs/sprints/02-planet-you-can-shape/screen_geological_time.png)
 
