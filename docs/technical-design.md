@@ -232,9 +232,9 @@ Godot owns rendering, camera, UI, input and audio. It does not own or modify sim
 
 ## 5. Rendering the globe
 
-### 5.1 Approach: **Open**
+### 5.1 Approach: **Proposed** (settled by the sprint 1 prototype, awaiting review)
 
-Not decided yet. Candidates: render the hex cells as a mesh with per-cell colors driven by a data texture, or render a smooth sphere with a shader that looks cells up from a texture. The choice affects how overlays, zooming and the flatten-on-zoom behavior work. It should be settled by a small prototype at the start of milestone 1, not by argument.
+A mesh of hex-cell fans with per-cell data in two data textures. The prototype rendered correctly at the first try and holds the frame-rate floor with a wide margin, so the smooth-sphere alternative was not built. Details are in the decision log (rendering approach). The flatten-on-zoom behavior is not built yet; with this approach it would be a vertex-shader blend between the sphere and a local map projection.
 
 ### 5.2 Requirements any approach must meet
 
@@ -268,15 +268,15 @@ The first playable slice (see [ROADMAP.md](../ROADMAP.md), milestone 1) is done 
 
 ## 8. Open questions
 
-**Needed in milestone 1:** the rendering approach (5.1) and the seeded generation algorithm (2.6). The vertical-slice sprint settles both and records the choice in this document.
+**Needed in milestone 1:** the rendering approach (5.1) and the seeded generation algorithm (2.6). Sprint 1 settled both for now (see the decision log); both await the author's review.
 
 **Deferred to much later development, by decision:** everything else below.
 
-- [ ] Whether level 9 is affordable, which depends on measurement (2.2). It decides whether super-Earths get finer cells, and is not urgent while Earth-sized is the tuned size.
+- [ ] Whether level 9 is affordable, which depends on measurement (2.2). It decides whether super-Earths get finer cells, and is not urgent while Earth-sized is the tuned size. First measurement (sprint 1): not affordable as built; see the decision log.
 - [ ] Local detail beyond the global grid for city-scale zoom (2.4).
-- [ ] Rendering approach for the globe (5.1).
-- [ ] Algorithm for seeded terrain generation: noise-based, plate-based, or noise first and plates once tectonics exists (2.6).
-- [ ] The final list of first templates (2.6).
+- [x] Rendering approach for the globe (5.1): hex-fan mesh with data textures (sprint 1, awaiting review).
+- [x] Algorithm for seeded terrain generation (2.6): noise first (sprint 1); plates once tectonics exists.
+- [ ] The final list of first templates (2.6). Sprint 1 drafted three (supercontinent, archipelago, twin continents) for review.
 - [ ] Terrain editing: undo and redo in the sandbox, and whether gravity limits maximum relief (3.5).
 - [ ] HDR and 10-bit output: whether Godot 4.7 supports it on the renderer we use, and whether it is worth the work (a presentation item, milestone 8).
 

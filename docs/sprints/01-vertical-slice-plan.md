@@ -36,8 +36,8 @@ Key choices (each is logged in the technical design decision log):
 | 2 | Planet parameters, orbit, insolation, atmosphere | done |
 | 3 | Terrain: blank, seeded, templates; brushes; command log; save/load | done |
 | 4 | Climate: temperature, winds, moisture, currents, ice, biomes, explain, runner thread | done |
-| 5 | Bindings, globe rendering, camera, overlays, smoke test | in progress |
-| 6 | Interactive demo UI | pending |
-| 7 | Benchmark, screenshots, review, docs, report, PR | pending |
+| 5 | Bindings, globe rendering, camera, overlays, smoke test | done |
+| 6 | Interactive demo UI | done |
+| 7 | Benchmark, screenshots, review, docs, report, PR | done |
 
 Each phase ends with tests passing, the extension building, a commit and a push.
