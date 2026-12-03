@@ -32,11 +32,11 @@ Key choices (each is logged in the technical design decision log):
 
 | Phase | Content | Status |
 | --- | --- | --- |
-| 1 | Grid module and tests, greeting removed | in progress |
-| 2 | Planet parameters, orbit, insolation, atmosphere | pending |
-| 3 | Terrain: blank, seeded, templates; brushes; command log; save/load | pending |
-| 4 | Climate: temperature, winds, moisture, currents, ice, biomes, explain, runner thread | pending |
-| 5 | Bindings, globe rendering, camera, overlays, smoke test | pending |
+| 1 | Grid module and tests, greeting removed | done |
+| 2 | Planet parameters, orbit, insolation, atmosphere | done |
+| 3 | Terrain: blank, seeded, templates; brushes; command log; save/load | done |
+| 4 | Climate: temperature, winds, moisture, currents, ice, biomes, explain, runner thread | done |
+| 5 | Bindings, globe rendering, camera, overlays, smoke test | in progress |
 | 6 | Interactive demo UI | pending |
 | 7 | Benchmark, screenshots, review, docs, report, PR | pending |
 

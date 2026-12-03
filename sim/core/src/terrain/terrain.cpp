@@ -64,11 +64,11 @@ double TerrainGenerator::elevation_at(const Vec3 &dir_in) const {
     const GradientNoise &mountains = mountains_;
     if (z > 0.0) {
         // Lowlands rising inland, plus ridged ranges strongest well inside continents.
-        const double lowland = 120.0 + 900.0 * std::pow(std::min(z, 2.5), 1.3);
+        const double lowland = 80.0 + 380.0 * std::pow(std::min(z, 2.5), 1.2);
         const double ridge = mountains.ridged(dir * kMountainFrequency, 6);
         const double range_mask = smoothstep(0.1, 0.9, z) * smoothstep(0.45, 0.85, ridge);
         const double detail = 150.0 * mountains.fbm(dir * 18.0, 3);
-        return lowland + 4200.0 * range_mask * ridge + detail;
+        return lowland + 3600.0 * range_mask * ridge + detail;
     }
     // Continental shelf near the coast, then the abyssal plain with mid-ocean rises.
     const double depth = -z;

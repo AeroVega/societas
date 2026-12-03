@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "societas/atmosphere/atmosphere.h"
+#include "societas/climate/climate.h"
 #include "societas/grid/hex_grid.h"
 #include "societas/orbit/orbit.h"
 #include "societas/planet/planet.h"
@@ -71,6 +72,9 @@ public:
     int grid_generation() const { return grid_generation_; }
     const std::vector<float> &elevation() const { return elevation_; }
     const AtmosphereState &atmosphere() const { return atmosphere_; }
+    const Climate &climate() const { return *climate_; }
+    Greenhouse greenhouse() const { return compute_greenhouse(atmosphere_); }
+    int climate_level() const { return climate_->coarse().level(); }
     PlanetPhysics physics() const { return derive_physics(params_.radius_km); }
     Orbit orbit() const { return Orbit(params_); }
     SunState sun() const { return orbit().at(time_years_); }
@@ -98,6 +102,9 @@ public:
 
 private:
     void rebuild_grid(int level);
+    int pick_climate_level(int level) const;
+    void rebuild_climate(bool spin_up);
+    ClimateDrivers drivers(const Orbit &orbit) const;
     void on_params_changed(const PlanetParams &old_params);
 
     WorldConfig config_;
@@ -106,6 +113,7 @@ private:
     int grid_generation_ = 0;
     std::vector<float> elevation_;
     AtmosphereState atmosphere_;
+    std::unique_ptr<Climate> climate_;
 
     uint64_t tick_ = 0;
     double time_years_ = 0.0;

@@ -1,0 +1,149 @@
+#pragma once
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "societas/sim/simulation.h"
+
+namespace societas {
+
+// Immutable picture of the world for the view (technical design 4.2). The
+// sim thread builds a new one and swaps a pointer; readers keep theirs as
+// long as they like.
+struct Snapshot {
+    uint64_t version = 0;
+    bool has_planet = false;
+    bool busy = false;          // a new planet or a load is in progress
+    std::string message;        // last error or status line, if any
+
+    // Clock and controls.
+    uint64_t tick = 0;
+    double time_years = 0.0;
+    int speed_index = kDefaultSpeedIndex;
+    bool paused = false;
+
+    // Planet.
+    int grid_generation = 0;
+    std::shared_ptr<const HexGrid> grid;
+    int climate_level = 0;
+    WorldConfig config;  // without template bytes
+    PlanetParams params;
+    PlanetPhysics physics{};
+
+    // Orbit and sun.
+    double year_days = 0.0;
+    double solar_day_hours = 0.0;  // infinity when tidally locked
+    double sunlight_relative = 1.0;        // orbit-mean sunlight / Earth's
+    double flux_now_wm2 = 0.0;
+    double distance_au = 1.0;
+    double semi_major_axis_au = 1.0, perihelion_au = 1.0, aphelion_au = 1.0;
+    double zone_inner_au = 0.0, zone_outer_au = 0.0;
+    SunState sun;
+
+    // Atmosphere.
+    std::vector<double> partial_bar;
+    double total_bar = 0.0;
+    double greenhouse_wm2 = 0.0;
+
+    // Climate summary.
+    double global_mean_temperature_c = 0.0;
+    double ocean_share = 0.0;
+    double liquid_ocean_share = 0.0;
+
+    // Per-cell fields on the display grid.
+    std::vector<float> elevation;
+    FineClimate climate;
+
+    // GPU-ready data: two RGBA half-float images, kTextureWidth texels wide,
+    // cell id i at (i % width, i / width).
+    //   A: elevation m, temperature C, precipitation mm/yr, ice 0..1
+    //   B: biome id, wind east m/s, wind north m/s, annual temperature C
+    static constexpr int kTextureWidth = 2048;
+    int texture_height = 0;
+    std::vector<uint16_t> texture_a, texture_b;
+
+    // Timings of the tick that produced this snapshot (ms).
+    Simulation::LayerTimes layer_times;
+    double tick_ms = 0.0;
+    double publish_ms = 0.0;
+};
+
+// Builds a snapshot from a simulation (on the calling thread).
+std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version, int threads = 4);
+
+// Owns a Simulation on its own thread. Commands go in through a queue and are
+// applied at the next tick boundary; snapshots come out. Thread-safe.
+class SimRunner {
+public:
+    SimRunner();
+    ~SimRunner();
+    SimRunner(const SimRunner &) = delete;
+    SimRunner &operator=(const SimRunner &) = delete;
+
+    void start();
+    void stop();
+    bool running() const { return running_.load(); }
+
+    // Asynchronous requests, handled on the sim thread in order.
+    void new_planet(const WorldConfig &config);
+    void load(std::vector<uint8_t> bytes);
+    void push(const Command &command);
+
+    // The newest snapshot (never null after construction).
+    std::shared_ptr<const Snapshot> latest() const;
+
+    // Synchronous queries; they wait for the current tick to finish.
+    std::vector<uint8_t> save();
+    Explanation explain(int cell);
+
+    // Publishes a snapshot every N ticks while time runs (default 2: 15 Hz).
+    void set_publish_interval(int ticks) { publish_interval_.store(ticks < 1 ? 1 : ticks); }
+    // Threads used for downscaling. The sim keeps some hardware threads free
+    // for rendering (technical design 6).
+    void set_worker_threads(int n) { worker_threads_.store(n < 1 ? 1 : n); }
+
+    // For tests and scripted runs without the thread: handle pending
+    // requests and advance n ticks right now, publishing at the end.
+    void run_ticks_now(int n);
+
+private:
+    struct Request {
+        enum Kind { NewPlanet, Load } kind;
+        WorldConfig config;
+        std::vector<uint8_t> bytes;
+    };
+    void loop();
+    bool handle_requests();  // returns true if the world changed
+    bool drain_commands();
+    void publish(double tick_ms = 0.0);
+
+    mutable std::mutex sim_mutex_;    // guards sim_ and has_planet_
+    std::unique_ptr<Simulation> sim_;
+    bool has_planet_ = false;
+
+    std::mutex queue_mutex_;
+    std::deque<Request> requests_;
+    std::deque<Command> commands_;
+
+    mutable std::mutex snapshot_mutex_;
+    std::shared_ptr<const Snapshot> latest_;
+    uint64_t version_ = 0;
+    std::string last_message_;
+    double last_tick_ms_ = 0.0;
+
+    std::atomic<bool> running_{false};
+    std::atomic<bool> busy_{false};
+    std::atomic<int> publish_interval_{2};
+    std::atomic<int> worker_threads_{4};
+    std::thread thread_;
+    std::condition_variable wake_;
+    std::mutex wake_mutex_;
+};
+
+}  // namespace societas

@@ -1,0 +1,140 @@
+#include <chrono>
+#include <thread>
+
+#include "doctest/doctest.h"
+#include "societas/sim/globe_mesh.h"
+#include "societas/sim/sim_runner.h"
+#include "societas/util/half.h"
+
+using namespace societas;
+
+namespace {
+WorldConfig tiny() {
+    WorldConfig cfg;
+    cfg.seed = 11;
+    cfg.grid_level = 4;
+    cfg.climate_level = 3;
+    return cfg;
+}
+
+template <typename Pred>
+bool wait_for(Pred &&pred, int timeout_ms = 20000) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    while (std::chrono::steady_clock::now() < end) {
+        if (pred()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+}
+}  // namespace
+
+TEST_CASE("half floats round-trip the values the view needs") {
+    for (float v : {0.0f, 1.0f, -1.0f, 0.5f, 8848.0f, -10994.0f, 37.25f, 1e-5f, 65504.0f}) {
+        const float back = half_to_float(float_to_half(v));
+        CHECK(back == doctest::Approx(v).epsilon(1e-3).scale(1e-4));
+    }
+    CHECK(std::isinf(half_to_float(float_to_half(1e6f))));
+    for (int id = 0; id < 2048; ++id) CHECK(half_to_float(float_to_half(static_cast<float>(id))) == id);
+}
+
+TEST_CASE("globe mesh: one fan per cell, shared corners, consistent winding") {
+    const auto g = HexGrid::get(3);
+    const GlobeMesh m = build_globe_mesh(*g);
+    CHECK(m.center_count == g->cell_count());
+    CHECK(m.corner_count == g->corner_count());
+    CHECK(m.positions.size() == static_cast<size_t>(m.center_count + m.corner_count) * 3);
+    CHECK(m.indices.size() == static_cast<size_t>(g->total_neighbor_entries()) * 3);
+    for (size_t t = 0; t < m.indices.size(); t += 3) {
+        const int a = m.indices[t], b = m.indices[t + 1], c = m.indices[t + 2];
+        CHECK(a < m.center_count);  // the fan center comes first (flat cell id)
+        CHECK(b >= m.center_count);
+        CHECK(c >= m.center_count);
+        auto p = [&](int v) { return Vec3{m.positions[3 * v], m.positions[3 * v + 1], m.positions[3 * v + 2]}; };
+        // Clockwise seen from outside: the normal points inward.
+        CHECK(dot(cross(p(b) - p(a), p(c) - p(a)), p(a)) < 0.0);
+        // The corner lists the fan's cell among its three cells.
+        bool has = false;
+        for (int i = 0; i < 3; ++i) has = has || static_cast<int>(m.custom[4 * b + i]) == a;
+        CHECK(has);
+    }
+}
+
+TEST_CASE("snapshot carries every field the view reads") {
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.create(tiny(), error));
+    const auto snap = build_snapshot(sim, 1, 2);
+    const int n = sim.grid().cell_count();
+    CHECK(snap->has_planet);
+    CHECK(snap->elevation.size() == static_cast<size_t>(n));
+    CHECK(snap->climate.temperature_c.size() == static_cast<size_t>(n));
+    CHECK(snap->texture_height * Snapshot::kTextureWidth >= n);
+    CHECK(snap->texture_a.size() == static_cast<size_t>(snap->texture_height) * Snapshot::kTextureWidth * 4);
+    CHECK(half_to_float(snap->texture_a[4 * 7]) == doctest::Approx(snap->elevation[7]).epsilon(2e-3));
+    CHECK(half_to_float(snap->texture_b[4 * 7]) == snap->climate.biome[7]);
+    CHECK(snap->year_days == doctest::Approx(365.25));
+    CHECK(snap->zone_inner_au < 1.0);
+    CHECK(snap->zone_outer_au > 1.0);
+    CHECK(snap->total_bar == doctest::Approx(0.838).epsilon(0.01));
+}
+
+TEST_CASE("runner thread applies commands and publishes snapshots") {
+    SimRunner runner;
+    runner.set_worker_threads(2);
+    runner.start();
+    runner.new_planet(tiny());
+    REQUIRE(wait_for([&] { return runner.latest()->has_planet && !runner.latest()->busy; }));
+    const uint64_t v0 = runner.latest()->version;
+    REQUIRE(wait_for([&] { return runner.latest()->version > v0 + 3; }));  // time is running
+
+    runner.push(Command::set_paused(true));
+    REQUIRE(wait_for([&] { return runner.latest()->paused; }));
+    const double t_paused = runner.latest()->time_years;
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    CHECK(runner.latest()->time_years == t_paused);
+
+    // A brush while paused still updates the published terrain.
+    const auto before = runner.latest();
+    BrushStroke b;
+    b.center = Vec3{0, 0, 1};
+    b.radius_km = 2000.0;
+    b.strength = 3000.0;
+    runner.push(Command::stroke(b));
+    REQUIRE(wait_for([&] { return runner.latest()->version > before->version; }));
+    const int top = before->grid->cell_at(Vec3{0, 0, 1});
+    CHECK(runner.latest()->elevation[top] > before->elevation[top] + 2000.0f);
+
+    // Queries work against the live planet.
+    const Explanation x = runner.explain(top);
+    CHECK(x.cell == top);
+    const std::vector<uint8_t> bytes = runner.save();
+    CHECK(bytes.size() > 100);
+
+    // A bad save is reported and leaves the planet alone.
+    runner.load({1, 2, 3});
+    REQUIRE(wait_for([&] { return !runner.latest()->message.empty(); }));
+    CHECK(runner.latest()->has_planet);
+
+    // A good save loads.
+    runner.load(bytes);
+    REQUIRE(wait_for([&] { return runner.latest()->message.empty() && !runner.latest()->busy; }));
+    runner.stop();
+    CHECK_FALSE(runner.running());
+}
+
+TEST_CASE("synchronous runs give the same state as the simulation alone") {
+    SimRunner runner;
+    runner.new_planet(tiny());
+    runner.push(Command::set_speed(4));
+    runner.run_ticks_now(20);
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.create(tiny(), error));
+    sim.apply(Command::set_speed(4));
+    for (int i = 0; i < 20; ++i) sim.step();
+    CHECK(runner.latest()->tick == sim.tick());
+    CHECK(runner.latest()->elevation == sim.elevation());
+    FineClimate f;
+    sim.climate().downscale(sim.elevation(), sim.params().ocean_level_m, f, 1);
+    CHECK(runner.latest()->climate.temperature_c == f.temperature_c);
+}
