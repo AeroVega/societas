@@ -4,9 +4,9 @@ The long-term path from an empty skeleton to a finished Societas, ordered by a l
 
 ## 1. First playable slice: a planet you can shape
 
-The first proof that the core idea works, before life enters the picture. Sprints 1 and 2 built it, Connie played it on Dec 3, 2026, and sprint 3 answered that playtest: a planet that feels alive, the mini-map column, runaway Venus and Mars with a last safe point, a bigger hand, acts instead of the ocean slider, and the moon-forming impact ([report](docs/sprints/03-living-planet/REPORT.md)). What remains is review and play:
+The first proof that the core idea works, before life enters the picture. Sprints 1 and 2 built it, Connie played it on Dec 3, 2026, and sprint 3 answered that playtest: a planet that feels alive, the mini-map column, runaway Venus and Mars with a last safe point, a bigger hand, acts instead of the ocean slider, and the moon-forming impact ([report](docs/sprints/03-living-planet/REPORT.md)). Connie played the sprint 3 build on Dec 4, 2026: the planet still felt static, because a volcanic age showed nothing on the planet itself. Sprint 4 answers that playtest ([prompt](docs/sprints/04-visible-planet.md)). What remains:
 
-- A playtest of the sprint 3 build by the author (its report lists what to try).
+- Sprint 4, a planet you can see working: events you can see (ash and smoke on the winds, comet streaks and craters, steam over hot seas), a sky and light that follow the simulation, an ocean currents layer, toggles to hide the moon, the sun and the clouds, clouds beyond the equator, and Connie's brush mode.
 - The author's review of sprint 3's decisions and distortions: the illustrative day and year, the runaway thresholds and stages, the acts' sizes, the best-bay weight, and whether new planets should start with a moon (the review list in the [sprint 3 report](docs/sprints/03-living-planet/REPORT.md)).
 - The author's review of the templates, the preset values and their difficulty labels, the logged distortions, True colour's tones, the habitability bar, and the climate tuning against play (the review list in the [sprint 2 report](docs/sprints/02-planet-you-can-shape/REPORT.md)). Now that planets can be lost, presets no longer have to be safe; sprint 3 left every preset combination starting calm.
 
@@ -73,6 +73,7 @@ The live odds of first life and the moment it appears are built (sprint 2, [FIRS
 - Parked: a decision on whether a block-by-block zoom level is worth its cost, or whether the chronicles already cover it.
 - HDR and 10-bit colour output on displays that support them, if the engine allows it.
 - Accessibility and options.
+- Parked: a **cinematic mode** (Connie, Dec 4, 2026): "one where the game shows none of the data visualization, and cranks up the graphics quality for the player to watch and enjoy as the timeline goes by."
 
 ## 9. Ending and endgame
 

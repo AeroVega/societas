@@ -168,6 +168,17 @@ From the sprint 2 playtest, Dec 3, 2026. The planet felt static in play: no visi
 - Ocean currents as slow, shimmering flows, with warm and cold water showing in the colour.
 - Seasons you can watch, with snow and ice advancing and retreating.
 
+### The simulation you can see
+
+From the sprint 3 playtest, Dec 4, 2026. The game still felt static: a volcanic age left no evidence on the planet itself, no smoke, no ash, no change in the lighting mood, only the "dry data visualization layers". What the simulation does should show on the planet, not only in the data.
+
+- Events you can see: ash plumes and smoke drifting on the real winds and a hazier sky during a volcanic age, comet streaks and craters, steam over hot seas.
+- A sky that sets the mood: hazier and redder as the air thickens, white when the planet freezes.
+- An ocean currents data layer.
+- Toggles to hide the moon (it blocks the view when it passes in front of the planet), the sun (its light popping in and out is distracting) and the clouds (they block the terrain).
+- Clouds that aren't only an equatorial band.
+- A brush mode with different brush types, including smooth and roughen. Scroll zooms, shift-scroll changes the brush size, ctrl-scroll changes the brush strength. Left click raises terrain, right click lowers it, middle click moves the camera.
+
 ### The data panel: mini maps
 
 From the sprint 2 playtest, Dec 3, 2026. In play it was hard to see all the data at once while shaping the planet.
