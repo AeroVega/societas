@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "societas/atmosphere/aerosol.h"
 #include "societas/atmosphere/atmosphere.h"
 #include "societas/climate/climate.h"
 #include "societas/grid/hex_grid.h"
@@ -152,6 +153,18 @@ public:
     const FateReading &fate_reading() const { return fate_reading_; }
     // Water held in ice sheets now, as a global ocean layer (m).
     double ice_locked_m() const;
+    // Ash and haze in the air (atmosphere/aerosol.h): derived each tick from
+    // the fate's eruptions and strikes, carried on the climate's winds, not
+    // saved. The sources as they show now (the illustrative pace included).
+    const Aerosols &aerosols() const { return aerosols_; }
+    std::vector<AerosolSource> aerosol_sources() const;
+    // How strongly each age and strike shows now (1 while erupting, then
+    // fading; sim/fate.h, event_shown), in the order of fate().ages and
+    // fate().strikes.
+    double age_shown(const VolcanicAge &age) const;
+    double strike_shown(const Strike &strike) const;
+    // True while an ended event is shown slowed (the time bar says so).
+    bool events_slowed() const;
 
     // Undo and redo (3.5): one step per brush drag (BeginStroke..EndStroke,
     // or a lone stroke) or parameter change, up to kUndoDepth. Not saved.
@@ -174,12 +187,11 @@ public:
     uint64_t state_hash() const;
 
     // --- Save and load (3.3) -------------------------------------------------
-    // Version 2 adds the climate's seasonal swing, the history, the presets,
-    // the tuning band and developer mode; version 3 adds first life; version
-    // 4 the planet's fate (water, acts, runaways) and the Act command. Older
-    // saves still load: version 1 (sprint 1) as Earth-like presets with the
-    // band centred on their parameters, and both with no chemistry yet.
-    static constexpr uint32_t kSaveVersion = 4;
+    // Version 5 (sprint 4) keeps where each volcanic age erupts and where
+    // comets struck, and the roughen brush. Older saves are refused with a
+    // message (backwards compatibility is not a priority, Connie, Dec 4,
+    // 2026); read_info still lists them.
+    static constexpr uint32_t kSaveVersion = 5;
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -244,6 +256,7 @@ private:
     LifeOdds life_odds_;  // derived from the state: neither saved nor hashed
     FateState fate_;
     FateReading fate_reading_;  // derived
+    Aerosols aerosols_;         // derived (pictures of the air)
     ShoreMap shores_;     // terrain-derived
     LayerTimes layer_times_;
 

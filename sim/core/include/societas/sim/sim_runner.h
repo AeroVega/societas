@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "societas/sim/simulation.h"
+#include "societas/sim/sky.h"
 
 namespace societas {
 
@@ -87,6 +88,24 @@ struct Snapshot {
     double tilt_wander_deg = 0.0;  // a moonless planet's tilt, off its setting now
     double escape_velocity_kms = 11.2;
 
+    // Events in the air (sprint 4): each volcanic age and comet strike that
+    // still shows, how strongly (1 while erupting, then fading), and whether
+    // an ended one is shown slowed at this speed (the illustrative pace).
+    struct AgeView {
+        Vec3 center;
+        double start_years = 0.0, years_left = 0.0, shown = 0.0;
+        bool erupting = false;
+    };
+    struct StrikeView {
+        Vec3 center;
+        double years = 0.0, shown = 0.0;
+    };
+    std::vector<AgeView> ages;
+    std::vector<StrikeView> strikes;
+    bool events_slowed = false;
+    // The sky's optics: the air, vapour, ash, haze and ice that colour the light.
+    SkyReading sky;
+
     // Per-cell fields on the display grid.
     std::vector<float> elevation;
     FineClimate climate;
@@ -98,9 +117,10 @@ struct Snapshot {
     //   C: surface slope east and north (m/km), annual precipitation mm,
     //      cradle: 0 where a cell is not low coast, else 0.05 + 0.95 x its region's score
     //   D: cloud cover 0..1, ocean current east and north m/s, seasonal ice range
+    //   E: ash and haze optical depth, steam 0..1, the current's heat W/m2
     static constexpr int kTextureWidth = 2048;
     int texture_height = 0;
-    std::vector<uint16_t> texture_a, texture_b, texture_c, texture_d;
+    std::vector<uint16_t> texture_a, texture_b, texture_c, texture_d, texture_e;
 
     // Explanation of the watched cell (cell < 0 when none), computed on the
     // sim thread so the view never waits for it.

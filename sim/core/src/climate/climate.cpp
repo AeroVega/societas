@@ -154,6 +154,16 @@ void WindModel::at(double latitude, const Vec3 &dir, double &u_east, double &v_n
     rising += (-1.0 - rising) * smoothstep(0.85, 1.0, s);  // air always sinks over the poles
 }
 
+// --- Steam ---------------------------------------------------------------------
+
+double steam_from_sea(double sea_c) {
+    // Saturation vapour pressure relative to a 30 C sea (today's warmest):
+    // about 7% more per kelvin. Mist starts above it and is full near 50 C.
+    if (!(sea_c > 30.0)) return 0.0;
+    const double ratio = std::exp(0.0637 * (std::min(sea_c, 120.0) - 30.0));
+    return std::clamp((ratio - 1.0) / 2.6, 0.0, 1.0);
+}
+
 // --- Biomes ------------------------------------------------------------------
 
 const char *biome_name(int biome) {
@@ -1153,6 +1163,8 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
     out.current_east.resize(nf);
     out.current_north.resize(nf);
     out.ice_season.resize(nf);
+    out.steam.resize(nf);
+    out.current_heat.resize(nf);
     const double lapse = tuning_.lapse_rate_k_per_km * 1e-3;
     // Cloud cover per coarse cell: raining air is cloudy, rising air builds
     // cloud and sinking air clears it, and humid air holds a haze of cloud.
@@ -1171,7 +1183,7 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
             const double h = elev[f] - ocean_level;
             const bool land = h > 0.0;
             double t = 0, ta = 0, p = 0, pa = 0, ice = 0, u = 0, v = 0, up_c = 0, sw = 0, sw_o = 0;
-            double cl = 0, cu = 0, cv = 0;
+            double cl = 0, cu = 0, cv = 0, heat = 0;
             for (int k = 0; k < 3; ++k) {
                 const int c = mapping_.interp_cell(f, k);
                 const double w = mapping_.interp_weight(f, k);
@@ -1188,6 +1200,7 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                 cl += w * cloud[c];
                 cu += w * current_u_[c];
                 cv += w * current_v_[c];
+                heat += w * current_wm2_[c];
             }
             double oro = 1.0;
             double season = 0.0;
@@ -1215,6 +1228,8 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
             out.current_east[f] = static_cast<float>(cu);
             out.current_north[f] = static_cast<float>(cv);
             out.ice_season[f] = static_cast<float>(season);
+            out.steam[f] = land ? 0.0f : static_cast<float>(steam_from_sea(t) * (1.0 - std::clamp(ice, 0.0, 1.0)));
+            out.current_heat[f] = land ? 0.0f : static_cast<float>(heat);
             p *= oro * kDaysPerYear;
             pa *= oro * kDaysPerYear;
             out.temperature_c[f] = static_cast<float>(t);

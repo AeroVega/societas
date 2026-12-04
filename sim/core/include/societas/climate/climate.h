@@ -160,7 +160,18 @@ struct FineClimate {
     // the view can sweep the seasons: cover = ice +- range. Zero in the
     // seasonal mode, where `ice` already moves with the seasons.
     std::vector<float> ice_season;
+    // Steam over warm seas, 0 to 1 (sprint 4): evaporation grows about 7%
+    // per kelvin (Clausius-Clapeyron), and the view draws it as a mist where
+    // the sea is warmer than today's warmest seas (a logged distortion: real
+    // warm seas steam visibly only under much colder air). Zero on land and ice.
+    std::vector<float> steam;
+    // Heat the surface current brings (W/m2): the gyre boundary currents the
+    // climate warms and cools coasts with; positive where they run warm.
+    std::vector<float> current_heat;
 };
+
+// Steam (0 to 1) over open sea at this surface temperature.
+double steam_from_sea(double sea_c);
 
 class Climate {
 public:

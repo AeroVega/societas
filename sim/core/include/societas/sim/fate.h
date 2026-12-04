@@ -1,8 +1,10 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "societas/util/binary_io.h"
+#include "societas/util/vec3.h"
 
 namespace societas {
 
@@ -111,13 +113,67 @@ constexpr double kProvinceRadiusKm = 700.0;
 constexpr double kProvinceHeightM = 900.0;
 }  // namespace acts
 
+// What an event puts into the air, and how long it shows (sprint 4: "the
+// simulation you can see"; the ash and haze themselves are in
+// atmosphere/aerosol.h). Facts first: a flood-basalt province erupts in
+// pulses of years to centuries over about a million years; one pulse
+// (Laki, 1783: about 122 Mt of sulfur dioxide in eight months) veils a
+// hemisphere in haze for months, and a decade-long Deccan-scale pulse could
+// cool the planet by about 4.5 K for decades. The game runs a volcanic age as
+// one continuous eruption so it shows at every speed (a logged distortion),
+// with the haze of a large pulse.
+namespace sky {
+constexpr double kEruptionAshDepth = 6.0;    // optical depth of the ash over an erupting province in calm air (about 2 in the trades)
+constexpr double kEruptionAshRadiusKm = 260.0;
+constexpr double kEruptionHazeDepth = 0.45;  // sulfate haze at its band's centre, per erupting province
+constexpr double kStrikeAshDepth = 5.0;      // dust and steam thrown up by a comet strike
+constexpr double kStrikeAshRadiusKm = 180.0;
+constexpr double kStrikeHazeDepth = 0.2;
+// The real fade once an event ends: the haze's lifetime, about a year.
+constexpr double kRealFadeYears = 1.0;
+// The illustrative pace (a logged distortion, like sprint 3's illustrative
+// day): at geological speeds an event fades over at least this many seconds
+// of real time, so a 3-million-year volcanic age, 3 s at the top speed,
+// stays readable. Its carbon dioxide and warming follow the real age.
+constexpr double kLingerSeconds = 8.0;
+}  // namespace sky
+
+// How strongly an event still shows (1 to 0), `since` years after it ended,
+// at a time speed of `speed` years per real second: over the real fade, or
+// over kLingerSeconds of real time, whichever is longer.
+double event_shown(double since_years, double speed_years_per_s);
+// True when the illustrative pace stretches an event at this speed.
+bool event_slowed(double speed_years_per_s);
+
+// A volcanic age: a large igneous province erupting where the player put it.
+struct VolcanicAge {
+    Vec3 center{0.0, 0.0, 1.0};  // unit vector, core frame
+    double start_years = 0.0;
+    double years_left = 0.0;     // 0 once it has ended
+    double end_years = -1.0;     // when it ended (-1 while it runs)
+    bool erupting() const { return years_left > 0.0; }
+};
+
+// Where and when an icy comet struck.
+struct Strike {
+    Vec3 center{0.0, 0.0, 1.0};
+    double years = 0.0;
+};
+
 // Saved state.
 struct FateState {
     double water_added_m = 0.0;     // comets and volcanic water since the start (global layer, m)
     double water_lost_m = 0.0;      // to space
     double ice_reference_m = -1.0;  // water locked in ice sheets at the start (-1 until measured)
     double sea_shift_m = 0.0;       // the change of ocean level these processes have made so far
-    double volcanic_years_left = 0.0;
+    // Volcanic ages running, and ended ones still showing in the air. Ages
+    // that overlap add up: each outgasses for its own 3 million years.
+    std::vector<VolcanicAge> ages;
+    // Recent comet strikes, still showing (at most kMaxStrikes).
+    std::vector<Strike> strikes;
+    static constexpr size_t kMaxStrikes = 8;
+    int erupting_count() const;
+    double volcanic_years_left() const;  // the longest-running age's
     double impact_heat_wm2 = 0.0;
     int32_t lost = 0;               // the Runaway that took the planet, once past the point of no return
     double lost_years = -1.0;

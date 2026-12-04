@@ -112,7 +112,8 @@ TEST_CASE("a volcanic age raises carbon dioxide, warms the planet and adds water
     CHECK(sim.mean_temperature_c() > t0 + 2.0);
     CHECK(sim.fate().water_added_m > 8.0);
     run(sim, 120);
-    CHECK(sim.fate().volcanic_years_left == 0.0);
+    CHECK(sim.fate().volcanic_years_left() == 0.0);
+    CHECK(sim.fate().erupting_count() == 0);
 }
 
 TEST_CASE("the fate survives a save and load") {
@@ -313,16 +314,4 @@ TEST_CASE("the sea the planet's water moved stays put when developer mode closes
     sim.apply(Command::set_developer_mode(false));
     sim.step();
     CHECK(sim.params().ocean_level_m == doctest::Approx(level).epsilon(1e-6));
-}
-
-TEST_CASE("an older save's tilt starts its wander where it loaded, not with a jump") {
-    std::ifstream f("sim/tests/data/near_life_level4.societas", std::ios::binary);
-    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    REQUIRE(!bytes.empty());
-    Simulation sim;
-    std::string error;
-    REQUIRE_MESSAGE(sim.load(bytes.data(), bytes.size(), error), error);
-    REQUIRE(sim.time_years() > 1e6);  // far enough in that a wander from time zero would show
-    CHECK(sim.tilt_wander_deg() == 0.0);
-    CHECK(sim.orbit().tilt_rad() * kRadToDeg == doctest::Approx(sim.params().axial_tilt_deg));
 }

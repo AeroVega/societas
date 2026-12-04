@@ -35,12 +35,49 @@ double co2_frost_cap_bar(double mean_c) {
 
 }  // namespace fate
 
+double event_shown(double since_years, double speed_years_per_s) {
+    if (since_years <= 0.0) return 1.0;
+    const double fade = std::max(sky::kRealFadeYears, sky::kLingerSeconds * std::max(speed_years_per_s, 0.0));
+    return std::clamp(1.0 - since_years / fade, 0.0, 1.0);
+}
+
+bool event_slowed(double speed_years_per_s) {
+    return sky::kLingerSeconds * speed_years_per_s > sky::kRealFadeYears;
+}
+
+int FateState::erupting_count() const {
+    int n = 0;
+    for (const VolcanicAge &a : ages) n += a.erupting() ? 1 : 0;
+    return n;
+}
+
+double FateState::volcanic_years_left() const {
+    double most = 0.0;
+    for (const VolcanicAge &a : ages) most = std::max(most, a.years_left);
+    return most;
+}
+
 void FateState::save(ByteWriter &w) const {
     w.put(water_added_m);
     w.put(water_lost_m);
     w.put(ice_reference_m);
     w.put(sea_shift_m);
-    w.put(volcanic_years_left);
+    w.put(static_cast<uint32_t>(ages.size()));
+    for (const VolcanicAge &a : ages) {
+        w.put(a.center.x);
+        w.put(a.center.y);
+        w.put(a.center.z);
+        w.put(a.start_years);
+        w.put(a.years_left);
+        w.put(a.end_years);
+    }
+    w.put(static_cast<uint32_t>(strikes.size()));
+    for (const Strike &k : strikes) {
+        w.put(k.center.x);
+        w.put(k.center.y);
+        w.put(k.center.z);
+        w.put(k.years);
+    }
     w.put(impact_heat_wm2);
     w.put(lost);
     w.put(lost_years);
@@ -54,16 +91,37 @@ void FateState::save(ByteWriter &w) const {
 
 bool FateState::load(ByteReader &r) {
     FateState s;
-    if (!r.get(s.water_added_m) || !r.get(s.water_lost_m) || !r.get(s.ice_reference_m) || !r.get(s.sea_shift_m) ||
-        !r.get(s.volcanic_years_left) || !r.get(s.impact_heat_wm2) || !r.get(s.lost) || !r.get(s.lost_years) ||
+    if (!r.get(s.water_added_m) || !r.get(s.water_lost_m) || !r.get(s.ice_reference_m) || !r.get(s.sea_shift_m))
+        return false;
+    auto finite_dir = [](const Vec3 &v) {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && length(v) > 0.5 && length(v) < 1.5;
+    };
+    uint32_t count = 0;
+    if (!r.get(count) || count > 100000) return false;
+    s.ages.resize(count);
+    for (VolcanicAge &a : s.ages) {
+        if (!r.get(a.center.x) || !r.get(a.center.y) || !r.get(a.center.z) || !r.get(a.start_years) ||
+            !r.get(a.years_left) || !r.get(a.end_years))
+            return false;
+        if (!finite_dir(a.center) || !std::isfinite(a.start_years) || !std::isfinite(a.years_left) ||
+            !std::isfinite(a.end_years) || a.years_left < 0.0)
+            return false;
+    }
+    if (!r.get(count) || count > kMaxStrikes) return false;
+    s.strikes.resize(count);
+    for (Strike &k : s.strikes) {
+        if (!r.get(k.center.x) || !r.get(k.center.y) || !r.get(k.center.z) || !r.get(k.years)) return false;
+        if (!finite_dir(k.center) || !std::isfinite(k.years)) return false;
+    }
+    if (!r.get(s.impact_heat_wm2) || !r.get(s.lost) || !r.get(s.lost_years) ||
         !r.get(s.comets) || !r.get(s.volcanic_ages) || !r.get(s.moon_mass) || !r.get(s.moon_distance) ||
         !r.get(s.moon_years) || !r.get(s.wander_origin_years))
         return false;
     if (!std::isfinite(s.moon_mass) || s.moon_mass < 0.0 || s.moon_mass > 0.5 || !std::isfinite(s.moon_distance) ||
         !std::isfinite(s.moon_years) || !std::isfinite(s.wander_origin_years))
         return false;
-    for (double v : {s.water_added_m, s.water_lost_m, s.ice_reference_m, s.sea_shift_m, s.volcanic_years_left,
-                     s.impact_heat_wm2, s.lost_years})
+    for (double v : {s.water_added_m, s.water_lost_m, s.ice_reference_m, s.sea_shift_m, s.impact_heat_wm2,
+                     s.lost_years})
         if (!std::isfinite(v)) return false;
     if (s.lost < 0 || s.lost > 2 || s.comets < 0 || s.volcanic_ages < 0) return false;
     *this = s;

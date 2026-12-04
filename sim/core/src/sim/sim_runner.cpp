@@ -69,6 +69,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->fate_reading = sim.fate_reading();
     s->tilt_wander_deg = sim.tilt_wander_deg();
     s->escape_velocity_kms = sim.physics().escape_velocity_kms;
+    for (const VolcanicAge &a : sim.fate().ages)
+        s->ages.push_back({a.center, a.start_years, a.years_left, sim.age_shown(a), a.erupting()});
+    for (const Strike &k : sim.fate().strikes) s->strikes.push_back({k.center, k.years, sim.strike_shown(k)});
+    s->events_slowed = sim.events_slowed();
     s->life_odds = sim.life_odds();
     s->life = sim.life();
     const int life_cell = s->life.first_life_cell;
@@ -86,12 +90,30 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->texture_b.assign(texels * 4, 0);
     s->texture_c.assign(texels * 4, 0);
     s->texture_d.assign(texels * 4, 0);
+    s->texture_e.assign(texels * 4, 0);
     const std::vector<float> &slope_e = climate.fine_slope_east();
     const std::vector<float> &slope_n = climate.fine_slope_north();
     const FineClimate &f = s->climate;
     const std::vector<float> cradles = cradle_scores(climate, sim.shores());
     const std::vector<uint8_t> &shore = sim.shores().fine;
     const GridMapping &mapping = climate.mapping();
+    const std::vector<float> &ash = sim.aerosols().ash();
+    const std::vector<float> &haze = sim.aerosols().haze();
+    const bool air = !sim.aerosols().clear_sky() && ash.size() == static_cast<size_t>(climate.coarse().cell_count());
+    {
+        // The sky reading: the share of the surface under ice and snow.
+        const HexGrid &cg = climate.coarse();
+        const auto &lf = climate.land_share();
+        const auto &sea_ice = climate.sea_ice();
+        const auto &snow = climate.snow();
+        double iced = 0.0, area = 0.0;
+        for (int c = 0; c < cg.cell_count(); ++c) {
+            iced += cg.area(c) * (lf[c] * snow[c] + (1.0f - lf[c]) * sea_ice[c]);
+            area += cg.area(c);
+        }
+        s->sky = read_sky(s->total_bar, sim.physics().gravity_ms2, s->annual_mean_temperature_c,
+                          sim.aerosols().mean_ash(), sim.aerosols().mean_haze(), area > 0.0 ? iced / area : 0.0);
+    }
     // Pack in parallel chunks; each thread writes only its own cells.
     auto pack = [&](int begin, int end) {
     for (int c = begin; c < end; ++c) {
@@ -115,6 +137,20 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         d[1] = float_to_half(f.current_east[c]);
         d[2] = float_to_half(f.current_north[c]);
         d[3] = float_to_half(f.ice_season[c]);
+        uint16_t *e = &s->texture_e[4 * static_cast<size_t>(c)];
+        double a_c = 0.0, h_c = 0.0;
+        if (air) {
+            for (int k = 0; k < 3; ++k) {
+                const int cc = mapping.interp_cell(c, k);
+                const double w = mapping.interp_weight(c, k);
+                a_c += w * ash[cc];
+                h_c += w * haze[cc];
+            }
+        }
+        e[0] = float_to_half(static_cast<float>(a_c));
+        e[1] = float_to_half(static_cast<float>(h_c));
+        e[2] = float_to_half(f.steam[c]);
+        e[3] = float_to_half(f.current_heat[c]);
     }
     };
     const int workers = std::max(1, threads);

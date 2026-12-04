@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "societas/util/noise.h"
+
 namespace societas {
 
 namespace {
@@ -104,6 +106,24 @@ BrushResult apply_brush(const HexGrid &grid, double planet_radius_km, std::vecto
             const double w = t < 0.6 ? 1.0 : 0.5 * (1.0 + std::cos(kPi * (t - 0.6) / 0.4));
             const int c = fp.cells[i];
             set(c, elevation[c] + w * (moved[i] - elevation[c]));
+        }
+        return result;
+    }
+
+    if (stroke.kind == BrushKind::Roughen) {
+        // Fractal relief on the brush's own scale: the largest bumps about a
+        // third of its radius across, down to two cells. Fixed in space (the
+        // noise is a function of position), so a stroke never flickers and
+        // repeated strokes build the same ridges higher.
+        static const GradientNoise noise(0x52306857ull);
+        const double cell_km = std::sqrt(4.0 * kPi / grid.cell_count()) * planet_radius_km;
+        const double wave_km = std::max(stroke.radius_km / 1.5, 2.0 * cell_km);
+        const int octaves = std::clamp(static_cast<int>(std::floor(std::log2(wave_km / (2.0 * cell_km)))) + 1, 1, 5);
+        const double freq = planet_radius_km / wave_km;
+        for (size_t i = 0; i < m; ++i) {
+            const int c = fp.cells[i];
+            const double n = noise.fbm(grid.center(c) * freq, octaves);
+            set(c, elevation[c] + stroke.strength * weight[i] * std::clamp(n * 1.6, -1.0, 1.0));
         }
         return result;
     }
