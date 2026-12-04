@@ -35,6 +35,13 @@ A new game starts on a barren rock, and each stage of life is earned before the 
 
 **Keep the opening a hook, not a chore.** The early eons must not become a two-hour grind every new game. Ideas so far: treat them as a tuning puzzle with live odds, fast-forward to milestones, and let veterans start at later chapters.
 
+**Decided: the opening is a habitability puzzle with live odds.** You shape oceans, orbit, sun distance and continents, and the globe lights up where life is most likely to start (warm shallow seas, stable coasts, vents), with a readout that says why. Raise the odds, press play, and fast-forward to first life. A good setup gets there fast, so the opening stays a hook, and it tests the climate model as soon as it exists.
+
+Two other ideas to revisit as the gameplay narrative and mechanics take shape:
+
+- **Planting the story (stronger of the two):** early shaping quietly seeds what comes due later, like hot spots, plate boundaries, ocean basins and ore. It feeds the consequences pillar, but it only pays off in later chapters.
+- **Eon-scale crises:** the early eons get their own emergencies, like a runaway ice age or greenhouse, rescued by moving a continent off a pole or opening a volcano. It brings the crisis loop into the opening, but needs a carbon and ice model on top of the climate layers.
+
 ## Steering: nudge toward a living planet
 
 Dec 3, 2026, after the first playtest. In the opening chapters, always ask how the game can nudge the player toward a planet that can host life as we know it. A planet on which a society can never develop is a dead end, not an interesting choice.
@@ -82,6 +89,8 @@ There is one shared scoreboard, and what it rewards is a society that does well 
 **Rewards are rare and earned.** Hitting milestones on the scoreboard unlocks direct interventions that bend the geography pillar, like dropping a genius mind into a society to push it one way or another. They feel special because you can't spam them.
 
 **Consequences push back.** Mistakes in your geography come due: a volcano you neglected finally erupts, or bad luck strikes. With rewards come consequences, depending on how the story unfolds.
+
+**Decided: before a society exists, the same three dials read for the era.** The scoreboard is live from the barren rock. Population is how much of the planet can support life. Prosperity of the poorest is how livable the harshest regions are, so a planet that is lush in one belt and dead everywhere else scores low. Happiness is climate stability. The dials keep their names, with a line saying what each measures right now, and early milestones can earn rewards against them.
 
 ## Platform and core loop
 
@@ -187,12 +196,12 @@ The base game rolls credits when your species leaves the cradle and becomes mult
 
 ## Open questions
 
-- [ ] What does the player do during the slow early eons so the opening hooks them?
+- [x] What does the player do during the slow early eons so the opening hooks them?
 - [ ] What makes a society change over time: what is a people made of in the simulation?
 - [ ] Which systems get detectors to unlock, and in what order (earthquakes, climate, disease)?
 - [ ] How do rewards and consequences get triggered, and how are they balanced?
 - [ ] Is there ever more than one dominant species competing on the same planet?
-- [ ] How do the scoreboard metrics apply before a society exists?
+- [x] How do the scoreboard metrics apply before a society exists?
 - [ ] How subtle should the earliest warning signs be before any tools are unlocked?
 
 First life (write-up and numbers in [FIRST-LIFE.md](sprints/02-planet-you-can-shape/FIRST-LIFE.md)):
