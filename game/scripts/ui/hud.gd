@@ -46,7 +46,7 @@ var _clock: Label
 var _speed_label: Label
 var _pause_button: Button
 var _overlay_buttons: Array[Button] = []
-var _view_buttons := {}   # setting key -> Button: show or hide the sun, the moon, the clouds
+var _view_buttons := {}   # setting key -> CheckBox: show or hide the sun, the moon, the clouds
 var _brush_buttons: Array[Button] = []
 var _brush_size: HSlider
 var _brush_size_label: Label
@@ -658,9 +658,14 @@ func _build_overlay_bar() -> void:
 			["show_moon", "Moon", "Shift+M: show or hide the moon (its tides stay)"],
 			["show_clouds", "Clouds", "Shift+C: show or hide the clouds (ash, haze and steam stay)"]]:
 		var key: String = item[0]
-		var b := _button(row, item[1], func(): main.toggle_view(key), true)
+		# Check boxes, not tabs: they show or hide, they don't pick a layer.
+		var b := CheckBox.new()
+		b.text = item[1]
+		b.focus_mode = Control.FOCUS_NONE
 		b.tooltip_text = item[2]
 		b.set_pressed_no_signal(Game.settings[key])
+		b.toggled.connect(func(_on): main.toggle_view(key))
+		row.add_child(b)
 		_view_buttons[key] = b
 	col.add_child(row)
 	_legend = VBoxContainer.new()

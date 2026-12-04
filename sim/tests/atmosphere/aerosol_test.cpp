@@ -33,7 +33,7 @@ AerosolSource eruption(double lat, double lon) {
     AerosolSource s;
     s.center = at_lat_lon(lat, lon);
     s.radius_km = 260.0;
-    s.ash_depth = 6.0;
+    s.ash_depth = 10.0;
     s.haze_depth = 0.45;
     return s;
 }
@@ -53,11 +53,11 @@ TEST_CASE("ash drifts downwind from an eruption and stays near its source") {
     // 1,000 km is about 12.7 degrees of longitude at 45 degrees north.
     const double downwind = w.ash_at(a, 45.0, 12.7), upwind = w.ash_at(a, 45.0, -12.7);
     CHECK(over > 1.0);
-    CHECK(over < 6.0);
+    CHECK(over < 10.0);
     CHECK(downwind > 0.25);
     CHECK(downwind > 5.0 * upwind);
     // Thousands of kilometres away it has fallen out.
-    CHECK(w.ash_at(a, 45.0, 60.0) < 0.05);
+    CHECK(w.ash_at(a, 45.0, 100.0) < 0.05);
     CHECK(w.ash_at(a, -45.0, 0.0) == 0.0);
 }
 
@@ -92,7 +92,7 @@ TEST_CASE("the air clears once the sources stop, at the real lifetimes when tick
     settle(a, w, {eruption(20.0, 0.0)});
     const double ash0 = w.ash_at(a, 20.0, 0.0), haze0 = a.mean_haze();
     REQUIRE(ash0 > 1.0);
-    // A day later the ash has thinned by about e^(-1/1.5); the haze, with a
+    // A day later the ash has thinned by about e^(-1/2.5); the haze, with a
     // year's lifetime, has hardly changed.
     a.step(w.grid, kRadiusKm, w.u, w.v, {}, kOneDay);
     const double ash1 = w.ash_at(a, 20.0, 0.0);

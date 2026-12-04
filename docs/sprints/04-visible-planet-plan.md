@@ -23,15 +23,15 @@ Each phase ends with the native tests and the smoke test passing, a commit and a
 
 | Phase | What | Status |
 | --- | --- | --- |
-| 0 | Baseline build, tests and "before" captures of the sprint's test (one volcanic age, nothing but the planet on screen) | Planned |
-| 1 | The simulation of what shows: volcanic ages with places, ash and haze carried on the winds, steam from sea temperature, comet strikes, the sky's optics, the illustrative pace, save version 5 | Planned |
-| 2 | Events you can see: plumes, lava glow, ash veils, haze, steam, the comet's streak and strike | Planned |
-| 3 | A sky that sets the mood: the rim, the light on the surface and the sun's look follow the air | Planned |
-| 4 | Clouds beyond the equator: storm tracks, low decks over cold seas, clear deserts | Planned |
-| 5 | Connie's small notes: the Ocean currents layer and mini map, toggles for the sun, the moon and the clouds | Planned |
-| 6 | Connie's brush mode | Planned |
-| 7 | Frame rate with a volcanic age running, an independent visual review of the captures, and fixes | Planned |
-| 8 | Docs, adversarial review of the diff, report, pull request | Planned |
+| 0 | Baseline build, tests and "before" captures of the sprint's test (one volcanic age, nothing but the planet on screen) | Done |
+| 1 | The simulation of what shows: volcanic ages with places, ash and haze carried on the winds, steam from sea temperature, comet strikes, the sky's optics, the illustrative pace, save version 5 | Done |
+| 2 | Events you can see: plumes, lava glow, ash veils, haze, steam, the comet's streak and strike | Done |
+| 3 | A sky that sets the mood: the rim, the light on the surface and the sun's look follow the air | Done |
+| 4 | Clouds beyond the equator: storm tracks, low decks over cold seas, clear deserts | Done |
+| 5 | Connie's small notes: the Ocean currents layer and mini map, toggles for the sun, the moon and the clouds | Done |
+| 6 | Connie's brush mode | Done |
+| 7 | Frame rate with a volcanic age running, an independent visual review of the captures, and fixes | Done |
+| 8 | Docs, adversarial review of the diff, report, pull request | Done |
 
 ## Key technical choices
 

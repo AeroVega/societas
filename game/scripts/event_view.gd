@@ -11,10 +11,10 @@ const PUFFS := 7               # puffs up each column
 const SEGMENTS := 16
 # Column heights in globe radii. Facts: Laki's eruption columns reached about
 # 13 km, which the globe's 30x relief exaggeration draws at 0.06 radii; the
-# columns are drawn 1.6 times that again so they read at planet scale (a
-# logged distortion). A strike's dust rises a little higher.
-const ERUPTION_HEIGHT := 0.1
-const STRIKE_HEIGHT := 0.12
+# columns are drawn at 0.08 so they read at planet scale (a logged
+# distortion). A strike's dust rises a little higher.
+const ERUPTION_HEIGHT := 0.08
+const STRIKE_HEIGHT := 0.09
 const LEAN_PER_MS := 0.0035   # globe radii of lean at the top per m/s of wind
 const GROW_S := 1.6            # a new column rises over this long
 const COMET_ARRIVE_S := 1.3
@@ -28,7 +28,7 @@ var _column_mat: ShaderMaterial
 var _streak: MeshInstance3D
 var _streak_mat: ShaderMaterial
 var _flash: MeshInstance3D
-var _flash_mat: StandardMaterial3D
+var _flash_mat: ShaderMaterial
 var _ejecta: MultiMeshInstance3D
 var _first_seen := {}       # event key -> msec the view first showed it (for the rise)
 var _growing := false       # a column is still rising
@@ -58,6 +58,7 @@ func setup(main_node: Node) -> void:
 	_columns.name = "Columns"
 	_columns.multimesh = mm
 	_columns.material_override = _column_mat
+	_column_mat.render_priority = 1  # over the air shell and the rim: columns punch through the weather
 	_columns.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_columns.custom_aabb = AABB(Vector3(-1.4, -1.4, -1.4), Vector3(2.8, 2.8, 2.8))
 	add_child(_columns)
@@ -73,19 +74,33 @@ func setup(main_node: Node) -> void:
 	_streak.visible = false
 	add_child(_streak)
 
-	_flash_mat = StandardMaterial3D.new()
-	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	var sphere := SphereMesh.new()
-	sphere.radius = 1.0
-	sphere.height = 2.0
-	sphere.radial_segments = 24
-	sphere.rings = 12
+	# The flash: a soft glow that always faces the camera, the brightest
+	# thing on screen for a moment.
+	_flash_mat = ShaderMaterial.new()
+	_flash_mat.shader = Shader.new()
+	_flash_mat.shader.code = """shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+uniform float alpha = 1.0;
+uniform vec3 colour : source_color = vec3(1.0, 0.86, 0.66);
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	MODELVIEW_MATRIX[0] *= length(MODEL_MATRIX[0].xyz);
+	MODELVIEW_MATRIX[1] *= length(MODEL_MATRIX[1].xyz);
+}
+void fragment() {
+	float r = length(UV - 0.5) * 2.0;
+	float glow = exp(-r * r * 9.0) * 2.2 + exp(-r * 5.0) * 0.6;
+	ALBEDO = mix(colour, vec3(1.0), exp(-r * r * 30.0)) * glow * alpha * (1.0 - smoothstep(0.8, 1.0, r));
+}
+"""
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
 	_flash = MeshInstance3D.new()
 	_flash.name = "StrikeFlash"
-	_flash.mesh = sphere
+	_flash.mesh = quad
 	_flash.material_override = _flash_mat
+	_flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_flash.custom_aabb = AABB(Vector3(-2, -2, -2), Vector3(4, 4, 4))
 	_flash.visible = false
 	add_child(_flash)
 
@@ -189,7 +204,8 @@ func _place_columns() -> void:
 			var lean := (east * wind.x + north * wind.y) * LEAN_PER_MS
 			var height: float = (STRIKE_HEIGHT if item["strike"] else ERUPTION_HEIGHT) * (1.0 if v == 0 else 0.7 + 0.1 * v)
 			var basis := Basis(lean * grow, dir * height * grow, east)
-			var tint := Color(0.66, 0.63, 0.60) if item["strike"] else Color(0.34, 0.29, 0.25)
+			# Linear colours: ash a dark warm grey-brown, a strike's dust and steam paler.
+			var tint := Color(0.36, 0.34, 0.32) if item["strike"] else Color(0.15, 0.12, 0.10)
 			var seed := float(v) * 3.1 + float(hash(key) % 97) * 0.37
 			for k in PUFFS:
 				mm.set_instance_transform(n, Transform3D(basis, base))
@@ -247,6 +263,8 @@ func launch_comet(target: Vector3, on_strike: Callable) -> void:
 
 
 func advance(delta: float, flow_time: float, sun: Vector3, day_night: float, reduced: bool) -> void:
+	# Columns belong to True colour, like the air shell; data views show the ground.
+	_columns.visible = main.globe.overlay == 0
 	_column_mat.set_shader_parameter("flow_time", flow_time)
 	_column_mat.set_shader_parameter("sun_dir", sun)
 	_column_mat.set_shader_parameter("day_night", day_night)
@@ -280,10 +298,10 @@ func _animate_comet(t: float) -> void:
 	if st >= 0.0 and st < STRIKE_S:
 		var k := st / STRIKE_S
 		# The flash, the shock racing out over the surface, and glowing ejecta.
-		_flash.visible = st < 0.7
-		_flash.position = target * 1.01
-		_flash.scale = Vector3.ONE * (0.012 + 0.06 * (1.0 - pow(1.0 - minf(st / 0.35, 1.0), 3.0)))
-		_flash_mat.albedo_color = Color(1.0, 0.86, 0.66, clampf(1.0 - st / 0.7, 0.0, 1.0))
+		_flash.visible = st < 0.8
+		_flash.position = target * 1.02
+		_flash.scale = Vector3.ONE * (0.03 + 0.12 * (1.0 - pow(1.0 - minf(st / 0.3, 1.0), 3.0)))
+		_flash_mat.set_shader_parameter("alpha", clampf(1.0 - st / 0.8, 0.0, 1.0))
 		main.globe.set_shock(target, 0.01 + 0.16 * (1.0 - pow(1.0 - k, 2.0)), clampf(1.0 - k, 0.0, 1.0) * 0.9)
 		_ejecta.visible = true
 		var mm := _ejecta.multimesh

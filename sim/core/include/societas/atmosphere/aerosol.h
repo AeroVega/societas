@@ -16,7 +16,7 @@ namespace societas {
 //   ash travels beyond 600 to 700 km, and the distal cloud is carried over
 //   thousands of kilometres by the wind (Eyjafjallajokull 2010). The model
 //   gives ash a lifetime of kAshLifetimeDays, so at the trade winds' 7 m/s
-//   a plume fades by e every 900 km downwind.
+//   a plume fades by e every 1,500 km downwind, a visible tongue.
 // - **Sulfate haze** from the sulfur dioxide spreads around its latitude
 //   band within weeks and decays with an e-folding time of about a year
 //   (Pinatubo; some estimates are nearer two). A tropical source veils both
@@ -30,7 +30,7 @@ namespace societas {
 // pulses cools the planet by under a watt per square metre, small beside
 // its carbon dioxide (see the technical design's decision log).
 namespace aerosol {
-constexpr double kAshLifetimeDays = 1.5;
+constexpr double kAshLifetimeDays = 2.5;
 constexpr double kAshMixPerDay = 0.12;        // eddies widen the plume
 constexpr double kHazeLifetimeYears = 1.0;
 constexpr double kHazeBandWidthDeg = 22.0;    // e-folding half-width of a source's band

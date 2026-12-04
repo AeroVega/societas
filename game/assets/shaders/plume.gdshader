@@ -16,7 +16,7 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabl
 #include "res://assets/shaders/globe_common.gdshaderinc"
 
 uniform float drift = 1.0;   // 0 holds the billows still (reduced motion)
-uniform float width = 0.026; // a puff's radius at the vent (globe radii)
+uniform float width = 0.016; // a puff's radius at the vent (globe radii)
 
 varying vec2 v_uv;
 varying vec3 v_up_view;
@@ -56,15 +56,15 @@ void fragment() {
 	// Cauliflower lobes: a disc with a crisp, billowing edge.
 	float lobes = fbm(vec3(q * 2.4, v_custom.y * 3.1 - rise * 1.4), 3);
 	float shape = (1.0 - r * r) * 0.95 + (lobes - 0.5) * 1.1;
-	float density = smoothstep(0.12, 0.32, shape) * v_custom.x;
+	float density = smoothstep(0.04, 0.42, shape) * v_custom.x;
 	// Light it as a ball of smoke: a normal from the disc and its lobes, lit
 	// by the sun, so sunlit tops are bright and the far side dark.
 	vec3 nrm = normalize(vec3(q + 0.6 * vec2(lobes - 0.5, n - 0.5), sqrt(max(1.0 - r * r, 0.0)) + 0.15));
-	float shade = clamp(dot(nrm, v_sun_view) * 0.75 + 0.3, 0.1, 1.0);
-	// Ash is dark: grey-brown, darker in the core of the column.
-	vec3 col = v_tint * mix(0.55, 1.05, n) * mix(0.75, 1.0, r) * mix(0.08, 1.0, v_day) * mix(1.0, shade, v_day);
+	float shade = clamp(dot(nrm, v_sun_view) * 0.95 + 0.25, 0.12, 1.15);
+	// Ash is dark and warm, lit on its sun-facing flank.
+	vec3 col = v_tint * mix(0.65, 1.1, n) * mix(0.08, 1.0, v_day) * mix(1.0, shade, v_day);
 	// Gas and steam pale the very top of the column.
-	col = mix(col, vec3(0.78, 0.76, 0.72) * mix(0.08, 1.0, v_day) * shade, smoothstep(0.75, 1.0, t) * 0.35);
+	col = mix(col, vec3(0.42, 0.40, 0.37) * mix(0.08, 1.0, v_day) * shade, smoothstep(0.75, 1.0, t) * 0.35);
 	// The vent glows under the column's foot: lava fountains, brightest at
 	// night, and their light reddens the lower column.
 	float glow = (1.0 - smoothstep(0.0, 0.25, t)) * (1.0 - r) * v_custom.w;

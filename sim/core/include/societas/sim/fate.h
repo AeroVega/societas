@@ -123,10 +123,10 @@ constexpr double kProvinceHeightM = 900.0;
 // one continuous eruption so it shows at every speed (a logged distortion),
 // with the haze of a large pulse.
 namespace sky {
-constexpr double kEruptionAshDepth = 6.0;    // optical depth of the ash over an erupting province in calm air (about 2 in the trades)
+constexpr double kEruptionAshDepth = 10.0;   // optical depth of the ash over an erupting province in calm air (about 2 in the trades)
 constexpr double kEruptionAshRadiusKm = 260.0;
-constexpr double kEruptionHazeDepth = 0.45;  // sulfate haze at its band's centre, per erupting province
-constexpr double kStrikeAshDepth = 5.0;      // dust and steam thrown up by a comet strike
+constexpr double kEruptionHazeDepth = 0.6;   // sulfate haze at its band's centre, per erupting province
+constexpr double kStrikeAshDepth = 8.0;      // dust and steam thrown up by a comet strike
 constexpr double kStrikeAshRadiusKm = 180.0;
 constexpr double kStrikeHazeDepth = 0.2;
 // The real fade once an event ends: the haze's lifetime, about a year.

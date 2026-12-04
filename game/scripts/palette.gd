@@ -63,7 +63,7 @@ const CURRENTS := {
 	"warm": Color(0.93, 0.42, 0.20),
 	"cold": Color(0.22, 0.52, 0.92),
 	"calm": Color(0.11, 0.16, 0.24),
-	"land": Color(0.24, 0.23, 0.22),
+	"land": Color(0.40, 0.39, 0.37),
 }
 
 

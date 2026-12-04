@@ -16,5 +16,7 @@ void fragment() {
 	vec3 nw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	float lit = mix(1.0, smoothstep(-0.35, 0.35, dot(nw, sun_dir)), day_night);
 	float f = pow(1.0 - facing, mix(6.0, 2.4, thickness));
-	ALBEDO = tint * f * strength * (0.15 + 0.85 * lit);
+	// Fade to nothing at the shell's outer edge, so the rim is a glow, not a glass.
+	float outer = smoothstep(0.0, 0.18, facing);
+	ALBEDO = tint * f * outer * strength * (0.15 + 0.85 * lit);
 }

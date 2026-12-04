@@ -25,7 +25,7 @@ vec3 ripple_colour(vec3 col, float rain_now, float rain_before) {
 	float r = (rain_now + 40.0) / (rain_before + 40.0);
 	float wet = smoothstep(1.15, 1.6, r);
 	float dry = smoothstep(0.87, 0.62, r);
-	col = mix(col, vec3(0.25, 0.85, 0.80), wet * ripple * 0.65);
+	col = mix(col, vec3(0.28, 0.70, 0.98), wet * ripple * 0.65);  // a clear blue: never read as green, even under haze
 	return mix(col, vec3(0.98, 0.66, 0.25), dry * ripple * 0.65);
 }
 uniform float ocean_level = 0.0;
@@ -235,8 +235,8 @@ vec3 land_colour(float elev, float annual_rain, float ice) {
 // (the climate's own gyre heat: warm red-orange, cold blue), with streaks
 // drifting along the flow so its direction shows; land and ice dimmed.
 vec3 currents_colour(float land, float ice, vec3 up, vec2 current, float heat) {
-	float warmth = clamp(heat / 22.0, -1.0, 1.0);
-	vec3 sea = mix(current_calm.rgb, warmth > 0.0 ? current_warm.rgb : current_cold.rgb, sqrt(abs(warmth)));
+	float warmth = clamp(heat / 34.0, -1.0, 1.0);
+	vec3 sea = mix(current_calm.rgb, warmth > 0.0 ? current_warm.rgb : current_cold.rgb, 0.85 * abs(warmth));
 	float speed = length(current);
 	if (speed > 0.004) {
 		vec3 east = east_at(up);
@@ -244,13 +244,13 @@ vec3 currents_colour(float land, float ice, vec3 up, vec2 current, float heat) {
 		vec3 dir = normalize(east * current.x + north * current.y);
 		vec2 ph = flow_phases(10.0);
 		float w = abs(1.0 - 2.0 * ph.x);
-		vec3 p = up * 55.0;
-		p -= dir * dot(p, dir) * 0.85;
+		vec3 p = up * 60.0;
+		p -= dir * dot(p, dir) * 0.94;  // long streaks along the flow
 		float shift = 0.35 + 0.9 * clamp(speed, 0.0, 1.0);
 		float a = value_noise(p - dir * shift * ph.x * 10.0 * current_shimmer);
 		float b = value_noise(p - dir * shift * ph.y * 10.0 * current_shimmer + vec3(5.2, 1.3, 7.7));
-		float streak = smoothstep(0.6, 0.93, mix(a, b, w));
-		sea = mix(sea, vec3(0.92, 0.96, 1.0), streak * 0.55 * smoothstep(0.01, 0.35, speed));
+		float streak = smoothstep(0.62, 0.9, mix(a, b, w));
+		sea = mix(sea, vec3(0.92, 0.96, 1.0), streak * 0.6 * smoothstep(0.01, 0.3, speed));
 	}
 	sea = mix(sea, vec3(0.62, 0.66, 0.70), clamp(ice, 0.0, 1.0) * 0.8);
 	return mix(sea, current_land.rgb, land);
@@ -309,16 +309,18 @@ vec3 cell_color(int id, vec3 up) {
 // Sunlight on the ground, relative to Earth's at noon, through the clear air
 // and the local ash and haze (red, green, blue). The sun's slant path makes
 // the light dimmer and redder toward the terminator; haze whitens and dims
-// it, ash darkens it (it absorbs). Half of the scattered light still reaches
-// the ground as skylight, over at most three air masses.
+// it, ash darkens it (it absorbs). Part of the scattered light still
+// reaches the ground as skylight (40% of the clear air's, 15% of the haze's,
+// which scatters mostly forward and up), over at most three air masses.
 const vec3 TAU_EARTH = vec3(0.131, 0.199, 0.354);
 const vec3 HAZE_SPECTRUM = vec3(0.86, 1.0, 1.17);
 vec3 sunlight(float sun_h, float ash, float haze) {
 	float m = min(1.0 / max(sun_h, 0.07), 14.0);
-	vec3 scatter = tau_air + haze * HAZE_SPECTRUM + 0.35 * ash;
+	float m3 = min(m, 3.0);
+	vec3 aerosol = haze * HAZE_SPECTRUM + 0.35 * ash;
 	float absorb = 0.65 * ash;
-	vec3 direct = exp(-(scatter + absorb) * m);
-	vec3 sky = 0.4 * (1.0 - exp(-scatter * min(m, 3.0))) * exp(-absorb * min(m, 3.0));
+	vec3 direct = exp(-(tau_air + aerosol + absorb) * m);
+	vec3 sky = (0.4 * (1.0 - exp(-tau_air * m3)) + 0.15 * (1.0 - exp(-aerosol * m3))) * exp(-absorb * m3);
 	vec3 earth = exp(-TAU_EARTH) + 0.4 * (1.0 - exp(-TAU_EARTH));
 	return (direct + sky) / earth;
 }
@@ -337,10 +339,14 @@ vec4 lava_at(vec3 up) {
 		// middle, with lava pooled around the vents near the centre.
 		vec3 p = up * 55.0 + lava_sites[i].xyz * 31.0;
 		float n = value_noise(p) * 0.7 + value_noise(p * 2.3) * 0.3;
-		float fissure = 1.0 - smoothstep(0.0, 0.025, abs(n - 0.5));
+		float d = abs(n - 0.5);
+		float fissure = (1.0 - smoothstep(0.0, 0.045, d)) + 1.2 * (1.0 - smoothstep(0.0, 0.012, d));
 		float pool = smoothstep(0.62, 0.8, value_noise(p * 1.6 + vec3(4.0))) * (1.0 - smoothstep(0.0, lava_radius * 0.6, ang));
 		float flicker = 0.7 + 0.3 * value_noise(up * 140.0 + vec3(flow_time * 1.3));
-		out_l.rgb += vec3(1.0, 0.38, 0.09) * max(fissure, pool) * reach * strength * flicker * 1.6;
+		float hot = max(fissure, pool * 1.4);
+		// Red at the edges, yellow-white where it is hottest.
+		vec3 glow = mix(vec3(0.95, 0.22, 0.04), vec3(1.0, 0.82, 0.45), clamp(hot - 0.9, 0.0, 1.0));
+		out_l.rgb += glow * hot * reach * strength * flicker * 1.8;
 		out_l.w = max(out_l.w, reach * strength * 0.7);
 	}
 	return out_l;
@@ -374,9 +380,12 @@ vec3 lit(vec3 col, vec3 nw, vec3 up, vec2 air) {
 		col = mix(col, cursor_color, ring * 0.85);
 	}
 	if (shock_radius > 0.0) {
+		// A thin bright leading edge with a soft glow trailing inside it.
 		float ang = acos(clamp(dot(up, shock_dir), -1.0, 1.0));
-		float ring = 1.0 - smoothstep(0.0, 0.006 + shock_radius * 0.12, abs(ang - shock_radius));
-		col = mix(col, vec3(1.0, 0.93, 0.82), ring * shock_alpha);
+		float ahead = ang - shock_radius;
+		float edge = 1.0 - smoothstep(0.0, 0.004 + shock_radius * 0.04, abs(ahead));
+		float trail = ahead < 0.0 ? exp(ahead / (0.25 * shock_radius + 1e-4)) * 0.45 : 0.0;
+		col = mix(col, vec3(1.0, 0.92, 0.78), clamp(max(edge, trail), 0.0, 1.0) * shock_alpha);
 	}
 	if (probe_on > 0.0) {
 		float ang = acos(clamp(dot(up, probe_dir), -1.0, 1.0));

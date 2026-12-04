@@ -248,6 +248,7 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
         return false;
     }
     aerosols_.clear();  // a new planet starts with clear air
+    aerosol_dt_ = 0.0;
     PlanetParams params = config.use_presets ? params_for(config.presets) : config.params.clamped();
     const int level = config.grid_level >= 0 ? std::min(config.grid_level, HexGrid::kMaxLevel)
                                              : grid_level_for_radius(params.radius_km);
@@ -822,6 +823,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     fate_ = fate;
     if (fate_.ice_reference_m < 0.0) fate_.ice_reference_m = ice_locked_m();
     aerosols_.clear();  // pictures of the air regrow from the fate within a second
+    aerosol_dt_ = 0.0;
     update_life(0.0);
     read_fate();
     return true;

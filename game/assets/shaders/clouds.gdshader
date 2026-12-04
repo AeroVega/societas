@@ -78,7 +78,7 @@ void fragment() {
 		// overcast with breaks.)
 		float cover = clamp(v_cloud, 0.0, 1.0);
 		float edge = 0.76 - cover * 0.4;
-		float density = smoothstep(edge - 0.04, edge + 0.14, n);
+		float density = smoothstep(edge - 0.1, edge + 0.2, n + 0.06 * (value_noise(pa * 90.0) - 0.5));
 		// Thicker cloud is a little greyer underneath.
 		vec3 c = vec3(0.97, 0.98, 1.0) * mix(1.0, 0.82, smoothstep(0.6, 1.0, density) * cover) * lit_c;
 		acc = over(acc, c, density * 0.88 * cloud_amount * mix(0.55, 1.0, limb));
@@ -94,7 +94,7 @@ void fragment() {
 		float thick = 1.0 - exp(-ash * 1.4);
 		float edge = 0.78 - 0.5 * thick;
 		float a = smoothstep(edge - 0.05, edge + 0.12, na + 0.08 * fine) * (0.55 + 0.42 * thick);
-		vec3 c = mix(vec3(0.17, 0.14, 0.12), vec3(0.50, 0.43, 0.37), smoothstep(0.35, 0.8, na + 0.2 * fine)) * lit_c;
+		vec3 c = mix(vec3(0.08, 0.065, 0.055), vec3(0.24, 0.20, 0.16), smoothstep(0.35, 0.8, na + 0.2 * fine)) * lit_c;
 		// Over an erupting province the lava lights the ash from below,
 		// plainest by night.
 		if (lava_count > 0) {
@@ -108,9 +108,11 @@ void fragment() {
 	float haze = v_air.y;
 	if (haze > 0.002) {
 		float nh = mix(value_noise(pa * 9.0), value_noise(pb * 9.0), w);
-		float path = 1.0 + 2.5 * (1.0 - limb) * (1.0 - limb);
-		float a = (1.0 - exp(-haze * path * 0.6)) * (0.85 + 0.15 * nh) * 0.42;
-		acc = over(acc, vec3(0.97, 0.93, 0.84) * lit_c, a);
+		float edge_on = (1.0 - limb) * (1.0 - limb);
+		float path = 0.35 + 3.5 * edge_on;
+		float a = (1.0 - exp(-haze * path * 0.6)) * (0.85 + 0.15 * nh) * 0.5;
+		// A dull sulfur haze: it dims more than it whitens.
+		acc = over(acc, vec3(0.46, 0.43, 0.35) * lit_c, a);
 	}
 	float alpha = clamp(acc.a, 0.0, 1.0) * opacity;
 	ALBEDO = acc.a > 1e-4 ? acc.rgb / acc.a : vec3(0.0);
