@@ -303,7 +303,7 @@ func _build_left_panel() -> void:
 	# Sculpt
 	_heading(box, "Sculpt")
 	var brush_row := HBoxContainer.new()
-	for item in [["Raise (R)", 0], ["Lower (L)", 1], ["Smooth (M)", 2], ["Drag (D)", 3]]:
+	for item in [["Sculpt (R)", 0], ["Smooth (M)", 1], ["Roughen (T)", 2], ["Drag (D)", 3]]:
 		var kind: int = item[1]
 		var b := _button(brush_row, item[0], func(): main.set_brush(kind if main.brush_kind != kind else -1), true)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -319,7 +319,7 @@ func _build_left_panel() -> void:
 	_undo_button = _button(undo_row, "Undo (Ctrl+Z)", func(): main.undo())
 	_redo_button = _button(undo_row, "Redo (Ctrl+Y)", func(): main.redo())
 	box.add_child(undo_row)
-	_note(box, "Drag on the globe to sculpt; right-drag spins the globe while a brush is active. Gravity caps how high and deep the land can go.")
+	_note(box, "Left-drag applies the brush, right-drag its opposite: Sculpt raises and lowers, Smooth and Roughen trade places. Drag moves the land; right-drag then spins the globe. Middle-drag moves the camera, Shift-scroll sizes the brush, Ctrl-scroll sets its strength. Gravity caps how high and deep the land can go.")
 	_relief_note = _note(box, "")
 
 	var menu_row := HBoxContainer.new()
@@ -693,16 +693,18 @@ func _build_help() -> void:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
 	for pair in [
-		["Left-drag", "Spin the globe (sculpt when a brush is on)"],
-		["Right-drag", "Spin the globe"],
+		["Left-drag", "Spin the globe; with a brush on, apply it (Sculpt raises)"],
+		["Right-drag", "Spin the globe; with a brush on, its opposite (Sculpt lowers, Smooth roughens)"],
+		["Middle-drag", "Spin the globe, brush or not"],
 		["Mouse wheel", "Zoom"],
+		["Shift / Ctrl + wheel", "With a brush on: brush size / brush strength"],
 		["Click", "Inspect a cell: values and why"],
 		["1 – 8", "True colour, temperature, rainfall, biomes, winds, ice, cradles of life, ocean currents"],
 		["Shift+S / M / C", "Show or hide the sun, the moon or the clouds"],
 		["F3", "Developer mode: raw cells, full ranges, debug readouts"],
 		["Space", "Pause or resume time"],
 		["+ / −  (or . / ,)", "Faster or slower time"],
-		["R / L / M / D", "Raise, lower, smooth or drag brush (drag moves continents; again to turn off)"],
+		["R / M / T / D", "Sculpt, smooth, roughen or drag brush (drag moves continents; again to turn off)"],
 		["[ / ]", "Smaller or larger brush"],
 		["Esc", "Brush or act off, clear the inspector"],
 		["C / V / O", "Pick an act: an icy comet, a volcanic age or the moon-forming impact, then click the globe"],
@@ -816,19 +818,19 @@ func _format_hours(h: float) -> String:
 
 
 func _strength_text(v: float) -> String:
-	if main.brush_kind == 3:
+	if main.brush_kind == main.DRAG:
 		return "moves with the pointer"
-	if main.brush_kind == 2:
+	if main.brush_kind == main.SMOOTH:
 		return "%.0f%%" % (v * 100.0)
-	return "%.0f m per stroke" % (v * 1000.0 * main.era_scale())
+	if main.brush_kind == main.ROUGHEN:
+		return "%.0f m of relief per stroke" % (v * main.ROUGHEN_M * main.era_scale())
+	if main.brush_kind < 0:
+		return "pick a brush"
+	return "%.0f m per stroke" % (v * main.SCULPT_M * main.era_scale())
 
 
 func _set_strength(v: float) -> void:
-	if main.brush_kind == 2:
-		main.brush_strength[2] = v
-	else:
-		main.brush_strength[0] = v * 1000.0
-		main.brush_strength[1] = v * 1000.0
+	main.set_brush_strength(v)
 
 
 # Tools sized for the era: at geological speeds the brush reaches twice as
@@ -1305,8 +1307,9 @@ func on_brush_changed() -> void:
 		_brush_buttons[i].set_pressed_no_signal(main.brush_kind == i)
 	_brush_size.set_value_no_signal(main.brush_radius_km)
 	_value_labels["brush_size"].text = "%.0f km" % main.brush_radius_km
-	var v: float = main.brush_strength[2] if main.brush_kind == 2 else main.brush_strength[0] / 1000.0
+	var v: float = main.brush_strength[main.brush_kind] if main.brush_kind >= 0 else 0.0
 	_brush_strength.set_value_no_signal(v)
+	_brush_strength.editable = main.brush_kind >= 0 and main.brush_kind != main.DRAG
 	_value_labels["brush_strength"].text = _strength_text(v)
 
 

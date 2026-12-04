@@ -19,7 +19,15 @@ var _autosave: Timer
 var _saves_seen := 0
 var _dev_sent = null  # the developer-mode value last sent to the core, until a snapshot shows it
 
-var brush_kind := -1  # -1 none, 0 raise, 1 lower, 2 smooth
+# Connie's brush mode (sprint 4): left click applies the brush, right click
+# its opposite (raise and lower, smooth and roughen), middle-drag moves the
+# camera, Shift-scroll sizes the brush and Ctrl-scroll sets its strength.
+enum { SCULPT = 0, SMOOTH = 1, ROUGHEN = 2, DRAG = 3 }
+const CORE_RAISE := 0
+const CORE_LOWER := 1
+const CORE_SMOOTH := 2
+const CORE_ROUGHEN := 4
+var brush_kind := -1  # -1 none, else SCULPT, SMOOTH, ROUGHEN or DRAG
 var act_kind := 0     # 0 none, 1 icy comet, 2 volcanic age: armed, waiting for a click on the globe
 const ACT_RADIUS_KM := {1: 140.0, 2: 700.0, 3: 1200.0}
 var moon_mass := 0.0123      # the moon the player is designing (planet masses)
@@ -33,7 +41,9 @@ var _fate_seen := -1  # the fate stage last seen for this planet; -1 until its f
 var _safe_ms := -100000  # when the last safe point was saved before a big change
 var _safe_ours := false  # the safe point on disk was saved from this planet (not one played before)
 var brush_radius_km := 400.0
-var brush_strength := {0: 250.0, 1: 250.0, 2: 0.5, 3: 0.0}
+var brush_strength := {SCULPT: 0.25, SMOOTH: 0.5, ROUGHEN: 0.35, DRAG: 0.0}  # 0 to 1 per brush
+const SCULPT_M := 1000.0   # metres per stroke at full strength
+const ROUGHEN_M := 700.0   # metres of relief per stroke at full strength
 var _drag_last := Vector3.ZERO  # the drag brush's last place on the globe
 const DRAG_MAX_KM := 2500.0     # the drag brush's largest reach: each stroke resamples every cell under it
 var selected_cell := -1
@@ -41,7 +51,9 @@ var selected_cell := -1
 var _version := -1
 var _left_down := false
 var _stroke_open := false
+var _stroke_opposite := false  # the stroke in progress is the right button's: the brush's opposite
 var _right_down := false
+var _middle_down := false
 var _drag_moved := 0.0
 var _last_brush_ms := 0
 var _sun_base := Vector3.RIGHT
@@ -547,7 +559,7 @@ func _update_sun() -> void:
 
 
 func _update_cursor() -> void:
-	var ring_km := (minf(brush_radius_km, DRAG_MAX_KM) if brush_kind == 3 else brush_radius_km) if brush_kind >= 0 else float(ACT_RADIUS_KM.get(act_kind, 0.0))
+	var ring_km := (minf(brush_radius_km, DRAG_MAX_KM) if brush_kind == DRAG else brush_radius_km) if brush_kind >= 0 else float(ACT_RADIUS_KM.get(act_kind, 0.0))
 	if ring_km <= 0.0 or not state.get("has_planet", false):
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		return
@@ -559,7 +571,7 @@ func _update_cursor() -> void:
 	var width := 0.0025 * clampf(rig.distance - 1.0, 0.3, 3.0)
 	globe.set_cursor(dir, ring_km / radius_km, width)
 	# The ring turns amber while a stroke presses against gravity's limit.
-	globe.set_cursor_limited(_left_down and state.get("stroke_limited", false))
+	globe.set_cursor_limited(_stroke_open and state.get("stroke_limited", false))
 
 
 # --- Input -------------------------------------------------------------------------
@@ -573,10 +585,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			rig.zoom(1.0)
-		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			rig.zoom(-1.0)
+		if mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
+			if mb.pressed:
+				_wheel(mb)
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			_left_down = mb.pressed
 			if mb.pressed and act_kind > 0:
@@ -586,28 +597,39 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				_drag_moved = 0.0
 				if brush_kind >= 0:
-					# One drag, mouse down to mouse up, is one undo step.
-					sim.begin_stroke()
-					_stroke_open = true
-					_apply_brush(mb.position, true)
+					_begin_brush(mb.position, false)
 				else:
 					rig.dragging = true
 			else:
-				_end_stroke()
-				rig.dragging = false
-				rig.end_drag()
+				if not _stroke_opposite:
+					_end_stroke()
+				_release_camera()
 				if brush_kind < 0 and _drag_moved < 4.0:
 					_select_at(mb.position)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			_right_down = mb.pressed
-			rig.dragging = mb.pressed
-			if not mb.pressed:
-				rig.end_drag()
+			# With a brush on, the right button applies its opposite; the
+			# drag brush has none, so it spins the globe as without a brush.
+			if mb.pressed and brush_kind >= 0 and brush_kind != DRAG and act_kind == 0:
+				_begin_brush(mb.position, true)
+			elif mb.pressed:
+				rig.dragging = true
+			else:
+				if _stroke_opposite:
+					_end_stroke()
+				_release_camera()
+		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
+			# Middle-drag always moves the camera.
+			_middle_down = mb.pressed
+			if mb.pressed:
+				rig.dragging = true
+			else:
+				_release_camera()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		if _left_down and brush_kind >= 0:
+		if _stroke_open:
 			_apply_brush(mm.position, false)
-		elif _left_down or _right_down:
+		elif _left_down or _right_down or _middle_down:
 			_drag_moved += mm.relative.length()
 			rig.drag(mm.relative)
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -618,6 +640,35 @@ func _end_stroke() -> void:
 	if _stroke_open:
 		sim.end_stroke()
 		_stroke_open = false
+	_stroke_opposite = false
+
+
+# One drag, button down to button up, is one undo step.
+func _begin_brush(screen_pos: Vector2, opposite: bool) -> void:
+	_end_stroke()
+	sim.begin_stroke()
+	_stroke_open = true
+	_stroke_opposite = opposite
+	_apply_brush(screen_pos, true)
+
+
+func _release_camera() -> void:
+	if not (_left_down and not _stroke_open) and not (_right_down and not _stroke_open) and not _middle_down:
+		rig.dragging = false
+		rig.end_drag()
+
+
+# The wheel zooms. With a brush on, Shift-scroll sizes the brush and
+# Ctrl-scroll sets its strength (some mice send Shift-scroll sideways).
+func _wheel(mb: InputEventMouseButton) -> void:
+	var up := mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_LEFT]
+	var sideways := mb.button_index in [MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
+	if brush_kind >= 0 and (mb.shift_pressed or sideways):
+		set_brush_radius(brush_radius_km * (1.12 if up else 1.0 / 1.12))
+	elif brush_kind >= 0 and mb.ctrl_pressed:
+		set_brush_strength(brush_strength[brush_kind] + (0.05 if up else -0.05))
+	elif not sideways:
+		rig.zoom(1.0 if up else -1.0)
 
 
 func undo() -> void:
@@ -659,13 +710,13 @@ func _handle_key(key: InputEventKey) -> void:
 		KEY_MINUS, KEY_KP_SUBTRACT, KEY_COMMA:
 			set_speed(maxi(state.get("speed_index", 3) - 1, 0))
 		KEY_R:
-			set_brush(0 if brush_kind != 0 else -1)
-		KEY_L:
-			set_brush(1 if brush_kind != 1 else -1)
+			set_brush(SCULPT if brush_kind != SCULPT else -1)
 		KEY_M:
-			set_brush(2 if brush_kind != 2 else -1)
+			set_brush(SMOOTH if brush_kind != SMOOTH else -1)
+		KEY_T:
+			set_brush(ROUGHEN if brush_kind != ROUGHEN else -1)
 		KEY_D:
-			set_brush(3 if brush_kind != 3 else -1)
+			set_brush(DRAG if brush_kind != DRAG else -1)
 		KEY_ESCAPE:
 			# Esc closes the brush and the inspector first, then opens the menu.
 			if act_kind > 0:
@@ -751,25 +802,47 @@ func set_brush_radius(km: float) -> void:
 		ui.on_brush_changed()
 
 
+func set_brush_strength(v: float) -> void:
+	if brush_kind < 0 or brush_kind == DRAG:
+		return
+	brush_strength[brush_kind] = clampf(v, 0.0, 1.0)
+	if ui:
+		ui.on_brush_changed()
+
+
+# The core brush and its strength for a stroke: the brush's own action, or
+# with the right button its opposite (raise and lower, smooth and roughen).
+func _core_stroke(opposite: bool) -> Array:
+	var s: float = brush_strength[brush_kind]
+	match brush_kind:
+		SCULPT:
+			return [CORE_LOWER if opposite else CORE_RAISE, s * SCULPT_M * era_scale()]
+		SMOOTH:
+			return [CORE_ROUGHEN, s * ROUGHEN_M * era_scale()] if opposite else [CORE_SMOOTH, s]
+		ROUGHEN:
+			return [CORE_SMOOTH, s] if opposite else [CORE_ROUGHEN, s * ROUGHEN_M * era_scale()]
+	return [CORE_RAISE, 0.0]
+
+
 func _apply_brush(screen_pos: Vector2, first: bool) -> void:
 	var now := Time.get_ticks_msec()
 	# Strokes at most 20 a second; the drag brush, which resamples every cell
 	# under it, at most 10.
-	if not first and now - _last_brush_ms < (100 if brush_kind == 3 else 50):
+	if not first and now - _last_brush_ms < (100 if brush_kind == DRAG else 50):
 		return
 	var dir := rig.pick(screen_pos)
 	if dir == Vector3.ZERO:
 		return
 	_last_brush_ms = now
-	if brush_kind == 3:
+	if brush_kind == DRAG:
 		# Drag: the land moves from where the pointer was to where it is.
 		if not first and _drag_last != Vector3.ZERO and _drag_last.distance_to(dir) > 1e-5:
 			sim.brush_drag(_drag_last, dir, minf(brush_radius_km, DRAG_MAX_KM))
 		_drag_last = dir
 		last_edit_ms = now
 		return
-	var strength: float = brush_strength[brush_kind] * (era_scale() if brush_kind < 2 else 1.0)
-	sim.brush(brush_kind, dir, brush_radius_km, strength)
+	var stroke := _core_stroke(_stroke_opposite)
+	sim.brush(stroke[0], dir, brush_radius_km, stroke[1])
 	last_edit_ms = now
 
 
