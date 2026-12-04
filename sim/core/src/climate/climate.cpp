@@ -1148,6 +1148,77 @@ struct FineValues {
 };
 }  // namespace
 
+// Clouds where real clouds sit (sprint 4). Facts: about 67% of Earth is
+// cloudy (72% of the ocean, 55% of the land; MODIS). The cloudiest places
+// are the equatorial rain belt (deep convection where air rises), the
+// mid-latitude storm tracks (cyclones grow where temperature falls steeply
+// with latitude under the westerlies; the Southern Ocean is among the
+// cloudiest places on Earth), and the low stratocumulus decks over seas
+// colder than the air above them, mostly the cold eastern-boundary seas
+// under subsiding air (low cloud grows by about 6% per kelvin of
+// lower-tropospheric stability; Klein and Hartmann 1993). The subtropical
+// deserts, under sinking dry air, are among the clearest. Each is a
+// chance of cloud; together they combine as independent chances.
+std::vector<float> Climate::cloud_cover() const {
+    const HexGrid &g = coarse();
+    const int n = g.cell_count();
+    // Zonal means in 5-degree bands: the air's temperature and the sea's.
+    constexpr int kBands = 36;
+    std::array<double, kBands> t_sum{}, t_w{}, s_sum{}, s_w{};
+    auto band_of = [&](int c) {
+        return std::clamp(static_cast<int>((g.latitude(c) * kRadToDeg + 90.0) / 5.0), 0, kBands - 1);
+    };
+    std::vector<float> t_air(n);
+    for (int c = 0; c < n; ++c) {
+        const double lf = land_frac_[c];
+        t_air[c] = static_cast<float>(lf * t_land_[c] + (1.0 - lf) * t_ocean_[c]);
+        const int b = band_of(c);
+        const double a = g.area(c);
+        t_sum[b] += a * t_air[c];
+        t_w[b] += a;
+        s_sum[b] += a * (1.0 - lf) * t_ocean_[c];
+        s_w[b] += a * (1.0 - lf);
+    }
+    std::array<double, kBands> t_band{}, s_band{}, grad{};
+    for (int b = 0; b < kBands; ++b) {
+        t_band[b] = t_w[b] > 0.0 ? t_sum[b] / t_w[b] : 0.0;
+        s_band[b] = s_w[b] > 0.0 ? s_sum[b] / s_w[b] : t_band[b];
+    }
+    // How steeply the air cools toward the pole (K per degree of latitude).
+    for (int b = 0; b < kBands; ++b) {
+        const int lo = std::max(0, b - 1), hi = std::min(kBands - 1, b + 1);
+        grad[b] = std::fabs(t_band[hi] - t_band[lo]) / (5.0 * (hi - lo));
+    }
+    std::vector<float> cloud(n);
+    for (int c = 0; c < n; ++c) {
+        const double lf = land_frac_[c];
+        const double humid = std::clamp(moisture_[c] / saturation_mm(t_air[c]), 0.0, 1.0);
+        const double rain = std::clamp(precip_[c] / 6.0, 0.0, 1.0);
+        const double rising = rising_[c];
+        const int b = band_of(c);
+        // Deep convection: rain where the air rises (the equatorial belt).
+        const double convective = 0.62 * std::sqrt(rain) * smoothstep(-0.1, 0.5, rising);
+        // Storms of the westerlies: a steep fall of temperature with latitude
+        // under westerly winds, fed by moist air.
+        const double westerly = smoothstep(0.0, 3.0, wind_u_[c]);
+        const double storms = 0.72 * smoothstep(0.3, 0.8, grad[b]) * westerly * (0.45 + 0.55 * humid) *
+                              (1.0 - 0.35 * lf);
+        // Low decks over seas colder than their latitude's, under sinking air.
+        const double cold_sea = s_band[b] - t_ocean_[c];
+        const double decks = 0.75 * (1.0 - lf) * (1.0 - ice_ocean_[c]) * smoothstep(0.1, 1.6, cold_sea) *
+                             smoothstep(0.0, 0.5, -rising) * smoothstep(-2.0, 8.0, t_ocean_[c]);
+        // Frontal and orographic rain elsewhere, and a haze of cloud in humid air.
+        const double rainy = 0.35 * std::sqrt(rain);
+        const double base = 0.1 + 0.25 * humid * humid;
+        double clear = (1.0 - base) * (1.0 - convective) * (1.0 - storms) * (1.0 - decks) * (1.0 - rainy);
+        double cover = 1.0 - clear;
+        // Sinking dry air over land clears the sky (the subtropical deserts).
+        cover *= 1.0 - 0.75 * lf * smoothstep(0.0, 0.6, -rising) * (1.0 - humid) * (1.0 - rain);
+        cloud[c] = static_cast<float>(std::clamp(cover, 0.0, 1.0));
+    }
+    return cloud;
+}
+
 void Climate::downscale(const std::vector<float> &elev, double ocean_level, FineClimate &out, int threads) const {
     const HexGrid &fg = fine();
     const int nf = fg.cell_count();
@@ -1166,18 +1237,7 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
     out.steam.resize(nf);
     out.current_heat.resize(nf);
     const double lapse = tuning_.lapse_rate_k_per_km * 1e-3;
-    // Cloud cover per coarse cell: raining air is cloudy, rising air builds
-    // cloud and sinking air clears it, and humid air holds a haze of cloud.
-    const int nc = coarse().cell_count();
-    std::vector<float> cloud(nc);
-    for (int c = 0; c < nc; ++c) {
-        const double lf = land_frac_[c];
-        const double t_air = lf * t_land_[c] + (1.0 - lf) * t_ocean_[c];
-        const double humid = std::clamp(moisture_[c] / saturation_mm(t_air), 0.0, 1.0);
-        const double rain = std::clamp(precip_[c] / 6.0, 0.0, 1.0);
-        cloud[c] = static_cast<float>(
-            std::clamp(0.1 + 0.5 * std::sqrt(rain) + 0.2 * rising_[c] + 0.25 * humid * humid, 0.0, 1.0));
-    }
+    const std::vector<float> cloud = cloud_cover();
     parallel_for(nf, threads, [&](int b, int e) {
         for (int f = b; f < e; ++f) {
             const double h = elev[f] - ocean_level;

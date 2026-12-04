@@ -231,6 +231,10 @@ public:
     const std::vector<float> &albedo_ocean() const { return albedo_o_; }
     const std::vector<float> &albedo_land() const { return albedo_l_; }
     const std::vector<float> &insolation() const { return insol_; }
+    // Cloud cover per coarse cell, 0 to 1, for the view (sprint 4: clouds
+    // where real clouds sit). A picture of the climate, not part of it:
+    // clouds don't change the energy balance yet (milestone 2).
+    std::vector<float> cloud_cover() const;
     // Slope of the visible surface (land, or the flat sea) on the fine grid,
     // m per km toward the east and the north.
     const std::vector<float> &fine_slope_east() const { return fine_grad_e_; }
