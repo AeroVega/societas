@@ -6,7 +6,8 @@
 | Roadmap | [../ROADMAP.md](../ROADMAP.md) | What is still to build, by milestone, with sprint work in progress and parked ideas. Finished work is removed. |
 | Technical design | [technical-design.md](technical-design.md) | The binding technical specification and the decision log. |
 | Architecture | [architecture.md](architecture.md) | Repository layout and conventions. |
-| Sprint prompts | `sprints/NN-name.md` | The brief handed to the agent that builds the sprint, one file per sprint, ready to paste or point at. |
+| Sprint status and handoff | [sprints/README.md](sprints/README.md) | Current status, completed work, major open work, immediate next steps and links to sprint artifacts. Check this before starting sprint work. |
+| Sprint prompts | `sprints/NN-name.md` | The brief for a sprint. Check the sprint status page to see whether a prompt is ready, a draft or historical. |
 | Sprint plans | `sprints/NN-name-plan.md` | The building agent's working plan and phase table. |
 | Sprint reports | `sprints/NN-name/REPORT.md` | What the sprint built, how to run it, measurements, known issues and a review list for Connie. |
 
@@ -16,8 +17,4 @@
 
 ## Sprints
 
-1. **A vertical slice:** [prompt](sprints/01-vertical-slice.md), [plan](sprints/01-vertical-slice-plan.md), [report](sprints/01-vertical-slice/REPORT.md). A planet you can sculpt and retune, with a rules-based climate.
-2. **A planet you can shape:** [prompt](sprints/02-planet-you-can-shape.md), [plan](sprints/02-planet-you-can-shape-plan.md), [report](sprints/02-planet-you-can-shape/REPORT.md), [first life](sprints/02-planet-you-can-shape/FIRST-LIFE.md), [review kit](sprints/02-planet-you-can-shape/REVIEW.md). Title screen, presets, geological time, undo, saves, True colour, and the live odds of first life.
-3. **A living planet:** [prompt](sprints/03-living-planet.md), [plan](sprints/03-living-planet-plan.md), [report](sprints/03-living-planet/REPORT.md). A visible sun and day-night line, clouds, currents and seasons, the mini-map column, runaway Venus and Mars with a last safe point, a bigger hand, comets and volcanic ages, and the moon-forming impact.
-4. **A planet you can see working:** [prompt](sprints/04-visible-planet.md). Volcanic ages, comets and steam you can see on the planet, a sky that follows the simulation, an ocean currents layer, toggles to hide the moon, sun and clouds, clouds beyond the equator, and a new brush mode. Ready to run.
-5. **Next sprint:** [draft candidates](sprints/05-next-sprint-DRAFT.md), the first-chapter items moved out of sprint 4, to finish after Connie plays the sprint 4 build.
+See the [sprint status and handoff](sprints/README.md) for what is done, what remains and the next steps. Detailed prompts, plans, reports and supporting materials are kept in `docs/sprints/`.

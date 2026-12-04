@@ -1,6 +1,6 @@
 # Roadmap
 
-The long-term path from an empty skeleton to a finished Societas, ordered by a loose sense of priority. There are no deadlines, and each milestone's scope will sharpen as the one before it lands. Completed milestones are removed from this file; what is already built is in the sprint reports, listed in [docs/README.md](docs/README.md). Design reasoning lives in [docs/design-notes.md](docs/design-notes.md), and each sprint's prompt lives in [docs/sprints/](docs/sprints/).
+The long-term path from an empty skeleton to a finished Societas, ordered by a loose sense of priority. There are no deadlines, and each milestone's scope will sharpen as the one before it lands. Completed milestones are removed from this file; what is already built is in the sprint reports, listed in [docs/README.md](docs/README.md). The current sprint status and handoff are in [docs/sprints/README.md](docs/sprints/README.md). Design reasoning lives in [docs/design-notes.md](docs/design-notes.md), and each sprint's prompt lives in [docs/sprints/](docs/sprints/).
 
 ## 1. First playable slice: a planet you can shape
 

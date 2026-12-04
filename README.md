@@ -2,7 +2,7 @@
 
 A real-time god game on a planetary scale. Start with a lifeless rock, shape its oceans, orbit and continents, and watch life, culture and civilization grow out of the world you built, in the spirit of *Guns, Germs, and Steel*.
 
-> **Status: pre-alpha.** Milestone 1 is nearly done: a game you can start from a title screen, on a planet you pick by presets, then sculpt and retune while a rules-based climate and a carbonate-silicate thermostat respond, up to a million years per second. A first slice of milestone 3 shows the odds of life forming as you tune the planet, and marks the moment the first cells appear. Sprint 3 made the planet feel alive (a sun, clouds on the winds, ocean currents, seasons at every speed), added a column of mini maps, animated the interface, and gave the player acts at planetary scale (comets, volcanic ages, a moon-forming impact) and a way to lose: a runaway greenhouse or a runaway freeze. Follow progress in the [roadmap](ROADMAP.md) and the sprint reports ([sprint 1](docs/sprints/01-vertical-slice/REPORT.md), [sprint 2](docs/sprints/02-planet-you-can-shape/REPORT.md), [sprint 3](docs/sprints/03-living-planet/REPORT.md)).
+> **Status: pre-alpha.** Milestone 1 is nearly done: a game you can start from a title screen, on a planet you pick by presets, then sculpt and retune while a rules-based climate and a carbonate-silicate thermostat respond, up to a million years per second. A first slice of milestone 3 shows the odds of life forming as you tune the planet, and marks the moment the first cells appear. Sprint 3 made the planet feel alive (a sun, clouds on the winds, ocean currents, seasons at every speed), added a column of mini maps, animated the interface, and gave the player acts at planetary scale (comets, volcanic ages, a moon-forming impact) and a way to lose: a runaway greenhouse or a runaway freeze. See the [sprint status and next steps](docs/sprints/README.md), [roadmap](ROADMAP.md), and sprint reports ([sprint 1](docs/sprints/01-vertical-slice/REPORT.md), [sprint 2](docs/sprints/02-planet-you-can-shape/REPORT.md), [sprint 3](docs/sprints/03-living-planet/REPORT.md)).
 
 ![The default planet in True colour, 600,000 years after its orbit was nudged outward](docs/sprints/02-planet-you-can-shape/screen_geological_time.png)
 
@@ -86,6 +86,7 @@ Other scripts: `tools/smoke-test.ps1` (headless check of the extension and a scr
 ## Documentation
 
 - [ROADMAP.md](ROADMAP.md): long-term milestones
+- [Sprint status](docs/sprints/README.md): what's done, what remains, and the immediate handoff
 - [docs/design-notes.md](docs/design-notes.md): design, pillars and open questions
 - [docs/architecture.md](docs/architecture.md): repository layout and conventions
 - [docs/technical-design.md](docs/technical-design.md): planet grid, simulation model and technical decisions
