@@ -1,6 +1,6 @@
 # Sprint 4 report: a planet you can see working
 
-Pull request: PR_LINK
+Pull request: https://github.com/AeroVega/societas/pull/9
 
 The brief is [04-visible-planet.md](../04-visible-planet.md), from Connie's sprint 3 playtest on Dec 4, 2026. The working plan and phase table are in [04-visible-planet-plan.md](../04-visible-planet-plan.md). Every decision below is also in the decision log of [technical-design.md](../../technical-design.md).
 
