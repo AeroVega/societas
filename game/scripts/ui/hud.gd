@@ -27,6 +27,9 @@ var day_night_enabled := true
 var _sliders := {}        # name -> HSlider
 var _value_labels := {}   # name -> Label
 var _dragging := {}       # name -> bool
+var _slider_tweens := {}  # name -> Tween: a slider gliding to a value the simulation set
+var _slider_targets := {}
+var _slider_formats := {}  # name -> Callable: slider value to the text shown
 var _pending := {}        # params waiting to be sent
 var _last_send_ms := 0
 var _locked: CheckBox
@@ -63,6 +66,7 @@ var _flash_until := 0
 var _state: Dictionary = {}
 var _inspector_dirty := false
 var minimaps: MinimapPanel
+var _place_tween: Tween
 
 # First life.
 const LIFE_FACTORS := [
@@ -97,11 +101,6 @@ func setup(main_node: Node) -> void:
 	_build_time_bar()
 	_build_overlay_bar()
 	_build_inspector()
-	minimaps = MinimapPanel.new()
-	add_child(minimaps)
-	minimaps.setup(main)
-	minimaps.layout_changed.connect(_place_inspector)
-	_place_inspector()
 	_build_help()
 	_build_busy()
 	_flash = Label.new()
@@ -114,6 +113,11 @@ func setup(main_node: Node) -> void:
 	_flash.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_flash)
 	_build_banner()
+	minimaps = MinimapPanel.new()
+	add_child(minimaps)
+	minimaps.setup(main)
+	minimaps.layout_changed.connect(_place_inspector.bind(true))
+	_place_inspector()
 	main.snapshot_applied.connect(_on_snapshot)
 	on_overlay_changed(0)
 	on_brush_changed()
@@ -179,8 +183,13 @@ func _slider(parent: Control, key: String, title: String, lo: float, hi: float, 
 	parent.add_child(s)
 	_sliders[key] = s
 	_value_labels[key] = value_label
+	_slider_formats[key] = format
 	_dragging[key] = false
-	s.drag_started.connect(func(): _dragging[key] = true)
+	s.drag_started.connect(func():
+		_dragging[key] = true
+		var glide: Tween = _slider_tweens.get(key)
+		if glide and glide.is_valid():
+			glide.kill())
 	s.drag_ended.connect(func(_changed):
 		_dragging[key] = false
 		if apply_on_release:
@@ -375,7 +384,7 @@ func _build_banner() -> void:
 
 func _on_banner_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
-		_banner.visible = false
+		UiMotion.conceal(_banner, Vector2(0.5, 0.0))
 
 
 func _build_time_bar() -> void:
@@ -595,10 +604,18 @@ func _flush_params() -> void:
 func _process(_delta: float) -> void:
 	if not _pending.is_empty() and Time.get_ticks_msec() - _last_send_ms > 100:
 		_flush_params()
-	if _flash.text != "" and Time.get_ticks_msec() > _flash_until:
-		_flash.text = ""
-	if _banner.visible and Time.get_ticks_msec() > _banner_until:
-		_banner.visible = false
+	if _flash.text != "" and Time.get_ticks_msec() > _flash_until and not _flash.has_meta("fading"):
+		# The message fades out, then clears.
+		_flash.set_meta("fading", true)
+		var tw := _flash.create_tween()
+		tw.tween_property(_flash, "modulate:a", 0.0, 0.3)
+		tw.tween_callback(func():
+			_flash.text = ""
+			_flash.modulate.a = 1.0
+			_flash.remove_meta("fading"))
+		_flash.set_meta("tween", tw)
+	if UiMotion.is_shown(_banner) and Time.get_ticks_msec() > _banner_until:
+		UiMotion.conceal(_banner, Vector2(0.5, 0.0))
 	if _inspector_dirty and _inspector.visible:
 		_inspector_dirty = false
 		refresh_inspector()
@@ -794,15 +811,37 @@ func _lat_lon_text(lat: float, lon: float) -> String:
 func on_first_life(life: Dictionary) -> void:
 	_banner_title.text = "First life"
 	_banner_text.text = "%s\nThe game is paused. Click to close." % _first_life_text(life)
-	_banner.visible = true
+	UiMotion.reveal(_banner, Vector2(0.5, 0.0))
 	_banner_until = Time.get_ticks_msec() + 12000
 
 
 func _sync_slider(key: String, value: float, text: String) -> void:
 	if _dragging.get(key, false) or _pending.size() > 0:
 		return
-	(_sliders[key] as HSlider).set_value_no_signal(value)
-	(_value_labels[key] as Label).text = text
+	var s := _sliders[key] as HSlider
+	var label := _value_labels[key] as Label
+	var old: Tween = _slider_tweens.get(key)
+	var target := clampf(value, s.min_value, s.max_value)
+	if old and old.is_valid():
+		if is_equal_approx(_slider_targets.get(key, NAN), target):
+			return
+		old.kill()
+	var span := s.max_value - s.min_value
+	if UiMotion.reduced() or span <= 0.0 or absf(target - s.value) < span * 0.01 or not s.is_visible_in_tree():
+		s.set_value_no_signal(value)
+		label.text = text
+		return
+	_slider_targets[key] = target
+	# The number travels with the knob: the formatter shows the value
+	# passing by, and the simulation's own text lands with the knob.
+	var fmt: Callable = _slider_formats.get(key, Callable())
+	var tw := s.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float):
+		s.set_value_no_signal(v)
+		if fmt.is_valid():
+			label.text = fmt.call(v), s.value, target, 0.22)
+	tw.tween_callback(func(): label.text = text)
+	_slider_tweens[key] = tw
 
 
 func _clock_text(state: Dictionary) -> String:
@@ -975,19 +1014,30 @@ func on_brush_changed() -> void:
 # --- Inspector ------------------------------------------------------------------------------
 
 # The inspector sits left of the mini-map column when the column shows.
-func _place_inspector() -> void:
+# It glides there when the column comes or goes (cubic ease-out, 260 ms).
+func _place_inspector(animate := false) -> void:
 	var right := -12.0 - (minimaps.shown_width() if minimaps else 0.0)
-	_inspector.offset_right = right
-	_inspector.offset_left = right - PANEL_WIDTH
+	var targets := [[_inspector, right, right - PANEL_WIDTH], [_flash, right - 8.0, right - 8.0 - 620.0]]
+	if _place_tween and _place_tween.is_valid():
+		_place_tween.kill()
+	if not animate or UiMotion.reduced():
+		for t in targets:
+			t[0].offset_right = t[1]
+			t[0].offset_left = t[2]
+		return
+	_place_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	for t in targets:
+		_place_tween.tween_property(t[0], "offset_right", t[1], 0.26)
+		_place_tween.tween_property(t[0], "offset_left", t[2], 0.26)
 
 
 func toggle_minimaps() -> void:
 	minimaps.toggle()
-	flash("Maps shown" if minimaps.visible else "Maps hidden (Tab shows them)")
+	flash("Maps shown" if minimaps.shown else "Maps hidden (Tab shows them)")
 
 
 func show_inspector(visible_now: bool) -> void:
-	_inspector.visible = visible_now
+	UiMotion.show_if(_inspector, visible_now, Vector2(1.0, 0.5))
 	main.sim.set_watched_cell(main.selected_cell if visible_now else -1)
 
 
@@ -1082,12 +1132,24 @@ func _parts(parts: Array, fmt: String, total: float, total_fmt: String) -> void:
 # --- Misc -------------------------------------------------------------------------------------
 
 func flash(text: String) -> void:
+	if _flash.has_meta("tween"):
+		var old: Tween = _flash.get_meta("tween")
+		if old and old.is_valid():
+			old.kill()
+		_flash.remove_meta("tween")
+	_flash.remove_meta("fading")
+	var appearing := _flash.text == "" or _flash.modulate.a < 1.0
 	_flash.text = text
 	_flash_until = Time.get_ticks_msec() + 4000
+	if appearing:
+		_flash.modulate.a = 0.0
+		var tw := _flash.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_flash, "modulate:a", 1.0, 0.18)
+		_flash.set_meta("tween", tw)
 
 
 func toggle_help() -> void:
-	_help.visible = not _help.visible
+	UiMotion.show_if(_help, not UiMotion.is_shown(_help))
 
 
 func toggle_day_night() -> void:

@@ -63,13 +63,14 @@ func _show_panel(panel: Control) -> void:
 	_overlay.add_child(panel)
 	_overlay.visible = true
 	_menu.visible = false
+	UiMotion.reveal(panel)
 
 
 func _close_panel() -> void:
 	_overlay.visible = false
-	_menu.visible = true
 	for c in _overlay.get_children():
 		c.queue_free()
+	UiMotion.reveal(_menu)
 
 
 func _show_load() -> void:

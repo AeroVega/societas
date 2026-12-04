@@ -8,6 +8,8 @@ var main: Node
 var _menu: PanelContainer
 var _overlay: CenterContainer
 var _was_paused := false
+var is_open := false  # visible stays true while the menu fades out
+var _dim: ColorRect
 
 
 func setup(main_node: Node) -> void:
@@ -19,6 +21,7 @@ func setup(main_node: Node) -> void:
 	dim.color = Color(0, 0, 0, 0.55)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
+	_dim = dim
 	_overlay = CenterContainer.new()
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_overlay)
@@ -37,19 +40,23 @@ func setup(main_node: Node) -> void:
 
 
 func open() -> void:
-	if visible:
+	if is_open:
 		return
+	is_open = true
 	_was_paused = main.state.get("paused", false)
 	main.set_paused(true)
 	_show(_menu)
-	visible = true
+	# The world dims as the menu settles in front of it.
+	UiMotion.reveal(self, Vector2(0.5, 0.5), false)
+	UiMotion.reveal(_menu)
 
 
 func close() -> void:
-	if not visible:
+	if not is_open:
 		return
-	visible = false
+	is_open = false
 	main.set_paused(_was_paused)
+	UiMotion.conceal(self, Vector2(0.5, 0.5), false)
 
 
 # Esc: back out of a sub-panel first, then close.
@@ -67,6 +74,8 @@ func _show(panel: Control) -> void:
 		else:
 			_overlay.remove_child(c)
 	_overlay.add_child(panel)
+	if is_open:
+		UiMotion.reveal(panel)
 
 
 func _show_save() -> void:

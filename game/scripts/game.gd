@@ -46,6 +46,7 @@ var ui_panel := ""
 
 func _ready() -> void:
 	theme = UiTheme.build()
+	add_child(UiMotion.new())  # every control answers with motion (scripts/ui/motion.gd)
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--ui-shot="):

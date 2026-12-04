@@ -32,6 +32,7 @@ var _textures_bound := false
 var _hovered_map := -1
 var _hover_amount: Array[float] = []
 var _empty_note: Label
+var shown := true  # the player's choice; visible lags it while the column fades out
 
 
 func setup(main_node: Node) -> void:
@@ -124,7 +125,8 @@ func setup(main_node: Node) -> void:
 	_empty_note = UiTheme.note("All maps are hidden. Pick a layer above to show its map.")
 	box.add_child(_empty_note)
 	_sync_cards()
-	visible = Game.settings.minimaps_shown
+	shown = Game.settings.minimaps_shown
+	visible = shown
 	main.snapshot_applied.connect(_on_snapshot)
 
 
@@ -150,13 +152,19 @@ func _sync_cards() -> void:
 
 # Tab: the whole column in or out.
 func toggle() -> void:
-	visible = not visible
-	Game.set_setting("minimaps_shown", visible)
-	layout_changed.emit()
+	shown = not shown
+	Game.set_setting("minimaps_shown", shown)
+	if shown:
+		UiMotion.reveal(self, Vector2(1.0, 0.5))
+		layout_changed.emit()
+	else:
+		# The inspector slides into the clearing space as the column leaves.
+		UiMotion.conceal(self, Vector2(1.0, 0.5))
+		layout_changed.emit()
 
 
 func shown_width() -> float:
-	return WIDTH + 12.0 if visible else 0.0
+	return WIDTH + 12.0 if shown else 0.0
 
 
 func _on_snapshot(state: Dictionary) -> void:
@@ -223,7 +231,7 @@ func _process(delta: float) -> void:
 		return
 	var probe := Vector3.ZERO
 	var on_map := false
-	if visible and _hovered_map >= 0:
+	if shown and _hovered_map >= 0:
 		var map := _maps[_hovered_map]
 		var local := map.get_local_mouse_position()
 		if Rect2(Vector2.ZERO, map.size).has_point(local):

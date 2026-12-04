@@ -420,7 +420,7 @@ func _update_cursor() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if sim == null:
 		return
-	if pause_menu and pause_menu.visible:
+	if pause_menu and pause_menu.is_open:
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 			pause_menu.back()
 		return

@@ -25,7 +25,7 @@ Each phase ends with the native tests and the smoke test passing, a commit and a
 | --- | --- | --- |
 | 1 | Living planet: sun, day-night sweep at every speed, clouds on the winds, ocean currents, watchable seasons | Done |
 | 2 | Mini-map panel: one flat map per layer, show and hide, Tab hides all, click and hover | Done |
-| 3 | Interface motion: menus, buttons, sliders, dropdowns; reduced-motion option | Planned |
+| 3 | Interface motion: menus, buttons, sliders, dropdowns; reduced-motion option | Done |
 | 4 | Losing: runaway Venus and Mars, warning signs, autosave at the first sign, revert | Planned |
 | 5 | Acts instead of sliders: water inventory, comets, volcanic ages, water lost and locked | Planned |
 | 6 | A bigger hand: era-sized brushes, the ripple after each change | Planned |

@@ -57,9 +57,9 @@ func run(main_node: Node) -> int:
 	await _wait_for(func(): return maps._lookup_cells != null)
 	_check(maps._lookup_cells != null and maps._lookup_cells.get_width() == MinimapPanel.LOOKUP_SIZE.x,
 		"the mini maps have their lookup")
-	var was_shown := maps.visible
+	var was_shown := maps.shown
 	main.ui.toggle_minimaps()
-	_check(maps.visible != was_shown and Game.settings.minimaps_shown == maps.visible, "Tab hides and shows the maps")
+	_check(maps.shown != was_shown and Game.settings.minimaps_shown == maps.shown, "Tab hides and shows the maps")
 	main.ui.toggle_minimaps()
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT

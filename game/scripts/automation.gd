@@ -11,6 +11,7 @@
 #   --params=<k:v,k:v>         planet parameters to set for --shot, e.g. orbit_ratio:1.02
 #   --seconds=<s>              real seconds to wait before the --shot capture
 #   --menu=<pause|save|load|options>  open the pause menu (and a panel) for --shot
+#   --motion=<dir> [--reduced]  capture the interface motion as frames (scripts/motion_capture.gd), then quit
 #   --sun-side=<degrees>       turn the view this far from the sun and pause, for --shot
 #   --dev                      developer mode (raw cells, debug readouts) for --shot
 #   --shots=<dir>              capture the documentation screenshot set, then quit
@@ -51,6 +52,9 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/screenshot_set.gd").new().run(main, opts["shots"])
 	elif opts.has("benchmark"):
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
+	elif opts.has("motion"):
+		await load("res://scripts/motion_capture.gd").new().run(main, opts["motion"], opts.has("reduced"))
+		get_tree().quit()
 	elif opts.has("kit"):
 		await load("res://scripts/review_kit.gd").new().run(main, opts["kit"])
 	elif opts.has("flow"):
