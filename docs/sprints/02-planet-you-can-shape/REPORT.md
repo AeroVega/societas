@@ -12,6 +12,8 @@ The roughest parts:
 - **Nobody has played it.** Every step of the outcome below was checked by script, test or screenshot; none by a person at the keyboard.
 - **Four distortions and two moved presets** came out of the habitability test (listed below) and need your review. Cool moved twice; the second move came with the climate fix below.
 
+Update, Dec 4, 2026: Connie played the build for about an hour on Dec 3. The feedback became the [sprint 3 direction](../03-living-planet.md).
+
 ## After review: the annual climate on tilted planets
 
 The first version of this report listed the annual climate running 2 to 4 °C warm on strongly tilted planets, so switching speeds showed a jump. It is fixed. A diagnostic test (`sim/tests/climate/annual_bias_test.cpp`) compares the two climate modes band by band on one planet. It found that the first comparison was itself unsettled: a new planet's ocean takes years to settle, longer than the spin-up ran. Settled, the gap was 1.3 °C on the default planet and 2.5 °C at 60° of tilt. Five causes, each fixed and measured (the decision log has the detail):

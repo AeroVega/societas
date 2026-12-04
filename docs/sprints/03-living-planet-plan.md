@@ -1,6 +1,6 @@
 # Sprint 3 plan: a living planet
 
-This is the working plan for sprint 3, taken from "Sprint 3 direction" in [design-notes.md](../design-notes.md) (Dec 3, 2026, after the sprint 2 playtest). The playtest found that the data was hard to see all at once, the planet felt static, and the player's influence felt small. The sprint's priority is the planet feeling alive. The scope note puts the living planet first, with the mini-map panel alongside. The author also asked for the menus, buttons, sliders and dropdowns to be animated.
+This is the working plan for sprint 3, taken from "Sprint 3 direction" in [design-notes.md](../design-notes.md) (Dec 3, 2026, after the sprint 2 playtest; moved on Dec 4, 2026, word for word, to [03-living-planet.md](03-living-planet.md)). The playtest found that the data was hard to see all at once, the planet felt static, and the player's influence felt small. The sprint's priority is the planet feeling alive. The scope note puts the living planet first, with the mini-map panel alongside. The author also asked for the menus, buttons, sliders and dropdowns to be animated.
 
 The choices below are **Proposed**: follow them unless a concrete problem turns up, and log any deviation in the decision log of `docs/technical-design.md`.
 

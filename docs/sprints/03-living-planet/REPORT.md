@@ -2,7 +2,7 @@
 
 Pull request: https://github.com/AeroVega/societas/pull/5
 
-The brief is "Sprint 3 direction" in [design-notes.md](../../design-notes.md), from Connie's playtest of sprint 2. The working plan and phase table are in [03-living-planet-plan.md](../03-living-planet-plan.md). Every decision below is also in the decision log of [technical-design.md](../../technical-design.md).
+The brief is "Sprint 3 direction" in [design-notes.md](../../design-notes.md), from Connie's playtest of sprint 2 (moved on Dec 4, 2026, word for word, to [03-living-planet.md](../03-living-planet.md)). The working plan and phase table are in [03-living-planet-plan.md](../03-living-planet-plan.md). Every decision below is also in the decision log of [technical-design.md](../../technical-design.md).
 
 ## Summary
 

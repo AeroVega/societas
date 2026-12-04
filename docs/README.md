@@ -1,0 +1,22 @@
+# Where the docs live
+
+| What | Where | What goes in it |
+| --- | --- | --- |
+| Design notes | [design-notes.md](design-notes.md) | The game's design: pitch, pillars, decided design and open design questions. No sprint work plans. |
+| Roadmap | [../ROADMAP.md](../ROADMAP.md) | What is still to build, by milestone, with sprint work in progress and parked ideas. Finished work is removed. |
+| Technical design | [technical-design.md](technical-design.md) | The binding technical specification and the decision log. |
+| Architecture | [architecture.md](architecture.md) | Repository layout and conventions. |
+| Sprint prompts | `sprints/NN-name.md` | The brief handed to the agent that builds the sprint, one file per sprint, ready to paste or point at. |
+| Sprint plans | `sprints/NN-name-plan.md` | The building agent's working plan and phase table. |
+| Sprint reports | `sprints/NN-name/REPORT.md` | What the sprint built, how to run it, measurements, known issues and a review list for Connie. |
+
+## Development principles
+
+- **Backwards compatibility is not a priority** (Connie, Dec 4, 2026). The game is being built at an ambitious pace, and breaking changes are fine while it iterates: save formats, settings files, the simulation's interfaces and anything else may change without keeping old versions working. Don't spend effort on migrations, version fallbacks or compatibility shims for old builds, and remove them when they get in the way. Choose the best design for the game over staying compatible.
+
+## Sprints
+
+1. **A vertical slice:** [prompt](sprints/01-vertical-slice.md), [plan](sprints/01-vertical-slice-plan.md), [report](sprints/01-vertical-slice/REPORT.md). A planet you can sculpt and retune, with a rules-based climate.
+2. **A planet you can shape:** [prompt](sprints/02-planet-you-can-shape.md), [plan](sprints/02-planet-you-can-shape-plan.md), [report](sprints/02-planet-you-can-shape/REPORT.md), [first life](sprints/02-planet-you-can-shape/FIRST-LIFE.md), [review kit](sprints/02-planet-you-can-shape/REVIEW.md). Title screen, presets, geological time, undo, saves, True colour, and the live odds of first life.
+3. **A living planet:** [prompt](sprints/03-living-planet.md), [plan](sprints/03-living-planet-plan.md), [report](sprints/03-living-planet/REPORT.md). A visible sun and day-night line, clouds, currents and seasons, the mini-map column, runaway Venus and Mars with a last safe point, a bigger hand, comets and volcanic ages, and the moon-forming impact.
+4. **Next sprint:** [draft prompt](sprints/04-next-sprint-DRAFT.md), to finish after Connie plays the sprint 3 build.

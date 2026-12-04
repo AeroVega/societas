@@ -1,30 +1,36 @@
 # Roadmap
 
-The long-term path from an empty skeleton to a finished Societas, ordered by a loose sense of priority. There are no deadlines, and each milestone's scope will sharpen as the one before it lands. Completed milestones are removed from this file. Design reasoning lives in [docs/design-notes.md](docs/design-notes.md).
+The long-term path from an empty skeleton to a finished Societas, ordered by a loose sense of priority. There are no deadlines, and each milestone's scope will sharpen as the one before it lands. Completed milestones are removed from this file; what is already built is in the sprint reports, listed in [docs/README.md](docs/README.md). Design reasoning lives in [docs/design-notes.md](docs/design-notes.md), and each sprint's prompt lives in [docs/sprints/](docs/sprints/).
 
 ## 1. First playable slice: a planet you can shape
 
-The first proof that the core idea works, before life enters the picture. Sprint 2 built the rest of it; what remains is review and play.
+The first proof that the core idea works, before life enters the picture. Sprints 1 and 2 built it, Connie played it on Dec 3, 2026, and sprint 3 answered that playtest: a planet that feels alive, the mini-map column, runaway Venus and Mars with a last safe point, a bigger hand, acts instead of the ocean slider, and the moon-forming impact ([report](docs/sprints/03-living-planet/REPORT.md)). What remains is review and play:
 
-- The author's review of the first templates, the preset values and their difficulty labels, the logged distortions, True colour's tones, and the climate tuning against play (see the review list in the [sprint 2 report](docs/sprints/02-planet-you-can-shape/REPORT.md)).
-- A playtest of the whole flow by the author: title screen, New game, geological time, sculpting with undo, saves and options.
+- A playtest of the sprint 3 build by the author (its report lists what to try).
+- The author's review of sprint 3's decisions and distortions: the illustrative day and year, the runaway thresholds and stages, the acts' sizes, the best-bay weight, and whether new planets should start with a moon (the review list in the [sprint 3 report](docs/sprints/03-living-planet/REPORT.md)).
+- The author's review of the templates, the preset values and their difficulty labels, the logged distortions, True colour's tones, the habitability bar, and the climate tuning against play (the review list in the [sprint 2 report](docs/sprints/02-planet-you-can-shape/REPORT.md)). Now that planets can be lost, presets no longer have to be safe; sprint 3 left every preset combination starting calm.
 
 ## 2. Living planet: tectonics, biomes and the layered simulation
 
-- Layers that feed each other (tectonics, land, winds and currents, climate, biomes), each ticking at its own pace.
+Climate, potential biomes, the atmosphere's carbonate-silicate thermostat and their data overlays are built (sprints 1 and 2). Still to come:
+
+- Tectonics feeding the land, so the layers feed each other from the bottom (tectonics, land, winds and currents, climate, biomes), each ticking at its own pace.
 - Moving continents over geological time, with powers that grow harder as time slows.
-- Biomes derived from climate.
-- Atlas-style data overlays for climate, tectonics and biomes. The mini-map column (sprint 3) shows every climate layer at once; tectonics has none yet.
+- A tectonics overlay beside the climate and biome overlays. The mini-map column (sprint 3) shows every climate layer at once; tectonics has none yet.
 - Clouds that feed back on the climate: so far they are a picture of where the air is wet and rising.
 - Continent-scale zoom with the globe flattening out for detail.
-- Performance budget for a planet-scale simulation, with measurements to hold it to.
+- Holding the performance budget (60 fps, a 30 Hz tick inside 33 ms, measured by the benchmark) as the simulation grows.
 
 ## 3. First life and the opening chapters
 
+The live odds of first life and the moment it appears are built (sprint 2, [FIRST-LIFE.md](docs/sprints/02-planet-you-can-shape/FIRST-LIFE.md)). Still to come:
+
 - Tuning the first-life odds from play, and deciding what first cells lead to (open questions in [design notes](docs/design-notes.md)).
+- Planetary settings that lock in when first life appears, ending the early eon's design phase (which ones is an open question).
 - Multicellular life and evolution responding to climate stability.
 - Fast-forward to the next milestone or event (first cells, a mass extinction).
 - A hook, not a chore: the early eons must be engaging for a new player and skippable for a veteran.
+- Parked hook ideas, to revisit as the narrative and mechanics take shape: **planting the story** (early shaping seeds hot spots, plate boundaries, basins and ore that come due later) and **eon-scale crises** (a runaway ice age or greenhouse rescued by moving a continent or opening a volcano).
 - Balance the acts and the runaways from play: how hard a planet must be pushed before it tips, and how a hard preset should feel.
 - The moon's longer reach: its slow lengthening of the day, and a moonless tilt that wanders as chaotically as Mars's.
 - Chapter select as drop-in points on the one continuous timeline.
@@ -40,6 +46,7 @@ The first proof that the core idea works, before life enters the picture. Sprint
 
 - A model of what a people is made of, and how a society changes over time.
 - Geography shaping agriculture, resources, trade routes, culture and ideology, with no placed ideologies.
+- The invisible god: the player's acts leave fingerprints on culture, so a flood can become a sacred myth, but nobody learns the god exists or worships it.
 - Civilization-era powers that all work through the physical world: revealing resources, opening floodplains and routes, disease, and climate events.
 - City-scale zoom.
 - Societies that keep advancing toward their own version of modernity.
@@ -53,7 +60,7 @@ The first proof that the core idea works, before life enters the picture. Sprint
 
 ## 7. Scoring, rewards and consequences
 
-- The shared scoreboard: population, prosperity of the poorest, and happiness, including how they apply before a society exists.
+- The shared scoreboard: population, prosperity of the poorest, and happiness, live from the barren rock. Before a society exists, the same three dials read for the era (how much of the planet can support life, how livable the harshest regions are, climate stability), each with a line saying what it measures right now.
 - Rare, earned rewards that bend the geography pillar, such as dropping a genius into a society.
 - Consequences that come due for neglected or mistaken geography.
 - Balancing rewards and consequences across a full playthrough.
@@ -63,7 +70,7 @@ The first proof that the core idea works, before life enters the picture. Sprint
 - The stylized, painterly world (about 80%) with data-forward overlays (about 20%).
 - Camera and controls in the RTS tradition, with hotkeys and mouse.
 - Audio and music across the chapters.
-- A decision on whether a block-by-block zoom level is worth its cost, or whether the chronicles already cover it.
+- Parked: a decision on whether a block-by-block zoom level is worth its cost, or whether the chronicles already cover it.
 - HDR and 10-bit colour output on displays that support them, if the engine allows it.
 - Accessibility and options.
 
@@ -77,11 +84,11 @@ The first proof that the core idea works, before life enters the picture. Sprint
 - Windows packaging as a single executable with the simulation library beside it.
 - Releases and in-game update checks through GitHub Releases.
 - Playtesting with players other than the author, and a balance pass from what it shows.
-- Code signing, if a wider audience makes the SmartScreen warning a problem.
+- Parked: code signing, if a wider audience makes the SmartScreen warning a problem. Connie accepts the warning for now.
 
 ## Beyond 1.0
 
-- **Solar-system expansion:** other planets and moons that shape how easily a society advances, extending the geography god's influence past the cradle.
+- **Solar-system expansion (parked until the base game is built):** other planets and moons that shape how easily a society advances, extending the geography god's influence past the cradle.
 - More than one dominant species on a planet, if the design question resolves that way.
 
 ## Ongoing practices
@@ -89,4 +96,5 @@ The first proof that the core idea works, before life enters the picture. Sprint
 - Every new power or feature is tested against the geography pillar: it must change the world, never place the actors.
 - Facts first, then distort: every system starts from the real science, and each deliberate departure from it is logged with the real value and the reason.
 - The simulation core stays independent of Godot and covered by native tests.
+- Backwards compatibility is not a priority while the game iterates: breaking changes to saves, settings and interfaces are fine, and old versions don't need to keep working.
 - Open design questions are tracked in the design notes and resolved as the milestones that need them approach.
