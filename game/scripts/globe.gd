@@ -35,6 +35,7 @@ var _grid_generation := -1
 var _cells_generation := -1
 var _sim: RefCounted
 var _life_marker_on := false
+var season_cos := 0.0  # the illustrative season shown, for the mini maps
 
 
 func _ready() -> void:
@@ -250,13 +251,28 @@ func set_sun(direction: Vector3, day_night: float) -> void:
 # The living planet's motion: flow_time (seconds) carries clouds and current
 # streaks, season_cos sweeps ice and snow through the illustrative year, and
 # reduced motion holds the clouds and streaks still.
-func set_motion(flow_time: float, season_cos: float, reduced: bool) -> void:
+func set_motion(flow_time: float, season: float, reduced: bool) -> void:
+	season_cos = season
 	for m in [_smooth_material, _cells_material, _cloud_material]:
 		m.set_shader_parameter("flow_time", flow_time)
-		m.set_shader_parameter("season_cos", season_cos)
+		m.set_shader_parameter("season_cos", season)
 	_set_surface("current_shimmer", 0.0 if reduced else 1.0)
 	_cloud_material.set_shader_parameter("drift", 0.0 if reduced else 1.0)
 	_sun_material.set_shader_parameter("pulse", 0.5 + 0.5 * sin(flow_time * 0.7))
+
+
+# The data textures, for views that draw the same data (the mini maps).
+func data_textures() -> Dictionary:
+	if _tex_a == null:
+		return {}
+	return {"a": _tex_a, "b": _tex_b, "c": _tex_c, "d": _tex_d, "width": _tex_size.x}
+
+
+# A small ring at the place the pointer is over on a mini map; ZERO hides it.
+func set_probe(direction: Vector3) -> void:
+	_set_surface("probe_on", 0.0 if direction == Vector3.ZERO else 1.0)
+	if direction != Vector3.ZERO:
+		_set_surface("probe_dir", direction.normalized())
 
 
 func set_map_light(direction: Vector3) -> void:

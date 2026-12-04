@@ -48,6 +48,31 @@ func run(main_node: Node) -> int:
 	main.set_overlay(Globe.CRADLES)
 	_check(main.globe.overlay == Globe.CRADLES, "the cradles overlay")
 	main.set_overlay(0)
+
+	# The living planet and the mini maps.
+	var tex: Dictionary = main.globe.data_textures()
+	_check(tex.has("d"), "the globe has the cloud, current and season texture")
+	_check(main.illustrative_sky, "the day is shown slowed at geological speed")
+	var maps: MinimapPanel = main.ui.minimaps
+	await _wait_for(func(): return maps._lookup_cells != null)
+	_check(maps._lookup_cells != null and maps._lookup_cells.get_width() == MinimapPanel.LOOKUP_SIZE.x,
+		"the mini maps have their lookup")
+	var was_shown := maps.visible
+	main.ui.toggle_minimaps()
+	_check(maps.visible != was_shown and Game.settings.minimaps_shown == maps.visible, "Tab hides and shows the maps")
+	main.ui.toggle_minimaps()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	maps._on_map_input(click, 2)
+	_check(main.globe.overlay == 2, "clicking a map puts its layer on the globe")
+	maps._on_chip(false, 3)
+	_check(not maps._cards[3].visible and not Game.settings.minimaps.has(3), "a map can be hidden")
+	maps._on_chip(true, 3)
+	_check(maps._cards[3].visible, "and shown again")
+	var dir := Vector3(0.3, 0.5, -0.8).normalized()
+	_check(MinimapPanel.uv_to_dir(MinimapPanel.dir_to_uv(dir)).distance_to(dir) < 1e-4, "map places and globe places agree")
+	main.set_overlay(0)
 	main.set_paused(true)
 
 	# Undo a drag.

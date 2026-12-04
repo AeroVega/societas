@@ -31,6 +31,8 @@ uniform int selected_cell = -1;
 uniform vec3 life_dir = vec3(0.0, 1.0, 0.0);  // where first life appeared
 uniform float life_marker = 0.0;              // ring radius in radians; 0 hides it
 uniform float life_pulse = 0.0;               // 0 to 1, animates the ring
+uniform vec3 probe_dir = vec3(0.0, 1.0, 0.0);  // the place under the pointer on a mini map
+uniform float probe_on = 0.0;
 
 // The palette (scripts/palette.gd).
 uniform float temp_stops[8];
@@ -251,6 +253,11 @@ vec3 lit(vec3 col, vec3 nw, vec3 up) {
 		float ang = acos(clamp(dot(up, cursor_dir), -1.0, 1.0));
 		float ring = 1.0 - smoothstep(0.0, cursor_width, abs(ang - cursor_angle));
 		col = mix(col, cursor_color, ring * 0.85);
+	}
+	if (probe_on > 0.0) {
+		float ang = acos(clamp(dot(up, probe_dir), -1.0, 1.0));
+		float ring = 1.0 - smoothstep(0.0, 0.004, abs(ang - 0.035));
+		col = mix(col, vec3(1.0, 0.95, 0.80), ring * 0.9);
 	}
 	if (life_marker > 0.0) {
 		// Where life began: a ring that breathes outward, and a bright core.

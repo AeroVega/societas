@@ -117,6 +117,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_c"), &SimCore::get_texture_c);
     ClassDB::bind_method(D_METHOD("get_texture_d"), &SimCore::get_texture_d);
     ClassDB::bind_method(D_METHOD("get_smooth_mesh_arrays"), &SimCore::get_smooth_mesh_arrays);
+    ClassDB::bind_method(D_METHOD("get_map_lookup", "width", "height"), &SimCore::get_map_lookup);
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
     ClassDB::bind_method(D_METHOD("get_texture_height"), &SimCore::get_texture_height);
     ClassDB::bind_method(D_METHOD("get_mesh_arrays"), &SimCore::get_mesh_arrays);
@@ -392,6 +393,26 @@ Array SimCore::get_smooth_mesh_arrays() const {
         return arrays;
     }
     return mesh_to_arrays(core::build_smooth_globe_mesh(*held_->grid));
+}
+
+// The mini maps' lookup: "cells" and "weights", each a PackedFloat32Array of
+// three floats per pixel (an RGBF image's data), for the current grid.
+Dictionary SimCore::get_map_lookup(int width, int height) const {
+    Dictionary out;
+    if (!held_->has_planet || width <= 0 || height <= 0 || width > 4096 || height > 4096) return out;
+    const core::MapLookup m = core::build_map_lookup(*held_->grid, width, height);
+    PackedFloat32Array cells, weights;
+    cells.resize(static_cast<int64_t>(m.cells.size()));
+    weights.resize(static_cast<int64_t>(m.weights.size()));
+    for (size_t i = 0; i < m.cells.size(); ++i) {
+        cells.set(static_cast<int64_t>(i), static_cast<float>(m.cells[i]));
+        weights.set(static_cast<int64_t>(i), m.weights[i]);
+    }
+    out["width"] = m.width;
+    out["height"] = m.height;
+    out["cells"] = cells;
+    out["weights"] = weights;
+    return out;
 }
 
 namespace {

@@ -62,6 +62,7 @@ var _was_limited := false
 var _flash_until := 0
 var _state: Dictionary = {}
 var _inspector_dirty := false
+var minimaps: MinimapPanel
 
 # First life.
 const LIFE_FACTORS := [
@@ -96,6 +97,11 @@ func setup(main_node: Node) -> void:
 	_build_time_bar()
 	_build_overlay_bar()
 	_build_inspector()
+	minimaps = MinimapPanel.new()
+	add_child(minimaps)
+	minimaps.setup(main)
+	minimaps.layout_changed.connect(_place_inspector)
+	_place_inspector()
 	_build_help()
 	_build_busy()
 	_flash = Label.new()
@@ -450,6 +456,7 @@ func _build_help() -> void:
 		["Esc", "Brush off, clear the inspector"],
 		["Ctrl+Z / Ctrl+Y", "Undo or redo a brush drag or a setting"],
 		["N", "Day-night shading on or off"],
+		["Tab", "Show or hide the column of maps; click a map to put its layer on the globe"],
 		["F5 / F9", "Quicksave or quickload"],
 		["Esc", "Menu: save, load, options, quit (after closing the brush and inspector)"],
 		["H or F1", "This help"],
@@ -966,6 +973,18 @@ func on_brush_changed() -> void:
 
 
 # --- Inspector ------------------------------------------------------------------------------
+
+# The inspector sits left of the mini-map column when the column shows.
+func _place_inspector() -> void:
+	var right := -12.0 - (minimaps.shown_width() if minimaps else 0.0)
+	_inspector.offset_right = right
+	_inspector.offset_left = right - PANEL_WIDTH
+
+
+func toggle_minimaps() -> void:
+	minimaps.toggle()
+	flash("Maps shown" if minimaps.visible else "Maps hidden (Tab shows them)")
+
 
 func show_inspector(visible_now: bool) -> void:
 	_inspector.visible = visible_now

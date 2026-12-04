@@ -529,6 +529,9 @@ func _handle_key(key: InputEventKey) -> void:
 		KEY_N:
 			if ui:
 				ui.toggle_day_night()
+		KEY_TAB:
+			if ui:
+				ui.toggle_minimaps()
 
 
 func set_brush(kind: int) -> void:
