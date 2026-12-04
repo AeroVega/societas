@@ -1,6 +1,6 @@
 # Sprint 3 report: a living planet
 
-Pull request: (added when opened)
+Pull request: https://github.com/AeroVega/societas/pull/5
 
 The brief is "Sprint 3 direction" in [design-notes.md](../../design-notes.md), from Connie's playtest of sprint 2. The working plan and phase table are in [03-living-planet-plan.md](../03-living-planet-plan.md). Every decision below is also in the decision log of [technical-design.md](../../technical-design.md).
 
