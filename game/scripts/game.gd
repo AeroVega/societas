@@ -61,6 +61,11 @@ func _ready() -> void:
 		elif a.begins_with("--ui-scale="):
 			settings.ui_scale = clampf(float(a.trim_prefix("--ui-scale=")), 0.75, 1.5)
 	automated = args.size() > 0 and ui_shot == ""
+	# Tool runs save (safe points, quicksaves, settings) in files of their
+	# own, so a screenshot or benchmark never overwrites the player's.
+	if args.size() > 0:
+		save_dir = "user://tool_saves/"
+		settings_path = "user://tool_settings.cfg"
 	if ui_shot != "":
 		_capture_menu.call_deferred()
 	_load_templates()

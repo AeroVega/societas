@@ -162,7 +162,7 @@ struct FineClimate {
     std::vector<float> ice_season;
     // Steam over warm seas, 0 to 1 (sprint 4): evaporation grows about 7%
     // per kelvin (Clausius-Clapeyron), and the view draws it as a mist where
-    // the sea is warmer than today's warmest seas (a logged distortion: real
+    // the sea is warmer than today's warmest seas, above 32 C (a logged distortion: real
     // warm seas steam visibly only under much colder air). Zero on land and ice.
     std::vector<float> steam;
     // Heat the surface current brings (W/m2): the gyre boundary currents the

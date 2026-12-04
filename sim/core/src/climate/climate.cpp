@@ -157,10 +157,11 @@ void WindModel::at(double latitude, const Vec3 &dir, double &u_east, double &v_n
 // --- Steam ---------------------------------------------------------------------
 
 double steam_from_sea(double sea_c) {
-    // Saturation vapour pressure relative to a 30 C sea (today's warmest):
-    // about 7% more per kelvin. Mist starts above it and is full near 50 C.
-    if (!(sea_c > 30.0)) return 0.0;
-    const double ratio = std::exp(0.0637 * (std::min(sea_c, 120.0) - 30.0));
+    // Saturation vapour pressure relative to a 32 C sea, just above today's
+    // warmest (about 31 C): about 7% more per kelvin. Mist starts above it
+    // and is full near 52 C.
+    if (!(sea_c > 32.0)) return 0.0;
+    const double ratio = std::exp(0.0637 * (std::min(sea_c, 120.0) - 32.0));
     return std::clamp((ratio - 1.0) / 2.6, 0.0, 1.0);
 }
 

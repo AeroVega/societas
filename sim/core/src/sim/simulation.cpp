@@ -1,6 +1,7 @@
 #include "societas/sim/simulation.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -220,6 +221,8 @@ void Simulation::rebuild_climate(bool spin_up) {
 }
 
 void Simulation::refresh_terrain_derived() {
+    static std::atomic<uint64_t> serial{0};
+    terrain_serial_ = ++serial;
     climate_->update_terrain(elevation_, params_, orbit());
     shores_ = find_shores(climate_->mapping(), elevation_, params_.ocean_level_m, params_.radius_km);
     terrain_dirty_ = false;
@@ -489,8 +492,15 @@ void Simulation::step() {
     update_life(dt);
     read_fate();
     // The air: ash and haze from the eruptions and strikes, on today's winds.
-    aerosols_.step(climate_->coarse(), params_.radius_km, climate_->wind_east(), climate_->wind_north(),
-                   aerosol_sources(), dt);
+    // At geological speeds a tick is far longer than their lifetimes, so the
+    // plume is steady and every second tick is enough (snapshots go out at
+    // that rate too).
+    aerosol_dt_ += dt;
+    if (!annual_climate() || tick_ % 2 == 0) {
+        aerosols_.step(climate_->coarse(), params_.radius_km, climate_->wind_east(), climate_->wind_north(),
+                       aerosol_sources(), aerosol_dt_);
+        aerosol_dt_ = 0.0;
+    }
 }
 
 double Simulation::age_shown(const VolcanicAge &age) const {

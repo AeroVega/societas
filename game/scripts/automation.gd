@@ -169,6 +169,7 @@ func _single_shot() -> void:
 		print("sky ", main.state.get("sky", {}))
 		print("ages ", events.get("ages", []).size(), " strikes ", events.get("strikes", []).size(),
 			" slowed ", events.get("slowed", false))
+		print("texture E key ", main.sim.get_texture_e_key())
 		print("mean temperature ", main.state.get("climate", {}).get("annual_mean_temperature_c", 0.0),
 			" years ", main.state.get("time_years", 0.0))
 	if opts.has("frames"):

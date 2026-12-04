@@ -2,6 +2,7 @@
 // haze it puts in the air, comet strikes, steam over warm seas, the sky's
 // optics, and the illustrative pace that keeps events readable at speed.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <string>
 
@@ -9,7 +10,6 @@
 #include "societas/sim/sim_runner.h"
 #include "societas/sim/simulation.h"
 #include "societas/sim/sky.h"
-#include "societas/util/half.h"
 
 using namespace societas;
 
@@ -66,9 +66,11 @@ TEST_CASE("a volcanic age erupts where it was placed and fills the air") {
     REQUIRE(snap->ages.size() == 1);
     CHECK(snap->ages[0].erupting);
     CHECK(snap->sky.mean_haze > 0.08);
-    float most_ash = 0.0f;
-    for (size_t i = 0; i < snap->texture_e.size(); i += 4) most_ash = std::max(most_ash, half_to_float(snap->texture_e[i]));
-    CHECK(most_ash > 0.5f);
+    double most_ash = 0.0;
+    for (size_t i = 0; i < snap->texture_e.size(); i += 4)
+        most_ash = std::max(most_ash, snap->texture_e[i] / 255.0 * Snapshot::kEAshMax);
+    CHECK(most_ash > 0.5);
+    CHECK(snap->texture_e_key == 0);  // the air changes: the view uploads it each snapshot
 }
 
 TEST_CASE("overlapping volcanic ages each outgas for their own span, and their haze adds up") {
@@ -169,17 +171,19 @@ TEST_CASE("ages and strikes survive a save and load") {
 
 TEST_CASE("steam rises with the sea's temperature and is absent on a temperate planet") {
     CHECK(steam_from_sea(15.0) == 0.0);
-    CHECK(steam_from_sea(29.9) == 0.0);
-    CHECK(steam_from_sea(35.0) > 0.05);
+    CHECK(steam_from_sea(31.9) == 0.0);
+    CHECK(steam_from_sea(36.0) > 0.05);
     CHECK(steam_from_sea(40.0) > steam_from_sea(35.0));
     CHECK(steam_from_sea(45.0) > steam_from_sea(40.0));
-    CHECK(steam_from_sea(52.0) == 1.0);
+    CHECK(steam_from_sea(54.0) == 1.0);
     Simulation sim;
     std::string error;
     REQUIRE(sim.create(small_world(), error));
     auto snap = build_snapshot(sim, 1, 2);
     const float most = *std::max_element(snap->climate.steam.begin(), snap->climate.steam.end());
-    CHECK(most < 0.05f);
+    CHECK(most == 0.0f);
+    // So texture E holds still: the view need not upload it each snapshot.
+    CHECK(snap->texture_e_key == sim.terrain_serial());
 }
 
 TEST_CASE("the sky reading dims and reddens with haze and thick air, darkens under ash") {
@@ -213,4 +217,38 @@ TEST_CASE("a volcanic age shows in the sky reading while it erupts") {
     const auto during = build_snapshot(sim, 2, 2);
     CHECK(during->sky.light[1] < before->sky.light[1] - 0.05);
     CHECK(during->sky.mean_haze > before->sky.mean_haze + 0.05);
+}
+
+// Where the snapshot's and the air's time goes at the play grid (level 8).
+//   build/sim_tests -tc="events timings" --no-skip
+TEST_CASE("events timings" * doctest::skip(true)) {
+    using Clock = std::chrono::steady_clock;
+    auto ms = [](Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); };
+    WorldConfig cfg;
+    cfg.seed = 1;
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::set_speed(kSpeed1My));
+    run(sim, 3);
+    auto t0 = Clock::now();
+    for (int i = 0; i < 10; ++i) (void)sim.climate().cloud_cover();
+    MESSAGE("cloud cover: " << ms(t0) / 10 << " ms");
+    t0 = Clock::now();
+    for (int i = 0; i < 5; ++i) (void)build_snapshot(sim, 1, 4);
+    MESSAGE("snapshot, clear air: " << ms(t0) / 5 << " ms");
+    sim.apply(Command::make_act(static_cast<int32_t>(ActKind::VolcanicAge), kProvince));
+    run(sim, 10);
+    t0 = Clock::now();
+    for (int i = 0; i < 10; ++i) sim.step();
+    MESSAGE("1 My/s tick with an eruption: " << ms(t0) / 10 << " ms");
+    t0 = Clock::now();
+    for (int i = 0; i < 5; ++i) (void)build_snapshot(sim, 1, 4);
+    MESSAGE("snapshot, eruption: " << ms(t0) / 5 << " ms");
+    Aerosols a;
+    t0 = Clock::now();
+    for (int i = 0; i < 10; ++i)
+        a.step(sim.climate().coarse(), 6371.0, sim.climate().wind_east(), sim.climate().wind_north(),
+               sim.aerosol_sources(), 33000.0);
+    MESSAGE("aerosol step: " << ms(t0) / 10 << " ms");
 }

@@ -87,6 +87,13 @@ PackedByteArray to_bytes(const std::vector<uint16_t> &v) {
     return out;
 }
 
+PackedByteArray to_bytes(const std::vector<uint8_t> &v) {
+    PackedByteArray out;
+    out.resize(static_cast<int64_t>(v.size()));
+    if (!v.empty()) std::memcpy(out.ptrw(), v.data(), v.size());
+    return out;
+}
+
 double finite_or(double v, double fallback) { return std::isfinite(v) ? v : fallback; }
 
 }  // namespace
@@ -121,6 +128,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_c"), &SimCore::get_texture_c);
     ClassDB::bind_method(D_METHOD("get_texture_d"), &SimCore::get_texture_d);
     ClassDB::bind_method(D_METHOD("get_texture_e"), &SimCore::get_texture_e);
+    ClassDB::bind_method(D_METHOD("get_texture_e_key"), &SimCore::get_texture_e_key);
     ClassDB::bind_method(D_METHOD("get_smooth_mesh_arrays"), &SimCore::get_smooth_mesh_arrays);
     ClassDB::bind_method(D_METHOD("get_map_lookup", "width", "height"), &SimCore::get_map_lookup);
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
@@ -480,6 +488,7 @@ PackedByteArray SimCore::get_texture_b() const { return to_bytes(held_->texture_
 PackedByteArray SimCore::get_texture_c() const { return to_bytes(held_->texture_c); }
 PackedByteArray SimCore::get_texture_d() const { return to_bytes(held_->texture_d); }
 PackedByteArray SimCore::get_texture_e() const { return to_bytes(held_->texture_e); }
+int64_t SimCore::get_texture_e_key() const { return static_cast<int64_t>(held_->texture_e_key); }
 int SimCore::get_texture_width() const { return core::Snapshot::kTextureWidth; }
 int SimCore::get_texture_height() const { return held_->texture_height; }
 

@@ -7,7 +7,7 @@ uniform sampler2D data_a : filter_nearest, repeat_disable;  // elevation m, temp
 uniform sampler2D data_b : filter_nearest, repeat_disable;  // biome id, wind east, wind north, annual temperature C
 uniform sampler2D data_c : filter_nearest, repeat_disable;  // slope east, slope north (m/km), annual precipitation mm/yr, cradle
 uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover, ocean current east, north (m/s), seasonal ice range
-uniform sampler2D data_e : filter_nearest, repeat_disable;  // ash and haze optical depth, steam 0..1, current heat W/m2
+uniform sampler2D data_e : filter_nearest, repeat_disable;  // 8 bits: ash, haze, steam, current heat (fetch_e decodes)
 uniform int tex_width = 2048;
 // The living planet (main.gd): flow_time runs while time does, in seconds
 // of the view's animation; season_cos is +1 at the depth of the northern
@@ -94,7 +94,13 @@ vec4 fetch_a(int id) { return texelFetch(data_a, texel(id), 0); }
 vec4 fetch_b(int id) { return texelFetch(data_b, texel(id), 0); }
 vec4 fetch_c(int id) { return texelFetch(data_c, texel(id), 0); }
 vec4 fetch_d(int id) { return texelFetch(data_d, texel(id), 0); }
-vec4 fetch_e(int id) { return texelFetch(data_e, texel(id), 0); }
+// Texture E is 8 bits a channel (the core's Snapshot::kE constants): ash
+// optical depth 0 to 6, haze 0 to 4, steam 0 to 1, the current's heat -40
+// to 40 W/m2 with 127 as none.
+vec4 fetch_e(int id) {
+	vec4 e = texelFetch(data_e, texel(id), 0);
+	return vec4(e.r * 6.0, e.g * 4.0, e.b, (e.a * 255.0 - 127.0) * (40.0 / 127.0));
+}
 
 // Ice and snow at this point of the illustrative year: the annual mean
 // swept by the seasonal range, winter in one hemisphere and summer in the

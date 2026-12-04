@@ -32,6 +32,7 @@ var _tex_b: ImageTexture
 var _tex_c: ImageTexture
 var _tex_d: ImageTexture
 var _tex_e: ImageTexture
+var _e_key := -1              # texture E's key as last uploaded (0: it changes every snapshot)
 var _img_c: Image             # the latest annual rainfall data, for the ripple
 var _ripple_base: Image
 var _ripple_until := 0
@@ -205,7 +206,12 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var img_b := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_b())
 	var img_c := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_c())
 	var img_d := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_d())
-	var img_e := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_e())
+	# Texture E (ash, haze, steam, the current's heat) changes only with the
+	# terrain while the air is clear and no sea steams: skip the upload then.
+	var e_key: int = sim.get_texture_e_key()
+	var fresh_e := e_key == 0 or e_key != _e_key or _tex_e == null or _tex_size != Vector2i(w, h)
+	_e_key = e_key
+	var img_e: Image = Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_e()) if fresh_e else null
 	_img_c = img_c
 	if _tex_a == null or _tex_size != Vector2i(w, h):
 		_tex_a = ImageTexture.create_from_image(img_a)
@@ -226,7 +232,8 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		_tex_b.update(img_b)
 		_tex_c.update(img_c)
 		_tex_d.update(img_d)
-		_tex_e.update(img_e)
+		if fresh_e:
+			_tex_e.update(img_e)
 	var params: Dictionary = state.get("params", {})
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)

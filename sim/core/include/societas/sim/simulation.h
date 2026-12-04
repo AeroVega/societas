@@ -118,6 +118,9 @@ public:
     const std::vector<float> &elevation() const { return elevation_; }
     const AtmosphereState &atmosphere() const { return atmosphere_; }
     const Climate &climate() const { return *climate_; }
+    // Changes whenever the terrain-derived inputs are recomputed (unique
+    // across planets), so views can tell when terrain-bound data changed.
+    uint64_t terrain_serial() const { return terrain_serial_; }
     Greenhouse greenhouse() const { return compute_greenhouse(atmosphere_); }
     int climate_level() const { return climate_->coarse().level(); }
     PlanetPhysics physics() const { return derive_physics(params_.radius_km); }
@@ -250,6 +253,7 @@ private:
     bool paused_ = false;
     double atmosphere_last_ = 0.0;
     bool terrain_dirty_ = true;
+    uint64_t terrain_serial_ = 0;
     std::vector<RecordedCommand> log_;
     History history_;
     LifeState life_;
@@ -257,6 +261,7 @@ private:
     FateState fate_;
     FateReading fate_reading_;  // derived
     Aerosols aerosols_;         // derived (pictures of the air)
+    double aerosol_dt_ = 0.0;   // years since the air last stepped
     ShoreMap shores_;     // terrain-derived
     LayerTimes layer_times_;
 
