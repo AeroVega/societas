@@ -59,8 +59,44 @@ enum class ActKind : int32_t {
     None = 0,
     Comet = 1,        // an icy comet: water in, a crater, a short warm pulse
     VolcanicAge = 2,  // a volcanic age: carbon dioxide and water vapour for millions of years, a lava province
+    MoonImpact = 3,   // a giant impact that makes a moon (once, before first life)
 };
-constexpr int32_t kLastActKind = 2;
+constexpr int32_t kLastActKind = 3;
+
+// The moon-forming impact (design notes, sprint 3). Facts first: the Moon is
+// 1.23% of Earth's mass, now 60 Earth radii away; the impact that made it
+// was a Mars-sized body, about 0.1 Earth masses, arriving near escape speed
+// at about 45 degrees. Its tide is about 2.2 times the Sun's, and it holds
+// Earth's tilt steady (without one, Mars's tilt wanders from 0 to 60 degrees).
+namespace moon {
+constexpr double kEarthMoonMass = 0.0123;      // of the planet's mass
+constexpr double kEarthMoonDistance = 60.0;    // planet radii
+constexpr double kMinMass = 0.002, kMaxMass = 0.03;
+constexpr double kMinDistance = 20.0, kMaxDistance = 90.0;
+constexpr double kWanderDeg = 8.0;             // a moonless planet's tilt wanders this far (Mars: about 30)
+constexpr double kSteadyMass = 0.006;          // a moon this heavy holds the tilt fully steady
+constexpr double kBasinRadiusKm = 1200.0;
+constexpr double kBasinDepthM = 2500.0;
+// The real impact melted the crust into a magma ocean; the game leaves its
+// heat out (a distortion), since it comes before life and would only make
+// the barren planet briefly lost.
+constexpr double kImpactHeatWm2 = 0.0;
+}  // namespace moon
+
+// The impact that would make a moon of this mass (planet masses) and
+// distance (planet radii), and what it leaves behind.
+struct MoonImpact {
+    double impactor_mass = 0.0;   // planet masses
+    double speed_kms = 0.0;
+    double angle_deg = 0.0;       // from straight down
+    double day_hours = 0.0;       // the spin it leaves (after the early tides have braked it)
+    double tilt_deg = 0.0;
+    double tide = 0.0;            // the moon's tide, relative to Earth's Moon
+};
+MoonImpact design_moon(double moon_mass, double distance_radii, double escape_velocity_kms);
+// Relative tide of a moon (1 for Earth's Moon), and how steady it holds the tilt (0 to 1).
+double moon_tide(double moon_mass, double distance_radii);
+double moon_steadiness(double moon_mass);
 
 namespace acts {
 constexpr double kCometWaterM = 25.0;             // global layer of water per comet
@@ -86,6 +122,11 @@ struct FateState {
     int32_t lost = 0;               // the Runaway that took the planet, once past the point of no return
     double lost_years = -1.0;
     int32_t comets = 0, volcanic_ages = 0;
+    // The moon, once an impact has made one.
+    double moon_mass = 0.0;         // planet masses; 0: no moon
+    double moon_distance = 0.0;     // planet radii
+    double moon_years = -1.0;       // when it formed
+    bool has_moon() const { return moon_mass > 0.0; }
 
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);

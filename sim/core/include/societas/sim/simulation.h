@@ -45,6 +45,9 @@ struct WorldConfig {
     bool developer_mode = false;  // start with the engine's full ranges open
     int grid_level = -1;     // -1: from the planet radius (2.2)
     int climate_level = -1;  // -1: grid level minus kClimateLevelOffset
+    // Start with an Earth-like moon already in place, with no impact (tests
+    // and tools that want a steady tilt). Players make theirs by impact.
+    bool start_moon = false;
 };
 
 // Seconds of real time per tick and the time speeds, in simulated years per
@@ -117,7 +120,11 @@ public:
     Greenhouse greenhouse() const { return compute_greenhouse(atmosphere_); }
     int climate_level() const { return climate_->coarse().level(); }
     PlanetPhysics physics() const { return derive_physics(params_.radius_km); }
-    Orbit orbit() const { return Orbit(params_); }
+    Orbit orbit() const { return Orbit(effective_params()); }
+    // The parameters the physics sees: the player's, with a moonless
+    // planet's tilt wandering about them over millions of years.
+    PlanetParams effective_params() const;
+    double tilt_wander_deg() const;
     SunState sun() const { return orbit().at(time_years_); }
 
     uint64_t tick() const { return tick_; }
@@ -192,6 +199,7 @@ private:
     void on_params_changed(const PlanetParams &old_params);
     void record_history();
     void act(int32_t kind, const Vec3 &where);
+    void moon_impact(const Vec3 &where, double mass, double distance);
     // `now` lets the sea follow at once (after an act); otherwise it follows
     // every tenth tick, so a loaded planet keeps the same rhythm.
     void update_fate(double dt_years, bool now = false);

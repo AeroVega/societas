@@ -67,6 +67,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->liquid_ocean_share = climate.liquid_ocean_share();
     s->fate = sim.fate();
     s->fate_reading = sim.fate_reading();
+    s->tilt_wander_deg = sim.tilt_wander_deg();
+    s->escape_velocity_kms = sim.physics().escape_velocity_kms;
     s->life_odds = sim.life_odds();
     s->life = sim.life();
     const int life_cell = s->life.first_life_cell;

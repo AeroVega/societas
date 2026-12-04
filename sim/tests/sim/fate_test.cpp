@@ -231,3 +231,68 @@ TEST_CASE("fate calibration report" * doctest::skip()) {
         }
     }
 }
+
+TEST_CASE("an Earth-like moon needs an Earth-like impact and leaves an Earth-like spin and tilt") {
+    const MoonImpact m = design_moon(moon::kEarthMoonMass, moon::kEarthMoonDistance, 11.2);
+    CHECK(m.impactor_mass == doctest::Approx(0.1).epsilon(0.02));
+    CHECK(m.speed_kms == doctest::Approx(11.2).epsilon(0.02));
+    CHECK(m.angle_deg == doctest::Approx(45.0));
+    CHECK(m.day_hours == doctest::Approx(24.0));
+    CHECK(m.tilt_deg == doctest::Approx(23.4));
+    CHECK(m.tide == doctest::Approx(1.0));
+    // A bigger, closer moon: a bigger impactor and stronger tides.
+    const MoonImpact big = design_moon(0.025, 40.0, 11.2);
+    CHECK(big.impactor_mass > m.impactor_mass);
+    CHECK(big.tide > 5.0);
+    CHECK(moon_steadiness(0.0) == 0.0);
+    CHECK(moon_steadiness(moon::kEarthMoonMass) == 1.0);
+}
+
+TEST_CASE("the moon-forming impact makes a moon once, sets the spin and tilt, and its tides help first life") {
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.create(small_world(), error));
+    sim.apply(Command::set_speed(kSpeed1My));
+    run(sim, 5);
+    const double shores_before = sim.life_odds().factor[kLifeShores];
+    sim.apply(Command::moon_impact(normalize(Vec3{0.2, -0.5, 0.6}), 0.02, 45.0));
+    run(sim, 2);
+    REQUIRE(sim.fate().has_moon());
+    const MoonImpact m = design_moon(0.02, 45.0, sim.physics().escape_velocity_kms);
+    CHECK(sim.params().axial_tilt_deg == doctest::Approx(m.tilt_deg));
+    CHECK(sim.params().day_length_hours == doctest::Approx(m.day_hours));
+    CHECK(sim.band_center().axial_tilt_deg == doctest::Approx(m.tilt_deg));
+    CHECK(sim.life_odds().tide > 2.0);
+    CHECK(sim.life_odds().factor[kLifeShores] > shores_before);
+    // There is only one moon-forming impact.
+    sim.apply(Command::moon_impact(normalize(Vec3{1.0, 0.0, 0.0}), 0.005, 80.0));
+    run(sim, 1);
+    CHECK(sim.fate().moon_mass == doctest::Approx(0.02));
+    // It survives a save.
+    const auto bytes = sim.save();
+    Simulation b;
+    REQUIRE(b.load(bytes.data(), bytes.size(), error));
+    CHECK(b.fate().moon_distance == doctest::Approx(45.0));
+    CHECK(b.state_hash() == sim.state_hash());
+}
+
+TEST_CASE("without a moon the tilt wanders over millions of years; a moon holds it steady") {
+    double lo = 1e9, hi = -1e9, lo_m = 1e9, hi_m = -1e9;
+    for (bool with_moon : {false, true}) {
+        WorldConfig cfg = small_world();
+        cfg.start_moon = with_moon;
+        Simulation sim;
+        std::string error;
+        REQUIRE(sim.create(cfg, error));
+        CHECK(sim.tilt_wander_deg() == 0.0);  // a new planet starts at its chosen tilt
+        sim.apply(Command::set_speed(kSpeed1My));
+        for (int k = 0; k < 30 * 12; ++k) {
+            sim.step();
+            const double t = sim.orbit().tilt_rad() * kRadToDeg;
+            (with_moon ? lo_m : lo) = std::min(with_moon ? lo_m : lo, t);
+            (with_moon ? hi_m : hi) = std::max(with_moon ? hi_m : hi, t);
+        }
+    }
+    CHECK(hi - lo > 6.0);
+    CHECK(hi_m - lo_m == doctest::Approx(0.0));
+}

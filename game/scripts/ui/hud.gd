@@ -76,6 +76,10 @@ var _act_buttons: Array[Button] = []
 var _act_note: Label
 var _ocean_row: Array[Control] = []
 var _alarm: PanelContainer
+var _moon_box: VBoxContainer
+var _moon_design: VBoxContainer
+var _moon_text: Label
+var _moon_strike: Button
 var _alarm_title: Label
 var _alarm_text: Label
 var _alarm_revert: Button
@@ -121,8 +125,8 @@ func setup(main_node: Node) -> void:
 	_flash.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_flash.offset_left = -640
 	_flash.offset_right = -20
-	_flash.offset_top = -48
-	_flash.offset_bottom = -20
+	_flash.offset_top = -196  # above the overlay bar and the ripple line
+	_flash.offset_bottom = -164
 	_flash.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_flash)
 	_build_banner()
@@ -411,6 +415,55 @@ func _build_water_section(box: VBoxContainer) -> void:
 	_act_buttons[1].tooltip_text = "For 3 million years: 15 times the volcanoes' carbon dioxide and some water vapour, and a lava province.\nAges that overlap add up."
 	box.add_child(row)
 	_act_note = _note(box, "Pick an act, then click the globe where it happens. Acts are events in the world: undo doesn't reverse them.")
+	_build_moon_section(box)
+
+
+# The moon: designed by the player in the barren-rock era, made by a giant
+# impact the core works out; afterwards, what it does for the planet.
+func _build_moon_section(box: VBoxContainer) -> void:
+	_heading(box, "Moon")
+	_moon_box = box
+	_moon_design = VBoxContainer.new()
+	_moon_design.add_theme_constant_override("separation", 6)
+	box.add_child(_moon_design)
+	_slider(_moon_design, "moon_mass", "Moon size", 0.2, 2.4, 0.05,
+		func(v): return "%.2f × the Moon" % v,
+		func(v):
+			main.moon_mass = v * 0.0123
+			_refresh_moon())
+	_slider(_moon_design, "moon_distance", "Distance", 20.0, 90.0, 1.0,
+		func(v): return "%.0f planet radii" % v,
+		func(v):
+			main.moon_distance = v
+			_refresh_moon())
+	_sliders["moon_mass"].set_value_no_signal(1.0)
+	_sliders["moon_distance"].set_value_no_signal(60.0)
+	_value_labels["moon_mass"].text = "1.00 × the Moon"
+	_value_labels["moon_distance"].text = "60 planet radii"
+	_moon_strike = _button(_moon_design, "Strike: make this moon (O)", func(): main.set_act(3 if main.act_kind != 3 else 0), true)
+	_moon_strike.tooltip_text = "Once, before first life. Click the globe where the impactor strikes."
+	_act_buttons.append(_moon_strike)
+	_moon_text = _note(box, "")
+
+
+func _refresh_moon() -> void:
+	if _moon_text == null or main.sim == null:
+		return
+	var f: Dictionary = _state.get("fate", {})
+	if f.get("has_moon", false):
+		_moon_design.visible = false
+		_moon_text.text = "A moon %.2f × the Moon's mass at %.0f planet radii. Its tides are %.1f × Earth's, filling tidal pools along the coasts, and it holds the tilt steady." % [
+			f["moon_mass"] / 0.0123, f["moon_distance"], f.get("moon_tide", 0.0)]
+		return
+	var life_present: bool = _state.get("life", {}).get("present", false)
+	_moon_design.visible = not life_present
+	var wander := "No moon: the tilt wanders up to ±8° over millions of years (now %+.0f°), and the tides are the sun's alone." % f.get("tilt_wander_deg", 0.0)
+	if life_present:
+		_moon_text.text = wander + " The moon-forming era has passed."
+		return
+	var d: Dictionary = main.sim.design_moon(main.moon_mass, main.moon_distance)
+	_moon_text.text = "%s\nThe impact that would make this moon: a body %.2f × this planet's mass at %.1f km/s, %.0f° from straight down. It would leave a %.0f-hour day, a %.0f° tilt and tides %.1f × Earth's." % [
+		wander, d["impactor_mass"], d["speed_kms"], d["angle_deg"], d["day_hours"], d["tilt_deg"], d["tide"]]
 
 
 func on_act_changed() -> void:
@@ -420,6 +473,8 @@ func on_act_changed() -> void:
 		_act_note.text = "Click where the comet strikes. Esc to cancel."
 	elif main.act_kind == 2:
 		_act_note.text = "Click where the lava wells up. Esc to cancel."
+	elif main.act_kind == 3:
+		_act_note.text = "Click where the impactor strikes. Esc to cancel."
 	else:
 		_act_note.text = "Pick an act, then click the globe where it happens. Acts are events in the world: undo doesn't reverse them."
 
@@ -635,7 +690,7 @@ func _build_help() -> void:
 		["R / L / M / D", "Raise, lower, smooth or drag brush (drag moves continents; again to turn off)"],
 		["[ / ]", "Smaller or larger brush"],
 		["Esc", "Brush or act off, clear the inspector"],
-		["C / V", "Pick an act: an icy comet or a volcanic age, then click the globe"],
+		["C / V / O", "Pick an act: an icy comet, a volcanic age or the moon-forming impact, then click the globe"],
 		["Ctrl+Z / Ctrl+Y", "Undo or redo a brush drag or a setting"],
 		["N", "Day-night shading on or off"],
 		["Tab", "Show or hide the column of maps; click a map to put its layer on the globe"],
@@ -862,6 +917,7 @@ func _on_snapshot(state: Dictionary) -> void:
 	_update_life(state)
 	_update_fate(state)
 	_sync_era(state)
+	_refresh_moon()
 	if state.get("annual_climate", false) != _legend_annual:
 		on_overlay_changed(_legend_overlay)
 	if main.selected_cell >= 0:
@@ -1210,7 +1266,7 @@ func on_brush_changed() -> void:
 # It glides there when the column comes or goes (cubic ease-out, 260 ms).
 func _place_inspector(animate := false) -> void:
 	var right := -12.0 - (minimaps.shown_width() if minimaps else 0.0)
-	var targets := [[_inspector, right, right - PANEL_WIDTH], [_flash, right - 8.0, right - 8.0 - 620.0]]
+	var targets := [[_inspector, right, right - PANEL_WIDTH], [_flash, right - 8.0, right - 8.0 - 560.0]]
 	if _place_tween and _place_tween.is_valid():
 		_place_tween.kill()
 	if not animate or UiMotion.reduced():

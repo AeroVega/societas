@@ -171,6 +171,18 @@ func run(main_node: Node) -> int:
 	_check(FileAccess.file_exists(Game.slot_path(Game.AUTOSAVE_SLOT)), "autosave written")
 	_check(FileAccess.file_exists(Game.slot_path(Game.AUTOSAVE_PREVIOUS_SLOT)), "the previous autosave kept")
 
+	# The moon-forming impact: once, before life; the moon appears and the
+	# moon designer gives way to what the moon does.
+	main.new_planet(Game.default_config())
+	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._moon_known >= 0)
+	_check(not main.state["fate"]["has_moon"] and main.ui._moon_design.visible, "a new planet has no moon, and the moon can be designed")
+	main._moon_strike = Vector3(0.0, 0.3, 1.0).normalized()
+	main.sim.moon_impact(main._moon_strike, 0.0123, 60.0)
+	await _wait_for(func(): return main.state["fate"]["has_moon"])
+	_check(main.state["fate"]["has_moon"] and absf(main.state["params"]["axial_tilt_deg"] - 23.4) < 0.01, "an Earth-like moon leaves an Earth-like tilt")
+	await tree.create_timer(0.3).timeout
+	_check(not main.ui._moon_design.visible, "the moon is made once")
+
 	# Acts and the planet's fate: a comet raises the sea; piling up volcanic
 	# ages tips the planet, the first warning sign saves a safe point, the
 	# alarm pauses the game, and revert goes back to the safe point.

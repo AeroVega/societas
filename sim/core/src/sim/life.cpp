@@ -90,7 +90,7 @@ ShoreMap find_shores(const GridMapping &mapping, const std::vector<float> &eleva
 }
 
 LifeOdds assess_life(const Climate &climate, const ShoreMap &shores, double radius_km, const History &history,
-                     double time_years, const LifeTuning &tu) {
+                     double time_years, double tide, const LifeTuning &tu) {
     LifeOdds o;
     const HexGrid &g = climate.coarse();
     const int n = g.cell_count();
@@ -130,6 +130,9 @@ LifeOdds assess_life(const Climate &climate, const ShoreMap &shores, double radi
     // one perfect warm bay counts alongside miles of average coast.
     const double coast = std::min(1.0, shore_km / tu.full_coast_km);
     o.factor[kLifeShores] = 1.0 - (1.0 - coast) * (1.0 - tu.best_bay_weight * best * best);
+    // A moon's tides fill tidal pools along those coasts.
+    o.tide = std::max(0.0, tide);
+    o.factor[kLifeShores] = std::min(1.0, o.factor[kLifeShores] * (1.0 + tu.tide_gain * std::min(o.tide, 2.0)));
     // Vents need a sea floor; they work under ice too, more slowly once
     // most of the sea has frozen.
     const double ocean = climate.ocean_area_share();

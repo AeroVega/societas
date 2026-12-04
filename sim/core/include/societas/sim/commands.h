@@ -73,6 +73,14 @@ struct Command {
         c.brush.center = where;
         return c;
     }
+    // The moon-forming impact (ActKind 3): the moon's mass (planet masses)
+    // and distance (planet radii) travel in the brush fields.
+    static Command moon_impact(const Vec3 &where, double mass, double distance) {
+        Command c = make_act(3, where);
+        c.brush.strength = mass;
+        c.brush.radius_km = distance;
+        return c;
+    }
     static Command of(CommandType type) {
         Command c;
         c.type = type;

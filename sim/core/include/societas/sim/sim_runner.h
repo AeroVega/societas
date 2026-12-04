@@ -84,6 +84,8 @@ struct Snapshot {
     // The planet's fate: water, acts and the runaways' warning signs.
     FateState fate;
     FateReading fate_reading;
+    double tilt_wander_deg = 0.0;  // a moonless planet's tilt, off its setting now
+    double escape_velocity_kms = 11.2;
 
     // Per-cell fields on the display grid.
     std::vector<float> elevation;

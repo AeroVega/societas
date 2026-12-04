@@ -21,7 +21,12 @@ var _dev_sent = null  # the developer-mode value last sent to the core, until a 
 
 var brush_kind := -1  # -1 none, 0 raise, 1 lower, 2 smooth
 var act_kind := 0     # 0 none, 1 icy comet, 2 volcanic age: armed, waiting for a click on the globe
-const ACT_RADIUS_KM := {1: 140.0, 2: 700.0}
+const ACT_RADIUS_KM := {1: 140.0, 2: 700.0, 3: 1200.0}
+var moon_mass := 0.0123      # the moon the player is designing (planet masses)
+var moon_distance := 60.0    # and its distance (planet radii)
+var moon_view: Node3D
+var _moon_known := -1        # -1 until a planet's first snapshot; then 0 or 1
+var _moon_strike := Vector3.RIGHT
 const FATE_LOST := 4
 var _fate_seen := -1  # the fate stage last seen for this planet; -1 until its first snapshot
 var brush_radius_km := 400.0
@@ -69,6 +74,9 @@ func _ready() -> void:
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	add_child(rig)
+	moon_view = load("res://scripts/moon_view.gd").new()
+	moon_view.name = "MoonView"
+	add_child(moon_view)
 	templates = Game.templates
 
 	sim = ClassDB.instantiate("SimCore")
@@ -164,6 +172,7 @@ func new_planet(config: Dictionary) -> void:
 # A new or loaded planet: whatever life it has was not just born. Snapshots
 # up to the current version still show the old planet.
 func _forget_life() -> void:
+	_moon_known = -1
 	_fate_seen = -1
 	_sky_set = false
 	_life_known = -1
@@ -246,6 +255,23 @@ func _sync_fate() -> void:
 	_fate_seen = stage
 
 
+# The moon: shown once the core has one; the impact plays when it forms
+# during play (a loaded planet's moon is simply there).
+func _sync_moon() -> void:
+	var f: Dictionary = state.get("fate", {})
+	var has: bool = f.get("has_moon", false)
+	moon_view.set_moon(has, f.get("moon_mass", 0.0), f.get("moon_distance", 60.0))
+	var was := _moon_known
+	_moon_known = 1 if has else 0
+	if was == 0 and has:
+		var d: Dictionary = sim.design_moon(f["moon_mass"], f["moon_distance"])
+		moon_view.play_impact(_moon_strike, d.get("angle_deg", 45.0), d.get("impactor_mass", 0.1))
+		# From above the orbit and far enough out to watch the ring gather into a moon.
+		rig.focus_on((_moon_strike.rotated(Vector3.UP, 0.6) + Vector3.UP * 1.4).normalized(), 5.8)
+		if ui:
+			ui.flash("A giant impact: a moon forms from the debris, and the planet spins and tilts anew.")
+
+
 func _save_safe_point() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
 	sim.save_to_file(Game.slot_absolute_path(Game.SAFE_SLOT), "Last safe point", Game.now_text(), "")
@@ -283,11 +309,15 @@ func _do_act(screen_pos: Vector2) -> void:
 	var dir := rig.pick(screen_pos)
 	if dir == Vector3.ZERO:
 		return
-	sim.act(act_kind, dir)
+	if act_kind == 3:
+		_moon_strike = dir
+		sim.moon_impact(dir, moon_mass, moon_distance)
+	else:
+		sim.act(act_kind, dir)
+		if ui:
+			ui.flash("An icy comet strikes: the seas rise." if act_kind == 1
+				else "A volcanic age begins: lava and carbon dioxide for 3 million years.")
 	last_edit_ms = Time.get_ticks_msec()
-	if ui:
-		ui.flash("An icy comet strikes: the seas rise." if act_kind == 1
-			else "A volcanic age begins: lava and carbon dioxide for 3 million years.")
 	set_act(0)
 
 
@@ -391,6 +421,7 @@ func _process(_delta: float) -> void:
 			if not state.get("busy", false) and _version > _life_gate_version:
 				_sync_life()
 				_sync_fate()
+				_sync_moon()
 		_sync_developer_mode()
 		var saves: int = state.get("saves_done", 0)
 		if saves != _saves_seen:
@@ -465,6 +496,8 @@ func _update_sun() -> void:
 		day_night = 0.0
 	sun_direction = sun
 	globe.set_sun(sun, day_night)
+	moon_view.sun_dir = sun
+	moon_view.advance(delta, not paused, Game.settings.reduce_motion)
 	# Seasons on the globe: the annual climate's ice range swept by the
 	# illustrative year (in the seasonal mode the range is zero).
 	globe.set_motion(flow_time, _season_cos, Game.settings.reduce_motion)
@@ -618,6 +651,9 @@ func _handle_key(key: InputEventKey) -> void:
 			set_act(1 if act_kind != 1 else 0)
 		KEY_V:
 			set_act(2 if act_kind != 2 else 0)
+		KEY_O:
+			if not state.get("fate", {}).get("has_moon", false) and not state.get("life", {}).get("present", false):
+				set_act(3 if act_kind != 3 else 0)
 
 
 func set_brush(kind: int) -> void:

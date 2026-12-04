@@ -24,9 +24,9 @@ The core/bindings split keeps the simulation testable without launching Godot an
 | Atmosphere | `sim/core/*/atmosphere/` | Gas table (data), partial pressures, the carbonate-silicate thermostat (semi-implicit step), greenhouse forcing. |
 | Terrain | `sim/core/*/terrain/` | Blank, seeded and template starts; PNG heightmap decoding; brushes clamped to the relief limits; the ocean level for a share of sea. |
 | Climate | `sim/core/*/climate/` | Rules-based climate on a coarse grid with a seasonal and an annual mode, downscaling, biomes, `explain`. |
-| Sim | `sim/core/*/sim/` | `Simulation` (state, commands, clock, undo and redo, saves), `History` (CO2 and temperature over time), `assess_habitability`, `life.h` (first life: the low coasts, the odds and their five factors, the prebiotic chemistry, where life starts), `SimRunner` (sim thread, snapshots, background saves), `GlobeMesh` (hex fans and the smooth cell-center mesh). |
+| Sim | `sim/core/*/sim/` | `Simulation` (state, commands, clock, undo and redo, saves), `History` (CO2 and temperature over time), `assess_habitability`, `life.h` (first life: the low coasts, the odds and their five factors, the prebiotic chemistry, where life starts), `fate.h` (the runaways and their warning stages, the water budget, the acts: comets, volcanic ages, the moon-forming impact), `SimRunner` (sim thread, snapshots, background saves), `GlobeMesh` (hex fans, the smooth cell-center mesh, and the mini maps' lookup from map pixels to its triangles). |
 
-Data flow: the Godot side sends commands (`SimCore.set_params`, `brush`, `begin_stroke`, `undo`, `set_speed`, `set_developer_mode`, ...) that `SimRunner` queues and applies at the next 30 Hz tick; after ticks it publishes an immutable `Snapshot` (display-grid fields and three half-float textures), which `main.gd` uploads to the globe shaders. Saves are requests too: the sim thread writes them between ticks. The globe meshes are built once per grid from `build_smooth_globe_mesh` (the player's view) and `build_globe_mesh` (developer mode).
+Data flow: the Godot side sends commands (`SimCore.set_params`, `brush`, `begin_stroke`, `undo`, `set_speed`, `set_developer_mode`, ...) that `SimRunner` queues and applies at the next 30 Hz tick; after ticks it publishes an immutable `Snapshot` (display-grid fields and four half-float textures: the fourth holds cloud cover, ocean currents and the seasonal ice range), which `main.gd` uploads to the globe shaders. Saves are requests too: the sim thread writes them between ticks. The globe meshes are built once per grid from `build_smooth_globe_mesh` (the player's view) and `build_globe_mesh` (developer mode).
 
 ## Game structure
 
@@ -35,8 +35,8 @@ Data flow: the Godot side sends commands (`SimCore.set_params`, `brush`, `begin_
 | Scenes | `game/scenes/` | `title.tscn` (the main scene), `new_game.tscn`, `main.tscn` (play). |
 | `Game` autoload | `game/scripts/game.gd` | Settings (`user://settings.cfg`), the shared theme, the save slots in `user://saves/`, and the start the title flow hands to the play scene. |
 | Play scene | `game/scripts/main.gd`, `globe.gd`, `camera_rig.gd` | Owns the `SimCore` handle, the globe view and the input; autosave. |
-| Interface | `game/scripts/ui/` | HUD, history chart, pause menu, save and load panels, options, title and New game screens, `ui_theme.gd` (the one theme). |
-| Palette and shaders | `game/scripts/palette.gd`, `game/assets/shaders/` | One palette for shaders and legends; `globe.gdshader` (smooth), `globe_cells.gdshader` (raw cells), shared `globe_common.gdshaderinc`. |
+| Interface | `game/scripts/ui/` | HUD, history chart, the mini-map column (`minimap_panel.gd`), the fate dials, the ripple, pause menu, save and load panels, options, title and New game screens, `ui_theme.gd` (the one theme), `motion.gd` (`UiMotion`: every control's motion, added by the Game autoload). |
+| Palette and shaders | `game/scripts/palette.gd`, `game/assets/shaders/` | One palette for shaders and legends; `globe.gdshader` (smooth), `globe_cells.gdshader` (raw cells), `clouds.gdshader`, `sun.gdshader`, `moon.gdshader`, `minimap.gdshader` (a flat map per layer), shared `globe_common.gdshaderinc`. `moon_view.gd` draws the moon and its impact. |
 | Tool runs | `game/scripts/automation.gd`, `benchmark.gd`, `screenshot_set.gd`, `review_kit.gd`; `game/tests/` | Driven by command-line arguments; the title goes straight to the play scene when there are any. |
 
 ## Directory map

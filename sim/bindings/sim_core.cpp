@@ -105,6 +105,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("undo"), &SimCore::undo);
     ClassDB::bind_method(D_METHOD("act", "kind", "direction"), &SimCore::act);
     ClassDB::bind_method(D_METHOD("brush_drag", "from", "to", "radius_km"), &SimCore::brush_drag);
+    ClassDB::bind_method(D_METHOD("moon_impact", "direction", "mass", "distance"), &SimCore::moon_impact);
+    ClassDB::bind_method(D_METHOD("design_moon", "mass", "distance"), &SimCore::design_moon);
     ClassDB::bind_method(D_METHOD("redo"), &SimCore::redo);
     ClassDB::bind_method(D_METHOD("load_bytes", "bytes"), &SimCore::load_bytes);
     ClassDB::bind_method(D_METHOD("set_publish_interval", "ticks"), &SimCore::set_publish_interval);
@@ -221,8 +223,26 @@ void SimCore::brush_drag(const Vector3 &from, const Vector3 &to, double radius_k
     runner_->push(core::Command::stroke(b));
 }
 
+void SimCore::moon_impact(const Vector3 &direction, double mass, double distance) {
+    runner_->push(core::Command::moon_impact(core::normalize(to_core(direction)), mass, distance));
+}
+
+// The impact that would make this moon on the current planet, and what it leaves.
+Dictionary SimCore::design_moon(double mass, double distance) const {
+    const core::MoonImpact m = core::design_moon(mass, distance, held_->escape_velocity_kms);
+    Dictionary d;
+    d["impactor_mass"] = m.impactor_mass;
+    d["speed_kms"] = m.speed_kms;
+    d["angle_deg"] = m.angle_deg;
+    d["day_hours"] = m.day_hours;
+    d["tilt_deg"] = m.tilt_deg;
+    d["tide"] = m.tide;
+    d["steadiness"] = core::moon_steadiness(mass);
+    return d;
+}
+
 void SimCore::act(int kind, const Vector3 &direction) {
-    if (kind < 1 || kind > core::kLastActKind) return;
+    if (kind < 1 || kind > 2) return;  // the moon goes through moon_impact
     runner_->push(core::Command::make_act(kind, core::normalize(to_core(direction))));
 }
 
@@ -374,6 +394,13 @@ Dictionary SimCore::get_state() const {
     fate["lost_years"] = s.fate.lost_years;
     fate["comets"] = s.fate.comets;
     fate["volcanic_ages"] = s.fate.volcanic_ages;
+    fate["has_moon"] = s.fate.has_moon();
+    fate["moon_mass"] = s.fate.moon_mass;
+    fate["moon_distance"] = s.fate.moon_distance;
+    fate["moon_years"] = s.fate.moon_years;
+    fate["moon_tide"] = core::moon_tide(s.fate.moon_mass, s.fate.moon_distance);
+    fate["tilt_wander_deg"] = s.tilt_wander_deg;
+    fate["tilt_steadiness"] = core::moon_steadiness(s.fate.moon_mass);
     d["fate"] = fate;
 
     Dictionary times;

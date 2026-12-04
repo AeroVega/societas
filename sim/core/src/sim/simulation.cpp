@@ -229,7 +229,8 @@ void Simulation::refresh_terrain_derived() {
 }
 
 void Simulation::update_life(double dt_years) {
-    life_odds_ = assess_life(*climate_, shores_, params_.radius_km, history_, time_years_);
+    life_odds_ = assess_life(*climate_, shores_, params_.radius_km, history_, time_years_,
+                             moon_tide(fate_.moon_mass, fate_.moon_distance));
     if (life_.present()) return;
     life_.progress = std::min(1.0, life_.progress + life_odds_.progress_per_myr * dt_years * 1e-6);
     if (life_.progress >= 1.0) {
@@ -303,6 +304,11 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     clear_undo();
     life_ = LifeState{};
     fate_ = FateState{};
+    if (config.start_moon) {
+        fate_.moon_mass = moon::kEarthMoonMass;
+        fate_.moon_distance = moon::kEarthMoonDistance;
+        fate_.moon_years = 0.0;
+    }
     fate_.ice_reference_m = ice_locked_m();
     update_life(0.0);
     read_fate();
@@ -372,7 +378,10 @@ void Simulation::apply(const Command &command) {
         }
         case CommandType::Act:
             close_stroke();
-            act(command.act, command.brush.center);
+            if (command.act == static_cast<int32_t>(ActKind::MoonImpact))
+                moon_impact(command.brush.center, command.brush.strength, command.brush.radius_km);
+            else
+                act(command.act, command.brush.center);
             break;
         case CommandType::BeginStroke:
             close_stroke();
@@ -474,9 +483,13 @@ void Simulation::step() {
         atmosphere_last_ = time_years_;
     }
     layer_times_.atmosphere_ms = ms_since(t0);
-    update_life(dt);
-    update_fate(dt);
+    // History first, and the sea moved to follow its water with the coasts
+    // redrawn, so the odds of life read what a reload would.
     if (tick_ % History::kTicksPerSample == 0) record_history();
+    update_fate(dt);
+    settle();
+    update_life(dt);
+    read_fate();
 }
 
 uint64_t Simulation::state_hash() const {
@@ -785,6 +798,28 @@ PlanetParams Simulation::within_limits(const PlanetParams &incoming, uint32_t ma
     return merge_params(limited, params_, ~mask & kParamAll);
 }
 
+// Without a moon the tilt wanders, slowly and deterministically (seeded): two
+// swings of about 4 and 10 million years (a distortion: Mars's chaotic tilt
+// wanders further and less regularly). A heavy moon holds it steady.
+double Simulation::tilt_wander_deg() const {
+    if (params_.tidally_locked) return 0.0;
+    const double amp = moon::kWanderDeg * (1.0 - moon_steadiness(fate_.moon_mass));
+    if (amp <= 0.0) return 0.0;
+    const double p1 = static_cast<double>(config_.seed % 1000) * 0.0063;
+    const double p2 = static_cast<double>((config_.seed / 1000) % 1000) * 0.0071 + 1.3;
+    const double t = time_years_ * 1e-6;
+    // Measured from the start, so a new planet starts at its chosen tilt.
+    const double w = 0.6 * (std::sin(kTwoPi * t / 4.1 + p1) - std::sin(p1)) +
+                     0.4 * (std::sin(kTwoPi * t / 9.7 + p2) - std::sin(p2));
+    return std::round(amp * w);  // whole degrees, so the climate's sunlight cache isn't rebuilt every tick
+}
+
+PlanetParams Simulation::effective_params() const {
+    PlanetParams p = params_;
+    p.axial_tilt_deg = std::clamp(p.axial_tilt_deg + tilt_wander_deg(), 0.0, 180.0);
+    return p;
+}
+
 void Simulation::act(int32_t kind, const Vec3 &where) {
     const Vec3 at = normalize(where);
     BrushStroke s;
@@ -810,6 +845,33 @@ void Simulation::act(int32_t kind, const Vec3 &where) {
     const BrushResult r = apply_brush(*grid_, params_.radius_km, elevation_, s, relief());
     if (r.changed() > 0) terrain_dirty_ = true;
     update_fate(0.0, true);  // the sea follows at once
+}
+
+// The moon-forming impact: the planet takes the spin and tilt the impact
+// leaves (the tuning band follows), a basin where it struck, and a heat
+// pulse; the moon raises tides and steadies the tilt from then on.
+void Simulation::moon_impact(const Vec3 &where, double mass, double distance) {
+    if (fate_.has_moon() || life_.present()) return;
+    const MoonImpact m = design_moon(mass, distance, physics().escape_velocity_kms);
+    fate_.moon_mass = std::clamp(mass, moon::kMinMass, moon::kMaxMass);
+    fate_.moon_distance = std::clamp(distance, moon::kMinDistance, moon::kMaxDistance);
+    fate_.moon_years = time_years_;
+    fate_.impact_heat_wm2 += moon::kImpactHeatWm2;
+    const PlanetParams old = params_;
+    if (!params_.tidally_locked) {
+        params_.axial_tilt_deg = m.tilt_deg;
+        params_.day_length_hours = m.day_hours;
+        band_center_.axial_tilt_deg = m.tilt_deg;
+        band_center_.day_length_hours = m.day_hours;
+    }
+    BrushStroke s;
+    s.kind = BrushKind::Lower;
+    s.center = normalize(where);
+    s.radius_km = moon::kBasinRadiusKm;
+    s.strength = moon::kBasinDepthM;
+    if (apply_brush(*grid_, params_.radius_km, elevation_, s, relief()).changed() > 0) terrain_dirty_ = true;
+    if (params_ != old) on_params_changed(old);
+    update_fate(0.0, true);
 }
 
 void Simulation::update_fate(double dt, bool now) {

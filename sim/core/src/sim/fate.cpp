@@ -46,13 +46,20 @@ void FateState::save(ByteWriter &w) const {
     w.put(lost_years);
     w.put(comets);
     w.put(volcanic_ages);
+    w.put(moon_mass);
+    w.put(moon_distance);
+    w.put(moon_years);
 }
 
 bool FateState::load(ByteReader &r) {
     FateState s;
     if (!r.get(s.water_added_m) || !r.get(s.water_lost_m) || !r.get(s.ice_reference_m) || !r.get(s.sea_shift_m) ||
         !r.get(s.volcanic_years_left) || !r.get(s.impact_heat_wm2) || !r.get(s.lost) || !r.get(s.lost_years) ||
-        !r.get(s.comets) || !r.get(s.volcanic_ages))
+        !r.get(s.comets) || !r.get(s.volcanic_ages) || !r.get(s.moon_mass) || !r.get(s.moon_distance) ||
+        !r.get(s.moon_years))
+        return false;
+    if (!std::isfinite(s.moon_mass) || s.moon_mass < 0.0 || s.moon_mass > 0.5 || !std::isfinite(s.moon_distance) ||
+        !std::isfinite(s.moon_years))
         return false;
     for (double v : {s.water_added_m, s.water_lost_m, s.ice_reference_m, s.sea_shift_m, s.volcanic_years_left,
                      s.impact_heat_wm2, s.lost_years})
@@ -71,6 +78,34 @@ const char *kColdSigns[] = {"", "Ice is creeping across the seas.", "Most of the
                             "Snowball: carbon dioxide is frosting out on the ice, so the air cannot warm it.",
                             "Runaway freeze: the planet is locked in ice and its air is thinning."};
 }  // namespace
+
+double moon_tide(double moon_mass, double distance_radii) {
+    if (moon_mass <= 0.0 || distance_radii <= 0.0) return 0.0;
+    const double d = distance_radii / moon::kEarthMoonDistance;
+    return moon_mass / moon::kEarthMoonMass / (d * d * d);
+}
+
+double moon_steadiness(double moon_mass) { return std::clamp(moon_mass / moon::kSteadyMass, 0.0, 1.0); }
+
+MoonImpact design_moon(double moon_mass, double distance_radii, double escape_velocity_kms) {
+    MoonImpact m;
+    const double mass = std::clamp(moon_mass, moon::kMinMass, moon::kMaxMass);
+    const double d = std::clamp(distance_radii, moon::kMinDistance, moon::kMaxDistance);
+    const double rm = mass / moon::kEarthMoonMass, rd = d / moon::kEarthMoonDistance;
+    // Most of the impactor's mass joins the planet: the moon is about an
+    // eighth of it (the canonical Theia, 0.1 Earth masses, for the Moon).
+    m.impactor_mass = 8.1 * mass;
+    // A farther moon needs more angular momentum: a faster, more glancing blow.
+    m.speed_kms = escape_velocity_kms * (1.0 + 0.12 * std::log2(std::max(rd, 0.25)) + 0.05 * (rm - 1.0));
+    m.angle_deg = std::clamp(45.0 + 18.0 * std::log2(std::max(rd, 0.25)), 15.0, 75.0);
+    // The day it leaves, after the moon's early tides have braked the spin:
+    // a heavier or farther moon has taken more of it (Earth's Moon: 24 h).
+    m.day_hours = std::clamp(24.0 * std::pow(rm, 0.3) * std::sqrt(rd), 10.0, 60.0);
+    // A harder, more glancing blow tips the planet further.
+    m.tilt_deg = std::clamp(23.4 * std::sqrt(rm) * (m.angle_deg / 45.0), 2.0, 60.0);
+    m.tide = moon_tide(mass, d);
+    return m;
+}
 
 void apply_lost(FateReading &f, Runaway side) {
     f.stage = FateStage::Lost;

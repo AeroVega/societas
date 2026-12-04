@@ -18,6 +18,7 @@ constexpr int kSpeed1My = 10;
 WorldConfig world(int level, int climate_level, uint64_t seed = 1) {
     WorldConfig cfg;
     cfg.seed = seed;
+    cfg.start_moon = true;  // a steady tilt: these tests watch the thermostat, not the tilt's wander
     cfg.start_mode = StartMode::Seeded;
     cfg.grid_level = level;
     cfg.climate_level = climate_level;

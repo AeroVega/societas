@@ -14,7 +14,8 @@ The first proof that the core idea works, before life enters the picture. Sprint
 - Layers that feed each other (tectonics, land, winds and currents, climate, biomes), each ticking at its own pace.
 - Moving continents over geological time, with powers that grow harder as time slows.
 - Biomes derived from climate.
-- Atlas-style data overlays for climate, tectonics and biomes.
+- Atlas-style data overlays for climate, tectonics and biomes. The mini-map column (sprint 3) shows every climate layer at once; tectonics has none yet.
+- Clouds that feed back on the climate: so far they are a picture of where the air is wet and rising.
 - Continent-scale zoom with the globe flattening out for detail.
 - Performance budget for a planet-scale simulation, with measurements to hold it to.
 
@@ -24,6 +25,8 @@ The first proof that the core idea works, before life enters the picture. Sprint
 - Multicellular life and evolution responding to climate stability.
 - Fast-forward to the next milestone or event (first cells, a mass extinction).
 - A hook, not a chore: the early eons must be engaging for a new player and skippable for a veteran.
+- Balance the acts and the runaways from play: how hard a planet must be pushed before it tips, and how a hard preset should feel.
+- The moon's longer reach: its slow lengthening of the day, and a moonless tilt that wanders as chaotically as Mars's.
 - Chapter select as drop-in points on the one continuous timeline.
 
 ## 4. Early intelligence

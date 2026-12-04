@@ -41,6 +41,8 @@ public:
     void begin_stroke();
     void end_stroke();
     void act(int kind, const godot::Vector3 &direction);
+    void moon_impact(const godot::Vector3 &direction, double mass, double distance);
+    godot::Dictionary design_moon(double mass, double distance) const;
     void brush_drag(const godot::Vector3 &from, const godot::Vector3 &to, double radius_km);  // moves the land under the brush  // an act at planetary scale (sim/fate.h)
     void undo();
     void redo();

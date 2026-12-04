@@ -14,6 +14,7 @@
 #   --motion=<dir> [--reduced]  capture the interface motion as frames (scripts/motion_capture.gd), then quit
 #   --acts=<k,k,...>           acts before --shot (1 comet, 2 volcanic age)
 #   --wait-stage=<n>           wait until the planet's fate reaches stage n, for --shot
+#   --moon=<mass,radii> [--moon-wait=<s>]  make a moon by impact before --shot (mass in Moons)
 #   --sun-side=<degrees>       turn the view this far from the sun and pause, for --shot
 #   --dev                      developer mode (raw cells, debug readouts) for --shot
 #   --shots=<dir>              capture the documentation screenshot set, then quit
@@ -97,6 +98,14 @@ func _single_shot() -> void:
 			main.sim.act(int(k), Vector3(cos(i * 1.3), 0.2, sin(i * 1.3)).normalized())
 			main.last_edit_ms = Time.get_ticks_msec()
 			i += 1
+	if opts.has("moon"):
+		# --moon=<mass x Moon>,<radii>: make a moon by impact, then let the animation play out.
+		var mv := String(opts["moon"]).split(",")
+		main.moon_mass = float(mv[0]) * 0.0123
+		main.moon_distance = float(mv[1])
+		main._moon_strike = Vector3(0.4, 0.3, 0.85).normalized()
+		main.sim.moon_impact(main._moon_strike, main.moon_mass, main.moon_distance)
+		await get_tree().create_timer(float(opts.get("moon-wait", "6"))).timeout
 	if opts.has("wait-stage"):
 		while int(main.state.get("fate", {}).get("stage", 0)) < int(opts["wait-stage"]):
 			await get_tree().process_frame
