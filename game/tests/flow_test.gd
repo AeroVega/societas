@@ -331,6 +331,17 @@ func _view_toggles() -> void:
 	_check(Game.settings.show_moon != moon and main.moon_view.show_moon == Game.settings.show_moon and main.brush_kind == -1,
 		"Shift+M hides the moon, and picks no brush")
 	_key(KEY_M, true)
+	var speed: int = main.state.get("speed_index", 0)
+	main.set_speed(5)
+	await _wait_for(func(): return main.state.get("speed_index", 0) == 5, 5.0)
+	var plus := InputEventKey.new()
+	plus.keycode = KEY_EQUAL
+	plus.pressed = true
+	plus.shift_pressed = true  # + on many keyboards
+	main._unhandled_input(plus)
+	await _wait_for(func(): return main.state.get("speed_index", 0) != 5, 5.0)
+	_check(main.state.get("speed_index", 0) == 6, "Shift and = still speed time up")
+	main.set_speed(speed)
 	_key(KEY_8)
 	_check(main.globe.overlay == Globe.CURRENTS, "8 shows the ocean currents layer")
 	_check(main.ui.minimaps._cards.size() == Globe.OVERLAYS.size(), "with a mini map of its own")

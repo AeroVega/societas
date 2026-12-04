@@ -214,6 +214,17 @@ static func _offset(centre: Vector3, bearing: float, angle_rad: float) -> Vector
 	return (centre * cos(angle_rad) + toward * sin(angle_rad)).normalized()
 
 
+# Stops a comet animation without striking (a new or loaded planet).
+func cancel_comet() -> void:
+	_comet_t = -1.0
+	_struck = true
+	_streak.visible = false
+	_flash.visible = false
+	_ejecta.visible = false
+	if main and main.globe:
+		main.globe.set_shock(Vector3.UP, 0.0, 0.0)
+
+
 func comet_in_flight() -> bool:
 	return _comet_t >= 0.0 and not _struck
 

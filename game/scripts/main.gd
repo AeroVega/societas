@@ -202,6 +202,8 @@ func _forget_life() -> void:
 	_life_known = -1
 	_life_gate_version = sim.latest_version()
 	running_to_life = false
+	if event_view:
+		event_view.cancel_comet()  # a comet in flight belongs to the planet before
 	if globe:
 		globe.set_life_marker(Vector3.UP, 0.0, 1.0)
 
@@ -690,15 +692,10 @@ func _handle_key(key: InputEventKey) -> void:
 		elif key.keycode == KEY_Z:
 			undo()
 		return
-	if key.shift_pressed:
-		# What the view shows besides the planet: each can be hidden.
-		match key.keycode:
-			KEY_S:
-				toggle_view("show_sun")
-			KEY_M:
-				toggle_view("show_moon")
-			KEY_C:
-				toggle_view("show_clouds")
+	# What the view shows besides the planet: each can be hidden. Other
+	# Shift keys (+ is Shift and = on many keyboards) carry on below.
+	if key.shift_pressed and key.keycode in [KEY_S, KEY_M, KEY_C]:
+		toggle_view({KEY_S: "show_sun", KEY_M: "show_moon", KEY_C: "show_clouds"}[key.keycode])
 		return
 	match key.keycode:
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:

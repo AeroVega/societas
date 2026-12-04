@@ -247,6 +247,7 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
         error = "unknown preset";
         return false;
     }
+    aerosols_.clear();  // a new planet starts with clear air
     PlanetParams params = config.use_presets ? params_for(config.presets) : config.params.clamped();
     const int level = config.grid_level >= 0 ? std::min(config.grid_level, HexGrid::kMaxLevel)
                                              : grid_level_for_radius(params.radius_km);
