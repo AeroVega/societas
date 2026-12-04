@@ -194,3 +194,12 @@ The base game rolls credits when your species leaves the cradle and becomes mult
 - [ ] Is there ever more than one dominant species competing on the same planet?
 - [ ] How do the scoreboard metrics apply before a society exists?
 - [ ] How subtle should the earliest warning signs be before any tools are unlocked?
+
+First life (write-up and numbers in [FIRST-LIFE.md](sprints/02-planet-you-can-shape/FIRST-LIFE.md)):
+
+- [ ] The timescale: an Earth-like planet reaches first life in about 100 million years at pace 1 (88.5 million on the default planet), about 90 seconds at the top speed. That is 3 to 7 times faster than Earth, logged as a deliberate distortion in the decision log. Is that the right pace, or should it be faster or slower?
+- [ ] Chance: the chemistry has no luck, so tuning reads as a pace, not a dice roll. That is also logged as a deliberate distortion. Should a little luck return, for example a threshold drawn from the seed, so two identical planets can differ?
+- [ ] The lever: sculpting is a weak lever on Earth-like planets. One island barely moves the odds there, because the odds count total low coast. Scoring only the best 16 or 32 cradle regions saturated on every planet, even water worlds, so it was dropped. Sculpting matters most on water worlds, dry worlds and cold planets, and the panel shows each edit's effect in kilometres of coast. Keep this measure, or let deliberate archipelagos count for more, at a cost to realism?
+- [ ] Vents: should a frozen planet be able to start life, slowly, at its deep-sea vents?
+- [ ] After first life: should the cells spread, show in the oceans' colour, or die out if the planet freezes? Life cannot die out yet.
+- [ ] The green ring: the moment of first life is marked by a green ring. The art direction says green means life and never appears in True colour before life exists. Is a green marker acceptable, or should the marker use another colour?

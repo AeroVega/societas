@@ -78,6 +78,8 @@ static func build() -> Theme:
 	t.set_stylebox("slider", "HSlider", _box(Color(1, 1, 1, 0.10), Color(0, 0, 0, 0), 2, 2))
 	t.set_stylebox("grabber_area", "HSlider", _box(Color(ACCENT, 0.45), Color(0, 0, 0, 0), 2, 2))
 	t.set_stylebox("grabber_area_highlight", "HSlider", _box(Color(ACCENT, 0.65), Color(0, 0, 0, 0), 2, 2))
+	t.set_stylebox("background", "ProgressBar", _box(Color(1, 1, 1, 0.08), Color(0, 0, 0, 0), 3, 0))
+	t.set_stylebox("fill", "ProgressBar", _box(Color(ACCENT, 0.75), Color(0, 0, 0, 0), 3, 0))
 	return t
 
 

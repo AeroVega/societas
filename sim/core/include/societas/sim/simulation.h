@@ -14,6 +14,7 @@
 #include "societas/planet/presets.h"
 #include "societas/sim/commands.h"
 #include "societas/sim/history.h"
+#include "societas/sim/life.h"
 #include "societas/terrain/terrain.h"
 
 namespace societas {
@@ -130,6 +131,13 @@ public:
     double mean_temperature_c() const { return climate_->global_annual_mean_temperature(); }
     const History &history() const { return history_; }
 
+    // First life (roadmap milestone 3): the odds now, the prebiotic
+    // chemistry built up so far and, once life has appeared, when and where.
+    // The chemistry builds while time runs, at the odds' pace.
+    const LifeState &life() const { return life_; }
+    const LifeOdds &life_odds() const { return life_odds_; }
+    const ShoreMap &shores() const { return shores_; }
+
     // Undo and redo (3.5): one step per brush drag (BeginStroke..EndStroke,
     // or a lone stroke) or parameter change, up to kUndoDepth. Not saved.
     static constexpr size_t kUndoDepth = 50;
@@ -152,9 +160,10 @@ public:
 
     // --- Save and load (3.3) -------------------------------------------------
     // Version 2 adds the climate's seasonal swing, the history, the presets,
-    // the tuning band and developer mode. Version 1 saves (sprint 1) still
-    // load, as Earth-like presets with the band centred on their parameters.
-    static constexpr uint32_t kSaveVersion = 2;
+    // the tuning band and developer mode; version 3 adds first life. Older
+    // saves still load: version 1 (sprint 1) as Earth-like presets with the
+    // band centred on their parameters, and both with no chemistry yet.
+    static constexpr uint32_t kSaveVersion = 3;
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -168,6 +177,8 @@ private:
     void rebuild_grid(int level);
     int pick_climate_level(int level) const;
     void rebuild_climate(bool spin_up);
+    void refresh_terrain_derived();  // the climate's terrain inputs and the shores
+    void update_life(double dt_years);
     ClimateDrivers drivers(const Orbit &orbit) const;
     void on_params_changed(const PlanetParams &old_params);
     void record_history();
@@ -203,6 +214,9 @@ private:
     bool terrain_dirty_ = true;
     std::vector<RecordedCommand> log_;
     History history_;
+    LifeState life_;
+    LifeOdds life_odds_;  // derived from the state: neither saved nor hashed
+    ShoreMap shores_;     // terrain-derived
     LayerTimes layer_times_;
 
     // Undo state: deliberately outside saves and the state hash.

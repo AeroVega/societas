@@ -298,7 +298,7 @@ TEST_CASE("a slot list reads a save's header from its first bytes") {
     const auto bytes = sim.save(info);
     SaveInfo got;
     REQUIRE_MESSAGE(Simulation::read_info(bytes.data(), 2048, got, error), error);
-    CHECK(got.version == 2);
+    CHECK(got.version == Simulation::kSaveVersion);
     CHECK(got.name == "Steep world");
     CHECK(got.saved_at == "2026-12-03 18:30");
     CHECK(got.time_years == sim.time_years());

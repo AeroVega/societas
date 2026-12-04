@@ -107,7 +107,11 @@ Simulation::Simulation() = default;
 Simulation::~Simulation() = default;
 
 void Simulation::rebuild_grid(int level) {
-    grid_ = HexGrid::get(level);
+    const auto next = HexGrid::get(level);
+    // Where life began keeps its place on the sphere, not its cell number.
+    if (grid_ && life_.first_life_cell >= 0 && life_.first_life_cell < grid_->cell_count())
+        life_.first_life_cell = next->cell_at(grid_->center(life_.first_life_cell));
+    grid_ = next;
     ++grid_generation_;
     terrain_dirty_ = true;
 }
@@ -197,9 +201,27 @@ ClimateDrivers Simulation::drivers(const Orbit &orbit) const {
 void Simulation::rebuild_climate(bool spin_up) {
     climate_ = std::make_unique<Climate>(grid_, pick_climate_level(grid_->level()));
     const Orbit o = orbit();
-    climate_->update_terrain(elevation_, params_, o);
-    terrain_dirty_ = false;
+    refresh_terrain_derived();
     if (spin_up) climate_->spin_up(time_years_, std::max(kSpinUpYears, 2.0 * o.year_years()), drivers(o));
+}
+
+void Simulation::refresh_terrain_derived() {
+    climate_->update_terrain(elevation_, params_, orbit());
+    shores_ = find_shores(climate_->mapping(), elevation_, params_.ocean_level_m, params_.radius_km);
+    terrain_dirty_ = false;
+}
+
+void Simulation::update_life(double dt_years) {
+    life_odds_ = assess_life(*climate_, shores_, params_.radius_km, history_, time_years_);
+    if (life_.present()) return;
+    life_.progress = std::min(1.0, life_.progress + life_odds_.progress_per_myr * dt_years * 1e-6);
+    if (life_.progress >= 1.0) {
+        life_.first_life_years = time_years_;
+        life_.first_life_cell = first_life_cell(*climate_, shores_, elevation_, params_.ocean_level_m, life_odds_);
+        // A pace above zero needs a sea, so there is always a cell; the
+        // fallback keeps a saved moment loadable whatever happens.
+        if (life_.first_life_cell < 0) life_.first_life_cell = 0;
+    }
 }
 
 bool Simulation::create(const WorldConfig &config, std::string &error) {
@@ -262,6 +284,8 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     history_.clear();
     record_history();
     clear_undo();
+    life_ = LifeState{};
+    update_life(0.0);
     return true;
 }
 
@@ -376,8 +400,9 @@ void Simulation::apply(const Command &command) {
 void Simulation::settle() {
     if (!terrain_dirty_) return;
     const auto t0 = Clock::now();
-    climate_->update_terrain(elevation_, params_, orbit());
-    terrain_dirty_ = false;
+    refresh_terrain_derived();
+    // New coasts change the odds at once, even while paused.
+    update_life(0.0);
     layer_times_.terrain_ms = ms_since(t0);
 }
 
@@ -409,6 +434,7 @@ void Simulation::step() {
         atmosphere_last_ = time_years_;
     }
     layer_times_.atmosphere_ms = ms_since(t0);
+    update_life(dt);
     if (tick_ % History::kTicksPerSample == 0) record_history();
 }
 
@@ -424,6 +450,9 @@ uint64_t Simulation::state_hash() const {
     write_presets(w, presets_);
     write_params(w, band_center_);
     w.put<uint8_t>(developer_mode_ ? 1 : 0);
+    w.put(life_.progress);
+    w.put(life_.first_life_years);
+    w.put(life_.first_life_cell);
     fnv1a(h, w.bytes().data(), w.bytes().size());
     fnv1a(h, elevation_.data(), elevation_.size() * sizeof(float));
     fnv1a(h, atmosphere_.partial_bar.data(), atmosphere_.partial_bar.size() * sizeof(double));
@@ -480,6 +509,10 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     write_presets(w, presets_);
     write_params(w, band_center_);
     w.put<uint8_t>(developer_mode_ ? 1 : 0);
+    // First life (version 3).
+    w.put(life_.progress);
+    w.put(life_.first_life_years);
+    w.put(life_.first_life_cell);
     // Command log.
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
@@ -613,6 +646,16 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         }
         band_center = band_center.clamped();
     }
+    LifeState life;
+    if (version >= 3) {
+        if (!r.get(life.progress) || !r.get(life.first_life_years) || !r.get(life.first_life_cell) ||
+            !std::isfinite(life.progress) || life.progress < 0.0 || life.progress > 1.0 ||
+            !std::isfinite(life.first_life_years) || life.first_life_cell < -1 ||
+            life.first_life_cell >= static_cast<int32_t>(cells) || (life.present() && life.first_life_cell < 0)) {
+            error = "corrupt life state";
+            return false;
+        }
+    }
     uint64_t log_count = 0;
     if (!r.get(log_count) || log_count > (1u << 26)) {
         error = "corrupt command log";
@@ -649,14 +692,15 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     atmosphere_last_ = atmo_last;
     log_ = std::move(log);
     climate_ = std::move(loaded_climate);
-    climate_->update_terrain(elevation_, params_, orbit());
-    terrain_dirty_ = false;
+    refresh_terrain_derived();
     history_ = std::move(history);
+    life_ = life;
     clear_undo();  // the undo history isn't saved (author's decision)
     presets_ = presets;
     band_center_ = band_center;
     developer_mode_ = developer_mode != 0;
     if (version < 2) record_history();  // version 1 kept no history: start it here
+    update_life(0.0);
     return true;
 }
 

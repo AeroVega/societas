@@ -24,7 +24,7 @@ The core/bindings split keeps the simulation testable without launching Godot an
 | Atmosphere | `sim/core/*/atmosphere/` | Gas table (data), partial pressures, the carbonate-silicate thermostat (semi-implicit step), greenhouse forcing. |
 | Terrain | `sim/core/*/terrain/` | Blank, seeded and template starts; PNG heightmap decoding; brushes clamped to the relief limits; the ocean level for a share of sea. |
 | Climate | `sim/core/*/climate/` | Rules-based climate on a coarse grid with a seasonal and an annual mode, downscaling, biomes, `explain`. |
-| Sim | `sim/core/*/sim/` | `Simulation` (state, commands, clock, undo and redo, saves), `History` (CO2 and temperature over time), `assess_habitability`, `SimRunner` (sim thread, snapshots, background saves), `GlobeMesh` (hex fans and the smooth cell-center mesh). |
+| Sim | `sim/core/*/sim/` | `Simulation` (state, commands, clock, undo and redo, saves), `History` (CO2 and temperature over time), `assess_habitability`, `life.h` (first life: the low coasts, the odds and their five factors, the prebiotic chemistry, where life starts), `SimRunner` (sim thread, snapshots, background saves), `GlobeMesh` (hex fans and the smooth cell-center mesh). |
 
 Data flow: the Godot side sends commands (`SimCore.set_params`, `brush`, `begin_stroke`, `undo`, `set_speed`, `set_developer_mode`, ...) that `SimRunner` queues and applies at the next 30 Hz tick; after ticks it publishes an immutable `Snapshot` (display-grid fields and three half-float textures), which `main.gd` uploads to the globe shaders. Saves are requests too: the sim thread writes them between ticks. The globe meshes are built once per grid from `build_smooth_globe_mesh` (the player's view) and `build_globe_mesh` (developer mode).
 

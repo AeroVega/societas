@@ -37,6 +37,7 @@ std::string describe(const PresetChoice &c) {
 struct Outcome {
     PresetChoice choice;
     Habitability start, end, back;
+    double pace_end = 0.0;  // the odds of first life after 5 million years, settled (1: Earth-like)
 };
 
 // Creates each combination on a small grid and assesses it three times: as
@@ -56,6 +57,9 @@ std::vector<Outcome> sweep(const std::vector<PresetChoice> &choices) {
             sim.apply(Command::set_speed(10));
             for (int t = 0; t < 150; ++t) sim.step();
             out[i].end = assess_habitability(sim);
+            // The pace once the climate settles: a new planet's CO2 is still
+            // finding its balance in its first few million years.
+            out[i].pace_end = sim.life_odds().pace / std::max(sim.life_odds().factor[kLifeSteady], 1e-9);
             sim.apply(Command::set_speed(4));
             const int year_ticks = static_cast<int>(std::ceil(sim.orbit().year_years() * kTickHz));
             for (int t = 0; t < year_ticks; ++t) sim.step();
@@ -110,8 +114,15 @@ std::vector<PresetChoice> corners_and_sweeps() {
     return out;
 }
 
+// Life must be reachable on every combination, not only water: after 5
+// million years, once the climate settles, the odds of first life are at
+// least this fraction of an Earth-like planet's (so first life comes within
+// 400 million years even on the hardest, before the player shapes anything).
+constexpr double kMinLifePace = 0.25;
+
 void check_living(const std::vector<Outcome> &outcomes) {
     int failures = 0;
+    const Outcome *slowest = nullptr;
     for (const Outcome &o : outcomes) {
         for (const Habitability *h : {&o.start, &o.end, &o.back}) {
             if (h->habitable) continue;
@@ -121,7 +132,13 @@ void check_living(const std::vector<Outcome> &outcomes) {
                                                                << " C, liquid ocean " << h->liquid_ocean_share
                                                                << ", twilight liquid " << h->twilight_liquid_share);
         }
+        if (!slowest || o.pace_end < slowest->pace_end) slowest = &o;
+        if (o.pace_end < kMinLifePace) {
+            ++failures;
+            MESSAGE("life out of reach: " << describe(o.choice) << ": pace " << o.pace_end);
+        }
     }
+    if (slowest) MESSAGE("slowest odds of life: " << describe(slowest->choice) << ": pace " << slowest->pace_end);
     CHECK(failures == 0);
 }
 

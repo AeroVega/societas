@@ -7,7 +7,8 @@
 class_name Globe
 extends Node3D
 
-const OVERLAYS := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice cover"]
+const OVERLAYS := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice cover", "Cradles"]
+const CRADLES := 6
 const ARROW_LEVEL := 4
 const EXAGGERATION := 30.0
 
@@ -28,6 +29,7 @@ var _tex_size := Vector2i.ZERO
 var _grid_generation := -1
 var _cells_generation := -1
 var _sim: RefCounted
+var _life_marker_on := false
 
 
 func _ready() -> void:
@@ -220,6 +222,19 @@ func set_cursor_limited(limited: bool) -> void:
 
 func set_selected(cell: int) -> void:
 	_set_surface("selected_cell", cell)
+
+
+# Marks where first life appeared (a unit direction), with a ring of about
+# radius_km; radius_km 0 hides it.
+func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: float) -> void:
+	_set_surface("life_dir", direction.normalized())
+	_set_surface("life_marker", radius_km / maxf(planet_radius_km, 1.0))
+	_life_marker_on = radius_km > 0.0
+
+
+func _process(_delta: float) -> void:
+	if _life_marker_on:
+		_set_surface("life_pulse", fmod(Time.get_ticks_msec() / 2400.0, 1.0))
 
 
 # Surface radius (in globe units) under a direction, for picking and camera limits.

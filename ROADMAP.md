@@ -20,7 +20,7 @@ The first proof that the core idea works, before life enters the picture. Sprint
 
 ## 3. First life and the opening chapters
 
-- Odds of life forming, shown live as the player tunes the planet.
+- Tuning the first-life odds from play, and deciding what first cells lead to (open questions in [design notes](docs/design-notes.md)).
 - Multicellular life and evolution responding to climate stability.
 - Fast-forward to the next milestone or event (first cells, a mass extinction).
 - A hook, not a chore: the early eons must be engaging for a new player and skippable for a veteran.

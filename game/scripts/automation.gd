@@ -1,6 +1,8 @@
 # Scripted runs driven by command-line user arguments (after "--"):
 #   --shot=<png path>          capture one screenshot when the planet is ready, then quit
-#   --overlay=<0..5>           overlay for --shot
+#   --overlay=<0..6>           overlay for --shot
+#   --load=<save file path>    load this save first, for --shot
+#   --run-to-life              run at the top speed until first life appears (it pauses), for --shot
 #   --view=<yaw,pitch,dist>    camera for --shot (degrees, degrees, radii)
 #   --select=<lat,lon>         select a cell and open the inspector for --shot
 #   --help                     show the help overlay for --shot
@@ -62,6 +64,11 @@ func _process(_delta: float) -> void:
 
 
 func _single_shot() -> void:
+	if opts.has("load"):
+		main.sim.load_bytes(FileAccess.get_file_as_bytes(String(opts["load"])))
+		main._forget_life()
+		while main.state.get("busy", true) or main._life_known < 0:
+			await get_tree().process_frame
 	if opts.has("dev"):
 		Game.settings.developer_mode = true
 		main._sync_developer_mode()
@@ -76,6 +83,11 @@ func _single_shot() -> void:
 			var pair := kv.split(":")
 			p[pair[0]] = float(pair[1])
 		main.set_params(p)
+	if opts.has("run-to-life"):
+		main.run_to_life()
+		while not main.state.get("life", {}).get("present", false) or not main.state.get("paused", false):
+			await get_tree().process_frame
+		await get_tree().create_timer(1.8).timeout  # the view glides to the place
 	if opts.has("seconds"):
 		await get_tree().create_timer(float(opts["seconds"])).timeout
 	if opts.has("view"):

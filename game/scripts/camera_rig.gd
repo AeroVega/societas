@@ -63,6 +63,20 @@ func set_view(new_yaw: float, new_pitch: float, new_distance: float) -> void:
 	_apply()
 
 
+# Glides the view to face a direction on the globe (a unit vector), taking
+# the short way round.
+func focus_on(direction: Vector3, new_distance: float, seconds := 1.4) -> void:
+	var d := direction.normalized()
+	var to_yaw := atan2(d.x, d.z)
+	to_yaw = yaw + wrapf(to_yaw - yaw, -PI, PI)
+	var to_pitch := clampf(asin(clampf(d.y, -1.0, 1.0)), -MAX_PITCH, MAX_PITCH)
+	_velocity = Vector2.ZERO
+	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(self, "yaw", to_yaw, seconds)
+	tw.tween_property(self, "pitch", to_pitch, seconds)
+	tw.tween_property(self, "target_distance", clampf(new_distance, MIN_DISTANCE, MAX_DISTANCE), seconds)
+
+
 func _process(delta: float) -> void:
 	if not dragging and _velocity.length() > 1e-4:
 		yaw += _velocity.x * delta

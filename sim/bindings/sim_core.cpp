@@ -305,6 +305,32 @@ Dictionary SimCore::get_state() const {
     climate["liquid_ocean_share"] = s.liquid_ocean_share;
     d["climate"] = climate;
 
+    // First life: the odds (each factor 0 to 1, the pace against an
+    // Earth-like planet's), the chemistry so far, and the moment.
+    Dictionary life;
+    const core::LifeOdds &lo = s.life_odds;
+    Dictionary factors;
+    for (int i = 0; i < core::kLifeFactorCount; ++i) factors[String(core::life_factor_id(i))] = lo.factor[i];
+    life["factors"] = factors;
+    life["weakest"] = String(core::life_factor_id(lo.weakest));
+    life["pace"] = lo.pace;
+    life["progress_per_myr"] = lo.progress_per_myr;
+    life["sea_temperature_c"] = lo.sea_temperature_c;
+    life["shore_km"] = lo.shore_km;
+    life["climate_swing_c"] = lo.climate_swing_c;
+    life["progress"] = s.life.progress;
+    life["present"] = s.life.present();
+    life["first_life_years"] = s.life.first_life_years;
+    life["first_life_cell"] = s.life.first_life_cell;
+    life["route"] = s.life_route == core::Snapshot::kRouteShore   ? "shore"
+                    : s.life_route == core::Snapshot::kRouteVents ? "vents"
+                                                                  : "";
+    if (s.life.present() && s.grid && s.life.first_life_cell < s.grid->cell_count()) {
+        life["latitude_deg"] = s.grid->latitude(s.life.first_life_cell) * core::kRadToDeg;
+        life["longitude_deg"] = s.grid->longitude(s.life.first_life_cell) * core::kRadToDeg;
+    }
+    d["life"] = life;
+
     Dictionary times;
     times["tick_ms"] = s.tick_ms;
     times["publish_ms"] = s.publish_ms;

@@ -69,6 +69,19 @@ func _initialize() -> void:
 	var hist: Dictionary = sim.get_history()
 	var times: PackedFloat64Array = hist.get("time_years", PackedFloat64Array())
 	_check(times.size() >= 3 and hist.get("co2_bar", PackedFloat64Array()).size() == times.size(), "history samples")
+	# First life: the odds and the chemistry, and the cradles in texture C.
+	var life: Dictionary = g_state.get("life", {})
+	var factors: Dictionary = life.get("factors", {})
+	_check(factors.has("water") and factors.has("shores") and factors.has("vents") and factors.has("steady")
+		and factors.has("warmth"), "life odds: five factors")
+	_check(life.get("pace", 0.0) > 0.3 and life.get("progress", 0.0) > 0.0, "life's chemistry builds")
+	_check(String(life.get("weakest", "")) != "", "life odds: the weakest factor")
+	var tex_c: PackedByteArray = sim.get_texture_c()
+	var cradles := 0
+	for i in range(6, tex_c.size(), 8):
+		if tex_c[i] != 0 or tex_c[i + 1] != 0:
+			cradles += 1
+	_check(cradles > 100, "texture C carries the cradles")
 	# A template planet, read the way the game reads it.
 	var png := FileAccess.get_file_as_bytes("res://assets/templates/archipelago.png")
 	_check(png.size() > 1000, "template file readable (Git LFS pulled)")

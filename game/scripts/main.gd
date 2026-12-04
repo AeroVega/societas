@@ -34,6 +34,10 @@ var _sun_base := Vector3.RIGHT
 var _sun_time := 0.0
 var _sun_rate := 0.0  # radians per simulated year, about the spin axis
 var _automation: Node = null
+var _life_known := -1          # -1 until the first snapshot of a planet; then 0 or 1
+var _life_gate_version := -1   # snapshots up to this version show the planet before a new or load
+var running_to_life := false   # top speed until life appears, then pause
+var last_edit_ms := -100000    # when the player last changed the planet (for "+850 km" readouts)
 
 
 func _ready() -> void:
@@ -139,9 +143,21 @@ func new_planet(config: Dictionary) -> void:
 	slot_name = ""
 	selected_cell = -1
 	globe.set_selected(-1)
+	_forget_life()
+
+
+# A new or loaded planet: whatever life it has was not just born. Snapshots
+# up to the current version still show the old planet.
+func _forget_life() -> void:
+	_life_known = -1
+	_life_gate_version = sim.latest_version()
+	running_to_life = false
+	if globe:
+		globe.set_life_marker(Vector3.UP, 0.0, 1.0)
 
 
 func set_params(params: Dictionary) -> void:
+	last_edit_ms = Time.get_ticks_msec()
 	sim.set_params(params)
 
 
@@ -154,7 +170,43 @@ func set_paused(paused: bool) -> void:
 
 
 func toggle_pause() -> void:
+	running_to_life = false
 	set_paused(not state.get("paused", false))
+
+
+# Runs at the top speed until first life appears, then pauses on the moment.
+func run_to_life() -> void:
+	if state.get("life", {}).get("present", true):
+		return
+	running_to_life = true
+	set_speed(SimCore.speed_names().size() - 1)
+	set_paused(false)
+
+
+# Turns the view to where life began.
+func show_first_life() -> void:
+	var cell: int = state.get("life", {}).get("first_life_cell", -1)
+	if cell >= 0:
+		rig.focus_on(sim.cell_center(cell), 1.9)
+
+
+# The moment life appears: pause, mark the spot, turn the view to it and
+# tell the player. A planet loaded with life already gets only the mark.
+func _sync_life() -> void:
+	var life: Dictionary = state.get("life", {})
+	var present: bool = life.get("present", false)
+	var cell: int = life.get("first_life_cell", -1)
+	if present and cell >= 0:
+		globe.set_life_marker(sim.cell_center(cell), 180.0, state.get("params", {}).get("radius_km", 6371.0))
+	var was := _life_known
+	_life_known = 1 if present else 0
+	if was != 0 or not present:
+		return
+	running_to_life = false
+	set_paused(true)
+	show_first_life()
+	if ui:
+		ui.on_first_life(life)
 
 
 func set_overlay(index: int) -> void:
@@ -186,6 +238,7 @@ func load_slot(slot: String) -> void:
 	selected_cell = -1
 	if globe:
 		globe.set_selected(-1)
+	_forget_life()
 
 
 func quit_to_title() -> void:
@@ -252,6 +305,8 @@ func _process(_delta: float) -> void:
 			if rebuilt:
 				selected_cell = -1
 				globe.set_selected(-1)
+			if not state.get("busy", false) and _version > _life_gate_version:
+				_sync_life()
 		_sync_developer_mode()
 		var saves: int = state.get("saves_done", 0)
 		if saves != _saves_seen:
@@ -376,11 +431,13 @@ func _end_stroke() -> void:
 func undo() -> void:
 	_end_stroke()
 	sim.undo()
+	last_edit_ms = Time.get_ticks_msec()
 
 
 func redo() -> void:
 	_end_stroke()
 	sim.redo()
+	last_edit_ms = Time.get_ticks_msec()
 
 
 func _handle_key(key: InputEventKey) -> void:
@@ -391,7 +448,7 @@ func _handle_key(key: InputEventKey) -> void:
 			undo()
 		return
 	match key.keycode:
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
 			set_overlay(key.keycode - KEY_1)
 		KEY_SPACE:
 			toggle_pause()
@@ -456,6 +513,7 @@ func _apply_brush(screen_pos: Vector2, first: bool) -> void:
 		return
 	_last_brush_ms = now
 	sim.brush(brush_kind, dir, brush_radius_km, brush_strength[brush_kind])
+	last_edit_ms = now
 
 
 func _select_at(screen_pos: Vector2) -> void:

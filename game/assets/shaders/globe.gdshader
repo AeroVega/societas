@@ -16,6 +16,7 @@ varying float v_precip;
 varying float v_ice;
 varying float v_wind_u;
 varying float v_rain;      // annual precipitation, for wetness
+varying float v_cradle;    // 0 off low coast; 0.05 to 1 by the region's cradle score
 varying vec2 v_slope;      // m per km, east and north
 varying vec3 v_biome;
 varying float v_selected;
@@ -34,6 +35,7 @@ void vertex() {
 	v_ice = a.a;
 	v_wind_u = b.g;
 	v_rain = c.b;
+	v_cradle = c.a;
 	v_slope = c.rg;
 	v_biome = biome_colour(b.r);
 	v_selected = id == selected_cell ? 1.0 : 0.0;
@@ -44,7 +46,7 @@ void fragment() {
 	// about a pixel so the coast is soft but never stair-stepped.
 	float above = v_elev - ocean_level;
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
-	vec3 col = overlay_colour(land, v_elev, v_temp, v_precip, v_ice, v_wind_u, v_rain, v_biome);
+	vec3 col = overlay_colour(land, v_elev, v_temp, v_precip, v_ice, v_wind_u, v_rain, v_biome, v_cradle);
 	vec3 up = normalize(sphere_dir);
 	// The surface normal from the interpolated slope (smooth, unlike facets).
 	vec3 east = cross(vec3(0.0, 1.0, 0.0), up);
