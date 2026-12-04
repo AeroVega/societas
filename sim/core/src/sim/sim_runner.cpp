@@ -3,6 +3,9 @@
 #include <chrono>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 
 #include "societas/util/half.h"
 
@@ -22,11 +25,21 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->time_years = sim.time_years();
     s->speed_index = sim.speed_index();
     s->paused = sim.paused();
+    s->annual_climate = sim.annual_climate();
     s->grid_generation = sim.grid_generation();
     s->grid = sim.grid_ptr();
     s->climate_level = sim.climate_level();
     s->config = sim.config();
+    s->summary = sim.summary();
     s->params = sim.params();
+    s->presets = sim.presets();
+    s->band_center = sim.band_center();
+    s->developer_mode = sim.developer_mode();
+    s->limits = sim.limits();
+    s->relief = sim.relief();
+    s->stroke_limited = sim.stroke_limited();
+    s->undo_count = sim.undo_count();
+    s->redo_count = sim.redo_count();
     s->physics = sim.physics();
 
     const Orbit orbit = sim.orbit();
@@ -48,6 +61,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
 
     const Climate &climate = sim.climate();
     s->global_mean_temperature_c = climate.global_mean_temperature();
+    s->annual_mean_temperature_c = climate.global_annual_mean_temperature();
+    s->history = sim.history().samples();
     s->ocean_share = climate.ocean_area_share();
     s->liquid_ocean_share = climate.liquid_ocean_share();
 
@@ -60,6 +75,9 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const size_t texels = static_cast<size_t>(w) * s->texture_height;
     s->texture_a.assign(texels * 4, 0);
     s->texture_b.assign(texels * 4, 0);
+    s->texture_c.assign(texels * 4, 0);
+    const std::vector<float> &slope_e = climate.fine_slope_east();
+    const std::vector<float> &slope_n = climate.fine_slope_north();
     const FineClimate &f = s->climate;
     // Pack in parallel chunks; each thread writes only its own cells.
     auto pack = [&](int begin, int end) {
@@ -74,6 +92,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         b[1] = float_to_half(f.wind_east[c]);
         b[2] = float_to_half(f.wind_north[c]);
         b[3] = float_to_half(f.annual_temperature_c[c]);
+        uint16_t *t = &s->texture_c[4 * static_cast<size_t>(c)];
+        t[0] = float_to_half(slope_e[c]);
+        t[1] = float_to_half(slope_n[c]);
+        t[2] = float_to_half(f.annual_precipitation_mm[c]);
     }
     };
     const int workers = std::max(1, threads);
@@ -105,20 +127,80 @@ void SimRunner::stop() {
     if (!running_.exchange(false)) return;
     wake_.notify_all();
     if (thread_.joinable()) thread_.join();
+    // A save asked for just before stopping (Save, then Quit) must still land.
+    finish_saves();
 }
 
 void SimRunner::new_planet(const WorldConfig &config) {
     std::lock_guard<std::mutex> lock(queue_mutex_);
-    Request r{Request::NewPlanet, config, {}};
+    Request r{Request::NewPlanet, config, {}, {}, {}, {}};
     requests_.push_back(std::move(r));
     busy_.store(true);
 }
 
 void SimRunner::load(std::vector<uint8_t> bytes) {
     std::lock_guard<std::mutex> lock(queue_mutex_);
-    Request r{Request::Load, WorldConfig{}, std::move(bytes)};
+    Request r{Request::Load, WorldConfig{}, std::move(bytes), {}, {}, {}};
     requests_.push_back(std::move(r));
     busy_.store(true);
+}
+
+void SimRunner::save_to_file(const std::string &path, const SaveInfo &info, const std::string &previous_path) {
+    std::lock_guard<std::mutex> lock(queue_mutex_);
+    Request r{Request::Save, WorldConfig{}, {}, path, previous_path, info};
+    requests_.push_back(std::move(r));
+}
+
+void SimRunner::write_save(const Request &req) {
+    namespace fs = std::filesystem;
+    std::vector<uint8_t> bytes;
+    {
+        std::lock_guard<std::mutex> lock(sim_mutex_);
+        if (has_planet_) bytes = sim_->save(req.info);
+    }
+    ++saves_done_;
+    last_save_path_ = req.path;
+    last_save_ok_ = false;
+    if (bytes.empty()) {
+        last_save_message_ = "Nothing to save yet.";
+        return;
+    }
+    const fs::path target = fs::u8path(req.path);
+    const fs::path tmp = fs::u8path(req.path + ".tmp");
+    std::error_code ec;
+    if (target.has_parent_path()) fs::create_directories(target.parent_path(), ec);
+    bool written = false;
+    {
+        // A path-based stream opens wide (Unicode) paths on Windows too.
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        out.close();
+        written = static_cast<bool>(out);
+    }
+    if (!written) {
+        fs::remove(tmp, ec);
+        last_save_message_ = "Could not write " + req.path;
+        return;
+    }
+    // The old file stays until the new one is complete: never lose a save.
+    if (!req.previous_path.empty() && fs::exists(target, ec)) fs::rename(target, fs::u8path(req.previous_path), ec);
+    fs::rename(tmp, target, ec);
+    if (ec) {
+        last_save_message_ = "Could not replace " + req.path + ": " + ec.message();
+        return;
+    }
+    last_save_ok_ = true;
+    last_save_message_ = "Saved";
+}
+
+void SimRunner::finish_saves() {
+    std::deque<Request> pending;
+    {
+        std::lock_guard<std::mutex> lock(queue_mutex_);
+        pending.swap(requests_);
+    }
+    for (const Request &req : pending)
+        if (req.kind == Request::Save) write_save(req);
 }
 
 void SimRunner::push(const Command &command) {
@@ -158,6 +240,11 @@ bool SimRunner::handle_requests() {
             if (requests_.empty()) break;
             req = std::move(requests_.front());
             requests_.pop_front();
+        }
+        if (req.kind == Request::Save) {
+            write_save(req);
+            changed = true;
+            continue;
         }
         // Build the new world aside, then swap it in, so queries keep
         // working on the old one while this takes seconds.
@@ -218,6 +305,10 @@ void SimRunner::publish(double tick_ms) {
     }
     snap->busy = busy_.load();
     snap->message = last_message_;
+    snap->saves_done = saves_done_;
+    snap->last_save_ok = last_save_ok_;
+    snap->last_save_path = last_save_path_;
+    snap->last_save_message = last_save_message_;
     if (tick_ms > 0.0) last_tick_ms_ = tick_ms;
     snap->tick_ms = last_tick_ms_;
     std::lock_guard<std::mutex> lock(snapshot_mutex_);

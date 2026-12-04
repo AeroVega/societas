@@ -4,13 +4,10 @@ The long-term path from an empty skeleton to a finished Societas, ordered by a l
 
 ## 1. First playable slice: a planet you can shape
 
-The first proof that the core idea works, before life enters the picture.
+The first proof that the core idea works, before life enters the picture. Sprint 2 built the rest of it; what remains is review and play.
 
-- A title screen with New game, Load game and Options.
-- Preset planet sizes, spins and orbits as the way the player chooses difficulty, with much tighter player-facing limits on the orbit and planet controls, so every new planet can host life as we know it (see the steering section in [docs/design-notes.md](docs/design-notes.md)).
-- The author's review of the first templates and of the climate tuning against play.
-- Atmosphere that visibly answers sun distance within a play session (its sources and sinks act on geological time today).
-- Undo for terrain edits, and whether gravity should limit relief.
+- The author's review of the first templates, the preset values and their difficulty labels, the logged distortions, True colour's tones, and the climate tuning against play (see the review list in the [sprint 2 report](docs/sprints/02-planet-you-can-shape/REPORT.md)).
+- A playtest of the whole flow by the author: title screen, New game, geological time, sculpting with undo, saves and options.
 
 ## 2. Living planet: tectonics, biomes and the layered simulation
 
@@ -87,5 +84,6 @@ The first proof that the core idea works, before life enters the picture.
 ## Ongoing practices
 
 - Every new power or feature is tested against the geography pillar: it must change the world, never place the actors.
+- Facts first, then distort: every system starts from the real science, and each deliberate departure from it is logged with the real value and the reason.
 - The simulation core stays independent of Godot and covered by native tests.
 - Open design questions are tracked in the design notes and resolved as the milestones that need them approach.

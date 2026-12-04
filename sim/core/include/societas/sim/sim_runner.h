@@ -21,19 +21,33 @@ struct Snapshot {
     bool has_planet = false;
     bool busy = false;          // a new planet or a load is in progress
     std::string message;        // last error or status line, if any
+    // The last save to a file: how many have finished, and how the last went.
+    uint64_t saves_done = 0;
+    bool last_save_ok = false;
+    std::string last_save_path;
+    std::string last_save_message;
 
     // Clock and controls.
     uint64_t tick = 0;
     double time_years = 0.0;
     int speed_index = kDefaultSpeedIndex;
     bool paused = false;
+    bool annual_climate = false;  // the climate shows whole-year means (geological speeds)
 
     // Planet.
     int grid_generation = 0;
     std::shared_ptr<const HexGrid> grid;
     int climate_level = 0;
     WorldConfig config;  // without template bytes
+    std::string summary;  // the start and the presets, as a slot list shows them
     PlanetParams params;
+    PresetChoice presets;
+    PlanetParams band_center;
+    bool developer_mode = false;
+    ParamLimits limits;  // what the player may set now: the band, or the engine's ranges
+    ReliefLimits relief;  // gravity's limits on terrain height
+    bool stroke_limited = false;  // the stroke in progress (or the last) hit them
+    size_t undo_count = 0, redo_count = 0;
     PlanetPhysics physics{};
 
     // Orbit and sun.
@@ -53,8 +67,12 @@ struct Snapshot {
 
     // Climate summary.
     double global_mean_temperature_c = 0.0;
+    double annual_mean_temperature_c = 0.0;
     double ocean_share = 0.0;
     double liquid_ocean_share = 0.0;
+
+    // CO2 and temperature over the last stretch of time, oldest first.
+    std::vector<HistorySample> history;
 
     // Per-cell fields on the display grid.
     std::vector<float> elevation;
@@ -64,9 +82,10 @@ struct Snapshot {
     // cell id i at (i % width, i / width).
     //   A: elevation m, temperature C, precipitation mm/yr, ice 0..1
     //   B: biome id, wind east m/s, wind north m/s, annual temperature C
+    //   C: surface slope east and north (m/km), annual precipitation mm, 0
     static constexpr int kTextureWidth = 2048;
     int texture_height = 0;
-    std::vector<uint16_t> texture_a, texture_b;
+    std::vector<uint16_t> texture_a, texture_b, texture_c;
 
     // Explanation of the watched cell (cell < 0 when none), computed on the
     // sim thread so the view never waits for it.
@@ -98,6 +117,11 @@ public:
     void new_planet(const WorldConfig &config);
     void load(std::vector<uint8_t> bytes);
     void push(const Command &command);
+    // Writes a save on the sim thread, between ticks, so the view never waits:
+    // to path.tmp first, then renamed over path. With keep_previous, an
+    // existing file at path is first moved to previous_path (autosave
+    // rotation). The result appears in a later snapshot.
+    void save_to_file(const std::string &path, const SaveInfo &info, const std::string &previous_path = "");
 
     // The newest snapshot (never null after construction).
     std::shared_ptr<const Snapshot> latest() const;
@@ -122,10 +146,14 @@ public:
 
 private:
     struct Request {
-        enum Kind { NewPlanet, Load } kind;
+        enum Kind { NewPlanet, Load, Save } kind;
         WorldConfig config;
         std::vector<uint8_t> bytes;
+        std::string path, previous_path;
+        SaveInfo info;
     };
+    void write_save(const Request &req);
+    void finish_saves();  // writes queued saves, drops other requests (on stop)
     void loop();
     bool handle_requests();  // returns true if the world changed
     bool drain_commands();
@@ -144,6 +172,9 @@ private:
     uint64_t version_ = 0;
     std::string last_message_;
     double last_tick_ms_ = 0.0;
+    uint64_t saves_done_ = 0;
+    bool last_save_ok_ = false;
+    std::string last_save_path_, last_save_message_;
 
     std::atomic<bool> running_{false};
     std::atomic<bool> busy_{false};

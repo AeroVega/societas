@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
@@ -10,10 +11,22 @@
 #include "societas/grid/hex_grid.h"
 #include "societas/orbit/orbit.h"
 #include "societas/planet/planet.h"
+#include "societas/planet/presets.h"
 #include "societas/sim/commands.h"
+#include "societas/sim/history.h"
 #include "societas/terrain/terrain.h"
 
 namespace societas {
+
+// What a save slot lists without loading the planet: the first bytes of a
+// version 2 file hold it (3.3).
+struct SaveInfo {
+    uint32_t version = 0;
+    std::string name;        // the slot's name, from the player
+    std::string saved_at;    // real date and time, from the game (the core keeps no wall clock)
+    double time_years = 0.0; // simulated time
+    std::string summary;     // the start and the presets, for the slot list
+};
 
 // How a new planet starts.
 struct WorldConfig {
@@ -21,16 +34,23 @@ struct WorldConfig {
     StartMode start_mode = StartMode::Seeded;
     std::string template_name;              // for StartMode::Template
     std::vector<uint8_t> template_png;      // heightmap bytes for StartMode::Template
+    // With use_presets, the presets set the parameters and the ocean level is
+    // solved from the terrain for their ocean share; `params` is ignored.
+    // Without, `params` are used as given (tools, tests, old saves).
+    bool use_presets = false;
+    PresetChoice presets = PresetChoice::earth_like();
     PlanetParams params;
+    bool developer_mode = false;  // start with the engine's full ranges open
     int grid_level = -1;     // -1: from the planet radius (2.2)
     int climate_level = -1;  // -1: grid level minus kClimateLevelOffset
 };
 
 // Seconds of real time per tick and the time speeds, in simulated years per
 // real second. The tick dt is fixed per speed, never measured from the wall
-// clock, so a run is reproducible from its command log.
+// clock, so a run is reproducible from its command log. The last five are
+// the geological speeds (3.2), where the climate runs in its annual mode.
 constexpr double kTickHz = 30.0;
-constexpr int kSpeedCount = 6;
+constexpr int kSpeedCount = 11;
 constexpr std::array<double, kSpeedCount> kSpeeds = {
     1.0 / constants::kHoursPerYear,       // 1 hour per second
     1.0 / constants::kDaysPerYear,        // 1 day per second
@@ -38,10 +58,21 @@ constexpr std::array<double, kSpeedCount> kSpeeds = {
     1.0 / 12.0,                           // 1 month per second
     1.0,                                  // 1 year per second
     10.0,                                 // 10 years per second
+    100.0,                                // 100 years per second
+    1e3,                                  // 1,000 years per second
+    1e4,                                  // 10,000 years per second
+    1e5,                                  // 100,000 years per second
+    1e6,                                  // 1 million years per second
 };
 constexpr std::array<const char *, kSpeedCount> kSpeedNames = {
-    "1 hour/s", "1 day/s", "1 week/s", "1 month/s", "1 year/s", "10 years/s"};
+    "1 hour/s",     "1 day/s",       "1 week/s",       "1 month/s",       "1 year/s",          "10 years/s",
+    "100 years/s",  "1,000 years/s", "10,000 years/s", "100,000 years/s", "1 million years/s"};
 constexpr int kDefaultSpeedIndex = 3;
+constexpr int kFirstGeologicalSpeed = 6;
+// The climate switches to its annual mode when a tick covers at least this
+// share of the planet's year: shorter steps resolve the seasons, longer ones
+// would only alias them.
+constexpr double kAnnualClimateYearShare = 0.5;
 constexpr int kClimateLevelOffset = 2;
 
 // The whole simulated world: parameters, terrain, atmosphere, climate, clock
@@ -69,6 +100,12 @@ public:
     // --- State -------------------------------------------------------------
     const WorldConfig &config() const { return config_; }
     const PlanetParams &params() const { return params_; }
+    // The presets the planet was made with, the parameters they set (the
+    // center of the tuning band) and the limits that apply now.
+    const PresetChoice &presets() const { return presets_; }
+    const PlanetParams &band_center() const { return band_center_; }
+    bool developer_mode() const { return developer_mode_; }
+    ParamLimits limits() const { return developer_mode_ ? engine_limits() : band_limits(band_center_); }
     const HexGrid &grid() const { return *grid_; }
     std::shared_ptr<const HexGrid> grid_ptr() const { return grid_; }
     int grid_generation() const { return grid_generation_; }
@@ -86,6 +123,22 @@ public:
     int speed_index() const { return speed_index_; }
     bool paused() const { return paused_; }
     double tick_dt_years() const { return kSpeeds[speed_index_] / kTickHz; }
+    // True when a tick covers enough of a year that the climate runs in its
+    // annual mode (always at geological speeds on the preset planets).
+    bool annual_climate() const;
+    // Global annual mean surface temperature.
+    double mean_temperature_c() const { return climate_->global_annual_mean_temperature(); }
+    const History &history() const { return history_; }
+
+    // Undo and redo (3.5): one step per brush drag (BeginStroke..EndStroke,
+    // or a lone stroke) or parameter change, up to kUndoDepth. Not saved.
+    static constexpr size_t kUndoDepth = 50;
+    size_t undo_count() const { return undo_.size(); }
+    size_t redo_count() const { return redo_.size(); }
+    // Gravity's limits on relief for this planet, and whether the stroke in
+    // progress (or the last one) ran into them.
+    ReliefLimits relief() const { return relief_limits(params_.radius_km); }
+    bool stroke_limited() const { return stroke_limited_; }
     const std::vector<RecordedCommand> &command_log() const { return log_; }
 
     // Wall time spent in each layer during the last step, in milliseconds.
@@ -98,9 +151,18 @@ public:
     uint64_t state_hash() const;
 
     // --- Save and load (3.3) -------------------------------------------------
-    static constexpr uint32_t kSaveVersion = 1;
-    std::vector<uint8_t> save() const;
+    // Version 2 adds the climate's seasonal swing, the history, the presets,
+    // the tuning band and developer mode. Version 1 saves (sprint 1) still
+    // load, as Earth-like presets with the band centred on their parameters.
+    static constexpr uint32_t kSaveVersion = 2;
+    // `info` supplies the name and date; the time and summary come from the state.
+    std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
+    // Reads only a save's header, so a slot list never loads whole planets.
+    // Works on a prefix of the file (a few kilobytes are enough).
+    static bool read_info(const uint8_t *data, size_t size, SaveInfo &out, std::string &error);
+    // "Seeded world, seed 1 · Gentle: Earth-like on every axis"
+    std::string summary() const;
 
 private:
     void rebuild_grid(int level);
@@ -108,9 +170,25 @@ private:
     void rebuild_climate(bool spin_up);
     ClimateDrivers drivers(const Orbit &orbit) const;
     void on_params_changed(const PlanetParams &old_params);
+    void record_history();
+
+    struct UndoStep {
+        bool terrain = false;
+        std::vector<int32_t> cells;  // terrain: the cells the step changed
+        std::vector<float> before, after;
+        PlanetParams params_before, params_after;
+    };
+    void brush(const BrushStroke &stroke);
+    void close_stroke();
+    void push_undo(UndoStep step);
+    void restore(const UndoStep &step, bool forward);
+    void clear_undo();
 
     WorldConfig config_;
     PlanetParams params_;
+    PresetChoice presets_ = PresetChoice::earth_like();
+    PlanetParams band_center_;
+    bool developer_mode_ = false;
     std::shared_ptr<const HexGrid> grid_;
     int grid_generation_ = 0;
     std::vector<float> elevation_;
@@ -124,7 +202,16 @@ private:
     double atmosphere_last_ = 0.0;
     bool terrain_dirty_ = true;
     std::vector<RecordedCommand> log_;
+    History history_;
     LayerTimes layer_times_;
+
+    // Undo state: deliberately outside saves and the state hash.
+    std::deque<UndoStep> undo_, redo_;
+    bool stroke_open_ = false;
+    bool stroke_limited_ = false;
+    std::vector<int32_t> group_cells_;
+    std::vector<float> group_before_;
+    std::vector<uint8_t> group_touched_;
 };
 
 }  // namespace societas

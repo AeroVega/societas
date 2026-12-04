@@ -6,7 +6,6 @@
 namespace societas {
 
 namespace {
-constexpr double kMaxElevationM = 12000.0;
 constexpr int kMaxSmoothIterations = 200;
 }  // namespace
 
@@ -41,8 +40,20 @@ BrushFootprint brush_footprint(const HexGrid &grid, double planet_radius_km, con
     return fp;
 }
 
-int apply_brush(const HexGrid &grid, double planet_radius_km, std::vector<float> &elevation, const BrushStroke &stroke) {
-    if (stroke.radius_km <= 0.0) return 0;
+BrushResult apply_brush(const HexGrid &grid, double planet_radius_km, std::vector<float> &elevation,
+                        const BrushStroke &stroke, const ReliefLimits &limits) {
+    BrushResult result;
+    if (stroke.radius_km <= 0.0) return result;
+    // Records a cell's new height, clamped to the relief limits.
+    auto set = [&](int cell, double h_new) {
+        const double clamped = limits.clamp(h_new);
+        if (clamped != h_new) result.limited = true;
+        const float v = static_cast<float>(clamped);
+        if (v == elevation[cell]) return;
+        result.cells.push_back(cell);
+        result.before.push_back(elevation[cell]);
+        elevation[cell] = v;
+    };
     const BrushFootprint fp = brush_footprint(grid, planet_radius_km, stroke.center, stroke.radius_km);
     const size_t m = fp.cells.size();
     std::vector<double> weight(m);
@@ -54,10 +65,10 @@ int apply_brush(const HexGrid &grid, double planet_radius_km, std::vector<float>
     if (stroke.kind == BrushKind::Raise || stroke.kind == BrushKind::Lower) {
         const double sign = stroke.kind == BrushKind::Raise ? 1.0 : -1.0;
         for (size_t i = 0; i < m; ++i) {
-            float &h = elevation[fp.cells[i]];
-            h = static_cast<float>(std::clamp(h + sign * stroke.strength * weight[i], -kMaxElevationM, kMaxElevationM));
+            const int c = fp.cells[i];
+            set(c, elevation[c] + sign * stroke.strength * weight[i]);
         }
-        return static_cast<int>(m);
+        return result;
     }
 
     // Smooth: diffuse inside the footprint with a kernel a third of the
@@ -95,11 +106,13 @@ int apply_brush(const HexGrid &grid, double planet_radius_km, std::vector<float>
         cur.swap(nxt);
     }
     const double amount = std::clamp(stroke.strength, 0.0, 1.0);
+    // Smoothing averages heights already inside the limits, so it never
+    // crosses them.
     for (size_t i = 0; i < m; ++i) {
-        float &h = elevation[fp.cells[i]];
-        h = static_cast<float>(h + amount * weight[i] * (cur[i] - h));
+        const int c = fp.cells[i];
+        set(c, elevation[c] + amount * weight[i] * (cur[i] - elevation[c]));
     }
-    return static_cast<int>(m);
+    return result;
 }
 
 }  // namespace societas

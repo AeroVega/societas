@@ -1,0 +1,124 @@
+# A scripted walk through the play scene (run by tools/smoke-test.ps1 with
+# --flow): geological time, undo, named save slots, loading a slot and a
+# sprint 1 (version 1) save, and the autosave rotation. Prints each check and
+# quits with exit code 0 when all pass.
+extends RefCounted
+
+var main: Node
+var tree: SceneTree
+var _failures := 0
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok    " if ok else "  FAIL  ") + what)
+	if not ok:
+		_failures += 1
+
+
+func _wait_for(cond: Callable, seconds := 30.0) -> bool:
+	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while Time.get_ticks_msec() < end:
+		await tree.process_frame
+		if cond.call():
+			return true
+	return false
+
+
+func run(main_node: Node) -> int:
+	main = main_node
+	tree = main.get_tree()
+	print("Societas flow test")
+	# A private save folder and settings file: the player's own are never touched.
+	Game.save_dir = "user://test_saves/"
+	Game.settings_path = "user://test_settings.cfg"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
+	for slot in ["flow_test", "sprint_1_save", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
+		DirAccess.remove_absolute(Game.slot_absolute_path(slot))
+
+	# Geological time and a nudge.
+	main.set_speed(10)
+	main.set_params({"orbit_ratio": 1.02})
+	await _wait_for(func(): return main.state.get("time_years", 0.0) > 2e5)
+	_check(main.state.get("annual_climate", false), "annual climate at 1 million years per second")
+	_check(absf(main.state["params"]["orbit_ratio"] - 1.02) < 1e-9, "orbit nudged within the band")
+	main.set_paused(true)
+
+	# Undo a drag.
+	var cell: int = main.sim.cell_at(Vector3(0.2, 0.9, 0.3))
+	var before: float = main.sim.cell_info(cell)["elevation_m"]
+	main.sim.begin_stroke()
+	main.sim.brush(0, Vector3(0.2, 0.9, 0.3), 600.0, 900.0)
+	main.sim.end_stroke()
+	await _wait_for(func(): return main.state.get("undo_count", 0) >= 2)
+	main.undo()
+	await _wait_for(func(): return main.state.get("redo_count", 0) >= 1)
+	await tree.process_frame
+	_check(main.sim.cell_info(cell)["elevation_m"] == before, "Ctrl+Z restores the drag")
+
+	# Save to a named slot; it is written on the sim thread.
+	var saves: int = main.state.get("saves_done", 0)
+	var saved_time: float = main.state["time_years"]
+	main.save_to_slot("Flow test")
+	await _wait_for(func(): return main.state.get("saves_done", 0) > saves)
+	_check(main.state.get("last_save_ok", false), "saved to a named slot")
+	var slots: Array = Game.list_slots()
+	var found := {}
+	for s in slots:
+		if s["slot"] == "flow_test":
+			found = s
+	_check(found.get("name", "") == "Flow test", "the slot list shows the slot by name")
+	_check(absf(found.get("time_years", -1.0) - saved_time) < 1.0, "the slot list shows the planet's age")
+	_check(String(found.get("summary", "")).contains("Gentle"), "the slot list shows the presets")
+
+	# A sprint 1 save in the folder lists and loads.
+	var fixture := ProjectSettings.globalize_path("res://").path_join("../sim/tests/data/v1_level4.societas")
+	var bytes := FileAccess.get_file_as_bytes(fixture)
+	_check(bytes.size() == 67488, "version 1 fixture readable")
+	var f := FileAccess.open(Game.slot_path("sprint_1_save"), FileAccess.WRITE)
+	f.store_buffer(bytes)
+	f.close()
+	var v1 := {}
+	for s in Game.list_slots():
+		if s["slot"] == "sprint_1_save":
+			v1 = s
+	_check(v1.get("ok", false) and v1.get("version", 0) == 1, "a version 1 save lists")
+
+	# Load the named slot back.
+	main.load_slot("flow_test")
+	await _wait_for(func(): return (main.state.get("has_planet", false) and not main.state.get("busy", true)
+		and absf(main.state.get("time_years", 0.0) - saved_time) < 1.0))
+	_check(absf(main.state.get("time_years", 0.0) - saved_time) < 1.0, "the slot loads back")
+	_check(absf(main.state["params"]["orbit_ratio"] - 1.02) < 1e-9, "with its settings")
+	_check(main.slot_name == "Flow test", "and remembers its name for the next save")
+
+	# Load the sprint 1 save.
+	main.load_slot("sprint_1_save")
+	# The fixture is a level-4 planet with a 30 degree tilt, saved at tick 30 (it runs on from there).
+	await _wait_for(func(): return main.state.get("grid_level", 0) == 4 and not main.state.get("busy", true))
+	_check(main.state.get("grid_level", 0) == 4 and main.state.get("tick", 0) >= 30
+		and absf(main.state["params"]["axial_tilt_deg"] - 30.0) < 1e-9, "a version 1 save loads into the new format")
+	_check(main.state.get("message", "x") == "", "without an error")
+
+	# Autosave keeps the one before it.
+	saves = main.state.get("saves_done", 0)
+	main._on_autosave()
+	await _wait_for(func(): return main.state.get("saves_done", 0) > saves)
+	main._on_autosave()
+	await _wait_for(func(): return main.state.get("saves_done", 0) > saves + 1)
+	_check(FileAccess.file_exists(Game.slot_path(Game.AUTOSAVE_SLOT)), "autosave written")
+	_check(FileAccess.file_exists(Game.slot_path(Game.AUTOSAVE_PREVIOUS_SLOT)), "the previous autosave kept")
+
+	# Settings round-trip through a settings file.
+	var old_minutes: int = Game.settings.autosave_minutes
+	Game.settings.autosave_minutes = 15
+	Game.save_settings()
+	Game.settings.autosave_minutes = 0
+	Game.load_settings()
+	_check(Game.settings.autosave_minutes == 15, "settings saved and read back")
+	Game.settings.autosave_minutes = old_minutes
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.settings_path))
+
+	for slot in ["flow_test", "sprint_1_save", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
+		DirAccess.remove_absolute(Game.slot_absolute_path(slot))
+	print("PASS" if _failures == 0 else "FAILED: %d" % _failures)
+	return 0 if _failures == 0 else 1

@@ -1,3 +1,6 @@
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <chrono>
 #include <thread>
 
@@ -137,4 +140,131 @@ TEST_CASE("synchronous runs give the same state as the simulation alone") {
     FineClimate f;
     sim.climate().downscale(sim.elevation(), sim.params().ocean_level_m, f, 1);
     CHECK(runner.latest()->climate.temperature_c == f.temperature_c);
+}
+
+TEST_CASE("saves are written on the sim thread, atomically, with an autosave rotation") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "societas_save_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const std::string path = (dir / "slot.societas").string();
+    const std::string previous = (dir / "slot_previous.societas").string();
+    SimRunner runner;
+    runner.new_planet(tiny());
+    runner.run_ticks_now(3);
+    SaveInfo info;
+    info.name = "First";
+    info.saved_at = "2026-12-03 12:00";
+    runner.save_to_file(path, info, previous);
+    runner.run_ticks_now(0);
+    REQUIRE(runner.latest()->saves_done == 1);
+    CHECK(runner.latest()->last_save_ok);
+    CHECK(fs::exists(path));
+    CHECK_FALSE(fs::exists(path + ".tmp"));
+    CHECK_FALSE(fs::exists(previous));
+    // A second save moves the first aside.
+    info.name = "Second";
+    runner.run_ticks_now(3);
+    runner.save_to_file(path, info, previous);
+    runner.run_ticks_now(0);
+    CHECK(runner.latest()->saves_done == 2);
+    CHECK(fs::exists(previous));
+    auto read_name = [](const fs::path &p) {
+        std::ifstream in(p, std::ios::binary);
+        std::vector<uint8_t> head(4096);
+        in.read(reinterpret_cast<char *>(head.data()), static_cast<std::streamsize>(head.size()));
+        head.resize(static_cast<size_t>(in.gcount()));
+        SaveInfo got;
+        std::string error;
+        return Simulation::read_info(head.data(), head.size(), got, error) ? got.name : "unreadable: " + error;
+    };
+    CHECK(read_name(path) == "Second");
+    CHECK(read_name(previous) == "First");
+    // The saved file loads back.
+    std::ifstream in(path, std::ios::binary);
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    Simulation sim;
+    std::string error;
+    CHECK_MESSAGE(sim.load(bytes.data(), bytes.size(), error), error);
+    CHECK(sim.tick() == runner.latest()->tick);
+    // A path that can't be written fails with a message.
+    runner.save_to_file((dir / "slot.societas" / "inside_a_file.societas").string(), info);
+    runner.run_ticks_now(0);
+    CHECK_FALSE(runner.latest()->last_save_ok);
+    CHECK_FALSE(runner.latest()->last_save_message.empty());
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("smooth globe mesh: one vertex per cell, one triangle per corner, same winding") {
+    const auto g = HexGrid::get(4);
+    const GlobeMesh m = build_smooth_globe_mesh(*g);
+    CHECK(m.center_count == g->cell_count());
+    CHECK(m.positions.size() == static_cast<size_t>(g->cell_count()) * 3);
+    CHECK(m.indices.size() == static_cast<size_t>(g->corner_count()) * 3);
+    // Euler: V - E + F = 2 with E = 3F / 2 for a closed triangle mesh.
+    CHECK(g->cell_count() - g->corner_count() / 2 == 2);
+    std::vector<int> uses(g->cell_count(), 0);
+    for (size_t t = 0; t < m.indices.size(); t += 3) {
+        auto p = [&](int v) { return Vec3{m.positions[3 * v], m.positions[3 * v + 1], m.positions[3 * v + 2]}; };
+        const int a = m.indices[t], b = m.indices[t + 1], c = m.indices[t + 2];
+        CHECK(dot(cross(p(b) - p(a), p(c) - p(a)), p(a)) < 0.0);
+        ++uses[a];
+        ++uses[b];
+        ++uses[c];
+    }
+    // Every cell is the center of a fan of as many triangles as it has neighbors.
+    for (int c = 0; c < g->cell_count(); ++c) CHECK(uses[c] == g->neighbor_count(c));
+    // Texture C carries the slope and annual rain for the smooth view.
+    SimRunner runner;
+    runner.new_planet(tiny());
+    runner.run_ticks_now(1);
+    const auto snap = runner.latest();
+    REQUIRE(snap->texture_c.size() == snap->texture_a.size());
+    double rain = 0.0;
+    for (size_t i = 2; i < snap->texture_c.size(); i += 4) rain += half_to_float(snap->texture_c[i]);
+    CHECK(rain > 0.0);
+}
+
+TEST_CASE("saves overwrite a slot and rotate the autosave every time") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "societas_overwrite_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const std::string slot = (dir / "named.societas").string();
+    const std::string autosave = (dir / "autosave.societas").string();
+    const std::string previous = (dir / "autosave_previous.societas").string();
+    SimRunner runner;
+    runner.new_planet(tiny());
+    runner.run_ticks_now(1);
+    SaveInfo info;
+    for (int i = 0; i < 4; ++i) {
+        info.name = "save " + std::to_string(i);
+        runner.save_to_file(slot, info);  // the same named slot, again and again
+        runner.run_ticks_now(1);
+        CHECK_MESSAGE(runner.latest()->last_save_ok, "overwrite " << i << ": " << runner.latest()->last_save_message);
+        runner.save_to_file(autosave, info, previous);  // the autosave rotation, past its third turn
+        runner.run_ticks_now(1);
+        CHECK_MESSAGE(runner.latest()->last_save_ok, "autosave " << i << ": " << runner.latest()->last_save_message);
+    }
+    CHECK(fs::exists(slot));
+    CHECK(fs::exists(previous));
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("a save requested just before the runner stops is still written") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "societas_stop_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const std::string path = (dir / "last.societas").string();
+    {
+        SimRunner runner;
+        runner.new_planet(tiny());
+        runner.start();
+        REQUIRE(wait_for([&] { return runner.latest()->has_planet && !runner.latest()->busy; }));
+        runner.save_to_file(path, SaveInfo{});
+        runner.stop();  // e.g. Quit to title right after Save
+    }
+    CHECK(fs::exists(path));
+    fs::remove_all(dir, ec);
 }

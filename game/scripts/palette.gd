@@ -1,0 +1,76 @@
+# The one palette: every overlay colour, read by the globe shaders (as
+# uniforms, see Palette.apply) and by the legends. Change a colour here and
+# both follow.
+class_name Palette
+extends RefCounted
+
+const TEMPERATURE_STOPS := [-45.0, -25.0, -10.0, 0.0, 10.0, 20.0, 30.0, 42.0]
+const TEMPERATURE_COLORS := [Color(0.20, 0.10, 0.42), Color(0.17, 0.33, 0.72), Color(0.45, 0.68, 0.88),
+	Color(0.93, 0.95, 0.95), Color(0.98, 0.86, 0.48), Color(0.95, 0.58, 0.22), Color(0.80, 0.22, 0.13),
+	Color(0.45, 0.05, 0.10)]
+
+const RAIN_STOPS := [0.0, 150.0, 400.0, 800.0, 1400.0, 2200.0, 3500.0, 6000.0]
+const RAIN_COLORS := [Color(0.78, 0.62, 0.42), Color(0.88, 0.80, 0.56), Color(0.80, 0.86, 0.55),
+	Color(0.55, 0.76, 0.45), Color(0.27, 0.62, 0.42), Color(0.14, 0.50, 0.58), Color(0.12, 0.32, 0.62),
+	Color(0.16, 0.14, 0.50)]
+
+# Potential biomes, in the core's order (biome_name).
+const BIOME_COLORS := [Color(0.16, 0.32, 0.55), Color(0.84, 0.91, 0.96), Color(0.96, 0.97, 1.00),
+	Color(0.62, 0.66, 0.58), Color(0.24, 0.42, 0.34), Color(0.66, 0.62, 0.55), Color(0.82, 0.74, 0.55),
+	Color(0.72, 0.77, 0.43), Color(0.31, 0.56, 0.29), Color(0.15, 0.45, 0.33), Color(0.93, 0.80, 0.52),
+	Color(0.76, 0.68, 0.40), Color(0.78, 0.73, 0.33), Color(0.42, 0.62, 0.22), Color(0.10, 0.42, 0.16)]
+
+# True colour: a lifeless world as an astronaut would see it. Bare rock from
+# pale beige (dry) to dark basalt (wet), greyer and paler with height; snow
+# and ice; sea by depth. Green is reserved for life: no entry here may have
+# a green hue (checked by the smoke test).
+const TRUE_COLOUR := {
+	"rock_dry": Color(0.72, 0.62, 0.47),
+	"rock_wet": Color(0.38, 0.34, 0.30),
+	"rock_high": Color(0.54, 0.50, 0.46),
+	"rock_peak": Color(0.76, 0.74, 0.72),
+	"snow": Color(0.95, 0.96, 0.98),
+	"sea_shallow": Color(0.30, 0.52, 0.64),
+	"sea_deep": Color(0.06, 0.16, 0.34),
+	"sea_ice": Color(0.86, 0.92, 0.97),
+}
+
+const WIND := {
+	"sea": Color(0.20, 0.24, 0.30),
+	"land": Color(0.34, 0.32, 0.30),
+	"easterly": Color(0.25, 0.65, 0.70),
+	"westerly": Color(0.90, 0.58, 0.30),
+}
+
+const ICE := {
+	"sea": Color(0.09, 0.15, 0.26),
+	"land": Color(0.30, 0.28, 0.26),
+	"ice": Color(0.96, 0.98, 1.00),
+}
+
+
+# Sets every palette uniform on a globe material.
+static func apply(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("temp_stops", PackedFloat32Array(TEMPERATURE_STOPS))
+	m.set_shader_parameter("temp_colors", PackedColorArray(TEMPERATURE_COLORS))
+	m.set_shader_parameter("rain_stops", PackedFloat32Array(RAIN_STOPS))
+	m.set_shader_parameter("rain_colors", PackedColorArray(RAIN_COLORS))
+	m.set_shader_parameter("biome_colors", PackedColorArray(BIOME_COLORS))
+	for key in TRUE_COLOUR:
+		m.set_shader_parameter("tc_" + key, TRUE_COLOUR[key])
+	for key in WIND:
+		m.set_shader_parameter("wind_" + key, WIND[key])
+	for key in ICE:
+		m.set_shader_parameter("ice_" + key, ICE[key])
+
+
+# True colour entries with a green hue (70 to 170 degrees) and visible
+# saturation: must stay empty until a life field exists.
+static func greens_in_true_colour() -> Array:
+	var out := []
+	for key in TRUE_COLOUR:
+		var c: Color = TRUE_COLOUR[key]
+		var hue := c.h * 360.0
+		if c.s > 0.08 and hue >= 70.0 and hue <= 170.0:
+			out.append(key)
+	return out

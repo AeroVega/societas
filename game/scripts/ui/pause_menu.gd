@@ -1,0 +1,101 @@
+# The pause menu (Esc during play): Resume, Save, Load, Options and Quit to
+# title. Opening it pauses the simulation; closing it restores the previous
+# pause state.
+class_name PauseMenu
+extends Control
+
+var main: Node
+var _menu: PanelContainer
+var _overlay: CenterContainer
+var _was_paused := false
+
+
+func setup(main_node: Node) -> void:
+	main = main_node
+	theme = Game.theme
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+	_overlay = CenterContainer.new()
+	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_overlay)
+	_menu = PanelContainer.new()
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(320, 0)
+	box.add_theme_constant_override("separation", 10)
+	_menu.add_child(box)
+	box.add_child(UiTheme.heading("Paused", UiTheme.FONT_SIZE + 6))
+	for item in [["Resume", close], ["Save game", _show_save], ["Load game", _show_load],
+			["Options", _show_options], ["Quit to title", main.quit_to_title]]:
+		var b := UiTheme.button(item[0], item[1])
+		b.custom_minimum_size = Vector2(0, 38)
+		box.add_child(b)
+	_overlay.add_child(_menu)
+
+
+func open() -> void:
+	if visible:
+		return
+	_was_paused = main.state.get("paused", false)
+	main.set_paused(true)
+	_show(_menu)
+	visible = true
+
+
+func close() -> void:
+	if not visible:
+		return
+	visible = false
+	main.set_paused(_was_paused)
+
+
+# Esc: back out of a sub-panel first, then close.
+func back() -> void:
+	if _menu.get_parent() == _overlay:
+		close()
+	else:
+		_show(_menu)
+
+
+func _show(panel: Control) -> void:
+	for c in _overlay.get_children():
+		if c != _menu:
+			c.queue_free()
+		else:
+			_overlay.remove_child(c)
+	_overlay.add_child(panel)
+
+
+func _show_save() -> void:
+	var p := SavePanel.new(main)
+	p.closed.connect(func(): _show(_menu))
+	p.saved.connect(func(): close())
+	_show(p)
+
+
+func _show_load() -> void:
+	var p := LoadPanel.new()
+	p.slot_chosen.connect(func(slot):
+		close()
+		main.load_slot(slot))
+	p.closed.connect(func(): _show(_menu))
+	_show(p)
+
+
+func _show_options() -> void:
+	var p := OptionsPanel.new()
+	p.closed.connect(func(): _show(_menu))
+	_show(p)
+
+
+func _exit_tree() -> void:
+	# The menu panel is detached while a sub-panel shows; free it with us.
+	if _menu and not _menu.is_inside_tree():
+		_menu.queue_free()
+
+
+func _gui_input(event: InputEvent) -> void:
+	accept_event()  # the globe below never sees clicks while the menu is up

@@ -37,6 +37,11 @@ public:
     void brush(int kind, const godot::Vector3 &direction, double radius_km, double strength);
     void set_speed(int index);
     void set_paused(bool paused);
+    void set_developer_mode(bool on);
+    void begin_stroke();
+    void end_stroke();
+    void undo();
+    void redo();
     void load_bytes(const godot::PackedByteArray &bytes);
     void set_publish_interval(int ticks);
     void set_worker_threads(int threads);
@@ -46,11 +51,14 @@ public:
     int64_t latest_version() const;
     int64_t fetch_snapshot();
     godot::Dictionary get_state() const;
+    godot::Dictionary get_history() const;
     godot::PackedByteArray get_texture_a() const;
     godot::PackedByteArray get_texture_b() const;
+    godot::PackedByteArray get_texture_c() const;
     int get_texture_width() const;
     int get_texture_height() const;
-    godot::Array get_mesh_arrays() const;
+    godot::Array get_mesh_arrays() const;         // hex fans: crisp cells (developer mode)
+    godot::Array get_smooth_mesh_arrays() const;  // cell-center triangles: no visible hexes
     godot::Dictionary get_arrow_cells(int level) const;
     int cell_at(const godot::Vector3 &direction) const;
     godot::Dictionary cell_info(int cell) const;
@@ -61,10 +69,19 @@ public:
     void set_watched_cell(int cell);
     godot::Dictionary get_watched_explanation() const;
     godot::PackedByteArray save_bytes();
+    // Saves on the sim thread to an absolute path (see SimRunner::save_to_file).
+    void save_to_file(const godot::String &path, const godot::String &name, const godot::String &saved_at,
+                      const godot::String &previous_path);
+    // {ok, error, version, name, saved_at, time_years, summary} from a save's first bytes.
+    static godot::Dictionary read_save_info(const godot::PackedByteArray &head);
 
     static godot::PackedStringArray speed_names();
     static godot::PackedFloat64Array speed_values();
     static godot::PackedStringArray biome_names();
+    // The preset tables: [{id, name, options: [{id, name, summary, difficulty}], earth_like}]
+    static godot::Array preset_table();
+    // {text, harder_choices, harshest} for a {axis_id: option_id} choice.
+    static godot::Dictionary summarize_presets(const godot::Dictionary &choice);
 
 private:
     societas::PlanetParams params_from(const godot::Dictionary &d, const societas::PlanetParams &base) const;

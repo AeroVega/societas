@@ -40,6 +40,38 @@ core::StartMode mode_from(const String &s) {
     return core::StartMode::Seeded;
 }
 
+// {axis_id: option_id} to a choice; missing or unknown axes stay Earth-like.
+core::PresetChoice presets_from(const Dictionary &d) {
+    core::PresetChoice c = core::PresetChoice::earth_like();
+    for (int a = 0; a < core::kAxisCount; ++a) {
+        const String key = core::axis_id(a);
+        if (!d.has(key)) continue;
+        const int i = core::preset_index(a, String(d[key]).utf8().get_data());
+        if (i >= 0) c.index[a] = i;
+    }
+    return c;
+}
+
+Dictionary presets_to_dict(const core::PresetChoice &c) {
+    Dictionary d;
+    for (int a = 0; a < core::kAxisCount; ++a) d[String(core::axis_id(a))] = String::utf8(c.option(a).id.c_str());
+    return d;
+}
+
+Dictionary limits_to_dict(const core::ParamLimits &l) {
+    Dictionary d;
+    auto put = [&](const char *key, const core::Range &r) { d[key] = Vector2(static_cast<real_t>(r.lo), static_cast<real_t>(r.hi)); };
+    put("radius_km", l.radius_km);
+    put("zone_distance_au", l.zone_distance_au);
+    put("orbit_ratio", l.orbit_ratio);
+    put("eccentricity", l.eccentricity);
+    put("axial_tilt_deg", l.axial_tilt_deg);
+    put("day_length_hours", l.day_length_hours);
+    put("ocean_level_m", l.ocean_level_m);
+    d["tidal_lock_free"] = l.tidal_lock_free;
+    return d;
+}
+
 String mode_name(core::StartMode m) {
     switch (m) {
         case core::StartMode::Blank: return "blank";
@@ -67,6 +99,11 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("brush", "kind", "direction", "radius_km", "strength"), &SimCore::brush);
     ClassDB::bind_method(D_METHOD("set_speed", "index"), &SimCore::set_speed);
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &SimCore::set_paused);
+    ClassDB::bind_method(D_METHOD("set_developer_mode", "on"), &SimCore::set_developer_mode);
+    ClassDB::bind_method(D_METHOD("begin_stroke"), &SimCore::begin_stroke);
+    ClassDB::bind_method(D_METHOD("end_stroke"), &SimCore::end_stroke);
+    ClassDB::bind_method(D_METHOD("undo"), &SimCore::undo);
+    ClassDB::bind_method(D_METHOD("redo"), &SimCore::redo);
     ClassDB::bind_method(D_METHOD("load_bytes", "bytes"), &SimCore::load_bytes);
     ClassDB::bind_method(D_METHOD("set_publish_interval", "ticks"), &SimCore::set_publish_interval);
     ClassDB::bind_method(D_METHOD("set_worker_threads", "threads"), &SimCore::set_worker_threads);
@@ -74,8 +111,11 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("latest_version"), &SimCore::latest_version);
     ClassDB::bind_method(D_METHOD("fetch_snapshot"), &SimCore::fetch_snapshot);
     ClassDB::bind_method(D_METHOD("get_state"), &SimCore::get_state);
+    ClassDB::bind_method(D_METHOD("get_history"), &SimCore::get_history);
     ClassDB::bind_method(D_METHOD("get_texture_a"), &SimCore::get_texture_a);
     ClassDB::bind_method(D_METHOD("get_texture_b"), &SimCore::get_texture_b);
+    ClassDB::bind_method(D_METHOD("get_texture_c"), &SimCore::get_texture_c);
+    ClassDB::bind_method(D_METHOD("get_smooth_mesh_arrays"), &SimCore::get_smooth_mesh_arrays);
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
     ClassDB::bind_method(D_METHOD("get_texture_height"), &SimCore::get_texture_height);
     ClassDB::bind_method(D_METHOD("get_mesh_arrays"), &SimCore::get_mesh_arrays);
@@ -87,9 +127,13 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_watched_cell", "cell"), &SimCore::set_watched_cell);
     ClassDB::bind_method(D_METHOD("get_watched_explanation"), &SimCore::get_watched_explanation);
     ClassDB::bind_method(D_METHOD("save_bytes"), &SimCore::save_bytes);
+    ClassDB::bind_method(D_METHOD("save_to_file", "path", "name", "saved_at", "previous_path"), &SimCore::save_to_file);
+    ClassDB::bind_static_method("SimCore", D_METHOD("read_save_info", "head"), &SimCore::read_save_info);
     ClassDB::bind_static_method("SimCore", D_METHOD("speed_names"), &SimCore::speed_names);
     ClassDB::bind_static_method("SimCore", D_METHOD("biome_names"), &SimCore::biome_names);
     ClassDB::bind_static_method("SimCore", D_METHOD("speed_values"), &SimCore::speed_values);
+    ClassDB::bind_static_method("SimCore", D_METHOD("preset_table"), &SimCore::preset_table);
+    ClassDB::bind_static_method("SimCore", D_METHOD("summarize_presets", "choice"), &SimCore::summarize_presets);
 }
 
 SimCore::SimCore() : runner_(std::make_unique<core::SimRunner>()) { held_ = runner_->latest(); }
@@ -124,6 +168,11 @@ void SimCore::new_planet(const Dictionary &config) {
         cfg.template_png.assign(bytes.ptr(), bytes.ptr() + bytes.size());
     }
     if (config.has("params")) cfg.params = params_from(config["params"], core::PlanetParams{});
+    if (config.has("presets")) {
+        cfg.use_presets = true;
+        cfg.presets = presets_from(config["presets"]);
+    }
+    if (config.has("developer_mode")) cfg.developer_mode = config["developer_mode"];
     if (config.has("grid_level")) cfg.grid_level = config["grid_level"];
     if (config.has("climate_level")) cfg.climate_level = config["climate_level"];
     runner_->new_planet(cfg);
@@ -155,6 +204,11 @@ void SimCore::brush(int kind, const Vector3 &direction, double radius_km, double
 
 void SimCore::set_speed(int index) { runner_->push(core::Command::set_speed(index)); }
 void SimCore::set_paused(bool paused) { runner_->push(core::Command::set_paused(paused)); }
+void SimCore::set_developer_mode(bool on) { runner_->push(core::Command::set_developer_mode(on)); }
+void SimCore::begin_stroke() { runner_->push(core::Command::of(core::CommandType::BeginStroke)); }
+void SimCore::end_stroke() { runner_->push(core::Command::of(core::CommandType::EndStroke)); }
+void SimCore::undo() { runner_->push(core::Command::of(core::CommandType::Undo)); }
+void SimCore::redo() { runner_->push(core::Command::of(core::CommandType::Redo)); }
 
 void SimCore::load_bytes(const PackedByteArray &bytes) {
     runner_->load(std::vector<uint8_t>(bytes.ptr(), bytes.ptr() + bytes.size()));
@@ -178,11 +232,16 @@ Dictionary SimCore::get_state() const {
     d["has_planet"] = s.has_planet;
     d["busy"] = s.busy;
     d["message"] = String::utf8(s.message.c_str());
+    d["saves_done"] = static_cast<int64_t>(s.saves_done);
+    d["last_save_ok"] = s.last_save_ok;
+    d["last_save_path"] = String::utf8(s.last_save_path.c_str());
+    d["last_save_message"] = String::utf8(s.last_save_message.c_str());
     if (!s.has_planet) return d;
     d["tick"] = static_cast<int64_t>(s.tick);
     d["time_years"] = s.time_years;
     d["speed_index"] = s.speed_index;
     d["paused"] = s.paused;
+    d["annual_climate"] = s.annual_climate;
     d["grid_generation"] = s.grid_generation;
     d["grid_level"] = s.grid->level();
     d["climate_level"] = s.climate_level;
@@ -191,6 +250,19 @@ Dictionary SimCore::get_state() const {
     d["start_mode"] = mode_name(s.config.start_mode);
     d["template_name"] = String::utf8(s.config.template_name.c_str());
     d["params"] = params_to_dict(s.params);
+    d["presets"] = presets_to_dict(s.presets);
+    d["difficulty"] = String::utf8(core::summarize(s.presets).text.c_str());
+    d["summary"] = String::utf8(s.summary.c_str());
+    d["band_center"] = params_to_dict(s.band_center);
+    d["developer_mode"] = s.developer_mode;
+    d["limits"] = limits_to_dict(s.limits);
+    Dictionary relief;
+    relief["max_height_m"] = s.relief.max_height_m;
+    relief["max_depth_m"] = s.relief.max_depth_m;
+    d["relief"] = relief;
+    d["stroke_limited"] = s.stroke_limited;
+    d["undo_count"] = static_cast<int64_t>(s.undo_count);
+    d["redo_count"] = static_cast<int64_t>(s.redo_count);
 
     Dictionary phys;
     phys["gravity_ms2"] = s.physics.gravity_ms2;
@@ -228,6 +300,7 @@ Dictionary SimCore::get_state() const {
 
     Dictionary climate;
     climate["global_mean_temperature_c"] = s.global_mean_temperature_c;
+    climate["annual_mean_temperature_c"] = s.annual_mean_temperature_c;
     climate["ocean_share"] = s.ocean_share;
     climate["liquid_ocean_share"] = s.liquid_ocean_share;
     d["climate"] = climate;
@@ -243,16 +316,60 @@ Dictionary SimCore::get_state() const {
     return d;
 }
 
+Dictionary SimCore::get_history() const {
+    const auto &h = held_->history;
+    PackedFloat64Array time, co2, total, temp;
+    const int64_t n = static_cast<int64_t>(h.size());
+    time.resize(n);
+    co2.resize(n);
+    total.resize(n);
+    temp.resize(n);
+    for (int64_t i = 0; i < n; ++i) {
+        time.set(i, h[i].time_years);
+        co2.set(i, h[i].co2_bar);
+        total.set(i, h[i].total_bar);
+        temp.set(i, h[i].mean_temperature_c);
+    }
+    Dictionary d;
+    d["time_years"] = time;
+    d["co2_bar"] = co2;
+    d["total_bar"] = total;
+    d["temperature_c"] = temp;
+    return d;
+}
+
 PackedByteArray SimCore::get_texture_a() const { return to_bytes(held_->texture_a); }
 PackedByteArray SimCore::get_texture_b() const { return to_bytes(held_->texture_b); }
+PackedByteArray SimCore::get_texture_c() const { return to_bytes(held_->texture_c); }
 int SimCore::get_texture_width() const { return core::Snapshot::kTextureWidth; }
 int SimCore::get_texture_height() const { return held_->texture_height; }
 
+namespace {
+Array mesh_to_arrays(const core::GlobeMesh &m);
+}
+
 Array SimCore::get_mesh_arrays() const {
+    if (!held_->has_planet) {
+        Array arrays;
+        arrays.resize(Mesh::ARRAY_MAX);
+        return arrays;
+    }
+    return mesh_to_arrays(core::build_globe_mesh(*held_->grid));
+}
+
+Array SimCore::get_smooth_mesh_arrays() const {
+    if (!held_->has_planet) {
+        Array arrays;
+        arrays.resize(Mesh::ARRAY_MAX);
+        return arrays;
+    }
+    return mesh_to_arrays(core::build_smooth_globe_mesh(*held_->grid));
+}
+
+namespace {
+Array mesh_to_arrays(const core::GlobeMesh &m) {
     Array arrays;
     arrays.resize(Mesh::ARRAY_MAX);
-    if (!held_->has_planet) return arrays;
-    const core::GlobeMesh m = core::build_globe_mesh(*held_->grid);
     const int64_t verts = m.center_count + m.corner_count;
     PackedVector3Array pos;
     pos.resize(verts);
@@ -277,6 +394,7 @@ Array SimCore::get_mesh_arrays() const {
     arrays[Mesh::ARRAY_INDEX] = idx;
     return arrays;
 }
+}  // namespace
 
 Dictionary SimCore::get_arrow_cells(int level) const {
     Dictionary d;
@@ -379,6 +497,29 @@ PackedByteArray SimCore::save_bytes() {
     return out;
 }
 
+void SimCore::save_to_file(const String &path, const String &name, const String &saved_at, const String &previous_path) {
+    core::SaveInfo info;
+    info.name = name.utf8().get_data();
+    info.saved_at = saved_at.utf8().get_data();
+    runner_->save_to_file(path.utf8().get_data(), info, previous_path.utf8().get_data());
+}
+
+Dictionary SimCore::read_save_info(const PackedByteArray &head) {
+    core::SaveInfo info;
+    std::string error;
+    Dictionary d;
+    const bool ok = core::Simulation::read_info(head.ptr(), static_cast<size_t>(head.size()), info, error);
+    d["ok"] = ok;
+    d["error"] = String::utf8(error.c_str());
+    if (!ok) return d;
+    d["version"] = static_cast<int64_t>(info.version);
+    d["name"] = String::utf8(info.name.c_str());
+    d["saved_at"] = String::utf8(info.saved_at.c_str());
+    d["time_years"] = info.time_years;
+    d["summary"] = String::utf8(info.summary.c_str());
+    return d;
+}
+
 PackedStringArray SimCore::speed_names() {
     PackedStringArray a;
     for (const char *n : core::kSpeedNames) a.push_back(n);
@@ -389,6 +530,37 @@ PackedFloat64Array SimCore::speed_values() {
     PackedFloat64Array a;
     for (double v : core::kSpeeds) a.push_back(v);
     return a;
+}
+
+Array SimCore::preset_table() {
+    Array axes;
+    for (int a = 0; a < core::kAxisCount; ++a) {
+        Dictionary axis;
+        axis["id"] = String(core::axis_id(a));
+        axis["name"] = String(core::axis_name(a));
+        Array options;
+        for (const auto &o : core::preset_options(a)) {
+            Dictionary od;
+            od["id"] = String::utf8(o.id.c_str());
+            od["name"] = String::utf8(o.name.c_str());
+            od["summary"] = String::utf8(o.summary.c_str());
+            od["difficulty"] = String(core::difficulty_name(o.difficulty));
+            options.push_back(od);
+        }
+        axis["options"] = options;
+        axis["earth_like"] = core::earth_like_index(a);
+        axes.push_back(axis);
+    }
+    return axes;
+}
+
+Dictionary SimCore::summarize_presets(const Dictionary &choice) {
+    const core::DifficultySummary s = core::summarize(presets_from(choice));
+    Dictionary d;
+    d["text"] = String::utf8(s.text.c_str());
+    d["harder_choices"] = s.harder_choices;
+    d["harshest"] = String(core::difficulty_name(s.harshest));
+    return d;
 }
 
 PackedStringArray SimCore::biome_names() {

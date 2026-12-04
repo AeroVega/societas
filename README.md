@@ -2,9 +2,9 @@
 
 A real-time god game on a planetary scale. Start with a lifeless rock, shape its oceans, orbit and continents, and watch life, culture and civilization grow out of the world you built, in the spirit of *Guns, Germs, and Steel*.
 
-> **Status: pre-alpha.** The first vertical slice is playable: a hex-sphere planet you can spin, sculpt and retune while a rules-based climate responds. There is no life yet. Follow progress in the [roadmap](ROADMAP.md) and the [sprint 1 report](docs/sprints/01-vertical-slice/REPORT.md).
+> **Status: pre-alpha.** Milestone 1 is nearly done: a game you can start from a title screen, on a planet you pick by presets, then sculpt and retune while a rules-based climate and a carbonate-silicate thermostat respond, up to a million years per second. There is no life yet. Follow progress in the [roadmap](ROADMAP.md) and the sprint reports ([sprint 1](docs/sprints/01-vertical-slice/REPORT.md), [sprint 2](docs/sprints/02-planet-you-can-shape/REPORT.md)).
 
-![The default planet](docs/sprints/01-vertical-slice/default_1_terrain.png)
+![The default planet in True colour, 600,000 years after its orbit was nudged outward](docs/sprints/02-planet-you-can-shape/screen_geological_time.png)
 
 ## What it is
 
@@ -56,7 +56,7 @@ git lfs install
 # Build the simulation extension into game/bin/
 scons platform=windows use_mingw=yes
 
-# Optional: run the native simulation tests
+# Optional: run the native simulation tests (from the repository root: some read files)
 scons tests platform=windows use_mingw=yes
 build/sim_tests
 ```
@@ -71,13 +71,13 @@ Then open `game/project.godot` in Godot and run the project, or use the one-comm
 tools/run-demo.ps1
 ```
 
-It builds the extension if needed and opens the demo. Godot is found through the `GODOT` environment variable (point it at `Godot_v4.7.2-stable_win64_console.exe`), then the standard install folder, then the PATH.
+It builds the extension if needed and opens the game. Godot is found through the `GODOT` environment variable (point it at `Godot_v4.7.2-stable_win64_console.exe`), then the standard install folder, then the PATH.
 
 For a standalone copy to play outside the repo, `tools/export-playtest.ps1` writes `build/playtest/Societas.exe` with its `.pck` and the simulation DLL. Keep the folder's files together. It needs no Godot export templates.
 
-In the demo: drag to spin, scroll to zoom, click a cell to see its climate and why. Keys `1` to `6` switch overlays (terrain, temperature, rainfall, biomes, winds, ice), `Space` pauses, `+` and `−` change speed, `R`, `L` and `M` pick the raise, lower and smooth brushes, `[` and `]` size them, `F5` and `F9` save and load, and `H` shows every control.
+The game opens on a title screen. **New game** picks a start (a seed, a template or a blank slate) and one preset on each of six axes (size, day length, tilt, orbit, year length, oceans), each labelled by difficulty; **Earth-like** resets them all. In play: drag to spin, scroll to zoom, click a cell to see its climate and why. Keys `1` to `6` switch views (True colour, temperature, rainfall, biomes, winds, ice), `Space` pauses, `+` and `−` change speed from 1 hour to 1 million years per second, `R`, `L` and `M` pick the raise, lower and smooth brushes, `[` and `]` size them, `Ctrl+Z` and `Ctrl+Y` undo and redo, `Esc` opens the menu (save, load, options, quit to title), `F5` and `F9` quicksave and quickload, `F3` toggles developer mode, and `H` shows every control. Saves go to named slots in `user://saves/`, and an autosave runs every few minutes.
 
-Other scripts: `tools/smoke-test.ps1` (headless check of the extension), `tools/benchmark.ps1` (frame rate at 2560 × 1440), `tools/screenshots.ps1`, `tools/make_templates.py` (planet templates; needs `pip install -r tools/requirements.txt`).
+Other scripts: `tools/smoke-test.ps1` (headless check of the extension and a scripted walk through the play scene), `tools/benchmark.ps1` (frame rate at 2560 × 1440), `tools/screenshots.ps1`, `tools/review-kit.ps1` (renders the templates and default seed in every view for review), `tools/make_templates.py` (planet templates; needs `pip install -r tools/requirements.txt`).
 
 ## Documentation
 

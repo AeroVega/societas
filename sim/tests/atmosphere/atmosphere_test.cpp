@@ -57,10 +57,11 @@ TEST_CASE("sources and sinks act on geological time only") {
     AtmosphereState s = starting_atmosphere(kEarthRadiusKm);
     const AtmosphereState start = s;
     AtmosphereInputs in;
+    in.mean_temperature_c = 25.0;  // a warm planet: weathering outpaces volcanoes
     step_atmosphere(s, in, 100.0);  // a century
     CHECK(s.total_bar() == doctest::Approx(start.total_bar()).epsilon(1e-4));
     for (int i = 0; i < 100; ++i) step_atmosphere(s, in, 1e5);  // ten million years
     const int co2 = gas_index("carbon_dioxide");
-    CHECK(std::fabs(s.partial_bar[co2] - start.partial_bar[co2]) > 0.05 * start.partial_bar[co2]);
+    CHECK(s.partial_bar[co2] < 0.8 * start.partial_bar[co2]);
     CHECK(s.partial_bar[co2] >= 0.0);
 }

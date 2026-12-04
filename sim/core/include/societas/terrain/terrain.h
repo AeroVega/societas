@@ -57,4 +57,10 @@ void sample_template(const HexGrid &grid, const Heightmap &map, std::vector<floa
 // Fraction of the planet's surface above the ocean level.
 double land_fraction(const HexGrid &grid, const std::vector<float> &elevation, double ocean_level_m);
 
+// The ocean level that puts `share` of the surface under water (cells at or
+// below the level are sea). The oceans preset uses it, so any seed or
+// template gets the intended share of sea. A uniform surface (the blank
+// slate) floods entirely: a water world to sculpt from.
+double ocean_level_for_share(const HexGrid &grid, const std::vector<float> &elevation, double share);
+
 }  // namespace societas

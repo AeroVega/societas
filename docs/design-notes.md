@@ -44,6 +44,13 @@ Dec 3, 2026, after the first playtest. In the opening chapters, always ask how t
 - **Earth-like defaults.** The default planet starts Earth-like: Earth's sunlight and year, Earth's tilt and day, and Earth's share of carbon dioxide in the air.
 - **Nudge, don't block.** Within the allowed range, the game should keep showing the player whether the planet is heading toward or away from habitability, for example through the live odds of life planned for the opening chapters.
 
+Decided Dec 3, 2026, before sprint 2:
+
+- **Presets on six separate axes:** size, day length, tilt, orbit, year length and oceans each offer three or four presets labelled by difficulty, and an Earth-like button resets them all. Tidally locked is the hardest day-length preset.
+- **A small tuning band in play:** presets are chosen at New game. During play the player can nudge each setting only within a tight band around the chosen preset.
+- **Geological time speeds:** the barren-rock era gets speeds from 1,000 to 1 million years per second, with the climate in yearly-average mode, so the atmosphere answers sun distance through its real mechanism. Its rates start from the real ones and may be bent for play (see "Science: facts first, then distort").
+- **Gravity caps relief:** brushes cannot raise terrain above a height set by surface gravity (about 9 km on Earth, higher on smaller planets), and the inspector says why.
+
 This narrows "the planet is fully customizable" in the pitch: customization stays, but inside a range chosen so that life, and later a society, remains possible.
 
 ## Powers scale with the timescale
@@ -105,6 +112,39 @@ The art direction is about 80% stylized and painterly, 20% data-forward. The pai
 - **Data overlays:** clean, map-like layers for climate, tectonics, trade and the scoreboard metrics (population, prosperity of the poorest, happiness), in the spirit of Civilization and Cities: Skylines.
 - **Three zoom levels:** planet, continent and city.
 - **A fourth, block-by-block level is undecided:** it costs performance and assets. The living chronicles may already give the street-level human view through stories instead of tiny 3D people.
+
+### Art direction decisions
+
+Dec 3, 2026, before sprint 2. Art gets little build effort until milestone 8, but these decisions shape what the simulation must produce, so they are settled now.
+
+- **Everything on screen comes from the simulation.** Clouds come from humidity, snow from temperature, surface colour from rock, wetness and, later, life. Nothing is decoration. Every visual is a clue the player can explain.
+- **The default view is "True colour":** the planet as an astronaut thousands of kilometres up would see it, with no data layer on top. The name comes from satellite imagery, where true colour means "as the human eye sees it", and the data overlays are its false-colour counterparts.
+- **Green means life.** A lifeless planet is bare rock in muted browns, greys and beiges. Green never appears in True colour before life exists, so its arrival is the visual payoff of that milestone. Potential biomes stay a data overlay.
+- **No visible hexes.** The simulation runs on hex cells, but every view samples them smoothly: soft coastlines, blended colour. A **developer mode** toggle strips the smoothing and artistic liberties and shows the raw cells for inspection and debugging.
+- **UI: a modern instrument panel.** Timeless, and the same through every eon; neither futuristic nor antique. The cartographic and painterly character belongs to the world, not the interface.
+
+**Reference seeds,** to plant ideas, not rules to follow. The images are not kept in the repository, because none of them is ours.
+
+- **A planetarium-style space app:** a dark instrument panel around a central globe, with data layers as small map previews beside it and a cutaway of the planet's interior. The model for the UI and for data views as companions to the globe.
+- **A shaded-relief map of Alaska's Kenai Peninsula:** strongly exaggerated hillshade, warm bare rock and snow on the peaks, green only in the valleys, a pale flat sea with faint depth lines. The closest guide to True colour: relief drawn boldly, with life following water and shelter.
+- **A painterly fantasy-continent map:** colour that drifts continuously with climate, from snow through cold browns to green and a desert ochre, with soft painted texture and branching rivers. Climate should read as gradients, not as bordered zones.
+- **A top-down city-builder map export:** hypsometric land tints, meandering rivers, vegetation drawn as speckled density rather than flat fills. A guide for the continent-scale and data views.
+- **An oblique view of a dense city-builder metropolis:** at a distance a city reads as a texture and a mass along its rivers, not as single buildings. A guide for the city zoom and for keeping its cost down.
+
+## Science: facts first, then distort
+
+> "Get your facts first, and then you can distort them as much as you please." Mark Twain
+
+Dec 3, 2026. This is a guiding principle for the whole game. Every system starts from the real mechanism: what actually happens, why, and at what rate. Once that is known and modelled, the game may bend it as far as play needs, whether rates, ranges or outcomes.
+
+- **Know the fact before bending it.** A distortion is a choice made against a known baseline, never a guess that stands in for one.
+- **Write every distortion down,** with what the real value is and why the game departs from it. The star that never brightens (technical design 3.8) is the model.
+- **Distort for play, not for convenience.** A bend should make the game more readable, more fun or more fair, not just make the code easier.
+- **Keep it explainable.** A distorted rule must still give surprises that players can work out.
+
+Examples from sprint 2:
+- **Tidally locked worlds:** real tidal locking happens mostly around dim red dwarfs, not Sun-like stars, yet a locked world is a fascinating planet to play on. It is offered as a hard preset, and its climate may be bent so that its twilight band can hold life.
+- **Carbonate-silicate thermostat:** it is modelled on its real mechanism. Its response time may be shortened if the real one is too slow to read in play.
 
 ## Simulation model: a rules-based climate model
 

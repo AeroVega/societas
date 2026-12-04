@@ -1,5 +1,6 @@
 // Times the layers on the default Earth-sized planet (level 8 display grid,
 // level 6 climate grid). Prints numbers for the report; only sanity-checks them.
+#include <algorithm>
 #include <chrono>
 
 #include "doctest/doctest.h"
@@ -90,4 +91,29 @@ TEST_CASE("a large smooth brush stays fast at level 8") {
     const double t = ms(a, Clock::now());
     MESSAGE("3000 km smooth stroke at level 8: " << t << " ms");
     CHECK(t < 1500.0);
+}
+
+TEST_CASE("a 1 million year per second tick fits the 33 ms budget") {
+    WorldConfig cfg;
+    cfg.seed = 1;
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::set_speed(10));
+    for (int i = 0; i < 3; ++i) sim.step();  // first annual ticks warm the caches
+    double total = 0.0, worst = 0.0;
+    const int n = 30;
+    for (int i = 0; i < n; ++i) {
+        auto a = Clock::now();
+        sim.step();
+        const double t = ms(a, Clock::now());
+        total += t;
+        worst = std::max(worst, t);
+    }
+    auto a = Clock::now();
+    auto snap = build_snapshot(sim, 1, 4);
+    const double snapshot = ms(a, Clock::now());
+    // The runner publishes every second tick, so a tick's share is half a snapshot.
+    MESSAGE("1 My/s tick: average " << total / n << " ms, worst " << worst << " ms; snapshot " << snapshot << " ms");
+    CHECK(total / n + 0.5 * snapshot < 33.0);
 }

@@ -19,14 +19,25 @@ The core/bindings split keeps the simulation testable without launching Godot an
 | Module | Path | What it holds |
 | --- | --- | --- |
 | Grid | `sim/core/*/grid/` | `HexGrid` (icosahedral hex-sphere, levels 0 to 9, neighbors, corners, `cell_at`) and `GridMapping` (parent, children and interpolation between levels). |
-| Planet | `sim/core/*/planet/` | `PlanetParams` with the decided bounds; gravity, mass and escape velocity; zone and year rules. |
+| Planet | `sim/core/*/planet/` | `PlanetParams` with the engine's bounds; gravity, mass, escape velocity and the relief limits; zone and year rules. `presets.h`: the preset tables (data), the difficulty summary and the tuning band. |
 | Orbit | `sim/core/*/orbit/` | Kepler orbit, sun direction in the planet's frame, daily-mean and instantaneous sunlight. |
-| Atmosphere | `sim/core/*/atmosphere/` | Gas table (data), partial pressures, sources and sinks, greenhouse forcing. |
-| Terrain | `sim/core/*/terrain/` | Blank, seeded and template starts; PNG heightmap decoding; brushes. |
-| Climate | `sim/core/*/climate/` | Rules-based climate on a coarse grid, downscaling, biomes, `explain`. |
-| Sim | `sim/core/*/sim/` | `Simulation` (state, commands, clock, saves), `SimRunner` (sim thread, snapshots), `GlobeMesh`. |
+| Atmosphere | `sim/core/*/atmosphere/` | Gas table (data), partial pressures, the carbonate-silicate thermostat (semi-implicit step), greenhouse forcing. |
+| Terrain | `sim/core/*/terrain/` | Blank, seeded and template starts; PNG heightmap decoding; brushes clamped to the relief limits; the ocean level for a share of sea. |
+| Climate | `sim/core/*/climate/` | Rules-based climate on a coarse grid with a seasonal and an annual mode, downscaling, biomes, `explain`. |
+| Sim | `sim/core/*/sim/` | `Simulation` (state, commands, clock, undo and redo, saves), `History` (CO2 and temperature over time), `assess_habitability`, `SimRunner` (sim thread, snapshots, background saves), `GlobeMesh` (hex fans and the smooth cell-center mesh). |
 
-Data flow: the Godot side sends commands (`SimCore.set_params`, `brush`, `set_speed`, ...) that `SimRunner` queues and applies at the next 30 Hz tick; after ticks it publishes an immutable `Snapshot` (display-grid fields and two half-float textures), which `main.gd` uploads to the globe shader. The globe mesh is built once per grid from `build_globe_mesh`.
+Data flow: the Godot side sends commands (`SimCore.set_params`, `brush`, `begin_stroke`, `undo`, `set_speed`, `set_developer_mode`, ...) that `SimRunner` queues and applies at the next 30 Hz tick; after ticks it publishes an immutable `Snapshot` (display-grid fields and three half-float textures), which `main.gd` uploads to the globe shaders. Saves are requests too: the sim thread writes them between ticks. The globe meshes are built once per grid from `build_smooth_globe_mesh` (the player's view) and `build_globe_mesh` (developer mode).
+
+## Game structure
+
+| Part | Path | What it does |
+| --- | --- | --- |
+| Scenes | `game/scenes/` | `title.tscn` (the main scene), `new_game.tscn`, `main.tscn` (play). |
+| `Game` autoload | `game/scripts/game.gd` | Settings (`user://settings.cfg`), the shared theme, the save slots in `user://saves/`, and the start the title flow hands to the play scene. |
+| Play scene | `game/scripts/main.gd`, `globe.gd`, `camera_rig.gd` | Owns the `SimCore` handle, the globe view and the input; autosave. |
+| Interface | `game/scripts/ui/` | HUD, history chart, pause menu, save and load panels, options, title and New game screens, `ui_theme.gd` (the one theme). |
+| Palette and shaders | `game/scripts/palette.gd`, `game/assets/shaders/` | One palette for shaders and legends; `globe.gdshader` (smooth), `globe_cells.gdshader` (raw cells), shared `globe_common.gdshaderinc`. |
+| Tool runs | `game/scripts/automation.gd`, `benchmark.gd`, `screenshot_set.gd`, `review_kit.gd`; `game/tests/` | Driven by command-line arguments; the title goes straight to the play scene when there are any. |
 
 ## Directory map
 
@@ -34,9 +45,9 @@ Data flow: the Godot side sends commands (`SimCore.set_params`, `brush`, `set_sp
 societas/
   game/                 Godot project root (open game/project.godot)
     scenes/             .tscn scenes, one folder per feature as they grow
-    scripts/            GDScript: main (wiring and input), globe (view), camera_rig,
-                        ui/ (HUD), automation, benchmark and screenshot runs
-    tests/              headless smoke test of the extension
+    scripts/            GDScript: game (autoload), main (play scene), globe (view), camera_rig,
+                        palette, ui/ (HUD and menus), automation, benchmark, screenshot and review-kit runs
+    tests/              headless smoke test of the extension, scripted play-scene walkthrough
     ui/                 menus, HUD, overlays, themes
     assets/
       art/ audio/ fonts/ shaders/ templates/ (16-bit PNG heightmaps, LFS)
@@ -50,7 +61,7 @@ societas/
   extern/               third-party code (godot-cpp submodule, vendored doctest and stb_image)
   docs/                 design notes, architecture, decisions
   tools/                common.ps1 (Godot and SCons lookup), build, run-demo, smoke-test,
-                        benchmark, screenshots, make_templates.py
+                        benchmark, screenshots, review-kit, export-playtest, make_templates.py
   build/                native test output (ignored by git)
 ```
 
@@ -65,7 +76,8 @@ societas/
 
 - Extension: `scons platform=windows use_mingw=yes` from the repo root writes `game/bin/societas_sim.<platform>.<target>.<arch>.dll` (or `tools/build.ps1`).
 - Native tests: `scons tests platform=windows use_mingw=yes`, then run `build/sim_tests` from the repo root (some tests read the templates), or `tools/build.ps1 -Tests`.
-- Godot smoke test: `tools/smoke-test.ps1` (headless).
-- Frame-rate benchmark: `tools/benchmark.ps1`; screenshots: `tools/screenshots.ps1`.
+- Godot smoke test: `tools/smoke-test.ps1` (headless): the extension check, then `game/tests/flow_test.gd` through the play scene in its own save folder.
+- Frame-rate benchmark: `tools/benchmark.ps1`; screenshots: `tools/screenshots.ps1`; template review kit: `tools/review-kit.ps1`.
+- The full habitability sweep (all 3,072 preset combinations, about 105 s): `build/sim_tests -tc="every preset combination*all*" --no-skip`.
 - All need `git submodule update --init` first for godot-cpp, and `git lfs pull` for the templates.
 - The core builds without exceptions (godot-cpp's flags): invariants use `SOCIETAS_CHECK`, recoverable errors are return values.

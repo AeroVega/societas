@@ -31,6 +31,12 @@ func _initialize() -> void:
 	_check(state.get("tick", 0) == 10, "ten ticks ran")
 	var tex: PackedByteArray = sim.get_texture_a()
 	_check(tex.size() == sim.get_texture_width() * sim.get_texture_height() * 8, "texture A size")
+	_check(sim.get_texture_c().size() == tex.size(), "texture C (slope, annual rain) size")
+	var smooth: Array = sim.get_smooth_mesh_arrays()
+	_check((smooth[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() == 10242, "smooth mesh: one vertex per cell")
+	_check((smooth[Mesh.ARRAY_INDEX] as PackedInt32Array).size() == 3 * 20480, "smooth mesh: one triangle per corner")
+	# Green means life: True colour has none until life exists.
+	_check(Palette.greens_in_true_colour().is_empty(), "no green hue in the True colour palette")
 	var arrays: Array = sim.get_mesh_arrays()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
@@ -51,12 +57,23 @@ func _initialize() -> void:
 	sim.run_ticks_now(0)
 	sim.fetch_snapshot()
 	_check(sim.get_state().get("message", "x") == "", "save loads back")
-	_check(SimCore.speed_names().size() == 6, "speed names")
+	_check(SimCore.speed_names().size() == 11, "speed names, up to 1 million years per second")
+	# Geological time: the climate shows whole years, and the history fills.
+	sim.set_paused(false)
+	sim.set_speed(10)
+	sim.run_ticks_now(12)
+	sim.fetch_snapshot()
+	var g_state: Dictionary = sim.get_state()
+	_check(g_state.get("annual_climate", false), "annual climate at 1 million years per second")
+	_check(g_state.get("time_years", 0.0) > 3e5, "geological time runs")
+	var hist: Dictionary = sim.get_history()
+	var times: PackedFloat64Array = hist.get("time_years", PackedFloat64Array())
+	_check(times.size() >= 3 and hist.get("co2_bar", PackedFloat64Array()).size() == times.size(), "history samples")
 	# A template planet, read the way the game reads it.
 	var png := FileAccess.get_file_as_bytes("res://assets/templates/archipelago.png")
 	_check(png.size() > 1000, "template file readable (Git LFS pulled)")
 	sim.new_planet({"seed": 1, "start_mode": "template", "template_name": "archipelago",
-		"template_bytes": png, "grid_level": 5, "climate_level": 4})
+		"template_bytes": png, "grid_level": 5, "climate_level": 4, "developer_mode": true})
 	sim.run_ticks_now(1)
 	sim.fetch_snapshot()
 	var t_state: Dictionary = sim.get_state()
@@ -70,6 +87,50 @@ func _initialize() -> void:
 	sim.fetch_snapshot()
 	var p: Dictionary = sim.get_state()["params"]
 	_check(absf(p["eccentricity"] - 0.2) < 1e-9 and absf(p["axial_tilt_deg"] - 50.0) < 1e-9, "partial parameter updates merge")
+	# Presets: a steep-tilted planet, held inside its tuning band.
+	var table: Array = SimCore.preset_table()
+	_check(table.size() == 6 and table[1]["options"].size() == 4, "preset table: six axes")
+	_check(SimCore.summarize_presets({"tilt": "steep"})["text"] == "Moderate: 1 harder choice", "difficulty summary")
+	sim.new_planet({"seed": 3, "start_mode": "seeded", "presets": {"tilt": "steep", "oceans": "dry"},
+		"grid_level": 5, "climate_level": 4})
+	sim.run_ticks_now(1)
+	sim.set_params({"axial_tilt_deg": 80.0})
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var ps: Dictionary = sim.get_state()
+	_check(ps["presets"]["tilt"] == "steep" and ps["presets"]["oceans"] == "dry", "presets in the state")
+	_check(absf(ps["params"]["axial_tilt_deg"] - 43.0) < 1e-6, "the core holds tilt inside the band (40 + 3)")
+	_check(ps["limits"]["axial_tilt_deg"] == Vector2(37.0, 43.0), "band limits in the state")
+	var sea: float = ps["climate"]["ocean_share"]
+	_check(sea > 0.40 and sea < 0.50, "dry preset: about 45% ocean")
+	sim.set_developer_mode(true)
+	sim.set_params({"axial_tilt_deg": 80.0})
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	_check(absf(sim.get_state()["params"]["axial_tilt_deg"] - 80.0) < 1e-6, "developer mode opens the range")
+	# Undo: one drag is one step; gravity stops the brush and says so.
+	sim.set_developer_mode(false)
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var brushed: int = sim.cell_at(Vector3(0.3, 0.8, 0.2))
+	var before: float = sim.cell_info(brushed)["elevation_m"]
+	var undo_start: int = sim.get_state()["undo_count"]
+	sim.begin_stroke()
+	for i in 30:
+		sim.brush(0, Vector3(0.3, 0.8, 0.2), 900.0, 2000.0)
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var mid: Dictionary = sim.get_state()
+	_check(mid["stroke_limited"], "a tall stroke hits gravity's limit")
+	sim.end_stroke()
+	sim.undo()
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var after_undo: Dictionary = sim.get_state()
+	_check(after_undo["undo_count"] == undo_start and after_undo["redo_count"] == 1, "one drag is one undo step")
+	_check(mid["undo_count"] == undo_start, "the open drag is not a step yet")
+	_check(sim.cell_info(brushed)["elevation_m"] == before, "undo restores the terrain")
+	_check(absf(after_undo["relief"]["max_height_m"] - 9000.0) < 1.0, "relief limit in the state")
 	if _failures == 0:
 		print("PASS")
 		quit(0)

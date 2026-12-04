@@ -5,8 +5,15 @@
 #   --select=<lat,lon>         select a cell and open the inspector for --shot
 #   --help                     show the help overlay for --shot
 #   --settle=<frames>          frames to wait after the planet is ready (default 30)
+#   --speed=<index>            time speed for --shot (0 = 1 hour/s ... 10 = 1 million years/s)
+#   --params=<k:v,k:v>         planet parameters to set for --shot, e.g. orbit_ratio:1.02
+#   --seconds=<s>              real seconds to wait before the --shot capture
+#   --menu=<pause|save|load|options>  open the pause menu (and a panel) for --shot
+#   --dev                      developer mode (raw cells, debug readouts) for --shot
 #   --shots=<dir>              capture the documentation screenshot set, then quit
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
+#   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
+#   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
 extends Node
 
 var main: Node
@@ -41,11 +48,36 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/screenshot_set.gd").new().run(main, opts["shots"])
 	elif opts.has("benchmark"):
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
+	elif opts.has("kit"):
+		await load("res://scripts/review_kit.gd").new().run(main, opts["kit"])
+	elif opts.has("flow"):
+		var flow = load("res://tests/flow_test.gd")
+		if flow == null or not flow.can_instantiate():
+			get_tree().quit(2)
+			return
+		var code: int = await flow.new().run(main)
+		get_tree().quit(code)
+		return
 	get_tree().quit()
 
 
 func _single_shot() -> void:
+	if opts.has("dev"):
+		Game.settings.developer_mode = true
+		main._sync_developer_mode()
+		main.ui.on_settings_changed()
 	main.set_overlay(int(opts.get("overlay", "0")))
+	if opts.has("speed"):
+		main.set_speed(int(opts["speed"]))
+	if opts.has("params"):
+		# --params=key:value,key:value  (numbers), applied as one command
+		var p := {}
+		for kv in String(opts["params"]).split(","):
+			var pair := kv.split(":")
+			p[pair[0]] = float(pair[1])
+		main.set_params(p)
+	if opts.has("seconds"):
+		await get_tree().create_timer(float(opts["seconds"])).timeout
 	if opts.has("view"):
 		var v := String(opts["view"]).split(",")
 		main.rig.set_view(deg_to_rad(float(v[0])), deg_to_rad(float(v[1])), float(v[2]))
@@ -54,6 +86,15 @@ func _single_shot() -> void:
 		select_lat_lon(float(ll[0]), float(ll[1]))
 	if opts.has("help"):
 		main.ui.toggle_help()
+	if opts.has("menu"):
+		main.pause_menu.open()
+		match String(opts["menu"]):
+			"save":
+				main.pause_menu._show_save()
+			"load":
+				main.pause_menu._show_load()
+			"options":
+				main.pause_menu._show_options()
 	for i in 20:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw

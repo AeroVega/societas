@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 namespace societas {
 
@@ -26,6 +27,7 @@ constexpr double kMaxZoneDistanceAu = 9.537;  // Saturn equivalent
 constexpr double kMaxEccentricity = 1.0 / 3.0;
 constexpr double kMinDayHours = 6.0;
 constexpr double kMaxDayHours = 24.0 * 365.25 * 100.0;  // slow spin cap when not locked
+constexpr double kMaxOceanLevelM = 12000.0;
 }  // namespace constants
 
 // Player-set parameters. Everything is clamped to its decided range by
@@ -47,6 +49,23 @@ struct PlanetParams {
     bool operator!=(const PlanetParams &o) const { return !(*this == o); }
 };
 
+// Which PlanetParams fields a SetParams command changes. Merging happens when
+// the command is applied, so two quick partial updates never undo each other.
+enum ParamField : uint32_t {
+    kParamRadius = 1u << 0,
+    kParamZoneDistance = 1u << 1,
+    kParamOrbitRatio = 1u << 2,
+    kParamEccentricity = 1u << 3,
+    kParamTilt = 1u << 4,
+    kParamDayLength = 1u << 5,
+    kParamTidallyLocked = 1u << 6,
+    kParamOceanLevel = 1u << 7,
+    kParamAll = 0xFFu,
+};
+
+// Copies the masked fields of `src` onto `dst`.
+PlanetParams merge_params(const PlanetParams &dst, const PlanetParams &src, uint32_t mask);
+
 // Limits of the orbit ratio a / D (zone edges by sunlight).
 double min_orbit_ratio();
 double max_orbit_ratio();
@@ -61,6 +80,22 @@ struct PlanetPhysics {
 };
 
 PlanetPhysics derive_physics(double radius_km);
+
+// Gravity caps relief (3.5, Decided). Facts first: Earth's highest peak
+// stands about 8.8 km above sea level and its deepest trench about 11 km
+// below it, and the height rock can hold up scales inversely with surface
+// gravity. Terrain can't rise above max_height_m or sink below
+// -max_depth_m (metres from the datum, elevation 0).
+constexpr double kEarthMaxHeightM = 9000.0;
+constexpr double kEarthMaxDepthM = 11000.0;
+struct ReliefLimits {
+    double max_height_m = kEarthMaxHeightM;
+    double max_depth_m = kEarthMaxDepthM;
+    double clamp(double elevation_m) const {
+        return elevation_m > max_height_m ? max_height_m : (elevation_m < -max_depth_m ? -max_depth_m : elevation_m);
+    }
+};
+ReliefLimits relief_limits(double radius_km);
 
 // Star brightness in solar units for zone distance D: L = D^2.
 double star_luminosity(double zone_distance_au);

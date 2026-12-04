@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "societas/grid/hex_grid.h"
+#include "societas/planet/planet.h"
 #include "societas/util/vec3.h"
 
 namespace societas {
@@ -28,7 +29,17 @@ struct BrushFootprint {
 };
 BrushFootprint brush_footprint(const HexGrid &grid, double planet_radius_km, const Vec3 &center, double radius_km);
 
-// Applies one stroke. Returns the number of cells changed.
-int apply_brush(const HexGrid &grid, double planet_radius_km, std::vector<float> &elevation, const BrushStroke &stroke);
+// What one stroke did: the cells it changed with their elevations before,
+// and whether gravity's relief limit stopped it anywhere.
+struct BrushResult {
+    std::vector<int32_t> cells;
+    std::vector<float> before;
+    bool limited = false;
+    int changed() const { return static_cast<int>(cells.size()); }
+};
+
+// Applies one stroke, keeping every cell within the relief limits.
+BrushResult apply_brush(const HexGrid &grid, double planet_radius_km, std::vector<float> &elevation,
+                        const BrushStroke &stroke, const ReliefLimits &limits = ReliefLimits{});
 
 }  // namespace societas
