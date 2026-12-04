@@ -36,7 +36,9 @@ function Get-GodotPath {
 # Finds a way to run SCons: scons on the PATH, else the Python launcher.
 function Get-SConsCommand {
     $scons = Get-Command scons -ErrorAction SilentlyContinue
-    if ($scons) { return @($scons.Source) }
+    # The leading comma keeps the one-element array: PowerShell would unroll it
+    # to a string, and $cmd[0] would then be the first character of the path.
+    if ($scons) { return ,@($scons.Source) }
     foreach ($ver in @("-3.12", "-3.13", "-3")) {
         & py $ver -c "import SCons" 2>$null
         if ($LASTEXITCODE -eq 0) { return @("py", $ver, "-m", "SCons") }
