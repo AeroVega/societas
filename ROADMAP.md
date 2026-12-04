@@ -4,9 +4,9 @@ The long-term path from an empty skeleton to a finished Societas, ordered by a l
 
 ## 1. First playable slice: a planet you can shape
 
-The first proof that the core idea works, before life enters the picture. Sprints 1 and 2 built it, Connie played it on Dec 3, 2026, and sprint 3 answered that playtest: a planet that feels alive, the mini-map column, runaway Venus and Mars with a last safe point, a bigger hand, acts instead of the ocean slider, and the moon-forming impact ([report](docs/sprints/03-living-planet/REPORT.md)). Connie played the sprint 3 build on Dec 4, 2026: the planet still felt static, because a volcanic age showed nothing on the planet itself. Sprint 4 answers that playtest ([prompt](docs/sprints/04-visible-planet.md)). What remains:
+The first proof that the core idea works, before life enters the picture. Sprints 1 and 2 built it, Connie played it on Dec 3, 2026, and sprint 3 answered that playtest: a planet that feels alive, the mini-map column, runaway Venus and Mars with a last safe point, a bigger hand, acts instead of the ocean slider, and the moon-forming impact ([report](docs/sprints/03-living-planet/REPORT.md)). Connie played the sprint 3 build on Dec 4, 2026: the planet still felt static, because a volcanic age showed nothing on the planet itself. Sprint 4 answered that playtest: eruptions, ash, haze, steam and comets on the planet itself, a sky that follows the air, clouds in the storm tracks, an ocean currents layer, toggles for the sun, the moon and the clouds, and Connie's brush mode ([report](docs/sprints/04-visible-planet/REPORT.md)). What remains:
 
-- Sprint 4, a planet you can see working: events you can see (ash and smoke on the winds, comet streaks and craters, steam over hot seas), a sky and light that follow the simulation, an ocean currents layer, toggles to hide the moon, the sun and the clouds, clouds beyond the equator, and Connie's brush mode.
+- Connie's playtest of the sprint 4 build, and the review of its decisions and distortions: the illustrative pace for events, whether ash and haze should cool the climate, the columns' drawn height, steam's onset, the brush mapping (the review list in the [sprint 4 report](docs/sprints/04-visible-planet/REPORT.md)).
 - The author's review of sprint 3's decisions and distortions: the illustrative day and year, the runaway thresholds and stages, the acts' sizes, the best-bay weight, and whether new planets should start with a moon (the review list in the [sprint 3 report](docs/sprints/03-living-planet/REPORT.md)).
 - The author's review of the templates, the preset values and their difficulty labels, the logged distortions, True colour's tones, the habitability bar, and the climate tuning against play (the review list in the [sprint 2 report](docs/sprints/02-planet-you-can-shape/REPORT.md)). Now that planets can be lost, presets no longer have to be safe; sprint 3 left every preset combination starting calm.
 
@@ -17,7 +17,7 @@ Climate, potential biomes, the atmosphere's carbonate-silicate thermostat and th
 - Tectonics feeding the land, so the layers feed each other from the bottom (tectonics, land, winds and currents, climate, biomes), each ticking at its own pace.
 - Moving continents over geological time, with powers that grow harder as time slows.
 - A tectonics overlay beside the climate and biome overlays. The mini-map column (sprint 3) shows every climate layer at once; tectonics has none yet.
-- Clouds that feed back on the climate: so far they are a picture of where the air is wet and rising.
+- Clouds, and volcanic ash and haze, that feed back on the climate: so far they are pictures of the air (sprint 4 placed the clouds where real clouds sit).
 - Continent-scale zoom with the globe flattening out for detail.
 - Holding the performance budget (60 fps, a 30 Hz tick inside 33 ms, measured by the benchmark) as the simulation grows.
 

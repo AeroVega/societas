@@ -65,9 +65,11 @@ void fragment() {
 	vec3 col = v_tint * mix(0.55, 1.05, n) * mix(0.75, 1.0, r) * mix(0.08, 1.0, v_day) * mix(1.0, shade, v_day);
 	// Gas and steam pale the very top of the column.
 	col = mix(col, vec3(0.78, 0.76, 0.72) * mix(0.08, 1.0, v_day) * shade, smoothstep(0.75, 1.0, t) * 0.35);
-	// The vent glows under the column's foot: lava fountains, brightest at night.
+	// The vent glows under the column's foot: lava fountains, brightest at
+	// night, and their light reddens the lower column.
 	float glow = (1.0 - smoothstep(0.0, 0.25, t)) * (1.0 - r) * v_custom.w;
 	col += vec3(1.0, 0.42, 0.12) * glow * mix(2.2, 0.8, v_day);
+	col += vec3(0.9, 0.32, 0.08) * v_custom.w * pow(1.0 - t, 2.0) * (1.0 - v_day) * 0.55 * (0.6 + 0.4 * n);
 	ALBEDO = col;
 	ALPHA = clamp(density * 0.9 + glow * 0.4, 0.0, 1.0);
 }

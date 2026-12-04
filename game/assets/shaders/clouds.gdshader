@@ -95,6 +95,12 @@ void fragment() {
 		float edge = 0.78 - 0.5 * thick;
 		float a = smoothstep(edge - 0.05, edge + 0.12, na + 0.08 * fine) * (0.55 + 0.42 * thick);
 		vec3 c = mix(vec3(0.17, 0.14, 0.12), vec3(0.50, 0.43, 0.37), smoothstep(0.35, 0.8, na + 0.2 * fine)) * lit_c;
+		// Over an erupting province the lava lights the ash from below,
+		// plainest by night.
+		if (lava_count > 0) {
+			vec4 lava = lava_at(up);
+			c += vec3(1.0, 0.38, 0.1) * lava.w * (0.25 + 0.55 * (1.0 - day)) * (0.6 + 0.4 * fine);
+		}
 		acc = over(acc, c, a);
 	}
 	// Haze: a milky veil, faintly streaked along the wind, thicker toward

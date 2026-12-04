@@ -243,6 +243,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		m.set_shader_parameter("exaggeration", EXAGGERATION)
 	# Lava glows over the heart of a 700 km province.
 	_set_surface("lava_radius", 480000.0 / radius_m)
+	_cloud_material.set_shader_parameter("lava_radius", 480000.0 / radius_m)
 
 
 func set_overlay(index: int) -> void:
@@ -317,7 +318,7 @@ func set_lava(sites: Array) -> void:
 	for i in n:
 		var d: Vector3 = sites[i]["direction"]
 		packed[i] = Vector4(d.x, d.y, d.z, float(sites[i]["shown"]))
-	for m in [_smooth_material, _cells_material]:
+	for m in [_smooth_material, _cells_material, _cloud_material]:
 		m.set_shader_parameter("lava_sites", packed)
 		m.set_shader_parameter("lava_count", n)
 
