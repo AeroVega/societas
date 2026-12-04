@@ -20,6 +20,7 @@ varying float v_cradle;    // 0 off low coast; 0.05 to 1 by the region's cradle 
 varying vec2 v_slope;      // m per km, east and north
 varying vec2 v_current;    // ocean current m/s, east and north
 varying float v_season;    // seasonal range of the ice cover
+varying float v_rain_before; // annual rainfall before the last change (the ripple)
 varying vec3 v_biome;
 varying float v_selected;
 varying vec3 sphere_dir;
@@ -42,6 +43,7 @@ void vertex() {
 	v_slope = c.rg;
 	v_current = d.gb;
 	v_season = d.a;
+	v_rain_before = texelFetch(ripple_base, texel(id), 0).b;
 	v_biome = biome_colour(b.r);
 	v_selected = id == selected_cell ? 1.0 : 0.0;
 }
@@ -58,6 +60,8 @@ void fragment() {
 	vec3 east = east_at(up);
 	vec3 north = cross(up, east);
 	vec3 nw = normalize(up - exaggeration * 1e-3 * (v_slope.x * east + v_slope.y * north));
+	// The ripple shows on land, where a new rain shadow or a wetter coast matters.
+	col = mix(col, ripple_colour(col, v_rain, v_rain_before), land);
 	col = lit(col, nw, up);
 	// Sunlight glinting off open water on the day side.
 	if (day_night > 0.0 && overlay == 0) {

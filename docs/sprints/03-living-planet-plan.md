@@ -28,7 +28,7 @@ Each phase ends with the native tests and the smoke test passing, a commit and a
 | 3 | Interface motion: menus, buttons, sliders, dropdowns; reduced-motion option | Done |
 | 4 | Losing: runaway Venus and Mars, warning signs, autosave at the first sign, revert | Done |
 | 5 | Acts instead of sliders: water inventory, comets, volcanic ages, water lost and locked | Done |
-| 6 | A bigger hand: era-sized brushes, the ripple after each change | Planned |
+| 6 | A bigger hand: era-sized brushes, the drag brush, the ripple after each change, the best bay | Done |
 | 7 | The moon-forming impact: design the moon, see the impact, tides and a steady tilt | Planned |
 | 8 | Docs, review and report | Planned |
 

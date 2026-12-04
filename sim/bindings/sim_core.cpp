@@ -104,6 +104,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("end_stroke"), &SimCore::end_stroke);
     ClassDB::bind_method(D_METHOD("undo"), &SimCore::undo);
     ClassDB::bind_method(D_METHOD("act", "kind", "direction"), &SimCore::act);
+    ClassDB::bind_method(D_METHOD("brush_drag", "from", "to", "radius_km"), &SimCore::brush_drag);
     ClassDB::bind_method(D_METHOD("redo"), &SimCore::redo);
     ClassDB::bind_method(D_METHOD("load_bytes", "bytes"), &SimCore::load_bytes);
     ClassDB::bind_method(D_METHOD("set_publish_interval", "ticks"), &SimCore::set_publish_interval);
@@ -198,7 +199,7 @@ void SimCore::set_params(const Dictionary &params) {
 
 void SimCore::brush(int kind, const Vector3 &direction, double radius_km, double strength) {
     core::BrushStroke b;
-    b.kind = static_cast<core::BrushKind>(kind < 0 ? 0 : (kind > 2 ? 2 : kind));
+    b.kind = static_cast<core::BrushKind>(kind < 0 ? 0 : (kind > 2 ? 2 : kind));  // Drag goes through brush_drag
     b.center = core::normalize(to_core(direction));
     b.radius_km = radius_km;
     b.strength = strength;
@@ -210,6 +211,16 @@ void SimCore::set_paused(bool paused) { runner_->push(core::Command::set_paused(
 void SimCore::set_developer_mode(bool on) { runner_->push(core::Command::set_developer_mode(on)); }
 void SimCore::begin_stroke() { runner_->push(core::Command::of(core::CommandType::BeginStroke)); }
 void SimCore::end_stroke() { runner_->push(core::Command::of(core::CommandType::EndStroke)); }
+void SimCore::brush_drag(const Vector3 &from, const Vector3 &to, double radius_km) {
+    core::BrushStroke b;
+    b.kind = core::BrushKind::Drag;
+    b.from = core::normalize(to_core(from));
+    b.center = core::normalize(to_core(to));
+    b.radius_km = radius_km;
+    b.strength = 0.0;
+    runner_->push(core::Command::stroke(b));
+}
+
 void SimCore::act(int kind, const Vector3 &direction) {
     if (kind < 1 || kind > core::kLastActKind) return;
     runner_->push(core::Command::make_act(kind, core::normalize(to_core(direction))));

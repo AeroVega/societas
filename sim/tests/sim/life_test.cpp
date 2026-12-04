@@ -226,9 +226,9 @@ TEST_CASE("saves keep the chemistry, and older saves load with none") {
 
     // A version 2 save is this one without the 20 bytes of life and the 68
     // of the planet's fate (version 4) before the command log, and without
-    // the 4 bytes of each command's act (version 4). Each recorded command
+    // the 28 bytes of each command's act and drag start (version 4). Each recorded command
     // takes the same number of bytes.
-    constexpr size_t kLifeBytes = 20, kFateBytes = 68, kActBytes = 4;
+    constexpr size_t kLifeBytes = 20, kFateBytes = 68, kActBytes = 4 + 24;  // each command: its act, and the drag brush start
     sim.apply(Command::set_speed(kSpeed1My));
     const auto longer = sim.save();
     const size_t per_command = longer.size() - bytes.size();

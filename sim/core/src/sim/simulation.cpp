@@ -74,6 +74,9 @@ void write_command(ByteWriter &w, const RecordedCommand &rc) {
     w.put<uint8_t>(c.paused ? 1 : 0);
     w.put<uint8_t>(c.flag ? 1 : 0);  // version 2
     w.put(c.act);                     // version 4
+    w.put(c.brush.from.x);            // version 4: the drag brush's start
+    w.put(c.brush.from.y);
+    w.put(c.brush.from.z);
 }
 
 bool read_command(ByteReader &r, RecordedCommand &rc, uint32_t version) {
@@ -93,9 +96,15 @@ bool read_command(ByteReader &r, RecordedCommand &rc, uint32_t version) {
     r.get(c.speed_index);
     r.get(paused);
     if (version >= 2) r.get(flag);
-    if (version >= 4) r.get(c.act);
+    if (version >= 4) {
+        r.get(c.act);
+        r.get(c.brush.from.x);
+        r.get(c.brush.from.y);
+        r.get(c.brush.from.z);
+    }
     const int32_t last_type = version >= 4 ? kLastCommandType : (version >= 2 ? kLastCommandTypeV3 : kLastCommandTypeV1);
-    if (!r.ok() || type < 0 || type > last_type || kind < 0 || kind > 2 || c.act < 0 || c.act > kLastActKind)
+    const int32_t last_kind = version >= 4 ? kLastBrushKind : kLastBrushKindV3;
+    if (!r.ok() || type < 0 || type > last_type || kind < 0 || kind > last_kind || c.act < 0 || c.act > kLastActKind)
         return false;
     c.type = static_cast<CommandType>(type);
     c.brush.kind = static_cast<BrushKind>(kind);

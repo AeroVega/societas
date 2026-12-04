@@ -62,6 +62,52 @@ BrushResult apply_brush(const HexGrid &grid, double planet_radius_km, std::vecto
         weight[i] = 0.5 * (1.0 + std::cos(kPi * t));  // smooth cosine falloff
     }
 
+    if (stroke.kind == BrushKind::Drag) {
+        // Each cell takes the height found upstream along the move (the
+        // inverse rotation from `from` to `center`), blended by the falloff,
+        // which stays full over the inner part so a continent moves as a block.
+        const Vec3 to = normalize(stroke.center), from = normalize(stroke.from);
+        const double angle = angle_between(from, to);
+        if (!(angle > 1e-9)) return result;
+        const Vec3 axis = normalize(cross(from, to));
+        auto rotate_back = [&](const Vec3 &v) {  // Rodrigues, by -angle about axis
+            const double c = std::cos(-angle), s = std::sin(-angle);
+            return v * c + cross(axis, v) * s + axis * (dot(axis, v) * (1.0 - c));
+        };
+        // Samples the field at a direction: the nearest cell and its two
+        // nearest neighbours, weighted by inverse squared distance.
+        auto sample = [&](const Vec3 &p) {
+            const int c0 = grid.cell_at(p);
+            int best[2] = {-1, -1};
+            double bd[2] = {1e30, 1e30};
+            for (int e = grid.neighbor_begin(c0); e < grid.neighbor_end(c0); ++e) {
+                const int nb = grid.neighbor(e);
+                const double d = 1.0 - dot(p, grid.center(nb));
+                if (d < bd[0]) { bd[1] = bd[0]; best[1] = best[0]; bd[0] = d; best[0] = nb; }
+                else if (d < bd[1]) { bd[1] = d; best[1] = nb; }
+            }
+            double sum = 0.0, ws = 0.0;
+            const int ids[3] = {c0, best[0], best[1]};
+            for (int id : ids) {
+                if (id < 0) continue;
+                const double d = std::max(1e-12, 1.0 - dot(p, grid.center(id)));
+                const double w = 1.0 / (d * d);
+                sum += w * elevation[id];
+                ws += w;
+            }
+            return sum / ws;
+        };
+        std::vector<double> moved(m);
+        for (size_t i = 0; i < m; ++i) moved[i] = sample(rotate_back(grid.center(fp.cells[i])));
+        for (size_t i = 0; i < m; ++i) {
+            const double t = std::min(1.0, fp.distance_km[i] / stroke.radius_km);
+            const double w = t < 0.6 ? 1.0 : 0.5 * (1.0 + std::cos(kPi * (t - 0.6) / 0.4));
+            const int c = fp.cells[i];
+            set(c, elevation[c] + w * (moved[i] - elevation[c]));
+        }
+        return result;
+    }
+
     if (stroke.kind == BrushKind::Raise || stroke.kind == BrushKind::Lower) {
         const double sign = stroke.kind == BrushKind::Raise ? 1.0 : -1.0;
         for (size_t i = 0; i < m; ++i) {

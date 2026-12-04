@@ -127,6 +127,7 @@ func setup(main_node: Node) -> void:
 	add_child(_flash)
 	_build_banner()
 	_build_alarm()
+	_build_ripple()
 	minimaps = MinimapPanel.new()
 	add_child(minimaps)
 	minimaps.setup(main)
@@ -297,7 +298,7 @@ func _build_left_panel() -> void:
 	# Sculpt
 	_heading(box, "Sculpt")
 	var brush_row := HBoxContainer.new()
-	for item in [["Raise (R)", 0], ["Lower (L)", 1], ["Smooth (M)", 2]]:
+	for item in [["Raise (R)", 0], ["Lower (L)", 1], ["Smooth (M)", 2], ["Drag (D)", 3]]:
 		var kind: int = item[1]
 		var b := _button(brush_row, item[0], func(): main.set_brush(kind if main.brush_kind != kind else -1), true)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -450,6 +451,28 @@ func _update_fate(state: Dictionary) -> void:
 	_fate_sign.text = sign if sign != "" else "Calm: no warning signs."
 	_fate_sign.add_theme_color_override("font_color", UiTheme.WARN if sign != "" else UiTheme.MUTED)
 	_water_label.text = _water_text(state)
+
+
+# The ripple's line, above the overlay bar (scripts/ui/ripple.gd).
+func _build_ripple() -> void:
+	var line := Label.new()
+	line.name = "RippleLine"
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
+	line.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	line.add_theme_constant_override("outline_size", 6)
+	line.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	line.offset_left = -440
+	line.offset_right = 440
+	line.offset_top = -150
+	line.offset_bottom = -96
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(line)
+	var ripple := preload("res://scripts/ui/ripple.gd").new()
+	ripple.name = "Ripple"
+	add_child(ripple)
+	ripple.setup(main, line)
 
 
 # The alarm: a runaway is close (or past the point of no return). The game
@@ -609,7 +632,7 @@ func _build_help() -> void:
 		["F3", "Developer mode: raw cells, full ranges, debug readouts"],
 		["Space", "Pause or resume time"],
 		["+ / −  (or . / ,)", "Faster or slower time"],
-		["R / L / M", "Raise, lower or smooth brush (again to turn off)"],
+		["R / L / M / D", "Raise, lower, smooth or drag brush (drag moves continents; again to turn off)"],
 		["[ / ]", "Smaller or larger brush"],
 		["Esc", "Brush or act off, clear the inspector"],
 		["C / V", "Pick an act: an icy comet or a volcanic age, then click the globe"],
@@ -723,9 +746,11 @@ func _format_hours(h: float) -> String:
 
 
 func _strength_text(v: float) -> String:
+	if main.brush_kind == 3:
+		return "moves with the pointer"
 	if main.brush_kind == 2:
 		return "%.0f%%" % (v * 100.0)
-	return "%.0f m per stroke" % (v * 1000.0)
+	return "%.0f m per stroke" % (v * 1000.0 * main.era_scale())
 
 
 func _set_strength(v: float) -> void:
@@ -734,6 +759,20 @@ func _set_strength(v: float) -> void:
 	else:
 		main.brush_strength[0] = v * 1000.0
 		main.brush_strength[1] = v * 1000.0
+
+
+# Tools sized for the era: at geological speeds the brush reaches twice as
+# far and each stroke moves three times as much rock (main.era_scale()).
+func _sync_era(state: Dictionary) -> void:
+	var geological: bool = state.get("speed_index", 0) >= 6
+	var size_max := 6000.0 if geological else 3000.0
+	if _brush_size.max_value != size_max:
+		_brush_size.max_value = size_max
+		if main.brush_radius_km > size_max:
+			main.set_brush_radius(size_max)
+		on_brush_changed()
+		if geological:
+			flash("Geological time: brushes reach continent size, and Drag (D) moves whole continents.")
 
 
 # --- Commands ---------------------------------------------------------------------
@@ -822,6 +861,7 @@ func _on_snapshot(state: Dictionary) -> void:
 	_history.show_history(main.sim.get_history())
 	_update_life(state)
 	_update_fate(state)
+	_sync_era(state)
 	if state.get("annual_climate", false) != _legend_annual:
 		on_overlay_changed(_legend_overlay)
 	if main.selected_cell >= 0:

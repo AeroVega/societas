@@ -25,7 +25,8 @@ const ACT_RADIUS_KM := {1: 140.0, 2: 700.0}
 const FATE_LOST := 4
 var _fate_seen := -1  # the fate stage last seen for this planet; -1 until its first snapshot
 var brush_radius_km := 400.0
-var brush_strength := {0: 250.0, 1: 250.0, 2: 0.5}
+var brush_strength := {0: 250.0, 1: 250.0, 2: 0.5, 3: 0.0}
+var _drag_last := Vector3.ZERO  # the drag brush's last place on the globe
 var selected_cell := -1
 
 var _version := -1
@@ -580,6 +581,8 @@ func _handle_key(key: InputEventKey) -> void:
 			set_brush(1 if brush_kind != 1 else -1)
 		KEY_M:
 			set_brush(2 if brush_kind != 2 else -1)
+		KEY_D:
+			set_brush(3 if brush_kind != 3 else -1)
 		KEY_ESCAPE:
 			# Esc closes the brush and the inspector first, then opens the menu.
 			if act_kind > 0:
@@ -628,8 +631,14 @@ func set_brush(kind: int) -> void:
 		ui.on_brush_changed()
 
 
+# Tools sized for the era (design notes, sprint 3): at geological speeds a
+# brush reaches twice as far and moves three times as much rock per stroke.
+func era_scale() -> float:
+	return 3.0 if state.get("speed_index", 0) >= 6 else 1.0
+
+
 func set_brush_radius(km: float) -> void:
-	brush_radius_km = clampf(km, 50.0, 3000.0)
+	brush_radius_km = clampf(km, 50.0, 6000.0 if era_scale() > 1.0 else 3000.0)
 	if ui:
 		ui.on_brush_changed()
 
@@ -643,7 +652,15 @@ func _apply_brush(screen_pos: Vector2, first: bool) -> void:
 	if dir == Vector3.ZERO:
 		return
 	_last_brush_ms = now
-	sim.brush(brush_kind, dir, brush_radius_km, brush_strength[brush_kind])
+	if brush_kind == 3:
+		# Drag: the land moves from where the pointer was to where it is.
+		if not first and _drag_last != Vector3.ZERO and _drag_last.distance_to(dir) > 1e-5:
+			sim.brush_drag(_drag_last, dir, brush_radius_km)
+		_drag_last = dir
+		last_edit_ms = now
+		return
+	var strength: float = brush_strength[brush_kind] * (era_scale() if brush_kind < 2 else 1.0)
+	sim.brush(brush_kind, dir, brush_radius_km, strength)
 	last_edit_ms = now
 
 

@@ -30,6 +30,10 @@ var _tex_a: ImageTexture
 var _tex_b: ImageTexture
 var _tex_c: ImageTexture
 var _tex_d: ImageTexture
+var _img_c: Image             # the latest annual rainfall data, for the ripple
+var _ripple_base: Image
+var _ripple_until := 0
+const RIPPLE_MS := 7000
 var _tex_size := Vector2i.ZERO
 var _grid_generation := -1
 var _cells_generation := -1
@@ -195,6 +199,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var img_b := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_b())
 	var img_c := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_c())
 	var img_d := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_d())
+	_img_c = img_c
 	if _tex_a == null or _tex_size != Vector2i(w, h):
 		_tex_a = ImageTexture.create_from_image(img_a)
 		_tex_b = ImageTexture.create_from_image(img_b)
@@ -261,6 +266,41 @@ func set_motion(flow_time: float, season: float, reduced: bool) -> void:
 	_sun_material.set_shader_parameter("pulse", 0.5 + 0.5 * sin(flow_time * 0.7))
 
 
+# The ripple: remember the rainfall before a change...
+func capture_ripple_base() -> void:
+	if _img_c == null:
+		return
+	_ripple_base = _img_c.duplicate()
+	var tex := ImageTexture.create_from_image(_ripple_base)
+	for m in [_smooth_material, _cells_material]:
+		m.set_shader_parameter("ripple_base", tex)
+
+
+# ...and after it, light up where the rain shifted for a few seconds. Returns
+# whether the rain moved noticeably anywhere (a sample of the cells).
+func show_ripple() -> bool:
+	if _ripple_base == null or _img_c == null or _ripple_base.get_size() != _img_c.get_size():
+		return false
+	_ripple_until = Time.get_ticks_msec() + RIPPLE_MS
+	var size := _img_c.get_size()
+	var moved := 0
+	var samples := 0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 3000:
+		var x := rng.randi_range(0, size.x - 1)
+		var y := rng.randi_range(0, size.y - 1)
+		var a := _ripple_base.get_pixel(x, y).b
+		var b := _img_c.get_pixel(x, y).b
+		if a <= 0.0 and b <= 0.0:
+			continue
+		samples += 1
+		var r := (b + 40.0) / (a + 40.0)
+		if r > 1.25 or r < 0.8:
+			moved += 1
+	return samples > 0 and moved >= 3
+
+
 # The data textures, for views that draw the same data (the mini maps).
 func data_textures() -> Dictionary:
 	if _tex_a == null:
@@ -309,6 +349,8 @@ func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: flo
 
 
 func _process(_delta: float) -> void:
+	var left := _ripple_until - Time.get_ticks_msec()
+	_set_surface("ripple", clampf(left / 1500.0, 0.0, 1.0) if left > 0 else 0.0)
 	if _life_marker_on:
 		_set_surface("life_pulse", fmod(Time.get_ticks_msec() / 2400.0, 1.0))
 

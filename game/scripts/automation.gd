@@ -95,6 +95,7 @@ func _single_shot() -> void:
 		var i := 0
 		for k in String(opts["acts"]).split(","):
 			main.sim.act(int(k), Vector3(cos(i * 1.3), 0.2, sin(i * 1.3)).normalized())
+			main.last_edit_ms = Time.get_ticks_msec()
 			i += 1
 	if opts.has("wait-stage"):
 		while int(main.state.get("fate", {}).get("stage", 0)) < int(opts["wait-stage"]):

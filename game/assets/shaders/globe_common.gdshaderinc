@@ -15,7 +15,19 @@ uniform int tex_width = 2048;
 uniform float flow_time = 0.0;
 uniform float season_cos = 0.0;
 uniform float current_shimmer = 1.0;
-uniform float steam = 0.0;  // 0 to 1: a hot planet's seas steam (the greenhouse dial; sim/fate.h)  // 0 turns the ocean streaks off (reduced motion)
+uniform float steam = 0.0;
+uniform sampler2D ripple_base : filter_nearest, repeat_disable;  // annual rainfall before the player's last change
+uniform float ripple = 0.0;  // 1 while the ripple shows, fading to 0
+
+// Where the rain shifted since the last change: teal wetter, amber drier.
+vec3 ripple_colour(vec3 col, float rain_now, float rain_before) {
+	if (ripple <= 0.0) return col;
+	float r = (rain_now + 40.0) / (rain_before + 40.0);
+	float wet = smoothstep(1.15, 1.6, r);
+	float dry = smoothstep(0.87, 0.62, r);
+	col = mix(col, vec3(0.25, 0.85, 0.80), wet * ripple * 0.65);
+	return mix(col, vec3(0.98, 0.66, 0.25), dry * ripple * 0.65);
+}  // 0 to 1: a hot planet's seas steam (the greenhouse dial; sim/fate.h)  // 0 turns the ocean streaks off (reduced motion)
 uniform float ocean_level = 0.0;
 uniform float radius_m = 6371000.0;
 uniform float exaggeration = 30.0;
