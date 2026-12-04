@@ -17,6 +17,12 @@
 #   --moon=<mass,radii> [--moon-wait=<s>]  make a moon by impact before --shot (mass in Moons)
 #   --sun-side=<degrees>       turn the view this far from the sun and pause, for --shot
 #   --dev                      developer mode (raw cells, debug readouts) for --shot
+#   --clean                    hide the interface: nothing but the planet (the sprint 4 test)
+#   --face-act                 turn the view to the first act (with --view's pitch and distance)
+#   --hold-sun=<degrees>       hold the shown sun this far west of the view's centre, 30 degrees up
+#   --frames=<count>,<seconds> also capture this many frames, this far apart, as <shot>_NN.png
+#   --launch-comet             launch an icy comet at the middle of the view (its streak plays) before --shot
+#   --report                   print the sky reading, the events and the mean temperature with --shot
 #   --shots=<dir>              capture the documentation screenshot set, then quit
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
@@ -72,6 +78,8 @@ func _process(_delta: float) -> void:
 
 
 func _single_shot() -> void:
+	if opts.has("clean"):
+		main.ui.visible = false
 	if opts.has("load"):
 		main.sim.load_bytes(FileAccess.get_file_as_bytes(String(opts["load"])))
 		main._forget_life()
@@ -95,7 +103,7 @@ func _single_shot() -> void:
 		# Acts before the shot: 1 a comet, 2 a volcanic age, at spread-out places.
 		var i := 0
 		for k in String(opts["acts"]).split(","):
-			main.sim.act(int(k), Vector3(cos(i * 1.3), 0.2, sin(i * 1.3)).normalized())
+			main.sim.act(int(k), act_dir(i))
 			main.last_edit_ms = Time.get_ticks_msec()
 			i += 1
 	if opts.has("moon"):
@@ -115,11 +123,22 @@ func _single_shot() -> void:
 		while not main.state.get("life", {}).get("present", false) or not main.state.get("paused", false):
 			await get_tree().process_frame
 		await get_tree().create_timer(1.8).timeout  # the view glides to the place
-	if opts.has("seconds"):
-		await get_tree().create_timer(float(opts["seconds"])).timeout
 	if opts.has("view"):
 		var v := String(opts["view"]).split(",")
 		main.rig.set_view(deg_to_rad(float(v[0])), deg_to_rad(float(v[1])), float(v[2]))
+	if opts.has("face-act"):
+		var d := act_dir(0)
+		var v := String(opts.get("view", "0,12,2.6")).split(",")
+		main.rig.set_view(atan2(d.x, d.z), asin(clampf(d.y, -1.0, 1.0)) + deg_to_rad(float(v[1]) - 12.0), float(v[2]))
+	if opts.has("hold-sun"):
+		var yaw: float = main.rig.yaw + deg_to_rad(float(opts["hold-sun"]))
+		var up := deg_to_rad(30.0)
+		main.sun_hold = Vector3(sin(yaw) * cos(up), sin(up), cos(yaw) * cos(up))
+	if opts.has("launch-comet"):
+		main.set_act(1)
+		main._do_act(get_viewport().get_visible_rect().size * 0.5)
+	if opts.has("seconds"):
+		await get_tree().create_timer(float(opts["seconds"])).timeout
 	if opts.has("sun-side"):
 		# Turn the view to see the sun from this many degrees off its side (90: the terminator down the middle).
 		var s: Vector3 = main.sun_direction
@@ -145,6 +164,27 @@ func _single_shot() -> void:
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(String(opts["shot"]))
 	print("saved ", opts["shot"])
+	if opts.has("report"):
+		var events: Dictionary = main.state.get("events", {})
+		print("sky ", main.state.get("sky", {}))
+		print("ages ", events.get("ages", []).size(), " strikes ", events.get("strikes", []).size(),
+			" slowed ", events.get("slowed", false))
+		print("mean temperature ", main.state.get("climate", {}).get("annual_mean_temperature_c", 0.0),
+			" years ", main.state.get("time_years", 0.0))
+	if opts.has("frames"):
+		var fv := String(opts["frames"]).split(",")
+		var base := String(opts["shot"]).trim_suffix(".png")
+		for f in int(fv[0]):
+			await get_tree().create_timer(float(fv[1])).timeout
+			await RenderingServer.frame_post_draw
+			var path := "%s_%02d.png" % [base, f + 1]
+			get_viewport().get_texture().get_image().save_png(path)
+			print("saved ", path)
+
+
+# Where the i-th scripted act lands: spread out, a little north of the equator.
+static func act_dir(i: int) -> Vector3:
+	return Vector3(cos(i * 1.3), 0.2, sin(i * 1.3)).normalized()
 
 
 # Godot direction of a latitude and longitude (degrees). The core frame has z

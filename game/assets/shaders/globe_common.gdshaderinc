@@ -7,6 +7,7 @@ uniform sampler2D data_a : filter_nearest, repeat_disable;  // elevation m, temp
 uniform sampler2D data_b : filter_nearest, repeat_disable;  // biome id, wind east, wind north, annual temperature C
 uniform sampler2D data_c : filter_nearest, repeat_disable;  // slope east, slope north (m/km), annual precipitation mm/yr, cradle
 uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover, ocean current east, north (m/s), seasonal ice range
+uniform sampler2D data_e : filter_nearest, repeat_disable;  // ash and haze optical depth, steam 0..1, current heat W/m2
 uniform int tex_width = 2048;
 // The living planet (main.gd): flow_time runs while time does, in seconds
 // of the view's animation; season_cos is +1 at the depth of the northern
@@ -15,7 +16,6 @@ uniform int tex_width = 2048;
 uniform float flow_time = 0.0;
 uniform float season_cos = 0.0;
 uniform float current_shimmer = 1.0;
-uniform float steam = 0.0;
 uniform sampler2D ripple_base : filter_nearest, repeat_disable;  // annual rainfall before the player's last change
 uniform float ripple = 0.0;  // 1 while the ripple shows, fading to 0
 
@@ -27,11 +27,11 @@ vec3 ripple_colour(vec3 col, float rain_now, float rain_before) {
 	float dry = smoothstep(0.87, 0.62, r);
 	col = mix(col, vec3(0.25, 0.85, 0.80), wet * ripple * 0.65);
 	return mix(col, vec3(0.98, 0.66, 0.25), dry * ripple * 0.65);
-}  // 0 to 1: a hot planet's seas steam (the greenhouse dial; sim/fate.h)  // 0 turns the ocean streaks off (reduced motion)
+}
 uniform float ocean_level = 0.0;
 uniform float radius_m = 6371000.0;
 uniform float exaggeration = 30.0;
-uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall, 3 biomes, 4 winds, 5 ice, 6 cradles
+uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall, 3 biomes, 4 winds, 5 ice, 6 cradles, 7 ocean currents
 uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
 uniform float day_night = 1.0;      // 1: show the terminator, 0: even lighting
 uniform float night_level = 0.2;
@@ -46,6 +46,18 @@ uniform float life_marker = 0.0;              // ring radius in radians; 0 hides
 uniform float life_pulse = 0.0;               // 0 to 1, animates the ring
 uniform vec3 probe_dir = vec3(0.0, 1.0, 0.0);  // the place under the pointer on a mini map
 uniform float probe_on = 0.0;
+// The sky (the core's SkyReading): the clear air's straight-up optical depth
+// in red, green and blue. Local ash and haze come from data_e.
+uniform vec3 tau_air = vec3(0.131, 0.199, 0.354);
+// Erupting provinces (the snapshot's volcanic ages): direction and how
+// strongly each shows; lava glows across lava_radius (radians).
+uniform vec4 lava_sites[8];
+uniform int lava_count = 0;
+uniform float lava_radius = 0.04;
+// A comet's strike: the ring of its shock racing out over the surface.
+uniform vec3 shock_dir = vec3(0.0, 1.0, 0.0);
+uniform float shock_radius = 0.0;   // radians; 0 hides it
+uniform float shock_alpha = 0.0;
 
 // The palette (scripts/palette.gd).
 uniform float temp_stops[8];
@@ -72,12 +84,17 @@ uniform float cradle_stops[4];
 uniform vec4 cradle_colors[4];
 uniform vec4 cradle_base;
 uniform vec4 life_ring;
+uniform vec4 current_warm;
+uniform vec4 current_cold;
+uniform vec4 current_calm;
+uniform vec4 current_land;
 
 ivec2 texel(int id) { return ivec2(id % tex_width, id / tex_width); }
 vec4 fetch_a(int id) { return texelFetch(data_a, texel(id), 0); }
 vec4 fetch_b(int id) { return texelFetch(data_b, texel(id), 0); }
 vec4 fetch_c(int id) { return texelFetch(data_c, texel(id), 0); }
 vec4 fetch_d(int id) { return texelFetch(data_d, texel(id), 0); }
+vec4 fetch_e(int id) { return texelFetch(data_e, texel(id), 0); }
 
 // Ice and snow at this point of the illustrative year: the annual mean
 // swept by the seasonal range, winter in one hemisphere and summer in the
@@ -208,13 +225,41 @@ vec3 land_colour(float elev, float annual_rain, float ice) {
 	return mix(rock, tc_snow.rgb, clamp(ice, 0.0, 1.0));
 }
 
+// The ocean currents layer: the sea coloured by the heat its current brings
+// (the climate's own gyre heat: warm red-orange, cold blue), with streaks
+// drifting along the flow so its direction shows; land and ice dimmed.
+vec3 currents_colour(float land, float ice, vec3 up, vec2 current, float heat) {
+	float warmth = clamp(heat / 22.0, -1.0, 1.0);
+	vec3 sea = mix(current_calm.rgb, warmth > 0.0 ? current_warm.rgb : current_cold.rgb, sqrt(abs(warmth)));
+	float speed = length(current);
+	if (speed > 0.004) {
+		vec3 east = east_at(up);
+		vec3 north = cross(up, east);
+		vec3 dir = normalize(east * current.x + north * current.y);
+		vec2 ph = flow_phases(10.0);
+		float w = abs(1.0 - 2.0 * ph.x);
+		vec3 p = up * 55.0;
+		p -= dir * dot(p, dir) * 0.85;
+		float shift = 0.35 + 0.9 * clamp(speed, 0.0, 1.0);
+		float a = value_noise(p - dir * shift * ph.x * 10.0 * current_shimmer);
+		float b = value_noise(p - dir * shift * ph.y * 10.0 * current_shimmer + vec3(5.2, 1.3, 7.7));
+		float streak = smoothstep(0.6, 0.93, mix(a, b, w));
+		sea = mix(sea, vec3(0.92, 0.96, 1.0), streak * 0.55 * smoothstep(0.01, 0.35, speed));
+	}
+	sea = mix(sea, vec3(0.62, 0.66, 0.70), clamp(ice, 0.0, 1.0) * 0.8);
+	return mix(sea, current_land.rgb, land);
+}
+
 // The overlay colour from a point's values. `land` is 1 on land, 0 at sea,
 // and in between across an antialiased coastline. `biome` is the biome's
-// colour (categories blend as colours, never as numbers).
+// colour (categories blend as colours, never as numbers). `air` is texture
+// E: ash, haze, steam and the current's heat.
 vec3 overlay_colour(float land, float elev, float temp, float precip, float ice, float wind_u, float annual_rain,
-		vec3 biome, float cradle, vec3 up, vec2 current) {
+		vec3 biome, float cradle, vec3 up, vec2 current, vec4 air) {
 	vec3 col;
-	if (overlay == 6) {
+	if (overlay == 7) {
+		return currents_colour(land, ice, up, current, air.a);
+	} else if (overlay == 6) {
 		// The land and sea dimmed, so the coasts that could hold life stand out.
 		vec3 base = mix(sea_colour(elev, ice), land_colour(elev, annual_rain, ice), land);
 		base = mix(cradle_base.rgb, base, 0.25);
@@ -233,8 +278,9 @@ vec3 overlay_colour(float land, float elev, float temp, float precip, float ice,
 		col = mix(mix(ice_sea.rgb, ice_land.rgb, land), ice_ice.rgb, clamp(ice, 0.0, 1.0));
 	} else {
 		vec3 sea = current_colour(sea_colour(elev, ice), up, current);
-		// A steaming sea: a pale haze that thickens as the greenhouse runs away.
-		sea = mix(sea, vec3(0.80, 0.82, 0.84), steam * 0.5 * (0.6 + 0.4 * value_noise(up * 30.0 + vec3(0.0, flow_time * 0.05, 0.0))));
+		// A steaming sea (the simulation's steam, from its temperature): paler
+		// under the mist the cloud shell draws above it.
+		sea = mix(sea, vec3(0.74, 0.78, 0.80), air.b * 0.45 * (0.6 + 0.4 * value_noise(up * 30.0 + vec3(0.0, flow_time * 0.05, 0.0))));
 		return mix(sea, land_colour(elev, annual_rain, ice), land);
 	}
 	// In data overlays, keep the coastline readable.
@@ -250,25 +296,81 @@ vec3 cell_color(int id, vec3 up) {
 	vec4 c = fetch_c(id);
 	vec4 d = fetch_d(id);
 	float land = a.r > ocean_level ? 1.0 : 0.0;
-	return overlay_colour(land, a.r, a.g, a.b, season_ice(a.a, d.a, up), b.g, c.b, biome_colour(b.r), c.a, up, d.gb);
+	return overlay_colour(land, a.r, a.g, a.b, season_ice(a.a, d.a, up), b.g, c.b, biome_colour(b.r), c.a, up, d.gb,
+		fetch_e(id));
+}
+
+// Sunlight on the ground, relative to Earth's at noon, through the clear air
+// and the local ash and haze (red, green, blue). The sun's slant path makes
+// the light dimmer and redder toward the terminator; haze whitens and dims
+// it, ash darkens it (it absorbs). Half of the scattered light still reaches
+// the ground as skylight, over at most three air masses.
+const vec3 TAU_EARTH = vec3(0.131, 0.199, 0.354);
+const vec3 HAZE_SPECTRUM = vec3(0.86, 1.0, 1.17);
+vec3 sunlight(float sun_h, float ash, float haze) {
+	float m = min(1.0 / max(sun_h, 0.07), 14.0);
+	vec3 scatter = tau_air + haze * HAZE_SPECTRUM + 0.35 * ash;
+	float absorb = 0.65 * ash;
+	vec3 direct = exp(-(scatter + absorb) * m);
+	vec3 sky = 0.4 * (1.0 - exp(-scatter * min(m, 3.0))) * exp(-absorb * min(m, 3.0));
+	vec3 earth = exp(-TAU_EARTH) + 0.4 * (1.0 - exp(-TAU_EARTH));
+	return (direct + sky) / earth;
+}
+
+// Lava across each erupting province: fissures glowing through dark, fresh
+// basalt. Returns the glow to add (it shows by night) and, in w, how much
+// fresh basalt darkens the ground.
+vec4 lava_at(vec3 up) {
+	vec4 out_l = vec4(0.0);
+	for (int i = 0; i < lava_count; i++) {
+		float ang = acos(clamp(dot(up, lava_sites[i].xyz), -1.0, 1.0));
+		float reach = 1.0 - smoothstep(lava_radius * 0.35, lava_radius, ang);
+		if (reach <= 0.0) continue;
+		float strength = lava_sites[i].w;
+		// Fissures: a few long glowing rifts where coarse noise crosses its
+		// middle, with lava pooled around the vents near the centre.
+		vec3 p = up * 55.0 + lava_sites[i].xyz * 31.0;
+		float n = value_noise(p) * 0.7 + value_noise(p * 2.3) * 0.3;
+		float fissure = 1.0 - smoothstep(0.0, 0.025, abs(n - 0.5));
+		float pool = smoothstep(0.62, 0.8, value_noise(p * 1.6 + vec3(4.0))) * (1.0 - smoothstep(0.0, lava_radius * 0.6, ang));
+		float flicker = 0.7 + 0.3 * value_noise(up * 140.0 + vec3(flow_time * 1.3));
+		out_l.rgb += vec3(1.0, 0.38, 0.09) * max(fissure, pool) * reach * strength * flicker * 1.6;
+		out_l.w = max(out_l.w, reach * strength * 0.7);
+	}
+	return out_l;
 }
 
 // Lighting shared by both globes: relief from the surface normal (world
-// space), the day-night terminator, and the brush ring.
-vec3 lit(vec3 col, vec3 nw, vec3 up) {
+// space), the day-night terminator, the light through the air (True
+// colour), and the brush ring. `air` is the local ash and haze.
+vec3 lit(vec3 col, vec3 nw, vec3 up, vec2 air) {
 	vec3 light = normalize(mix(map_light, sun_dir, day_night));
 	float relief = clamp(1.0 + 2.2 * (dot(nw, light) - dot(up, light)), 0.55, 1.35);
 	float sun_h = dot(up, sun_dir);
 	float day = mix(1.0, smoothstep(-0.12, 0.10, sun_h), day_night);
-	col *= mix(night_level, 1.0, day) * relief;
-	// A thin warm band of dusk along the terminator, in True colour.
-	if (overlay == 0) col += vec3(0.32, 0.14, 0.02) * day_night * exp(-pow((sun_h + 0.02) / 0.045, 2.0)) * 0.16;
+	vec3 sun_light = vec3(1.0);
+	if (overlay == 0) {
+		// Under even lighting (day-night off) the light is the noon sun's.
+		sun_light = sunlight(mix(1.0, max(sun_h, 0.0), day_night), air.x, air.y);
+	}
+	col *= mix(vec3(night_level), sun_light, day) * relief;
+	// A band of dusk along the terminator, in True colour: warm, and deeper
+	// red through haze (volcanic sunsets), dulled under ash.
+	if (overlay == 0) {
+		vec3 dusk = vec3(0.32, 0.14, 0.02) * (1.0 + 2.2 * air.y) * exp(-air.x);
+		col += dusk * day_night * exp(-pow((sun_h + 0.02) / (0.045 + 0.03 * air.y), 2.0)) * 0.16;
+	}
 	// The night side keeps a faint blue, so its shapes still read.
 	col += vec3(0.004, 0.007, 0.016) * (1.0 - day);
 	if (cursor_angle > 0.0) {
 		float ang = acos(clamp(dot(up, cursor_dir), -1.0, 1.0));
 		float ring = 1.0 - smoothstep(0.0, cursor_width, abs(ang - cursor_angle));
 		col = mix(col, cursor_color, ring * 0.85);
+	}
+	if (shock_radius > 0.0) {
+		float ang = acos(clamp(dot(up, shock_dir), -1.0, 1.0));
+		float ring = 1.0 - smoothstep(0.0, 0.006 + shock_radius * 0.12, abs(ang - shock_radius));
+		col = mix(col, vec3(1.0, 0.93, 0.82), ring * shock_alpha);
 	}
 	if (probe_on > 0.0) {
 		float ang = acos(clamp(dot(up, probe_dir), -1.0, 1.0));

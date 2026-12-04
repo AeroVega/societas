@@ -25,6 +25,7 @@ const ACT_RADIUS_KM := {1: 140.0, 2: 700.0, 3: 1200.0}
 var moon_mass := 0.0123      # the moon the player is designing (planet masses)
 var moon_distance := 60.0    # and its distance (planet radii)
 var moon_view: Node3D
+var event_view: Node3D
 var _moon_known := -1        # -1 until a planet's first snapshot; then 0 or 1
 var _moon_strike := Vector3.RIGHT
 const FATE_LOST := 4
@@ -54,6 +55,7 @@ var _season_cos := 0.0      # the illustrative season shown (0 when the real sea
 var flow_time := 0.0       # seconds the view has run while time ran: clouds and currents move with it
 var sun_direction := Vector3.RIGHT  # as shown
 var illustrative_sky := false  # the day shown is illustrative: the real one turns too fast to follow
+var sun_hold := Vector3.ZERO   # tool runs (screenshots): hold the shown sun here; ZERO lets it move
 const DISPLAY_DAY_S := 20.0
 const DISPLAY_YEAR_S := 60.0
 var _automation: Node = null
@@ -80,6 +82,11 @@ func _ready() -> void:
 	moon_view = load("res://scripts/moon_view.gd").new()
 	moon_view.name = "MoonView"
 	add_child(moon_view)
+	event_view = load("res://scripts/event_view.gd").new()
+	event_view.name = "EventView"
+	add_child(event_view)
+	event_view.setup(self)
+	_apply_view_settings()
 	templates = Game.templates
 
 	sim = ClassDB.instantiate("SimCore")
@@ -334,11 +341,17 @@ func _do_act(screen_pos: Vector2) -> void:
 	if act_kind == 3:
 		_moon_strike = dir
 		sim.moon_impact(dir, moon_mass, moon_distance)
+	elif act_kind == 1:
+		# The comet comes in first; the act reaches the simulation as it lands.
+		event_view.launch_comet(dir, func():
+			sim.act(1, dir)
+			last_edit_ms = Time.get_ticks_msec()
+			if ui:
+				ui.flash("An icy comet strikes: dust and steam fill the sky, and the seas rise."))
 	else:
 		sim.act(act_kind, dir)
 		if ui:
-			ui.flash("An icy comet strikes: the seas rise." if act_kind == 1
-				else "A volcanic age begins: lava and carbon dioxide for 3 million years.")
+			ui.flash("A volcanic age begins: ash, haze and carbon dioxide for 3 million years.")
 	last_edit_ms = Time.get_ticks_msec()
 	set_act(0)
 
@@ -436,8 +449,9 @@ func _process(_delta: float) -> void:
 		if state.get("has_planet", false):
 			var rebuilt := globe.sync_grid(sim, state)
 			globe.update_data(sim, state)
+			globe.set_sky(state.get("sky", {}))
+			event_view.sync(state)
 			_update_sun_from_state()
-			globe.set_steam(smoothstep(0.35, 1.0, float(state.get("fate", {}).get("hot", 0.0))))
 			if rebuilt:
 				selected_cell = -1
 				globe.set_selected(-1)
@@ -514,6 +528,8 @@ func _update_sun() -> void:
 		_season_cos = 0.0
 	_sky_set = true
 	var sun := Vector3(cos(_sun_decl) * cos(_sun_lon), sin(_sun_decl), -cos(_sun_decl) * sin(_sun_lon))
+	if sun_hold != Vector3.ZERO:
+		sun = sun_hold.normalized()
 	var day_night := 1.0
 	if ui and not ui.day_night_enabled:
 		day_night = 0.0
@@ -521,6 +537,7 @@ func _update_sun() -> void:
 	globe.set_sun(sun, day_night)
 	moon_view.sun_dir = sun
 	moon_view.advance(delta, not paused, Game.settings.reduce_motion)
+	event_view.advance(delta, flow_time, sun, day_night, Game.settings.reduce_motion)
 	# Seasons on the globe: the annual climate's ice range swept by the
 	# illustrative year (in the seasonal mode the range is zero).
 	globe.set_motion(flow_time, _season_cos, Game.settings.reduce_motion)
@@ -622,8 +639,18 @@ func _handle_key(key: InputEventKey) -> void:
 		elif key.keycode == KEY_Z:
 			undo()
 		return
+	if key.shift_pressed:
+		# What the view shows besides the planet: each can be hidden.
+		match key.keycode:
+			KEY_S:
+				toggle_view("show_sun")
+			KEY_M:
+				toggle_view("show_moon")
+			KEY_C:
+				toggle_view("show_clouds")
+		return
 	match key.keycode:
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
 			set_overlay(key.keycode - KEY_1)
 		KEY_SPACE:
 			toggle_pause()
@@ -677,6 +704,28 @@ func _handle_key(key: InputEventKey) -> void:
 		KEY_O:
 			if not state.get("fate", {}).get("has_moon", false) and not state.get("life", {}).get("present", false):
 				set_act(3 if act_kind != 3 else 0)
+
+
+# The sun, the moon and the clouds can each be hidden (sprint 4, Connie's
+# notes): the sun's light stays on the planet, the moon keeps raising tides,
+# and hiding the clouds keeps the ash, haze and steam. Saved in the settings.
+const VIEW_NAMES := {"show_sun": "The sun", "show_moon": "The moon", "show_clouds": "The clouds"}
+
+
+func toggle_view(key: String) -> void:
+	Game.set_setting(key, not Game.settings[key])
+	_apply_view_settings()
+	if ui:
+		ui.flash("%s %s" % [VIEW_NAMES[key], "shown" if Game.settings[key] else "hidden"])
+		ui.on_view_changed()
+
+
+func _apply_view_settings() -> void:
+	globe.set_show_sun(Game.settings.show_sun)
+	globe.set_show_clouds(Game.settings.show_clouds)
+	moon_view.show_moon = Game.settings.show_moon
+	moon_view.set_moon(state.get("fate", {}).get("has_moon", false), state.get("fate", {}).get("moon_mass", 0.0),
+		state.get("fate", {}).get("moon_distance", 60.0))
 
 
 func set_brush(kind: int) -> void:

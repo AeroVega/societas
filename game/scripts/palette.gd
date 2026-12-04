@@ -57,6 +57,15 @@ const CRADLE_COLORS := [Color(0.36, 0.30, 0.46), Color(0.82, 0.52, 0.26), Color(
 const CRADLE_BASE := Color(0.05, 0.06, 0.09)
 const LIFE_RING := Color(0.62, 1.00, 0.72)
 
+# Ocean currents: the sea by the heat its current brings, warm red-orange to
+# cold blue, over a calm slate; land dimmed so the sea leads.
+const CURRENTS := {
+	"warm": Color(0.93, 0.42, 0.20),
+	"cold": Color(0.22, 0.52, 0.92),
+	"calm": Color(0.11, 0.16, 0.24),
+	"land": Color(0.24, 0.23, 0.22),
+}
+
 
 # Sets every palette uniform on a globe material.
 static func apply(m: ShaderMaterial) -> void:
@@ -75,6 +84,8 @@ static func apply(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("cradle_colors", PackedColorArray(CRADLE_COLORS))
 	m.set_shader_parameter("cradle_base", CRADLE_BASE)
 	m.set_shader_parameter("life_ring", LIFE_RING)
+	for key in CURRENTS:
+		m.set_shader_parameter("current_" + key, CURRENTS[key])
 
 
 # True colour entries with a green hue (70 to 170 degrees) and visible

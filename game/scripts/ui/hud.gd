@@ -46,6 +46,7 @@ var _clock: Label
 var _speed_label: Label
 var _pause_button: Button
 var _overlay_buttons: Array[Button] = []
+var _view_buttons := {}   # setting key -> Button: show or hide the sun, the moon, the clouds
 var _brush_buttons: Array[Button] = []
 var _brush_size: HSlider
 var _brush_size_label: Label
@@ -633,7 +634,8 @@ func _build_time_bar() -> void:
 	_clock.custom_minimum_size = Vector2(380, 0)
 	_clock.mouse_filter = Control.MOUSE_FILTER_PASS
 	_clock.tooltip_text = "When the real day or year passes too fast to follow, the globe shows them slowed:
-the day-night line turns once every 20 seconds and the seasons cycle once a minute."
+the day-night line turns once every 20 seconds and the seasons cycle once a minute.
+An eruption's ash and haze fade over at least 8 seconds once it ends, so it stays readable."
 	row.add_child(_clock)
 
 
@@ -648,6 +650,18 @@ func _build_overlay_bar() -> void:
 	for i in Globe.OVERLAYS.size():
 		var b := _button(row, "%d  %s" % [i + 1, Globe.OVERLAYS[i]], func(): main.set_overlay(i), true)
 		_overlay_buttons.append(b)
+	# What the view shows besides the planet.
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(14, 0)
+	row.add_child(gap)
+	for item in [["show_sun", "Sun", "Shift+S: show or hide the sun (its light stays)"],
+			["show_moon", "Moon", "Shift+M: show or hide the moon (its tides stay)"],
+			["show_clouds", "Clouds", "Shift+C: show or hide the clouds (ash, haze and steam stay)"]]:
+		var key: String = item[0]
+		var b := _button(row, item[1], func(): main.toggle_view(key), true)
+		b.tooltip_text = item[2]
+		b.set_pressed_no_signal(Game.settings[key])
+		_view_buttons[key] = b
 	col.add_child(row)
 	_legend = VBoxContainer.new()
 	col.add_child(_legend)
@@ -683,7 +697,8 @@ func _build_help() -> void:
 		["Right-drag", "Spin the globe"],
 		["Mouse wheel", "Zoom"],
 		["Click", "Inspect a cell: values and why"],
-		["1 – 7", "True colour, temperature, rainfall, biomes, winds, ice, cradles of life"],
+		["1 – 8", "True colour, temperature, rainfall, biomes, winds, ice, cradles of life, ocean currents"],
+		["Shift+S / M / C", "Show or hide the sun, the moon or the clouds"],
 		["F3", "Developer mode: raw cells, full ranges, debug readouts"],
 		["Space", "Pause or resume time"],
 		["+ / −  (or . / ,)", "Faster or slower time"],
@@ -1099,7 +1114,8 @@ func _clock_text(state: Dictionary) -> String:
 	var t: float = state["time_years"]
 	if state.get("annual_climate", false):
 		# Geological speeds: the age of the planet, and whole-year climate.
-		return "%s   annual mean   ·   day and seasons shown slowed" % Game.format_age(t)
+		var slowed := "day, seasons and eruptions shown slowed" if state.get("events", {}).get("slowed", false) 			else "day and seasons shown slowed"
+		return "%s   annual mean   ·   %s" % [Game.format_age(t), slowed]
 	var year := int(floor(t / year_years)) + 1
 	var day := int(fmod(t, year_years) / year_years * o["year_days"]) + 1
 	var ls: float = o["solar_longitude_deg"]
@@ -1171,6 +1187,8 @@ func on_overlay_changed(index: int) -> void:
 			_legend_note("Sea ice and snow cover, from none (dark) to full (white).")
 		6:
 			_cradle_legend()
+		7:
+			_currents_legend()
 
 
 func _legend_note(text: String) -> void:
@@ -1227,6 +1245,38 @@ func _cradle_legend() -> void:
 		labels.add_child(l)
 	_legend.add_child(labels)
 	_legend_note("Cradles: low coasts where tide pools could gather life's chemistry, by how much coast a region has\nand how warm, wet and open its sea is. Deep-sea vents work under every sea and are not drawn.")
+
+
+# Ocean currents: the heat a current brings, cold blue to warm red-orange,
+# and the streaks that show which way the water flows.
+func _currents_legend() -> void:
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	g.colors = PackedColorArray([Palette.CURRENTS["cold"], Palette.CURRENTS["calm"], Palette.CURRENTS["warm"]])
+	var tex := GradientTexture1D.new()
+	tex.gradient = g
+	var rect := TextureRect.new()
+	rect.texture = tex
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	rect.custom_minimum_size = Vector2(560, 12)
+	_legend.add_child(rect)
+	var labels := HBoxContainer.new()
+	for word in ["cold current", "drift", "warm current"]:
+		var l := Label.new()
+		l.text = word
+		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if word == "drift" else (
+			HORIZONTAL_ALIGNMENT_RIGHT if word == "warm current" else HORIZONTAL_ALIGNMENT_LEFT)
+		labels.add_child(l)
+	_legend.add_child(labels)
+	_legend_note("Surface currents. Colour: the heat a current brings to its coasts (warm runs poleward, cold runs
+toward the equator). Streaks drift the way the water flows, faster where it runs faster.")
+
+
+func on_view_changed() -> void:
+	for key in _view_buttons:
+		_view_buttons[key].set_pressed_no_signal(Game.settings[key])
 
 
 func _biome_legend() -> void:

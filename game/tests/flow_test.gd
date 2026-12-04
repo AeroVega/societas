@@ -1,6 +1,6 @@
 # A scripted walk through the play scene (run by tools/smoke-test.ps1 with
-# --flow): geological time, undo, named save slots, loading a slot and a
-# sprint 1 (version 1) save, and the autosave rotation. Prints each check and
+# --flow): geological time, undo, named save slots, loading a slot, refusing
+# a sprint 1 (version 1) save, and the autosave rotation. Prints each check and
 # quits with exit code 0 when all pass.
 extends RefCounted
 
@@ -123,14 +123,14 @@ func run(main_node: Node) -> int:
 	_check(absf(main.state["params"]["orbit_ratio"] - 1.02) < 1e-9, "with its settings")
 	_check(main.slot_name == "Flow test", "and remembers its name for the next save")
 
-	# Load the sprint 1 save.
+	# A sprint 1 save is refused with a message, and the planet in play stays
+	# (backwards compatibility is not a priority).
+	var level_before: int = main.state.get("grid_level", 0)
 	main.load_slot("sprint_1_save")
-	# The fixture is a level-4 planet with a 30 degree tilt, saved at tick 30 (it runs on from there).
-	await _wait_for(func(): return main.state.get("grid_level", 0) == 4 and not main.state.get("busy", true))
-	_check(main.state.get("grid_level", 0) == 4 and main.state.get("tick", 0) >= 30
-		and absf(main.state["params"]["axial_tilt_deg"] - 30.0) < 1e-9, "a version 1 save loads into the new format")
-	_check(main.state.get("message", "x") == "", "without an error")
-	_check(main.state.get("life", {}).get("progress", 1.0) < 1e-3, "an old save starts with no chemistry (it runs on)")
+	await _wait_for(func(): return not main.state.get("busy", true) and String(main.state.get("message", "")) != "")
+	_check(String(main.state.get("message", "")).contains("older version"), "an old save is refused with a message")
+	_check(main.state.get("grid_level", 0) == level_before and main.state.get("has_planet", false),
+		"and the planet in play stays")
 
 	# First life: a planet whose chemistry is at 99%, run to the moment.
 	var near := FileAccess.get_file_as_bytes(

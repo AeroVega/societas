@@ -30,7 +30,11 @@ var settings := {
 	"developer_mode": false,
 	"reduce_motion": false,
 	"minimaps_shown": true,
-	"minimaps": [0, 1, 2, 3, 4, 5, 6],  # the overlays that have a mini map
+	"minimaps": [0, 1, 2, 3, 4, 5, 6, 7],  # the overlays that have a mini map
+	# What the globe shows besides the planet (sprint 4): each can be hidden.
+	"show_sun": true,
+	"show_moon": true,
+	"show_clouds": true,
 }
 # What the main scene should start with: {"new": config} or {"load": path}.
 var _pending: Dictionary = {}
@@ -101,6 +105,8 @@ func load_settings() -> void:
 	settings.developer_mode = bool(cfg.get_value("developer", "developer_mode", settings.developer_mode))
 	settings.reduce_motion = bool(cfg.get_value("interface", "reduce_motion", settings.reduce_motion))
 	settings.minimaps_shown = bool(cfg.get_value("interface", "minimaps_shown", settings.minimaps_shown))
+	for key in ["show_sun", "show_moon", "show_clouds"]:
+		settings[key] = bool(cfg.get_value("view", key, settings[key]))
 	var maps = cfg.get_value("interface", "minimaps", settings.minimaps)
 	if maps is Array:
 		var clean: Array = []
@@ -121,6 +127,8 @@ func save_settings() -> void:
 	cfg.set_value("interface", "reduce_motion", settings.reduce_motion)
 	cfg.set_value("interface", "minimaps_shown", settings.minimaps_shown)
 	cfg.set_value("interface", "minimaps", settings.minimaps)
+	for key in ["show_sun", "show_moon", "show_clouds"]:
+		cfg.set_value("view", key, settings[key])
 	cfg.save(settings_path)
 
 
