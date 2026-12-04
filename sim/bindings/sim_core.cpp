@@ -87,6 +87,13 @@ PackedByteArray to_bytes(const std::vector<uint16_t> &v) {
     return out;
 }
 
+PackedByteArray to_bytes(const std::vector<uint8_t> &v) {
+    PackedByteArray out;
+    out.resize(static_cast<int64_t>(v.size()));
+    if (!v.empty()) std::memcpy(out.ptrw(), v.data(), v.size());
+    return out;
+}
+
 double finite_or(double v, double fallback) { return std::isfinite(v) ? v : fallback; }
 
 }  // namespace
@@ -120,6 +127,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_b"), &SimCore::get_texture_b);
     ClassDB::bind_method(D_METHOD("get_texture_c"), &SimCore::get_texture_c);
     ClassDB::bind_method(D_METHOD("get_texture_d"), &SimCore::get_texture_d);
+    ClassDB::bind_method(D_METHOD("get_texture_e"), &SimCore::get_texture_e);
+    ClassDB::bind_method(D_METHOD("get_texture_e_key"), &SimCore::get_texture_e_key);
     ClassDB::bind_method(D_METHOD("get_smooth_mesh_arrays"), &SimCore::get_smooth_mesh_arrays);
     ClassDB::bind_method(D_METHOD("get_map_lookup", "width", "height"), &SimCore::get_map_lookup);
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
@@ -201,7 +210,9 @@ void SimCore::set_params(const Dictionary &params) {
 
 void SimCore::brush(int kind, const Vector3 &direction, double radius_km, double strength) {
     core::BrushStroke b;
-    b.kind = static_cast<core::BrushKind>(kind < 0 ? 0 : (kind > 2 ? 2 : kind));  // Drag goes through brush_drag
+    // Raise, Lower, Smooth or Roughen; Drag goes through brush_drag.
+    const int k = kind == static_cast<int>(core::BrushKind::Roughen) ? kind : (kind < 0 ? 0 : (kind > 2 ? 2 : kind));
+    b.kind = static_cast<core::BrushKind>(k);
     b.center = core::normalize(to_core(direction));
     b.radius_km = radius_km;
     b.strength = strength;
@@ -388,7 +399,8 @@ Dictionary SimCore::get_state() const {
     fate["water_lost_m"] = s.fate.water_lost_m;
     fate["ice_reference_m"] = s.fate.ice_reference_m;
     fate["sea_shift_m"] = s.fate.sea_shift_m;
-    fate["volcanic_years_left"] = s.fate.volcanic_years_left;
+    fate["volcanic_years_left"] = s.fate.volcanic_years_left();
+    fate["erupting"] = s.fate.erupting_count();
     fate["impact_heat_wm2"] = s.fate.impact_heat_wm2;
     fate["lost"] = s.fate.lost;
     fate["lost_years"] = s.fate.lost_years;
@@ -402,6 +414,41 @@ Dictionary SimCore::get_state() const {
     fate["tilt_wander_deg"] = s.tilt_wander_deg;
     fate["tilt_steadiness"] = core::moon_steadiness(s.fate.moon_mass);
     d["fate"] = fate;
+
+    // Events in the air and the sky's optics (sprint 4).
+    Dictionary events;
+    Array ages, strikes;
+    for (const auto &a : s.ages) {
+        Dictionary e;
+        e["direction"] = to_godot(a.center);
+        e["start_years"] = a.start_years;
+        e["years_left"] = a.years_left;
+        e["shown"] = a.shown;
+        e["erupting"] = a.erupting;
+        ages.push_back(e);
+    }
+    for (const auto &k : s.strikes) {
+        Dictionary e;
+        e["direction"] = to_godot(k.center);
+        e["years"] = k.years;
+        e["shown"] = k.shown;
+        strikes.push_back(e);
+    }
+    events["ages"] = ages;
+    events["strikes"] = strikes;
+    events["slowed"] = s.events_slowed;
+    d["events"] = events;
+    Dictionary sky;
+    sky["air_column"] = s.sky.air_column;
+    sky["vapour_column"] = s.sky.vapour_column;
+    sky["mean_ash"] = s.sky.mean_ash;
+    sky["mean_haze"] = s.sky.mean_haze;
+    sky["ice_share"] = s.sky.ice_share;
+    sky["tau_air"] = Vector3(static_cast<real_t>(s.sky.tau_air[0]), static_cast<real_t>(s.sky.tau_air[1]),
+                             static_cast<real_t>(s.sky.tau_air[2]));
+    sky["light"] = Vector3(static_cast<real_t>(s.sky.light[0]), static_cast<real_t>(s.sky.light[1]),
+                           static_cast<real_t>(s.sky.light[2]));
+    d["sky"] = sky;
 
     Dictionary times;
     times["tick_ms"] = s.tick_ms;
@@ -440,6 +487,8 @@ PackedByteArray SimCore::get_texture_a() const { return to_bytes(held_->texture_
 PackedByteArray SimCore::get_texture_b() const { return to_bytes(held_->texture_b); }
 PackedByteArray SimCore::get_texture_c() const { return to_bytes(held_->texture_c); }
 PackedByteArray SimCore::get_texture_d() const { return to_bytes(held_->texture_d); }
+PackedByteArray SimCore::get_texture_e() const { return to_bytes(held_->texture_e); }
+int64_t SimCore::get_texture_e_key() const { return static_cast<int64_t>(held_->texture_e_key); }
 int SimCore::get_texture_width() const { return core::Snapshot::kTextureWidth; }
 int SimCore::get_texture_height() const { return held_->texture_height; }
 

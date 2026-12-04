@@ -20,6 +20,7 @@ varying float v_cradle;    // 0 off low coast; 0.05 to 1 by the region's cradle 
 varying vec2 v_slope;      // m per km, east and north
 varying vec2 v_current;    // ocean current m/s, east and north
 varying float v_season;    // seasonal range of the ice cover
+varying vec4 v_air;        // ash, haze, steam, the current's heat
 varying float v_rain_before; // annual rainfall before the last change (the ripple)
 varying vec3 v_biome;
 varying float v_selected;
@@ -31,6 +32,7 @@ void vertex() {
 	vec4 b = fetch_b(id);
 	vec4 c = fetch_c(id);
 	vec4 d = fetch_d(id);
+	v_air = fetch_e(id);
 	sphere_dir = normalize(VERTEX);
 	VERTEX = sphere_dir * (1.0 + exaggeration * max(a.r, ocean_level) / radius_m);
 	v_elev = a.r;
@@ -55,14 +57,19 @@ void fragment() {
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
 	vec3 up = normalize(sphere_dir);
 	float ice = season_ice(v_ice, v_season, up);
-	vec3 col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, v_cradle, up, v_current);
+	vec3 col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, v_cradle, up, v_current, v_air);
+	// Erupting provinces: dark fresh basalt, and fissures that glow by night.
+	vec4 lava = overlay == 0 ? lava_at(up) : vec4(0.0);
+	col = mix(col, vec3(0.07, 0.065, 0.06), lava.w * land);
 	// The surface normal from the interpolated slope (smooth, unlike facets).
 	vec3 east = east_at(up);
 	vec3 north = cross(up, east);
 	vec3 nw = normalize(up - exaggeration * 1e-3 * (v_slope.x * east + v_slope.y * north));
 	// The ripple shows on land, where a new rain shadow or a wetter coast matters.
 	col = mix(col, ripple_colour(col, v_rain, v_rain_before), land);
-	col = lit(col, nw, up);
+	col = lit(col, nw, up, v_air.xy);
+	float night = 1.0 - smoothstep(-0.12, 0.10, dot(up, sun_dir)) * day_night;
+	col += lava.rgb * mix(0.55, 1.0, night);
 	// Sunlight glinting off open water on the day side.
 	if (day_night > 0.0 && overlay == 0) {
 		vec3 view_w = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);

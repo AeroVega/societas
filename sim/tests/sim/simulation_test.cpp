@@ -216,54 +216,41 @@ std::vector<uint8_t> read_file(const char *path) {
 }
 }  // namespace
 
-// The fixture was written by the sprint 1 code (commit 4f2a2af): seed 5,
-// level 4 with climate level 3, 20 ticks at 1 year per second, a raise
-// stroke, the tilt set to 30 degrees, then 10 more ticks.
-TEST_CASE("a version 1 save from sprint 1 loads and continues") {
+// Backwards compatibility is not a priority (Connie, Dec 4, 2026): a save
+// from an older version is refused with a message, never loaded wrong. The
+// fixture was written by the sprint 1 code (version 1).
+TEST_CASE("a save from an older version is refused with a message") {
     const std::vector<uint8_t> v1 = read_file("sim/tests/data/v1_level4.societas");
     REQUIRE_MESSAGE(v1.size() == 67488u, "run the tests from the repository root, with Git LFS pulled");
     uint32_t version = 0;
     std::memcpy(&version, v1.data() + 8, sizeof(version));
     CHECK(version == 1);
 
-    Simulation sim;
     std::string error;
-    REQUIRE_MESSAGE(sim.load(v1.data(), v1.size(), error), error);
-    CHECK(sim.tick() == 30);
-    CHECK(sim.time_years() == doctest::Approx(1.0));
-    CHECK(sim.params().axial_tilt_deg == 30.0);
-    CHECK(sim.config().seed == 5);
-    CHECK(sim.grid().level() == 4);
-    CHECK(sim.climate_level() == 3);
-    CHECK(sim.command_log().size() == 3);
-    CHECK(sim.history().samples().size() == 1);
-    // The stroke is in the terrain: the same seed without it differs.
-    Simulation fresh;
-    REQUIRE(fresh.create(small_world(5), error));
-    CHECK(fresh.elevation() != sim.elevation());
-    // The climate came across: a temperate planet, not a reset one.
-    CHECK(sim.mean_temperature_c() > 0.0);
-    CHECK(sim.mean_temperature_c() < 30.0);
+    Simulation sim;
+    REQUIRE(sim.create(small_world(5), error));
+    const uint64_t hash = sim.state_hash();
+    CHECK_FALSE(sim.load(v1.data(), v1.size(), error));
+    CHECK(error.find("older version") != std::string::npos);
+    CHECK(sim.state_hash() == hash);
 
-    // It continues at geological speed and saves in the current format.
-    sim.apply(Command::set_speed(10));
-    for (int i = 0; i < 30; ++i) sim.step();
-    CHECK(std::isfinite(sim.mean_temperature_c()));
-    const std::vector<uint8_t> v2 = sim.save();
-    std::memcpy(&version, v2.data() + 8, sizeof(version));
-    CHECK(version == Simulation::kSaveVersion);
-    Simulation again;
-    REQUIRE_MESSAGE(again.load(v2.data(), v2.size(), error), error);
-    CHECK(again.state_hash() == sim.state_hash());
+    // The version before this one (a current save with its version set back).
+    std::vector<uint8_t> old = sim.save();
+    const uint32_t previous = Simulation::kSaveVersion - 1;
+    std::memcpy(old.data() + 8, &previous, sizeof(previous));
+    error.clear();
+    CHECK_FALSE(sim.load(old.data(), old.size(), error));
+    CHECK(error.find("older version") != std::string::npos);
+    CHECK(sim.state_hash() == hash);
 
-    // A damaged version 1 file is refused with a message, never half loaded.
-    const uint64_t hash = again.state_hash();
-    for (size_t cut : {size_t(12), size_t(200), v1.size() / 2, v1.size() - 1}) {
+    // A damaged file is refused too, never half loaded.
+    const std::vector<uint8_t> good = sim.save();
+    for (size_t cut : {size_t(12), size_t(200), good.size() / 2, good.size() - 1}) {
         error.clear();
-        CHECK_FALSE(again.load(v1.data(), cut, error));
+        CHECK_FALSE(sim.load(good.data(), cut, error));
         CHECK_FALSE(error.empty());
     }
-    CHECK(again.state_hash() == hash);
+    CHECK(sim.state_hash() == hash);
 }
 
 TEST_CASE("saves keep the history and the annual climate") {

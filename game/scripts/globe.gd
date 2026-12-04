@@ -7,8 +7,9 @@
 class_name Globe
 extends Node3D
 
-const OVERLAYS := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice cover", "Cradles"]
+const OVERLAYS := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice cover", "Cradles", "Ocean currents"]
 const CRADLES := 6
+const CURRENTS := 7
 const ARROW_LEVEL := 4
 const EXAGGERATION := 30.0
 
@@ -30,6 +31,8 @@ var _tex_a: ImageTexture
 var _tex_b: ImageTexture
 var _tex_c: ImageTexture
 var _tex_d: ImageTexture
+var _tex_e: ImageTexture
+var _e_key := -1              # texture E's key as last uploaded (0: it changes every snapshot)
 var _img_c: Image             # the latest annual rainfall data, for the ripple
 var _ripple_base: Image
 var _ripple_until := 0
@@ -40,6 +43,10 @@ var _cells_generation := -1
 var _sim: RefCounted
 var _life_marker_on := false
 var season_cos := 0.0  # the illustrative season shown, for the mini maps
+var show_clouds := true
+var show_sun := true
+var sun_dir_shown := Vector3.RIGHT
+var day_night_shown := 1.0
 
 
 func _ready() -> void:
@@ -199,24 +206,34 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var img_b := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_b())
 	var img_c := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_c())
 	var img_d := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_d())
+	# Texture E (ash, haze, steam, the current's heat) changes only with the
+	# terrain while the air is clear and no sea steams: skip the upload then.
+	var e_key: int = sim.get_texture_e_key()
+	var fresh_e := e_key == 0 or e_key != _e_key or _tex_e == null or _tex_size != Vector2i(w, h)
+	_e_key = e_key
+	var img_e: Image = Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_e()) if fresh_e else null
 	_img_c = img_c
 	if _tex_a == null or _tex_size != Vector2i(w, h):
 		_tex_a = ImageTexture.create_from_image(img_a)
 		_tex_b = ImageTexture.create_from_image(img_b)
 		_tex_c = ImageTexture.create_from_image(img_c)
 		_tex_d = ImageTexture.create_from_image(img_d)
+		_tex_e = ImageTexture.create_from_image(img_e)
 		_tex_size = Vector2i(w, h)
 		for m in [_smooth_material, _cells_material, _arrow_material, _cloud_material]:
 			m.set_shader_parameter("data_a", _tex_a)
 			m.set_shader_parameter("data_b", _tex_b)
 			m.set_shader_parameter("data_c", _tex_c)
 			m.set_shader_parameter("data_d", _tex_d)
+			m.set_shader_parameter("data_e", _tex_e)
 			m.set_shader_parameter("tex_width", w)
 	else:
 		_tex_a.update(img_a)
 		_tex_b.update(img_b)
 		_tex_c.update(img_c)
 		_tex_d.update(img_d)
+		if fresh_e:
+			_tex_e.update(img_e)
 	var params: Dictionary = state.get("params", {})
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)
@@ -224,6 +241,9 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		m.set_shader_parameter("ocean_level", ocean)
 		m.set_shader_parameter("radius_m", radius_m)
 		m.set_shader_parameter("exaggeration", EXAGGERATION)
+	# Lava glows over the heart of a 700 km province.
+	_set_surface("lava_radius", 480000.0 / radius_m)
+	_cloud_material.set_shader_parameter("lava_radius", 480000.0 / radius_m)
 
 
 func set_overlay(index: int) -> void:
@@ -235,11 +255,79 @@ func set_overlay(index: int) -> void:
 	_sync_clouds()
 
 
-# Clouds belong to True colour; the data overlays and developer mode's raw
-# cells show the ground.
+# The air shell (clouds, ash, haze and steam) belongs to True colour; the
+# data overlays and developer mode's raw cells show the ground. Hiding the
+# clouds (Shift+C) keeps the ash, haze and steam: they are the events.
 func _sync_clouds() -> void:
 	if _clouds:
 		_clouds.visible = overlay == 0 and not raw_cells
+		_cloud_material.set_shader_parameter("cloud_amount", 1.0 if show_clouds else 0.0)
+
+
+func set_show_clouds(on: bool) -> void:
+	show_clouds = on
+	_sync_clouds()
+
+
+# The sun disc (Shift+S): hiding it keeps its light on the planet.
+func set_show_sun(on: bool) -> void:
+	show_sun = on
+	if _sun:
+		_sun.visible = on
+
+
+# The sky from the core's SkyReading: the clear air's optical depth for the
+# light on the surface, the rim's colour and strength, and the sun's look.
+# Haze whitens and thickens the rim, ash browns it, thick air reddens it, and
+# ice makes it brighter and whiter (light bounces between ice and air).
+func set_sky(sky: Dictionary) -> void:
+	var tau: Vector3 = sky.get("tau_air", Vector3(0.131, 0.199, 0.354))
+	_set_surface("tau_air", tau)
+	_cloud_material.set_shader_parameter("tau_air", tau)
+	var haze: float = sky.get("mean_haze", 0.0)
+	var ash: float = sky.get("mean_ash", 0.0)
+	var ice: float = sky.get("ice_share", 0.0)
+	var column: float = sky.get("air_column", 1.0)
+	var vapour: float = sky.get("vapour_column", 1.0)
+	var light: Vector3 = sky.get("light", Vector3.ONE)
+	var tint := Color(0.35, 0.62, 1.0)
+	# Thick air: the long limb path loses its blue first.
+	tint = tint.lerp(Color(0.95, 0.70, 0.42), clampf(log(maxf(column, 1.0)) / log(8.0), 0.0, 1.0) * 0.8)
+	tint = tint.lerp(Color(0.92, 0.94, 0.97), clampf((vapour - 1.0) / 6.0, 0.0, 1.0) * 0.45)
+	tint = tint.lerp(Color(0.97, 0.90, 0.74), 1.0 - exp(-2.6 * haze))
+	tint = tint.lerp(Color(0.56, 0.46, 0.38), 1.0 - exp(-12.0 * ash))
+	tint = tint.lerp(Color(0.86, 0.93, 1.0), clampf(ice * 1.3, 0.0, 1.0) * 0.6)
+	var strength := 0.6 * (0.75 + 0.25 * sqrt(clampf(column, 0.2, 9.0))) * (1.0 + 1.6 * (1.0 - exp(-2.0 * haze))) \
+		* (1.0 + 0.5 * clampf(ice, 0.0, 1.0)) * (1.0 + 0.25 * clampf(vapour - 1.0, 0.0, 3.0))
+	_atmo_material.set_shader_parameter("tint", tint)
+	_atmo_material.set_shader_parameter("strength", strength)
+	_atmo_material.set_shader_parameter("thickness", clampf(1.0 - exp(-2.5 * haze) + 0.15 * log(maxf(column, 1.0)), 0.0, 1.0))
+	# The sun's own look follows the light the surface gets (a logged
+	# distortion: seen from space its disc would not change).
+	var peak := maxf(maxf(light.x, light.y), maxf(light.z, 1e-3))
+	var colour := Color(1.0, 0.93, 0.78) * Color(light.x / peak, light.y / peak, light.z / peak)
+	_sun_material.set_shader_parameter("colour", colour)
+	_sun_material.set_shader_parameter("brightness", clampf(0.35 + 0.65 * light.y, 0.3, 1.0))
+
+
+# Erupting provinces for the lava glow: each as {direction, shown}.
+func set_lava(sites: Array) -> void:
+	var packed := PackedVector4Array()
+	packed.resize(8)
+	var n := mini(sites.size(), 8)
+	for i in n:
+		var d: Vector3 = sites[i]["direction"]
+		packed[i] = Vector4(d.x, d.y, d.z, float(sites[i]["shown"]))
+	for m in [_smooth_material, _cells_material, _cloud_material]:
+		m.set_shader_parameter("lava_sites", packed)
+		m.set_shader_parameter("lava_count", n)
+
+
+# A comet's shock ring: where, how far out (radians) and how bright; 0 hides it.
+func set_shock(direction: Vector3, radius: float, alpha: float) -> void:
+	_set_surface("shock_dir", direction.normalized())
+	_set_surface("shock_radius", radius)
+	_set_surface("shock_alpha", alpha)
 
 
 func set_sun(direction: Vector3, day_night: float) -> void:
@@ -251,6 +339,8 @@ func set_sun(direction: Vector3, day_night: float) -> void:
 	_atmo_material.set_shader_parameter("sun_dir", d)
 	_atmo_material.set_shader_parameter("day_night", day_night)
 	_sun_material.set_shader_parameter("sun_dir", d)
+	sun_dir_shown = d
+	day_night_shown = day_night
 
 
 # The living planet's motion: flow_time (seconds) carries clouds and current
@@ -305,7 +395,7 @@ func show_ripple() -> bool:
 func data_textures() -> Dictionary:
 	if _tex_a == null:
 		return {}
-	return {"a": _tex_a, "b": _tex_b, "c": _tex_c, "d": _tex_d, "width": _tex_size.x}
+	return {"a": _tex_a, "b": _tex_b, "c": _tex_c, "d": _tex_d, "e": _tex_e, "width": _tex_size.x}
 
 
 # A small ring at the place the pointer is over on a mini map; ZERO hides it.
@@ -313,13 +403,6 @@ func set_probe(direction: Vector3) -> void:
 	_set_surface("probe_on", 0.0 if direction == Vector3.ZERO else 1.0)
 	if direction != Vector3.ZERO:
 		_set_surface("probe_dir", direction.normalized())
-
-
-# A hot planet's steam (0 to 1): hazy seas, a thick pale sky, more cloud.
-func set_steam(amount: float) -> void:
-	_set_surface("steam", amount)
-	_atmo_material.set_shader_parameter("steam", amount)
-	_cloud_material.set_shader_parameter("steam", amount)
 
 
 func set_map_light(direction: Vector3) -> void:

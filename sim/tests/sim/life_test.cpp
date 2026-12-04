@@ -210,7 +210,7 @@ TEST_CASE("the chemistry builds at the odds' pace and first life appears at the 
     CHECK(sim.life().first_life_cell == cell);
 }
 
-TEST_CASE("saves keep the chemistry, and older saves load with none") {
+TEST_CASE("saves keep the chemistry") {
     Simulation sim;
     std::string error;
     REQUIRE(sim.create(world(), error));
@@ -224,35 +224,22 @@ TEST_CASE("saves keep the chemistry, and older saves load with none") {
     CHECK(loaded.state_hash() == sim.state_hash());
     CHECK(loaded.life_odds().pace == doctest::Approx(sim.life_odds().pace));
 
-    // A version 2 save is this one without the 20 bytes of life and the 100
-    // of the planet's fate (version 4) before the command log, and without
-    // the 28 bytes of each command's act and drag start (version 4). Each recorded command
-    // takes the same number of bytes.
-    constexpr size_t kLifeBytes = 20, kFateBytes = 68 + 32, kActBytes = 4 + 24;  // each command: its act, and the drag brush start
+    // A corrupt life state is refused. The life state (20 bytes) sits before
+    // the planet's fate (100 bytes with no volcanic ages or strikes) and the
+    // command log; each recorded command takes the same number of bytes.
+    REQUIRE(sim.fate().ages.empty());
+    REQUIRE(sim.fate().strikes.empty());
+    constexpr size_t kLifeBytes = 20, kFateBytes = 100;
     sim.apply(Command::set_speed(kSpeed1My));
     const auto longer = sim.save();
     const size_t per_command = longer.size() - bytes.size();
-    const size_t commands = sim.command_log().size() - 1;
-    const size_t log_bytes = 8 + commands * per_command;
-    std::vector<uint8_t> v2(bytes.begin(), bytes.end() - static_cast<std::ptrdiff_t>(log_bytes + kLifeBytes + kFateBytes));
-    const uint8_t *log = bytes.data() + bytes.size() - log_bytes;
-    v2.insert(v2.end(), log, log + 8);
-    for (size_t i = 0; i < commands; ++i)
-        v2.insert(v2.end(), log + 8 + i * per_command, log + 8 + (i + 1) * per_command - kActBytes);
-    const uint32_t two = 2;
-    std::memcpy(v2.data() + 8, &two, sizeof(two));
-    Simulation old;
-    REQUIRE_MESSAGE(old.load(v2.data(), v2.size(), error), error);
-    CHECK(old.life().progress == 0.0);
-    CHECK_FALSE(old.life().present());
-    CHECK(old.life_odds().pace == doctest::Approx(sim.life_odds().pace));
-
-    // A corrupt life state is refused.
+    const size_t log_bytes = 8 + (sim.command_log().size() - 1) * per_command;
     std::vector<uint8_t> bad = bytes;
     const double too_much = 2.0;
     std::memcpy(bad.data() + bad.size() - log_bytes - kFateBytes - kLifeBytes, &too_much, sizeof(too_much));
     Simulation refused;
     CHECK_FALSE(refused.load(bad.data(), bad.size(), error));
+    CHECK(error == "corrupt life state");
 }
 
 // Prints what the shore scale's calibration needs: coast lengths and odds on

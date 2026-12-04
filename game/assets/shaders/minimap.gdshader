@@ -26,7 +26,7 @@ void fragment() {
 	ivec2 px = clamp(ivec2(uv * lookup_size), ivec2(0), ivec2(lookup_size) - 1);
 	vec3 ids = texelFetch(lookup_cells, px, 0).rgb;
 	vec3 wts = texelFetch(lookup_weights, px, 0).rgb;
-	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0);
+	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0), e = vec4(0.0);
 	vec3 biome = vec3(0.0);
 	for (int i = 0; i < 3; i++) {
 		int id = int(ids[i] + 0.5);
@@ -36,13 +36,14 @@ void fragment() {
 		b += w * bi;
 		c += w * fetch_c(id);
 		d += w * fetch_d(id);
+		e += w * fetch_e(id);
 		biome += w * biome_colour(bi.r);
 	}
 	vec3 up = dir_of(uv);
 	float above = a.r - ocean_level;
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
 	float ice = season_ice(a.a, d.a, up);
-	vec3 col = overlay_colour(land, a.r, a.g, a.b, ice, b.g, c.b, biome, c.a, up, d.gb);
+	vec3 col = overlay_colour(land, a.r, a.g, a.b, ice, b.g, c.b, biome, c.a, up, d.gb, e);
 	// Relief from the slope, lit from the north-west of the map.
 	vec3 east = east_at(up);
 	vec3 north = cross(up, east);

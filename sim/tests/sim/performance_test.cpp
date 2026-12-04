@@ -110,8 +110,11 @@ TEST_CASE("a 1 million year per second tick fits the 33 ms budget") {
         total += t;
         worst = std::max(worst, t);
     }
+    // The runner builds each snapshot into the buffers of one the view has let
+    // go of, so time that path.
+    auto spare = build_snapshot(sim, 1, 4);
     auto a = Clock::now();
-    auto snap = build_snapshot(sim, 1, 4);
+    auto snap = build_snapshot(sim, 2, 4, std::move(spare));
     const double snapshot = ms(a, Clock::now());
     // The runner publishes every second tick, so a tick's share is half a snapshot.
     MESSAGE("1 My/s tick: average " << total / n << " ms, worst " << worst << " ms; snapshot " << snapshot << " ms");

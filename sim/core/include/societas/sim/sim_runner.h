@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "societas/sim/simulation.h"
+#include "societas/sim/sky.h"
 
 namespace societas {
 
@@ -87,20 +88,46 @@ struct Snapshot {
     double tilt_wander_deg = 0.0;  // a moonless planet's tilt, off its setting now
     double escape_velocity_kms = 11.2;
 
+    // Events in the air (sprint 4): each volcanic age and comet strike that
+    // still shows, how strongly (1 while erupting, then fading), and whether
+    // an ended one is shown slowed at this speed (the illustrative pace).
+    struct AgeView {
+        Vec3 center;
+        double start_years = 0.0, years_left = 0.0, shown = 0.0;
+        bool erupting = false;
+    };
+    struct StrikeView {
+        Vec3 center;
+        double years = 0.0, shown = 0.0;
+    };
+    std::vector<AgeView> ages;
+    std::vector<StrikeView> strikes;
+    bool events_slowed = false;
+    // The sky's optics: the air, vapour, ash, haze and ice that colour the light.
+    SkyReading sky;
+
     // Per-cell fields on the display grid.
     std::vector<float> elevation;
     FineClimate climate;
 
-    // GPU-ready data: four RGBA half-float images, kTextureWidth texels wide,
-    // cell id i at (i % width, i / width).
+    // GPU-ready data: four RGBA half-float images and one RGBA8 image,
+    // kTextureWidth texels wide, cell id i at (i % width, i / width).
     //   A: elevation m, temperature C, precipitation mm/yr, ice 0..1
     //   B: biome id, wind east m/s, wind north m/s, annual temperature C
     //   C: surface slope east and north (m/km), annual precipitation mm,
     //      cradle: 0 where a cell is not low coast, else 0.05 + 0.95 x its region's score
     //   D: cloud cover 0..1, ocean current east and north m/s, seasonal ice range
+    //   E (8 bits a channel, see the kE constants): ash and haze optical
+    //     depth, steam 0..1, the current's heat W/m2
     static constexpr int kTextureWidth = 2048;
+    static constexpr double kEAshMax = 6.0, kEHazeMax = 4.0, kEHeatMax = 40.0;
     int texture_height = 0;
     std::vector<uint16_t> texture_a, texture_b, texture_c, texture_d;
+    std::vector<uint8_t> texture_e;
+    // Texture E changes every snapshot while the air holds ash or haze or a
+    // sea steams (key 0); otherwise only with the terrain (key: the terrain's
+    // serial), so the view can skip uploading an unchanged texture.
+    uint64_t texture_e_key = 0;
 
     // Explanation of the watched cell (cell < 0 when none), computed on the
     // sim thread so the view never waits for it.
@@ -112,8 +139,11 @@ struct Snapshot {
     double publish_ms = 0.0;
 };
 
-// Builds a snapshot from a simulation (on the calling thread).
-std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version, int threads = 4);
+// Builds a snapshot from a simulation (on the calling thread). `reuse`, an
+// older snapshot nobody else holds, lends its large buffers, which saves
+// allocating and clearing tens of megabytes each time.
+std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version, int threads = 4,
+                                         std::shared_ptr<Snapshot> reuse = nullptr);
 
 // Owns a Simulation on its own thread. Commands go in through a queue and are
 // applied at the next tick boundary; snapshots come out. Thread-safe.
@@ -173,6 +203,7 @@ private:
     bool handle_requests();  // returns true if the world changed
     bool drain_commands();
     void publish(double tick_ms = 0.0);
+    std::shared_ptr<Snapshot> take_spare();  // a published snapshot only the pool still holds
 
     mutable std::mutex sim_mutex_;    // guards sim_ and has_planet_
     std::unique_ptr<Simulation> sim_;
@@ -184,6 +215,7 @@ private:
 
     mutable std::mutex snapshot_mutex_;
     std::shared_ptr<const Snapshot> latest_;
+    std::vector<std::shared_ptr<Snapshot>> pool_;  // recently published (sim thread only)
     uint64_t version_ = 0;
     std::string last_message_;
     double last_tick_ms_ = 0.0;

@@ -28,6 +28,7 @@ var _impact_dir := Vector3.RIGHT
 var _impact_angle := 45.0
 var _impactor_radius := 0.5
 var sun_dir := Vector3.RIGHT
+var show_moon := true  # the player can hide the moon (Shift+M); its impact still plays
 
 
 func _ready() -> void:
@@ -92,7 +93,7 @@ func set_moon(has_moon: bool, mass: float, distance: float) -> void:
 	_radius = clampf(0.27 * pow(maxf(mass, 1e-4) / 0.0123, 1.0 / 3.0), 0.12, 0.4)
 	_distance = 1.8 + clampf((distance - 20.0) / 70.0, 0.0, 1.0) * 0.7  # compressed so the camera frames the whole orbit
 	if _impact_t < 0.0:
-		_moon.visible = has_moon
+		_moon.visible = has_moon and show_moon
 
 
 # The impact that made the moon: where it struck (a unit direction), at what
@@ -124,7 +125,7 @@ func advance(delta: float, running: bool, reduced: bool) -> void:
 			_impactor.visible = false
 			_flash.visible = false
 			_debris.visible = false
-			_moon.visible = _has_moon
+			_moon.visible = _has_moon and show_moon
 			_moon.scale = Vector3.ONE * _radius
 	if _moon.visible and _impact_t < 0.0:
 		_moon.position = _moon_position(_phase)
