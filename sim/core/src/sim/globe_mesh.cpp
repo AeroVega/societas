@@ -1,5 +1,8 @@
 #include "societas/sim/globe_mesh.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace societas {
 
 GlobeMesh build_globe_mesh(const HexGrid &grid) {
@@ -67,6 +70,60 @@ GlobeMesh build_smooth_globe_mesh(const HexGrid &grid) {
         m.indices.push_back(cells[0]);
         m.indices.push_back(ccw ? cells[2] : cells[1]);
         m.indices.push_back(ccw ? cells[1] : cells[2]);
+    }
+    return m;
+}
+
+namespace {
+// Barycentric weights of direction d in the flat triangle (a, b, c), through
+// the ray's intersection with the triangle's plane; false if d lies outside.
+bool map_barycentric(const Vec3 &d, const Vec3 &a, const Vec3 &b, const Vec3 &c, double w[3]) {
+    const Vec3 n = cross(b - a, c - a);
+    const double denom = dot(d, n);
+    if (std::fabs(denom) < 1e-15) return false;
+    const Vec3 p = d * (dot(a, n) / denom);
+    const double nn = dot(n, n);
+    w[1] = dot(cross(p - a, c - a), n) / nn;
+    w[2] = dot(cross(b - a, p - a), n) / nn;
+    w[0] = 1.0 - w[1] - w[2];
+    return w[0] >= -1e-7 && w[1] >= -1e-7 && w[2] >= -1e-7;
+}
+}  // namespace
+
+MapLookup build_map_lookup(const HexGrid &grid, int width, int height) {
+    MapLookup m;
+    if (width <= 0 || height <= 0) return m;
+    m.width = width;
+    m.height = height;
+    const size_t px = static_cast<size_t>(width) * height;
+    m.cells.assign(px * 3, 0);
+    m.weights.assign(px * 3, 0.0f);
+    for (int y = 0; y < height; ++y) {
+        const double lat = kPi / 2.0 - (y + 0.5) / height * kPi;
+        for (int x = 0; x < width; ++x) {
+            const double lon = -kPi + (x + 0.5) / width * 2.0 * kPi;
+            const Vec3 d{std::cos(lat) * std::cos(lon), std::cos(lat) * std::sin(lon), std::sin(lat)};
+            const int p = grid.cell_at(d);
+            const size_t o = 3 * (static_cast<size_t>(y) * width + x);
+            m.cells[o] = m.cells[o + 1] = m.cells[o + 2] = p;
+            m.weights[o] = 1.0f;
+            // The smooth globe's triangles around p join it to each pair of
+            // consecutive neighbours.
+            const int b = grid.neighbor_begin(p), cnt = grid.neighbor_count(p);
+            for (int k = 0; k < cnt; ++k) {
+                const int q = grid.neighbor(b + k), r = grid.neighbor(b + (k + 1) % cnt);
+                double w[3];
+                if (!map_barycentric(d, grid.center(p), grid.center(q), grid.center(r), w)) continue;
+                double sum = 0.0;
+                for (double &v : w) { v = std::max(0.0, v); sum += v; }
+                const int ids[3] = {p, q, r};
+                for (int i = 0; i < 3; ++i) {
+                    m.cells[o + i] = ids[i];
+                    m.weights[o + i] = static_cast<float>(w[i] / sum);
+                }
+                break;
+            }
+        }
     }
     return m;
 }

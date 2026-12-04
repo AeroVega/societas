@@ -18,5 +18,5 @@
 
 1. **A vertical slice:** [prompt](sprints/01-vertical-slice.md), [plan](sprints/01-vertical-slice-plan.md), [report](sprints/01-vertical-slice/REPORT.md). A planet you can sculpt and retune, with a rules-based climate.
 2. **A planet you can shape:** [prompt](sprints/02-planet-you-can-shape.md), [plan](sprints/02-planet-you-can-shape-plan.md), [report](sprints/02-planet-you-can-shape/REPORT.md), [first life](sprints/02-planet-you-can-shape/FIRST-LIFE.md), [review kit](sprints/02-planet-you-can-shape/REVIEW.md). Title screen, presets, geological time, undo, saves, True colour, and the live odds of first life.
-3. **The planet comes alive:** [prompt](sprints/03-the-planet-comes-alive.md). In progress.
-4. **Next sprint:** [draft prompt](sprints/04-next-sprint-DRAFT.md), to finish once the sprint 3 report is in.
+3. **A living planet:** [prompt](sprints/03-living-planet.md), [plan](sprints/03-living-planet-plan.md), [report](sprints/03-living-planet/REPORT.md). A visible sun and day-night line, clouds, currents and seasons, the mini-map column, runaway Venus and Mars with a last safe point, a bigger hand, comets and volcanic ages, and the moon-forming impact.
+4. **Next sprint:** [draft prompt](sprints/04-next-sprint-DRAFT.md), to finish after Connie plays the sprint 3 build.

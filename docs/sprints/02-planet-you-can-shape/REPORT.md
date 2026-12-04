@@ -12,7 +12,7 @@ The roughest parts:
 - **Nobody has played it.** Every step of the outcome below was checked by script, test or screenshot; none by a person at the keyboard.
 - **Four distortions and two moved presets** came out of the habitability test (listed below) and need your review. Cool moved twice; the second move came with the climate fix below.
 
-Update, Dec 4, 2026: Connie played the build for about an hour on Dec 3. The feedback became the [sprint 3 direction](../03-the-planet-comes-alive.md).
+Update, Dec 4, 2026: Connie played the build for about an hour on Dec 3. The feedback became the [sprint 3 direction](../03-living-planet.md).
 
 ## After review: the annual climate on tilted planets
 

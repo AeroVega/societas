@@ -103,6 +103,10 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("begin_stroke"), &SimCore::begin_stroke);
     ClassDB::bind_method(D_METHOD("end_stroke"), &SimCore::end_stroke);
     ClassDB::bind_method(D_METHOD("undo"), &SimCore::undo);
+    ClassDB::bind_method(D_METHOD("act", "kind", "direction"), &SimCore::act);
+    ClassDB::bind_method(D_METHOD("brush_drag", "from", "to", "radius_km"), &SimCore::brush_drag);
+    ClassDB::bind_method(D_METHOD("moon_impact", "direction", "mass", "distance"), &SimCore::moon_impact);
+    ClassDB::bind_method(D_METHOD("design_moon", "mass", "distance"), &SimCore::design_moon);
     ClassDB::bind_method(D_METHOD("redo"), &SimCore::redo);
     ClassDB::bind_method(D_METHOD("load_bytes", "bytes"), &SimCore::load_bytes);
     ClassDB::bind_method(D_METHOD("set_publish_interval", "ticks"), &SimCore::set_publish_interval);
@@ -115,7 +119,9 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_a"), &SimCore::get_texture_a);
     ClassDB::bind_method(D_METHOD("get_texture_b"), &SimCore::get_texture_b);
     ClassDB::bind_method(D_METHOD("get_texture_c"), &SimCore::get_texture_c);
+    ClassDB::bind_method(D_METHOD("get_texture_d"), &SimCore::get_texture_d);
     ClassDB::bind_method(D_METHOD("get_smooth_mesh_arrays"), &SimCore::get_smooth_mesh_arrays);
+    ClassDB::bind_method(D_METHOD("get_map_lookup", "width", "height"), &SimCore::get_map_lookup);
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
     ClassDB::bind_method(D_METHOD("get_texture_height"), &SimCore::get_texture_height);
     ClassDB::bind_method(D_METHOD("get_mesh_arrays"), &SimCore::get_mesh_arrays);
@@ -195,7 +201,7 @@ void SimCore::set_params(const Dictionary &params) {
 
 void SimCore::brush(int kind, const Vector3 &direction, double radius_km, double strength) {
     core::BrushStroke b;
-    b.kind = static_cast<core::BrushKind>(kind < 0 ? 0 : (kind > 2 ? 2 : kind));
+    b.kind = static_cast<core::BrushKind>(kind < 0 ? 0 : (kind > 2 ? 2 : kind));  // Drag goes through brush_drag
     b.center = core::normalize(to_core(direction));
     b.radius_km = radius_km;
     b.strength = strength;
@@ -207,6 +213,39 @@ void SimCore::set_paused(bool paused) { runner_->push(core::Command::set_paused(
 void SimCore::set_developer_mode(bool on) { runner_->push(core::Command::set_developer_mode(on)); }
 void SimCore::begin_stroke() { runner_->push(core::Command::of(core::CommandType::BeginStroke)); }
 void SimCore::end_stroke() { runner_->push(core::Command::of(core::CommandType::EndStroke)); }
+void SimCore::brush_drag(const Vector3 &from, const Vector3 &to, double radius_km) {
+    core::BrushStroke b;
+    b.kind = core::BrushKind::Drag;
+    b.from = core::normalize(to_core(from));
+    b.center = core::normalize(to_core(to));
+    b.radius_km = radius_km;
+    b.strength = 0.0;
+    runner_->push(core::Command::stroke(b));
+}
+
+void SimCore::moon_impact(const Vector3 &direction, double mass, double distance) {
+    runner_->push(core::Command::moon_impact(core::normalize(to_core(direction)), mass, distance));
+}
+
+// The impact that would make this moon on the current planet, and what it leaves.
+Dictionary SimCore::design_moon(double mass, double distance) const {
+    const core::MoonImpact m = core::design_moon(mass, distance, held_->escape_velocity_kms);
+    Dictionary d;
+    d["impactor_mass"] = m.impactor_mass;
+    d["speed_kms"] = m.speed_kms;
+    d["angle_deg"] = m.angle_deg;
+    d["day_hours"] = m.day_hours;
+    d["tilt_deg"] = m.tilt_deg;
+    d["tide"] = m.tide;
+    d["steadiness"] = core::moon_steadiness(mass);
+    return d;
+}
+
+void SimCore::act(int kind, const Vector3 &direction) {
+    if (kind < 1 || kind > 2) return;  // the moon goes through moon_impact
+    runner_->push(core::Command::make_act(kind, core::normalize(to_core(direction))));
+}
+
 void SimCore::undo() { runner_->push(core::Command::of(core::CommandType::Undo)); }
 void SimCore::redo() { runner_->push(core::Command::of(core::CommandType::Redo)); }
 
@@ -331,6 +370,39 @@ Dictionary SimCore::get_state() const {
     }
     d["life"] = life;
 
+    // The planet's fate (sim/fate.h): dials, the stage and its warning sign,
+    // and the water budget.
+    Dictionary fate;
+    const core::FateReading &fr = s.fate_reading;
+    fate["hot"] = fr.hot;
+    fate["cold"] = fr.cold;
+    fate["stage"] = static_cast<int>(fr.stage);
+    fate["side"] = static_cast<int>(fr.side);
+    fate["sign"] = String::utf8(fr.sign.c_str());
+    fate["vapour_forcing_wm2"] = fr.vapour_forcing_wm2;
+    fate["escape_m_per_myr"] = fr.escape_m_per_myr;
+    fate["co2_cap_bar"] = fr.co2_cap_bar;
+    fate["co2_capped"] = fr.co2_capped;
+    fate["ice_locked_m"] = fr.ice_locked_m;
+    fate["water_added_m"] = s.fate.water_added_m;
+    fate["water_lost_m"] = s.fate.water_lost_m;
+    fate["ice_reference_m"] = s.fate.ice_reference_m;
+    fate["sea_shift_m"] = s.fate.sea_shift_m;
+    fate["volcanic_years_left"] = s.fate.volcanic_years_left;
+    fate["impact_heat_wm2"] = s.fate.impact_heat_wm2;
+    fate["lost"] = s.fate.lost;
+    fate["lost_years"] = s.fate.lost_years;
+    fate["comets"] = s.fate.comets;
+    fate["volcanic_ages"] = s.fate.volcanic_ages;
+    fate["has_moon"] = s.fate.has_moon();
+    fate["moon_mass"] = s.fate.moon_mass;
+    fate["moon_distance"] = s.fate.moon_distance;
+    fate["moon_years"] = s.fate.moon_years;
+    fate["moon_tide"] = core::moon_tide(s.fate.moon_mass, s.fate.moon_distance);
+    fate["tilt_wander_deg"] = s.tilt_wander_deg;
+    fate["tilt_steadiness"] = core::moon_steadiness(s.fate.moon_mass);
+    d["fate"] = fate;
+
     Dictionary times;
     times["tick_ms"] = s.tick_ms;
     times["publish_ms"] = s.publish_ms;
@@ -367,6 +439,7 @@ Dictionary SimCore::get_history() const {
 PackedByteArray SimCore::get_texture_a() const { return to_bytes(held_->texture_a); }
 PackedByteArray SimCore::get_texture_b() const { return to_bytes(held_->texture_b); }
 PackedByteArray SimCore::get_texture_c() const { return to_bytes(held_->texture_c); }
+PackedByteArray SimCore::get_texture_d() const { return to_bytes(held_->texture_d); }
 int SimCore::get_texture_width() const { return core::Snapshot::kTextureWidth; }
 int SimCore::get_texture_height() const { return held_->texture_height; }
 
@@ -390,6 +463,26 @@ Array SimCore::get_smooth_mesh_arrays() const {
         return arrays;
     }
     return mesh_to_arrays(core::build_smooth_globe_mesh(*held_->grid));
+}
+
+// The mini maps' lookup: "cells" and "weights", each a PackedFloat32Array of
+// three floats per pixel (an RGBF image's data), for the current grid.
+Dictionary SimCore::get_map_lookup(int width, int height) const {
+    Dictionary out;
+    if (!held_->has_planet || width <= 0 || height <= 0 || width > 4096 || height > 4096) return out;
+    const core::MapLookup m = core::build_map_lookup(*held_->grid, width, height);
+    PackedFloat32Array cells, weights;
+    cells.resize(static_cast<int64_t>(m.cells.size()));
+    weights.resize(static_cast<int64_t>(m.weights.size()));
+    for (size_t i = 0; i < m.cells.size(); ++i) {
+        cells.set(static_cast<int64_t>(i), static_cast<float>(m.cells[i]));
+        weights.set(static_cast<int64_t>(i), m.weights[i]);
+    }
+    out["width"] = m.width;
+    out["height"] = m.height;
+    out["cells"] = cells;
+    out["weights"] = weights;
+    return out;
 }
 
 namespace {

@@ -48,6 +48,31 @@ func run(main_node: Node) -> int:
 	main.set_overlay(Globe.CRADLES)
 	_check(main.globe.overlay == Globe.CRADLES, "the cradles overlay")
 	main.set_overlay(0)
+
+	# The living planet and the mini maps.
+	var tex: Dictionary = main.globe.data_textures()
+	_check(tex.has("d"), "the globe has the cloud, current and season texture")
+	_check(main.illustrative_sky, "the day is shown slowed at geological speed")
+	var maps: MinimapPanel = main.ui.minimaps
+	await _wait_for(func(): return maps._lookup_cells != null)
+	_check(maps._lookup_cells != null and maps._lookup_cells.get_width() == MinimapPanel.LOOKUP_SIZE.x,
+		"the mini maps have their lookup")
+	var was_shown := maps.shown
+	main.ui.toggle_minimaps()
+	_check(maps.shown != was_shown and Game.settings.minimaps_shown == maps.shown, "Tab hides and shows the maps")
+	main.ui.toggle_minimaps()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	maps._on_map_input(click, 2)
+	_check(main.globe.overlay == 2, "clicking a map puts its layer on the globe")
+	maps._on_chip(false, 3)
+	_check(not maps._cards[3].visible and not Game.settings.minimaps.has(3), "a map can be hidden")
+	maps._on_chip(true, 3)
+	_check(maps._cards[3].visible, "and shown again")
+	var dir := Vector3(0.3, 0.5, -0.8).normalized()
+	_check(MinimapPanel.uv_to_dir(MinimapPanel.dir_to_uv(dir)).distance_to(dir) < 1e-4, "map places and globe places agree")
+	main.set_overlay(0)
 	main.set_paused(true)
 
 	# Undo a drag.
@@ -145,6 +170,50 @@ func run(main_node: Node) -> int:
 	await _wait_for(func(): return main.state.get("saves_done", 0) > saves + 1)
 	_check(FileAccess.file_exists(Game.slot_path(Game.AUTOSAVE_SLOT)), "autosave written")
 	_check(FileAccess.file_exists(Game.slot_path(Game.AUTOSAVE_PREVIOUS_SLOT)), "the previous autosave kept")
+
+	# The moon-forming impact: once, before life; the moon appears and the
+	# moon designer gives way to what the moon does.
+	main.new_planet(Game.default_config())
+	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._moon_known >= 0)
+	_check(not main.state["fate"]["has_moon"] and main.ui._moon_design.visible, "a new planet has no moon, and the moon can be designed")
+	_check(not main.has_safe_point(), "a new planet has no safe point from the one before")
+	main.set_params({"axial_tilt_deg": main.state["params"]["axial_tilt_deg"] + 0.5})
+	await _wait_for(func(): return main.has_safe_point())
+	_check(main.has_safe_point(), "a big change on a calm planet saves a safe point first")
+	main._moon_strike = Vector3(0.0, 0.3, 1.0).normalized()
+	main.sim.moon_impact(main._moon_strike, 0.0123, 60.0)
+	await _wait_for(func(): return main.state["fate"]["has_moon"])
+	_check(main.state["fate"]["has_moon"] and absf(main.state["params"]["axial_tilt_deg"] - 23.4) < 0.01, "an Earth-like moon leaves an Earth-like tilt")
+	await tree.create_timer(0.3).timeout
+	_check(not main.ui._moon_design.visible, "the moon is made once")
+
+	# Acts and the planet's fate: a comet raises the sea; piling up volcanic
+	# ages tips the planet, the first warning sign saves a safe point, the
+	# alarm pauses the game, and revert goes back to the safe point.
+	main.new_planet(Game.default_config())
+	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._fate_seen >= 0)
+	var sea0: float = main.state["fate"]["sea_shift_m"]
+	main.sim.act(1, Vector3(0.3, 0.5, 0.8).normalized())
+	await _wait_for(func(): return main.state["fate"]["comets"] == 1)
+	_check(main.state["fate"]["sea_shift_m"] > sea0 + 20.0, "an icy comet raises the sea")
+	DirAccess.remove_absolute(Game.slot_absolute_path(Game.SAFE_SLOT))
+	for i in 4:
+		main.sim.act(2, Vector3(1.0, 0.1, 0.0).normalized())
+	main.set_speed(10)
+	main.set_paused(false)
+	await _wait_for(func(): return main.state["fate"]["stage"] >= 3, 60.0)
+	_check(main.state["fate"]["stage"] >= 3, "four volcanic ages at once bring the alarm")
+	await _wait_for(func(): return main.state.get("paused", false))
+	_check(main.state.get("paused", false), "the alarm pauses the game")
+	_check(UiMotion.is_shown(main.ui._alarm), "and says what is happening")
+	await _wait_for(func(): return main.has_safe_point())
+	_check(main.has_safe_point(), "the first warning sign saved a safe point")
+	main.ui._alarm.visible = false
+	main.revert_to_safe_point()
+	await _wait_for(func(): return not main.state.get("busy", true) and main._fate_seen >= 0)
+	await _wait_for(func(): return main.state.get("paused", false))
+	_check(main.state["fate"]["stage"] < 3 and main.state.get("paused", false), "revert goes back to the first sign, paused")
+	DirAccess.remove_absolute(Game.slot_absolute_path(Game.SAFE_SLOT))
 
 	# Settings round-trip through a settings file.
 	var old_minutes: int = Game.settings.autosave_minutes

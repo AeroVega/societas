@@ -22,7 +22,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 col = cell_color(cell_id);
+	vec3 col = cell_color(cell_id, normalize(sphere_dir));
 	// Relief: facet normal from screen derivatives.
 	vec3 nv = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 	if (dot(nv, VERTEX) > 0.0) nv = -nv;

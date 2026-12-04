@@ -98,7 +98,7 @@ void step_atmosphere(AtmosphereState &state, const AtmosphereInputs &in, double 
         double &p = state.partial_bar[i];
         if (!std::isfinite(p) || p < 0.0) p = 0.0;
         const double source = g.outgassing_bar_per_myr * std::max(in.volcanism, 0.0);
-        const double k = weathering_coefficient(g, in.mean_temperature_c);
+        const double k = weathering_coefficient(g, in.mean_temperature_c) * std::clamp(in.weathering, 0.0, 1.0);
         // Backward Euler on dp/dt = (source - k sqrt(p) - escape p) / buffer,
         // solved for u = sqrt(p_next):  (1 + h escape) u^2 + h k u - (p + h source) = 0.
         // The positive root always exists, so the step never overshoots below zero.

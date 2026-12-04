@@ -37,6 +37,19 @@ PlanetParams merge_params(const PlanetParams &dst, const PlanetParams &src, uint
     return p;
 }
 
+uint32_t param_difference(const PlanetParams &a, const PlanetParams &b) {
+    uint32_t m = 0;
+    if (a.radius_km != b.radius_km) m |= kParamRadius;
+    if (a.zone_distance_au != b.zone_distance_au) m |= kParamZoneDistance;
+    if (a.orbit_ratio != b.orbit_ratio) m |= kParamOrbitRatio;
+    if (a.eccentricity != b.eccentricity) m |= kParamEccentricity;
+    if (a.axial_tilt_deg != b.axial_tilt_deg) m |= kParamTilt;
+    if (a.day_length_hours != b.day_length_hours) m |= kParamDayLength;
+    if (a.tidally_locked != b.tidally_locked) m |= kParamTidallyLocked;
+    if (a.ocean_level_m != b.ocean_level_m) m |= kParamOceanLevel;
+    return m;
+}
+
 bool PlanetParams::operator==(const PlanetParams &o) const {
     return radius_km == o.radius_km && zone_distance_au == o.zone_distance_au && orbit_ratio == o.orbit_ratio &&
            eccentricity == o.eccentricity && axial_tilt_deg == o.axial_tilt_deg &&

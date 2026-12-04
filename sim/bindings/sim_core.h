@@ -40,6 +40,10 @@ public:
     void set_developer_mode(bool on);
     void begin_stroke();
     void end_stroke();
+    void act(int kind, const godot::Vector3 &direction);
+    void moon_impact(const godot::Vector3 &direction, double mass, double distance);
+    godot::Dictionary design_moon(double mass, double distance) const;
+    void brush_drag(const godot::Vector3 &from, const godot::Vector3 &to, double radius_km);  // moves the land under the brush  // an act at planetary scale (sim/fate.h)
     void undo();
     void redo();
     void load_bytes(const godot::PackedByteArray &bytes);
@@ -55,10 +59,12 @@ public:
     godot::PackedByteArray get_texture_a() const;
     godot::PackedByteArray get_texture_b() const;
     godot::PackedByteArray get_texture_c() const;
+    godot::PackedByteArray get_texture_d() const;
     int get_texture_width() const;
     int get_texture_height() const;
     godot::Array get_mesh_arrays() const;         // hex fans: crisp cells (developer mode)
     godot::Array get_smooth_mesh_arrays() const;  // cell-center triangles: no visible hexes
+    godot::Dictionary get_map_lookup(int width, int height) const;  // the mini maps: cells and weights per pixel
     godot::Dictionary get_arrow_cells(int level) const;
     int cell_at(const godot::Vector3 &direction) const;
     godot::Dictionary cell_info(int cell) const;

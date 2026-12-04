@@ -11,6 +11,11 @@
 #   --params=<k:v,k:v>         planet parameters to set for --shot, e.g. orbit_ratio:1.02
 #   --seconds=<s>              real seconds to wait before the --shot capture
 #   --menu=<pause|save|load|options>  open the pause menu (and a panel) for --shot
+#   --motion=<dir> [--reduced]  capture the interface motion as frames (scripts/motion_capture.gd), then quit
+#   --acts=<k,k,...>           acts before --shot (1 comet, 2 volcanic age)
+#   --wait-stage=<n>           wait until the planet's fate reaches stage n, for --shot
+#   --moon=<mass,radii> [--moon-wait=<s>]  make a moon by impact before --shot (mass in Moons)
+#   --sun-side=<degrees>       turn the view this far from the sun and pause, for --shot
 #   --dev                      developer mode (raw cells, debug readouts) for --shot
 #   --shots=<dir>              capture the documentation screenshot set, then quit
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
@@ -50,6 +55,9 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/screenshot_set.gd").new().run(main, opts["shots"])
 	elif opts.has("benchmark"):
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
+	elif opts.has("motion"):
+		await load("res://scripts/motion_capture.gd").new().run(main, opts["motion"], opts.has("reduced"))
+		get_tree().quit()
 	elif opts.has("kit"):
 		await load("res://scripts/review_kit.gd").new().run(main, opts["kit"])
 	elif opts.has("flow"):
@@ -83,6 +91,25 @@ func _single_shot() -> void:
 			var pair := kv.split(":")
 			p[pair[0]] = float(pair[1])
 		main.set_params(p)
+	if opts.has("acts"):
+		# Acts before the shot: 1 a comet, 2 a volcanic age, at spread-out places.
+		var i := 0
+		for k in String(opts["acts"]).split(","):
+			main.sim.act(int(k), Vector3(cos(i * 1.3), 0.2, sin(i * 1.3)).normalized())
+			main.last_edit_ms = Time.get_ticks_msec()
+			i += 1
+	if opts.has("moon"):
+		# --moon=<mass x Moon>,<radii>: make a moon by impact, then let the animation play out.
+		var mv := String(opts["moon"]).split(",")
+		main.moon_mass = float(mv[0]) * 0.0123
+		main.moon_distance = float(mv[1])
+		main._moon_strike = Vector3(0.4, 0.3, 0.85).normalized()
+		main.sim.moon_impact(main._moon_strike, main.moon_mass, main.moon_distance)
+		await get_tree().create_timer(float(opts.get("moon-wait", "6"))).timeout
+	if opts.has("wait-stage"):
+		while int(main.state.get("fate", {}).get("stage", 0)) < int(opts["wait-stage"]):
+			await get_tree().process_frame
+		await get_tree().create_timer(0.6).timeout
 	if opts.has("run-to-life"):
 		main.run_to_life()
 		while not main.state.get("life", {}).get("present", false) or not main.state.get("paused", false):
@@ -93,6 +120,11 @@ func _single_shot() -> void:
 	if opts.has("view"):
 		var v := String(opts["view"]).split(",")
 		main.rig.set_view(deg_to_rad(float(v[0])), deg_to_rad(float(v[1])), float(v[2]))
+	if opts.has("sun-side"):
+		# Turn the view to see the sun from this many degrees off its side (90: the terminator down the middle).
+		var s: Vector3 = main.sun_direction
+		main.rig.set_view(atan2(s.x, s.z) + deg_to_rad(float(opts["sun-side"])), deg_to_rad(10.0), 3.6)
+		main.set_paused(true)
 	if opts.has("select"):
 		var ll := String(opts["select"]).split(",")
 		select_lat_lon(float(ll[0]), float(ll[1]))

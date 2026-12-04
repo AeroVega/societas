@@ -19,9 +19,11 @@ enum class CommandType : int32_t {
     EndStroke = 6,
     Undo = 7,
     Redo = 8,
+    Act = 9,  // an act at planetary scale (sim/fate.h): `act` at `brush.center` (version 4)
 };
 constexpr int32_t kLastCommandTypeV1 = 3;
-constexpr int32_t kLastCommandType = 8;
+constexpr int32_t kLastCommandTypeV3 = 8;
+constexpr int32_t kLastCommandType = 9;
 
 struct Command {
     CommandType type = CommandType::SetParams;
@@ -31,6 +33,7 @@ struct Command {
     int32_t speed_index = 0;
     bool paused = false;
     bool flag = false;  // SetDeveloperMode: on or off
+    int32_t act = 0;    // Act: an ActKind
 
     static Command set_params(const PlanetParams &p, uint32_t mask = kParamAll) {
         Command c;
@@ -61,6 +64,21 @@ struct Command {
         Command c;
         c.type = CommandType::SetDeveloperMode;
         c.flag = on;
+        return c;
+    }
+    static Command make_act(int32_t kind, const Vec3 &where) {
+        Command c;
+        c.type = CommandType::Act;
+        c.act = kind;
+        c.brush.center = where;
+        return c;
+    }
+    // The moon-forming impact (ActKind 3): the moon's mass (planet masses)
+    // and distance (planet radii) travel in the brush fields.
+    static Command moon_impact(const Vec3 &where, double mass, double distance) {
+        Command c = make_act(3, where);
+        c.brush.strength = mass;
+        c.brush.radius_km = distance;
         return c;
     }
     static Command of(CommandType type) {

@@ -65,6 +65,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->history = sim.history().samples();
     s->ocean_share = climate.ocean_area_share();
     s->liquid_ocean_share = climate.liquid_ocean_share();
+    s->fate = sim.fate();
+    s->fate_reading = sim.fate_reading();
+    s->tilt_wander_deg = sim.tilt_wander_deg();
+    s->escape_velocity_kms = sim.physics().escape_velocity_kms;
     s->life_odds = sim.life_odds();
     s->life = sim.life();
     const int life_cell = s->life.first_life_cell;
@@ -81,6 +85,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->texture_a.assign(texels * 4, 0);
     s->texture_b.assign(texels * 4, 0);
     s->texture_c.assign(texels * 4, 0);
+    s->texture_d.assign(texels * 4, 0);
     const std::vector<float> &slope_e = climate.fine_slope_east();
     const std::vector<float> &slope_n = climate.fine_slope_north();
     const FineClimate &f = s->climate;
@@ -105,6 +110,11 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         t[1] = float_to_half(slope_n[c]);
         t[2] = float_to_half(f.annual_precipitation_mm[c]);
         t[3] = float_to_half(shore[c] ? 0.05f + 0.95f * cradles[mapping.parent(c)] : 0.0f);
+        uint16_t *d = &s->texture_d[4 * static_cast<size_t>(c)];
+        d[0] = float_to_half(f.cloud[c]);
+        d[1] = float_to_half(f.current_east[c]);
+        d[2] = float_to_half(f.current_north[c]);
+        d[3] = float_to_half(f.ice_season[c]);
     }
     };
     const int workers = std::max(1, threads);

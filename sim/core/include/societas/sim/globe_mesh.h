@@ -31,4 +31,16 @@ GlobeMesh build_globe_mesh(const HexGrid &grid);
 // third of the triangles of the fan mesh.
 GlobeMesh build_smooth_globe_mesh(const HexGrid &grid);
 
+// A flat map of the whole planet for the mini maps: equirectangular, with
+// longitude -180 to 180 degrees across and latitude 90 to -90 down, pixel
+// centres at half steps. For each pixel, the three cells of the smooth
+// globe's triangle that holds it and their barycentric weights, so a map
+// pixel interpolates exactly as the globe does there.
+struct MapLookup {
+    int width = 0, height = 0;
+    std::vector<int32_t> cells;  // 3 per pixel, row-major from the top-left
+    std::vector<float> weights;  // 3 per pixel, summing to 1
+};
+MapLookup build_map_lookup(const HexGrid &grid, int width, int height);
+
 }  // namespace societas

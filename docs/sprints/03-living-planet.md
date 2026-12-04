@@ -1,8 +1,8 @@
-# Sprint 3: the planet comes alive
+# Sprint 3: a living planet
 
 This is the direction the sprint 3 run was started on. Connie set it on Dec 3, 2026, after playing the sprint 2 build, and it was first written at the end of [design-notes.md](../design-notes.md). On Dec 4 it moved here, word for word, so each sprint's prompt lives in its own file. The design decisions in it are also in the design notes, under "A planet that feels alive", "The data panel: mini maps", "Losing: runaway Venus and Mars", "Shaping the young planet" and "Timeline and chapters".
 
-If the sprint 3 run writes its own brief or plan in this folder, that file records what the run actually did; this one records what it was asked.
+The run's working plan is [03-living-planet-plan.md](03-living-planet-plan.md) and its report is [03-living-planet/REPORT.md](03-living-planet/REPORT.md).
 
 Connie played the sprint 2 build for about an hour. What came out of it: the data was hard to see all at once, the planet felt static (no visible wind, no sun, no movement), and the player's influence felt small. Priority for sprint 3: the planet feeling alive.
 

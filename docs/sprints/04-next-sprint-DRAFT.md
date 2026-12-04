@@ -1,8 +1,8 @@
 # Sprint 4 (DRAFT, not ready to send)
 
-> **Status: draft for Connie's review.** Sprint 3 is still running, so this draft can't know what it finished. Before sending it to an agent:
+> **Status: draft for Connie's review.** Sprint 3 is merged and built every item of its direction, but nobody has played it yet. Before sending this to an agent:
 >
-> 1. Read the sprint 3 report and fill in "Carried over from sprint 3" below with what did not land.
+> 1. Play the sprint 3 build, and answer its review list where you can, so "Follow-ups from sprint 3" can carry your answers.
 > 2. Pick the scope from "Candidates", and delete the rest.
 > 3. Answer the questions under "Decide before sending", or move them to the report's review list.
 > 4. Rename this file to `04-<short-name>.md`, remove this box and the DRAFT in the title, and fill in the branch name.
@@ -11,11 +11,15 @@
 
 You are building sprint 4 of **Societas**, a real-time god game on a planetary scale. This file is your brief, and it is self-contained: read it, then read the files listed under "Read first", and start. The project owner, Connie, has settled every design question this sprint needs. Don't stop to ask. Make sound decisions, write them down, and keep going. This is a long autonomous run: work through it in phases, verify as you go, and leave the repository building, passing its tests and launching.
 
-Sprint 3 set out to make the planet feel alive and to give the player a bigger hand ([03-the-planet-comes-alive.md](03-the-planet-comes-alive.md)). Sprint 4 finishes what sprint 3 left and takes the next steps on milestones 1, 3 and 7 of the roadmap.
+Sprint 3 made the planet feel alive and gave the player a bigger hand ([prompt](03-living-planet.md), [report](03-living-planet/REPORT.md)). Sprint 4 follows up on it and takes the next steps on milestones 1, 2, 3 and 7 of the roadmap.
 
-## Carried over from sprint 3
+## Follow-ups from sprint 3
 
-*To fill in from the sprint 3 report.* Take each unfinished item from the sprint 3 direction in its original order: the living planet, the mini-map panel, losing by runaway, a bigger hand, acts instead of sliders, the moon-forming impact. The design for each is in the design notes under "A planet that feels alive", "The data panel: mini maps", "Losing: runaway Venus and Mars" and "Shaping the young planet".
+Sprint 3 built all six items of its direction, so nothing carries over unbuilt. What follows from it:
+
+- **Connie's answers to the sprint 3 review list,** once given: the illustrative day and year, the runaway thresholds and stages, the acts' sizes, the best-bay weight, and whether new planets start with a moon ([sprint 3 report](03-living-planet/REPORT.md), "Decisions and distortions for your review").
+- **Balancing the acts and the runaways from play:** how hard a planet must be pushed before it tips, and how a hard preset should feel. Sprint 3 left every preset combination starting calm; the direction allows hard presets that need saving. (Roadmap, milestone 3; design notes, "Losing: runaway Venus and Mars".)
+- **The moon's longer reach:** its pull slowly lengthening the day, which sprint 3 did not model. (Design notes, "Shaping the young planet"; roadmap, milestone 3.)
 
 ## Candidates
 
@@ -25,7 +29,8 @@ Each is a decided design item that sprint 3 was not asked to build.
 2. **Fast-forward to the next milestone.** Time rushes until something interesting happens, starting with first life. (Design notes, "Timeline and chapters" and "Platform and core loop".)
 3. **The end of the design phase.** When first life appears, many of the planetary settings lock in as the game moves into the next chapter. (Design notes, "Timeline and chapters". Which settings lock is an open question below.)
 4. **The rest of the sprint 2 review list,** if Connie has answered it by then: the presets, the distortions, the templates and True colour's tones ([sprint 2 report](02-planet-you-can-shape/REPORT.md), "Review list for Connie").
-5. **Tectonics, the start of milestone 2,** if the carried-over work is small. This is the largest candidate: tectonics feeding the land, moving continents over geological time, and a tectonics overlay. (Roadmap, milestone 2.)
+5. **Tectonics, the start of milestone 2,** if the follow-ups are small. This is the largest candidate: tectonics feeding the land, moving continents over geological time, and a tectonics overlay. (Roadmap, milestone 2.)
+6. **Clouds that feed back on the climate,** where today they are only a picture of where the air is wet and rising. (Roadmap, milestone 2.)
 
 ## Decide before sending
 
@@ -46,7 +51,7 @@ These are open in the design notes. Answer the ones the chosen scope needs.
 ## Read first, in this order
 
 1. `AGENTS.md`: the always-on working rules for this repository. Follow them.
-2. The sprint 3 report in `docs/sprints/03-*/`: what sprint 3 built, how to run it, its measured costs and its known issues.
+2. `docs/sprints/03-living-planet/REPORT.md`: what sprint 3 built, how to run it, its measured costs and its known issues.
 3. `docs/technical-design.md`: the binding specification. Entries marked **Decided** are fixed. Entries marked **Proposed** are the working plan. The decision log at the end records everything decided while building.
 4. `docs/design-notes.md`.
 5. `docs/architecture.md`, `ROADMAP.md` and `README.md`.

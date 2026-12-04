@@ -73,6 +73,10 @@ void write_command(ByteWriter &w, const RecordedCommand &rc) {
     w.put(c.speed_index);
     w.put<uint8_t>(c.paused ? 1 : 0);
     w.put<uint8_t>(c.flag ? 1 : 0);  // version 2
+    w.put(c.act);                     // version 4
+    w.put(c.brush.from.x);            // version 4: the drag brush's start
+    w.put(c.brush.from.y);
+    w.put(c.brush.from.z);
 }
 
 bool read_command(ByteReader &r, RecordedCommand &rc, uint32_t version) {
@@ -92,8 +96,16 @@ bool read_command(ByteReader &r, RecordedCommand &rc, uint32_t version) {
     r.get(c.speed_index);
     r.get(paused);
     if (version >= 2) r.get(flag);
-    const int32_t last_type = version >= 2 ? kLastCommandType : kLastCommandTypeV1;
-    if (!r.ok() || type < 0 || type > last_type || kind < 0 || kind > 2) return false;
+    if (version >= 4) {
+        r.get(c.act);
+        r.get(c.brush.from.x);
+        r.get(c.brush.from.y);
+        r.get(c.brush.from.z);
+    }
+    const int32_t last_type = version >= 4 ? kLastCommandType : (version >= 2 ? kLastCommandTypeV3 : kLastCommandTypeV1);
+    const int32_t last_kind = version >= 4 ? kLastBrushKind : kLastBrushKindV3;
+    if (!r.ok() || type < 0 || type > last_type || kind < 0 || kind > last_kind || c.act < 0 || c.act > kLastActKind)
+        return false;
     c.type = static_cast<CommandType>(type);
     c.brush.kind = static_cast<BrushKind>(kind);
     c.paused = paused != 0;
@@ -180,7 +192,8 @@ void Simulation::restore(const UndoStep &step, bool forward) {
         // Settings come back through the current limits, so undo never
         // steps outside the band either.
         const PlanetParams old = params_;
-        params_ = limits().apply(forward ? step.params_after : step.params_before, band_center_).clamped();
+        params_ = within_limits(forward ? step.params_after : step.params_before,
+                                param_difference(step.params_before, step.params_after));
         if (params_ != old) on_params_changed(old);
     }
 }
@@ -194,6 +207,10 @@ ClimateDrivers Simulation::drivers(const Orbit &orbit) const {
     ClimateDrivers d;
     d.orbit = &orbit;
     d.greenhouse = compute_greenhouse(atmosphere_);
+    // Water vapour on a hot planet and an impact's warm pulse (sim/fate.h),
+    // reading the climate's annual mean with the same lag as the atmosphere.
+    const double extra = fate::runaway_forcing_wm2(climate_->global_annual_mean_temperature()) + fate_.impact_heat_wm2;
+    d.greenhouse.forcing_wm2 += extra;
     d.rotation_hours = orbit.sidereal_day_years() * constants::kHoursPerYear;
     return d;
 }
@@ -212,7 +229,8 @@ void Simulation::refresh_terrain_derived() {
 }
 
 void Simulation::update_life(double dt_years) {
-    life_odds_ = assess_life(*climate_, shores_, params_.radius_km, history_, time_years_);
+    life_odds_ = assess_life(*climate_, shores_, params_.radius_km, history_, time_years_,
+                             moon_tide(fate_.moon_mass, fate_.moon_distance));
     if (life_.present()) return;
     life_.progress = std::min(1.0, life_.progress + life_odds_.progress_per_myr * dt_years * 1e-6);
     if (life_.progress >= 1.0) {
@@ -285,7 +303,15 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     record_history();
     clear_undo();
     life_ = LifeState{};
+    fate_ = FateState{};
+    if (config.start_moon) {
+        fate_.moon_mass = moon::kEarthMoonMass;
+        fate_.moon_distance = moon::kEarthMoonDistance;
+        fate_.moon_years = 0.0;
+    }
+    fate_.ice_reference_m = ice_locked_m();
     update_life(0.0);
+    read_fate();
     return true;
 }
 
@@ -339,7 +365,7 @@ void Simulation::apply(const Command &command) {
             // engine's ranges), so no interface can step outside it.
             close_stroke();
             const PlanetParams old = params_;
-            params_ = limits().apply(merge_params(params_, command.params, command.param_mask), band_center_).clamped();
+            params_ = within_limits(command.params, command.param_mask);
             if (params_ == old) break;
             on_params_changed(old);
             if (params_.radius_km == old.radius_km) {
@@ -350,6 +376,13 @@ void Simulation::apply(const Command &command) {
             }
             break;
         }
+        case CommandType::Act:
+            close_stroke();
+            if (command.act == static_cast<int32_t>(ActKind::MoonImpact))
+                moon_impact(command.brush.center, command.brush.strength, command.brush.radius_km);
+            else
+                act(command.act, command.brush.center);
+            break;
         case CommandType::BeginStroke:
             close_stroke();
             stroke_open_ = true;
@@ -379,9 +412,10 @@ void Simulation::apply(const Command &command) {
         case CommandType::SetDeveloperMode: {
             close_stroke();
             developer_mode_ = command.flag;
-            // Closing developer mode brings the parameters back into the band.
+            // Closing developer mode brings the settings back into the band,
+            // except the sea level, which the planet's water now moves.
             const PlanetParams old = params_;
-            params_ = limits().apply(params_, band_center_).clamped();
+            params_ = within_limits(params_, kParamAll & ~kParamOceanLevel);
             if (params_ != old) on_params_changed(old);
             break;
         }
@@ -430,12 +464,33 @@ void Simulation::step() {
         in.mean_temperature_c = climate_->global_annual_mean_temperature();
         in.escape_velocity_kms = physics().escape_velocity_kms;
         in.relative_sunlight = o.orbit_mean_flux() / constants::kSolarConstant;
-        step_atmosphere(atmosphere_, in, time_years_ - atmosphere_last_);
+        // Volcanic ages overlap: each one still running adds its outgassing.
+        // Weathering needs liquid water at the surface: it fades only when
+        // nearly all of it has frozen or boiled away.
+        {
+            const double liquid = climate_->liquid_ocean_share() * std::min(1.0, climate_->ocean_area_share() / 0.05);
+            const double w = std::clamp(liquid / 0.15, 0.0, 1.0);
+            in.weathering = w * w * (3.0 - 2.0 * w);
+        }
+        if (fate_.volcanic_years_left > 0.0)
+            in.volcanism += acts::kVolcanicAgeOutgassing * std::ceil(fate_.volcanic_years_left / acts::kVolcanicAgeYears - 1e-9);
+        const double elapsed = time_years_ - atmosphere_last_;
+        step_atmosphere(atmosphere_, in, elapsed);
+        // On a frozen planet carbon dioxide frosts out above its cap (sim/fate.h).
+        const int co2 = gas_index("carbon_dioxide");
+        const double cap = fate::co2_frost_cap_bar(in.mean_temperature_c);
+        double &p = atmosphere_.partial_bar[co2];
+        if (p > cap) p = cap + (p - cap) * std::exp(-elapsed / 30000.0);
         atmosphere_last_ = time_years_;
     }
     layer_times_.atmosphere_ms = ms_since(t0);
-    update_life(dt);
+    // History first, and the sea moved to follow its water with the coasts
+    // redrawn, so the odds of life read what a reload would.
     if (tick_ % History::kTicksPerSample == 0) record_history();
+    update_fate(dt);
+    settle();
+    update_life(dt);
+    read_fate();
 }
 
 uint64_t Simulation::state_hash() const {
@@ -453,6 +508,7 @@ uint64_t Simulation::state_hash() const {
     w.put(life_.progress);
     w.put(life_.first_life_years);
     w.put(life_.first_life_cell);
+    fate_.save(w);
     fnv1a(h, w.bytes().data(), w.bytes().size());
     fnv1a(h, elevation_.data(), elevation_.size() * sizeof(float));
     fnv1a(h, atmosphere_.partial_bar.data(), atmosphere_.partial_bar.size() * sizeof(double));
@@ -513,6 +569,8 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     w.put(life_.progress);
     w.put(life_.first_life_years);
     w.put(life_.first_life_cell);
+    // The planet's fate (version 4).
+    fate_.save(w);
     // Command log.
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
@@ -656,6 +714,11 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
             return false;
         }
     }
+    FateState fate;
+    if (version >= 4 && !fate.load(r)) {
+        error = "corrupt fate state";
+        return false;
+    }
     uint64_t log_count = 0;
     if (!r.get(log_count) || log_count > (1u << 26)) {
         error = "corrupt command log";
@@ -700,8 +763,152 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     band_center_ = band_center;
     developer_mode_ = developer_mode != 0;
     if (version < 2) record_history();  // version 1 kept no history: start it here
+    fate_ = fate;
+    if (version < 4) fate_.wander_origin_years = time_years_;
+    if (fate_.ice_reference_m < 0.0) fate_.ice_reference_m = ice_locked_m();  // older saves: measure it now
     update_life(0.0);
+    read_fate();
     return true;
+}
+
+// --- The planet's fate: water, acts and runaways (sim/fate.h) -------------------
+
+double Simulation::ice_locked_m() const {
+    // Land whose annual mean stays below -10 C holds an ice sheet (the
+    // climate's own rule), about 1.8 km of ice.
+    const HexGrid &g = climate_->coarse();
+    const auto &lf = climate_->land_share();
+    const auto &ta = climate_->annual_land_temperature();
+    double sheet = 0.0;
+    for (int c = 0; c < g.cell_count(); ++c)
+        if (ta[c] < -10.0f) sheet += g.area(c) * lf[c];
+    return sheet / (4.0 * kPi) * fate::kIceSheetThicknessM * 0.917;
+}
+
+void Simulation::read_fate() {
+    const int co2 = gas_index("carbon_dioxide");
+    // A planet with no sea left has no ice creeping across it.
+    const double liquid = climate_->ocean_area_share() < 0.01 ? 1.0 : climate_->liquid_ocean_share();
+    fate_reading_ = assess_fate(climate_->global_annual_mean_temperature(), liquid, atmosphere_.partial_bar[co2],
+                                ice_locked_m());
+    // Past the point of no return there is no way back: the planet stays lost.
+    if (fate_.lost != 0) apply_lost(fate_reading_, static_cast<Runaway>(fate_.lost));
+}
+
+PlanetParams Simulation::within_limits(const PlanetParams &incoming, uint32_t mask) const {
+    const PlanetParams limited = limits().apply(merge_params(params_, incoming, mask), band_center_).clamped();
+    return merge_params(limited, params_, ~mask & kParamAll);
+}
+
+// Without a moon the tilt wanders, slowly and deterministically (seeded): two
+// swings of about 4 and 10 million years (a distortion: Mars's chaotic tilt
+// wanders further and less regularly). A heavy moon holds it steady.
+double Simulation::tilt_wander_deg() const {
+    if (params_.tidally_locked) return 0.0;
+    const double amp = moon::kWanderDeg * (1.0 - moon_steadiness(fate_.moon_mass));
+    if (amp <= 0.0) return 0.0;
+    const double p1 = static_cast<double>(config_.seed % 1000) * 0.0063;
+    const double p2 = static_cast<double>((config_.seed / 1000) % 1000) * 0.0071 + 1.3;
+    const double t = (time_years_ - fate_.wander_origin_years) * 1e-6;
+    // Measured from the start (or, for an older save, from when it loaded),
+    // so a planet starts at its chosen tilt.
+    const double w = 0.6 * (std::sin(kTwoPi * t / 4.1 + p1) - std::sin(p1)) +
+                     0.4 * (std::sin(kTwoPi * t / 9.7 + p2) - std::sin(p2));
+    return std::round(amp * w);  // whole degrees, so the climate's sunlight cache isn't rebuilt every tick
+}
+
+PlanetParams Simulation::effective_params() const {
+    PlanetParams p = params_;
+    p.axial_tilt_deg = std::clamp(p.axial_tilt_deg + tilt_wander_deg(), 0.0, 180.0);
+    return p;
+}
+
+void Simulation::act(int32_t kind, const Vec3 &where) {
+    const Vec3 at = normalize(where);
+    BrushStroke s;
+    s.center = at;
+    if (kind == static_cast<int32_t>(ActKind::Comet)) {
+        fate_.water_added_m += acts::kCometWaterM;
+        fate_.impact_heat_wm2 += acts::kCometHeatWm2;
+        ++fate_.comets;
+        s.kind = BrushKind::Lower;
+        s.radius_km = acts::kCraterRadiusKm;
+        s.strength = acts::kCraterDepthM;
+    } else if (kind == static_cast<int32_t>(ActKind::VolcanicAge)) {
+        fate_.volcanic_years_left += acts::kVolcanicAgeYears;
+        ++fate_.volcanic_ages;
+        s.kind = BrushKind::Raise;
+        s.radius_km = acts::kProvinceRadiusKm;
+        s.strength = acts::kProvinceHeightM;
+    } else {
+        return;
+    }
+    // The scar or the lava province: terrain, kept within gravity's limits.
+    // Acts are events in the world, not settings, so they are not undone.
+    const BrushResult r = apply_brush(*grid_, params_.radius_km, elevation_, s, relief());
+    if (r.changed() > 0) terrain_dirty_ = true;
+    update_fate(0.0, true);  // the sea follows at once
+}
+
+// The moon-forming impact: the planet takes the spin and tilt the impact
+// leaves (the tuning band follows), a basin where it struck, and a heat
+// pulse; the moon raises tides and steadies the tilt from then on.
+void Simulation::moon_impact(const Vec3 &where, double mass, double distance) {
+    if (fate_.has_moon() || life_.present()) return;
+    const MoonImpact m = design_moon(mass, distance, physics().escape_velocity_kms);
+    fate_.moon_mass = std::clamp(mass, moon::kMinMass, moon::kMaxMass);
+    fate_.moon_distance = std::clamp(distance, moon::kMinDistance, moon::kMaxDistance);
+    fate_.moon_years = time_years_;
+    fate_.impact_heat_wm2 += moon::kImpactHeatWm2;
+    const PlanetParams old = params_;
+    if (!params_.tidally_locked) {
+        params_.axial_tilt_deg = m.tilt_deg;
+        params_.day_length_hours = m.day_hours;
+        band_center_.axial_tilt_deg = m.tilt_deg;
+        band_center_.day_length_hours = m.day_hours;
+    }
+    BrushStroke s;
+    s.kind = BrushKind::Lower;
+    s.center = normalize(where);
+    s.radius_km = moon::kBasinRadiusKm;
+    s.strength = moon::kBasinDepthM;
+    if (apply_brush(*grid_, params_.radius_km, elevation_, s, relief()).changed() > 0) terrain_dirty_ = true;
+    if (params_ != old) on_params_changed(old);
+    update_fate(0.0, true);
+}
+
+void Simulation::update_fate(double dt, bool now) {
+    const double t = climate_->global_annual_mean_temperature();
+    const double dt_myr = dt * 1e-6;
+    if (dt > 0.0) {
+        fate_.impact_heat_wm2 *= std::exp(-dt / acts::kCometHeatYears);
+        if (fate_.impact_heat_wm2 < 1e-3) fate_.impact_heat_wm2 = 0.0;
+        if (fate_.volcanic_years_left > 0.0) {
+            const double active = std::min(dt, fate_.volcanic_years_left);
+            fate_.water_added_m += acts::kVolcanicWaterMPerMyr * active * 1e-6;
+            fate_.volcanic_years_left = std::max(0.0, fate_.volcanic_years_left - dt);
+        }
+        fate_.water_lost_m += fate::water_escape_m_per_myr(t) * dt_myr;
+    }
+    // The sea follows the water: what comets and volcanoes added, less what
+    // leaked to space and what the ice sheets now hold beyond the start.
+    const double locked = ice_locked_m();
+    const double share = std::max(climate_->ocean_area_share(), 0.05);
+    const double target = (fate_.water_added_m - fate_.water_lost_m - (locked - fate_.ice_reference_m)) / share;
+    const double change = target - fate_.sea_shift_m;
+    if (std::fabs(change) >= 1.0 && (now || tick_ % 10 == 0)) {
+        const double level = std::clamp(params_.ocean_level_m + change, -constants::kMaxOceanLevelM, constants::kMaxOceanLevelM);
+        fate_.sea_shift_m += level - params_.ocean_level_m;
+        if (level != params_.ocean_level_m) {
+            params_.ocean_level_m = level;
+            terrain_dirty_ = true;
+        }
+    }
+    read_fate();
+    if (fate_reading_.stage == FateStage::Lost && fate_.lost == 0) {
+        fate_.lost = static_cast<int32_t>(fate_reading_.side);
+        fate_.lost_years = time_years_;
+    }
 }
 
 }  // namespace societas

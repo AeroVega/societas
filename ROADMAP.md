@@ -4,20 +4,11 @@ The long-term path from an empty skeleton to a finished Societas, ordered by a l
 
 ## 1. First playable slice: a planet you can shape
 
-The first proof that the core idea works, before life enters the picture. Sprints 1 and 2 built it, and Connie played it on Dec 3, 2026. That playtest set the direction for sprint 3: the planet should feel alive, and the player's hand should feel bigger.
+The first proof that the core idea works, before life enters the picture. Sprints 1 and 2 built it, Connie played it on Dec 3, 2026, and sprint 3 answered that playtest: a planet that feels alive, the mini-map column, runaway Venus and Mars with a last safe point, a bigger hand, acts instead of the ocean slider, and the moon-forming impact ([report](docs/sprints/03-living-planet/REPORT.md)). What remains is review and play:
 
-**In progress in sprint 3** ([prompt](docs/sprints/03-the-planet-comes-alive.md); the living planet comes first, with the mini-map panel alongside):
-
-- A planet that feels alive: a visible sun and a moving day-night line, clouds on the real winds, ocean currents, and seasons you can watch.
-- The mini-map panel: a column of flat maps, one per layer, each shown or hidden, with one hotkey to hide the panel.
-- Losing by runaway: a Venus or a Mars past a point of no return, with warning signs first, an automatic save at the first warning, and a revert to the last safe point.
-- A bigger hand: tools sized for the era, planet-scale acts, showing the ripple of each change, and local cradles that count.
-- Acts instead of sliders: water arrives by comets and volcanoes and leaves by ice caps, the rock at plate edges, or escape to space.
-- The moon-forming impact: the player designs the moon, and the game works out and plays the impact.
-
-Still open from sprint 2:
-
-- The author's review of the templates, the preset values and their difficulty labels, the logged distortions, True colour's tones, the habitability bar, and the climate tuning against play (the review list in the [sprint 2 report](docs/sprints/02-planet-you-can-shape/REPORT.md)). The playtest already answered part of it: once hard planets can be lost (sprint 3), presets no longer have to be safe.
+- A playtest of the sprint 3 build by the author (its report lists what to try).
+- The author's review of sprint 3's decisions and distortions: the illustrative day and year, the runaway thresholds and stages, the acts' sizes, the best-bay weight, and whether new planets should start with a moon (the review list in the [sprint 3 report](docs/sprints/03-living-planet/REPORT.md)).
+- The author's review of the templates, the preset values and their difficulty labels, the logged distortions, True colour's tones, the habitability bar, and the climate tuning against play (the review list in the [sprint 2 report](docs/sprints/02-planet-you-can-shape/REPORT.md)). Now that planets can be lost, presets no longer have to be safe; sprint 3 left every preset combination starting calm.
 
 ## 2. Living planet: tectonics, biomes and the layered simulation
 
@@ -25,7 +16,8 @@ Climate, potential biomes, the atmosphere's carbonate-silicate thermostat and th
 
 - Tectonics feeding the land, so the layers feed each other from the bottom (tectonics, land, winds and currents, climate, biomes), each ticking at its own pace.
 - Moving continents over geological time, with powers that grow harder as time slows.
-- A tectonics overlay beside the climate and biome overlays.
+- A tectonics overlay beside the climate and biome overlays. The mini-map column (sprint 3) shows every climate layer at once; tectonics has none yet.
+- Clouds that feed back on the climate: so far they are a picture of where the air is wet and rising.
 - Continent-scale zoom with the globe flattening out for detail.
 - Holding the performance budget (60 fps, a 30 Hz tick inside 33 ms, measured by the benchmark) as the simulation grows.
 
@@ -39,6 +31,8 @@ The live odds of first life and the moment it appears are built (sprint 2, [FIRS
 - Fast-forward to the next milestone or event (first cells, a mass extinction).
 - A hook, not a chore: the early eons must be engaging for a new player and skippable for a veteran.
 - Parked hook ideas, to revisit as the narrative and mechanics take shape: **planting the story** (early shaping seeds hot spots, plate boundaries, basins and ore that come due later) and **eon-scale crises** (a runaway ice age or greenhouse rescued by moving a continent or opening a volcano).
+- Balance the acts and the runaways from play: how hard a planet must be pushed before it tips, and how a hard preset should feel.
+- The moon's longer reach: its slow lengthening of the day, and a moonless tilt that wanders as chaotically as Mars's.
 - Chapter select as drop-in points on the one continuous timeline.
 
 ## 4. Early intelligence
