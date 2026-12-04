@@ -44,7 +44,7 @@ void fragment() {
 	float b = clouds_at(up - travel * ph.y * 18.0 + vec3(0.37, 0.11, 0.53));
 	float n = mix(a, b, w);
 	// Cover sets how much of the noise becomes cloud.
-	float cover = clamp(v_cloud, 0.0, 1.0);
+	float cover = clamp(v_cloud + steam * 0.5, 0.0, 1.0);
 	// (n runs about 0.25 to 0.85: cover 0.2 gives scattered cloud, 1 an overcast
 	// with breaks.)
 	float edge = 0.76 - cover * 0.4;

@@ -40,6 +40,7 @@ public:
     void set_developer_mode(bool on);
     void begin_stroke();
     void end_stroke();
+    void act(int kind, const godot::Vector3 &direction);  // an act at planetary scale (sim/fate.h)
     void undo();
     void redo();
     void load_bytes(const godot::PackedByteArray &bytes);

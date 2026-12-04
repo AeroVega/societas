@@ -8,6 +8,7 @@ const PANEL_WIDTH := 350
 const FONT_SIZE := 15
 const ZoneBar := preload("res://scripts/ui/zone_bar.gd")
 const HistoryChart := preload("res://scripts/ui/history_chart.gd")
+const FateDial := preload("res://scripts/ui/fate_dial.gd")
 
 # Slider ranges come from the core: the tuning band around the presets, or
 # the engine's full ranges in developer mode. Until the first snapshot:
@@ -66,6 +67,18 @@ var _flash_until := 0
 var _state: Dictionary = {}
 var _inspector_dirty := false
 var minimaps: MinimapPanel
+# The planet's fate and its water.
+var _hot_dial: Control
+var _cold_dial: Control
+var _fate_sign: Label
+var _water_label: Label
+var _act_buttons: Array[Button] = []
+var _act_note: Label
+var _ocean_row: Array[Control] = []
+var _alarm: PanelContainer
+var _alarm_title: Label
+var _alarm_text: Label
+var _alarm_revert: Button
 var _place_tween: Tween
 
 # First life.
@@ -113,6 +126,7 @@ func setup(main_node: Node) -> void:
 	_flash.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_flash)
 	_build_banner()
+	_build_alarm()
 	minimaps = MinimapPanel.new()
 	add_child(minimaps)
 	minimaps.setup(main)
@@ -223,8 +237,9 @@ func _build_left_panel() -> void:
 	box.add_child(title)
 	_note(box, "Shape the stage: the star, the orbit, the oceans and the land.")
 
-	# The goal of this chapter comes first.
+	# The goal of this chapter comes first, then what could end it.
 	_build_life_section(box)
+	_build_fate_section(box)
 
 	# Star and orbit
 	_heading(box, "Star and orbit")
@@ -264,6 +279,10 @@ func _build_left_panel() -> void:
 	_slider(box, "ocean", "Ocean level", -4000.0, 4000.0, 10.0,
 		func(v): return "%+.0f m" % v,
 		func(v): _queue_param("ocean_level_m", v))
+	# The sea is no longer a setting in play: acts and processes move it.
+	# Developer mode keeps the slider.
+	_ocean_row = [_value_labels["ocean"].get_parent(), _sliders["ocean"]]
+	_build_water_section(box)
 
 	_heading(box, "Readings")
 	_readout = Label.new()
@@ -357,6 +376,136 @@ func _build_life_section(box: VBoxContainer) -> void:
 	_life_done = _note(box, "")
 	_life_done.add_theme_color_override("font_color", Palette.LIFE_RING)
 	_life_show = _button(box, "Show me where", func(): main.show_first_life())
+
+
+# The planet's fate: two dials, warmth toward a runaway greenhouse and cold
+# toward a runaway freeze, and the most advanced warning sign in words.
+func _build_fate_section(box: VBoxContainer) -> void:
+	_heading(box, "The planet's fate")
+	_hot_dial = FateDial.new()
+	_hot_dial.setup("Greenhouse (Venus)", true)
+	box.add_child(_hot_dial)
+	_cold_dial = FateDial.new()
+	_cold_dial.setup("Freeze (Mars)", false)
+	box.add_child(_cold_dial)
+	_fate_sign = _note(box, "")
+	_fate_sign.add_theme_color_override("font_color", UiTheme.WARN)
+
+
+# Water and the acts that change it: an icy comet brings water, a volcanic
+# age brings carbon dioxide and water vapour for millions of years.
+func _build_water_section(box: VBoxContainer) -> void:
+	_water_label = Label.new()
+	_water_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_water_label.add_theme_font_size_override("font_size", FONT_SIZE - 1)
+	box.add_child(_water_label)
+	_heading(box, "Acts")
+	var row := HBoxContainer.new()
+	for item in [["Icy comet (C)", 1], ["Volcanic age (V)", 2]]:
+		var kind: int = item[1]
+		var b := _button(row, item[0], func(): main.set_act(kind if main.act_kind != kind else 0), true)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_act_buttons.append(b)
+	_act_buttons[0].tooltip_text = "Brings about 25 m of water (the whole planet's worth), leaves a crater and a short warm pulse."
+	_act_buttons[1].tooltip_text = "For 3 million years: 15 times the volcanoes' carbon dioxide and some water vapour, and a lava province.\nAges that overlap add up."
+	box.add_child(row)
+	_act_note = _note(box, "Pick an act, then click the globe where it happens. Acts are events in the world: undo doesn't reverse them.")
+
+
+func on_act_changed() -> void:
+	for i in _act_buttons.size():
+		_act_buttons[i].set_pressed_no_signal(main.act_kind == i + 1)
+	if main.act_kind == 1:
+		_act_note.text = "Click where the comet strikes. Esc to cancel."
+	elif main.act_kind == 2:
+		_act_note.text = "Click where the lava wells up. Esc to cancel."
+	else:
+		_act_note.text = "Pick an act, then click the globe where it happens. Acts are events in the world: undo doesn't reverse them."
+
+
+func _water_text(state: Dictionary) -> String:
+	var f: Dictionary = state.get("fate", {})
+	var shift: float = f.get("sea_shift_m", 0.0)
+	var parts: PackedStringArray = []
+	if f.get("water_added_m", 0.0) > 0.05:
+		parts.append("+%.0f m from comets and volcanoes" % f["water_added_m"])
+	if f.get("water_lost_m", 0.0) > 0.05:
+		parts.append("−%.0f m lost to space" % f["water_lost_m"])
+	var ice: float = f.get("ice_locked_m", 0.0) - f.get("ice_reference_m", 0.0)
+	if absf(ice) > 0.5:
+		parts.append(("%.0f m more held in ice" if ice > 0.0 else "%.0f m freed from melting ice") % absf(ice))
+	var text := "Sea level %+.0f m since the start" % shift
+	if parts.size() > 0:
+		text += " (global water: " + ", ".join(parts) + ")"
+	if f.get("volcanic_years_left", 0.0) > 0.0:
+		text += "\nA volcanic age is under way: %s to go" % Game.format_age(f["volcanic_years_left"])
+	return text + "."
+
+
+func _update_fate(state: Dictionary) -> void:
+	var f: Dictionary = state.get("fate", {})
+	_hot_dial.set_value(f.get("hot", 0.0))
+	_cold_dial.set_value(f.get("cold", 0.0))
+	var sign: String = f.get("sign", "")
+	_fate_sign.text = sign if sign != "" else "Calm: no warning signs."
+	_fate_sign.add_theme_color_override("font_color", UiTheme.WARN if sign != "" else UiTheme.MUTED)
+	_water_label.text = _water_text(state)
+
+
+# The alarm: a runaway is close (or past the point of no return). The game
+# has paused; the panel says what is happening and offers the way back.
+func _build_alarm() -> void:
+	_alarm = PanelContainer.new()
+	add_child(_alarm)
+	_alarm.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
+	_alarm.offset_top = 70
+	_alarm.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var style: StyleBoxFlat = Game.theme.get_stylebox("panel", "PanelContainer").duplicate()
+	style.border_color = Color(UiTheme.WARN, 0.75)
+	_alarm.add_theme_stylebox_override("panel", style)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	_alarm.add_child(col)
+	_alarm_title = Label.new()
+	_alarm_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_alarm_title.add_theme_font_size_override("font_size", 26)
+	_alarm_title.add_theme_color_override("font_color", UiTheme.WARN)
+	col.add_child(_alarm_title)
+	_alarm_text = Label.new()
+	_alarm_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_alarm_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_alarm_text.custom_minimum_size = Vector2(600, 0)
+	col.add_child(_alarm_text)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	_alarm_revert = _button(row, "Revert to last safe point", func():
+		UiMotion.conceal(_alarm, Vector2(0.5, 0.0))
+		main.revert_to_safe_point())
+	_button(row, "Keep going", func(): UiMotion.conceal(_alarm, Vector2(0.5, 0.0)))
+	col.add_child(row)
+	_alarm.visible = false
+
+
+# The fate's stage rose (main.gd): say what the sign means at each step.
+func on_fate_stage(f: Dictionary, stage: int, first: bool) -> void:
+	var sign: String = f.get("sign", "")
+	if stage >= 3:
+		var lost := stage >= 4
+		var hot: bool = f.get("side", 1) == 1
+		_alarm_title.text = ("Past the point of no return" if lost else "Alarm: the planet is tipping")
+		var what := ("The oceans have boiled away; this world is becoming a Venus." if hot
+			else "The planet is locked in ice and its air is thinning; this world is becoming a Mars.") if lost else sign
+		var how := "" if lost else (" Cool it: let a volcanic age end, wait for the thermostat, nudge the orbit out." if hot
+			else " Warm it: a volcanic age adds carbon dioxide; nudge the orbit in.")
+		_alarm_text.text = "%s%s\nThe game is paused.%s" % [what, how,
+			" Your last safe point is from when the first warning sign appeared." if main.has_safe_point() else ""]
+		_alarm_revert.disabled = not main.has_safe_point()
+		UiMotion.reveal(_alarm, Vector2(0.5, 0.0))
+	elif first:
+		flash("%s A last safe point is saved." % sign)
+	else:
+		flash(sign)
 
 
 func _build_banner() -> void:
@@ -462,7 +611,8 @@ func _build_help() -> void:
 		["+ / −  (or . / ,)", "Faster or slower time"],
 		["R / L / M", "Raise, lower or smooth brush (again to turn off)"],
 		["[ / ]", "Smaller or larger brush"],
-		["Esc", "Brush off, clear the inspector"],
+		["Esc", "Brush or act off, clear the inspector"],
+		["C / V", "Pick an act: an icy comet or a volcanic age, then click the globe"],
 		["Ctrl+Z / Ctrl+Y", "Undo or redo a brush drag or a setting"],
 		["N", "Day-night shading on or off"],
 		["Tab", "Show or hide the column of maps; click a map to put its layer on the globe"],
@@ -554,6 +704,8 @@ func _apply_limits(developer: bool) -> void:
 		s.editable = l.y > l.x
 	_sliders["zone"].editable = _lim("zone_distance_au").y > _lim("zone_distance_au").x
 	_locked.disabled = not _limits.get("tidal_lock_free", false)
+	for c in _ocean_row:
+		c.visible = developer
 	if developer:
 		_band_note.text = "Developer mode: the engine's full ranges are open."
 		_radius_note.text = "Applies on release; may rebuild the grid. Earth-sized is the tuned size."
@@ -669,6 +821,7 @@ func _on_snapshot(state: Dictionary) -> void:
 	_was_limited = limited
 	_history.show_history(main.sim.get_history())
 	_update_life(state)
+	_update_fate(state)
 	if state.get("annual_climate", false) != _legend_annual:
 		on_overlay_changed(_legend_overlay)
 	if main.selected_cell >= 0:

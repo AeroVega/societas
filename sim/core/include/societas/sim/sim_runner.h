@@ -81,6 +81,10 @@ struct Snapshot {
     enum LifeRoute : int { kRouteNone = 0, kRouteShore = 1, kRouteVents = 2 };
     int life_route = kRouteNone;
 
+    // The planet's fate: water, acts and the runaways' warning signs.
+    FateState fate;
+    FateReading fate_reading;
+
     // Per-cell fields on the display grid.
     std::vector<float> elevation;
     FineClimate climate;

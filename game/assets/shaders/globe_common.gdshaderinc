@@ -14,7 +14,8 @@ uniform int tex_width = 2048;
 // seasons show).
 uniform float flow_time = 0.0;
 uniform float season_cos = 0.0;
-uniform float current_shimmer = 1.0;  // 0 turns the ocean streaks off (reduced motion)
+uniform float current_shimmer = 1.0;
+uniform float steam = 0.0;  // 0 to 1: a hot planet's seas steam (the greenhouse dial; sim/fate.h)  // 0 turns the ocean streaks off (reduced motion)
 uniform float ocean_level = 0.0;
 uniform float radius_m = 6371000.0;
 uniform float exaggeration = 30.0;
@@ -219,7 +220,10 @@ vec3 overlay_colour(float land, float elev, float temp, float precip, float ice,
 	} else if (overlay == 5) {
 		col = mix(mix(ice_sea.rgb, ice_land.rgb, land), ice_ice.rgb, clamp(ice, 0.0, 1.0));
 	} else {
-		return mix(current_colour(sea_colour(elev, ice), up, current), land_colour(elev, annual_rain, ice), land);
+		vec3 sea = current_colour(sea_colour(elev, ice), up, current);
+		// A steaming sea: a pale haze that thickens as the greenhouse runs away.
+		sea = mix(sea, vec3(0.80, 0.82, 0.84), steam * 0.5 * (0.6 + 0.4 * value_noise(up * 30.0 + vec3(0.0, flow_time * 0.05, 0.0))));
+		return mix(sea, land_colour(elev, annual_rain, ice), land);
 	}
 	// In data overlays, keep the coastline readable.
 	return col * mix(0.88, 1.0, land);

@@ -204,6 +204,7 @@ public:
     const std::vector<float> &ocean_temperature() const { return t_ocean_; }
     const std::vector<float> &land_temperature() const { return t_land_; }
     const std::vector<float> &annual_ocean_temperature() const { return annual_t_ocean_; }
+    const std::vector<float> &annual_land_temperature() const { return annual_t_land_; }
     const std::vector<float> &precipitation() const { return precip_; }  // mm/day
     const std::vector<float> &annual_precipitation() const { return annual_precip_; }  // mm/day, annual mean
     const std::vector<float> &land_share() const { return land_frac_; }

@@ -103,6 +103,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("begin_stroke"), &SimCore::begin_stroke);
     ClassDB::bind_method(D_METHOD("end_stroke"), &SimCore::end_stroke);
     ClassDB::bind_method(D_METHOD("undo"), &SimCore::undo);
+    ClassDB::bind_method(D_METHOD("act", "kind", "direction"), &SimCore::act);
     ClassDB::bind_method(D_METHOD("redo"), &SimCore::redo);
     ClassDB::bind_method(D_METHOD("load_bytes", "bytes"), &SimCore::load_bytes);
     ClassDB::bind_method(D_METHOD("set_publish_interval", "ticks"), &SimCore::set_publish_interval);
@@ -209,6 +210,11 @@ void SimCore::set_paused(bool paused) { runner_->push(core::Command::set_paused(
 void SimCore::set_developer_mode(bool on) { runner_->push(core::Command::set_developer_mode(on)); }
 void SimCore::begin_stroke() { runner_->push(core::Command::of(core::CommandType::BeginStroke)); }
 void SimCore::end_stroke() { runner_->push(core::Command::of(core::CommandType::EndStroke)); }
+void SimCore::act(int kind, const Vector3 &direction) {
+    if (kind < 1 || kind > core::kLastActKind) return;
+    runner_->push(core::Command::make_act(kind, core::normalize(to_core(direction))));
+}
+
 void SimCore::undo() { runner_->push(core::Command::of(core::CommandType::Undo)); }
 void SimCore::redo() { runner_->push(core::Command::of(core::CommandType::Redo)); }
 
@@ -332,6 +338,32 @@ Dictionary SimCore::get_state() const {
         life["longitude_deg"] = s.grid->longitude(s.life.first_life_cell) * core::kRadToDeg;
     }
     d["life"] = life;
+
+    // The planet's fate (sim/fate.h): dials, the stage and its warning sign,
+    // and the water budget.
+    Dictionary fate;
+    const core::FateReading &fr = s.fate_reading;
+    fate["hot"] = fr.hot;
+    fate["cold"] = fr.cold;
+    fate["stage"] = static_cast<int>(fr.stage);
+    fate["side"] = static_cast<int>(fr.side);
+    fate["sign"] = String::utf8(fr.sign.c_str());
+    fate["vapour_forcing_wm2"] = fr.vapour_forcing_wm2;
+    fate["escape_m_per_myr"] = fr.escape_m_per_myr;
+    fate["co2_cap_bar"] = fr.co2_cap_bar;
+    fate["co2_capped"] = fr.co2_capped;
+    fate["ice_locked_m"] = fr.ice_locked_m;
+    fate["water_added_m"] = s.fate.water_added_m;
+    fate["water_lost_m"] = s.fate.water_lost_m;
+    fate["ice_reference_m"] = s.fate.ice_reference_m;
+    fate["sea_shift_m"] = s.fate.sea_shift_m;
+    fate["volcanic_years_left"] = s.fate.volcanic_years_left;
+    fate["impact_heat_wm2"] = s.fate.impact_heat_wm2;
+    fate["lost"] = s.fate.lost;
+    fate["lost_years"] = s.fate.lost_years;
+    fate["comets"] = s.fate.comets;
+    fate["volcanic_ages"] = s.fate.volcanic_ages;
+    d["fate"] = fate;
 
     Dictionary times;
     times["tick_ms"] = s.tick_ms;

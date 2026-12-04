@@ -65,6 +65,8 @@ enum ParamField : uint32_t {
 
 // Copies the masked fields of `src` onto `dst`.
 PlanetParams merge_params(const PlanetParams &dst, const PlanetParams &src, uint32_t mask);
+// The fields (as a kParam mask) in which two parameter sets differ.
+uint32_t param_difference(const PlanetParams &a, const PlanetParams &b);
 
 // Limits of the orbit ratio a / D (zone edges by sunlight).
 double min_orbit_ratio();

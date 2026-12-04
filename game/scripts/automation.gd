@@ -12,6 +12,8 @@
 #   --seconds=<s>              real seconds to wait before the --shot capture
 #   --menu=<pause|save|load|options>  open the pause menu (and a panel) for --shot
 #   --motion=<dir> [--reduced]  capture the interface motion as frames (scripts/motion_capture.gd), then quit
+#   --acts=<k,k,...>           acts before --shot (1 comet, 2 volcanic age)
+#   --wait-stage=<n>           wait until the planet's fate reaches stage n, for --shot
 #   --sun-side=<degrees>       turn the view this far from the sun and pause, for --shot
 #   --dev                      developer mode (raw cells, debug readouts) for --shot
 #   --shots=<dir>              capture the documentation screenshot set, then quit
@@ -88,6 +90,16 @@ func _single_shot() -> void:
 			var pair := kv.split(":")
 			p[pair[0]] = float(pair[1])
 		main.set_params(p)
+	if opts.has("acts"):
+		# Acts before the shot: 1 a comet, 2 a volcanic age, at spread-out places.
+		var i := 0
+		for k in String(opts["acts"]).split(","):
+			main.sim.act(int(k), Vector3(cos(i * 1.3), 0.2, sin(i * 1.3)).normalized())
+			i += 1
+	if opts.has("wait-stage"):
+		while int(main.state.get("fate", {}).get("stage", 0)) < int(opts["wait-stage"]):
+			await get_tree().process_frame
+		await get_tree().create_timer(0.6).timeout
 	if opts.has("run-to-life"):
 		main.run_to_life()
 		while not main.state.get("life", {}).get("present", false) or not main.state.get("paused", false):

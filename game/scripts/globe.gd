@@ -275,6 +275,13 @@ func set_probe(direction: Vector3) -> void:
 		_set_surface("probe_dir", direction.normalized())
 
 
+# A hot planet's steam (0 to 1): hazy seas, a thick pale sky, more cloud.
+func set_steam(amount: float) -> void:
+	_set_surface("steam", amount)
+	_atmo_material.set_shader_parameter("steam", amount)
+	_cloud_material.set_shader_parameter("steam", amount)
+
+
 func set_map_light(direction: Vector3) -> void:
 	_set_surface("map_light", direction.normalized())
 

@@ -171,6 +171,34 @@ func run(main_node: Node) -> int:
 	_check(FileAccess.file_exists(Game.slot_path(Game.AUTOSAVE_SLOT)), "autosave written")
 	_check(FileAccess.file_exists(Game.slot_path(Game.AUTOSAVE_PREVIOUS_SLOT)), "the previous autosave kept")
 
+	# Acts and the planet's fate: a comet raises the sea; piling up volcanic
+	# ages tips the planet, the first warning sign saves a safe point, the
+	# alarm pauses the game, and revert goes back to the safe point.
+	main.new_planet(Game.default_config())
+	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._fate_seen >= 0)
+	var sea0: float = main.state["fate"]["sea_shift_m"]
+	main.sim.act(1, Vector3(0.3, 0.5, 0.8).normalized())
+	await _wait_for(func(): return main.state["fate"]["comets"] == 1)
+	_check(main.state["fate"]["sea_shift_m"] > sea0 + 20.0, "an icy comet raises the sea")
+	DirAccess.remove_absolute(Game.slot_absolute_path(Game.SAFE_SLOT))
+	for i in 4:
+		main.sim.act(2, Vector3(1.0, 0.1, 0.0).normalized())
+	main.set_speed(10)
+	main.set_paused(false)
+	await _wait_for(func(): return main.state["fate"]["stage"] >= 3, 60.0)
+	_check(main.state["fate"]["stage"] >= 3, "four volcanic ages at once bring the alarm")
+	await _wait_for(func(): return main.state.get("paused", false))
+	_check(main.state.get("paused", false), "the alarm pauses the game")
+	_check(UiMotion.is_shown(main.ui._alarm), "and says what is happening")
+	await _wait_for(func(): return main.has_safe_point())
+	_check(main.has_safe_point(), "the first warning sign saved a safe point")
+	main.ui._alarm.visible = false
+	main.revert_to_safe_point()
+	await _wait_for(func(): return not main.state.get("busy", true) and main._fate_seen >= 0)
+	await _wait_for(func(): return main.state.get("paused", false))
+	_check(main.state["fate"]["stage"] < 3 and main.state.get("paused", false), "revert goes back to the first sign, paused")
+	DirAccess.remove_absolute(Game.slot_absolute_path(Game.SAFE_SLOT))
+
 	# Settings round-trip through a settings file.
 	var old_minutes: int = Game.settings.autosave_minutes
 	Game.settings.autosave_minutes = 15

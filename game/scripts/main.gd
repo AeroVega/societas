@@ -20,6 +20,10 @@ var _saves_seen := 0
 var _dev_sent = null  # the developer-mode value last sent to the core, until a snapshot shows it
 
 var brush_kind := -1  # -1 none, 0 raise, 1 lower, 2 smooth
+var act_kind := 0     # 0 none, 1 icy comet, 2 volcanic age: armed, waiting for a click on the globe
+const ACT_RADIUS_KM := {1: 140.0, 2: 700.0}
+const FATE_LOST := 4
+var _fate_seen := -1  # the fate stage last seen for this planet; -1 until its first snapshot
 var brush_radius_km := 400.0
 var brush_strength := {0: 250.0, 1: 250.0, 2: 0.5}
 var selected_cell := -1
@@ -159,6 +163,7 @@ func new_planet(config: Dictionary) -> void:
 # A new or loaded planet: whatever life it has was not just born. Snapshots
 # up to the current version still show the old planet.
 func _forget_life() -> void:
+	_fate_seen = -1
 	_sky_set = false
 	_life_known = -1
 	_life_gate_version = sim.latest_version()
@@ -218,6 +223,71 @@ func _sync_life() -> void:
 	show_first_life()
 	if ui:
 		ui.on_first_life(life)
+
+
+# The planet's fate: the first warning sign of a runaway saves a last safe
+# point, so there is always somewhere to go back to; the alarm and the point
+# of no return pause the game and say so.
+func _sync_fate() -> void:
+	var f: Dictionary = state.get("fate", {})
+	var stage: int = f.get("stage", 0)
+	if _fate_seen < 0:
+		_fate_seen = stage  # a new or loaded planet: what it already shows is no news
+		return
+	if stage > _fate_seen:
+		if _fate_seen == 0 and stage < FATE_LOST:
+			_save_safe_point()
+		if stage >= 3:
+			running_to_life = false
+			set_paused(true)
+		if ui:
+			ui.on_fate_stage(f, stage, _fate_seen == 0)
+	_fate_seen = stage
+
+
+func _save_safe_point() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
+	sim.save_to_file(Game.slot_absolute_path(Game.SAFE_SLOT), "Last safe point", Game.now_text(), "")
+
+
+func has_safe_point() -> bool:
+	return FileAccess.file_exists(Game.slot_path(Game.SAFE_SLOT))
+
+
+# Back to the moment the first warning sign appeared, paused, so the player
+# can act before time runs on.
+func revert_to_safe_point() -> void:
+	if not has_safe_point():
+		if ui:
+			ui.flash("No safe point saved yet: one is saved when the first warning sign appears.")
+		return
+	load_slot(Game.SAFE_SLOT)
+	set_paused(true)
+	if ui:
+		ui.flash("Back at the last safe point, paused. Change course before time runs on.")
+
+
+func set_act(kind: int) -> void:
+	_end_stroke()
+	act_kind = kind
+	if kind > 0 and brush_kind >= 0:
+		brush_kind = -1
+		if ui:
+			ui.on_brush_changed()
+	if ui:
+		ui.on_act_changed()
+
+
+func _do_act(screen_pos: Vector2) -> void:
+	var dir := rig.pick(screen_pos)
+	if dir == Vector3.ZERO:
+		return
+	sim.act(act_kind, dir)
+	last_edit_ms = Time.get_ticks_msec()
+	if ui:
+		ui.flash("An icy comet strikes: the seas rise." if act_kind == 1
+			else "A volcanic age begins: lava and carbon dioxide for 3 million years.")
+	set_act(0)
 
 
 func set_overlay(index: int) -> void:
@@ -313,11 +383,13 @@ func _process(_delta: float) -> void:
 			var rebuilt := globe.sync_grid(sim, state)
 			globe.update_data(sim, state)
 			_update_sun_from_state()
+			globe.set_steam(smoothstep(0.35, 1.0, float(state.get("fate", {}).get("hot", 0.0))))
 			if rebuilt:
 				selected_cell = -1
 				globe.set_selected(-1)
 			if not state.get("busy", false) and _version > _life_gate_version:
 				_sync_life()
+				_sync_fate()
 		_sync_developer_mode()
 		var saves: int = state.get("saves_done", 0)
 		if saves != _saves_seen:
@@ -401,7 +473,8 @@ func _update_sun() -> void:
 
 
 func _update_cursor() -> void:
-	if brush_kind < 0 or not state.get("has_planet", false):
+	var ring_km := brush_radius_km if brush_kind >= 0 else float(ACT_RADIUS_KM.get(act_kind, 0.0))
+	if ring_km <= 0.0 or not state.get("has_planet", false):
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		return
 	var dir := rig.pick(get_viewport().get_mouse_position())
@@ -410,7 +483,7 @@ func _update_cursor() -> void:
 		return
 	var radius_km: float = state.get("params", {}).get("radius_km", 6371.0)
 	var width := 0.0025 * clampf(rig.distance - 1.0, 0.3, 3.0)
-	globe.set_cursor(dir, brush_radius_km / radius_km, width)
+	globe.set_cursor(dir, ring_km / radius_km, width)
 	# The ring turns amber while a stroke presses against gravity's limit.
 	globe.set_cursor_limited(_left_down and state.get("stroke_limited", false))
 
@@ -432,6 +505,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			rig.zoom(-1.0)
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			_left_down = mb.pressed
+			if mb.pressed and act_kind > 0:
+				_do_act(mb.position)
+				_drag_moved = 1e9  # the release doesn't also select a cell
+				return
 			if mb.pressed:
 				_drag_moved = 0.0
 				if brush_kind >= 0:
@@ -505,7 +582,9 @@ func _handle_key(key: InputEventKey) -> void:
 			set_brush(2 if brush_kind != 2 else -1)
 		KEY_ESCAPE:
 			# Esc closes the brush and the inspector first, then opens the menu.
-			if brush_kind >= 0 or selected_cell >= 0:
+			if act_kind > 0:
+				set_act(0)
+			elif brush_kind >= 0 or selected_cell >= 0:
 				set_brush(-1)
 				selected_cell = -1
 				globe.set_selected(-1)
@@ -532,11 +611,19 @@ func _handle_key(key: InputEventKey) -> void:
 		KEY_TAB:
 			if ui:
 				ui.toggle_minimaps()
+		KEY_C:
+			set_act(1 if act_kind != 1 else 0)
+		KEY_V:
+			set_act(2 if act_kind != 2 else 0)
 
 
 func set_brush(kind: int) -> void:
 	_end_stroke()
 	brush_kind = kind
+	if kind >= 0 and act_kind > 0:
+		act_kind = 0
+		if ui:
+			ui.on_act_changed()
 	if ui:
 		ui.on_brush_changed()
 
