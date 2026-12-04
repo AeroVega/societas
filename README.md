@@ -39,6 +39,10 @@ The full design is in [docs/design-notes.md](docs/design-notes.md).
 
 How the code is organized is covered in [docs/architecture.md](docs/architecture.md).
 
+## Playing
+
+Double-click **Societas.exe** in the repository root. If the game is not on the machine yet it downloads the latest release once into `runtime/` (about 90 MB) and starts it; after that it starts at once. If you built the game yourself with `tools/export-playtest.ps1`, it uses `build/playtest/` instead. Maintainers publish a release by running `tools/package-release.ps1` and uploading `build/Societas-windows.zip` to a GitHub release under that exact name. The launcher is a small Go program in `tools/launcher/`; `tools/build-launcher.ps1` rebuilds `Societas.exe`.
+
 ## Building from source
 
 You need:

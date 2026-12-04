@@ -15,3 +15,7 @@ game/.godot/
 # SCons / native test output
 build/
 game/bin/
+
+# Downloaded or unpacked game runtime used by Societas.exe
+runtime/
+runtime.partial/
