@@ -102,4 +102,5 @@ The live odds of first life and the moment it appears are built (sprint 2, [FIRS
 - Every new power or feature is tested against the geography pillar: it must change the world, never place the actors.
 - Facts first, then distort: every system starts from the real science, and each deliberate departure from it is logged with the real value and the reason.
 - The simulation core stays independent of Godot and covered by native tests.
+- Backwards compatibility is not a priority while the game iterates: breaking changes to saves, settings and interfaces are fine, and old versions don't need to keep working.
 - Open design questions are tracked in the design notes and resolved as the milestones that need them approach.

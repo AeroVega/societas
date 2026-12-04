@@ -53,7 +53,7 @@ These are open in the design notes. Answer the ones the chosen scope needs.
 
 ## Hard constraints
 
-These carry over from sprint 2's brief unchanged.
+These carry over from sprint 2's brief, except that old saves no longer have to load (Connie, Dec 4, 2026).
 
 - **Branch and pull request:**
   - Work only on a branch, never on `main`. If you were started on `main`, create `t3/sprint-4-<short-name>` first.
@@ -78,7 +78,7 @@ These carry over from sprint 2's brief unchanged.
 - **Never lose the user's work:** don't delete files you didn't create, and don't run destructive git commands.
 - **Dependencies and assets:** prefer no new dependencies. Binary assets go through Git LFS. Prefer generating things in code over adding binary files.
 - **The 60 fps floor holds at every time speed,** including 1 million years per second. A 30 Hz sim tick stays inside its 33 ms budget on the reference machine.
-- **Old saves keep loading,** or are refused with a clear message. They never crash and never load silently wrong.
+- **Backwards compatibility is not a priority.** Breaking changes are fine: save formats, settings files and interfaces may change, and old saves don't need to load. Don't write migrations or version fallbacks for old builds. Bump the save version when the format changes, and refuse an old save with a clear message rather than crash or load it wrong. See "Development principles" in [docs/README.md](../README.md).
 
 ## Working method
 

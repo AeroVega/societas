@@ -10,6 +10,10 @@
 | Sprint plans | `sprints/NN-name-plan.md` | The building agent's working plan and phase table. |
 | Sprint reports | `sprints/NN-name/REPORT.md` | What the sprint built, how to run it, measurements, known issues and a review list for Connie. |
 
+## Development principles
+
+- **Backwards compatibility is not a priority** (Connie, Dec 4, 2026). The game is being built at an ambitious pace, and breaking changes are fine while it iterates: save formats, settings files, the simulation's interfaces and anything else may change without keeping old versions working. Don't spend effort on migrations, version fallbacks or compatibility shims for old builds, and remove them when they get in the way. Choose the best design for the game over staying compatible.
+
 ## Sprints
 
 1. **A vertical slice:** [prompt](sprints/01-vertical-slice.md), [plan](sprints/01-vertical-slice-plan.md), [report](sprints/01-vertical-slice/REPORT.md). A planet you can sculpt and retune, with a rules-based climate.
