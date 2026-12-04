@@ -85,6 +85,7 @@ Other scripts: `tools/smoke-test.ps1` (headless check of the extension and a scr
 - [docs/design-notes.md](docs/design-notes.md): design, pillars and open questions
 - [docs/architecture.md](docs/architecture.md): repository layout and conventions
 - [docs/technical-design.md](docs/technical-design.md): planet grid, simulation model and technical decisions
+- [docs/README.md](docs/README.md): where each kind of doc lives, and every sprint's prompt, plan and report
 
 ## License
 

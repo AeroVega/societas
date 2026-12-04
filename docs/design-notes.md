@@ -42,6 +42,8 @@ Two other ideas to revisit as the gameplay narrative and mechanics take shape:
 - **Planting the story (stronger of the two):** early shaping quietly seeds what comes due later, like hot spots, plate boundaries, ocean basins and ore. It feeds the consequences pillar, but it only pays off in later chapters.
 - **Eon-scale crises:** the early eons get their own emergencies, like a runaway ice age or greenhouse, rescued by moving a continent off a pole or opening a volcano. It brings the crisis loop into the opening, but needs a carbon and ice model on top of the climate layers.
 
+**Decided Dec 3, 2026: the early eon is a design phase.** The player crafts the planet exactly as they want it. When first life appears, many of the planetary settings lock in as the game moves into the next chapter.
+
 ## Steering: nudge toward a living planet
 
 Dec 3, 2026, after the first playtest. In the opening chapters, always ask how the game can nudge the player toward a planet that can host life as we know it. A planet on which a society can never develop is a dead end, not an interesting choice.
@@ -78,6 +80,30 @@ Later powers must feel like new tools, not lost ones. Ideas for the civilization
 - **Disease:** a plague hits one empire and spares its rival.
 - **Climate events:** a failed harvest at just the wrong time, a stable climate that lets a society advance, or an asteroid if you play it adversarially.
 
+### Shaping the young planet
+
+From the sprint 2 playtest, Dec 3, 2026. Connie's changes with the mouse and brushes "felt small. It really did feel small." These decisions give the player a bigger hand in the early eons and replace knobs with events in the world.
+
+**A bigger hand.** All four of these:
+
+- Tools sized for the era: at geological speed, drag whole continents, raise mountain ranges, open seas.
+- Planet-scale acts, like a volcanic age that pumps out carbon dioxide or a comet that delivers water.
+- Show the ripple: after each change, flash what it caused (a new rain shadow, a shifted current, the odds of life jumping).
+- Local wins count: life needs only one good cradle, so one perfect warm bay matters as much as miles of average coast.
+
+**Acts instead of sliders.**
+
+- The ocean-level slider is too direct. Water changes through events in the world, which makes terraforming fun and story building rather than knobs, sliders and menus.
+- Adding water: icy comets; volcanoes outgassing water vapour over millions of years.
+- Removing water: cooling the planet to lock water in ice caps, water drawn into the rock at plate edges, or a hot sky leaking it to space (the riskiest, and how Venus and Mars lost theirs).
+
+**The moon-forming impact.**
+
+- In the very early game, the player can choose to cause a giant impact that makes a moon.
+- The player designs the moon they want (its configuration), and the game works out the impact that would make it (body size, speed, angle), then plays it out as an animation so the player sees what must have happened.
+- The impact also sets the planet's spin and tilt, so it can replace the orbit and spin sliders.
+- A moon matters: big tides make tidal pools (a strong candidate for first-life cradles), it holds the tilt steady (without one the tilt and climate can swing wildly), and its pull slowly lengthens the day.
+
 ## Scoring, rewards and consequences
 
 There is one shared scoreboard, and what it rewards is a society that does well for everyone, not just the biggest empire.
@@ -91,6 +117,17 @@ There is one shared scoreboard, and what it rewards is a society that does well 
 **Consequences push back.** Mistakes in your geography come due: a volcano you neglected finally erupts, or bad luck strikes. With rewards come consequences, depending on how the story unfolds.
 
 **Decided: before a society exists, the same three dials read for the era.** The scoreboard is live from the barren rock. Population is how much of the planet can support life. Prosperity of the poorest is how livable the harshest regions are, so a planet that is lush in one belt and dead everywhere else scores low. Happiness is climate stability. The dials keep their names, with a line saying what each measures right now, and early milestones can earn rewards against them.
+
+### Losing: runaway Venus and Mars
+
+From the sprint 2 playtest, Dec 3, 2026.
+
+- Hard planets can die without the player stepping in. A losing condition is motivation to pay attention.
+- Losing is a runaway past a point of no return: a Venus (heat traps water vapour, the oceans boil off and leak to space) or a Mars (ice reflects sunlight, the planet freezes and its air thins).
+- The current climate thermostat always pulls the planet back to safety, so real tipping points are needed beyond it.
+- Warning signs build first, subtle at the start (steaming oceans, creeping ice, a dial edging to its red zone, then an alarm), so the player can act.
+- Not hardcore: the player can load an earlier save. The game saves automatically when the first warning sign appears, so there is always a "revert to last safe point" and the player doesn't have to guess where things went wrong.
+- Presets no longer have to be safe: hard presets may produce planets that need saving.
 
 ## Platform and core loop
 
@@ -121,6 +158,24 @@ The art direction is about 80% stylized and painterly, 20% data-forward. The pai
 - **Data overlays:** clean, map-like layers for climate, tectonics, trade and the scoreboard metrics (population, prosperity of the poorest, happiness), in the spirit of Civilization and Cities: Skylines.
 - **Three zoom levels:** planet, continent and city.
 - **A fourth, block-by-block level is undecided:** it costs performance and assets. The living chronicles may already give the street-level human view through stories instead of tiny 3D people.
+
+### A planet that feels alive
+
+From the sprint 2 playtest, Dec 3, 2026. The planet felt static in play: no visible wind, no sun in the background, no movement. Everything here still comes from the simulation (see Art direction decisions).
+
+- A visible sun, with the day-night line sweeping across the globe.
+- Clouds and weather drifting along the real wind patterns, so trade winds and storm tracks can be seen.
+- Ocean currents as slow, shimmering flows, with warm and cold water showing in the colour.
+- Seasons you can watch, with snow and ice advancing and retreating.
+
+### The data panel: mini maps
+
+From the sprint 2 playtest, Dec 3, 2026. In play it was hard to see all the data at once while shaping the planet.
+
+- A column of small flat maps on the right side of the screen, each a rectangular projection of the whole planet showing one layer (distortion at the poles is fine). The globe stays the central view.
+- Every layer gets one: temperature, rainfall, wind, ice, biomes, first-life cradles and the rest.
+- The player shows or hides each mini map, choosing between a screen crowded with data or a clean one to just watch. One hotkey hides the whole panel.
+- Suggested: click a mini map to put that layer on the globe; hovering anywhere drops a matching marker on every map.
 
 ### Art direction decisions
 
@@ -203,69 +258,14 @@ The base game rolls credits when your species leaves the cradle and becomes mult
 - [ ] Is there ever more than one dominant species competing on the same planet?
 - [x] How do the scoreboard metrics apply before a society exists?
 - [ ] How subtle should the earliest warning signs be before any tools are unlocked?
+- [ ] Does "acts instead of sliders" cover every slider, including the orbit nudge? The moon-forming impact can replace the spin and tilt sliders; the orbit nudge was asked about on Dec 3 and not settled.
+- [ ] Which planetary settings lock in when first life appears, and which stay open in later chapters?
 
 First life (write-up and numbers in [FIRST-LIFE.md](sprints/02-planet-you-can-shape/FIRST-LIFE.md)):
 
 - [ ] The timescale: an Earth-like planet reaches first life in about 100 million years at pace 1 (88.5 million on the default planet), about 90 seconds at the top speed. That is 3 to 7 times faster than Earth, logged as a deliberate distortion in the decision log. Is that the right pace, or should it be faster or slower?
 - [ ] Chance: the chemistry has no luck, so tuning reads as a pace, not a dice roll. That is also logged as a deliberate distortion. Should a little luck return, for example a threshold drawn from the seed, so two identical planets can differ?
-- [ ] The lever: sculpting is a weak lever on Earth-like planets. One island barely moves the odds there, because the odds count total low coast. Scoring only the best 16 or 32 cradle regions saturated on every planet, even water worlds, so it was dropped. Sculpting matters most on water worlds, dry worlds and cold planets, and the panel shows each edit's effect in kilometres of coast. Keep this measure, or let deliberate archipelagos count for more, at a cost to realism?
+- [x] The lever: sculpting is a weak lever on Earth-like planets. One island barely moves the odds there, because the odds count total low coast. Scoring only the best 16 or 32 cradle regions saturated on every planet, even water worlds, so it was dropped. Sculpting matters most on water worlds, dry worlds and cold planets, and the panel shows each edit's effect in kilometres of coast. Keep this measure, or let deliberate archipelagos count for more, at a cost to realism? Answered Dec 3, 2026: local wins count, so one perfect warm bay matters as much as miles of average coast (see "Shaping the young planet").
 - [ ] Vents: should a frozen planet be able to start life, slowly, at its deep-sea vents?
 - [ ] After first life: should the cells spread, show in the oceans' colour, or die out if the planet freezes? Life cannot die out yet.
 - [ ] The green ring: the moment of first life is marked by a green ring. The art direction says green means life and never appears in True colour before life exists. Is a green marker acceptable, or should the marker use another colour?
-
-## Sprint 3 direction (Dec 3, 2026, after the sprint 2 playtest)
-
-Connie played the sprint 2 build for about an hour. What came out of it: the data was hard to see all at once, the planet felt static (no visible wind, no sun, no movement), and the player's influence felt small. Priority for sprint 3: the planet feeling alive.
-
-### 1. A living planet (top priority)
-
-- A visible sun, with the day-night line sweeping across the globe.
-- Clouds and weather drifting along the real wind patterns, so trade winds and storm tracks can be seen.
-- Ocean currents as slow, shimmering flows, with warm and cold water showing in the colour.
-- Seasons you can watch, with snow and ice advancing and retreating.
-
-### 2. Mini-map panel
-
-- A column of small flat maps on the right side of the screen, each a rectangular projection of the whole planet showing one layer (distortion at the poles is fine). The globe stays the central view.
-- Every layer gets one: temperature, rainfall, wind, ice, biomes, first-life cradles and the rest.
-- The player shows or hides each mini map, choosing between a screen crowded with data or a clean one to just watch. One hotkey hides the whole panel.
-- Suggested: click a mini map to put that layer on the globe; hovering anywhere drops a matching marker on every map.
-
-### 3. Losing: runaway Venus and Mars
-
-- Hard planets can die without the player stepping in. A losing condition is motivation to pay attention.
-- Losing is a runaway past a point of no return: a Venus (heat traps water vapour, the oceans boil off and leak to space) or a Mars (ice reflects sunlight, the planet freezes and its air thins).
-- The current climate thermostat always pulls the planet back to safety, so real tipping points are needed beyond it.
-- Warning signs build first, subtle at the start (steaming oceans, creeping ice, a dial edging to its red zone, then an alarm), so the player can act.
-- Not hardcore: the player can load an earlier save. The game saves automatically when the first warning sign appears, so there is always a "revert to last safe point" and the player doesn't have to guess where things went wrong.
-- Presets no longer have to be safe: hard presets may produce planets that need saving.
-
-### 4. A bigger hand
-
-In play, changes with the mouse and brushes "felt small. It really did feel small." All four of these:
-
-- Tools sized for the era: at geological speed, drag whole continents, raise mountain ranges, open seas.
-- Planet-scale acts, like a volcanic age that pumps out carbon dioxide or a comet that delivers water.
-- Show the ripple: after each change, flash what it caused (a new rain shadow, a shifted current, the odds of life jumping).
-- Local wins count: life needs only one good cradle, so one perfect warm bay matters as much as miles of average coast.
-
-### 5. Acts instead of sliders
-
-- The ocean-level slider is too direct. Water changes through events in the world, which makes terraforming fun and story building rather than knobs, sliders and menus.
-- Adding water: icy comets; volcanoes outgassing water vapour over millions of years.
-- Removing water: cooling the planet to lock water in ice caps, water drawn into the rock at plate edges, or a hot sky leaking it to space (the riskiest, and how Venus and Mars lost theirs).
-
-### 6. The moon-forming impact
-
-- In the very early game, the player can choose to cause a giant impact that makes a moon.
-- The player designs the moon they want (its configuration), and the game works out the impact that would make it (body size, speed, angle), then plays it out as an animation so the player sees what must have happened.
-- The impact also sets the planet's spin and tilt, so it can replace the orbit and spin sliders.
-- A moon matters: big tides make tidal pools (a strong candidate for first-life cradles), it holds the tilt steady (without one the tilt and climate can swing wildly), and its pull slowly lengthens the day.
-
-### The early game's shape
-
-The early eon is a design phase: the player crafts the planet exactly as they want it. When first life appears, many of the planetary settings lock in as the game moves into the next chapter.
-
-### Scope note
-
-This is a lot for one sprint. The living planet comes first, with the mini-map panel alongside.
