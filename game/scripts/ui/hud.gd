@@ -389,6 +389,9 @@ func _build_time_bar() -> void:
 	_button(row, "+", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, SimCore.speed_names().size() - 1)))
 	_clock = Label.new()
 	_clock.custom_minimum_size = Vector2(380, 0)
+	_clock.mouse_filter = Control.MOUSE_FILTER_PASS
+	_clock.tooltip_text = "When the real day or year passes too fast to follow, the globe shows them slowed:
+the day-night line turns once every 20 seconds and the seasons cycle once a minute."
 	row.add_child(_clock)
 
 
@@ -801,14 +804,17 @@ func _clock_text(state: Dictionary) -> String:
 	var t: float = state["time_years"]
 	if state.get("annual_climate", false):
 		# Geological speeds: the age of the planet, and whole-year climate.
-		return "%s   annual mean" % Game.format_age(t)
+		return "%s   annual mean   ·   day and seasons shown slowed" % Game.format_age(t)
 	var year := int(floor(t / year_years)) + 1
 	var day := int(fmod(t, year_years) / year_years * o["year_days"]) + 1
 	var ls: float = o["solar_longitude_deg"]
 	var season: String = SEASONS[clampi(int(ls / 90.0), 0, 3)]
 	if state["params"]["axial_tilt_deg"] < 0.5:
 		season = "no tilt"
-	return "Year %d   day %d of %.0f   %s" % [year, day, o["year_days"], season]
+	var text := "Year %d   day %d of %.0f   %s" % [year, day, o["year_days"], season]
+	if main.illustrative_sky:
+		text += "   ·   day shown slowed"
+	return text
 
 
 func _readout_text(state: Dictionary) -> String:

@@ -55,6 +55,7 @@ public:
     godot::PackedByteArray get_texture_a() const;
     godot::PackedByteArray get_texture_b() const;
     godot::PackedByteArray get_texture_c() const;
+    godot::PackedByteArray get_texture_d() const;
     int get_texture_width() const;
     int get_texture_height() const;
     godot::Array get_mesh_arrays() const;         // hex fans: crisp cells (developer mode)

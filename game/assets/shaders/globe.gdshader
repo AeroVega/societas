@@ -18,6 +18,8 @@ varying float v_wind_u;
 varying float v_rain;      // annual precipitation, for wetness
 varying float v_cradle;    // 0 off low coast; 0.05 to 1 by the region's cradle score
 varying vec2 v_slope;      // m per km, east and north
+varying vec2 v_current;    // ocean current m/s, east and north
+varying float v_season;    // seasonal range of the ice cover
 varying vec3 v_biome;
 varying float v_selected;
 varying vec3 sphere_dir;
@@ -27,6 +29,7 @@ void vertex() {
 	vec4 a = fetch_a(id);
 	vec4 b = fetch_b(id);
 	vec4 c = fetch_c(id);
+	vec4 d = fetch_d(id);
 	sphere_dir = normalize(VERTEX);
 	VERTEX = sphere_dir * (1.0 + exaggeration * max(a.r, ocean_level) / radius_m);
 	v_elev = a.r;
@@ -37,6 +40,8 @@ void vertex() {
 	v_rain = c.b;
 	v_cradle = c.a;
 	v_slope = c.rg;
+	v_current = d.gb;
+	v_season = d.a;
 	v_biome = biome_colour(b.r);
 	v_selected = id == selected_cell ? 1.0 : 0.0;
 }
@@ -46,14 +51,20 @@ void fragment() {
 	// about a pixel so the coast is soft but never stair-stepped.
 	float above = v_elev - ocean_level;
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
-	vec3 col = overlay_colour(land, v_elev, v_temp, v_precip, v_ice, v_wind_u, v_rain, v_biome, v_cradle);
 	vec3 up = normalize(sphere_dir);
+	float ice = season_ice(v_ice, v_season, up);
+	vec3 col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, v_cradle, up, v_current);
 	// The surface normal from the interpolated slope (smooth, unlike facets).
-	vec3 east = cross(vec3(0.0, 1.0, 0.0), up);
-	east = length(east) < 1e-4 ? vec3(1.0, 0.0, 0.0) : normalize(east);
+	vec3 east = east_at(up);
 	vec3 north = cross(up, east);
 	vec3 nw = normalize(up - exaggeration * 1e-3 * (v_slope.x * east + v_slope.y * north));
 	col = lit(col, nw, up);
+	// Sunlight glinting off open water on the day side.
+	if (day_night > 0.0 && overlay == 0) {
+		vec3 view_w = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+		float glint = pow(max(dot(reflect(-sun_dir, up), view_w), 0.0), 260.0);
+		col += vec3(1.0, 0.93, 0.8) * glint * 0.45 * day_night * (1.0 - land) * (1.0 - ice);
+	}
 	col = mix(col, vec3(1.0, 0.95, 0.55), 0.55 * smoothstep(0.35, 0.9, v_selected));
 	ALBEDO = col;
 }

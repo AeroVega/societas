@@ -11,6 +11,7 @@
 #   --params=<k:v,k:v>         planet parameters to set for --shot, e.g. orbit_ratio:1.02
 #   --seconds=<s>              real seconds to wait before the --shot capture
 #   --menu=<pause|save|load|options>  open the pause menu (and a panel) for --shot
+#   --sun-side=<degrees>       turn the view this far from the sun and pause, for --shot
 #   --dev                      developer mode (raw cells, debug readouts) for --shot
 #   --shots=<dir>              capture the documentation screenshot set, then quit
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
@@ -93,6 +94,11 @@ func _single_shot() -> void:
 	if opts.has("view"):
 		var v := String(opts["view"]).split(",")
 		main.rig.set_view(deg_to_rad(float(v[0])), deg_to_rad(float(v[1])), float(v[2]))
+	if opts.has("sun-side"):
+		# Turn the view to see the sun from this many degrees off its side (90: the terminator down the middle).
+		var s: Vector3 = main.sun_direction
+		main.rig.set_view(atan2(s.x, s.z) + deg_to_rad(float(opts["sun-side"])), deg_to_rad(10.0), 3.6)
+		main.set_paused(true)
 	if opts.has("select"):
 		var ll := String(opts["select"]).split(",")
 		select_lat_lon(float(ll[0]), float(ll[1]))

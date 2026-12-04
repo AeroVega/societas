@@ -115,6 +115,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_a"), &SimCore::get_texture_a);
     ClassDB::bind_method(D_METHOD("get_texture_b"), &SimCore::get_texture_b);
     ClassDB::bind_method(D_METHOD("get_texture_c"), &SimCore::get_texture_c);
+    ClassDB::bind_method(D_METHOD("get_texture_d"), &SimCore::get_texture_d);
     ClassDB::bind_method(D_METHOD("get_smooth_mesh_arrays"), &SimCore::get_smooth_mesh_arrays);
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
     ClassDB::bind_method(D_METHOD("get_texture_height"), &SimCore::get_texture_height);
@@ -367,6 +368,7 @@ Dictionary SimCore::get_history() const {
 PackedByteArray SimCore::get_texture_a() const { return to_bytes(held_->texture_a); }
 PackedByteArray SimCore::get_texture_b() const { return to_bytes(held_->texture_b); }
 PackedByteArray SimCore::get_texture_c() const { return to_bytes(held_->texture_c); }
+PackedByteArray SimCore::get_texture_d() const { return to_bytes(held_->texture_d); }
 int SimCore::get_texture_width() const { return core::Snapshot::kTextureWidth; }
 int SimCore::get_texture_height() const { return held_->texture_height; }
 

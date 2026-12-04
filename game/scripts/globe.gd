@@ -22,9 +22,14 @@ var _atmosphere: MeshInstance3D
 var _atmo_material: ShaderMaterial
 var _arrows: MultiMeshInstance3D
 var _arrow_material: ShaderMaterial
+var _clouds: MeshInstance3D
+var _cloud_material: ShaderMaterial
+var _sun: MeshInstance3D
+var _sun_material: ShaderMaterial
 var _tex_a: ImageTexture
 var _tex_b: ImageTexture
 var _tex_c: ImageTexture
+var _tex_d: ImageTexture
 var _tex_size := Vector2i.ZERO
 var _grid_generation := -1
 var _cells_generation := -1
@@ -38,6 +43,23 @@ func _ready() -> void:
 	_smooth = _surface_instance("Surface", _smooth_material)
 	_cells = _surface_instance("RawCells", _cells_material)
 	_cells.visible = false
+
+	# Clouds share the smooth mesh, on a shell above the surface.
+	_cloud_material = _surface_material("res://assets/shaders/clouds.gdshader")
+	_clouds = _surface_instance("Clouds", _cloud_material)
+
+	# The star, far out along the sun direction.
+	_sun_material = ShaderMaterial.new()
+	_sun_material.shader = load("res://assets/shaders/sun.gdshader")
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1, 1)
+	_sun = MeshInstance3D.new()
+	_sun.name = "Sun"
+	_sun.mesh = quad
+	_sun.material_override = _sun_material
+	_sun.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sun.custom_aabb = AABB(Vector3(-50, -50, -50), Vector3(100, 100, 100))
+	add_child(_sun)
 
 	_atmo_material = ShaderMaterial.new()
 	_atmo_material.shader = load("res://assets/shaders/atmosphere.gdshader")
@@ -99,6 +121,7 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 		return false
 	_grid_generation = generation
 	_smooth.mesh = _array_mesh(sim.get_smooth_mesh_arrays())
+	_clouds.mesh = _smooth.mesh
 	if raw_cells:
 		_build_cells()
 	_build_arrows(sim)
@@ -126,6 +149,7 @@ func set_raw_cells(on: bool) -> void:
 		_build_cells()
 	_cells.visible = on
 	_smooth.visible = not on
+	_sync_clouds()
 
 
 func _build_arrows(sim: RefCounted) -> void:
@@ -169,20 +193,24 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var img_a := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_a())
 	var img_b := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_b())
 	var img_c := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_c())
+	var img_d := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_d())
 	if _tex_a == null or _tex_size != Vector2i(w, h):
 		_tex_a = ImageTexture.create_from_image(img_a)
 		_tex_b = ImageTexture.create_from_image(img_b)
 		_tex_c = ImageTexture.create_from_image(img_c)
+		_tex_d = ImageTexture.create_from_image(img_d)
 		_tex_size = Vector2i(w, h)
-		for m in [_smooth_material, _cells_material, _arrow_material]:
+		for m in [_smooth_material, _cells_material, _arrow_material, _cloud_material]:
 			m.set_shader_parameter("data_a", _tex_a)
 			m.set_shader_parameter("data_b", _tex_b)
 			m.set_shader_parameter("data_c", _tex_c)
+			m.set_shader_parameter("data_d", _tex_d)
 			m.set_shader_parameter("tex_width", w)
 	else:
 		_tex_a.update(img_a)
 		_tex_b.update(img_b)
 		_tex_c.update(img_c)
+		_tex_d.update(img_d)
 	var params: Dictionary = state.get("params", {})
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)
@@ -195,15 +223,40 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 func set_overlay(index: int) -> void:
 	overlay = clampi(index, 0, OVERLAYS.size() - 1)
 	_set_surface("overlay", overlay)
-	_set_surface("night_level", 0.16 if overlay == 0 else 0.55)
+	# Linear light: 0.03 shows as about a fifth of the day side once on screen.
+	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
 	_arrows.visible = overlay == 4
+	_sync_clouds()
+
+
+# Clouds belong to True colour; the data overlays and developer mode's raw
+# cells show the ground.
+func _sync_clouds() -> void:
+	if _clouds:
+		_clouds.visible = overlay == 0 and not raw_cells
 
 
 func set_sun(direction: Vector3, day_night: float) -> void:
-	_set_surface("sun_dir", direction.normalized())
+	var d := direction.normalized()
+	_set_surface("sun_dir", d)
 	_set_surface("day_night", day_night)
-	_atmo_material.set_shader_parameter("sun_dir", direction.normalized())
+	_cloud_material.set_shader_parameter("sun_dir", d)
+	_cloud_material.set_shader_parameter("day_night", day_night)
+	_atmo_material.set_shader_parameter("sun_dir", d)
 	_atmo_material.set_shader_parameter("day_night", day_night)
+	_sun_material.set_shader_parameter("sun_dir", d)
+
+
+# The living planet's motion: flow_time (seconds) carries clouds and current
+# streaks, season_cos sweeps ice and snow through the illustrative year, and
+# reduced motion holds the clouds and streaks still.
+func set_motion(flow_time: float, season_cos: float, reduced: bool) -> void:
+	for m in [_smooth_material, _cells_material, _cloud_material]:
+		m.set_shader_parameter("flow_time", flow_time)
+		m.set_shader_parameter("season_cos", season_cos)
+	_set_surface("current_shimmer", 0.0 if reduced else 1.0)
+	_cloud_material.set_shader_parameter("drift", 0.0 if reduced else 1.0)
+	_sun_material.set_shader_parameter("pulse", 0.5 + 0.5 * sin(flow_time * 0.7))
 
 
 func set_map_light(direction: Vector3) -> void:

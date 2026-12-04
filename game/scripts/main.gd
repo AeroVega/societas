@@ -33,6 +33,16 @@ var _last_brush_ms := 0
 var _sun_base := Vector3.RIGHT
 var _sun_time := 0.0
 var _sun_rate := 0.0  # radians per simulated year, about the spin axis
+var _sun_lon := 0.0        # the sun's longitude in the planet's frame, as shown
+var _sun_decl := 0.0       # and its declination
+var _season_phase := 0.0   # the illustrative year: 0 is the depth of the northern winter
+var _sky_set := false       # the sky has been placed once for this planet
+var _season_cos := 0.0      # the illustrative season shown (0 when the real seasons show)
+var flow_time := 0.0       # seconds the view has run while time ran: clouds and currents move with it
+var sun_direction := Vector3.RIGHT  # as shown
+var illustrative_sky := false  # the day shown is illustrative: the real one turns too fast to follow
+const DISPLAY_DAY_S := 20.0
+const DISPLAY_YEAR_S := 60.0
 var _automation: Node = null
 var _life_known := -1          # -1 until the first snapshot of a planet; then 0 or 1
 var _life_gate_version := -1   # snapshots up to this version show the planet before a new or load
@@ -149,6 +159,7 @@ func new_planet(config: Dictionary) -> void:
 # A new or loaded planet: whatever life it has was not just born. Snapshots
 # up to the current version still show the old planet.
 func _forget_life() -> void:
+	_sky_set = false
 	_life_known = -1
 	_life_gate_version = sim.latest_version()
 	running_to_life = false
@@ -343,17 +354,47 @@ func speed_years_per_second() -> float:
 func _update_sun() -> void:
 	if not state.get("has_planet", false):
 		return
+	var delta := get_process_delta_time()
+	var paused: bool = state.get("paused", false)
+	var params: Dictionary = state.get("params", {})
+	var locked: bool = params.get("tidally_locked", false)
+	if not paused:
+		flow_time += delta
 	var elapsed := Time.get_ticks_usec() / 1e6 - _sun_time
-	var angle := _sun_rate * speed_years_per_second() * minf(elapsed, 0.5)
-	var sun := _sun_base.rotated(Vector3.UP, angle)
-	# Fade the terminator out when the day spins too fast to follow.
+	var real := _sun_base.rotated(Vector3.UP, _sun_rate * speed_years_per_second() * minf(elapsed, 0.5))
+	# The real day, while the eye can follow it; past that, an illustrative
+	# day and year (a logged distortion): the day-night line sweeps at one
+	# turn per DISPLAY_DAY_S and the sun's height follows a year of
+	# DISPLAY_YEAR_S, in step with the seasons the globe sweeps.
 	var turns_per_second := absf(_sun_rate) / TAU * speed_years_per_second()
-	var day_night := 1.0 - smoothstep(0.3, 1.5, turns_per_second)
-	if state.get("paused", false) or state.get("params", {}).get("tidally_locked", false):
-		day_night = 1.0
+	var year_s: float = state.get("orbit", {}).get("year_days", 365.25) / 365.25 / maxf(speed_years_per_second(), 1e-9)
+	illustrative_sky = not paused and not locked and turns_per_second > 0.75
+	var illustrative_year: bool = not paused and not locked and (state.get("annual_climate", false) or year_s < 20.0)
+	# Paused, the sky holds still where it was.
+	if illustrative_sky:
+		_sun_lon += signf(_sun_rate) * TAU / DISPLAY_DAY_S * delta
+	elif not paused or not _sky_set:
+		_sun_lon = atan2(-real.z, real.x)
+	if paused and _sky_set:
+		pass
+	elif illustrative_year:
+		_season_phase = fmod(_season_phase + TAU / DISPLAY_YEAR_S * delta, TAU)
+		var tilt := deg_to_rad(params.get("axial_tilt_deg", 0.0))
+		_sun_decl = lerpf(_sun_decl, -minf(tilt, PI / 2.0) * cos(_season_phase), minf(1.0, delta * 3.0))
+		_season_cos = cos(_season_phase)
+	else:
+		_sun_decl = asin(clampf(real.y, -1.0, 1.0))
+		_season_cos = 0.0
+	_sky_set = true
+	var sun := Vector3(cos(_sun_decl) * cos(_sun_lon), sin(_sun_decl), -cos(_sun_decl) * sin(_sun_lon))
+	var day_night := 1.0
 	if ui and not ui.day_night_enabled:
 		day_night = 0.0
+	sun_direction = sun
 	globe.set_sun(sun, day_night)
+	# Seasons on the globe: the annual climate's ice range swept by the
+	# illustrative year (in the seasonal mode the range is zero).
+	globe.set_motion(flow_time, _season_cos, Game.settings.reduce_motion)
 	# Map light for relief shading follows the camera (upper left of the view).
 	var cam_basis := rig.global_transform.basis
 	globe.set_map_light((cam_basis.z * 0.8 + cam_basis.y * 0.6 - cam_basis.x * 0.4).normalized())
