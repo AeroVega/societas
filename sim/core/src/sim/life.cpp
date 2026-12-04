@@ -90,7 +90,7 @@ ShoreMap find_shores(const GridMapping &mapping, const std::vector<float> &eleva
 }
 
 LifeOdds assess_life(const Climate &climate, const ShoreMap &shores, double radius_km, const History &history,
-                     double time_years, const LifeTuning &tu) {
+                     double time_years, double tide, const LifeTuning &tu) {
     LifeOdds o;
     const HexGrid &g = climate.coarse();
     const int n = g.cell_count();
@@ -102,7 +102,7 @@ LifeOdds assess_life(const Climate &climate, const ShoreMap &shores, double radi
 
     // The sea's mean temperature where it is liquid, and the coast that
     // can hold pools: low coast beside open water, counted by length.
-    double sea_sum = 0.0, sea_area = 0.0, shore_km = 0.0;
+    double sea_sum = 0.0, sea_area = 0.0, shore_km = 0.0, best = 0.0;
     const double km2 = radius_km * radius_km;
     for (int c = 0; c < n; ++c) {
         const double a = g.area(c) * (1.0 - land[c]);
@@ -114,9 +114,11 @@ LifeOdds assess_life(const Climate &climate, const ShoreMap &shores, double radi
         // A coastline has a low cell on each side: half the strip's area
         // over a cell's width is its length.
         const double shore_area_km2 = shores.coarse_share[c] * g.area(c) * km2;
-        shore_km += 0.5 * shore_area_km2 / shores.cell_km * open_water(sea[c], ice[c]) * wetness(rain[c]) *
-                    warmth_of(sea[c]);
+        const double quality = open_water(sea[c], ice[c]) * wetness(rain[c]) * warmth_of(sea[c]);
+        shore_km += 0.5 * shore_area_km2 / shores.cell_km * quality;
+        best = std::max(best, std::min(1.0, shores.coarse_share[c] / tu.full_shore_share) * quality);
     }
+    o.best_cradle = best;
     o.sea_temperature_c = sea_area > 0.0 ? sea_sum / sea_area : -1.8;
     o.shore_km = shore_km;
 
@@ -124,7 +126,13 @@ LifeOdds assess_life(const Climate &climate, const ShoreMap &shores, double radi
     o.factor[kLifeWarmth] = sea_area > 0.0 ? warmth_of(o.sea_temperature_c) : 0.0;
     // Every stretch of low coast beside open, wet, mild water is another
     // chance: the more of it, the better the odds.
-    o.factor[kLifeShores] = std::min(1.0, shore_km / tu.full_coast_km);
+    // And the best bay is a chance of its own: two independent chances, so
+    // one perfect warm bay counts alongside miles of average coast.
+    const double coast = std::min(1.0, shore_km / tu.full_coast_km);
+    o.factor[kLifeShores] = 1.0 - (1.0 - coast) * (1.0 - tu.best_bay_weight * best * best);
+    // A moon's tides fill tidal pools along those coasts.
+    o.tide = std::max(0.0, tide);
+    o.factor[kLifeShores] = std::min(1.0, o.factor[kLifeShores] * (1.0 + tu.tide_gain * std::min(o.tide, 2.0)));
     // Vents need a sea floor; they work under ice too, more slowly once
     // most of the sea has frozen.
     const double ocean = climate.ocean_area_share();

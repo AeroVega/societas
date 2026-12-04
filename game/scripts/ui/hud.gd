@@ -8,6 +8,7 @@ const PANEL_WIDTH := 350
 const FONT_SIZE := 15
 const ZoneBar := preload("res://scripts/ui/zone_bar.gd")
 const HistoryChart := preload("res://scripts/ui/history_chart.gd")
+const FateDial := preload("res://scripts/ui/fate_dial.gd")
 
 # Slider ranges come from the core: the tuning band around the presets, or
 # the engine's full ranges in developer mode. Until the first snapshot:
@@ -27,6 +28,9 @@ var day_night_enabled := true
 var _sliders := {}        # name -> HSlider
 var _value_labels := {}   # name -> Label
 var _dragging := {}       # name -> bool
+var _slider_tweens := {}  # name -> Tween: a slider gliding to a value the simulation set
+var _slider_targets := {}
+var _slider_formats := {}  # name -> Callable: slider value to the text shown
 var _pending := {}        # params waiting to be sent
 var _last_send_ms := 0
 var _locked: CheckBox
@@ -62,6 +66,24 @@ var _was_limited := false
 var _flash_until := 0
 var _state: Dictionary = {}
 var _inspector_dirty := false
+var minimaps: MinimapPanel
+# The planet's fate and its water.
+var _hot_dial: Control
+var _cold_dial: Control
+var _fate_sign: Label
+var _water_label: Label
+var _act_buttons: Array[Button] = []
+var _act_note: Label
+var _ocean_row: Array[Control] = []
+var _alarm: PanelContainer
+var _moon_box: VBoxContainer
+var _moon_design: VBoxContainer
+var _moon_text: Label
+var _moon_strike: Button
+var _alarm_title: Label
+var _alarm_text: Label
+var _alarm_revert: Button
+var _place_tween: Tween
 
 # First life.
 const LIFE_FACTORS := [
@@ -103,11 +125,18 @@ func setup(main_node: Node) -> void:
 	_flash.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_flash.offset_left = -640
 	_flash.offset_right = -20
-	_flash.offset_top = -48
-	_flash.offset_bottom = -20
+	_flash.offset_top = -196  # above the overlay bar and the ripple line
+	_flash.offset_bottom = -164
 	_flash.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_flash)
 	_build_banner()
+	_build_alarm()
+	_build_ripple()
+	minimaps = MinimapPanel.new()
+	add_child(minimaps)
+	minimaps.setup(main)
+	minimaps.layout_changed.connect(_place_inspector.bind(true))
+	_place_inspector()
 	main.snapshot_applied.connect(_on_snapshot)
 	on_overlay_changed(0)
 	on_brush_changed()
@@ -173,8 +202,13 @@ func _slider(parent: Control, key: String, title: String, lo: float, hi: float, 
 	parent.add_child(s)
 	_sliders[key] = s
 	_value_labels[key] = value_label
+	_slider_formats[key] = format
 	_dragging[key] = false
-	s.drag_started.connect(func(): _dragging[key] = true)
+	s.drag_started.connect(func():
+		_dragging[key] = true
+		var glide: Tween = _slider_tweens.get(key)
+		if glide and glide.is_valid():
+			glide.kill())
 	s.drag_ended.connect(func(_changed):
 		_dragging[key] = false
 		if apply_on_release:
@@ -208,8 +242,9 @@ func _build_left_panel() -> void:
 	box.add_child(title)
 	_note(box, "Shape the stage: the star, the orbit, the oceans and the land.")
 
-	# The goal of this chapter comes first.
+	# The goal of this chapter comes first, then what could end it.
 	_build_life_section(box)
+	_build_fate_section(box)
 
 	# Star and orbit
 	_heading(box, "Star and orbit")
@@ -249,6 +284,10 @@ func _build_left_panel() -> void:
 	_slider(box, "ocean", "Ocean level", -4000.0, 4000.0, 10.0,
 		func(v): return "%+.0f m" % v,
 		func(v): _queue_param("ocean_level_m", v))
+	# The sea is no longer a setting in play: acts and processes move it.
+	# Developer mode keeps the slider.
+	_ocean_row = [_value_labels["ocean"].get_parent(), _sliders["ocean"]]
+	_build_water_section(box)
 
 	_heading(box, "Readings")
 	_readout = Label.new()
@@ -263,7 +302,7 @@ func _build_left_panel() -> void:
 	# Sculpt
 	_heading(box, "Sculpt")
 	var brush_row := HBoxContainer.new()
-	for item in [["Raise (R)", 0], ["Lower (L)", 1], ["Smooth (M)", 2]]:
+	for item in [["Raise (R)", 0], ["Lower (L)", 1], ["Smooth (M)", 2], ["Drag (D)", 3]]:
 		var kind: int = item[1]
 		var b := _button(brush_row, item[0], func(): main.set_brush(kind if main.brush_kind != kind else -1), true)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -344,6 +383,209 @@ func _build_life_section(box: VBoxContainer) -> void:
 	_life_show = _button(box, "Show me where", func(): main.show_first_life())
 
 
+# The planet's fate: two dials, warmth toward a runaway greenhouse and cold
+# toward a runaway freeze, and the most advanced warning sign in words.
+func _build_fate_section(box: VBoxContainer) -> void:
+	_heading(box, "The planet's fate")
+	_hot_dial = FateDial.new()
+	_hot_dial.setup("Greenhouse (Venus)", true)
+	box.add_child(_hot_dial)
+	_cold_dial = FateDial.new()
+	_cold_dial.setup("Freeze (Mars)", false)
+	box.add_child(_cold_dial)
+	_fate_sign = _note(box, "")
+	_fate_sign.add_theme_color_override("font_color", UiTheme.WARN)
+
+
+# Water and the acts that change it: an icy comet brings water, a volcanic
+# age brings carbon dioxide and water vapour for millions of years.
+func _build_water_section(box: VBoxContainer) -> void:
+	_water_label = Label.new()
+	_water_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_water_label.add_theme_font_size_override("font_size", FONT_SIZE - 1)
+	box.add_child(_water_label)
+	_heading(box, "Acts")
+	var row := HBoxContainer.new()
+	for item in [["Icy comet (C)", 1], ["Volcanic age (V)", 2]]:
+		var kind: int = item[1]
+		var b := _button(row, item[0], func(): main.set_act(kind if main.act_kind != kind else 0), true)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_act_buttons.append(b)
+	_act_buttons[0].tooltip_text = "Brings about 25 m of water (the whole planet's worth), leaves a crater and a short warm pulse."
+	_act_buttons[1].tooltip_text = "For 3 million years: 15 times the volcanoes' carbon dioxide and some water vapour, and a lava province.\nAges that overlap add up."
+	box.add_child(row)
+	_act_note = _note(box, "Pick an act, then click the globe where it happens. Acts are events in the world: undo doesn't reverse them.")
+	_build_moon_section(box)
+
+
+# The moon: designed by the player in the barren-rock era, made by a giant
+# impact the core works out; afterwards, what it does for the planet.
+func _build_moon_section(box: VBoxContainer) -> void:
+	_heading(box, "Moon")
+	_moon_box = box
+	_moon_design = VBoxContainer.new()
+	_moon_design.add_theme_constant_override("separation", 6)
+	box.add_child(_moon_design)
+	_slider(_moon_design, "moon_mass", "Moon size", 0.2, 2.4, 0.05,
+		func(v): return "%.2f × the Moon" % v,
+		func(v):
+			main.moon_mass = v * 0.0123
+			_refresh_moon())
+	_slider(_moon_design, "moon_distance", "Distance", 20.0, 90.0, 1.0,
+		func(v): return "%.0f planet radii" % v,
+		func(v):
+			main.moon_distance = v
+			_refresh_moon())
+	_sliders["moon_mass"].set_value_no_signal(1.0)
+	_sliders["moon_distance"].set_value_no_signal(60.0)
+	_value_labels["moon_mass"].text = "1.00 × the Moon"
+	_value_labels["moon_distance"].text = "60 planet radii"
+	_moon_strike = _button(_moon_design, "Strike: make this moon (O)", func(): main.set_act(3 if main.act_kind != 3 else 0), true)
+	_moon_strike.tooltip_text = "Once, before first life. Click the globe where the impactor strikes."
+	_act_buttons.append(_moon_strike)
+	_moon_text = _note(box, "")
+
+
+func _refresh_moon() -> void:
+	if _moon_text == null or main.sim == null:
+		return
+	var f: Dictionary = _state.get("fate", {})
+	if f.get("has_moon", false):
+		_moon_design.visible = false
+		_moon_text.text = "A moon %.2f × the Moon's mass at %.0f planet radii. Its tides are %.1f × Earth's, filling tidal pools along the coasts, and it holds the tilt steady." % [
+			f["moon_mass"] / 0.0123, f["moon_distance"], f.get("moon_tide", 0.0)]
+		return
+	var life_present: bool = _state.get("life", {}).get("present", false)
+	_moon_design.visible = not life_present
+	var wander := "No moon: the tilt wanders up to ±8° over millions of years (now %+.0f°), and the tides are the sun's alone." % f.get("tilt_wander_deg", 0.0)
+	if life_present:
+		_moon_text.text = wander + " The moon-forming era has passed."
+		return
+	var d: Dictionary = main.sim.design_moon(main.moon_mass, main.moon_distance)
+	_moon_text.text = "%s\nThe impact that would make this moon: a body %.2f × this planet's mass at %.1f km/s, %.0f° from straight down. It would leave a %.0f-hour day, a %.0f° tilt and tides %.1f × Earth's." % [
+		wander, d["impactor_mass"], d["speed_kms"], d["angle_deg"], d["day_hours"], d["tilt_deg"], d["tide"]]
+
+
+func on_act_changed() -> void:
+	for i in _act_buttons.size():
+		_act_buttons[i].set_pressed_no_signal(main.act_kind == i + 1)
+	if main.act_kind == 1:
+		_act_note.text = "Click where the comet strikes. Esc to cancel."
+	elif main.act_kind == 2:
+		_act_note.text = "Click where the lava wells up. Esc to cancel."
+	elif main.act_kind == 3:
+		_act_note.text = "Click where the impactor strikes. Esc to cancel."
+	else:
+		_act_note.text = "Pick an act, then click the globe where it happens. Acts are events in the world: undo doesn't reverse them."
+
+
+func _water_text(state: Dictionary) -> String:
+	var f: Dictionary = state.get("fate", {})
+	var shift: float = f.get("sea_shift_m", 0.0)
+	var parts: PackedStringArray = []
+	if f.get("water_added_m", 0.0) > 0.05:
+		parts.append("+%.0f m from comets and volcanoes" % f["water_added_m"])
+	if f.get("water_lost_m", 0.0) > 0.05:
+		parts.append("−%.0f m lost to space" % f["water_lost_m"])
+	var ice: float = f.get("ice_locked_m", 0.0) - f.get("ice_reference_m", 0.0)
+	if absf(ice) > 0.5:
+		parts.append(("%.0f m more held in ice" if ice > 0.0 else "%.0f m freed from melting ice") % absf(ice))
+	var text := "Sea level %+.0f m since the start" % shift
+	if parts.size() > 0:
+		text += " (global water: " + ", ".join(parts) + ")"
+	if f.get("volcanic_years_left", 0.0) > 0.0:
+		text += "\nA volcanic age is under way: %s to go" % Game.format_age(f["volcanic_years_left"])
+	return text + "."
+
+
+func _update_fate(state: Dictionary) -> void:
+	var f: Dictionary = state.get("fate", {})
+	_hot_dial.set_value(f.get("hot", 0.0))
+	_cold_dial.set_value(f.get("cold", 0.0))
+	var sign: String = f.get("sign", "")
+	_fate_sign.text = sign if sign != "" else "Calm: no warning signs."
+	_fate_sign.add_theme_color_override("font_color", UiTheme.WARN if sign != "" else UiTheme.MUTED)
+	_water_label.text = _water_text(state)
+
+
+# The ripple's line, above the overlay bar (scripts/ui/ripple.gd).
+func _build_ripple() -> void:
+	var line := Label.new()
+	line.name = "RippleLine"
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
+	line.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	line.add_theme_constant_override("outline_size", 6)
+	line.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	line.offset_left = -440
+	line.offset_right = 440
+	line.offset_top = -150
+	line.offset_bottom = -96
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(line)
+	var ripple := preload("res://scripts/ui/ripple.gd").new()
+	ripple.name = "Ripple"
+	add_child(ripple)
+	ripple.setup(main, line)
+
+
+# The alarm: a runaway is close (or past the point of no return). The game
+# has paused; the panel says what is happening and offers the way back.
+func _build_alarm() -> void:
+	_alarm = PanelContainer.new()
+	add_child(_alarm)
+	_alarm.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
+	_alarm.offset_top = 70
+	_alarm.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var style: StyleBoxFlat = Game.theme.get_stylebox("panel", "PanelContainer").duplicate()
+	style.border_color = Color(UiTheme.WARN, 0.75)
+	_alarm.add_theme_stylebox_override("panel", style)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	_alarm.add_child(col)
+	_alarm_title = Label.new()
+	_alarm_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_alarm_title.add_theme_font_size_override("font_size", 26)
+	_alarm_title.add_theme_color_override("font_color", UiTheme.WARN)
+	col.add_child(_alarm_title)
+	_alarm_text = Label.new()
+	_alarm_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_alarm_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_alarm_text.custom_minimum_size = Vector2(600, 0)
+	col.add_child(_alarm_text)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	_alarm_revert = _button(row, "Revert to last safe point", func():
+		UiMotion.conceal(_alarm, Vector2(0.5, 0.0))
+		main.revert_to_safe_point())
+	_button(row, "Keep going", func(): UiMotion.conceal(_alarm, Vector2(0.5, 0.0)))
+	col.add_child(row)
+	_alarm.visible = false
+
+
+# The fate's stage rose (main.gd): say what the sign means at each step.
+func on_fate_stage(f: Dictionary, stage: int, first: bool) -> void:
+	var sign: String = f.get("sign", "")
+	if stage >= 3:
+		var lost := stage >= 4
+		var hot: bool = f.get("side", 1) == 1
+		_alarm_title.text = ("Past the point of no return" if lost else "Alarm: the planet is tipping")
+		var what := ("The oceans have boiled away; this world is becoming a Venus." if hot
+			else "The planet is locked in ice and its air is thinning; this world is becoming a Mars.") if lost else sign
+		var how := "" if lost else (" Cool it: let a volcanic age end, wait for the thermostat, nudge the orbit out." if hot
+			else " Warm it: a volcanic age adds carbon dioxide; nudge the orbit in.")
+		_alarm_text.text = "%s%s\nThe game is paused.%s" % [what, how,
+			" Your last safe point is from when the first warning sign appeared." if main.has_safe_point() else ""]
+		_alarm_revert.disabled = not main.has_safe_point()
+		UiMotion.reveal(_alarm, Vector2(0.5, 0.0))
+	elif first:
+		flash("%s A last safe point is saved." % sign)
+	else:
+		flash(sign)
+
+
 func _build_banner() -> void:
 	_banner = PanelContainer.new()
 	add_child(_banner)
@@ -369,7 +611,7 @@ func _build_banner() -> void:
 
 func _on_banner_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
-		_banner.visible = false
+		UiMotion.conceal(_banner, Vector2(0.5, 0.0))
 
 
 func _build_time_bar() -> void:
@@ -389,6 +631,9 @@ func _build_time_bar() -> void:
 	_button(row, "+", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, SimCore.speed_names().size() - 1)))
 	_clock = Label.new()
 	_clock.custom_minimum_size = Vector2(380, 0)
+	_clock.mouse_filter = Control.MOUSE_FILTER_PASS
+	_clock.tooltip_text = "When the real day or year passes too fast to follow, the globe shows them slowed:
+the day-night line turns once every 20 seconds and the seasons cycle once a minute."
 	row.add_child(_clock)
 
 
@@ -442,11 +687,13 @@ func _build_help() -> void:
 		["F3", "Developer mode: raw cells, full ranges, debug readouts"],
 		["Space", "Pause or resume time"],
 		["+ / −  (or . / ,)", "Faster or slower time"],
-		["R / L / M", "Raise, lower or smooth brush (again to turn off)"],
+		["R / L / M / D", "Raise, lower, smooth or drag brush (drag moves continents; again to turn off)"],
 		["[ / ]", "Smaller or larger brush"],
-		["Esc", "Brush off, clear the inspector"],
+		["Esc", "Brush or act off, clear the inspector"],
+		["C / V / O", "Pick an act: an icy comet, a volcanic age or the moon-forming impact, then click the globe"],
 		["Ctrl+Z / Ctrl+Y", "Undo or redo a brush drag or a setting"],
 		["N", "Day-night shading on or off"],
+		["Tab", "Show or hide the column of maps; click a map to put its layer on the globe"],
 		["F5 / F9", "Quicksave or quickload"],
 		["Esc", "Menu: save, load, options, quit (after closing the brush and inspector)"],
 		["H or F1", "This help"],
@@ -535,6 +782,8 @@ func _apply_limits(developer: bool) -> void:
 		s.editable = l.y > l.x
 	_sliders["zone"].editable = _lim("zone_distance_au").y > _lim("zone_distance_au").x
 	_locked.disabled = not _limits.get("tidal_lock_free", false)
+	for c in _ocean_row:
+		c.visible = developer
 	if developer:
 		_band_note.text = "Developer mode: the engine's full ranges are open."
 		_radius_note.text = "Applies on release; may rebuild the grid. Earth-sized is the tuned size."
@@ -552,9 +801,11 @@ func _format_hours(h: float) -> String:
 
 
 func _strength_text(v: float) -> String:
+	if main.brush_kind == 3:
+		return "moves with the pointer"
 	if main.brush_kind == 2:
 		return "%.0f%%" % (v * 100.0)
-	return "%.0f m per stroke" % (v * 1000.0)
+	return "%.0f m per stroke" % (v * 1000.0 * main.era_scale())
 
 
 func _set_strength(v: float) -> void:
@@ -563,6 +814,20 @@ func _set_strength(v: float) -> void:
 	else:
 		main.brush_strength[0] = v * 1000.0
 		main.brush_strength[1] = v * 1000.0
+
+
+# Tools sized for the era: at geological speeds the brush reaches twice as
+# far and each stroke moves three times as much rock (main.era_scale()).
+func _sync_era(state: Dictionary) -> void:
+	var geological: bool = state.get("speed_index", 0) >= 6
+	var size_max := 6000.0 if geological else 3000.0
+	if _brush_size.max_value != size_max:
+		_brush_size.max_value = size_max
+		if main.brush_radius_km > size_max:
+			main.set_brush_radius(size_max)
+		on_brush_changed()
+		if geological:
+			flash("Geological time: brushes reach continent size, and Drag (D) moves whole continents.")
 
 
 # --- Commands ---------------------------------------------------------------------
@@ -585,10 +850,18 @@ func _flush_params() -> void:
 func _process(_delta: float) -> void:
 	if not _pending.is_empty() and Time.get_ticks_msec() - _last_send_ms > 100:
 		_flush_params()
-	if _flash.text != "" and Time.get_ticks_msec() > _flash_until:
-		_flash.text = ""
-	if _banner.visible and Time.get_ticks_msec() > _banner_until:
-		_banner.visible = false
+	if _flash.text != "" and Time.get_ticks_msec() > _flash_until and not _flash.has_meta("fading"):
+		# The message fades out, then clears.
+		_flash.set_meta("fading", true)
+		var tw := _flash.create_tween()
+		tw.tween_property(_flash, "modulate:a", 0.0, 0.3)
+		tw.tween_callback(func():
+			_flash.text = ""
+			_flash.modulate.a = 1.0
+			_flash.remove_meta("fading"))
+		_flash.set_meta("tween", tw)
+	if UiMotion.is_shown(_banner) and Time.get_ticks_msec() > _banner_until:
+		UiMotion.conceal(_banner, Vector2(0.5, 0.0))
 	if _inspector_dirty and _inspector.visible:
 		_inspector_dirty = false
 		refresh_inspector()
@@ -642,6 +915,9 @@ func _on_snapshot(state: Dictionary) -> void:
 	_was_limited = limited
 	_history.show_history(main.sim.get_history())
 	_update_life(state)
+	_update_fate(state)
+	_sync_era(state)
+	_refresh_moon()
 	if state.get("annual_climate", false) != _legend_annual:
 		on_overlay_changed(_legend_overlay)
 	if main.selected_cell >= 0:
@@ -784,15 +1060,37 @@ func _lat_lon_text(lat: float, lon: float) -> String:
 func on_first_life(life: Dictionary) -> void:
 	_banner_title.text = "First life"
 	_banner_text.text = "%s\nThe game is paused. Click to close." % _first_life_text(life)
-	_banner.visible = true
+	UiMotion.reveal(_banner, Vector2(0.5, 0.0))
 	_banner_until = Time.get_ticks_msec() + 12000
 
 
 func _sync_slider(key: String, value: float, text: String) -> void:
 	if _dragging.get(key, false) or _pending.size() > 0:
 		return
-	(_sliders[key] as HSlider).set_value_no_signal(value)
-	(_value_labels[key] as Label).text = text
+	var s := _sliders[key] as HSlider
+	var label := _value_labels[key] as Label
+	var old: Tween = _slider_tweens.get(key)
+	var target := clampf(value, s.min_value, s.max_value)
+	if old and old.is_valid():
+		if is_equal_approx(_slider_targets.get(key, NAN), target):
+			return
+		old.kill()
+	var span := s.max_value - s.min_value
+	if UiMotion.reduced() or span <= 0.0 or absf(target - s.value) < span * 0.01 or not s.is_visible_in_tree():
+		s.set_value_no_signal(value)
+		label.text = text
+		return
+	_slider_targets[key] = target
+	# The number travels with the knob: the formatter shows the value
+	# passing by, and the simulation's own text lands with the knob.
+	var fmt: Callable = _slider_formats.get(key, Callable())
+	var tw := s.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float):
+		s.set_value_no_signal(v)
+		if fmt.is_valid():
+			label.text = fmt.call(v), s.value, target, 0.22)
+	tw.tween_callback(func(): label.text = text)
+	_slider_tweens[key] = tw
 
 
 func _clock_text(state: Dictionary) -> String:
@@ -801,14 +1099,17 @@ func _clock_text(state: Dictionary) -> String:
 	var t: float = state["time_years"]
 	if state.get("annual_climate", false):
 		# Geological speeds: the age of the planet, and whole-year climate.
-		return "%s   annual mean" % Game.format_age(t)
+		return "%s   annual mean   ·   day and seasons shown slowed" % Game.format_age(t)
 	var year := int(floor(t / year_years)) + 1
 	var day := int(fmod(t, year_years) / year_years * o["year_days"]) + 1
 	var ls: float = o["solar_longitude_deg"]
 	var season: String = SEASONS[clampi(int(ls / 90.0), 0, 3)]
 	if state["params"]["axial_tilt_deg"] < 0.5:
 		season = "no tilt"
-	return "Year %d   day %d of %.0f   %s" % [year, day, o["year_days"], season]
+	var text := "Year %d   day %d of %.0f   %s" % [year, day, o["year_days"], season]
+	if main.illustrative_sky:
+		text += "   ·   day shown slowed"
+	return text
 
 
 func _readout_text(state: Dictionary) -> String:
@@ -961,8 +1262,31 @@ func on_brush_changed() -> void:
 
 # --- Inspector ------------------------------------------------------------------------------
 
+# The inspector sits left of the mini-map column when the column shows.
+# It glides there when the column comes or goes (cubic ease-out, 260 ms).
+func _place_inspector(animate := false) -> void:
+	var right := -12.0 - (minimaps.shown_width() if minimaps else 0.0)
+	var targets := [[_inspector, right, right - PANEL_WIDTH], [_flash, right - 8.0, right - 8.0 - 560.0]]
+	if _place_tween and _place_tween.is_valid():
+		_place_tween.kill()
+	if not animate or UiMotion.reduced():
+		for t in targets:
+			t[0].offset_right = t[1]
+			t[0].offset_left = t[2]
+		return
+	_place_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	for t in targets:
+		_place_tween.tween_property(t[0], "offset_right", t[1], 0.26)
+		_place_tween.tween_property(t[0], "offset_left", t[2], 0.26)
+
+
+func toggle_minimaps() -> void:
+	minimaps.toggle()
+	flash("Maps shown" if minimaps.shown else "Maps hidden (Tab shows them)")
+
+
 func show_inspector(visible_now: bool) -> void:
-	_inspector.visible = visible_now
+	UiMotion.show_if(_inspector, visible_now, Vector2(1.0, 0.5))
 	main.sim.set_watched_cell(main.selected_cell if visible_now else -1)
 
 
@@ -1057,12 +1381,24 @@ func _parts(parts: Array, fmt: String, total: float, total_fmt: String) -> void:
 # --- Misc -------------------------------------------------------------------------------------
 
 func flash(text: String) -> void:
+	if _flash.has_meta("tween"):
+		var old: Tween = _flash.get_meta("tween")
+		if old and old.is_valid():
+			old.kill()
+		_flash.remove_meta("tween")
+	_flash.remove_meta("fading")
+	var appearing := _flash.text == "" or _flash.modulate.a < 1.0
 	_flash.text = text
 	_flash_until = Time.get_ticks_msec() + 4000
+	if appearing:
+		_flash.modulate.a = 0.0
+		var tw := _flash.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_flash, "modulate:a", 1.0, 0.18)
+		_flash.set_meta("tween", tw)
 
 
 func toggle_help() -> void:
-	_help.visible = not _help.visible
+	UiMotion.show_if(_help, not UiMotion.is_shown(_help))
 
 
 func toggle_day_night() -> void:

@@ -202,7 +202,7 @@ Climate::Climate(std::shared_ptr<const HexGrid> fine, int climate_level, Climate
     : tuning_(tuning), mapping_(fine, HexGrid::get(std::min(climate_level, fine->level()))) {
     const int n = coarse().cell_count();
     auto zeros = [n](std::vector<float> &v, float value = 0.0f) { v.assign(n, value); };
-    for (auto *v : {&land_frac_, &surface_height_m_, &grad_e_, &grad_n_, &maritime_, &current_wm2_, &insol_,
+    for (auto *v : {&land_frac_, &surface_height_m_, &grad_e_, &grad_n_, &maritime_, &current_wm2_, &current_u_, &current_v_, &insol_,
                     &wind_u_, &wind_v_, &rising_, &upslope_, &ice_ocean_, &snow_land_, &precip_, &rain_base_,
                     &rain_rising_, &rain_uplift_, &rain_cold_, &annual_precip_, &albedo_o_, &albedo_l_,
                     &swing_ocean_, &swing_land_})
@@ -342,6 +342,45 @@ void Climate::update_terrain(const std::vector<float> &elev, const PlanetParams 
         const double west_edge = subtropical - 0.6 * subpolar;  // land to the west: warm, then cold
         const double east_edge = -subtropical + 0.8 * subpolar; // land to the east: cold, then warm drift
         current_wm2_[c] = static_cast<float>(tuning_.current_wm2 * rotation_strength * (p_w * west_edge + p_e * east_edge));
+    }
+
+    // Surface currents, for the view: the year's mean wind drags the sea at
+    // a few percent of its speed, turned by the spin (Ekman: to the right in
+    // the north, to the left in the south), and the boundary currents above
+    // run poleward where they carry warm water and equatorward where cold.
+    // Flow into a coast turns along it. None on a locked planet, as above.
+    constexpr double kDriftShare = 0.025;    // of the wind speed (real: about 3%)
+    constexpr double kEkmanTurn = 0.52;      // radians (real surface value: 45 degrees)
+    constexpr double kBoundaryMs = 0.9;      // a full-strength boundary current (the Gulf Stream: 1 to 2 m/s)
+    for (int c = 0; c < n; ++c) {
+        current_u_[c] = current_v_[c] = 0.0f;
+        if (locked_ || !tuning_.ocean_currents || land_frac_[c] > 0.7f) continue;
+        const double lat = cg.latitude(c);
+        const double hemi = lat >= 0.0 ? 1.0 : -1.0;
+        double u = 0.0, v = 0.0, r = 0.0;
+        annual.at(lat, cg.center(c), u, v, r);
+        const double ca = std::cos(kEkmanTurn), sa = std::sin(kEkmanTurn) * hemi;
+        double cu = kDriftShare * rotation_strength * (u * ca + v * sa);
+        double cv = kDriftShare * rotation_strength * (-u * sa + v * ca);
+        if (tuning_.current_wm2 > 0.0) cv += hemi * kBoundaryMs * current_wm2_[c] / tuning_.current_wm2;
+        double nx = 0.0, ny = 0.0;  // toward the land around this cell
+        for (int e = cg.neighbor_begin(c); e < cg.neighbor_end(c); ++e) {
+            const double dl = land_frac_[cg.neighbor(e)] - land_frac_[c];
+            nx += dl * cg.neighbor_dir_east(e);
+            ny += dl * cg.neighbor_dir_north(e);
+        }
+        const double nl = std::hypot(nx, ny);
+        if (nl > 1e-3) {
+            nx /= nl;
+            ny /= nl;
+            const double into = cu * nx + cv * ny;
+            if (into > 0.0) {
+                cu -= into * nx;
+                cv -= into * ny;
+            }
+        }
+        current_u_[c] = static_cast<float>(cu);
+        current_v_[c] = static_cast<float>(cv);
     }
 }
 
@@ -1110,12 +1149,29 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
     out.wind_east.resize(nf);
     out.wind_north.resize(nf);
     out.biome.resize(nf);
+    out.cloud.resize(nf);
+    out.current_east.resize(nf);
+    out.current_north.resize(nf);
+    out.ice_season.resize(nf);
     const double lapse = tuning_.lapse_rate_k_per_km * 1e-3;
+    // Cloud cover per coarse cell: raining air is cloudy, rising air builds
+    // cloud and sinking air clears it, and humid air holds a haze of cloud.
+    const int nc = coarse().cell_count();
+    std::vector<float> cloud(nc);
+    for (int c = 0; c < nc; ++c) {
+        const double lf = land_frac_[c];
+        const double t_air = lf * t_land_[c] + (1.0 - lf) * t_ocean_[c];
+        const double humid = std::clamp(moisture_[c] / saturation_mm(t_air), 0.0, 1.0);
+        const double rain = std::clamp(precip_[c] / 6.0, 0.0, 1.0);
+        cloud[c] = static_cast<float>(
+            std::clamp(0.1 + 0.5 * std::sqrt(rain) + 0.2 * rising_[c] + 0.25 * humid * humid, 0.0, 1.0));
+    }
     parallel_for(nf, threads, [&](int b, int e) {
         for (int f = b; f < e; ++f) {
             const double h = elev[f] - ocean_level;
             const bool land = h > 0.0;
-            double t = 0, ta = 0, p = 0, pa = 0, ice = 0, u = 0, v = 0, up_c = 0, sw = 0;
+            double t = 0, ta = 0, p = 0, pa = 0, ice = 0, u = 0, v = 0, up_c = 0, sw = 0, sw_o = 0;
+            double cl = 0, cu = 0, cv = 0;
             for (int k = 0; k < 3; ++k) {
                 const int c = mapping_.interp_cell(f, k);
                 const double w = mapping_.interp_weight(f, k);
@@ -1128,8 +1184,13 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                 v += w * wind_v_[c];
                 up_c += w * upslope_[c];
                 sw += w * swing_land_[c];
+                sw_o += w * swing_ocean_[c];
+                cl += w * cloud[c];
+                cu += w * current_u_[c];
+                cv += w * current_v_[c];
             }
             double oro = 1.0;
+            double season = 0.0;
             if (land) {
                 t -= lapse * h;
                 ta -= lapse * h;
@@ -1137,8 +1198,23 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                 oro = std::clamp(1.0 + 6.0 * (up_f - up_c), 0.35, 2.5);
                 const double wet = std::clamp(0.25 + pa / 1.2, 0.0, 1.0);
                 ice = seasonal_mean_ramp(0.5, 6.0, t, sw) * wet;
-                if (ta < -10.0) ice = 1.0;
+                if (ta < -10.0) {
+                    ice = 1.0;
+                } else if (annual_) {
+                    const double winter = std::clamp((0.5 - (t - std::fabs(sw))) / 6.0, 0.0, 1.0) * wet;
+                    const double summer = std::clamp((0.5 - (t + std::fabs(sw))) / 6.0, 0.0, 1.0) * wet;
+                    season = 0.5 * (winter - summer);
+                }
+                cu = cv = 0.0;
+            } else if (annual_) {
+                const double winter = std::clamp((-1.0 - (t - std::fabs(sw_o))) / 8.0, 0.0, 1.0);
+                const double summer = std::clamp((-1.0 - (t + std::fabs(sw_o))) / 8.0, 0.0, 1.0);
+                season = 0.5 * (winter - summer);
             }
+            out.cloud[f] = static_cast<float>(cl);
+            out.current_east[f] = static_cast<float>(cu);
+            out.current_north[f] = static_cast<float>(cv);
+            out.ice_season[f] = static_cast<float>(season);
             p *= oro * kDaysPerYear;
             pa *= oro * kDaysPerYear;
             out.temperature_c[f] = static_cast<float>(t);

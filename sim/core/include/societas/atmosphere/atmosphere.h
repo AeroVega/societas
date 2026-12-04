@@ -49,6 +49,9 @@ struct AtmosphereInputs {
     double mean_temperature_c = 15.0;   // global annual mean of the previous climate step
     double volcanism = 1.0;             // geology stand-in, 1 = Earth-like
     double biology = 0.0;               // no life in milestone 1
+    // Silicate weathering needs liquid water: 1 with open seas, falling to 0
+    // as the planet freezes over or boils dry (sprint 3).
+    double weathering = 1.0;
 };
 
 // Advances sources and sinks. Rates are geological (bar per million years),

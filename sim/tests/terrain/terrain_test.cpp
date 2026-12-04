@@ -167,3 +167,39 @@ TEST_CASE("heightmap sampling maps rows to latitude and wraps longitude") {
     CHECK(m.sample_m(-kPi / 2, 0.0) == doctest::Approx(kTemplateMaxM));
     CHECK(m.sample_m(0.3, kPi) == doctest::Approx(m.sample_m(0.3, -kPi)));
 }
+
+TEST_CASE("the drag brush carries a continent along the drag") {
+    const auto g = HexGrid::get(6);
+    const double r = 6371.0;
+    std::vector<float> e(g->cell_count(), -3000.0f);
+    const Vec3 a = normalize(Vec3{1.0, 0.0, 0.0});
+    const Vec3 b = normalize(Vec3{std::cos(0.25), std::sin(0.25), 0.0});  // about 1,600 km east
+    // A round continent of 900 km radius at a.
+    for (int c = 0; c < g->cell_count(); ++c)
+        if (angle_between(a, g->center(c)) * r < 900.0) e[c] = 500.0f;
+    // Drag it to b in small steps, as the pointer would.
+    const int steps = 16;
+    Vec3 prev = a;
+    for (int i = 1; i <= steps; ++i) {
+        const double t = 0.25 * i / steps;
+        const Vec3 to{std::cos(t), std::sin(t), 0.0};
+        BrushStroke s;
+        s.kind = BrushKind::Drag;
+        s.from = prev;
+        s.center = to;
+        s.radius_km = 1600.0;
+        apply_brush(*g, r, e, s);
+        prev = to;
+    }
+    CHECK(e[g->cell_at(b)] > 300.0f);   // land has arrived
+    CHECK(e[g->cell_at(a)] < -2000.0f); // and the sea has closed in behind
+    // A drag of nothing changes nothing.
+    std::vector<float> before = e;
+    BrushStroke still;
+    still.kind = BrushKind::Drag;
+    still.from = b;
+    still.center = b;
+    still.radius_km = 800.0;
+    CHECK(apply_brush(*g, r, e, still).changed() == 0);
+    CHECK(e == before);
+}

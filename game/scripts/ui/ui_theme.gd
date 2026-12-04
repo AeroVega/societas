@@ -69,6 +69,10 @@ static func build() -> Theme:
 	t.set_stylebox("focus", "LineEdit", _box(Color(0, 0, 0, 0.35), Color(ACCENT, 0.6), 4, 6))
 	t.set_color("font_color", "LineEdit", TEXT)
 	t.set_stylebox("panel", "PopupMenu", _box(PANEL_SOLID, LINE, 4, 6))
+	# The row under the pointer in a dropdown list, in the accent like a selection.
+	t.set_stylebox("hover", "PopupMenu", _box(Color(ACCENT, 0.16), Color(ACCENT, 0.45), 3, 4))
+	t.set_color("font_color", "PopupMenu", TEXT)
+	t.set_color("font_hover_color", "PopupMenu", Color.WHITE)
 	t.set_stylebox("panel", "TooltipPanel", _box(PANEL_SOLID, LINE, 4, 6))
 	t.set_stylebox("panel", "ItemList", _box(Color(0, 0, 0, 0.3), LINE, 4, 4))
 	t.set_stylebox("selected", "ItemList", _box(Color(ACCENT, 0.16), Color(ACCENT, 0.5), 3, 4))

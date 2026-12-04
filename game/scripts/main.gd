@@ -20,8 +20,21 @@ var _saves_seen := 0
 var _dev_sent = null  # the developer-mode value last sent to the core, until a snapshot shows it
 
 var brush_kind := -1  # -1 none, 0 raise, 1 lower, 2 smooth
+var act_kind := 0     # 0 none, 1 icy comet, 2 volcanic age: armed, waiting for a click on the globe
+const ACT_RADIUS_KM := {1: 140.0, 2: 700.0, 3: 1200.0}
+var moon_mass := 0.0123      # the moon the player is designing (planet masses)
+var moon_distance := 60.0    # and its distance (planet radii)
+var moon_view: Node3D
+var _moon_known := -1        # -1 until a planet's first snapshot; then 0 or 1
+var _moon_strike := Vector3.RIGHT
+const FATE_LOST := 4
+var _fate_seen := -1  # the fate stage last seen for this planet; -1 until its first snapshot
+var _safe_ms := -100000  # when the last safe point was saved before a big change
+var _safe_ours := false  # the safe point on disk was saved from this planet (not one played before)
 var brush_radius_km := 400.0
-var brush_strength := {0: 250.0, 1: 250.0, 2: 0.5}
+var brush_strength := {0: 250.0, 1: 250.0, 2: 0.5, 3: 0.0}
+var _drag_last := Vector3.ZERO  # the drag brush's last place on the globe
+const DRAG_MAX_KM := 2500.0     # the drag brush's largest reach: each stroke resamples every cell under it
 var selected_cell := -1
 
 var _version := -1
@@ -33,6 +46,16 @@ var _last_brush_ms := 0
 var _sun_base := Vector3.RIGHT
 var _sun_time := 0.0
 var _sun_rate := 0.0  # radians per simulated year, about the spin axis
+var _sun_lon := 0.0        # the sun's longitude in the planet's frame, as shown
+var _sun_decl := 0.0       # and its declination
+var _season_phase := 0.0   # the illustrative year: 0 is the depth of the northern winter
+var _sky_set := false       # the sky has been placed once for this planet
+var _season_cos := 0.0      # the illustrative season shown (0 when the real seasons show)
+var flow_time := 0.0       # seconds the view has run while time ran: clouds and currents move with it
+var sun_direction := Vector3.RIGHT  # as shown
+var illustrative_sky := false  # the day shown is illustrative: the real one turns too fast to follow
+const DISPLAY_DAY_S := 20.0
+const DISPLAY_YEAR_S := 60.0
 var _automation: Node = null
 var _life_known := -1          # -1 until the first snapshot of a planet; then 0 or 1
 var _life_gate_version := -1   # snapshots up to this version show the planet before a new or load
@@ -54,6 +77,9 @@ func _ready() -> void:
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	add_child(rig)
+	moon_view = load("res://scripts/moon_view.gd").new()
+	moon_view.name = "MoonView"
+	add_child(moon_view)
 	templates = Game.templates
 
 	sim = ClassDB.instantiate("SimCore")
@@ -139,6 +165,7 @@ func _add_starfield() -> void:
 # --- Commands to the simulation ------------------------------------------------
 
 func new_planet(config: Dictionary) -> void:
+	_safe_ours = false
 	sim.new_planet(Game.with_template_bytes(config))
 	slot_name = ""
 	selected_cell = -1
@@ -149,6 +176,10 @@ func new_planet(config: Dictionary) -> void:
 # A new or loaded planet: whatever life it has was not just born. Snapshots
 # up to the current version still show the old planet.
 func _forget_life() -> void:
+	_safe_ms = -100000
+	_moon_known = -1
+	_fate_seen = -1
+	_sky_set = false
 	_life_known = -1
 	_life_gate_version = sim.latest_version()
 	running_to_life = false
@@ -158,6 +189,7 @@ func _forget_life() -> void:
 
 func set_params(params: Dictionary) -> void:
 	last_edit_ms = Time.get_ticks_msec()
+	_guard_safe_point()
 	sim.set_params(params)
 
 
@@ -209,6 +241,108 @@ func _sync_life() -> void:
 		ui.on_first_life(life)
 
 
+# The planet's fate: the first warning sign of a runaway saves a last safe
+# point, so there is always somewhere to go back to; the alarm and the point
+# of no return pause the game and say so.
+func _sync_fate() -> void:
+	var f: Dictionary = state.get("fate", {})
+	var stage: int = f.get("stage", 0)
+	if _fate_seen < 0:
+		_fate_seen = stage  # a new or loaded planet: what it already shows is no news
+		return
+	if stage > _fate_seen:
+		if _fate_seen == 0 and stage < FATE_LOST:
+			_save_safe_point()
+		if stage >= 3:
+			running_to_life = false
+			set_paused(true)
+		if ui:
+			ui.on_fate_stage(f, stage, _fate_seen == 0)
+	_fate_seen = stage
+
+
+# The moon: shown once the core has one; the impact plays when it forms
+# during play (a loaded planet's moon is simply there).
+func _sync_moon() -> void:
+	var f: Dictionary = state.get("fate", {})
+	var has: bool = f.get("has_moon", false)
+	moon_view.set_moon(has, f.get("moon_mass", 0.0), f.get("moon_distance", 60.0))
+	var was := _moon_known
+	_moon_known = 1 if has else 0
+	if was == 0 and has:
+		var d: Dictionary = sim.design_moon(f["moon_mass"], f["moon_distance"])
+		moon_view.play_impact(_moon_strike, d.get("angle_deg", 45.0), d.get("impactor_mass", 0.1))
+		# From above the orbit and far enough out to watch the ring gather into a moon.
+		rig.focus_on((_moon_strike.rotated(Vector3.UP, 0.6) + Vector3.UP * 1.4).normalized(), 5.8)
+		if ui:
+			ui.flash("A giant impact: a moon forms from the debris, and the planet spins and tilts anew.")
+
+
+func _save_safe_point() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
+	sim.save_to_file(Game.slot_absolute_path(Game.SAFE_SLOT), "Last safe point", Game.now_text(), "")
+	_safe_ours = true
+
+
+# A big change (a setting, an act) can tip a planet from calm to lost within
+# a tick or two, too fast for a warning sign to save anything. So while the
+# planet is calm, the change first saves the safe point (at most every 8 s).
+# The core handles saves before commands, so it holds the planet before it.
+func _guard_safe_point() -> void:
+	if int(state.get("fate", {}).get("stage", 0)) != 0 or not state.get("has_planet", false) or state.get("busy", false):
+		return
+	var now := Time.get_ticks_msec()
+	if now - _safe_ms < 8000:
+		return
+	_safe_ms = now
+	_save_safe_point()
+
+
+func has_safe_point() -> bool:
+	return _safe_ours and FileAccess.file_exists(Game.slot_path(Game.SAFE_SLOT))
+
+
+# Back to the moment the first warning sign appeared, paused, so the player
+# can act before time runs on.
+func revert_to_safe_point() -> void:
+	if not has_safe_point():
+		if ui:
+			ui.flash("No safe point saved yet: one is saved when the first warning sign appears.")
+		return
+	load_slot(Game.SAFE_SLOT)
+	set_paused(true)
+	if ui:
+		ui.flash("Back at the last safe point, paused. Change course before time runs on.")
+
+
+func set_act(kind: int) -> void:
+	_end_stroke()
+	act_kind = kind
+	if kind > 0 and brush_kind >= 0:
+		brush_kind = -1
+		if ui:
+			ui.on_brush_changed()
+	if ui:
+		ui.on_act_changed()
+
+
+func _do_act(screen_pos: Vector2) -> void:
+	var dir := rig.pick(screen_pos)
+	if dir == Vector3.ZERO:
+		return
+	_guard_safe_point()
+	if act_kind == 3:
+		_moon_strike = dir
+		sim.moon_impact(dir, moon_mass, moon_distance)
+	else:
+		sim.act(act_kind, dir)
+		if ui:
+			ui.flash("An icy comet strikes: the seas rise." if act_kind == 1
+				else "A volcanic age begins: lava and carbon dioxide for 3 million years.")
+	last_edit_ms = Time.get_ticks_msec()
+	set_act(0)
+
+
 func set_overlay(index: int) -> void:
 	globe.set_overlay(index)
 	if ui:
@@ -232,6 +366,7 @@ func load_slot(slot: String) -> void:
 			ui.flash("No save named %s" % slot)
 		return
 	var bytes := FileAccess.get_file_as_bytes(path)
+	_safe_ours = slot == Game.SAFE_SLOT  # going back to the safe point keeps it; any other planet doesn't
 	sim.load_bytes(bytes)
 	var info: Dictionary = SimCore.read_save_info(bytes.slice(0, 8192))
 	slot_name = String(info.get("name", slot)) if not slot.begins_with(Game.AUTOSAVE_SLOT) else ""
@@ -302,11 +437,14 @@ func _process(_delta: float) -> void:
 			var rebuilt := globe.sync_grid(sim, state)
 			globe.update_data(sim, state)
 			_update_sun_from_state()
+			globe.set_steam(smoothstep(0.35, 1.0, float(state.get("fate", {}).get("hot", 0.0))))
 			if rebuilt:
 				selected_cell = -1
 				globe.set_selected(-1)
 			if not state.get("busy", false) and _version > _life_gate_version:
 				_sync_life()
+				_sync_fate()
+				_sync_moon()
 		_sync_developer_mode()
 		var saves: int = state.get("saves_done", 0)
 		if saves != _saves_seen:
@@ -343,24 +481,57 @@ func speed_years_per_second() -> float:
 func _update_sun() -> void:
 	if not state.get("has_planet", false):
 		return
+	var delta := get_process_delta_time()
+	var paused: bool = state.get("paused", false)
+	var params: Dictionary = state.get("params", {})
+	var locked: bool = params.get("tidally_locked", false)
+	if not paused:
+		flow_time += delta
 	var elapsed := Time.get_ticks_usec() / 1e6 - _sun_time
-	var angle := _sun_rate * speed_years_per_second() * minf(elapsed, 0.5)
-	var sun := _sun_base.rotated(Vector3.UP, angle)
-	# Fade the terminator out when the day spins too fast to follow.
+	var real := _sun_base.rotated(Vector3.UP, _sun_rate * speed_years_per_second() * minf(elapsed, 0.5))
+	# The real day, while the eye can follow it; past that, an illustrative
+	# day and year (a logged distortion): the day-night line sweeps at one
+	# turn per DISPLAY_DAY_S and the sun's height follows a year of
+	# DISPLAY_YEAR_S, in step with the seasons the globe sweeps.
 	var turns_per_second := absf(_sun_rate) / TAU * speed_years_per_second()
-	var day_night := 1.0 - smoothstep(0.3, 1.5, turns_per_second)
-	if state.get("paused", false) or state.get("params", {}).get("tidally_locked", false):
-		day_night = 1.0
+	var year_s: float = state.get("orbit", {}).get("year_days", 365.25) / 365.25 / maxf(speed_years_per_second(), 1e-9)
+	illustrative_sky = not paused and not locked and turns_per_second > 0.75
+	var illustrative_year: bool = not paused and not locked and (state.get("annual_climate", false) or year_s < 20.0)
+	# Paused, the sky holds still where it was.
+	if illustrative_sky:
+		_sun_lon += signf(_sun_rate) * TAU / DISPLAY_DAY_S * delta
+	elif not paused or not _sky_set:
+		_sun_lon = atan2(-real.z, real.x)
+	if paused and _sky_set:
+		pass
+	elif illustrative_year:
+		_season_phase = fmod(_season_phase + TAU / DISPLAY_YEAR_S * delta, TAU)
+		var tilt := deg_to_rad(params.get("axial_tilt_deg", 0.0))
+		_sun_decl = lerpf(_sun_decl, -minf(tilt, PI / 2.0) * cos(_season_phase), minf(1.0, delta * 3.0))
+		_season_cos = cos(_season_phase)
+	else:
+		_sun_decl = asin(clampf(real.y, -1.0, 1.0))
+		_season_cos = 0.0
+	_sky_set = true
+	var sun := Vector3(cos(_sun_decl) * cos(_sun_lon), sin(_sun_decl), -cos(_sun_decl) * sin(_sun_lon))
+	var day_night := 1.0
 	if ui and not ui.day_night_enabled:
 		day_night = 0.0
+	sun_direction = sun
 	globe.set_sun(sun, day_night)
+	moon_view.sun_dir = sun
+	moon_view.advance(delta, not paused, Game.settings.reduce_motion)
+	# Seasons on the globe: the annual climate's ice range swept by the
+	# illustrative year (in the seasonal mode the range is zero).
+	globe.set_motion(flow_time, _season_cos, Game.settings.reduce_motion)
 	# Map light for relief shading follows the camera (upper left of the view).
 	var cam_basis := rig.global_transform.basis
 	globe.set_map_light((cam_basis.z * 0.8 + cam_basis.y * 0.6 - cam_basis.x * 0.4).normalized())
 
 
 func _update_cursor() -> void:
-	if brush_kind < 0 or not state.get("has_planet", false):
+	var ring_km := (minf(brush_radius_km, DRAG_MAX_KM) if brush_kind == 3 else brush_radius_km) if brush_kind >= 0 else float(ACT_RADIUS_KM.get(act_kind, 0.0))
+	if ring_km <= 0.0 or not state.get("has_planet", false):
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		return
 	var dir := rig.pick(get_viewport().get_mouse_position())
@@ -369,7 +540,7 @@ func _update_cursor() -> void:
 		return
 	var radius_km: float = state.get("params", {}).get("radius_km", 6371.0)
 	var width := 0.0025 * clampf(rig.distance - 1.0, 0.3, 3.0)
-	globe.set_cursor(dir, brush_radius_km / radius_km, width)
+	globe.set_cursor(dir, ring_km / radius_km, width)
 	# The ring turns amber while a stroke presses against gravity's limit.
 	globe.set_cursor_limited(_left_down and state.get("stroke_limited", false))
 
@@ -379,7 +550,7 @@ func _update_cursor() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if sim == null:
 		return
-	if pause_menu and pause_menu.visible:
+	if pause_menu and pause_menu.is_open:
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 			pause_menu.back()
 		return
@@ -391,6 +562,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			rig.zoom(-1.0)
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			_left_down = mb.pressed
+			if mb.pressed and act_kind > 0:
+				_do_act(mb.position)
+				_drag_moved = 1e9  # the release doesn't also select a cell
+				return
 			if mb.pressed:
 				_drag_moved = 0.0
 				if brush_kind >= 0:
@@ -462,9 +637,13 @@ func _handle_key(key: InputEventKey) -> void:
 			set_brush(1 if brush_kind != 1 else -1)
 		KEY_M:
 			set_brush(2 if brush_kind != 2 else -1)
+		KEY_D:
+			set_brush(3 if brush_kind != 3 else -1)
 		KEY_ESCAPE:
 			# Esc closes the brush and the inspector first, then opens the menu.
-			if brush_kind >= 0 or selected_cell >= 0:
+			if act_kind > 0:
+				set_act(0)
+			elif brush_kind >= 0 or selected_cell >= 0:
 				set_brush(-1)
 				selected_cell = -1
 				globe.set_selected(-1)
@@ -488,31 +667,60 @@ func _handle_key(key: InputEventKey) -> void:
 		KEY_N:
 			if ui:
 				ui.toggle_day_night()
+		KEY_TAB:
+			if ui:
+				ui.toggle_minimaps()
+		KEY_C:
+			set_act(1 if act_kind != 1 else 0)
+		KEY_V:
+			set_act(2 if act_kind != 2 else 0)
+		KEY_O:
+			if not state.get("fate", {}).get("has_moon", false) and not state.get("life", {}).get("present", false):
+				set_act(3 if act_kind != 3 else 0)
 
 
 func set_brush(kind: int) -> void:
 	_end_stroke()
 	brush_kind = kind
+	if kind >= 0 and act_kind > 0:
+		act_kind = 0
+		if ui:
+			ui.on_act_changed()
 	if ui:
 		ui.on_brush_changed()
 
 
+# Tools sized for the era (design notes, sprint 3): at geological speeds a
+# brush reaches twice as far and moves three times as much rock per stroke.
+func era_scale() -> float:
+	return 3.0 if state.get("speed_index", 0) >= 6 else 1.0
+
+
 func set_brush_radius(km: float) -> void:
-	brush_radius_km = clampf(km, 50.0, 3000.0)
+	brush_radius_km = clampf(km, 50.0, 6000.0 if era_scale() > 1.0 else 3000.0)
 	if ui:
 		ui.on_brush_changed()
 
 
 func _apply_brush(screen_pos: Vector2, first: bool) -> void:
-	# Strokes go out at most 20 times a second while dragging.
 	var now := Time.get_ticks_msec()
-	if not first and now - _last_brush_ms < 50:
+	# Strokes at most 20 a second; the drag brush, which resamples every cell
+	# under it, at most 10.
+	if not first and now - _last_brush_ms < (100 if brush_kind == 3 else 50):
 		return
 	var dir := rig.pick(screen_pos)
 	if dir == Vector3.ZERO:
 		return
 	_last_brush_ms = now
-	sim.brush(brush_kind, dir, brush_radius_km, brush_strength[brush_kind])
+	if brush_kind == 3:
+		# Drag: the land moves from where the pointer was to where it is.
+		if not first and _drag_last != Vector3.ZERO and _drag_last.distance_to(dir) > 1e-5:
+			sim.brush_drag(_drag_last, dir, minf(brush_radius_km, DRAG_MAX_KM))
+		_drag_last = dir
+		last_edit_ms = now
+		return
+	var strength: float = brush_strength[brush_kind] * (era_scale() if brush_kind < 2 else 1.0)
+	sim.brush(brush_kind, dir, brush_radius_km, strength)
 	last_edit_ms = now
 
 

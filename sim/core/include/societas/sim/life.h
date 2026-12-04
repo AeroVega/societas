@@ -61,6 +61,8 @@ struct LifeOdds {
     std::array<double, kLifeFactorCount> factor{};  // each 0 to 1
     double sea_temperature_c = 0.0;  // annual mean of the liquid sea surface
     double shore_km = 0.0;           // low coast, weighted by how open, wet and mild its water is
+    double best_cradle = 0.0;        // the best single cradle region's score, 0 to 1
+    double tide = 0.0;               // the moon's tide, relative to Earth's Moon (0: no moon)
     double climate_swing_c = 0.0;    // range of the global mean over the steadiness window
     double pace = 0.0;               // relative to an Earth-like planet (1)
     double progress_per_myr = 0.0;   // prebiotic chemistry gained per million years
@@ -82,13 +84,22 @@ struct LifeTuning {
     // coast, up to this share (an archipelago's tangle of shores), times how
     // open, wet and mild its water is: the overlay, and where life starts.
     double full_shore_share = 0.8;
-    double earth_shore_score = 0.43;    // Earth-like seeds 1 to 5 on the play grid average this: the pace's reference
+    // Local wins count (sprint 3): life needs only one good cradle, so the
+    // best single region is a chance of its own, worth this weight times its
+    // score squared, alongside the total coast's chance.
+    double best_bay_weight = 0.3;
+    // A moon's tides leave tidal pools: the shores factor grows by this much
+    // per Earth's-Moon tide, up to two of them.
+    double tide_gain = 0.2;
+    double earth_shore_score = 0.60;    // Earth-like seeds 1 to 5 on the play grid average this: the pace's reference (0.43 before the best bay counted)
     double earth_myr = 100.0;           // million years to first life at an Earth-like pace (a distortion)
     double steady_window_years = 5e6;   // how far back the steadiness looks
 };
 
+// `tide` is the moon's tide relative to Earth's Moon (0: no moon): big
+// tides leave tidal pools along the coast, a strong candidate cradle.
 LifeOdds assess_life(const Climate &climate, const ShoreMap &shores, double radius_km, const History &history,
-                     double time_years, const LifeTuning &tuning = {});
+                     double time_years, double tide = 0.0, const LifeTuning &tuning = {});
 
 // Each climate cell's score as a cradle (0 to 1).
 std::vector<float> cradle_scores(const Climate &climate, const ShoreMap &shores, const LifeTuning &tuning = {});

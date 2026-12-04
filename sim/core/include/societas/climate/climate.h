@@ -151,6 +151,15 @@ struct FineClimate {
     std::vector<float> ice;
     std::vector<float> wind_east, wind_north;
     std::vector<uint8_t> biome;
+    // For the view (art direction: every visual comes from the simulation).
+    // Cloud cover 0 to 1, from the rain, rising air and humidity.
+    std::vector<float> cloud;
+    // Surface ocean current (m/s, east and north); zero on land.
+    std::vector<float> current_east, current_north;
+    // Half the gap between the year's most and least ice or snow cover, so
+    // the view can sweep the seasons: cover = ice +- range. Zero in the
+    // seasonal mode, where `ice` already moves with the seasons.
+    std::vector<float> ice_season;
 };
 
 class Climate {
@@ -195,6 +204,7 @@ public:
     const std::vector<float> &ocean_temperature() const { return t_ocean_; }
     const std::vector<float> &land_temperature() const { return t_land_; }
     const std::vector<float> &annual_ocean_temperature() const { return annual_t_ocean_; }
+    const std::vector<float> &annual_land_temperature() const { return annual_t_land_; }
     const std::vector<float> &precipitation() const { return precip_; }  // mm/day
     const std::vector<float> &annual_precipitation() const { return annual_precip_; }  // mm/day, annual mean
     const std::vector<float> &land_share() const { return land_frac_; }
@@ -202,6 +212,11 @@ public:
     const std::vector<float> &snow() const { return snow_land_; }
     const std::vector<float> &wind_east() const { return wind_u_; }
     const std::vector<float> &wind_north() const { return wind_v_; }
+    // Surface ocean currents per coarse cell (m/s): the wind's drift turned by
+    // the spin, plus the boundary currents, poleward where they run warm.
+    const std::vector<float> &current_east() const { return current_u_; }
+    const std::vector<float> &current_north() const { return current_v_; }
+    const std::vector<float> &current_heat() const { return current_wm2_; }
     const std::vector<float> &albedo_ocean() const { return albedo_o_; }
     const std::vector<float> &albedo_land() const { return albedo_l_; }
     const std::vector<float> &insolation() const { return insol_; }
@@ -243,6 +258,7 @@ private:
 
     // Terrain-derived (recomputed by update_terrain).
     std::vector<float> land_frac_, surface_height_m_, grad_e_, grad_n_, maritime_, current_wm2_;
+    std::vector<float> current_u_, current_v_;
     std::vector<float> fine_grad_e_, fine_grad_n_;
     bool locked_ = false;
 

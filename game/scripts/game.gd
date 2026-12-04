@@ -6,6 +6,7 @@ extends Node
 const SAVE_EXT := ".societas"
 const AUTOSAVE_SLOT := "autosave"
 const AUTOSAVE_PREVIOUS_SLOT := "autosave_previous"
+const SAFE_SLOT := "last_safe_point"  # written when the first warning sign of a runaway appears
 const QUICKSAVE_SLOT := "quicksave"
 const TITLE_SCENE := "res://scenes/title.tscn"
 const NEW_GAME_SCENE := "res://scenes/new_game.tscn"
@@ -27,6 +28,9 @@ var settings := {
 	"ui_scale": 1.0,
 	"autosave_minutes": 5,
 	"developer_mode": false,
+	"reduce_motion": false,
+	"minimaps_shown": true,
+	"minimaps": [0, 1, 2, 3, 4, 5, 6],  # the overlays that have a mini map
 }
 # What the main scene should start with: {"new": config} or {"load": path}.
 var _pending: Dictionary = {}
@@ -43,6 +47,7 @@ var ui_panel := ""
 
 func _ready() -> void:
 	theme = UiTheme.build()
+	add_child(UiMotion.new())  # every control answers with motion (scripts/ui/motion.gd)
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--ui-shot="):
@@ -94,6 +99,15 @@ func load_settings() -> void:
 	var minutes := int(cfg.get_value("game", "autosave_minutes", settings.autosave_minutes))
 	settings.autosave_minutes = minutes if minutes in AUTOSAVE_MINUTES else 5
 	settings.developer_mode = bool(cfg.get_value("developer", "developer_mode", settings.developer_mode))
+	settings.reduce_motion = bool(cfg.get_value("interface", "reduce_motion", settings.reduce_motion))
+	settings.minimaps_shown = bool(cfg.get_value("interface", "minimaps_shown", settings.minimaps_shown))
+	var maps = cfg.get_value("interface", "minimaps", settings.minimaps)
+	if maps is Array:
+		var clean: Array = []
+		for m in maps:
+			if (m is int or m is float) and int(m) >= 0 and int(m) < 16 and not clean.has(int(m)):
+				clean.append(int(m))
+		settings.minimaps = clean
 
 
 func save_settings() -> void:
@@ -104,6 +118,9 @@ func save_settings() -> void:
 	cfg.set_value("interface", "ui_scale", settings.ui_scale)
 	cfg.set_value("game", "autosave_minutes", settings.autosave_minutes)
 	cfg.set_value("developer", "developer_mode", settings.developer_mode)
+	cfg.set_value("interface", "reduce_motion", settings.reduce_motion)
+	cfg.set_value("interface", "minimaps_shown", settings.minimaps_shown)
+	cfg.set_value("interface", "minimaps", settings.minimaps)
 	cfg.save(settings_path)
 
 

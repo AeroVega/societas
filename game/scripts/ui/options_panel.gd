@@ -14,6 +14,7 @@ var _scale: HSlider
 var _scale_label: Label
 var _autosave: OptionButton
 var _developer: CheckBox
+var _reduce_motion: CheckBox
 
 
 func _ready() -> void:
@@ -66,6 +67,11 @@ func _ready() -> void:
 	_autosave.item_selected.connect(func(i): Game.set_setting("autosave_minutes", Game.AUTOSAVE_MINUTES[i]))
 	_row(grid, "Autosave", _autosave)
 
+	_reduce_motion = CheckBox.new()
+	_reduce_motion.text = "Fades only: panels and buttons don't move or scale"
+	_reduce_motion.toggled.connect(func(on): Game.set_setting("reduce_motion", on))
+	_row(grid, "Reduce motion", _reduce_motion)
+
 	_developer = CheckBox.new()
 	_developer.text = "Raw hex cells, full engine ranges, debug readouts"
 	_developer.toggled.connect(func(on): Game.set_setting("developer_mode", on))
@@ -96,3 +102,4 @@ func refresh() -> void:
 	_scale_label.text = "%d%%" % int(round(s.ui_scale * 100.0))
 	_autosave.select(maxi(0, Game.AUTOSAVE_MINUTES.find(s.autosave_minutes)))
 	_developer.set_pressed_no_signal(s.developer_mode)
+	_reduce_motion.set_pressed_no_signal(s.get("reduce_motion", false))

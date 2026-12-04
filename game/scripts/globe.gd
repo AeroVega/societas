@@ -22,14 +22,24 @@ var _atmosphere: MeshInstance3D
 var _atmo_material: ShaderMaterial
 var _arrows: MultiMeshInstance3D
 var _arrow_material: ShaderMaterial
+var _clouds: MeshInstance3D
+var _cloud_material: ShaderMaterial
+var _sun: MeshInstance3D
+var _sun_material: ShaderMaterial
 var _tex_a: ImageTexture
 var _tex_b: ImageTexture
 var _tex_c: ImageTexture
+var _tex_d: ImageTexture
+var _img_c: Image             # the latest annual rainfall data, for the ripple
+var _ripple_base: Image
+var _ripple_until := 0
+const RIPPLE_MS := 7000
 var _tex_size := Vector2i.ZERO
 var _grid_generation := -1
 var _cells_generation := -1
 var _sim: RefCounted
 var _life_marker_on := false
+var season_cos := 0.0  # the illustrative season shown, for the mini maps
 
 
 func _ready() -> void:
@@ -38,6 +48,23 @@ func _ready() -> void:
 	_smooth = _surface_instance("Surface", _smooth_material)
 	_cells = _surface_instance("RawCells", _cells_material)
 	_cells.visible = false
+
+	# Clouds share the smooth mesh, on a shell above the surface.
+	_cloud_material = _surface_material("res://assets/shaders/clouds.gdshader")
+	_clouds = _surface_instance("Clouds", _cloud_material)
+
+	# The star, far out along the sun direction.
+	_sun_material = ShaderMaterial.new()
+	_sun_material.shader = load("res://assets/shaders/sun.gdshader")
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1, 1)
+	_sun = MeshInstance3D.new()
+	_sun.name = "Sun"
+	_sun.mesh = quad
+	_sun.material_override = _sun_material
+	_sun.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sun.custom_aabb = AABB(Vector3(-50, -50, -50), Vector3(100, 100, 100))
+	add_child(_sun)
 
 	_atmo_material = ShaderMaterial.new()
 	_atmo_material.shader = load("res://assets/shaders/atmosphere.gdshader")
@@ -99,6 +126,7 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 		return false
 	_grid_generation = generation
 	_smooth.mesh = _array_mesh(sim.get_smooth_mesh_arrays())
+	_clouds.mesh = _smooth.mesh
 	if raw_cells:
 		_build_cells()
 	_build_arrows(sim)
@@ -126,6 +154,7 @@ func set_raw_cells(on: bool) -> void:
 		_build_cells()
 	_cells.visible = on
 	_smooth.visible = not on
+	_sync_clouds()
 
 
 func _build_arrows(sim: RefCounted) -> void:
@@ -169,20 +198,25 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var img_a := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_a())
 	var img_b := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_b())
 	var img_c := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_c())
+	var img_d := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_d())
+	_img_c = img_c
 	if _tex_a == null or _tex_size != Vector2i(w, h):
 		_tex_a = ImageTexture.create_from_image(img_a)
 		_tex_b = ImageTexture.create_from_image(img_b)
 		_tex_c = ImageTexture.create_from_image(img_c)
+		_tex_d = ImageTexture.create_from_image(img_d)
 		_tex_size = Vector2i(w, h)
-		for m in [_smooth_material, _cells_material, _arrow_material]:
+		for m in [_smooth_material, _cells_material, _arrow_material, _cloud_material]:
 			m.set_shader_parameter("data_a", _tex_a)
 			m.set_shader_parameter("data_b", _tex_b)
 			m.set_shader_parameter("data_c", _tex_c)
+			m.set_shader_parameter("data_d", _tex_d)
 			m.set_shader_parameter("tex_width", w)
 	else:
 		_tex_a.update(img_a)
 		_tex_b.update(img_b)
 		_tex_c.update(img_c)
+		_tex_d.update(img_d)
 	var params: Dictionary = state.get("params", {})
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)
@@ -195,15 +229,97 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 func set_overlay(index: int) -> void:
 	overlay = clampi(index, 0, OVERLAYS.size() - 1)
 	_set_surface("overlay", overlay)
-	_set_surface("night_level", 0.16 if overlay == 0 else 0.55)
+	# Linear light: 0.03 shows as about a fifth of the day side once on screen.
+	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
 	_arrows.visible = overlay == 4
+	_sync_clouds()
+
+
+# Clouds belong to True colour; the data overlays and developer mode's raw
+# cells show the ground.
+func _sync_clouds() -> void:
+	if _clouds:
+		_clouds.visible = overlay == 0 and not raw_cells
 
 
 func set_sun(direction: Vector3, day_night: float) -> void:
-	_set_surface("sun_dir", direction.normalized())
+	var d := direction.normalized()
+	_set_surface("sun_dir", d)
 	_set_surface("day_night", day_night)
-	_atmo_material.set_shader_parameter("sun_dir", direction.normalized())
+	_cloud_material.set_shader_parameter("sun_dir", d)
+	_cloud_material.set_shader_parameter("day_night", day_night)
+	_atmo_material.set_shader_parameter("sun_dir", d)
 	_atmo_material.set_shader_parameter("day_night", day_night)
+	_sun_material.set_shader_parameter("sun_dir", d)
+
+
+# The living planet's motion: flow_time (seconds) carries clouds and current
+# streaks, season_cos sweeps ice and snow through the illustrative year, and
+# reduced motion holds the clouds and streaks still.
+func set_motion(flow_time: float, season: float, reduced: bool) -> void:
+	season_cos = season
+	for m in [_smooth_material, _cells_material, _cloud_material]:
+		m.set_shader_parameter("flow_time", flow_time)
+		m.set_shader_parameter("season_cos", season)
+	_set_surface("current_shimmer", 0.0 if reduced else 1.0)
+	_cloud_material.set_shader_parameter("drift", 0.0 if reduced else 1.0)
+	_sun_material.set_shader_parameter("pulse", 0.5 + 0.5 * sin(flow_time * 0.7))
+
+
+# The ripple: remember the rainfall before a change...
+func capture_ripple_base() -> void:
+	if _img_c == null:
+		return
+	_ripple_base = _img_c.duplicate()
+	var tex := ImageTexture.create_from_image(_ripple_base)
+	for m in [_smooth_material, _cells_material]:
+		m.set_shader_parameter("ripple_base", tex)
+
+
+# ...and after it, light up where the rain shifted for a few seconds. Returns
+# whether the rain moved noticeably anywhere (a sample of the cells).
+func show_ripple() -> bool:
+	if _ripple_base == null or _img_c == null or _ripple_base.get_size() != _img_c.get_size():
+		return false
+	_ripple_until = Time.get_ticks_msec() + RIPPLE_MS
+	var size := _img_c.get_size()
+	var moved := 0
+	var samples := 0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 3000:
+		var x := rng.randi_range(0, size.x - 1)
+		var y := rng.randi_range(0, size.y - 1)
+		var a := _ripple_base.get_pixel(x, y).b
+		var b := _img_c.get_pixel(x, y).b
+		if a <= 0.0 and b <= 0.0:
+			continue
+		samples += 1
+		var r := (b + 40.0) / (a + 40.0)
+		if r > 1.25 or r < 0.8:
+			moved += 1
+	return samples > 0 and moved >= 3
+
+
+# The data textures, for views that draw the same data (the mini maps).
+func data_textures() -> Dictionary:
+	if _tex_a == null:
+		return {}
+	return {"a": _tex_a, "b": _tex_b, "c": _tex_c, "d": _tex_d, "width": _tex_size.x}
+
+
+# A small ring at the place the pointer is over on a mini map; ZERO hides it.
+func set_probe(direction: Vector3) -> void:
+	_set_surface("probe_on", 0.0 if direction == Vector3.ZERO else 1.0)
+	if direction != Vector3.ZERO:
+		_set_surface("probe_dir", direction.normalized())
+
+
+# A hot planet's steam (0 to 1): hazy seas, a thick pale sky, more cloud.
+func set_steam(amount: float) -> void:
+	_set_surface("steam", amount)
+	_atmo_material.set_shader_parameter("steam", amount)
+	_cloud_material.set_shader_parameter("steam", amount)
 
 
 func set_map_light(direction: Vector3) -> void:
@@ -233,6 +349,8 @@ func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: flo
 
 
 func _process(_delta: float) -> void:
+	var left := _ripple_until - Time.get_ticks_msec()
+	_set_surface("ripple", clampf(left / 1500.0, 0.0, 1.0) if left > 0 else 0.0)
 	if _life_marker_on:
 		_set_surface("life_pulse", fmod(Time.get_ticks_msec() / 2400.0, 1.0))
 

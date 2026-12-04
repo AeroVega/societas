@@ -13,6 +13,7 @@
 #include "societas/planet/planet.h"
 #include "societas/planet/presets.h"
 #include "societas/sim/commands.h"
+#include "societas/sim/fate.h"
 #include "societas/sim/history.h"
 #include "societas/sim/life.h"
 #include "societas/terrain/terrain.h"
@@ -44,6 +45,9 @@ struct WorldConfig {
     bool developer_mode = false;  // start with the engine's full ranges open
     int grid_level = -1;     // -1: from the planet radius (2.2)
     int climate_level = -1;  // -1: grid level minus kClimateLevelOffset
+    // Start with an Earth-like moon already in place, with no impact (tests
+    // and tools that want a steady tilt). Players make theirs by impact.
+    bool start_moon = false;
 };
 
 // Seconds of real time per tick and the time speeds, in simulated years per
@@ -116,7 +120,11 @@ public:
     Greenhouse greenhouse() const { return compute_greenhouse(atmosphere_); }
     int climate_level() const { return climate_->coarse().level(); }
     PlanetPhysics physics() const { return derive_physics(params_.radius_km); }
-    Orbit orbit() const { return Orbit(params_); }
+    Orbit orbit() const { return Orbit(effective_params()); }
+    // The parameters the physics sees: the player's, with a moonless
+    // planet's tilt wandering about them over millions of years.
+    PlanetParams effective_params() const;
+    double tilt_wander_deg() const;
     SunState sun() const { return orbit().at(time_years_); }
 
     uint64_t tick() const { return tick_; }
@@ -137,6 +145,13 @@ public:
     const LifeState &life() const { return life_; }
     const LifeOdds &life_odds() const { return life_odds_; }
     const ShoreMap &shores() const { return shores_; }
+
+    // The planet's fate (sim/fate.h): the runaways' warning signs, the water
+    // the planet has gained and lost, and the acts in progress.
+    const FateState &fate() const { return fate_; }
+    const FateReading &fate_reading() const { return fate_reading_; }
+    // Water held in ice sheets now, as a global ocean layer (m).
+    double ice_locked_m() const;
 
     // Undo and redo (3.5): one step per brush drag (BeginStroke..EndStroke,
     // or a lone stroke) or parameter change, up to kUndoDepth. Not saved.
@@ -160,10 +175,11 @@ public:
 
     // --- Save and load (3.3) -------------------------------------------------
     // Version 2 adds the climate's seasonal swing, the history, the presets,
-    // the tuning band and developer mode; version 3 adds first life. Older
+    // the tuning band and developer mode; version 3 adds first life; version
+    // 4 the planet's fate (water, acts, runaways) and the Act command. Older
     // saves still load: version 1 (sprint 1) as Earth-like presets with the
     // band centred on their parameters, and both with no chemistry yet.
-    static constexpr uint32_t kSaveVersion = 3;
+    static constexpr uint32_t kSaveVersion = 4;
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -182,6 +198,16 @@ private:
     ClimateDrivers drivers(const Orbit &orbit) const;
     void on_params_changed(const PlanetParams &old_params);
     void record_history();
+    void act(int32_t kind, const Vec3 &where);
+    void moon_impact(const Vec3 &where, double mass, double distance);
+    // `now` lets the sea follow at once (after an act); otherwise it follows
+    // every tenth tick, so a loaded planet keeps the same rhythm.
+    void update_fate(double dt_years, bool now = false);
+    void read_fate();  // the reading only, changing no state
+    // Parameters with `incoming`'s masked fields, within the current limits;
+    // fields outside the mask keep their current values, unclamped (the
+    // simulation moves the ocean level beyond the band).
+    PlanetParams within_limits(const PlanetParams &incoming, uint32_t mask) const;
 
     struct UndoStep {
         bool terrain = false;
@@ -216,6 +242,8 @@ private:
     History history_;
     LifeState life_;
     LifeOdds life_odds_;  // derived from the state: neither saved nor hashed
+    FateState fate_;
+    FateReading fate_reading_;  // derived
     ShoreMap shores_;     // terrain-derived
     LayerTimes layer_times_;
 
