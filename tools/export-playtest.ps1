@@ -12,6 +12,14 @@ $ErrorActionPreference = "Stop"
 $root = Get-RepoRoot
 if (-not $NoBuild) { Invoke-SCons }
 $game = Join-Path $root "game"
+
+# A DLL older than the simulation sources would ship an interface that calls
+# methods the old core lacks: the globe and maps then render blank.
+$dll = Get-Item (Join-Path $game "bin\societas_sim.windows.template_debug.x86_64.dll")
+$newest = Get-ChildItem (Join-Path $root "sim\core"), (Join-Path $root "sim\bindings") -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($newest.LastWriteTime -gt $dll.LastWriteTime) {
+    throw "The simulation DLL ($($dll.LastWriteTime)) is older than $($newest.FullName) ($($newest.LastWriteTime)). Build it first (tools/build.ps1)."
+}
 $out = Join-Path $root "build\playtest"
 New-Item -ItemType Directory -Force $out | Out-Null
 
