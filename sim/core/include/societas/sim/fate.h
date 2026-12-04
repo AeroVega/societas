@@ -126,6 +126,7 @@ struct FateState {
     double moon_mass = 0.0;         // planet masses; 0: no moon
     double moon_distance = 0.0;     // planet radii
     double moon_years = -1.0;       // when it formed
+    double wander_origin_years = 0.0;  // the tilt's wander is measured from here (an older save: when it loaded)
     bool has_moon() const { return moon_mass > 0.0; }
 
     void save(ByteWriter &w) const;

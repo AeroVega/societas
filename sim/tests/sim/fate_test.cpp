@@ -2,6 +2,8 @@
 // signs, the water inventory and the acts that change it.
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -295,4 +297,32 @@ TEST_CASE("without a moon the tilt wanders over millions of years; a moon holds 
     }
     CHECK(hi - lo > 6.0);
     CHECK(hi_m - lo_m == doctest::Approx(0.0));
+}
+
+TEST_CASE("the sea the planet's water moved stays put when developer mode closes") {
+    WorldConfig cfg = small_world();
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    for (int i = 0; i < 8; ++i)
+        sim.apply(Command::make_act(static_cast<int32_t>(ActKind::Comet), normalize(Vec3{0.1 * i, 1.0, 0.2})));
+    sim.step();
+    const double level = sim.params().ocean_level_m;
+    REQUIRE(level - sim.band_center().ocean_level_m > 200.0);  // well past the old ±150 m band
+    sim.apply(Command::set_developer_mode(true));
+    sim.apply(Command::set_developer_mode(false));
+    sim.step();
+    CHECK(sim.params().ocean_level_m == doctest::Approx(level).epsilon(1e-6));
+}
+
+TEST_CASE("an older save's tilt starts its wander where it loaded, not with a jump") {
+    std::ifstream f("sim/tests/data/near_life_level4.societas", std::ios::binary);
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    REQUIRE(!bytes.empty());
+    Simulation sim;
+    std::string error;
+    REQUIRE_MESSAGE(sim.load(bytes.data(), bytes.size(), error), error);
+    REQUIRE(sim.time_years() > 1e6);  // far enough in that a wander from time zero would show
+    CHECK(sim.tilt_wander_deg() == 0.0);
+    CHECK(sim.orbit().tilt_rad() * kRadToDeg == doctest::Approx(sim.params().axial_tilt_deg));
 }

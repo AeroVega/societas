@@ -412,9 +412,10 @@ void Simulation::apply(const Command &command) {
         case CommandType::SetDeveloperMode: {
             close_stroke();
             developer_mode_ = command.flag;
-            // Closing developer mode brings the parameters back into the band.
+            // Closing developer mode brings the settings back into the band,
+            // except the sea level, which the planet's water now moves.
             const PlanetParams old = params_;
-            params_ = limits().apply(params_, band_center_).clamped();
+            params_ = within_limits(params_, kParamAll & ~kParamOceanLevel);
             if (params_ != old) on_params_changed(old);
             break;
         }
@@ -763,6 +764,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     developer_mode_ = developer_mode != 0;
     if (version < 2) record_history();  // version 1 kept no history: start it here
     fate_ = fate;
+    if (version < 4) fate_.wander_origin_years = time_years_;
     if (fate_.ice_reference_m < 0.0) fate_.ice_reference_m = ice_locked_m();  // older saves: measure it now
     update_life(0.0);
     read_fate();
@@ -807,8 +809,9 @@ double Simulation::tilt_wander_deg() const {
     if (amp <= 0.0) return 0.0;
     const double p1 = static_cast<double>(config_.seed % 1000) * 0.0063;
     const double p2 = static_cast<double>((config_.seed / 1000) % 1000) * 0.0071 + 1.3;
-    const double t = time_years_ * 1e-6;
-    // Measured from the start, so a new planet starts at its chosen tilt.
+    const double t = (time_years_ - fate_.wander_origin_years) * 1e-6;
+    // Measured from the start (or, for an older save, from when it loaded),
+    // so a planet starts at its chosen tilt.
     const double w = 0.6 * (std::sin(kTwoPi * t / 4.1 + p1) - std::sin(p1)) +
                      0.4 * (std::sin(kTwoPi * t / 9.7 + p2) - std::sin(p2));
     return std::round(amp * w);  // whole degrees, so the climate's sunlight cache isn't rebuilt every tick

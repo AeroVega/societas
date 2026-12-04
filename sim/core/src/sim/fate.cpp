@@ -49,6 +49,7 @@ void FateState::save(ByteWriter &w) const {
     w.put(moon_mass);
     w.put(moon_distance);
     w.put(moon_years);
+    w.put(wander_origin_years);
 }
 
 bool FateState::load(ByteReader &r) {
@@ -56,10 +57,10 @@ bool FateState::load(ByteReader &r) {
     if (!r.get(s.water_added_m) || !r.get(s.water_lost_m) || !r.get(s.ice_reference_m) || !r.get(s.sea_shift_m) ||
         !r.get(s.volcanic_years_left) || !r.get(s.impact_heat_wm2) || !r.get(s.lost) || !r.get(s.lost_years) ||
         !r.get(s.comets) || !r.get(s.volcanic_ages) || !r.get(s.moon_mass) || !r.get(s.moon_distance) ||
-        !r.get(s.moon_years))
+        !r.get(s.moon_years) || !r.get(s.wander_origin_years))
         return false;
     if (!std::isfinite(s.moon_mass) || s.moon_mass < 0.0 || s.moon_mass > 0.5 || !std::isfinite(s.moon_distance) ||
-        !std::isfinite(s.moon_years))
+        !std::isfinite(s.moon_years) || !std::isfinite(s.wander_origin_years))
         return false;
     for (double v : {s.water_added_m, s.water_lost_m, s.ice_reference_m, s.sea_shift_m, s.volcanic_years_left,
                      s.impact_heat_wm2, s.lost_years})

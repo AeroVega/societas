@@ -10,7 +10,7 @@ The playtest found three things: the data was hard to see all at once, the plane
 
 1. **A living planet.** A sun hangs beside the globe and the day-night line sweeps across it at every speed. When the real day turns too fast to follow, the view slows it to one turn every 20 seconds and runs an illustrative 60-second year, and the time bar says so. Clouds drift along the real winds, ocean currents shimmer along their real paths (warm water poleward, cold water equatorward), sunlight glints off open water, and snow and sea ice advance and retreat with the seasons even at a million years per second.
 2. **Mini maps.** A column of flat maps on the right shows every layer at once: True colour, temperature, rainfall, biomes, winds, ice and cradles. The chips at the top show or hide each map, and Tab hides the whole column. Clicking a map puts its layer on the globe. Hovering a map or the globe drops a marker at that place on every map, and on the globe while you hover a map.
-3. **Losing.** There are two runaways the thermostat cannot pull back from: a runaway greenhouse (Venus) and a runaway freeze (Mars). Two dials and a line of text show the warning signs as they build. The first sign saves a **Last safe point**. The alarm pauses the game and offers to revert to it, as does the menu.
+3. **Losing.** There are two runaways the thermostat cannot pull back from: a runaway greenhouse (Venus) and a runaway freeze (Mars). Two dials and a line of text show the warning signs as they build. The first sign saves a **Last safe point**, and so does any setting change or act made while the planet is calm, since a big change can tip it within a tick. The alarm pauses the game and offers to revert to it, as does the menu.
 4. **A bigger hand.** At geological speeds brushes reach continent size and move three times the rock. A new **Drag** brush (D) moves whole continents. After each change a **ripple** line says what it caused, and land whose rain shifted glows. One perfect warm bay now counts toward first life.
 5. **Acts, not sliders.** In play the sea level moves only through the planet's water budget, not a slider. An **icy comet** (C) brings water, a **volcanic age** (V) brings carbon dioxide and water vapour for 3 million years, a hot sky leaks water to space, and ice sheets lock it up.
 6. **The moon-forming impact.** Before first life, design a moon (size and distance). The game works out the impactor (mass, speed, angle) and plays the strike (O, then a click). The impact sets the spin and tilt, the moon raises tides that feed tidal pools, and it holds the tilt steady. Without a moon, the tilt slowly wanders.
@@ -50,7 +50,7 @@ Interface motion, frame by frame (0 to 500 ms): the pause menu opening, and a dr
 
 | What | How | Result |
 | --- | --- | --- |
-| Native tests | `build/sim_tests` (128 cases, 12 skipped diagnostics) | All pass |
+| Native tests | `build/sim_tests` (130 cases, 12 skipped diagnostics) | All pass |
 | Habitability sweep | all 3,072 preset combinations, 5 Myr each, with the new tilt wander and runaway rules | All pass. Mean temperatures 9.7 to 24.3 °C after 5 Myr, the least liquid share 0.72, the slowest odds of life 0.56 |
 | Play-scene flow test | `tools/smoke-test.ps1`, which adds checks for the display texture, the slowed day, the mini maps (lookup, Tab, click, hide and show), the moon (designer, impact, once only), a comet raising the sea, four volcanic ages bringing the alarm, the pause, the safe point, and the revert | Passes |
 | Visuals | screenshots at 2560 × 1440 after each phase (`--shot`, plus the new `--sun-side`, `--acts`, `--wait-stage` and `--moon` options) | Looked at; problems found were fixed, see below |
@@ -134,11 +134,20 @@ Each is in the decision log with the real value beside it.
 ## Known issues and limits
 
 - **The sculpting tick** is over its budget, as above.
-- **The drag brush** samples the land it moves from its three nearest cells. Very slow, sub-cell drags move little, and repeated drags soften the coasts slightly.
+- **The drag brush** samples the land it moves from its three nearest cells. Very slow, sub-cell drags move little, and repeated drags soften the coasts slightly. It reaches at most 2,500 km and strokes at most 10 times a second, because each stroke resamples every cell under it.
 - **The moon** is drawn at a compressed distance (1.8 to 2.5 planet radii), so the camera can frame it. At the default zoom it can pass close in front of the globe.
 - **The impact animation and the alarm** were checked in screenshots, not in motion captures. The motion review covered the menus, buttons, sliders, dropdowns, help and the map column. It did not cover press release, slider hover, checkboxes, the banner, sub-panel swaps or interruptions.
 - **A lost planet keeps running.** A Venus keeps its last temperature without building the thick carbon dioxide atmosphere of the real one. The panel offers the revert, or keep watching.
-- **Save version 4.** Versions 1 to 3 load with no fate or moon, and their tilt starts wandering.
+- **Save version 4.** Versions 1 to 3 load with no fate or moon, and their tilt starts wandering from where they load.
+
+## Fixed after reviewing the whole diff
+
+- **Closing developer mode snapped the sea back** into the old ±150 m band around the preset's level, undoing what comets, volcanoes and ice had done. Reproduced by a test (331 m to 193 m), then fixed.
+- **A big change could tip a calm planet to lost with no safe point.** A setting change or act on a calm planet now saves one first.
+- **Revert could have loaded a different planet**, a safe point left on disk by a planet played before. Revert now only offers a safe point from the planet in play.
+- **The safe point's 8 s wait carried over to a new planet**, which found this by test. It now resets.
+- **A huge drag brush would leave the sim thread behind.** It is now capped, as above.
+- **An older save's tilt jumped on load.** The wander now starts where the save loads.
 
 ## For Connie to try
 

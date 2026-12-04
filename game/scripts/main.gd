@@ -29,9 +29,12 @@ var _moon_known := -1        # -1 until a planet's first snapshot; then 0 or 1
 var _moon_strike := Vector3.RIGHT
 const FATE_LOST := 4
 var _fate_seen := -1  # the fate stage last seen for this planet; -1 until its first snapshot
+var _safe_ms := -100000  # when the last safe point was saved before a big change
+var _safe_ours := false  # the safe point on disk was saved from this planet (not one played before)
 var brush_radius_km := 400.0
 var brush_strength := {0: 250.0, 1: 250.0, 2: 0.5, 3: 0.0}
 var _drag_last := Vector3.ZERO  # the drag brush's last place on the globe
+const DRAG_MAX_KM := 2500.0     # the drag brush's largest reach: each stroke resamples every cell under it
 var selected_cell := -1
 
 var _version := -1
@@ -162,6 +165,7 @@ func _add_starfield() -> void:
 # --- Commands to the simulation ------------------------------------------------
 
 func new_planet(config: Dictionary) -> void:
+	_safe_ours = false
 	sim.new_planet(Game.with_template_bytes(config))
 	slot_name = ""
 	selected_cell = -1
@@ -172,6 +176,7 @@ func new_planet(config: Dictionary) -> void:
 # A new or loaded planet: whatever life it has was not just born. Snapshots
 # up to the current version still show the old planet.
 func _forget_life() -> void:
+	_safe_ms = -100000
 	_moon_known = -1
 	_fate_seen = -1
 	_sky_set = false
@@ -184,6 +189,7 @@ func _forget_life() -> void:
 
 func set_params(params: Dictionary) -> void:
 	last_edit_ms = Time.get_ticks_msec()
+	_guard_safe_point()
 	sim.set_params(params)
 
 
@@ -275,10 +281,25 @@ func _sync_moon() -> void:
 func _save_safe_point() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
 	sim.save_to_file(Game.slot_absolute_path(Game.SAFE_SLOT), "Last safe point", Game.now_text(), "")
+	_safe_ours = true
+
+
+# A big change (a setting, an act) can tip a planet from calm to lost within
+# a tick or two, too fast for a warning sign to save anything. So while the
+# planet is calm, the change first saves the safe point (at most every 8 s).
+# The core handles saves before commands, so it holds the planet before it.
+func _guard_safe_point() -> void:
+	if int(state.get("fate", {}).get("stage", 0)) != 0 or not state.get("has_planet", false) or state.get("busy", false):
+		return
+	var now := Time.get_ticks_msec()
+	if now - _safe_ms < 8000:
+		return
+	_safe_ms = now
+	_save_safe_point()
 
 
 func has_safe_point() -> bool:
-	return FileAccess.file_exists(Game.slot_path(Game.SAFE_SLOT))
+	return _safe_ours and FileAccess.file_exists(Game.slot_path(Game.SAFE_SLOT))
 
 
 # Back to the moment the first warning sign appeared, paused, so the player
@@ -309,6 +330,7 @@ func _do_act(screen_pos: Vector2) -> void:
 	var dir := rig.pick(screen_pos)
 	if dir == Vector3.ZERO:
 		return
+	_guard_safe_point()
 	if act_kind == 3:
 		_moon_strike = dir
 		sim.moon_impact(dir, moon_mass, moon_distance)
@@ -344,6 +366,7 @@ func load_slot(slot: String) -> void:
 			ui.flash("No save named %s" % slot)
 		return
 	var bytes := FileAccess.get_file_as_bytes(path)
+	_safe_ours = slot == Game.SAFE_SLOT  # going back to the safe point keeps it; any other planet doesn't
 	sim.load_bytes(bytes)
 	var info: Dictionary = SimCore.read_save_info(bytes.slice(0, 8192))
 	slot_name = String(info.get("name", slot)) if not slot.begins_with(Game.AUTOSAVE_SLOT) else ""
@@ -507,7 +530,7 @@ func _update_sun() -> void:
 
 
 func _update_cursor() -> void:
-	var ring_km := brush_radius_km if brush_kind >= 0 else float(ACT_RADIUS_KM.get(act_kind, 0.0))
+	var ring_km := (minf(brush_radius_km, DRAG_MAX_KM) if brush_kind == 3 else brush_radius_km) if brush_kind >= 0 else float(ACT_RADIUS_KM.get(act_kind, 0.0))
 	if ring_km <= 0.0 or not state.get("has_planet", false):
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		return
@@ -680,9 +703,10 @@ func set_brush_radius(km: float) -> void:
 
 
 func _apply_brush(screen_pos: Vector2, first: bool) -> void:
-	# Strokes go out at most 20 times a second while dragging.
 	var now := Time.get_ticks_msec()
-	if not first and now - _last_brush_ms < 50:
+	# Strokes at most 20 a second; the drag brush, which resamples every cell
+	# under it, at most 10.
+	if not first and now - _last_brush_ms < (100 if brush_kind == 3 else 50):
 		return
 	var dir := rig.pick(screen_pos)
 	if dir == Vector3.ZERO:
@@ -691,7 +715,7 @@ func _apply_brush(screen_pos: Vector2, first: bool) -> void:
 	if brush_kind == 3:
 		# Drag: the land moves from where the pointer was to where it is.
 		if not first and _drag_last != Vector3.ZERO and _drag_last.distance_to(dir) > 1e-5:
-			sim.brush_drag(_drag_last, dir, brush_radius_km)
+			sim.brush_drag(_drag_last, dir, minf(brush_radius_km, DRAG_MAX_KM))
 		_drag_last = dir
 		last_edit_ms = now
 		return
