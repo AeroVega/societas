@@ -6,7 +6,7 @@ You are building sprint 6 of **Societas**, a real-time god game about shaping a 
 
 Sprint 5 is merged and built the handoff from worldbuilding to the main game: the world commit, the eon movie, the named species arriving in its starting region, one mana-funded precipitation tool and one mana reward ([brief](05-worldbuilding-to-intelligent-life.md) and [merged report](05-worldbuilding-to-intelligent-life/REPORT.md)). Sprint 6 turns that handoff into the first loop of Part 2 that repeats: the land feeds a people, the weather tests them, the player sees trouble coming and answers through the weather, and the people's lives show the difference.
 
-**Sprint 5 is merged.** Read its report before planning; it is the source of truth for what actually shipped. Read the sprint 5 report before planning. Where the report differs from its brief (a different reward trigger, a narrower close-up region, a renamed action), the report wins: build on what exists, and log how you adapted.
+**Sprint 5 is merged.** Read its report before planning; it is the source of truth for what actually shipped. Where the report differs from its brief (a different reward trigger, a narrower close-up region, a renamed action), the report wins: build on what exists, and log how you adapted.
 
 ## Read first, in this order
 
