@@ -23,14 +23,14 @@ Riskiest first: the people model and the drainage layer are proven in native tes
 
 | Phase | What | Status |
 | --- | --- | --- |
-| 0 | Baseline: branch, build, native tests | |
-| 1 | Core: climate normals at the commit, the drainage layer (rivers, lakes, floodplains, diversions), weather variation, tests | |
-| 2 | Core: the people (groups, food, growth, hunger, splitting, moving, discovery), the first harvest as the way into farming, tests | |
-| 3 | Core: problems and their warnings, the two weather tools and their previews, the record, mana triggers, the scoreboard, attention and Part 2's speeds, save version 7, tests | |
-| 4 | Bindings: state, commands, texture G, river and settlement geometry | |
-| 5 | View: rivers, settlements and fields, soil colour, problem markers, the tools with previews, the Part 2 panel (people, scoreboard, what to watch), the record in the history panel, the time bar and attention setting, alerts | |
-| 6 | Flow test, screenshots (a crisis building, answered, ignored), the scripted 30-minute run, benchmark with Part 2 segments, independent review of the screenshots | |
-| 7 | Docs, adversarial review of the diff, report, pull request | |
+| 0 | Baseline: branch, build, native tests | Done |
+| 1 | Core: climate normals at the commit, the drainage layer (rivers, lakes, floodplains, diversions), weather variation, tests | Done |
+| 2 | Core: the people (groups, food, growth, hunger, splitting, moving, discovery), the first harvest as the way into farming, tests | Done |
+| 3 | Core: problems and their warnings, the two weather tools and their previews, the record, mana triggers, the scoreboard, attention and Part 2's speeds, save version 7, tests | Done |
+| 4 | Bindings: state, commands, texture G, river and settlement geometry | Done |
+| 5 | View: rivers, settlements and fields, soil colour, problem markers, the tools with previews, the Part 2 panel (people, scoreboard, what to watch), the record in the history panel, the time bar and attention setting, alerts | Done |
+| 6 | Flow test, screenshots (a crisis building, answered, ignored), the scripted 30-minute run, benchmark with Part 2 segments, independent review of the screenshots | Done (tuning from the scripted runs: see the report) |
+| 7 | Docs, adversarial review of the diff, report, pull request | Done |
 
 ## Key technical choices
 
