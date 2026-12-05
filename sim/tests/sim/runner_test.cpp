@@ -268,3 +268,26 @@ TEST_CASE("a save requested just before the runner stops is still written") {
     CHECK(fs::exists(path));
     fs::remove_all(dir, ec);
 }
+
+TEST_CASE("when the age of life stops time itself, the view hears of it") {
+    SimRunner runner;
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.use_presets = true;
+    cfg.grid_level = 6;
+    cfg.climate_level = 4;
+    runner.new_planet(cfg);
+    runner.start();
+    REQUIRE(wait_for([&] { return runner.latest()->has_planet && !runner.latest()->busy; }, 60000));
+    runner.push(Command::of(CommandType::Commit));
+    REQUIRE(wait_for([&] { return runner.latest()->era == Era::Intelligence; }, 60000));
+    // Warnings and crises stop time (the default); run at the top speed,
+    // so the pause comes on a later tick than any command.
+    REQUIRE(runner.latest()->society.interrupt.years < 0.0);
+    runner.push(Command::set_speed(society::kLastSpeedIndex));
+    runner.push(Command::set_paused(false));
+    // The core pauses on the event (the interrupt says what it was), and the
+    // published snapshot says so, though no command paused it.
+    CHECK(wait_for([&] { return runner.latest()->paused && runner.latest()->society.interrupt.years > 0.0; }, 60000));
+    runner.stop();
+}

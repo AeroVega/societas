@@ -525,12 +525,13 @@ vec3 lit(vec3 col, vec3 nw, vec3 up, vec2 air) {
 		float trail = ahead < 0.0 ? exp(ahead / (0.25 * shock_radius + 1e-4)) * 0.45 : 0.0;
 		col = mix(col, vec3(1.0, 0.92, 0.78), clamp(max(edge, trail), 0.0, 1.0) * shock_alpha);
 	}
+	float breathe = 0.7 + 0.3 * sin(TIME * 3.1);
 	for (int i = 0; i < mark_count; i++) {
 		float ang = acos(clamp(dot(up, marks[i].xyz), -1.0, 1.0));
 		float width = max(marks[i].w * 0.06, 0.0015);
 		float ring = 1.0 - smoothstep(0.0, width, abs(ang - marks[i].w));
 		float inside = (1.0 - smoothstep(marks[i].w * 0.85, marks[i].w, ang)) * 0.12;
-		col = mix(col, mark_colors[i].rgb, clamp(max(ring * 0.9, inside), 0.0, 1.0) * mark_colors[i].a);
+		col = mix(col, mark_colors[i].rgb, clamp(max(ring * 0.9, inside), 0.0, 1.0) * mark_colors[i].a * breathe);
 	}
 	if (probe_on > 0.0) {
 		float ang = acos(clamp(dot(up, probe_dir), -1.0, 1.0));

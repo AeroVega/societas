@@ -1042,12 +1042,14 @@ void describe(Ctx &x, Problem &p) {
     const Group *g = x.s.group(lead);
     switch (p.kind) {
         case ProblemKind::Drought:
-            if (river_w > 0.0 && river / river_w < 0.6)
+            if (river_w > 0.0 && river / river_w < 0.85 && river / river_w < rain)
                 p.cause = "The river is running low, at " + pct(river / river_w) +
                           " of its usual flow: the rains have failed upstream, and the floodplain fields are drying.";
-            else
+            else if (rain < 0.95)
                 p.cause = "The rains have failed: the land there has had " + pct(rain) +
                           " of its usual rain this year, and the grain is withering.";
+            else
+                p.cause = "A dry spell cut their last harvest short, and their stores are running down.";
             p.advice = "Rain over their fields before the harvest would save most of the crop. Called later, it saves less; after the harvest, rain only helps next year.";
             p.target = g ? world.grid().center(g->cell) : p.center;
             break;
@@ -1566,7 +1568,11 @@ void step_season(Ctx &x) {
         // Eating: stores spread over the seasons until food comes again.
         const double n = std::max(g.population, 1.0);
         const double need = n * 0.25;
-        const int horizon = g.way == Way::Farming ? (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1) : 2;
+        // Farmers spread their stores until the harvest; foragers, and new
+        // farmers still gathering while their first crop grows, live from
+        // season to season.
+        const bool seasonal = g.way == Way::Foraging || g.first_crop;
+        const int horizon = seasonal ? 2 : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
         const double ration = std::clamp(g.stores / (need * horizon), 0.0, 1.0);
         const double eaten = need * ration;
         g.stores = std::max(0.0, g.stores - eaten);
@@ -1797,7 +1803,7 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
         uint8_t *px = &v.rgba[4 * static_cast<size_t>(it - v.cells.begin())];
         const LandYield &y = world.land(g.cell);
         if (g.way == Way::Farming && y.farm() > 0.0)
-            px[1] = byte(std::max(0.08, people::kFarmLabour * g.population / y.farm()));
+            px[1] = byte(std::max(0.3, people::kFarmLabour * g.population / y.farm()));
         px[2] = byte(g.last_food.total / 2.0);
     }
 }

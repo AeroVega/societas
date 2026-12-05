@@ -476,8 +476,10 @@ int64_t SimCore::get_texture_f_key() const { return static_cast<int64_t>(held_->
 Array SimCore::get_region_mesh(const Vector3 &center, double radius_km, int side, double exaggeration) const {
     Array arrays;
     arrays.resize(Mesh::ARRAY_MAX);
-    if (!held_->has_planet || side < 2 || side > 1024) return arrays;
-    const core::Snapshot &s = *held_;
+    // Safe on a worker thread (the view builds a grown patch off the main thread).
+    const std::shared_ptr<const core::Snapshot> held = std::atomic_load(&held_);
+    if (!held->has_planet || side < 2 || side > 1024) return arrays;
+    const core::Snapshot &s = *held;
     const double R = s.params.radius_km;
     const core::RegionPatch patch = core::build_region_patch(*s.grid, s.elevation, s.config.seed, R,
                                                              core::normalize(to_core(center)), radius_km, side);
@@ -539,7 +541,8 @@ void SimCore::run_ticks_now(int ticks) { runner_->run_ticks_now(ticks); }
 int64_t SimCore::latest_version() const { return static_cast<int64_t>(runner_->latest()->version); }
 
 int64_t SimCore::fetch_snapshot() {
-    held_ = runner_->latest();
+    // Atomic: get_region_mesh may read the held snapshot on a worker thread.
+    std::atomic_store(&held_, runner_->latest());
     return static_cast<int64_t>(held_->version);
 }
 

@@ -16,6 +16,8 @@ var _dials: Dictionary = {}       # name -> [value label, note label]
 var _people_note: Label
 var _watch: VBoxContainer
 var _watch_key := ""
+var _watch_shape := ""
+var _watch_ms := 0
 var _mana: Label
 var _mana_note: Label
 var _tool_buttons: Array[Button] = []
@@ -126,7 +128,15 @@ func setup(main_node: Node) -> void:
 	add_child(UiTheme.note("The planet is locked: its continents, orbit, day, tilt, moon, water and air stay as you left them. The people answer the weather, not you; they never learn you are there."))
 
 
-func update(state: Dictionary) -> void:
+var _update_ms := 0
+
+
+# `now`: at once (a tool picked, a pause); otherwise, while time runs, the
+# words follow at most five times a second.
+func update(state: Dictionary, now := false) -> void:
+	if not now and not state.get("paused", false) and Time.get_ticks_msec() - _update_ms < 200:
+		return
+	_update_ms = Time.get_ticks_msec()
 	var sp: Dictionary = state.get("species", {})
 	var so: Dictionary = state.get("society", {})
 	var named: String = sp.get("name", "")
@@ -188,24 +198,41 @@ func update(state: Dictionary) -> void:
 # thing worth watching.
 func _update_watch(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
+	# Warnings and hunger, each on its own; mere signs, counted.
 	var open: Array = []
+	var signs := 0
 	for p in so.get("problems", []):
-		if int(p["stage"]) <= 2:
+		if int(p["stage"]) == 1 or int(p["stage"]) == 2:
 			open.append(p)
+		elif int(p["stage"]) == 0:
+			signs += 1
 	open.sort_custom(func(a, b): return int(a["stage"]) > int(b["stage"]) or (int(a["stage"]) == int(b["stage"]) and float(a["people"]) > float(b["people"])))
-	var key := ""
+	# What is open, and at which stage: shown at once. The words (which move
+	# with every season) at most once a second.
+	var shape := ""
 	for p in open:
-		key += "%d:%d:%s|" % [p["id"], p["stage"], p["cause"]]
+		shape += "%d:%d|" % [p["id"], p["stage"]]
+	var key := shape
+	for p in open:
+		key += String(p["cause"])
 	var calm := _calm_text(state) if open.is_empty() else ""
+	if signs > 0:
+		calm += (" " if calm != "" else "") + "Signs of a thin year ahead in %d %s: watch the land there pale." % [signs, "place" if signs == 1 else "places"]
 	key += calm
 	if key == _watch_key:
 		return
+	if shape == _watch_shape and Time.get_ticks_msec() - _watch_ms < 1000 and not state.get("paused", false):
+		return
 	_watch_key = key
+	_watch_shape = shape
+	_watch_ms = Time.get_ticks_msec()
 	for c in _watch.get_children():
 		c.queue_free()
 	if open.is_empty():
 		_watch.add_child(UiTheme.note(calm))
 		return
+	if signs > 0:
+		_watch.add_child(UiTheme.note("Signs of a thin year ahead in %d more %s." % [signs, "place" if signs == 1 else "places"]))
 	for p in open.slice(0, 4):
 		var stage: int = p["stage"]
 		var head := HBoxContainer.new()

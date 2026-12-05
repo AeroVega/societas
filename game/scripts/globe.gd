@@ -36,6 +36,8 @@ var _e_key := -1              # texture E's key as last uploaded (0: it changes 
 var _tex_f: ImageTexture      # life's arrival, its cover, wet ground (sprint 5)
 var _tex_g: ImageTexture      # Part 2: soil water, fields, crops, floods (sprint 6)
 var _g_key := 0
+var _g_upload_ms := 0
+const G_UPLOAD_MS := 200  # texture G goes up at most five times a second (a season flies by at speed)
 var _f_key := -1
 var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the film's
 var film_eon := -1.0          # the eon film's age while it plays; negative follows the clock
@@ -274,9 +276,13 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			_tex_f.update(img_f)
 	# Texture G (Part 2) changes with the season, the player's weather and the people.
 	var g_key: int = sim.get_texture_g_key()
+	var g_due: bool = Time.get_ticks_msec() - _g_upload_ms >= G_UPLOAD_MS or state.get("paused", false)
 	if g_key == 0:
 		_set_surface("society_on", 0.0)
-	elif g_key != _g_key or _tex_g == null or _tex_g.get_size() != Vector2(w, h):
+		_g_key = 0
+	elif (g_key != _g_key and g_due) or _tex_g == null or _tex_g.get_size() != Vector2(w, h):
+		_g_upload_ms = Time.get_ticks_msec()
+		_g_key = g_key
 		var img_g := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_g())
 		if _tex_g == null or _tex_g.get_size() != Vector2(w, h):
 			_tex_g = ImageTexture.create_from_image(img_g)
@@ -285,7 +291,6 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		else:
 			_tex_g.update(img_g)
 		_set_surface("society_on", 1.0)
-	_g_key = g_key
 	var params: Dictionary = state.get("params", {})
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)
@@ -499,7 +504,12 @@ func set_map_light(direction: Vector3) -> void:
 	_set_surface("map_light", direction.normalized())
 
 
-# Rings on the land (sprint 6): [{direction, angle (radians), color}], at most 12.
+var _marks_sent: Array[Vector4] = []
+var _mark_colors_sent: Array[Vector4] = []
+
+
+# Rings on the land (sprint 6): [{direction, angle (radians), color}], at most
+# 12. Set only when they change; the shader makes them breathe.
 func set_marks(marks: Array) -> void:
 	var dirs: Array[Vector4] = []
 	var colors: Array[Vector4] = []
@@ -511,6 +521,10 @@ func set_marks(marks: Array) -> void:
 	while dirs.size() < 12:
 		dirs.append(Vector4.ZERO)
 		colors.append(Vector4.ZERO)
+	if dirs == _marks_sent and colors == _mark_colors_sent:
+		return
+	_marks_sent = dirs
+	_mark_colors_sent = colors
 	_set_surface("marks", dirs)
 	_set_surface("mark_colors", colors)
 	_set_surface("mark_count", mini(marks.size(), 12))

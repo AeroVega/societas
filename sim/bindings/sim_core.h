@@ -77,6 +77,7 @@ public:
     // Close-up terrain over a disc: [vertices, normals, custom0 (three cells
     // and the height), custom1 (three weights and the reach), indices], from
     // the held snapshot, displaced as the globe shader would at `exaggeration`.
+    // Safe to call from a worker thread.
     godot::Array get_region_mesh(const godot::Vector3 &center, double radius_km, int side, double exaggeration) const;
     godot::PackedByteArray get_texture_f() const;
     int64_t get_texture_f_key() const;

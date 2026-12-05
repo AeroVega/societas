@@ -44,6 +44,7 @@ var _legend_overlay := 0
 var _legend_annual := false
 var _clock: Label
 var _speed_label: Label
+var _history_ms := 0
 var _pause_button: Button
 var _overlay_buttons: Array[Button] = []
 var _view_buttons := {}   # setting key -> CheckBox: show or hide the sun, the moon, the clouds
@@ -970,16 +971,23 @@ func _on_snapshot(state: Dictionary) -> void:
 		flash("Limited by gravity: the land can't go past %.1f km up or %.1f km down here." % [
 			relief.get("max_height_m", 9000.0) / 1000.0, relief.get("max_depth_m", 11000.0) / 1000.0])
 	_was_limited = limited
-	_history.show_history(main.sim.get_history())
+	var t := Time.get_ticks_usec()
+	# The atmosphere's chart: only when it is on screen, and at most twice a second.
+	if _history.is_visible_in_tree() and Time.get_ticks_msec() - _history_ms >= 500:
+		_history_ms = Time.get_ticks_msec()
+		_history.show_history(main.sim.get_history())
+	t = main._prof("hud_chart", t)
 	_update_life(state)
 	_update_fate(state)
 	_sync_era(state)
 	_refresh_moon()
+	t = main._prof("hud_part1", t)
 	if state.get("annual_climate", false) != _legend_annual:
 		on_overlay_changed(_legend_overlay)
 	if main.selected_cell >= 0:
 		_inspector_dirty = true
 	_sync_part(state)
+	main._prof("hud_part2", t)
 
 
 # Part 1 shows the planet's controls and the way into the age of life; Part
@@ -1010,7 +1018,7 @@ func on_part2_started() -> void:
 
 func on_rain_changed() -> void:
 	if part2.visible:
-		part2.update(_state)
+		part2.update(_state, true)
 
 
 # Time stopped (or slowed) for something in the people's history: say what
@@ -1243,7 +1251,7 @@ func _clock_text(state: Dictionary) -> String:
 	var o: Dictionary = state["orbit"]
 	var year_years: float = o["year_days"] / 365.25
 	var t: float = state["time_years"]
-	if state.get("annual_climate", false):
+	if state.get("annual_climate", false) and not state.get("locked", false):
 		# Geological speeds: the age of the planet, and whole-year climate.
 		var slowed := "day, seasons and eruptions shown slowed" if state.get("events", {}).get("slowed", false) 			else "day and seasons shown slowed"
 		return "%s   annual mean   ·   %s" % [Game.format_age(t), slowed]

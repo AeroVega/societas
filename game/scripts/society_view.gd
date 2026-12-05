@@ -13,7 +13,13 @@ class_name SocietyView
 extends Node3D
 
 const RIVER_LIFT_M := 120.0      # ribbons sit this far above the detailed ground
-const SMOOTHING := 2             # Chaikin passes on each river's course
+const SMOOTHING := 3             # Chaikin passes on each river's course
+const DRAWN_KM3 := 4.0           # rivers smaller than this (a normal year's flow) are not drawn
+# Presentation (logged): the drainage runs cell to cell, about 28 km apart,
+# so a course is straight between cells. Drawn rivers wander about it, more
+# for bigger rivers, by a fixed pattern along each course.
+const MEANDER_KM := 5.0
+const MEANDER_WAVE_KM := 70.0
 
 var main: Node
 var _settlements: MultiMeshInstance3D
@@ -22,7 +28,7 @@ var _river_geometry_key := ""
 var _river_colour_key := ""
 var _courses: Array = []         # [{points: PackedVector3Array (on the surface), flow, ratios: PackedFloat32Array}]
 var _settle_key := ""
-var _pulse := 0.0
+var _river_ms := 0
 
 
 func setup(main_node: Node) -> void:
@@ -41,6 +47,7 @@ func setup(main_node: Node) -> void:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
 	mesh.material = mat
 	mm.mesh = mesh
 	_settlements.multimesh = mm
@@ -52,6 +59,7 @@ func setup(main_node: Node) -> void:
 	var rmat := StandardMaterial3D.new()
 	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rmat.vertex_color_use_as_albedo = true
+	rmat.vertex_color_is_srgb = true
 	rmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_rivers.material_override = rmat
 	_rivers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -89,10 +97,9 @@ func sync(state: Dictionary) -> void:
 	_sync_rivers()
 
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	if not visible:
 		return
-	_pulse = fmod(_pulse + delta, 2.0)
 	_sync_marks()
 
 
@@ -118,7 +125,7 @@ func _sync_settlements(state: Dictionary) -> void:
 		var people: float = g["population"]
 		# Size by the people, on a log scale: a band is a speck, a crowded
 		# land a broad mark. Close up a few km; from orbit larger, to read.
-		var km := (1.2 + 2.2 * log(maxf(people, 10.0) / 10.0) / log(10.0)) * (1.0 if close else 4.0)
+		var km := (0.7 + 1.1 * log(maxf(people, 10.0) / 10.0) / log(10.0)) * (1.0 if close else 4.0)
 		var r := km / planet_km
 		var up: Vector3 = (points[i] if i < points.size() else (g["direction"] as Vector3)).normalized()
 		var basis := Basis.looking_at(up.cross(Vector3.RIGHT if absf(up.y) > 0.9 else Vector3.UP).normalized(), up)
@@ -129,12 +136,12 @@ func _sync_settlements(state: Dictionary) -> void:
 
 
 static func settlement_colour(g: Dictionary) -> Color:
-	var c := Color(1.0, 0.82, 0.48) if g.get("farming", false) else Color(0.92, 0.88, 0.72)
+	var c := Color(0.98, 0.76, 0.38) if g.get("farming", false) else Color(0.80, 0.74, 0.58)
 	var food: float = g.get("food_year", 1.0)
 	if float(g.get("hunger", 0.0)) > 0.1:
-		c = Color(0.95, 0.30, 0.22)
+		c = Color(0.92, 0.22, 0.16)
 	elif food < 0.95:
-		c = Color(1.0, 0.55, 0.20)
+		c = Color(1.0, 0.48, 0.12)
 	return c
 
 
@@ -159,6 +166,10 @@ func _sync_rivers() -> void:
 	var colour_key := str(hash(ratio))
 	if colour_key == _river_colour_key:
 		return
+	# At speed the rivers change every season: recoloured at most four times a second.
+	if _river_colour_key != "" and Time.get_ticks_msec() - _river_ms < 250 and not main.state.get("paused", false):
+		return
+	_river_ms = Time.get_ticks_msec()
 	_river_colour_key = colour_key
 	# Each course's ratio by segment, in the course's own order.
 	var by_from := {}
@@ -214,11 +225,11 @@ func _sync_rivers() -> void:
 
 
 static func river_colour(q: float) -> Color:
-	var normal := Color(0.30, 0.50, 0.66)
+	var normal := Color(0.20, 0.42, 0.62)
 	if q < 0.8:
-		return normal.lerp(Color(0.60, 0.58, 0.48), clampf((0.8 - q) / 0.6, 0.0, 1.0))
+		return normal.lerp(Color(0.62, 0.58, 0.46), clampf((0.8 - q) / 0.6, 0.0, 1.0))
 	if q > 1.3:
-		return normal.lerp(Color(0.47, 0.46, 0.36), clampf((q - 1.3) / 0.9, 0.0, 1.0))
+		return normal.lerp(Color(0.50, 0.44, 0.30), clampf((q - 1.3) / 0.9, 0.0, 1.0))
 	return normal
 
 
@@ -230,13 +241,15 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 	var has_donor := {}
 	var flow_at := {}
 	for i in from.size():
+		if flow[i] < DRAWN_KM3:
+			continue
 		next[from[i]] = to[i]
 		has_donor[to[i]] = true
 		flow_at[from[i]] = flow[i]
 	var lift := RIVER_LIFT_M * _exaggeration() / (float(main.state.get("params", {}).get("radius_km", 6371.0)) * 1000.0)
 	var done := {}
 	for i in from.size():
-		if has_donor.has(from[i]):
+		if flow[i] < DRAWN_KM3 or has_donor.has(from[i]):
 			continue
 		# A course from this source to the sea, or until it joins one already drawn.
 		var course: Array = [from[i]]
@@ -253,13 +266,44 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 			at = nxt
 		for p in sources:
 			done[p] = true
-		var pts := PackedVector3Array(course)
+		# The mouth: the river ends at the coast, halfway to the sea cell.
+		var last: Vector3 = course[-1]
+		if not next.has(last) and not done.has(last) and course.size() >= 2:
+			course[-1] = (course[-2] as Vector3).slerp(last, 0.5)
+		var pts := _meander(PackedVector3Array(course), float(flow_at.get(sources[-1], DRAWN_KM3)))
 		for pass_i in SMOOTHING:
 			pts = _chaikin(pts)
 		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], pts, _exaggeration(), true)
 		for k in placed.size():
 			placed[k] = placed[k] + placed[k].normalized() * lift
 		_courses.append({"points": placed, "flow": flow_at.get(sources[-1], 1.5), "sources": sources})
+
+
+# Wanders a course about its cell-to-cell line, the same way every time.
+func _meander(pts: PackedVector3Array, flow: float) -> PackedVector3Array:
+	if pts.size() < 3:
+		return pts
+	var planet_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
+	var amp := MEANDER_KM * clampf(0.6 + 0.4 * log(flow / DRAWN_KM3) / log(10.0), 0.6, 1.6) / planet_km
+	var out := PackedVector3Array()
+	var along := 0.0
+	var phase := fmod(absf(pts[0].x * 97.0 + pts[0].z * 61.0), TAU)
+	for k in pts.size():
+		var p := pts[k]
+		if k > 0:
+			along += pts[k - 1].angle_to(p) * planet_km
+		if k == 0 or k == pts.size() - 1:
+			out.append(p)
+			continue
+		var tangent := pts[k + 1] - pts[k - 1]
+		var side := p.cross(tangent).normalized()
+		var w := sin(TAU * along / MEANDER_WAVE_KM + phase) + 0.45 * sin(TAU * along / (MEANDER_WAVE_KM * 0.43) + phase * 1.7)
+		out.append((p + side * amp * w).normalized())
+		# A point between, so the bends read as bends.
+		var mid := p.slerp(pts[k + 1], 0.5)
+		var w2 := sin(TAU * (along + 0.5 * p.angle_to(pts[k + 1]) * planet_km) / MEANDER_WAVE_KM + phase + 1.3)
+		out.append((mid + side * amp * w2 * 0.8).normalized())
+	return out
 
 
 static func _chaikin(pts: PackedVector3Array) -> PackedVector3Array:
@@ -280,12 +324,11 @@ static func _chaikin(pts: PackedVector3Array) -> PackedVector3Array:
 func _sync_marks() -> void:
 	var marks: Array = []
 	var planet_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
-	var pulse := 0.6 + 0.4 * sin(_pulse * PI)
 	for p in main.state.get("society", {}).get("problems", []):
 		var stage: int = p["stage"]
 		if stage != 1 and stage != 2:
 			continue
-		var col := Color(1.0, 0.68, 0.22, 0.75 * pulse) if stage == 1 else Color(0.95, 0.25, 0.18, 0.85 * pulse)
+		var col := Color(1.0, 0.68, 0.22, 0.85) if stage == 1 else Color(0.95, 0.25, 0.18, 0.95)
 		marks.append({"direction": p["direction"], "angle": maxf(float(p["radius_km"]), 40.0) / planet_km, "color": col})
 	# Where a weather tool's moved moisture would go.
 	var pv: Dictionary = main.state.get("preview", {})

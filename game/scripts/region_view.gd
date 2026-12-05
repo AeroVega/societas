@@ -29,6 +29,10 @@ var _target_dist := 0.07
 var _mesh: MeshInstance3D
 var _material: ShaderMaterial
 var _built_for := ""            # what the patch was built from (centre, radius, grid)
+var _task := -1                 # a grown patch being built on a worker thread
+var _task_key := ""
+var _task_radius := 0.0
+var _task_arrays: Array = []
 var _blend := 1.0
 var _blend_from := Transform3D.IDENTITY
 var _rain_nodes: Array[CPUParticles3D] = []
@@ -56,20 +60,34 @@ func setup(main_node: Node) -> void:
 
 
 # Builds the patch for the species' homeland, if it is not built already.
-# Returns whether a patch exists.
+# Returns whether a patch exists. The known land grows as the people spread
+# (sprint 6); the patch follows it in steps of 100 km, finer as it grows. A
+# grown patch is built on a worker thread and swapped in when ready, so the
+# view never stalls for it; the first is built at once.
 func build(state: Dictionary) -> bool:
 	var sp: Dictionary = state.get("species", {})
 	if not sp.get("present", false):
 		return false
-	center = sp["direction"]
-	# The known land grows as the people spread (sprint 6); the patch follows
-	# it in steps of 100 km, finer as it grows, so it is rebuilt only now and then.
-	radius_km = maxf(350.0, ceil(float(sp.get("region_km", 350.0)) / 100.0) * 100.0)
-	var side := clampi(int(SIDE * sqrt(radius_km / 350.0)), SIDE, 400)
-	var key := "%s|%.1f|%d" % [str(center), radius_km, state.get("grid_generation", -1)]
+	var dir: Vector3 = sp["direction"]
+	var want := maxf(350.0, ceil(float(sp.get("region_km", 350.0)) / 100.0) * 100.0)
+	var side := clampi(int(SIDE * sqrt(want / 350.0)), SIDE, 400)
+	var key := "%s|%.1f|%d" % [str(dir), want, state.get("grid_generation", -1)]
 	if key == _built_for and _mesh.mesh != null:
 		return true
-	var arrays: Array = main.sim.get_region_mesh(center, radius_km, side, EXAGGERATION)
+	var grid_tail := "|%d" % state.get("grid_generation", -1)
+	var same_land := _mesh.mesh != null and _built_for.begins_with(str(dir) + "|") and _built_for.ends_with(grid_tail)
+	if same_land:
+		if _task < 0:
+			_task_key = key
+			_task_radius = want
+			_task = WorkerThreadPool.add_task(func(): _task_arrays = main.sim.get_region_mesh(dir, want, side, EXAGGERATION))
+		return true
+	center = dir
+	radius_km = want
+	return _install(main.sim.get_region_mesh(center, radius_km, side, EXAGGERATION), key)
+
+
+func _install(arrays: Array, key: String) -> bool:
 	var verts = arrays[Mesh.ARRAY_VERTEX]
 	if verts == null or (verts as PackedVector3Array).is_empty():
 		return false
@@ -82,6 +100,20 @@ func build(state: Dictionary) -> bool:
 	mesh_vertex_count = (verts as PackedVector3Array).size()
 	_built_for = key
 	return true
+
+
+# A grown patch built on the worker thread: swap it in.
+func _poll_task() -> void:
+	if _task < 0 or not WorkerThreadPool.is_task_completed(_task):
+		return
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_task = -1
+	var arrays := _task_arrays
+	_task_arrays = []
+	if arrays.size() == Mesh.ARRAY_MAX and _install(arrays, _task_key):
+		radius_km = _task_radius
+		if active:
+			main.globe.set_region(center, angle(), true, 0.0)
 
 
 func angle() -> float:
@@ -172,6 +204,7 @@ func _apply() -> void:
 
 
 func _process(delta: float) -> void:
+	_poll_task()
 	if not active:
 		return
 	if _blend < 1.0:

@@ -5,6 +5,10 @@
 # volcanic age at 100,000 years per second, a new one every 3 s at 1 million
 # years per second (one erupting while the last fades), and comets. Reports
 # average and 1%-low frame rates plus the simulation's per-layer tick times.
+# Then (sprint 6) it commits the world, lets the people live two centuries,
+# and runs Part 2's speeds in the homeland view with the people, the rivers
+# and the close-up terrain on screen, one at the top speed from orbit, and
+# one with the rain tool armed (its preview runs with every snapshot).
 # Run through tools/benchmark.ps1.
 extends RefCounted
 
@@ -26,25 +30,41 @@ const SEGMENTS := [
 	["1 million years/s, volcanic ages", 10, "ages"],
 	["1 month/s, comets", 3, "comets"],
 ]
+# Part 2's speeds (indices into its own table): [label, speed, view].
+const PART2_SEGMENTS := [
+	["Part 2, 1 season/s, homeland", 0, "homeland"],
+	["Part 2, 1 year/s, homeland", 1, "homeland"],
+	["Part 2, 3 years/s, homeland", 2, "homeland"],
+	["Part 2, 10 years/s, homeland", 3, "homeland"],
+	["Part 2, 30 years/s, homeland", 4, "homeland"],
+	["Part 2, 30 years/s, planet view", 4, "orbit"],
+	["Part 2, 1 year/s, rain armed", 1, "tool"],
+]
 
 var main: Node
 
 
 func run(main_node: Node, out_path: String) -> void:
 	main = main_node
+	main.profiling = OS.get_cmdline_user_args().has("--profile")
 	var tree: SceneTree = main.get_tree()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	main.ui.visible = true
 	var results := []
 	var t_start := Time.get_ticks_usec()
-	for seg in SEGMENTS:
+	var part1 := not OS.get_cmdline_user_args().has("--part2-only")
+	for seg in (SEGMENTS if part1 else []):
 		# Each segment starts from the same planet, so events don't pile up.
 		if String(seg[2]) in ["age", "ages", "comets"]:
 			main.new_planet(Game.default_config())
 			while not main.state.get("has_planet", false) or main.state.get("busy", true) or main._fate_seen < 0:
 				await tree.process_frame
 		results.append(await _segment(tree, seg[0], seg[1], seg[2]))
+	await _enter_part2(tree)
+	for seg in PART2_SEGMENTS:
+		results.append(await _segment(tree, seg[0], seg[1], seg[2]))
+	main.set_tool(-1)
 	var all_frames := PackedFloat64Array()
 	for r in results:
 		all_frames.append_array(r["frames_ms"])
@@ -73,6 +93,36 @@ func run(main_node: Node, out_path: String) -> void:
 	print(JSON.stringify(report, "  "))
 
 
+# Commits the world, names the people, calls rain on the plain (so they learn
+# to sow) and lets two centuries pass, nothing stopping time.
+func _enter_part2(tree: SceneTree) -> void:
+	Game.set_setting("attention", 0)
+	main.begin_age_of_life()
+	while not main.film.playing:
+		await tree.process_frame
+	main.film.skip()
+	main.film._finish()
+	await tree.process_frame
+	if main.name_dialog.is_open:
+		main.name_dialog._edit.text = "Benchfolk"
+		main.name_dialog._confirm()
+	main._attention_sent = -1
+	while not main.state.get("locked", false):
+		await tree.process_frame
+	main.sim.rain(main.state["species"]["plain_direction"])
+	main.set_speed(4)
+	main.set_paused(false)
+	var emerged: float = main.state["species"]["emerged_years"]
+	while main.state.get("time_years", 0.0) - emerged < 200.0:
+		await tree.process_frame
+		if main.state.get("paused", false):
+			main.set_paused(false)
+	if not main.region_view.active:
+		main.region_view.enter(false)
+	print("part 2 benchmark world: %d people in %d groups, known land %d km" % [
+		int(main.state["society"]["population"]), main.state["society"]["groups"].size(), int(main.state["society"]["known_km"])])
+
+
 func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dictionary:
 	main.set_paused(false)
 	main.set_speed(speed)
@@ -92,6 +142,14 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	var undos := 0
 	var last_event := -100.0
 	var events := 0
+	var part2 := sculpt in ["homeland", "orbit", "tool"]
+	if part2:
+		if sculpt == "orbit" and main.region_view.active:
+			main.toggle_region_view()
+		elif sculpt != "orbit" and not main.region_view.active:
+			main.region_view.enter(false)
+		main.set_tool(0 if sculpt == "tool" else -1)
+	var home: Vector3 = main.state.get("species", {}).get("direction", Vector3.UP)
 	while true:
 		await tree.process_frame
 		var now := Time.get_ticks_usec()
@@ -101,9 +159,22 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 		if t >= WARMUP_SECONDS:
 			frames.append((now - prev) / 1000.0)
 		prev = now
-		# Camera path: a full turn every 10 s, bobbing in latitude and zoom.
-		main.rig.set_view(t * TAU / 10.0, deg_to_rad(25.0 * sin(t * 0.7)), 2.6 + 1.1 * sin(t * 0.45))
-		if t - last_overlay_switch > 2.5:
+		if main.state.get("paused", false) and part2:
+			main.set_paused(false)
+		if sculpt in ["homeland", "tool"]:
+			# Around the homeland, low over the land, coming closer and going higher.
+			main.region_view.heading = t * TAU / 20.0
+			main.region_view.tilt = deg_to_rad(32.0 + 12.0 * sin(t * 0.5))
+			main.region_view._target_dist = 0.07 + 0.035 * sin(t * 0.4)
+			if sculpt == "tool":
+				main.set_tool_target(home.rotated(Vector3.UP, 0.04 * sin(t * 0.9)).rotated(Vector3.RIGHT, 0.04 * cos(t * 0.7)))
+			continue_overlays(t)
+		elif sculpt == "orbit":
+			main.rig.set_view(atan2(home.x, home.z) + 0.6 * sin(t * TAU / 15.0), asin(home.y) + 0.2 * sin(t * 0.5), 1.8 + 0.6 * sin(t * 0.45))
+		else:
+			# Camera path: a full turn every 10 s, bobbing in latitude and zoom.
+			main.rig.set_view(t * TAU / 10.0, deg_to_rad(25.0 * sin(t * 0.7)), 2.6 + 1.1 * sin(t * 0.45))
+		if not part2 and t - last_overlay_switch > 2.5:
 			overlay = (overlay + 1) % 6
 			main.set_overlay(overlay)
 			last_overlay_switch = t
@@ -152,9 +223,26 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	r["undos"] = undos
 	r["events"] = events
 	r["fate_stage_at_end"] = int(main.state.get("fate", {}).get("stage", 0))
+	if main.profiling:
+		var prof := {}
+		for k in main.profile:
+			var e: Array = main.profile[k]
+			prof[k] = {"avg_ms": e[0] / maxi(e[2], 1), "max_ms": e[1], "calls": e[2]}
+		r["main_thread"] = prof
+		main.profile = {}
+	if part2:
+		r["people"] = int(main.state.get("society", {}).get("population", 0))
+		r["groups"] = main.state.get("society", {}).get("groups", []).size()
+		main.set_tool_target(Vector3.ZERO)
 	r["paused_at_end"] = main.state.get("paused", false)
 	r["frames_ms"] = frames
 	return r
+
+
+# Part 2 stays in True colour; the overlays are Part 1's instruments.
+func continue_overlays(_t: float) -> void:
+	if main.globe.overlay != 0:
+		main.set_overlay(0)
 
 
 func _avg(a: Array) -> float:

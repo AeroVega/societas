@@ -785,18 +785,47 @@ func _on_autosave() -> void:
 
 # --- Per-frame -------------------------------------------------------------------
 
+# Where the main thread's time goes, by phase (tool runs with --profile).
+var profile := {}
+var profiling := false
+
+
+func _prof(key: String, since: int) -> int:
+	var now := Time.get_ticks_usec()
+	if profiling:
+		var e: Array = profile.get(key, [0.0, 0.0, 0])
+		var ms := (now - since) / 1000.0
+		profile[key] = [e[0] + ms, maxf(e[1], ms), e[2] + 1]
+	return now
+
+
+var _ui_pending := false  # the interface catches up with the snapshot a frame after its textures
+
+
 func _process(_delta: float) -> void:
 	if sim == null:
 		return
-	if sim.latest_version() != _version:
+	if _ui_pending and sim.latest_version() == _version:
+		# The frame after a snapshot's textures went up: the people on the
+		# land and the interface follow it (split so no frame does both).
+		_ui_pending = false
+		var tu := Time.get_ticks_usec()
+		if state.get("has_planet", false):
+			society_view.sync(state)
+		tu = _prof("society_view", tu)
+		snapshot_applied.emit(state)
+		_prof("hud", tu)
+	elif sim.latest_version() != _version:
+		var t := Time.get_ticks_usec()
 		_version = sim.fetch_snapshot()
 		state = sim.get_state()
+		t = _prof("get_state", t)
 		if state.get("has_planet", false):
 			var rebuilt := globe.sync_grid(sim, state)
 			globe.update_data(sim, state)
+			t = _prof("textures", t)
 			globe.set_sky(state.get("sky", {}))
 			event_view.sync(state)
-			society_view.sync(state)
 			_update_sun_from_state()
 			if rebuilt:
 				selected_cell = -1
@@ -806,6 +835,7 @@ func _process(_delta: float) -> void:
 				_sync_fate()
 				_sync_moon()
 				_sync_era()
+		t = _prof("sync_era", t)
 		_sync_developer_mode()
 		var saves: int = state.get("saves_done", 0)
 		if saves != _saves_seen:
@@ -813,9 +843,11 @@ func _process(_delta: float) -> void:
 			if ui:
 				var path: String = state.get("last_save_path", "")
 				ui.flash(("Saved to %s" % path) if state.get("last_save_ok", false) else String(state.get("last_save_message", "")))
-		snapshot_applied.emit(state)
+		_ui_pending = true
+	var t2 := Time.get_ticks_usec()
 	_update_sun()
 	_update_cursor()
+	_prof("per_frame", t2)
 
 
 func _update_sun_from_state() -> void:

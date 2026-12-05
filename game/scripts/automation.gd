@@ -25,6 +25,7 @@
 #   --report                   print the sky reading, the events and the mean temperature with --shot
 #   --shots=<dir>              capture the documentation screenshot set, then quit
 #   --part2-shots=<dir>        commit the default planet and capture the eon film, the homeland and a rain (sprint 5)
+#   --society-shots=<dir>      commit the default planet and capture a crisis building, answered and ignored (sprint 6)
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
@@ -62,6 +63,8 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/screenshot_set.gd").new().run(main, opts["shots"])
 	elif opts.has("part2-shots"):
 		await load("res://scripts/part2_shots.gd").new().run(main, opts["part2-shots"])
+	elif opts.has("society-shots"):
+		await load("res://scripts/society_shots.gd").new().run(main, opts["society-shots"])
 	elif opts.has("benchmark"):
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
 	elif opts.has("motion"):

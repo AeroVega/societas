@@ -587,11 +587,15 @@ void SimRunner::loop() {
         {
             std::lock_guard<std::mutex> lock(sim_mutex_);
             if (has_planet_) {
+                const bool was_running = !sim_->paused();
                 const auto t0 = Clock::now();
                 sim_->step();
                 tick_ms = ms_since(t0);
                 time_runs = !sim_->paused();
                 tick = sim_->tick();
+                // The simulation stopped time itself (Part 2's attention): the
+                // view must see the pause, though no command asked for it.
+                if (was_running && !time_runs) changed = true;
             }
         }
         const int interval = publish_interval_.load();

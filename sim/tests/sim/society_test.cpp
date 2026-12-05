@@ -313,3 +313,37 @@ TEST_CASE("society timeline on the default world (diagnostic)" * doctest::skip()
         }
     }
 }
+
+// A diagnostic, not a check: the screenshot run's world (the default planet
+// after 3 million years), rain on the plain, then years at a year a second.
+TEST_CASE("society after geological time (diagnostic)" * doctest::skip()) {
+    Simulation sim;
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.use_presets = true;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::set_speed(9));
+    while (sim.time_years() < 3e6) sim.step();
+    sim.apply(Command::of(CommandType::Commit));
+    REQUIRE(sim.locked());
+    sim.apply(Command::rain(sim.species().plain));
+    sim.apply(Command::set_speed(society::kDefaultSpeed));
+    sim.apply(Command::set_paused(false));
+    const double t0 = sim.time_years();
+    int64_t last = -1;
+    while (sim.time_years() - t0 < 60.0) {
+        if (sim.paused()) sim.apply(Command::set_paused(false));
+        if (sim.society().season != last) {
+            last = sim.society().season;
+            if (sim.time_years() - t0 > 18.0)
+                std::printf("y %.2f season %lld groups %zu events %zu problems %zu\n", sim.time_years() - t0,
+                            static_cast<long long>(last), sim.society().groups.size(), sim.society().events.size(),
+                            sim.society().problems.size());
+            std::fflush(stdout);
+        }
+        sim.step();
+        (void)sim.society_view();
+    }
+    std::printf("done at %.1f years\n", sim.time_years() - t0);
+}

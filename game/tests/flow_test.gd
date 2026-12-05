@@ -15,11 +15,15 @@ func _check(ok: bool, what: String) -> void:
 		_failures += 1
 
 
+# Waits for a condition on the state; then a frame more, since the interface
+# follows each snapshot a frame after its textures (main.gd).
 func _wait_for(cond: Callable, seconds := 30.0) -> bool:
 	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
 	while Time.get_ticks_msec() < end:
 		await tree.process_frame
 		if cond.call():
+			await tree.process_frame
+			await tree.process_frame
 			return true
 	return false
 
@@ -338,7 +342,14 @@ func _age_of_life() -> void:
 	_check(main.sim.get_texture_f_key() == 0, "the rain shows on the ground while it falls")
 	await _wait_for(func(): return main.state["society"]["first_harvest_years"] > 0.0, 30.0)
 	_check(main.state["society"]["first_harvest_years"] > 0.0, "the rain brings the first harvest")
-	_check(main.state["society"]["mana"] == rules["start_mana"] - rules["tools"][0]["cost"] + rules["first_harvest_mana"],
+	# Other moments may earn mana in the same season (a village by a river);
+	# the first harvest's own award comes once.
+	var first_awards := 0
+	for e in main.sim.get_record():
+		if int(e["kind"]) == 5 and String(e["title"]).contains("The first harvest"):
+			first_awards += 1
+	print("    mana after the first harvest: ", main.state["society"]["mana"])
+	_check(first_awards == 1 and main.state["society"]["mana"] >= rules["start_mana"] - rules["tools"][0]["cost"] + rules["first_harvest_mana"],
 		"which earns mana, once")
 	_check(main.state["society"]["cultivation"], "and teaches them to sow")
 	await _wait_for(func(): return main.sim.get_texture_g_key() != 0, 5.0)
