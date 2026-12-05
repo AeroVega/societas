@@ -6,7 +6,7 @@ You are building sprint 7 of **Societas**, a real-time god game about shaping a 
 
 Sprint 5 built the handoff into Part 2 ([brief](05-worldbuilding-to-intelligent-life.md)). Sprint 6 built the first loop that repeats: one people living off the land, weather that tests them with warning, two weather tools, time that slows for what matters, a record of cause and consequence, mana from history and the people's scoreboard ([brief](06-first-society-loop.md)). Sprint 7 widens that loop the way the pillar promises: geography splits the species into peoples, sets them apart, and decides whether they trade or fight when they meet. The people's own voices become the game's hint system, the player gets the first power over the land of this era, and the player's acts start to live on as stories.
 
-**This brief assumes sprints 5 and 6 landed as their briefs describe.** Read both reports before planning. Where a report differs from its brief, the report wins: build on what exists, and log how you adapted. If sprint 6's playtest found that its loop doesn't hold a player's interest, fix that first, and say in the plan what you put ahead of this brief's scope.
+**Sprint 5 is already merged. This brief is for use after sprint 6 is complete.** Read the sprint 5 and sprint 6 reports before planning. Where a report differs from its brief, the report wins: build on what exists, and log how you adapted. If sprint 6's playtest found that its loop doesn't hold a player's interest, fix that first, and say in the plan what you put ahead of this brief's scope.
 
 ## Read first, in this order
 
