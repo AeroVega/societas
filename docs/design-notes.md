@@ -42,7 +42,18 @@ Two other ideas to revisit as the gameplay narrative and mechanics take shape:
 - **Planting the story (stronger of the two):** early shaping quietly seeds what comes due later, like hot spots, plate boundaries, ocean basins and ore. It feeds the consequences pillar, but it only pays off in later chapters.
 - **Eon-scale crises:** the early eons get their own emergencies, like a runaway ice age or greenhouse, rescued by moving a continent off a pole or opening a volcano. It brings the crisis loop into the opening, but needs a carbon and ice model on top of the climate layers.
 
-**Decided Dec 3, 2026: the early eon is a design phase.** The player crafts the planet exactly as they want it. When first life appears, many of the planetary settings lock in as the game moves into the next chapter.
+**Decided Dec 3, 2026: the early eon is a design phase.** The player crafts the planet exactly as they want it. ~~When first life appears, many of the planetary settings lock in as the game moves into the next chapter.~~ Superseded Dec 4, 2026: the settings lock when the player commits (below).
+
+### Two parts: worldbuilding, then intelligent life
+
+Decided Dec 4, 2026 (Connie, in the sprint 5 brief), prototyped in sprint 5 ([report](sprints/05-worldbuilding-to-intelligent-life/REPORT.md)). This changes the role of the chapters above: the player no longer manages every biological era.
+
+- **Part 1 is worldbuilding.** The player shapes the planet, its orbit, spin, star and moon, for as long as they like, or starts from a preset or seed. The world sets the difficulty and plants the conditions later stories grow from.
+- **The commit.** When ready, the player reviews the complete list of what will lock and chooses **Begin the age of life**. Everything planet-defining locks then: continent-scale shape, planet size, orbit, day, tilt, star, moon, total water and the air's makeup.
+- **The eon movie.** The billions of years between play as a guided film: the world as built, first life, oxygen, life coming ashore and spreading, the first tool users. Each milestone has an age, a place and a cause; the camera tours them; the player can pause, continue, skip and replay. The times and places come from the simulation; the camera, timing and wording are authored.
+- **Part 2 begins with the first tool-using species.** The player names it and learns how the world shaped where it arose and what it inherits, including at least one choice the player made.
+- **Powers in Part 2 are local and paid for.** The player may only watch, or spend mana on local weather (the prototype has one power: rain over one region). The society answers the weather, not the player. Mana comes from the society's history: the first harvest is the first award. Terrain powers return later as a toolbelt.
+- **Detail where the species has been.** Close-up landscape renders only in regions the species has discovered, generated from the place and the seed so it is the same on every visit.
 
 ## Steering: nudge toward a living planet
 
@@ -270,7 +281,10 @@ The base game rolls credits when your species leaves the cradle and becomes mult
 - [x] How do the scoreboard metrics apply before a society exists?
 - [ ] How subtle should the earliest warning signs be before any tools are unlocked?
 - [ ] Does "acts instead of sliders" cover every slider, including the orbit nudge? The moon-forming impact can replace the spin and tilt sliders; the orbit nudge was asked about on Dec 3 and not settled.
-- [ ] Which planetary settings lock in when first life appears, and which stay open in later chapters?
+- [x] Which planetary settings lock in when first life appears, and which stay open in later chapters? Answered Dec 4, 2026: they lock at the player's commit to Part 2, not at first life, and all planet-defining settings lock (see "Two parts").
+- [ ] How does mana flow beyond the first harvest: which pieces of a society's history earn it, and how much?
+- [ ] Does the eon film need more milestones (complex life, a mass extinction, an ice age) once the simulation can show their causes?
+- [ ] How does the species discover new land, and what does discovery unlock beyond close-up detail?
 
 First life (write-up and numbers in [FIRST-LIFE.md](sprints/02-planet-you-can-shape/FIRST-LIFE.md)):
 

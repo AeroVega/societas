@@ -180,7 +180,7 @@ func _on_snapshot(state: Dictionary) -> void:
 	var params: Dictionary = state.get("params", {})
 	for mat in _materials:
 		if not _textures_bound or mat.get_shader_parameter("data_a") != tex["a"]:
-			for k in ["a", "b", "c", "d", "e"]:
+			for k in ["a", "b", "c", "d", "e", "f"]:
 				mat.set_shader_parameter("data_" + k, tex[k])
 			mat.set_shader_parameter("tex_width", tex["width"])
 		mat.set_shader_parameter("ocean_level", params.get("ocean_level_m", 0.0))
@@ -240,7 +240,7 @@ func _process(delta: float) -> void:
 		else:
 			_hovered_map = -1
 	if not on_map and main.brush_kind < 0 and _pointer_on_globe():
-		probe = main.rig.pick(get_viewport().get_mouse_position())
+		probe = main.pick(get_viewport().get_mouse_position())
 	var uv := dir_to_uv(probe) if probe != Vector3.ZERO else Vector2(-1, -1)
 	var active: int = main.globe.overlay
 	var flow_time: float = main.flow_time
@@ -251,6 +251,7 @@ func _process(delta: float) -> void:
 		mat.set_shader_parameter("marker_uv", uv)
 		mat.set_shader_parameter("flow_time", flow_time)
 		mat.set_shader_parameter("season_cos", main.globe.season_cos)
+		mat.set_shader_parameter("eon_myr", main.globe.eon_myr)
 		mat.set_shader_parameter("current_shimmer", 0.0 if reduced else 1.0)
 		_hover_amount[i] = lerpf(_hover_amount[i], 1.0 if i == _hovered_map else 0.0, fade)
 		mat.set_shader_parameter("hover", _hover_amount[i])

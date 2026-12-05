@@ -10,6 +10,7 @@
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 
 #include "societas/sim/globe_mesh.h"
+#include "societas/sim/region.h"
 
 using namespace godot;
 namespace core = societas;
@@ -149,6 +150,16 @@ void SimCore::_bind_methods() {
     ClassDB::bind_static_method("SimCore", D_METHOD("speed_values"), &SimCore::speed_values);
     ClassDB::bind_static_method("SimCore", D_METHOD("preset_table"), &SimCore::preset_table);
     ClassDB::bind_static_method("SimCore", D_METHOD("summarize_presets", "choice"), &SimCore::summarize_presets);
+    ClassDB::bind_method(D_METHOD("commit"), &SimCore::commit);
+    ClassDB::bind_method(D_METHOD("name_species", "name"), &SimCore::name_species);
+    ClassDB::bind_method(D_METHOD("rain", "direction"), &SimCore::rain);
+    ClassDB::bind_method(D_METHOD("preview_commit"), &SimCore::preview_commit);
+    ClassDB::bind_method(D_METHOD("get_region_mesh", "center", "radius_km", "side", "exaggeration"),
+                         &SimCore::get_region_mesh);
+    ClassDB::bind_method(D_METHOD("get_texture_f"), &SimCore::get_texture_f);
+    ClassDB::bind_method(D_METHOD("get_texture_f_key"), &SimCore::get_texture_f_key);
+    ClassDB::bind_static_method("SimCore", D_METHOD("society_rules"), &SimCore::society_rules);
+    ClassDB::bind_method(D_METHOD("rain_total_mm", "center", "at"), &SimCore::rain_total_mm);
 }
 
 SimCore::SimCore() : runner_(std::make_unique<core::SimRunner>()) { held_ = runner_->latest(); }
@@ -259,6 +270,115 @@ void SimCore::act(int kind, const Vector3 &direction) {
 
 void SimCore::undo() { runner_->push(core::Command::of(core::CommandType::Undo)); }
 void SimCore::redo() { runner_->push(core::Command::of(core::CommandType::Redo)); }
+
+void SimCore::commit() { runner_->push(core::Command::of(core::CommandType::Commit)); }
+void SimCore::name_species(const String &name) {
+    runner_->push(core::Command::name_species(name.utf8().get_data()));
+}
+void SimCore::rain(const Vector3 &direction) { runner_->push(core::Command::rain(core::normalize(to_core(direction)))); }
+
+Dictionary SimCore::preview_commit() {
+    const core::CommitPreview p = runner_->preview_commit();
+    Dictionary d;
+    d["ready"] = p.ready;
+    d["reason"] = String::utf8(p.reason.c_str());
+    Array locks, seeds;
+    for (const core::LockItem &l : p.locks) {
+        Dictionary e;
+        e["id"] = String::utf8(l.id.c_str());
+        e["name"] = String::utf8(l.name.c_str());
+        e["value"] = String::utf8(l.value.c_str());
+        locks.push_back(e);
+    }
+    for (const core::StorySeed &s : p.seeds) {
+        Dictionary e;
+        e["id"] = String::utf8(s.id.c_str());
+        e["title"] = String::utf8(s.title.c_str());
+        e["text"] = String::utf8(s.text.c_str());
+        e["advantage"] = s.advantage;
+        seeds.push_back(e);
+    }
+    d["locks"] = locks;
+    d["seeds"] = seeds;
+    return d;
+}
+
+Dictionary SimCore::society_rules() {
+    Dictionary d;
+    d["start_mana"] = core::society::kStartMana;
+    d["rain_cost"] = core::society::kRainCost;
+    d["first_harvest_mana"] = core::society::kFirstHarvestMana;
+    d["rain_radius_km"] = core::society::kRainRadiusKm;
+    d["rain_years"] = core::society::kRainYears;
+    d["rain_peak_mm"] = core::society::kRainPeakMm;
+    d["last_speed_index"] = core::society::kLastSpeedIndex;
+    d["homeland_radius_km"] = core::eon::kHomelandRadiusKm;
+    d["arrival_per_myr"] = core::Snapshot::kFArrivalPerMyr;
+    return d;
+}
+
+double SimCore::rain_total_mm(const Vector3 &center, const Vector3 &at) const {
+    const double r = held_->has_planet ? held_->params.radius_km : core::constants::kEarthRadiusKm;
+    return core::rain_total_mm(core::normalize(to_core(center)), core::normalize(to_core(at)), r);
+}
+
+PackedByteArray SimCore::get_texture_f() const { return to_bytes(held_->texture_f); }
+int64_t SimCore::get_texture_f_key() const { return static_cast<int64_t>(held_->texture_f_key); }
+
+Array SimCore::get_region_mesh(const Vector3 &center, double radius_km, int side, double exaggeration) const {
+    Array arrays;
+    arrays.resize(Mesh::ARRAY_MAX);
+    if (!held_->has_planet || side < 2 || side > 1024) return arrays;
+    const core::Snapshot &s = *held_;
+    const double R = s.params.radius_km;
+    const core::RegionPatch patch = core::build_region_patch(*s.grid, s.elevation, s.config.seed, R,
+                                                             core::normalize(to_core(center)), radius_km, side);
+    const int64_t n = static_cast<int64_t>(patch.dirs.size());
+    const double sea = s.params.ocean_level_m;
+    const double scale = exaggeration / (R * 1000.0);
+    // Positions as the shader places them: the surface (land, or the flat sea).
+    std::vector<core::Vec3> pos(static_cast<size_t>(n));
+    for (int64_t v = 0; v < n; ++v)
+        pos[v] = patch.dirs[v] * (1.0 + scale * std::max(static_cast<double>(patch.height_m[v]), sea));
+    PackedVector3Array vertices, normals;
+    PackedFloat32Array custom0, custom1;
+    vertices.resize(n);
+    normals.resize(n);
+    custom0.resize(n * 4);
+    custom1.resize(n * 4);
+    const int w = patch.side;
+    for (int64_t v = 0; v < n; ++v) {
+        const int i = static_cast<int>(v % w), j = static_cast<int>(v / w);
+        // The normal from the neighbouring vertices (east and north on the grid).
+        const core::Vec3 e = pos[j * w + std::min(i + 1, w - 1)] - pos[j * w + std::max(i - 1, 0)];
+        const core::Vec3 nn = pos[std::min(j + 1, w - 1) * w + i] - pos[std::max(j - 1, 0) * w + i];
+        core::Vec3 normal = core::normalize(core::cross(e, nn));
+        if (core::dot(normal, patch.dirs[v]) < 0.0) normal = -normal;
+        vertices.set(v, to_godot(pos[v]));
+        normals.set(v, to_godot(normal));
+        for (int k = 0; k < 3; ++k) {
+            custom0.set(4 * v + k, static_cast<float>(patch.cells[3 * v + k]));
+            custom1.set(4 * v + k, patch.weights[3 * v + k]);
+        }
+        custom0.set(4 * v + 3, patch.height_m[v]);
+        custom1.set(4 * v + 3, patch.reach[v]);
+    }
+    PackedInt32Array indices;
+    indices.resize(static_cast<int64_t>(patch.indices.size()));
+    // The core winds counter-clockwise seen from outside; Godot culls
+    // counter-clockwise faces, so the order flips.
+    for (size_t t = 0; t + 2 < patch.indices.size(); t += 3) {
+        indices.set(static_cast<int64_t>(t), patch.indices[t]);
+        indices.set(static_cast<int64_t>(t + 1), patch.indices[t + 2]);
+        indices.set(static_cast<int64_t>(t + 2), patch.indices[t + 1]);
+    }
+    arrays[Mesh::ARRAY_VERTEX] = vertices;
+    arrays[Mesh::ARRAY_NORMAL] = normals;
+    arrays[Mesh::ARRAY_CUSTOM0] = custom0;
+    arrays[Mesh::ARRAY_CUSTOM1] = custom1;
+    arrays[Mesh::ARRAY_INDEX] = indices;
+    return arrays;
+}
 
 void SimCore::load_bytes(const PackedByteArray &bytes) {
     runner_->load(std::vector<uint8_t>(bytes.ptr(), bytes.ptr() + bytes.size()));
@@ -449,6 +569,108 @@ Dictionary SimCore::get_state() const {
     sky["light"] = Vector3(static_cast<real_t>(s.sky.light[0]), static_cast<real_t>(s.sky.light[1]),
                            static_cast<real_t>(s.sky.light[2]));
     d["sky"] = sky;
+
+    // Part 2 (sprint 5): the era, the eons' history, the species and its society.
+    d["era"] = static_cast<int>(s.era);
+    d["locked"] = s.era != core::Era::Worldbuilding;
+    d["max_speed_index"] = s.max_speed_index;
+    Dictionary eon;
+    eon["committed"] = s.commit_years >= 0.0;
+    eon["commit_years"] = s.commit_years;
+    eon["oxygen_years"] = s.oxygen_years;
+    eon["pressure_before_bar"] = s.pressure_before_bar;
+    eon["pressure_after_bar"] = s.pressure_after_bar;
+    Array milestones, seeds;
+    for (const auto &m : s.milestones) {
+        Dictionary e;
+        e["kind"] = static_cast<int>(m.kind);
+        e["years"] = m.years;
+        e["direction"] = to_godot(m.place);
+        e["planet_scale"] = m.planet_scale;
+        e["title"] = String::utf8(m.title.c_str());
+        e["where"] = String::utf8(m.where.c_str());
+        e["cause"] = String::utf8(m.cause.c_str());
+        milestones.push_back(e);
+    }
+    for (const auto &sd : s.seeds) {
+        Dictionary e;
+        e["id"] = String::utf8(sd.id.c_str());
+        e["title"] = String::utf8(sd.title.c_str());
+        e["text"] = String::utf8(sd.text.c_str());
+        e["advantage"] = sd.advantage;
+        seeds.push_back(e);
+    }
+    eon["milestones"] = milestones;
+    eon["seeds"] = seeds;
+    d["eon"] = eon;
+    const core::Species &sp = s.species;
+    Dictionary species;
+    species["present"] = sp.present();
+    species["name"] = String::utf8(sp.name.c_str());
+    species["emerged_years"] = sp.emerged_years;
+    species["origin_cell"] = sp.origin_cell;
+    species["direction"] = to_godot(sp.origin);
+    species["region_km"] = sp.region_km;
+    Array circumstances;
+    for (const auto &c : sp.circumstances) {
+        Dictionary e;
+        e["id"] = String::utf8(c.id.c_str());
+        e["title"] = String::utf8(c.title.c_str());
+        e["text"] = String::utf8(c.text.c_str());
+        e["advantage"] = c.advantage;
+        e["your_choice"] = c.your_choice;
+        circumstances.push_back(e);
+    }
+    species["circumstances"] = circumstances;
+    species["plain_cell"] = sp.plain_cell;
+    species["plain_direction"] = to_godot(sp.plain);
+    species["plain_rain_mm"] = sp.plain_rain_mm;
+    species["grain_need_mm"] = sp.grain_need_mm;
+    species["plain_where"] = String::utf8(sp.plain_where.c_str());
+    if (sp.present() && s.grid && sp.origin_cell < s.grid->cell_count()) {
+        species["latitude_deg"] = s.grid->latitude(sp.origin_cell) * core::kRadToDeg;
+        species["longitude_deg"] = s.grid->longitude(sp.origin_cell) * core::kRadToDeg;
+    }
+    d["species"] = species;
+    const core::Society &so = s.society;
+    Dictionary society;
+    society["mana"] = so.mana;
+    society["year_index"] = so.year_index;
+    society["next_harvest_years"] = so.next_harvest_years;
+    society["first_harvest_years"] = so.first_harvest_years;
+    society["bountiful"] = so.bountiful;
+    Array harvests, chronicle, rains;
+    for (const auto &h : so.harvests) {
+        Dictionary e;
+        e["years"] = h.years;
+        e["year_index"] = h.year_index;
+        e["natural_mm"] = h.natural_mm;
+        e["player_mm"] = h.player_mm;
+        e["need_mm"] = h.need_mm;
+        e["bountiful"] = h.bountiful();
+        harvests.push_back(e);
+    }
+    for (const auto &c : so.chronicle) {
+        Dictionary e;
+        e["years"] = c.years;
+        e["kind"] = static_cast<int>(c.kind);
+        e["title"] = String::utf8(c.title.c_str());
+        e["text"] = String::utf8(c.text.c_str());
+        chronicle.push_back(e);
+    }
+    for (const auto &r : s.rains) {
+        Dictionary e;
+        e["direction"] = to_godot(r.center);
+        e["start_years"] = r.start_years;
+        e["end_years"] = r.end_years;
+        e["clouds"] = r.clouds;
+        e["wet"] = r.wet;
+        rains.push_back(e);
+    }
+    society["harvests"] = harvests;
+    society["chronicle"] = chronicle;
+    society["rains"] = rains;
+    d["society"] = society;
 
     Dictionary times;
     times["tick_ms"] = s.tick_ms;

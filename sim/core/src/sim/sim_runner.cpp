@@ -8,6 +8,7 @@
 #include <system_error>
 
 #include "societas/util/half.h"
+#include "societas/util/rng.h"
 
 namespace societas {
 
@@ -28,6 +29,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_c.swap(reuse->texture_c);
         s->texture_d.swap(reuse->texture_d);
         s->texture_e.swap(reuse->texture_e);
+        s->texture_f.swap(reuse->texture_f);
+        s->texture_f_key = reuse->texture_f_key;  // what the lent buffer holds
     }
     const auto t0 = Clock::now();
     s->version = version;
@@ -84,6 +87,19 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->ages.push_back({a.center, a.start_years, a.years_left, sim.age_shown(a), a.erupting()});
     for (const Strike &k : sim.fate().strikes) s->strikes.push_back({k.center, k.years, sim.strike_shown(k)});
     s->events_slowed = sim.events_slowed();
+    s->era = sim.era();
+    s->max_speed_index = sim.max_speed_index();
+    s->commit_years = sim.eon().commit_years;
+    s->oxygen_years = sim.eon().oxygen_years;
+    s->pressure_before_bar = sim.eon().pressure_before_bar;
+    s->pressure_after_bar = sim.eon().pressure_after_bar;
+    s->milestones = sim.eon().milestones;
+    s->seeds = sim.eon().seeds;
+    s->species = sim.species();
+    s->society = sim.society();
+    for (const RainEvent &r : sim.society().rains)
+        s->rains.push_back({r.center, r.start_years, r.end_years, rain_clouds_shown(r, sim.time_years()),
+                            rain_wet_shown(r, sim.time_years())});
     s->life_odds = sim.life_odds();
     s->life = sim.life();
     const int life_cell = s->life.first_life_cell;
@@ -92,6 +108,17 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
 
     s->elevation = sim.elevation();
     climate.downscale(s->elevation, s->params.ocean_level_m, s->climate, threads);
+    // Paid rain: its clouds and its rain on the view's fields while it falls.
+    // The climate's own fields are untouched (a god's rain is extra water;
+    // the decision log has the distortion).
+    struct RainShape {
+        Vec3 center;
+        double cos_reach, clouds, wet;
+    };
+    std::vector<RainShape> rain_shapes;
+    for (const Snapshot::RainView &r : s->rains)
+        if (r.clouds > 0.0 || r.wet > 0.0)
+            rain_shapes.push_back({normalize(r.center), std::cos(society::kRainRadiusKm / s->params.radius_km), r.clouds, r.wet});
 
     const int n = sim.grid().cell_count();
     const int w = Snapshot::kTextureWidth;
@@ -104,6 +131,24 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->texture_c.resize(texels * 4);
     s->texture_d.resize(texels * 4);
     s->texture_e.resize(texels * 4);
+    const std::vector<float> &arrival = sim.eon().arrival_myr;
+    const bool has_arrival = arrival.size() == static_cast<size_t>(climate.coarse().cell_count());
+    const std::vector<float> &land_share = climate.land_share();
+    // Texture F is rebuilt only when its key changes: a lent buffer that
+    // already holds this key's texture is kept as it is.
+    bool fresh_f = true;
+    {
+        // Part 1 has no life to show, so F is built once per planet and grid
+        // (a brush stroke doesn't rebuild it); Part 2 follows the terrain and
+        // the climate's yearly means.
+        uint64_t key = hash64(sim.eon_serial() * 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(sim.grid_generation()));
+        if (sim.locked())
+            key = hash64(key ^ sim.terrain_serial() ^ (static_cast<uint64_t>(std::floor(sim.time_years())) << 20));
+        key = rain_shapes.empty() ? (key | 1u) : 0;
+        fresh_f = key == 0 || key != s->texture_f_key || s->texture_f.size() != texels * 4;
+        s->texture_f_key = key;
+    }
+    s->texture_f.resize(texels * 4);
     const std::vector<float> &slope_e = climate.fine_slope_east();
     const std::vector<float> &slope_n = climate.fine_slope_north();
     const FineClimate &f = s->climate;
@@ -131,14 +176,60 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                           sim.aerosols().mean_ash(), sim.aerosols().mean_haze(), area > 0.0 ? iced / area : 0.0);
     }
     // Pack in parallel chunks; each thread writes only its own cells.
+    const double sea_level = s->params.ocean_level_m;
     auto pack = [&](int begin, int end) {
     for (int c = begin; c < end; ++c) {
         uint16_t *a = &s->texture_a[4 * static_cast<size_t>(c)];
         uint16_t *b = &s->texture_b[4 * static_cast<size_t>(c)];
+        // Paid rain over this cell: its share of the peak, and how it shows.
+        double rain_clouds = 0.0, rain_wet = 0.0, rain_mm_yr = 0.0;
+        for (const RainShape &r : rain_shapes) {
+            const Vec3 &at = s->grid->center(c);
+            if (dot(at, r.center) < r.cos_reach) continue;
+            const double total = rain_total_mm(r.center, at, s->params.radius_km);
+            const double share = total / society::kRainPeakMm;
+            rain_clouds = std::max(rain_clouds, r.clouds * std::min(1.0, 1.6 * share));
+            rain_wet = std::max(rain_wet, r.wet * share);
+            rain_mm_yr += r.clouds * total / society::kRainYears;
+        }
+        if (rain_clouds > 0.0) s->climate.cloud[c] = static_cast<float>(std::max<double>(f.cloud[c], rain_clouds));
         a[0] = float_to_half(s->elevation[c]);
         a[1] = float_to_half(f.temperature_c[c]);
-        a[2] = float_to_half(f.precipitation_mm_yr[c]);
+        a[2] = float_to_half(static_cast<float>(f.precipitation_mm_yr[c] + rain_mm_yr));
         a[3] = float_to_half(f.ice[c]);
+        if (fresh_f) {
+            // Texture F: life's arrival, its potential cover, the wet ground.
+            uint8_t *t = &s->texture_f[4 * static_cast<size_t>(c)];
+            const bool land = s->elevation[c] > sea_level;
+            uint32_t code = 65535;
+            if (has_arrival) {
+                double sum = 0.0, wsum = 0.0;
+                for (int k = 0; k < 3; ++k) {
+                    const int cc = mapping.interp_cell(c, k);
+                    if ((land_share[cc] >= 0.5f) != land) continue;
+                    sum += mapping.interp_weight(c, k) * arrival[cc];
+                    wsum += mapping.interp_weight(c, k);
+                }
+                const double myr = wsum > 1e-6 ? sum / wsum : arrival[mapping.parent(c)];
+                if (myr < eon::kNeverMyr * 0.5)
+                    code = static_cast<uint32_t>(std::clamp(std::lround(myr * Snapshot::kFArrivalPerMyr), 0l, 65534l));
+            }
+            t[0] = static_cast<uint8_t>(code >> 8);
+            t[1] = static_cast<uint8_t>(code & 0xFF);
+            double cover = 0.0;
+            if (land) {
+                cover = food_index(f.annual_temperature_c[c], f.annual_precipitation_mm[c]) * (1.0 - f.ice[c]);
+            } else {
+                // Sea life gathers where the sea is shallow and where cold
+                // currents bring up nutrients.
+                const double depth = sea_level - s->elevation[c];
+                const double shallow = 1.0 - std::clamp((depth - 100.0) / 1400.0, 0.0, 1.0);
+                const double upwelling = std::clamp(-f.current_heat[c] / 20.0, 0.0, 1.0);
+                cover = std::clamp(0.15 + 0.55 * shallow + 0.5 * upwelling, 0.0, 1.0) * (1.0 - f.ice[c]);
+            }
+            t[2] = static_cast<uint8_t>(std::lround(std::clamp(cover, 0.0, 1.0) * 255.0));
+            t[3] = static_cast<uint8_t>(std::lround(std::clamp(rain_wet, 0.0, 1.0) * 255.0));
+        }
         b[0] = float_to_half(static_cast<float>(f.biome[c]));
         b[1] = float_to_half(f.wind_east[c]);
         b[2] = float_to_half(f.wind_north[c]);
@@ -302,6 +393,16 @@ Explanation SimRunner::explain(int cell) {
     std::lock_guard<std::mutex> lock(sim_mutex_);
     if (!has_planet_ || cell < 0 || cell >= sim_->grid().cell_count()) return Explanation{};
     return sim_->climate().explain(cell, sim_->elevation(), sim_->params().ocean_level_m);
+}
+
+CommitPreview SimRunner::preview_commit() {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_) {
+        CommitPreview p;
+        p.reason = "No planet yet.";
+        return p;
+    }
+    return societas::preview_commit(*sim_);
 }
 
 bool SimRunner::handle_requests() {

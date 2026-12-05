@@ -1,0 +1,166 @@
+#include "societas/sim/region.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "societas/util/binary_io.h"
+#include "societas/util/noise.h"
+#include "societas/util/rng.h"
+
+namespace societas {
+
+namespace {
+
+// Barycentric weights of direction d in the flat triangle (a, b, c); false
+// when d lies outside it (as GridMapping does for the levels' links).
+bool barycentric(const Vec3 &d, const Vec3 &a, const Vec3 &b, const Vec3 &c, double w[3]) {
+    const Vec3 n = cross(b - a, c - a);
+    const double denom = dot(d, n);
+    if (denom <= 0.0) return false;
+    const Vec3 p = d * (dot(a, n) / denom);
+    const double nn = dot(n, n);
+    w[1] = dot(cross(p - a, c - a), n) / nn;
+    w[2] = dot(cross(b - a, p - a), n) / nn;
+    w[0] = 1.0 - w[1] - w[2];
+    const double eps = -1e-9;
+    return w[0] >= eps && w[1] >= eps && w[2] >= eps;
+}
+
+double smooth01(double x) {
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
+
+// The detail field is fixed for the planet: one noise per seed.
+GradientNoise detail_noise(uint64_t seed) { return GradientNoise(hash64(seed ^ 0xDE7A11ull)); }
+
+double height_with(const GradientNoise &noise, const HexGrid &grid, const std::vector<float> &elevation,
+                   double planet_radius_km, const Vec3 &dir, double edge);
+
+}  // namespace
+
+void cell_weights(const HexGrid &grid, const Vec3 &dir, int cells[3], double weights[3]) {
+    const Vec3 d = normalize(dir);
+    const int p = grid.cell_at(d);
+    const int b = grid.neighbor_begin(p), cnt = grid.neighbor_count(p);
+    for (int k = 0; k < cnt; ++k) {
+        const int q = grid.neighbor(b + k);
+        const int r = grid.neighbor(b + (k + 1) % cnt);
+        double w[3];
+        if (barycentric(d, grid.center(p), grid.center(q), grid.center(r), w)) {
+            double sum = 0.0;
+            for (double &v : w) {
+                v = std::max(0.0, v);
+                sum += v;
+            }
+            cells[0] = p;
+            cells[1] = q;
+            cells[2] = r;
+            for (int i = 0; i < 3; ++i) weights[i] = w[i] / sum;
+            return;
+        }
+    }
+    cells[0] = cells[1] = cells[2] = p;
+    weights[0] = 1.0;
+    weights[1] = weights[2] = 0.0;
+}
+
+double region_height_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
+                       const Vec3 &dir, double edge) {
+    return height_with(detail_noise(seed), grid, elevation, planet_radius_km, dir, edge);
+}
+
+namespace {
+
+double height_with(const GradientNoise &noise, const HexGrid &grid, const std::vector<float> &elevation,
+                   double planet_radius_km, const Vec3 &dir, double edge) {
+    int ids[3];
+    double w[3];
+    cell_weights(grid, dir, ids, w);
+    double h = 0.0, lo = 1e9, hi = -1e9;
+    for (int i = 0; i < 3; ++i) {
+        const double e = elevation[ids[i]];
+        h += w[i] * e;
+        lo = std::min(lo, e);
+        hi = std::max(hi, e);
+    }
+    // Rougher where the cells already differ (mountains), gentle on plains.
+    const double amp =
+        std::min(region::kDetailMaxM, region::kDetailBaseM + region::kDetailReliefShare * (hi - lo));
+    const Vec3 p = normalize(dir) * (planet_radius_km / region::kDetailWavelengthKm);
+    const double rolling = noise.fbm(p, 6);
+    const double ridges = noise.ridged(p * 1.7 + Vec3{3.1, 7.4, 1.9}, 5) - 0.5;
+    const double ridged_share = smooth01((hi - lo - 300.0) / 1500.0);  // ridges where the relief is high
+    const double detail = amp * ((1.0 - ridged_share) * rolling + ridged_share * 1.6 * ridges);
+    const double fade = 1.0 - smooth01((edge - region::kEdgeFadeStart) / (1.0 - region::kEdgeFadeStart));
+    return h + detail * fade;
+}
+
+}  // namespace
+
+RegionPatch build_region_patch(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed,
+                               double planet_radius_km, const Vec3 &center, double radius_km, int side) {
+    RegionPatch patch;
+    side = std::max(2, side);
+    patch.side = side;
+    const Vec3 c = normalize(center);
+    // The local east and north at the centre (z is the spin axis).
+    Vec3 east = cross(Vec3{0.0, 0.0, 1.0}, c);
+    if (length(east) < 1e-9) east = Vec3{1.0, 0.0, 0.0};
+    east = normalize(east);
+    const Vec3 north = cross(c, east);
+    const size_t n = static_cast<size_t>(side) * side;
+    patch.dirs.resize(n);
+    patch.height_m.resize(n);
+    patch.cells.resize(3 * n);
+    patch.weights.resize(3 * n);
+    patch.reach.resize(n);
+    const double angle_radius = radius_km / planet_radius_km;
+    const GradientNoise noise = detail_noise(seed);
+    for (int j = 0; j < side; ++j) {
+        for (int i = 0; i < side; ++i) {
+            const size_t v = static_cast<size_t>(j) * side + i;
+            // A square of the plane mapped onto the sphere by distance and bearing.
+            const double x = (2.0 * i / (side - 1) - 1.0) * angle_radius;
+            const double y = (2.0 * j / (side - 1) - 1.0) * angle_radius;
+            const double r = std::sqrt(x * x + y * y);
+            Vec3 d = c;
+            if (r > 1e-12) {
+                const Vec3 toward = (east * x + north * y) / r;
+                d = normalize(c * std::cos(r) + toward * std::sin(r));
+            }
+            patch.dirs[v] = d;
+            patch.reach[v] = static_cast<float>(r / angle_radius);
+            patch.height_m[v] =
+                static_cast<float>(height_with(noise, grid, elevation, planet_radius_km, d, r / angle_radius));
+            int ids[3];
+            double w[3];
+            cell_weights(grid, d, ids, w);
+            for (int k = 0; k < 3; ++k) {
+                patch.cells[3 * v + k] = ids[k];
+                patch.weights[3 * v + k] = static_cast<float>(w[k]);
+            }
+        }
+    }
+    patch.indices.reserve(static_cast<size_t>(side - 1) * (side - 1) * 6);
+    for (int j = 0; j + 1 < side; ++j) {
+        for (int i = 0; i + 1 < side; ++i) {
+            const int a = j * side + i, b = a + 1, cc = a + side, d = cc + 1;
+            // Counter-clockwise seen from outside the sphere (east = +i, north = +j).
+            patch.indices.insert(patch.indices.end(), {a, b, d, a, d, cc});
+        }
+    }
+    return patch;
+}
+
+uint64_t RegionPatch::fingerprint() const {
+    uint64_t h = kFnvOffset;
+    fnv1a(h, dirs.data(), dirs.size() * sizeof(Vec3));
+    fnv1a(h, height_m.data(), height_m.size() * sizeof(float));
+    fnv1a(h, cells.data(), cells.size() * sizeof(int32_t));
+    fnv1a(h, weights.data(), weights.size() * sizeof(float));
+    fnv1a(h, indices.data(), indices.size() * sizeof(int32_t));
+    return h;
+}
+
+}  // namespace societas

@@ -231,11 +231,117 @@ func run(main_node: Node) -> int:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.settings_path))
 
 	await _events_on_the_planet()
+	await _age_of_life()
 
-	for slot in ["flow_test", "sprint_1_save", "near_life", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
+	for slot in ["flow_test", "sprint_1_save", "near_life", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT,
+			Game.BEFORE_LIFE_SLOT]:
 		DirAccess.remove_absolute(Game.slot_absolute_path(slot))
 	print("PASS" if _failures == 0 else "FAILED: %d" % _failures)
 	return 0 if _failures == 0 else 1
+
+
+# Sprint 5: the commit and its lock list, the eon film's controls, naming
+# the species, the homeland's close-up view, paid rain and the first
+# harvest's mana, the history, and the way back to the designed world.
+func _age_of_life() -> void:
+	DirAccess.remove_absolute(Game.slot_absolute_path(Game.BEFORE_LIFE_SLOT))
+	main.new_planet({"seed": 1, "start_mode": "seeded", "presets": {}, "grid_level": 6, "climate_level": 4})
+	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._era_seen == 0)
+	_check(main.ui._commit_button.visible and not main.ui.part2.visible, "Part 1 offers the way into the age of life")
+	# Keep building: the dialog pauses time, and closing it lets time run again.
+	main.set_paused(false)
+	await _wait_for(func(): return not main.state.get("paused", true), 5.0)
+	main.commit_panel.open()
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	_check(main.state.get("paused", false), "the commit dialog pauses time")
+	main.commit_panel.close()
+	await _wait_for(func(): return not main.state.get("paused", true), 5.0)
+	_check(not main.state.get("paused", true) and not main.state.get("locked", true), "keep building: time runs again, nothing locked")
+	await tree.create_timer(0.4).timeout  # the dialog fades out
+	main.commit_panel.open()
+	var preview: Dictionary = main.commit_panel.preview
+	var ids := []
+	for l in preview.get("locks", []):
+		ids.append(l["id"])
+	_check(preview.get("ready", false) and ids.size() == 9, "the commit lists what will lock")
+	_check(["terrain", "size", "star", "orbit", "day", "tilt", "moon", "water", "air"].all(func(id): return ids.has(id)),
+		"the lock list is complete")
+	_check(preview.get("seeds", []).size() >= 4, "and what the world hands the story")
+	var tilt: float = main.state["params"]["axial_tilt_deg"]
+	main.commit_panel._confirm()
+	await _wait_for(func(): return main.state.get("locked", false), 30.0)
+	_check(main.state.get("locked", false), "the world is committed")
+	await _wait_for(func(): return main.state.get("saves_done", 0) > 0 and main.has_before_life_save(), 10.0)
+	_check(main.has_before_life_save(), "the world before the commit is saved")
+	_check(main.film.playing and not main.ui.visible, "the eon film plays, without the instruments")
+	_check(not main.ui._part1_boxes[0].visible and main.ui.part2.visible, "the planet's controls give way to Part 2's")
+	# The core refuses what the interface no longer shows.
+	main.sim.set_params({"axial_tilt_deg": tilt + 10.0})
+	var cell: int = main.state["species"]["origin_cell"]
+	var height: float = main.sim.cell_info(cell)["elevation_m"]
+	main.sim.brush(0, main.sim.cell_center(cell), 500.0, 1500.0)
+	await tree.create_timer(0.4).timeout
+	_check(main.state["params"]["axial_tilt_deg"] == tilt and main.sim.cell_info(cell)["elevation_m"] == height,
+		"locked settings and terrain stay as committed")
+	# The film: pause, continue, skip.
+	await _wait_for(func(): return main.film.beat >= 1, 20.0)
+	main.film.toggle_pause()
+	var t: float = main.film.t
+	await tree.create_timer(0.4).timeout
+	_check(main.film.paused and main.film.t == t, "the film pauses")
+	main.film.toggle_pause()
+	await tree.create_timer(0.3).timeout
+	_check(main.film.t > t, "and continues")
+	_check(main.globe.film_eon >= main.state["eon"]["commit_years"] / 1e6, "the film moves the age the globe shows")
+	_check(main.film._title.text == main.state["eon"]["milestones"][main.film.beat]["title"], "each milestone has its caption")
+	main.film.skip()
+	_check(main.film.done and main.region_view.active, "skipping goes to the species' homeland")
+	_check(main.region_view.mesh_vertex_count > 0, "with close-up terrain over the known land")
+	var center: Vector3 = main.state["species"]["direction"]
+	var a: Array = main.sim.get_region_mesh(center, 350.0, 64, RegionView.EXAGGERATION)
+	var b: Array = main.sim.get_region_mesh(center, 350.0, 64, RegionView.EXAGGERATION)
+	_check(a[Mesh.ARRAY_VERTEX] == b[Mesh.ARRAY_VERTEX] and a[Mesh.ARRAY_CUSTOM0] == b[Mesh.ARRAY_CUSTOM0],
+		"the close-up terrain is the same on every visit")
+	main.film._finish()
+	_check(main.name_dialog.is_open and main.ui.visible, "the film ends with naming the species")
+	main.name_dialog._edit.text = "Flowfolk"
+	main.name_dialog._confirm()
+	await _wait_for(func(): return main.state["species"]["name"] == "Flowfolk", 5.0)
+	_check(main.state["species"]["name"] == "Flowfolk", "the species takes its name")
+	_check(main.state["species"]["circumstances"].size() >= 4, "and the circumstances the world handed it")
+	# Watching or rain: mana pays for a year of rain over the dry plain.
+	var rules: Dictionary = SimCore.society_rules()
+	_check(main.state["society"]["mana"] == rules["start_mana"], "Part 2 starts with mana for one rain")
+	main.set_rain_armed(true)
+	main.rain_hover = main.state["species"]["plain_direction"]
+	_check(main.rain_armed and main.rain_preview_text().contains("plain gets about"), "the rain is previewed before it is paid for")
+	main.set_rain_armed(false)
+	main.sim.rain(main.state["species"]["plain_direction"])
+	await _wait_for(func(): return main.state["society"]["rains"].size() == 1, 5.0)
+	_check(main.state["society"]["mana"] == rules["start_mana"] - rules["rain_cost"], "rain costs mana")
+	main.set_speed(4)
+	main.set_paused(false)
+	await _wait_for(func(): return main.state["society"]["rains"].size() == 1 and main.state["society"]["rains"][0]["clouds"] > 0.5, 10.0)
+	_check(main.sim.get_texture_f_key() == 0, "the rain shows on the ground while it falls")
+	await _wait_for(func(): return main.state["society"]["first_harvest_years"] > 0.0, 30.0)
+	_check(main.state["society"]["first_harvest_years"] > 0.0, "the rain brings the first harvest")
+	_check(main.state["society"]["mana"] == rules["start_mana"] - rules["rain_cost"] + rules["first_harvest_mana"],
+		"which earns mana, once")
+	main.set_speed(10)
+	await tree.create_timer(0.3).timeout
+	_check(main.state["speed_index"] <= rules["last_speed_index"], "Part 2 runs no faster than 10 years a second")
+	main.set_paused(true)
+	main.history_panel.refresh(true)
+	await tree.process_frame
+	_check(main.history_panel._box.get_child_count() > 10, "the history lists the eons and the society's years")
+	main.replay_film()
+	_check(main.film.playing and not main.region_view.active, "the film can be replayed")
+	main.film.skip()
+	main.film._finish()
+	# Back to the designed world, to begin again.
+	main.return_to_worldbuilding()
+	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._era_seen == 0, 30.0)
+	_check(not main.state.get("locked", true) and main.ui._part1_boxes[0].visible, "the world before the commit loads back")
 
 
 func _click(button: MouseButton, pressed: bool, at: Vector2, shift := false, ctrl := false) -> void:

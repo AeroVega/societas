@@ -35,6 +35,18 @@ const TRUE_COLOUR := {
 	"sea_ice": Color(0.86, 0.92, 0.97),
 }
 
+# Life in True colour (sprint 5): drawn only where the simulation's history
+# says life has arrived (texture F), never before. Plants by the climate,
+# from forest to grass, scrub and tundra; sea life as a faint teal in
+# productive water.
+const LIFE_COLOUR := {
+	"forest": Color(0.10, 0.23, 0.09),
+	"grass": Color(0.34, 0.46, 0.17),
+	"dry": Color(0.50, 0.50, 0.27),
+	"tundra": Color(0.38, 0.40, 0.28),
+	"sea": Color(0.07, 0.40, 0.34),
+}
+
 const WIND := {
 	"sea": Color(0.20, 0.24, 0.30),
 	"land": Color(0.34, 0.32, 0.30),
@@ -76,6 +88,8 @@ static func apply(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("biome_colors", PackedColorArray(BIOME_COLORS))
 	for key in TRUE_COLOUR:
 		m.set_shader_parameter("tc_" + key, TRUE_COLOUR[key])
+	for key in LIFE_COLOUR:
+		m.set_shader_parameter("life_" + key, LIFE_COLOUR[key])
 	for key in WIND:
 		m.set_shader_parameter("wind_" + key, WIND[key])
 	for key in ICE:

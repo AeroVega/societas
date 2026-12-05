@@ -17,10 +17,16 @@ uniform float shell = 1.016;       // radius of the shell (globe radii)
 uniform float opacity = 1.0;       // fades the shell out of the data overlays
 uniform float drift = 1.0;         // 0 holds the shapes still (reduced motion)
 uniform float cloud_amount = 1.0;  // 0 hides the clouds (the ash, haze and steam stay)
+// The homeland's close-up view (sprint 5): the weather thins so the land
+// reads, except under a paid rain, and fine detail breaks up the cloud edges
+// a camera close to the ground would otherwise see as soft blobs.
+uniform float near_thin = 1.0;     // cloud opacity outside paid rain, close up
+uniform float near_detail = 0.0;   // 0 from orbit, 1 close up
 
 varying float v_cloud;
 varying vec2 v_wind;
 varying vec4 v_air;
+varying float v_rain;
 varying vec3 sphere_dir;
 
 void vertex() {
@@ -30,13 +36,15 @@ void vertex() {
 	v_cloud = fetch_d(id).r;
 	v_wind = fetch_b(id).gb;
 	v_air = fetch_e(id);
+	v_rain = fetch_f(id).z;
 }
 
 float clouds_at(vec3 p) {
 	// Large weather systems, then the ragged detail inside them.
 	float base = fbm(p * 7.0, 3);
 	float detail = fbm(p * 26.0 + vec3(3.1, 7.4, 1.9), 3);
-	return base * 0.65 + detail * 0.4;
+	float fine = near_detail > 0.0 ? (fbm(p * 140.0 + vec3(5.3, 1.1, 8.7), 3) - 0.5) * 0.35 * near_detail : 0.0;
+	return base * 0.65 + detail * 0.4 + fine;
 }
 
 // Over (premultiplied): a layer of colour `c` and coverage `a` on top of `acc`.
@@ -81,7 +89,10 @@ void fragment() {
 		float density = smoothstep(edge - 0.1, edge + 0.2, n + 0.06 * (value_noise(pa * 90.0) - 0.5));
 		// Thicker cloud is a little greyer underneath.
 		vec3 c = vec3(0.97, 0.98, 1.0) * mix(1.0, 0.82, smoothstep(0.6, 1.0, density) * cover) * lit_c;
-		acc = over(acc, c, density * 0.88 * cloud_amount * mix(0.55, 1.0, limb));
+		// Under a paid rain the cloud is dark and heavy with rain.
+		c *= mix(1.0, 0.62, clamp(v_rain * 1.5, 0.0, 1.0));
+		float thin = mix(near_thin, 1.0, clamp(v_rain * 2.0, 0.0, 1.0));
+		acc = over(acc, c, density * 0.88 * cloud_amount * thin * mix(0.55, 1.0, limb));
 	}
 	// Ash: shreds drifting downwind, dense over the vent. Eruption columns
 	// punch through the weather, so the ash lies over the clouds.
