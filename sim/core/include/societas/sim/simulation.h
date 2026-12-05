@@ -226,10 +226,12 @@ public:
     // Version 6 (sprint 5) adds the era, the eons' history, the species and
     // Part 2's society, and a text field in the command log. Version 7
     // (sprint 6) adds the climate's normals and the society's people,
-    // weather, problems, record, triggers and attention. Older saves are
-    // refused with a message (backwards compatibility is not a priority,
-    // Connie, Dec 4, 2026); read_info still lists them.
-    static constexpr uint32_t kSaveVersion = 7;
+    // weather, problems, record, triggers and attention. Version 8 (sprint 7)
+    // adds the peoples, their contacts, marks on the land, voices, myths and
+    // moved rivers. Older saves are refused with a message (backwards
+    // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
+    // lists them.
+    static constexpr uint32_t kSaveVersion = 8;
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);

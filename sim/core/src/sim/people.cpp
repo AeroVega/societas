@@ -19,6 +19,30 @@ bool get_finite(ByteReader &r, double &v) { return r.get(v) && std::isfinite(v);
 }  // namespace
 
 double LandYield::farm() const { return fields + floodplain + people::kGatherAlongside * forage; }
+double LandYield::herding() const { return herd + people::kGatherAlongside * forage; }
+
+double way_labour(Way w) {
+    return w == Way::Farming ? people::kFarmLabour : w == Way::Herding ? people::kHerdLabour : people::kForageLabour;
+}
+double way_growth(Way w) {
+    return w == Way::Farming ? people::kGrowthFarming : w == Way::Herding ? people::kGrowthHerding : people::kGrowthForaging;
+}
+double way_store_years(Way w) {
+    return w == Way::Farming   ? people::kStoreYearsFarming
+           : w == Way::Herding ? people::kStoreYearsHerding
+                               : people::kStoreYearsForaging;
+}
+
+double grass_index(double rain_mm, double temp_c) {
+    const double wet = smoothstep01((rain_mm - 120.0) / 230.0);           // thin toward the desert
+    const double trees = 1.0 - 0.7 * smoothstep01((rain_mm - 800.0) / 1000.0);  // forest takes the wet land
+    const double warm = smoothstep01((temp_c + 2.0) / 9.0);
+    return wet * trees * warm;
+}
+
+double dry_farming(double rain_mm) {
+    return smoothstep01((rain_mm - people::kDryFarmMinMm) / (people::kDryFarmFullMm - people::kDryFarmMinMm));
+}
 
 double crop_warmth(double c) { return smoothstep01((c + 4.0) / 18.0) * (1.0 - smoothstep01((c - 28.0) / 8.0)); }
 
@@ -63,11 +87,19 @@ SeasonFood season_food(const LandYield &y, Way way, const SeasonWeather &w, bool
     // Wild food answers warmth through plant growth, more gently than grain.
     const double wild_warm = std::clamp(1.0 + 0.5 * (warmth_ratio(y.temp_c, warm) - 1.0), 0.5, 1.15);
     const double wild = forage_ratio(rain) * wild_warm;
-    if (way == Way::Foraging || y.farm() <= 0.0) {
+    if (way == Way::Herding && y.herding() > 0.0) {
+        // Herds follow the pasture, which follows the rain like wild food.
         f.total = wild;
-        const double dry_loss = std::max(0.0, 1.0 - forage_ratio(rain));
-        f.dry = dry_loss;
+        f.dry = std::max(0.0, 1.0 - forage_ratio(rain));
         f.cold = std::max(0.0, forage_ratio(rain) * (1.0 - wild_warm));
+        return f;
+    }
+    if (way != Way::Farming || y.farm() <= 0.0) {
+        // Fish and shellfish don't fail with the rain: only the land's part does.
+        const double water = y.forage > 0.0 ? std::clamp(y.forage_water / y.forage, 0.0, 1.0) : 0.0;
+        f.total = (1.0 - water) * wild + water;
+        f.dry = (1.0 - water) * std::max(0.0, 1.0 - forage_ratio(rain));
+        f.cold = (1.0 - water) * std::max(0.0, forage_ratio(rain) * (1.0 - wild_warm));
         return f;
     }
     const double k = y.farm();
@@ -92,6 +124,11 @@ void Group::save(ByteWriter &w) const {
     w.put(id);
     w.put(cell);
     w.put(parent);
+    w.put(people);
+    w.put(apart_since);
+    w.put(last_pioneer_years);
+    w.put(raided_years);
+    w.put(raided_by);
     w.put(static_cast<int32_t>(way));
     w.put(population);
     w.put(stores);
@@ -142,7 +179,10 @@ void Group::save(ByteWriter &w) const {
 
 bool Group::load(ByteReader &r, int cells) {
     int32_t w = 0;
-    if (!r.get(id) || !r.get(cell) || !r.get(parent) || !r.get(w) || w < 0 || w > 1) return false;
+    if (!r.get(id) || !r.get(cell) || !r.get(parent) || !r.get(people) || people < 0 || !get_finite(r, apart_since) ||
+        !get_finite(r, last_pioneer_years) || !get_finite(r, raided_years) || !r.get(raided_by) || !r.get(w) || w < 0 ||
+        w > kLastWay)
+        return false;
     way = static_cast<Way>(w);
     if (!get_finite(r, population) || !get_finite(r, stores) || !get_finite(r, founded_years) ||
         !get_finite(r, last_split_years) || !r.get_string(place, 4096))

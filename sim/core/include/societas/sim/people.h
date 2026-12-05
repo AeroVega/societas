@@ -68,12 +68,28 @@ constexpr int kSplitReach = 3;              // cells (about 85 km)
 constexpr int kMoveReach = 6;               // the hungry go farther
 constexpr double kMoveShare = 0.4;
 constexpr int kHungerSeasonsToMove = 2;
-constexpr int kMaxGroups = 128;
+constexpr int kMaxGroups = 192;          // sprint 7: 128 before; several peoples need room
 constexpr double kKnownMarginKm = 150.0;    // the known land reaches this far beyond the farthest group
 constexpr double kMaxKnownKm = 1500.0;
+// Sprint 7: herding on dry grassland, and the dry limit of rain-fed fields.
+// Facts first: pastoralists live at about 0.5 to 3 people per km2 on
+// semi-arid grassland, between foragers and farmers; rain-fed cereals fail
+// most years below about 250 to 300 mm (the dry-farming line), where herds
+// take over; herders keep their stores on the hoof.
+constexpr double kHerdDensity = 3.0;        // herders per km2 on the best grassland
+constexpr double kHerdLabour = 1.4;         // a herder keeps animals that feed this many
+constexpr double kGrowthHerding = 0.015;
+constexpr double kStoreYearsHerding = 0.5;
+constexpr double kDryFarmMinMm = 250.0;     // no rain-fed fields below this
+constexpr double kDryFarmFullMm = 450.0;    // full rain-fed fields from this (the grain's own need still applies)
 }  // namespace people
 
-enum class Way : int32_t { Foraging = 0, Farming = 1 };
+enum class Way : int32_t { Foraging = 0, Farming = 1, Herding = 2 };
+constexpr int32_t kLastWay = 2;
+// A person's labour, by way of life: the people one worker feeds in a normal year.
+double way_labour(Way w);
+double way_growth(Way w);       // a year, when well fed
+double way_store_years(Way w);  // what their stores hold at most
 
 // What one cell of land gives in a normal year, as the people it can feed.
 struct LandYield {
@@ -82,13 +98,24 @@ struct LandYield {
     double area_km2 = 0.0;
     double rain_mm = 0.0, temp_c = 0.0;  // the climate's normals
     double forage = 0.0;          // by gathering: wild food, and fish and game by water
+    double forage_water = 0.0;    // the part of it from the water (fish, shellfish, fowl): it doesn't fail with the rain
     double fields = 0.0;          // by rain-fed fields
     double floodplain = 0.0;      // by floodplain fields
+    double herd = 0.0;            // by herds on the land's grass (sprint 7)
     double flow_km3 = 0.0;        // the river through it in a normal year
     bool river = false, lake_shore = false, coast = false;
+    bool salt = false;            // a source of salt: a coast, or a salt lake in dry country (sprint 7)
     double farm() const;          // a farming group's land: its fields, its floodplain and some gathering
-    double for_way(Way w) const { return w == Way::Farming ? farm() : forage; }
+    double herding() const;       // a herding group's land: its pasture and some gathering
+    double for_way(Way w) const { return w == Way::Farming ? farm() : w == Way::Herding ? herding() : forage; }
 };
+
+// Pasture: grass grows best on semi-arid land (about 300 to 700 mm of rain),
+// thins toward the desert and gives way to forest in wet lands; none in the
+// cold. 0 to 1.
+double grass_index(double rain_mm, double temp_c);
+// The dry limit of rain-fed fields: 0 below people::kDryFarmMinMm, 1 from people::kDryFarmFullMm.
+double dry_farming(double rain_mm);
 
 // Crops and warmth: none below about -4 C of annual mean, full from 14 C,
 // failing in great heat. In a cool land a summer 1 C colder costs about 7 to
@@ -132,6 +159,11 @@ struct Group {
     int32_t id = 0;
     int32_t cell = -1;
     int32_t parent = -1;     // the group it came from (-1: the first bands)
+    int32_t people = 0;      // the people it belongs to (sprint 7)
+    double apart_since = -1.0;      // out of touch with the rest of its people since (-1: in touch)
+    double last_pioneer_years = -1e9;  // the last time it sent pioneers far away
+    double raided_years = -1e9;     // the last time raiders struck it
+    int32_t raided_by = -1;         // and the people that did
     Way way = Way::Foraging;
     double population = 0.0;
     double stores = 0.0;      // food stored, in person-years (a year's food for one person)

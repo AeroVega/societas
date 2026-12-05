@@ -358,9 +358,10 @@ TEST_CASE("rain over the dry plain still brings the first harvest, which earns m
     const double mana = sim.society().mana;
     CHECK(mana == doctest::Approx(society::kStartMana - tool_rules(WeatherTool::Rain).cost + society::kFirstHarvestMana)
                       .epsilon(0.5));
-    // A village settles the plain.
+    // A village settles the plain. It sows its first crop; from then on its
+    // way of life follows its land (sprint 7: a dry plain may turn to herds).
     CHECK(std::any_of(sim.society().groups.begin(), sim.society().groups.end(),
-                      [&](const Group &g) { return g.cell == sim.species().plain_cell && g.way == Way::Farming; }));
+                      [&](const Group &g) { return g.cell == sim.species().plain_cell && g.way != Way::Foraging; }));
     // Each trigger explains itself once.
     int first_harvest_mana = 0;
     for (const RecordEntry &e : sim.society().record)
