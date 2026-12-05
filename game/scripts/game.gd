@@ -17,6 +17,9 @@ const TEMPLATE_DIR := "res://assets/templates/"
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440),
 	Vector2i(3840, 2160)]
 const AUTOSAVE_MINUTES := [0, 2, 5, 10, 15, 30]  # 0: off
+# Part 2: how often time stops for the people's troubles (sim/society.h, Attention).
+const ATTENTION_NAMES := ["Never", "On crises", "On warnings and crises", "On every event"]
+const ATTENTION_DEFAULT := 2
 
 signal settings_changed
 
@@ -36,6 +39,8 @@ var settings := {
 	"show_sun": true,
 	"show_moon": true,
 	"show_clouds": true,
+	# Part 2 (sprint 6): when time stops by itself.
+	"attention": 2,
 }
 # What the main scene should start with: {"new": config} or {"load": path}.
 var _pending: Dictionary = {}
@@ -113,6 +118,7 @@ func load_settings() -> void:
 	settings.minimaps_shown = bool(cfg.get_value("interface", "minimaps_shown", settings.minimaps_shown))
 	for key in ["show_sun", "show_moon", "show_clouds"]:
 		settings[key] = bool(cfg.get_value("view", key, settings[key]))
+	settings.attention = clampi(int(cfg.get_value("game", "attention", settings.attention)), 0, ATTENTION_NAMES.size() - 1)
 	var maps = cfg.get_value("interface", "minimaps", settings.minimaps)
 	if maps is Array:
 		var clean: Array = []
@@ -135,6 +141,7 @@ func save_settings() -> void:
 	cfg.set_value("interface", "minimaps", settings.minimaps)
 	for key in ["show_sun", "show_moon", "show_clouds"]:
 		cfg.set_value("view", key, settings[key])
+	cfg.set_value("game", "attention", settings.attention)
 	cfg.save(settings_path)
 
 

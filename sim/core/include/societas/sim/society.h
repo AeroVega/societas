@@ -1,104 +1,405 @@
 #pragma once
+#include <array>
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "societas/climate/weather.h"
+#include "societas/hydrology/drainage.h"
 #include "societas/sim/eon.h"
+#include "societas/sim/people.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
 
 namespace societas {
 
-// Part 2's first slice (sprint 5): the species lives in its homeland and the
-// player may only watch, or pay mana for rain over one region. The society
-// answers the weather, not the player: in a year with enough rain on the dry
-// plain, the people gather a harvest of wild grain, and the first one is the
-// society's first piece of history, which earns mana once.
-//
-// Facts first: wild cereals (the wild wheats and barley of the Fertile
-// Crescent) grow where 300 to 600 mm of rain falls in the growing season,
-// and their yield follows that season's rain; in dry years the stands are
-// thin. Rainfall in semi-arid lands swings by a quarter or more from year to
-// year, with a wet year every decade or so. The tuning below is for a
-// readable prototype, not for balance (decision log).
+// Part 2 (sprints 5 and 6): the first society loop. The land feeds a people
+// (sim/people.h); the weather tests them (climate/weather.h, rivers from
+// hydrology/drainage.h); the game warns of trouble before it lands; the
+// player answers only through the weather, with mana earned from the
+// people's history; and a record keeps each crisis and each intervention as
+// a chain from cause to consequence. The people never learn the player exists.
 namespace society {
-constexpr double kStartMana = 10.0;          // enough for one rain
-constexpr double kRainCost = 10.0;
-constexpr double kFirstHarvestMana = 20.0;   // awarded once
-constexpr double kRainRadiusKm = 250.0;
-constexpr double kRainYears = 1.0;           // one growing year
-constexpr double kRainPeakMm = 500.0;        // extra rain over the year at the centre
-constexpr double kWetLingerYears = 0.5;      // wet ground and a green flush fade over this long after
-constexpr double kRampYears = 0.04;          // the clouds gather over about two weeks
-constexpr double kWetYearChance = 1.0 / 12.0;
-constexpr int kLastSpeedIndex = 5;           // 10 years per second: powers scale with time
-constexpr size_t kMaxChronicle = 64;
-constexpr size_t kMaxHarvests = 16;
+constexpr double kStartMana = 10.0;
+constexpr double kFirstHarvestMana = 20.0;
+// Part 2's speeds, years a second: from a season to three decades.
+constexpr int kSpeedCount = 5;
+constexpr std::array<double, kSpeedCount> kSpeeds = {0.25, 1.0, 3.0, 10.0, 30.0};
+constexpr std::array<const char *, kSpeedCount> kSpeedNames = {"1 season/s", "1 year/s", "3 years/s", "10 years/s",
+                                                               "30 years/s"};
+constexpr int kDefaultSpeed = 1;  // a year a second
+constexpr int kLastSpeedIndex = kSpeedCount - 1;
+// Problems near each other of one kind are one problem.
+constexpr double kProblemReachKm = 400.0;
+// The outlook's thresholds: food for the year ahead (1 = a year's need).
+constexpr double kSignsFoodYear = 1.05;   // a thin year ahead: shows on the land
+constexpr double kWarningFoodYear = 0.95; // hunger ahead: rations will fall toward the crisis line
+constexpr double kWarningMargin = 0.1;    // per growing season still ahead, while the crop is failing
+// Hunger comes season by season (foragers live season to season; farmers
+// ration their stores to the harvest), so the season under way warns too.
+constexpr double kSignsRation = 0.99;     // its expected ration: a thin season
+constexpr double kWarningRation = 0.95;   // hunger this season is likely
+constexpr double kCrisisHunger = 0.1;   // rations below 90%: hunger has begun
+constexpr int kQuietSeasonsToEnd = 4;   // a year without an issue ends a problem
+constexpr double kWarnPeople = 25.0;    // fewer at risk than this, and than kWarnShare of everyone: signs only
+constexpr double kWarnShare = 0.02;
+constexpr double kAgainYears = 20.0;    // living through hard times again earns mana at most this often
+constexpr double kReopenYears = 12.0;   // trouble of the same kind at the same place this soon continues the old story
+constexpr double kQuietYears = 3.0;     // time stops at most once in this many years (the first harvest excepted)
+constexpr double kPlentyYears = 25.0;   // a generation without hunger anywhere
+constexpr size_t kMaxRecord = 160;
+constexpr size_t kMaxScores = 400;
+constexpr size_t kMaxEvents = 64;
 }  // namespace society
 
-// A rain the player paid for.
-struct RainEvent {
+// --- The player's weather --------------------------------------------------------
+
+enum class WeatherTool : int32_t { Rain = 0, ClearSkies = 1 };
+constexpr int32_t kLastWeatherTool = 1;
+
+struct ToolRules {
+    const char *name;       // "Rain", "Clear skies"
+    double cost;            // mana
+    double radius_km;
+    double years;           // how long it lasts
+    double rain_mm;         // rain: extra rain at the centre over the whole event
+    double hold_share;      // clear skies: the share of the rain held back at the centre
+    double warm_c;          // clear skies: sunnier days at the centre
+    double downwind_share;  // the moisture moved: rain leaves this share less rain downwind;
+                            // clear skies' water held back falls downwind at this share
+};
+// How far downwind a tool's echo falls, in radii of the tool.
+constexpr double kEchoDistance = 3.0;
+const ToolRules &tool_rules(WeatherTool tool);
+
+// A change to the weather: one the player paid for, or its echo downwind
+// (the moisture it moved). Rain adds water; clear skies hold back a share of
+// the rain and let the sun through.
+struct WeatherEvent {
+    int32_t id = 0;
+    WeatherTool tool = WeatherTool::Rain;
     Vec3 center{0.0, 0.0, 1.0};
-    double start_years = 0.0;
-    double end_years = 0.0;
+    double radius_km = 250.0;
+    double start_years = 0.0, end_years = 0.0;
+    double rain_mm = 0.0;      // extra rain at the centre over the event (negative: drier)
+    double hold_share = 0.0;   // share of the natural rain held back at the centre
+    double warm_c = 0.0;
+    int32_t parent = -1;       // the player's event this one echoes downwind (-1: the player's own)
+    int32_t record = -1;       // the record entry that tells its story
+    // What it did so far: food gained and lost (person-years), the people it
+    // reached, and whether it swelled a river into flood.
+    double helped = 0.0, harmed = 0.0;
+    double people_helped = 0.0, people_harmed = 0.0;
+    bool flooded = false;
+    bool settled = false;      // its effects are written into the record
+    std::vector<int32_t> helped_groups, harmed_groups;
+    bool player() const { return parent < 0; }
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
 };
 
-// Extra rain (mm, over the whole rain) at `at` from a rain centred on
-// `center`: kRainPeakMm at the centre, falling smoothly to nothing at
-// kRainRadiusKm.
+// How strongly an event falls off from its centre: 1 there, 0 at its edge.
+double event_falloff(const WeatherEvent &e, const Vec3 &at, double planet_radius_km);
+// The share of an event that falls between two times.
+double event_share(const WeatherEvent &e, double from_years, double to_years);
+// How strongly an event shows now, 0 to 1: its clouds (or clear sky) while
+// it lasts, and the wet (or parched) ground after.
+double event_shown(const WeatherEvent &e, double now_years);
+double event_ground_shown(const WeatherEvent &e, double now_years);
+// Sprint 5's helper, kept for the view: extra rain (mm over the whole rain) at
+// `at` from a rain centred on `center`.
 double rain_total_mm(const Vec3 &center, const Vec3 &at, double planet_radius_km);
-// How strongly a rain shows now, 0 to 1: its clouds and falling rain (while
-// it lasts) and its wet ground (fading after it ends).
-double rain_clouds_shown(const RainEvent &rain, double now_years);
-double rain_wet_shown(const RainEvent &rain, double now_years);
-// The share of a rain that fell between two times (0 to 1).
-double rain_share_between(const RainEvent &rain, double from_years, double to_years);
 
-// The weather's swing on the plain, a seeded factor for each year since the
-// species appeared: 0.80 to 1.15 in most years, 1.45 to 1.70 in a wet year.
-double weather_factor(uint64_t seed, int32_t year_index);
+// --- Problems ---------------------------------------------------------------------
 
-struct Harvest {
-    double years = 0.0;      // when it was gathered
-    int32_t year_index = 0;  // years since the species appeared
-    double natural_mm = 0.0; // the year's own rain on the plain
-    double player_mm = 0.0;  // rain the player paid for
-    double need_mm = 0.0;
-    bool bountiful() const { return natural_mm + player_mm >= need_mm; }
+enum class ProblemKind : int32_t { Drought = 0, Flood = 1, Cold = 2, Crowding = 3 };
+enum class ProblemStage : int32_t { Signs = 0, Warning = 1, Crisis = 2, Over = 3 };
+constexpr int32_t kLastProblemKind = 3;
+const char *problem_kind_name(ProblemKind k);  // "drought", "flood", "cold", "crowding"
+
+struct Problem {
+    int32_t id = 0;
+    ProblemKind kind = ProblemKind::Drought;
+    ProblemStage stage = ProblemStage::Signs;
+    double began_years = 0.0, warned_years = -1.0, crisis_years = -1.0, ended_years = -1.0;
+    Vec3 center{0.0, 0.0, 1.0};
+    double radius_km = 0.0;
+    std::vector<int32_t> groups;
+    std::string place;           // the main group's place
+    Vec3 target{0.0, 0.0, 1.0};  // where the weather could answer it (for floods, upstream)
+    double people = 0.0;         // in its groups now
+    double food_year = 1.0;      // the worst outlook among them
+    double harvest_outlook = 1.0;
+    double before_people = 0.0, before_food_year = 1.0;  // when the warning came
+    double deaths = 0.0, left = 0.0;  // people lost to hunger, and people who left
+    int32_t quiet = 0;           // checks in a row without an issue
+    bool averted = false;        // it ended before hunger began
+    int32_t returns = 0;         // times it came back after it seemed over
+    bool alerted = false;        // it has stopped time once already
+    int32_t record = -1;
+    int32_t move_record = -1;    // the entry that tells of the people who left
+    std::string cause;           // the physical cause, in words
+    std::string advice;          // what the player could do
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
 
-// The year's harvest on the plain, from the weather and the player's rains.
-Harvest evaluate_harvest(const Species &species, const std::vector<RainEvent> &rains, uint64_t seed,
-                         int32_t year_index, double year_start, double year_end, double planet_radius_km);
+// --- The record -------------------------------------------------------------------
 
-enum class ChronicleKind : int32_t { Arrival = 0, Named = 1, Rain = 2, Harvest = 3, Mana = 4 };
-constexpr int32_t kLastChronicleKind = 4;
+enum class RecordKind : int32_t {
+    Arrival = 0, Named = 1, Intervention = 2, Problem = 3, Harvest = 4, Mana = 5, Settled = 6, Moved = 7, Milestone = 8
+};
+constexpr int32_t kLastRecordKind = 8;
 
-// A line of the society's history.
-struct ChronicleEntry {
+// One entry of the record: what happened, where, when and why, what it did
+// to the people, and what it leads to, with the people before and after.
+struct RecordEntry {
+    int32_t id = 0;
     double years = 0.0;
-    ChronicleKind kind = ChronicleKind::Arrival;
+    double updated_years = 0.0;
+    RecordKind kind = RecordKind::Arrival;
     std::string title;
-    std::string text;
+    std::string text;      // what happened
+    std::string cause;     // why
+    std::string effect;    // what it did to the people
+    std::string next;      // what it leads to
+    bool has_place = false;
+    Vec3 place{0.0, 0.0, 1.0};
+    bool has_before = false, has_after = false;
+    double before_people = 0.0, before_food_year = 0.0, before_harvest = 0.0;
+    double after_people = 0.0, after_food_year = 0.0, after_harvest = 0.0;
+    int32_t problem = -1;
+    bool open = false;     // still being written
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
 
-// Part 2's state (saved).
+// --- Attention ----------------------------------------------------------------------
+
+// How often the game stops the player (sprint 6): never, on crises, on every
+// problem (the default: warnings and crises), or on every event.
+enum class Attention : int32_t { Never = 0, Crises = 1, Problems = 2, Everything = 3 };
+constexpr int32_t kLastAttention = 3;
+// What stopped (or slowed) time last.
+struct Interrupt {
+    double years = -1.0;
+    int32_t kind = 0;      // 0 warning, 1 crisis, 2 move, 3 mana, 4 settled, 5 first harvest
+    bool paused = false;   // paused (or only slowed)
+    std::string text;
+    bool has_place = false;
+    Vec3 place{0.0, 0.0, 1.0};
+    int32_t problem = -1;
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
+};
+enum InterruptKind : int32_t { kInterruptWarning = 0, kInterruptCrisis = 1, kInterruptMove = 2, kInterruptMana = 3,
+                               kInterruptSettled = 4, kInterruptHarvest = 5 };
+
+// --- The scoreboard ------------------------------------------------------------------
+
+struct ScoreSample {
+    double years = 0.0;
+    double population = 0.0;
+    double poorest = 1.0;    // food per person in the worst-fed group at its last harvest (1 = a year's need)
+    double happiness = 1.0;  // how secure food has been: the share of the last five years people ate fully
+};
+
+// --- The world the society lives on (derived, never saved) --------------------------
+
+// Everything worked out from saved state: the climate's normals as floats,
+// the drainage, the land's yields, the year's weather and the rivers'
+// answer to the player's weather. Rebuilt at the commit and on load.
+class SocietyWorld {
+public:
+    void build(std::shared_ptr<const HexGrid> grid, const std::vector<float> &elevation, double ocean_level_m,
+               double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
+               const std::vector<uint16_t> &normal_rain, const Vec3 &home,
+               const std::vector<Diversion> &diversions = {});
+    bool ready() const { return grid_ != nullptr; }
+    const HexGrid &grid() const { return *grid_; }
+    const Drainage &drainage() const { return drainage_; }
+    const std::vector<float> &elevation() const { return elevation_; }
+    double sea() const { return sea_; }
+    double radius_km() const { return radius_km_; }
+    uint64_t seed() const { return seed_; }
+    const Vec3 &home() const { return home_; }
+    double normal_temp(int c) const { return temp_[c]; }
+    double normal_rain(int c) const { return rain_[c]; }
+    const LandYield &land(int cell);
+    double distance_km(int a, int b) const;
+    double distance_km(const Vec3 &a, const Vec3 &b) const;
+    std::string place_of(int cell);
+    // The year's weather field (cached per year).
+    const WeatherYear &year(int32_t year_index);
+    // A season's weather at a cell, natural and with the player's events.
+    // With `normal`, the natural part is a normal season (the outlook: what
+    // anyone could expect), or `expect`'s natural part when given, and the
+    // year and season don't matter.
+    SeasonWeather season_weather(int cell, int32_t year_index, int64_t season, double from_years, double to_years,
+                                 const std::vector<WeatherEvent> &events, bool normal = false,
+                                 const SeasonWeather *expect = nullptr);
+    // The river's answer to one event (annualised extra flow, km3 a year), cached.
+    const FlowChange &event_flow(const WeatherEvent &e);
+    void forget_event(int32_t id) { event_flow_.erase(id); }
+    // Cells within reach of a cell, nearest rings first.
+    std::vector<int32_t> rings(int cell, int reach) const;
+
+private:
+    std::shared_ptr<const HexGrid> grid_;
+    std::vector<float> elevation_;
+    double sea_ = 0.0, radius_km_ = 6371.0;
+    uint64_t seed_ = 0;
+    Vec3 home_{0.0, 0.0, 1.0};
+    std::vector<float> temp_, rain_;
+    Drainage drainage_;
+    std::vector<LandYield> land_;
+    std::vector<uint8_t> land_done_;
+    // Per cell (filled when first asked): where it and its river's
+    // catchment sit in the weather grid.
+    std::map<int32_t, WeatherPoint> point_, basin_point_;
+    WeatherYear year_;
+    std::map<int32_t, FlowChange> event_flow_;
+    const WeatherPoint &point(int cell);
+    const WeatherPoint &basin_point(int cell);
+};
+
+// --- Part 2's state (saved) ---------------------------------------------------------
+
 struct Society {
     double mana = 0.0;
-    int32_t year_index = 0;         // harvests gathered so far (one a year)
-    double next_harvest_years = 0.0;
+    // The people's calendar: seasons since it began; season % 4 is 0 to 2
+    // while the crops grow, the harvest ends season 2, and 3 is the lean season.
+    int64_t season = 0;
+    double season_start_years = 0.0;
+    double season_years = 0.25;   // a quarter of the planet's year
+    bool cultivation = false;      // the first harvest has taught them to sow
     double first_harvest_years = -1.0;
-    int32_t bountiful = 0;
-    std::vector<RainEvent> rains;   // running, and ended ones still wet
-    std::vector<Harvest> harvests;  // the last few
-    std::vector<ChronicleEntry> chronicle;
-    void add(const ChronicleEntry &entry);
+    std::vector<Group> groups;
+    int32_t next_group = 0;
+    double known_km = eon::kHomelandRadiusKm;
+    std::vector<WeatherEvent> events;
+    int32_t next_event = 0;
+    std::vector<Problem> problems;  // open ones, and ended ones until their story is told
+    int32_t next_problem = 0;
+    std::vector<RecordEntry> record;
+    int32_t next_record = 0;
+    // Mana from history: what has been earned once, and counts.
+    uint32_t earned = 0;            // bits of kEarned*
+    int32_t hard_times_survived = 0;
+    double last_hunger_years = 0.0; // the last time anyone went hungry
+    double last_plenty_years = 0.0; // the last generation-of-plenty award
+    double last_again_years = -1e9; // the last award for coming through hard times again
+    std::vector<ScoreSample> scores;
+    Attention attention = Attention::Problems;
+    bool run_to_event = false;
+    Interrupt interrupt;
+    double plain_water = 0.0;       // the dry plain's water this growing year (sum of the seasons' ratios)
+    int32_t plain_seasons = 0;      // and how many seasons it counts (fewer in the calendar's first year)
+    double sea_level_m = 0.0;       // the sea at the commit: the rivers run to it
+    std::vector<Diversion> diversions;  // changed river courses (sprint 7's river tool)
+
+    double population() const;
+    int32_t year_index() const { return static_cast<int32_t>(season / people::kSeasons); }
+    int season_of_year() const { return static_cast<int>(season % people::kSeasons); }
+    double season_end_years() const { return season_start_years + season_years; }
+    const Group *group(int32_t id) const;
+    const Problem *problem(int32_t id) const;
+    RecordEntry *entry(int32_t id);
+    RecordEntry &add(RecordEntry entry);
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r);
+    bool load(ByteReader &r, int cells);
 };
+
+enum EarnedBit : uint32_t {
+    kEarnedFirstHarvest = 1u << 0,
+    kEarnedRiver = 1u << 1,
+    kEarnedBeyond = 1u << 2,
+    kEarnedPop1k = 1u << 3,
+    kEarnedPop10k = 1u << 4,
+    kEarnedPop50k = 1u << 5,
+    kEarnedPop200k = 1u << 6,
+    kEarnedHardTimes = 1u << 7,
+};
+struct ManaTrigger {
+    uint32_t bit;
+    double mana;
+    const char *title;
+};
+// The moments in the people's history that earn mana, and how much.
+const std::vector<ManaTrigger> &mana_triggers();
+constexpr double kHardTimesAgainMana = 5.0;  // living through hard times again
+constexpr double kPlentyMana = 5.0;          // a generation without hunger anywhere
+
+// --- Running the society -------------------------------------------------------------
+
+// What the society asks of the clock after a step.
+struct ClockRequest {
+    bool pause = false;
+    bool slow = false;   // to a year a second, if faster
+};
+
+// Starts Part 2's society at the species' arrival: the homeland's bands, the
+// calendar from the homeland's spring, mana and the normals.
+void begin_society(Society &s, SocietyWorld &world, const Species &species, double now_years, double year_years,
+                   double spring_years);
+
+// Advances the society to `now_years`, season by season. Returns what the
+// clock should do (pause, slow) for the events that happened.
+ClockRequest advance_society(Society &s, SocietyWorld &world, Species &species, double now_years);
+
+// Works out every group's outlook again, as of now (after the weather was
+// changed from outside the season's step: tests and tools).
+void refresh_outlooks(Society &s, SocietyWorld &world, const Species &species, double now_years);
+
+// The player's weather: refused (false) without the mana. The core adds its
+// echo downwind (`wind_east`, `wind_north`: the prevailing wind there, m/s).
+bool cast_weather(Society &s, SocietyWorld &world, const Species &species, WeatherTool tool, const Vec3 &where,
+                  double now_years, double wind_east, double wind_north);
+
+// What a tool would do if cast at `where` now, for the preview: each group it
+// reaches, its harvest outlook before and after, and the echo downwind.
+struct ToolPreview {
+    bool valid = false;
+    WeatherTool tool = WeatherTool::Rain;
+    Vec3 center{0.0, 0.0, 1.0};
+    Vec3 downwind{0.0, 0.0, 1.0};
+    double cost = 0.0, radius_km = 0.0, years = 0.0;
+    bool affordable = false;
+    std::string summary;   // the expected effect in words
+    struct Effect {
+        int32_t group = -1;
+        std::string place;
+        double people = 0.0;
+        double before = 1.0, after = 1.0;  // the coming harvest relative to normal
+        double food_before = 1.0, food_after = 1.0;  // food for the year ahead
+        bool downwind = false;
+        bool floods = false;  // the river would flood
+    };
+    std::vector<Effect> effects;
+};
+ToolPreview preview_weather(const Society &s, SocietyWorld &world, const Species &species, WeatherTool tool,
+                            const Vec3 &where, double now_years, double wind_east, double wind_north);
+
+// What the view draws of the society (derived): the known land's soil
+// water, fields, crops and floods for the last season (texture G, four bytes
+// a cell: water and crops at 128 when normal), and its rivers.
+struct SocietyView {
+    uint64_t key = 0;             // changes when anything below does
+    double known_km = -1.0;       // the cells below are the known land at this reach
+    std::vector<int32_t> cells;   // the known land's cells
+    std::vector<uint8_t> rgba;    // four bytes per cell above
+    struct River {
+        int32_t cell = -1, to = -1;
+        float flow_km3 = 0.0f;    // in a normal year
+        float ratio = 1.0f;       // the last season's flow, relative to normal
+    };
+    std::vector<River> rivers;
+};
+void build_society_view(SocietyView &view, const Society &s, SocietyWorld &world, double now_years);
+
+// The three dials, now.
+ScoreSample score_now(const Society &s, double now_years);
 
 }  // namespace societas

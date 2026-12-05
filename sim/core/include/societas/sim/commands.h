@@ -25,8 +25,12 @@ enum class CommandType : int32_t {
     Commit = 10,       // begin the age of life: lock the planet and run the eons
     NameSpecies = 11,  // the first tool users' name, in `text`
     Rain = 12,         // paid rain centred on `brush.center`
+    // Sprint 6.
+    ClearSkies = 13,   // paid clear skies (the rain held back) centred on `brush.center`
+    SetAttention = 14, // how often time stops for events: `act` is an Attention
+    RunToEvent = 15,   // top speed until the next event, then pause
 };
-constexpr int32_t kLastCommandType = 12;
+constexpr int32_t kLastCommandType = 15;
 
 struct Command {
     CommandType type = CommandType::SetParams;
@@ -98,6 +102,16 @@ struct Command {
     static Command rain(const Vec3 &where) {
         Command c = of(CommandType::Rain);
         c.brush.center = where;
+        return c;
+    }
+    static Command clear_skies(const Vec3 &where) {
+        Command c = of(CommandType::ClearSkies);
+        c.brush.center = where;
+        return c;
+    }
+    static Command set_attention(int32_t level) {
+        Command c = of(CommandType::SetAttention);
+        c.act = level;
         return c;
     }
 };

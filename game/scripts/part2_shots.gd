@@ -114,10 +114,11 @@ func run(main_node: Node, out_dir: String) -> void:
 	var plain: Vector3 = main.state["species"]["plain_direction"]
 	main.region_view.target = plain
 	main.region_view._target_dist = 0.09
+	Game.set_setting("attention", 0)
 	main.sim.rain(plain)
-	main.set_speed(3)
+	main.set_speed(0)
 	main.set_paused(false)
-	await _wait_for(func(): return main.state["society"]["rains"].size() > 0 and main.state["society"]["rains"][0]["clouds"] > 0.9, 30.0)
+	await _wait_for(func(): return main.state["society"]["events"].size() > 0 and main.state["society"]["events"][0]["clouds"] > 0.9, 30.0)
 	await tree.create_timer(1.5).timeout
 	await _shot("rain_clouds_homeland")
 	await _measure("homeland view under rain, time running")
@@ -126,7 +127,7 @@ func run(main_node: Node, out_dir: String) -> void:
 	main.rig.set_view(atan2(plain.x, plain.z), asin(plain.y) + 0.15, 1.9)
 	await tree.create_timer(0.6).timeout
 	await _shot("rain_from_orbit")
-	main.set_speed(4)
+	main.set_speed(1)
 	await _wait_for(func(): return main.state["society"]["first_harvest_years"] > 0.0, 60.0)
 	main.set_paused(true)
 	await tree.create_timer(0.5).timeout

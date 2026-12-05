@@ -52,8 +52,21 @@ Decided Dec 4, 2026 (Connie, in the sprint 5 brief), prototyped in sprint 5 ([re
 - **The commit.** When ready, the player reviews the complete list of what will lock and chooses **Begin the age of life**. Everything planet-defining locks then: continent-scale shape, planet size, orbit, day, tilt, star, moon, total water and the air's makeup.
 - **The eon movie.** The billions of years between play as a guided film: the world as built, first life, oxygen, life coming ashore and spreading, the first tool users. Each milestone has an age, a place and a cause; the camera tours them; the player can pause, continue, skip and replay. The times and places come from the simulation; the camera, timing and wording are authored.
 - **Part 2 begins with the first tool-using species.** The player names it and learns how the world shaped where it arose and what it inherits, including at least one choice the player made.
-- **Powers in Part 2 are local and paid for.** The player may only watch, or spend mana on local weather (the prototype has one power: rain over one region). The society answers the weather, not the player. Mana comes from the society's history: the first harvest is the first award. Terrain powers return later as a toolbelt.
+- **Powers in Part 2 are local and paid for.** The player may only watch, or spend mana on local weather (sprint 5: rain over one region; sprint 6 adds clear skies, holding the rain back). The society answers the weather, not the player. Mana comes from the society's history: the first harvest is the first award. Terrain powers return later as a toolbelt.
 - **Detail where the species has been.** Close-up landscape renders only in regions the species has discovered, generated from the place and the seed so it is the same on every visit.
+
+### The first society loop: what a people is made of
+
+**A proposal for Connie's review** (sprint 6, [report](sprints/06-first-society-loop/REPORT.md); the numbers are in the technical design's decision log). It answers the open question below only as far as this loop needs, and adds no culture, ideology, technology or individuals.
+
+- **A people is groups on the land.** A group is the people living in one cell of land, about 28 km across: how many they are, the food they have stored, and how they live, by gathering or by farming. A band of foragers holds a hundred or two; a farming valley can hold thousands.
+- **Food comes from the world.** Wild food follows the land's plant growth, with more by rivers and coasts; fields follow the warmth and the rain; floodplains follow the river. Every year's weather moves all of it, and the weather's swings follow the local climate: dry lands swing hardest.
+- **They learn to sow once.** The first harvest of wild grain (sprint 5's moment) teaches the whole people to farm where the land suits it. Farming feeds far more people on the same land, stores food against a bad year, and makes each bad year hurt more.
+- **They live by four rules.** Well fed, they grow, until their land's food per person falls near what they need; crowded, some leave to found a new place nearby; hungry for long, some leave for better land farther away; starving, some die. A people can shrink but never dies out.
+- **Trouble is forecast, not scripted.** A dry year, a flood, a cold year or a people outgrowing its land shows first on the land (pale fields, a river low or high, an orange settlement), then in the panel as a warning with its cause and what the weather could do, then as hunger. It comes from the weather and the people's own numbers, never from a timer.
+- **The player only changes the weather.** Rain and clear skies, paid for with mana, change what falls on the fields and what runs down the rivers, with costs downwind. The people never learn anyone did it.
+- **Mana comes from their history.** Moments they would remember: the first harvest, the first village by a river, the first to settle beyond the homeland, a thousand people and more, hard times lived through, a generation without hunger. Never enough to fix everything.
+- **The scoreboard measures this people.** Population is everyone; prosperity of the poorest is the food the worst-off place has for the year ahead; happiness is how secure food has been over the last five years. Planetary conditions keep their own names.
 
 ## Steering: nudge toward a living planet
 
@@ -274,17 +287,17 @@ The base game rolls credits when your species leaves the cradle and becomes mult
 ## Open questions
 
 - [x] What does the player do during the slow early eons so the opening hooks them?
-- [ ] What makes a society change over time: what is a people made of in the simulation?
+- [ ] What makes a society change over time: what is a people made of in the simulation? Sprint 6 proposes the part this loop needs (groups on the land, food from the world, four rules; see "The first society loop" above), for review; culture, ideology and technology stay open.
 - [ ] Which systems get detectors to unlock, and in what order (earthquakes, climate, disease)?
 - [ ] How do rewards and consequences get triggered, and how are they balanced?
 - [ ] Is there ever more than one dominant species competing on the same planet?
 - [x] How do the scoreboard metrics apply before a society exists?
-- [ ] How subtle should the earliest warning signs be before any tools are unlocked?
+- [ ] How subtle should the earliest warning signs be before any tools are unlocked? Sprint 6 shows signs on the land first (ground and fields changing colour, rivers low or high, settlements changing colour), then a warning in the panel; whether that is subtle enough, or too subtle, needs players.
 - [ ] Does "acts instead of sliders" cover every slider, including the orbit nudge? The moon-forming impact can replace the spin and tilt sliders; the orbit nudge was asked about on Dec 3 and not settled.
 - [x] Which planetary settings lock in when first life appears, and which stay open in later chapters? Answered Dec 4, 2026: they lock at the player's commit to Part 2, not at first life, and all planet-defining settings lock (see "Two parts").
-- [ ] How does mana flow beyond the first harvest: which pieces of a society's history earn it, and how much?
+- [ ] How does mana flow beyond the first harvest: which pieces of a society's history earn it, and how much? Sprint 6 proposes a handful of moments (above, and the decision log), for review.
 - [ ] Does the eon film need more milestones (complex life, a mass extinction, an ice age) once the simulation can show their causes?
-- [ ] How does the species discover new land, and what does discovery unlock beyond close-up detail?
+- [ ] How does the species discover new land, and what does discovery unlock beyond close-up detail? Sprint 6: the known land grows as groups settle farther out, and the close-up terrain follows; nothing else is unlocked yet.
 
 First life (write-up and numbers in [FIRST-LIFE.md](sprints/02-planet-you-can-shape/FIRST-LIFE.md)):
 

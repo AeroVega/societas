@@ -106,23 +106,35 @@ struct Snapshot {
     // The sky's optics: the air, vapour, ash, haze and ice that colour the light.
     SkyReading sky;
 
-    // Part 2 (sprint 5): the era, the eons' history (without its per-cell
-    // field, which texture F carries), the species and its society, and how
-    // strongly each paid rain shows now.
+    // Part 2 (sprints 5 and 6): the era, the eons' history (without its
+    // per-cell field, which texture F carries), the species and its society,
+    // the player's weather and how strongly each shows now, the rivers of the
+    // known land, and a weather tool's preview when one is armed.
     Era era = Era::Worldbuilding;
     int max_speed_index = kSpeedCount - 1;
+    double speed_years_per_second = 1.0 / 12.0;
     double commit_years = -1.0, oxygen_years = 0.0;
     double pressure_before_bar = 0.0, pressure_after_bar = 0.0;
     std::vector<Milestone> milestones;
     std::vector<StorySeed> seeds;
     Species species;
     Society society;
-    struct RainView {
+    struct EventView {
+        int32_t id = 0;
+        int32_t tool = 0;        // WeatherTool
+        bool player = true;      // false: the echo downwind
         Vec3 center;
+        double radius_km = 0.0;
         double start_years = 0.0, end_years = 0.0;
-        double clouds = 0.0, wet = 0.0;  // 0 to 1
+        double rain_mm = 0.0, hold_share = 0.0;
+        double shown = 0.0;      // its clouds (or clear sky), 0 to 1
+        double ground = 0.0;     // its wet (or parched) ground, 0 to 1
     };
-    std::vector<RainView> rains;
+    std::vector<EventView> events;
+    ScoreSample score;
+    std::vector<SocietyView::River> rivers;
+    int preview_tool = -1;       // the tool previewed (-1: none)
+    ToolPreview preview;
 
     // Per-cell fields on the display grid.
     std::vector<float> elevation;
@@ -157,6 +169,13 @@ struct Snapshot {
     static constexpr double kFArrivalPerMyr = 5.0;
     std::vector<uint8_t> texture_f;
     uint64_t texture_f_key = 0;
+    //   G (8 bits a channel, sprint 6, Part 2 only): the last season's soil
+    //     water relative to normal (128 normal, 255 twice), the share of the
+    //     land under fields, the crop relative to normal (128 normal), and
+    //     flood water on a river's plain. Empty in Part 1; rebuilt when its
+    //     key changes (a season, the player's weather, the people).
+    std::vector<uint8_t> texture_g;
+    uint64_t texture_g_key = 0;
 
     // Explanation of the watched cell (cell < 0 when none), computed on the
     // sim thread so the view never waits for it.
@@ -203,6 +222,8 @@ public:
     // The cell whose explanation each snapshot carries (-1 for none). Setting
     // it publishes a fresh snapshot soon, even while paused.
     void set_watched_cell(int cell);
+    // A weather tool to preview at a place in each snapshot (tool -1: none).
+    void set_preview(int tool, const Vec3 &where);
 
     // Synchronous queries; they wait for the current tick to finish.
     std::vector<uint8_t> save();
@@ -260,6 +281,9 @@ private:
     std::atomic<int> worker_threads_{4};
     std::atomic<int> watched_cell_{-1};
     std::atomic<bool> force_publish_{false};
+    std::mutex preview_mutex_;
+    int preview_tool_ = -1;
+    Vec3 preview_at_{0.0, 0.0, 1.0};
     std::thread thread_;
     std::condition_variable wake_;
     std::mutex wake_mutex_;

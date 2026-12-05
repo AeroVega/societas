@@ -10,22 +10,27 @@ render_mode unshaded, cull_back, depth_draw_opaque;
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
 
-varying float v_elev;
-varying float v_temp;
-varying float v_precip;
-varying float v_ice;
-varying float v_wind_u;
-varying float v_rain;      // annual precipitation, for wetness
-varying float v_cradle;    // 0 off low coast; 0.05 to 1 by the region's cradle score
+// Scalars travel packed four to a varying (Godot allows 32 varyings).
+varying vec4 v_pack_a;     // elevation, temperature, precipitation, ice
+varying vec4 v_pack_b;     // wind east, annual precipitation, cradle, seasonal ice range
+varying vec3 v_pack_c;     // annual rainfall before the last change, selected, annual temperature
+#define v_elev v_pack_a.x
+#define v_temp v_pack_a.y
+#define v_precip v_pack_a.z
+#define v_ice v_pack_a.w
+#define v_wind_u v_pack_b.x
+#define v_rain v_pack_b.y         // annual precipitation, for wetness
+#define v_cradle v_pack_b.z       // 0 off low coast; 0.05 to 1 by the region's cradle score
+#define v_season v_pack_b.w       // seasonal range of the ice cover
+#define v_rain_before v_pack_c.x  // annual rainfall before the last change (the ripple)
+#define v_selected v_pack_c.y
+#define v_annual_t v_pack_c.z
 varying vec2 v_slope;      // m per km, east and north
 varying vec2 v_current;    // ocean current m/s, east and north
-varying float v_season;    // seasonal range of the ice cover
 varying vec4 v_air;        // ash, haze, steam, the current's heat
-varying float v_rain_before; // annual rainfall before the last change (the ripple)
 varying vec3 v_biome;
-varying float v_selected;
 varying vec3 v_life;       // life's arrival, its cover, wet ground (texture F)
-varying float v_annual_t;
+varying vec4 v_society;    // soil water, fields, crop, flood (texture G, Part 2)
 varying vec3 sphere_dir;
 
 void vertex() {
@@ -51,6 +56,7 @@ void vertex() {
 	v_biome = biome_colour(b.r);
 	v_selected = id == selected_cell ? 1.0 : 0.0;
 	v_life = fetch_f(id);
+	v_society = society_on > 0.0 ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0);
 	v_annual_t = b.a;
 }
 
@@ -65,6 +71,7 @@ void fragment() {
 	float ice = season_ice(v_ice, v_season, up);
 	vec3 col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, v_cradle, up, v_current, v_air);
 	if (overlay == 0) col = with_life(col, land, v_life, v_annual_t, v_rain, ice);
+	if (overlay == 0) col = with_society(col, land * (1.0 - ice), v_society, up, 1400.0);
 	// Erupting provinces: dark fresh basalt, and fissures that glow by night.
 	vec4 lava = overlay == 0 ? lava_at(up) : vec4(0.0);
 	col = mix(col, vec3(0.07, 0.065, 0.06), lava.w * land);

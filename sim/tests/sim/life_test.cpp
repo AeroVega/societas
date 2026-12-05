@@ -226,7 +226,8 @@ TEST_CASE("saves keep the chemistry") {
 
     // A corrupt life state is refused. The life state (20 bytes) sits before
     // the planet's fate (100 bytes with no volcanic ages or strikes), Part 2's
-    // state (empty before the commit) and the command log; each recorded
+    // state and the climate's normals (empty before the commit) and the
+    // command log; each recorded
     // command takes the same number of bytes.
     REQUIRE(sim.fate().ages.empty());
     REQUIRE(sim.fate().strikes.empty());
@@ -236,6 +237,8 @@ TEST_CASE("saves keep the chemistry") {
     EonHistory{}.save(part2);
     Species{}.save(part2);
     Society{}.save(part2);
+    part2.put_array(std::vector<uint16_t>{});  // the climate's normals (empty before the commit)
+    part2.put_array(std::vector<uint16_t>{});
     const size_t kLifeBytes = 20, kFateBytes = 100 + part2.bytes().size();
     sim.apply(Command::set_speed(kSpeed1My));
     const auto longer = sim.save();

@@ -44,6 +44,7 @@ var _legend_overlay := 0
 var _legend_annual := false
 var _clock: Label
 var _speed_label: Label
+var _history_ms := 0
 var _pause_button: Button
 var _overlay_buttons: Array[Button] = []
 var _view_buttons := {}   # setting key -> CheckBox: show or hide the sun, the moon, the clouds
@@ -955,8 +956,8 @@ func _on_snapshot(state: Dictionary) -> void:
 	_zone_bar.show_orbit(p["zone_distance_au"], o["zone_inner_au"], o["zone_outer_au"], o["semi_major_axis_au"],
 		o["perihelion_au"], o["aphelion_au"])
 
-	var speed_names: PackedStringArray = SimCore.speed_names()
-	_speed_label.text = speed_names[state["speed_index"]]
+	var speed_names: PackedStringArray = state.get("speed_names", SimCore.speed_names())
+	_speed_label.text = speed_names[clampi(int(state["speed_index"]), 0, speed_names.size() - 1)]
 	_pause_button.text = "Resume" if state["paused"] else "Pause"
 	_clock.text = _clock_text(state)
 	_readout.text = _readout_text(state)
@@ -970,16 +971,24 @@ func _on_snapshot(state: Dictionary) -> void:
 		flash("Limited by gravity: the land can't go past %.1f km up or %.1f km down here." % [
 			relief.get("max_height_m", 9000.0) / 1000.0, relief.get("max_depth_m", 11000.0) / 1000.0])
 	_was_limited = limited
-	_history.show_history(main.sim.get_history())
+	var t := Time.get_ticks_usec()
+	# The atmosphere's chart: only when it is on screen, and at most twice a second.
+	if _history.is_visible_in_tree() and Time.get_ticks_msec() - _history_ms >= 500:
+		_history_ms = Time.get_ticks_msec()
+		_history.show_history(main.sim.get_history())
+	t = main._prof("hud_chart", t)
 	_update_life(state)
 	_update_fate(state)
 	_sync_era(state)
 	_refresh_moon()
+	t = main._prof("hud_part1", t)
 	if state.get("annual_climate", false) != _legend_annual:
 		on_overlay_changed(_legend_overlay)
 	if main.selected_cell >= 0:
 		_inspector_dirty = true
 	_sync_part(state)
+	_sync_interrupt_banner(state)
+	main._prof("hud_part2", t)
 
 
 # Part 1 shows the planet's controls and the way into the age of life; Part
@@ -1010,7 +1019,79 @@ func on_part2_started() -> void:
 
 func on_rain_changed() -> void:
 	if part2.visible:
-		part2.update(_state)
+		part2.update(_state, true)
+
+
+# Time stopped (or slowed) for something in the people's history: say what
+# and where, with a way to look and a way to carry on (sprint 6).
+const INTERRUPT_TITLES := ["Trouble is coming", "Hunger", "People on the move", "Mana", "New land", "The first harvest"]
+var _interrupt: PanelContainer
+var _interrupt_title: Label
+var _interrupt_text: Label
+var _interrupt_dir := Vector3.ZERO
+
+
+func _build_interrupt() -> void:
+	_interrupt = PanelContainer.new()
+	add_child(_interrupt)
+	_interrupt.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
+	_interrupt.offset_top = 64
+	_interrupt.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	_interrupt.add_child(col)
+	_interrupt_title = Label.new()
+	_interrupt_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_interrupt_title.add_theme_font_size_override("font_size", 24)
+	col.add_child(_interrupt_title)
+	_interrupt_text = Label.new()
+	_interrupt_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_interrupt_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_interrupt_text.custom_minimum_size = Vector2(620, 0)
+	col.add_child(_interrupt_text)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(UiTheme.button("Show me", func():
+		if _interrupt_dir != Vector3.ZERO:
+			main.show_problem(_interrupt_dir)))
+	row.add_child(UiTheme.button("Carry on (Space)", func():
+		UiMotion.conceal(_interrupt, Vector2(0.5, 0.0))
+		main.set_paused(false)))
+	row.add_child(UiTheme.button("Close", func(): UiMotion.conceal(_interrupt, Vector2(0.5, 0.0))))
+	col.add_child(row)
+	_interrupt.visible = false
+
+
+func on_interrupt(it: Dictionary) -> void:
+	if _interrupt == null:
+		_build_interrupt()
+	var kind: int = clampi(int(it.get("kind", 0)), 0, INTERRUPT_TITLES.size() - 1)
+	_interrupt_title.text = INTERRUPT_TITLES[kind] + ("" if it.get("paused", false) else "   (time slowed)")
+	_interrupt_title.add_theme_color_override("font_color", UiTheme.WARN if kind == 0 else (Color(0.95, 0.42, 0.35) if kind == 1 else UiTheme.ACCENT))
+	_interrupt_text.text = String(it.get("text", ""))
+	_interrupt_dir = it.get("direction", Vector3.ZERO) if it.get("has_place", false) else Vector3.ZERO
+	_interrupt_paused = it.get("paused", false)
+	_interrupt_until = Time.get_ticks_msec() + 8000
+	UiMotion.reveal(_interrupt, Vector2(0.5, 0.0))
+
+
+# Time running again closes it; a banner for time slowed stays a few seconds.
+var _interrupt_paused := true
+var _interrupt_until := 0
+
+
+func _sync_interrupt_banner(state: Dictionary) -> void:
+	if _interrupt == null or not _interrupt.visible:
+		return
+	var running: bool = not state.get("paused", true)
+	if (_interrupt_paused and running) or (not _interrupt_paused and Time.get_ticks_msec() > _interrupt_until):
+		UiMotion.conceal(_interrupt, Vector2(0.5, 0.0))
+
+
+func hide_interrupt() -> void:
+	if _interrupt and _interrupt.visible:
+		UiMotion.conceal(_interrupt, Vector2(0.5, 0.0))
 
 
 func _update_life(state: Dictionary) -> void:
@@ -1186,7 +1267,7 @@ func _clock_text(state: Dictionary) -> String:
 	var o: Dictionary = state["orbit"]
 	var year_years: float = o["year_days"] / 365.25
 	var t: float = state["time_years"]
-	if state.get("annual_climate", false):
+	if state.get("annual_climate", false) and not state.get("locked", false):
 		# Geological speeds: the age of the planet, and whole-year climate.
 		var slowed := "day, seasons and eruptions shown slowed" if state.get("events", {}).get("slowed", false) 			else "day and seasons shown slowed"
 		return "%s   annual mean   ·   %s" % [Game.format_age(t), slowed]
@@ -1202,7 +1283,9 @@ func _clock_text(state: Dictionary) -> String:
 		var sp: Dictionary = state.get("species", {})
 		var since: float = t - float(sp.get("emerged_years", t))
 		var who: String = ("the " + String(sp["name"])) if String(sp.get("name", "")) != "" else "the first tool users"
-		text = "Year %d of %s   day %d of %.0f   %s" % [int(floor(since / year_years)) + 1, who, day, o["year_days"], season]
+		var their: String = Part2Panel.SEASON_NAMES[clampi(int(state.get("society", {}).get("season_of_year", 0)), 0, 3)]
+		# Their own season, in their own hemisphere: not the planet's northern one.
+		text = "Year %d of %s   ·   %s" % [int(floor(since / year_years)) + 1, who, their]
 	if main.illustrative_sky:
 		text += "   ·   day shown slowed"
 	return text

@@ -37,17 +37,17 @@ The live odds of first life and the moment it appears are built (sprint 2, [FIRS
 
 ## 4. Early intelligence
 
-Sprint 5 built a first slice: the species arises by a seeded rule from the world, the player names it, sees its homeland close up, and may pay mana for one local power, rain, which can bring the society's first harvest. Still to come:
+Sprint 5 built a first slice (the species, its homeland, paid rain, the first harvest), and sprint 6 the first society loop ([report](docs/sprints/06-first-society-loop/REPORT.md)): a people of groups that forage, farm, grow, crowd, go hungry and move; rivers; weather that varies; problems warned of before they land; rain and clear skies with previews; event-aware time; a record of cause and consequence; mana from history; the people's scoreboard. Still to come:
 
-- Discovery: the species exploring beyond its homeland, with close-up detail following it, and terrain that reads better close up (rivers, lakes, sharper relief).
-- A society that is more than one harvest a year: people, migration, settlements, and the first society-era decision the plain points toward.
-- Mana beyond the first harvest: which pieces of history earn it, and the toolbelt of local powers it pays for (weather first; a river's course, a single volcano later).
+- Playtest the loop with players who haven't read the design notes, and Connie's review of the sprint 6 decisions (the list in its report): is it a game, a waiting room, or a stream of interruptions?
+- The middle stretch: once the first villages are settled, the people grow for centuries without trouble before their land fills. Frontier troubles, or faster filling, might give that stretch its own decisions.
+- Terrain that reads better close up: sharper relief, and rivers carved into it rather than drawn over it.
+- More of the toolbelt: a river's course (sprint 7), a single volcano, and tools that make the late, crowded centuries answerable.
 - Climate stability pressures that decide whether and where a thinking species emerges, beyond sprint 5's rule.
-- Subtle early warning signs and the first readable clues of trouble.
 
 ## 5. Society and civilization
 
-- A model of what a people is made of, and how a society changes over time.
+- How a society changes over time beyond food and numbers: culture, ideology, technology (sprint 6 proposes only what the first loop needs).
 - Geography shaping agriculture, resources, trade routes, culture and ideology, with no placed ideologies.
 - The invisible god: the player's acts leave fingerprints on culture, so a flood can become a sacred myth, but nobody learns the god exists or worships it.
 - Civilization-era powers that all work through the physical world: revealing resources, opening floodplains and routes, disease, and climate events.
@@ -57,13 +57,14 @@ Sprint 5 built a first slice: the species arises by a seeded rule from the world
 ## 6. Detective play: chronicles, crises and mastery
 
 - Living chronicles: people's voices, read region by region, hinting at the next nudge, including misleading ones.
-- Crises that reward early attention, such as a volcano that grew from an early decision.
-- Warning signs that start subtle and become easier to read as tools improve.
+- Crises that reward early attention beyond the weather (sprint 6 built them for droughts, floods, cold years and crowding), such as a volcano that grew from an early decision.
+- Warning signs that become easier to read as tools improve.
 - Detectors that automate what the player has mastered by hand, such as an earthquake detector.
 
 ## 7. Scoring, rewards and consequences
 
-- The shared scoreboard: population, prosperity of the poorest, and happiness. The pre-society version (the same three dials read for the era, live from the barren rock; decided Dec 3, 2026) is to be revisited after the two-part structure is tested, as the sprint 5 brief asks: the game-direction review warned that dials whose meaning changes can lose players' trust.
+- The shared scoreboard: sprint 6 shows population, prosperity of the poorest and happiness for the first people, with what each measures. The pre-society version (the same three dials read for the era, live from the barren rock; decided Dec 3, 2026) is still to be revisited: the game-direction review warned that dials whose meaning changes can lose players' trust, and Part 1 keeps its own named measures for now.
+- The full reward economy: mana from more of history, and what it buys.
 - Rare, earned rewards that bend the geography pillar, such as dropping a genius into a society.
 - Consequences that come due for neglected or mistaken geography.
 - Balancing rewards and consequences across a full playthrough.
