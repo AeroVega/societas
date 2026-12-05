@@ -14,10 +14,9 @@ Sprint 5 built the handoff into Part 2 ([brief](05-worldbuilding-to-intelligent-
 2. `docs/sprints/06-first-society-loop/REPORT.md` and its plan, especially the retention hypothesis, the playtest record and the review list.
 3. `docs/sprints/05-worldbuilding-to-intelligent-life/REPORT.md`.
 4. [The game-direction review](../reviews/game-direction-review-2026-12-04.md), especially risks 4, 5 and 7, and its closing test: players reach a social crisis, predict what it will do, intervene through geography, and want to see how the society responds.
-5. [The world-history and long-term direction review](../reviews/game-direction-review-2026-12-05.md). Use it as the long-term north star for emergent storytelling, persistent world memory and civilization legacy—not as additional Sprint 7 scope. In particular, understand why myths, river consequences and chronicles are foundations for a world that remembers.
-6. `docs/technical-design.md`: the binding specification and the decision log.
-7. `docs/design-notes.md`, especially "Core pillar: everything happens through geography", "Living chronicles", "Platform and core loop", "Powers scale with the timescale" and "Scoring, rewards and consequences", and the people model sprint 6 proposed there.
-8. [The sprint status page](README.md), `ROADMAP.md`, `docs/architecture.md` and `README.md`.
+5. `docs/technical-design.md`: the binding specification and the decision log.
+6. `docs/design-notes.md`, especially "Core pillar: everything happens through geography", "Living chronicles", "Platform and core loop", "Powers scale with the timescale" and "Scoring, rewards and consequences", and the people model sprint 6 proposed there.
+7. [The sprint status page](README.md), `ROADMAP.md`, `docs/architecture.md` and `README.md`.
 
 ## Why this sprint
 
@@ -26,8 +25,6 @@ The pitch is *Guns, Germs, and Steel*: geography decides how a society forms and
 The design notes name the living chronicles as the game's hint system: people grumbling about their own lives, to nobody in particular, pointing at the next nudge, sometimes wrongly. Sprint 6's warnings and record tell the player what happened. The chronicles should make them want to find out why, and let them read it in people's lives rather than in dials.
 
 The review warns that the full vision could grow into many parallel systems that don't give the player's decisions a strong shape. Keep every addition here tied to the loop: each new system must produce a problem or opportunity the player can see, read and answer through geography.
-
-The Dec 5 world-history review clarifies the longer-term purpose of this work: Societas should become a world whose history is visible, consequential and worth following. Sprint 7 is an early foundation for that direction, not the implementation of the whole vision. Its myths are a deliberately small first example of collective memory: a consequential event is remembered and changes one behavior. Build the event-to-myth-to-behavior link with a clear cause and provenance so later work can extend it into longer-lived cultural memory and visible changes to places. Do not add a general history archive, historical viewing mode, legacy scoring, broad architectural adaptation or new visual systems to this sprint.
 
 ## The test for this sprint
 
@@ -78,7 +75,6 @@ In priority order. Items 1 to 3 are the sprint; 4 and 5 must also land; 6 is how
 
 - When a player's act visibly turns a people's fortunes (a rain that ends a famine, a river that moves, a flood the player didn't stop), that people may remember it as a story: a myth, told in their chronicles, with the place and the event it grew from.
 - A myth changes one thing the people do, in a way the player can trace: for example, they settle near the river they think blessed, or avoid a valley they think cursed.
-- Treat this as the first narrow slice of the longer-term world-memory direction: preserve a clear causal link from the player's act and the resulting event to the myth and its behavioral effect. Keep the implementation simple and explainable; do not turn this into a general-purpose history or cultural-memory system in Sprint 7.
 - **Nobody learns the god exists and nobody worships it** (design notes, the pitch). A myth is about the river, the rain or the valley, never about the player. Keep the rule simple and explainable, and log it.
 
 ### 6. Playtest the Part 2 opening
