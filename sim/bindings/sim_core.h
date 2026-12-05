@@ -52,13 +52,36 @@ public:
     void rain(const godot::Vector3 &direction);
     // {ready, reason, locks: [{id, name, value}], seeds: [{id, title, text, advantage}]} (synchronous).
     godot::Dictionary preview_commit();
+    // Sprint 6: the second weather tool, how often time stops, the next
+    // event, and a weather tool's preview at a place (tool -1: none; the
+    // preview arrives in later snapshots under state.preview).
+    void clear_skies(const godot::Vector3 &direction);
+    void set_attention(int level);
+    void run_to_event();
+    void set_tool_preview(int tool, const godot::Vector3 &direction);
+    // Texture G (Part 2): the society's last season on the known land.
+    godot::PackedByteArray get_texture_g() const;
+    int64_t get_texture_g_key() const;
+    // The known land's rivers: {from, to: directions; flow_km3, ratio}.
+    godot::Dictionary get_rivers() const;
+    // The record of crises and interventions, and the dials over time.
+    godot::Array get_record() const;
+    godot::Dictionary get_scores() const;
+    // Directions placed on the surface as drawn: the close-up patch's
+    // detailed terrain around `center` (within `radius_km`), or the globe's
+    // smooth surface (detail false), at `exaggeration`.
+    godot::PackedVector3Array surface_points(const godot::Vector3 &center, double radius_km,
+                                             const godot::PackedVector3Array &directions, double exaggeration,
+                                             bool detail) const;
+    static godot::PackedStringArray society_speed_names();
     // Close-up terrain over a disc: [vertices, normals, custom0 (three cells
     // and the height), custom1 (three weights and the reach), indices], from
     // the held snapshot, displaced as the globe shader would at `exaggeration`.
     godot::Array get_region_mesh(const godot::Vector3 &center, double radius_km, int side, double exaggeration) const;
     godot::PackedByteArray get_texture_f() const;
     int64_t get_texture_f_key() const;
-    // The rules of Part 2's slice: mana, the rain's cost, radius, length and peak.
+    // The rules of Part 2: mana, the tools (cost, reach, length, strength),
+    // the speeds, the triggers that earn mana.
     static godot::Dictionary society_rules();
     // Extra rain (mm over the whole rain) at `at` from a rain centred on `center`.
     double rain_total_mm(const godot::Vector3 &center, const godot::Vector3 &at) const;

@@ -289,6 +289,15 @@ TEST_CASE("society timeline on the default world (diagnostic)" * doctest::skip()
                 seen = static_cast<size_t>(rec[i].id) + 1;
             }
         const double age = sim.time_years() - t0;
+        static int64_t last_season = -1;
+        if (age > 19.0 && age < 23.0 && s.season != last_season) {
+            last_season = s.season;
+            for (const Group &g : s.groups)
+                if (g.cell == sim.species().plain_cell)
+                    std::printf("    plain village s%d: n %.0f stores %.1f grown %.1f food_year %.2f outlook %.2f hunger %.2f rain %.2f first %d\n",
+                                s.season_of_year(), g.population, g.stores, g.grown, g.food_year, g.harvest_outlook,
+                                g.hunger, g.season_rain, g.first_crop ? 1 : 0);
+        }
         if (age >= next_print) {
             next_print += 25;
             int farm = 0, open = 0;

@@ -546,10 +546,16 @@ const WeatherPoint &SocietyWorld::basin_point(int c) {
 }
 
 SeasonWeather SocietyWorld::season_weather(int c, int32_t year_index, int64_t season, double from, double to,
-                                           const std::vector<WeatherEvent> &events, bool normal) {
+                                           const std::vector<WeatherEvent> &events, bool normal,
+                                           const SeasonWeather *expect) {
     SeasonWeather w;
     const LandYield &y = land(c);
     const double q_normal = drainage_.flow_km3[c];
+    if (normal && expect) {
+        w.rain_natural = expect->rain_natural;
+        w.river_natural = drainage_.river(c) ? expect->river_natural : 1.0;
+        w.warm_natural_c = expect->warm_natural_c;
+    }
     if (!normal) {
     const WeatherYear &yr = year(year_index);
     // Rain: the year's field and the season's own swing, by the place's spread.
@@ -670,8 +676,21 @@ int seasons_to_harvest(int sy) { return sy < people::kHarvestSeason ? people::kH
 // The weather a coming season will bring, as far as anyone can tell: normal
 // natural weather, and the player's events already called.
 SeasonWeather expected_weather(SocietyWorld &world, int cell, double from, double to,
-                               const std::vector<WeatherEvent> &events) {
-    return world.season_weather(cell, 0, 0, from, to, events, true);
+                               const std::vector<WeatherEvent> &events, const SeasonWeather *trend = nullptr) {
+    return world.season_weather(cell, 0, 0, from, to, events, true, trend);
+}
+
+// What the rest of a growing year will likely bring, from what it has
+// brought so far: a dry (or wet, or cold) spell mostly carries on.
+constexpr double kPersistence = 0.6;
+SeasonWeather year_trend(const Group &g) {
+    SeasonWeather t;
+    if (g.year_seasons <= 0) return t;
+    const double n = g.year_seasons;
+    t.rain_natural = 1.0 + kPersistence * (g.year_rain_natural / n - 1.0);
+    t.river_natural = 1.0 + kPersistence * (g.year_river_natural / n - 1.0);
+    t.warm_natural_c = kPersistence * g.year_warm_natural / n;
+    return t;
 }
 
 // The outlook for a group, as of the start of the season in progress: food
@@ -692,9 +711,10 @@ void update_outlook(Ctx &x, Group &g) {
         const double first_start = lean ? start + L : start;
         double expected = 0.0, dry = 0.0, flood = 0.0, cold = 0.0;
         const double cap = normal_food(world, g);
+        const SeasonWeather trend = year_trend(g);
         for (int k = first; k <= people::kHarvestSeason; ++k) {
             const double from = first_start + (k - first) * L, to = from + L;
-            const SeasonWeather w = expected_weather(world, g.cell, from, to, s.events);
+            const SeasonWeather w = expected_weather(world, g.cell, from, to, s.events, lean ? nullptr : &trend);
             const SeasonFood f = season_food(y, g.way, w);
             expected += cap / 3.0 * f.total;
             dry += f.dry / 3.0;
@@ -938,8 +958,10 @@ Issue issue_of(SocietyWorld &world, const Society &s, const Group &g) {
     else
         return is;
     is.any = true;
-    // The cause: the weather's biggest bite this year, or a people its land can't feed.
-    const bool after_harvest = g.way == Way::Farming && g.hunger > society::kCrisisHunger;
+    // The cause: the weather's biggest bite this year, or a people its land
+    // can't feed. Before the new year's crops show anything, and once hunger
+    // has begun, it is the last harvest's.
+    const bool after_harvest = g.way == Way::Farming && (g.hunger > society::kCrisisHunger || g.year_seasons == 0);
     const double dry = after_harvest ? g.harvest_dry : g.outlook_dry;
     const double flood = after_harvest ? g.harvest_flood : g.outlook_flood;
     const double cold = after_harvest ? g.harvest_cold : g.outlook_cold;
@@ -1060,13 +1082,26 @@ void describe(Ctx &x, Problem &p) {
     if (g) p.place = g->place;
 }
 
-void open_record(Ctx &x, Problem &p) {
+void open_record(Ctx &x, Problem &p, bool hungry) {
     RecordEntry e;
     e.years = x.now;
     e.kind = RecordKind::Problem;
     e.title = problem_title(p.kind, p.place);
-    e.text = "Warning: " + people_words(p.people) + " there have " + months_words(p.food_year) +
-             " for the year ahead, and the coming harvest looks like " + pct(p.harvest_outlook) + " of a normal one.";
+    // A harvest just in, or one still growing.
+    double got = 0.0, w = 0.0;
+    bool in = true;
+    for (const Group &g : x.s.groups)
+        if (g.problem == p.id && g.way == Way::Farming) {
+            got += g.last_harvest_ratio * g.population;
+            w += g.population;
+            in = in && g.year_seasons == 0;
+        }
+    const std::string crop = w > 0.0 && in ? "the harvest came in at " + pct(got / w) + " of a normal one"
+                                           : "the coming harvest looks like " + pct(p.harvest_outlook) + " of a normal one";
+    e.text = hungry ? "Hunger came with little warning: " + people_words(p.people) + " there have " +
+                          months_words(p.food_year) + " for the year ahead."
+                    : "Warning: " + crop + ", and " + people_words(p.people) + " there have " +
+                          months_words(p.food_year) + " for the year ahead.";
     e.cause = p.cause;
     e.next = p.advice;
     e.has_place = true;
@@ -1185,24 +1220,38 @@ void update_problems(Ctx &x) {
             ++p.quiet;
         }
         if (any && p.people < significant) worst = std::min(worst, ProblemStage::Signs);
-        if (any && worst >= ProblemStage::Warning && p.stage < ProblemStage::Warning) {
+        if (any && worst == ProblemStage::Warning && p.stage < ProblemStage::Warning) {
             p.stage = ProblemStage::Warning;
             p.warned_years = now;
             p.before_people = p.people;
             p.before_food_year = p.food_year;
-            open_record(x, p);
+            open_record(x, p, false);
             if (worst < ProblemStage::Crisis)
                 notify(x, kInterruptWarning, problem_title(p.kind, p.place) + ": " + p.cause, true, p.center, p.id);
         }
         if (any && worst == ProblemStage::Crisis && p.stage < ProblemStage::Crisis) {
             const bool fresh = p.record < 0;
-            if (fresh) open_record(x, p);
+            if (fresh) {
+                p.before_people = p.people;
+                p.before_food_year = p.food_year;
+                open_record(x, p, true);
+            }
             p.stage = ProblemStage::Crisis;
             p.crisis_years = now;
+            // The harvest that came in, for the groups that farm.
+            double got = 0.0, w = 0.0;
+            for (const Group &g : s.groups)
+                if (g.problem == p.id && g.way == Way::Farming) {
+                    got += g.last_harvest_ratio * g.population;
+                    w += g.population;
+                }
             if (RecordEntry *e = s.entry(p.record)) {
-                e->text += p.kind == ProblemKind::Crowding
-                               ? " The harvest was ordinary, but there were too many to feed: hunger began."
-                               : " Then the harvest came in at " + pct(p.harvest_outlook) + " of normal, and hunger began.";
+                if (p.kind == ProblemKind::Crowding)
+                    e->text += " The harvest was ordinary, but there were too many to feed: hunger began.";
+                else if (w > 0.0)
+                    e->text += " The harvest came in at " + pct(got / w) + " of a normal one, and hunger began.";
+                else
+                    e->text += " The land gave too little, and hunger began.";
                 e->updated_years = now;
             }
             notify(x, kInterruptCrisis, "Hunger at " + p.place + ": " + p.cause, true, p.center, p.id);
@@ -1478,6 +1527,9 @@ void step_season(Ctx &x) {
         if (sy <= people::kHarvestSeason) {
             g.year_rain += w.rain;
             g.year_river += w.river;
+            g.year_rain_natural += w.rain_natural;
+            g.year_river_natural += w.river_natural;
+            g.year_warm_natural += w.warm_natural_c;
             ++g.year_seasons;
         }
         const double cap = normal_food(world, g);
@@ -1537,6 +1589,7 @@ void step_season(Ctx &x) {
         }
         if (harvest) {
             g.year_rain = g.year_river = 0.0;
+            g.year_rain_natural = g.year_river_natural = g.year_warm_natural = 0.0;
             g.year_seasons = 0;
             g.year_dry = g.year_flood = g.year_cold = 0.0;
         }

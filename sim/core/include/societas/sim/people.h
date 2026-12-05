@@ -166,6 +166,7 @@ struct Group {
     // This growing year's rain and river so far (sums of the seasons'
     // ratios), and their means at the last harvest: the causes in words.
     double year_rain = 0.0, year_river = 0.0;
+    double year_rain_natural = 0.0, year_river_natural = 0.0, year_warm_natural = 0.0;
     int32_t year_seasons = 0;
     double harvest_rain = 1.0, harvest_river = 1.0;
     void save(ByteWriter &w) const;

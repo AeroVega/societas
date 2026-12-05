@@ -34,8 +34,8 @@ constexpr int kLastSpeedIndex = kSpeedCount - 1;
 // Problems near each other of one kind are one problem.
 constexpr double kProblemReachKm = 400.0;
 // The outlook's thresholds: food for the year ahead (1 = a year's need).
-constexpr double kSignsFoodYear = 0.97;
-constexpr double kWarningFoodYear = 0.85;
+constexpr double kSignsFoodYear = 1.05;   // a thin year ahead: shows on the land
+constexpr double kWarningFoodYear = 0.95; // hunger ahead: rations will fall toward the crisis line
 constexpr double kCrisisHunger = 0.1;   // rations below 90%: hunger has begun
 constexpr int kQuietSeasonsToEnd = 4;   // a year without an issue ends a problem
 constexpr double kWarnPeople = 25.0;    // fewer at risk than this, and than kWarnShare of everyone: signs only
@@ -225,9 +225,11 @@ public:
     const WeatherYear &year(int32_t year_index);
     // A season's weather at a cell, natural and with the player's events.
     // With `normal`, the natural part is a normal season (the outlook: what
-    // anyone could expect), and the year and season don't matter.
+    // anyone could expect), or `expect`'s natural part when given, and the
+    // year and season don't matter.
     SeasonWeather season_weather(int cell, int32_t year_index, int64_t season, double from_years, double to_years,
-                                 const std::vector<WeatherEvent> &events, bool normal = false);
+                                 const std::vector<WeatherEvent> &events, bool normal = false,
+                                 const SeasonWeather *expect = nullptr);
     // The river's answer to one event (annualised extra flow, km3 a year), cached.
     const FlowChange &event_flow(const WeatherEvent &e);
     void forget_event(int32_t id) { event_flow_.erase(id); }

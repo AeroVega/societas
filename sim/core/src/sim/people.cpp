@@ -131,6 +131,9 @@ void Group::save(ByteWriter &w) const {
     w.put<uint8_t>(first_crop ? 1 : 0);
     w.put(year_rain);
     w.put(year_river);
+    w.put(year_rain_natural);
+    w.put(year_river_natural);
+    w.put(year_warm_natural);
     w.put(year_seasons);
     w.put(harvest_rain);
     w.put(harvest_river);
@@ -154,7 +157,8 @@ bool Group::load(ByteReader &r, int cells) {
     if (!r.get(hungry_seasons) || !r.get(well_seasons) || !get_finite(r, ate_recent) || !r.get(problem) || !r.get(fc))
         return false;
     first_crop = fc != 0;
-    if (!get_finite(r, year_rain) || !get_finite(r, year_river) || !r.get(year_seasons) ||
+    if (!get_finite(r, year_rain) || !get_finite(r, year_river) || !get_finite(r, year_rain_natural) ||
+        !get_finite(r, year_river_natural) || !get_finite(r, year_warm_natural) || !r.get(year_seasons) ||
         !get_finite(r, harvest_rain) || !get_finite(r, harvest_river))
         return false;
     return cell >= 0 && cell < cells && population >= 0.0 && stores >= 0.0;
