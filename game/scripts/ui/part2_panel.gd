@@ -53,7 +53,7 @@ func setup(main_node: Node) -> void:
 		int(rules["rain_peak_mm"]), int(rules["rain_radius_km"])])
 	add_child(_rain_note)
 
-	add_child(UiTheme.heading("The dry plain"))
+	add_child(UiTheme.heading("The plain and its harvest"))
 	_plain = UiTheme.note("")
 	_plain.add_theme_color_override("font_color", UiTheme.TEXT)
 	add_child(_plain)

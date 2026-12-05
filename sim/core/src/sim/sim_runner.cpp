@@ -138,8 +138,12 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     // already holds this key's texture is kept as it is.
     bool fresh_f = true;
     {
-        uint64_t key = hash64(sim.eon_serial() * 0x9E3779B97F4A7C15ull ^ sim.terrain_serial());
-        if (sim.locked()) key = hash64(key ^ static_cast<uint64_t>(std::floor(sim.time_years())));
+        // Part 1 has no life to show, so F is built once per planet and grid
+        // (a brush stroke doesn't rebuild it); Part 2 follows the terrain and
+        // the climate's yearly means.
+        uint64_t key = hash64(sim.eon_serial() * 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(sim.grid_generation()));
+        if (sim.locked())
+            key = hash64(key ^ sim.terrain_serial() ^ (static_cast<uint64_t>(std::floor(sim.time_years())) << 20));
         key = rain_shapes.empty() ? (key | 1u) : 0;
         fresh_f = key == 0 || key != s->texture_f_key || s->texture_f.size() != texels * 4;
         s->texture_f_key = key;

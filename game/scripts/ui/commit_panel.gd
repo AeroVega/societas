@@ -11,6 +11,7 @@ var _box: VBoxContainer
 var _panel: PanelContainer
 var _begin: Button
 var preview: Dictionary = {}
+var _was_paused := false
 
 
 func setup(main_node: Node) -> void:
@@ -43,15 +44,19 @@ func open() -> void:
 	preview = main.sim.preview_commit()
 	_fill()
 	is_open = true
+	_was_paused = main.state.get("paused", false)
 	main.set_paused(true)
 	UiMotion.reveal(self, Vector2(0.5, 0.5), false)
 	UiMotion.reveal(_panel)
 
 
-func close() -> void:
+# Keep building: time runs again if it ran before the dialog opened.
+func close(restore_pause := true) -> void:
 	if not is_open:
 		return
 	is_open = false
+	if restore_pause:
+		main.set_paused(_was_paused)
 	UiMotion.conceal(self, Vector2(0.5, 0.5), false)
 
 
@@ -98,7 +103,7 @@ func _fill() -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_END
 	row.add_theme_constant_override("separation", 10)
-	row.add_child(UiTheme.button("Keep building", close))
+	row.add_child(UiTheme.button("Keep building", func(): close()))
 	_begin = UiTheme.button("Begin the age of life", _confirm)
 	_begin.disabled = not ready
 	row.add_child(_begin)
@@ -110,5 +115,5 @@ func _fill() -> void:
 func _confirm() -> void:
 	if not preview.get("ready", false):
 		return
-	close()
+	close(false)
 	main.begin_age_of_life()

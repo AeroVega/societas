@@ -150,9 +150,10 @@ struct Snapshot {
     //     of a million years of the planet's age over R (high byte) and G
     //     (low byte), 65535 where it never did; the potential vegetation on
     //     land or sea life at sea, 0 to 1; the paid rain's wet ground, 0 to 1.
-    // Key 0 while a paid rain shows; otherwise it changes with the history,
-    // the terrain and once a simulated year in Part 2 (the vegetation follows
-    // the climate's yearly means).
+    // Key 0 while a paid rain shows; otherwise it changes with the history
+    // and the grid, and in Part 2 also with the terrain and once a simulated
+    // year (the vegetation follows the climate's yearly means). Part 1 never
+    // shows it, so a brush stroke doesn't rebuild it.
     static constexpr double kFArrivalPerMyr = 5.0;
     std::vector<uint8_t> texture_f;
     uint64_t texture_f_key = 0;

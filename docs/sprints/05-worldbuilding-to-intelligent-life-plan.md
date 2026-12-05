@@ -21,13 +21,13 @@ When the sprint is done, a player can:
 | Phase | What | Status |
 | --- | --- | --- |
 | 0 | Baseline: build, native tests, flow test | Done |
-| 1 | Core: the commit, the locks, story seeds, the eon history (milestones, life's spread, the species' homeland), save version 6, tests | Planned |
-| 2 | Core: Part 2: the species' name, mana, rain, the harvest and its award, the discovered region, the close-up terrain patch, tests | Planned |
-| 3 | Bindings: commands, state, texture F, the region patch | Planned |
-| 4 | View: commit dialog, locked interface, the eon film (camera, captions, timeline, pause, continue, skip, replay), life in True colour | Planned |
-| 5 | View: naming, the homeland camera and patch, the Part 2 panel, the rain tool with preview, harvest and mana, the history panel | Planned |
-| 6 | Flow test, screenshots, scripted walkthrough, frame rate | Planned |
-| 7 | Docs, review of the diff, report, pull request | Planned |
+| 1 | Core: the commit, the locks, story seeds, the eon history (milestones, life's spread, the species' homeland), save version 6, tests | Done |
+| 2 | Core: Part 2: the species' name, mana, rain, the harvest and its award, the discovered region, the close-up terrain patch, tests | Done |
+| 3 | Bindings: commands, state, texture F, the region patch | Done |
+| 4 | View: commit dialog, locked interface, the eon film (camera, captions, timeline, pause, continue, skip, replay), life in True colour | Done |
+| 5 | View: naming, the homeland camera and patch, the Part 2 panel, the rain tool with preview, harvest and mana, the history panel | Done |
+| 6 | Flow test, screenshots, scripted walkthrough, frame rate | Done |
+| 7 | Docs, review of the diff, report, pull request | Done |
 
 ## Key technical choices
 

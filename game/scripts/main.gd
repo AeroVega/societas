@@ -478,7 +478,7 @@ func open_naming() -> void:
 
 func _on_named(species_name: String) -> void:
 	if ui:
-		ui.flash("The %s. Press Space to let time run: watch them, or pick Rain (R) and click the dry plain." % species_name)
+		ui.flash("The %s. Press Space to let time run: watch them, or pick Rain (R) and click the plain where the wild grain grows thin." % species_name)
 
 
 func toggle_region_view() -> void:
@@ -525,12 +525,12 @@ func rain_preview_text() -> String:
 	var sp: Dictionary = state.get("species", {})
 	var extra: float = sim.rain_total_mm(rain_hover, sp.get("plain_direction", Vector3.UP))
 	if extra < 1.0:
-		return head + " Here it would miss the dry plain."
+		return head + " Here it would miss the plain."
 	var normal: float = sp.get("plain_rain_mm", 0.0)
 	var need: float = sp.get("grain_need_mm", 0.0)
 	var verdict := "enough for a harvest even in a dry year" if normal * 0.8 + extra >= need else \
 		("enough in most years" if normal + extra >= need else "not enough on its own")
-	return head + " Here: the dry plain gets about %d mm more (%d with a normal year, %d needed): %s." % [
+	return head + " Here: the plain gets about %d mm more (%d with a normal year, %d needed): %s." % [
 		int(extra), int(normal + extra), int(need), verdict]
 
 

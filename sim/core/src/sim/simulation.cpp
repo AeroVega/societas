@@ -1133,21 +1133,16 @@ void Simulation::cast_rain(const Vec3 &where) {
     const double plain_mm = rain_total_mm(rain.center, species_.plain, params_.radius_km);
     society_.add({time_years_, ChronicleKind::Rain, "Rain",
                   "Rain gathers over " + place_text(rain.center) + " for a year" +
-                      (plain_mm >= 1.0 ? ": the dry plain will get " + thousands(plain_mm) + " mm more."
-                                       : ", away from the dry plain.")});
+                      (plain_mm >= 1.0 ? ": the plain will get " + thousands(plain_mm) + " mm more."
+                                       : ", away from the plain.")});
     bump_eon_serial();
 }
 
 // Each year the people gather what the dry plain grows. The rains the
 // player paid for fall over their year; wet ground fades after.
 void Simulation::update_society() {
-    const size_t rains = society_.rains.size();
-    society_.rains.erase(std::remove_if(society_.rains.begin(), society_.rains.end(),
-                                        [&](const RainEvent &r) {
-                                            return time_years_ > r.end_years + society::kWetLingerYears + 0.01;
-                                        }),
-                         society_.rains.end());
-    if (society_.rains.size() != rains) bump_eon_serial();
+    // Harvests first: a long tick (10 years a second) may pass both a
+    // harvest and the end of a rain that falls in its year.
     int guard = 0;
     while (time_years_ >= society_.next_harvest_years && guard++ < 64) {
         const double end = society_.next_harvest_years;
@@ -1166,15 +1161,25 @@ void Simulation::update_society() {
             society_.first_harvest_years = end;
             society_.mana += society::kFirstHarvestMana;
             society_.add({end, ChronicleKind::Harvest, "The first harvest",
-                          "The dry plain got " + rain_words + ", and the wild grain stood thick. For the first time " +
+                          "The plain got " + rain_words + ", and the wild grain stood thick. For the first time " +
                               who + " gathered more than they could eat, and stored it."});
             society_.add({end, ChronicleKind::Mana, "Mana +" + thousands(society::kFirstHarvestMana),
                           "The first harvest is the first thing " + who +
                               " will remember and retell: history has begun, and history is what gives you mana."});
         } else {
-            society_.add({end, ChronicleKind::Harvest, "A good harvest", "The dry plain got " + rain_words + "."});
+            society_.add({end, ChronicleKind::Harvest, "A good harvest", "The plain got " + rain_words + "."});
         }
     }
+    // A rain goes once its wet ground has dried and every harvest year it
+    // fell in has been gathered.
+    const size_t rains = society_.rains.size();
+    society_.rains.erase(std::remove_if(society_.rains.begin(), society_.rains.end(),
+                                        [&](const RainEvent &r) {
+                                            return time_years_ > r.end_years + society::kWetLingerYears + 0.01 &&
+                                                   society_.next_harvest_years - 1.0 >= r.end_years;
+                                        }),
+                         society_.rains.end());
+    if (society_.rains.size() != rains) bump_eon_serial();
 }
 
 }  // namespace societas

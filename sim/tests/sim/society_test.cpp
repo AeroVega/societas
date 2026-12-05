@@ -140,6 +140,22 @@ TEST_CASE("rain over the dry plain brings the first harvest, which earns mana on
     CHECK(sim.society().rains.empty());
 }
 
+TEST_CASE("a rain spanning two harvest years counts in both, even at 10 years a second") {
+    Simulation sim;
+    committed(sim);
+    // Half a year in, then rain: half of it falls in each harvest year.
+    run_years(sim, kSpeedYear, 0.5);
+    sim.apply(Command::rain(sim.species().plain));
+    run_years(sim, kSpeedDecade, 4.0);  // ticks of a third of a year pass the rain's end and both harvests
+    const auto &hs = sim.society().harvests;
+    REQUIRE(hs.size() >= 2);
+    const double total = hs[0].player_mm + hs[1].player_mm;
+    CHECK(hs[0].player_mm > 100.0);
+    CHECK(hs[1].player_mm > 100.0);
+    CHECK(total == doctest::Approx(society::kRainPeakMm).epsilon(0.01));
+    CHECK(sim.society().rains.empty());
+}
+
 TEST_CASE("rain far from the plain does not water it") {
     Simulation sim;
     committed(sim);

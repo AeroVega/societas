@@ -63,7 +63,7 @@ func open() -> void:
 	_edit.select_all_on_focus = true
 	_edit.text_submitted.connect(func(_t): _confirm())
 	_box.add_child(_edit)
-	_box.add_child(UiTheme.note("Then time runs as you choose. Watch them, or pay mana for rain over the dry plain: the people answer the weather, not you."))
+	_box.add_child(UiTheme.note("Then time runs as you choose. Watch them, or pay mana for rain over the plain where the wild grain grows thin: the people answer the weather, not you."))
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_END
 	var ok := UiTheme.button("Name them", _confirm)

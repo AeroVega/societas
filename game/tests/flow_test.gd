@@ -304,7 +304,7 @@ func _age_of_life() -> void:
 	_check(main.state["society"]["mana"] == rules["start_mana"], "Part 2 starts with mana for one rain")
 	main.set_rain_armed(true)
 	main.rain_hover = main.state["species"]["plain_direction"]
-	_check(main.rain_armed and main.rain_preview_text().contains("dry plain gets about"), "the rain is previewed before it is paid for")
+	_check(main.rain_armed and main.rain_preview_text().contains("plain gets about"), "the rain is previewed before it is paid for")
 	main.set_rain_armed(false)
 	main.sim.rain(main.state["species"]["plain_direction"])
 	await _wait_for(func(): return main.state["society"]["rains"].size() == 1, 5.0)
