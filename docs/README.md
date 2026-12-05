@@ -9,10 +9,16 @@
 | Sprint prompts | `sprints/NN-name.md` | The brief handed to the agent that builds the sprint, one file per sprint, ready to paste or point at. |
 | Sprint plans | `sprints/NN-name-plan.md` | The building agent's working plan and phase table. |
 | Sprint reports | `sprints/NN-name/REPORT.md` | What the sprint built, how to run it, measurements, known issues and a review list for Connie. |
+| Direction reviews | `reviews/YYYY-MM-DD-topic.md` | Cross-cutting design reviews and proposals. These inform the design notes and roadmap; they do not silently become binding technical decisions. |
 
 ## Development principles
 
 - **Backwards compatibility is not a priority** (Connie, Dec 4, 2026). The game is being built at an ambitious pace, and breaking changes are fine while it iterates: save formats, settings files, the simulation's interfaces and anything else may change without keeping old versions working. Don't spend effort on migrations, version fallbacks or compatibility shims for old builds, and remove them when they get in the way. Choose the best design for the game over staying compatible.
+
+## Direction reviews
+
+- [Game direction review, Dec 4, 2026](reviews/game-direction-review-2026-12-04.md): early retention risks and the first post-life loop.
+- [World history and long-term direction, Dec 5, 2026](reviews/game-direction-review-2026-12-05.md): emergent storytelling, world memory, visual history, presentation lenses, sandbox aspirations and legacy scoring.
 
 ## Sprints
 
@@ -21,5 +27,5 @@
 3. **A living planet:** [prompt](sprints/03-living-planet.md), [plan](sprints/03-living-planet-plan.md), [report](sprints/03-living-planet/REPORT.md). A visible sun and day-night line, clouds, currents and seasons, the mini-map column, runaway Venus and Mars with a last safe point, a bigger hand, comets and volcanic ages, and the moon-forming impact.
 4. **A planet you can see working:** [prompt](sprints/04-visible-planet.md), [plan](sprints/04-visible-planet-plan.md), [report](sprints/04-visible-planet/REPORT.md). Volcanic ages, comets and steam you can see on the planet, a sky that follows the simulation, an ocean currents layer, toggles to hide the moon, sun and clouds, clouds beyond the equator, and a new brush mode.
 5. **From worldbuilding to intelligent life:** [prompt](sprints/05-worldbuilding-to-intelligent-life.md), [plan](sprints/05-worldbuilding-to-intelligent-life-plan.md), [report](sprints/05-worldbuilding-to-intelligent-life/REPORT.md). The commit that locks the planet, the eon film from first life to the first tool users, naming the species, its homeland close up, and mana-funded rain that can bring its first harvest.
-6. **The first society loop:** [prompt](sprints/06-first-society-loop.md). One people living off the land, weather that tests them with warning, two weather tools, time that slows for what matters, a record of cause and consequence, and the people's scoreboard. Ready to start; build on the merged sprint 5 handoff.
-7. **Peoples that geography sets apart:** [prompt](sprints/07-peoples-apart.md). Distinct peoples from geographic barriers, trade or conflict when they meet, living chronicles, moving a river, and myths. Waits for sprint 6.
+6. **The first society loop:** [prompt](sprints/06-first-society-loop.md), [plan](sprints/06-first-society-loop-plan.md), [report](sprints/06-first-society-loop/REPORT.md). One people living off the land, weather that tests them with warning, two weather tools, time that slows for what matters, a record of cause and consequence, mana from history, and the people's scoreboard. Merged in PR #15.
+7. **Peoples that geography sets apart:** [prompt](sprints/07-peoples-apart.md). Distinct peoples from geographic barriers, trade or conflict when they meet, living chronicles, moving a river, and myths. Builds on the merged Sprint 6 society loop.

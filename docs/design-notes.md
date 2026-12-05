@@ -52,7 +52,7 @@ Decided Dec 4, 2026 (Connie, in the sprint 5 brief), prototyped in sprint 5 ([re
 - **The commit.** When ready, the player reviews the complete list of what will lock and chooses **Begin the age of life**. Everything planet-defining locks then: continent-scale shape, planet size, orbit, day, tilt, star, moon, total water and the air's makeup.
 - **The eon movie.** The billions of years between play as a guided film: the world as built, first life, oxygen, life coming ashore and spreading, the first tool users. Each milestone has an age, a place and a cause; the camera tours them; the player can pause, continue, skip and replay. The times and places come from the simulation; the camera, timing and wording are authored.
 - **Part 2 begins with the first tool-using species.** The player names it and learns how the world shaped where it arose and what it inherits, including at least one choice the player made.
-- **Powers in Part 2 are local and paid for.** The player may only watch, or spend mana on local weather (sprint 5: rain over one region; sprint 6 adds clear skies, holding the rain back). The society answers the weather, not the player. Mana comes from the society's history: the first harvest is the first award. Terrain powers return later as a toolbelt.
+- **Powers in Part 2 are local and paid for.** The player may only watch, or spend mana on local weather (the prototype has one power: rain over one region). The society answers the weather, not the player. Mana comes from the society's history: the first harvest is the first award. Terrain powers return later as a toolbelt.
 - **Detail where the species has been.** Close-up landscape renders only in regions the species has discovered, generated from the place and the seed so it is the same on every visit.
 
 ### The first society loop: what a people is made of
@@ -142,6 +142,23 @@ There is one shared scoreboard, and what it rewards is a society that does well 
 
 **Decided: before a society exists, the same three dials read for the era.** The scoreboard is live from the barren rock. Population is how much of the planet can support life. Prosperity of the poorest is how livable the harshest regions are, so a planet that is lush in one belt and dead everywhere else scores low. Happiness is climate stability. The dials keep their names, with a line saying what each measures right now, and early milestones can earn rewards against them.
 
+### World legacy: a second way to measure a world
+
+The society scoreboard above describes **how people are doing now**. It should not be asked to measure whether the world has had a remarkable history. Those are different questions and can have different answers.
+
+**Direction agreed Dec 5, 2026:** Societas should reward a world for developing a deep, varied and consequential history over long spans of time, regardless of whether any one civilization survives. Civilizations may flourish, divide, migrate, merge, decline or disappear. Their disappearance is not automatically failure, and indefinite survival is not the only successful outcome. The player is not required to rescue every society or preserve one dominant civilization forever.
+
+A separate **world legacy** measure is the leading proposal for expressing this direction alongside present-day wellbeing:
+
+- **Living world:** the current condition of its inhabitants (the existing population, prosperity and happiness measures, subject to their definitions and review).
+- **World legacy:** the depth and diversity of the history that has unfolded and remains legible in the world.
+
+Potential ingredients for legacy include meaningful longevity, ecological and geographic diversity, distinct societies and ways of life, relationships and exchange, transformation, adaptation and resilience, and the traces that history leaves behind. These are candidate dimensions, not a final formula. Do not reward raw counts, arbitrary event spam, or collapse for its own sake. Reward consequential developments that can be understood in context and traced to causes.
+
+A young, thriving society may have a healthy living-world score and a modest legacy. An old world whose civilizations have struggled or disappeared may have a rich legacy and poor present-day wellbeing. Neither measure should pretend to answer the other's question. A peaceful world, a competitive world and a world marked by conflict should all be capable of producing meaningful history.
+
+This is a design direction, not a locked scoring implementation. Prototype the dimensions against contrasting worlds before settling weights, thresholds or a single composite score.
+
 ### Losing: runaway Venus and Mars
 
 From the sprint 2 playtest, Dec 3, 2026.
@@ -173,6 +190,43 @@ Individual people's lived experiences, read region by region, are the game's hin
 - **Fits the invisible god:** people wish and grumble to nobody in particular, and you happen to be listening.
 - **Some voices mislead:** people don't always know what they need, and some want things that would harm them. These red herrings add difficulty.
 - **Reading them is a skill:** one voice may be wrong, but many people across a region grumbling about the same thing likely marks the true bottleneck.
+
+## A world with memory
+
+**Direction agreed Dec 5, 2026:** a world that remembers is foundational to Societas's long-term appeal. The player should become attached to a civilization and want to watch its history unfold, feel like a god watching over an entire world, and take pride in creating a beautiful planet. The defining experience is emergent storytelling, supported by creation, stewardship and discovery.
+
+History must be more than a timeline of text entries. It should accumulate in the world itself. A place should carry evidence of what happened there, and those traces should remain meaningful after the people who made them have changed or disappeared.
+
+- **Consequences become memory.** An intervention can create an outcome the player did not intend. Rain that saves a harvest may be too intense and flood a valley. The flood becomes a remembered event; later generations avoid the low ground, move villages uphill, or build elevated homes. They learn through their own experience. The player does not directly teach them.
+- **History changes places.** Settlements grow, move, transform, are abandoned, and may become ruins. Old roads, terraces, altered river courses, burned forests, eroded coasts and reclaimed buildings can make past events visible.
+- **Memory is causal, not decorative.** A scar, ruin, custom or architectural adaptation should be traceable to an actual simulation event or accumulated condition. Do not scatter random ruins merely to make a map look old.
+- **Civilizations are not immortal objectives.** Societies can rise, divide, migrate, merge, decline and disappear. Their influence can persist through descendants, shared practices, altered landscapes, routes, monuments, ruins and stories.
+- **The world is worth looking at.** Prefer visual storytelling on the planet to explanatory paragraphs in dashboards. Text and data remain useful for explanation, but should point back to places and visible evidence.
+
+### Visual variation and historical layers
+
+The planet should feel detailed and varied without requiring an expensive unique model for every location or era. The intended direction is a reusable family of assets whose appearance is selected and combined from simulation state:
+
+- **Biome identity:** vegetation, ground cover, rock, water edges and settlement forms appropriate to the local biome.
+- **Environmental condition:** wet or dry, lush or sparse, seasonal, snowy, burned or recovering.
+- **Age and history:** young settlement, mature settlement, abandoned place, ruin, and vegetation reclaiming old structures.
+- **Cultural adaptation:** architecture, materials, farming patterns and infrastructure shaped by local resources, climate, history and the people who live there.
+
+A settlement in an arid basin should not look like one in a wet tropical forest. A community with a remembered flood should eventually look different from one that never experienced it. Reuse base meshes, material and texture variants, seeded placement and overlays rather than requiring every combination to be a separate high-cost asset. Selection should be deterministic from location, seed and simulation state, so revisiting a place gives the same result unless its history has changed.
+
+The level of detail should follow the camera: recognizable regional patterns at planetary scale, individual terrain and vegetation at regional scale, and settlement layout and architecture at close range. The performance budget remains a constraint; visual richness is not permission to make every object unique or expensive.
+
+These are art and systems directions to prototype, not a completed asset specification.
+
+### Three ways to look at the same world
+
+A promising presentation model is three complementary lenses over one simulation, not three separate games. Their names and boundaries remain provisional:
+
+- **Observer — experience the world.** A quiet, cinematic view with minimal overlays, environmental motion and lighting, a camera that makes it pleasant to follow places and events, and optional tours. The player can pause or change time speed.
+- **Strategist — understand and intervene.** The fuller simulation interface: geography, climate, resources, populations, settlements, routes, warnings and intervention tools. It should help the player understand causes, trade-offs and likely consequences without implying direct control over people.
+- **Historical — understand how the world became this way.** A timeline and historical inspection tools: revisit eras, compare before and after, follow migrations and routes, inspect the rise and decline of societies, and connect present-day landmarks, ruins and cultural adaptations to past events. Historical viewing should not mutate the live simulation.
+
+These lenses should change emphasis, camera, overlays and available inspection tools without hiding essential context arbitrarily. A player may select a settlement while observing and see a small identity card; the same place can open into deeper analysis in Strategist or its past in Historical. The existing cinematic-mode idea and living chronicles should be developed in relation to this model, not duplicated as unrelated systems.
 
 ## Look and zoom levels
 
@@ -278,7 +332,11 @@ Windows first, with the easiest possible setup: download, run the executable, an
 
 ## Ending and future scope
 
-The base game rolls credits when your species leaves the cradle and becomes multiplanetary, and you can keep playing in sandbox mode afterwards.
+**Direction agreed Dec 5, 2026:** the long-term experience should be sandbox-like, closer to a choose-your-own-adventure than a single prescribed race to a fixed ending. There is no required win condition that every player must pursue. The player may define an aspiration for a world, pursue several at once, change direction, or simply watch history unfold.
+
+Multiplanetary development remains a possible major milestone and optional aspiration, not the mandatory definition of success or the only route to credits. Other possible aspirations include building a geographically diverse habitable world across several continents, seeing multiple civilizations coexist peacefully or otherwise, guiding a society toward technological milestones without directly controlling it, or watching isolated societies develop independently. These are examples of player-authored goals, not an exhaustive quest list.
+
+The common measure across these playstyles should be the depth and diversity of the world's history (see **World legacy** above), not how quickly one civilization reaches a technological threshold. The player should be free to choose what kind of history they want to witness.
 
 - **Societies keep advancing:** a modern society need not look like ours. Geography shapes its culture, values and manners, but the drive is always to keep advancing.
 - **Base game stays on the home planet:** scope is fenced to one planet for now.
@@ -287,17 +345,22 @@ The base game rolls credits when your species leaves the cradle and becomes mult
 ## Open questions
 
 - [x] What does the player do during the slow early eons so the opening hooks them?
-- [ ] What makes a society change over time: what is a people made of in the simulation? Sprint 6 proposes the part this loop needs (groups on the land, food from the world, four rules; see "The first society loop" above), for review; culture, ideology and technology stay open.
+- [ ] What makes a society change over time: what is a people made of in the simulation?
 - [ ] Which systems get detectors to unlock, and in what order (earthquakes, climate, disease)?
 - [ ] How do rewards and consequences get triggered, and how are they balanced?
 - [ ] Is there ever more than one dominant species competing on the same planet?
 - [x] How do the scoreboard metrics apply before a society exists?
-- [ ] How subtle should the earliest warning signs be before any tools are unlocked? Sprint 6 shows signs on the land first (ground and fields changing colour, rivers low or high, settlements changing colour), then a warning in the panel; whether that is subtle enough, or too subtle, needs players.
+- [ ] How subtle should the earliest warning signs be before any tools are unlocked?
 - [ ] Does "acts instead of sliders" cover every slider, including the orbit nudge? The moon-forming impact can replace the spin and tilt sliders; the orbit nudge was asked about on Dec 3 and not settled.
 - [x] Which planetary settings lock in when first life appears, and which stay open in later chapters? Answered Dec 4, 2026: they lock at the player's commit to Part 2, not at first life, and all planet-defining settings lock (see "Two parts").
-- [ ] How does mana flow beyond the first harvest: which pieces of a society's history earn it, and how much? Sprint 6 proposes a handful of moments (above, and the decision log), for review.
+- [ ] How does mana flow beyond the first harvest: which pieces of a society's history earn it, and how much?
 - [ ] Does the eon film need more milestones (complex life, a mass extinction, an ice age) once the simulation can show their causes?
-- [ ] How does the species discover new land, and what does discovery unlock beyond close-up detail? Sprint 6: the known land grows as groups settle farther out, and the close-up terrain follows; nothing else is unlocked yet.
+- [ ] How does the species discover new land, and what does discovery unlock beyond close-up detail?
+- [ ] What historical events and accumulated conditions should leave persistent visual traces on the planet, and how should those traces affect later generations?
+- [ ] What is the smallest useful set of historical asset states and biome/cultural variants that can create visible change without exceeding the performance budget?
+- [ ] Should Observer, Strategist and Historical become explicit modes, and which tools and views belong to each?
+- [ ] Which dimensions make a world's legacy feel meaningful, and how can they be measured without rewarding event spam, raw counts or collapse for its own sake?
+- [ ] How should player-defined aspirations be represented without turning the sandbox into a fixed quest checklist?
 
 First life (write-up and numbers in [FIRST-LIFE.md](sprints/02-planet-you-can-shape/FIRST-LIFE.md)):
 

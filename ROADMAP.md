@@ -54,22 +54,34 @@ Sprint 5 built a first slice (the species, its homeland, paid rain, the first ha
 - City-scale zoom.
 - Societies that keep advancing toward their own version of modernity.
 
-## 6. Detective play: chronicles, crises and mastery
+## 6. A world with memory: history that changes the planet
+
+The Dec 5 game-direction review establishes world memory and emergent storytelling as the defining long-term experience. This is a cross-cutting direction, not a sprint-sized feature. It should guide the society, civilization, art and presentation work that follows Sprint Six.
+
+- Consequences should accumulate into visible historical change: settlement relocation, adapted architecture, altered land use, abandoned places, ruins and reclaimed landscapes.
+- Historical traces must arise from simulation events and accumulated conditions, not random decorative placement. The player should be able to trace a visible difference to a cause.
+- Civilizations may rise, divide, migrate, merge, decline or disappear. Their disappearance is not automatically failure; their influence and traces may persist.
+- Build biome-specific asset families with environmental, age, historical and cultural variants. Prefer reusable meshes, materials, seeded placement and overlays over unique high-cost assets for every combination.
+- Make the world legible at multiple zoom levels while holding the established frame-time budget.
+- Prototype the Observer, Strategist and Historical presentation lenses over the same simulation, reconciling the existing cinematic-mode idea and living chronicles rather than building duplicate systems.
+- Prototype the flood-memory chain: a player intervention saves a harvest but causes flooding; later generations remember it and adapt settlement placement or architecture without the player directly instructing them.
+
+## 7. Detective play: chronicles, crises and mastery
 
 - Living chronicles: people's voices, read region by region, hinting at the next nudge, including misleading ones.
 - Crises that reward early attention beyond the weather (sprint 6 built them for droughts, floods, cold years and crowding), such as a volcano that grew from an early decision.
 - Warning signs that become easier to read as tools improve.
 - Detectors that automate what the player has mastered by hand, such as an earthquake detector.
 
-## 7. Scoring, rewards and consequences
+## 8. Scoring, rewards and consequences
 
-- The shared scoreboard: sprint 6 shows population, prosperity of the poorest and happiness for the first people, with what each measures. The pre-society version (the same three dials read for the era, live from the barren rock; decided Dec 3, 2026) is still to be revisited: the game-direction review warned that dials whose meaning changes can lose players' trust, and Part 1 keeps its own named measures for now.
-- The full reward economy: mana from more of history, and what it buys.
+- The living-world scoreboard: population, prosperity of the poorest, and happiness. Keep it focused on present conditions and revisit the pre-society meanings after the two-part structure is tested.
+- A separate world-legacy measure, as a design direction from Dec 5: reward deep, diverse, consequential history across playstyles, not simply the survival or expansion of one civilization. Prototype longevity, diversity, complexity, transformation, adaptation and visible legacy; do not reward raw counts or collapse for its own sake.
 - Rare, earned rewards that bend the geography pillar, such as dropping a genius into a society.
 - Consequences that come due for neglected or mistaken geography.
 - Balancing rewards and consequences across a full playthrough.
 
-## 8. Presentation and feel
+## 9. Presentation and feel
 
 - The stylized, painterly world (about 80%) with data-forward overlays (about 20%).
 - Camera and controls in the RTS tradition, with hotkeys and mouse.
@@ -79,12 +91,13 @@ Sprint 5 built a first slice (the species, its homeland, paid rain, the first ha
 - Accessibility and options.
 - Parked: a **cinematic mode** (Connie, Dec 4, 2026): "one where the game shows none of the data visualization, and cranks up the graphics quality for the player to watch and enjoy as the timeline goes by."
 
-## 9. Ending and endgame
+## 10. Sandbox aspirations and endgame
 
-- A modern society that becomes multiplanetary, triggering the credits.
-- Sandbox mode after the credits.
+- No mandatory win condition or single prescribed ending. The game should support player-defined aspirations and open-ended play.
+- Multiplanetary development is one optional major aspiration, alongside goals such as multiple inhabited continents, peaceful or competitive coexistence among civilizations, independent development, or guiding a society toward technological milestones.
+- A common world-legacy measure should reward deep and diverse history regardless of which aspiration the player pursues.
 
-## 10. Release and distribution
+## 11. Release and distribution
 
 - Windows packaging as a single executable with the simulation library beside it.
 - Releases and in-game update checks through GitHub Releases.
