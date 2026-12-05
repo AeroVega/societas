@@ -1,35 +1,116 @@
-# Sprint 5 (DRAFT, not ready to send)
+# Sprint 5 (DRAFT): From worldbuilding to intelligent life
 
-> **Status: candidates only.** These items were in the sprint 4 draft. After Connie's sprint 3 playtest (Dec 4, 2026), sprint 4 became "a planet you can see working" ([04-visible-planet.md](04-visible-planet.md)) and these moved here, unchanged. Before sending this to an agent:
+> **Status: core direction and scope agreed; implementation brief still needs refinement.** Sprint 5 centers on the world commit, cinematic eon movie, named species arrival and one mana-funded localized precipitation action. See [the game-direction review](../reviews/game-direction-review-2026-12-04.md).
 >
-> 1. Play the sprint 4 build, and answer the sprint 3 and sprint 4 review lists where you can.
-> 2. Pick the scope from "Candidates", and move the rest back to the roadmap.
-> 3. Answer the questions under "Decide before sending", or move them to the report's review list.
-> 4. Rename this file to `05-<short-name>.md`, remove this box and the DRAFT in the title, fill in the branch name, and add the brief's standing sections (Read first, Hard constraints, Working method, Definition of done) from [04-visible-planet.md](04-visible-planet.md).
+> Sprint 4 is complete and merged in [PR #9](https://github.com/AeroVega/societas/pull/9). Before sending this brief:
 >
-> Everything below comes from decisions already in [design-notes.md](../design-notes.md) and [ROADMAP.md](../../ROADMAP.md). Nothing here is a new feature or a new number.
+> 1. Play the Sprint 4 build and review the open items in its report. The report records that no one has yet checked it at the keyboard.
+> 2. Resolve the implementation details listed at the end; the core direction below is agreed.
+> 3. Keep this sprint a vertical slice of the handoff. Move full evolution, civilization and other broad systems to later milestones.
+> 4. Once approved, rename this to `05-worldbuilding-to-intelligent-life.md`, fill in the branch name, and add the standing brief sections from [Sprint 4](04-visible-planet.md).
 
-## Follow-ups from sprint 3
+## Why this sprint
 
-- **Connie's answers to the sprint 3 review list,** once given: the illustrative day and year, the runaway thresholds and stages, the acts' sizes, the best-bay weight, and whether new planets start with a moon ([sprint 3 report](03-living-planet/REPORT.md), "Decisions and distortions for your review").
-- **Balancing the acts and the runaways from play:** how hard a planet must be pushed before it tips, and how a hard preset should feel. Sprint 3 left every preset combination starting calm; the direction allows hard presets that need saving. (Roadmap, milestone 3; design notes, "Losing: runaway Venus and Mars".)
-- **The moon's longer reach:** its pull slowly lengthening the day, which sprint 3 did not model. (Design notes, "Shaping the young planet"; roadmap, milestone 3.)
+The current roadmap treats billions of years of life and evolution as chapters the player manages. Connie's proposed structure changes the role of those eras: the player spends Part 1 creating a world, then commits to it and fast-forwards through the intervening time. Part 2 begins when a species capable of using tools emerges from that world's climate and geography.
 
-## Candidates
+This is a stronger answer to the review's pacing concern than asking players to manage every evolutionary stage. It gives worldbuilding a clear purpose—set the challenge and plant the conditions that shape a later society—then creates a clear start to the main game. The transition is not a quick skip: it is a guided film through the planet's history. The player watches their lifeless world transform milestone by milestone, with the camera touring the important changes, until the first tool-using species appears.
 
-Each is a decided design item that no sprint has been asked to build yet.
+Sprint 5 should prototype this handoff, not build the full civilization simulation. It should show enough of the first intelligent species' starting situation to make the player curious about Part 2 and give them one understandable next question.
 
-1. **The scoreboard before a society exists.** The three dials are live from the barren rock and read for the era: population is how much of the planet can support life, prosperity of the poorest is how livable the harshest regions are, and happiness is climate stability. Each dial keeps its name, with a line saying what it measures right now. (Design notes, "Scoring, rewards and consequences".)
-2. **Fast-forward to the next milestone.** Time rushes until something interesting happens, starting with first life. (Design notes, "Timeline and chapters" and "Platform and core loop".)
-3. **The end of the design phase.** When first life appears, many of the planetary settings lock in as the game moves into the next chapter. (Design notes, "Timeline and chapters". Which settings lock is an open question below.)
-4. **The rest of the sprint 2 review list,** if Connie has answered it by then: the presets, the distortions, the templates and True colour's tones ([sprint 2 report](02-planet-you-can-shape/REPORT.md), "Review list for Connie").
-5. **Tectonics, the start of milestone 2,** if the follow-ups are small. This is the largest candidate: tectonics feeding the land, moving continents over geological time, and a tectonics overlay. (Roadmap, milestone 2.)
-6. **Clouds that feed back on the climate,** where today they are only a picture of where the air is wet and rising. (Roadmap, milestone 2.)
+## Proposed two-part structure
 
-## Decide before sending
+### Part 1: Worldbuilding
 
-These are open in the design notes. Answer the ones the chosen scope needs.
+- The player chooses a planet and shapes its large-scale geography, orbit, spin, star and moon.
+- Players who want to reach the main game sooner can choose a preset or seed.
+- This is the creative part of the game. The player can spend an extended session—potentially an hour or two—exploring how the planet responds and deciding what kind of world to make.
+- The world sets the difficulty and establishes physical conditions that can seed later stories: suitable habitats, barriers, climate pressures and regional advantages or hazards.
+- When the player is ready, they review what will be locked and choose **Begin the age of life** (working label).
 
-- Which planetary settings lock in when first life appears, and which stay open in later chapters?
-- Does "acts instead of sliders" cover every slider, including the orbit nudge?
-- The first-life questions: the timescale, a little luck, vents on frozen planets, what the cells do after first life, and the green ring.
+### Transition: The eon movie
+
+- Confirm and lock the planet-defining conditions when the player commits to end Part 1, before the eon movie begins. This complete category includes continent-scale shape, orbit, spin, star, moon, total water and atmospheric composition; show the full lock list before commitment.
+- Play the intervening billions of years as a paced, camera-guided film. The player watches the planet transform from lifeless rock into the living game map; they do not need to manage every biological era.
+- Take the camera on a guided tour of consequential locations and changes: the first cradle, life spreading, major changes in atmosphere and surface, the arrival of complex life, and the emergence of tool users. Choose milestones that tell a causal story instead of showing every simulation update.
+- Show the world the player made changing over time. The continents and planet-scale settings remain locked; the visible transformation comes from the planet's evolving climate, atmosphere, life and other milestone effects supported by the simulation.
+- Pair each major milestone with a concise age, location and explanation of what changed and why. Keep a persistent timeline/history so the player can revisit the planet's story after the film.
+- End by bringing the camera to the first tool-using intelligent species and its starting region. The player should recognize how the world they built helped shape where the species appeared and what it inherits.
+- Let the player pause, continue, skip the remainder, or replay the tour. Do not make replaying the history require rebuilding the planet.
+- Use the cinematic reference asset [eon-movie-cinematic-reference.jpg](eon-movie-cinematic-reference.jpg) for atmospheric orbital vistas and camera movement. At species arrival, move to an oblique three-dimensional landscape view rather than looking straight down.
+
+### Part 2: The main game begins
+
+- Show where the first species arose, the conditions that supported it, and the geographic advantages or pressures it inherits.
+- Make the consequences of Part 1 visible: the player should recognize at least one choice they made and how it shapes the species' starting position.
+- Present one clear opportunity or problem that points toward the first playable society-era decision. This sprint needs a small playable handoff, not a full economy, culture or civilization model.
+- Planet-scale settings stay locked. The player may watch without acting or use mana-funded local weather and terrain interventions; the society responds indirectly rather than receiving direct player orders.
+- Let the player name the new species and explain how the world shaped its starting circumstances.
+- Render close-up landscape detail only in regions the species has discovered. Use deterministic procedural generation so revisited terrain remains consistent, without rendering the whole planet at high detail at once.
+
+## Proposed Sprint 5 scope
+
+### 1. A deliberate world-commit action
+
+- Add a clear action that starts the transition from worldbuilding to Part 2.
+- Before the action, summarize the choices that will lock and a few physical conditions that will shape the later story.
+- After confirmation, prevent changes to the locked planet-scale settings. Do not let a UI control appear editable when the simulation ignores it.
+- Preserve a recoverable save immediately before the commitment so the player can return to their designed world and start the transition again while this flow is being tested.
+
+### 2. Seed the later story from the world
+
+- Derive a small set of story-relevant conditions from systems the game already has. Examples include climate stability, suitable habitat regions, and geographic barriers.
+- Store and surface these conditions as the planet's starting pressures or advantages. Do not add direct placement of a species, society or ideology.
+- Keep the seed list small and explainable. Each seed shown at the transition must have a physical cause in the built world.
+- Avoid implementing a resource economy or tectonics just to populate the seed list. If the current simulation cannot support a proposed seed, leave it for a later milestone.
+
+### 3. Build a guided film of the intervening eras
+
+- Implement a sequence with a beginning, a small set of major milestones and a clear ending at the first tool-using species. The camera should guide the player's attention around the planet as it changes.
+- Keep the underlying progression seeded and explainable. The film's camera path, timing and presentation may be authored, but its visible world changes and milestone locations must come from the committed world and simulation state.
+- Give each milestone a readable age, place and cause. Let the player pause to inspect it, continue, skip ahead or replay the sequence.
+- Do not require the player to manage life from its origin through every evolutionary stage. Use the history to make the skipped management legible and to teach the world the player is about to enter.
+- Use a seeded, explainable rule for when and where the first tool-using species emerges. Record any deliberate compression or distortion in the decision log.
+
+### 4. Demonstrate one mana-funded local intervention
+
+- Keep watching a valid way to play; the society should remain interesting when the player does nothing.
+- Implement one cursor tool: localized precipitation, paid for with mana.
+- Show a dry region receiving enough rain to support a temporary bountiful harvest. Preview target, cost, duration and expected effect before commitment.
+- Award mana for one clear, meaningful instance of societal history or change. Do not build or balance the full reward economy in this sprint.
+- Keep the action indirect: change local weather and let the society respond; do not directly order or place actors.
+- If population or social metrics appear, introduce them only when intelligent beings exist. Do not label planetary habitability or climate stability as population, prosperity or happiness.
+
+### 5. Test the two-part promise with players
+
+- Walk through worldbuilding, the commit action, the time jump and the first intelligent-life handoff by hand.
+- Ask a few people who have not read the design notes to try it if they are available. Observe whether they understand what they are building, what will lock, what they notice during the film, why the species appears where it does, and what they want to do next.
+- Ask them to describe the planet's history after the tour, name one choice they made that shaped it, and say whether they want to continue into Part 2.
+- If no independent players are available, say so. Automated tests can establish that the transition works; they cannot establish that the split is engaging.
+- Include a concise playtest record in the report, separating observed player behavior from the developer's interpretation.
+
+## Out of scope
+
+- Detailed simulation or player management of every era between the worldbuilding phase and intelligent life.
+- Full multicellular evolution, multiple competing species, mutation trees or a biosphere food web.
+- A complete civilization model, including agriculture, trade, politics, culture, ideology, chronicles, technology and the multiplanetary endgame.
+- Tectonics and moving continents after the world is committed. The large-scale shape is locked at the Part 1/Part 2 boundary; revisit tectonics only if it can coexist with that promise.
+- A full scoring and reward system. If social metrics appear at the Part 2 start, use them for people and label planetary conditions by what they measure.
+- Filling every gap in the Sprint 2 and Sprint 3 review lists. Carry unrelated balance decisions forward; settle only those that affect the transition.
+
+## Direction confirmed; implementation details to settle in the brief
+
+Connie has confirmed the two-part structure; extended worldbuilding with presets or seeds for a faster start; locking planet-defining conditions at commit; a cinematic eon movie; naming the species and explaining its inherited circumstances; optional observation and mana-funded local influence; and a Sprint 5 prototype centered on localized precipitation.
+
+Remaining implementation choices: the exact feasible milestone set, one mana reward trigger, and prototype cost and duration for localized precipitation. Keep these choices bounded; do not expand into the full toolbelt, reward economy or civilization simulation.
+
+The old Sprint 5 candidates for a pre-society scorecard, tectonics and clouds feeding back on climate are not part of this prototype. Move them back to the roadmap or revisit them after the two-part structure is tested.
+
+## Carry-forward work
+
+The following remain open unless Connie has answered them after playing Sprint 4:
+
+- Sprint 4's review items: event pacing, whether ash and haze affect climate, column height, steam onset and brush mapping (see [PR #9](https://github.com/AeroVega/societas/pull/9)).
+- Sprint 3's review items: illustrative day and year, runaway thresholds and stages, act sizes, best-bay weight, and whether new planets start with a moon.
+- Sprint 2's review items: presets and difficulty, distortions, templates, True colour, habitability and climate tuning.
+
+Do not block this prototype on unrelated balance decisions. Record unanswered items in the sprint report and keep the roadmap and design notes aligned with any choices made.
