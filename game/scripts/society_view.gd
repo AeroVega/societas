@@ -36,7 +36,9 @@ var _river_geometry_key := ""
 var _river_colour_key := ""
 var _courses: Array = []         # [{points: PackedVector3Array (on the surface), flow, ratios: PackedFloat32Array}]
 var _settle_key := ""
+var _settle_ms := 0
 var _river_ms := 0
+var _voices_ms := 0
 # Sprint 7.
 const PEOPLE_COLOURS := [Color(0.95, 0.76, 0.31), Color(0.31, 0.77, 0.85), Color(0.84, 0.36, 0.69), Color(0.91, 0.45, 0.23),
 	Color(0.61, 0.48, 0.85), Color(0.50, 0.70, 1.0), Color(1.0, 0.56, 0.64), Color(0.85, 0.70, 0.55),
@@ -56,6 +58,8 @@ var _marks_key := ""
 var _names_key := ""
 var _preview_key := ""
 var _voice_seen := -1             # the newest voice already shown
+var _voice_key_seen := -1         # the chronicles' change key last read
+var _names_ms := 0
 var _voice_labels: Array = []     # [{label: Control, anchor: Vector3, until: msec}]
 
 
@@ -146,6 +150,7 @@ func clear() -> void:
 		(v["label"] as Node).queue_free()
 	_voice_labels.clear()
 	_voice_seen = -1
+	_voice_key_seen = -1
 	main.globe.set_marks([])
 
 
@@ -191,10 +196,14 @@ func _process(_delta: float) -> void:
 func _sync_settlements(state: Dictionary) -> void:
 	var groups: Array = state.get("society", {}).get("groups", [])
 	var close: bool = main.region_view.active
-	var key := "%d|%s|%.3f|%d" % [state.get("tick", 0), str(close), _exaggeration(), groups.size()]
-	if key == _settle_key:
+	var n_peoples: int = state.get("society", {}).get("peoples", []).size()
+	var key := "%s|%.3f|%d|%d" % [str(close), _exaggeration(), groups.size(), n_peoples]
+	# Sizes and colours follow the people at most four times a second while time runs (sprint 7: at
+	# 192 places this was the view's biggest cost at speed); a new place, a pause or a new view at once.
+	if key == _settle_key and not state.get("paused", false) and Time.get_ticks_msec() - _settle_ms < 250:
 		return
 	_settle_key = key
+	_settle_ms = Time.get_ticks_msec()
 	var known: Array = _known()
 	var dirs := PackedVector3Array()
 	for g in groups:
@@ -202,6 +211,10 @@ func _sync_settlements(state: Dictionary) -> void:
 	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
 	var mm := _settlements.multimesh
 	mm.instance_count = groups.size()
+	var several: bool = state.get("society", {}).get("peoples", []).size() > 1
+	var lands := _lands.multimesh
+	lands.instance_count = groups.size() if several else 0
+	var halo_lift := 40.0 * _exaggeration() / (float(state.get("params", {}).get("radius_km", 6371.0)) * 1000.0)
 	var planet_km: float = state.get("params", {}).get("radius_km", 6371.0)
 	for i in groups.size():
 		var g: Dictionary = groups[i]
@@ -216,6 +229,11 @@ func _sync_settlements(state: Dictionary) -> void:
 		var origin: Vector3 = (points[i] if i < points.size() else up) + up * r * 0.25
 		mm.set_instance_transform(i, Transform3D(basis, origin))
 		mm.set_instance_color(i, settlement_colour(g))
+		# Sprint 7: each people's land, a halo of its colour under the settlement.
+		if several:
+			lands.set_instance_transform(i, _disc_at(points[i] if i < points.size() else up, 13.0 if close else 40.0, halo_lift))
+			var c := people_colour(int(g.get("people", 0)))
+			lands.set_instance_color(i, Color(c.r, c.g, c.b, 0.45 if close else 0.7))
 
 
 static func settlement_colour(g: Dictionary) -> Color:
@@ -242,7 +260,7 @@ func _sync_rivers() -> void:
 	var ratio: PackedFloat32Array = r.get("ratio", PackedFloat32Array())
 	var known: Array = _known()
 	# A moved river changes the courses even when the number of segments stays the same.
-	var moves: int = main.state.get("society", {}).get("river_moves", []).size()
+	var moves: int = int(main.state.get("society", {}).get("river_moves_made", 0))
 	var geo_key := "%d|%d|%.1f|%.3f" % [from.size(), moves, known[1], _exaggeration()]
 	if geo_key != _river_geometry_key:
 		_river_geometry_key = geo_key
@@ -252,7 +270,11 @@ func _sync_rivers() -> void:
 	if colour_key == _river_colour_key:
 		return
 	# At speed the rivers change every season: recoloured at most four times a second.
-	if _river_colour_key != "" and Time.get_ticks_msec() - _river_ms < 250 and not main.state.get("paused", false):
+	# At speed the rivers change every season: recoloured a few times a second at a year a second,
+	# every second and a half faster (sprint 7: the known land, and its rivers, are larger).
+	var speed := int(main.state.get("speed_index", 1))
+	var every := 400 if speed <= 1 else (1500 if speed == 2 else 3000)
+	if _river_colour_key != "" and Time.get_ticks_msec() - _river_ms < every and not main.state.get("paused", false):
 		return
 	_river_ms = Time.get_ticks_msec()
 	_river_colour_key = colour_key
@@ -501,51 +523,60 @@ func _disc_at(point: Vector3, km: float, lift: float) -> Transform3D:
 # Each people's land (a disc of its colour under each settlement) and its name.
 func _sync_peoples(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
-	var groups: Array = so.get("groups", [])
 	var peoples: Array = so.get("peoples", [])
 	var close: bool = main.region_view.active
-	var key := "%d|%s|%.3f|%d|%d" % [state.get("tick", 0), str(close), _exaggeration(), groups.size(), peoples.size()]
-	if key == _names_key:
+	# Only once there is more than one people does each people's colour (and name) mean something.
+	if peoples.size() <= 1:
+		if not _names.is_empty():
+			_clear_names()
+		_names_key = ""
 		return
-	_names_key = key
-	var known: Array = _known()
-	var dirs := PackedVector3Array()
-	for g in groups:
-		dirs.append(g["direction"])
-	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
-	var mm := _lands.multimesh
-	# Only once there is more than one people does each people's colour mean something.
-	var several := peoples.size() > 1
-	mm.instance_count = groups.size() if several else 0
-	var lift := 40.0 * _exaggeration() / (_planet_km() * 1000.0)
-	if several:
-		for i in groups.size():
-			var g: Dictionary = groups[i]
-			var p: Vector3 = points[i] if i < points.size() else (g["direction"] as Vector3)
-			mm.set_instance_transform(i, _disc_at(p, 13.0 if close else 26.0, lift))
-			var c := people_colour(int(g.get("people", 0)))
-			mm.set_instance_color(i, Color(c.r, c.g, c.b, 0.45))
-	# Names over each people's biggest place (laid out on the screen each frame).
-	_clear_names()
-	if not several:
-		return
-	var hearts := PackedVector3Array()
+	# The labels change only when the peoples do; their places follow a few times a second.
+	var key := "%s|" % str(close)
 	for p in peoples:
-		hearts.append(p.get("heart", p["direction"]))
-	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], hearts, _exaggeration(), close)
-	for i in peoples.size():
-		var p: Dictionary = peoples[i]
-		if int(p.get("groups", 0)) <= 0:
-			continue
-		var label := Label.new()
-		label.text = String(p["name"]).trim_prefix("the ")
-		label.add_theme_font_size_override("font_size", 26 if close else 20)
-		label.add_theme_color_override("font_color", people_colour(int(p["id"])).lightened(0.3))
-		label.add_theme_color_override("font_outline_color", Color(0.04, 0.04, 0.06, 0.9))
-		label.add_theme_constant_override("outline_size", 8)
-		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_overlay.add_child(label)
-		_names.append({"label": label, "anchor": placed[i] if i < placed.size() else (hearts[i] as Vector3), "weight": float(p["population"])})
+		key += "%d:%s:%d|" % [p["id"], p["name"], 1 if int(p.get("groups", 0)) > 0 else 0]
+	var rebuilt := key != _names_key
+	if rebuilt:
+		_names_key = key
+		_clear_names()
+		var home := Label.new()
+		home.text = "the homeland"
+		home.add_theme_font_size_override("font_size", 15)
+		home.add_theme_color_override("font_color", Color(0.92, 0.92, 0.88, 0.85))
+		home.add_theme_color_override("font_outline_color", Color(0.04, 0.04, 0.06, 0.8))
+		home.add_theme_constant_override("outline_size", 6)
+		home.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_overlay.add_child(home)
+		_names.append({"label": home, "id": -1, "anchor": Vector3.UP, "weight": -1.0})
+		for p in peoples:
+			if int(p.get("groups", 0)) <= 0:
+				continue
+			var label := Label.new()
+			label.text = String(p["name"]).trim_prefix("the ")
+			label.add_theme_font_size_override("font_size", 26 if close else 20)
+			label.add_theme_color_override("font_color", people_colour(int(p["id"])).lightened(0.3))
+			label.add_theme_color_override("font_outline_color", Color(0.04, 0.04, 0.06, 0.9))
+			label.add_theme_constant_override("outline_size", 8)
+			label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_overlay.add_child(label)
+			_names.append({"label": label, "id": int(p["id"]), "anchor": Vector3.UP, "weight": float(p["population"])})
+	elif Time.get_ticks_msec() - _names_ms < 300:
+		return
+	_names_ms = Time.get_ticks_msec()
+	# Where each name sits: over its people's biggest place, the homeland over the species' origin.
+	var by_id := {}
+	for p in peoples:
+		by_id[int(p["id"])] = p
+	var dirs := PackedVector3Array()
+	for n in _names:
+		var id: int = n["id"]
+		dirs.append(state.get("species", {}).get("direction", Vector3.UP) if id < 0 else by_id.get(id, {}).get("heart", Vector3.UP))
+		if id >= 0 and by_id.has(id):
+			n["weight"] = float(by_id[id]["population"])
+	var known: Array = _known()
+	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+	for i in _names.size():
+		_names[i]["anchor"] = placed[i] if i < placed.size() else dirs[i]
 	_names.sort_custom(func(a, b): return a["weight"] > b["weight"])
 
 
@@ -558,8 +589,14 @@ func _clear_names() -> void:
 # Routes between peoples that have met, and the traffic along trading ones.
 func _sync_routes(state: Dictionary) -> void:
 	var contacts: Array = state.get("society", {}).get("contacts", [])
+	var moves: Array = state.get("society", {}).get("river_moves", [])
+	var now_years: float = state.get("time_years", 0.0)
 	var close: bool = main.region_view.active
-	var key := "%s|%.3f|" % [str(close), _exaggeration()]
+	var fading := 0
+	for m in moves:
+		if now_years - float(m["years"]) <= 50.0:
+			fading = int(now_years / 5.0)
+	var key := "%s|%.3f|%d|%d|" % [str(close), _exaggeration(), moves.size(), fading]
 	for c in contacts:
 		key += "%d-%d:%d:%d:%d|" % [c["a"], c["b"], c["state"], (c["path"] as PackedVector3Array).size(), int(c.get("current", true))]
 	if key == _route_key:
@@ -591,6 +628,16 @@ func _sync_routes(state: Dictionary) -> void:
 			col = Color(0.95, 0.28, 0.20, 0.9)
 		var width_km := (1.6 if close else 4.5) * (1.0 if state_i == 0 else 1.5)
 		_ribbon(placed, width_km, col, verts, cols, state_i == 0)
+	# A moved river's dry old bed, for half a century, fading.
+	for m in moves:
+		var age := now_years - float(m["years"])
+		var bed: PackedVector3Array = m.get("dried", PackedVector3Array())
+		if age > 50.0 or bed.size() < 2:
+			continue
+		var placed_bed: PackedVector3Array = main.sim.surface_points(known[0], known[1], _chaikin(bed), _exaggeration(), close)
+		for k in placed_bed.size():
+			placed_bed[k] = placed_bed[k] + placed_bed[k].normalized() * lift * 1.4
+		_ribbon(placed_bed, 2.6 if close else 6.0, Color(0.86, 0.74, 0.52, 0.9 * (1.0 - age / 60.0)), verts, cols, true)
 	if verts.is_empty():
 		_routes.mesh = null
 		_traffic.multimesh.instance_count = 0
@@ -650,9 +697,14 @@ func _move_traffic() -> void:
 # Burned and abandoned places, fading over the decades they show.
 func _sync_land_marks(state: Dictionary) -> void:
 	var marks: Array = state.get("society", {}).get("marks", [])
+	if marks.is_empty():
+		if _marks_mm.multimesh.instance_count != 0:
+			_marks_mm.multimesh.instance_count = 0
+		_marks_key = ""
+		return
 	var close: bool = main.region_view.active
 	var now: float = state.get("time_years", 0.0)
-	var key := "%d|%s|%.3f|%d" % [marks.size(), str(close), _exaggeration(), int(now / 2.0)]
+	var key := "%d|%s|%.3f|%d" % [marks.size(), str(close), _exaggeration(), int(now / 5.0)]
 	if key == _marks_key:
 		return
 	_marks_key = key
@@ -680,13 +732,21 @@ func _sync_land_marks(state: Dictionary) -> void:
 # each for some seconds.
 func _sync_voices(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
-	if not main.region_view.active:
+	# Voices on the land close up, and only at speeds where one can be read before the next
+	# (up to 3 years a second); the chronicles panel keeps them all.
+	var readable: bool = int(state.get("speed_index", 1)) <= 2 or bool(state.get("paused", false))
+	if not main.region_view.active or not readable:
 		for v in _voice_labels:
 			(v["label"] as Node).queue_free()
 		_voice_labels.clear()
 		return
 	if int(so.get("voice_count", 0)) == 0:
 		return
+	var vk: int = int(so.get("voice_key", 0))
+	if vk == _voice_key_seen or (Time.get_ticks_msec() - _voices_ms < 1000 and not state.get("paused", false)):
+		return
+	_voice_key_seen = vk
+	_voices_ms = Time.get_ticks_msec()
 	var voices: Array = main.sim.get_voices()
 	if voices.is_empty():
 		return
@@ -796,11 +856,18 @@ func _place_labels() -> void:
 		var size := panel.get_combined_minimum_size()
 		var rect := Rect2(p - Vector2(size.x * 0.5, size.y + 14.0), size)
 		rect.position.x = clampf(rect.position.x, screen.size.x * 0.2, screen.size.x * 0.86 - size.x)
+		rect.position.y = clampf(rect.position.y, 90.0, screen.size.y - 150.0 - size.y)
 		for pass_i in 4:
 			for r in taken:
 				if rect.intersects(r.grow(4.0)):
 					rect.position.y = r.position.y - size.y - 8.0
-		rect.position.y = maxf(rect.position.y, 90.0)
+		# No room left without covering another card or name: the older voice gives way.
+		var blocked := rect.position.y < 90.0
+		for r in taken:
+			blocked = blocked or rect.intersects(r.grow(2.0))
+		panel.visible = not blocked
+		if blocked:
+			continue
 		panel.position = rect.position
 		taken.append(rect)
 

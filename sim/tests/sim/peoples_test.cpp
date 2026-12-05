@@ -787,20 +787,30 @@ void hour_of_play(bool answer) {
                 std::printf("%s y%6.1f (%4.1f min) %s | %s\n", tag, e.years - t0, (e.years - t0) / 60.0, e.title.c_str(),
                             e.kind == RecordKind::Problem || e.kind == RecordKind::People ? e.cause.c_str() : "");
         // Once mana allows and peoples have parted: move a river beside a people.
-        if (answer && moved_record < 0 && s.mana >= 100.0 && s.peoples.size() >= 2 && s.season_of_year() == 0) {
+        if (answer && moved_record < 0 && s.mana >= rivers::kCost && s.peoples.size() >= 2) {
+            // The move that takes the most food from a village whose land then feeds fewer than live there.
+            int best_t = -1;
+            double best_loss = 0.0;
+            std::string best_summary;
             for (const Group &g : s.groups) {
-                if (moved_record >= 0) break;
                 if (g.way != Way::Farming) continue;
                 for (const int t : sim.society_world().rings(g.cell, 2)) {
                     const RiverPlan p = sim.plan_river(sim.grid().center(t));
-                    if (!p.valid || p.effects.empty()) continue;
-                    sim.apply(Command::move_river(sim.grid().center(t)));
-                    if (!sim.society().river_moves.empty()) {
-                        moved_record = sim.society().river_moves.back().record;
-                        moved_years = sim.time_years() - t0;
-                        std::printf("%s moved a river at y%.0f: %s\n", tag, moved_years, p.summary.c_str());
-                    }
-                    break;
+                    if (!p.valid) continue;
+                    for (const auto &fx : p.effects)
+                        if (fx.after < fx.people && fx.before - fx.after > best_loss) {
+                            best_loss = fx.before - fx.after;
+                            best_t = t;
+                            best_summary = p.summary;
+                        }
+                }
+            }
+            if (best_t >= 0) {
+                sim.apply(Command::move_river(sim.grid().center(best_t)));
+                if (!sim.society().river_moves.empty()) {
+                    moved_record = sim.society().river_moves.back().record;
+                    moved_years = sim.time_years() - t0;
+                    std::printf("%s moved a river at y%.0f: %s\n", tag, moved_years, best_summary.c_str());
                 }
             }
         }

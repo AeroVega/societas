@@ -1012,6 +1012,11 @@ Dictionary SimCore::get_state() const {
         e["from"] = m.from >= 0 && m.from < cells ? to_godot(s.grid->center(m.from)) : Vector3();
         e["target"] = m.target >= 0 && m.target < cells ? to_godot(s.grid->center(m.target)) : Vector3();
         e["flow_km3"] = m.flow_km3;
+        PackedVector3Array dried;  // the old bed, from the break down
+        if (m.from >= 0 && m.from < cells) dried.push_back(to_godot(s.grid->center(m.from)));
+        for (const int32_t c : m.dried)
+            if (c >= 0 && c < cells) dried.push_back(to_godot(s.grid->center(c)));
+        e["dried"] = dried;
         moves.push_back(e);
     }
     society["peoples"] = peoples;
@@ -1019,6 +1024,7 @@ Dictionary SimCore::get_state() const {
     society["marks"] = marks;
     society["myths"] = myths;
     society["river_moves"] = moves;
+    society["river_moves_made"] = so.next_river_move;  // never falls (old moves are dropped after 300 years)
     int64_t voice_key = so.next_voice;
     for (const auto &v : so.voices) voice_key = voice_key * 31 + (v.resolved ? 1 : 0);
     society["voice_key"] = voice_key;

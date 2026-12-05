@@ -16,6 +16,7 @@ var _name: Label
 var _home: Label
 var _view_button: Button
 var _dials: Dictionary = {}       # name -> [value label, note label]
+var _dials_heading: Label
 var _people_note: Label
 var _watch: VBoxContainer
 var _watch_key := ""
@@ -57,7 +58,8 @@ func setup(main_node: Node) -> void:
 	add_child(row)
 
 	# The people's scoreboard: three dials, each saying what it measures here.
-	add_child(UiTheme.heading("The people"))
+	_dials_heading = UiTheme.heading("The people")
+	add_child(_dials_heading)
 	_people_note = UiTheme.note("")
 	add_child(_people_note)
 	for d in [["population", "Population", "How many people the land now feeds."],
@@ -164,13 +166,19 @@ var _update_ms := 0
 # `now`: at once (a tool picked, a pause); otherwise, while time runs, the
 # words follow at most five times a second.
 func update(state: Dictionary, now := false) -> void:
-	if not now and not state.get("paused", false) and Time.get_ticks_msec() - _update_ms < 200:
+	# At the faster speeds the words change faster than anyone reads them: three times a second.
+	var every := 200 if int(state.get("speed_index", 1)) <= 1 else 350
+	if not now and not state.get("paused", false) and Time.get_ticks_msec() - _update_ms < every:
 		return
 	_update_ms = Time.get_ticks_msec()
 	var sp: Dictionary = state.get("species", {})
 	var so: Dictionary = state.get("society", {})
 	var named: String = sp.get("name", "")
+	var n_peoples: int = so.get("peoples", []).size()
 	_name.text = ("The " + named) if named != "" else "The first tool users"
+	if n_peoples > 1:
+		_name.text = "The %s and their kin" % named if named != "" else "The first tool users and their kin"
+	_dials_heading.text = "All %d peoples together" % n_peoples if n_peoples > 1 else "The people"
 	var t: float = state.get("time_years", 0.0)
 	var age: float = t - sp.get("emerged_years", 0.0)
 	var season: int = so.get("season_of_year", 0)
@@ -371,7 +379,9 @@ static func _months(food_year: float) -> String:
 
 # --- Sprint 7: the peoples, what passes between them, their stories --------------------------
 
-const WAY_NOTES := ["They hunt and gather.", "They fish the shore.", "They herd animals over the grass.", "They farm fields the rain waters.", "They farm the river's flood plain."]
+const WAY_NOTES := ["They hunt and gather.", "They live on fish and fowl from the water.", "They herd animals over the grass.", "They farm fields the rain waters.", "They farm the river's flood plain."]
+const SHOWN_PEOPLES := 5  # the biggest, in full; the rest named in a line
+const LEGEND := "On the land: each people's villages sit on a halo of its colour. A pale dashed line joins peoples that meet; an amber line with moving dots, peoples that trade; a red line, peoples that raid. A dark patch is a burned village, a grey one an abandoned village. An amber ring is a warning, a red ring hunger. After you move a river, its dry old bed shows in sand-coloured dashes."
 const CONTACT_WORDS := ["meet, and keep apart", "trade", "raid each other"]
 
 
@@ -392,7 +402,14 @@ func _update_peoples(state: Dictionary) -> void:
 		if several:
 			_peoples.add_child(UiTheme.heading("The peoples"))
 			_peoples.add_child(UiTheme.note("Land that is hard to cross (mountains, desert, sea, or plain distance) sets groups apart; after a century apart they are a people of their own, living as their land lets them."))
-		for p in peoples:
+			_peoples.add_child(UiTheme.note(LEGEND))
+		var by_size: Array = peoples.duplicate()
+		by_size.sort_custom(func(a, b): return float(a["population"]) > float(b["population"]))
+		var others: Array = []
+		for i in by_size.size():
+			if i >= SHOWN_PEOPLES:
+				others.append(String(by_size[i]["name"]).trim_prefix("the ") + " (%s)" % _num(by_size[i]["population"]))
+		for p in by_size.slice(0, SHOWN_PEOPLES):
 			if not several:
 				break
 			var id: int = p["id"]
@@ -431,6 +448,8 @@ func _update_peoples(state: Dictionary) -> void:
 			nums.add_theme_color_override("font_color", UiTheme.VALUE)
 			_peoples.add_child(nums)
 			_people_rows[id] = [nums, way]
+		if several and not others.is_empty():
+			_peoples.add_child(UiTheme.note("Smaller peoples: " + ", ".join(others) + "."))
 	for p in peoples:
 		var row: Array = _people_rows.get(int(p["id"]), [])
 		if row.is_empty():
@@ -440,7 +459,10 @@ func _update_peoples(state: Dictionary) -> void:
 		var salt := "Salt of their own." if p.get("salt", false) else ("Salt by trade." if p.get("salt_traded", false) else "No salt: their stores spoil.")
 		var origin := ""
 		if int(p.get("parent", -1)) >= 0:
-			origin = " Set apart from %s by %s." % [p.get("origin", ""), p.get("barrier", "distance")]
+			if String(p.get("barrier", "distance")) == "distance":
+				origin = " Set apart by distance: they live far from where %s began." % p.get("origin", "")
+			else:
+				origin = " Set apart by %s on the way to where %s began." % [p.get("barrier", ""), p.get("origin", "")]
 		(row[1] as Label).text = "%s: %s %s%s" % [EonFilm._sentence(String(p["way_name"])), WAY_NOTES[clampi(int(p["way"]), 0, 4)], salt, origin]
 	_update_between(state)
 	_update_stories(state)
@@ -465,9 +487,13 @@ func _update_between(state: Dictionary) -> void:
 			goods.append("salt to " + b)
 		if c.get("salt_ba", false):
 			goods.append("salt to " + a)
-		if float(c.get("food_ab", 0.0)) >= 1.0:
+		var fab := float(c.get("food_ab", 0.0))
+		var fba := float(c.get("food_ba", 0.0))
+		if fab >= 1.0 and fba >= 1.0:
+			goods.append("food both ways this year, most to " + (b if fab >= fba else a))
+		elif fab >= 1.0:
 			goods.append("food to " + b)
-		if float(c.get("food_ba", 0.0)) >= 1.0:
+		elif fba >= 1.0:
 			goods.append("food to " + a)
 		if not goods.is_empty():
 			line += ": " + ", ".join(goods)

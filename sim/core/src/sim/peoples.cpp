@@ -205,7 +205,7 @@ std::string route_words(SocietyWorld &world, const std::vector<int32_t> &path, d
     if (across == "the sea") return "a hard way across the sea, about " + days + " by boat";
     if (!across.empty()) return std::string("a hard way ") + (across == "the mountains" ? "over " : "across ") + across + ", about " + days + " on foot";
     if (river > 0.15 * cost) return "an easy way along the river, about " + days;
-    return "about " + days + " on foot";
+    return "a way of about " + days + " on foot";
 }
 
 Group *group_by_id(Society &s, int32_t id) {
@@ -520,6 +520,10 @@ void yearly_peoples(Ctx &x) {
     SocietyWorld &world = x.world;
     s.route_years = x.now;
     yearly_stories(x);
+    // A moved river is traced for 300 years; after that only its record remains.
+    s.river_moves.erase(std::remove_if(s.river_moves.begin(), s.river_moves.end(),
+                                       [&](const RiverMove &m) { return x.now - m.years > rivers::kTraceYears; }),
+                        s.river_moves.end());
     s.marks.erase(std::remove_if(s.marks.begin(), s.marks.end(),
                                  [&](const Mark &m) { return x.now - m.years > peoples::kMarkYears; }),
                   s.marks.end());
@@ -933,11 +937,12 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
         e = &fresh;
     }
     e->title = sentence(who(x, raider)) + " raid " + who(x, target) + " at " + (fled.empty() ? rich->place : std::string("their village"));
-    e->text = "Hungry raiders of " + who(x, raider) + " came " + route_words(world, c.path, c.cost) +
-              " and carried off food for " + people_words(taken * peoples::kRaidCarry) + " for a year. " +
+    e->text = "Raiders of " + who(x, raider) + ", short of food, came by " + route_words(world, c.path, c.cost) +
+              ", and carried off food for " + people_words(taken * peoples::kRaidCarry) + " for a year. " +
               sentence(people_words(killed)) + " died, and the place burned." + fled;
-    e->cause = "Hunger beside full stores: " + hunger_cause(x, raiders) + "; " + who(x, raider) + " had " +
-               months_words(food_r) + " for the year ahead, and the way was open.";
+    e->cause = "Hunger beside full stores: " + hunger_cause(x, raiders) + ". " + sentence(who(x, raider)) + " at " +
+               hungriest->place + " had gone short for seasons, with " + months_words(food_r) +
+               " for the year ahead, while " + who(x, target) + "'s stores were full a short way off, and the way was open.";
     e->effect = sentence(who(x, target)) + " lost a third of their stores there. Trade between them stops for a generation.";
     e->next = "Hungry neighbours on an open way raid again. Rain on " + who(x, raider) +
               "'s land before they go hungry would take away their reason; a hard way between them would keep raiders off.";

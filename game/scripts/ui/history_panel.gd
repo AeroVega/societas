@@ -20,6 +20,11 @@ func setup(main_node: Node) -> void:
 	offset_left = -12 - 420
 	offset_top = 64
 	offset_bottom = -110
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = UiTheme.PANEL_SOLID
+	bg.set_corner_radius_all(8)
+	bg.set_content_margin_all(12)
+	add_theme_stylebox_override("panel", bg)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)

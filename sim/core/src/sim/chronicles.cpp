@@ -111,7 +111,7 @@ std::string share_of_usual(double ratio) {
 const std::string &pick(const std::vector<std::string> &options, uint64_t key) { return options[key % options.size()]; }
 
 // What a person says about a trouble, as they see it (true to its cause).
-std::string say(VoiceTopic t, VoiceRole r, uint64_t key, const Group &g, const std::string &neighbours) {
+std::string say(VoiceTopic t, VoiceRole r, uint64_t key, const Group &g, const std::string &neighbours, int season = 1) {
     const bool hungry = g.hunger > society::kCrisisHunger;
     switch (t) {
         case VoiceTopic::Dry:
@@ -126,6 +126,14 @@ std::string say(VoiceTopic t, VoiceRole r, uint64_t key, const Group &g, const s
             if (hungry || r == VoiceRole::Mother)
                 return pick({"The jars are empty and the harvest is far off. The children ask and we have nothing to give.",
                              "We have started on the seed grain. If the rain does not come, there is nothing to sow."},
+                            key);
+            if (season == 0)
+                return pick({"The ground is too hard to sow. We wait for a rain that does not come.",
+                             "We sowed into dust. If the rain holds off, the seed is lost."},
+                            key);
+            if (season == people::kSeasons - 1)
+                return pick({"The granaries are emptying, and still no rain for the sowing.",
+                             "Last year's harvest was thin, and the jars won't last to the next one."},
                             key);
             return pick({"Not a drop since the sowing. The grain stands yellow at knee height.",
                          "The rain went somewhere else this year. We are digging into the stores early.",
@@ -300,11 +308,13 @@ void seasonal_voices(Ctx &x) {
         c.priority = (1.0 + static_cast<double>(p->stage)) * (1.0 + std::log10(std::max(10.0, g.population)));
         c.v = base(x, g, t, r, key);
         c.neighbours = neighbour_of(x, g.people);
-        c.v.text = say(t, r, key >> 8, g, c.neighbours);
+        const int season = s.season_of_year();
+        c.v.text = say(t, r, key >> 8, g, c.neighbours, season);
         // A place doesn't say the same words twice in a row.
         for (auto it = s.voices.rbegin(); it != s.voices.rend(); ++it)
             if (it->group == g.id && it->topic == t) {
-                for (uint64_t k = 1; k < 6 && it->text == c.v.text; ++k) c.v.text = say(t, r, (key >> 8) + k, g, c.neighbours);
+                for (uint64_t k = 1; k < 6 && it->text == c.v.text; ++k)
+                    c.v.text = say(t, r, (key >> 8) + k, g, c.neighbours, season);
                 break;
             }
         c.v.truth = p->cause;

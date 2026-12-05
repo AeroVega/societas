@@ -1494,7 +1494,9 @@ void update_problems(Ctx &x) {
         } else {
             ++p.quiet;
         }
-        if (any && p.people < significant) worst = std::min(worst, ProblemStage::Signs);
+        // Small troubles show on the land alone, unless they trace back to something the player did
+        // (a moved river, sprint 7): the consequences of their own acts are always told.
+        if (any && p.people < significant && p.cause_record < 0) worst = std::min(worst, ProblemStage::Signs);
         if (any && worst == ProblemStage::Warning && p.stage < ProblemStage::Warning) {
             p.stage = ProblemStage::Warning;
             p.warned_years = now;

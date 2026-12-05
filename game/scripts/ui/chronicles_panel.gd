@@ -21,6 +21,11 @@ func setup(main_node: Node) -> void:
 	offset_left = -12 - 440
 	offset_top = 64
 	offset_bottom = -110
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = UiTheme.PANEL_SOLID
+	bg.set_corner_radius_all(8)
+	bg.set_content_margin_all(12)
+	add_theme_stylebox_override("panel", bg)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
@@ -74,7 +79,7 @@ func refresh(force := false) -> void:
 			topics[v["topic_name"]] = int(topics.get(v["topic_name"], 0)) + 1
 		var parts: Array = []
 		for t in topics:
-			parts.append("%s %d" % [t, topics[t]])
+			parts.append("%d about %s" % [topics[t], t] if int(topics[t]) != 1 else "one about %s" % t)
 		var row := HBoxContainer.new()
 		var head := Label.new()
 		head.text = "%s · %s" % [EonFilm._sentence(where), first["people_name"]]
@@ -87,7 +92,7 @@ func refresh(force := false) -> void:
 		show.focus_mode = Control.FOCUS_NONE
 		row.add_child(show)
 		_box.add_child(row)
-		_box.add_child(UiTheme.note("They speak of: " + ", ".join(parts) + "."))
+		_box.add_child(UiTheme.note("Voices here: " + ", ".join(parts) + "."))
 		for v in list.slice(0, PER_PLACE):
 			var quote := Label.new()
 			quote.text = "“%s”" % v["text"]
