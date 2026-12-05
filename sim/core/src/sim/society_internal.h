@@ -70,5 +70,7 @@ void yearly_peoples(Ctx &x);
 void seasonal_contact(Ctx &x);
 void send_pioneers(Ctx &x);
 double spoil_per_year(const Society &s, const Group &g);
+// Sprint 7 (chronicles.cpp): a few voices a season.
+void seasonal_voices(Ctx &x);
 
 }  // namespace societas::detail

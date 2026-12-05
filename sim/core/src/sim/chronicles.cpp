@@ -1,0 +1,502 @@
+// Living chronicles (sprint 7): see sim/chronicles.h.
+#include "societas/sim/chronicles.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "society_internal.h"
+
+namespace societas {
+
+using namespace detail;
+
+const char *voice_role_name(VoiceRole r) {
+    switch (r) {
+        case VoiceRole::Farmer: return "a farmer";
+        case VoiceRole::Herder: return "a herder";
+        case VoiceRole::Fisher: return "a fisher";
+        case VoiceRole::Hunter: return "a hunter";
+        case VoiceRole::Elder: return "an elder";
+        case VoiceRole::Trader: return "a trader";
+        case VoiceRole::Mother: return "a mother";
+    }
+    return "a farmer";
+}
+
+const char *voice_topic_name(VoiceTopic t) {
+    switch (t) {
+        case VoiceTopic::Dry: return "the rain";
+        case VoiceTopic::LowRiver: return "the river";
+        case VoiceTopic::Flood: return "the flood";
+        case VoiceTopic::Wet: return "the wet";
+        case VoiceTopic::Cold: return "the cold";
+        case VoiceTopic::Crowded: return "the land";
+        case VoiceTopic::Hunger: return "hunger";
+        case VoiceTopic::Salt: return "salt";
+        case VoiceTopic::Trade: return "trade";
+        case VoiceTopic::RouteFlood: return "the way";
+        case VoiceTopic::RaidFear: return "the neighbours";
+        case VoiceTopic::Raided: return "the raid";
+        case VoiceTopic::Myth: return "a story";
+        case VoiceTopic::River: return "the river's course";
+        case VoiceTopic::Plenty: return "good years";
+    }
+    return "the rain";
+}
+
+void Voice::save(ByteWriter &w) const {
+    w.put(id);
+    w.put(years);
+    w.put(people);
+    w.put(group);
+    put_vec(w, place);
+    w.put_string(where);
+    w.put(static_cast<int32_t>(role));
+    w.put(static_cast<int32_t>(topic));
+    w.put_string(speaker);
+    w.put_string(text);
+    w.put_string(truth);
+    w.put<uint8_t>(misleading ? 1 : 0);
+    w.put(problem);
+    w.put<uint8_t>(resolved ? 1 : 0);
+    w.put(resolved_years);
+}
+
+bool Voice::load(ByteReader &r) {
+    int32_t ro = 0, to = 0;
+    if (!r.get(id) || !get_finite(r, years) || !r.get(people) || !r.get(group) || !get_vec(r, place) ||
+        !r.get_string(where, 4096) || !r.get(ro) || ro < 0 || ro > kLastVoiceRole || !r.get(to) || to < 0 ||
+        to > kLastVoiceTopic || !r.get_string(speaker, 256) || !r.get_string(text, 4096) || !r.get_string(truth, 4096) ||
+        !get_bool(r, misleading) || !r.get(problem) || !get_bool(r, resolved) || !get_finite(r, resolved_years))
+        return false;
+    role = static_cast<VoiceRole>(ro);
+    topic = static_cast<VoiceTopic>(to);
+    return true;
+}
+
+namespace {
+
+struct Candidate {
+    double priority = 0.0;
+    uint64_t key = 0;
+    Voice v;
+    bool can_mislead = false;
+    std::string neighbours;  // for misleading words that blame them
+    int32_t myth = -1;       // a story being told
+};
+
+VoiceRole role_for(SocietyWorld &world, const Group &g) {
+    switch (g.way) {
+        case Way::Farming: return VoiceRole::Farmer;
+        case Way::Herding: return VoiceRole::Herder;
+        case Way::Foraging: break;
+    }
+    const LandYield &y = world.land(g.cell);
+    return y.forage_water >= 0.5 * y.forage && y.forage_water > 0.0 ? VoiceRole::Fisher : VoiceRole::Hunter;
+}
+
+std::string share_of_usual(double ratio) {
+    if (ratio < 0.2) return "a trickle of what it should be";
+    if (ratio < 0.3) return "a quarter of what it should be";
+    if (ratio < 0.4) return "a third of what it should be";
+    if (ratio < 0.6) return "half what it should be";
+    if (ratio < 0.75) return "two thirds of what it should be";
+    if (ratio < 0.9) return "lower than it should be";
+    if (ratio < 1.3) return "about as it should be";
+    if (ratio < 1.8) return "half again higher than it should be";
+    if (ratio < 2.5) return "twice what it should be";
+    return "three times what it should be";
+}
+
+const std::string &pick(const std::vector<std::string> &options, uint64_t key) { return options[key % options.size()]; }
+
+// What a person says about a trouble, as they see it (true to its cause).
+std::string say(VoiceTopic t, VoiceRole r, uint64_t key, const Group &g, const std::string &neighbours) {
+    const bool hungry = g.hunger > society::kCrisisHunger;
+    switch (t) {
+        case VoiceTopic::Dry:
+            if (r == VoiceRole::Herder)
+                return pick({"The grass is brown a month early. The animals walk farther every day for less.",
+                             "No rain since the spring. We drive the herds to the last green hollows, and so does everyone."},
+                            key);
+            if (r == VoiceRole::Hunter || r == VoiceRole::Fisher)
+                return pick({"The game has gone to wetter country. We walk for days and come back with nothing.",
+                             "The springs are dry. The animals have left, and the roots are hard as stone."},
+                            key);
+            if (hungry || r == VoiceRole::Mother)
+                return pick({"The jars are empty and the harvest is far off. The children ask and we have nothing to give.",
+                             "We have started on the seed grain. If the rain does not come, there is nothing to sow."},
+                            key);
+            return pick({"Not a drop since the sowing. The grain stands yellow at knee height.",
+                         "The rain went somewhere else this year. We are digging into the stores early.",
+                         "Every morning the sky is clear, and every evening the fields are paler."},
+                        key);
+        case VoiceTopic::LowRiver:
+            if (r == VoiceRole::Fisher || r == VoiceRole::Hunter)
+                return "The river is so low the fish crowd into the pools, and die there.";
+            return pick({"The river is " + share_of_usual(g.season_river) + ". The fields at the water's edge should be drowned by now, and they are cracking.",
+                         "The flood did not come this year. Without it the low fields are dust, though it has rained here.",
+                         "The river is " + share_of_usual(g.season_river) + ", and our fields live on its flood, not on the rain."},
+                        key);
+        case VoiceTopic::Flood:
+            if (r == VoiceRole::Mother || hungry)
+                return "We carried what we could to the high ground. The rest is under the river.";
+            return pick({"The river took the low fields and the seed in them.",
+                         "The river is " + share_of_usual(g.season_river) + ". Water to the knees in the fields: the grain will rot standing."},
+                        key);
+        case VoiceTopic::Wet:
+            return pick({"It rains and rains. The fields are mud and the seed rots in it.",
+                         "Too much rain: the furrows are ponds, and the grain is yellow at the root."},
+                        key);
+        case VoiceTopic::Cold:
+            return pick({"Frost in the growing months. The grain will not ripen before the winter.",
+                         "The summer never came. The ears are still green, and the nights are cold already."},
+                        key);
+        case VoiceTopic::Crowded:
+            if (r == VoiceRole::Mother) return "Too many mouths. The stores never fill any more, even in a good year.";
+            return pick({"Every field from here to the hills is worked, and still it is not enough.",
+                         "My sons will have no land of their own. There is nothing left here to clear."},
+                        key);
+        case VoiceTopic::Hunger:
+            return pick({"The children are thin. We have eaten the seed grain.",
+                         "I have seen hunger before. This is worse."},
+                        key);
+        case VoiceTopic::Salt:
+            return pick({"The meat spoils before the cold months. We have nothing to cure it with.",
+                         "Fish and meat both rot by midwinter. On the coast, they say, they rub it with salt."},
+                        key);
+        case VoiceTopic::Trade:
+            return pick({"Grain came from " + neighbours + " this season. We will eat until the harvest.",
+                         "We gave hides and the grain came back along the way from " + neighbours + ". Good neighbours in a bad year."},
+                        key);
+        case VoiceTopic::RouteFlood:
+            return "The river is up. No one can cross to " + neighbours + " until it falls.";
+        case VoiceTopic::RaidFear:
+            if (r == VoiceRole::Hunter || r == VoiceRole::Herder || r == VoiceRole::Farmer)
+                return pick({sentence(neighbours) + " have grain to spare, a few days away. Why should our children starve?",
+                             "The granaries of " + neighbours + " are full. Ours are empty. The young men are talking."},
+                            key);
+            return pick({"The children of " + neighbours + " are thin, and our granaries are full. They will come.",
+                         "Keep the dogs loose at night. " + sentence(neighbours) + " are hungry."},
+                        key);
+        case VoiceTopic::Raided:
+            return pick({"They came at night and took the grain. The houses burned.",
+                         sentence(neighbours) + " burned our village. We will not forget it."},
+                        key);
+        case VoiceTopic::River:
+        case VoiceTopic::Myth:
+        case VoiceTopic::Plenty: break;
+    }
+    return "";
+}
+
+// A voice that misreads its trouble, or wants what would harm them, and why it was wrong.
+std::string mislead(VoiceTopic t, uint64_t key, const std::string &neighbours, std::string &truth) {
+    switch (t) {
+        case VoiceTopic::LowRiver:
+            if (key % 2 == 0 && !neighbours.empty()) {
+                truth = "Nobody took the water: the rains had failed far upstream, in the river's own hills.";
+                return "The river is low because " + neighbours + " upriver are taking our water.";
+            }
+            truth = "Their fields drink the river's flood, not the rain: rain over their own fields helped little; rain over the river's upper reaches would have raised it.";
+            return "If it would only rain here, on our own fields, we would be saved.";
+        case VoiceTopic::Dry:
+            if (key % 2 == 0 && !neighbours.empty()) {
+                truth = "The rains failed over a wide land; " + neighbours + " had nothing to do with it.";
+                return "It is " + neighbours + " and their herds: they ate the grass, and the rain went with it.";
+            }
+            truth = "The dry year came from the weather, over a wide land; a river nearby would not have stopped it, and the rain returned the next year.";
+            return "This land is cursed with dry years. We should leave it for good.";
+        case VoiceTopic::Flood:
+            truth = "More rain upstream would have raised the river higher still: the flood came from too much rain in its hills. Clear skies there would have brought it down.";
+            return "A good rain upstream would wash the flood out to the sea.";
+        case VoiceTopic::Wet:
+            truth = "The soil was not worn out: a very wet year had waterlogged the fields, and they recovered when it dried.";
+            return "The soil is worn out. We should leave for new land.";
+        case VoiceTopic::Cold:
+            truth = "The rain was ordinary: the summer was cold, too short for the grain to ripen.";
+            return "The rain rotted the grain this year. Too much rain.";
+        case VoiceTopic::Crowded:
+            truth = "The rains were ordinary: there were more people than the land could feed. Rain only put off the day some had to leave.";
+            return "The rains fail us year after year. If only it would rain as it used to.";
+        case VoiceTopic::Salt:
+            truth = "The heat was ordinary: they had no salt to cure meat with. Salt from the coast, or a salt lake, would have kept their stores.";
+            return "It is the heat that spoils the meat. The summers are hotter than they were.";
+        case VoiceTopic::RaidFear:
+            truth = sentence(neighbours) + " were well fed: no raid was coming.";
+            return sentence(neighbours) + " will come for our grain. Everyone says so.";
+        default: break;
+    }
+    truth.clear();
+    return "";
+}
+
+VoiceTopic topic_of(SocietyWorld &world, const Problem &p, const Group &g) {
+    switch (p.kind) {
+        case ProblemKind::Drought:
+            return world.land(g.cell).river && g.way == Way::Farming && g.season_river < std::min(0.85, g.season_rain)
+                       ? VoiceTopic::LowRiver
+                       : VoiceTopic::Dry;
+        case ProblemKind::Flood:
+            return world.land(g.cell).river && g.season_river > 1.4 ? VoiceTopic::Flood : VoiceTopic::Wet;
+        case ProblemKind::Cold: return VoiceTopic::Cold;
+        case ProblemKind::Crowding: return VoiceTopic::Crowded;
+    }
+    return VoiceTopic::Dry;
+}
+
+// A neighbour people, by name, for voices that speak of them (the nearest contact's other side).
+std::string neighbour_of(Ctx &x, int32_t people) {
+    for (const Contact &c : x.s.contacts)
+        if (c.current && (c.a == people || c.b == people)) return who(x, c.a == people ? c.b : c.a);
+    return "";
+}
+
+bool spoke_lately(const Society &s, int32_t group, VoiceTopic t, double now, double years) {
+    for (auto it = s.voices.rbegin(); it != s.voices.rend() && now - it->years < years; ++it)
+        if (it->group == group && it->topic == t) return true;
+    return false;
+}
+
+Voice base(Ctx &x, const Group &g, VoiceTopic t, VoiceRole r, uint64_t key) {
+    Voice v;
+    v.years = x.now;
+    v.people = g.people;
+    v.group = g.id;
+    v.place = x.world.grid().center(g.cell);
+    v.where = g.place;
+    v.role = r;
+    v.topic = t;
+    v.speaker = person_name(x.world.seed(), key);
+    return v;
+}
+
+}  // namespace
+
+namespace detail {
+
+void seasonal_voices(Ctx &x) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    const uint64_t seed = world.seed();
+    const double repeat = chronicles::kRepeatYears;
+    std::vector<Candidate> cands;
+
+    // Troubles: each group in one speaks of it, as it sees it.
+    for (const Group &g : s.groups) {
+        const Problem *p = s.problem(g.problem);
+        if (!p || p->stage == ProblemStage::Over) continue;
+        const VoiceTopic t = topic_of(world, *p, g);
+        const bool signs = p->stage == ProblemStage::Signs;
+        if (spoke_lately(s, g.id, t, x.now, signs ? chronicles::kSignsRepeatYears : repeat)) continue;
+        const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g.id), static_cast<uint64_t>(t));
+        VoiceRole r = role_for(world, g);
+        if (g.hunger > society::kCrisisHunger && unit(key ^ 0x3u) < 0.4) r = VoiceRole::Mother;
+        Candidate c;
+        c.key = key;
+        c.priority = (1.0 + static_cast<double>(p->stage)) * (1.0 + std::log10(std::max(10.0, g.population)));
+        c.v = base(x, g, t, r, key);
+        c.neighbours = neighbour_of(x, g.people);
+        c.v.text = say(t, r, key >> 8, g, c.neighbours);
+        c.v.truth = p->cause;
+        c.v.problem = p->id;
+        c.can_mislead = true;
+        cands.push_back(std::move(c));
+    }
+    // A raid's victims, and hunger beside full stores on either side of a route.
+    for (const Group &g : s.groups) {
+        if (x.now - g.raided_years > 1.0 || spoke_lately(s, g.id, VoiceTopic::Raided, x.now, 2.0)) continue;
+        const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g.id), 0x5A1Dull);
+        Candidate c;
+        c.key = key;
+        c.priority = 9.0;
+        c.v = base(x, g, VoiceTopic::Raided, unit(key) < 0.5 ? VoiceRole::Elder : VoiceRole::Mother, key);
+        c.v.text = say(VoiceTopic::Raided, c.v.role, key >> 8, g, who(x, g.raided_by));
+        c.v.truth = "Raiders from " + who(x, g.raided_by) + " took their stores.";
+        cands.push_back(std::move(c));
+    }
+    for (const Contact &ct : s.contacts) {
+        if (!ct.current) continue;
+        for (int side = 0; side < 2; ++side) {
+            const int threat = side == 0 ? ct.threat_ab : ct.threat_ba;
+            const int32_t raider = side == 0 ? ct.a : ct.b, target = side == 0 ? ct.b : ct.a;
+            const Group *gr = s.group(side == 0 ? ct.group_a : ct.group_b);
+            const Group *gt = s.group(side == 0 ? ct.group_b : ct.group_a);
+            if (threat <= 0 || !gr || !gt) continue;
+            for (const Group *g : {gt, gr}) {
+                if (spoke_lately(s, g->id, VoiceTopic::RaidFear, x.now, repeat)) continue;
+                const bool raiders_side = g == gr;
+                const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g->id), 0xFEA2ull);
+                Candidate c;
+                c.key = key;
+                c.priority = 8.0;
+                c.v = base(x, *g, VoiceTopic::RaidFear, raiders_side ? role_for(world, *g) : VoiceRole::Elder, key);
+                c.v.text = say(VoiceTopic::RaidFear, c.v.role, key >> 8, *g, who(x, raiders_side ? target : raider));
+                c.v.truth = sentence(who(x, raider)) + " were going hungry beside " + who(x, target) + "'s full stores.";
+                cands.push_back(std::move(c));
+            }
+        }
+        // Trade this season, and a way cut by a flood.
+        const Group *gb = s.group(ct.group_b);
+        const Group *ga = s.group(ct.group_a);
+        if (ga && gb && x.now - ct.last_trade_years < 1e-6 && ct.food_ab + ct.food_ba >= 1.0) {
+            const Group *g = ct.food_ab >= ct.food_ba ? gb : ga;
+            if (!spoke_lately(s, g->id, VoiceTopic::Trade, x.now, 3.0)) {
+                const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g->id), 0x7AADull);
+                Candidate c;
+                c.key = key;
+                c.priority = 4.0;
+                c.v = base(x, *g, VoiceTopic::Trade, VoiceRole::Trader, key);
+                c.v.text = say(VoiceTopic::Trade, VoiceRole::Trader, key >> 8, *g, who(x, g == gb ? ct.a : ct.b));
+                c.v.truth = "Food came along the way from " + who(x, g == gb ? ct.a : ct.b) + ".";
+                cands.push_back(std::move(c));
+            }
+        }
+        if (ga && !spoke_lately(s, ga->id, VoiceTopic::RouteFlood, x.now, 2.0)) {
+            for (const int32_t cell : ct.path) {
+                if (!world.drainage().river(cell)) continue;
+                const SeasonWeather w = world.season_weather(cell, s.year_index(), s.season, s.season_start_years,
+                                                             s.season_end_years(), s.events);
+                if (w.river <= 1.5) continue;
+                const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(ga->id), 0xF100Dull);
+                Candidate c;
+                c.key = key;
+                c.priority = 5.0;
+                c.v = base(x, *ga, VoiceTopic::RouteFlood, VoiceRole::Trader, key);
+                c.v.text = say(VoiceTopic::RouteFlood, VoiceRole::Trader, key >> 8, *ga, who(x, ct.b));
+                c.v.truth = "A river on the way to " + who(x, ct.b) + " was in flood, at " + pct(w.river) + " of its usual flow.";
+                cands.push_back(std::move(c));
+                break;
+            }
+        }
+    }
+    // A people without salt.
+    for (const People &p : s.peoples) {
+        if (p.salt || p.salt_traded || p.groups == 0) continue;
+        const Group *g = nullptr;
+        for (const Group &gg : s.groups)
+            if (gg.people == p.id && (!g || gg.population > g->population)) g = &gg;
+        if (!g || spoke_lately(s, g->id, VoiceTopic::Salt, x.now, 10.0)) continue;
+        const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g->id), 0x5A17ull);
+        Candidate c;
+        c.key = key;
+        c.priority = 1.5;
+        c.v = base(x, *g, VoiceTopic::Salt, role_for(world, *g) == VoiceRole::Farmer ? VoiceRole::Mother : role_for(world, *g), key);
+        c.v.text = say(VoiceTopic::Salt, c.v.role, key >> 8, *g, "");
+        c.v.truth = sentence(who(x, p.id)) + " have no salt of their own, and none reaches them by trade.";
+        c.can_mislead = true;
+        cands.push_back(std::move(c));
+    }
+    // Stories: an elder near the place a story is about tells it now and then.
+    for (const Myth &m : s.myths) {
+        if (x.now - m.told_years < 12.0) continue;
+        const Group *g = nullptr;
+        for (const Group &gg : s.groups)
+            if (gg.people == m.people && world.distance_km(m.place, world.grid().center(gg.cell)) <= m.radius_km + 150.0 &&
+                (!g || gg.population > g->population))
+                g = &gg;
+        if (!g || spoke_lately(s, g->id, VoiceTopic::Myth, x.now, 6.0)) continue;
+        const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(m.id), 0x3717ull);
+        Candidate c;
+        c.key = key;
+        c.priority = 3.0;
+        c.v = base(x, *g, VoiceTopic::Myth, VoiceRole::Elder, key);
+        c.v.text = m.story;
+        c.v.truth = m.effect;
+        c.myth = m.id;
+        cands.push_back(std::move(c));
+    }
+
+    // A real trouble, told by several voices: now and then one of them misreads it.
+    std::sort(cands.begin(), cands.end(), [](const Candidate &a, const Candidate &b) {
+        return a.priority != b.priority ? a.priority > b.priority : a.key < b.key;
+    });
+    std::vector<int32_t> misled_problem;
+    for (size_t i = 0; i < cands.size(); ++i) {
+        Candidate &c = cands[i];
+        if (!c.can_mislead) continue;
+        // Only where others speak truly of the same trouble (or no trouble stands behind it).
+        int others = 0;
+        for (size_t j = 0; j < cands.size(); ++j)
+            if (j != i && c.v.problem >= 0 && cands[j].v.problem == c.v.problem && !cands[j].v.misleading) ++others;
+        for (const Voice &v : s.voices)
+            if (c.v.problem >= 0 && v.problem == c.v.problem && !v.misleading) ++others;
+        if (c.v.problem >= 0 && others < 1) continue;
+        if (c.v.problem >= 0 && std::find(misled_problem.begin(), misled_problem.end(), c.v.problem) != misled_problem.end())
+            continue;
+        // At most one wrong voice a trouble in a few years, and only for some troubles.
+        bool misled_lately = false;
+        for (const Voice &v : s.voices)
+            misled_lately = misled_lately || (v.misleading && x.now - v.years < chronicles::kMisleadEveryYears &&
+                                              v.problem == c.v.problem &&
+                                              (c.v.problem >= 0 || (v.people == c.v.people && v.topic == c.v.topic)));
+        if (misled_lately) continue;
+        const uint64_t window = static_cast<uint64_t>(std::floor(x.now / chronicles::kMisleadEveryYears));
+        const uint64_t which = c.v.problem >= 0 ? key_of(seed, 0x9A1E5ull, static_cast<uint64_t>(c.v.problem), window) : c.key;
+        if (unit(which) >= chronicles::kMisleadShare) continue;
+        std::string truth;
+        const std::string text = mislead(c.v.topic, c.key >> 16, c.neighbours, truth);
+        if (text.empty()) continue;
+        c.v.text = text;
+        c.v.truth = truth;
+        c.v.misleading = true;
+        if (c.v.problem >= 0) misled_problem.push_back(c.v.problem);
+    }
+    std::sort(cands.begin(), cands.end(), [](const Candidate &a, const Candidate &b) {
+        return a.priority != b.priority ? a.priority > b.priority : a.key < b.key;
+    });
+    std::vector<int32_t> spoke;
+    int added = 0;
+    for (Candidate &c : cands) {
+        if (added >= chronicles::kPerSeason) break;
+        if (c.v.text.empty() || std::find(spoke.begin(), spoke.end(), c.v.group) != spoke.end()) continue;
+        spoke.push_back(c.v.group);
+        c.v.id = s.next_voice++;
+        for (Myth &m : s.myths)
+            if (m.id == c.myth) m.told_years = x.now;
+        s.voices.push_back(std::move(c.v));
+        ++added;
+    }
+    // Calm times: an elder remembers, now and then, so the land is never silent for long.
+    double last_calm = -1e9;
+    for (const Voice &v : s.voices)
+        if (v.topic == VoiceTopic::Plenty) last_calm = std::max(last_calm, v.years);
+    if (added == 0 && x.now - last_calm >= chronicles::kQuietEvery && !s.groups.empty()) {
+        const Group *g = &s.groups.front();
+        for (const Group &gg : s.groups)
+            if (gg.population > g->population) g = &gg;
+        const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g->id), 0xCA1Bull);
+        Voice v = base(x, *g, VoiceTopic::Plenty, VoiceRole::Elder, key);
+        const bool full = g->food_year >= 1.2;
+        v.text = full ? pick({"Good years. The granaries are full and the children are fat. It never lasts.",
+                              "My grandmother said the harvests were never this good. We will see."},
+                             key >> 8)
+                      : pick({"Nothing to spare and nothing missing. A year like any other.",
+                              "They say the land was emptier when my grandmother was young. Now every valley has its smoke."},
+                             key >> 8);
+        v.truth = full ? "Their stores were full." : "An ordinary year.";
+        v.id = s.next_voice++;
+        s.voices.push_back(std::move(v));
+    }
+    if (s.voices.size() > chronicles::kKept) s.voices.erase(s.voices.begin(), s.voices.end() - chronicles::kKept);
+
+    // Troubles that are over: their misleading voices can be explained now.
+    for (Voice &v : s.voices) {
+        if (v.resolved) continue;
+        const Problem *p = v.problem >= 0 ? s.problem(v.problem) : nullptr;
+        const bool over = v.problem >= 0 ? (!p || p->stage == ProblemStage::Over)
+                                         : x.now - v.years >= chronicles::kResolveYears;
+        if (over) {
+            v.resolved = true;
+            v.resolved_years = x.now;
+        }
+    }
+    // The voice of a trouble that just stopped time goes with it.
+    if (s.interrupt.years == x.now && s.interrupt.problem >= 0 && s.interrupt.voice < 0)
+        for (auto it = s.voices.rbegin(); it != s.voices.rend() && it->years == x.now; ++it)
+            if (it->problem == s.interrupt.problem && !it->misleading) s.interrupt.voice = it->id;
+}
+
+}  // namespace detail
+
+}  // namespace societas

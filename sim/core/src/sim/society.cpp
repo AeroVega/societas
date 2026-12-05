@@ -318,12 +318,13 @@ void Interrupt::save(ByteWriter &w) const {
     w.put<uint8_t>(has_place ? 1 : 0);
     put_vec(w, place);
     w.put(problem);
+    w.put(voice);
 }
 
 bool Interrupt::load(ByteReader &r) {
     uint8_t p = 0, h = 0;
     if (!get_finite(r, years) || !r.get(kind) || !r.get(p) || !r.get_string(text, 4096) || !r.get(h) ||
-        !get_vec(r, place) || !r.get(problem))
+        !get_vec(r, place) || !r.get(problem) || !r.get(voice))
         return false;
     paused = p != 0;
     has_place = h != 0;
@@ -441,6 +442,9 @@ void Society::save(ByteWriter &w) const {
     w.put<uint32_t>(static_cast<uint32_t>(myths.size()));
     for (const Myth &m : myths) m.save(w);
     w.put(next_myth);
+    w.put<uint32_t>(static_cast<uint32_t>(voices.size()));
+    for (const Voice &v : voices) v.save(w);
+    w.put(next_voice);
 }
 
 bool Society::load(ByteReader &r, int cells) {
@@ -508,6 +512,11 @@ bool Society::load(ByteReader &r, int cells) {
     for (Myth &m : myths)
         if (!m.load(r)) return false;
     if (!r.get(next_myth)) return false;
+    if (!r.get(n) || n > 4096) return false;
+    voices.resize(n);
+    for (Voice &v : voices)
+        if (!v.load(r)) return false;
+    if (!r.get(next_voice)) return false;
     for (const Group &g : groups)
         if (!people_of(g.people)) return false;
     return true;
@@ -970,6 +979,7 @@ void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec
     s.interrupt.has_place = has_place;
     s.interrupt.place = place;
     s.interrupt.problem = problem;
+    s.interrupt.voice = -1;
     x.req.pause = x.req.pause || pause;
     x.req.slow = x.req.slow || slow;
 }
@@ -1235,10 +1245,10 @@ void describe(Ctx &x, Problem &p) {
     for (const int32_t id : p.groups)
         for (const Group &g : x.s.groups)
             if (g.id == id) {
-                const double g_rain = g.way == Way::Foraging ? g.season_rain
+                const double g_rain = g.way != Way::Farming ? g.season_rain
                                       : g.year_seasons > 0  ? g.year_rain / g.year_seasons
                                                             : g.harvest_rain;
-                const double g_river = g.way == Way::Foraging ? g.season_river
+                const double g_river = g.way != Way::Farming ? g.season_river
                                        : g.year_seasons > 0  ? g.year_river / g.year_seasons
                                                              : g.harvest_river;
                 rain += g_rain * g.population;
@@ -1801,7 +1811,7 @@ void step_season(Ctx &x) {
         // Farmers spread their stores until the harvest; foragers, and new
         // farmers still gathering while their first crop grows, live from
         // season to season.
-        const bool seasonal = g.way == Way::Foraging || g.first_crop;
+        const bool seasonal = g.way != Way::Farming || g.first_crop;  // herders too
         const int horizon = seasonal ? 2 : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
         const double ration = std::clamp(g.stores / (need * horizon), 0.0, 1.0);
         const double eaten = need * ration;
@@ -1830,7 +1840,7 @@ void step_season(Ctx &x) {
             g.year_dry = g.year_flood = g.year_cold = 0.0;
         }
         g.stores = std::min(g.stores, store_cap(g));
-        if (harvest || g.way == Way::Foraging) g.fed_at_harvest = g.stores / n;
+        if (harvest || g.way != Way::Farming) g.fed_at_harvest = g.stores / n;
         // Births and deaths.
         double dead = 0.0;
         if (g.hunger > people::kRationMargin) {
@@ -1973,6 +1983,7 @@ void step_season(Ctx &x) {
     refresh_outlooks(x);
     update_problems(x);
     settle_events(x, harvest);
+    seasonal_voices(x);  // sprint 7: the chronicles
 
     // Population marks.
     const double pop = s.population();

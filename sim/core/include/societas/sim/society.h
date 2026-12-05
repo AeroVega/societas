@@ -10,6 +10,7 @@
 #include "societas/hydrology/drainage.h"
 #include "societas/sim/eon.h"
 #include "societas/sim/people.h"
+#include "societas/sim/chronicles.h"
 #include "societas/sim/myths.h"
 #include "societas/sim/peoples.h"
 #include "societas/util/binary_io.h"
@@ -202,6 +203,7 @@ struct Interrupt {
     bool has_place = false;
     Vec3 place{0.0, 0.0, 1.0};
     int32_t problem = -1;
+    int32_t voice = -1;    // a voice from the place it is about (sprint 7)
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
@@ -340,6 +342,8 @@ struct Society {
     double route_years = -1.0;      // when the routes were last worked out
     std::vector<Myth> myths;
     int32_t next_myth = 0;
+    std::vector<Voice> voices;      // the chronicles: the latest voices, oldest first
+    int32_t next_voice = 0;
 
     double population() const;
     const People *people_of(int32_t id) const;

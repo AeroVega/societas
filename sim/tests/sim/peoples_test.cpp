@@ -153,7 +153,9 @@ TEST_CASE("peoples timeline on the default world (diagnostic)" * doctest::skip()
     sim.apply(Command::set_speed(society::kLastSpeedIndex));
     sim.apply(Command::set_paused(false));
     const double t0 = sim.time_years();
-    int32_t seen = 0;
+    int32_t seen = 0, seen_voice = 0;
+    int printed_voices = 0, misleading = 0;
+    std::map<int, int> voice_topics;
     double next_print = 0.0;
     const double years = 2000.0;
     while (sim.time_years() - t0 < years) {
@@ -168,6 +170,17 @@ TEST_CASE("peoples timeline on the default world (diagnostic)" * doctest::skip()
                 if (e.kind == RecordKind::People || e.kind == RecordKind::Contact || e.kind == RecordKind::Raid ||
                     e.kind == RecordKind::Trade)
                     std::printf("             %s | %s | %s\n", e.text.c_str(), e.cause.c_str(), e.effect.c_str());
+            }
+        for (const Voice &v : s.voices)
+            if (v.id >= seen_voice) {
+                seen_voice = v.id + 1;
+                ++voice_topics[static_cast<int>(v.topic)];
+                misleading += v.misleading ? 1 : 0;
+                if (printed_voices++ < 140)
+                    std::printf("      voice y%6.1f %-14s %s%s, %s of %s at %s: \"%s\"%s%s\n", v.years - t0,
+                                voice_topic_name(v.topic), v.misleading ? "[WRONG] " : "", v.speaker.c_str(),
+                                voice_role_name(v.role), people_label(s, sim.species(), v.people).c_str(), v.where.c_str(),
+                                v.text.c_str(), v.misleading ? " | truth: " : "", v.misleading ? v.truth.c_str() : "");
             }
         const double age = sim.time_years() - t0;
         if (age >= next_print) {
@@ -191,6 +204,8 @@ TEST_CASE("peoples timeline on the default world (diagnostic)" * doctest::skip()
             std::fflush(stdout);
         }
     }
+    std::printf("--- voices: %d (%d misleading) ---\n", seen_voice, misleading);
+    for (const auto &[t, n] : voice_topics) std::printf("  %-16s %d\n", voice_topic_name(static_cast<VoiceTopic>(t)), n);
     std::printf("--- contact entries at the end ---\n");
     for (const RecordEntry &e : sim.society().record)
         if (e.kind == RecordKind::Raid || e.kind == RecordKind::Trade || e.kind == RecordKind::Contact)
