@@ -9,10 +9,16 @@
 | Sprint prompts | `sprints/NN-name.md` | The brief handed to the agent that builds the sprint, one file per sprint, ready to paste or point at. |
 | Sprint plans | `sprints/NN-name-plan.md` | The building agent's working plan and phase table. |
 | Sprint reports | `sprints/NN-name/REPORT.md` | What the sprint built, how to run it, measurements, known issues and a review list for Connie. |
+| Direction reviews | `reviews/YYYY-MM-DD-topic.md` | Cross-cutting design reviews and proposals. These inform the design notes and roadmap; they do not silently become binding technical decisions. |
 
 ## Development principles
 
 - **Backwards compatibility is not a priority** (Connie, Dec 4, 2026). The game is being built at an ambitious pace, and breaking changes are fine while it iterates: save formats, settings files, the simulation's interfaces and anything else may change without keeping old versions working. Don't spend effort on migrations, version fallbacks or compatibility shims for old builds, and remove them when they get in the way. Choose the best design for the game over staying compatible.
+
+## Direction reviews
+
+- [Game direction review, Dec 4, 2026](reviews/game-direction-review-2026-12-04.md): early retention risks and the first post-life loop.
+- [World history and long-term direction, Dec 5, 2026](reviews/game-direction-review-2026-12-05.md): emergent storytelling, world memory, visual history, presentation lenses, sandbox aspirations and legacy scoring.
 
 ## Sprints
 

@@ -25,7 +25,7 @@ The game has two parts:
 2. **The eons:** when you commit, the planet locks and billions of years pass as a film: first life, oxygen filling the air, life coming ashore and greening the land, until the first species that makes tools appears.
 3. **Part 2, intelligent life:** name the species, see how your world shaped it, and watch its people live off the land: they gather, learn to sow, grow, crowd, go hungry and move. The game warns you when a dry year, a flood, a cold year or crowding is coming, and you may answer through the weather, or by moving a river, with mana their history earns. Geography sets groups apart into peoples who trade or raid when they meet. Societies rise from there, and geography decides who leads (to come).
 
-Between interventions you play detective: zoom into regions, read the **living chronicles** (the voices of individual people, which hint at what the geography is doing to them), and catch problems early, before a quiet volcano becomes an emergency. A shared scoreboard rewards a society that does well for everyone: population, the prosperity of its poorest people, and happiness.
+Between interventions you play detective: zoom into regions, read the **living chronicles** (the voices of individual people, which hint at what the geography is doing to them), and catch problems early, before a quiet volcano becomes an emergency. The living-world scoreboard rewards a society that does well for everyone: population, the prosperity of its poorest people, and happiness. A proposed world-legacy measure is intended to capture the depth and diversity of the history that unfolds, including across civilizations that eventually disappear.
 
 The full design is in [docs/design-notes.md](docs/design-notes.md).
 
