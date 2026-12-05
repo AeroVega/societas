@@ -9,6 +9,14 @@
 #   pale and thin when low, broad and muddy when high.
 # - Rings: amber where a warning stands, red where hunger has begun, and,
 #   while a weather tool is armed, where its moved moisture would go.
+# Sprint 7:
+# - Peoples: each people's land a soft disc of its own colour under each
+#   settlement, and its name over its biggest place.
+# - Routes between peoples that have met: pale where they only meet, amber
+#   with traffic moving along it where they trade, red where they raid.
+# - Burned and abandoned places after a raid, fading over decades.
+# - Voices: a few of the latest, close up, by the place that spoke.
+# - The river tool's preview: the new course in blue, the old bed in sand.
 class_name SocietyView
 extends Node3D
 
@@ -29,6 +37,26 @@ var _river_colour_key := ""
 var _courses: Array = []         # [{points: PackedVector3Array (on the surface), flow, ratios: PackedFloat32Array}]
 var _settle_key := ""
 var _river_ms := 0
+# Sprint 7.
+const PEOPLE_COLOURS := [Color(0.95, 0.76, 0.31), Color(0.31, 0.77, 0.85), Color(0.84, 0.36, 0.69), Color(0.91, 0.45, 0.23),
+	Color(0.61, 0.48, 0.85), Color(0.50, 0.70, 1.0), Color(1.0, 0.56, 0.64), Color(0.85, 0.70, 0.55),
+	Color(0.25, 0.75, 0.62), Color(0.80, 0.80, 0.35), Color(0.65, 0.65, 0.70), Color(0.95, 0.55, 0.40)]
+const VOICE_SECONDS := 9.0
+const VOICES_SHOWN := 3
+var _lands: MultiMeshInstance3D
+var _marks_mm: MultiMeshInstance3D
+var _traffic: MultiMeshInstance3D
+var _routes: MeshInstance3D
+var _preview_lines: MeshInstance3D
+var _names: Node3D
+var _voices: Node3D
+var _route_key := ""
+var _route_lines: Array = []      # [{points: PackedVector3Array, state: int}]
+var _marks_key := ""
+var _names_key := ""
+var _preview_key := ""
+var _voice_seen := -1             # the newest voice already shown
+var _voice_labels: Array = []     # [{label: Label3D, until: msec}]
 
 
 func setup(main_node: Node) -> void:
@@ -65,6 +93,33 @@ func setup(main_node: Node) -> void:
 	_rivers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rivers.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_rivers)
+	# Sprint 7: peoples' land, marks, routes and their traffic, names, voices, the river preview.
+	_lands = _disc_multimesh("PeoplesLand", 0.55)
+	_marks_mm = _disc_multimesh("Marks", 0.9)
+	_traffic = MultiMeshInstance3D.new()
+	_traffic.name = "Traffic"
+	var tmm := MultiMesh.new()
+	tmm.transform_format = MultiMesh.TRANSFORM_3D
+	tmm.use_colors = true
+	var dot := SphereMesh.new()
+	dot.radius = 1.0
+	dot.height = 2.0
+	dot.radial_segments = 8
+	dot.rings = 4
+	dot.material = _unshaded(1.0)
+	tmm.mesh = dot
+	_traffic.multimesh = tmm
+	_traffic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_traffic.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	add_child(_traffic)
+	_routes = _line_instance("Routes")
+	_preview_lines = _line_instance("RiverPreview")
+	_names = Node3D.new()
+	_names.name = "PeopleNames"
+	add_child(_names)
+	_voices = Node3D.new()
+	_voices.name = "Voices"
+	add_child(_voices)
 
 
 func clear() -> void:
@@ -74,6 +129,22 @@ func clear() -> void:
 	_river_geometry_key = ""
 	_river_colour_key = ""
 	_settle_key = ""
+	_lands.multimesh.instance_count = 0
+	_marks_mm.multimesh.instance_count = 0
+	_traffic.multimesh.instance_count = 0
+	_routes.mesh = null
+	_preview_lines.mesh = null
+	_route_key = ""
+	_marks_key = ""
+	_names_key = ""
+	_preview_key = ""
+	_route_lines.clear()
+	for c in _names.get_children():
+		c.queue_free()
+	for v in _voice_labels:
+		(v["label"] as Node).queue_free()
+	_voice_labels.clear()
+	_voice_seen = -1
 	main.globe.set_marks([])
 
 
@@ -95,12 +166,19 @@ func sync(state: Dictionary) -> void:
 	visible = true
 	_sync_settlements(state)
 	_sync_rivers()
+	_sync_peoples(state)
+	_sync_routes(state)
+	_sync_land_marks(state)
+	_sync_voices(state)
+	_sync_river_preview(state)
 
 
 func _process(_delta: float) -> void:
 	if not visible:
 		return
 	_sync_marks()
+	_move_traffic()
+	_fade_voices()
 
 
 # --- Settlements ----------------------------------------------------------------------
@@ -158,7 +236,9 @@ func _sync_rivers() -> void:
 	var flow: PackedFloat32Array = r.get("flow_km3", PackedFloat32Array())
 	var ratio: PackedFloat32Array = r.get("ratio", PackedFloat32Array())
 	var known: Array = _known()
-	var geo_key := "%d|%.1f|%.3f" % [from.size(), known[1], _exaggeration()]
+	# A moved river changes the courses even when the number of segments stays the same.
+	var moves: int = main.state.get("society", {}).get("river_moves", []).size()
+	var geo_key := "%d|%d|%.1f|%.3f" % [from.size(), moves, known[1], _exaggeration()]
 	if geo_key != _river_geometry_key:
 		_river_geometry_key = geo_key
 		_build_courses(from, to, flow, known)
@@ -346,3 +426,349 @@ func _sync_marks() -> void:
 		var col := Color(0.45, 0.70, 1.0, 0.7) if wetter else Color(0.95, 0.62, 0.30, 0.7)
 		marks.append({"direction": pv["downwind"], "angle": float(pv["radius_km"]) / planet_km, "color": col})
 	main.globe.set_marks(marks)
+
+
+# --- Sprint 7: peoples, routes, marks, voices, the river preview ----------------------------
+
+static func people_colour(id: int) -> Color:
+	return PEOPLE_COLOURS[posmod(id, PEOPLE_COLOURS.size())]
+
+
+func _unshaded(alpha: float) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	if alpha < 1.0:
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(1, 1, 1, alpha)
+		mat.no_depth_test = false
+	return mat
+
+
+func _disc_multimesh(node_name: String, alpha: float) -> MultiMeshInstance3D:
+	var inst := MultiMeshInstance3D.new()
+	inst.name = node_name
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var disc := CylinderMesh.new()
+	disc.top_radius = 1.0
+	disc.bottom_radius = 1.0
+	disc.height = 0.05
+	disc.radial_segments = 20
+	disc.rings = 1
+	disc.material = _unshaded(alpha)
+	mm.mesh = disc
+	inst.multimesh = mm
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	add_child(inst)
+	return inst
+
+
+func _line_instance(node_name: String) -> MeshInstance3D:
+	var inst := MeshInstance3D.new()
+	inst.name = node_name
+	var mat := _unshaded(1.0)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	add_child(inst)
+	return inst
+
+
+func _planet_km() -> float:
+	return float(main.state.get("params", {}).get("radius_km", 6371.0))
+
+
+# A flat disc lying on the ground at a point, `km` across.
+func _disc_at(point: Vector3, km: float, lift: float) -> Transform3D:
+	var up := point.normalized()
+	var r := km / _planet_km()
+	var basis := Basis.looking_at(up.cross(Vector3.RIGHT if absf(up.y) > 0.9 else Vector3.UP).normalized(), up)
+	basis = Basis(basis.x * r, up, basis.z * r)
+	return Transform3D(basis, point + up * lift)
+
+
+# Each people's land (a disc of its colour under each settlement) and its name.
+func _sync_peoples(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var groups: Array = so.get("groups", [])
+	var peoples: Array = so.get("peoples", [])
+	var close: bool = main.region_view.active
+	var key := "%d|%s|%.3f|%d|%d" % [state.get("tick", 0), str(close), _exaggeration(), groups.size(), peoples.size()]
+	if key == _names_key:
+		return
+	_names_key = key
+	var known: Array = _known()
+	var dirs := PackedVector3Array()
+	for g in groups:
+		dirs.append(g["direction"])
+	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+	var mm := _lands.multimesh
+	# Only once there is more than one people does each people's colour mean something.
+	var several := peoples.size() > 1
+	mm.instance_count = groups.size() if several else 0
+	var lift := 40.0 * _exaggeration() / (_planet_km() * 1000.0)
+	if several:
+		for i in groups.size():
+			var g: Dictionary = groups[i]
+			var p: Vector3 = points[i] if i < points.size() else (g["direction"] as Vector3)
+			mm.set_instance_transform(i, _disc_at(p, 22.0 if close else 34.0, lift))
+			var c := people_colour(int(g.get("people", 0)))
+			mm.set_instance_color(i, Color(c.r, c.g, c.b, 0.55))
+	# Names over each people's biggest place.
+	for c in _names.get_children():
+		c.queue_free()
+	if not several:
+		return
+	var hearts := PackedVector3Array()
+	for p in peoples:
+		hearts.append(p.get("heart", p["direction"]))
+	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], hearts, _exaggeration(), close)
+	for i in peoples.size():
+		var p: Dictionary = peoples[i]
+		if int(p.get("groups", 0)) <= 0:
+			continue
+		var label := Label3D.new()
+		label.text = String(p["name"]).trim_prefix("the ")
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.fixed_size = true
+		label.pixel_size = 0.0011
+		label.font_size = 30
+		label.outline_size = 10
+		label.no_depth_test = true
+		label.modulate = people_colour(int(p["id"])).lightened(0.25)
+		label.outline_modulate = Color(0.05, 0.05, 0.07, 0.85)
+		var at: Vector3 = placed[i] if i < placed.size() else (hearts[i] as Vector3)
+		label.position = at + at.normalized() * (60.0 if close else 160.0) / _planet_km()
+		_names.add_child(label)
+
+
+# Routes between peoples that have met, and the traffic along trading ones.
+func _sync_routes(state: Dictionary) -> void:
+	var contacts: Array = state.get("society", {}).get("contacts", [])
+	var close: bool = main.region_view.active
+	var key := "%s|%.3f|" % [str(close), _exaggeration()]
+	for c in contacts:
+		key += "%d-%d:%d:%d:%d|" % [c["a"], c["b"], c["state"], (c["path"] as PackedVector3Array).size(), int(c.get("current", true))]
+	if key == _route_key:
+		return
+	_route_key = key
+	_route_lines.clear()
+	var known: Array = _known()
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var lift := 90.0 * _exaggeration() / (_planet_km() * 1000.0)
+	for c in contacts:
+		if not c.get("current", true):
+			continue
+		var path: PackedVector3Array = c["path"]
+		if path.size() < 2:
+			continue
+		var pts := path
+		for pass_i in 2:
+			pts = _chaikin(pts)
+		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], pts, _exaggeration(), close)
+		for k in placed.size():
+			placed[k] = placed[k] + placed[k].normalized() * lift
+		var state_i: int = c["state"]
+		_route_lines.append({"points": placed, "state": state_i})
+		var col := Color(0.92, 0.86, 0.70, 0.55)
+		if state_i == 1:
+			col = Color(1.0, 0.78, 0.30, 0.9)
+		elif state_i == 2:
+			col = Color(0.95, 0.28, 0.20, 0.9)
+		var width_km := (1.6 if close else 4.5) * (1.0 if state_i == 0 else 1.5)
+		_ribbon(placed, width_km, col, verts, cols, state_i == 0)
+	if verts.is_empty():
+		_routes.mesh = null
+		_traffic.multimesh.instance_count = 0
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_routes.mesh = mesh
+
+
+# A ribbon along points, as triangles; dashed leaves every other stretch out.
+func _ribbon(pts: PackedVector3Array, width_km: float, col: Color, verts: PackedVector3Array, cols: PackedColorArray, dashed: bool) -> void:
+	var half := width_km * 0.5 / _planet_km()
+	for k in pts.size() - 1:
+		if dashed and k % 2 == 1:
+			continue
+		var a := pts[k]
+		var b := pts[k + 1]
+		var side := a.normalized().cross(b - a).normalized() * half
+		for v in [a - side, a + side, b - side, a + side, b + side, b - side]:
+			verts.append(v)
+			cols.append(col)
+
+
+# Traffic: a few dots moving along each trading route, back and forth.
+func _move_traffic() -> void:
+	var trading: Array = []
+	for r in _route_lines:
+		if int(r["state"]) == 1 and (r["points"] as PackedVector3Array).size() >= 2:
+			trading.append(r)
+	var per := 4
+	var mm := _traffic.multimesh
+	mm.instance_count = trading.size() * per
+	if trading.is_empty():
+		return
+	var t := Time.get_ticks_msec() / 1000.0
+	var close: bool = main.region_view.active
+	var r_km := 1.6 if close else 4.0
+	var i := 0
+	for r in trading:
+		var pts: PackedVector3Array = r["points"]
+		for j in per:
+			var f := fposmod(t * 0.06 + float(j) / per, 1.0)
+			var u := f * 2.0 if f < 0.5 else (1.0 - f) * 2.0  # there and back
+			var x := u * (pts.size() - 1)
+			var k := mini(int(x), pts.size() - 2)
+			var p := pts[k].lerp(pts[k + 1], x - k)
+			var s := r_km / _planet_km()
+			mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s, s)), p))
+			mm.set_instance_color(i, Color(1.0, 0.92, 0.65))
+			i += 1
+
+
+# Burned and abandoned places, fading over the decades they show.
+func _sync_land_marks(state: Dictionary) -> void:
+	var marks: Array = state.get("society", {}).get("marks", [])
+	var close: bool = main.region_view.active
+	var now: float = state.get("time_years", 0.0)
+	var key := "%d|%s|%.3f|%d" % [marks.size(), str(close), _exaggeration(), int(now / 2.0)]
+	if key == _marks_key:
+		return
+	_marks_key = key
+	var mm := _marks_mm.multimesh
+	mm.instance_count = marks.size()
+	if marks.is_empty():
+		return
+	var known: Array = _known()
+	var dirs := PackedVector3Array()
+	for m in marks:
+		dirs.append(m["direction"])
+	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+	var lift := 70.0 * _exaggeration() / (_planet_km() * 1000.0)
+	for i in marks.size():
+		var m: Dictionary = marks[i]
+		var age := clampf((now - float(m["years"])) / 40.0, 0.0, 1.0)
+		var burned: bool = int(m["kind"]) == 0
+		var c := Color(0.16, 0.08, 0.06) if burned else Color(0.55, 0.55, 0.55)
+		c.a = 0.95 * (1.0 - age) + 0.15
+		mm.set_instance_transform(i, _disc_at(points[i] if i < points.size() else dirs[i], (16.0 if close else 30.0) * (1.0 if burned else 0.8), lift))
+		mm.set_instance_color(i, c)
+
+
+# The latest voices, close up, by the place that spoke: a few at a time,
+# each for some seconds.
+func _sync_voices(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	if not main.region_view.active:
+		for v in _voice_labels:
+			(v["label"] as Node).queue_free()
+		_voice_labels.clear()
+		return
+	if int(so.get("voice_count", 0)) == 0:
+		return
+	var voices: Array = main.sim.get_voices()
+	if voices.is_empty():
+		return
+	var newest: int = voices[-1]["id"]
+	if _voice_seen < 0:
+		_voice_seen = newest - 2  # on entering, the last couple
+	if newest <= _voice_seen:
+		return
+	var known: Array = _known()
+	for v in voices:
+		if int(v["id"]) <= _voice_seen:
+			continue
+		var dir: Vector3 = v["direction"]
+		if dir.angle_to(known[0]) * _planet_km() > float(known[1]):
+			continue
+		_show_voice(v, known)
+	_voice_seen = newest
+
+
+func _show_voice(v: Dictionary, known: Array) -> void:
+	while _voice_labels.size() >= VOICES_SHOWN:
+		(_voice_labels[0]["label"] as Node).queue_free()
+		_voice_labels.remove_at(0)
+	var label := Label3D.new()
+	label.text = "\u201c%s\u201d\n\u2014 %s, %s of %s" % [v["text"], v["speaker"], v["role"], v["people_name"]]
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.fixed_size = true
+	label.pixel_size = 0.0008
+	label.font_size = 26
+	label.width = 900.0
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.outline_size = 8
+	label.no_depth_test = true
+	label.modulate = Color(1.0, 0.96, 0.86)
+	label.outline_modulate = Color(0.04, 0.04, 0.06, 0.9)
+	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([v["direction"]]), _exaggeration(), true)
+	var at: Vector3 = placed[0] if placed.size() > 0 else (v["direction"] as Vector3)
+	label.position = at + at.normalized() * 30.0 / _planet_km()
+	_voices.add_child(label)
+	_voice_labels.append({"label": label, "until": Time.get_ticks_msec() + int(VOICE_SECONDS * 1000.0)})
+
+
+func _fade_voices() -> void:
+	var now := Time.get_ticks_msec()
+	for i in range(_voice_labels.size() - 1, -1, -1):
+		var v: Dictionary = _voice_labels[i]
+		var left := int(v["until"]) - now
+		var label: Label3D = v["label"]
+		if left <= 0:
+			label.queue_free()
+			_voice_labels.remove_at(i)
+		elif left < 1500:
+			label.modulate.a = left / 1500.0
+			label.outline_modulate.a = 0.9 * left / 1500.0
+
+
+# The river tool's preview: where the river would run, and the bed that would dry.
+func _sync_river_preview(state: Dictionary) -> void:
+	var rp: Dictionary = state.get("river_preview", {})
+	if not rp.get("armed", false) or not rp.get("valid", false) or main.weather_tool != 2:
+		_preview_lines.mesh = null
+		_preview_key = ""
+		return
+	var new_course: PackedVector3Array = rp.get("new_course", PackedVector3Array())
+	var old_course: PackedVector3Array = rp.get("old_course", PackedVector3Array())
+	var close: bool = main.region_view.active
+	var key := "%s|%s|%s|%.3f" % [str(hash(new_course)), str(hash(old_course)), str(close), _exaggeration()]
+	if key == _preview_key:
+		return
+	_preview_key = key
+	var known: Array = _known()
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var lift := 140.0 * _exaggeration() / (_planet_km() * 1000.0)
+	for pair in [[old_course, Color(0.86, 0.70, 0.42, 0.85), true], [new_course, Color(0.35, 0.75, 1.0, 0.95), false]]:
+		var pts: PackedVector3Array = pair[0]
+		if pts.size() < 2:
+			continue
+		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], _chaikin(pts), _exaggeration(), close)
+		for k in placed.size():
+			placed[k] = placed[k] + placed[k].normalized() * lift
+		_ribbon(placed, 3.0 if close else 7.0, pair[1], verts, cols, pair[2])
+	if verts.is_empty():
+		_preview_lines.mesh = null
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_preview_lines.mesh = mesh

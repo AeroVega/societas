@@ -1,7 +1,10 @@
 # Part 2's side panel (sprints 5 and 6): the people and their scoreboard,
 # what to watch, mana and what earns it, the two weather tools with their
 # previews, and how often time stops. Every number comes from the core's
-# state; this only lays it out in plain words.
+# state; this only lays it out in plain words. Sprint 7: the peoples, each
+# with its way of life and its own dials (and a name the player may
+# change), what passes between them, the stories they tell, and the river
+# tool.
 class_name Part2Panel
 extends VBoxContainer
 
@@ -25,6 +28,14 @@ var _tool_note: Label
 var _attention: OptionButton
 var _why: VBoxContainer
 var _why_key := ""
+var _peoples: VBoxContainer
+var _peoples_key := ""
+var _people_rows := {}            # people id -> [nums label, way label]
+var _between: VBoxContainer
+var _between_key := ""
+var _stories: VBoxContainer
+var _stories_key := ""
+var _renaming := -1
 
 
 func setup(main_node: Node) -> void:
@@ -65,6 +76,16 @@ func setup(main_node: Node) -> void:
 		var note := UiTheme.note(d[2])
 		add_child(note)
 		_dials[d[0]] = [value, note]
+	# Sprint 7: the peoples, what passes between them, and their stories.
+	_peoples = VBoxContainer.new()
+	_peoples.add_theme_constant_override("separation", 3)
+	add_child(_peoples)
+	_between = VBoxContainer.new()
+	_between.add_theme_constant_override("separation", 3)
+	add_child(_between)
+	_stories = VBoxContainer.new()
+	_stories.add_theme_constant_override("separation", 3)
+	add_child(_stories)
 
 	add_child(UiTheme.heading("What to watch"))
 	_watch = VBoxContainer.new()
@@ -92,6 +113,12 @@ func setup(main_node: Node) -> void:
 		trow.add_child(b)
 		_tool_buttons.append(b)
 	add_child(trow)
+	# Sprint 7: the first power over the land.
+	var river := UiTheme.button("Move a river (W): %d" % int(SimCore.society_rules()["river"]["cost"]), func(): main.set_tool(main.RIVER_TOOL if main.weather_tool != main.RIVER_TOOL else -1), true)
+	river.focus_mode = Control.FOCUS_NONE
+	river.custom_minimum_size = Vector2(0, 34)
+	add_child(river)
+	_tool_buttons.append(river)
 	_tool_note = UiTheme.note("")
 	add_child(_tool_note)
 
@@ -116,6 +143,9 @@ func setup(main_node: Node) -> void:
 	var h := UiTheme.button("History (Y)", func(): main.toggle_history())
 	h.focus_mode = Control.FOCUS_NONE
 	hist.add_child(h)
+	var ch := UiTheme.button("Chronicles (L)", func(): main.toggle_chronicles())
+	ch.focus_mode = Control.FOCUS_NONE
+	hist.add_child(ch)
 	var r := UiTheme.button("Replay the eons", func(): main.replay_film())
 	r.focus_mode = Control.FOCUS_NONE
 	hist.add_child(r)
@@ -148,7 +178,10 @@ func update(state: Dictionary, now := false) -> void:
 	for g in so.get("groups", []):
 		farmers += 1 if g.get("farming", false) else 0
 	var all_groups: int = so.get("groups", []).size()
-	var way := "Farmers" if farmers == all_groups and farmers > 0 else ("Foragers" if farmers == 0 else "Farmers and foragers")
+	var herders := 0
+	for g in so.get("groups", []):
+		herders += 1 if int(g.get("way", 0)) == 2 else 0
+	var way := "Farmers" if farmers == all_groups and farmers > 0 else ("Foragers" if farmers == 0 and herders == 0 else ("Farmers and herders" if farmers + herders == all_groups else "Farmers, herders and foragers" if herders > 0 else "Farmers and foragers"))
 	_home.text = "%s. Year %d since they appeared; the %s. They know the land within %s km." % [
 		way, int(floor(age)) + 1, SEASON_NAMES[clampi(season, 0, 3)], _num(so.get("known_km", 350.0))]
 	_view_button.text = "Planet view (G)" if main.region_view.active else "Homeland view (G)"
@@ -162,9 +195,18 @@ func update(state: Dictionary, now := false) -> void:
 	_dials["population"][0].text = _num(score.get("population", 0.0))
 	_dials["poorest"][0].text = "%d%%" % int(round(float(score.get("poorest", 1.0)) * 100.0))
 	_dials["happiness"][0].text = "%d%%" % int(round(float(score.get("happiness", 1.0)) * 100.0))
-	_people_note.text = "%d %s: %d %s, %d %s." % [groups.size(), "place" if groups.size() == 1 else "places",
-		farming, "village" if farming == 1 else "villages", groups.size() - farming,
-		"band of foragers" if groups.size() - farming == 1 else "bands of foragers"]
+	var herding := 0
+	for g in groups:
+		herding += 1 if int(g.get("way", 0)) == 2 else 0
+	var bands := groups.size() - farming - herding
+	var kinds: Array = []
+	if farming > 0:
+		kinds.append("%d %s" % [farming, "village" if farming == 1 else "villages"])
+	if herding > 0:
+		kinds.append("%d %s" % [herding, "herders' camp" if herding == 1 else "herders' camps"])
+	if bands > 0:
+		kinds.append("%d %s" % [bands, "band of foragers" if bands == 1 else "bands of foragers"])
+	_people_note.text = "%d %s: %s." % [groups.size(), "place" if groups.size() == 1 else "places", ", ".join(kinds)]
 
 	_update_watch(state)
 
@@ -172,14 +214,15 @@ func update(state: Dictionary, now := false) -> void:
 	var mana: float = so.get("mana", 0.0)
 	_mana.text = "%d" % int(mana)
 	_mana_note.text = _mana_text(so)
-	var tools: Array = SimCore.society_rules()["tools"]
 	for i in _tool_buttons.size():
-		_tool_buttons[i].disabled = mana < float(tools[i]["cost"])
+		_tool_buttons[i].disabled = mana < main.tool_cost(i)
 		_tool_buttons[i].set_pressed_no_signal(main.weather_tool == i)
+	var tools: Array = SimCore.society_rules()["tools"]
+	_update_peoples(state)
 	if main.weather_tool >= 0:
 		_tool_note.text = main.tool_preview_text()
 	else:
-		_tool_note.text = "Pick a tool, point at the land and read what it would do before you click. Rain waters fields and swells rivers downstream; too much floods them. Clear skies hold back the rain and bring sun: they bring a flood down, and can parch the fields."
+		_tool_note.text = "Pick a tool, point at the land and read what it would do before you click. Rain waters fields and swells rivers downstream; too much floods them. Clear skies hold back the rain and bring sun: they bring a flood down, and can parch the fields. Moving a river gives its water to new land and takes it from the old: for good, and its consequences come later."
 		if mana < float(tools[1]["cost"]):
 			_tool_note.text += " Not enough mana now."
 	_attention.select(clampi(int(Game.settings.get("attention", Game.ATTENTION_DEFAULT)), 0, Game.ATTENTION_NAMES.size() - 1))
@@ -324,3 +367,150 @@ static func _months(food_year: float) -> String:
 	if m == 12:
 		return "a year"
 	return "%d %s" % [m, "month" if m == 1 else "months"]
+
+
+# --- Sprint 7: the peoples, what passes between them, their stories --------------------------
+
+const WAY_NOTES := ["They hunt and gather.", "They fish the shore.", "They herd animals over the grass.", "They farm fields the rain waters.", "They farm the river's flood plain."]
+const CONTACT_WORDS := ["meet, and keep apart", "trade", "raid each other"]
+
+
+func _update_peoples(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var peoples: Array = so.get("peoples", [])
+	# One people: the dials above say it all.
+	var several := peoples.size() > 1
+	var key := ""
+	for p in peoples:
+		key += "%d:%s|" % [p["id"], p["name"]]
+	key += str(_renaming)
+	if key != _peoples_key:
+		_peoples_key = key
+		_people_rows.clear()
+		for c in _peoples.get_children():
+			c.queue_free()
+		if several:
+			_peoples.add_child(UiTheme.heading("The peoples"))
+			_peoples.add_child(UiTheme.note("Land that is hard to cross (mountains, desert, sea, or plain distance) sets groups apart; after a century apart they are a people of their own, living as their land lets them."))
+		for p in peoples:
+			if not several:
+				break
+			var id: int = p["id"]
+			var row := HBoxContainer.new()
+			if _renaming == id:
+				var edit := LineEdit.new()
+				edit.text = String(p["name"]).trim_prefix("the ")
+				edit.max_length = 40
+				edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				edit.text_submitted.connect(func(t):
+					main.sim.rename_people(id, t)
+					_renaming = -1
+					_peoples_key = "")
+				row.add_child(edit)
+				edit.call_deferred("grab_focus")
+			else:
+				var name := Label.new()
+				name.text = EonFilm._sentence(String(p["name"]))
+				name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				name.add_theme_color_override("font_color", SocietyView.people_colour(id).lightened(0.25))
+				name.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
+				row.add_child(name)
+				var rename := UiTheme.button("Rename", func():
+					_renaming = id
+					_peoples_key = "")
+				rename.focus_mode = Control.FOCUS_NONE
+				row.add_child(rename)
+				var dir: Vector3 = p.get("heart", p["direction"])
+				var show := UiTheme.button("Show", func(): main.show_problem(dir))
+				show.focus_mode = Control.FOCUS_NONE
+				row.add_child(show)
+			_peoples.add_child(row)
+			var way := UiTheme.note("")
+			_peoples.add_child(way)
+			var nums := Label.new()
+			nums.add_theme_color_override("font_color", UiTheme.VALUE)
+			_peoples.add_child(nums)
+			_people_rows[id] = [nums, way]
+	for p in peoples:
+		var row: Array = _people_rows.get(int(p["id"]), [])
+		if row.is_empty():
+			continue
+		(row[0] as Label).text = "%s people in %d %s · poorest %d%% · happiness %d%%" % [_num(p["population"]), int(p["groups"]),
+			"place" if int(p["groups"]) == 1 else "places", int(round(float(p["poorest"]) * 100.0)), int(round(float(p["happiness"]) * 100.0))]
+		var salt := "Salt of their own." if p.get("salt", false) else ("Salt by trade." if p.get("salt_traded", false) else "No salt: their stores spoil.")
+		var origin := ""
+		if int(p.get("parent", -1)) >= 0:
+			origin = " Set apart from %s by %s." % [p.get("origin", ""), p.get("barrier", "distance")]
+		(row[1] as Label).text = "%s: %s %s%s" % [EonFilm._sentence(String(p["way_name"])), WAY_NOTES[clampi(int(p["way"]), 0, 4)], salt, origin]
+	_update_between(state)
+	_update_stories(state)
+
+
+func _update_between(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var contacts: Array = so.get("contacts", [])
+	var names := {}
+	for p in so.get("peoples", []):
+		names[int(p["id"])] = String(p["name"])
+	var lines: Array = []
+	for c in contacts:
+		if not c.get("current", true):
+			continue
+		var a: String = names.get(int(c["a"]), "?")
+		var b: String = names.get(int(c["b"]), "?")
+		var line := "%s and %s %s, %d days apart" % [EonFilm._sentence(a), b, CONTACT_WORDS[clampi(int(c["state"]), 0, 2)], int(round(float(c["cost"])))]
+		var goods: Array = []
+		if c.get("salt_ab", false):
+			goods.append("salt to " + b)
+		if c.get("salt_ba", false):
+			goods.append("salt to " + a)
+		if float(c.get("food_ab", 0.0)) >= 1.0:
+			goods.append("food to " + b)
+		if float(c.get("food_ba", 0.0)) >= 1.0:
+			goods.append("food to " + a)
+		if not goods.is_empty():
+			line += ": " + ", ".join(goods)
+		if int(c.get("threat", 0)) > 0:
+			line += ". Hunger beside full stores: a raid may come"
+		lines.append([line + ".", int(c["state"])])
+	var key := str(lines)
+	if key == _between_key:
+		return
+	_between_key = key
+	for ch in _between.get_children():
+		ch.queue_free()
+	if lines.is_empty():
+		return
+	_between.add_child(UiTheme.heading("Between peoples"))
+	for l in lines:
+		var n := UiTheme.note(l[0])
+		if int(l[1]) == 2:
+			n.add_theme_color_override("font_color", Color(0.95, 0.50, 0.42))
+		elif int(l[1]) == 1:
+			n.add_theme_color_override("font_color", Color(1.0, 0.85, 0.50))
+		_between.add_child(n)
+
+
+func _update_stories(state: Dictionary) -> void:
+	var myths: Array = state.get("society", {}).get("myths", [])
+	var key := str(myths.size())
+	for m in myths:
+		key += "|%d:%d" % [m["id"], m["followers"]]
+	if key == _stories_key:
+		return
+	_stories_key = key
+	for ch in _stories.get_children():
+		ch.queue_free()
+	if myths.is_empty():
+		return
+	_stories.add_child(UiTheme.heading("Stories they tell"))
+	var names := {}
+	for p in state.get("society", {}).get("peoples", []):
+		names[int(p["id"])] = String(p["name"])
+	for m in myths.slice(maxi(0, myths.size() - 5)):
+		var t := Label.new()
+		t.text = "%s: %s" % [EonFilm._sentence(names.get(int(m["people"]), "")), m["title"]]
+		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		t.add_theme_color_override("font_color", Color(0.85, 0.75, 1.0))
+		_stories.add_child(t)
+		_stories.add_child(UiTheme.note(String(m["effect"])))

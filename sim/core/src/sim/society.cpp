@@ -966,14 +966,16 @@ void refresh_outlooks(Ctx &x) {
 void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec3 &place, int32_t problem) {
     Society &s = x.s;
     bool pause = false, slow = false;
+    // A raid's warning stops time as a warning does, and a raid as a crisis does.
+    const int as = kind == kInterruptRaidWarning ? kInterruptWarning : kind == kInterruptRaid ? kInterruptCrisis : kind;
     switch (s.attention) {
         case Attention::Never: break;
         case Attention::Crises:
-            pause = kind == kInterruptCrisis;
-            slow = kind == kInterruptWarning;
+            pause = as == kInterruptCrisis;
+            slow = as == kInterruptWarning;
             break;
         case Attention::Problems:
-            pause = kind == kInterruptCrisis || kind == kInterruptWarning || kind == kInterruptHarvest;
+            pause = as == kInterruptCrisis || as == kInterruptWarning || as == kInterruptHarvest;
             break;
         case Attention::Everything: pause = true; break;
     }

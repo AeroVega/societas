@@ -393,6 +393,45 @@ func _age_of_life() -> void:
 	main.history_panel.refresh(true)
 	await tree.process_frame
 	_check(main.history_panel._box.get_child_count() > 10, "the history lists the eons and the society's years")
+	# Sprint 7: the peoples, renaming, the chronicles, the river tool.
+	var so: Dictionary = main.state["society"]
+	_check(so["peoples"].size() >= 1 and String(so["peoples"][0]["name"]) == "the Flowfolk", "the first people carry the species' name")
+	main.sim.rename_people(0, "Riverfolk")
+	await _wait_for(func(): return String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", 5.0)
+	_check(String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", "a people can be renamed")
+	_check(main.sim.get_voices().size() > 0, "the people's voices are heard")
+	main.toggle_chronicles()
+	await tree.process_frame
+	_check(main.chronicles_panel.visible and main.chronicles_panel._box.get_child_count() >= 4, "L opens the chronicles, by place")
+	main.toggle_chronicles()
+	# The river tool: aimed beside a river, previewed before it is paid for.
+	var r: Dictionary = main.sim.get_rivers()
+	var from: PackedVector3Array = r.get("from", PackedVector3Array())
+	var flow: PackedFloat32Array = r.get("flow_km3", PackedFloat32Array())
+	var found := false
+	var mana_now: float = main.state["society"]["mana"]
+	main.weather_tool = main.RIVER_TOOL  # armed directly: the mana check comes with the click
+	for i in from.size():
+		if found or flow[i] < float(rules["river"]["min_flow_km3"]):
+			continue
+		var p: Vector3 = from[i]
+		var east := Vector3.UP.cross(p).normalized()
+		for k in 6:
+			var side := east.rotated(p, k * TAU / 6.0)
+			var target := (p + side * 60.0 / 6371.0).normalized()
+			main.set_tool_target(target)
+			await _wait_for(func(): return main.state.get("river_preview", {}).get("armed", false), 3.0)
+			await tree.process_frame
+			if main.state["river_preview"].get("valid", false):
+				found = true
+				break
+	_check(found, "the river tool finds land beside a river")
+	_check(main.tool_preview_text().begins_with("Move a river") and main.state["river_preview"].get("summary", "") != "",
+		"moving a river is previewed: the new course, the old bed, the cost")
+	if mana_now < float(rules["river"]["cost"]):
+		_check(main.tool_preview_text().contains("Not enough mana"), "and refused without the mana")
+	main.set_tool_target(Vector3.ZERO)
+	main.set_tool(-1)
 	main.replay_film()
 	_check(main.film.playing and not main.region_view.active, "the film can be replayed")
 	main.film.skip()

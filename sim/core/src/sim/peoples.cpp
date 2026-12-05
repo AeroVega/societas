@@ -881,7 +881,7 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
         e.people = raider;
         e.open = true;
         c.threat_record = s.add(e).id;
-        notify(x, kInterruptWarning, e.title + ": hunger beside full stores", true, e.place, -1);
+        notify(x, kInterruptRaidWarning, e.title + ": hunger beside full stores", true, e.place, -1);
         return;
     }
     if (c.threat_record < 0) return;
@@ -949,7 +949,7 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
     if (e == &fresh) c.raid_record = s.add(fresh).id;
     else c.raid_record = c.threat_record;
     c.threat_record = -1;
-    notify(x, kInterruptCrisis, "Raiders: " + sentence(who(x, raider)) + " raid " + who(x, target), true, at, -1);
+    notify(x, kInterruptRaid, sentence(who(x, raider)) + " raid " + who(x, target) + ": " + e->cause, true, at, -1);
 }
 
 }  // namespace

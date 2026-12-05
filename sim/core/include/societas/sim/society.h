@@ -212,7 +212,9 @@ struct Interrupt {
 enum InterruptKind : int32_t { kInterruptWarning = 0, kInterruptCrisis = 1, kInterruptMove = 2, kInterruptMana = 3,
                                kInterruptSettled = 4, kInterruptHarvest = 5,
                                // Sprint 7.
-                               kInterruptPeople = 6, kInterruptContact = 7, kInterruptMyth = 8 };
+                               kInterruptPeople = 6, kInterruptContact = 7, kInterruptMyth = 8,
+                               kInterruptRaidWarning = 9,  // stops time as a warning does
+                               kInterruptRaid = 10 };      // and as a crisis does
 
 // --- The scoreboard ------------------------------------------------------------------
 
