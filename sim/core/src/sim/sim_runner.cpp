@@ -31,6 +31,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_e.swap(reuse->texture_e);
         s->texture_f.swap(reuse->texture_f);
         s->texture_f_key = reuse->texture_f_key;  // what the lent buffer holds
+        s->texture_g.swap(reuse->texture_g);
+        s->texture_g_key = reuse->texture_g_key;
     }
     const auto t0 = Clock::now();
     s->version = version;
@@ -89,6 +91,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->events_slowed = sim.events_slowed();
     s->era = sim.era();
     s->max_speed_index = sim.max_speed_index();
+    s->speed_years_per_second = sim.speed_years_per_second();
     s->commit_years = sim.eon().commit_years;
     s->oxygen_years = sim.eon().oxygen_years;
     s->pressure_before_bar = sim.eon().pressure_before_bar;
@@ -97,9 +100,25 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->seeds = sim.eon().seeds;
     s->species = sim.species();
     s->society = sim.society();
-    for (const RainEvent &r : sim.society().rains)
-        s->rains.push_back({r.center, r.start_years, r.end_years, rain_clouds_shown(r, sim.time_years()),
-                            rain_wet_shown(r, sim.time_years())});
+    for (const WeatherEvent &e : sim.society().events) {
+        Snapshot::EventView v;
+        v.id = e.id;
+        v.tool = static_cast<int32_t>(e.tool);
+        v.player = e.player();
+        v.center = e.center;
+        v.radius_km = e.radius_km;
+        v.start_years = e.start_years;
+        v.end_years = e.end_years;
+        v.rain_mm = e.rain_mm;
+        v.hold_share = e.hold_share;
+        v.shown = event_shown(e, sim.time_years());
+        v.ground = event_ground_shown(e, sim.time_years());
+        s->events.push_back(v);
+    }
+    if (sim.locked()) {
+        s->score = score_now(sim.society(), sim.time_years());
+        s->rivers = sim.society_view_cached().rivers;
+    }
     s->life_odds = sim.life_odds();
     s->life = sim.life();
     const int life_cell = s->life.first_life_cell;
@@ -108,17 +127,19 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
 
     s->elevation = sim.elevation();
     climate.downscale(s->elevation, s->params.ocean_level_m, s->climate, threads);
-    // Paid rain: its clouds and its rain on the view's fields while it falls.
-    // The climate's own fields are untouched (a god's rain is extra water;
-    // the decision log has the distortion).
+    // The player's weather: rain's clouds and its rain on the view's fields
+    // while it falls, clear skies' open sky. The climate's own fields are
+    // untouched (the society's weather works on its own copy; decision log).
     struct RainShape {
-        Vec3 center;
-        double cos_reach, clouds, wet;
+        WeatherEvent e;
+        double cos_reach, shown, ground;
     };
     std::vector<RainShape> rain_shapes;
-    for (const Snapshot::RainView &r : s->rains)
-        if (r.clouds > 0.0 || r.wet > 0.0)
-            rain_shapes.push_back({normalize(r.center), std::cos(society::kRainRadiusKm / s->params.radius_km), r.clouds, r.wet});
+    for (const WeatherEvent &e : sim.society().events) {
+        const double shown = event_shown(e, sim.time_years()), ground = event_ground_shown(e, sim.time_years());
+        if ((shown > 0.0 || ground > 0.0) && (e.rain_mm > 0.0 || e.hold_share > 0.0))
+            rain_shapes.push_back({e, std::cos(e.radius_km / s->params.radius_km), shown, ground});
+    }
 
     const int n = sim.grid().cell_count();
     const int w = Snapshot::kTextureWidth;
@@ -149,6 +170,25 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_f_key = key;
     }
     s->texture_f.resize(texels * 4);
+    // Texture G (Part 2): the society's last season on the known land.
+    if (sim.locked()) {
+        const SocietyView &view = sim.society_view_cached();
+        if (view.key != s->texture_g_key || s->texture_g.size() != texels * 4) {
+            s->texture_g.resize(texels * 4);
+            for (size_t i = 0; i < texels; ++i) {
+                s->texture_g[4 * i + 0] = 128;
+                s->texture_g[4 * i + 1] = 0;
+                s->texture_g[4 * i + 2] = 128;
+                s->texture_g[4 * i + 3] = 0;
+            }
+            for (size_t i = 0; i < view.cells.size(); ++i)
+                std::copy_n(&view.rgba[4 * i], 4, &s->texture_g[4 * static_cast<size_t>(view.cells[i])]);
+            s->texture_g_key = view.key;
+        }
+    } else {
+        s->texture_g.clear();
+        s->texture_g_key = 0;
+    }
     const std::vector<float> &slope_e = climate.fine_slope_east();
     const std::vector<float> &slope_n = climate.fine_slope_north();
     const FineClimate &f = s->climate;
@@ -182,17 +222,24 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         uint16_t *a = &s->texture_a[4 * static_cast<size_t>(c)];
         uint16_t *b = &s->texture_b[4 * static_cast<size_t>(c)];
         // Paid rain over this cell: its share of the peak, and how it shows.
-        double rain_clouds = 0.0, rain_wet = 0.0, rain_mm_yr = 0.0;
+        double rain_clouds = 0.0, rain_wet = 0.0, rain_mm_yr = 0.0, clear = 0.0;
         for (const RainShape &r : rain_shapes) {
             const Vec3 &at = s->grid->center(c);
-            if (dot(at, r.center) < r.cos_reach) continue;
-            const double total = rain_total_mm(r.center, at, s->params.radius_km);
-            const double share = total / society::kRainPeakMm;
-            rain_clouds = std::max(rain_clouds, r.clouds * std::min(1.0, 1.6 * share));
-            rain_wet = std::max(rain_wet, r.wet * share);
-            rain_mm_yr += r.clouds * total / society::kRainYears;
+            if (dot(at, normalize(r.e.center)) < r.cos_reach) continue;
+            const double fall = event_falloff(r.e, at, s->params.radius_km);
+            if (r.e.rain_mm > 0.0) {
+                rain_clouds = std::max(rain_clouds, r.shown * std::min(1.0, 1.6 * fall));
+                rain_wet = std::max(rain_wet, r.ground * fall);
+                rain_mm_yr += r.shown * r.e.rain_mm * fall / std::max(1e-6, r.e.end_years - r.e.start_years);
+            } else {
+                clear = std::max(clear, r.shown * std::min(1.0, 1.4 * fall) * r.e.hold_share);
+            }
         }
         if (rain_clouds > 0.0) s->climate.cloud[c] = static_cast<float>(std::max<double>(f.cloud[c], rain_clouds));
+        if (clear > 0.0) {
+            s->climate.cloud[c] = static_cast<float>(f.cloud[c] * (1.0 - clear));
+            rain_mm_yr -= f.precipitation_mm_yr[c] * clear;
+        }
         a[0] = float_to_half(s->elevation[c]);
         a[1] = float_to_half(f.temperature_c[c]);
         a[2] = float_to_half(static_cast<float>(f.precipitation_mm_yr[c] + rain_mm_yr));
@@ -383,6 +430,16 @@ std::vector<uint8_t> SimRunner::save() {
     return sim_->save();
 }
 
+void SimRunner::set_preview(int tool, const Vec3 &where) {
+    {
+        std::lock_guard<std::mutex> lock(preview_mutex_);
+        preview_tool_ = tool < 0 || tool > kLastWeatherTool ? -1 : tool;
+        preview_at_ = normalize(where);
+    }
+    force_publish_.store(true);
+    wake_.notify_all();
+}
+
 void SimRunner::set_watched_cell(int cell) {
     watched_cell_.store(cell);
     force_publish_.store(true);
@@ -484,7 +541,15 @@ void SimRunner::publish(double tick_ms) {
     {
         std::lock_guard<std::mutex> lock(sim_mutex_);
         if (has_planet_) {
+            if (sim_->locked()) (void)sim_->society_view();
             snap = build_snapshot(*sim_, ++version_, worker_threads_.load(), take_spare());
+            {
+                std::lock_guard<std::mutex> lock(preview_mutex_);
+                if (preview_tool_ >= 0 && sim_->locked()) {
+                    snap->preview_tool = preview_tool_;
+                    snap->preview = sim_->preview_weather(static_cast<WeatherTool>(preview_tool_), preview_at_);
+                }
+            }
             pool_.push_back(snap);
             if (pool_.size() > 4) pool_.erase(pool_.begin());
             const int watched = watched_cell_.load();

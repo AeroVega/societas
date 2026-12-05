@@ -119,9 +119,10 @@ TEST_CASE("committing locks the planet's settings, terrain and acts") {
     const double t = sim.time_years();
     sim.apply(Command::of(CommandType::Commit));
     CHECK(sim.time_years() == t);
-    // Powers scale with time: Part 2 runs no faster than 10 years a second.
+    // Part 2 has its own speeds, up to 30 years a second.
     sim.apply(Command::set_speed(10));
     CHECK(sim.speed_index() == society::kLastSpeedIndex);
+    CHECK(sim.speed_years_per_second() == society::kSpeeds[society::kLastSpeedIndex]);
 }
 
 TEST_CASE("a world where life cannot begin cannot commit") {
@@ -167,10 +168,11 @@ TEST_CASE("the eons run from the world as built to the first tool users") {
     const double span = ms.back().years - ms[1].years;
     CHECK(span > 2.5e9);
     CHECK(span < 6.0e9);
-    // The clock stands at the species' arrival, paused, at a month a second.
+    // The clock stands at the species' arrival, paused, at a year a second.
     CHECK(sim.time_years() == ms.back().years);
     CHECK(sim.paused());
-    CHECK(sim.speed_index() == kDefaultSpeedIndex);
+    CHECK(sim.speed_index() == society::kDefaultSpeed);
+    CHECK(sim.speed_years_per_second() == 1.0);
     // Life is there, where and when the film says.
     CHECK(sim.life().present());
     CHECK(sim.life().first_life_years == ms[1].years);
@@ -280,8 +282,8 @@ TEST_CASE("the history, the species and the lock survive a save") {
     CHECK(sim.species().name.empty());
     sim.apply(Command::name_species("  Hearthfolk  "));
     CHECK(sim.species().name == "Hearthfolk");
-    REQUIRE_FALSE(sim.society().chronicle.empty());
-    CHECK(sim.society().chronicle.back().kind == ChronicleKind::Named);
+    REQUIRE_FALSE(sim.society().record.empty());
+    CHECK(sim.society().record.back().kind == RecordKind::Named);
     const std::vector<uint8_t> bytes = sim.save();
     Simulation loaded;
     make(loaded, earthlike(7, 4));

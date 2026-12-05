@@ -137,7 +137,10 @@ public:
     double time_years() const { return time_years_; }
     int speed_index() const { return speed_index_; }
     bool paused() const { return paused_; }
-    double tick_dt_years() const { return kSpeeds[speed_index_] / kTickHz; }
+    // Years a second at the current speed: Part 1's speeds, or Part 2's own
+    // (a season to 30 years a second).
+    double speed_years_per_second() const;
+    double tick_dt_years() const { return speed_years_per_second() / kTickHz; }
     // True when a tick covers enough of a year that the climate runs in its
     // annual mode (always at geological speeds on the preset planets).
     bool annual_climate() const;
@@ -173,16 +176,31 @@ public:
 
     // Part 1 and Part 2 (sim/eon.h, sim/society.h). In Part 2 the planet is
     // locked: parameter changes, brushes, acts, undo and redo are ignored,
-    // and time runs no faster than society::kLastSpeedIndex.
+    // and time runs at Part 2's own speeds (society::kSpeeds).
     Era era() const { return era_; }
     bool locked() const { return era_ != Era::Worldbuilding; }
     const EonHistory &eon() const { return eon_; }
     const Species &species() const { return species_; }
     const Society &society() const { return society_; }
+    // The world the society lives on: the normals, rivers and the land's
+    // yields (derived from saved state; rebuilt at the commit and on load).
+    const SocietyWorld &society_world() const { return society_world_; }
+    SocietyWorld &society_world_mut() { return society_world_; }
+    // What the view draws of the society (texture G and the rivers), brought
+    // up to date if a season or the player's weather changed it.
+    const SocietyView &society_view();
+    const SocietyView &society_view_cached() const { return society_view_; }
+    // What a weather tool would do if cast at `where` now (for the preview).
+    ToolPreview preview_weather(WeatherTool tool, const Vec3 &where);
+    // The climate's normals kept at the commit, one per display cell (half floats).
+    const std::vector<uint16_t> &normal_temperature() const { return normal_temp_; }
+    const std::vector<uint16_t> &normal_rain() const { return normal_rain_; }
     // Changes when the history or the rains change (unique across planets),
     // so views know when life's spread or the rain must be redrawn.
     uint64_t eon_serial() const { return eon_serial_; }
     int max_speed_index() const { return locked() ? society::kLastSpeedIndex : kSpeedCount - 1; }
+    // The prevailing wind at a place now (m/s, east and north), from the climate.
+    void wind_at(const Vec3 &where, double &east, double &north) const;
 
     // Undo and redo (3.5): one step per brush drag (BeginStroke..EndStroke,
     // or a lone stroke) or parameter change, up to kUndoDepth. Not saved.
@@ -206,10 +224,12 @@ public:
 
     // --- Save and load (3.3) -------------------------------------------------
     // Version 6 (sprint 5) adds the era, the eons' history, the species and
-    // Part 2's society, and a text field in the command log. Older saves are
+    // Part 2's society, and a text field in the command log. Version 7
+    // (sprint 6) adds the climate's normals and the society's people,
+    // weather, problems, record, triggers and attention. Older saves are
     // refused with a message (backwards compatibility is not a priority,
     // Connie, Dec 4, 2026); read_info still lists them.
-    static constexpr uint32_t kSaveVersion = 6;
+    static constexpr uint32_t kSaveVersion = 7;
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -237,8 +257,10 @@ private:
     // Part 2.
     void commit_world();
     void name_species(const std::string &name);
-    void cast_rain(const Vec3 &where);
+    void cast_weather(WeatherTool tool, const Vec3 &where);
     void update_society();
+    void build_society_world();
+    double homeland_spring(double now) const;
     void bump_eon_serial();
     // Parameters with `incoming`'s masked fields, within the current limits;
     // fields outside the mask keep their current values, unclamped (the
@@ -289,6 +311,9 @@ private:
     EonHistory eon_;
     Species species_;
     Society society_;
+    std::vector<uint16_t> normal_temp_, normal_rain_;
+    SocietyWorld society_world_;  // derived
+    SocietyView society_view_;    // derived, for the view
     uint64_t eon_serial_ = 0;
 
     // Undo state: deliberately outside saves and the state hash.

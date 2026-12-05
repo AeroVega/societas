@@ -1,0 +1,187 @@
+#include "societas/sim/people.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "societas/sim/eon.h"
+
+namespace societas {
+
+namespace {
+
+double smoothstep01(double x) {
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
+
+bool get_finite(ByteReader &r, double &v) { return r.get(v) && std::isfinite(v); }
+
+}  // namespace
+
+double LandYield::farm() const { return fields + floodplain + people::kGatherAlongside * forage; }
+
+double crop_warmth(double c) { return smoothstep01((c - 3.0) / 9.0) * (1.0 - smoothstep01((c - 28.0) / 8.0)); }
+
+double field_ratio(double normal_mm, double rain_ratio) {
+    // Where the normal rain falls short of the grain's need, the crop follows
+    // the rain, and a wet year brings a bumper crop; where it is ample, a dry
+    // spell costs little.
+    const double need = people::kGrainNeedMm;
+    const double normal = std::pow(std::min(1.0, std::max(normal_mm, 1.0) / need), 1.3);
+    const double now_mm = std::max(0.0, rain_ratio) * std::max(normal_mm, 1.0);
+    return std::clamp(std::pow(std::min(1.0, now_mm / need), 1.3) / normal, 0.0, 1.4);
+}
+
+double waterlog_ratio(double rain_ratio) {
+    // Far more rain than the land is used to waterlogs the fields.
+    return rain_ratio > 1.6 ? std::max(0.6, 1.0 - 0.3 * (rain_ratio - 1.6)) : 1.0;
+}
+
+double floodplain_ratio(double q) {
+    q = std::max(0.0, q);
+    if (q < 0.6) return 0.2 + 0.8 * q / 0.6;
+    if (q <= 1.5) return 1.0;
+    return std::max(0.15, 1.0 - 0.9 * (q - 1.5));
+}
+
+double forage_ratio(double rain) { return std::clamp(0.35 + 0.65 * rain, 0.3, 1.25); }
+
+double warmth_ratio(double annual_c, double anomaly_c) {
+    const double base = crop_warmth(annual_c);
+    if (base < 1e-6) return anomaly_c > 0.0 ? 1.0 : 0.0;
+    return std::clamp(crop_warmth(annual_c + anomaly_c) / base, 0.0, 1.3);
+}
+
+SeasonFood season_food(const LandYield &y, Way way, const SeasonWeather &w, bool natural) {
+    SeasonFood f;
+    const double rain = natural ? w.rain_natural : w.rain;
+    const double river = natural ? w.river_natural : w.river;
+    const double warm = natural ? w.warm_natural_c : w.warm_c;
+    // Wild food answers warmth through plant growth, more gently than grain.
+    const double wild_warm = std::clamp(1.0 + 0.5 * (warmth_ratio(y.temp_c, warm) - 1.0), 0.5, 1.15);
+    const double wild = forage_ratio(rain) * wild_warm;
+    if (way == Way::Foraging || y.farm() <= 0.0) {
+        f.total = wild;
+        const double dry_loss = std::max(0.0, 1.0 - forage_ratio(rain));
+        f.dry = dry_loss;
+        f.cold = std::max(0.0, forage_ratio(rain) * (1.0 - wild_warm));
+        return f;
+    }
+    const double k = y.farm();
+    const double crop_warm = warmth_ratio(y.temp_c, warm);
+    const double water = field_ratio(y.rain_mm, rain);
+    const double logged = waterlog_ratio(rain);
+    const double fields = water * logged;
+    const double plain = floodplain_ratio(river);
+    const double gather = people::kGatherAlongside * y.forage;
+    f.total = (y.fields * fields * crop_warm + y.floodplain * plain * crop_warm + gather * wild) / k;
+    f.dry = (y.fields * std::max(0.0, 1.0 - water) + gather * std::max(0.0, 1.0 - forage_ratio(rain))) / k;
+    f.flood = y.fields * water * (1.0 - logged) / k;
+    if (river > 1.5)
+        f.flood += y.floodplain * (1.0 - plain) / k;
+    else
+        f.low_river = y.floodplain * (1.0 - plain) / k;
+    f.cold = (y.fields * fields + y.floodplain * plain) * std::max(0.0, 1.0 - crop_warm) / k;
+    return f;
+}
+
+void Group::save(ByteWriter &w) const {
+    w.put(id);
+    w.put(cell);
+    w.put(parent);
+    w.put(static_cast<int32_t>(way));
+    w.put(population);
+    w.put(stores);
+    w.put(founded_years);
+    w.put(last_split_years);
+    w.put_string(place);
+    w.put(grown);
+    w.put(grown_natural);
+    w.put(season_rain);
+    w.put(season_river);
+    w.put(season_warm_c);
+    w.put(last_food.total);
+    w.put(last_food.dry);
+    w.put(last_food.flood);
+    w.put(last_food.low_river);
+    w.put(last_food.cold);
+    w.put(food_year);
+    w.put(harvest_outlook);
+    w.put(outlook_dry);
+    w.put(outlook_flood);
+    w.put(outlook_cold);
+    w.put(outlook_crowd);
+    w.put(year_dry);
+    w.put(year_flood);
+    w.put(year_cold);
+    w.put(harvest_dry);
+    w.put(harvest_flood);
+    w.put(harvest_cold);
+    w.put(last_harvest);
+    w.put(last_harvest_ratio);
+    w.put(fed_at_harvest);
+    w.put(hunger);
+    w.put(hungry_seasons);
+    w.put(well_seasons);
+    w.put(ate_recent);
+    w.put(problem);
+    w.put<uint8_t>(first_crop ? 1 : 0);
+    w.put(year_rain);
+    w.put(year_river);
+    w.put(year_seasons);
+    w.put(harvest_rain);
+    w.put(harvest_river);
+}
+
+bool Group::load(ByteReader &r, int cells) {
+    int32_t w = 0;
+    if (!r.get(id) || !r.get(cell) || !r.get(parent) || !r.get(w) || w < 0 || w > 1) return false;
+    way = static_cast<Way>(w);
+    if (!get_finite(r, population) || !get_finite(r, stores) || !get_finite(r, founded_years) ||
+        !get_finite(r, last_split_years) || !r.get_string(place, 4096))
+        return false;
+    double *ds[] = {&grown, &grown_natural, &season_rain, &season_river, &season_warm_c, &last_food.total,
+                    &last_food.dry, &last_food.flood, &last_food.low_river, &last_food.cold, &food_year,
+                    &harvest_outlook, &outlook_dry, &outlook_flood, &outlook_cold, &outlook_crowd, &year_dry,
+                    &year_flood, &year_cold, &harvest_dry, &harvest_flood, &harvest_cold, &last_harvest,
+                    &last_harvest_ratio, &fed_at_harvest, &hunger};
+    for (double *d : ds)
+        if (!get_finite(r, *d)) return false;
+    uint8_t fc = 0;
+    if (!r.get(hungry_seasons) || !r.get(well_seasons) || !get_finite(r, ate_recent) || !r.get(problem) || !r.get(fc))
+        return false;
+    first_crop = fc != 0;
+    if (!get_finite(r, year_rain) || !get_finite(r, year_river) || !r.get(year_seasons) ||
+        !get_finite(r, harvest_rain) || !get_finite(r, harvest_river))
+        return false;
+    return cell >= 0 && cell < cells && population >= 0.0 && stores >= 0.0;
+}
+
+std::string place_words(const LandYield &y, double elevation_m, double km, const std::string &bearing,
+                        double great_river_km3) {
+    std::string kind;
+    if (y.river && y.flow_km3 >= great_river_km3)
+        kind = "the great river's valley";
+    else if (y.river)
+        kind = "the river valley";
+    else if (y.lake_shore)
+        kind = "the lake shore";
+    else if (y.coast)
+        kind = "the coast";
+    else if (elevation_m > 1800.0)
+        kind = "the high country";
+    else if (elevation_m > 700.0)
+        kind = "the hills";
+    else if (y.temp_c < 4.0)
+        kind = "the cold plain";
+    else if (y.rain_mm < 450.0)
+        kind = "the dry plain";
+    else if (y.rain_mm > 1300.0)
+        kind = "the forest";
+    else
+        kind = "the open land";
+    if (km < 15.0) return kind + " of the homeland";
+    return kind + " " + thousands(std::round(km / 10.0) * 10.0) + " km " + bearing + " of the homeland";
+}
+
+}  // namespace societas

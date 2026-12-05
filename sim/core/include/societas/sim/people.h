@@ -1,0 +1,178 @@
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "societas/climate/weather.h"
+#include "societas/grid/hex_grid.h"
+#include "societas/hydrology/drainage.h"
+#include "societas/util/binary_io.h"
+#include "societas/util/vec3.h"
+
+namespace societas {
+
+// The people (sprint 6): what the first tool users are made of in the
+// simulation, as small as this loop needs (a proposal in the design notes,
+// for Connie's review).
+//
+// A group is the people living in one cell of land (about 28 km across):
+// how many they are, the food they have stored, and how they live, by
+// gathering or, once the first harvest has taught them to sow, by farming.
+// Their food comes from the land they work: wild food from the land's plant
+// growth, fish and game by water; rain-fed fields from the warmth and the
+// rain; floodplain fields from the river. The year's weather moves all of
+// it. Well fed, a group grows; crowded, it sends some of its people to new
+// land; hungry, some die and some leave. Nothing here knows the player.
+//
+// Facts first (the decision log has each number and its bend):
+// - Foragers live at 0.01 to 1 person per km2, most at 0.05 to 0.3; more by
+//   rich waters. Early farming fed 1 to 10 people per km2 across a region and
+//   20 to 30 on good land near a village; floodplains fed more.
+// - Early cereals need 300 to 600 mm of rain in the growing season; their
+//   yield follows the rain where it is short and the warmth where the summer
+//   is cool. A farmer grew food for about 1.2 to 2 people.
+// - Populations could grow by 1 to 3% a year when well fed, but over the
+//   Neolithic they grew about 0.04% a year: famine, disease and war ate the
+//   rest. Farmers spread at about 1 km a year.
+// - Granaries kept about a year's food; foragers stored little.
+// - People live through rations of about 85% of their need; in famines
+//   mortality doubles or triples, and many leave.
+namespace people {
+constexpr int kSeasons = 4;
+constexpr int kHarvestSeason = 2;           // seasons 0, 1 and 2 grow; the harvest ends season 2; 3 is the lean season
+constexpr double kForageDensity = 0.25;     // foragers per km2 on the richest land
+constexpr double kWaterDensity = 0.2;       // more beside a river, lake or coast
+constexpr double kFieldDensity = 12.0;      // rain-fed fields on the best land
+constexpr double kFloodplainDensity = 40.0; // on a river's floodplain, watered by its floods
+constexpr double kGatherAlongside = 0.3;    // farmers still gather this share of the land's wild food
+constexpr double kGrainNeedMm = 500.0;      // a year's rain early cereals need for a full crop
+constexpr double kFarmLabour = 1.3;         // a farmer grows food for this many people in a normal year
+constexpr double kForageLabour = 1.6;       // a forager gathers for this many, where the land allows
+constexpr double kGrowthFarming = 0.025;    // a year, when well fed
+constexpr double kGrowthForaging = 0.01;
+constexpr double kStoreYearsFarming = 1.5;  // granaries hold a year's food and more, against a bad one
+constexpr double kStoreYearsForaging = 0.25;
+constexpr double kSpoilPerYear = 0.1;
+constexpr double kRationMargin = 0.15;      // rations of 85% kill nobody
+constexpr double kHungerDeath = 0.12;       // a season's deaths per unit of hunger past the margin
+constexpr double kStartPopulation = 300.0;  // the homeland's bands together
+constexpr int kStartBands = 3;
+constexpr double kStartShareOfLand = 0.85; // of what their land feeds
+constexpr double kMinGroup = 20.0;          // the people never fall below this, anywhere
+constexpr double kSplitShare = 0.3;
+constexpr double kSplitCrowding = 1.0;      // a group splits once its people could work more land than they have
+constexpr double kSplitCooldownYears = 10.0;
+constexpr int kSplitReach = 3;              // cells (about 85 km)
+constexpr int kMoveReach = 6;               // the hungry go farther
+constexpr double kMoveShare = 0.4;
+constexpr int kHungerSeasonsToMove = 2;
+constexpr int kMaxGroups = 128;
+constexpr double kKnownMarginKm = 150.0;    // the known land reaches this far beyond the farthest group
+constexpr double kMaxKnownKm = 1500.0;
+}  // namespace people
+
+enum class Way : int32_t { Foraging = 0, Farming = 1 };
+
+// What one cell of land gives in a normal year, as the people it can feed.
+struct LandYield {
+    bool land = false;
+    bool settle = false;          // land a group can live on (not a lake, not ice)
+    double area_km2 = 0.0;
+    double rain_mm = 0.0, temp_c = 0.0;  // the climate's normals
+    double forage = 0.0;          // by gathering: wild food, and fish and game by water
+    double fields = 0.0;          // by rain-fed fields
+    double floodplain = 0.0;      // by floodplain fields
+    double flow_km3 = 0.0;        // the river through it in a normal year
+    bool river = false, lake_shore = false, coast = false;
+    double farm() const;          // a farming group's land: its fields, its floodplain and some gathering
+    double for_way(Way w) const { return w == Way::Farming ? farm() : forage; }
+};
+
+// Crops and warmth: none below about 3 C of annual mean, full from 12 C,
+// failing in great heat.
+double crop_warmth(double annual_c);
+// The share of a normal year's crop that a season's rain gives, from the
+// rain relative to normal: where the normal rain is short of the grain's
+// need, the crop follows the rain; where it is ample, a dry spell costs
+// little. Very wet seasons waterlog the fields a little.
+double field_ratio(double normal_mm, double rain_ratio);
+// Far more rain than usual waterlogs the fields (1 below 1.6 times normal).
+double waterlog_ratio(double rain_ratio);
+// The share of a normal crop on a floodplain from the river's flow relative
+// to normal: too low and the fields go dry, too high and they drown.
+double floodplain_ratio(double flow_ratio);
+// Wild food follows the rain less steeply.
+double forage_ratio(double rain_ratio);
+// The crop's share in a warmer or colder year.
+double warmth_ratio(double annual_c, double anomaly_c);
+
+// A season's weather at a group's land, relative to normal.
+struct SeasonWeather {
+    double rain = 1.0;          // rain on the land, the player's weather included
+    double rain_natural = 1.0;  // without the player's weather
+    double river = 1.0;         // the river's flow, the player's weather included
+    double river_natural = 1.0;
+    double warm_c = 0.0;        // the warmth anomaly, the player's weather included
+    double warm_natural_c = 0.0;
+};
+
+// The share of a normal season's food a season gives, by way of life.
+struct SeasonFood {
+    double total = 1.0;
+    // How much each cause took away (shares of a normal season; positive is a loss).
+    double dry = 0.0, flood = 0.0, low_river = 0.0, cold = 0.0;
+};
+SeasonFood season_food(const LandYield &y, Way way, const SeasonWeather &w, bool natural = false);
+
+struct Group {
+    int32_t id = 0;
+    int32_t cell = -1;
+    int32_t parent = -1;     // the group it came from (-1: the first bands)
+    Way way = Way::Foraging;
+    double population = 0.0;
+    double stores = 0.0;      // food stored, in person-years (a year's food for one person)
+    double founded_years = 0.0;
+    double last_split_years = -1e9;
+    std::string place;        // "the dry plain 230 km east of the homeland"
+    // The year in progress.
+    double grown = 0.0;           // a farming group's crop so far this year (person-years)
+    double grown_natural = 0.0;   // the same without the player's weather
+    double season_rain = 1.0;     // the last season's water on the land, relative to normal
+    double season_river = 1.0;
+    double season_warm_c = 0.0;
+    SeasonFood last_food;         // the last season's food, relative to normal
+    // The outlook: food for the year ahead (1 = a year's need) and the coming
+    // harvest relative to a normal one, and what is holding it back.
+    double food_year = 1.0;
+    double harvest_outlook = 1.0;
+    double outlook_dry = 0.0, outlook_flood = 0.0, outlook_cold = 0.0, outlook_crowd = 0.0;
+    // This growing year's losses so far (shares of a normal crop), kept at
+    // the harvest as its causes.
+    double year_dry = 0.0, year_flood = 0.0, year_cold = 0.0;
+    double harvest_dry = 0.0, harvest_flood = 0.0, harvest_cold = 0.0;
+    // The last harvest (person-years) and food per person then (stores after it / population).
+    double last_harvest = 0.0;
+    double last_harvest_ratio = 1.0;
+    double fed_at_harvest = 1.0;
+    double hunger = 0.0;          // the unmet share of the last season's need
+    int32_t hungry_seasons = 0;
+    int32_t well_seasons = 0;     // seasons in a row without hunger (capped)
+    double ate_recent = 1.0;      // the share of their need eaten over the last year
+    int32_t problem = -1;         // the problem it belongs to
+    // Newly farming: they keep gathering as before until their first crop is in.
+    bool first_crop = false;
+    // This growing year's rain and river so far (sums of the seasons'
+    // ratios), and their means at the last harvest: the causes in words.
+    double year_rain = 0.0, year_river = 0.0;
+    int32_t year_seasons = 0;
+    double harvest_rain = 1.0, harvest_river = 1.0;
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r, int cells);
+};
+
+// A place in words: the kind of land and where it lies from the homeland.
+std::string place_words(const LandYield &y, double elevation_m, double distance_km, const std::string &bearing,
+                        double great_river_km3);
+
+}  // namespace societas

@@ -8,6 +8,7 @@
 
 #include "societas/terrain/brush.h"
 #include "societas/util/binary_io.h"
+#include "societas/util/half.h"
 
 namespace societas {
 
@@ -318,6 +319,9 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     eon_ = EonHistory{};
     species_ = Species{};
     society_ = Society{};
+    normal_temp_.clear();
+    normal_rain_.clear();
+    society_world_ = SocietyWorld{};
     bump_eon_serial();
     update_life(0.0);
     read_fate();
@@ -393,7 +397,19 @@ void Simulation::apply(const Command &command) {
             name_species(command.text);
             break;
         case CommandType::Rain:
-            cast_rain(command.brush.center);
+            cast_weather(WeatherTool::Rain, command.brush.center);
+            break;
+        case CommandType::ClearSkies:
+            cast_weather(WeatherTool::ClearSkies, command.brush.center);
+            break;
+        case CommandType::SetAttention:
+            society_.attention = static_cast<Attention>(std::clamp<int32_t>(command.act, 0, kLastAttention));
+            break;
+        case CommandType::RunToEvent:
+            if (!locked()) break;
+            society_.run_to_event = true;
+            speed_index_ = society::kLastSpeedIndex;
+            paused_ = false;
             break;
         case CommandType::SetParams: {
             // The core enforces the tuning band (or, in developer mode, the
@@ -542,15 +558,15 @@ void Simulation::step() {
 
 double Simulation::age_shown(const VolcanicAge &age) const {
     if (age.erupting()) return 1.0;
-    return event_shown(time_years_ - age.end_years, kSpeeds[speed_index_]);
+    return event_shown(time_years_ - age.end_years, speed_years_per_second());
 }
 
 double Simulation::strike_shown(const Strike &strike) const {
-    return event_shown(time_years_ - strike.years, kSpeeds[speed_index_]);
+    return event_shown(time_years_ - strike.years, speed_years_per_second());
 }
 
 bool Simulation::events_slowed() const {
-    if (!event_slowed(kSpeeds[speed_index_])) return false;
+    if (!event_slowed(speed_years_per_second())) return false;
     for (const VolcanicAge &a : fate_.ages)
         if (!a.erupting() && time_years_ - a.end_years > sky::kRealFadeYears && age_shown(a) > 0.0) return true;
     for (const Strike &k : fate_.strikes)
@@ -604,6 +620,8 @@ uint64_t Simulation::state_hash() const {
     species_.save(w);
     society_.save(w);
     fnv1a(h, w.bytes().data(), w.bytes().size());
+    fnv1a(h, normal_temp_.data(), normal_temp_.size() * sizeof(uint16_t));
+    fnv1a(h, normal_rain_.data(), normal_rain_.size() * sizeof(uint16_t));
     fnv1a(h, elevation_.data(), elevation_.size() * sizeof(float));
     fnv1a(h, atmosphere_.partial_bar.data(), atmosphere_.partial_bar.size() * sizeof(double));
     climate_->hash(h);
@@ -670,6 +688,9 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     eon_.save(w);
     species_.save(w);
     society_.save(w);
+    // Version 7: the climate's normals at the commit (empty before it).
+    w.put_array(normal_temp_);
+    w.put_array(normal_rain_);
     // Command log.
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
@@ -827,8 +848,16 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     Society society;
     const size_t coarse_cells = static_cast<size_t>(loaded_climate->coarse().cell_count());
     if (!r.get(era) || era < 0 || era > static_cast<int32_t>(Era::Intelligence) || !eon.load(r, coarse_cells) ||
-        !species.load(r, cells) || !society.load(r) || (era != 0 && (!eon.committed() || !species.present()))) {
+        !species.load(r, cells) || !society.load(r, static_cast<int>(cells)) ||
+        (era != 0 && (!eon.committed() || !species.present()))) {
         error = "corrupt history of the eons";
+        return false;
+    }
+    std::vector<uint16_t> normal_temp, normal_rain;
+    if (!r.get_array(normal_temp, cells) || !r.get_array(normal_rain, cells) ||
+        normal_temp.size() != normal_rain.size() || (era != 0 && normal_temp.size() != cells) ||
+        (era == 0 && !normal_temp.empty())) {
+        error = "corrupt climate normals";
         return false;
     }
     uint64_t log_count = 0;
@@ -862,7 +891,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     atmosphere_.partial_bar = std::move(partial);
     tick_ = tick;
     time_years_ = time;
-    speed_index_ = std::max(0, std::min(kSpeedCount - 1, static_cast<int>(speed)));
+    speed_index_ = std::max(0, std::min(era != 0 ? society::kLastSpeedIndex : kSpeedCount - 1, static_cast<int>(speed)));
     paused_ = paused != 0;
     atmosphere_last_ = atmo_last;
     log_ = std::move(log);
@@ -880,6 +909,10 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     eon_ = std::move(eon);
     species_ = std::move(species);
     society_ = std::move(society);
+    normal_temp_ = std::move(normal_temp);
+    normal_rain_ = std::move(normal_rain);
+    society_world_ = SocietyWorld{};
+    if (locked()) build_society_world();
     bump_eon_serial();
     aerosols_.clear();  // pictures of the air regrow from the fate within a second
     aerosol_dt_ = 0.0;
@@ -1088,18 +1121,76 @@ void Simulation::commit_world() {
     for (int i = 0; i < 6; ++i) climate_->step(time_years_, 1.0e4, drivers(o), true);
     record_history();
     species_ = std::move(plan.species);
-    society_ = Society{};
-    society_.mana = society::kStartMana;
-    society_.next_harvest_years = time_years_ + 1.0;
-    society_.add({time_years_, ChronicleKind::Arrival, "The first tool users",
-                  "They appear at " + place_text(species_.origin) + ", and know the land within " +
-                      thousands(species_.region_km) + " km."});
     era_ = Era::Intelligence;
-    speed_index_ = kDefaultSpeedIndex;  // a month a second: a year of harvests in 12 s
+    // The climate's normals: the locked planet's year, what "normal" means
+    // to the people from here on (half floats, as saved).
+    {
+        FineClimate f;
+        climate_->downscale(elevation_, params_.ocean_level_m, f);
+        normal_temp_.resize(f.annual_temperature_c.size());
+        normal_rain_.resize(f.annual_precipitation_mm.size());
+        for (size_t c = 0; c < normal_temp_.size(); ++c) {
+            normal_temp_[c] = float_to_half(f.annual_temperature_c[c]);
+            normal_rain_[c] = float_to_half(std::max(0.0f, f.annual_precipitation_mm[c]));
+        }
+    }
+    society_ = Society{};
+    society_.sea_level_m = params_.ocean_level_m;
+    build_society_world();
+    begin_society(society_, society_world_, species_, time_years_, orbit().year_years(), homeland_spring(time_years_));
+    speed_index_ = society::kDefaultSpeed;  // a year a second
     paused_ = true;
     bump_eon_serial();
     update_life(0.0);
     read_fate();
+}
+
+// The last time the homeland's spring began, at or before `now`: the
+// people's calendar runs from it, so their harvest falls at the end of the
+// homeland's summer. With no tilt there are no seasons, and it is now.
+double Simulation::homeland_spring(double now) const {
+    const Orbit o = orbit();
+    const bool north = species_.origin.z >= 0.0;
+    const double year = o.year_years();
+    const int steps = 720;
+    double prev = o.at(now).declination;
+    for (int i = 1; i <= steps; ++i) {
+        const double t = now - year * i / steps;
+        const double d = o.at(t).declination;
+        // Going forward in time from t to the later sample: the sun crosses
+        // into the homeland's hemisphere.
+        if (north ? (d < 0.0 && prev >= 0.0) : (d > 0.0 && prev <= 0.0)) return t + year / (2.0 * steps);
+        prev = d;
+    }
+    return now;
+}
+
+void Simulation::build_society_world() {
+    society_world_.build(grid_, elevation_, society_.sea_level_m, params_.radius_km, config_.seed, normal_temp_,
+                         normal_rain_, species_.origin, society_.diversions);
+}
+
+void Simulation::wind_at(const Vec3 &where, double &east, double &north) const {
+    const int c = climate_->coarse().cell_at(where);
+    east = climate_->wind_east()[c];
+    north = climate_->wind_north()[c];
+}
+
+double Simulation::speed_years_per_second() const {
+    if (locked()) return society::kSpeeds[std::clamp(speed_index_, 0, society::kLastSpeedIndex)];
+    return kSpeeds[std::clamp(speed_index_, 0, kSpeedCount - 1)];
+}
+
+const SocietyView &Simulation::society_view() {
+    if (locked() && society_world_.ready()) build_society_view(society_view_, society_, society_world_, time_years_);
+    return society_view_;
+}
+
+ToolPreview Simulation::preview_weather(WeatherTool tool, const Vec3 &where) {
+    if (!locked() || !society_world_.ready()) return ToolPreview{};
+    double east = 0.0, north = 0.0;
+    wind_at(where, east, north);
+    return societas::preview_weather(society_, society_world_, species_, tool, where, time_years_, east, north);
 }
 
 void Simulation::name_species(const std::string &raw) {
@@ -1118,68 +1209,34 @@ void Simulation::name_species(const std::string &raw) {
     if (name.empty() || name == species_.name) return;
     const bool first = species_.name.empty();
     species_.name = name;
-    society_.add({time_years_, ChronicleKind::Named, first ? "Named" : "Renamed",
-                  "You call them the " + name + "."});
+    RecordEntry entry;
+    entry.years = time_years_;
+    entry.kind = RecordKind::Named;
+    entry.title = first ? "Named" : "Renamed";
+    entry.text = "You call them the " + name + ".";
+    society_.add(entry);
 }
 
-void Simulation::cast_rain(const Vec3 &where) {
-    if (!locked() || society_.mana < society::kRainCost) return;
-    RainEvent rain;
-    rain.center = normalize(where);
-    rain.start_years = time_years_;
-    rain.end_years = time_years_ + society::kRainYears;
-    society_.mana -= society::kRainCost;
-    society_.rains.push_back(rain);
-    const double plain_mm = rain_total_mm(rain.center, species_.plain, params_.radius_km);
-    society_.add({time_years_, ChronicleKind::Rain, "Rain",
-                  "Rain gathers over " + place_text(rain.center) + " for a year" +
-                      (plain_mm >= 1.0 ? ": the plain will get " + thousands(plain_mm) + " mm more."
-                                       : ", away from the plain.")});
-    bump_eon_serial();
+void Simulation::cast_weather(WeatherTool tool, const Vec3 &where) {
+    if (!locked()) return;
+    double east = 0.0, north = 0.0;
+    wind_at(where, east, north);
+    if (societas::cast_weather(society_, society_world_, species_, tool, normalize(where), time_years_, east, north))
+        bump_eon_serial();
 }
 
-// Each year the people gather what the dry plain grows. The rains the
-// player paid for fall over their year; wet ground fades after.
+// The society lives season by season (sim/society.h); it may ask time to
+// stop or slow for what happened.
 void Simulation::update_society() {
-    // Harvests first: a long tick (10 years a second) may pass both a
-    // harvest and the end of a rain that falls in its year.
-    int guard = 0;
-    while (time_years_ >= society_.next_harvest_years && guard++ < 64) {
-        const double end = society_.next_harvest_years;
-        Harvest h = evaluate_harvest(species_, society_.rains, config_.seed, society_.year_index, end - 1.0, end,
-                                     params_.radius_km);
-        ++society_.year_index;
-        society_.next_harvest_years = end + 1.0;
-        society_.harvests.push_back(h);
-        if (society_.harvests.size() > society::kMaxHarvests) society_.harvests.erase(society_.harvests.begin());
-        if (!h.bountiful()) continue;
-        ++society_.bountiful;
-        const std::string who = species_.name.empty() ? std::string("the people") : "the " + species_.name;
-        const std::string rain_words = thousands(h.natural_mm + h.player_mm) + " mm of rain" +
-                                       (h.player_mm >= 1.0 ? " (" + thousands(h.player_mm) + " mm of it yours)" : "");
-        if (society_.first_harvest_years < 0.0) {
-            society_.first_harvest_years = end;
-            society_.mana += society::kFirstHarvestMana;
-            society_.add({end, ChronicleKind::Harvest, "The first harvest",
-                          "The plain got " + rain_words + ", and the wild grain stood thick. For the first time " +
-                              who + " gathered more than they could eat, and stored it."});
-            society_.add({end, ChronicleKind::Mana, "Mana +" + thousands(society::kFirstHarvestMana),
-                          "The first harvest is the first thing " + who +
-                              " will remember and retell: history has begun, and history is what gives you mana."});
-        } else {
-            society_.add({end, ChronicleKind::Harvest, "A good harvest", "The plain got " + rain_words + "."});
-        }
-    }
-    // A rain goes once its wet ground has dried and every harvest year it
-    // fell in has been gathered.
-    const size_t rains = society_.rains.size();
-    society_.rains.erase(std::remove_if(society_.rains.begin(), society_.rains.end(),
-                                        [&](const RainEvent &r) {
-                                            return time_years_ > r.end_years + society::kWetLingerYears + 0.01 &&
-                                                   society_.next_harvest_years - 1.0 >= r.end_years;
-                                        }),
-                         society_.rains.end());
-    if (society_.rains.size() != rains) bump_eon_serial();
+    const size_t events = society_.events.size();
+    const double known = society_.known_km;
+    const int64_t season = society_.season;
+    const ClockRequest req = advance_society(society_, society_world_, species_, time_years_);
+    if (req.pause) paused_ = true;
+    if ((req.pause || req.slow) && speed_index_ > society::kDefaultSpeed) speed_index_ = society::kDefaultSpeed;
+    // The rains' clouds and the known land are drawn from the history's serial.
+    if (society_.events.size() != events || society_.known_km != known) bump_eon_serial();
+    (void)season;
 }
 
 }  // namespace societas
