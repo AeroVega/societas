@@ -284,6 +284,7 @@ struct Society {
     bool run_to_event = false;
     Interrupt interrupt;
     double plain_water = 0.0;       // the dry plain's water this growing year (sum of the seasons' ratios)
+    int32_t plain_seasons = 0;      // and how many seasons it counts (fewer in the calendar's first year)
     double sea_level_m = 0.0;       // the sea at the commit: the rivers run to it
     std::vector<Diversion> diversions;  // changed river courses (sprint 7's river tool)
 
@@ -335,6 +336,10 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
 // Advances the society to `now_years`, season by season. Returns what the
 // clock should do (pause, slow) for the events that happened.
 ClockRequest advance_society(Society &s, SocietyWorld &world, Species &species, double now_years);
+
+// Works out every group's outlook again, as of now (after the weather was
+// changed from outside the season's step: tests and tools).
+void refresh_outlooks(Society &s, SocietyWorld &world, const Species &species, double now_years);
 
 // The player's weather: refused (false) without the mana. The core adds its
 // echo downwind (`wind_east`, `wind_north`: the prevailing wind there, m/s).

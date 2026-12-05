@@ -32,9 +32,12 @@ double field_ratio(double normal_mm, double rain_ratio) {
     return std::clamp(std::pow(std::min(1.0, now_mm / need), 1.3) / normal, 0.0, 1.4);
 }
 
-double waterlog_ratio(double rain_ratio) {
-    // Far more rain than the land is used to waterlogs the fields.
-    return rain_ratio > 1.6 ? std::max(0.6, 1.0 - 0.3 * (rain_ratio - 1.6)) : 1.0;
+double waterlog_ratio(double normal_mm, double rain_ratio) {
+    // Far more rain than the land is used to, and far more than the grain
+    // wants, waterlogs the fields.
+    const double now_mm = std::max(0.0, rain_ratio) * std::max(normal_mm, 1.0);
+    const double excess = std::min(rain_ratio - 1.5, (now_mm - 2.5 * people::kGrainNeedMm) / people::kGrainNeedMm);
+    return excess > 0.0 ? std::max(0.6, 1.0 - 0.3 * excess) : 1.0;
 }
 
 double floodplain_ratio(double q) {
@@ -70,7 +73,7 @@ SeasonFood season_food(const LandYield &y, Way way, const SeasonWeather &w, bool
     const double k = y.farm();
     const double crop_warm = warmth_ratio(y.temp_c, warm);
     const double water = field_ratio(y.rain_mm, rain);
-    const double logged = waterlog_ratio(rain);
+    const double logged = waterlog_ratio(y.rain_mm, rain);
     const double fields = water * logged;
     const double plain = floodplain_ratio(river);
     const double gather = people::kGatherAlongside * y.forage;

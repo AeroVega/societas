@@ -97,8 +97,9 @@ double crop_warmth(double annual_c);
 // need, the crop follows the rain; where it is ample, a dry spell costs
 // little. Very wet seasons waterlog the fields a little.
 double field_ratio(double normal_mm, double rain_ratio);
-// Far more rain than usual waterlogs the fields (1 below 1.6 times normal).
-double waterlog_ratio(double rain_ratio);
+// Far more rain than usual, and than the grain wants, waterlogs the fields
+// (1 unless the rain is over 1.5 times normal and over 1,250 mm a year).
+double waterlog_ratio(double normal_mm, double rain_ratio);
 // The share of a normal crop on a floodplain from the river's flow relative
 // to normal: too low and the fields go dry, too high and they drown.
 double floodplain_ratio(double flow_ratio);
