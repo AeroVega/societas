@@ -5,10 +5,12 @@
 # volcanic age at 100,000 years per second, a new one every 3 s at 1 million
 # years per second (one erupting while the last fades), and comets. Reports
 # average and 1%-low frame rates plus the simulation's per-layer tick times.
-# Then (sprint 6) it commits the world, lets the people live two centuries,
-# and runs Part 2's speeds in the homeland view with the people, the rivers
-# and the close-up terrain on screen, one at the top speed from orbit, and
-# one with the rain tool armed (its preview runs with every snapshot).
+# Then (sprint 6) it commits the world, lets the people live (sprint 7: five
+# centuries and more, until several peoples have parted and met), and runs
+# Part 2's speeds in the homeland view with the peoples, their routes and
+# voices, the rivers and the close-up terrain on screen, one at the top
+# speed from orbit, one with the rain tool armed (its preview runs with
+# every snapshot) and one with the river tool armed (its plan too).
 # Run through tools/benchmark.ps1.
 extends RefCounted
 
@@ -39,6 +41,7 @@ const PART2_SEGMENTS := [
 	["Part 2, 30 years/s, homeland", 4, "homeland"],
 	["Part 2, 30 years/s, planet view", 4, "orbit"],
 	["Part 2, 1 year/s, rain armed", 1, "tool"],
+	["Part 2, 1 year/s, river tool armed", 1, "river"],
 ]
 
 var main: Node
@@ -113,14 +116,15 @@ func _enter_part2(tree: SceneTree) -> void:
 	main.set_speed(4)
 	main.set_paused(false)
 	var emerged: float = main.state["species"]["emerged_years"]
-	while main.state.get("time_years", 0.0) - emerged < 200.0:
+	while main.state.get("time_years", 0.0) - emerged < 200.0 or (main.state["society"]["peoples"].size() < 3 and main.state.get("time_years", 0.0) - emerged < 900.0):
 		await tree.process_frame
 		if main.state.get("paused", false):
 			main.set_paused(false)
 	if not main.region_view.active:
 		main.region_view.enter(false)
-	print("part 2 benchmark world: %d people in %d groups, known land %d km" % [
-		int(main.state["society"]["population"]), main.state["society"]["groups"].size(), int(main.state["society"]["known_km"])])
+	print("part 2 benchmark world: %d people in %d groups, %d peoples, %d contacts, known land %d km" % [
+		int(main.state["society"]["population"]), main.state["society"]["groups"].size(), main.state["society"]["peoples"].size(),
+		main.state["society"]["contacts"].size(), int(main.state["society"]["known_km"])])
 
 
 func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dictionary:
@@ -142,13 +146,13 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	var undos := 0
 	var last_event := -100.0
 	var events := 0
-	var part2 := sculpt in ["homeland", "orbit", "tool"]
+	var part2 := sculpt in ["homeland", "orbit", "tool", "river"]
 	if part2:
 		if sculpt == "orbit" and main.region_view.active:
 			main.toggle_region_view()
 		elif sculpt != "orbit" and not main.region_view.active:
 			main.region_view.enter(false)
-		main.set_tool(0 if sculpt == "tool" else -1)
+		main.set_tool(0 if sculpt == "tool" else (main.RIVER_TOOL if sculpt == "river" else -1))
 	var home: Vector3 = main.state.get("species", {}).get("direction", Vector3.UP)
 	while true:
 		await tree.process_frame
@@ -161,12 +165,12 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 		prev = now
 		if main.state.get("paused", false) and part2:
 			main.set_paused(false)
-		if sculpt in ["homeland", "tool"]:
+		if sculpt in ["homeland", "tool", "river"]:
 			# Around the homeland, low over the land, coming closer and going higher.
 			main.region_view.heading = t * TAU / 20.0
 			main.region_view.tilt = deg_to_rad(32.0 + 12.0 * sin(t * 0.5))
 			main.region_view._target_dist = 0.07 + 0.035 * sin(t * 0.4)
-			if sculpt == "tool":
+			if sculpt in ["tool", "river"]:
 				main.set_tool_target(home.rotated(Vector3.UP, 0.04 * sin(t * 0.9)).rotated(Vector3.RIGHT, 0.04 * cos(t * 0.7)))
 			continue_overlays(t)
 		elif sculpt == "orbit":

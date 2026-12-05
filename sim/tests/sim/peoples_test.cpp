@@ -701,3 +701,51 @@ TEST_CASE("a story changes where a people settles: a blessed place draws them, a
         CHECK(told);
     }
 }
+
+TEST_CASE("on a real world, a moved river takes its new channel, though the land beside a river drains back into it") {
+    Simulation sim;
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.use_presets = true;
+    cfg.grid_level = 7;
+    cfg.climate_level = 5;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::of(CommandType::Commit));
+    REQUIRE(sim.locked());
+    const SocietyWorld &w = sim.society_world();
+    const Drainage &d = w.drainage();
+    // A plan whose channel starts on a cell that drains straight back into the river.
+    RiverPlan plan;
+    for (const int32_t c : d.order) {
+        if (d.flow_km3[c] < rivers::kMinFlowKm3 || d.lake[c]) continue;
+        for (int e = w.grid().neighbor_begin(c); e < w.grid().neighbor_end(c) && !plan.valid; ++e) {
+            const int k = w.grid().neighbor(e);
+            if (!d.land[k] || d.receiver[k] != c) continue;
+            for (int e2 = w.grid().neighbor_begin(k); e2 < w.grid().neighbor_end(k); ++e2) {
+                const int t = w.grid().neighbor(e2);
+                if (!d.land[t] || d.flow_km3[t] >= drainage::kRiverKm3) continue;
+                const RiverPlan p = sim.plan_river(w.grid().center(t));
+                if (p.valid && p.from == c && !p.channel.empty() && d.receiver[p.channel.front()] == c) {
+                    plan = p;
+                    break;
+                }
+            }
+        }
+        if (plan.valid) break;
+    }
+    REQUIRE(plan.valid);
+    const double flow = plan.flow_km3;
+    // The drainage with the plan's channel in place (the move itself needs mana this young world lacks).
+    const int n = w.grid().cell_count();
+    std::vector<float> temp(n), rain(n);
+    for (int c = 0; c < n; ++c) {
+        temp[c] = static_cast<float>(w.normal_temp(c));
+        rain[c] = static_cast<float>(w.normal_rain(c));
+    }
+    const Drainage after = build_drainage(w.grid(), w.elevation(), w.sea(), temp, rain, w.radius_km(), plan.diversions);
+    CHECK(after.diversions.size() == plan.diversions.size());
+    CHECK(after.receiver[plan.from] == plan.channel.front());
+    CHECK(after.flow_km3[plan.target] >= 0.9 * flow);
+    CHECK(after.flow_km3[plan.old_course.front()] < d.flow_km3[plan.old_course.front()] - 0.5 * flow);
+}

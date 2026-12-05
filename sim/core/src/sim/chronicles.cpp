@@ -129,14 +129,17 @@ std::string say(VoiceTopic t, VoiceRole r, uint64_t key, const Group &g, const s
                             key);
             return pick({"Not a drop since the sowing. The grain stands yellow at knee height.",
                          "The rain went somewhere else this year. We are digging into the stores early.",
-                         "Every morning the sky is clear, and every evening the fields are paler."},
+                         "Every morning the sky is clear, and every evening the fields are paler.",
+                         "The furrows are cracked wide enough to lose a hand in.",
+                         "The clouds come over the hills and go on past. Not one has stopped for us since spring."},
                         key);
         case VoiceTopic::LowRiver:
             if (r == VoiceRole::Fisher || r == VoiceRole::Hunter)
                 return "The river is so low the fish crowd into the pools, and die there.";
             return pick({"The river is " + share_of_usual(g.season_river) + ". The fields at the water's edge should be drowned by now, and they are cracking.",
                          "The flood did not come this year. Without it the low fields are dust, though it has rained here.",
-                         "The river is " + share_of_usual(g.season_river) + ", and our fields live on its flood, not on the rain."},
+                         "The river is " + share_of_usual(g.season_river) + ", and our fields live on its flood, not on the rain.",
+                         "A child can wade the river where boats crossed last year. The flood fields are bare."},
                         key);
         case VoiceTopic::Flood:
             if (r == VoiceRole::Mother || hungry)
@@ -298,6 +301,12 @@ void seasonal_voices(Ctx &x) {
         c.v = base(x, g, t, r, key);
         c.neighbours = neighbour_of(x, g.people);
         c.v.text = say(t, r, key >> 8, g, c.neighbours);
+        // A place doesn't say the same words twice in a row.
+        for (auto it = s.voices.rbegin(); it != s.voices.rend(); ++it)
+            if (it->group == g.id && it->topic == t) {
+                for (uint64_t k = 1; k < 6 && it->text == c.v.text; ++k) c.v.text = say(t, r, (key >> 8) + k, g, c.neighbours);
+                break;
+            }
         c.v.truth = p->cause;
         c.v.problem = p->id;
         c.can_mislead = true;

@@ -458,7 +458,8 @@ func _update_between(state: Dictionary) -> void:
 			continue
 		var a: String = names.get(int(c["a"]), "?")
 		var b: String = names.get(int(c["b"]), "?")
-		var line := "%s and %s %s, %d days apart" % [EonFilm._sentence(a), b, CONTACT_WORDS[clampi(int(c["state"]), 0, 2)], int(round(float(c["cost"])))]
+		var days := maxi(1, int(round(float(c["cost"]))))
+		var line := "%s and %s %s, %d %s apart" % [EonFilm._sentence(a), b, CONTACT_WORDS[clampi(int(c["state"]), 0, 2)], days, "day" if days == 1 else "days"]
 		var goods: Array = []
 		if c.get("salt_ab", false):
 			goods.append("salt to " + b)

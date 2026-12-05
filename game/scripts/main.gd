@@ -686,7 +686,7 @@ func rain_preview_text() -> String:
 # What moving the river would do (sprint 7), from the core's plan.
 func river_preview_text() -> String:
 	var r: Dictionary = SimCore.society_rules()["river"]
-	var head := "Move a river: %d mana. Point at land beside a river (at most %d cells, about %d km, from its bed): it breaks out there, runs through that land, then down the slope. It can cut a rise of %d m, not a range. Blue: its new course; sand: the bed that dries." % [
+	var head := "Move a river: %d mana. Point at land beside a river (at most %d cells, about %d km, from its bed): it breaks out there, runs through that land, then down the slope. It can cut a rise of %d m, not a range. Bright blue on the land: its new course; orange dashes: the bed that dries." % [
 		int(r["cost"]), int(r["reach_cells"]), int(r["reach_cells"]) * 28, int(r["max_climb_m"])]
 	var rp: Dictionary = state.get("river_preview", {})
 	if rain_hover == Vector3.ZERO or not rp.get("armed", false):

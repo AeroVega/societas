@@ -48,15 +48,15 @@ var _marks_mm: MultiMeshInstance3D
 var _traffic: MultiMeshInstance3D
 var _routes: MeshInstance3D
 var _preview_lines: MeshInstance3D
-var _names: Node3D
-var _voices: Node3D
+var _overlay: Control              # names and voices, laid out on the screen over their places
+var _names: Array = []             # [{label: Label, anchor: Vector3, weight: float}]
 var _route_key := ""
 var _route_lines: Array = []      # [{points: PackedVector3Array, state: int}]
 var _marks_key := ""
 var _names_key := ""
 var _preview_key := ""
 var _voice_seen := -1             # the newest voice already shown
-var _voice_labels: Array = []     # [{label: Label3D, until: msec}]
+var _voice_labels: Array = []     # [{label: Control, anchor: Vector3, until: msec}]
 
 
 func setup(main_node: Node) -> void:
@@ -114,12 +114,14 @@ func setup(main_node: Node) -> void:
 	add_child(_traffic)
 	_routes = _line_instance("Routes")
 	_preview_lines = _line_instance("RiverPreview")
-	_names = Node3D.new()
-	_names.name = "PeopleNames"
-	add_child(_names)
-	_voices = Node3D.new()
-	_voices.name = "Voices"
-	add_child(_voices)
+	var layer := CanvasLayer.new()
+	layer.name = "Labels"
+	layer.layer = 0  # over the land, under the interface
+	add_child(layer)
+	_overlay = Control.new()
+	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_overlay)
 
 
 func clear() -> void:
@@ -139,8 +141,7 @@ func clear() -> void:
 	_names_key = ""
 	_preview_key = ""
 	_route_lines.clear()
-	for c in _names.get_children():
-		c.queue_free()
+	_clear_names()
 	for v in _voice_labels:
 		(v["label"] as Node).queue_free()
 	_voice_labels.clear()
@@ -162,8 +163,10 @@ func _exaggeration() -> float:
 func sync(state: Dictionary) -> void:
 	if not state.get("locked", false) or (main.film and main.film.playing):
 		visible = false
+		_overlay.visible = false
 		return
 	visible = true
+	_overlay.visible = true
 	_sync_settlements(state)
 	_sync_rivers()
 	_sync_peoples(state)
@@ -179,6 +182,8 @@ func _process(_delta: float) -> void:
 	_sync_marks()
 	_move_traffic()
 	_fade_voices()
+	_place_labels()
+	_sync_river_preview(main.state)  # follows the armed tool, snapshot or not (cached by its key)
 
 
 # --- Settlements ----------------------------------------------------------------------
@@ -489,7 +494,7 @@ func _disc_at(point: Vector3, km: float, lift: float) -> Transform3D:
 	var up := point.normalized()
 	var r := km / _planet_km()
 	var basis := Basis.looking_at(up.cross(Vector3.RIGHT if absf(up.y) > 0.9 else Vector3.UP).normalized(), up)
-	basis = Basis(basis.x * r, up, basis.z * r)
+	basis = Basis(basis.x * r, up * r, basis.z * r)  # a thin disc: its height scales with it
 	return Transform3D(basis, point + up * lift)
 
 
@@ -517,12 +522,11 @@ func _sync_peoples(state: Dictionary) -> void:
 		for i in groups.size():
 			var g: Dictionary = groups[i]
 			var p: Vector3 = points[i] if i < points.size() else (g["direction"] as Vector3)
-			mm.set_instance_transform(i, _disc_at(p, 22.0 if close else 34.0, lift))
+			mm.set_instance_transform(i, _disc_at(p, 13.0 if close else 26.0, lift))
 			var c := people_colour(int(g.get("people", 0)))
-			mm.set_instance_color(i, Color(c.r, c.g, c.b, 0.55))
-	# Names over each people's biggest place.
-	for c in _names.get_children():
-		c.queue_free()
+			mm.set_instance_color(i, Color(c.r, c.g, c.b, 0.45))
+	# Names over each people's biggest place (laid out on the screen each frame).
+	_clear_names()
 	if not several:
 		return
 	var hearts := PackedVector3Array()
@@ -533,19 +537,22 @@ func _sync_peoples(state: Dictionary) -> void:
 		var p: Dictionary = peoples[i]
 		if int(p.get("groups", 0)) <= 0:
 			continue
-		var label := Label3D.new()
+		var label := Label.new()
 		label.text = String(p["name"]).trim_prefix("the ")
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.fixed_size = true
-		label.pixel_size = 0.0011
-		label.font_size = 30
-		label.outline_size = 10
-		label.no_depth_test = true
-		label.modulate = people_colour(int(p["id"])).lightened(0.25)
-		label.outline_modulate = Color(0.05, 0.05, 0.07, 0.85)
-		var at: Vector3 = placed[i] if i < placed.size() else (hearts[i] as Vector3)
-		label.position = at + at.normalized() * (60.0 if close else 160.0) / _planet_km()
-		_names.add_child(label)
+		label.add_theme_font_size_override("font_size", 26 if close else 20)
+		label.add_theme_color_override("font_color", people_colour(int(p["id"])).lightened(0.3))
+		label.add_theme_color_override("font_outline_color", Color(0.04, 0.04, 0.06, 0.9))
+		label.add_theme_constant_override("outline_size", 8)
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_overlay.add_child(label)
+		_names.append({"label": label, "anchor": placed[i] if i < placed.size() else (hearts[i] as Vector3), "weight": float(p["population"])})
+	_names.sort_custom(func(a, b): return a["weight"] > b["weight"])
+
+
+func _clear_names() -> void:
+	for n in _names:
+		(n["label"] as Node).queue_free()
+	_names.clear()
 
 
 # Routes between peoples that have met, and the traffic along trading ones.
@@ -703,23 +710,34 @@ func _show_voice(v: Dictionary, known: Array) -> void:
 	while _voice_labels.size() >= VOICES_SHOWN:
 		(_voice_labels[0]["label"] as Node).queue_free()
 		_voice_labels.remove_at(0)
-	var label := Label3D.new()
-	label.text = "\u201c%s\u201d\n\u2014 %s, %s of %s" % [v["text"], v["speaker"], v["role"], v["people_name"]]
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.fixed_size = true
-	label.pixel_size = 0.0008
-	label.font_size = 26
-	label.width = 900.0
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.outline_size = 8
-	label.no_depth_test = true
-	label.modulate = Color(1.0, 0.96, 0.86)
-	label.outline_modulate = Color(0.04, 0.04, 0.06, 0.9)
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.06, 0.06, 0.08, 0.72)
+	box.set_corner_radius_all(6)
+	box.set_content_margin_all(8)
+	box.border_color = people_colour(int(v["people"]))
+	box.border_width_left = 3
+	panel.add_theme_stylebox_override("panel", box)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	panel.add_child(col)
+	var quote := Label.new()
+	quote.text = "\u201c%s\u201d" % v["text"]
+	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	quote.custom_minimum_size = Vector2(360, 0)
+	quote.add_theme_font_size_override("font_size", 17)
+	quote.add_theme_color_override("font_color", Color(1.0, 0.95, 0.86))
+	col.add_child(quote)
+	var by := Label.new()
+	by.text = "\u2014 %s, %s of %s" % [v["speaker"], v["role"], v["people_name"]]
+	by.add_theme_font_size_override("font_size", 14)
+	by.add_theme_color_override("font_color", people_colour(int(v["people"])).lightened(0.35))
+	col.add_child(by)
+	_overlay.add_child(panel)
 	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([v["direction"]]), _exaggeration(), true)
 	var at: Vector3 = placed[0] if placed.size() > 0 else (v["direction"] as Vector3)
-	label.position = at + at.normalized() * 30.0 / _planet_km()
-	_voices.add_child(label)
-	_voice_labels.append({"label": label, "until": Time.get_ticks_msec() + int(VOICE_SECONDS * 1000.0)})
+	_voice_labels.append({"label": panel, "anchor": at, "until": Time.get_ticks_msec() + int(VOICE_SECONDS * 1000.0)})
 
 
 func _fade_voices() -> void:
@@ -727,13 +745,74 @@ func _fade_voices() -> void:
 	for i in range(_voice_labels.size() - 1, -1, -1):
 		var v: Dictionary = _voice_labels[i]
 		var left := int(v["until"]) - now
-		var label: Label3D = v["label"]
+		var panel: Control = v["label"]
 		if left <= 0:
-			label.queue_free()
+			panel.queue_free()
 			_voice_labels.remove_at(i)
 		elif left < 1500:
-			label.modulate.a = left / 1500.0
-			label.outline_modulate.a = 0.9 * left / 1500.0
+			panel.modulate.a = left / 1500.0
+
+
+# Lays the names and voices out on the screen over their places: hidden on
+# the far side of the globe, and never on top of one another (the bigger
+# people's name, and the newer voice, win).
+func _place_labels() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var taken: Array[Rect2] = []
+	var screen := get_viewport().get_visible_rect()
+	# Names first: a people's name matters more than any one voice.
+	for n in _names:
+		var label: Label = n["label"]
+		var p := _screen_point(cam, n["anchor"])
+		if p.x < -1e8:
+			label.visible = false
+			continue
+		var size := label.get_combined_minimum_size()
+		var rect := Rect2(p - size * 0.5, size)
+		var clash := false
+		for r in taken:
+			clash = clash or rect.intersects(r.grow(4.0))
+		label.visible = not clash
+		if clash:
+			continue
+		label.position = rect.position
+		taken.append(rect)
+	# Voices only close up; they keep clear of the names, each other and the panels at the sides.
+	if not main.region_view.active:
+		for v in _voice_labels:
+			(v["label"] as Node).queue_free()
+		_voice_labels.clear()
+		return
+	for i in range(_voice_labels.size() - 1, -1, -1):
+		var v: Dictionary = _voice_labels[i]
+		var panel: Control = v["label"]
+		var p := _screen_point(cam, v["anchor"])
+		if p.x < -1e8:
+			panel.visible = false
+			continue
+		panel.visible = true
+		var size := panel.get_combined_minimum_size()
+		var rect := Rect2(p - Vector2(size.x * 0.5, size.y + 14.0), size)
+		rect.position.x = clampf(rect.position.x, screen.size.x * 0.2, screen.size.x * 0.86 - size.x)
+		for pass_i in 4:
+			for r in taken:
+				if rect.intersects(r.grow(4.0)):
+					rect.position.y = r.position.y - size.y - 8.0
+		rect.position.y = maxf(rect.position.y, 90.0)
+		panel.position = rect.position
+		taken.append(rect)
+
+
+# A point on the planet on the screen, or far off when it is behind the globe or the camera.
+func _screen_point(cam: Camera3D, at: Vector3) -> Vector2:
+	if cam.is_position_behind(at):
+		return Vector2(-1e9, -1e9)
+	var to_cam := cam.global_position - at
+	if at.normalized().dot(to_cam.normalized()) < -0.05:
+		return Vector2(-1e9, -1e9)
+	return cam.unproject_position(at)
 
 
 # The river tool's preview: where the river would run, and the bed that would dry.
@@ -754,14 +833,14 @@ func _sync_river_preview(state: Dictionary) -> void:
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
 	var lift := 140.0 * _exaggeration() / (_planet_km() * 1000.0)
-	for pair in [[old_course, Color(0.86, 0.70, 0.42, 0.85), true], [new_course, Color(0.35, 0.75, 1.0, 0.95), false]]:
+	for pair in [[old_course, Color(1.0, 0.62, 0.25, 0.95), true], [new_course, Color(0.45, 1.0, 1.0, 1.0), false]]:
 		var pts: PackedVector3Array = pair[0]
 		if pts.size() < 2:
 			continue
 		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], _chaikin(pts), _exaggeration(), close)
 		for k in placed.size():
 			placed[k] = placed[k] + placed[k].normalized() * lift
-		_ribbon(placed, 3.0 if close else 7.0, pair[1], verts, cols, pair[2])
+		_ribbon(placed, 5.0 if close else 9.0, pair[1], verts, cols, pair[2])
 	if verts.is_empty():
 		_preview_lines.mesh = null
 		return

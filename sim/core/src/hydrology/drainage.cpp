@@ -116,23 +116,42 @@ Drainage build_drainage(const HexGrid &g, const std::vector<float> &elev, double
     for (int c = 0; c < n; ++c)
         if (!done[c]) d.filled_m[c] = elev[c];
 
-    // Changed courses, each checked: to a neighbour, and never in a circle.
+    // Changed courses: each to a neighbour, and never in a circle. A new
+    // channel is a chain of diversions whose cells would each drain back
+    // into the river on their own, so the circle check is made with the
+    // whole set in place: apply them all, then undo, newest first, any
+    // that close a loop, until none does.
+    std::vector<int32_t> natural(d.receiver);
+    std::vector<Diversion> applied;
     for (const Diversion &v : diversions) {
         if (v.cell < 0 || v.cell >= n || v.to < 0 || v.to >= n || !land(v.cell) || !is_neighbour(g, v.cell, v.to))
             continue;
-        bool circle = false;
-        int at = v.to;
+        d.receiver[v.cell] = v.to;
+        applied.push_back(v);
+    }
+    auto in_circle = [&](int start) {
+        int at = d.receiver[start];
         for (int steps = 0; at >= 0 && steps < n; ++steps) {
-            if (at == v.cell) {
-                circle = true;
-                break;
-            }
+            if (at == start) return true;
             at = land(at) ? d.receiver[at] : -1;
         }
-        if (circle) continue;
-        d.receiver[v.cell] = v.to;
-        d.diversions.push_back(v);
+        return false;
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (size_t i = applied.size(); i-- > 0;) {
+            if (!in_circle(applied[i].cell)) continue;
+            // Undo this one (a later diversion of the same cell takes its place, if any).
+            const int32_t cell = applied[i].cell;
+            applied.erase(applied.begin() + static_cast<long>(i));
+            d.receiver[cell] = natural[cell];
+            for (const Diversion &w : applied)
+                if (w.cell == cell) d.receiver[cell] = w.to;
+            changed = true;
+            break;
+        }
     }
+    d.diversions = applied;
 
     // Donors (compressed rows) and an order with every cell before its receiver.
     std::vector<int32_t> count(n + 1, 0);

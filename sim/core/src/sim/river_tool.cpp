@@ -200,7 +200,8 @@ RiverPlan plan_river(const Society &s, SocietyWorld &world, const Vec3 &where) {
         }
     std::string sum = "The river (" + thousands(std::round(p.flow_km3)) + " km3 a year) would leave its bed at " +
                       world.place_of(r) + " and run through " + world.place_of(t) + ", then " +
-                      (rejoin >= 0 ? "rejoin its old bed " + thousands(static_cast<double>(p.old_course.size())) + " cells on"
+                      (rejoin >= 0 ? (p.old_course.size() <= 1 ? std::string("rejoin its old bed a cell on")
+                                                                : "rejoin its old bed " + thousands(static_cast<double>(p.old_course.size())) + " cells on")
                                    : "find its own way to the sea") +
                       ". ";
     sum += "Its new plain could feed about " + people_words(p.watered) + "; its old bed fed " + people_words(p.dried) + ".";
