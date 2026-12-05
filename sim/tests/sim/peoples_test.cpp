@@ -749,3 +749,110 @@ TEST_CASE("on a real world, a moved river takes its new channel, though the land
     CHECK(after.flow_km3[plan.target] >= 0.9 * flow);
     CHECK(after.flow_km3[plan.old_course.front()] < d.flow_km3[plan.old_course.front()] - 0.5 * flow);
 }
+
+// A diagnostic (run with --no-skip): the sprint's test, scripted. The
+// default world from the start of Part 2, 1,500 years (about 25 minutes at
+// a year a second, more with stops), at the default attention. Once a
+// player who answers every warning with the advised weather, answers raid
+// warnings with rain on the hungry, and moves one river beside a people
+// once mana allows; once a player who only watches. Prints what each saw.
+namespace {
+void hour_of_play(bool answer) {
+    Simulation sim;
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.use_presets = true;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::of(CommandType::Commit));
+    sim.apply(Command::rain(sim.species().plain));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    const double t0 = sim.time_years();
+    int pauses = 0, answered = 0, raid_warnings = 0, raid_answers = 0;
+    int32_t moved_record = -1;
+    double moved_years = -1.0;
+    std::set<int32_t> seen;
+    const char *tag = answer ? "answering" : "watching";
+    while (sim.time_years() - t0 < 1500.0) {
+        sim.step();
+        const Society &s = sim.society();
+        for (const RecordEntry &e : s.record)
+            if (seen.insert(e.id).second &&
+                (e.kind == RecordKind::People || e.kind == RecordKind::Contact || e.kind == RecordKind::Raid ||
+                 e.kind == RecordKind::Myth || e.kind == RecordKind::River ||
+                 (e.kind == RecordKind::Trade && e.title.find("food") != std::string::npos) ||
+                 (e.kind == RecordKind::Problem && e.cause_record >= 0) ||
+                 (e.kind == RecordKind::Settled && e.title.find("story") != std::string::npos)))
+                std::printf("%s y%6.1f (%4.1f min) %s | %s\n", tag, e.years - t0, (e.years - t0) / 60.0, e.title.c_str(),
+                            e.kind == RecordKind::Problem || e.kind == RecordKind::People ? e.cause.c_str() : "");
+        // Once mana allows and peoples have parted: move a river beside a people.
+        if (answer && moved_record < 0 && s.mana >= 100.0 && s.peoples.size() >= 2 && s.season_of_year() == 0) {
+            for (const Group &g : s.groups) {
+                if (moved_record >= 0) break;
+                if (g.way != Way::Farming) continue;
+                for (const int t : sim.society_world().rings(g.cell, 2)) {
+                    const RiverPlan p = sim.plan_river(sim.grid().center(t));
+                    if (!p.valid || p.effects.empty()) continue;
+                    sim.apply(Command::move_river(sim.grid().center(t)));
+                    if (!sim.society().river_moves.empty()) {
+                        moved_record = sim.society().river_moves.back().record;
+                        moved_years = sim.time_years() - t0;
+                        std::printf("%s moved a river at y%.0f: %s\n", tag, moved_years, p.summary.c_str());
+                    }
+                    break;
+                }
+            }
+        }
+        if (!sim.paused()) continue;
+        ++pauses;
+        const Interrupt &it = s.interrupt;
+        if (answer) {
+            if (it.kind == kInterruptRaidWarning && s.mana >= tool_rules(WeatherTool::Rain).cost) {
+                ++raid_warnings;
+                ++raid_answers;
+                sim.apply(Command::rain(it.place));
+            } else if (it.kind == kInterruptRaidWarning) {
+                ++raid_warnings;
+            } else {
+                for (const Problem &p : s.problems)
+                    if (p.id == it.problem && (p.stage == ProblemStage::Warning || p.stage == ProblemStage::Crisis)) {
+                        const WeatherTool tool = p.kind == ProblemKind::Flood || p.kind == ProblemKind::Cold ? WeatherTool::ClearSkies
+                                                                                                         : WeatherTool::Rain;
+                        if (s.mana >= tool_rules(tool).cost) {
+                            sim.apply(tool == WeatherTool::Rain ? Command::rain(p.target) : Command::clear_skies(p.target));
+                            ++answered;
+                        }
+                        break;
+                    }
+            }
+        } else if (it.kind == kInterruptRaidWarning) {
+            ++raid_warnings;
+        }
+        sim.apply(Command::set_speed(society::kLastSpeedIndex));
+        sim.apply(Command::set_paused(false));
+    }
+    const Society &s = sim.society();
+    int raids = 0, threats_closed = 0, food_trades = 0, salt = 0, misleading = 0;
+    for (const Contact &c : s.contacts) {
+        raids += c.raids;
+        food_trades += c.food_total >= 1.0 ? 1 : 0;
+        salt += (c.salt_ab || c.salt_ba) ? 1 : 0;
+    }
+    for (const RecordEntry &e : s.record)
+        threats_closed += e.kind == RecordKind::Raid && e.next == "No raid this time." ? 1 : 0;
+    for (const Voice &v : s.voices) misleading += v.misleading;
+    int traced = 0;
+    for (const RecordEntry &e : s.record) traced += e.kind == RecordKind::Problem && e.cause_record == moved_record && moved_record >= 0;
+    std::printf("%s: %d stops, %d problems answered, %d raid warnings (%d answered with rain), %d raids, %d threats that passed; "
+                "%zu peoples, %zu contacts (%d with food carried, %d with salt), %zu stories, voices kept %zu (%d wrong of the kept), "
+                "river moved at y%.0f with %d later troubles traced to it; %.0f people, mana %.0f\n",
+                tag, pauses, answered, raid_warnings, raid_answers, raids, threats_closed, s.peoples.size(), s.contacts.size(),
+                food_trades, salt, s.myths.size(), s.voices.size(), misleading, moved_years, traced, s.population(), s.mana);
+}
+}  // namespace
+
+TEST_CASE("an hour of play with peoples, answering and watching (diagnostic)" * doctest::skip()) {
+    hour_of_play(true);
+    hour_of_play(false);
+}

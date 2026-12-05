@@ -12,7 +12,7 @@ This page is the current status and handoff for sprint work. Sprint reports reco
 | [4. A planet you can see working](04-visible-planet.md) | **Done; merged in PR #9** | Volcanic ages, comets and hot seas visibly affect the planet; adds the currents view, cloud distribution, visibility controls and brush mode. | Play the merged build and review its open decisions. The report says the sprint was checked by tests and screenshots, not by a person at the keyboard. See [PR #9](https://github.com/AeroVega/societas/pull/9). |
 | [5. From worldbuilding to intelligent life](05-worldbuilding-to-intelligent-life.md) | **Done; merged in PR #13** | The world commit with its lock list, the eon film, the named species and its homeland close up, and mana-funded rain that can bring the first harvest. | See the [plan](05-worldbuilding-to-intelligent-life-plan.md) and [report](05-worldbuilding-to-intelligent-life/REPORT.md). Checked by tests and screenshots; nobody has played it, and no independent players have tried it. |
 | [6. The first society loop](06-first-society-loop.md) | **Done; merged in PR #15** | One people living off the land and its rivers, weather that varies and tests them with warning, clear skies beside rain, event-aware time, a record of cause and consequence, mana from history and the people's scoreboard. | See the [plan](06-first-society-loop-plan.md) and [report](06-first-society-loop/REPORT.md). Checked by tests, screenshots and scripted half hours of play; nobody has played it, and no independent players have tried it. |
-| [7. Peoples that geography sets apart](07-peoples-apart.md) | **Draft; ready to start** | Distinct peoples from geographic barriers, trade or conflict at contact, living chronicles with misleading voices, moving a river, and myths. | Sprint 6 is in; read [its report](06-first-society-loop/REPORT.md) first. The drainage layer's diversions are the hook for moving a river. A playtest of sprint 6 should come first if one can be had. |
+| [7. Peoples that geography sets apart](07-peoples-apart.md) | **Done** | Distinct peoples from geographic barriers, ways of life from the land, trade or raids at contact, living chronicles with misleading voices, moving a river, and myths. | See the [plan](07-peoples-apart-plan.md) and [report](07-peoples-apart/REPORT.md). Checked by tests, screenshots and a scripted hour of play; nobody has played it, and no independent players have tried it. |
 
 ## Work already delivered
 
@@ -24,6 +24,7 @@ Sprints 1–5 established the playable foundation from planet shaping through th
 - Sprint 4 report and build: [PR #9](https://github.com/AeroVega/societas/pull/9)
 - [Sprint 5 report](05-worldbuilding-to-intelligent-life/REPORT.md): the two-part handoff, from the committed world through the eon film to the first tool users
 - [Sprint 6 report](06-first-society-loop/REPORT.md): the first society loop, with its retention hypothesis and the scripted half hours of play
+- [Sprint 7 report](07-peoples-apart/REPORT.md): peoples set apart by geography, contact, the chronicles, moving a river and myths
 
 “First life” currently means that the game models the conditions and the moment life begins. Sprint 5 adds life's spread and the first tool users as a seeded history worked out at the commit; sprint 6 a people that lives off the land, with weather, rivers, crises and answers. Evolution, extinction, culture and civilization are not delivered yet.
 
@@ -40,7 +41,7 @@ The [roadmap](../../ROADMAP.md) is the source for the full long-term milestone l
 ## Immediate next steps
 
 1. **Play the Sprint 4 build** merged in [PR #9](https://github.com/AeroVega/societas/pull/9). Check the volcanic-age visibility test and the report's review items.
-2. **Play the Sprint 6 build** and walk through "For Connie to try" in [its report](06-first-society-loop/REPORT.md): it starts from the committed world, so it covers sprint 5's handoff too.
+2. **Play the Sprint 7 build** and walk through "For Connie to try" in [its report](07-peoples-apart/REPORT.md): it starts from the committed world, so it covers sprints 5 and 6 too. The title screen's bottom-left corner names the build's commit.
 3. **Try the opening and post-life loop with unfamiliar players** as the prototype becomes playable. Record when they understand the goal, intervene, accelerate, or lose interest.
 
 ## How to use these files
