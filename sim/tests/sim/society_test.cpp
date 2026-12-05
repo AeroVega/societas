@@ -240,7 +240,9 @@ TEST_CASE("rain costs mana and is refused without it; clear skies too") {
     REQUIRE(sim.society().events.size() == 2);
     CHECK(sim.society().events[0].player());
     CHECK_FALSE(sim.society().events[1].player());
-    CHECK(sim.society().events[1].rain_mm < 0.0);
+    // Rain leaves the air downwind drier: a share of its rain held back.
+    CHECK(sim.society().events[1].rain_mm == 0.0);
+    CHECK(sim.society().events[1].hold_share == doctest::Approx(tool_rules(WeatherTool::Rain).downwind_share));
     sim.apply(Command::clear_skies(sim.species().plain));  // not enough left
     CHECK(sim.society().events.size() == 2);
     CHECK(count(sim.society(), RecordKind::Intervention) == 1);

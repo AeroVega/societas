@@ -63,8 +63,11 @@ struct ToolRules {
     double rain_mm;         // rain: extra rain at the centre over the whole event
     double hold_share;      // clear skies: the share of the rain held back at the centre
     double warm_c;          // clear skies: sunnier days at the centre
-    double downwind_share;  // the moisture moved: this share shows up (or goes missing) downwind
+    double downwind_share;  // the moisture moved: rain leaves this share less rain downwind;
+                            // clear skies' water held back falls downwind at this share
 };
+// How far downwind a tool's echo falls, in radii of the tool.
+constexpr double kEchoDistance = 3.0;
 const ToolRules &tool_rules(WeatherTool tool);
 
 // A change to the weather: one the player paid for, or its echo downwind

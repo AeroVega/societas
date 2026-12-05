@@ -107,11 +107,12 @@ Vec3 travel(const Vec3 &from, double east_c, double north_c, double km, double r
 // --- The player's weather ---------------------------------------------------------------
 
 const ToolRules &tool_rules(WeatherTool tool) {
-    // Rain: half a year, up to 240 mm more at the centre, 250 km; 35% of it is
-    // missing downwind. Clear skies: half a year, 70% of the rain held back at
+    // Rain: half a year, up to 240 mm more at the centre, 250 km; the air
+    // downwind is left drier (20% less rain at the echo's centre). Clear
+    // skies: half a year, 70% of the rain held back at
     // the centre and a sunnier, warmer season (+1.5 C); half the water held
     // back falls downwind.
-    static const ToolRules rain{"Rain", 10.0, 250.0, 0.5, 240.0, 0.0, 0.0, 0.35};
+    static const ToolRules rain{"Rain", 10.0, 250.0, 0.5, 240.0, 0.0, 0.0, 0.2};
     static const ToolRules clear{"Clear skies", 8.0, 250.0, 0.5, 0.0, 0.7, 1.5, 0.5};
     return tool == WeatherTool::ClearSkies ? clear : rain;
 }
@@ -1063,16 +1064,18 @@ void describe(Ctx &x, Problem &p) {
     const Group *g = x.s.group(lead);
     switch (p.kind) {
         case ProblemKind::Drought:
-            if (river_w > 0.0 && river / river_w < 0.85 && river / river_w < rain)
+            if (river_w > 0.0 && river / river_w < 0.85 && river / river_w < rain) {
                 p.cause = "The river is running low, at " + pct(river / river_w) +
                           " of its usual flow: the rains have failed upstream, and the floodplain fields are drying.";
-            else if (rain < 0.95)
-                p.cause = "The rains have failed: the land there has had " + pct(rain) +
-                          " of its usual rain this year, and the grain is withering.";
-            else
-                p.cause = "A dry spell cut their last harvest short, and their stores are running down.";
-            p.advice = "Rain over their fields before the harvest would save most of the crop. Called later, it saves less; after the harvest, rain only helps next year.";
-            p.target = g ? world.grid().center(g->cell) : p.center;
+                p.advice = "Rain over the river's upper reaches before the harvest would raise it; rain over their own fields helps only the fields the rain waters. After the harvest, rain only helps next year.";
+                p.target = g ? upstream_of(world, g->cell, 250.0) : p.center;
+            } else {
+                p.cause = rain < 0.95 ? "The rains have failed: the land there has had " + pct(rain) +
+                                            " of its usual rain this year, and the grain is withering."
+                                      : "A dry spell cut their last harvest short, and their stores are running down.";
+                p.advice = "Rain over their fields before the harvest would save most of the crop. Called later, it saves less; after the harvest, rain only helps next year.";
+                p.target = g ? world.grid().center(g->cell) : p.center;
+            }
             break;
         case ProblemKind::Flood:
             if (river_w > 0.0 && river / river_w > 1.4) {
@@ -1955,12 +1958,15 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
     WeatherEvent echo = e;
     echo.id = s.next_event++;
     echo.parent = e.id;
-    echo.center = travel(e.center, wind_east, wind_north, 2.2 * r.radius_km, world.radius_km());
+    echo.center = travel(e.center, wind_east, wind_north, kEchoDistance * r.radius_km, world.radius_km());
     echo.hold_share = 0.0;
     echo.warm_c = 0.0;
     const int center_cell = world.grid().cell_at(e.center);
     if (tool == WeatherTool::Rain) {
-        echo.rain_mm = -r.downwind_share * r.rain_mm;
+        // Air that gave up its water holds less for the land downwind: a
+        // share of whatever rain falls there, not a fixed amount.
+        echo.rain_mm = 0.0;
+        echo.hold_share = r.downwind_share;
     } else {
         const double held_mm = r.hold_share * world.normal_rain(center_cell) * r.years;
         echo.rain_mm = r.downwind_share * held_mm;

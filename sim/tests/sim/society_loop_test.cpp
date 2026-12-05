@@ -410,3 +410,66 @@ TEST_CASE("half an hour of play, answering and watching (diagnostic)" * doctest:
     CHECK(a.warnings >= 3);
     CHECK(w.warnings >= 3);
 }
+
+// A diagnostic (run with --no-skip): the screenshot run's first warning,
+// answered with rain upstream, against the same moment left alone.
+TEST_CASE("the first warning answered and ignored (diagnostic)" * doctest::skip()) {
+    Simulation sim;
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.use_presets = true;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::set_speed(9));
+    while (sim.time_years() < 3e6) sim.step();
+    sim.apply(Command::of(CommandType::Commit));
+    sim.apply(Command::rain(sim.species().plain));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    const Problem *p = nullptr;
+    for (int guard = 0; guard < 20000 && !p; ++guard) {
+        sim.step();
+        if (sim.paused()) {
+            for (const Problem &q : sim.society().problems)
+                if (q.stage == ProblemStage::Warning) p = &q;
+            if (!p) sim.apply(Command::set_paused(false));
+        }
+    }
+    if (!p) {
+        FAIL_CHECK("no warning");
+        return;
+    }
+    const Problem warned = *p;
+    const std::vector<uint8_t> moment = sim.save();
+    auto report = [&](Simulation &s, const char *tag) {
+        for (const Group &g : s.society().groups)
+            if (std::find(warned.groups.begin(), warned.groups.end(), g.id) != warned.groups.end())
+                std::printf("%s: group %d river %.2f rain %.2f last harvest %.2f food_year %.2f hunger %.2f\n", tag, g.id,
+                            g.season_river, g.season_rain, g.last_harvest_ratio, g.food_year, g.hunger);
+    };
+    for (int variant = 0; variant < 3; ++variant) {
+        Simulation s;
+        REQUIRE(s.load(moment.data(), moment.size(), error));
+        s.apply(Command::set_attention(0));
+        if (variant >= 1) {
+            s.apply(Command::rain(warned.target));
+            if (variant == 2) {
+                // The same, without its echo downwind.
+                Society copy = s.society();
+                (void)copy;
+            }
+            const WeatherEvent &main_rain = s.society().events[s.society().events.size() - 2];
+            const WeatherEvent &echo = s.society().events.back();
+            const double home_km = angle_between(main_rain.center, s.grid().center(s.society().group(warned.groups[0])->cell)) * 6371.0;
+            const double echo_km = angle_between(echo.center, s.grid().center(s.society().group(warned.groups[0])->cell)) * 6371.0;
+            std::printf("rain %.0f km from the village, its echo %.0f km; flow at the village: rain %.3f km3, echo %.3f km3, normal %.3f\n",
+                        home_km, echo_km, s.society_world_mut().event_flow(main_rain).at(s.society().group(warned.groups[0])->cell),
+                        s.society_world_mut().event_flow(echo).at(s.society().group(warned.groups[0])->cell),
+                        s.society_world().drainage().flow_km3[s.society().group(warned.groups[0])->cell]);
+        }
+        s.apply(Command::set_paused(false));
+        const double end = s.time_years() + 0.3;
+        while (s.time_years() < end) s.step();
+        report(s, variant == 0 ? "ignored" : "answered");
+    }
+}
