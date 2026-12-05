@@ -10,6 +10,10 @@
 #include "societas/hydrology/drainage.h"
 #include "societas/sim/eon.h"
 #include "societas/sim/people.h"
+#include "societas/sim/chronicles.h"
+#include "societas/sim/myths.h"
+#include "societas/sim/peoples.h"
+#include "societas/sim/river_tool.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
 
@@ -49,7 +53,7 @@ constexpr double kAgainYears = 20.0;    // living through hard times again earns
 constexpr double kReopenYears = 12.0;   // trouble of the same kind at the same place this soon continues the old story
 constexpr double kQuietYears = 3.0;     // time stops at most once in this many years (the first harvest excepted)
 constexpr double kPlentyYears = 25.0;   // a generation without hunger anywhere
-constexpr size_t kMaxRecord = 160;
+constexpr size_t kMaxRecord = 240;
 constexpr size_t kMaxScores = 400;
 constexpr size_t kMaxEvents = 64;
 }  // namespace society
@@ -142,6 +146,7 @@ struct Problem {
     int32_t move_record = -1;    // the entry that tells of the people who left
     std::string cause;           // the physical cause, in words
     std::string advice;          // what the player could do
+    int32_t cause_record = -1;   // an earlier entry it traces back to (a river moved: sprint 7)
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
@@ -149,9 +154,16 @@ struct Problem {
 // --- The record -------------------------------------------------------------------
 
 enum class RecordKind : int32_t {
-    Arrival = 0, Named = 1, Intervention = 2, Problem = 3, Harvest = 4, Mana = 5, Settled = 6, Moved = 7, Milestone = 8
+    Arrival = 0, Named = 1, Intervention = 2, Problem = 3, Harvest = 4, Mana = 5, Settled = 6, Moved = 7, Milestone = 8,
+    // Sprint 7.
+    People = 9,    // a people of their own
+    Contact = 10,  // two peoples meet
+    Trade = 11,    // food or salt carried between peoples
+    Raid = 12,     // a raid, or the warning of one
+    Myth = 13,     // a story a people tells
+    River = 14     // a river moved (an intervention)
 };
-constexpr int32_t kLastRecordKind = 8;
+constexpr int32_t kLastRecordKind = 14;
 
 // One entry of the record: what happened, where, when and why, what it did
 // to the people, and what it leads to, with the people before and after.
@@ -172,6 +184,8 @@ struct RecordEntry {
     double after_people = 0.0, after_food_year = 0.0, after_harvest = 0.0;
     int32_t problem = -1;
     bool open = false;     // still being written
+    int32_t people = -1;        // the people it is about (sprint 7; -1: everyone)
+    int32_t cause_record = -1;  // an earlier entry this one traces back to (a river moved decades ago)
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
@@ -191,11 +205,16 @@ struct Interrupt {
     bool has_place = false;
     Vec3 place{0.0, 0.0, 1.0};
     int32_t problem = -1;
+    int32_t voice = -1;    // a voice from the place it is about (sprint 7)
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
 enum InterruptKind : int32_t { kInterruptWarning = 0, kInterruptCrisis = 1, kInterruptMove = 2, kInterruptMana = 3,
-                               kInterruptSettled = 4, kInterruptHarvest = 5 };
+                               kInterruptSettled = 4, kInterruptHarvest = 5,
+                               // Sprint 7.
+                               kInterruptPeople = 6, kInterruptContact = 7, kInterruptMyth = 8,
+                               kInterruptRaidWarning = 9,  // stops time as a warning does
+                               kInterruptRaid = 10 };      // and as a crisis does
 
 // --- The scoreboard ------------------------------------------------------------------
 
@@ -228,6 +247,8 @@ public:
     double normal_temp(int c) const { return temp_[c]; }
     double normal_rain(int c) const { return rain_[c]; }
     const LandYield &land(int cell);
+    // What a cell would give with a river of `flow_km3` through it (sprint 7's river tool; not cached).
+    LandYield yield_with_flow(int cell, double flow_km3) const;
     double distance_km(int a, int b) const;
     double distance_km(const Vec3 &a, const Vec3 &b) const;
     std::string place_of(int cell);
@@ -245,6 +266,21 @@ public:
     void forget_event(int32_t id) { event_flow_.erase(id); }
     // Cells within reach of a cell, nearest rings first.
     std::vector<int32_t> rings(int cell, int reach) const;
+    // Sprint 7: how slow a cell is to cross, in days on easy ground (cached),
+    // and what makes it so.
+    double travel(int cell);
+    TravelCost travel_parts(int cell);
+    // The cheapest routes from many cells at once, out to `max_cost`: every
+    // cell reached, its cost, the source that reaches it first (an index into
+    // `sources`) and the cell it was reached from. Returns the cells reached.
+    // The results stay until the next search.
+    const std::vector<int32_t> &search(const std::vector<int32_t> &sources, double max_cost);
+    double searched_cost(int cell) const { return dist_[cell]; }
+    int32_t searched_owner(int cell) const { return owner_[cell]; }
+    // The cost of stepping from a cell to its neighbour (neighbour entry `e`).
+    double step_cost(int from, int e);
+    // From a reached cell back to its source, the source last.
+    std::vector<int32_t> path_back(int cell) const;
 
 private:
     std::shared_ptr<const HexGrid> grid_;
@@ -261,6 +297,10 @@ private:
     std::map<int32_t, WeatherPoint> point_, basin_point_;
     WeatherYear year_;
     std::map<int32_t, FlowChange> event_flow_;
+    std::vector<float> travel_;      // -1 until worked out
+    std::vector<double> dist_;       // the last search, per cell (infinity where not reached)
+    std::vector<int32_t> owner_, from_, reached_;
+    double cell_km_ = 28.0;          // the mean distance between neighbouring cells
     const WeatherPoint &point(int cell);
     const WeatherPoint &basin_point(int cell);
 };
@@ -299,8 +339,23 @@ struct Society {
     int32_t plain_seasons = 0;      // and how many seasons it counts (fewer in the calendar's first year)
     double sea_level_m = 0.0;       // the sea at the commit: the rivers run to it
     std::vector<Diversion> diversions;  // changed river courses (sprint 7's river tool)
+    // Sprint 7: the peoples, the contacts between them, and the marks of what
+    // happened on the land.
+    std::vector<People> peoples;
+    int32_t next_people = 0;
+    std::vector<Contact> contacts;
+    std::vector<Mark> marks;
+    double route_years = -1.0;      // when the routes were last worked out
+    std::vector<Myth> myths;
+    int32_t next_myth = 0;
+    std::vector<Voice> voices;      // the chronicles: the latest voices, oldest first
+    int32_t next_voice = 0;
+    std::vector<RiverMove> river_moves;
+    int32_t next_river_move = 0;
 
     double population() const;
+    const People *people_of(int32_t id) const;
+    People *people_of(int32_t id);
     int32_t year_index() const { return static_cast<int32_t>(season / people::kSeasons); }
     int season_of_year() const { return static_cast<int>(season % people::kSeasons); }
     double season_end_years() const { return season_start_years + season_years; }
@@ -321,6 +376,10 @@ enum EarnedBit : uint32_t {
     kEarnedPop50k = 1u << 5,
     kEarnedPop200k = 1u << 6,
     kEarnedHardTimes = 1u << 7,
+    // Sprint 7.
+    kEarnedPeople = 1u << 8,
+    kEarnedTrade = 1u << 9,
+    kEarnedMyth = 1u << 10,
 };
 struct ManaTrigger {
     uint32_t bit;
@@ -401,5 +460,9 @@ void build_society_view(SocietyView &view, const Society &s, SocietyWorld &world
 
 // The three dials, now.
 ScoreSample score_now(const Society &s, double now_years);
+// The three dials for one people (sprint 7).
+ScoreSample score_people(const Society &s, int32_t people, double now_years);
+// A people by name: "the Tavi", or the species' own name for the first people.
+std::string people_label(const Society &s, const Species &species, int32_t people);
 
 }  // namespace societas

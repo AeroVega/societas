@@ -29,8 +29,11 @@ enum class CommandType : int32_t {
     ClearSkies = 13,   // paid clear skies (the rain held back) centred on `brush.center`
     SetAttention = 14, // how often time stops for events: `act` is an Attention
     RunToEvent = 15,   // top speed until the next event, then pause
+    // Sprint 7.
+    MoveRiver = 16,    // move the river nearest `brush.center` through it (sim/river_tool.h)
+    RenamePeople = 17, // the people `speed_index` is now called `text`
 };
-constexpr int32_t kLastCommandType = 15;
+constexpr int32_t kLastCommandType = 17;
 
 struct Command {
     CommandType type = CommandType::SetParams;
@@ -107,6 +110,17 @@ struct Command {
     static Command clear_skies(const Vec3 &where) {
         Command c = of(CommandType::ClearSkies);
         c.brush.center = where;
+        return c;
+    }
+    static Command move_river(const Vec3 &where) {
+        Command c = of(CommandType::MoveRiver);
+        c.brush.center = where;
+        return c;
+    }
+    static Command rename_people(int32_t people, const std::string &name) {
+        Command c = of(CommandType::RenamePeople);
+        c.speed_index = people;
+        c.text = name;
         return c;
     }
     static Command set_attention(int32_t level) {

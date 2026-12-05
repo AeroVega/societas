@@ -85,7 +85,10 @@ var name_dialog: NameDialog
 var history_panel: HistoryPanel
 # Sprint 6: the weather tools (0 rain, 1 clear skies; -1 none). A click on
 # the land pays for the armed one; the core previews it at the pointer.
+# Sprint 7: tool 2 moves a river (RIVER_TOOL), previewed the same way.
+const RIVER_TOOL := 2
 var weather_tool := -1
+var chronicles_panel: ChroniclesPanel
 var rain_armed: bool:
 	get:
 		return weather_tool == 0
@@ -155,6 +158,11 @@ func _ready() -> void:
 	ui_layer.add_child(history_panel)
 	history_panel.setup(self)
 	history_panel.theme = Game.theme
+	chronicles_panel = ChroniclesPanel.new()
+	chronicles_panel.name = "Chronicles"
+	ui_layer.add_child(chronicles_panel)
+	chronicles_panel.setup(self)
+	chronicles_panel.theme = Game.theme
 	film = EonFilm.new()
 	film.name = "EonFilm"
 	ui_layer.add_child(film)
@@ -506,6 +514,8 @@ func _sync_era() -> void:
 			ui.visible = false
 		if history_panel.visible:
 			history_panel.toggle()
+		if chronicles_panel.visible:
+			chronicles_panel.toggle()
 		film.play(state)
 	elif was == -1 and ui:
 		ui.on_part2_started()
@@ -519,6 +529,8 @@ func replay_film() -> void:
 		ui.visible = false
 	if history_panel.visible:
 		history_panel.toggle()
+	if chronicles_panel.visible:
+		chronicles_panel.toggle()
 	film.play(state)
 
 
@@ -554,7 +566,29 @@ func toggle_region_view() -> void:
 
 
 func toggle_history() -> void:
+	if chronicles_panel.visible:
+		chronicles_panel.toggle()
 	history_panel.toggle()
+
+
+func toggle_chronicles() -> void:
+	if history_panel.visible:
+		history_panel.toggle()
+	chronicles_panel.toggle()
+
+
+# The cost of a tool: the weather's two, or moving a river.
+static func tool_cost(tool: int) -> float:
+	var rules: Dictionary = SimCore.society_rules()
+	if tool == RIVER_TOOL:
+		return float(rules["river"]["cost"])
+	return float(rules["tools"][tool]["cost"])
+
+
+static func tool_name(tool: int) -> String:
+	if tool == RIVER_TOOL:
+		return "Move a river"
+	return String(SimCore.society_rules()["tools"][tool]["name"])
 
 
 # Turns the view to a place where the people live (a problem, a record
@@ -585,10 +619,9 @@ func set_rain_armed(on: bool) -> void:
 func set_tool(tool: int) -> void:
 	if tool >= 0 and not locked():
 		return
-	var tools: Array = SimCore.society_rules()["tools"]
-	if tool >= 0 and float(state.get("society", {}).get("mana", 0.0)) < float(tools[tool]["cost"]):
+	if tool >= 0 and float(state.get("society", {}).get("mana", 0.0)) < tool_cost(tool):
 		if ui:
-			ui.flash("Not enough mana for %s: it costs %d." % [String(tools[tool]["name"]).to_lower(), int(tools[tool]["cost"])])
+			ui.flash("Not enough mana to %s: it costs %d." % [tool_name(tool).to_lower() if tool == RIVER_TOOL else "call " + tool_name(tool).to_lower(), int(tool_cost(tool))])
 		tool = -1
 	weather_tool = tool
 	if tool < 0:
@@ -605,6 +638,8 @@ func set_tool(tool: int) -> void:
 func tool_preview_text() -> String:
 	if weather_tool < 0:
 		return ""
+	if weather_tool == RIVER_TOOL:
+		return river_preview_text()
 	var t: Dictionary = SimCore.society_rules()["tools"][weather_tool]
 	var months := int(round(float(t["years"]) * 12.0))
 	var head := ""
@@ -648,11 +683,49 @@ func rain_preview_text() -> String:
 	return tool_preview_text()
 
 
+# What moving the river would do (sprint 7), from the core's plan.
+func river_preview_text() -> String:
+	var r: Dictionary = SimCore.society_rules()["river"]
+	var head := "Move a river: %d mana. Point at land beside a river (at most %d cells, about %d km, from its bed): it breaks out there, runs through that land, then down the slope. It can cut a rise of %d m, not a range. Bright blue on the land: its new course; orange dashes: the bed that dries." % [
+		int(r["cost"]), int(r["reach_cells"]), int(r["reach_cells"]) * 28, int(r["max_climb_m"])]
+	var rp: Dictionary = state.get("river_preview", {})
+	if rain_hover == Vector3.ZERO or not rp.get("armed", false):
+		return head + " Point at the land."
+	if not rp.get("valid", false):
+		return head + "
+Not here: " + String(rp.get("reason", ""))
+	var lines: Array = [head, String(rp.get("summary", ""))]
+	var shown := 0
+	for fx in rp.get("effects", []):
+		if shown >= 4:
+			break
+		shown += 1
+		var before: float = fx["before"]
+		var after: float = fx["after"]
+		lines.append("%s (%s people): their land would feed %s instead of %s in a normal year." % [
+			EonFilm._sentence(String(fx["place"])), Part2Panel._num(fx["people"]), Part2Panel._num(after), Part2Panel._num(before)])
+	if not rp.get("affordable", false):
+		lines.append("Not enough mana now.")
+	return "
+".join(lines)
+
+
 func _cast_tool(screen_pos: Vector2) -> void:
 	var dir := pick(screen_pos)
 	if dir == Vector3.ZERO or weather_tool < 0:
 		return
 	var tool := weather_tool
+	if tool == RIVER_TOOL:
+		var rp: Dictionary = state.get("river_preview", {})
+		if not rp.get("valid", false):
+			if ui:
+				ui.flash("The river can't be moved there. " + String(rp.get("reason", "")))
+			return
+		sim.move_river(dir)
+		set_tool(-1)
+		if ui:
+			ui.flash("The river breaks from its bed and finds a new way.")
+		return
 	if tool == 0:
 		sim.rain(dir)
 	else:
@@ -944,7 +1017,7 @@ func _update_sun() -> void:
 func _update_cursor() -> void:
 	var ring_km := (minf(brush_radius_km, DRAG_MAX_KM) if brush_kind == DRAG else brush_radius_km) if brush_kind >= 0 else float(ACT_RADIUS_KM.get(act_kind, 0.0))
 	if weather_tool >= 0:
-		ring_km = SimCore.society_rules()["tools"][weather_tool]["radius_km"]
+		ring_km = 20.0 if weather_tool == RIVER_TOOL else float(SimCore.society_rules()["tools"][weather_tool]["radius_km"])
 	if ring_km <= 0.0 or not state.get("has_planet", false):
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		rain_hover = Vector3.ZERO
@@ -1162,6 +1235,12 @@ func _handle_key(key: InputEventKey) -> void:
 			KEY_C:
 				set_tool(1 if weather_tool != 1 else -1)
 				return
+			KEY_W:
+				set_tool(RIVER_TOOL if weather_tool != RIVER_TOOL else -1)
+				return
+			KEY_L:
+				toggle_chronicles()
+				return
 			KEY_F:
 				run_to_event()
 				return
@@ -1180,7 +1259,7 @@ func _handle_key(key: InputEventKey) -> void:
 				return
 			KEY_M, KEY_T, KEY_D, KEY_V, KEY_O, KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
 				if ui:
-					ui.flash("Locked since the age of life began: the land, the orbit and the acts stay as you left them. Your power now is the weather: Rain (R) and Clear skies (C).")
+					ui.flash("Locked since the age of life began: the land, the orbit and the acts stay as you left them. Your powers now: Rain (R), Clear skies (C) and moving a river (W).")
 				return
 	match key.keycode:
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:

@@ -1,8 +1,12 @@
 #include "societas/sim/society.h"
 
+#include "society_internal.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
+#include <queue>
 #include <set>
 
 #include "societas/util/half.h"
@@ -10,7 +14,7 @@
 
 namespace societas {
 
-namespace {
+namespace detail {
 
 double smooth01(double x) {
     x = std::clamp(x, 0.0, 1.0);
@@ -111,7 +115,9 @@ Vec3 travel(const Vec3 &from, double east_c, double north_c, double km, double r
     return normalize(a * std::cos(ang) + dir * std::sin(ang));
 }
 
-}  // namespace
+}  // namespace detail
+
+using namespace detail;
 
 // --- The player's weather ---------------------------------------------------------------
 
@@ -240,6 +246,7 @@ void Problem::save(ByteWriter &w) const {
     w.put(move_record);
     w.put_string(cause);
     w.put_string(advice);
+    w.put(cause_record);
 }
 
 bool Problem::load(ByteReader &r) {
@@ -251,7 +258,7 @@ bool Problem::load(ByteReader &r) {
         !r.get_string(place, 4096) || !get_vec(r, target) || !get_finite(r, people) || !get_finite(r, food_year) ||
         !get_finite(r, harvest_outlook) || !get_finite(r, before_people) || !get_finite(r, before_food_year) ||
         !get_finite(r, deaths) || !get_finite(r, left) || !r.get(quiet) || !r.get(a) || !r.get(returns) || !get_bool(r, alerted) || !r.get(record) ||
-        !r.get(move_record) || !r.get_string(cause, 4096) || !r.get_string(advice, 4096))
+        !r.get(move_record) || !r.get_string(cause, 4096) || !r.get_string(advice, 4096) || !r.get(cause_record))
         return false;
     kind = static_cast<ProblemKind>(k);
     stage = static_cast<ProblemStage>(st);
@@ -281,6 +288,8 @@ void RecordEntry::save(ByteWriter &w) const {
     w.put(after_harvest);
     w.put(problem);
     w.put<uint8_t>(open ? 1 : 0);
+    w.put(people);
+    w.put(cause_record);
 }
 
 bool RecordEntry::load(ByteReader &r) {
@@ -291,7 +300,8 @@ bool RecordEntry::load(ByteReader &r) {
         !r.get_string(cause, 1 << 14) || !r.get_string(effect, 1 << 14) || !r.get_string(next, 1 << 14) ||
         !r.get(hp) || !get_vec(r, place) || !r.get(hb) || !r.get(ha) || !get_finite(r, before_people) ||
         !get_finite(r, before_food_year) || !get_finite(r, before_harvest) || !get_finite(r, after_people) ||
-        !get_finite(r, after_food_year) || !get_finite(r, after_harvest) || !r.get(problem) || !r.get(o))
+        !get_finite(r, after_food_year) || !get_finite(r, after_harvest) || !r.get(problem) || !r.get(o) ||
+        !r.get(people) || !r.get(cause_record))
         return false;
     kind = static_cast<RecordKind>(k);
     has_place = hp != 0;
@@ -309,12 +319,13 @@ void Interrupt::save(ByteWriter &w) const {
     w.put<uint8_t>(has_place ? 1 : 0);
     put_vec(w, place);
     w.put(problem);
+    w.put(voice);
 }
 
 bool Interrupt::load(ByteReader &r) {
     uint8_t p = 0, h = 0;
     if (!get_finite(r, years) || !r.get(kind) || !r.get(p) || !r.get_string(text, 4096) || !r.get(h) ||
-        !get_vec(r, place) || !r.get(problem))
+        !get_vec(r, place) || !r.get(problem) || !r.get(voice))
         return false;
     paused = p != 0;
     has_place = h != 0;
@@ -331,6 +342,10 @@ const std::vector<ManaTrigger> &mana_triggers() {
         {kEarnedPop50k, 20.0, "Fifty thousand people"},
         {kEarnedPop200k, 25.0, "Two hundred thousand people"},
         {kEarnedHardTimes, 10.0, "They lived through hard times"},
+        // Sprint 7 (in bit order: the view reads them by index).
+        {kEarnedPeople, 15.0, "A people of their own"},
+        {kEarnedTrade, 10.0, "The first trade between peoples"},
+        {kEarnedMyth, 10.0, "A story is told"},
     };
     return t;
 }
@@ -420,6 +435,24 @@ void Society::save(ByteWriter &w) const {
         w.put(d.cell);
         w.put(d.to);
     }
+    // Sprint 7.
+    w.put<uint32_t>(static_cast<uint32_t>(peoples.size()));
+    for (const People &p : peoples) p.save(w);
+    w.put(next_people);
+    w.put<uint32_t>(static_cast<uint32_t>(contacts.size()));
+    for (const Contact &c : contacts) c.save(w);
+    w.put<uint32_t>(static_cast<uint32_t>(marks.size()));
+    for (const Mark &m : marks) m.save(w);
+    w.put(route_years);
+    w.put<uint32_t>(static_cast<uint32_t>(myths.size()));
+    for (const Myth &m : myths) m.save(w);
+    w.put(next_myth);
+    w.put<uint32_t>(static_cast<uint32_t>(voices.size()));
+    for (const Voice &v : voices) v.save(w);
+    w.put(next_voice);
+    w.put<uint32_t>(static_cast<uint32_t>(river_moves.size()));
+    for (const RiverMove &m : river_moves) m.save(w);
+    w.put(next_river_move);
 }
 
 bool Society::load(ByteReader &r, int cells) {
@@ -467,7 +500,51 @@ bool Society::load(ByteReader &r, int cells) {
     diversions.resize(n);
     for (Diversion &d : diversions)
         if (!r.get(d.cell) || !r.get(d.to)) return false;
+    // Sprint 7.
+    if (!r.get(n) || n > static_cast<uint32_t>(peoples::kMaxPeoples) * 4) return false;
+    peoples.resize(n);
+    for (People &p : peoples)
+        if (!p.load(r)) return false;
+    if (!r.get(next_people)) return false;
+    if (!r.get(n) || n > 4096) return false;
+    contacts.resize(n);
+    for (Contact &c : contacts)
+        if (!c.load(r, cells)) return false;
+    if (!r.get(n) || n > 4096) return false;
+    marks.resize(n);
+    for (Mark &m : marks)
+        if (!m.load(r, cells)) return false;
+    if (!get_finite(r, route_years)) return false;
+    if (!r.get(n) || n > 4096) return false;
+    myths.resize(n);
+    for (Myth &m : myths)
+        if (!m.load(r)) return false;
+    if (!r.get(next_myth)) return false;
+    if (!r.get(n) || n > 4096) return false;
+    voices.resize(n);
+    for (Voice &v : voices)
+        if (!v.load(r)) return false;
+    if (!r.get(next_voice)) return false;
+    if (!r.get(n) || n > 4096) return false;
+    river_moves.resize(n);
+    for (RiverMove &m : river_moves)
+        if (!m.load(r, cells)) return false;
+    if (!r.get(next_river_move)) return false;
+    for (const Group &g : groups)
+        if (!people_of(g.people)) return false;
     return true;
+}
+
+const People *Society::people_of(int32_t id) const {
+    for (const People &p : peoples)
+        if (p.id == id) return &p;
+    return nullptr;
+}
+
+People *Society::people_of(int32_t id) {
+    for (People &p : peoples)
+        if (p.id == id) return &p;
+    return nullptr;
 }
 
 // --- The world the society lives on ------------------------------------------------------
@@ -496,6 +573,13 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
     basin_point_.clear();
     year_ = WeatherYear{};
     event_flow_.clear();
+    travel_.assign(n, -1.0f);
+    dist_.assign(n, std::numeric_limits<double>::infinity());
+    owner_.assign(n, -1);
+    from_.assign(n, -1);
+    reached_.clear();
+    // Hexagons of this area sit about 1.075 times its square root apart.
+    cell_km_ = 1.0746 * std::sqrt(4.0 * kPi / n) * radius_km_;
 }
 
 double SocietyWorld::distance_km(int a, int b) const {
@@ -509,15 +593,20 @@ double SocietyWorld::distance_km(const Vec3 &a, const Vec3 &b) const {
 const LandYield &SocietyWorld::land(int c) {
     if (land_done_[c]) return land_[c];
     land_done_[c] = 1;
-    LandYield &y = land_[c];
+    land_[c] = yield_with_flow(c, drainage_.flow_km3[c]);
+    return land_[c];
+}
+
+LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
+    LandYield y;
     const HexGrid &g = *grid_;
     y.land = elevation_[c] > sea_;
     if (!y.land) return y;
     y.area_km2 = g.area(c) * radius_km_ * radius_km_;
     y.rain_mm = rain_[c];
     y.temp_c = temp_[c];
-    y.flow_km3 = drainage_.flow_km3[c];
-    y.river = drainage_.river(c);
+    y.flow_km3 = flow_km3;
+    y.river = flow_km3 >= drainage::kRiverKm3;
     const bool lake = drainage_.lake[c] != 0;
     for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
         const int k = g.neighbor(e);
@@ -525,18 +614,25 @@ const LandYield &SocietyWorld::land(int c) {
         else if (drainage_.lake[k]) y.lake_shore = true;
     }
     y.settle = !lake && y.temp_c > -4.0;
-    if (lake) return y;
-    const double fp = drainage_.floodplain_share(c);
+    if (lake) {
+        y.salt = y.rain_mm < 500.0;
+        return y;
+    }
+    const double fp = floodplain_share_for(flow_km3);
     const double warm = crop_warmth(y.temp_c);
     const double need = people::kGrainNeedMm;
     // Leached soils under very heavy rain, and thin ones high up.
     const double leach = std::clamp(1.0 - (y.rain_mm - 2000.0) / 3000.0, 0.4, 1.0);
     const double high = std::clamp(1.0 - (elevation_[c] - sea_ - 1500.0) / 2500.0, 0.3, 1.0);
-    const double water = std::pow(std::min(1.0, y.rain_mm / need), 1.3);
+    const double water = std::pow(std::min(1.0, y.rain_mm / need), 1.3) * dry_farming(y.rain_mm);
     y.fields = y.area_km2 * (1.0 - fp) * people::kFieldDensity * warm * water * leach * high;
     y.floodplain = y.area_km2 * fp * people::kFloodplainDensity * warm;
-    y.forage = y.area_km2 * (people::kForageDensity * food_index(y.temp_c, y.rain_mm) +
-                             ((y.river || y.lake_shore || y.coast) ? people::kWaterDensity : 0.0));
+    y.herd = y.area_km2 * (1.0 - fp) * people::kHerdDensity * grass_index(y.rain_mm, y.temp_c) * high;
+    y.forage_water = (y.river || y.lake_shore || y.coast) ? y.area_km2 * people::kWaterDensity : 0.0;
+    y.forage = y.area_km2 * people::kForageDensity * food_index(y.temp_c, y.rain_mm) + y.forage_water;
+    // Salt: boiled or dried from the sea on any coast, or scraped from a salt
+    // lake's shore in dry country (a lake with no outlet turns salt).
+    y.salt = y.coast || ((y.lake_shore || lake) && y.rain_mm < 500.0);
     return y;
 }
 
@@ -655,27 +751,103 @@ std::vector<int32_t> SocietyWorld::rings(int cell, int reach) const {
     return out;
 }
 
+// Sprint 7: how slow a cell is to cross. Rules of thumb for travel on foot
+// and by canoe, in days across an easy cell: height and rough ground,
+// desert and cold slow it; a river (a road and a boat way, and water in
+// dry country) speeds it; a coast's shallow water is a short paddle, open
+// sea a crossing few dared.
+TravelCost SocietyWorld::travel_parts(int c) {
+    TravelCost t;
+    const HexGrid &g = *grid_;
+    if (elevation_[c] <= sea_) {
+        bool coastal = false;
+        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) coastal = coastal || elevation_[g.neighbor(e)] > sea_;
+        t.sea = coastal ? 1.5 : 5.0;
+        return t;
+    }
+    if (drainage_.lake[c]) {
+        t.base = 1.2;  // across the water by canoe, or around it
+        return t;
+    }
+    double rough = 0.0;
+    for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
+        const int k = g.neighbor(e);
+        if (elevation_[k] > sea_) rough = std::max(rough, std::fabs(static_cast<double>(elevation_[k] - elevation_[c])));
+    }
+    const double h = elevation_[c] - sea_;
+    t.height = std::min(6.0, std::max(0.0, h - 600.0) / 800.0 + std::max(0.0, rough - 300.0) / 600.0);
+    t.desert = std::clamp((300.0 - rain_[c]) / 100.0, 0.0, 3.0);
+    t.cold = std::clamp(-static_cast<double>(temp_[c]) / 2.0, 0.0, 6.0);
+    if (drainage_.river(c)) {
+        t.desert *= 0.2;  // water and green banks across the dry land
+        t.river = -0.4;
+    }
+    return t;
+}
+
+double SocietyWorld::travel(int c) {
+    if (travel_[c] < 0.0f) travel_[c] = static_cast<float>(std::max(0.5, travel_parts(c).total()));
+    return travel_[c];
+}
+
+double SocietyWorld::step_cost(int from, int e) {
+    const int to = grid_->neighbor(e);
+    return 0.5 * (travel(from) + travel(to)) * grid_->neighbor_distance(e) * radius_km_ / cell_km_;
+}
+
+const std::vector<int32_t> &SocietyWorld::search(const std::vector<int32_t> &sources, double max_cost) {
+    for (const int32_t c : reached_) {
+        dist_[c] = std::numeric_limits<double>::infinity();
+        owner_[c] = -1;
+        from_[c] = -1;
+    }
+    reached_.clear();
+    using Item = std::pair<double, int32_t>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+    for (size_t i = 0; i < sources.size(); ++i) {
+        const int32_t c = sources[i];
+        if (c < 0 || c >= grid_->cell_count() || dist_[c] == 0.0) continue;
+        if (owner_[c] < 0) reached_.push_back(c);
+        dist_[c] = 0.0;
+        owner_[c] = static_cast<int32_t>(i);
+        from_[c] = -1;
+        open.emplace(0.0, c);
+    }
+    while (!open.empty()) {
+        const auto [d, c] = open.top();
+        open.pop();
+        if (d > dist_[c]) continue;
+        for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e) {
+            const int k = grid_->neighbor(e);
+            const double nd = d + step_cost(c, e);
+            if (nd > max_cost || nd >= dist_[k]) continue;
+            if (owner_[k] < 0) reached_.push_back(k);
+            dist_[k] = nd;
+            owner_[k] = owner_[c];
+            from_[k] = c;
+            open.emplace(nd, k);
+        }
+    }
+    return reached_;
+}
+
+std::vector<int32_t> SocietyWorld::path_back(int cell) const {
+    std::vector<int32_t> out;
+    int guard = 0;
+    for (int c = cell; c >= 0 && guard++ < 100000; c = from_[c]) out.push_back(c);
+    return out;
+}
+
 // --- Running the society ------------------------------------------------------------------
 
-namespace {
+namespace detail {
 
-struct Ctx {
-    Society &s;
-    SocietyWorld &world;
-    Species &species;
-    ClockRequest req;
-    double now = 0.0;  // the moment being written about
-};
-
-double store_cap(const Group &g) {
-    return g.population * (g.way == Way::Farming ? people::kStoreYearsFarming : people::kStoreYearsForaging);
-}
+double store_cap(const Group &g) { return g.population * way_store_years(g.way); }
 
 // What a group's people can raise in a normal year: their labour or their land, whichever is less.
 double normal_food(SocietyWorld &world, const Group &g) {
     const LandYield &y = world.land(g.cell);
-    return g.way == Way::Farming ? std::min(people::kFarmLabour * g.population, y.farm())
-                                 : std::min(people::kForageLabour * g.population, y.forage);
+    return std::min(way_labour(g.way) * g.population, y.for_way(g.way));
 }
 
 // The share of their land a group works: past about 0.85 it is crowded.
@@ -683,7 +855,7 @@ double crowding(SocietyWorld &world, const Group &g) {
     const LandYield &y = world.land(g.cell);
     const double k = y.for_way(g.way);
     if (k <= 0.0) return 9.0;
-    return (g.way == Way::Farming ? people::kFarmLabour : people::kForageLabour) * g.population / k;
+    return way_labour(g.way) * g.population / k;
 }
 
 constexpr double kForageSeason[people::kSeasons] = {0.275, 0.275, 0.275, 0.175};
@@ -794,14 +966,16 @@ void refresh_outlooks(Ctx &x) {
 void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec3 &place, int32_t problem) {
     Society &s = x.s;
     bool pause = false, slow = false;
+    // A raid's warning stops time as a warning does, and a raid as a crisis does.
+    const int as = kind == kInterruptRaidWarning ? kInterruptWarning : kind == kInterruptRaid ? kInterruptCrisis : kind;
     switch (s.attention) {
         case Attention::Never: break;
         case Attention::Crises:
-            pause = kind == kInterruptCrisis;
-            slow = kind == kInterruptWarning;
+            pause = as == kInterruptCrisis;
+            slow = as == kInterruptWarning;
             break;
         case Attention::Problems:
-            pause = kind == kInterruptCrisis || kind == kInterruptWarning || kind == kInterruptHarvest;
+            pause = as == kInterruptCrisis || as == kInterruptWarning || as == kInterruptHarvest;
             break;
         case Attention::Everything: pause = true; break;
     }
@@ -825,6 +999,7 @@ void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec
     s.interrupt.has_place = has_place;
     s.interrupt.place = place;
     s.interrupt.problem = problem;
+    s.interrupt.voice = -1;
     x.req.pause = x.req.pause || pause;
     x.req.slow = x.req.slow || slow;
 }
@@ -866,6 +1041,8 @@ void award_again(Ctx &x, double mana, const std::string &title, const std::strin
 
 std::string who(const Species &sp) { return sp.name.empty() ? std::string("the people") : "the " + sp.name; }
 
+std::string who(const Ctx &x, int32_t people) { return people_label(x.s, x.species, people); }
+
 int count_kind(const Society &s, RecordKind kind) {
     return static_cast<int>(std::count_if(s.record.begin(), s.record.end(), [&](const RecordEntry &e) { return e.kind == kind; }));
 }
@@ -876,8 +1053,31 @@ bool occupied(const Society &s, int cell) {
     return false;
 }
 
+std::vector<int32_t> group_cells(const Society &s) {
+    std::vector<int32_t> cells;
+    cells.reserve(s.groups.size());
+    for (const Group &g : s.groups) cells.push_back(g.cell);
+    std::sort(cells.begin(), cells.end());
+    return cells;
+}
+
+// Sprint 7: a group is the people of a district: the cell it farms, herds or
+// gathers on, and the land around it. A new group settles only where no
+// other group's land touches.
+bool claimed(const std::vector<int32_t> &sorted_cells, const HexGrid &grid, int cell) {
+    if (std::binary_search(sorted_cells.begin(), sorted_cells.end(), cell)) return true;
+    for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e)
+        if (std::binary_search(sorted_cells.begin(), sorted_cells.end(), grid.neighbor(e))) return true;
+    return false;
+}
+
+// Once they know how to sow (and to keep animals), each group lives by what
+// its land gives most: fields, herds on the grass, or gathering.
 Way way_for(const Society &s, const LandYield &y) {
-    return s.cultivation && y.farm() > 1.2 * y.forage ? Way::Farming : Way::Foraging;
+    if (!s.cultivation) return Way::Foraging;
+    if (y.farm() > 1.2 * y.forage && y.farm() >= y.herding()) return Way::Farming;
+    if (y.herding() > 1.2 * y.forage) return Way::Herding;
+    return Way::Foraging;
 }
 
 // The best free land within reach for a way of life, scored by what it
@@ -885,13 +1085,15 @@ Way way_for(const Society &s, const LandYield &y) {
 int best_land(Ctx &x, const Group &from, int reach, double min_people, bool now_weather, uint64_t salt) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
-    int best = -1;
-    double best_score = 0.0;
+    int best = -1, plain_best = -1;
+    double best_score = 0.0, plain_score = 0.0;
+    x.story_chosen = x.story_shunned = -1;
     const std::vector<int32_t> cells = world.rings(from.cell, reach);
+    const std::vector<int32_t> taken = group_cells(s);
     for (size_t i = 1; i < cells.size(); ++i) {
         const int c = cells[i];
         const LandYield &y = world.land(c);
-        if (!y.land || !y.settle || occupied(s, c)) continue;
+        if (!y.land || !y.settle || claimed(taken, world.grid(), c)) continue;
         const Way w = way_for(s, y);
         double k = y.for_way(w);
         if (k < min_people) continue;
@@ -902,11 +1104,21 @@ int best_land(Ctx &x, const Group &from, int reach, double min_people, bool now_
         }
         const double ring = world.distance_km(from.cell, c) / 28.0;
         const double jitter = 0.9 + 0.2 * unit(key_of(world.seed(), salt, static_cast<uint64_t>(from.id), c));
-        const double score = k * (1.0 - 0.04 * ring) * jitter;
+        // Their stories draw them to blessed places and keep them from cursed ones (sprint 7).
+        const double plain = k * (1.0 - 0.04 * ring) * jitter;
+        const double score = plain * story_pull(s, world, from.people, c);
         if (score > best_score) {
             best_score = score;
             best = c;
         }
+        if (plain > plain_score) {
+            plain_score = plain;
+            plain_best = c;
+        }
+    }
+    if (plain_best >= 0 && best >= 0 && plain_best != best) {
+        if (story_pull(s, world, from.people, best) > 1.0) x.story_chosen = best;
+        if (story_pull(s, world, from.people, plain_best) < 1.0) x.story_shunned = plain_best;
     }
     return best;
 }
@@ -923,6 +1135,8 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.id = s.next_group++;
     g.cell = cell;
     g.parent = from.id;
+    g.people = from.people;
+    g.apart_since = from.apart_since;
     g.way = way_for(s, world.land(cell));
     g.first_crop = g.way == Way::Farming;
     g.population = from.population * share;
@@ -1061,10 +1275,10 @@ void describe(Ctx &x, Problem &p) {
     for (const int32_t id : p.groups)
         for (const Group &g : x.s.groups)
             if (g.id == id) {
-                const double g_rain = g.way == Way::Foraging ? g.season_rain
+                const double g_rain = g.way != Way::Farming ? g.season_rain
                                       : g.year_seasons > 0  ? g.year_rain / g.year_seasons
                                                             : g.harvest_rain;
-                const double g_river = g.way == Way::Foraging ? g.season_river
+                const double g_river = g.way != Way::Farming ? g.season_river
                                        : g.year_seasons > 0  ? g.year_river / g.year_seasons
                                                              : g.harvest_river;
                 rain += g_rain * g.population;
@@ -1124,6 +1338,8 @@ void describe(Ctx &x, Problem &p) {
             break;
     }
     if (g) p.place = g->place;
+    p.cause_record = -1;
+    trace_river(x, p);  // sprint 7: a moved river's consequences
 }
 
 void open_record(Ctx &x, Problem &p, bool hungry) {
@@ -1163,7 +1379,14 @@ void open_record(Ctx &x, Problem &p, bool hungry) {
     e.before_harvest = p.harvest_outlook;
     e.problem = p.id;
     e.open = true;
+    e.cause_record = p.cause_record;
     p.record = x.s.add(e).id;
+    // The act it traces back to hears of it.
+    if (RecordEntry *act = x.s.entry(p.cause_record)) {
+        tell(act->next, " " + sentence(thousands(std::max(1.0, std::round(x.now - act->years)))) + " years later: " +
+                            problem_title(p.kind, p.place) + ".");
+        act->updated_years = x.now;
+    }
 }
 
 void update_problems(Ctx &x) {
@@ -1271,7 +1494,9 @@ void update_problems(Ctx &x) {
         } else {
             ++p.quiet;
         }
-        if (any && p.people < significant) worst = std::min(worst, ProblemStage::Signs);
+        // Small troubles show on the land alone, unless they trace back to something the player did
+        // (a moved river, sprint 7): the consequences of their own acts are always told.
+        if (any && p.people < significant && p.cause_record < 0) worst = std::min(worst, ProblemStage::Signs);
         if (any && worst == ProblemStage::Warning && p.stage < ProblemStage::Warning) {
             p.stage = ProblemStage::Warning;
             p.warned_years = now;
@@ -1313,6 +1538,7 @@ void update_problems(Ctx &x) {
         if (any && p.stage >= ProblemStage::Warning) {
             if (RecordEntry *e = s.entry(p.record)) {
                 e->cause = p.cause;
+                if (p.cause_record >= 0) e->cause_record = p.cause_record;
                 e->updated_years = now;
             }
         }
@@ -1351,6 +1577,7 @@ void update_problems(Ctx &x) {
                     e->next = "They lived through it, and are rebuilding their stores.";
                 }
             }
+            flood_story(x, p);  // sprint 7: a flood that killed, unanswered, is remembered
             if (!p.averted) {
                 ++s.hard_times_survived;
                 if (!(s.earned & kEarnedHardTimes)) {
@@ -1430,6 +1657,9 @@ void first_harvest(Ctx &x) {
         }
     }
     for (Group &g : s.groups) {
+        // The plain's new village sows its first crop whatever the land says;
+        // from the next harvest its way follows its land like everyone's.
+        if (g.cell == sp.plain_cell && g.way == Way::Farming) continue;
         const Way w = way_for(s, world.land(g.cell));
         if (w == Way::Farming && g.way != Way::Farming) g.first_crop = true;
         g.way = w;
@@ -1477,6 +1707,7 @@ void settle_events(Ctx &x, bool harvest) {
         if (flooded) next += (next.empty() ? "" : " ") + std::string("The extra water swelled a river into flood downstream.");
         if (next.empty()) next = "Its water has run its course.";
         r->next = next;
+        weather_story(x, e, *r);  // sprint 7: it may be remembered
         double people_n = 0.0, food = 0.0, w = 0.0;
         for (const int32_t id : e.helped_groups)
             if (const Group *g = s.group(id)) {
@@ -1624,13 +1855,13 @@ void step_season(Ctx &x) {
         // Farmers spread their stores until the harvest; foragers, and new
         // farmers still gathering while their first crop grows, live from
         // season to season.
-        const bool seasonal = g.way == Way::Foraging || g.first_crop;
+        const bool seasonal = g.way != Way::Farming || g.first_crop;  // herders too
         const int horizon = seasonal ? 2 : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
         const double ration = std::clamp(g.stores / (need * horizon), 0.0, 1.0);
         const double eaten = need * ration;
         g.stores = std::max(0.0, g.stores - eaten);
         g.hunger = 1.0 - ration;
-        g.stores *= 1.0 - people::kSpoilPerYear * 0.25;
+        g.stores *= 1.0 - spoil_per_year(s, g) * 0.25;
         // The harvest comes in at the end of its season.
         if (g.way == Way::Farming && harvest) {
             g.last_harvest = g.grown;
@@ -1653,7 +1884,7 @@ void step_season(Ctx &x) {
             g.year_dry = g.year_flood = g.year_cold = 0.0;
         }
         g.stores = std::min(g.stores, store_cap(g));
-        if (harvest || g.way == Way::Foraging) g.fed_at_harvest = g.stores / n;
+        if (harvest || g.way != Way::Farming) g.fed_at_harvest = g.stores / n;
         // Births and deaths.
         double dead = 0.0;
         if (g.hunger > people::kRationMargin) {
@@ -1664,7 +1895,7 @@ void step_season(Ctx &x) {
         } else if (g.hunger < 0.02) {
             const double ratio = g.way == Way::Farming ? (g.last_harvest > 0.0 ? g.last_harvest / n : cap / n)
                                                        : cap * f.total / n;
-            const double r = g.way == Way::Farming ? people::kGrowthFarming : people::kGrowthForaging;
+            const double r = way_growth(g.way);
             // They keep a margin (the preventive check): growth slows as what
             // their land could feed per person falls toward it, and stops there.
             const double room = y.for_way(g.way) / n;
@@ -1691,6 +1922,22 @@ void step_season(Ctx &x) {
         for (size_t i = 0; i < s.groups.size(); ++i) {
             const Way w = way_for(s, world.land(s.groups[i].cell));
             if (w == s.groups[i].way) continue;
+            // The first time farmers give up their fields for herds, say why (sprint 7).
+            if (w == Way::Herding && s.groups[i].way == Way::Farming &&
+                std::none_of(s.record.begin(), s.record.end(), [](const RecordEntry &e) { return e.title == "The first herders"; })) {
+                const LandYield &y = world.land(s.groups[i].cell);
+                RecordEntry e;
+                e.years = to;
+                e.kind = RecordKind::Settled;
+                e.title = "The first herders";
+                e.text = "At " + s.groups[i].place + " the grain fails more years than it grows: the people there turn to herding, and follow their animals over the grass.";
+                e.cause = "About " + thousands(y.rain_mm) + " mm of rain a year: too little for fields to be sure of a crop, enough for grass.";
+                e.next = "Herds follow the pasture, which bends with the rain less than grain does; herders store little, and move.";
+                e.has_place = true;
+                e.place = world.grid().center(s.groups[i].cell);
+                e.people = s.groups[i].people;
+                s.add(e);
+            }
             s.groups[i].way = w;
             s.groups[i].first_crop = w == Way::Farming;
             const Group copy = s.groups[i];
@@ -1709,8 +1956,11 @@ void step_season(Ctx &x) {
             g.last_split_years = to;
             Group &n = found_group(x, s.groups[i], target, people::kSplitShare, to);
             const Group copy = n;
+            story_turned(x, copy);
             firsts_for(x, copy);
         }
+        // Where the near land is full, pioneers go farther (sprint 7).
+        send_pioneers(x);
     }
     // The hungry leave for better land, if they can find it.
     {
@@ -1735,6 +1985,7 @@ void step_season(Ctx &x) {
             g.hungry_seasons = 0;
             Group &m = found_group(x, s.groups[i], target, people::kMoveShare, to);
             m.hungry_seasons = 0;
+            story_turned(x, m);
             const Vec3 at = world.grid().center(m.cell);
             // One entry per problem tells of everyone who left; the first
             // move of all is told even without one.
@@ -1768,12 +2019,17 @@ void step_season(Ctx &x) {
             firsts_for(x, copy);
         }
     }
+    // Sprint 7: once a year the routes, the peoples and their contacts; every
+    // season, what passes between peoples.
+    if (harvest) yearly_peoples(x);
+    seasonal_contact(x);
     // The next season begins: the outlook is as of its start.
     ++s.season;
     s.season_start_years = to;
     refresh_outlooks(x);
     update_problems(x);
     settle_events(x, harvest);
+    seasonal_voices(x);  // sprint 7: the chronicles
 
     // Population marks.
     const double pop = s.population();
@@ -1805,7 +2061,7 @@ void step_season(Ctx &x) {
     }
 }
 
-}  // namespace
+}  // namespace detail
 
 void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, double now) {
     (void)now;
@@ -1813,6 +2069,7 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     uint64_t key = hash64(static_cast<uint64_t>(s.season) * 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(s.next_event));
     key = hash64(key ^ static_cast<uint64_t>(s.next_group) << 20 ^ static_cast<uint64_t>(s.groups.size()) << 40);
     key = hash64(key ^ static_cast<uint64_t>(std::llround(s.known_km)));
+    key = hash64(key ^ static_cast<uint64_t>(s.next_river_move) * 0xD1B54A32D192ED03ull);
     for (const Group &g : s.groups) key = hash64(key ^ static_cast<uint64_t>(g.cell) * 31u ^ static_cast<uint64_t>(g.way));
     key |= 1u;  // never 0, the empty view's key
     if (key == v.key && !v.cells.empty()) return;
@@ -1881,6 +2138,30 @@ ScoreSample score_now(const Society &s, double now) {
     return sc;
 }
 
+ScoreSample score_people(const Society &s, int32_t people, double now) {
+    ScoreSample sc;
+    sc.years = now;
+    double poorest = 9.0, happy = 0.0, n = 0.0;
+    bool any = false;
+    for (const Group &g : s.groups) {
+        if (g.people != people) continue;
+        any = true;
+        poorest = std::min(poorest, g.food_year);
+        happy += g.population * std::min(g.well_seasons, 20) / 20.0;
+        n += g.population;
+    }
+    sc.population = n;
+    sc.poorest = any ? std::clamp(poorest, 0.0, 1.5) : 1.0;
+    sc.happiness = n > 0.0 ? happy / n : 1.0;
+    return sc;
+}
+
+std::string people_label(const Society &s, const Species &species, int32_t people) {
+    const People *p = s.people_of(people);
+    if (p && !p->name.empty()) return "the " + p->name;
+    return species.name.empty() ? std::string("the people") : "the " + species.name;
+}
+
 void begin_society(Society &s, SocietyWorld &world, const Species &species, double now, double year_years,
                    double spring_years) {
     const std::vector<Diversion> diversions = s.diversions;
@@ -1917,6 +2198,14 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
             }
             if (best >= 0) cells.push_back(best);
         }
+    }
+    // One people, for now: the first tool users (sprint 7).
+    {
+        People first;
+        first.id = s.next_people++;
+        first.founded_years = now;
+        first.home = species.origin;
+        s.peoples.push_back(first);
     }
     const double shares[3] = {0.5, 0.25, 0.25};
     for (size_t i = 0; i < cells.size(); ++i) {

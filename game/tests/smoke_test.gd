@@ -20,6 +20,10 @@ func _initialize() -> void:
 		print("  FAIL  SimCore class not registered: the extension did not load")
 		quit(1)
 		return
+	# The build's commit, which the title screen shows.
+	var info: Dictionary = SimCore.build_info()
+	var sha := String(info.get("sha", ""))
+	_check(sha.length() >= 7 and sha != "unknown", "the build knows its commit (%s)" % sha)
 	var sim: RefCounted = ClassDB.instantiate("SimCore")
 	sim.new_planet({"seed": 7, "start_mode": "seeded", "grid_level": 5, "climate_level": 4})
 	sim.run_ticks_now(10)

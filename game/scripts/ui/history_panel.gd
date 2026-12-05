@@ -10,6 +10,7 @@ extends PanelContainer
 var main: Node
 var _box: VBoxContainer
 var _key := ""
+var _titles := {}  # record id -> [title, years], for entries that trace back to another
 
 
 func setup(main_node: Node) -> void:
@@ -19,6 +20,11 @@ func setup(main_node: Node) -> void:
 	offset_left = -12 - 420
 	offset_top = 64
 	offset_bottom = -110
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = UiTheme.PANEL_SOLID
+	bg.set_corner_radius_all(8)
+	bg.set_content_margin_all(12)
+	add_theme_stylebox_override("panel", bg)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
@@ -37,7 +43,9 @@ func toggle() -> void:
 		UiMotion.reveal(self, Vector2(1.0, 0.5))
 
 
-const KIND_COLOURS := {2: Color(0.55, 0.78, 1.0), 3: Color(1.0, 0.68, 0.30), 5: Color(0.80, 0.72, 1.0)}
+const KIND_COLOURS := {2: Color(0.55, 0.78, 1.0), 3: Color(1.0, 0.68, 0.30), 5: Color(0.80, 0.72, 1.0),
+	9: Color(0.95, 0.80, 0.45), 10: Color(0.75, 0.85, 0.95), 11: Color(1.0, 0.85, 0.45), 12: Color(0.95, 0.40, 0.32),
+	13: Color(0.85, 0.75, 1.0), 14: Color(0.45, 0.75, 1.0)}
 
 
 func refresh(force := false) -> void:
@@ -81,6 +89,9 @@ func refresh(force := false) -> void:
 	_box.add_child(UiTheme.note("Newest first. Each crisis and each thing you did, from its cause to what it led to."))
 	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
 	var record: Array = main.sim.get_record()
+	_titles.clear()
+	for e in record:
+		_titles[int(e["id"])] = [String(e["title"]), float(e["years"])]
 	record.reverse()
 	for e in record.slice(0, 40):
 		_add_entry(e, emerged)
@@ -103,6 +114,12 @@ func _add_entry(e: Dictionary, emerged: float) -> void:
 		row.add_child(show)
 	_box.add_child(row)
 	_box.add_child(UiTheme.note(String(e["text"])))
+	# Sprint 7: an earlier act this traces back to (a river moved, the act a story grew from).
+	var back: int = int(e.get("cause_record", -1))
+	if back >= 0 and _titles.has(back):
+		var because := UiTheme.note("Because of: %s (year %d)" % [_titles[back][0], int(floor(float(_titles[back][1]) - emerged)) + 1])
+		because.add_theme_color_override("font_color", Color(0.55, 0.78, 1.0))
+		_box.add_child(because)
 	for part in [["Why", "cause"], ["What it did", "effect"], ["What next", "next"]]:
 		var text: String = e.get(part[1], "")
 		if text != "":

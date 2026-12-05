@@ -37,26 +37,27 @@ The live odds of first life and the moment it appears are built (sprint 2, [FIRS
 
 ## 4. Early intelligence
 
-Sprint 5 built a first slice (the species, its homeland, paid rain, the first harvest), and sprint 6 the first society loop ([report](docs/sprints/06-first-society-loop/REPORT.md)): a people of groups that forage, farm, grow, crowd, go hungry and move; rivers; weather that varies; problems warned of before they land; rain and clear skies with previews; event-aware time; a record of cause and consequence; mana from history; the people's scoreboard. Still to come:
+Sprint 5 built a first slice (the species, its homeland, paid rain, the first harvest), sprint 6 the first society loop ([report](docs/sprints/06-first-society-loop/REPORT.md)): a people of groups that forage, farm, grow, crowd, go hungry and move; rivers; weather that varies; problems warned of before they land; rain and clear skies with previews; event-aware time; a record of cause and consequence; mana from history; the people's scoreboard. Sprint 7 ([report](docs/sprints/07-peoples-apart/REPORT.md)) split the species into peoples set apart by geography, with ways of life from their land, contact (trade in food and salt, raids), the first chronicles, moving a river and the first myths. Still to come:
 
 - Playtest the loop with players who haven't read the design notes, and Connie's review of the sprint 6 decisions (the list in its report): is it a game, a waiting room, or a stream of interruptions?
 - The middle stretch: once the first villages are settled, the people grow for centuries without trouble before their land fills. Frontier troubles, or faster filling, might give that stretch its own decisions.
 - Terrain that reads better close up: sharper relief, and rivers carved into it rather than drawn over it.
-- More of the toolbelt: a river's course (sprint 7), a single volcano, and tools that make the late, crowded centuries answerable.
+- More of the toolbelt: a single volcano, regional climate, and tools that make the late, crowded centuries answerable (sprint 7 built a river's course).
+- Playtest the peoples (sprint 7) with players who haven't read the design notes: do they read why peoples differ, predict a raid, answer it through geography, and want to see what comes next? And Connie's review of the sprint 7 decisions (the list in its report).
 - Climate stability pressures that decide whether and where a thinking species emerges, beyond sprint 5's rule.
 
 ## 5. Society and civilization
 
 - How a society changes over time beyond food and numbers: culture, ideology, technology (sprint 6 proposes only what the first loop needs).
-- Geography shaping agriculture, resources, trade routes, culture and ideology, with no placed ideologies.
-- The invisible god: the player's acts leave fingerprints on culture, so a flood can become a sacred myth, but nobody learns the god exists or worships it.
+- Geography shaping agriculture, resources, trade routes, culture and ideology, with no placed ideologies (sprint 7: ways of life, salt and food trade, raids; more goods, technology and ideas spreading are still to come).
+- The invisible god: the player's acts leave fingerprints on culture beyond sprint 7's one rule (stories that change where a people settles), but nobody learns the god exists or worships it.
 - Civilization-era powers that all work through the physical world: revealing resources, opening floodplains and routes, disease, and climate events.
 - City-scale zoom.
 - Societies that keep advancing toward their own version of modernity.
 
 ## 6. Detective play: chronicles, crises and mastery
 
-- Living chronicles: people's voices, read region by region, hinting at the next nudge, including misleading ones.
+- Living chronicles beyond sprint 7's first version: voices for later eras (traders, scholars), reading region by region as a skill that grows, and whether a wrong voice should ever be explained before its trouble ends.
 - Crises that reward early attention beyond the weather (sprint 6 built them for droughts, floods, cold years and crowding), such as a volcano that grew from an early decision.
 - Warning signs that become easier to read as tools improve.
 - Detectors that automate what the player has mastered by hand, such as an earthquake detector.

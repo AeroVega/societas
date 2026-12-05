@@ -133,8 +133,9 @@ struct Snapshot {
     std::vector<EventView> events;
     ScoreSample score;
     std::vector<SocietyView::River> rivers;
-    int preview_tool = -1;       // the tool previewed (-1: none)
+    int preview_tool = -1;       // the tool previewed (-1: none; 2: moving a river)
     ToolPreview preview;
+    RiverPlan river_plan;        // sprint 7: what moving a river would do, when that tool is armed
 
     // Per-cell fields on the display grid.
     std::vector<float> elevation;

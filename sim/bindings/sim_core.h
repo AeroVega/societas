@@ -59,6 +59,13 @@ public:
     void set_attention(int level);
     void run_to_event();
     void set_tool_preview(int tool, const godot::Vector3 &direction);
+    // Sprint 7: move the river nearest a place through it (the preview is
+    // tool 2 of set_tool_preview, in later snapshots under state.river_preview),
+    // and rename a people.
+    void move_river(const godot::Vector3 &direction);
+    void rename_people(int people, const godot::String &name);
+    // The chronicles: the latest voices, oldest first.
+    godot::Array get_voices() const;
     // Texture G (Part 2): the society's last season on the known land.
     godot::PackedByteArray get_texture_g() const;
     int64_t get_texture_g_key() const;
@@ -74,6 +81,8 @@ public:
                                              const godot::PackedVector3Array &directions, double exaggeration,
                                              bool detail) const;
     static godot::PackedStringArray society_speed_names();
+    // {sha, date, dirty}: the commit this build came from (the title screen shows it).
+    static godot::Dictionary build_info();
     // Close-up terrain over a disc: [vertices, normals, custom0 (three cells
     // and the height), custom1 (three weights and the reach), indices], from
     // the held snapshot, displaced as the globe shader would at `exaggeration`.

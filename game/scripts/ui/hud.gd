@@ -1008,6 +1008,7 @@ func _sync_part(state: Dictionary) -> void:
 	if is_locked:
 		part2.update(state)
 		main.history_panel.refresh()
+		main.chronicles_panel.refresh()
 
 
 func on_part2_started() -> void:
@@ -1024,10 +1025,12 @@ func on_rain_changed() -> void:
 
 # Time stopped (or slowed) for something in the people's history: say what
 # and where, with a way to look and a way to carry on (sprint 6).
-const INTERRUPT_TITLES := ["Trouble is coming", "Hunger", "People on the move", "Mana", "New land", "The first harvest"]
+const INTERRUPT_TITLES := ["Trouble is coming", "Hunger", "People on the move", "Mana", "New land", "The first harvest",
+	"A people of their own", "Peoples meet", "A story is told", "Raiders may come", "Raiders"]
 var _interrupt: PanelContainer
 var _interrupt_title: Label
 var _interrupt_text: Label
+var _interrupt_voice: Label  # sprint 7: a voice from the place
 var _interrupt_dir := Vector3.ZERO
 
 
@@ -1049,6 +1052,12 @@ func _build_interrupt() -> void:
 	_interrupt_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_interrupt_text.custom_minimum_size = Vector2(620, 0)
 	col.add_child(_interrupt_text)
+	_interrupt_voice = Label.new()
+	_interrupt_voice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_interrupt_voice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_interrupt_voice.custom_minimum_size = Vector2(620, 0)
+	_interrupt_voice.add_theme_color_override("font_color", Color(1.0, 0.93, 0.80))
+	col.add_child(_interrupt_voice)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
@@ -1068,8 +1077,12 @@ func on_interrupt(it: Dictionary) -> void:
 		_build_interrupt()
 	var kind: int = clampi(int(it.get("kind", 0)), 0, INTERRUPT_TITLES.size() - 1)
 	_interrupt_title.text = INTERRUPT_TITLES[kind] + ("" if it.get("paused", false) else "   (time slowed)")
-	_interrupt_title.add_theme_color_override("font_color", UiTheme.WARN if kind == 0 else (Color(0.95, 0.42, 0.35) if kind == 1 else UiTheme.ACCENT))
+	_interrupt_title.add_theme_color_override("font_color", UiTheme.WARN if kind in [0, 9] else (Color(0.95, 0.42, 0.35) if kind in [1, 10] else UiTheme.ACCENT))
 	_interrupt_text.text = String(it.get("text", ""))
+	var voice := String(it.get("voice", ""))
+	_interrupt_voice.text = "“%s”
+— %s" % [voice, it.get("voice_by", "")] if voice != "" else ""
+	_interrupt_voice.visible = voice != ""
 	_interrupt_dir = it.get("direction", Vector3.ZERO) if it.get("has_place", false) else Vector3.ZERO
 	_interrupt_paused = it.get("paused", false)
 	_interrupt_until = Time.get_ticks_msec() + 8000

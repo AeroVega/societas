@@ -87,6 +87,9 @@ struct Drainage {
     uint64_t fingerprint() const;
 };
 
+// The share of a cell that is floodplain with a river of this flow through it.
+double floodplain_share_for(double flow_km3);
+
 // Builds the drainage from the land, the sea level and the climate's normals
 // (annual mean temperature and rain per cell). Diversions that are not to a
 // neighbour, or that would make water run in a circle, are skipped.

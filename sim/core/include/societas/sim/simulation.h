@@ -192,6 +192,8 @@ public:
     const SocietyView &society_view_cached() const { return society_view_; }
     // What a weather tool would do if cast at `where` now (for the preview).
     ToolPreview preview_weather(WeatherTool tool, const Vec3 &where);
+    // What moving the river nearest `where` through it would do (sprint 7).
+    RiverPlan plan_river(const Vec3 &where);
     // The climate's normals kept at the commit, one per display cell (half floats).
     const std::vector<uint16_t> &normal_temperature() const { return normal_temp_; }
     const std::vector<uint16_t> &normal_rain() const { return normal_rain_; }
@@ -226,10 +228,12 @@ public:
     // Version 6 (sprint 5) adds the era, the eons' history, the species and
     // Part 2's society, and a text field in the command log. Version 7
     // (sprint 6) adds the climate's normals and the society's people,
-    // weather, problems, record, triggers and attention. Older saves are
-    // refused with a message (backwards compatibility is not a priority,
-    // Connie, Dec 4, 2026); read_info still lists them.
-    static constexpr uint32_t kSaveVersion = 7;
+    // weather, problems, record, triggers and attention. Version 8 (sprint 7)
+    // adds the peoples, their contacts, marks on the land, voices, myths and
+    // moved rivers. Older saves are refused with a message (backwards
+    // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
+    // lists them.
+    static constexpr uint32_t kSaveVersion = 8;
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -258,6 +262,8 @@ private:
     void commit_world();
     void name_species(const std::string &name);
     void cast_weather(WeatherTool tool, const Vec3 &where);
+    void move_river(const Vec3 &where);
+    void rename_people(int32_t people, const std::string &name);
     void update_society();
     void build_society_world();
     double homeland_spring(double now) const;

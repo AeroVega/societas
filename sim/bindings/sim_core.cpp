@@ -1,5 +1,7 @@
 #include "sim_core.h"
 
+#include "build_info.h"
+
 #include <cmath>
 #include <cstring>
 
@@ -163,6 +165,9 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_attention", "level"), &SimCore::set_attention);
     ClassDB::bind_method(D_METHOD("run_to_event"), &SimCore::run_to_event);
     ClassDB::bind_method(D_METHOD("set_tool_preview", "tool", "direction"), &SimCore::set_tool_preview);
+    ClassDB::bind_method(D_METHOD("move_river", "direction"), &SimCore::move_river);
+    ClassDB::bind_method(D_METHOD("rename_people", "people", "name"), &SimCore::rename_people);
+    ClassDB::bind_method(D_METHOD("get_voices"), &SimCore::get_voices);
     ClassDB::bind_method(D_METHOD("get_texture_g"), &SimCore::get_texture_g);
     ClassDB::bind_method(D_METHOD("get_texture_g_key"), &SimCore::get_texture_g_key);
     ClassDB::bind_method(D_METHOD("get_rivers"), &SimCore::get_rivers);
@@ -171,6 +176,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail"),
                          &SimCore::surface_points);
     ClassDB::bind_static_method("SimCore", D_METHOD("society_speed_names"), &SimCore::society_speed_names);
+    ClassDB::bind_static_method("SimCore", D_METHOD("build_info"), &SimCore::build_info);
     ClassDB::bind_method(D_METHOD("rain_total_mm", "center", "at"), &SimCore::rain_total_mm);
 }
 
@@ -297,6 +303,39 @@ void SimCore::set_tool_preview(int tool, const Vector3 &direction) {
     runner_->set_preview(tool, direction.length() > 1e-9 ? core::normalize(to_core(direction)) : core::Vec3{0.0, 0.0, 1.0});
 }
 
+void SimCore::move_river(const Vector3 &direction) {
+    runner_->push(core::Command::move_river(core::normalize(to_core(direction))));
+}
+
+void SimCore::rename_people(int people, const String &name) {
+    runner_->push(core::Command::rename_people(people, std::string(name.utf8().get_data())));
+}
+
+Array SimCore::get_voices() const {
+    Array out;
+    const core::Snapshot &s = *held_;
+    for (const auto &v : s.society.voices) {
+        Dictionary e;
+        e["id"] = v.id;
+        e["years"] = v.years;
+        e["people"] = v.people;
+        e["people_name"] = String::utf8(core::people_label(s.society, s.species, v.people).c_str());
+        e["group"] = v.group;
+        e["direction"] = to_godot(v.place);
+        e["where"] = String::utf8(v.where.c_str());
+        e["role"] = String(core::voice_role_name(v.role));
+        e["topic"] = static_cast<int>(v.topic);
+        e["topic_name"] = String(core::voice_topic_name(v.topic));
+        e["speaker"] = String::utf8(v.speaker.c_str());
+        e["text"] = String::utf8(v.text.c_str());
+        e["truth"] = String::utf8(v.truth.c_str());
+        e["misleading"] = v.misleading;
+        e["resolved"] = v.resolved;
+        out.push_back(e);
+    }
+    return out;
+}
+
 PackedByteArray SimCore::get_texture_g() const { return to_bytes(held_->texture_g); }
 int64_t SimCore::get_texture_g_key() const { return static_cast<int64_t>(held_->texture_g_key); }
 
@@ -347,6 +386,8 @@ Array SimCore::get_record() const {
         r["after_harvest"] = e.after_harvest;
         r["problem"] = e.problem;
         r["open"] = e.open;
+        r["people"] = e.people;
+        r["cause_record"] = e.cause_record;
         out.push_back(r);
     }
     return out;
@@ -387,6 +428,8 @@ PackedVector3Array SimCore::surface_points(const Vector3 &center, double radius_
     }
     return out;
 }
+
+Dictionary SimCore::build_info() { return societas_build_info(); }
 
 PackedStringArray SimCore::society_speed_names() {
     PackedStringArray a;
@@ -452,6 +495,14 @@ Dictionary SimCore::society_rules() {
         triggers.push_back(e);
     }
     d["triggers"] = triggers;
+    // Sprint 7: moving a river.
+    Dictionary river;
+    river["cost"] = core::rivers::kCost;
+    river["reach_cells"] = core::rivers::kReachCells;
+    river["max_climb_m"] = core::rivers::kMaxClimbM;
+    river["min_flow_km3"] = core::rivers::kMinFlowKm3;
+    river["tool_index"] = core::kRiverToolIndex;
+    d["river"] = river;
     d["again_mana"] = core::kHardTimesAgainMana;
     d["plenty_mana"] = core::kPlentyMana;
     d["plenty_years"] = core::society::kPlentyYears;
@@ -809,6 +860,9 @@ Dictionary SimCore::get_state() const {
         e["direction"] = g.cell >= 0 && g.cell < cells ? to_godot(s.grid->center(g.cell)) : Vector3();
         e["population"] = g.population;
         e["farming"] = g.way == core::Way::Farming;
+        e["way"] = static_cast<int>(g.way);
+        e["people"] = g.people;
+        e["raided_years"] = g.raided_years;
         e["first_crop"] = g.first_crop;
         e["stores_years"] = g.population > 0.0 ? g.stores / g.population : 0.0;
         e["food_year"] = g.food_year;
@@ -875,6 +929,106 @@ Dictionary SimCore::get_state() const {
     society["groups"] = groups;
     society["problems"] = problems;
     society["events"] = weather;
+    // Sprint 7: the peoples and their dials, contacts and routes, marks on
+    // the land, stories, moved rivers, and the chronicles' change key.
+    Array peoples, contacts, marks, myths, moves;
+    for (const auto &p : so.peoples) {
+        Dictionary e;
+        e["id"] = p.id;
+        e["name"] = String::utf8(core::people_label(so, sp, p.id).c_str());
+        e["own_name"] = String::utf8(p.name.c_str());
+        e["renamed"] = p.renamed;
+        e["parent"] = p.parent;
+        e["founded_years"] = p.founded_years;
+        e["direction"] = to_godot(p.home);
+        e["barrier"] = String::utf8(p.barrier.c_str());
+        e["origin"] = String::utf8(p.origin.c_str());
+        e["way"] = static_cast<int>(p.way);
+        e["way_name"] = String(core::life_way_name(p.way));
+        e["food"] = String(core::life_way_food(p.way));
+        e["salt"] = p.salt;
+        e["salt_traded"] = p.salt_traded;
+        e["groups"] = p.groups;
+        const core::ScoreSample sc = core::score_people(so, p.id, s.time_years);
+        e["population"] = sc.population;
+        e["poorest"] = sc.poorest;
+        e["happiness"] = sc.happiness;
+        // Where most of them live now: their biggest place.
+        const core::Group *big = nullptr;
+        for (const auto &g : so.groups)
+            if (g.people == p.id && (!big || g.population > big->population)) big = &g;
+        e["heart"] = big && big->cell >= 0 && big->cell < cells ? to_godot(s.grid->center(big->cell)) : to_godot(p.home);
+        peoples.push_back(e);
+    }
+    for (const auto &c : so.contacts) {
+        Dictionary e;
+        e["a"] = c.a;
+        e["b"] = c.b;
+        e["cost"] = c.cost;
+        e["state"] = static_cast<int>(c.state);
+        e["current"] = c.current;
+        e["met_years"] = c.met_years;
+        e["food_ab"] = c.food_ab;
+        e["food_ba"] = c.food_ba;
+        e["food_total"] = c.food_total;
+        e["salt_ab"] = c.salt_ab;
+        e["salt_ba"] = c.salt_ba;
+        e["threat"] = std::max(c.threat_ab, c.threat_ba);
+        e["raids"] = c.raids;
+        e["last_raid_years"] = c.last_raid_years;
+        e["last_trade_years"] = c.last_trade_years;
+        PackedVector3Array path;
+        for (const int32_t cell : c.path)
+            if (cell >= 0 && cell < cells) path.push_back(to_godot(s.grid->center(cell)));
+        e["path"] = path;
+        contacts.push_back(e);
+    }
+    for (const auto &m : so.marks) {
+        Dictionary e;
+        e["kind"] = static_cast<int>(m.kind);
+        e["years"] = m.years;
+        e["people"] = m.people;
+        e["direction"] = m.cell >= 0 && m.cell < cells ? to_godot(s.grid->center(m.cell)) : Vector3();
+        marks.push_back(e);
+    }
+    for (const auto &m : so.myths) {
+        Dictionary e;
+        e["id"] = m.id;
+        e["people"] = m.people;
+        e["years"] = m.years;
+        e["kind"] = static_cast<int>(m.kind);
+        e["blessed"] = m.blessed;
+        e["direction"] = to_godot(m.place);
+        e["radius_km"] = m.radius_km;
+        e["title"] = String::utf8(m.title.c_str());
+        e["story"] = String::utf8(m.story.c_str());
+        e["effect"] = String::utf8(m.effect.c_str());
+        e["followers"] = m.followers;
+        myths.push_back(e);
+    }
+    for (const auto &m : so.river_moves) {
+        Dictionary e;
+        e["years"] = m.years;
+        e["from"] = m.from >= 0 && m.from < cells ? to_godot(s.grid->center(m.from)) : Vector3();
+        e["target"] = m.target >= 0 && m.target < cells ? to_godot(s.grid->center(m.target)) : Vector3();
+        e["flow_km3"] = m.flow_km3;
+        PackedVector3Array dried;  // the old bed, from the break down
+        if (m.from >= 0 && m.from < cells) dried.push_back(to_godot(s.grid->center(m.from)));
+        for (const int32_t c : m.dried)
+            if (c >= 0 && c < cells) dried.push_back(to_godot(s.grid->center(c)));
+        e["dried"] = dried;
+        moves.push_back(e);
+    }
+    society["peoples"] = peoples;
+    society["contacts"] = contacts;
+    society["marks"] = marks;
+    society["myths"] = myths;
+    society["river_moves"] = moves;
+    society["river_moves_made"] = so.next_river_move;  // never falls (old moves are dropped after 300 years)
+    int64_t voice_key = so.next_voice;
+    for (const auto &v : so.voices) voice_key = voice_key * 31 + (v.resolved ? 1 : 0);
+    society["voice_key"] = voice_key;
+    society["voice_count"] = static_cast<int64_t>(so.voices.size());
     // The record's newest change, so the view rebuilds it only then.
     uint64_t record_key = so.record.size();  // unsigned: it wraps, by design
     for (const auto &e : so.record)
@@ -895,6 +1049,14 @@ Dictionary SimCore::get_state() const {
     interrupt["has_place"] = so.interrupt.has_place;
     interrupt["direction"] = to_godot(so.interrupt.place);
     interrupt["problem"] = so.interrupt.problem;
+    // The voice from the place it is about (sprint 7).
+    for (const auto &v : so.voices)
+        if (v.id == so.interrupt.voice) {
+            interrupt["voice"] = String::utf8(v.text.c_str());
+            interrupt["voice_by"] = String::utf8((v.speaker + ", " + core::voice_role_name(v.role) + " of " +
+                                                  core::people_label(so, sp, v.people))
+                                                     .c_str());
+        }
     society["interrupt"] = interrupt;
     d["society"] = society;
     // A weather tool's preview at the pointer, when one is armed.
@@ -926,6 +1088,46 @@ Dictionary SimCore::get_state() const {
         preview["effects"] = effects;
     }
     d["preview"] = preview;
+    // Sprint 7: what moving a river would do, while that tool is armed.
+    Dictionary rp;
+    const core::RiverPlan &plan = s.river_plan;
+    rp["armed"] = s.preview_tool == core::kRiverToolIndex;
+    rp["valid"] = plan.valid;
+    rp["reason"] = String::utf8(plan.reason.c_str());
+    rp["cost"] = plan.cost;
+    rp["affordable"] = plan.affordable;
+    if (plan.valid && s.grid) {
+        auto dirs = [&](const std::vector<int32_t> &cs) {
+            PackedVector3Array a;
+            for (const int32_t c : cs)
+                if (c >= 0 && c < cells) a.push_back(to_godot(s.grid->center(c)));
+            return a;
+        };
+        rp["from"] = to_godot(s.grid->center(plan.from));
+        rp["target"] = to_godot(s.grid->center(plan.target));
+        std::vector<int32_t> course{plan.from};
+        course.insert(course.end(), plan.new_course.begin(), plan.new_course.end());
+        rp["new_course"] = dirs(course);
+        std::vector<int32_t> old{plan.from};
+        old.insert(old.end(), plan.old_course.begin(), plan.old_course.end());
+        rp["old_course"] = dirs(old);
+        rp["flow_km3"] = plan.flow_km3;
+        rp["watered"] = plan.watered;
+        rp["dried"] = plan.dried;
+        rp["summary"] = String::utf8(plan.summary.c_str());
+        Array effects;
+        for (const auto &fx : plan.effects) {
+            Dictionary e;
+            e["group"] = fx.group;
+            e["place"] = String::utf8(fx.place.c_str());
+            e["people"] = fx.people;
+            e["before"] = fx.before;
+            e["after"] = fx.after;
+            effects.push_back(e);
+        }
+        rp["effects"] = effects;
+    }
+    d["river_preview"] = rp;
     // The speeds of this part of the game.
     PackedStringArray speed_names;
     if (s.era != core::Era::Worldbuilding)

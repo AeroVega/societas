@@ -68,6 +68,17 @@ Decided Dec 4, 2026 (Connie, in the sprint 5 brief), prototyped in sprint 5 ([re
 - **Mana comes from their history.** Moments they would remember: the first harvest, the first village by a river, the first to settle beyond the homeland, a thousand people and more, hard times lived through, a generation without hunger. Never enough to fix everything.
 - **The scoreboard measures this people.** Population is everyone; prosperity of the poorest is the food the worst-off place has for the year ahead; happiness is how secure food has been over the last five years. Planetary conditions keep their own names.
 
+### Peoples that geography sets apart
+
+**A proposal for Connie's review** (sprint 7, [report](sprints/07-peoples-apart/REPORT.md); the numbers are in the technical design's decision log). It widens the first society loop the way the core pillar promises: geography decides who has what, who can reach whom, and what happens when they meet.
+
+- **Land has a cost to cross.** Every place takes days to cross on foot or by boat: more in mountains, desert and cold, less along rivers; a shore is a short paddle, open sea a crossing few dared. Everything about peoples follows from these costs.
+- **A people is the groups that stay in touch.** Groups linked by short routes, within a month's travel of their homeland, are one people. A cluster cut off by a mountain range, a desert, a strait or plain distance for a century becomes a people of its own, with a name from the world's own sound (the player may rename it) and a way of life from its land: river farmers, farmers of rain-fed fields, herders of dry grassland, fishers of a coast, hunters and gatherers. Nobody places a culture.
+- **Contact follows from what each has and lacks, and the way between.** Salt (from coasts and salt lakes) keeps stores; food goes from plenty to hunger along easy routes and is eaten on long ones. Hunger beside full stores, on an open route, brings raids, warned of a season ahead: rain on the hungry, before they raid, takes away the reason. A raid burns a place, can drive its people out, and stops trade for a generation.
+- **The people speak (living chronicles, built).** A few voices a season, from the simulation's state: what each place's trouble is, as they see it. Many voices about one thing mark the real trouble; now and then a voice misreads it or wants what would harm them, and the record shows why once it is over. Nobody speaks to anyone; nobody prays.
+- **The first power over the land: a river's course (built).** The player can move a river into a new channel nearby: it waters new land and dries the old, and its consequences (a flood on the new plain, hunger on the old bed) come due years later and are traced to it in the record.
+- **The invisible god's fingerprints (built, one rule).** An act that turns a people's fortunes (a rain that kept hunger away, a river that came or left, a deadly flood nobody stopped) may become a story they tell about the rain, the river or the valley. A story changes one thing they do: where they settle. Stories travel with a people that splits off. Nobody learns anyone did anything.
+
 ## Steering: nudge toward a living planet
 
 Dec 3, 2026, after the first playtest. In the opening chapters, always ask how the game can nudge the player toward a planet that can host life as we know it. A planet on which a society can never develop is a dead end, not an interesting choice.
@@ -173,6 +184,8 @@ Individual people's lived experiences, read region by region, are the game's hin
 - **Fits the invisible god:** people wish and grumble to nobody in particular, and you happen to be listening.
 - **Some voices mislead:** people don't always know what they need, and some want things that would harm them. These red herrings add difficulty.
 - **Reading them is a skill:** one voice may be wrong, but many people across a region grumbling about the same thing likely marks the true bottleneck.
+
+Sprint 7 built a first version for the early peoples: voices on the map close up and in a panel, grouped by place, with wrong ones explained once their trouble is over (see "Peoples that geography sets apart" above).
 
 ## Look and zoom levels
 
@@ -298,6 +311,8 @@ The base game rolls credits when your species leaves the cradle and becomes mult
 - [ ] How does mana flow beyond the first harvest: which pieces of a society's history earn it, and how much? Sprint 6 proposes a handful of moments (above, and the decision log), for review.
 - [ ] Does the eon film need more milestones (complex life, a mass extinction, an ice age) once the simulation can show their causes?
 - [ ] How does the species discover new land, and what does discovery unlock beyond close-up detail? Sprint 6: the known land grows as groups settle farther out, and the close-up terrain follows; nothing else is unlocked yet.
+- [ ] What should a people's identity be made of beyond its land and its stories (sprint 7 proposes only these, above)? Language, technology and ideology are still open.
+- [ ] How often should the chronicles mislead, and should a misleading voice ever be explained before its trouble is over? Sprint 7: about one in ten voices, explained once the trouble ends.
 
 First life (write-up and numbers in [FIRST-LIFE.md](sprints/02-planet-you-can-shape/FIRST-LIFE.md)):
 
