@@ -23,12 +23,12 @@ Climate, potential biomes, the atmosphere's carbonate-silicate thermostat and th
 
 ## 3. First life and the opening chapters
 
-The live odds of first life and the moment it appears are built (sprint 2, [FIRST-LIFE.md](docs/sprints/02-planet-you-can-shape/FIRST-LIFE.md)). Still to come:
+The live odds of first life and the moment it appears are built (sprint 2, [FIRST-LIFE.md](docs/sprints/02-planet-you-can-shape/FIRST-LIFE.md)). Sprint 5 prototyped the two-part structure ([report](docs/sprints/05-worldbuilding-to-intelligent-life/REPORT.md)): the commit that locks the planet, the eon film from first life to the first tool users, and a first slice of Part 2. Still to come:
 
+- Playtest the two-part split with players who haven't read the design notes: do they understand what locks, what the film shows, why the species appears where it does, and do they want to continue? And Connie's review of the sprint 5 decisions (the list in its report).
 - Tuning the first-life odds from play, and deciding what first cells lead to (open questions in [design notes](docs/design-notes.md)).
-- Planetary settings that lock in when first life appears, ending the early eon's design phase (which ones is an open question).
+- More milestones in the eon film once the simulation can show their causes: complex life, a mass extinction, an ice age. A climate that changes across the eons, not only the air.
 - Multicellular life and evolution responding to climate stability.
-- Fast-forward to the next milestone or event (first cells, a mass extinction).
 - A hook, not a chore: the early eons must be engaging for a new player and skippable for a veteran.
 - Parked hook ideas, to revisit as the narrative and mechanics take shape: **planting the story** (early shaping seeds hot spots, plate boundaries, basins and ore that come due later) and **eon-scale crises** (a runaway ice age or greenhouse rescued by moving a continent or opening a volcano).
 - Balance the acts and the runaways from play: how hard a planet must be pushed before it tips, and how a hard preset should feel.
@@ -37,9 +37,12 @@ The live odds of first life and the moment it appears are built (sprint 2, [FIRS
 
 ## 4. Early intelligence
 
-- Climate stability pressures that decide whether a thinking species emerges.
-- Regional powers: a river's course, a single volcano, regional climate.
-- Region-scale zoom and the regional climate tools that go with it.
+Sprint 5 built a first slice: the species arises by a seeded rule from the world, the player names it, sees its homeland close up, and may pay mana for one local power, rain, which can bring the society's first harvest. Still to come:
+
+- Discovery: the species exploring beyond its homeland, with close-up detail following it, and terrain that reads better close up (rivers, lakes, sharper relief).
+- A society that is more than one harvest a year: people, migration, settlements, and the first society-era decision the plain points toward.
+- Mana beyond the first harvest: which pieces of history earn it, and the toolbelt of local powers it pays for (weather first; a river's course, a single volcano later).
+- Climate stability pressures that decide whether and where a thinking species emerges, beyond sprint 5's rule.
 - Subtle early warning signs and the first readable clues of trouble.
 
 ## 5. Society and civilization
@@ -60,7 +63,7 @@ The live odds of first life and the moment it appears are built (sprint 2, [FIRS
 
 ## 7. Scoring, rewards and consequences
 
-- The shared scoreboard: population, prosperity of the poorest, and happiness, live from the barren rock. Before a society exists, the same three dials read for the era (how much of the planet can support life, how livable the harshest regions are, climate stability), each with a line saying what it measures right now.
+- The shared scoreboard: population, prosperity of the poorest, and happiness. The pre-society version (the same three dials read for the era, live from the barren rock; decided Dec 3, 2026) is to be revisited after the two-part structure is tested, as the sprint 5 brief asks: the game-direction review warned that dials whose meaning changes can lose players' trust.
 - Rare, earned rewards that bend the geography pillar, such as dropping a genius into a society.
 - Consequences that come due for neglected or mistaken geography.
 - Balancing rewards and consequences across a full playthrough.

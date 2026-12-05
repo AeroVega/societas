@@ -108,6 +108,13 @@ var _banner_title: Label
 var _banner_text: Label
 var _banner_until := 0
 var _legend_life := false
+# Part 2 (sprint 5).
+var part2: Part2Panel
+var _part1_boxes: Array[VBoxContainer] = []
+var _commit_button: Button
+var _subtitle: Label
+var _history_note: Label
+var _locked_shown := false
 
 
 func setup(main_node: Node) -> void:
@@ -241,7 +248,23 @@ func _build_left_panel() -> void:
 	title.text = "Societas"
 	title.add_theme_font_size_override("font_size", 26)
 	box.add_child(title)
-	_note(box, "Shape the stage: the star, the orbit, the oceans and the land.")
+	_subtitle = _note(box, "Shape the stage: the star, the orbit, the oceans and the land.")
+
+	# Part 2 (sprint 5): the species, mana and the rain, shown once the
+	# planet is committed; Part 1's controls hide then.
+	part2 = Part2Panel.new()
+	part2.setup(main)
+	part2.visible = false
+	box.add_child(part2)
+
+	var outer := box
+	box = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	outer.add_child(box)
+	_part1_boxes.append(box)
+	_commit_button = _button(box, "Begin the age of life…", func(): main.commit_panel.open())
+	_commit_button.custom_minimum_size = Vector2(0, 40)
+	_commit_button.tooltip_text = "Lock the planet and watch billions of years pass, until the first species that makes tools appears."
 
 	# The goal of this chapter comes first, then what could end it.
 	_build_life_section(box)
@@ -290,6 +313,7 @@ func _build_left_panel() -> void:
 	_ocean_row = [_value_labels["ocean"].get_parent(), _sliders["ocean"]]
 	_build_water_section(box)
 
+	box = outer
 	_heading(box, "Readings")
 	_readout = Label.new()
 	_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -298,8 +322,12 @@ func _build_left_panel() -> void:
 	_heading(box, "Atmosphere over time")
 	_history = HistoryChart.new()
 	box.add_child(_history)
-	_note(box, "At 100,000 years per second or faster, nudge the orbit and watch carbon dioxide answer.")
+	_history_note = _note(box, "At 100,000 years per second or faster, nudge the orbit and watch carbon dioxide answer.")
 
+	box = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	outer.add_child(box)
+	_part1_boxes.append(box)
 	# Sculpt
 	_heading(box, "Sculpt")
 	var brush_row := HBoxContainer.new()
@@ -322,6 +350,7 @@ func _build_left_panel() -> void:
 	_note(box, "Left-drag applies the brush, right-drag its opposite: Sculpt raises and lowers, Smooth and Roughen trade places. Drag moves the land; right-drag then spins the globe. Middle-drag moves the camera, Shift-scroll sizes the brush, Ctrl-scroll sets its strength. Gravity caps how high and deep the land can go.")
 	_relief_note = _note(box, "")
 
+	box = outer
 	var menu_row := HBoxContainer.new()
 	_button(menu_row, "Menu (Esc)", func(): main.pause_menu.open())
 	_button(menu_row, "Help (H)", toggle_help)
@@ -629,7 +658,7 @@ func _build_time_bar() -> void:
 	_speed_label.custom_minimum_size = Vector2(110, 0)
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	row.add_child(_speed_label)
-	_button(row, "+", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, SimCore.speed_names().size() - 1)))
+	_button(row, "+", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, main.max_speed_index())))
 	_clock = Label.new()
 	_clock.custom_minimum_size = Vector2(380, 0)
 	_clock.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -719,6 +748,12 @@ func _build_help() -> void:
 		["F5 / F9", "Quicksave or quickload"],
 		["Esc", "Menu: save, load, options, quit (after closing the brush and inspector)"],
 		["H or F1", "This help"],
+		["After the age of life begins", ""],
+		["R", "Rain: pick it, then click the land to pay mana for a year of rain"],
+		["G", "Homeland view (close to the ground) or the planet"],
+		["Y", "The planet's history; replay the eons"],
+		["Drag / middle-drag / wheel", "In the homeland view: turn the camera, move it over the land, come closer"],
+		["Space / Esc during the film", "Pause or continue / skip to the species"],
 	]:
 		var k := Label.new()
 		k.text = pair[0]
@@ -944,6 +979,38 @@ func _on_snapshot(state: Dictionary) -> void:
 		on_overlay_changed(_legend_overlay)
 	if main.selected_cell >= 0:
 		_inspector_dirty = true
+	_sync_part(state)
+
+
+# Part 1 shows the planet's controls and the way into the age of life; Part
+# 2 hides them (the planet is locked, and the core ignores them too) and
+# shows the species, mana and the rain.
+func _sync_part(state: Dictionary) -> void:
+	var is_locked: bool = state.get("locked", false)
+	if is_locked != _locked_shown:
+		_locked_shown = is_locked
+		for b in _part1_boxes:
+			b.visible = not is_locked
+		part2.visible = is_locked
+		_subtitle.text = "The age of life: watch the first tool users, or change the weather over one region." if is_locked \
+			else "Shape the stage: the star, the orbit, the oceans and the land."
+		_history_note.visible = not is_locked
+		on_overlay_changed(_legend_overlay)
+	if is_locked:
+		part2.update(state)
+		main.history_panel.refresh()
+
+
+func on_part2_started() -> void:
+	_sync_part(_state)
+	var sp: Dictionary = _state.get("species", {})
+	if String(sp.get("name", "")) != "":
+		flash("The %s, in their homeland. Space lets time run; R picks the rain." % sp["name"])
+
+
+func on_rain_changed() -> void:
+	if part2.visible:
+		part2.update(_state)
 
 
 func _update_life(state: Dictionary) -> void:
@@ -1130,6 +1197,12 @@ func _clock_text(state: Dictionary) -> String:
 	if state["params"]["axial_tilt_deg"] < 0.5:
 		season = "no tilt"
 	var text := "Year %d   day %d of %.0f   %s" % [year, day, o["year_days"], season]
+	if state.get("locked", false):
+		# Part 2 counts the species' own years; the planet's age is in the history.
+		var sp: Dictionary = state.get("species", {})
+		var since: float = t - float(sp.get("emerged_years", t))
+		var who: String = ("the " + String(sp["name"])) if String(sp.get("name", "")) != "" else "the first tool users"
+		text = "Year %d of %s   day %d of %.0f   %s" % [int(floor(since / year_years)) + 1, who, day, o["year_days"], season]
 	if main.illustrative_sky:
 		text += "   ·   day shown slowed"
 	return text
@@ -1178,7 +1251,9 @@ func on_overlay_changed(index: int) -> void:
 		c.queue_free()
 	match index:
 		0:
-			if _legend_life:
+			if _state.get("locked", false):
+				_legend_note("True colour: the planet as it would look from orbit, alive. Forest, grass and scrub where the climate lets plants grow; sea life in shallow and cold, upwelling water; bare rock, snow and ice where nothing grows.")
+			elif _legend_life:
 				_legend_note("True colour: the planet as it would look from orbit. Bare rock, darker where wet and paler up high; snow and ice; sea by depth. Its first cells are far too small to see, so still no green.")
 			else:
 				_legend_note("True colour: the planet as it would look from orbit. Bare rock, darker where wet and paler up high; snow and ice; sea by depth. No life yet, so no green.")

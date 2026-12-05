@@ -7,6 +7,7 @@ const SAVE_EXT := ".societas"
 const AUTOSAVE_SLOT := "autosave"
 const AUTOSAVE_PREVIOUS_SLOT := "autosave_previous"
 const SAFE_SLOT := "last_safe_point"  # written when the first warning sign of a runaway appears
+const BEFORE_LIFE_SLOT := "before_the_age_of_life"  # the designed world, written just before the commit
 const QUICKSAVE_SLOT := "quicksave"
 const TITLE_SCENE := "res://scenes/title.tscn"
 const NEW_GAME_SCENE := "res://scenes/new_game.tscn"

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 
 #include "societas/planet/planet.h"
 #include "societas/terrain/brush.h"
@@ -20,8 +21,12 @@ enum class CommandType : int32_t {
     Undo = 7,
     Redo = 8,
     Act = 9,  // an act at planetary scale (sim/fate.h): `act` at `brush.center`
+    // Part 2 (sim/eon.h, sim/society.h).
+    Commit = 10,       // begin the age of life: lock the planet and run the eons
+    NameSpecies = 11,  // the first tool users' name, in `text`
+    Rain = 12,         // paid rain centred on `brush.center`
 };
-constexpr int32_t kLastCommandType = 9;
+constexpr int32_t kLastCommandType = 12;
 
 struct Command {
     CommandType type = CommandType::SetParams;
@@ -32,6 +37,7 @@ struct Command {
     bool paused = false;
     bool flag = false;  // SetDeveloperMode: on or off
     int32_t act = 0;    // Act: an ActKind
+    std::string text;   // NameSpecies: the name
 
     static Command set_params(const PlanetParams &p, uint32_t mask = kParamAll) {
         Command c;
@@ -82,6 +88,16 @@ struct Command {
     static Command of(CommandType type) {
         Command c;
         c.type = type;
+        return c;
+    }
+    static Command name_species(const std::string &name) {
+        Command c = of(CommandType::NameSpecies);
+        c.text = name;
+        return c;
+    }
+    static Command rain(const Vec3 &where) {
+        Command c = of(CommandType::Rain);
+        c.brush.center = where;
         return c;
     }
 };

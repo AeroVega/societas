@@ -46,6 +46,22 @@ public:
     void brush_drag(const godot::Vector3 &from, const godot::Vector3 &to, double radius_km);  // moves the land under the brush  // an act at planetary scale (sim/fate.h)
     void undo();
     void redo();
+    // Part 2 (sprint 5): begin the age of life, name the species, pay for rain.
+    void commit();
+    void name_species(const godot::String &name);
+    void rain(const godot::Vector3 &direction);
+    // {ready, reason, locks: [{id, name, value}], seeds: [{id, title, text, advantage}]} (synchronous).
+    godot::Dictionary preview_commit();
+    // Close-up terrain over a disc: [vertices, normals, custom0 (three cells
+    // and the height), custom1 (three weights and the reach), indices], from
+    // the held snapshot, displaced as the globe shader would at `exaggeration`.
+    godot::Array get_region_mesh(const godot::Vector3 &center, double radius_km, int side, double exaggeration) const;
+    godot::PackedByteArray get_texture_f() const;
+    int64_t get_texture_f_key() const;
+    // The rules of Part 2's slice: mana, the rain's cost, radius, length and peak.
+    static godot::Dictionary society_rules();
+    // Extra rain (mm over the whole rain) at `at` from a rain centred on `center`.
+    double rain_total_mm(const godot::Vector3 &center, const godot::Vector3 &at) const;
     void load_bytes(const godot::PackedByteArray &bytes);
     void set_publish_interval(int ticks);
     void set_worker_threads(int threads);

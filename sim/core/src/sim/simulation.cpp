@@ -78,6 +78,7 @@ void write_command(ByteWriter &w, const RecordedCommand &rc) {
     w.put(c.brush.from.x);  // the drag brush's start
     w.put(c.brush.from.y);
     w.put(c.brush.from.z);
+    w.put_string(c.text);   // the species' name (version 6)
 }
 
 bool read_command(ByteReader &r, RecordedCommand &rc) {
@@ -101,6 +102,7 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     r.get(c.brush.from.x);
     r.get(c.brush.from.y);
     r.get(c.brush.from.z);
+    r.get_string(c.text, 256);
     if (!r.ok() || type < 0 || type > kLastCommandType || kind < 0 || kind > kLastBrushKind || c.act < 0 ||
         c.act > kLastActKind)
         return false;
@@ -312,6 +314,11 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
         fate_.moon_years = 0.0;
     }
     fate_.ice_reference_m = ice_locked_m();
+    era_ = Era::Worldbuilding;
+    eon_ = EonHistory{};
+    species_ = Species{};
+    society_ = Society{};
+    bump_eon_serial();
     update_life(0.0);
     read_fate();
     return true;
@@ -361,7 +368,33 @@ void Simulation::on_params_changed(const PlanetParams &old) {
 
 void Simulation::apply(const Command &command) {
     log_.push_back({tick_, command});
+    // Part 2: the planet is locked (sim/eon.h). Its settings, its terrain and
+    // the acts stay as the player committed them, whatever the interface sends.
+    if (locked()) {
+        switch (command.type) {
+            case CommandType::SetParams:
+            case CommandType::Brush:
+            case CommandType::BeginStroke:
+            case CommandType::EndStroke:
+            case CommandType::Undo:
+            case CommandType::Redo:
+            case CommandType::Act:
+            case CommandType::Commit:
+                return;
+            default:
+                break;
+        }
+    }
     switch (command.type) {
+        case CommandType::Commit:
+            commit_world();
+            break;
+        case CommandType::NameSpecies:
+            name_species(command.text);
+            break;
+        case CommandType::Rain:
+            cast_rain(command.brush.center);
+            break;
         case CommandType::SetParams: {
             // The core enforces the tuning band (or, in developer mode, the
             // engine's ranges), so no interface can step outside it.
@@ -414,6 +447,7 @@ void Simulation::apply(const Command &command) {
         case CommandType::SetDeveloperMode: {
             close_stroke();
             developer_mode_ = command.flag;
+            if (locked()) break;  // the view's raw cells only: no ranges to open
             // Closing developer mode brings the settings back into the band,
             // except the sea level, which the planet's water now moves.
             const PlanetParams old = params_;
@@ -425,7 +459,7 @@ void Simulation::apply(const Command &command) {
             brush(command.brush);
             break;
         case CommandType::SetSpeed:
-            speed_index_ = std::max(0, std::min(kSpeedCount - 1, command.speed_index));
+            speed_index_ = std::max(0, std::min(max_speed_index(), command.speed_index));
             break;
         case CommandType::SetPaused:
             paused_ = command.paused;
@@ -503,6 +537,7 @@ void Simulation::step() {
                        aerosol_sources(), aerosol_dt_);
         aerosol_dt_ = 0.0;
     }
+    if (locked()) update_society();
 }
 
 double Simulation::age_shown(const VolcanicAge &age) const {
@@ -564,6 +599,10 @@ uint64_t Simulation::state_hash() const {
     w.put(life_.first_life_years);
     w.put(life_.first_life_cell);
     fate_.save(w);
+    w.put(static_cast<int32_t>(era_));
+    eon_.save(w);
+    species_.save(w);
+    society_.save(w);
     fnv1a(h, w.bytes().data(), w.bytes().size());
     fnv1a(h, elevation_.data(), elevation_.size() * sizeof(float));
     fnv1a(h, atmosphere_.partial_bar.data(), atmosphere_.partial_bar.size() * sizeof(double));
@@ -626,6 +665,11 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     w.put(life_.first_life_cell);
     // The planet's fate: water, acts in progress, runaways, the moon.
     fate_.save(w);
+    // Part 2 (version 6): the era, the eons' history, the species, the society.
+    w.put(static_cast<int32_t>(era_));
+    eon_.save(w);
+    species_.save(w);
+    society_.save(w);
     // Command log.
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
@@ -777,6 +821,16 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "corrupt fate state";
         return false;
     }
+    int32_t era = 0;
+    EonHistory eon;
+    Species species;
+    Society society;
+    const size_t coarse_cells = static_cast<size_t>(loaded_climate->coarse().cell_count());
+    if (!r.get(era) || era < 0 || era > static_cast<int32_t>(Era::Intelligence) || !eon.load(r, coarse_cells) ||
+        !species.load(r, cells) || !society.load(r) || (era != 0 && (!eon.committed() || !species.present()))) {
+        error = "corrupt history of the eons";
+        return false;
+    }
     uint64_t log_count = 0;
     if (!r.get(log_count) || log_count > (1u << 26)) {
         error = "corrupt command log";
@@ -822,6 +876,11 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     developer_mode_ = developer_mode != 0;
     fate_ = fate;
     if (fate_.ice_reference_m < 0.0) fate_.ice_reference_m = ice_locked_m();
+    era_ = static_cast<Era>(era);
+    eon_ = std::move(eon);
+    species_ = std::move(species);
+    society_ = std::move(society);
+    bump_eon_serial();
     aerosols_.clear();  // pictures of the air regrow from the fate within a second
     aerosol_dt_ = 0.0;
     update_life(0.0);
@@ -983,6 +1042,144 @@ void Simulation::update_fate(double dt, bool now) {
         fate_.lost = static_cast<int32_t>(fate_reading_.side);
         fate_.lost_years = time_years_;
     }
+}
+
+// --- Part 2: the age of life (sim/eon.h, sim/society.h) ---------------------------------
+
+void Simulation::bump_eon_serial() {
+    static std::atomic<uint64_t> serial{0};
+    eon_serial_ = ++serial;
+}
+
+// The commit: the planet locks, the eons pass, and the first tool users
+// appear. The plan is worked out from the world as it stands (plan_eons is
+// pure); here it is applied, and the clock jumps to the species' arrival.
+void Simulation::commit_world() {
+    if (locked()) return;
+    settle();
+    EonPlan plan = plan_eons(*this);
+    if (!plan.valid) return;
+    close_stroke();
+    clear_undo();
+    eon_ = std::move(plan.history);
+    eon_.commit_years = time_years_;
+    if (!life_.present()) {
+        life_.progress = 1.0;
+        life_.first_life_years = plan.first_life_years;
+        life_.first_life_cell = plan.first_life_cell;
+    }
+    // Oxygen joins the air (its extra pressure warms the planet a little,
+    // through the same pressure broadening any gas adds).
+    const int o2 = gas_index("oxygen");
+    if (o2 >= 0) atmosphere_.partial_bar[o2] = plan.oxygen_bar;
+    // The eons pass: what was in the air from the acts has long settled.
+    time_years_ = plan.end_years;
+    atmosphere_last_ = time_years_;
+    fate_.ages.clear();
+    fate_.strikes.clear();
+    fate_.impact_heat_wm2 = 0.0;
+    aerosols_.clear();
+    aerosol_dt_ = 0.0;
+    // The climate settles under the new air: a few whole-year steps from where
+    // it stood, as when the player slows down from geological time.
+    terrain_dirty_ = true;
+    settle();
+    const Orbit o = orbit();
+    for (int i = 0; i < 6; ++i) climate_->step(time_years_, 1.0e4, drivers(o), true);
+    record_history();
+    species_ = std::move(plan.species);
+    society_ = Society{};
+    society_.mana = society::kStartMana;
+    society_.next_harvest_years = time_years_ + 1.0;
+    society_.add({time_years_, ChronicleKind::Arrival, "The first tool users",
+                  "They appear at " + place_text(species_.origin) + ", and know the land within " +
+                      thousands(species_.region_km) + " km."});
+    era_ = Era::Intelligence;
+    speed_index_ = kDefaultSpeedIndex;  // a month a second: a year of harvests in 12 s
+    paused_ = true;
+    bump_eon_serial();
+    update_life(0.0);
+    read_fate();
+}
+
+void Simulation::name_species(const std::string &raw) {
+    if (!locked()) return;
+    // Trim, keep printable text, at most 40 bytes.
+    std::string name;
+    for (char ch : raw)
+        if (static_cast<unsigned char>(ch) >= 32 && ch != 127) name += ch;
+    const size_t b = name.find_first_not_of(' '), e = name.find_last_not_of(' ');
+    name = b == std::string::npos ? std::string() : name.substr(b, e - b + 1);
+    if (name.size() > 40) {
+        name.resize(40);
+        while (!name.empty() && (static_cast<unsigned char>(name.back()) & 0xC0) == 0x80) name.pop_back();
+        if (!name.empty() && static_cast<unsigned char>(name.back()) >= 0xC0) name.pop_back();
+    }
+    if (name.empty() || name == species_.name) return;
+    const bool first = species_.name.empty();
+    species_.name = name;
+    society_.add({time_years_, ChronicleKind::Named, first ? "Named" : "Renamed",
+                  "You call them the " + name + "."});
+}
+
+void Simulation::cast_rain(const Vec3 &where) {
+    if (!locked() || society_.mana < society::kRainCost) return;
+    RainEvent rain;
+    rain.center = normalize(where);
+    rain.start_years = time_years_;
+    rain.end_years = time_years_ + society::kRainYears;
+    society_.mana -= society::kRainCost;
+    society_.rains.push_back(rain);
+    const double plain_mm = rain_total_mm(rain.center, species_.plain, params_.radius_km);
+    society_.add({time_years_, ChronicleKind::Rain, "Rain",
+                  "Rain gathers over " + place_text(rain.center) + " for a year" +
+                      (plain_mm >= 1.0 ? ": the plain will get " + thousands(plain_mm) + " mm more."
+                                       : ", away from the plain.")});
+    bump_eon_serial();
+}
+
+// Each year the people gather what the dry plain grows. The rains the
+// player paid for fall over their year; wet ground fades after.
+void Simulation::update_society() {
+    // Harvests first: a long tick (10 years a second) may pass both a
+    // harvest and the end of a rain that falls in its year.
+    int guard = 0;
+    while (time_years_ >= society_.next_harvest_years && guard++ < 64) {
+        const double end = society_.next_harvest_years;
+        Harvest h = evaluate_harvest(species_, society_.rains, config_.seed, society_.year_index, end - 1.0, end,
+                                     params_.radius_km);
+        ++society_.year_index;
+        society_.next_harvest_years = end + 1.0;
+        society_.harvests.push_back(h);
+        if (society_.harvests.size() > society::kMaxHarvests) society_.harvests.erase(society_.harvests.begin());
+        if (!h.bountiful()) continue;
+        ++society_.bountiful;
+        const std::string who = species_.name.empty() ? std::string("the people") : "the " + species_.name;
+        const std::string rain_words = thousands(h.natural_mm + h.player_mm) + " mm of rain" +
+                                       (h.player_mm >= 1.0 ? " (" + thousands(h.player_mm) + " mm of it yours)" : "");
+        if (society_.first_harvest_years < 0.0) {
+            society_.first_harvest_years = end;
+            society_.mana += society::kFirstHarvestMana;
+            society_.add({end, ChronicleKind::Harvest, "The first harvest",
+                          "The plain got " + rain_words + ", and the wild grain stood thick. For the first time " +
+                              who + " gathered more than they could eat, and stored it."});
+            society_.add({end, ChronicleKind::Mana, "Mana +" + thousands(society::kFirstHarvestMana),
+                          "The first harvest is the first thing " + who +
+                              " will remember and retell: history has begun, and history is what gives you mana."});
+        } else {
+            society_.add({end, ChronicleKind::Harvest, "A good harvest", "The plain got " + rain_words + "."});
+        }
+    }
+    // A rain goes once its wet ground has dried and every harvest year it
+    // fell in has been gathered.
+    const size_t rains = society_.rains.size();
+    society_.rains.erase(std::remove_if(society_.rains.begin(), society_.rains.end(),
+                                        [&](const RainEvent &r) {
+                                            return time_years_ > r.end_years + society::kWetLingerYears + 0.01 &&
+                                                   society_.next_harvest_years - 1.0 >= r.end_years;
+                                        }),
+                         society_.rains.end());
+    if (society_.rains.size() != rains) bump_eon_serial();
 }
 
 }  // namespace societas

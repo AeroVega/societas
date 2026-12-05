@@ -14,9 +14,11 @@
 #include "societas/planet/planet.h"
 #include "societas/planet/presets.h"
 #include "societas/sim/commands.h"
+#include "societas/sim/eon.h"
 #include "societas/sim/fate.h"
 #include "societas/sim/history.h"
 #include "societas/sim/life.h"
+#include "societas/sim/society.h"
 #include "societas/terrain/terrain.h"
 
 namespace societas {
@@ -169,6 +171,19 @@ public:
     // True while an ended event is shown slowed (the time bar says so).
     bool events_slowed() const;
 
+    // Part 1 and Part 2 (sim/eon.h, sim/society.h). In Part 2 the planet is
+    // locked: parameter changes, brushes, acts, undo and redo are ignored,
+    // and time runs no faster than society::kLastSpeedIndex.
+    Era era() const { return era_; }
+    bool locked() const { return era_ != Era::Worldbuilding; }
+    const EonHistory &eon() const { return eon_; }
+    const Species &species() const { return species_; }
+    const Society &society() const { return society_; }
+    // Changes when the history or the rains change (unique across planets),
+    // so views know when life's spread or the rain must be redrawn.
+    uint64_t eon_serial() const { return eon_serial_; }
+    int max_speed_index() const { return locked() ? society::kLastSpeedIndex : kSpeedCount - 1; }
+
     // Undo and redo (3.5): one step per brush drag (BeginStroke..EndStroke,
     // or a lone stroke) or parameter change, up to kUndoDepth. Not saved.
     static constexpr size_t kUndoDepth = 50;
@@ -190,11 +205,11 @@ public:
     uint64_t state_hash() const;
 
     // --- Save and load (3.3) -------------------------------------------------
-    // Version 5 (sprint 4) keeps where each volcanic age erupts and where
-    // comets struck, and the roughen brush. Older saves are refused with a
-    // message (backwards compatibility is not a priority, Connie, Dec 4,
-    // 2026); read_info still lists them.
-    static constexpr uint32_t kSaveVersion = 5;
+    // Version 6 (sprint 5) adds the era, the eons' history, the species and
+    // Part 2's society, and a text field in the command log. Older saves are
+    // refused with a message (backwards compatibility is not a priority,
+    // Connie, Dec 4, 2026); read_info still lists them.
+    static constexpr uint32_t kSaveVersion = 6;
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -219,6 +234,12 @@ private:
     // every tenth tick, so a loaded planet keeps the same rhythm.
     void update_fate(double dt_years, bool now = false);
     void read_fate();  // the reading only, changing no state
+    // Part 2.
+    void commit_world();
+    void name_species(const std::string &name);
+    void cast_rain(const Vec3 &where);
+    void update_society();
+    void bump_eon_serial();
     // Parameters with `incoming`'s masked fields, within the current limits;
     // fields outside the mask keep their current values, unclamped (the
     // simulation moves the ocean level beyond the band).
@@ -264,6 +285,11 @@ private:
     double aerosol_dt_ = 0.0;   // years since the air last stepped
     ShoreMap shores_;     // terrain-derived
     LayerTimes layer_times_;
+    Era era_ = Era::Worldbuilding;
+    EonHistory eon_;
+    Species species_;
+    Society society_;
+    uint64_t eon_serial_ = 0;
 
     // Undo state: deliberately outside saves and the state hash.
     std::deque<UndoStep> undo_, redo_;
