@@ -22,17 +22,17 @@ namespace societas {
 //   (close to lognormal).
 // - Droughts span regions of 500 to 2,000 km and often last two or three
 //   years: dry years cluster.
-// - A summer's mean temperature varies by about 0.5 C a year near the
-//   equator and 1.5 C toward the poles. A few times a century a great
-//   eruption cools the summers of half a hemisphere by 1 to 3 C for a year or
-//   two ("volcanic winters", such as 536 and 1816).
+// - A summer's mean temperature varies by about 0.4 C a year near the
+//   equator, 0.8 C in mid-latitudes and 1.2 C toward the poles. Once or
+//   twice a century a great eruption cools the summers of half a hemisphere
+//   by 1 to 3 C for a year or two ("volcanic winters", such as 536 and 1816).
 // The game keeps these shapes; its times are the society's (decision log).
 namespace weather {
 constexpr int kGridLevel = 3;             // the anomaly field: 642 points about 900 km apart on Earth
 constexpr double kPersistence = 0.35;     // a year keeps this much of the year before's anomaly
 constexpr int kMemoryYears = 4;           // years of memory summed (the rest is negligible)
 constexpr double kSeasonSpread = 0.6;     // a season varies around its year by this share of the year's spread
-constexpr double kColdYearChance = 1.0 / 30.0;
+constexpr double kColdYearChance = 1.0 / 60.0;
 constexpr double kColdYearMinC = 1.5, kColdYearMaxC = 3.0;
 constexpr double kCvMin = 0.08, kCvMax = 0.5;
 }  // namespace weather

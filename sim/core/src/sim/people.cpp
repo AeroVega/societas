@@ -20,7 +20,7 @@ bool get_finite(ByteReader &r, double &v) { return r.get(v) && std::isfinite(v);
 
 double LandYield::farm() const { return fields + floodplain + people::kGatherAlongside * forage; }
 
-double crop_warmth(double c) { return smoothstep01((c - 3.0) / 9.0) * (1.0 - smoothstep01((c - 28.0) / 8.0)); }
+double crop_warmth(double c) { return smoothstep01((c + 4.0) / 18.0) * (1.0 - smoothstep01((c - 28.0) / 8.0)); }
 
 double field_ratio(double normal_mm, double rain_ratio) {
     // Where the normal rain falls short of the grain's need, the crop follows

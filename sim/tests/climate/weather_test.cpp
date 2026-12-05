@@ -37,8 +37,8 @@ TEST_CASE("rain varies more from year to year where it is drier") {
     CHECK(rain_variability(5000.0) >= weather::kCvMin);
     CHECK(rain_variability(20.0) <= weather::kCvMax);
     // Warm summers swing more toward the poles.
-    CHECK(warmth_spread_c(0.0) == doctest::Approx(0.5));
-    CHECK(warmth_spread_c(60.0 * kDegToRad) > 1.2);
+    CHECK(warmth_spread_c(0.0) == doctest::Approx(0.4));
+    CHECK(warmth_spread_c(60.0 * kDegToRad) > 1.0);
 }
 
 TEST_CASE("a place's years: mean normal, dry years about one in five in a semi-arid land, fewer where it is wet") {
@@ -94,7 +94,7 @@ TEST_CASE("droughts cover regions: near places share their years, far ones don't
     CHECK(var / za.size() == doctest::Approx(1.0).epsilon(0.1));
 }
 
-TEST_CASE("cold years come a few times a century, and the weather is the seed's own") {
+TEST_CASE("cold years come once or twice a century, and the weather is the seed's own") {
     int cold = 0;
     for (int y = 0; y < 6000; ++y) {
         const WeatherYear w = weather_year(5, y);
@@ -104,8 +104,8 @@ TEST_CASE("cold years come a few times a century, and the weather is the seed's 
             CHECK(w.cold_c <= weather::kColdYearMaxC);
         }
     }
-    CHECK(cold > 120);
-    CHECK(cold < 300);
+    CHECK(cold > 60);
+    CHECK(cold < 150);
     const WeatherYear a = weather_year(5, 42), b = weather_year(5, 42), c = weather_year(6, 42);
     CHECK(a.rain_z == b.rain_z);
     CHECK(a.warm_z == b.warm_z);

@@ -29,6 +29,13 @@ bool get_vec(ByteReader &r, Vec3 &v) {
 
 bool get_finite(ByteReader &r, double &v) { return r.get(v) && std::isfinite(v); }
 
+bool get_bool(ByteReader &r, bool &v) {
+    uint8_t b = 0;
+    if (!r.get(b)) return false;
+    v = b != 0;
+    return true;
+}
+
 void put_ids(ByteWriter &w, const std::vector<int32_t> &v) {
     w.put<uint32_t>(static_cast<uint32_t>(v.size()));
     for (int32_t x : v) w.put(x);
@@ -102,10 +109,10 @@ Vec3 travel(const Vec3 &from, double east_c, double north_c, double km, double r
 const ToolRules &tool_rules(WeatherTool tool) {
     // Rain: half a year, up to 240 mm more at the centre, 250 km; 35% of it is
     // missing downwind. Clear skies: half a year, 70% of the rain held back at
-    // the centre and a sunnier, warmer season (+1 C); half the water held
+    // the centre and a sunnier, warmer season (+1.5 C); half the water held
     // back falls downwind.
     static const ToolRules rain{"Rain", 10.0, 250.0, 0.5, 240.0, 0.0, 0.0, 0.35};
-    static const ToolRules clear{"Clear skies", 8.0, 250.0, 0.5, 0.0, 0.7, 1.0, 0.5};
+    static const ToolRules clear{"Clear skies", 8.0, 250.0, 0.5, 0.0, 0.7, 1.5, 0.5};
     return tool == WeatherTool::ClearSkies ? clear : rain;
 }
 
@@ -218,6 +225,7 @@ void Problem::save(ByteWriter &w) const {
     w.put(quiet);
     w.put<uint8_t>(averted ? 1 : 0);
     w.put(returns);
+    w.put<uint8_t>(alerted ? 1 : 0);
     w.put(record);
     w.put(move_record);
     w.put_string(cause);
@@ -232,7 +240,7 @@ bool Problem::load(ByteReader &r) {
         !get_finite(r, ended_years) || !get_vec(r, center) || !get_finite(r, radius_km) || !get_ids(r, groups) ||
         !r.get_string(place, 4096) || !get_vec(r, target) || !get_finite(r, people) || !get_finite(r, food_year) ||
         !get_finite(r, harvest_outlook) || !get_finite(r, before_people) || !get_finite(r, before_food_year) ||
-        !get_finite(r, deaths) || !get_finite(r, left) || !r.get(quiet) || !r.get(a) || !r.get(returns) || !r.get(record) ||
+        !get_finite(r, deaths) || !get_finite(r, left) || !r.get(quiet) || !r.get(a) || !r.get(returns) || !get_bool(r, alerted) || !r.get(record) ||
         !r.get(move_record) || !r.get_string(cause, 4096) || !r.get_string(advice, 4096))
         return false;
     kind = static_cast<ProblemKind>(k);
@@ -778,11 +786,19 @@ void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec
             break;
         case Attention::Everything: pause = true; break;
     }
+    // A problem stops time once (its warning, or its crisis if it came
+    // without one), and never twice within a few years, unless asked.
+    const bool repeat = problem >= 0 && s.problem(problem) && s.problem(problem)->alerted;
+    const bool soon = x.now - s.interrupt.years < society::kQuietYears && kind != kInterruptHarvest;
+    if (repeat || soon) pause = slow = false;
     if (s.run_to_event) {
         pause = true;
         s.run_to_event = false;
     }
     if (!pause && !slow) return;
+    if (problem >= 0)
+        for (Problem &p : s.problems)
+            if (p.id == problem) p.alerted = true;
     s.interrupt.years = x.now;
     s.interrupt.kind = kind;
     s.interrupt.paused = pause;
@@ -949,9 +965,14 @@ struct Issue {
 
 Issue issue_of(SocietyWorld &world, const Society &s, const Group &g) {
     Issue is;
+    // While a failing crop still grows, the outlook may be too hopeful: warn
+    // with a margin that shrinks as the harvest nears, so the player hears in
+    // time to answer it.
+    const int ahead = g.way == Way::Farming && g.year_seasons > 0 ? people::kHarvestSeason + 1 - g.year_seasons : 0;
+    const double margin = ahead > 0 && g.harvest_outlook < 0.85 ? society::kWarningMargin * ahead : 0.0;
     if (g.hunger > society::kCrisisHunger)
         is.stage = ProblemStage::Crisis;
-    else if (g.food_year < society::kWarningFoodYear)
+    else if (g.food_year < society::kWarningFoodYear + margin)
         is.stage = ProblemStage::Warning;
     else if (g.food_year < society::kSignsFoodYear)
         is.stage = ProblemStage::Signs;
@@ -1250,8 +1271,10 @@ void update_problems(Ctx &x) {
             if (RecordEntry *e = s.entry(p.record)) {
                 if (p.kind == ProblemKind::Crowding)
                     e->text += " The harvest was ordinary, but there were too many to feed: hunger began.";
-                else if (w > 0.0)
+                else if (w > 0.0 && e->text.find("the harvest came in") == std::string::npos)
                     e->text += " The harvest came in at " + pct(got / w) + " of a normal one, and hunger began.";
+                else if (w > 0.0)
+                    e->text += " Then hunger began.";
                 else
                     e->text += " The land gave too little, and hunger began.";
                 e->updated_years = now;
@@ -1612,7 +1635,11 @@ void step_season(Ctx &x) {
             const double ratio = g.way == Way::Farming ? (g.last_harvest > 0.0 ? g.last_harvest / n : cap / n)
                                                        : cap * f.total / n;
             const double r = g.way == Way::Farming ? people::kGrowthFarming : people::kGrowthForaging;
-            g.population += g.population * r * 0.25 * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0);
+            // They keep a margin (the preventive check): growth slows as what
+            // their land could feed per person falls toward it, and stops there.
+            const double room = y.for_way(g.way) / n;
+            g.population += g.population * r * 0.25 * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
+                            std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
         }
         if (g.hunger > society::kCrisisHunger) {
             ++g.hungry_seasons;

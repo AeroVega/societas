@@ -36,12 +36,14 @@ constexpr double kProblemReachKm = 400.0;
 // The outlook's thresholds: food for the year ahead (1 = a year's need).
 constexpr double kSignsFoodYear = 1.05;   // a thin year ahead: shows on the land
 constexpr double kWarningFoodYear = 0.95; // hunger ahead: rations will fall toward the crisis line
+constexpr double kWarningMargin = 0.1;    // per growing season still ahead, while the crop is failing
 constexpr double kCrisisHunger = 0.1;   // rations below 90%: hunger has begun
 constexpr int kQuietSeasonsToEnd = 4;   // a year without an issue ends a problem
 constexpr double kWarnPeople = 25.0;    // fewer at risk than this, and than kWarnShare of everyone: signs only
 constexpr double kWarnShare = 0.04;
 constexpr double kAgainYears = 20.0;    // living through hard times again earns mana at most this often
 constexpr double kReopenYears = 12.0;   // trouble of the same kind at the same place this soon continues the old story
+constexpr double kQuietYears = 3.0;     // time stops at most once in this many years (the first harvest excepted)
 constexpr double kPlentyYears = 25.0;   // a generation without hunger anywhere
 constexpr size_t kMaxRecord = 160;
 constexpr size_t kMaxScores = 400;
@@ -128,6 +130,7 @@ struct Problem {
     int32_t quiet = 0;           // checks in a row without an issue
     bool averted = false;        // it ended before hunger began
     int32_t returns = 0;         // times it came back after it seemed over
+    bool alerted = false;        // it has stopped time once already
     int32_t record = -1;
     int32_t move_record = -1;    // the entry that tells of the people who left
     std::string cause;           // the physical cause, in words

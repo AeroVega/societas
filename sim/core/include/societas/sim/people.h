@@ -51,6 +51,7 @@ constexpr double kFarmLabour = 1.3;         // a farmer grows food for this many
 constexpr double kForageLabour = 1.6;       // a forager gathers for this many, where the land allows
 constexpr double kGrowthFarming = 0.025;    // a year, when well fed
 constexpr double kGrowthForaging = 0.01;
+constexpr double kPrudentSurplus = 1.15;    // growth stops as the land's food per person falls to this (the preventive check)
 constexpr double kStoreYearsFarming = 1.5;  // granaries hold a year's food and more, against a bad one
 constexpr double kStoreYearsForaging = 0.25;
 constexpr double kSpoilPerYear = 0.1;
@@ -89,8 +90,9 @@ struct LandYield {
     double for_way(Way w) const { return w == Way::Farming ? farm() : forage; }
 };
 
-// Crops and warmth: none below about 3 C of annual mean, full from 12 C,
-// failing in great heat.
+// Crops and warmth: none below about -4 C of annual mean, full from 14 C,
+// failing in great heat. In a cool land a summer 1 C colder costs about 7 to
+// 10% of the crop (cereals in cool climates: about 5 to 10% a degree).
 double crop_warmth(double annual_c);
 // The share of a normal year's crop that a season's rain gives, from the
 // rain relative to normal: where the normal rain is short of the grain's

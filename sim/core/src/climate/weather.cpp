@@ -37,7 +37,7 @@ double rain_variability(double normal_mm) {
     return std::clamp(5.3 * std::pow(p, -0.49), weather::kCvMin, weather::kCvMax);
 }
 
-double warmth_spread_c(double latitude_rad) { return 0.5 + 1.0 * std::fabs(std::sin(latitude_rad)); }
+double warmth_spread_c(double latitude_rad) { return 0.4 + 0.8 * std::fabs(std::sin(latitude_rad)); }
 
 double rain_factor(double z, double cv) {
     const double s = std::sqrt(std::log(1.0 + cv * cv));

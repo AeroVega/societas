@@ -987,6 +987,7 @@ func _on_snapshot(state: Dictionary) -> void:
 	if main.selected_cell >= 0:
 		_inspector_dirty = true
 	_sync_part(state)
+	_sync_interrupt_banner(state)
 	main._prof("hud_part2", t)
 
 
@@ -1070,7 +1071,22 @@ func on_interrupt(it: Dictionary) -> void:
 	_interrupt_title.add_theme_color_override("font_color", UiTheme.WARN if kind == 0 else (Color(0.95, 0.42, 0.35) if kind == 1 else UiTheme.ACCENT))
 	_interrupt_text.text = String(it.get("text", ""))
 	_interrupt_dir = it.get("direction", Vector3.ZERO) if it.get("has_place", false) else Vector3.ZERO
+	_interrupt_paused = it.get("paused", false)
+	_interrupt_until = Time.get_ticks_msec() + 8000
 	UiMotion.reveal(_interrupt, Vector2(0.5, 0.0))
+
+
+# Time running again closes it; a banner for time slowed stays a few seconds.
+var _interrupt_paused := true
+var _interrupt_until := 0
+
+
+func _sync_interrupt_banner(state: Dictionary) -> void:
+	if _interrupt == null or not _interrupt.visible:
+		return
+	var running: bool = not state.get("paused", true)
+	if (_interrupt_paused and running) or (not _interrupt_paused and Time.get_ticks_msec() > _interrupt_until):
+		UiMotion.conceal(_interrupt, Vector2(0.5, 0.0))
 
 
 func hide_interrupt() -> void:

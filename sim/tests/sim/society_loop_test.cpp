@@ -4,6 +4,8 @@
 // dies out; the first harvest can still be called with rain.
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <set>
 #include <string>
 
 #include "doctest/doctest.h"
@@ -45,15 +47,17 @@ void advance_to_season(Society &s, SocietyWorld &world, Species &sp, int season_
     while (s.season_of_year() != season_of_year && guard++ < 16) advance_society(s, world, sp, s.season_end_years());
 }
 
-// The driest farming group off the rivers: its crop follows its own rain.
+// The driest farming group, off the rivers if there is one (its crop then
+// follows its own rain alone); -1 if none farms yet.
 int driest_farming_group(const Society &s, SocietyWorld &world) {
-    int best = -1;
+    int best = -1, best_river = -1;
     for (size_t i = 0; i < s.groups.size(); ++i) {
         const Group &g = s.groups[i];
-        if (g.way != Way::Farming || g.first_crop || world.land(g.cell).river) continue;
-        if (best < 0 || world.land(g.cell).rain_mm < world.land(s.groups[best].cell).rain_mm) best = static_cast<int>(i);
+        if (g.way != Way::Farming || g.first_crop) continue;
+        int &slot = world.land(g.cell).river ? best_river : best;
+        if (slot < 0 || world.land(g.cell).rain_mm < world.land(s.groups[slot].cell).rain_mm) slot = static_cast<int>(i);
     }
-    return best;
+    return best >= 0 ? best : best_river;
 }
 
 }  // namespace
@@ -84,7 +88,11 @@ TEST_CASE("rain called early in the growing season saves more of the harvest tha
     Species sp_late = sp;
     advance_to_season(late, world, sp_late, 2);
     const int gi = driest_farming_group(early, world);
-    REQUIRE(gi >= 0);
+    // REQUIRE doesn't stop a test case in this build (no exceptions): return.
+    if (gi < 0) {
+        FAIL_CHECK("no farming group yet");
+        return;
+    }
     const int32_t id = early.groups[gi].id;
     const Vec3 at = world.grid().center(early.groups[gi].cell);
     auto outlook = [&](const Society &s) {
@@ -185,7 +193,10 @@ TEST_CASE("the preview tells what the weather will do before it is paid for") {
     run_years(sim, 150.0);
     SocietyWorld &world = sim.society_world_mut();
     const int gi = driest_farming_group(sim.society(), world);
-    REQUIRE(gi >= 0);
+    if (gi < 0) {
+        FAIL_CHECK("no farming group yet");
+        return;
+    }
     const Group g = sim.society().groups[gi];
     const Vec3 at = world.grid().center(g.cell);
     const ToolPreview pv = sim.preview_weather(WeatherTool::Rain, at);
@@ -294,4 +305,108 @@ TEST_CASE("rain over the dry plain still brings the first harvest, which earns m
     for (const RecordEntry &e : sim.society().record)
         if (e.kind == RecordKind::Mana && e.title.find("The first harvest") != std::string::npos) ++first_harvest_mana;
     CHECK(first_harvest_mana == 1);
+}
+
+// A diagnostic, not a check (run with --no-skip): 30 minutes of play at a
+// year a second on the default world, the default attention, twice: once a
+// scripted player answers each warning with the advised tool while mana
+// lasts, once nobody acts. The people's own clock is seasons, not ticks, so
+// running at the top speed gives the same history as a year a second.
+namespace {
+struct PlayStats {
+    int pauses = 0, warnings = 0, crises = 0, averted = 0, answered = 0, casts = 0;
+    double mana_spent = 0.0, mana_earned = 0.0, deaths = 0.0, left = 0.0;
+    double first_warning_years = -1.0;
+    int kinds[4] = {0, 0, 0, 0};
+};
+
+PlayStats play_half_hour(bool answer) {
+    Simulation sim;
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.use_presets = true;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::set_speed(9));
+    while (sim.time_years() < 3e6) sim.step();
+    sim.apply(Command::of(CommandType::Commit));
+    const double t0 = sim.time_years();
+    PlayStats st;
+    double last_mana = sim.society().mana;
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    std::set<int32_t> seen_warn, seen_crisis, counted;
+    while (sim.time_years() - t0 < 1800.0) {
+        sim.step();
+        const Society &s = sim.society();
+        if (s.mana > last_mana) st.mana_earned += s.mana - last_mana;
+        last_mana = s.mana;
+        for (const Problem &p : s.problems) {
+            if (p.record < 0) continue;
+            if (seen_warn.insert(p.id).second) {
+                if (st.warnings < 6 && !answer) {
+                    std::printf("  warning y%.1f %s, %zu groups, %.0f people, food_year %.2f, outlook %.2f\n",
+                                sim.time_years() - t0, problem_kind_name(p.kind), p.groups.size(), p.people, p.food_year,
+                                p.harvest_outlook);
+                    for (const int32_t id : p.groups)
+                        if (const Group *g = s.group(id)) {
+                            const LandYield &y = sim.society_world_mut().land(g->cell);
+                            std::printf("    group %d: %.0f people, stores %.2f yr, room %.2f, last harvest %.2f, food_year %.2f, hunger %.2f, T %.1f, warm %.1f, rain %.2f\n",
+                                        g->id, g->population, g->stores / g->population, y.for_way(g->way) / g->population,
+                                        g->last_harvest_ratio, g->food_year, g->hunger, y.temp_c, g->season_warm_c, g->season_rain);
+                        }
+                }
+                ++st.warnings;
+                ++st.kinds[static_cast<int>(p.kind)];
+                if (st.first_warning_years < 0.0) st.first_warning_years = sim.time_years() - t0;
+            }
+            if (p.crisis_years >= 0.0 && seen_crisis.insert(p.id).second) ++st.crises;
+            if (p.stage == ProblemStage::Over && counted.insert(p.id).second) {
+                st.averted += p.averted;
+                st.deaths += p.deaths;
+                st.left += p.left;
+            }
+        }
+        if (!sim.paused()) continue;
+        ++st.pauses;
+        if (answer) {
+            // Answer the newest warning or crisis with the advised tool.
+            const Problem *pick = nullptr;
+            for (const Problem &p : s.problems)
+                if ((p.stage == ProblemStage::Warning || p.stage == ProblemStage::Crisis) && p.record >= 0) pick = &p;
+            if (pick) {
+                const WeatherTool tool = pick->kind == ProblemKind::Flood || pick->kind == ProblemKind::Cold
+                                             ? WeatherTool::ClearSkies
+                                             : WeatherTool::Rain;
+                const double cost = tool_rules(tool).cost;
+                if (s.mana >= cost) {
+                    st.mana_spent += cost;
+                    ++st.casts;
+                    ++st.answered;
+                    const Vec3 target = pick->target;
+                    sim.apply(tool == WeatherTool::Rain ? Command::rain(target) : Command::clear_skies(target));
+                    last_mana = sim.society().mana;
+                }
+            }
+        }
+        sim.apply(Command::set_speed(society::kLastSpeedIndex));
+        sim.apply(Command::set_paused(false));
+    }
+    const ScoreSample sc = score_now(sim.society(), sim.time_years());
+    std::printf("%s: %d pauses, %d warnings (drought %d, flood %d, cold %d, crowding %d), first at year %.1f; "
+                "%d reached hunger, %d averted; %d answered; mana earned %.0f, spent %.0f, left %.0f; "
+                "%.0f died, %.0f left their land; end: %.0f people in %zu places, poorest %.0f%%, happiness %.0f%%\n",
+                answer ? "answering" : "watching", st.pauses, st.warnings, st.kinds[0], st.kinds[1], st.kinds[2],
+                st.kinds[3], st.first_warning_years, st.crises, st.averted, st.answered, st.mana_earned,
+                st.mana_spent, sim.society().mana, st.deaths, st.left, sc.population, sim.society().groups.size(),
+                sc.poorest * 100.0, sc.happiness * 100.0);
+    return st;
+}
+}  // namespace
+
+TEST_CASE("half an hour of play, answering and watching (diagnostic)" * doctest::skip()) {
+    const PlayStats a = play_half_hour(true);
+    const PlayStats w = play_half_hour(false);
+    CHECK(a.warnings >= 3);
+    CHECK(w.warnings >= 3);
 }
