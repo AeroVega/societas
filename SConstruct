@@ -4,8 +4,43 @@
 #   scons tests           native unit tests for sim/core, no Godot involved
 #                         (run build/sim_tests afterwards)
 import os
+import subprocess
 
 env = SConscript("extern/godot-cpp/SConstruct")
+
+
+def git(*args):
+    """A git command's output in the repository, or "" when git can't answer."""
+    try:
+        out = subprocess.run(["git", *args], capture_output=True, text=True, check=True, cwd=Dir("#").abspath)
+        return out.stdout.strip()
+    except Exception:
+        return ""
+
+
+# The build's commit, shown on the title screen so a playtest can be matched to
+# its build. The header is rewritten only when the commit (or whether tracked
+# files have uncommitted changes) differs, so an unchanged build stays a no-op.
+def write_build_info():
+    sha = git("rev-parse", "--short=7", "HEAD") or "unknown"
+    date = git("log", "-1", "--format=%cs")
+    dirty = 1 if git("status", "--porcelain", "--untracked-files=no") else 0
+    text = (
+        "#pragma once\n"
+        '#define SOCIETAS_BUILD_SHA "{}"\n'
+        '#define SOCIETAS_BUILD_DATE "{}"\n'
+        "#define SOCIETAS_BUILD_DIRTY {}\n"
+    ).format(sha, date, dirty)
+    folder = os.path.join(Dir("#").abspath, "build", "gen")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "societas_build_info.h")
+    old = open(path).read() if os.path.exists(path) else ""
+    if old != text:
+        with open(path, "w") as f:
+            f.write(text)
+
+
+write_build_info()
 
 
 def cpp_files(root):
@@ -25,7 +60,7 @@ core_objects = core_env.Object(cpp_files("sim/core/src"))
 
 # GDExtension library: core logic plus the thin Godot bindings.
 ext_env = core_env.Clone()
-ext_env.Append(CPPPATH=["sim/bindings/"])
+ext_env.Append(CPPPATH=["sim/bindings/", "build/gen/"])
 library = ext_env.SharedLibrary(
     "game/bin/societas_sim{}{}".format(env["suffix"], env["SHLIBSUFFIX"]),
     source=core_objects + ext_env.Object(cpp_files("sim/bindings")),

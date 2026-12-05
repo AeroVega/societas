@@ -1,6 +1,7 @@
 # The title screen: New game, Load game, Options and Quit, over a quiet
 # starfield. Tool runs (benchmark, screenshots, review kit) pass command-line
 # arguments and go straight to the default planet.
+class_name TitleScreen
 extends Control
 
 var _menu: VBoxContainer
@@ -47,7 +48,8 @@ func _ready() -> void:
 	_overlay.visible = false
 	add_child(_overlay)
 
-	var version := UiTheme.note("Sprint 2 build · milestone 1: a planet you can shape")
+	var version := UiTheme.note(build_text())
+	version.name = "BuildLabel"
 	version.autowrap_mode = TextServer.AUTOWRAP_OFF
 	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
 	add_child(version)
@@ -55,6 +57,20 @@ func _ready() -> void:
 		_show_load()
 	elif Game.ui_panel == "options":
 		_show_options()
+
+
+# The commit this build came from (stamped into the simulation library when it
+# is built), so a playtest can be matched to its build.
+static func build_text() -> String:
+	if not ClassDB.class_exists("SimCore"):
+		return "Build unknown: the simulation library is missing"
+	var info: Dictionary = SimCore.build_info()
+	var text := "Build %s" % String(info.get("sha", "unknown"))
+	if String(info.get("date", "")) != "":
+		text += " · " + String(info["date"])
+	if info.get("dirty", false):
+		text += " · with uncommitted changes"
+	return text
 
 
 func _show_panel(panel: Control) -> void:

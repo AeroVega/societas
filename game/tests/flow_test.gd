@@ -39,6 +39,10 @@ func run(main_node: Node) -> int:
 	for slot in ["flow_test", "sprint_1_save", "near_life", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
 		DirAccess.remove_absolute(Game.slot_absolute_path(slot))
 
+	# The title screen names the build's commit.
+	var sha := String(SimCore.build_info().get("sha", ""))
+	_check(TitleScreen.build_text().begins_with("Build " + sha) and sha.length() >= 7, "the title screen names the build's commit (%s)" % sha)
+
 	# Geological time and a nudge.
 	main.set_speed(10)
 	main.set_params({"orbit_ratio": 1.02})

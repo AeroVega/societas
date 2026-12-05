@@ -1,5 +1,7 @@
 #include "sim_core.h"
 
+#include "build_info.h"
+
 #include <cmath>
 #include <cstring>
 
@@ -171,6 +173,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail"),
                          &SimCore::surface_points);
     ClassDB::bind_static_method("SimCore", D_METHOD("society_speed_names"), &SimCore::society_speed_names);
+    ClassDB::bind_static_method("SimCore", D_METHOD("build_info"), &SimCore::build_info);
     ClassDB::bind_method(D_METHOD("rain_total_mm", "center", "at"), &SimCore::rain_total_mm);
 }
 
@@ -387,6 +390,8 @@ PackedVector3Array SimCore::surface_points(const Vector3 &center, double radius_
     }
     return out;
 }
+
+Dictionary SimCore::build_info() { return societas_build_info(); }
 
 PackedStringArray SimCore::society_speed_names() {
     PackedStringArray a;

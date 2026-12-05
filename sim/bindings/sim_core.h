@@ -74,6 +74,8 @@ public:
                                              const godot::PackedVector3Array &directions, double exaggeration,
                                              bool detail) const;
     static godot::PackedStringArray society_speed_names();
+    // {sha, date, dirty}: the commit this build came from (the title screen shows it).
+    static godot::Dictionary build_info();
     // Close-up terrain over a disc: [vertices, normals, custom0 (three cells
     // and the height), custom1 (three weights and the reach), indices], from
     // the held snapshot, displaced as the globe shader would at `exaggeration`.
