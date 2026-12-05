@@ -387,6 +387,28 @@ void seasonal_voices(Ctx &x) {
         c.can_mislead = true;
         cands.push_back(std::move(c));
     }
+    // A river moved: those whose fields it left, and those it came to.
+    for (const RiverMove &m : s.river_moves) {
+        if (x.now - m.years > 30.0) continue;
+        for (const Group &g : s.groups) {
+            const bool dried = std::find(m.dried.begin(), m.dried.end(), g.cell) != m.dried.end();
+            const bool watered = std::find(m.watered.begin(), m.watered.end(), g.cell) != m.watered.end();
+            if ((!dried && !watered) || spoke_lately(s, g.id, VoiceTopic::River, x.now, 8.0)) continue;
+            const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g.id), 0x217Eull);
+            Candidate c;
+            c.key = key;
+            c.priority = 6.0;
+            c.v = base(x, g, VoiceTopic::River, g.way == Way::Farming ? VoiceRole::Farmer : VoiceRole::Elder, key);
+            c.v.text = dried ? pick({"The river left us. The old bed is stones and cracked mud, and the low fields are dust.",
+                                     "One flood season the river went away and did not come back. We dig wells now."},
+                                    key >> 8)
+                             : pick({"The river came to us. The dry ground drinks, and the low fields are green.",
+                                     "My father grazed goats where the river runs now. We sow its flood plain."},
+                                    key >> 8);
+            c.v.truth = dried ? "The river was moved away from their fields." : "The river was moved to their land.";
+            cands.push_back(std::move(c));
+        }
+    }
     // Stories: an elder near the place a story is about tells it now and then.
     for (const Myth &m : s.myths) {
         if (x.now - m.told_years < 12.0) continue;

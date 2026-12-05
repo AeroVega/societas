@@ -433,7 +433,7 @@ std::vector<uint8_t> SimRunner::save() {
 void SimRunner::set_preview(int tool, const Vec3 &where) {
     {
         std::lock_guard<std::mutex> lock(preview_mutex_);
-        preview_tool_ = tool < 0 || tool > kLastWeatherTool ? -1 : tool;
+        preview_tool_ = tool < 0 || tool > kRiverToolIndex ? -1 : tool;
         preview_at_ = normalize(where);
     }
     force_publish_.store(true);
@@ -545,9 +545,13 @@ void SimRunner::publish(double tick_ms) {
             snap = build_snapshot(*sim_, ++version_, worker_threads_.load(), take_spare());
             {
                 std::lock_guard<std::mutex> lock(preview_mutex_);
+                snap->river_plan = RiverPlan{};
                 if (preview_tool_ >= 0 && sim_->locked()) {
                     snap->preview_tool = preview_tool_;
-                    snap->preview = sim_->preview_weather(static_cast<WeatherTool>(preview_tool_), preview_at_);
+                    if (preview_tool_ == kRiverToolIndex)
+                        snap->river_plan = sim_->plan_river(preview_at_);
+                    else
+                        snap->preview = sim_->preview_weather(static_cast<WeatherTool>(preview_tool_), preview_at_);
                 }
             }
             pool_.push_back(snap);

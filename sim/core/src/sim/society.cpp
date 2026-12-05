@@ -246,6 +246,7 @@ void Problem::save(ByteWriter &w) const {
     w.put(move_record);
     w.put_string(cause);
     w.put_string(advice);
+    w.put(cause_record);
 }
 
 bool Problem::load(ByteReader &r) {
@@ -257,7 +258,7 @@ bool Problem::load(ByteReader &r) {
         !r.get_string(place, 4096) || !get_vec(r, target) || !get_finite(r, people) || !get_finite(r, food_year) ||
         !get_finite(r, harvest_outlook) || !get_finite(r, before_people) || !get_finite(r, before_food_year) ||
         !get_finite(r, deaths) || !get_finite(r, left) || !r.get(quiet) || !r.get(a) || !r.get(returns) || !get_bool(r, alerted) || !r.get(record) ||
-        !r.get(move_record) || !r.get_string(cause, 4096) || !r.get_string(advice, 4096))
+        !r.get(move_record) || !r.get_string(cause, 4096) || !r.get_string(advice, 4096) || !r.get(cause_record))
         return false;
     kind = static_cast<ProblemKind>(k);
     stage = static_cast<ProblemStage>(st);
@@ -341,6 +342,10 @@ const std::vector<ManaTrigger> &mana_triggers() {
         {kEarnedPop50k, 20.0, "Fifty thousand people"},
         {kEarnedPop200k, 25.0, "Two hundred thousand people"},
         {kEarnedHardTimes, 10.0, "They lived through hard times"},
+        // Sprint 7 (in bit order: the view reads them by index).
+        {kEarnedPeople, 15.0, "A people of their own"},
+        {kEarnedTrade, 10.0, "The first trade between peoples"},
+        {kEarnedMyth, 10.0, "A story is told"},
     };
     return t;
 }
@@ -445,6 +450,9 @@ void Society::save(ByteWriter &w) const {
     w.put<uint32_t>(static_cast<uint32_t>(voices.size()));
     for (const Voice &v : voices) v.save(w);
     w.put(next_voice);
+    w.put<uint32_t>(static_cast<uint32_t>(river_moves.size()));
+    for (const RiverMove &m : river_moves) m.save(w);
+    w.put(next_river_move);
 }
 
 bool Society::load(ByteReader &r, int cells) {
@@ -517,6 +525,11 @@ bool Society::load(ByteReader &r, int cells) {
     for (Voice &v : voices)
         if (!v.load(r)) return false;
     if (!r.get(next_voice)) return false;
+    if (!r.get(n) || n > 4096) return false;
+    river_moves.resize(n);
+    for (RiverMove &m : river_moves)
+        if (!m.load(r, cells)) return false;
+    if (!r.get(next_river_move)) return false;
     for (const Group &g : groups)
         if (!people_of(g.people)) return false;
     return true;
@@ -580,15 +593,20 @@ double SocietyWorld::distance_km(const Vec3 &a, const Vec3 &b) const {
 const LandYield &SocietyWorld::land(int c) {
     if (land_done_[c]) return land_[c];
     land_done_[c] = 1;
-    LandYield &y = land_[c];
+    land_[c] = yield_with_flow(c, drainage_.flow_km3[c]);
+    return land_[c];
+}
+
+LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
+    LandYield y;
     const HexGrid &g = *grid_;
     y.land = elevation_[c] > sea_;
     if (!y.land) return y;
     y.area_km2 = g.area(c) * radius_km_ * radius_km_;
     y.rain_mm = rain_[c];
     y.temp_c = temp_[c];
-    y.flow_km3 = drainage_.flow_km3[c];
-    y.river = drainage_.river(c);
+    y.flow_km3 = flow_km3;
+    y.river = flow_km3 >= drainage::kRiverKm3;
     const bool lake = drainage_.lake[c] != 0;
     for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
         const int k = g.neighbor(e);
@@ -600,7 +618,7 @@ const LandYield &SocietyWorld::land(int c) {
         y.salt = y.rain_mm < 500.0;
         return y;
     }
-    const double fp = drainage_.floodplain_share(c);
+    const double fp = floodplain_share_for(flow_km3);
     const double warm = crop_warmth(y.temp_c);
     const double need = people::kGrainNeedMm;
     // Leached soils under very heavy rain, and thin ones high up.
@@ -1065,8 +1083,9 @@ Way way_for(const Society &s, const LandYield &y) {
 int best_land(Ctx &x, const Group &from, int reach, double min_people, bool now_weather, uint64_t salt) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
-    int best = -1;
-    double best_score = 0.0;
+    int best = -1, plain_best = -1;
+    double best_score = 0.0, plain_score = 0.0;
+    x.story_chosen = x.story_shunned = -1;
     const std::vector<int32_t> cells = world.rings(from.cell, reach);
     const std::vector<int32_t> taken = group_cells(s);
     for (size_t i = 1; i < cells.size(); ++i) {
@@ -1084,11 +1103,20 @@ int best_land(Ctx &x, const Group &from, int reach, double min_people, bool now_
         const double ring = world.distance_km(from.cell, c) / 28.0;
         const double jitter = 0.9 + 0.2 * unit(key_of(world.seed(), salt, static_cast<uint64_t>(from.id), c));
         // Their stories draw them to blessed places and keep them from cursed ones (sprint 7).
-        const double score = k * (1.0 - 0.04 * ring) * jitter * story_pull(s, world, from.people, c);
+        const double plain = k * (1.0 - 0.04 * ring) * jitter;
+        const double score = plain * story_pull(s, world, from.people, c);
         if (score > best_score) {
             best_score = score;
             best = c;
         }
+        if (plain > plain_score) {
+            plain_score = plain;
+            plain_best = c;
+        }
+    }
+    if (plain_best >= 0 && best >= 0 && plain_best != best) {
+        if (story_pull(s, world, from.people, best) > 1.0) x.story_chosen = best;
+        if (story_pull(s, world, from.people, plain_best) < 1.0) x.story_shunned = plain_best;
     }
     return best;
 }
@@ -1308,6 +1336,8 @@ void describe(Ctx &x, Problem &p) {
             break;
     }
     if (g) p.place = g->place;
+    p.cause_record = -1;
+    trace_river(x, p);  // sprint 7: a moved river's consequences
 }
 
 void open_record(Ctx &x, Problem &p, bool hungry) {
@@ -1347,7 +1377,14 @@ void open_record(Ctx &x, Problem &p, bool hungry) {
     e.before_harvest = p.harvest_outlook;
     e.problem = p.id;
     e.open = true;
+    e.cause_record = p.cause_record;
     p.record = x.s.add(e).id;
+    // The act it traces back to hears of it.
+    if (RecordEntry *act = x.s.entry(p.cause_record)) {
+        tell(act->next, " " + sentence(thousands(std::max(1.0, std::round(x.now - act->years)))) + " years later: " +
+                            problem_title(p.kind, p.place) + ".");
+        act->updated_years = x.now;
+    }
 }
 
 void update_problems(Ctx &x) {
@@ -1497,6 +1534,7 @@ void update_problems(Ctx &x) {
         if (any && p.stage >= ProblemStage::Warning) {
             if (RecordEntry *e = s.entry(p.record)) {
                 e->cause = p.cause;
+                if (p.cause_record >= 0) e->cause_record = p.cause_record;
                 e->updated_years = now;
             }
         }
@@ -1535,6 +1573,7 @@ void update_problems(Ctx &x) {
                     e->next = "They lived through it, and are rebuilding their stores.";
                 }
             }
+            flood_story(x, p);  // sprint 7: a flood that killed, unanswered, is remembered
             if (!p.averted) {
                 ++s.hard_times_survived;
                 if (!(s.earned & kEarnedHardTimes)) {
@@ -1664,6 +1703,7 @@ void settle_events(Ctx &x, bool harvest) {
         if (flooded) next += (next.empty() ? "" : " ") + std::string("The extra water swelled a river into flood downstream.");
         if (next.empty()) next = "Its water has run its course.";
         r->next = next;
+        weather_story(x, e, *r);  // sprint 7: it may be remembered
         double people_n = 0.0, food = 0.0, w = 0.0;
         for (const int32_t id : e.helped_groups)
             if (const Group *g = s.group(id)) {
@@ -1912,6 +1952,7 @@ void step_season(Ctx &x) {
             g.last_split_years = to;
             Group &n = found_group(x, s.groups[i], target, people::kSplitShare, to);
             const Group copy = n;
+            story_turned(x, copy);
             firsts_for(x, copy);
         }
         // Where the near land is full, pioneers go farther (sprint 7).
@@ -1940,6 +1981,7 @@ void step_season(Ctx &x) {
             g.hungry_seasons = 0;
             Group &m = found_group(x, s.groups[i], target, people::kMoveShare, to);
             m.hungry_seasons = 0;
+            story_turned(x, m);
             const Vec3 at = world.grid().center(m.cell);
             // One entry per problem tells of everyone who left; the first
             // move of all is told even without one.
@@ -2023,6 +2065,7 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     uint64_t key = hash64(static_cast<uint64_t>(s.season) * 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(s.next_event));
     key = hash64(key ^ static_cast<uint64_t>(s.next_group) << 20 ^ static_cast<uint64_t>(s.groups.size()) << 40);
     key = hash64(key ^ static_cast<uint64_t>(std::llround(s.known_km)));
+    key = hash64(key ^ static_cast<uint64_t>(s.next_river_move) * 0xD1B54A32D192ED03ull);
     for (const Group &g : s.groups) key = hash64(key ^ static_cast<uint64_t>(g.cell) * 31u ^ static_cast<uint64_t>(g.way));
     key |= 1u;  // never 0, the empty view's key
     if (key == v.key && !v.cells.empty()) return;

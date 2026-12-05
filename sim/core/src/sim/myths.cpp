@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "society_internal.h"
+#include "societas/sim/eon.h"
 
 namespace societas {
 
@@ -40,6 +41,9 @@ bool Myth::load(ByteReader &r) {
 
 namespace detail {
 
+void drawn_by_story(Ctx &x, const Group &g);
+void avoided_by_story(Ctx &x, int32_t people, int cell);
+
 double story_pull(const Society &s, const SocietyWorld &world, int32_t people, int cell) {
     double pull = 1.0;
     for (const Myth &m : s.myths) {
@@ -59,6 +63,187 @@ void inherit_stories(Society &s, int32_t from, int32_t to) {
         m.people = to;
         m.followers = 0;
         s.myths.push_back(m);
+    }
+}
+
+namespace {
+
+const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, const Vec3 &place, const std::string &where,
+                       const std::string &old_where, int32_t act_record) {
+    Society &s = x.s;
+    if (!s.people_of(people)) return nullptr;
+    int count = 0;
+    for (const Myth &m : s.myths) {
+        if (m.people != people) continue;
+        ++count;
+        // A story of the same kind about the same place is retold, not told anew.
+        if (m.blessed == blessed && x.world.distance_km(m.place, place) < myths::kNearKm) return nullptr;
+    }
+    if (count >= myths::kMaxPerPeople) return nullptr;
+    const std::string them = who(x, people);
+    Myth m;
+    m.id = s.next_myth++;
+    m.people = people;
+    m.years = x.now;
+    m.kind = kind;
+    m.blessed = blessed;
+    m.place = place;
+    m.radius_km = blessed ? myths::kBlessedKm : myths::kCursedKm;
+    switch (kind) {
+        case MythKind::Rain:
+            m.title = "The rain that came to " + where;
+            m.story = "In the year the grain withered at " + where +
+                      ", clouds came from nowhere and the rain fell for half a year. The grain stood up again. The old ones say that land is kind to " +
+                      them + ".";
+            break;
+        case MythKind::ClearSkies:
+            m.title = "The summer the sky cleared over " + where;
+            m.story = "The year the water rose and the rain would not stop, the sky over " + where +
+                      " cleared, and the fields came up out of the mud. The old ones say the sun keeps that land.";
+            break;
+        case MythKind::RiverCame:
+            m.title = "The river that came to " + where;
+            m.story = "Once the river ran elsewhere. Then one flood season it broke from its bed and came to " + where +
+                      ", and the dry ground grew green. The old ones say the river chose that land.";
+            break;
+        case MythKind::RiverLeft:
+            m.title = "The river that left " + old_where;
+            m.story = "The river left the fields of " + old_where + " one flood season and went to " + where +
+                      ". The old ones say: where the river goes, follow it.";
+            break;
+        case MythKind::Flood:
+            m.title = "The valley where the river rose";
+            m.story = "At " + where + " the river rose over the fields and took the houses, and the people in them. " +
+                      sentence(them) + " do not build there.";
+            break;
+    }
+    m.effect = blessed ? "They settle near " + where + ", which they think blessed."
+                       : "They will not settle in " + where + ", which they think cursed.";
+    RecordEntry e;
+    e.years = x.now;
+    e.kind = RecordKind::Myth;
+    e.title = "A story " + them + " tell: " + m.title;
+    e.text = m.story;
+    const RecordEntry *act = s.entry(act_record);
+    e.cause = act ? "It grew from: " + act->title + "." : "It grew from what happened there.";
+    e.cause_record = act_record;
+    e.effect = m.effect;
+    e.next = "Stories travel with a people: a people that splits from " + them + " will tell it too. Nobody in it knows anyone did anything.";
+    e.has_place = true;
+    e.place = place;
+    e.people = people;
+    m.record = s.add(e).id;
+    m.act_record = act_record;
+    s.myths.push_back(m);
+    award(x, kEarnedMyth, "A story is told: " + m.title + ". Stories are history remembered.", &m.place);
+    notify(x, kInterruptMyth, e.title, true, place, -1);
+    return &s.myths.back();
+}
+
+std::string short_place(SocietyWorld &world, const Vec3 &at) { return world.place_of(world.grid().cell_at(at)); }
+
+}  // namespace
+
+void weather_story(Ctx &x, const WeatherEvent &e, const RecordEntry &act) {
+    // An answer to a warning that kept hunger away (or ended it), for many of the people it reached.
+    if (act.problem < 0 || e.helped < myths::kMinFood) return;
+    const Problem *p = x.s.problem(act.problem);
+    if (p && p->stage == ProblemStage::Crisis) return;
+    double reached = 0.0;
+    const Group *lead = nullptr;
+    for (const int32_t id : e.helped_groups)
+        if (const Group *g = x.s.group(id)) {
+            reached += g->population;
+            if (!lead || g->population > lead->population) lead = g;
+        }
+    if (!lead || e.helped < myths::kMinShare * reached) return;
+    tell_story(x, lead->people, e.tool == WeatherTool::Rain ? MythKind::Rain : MythKind::ClearSkies, true, e.center,
+               short_place(x.world, e.center), "", act.id);
+}
+
+void flood_story(Ctx &x, const Problem &p) {
+    // A flood that killed, that nobody answered.
+    if (p.kind != ProblemKind::Flood || p.deaths < myths::kFloodDeaths) return;
+    for (const RecordEntry &e : x.s.record)
+        if ((e.kind == RecordKind::Intervention || e.kind == RecordKind::River) && e.problem == p.id) return;
+    const Group *lead = nullptr;
+    for (const int32_t id : p.groups)
+        if (const Group *g = x.s.group(id))
+            if (!lead || g->population > lead->population) lead = g;
+    if (!lead) return;
+    tell_story(x, lead->people, MythKind::Flood, false, p.center, p.place, "", p.record);
+}
+
+void river_stories(Ctx &x) {
+    if (x.s.river_moves.empty()) return;
+    const RiverMove m = x.s.river_moves.back();
+    const Vec3 to = x.world.grid().center(m.target);
+    const std::string where = x.world.place_of(m.target);
+    for (const int32_t id : m.gainers)
+        if (const Group *g = x.s.group(id)) tell_story(x, g->people, MythKind::RiverCame, true, to, where, "", m.record);
+    for (const int32_t id : m.losers)
+        if (const Group *g = x.s.group(id))
+            tell_story(x, g->people, MythKind::RiverLeft, true, to, where, x.world.place_of(m.from), m.record);
+}
+
+void yearly_stories(Ctx &x) {
+    // Those who settle a moved river's new plain in the decades after tell of the river that came.
+    for (const RiverMove &m : x.s.river_moves) {
+        if (x.now - m.years > 60.0) continue;
+        for (const Group &g : x.s.groups) {
+            if (g.founded_years < m.years) continue;
+            if (std::find(m.watered.begin(), m.watered.end(), g.cell) == m.watered.end()) continue;
+            if (x.world.land(g.cell).floodplain < myths::kRiverFood) continue;
+            tell_story(x, g.people, MythKind::RiverCame, true, x.world.grid().center(m.target), x.world.place_of(m.target), "",
+                       m.record);
+        }
+    }
+}
+
+void story_turned(Ctx &x, const Group &g) {
+    const int32_t shunned = x.story_shunned;
+    const bool drawn = x.story_chosen == g.cell;
+    x.story_chosen = x.story_shunned = -1;
+    if (drawn) drawn_by_story(x, g);
+    if (shunned >= 0) avoided_by_story(x, g.people, shunned);
+}
+
+void drawn_by_story(Ctx &x, const Group &g) {
+    for (Myth &m : x.s.myths) {
+        if (m.people != g.people || !m.blessed) continue;
+        if (x.world.distance_km(m.place, x.world.grid().center(g.cell)) > m.radius_km) continue;
+        if (++m.followers > 1) continue;
+        RecordEntry e;
+        e.years = x.now;
+        e.kind = RecordKind::Settled;
+        e.title = "Drawn by a story: " + who(x, g.people) + " settle " + g.place;
+        e.text = sentence(people_words(g.population)) + " of " + who(x, g.people) + " settle " + g.place + ".";
+        e.cause = "They tell of " + m.title + ", and chose the land near it over land as good elsewhere.";
+        e.cause_record = m.record;
+        e.has_place = true;
+        e.place = x.world.grid().center(g.cell);
+        e.people = g.people;
+        x.s.add(e);
+    }
+}
+
+void avoided_by_story(Ctx &x, int32_t people, int cell) {
+    for (Myth &m : x.s.myths) {
+        if (m.people != people || m.blessed) continue;
+        if (x.world.distance_km(m.place, x.world.grid().center(cell)) > m.radius_km) continue;
+        if (++m.followers > 1) continue;
+        RecordEntry e;
+        e.years = x.now;
+        e.kind = RecordKind::Settled;
+        e.title = "Kept away by a story: " + who(x, people) + " pass by " + x.world.place_of(cell);
+        e.text = "The best land within their reach lay at " + x.world.place_of(cell) + ", and " + who(x, people) +
+                 " settled elsewhere.";
+        e.cause = "They tell of " + m.title + ", and will not live there.";
+        e.cause_record = m.record;
+        e.has_place = true;
+        e.place = x.world.grid().center(cell);
+        e.people = people;
+        x.s.add(e);
     }
 }
 

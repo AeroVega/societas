@@ -192,6 +192,8 @@ public:
     const SocietyView &society_view_cached() const { return society_view_; }
     // What a weather tool would do if cast at `where` now (for the preview).
     ToolPreview preview_weather(WeatherTool tool, const Vec3 &where);
+    // What moving the river nearest `where` through it would do (sprint 7).
+    RiverPlan plan_river(const Vec3 &where);
     // The climate's normals kept at the commit, one per display cell (half floats).
     const std::vector<uint16_t> &normal_temperature() const { return normal_temp_; }
     const std::vector<uint16_t> &normal_rain() const { return normal_rain_; }
@@ -260,6 +262,8 @@ private:
     void commit_world();
     void name_species(const std::string &name);
     void cast_weather(WeatherTool tool, const Vec3 &where);
+    void move_river(const Vec3 &where);
+    void rename_people(int32_t people, const std::string &name);
     void update_society();
     void build_society_world();
     double homeland_spring(double now) const;

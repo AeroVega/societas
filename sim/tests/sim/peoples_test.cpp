@@ -65,13 +65,13 @@ struct Land {
         for (int c = 0; c < grid->cell_count(); ++c)
             if (on_land(c) && std::fabs(x(c) - x0) < 0.5 * w && angle_between(grid->center(c), home) * R < 1650.0) f(c);
     }
-    void world(SocietyWorld &w) const {
+    void world(SocietyWorld &w, const std::vector<Diversion> &diversions = {}) const {
         std::vector<uint16_t> th(temp.size()), rh(rain.size());
         for (size_t i = 0; i < temp.size(); ++i) {
             th[i] = float_to_half(temp[i]);
             rh[i] = float_to_half(rain[i]);
         }
-        w.build(grid, elev, 0.0, R, 7, th, rh, home);
+        w.build(grid, elev, 0.0, R, 7, th, rh, home, diversions);
     }
 };
 
@@ -481,4 +481,223 @@ TEST_CASE("the default world splits into peoples who meet, the same every time, 
     CHECK(a.society().peoples.size() >= 2);
     CHECK(!a.society().contacts.empty());
     CHECK(c.society().peoples.size() == a.society().peoples.size());
+}
+
+namespace {
+
+// A river big enough to move, and land beside it to move it through.
+RiverPlan find_move(const Society &s, SocietyWorld &w, bool needs_floodplain_below = false) {
+    const Drainage &d = w.drainage();
+    for (const int32_t c : d.order) {
+        if (d.flow_km3[c] < rivers::kMinFlowKm3 || d.lake[c]) continue;
+        if (needs_floodplain_below && (d.receiver[c] < 0 || w.land(d.receiver[c]).floodplain < 200.0)) continue;
+        for (const int t : w.rings(c, 2)) {
+            if (!d.land[t] || d.flow_km3[t] >= drainage::kRiverKm3 || w.land(t).coast) continue;
+            RiverPlan p = plan_river(s, w, w.grid().center(t));
+            if (p.valid && p.from == c && p.old_course.size() >= 2) return p;
+        }
+    }
+    return RiverPlan{};
+}
+
+}  // namespace
+
+TEST_CASE("moving a river: the preview says what it will do, the old bed dries, the new course carries the water") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    s.mana = 100.0;
+    const RiverPlan plan = find_move(s, w);
+    REQUIRE(plan.valid);
+    CHECK(plan.cost == doctest::Approx(rivers::kCost));
+    CHECK(plan.cost > 3.0 * tool_rules(WeatherTool::Rain).cost);
+    CHECK(plan.affordable);
+    CHECK(!plan.summary.empty());
+    CHECK(!plan.channel.empty());
+    CHECK(static_cast<int>(plan.channel.size()) <= rivers::kReachCells);
+    const int32_t old0 = plan.old_course.front();
+    const double flow = plan.flow_km3, old_before = w.drainage().flow_km3[old0];
+    REQUIRE(move_river(s, w, sp, plan, s.season_start_years));
+    l.world(w, s.diversions);
+    river_moved(s, w, sp, s.season_start_years);
+    CHECK(w.drainage().flow_km3[old0] < old_before - 0.9 * flow);
+    CHECK(w.drainage().flow_km3[plan.target] >= 0.9 * flow);
+    CHECK(s.mana == doctest::Approx(100.0 - rivers::kCost));
+    CHECK(count(s, RecordKind::River) == 1);
+    REQUIRE(s.river_moves.size() == 1);
+    CHECK(s.river_moves[0].dried == plan.old_course);
+    // Without the mana, nothing moves.
+    s.mana = 10.0;
+    const RiverPlan again = find_move(s, w);
+    REQUIRE(again.valid);
+    CHECK(!again.affordable);
+    CHECK(!move_river(s, w, sp, again, s.season_start_years));
+}
+
+TEST_CASE("a river can't be moved into the sea, far from its bed, or over a ridge") {
+    Land l;
+    SocietyWorld w0;
+    l.world(w0);
+    Species sp = species_at(l);
+    Society s = farming_society(w0, sp);
+    s.mana = 100.0;
+    const RiverPlan ok = find_move(s, w0);
+    REQUIRE(ok.valid);
+    // The sea.
+    const RiverPlan sea = plan_river(s, w0, normalize(l.home * -1.0));
+    CHECK(!sea.valid);
+    CHECK(!sea.reason.empty());
+    // A ridge between the river and the land pointed at.
+    for (const int32_t c : ok.channel) l.elev[c] = 1500.0f;
+    SocietyWorld w;
+    l.world(w);
+    const RiverPlan over = plan_river(s, w, w.grid().center(ok.target));
+    CHECK(!over.valid);
+    INFO(over.reason);
+    CHECK((over.reason.find("rises") != std::string::npos || over.reason.find("No river") != std::string::npos ||
+           over.reason.find("already") != std::string::npos));
+}
+
+TEST_CASE("consequences come due: those who farmed the old bed go hungry, and the record traces it to the move") {
+    // Wet uplands in the west feed rivers across a dry plain: a village there lives off a river's floods.
+    Land l;
+    for (int c = 0; c < l.grid->cell_count(); ++c) l.rain[c] = l.x(c) < -200.0 ? 1400.0f : 260.0f;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    s.mana = 100.0;
+    RiverPlan plan;
+    for (const int32_t c : w.drainage().order) {
+        const int32_t below = w.drainage().receiver[c];
+        if (w.drainage().flow_km3[c] < rivers::kMinFlowKm3 || below < 0 || !w.land(below).land) continue;
+        if (w.land(below).floodplain < 0.6 * w.land(below).farm()) continue;
+        for (const int t : w.rings(c, 2)) {
+            if (!w.drainage().land[t] || w.drainage().flow_km3[t] >= drainage::kRiverKm3 || w.land(t).coast) continue;
+            const RiverPlan p = plan_river(s, w, w.grid().center(t));
+            if (p.valid && p.from == c && p.old_course.size() >= 2 && p.old_course.front() == below) {
+                plan = p;
+                break;
+            }
+        }
+        if (plan.valid) break;
+    }
+    REQUIRE(plan.valid);
+    // A village on the old bed, living off its floods, as many as the land feeds.
+    const int32_t cell = plan.old_course.front();
+    const double feeds = w.land(cell).farm();
+    const int32_t village = add_group(s, w, cell, feeds / 1.2, 1.0).id;
+    REQUIRE(s.group(village)->way == Way::Farming);
+    const RiverPlan with_village = plan_river(s, w, w.grid().center(plan.target));
+    REQUIRE(with_village.valid);
+    CHECK(!with_village.effects.empty());
+    REQUIRE(move_river(s, w, sp, with_village, s.season_start_years));
+    l.world(w, s.diversions);
+    river_moved(s, w, sp, s.season_start_years);
+    CHECK(w.land(cell).farm() < 0.9 * feeds);
+    const int32_t move_record = s.river_moves.back().record;
+    const RecordEntry *traced = nullptr;
+    for (int season = 0; season < 160 && !traced; ++season) {
+        advance_society(s, w, sp, s.season_end_years());
+        for (const RecordEntry &e : s.record)
+            if (e.kind == RecordKind::Problem && e.cause_record == move_record) traced = &e;
+    }
+    REQUIRE(traced != nullptr);
+    CHECK(traced->cause.find("moved") != std::string::npos);
+    const RecordEntry *act = s.entry(move_record);
+    REQUIRE(act != nullptr);
+    CHECK(act->next.find("years later") != std::string::npos);
+}
+
+TEST_CASE("a moved river becomes a story the people it came to tell; nobody in it learns who moved it") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    s.mana = 100.0;
+    const RiverPlan bare = find_move(s, w);
+    REQUIRE(bare.valid);
+    // A village on the land the river will come to.
+    add_group(s, w, bare.target, 300.0, 1.0);
+    const RiverPlan plan = plan_river(s, w, w.grid().center(bare.target));
+    REQUIRE(plan.valid);
+    REQUIRE(move_river(s, w, sp, plan, s.season_start_years));
+    l.world(w, s.diversions);
+    river_moved(s, w, sp, s.season_start_years);
+    REQUIRE(s.myths.size() == 1);
+    const Myth &m = s.myths.front();
+    CHECK(m.kind == MythKind::RiverCame);
+    CHECK(m.blessed);
+    CHECK(m.people == 0);
+    const RecordEntry *e = last_of(s, RecordKind::Myth);
+    REQUIRE(e != nullptr);
+    CHECK(e->cause_record == s.river_moves.back().record);
+    CHECK((s.earned & kEarnedMyth) != 0u);
+    for (const std::string &t : {m.title, m.story, m.effect})
+        for (const char *w2 : {"you", "You", "god", "God", "pray", "worship"}) CHECK_MESSAGE(t.find(w2) == std::string::npos, t);
+}
+
+TEST_CASE("a story changes where a people settles: a blessed place draws them, a cursed one keeps them away") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    // Where would a crowded village's first offshoot settle, with no stories?
+    auto first_offshoot = [&](Society s) {
+        const size_t before = s.groups.size();
+        for (int season = 0; season < 12 && s.groups.size() == before; ++season) advance_society(s, w, sp, s.season_end_years());
+        return s;
+    };
+    Society base = farming_society(w, sp);
+    const int home = l.at(0.0, 0.0);
+    add_group(base, w, home, w.land(home).farm() / 1.05, 1.5);
+    const Society plain = first_offshoot(base);
+    REQUIRE(plain.groups.size() >= 2);
+    const int natural = plain.groups[1].cell;
+    // A cursed place right there: they settle elsewhere, and the record says why.
+    {
+        Society s = base;
+        Myth m;
+        m.id = s.next_myth++;
+        m.people = 0;
+        m.blessed = false;
+        m.place = w.grid().center(natural);
+        m.radius_km = 60.0;
+        m.title = "The valley where the river rose";
+        s.myths.push_back(m);
+        const Society after = first_offshoot(s);
+        REQUIRE(after.groups.size() >= 2);
+        CHECK(after.groups[1].cell != natural);
+        bool told = false;
+        for (const RecordEntry &e : after.record) told = told || e.title.rfind("Kept away by a story", 0) == 0;
+        CHECK(told);
+    }
+    // A blessed place off to one side: they go there instead.
+    {
+        Society s = base;
+        int other = -1;
+        for (const int c : w.rings(home, people::kSplitReach))
+            if (c != natural && w.distance_km(c, natural) > 200.0 && w.land(c).settle && w.distance_km(c, home) > 150.0) {
+                other = c;
+                break;
+            }
+        REQUIRE(other >= 0);
+        Myth m;
+        m.id = s.next_myth++;
+        m.people = 0;
+        m.blessed = true;
+        m.place = w.grid().center(other);
+        m.radius_km = 60.0;
+        m.title = "The rain that came to the far field";
+        s.myths.push_back(m);
+        const Society after = first_offshoot(s);
+        REQUIRE(after.groups.size() >= 2);
+        CHECK(after.groups[1].cell == other);
+        bool told = false;
+        for (const RecordEntry &e : after.record) told = told || e.title.rfind("Drawn by a story", 0) == 0;
+        CHECK(told);
+    }
 }

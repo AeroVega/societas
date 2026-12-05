@@ -17,6 +17,10 @@ struct Ctx {
     Species &species;
     ClockRequest req;
     double now = 0.0;  // the moment being written about
+    // Sprint 7: the last choice of land a story changed (set by best_land and
+    // the pioneers; written into the record once the group is founded there).
+    int32_t story_chosen = -1;    // the cell chosen because a story drew them
+    int32_t story_shunned = -1;   // the cell they would have chosen, had a story not kept them away
 };
 
 // Words.
@@ -72,5 +76,14 @@ void send_pioneers(Ctx &x);
 double spoil_per_year(const Society &s, const Group &g);
 // Sprint 7 (chronicles.cpp): a few voices a season.
 void seasonal_voices(Ctx &x);
+// Sprint 7 (river_tool.cpp): trouble on a moved river's old or new course, traced back to the move.
+void trace_river(Ctx &x, Problem &p);
+// Sprint 7 (myths.cpp): the stories acts become.
+void river_stories(Ctx &x);
+void yearly_stories(Ctx &x);
+void weather_story(Ctx &x, const WeatherEvent &e, const RecordEntry &act);
+void flood_story(Ctx &x, const Problem &p);
+// After a group is founded where best_land chose: if a story changed the choice, say so.
+void story_turned(Ctx &x, const Group &g);
 
 }  // namespace societas::detail

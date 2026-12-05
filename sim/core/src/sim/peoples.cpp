@@ -318,8 +318,8 @@ void send_pioneers(Ctx &x) {
         if (near_free) continue;
         // The best free land a route reaches.
         const std::vector<int32_t> reached = world.search({g.cell}, peoples::kPioneerCost);
-        int best = -1;
-        double best_score = 0.0, best_cost = 0.0;
+        int best = -1, plain_best = -1;
+        double best_score = 0.0, best_cost = 0.0, plain_score = 0.0;
         for (const int32_t c : reached) {
             const LandYield &y = world.land(c);
             if (!y.land || !y.settle || claimed(taken, world.grid(), c)) continue;
@@ -328,15 +328,24 @@ void send_pioneers(Ctx &x) {
             const double cost = world.searched_cost(c);
             const double jitter = 0.9 + 0.2 * unit(key_of(world.seed(), 0x91013Eull ^ static_cast<uint64_t>(s.season),
                                                           static_cast<uint64_t>(g.id), static_cast<uint64_t>(c)));
-            const double score = k * (1.0 - cost / (1.5 * peoples::kPioneerCost)) * jitter *
-                                 story_pull(s, world, g.people, c);
+            const double plain = k * (1.0 - cost / (1.5 * peoples::kPioneerCost)) * jitter;
+            const double score = plain * story_pull(s, world, g.people, c);
             if (score > best_score) {
                 best_score = score;
                 best = c;
                 best_cost = cost;
             }
+            if (plain > plain_score) {
+                plain_score = plain;
+                plain_best = c;
+            }
         }
         if (best < 0) continue;
+        x.story_chosen = x.story_shunned = -1;
+        if (plain_best >= 0 && plain_best != best) {
+            if (story_pull(s, world, g.people, best) > 1.0) x.story_chosen = best;
+            if (story_pull(s, world, g.people, plain_best) < 1.0) x.story_shunned = plain_best;
+        }
         const std::vector<int32_t> path = world.path_back(best);
         g.last_pioneer_years = x.now;
         g.last_split_years = x.now;
@@ -344,6 +353,7 @@ void send_pioneers(Ctx &x) {
         Group &p = found_group(x, s.groups[i], best, peoples::kPioneerShare, x.now);
         p.last_pioneer_years = x.now;
         ++sent;
+        story_turned(x, p);
         // A journey across a real barrier is worth telling, now and then.
         const std::string across = barrier_kind(world, path);
         double hardest = 0.0;
@@ -509,6 +519,7 @@ void yearly_peoples(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     s.route_years = x.now;
+    yearly_stories(x);
     s.marks.erase(std::remove_if(s.marks.begin(), s.marks.end(),
                                  [&](const Mark &m) { return x.now - m.years > peoples::kMarkYears; }),
                   s.marks.end());

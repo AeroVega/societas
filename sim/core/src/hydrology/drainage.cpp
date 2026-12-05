@@ -26,10 +26,15 @@ double runoff_elasticity(double rain_mm, double pet_mm) {
     return std::clamp(std::log(b / a) / std::log(1.02), 1.0, 4.0);
 }
 
+double floodplain_share_for(double flow_km3) {
+    if (flow_km3 < drainage::kRiverKm3) return 0.0;
+    return std::clamp(drainage::kFloodplainMin + 0.05 * std::log10(flow_km3 / drainage::kRiverKm3), drainage::kFloodplainMin,
+                      drainage::kFloodplainMax);
+}
+
 double Drainage::floodplain_share(int c) const {
-    if (c < 0 || c >= cells || !river(c)) return 0.0;
-    return std::clamp(drainage::kFloodplainMin + 0.05 * std::log10(flow_km3[c] / drainage::kRiverKm3),
-                      drainage::kFloodplainMin, drainage::kFloodplainMax);
+    if (c < 0 || c >= cells) return 0.0;
+    return floodplain_share_for(flow_km3[c]);
 }
 
 uint64_t Drainage::fingerprint() const {

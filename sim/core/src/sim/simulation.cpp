@@ -408,6 +408,12 @@ void Simulation::apply(const Command &command) {
         case CommandType::SetAttention:
             society_.attention = static_cast<Attention>(std::clamp<int32_t>(command.act, 0, kLastAttention));
             break;
+        case CommandType::MoveRiver:
+            move_river(command.brush.center);
+            break;
+        case CommandType::RenamePeople:
+            rename_people(command.speed_index, command.text);
+            break;
         case CommandType::RunToEvent:
             if (!locked()) break;
             society_.run_to_event = true;
@@ -1202,6 +1208,55 @@ ToolPreview Simulation::preview_weather(WeatherTool tool, const Vec3 &where) {
     double east = 0.0, north = 0.0;
     wind_at(where, east, north);
     return societas::preview_weather(society_, society_world_, species_, tool, where, time_years_, east, north);
+}
+
+namespace {
+// A name as the player typed it: printable, trimmed, at most 40 bytes (whole characters).
+std::string clean_name(const std::string &raw) {
+    std::string name;
+    for (char ch : raw)
+        if (static_cast<unsigned char>(ch) >= 32 && ch != 127) name += ch;
+    const size_t b = name.find_first_not_of(' '), e = name.find_last_not_of(' ');
+    name = b == std::string::npos ? std::string() : name.substr(b, e - b + 1);
+    if (name.size() > 40) {
+        name.resize(40);
+        while (!name.empty() && (static_cast<unsigned char>(name.back()) & 0xC0) == 0x80) name.pop_back();
+        if (!name.empty() && static_cast<unsigned char>(name.back()) >= 0xC0) name.pop_back();
+    }
+    return name;
+}
+}  // namespace
+
+RiverPlan Simulation::plan_river(const Vec3 &where) {
+    if (!locked() || !society_world_.ready()) return RiverPlan{};
+    return societas::plan_river(society_, society_world_, where);
+}
+
+void Simulation::move_river(const Vec3 &where) {
+    if (!locked() || !society_world_.ready()) return;
+    const RiverPlan plan = societas::plan_river(society_, society_world_, normalize(where));
+    if (!societas::move_river(society_, society_world_, species_, plan, time_years_)) return;
+    build_society_world();  // the drainage again, with the new course
+    societas::river_moved(society_, society_world_, species_, time_years_);
+    bump_eon_serial();
+}
+
+void Simulation::rename_people(int32_t id, const std::string &raw) {
+    if (!locked()) return;
+    People *p = society_.people_of(id);
+    if (!p) return;
+    const std::string name = clean_name(raw);
+    if (name.empty() || name == p->name) return;
+    const std::string before = people_label(society_, species_, id);
+    p->name = name;
+    p->renamed = true;
+    RecordEntry entry;
+    entry.years = time_years_;
+    entry.kind = RecordKind::Named;
+    entry.title = "Renamed";
+    entry.text = "You call " + before + " the " + name + ".";
+    entry.people = id;
+    society_.add(entry);
 }
 
 void Simulation::name_species(const std::string &raw) {

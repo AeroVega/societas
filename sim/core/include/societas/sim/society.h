@@ -13,6 +13,7 @@
 #include "societas/sim/chronicles.h"
 #include "societas/sim/myths.h"
 #include "societas/sim/peoples.h"
+#include "societas/sim/river_tool.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
 
@@ -145,6 +146,7 @@ struct Problem {
     int32_t move_record = -1;    // the entry that tells of the people who left
     std::string cause;           // the physical cause, in words
     std::string advice;          // what the player could do
+    int32_t cause_record = -1;   // an earlier entry it traces back to (a river moved: sprint 7)
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
@@ -243,6 +245,8 @@ public:
     double normal_temp(int c) const { return temp_[c]; }
     double normal_rain(int c) const { return rain_[c]; }
     const LandYield &land(int cell);
+    // What a cell would give with a river of `flow_km3` through it (sprint 7's river tool; not cached).
+    LandYield yield_with_flow(int cell, double flow_km3) const;
     double distance_km(int a, int b) const;
     double distance_km(const Vec3 &a, const Vec3 &b) const;
     std::string place_of(int cell);
@@ -344,6 +348,8 @@ struct Society {
     int32_t next_myth = 0;
     std::vector<Voice> voices;      // the chronicles: the latest voices, oldest first
     int32_t next_voice = 0;
+    std::vector<RiverMove> river_moves;
+    int32_t next_river_move = 0;
 
     double population() const;
     const People *people_of(int32_t id) const;
