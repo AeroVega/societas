@@ -106,6 +106,24 @@ struct Snapshot {
     // The sky's optics: the air, vapour, ash, haze and ice that colour the light.
     SkyReading sky;
 
+    // Part 2 (sprint 5): the era, the eons' history (without its per-cell
+    // field, which texture F carries), the species and its society, and how
+    // strongly each paid rain shows now.
+    Era era = Era::Worldbuilding;
+    int max_speed_index = kSpeedCount - 1;
+    double commit_years = -1.0, oxygen_years = 0.0;
+    double pressure_before_bar = 0.0, pressure_after_bar = 0.0;
+    std::vector<Milestone> milestones;
+    std::vector<StorySeed> seeds;
+    Species species;
+    Society society;
+    struct RainView {
+        Vec3 center;
+        double start_years = 0.0, end_years = 0.0;
+        double clouds = 0.0, wet = 0.0;  // 0 to 1
+    };
+    std::vector<RainView> rains;
+
     // Per-cell fields on the display grid.
     std::vector<float> elevation;
     FineClimate climate;
@@ -128,6 +146,16 @@ struct Snapshot {
     // sea steams (key 0); otherwise only with the terrain (key: the terrain's
     // serial), so the view can skip uploading an unchanged texture.
     uint64_t texture_e_key = 0;
+    //   F (8 bits a channel, sprint 5): when life reached the cell, in fifths
+    //     of a million years of the planet's age over R (high byte) and G
+    //     (low byte), 65535 where it never did; the potential vegetation on
+    //     land or sea life at sea, 0 to 1; the paid rain's wet ground, 0 to 1.
+    // Key 0 while a paid rain shows; otherwise it changes with the history,
+    // the terrain and once a simulated year in Part 2 (the vegetation follows
+    // the climate's yearly means).
+    static constexpr double kFArrivalPerMyr = 5.0;
+    std::vector<uint8_t> texture_f;
+    uint64_t texture_f_key = 0;
 
     // Explanation of the watched cell (cell < 0 when none), computed on the
     // sim thread so the view never waits for it.
@@ -178,6 +206,8 @@ public:
     // Synchronous queries; they wait for the current tick to finish.
     std::vector<uint8_t> save();
     Explanation explain(int cell);
+    // What committing would lock and seed, and whether the world is ready.
+    CommitPreview preview_commit();
 
     // Publishes a snapshot every N ticks while time runs (default 2: 15 Hz).
     void set_publish_interval(int ticks) { publish_interval_.store(ticks < 1 ? 1 : ticks); }

@@ -1,0 +1,185 @@
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "societas/util/binary_io.h"
+#include "societas/util/vec3.h"
+
+namespace societas {
+
+class Simulation;
+
+// From worldbuilding to intelligent life (sprint 5). The game has two parts:
+// in Part 1 the player builds a world; when they commit to it, the
+// planet-scale settings lock, billions of years pass as a film of a few
+// milestones, and Part 2 begins with the first tool-using species.
+//
+// Facts first, then distort (design notes). On Earth:
+// - Life appeared within a few hundred million years of the first oceans
+//   (by 3.7 to 4.1 billion years ago).
+// - Oxygen built up in the air about 2.4 billion years ago (the Great
+//   Oxidation Event), some 1.3 to 1.5 billion years after first life. The
+//   oxygen came from cyanobacteria in sunlit shallow seas.
+// - Plants came ashore about 470 million years ago, some 1.9 billion years
+//   after oxygenation (an ozone layer needs oxygen), and greened the land
+//   over the next 80 million years.
+// - Stone tools appear about 3.3 million years ago, some 470 million years
+//   after life came ashore, in East Africa's mosaic of forest and grassland
+//   under strong climate swings.
+// The game keeps those intervals as its baseline and bends them with the
+// world the player built (decision log). The film's timing, camera and
+// wording are presentation; the times, places and causes come from here.
+
+enum class Era : int32_t { Worldbuilding = 0, Intelligence = 1 };
+
+namespace eon {
+constexpr double kEarthOxygenAfterLifeYears = 1.4e9;
+constexpr double kEarthAshoreAfterOxygenYears = 1.9e9;
+constexpr double kEarthToolsAfterAshoreYears = 4.7e8;
+constexpr double kEarthShelfShare = 0.075;    // sea under 200 m deep, of the whole sea (Earth: 7 to 8%)
+constexpr double kShelfDepthM = 200.0;
+constexpr double kOxygenPerNitrogen = 0.27;   // Earth: 0.21 bar against 0.78
+constexpr double kMinGapYears = 1.0e8;        // a milestone after the commit comes at least this long after it
+constexpr double kSeaWaveYears = 2.0e8;       // sea life spreads from the cradle over this long before oxygen builds up
+// How fast life spreads, km per million years. Land plants greened Earth's
+// continents in about 80 million years; deserts and ice slowed them, and
+// spores and seeds crossed the sea slowly.
+constexpr double kLandSpeedBase = 15.0;
+constexpr double kLandSpeedFood = 100.0;  // more where plants grow well
+constexpr double kIceSpeed = 8.0;
+constexpr double kSeaCrossSpeed = 30.0;
+constexpr double kSeaLifeSpeed = 100.0;
+constexpr double kNeverMyr = 1.0e5;       // a region life never reached
+// The species' homeland: the land it knows when it appears.
+constexpr double kHomelandRadiusKm = 350.0;
+// The dry plain beside it: the opportunity Part 2 starts with.
+constexpr double kPlainMinKm = 120.0, kPlainMaxKm = 450.0;
+constexpr double kGrainNeedMm = 550.0;  // a year's rain wild grain needs for a full harvest
+constexpr double kPlainShare = 0.72;    // a dry plain gets at most this share of it in a normal year
+// The need on the plain sits between its best normal year and its least wet
+// year (sim/society.h: weather_factor), so watching alone brings a harvest in
+// every wet year and never in a normal one (a logged distortion).
+constexpr double kNeedOverNormalMin = 1.2, kNeedOverNormalMax = 1.45;
+}  // namespace eon
+
+// Potential plant growth (g of dry matter per m2 a year) from the annual mean
+// temperature (C) and rainfall (mm): Lieth's Miami model (1975), the smaller
+// of a temperature limit and a rain limit. Zero under an ice sheet.
+double plant_growth(double annual_c, double annual_mm);
+// The same as a 0 to 1 food index (2,000 g/m2 a year and more is 1).
+double food_index(double annual_c, double annual_mm);
+
+// One line of the lock list: what freezes when the player commits.
+struct LockItem {
+    std::string id;     // "terrain", "size", "star", "orbit", "day", "tilt", "moon", "water", "air"
+    std::string name;   // "Continents and seas"
+    std::string value;  // the setting now, in words
+};
+// The lock that covers a planet parameter (a kParam bit): every parameter
+// has one, so nothing the player set stays editable unnoticed.
+const char *lock_for_param(uint32_t param_bit);
+
+// A condition the built world hands the later story, with its physical cause.
+struct StorySeed {
+    std::string id;     // "steady", "fertile", "barriers", "shelf", "cradle"
+    std::string title;  // "A steady climate"
+    std::string text;   // the cause and what it will shape
+    bool advantage = true;
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
+};
+
+// What committing would lock and seed, and whether the world is ready.
+struct CommitPreview {
+    bool ready = false;
+    std::string reason;  // why not, when not ready
+    std::vector<LockItem> locks;
+    std::vector<StorySeed> seeds;
+};
+CommitPreview preview_commit(const Simulation &sim);
+
+enum class MilestoneKind : int32_t { World = 0, FirstLife = 1, Oxygen = 2, LifeAshore = 3, ToolUsers = 4 };
+constexpr int32_t kLastMilestoneKind = 4;
+
+struct Milestone {
+    MilestoneKind kind = MilestoneKind::World;
+    double years = 0.0;         // the planet's age (the simulation clock)
+    Vec3 place{0.0, 0.0, 1.0};  // where it happened (unit vector, core frame)
+    bool planet_scale = false;  // the whole planet changed, not one place
+    std::string title;          // "Life comes ashore"
+    std::string where;          // "a warm coast at 12°N, 40°E"
+    std::string cause;          // why then and why there
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
+};
+
+// The history from the commit to the first tool users (saved).
+struct EonHistory {
+    double commit_years = -1.0;     // when the player committed (-1: not yet)
+    std::vector<Milestone> milestones;  // in time order, World first, ToolUsers last
+    std::vector<StorySeed> seeds;       // as they stood at the commit
+    // When life reached each climate (coarse) cell, million years of the
+    // planet's age; kNeverMyr where it never did. Sea cells: sea life,
+    // which shows once oxygen builds; land cells: life ashore.
+    std::vector<float> arrival_myr;
+    double oxygen_years = 0.0;          // when oxygen built up
+    double shelf_share = 0.0;           // the sunlit shelf's share of the sea, which set its pace
+    double pressure_before_bar = 0.0;   // the air's pressure before oxygen
+    double pressure_after_bar = 0.0;
+    bool committed() const { return commit_years >= 0.0; }
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r, size_t coarse_cells);
+};
+
+// A circumstance the species inherits, with its physical cause.
+struct Circumstance {
+    std::string id;     // "food", "mosaic", "coast", "seasons", "plain", "barrier", "steady", "hand"
+    std::string title;
+    std::string text;
+    bool advantage = true;
+    bool your_choice = false;  // the line names a choice the player made
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
+};
+
+// The first tool-using species (saved).
+struct Species {
+    double emerged_years = -1.0;
+    int32_t origin_cell = -1;  // a fine cell
+    Vec3 origin{0.0, 0.0, 1.0};
+    std::string name;          // empty until the player names it
+    double region_km = eon::kHomelandRadiusKm;
+    std::vector<Circumstance> circumstances;
+    // The opportunity: a dry plain where wild grain grows thin.
+    int32_t plain_cell = -1;
+    Vec3 plain{0.0, 0.0, 1.0};
+    double plain_rain_mm = 0.0;  // a normal year's rain there
+    double grain_need_mm = eon::kGrainNeedMm;
+    std::string plain_where;     // "a dry plain 230 km to the east"
+    bool present() const { return emerged_years >= 0.0; }
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r, size_t fine_cells);
+};
+
+// The plan for the eons, worked out from the world as it is now: pure, so
+// the same world and seed always give the same history.
+struct EonPlan {
+    bool valid = false;
+    std::string reason;
+    EonHistory history;
+    Species species;
+    double first_life_years = 0.0;
+    int32_t first_life_cell = -1;
+    double end_years = 0.0;
+    double oxygen_bar = 0.0;
+};
+EonPlan plan_eons(const Simulation &sim);
+
+// Words for places, times and amounts.
+std::string place_text(const Vec3 &dir);            // "12°N, 40°E"
+std::string bearing_text(const Vec3 &from, const Vec3 &to);  // "east", "north-west"
+std::string years_text(double years);               // "3.9 billion years", "620 million years"
+std::string thousands(double v);                    // "1,240"
+
+}  // namespace societas

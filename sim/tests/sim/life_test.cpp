@@ -225,11 +225,18 @@ TEST_CASE("saves keep the chemistry") {
     CHECK(loaded.life_odds().pace == doctest::Approx(sim.life_odds().pace));
 
     // A corrupt life state is refused. The life state (20 bytes) sits before
-    // the planet's fate (100 bytes with no volcanic ages or strikes) and the
-    // command log; each recorded command takes the same number of bytes.
+    // the planet's fate (100 bytes with no volcanic ages or strikes), Part 2's
+    // state (empty before the commit) and the command log; each recorded
+    // command takes the same number of bytes.
     REQUIRE(sim.fate().ages.empty());
     REQUIRE(sim.fate().strikes.empty());
-    constexpr size_t kLifeBytes = 20, kFateBytes = 100;
+    REQUIRE_FALSE(sim.locked());
+    ByteWriter part2;
+    part2.put<int32_t>(0);
+    EonHistory{}.save(part2);
+    Species{}.save(part2);
+    Society{}.save(part2);
+    const size_t kLifeBytes = 20, kFateBytes = 100 + part2.bytes().size();
     sim.apply(Command::set_speed(kSpeed1My));
     const auto longer = sim.save();
     const size_t per_command = longer.size() - bytes.size();
