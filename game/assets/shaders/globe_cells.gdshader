@@ -22,6 +22,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (in_region_cut(normalize(sphere_dir))) discard;
 	vec3 col = cell_color(cell_id, normalize(sphere_dir));
 	// Relief: facet normal from screen derivatives.
 	vec3 nv = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
@@ -29,5 +30,5 @@ void fragment() {
 	vec3 nw = normalize((INV_VIEW_MATRIX * vec4(nv, 0.0)).xyz);
 	col = lit(col, nw, normalize(sphere_dir), fetch_e(cell_id).xy);
 	if (cell_id == selected_cell) col = mix(col, vec3(1.0, 0.95, 0.55), 0.55);
-	ALBEDO = col;
+	ALBEDO = region_haze(col, normalize(sphere_dir));
 }

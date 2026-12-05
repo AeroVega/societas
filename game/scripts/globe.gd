@@ -33,6 +33,12 @@ var _tex_c: ImageTexture
 var _tex_d: ImageTexture
 var _tex_e: ImageTexture
 var _e_key := -1              # texture E's key as last uploaded (0: it changes every snapshot)
+var _tex_f: ImageTexture      # life's arrival, its cover, wet ground (sprint 5)
+var _f_key := -1
+var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the film's
+var film_eon := -1.0          # the eon film's age while it plays; negative follows the clock
+var exaggeration_now := EXAGGERATION  # lower in the close-up view of the homeland
+var _extra: Array[ShaderMaterial] = []  # other surfaces drawn from the same data (the region patch)
 var _img_c: Image             # the latest annual rainfall data, for the ripple
 var _ripple_base: Image
 var _ripple_until := 0
@@ -115,10 +121,29 @@ func _surface_instance(node_name: String, material: ShaderMaterial) -> MeshInsta
 	return mi
 
 
-# Sets a uniform on both surfaces.
+# Sets a uniform on both surfaces (and any surface added with add_surface_material).
 func _set_surface(param: String, value) -> void:
 	_smooth_material.set_shader_parameter(param, value)
 	_cells_material.set_shader_parameter(param, value)
+	for m in _extra:
+		m.set_shader_parameter(param, value)
+
+
+# Another surface drawn from the globe's data and uniforms (the region patch).
+func add_surface_material(m: ShaderMaterial) -> void:
+	Palette.apply(m)
+	_extra.append(m)
+	for key in ["overlay", "night_level", "sun_dir", "day_night", "tau_air", "map_light", "flow_time", "season_cos",
+			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
+			"region_angle", "region_cut", "lava_sites", "lava_count", "lava_radius"]:
+		var v = _smooth_material.get_shader_parameter(key)
+		if v != null:
+			m.set_shader_parameter(key, v)
+	var tex := data_textures()
+	if not tex.is_empty():
+		for k in ["a", "b", "c", "d", "e", "f"]:
+			m.set_shader_parameter("data_" + k, tex[k])
+		m.set_shader_parameter("tex_width", tex["width"])
 
 
 func has_mesh() -> bool:
@@ -212,6 +237,12 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var fresh_e := e_key == 0 or e_key != _e_key or _tex_e == null or _tex_size != Vector2i(w, h)
 	_e_key = e_key
 	var img_e: Image = Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_e()) if fresh_e else null
+	# Texture F (life) changes with the history, once a simulated year in
+	# Part 2, and every snapshot while a paid rain shows.
+	var f_key: int = sim.get_texture_f_key()
+	var fresh_f := f_key == 0 or f_key != _f_key or _tex_f == null or _tex_size != Vector2i(w, h)
+	_f_key = f_key
+	var img_f: Image = Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_f()) if fresh_f else null
 	_img_c = img_c
 	if _tex_a == null or _tex_size != Vector2i(w, h):
 		_tex_a = ImageTexture.create_from_image(img_a)
@@ -219,14 +250,17 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		_tex_c = ImageTexture.create_from_image(img_c)
 		_tex_d = ImageTexture.create_from_image(img_d)
 		_tex_e = ImageTexture.create_from_image(img_e)
+		_tex_f = ImageTexture.create_from_image(img_f)
 		_tex_size = Vector2i(w, h)
-		for m in [_smooth_material, _cells_material, _arrow_material, _cloud_material]:
+		for m in [_smooth_material, _cells_material, _arrow_material, _cloud_material] + _extra:
 			m.set_shader_parameter("data_a", _tex_a)
 			m.set_shader_parameter("data_b", _tex_b)
 			m.set_shader_parameter("data_c", _tex_c)
 			m.set_shader_parameter("data_d", _tex_d)
 			m.set_shader_parameter("data_e", _tex_e)
+			m.set_shader_parameter("data_f", _tex_f)
 			m.set_shader_parameter("tex_width", w)
+			m.set_shader_parameter("arrival_per_myr", SimCore.society_rules()["arrival_per_myr"])
 	else:
 		_tex_a.update(img_a)
 		_tex_b.update(img_b)
@@ -234,13 +268,18 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		_tex_d.update(img_d)
 		if fresh_e:
 			_tex_e.update(img_e)
+		if fresh_f:
+			_tex_f.update(img_f)
 	var params: Dictionary = state.get("params", {})
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)
-	for m in [_smooth_material, _cells_material, _arrow_material]:
+	for m in [_smooth_material, _cells_material, _arrow_material] + _extra:
 		m.set_shader_parameter("ocean_level", ocean)
 		m.set_shader_parameter("radius_m", radius_m)
-		m.set_shader_parameter("exaggeration", EXAGGERATION)
+		m.set_shader_parameter("exaggeration", exaggeration_now)
+	_cloud_material.set_shader_parameter("ocean_level", ocean)
+	if film_eon < 0.0:
+		set_eon_shown(state.get("time_years", 0.0) / 1e6)
 	# Lava glows over the heart of a 700 km province.
 	_set_surface("lava_radius", 480000.0 / radius_m)
 	_cloud_material.set_shader_parameter("lava_radius", 480000.0 / radius_m)
@@ -348,7 +387,7 @@ func set_sun(direction: Vector3, day_night: float) -> void:
 # reduced motion holds the clouds and streaks still.
 func set_motion(flow_time: float, season: float, reduced: bool) -> void:
 	season_cos = season
-	for m in [_smooth_material, _cells_material, _cloud_material]:
+	for m in [_smooth_material, _cells_material, _cloud_material] + _extra:
 		m.set_shader_parameter("flow_time", flow_time)
 		m.set_shader_parameter("season_cos", season)
 	_set_surface("current_shimmer", 0.0 if reduced else 1.0)
@@ -395,7 +434,42 @@ func show_ripple() -> bool:
 func data_textures() -> Dictionary:
 	if _tex_a == null:
 		return {}
-	return {"a": _tex_a, "b": _tex_b, "c": _tex_c, "d": _tex_d, "e": _tex_e, "width": _tex_size.x}
+	return {"a": _tex_a, "b": _tex_b, "c": _tex_c, "d": _tex_d, "e": _tex_e, "f": _tex_f, "width": _tex_size.x}
+
+
+# The planet's age shown (million years): life shows where it had arrived by
+# then. The film moves it; otherwise it follows the clock.
+func set_eon_shown(myr: float) -> void:
+	eon_myr = myr
+	_set_surface("eon_myr", myr)
+
+
+func set_film_eon(myr: float) -> void:
+	film_eon = myr
+	if myr >= 0.0:
+		set_eon_shown(myr)
+
+
+# The land the species knows: its centre and reach (radians). `cut` gives
+# the known land to the close-up patch and dims the rest; `ring` marks it from afar.
+func set_region(direction: Vector3, angle: float, cut: bool, ring: float) -> void:
+	_set_surface("region_dir", direction.normalized())
+	_set_surface("region_angle", angle)
+	_set_surface("region_cut", 1.0 if cut else 0.0)
+	_set_surface("region_ring", ring)
+
+
+# The relief's vertical exaggeration: 30 times from orbit, less close up.
+func set_exaggeration(x: float) -> void:
+	exaggeration_now = x
+	for m in [_smooth_material, _cells_material, _arrow_material] + _extra:
+		m.set_shader_parameter("exaggeration", x)
+
+
+# Close to the ground (0 to 1): the clouds thin and gain fine detail.
+func set_near(amount: float) -> void:
+	_cloud_material.set_shader_parameter("near_thin", lerpf(1.0, 0.3, amount))
+	_cloud_material.set_shader_parameter("near_detail", amount)
 
 
 # A small ring at the place the pointer is over on a mini map; ZERO hides it.

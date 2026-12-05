@@ -209,6 +209,19 @@ int land_cell_near(const Simulation &sim, int coarse) {
     return best >= 0 ? best : m.fine().cell_at(at);
 }
 
+// How well an annual mean temperature suits a first thinking species (1 at
+// 19 C, falling off by 9 C either side): neither the cold nor the hot extreme.
+double mildness(double temp_c) { return std::exp(-std::pow((temp_c - 19.0) / 9.0, 2.0)); }
+
+// The share of the land (by area) that grows less than this cell does.
+double share_below(const WorldFacts &f, int cell) {
+    const HexGrid &g = *f.grid;
+    double below = 0.0;
+    for (int c = 0; c < g.cell_count(); ++c)
+        if (f.land[c] && f.food[c] < f.food[cell]) below += g.area(c);
+    return f.land_area > 0.0 ? below / f.land_area : 0.0;
+}
+
 // Land where wild grain grows thin in a normal year: warm enough, not
 // barren, and short of the grain's need by at least a wet year's margin.
 bool is_dry_plain(const WorldFacts &f, int c) {
@@ -552,14 +565,14 @@ EonPlan plan_eons(const Simulation &sim) {
     for (int pass = 0; pass < 2 && origin < 0; ++pass) {
         for (int c = 0; c < n; ++c) {
             if (!f.land[c] || f.ice[c]) continue;
-            if (pass == 0 && (cl.land_share()[c] < 0.6f || f.temp_c[c] < 2.0f || f.temp_c[c] > 30.0f ||
+            if (pass == 0 && (cl.land_share()[c] < 0.6f || f.temp_c[c] < 10.0f || f.temp_c[c] > 30.0f ||
                               f.food[c] < 0.2f || land_arrival[c] > t_end - 1.5e8))
                 continue;
             if (pass == 1 && f.food[c] < 0.05f) continue;
-            const double mild = std::exp(-std::pow((f.temp_c[c] - 19.0) / 9.0, 2.0));
             const double coast = std::clamp(1.0 - (f.sea_km[c] - 150.0) / 650.0, 0.0, 1.0);
             const double s = std::pow(f.food[c], 0.7) * (0.55 + 0.45 * mosaic[c]) * (0.6 + 0.4 * coast) *
-                             (0.7 + 0.3 * mild) * (0.75 + 0.25 * dry_near[c]) * jitter(seed, 50000 + c);
+                             (0.5 + 0.5 * mildness(f.temp_c[c])) * (0.75 + 0.25 * dry_near[c]) *
+                             jitter(seed, 50000 + c);
             if (s > origin_score) {
                 origin_score = s;
                 origin = c;
@@ -633,15 +646,36 @@ EonPlan plan_eons(const Simulation &sim) {
                 }
         }
         if (pick < 0) pick = origin;  // a small island: the homeland itself
-        sp.plain_cell = land_cell_near(sim, pick);
+        // The plain itself: the driest low land in that climate cell, by the
+        // fine grid's own rain (rain shadows and windward slopes included).
+        {
+            const GridMapping &m = cl.mapping();
+            const auto &elev = sim.elevation();
+            const double sea = sim.params().ocean_level_m;
+            sp.plain_cell = -1;
+            sp.plain_rain_mm = kInf;
+            for (int e = m.child_begin(pick); e < m.child_end(pick); ++e) {
+                const int c = m.child(e);
+                if (elev[c] <= sea + 20.0 || elev[c] > sea + 1500.0) continue;
+                const double mm = cl.explain(c, elev, sea).annual_precipitation_mm;
+                if (mm < sp.plain_rain_mm) {
+                    sp.plain_rain_mm = mm;
+                    sp.plain_cell = c;
+                }
+            }
+            if (sp.plain_cell < 0) {
+                sp.plain_cell = land_cell_near(sim, pick);
+                sp.plain_rain_mm = cl.explain(sp.plain_cell, elev, sea).annual_precipitation_mm;
+            }
+            sp.plain_rain_mm = std::max(0.0, sp.plain_rain_mm);
+        }
         sp.plain = fine.center(sp.plain_cell);
-        const Explanation e = cl.explain(sp.plain_cell, sim.elevation(), sim.params().ocean_level_m);
-        sp.plain_rain_mm = std::max(0.0, e.annual_precipitation_mm);
         need = std::clamp(eon::kGrainNeedMm, eon::kNeedOverNormalMin * sp.plain_rain_mm,
                           eon::kNeedOverNormalMax * sp.plain_rain_mm);
         sp.grain_need_mm = std::max(10.0, need);
+        truly_dry = sp.plain_rain_mm <= eon::kPlainShare * eon::kGrainNeedMm;
         const double d = angle_between(sp.origin, sp.plain) * R;
-        const std::string kind = sp.plain_rain_mm <= eon::kPlainShare * eon::kGrainNeedMm ? "a dry plain" : "an open plain";
+        const std::string kind = truly_dry ? "a dry plain" : "an open plain";
         sp.plain_where = d < 60.0 ? "the homeland's own " + kind.substr(kind.find(' ') + 1)
                                   : kind + " " + thousands(std::round(d / 10.0) * 10.0) + " km to the " +
                                         bearing_text(sp.origin, sp.plain);
@@ -651,14 +685,16 @@ EonPlan plan_eons(const Simulation &sim) {
     {
         auto &cs = sp.circumstances;
         const double rain = home.annual_precipitation_mm, temp = home.annual_temperature_c;
-        cs.push_back({"food", "Rich land",
+        const double richer_than = share_below(f, origin);
+        cs.push_back({"food", richer_than >= 0.75 ? "Rich land" : "Enough to eat",
                       thousands(rain) + " mm of rain and " + fmt("%.0f", temp) +
                           " °C on average a year: plants grow about " + thousands(plant_growth(temp, rain)) +
-                          " g per square metre a year, among the most on the planet.",
+                          " g per square metre a year, more than on " + fmt("%.0f", 100.0 * richer_than) +
+                          "% of the planet's land.",
                       true, false});
         if (mosaic[origin] >= 0.4f)
             cs.push_back({"mosaic", "Forest beside open land",
-                          "Within 400 km, forest meets grassland and scrub: food and shelter of both kinds within a walk.",
+                          "Within 450 km, forest meets grassland and scrub: food and shelter of both kinds within a walk.",
                           true, false});
         const double coast_km = f.sea_km[origin];
         if (coast_km <= 300.0) {
@@ -825,11 +861,18 @@ EonPlan plan_eons(const Simulation &sim) {
         m.title = "The first tool users";
         m.where = "a " + land_words(home.annual_precipitation_mm, home.annual_temperature_c) + " land at " +
                   place_text(sp.origin);
+        std::vector<std::string> mix{"food (" + thousands(home.annual_precipitation_mm) + " mm of rain, " +
+                                     fmt("%.0f", home.annual_temperature_c) + " °C)"};
+        if (mosaic[origin] >= 0.4f) mix.push_back("forest beside open land");
+        if (f.sea_km[origin] <= 300.0) mix.push_back("a coast within reach");
+        if (dry_near[origin]) mix.push_back("a dry plain nearby");
+        if (mildness(home.annual_temperature_c) >= 0.6) mix.push_back("a climate neither too hot nor too cold");
+        std::string listed;
+        for (size_t k = 0; k < mix.size(); ++k)
+            listed += (k == 0 ? "" : k + 1 == mix.size() ? " and " : ", ") + mix[k];
         m.cause = "Life had " + years_text(t_end - land_arrival[origin]) +
-                  " to grow rich here. Of all the land, this place had the best mix of food (" +
-                  thousands(home.annual_precipitation_mm) + " mm of rain, " + fmt("%.0f", home.annual_temperature_c) +
-                  " °C), " + (mosaic[origin] >= 0.4f ? "forest beside open land, " : "") +
-                  (f.sea_km[origin] <= 300.0 ? "a coast within reach, " : "") + "and a climate neither too hot nor too cold.";
+                  " to grow rich here. Of all the land where life had long been established, this place had the best "
+                  "mix of " + listed + ".";
         h.milestones.push_back(m);
     }
     plan.end_years = t_end;

@@ -76,6 +76,18 @@ var _life_gate_version := -1   # snapshots up to this version show the planet be
 var running_to_life := false   # top speed until life appears, then pause
 var last_edit_ms := -100000    # when the player last changed the planet (for "+850 km" readouts)
 
+# Part 2 (sprint 5): the commit, the eon film, the homeland's close-up view,
+# naming the species, the history and the one power of this age, paid rain.
+var region_view: RegionView
+var film: EonFilm
+var commit_panel: CommitPanel
+var name_dialog: NameDialog
+var history_panel: HistoryPanel
+var rain_armed := false        # the rain tool is picked: a click on the land pays for a year of rain
+var rain_hover := Vector3.ZERO  # where the rain would fall (the pointer on the globe)
+var _era_seen := -1            # the era last seen for this planet; -1 until its first snapshot
+var _film_on_commit := false   # the commit was sent from here: play the film when it lands
+
 
 func _ready() -> void:
 	if not ClassDB.class_exists("SimCore"):
@@ -98,6 +110,10 @@ func _ready() -> void:
 	event_view.name = "EventView"
 	add_child(event_view)
 	event_view.setup(self)
+	region_view = RegionView.new()
+	region_view.name = "RegionView"
+	add_child(region_view)
+	region_view.setup(self)
 	_apply_view_settings()
 	templates = Game.templates
 
@@ -117,6 +133,25 @@ func _ready() -> void:
 	ui_layer.add_child(ui)
 	ui.setup(self)
 	globe.set_overlay(0)
+	history_panel = HistoryPanel.new()
+	history_panel.name = "History"
+	ui_layer.add_child(history_panel)
+	history_panel.setup(self)
+	history_panel.theme = Game.theme
+	film = EonFilm.new()
+	film.name = "EonFilm"
+	ui_layer.add_child(film)
+	film.setup(self)
+	film.finished.connect(_on_film_finished)
+	name_dialog = NameDialog.new()
+	name_dialog.name = "NameDialog"
+	ui_layer.add_child(name_dialog)
+	name_dialog.setup(self)
+	name_dialog.named.connect(_on_named)
+	commit_panel = CommitPanel.new()
+	commit_panel.name = "CommitPanel"
+	ui_layer.add_child(commit_panel)
+	commit_panel.setup(self)
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	ui_layer.add_child(pause_menu)
@@ -206,6 +241,16 @@ func _forget_life() -> void:
 		event_view.cancel_comet()  # a comet in flight belongs to the planet before
 	if globe:
 		globe.set_life_marker(Vector3.UP, 0.0, 1.0)
+		globe.set_region(Vector3.UP, 0.0, false, 0.0)
+	_era_seen = -1
+	_film_on_commit = false
+	rain_armed = false
+	if film and film.playing:
+		film.stop()
+	if region_view and region_view.active:
+		region_view.leave()
+	if ui:
+		ui.visible = true
 
 
 func set_params(params: Dictionary) -> void:
@@ -215,7 +260,12 @@ func set_params(params: Dictionary) -> void:
 
 
 func set_speed(index: int) -> void:
-	sim.set_speed(index)
+	sim.set_speed(clampi(index, 0, max_speed_index()))
+
+
+# The fastest speed now: Part 2 stops at 10 years a second (powers scale with time).
+func max_speed_index() -> int:
+	return int(state.get("max_speed_index", SimCore.speed_names().size() - 1))
 
 
 func set_paused(paused: bool) -> void:
@@ -249,11 +299,13 @@ func _sync_life() -> void:
 	var life: Dictionary = state.get("life", {})
 	var present: bool = life.get("present", false)
 	var cell: int = life.get("first_life_cell", -1)
-	if present and cell >= 0:
+	# The film marks the cradle itself, in its own time.
+	if present and cell >= 0 and not (film and film.playing):
 		globe.set_life_marker(sim.cell_center(cell), 180.0, state.get("params", {}).get("radius_km", 6371.0))
 	var was := _life_known
 	_life_known = 1 if present else 0
-	if was != 0 or not present:
+	# Life that came with the commit is part of the eons, which the film shows.
+	if was != 0 or not present or locked() or _film_on_commit:
 		return
 	running_to_life = false
 	set_paused(true)
@@ -334,6 +386,170 @@ func revert_to_safe_point() -> void:
 	set_paused(true)
 	if ui:
 		ui.flash("Back at the last safe point, paused. Change course before time runs on.")
+
+
+# --- Part 2: from worldbuilding to intelligent life (sprint 5) ------------------------
+
+func locked() -> bool:
+	return state.get("locked", false)
+
+
+# The commit: keep the world as it is in "Before the age of life", then lock
+# it and let the eons run. The runner writes saves before it applies
+# commands, so the save holds the world before the commit.
+func begin_age_of_life() -> void:
+	if locked() or not state.get("has_planet", false) or state.get("busy", false):
+		return
+	_end_stroke()
+	set_brush(-1)
+	set_act(0)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
+	sim.save_to_file(Game.slot_absolute_path(Game.BEFORE_LIFE_SLOT), "Before the age of life", Game.now_text(), "")
+	sim.commit()
+	_film_on_commit = true
+	if ui:
+		ui.flash("The planet is locked. The eons begin...")
+
+
+func has_before_life_save() -> bool:
+	return FileAccess.file_exists(Game.slot_path(Game.BEFORE_LIFE_SLOT))
+
+
+# Back to the designed world, before the commit, to begin again.
+func return_to_worldbuilding() -> void:
+	if not has_before_life_save():
+		if ui:
+			ui.flash("No \"Before the age of life\" save yet: it is written when you begin the age of life.")
+		return
+	load_slot(Game.BEFORE_LIFE_SLOT)
+	set_paused(true)
+	if ui:
+		ui.flash("Back to your world before the age of life, paused.")
+
+
+# The era as the snapshots show it. A commit made here plays the film; a
+# planet loaded already in Part 2 starts there, with its history to replay.
+func _sync_era() -> void:
+	var era := 1 if locked() else 0
+	var was := _era_seen
+	_era_seen = era
+	if era == 0:
+		return
+	if was != 1:
+		globe.set_region(state["species"]["direction"], region_view.angle(), region_view.active, 0.0 if region_view.active else 1.0)
+		region_view.build(state)
+	if was == 0 and _film_on_commit:
+		_film_on_commit = false
+		rain_armed = false
+		if ui:
+			ui.visible = false
+		if history_panel.visible:
+			history_panel.toggle()
+		film.play(state)
+	elif was == -1 and ui:
+		ui.on_part2_started()
+
+
+func replay_film() -> void:
+	if not locked():
+		return
+	rain_armed = false
+	if ui:
+		ui.visible = false
+	if history_panel.visible:
+		history_panel.toggle()
+	film.play(state)
+
+
+func _on_film_finished() -> void:
+	if ui:
+		ui.visible = true
+		ui.on_part2_started()
+	if not region_view.active:
+		region_view.enter(false)
+	if String(state.get("species", {}).get("name", "")) == "":
+		name_dialog.open()
+
+
+func open_naming() -> void:
+	if locked() and not name_dialog.is_open:
+		name_dialog.open()
+
+
+func _on_named(species_name: String) -> void:
+	if ui:
+		ui.flash("The %s. Press Space to let time run: watch them, or pick Rain (R) and click the dry plain." % species_name)
+
+
+func toggle_region_view() -> void:
+	if not locked():
+		return
+	if region_view.active:
+		var dir := region_view.target
+		region_view.leave()
+		rig.focus_on(dir, 1.7, 0.01)
+	else:
+		region_view.enter(false)
+
+
+func toggle_history() -> void:
+	history_panel.toggle()
+
+
+# Turns the view to a place on the planet (from the history).
+func show_place(direction: Vector3, distance: float) -> void:
+	if region_view.active:
+		region_view.leave()
+	rig.focus_on(direction, distance)
+
+
+func set_rain_armed(on: bool) -> void:
+	if on and not locked():
+		return
+	if on and float(state.get("society", {}).get("mana", 0.0)) < float(SimCore.society_rules()["rain_cost"]):
+		if ui:
+			ui.flash("Not enough mana for rain: it costs %d." % int(SimCore.society_rules()["rain_cost"]))
+		on = false
+	rain_armed = on
+	if ui:
+		ui.on_rain_changed()
+
+
+# What a rain at the pointer would do, before it is paid for.
+func rain_preview_text() -> String:
+	var rules: Dictionary = SimCore.society_rules()
+	var head := "Cost %d mana. A year of rain, up to %d mm more at the centre, nothing past %d km." % [
+		int(rules["rain_cost"]), int(rules["rain_peak_mm"]), int(rules["rain_radius_km"])]
+	if rain_hover == Vector3.ZERO:
+		return head + " Point at the land."
+	var sp: Dictionary = state.get("species", {})
+	var extra: float = sim.rain_total_mm(rain_hover, sp.get("plain_direction", Vector3.UP))
+	if extra < 1.0:
+		return head + " Here it would miss the dry plain."
+	var normal: float = sp.get("plain_rain_mm", 0.0)
+	var need: float = sp.get("grain_need_mm", 0.0)
+	var verdict := "enough for a harvest even in a dry year" if normal * 0.8 + extra >= need else \
+		("enough in most years" if normal + extra >= need else "not enough on its own")
+	return head + " Here: the dry plain gets about %d mm more (%d with a normal year, %d needed): %s." % [
+		int(extra), int(normal + extra), int(need), verdict]
+
+
+func _cast_rain(screen_pos: Vector2) -> void:
+	var dir := pick(screen_pos)
+	if dir == Vector3.ZERO:
+		return
+	sim.rain(dir)
+	rain_armed = false
+	if ui:
+		ui.on_rain_changed()
+		ui.flash("Clouds gather: a year of rain begins. The people will see what the plain does with it.")
+
+
+# The place on the globe under a screen point, from whichever camera shows it.
+func pick(screen_pos: Vector2) -> Vector3:
+	if region_view and region_view.active:
+		return region_view.pick(screen_pos)
+	return rig.pick(screen_pos)
 
 
 func set_act(kind: int) -> void:
@@ -473,6 +689,7 @@ func _process(_delta: float) -> void:
 				_sync_life()
 				_sync_fate()
 				_sync_moon()
+				_sync_era()
 		_sync_developer_mode()
 		var saves: int = state.get("saves_done", 0)
 		if saves != _saves_seen:
@@ -562,15 +779,21 @@ func _update_sun() -> void:
 
 func _update_cursor() -> void:
 	var ring_km := (minf(brush_radius_km, DRAG_MAX_KM) if brush_kind == DRAG else brush_radius_km) if brush_kind >= 0 else float(ACT_RADIUS_KM.get(act_kind, 0.0))
+	if rain_armed:
+		ring_km = SimCore.society_rules()["rain_radius_km"]
 	if ring_km <= 0.0 or not state.get("has_planet", false):
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
+		rain_hover = Vector3.ZERO
 		return
-	var dir := rig.pick(get_viewport().get_mouse_position())
+	var dir := pick(get_viewport().get_mouse_position())
+	rain_hover = dir if rain_armed else Vector3.ZERO
 	if dir == Vector3.ZERO:
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		return
 	var radius_km: float = state.get("params", {}).get("radius_km", 6371.0)
 	var width := 0.0025 * clampf(rig.distance - 1.0, 0.3, 3.0)
+	if region_view.active:
+		width = 0.0006
 	globe.set_cursor(dir, ring_km / radius_km, width)
 	# The ring turns amber while a stroke presses against gravity's limit.
 	globe.set_cursor_limited(_stroke_open and state.get("stroke_limited", false))
@@ -585,6 +808,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 			pause_menu.back()
 		return
+	if commit_panel and commit_panel.is_open:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			commit_panel.close()
+		return
+	# The film holds the view: Space pauses or continues it, Esc skips it.
+	if film and film.playing:
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_SPACE:
+				film.toggle_pause()
+			elif event.keycode == KEY_ESCAPE and not film.done:
+				film.skip()
+		return
+	if name_dialog and name_dialog.is_open:
+		return
+	if region_view and region_view.active and _region_input(event):
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
@@ -592,6 +831,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_wheel(mb)
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			_left_down = mb.pressed
+			if mb.pressed and rain_armed:
+				_cast_rain(mb.position)
+				_drag_moved = 1e9
+				return
 			if mb.pressed and act_kind > 0:
 				_do_act(mb.position)
 				_drag_moved = 1e9  # the release doesn't also select a cell
@@ -636,6 +879,44 @@ func _unhandled_input(event: InputEvent) -> void:
 			rig.drag(mm.relative)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		_handle_key(event as InputEventKey)
+
+
+# The homeland's close-up view: left or right drag turns the camera around
+# the place it looks at, middle drag moves that place over the ground, the
+# wheel comes closer or goes higher; a click inspects, or with the rain tool
+# pays for rain. Returns true when the event was the view's.
+func _region_input(event: InputEvent) -> bool:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			if mb.pressed:
+				region_view.zoom(1.0 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0)
+			return true
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_left_down = mb.pressed
+			if mb.pressed:
+				_drag_moved = 0.0
+				if rain_armed:
+					_cast_rain(mb.position)
+					_drag_moved = 1e9
+			elif _drag_moved < 4.0:
+				_select_at(mb.position)
+			return true
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			_right_down = mb.pressed
+			return true
+		if mb.button_index == MOUSE_BUTTON_MIDDLE:
+			_middle_down = mb.pressed
+			return true
+	elif event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if _middle_down:
+			region_view.pan(mm.relative)
+		elif _left_down or _right_down:
+			_drag_moved += mm.relative.length()
+			region_view.orbit(mm.relative)
+		return _left_down or _right_down or _middle_down
+	return false
 
 
 func _end_stroke() -> void:
@@ -687,6 +968,10 @@ func redo() -> void:
 
 func _handle_key(key: InputEventKey) -> void:
 	if key.ctrl_pressed:
+		if locked() and key.keycode in [KEY_Z, KEY_Y]:
+			if ui:
+				ui.flash("Nothing to undo: the planet is locked since the age of life began.")
+			return
 		if key.keycode == KEY_Z and key.shift_pressed or key.keycode == KEY_Y:
 			redo()
 		elif key.keycode == KEY_Z:
@@ -697,6 +982,26 @@ func _handle_key(key: InputEventKey) -> void:
 	if key.shift_pressed and key.keycode in [KEY_S, KEY_M, KEY_C]:
 		toggle_view({KEY_S: "show_sun", KEY_M: "show_moon", KEY_C: "show_clouds"}[key.keycode])
 		return
+	# Part 2: the planet is locked; the weather is the one power.
+	if locked():
+		match key.keycode:
+			KEY_R:
+				set_rain_armed(not rain_armed)
+				return
+			KEY_G:
+				toggle_region_view()
+				return
+			KEY_Y:
+				toggle_history()
+				return
+			KEY_ESCAPE:
+				if rain_armed:
+					set_rain_armed(false)
+					return
+			KEY_M, KEY_T, KEY_D, KEY_C, KEY_V, KEY_O, KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
+				if ui:
+					ui.flash("Locked since the age of life began: the land, the orbit and the acts stay as you left them. Your power now is the weather: Rain (R).")
+				return
 	match key.keycode:
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
 			set_overlay(key.keycode - KEY_1)
@@ -844,7 +1149,7 @@ func _apply_brush(screen_pos: Vector2, first: bool) -> void:
 
 
 func _select_at(screen_pos: Vector2) -> void:
-	var dir := rig.pick(screen_pos)
+	var dir := pick(screen_pos)
 	if dir == Vector3.ZERO:
 		return
 	selected_cell = sim.cell_at(dir)

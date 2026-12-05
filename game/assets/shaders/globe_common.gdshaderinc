@@ -8,7 +8,25 @@ uniform sampler2D data_b : filter_nearest, repeat_disable;  // biome id, wind ea
 uniform sampler2D data_c : filter_nearest, repeat_disable;  // slope east, slope north (m/km), annual precipitation mm/yr, cradle
 uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover, ocean current east, north (m/s), seasonal ice range
 uniform sampler2D data_e : filter_nearest, repeat_disable;  // 8 bits: ash, haze, steam, current heat (fetch_e decodes)
+uniform sampler2D data_f : filter_nearest, repeat_disable;  // 8 bits: life's arrival (two bytes), its cover, wet ground (fetch_f decodes)
 uniform int tex_width = 2048;
+// Life (sprint 5): the planet's age shown, in million years. In play it is
+// the clock; the eon film moves it through the history, so life spreads on
+// screen as it did in the simulation's history.
+uniform float eon_myr = 0.0;
+uniform float arrival_per_myr = 5.0;
+// The region the species knows: its centre and reach (radians). In the
+// close-up view (region_cut 1) the globe gives way to the region's own
+// detailed patch, and the land beyond lies under the haze of the unknown.
+uniform vec3 region_dir = vec3(0.0, 1.0, 0.0);
+uniform float region_angle = 0.0;
+uniform float region_cut = 0.0;
+uniform float region_ring = 0.0;  // 1: a faint ring marks the known land from afar
+uniform vec4 life_forest;
+uniform vec4 life_grass;
+uniform vec4 life_dry;
+uniform vec4 life_tundra;
+uniform vec4 life_sea;
 // The living planet (main.gd): flow_time runs while time does, in seconds
 // of the view's animation; season_cos is +1 at the depth of the northern
 // winter of the illustrative year (the ice range is zero when the real
@@ -102,6 +120,50 @@ vec4 fetch_e(int id) {
 	return vec4(e.r * 6.0, e.g * 4.0, e.b, (e.a * 255.0 - 127.0) * (40.0 / 127.0));
 }
 
+// Texture F: when life reached the cell (million years of the planet's age;
+// 1e7 where it never did), its potential cover (plants on land, sea life at
+// sea) and the paid rain's wet ground.
+vec3 fetch_f(int id) {
+	vec4 f = texelFetch(data_f, texel(id), 0);
+	float code = round(f.r * 255.0) * 256.0 + round(f.g * 255.0);
+	return vec3(code >= 65535.0 ? 1e7 : code / arrival_per_myr, f.b, f.a);
+}
+
+// How far life has come in at the age shown: 0 before it arrived, 1 once it
+// has had `ramp` million years.
+float life_shown(float arrival, float ramp) {
+	return clamp((eon_myr - arrival) / ramp, 0.0, 1.0);
+}
+
+// Plants by the climate: forest where it is wet, grass and then scrub as it
+// dries, tundra in the cold.
+vec3 vegetation_colour(float annual_t, float annual_rain) {
+	vec3 v = mix(life_dry.rgb, life_grass.rgb, smoothstep(250.0, 700.0, annual_rain));
+	v = mix(v, life_forest.rgb, smoothstep(800.0, 1700.0, annual_rain));
+	return mix(life_tundra.rgb, v, smoothstep(-3.0, 8.0, annual_t));
+}
+
+// True colour with life on it: green only where life has arrived (art
+// direction: green means life), sea life in productive water, and the dark,
+// greening ground where a paid rain fell.
+vec3 with_life(vec3 col, float land, vec3 life, float annual_t, float annual_rain, float ice) {
+	if (life.x > 1e6 && life.z <= 0.0) return col;
+	float grown = life_shown(life.x, 30.0);
+	// Even thin cover colours the land from orbit: grassland reads as green.
+	float plants = smoothstep(0.02, 0.55, life.y) * grown * (1.0 - clamp(ice, 0.0, 1.0));
+	vec3 land_col = mix(col, vegetation_colour(annual_t, annual_rain), plants * 0.9);
+	land_col = mix(land_col, land_col * 0.6, life.z * 0.55);
+	land_col = mix(land_col, life_grass.rgb, life.z * 0.45 * grown);
+	float sea_life = smoothstep(0.1, 0.8, life.y) * life_shown(life.x, 60.0) * (1.0 - clamp(ice, 0.0, 1.0));
+	vec3 sea_col = mix(col, life_sea.rgb, sea_life * 0.55);
+	return mix(sea_col, land_col, land);
+}
+
+// Angle between two unit vectors, precise for small angles.
+float angle_to(vec3 a, vec3 b) {
+	return atan(length(cross(a, b)), dot(a, b));
+}
+
 // Ice and snow at this point of the illustrative year: the annual mean
 // swept by the seasonal range, winter in one hemisphere and summer in the
 // other.
@@ -134,6 +196,36 @@ float fbm(vec3 p, int octaves) {
 		amp *= 0.5;
 	}
 	return sum;
+}
+
+// The edge of the known region (radians from its centre): ragged, and the
+// same for the globe and the region's patch, so they meet without a seam.
+float region_edge(vec3 up) {
+	return region_angle * (1.0 + 0.07 * (value_noise(up * 260.0) - 0.5));
+}
+
+// In the close-up view: true where the globe gives way to the region patch.
+// The globe gives way a little inside the patch's own edge, so the two
+// overlap along it and no gap opens at grazing angles.
+bool in_region_cut(vec3 up) {
+	return region_cut > 0.0 && region_angle > 0.0 && angle_to(up, region_dir) < region_edge(up) * 0.97;
+}
+
+// The land beyond what the species knows, dimmed under a haze, and from afar
+// a faint ring around the known land.
+vec3 region_haze(vec3 col, vec3 up) {
+	if (region_angle <= 0.0) return col;
+	float ang = angle_to(up, region_dir);
+	float edge = region_edge(up);
+	if (region_cut > 0.0) {
+		float beyond = smoothstep(edge, edge + region_angle * 0.25, ang);
+		col = mix(col, vec3(0.30, 0.33, 0.38) * (0.55 + 0.45 * dot(col, vec3(0.33))), beyond * 0.55);
+	}
+	if (region_ring > 0.0) {
+		float ring = 1.0 - smoothstep(0.0, region_angle * 0.06, abs(ang - edge));
+		col = mix(col, vec3(0.98, 0.88, 0.62), ring * 0.55 * region_ring);
+	}
+	return col;
 }
 
 // The east and north directions at a point of the unit sphere (Y is the spin axis).
@@ -302,8 +394,9 @@ vec3 cell_color(int id, vec3 up) {
 	vec4 c = fetch_c(id);
 	vec4 d = fetch_d(id);
 	float land = a.r > ocean_level ? 1.0 : 0.0;
-	return overlay_colour(land, a.r, a.g, a.b, season_ice(a.a, d.a, up), b.g, c.b, biome_colour(b.r), c.a, up, d.gb,
-		fetch_e(id));
+	float ice = season_ice(a.a, d.a, up);
+	vec3 col = overlay_colour(land, a.r, a.g, a.b, ice, b.g, c.b, biome_colour(b.r), c.a, up, d.gb, fetch_e(id));
+	return overlay == 0 ? with_life(col, land, fetch_f(id), b.a, c.b, ice) : col;
 }
 
 // Sunlight on the ground, relative to Earth's at noon, through the clear air

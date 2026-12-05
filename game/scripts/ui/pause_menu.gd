@@ -11,6 +11,7 @@ var _was_paused := false
 var is_open := false  # visible stays true while the menu fades out
 var _dim: ColorRect
 var _revert_button: Button
+var _before_life_button: Button
 
 
 func setup(main_node: Node) -> void:
@@ -33,13 +34,17 @@ func setup(main_node: Node) -> void:
 	_menu.add_child(box)
 	box.add_child(UiTheme.heading("Paused", UiTheme.FONT_SIZE + 6))
 	for item in [["Resume", close], ["Save game", _show_save], ["Load game", _show_load],
-			["Revert to last safe point", _revert], ["Options", _show_options], ["Quit to title", main.quit_to_title]]:
+			["Revert to last safe point", _revert], ["Back to before the age of life", _before_life],
+			["Options", _show_options], ["Quit to title", main.quit_to_title]]:
 		var b := UiTheme.button(item[0], item[1])
 		b.custom_minimum_size = Vector2(0, 38)
 		box.add_child(b)
 		if item[0].begins_with("Revert"):
 			_revert_button = b
 			b.tooltip_text = "Back to when the first warning sign of a runaway appeared (saved then, automatically)."
+		elif item[0].begins_with("Back to before"):
+			_before_life_button = b
+			b.tooltip_text = "Back to your world as it was when you began the age of life (saved then, automatically), to begin again."
 	_overlay.add_child(_menu)
 
 
@@ -50,6 +55,7 @@ func open() -> void:
 	_was_paused = main.state.get("paused", false)
 	main.set_paused(true)
 	_revert_button.disabled = not main.has_safe_point()
+	_before_life_button.disabled = not main.has_before_life_save()
 	_show(_menu)
 	# The world dims as the menu settles in front of it.
 	UiMotion.reveal(self, Vector2(0.5, 0.5), false)
@@ -86,6 +92,11 @@ func _show(panel: Control) -> void:
 func _revert() -> void:
 	close()
 	main.revert_to_safe_point()
+
+
+func _before_life() -> void:
+	close()
+	main.return_to_worldbuilding()
 
 
 func _show_save() -> void:

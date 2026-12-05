@@ -18,9 +18,9 @@ namespace societas {
 
 namespace region {
 constexpr double kDetailWavelengthKm = 45.0;  // the largest bumps; six octaves go down to about 1.4 km
-constexpr double kDetailBaseM = 35.0;         // relief on flat land
-constexpr double kDetailReliefShare = 0.3;    // plus this share of the cells' local relief
-constexpr double kDetailMaxM = 900.0;
+constexpr double kDetailBaseM = 60.0;         // relief on flat land
+constexpr double kDetailReliefShare = 0.4;    // plus this share of the cells' local relief
+constexpr double kDetailMaxM = 1200.0;
 constexpr double kEdgeFadeStart = 0.8;        // the detail fades out toward the patch's edge, meeting the globe
 }  // namespace region
 

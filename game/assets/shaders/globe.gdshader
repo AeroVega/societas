@@ -24,6 +24,8 @@ varying vec4 v_air;        // ash, haze, steam, the current's heat
 varying float v_rain_before; // annual rainfall before the last change (the ripple)
 varying vec3 v_biome;
 varying float v_selected;
+varying vec3 v_life;       // life's arrival, its cover, wet ground (texture F)
+varying float v_annual_t;
 varying vec3 sphere_dir;
 
 void vertex() {
@@ -48,9 +50,13 @@ void vertex() {
 	v_rain_before = texelFetch(ripple_base, texel(id), 0).b;
 	v_biome = biome_colour(b.r);
 	v_selected = id == selected_cell ? 1.0 : 0.0;
+	v_life = fetch_f(id);
+	v_annual_t = b.a;
 }
 
 void fragment() {
+	// In the close-up view the region's own patch draws the known land.
+	if (in_region_cut(normalize(sphere_dir))) discard;
 	// Land where the interpolated terrain stands above the sea, blended over
 	// about a pixel so the coast is soft but never stair-stepped.
 	float above = v_elev - ocean_level;
@@ -58,6 +64,7 @@ void fragment() {
 	vec3 up = normalize(sphere_dir);
 	float ice = season_ice(v_ice, v_season, up);
 	vec3 col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, v_cradle, up, v_current, v_air);
+	if (overlay == 0) col = with_life(col, land, v_life, v_annual_t, v_rain, ice);
 	// Erupting provinces: dark fresh basalt, and fissures that glow by night.
 	vec4 lava = overlay == 0 ? lava_at(up) : vec4(0.0);
 	col = mix(col, vec3(0.07, 0.065, 0.06), lava.w * land);
@@ -77,5 +84,5 @@ void fragment() {
 		col += vec3(1.0, 0.93, 0.8) * glint * 0.45 * day_night * (1.0 - land) * (1.0 - ice);
 	}
 	col = mix(col, vec3(1.0, 0.95, 0.55), 0.55 * smoothstep(0.35, 0.9, v_selected));
-	ALBEDO = col;
+	ALBEDO = region_haze(col, up);
 }

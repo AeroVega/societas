@@ -1,0 +1,275 @@
+# The close-up view of the land the species knows (sprint 5): an oblique
+# camera near the ground over a detailed patch of terrain. The core builds the
+# patch (SimCore.get_region_mesh) only over the discovered disc, with seeded
+# detail that depends only on the place, so it is the same on every visit.
+# Beyond it the globe stays at its own detail, dimmed under the haze of the
+# unknown (globe_common: region_haze). It only displays; the simulation runs
+# on the globe's cells as before.
+class_name RegionView
+extends Node3D
+
+const EXAGGERATION := 12.0     # relief close up (the globe uses 30 from orbit)
+const SIDE := 220               # vertices across the patch
+const MIN_DIST := 0.006         # camera distance from the pivot, globe radii
+const MAX_DIST := 0.14
+const MIN_TILT := deg_to_rad(12.0)
+const MAX_TILT := deg_to_rad(80.0)
+const BLEND_S := 3.2            # the glide down from orbit
+
+var main: Node
+var camera: Camera3D
+var active := false
+var center := Vector3.UP        # the homeland (unit vector, Godot frame)
+var radius_km := 350.0
+var target := Vector3.UP        # what the camera looks at (unit vector)
+var heading := 0.0              # 0 looks north
+var tilt := deg_to_rad(36.0)    # above the horizon
+var dist := 0.07
+var _target_dist := 0.07
+var _mesh: MeshInstance3D
+var _material: ShaderMaterial
+var _built_for := ""            # what the patch was built from (centre, radius, grid)
+var _blend := 1.0
+var _blend_from := Transform3D.IDENTITY
+var _rain_nodes: Array[CPUParticles3D] = []
+var _rain_shown: Array = []
+var mesh_vertex_count := 0
+
+
+func setup(main_node: Node) -> void:
+	main = main_node
+	camera = Camera3D.new()
+	camera.name = "RegionCamera"
+	camera.fov = 40.0
+	camera.near = 0.0004
+	camera.far = 100.0
+	add_child(camera)
+	_material = ShaderMaterial.new()
+	_material.shader = load("res://assets/shaders/region.gdshader")
+	_mesh = MeshInstance3D.new()
+	_mesh.name = "Homeland"
+	_mesh.material_override = _material
+	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_mesh.visible = false
+	add_child(_mesh)
+	main.globe.add_surface_material(_material)
+
+
+# Builds the patch for the species' homeland, if it is not built already.
+# Returns whether a patch exists.
+func build(state: Dictionary) -> bool:
+	var sp: Dictionary = state.get("species", {})
+	if not sp.get("present", false):
+		return false
+	center = sp["direction"]
+	radius_km = sp.get("region_km", 350.0)
+	var key := "%s|%.1f|%d" % [str(center), radius_km, state.get("grid_generation", -1)]
+	if key == _built_for and _mesh.mesh != null:
+		return true
+	var arrays: Array = main.sim.get_region_mesh(center, radius_km, SIDE, EXAGGERATION)
+	var verts = arrays[Mesh.ARRAY_VERTEX]
+	if verts == null or (verts as PackedVector3Array).is_empty():
+		return false
+	var mesh := ArrayMesh.new()
+	var flags := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | \
+		(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+	_mesh.mesh = mesh
+	_mesh.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	mesh_vertex_count = (verts as PackedVector3Array).size()
+	_built_for = key
+	return true
+
+
+func angle() -> float:
+	var planet_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
+	return radius_km / planet_km
+
+
+# Into the close-up view; `glide` comes down from the orbit camera.
+func enter(glide := true) -> void:
+	if not build(main.state):
+		return
+	active = true
+	_mesh.visible = true
+	target = center
+	heading = 0.0
+	tilt = deg_to_rad(36.0)
+	dist = 0.075
+	_target_dist = dist
+	main.globe.set_region(center, angle(), true, 0.0)
+	# The homeland is shown in the light of a mid-morning sun from the
+	# south-west, whatever the hour (presentation: the planet view keeps the
+	# real day and night).
+	var f := frame_at(center)
+	main.sun_hold = ((f[0] as Vector3) * 0.75 - (f[1] as Vector3) * 0.3 - (f[2] as Vector3) * 0.55).normalized()
+	if glide:
+		_blend_from = main.rig.camera.global_transform
+		_blend = 0.0
+	else:
+		_blend = 1.0
+		main.globe.set_exaggeration(EXAGGERATION)
+		main.globe.set_near(1.0)
+	camera.current = true
+	_apply()
+
+
+func leave() -> void:
+	active = false
+	_mesh.visible = false
+	main.globe.set_exaggeration(Globe.EXAGGERATION)
+	main.globe.set_near(0.0)
+	if not (main.film and main.film.playing):
+		main.sun_hold = Vector3.ZERO
+	main.globe.set_region(center, angle(), false, 1.0 if main.state.get("locked", false) else 0.0)
+	main.rig.camera.current = true
+	for r in _rain_nodes:
+		r.emitting = false
+		r.visible = false
+
+
+# Up, north and east at a place (Godot frame: y is the spin axis).
+static func frame_at(dir: Vector3) -> Array:
+	var up := dir.normalized()
+	var north := Vector3.UP - up * up.dot(Vector3.UP)
+	if north.length() < 1e-5:
+		north = Vector3.FORWARD
+	north = north.normalized()
+	var east := north.cross(up)
+	return [up, north, east]
+
+
+func _surface_point(dir: Vector3) -> Vector3:
+	var p: Dictionary = main.state.get("params", {})
+	var h := 0.0
+	var cell: int = main.state.get("species", {}).get("origin_cell", -1)
+	if cell >= 0:
+		h = maxf(main.sim.cell_info(cell).get("elevation_m", 0.0), p.get("ocean_level_m", 0.0))
+	return dir.normalized() * (1.0 + main.globe.exaggeration_now * h / (p.get("radius_km", 6371.0) * 1000.0))
+
+
+func _desired() -> Transform3D:
+	var f := frame_at(target)
+	var up: Vector3 = f[0]
+	var fwd: Vector3 = (f[1] as Vector3) * cos(heading) + (f[2] as Vector3) * sin(heading)
+	var pivot := _surface_point(target)
+	var pos := pivot + up * dist * sin(tilt) - fwd * dist * cos(tilt)
+	return Transform3D(Basis.IDENTITY, pos).looking_at(pivot, up)
+
+
+func _apply() -> void:
+	var want := _desired()
+	if _blend < 1.0:
+		var t := smoothstep(0.0, 1.0, _blend)
+		camera.global_transform = _blend_from.interpolate_with(want, t)
+		main.globe.set_exaggeration(lerpf(Globe.EXAGGERATION, EXAGGERATION, t))
+		main.globe.set_near(t)
+	else:
+		camera.global_transform = want
+
+
+func _process(delta: float) -> void:
+	if not active:
+		return
+	if _blend < 1.0:
+		_blend = minf(1.0, _blend + delta / BLEND_S)
+		if _blend >= 1.0:
+			main.globe.set_exaggeration(EXAGGERATION)
+			main.globe.set_near(1.0)
+	dist = lerpf(dist, _target_dist, 1.0 - exp(-8.0 * delta))
+	_apply()
+	_sync_rain()
+
+
+# --- Input (main.gd forwards mouse input while the view is active) -----------------
+
+func orbit(relative: Vector2) -> void:
+	heading -= relative.x * 0.005
+	tilt = clampf(tilt + relative.y * 0.004, MIN_TILT, MAX_TILT)
+
+
+# Moves the pivot over the ground, kept within reach of the known land.
+func pan(relative: Vector2) -> void:
+	var f := frame_at(target)
+	var fwd: Vector3 = (f[1] as Vector3) * cos(heading) + (f[2] as Vector3) * sin(heading)
+	var right: Vector3 = fwd.cross(f[0])
+	var step := dist * 0.0022
+	var moved: Vector3 = (target + (-right * relative.x + fwd * relative.y) * step).normalized()
+	var limit := angle() * 1.4
+	if moved.angle_to(center) > limit:
+		moved = center.slerp(moved, limit / moved.angle_to(center)).normalized()
+	target = moved
+
+
+func zoom(steps: float) -> void:
+	_target_dist = clampf(_target_dist * pow(0.88, steps), MIN_DIST, MAX_DIST)
+
+
+# The place on the globe under a screen point (unit vector), or ZERO.
+func pick(screen_pos: Vector2) -> Vector3:
+	var origin := camera.project_ray_origin(screen_pos)
+	var dir := camera.project_ray_normal(screen_pos)
+	var b := origin.dot(dir)
+	var c := origin.dot(origin) - 1.0
+	var disc := b * b - c
+	if disc < 0.0:
+		return Vector3.ZERO
+	var t := -b - sqrt(disc)
+	if t < 0.0:
+		return Vector3.ZERO
+	return (origin + dir * t).normalized()
+
+
+# --- Rain you can see falling under a paid rain's clouds ---------------------------
+
+func _sync_rain() -> void:
+	var rains: Array = main.state.get("society", {}).get("rains", [])
+	while _rain_nodes.size() < rains.size():
+		_rain_nodes.append(_make_rain())
+	for i in _rain_nodes.size():
+		var node := _rain_nodes[i]
+		var on: bool = i < rains.size() and float(rains[i].get("clouds", 0.0)) > 0.05 and not main.state.get("paused", false)
+		node.visible = i < rains.size() and float(rains[i].get("clouds", 0.0)) > 0.05
+		node.emitting = on
+		if i < rains.size():
+			# Local y is up at the rain's centre; the streaks start under the
+			# cloud shell and fall to the ground.
+			var dir: Vector3 = rains[i]["direction"]
+			var f := frame_at(dir)
+			var basis := Basis(f[2], f[0], -(f[1] as Vector3))
+			node.global_transform = Transform3D(basis, dir.normalized() * (1.0 + RAIN_TOP))
+
+
+const RAIN_TOP := 0.011  # globe radii above the surface where the streaks begin
+
+
+func _make_rain() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 1200
+	p.lifetime = 1.0
+	p.local_coords = true
+	p.particle_flag_align_y = true  # each streak along its fall
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	var planet_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
+	var reach: float = SimCore.society_rules()["rain_radius_km"] / planet_km * 0.7
+	p.emission_box_extents = Vector3(reach, 0.001, reach)
+	p.direction = Vector3(0, -1, 0)
+	p.spread = 3.0
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = RAIN_TOP * 0.9
+	p.initial_velocity_max = RAIN_TOP * 1.1
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.00010, 0.0035)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.72, 0.80, 0.90, 0.26)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	quad.material = mat
+	p.mesh = quad
+	p.emitting = false
+	p.visible = false
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.custom_aabb = AABB(Vector3(-0.1, -0.1, -0.1), Vector3(0.2, 0.2, 0.2))
+	add_child(p)
+	return p
