@@ -24,15 +24,15 @@ Riskiest first: peoples diverging and contact are proven in native tests and on 
 
 | Phase | What | Status |
 | --- | --- | --- |
-| 0 | Baseline: branch, build, native tests; the build's commit on the title screen | In progress |
-| 1 | Core: travel cost, the route graph between groups, peoples apart (clusters, a century apart, names), ways of life from the land (herding and fishing added), pioneers that cross barriers, per-people dials, tests, a timeline on the default world | |
-| 2 | Core: contact (meeting, trade in food and salt, raids with warning), routes, burned and abandoned places, record entries, new mana triggers, save version 8, tests | |
-| 3 | Core: the chronicles (voices from templates, chosen by the simulation; misleading voices explained afterwards), tests | |
-| 4 | Core: the river tool (plan, preview, cost, limits, apply), consequences traced in the record, tests | |
-| 5 | Core: myths (the rule, the one behaviour, inheritance), tests | |
-| 6 | Bindings and view: peoples on the land and their names, routes and traffic, burned and abandoned places, voices on the map and the chronicles panel, the river tool and its preview, the peoples in the panel, myths in the record | |
-| 7 | Flow test, screenshots, scripted hour on the default world, benchmark, independent review of the screenshots | |
-| 8 | Docs, adversarial review of the diff, report, pull request | |
+| 0 | Baseline: branch, build, native tests; the build's commit on the title screen | Done |
+| 1 | Core: travel cost, the route graph between groups, peoples apart (clusters, a century apart, names), ways of life from the land (herding and fishing added), pioneers that cross barriers, per-people dials, tests, a timeline on the default world | Done |
+| 2 | Core: contact (meeting, trade in food and salt, raids with warning), routes, burned and abandoned places, record entries, new mana triggers, save version 8, tests | Done |
+| 3 | Core: the chronicles (voices from templates, chosen by the simulation; misleading voices explained afterwards), tests | Done |
+| 4 | Core: the river tool (plan, preview, cost, limits, apply), consequences traced in the record, tests | Done |
+| 5 | Core: myths (the rule, the one behaviour, inheritance), tests | Done |
+| 6 | Bindings and view: peoples on the land and their names, routes and traffic, burned and abandoned places, voices on the map and the chronicles panel, the river tool and its preview, the peoples in the panel, myths in the record | Done |
+| 7 | Flow test, screenshots, scripted hour on the default world, benchmark, independent review of the screenshots | Done |
+| 8 | Docs, adversarial review of the diff, report, pull request | Done |
 
 ## Key technical choices
 
