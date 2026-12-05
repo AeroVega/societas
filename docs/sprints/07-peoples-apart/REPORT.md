@@ -1,6 +1,6 @@
 # Sprint 7 report: peoples that geography sets apart
 
-Pull request: PR_LINK
+Pull request: [#16](https://github.com/AeroVega/societas/pull/16)
 
 The brief says Connie merges. Connie's instruction for this work was to take it through to a merged pull request (as for sprint 6), so the building agent merged it once its checks passed; every decision below is still open for review.
 
