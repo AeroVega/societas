@@ -149,6 +149,16 @@ TEST_CASE("clear skies over the upper river bring its flood down") {
     CHECK(season_food(y, Way::Farming, calmer).total > season_food(y, Way::Farming, flood).total);
 }
 
+TEST_CASE("Part 2 begins at the homeland's spring, with the whole growing season ahead") {
+    for (const uint64_t seed : {1ull, 2ull, 3ull}) {
+        Simulation sim;
+        committed(sim, seed);
+        CHECK(sim.society().season == 0);
+        CHECK(sim.society().season_start_years == sim.time_years());
+        CHECK(sim.species().emerged_years == sim.time_years());
+    }
+}
+
 TEST_CASE("time stops for what matters: warnings by default, crises always, nothing when asked not to") {
     Simulation sim;
     committed(sim);
@@ -163,6 +173,10 @@ TEST_CASE("time stops for what matters: warnings by default, crises always, noth
     CHECK(i.years > 0.0);
     CHECK_FALSE(i.text.empty());
     CHECK(sim.speed_index() == society::kDefaultSpeed);
+    // A tick at the top speed spans a year, but time stops where the society
+    // did: an answer cast now lands in the season the warning was about.
+    CHECK(sim.time_years() == sim.society().season_start_years);
+    CHECK(i.years == sim.time_years());
     // Never: nothing stops it.
     Simulation quiet;
     committed(quiet);
@@ -175,6 +189,14 @@ TEST_CASE("time stops for what matters: warnings by default, crises always, noth
         REQUIRE_FALSE(quiet.paused());
     }
     CHECK(quiet.speed_index() == society::kLastSpeedIndex);
+    // Taking the clock back, by a pause or a speed, ends a fast forward.
+    quiet.apply(Command::of(CommandType::RunToEvent));
+    REQUIRE(quiet.society().run_to_event);
+    quiet.apply(Command::set_paused(true));
+    CHECK_FALSE(quiet.society().run_to_event);
+    quiet.apply(Command::of(CommandType::RunToEvent));
+    quiet.apply(Command::set_speed(society::kLastSpeedIndex));
+    CHECK_FALSE(quiet.society().run_to_event);
     // The next event: top speed, then a pause on the first thing that happens.
     quiet.apply(Command::set_speed(society::kDefaultSpeed));
     quiet.apply(Command::of(CommandType::RunToEvent));
@@ -239,7 +261,7 @@ TEST_CASE("a hungry group leaves for better land, and the known land grows") {
     REQUIRE(poor >= 0);
     Group &g = s.groups[0];
     g.cell = poor;
-    g.population = 400.0;
+    g.population = 3.0 * world.land(poor).forage;  // far more than the land feeds, in any season
     g.stores = 0.0;
     g.hungry_seasons = people::kHungerSeasonsToMove;
     g.hunger = 0.6;
@@ -250,8 +272,47 @@ TEST_CASE("a hungry group leaves for better land, and the known land grows") {
     const Group &moved = s.groups.back();
     CHECK(moved.parent == id);
     CHECK(world.land(moved.cell).forage > world.land(poor).forage);
-    CHECK(moved.population == doctest::Approx(400.0 * people::kMoveShare).epsilon(0.05));
+    const Group *stayed = s.group(id);
+    REQUIRE(stayed != nullptr);
+    CHECK(moved.population ==
+          doctest::Approx(stayed->population * people::kMoveShare / (1.0 - people::kMoveShare)).epsilon(1e-6));
     CHECK(std::any_of(s.record.begin(), s.record.end(), [](const RecordEntry &e) { return e.kind == RecordKind::Moved; }));
+}
+
+// Growth stops short of crowding (the preventive check), so no run of the
+// default world reaches this kind; the path must still work when a land
+// can no longer feed its people.
+TEST_CASE("a people its land can't feed is warned of crowding, not of the weather") {
+    Simulation sim;
+    committed(sim);
+    SocietyWorld &world = sim.society_world_mut();
+    Society s = sim.society();
+    Species sp = sim.species();
+    s.attention = Attention::Never;
+    REQUIRE_FALSE(s.groups.empty());
+    const int32_t id = s.groups[0].id;
+    const double forage = world.land(s.groups[0].cell).forage;
+    // Hold them above what their land feeds for a few years: the weather
+    // names the cause when it bites; in calm seasons it is the crowding,
+    // a sign first, then a warning.
+    const Problem *crowding = nullptr;
+    for (int season = 0; season < 40 && !(crowding && crowding->stage >= ProblemStage::Warning); ++season) {
+        Group *g = nullptr;
+        for (Group &x : s.groups)
+            if (x.id == id) g = &x;
+        REQUIRE(g != nullptr);
+        g->population = 1.3 * forage;
+        g->stores = std::max(g->stores, 0.2 * g->population);
+        advance_society(s, world, sp, s.season_end_years());
+        crowding = nullptr;
+        for (const Problem &p : s.problems)
+            if (p.kind == ProblemKind::Crowding && std::find(p.groups.begin(), p.groups.end(), id) != p.groups.end())
+                crowding = &p;
+    }
+    REQUIRE(crowding != nullptr);
+    CHECK(crowding->stage >= ProblemStage::Warning);
+    CHECK_FALSE(crowding->place.empty());
+    CHECK(crowding->cause.find("more people than their land can feed") != std::string::npos);
 }
 
 TEST_CASE("a people can shrink but never dies out") {
@@ -314,7 +375,7 @@ TEST_CASE("rain over the dry plain still brings the first harvest, which earns m
 // running at the top speed gives the same history as a year a second.
 namespace {
 struct PlayStats {
-    int pauses = 0, warnings = 0, crises = 0, averted = 0, answered = 0, casts = 0;
+    int pauses = 0, warnings = 0, crises = 0, averted = 0, answered = 0, casts = 0, unwarned = 0;
     double mana_spent = 0.0, mana_earned = 0.0, deaths = 0.0, left = 0.0;
     double first_warning_years = -1.0;
     int kinds[4] = {0, 0, 0, 0};
@@ -357,6 +418,26 @@ PlayStats play_half_hour(bool answer) {
                         }
                 }
                 ++st.warnings;
+                if (p.warned_years < 0.0) {
+                    ++st.unwarned;  // its first word was hunger
+                    if (!answer) {
+                        int farming = 0;
+                        double fy = 0.0, lh = 0.0, out = 0.0, w = 0.0, stores = 0.0;
+                        for (const int32_t gid : p.groups)
+                            if (const Group *g = s.group(gid)) {
+                                farming += g->way == Way::Farming;
+                                fy += g->food_year * g->population;
+                                lh += g->last_harvest_ratio * g->population;
+                                out += g->harvest_outlook * g->population;
+                                stores += g->stores;
+                                w += g->population;
+                            }
+                        if (w > 0.0)
+                            std::printf("  UNWARNED y%.2f season %lld %s: %zu groups (%d farming), %.0f people, stores %.2f yr, food_year %.2f, last harvest %.2f, outlook %.2f, returns %d\n",
+                                        sim.time_years() - t0, static_cast<long long>(s.season % 4), problem_kind_name(p.kind),
+                                        p.groups.size(), farming, w, stores / w, fy / w, lh / w, out / w, p.returns);
+                    }
+                }
                 ++st.kinds[static_cast<int>(p.kind)];
                 if (st.first_warning_years < 0.0) st.first_warning_years = sim.time_years() - t0;
             }
@@ -394,10 +475,10 @@ PlayStats play_half_hour(bool answer) {
     }
     const ScoreSample sc = score_now(sim.society(), sim.time_years());
     std::printf("%s: %d pauses, %d warnings (drought %d, flood %d, cold %d, crowding %d), first at year %.1f; "
-                "%d reached hunger, %d averted; %d answered; mana earned %.0f, spent %.0f, left %.0f; "
+                "%d came as hunger, unwarned; %d reached hunger, %d averted; %d answered; mana earned %.0f, spent %.0f, left %.0f; "
                 "%.0f died, %.0f left their land; end: %.0f people in %zu places, poorest %.0f%%, happiness %.0f%%\n",
                 answer ? "answering" : "watching", st.pauses, st.warnings, st.kinds[0], st.kinds[1], st.kinds[2],
-                st.kinds[3], st.first_warning_years, st.crises, st.averted, st.answered, st.mana_earned,
+                st.kinds[3], st.first_warning_years, st.unwarned, st.crises, st.averted, st.answered, st.mana_earned,
                 st.mana_spent, sim.society().mana, st.deaths, st.left, sc.population, sim.society().groups.size(),
                 sc.poorest * 100.0, sc.happiness * 100.0);
     return st;

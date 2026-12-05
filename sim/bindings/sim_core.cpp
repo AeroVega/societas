@@ -850,6 +850,7 @@ Dictionary SimCore::get_state() const {
         e["averted"] = p.averted;
         e["record"] = p.record;
         e["returns"] = p.returns;
+        e["quiet"] = p.quiet;  // seasons in a row without trouble: easing
         e["groups"] = static_cast<int64_t>(p.groups.size());
         problems.push_back(e);
     }
@@ -875,10 +876,11 @@ Dictionary SimCore::get_state() const {
     society["problems"] = problems;
     society["events"] = weather;
     // The record's newest change, so the view rebuilds it only then.
-    int64_t record_key = static_cast<int64_t>(so.record.size());
+    uint64_t record_key = so.record.size();  // unsigned: it wraps, by design
     for (const auto &e : so.record)
-        record_key = record_key * 1000003 + e.id * 31 + static_cast<int64_t>(e.updated_years * 4.0) + (e.open ? 7 : 0);
-    society["record_key"] = record_key;
+        record_key = record_key * 1000003u + static_cast<uint64_t>(e.id) * 31u +
+                     static_cast<uint64_t>(static_cast<int64_t>(e.updated_years * 4.0)) + (e.open ? 7u : 0u);
+    society["record_key"] = static_cast<int64_t>(record_key);
     society["record_count"] = static_cast<int64_t>(so.record.size());
     Dictionary score;
     score["population"] = s.score.population;

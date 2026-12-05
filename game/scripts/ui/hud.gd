@@ -1284,7 +1284,8 @@ func _clock_text(state: Dictionary) -> String:
 		var since: float = t - float(sp.get("emerged_years", t))
 		var who: String = ("the " + String(sp["name"])) if String(sp.get("name", "")) != "" else "the first tool users"
 		var their: String = Part2Panel.SEASON_NAMES[clampi(int(state.get("society", {}).get("season_of_year", 0)), 0, 3)]
-		text = "Year %d of %s   ·   %s   ·   %s" % [int(floor(since / year_years)) + 1, who, their, season]
+		# Their own season, in their own hemisphere: not the planet's northern one.
+		text = "Year %d of %s   ·   %s" % [int(floor(since / year_years)) + 1, who, their]
 	if main.illustrative_sky:
 		text += "   ·   day shown slowed"
 	return text

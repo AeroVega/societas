@@ -37,10 +37,14 @@ constexpr double kProblemReachKm = 400.0;
 constexpr double kSignsFoodYear = 1.05;   // a thin year ahead: shows on the land
 constexpr double kWarningFoodYear = 0.95; // hunger ahead: rations will fall toward the crisis line
 constexpr double kWarningMargin = 0.1;    // per growing season still ahead, while the crop is failing
+// Hunger comes season by season (foragers live season to season; farmers
+// ration their stores to the harvest), so the season under way warns too.
+constexpr double kSignsRation = 0.99;     // its expected ration: a thin season
+constexpr double kWarningRation = 0.95;   // hunger this season is likely
 constexpr double kCrisisHunger = 0.1;   // rations below 90%: hunger has begun
 constexpr int kQuietSeasonsToEnd = 4;   // a year without an issue ends a problem
 constexpr double kWarnPeople = 25.0;    // fewer at risk than this, and than kWarnShare of everyone: signs only
-constexpr double kWarnShare = 0.04;
+constexpr double kWarnShare = 0.02;
 constexpr double kAgainYears = 20.0;    // living through hard times again earns mana at most this often
 constexpr double kReopenYears = 12.0;   // trouble of the same kind at the same place this soon continues the old story
 constexpr double kQuietYears = 3.0;     // time stops at most once in this many years (the first harvest excepted)

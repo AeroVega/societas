@@ -109,6 +109,7 @@ void Group::save(ByteWriter &w) const {
     w.put(last_food.low_river);
     w.put(last_food.cold);
     w.put(food_year);
+    w.put(ration_ahead);
     w.put(harvest_outlook);
     w.put(outlook_dry);
     w.put(outlook_flood);
@@ -148,8 +149,8 @@ bool Group::load(ByteReader &r, int cells) {
         return false;
     double *ds[] = {&grown, &grown_natural, &season_rain, &season_river, &season_warm_c, &last_food.total,
                     &last_food.dry, &last_food.flood, &last_food.low_river, &last_food.cold, &food_year,
-                    &harvest_outlook, &outlook_dry, &outlook_flood, &outlook_cold, &outlook_crowd, &year_dry,
-                    &year_flood, &year_cold, &harvest_dry, &harvest_flood, &harvest_cold, &last_harvest,
+                    &ration_ahead, &harvest_outlook, &outlook_dry, &outlook_flood, &outlook_cold, &outlook_crowd,
+                    &year_dry, &year_flood, &year_cold, &harvest_dry, &harvest_flood, &harvest_cold, &last_harvest,
                     &last_harvest_ratio, &fed_at_harvest, &hunger};
     for (double *d : ds)
         if (!get_finite(r, *d)) return false;

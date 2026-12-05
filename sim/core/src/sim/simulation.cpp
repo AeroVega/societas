@@ -333,6 +333,9 @@ bool Simulation::annual_climate() const {
 }
 
 void Simulation::record_history() {
+    // In Part 2 the clock can step back to where the society stopped (a
+    // fraction of a year): the graph keeps time moving forward.
+    if (locked() && !history_.samples().empty() && time_years_ <= history_.samples().back().time_years) return;
     HistorySample s;
     s.time_years = time_years_;
     const int co2 = gas_index("carbon_dioxide");
@@ -476,9 +479,11 @@ void Simulation::apply(const Command &command) {
             break;
         case CommandType::SetSpeed:
             speed_index_ = std::max(0, std::min(max_speed_index(), command.speed_index));
+            society_.run_to_event = false;  // the player took the clock back
             break;
         case CommandType::SetPaused:
             paused_ = command.paused;
+            if (paused_) society_.run_to_event = false;
             break;
     }
 }
@@ -1134,10 +1139,16 @@ void Simulation::commit_world() {
             normal_rain_[c] = float_to_half(std::max(0.0f, f.annual_precipitation_mm[c]));
         }
     }
+    // Part 2 begins at the homeland's next spring, less than a year after the
+    // film ends: the people's first year, and the player's first rain, has its
+    // whole growing season ahead, whatever moment the world was committed at.
+    const double last_spring = homeland_spring(time_years_);
+    if (last_spring < time_years_) time_years_ = last_spring + o.year_years();
+    species_.emerged_years = time_years_;
     society_ = Society{};
     society_.sea_level_m = params_.ocean_level_m;
     build_society_world();
-    begin_society(society_, society_world_, species_, time_years_, orbit().year_years(), homeland_spring(time_years_));
+    begin_society(society_, society_world_, species_, time_years_, o.year_years(), time_years_);
     speed_index_ = society::kDefaultSpeed;  // a year a second
     paused_ = true;
     bump_eon_serial();
@@ -1232,7 +1243,13 @@ void Simulation::update_society() {
     const double known = society_.known_km;
     const int64_t season = society_.season;
     const ClockRequest req = advance_society(society_, society_world_, species_, time_years_);
-    if (req.pause) paused_ = true;
+    if (req.pause) {
+        paused_ = true;
+        // The society stopped at the season that asked; a fast tick may have
+        // carried the clock past it. Time stops where the society did, so an
+        // answer cast now lands in the season the warning was about.
+        if (time_years_ > society_.season_start_years) time_years_ = society_.season_start_years;
+    }
     if ((req.pause || req.slow) && speed_index_ > society::kDefaultSpeed) speed_index_ = society::kDefaultSpeed;
     // The rains' clouds and the known land are drawn from the history's serial.
     if (society_.events.size() != events || society_.known_km != known) bump_eon_serial();

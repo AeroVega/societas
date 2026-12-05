@@ -329,7 +329,16 @@ func _sync_marks() -> void:
 		if stage != 1 and stage != 2:
 			continue
 		var col := Color(1.0, 0.68, 0.22, 0.85) if stage == 1 else Color(0.95, 0.25, 0.18, 0.95)
+		if int(p.get("quiet", 0)) > 0:
+			col.a *= 0.3  # easing: no one at risk now
 		marks.append({"direction": p["direction"], "angle": maxf(float(p["radius_km"]), 40.0) / planet_km, "color": col})
+		# Where the weather could answer it, when that is elsewhere (a river's upper reaches).
+		var target: Vector3 = p.get("target", p["direction"])
+		if target.angle_to(p["direction"]) * planet_km > 60.0:
+			marks.append({"direction": target, "angle": 25.0 / planet_km, "color": Color(col.r, col.g, col.b, 0.7)})
+	# The armed tool's centre, inside its ring.
+	if main.weather_tool >= 0 and main.rain_hover != Vector3.ZERO:
+		marks.append({"direction": main.rain_hover, "angle": 6.0 / planet_km, "color": Color(1.0, 1.0, 1.0, 0.9)})
 	# Where a weather tool's moved moisture would go.
 	var pv: Dictionary = main.state.get("preview", {})
 	if main.weather_tool >= 0 and pv.get("valid", false) and pv.get("tool", -1) == main.weather_tool:

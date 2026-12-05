@@ -144,9 +144,13 @@ func update(state: Dictionary, now := false) -> void:
 	var t: float = state.get("time_years", 0.0)
 	var age: float = t - sp.get("emerged_years", 0.0)
 	var season: int = so.get("season_of_year", 0)
+	var farmers := 0
+	for g in so.get("groups", []):
+		farmers += 1 if g.get("farming", false) else 0
+	var all_groups: int = so.get("groups", []).size()
+	var way := "Farmers" if farmers == all_groups and farmers > 0 else ("Foragers" if farmers == 0 else "Farmers and foragers")
 	_home.text = "%s. Year %d since they appeared; the %s. They know the land within %s km." % [
-		"Farmers and foragers" if so.get("cultivation", false) else "Foragers",
-		int(floor(age)) + 1, SEASON_NAMES[clampi(season, 0, 3)], _num(so.get("known_km", 350.0))]
+		way, int(floor(age)) + 1, SEASON_NAMES[clampi(season, 0, 3)], _num(so.get("known_km", 350.0))]
 	_view_button.text = "Planet view (G)" if main.region_view.active else "Homeland view (G)"
 
 	# The dials.
@@ -211,7 +215,7 @@ func _update_watch(state: Dictionary) -> void:
 	# with every season) at most once a second.
 	var shape := ""
 	for p in open:
-		shape += "%d:%d|" % [p["id"], p["stage"]]
+		shape += "%d:%d:%d|" % [p["id"], p["stage"], mini(int(p.get("quiet", 0)), 1)]
 	var key := shape
 	for p in open:
 		key += String(p["cause"])
@@ -235,21 +239,25 @@ func _update_watch(state: Dictionary) -> void:
 		_watch.add_child(UiTheme.note("Signs of a thin year ahead in %d more %s." % [signs, "place" if signs == 1 else "places"]))
 	for p in open.slice(0, 4):
 		var stage: int = p["stage"]
+		var easing: bool = int(p.get("quiet", 0)) > 0
 		var head := HBoxContainer.new()
 		var title := Label.new()
-		title.text = "%s: %s" % [STAGE_NAMES[stage].capitalize(), _title_of(p)]
+		title.text = "%s: %s" % ["Easing" if easing else STAGE_NAMES[stage].capitalize(), _title_of(p)]
 		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		title.add_theme_color_override("font_color", UiTheme.WARN if stage == 1 else (Color(0.95, 0.42, 0.35) if stage == 2 else UiTheme.TEXT))
+		title.add_theme_color_override("font_color", UiTheme.TEXT if easing else (UiTheme.WARN if stage == 1 else Color(0.95, 0.42, 0.35)))
 		head.add_child(title)
 		var dir: Vector3 = p["direction"]
 		var show := UiTheme.button("Show", func(): main.show_problem(dir))
 		show.focus_mode = Control.FOCUS_NONE
 		head.add_child(show)
 		_watch.add_child(head)
+		if easing:
+			_watch.add_child(UiTheme.note("No one there is at risk now. It stays in view for a year, in case it comes back."))
+			continue
 		_watch.add_child(UiTheme.note(String(p["cause"])))
 		if stage >= 1:
-			_watch.add_child(UiTheme.note("%s people at risk, with %s for the year ahead. %s" % [
+			_watch.add_child(UiTheme.note("%s people at risk, with food for %s ahead. %s" % [
 				_num(p["people"]), _months(float(p["food_year"])), String(p["advice"])]))
 
 
@@ -276,7 +284,7 @@ func _calm_text(state: Dictionary) -> String:
 	for g in groups:
 		if float(g["food_year"]) < float(worst["food_year"]):
 			worst = g
-	var text := "Nothing threatens them now. The thinnest year ahead is at %s: %s of food." % [
+	var text := "No warnings now. The thinnest year ahead is at %s: food for %s." % [
 		String(worst["place"]), _months(float(worst["food_year"]))]
 	if not so.get("cultivation", false):
 		var sp: Dictionary = state.get("species", {})
@@ -313,6 +321,6 @@ static func _months(food_year: float) -> String:
 	var m := int(round(maxf(food_year, 0.0) * 12.0))
 	if m >= 24:
 		return "%d years" % int(round(food_year))
-	if m >= 12:
+	if m == 12:
 		return "a year"
 	return "%d %s" % [m, "month" if m == 1 else "months"]

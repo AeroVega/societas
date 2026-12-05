@@ -371,6 +371,17 @@ func _age_of_life() -> void:
 		"fast forward stops at the next event")
 	await _wait_for(func(): return main.ui._interrupt != null and main.ui._interrupt.visible, 5.0)
 	_check(main.ui._interrupt != null and main.ui._interrupt.visible, "and the banner says what happened")
+	# A game loaded in Part 2: its last stop is history, not news.
+	var saves0: int = main.state.get("saves_done", 0)
+	main.save_to_slot("Flow test, Part 2")
+	await _wait_for(func(): return main.state.get("saves_done", 0) > saves0, 10.0)
+	main.ui.hide_interrupt()
+	await _wait_for(func(): return not main.ui._interrupt.visible, 5.0)
+	main.load_slot(Game.slot_id("Flow test, Part 2"))
+	await _wait_for(func(): return main._era_seen == 1 and main.state.get("locked", false), 30.0)
+	await tree.create_timer(0.5).timeout
+	_check(main.state["society"]["interrupt"]["years"] > 0.0 and not main.ui._interrupt.visible,
+		"a game loaded in Part 2 doesn't show its last stop as news")
 	Game.set_setting("attention", 0)
 	_check(main.ui.part2._dials["population"][0].text != "" and main.ui.part2._watch.get_child_count() > 0,
 		"the panel shows the three dials and what to watch")

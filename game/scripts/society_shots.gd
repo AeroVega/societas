@@ -5,6 +5,8 @@
 # ignored. Prints the record and the frame times, for the report.
 extends RefCounted
 
+const COMPARE_YEARS := 0.6  # when the answered and ignored branches are compared
+
 var main: Node
 var tree: SceneTree
 var dir := ""
@@ -157,7 +159,9 @@ func run(main_node: Node, out_dir: String) -> void:
 	main.set_tool_target(Vector3.ZERO)
 	Game.set_setting("attention", 0)
 	main.set_paused(false)
-	await _wait_for(func(): return main.state["time_years"] - main.state["species"]["emerged_years"] > years + 1.5, 30.0)
+	# Both branches are captured at the same moment after the warning: once
+	# the harvest it warned of is in.
+	await _wait_for(func(): return main.state["time_years"] - main.state["species"]["emerged_years"] > years + COMPARE_YEARS, 30.0)
 	main.set_paused(true)
 	_look_at(p)
 	await tree.create_timer(1.5).timeout
@@ -173,7 +177,7 @@ func run(main_node: Node, out_dir: String) -> void:
 	await _wait_for(func(): return not main.state.get("busy", true) and main.state.get("locked", false), 30.0)
 	await tree.create_timer(0.5).timeout
 	main.set_paused(false)
-	await _wait_for(func(): return main.state["time_years"] - main.state["species"]["emerged_years"] > years + 0.8, 30.0)
+	await _wait_for(func(): return main.state["time_years"] - main.state["species"]["emerged_years"] > years + COMPARE_YEARS, 30.0)
 	main.set_paused(true)
 	_look_at(p)
 	await tree.create_timer(1.5).timeout
@@ -181,9 +185,6 @@ func run(main_node: Node, out_dir: String) -> void:
 	main.ui.visible = false
 	await _shot("crisis_ignored_land")
 	main.ui.visible = true
-	main.set_paused(false)
-	await _wait_for(func(): return main.state["time_years"] - main.state["species"]["emerged_years"] > years + 4.0, 30.0)
-	main.set_paused(true)
 	main.toggle_history()
 	await tree.create_timer(0.8).timeout
 	await _shot("record_ignored")

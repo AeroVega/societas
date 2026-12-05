@@ -268,8 +268,10 @@ func _forget_life() -> void:
 		society_view.clear()
 	if film and film.playing:
 		film.stop()
-	if region_view and region_view.active:
-		region_view.leave()
+	if region_view:
+		if region_view.active:
+			region_view.leave()
+		region_view.forget()
 	if ui:
 		ui.visible = true
 
@@ -312,11 +314,7 @@ func _sync_interrupt() -> void:
 	var years: float = it.get("years", -1.0)
 	if years < 0.0 or years == _interrupt_seen:
 		return
-	var first := _interrupt_seen < 0.0
 	_interrupt_seen = years
-	# A loaded game's old interrupt is history, not news.
-	if first and _era_seen != 1:
-		return
 	if ui and not (film and film.playing):
 		ui.on_interrupt(it)
 
@@ -491,6 +489,9 @@ func _sync_era() -> void:
 	if era == 0:
 		return
 	if was != 1:
+		# Entering Part 2, by a commit or a load: whatever stopped time
+		# before (a loaded game's last banner) is history, not news.
+		_interrupt_seen = float(state.get("society", {}).get("interrupt", {}).get("years", -1.0))
 		globe.set_region(state["species"]["direction"], region_view.angle(), region_view.active, 0.0 if region_view.active else 1.0)
 		region_view.build(state)
 	elif region_view.build(state) and region_view.active:
@@ -593,6 +594,8 @@ func set_tool(tool: int) -> void:
 	if tool < 0:
 		sim.set_tool_preview(-1, Vector3.UP)
 		_preview_tool_sent = -1
+	elif ui:
+		ui.hide_interrupt()  # the view is needed to aim
 	if ui:
 		ui.on_rain_changed()
 
@@ -624,9 +627,19 @@ func tool_preview_text() -> String:
 		if absf(after - before) < 0.01 and absf(float(fx["food_after"]) - float(fx["food_before"])) < 0.01:
 			continue
 		shown += 1
-		lines.append("%s%s: harvest %d%% → %d%% of normal%s." % ["Downwind, " if fx["downwind"] else "",
+		var food_before: float = fx["food_before"]
+		var food_after: float = fx["food_after"]
+		var verdict := ""
+		if food_before < 0.95 and food_after >= 0.95:
+			verdict = " Enough to keep hunger away."
+		elif food_after < 0.95:
+			verdict = " Not enough on its own: hunger still ahead."
+		lines.append("%s%s (%s people): harvest %d%% → %d%% of normal, food for %s → %s ahead%s.%s" % [
+			"Downwind, " if fx["downwind"] else "",
 			EonFilm._sentence(String(fx["place"])) if not fx["downwind"] else String(fx["place"]),
-			int(round(before * 100.0)), int(round(after * 100.0)), " (the river would flood)" if fx["floods"] else ""])
+			Part2Panel._num(fx["people"]), int(round(before * 100.0)), int(round(after * 100.0)),
+			Part2Panel._months(food_before), Part2Panel._months(food_after),
+			" (the river would flood)" if fx["floods"] else "", verdict])
 	return "\n".join(lines)
 
 
@@ -805,9 +818,10 @@ var _ui_pending := false  # the interface catches up with the snapshot a frame a
 func _process(_delta: float) -> void:
 	if sim == null:
 		return
-	if _ui_pending and sim.latest_version() == _version:
+	if _ui_pending:
 		# The frame after a snapshot's textures went up: the people on the
-		# land and the interface follow it (split so no frame does both).
+		# land and the interface follow it (split so no frame does both; a
+		# newer snapshot waits a frame, so a slow frame rate can't starve them).
 		_ui_pending = false
 		var tu := Time.get_ticks_usec()
 		if state.get("has_planet", false):

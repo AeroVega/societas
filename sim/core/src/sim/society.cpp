@@ -57,6 +57,15 @@ std::string sentence(std::string s) {
     return s;
 }
 
+// Adds a sentence to a record entry's story, once. A problem that keeps
+// coming back tells its returns without growing its entry without end: the
+// story stays well inside what a save reads back (16 KiB).
+constexpr size_t kMaxStoryBytes = 4000;
+void tell(std::string &story, const std::string &more) {
+    if (story.find(more) != std::string::npos || story.size() + more.size() > kMaxStoryBytes) return;
+    story += more;
+}
+
 std::string people_words(double n) {
     if (n < 1.5) return "one person";
     if (n >= 10000.0) return thousands(std::round(n / 100.0) * 100.0) + " people";
@@ -748,18 +757,27 @@ void update_outlook(Ctx &x, Group &g) {
         g.food_year = (before - n * 0.25 * eating + harvest) / n;
         // Hunger before the harvest counts against the year too.
         if (before < n * 0.25 * eating) g.food_year = std::min(g.food_year, before / (n * 0.25 * eating));
+        // This season's ration, as they will eat it: stores spread until the
+        // harvest (new farmers still gathering live season to season).
+        const double wild_now =
+            g.first_crop ? std::min(people::kForageLabour * g.population, y.forage) * kForageSeason[sy] : 0.0;
+        const int horizon = g.first_crop ? 2 : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
+        g.ration_ahead = std::clamp((g.stores + wild_now) / (n * 0.25 * horizon), 0.0, 1.0);
     } else {
         // Foragers gather all year: the next four seasons, this one somewhat
         // like the last.
         const double cap = normal_food(world, g);
-        double gathered = 0.0;
+        double gathered = 0.0, now = 0.0;
         for (int i = 0; i < 4; ++i) {
             const double from = start + i * L, to = from + L;
             const SeasonWeather w = expected_weather(world, g.cell, from, to, s.events);
             double t = season_food(y, g.way, w).total;
             if (i == 0) t = 0.5 * t + 0.5 * g.last_food.total;
             gathered += cap * kForageSeason[(sy + i) % 4] * t;
+            if (i == 0) now = cap * kForageSeason[sy] * t;
         }
+        // This season's ration: what they gather now and hold, over two seasons' need.
+        g.ration_ahead = std::clamp((g.stores + now) / (n * 0.25 * 2.0), 0.0, 1.0);
         g.harvest_outlook = cap > 0.0 ? gathered / cap : 1.0;
         g.outlook_dry = g.last_food.dry;
         g.outlook_flood = g.last_food.flood;
@@ -973,9 +991,9 @@ Issue issue_of(SocietyWorld &world, const Society &s, const Group &g) {
     const double margin = ahead > 0 && g.harvest_outlook < 0.85 ? society::kWarningMargin * ahead : 0.0;
     if (g.hunger > society::kCrisisHunger)
         is.stage = ProblemStage::Crisis;
-    else if (g.food_year < society::kWarningFoodYear + margin)
+    else if (g.food_year < society::kWarningFoodYear + margin || g.ration_ahead < society::kWarningRation)
         is.stage = ProblemStage::Warning;
-    else if (g.food_year < society::kSignsFoodYear)
+    else if (g.food_year < society::kSignsFoodYear || g.ration_ahead < society::kSignsRation)
         is.stage = ProblemStage::Signs;
     else
         return is;
@@ -1114,20 +1132,27 @@ void open_record(Ctx &x, Problem &p, bool hungry) {
     e.kind = RecordKind::Problem;
     e.title = problem_title(p.kind, p.place);
     // A harvest just in, or one still growing.
-    double got = 0.0, w = 0.0;
+    double got = 0.0, w = 0.0, ration = 1.0;
     bool in = true;
-    for (const Group &g : x.s.groups)
-        if (g.problem == p.id && g.way == Way::Farming) {
+    for (const Group &g : x.s.groups) {
+        if (g.problem != p.id) continue;
+        ration = std::min(ration, g.ration_ahead);
+        if (g.way == Way::Farming) {
             got += g.last_harvest_ratio * g.population;
             w += g.population;
             in = in && g.year_seasons == 0;
         }
-    const std::string crop = w > 0.0 && in ? "the harvest came in at " + pct(got / w) + " of a normal one"
-                                           : "the coming harvest looks like " + pct(p.harvest_outlook) + " of a normal one";
+    }
+    const std::string crop = w <= 0.0 ? "the year's gathering looks like " + pct(p.harvest_outlook) + " of a normal one"
+                             : in     ? "the harvest came in at " + pct(got / w) + " of a normal one"
+                                      : "the coming harvest looks like " + pct(p.harvest_outlook) + " of a normal one";
+    // Hunger comes season by season: say so when this season is the danger.
+    const std::string season =
+        ration < society::kWarningRation ? ", but this season's rations will be short, about " + pct(ration) : "";
     e.text = hungry ? "Hunger came with little warning: " + people_words(p.people) + " there have " +
                           months_words(p.food_year) + " for the year ahead."
                     : "Warning: " + crop + ", and " + people_words(p.people) + " there have " +
-                          months_words(p.food_year) + " for the year ahead.";
+                          months_words(p.food_year) + " for the year ahead" + season + ".";
     e.cause = p.cause;
     e.next = p.advice;
     e.has_place = true;
@@ -1185,11 +1210,12 @@ void update_problems(Ctx &x) {
                 home->stage = home->record >= 0 ? ProblemStage::Warning : ProblemStage::Signs;
                 home->ended_years = -1.0;
                 home->quiet = 0;
+                home->crisis_years = -1.0;  // hunger, if it comes, is counted again; the last time already was
                 ++home->returns;
                 if (RecordEntry *e = s.entry(home->record)) {
                     e->open = true;
                     e->has_after = false;
-                    e->text += " It came back " + std::string(home->returns == 1 ? "once" : "again") + " a few years later.";
+                    tell(e->text, " It came back " + std::string(home->returns == 1 ? "once" : "again") + " a few years later.");
                     e->updated_years = now;
                 }
             }
@@ -1273,13 +1299,13 @@ void update_problems(Ctx &x) {
                 }
             if (RecordEntry *e = s.entry(p.record)) {
                 if (p.kind == ProblemKind::Crowding)
-                    e->text += " The harvest was ordinary, but there were too many to feed: hunger began.";
-                else if (w > 0.0 && e->text.find("the harvest came in") == std::string::npos)
-                    e->text += " The harvest came in at " + pct(got / w) + " of a normal one, and hunger began.";
+                    tell(e->text, " The harvest was ordinary, but there were too many to feed: hunger began.");
+                else if (w > 0.0 && e->text.find("The harvest came in") == std::string::npos)
+                    tell(e->text, " The harvest came in at " + pct(got / w) + " of a normal one, and hunger began.");
                 else if (w > 0.0)
-                    e->text += " Then hunger began.";
+                    tell(e->text, " Then hunger began.");
                 else
-                    e->text += " The land gave too little, and hunger began.";
+                    tell(e->text, " The land gave too little, and hunger began.");
                 e->updated_years = now;
             }
             notify(x, kInterruptCrisis, "Hunger at " + p.place + ": " + p.cause, true, p.center, p.id);
@@ -1313,7 +1339,8 @@ void update_problems(Ctx &x) {
                 e->open = false;
                 e->updated_years = now;
                 if (p.averted) {
-                    e->effect = "Averted: the harvest held, and no one went hungry.";
+                    e->effect = p.returns > 0 ? "This time the harvest held, and no one went hungry."
+                                              : "Averted: the harvest held, and no one went hungry.";
                     e->next = "Their stores are filling again.";
                 } else {
                     std::string lost;
@@ -1787,8 +1814,9 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     key = hash64(key ^ static_cast<uint64_t>(s.next_group) << 20 ^ static_cast<uint64_t>(s.groups.size()) << 40);
     key = hash64(key ^ static_cast<uint64_t>(std::llround(s.known_km)));
     for (const Group &g : s.groups) key = hash64(key ^ static_cast<uint64_t>(g.cell) * 31u ^ static_cast<uint64_t>(g.way));
+    key |= 1u;  // never 0, the empty view's key
     if (key == v.key && !v.cells.empty()) return;
-    v.key = key | 1u;
+    v.key = key;
     const HexGrid &grid = world.grid();
     const Drainage &d = world.drainage();
     if (v.known_km != s.known_km || v.cells.empty()) {
@@ -1903,7 +1931,7 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
         g.founded_years = now;
         g.last_split_years = now;
         g.place = world.place_of(g.cell);
-        g.well_seasons = 12;
+        g.well_seasons = 20;  // they come from a long, settled past
         s.groups.push_back(g);
     }
     RecordEntry e;
@@ -1997,9 +2025,11 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
                    : "Downwind, " + place_text(echo.center) + " will get more rain: the water held back falls there.";
     rec.has_place = true;
     rec.place = e.center;
+    // Before: the people it answers (the problem's groups), or those under it.
     double people_n = 0.0, food = 0.0, outlook = 0.0, w = 0.0;
     for (const Group &g : s.groups)
-        if (event_falloff(e, world.grid().center(g.cell), world.radius_km()) > 0.0) {
+        if (rec.problem >= 0 ? g.problem == rec.problem
+                             : event_falloff(e, world.grid().center(g.cell), world.radius_km()) > 0.0) {
             people_n += g.population;
             food += g.food_year * g.population;
             outlook += g.harvest_outlook * g.population;

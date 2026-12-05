@@ -120,3 +120,48 @@ TEST_CASE("a 1 million year per second tick fits the 33 ms budget") {
     MESSAGE("1 My/s tick: average " << total / n << " ms, worst " << worst << " ms; snapshot " << snapshot << " ms");
     CHECK(total / n + 0.5 * snapshot < 33.0);
 }
+
+// Part 2 at its top speed (30 years a second, four seasons a tick), with a
+// people of a few hundred thousand in many places, the society's view and
+// its texture G in each snapshot, and a weather tool's preview.
+TEST_CASE("a 30 years per second tick in the age of life fits the 33 ms budget") {
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.use_presets = true;
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::of(CommandType::Commit));
+    REQUIRE(sim.locked());
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::rain(sim.species().plain));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    const double t0 = sim.time_years();
+    while (sim.time_years() - t0 < 300.0) sim.step();
+    double total = 0.0, worst = 0.0;
+    const int n = 60;
+    for (int i = 0; i < n; ++i) {
+        auto a = Clock::now();
+        sim.step();
+        const double t = ms(a, Clock::now());
+        total += t;
+        worst = std::max(worst, t);
+    }
+    // What the runner does per snapshot in Part 2: the society's view, the
+    // snapshot into a lent buffer, and a tool's preview while one is armed.
+    auto spare = build_snapshot(sim, 1, 4);
+    (void)sim.society_view();
+    auto a = Clock::now();
+    (void)sim.society_view();
+    sim.step();
+    (void)sim.society_view();
+    auto snap = build_snapshot(sim, 2, 4, std::move(spare));
+    const ToolPreview pv = sim.preview_weather(WeatherTool::Rain, sim.species().origin);
+    const double snapshot = ms(a, Clock::now()) - total / n;
+    MESSAGE("Part 2 at 30 years/s with " << sim.society().population() << " people in " << sim.society().groups.size()
+                                         << " places: tick average " << total / n << " ms, worst " << worst
+                                         << " ms; snapshot with the view and a preview " << snapshot << " ms");
+    CHECK(pv.valid);
+    CHECK(total / n + 0.5 * snapshot < 33.0);
+}

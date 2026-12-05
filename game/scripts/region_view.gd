@@ -33,6 +33,8 @@ var _task := -1                 # a grown patch being built on a worker thread
 var _task_key := ""
 var _task_radius := 0.0
 var _task_arrays: Array = []
+var _task_generation := 0
+var _generation := 0            # bumped by forget(): a new or loaded planet
 var _blend := 1.0
 var _blend_from := Transform3D.IDENTITY
 var _rain_nodes: Array[CPUParticles3D] = []
@@ -80,6 +82,7 @@ func build(state: Dictionary) -> bool:
 		if _task < 0:
 			_task_key = key
 			_task_radius = want
+			_task_generation = _generation
 			_task = WorkerThreadPool.add_task(func(): _task_arrays = main.sim.get_region_mesh(dir, want, side, EXAGGERATION))
 		return true
 	center = dir
@@ -102,6 +105,20 @@ func _install(arrays: Array, key: String) -> bool:
 	return true
 
 
+# A new or loaded planet: the patch, and any grown one still being built,
+# belong to the planet before.
+func forget() -> void:
+	_generation += 1
+	_built_for = ""
+	_mesh.mesh = null
+
+
+func _exit_tree() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+
 # A grown patch built on the worker thread: swap it in.
 func _poll_task() -> void:
 	if _task < 0 or not WorkerThreadPool.is_task_completed(_task):
@@ -110,6 +127,8 @@ func _poll_task() -> void:
 	_task = -1
 	var arrays := _task_arrays
 	_task_arrays = []
+	if _task_generation != _generation:
+		return  # built for the planet before a new or loaded one
 	if arrays.size() == Mesh.ARRAY_MAX and _install(arrays, _task_key):
 		radius_km = _task_radius
 		if active:
