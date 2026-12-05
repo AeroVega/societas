@@ -1,6 +1,6 @@
 # Sprint 6 report: the first society loop
 
-Pull request: PR_LINK
+Pull request: [#15](https://github.com/AeroVega/societas/pull/15)
 
 The brief says Connie merges. Connie's later instruction for this work was to take it through to a merged pull request, so the building agent merged it once its checks passed; every decision below is still open for review.
 
