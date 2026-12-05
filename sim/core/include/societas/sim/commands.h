@@ -19,10 +19,8 @@ enum class CommandType : int32_t {
     EndStroke = 6,
     Undo = 7,
     Redo = 8,
-    Act = 9,  // an act at planetary scale (sim/fate.h): `act` at `brush.center` (version 4)
+    Act = 9,  // an act at planetary scale (sim/fate.h): `act` at `brush.center`
 };
-constexpr int32_t kLastCommandTypeV1 = 3;
-constexpr int32_t kLastCommandTypeV3 = 8;
 constexpr int32_t kLastCommandType = 9;
 
 struct Command {

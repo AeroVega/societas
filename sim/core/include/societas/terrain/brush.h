@@ -10,9 +10,10 @@ namespace societas {
 
 // Terrain brushes (technical design 3.5). Size is in kilometres, so a brush
 // behaves the same at every grid level and planet size.
-enum class BrushKind : int32_t { Raise = 0, Lower = 1, Smooth = 2, Drag = 3 };
-constexpr int32_t kLastBrushKindV3 = 2;
-constexpr int32_t kLastBrushKind = 3;
+// Roughen (sprint 4, Connie's brush mode) is the opposite of Smooth: it adds
+// relief on the scale of the brush.
+enum class BrushKind : int32_t { Raise = 0, Lower = 1, Smooth = 2, Drag = 3, Roughen = 4 };
+constexpr int32_t kLastBrushKind = 4;
 
 struct BrushStroke {
     BrushKind kind = BrushKind::Raise;
@@ -20,6 +21,7 @@ struct BrushStroke {
     double radius_km = 300.0;
     // Raise and Lower: metres added or removed at the brush center.
     // Smooth: blend toward the smoothed surface at the center, 0 to 1.
+    // Roughen: metres of relief added at the center (peak to trough about twice that).
     // Drag: unused (the move is from `from` to `center`).
     double strength = 250.0;
     // Drag (sprint 3, "a bigger hand"): the terrain under the brush moves

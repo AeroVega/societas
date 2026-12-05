@@ -1,6 +1,7 @@
 #include "societas/sim/simulation.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -72,14 +73,14 @@ void write_command(ByteWriter &w, const RecordedCommand &rc) {
     w.put(c.brush.strength);
     w.put(c.speed_index);
     w.put<uint8_t>(c.paused ? 1 : 0);
-    w.put<uint8_t>(c.flag ? 1 : 0);  // version 2
-    w.put(c.act);                     // version 4
-    w.put(c.brush.from.x);            // version 4: the drag brush's start
+    w.put<uint8_t>(c.flag ? 1 : 0);
+    w.put(c.act);
+    w.put(c.brush.from.x);  // the drag brush's start
     w.put(c.brush.from.y);
     w.put(c.brush.from.z);
 }
 
-bool read_command(ByteReader &r, RecordedCommand &rc, uint32_t version) {
+bool read_command(ByteReader &r, RecordedCommand &rc) {
     Command &c = rc.command;
     int32_t type = 0, kind = 0;
     uint8_t paused = 0, flag = 0;
@@ -95,16 +96,13 @@ bool read_command(ByteReader &r, RecordedCommand &rc, uint32_t version) {
     r.get(c.brush.strength);
     r.get(c.speed_index);
     r.get(paused);
-    if (version >= 2) r.get(flag);
-    if (version >= 4) {
-        r.get(c.act);
-        r.get(c.brush.from.x);
-        r.get(c.brush.from.y);
-        r.get(c.brush.from.z);
-    }
-    const int32_t last_type = version >= 4 ? kLastCommandType : (version >= 2 ? kLastCommandTypeV3 : kLastCommandTypeV1);
-    const int32_t last_kind = version >= 4 ? kLastBrushKind : kLastBrushKindV3;
-    if (!r.ok() || type < 0 || type > last_type || kind < 0 || kind > last_kind || c.act < 0 || c.act > kLastActKind)
+    r.get(flag);
+    r.get(c.act);
+    r.get(c.brush.from.x);
+    r.get(c.brush.from.y);
+    r.get(c.brush.from.z);
+    if (!r.ok() || type < 0 || type > kLastCommandType || kind < 0 || kind > kLastBrushKind || c.act < 0 ||
+        c.act > kLastActKind)
         return false;
     c.type = static_cast<CommandType>(type);
     c.brush.kind = static_cast<BrushKind>(kind);
@@ -223,6 +221,8 @@ void Simulation::rebuild_climate(bool spin_up) {
 }
 
 void Simulation::refresh_terrain_derived() {
+    static std::atomic<uint64_t> serial{0};
+    terrain_serial_ = ++serial;
     climate_->update_terrain(elevation_, params_, orbit());
     shores_ = find_shores(climate_->mapping(), elevation_, params_.ocean_level_m, params_.radius_km);
     terrain_dirty_ = false;
@@ -247,6 +247,8 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
         error = "unknown preset";
         return false;
     }
+    aerosols_.clear();  // a new planet starts with clear air
+    aerosol_dt_ = 0.0;
     PlanetParams params = config.use_presets ? params_for(config.presets) : config.params.clamped();
     const int level = config.grid_level >= 0 ? std::min(config.grid_level, HexGrid::kMaxLevel)
                                              : grid_level_for_radius(params.radius_km);
@@ -472,8 +474,8 @@ void Simulation::step() {
             const double w = std::clamp(liquid / 0.15, 0.0, 1.0);
             in.weathering = w * w * (3.0 - 2.0 * w);
         }
-        if (fate_.volcanic_years_left > 0.0)
-            in.volcanism += acts::kVolcanicAgeOutgassing * std::ceil(fate_.volcanic_years_left / acts::kVolcanicAgeYears - 1e-9);
+        // Each erupting province adds its own outgassing: ages that overlap add up.
+        in.volcanism += acts::kVolcanicAgeOutgassing * fate_.erupting_count();
         const double elapsed = time_years_ - atmosphere_last_;
         step_atmosphere(atmosphere_, in, elapsed);
         // On a frozen planet carbon dioxide frosts out above its cap (sim/fate.h).
@@ -491,6 +493,59 @@ void Simulation::step() {
     settle();
     update_life(dt);
     read_fate();
+    // The air: ash and haze from the eruptions and strikes, on today's winds.
+    // At geological speeds a tick is far longer than their lifetimes, so the
+    // plume is steady and every second tick is enough (snapshots go out at
+    // that rate too).
+    aerosol_dt_ += dt;
+    if (!annual_climate() || tick_ % 2 == 0) {
+        aerosols_.step(climate_->coarse(), params_.radius_km, climate_->wind_east(), climate_->wind_north(),
+                       aerosol_sources(), aerosol_dt_);
+        aerosol_dt_ = 0.0;
+    }
+}
+
+double Simulation::age_shown(const VolcanicAge &age) const {
+    if (age.erupting()) return 1.0;
+    return event_shown(time_years_ - age.end_years, kSpeeds[speed_index_]);
+}
+
+double Simulation::strike_shown(const Strike &strike) const {
+    return event_shown(time_years_ - strike.years, kSpeeds[speed_index_]);
+}
+
+bool Simulation::events_slowed() const {
+    if (!event_slowed(kSpeeds[speed_index_])) return false;
+    for (const VolcanicAge &a : fate_.ages)
+        if (!a.erupting() && time_years_ - a.end_years > sky::kRealFadeYears && age_shown(a) > 0.0) return true;
+    for (const Strike &k : fate_.strikes)
+        if (time_years_ - k.years > sky::kRealFadeYears && strike_shown(k) > 0.0) return true;
+    return false;
+}
+
+std::vector<AerosolSource> Simulation::aerosol_sources() const {
+    std::vector<AerosolSource> out;
+    for (const VolcanicAge &a : fate_.ages) {
+        const double shown = age_shown(a);
+        if (shown <= 0.0) continue;
+        AerosolSource s;
+        s.center = a.center;
+        s.radius_km = sky::kEruptionAshRadiusKm;
+        s.ash_depth = sky::kEruptionAshDepth * shown;
+        s.haze_depth = sky::kEruptionHazeDepth * shown;
+        out.push_back(s);
+    }
+    for (const Strike &k : fate_.strikes) {
+        const double shown = strike_shown(k);
+        if (shown <= 0.0) continue;
+        AerosolSource s;
+        s.center = k.center;
+        s.radius_km = sky::kStrikeAshRadiusKm;
+        s.ash_depth = sky::kStrikeAshDepth * shown;
+        s.haze_depth = sky::kStrikeHazeDepth * shown;
+        out.push_back(s);
+    }
+    return out;
 }
 
 uint64_t Simulation::state_hash() const {
@@ -561,15 +616,15 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     w.put_array(atmosphere_.partial_bar);
     climate_->save(w);
     history_.save(w);
-    // Presets, the tuning band and developer mode (version 2).
+    // Presets, the tuning band and developer mode.
     write_presets(w, presets_);
     write_params(w, band_center_);
     w.put<uint8_t>(developer_mode_ ? 1 : 0);
-    // First life (version 3).
+    // First life.
     w.put(life_.progress);
     w.put(life_.first_life_years);
     w.put(life_.first_life_cell);
-    // The planet's fate (version 4).
+    // The planet's fate: water, acts in progress, runaways, the moon.
     fate_.save(w);
     // Command log.
     w.put<uint64_t>(log_.size());
@@ -632,7 +687,14 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "unsupported save version " + std::to_string(version);
         return false;
     }
-    if (version >= 2) {
+    // Backwards compatibility is not a priority (Connie, Dec 4, 2026): an
+    // older save is refused, never loaded wrong.
+    if (version < kSaveVersion) {
+        error = "saved by an older version of Societas (save version " + std::to_string(version) +
+                "); this version loads only version " + std::to_string(kSaveVersion);
+        return false;
+    }
+    {
         uint32_t header_size = 0;
         std::vector<uint8_t> skip;
         if (!r.get(header_size) || header_size > (1u << 20)) {
@@ -686,36 +748,32 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         }
     }
     History history;
-    if (version >= 2 && !history.load(r)) {
+    if (!history.load(r)) {
         error = "corrupt history";
         return false;
     }
     PresetChoice presets = PresetChoice::earth_like();
-    PlanetParams band_center = params.clamped();
+    PlanetParams band_center;
     uint8_t developer_mode = 0;
-    if (version >= 2) {
-        if (!read_presets(r, presets)) {
-            error = "unknown presets";
-            return false;
-        }
-        if (!read_params(r, band_center) || !r.get(developer_mode)) {
-            error = "corrupt tuning band";
-            return false;
-        }
-        band_center = band_center.clamped();
+    if (!read_presets(r, presets)) {
+        error = "unknown presets";
+        return false;
     }
+    if (!read_params(r, band_center) || !r.get(developer_mode)) {
+        error = "corrupt tuning band";
+        return false;
+    }
+    band_center = band_center.clamped();
     LifeState life;
-    if (version >= 3) {
-        if (!r.get(life.progress) || !r.get(life.first_life_years) || !r.get(life.first_life_cell) ||
-            !std::isfinite(life.progress) || life.progress < 0.0 || life.progress > 1.0 ||
-            !std::isfinite(life.first_life_years) || life.first_life_cell < -1 ||
-            life.first_life_cell >= static_cast<int32_t>(cells) || (life.present() && life.first_life_cell < 0)) {
-            error = "corrupt life state";
-            return false;
-        }
+    if (!r.get(life.progress) || !r.get(life.first_life_years) || !r.get(life.first_life_cell) ||
+        !std::isfinite(life.progress) || life.progress < 0.0 || life.progress > 1.0 ||
+        !std::isfinite(life.first_life_years) || life.first_life_cell < -1 ||
+        life.first_life_cell >= static_cast<int32_t>(cells) || (life.present() && life.first_life_cell < 0)) {
+        error = "corrupt life state";
+        return false;
     }
     FateState fate;
-    if (version >= 4 && !fate.load(r)) {
+    if (!fate.load(r)) {
         error = "corrupt fate state";
         return false;
     }
@@ -726,7 +784,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     }
     std::vector<RecordedCommand> log(static_cast<size_t>(log_count));
     for (auto &rc : log) {
-        if (!read_command(r, rc, version)) {
+        if (!read_command(r, rc)) {
             error = "corrupt command log";
             return false;
         }
@@ -762,10 +820,10 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     presets_ = presets;
     band_center_ = band_center;
     developer_mode_ = developer_mode != 0;
-    if (version < 2) record_history();  // version 1 kept no history: start it here
     fate_ = fate;
-    if (version < 4) fate_.wander_origin_years = time_years_;
-    if (fate_.ice_reference_m < 0.0) fate_.ice_reference_m = ice_locked_m();  // older saves: measure it now
+    if (fate_.ice_reference_m < 0.0) fate_.ice_reference_m = ice_locked_m();
+    aerosols_.clear();  // pictures of the air regrow from the fate within a second
+    aerosol_dt_ = 0.0;
     update_life(0.0);
     read_fate();
     return true;
@@ -831,11 +889,17 @@ void Simulation::act(int32_t kind, const Vec3 &where) {
         fate_.water_added_m += acts::kCometWaterM;
         fate_.impact_heat_wm2 += acts::kCometHeatWm2;
         ++fate_.comets;
+        if (fate_.strikes.size() >= FateState::kMaxStrikes) fate_.strikes.erase(fate_.strikes.begin());
+        fate_.strikes.push_back({at, time_years_});
         s.kind = BrushKind::Lower;
         s.radius_km = acts::kCraterRadiusKm;
         s.strength = acts::kCraterDepthM;
     } else if (kind == static_cast<int32_t>(ActKind::VolcanicAge)) {
-        fate_.volcanic_years_left += acts::kVolcanicAgeYears;
+        VolcanicAge age;
+        age.center = at;
+        age.start_years = time_years_;
+        age.years_left = acts::kVolcanicAgeYears;
+        fate_.ages.push_back(age);
         ++fate_.volcanic_ages;
         s.kind = BrushKind::Raise;
         s.radius_km = acts::kProvinceRadiusKm;
@@ -883,11 +947,21 @@ void Simulation::update_fate(double dt, bool now) {
     if (dt > 0.0) {
         fate_.impact_heat_wm2 *= std::exp(-dt / acts::kCometHeatYears);
         if (fate_.impact_heat_wm2 < 1e-3) fate_.impact_heat_wm2 = 0.0;
-        if (fate_.volcanic_years_left > 0.0) {
-            const double active = std::min(dt, fate_.volcanic_years_left);
+        // Each erupting age outgasses water for its own span, then ends;
+        // ended ages stay in the list while they still show in the air.
+        for (VolcanicAge &a : fate_.ages) {
+            if (!a.erupting()) continue;
+            const double active = std::min(dt, a.years_left);
             fate_.water_added_m += acts::kVolcanicWaterMPerMyr * active * 1e-6;
-            fate_.volcanic_years_left = std::max(0.0, fate_.volcanic_years_left - dt);
+            a.years_left = std::max(0.0, a.years_left - dt);
+            if (!a.erupting()) a.end_years = a.start_years + acts::kVolcanicAgeYears;
         }
+        fate_.ages.erase(std::remove_if(fate_.ages.begin(), fate_.ages.end(),
+                                        [&](const VolcanicAge &a) { return !a.erupting() && age_shown(a) <= 0.0; }),
+                         fate_.ages.end());
+        fate_.strikes.erase(std::remove_if(fate_.strikes.begin(), fate_.strikes.end(),
+                                           [&](const Strike &k) { return strike_shown(k) <= 0.0; }),
+                            fate_.strikes.end());
         fate_.water_lost_m += fate::water_escape_m_per_myr(t) * dt_myr;
     }
     // The sea follows the water: what comets and volcanoes added, less what

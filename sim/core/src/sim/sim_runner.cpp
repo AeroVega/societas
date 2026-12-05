@@ -16,8 +16,19 @@ using Clock = std::chrono::steady_clock;
 double ms_since(Clock::time_point t0) { return std::chrono::duration<double, std::milli>(Clock::now() - t0).count(); }
 }  // namespace
 
-std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version, int threads) {
+std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version, int threads,
+                                         std::shared_ptr<Snapshot> reuse) {
     auto s = std::make_shared<Snapshot>();
+    if (reuse) {
+        // Same sizes keep their storage: resizing to them clears nothing.
+        s->elevation.swap(reuse->elevation);
+        s->climate = std::move(reuse->climate);
+        s->texture_a.swap(reuse->texture_a);
+        s->texture_b.swap(reuse->texture_b);
+        s->texture_c.swap(reuse->texture_c);
+        s->texture_d.swap(reuse->texture_d);
+        s->texture_e.swap(reuse->texture_e);
+    }
     const auto t0 = Clock::now();
     s->version = version;
     s->has_planet = true;
@@ -69,6 +80,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->fate_reading = sim.fate_reading();
     s->tilt_wander_deg = sim.tilt_wander_deg();
     s->escape_velocity_kms = sim.physics().escape_velocity_kms;
+    for (const VolcanicAge &a : sim.fate().ages)
+        s->ages.push_back({a.center, a.start_years, a.years_left, sim.age_shown(a), a.erupting()});
+    for (const Strike &k : sim.fate().strikes) s->strikes.push_back({k.center, k.years, sim.strike_shown(k)});
+    s->events_slowed = sim.events_slowed();
     s->life_odds = sim.life_odds();
     s->life = sim.life();
     const int life_cell = s->life.first_life_cell;
@@ -82,16 +97,39 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const int w = Snapshot::kTextureWidth;
     s->texture_height = (n + w - 1) / w;
     const size_t texels = static_cast<size_t>(w) * s->texture_height;
-    s->texture_a.assign(texels * 4, 0);
-    s->texture_b.assign(texels * 4, 0);
-    s->texture_c.assign(texels * 4, 0);
-    s->texture_d.assign(texels * 4, 0);
+    // Every texel of a cell is written below; the padding past the last
+    // cell is never read.
+    s->texture_a.resize(texels * 4);
+    s->texture_b.resize(texels * 4);
+    s->texture_c.resize(texels * 4);
+    s->texture_d.resize(texels * 4);
+    s->texture_e.resize(texels * 4);
     const std::vector<float> &slope_e = climate.fine_slope_east();
     const std::vector<float> &slope_n = climate.fine_slope_north();
     const FineClimate &f = s->climate;
     const std::vector<float> cradles = cradle_scores(climate, sim.shores());
     const std::vector<uint8_t> &shore = sim.shores().fine;
     const GridMapping &mapping = climate.mapping();
+    const std::vector<float> &ash = sim.aerosols().ash();
+    const std::vector<float> &haze = sim.aerosols().haze();
+    const bool air = !sim.aerosols().clear_sky() && ash.size() == static_cast<size_t>(climate.coarse().cell_count());
+    // Steam too faint to show in 8 bits doesn't make the texture change.
+    const bool steaming = std::any_of(f.steam.begin(), f.steam.end(), [](float v) { return v >= 0.5f / 255.0f; });
+    s->texture_e_key = air || steaming ? 0 : sim.terrain_serial();
+    {
+        // The sky reading: the share of the surface under ice and snow.
+        const HexGrid &cg = climate.coarse();
+        const auto &lf = climate.land_share();
+        const auto &sea_ice = climate.sea_ice();
+        const auto &snow = climate.snow();
+        double iced = 0.0, area = 0.0;
+        for (int c = 0; c < cg.cell_count(); ++c) {
+            iced += cg.area(c) * (lf[c] * snow[c] + (1.0f - lf[c]) * sea_ice[c]);
+            area += cg.area(c);
+        }
+        s->sky = read_sky(s->total_bar, sim.physics().gravity_ms2, s->annual_mean_temperature_c,
+                          sim.aerosols().mean_ash(), sim.aerosols().mean_haze(), area > 0.0 ? iced / area : 0.0);
+    }
     // Pack in parallel chunks; each thread writes only its own cells.
     auto pack = [&](int begin, int end) {
     for (int c = begin; c < end; ++c) {
@@ -115,6 +153,22 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         d[1] = float_to_half(f.current_east[c]);
         d[2] = float_to_half(f.current_north[c]);
         d[3] = float_to_half(f.ice_season[c]);
+        uint8_t *e = &s->texture_e[4 * static_cast<size_t>(c)];
+        double a_c = 0.0, h_c = 0.0;
+        if (air) {
+            for (int k = 0; k < 3; ++k) {
+                const int cc = mapping.interp_cell(c, k);
+                const double w = mapping.interp_weight(c, k);
+                a_c += w * ash[cc];
+                h_c += w * haze[cc];
+            }
+        }
+        auto byte = [](double v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0, 1.0) * 255.0)); };
+        e[0] = byte(a_c / Snapshot::kEAshMax);
+        e[1] = byte(h_c / Snapshot::kEHazeMax);
+        e[2] = byte(f.steam[c]);
+        // The heat is signed: 127 is none, 0 and 254 the cold and warm ends.
+        e[3] = static_cast<uint8_t>(std::lround(127.0 + 127.0 * std::clamp(f.current_heat[c] / Snapshot::kEHeatMax, -1.0, 1.0)));
     }
     };
     const int workers = std::max(1, threads);
@@ -308,12 +362,30 @@ bool SimRunner::drain_commands() {
     return true;
 }
 
+std::shared_ptr<Snapshot> SimRunner::take_spare() {
+    for (auto it = pool_.begin(); it != pool_.end(); ++it) {
+        // Only the pool holds it: neither latest_ nor any view does, and no
+        // one can reach it again.
+        if (it->use_count() == 1) {
+            // Pairs with the last other holder's release, so its reads of the
+            // buffers happen before we write them.
+            std::atomic_thread_fence(std::memory_order_acquire);
+            std::shared_ptr<Snapshot> spare = std::move(*it);
+            pool_.erase(it);
+            return spare;
+        }
+    }
+    return nullptr;
+}
+
 void SimRunner::publish(double tick_ms) {
     std::shared_ptr<Snapshot> snap;
     {
         std::lock_guard<std::mutex> lock(sim_mutex_);
         if (has_planet_) {
-            snap = build_snapshot(*sim_, ++version_, worker_threads_.load());
+            snap = build_snapshot(*sim_, ++version_, worker_threads_.load(), take_spare());
+            pool_.push_back(snap);
+            if (pool_.size() > 4) pool_.erase(pool_.begin());
             const int watched = watched_cell_.load();
             if (watched >= 0 && watched < sim_->grid().cell_count())
                 snap->watched = sim_->climate().explain(watched, sim_->elevation(), sim_->params().ocean_level_m);

@@ -106,6 +106,46 @@ TEST_CASE("cloud cover stays in 0 to 1 and follows the rain") {
     CHECK(wet / tenth > dry / tenth + 0.25);
 }
 
+// Clouds where real clouds sit (sprint 4): the equatorial rain belt, the
+// mid-latitude storm tracks and the low decks over cold eastern seas are
+// cloudy; the subtropical deserts are clear (MODIS: 67% cloudy overall).
+TEST_CASE("clouds fill the storm tracks and cold eastern seas as well as the rain belt; deserts stay clear") {
+    ClimateWorld w = basin_world();
+    const FineClimate f = w.downscaled();
+    auto band = [&](double lo, double hi, bool sea) {
+        return w.mean(f.cloud, [&](int c) {
+            const double a = std::fabs(w.lat_deg(c));
+            return a >= lo && a <= hi && is_land(w, c) != sea;
+        });
+    };
+    const double equator = band(0.0, 10.0, true), subtropics = band(18.0, 30.0, true), storms = band(40.0, 60.0, true);
+    MESSAGE("ocean cloud: equator " << equator << ", subtropics " << subtropics << ", storm tracks " << storms);
+    CHECK(storms > 0.85 * equator);  // not only an equatorial band
+    CHECK(storms > subtropics + 0.1);
+    CHECK(equator > subtropics);
+    const double desert = w.mean(f.cloud, [&](int c) {
+        const double a = std::fabs(w.lat_deg(c));
+        return is_land(w, c) && a >= 15.0 && a <= 35.0 && f.annual_precipitation_mm[c] < 400.0f;
+    });
+    MESSAGE("subtropical dry land " << desert);
+    CHECK(desert < 0.3);
+    CHECK(desert < 0.6 * storms);
+    // West of the continent the sea is the cold eastern edge of the basin.
+    auto sea_strip = [&](double lon_lo, double lon_hi) {
+        return w.mean(f.cloud, [&](int c) {
+            const double a = std::fabs(w.lat_deg(c)), lon = w.lon_deg(c);
+            return !is_land(w, c) && a >= 15.0 && a <= 32.0 && lon >= lon_lo && lon <= lon_hi;
+        });
+    };
+    const double cold_east_edge = sea_strip(-48.0, -32.0), warm_west_edge = sea_strip(32.0, 48.0);
+    MESSAGE("subtropical sea off the west coast " << cold_east_edge << ", off the east coast " << warm_west_edge);
+    CHECK(cold_east_edge > warm_west_edge + 0.08);
+    const double all = w.mean(f.cloud, [](int) { return true; });
+    MESSAGE("global cloud cover " << all);
+    CHECK(all > 0.45);
+    CHECK(all < 0.8);
+}
+
 TEST_CASE("the seasonal ice range is zero in the seasonal mode and sweeps the cover in the annual mode") {
     ClimateWorld w = basin_world();
     w.run(0.0, 0.5);

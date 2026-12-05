@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <initializer_list>
@@ -129,6 +130,55 @@ TEST_CASE("lower undoes raise and smooth flattens a spike") {
     apply_brush(*g, 6371.0, e, s);
     CHECK(e[spike] < 1500.0f);
     CHECK(e[spike] > 100.0f);
+}
+
+TEST_CASE("roughen adds relief on the brush's scale, the same each time, and smooth takes it away") {
+    const auto g = HexGrid::get(6);
+    std::vector<float> e(g->cell_count(), 100.0f);
+    BrushStroke s;
+    s.kind = BrushKind::Roughen;
+    s.center = normalize(Vec3{0.3, 0.8, 0.5});
+    s.radius_km = 1200.0;
+    s.strength = 600.0;
+    const BrushResult r = apply_brush(*g, 6371.0, e, s);
+    REQUIRE(r.changed() > 50);
+    auto spread = [&](const std::vector<float> &h) {
+        double sum = 0.0, sq = 0.0;
+        for (int c : r.cells) {
+            sum += h[c];
+            sq += h[c] * h[c];
+        }
+        const double mean = sum / r.cells.size();
+        return std::sqrt(std::max(0.0, sq / r.cells.size() - mean * mean));
+    };
+    const double rough = spread(e);
+    CHECK(rough > 60.0);
+    // Some land rose and some sank: relief, not a lift.
+    int up = 0, down = 0;
+    for (int c : r.cells) (e[c] > 100.0f ? up : down) += 1;
+    CHECK(up > r.changed() / 5);
+    CHECK(down > r.changed() / 5);
+    // Deterministic: the same stroke on the same ground gives the same ground.
+    std::vector<float> again(g->cell_count(), 100.0f);
+    apply_brush(*g, 6371.0, again, s);
+    CHECK(again == e);
+    // Outside the brush nothing moved.
+    CHECK(e[g->cell_at(-s.center)] == 100.0f);
+    // Smoothing takes much of it back.
+    s.kind = BrushKind::Smooth;
+    s.strength = 1.0;
+    apply_brush(*g, 6371.0, e, s);
+    CHECK(spread(e) < 0.75 * rough);
+    // Gravity's limits hold.
+    std::vector<float> high(g->cell_count(), 8900.0f);
+    s.kind = BrushKind::Roughen;
+    s.strength = 3000.0;
+    ReliefLimits limits;
+    limits.max_height_m = 9000.0;
+    limits.max_depth_m = 11000.0;
+    const BrushResult capped = apply_brush(*g, 6371.0, high, s, limits);
+    CHECK(capped.limited);
+    for (float v : high) CHECK(v <= 9000.0f);
 }
 
 TEST_CASE("templates decode and look plausible") {

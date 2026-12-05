@@ -1,13 +1,18 @@
 # Repeatable frame-rate benchmark (technical design 6). Flies the camera
 # around the default planet at several time speeds, up to 1 million years per
 # second, switching overlays, and in two segments sculpts in drags (one of
-# them undoing every second drag). Reports average and 1%-low frame rates
-# plus the simulation's per-layer tick times. Run through tools/benchmark.ps1.
+# them undoing every second drag). Three segments run events (sprint 4): a
+# volcanic age at 100,000 years per second, a new one every 3 s at 1 million
+# years per second (one erupting while the last fades), and comets. Reports
+# average and 1%-low frame rates plus the simulation's per-layer tick times.
+# Run through tools/benchmark.ps1.
 extends RefCounted
 
 const SEGMENT_SECONDS := 15.0
 const WARMUP_SECONDS := 1.0
-# [label, speed index, sculpting: "" none, "sculpt" drags, "undo" drags with an undo after every second one]
+# [label, speed index, action: "" none, "sculpt" drags, "undo" drags with an
+# undo after every second one, "age" one volcanic age, "ages" a new age every
+# 3 s, "comets" a comet every 2.5 s]
 const SEGMENTS := [
 	["1 day/s", 1, ""],
 	["1 month/s", 3, ""],
@@ -17,6 +22,9 @@ const SEGMENTS := [
 	["1 million years/s", 10, ""],
 	["1 month/s, sculpting", 3, "sculpt"],
 	["1 month/s, sculpting with undo", 3, "undo"],
+	["100,000 years/s, a volcanic age", 9, "age"],
+	["1 million years/s, volcanic ages", 10, "ages"],
+	["1 month/s, comets", 3, "comets"],
 ]
 
 var main: Node
@@ -31,6 +39,11 @@ func run(main_node: Node, out_path: String) -> void:
 	var results := []
 	var t_start := Time.get_ticks_usec()
 	for seg in SEGMENTS:
+		# Each segment starts from the same planet, so events don't pile up.
+		if String(seg[2]) in ["age", "ages", "comets"]:
+			main.new_planet(Game.default_config())
+			while not main.state.get("has_planet", false) or main.state.get("busy", true) or main._fate_seen < 0:
+				await tree.process_frame
 		results.append(await _segment(tree, seg[0], seg[1], seg[2]))
 	var all_frames := PackedFloat64Array()
 	for r in results:
@@ -77,6 +90,8 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	var drag_started := -1.0
 	var drags := 0
 	var undos := 0
+	var last_event := -100.0
+	var events := 0
 	while true:
 		await tree.process_frame
 		var now := Time.get_ticks_usec()
@@ -92,7 +107,7 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 			overlay = (overlay + 1) % 6
 			main.set_overlay(overlay)
 			last_overlay_switch = t
-		if sculpt != "" and t - last_stroke > 0.05:
+		if sculpt in ["sculpt", "undo"] and t - last_stroke > 0.05:
 			# Half-second drags at 20 strokes a second, as a player sculpts.
 			if drag_started < 0.0:
 				main.sim.begin_stroke()
@@ -107,6 +122,16 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 				if sculpt == "undo" and drags % 2 == 0:
 					main.sim.undo()
 					undos += 1
+		# Events face the camera's path, so their columns and air are on screen.
+		var every: float = {"age": 1e9, "ages": 3.0, "comets": 2.5}.get(sculpt, -1.0)
+		if every > 0.0 and t - last_event >= every:
+			last_event = t
+			var at := Vector3(sin(t * TAU / 10.0 + 0.6), 0.25, cos(t * TAU / 10.0 + 0.6)).normalized()
+			if sculpt == "comets":
+				main.event_view.launch_comet(at, func(): main.sim.act(1, at))
+			else:
+				main.sim.act(2, at)
+			events += 1
 		var st: Dictionary = main.state
 		if st.get("version", -1) != last_version and st.has("timings"):
 			last_version = st["version"]
@@ -125,6 +150,9 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	r["snapshots_received"] = tick.size()
 	r["drags"] = drags
 	r["undos"] = undos
+	r["events"] = events
+	r["fate_stage_at_end"] = int(main.state.get("fate", {}).get("stage", 0))
+	r["paused_at_end"] = main.state.get("paused", false)
 	r["frames_ms"] = frames
 	return r
 

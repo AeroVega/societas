@@ -27,7 +27,7 @@ void fragment() {
 	vec3 nv = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 	if (dot(nv, VERTEX) > 0.0) nv = -nv;
 	vec3 nw = normalize((INV_VIEW_MATRIX * vec4(nv, 0.0)).xyz);
-	col = lit(col, nw, normalize(sphere_dir));
+	col = lit(col, nw, normalize(sphere_dir), fetch_e(cell_id).xy);
 	if (cell_id == selected_cell) col = mix(col, vec3(1.0, 0.95, 0.55), 0.55);
 	ALBEDO = col;
 }

@@ -160,7 +160,18 @@ struct FineClimate {
     // the view can sweep the seasons: cover = ice +- range. Zero in the
     // seasonal mode, where `ice` already moves with the seasons.
     std::vector<float> ice_season;
+    // Steam over warm seas, 0 to 1 (sprint 4): evaporation grows about 7%
+    // per kelvin (Clausius-Clapeyron), and the view draws it as a mist where
+    // the sea is warmer than today's warmest seas, above 32 C (a logged distortion: real
+    // warm seas steam visibly only under much colder air). Zero on land and ice.
+    std::vector<float> steam;
+    // Heat the surface current brings (W/m2): the gyre boundary currents the
+    // climate warms and cools coasts with; positive where they run warm.
+    std::vector<float> current_heat;
 };
+
+// Steam (0 to 1) over open sea at this surface temperature.
+double steam_from_sea(double sea_c);
 
 class Climate {
 public:
@@ -220,6 +231,10 @@ public:
     const std::vector<float> &albedo_ocean() const { return albedo_o_; }
     const std::vector<float> &albedo_land() const { return albedo_l_; }
     const std::vector<float> &insolation() const { return insol_; }
+    // Cloud cover per coarse cell, 0 to 1, for the view (sprint 4: clouds
+    // where real clouds sit). A picture of the climate, not part of it:
+    // clouds don't change the energy balance yet (milestone 2).
+    std::vector<float> cloud_cover() const;
     // Slope of the visible surface (land, or the flat sea) on the fine grid,
     // m per km toward the east and the north.
     const std::vector<float> &fine_slope_east() const { return fine_grad_e_; }

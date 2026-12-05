@@ -46,6 +46,7 @@ var _clock: Label
 var _speed_label: Label
 var _pause_button: Button
 var _overlay_buttons: Array[Button] = []
+var _view_buttons := {}   # setting key -> CheckBox: show or hide the sun, the moon, the clouds
 var _brush_buttons: Array[Button] = []
 var _brush_size: HSlider
 var _brush_size_label: Label
@@ -302,7 +303,7 @@ func _build_left_panel() -> void:
 	# Sculpt
 	_heading(box, "Sculpt")
 	var brush_row := HBoxContainer.new()
-	for item in [["Raise (R)", 0], ["Lower (L)", 1], ["Smooth (M)", 2], ["Drag (D)", 3]]:
+	for item in [["Sculpt (R)", 0], ["Smooth (M)", 1], ["Roughen (T)", 2], ["Drag (D)", 3]]:
 		var kind: int = item[1]
 		var b := _button(brush_row, item[0], func(): main.set_brush(kind if main.brush_kind != kind else -1), true)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -318,7 +319,7 @@ func _build_left_panel() -> void:
 	_undo_button = _button(undo_row, "Undo (Ctrl+Z)", func(): main.undo())
 	_redo_button = _button(undo_row, "Redo (Ctrl+Y)", func(): main.redo())
 	box.add_child(undo_row)
-	_note(box, "Drag on the globe to sculpt; right-drag spins the globe while a brush is active. Gravity caps how high and deep the land can go.")
+	_note(box, "Left-drag applies the brush, right-drag its opposite: Sculpt raises and lowers, Smooth and Roughen trade places. Drag moves the land; right-drag then spins the globe. Middle-drag moves the camera, Shift-scroll sizes the brush, Ctrl-scroll sets its strength. Gravity caps how high and deep the land can go.")
 	_relief_note = _note(box, "")
 
 	var menu_row := HBoxContainer.new()
@@ -633,7 +634,8 @@ func _build_time_bar() -> void:
 	_clock.custom_minimum_size = Vector2(380, 0)
 	_clock.mouse_filter = Control.MOUSE_FILTER_PASS
 	_clock.tooltip_text = "When the real day or year passes too fast to follow, the globe shows them slowed:
-the day-night line turns once every 20 seconds and the seasons cycle once a minute."
+the day-night line turns once every 20 seconds and the seasons cycle once a minute.
+An eruption's ash and haze fade over at least 8 seconds once it ends, so it stays readable."
 	row.add_child(_clock)
 
 
@@ -648,6 +650,23 @@ func _build_overlay_bar() -> void:
 	for i in Globe.OVERLAYS.size():
 		var b := _button(row, "%d  %s" % [i + 1, Globe.OVERLAYS[i]], func(): main.set_overlay(i), true)
 		_overlay_buttons.append(b)
+	# What the view shows besides the planet.
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(14, 0)
+	row.add_child(gap)
+	for item in [["show_sun", "Sun", "Shift+S: show or hide the sun (its light stays)"],
+			["show_moon", "Moon", "Shift+M: show or hide the moon (its tides stay)"],
+			["show_clouds", "Clouds", "Shift+C: show or hide the clouds (ash, haze and steam stay)"]]:
+		var key: String = item[0]
+		# Check boxes, not tabs: they show or hide, they don't pick a layer.
+		var b := CheckBox.new()
+		b.text = item[1]
+		b.focus_mode = Control.FOCUS_NONE
+		b.tooltip_text = item[2]
+		b.set_pressed_no_signal(Game.settings[key])
+		b.toggled.connect(func(_on): main.toggle_view(key))
+		row.add_child(b)
+		_view_buttons[key] = b
 	col.add_child(row)
 	_legend = VBoxContainer.new()
 	col.add_child(_legend)
@@ -679,15 +698,18 @@ func _build_help() -> void:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
 	for pair in [
-		["Left-drag", "Spin the globe (sculpt when a brush is on)"],
-		["Right-drag", "Spin the globe"],
+		["Left-drag", "Spin the globe; with a brush on, apply it (Sculpt raises)"],
+		["Right-drag", "Spin the globe; with a brush on, its opposite (Sculpt lowers, Smooth roughens)"],
+		["Middle-drag", "Spin the globe, brush or not"],
 		["Mouse wheel", "Zoom"],
+		["Shift / Ctrl + wheel", "With a brush on: brush size / brush strength"],
 		["Click", "Inspect a cell: values and why"],
-		["1 – 7", "True colour, temperature, rainfall, biomes, winds, ice, cradles of life"],
+		["1 – 8", "True colour, temperature, rainfall, biomes, winds, ice, cradles of life, ocean currents"],
+		["Shift+S / M / C", "Show or hide the sun, the moon or the clouds"],
 		["F3", "Developer mode: raw cells, full ranges, debug readouts"],
 		["Space", "Pause or resume time"],
 		["+ / −  (or . / ,)", "Faster or slower time"],
-		["R / L / M / D", "Raise, lower, smooth or drag brush (drag moves continents; again to turn off)"],
+		["R / M / T / D", "Sculpt, smooth, roughen or drag brush (drag moves continents; again to turn off)"],
 		["[ / ]", "Smaller or larger brush"],
 		["Esc", "Brush or act off, clear the inspector"],
 		["C / V / O", "Pick an act: an icy comet, a volcanic age or the moon-forming impact, then click the globe"],
@@ -801,19 +823,19 @@ func _format_hours(h: float) -> String:
 
 
 func _strength_text(v: float) -> String:
-	if main.brush_kind == 3:
+	if main.brush_kind == main.DRAG:
 		return "moves with the pointer"
-	if main.brush_kind == 2:
+	if main.brush_kind == main.SMOOTH:
 		return "%.0f%%" % (v * 100.0)
-	return "%.0f m per stroke" % (v * 1000.0 * main.era_scale())
+	if main.brush_kind == main.ROUGHEN:
+		return "%.0f m of relief per stroke" % (v * main.ROUGHEN_M * main.era_scale())
+	if main.brush_kind < 0:
+		return "pick a brush"
+	return "%.0f m per stroke" % (v * main.SCULPT_M * main.era_scale())
 
 
 func _set_strength(v: float) -> void:
-	if main.brush_kind == 2:
-		main.brush_strength[2] = v
-	else:
-		main.brush_strength[0] = v * 1000.0
-		main.brush_strength[1] = v * 1000.0
+	main.set_brush_strength(v)
 
 
 # Tools sized for the era: at geological speeds the brush reaches twice as
@@ -1099,7 +1121,8 @@ func _clock_text(state: Dictionary) -> String:
 	var t: float = state["time_years"]
 	if state.get("annual_climate", false):
 		# Geological speeds: the age of the planet, and whole-year climate.
-		return "%s   annual mean   ·   day and seasons shown slowed" % Game.format_age(t)
+		var slowed := "day, seasons and eruptions shown slowed" if state.get("events", {}).get("slowed", false) 			else "day and seasons shown slowed"
+		return "%s   annual mean   ·   %s" % [Game.format_age(t), slowed]
 	var year := int(floor(t / year_years)) + 1
 	var day := int(fmod(t, year_years) / year_years * o["year_days"]) + 1
 	var ls: float = o["solar_longitude_deg"]
@@ -1171,6 +1194,8 @@ func on_overlay_changed(index: int) -> void:
 			_legend_note("Sea ice and snow cover, from none (dark) to full (white).")
 		6:
 			_cradle_legend()
+		7:
+			_currents_legend()
 
 
 func _legend_note(text: String) -> void:
@@ -1229,6 +1254,38 @@ func _cradle_legend() -> void:
 	_legend_note("Cradles: low coasts where tide pools could gather life's chemistry, by how much coast a region has\nand how warm, wet and open its sea is. Deep-sea vents work under every sea and are not drawn.")
 
 
+# Ocean currents: the heat a current brings, cold blue to warm red-orange,
+# and the streaks that show which way the water flows.
+func _currents_legend() -> void:
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	g.colors = PackedColorArray([Palette.CURRENTS["cold"], Palette.CURRENTS["calm"], Palette.CURRENTS["warm"]])
+	var tex := GradientTexture1D.new()
+	tex.gradient = g
+	var rect := TextureRect.new()
+	rect.texture = tex
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	rect.custom_minimum_size = Vector2(560, 12)
+	_legend.add_child(rect)
+	var labels := HBoxContainer.new()
+	for word in ["cold current", "drift", "warm current"]:
+		var l := Label.new()
+		l.text = word
+		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if word == "drift" else (
+			HORIZONTAL_ALIGNMENT_RIGHT if word == "warm current" else HORIZONTAL_ALIGNMENT_LEFT)
+		labels.add_child(l)
+	_legend.add_child(labels)
+	_legend_note("Surface currents. Colour: the heat a current brings to its coasts (warm runs poleward, cold runs
+toward the equator). Streaks drift the way the water flows, faster where it runs faster.")
+
+
+func on_view_changed() -> void:
+	for key in _view_buttons:
+		_view_buttons[key].set_pressed_no_signal(Game.settings[key])
+
+
 func _biome_legend() -> void:
 	var names: PackedStringArray = SimCore.biome_names()
 	var grid := GridContainer.new()
@@ -1255,8 +1312,9 @@ func on_brush_changed() -> void:
 		_brush_buttons[i].set_pressed_no_signal(main.brush_kind == i)
 	_brush_size.set_value_no_signal(main.brush_radius_km)
 	_value_labels["brush_size"].text = "%.0f km" % main.brush_radius_km
-	var v: float = main.brush_strength[2] if main.brush_kind == 2 else main.brush_strength[0] / 1000.0
+	var v: float = main.brush_strength[main.brush_kind] if main.brush_kind >= 0 else 0.0
 	_brush_strength.set_value_no_signal(v)
+	_brush_strength.editable = main.brush_kind >= 0 and main.brush_kind != main.DRAG
 	_value_labels["brush_strength"].text = _strength_text(v)
 
 

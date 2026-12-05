@@ -1,6 +1,6 @@
 # A scripted walk through the play scene (run by tools/smoke-test.ps1 with
-# --flow): geological time, undo, named save slots, loading a slot and a
-# sprint 1 (version 1) save, and the autosave rotation. Prints each check and
+# --flow): geological time, undo, named save slots, loading a slot, refusing
+# a sprint 1 (version 1) save, and the autosave rotation. Prints each check and
 # quits with exit code 0 when all pass.
 extends RefCounted
 
@@ -87,6 +87,11 @@ func run(main_node: Node) -> int:
 	await tree.process_frame
 	_check(main.sim.cell_info(cell)["elevation_m"] == before, "Ctrl+Z restores the drag")
 
+	# Connie's brush mode: left raises, right lowers, middle moves the camera,
+	# Shift-scroll sizes the brush, Ctrl-scroll sets its strength.
+	await _brush_mode()
+	await _view_toggles()
+
 	# Save to a named slot; it is written on the sim thread.
 	var saves: int = main.state.get("saves_done", 0)
 	var saved_time: float = main.state["time_years"]
@@ -123,14 +128,14 @@ func run(main_node: Node) -> int:
 	_check(absf(main.state["params"]["orbit_ratio"] - 1.02) < 1e-9, "with its settings")
 	_check(main.slot_name == "Flow test", "and remembers its name for the next save")
 
-	# Load the sprint 1 save.
+	# A sprint 1 save is refused with a message, and the planet in play stays
+	# (backwards compatibility is not a priority).
+	var level_before: int = main.state.get("grid_level", 0)
 	main.load_slot("sprint_1_save")
-	# The fixture is a level-4 planet with a 30 degree tilt, saved at tick 30 (it runs on from there).
-	await _wait_for(func(): return main.state.get("grid_level", 0) == 4 and not main.state.get("busy", true))
-	_check(main.state.get("grid_level", 0) == 4 and main.state.get("tick", 0) >= 30
-		and absf(main.state["params"]["axial_tilt_deg"] - 30.0) < 1e-9, "a version 1 save loads into the new format")
-	_check(main.state.get("message", "x") == "", "without an error")
-	_check(main.state.get("life", {}).get("progress", 1.0) < 1e-3, "an old save starts with no chemistry (it runs on)")
+	await _wait_for(func(): return not main.state.get("busy", true) and String(main.state.get("message", "")) != "")
+	_check(String(main.state.get("message", "")).contains("older version"), "an old save is refused with a message")
+	_check(main.state.get("grid_level", 0) == level_before and main.state.get("has_planet", false),
+		"and the planet in play stays")
 
 	# First life: a planet whose chemistry is at 99%, run to the moment.
 	var near := FileAccess.get_file_as_bytes(
@@ -225,7 +230,146 @@ func run(main_node: Node) -> int:
 	Game.settings.autosave_minutes = old_minutes
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.settings_path))
 
+	await _events_on_the_planet()
+
 	for slot in ["flow_test", "sprint_1_save", "near_life", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
 		DirAccess.remove_absolute(Game.slot_absolute_path(slot))
 	print("PASS" if _failures == 0 else "FAILED: %d" % _failures)
 	return 0 if _failures == 0 else 1
+
+
+func _click(button: MouseButton, pressed: bool, at: Vector2, shift := false, ctrl := false) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.pressed = pressed
+	e.position = at
+	e.shift_pressed = shift
+	e.ctrl_pressed = ctrl
+	main._unhandled_input(e)
+
+
+func _key(code: Key, shift := false) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.pressed = true
+	e.shift_pressed = shift
+	main._unhandled_input(e)
+
+
+func _ground_at(at: Vector2) -> float:
+	return main.sim.cell_info(main.sim.cell_at(main.rig.pick(at)))["elevation_m"]
+
+
+func _brush_mode() -> void:
+	var centre := main.get_viewport().get_visible_rect().size * 0.5
+	_check(main.rig.pick(centre) != Vector3.ZERO, "the middle of the view is on the globe")
+	var undo_base: int = main.state.get("undo_count", 0)
+	_key(KEY_R)
+	_check(main.brush_kind == main.SCULPT, "R picks the sculpt brush")
+	var ground := _ground_at(centre)
+	var undo0: int = main.state.get("undo_count", 0)
+	_click(MOUSE_BUTTON_LEFT, true, centre)
+	_click(MOUSE_BUTTON_LEFT, false, centre)
+	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
+	await tree.process_frame
+	var raised := _ground_at(centre)
+	_check(raised > ground + 50.0, "left click raises the land")
+	undo0 = main.state.get("undo_count", 0)
+	_click(MOUSE_BUTTON_RIGHT, true, centre)
+	_click(MOUSE_BUTTON_RIGHT, false, centre)
+	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
+	await tree.process_frame
+	_check(_ground_at(centre) < raised - 50.0, "right click lowers it")
+	var size: float = main.brush_radius_km
+	_click(MOUSE_BUTTON_WHEEL_UP, true, centre, true)
+	_check(main.brush_radius_km > size * 1.1, "Shift-scroll sizes the brush")
+	var strength: float = main.brush_strength[main.SCULPT]
+	_click(MOUSE_BUTTON_WHEEL_DOWN, true, centre, false, true)
+	_check(absf(main.brush_strength[main.SCULPT] - (strength - 0.05)) < 1e-6, "Ctrl-scroll sets its strength")
+	var distance: float = main.rig.target_distance
+	_click(MOUSE_BUTTON_WHEEL_UP, true, centre)
+	_check(main.rig.target_distance < distance, "plain scroll still zooms")
+	var yaw: float = main.rig.yaw
+	undo0 = main.state.get("undo_count", 0)
+	_click(MOUSE_BUTTON_MIDDLE, true, centre)
+	var move := InputEventMouseMotion.new()
+	move.position = centre + Vector2(80, 0)
+	move.relative = Vector2(80, 0)
+	main._unhandled_input(move)
+	_click(MOUSE_BUTTON_MIDDLE, false, centre + Vector2(80, 0))
+	_check(absf(main.rig.yaw - yaw) > 0.01 and not main._stroke_open, "middle-drag moves the camera, not the land")
+	_key(KEY_T)
+	_check(main.brush_kind == main.ROUGHEN, "T picks the roughen brush")
+	undo0 = main.state.get("undo_count", 0)
+	main.brush_radius_km = 900.0
+	_click(MOUSE_BUTTON_LEFT, true, centre)
+	_click(MOUSE_BUTTON_LEFT, false, centre)
+	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
+	_check(main.state.get("undo_count", 0) > undo0, "a roughen stroke is one undo step")
+	_key(KEY_T)
+	_check(main.brush_kind == -1, "T again turns the brush off")
+	# Undo the three strokes, so the rest of the walkthrough sees the planet as it was.
+	for i in 3:
+		main.undo()
+	await _wait_for(func(): return main.state.get("undo_count", 0) <= undo_base)
+	_check(main.state.get("undo_count", 0) == undo_base, "the strokes undo")
+
+
+func _view_toggles() -> void:
+	var sun: bool = Game.settings.show_sun
+	_key(KEY_S, true)
+	_check(Game.settings.show_sun != sun and main.globe._sun.visible == Game.settings.show_sun, "Shift+S hides or shows the sun")
+	_key(KEY_S, true)
+	var clouds: bool = Game.settings.show_clouds
+	_key(KEY_C, true)
+	_check(Game.settings.show_clouds != clouds and main.act_kind == 0, "Shift+C hides the clouds, and arms no comet")
+	_check(main.globe._clouds.visible and main.globe._cloud_material.get_shader_parameter("cloud_amount") == 0.0,
+		"hidden clouds keep the air shell for ash, haze and steam")
+	_key(KEY_C, true)
+	var moon: bool = Game.settings.show_moon
+	_key(KEY_M, true)
+	_check(Game.settings.show_moon != moon and main.moon_view.show_moon == Game.settings.show_moon and main.brush_kind == -1,
+		"Shift+M hides the moon, and picks no brush")
+	_key(KEY_M, true)
+	var speed: int = main.state.get("speed_index", 0)
+	main.set_speed(5)
+	await _wait_for(func(): return main.state.get("speed_index", 0) == 5, 5.0)
+	var plus := InputEventKey.new()
+	plus.keycode = KEY_EQUAL
+	plus.pressed = true
+	plus.shift_pressed = true  # + on many keyboards
+	main._unhandled_input(plus)
+	await _wait_for(func(): return main.state.get("speed_index", 0) != 5, 5.0)
+	_check(main.state.get("speed_index", 0) == 6, "Shift and = still speed time up")
+	main.set_speed(speed)
+	_key(KEY_8)
+	_check(main.globe.overlay == Globe.CURRENTS, "8 shows the ocean currents layer")
+	_check(main.ui.minimaps._cards.size() == Globe.OVERLAYS.size(), "with a mini map of its own")
+	main.set_overlay(0)
+
+
+# A volcanic age erupts where it was placed and shows: columns, lava and
+# haze; an icy comet lands when its streak does.
+func _events_on_the_planet() -> void:
+	main.new_planet(Game.default_config())
+	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._fate_seen >= 0)
+	var where := Vector3(0.4, 0.2, 0.9).normalized()
+	main.sim.act(2, where)
+	main.set_speed(9)
+	main.set_paused(false)
+	await _wait_for(func(): return main.state.get("events", {}).get("ages", []).size() == 1, 20.0)
+	await _wait_for(func(): return main.state.get("sky", {}).get("mean_haze", 0.0) > 0.05, 20.0)
+	var ages: Array = main.state.get("events", {}).get("ages", [])
+	_check(ages.size() == 1 and ages[0]["erupting"] and (ages[0]["direction"] as Vector3).distance_to(where) < 1e-3,
+		"a volcanic age erupts where it was placed")
+	_check(main.event_view._columns.multimesh.visible_instance_count > 0, "eruption columns rise from it")
+	_check(main.globe._smooth_material.get_shader_parameter("lava_count") == 1, "its lava glows")
+	_check(main.state["sky"]["mean_haze"] > 0.05 and main.state["sky"]["light"].y < 0.97, "haze dims the light")
+	main.set_paused(true)
+	var comets: int = main.state["fate"]["comets"]
+	main.event_view.launch_comet(Vector3(-0.3, 0.5, 0.8).normalized(), func(): main.sim.act(1, Vector3(-0.3, 0.5, 0.8).normalized()))
+	_check(main.event_view.comet_in_flight() and main.state["fate"]["comets"] == comets, "a comet streaks in before it strikes")
+	await _wait_for(func(): return main.state["fate"]["comets"] == comets + 1, 10.0)
+	_check(main.state["fate"]["comets"] == comets + 1, "and the act lands with it")
+	await _wait_for(func(): return main.state.get("events", {}).get("strikes", []).size() == 1, 5.0)
+	_check(main.state.get("events", {}).get("strikes", []).size() == 1, "the strike is kept where it struck")

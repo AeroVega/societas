@@ -1,19 +1,26 @@
-// Clouds: a shell a little above the surface, built on the smooth globe
-// mesh, so each vertex is one cell. How much sky is cloudy comes from the
-// simulation's cloud cover (rain, rising air, humidity); the shapes are noise
-// carried along the cell's wind, so they drift with the trade winds and the
-// westerlies and swirl where the winds turn.
+// The air shell: a layer a little above the surface, built on the smooth
+// globe mesh, so each vertex is one cell. It draws what the simulation says
+// the air holds, bottom to top:
+// - steam over warm seas (texture E), low white wisps;
+// - clouds from the simulation's cloud cover (texture D);
+// - ash from erupting provinces and comet strikes (texture E), grey-brown
+//   and torn into drifting shreds, above the weather as eruption columns are;
+// - sulfate haze (texture E), a milky veil, thickest toward the limb.
+// The shapes are noise carried along the cell's wind, so they drift with the
+// trade winds and the westerlies and swirl where the winds turn.
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_back, depth_draw_never, shadows_disabled;
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
 
-uniform float shell = 1.016;      // radius of the cloud shell (globe radii)
-uniform float opacity = 1.0;      // fades the clouds out of the data overlays
-uniform float drift = 1.0;        // 0 holds the clouds still (reduced motion)
+uniform float shell = 1.016;       // radius of the shell (globe radii)
+uniform float opacity = 1.0;       // fades the shell out of the data overlays
+uniform float drift = 1.0;         // 0 holds the shapes still (reduced motion)
+uniform float cloud_amount = 1.0;  // 0 hides the clouds (the ash, haze and steam stay)
 
 varying float v_cloud;
 varying vec2 v_wind;
+varying vec4 v_air;
 varying vec3 sphere_dir;
 
 void vertex() {
@@ -22,6 +29,7 @@ void vertex() {
 	VERTEX = sphere_dir * shell;
 	v_cloud = fetch_d(id).r;
 	v_wind = fetch_b(id).gb;
+	v_air = fetch_e(id);
 }
 
 float clouds_at(vec3 p) {
@@ -29,6 +37,11 @@ float clouds_at(vec3 p) {
 	float base = fbm(p * 7.0, 3);
 	float detail = fbm(p * 26.0 + vec3(3.1, 7.4, 1.9), 3);
 	return base * 0.65 + detail * 0.4;
+}
+
+// Over (premultiplied): a layer of colour `c` and coverage `a` on top of `acc`.
+vec4 over(vec4 acc, vec3 c, float a) {
+	return vec4(acc.rgb * (1.0 - a) + c * a, acc.a + a * (1.0 - acc.a));
 }
 
 void fragment() {
@@ -40,23 +53,68 @@ void fragment() {
 	vec3 travel = wind * 0.0004 * drift;
 	vec2 ph = flow_phases(18.0);
 	float w = abs(1.0 - 2.0 * ph.x);
-	float a = clouds_at(up - travel * ph.x * 18.0);
-	float b = clouds_at(up - travel * ph.y * 18.0 + vec3(0.37, 0.11, 0.53));
-	float n = mix(a, b, w);
-	// Cover sets how much of the noise becomes cloud.
-	float cover = clamp(v_cloud + steam * 0.5, 0.0, 1.0);
-	// (n runs about 0.25 to 0.85: cover 0.2 gives scattered cloud, 1 an overcast
-	// with breaks.)
-	float edge = 0.76 - cover * 0.4;
-	float density = smoothstep(edge - 0.04, edge + 0.14, n);
-	// Lit by the sun; the night side keeps a faint grey.
+	vec3 pa = up - travel * ph.x * 18.0;
+	vec3 pb = up - travel * ph.y * 18.0 + vec3(0.37, 0.11, 0.53);
+
+	// Lit by the sun, through the local air; the night side keeps a faint grey.
 	float sun_h = dot(up, sun_dir);
 	float day = mix(1.0, smoothstep(-0.18, 0.12, sun_h), day_night);
-	vec3 col = mix(vec3(0.012, 0.016, 0.03), vec3(0.97, 0.98, 1.0), day);
-	// Thicker cloud is a little greyer underneath.
-	col *= mix(1.0, 0.82, smoothstep(0.6, 1.0, density) * cover);
-	// Pale toward the limb, so the shell reads as a layer of air.
+	vec3 light = sunlight(mix(1.0, max(sun_h, 0.0), day_night), v_air.x * 0.5, v_air.y * 0.5);
+	vec3 lit_c = mix(vec3(0.012, 0.016, 0.03), light, day);
 	float limb = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	ALBEDO = col;
-	ALPHA = density * 0.88 * opacity * mix(0.55, 1.0, limb);
+
+	vec4 acc = vec4(0.0);
+	// Steam: low, quick wisps over warm seas.
+	float steam = v_air.z;
+	if (steam > 0.002) {
+		float ns = mix(fbm(pa * 48.0 + vec3(1.3), 3), fbm(pb * 48.0 + vec3(4.1), 3), w);
+		float a = smoothstep(0.62 - 0.3 * steam, 0.9, ns) * steam * 0.85;
+		acc = over(acc, vec3(0.93, 0.95, 0.97) * lit_c, a);
+	}
+	// Clouds: cover sets how much of the noise becomes cloud.
+	if (cloud_amount > 0.0) {
+		float n = mix(clouds_at(pa), clouds_at(pb), w);
+		// (n runs about 0.25 to 0.85: cover 0.2 gives scattered cloud, 1 an
+		// overcast with breaks.)
+		float cover = clamp(v_cloud, 0.0, 1.0);
+		float edge = 0.76 - cover * 0.4;
+		float density = smoothstep(edge - 0.1, edge + 0.2, n + 0.06 * (value_noise(pa * 90.0) - 0.5));
+		// Thicker cloud is a little greyer underneath.
+		vec3 c = vec3(0.97, 0.98, 1.0) * mix(1.0, 0.82, smoothstep(0.6, 1.0, density) * cover) * lit_c;
+		acc = over(acc, c, density * 0.88 * cloud_amount * mix(0.55, 1.0, limb));
+	}
+	// Ash: shreds drifting downwind, dense over the vent. Eruption columns
+	// punch through the weather, so the ash lies over the clouds.
+	float ash = v_air.x;
+	if (ash > 0.002) {
+		float na = mix(fbm(pa * 15.0 + vec3(7.7), 4), fbm(pb * 15.0 + vec3(2.2), 4), w);
+		float fine = mix(value_noise(pa * 70.0), value_noise(pb * 70.0 + vec3(3.3)), w);
+		// Like the clouds: more ash turns more of the noise into plume, with
+		// ragged edges; thick ash near the vent is nearly opaque.
+		float thick = 1.0 - exp(-ash * 1.4);
+		float edge = 0.78 - 0.5 * thick;
+		float a = smoothstep(edge - 0.05, edge + 0.12, na + 0.08 * fine) * (0.55 + 0.42 * thick);
+		vec3 c = mix(vec3(0.08, 0.065, 0.055), vec3(0.24, 0.20, 0.16), smoothstep(0.35, 0.8, na + 0.2 * fine)) * lit_c;
+		// Over an erupting province the lava lights the ash from below,
+		// plainest by night.
+		if (lava_count > 0) {
+			vec4 lava = lava_at(up);
+			c += vec3(1.0, 0.38, 0.1) * lava.w * (0.25 + 0.55 * (1.0 - day)) * (0.6 + 0.4 * fine);
+		}
+		acc = over(acc, c, a);
+	}
+	// Haze: a milky veil, faintly streaked along the wind, thicker toward
+	// the limb where the eye looks through more of it.
+	float haze = v_air.y;
+	if (haze > 0.002) {
+		float nh = mix(value_noise(pa * 9.0), value_noise(pb * 9.0), w);
+		float edge_on = (1.0 - limb) * (1.0 - limb);
+		float path = 0.35 + 3.5 * edge_on;
+		float a = (1.0 - exp(-haze * path * 0.6)) * (0.85 + 0.15 * nh) * 0.5;
+		// A dull sulfur haze: it dims more than it whitens.
+		acc = over(acc, vec3(0.46, 0.43, 0.35) * lit_c, a);
+	}
+	float alpha = clamp(acc.a, 0.0, 1.0) * opacity;
+	ALBEDO = acc.a > 1e-4 ? acc.rgb / acc.a : vec3(0.0);
+	ALPHA = alpha;
 }

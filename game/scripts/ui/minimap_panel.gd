@@ -14,7 +14,7 @@ extends PanelContainer
 const WIDTH := 252
 const MAP_HEIGHT := 112
 const LOOKUP_SIZE := Vector2i(512, 256)
-const SHORT_NAMES := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice", "Cradles"]
+const SHORT_NAMES := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice", "Cradles", "Currents"]
 
 signal layout_changed
 
@@ -180,7 +180,7 @@ func _on_snapshot(state: Dictionary) -> void:
 	var params: Dictionary = state.get("params", {})
 	for mat in _materials:
 		if not _textures_bound or mat.get_shader_parameter("data_a") != tex["a"]:
-			for k in ["a", "b", "c", "d"]:
+			for k in ["a", "b", "c", "d", "e"]:
 				mat.set_shader_parameter("data_" + k, tex[k])
 			mat.set_shader_parameter("tex_width", tex["width"])
 		mat.set_shader_parameter("ocean_level", params.get("ocean_level_m", 0.0))
