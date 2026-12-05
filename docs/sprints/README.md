@@ -10,7 +10,7 @@ This page is the current status and handoff for sprint work. Sprint reports reco
 | [2. A planet you can shape](02-planet-you-can-shape.md) | **Done** | Title and new-game flow, presets, geological time, saves, undo, True colour and first-life odds. | See the [plan](02-planet-you-can-shape-plan.md), [report](02-planet-you-can-shape/REPORT.md), [first-life design](02-planet-you-can-shape/FIRST-LIFE.md) and [review kit](02-planet-you-can-shape/REVIEW.md). |
 | [3. A living planet](03-living-planet.md) | **Done** | Sun, day and seasons; mini maps; climate runaways and safe point; planet-scale acts and moon impact. | See the [plan](03-living-planet-plan.md) and [report](03-living-planet/REPORT.md). Its player-facing review items remain open where noted in the report. |
 | [4. A planet you can see working](04-visible-planet.md) | **Done; merged in PR #9** | Volcanic ages, comets and hot seas visibly affect the planet; adds the currents view, cloud distribution, visibility controls and brush mode. | Play the merged build and review its open decisions. The report says the sprint was checked by tests and screenshots, not by a person at the keyboard. See [PR #9](https://github.com/AeroVega/societas/pull/9). |
-| [5. From worldbuilding to intelligent life](05-next-sprint-DRAFT.md) | **Draft; proposed direction** | Prototype the handoff from creative planet-building through a camera-guided, milestone-driven eon movie to the first tool-using species. | Confirm the two-part structure, lock-in rules, film milestones and first Part 2 decision; play Sprint 4 and review its open items before promoting this draft to a ready brief. |
+| [5. From worldbuilding to intelligent life](05-worldbuilding-to-intelligent-life.md) | **Ready to send** | Prototype the world commit, cinematic eon movie, named species arrival and one mana-funded localized precipitation action. | Give [the kickoff brief](05-worldbuilding-to-intelligent-life.md) to the next thread. Sprint 4's hands-on playtest and unrelated review items can carry forward without blocking. |
 
 ## Work already delivered
 
@@ -26,7 +26,7 @@ Sprints 1–4 established the playable planetary foundation: the simulation and 
 ## Major work still open
 
 1. **Play Sprint 4 and review its result.** The report says the build has not been checked by a person at the keyboard. Start with the volcanic-age test with overlays hidden, then review the other changes and decisions listed in the Sprint 4 report.
-2. **Prove the worldbuilding-to-game handoff.** The Sprint 5 draft proposes a commit point that locks planet-scale choices, plays a guided movie through the intervening eras, and starts the main game at the first tool-using intelligent species with a visible link back to the world the player built.
+2. **Build the worldbuilding-to-game handoff.** Sprint 5 is ready to prototype the commit point, guided movie through the intervening eras, and start of the main game at the first tool-using intelligent species with a visible link back to the world the player built.
 3. **Test the loop with unfamiliar players.** Code tests can verify simulation behavior; they cannot show whether players understand their next goal, notice consequences or want to continue.
 4. **Build the later simulation layers after the loop is legible.** Tectonics, moving continents, climate feedback from clouds, multicellular evolution, intelligence, society and civilization remain major work.
 5. **Keep review questions visible.** Sprint 2, 3 and 4 reports contain owner decisions and balance questions. Carry them forward or defer them; only let them block work when they affect the selected loop.
@@ -36,9 +36,8 @@ The [roadmap](../../ROADMAP.md) is the source for the full long-term milestone l
 ## Immediate next steps
 
 1. **Play the Sprint 4 build** merged in [PR #9](https://github.com/AeroVega/societas/pull/9). Check the volcanic-age visibility test and the report's review items.
-2. **Approve or change the Sprint 5 defaults** in [the draft](05-next-sprint-DRAFT.md): the two-part game structure, worldbuilding duration and replay path, what locks at the transition, what local actions remain, and how the eon movie presents its milestones.
-3. **Promote the draft to a ready Sprint 5 brief.** Move tectonics, scorekeeping and unrelated review work back to the roadmap or their relevant design notes.
-4. **Try the opening and post-life loop with unfamiliar players** as the prototype becomes playable. Record when they understand the goal, intervene, accelerate, or lose interest.
+2. **Start Sprint 5** from [the ready brief](05-worldbuilding-to-intelligent-life.md). Record implementation choices for the milestone set, the single mana reward, and precipitation cost, radius and duration in its plan/report.
+3. **Try the opening and post-life loop with unfamiliar players** as the prototype becomes playable. Record when they understand the goal, intervene, accelerate, or lose interest.
 
 ## How to use these files
 

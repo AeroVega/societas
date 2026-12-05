@@ -1,13 +1,45 @@
-# Sprint 5 (DRAFT): From worldbuilding to intelligent life
+# Sprint 5: From worldbuilding to intelligent life
 
-> **Status: core direction and scope agreed; implementation brief still needs refinement.** Sprint 5 centers on the world commit, cinematic eon movie, named species arrival and one mana-funded localized precipitation action. See [the game-direction review](../reviews/game-direction-review-2026-12-04.md).
->
-> Sprint 4 is complete and merged in [PR #9](https://github.com/AeroVega/societas/pull/9). Before sending this brief:
->
-> 1. Play the Sprint 4 build and review the open items in its report. The report records that no one has yet checked it at the keyboard.
-> 2. Resolve the implementation details listed at the end; the core direction below is agreed.
-> 3. Keep this sprint a vertical slice of the handoff. Move full evolution, civilization and other broad systems to later milestones.
-> 4. Once approved, rename this to `05-worldbuilding-to-intelligent-life.md`, fill in the branch name, and add the standing brief sections from [Sprint 4](04-visible-planet.md).
+You are building sprint 5 of **Societas**, a real-time god game about shaping a planet and guiding the societies that emerge on it. Read the files under **Read first**, then carry this work through implementation, verification and a report. Make reasonable implementation decisions and record them; do not stop for routine clarification.
+
+**Branch:** `t3/sprint-5-worldbuilding-to-intelligent-life`. **Plan:** `docs/sprints/05-worldbuilding-to-intelligent-life-plan.md`. **Report:** `docs/sprints/05-worldbuilding-to-intelligent-life/REPORT.md`.
+
+## Read first
+
+- [Game direction review](../reviews/game-direction-review-2026-12-04.md)
+- [Design notes](../design-notes.md)
+- [Roadmap](../../ROADMAP.md)
+- [Sprint 4 brief](04-visible-planet.md)
+- Relevant simulation, rendering, save and UI code
+
+## Hard constraints
+
+- Part 1 is worldbuilding; Part 2 begins with the first tool-using intelligent species.
+- The player influences the physical world; they do not directly place or command actors.
+- Planet-scale settings lock at the player's Part 1 commit.
+- Distinguish simulation behavior from authored presentation; log deliberate scientific simplifications.
+- Keep the simulation core independent of Godot and add native tests for simulation behavior.
+- Do not build full evolution, civilization or the complete mana economy in this sprint.
+
+## Working method
+
+- Inspect existing architecture and sprint conventions before changing behavior.
+- Create and maintain the plan and report named above; keep the report current.
+- Prefer a complete narrow vertical slice. If detailed regional rendering cannot be completed broadly, demonstrate it in the starting region and document limitations.
+- Run relevant checks and launch the game for a manual walkthrough. Report actual checks and player testing accurately.
+- Record decisions for milestone selection, mana reward, precipitation cost/radius/duration and procedural generation.
+
+## Definition of done
+
+- The player commits a world after seeing the complete lock list; locked settings cannot be edited afterward.
+- A causal eon movie has camera movement and pause, continue, skip and replay controls.
+- The player names the species, sees its starting region from an oblique 3D camera, and learns how the world shaped its circumstances.
+- The player can watch without acting or spend mana on localized precipitation with a visible temporary effect that can support a harvest.
+- One clear societal-history event awards mana with an understandable explanation.
+- Close-up terrain is limited to discovered areas and deterministic across revisits.
+- Checks, manual walkthrough, limitations and decisions appear in the sprint report.
+
+Sprint 5 centers on the world commit, cinematic eon movie, named species arrival and one mana-funded localized precipitation action. See [the game-direction review](../reviews/game-direction-review-2026-12-04.md). Sprint 4 is complete and merged in [PR #9](https://github.com/AeroVega/societas/pull/9); its hands-on playtest is useful carry-forward feedback, but does not block this sprint.
 
 ## Why this sprint
 
@@ -31,7 +63,7 @@ Sprint 5 should prototype this handoff, not build the full civilization simulati
 
 - Confirm and lock the planet-defining conditions when the player commits to end Part 1, before the eon movie begins. This complete category includes continent-scale shape, orbit, spin, star, moon, total water and atmospheric composition; show the full lock list before commitment.
 - Play the intervening billions of years as a paced, camera-guided film. The player watches the planet transform from lifeless rock into the living game map; they do not need to manage every biological era.
-- Take the camera on a guided tour of consequential locations and changes: the first cradle, life spreading, major changes in atmosphere and surface, the arrival of complex life, and the emergence of tool users. Choose milestones that tell a causal story instead of showing every simulation update.
+- Take the camera on a guided tour of a small, feasible set of consequential locations and changes. Include a planet-scale milestone such as oxygenation, a close local milestone such as aquatic life moving onto land, and the emergence of tool users where supported. Choose milestones that tell a causal story; distinguish authored presentation from simulated outcomes.
 - Show the world the player made changing over time. The continents and planet-scale settings remain locked; the visible transformation comes from the planet's evolving climate, atmosphere, life and other milestone effects supported by the simulation.
 - Pair each major milestone with a concise age, location and explanation of what changed and why. Keep a persistent timeline/history so the player can revisit the planet's story after the film.
 - End by bringing the camera to the first tool-using intelligent species and its starting region. The player should recognize how the world they built helped shape where the species appeared and what it inherits.
@@ -43,9 +75,9 @@ Sprint 5 should prototype this handoff, not build the full civilization simulati
 - Show where the first species arose, the conditions that supported it, and the geographic advantages or pressures it inherits.
 - Make the consequences of Part 1 visible: the player should recognize at least one choice they made and how it shapes the species' starting position.
 - Present one clear opportunity or problem that points toward the first playable society-era decision. This sprint needs a small playable handoff, not a full economy, culture or civilization model.
-- Planet-scale settings stay locked. The player may watch without acting or use mana-funded local weather and terrain interventions; the society responds indirectly rather than receiving direct player orders.
+- Planet-scale settings stay locked. The player may watch without acting or use mana-funded local weather interventions; the society responds indirectly rather than receiving direct player orders. Terrain interventions belong to the later toolbelt, not this sprint.
 - Let the player name the new species and explain how the world shaped its starting circumstances.
-- Render close-up landscape detail only in regions the species has discovered. Use deterministic procedural generation so revisited terrain remains consistent, without rendering the whole planet at high detail at once.
+- Render close-up landscape detail only in regions the species has discovered. Use deterministic procedural generation so revisited terrain remains consistent, without rendering the whole planet at high detail at once. Prototype this in the species' starting region rather than attempting planet-wide close-up assets.
 
 ## Proposed Sprint 5 scope
 
@@ -76,7 +108,7 @@ Sprint 5 should prototype this handoff, not build the full civilization simulati
 - Keep watching a valid way to play; the society should remain interesting when the player does nothing.
 - Implement one cursor tool: localized precipitation, paid for with mana.
 - Show a dry region receiving enough rain to support a temporary bountiful harvest. Preview target, cost, duration and expected effect before commitment.
-- Award mana for one clear, meaningful instance of societal history or change. Do not build or balance the full reward economy in this sprint.
+- Award mana once for one clear, meaningful instance of societal history or change (for example, the society's first harvest). Explain why mana was awarded. Do not build or balance the full reward economy in this sprint.
 - Keep the action indirect: change local weather and let the society respond; do not directly order or place actors.
 - If population or social metrics appear, introduce them only when intelligent beings exist. Do not label planetary habitability or climate stability as population, prosperity or happiness.
 
@@ -97,11 +129,9 @@ Sprint 5 should prototype this handoff, not build the full civilization simulati
 - A full scoring and reward system. If social metrics appear at the Part 2 start, use them for people and label planetary conditions by what they measure.
 - Filling every gap in the Sprint 2 and Sprint 3 review lists. Carry unrelated balance decisions forward; settle only those that affect the transition.
 
-## Direction confirmed; implementation details to settle in the brief
+## Implementation decisions to record
 
-Connie has confirmed the two-part structure; extended worldbuilding with presets or seeds for a faster start; locking planet-defining conditions at commit; a cinematic eon movie; naming the species and explaining its inherited circumstances; optional observation and mana-funded local influence; and a Sprint 5 prototype centered on localized precipitation.
-
-Remaining implementation choices: the exact feasible milestone set, one mana reward trigger, and prototype cost and duration for localized precipitation. Keep these choices bounded; do not expand into the full toolbelt, reward economy or civilization simulation.
+The owner has confirmed the two-part structure; extended worldbuilding with presets or seeds for a faster start; locking planet-defining conditions at commit; a cinematic eon movie; naming the species and explaining its inherited circumstances; optional observation and mana-funded local influence; and a Sprint 5 prototype centered on localized precipitation. Choose and record a feasible milestone set, one mana reward trigger, and precipitation cost, radius and duration. Tune for an understandable prototype, not long-term balance. Do not expand into the full toolbelt, reward economy or civilization simulation.
 
 The old Sprint 5 candidates for a pre-society scorecard, tectonics and clouds feeding back on climate are not part of this prototype. Move them back to the roadmap or revisit them after the two-part structure is tested.
 
