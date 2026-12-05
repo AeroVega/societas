@@ -67,7 +67,7 @@ The history panel.
 | What | How | Result |
 | --- | --- | --- |
 | Native tests | `build/sim_tests`: 170 cases, 13 skipped diagnostics; 25 new (eon, society, region) | All pass (see Performance for the tick-budget test) |
-| Play-scene flow test | `tools/smoke-test.ps1`, with 29 new checks for this sprint (listed below) | Passes |
+| Play-scene flow test | `tools/smoke-test.ps1`, with 31 new checks for this sprint (listed below) | Passes |
 | Visuals | Screenshots at 2560 × 1417 (the run asked for 1920 × 1080; the window took the screen's usable size), by `--part2-shots=<dir>` (`game/scripts/part2_shots.gd`): the commit, each film beat, three frames of life spreading, the end of the film, naming, the homeland, a rain, the first harvest, the history | I looked at every capture after each change. Three rounds of fixes followed (listed below) |
 | Frame time | The same run, vsync off, 3 s each | Eon film 2.2 ms mean, 3.0 ms worst; homeland view 2.6 ms mean, 4.0 ms worst; homeland view with rain falling and time running 4.3 ms mean, 12.8 ms worst |
 | Benchmark | `tools/benchmark.ps1` (Part 1 segments, as in sprint 4), against the untouched sprint 4 build | Holds 60 fps at the 1% low in every segment (lowest 86 fps); see Performance |
@@ -105,7 +105,7 @@ New native tests:
 
 New flow-test checks (the whole path, headless):
 
-- Part 1 offers the way in.
+- Part 1 offers the way in. The commit dialog pauses time, and closing it ("Keep building") lets time run again with nothing locked.
 - The commit lists what will lock, the list is complete, and the world hands the story its seeds.
 - The world is committed, and the world before the commit is saved.
 - The film plays without the instruments, and the planet's controls give way to Part 2's.

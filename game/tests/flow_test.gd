@@ -248,6 +248,16 @@ func _age_of_life() -> void:
 	main.new_planet({"seed": 1, "start_mode": "seeded", "presets": {}, "grid_level": 6, "climate_level": 4})
 	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._era_seen == 0)
 	_check(main.ui._commit_button.visible and not main.ui.part2.visible, "Part 1 offers the way into the age of life")
+	# Keep building: the dialog pauses time, and closing it lets time run again.
+	main.set_paused(false)
+	await _wait_for(func(): return not main.state.get("paused", true), 5.0)
+	main.commit_panel.open()
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	_check(main.state.get("paused", false), "the commit dialog pauses time")
+	main.commit_panel.close()
+	await _wait_for(func(): return not main.state.get("paused", true), 5.0)
+	_check(not main.state.get("paused", true) and not main.state.get("locked", true), "keep building: time runs again, nothing locked")
+	await tree.create_timer(0.4).timeout  # the dialog fades out
 	main.commit_panel.open()
 	var preview: Dictionary = main.commit_panel.preview
 	var ids := []
