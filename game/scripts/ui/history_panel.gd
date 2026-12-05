@@ -1,7 +1,9 @@
-# The planet's history (sprint 5), kept after the film: the eons' milestones
-# with their age, place and cause, then the society's own history since the
-# species appeared. Each milestone can turn the view to its place, and the
-# film can be replayed from here.
+# The planet's history (sprints 5 and 6), kept after the film: the eons'
+# milestones with their age, place and cause, then the record of the
+# society's history since the species appeared. Each crisis and each
+# intervention reads as a chain: what happened, why, what it did to the
+# people, and what it leads to, with the people before and after. Every
+# entry with a place can turn the view to it; the film can be replayed.
 class_name HistoryPanel
 extends PanelContainer
 
@@ -35,11 +37,15 @@ func toggle() -> void:
 		UiMotion.reveal(self, Vector2(1.0, 0.5))
 
 
+const KIND_COLOURS := {2: Color(0.55, 0.78, 1.0), 3: Color(1.0, 0.68, 0.30), 5: Color(0.80, 0.72, 1.0)}
+
+
 func refresh(force := false) -> void:
+	if not visible and not force:
+		return
 	var state: Dictionary = main.state
 	var ms: Array = state.get("eon", {}).get("milestones", [])
-	var chron: Array = state.get("society", {}).get("chronicle", [])
-	var key := "%d|%d|%s" % [ms.size(), chron.size(), state.get("species", {}).get("name", "")]
+	var key := "%d|%d|%s" % [ms.size(), int(state.get("society", {}).get("record_key", 0)), state.get("species", {}).get("name", "")]
 	if key == _key and not force:
 		return
 	_key = key
@@ -72,10 +78,46 @@ func refresh(force := false) -> void:
 	replay.focus_mode = Control.FOCUS_NONE
 	_box.add_child(replay)
 	_box.add_child(UiTheme.heading("Since they appeared"))
+	_box.add_child(UiTheme.note("Newest first. Each crisis and each thing you did, from its cause to what it led to."))
 	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
-	for c in chron:
-		var line := Label.new()
-		line.text = "Year %d · %s" % [int(floor(float(c["years"]) - emerged)), c["title"]]
-		line.add_theme_color_override("font_color", UiTheme.VALUE)
-		_box.add_child(line)
-		_box.add_child(UiTheme.note(c["text"]))
+	var record: Array = main.sim.get_record()
+	record.reverse()
+	for e in record.slice(0, 40):
+		_add_entry(e, emerged)
+	if record.size() > 40:
+		_box.add_child(UiTheme.note("Older entries are kept in the save; the panel shows the newest 40."))
+
+
+func _add_entry(e: Dictionary, emerged: float) -> void:
+	var row := HBoxContainer.new()
+	var line := Label.new()
+	line.text = "Year %d · %s%s" % [int(floor(float(e["years"]) - emerged)) + 1, e["title"], "  (still unfolding)" if e.get("open", false) else ""]
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_theme_color_override("font_color", KIND_COLOURS.get(int(e["kind"]), UiTheme.VALUE))
+	row.add_child(line)
+	if e.get("has_place", false):
+		var dir: Vector3 = e["direction"]
+		var show := UiTheme.button("Show", func(): main.show_problem(dir))
+		show.focus_mode = Control.FOCUS_NONE
+		row.add_child(show)
+	_box.add_child(row)
+	_box.add_child(UiTheme.note(String(e["text"])))
+	for part in [["Why", "cause"], ["What it did", "effect"], ["What next", "next"]]:
+		var text: String = e.get(part[1], "")
+		if text != "":
+			var n := UiTheme.note("%s: %s" % [part[0], text])
+			n.add_theme_color_override("font_color", UiTheme.TEXT)
+			_box.add_child(n)
+	if e.get("has_before", false):
+		var before := "Before: %s people, %s for the year ahead" % [Part2Panel._num(e["before_people"]), Part2Panel._months(float(e["before_food_year"]))]
+		if float(e.get("before_harvest", 0.0)) > 0.0:
+			before += ", the harvest heading for %d%% of normal" % int(round(float(e["before_harvest"]) * 100.0))
+		var after := "After: still unfolding."
+		if e.get("has_after", false):
+			after = "After: %s people, %s for the year ahead" % [Part2Panel._num(e["after_people"]), Part2Panel._months(float(e["after_food_year"]))]
+			if float(e.get("after_harvest", 0.0)) > 0.0:
+				after += ", the last harvest at %d%% of normal" % int(round(float(e["after_harvest"]) * 100.0))
+		var ba := UiTheme.note(before + ".  " + after + ("" if after.ends_with(".") else "."))
+		ba.add_theme_color_override("font_color", UiTheme.ACCENT)
+		_box.add_child(ba)

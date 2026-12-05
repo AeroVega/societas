@@ -9,6 +9,14 @@ uniform sampler2D data_c : filter_nearest, repeat_disable;  // slope east, slope
 uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover, ocean current east, north (m/s), seasonal ice range
 uniform sampler2D data_e : filter_nearest, repeat_disable;  // 8 bits: ash, haze, steam, current heat (fetch_e decodes)
 uniform sampler2D data_f : filter_nearest, repeat_disable;  // 8 bits: life's arrival (two bytes), its cover, wet ground (fetch_f decodes)
+uniform sampler2D data_g : filter_nearest, repeat_disable;  // 8 bits, Part 2: soil water, fields, crop, flood (fetch_g decodes)
+uniform float society_on = 0.0;  // 1 once the society's texture G is there
+// Rings on the land (sprint 6): problems the people face, and where a weather
+// tool's moisture goes downwind. xyz: the centre (unit vector), w: the
+// ring's angular radius; the colour's alpha is its strength.
+uniform vec4 marks[12];
+uniform vec4 mark_colors[12];
+uniform int mark_count = 0;
 uniform int tex_width = 2048;
 // Life (sprint 5): the planet's age shown, in million years. In play it is
 // the clock; the eon film moves it through the history, so life spreads on
@@ -129,6 +137,14 @@ vec3 fetch_f(int id) {
 	return vec3(code >= 65535.0 ? 1e7 : code / arrival_per_myr, f.b, f.a);
 }
 
+// Texture G (sprint 6, Part 2): the last season's soil water relative to
+// normal (1 normal, 2 twice), the share of the land under fields, the crop
+// relative to normal (1 normal), and flood water on a river's plain.
+vec4 fetch_g(int id) {
+	vec4 g = texelFetch(data_g, texel(id), 0);
+	return vec4(g.r * 2.0, g.g, g.b * 2.0, g.a);
+}
+
 // How far life has come in at the age shown: 0 before it arrived, 1 once it
 // has had `ramp` million years.
 float life_shown(float arrival, float ramp) {
@@ -197,6 +213,35 @@ float fbm(vec3 p, int octaves) {
 	}
 	return sum;
 }
+
+// The society on the land, in True colour: ground parched or soaked by the
+// season, fields where the people farm in a patchwork that greens, ripens or
+// withers with the crop, and flood water over a river's plain. `fine` is the
+// scale of the field plots (bigger close up).
+vec3 with_society(vec3 col, float land, vec4 g, vec3 up, float fine) {
+	if (society_on <= 0.0) return col;
+	float water = g.r;
+	float dry = smoothstep(0.85, 0.35, water) * land;
+	float wet = smoothstep(1.25, 2.0, water) * land;
+	col = mix(col, mix(col, vec3(0.66, 0.55, 0.36), 0.7), dry * 0.8);
+	col = mix(col, col * vec3(0.74, 0.90, 0.76), wet * 0.6);
+	float fields = clamp(g.g * 1.6, 0.0, 1.0) * land;
+	if (fields > 0.005) {
+		float plots = value_noise(up * fine);
+		float strips = step(0.5, fract(dot(up, vec3(0.6, 0.3, 0.74)) * fine * 0.37 + plots * 1.7));
+		float in_field = smoothstep(1.0 - fields, 1.0 - fields + 0.08, value_noise(up * fine * 0.21 + 7.3));
+		float crop = g.b;
+		vec3 ripe = vec3(0.74, 0.66, 0.33);
+		vec3 green = vec3(0.47, 0.58, 0.27);
+		vec3 withered = vec3(0.50, 0.38, 0.24);
+		vec3 field_col = mix(withered, mix(green, ripe, strips * 0.6), smoothstep(0.35, 0.9, crop));
+		field_col = mix(field_col, vec3(0.33, 0.43, 0.47), smoothstep(0.1, 0.5, g.a));
+		col = mix(col, field_col * (0.88 + 0.24 * plots), in_field * 0.8);
+	}
+	col = mix(col, vec3(0.34, 0.41, 0.40), smoothstep(0.05, 0.6, g.a) * land * 0.75);
+	return col;
+}
+
 
 // The edge of the known region (radians from its centre): ragged, and the
 // same for the globe and the region's patch, so they meet without a seam.
@@ -479,6 +524,13 @@ vec3 lit(vec3 col, vec3 nw, vec3 up, vec2 air) {
 		float edge = 1.0 - smoothstep(0.0, 0.004 + shock_radius * 0.04, abs(ahead));
 		float trail = ahead < 0.0 ? exp(ahead / (0.25 * shock_radius + 1e-4)) * 0.45 : 0.0;
 		col = mix(col, vec3(1.0, 0.92, 0.78), clamp(max(edge, trail), 0.0, 1.0) * shock_alpha);
+	}
+	for (int i = 0; i < mark_count; i++) {
+		float ang = acos(clamp(dot(up, marks[i].xyz), -1.0, 1.0));
+		float width = max(marks[i].w * 0.06, 0.0015);
+		float ring = 1.0 - smoothstep(0.0, width, abs(ang - marks[i].w));
+		float inside = (1.0 - smoothstep(marks[i].w * 0.85, marks[i].w, ang)) * 0.12;
+		col = mix(col, mark_colors[i].rgb, clamp(max(ring * 0.9, inside), 0.0, 1.0) * mark_colors[i].a);
 	}
 	if (probe_on > 0.0) {
 		float ang = acos(clamp(dot(up, probe_dir), -1.0, 1.0));

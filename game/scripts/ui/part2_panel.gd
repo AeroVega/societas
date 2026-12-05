@@ -1,22 +1,28 @@
-# Part 2's side panel (sprint 5): the species, why it arose where it did and
-# what it inherits, the dry plain and its harvests, mana, and the one power
-# of this age: rain over one region, paid for with mana. Every number comes
-# from the core's state; this only lays it out.
+# Part 2's side panel (sprints 5 and 6): the people and their scoreboard,
+# what to watch, mana and what earns it, the two weather tools with their
+# previews, and how often time stops. Every number comes from the core's
+# state; this only lays it out in plain words.
 class_name Part2Panel
 extends VBoxContainer
+
+const SEASON_NAMES := ["sowing", "growing", "harvest", "lean season"]
+const STAGE_NAMES := ["signs", "warning", "hunger", "over"]
 
 var main: Node
 var _name: Label
 var _home: Label
-var _why: VBoxContainer
-var _why_key := ""
-var _plain: Label
-var _harvest: Label
+var _view_button: Button
+var _dials: Dictionary = {}       # name -> [value label, note label]
+var _people_note: Label
+var _watch: VBoxContainer
+var _watch_key := ""
 var _mana: Label
 var _mana_note: Label
-var _rain_button: Button
-var _rain_note: Label
-var _view_button: Button
+var _tool_buttons: Array[Button] = []
+var _tool_note: Label
+var _attention: OptionButton
+var _why: VBoxContainer
+var _why_key := ""
 
 
 func setup(main_node: Node) -> void:
@@ -37,6 +43,32 @@ func setup(main_node: Node) -> void:
 	row.add_child(_view_button)
 	add_child(row)
 
+	# The people's scoreboard: three dials, each saying what it measures here.
+	add_child(UiTheme.heading("The people"))
+	_people_note = UiTheme.note("")
+	add_child(_people_note)
+	for d in [["population", "Population", "How many people the land now feeds."],
+			["poorest", "Prosperity of the poorest", "The food the worst-off place has for the year ahead, as a share of what it needs."],
+			["happiness", "Happiness", "How secure food has been: the share of the last five years they ate their fill."]]:
+		var line := HBoxContainer.new()
+		var title := Label.new()
+		title.text = d[1]
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(title)
+		var value := Label.new()
+		value.add_theme_color_override("font_color", UiTheme.VALUE)
+		value.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 4)
+		line.add_child(value)
+		add_child(line)
+		var note := UiTheme.note(d[2])
+		add_child(note)
+		_dials[d[0]] = [value, note]
+
+	add_child(UiTheme.heading("What to watch"))
+	_watch = VBoxContainer.new()
+	_watch.add_theme_constant_override("separation", 4)
+	add_child(_watch)
+
 	add_child(UiTheme.heading("Mana"))
 	_mana = Label.new()
 	_mana.add_theme_font_size_override("font_size", 24)
@@ -44,26 +76,39 @@ func setup(main_node: Node) -> void:
 	add_child(_mana)
 	_mana_note = UiTheme.note("")
 	add_child(_mana_note)
-	var rules: Dictionary = SimCore.society_rules()
-	_rain_button = UiTheme.button("Rain (R): %d mana" % int(rules["rain_cost"]), func(): main.set_rain_armed(not main.rain_armed), true)
-	_rain_button.focus_mode = Control.FOCUS_NONE
-	_rain_button.custom_minimum_size = Vector2(0, 34)
-	add_child(_rain_button)
-	_rain_note = UiTheme.note("A year of rain over one region: up to %d mm more at the centre, less toward the edge, nothing past %d km. Pick it, then click the land." % [
-		int(rules["rain_peak_mm"]), int(rules["rain_radius_km"])])
-	add_child(_rain_note)
 
-	add_child(UiTheme.heading("The plain and its harvest"))
-	_plain = UiTheme.note("")
-	_plain.add_theme_color_override("font_color", UiTheme.TEXT)
-	add_child(_plain)
-	_harvest = UiTheme.note("")
-	add_child(_harvest)
+	add_child(UiTheme.heading("The weather"))
+	var tools: Array = SimCore.society_rules()["tools"]
+	var trow := HBoxContainer.new()
+	for i in tools.size():
+		var t: Dictionary = tools[i]
+		var key := "R" if i == 0 else "C"
+		var b := UiTheme.button("%s (%s): %d" % [t["name"], key, int(t["cost"])], func(): main.set_tool(i if main.weather_tool != i else -1), true)
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(0, 34)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		trow.add_child(b)
+		_tool_buttons.append(b)
+	add_child(trow)
+	_tool_note = UiTheme.note("")
+	add_child(_tool_note)
 
-	add_child(UiTheme.heading("Why here"))
-	_why = VBoxContainer.new()
-	_why.add_theme_constant_override("separation", 4)
-	add_child(_why)
+	add_child(UiTheme.heading("Time"))
+	var arow := HBoxContainer.new()
+	var al := Label.new()
+	al.text = "Stop time"
+	arow.add_child(al)
+	_attention = OptionButton.new()
+	for n in Game.ATTENTION_NAMES:
+		_attention.add_item(n)
+	_attention.focus_mode = Control.FOCUS_NONE
+	_attention.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_attention.item_selected.connect(func(i): Game.set_setting("attention", i))
+	arow.add_child(_attention)
+	add_child(arow)
+	var next := UiTheme.button("Fast forward to the next event (F)", func(): main.run_to_event())
+	next.focus_mode = Control.FOCUS_NONE
+	add_child(next)
 
 	var hist := HBoxContainer.new()
 	var h := UiTheme.button("History (Y)", func(): main.toggle_history())
@@ -73,54 +118,57 @@ func setup(main_node: Node) -> void:
 	r.focus_mode = Control.FOCUS_NONE
 	hist.add_child(r)
 	add_child(hist)
-	add_child(UiTheme.note("The planet is locked: its continents, orbit, day, tilt, moon, water and air stay as you left them. Watching is always allowed; the people answer the weather, not you."))
+
+	add_child(UiTheme.heading("Why here"))
+	_why = VBoxContainer.new()
+	_why.add_theme_constant_override("separation", 4)
+	add_child(_why)
+	add_child(UiTheme.note("The planet is locked: its continents, orbit, day, tilt, moon, water and air stay as you left them. The people answer the weather, not you; they never learn you are there."))
 
 
 func update(state: Dictionary) -> void:
 	var sp: Dictionary = state.get("species", {})
 	var so: Dictionary = state.get("society", {})
-	var rules: Dictionary = SimCore.society_rules()
 	var named: String = sp.get("name", "")
 	_name.text = ("The " + named) if named != "" else "The first tool users"
-	var ms: Array = state.get("eon", {}).get("milestones", [])
-	var where: String = ms[4]["where"] if ms.size() >= 5 else ""
-	var age: float = state.get("time_years", 0.0) - sp.get("emerged_years", 0.0)
-	_home.text = "Homeland: %s, within %d km. %s" % [where, int(sp.get("region_km", 350.0)),
-		("They have just appeared." if age < 1.0 / 24.0 else "%s since they appeared." % _sentence(_years(age)))]
+	var t: float = state.get("time_years", 0.0)
+	var age: float = t - sp.get("emerged_years", 0.0)
+	var season: int = so.get("season_of_year", 0)
+	_home.text = "%s. Year %d since they appeared; the %s. They know the land within %s km." % [
+		"Farmers and foragers" if so.get("cultivation", false) else "Foragers",
+		int(floor(age)) + 1, SEASON_NAMES[clampi(season, 0, 3)], _num(so.get("known_km", 350.0))]
 	_view_button.text = "Planet view (G)" if main.region_view.active else "Homeland view (G)"
 
+	# The dials.
+	var groups: Array = so.get("groups", [])
+	var score: Dictionary = so.get("score", {})
+	var farming := 0
+	for g in groups:
+		farming += 1 if g.get("farming", false) else 0
+	_dials["population"][0].text = _num(score.get("population", 0.0))
+	_dials["poorest"][0].text = "%d%%" % int(round(float(score.get("poorest", 1.0)) * 100.0))
+	_dials["happiness"][0].text = "%d%%" % int(round(float(score.get("happiness", 1.0)) * 100.0))
+	_people_note.text = "%d %s: %d %s, %d %s." % [groups.size(), "place" if groups.size() == 1 else "places",
+		farming, "village" if farming == 1 else "villages", groups.size() - farming,
+		"band of foragers" if groups.size() - farming == 1 else "bands of foragers"]
+
+	_update_watch(state)
+
+	# Mana and what earns it.
 	var mana: float = so.get("mana", 0.0)
 	_mana.text = "%d" % int(mana)
-	var first: float = so.get("first_harvest_years", -1.0)
-	if first < 0.0:
-		_mana_note.text = "Mana flows from the history your world makes. The society's first harvest will earn %d." % int(rules["first_harvest_mana"])
+	_mana_note.text = _mana_text(so)
+	var tools: Array = SimCore.society_rules()["tools"]
+	for i in _tool_buttons.size():
+		_tool_buttons[i].disabled = mana < float(tools[i]["cost"])
+		_tool_buttons[i].set_pressed_no_signal(main.weather_tool == i)
+	if main.weather_tool >= 0:
+		_tool_note.text = main.tool_preview_text()
 	else:
-		_mana_note.text = "The first harvest earned %d: history has begun. (Later harvests earn nothing more in this prototype.)" % int(rules["first_harvest_mana"])
-	_rain_button.disabled = mana < float(rules["rain_cost"])
-	_rain_button.set_pressed_no_signal(main.rain_armed)
-	if main.rain_armed:
-		_rain_note.text = main.rain_preview_text()
-	else:
-		_rain_note.text = "A year of rain over one region: up to %d mm more at the centre, less toward the edge, nothing past %d km. Pick it, then click the land." % [
-			int(rules["rain_peak_mm"]), int(rules["rain_radius_km"])]
-		if mana < float(rules["rain_cost"]):
-			_rain_note.text += " Not enough mana now."
-
-	_plain.text = "%s: %d mm of rain in a normal year. Wild grain there needs about %d mm to seed a harvest worth storing; a wet year, or your rain, could bring one." % [
-		_sentence(sp.get("plain_where", "")), int(sp.get("plain_rain_mm", 0.0)), int(sp.get("grain_need_mm", 0.0))]
-	var harvests: Array = so.get("harvests", [])
-	var lines := []
-	if first >= 0.0:
-		lines.append("First harvest: year %d." % int(round(first - sp.get("emerged_years", 0.0))))
-	if not harvests.is_empty():
-		var h: Dictionary = harvests[-1]
-		var rain := float(h["natural_mm"]) + float(h["player_mm"])
-		lines.append("Last year (year %d): %d mm on the plain%s, against %d needed: %s." % [int(h["year_index"]) + 1, int(rain),
-			(" (%d of it yours)" % int(h["player_mm"])) if float(h["player_mm"]) >= 1.0 else "", int(h["need_mm"]),
-			"a harvest" if h["bountiful"] else "too thin to store"])
-	var next: float = so.get("next_harvest_years", 0.0) - state.get("time_years", 0.0)
-	lines.append("Next harvest in %s." % _years(maxf(next, 0.0)))
-	_harvest.text = " ".join(lines)
+		_tool_note.text = "Pick a tool, point at the land and read what it would do before you click. Rain waters fields and swells rivers downstream; too much floods them. Clear skies hold back the rain and bring sun: they bring a flood down, and can parch the fields."
+		if mana < float(tools[1]["cost"]):
+			_tool_note.text += " Not enough mana now."
+	_attention.select(clampi(int(Game.settings.get("attention", Game.ATTENTION_DEFAULT)), 0, Game.ATTENTION_NAMES.size() - 1))
 
 	var circ: Array = sp.get("circumstances", [])
 	var key := str(circ.size()) + named
@@ -136,14 +184,108 @@ func update(state: Dictionary) -> void:
 			_why.add_child(UiTheme.note(c["text"]))
 
 
-static func _years(y: float) -> String:
-	if y >= 2.0:
-		return "%d years" % int(floor(y))
-	if y >= 1.0:
+# Problems first (hunger, then warnings, then signs); with none, the next
+# thing worth watching.
+func _update_watch(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var open: Array = []
+	for p in so.get("problems", []):
+		if int(p["stage"]) <= 2:
+			open.append(p)
+	open.sort_custom(func(a, b): return int(a["stage"]) > int(b["stage"]) or (int(a["stage"]) == int(b["stage"]) and float(a["people"]) > float(b["people"])))
+	var key := ""
+	for p in open:
+		key += "%d:%d:%s|" % [p["id"], p["stage"], p["cause"]]
+	var calm := _calm_text(state) if open.is_empty() else ""
+	key += calm
+	if key == _watch_key:
+		return
+	_watch_key = key
+	for c in _watch.get_children():
+		c.queue_free()
+	if open.is_empty():
+		_watch.add_child(UiTheme.note(calm))
+		return
+	for p in open.slice(0, 4):
+		var stage: int = p["stage"]
+		var head := HBoxContainer.new()
+		var title := Label.new()
+		title.text = "%s: %s" % [STAGE_NAMES[stage].capitalize(), _title_of(p)]
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title.add_theme_color_override("font_color", UiTheme.WARN if stage == 1 else (Color(0.95, 0.42, 0.35) if stage == 2 else UiTheme.TEXT))
+		head.add_child(title)
+		var dir: Vector3 = p["direction"]
+		var show := UiTheme.button("Show", func(): main.show_problem(dir))
+		show.focus_mode = Control.FOCUS_NONE
+		head.add_child(show)
+		_watch.add_child(head)
+		_watch.add_child(UiTheme.note(String(p["cause"])))
+		if stage >= 1:
+			_watch.add_child(UiTheme.note("%s people at risk, with %s for the year ahead. %s" % [
+				_num(p["people"]), _months(float(p["food_year"])), String(p["advice"])]))
+
+
+func _title_of(p: Dictionary) -> String:
+	var place: String = p.get("place", "")
+	match int(p["kind"]):
+		0:
+			return "a dry year at " + place
+		1:
+			return "flood at " + place
+		2:
+			return "a cold year at " + place
+		_:
+			return "too many for their land at " + place
+
+
+# Nothing threatens them now: what to keep an eye on.
+func _calm_text(state: Dictionary) -> String:
+	var so: Dictionary = state.get("society", {})
+	var groups: Array = so.get("groups", [])
+	if groups.is_empty():
+		return ""
+	var worst: Dictionary = groups[0]
+	for g in groups:
+		if float(g["food_year"]) < float(worst["food_year"]):
+			worst = g
+	var text := "Nothing threatens them now. The thinnest year ahead is at %s: %s of food." % [
+		String(worst["place"]), _months(float(worst["food_year"]))]
+	if not so.get("cultivation", false):
+		var sp: Dictionary = state.get("species", {})
+		text += " Watch %s: a wet year there, or your rain, could bring a harvest of wild grain and teach them to sow." % String(sp.get("plain_where", "the dry plain"))
+	return text
+
+
+func _mana_text(so: Dictionary) -> String:
+	var earned: int = int(so.get("earned", 0))
+	var rules: Dictionary = SimCore.society_rules()
+	var next: Array = []
+	var triggers: Array = rules["triggers"]
+	for i in triggers.size():
+		if (earned >> i) & 1 == 0:
+			next.append("%s (+%d)" % [String(triggers[i]["title"]).to_lower(), int(triggers[i]["mana"])])
+	var text := "Mana comes from moments in their history, never from you."
+	if not next.is_empty():
+		text += " Still to come: " + ", ".join(next.slice(0, 4)) + "."
+	text += " Hard times lived through and generations without hunger earn a little more."
+	return text
+
+
+static func _num(v) -> String:
+	var n := int(round(float(v)))
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out
+
+
+static func _months(food_year: float) -> String:
+	var m := int(round(maxf(food_year, 0.0) * 12.0))
+	if m >= 24:
+		return "%d years" % int(round(food_year))
+	if m >= 12:
 		return "a year"
-	var months := int(round(y * 12.0))
-	return "%d months" % months if months != 1 else "a month"
-
-
-static func _sentence(text: String) -> String:
-	return text.substr(0, 1).to_upper() + text.substr(1) if text != "" else text
+	return "%d %s" % [m, "month" if m == 1 else "months"]

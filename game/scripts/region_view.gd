@@ -62,11 +62,14 @@ func build(state: Dictionary) -> bool:
 	if not sp.get("present", false):
 		return false
 	center = sp["direction"]
-	radius_km = sp.get("region_km", 350.0)
+	# The known land grows as the people spread (sprint 6); the patch follows
+	# it in steps of 100 km, finer as it grows, so it is rebuilt only now and then.
+	radius_km = maxf(350.0, ceil(float(sp.get("region_km", 350.0)) / 100.0) * 100.0)
+	var side := clampi(int(SIDE * sqrt(radius_km / 350.0)), SIDE, 400)
 	var key := "%s|%.1f|%d" % [str(center), radius_km, state.get("grid_generation", -1)]
 	if key == _built_for and _mesh.mesh != null:
 		return true
-	var arrays: Array = main.sim.get_region_mesh(center, radius_km, SIDE, EXAGGERATION)
+	var arrays: Array = main.sim.get_region_mesh(center, radius_km, side, EXAGGERATION)
 	var verts = arrays[Mesh.ARRAY_VERTEX]
 	if verts == null or (verts as PackedVector3Array).is_empty():
 		return false
@@ -201,6 +204,15 @@ func pan(relative: Vector2) -> void:
 	target = moved
 
 
+# Glides the camera's pivot to a place in the known land.
+func look_at_place(dir: Vector3) -> void:
+	var d := dir.normalized()
+	if d.angle_to(center) > angle() * 1.4:
+		d = center.slerp(d, angle() * 1.4 / d.angle_to(center)).normalized()
+	target = d
+	_target_dist = clampf(_target_dist, MIN_DIST, 0.05)
+
+
 func zoom(steps: float) -> void:
 	_target_dist = clampf(_target_dist * pow(0.88, steps), MIN_DIST, MAX_DIST)
 
@@ -223,7 +235,11 @@ func pick(screen_pos: Vector2) -> Vector3:
 # --- Rain you can see falling under a paid rain's clouds ---------------------------
 
 func _sync_rain() -> void:
-	var rains: Array = main.state.get("society", {}).get("rains", [])
+	# The player's rains only (the clouds of clear skies and the echoes downwind don't rain here).
+	var rains: Array = []
+	for e in main.state.get("society", {}).get("events", []):
+		if float(e.get("rain_mm", 0.0)) > 0.0:
+			rains.append(e)
 	while _rain_nodes.size() < rains.size():
 		_rain_nodes.append(_make_rain())
 	for i in _rain_nodes.size():

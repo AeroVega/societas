@@ -83,8 +83,21 @@ var film: EonFilm
 var commit_panel: CommitPanel
 var name_dialog: NameDialog
 var history_panel: HistoryPanel
-var rain_armed := false        # the rain tool is picked: a click on the land pays for a year of rain
-var rain_hover := Vector3.ZERO  # where the rain would fall (the pointer on the globe)
+# Sprint 6: the weather tools (0 rain, 1 clear skies; -1 none). A click on
+# the land pays for the armed one; the core previews it at the pointer.
+var weather_tool := -1
+var rain_armed: bool:
+	get:
+		return weather_tool == 0
+	set(on):
+		weather_tool = 0 if on else (-1 if weather_tool == 0 else weather_tool)
+var rain_hover := Vector3.ZERO  # where the armed tool would fall (the pointer on the globe)
+var _preview_sent := Vector3.ZERO
+var _hover_override := Vector3.ZERO  # scripted runs aim the tool without a pointer (set_tool_target)
+var _preview_tool_sent := -2
+var society_view: SocietyView
+var _interrupt_seen := -1.0     # the last interrupt shown
+var _attention_sent := -1
 var _era_seen := -1            # the era last seen for this planet; -1 until its first snapshot
 var _film_on_commit := false   # the commit was sent from here: play the film when it lands
 
@@ -114,6 +127,10 @@ func _ready() -> void:
 	region_view.name = "RegionView"
 	add_child(region_view)
 	region_view.setup(self)
+	society_view = SocietyView.new()
+	society_view.name = "SocietyView"
+	add_child(society_view)
+	society_view.setup(self)
 	_apply_view_settings()
 	templates = Game.templates
 
@@ -244,7 +261,11 @@ func _forget_life() -> void:
 		globe.set_region(Vector3.UP, 0.0, false, 0.0)
 	_era_seen = -1
 	_film_on_commit = false
-	rain_armed = false
+	weather_tool = -1
+	_interrupt_seen = -1.0
+	_attention_sent = -1
+	if society_view:
+		society_view.clear()
 	if film and film.playing:
 		film.stop()
 	if region_view and region_view.active:
@@ -263,9 +284,41 @@ func set_speed(index: int) -> void:
 	sim.set_speed(clampi(index, 0, max_speed_index()))
 
 
-# The fastest speed now: Part 2 stops at 10 years a second (powers scale with time).
+# The fastest speed now: Part 2 has its own speeds, a season to 30 years a second.
 func max_speed_index() -> int:
 	return int(state.get("max_speed_index", SimCore.speed_names().size() - 1))
+
+
+# Part 2: run at the top speed until the next thing happens, then pause there.
+func run_to_event() -> void:
+	if not locked():
+		return
+	sim.run_to_event()
+	if ui:
+		ui.flash("Fast forward: time runs until the next thing happens.")
+
+
+# Sends the player's attention setting to the core (Part 2 only).
+func _sync_attention() -> void:
+	var level: int = int(Game.settings.get("attention", Game.ATTENTION_DEFAULT))
+	if locked() and level != _attention_sent:
+		_attention_sent = level
+		sim.set_attention(level)
+
+
+# What stopped time: a banner with what happened and where.
+func _sync_interrupt() -> void:
+	var it: Dictionary = state.get("society", {}).get("interrupt", {})
+	var years: float = it.get("years", -1.0)
+	if years < 0.0 or years == _interrupt_seen:
+		return
+	var first := _interrupt_seen < 0.0
+	_interrupt_seen = years
+	# A loaded game's old interrupt is history, not news.
+	if first and _era_seen != 1:
+		return
+	if ui and not (film and film.playing):
+		ui.on_interrupt(it)
 
 
 func set_paused(paused: bool) -> void:
@@ -274,6 +327,8 @@ func set_paused(paused: bool) -> void:
 
 func toggle_pause() -> void:
 	running_to_life = false
+	if state.get("paused", false) and ui:
+		ui.hide_interrupt()
 	set_paused(not state.get("paused", false))
 
 
@@ -438,9 +493,14 @@ func _sync_era() -> void:
 	if was != 1:
 		globe.set_region(state["species"]["direction"], region_view.angle(), region_view.active, 0.0 if region_view.active else 1.0)
 		region_view.build(state)
+	elif region_view.build(state) and region_view.active:
+		# The known land grew: the close-up patch follows it.
+		globe.set_region(state["species"]["direction"], region_view.angle(), true, 0.0)
+	_sync_attention()
+	_sync_interrupt()
 	if was == 0 and _film_on_commit:
 		_film_on_commit = false
-		rain_armed = false
+		weather_tool = -1
 		if ui:
 			ui.visible = false
 		if history_panel.visible:
@@ -453,7 +513,7 @@ func _sync_era() -> void:
 func replay_film() -> void:
 	if not locked():
 		return
-	rain_armed = false
+	weather_tool = -1
 	if ui:
 		ui.visible = false
 	if history_panel.visible:
@@ -478,7 +538,7 @@ func open_naming() -> void:
 
 func _on_named(species_name: String) -> void:
 	if ui:
-		ui.flash("The %s. Press Space to let time run: watch them, or pick Rain (R) and click the plain where the wild grain grows thin." % species_name)
+		ui.flash("The %s. Press Space to let time run. Watch them; the game stops when trouble is coming. Rain (R) or Clear skies (C) answer it through the weather." % species_name)
 
 
 func toggle_region_view() -> void:
@@ -496,6 +556,19 @@ func toggle_history() -> void:
 	history_panel.toggle()
 
 
+# Turns the view to a place where the people live (a problem, a record
+# entry): close up when it lies in the known land, from orbit otherwise.
+func show_problem(direction: Vector3) -> void:
+	if direction == Vector3.ZERO:
+		return
+	if locked() and region_view.build(state) and direction.angle_to(region_view.center) < region_view.angle():
+		if not region_view.active:
+			region_view.enter(false)
+		region_view.look_at_place(direction)
+	else:
+		show_place(direction, 1.6)
+
+
 # Turns the view to a place on the planet (from the history).
 func show_place(direction: Vector3, distance: float) -> void:
 	if region_view.active:
@@ -504,45 +577,86 @@ func show_place(direction: Vector3, distance: float) -> void:
 
 
 func set_rain_armed(on: bool) -> void:
-	if on and not locked():
+	set_tool(0 if on else -1)
+
+
+# Arms a weather tool (0 rain, 1 clear skies) or none (-1).
+func set_tool(tool: int) -> void:
+	if tool >= 0 and not locked():
 		return
-	if on and float(state.get("society", {}).get("mana", 0.0)) < float(SimCore.society_rules()["rain_cost"]):
+	var tools: Array = SimCore.society_rules()["tools"]
+	if tool >= 0 and float(state.get("society", {}).get("mana", 0.0)) < float(tools[tool]["cost"]):
 		if ui:
-			ui.flash("Not enough mana for rain: it costs %d." % int(SimCore.society_rules()["rain_cost"]))
-		on = false
-	rain_armed = on
+			ui.flash("Not enough mana for %s: it costs %d." % [String(tools[tool]["name"]).to_lower(), int(tools[tool]["cost"])])
+		tool = -1
+	weather_tool = tool
+	if tool < 0:
+		sim.set_tool_preview(-1, Vector3.UP)
+		_preview_tool_sent = -1
 	if ui:
 		ui.on_rain_changed()
 
 
-# What a rain at the pointer would do, before it is paid for.
-func rain_preview_text() -> String:
-	var rules: Dictionary = SimCore.society_rules()
-	var head := "Cost %d mana. A year of rain, up to %d mm more at the centre, nothing past %d km." % [
-		int(rules["rain_cost"]), int(rules["rain_peak_mm"]), int(rules["rain_radius_km"])]
-	if rain_hover == Vector3.ZERO:
+# What the armed tool would do at the pointer, before it is paid for: the
+# core's preview (place, reach, length, cost and each group's harvest).
+func tool_preview_text() -> String:
+	if weather_tool < 0:
+		return ""
+	var t: Dictionary = SimCore.society_rules()["tools"][weather_tool]
+	var months := int(round(float(t["years"]) * 12.0))
+	var head := ""
+	if weather_tool == 0:
+		head = "Rain: %d mana. %d months of rain, up to %d mm more at the centre, nothing past %d km; the air downwind gets drier." % [
+			int(t["cost"]), months, int(t["rain_mm"]), int(t["radius_km"])]
+	else:
+		head = "Clear skies: %d mana. %d months with up to %d%% of the rain held back and sunnier days, nothing past %d km; the rain held back falls downwind." % [
+			int(t["cost"]), months, int(round(float(t["hold_share"]) * 100.0)), int(t["radius_km"])]
+	var pv: Dictionary = state.get("preview", {})
+	if rain_hover == Vector3.ZERO or not pv.get("valid", false) or pv.get("tool", -1) != weather_tool:
 		return head + " Point at the land."
-	var sp: Dictionary = state.get("species", {})
-	var extra: float = sim.rain_total_mm(rain_hover, sp.get("plain_direction", Vector3.UP))
-	if extra < 1.0:
-		return head + " Here it would miss the plain."
-	var normal: float = sp.get("plain_rain_mm", 0.0)
-	var need: float = sp.get("grain_need_mm", 0.0)
-	var verdict := "enough for a harvest even in a dry year" if normal * 0.8 + extra >= need else \
-		("enough in most years" if normal + extra >= need else "not enough on its own")
-	return head + " Here: the plain gets about %d mm more (%d with a normal year, %d needed): %s." % [
-		int(extra), int(normal + extra), int(need), verdict]
+	var lines: Array = [head, "Here: " + String(pv.get("summary", ""))]
+	var shown := 0
+	for fx in pv.get("effects", []):
+		if shown >= 4:
+			break
+		var before: float = fx["before"]
+		var after: float = fx["after"]
+		if absf(after - before) < 0.01 and absf(float(fx["food_after"]) - float(fx["food_before"])) < 0.01:
+			continue
+		shown += 1
+		lines.append("%s%s: harvest %d%% → %d%% of normal%s." % ["Downwind, " if fx["downwind"] else "",
+			EonFilm._sentence(String(fx["place"])) if not fx["downwind"] else String(fx["place"]),
+			int(round(before * 100.0)), int(round(after * 100.0)), " (the river would flood)" if fx["floods"] else ""])
+	return "\n".join(lines)
+
+
+# Sprint 5's name for it.
+func rain_preview_text() -> String:
+	return tool_preview_text()
+
+
+func _cast_tool(screen_pos: Vector2) -> void:
+	var dir := pick(screen_pos)
+	if dir == Vector3.ZERO or weather_tool < 0:
+		return
+	var tool := weather_tool
+	if tool == 0:
+		sim.rain(dir)
+	else:
+		sim.clear_skies(dir)
+	set_tool(-1)
+	if ui:
+		ui.flash("Clouds gather: half a year of rain begins." if tool == 0 else "The sky clears: half a year of sun, the rain held back.")
 
 
 func _cast_rain(screen_pos: Vector2) -> void:
-	var dir := pick(screen_pos)
-	if dir == Vector3.ZERO:
-		return
-	sim.rain(dir)
-	rain_armed = false
-	if ui:
-		ui.on_rain_changed()
-		ui.flash("Clouds gather: a year of rain begins. The people will see what the plain does with it.")
+	_cast_tool(screen_pos)
+
+
+# For scripted runs (tests, screenshots): aim the armed tool at a place
+# without the pointer; ZERO gives the pointer back.
+func set_tool_target(direction: Vector3) -> void:
+	_hover_override = direction.normalized() if direction != Vector3.ZERO else Vector3.ZERO
 
 
 # The place on the globe under a screen point, from whichever camera shows it.
@@ -635,6 +749,7 @@ func _restart_autosave() -> void:
 func _on_settings_changed() -> void:
 	_restart_autosave()
 	_sync_developer_mode()
+	_sync_attention()
 	ui.on_settings_changed()
 
 
@@ -681,6 +796,7 @@ func _process(_delta: float) -> void:
 			globe.update_data(sim, state)
 			globe.set_sky(state.get("sky", {}))
 			event_view.sync(state)
+			society_view.sync(state)
 			_update_sun_from_state()
 			if rebuilt:
 				selected_cell = -1
@@ -719,6 +835,8 @@ func _update_sun_from_state() -> void:
 
 
 func speed_years_per_second() -> float:
+	if state.has("speed_years_per_second"):
+		return float(state["speed_years_per_second"])
 	var speeds: PackedFloat64Array = SimCore.speed_values()
 	return speeds[clampi(state.get("speed_index", 3), 0, speeds.size() - 1)]
 
@@ -779,14 +897,21 @@ func _update_sun() -> void:
 
 func _update_cursor() -> void:
 	var ring_km := (minf(brush_radius_km, DRAG_MAX_KM) if brush_kind == DRAG else brush_radius_km) if brush_kind >= 0 else float(ACT_RADIUS_KM.get(act_kind, 0.0))
-	if rain_armed:
-		ring_km = SimCore.society_rules()["rain_radius_km"]
+	if weather_tool >= 0:
+		ring_km = SimCore.society_rules()["tools"][weather_tool]["radius_km"]
 	if ring_km <= 0.0 or not state.get("has_planet", false):
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		rain_hover = Vector3.ZERO
 		return
 	var dir := pick(get_viewport().get_mouse_position())
-	rain_hover = dir if rain_armed else Vector3.ZERO
+	if weather_tool >= 0 and _hover_override != Vector3.ZERO:
+		dir = _hover_override
+	rain_hover = dir if weather_tool >= 0 else Vector3.ZERO
+	# The core previews the armed tool where the pointer rests.
+	if weather_tool >= 0 and dir != Vector3.ZERO and (weather_tool != _preview_tool_sent or dir.angle_to(_preview_sent) > 0.002):
+		_preview_sent = dir
+		_preview_tool_sent = weather_tool
+		sim.set_tool_preview(weather_tool, dir)
 	if dir == Vector3.ZERO:
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		return
@@ -831,8 +956,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_wheel(mb)
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			_left_down = mb.pressed
-			if mb.pressed and rain_armed:
-				_cast_rain(mb.position)
+			if mb.pressed and weather_tool >= 0:
+				_cast_tool(mb.position)
 				_drag_moved = 1e9
 				return
 			if mb.pressed and act_kind > 0:
@@ -896,8 +1021,8 @@ func _region_input(event: InputEvent) -> bool:
 			_left_down = mb.pressed
 			if mb.pressed:
 				_drag_moved = 0.0
-				if rain_armed:
-					_cast_rain(mb.position)
+				if weather_tool >= 0:
+					_cast_tool(mb.position)
 					_drag_moved = 1e9
 			elif _drag_moved < 4.0:
 				_select_at(mb.position)
@@ -982,11 +1107,17 @@ func _handle_key(key: InputEventKey) -> void:
 	if key.shift_pressed and key.keycode in [KEY_S, KEY_M, KEY_C]:
 		toggle_view({KEY_S: "show_sun", KEY_M: "show_moon", KEY_C: "show_clouds"}[key.keycode])
 		return
-	# Part 2: the planet is locked; the weather is the one power.
+	# Part 2: the planet is locked; the weather is the power.
 	if locked():
 		match key.keycode:
 			KEY_R:
-				set_rain_armed(not rain_armed)
+				set_tool(0 if weather_tool != 0 else -1)
+				return
+			KEY_C:
+				set_tool(1 if weather_tool != 1 else -1)
+				return
+			KEY_F:
+				run_to_event()
 				return
 			KEY_G:
 				toggle_region_view()
@@ -995,12 +1126,15 @@ func _handle_key(key: InputEventKey) -> void:
 				toggle_history()
 				return
 			KEY_ESCAPE:
-				if rain_armed:
-					set_rain_armed(false)
+				if weather_tool >= 0:
+					set_tool(-1)
 					return
-			KEY_M, KEY_T, KEY_D, KEY_C, KEY_V, KEY_O, KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
+			KEY_EQUAL, KEY_KP_ADD, KEY_PERIOD:
+				set_speed(mini(state.get("speed_index", 1) + 1, max_speed_index()))
+				return
+			KEY_M, KEY_T, KEY_D, KEY_V, KEY_O, KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
 				if ui:
-					ui.flash("Locked since the age of life began: the land, the orbit and the acts stay as you left them. Your power now is the weather: Rain (R).")
+					ui.flash("Locked since the age of life began: the land, the orbit and the acts stay as you left them. Your power now is the weather: Rain (R) and Clear skies (C).")
 				return
 	match key.keycode:
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:

@@ -22,12 +22,14 @@ varying float v_season;
 varying vec4 v_air;
 varying vec3 v_biome;
 varying vec3 v_life;
+varying vec4 v_society;
 varying vec3 v_normal;
 varying vec3 sphere_dir;
 
 void vertex() {
 	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0), e = vec4(0.0);
 	vec3 biome = vec3(0.0), life = vec3(0.0);
+	vec4 soc = vec4(0.0);
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
 		float w = CUSTOM1[i];
@@ -38,6 +40,7 @@ void vertex() {
 		d += w * fetch_d(id);
 		e += w * fetch_e(id);
 		life += w * fetch_f(id);
+		soc += w * (society_on > 0.0 ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0));
 		biome += w * biome_colour(bi.r);
 	}
 	float h = CUSTOM0.w;
@@ -56,6 +59,7 @@ void vertex() {
 	v_air = e;
 	v_biome = biome;
 	v_life = life;
+	v_society = soc;
 	v_normal = NORMAL;
 }
 
@@ -71,6 +75,7 @@ void fragment() {
 	ice = max(ice, land * smoothstep(0.0, -6.0, peak_t));
 	vec3 col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, 0.0, up, v_current, v_air);
 	if (overlay == 0) col = with_life(col, land, v_life, v_annual_t, v_rain, ice);
+	if (overlay == 0) col = with_society(col, land * (1.0 - ice), v_society, up, 4200.0);
 	// Steep ground shows bare rock through its cover.
 	vec3 nw = normalize(v_normal);
 	float steep = 1.0 - smoothstep(0.80, 0.97, dot(nw, up));

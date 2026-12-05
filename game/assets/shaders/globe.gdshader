@@ -25,6 +25,7 @@ varying float v_rain_before; // annual rainfall before the last change (the ripp
 varying vec3 v_biome;
 varying float v_selected;
 varying vec3 v_life;       // life's arrival, its cover, wet ground (texture F)
+varying vec4 v_society;    // soil water, fields, crop, flood (texture G, Part 2)
 varying float v_annual_t;
 varying vec3 sphere_dir;
 
@@ -51,6 +52,7 @@ void vertex() {
 	v_biome = biome_colour(b.r);
 	v_selected = id == selected_cell ? 1.0 : 0.0;
 	v_life = fetch_f(id);
+	v_society = society_on > 0.0 ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0);
 	v_annual_t = b.a;
 }
 
@@ -65,6 +67,7 @@ void fragment() {
 	float ice = season_ice(v_ice, v_season, up);
 	vec3 col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, v_cradle, up, v_current, v_air);
 	if (overlay == 0) col = with_life(col, land, v_life, v_annual_t, v_rain, ice);
+	if (overlay == 0) col = with_society(col, land * (1.0 - ice), v_society, up, 1400.0);
 	// Erupting provinces: dark fresh basalt, and fissures that glow by night.
 	vec4 lava = overlay == 0 ? lava_at(up) : vec4(0.0);
 	col = mix(col, vec3(0.07, 0.065, 0.06), lava.w * land);

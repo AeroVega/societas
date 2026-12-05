@@ -34,6 +34,8 @@ var _tex_d: ImageTexture
 var _tex_e: ImageTexture
 var _e_key := -1              # texture E's key as last uploaded (0: it changes every snapshot)
 var _tex_f: ImageTexture      # life's arrival, its cover, wet ground (sprint 5)
+var _tex_g: ImageTexture      # Part 2: soil water, fields, crops, floods (sprint 6)
+var _g_key := 0
 var _f_key := -1
 var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the film's
 var film_eon := -1.0          # the eon film's age while it plays; negative follows the clock
@@ -270,6 +272,20 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			_tex_e.update(img_e)
 		if fresh_f:
 			_tex_f.update(img_f)
+	# Texture G (Part 2) changes with the season, the player's weather and the people.
+	var g_key: int = sim.get_texture_g_key()
+	if g_key == 0:
+		_set_surface("society_on", 0.0)
+	elif g_key != _g_key or _tex_g == null or _tex_g.get_size() != Vector2(w, h):
+		var img_g := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_g())
+		if _tex_g == null or _tex_g.get_size() != Vector2(w, h):
+			_tex_g = ImageTexture.create_from_image(img_g)
+			for m in [_smooth_material, _cells_material] + _extra:
+				m.set_shader_parameter("data_g", _tex_g)
+		else:
+			_tex_g.update(img_g)
+		_set_surface("society_on", 1.0)
+	_g_key = g_key
 	var params: Dictionary = state.get("params", {})
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)
@@ -481,6 +497,23 @@ func set_probe(direction: Vector3) -> void:
 
 func set_map_light(direction: Vector3) -> void:
 	_set_surface("map_light", direction.normalized())
+
+
+# Rings on the land (sprint 6): [{direction, angle (radians), color}], at most 12.
+func set_marks(marks: Array) -> void:
+	var dirs: Array[Vector4] = []
+	var colors: Array[Vector4] = []
+	for m in marks.slice(0, 12):
+		var d: Vector3 = (m["direction"] as Vector3).normalized()
+		var c: Color = m["color"]
+		dirs.append(Vector4(d.x, d.y, d.z, m["angle"]))
+		colors.append(Vector4(c.r, c.g, c.b, c.a))
+	while dirs.size() < 12:
+		dirs.append(Vector4.ZERO)
+		colors.append(Vector4.ZERO)
+	_set_surface("marks", dirs)
+	_set_surface("mark_colors", colors)
+	_set_surface("mark_count", mini(marks.size(), 12))
 
 
 func set_cursor(direction: Vector3, angle: float, width: float) -> void:

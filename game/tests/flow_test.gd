@@ -309,27 +309,60 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return main.state["species"]["name"] == "Flowfolk", 5.0)
 	_check(main.state["species"]["name"] == "Flowfolk", "the species takes its name")
 	_check(main.state["species"]["circumstances"].size() >= 4, "and the circumstances the world handed it")
-	# Watching or rain: mana pays for a year of rain over the dry plain.
+	# Part 2 (sprint 6): a people on the land, the weather tools, the record.
+	Game.set_setting("attention", 0)  # the walkthrough runs on; attention is checked below
 	var rules: Dictionary = SimCore.society_rules()
 	_check(main.state["society"]["mana"] == rules["start_mana"], "Part 2 starts with mana for one rain")
-	main.set_rain_armed(true)
-	main.rain_hover = main.state["species"]["plain_direction"]
-	_check(main.rain_armed and main.rain_preview_text().contains("plain gets about"), "the rain is previewed before it is paid for")
-	main.set_rain_armed(false)
-	main.sim.rain(main.state["species"]["plain_direction"])
-	await _wait_for(func(): return main.state["society"]["rains"].size() == 1, 5.0)
-	_check(main.state["society"]["mana"] == rules["start_mana"] - rules["rain_cost"], "rain costs mana")
-	main.set_speed(4)
+	_check(main.state["society"]["groups"].size() >= 1 and main.state["society"]["population"] > 0.0,
+		"the people live in bands in their homeland")
+	var plain: Vector3 = main.state["species"]["plain_direction"]
+	main.set_tool(0)
+	main.set_tool_target(plain)
+	await _wait_for(func(): return main.state.get("preview", {}).get("valid", false) and main.state["preview"]["tool"] == 0, 5.0)
+	_check(main.rain_armed and main.tool_preview_text().contains("Here:"), "the rain is previewed before it is paid for")
+	_check(main.state["preview"]["cost"] == rules["tools"][0]["cost"] and main.state["preview"]["radius_km"] == rules["tools"][0]["radius_km"],
+		"the preview gives the cost and the reach")
+	main.set_tool(1)
+	await _wait_for(func(): return main.state.get("preview", {}).get("tool", -1) == 1, 5.0)
+	_check(main.tool_preview_text().begins_with("Clear skies"), "clear skies are previewed too")
+	main.set_tool(-1)
+	main.set_tool_target(Vector3.ZERO)
+	main.sim.rain(plain)
+	await _wait_for(func(): return main.state["society"]["events"].size() == 2, 5.0)
+	_check(main.state["society"]["mana"] == rules["start_mana"] - rules["tools"][0]["cost"], "rain costs mana")
+	_check(main.state["society"]["events"].size() == 2 and not main.state["society"]["events"][1]["player"],
+		"and moves moisture downwind")
+	main.set_speed(1)
 	main.set_paused(false)
-	await _wait_for(func(): return main.state["society"]["rains"].size() == 1 and main.state["society"]["rains"][0]["clouds"] > 0.5, 10.0)
+	await _wait_for(func(): return main.state["society"]["events"].size() >= 1 and main.state["society"]["events"][0]["clouds"] > 0.5, 10.0)
 	_check(main.sim.get_texture_f_key() == 0, "the rain shows on the ground while it falls")
 	await _wait_for(func(): return main.state["society"]["first_harvest_years"] > 0.0, 30.0)
 	_check(main.state["society"]["first_harvest_years"] > 0.0, "the rain brings the first harvest")
-	_check(main.state["society"]["mana"] == rules["start_mana"] - rules["rain_cost"] + rules["first_harvest_mana"],
+	_check(main.state["society"]["mana"] == rules["start_mana"] - rules["tools"][0]["cost"] + rules["first_harvest_mana"],
 		"which earns mana, once")
+	_check(main.state["society"]["cultivation"], "and teaches them to sow")
+	await _wait_for(func(): return main.sim.get_texture_g_key() != 0, 5.0)
+	_check(main.sim.get_texture_g_key() != 0 and main.globe._tex_g != null, "the season shows on the land (texture G)")
+	_check(main.society_view._settlements.multimesh.instance_count == main.state["society"]["groups"].size(),
+		"every group has a settlement on the land")
+	await _wait_for(func(): return main.society_view._rivers.mesh != null, 5.0)
+	_check(main.region_view.active and main.society_view._rivers.mesh != null, "the known land's rivers show close up")
 	main.set_speed(10)
 	await tree.create_timer(0.3).timeout
-	_check(main.state["speed_index"] <= rules["last_speed_index"], "Part 2 runs no faster than 10 years a second")
+	_check(main.state["speed_index"] <= rules["last_speed_index"] and main.state["speed_names"].size() == rules["speeds"].size(),
+		"Part 2 has its own speeds, a season to 30 years a second")
+	_check(main.ui._speed_label.text == main.state["speed_names"][main.state["speed_index"]], "and the time bar names them")
+	# Time that knows what matters: the next event pauses time, and says what it was.
+	Game.set_setting("attention", 3)
+	main.run_to_event()
+	await _wait_for(func(): return main.state.get("paused", false), 30.0)
+	_check(main.state.get("paused", false) and main.state["society"]["interrupt"]["years"] > 0.0,
+		"fast forward stops at the next event")
+	await _wait_for(func(): return main.ui._interrupt != null and main.ui._interrupt.visible, 5.0)
+	_check(main.ui._interrupt != null and main.ui._interrupt.visible, "and the banner says what happened")
+	Game.set_setting("attention", 0)
+	_check(main.ui.part2._dials["population"][0].text != "" and main.ui.part2._watch.get_child_count() > 0,
+		"the panel shows the three dials and what to watch")
 	main.set_paused(true)
 	main.history_panel.refresh(true)
 	await tree.process_frame
