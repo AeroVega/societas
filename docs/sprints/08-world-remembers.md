@@ -25,20 +25,13 @@ Sprint 7 is intended to make society more than one people: geography separates p
 
 The Dec 5 review sets the long-term direction: Societas is a world-history generator disguised as a planetary sandbox. The world should carry visible evidence of its past. Sprint 8 is the first playable proof of that direction. The flood is a model, not a list of required features: one intervention might save a harvest now while making a settlement more vulnerable later. Show the resulting adaptation on the map first; use the record or chronicles to explain what the player can already see. The point is to give the player a reason to watch what happens next, not to reward disaster or require them to save a particular people. Keep this sprint to one coherent, playable chain with an observable result. Do not build a general history archive, historical viewing mode, legacy score, or several parallel memory systems.
 
-## Direction decisions from the owner review
+## Owner direction for this sprint
 
-- Let consequences determine what lingers. A single dry summer can fade quickly; repeated smaller events can build up and change behavior, even if no one event would do so alone. Carry that principle forward; Sprint 8 does not need to add or tune a general accumulation system.
-- A physical trace can outlast the story's prominence. For Sprint 8, leave one trace visible on the map after the immediate event has passed. Make that trace selectable as an artifact and surface a short, optional clue through the existing record or chronicles. The clue should help the player understand the place, not count toward a collection. Do not keep story text on screen or add a new history interface to prove memory.
+Let one physical trace outlast the event and any on-screen notice. Make it selectable as an artifact and show one short, reliable clue through the existing record or chronicles. It is a clue about the place, not a collectible. Do not add a new history screen or an accumulation or fading system.
 
-### Carry forward after Sprint 8
+If the underlying model records displacement, use that evidence to distinguish people who moved from people who died. Do not build a new migration or population system for this test.
 
-- People carry learned habits when they move; places keep physical evidence. Newcomers can learn from the place without automatically inheriting its former inhabitants' habits.
-- When testing attachment to a homeland, start with one effect: a people that lived there a long time can be more inclined to resettle there if conditions allow. Attachment can pull them back while experience still teaches them to avoid hazardous ground. Defer visits, rituals and other reasons to return without settling.
-- A split should follow sustained loss of contact and locally transmitted habits diverging, not distance alone. Make the cause visible: contrast a long but active river corridor with a shorter mountain crossing where contact fades and behavior diverges. The map should give the player evidence; the chronicle can confirm it.
-- Reunification is possible but harder than separation. Contact and trade can resume without shared identity. Test whether sustained exchange and shared practice can eventually bring groups together, and whether players can distinguish renewed contact from reunification. Do not add either mechanic in Sprint 8.
-- Fight as history, not a tally: a raid is an incident, while a war is an ongoing conflict the player can recognize and follow live. Test one visibly unfolding contest with an uncertain outcome before widening combat scope. Later traces should enrich the story, not be the only way to learn that war happened. Preserve indirect control.
-- Owner playtest on `276cb25`: settlement halos distinguish individual settlements but make it slow to read where one people's lands end and another's begin. Prototype map boundaries before tackling live war presentation. Show well-established areas clearly and avoid inventing hard borders in unsettled or mixed areas. Test whether a player can tell at a glance which places belong with which people. Do not add territorial simulation in Sprint 8.
-- As artifacts age, the available account can become incomplete or uncertain while the physical evidence remains. Show what is known without inventing missing details. Defer general rules for fading or partial records until after Sprint 8; provide a clear causal clue for the sprint's one trace.
+[The design follow-up](../reviews/game-direction-follow-up.md) records ideas beyond Sprint 8. It is not part of the build assignment.
 
 ## The test for this sprint
 
