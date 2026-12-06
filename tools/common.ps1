@@ -46,8 +46,19 @@ function Get-SConsCommand {
     throw "SCons not found. Install it with: py -m pip install scons"
 }
 
+function Ensure-MinGWOnPath {
+    if (Get-Command g++ -ErrorAction SilentlyContinue) { return }
+    foreach ($dir in @("C:\msys64\ucrt64\bin", "C:\msys64\mingw64\bin", "C:\ProgramData\mingw64\mingw64\bin")) {
+        if (Test-Path (Join-Path $dir "g++.exe")) {
+            $env:PATH = "$dir;$env:PATH"
+            return
+        }
+    }
+}
+
 function Invoke-SCons {
     param([string[]]$Arguments = @())
+    Ensure-MinGWOnPath
     $cmd = Get-SConsCommand
     $exe = $cmd[0]
     $rest = @()

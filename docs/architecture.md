@@ -61,8 +61,8 @@ societas/
     tests/              native unit tests (doctest), mirror core/src
   extern/               third-party code (godot-cpp submodule, vendored doctest and stb_image)
   docs/                 design notes, architecture, decisions
-  tools/                common.ps1 (Godot and SCons lookup), build, run-demo, smoke-test,
-                        benchmark, screenshots, review-kit, export-playtest, make_templates.py
+  tools/                common.ps1 (Godot and SCons lookup), ci.ps1 (standardized CI suite), build, run-demo,
+                        smoke-test, benchmark, screenshots, review-kit, export-playtest, make_templates.py
   build/                native test output (ignored by git)
 ```
 
@@ -78,6 +78,7 @@ societas/
 - Extension: `scons platform=windows use_mingw=yes` from the repo root writes `game/bin/societas_sim.<platform>.<target>.<arch>.dll` (or `tools/build.ps1`).
 - Native tests: `scons tests platform=windows use_mingw=yes`, then run `build/sim_tests` from the repo root (some tests read the templates), or `tools/build.ps1 -Tests`. A failed `REQUIRE` stops the run (the core has no exceptions to unwind with). `scons tests_checked` builds `build/sim_tests_checked` with the standard library's bounds checks, for hunting a bad index. Diagnostics that print a society's timeline or a scripted half hour of play are skipped by default (`--no-skip`).
 - Godot smoke test: `tools/smoke-test.ps1` (headless): the extension check, then `game/tests/flow_test.gd` through the play scene in its own save folder. Every run with command-line arguments (tests, screenshots, the benchmark) saves in `user://tool_saves/` and uses `user://tool_settings.cfg`, never the player's own.
+- Standardized CI suite: `tools/ci.ps1` (also run on pull requests and pushes to `main` via `.github/workflows/ci.yml`) runs source/LFS/git-tracking hygiene checks, extension and test builds, native tests (`build/sim_tests` and the `sim_tests_checked` subset), `tools/smoke-test.ps1`, and Go launcher tests (`tools/launcher`).
 - Frame-rate benchmark: `tools/benchmark.ps1`; screenshots: `tools/screenshots.ps1`; template review kit: `tools/review-kit.ps1`.
 - The full habitability sweep (all 3,072 preset combinations, about 105 s): `build/sim_tests -tc="every preset combination*all*" --no-skip`.
 - All need `git submodule update --init` first for godot-cpp, and `git lfs pull` for the templates.

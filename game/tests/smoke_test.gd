@@ -148,9 +148,40 @@ func _initialize() -> void:
 	_check(mid["undo_count"] == undo_start, "the open drag is not a step yet")
 	_check(sim.cell_info(brushed)["elevation_m"] == before, "undo restores the terrain")
 	_check(absf(after_undo["relief"]["max_height_m"] - 9000.0) < 1.0, "relief limit in the state")
+	_check_scripts_and_scenes()
 	if _failures == 0:
 		print("PASS")
 		quit(0)
 	else:
 		print("FAILED: ", _failures)
 		quit(1)
+
+
+func _collect_resources(dir_path: String, out: PackedStringArray) -> void:
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var entry := dir.get_next()
+	while entry != "":
+		if entry != "." and entry != "..":
+			var full := dir_path.path_join(entry)
+			if dir.current_is_dir():
+				_collect_resources(full, out)
+			elif entry.ends_with(".gd") or entry.ends_with(".tscn"):
+				out.append(full)
+		entry = dir.get_next()
+	dir.list_dir_end()
+
+
+func _check_scripts_and_scenes() -> void:
+	var paths := PackedStringArray()
+	_collect_resources("res://scripts", paths)
+	_collect_resources("res://scenes", paths)
+	var bad: Array[String] = []
+	for path in paths:
+		if load(path) == null:
+			bad.append(path)
+	_check(bad.is_empty() and paths.size() >= 30, "all GDScript files and scenes load cleanly (%d checked)" % paths.size())
+	for path in bad:
+		print("    failed to load: ", path)

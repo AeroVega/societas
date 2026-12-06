@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test Suite
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      SCONS_CACHE: ${{ github.workspace }}\.scons_cache
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install SCons
+        shell: pwsh
+        run: python -m pip install --upgrade pip scons
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/launcher/go.mod
+
+      - name: Cache SCons and godot-cpp
+        uses: actions/cache@v4
+        with:
+          path: |
+            extern/godot-cpp/gen
+            extern/godot-cpp/bin
+            .scons_cache
+          key: ${{ runner.os }}-mingw-scons-${{ hashFiles('.gitmodules', 'extern/godot-cpp/SConstruct', 'extern/godot-cpp/gdextension/**') }}-${{ hashFiles('SConstruct', 'sim/**') }}
+          restore-keys: |
+            ${{ runner.os }}-mingw-scons-${{ hashFiles('.gitmodules', 'extern/godot-cpp/SConstruct', 'extern/godot-cpp/gdextension/**') }}-
+            ${{ runner.os }}-mingw-scons-
+
+      - name: Cache Godot 4.7.2
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\godot-4.7.2
+          key: ${{ runner.os }}-godot-4.7.2-stable-win64
+
+      - name: Install Godot 4.7.2
+        shell: pwsh
+        run: |
+          $dir = "${{ runner.temp }}\godot-4.7.2"
+          $console = Get-ChildItem -Path $dir -Recurse -Filter "Godot_v4.7.2-stable_win64_console.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $console) {
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $zip = Join-Path $env:RUNNER_TEMP "godot-4.7.2.zip"
+            Invoke-WebRequest -Uri "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip" -OutFile $zip
+            Expand-Archive -Path $zip -DestinationPath $dir -Force
+            Remove-Item $zip -Force
+            $console = Get-ChildItem -Path $dir -Recurse -Filter "Godot_v4.7.2-stable_win64_console.exe" | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $console) { throw "Godot_v4.7.2-stable_win64_console.exe not found under $dir" }
+          "GODOT=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run CI suite
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1

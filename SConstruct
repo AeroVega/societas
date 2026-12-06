@@ -69,6 +69,7 @@ Default(library)
 
 # Native tests: core only, never linked against Godot.
 test_env = core_env.Clone()
+test_env["LIBS"] = [lib for lib in test_env.get("LIBS", []) if "godot-cpp" not in str(lib)]
 test_env.Append(CPPPATH=["extern/"])
 # The core shares godot-cpp's -fno-exceptions, so REQUIRE cannot unwind a test
 # case; sim/tests/main.cpp stops the whole run on a failed REQUIRE instead.
