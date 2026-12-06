@@ -172,12 +172,12 @@ func _add_entry(e: Dictionary, emerged: float) -> void:
 			n.add_theme_color_override("font_color", UiTheme.TEXT)
 			_box.add_child(n)
 	if e.get("has_before", false):
-		var before := "Before: %s people, %s for the year ahead" % [Part2Panel._num(e["before_people"]), Part2Panel._months(float(e["before_food_year"]))]
+		var before := "Before: %s people, %s for the year ahead" % [Part2Hud.num(e["before_people"]), Part2Hud.months(float(e["before_food_year"]))]
 		if float(e.get("before_harvest", 0.0)) > 0.0:
 			before += ", the harvest heading for %d%% of normal" % int(round(float(e["before_harvest"]) * 100.0))
 		var after := "After: still unfolding."
 		if e.get("has_after", false):
-			after = "After: %s people, %s for the year ahead" % [Part2Panel._num(e["after_people"]), Part2Panel._months(float(e["after_food_year"]))]
+			after = "After: %s people, %s for the year ahead" % [Part2Hud.num(e["after_people"]), Part2Hud.months(float(e["after_food_year"]))]
 			if float(e.get("after_harvest", 0.0)) > 0.0:
 				after += ", the last harvest at %d%% of normal" % int(round(float(e["after_harvest"]) * 100.0))
 		var ba := UiTheme.note(before + ".  " + after + ("" if after.ends_with(".") else "."))

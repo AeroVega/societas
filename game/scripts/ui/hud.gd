@@ -104,18 +104,18 @@ var _pace_samples: Array = []   # [msec, pace], about the last two seconds
 var _coast_ref := -1.0          # cradle coast before the latest change, for "+850 km"
 var _coast_shown := -1.0
 var _coast_delta_until := 0
-var _banner: PanelContainer
-var _banner_title: Label
-var _banner_text: Label
-var _banner_until := 0
 var _legend_life := false
 # Part 2 (sprint 5).
-var part2: Part2Panel
+var part2: Part2Hud
 var _part1_boxes: Array[VBoxContainer] = []
 var _commit_button: Button
 var _subtitle: Label
 var _history_note: Label
 var _locked_shown := false
+var _skip_button: Button
+var _attention_button: MenuButton
+var _stopped_icon: UiIcons.IconView
+var _overlay_panel: PanelContainer
 
 
 func setup(main_node: Node) -> void:
@@ -138,7 +138,6 @@ func setup(main_node: Node) -> void:
 	_flash.offset_bottom = -164
 	_flash.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(_flash)
-	_build_banner()
 	_build_alarm()
 	_build_ripple()
 	minimaps = MinimapPanel.new()
@@ -231,53 +230,78 @@ func _slider(parent: Control, key: String, title: String, lo: float, hi: float, 
 	return s
 
 
+# Sprint 9: Part 1's panel no longer scrolls. What a player needs at every
+# moment stays on top (the way into the age of life, life's progress, the
+# planet's fate); the controls sit in five sections, one shown at a time,
+# each picked by an icon; explanations moved into tooltips. Part 2 hides the
+# panel: its own interface is Part2Hud.
+const SECTIONS := [["life", "First life: what helps and holds back life's chemistry"], ["orbit", "Star and orbit"],
+	["planet", "The planet: size, water, readings and the air over time"], ["sculpt", "Sculpt the land"],
+	["acts", "Acts and the moon"]]
+var _left: PanelContainer
+var _sections: Array[VBoxContainer] = []
+var _section_buttons: Array[Button] = []
+var _status_life: Label
+
+
 func _build_left_panel() -> void:
-	var panel := _panel(Control.PRESET_LEFT_WIDE)
+	var panel := _panel(Control.PRESET_TOP_LEFT)
+	_left = panel
 	panel.offset_left = 12
 	panel.offset_top = 12
-	panel.offset_bottom = -12
-	panel.offset_right = 12 + PANEL_WIDTH
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	panel.custom_minimum_size = Vector2(PANEL_WIDTH, 0)
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_theme_constant_override("separation", 6)
-	scroll.add_child(box)
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+	_subtitle = Label.new()  # kept for the flow of _sync_part; not shown
+	_subtitle.visible = false
+	box.add_child(_subtitle)
 
-	var title := Label.new()
-	title.text = "Societas"
-	title.add_theme_font_size_override("font_size", 26)
-	box.add_child(title)
-	_subtitle = _note(box, "Shape the stage: the star, the orbit, the oceans and the land.")
-
-	# Part 2 (sprint 5): the species, mana and the rain, shown once the
-	# planet is committed; Part 1's controls hide then.
-	part2 = Part2Panel.new()
+	# Part 2 (sprint 9): its own interface, over the whole screen.
+	part2 = Part2Hud.new()
+	add_child(part2)
 	part2.setup(main)
 	part2.visible = false
-	box.add_child(part2)
 
 	var outer := box
 	box = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
+	box.add_theme_constant_override("separation", 8)
 	outer.add_child(box)
 	_part1_boxes.append(box)
 	_commit_button = _button(box, "Begin the age of life…", func(): main.commit_panel.open())
 	_commit_button.custom_minimum_size = Vector2(0, 40)
 	_commit_button.tooltip_text = "Lock the planet and watch billions of years pass, until the first species that makes tools appears."
 
-	# The goal of this chapter comes first, then what could end it.
-	_build_life_section(box)
+	# Always in view: life's progress and the planet's fate.
+	_build_life_status(box)
 	_build_fate_section(box)
 
+	# The sections, one at a time.
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 4)
+	box.add_child(tabs)
+	var group := ButtonGroup.new()
+	for i in SECTIONS.size():
+		var b := UiIcons.button(SECTIONS[i][0], SECTIONS[i][1], func(): _show_section(i), "", 20.0)
+		b.toggle_mode = true
+		b.button_group = group
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tabs.add_child(b)
+		_section_buttons.append(b)
+		var sec := VBoxContainer.new()
+		sec.add_theme_constant_override("separation", 6)
+		box.add_child(sec)
+		_sections.append(sec)
+	_build_life_section(_sections[0])
+	box = _sections[1]
+
 	# Star and orbit
-	_heading(box, "Star and orbit")
-	_band_note = _note(box, "")
+	_band_note = Label.new()  # its words went into the zone slider's tooltip
 	_slider(box, "zone", "Habitable zone", 0.0, 1.0, 0.001,
 		func(v): return "%.2f AU" % _zone_from(v),
 		func(v): _queue_param("zone_distance_au", _zone_from(v)))
-	_note(box, "Moves the zone, keeping your sunlight: sets the year's length.")
+	_sliders["zone"].tooltip_text = "Moves the zone, keeping your sunlight: sets the year's length."
 	_slider(box, "ratio", "Orbit within zone", 0.95, 1.68, 0.001,
 		func(v): return "%.2f × zone" % v,
 		func(v): _queue_param("orbit_ratio", v))
@@ -301,11 +325,11 @@ func _build_left_panel() -> void:
 	box.add_child(_locked)
 
 	# Planet
-	_heading(box, "Planet")
+	box = _sections[2]
 	_slider(box, "radius", "Radius", 3389.5, 15927.5, 0.5,
 		func(v): return "%.0f km (%.2f × Earth)" % [v, v / 6371.0],
 		func(v): _queue_param("radius_km", v), true)
-	_radius_note = _note(box, "")
+	_radius_note = Label.new()  # its words go into the slider's tooltip
 	_slider(box, "ocean", "Ocean level", -4000.0, 4000.0, 10.0,
 		func(v): return "%+.0f m" % v,
 		func(v): _queue_param("ocean_level_m", v))
@@ -313,29 +337,32 @@ func _build_left_panel() -> void:
 	# Developer mode keeps the slider.
 	_ocean_row = [_value_labels["ocean"].get_parent(), _sliders["ocean"]]
 	_build_water_section(box)
-
-	box = outer
-	_heading(box, "Readings")
 	_readout = Label.new()
 	_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_readout.add_theme_font_size_override("font_size", FONT_SIZE - 1)
+	_readout.add_theme_font_size_override("font_size", FONT_SIZE - 2)
+	_readout.add_theme_color_override("font_color", UiTheme.MUTED)
 	box.add_child(_readout)
-	_heading(box, "Atmosphere over time")
 	_history = HistoryChart.new()
+	_history.tooltip_text = "Carbon dioxide and temperature over time. At 100,000 years a second or faster, nudge the orbit and watch carbon dioxide answer."
 	box.add_child(_history)
-	_history_note = _note(box, "At 100,000 years per second or faster, nudge the orbit and watch carbon dioxide answer.")
+	_history_note = Label.new()
+	_history_note.visible = false
 
-	box = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	outer.add_child(box)
-	_part1_boxes.append(box)
 	# Sculpt
-	_heading(box, "Sculpt")
+	box = _sections[3]
 	var brush_row := HBoxContainer.new()
-	for item in [["Sculpt (R)", 0], ["Smooth (M)", 1], ["Roughen (T)", 2], ["Drag (D)", 3]]:
+	var brush_tips := [
+		"Sculpt (R): left-drag raises, right-drag lowers",
+		"Smooth (M): left-drag smooths, right-drag roughens",
+		"Roughen (T): left-drag roughens, right-drag smooths",
+		"Drag (D): moves the land with the pointer; right-drag spins the globe",
+	]
+	for item in [["Sculpt", 0], ["Smooth", 1], ["Roughen", 2], ["Drag", 3]]:
 		var kind: int = item[1]
 		var b := _button(brush_row, item[0], func(): main.set_brush(kind if main.brush_kind != kind else -1), true)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.tooltip_text = brush_tips[kind] + "
+Shift-scroll sizes the brush, Ctrl-scroll sets its strength; middle-drag moves the camera."
 		_brush_buttons.append(b)
 	box.add_child(brush_row)
 	_brush_size = _slider(box, "brush_size", "Brush size", 50.0, 3000.0, 10.0,
@@ -348,21 +375,34 @@ func _build_left_panel() -> void:
 	_undo_button = _button(undo_row, "Undo (Ctrl+Z)", func(): main.undo())
 	_redo_button = _button(undo_row, "Redo (Ctrl+Y)", func(): main.redo())
 	box.add_child(undo_row)
-	_note(box, "Left-drag applies the brush, right-drag its opposite: Sculpt raises and lowers, Smooth and Roughen trade places. Drag moves the land; right-drag then spins the globe. Middle-drag moves the camera, Shift-scroll sizes the brush, Ctrl-scroll sets its strength. Gravity caps how high and deep the land can go.")
 	_relief_note = _note(box, "")
 
-	box = outer
-	var menu_row := HBoxContainer.new()
-	_button(menu_row, "Menu (Esc)", func(): main.pause_menu.open())
-	_button(menu_row, "Help (H)", toggle_help)
-	box.add_child(menu_row)
+	# Acts and the moon
+	_build_acts_section(_sections[4])
+	_show_section(int(Game.settings.get("part1_section", 0)) if Game.settings.has("part1_section") else 0)
+
+
+func _show_section(i: int) -> void:
+	i = clampi(i, 0, _sections.size() - 1)
+	for k in _sections.size():
+		_sections[k].visible = k == i
+		_section_buttons[k].set_pressed_no_signal(k == i)
+	if _history and _sections[2].visible:
+		_history_ms = 0
 
 
 # First life: the chemistry so far, its pace against an Earth-like planet's,
 # what each factor contributes, and what holds it back most. Every number
 # comes from the core's odds; this only lays them out.
-func _build_life_section(box: VBoxContainer) -> void:
-	_heading(box, "First life")
+# Sprint 9: always in view, one line: life's chemistry so far.
+func _build_life_status(box: VBoxContainer) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.tooltip_text = "First life: the prebiotic chemistry so far. The first section says what helps and what holds it back."
+	var ic := UiIcons.view("life", 18, Palette.LIFE_RING)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ic)
 	_life_progress = ProgressBar.new()
 	_life_progress.min_value = 0.0
 	_life_progress.max_value = 1.0
@@ -372,10 +412,22 @@ func _build_life_section(box: VBoxContainer) -> void:
 	fill.bg_color = Palette.LIFE_RING
 	fill.set_corner_radius_all(3)
 	_life_progress.add_theme_stylebox_override("fill", fill)
-	box.add_child(_life_progress)
+	_life_progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_life_progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_life_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_life_progress)
 	_life_progress_label = Label.new()
 	_life_progress_label.add_theme_font_size_override("font_size", FONT_SIZE - 1)
-	box.add_child(_life_progress_label)
+	_life_progress_label.custom_minimum_size = Vector2(64, 0)
+	_life_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(_life_progress_label)
+	box.add_child(row)
+
+
+# First life: its pace against an Earth-like planet's, what each factor
+# contributes, and what holds it back most. Every number comes from the
+# core's odds; this only lays them out.
+func _build_life_section(box: VBoxContainer) -> void:
 	_life_pace = Label.new()
 	_life_pace.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_life_pace.add_theme_font_size_override("font_size", FONT_SIZE - 1)
@@ -407,6 +459,7 @@ func _build_life_section(box: VBoxContainer) -> void:
 		_life_rows[item[0]] = [bar, value]
 	_life_hint = _note(box, "")
 	_life_hint.add_theme_color_override("font_color", Color(0.98, 0.85, 0.55))
+	_life_hint.mouse_filter = Control.MOUSE_FILTER_PASS
 	_life_run = _button(box, "Run to first life", func(): main.run_to_life())
 	_life_run.tooltip_text = "Top speed until life appears; the game pauses on the moment."
 	_life_done = _note(box, "")
@@ -417,7 +470,6 @@ func _build_life_section(box: VBoxContainer) -> void:
 # The planet's fate: two dials, warmth toward a runaway greenhouse and cold
 # toward a runaway freeze, and the most advanced warning sign in words.
 func _build_fate_section(box: VBoxContainer) -> void:
-	_heading(box, "The planet's fate")
 	_hot_dial = FateDial.new()
 	_hot_dial.setup("Greenhouse (Venus)", true)
 	box.add_child(_hot_dial)
@@ -426,6 +478,7 @@ func _build_fate_section(box: VBoxContainer) -> void:
 	box.add_child(_cold_dial)
 	_fate_sign = _note(box, "")
 	_fate_sign.add_theme_color_override("font_color", UiTheme.WARN)
+	_fate_sign.visible = false
 
 
 # Water and the acts that change it: an icy comet brings water, a volcanic
@@ -435,7 +488,9 @@ func _build_water_section(box: VBoxContainer) -> void:
 	_water_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_water_label.add_theme_font_size_override("font_size", FONT_SIZE - 1)
 	box.add_child(_water_label)
-	_heading(box, "Acts")
+
+
+func _build_acts_section(box: VBoxContainer) -> void:
 	var row := HBoxContainer.new()
 	for item in [["Icy comet (C)", 1], ["Volcanic age (V)", 2]]:
 		var kind: int = item[1]
@@ -445,7 +500,9 @@ func _build_water_section(box: VBoxContainer) -> void:
 	_act_buttons[0].tooltip_text = "Brings about 25 m of water (the whole planet's worth), leaves a crater and a short warm pulse."
 	_act_buttons[1].tooltip_text = "For 3 million years: 15 times the volcanoes' carbon dioxide and some water vapour, and a lava province.\nAges that overlap add up."
 	box.add_child(row)
-	_act_note = _note(box, "Pick an act, then click the globe where it happens. Acts are events in the world: undo doesn't reverse them.")
+	_act_note = _note(box, "")
+	_act_note.add_theme_color_override("font_color", UiTheme.ACCENT)
+	_act_note.visible = false
 	_build_moon_section(box)
 
 
@@ -500,14 +557,10 @@ func _refresh_moon() -> void:
 func on_act_changed() -> void:
 	for i in _act_buttons.size():
 		_act_buttons[i].set_pressed_no_signal(main.act_kind == i + 1)
-	if main.act_kind == 1:
-		_act_note.text = "Click where the comet strikes. Esc to cancel."
-	elif main.act_kind == 2:
-		_act_note.text = "Click where the lava wells up. Esc to cancel."
-	elif main.act_kind == 3:
-		_act_note.text = "Click where the impactor strikes. Esc to cancel."
-	else:
-		_act_note.text = "Pick an act, then click the globe where it happens. Acts are events in the world: undo doesn't reverse them."
+	# Acts can't be undone: said when one is armed, where the player decides.
+	_act_note.visible = main.act_kind > 0
+	if main.act_kind > 0:
+		_act_note.text = "Click the globe · can't be undone · Esc cancels"
 
 
 func _water_text(state: Dictionary) -> String:
@@ -534,8 +587,8 @@ func _update_fate(state: Dictionary) -> void:
 	_hot_dial.set_value(f.get("hot", 0.0))
 	_cold_dial.set_value(f.get("cold", 0.0))
 	var sign: String = f.get("sign", "")
-	_fate_sign.text = sign if sign != "" else "Calm: no warning signs."
-	_fate_sign.add_theme_color_override("font_color", UiTheme.WARN if sign != "" else UiTheme.MUTED)
+	_fate_sign.text = sign
+	_fate_sign.visible = sign != ""
 	_water_label.text = _water_text(state)
 
 
@@ -607,42 +660,11 @@ func on_fate_stage(f: Dictionary, stage: int, first: bool) -> void:
 			else "The planet is locked in ice and its air is thinning; this world is becoming a Mars.") if lost else sign
 		var how := "" if lost else (" Cool it: let a volcanic age end, wait for the thermostat, nudge the orbit out." if hot
 			else " Warm it: a volcanic age adds carbon dioxide; nudge the orbit in.")
-		_alarm_text.text = "%s%s\nThe game is paused.%s" % [what, how,
-			" Your last safe point is from when the first warning sign appeared." if main.has_safe_point() else ""]
+		_alarm_text.text = "%s%s" % [what, how]
 		_alarm_revert.disabled = not main.has_safe_point()
 		UiMotion.reveal(_alarm, Vector2(0.5, 0.0))
 	elif first:
-		flash("%s A last safe point is saved." % sign)
-	else:
-		flash(sign)
-
-
-func _build_banner() -> void:
-	_banner = PanelContainer.new()
-	add_child(_banner)
-	_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
-	_banner.offset_top = 70
-	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_banner.mouse_filter = Control.MOUSE_FILTER_STOP
-	_banner.gui_input.connect(_on_banner_input)
-	var col := VBoxContainer.new()
-	_banner.add_child(col)
-	_banner_title = Label.new()
-	_banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_title.add_theme_font_size_override("font_size", 28)
-	_banner_title.add_theme_color_override("font_color", Palette.LIFE_RING)
-	col.add_child(_banner_title)
-	_banner_text = Label.new()
-	_banner_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_banner_text.custom_minimum_size = Vector2(560, 0)
-	col.add_child(_banner_text)
-	_banner.visible = false
-
-
-func _on_banner_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
-		UiMotion.conceal(_banner, Vector2(0.5, 0.0))
+		flash("Safe point saved")
 
 
 func _build_time_bar() -> void:
@@ -650,27 +672,70 @@ func _build_time_bar() -> void:
 	panel.offset_top = 12
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 6)
 	panel.add_child(row)
-	_pause_button = _button(row, "Pause", func(): main.toggle_pause())
-	_pause_button.custom_minimum_size = Vector2(80, 0)
-	_button(row, "−", func(): main.set_speed(maxi(_state.get("speed_index", 3) - 1, 0)))
+	_pause_button = UiIcons.button("pause", "Pause or resume (Space)", func(): main.toggle_pause())
+	row.add_child(_pause_button)
+	row.add_child(UiIcons.button("slower", "Slower (−)", func(): main.set_speed(maxi(_state.get("speed_index", 3) - 1, 0))))
 	_speed_label = Label.new()
 	_speed_label.custom_minimum_size = Vector2(110, 0)
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_speed_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_speed_label)
-	_button(row, "+", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, main.max_speed_index())))
+	row.add_child(UiIcons.button("faster", "Faster (+)", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, main.max_speed_index()))))
+	# Part 2: run to the next event, and when time stops on its own.
+	_skip_button = UiIcons.button("skip", "Fast forward to the next event (F)", func(): main.run_to_event())
+	row.add_child(_skip_button)
+	_attention_button = MenuButton.new()
+	_attention_button.flat = false
+	_attention_button.focus_mode = Control.FOCUS_NONE
+	_attention_button.tooltip_text = "When time stops on its own"
+	var bell_box := CenterContainer.new()
+	bell_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bell_box.add_child(UiIcons.view("bell", 18))
+	_attention_button.add_child(bell_box)
+	bell_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_attention_button.custom_minimum_size = Vector2(34, 32)
+	var pop := _attention_button.get_popup()
+	for i in Game.ATTENTION_NAMES.size():
+		pop.add_radio_check_item("Stop time: " + String(Game.ATTENTION_NAMES[i]).to_lower(), i)
+	pop.id_pressed.connect(func(i): Game.set_setting("attention", i))
+	row.add_child(_attention_button)
 	_clock = Label.new()
-	_clock.custom_minimum_size = Vector2(380, 0)
+	_clock.custom_minimum_size = Vector2(300, 0)
 	_clock.mouse_filter = Control.MOUSE_FILTER_PASS
-	_clock.tooltip_text = "When the real day or year passes too fast to follow, the globe shows them slowed:
-the day-night line turns once every 20 seconds and the seasons cycle once a minute.
-An eruption's ash and haze fade over at least 8 seconds once it ends, so it stays readable."
+	_clock.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_clock.tooltip_text = "When the real day or year passes too fast to follow, the globe shows them slowed:\nthe day-night line turns once every 20 seconds and the seasons cycle once a minute."
 	row.add_child(_clock)
+	# Why time stopped, while it is stopped: its icon; the pointer on it says what.
+	_stopped_icon = UiIcons.view("warning", 20, UiTheme.WARN)
+	_stopped_icon.mouse_filter = Control.MOUSE_FILTER_PASS
+	_stopped_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_stopped_icon.visible = false
+	row.add_child(_stopped_icon)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(6, 0)
+	row.add_child(gap)
+	row.add_child(UiIcons.button("help", "Help (H)", toggle_help))
+	row.add_child(UiIcons.button("menu", "Menu (Esc): save, load, options", func(): main.pause_menu.open()))
+
+
+# What each layer shows: on the layer's button, not under the bar.
+const OVERLAY_TIPS := [
+	"True colour: the planet as it would look from orbit",
+	"Temperature",
+	"Rainfall: a year's rate",
+	"Biomes: what this climate would support",
+	"Surface winds. Teal: from the east. Orange: from the west",
+	"Sea ice and snow cover",
+	"Cradles: low coasts where tide pools could gather life's chemistry (deep-sea vents work under every sea)",
+	"Surface currents: the heat a current brings (warm poleward, cold toward the equator); streaks drift with the water",
+]
 
 
 func _build_overlay_bar() -> void:
 	var panel := _panel(Control.PRESET_CENTER_BOTTOM)
+	_overlay_panel = panel
 	panel.offset_bottom = -12
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -679,6 +744,7 @@ func _build_overlay_bar() -> void:
 	var row := HBoxContainer.new()
 	for i in Globe.OVERLAYS.size():
 		var b := _button(row, "%d  %s" % [i + 1, Globe.OVERLAYS[i]], func(): main.set_overlay(i), true)
+		b.tooltip_text = OVERLAY_TIPS[i]
 		_overlay_buttons.append(b)
 	# What the view shows besides the planet.
 	var gap := Control.new()
@@ -745,14 +811,17 @@ func _build_help() -> void:
 		["C / V / O", "Pick an act: an icy comet, a volcanic age or the moon-forming impact, then click the globe"],
 		["Ctrl+Z / Ctrl+Y", "Undo or redo a brush drag or a setting"],
 		["N", "Day-night shading on or off"],
-		["Tab", "Show or hide the column of maps; click a map to put its layer on the globe"],
+		["Tab", "Show or hide the column of maps (before the age of life)"],
 		["F5 / F9", "Quicksave or quickload"],
 		["Esc", "Menu: save, load, options, quit (after closing the brush and inspector)"],
 		["H or F1", "This help"],
 		["After the age of life begins", ""],
-		["R", "Rain: pick it, then click the land to pay mana for a year of rain"],
-		["G", "Homeland view (close to the ground) or the planet"],
-		["Y", "The planet's history; replay the eons"],
+		["R / C / W", "Rain, clear skies, move a river: pick one, point at the land, click to pay"],
+		["G", "Close up or the planet"],
+		["Y / L", "The record; the chronicles (what the people say)"],
+		["F", "Fast forward to the next event"],
+		["Pointer on the land", "What is there: a village, a route, a mark, trouble"],
+		["Click a village", "Its people's card"],
 		["Drag / middle-drag / wheel", "In the homeland view: turn the camera, move it over the land, come closer"],
 		["Space / Esc during the film", "Pause or continue / skip to the species"],
 	]:
@@ -764,7 +833,6 @@ func _build_help() -> void:
 		v.text = pair[1]
 		grid.add_child(v)
 	box.add_child(grid)
-	_note(box, "First life: the panel on the left shows how fast life's chemistry is building, what helps it and what holds it back. It works over millions of years, so use the geological speeds.")
 	_note(box, "Press H to close.")
 	_help.visible = false
 
@@ -885,7 +953,7 @@ func _sync_era(state: Dictionary) -> void:
 			main.set_brush_radius(size_max)
 		on_brush_changed()
 		if geological:
-			flash("Geological time: brushes reach continent size, and Drag (D) moves whole continents.")
+			flash("Geological time: continent-sized brushes")
 
 
 # --- Commands ---------------------------------------------------------------------
@@ -906,6 +974,10 @@ func _flush_params() -> void:
 
 
 func _process(_delta: float) -> void:
+	# The panel follows its content down as well as up (a section or a
+	# line that goes away): a container keeps its size otherwise.
+	if _left.visible and _left.size.y > _left.get_combined_minimum_size().y + 0.5:
+		_left.reset_size()
 	if not _pending.is_empty() and Time.get_ticks_msec() - _last_send_ms > 100:
 		_flush_params()
 	if _flash.text != "" and Time.get_ticks_msec() > _flash_until and not _flash.has_meta("fading"):
@@ -918,8 +990,6 @@ func _process(_delta: float) -> void:
 			_flash.modulate.a = 1.0
 			_flash.remove_meta("fading"))
 		_flash.set_meta("tween", tw)
-	if UiMotion.is_shown(_banner) and Time.get_ticks_msec() > _banner_until:
-		UiMotion.conceal(_banner, Vector2(0.5, 0.0))
 	if _inspector_dirty and _inspector.visible:
 		_inspector_dirty = false
 		refresh_inspector()
@@ -958,18 +1028,17 @@ func _on_snapshot(state: Dictionary) -> void:
 
 	var speed_names: PackedStringArray = state.get("speed_names", SimCore.speed_names())
 	_speed_label.text = speed_names[clampi(int(state["speed_index"]), 0, speed_names.size() - 1)]
-	_pause_button.text = "Resume" if state["paused"] else "Pause"
+	(_pause_button.get_meta("icon") as UiIcons.IconView).set_kind("play" if state["paused"] else "pause")
 	_clock.text = _clock_text(state)
 	_readout.text = _readout_text(state)
 	_undo_button.disabled = state.get("undo_count", 0) == 0
 	_redo_button.disabled = state.get("redo_count", 0) == 0
 	var relief: Dictionary = state.get("relief", {})
-	_relief_note.text = "This planet's gravity allows peaks up to %.1f km and basins down to %.1f km." % [
+	_relief_note.text = "Gravity's limits: peaks %.1f km, basins %.1f km" % [
 		relief.get("max_height_m", 9000.0) / 1000.0, relief.get("max_depth_m", 11000.0) / 1000.0]
 	var limited: bool = state.get("stroke_limited", false)
 	if limited and not _was_limited:
-		flash("Limited by gravity: the land can't go past %.1f km up or %.1f km down here." % [
-			relief.get("max_height_m", 9000.0) / 1000.0, relief.get("max_depth_m", 11000.0) / 1000.0])
+		flash("Limited by gravity")
 	_was_limited = limited
 	var t := Time.get_ticks_usec()
 	# The atmosphere's chart: only when it is on screen, and at most twice a second.
@@ -1000,22 +1069,26 @@ func _sync_part(state: Dictionary) -> void:
 		_locked_shown = is_locked
 		for b in _part1_boxes:
 			b.visible = not is_locked
+		_left.visible = not is_locked
 		part2.visible = is_locked
-		_subtitle.text = "The age of life: watch the first tool users, or change the weather over one region." if is_locked \
-			else "Shape the stage: the star, the orbit, the oceans and the land."
-		_history_note.visible = not is_locked
+		_overlay_panel.visible = not is_locked
+		minimaps.set_part_allowed(not is_locked)
+		_skip_button.visible = is_locked
+		_attention_button.visible = is_locked
+		_place_inspector()
 		on_overlay_changed(_legend_overlay)
 	if is_locked:
 		part2.update(state)
+		var level := clampi(int(Game.settings.get("attention", Game.ATTENTION_DEFAULT)), 0, Game.ATTENTION_NAMES.size() - 1)
+		var pop := _attention_button.get_popup()
+		for i in pop.item_count:
+			pop.set_item_checked(i, i == level)
 		main.history_panel.refresh()
 		main.chronicles_panel.refresh()
 
 
 func on_part2_started() -> void:
 	_sync_part(_state)
-	var sp: Dictionary = _state.get("species", {})
-	if String(sp.get("name", "")) != "":
-		flash("The %s, in their homeland. Space lets time run; R picks the rain." % sp["name"])
 
 
 func on_rain_changed() -> void:
@@ -1023,88 +1096,61 @@ func on_rain_changed() -> void:
 		part2.update(_state, true)
 
 
-# Time stopped (or slowed) for something in the people's history: say what
-# and where, with a way to look and a way to carry on (sprint 6).
-const INTERRUPT_TITLES := ["Trouble is coming", "Hunger", "People on the move", "Mana", "New land", "The first harvest",
-	"A people of their own", "Peoples meet", "A story is told", "Raiders may come", "Raiders"]
-var _interrupt: PanelContainer
-var _interrupt_title: Label
-var _interrupt_text: Label
-var _interrupt_voice: Label  # sprint 7: a voice from the place
-var _interrupt_dir := Vector3.ZERO
-
-
-func _build_interrupt() -> void:
-	_interrupt = PanelContainer.new()
-	add_child(_interrupt)
-	_interrupt.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
-	_interrupt.offset_top = 64
-	_interrupt.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 6)
-	_interrupt.add_child(col)
-	_interrupt_title = Label.new()
-	_interrupt_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_interrupt_title.add_theme_font_size_override("font_size", 24)
-	col.add_child(_interrupt_title)
-	_interrupt_text = Label.new()
-	_interrupt_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_interrupt_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_interrupt_text.custom_minimum_size = Vector2(620, 0)
-	col.add_child(_interrupt_text)
-	_interrupt_voice = Label.new()
-	_interrupt_voice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_interrupt_voice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_interrupt_voice.custom_minimum_size = Vector2(620, 0)
-	_interrupt_voice.add_theme_color_override("font_color", Color(1.0, 0.93, 0.80))
-	col.add_child(_interrupt_voice)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 10)
-	row.add_child(UiTheme.button("Show me", func():
-		if _interrupt_dir != Vector3.ZERO:
-			main.show_problem(_interrupt_dir)))
-	row.add_child(UiTheme.button("Carry on (Space)", func():
-		UiMotion.conceal(_interrupt, Vector2(0.5, 0.0))
-		main.set_paused(false)))
-	row.add_child(UiTheme.button("Close", func(): UiMotion.conceal(_interrupt, Vector2(0.5, 0.0))))
-	col.add_child(row)
-	_interrupt.visible = false
+# Sprint 9: time stopped for something in the people's history. No banner:
+# the view glides to the place, a pin marks it (an icon and a word or two;
+# the pointer on it says what happened), and the time bar shows why time
+# stopped. War's beginning gets its own short notice (Part2Hud).
+const INTERRUPT_PINS := [
+	["warning", "Trouble coming", Color(1.0, 0.62, 0.2)],
+	["hunger", "Hunger", Color(0.95, 0.36, 0.28)],
+	["people", "On the move", Color(0.75, 0.85, 1.0)],
+	["mana", "Mana", Color(0.72, 0.62, 1.0)],
+	["village", "New land", Color(0.75, 0.85, 1.0)],
+	["farm", "First harvest", Color(0.62, 0.90, 0.70)],
+	["split", "A people apart", Color(0.75, 0.85, 1.0)],
+	["met", "Peoples meet", Color(0.92, 0.86, 0.70)],
+	["story", "A story", Color(0.85, 0.75, 1.0)],
+	["raid", "Raiders may come", Color(1.0, 0.55, 0.35)],
+	["raid", "Raid", Color(0.95, 0.36, 0.28)],
+	["war", "War", Color(1.0, 0.42, 0.32)],
+	["peace", "Peace", Color(0.62, 0.90, 0.70)],
+]
 
 
 func on_interrupt(it: Dictionary) -> void:
-	if _interrupt == null:
-		_build_interrupt()
-	var kind: int = clampi(int(it.get("kind", 0)), 0, INTERRUPT_TITLES.size() - 1)
-	_interrupt_title.text = INTERRUPT_TITLES[kind] + ("" if it.get("paused", false) else "   (time slowed)")
-	_interrupt_title.add_theme_color_override("font_color", UiTheme.WARN if kind in [0, 9] else (Color(0.95, 0.42, 0.35) if kind in [1, 10] else UiTheme.ACCENT))
-	_interrupt_text.text = String(it.get("text", ""))
-	var voice := String(it.get("voice", ""))
-	_interrupt_voice.text = "“%s”
-— %s" % [voice, it.get("voice_by", "")] if voice != "" else ""
-	_interrupt_voice.visible = voice != ""
-	_interrupt_dir = it.get("direction", Vector3.ZERO) if it.get("has_place", false) else Vector3.ZERO
+	var kind: int = clampi(int(it.get("kind", 0)), 0, INTERRUPT_PINS.size() - 1)
+	var pin: Array = INTERRUPT_PINS[kind]
+	var text := String(it.get("text", ""))
+	_stopped_icon.set_kind(pin[0], pin[2])
+	_stopped_icon.tooltip_text = "%s: %s" % [pin[1], text] if text != "" else pin[1]
+	_stopped_icon.visible = true
 	_interrupt_paused = it.get("paused", false)
-	_interrupt_until = Time.get_ticks_msec() + 8000
-	UiMotion.reveal(_interrupt, Vector2(0.5, 0.0))
+	# A stop holds the icon while time waits (and a moment for the pause to
+	# land); a slowdown, a few seconds.
+	_stopped_until = Time.get_ticks_msec() + (1500 if _interrupt_paused else 6000)
+	if it.get("has_place", false):
+		var dir: Vector3 = it.get("direction", Vector3.ZERO)
+		main.society_view.add_pin(dir, pin[0], pin[1], text, pin[2])
+		# The view goes to the place while time waits (not while aiming a tool).
+		if _interrupt_paused and main.weather_tool < 0:
+			main.show_problem(dir)
+	if part2.visible:
+		part2.on_interrupt(it, pin)
 
 
-# Time running again closes it; a banner for time slowed stays a few seconds.
+# Time stopped (or slowed) last; the icon goes once time runs again.
 var _interrupt_paused := true
-var _interrupt_until := 0
+var _stopped_until := 0
 
 
 func _sync_interrupt_banner(state: Dictionary) -> void:
-	if _interrupt == null or not _interrupt.visible:
-		return
-	var running: bool = not state.get("paused", true)
-	if (_interrupt_paused and running) or (not _interrupt_paused and Time.get_ticks_msec() > _interrupt_until):
-		UiMotion.conceal(_interrupt, Vector2(0.5, 0.0))
+	# Time slowed (not stopped) for it: the icon stays a few seconds.
+	if _stopped_icon.visible and not state.get("paused", true) and Time.get_ticks_msec() > _stopped_until:
+		_stopped_icon.visible = false
 
 
 func hide_interrupt() -> void:
-	if _interrupt and _interrupt.visible:
-		UiMotion.conceal(_interrupt, Vector2(0.5, 0.0))
+	_stopped_icon.visible = false
 
 
 func _update_life(state: Dictionary) -> void:
@@ -1130,24 +1176,28 @@ func _update_life(state: Dictionary) -> void:
 		if _legend_overlay == 0:
 			on_overlay_changed(0)  # True colour's note mentions life
 	if present:
-		_life_progress_label.text = "Life has begun."
+		_life_progress_label.text = "Life"
 		_life_pace.text = ""
 		_life_done.text = _first_life_text(life)
 		return
-	_life_progress_label.text = "Prebiotic chemistry: %d%%" % int(progress * 100.0)
+	_life_progress_label.text = "%d%%" % int(progress * 100.0)
 	_life_pace.text = _pace_text(life, pace)
 	var factors: Dictionary = life.get("factors", {})
 	for id in _life_rows:
 		var row: Array = _life_rows[id]
 		(row[0] as ProgressBar).value = factors.get(id, 0.0)
 		(row[1] as Label).text = _factor_detail(id, life, state)
-	_life_hint.text = _life_hint_text(life)
+	var hint := _life_hint_text(life)
+	var cut := hint.find(". ")
+	# The cause in a few words; how to answer it on the pointer.
+	_life_hint.text = hint.substr(0, cut + 1) if cut > 0 else hint
+	_life_hint.tooltip_text = hint.substr(cut + 2) if cut > 0 else ""
 	_life_run.text = "Running... (Space stops)" if main.running_to_life else "Run to first life"
 
 
 func _pace_text(life: Dictionary, pace: float) -> String:
 	if pace <= 0.0:
-		return "Pace: none. The chemistry needs liquid water."
+		return "No pace: the chemistry needs liquid water"
 	# The trend over the last two seconds, so a change shows its effect.
 	var trend := ""
 	var old: float = _pace_samples[0][1]
@@ -1157,8 +1207,7 @@ func _pace_text(life: Dictionary, pace: float) -> String:
 		trend = "   ▼ falling"
 	var per_myr: float = life.get("progress_per_myr", 0.0)
 	var left_myr: float = (1.0 - float(life.get("progress", 0.0))) / maxf(per_myr, 1e-12)
-	return "Pace: %.2f × an Earth-like planet's%s\nAt this pace, first cells in %s." % [pace, trend,
-		_myr_text(left_myr)]
+	return "Pace %.2f × Earth's%s · first cells in %s" % [pace, trend, _myr_text(left_myr)]
 
 
 func _myr_text(myr: float) -> String:
@@ -1241,10 +1290,10 @@ func _lat_lon_text(lat: float, lon: float) -> String:
 
 # The moment life appears (main.gd has paused and turned the view to it).
 func on_first_life(life: Dictionary) -> void:
-	_banner_title.text = "First life"
-	_banner_text.text = "%s\nThe game is paused. Click to close." % _first_life_text(life)
-	UiMotion.reveal(_banner, Vector2(0.5, 0.0))
-	_banner_until = Time.get_ticks_msec() + 12000
+	_stopped_icon.set_kind("life", Palette.LIFE_RING)
+	_stopped_icon.tooltip_text = "First life: " + _first_life_text(life)
+	_stopped_icon.visible = true
+	_stopped_until = Time.get_ticks_msec() + 1500
 
 
 func _sync_slider(key: String, value: float, text: String) -> void:
@@ -1296,7 +1345,7 @@ func _clock_text(state: Dictionary) -> String:
 		var sp: Dictionary = state.get("species", {})
 		var since: float = t - float(sp.get("emerged_years", t))
 		var who: String = ("the " + String(sp["name"])) if String(sp.get("name", "")) != "" else "the first tool users"
-		var their: String = Part2Panel.SEASON_NAMES[clampi(int(state.get("society", {}).get("season_of_year", 0)), 0, 3)]
+		var their: String = Part2Hud.SEASON_NAMES[clampi(int(state.get("society", {}).get("season_of_year", 0)), 0, 3)]
 		# Their own season, in their own hemisphere: not the planet's northern one.
 		text = "Year %d of %s   ·   %s" % [int(floor(since / year_years)) + 1, who, their]
 	if main.illustrative_sky:
@@ -1345,14 +1394,13 @@ func on_overlay_changed(index: int) -> void:
 		_overlay_buttons[i].set_pressed_no_signal(i == index)
 	for c in _legend.get_children():
 		c.queue_free()
+	if part2:
+		for c in part2.layer_legend.get_children():
+			c.queue_free()
+		part2.on_overlay_changed(index)
 	match index:
 		0:
-			if _state.get("locked", false):
-				_legend_note("True colour: the planet as it would look from orbit, alive. Forest, grass and scrub where the climate lets plants grow; sea life in shallow and cold, upwelling water; bare rock, snow and ice where nothing grows.")
-			elif _legend_life:
-				_legend_note("True colour: the planet as it would look from orbit. Bare rock, darker where wet and paler up high; snow and ice; sea by depth. Its first cells are far too small to see, so still no green.")
-			else:
-				_legend_note("True colour: the planet as it would look from orbit. Bare rock, darker where wet and paler up high; snow and ice; sea by depth. No life yet, so no green.")
+			pass
 		1:
 			_gradient_legend(Palette.TEMPERATURE_STOPS, Palette.TEMPERATURE_COLORS, "°C, " + when)
 		2:
@@ -1360,20 +1408,42 @@ func on_overlay_changed(index: int) -> void:
 		3:
 			_biome_legend()
 		4:
-			_legend_note("Surface winds. Teal: blowing from the east. Orange: from the west. Arrows show direction and speed.")
+			_word_legend([["from the east", Color(0.35, 0.80, 0.80)], ["from the west", Color(0.95, 0.60, 0.30)]])
 		5:
-			_legend_note("Sea ice and snow cover, from none (dark) to full (white).")
+			_gradient_legend([0.0, 100.0], [Color(0.05, 0.08, 0.12), Color(1, 1, 1)], "% ice or snow")
 		6:
 			_cradle_legend()
 		7:
 			_currents_legend()
 
 
+# Where a layer's legend goes: under the layer bar in Part 1, in the layer
+# badge in Part 2 (which hides the bar).
+func _legend_box() -> VBoxContainer:
+	return part2.layer_legend if part2 and _state.get("locked", false) else _legend
+
+
+func _word_legend(items: Array) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	for it in items:
+		var sw := ColorRect.new()
+		sw.color = it[1]
+		sw.custom_minimum_size = Vector2(14, 14)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(sw)
+		var l := Label.new()
+		l.text = it[0]
+		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
+		row.add_child(l)
+	_legend_box().add_child(row)
+
+
 func _legend_note(text: String) -> void:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", FONT_SIZE - 2)
-	_legend.add_child(l)
+	_legend_box().add_child(l)
 
 
 func _gradient_legend(stops: Array, colors: Array, unit: String) -> void:
@@ -1388,7 +1458,7 @@ func _gradient_legend(stops: Array, colors: Array, unit: String) -> void:
 	rect.texture = tex
 	rect.stretch_mode = TextureRect.STRETCH_SCALE
 	rect.custom_minimum_size = Vector2(560, 12)
-	_legend.add_child(rect)
+	_legend_box().add_child(rect)
 	var labels := HBoxContainer.new()
 	for s in stops:
 		var l := Label.new()
@@ -1400,7 +1470,7 @@ func _gradient_legend(stops: Array, colors: Array, unit: String) -> void:
 	u.text = unit
 	u.add_theme_font_size_override("font_size", FONT_SIZE - 3)
 	labels.add_child(u)
-	_legend.add_child(labels)
+	_legend_box().add_child(labels)
 
 
 func _cradle_legend() -> void:
@@ -1413,7 +1483,7 @@ func _cradle_legend() -> void:
 	rect.texture = tex
 	rect.stretch_mode = TextureRect.STRETCH_SCALE
 	rect.custom_minimum_size = Vector2(560, 12)
-	_legend.add_child(rect)
+	_legend_box().add_child(rect)
 	var labels := HBoxContainer.new()
 	for word in ["poor", "fair", "good", "best"]:
 		var l := Label.new()
@@ -1421,8 +1491,7 @@ func _cradle_legend() -> void:
 		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		labels.add_child(l)
-	_legend.add_child(labels)
-	_legend_note("Cradles: low coasts where tide pools could gather life's chemistry, by how much coast a region has\nand how warm, wet and open its sea is. Deep-sea vents work under every sea and are not drawn.")
+	_legend_box().add_child(labels)
 
 
 # Ocean currents: the heat a current brings, cold blue to warm red-orange,
@@ -1437,7 +1506,7 @@ func _currents_legend() -> void:
 	rect.texture = tex
 	rect.stretch_mode = TextureRect.STRETCH_SCALE
 	rect.custom_minimum_size = Vector2(560, 12)
-	_legend.add_child(rect)
+	_legend_box().add_child(rect)
 	var labels := HBoxContainer.new()
 	for word in ["cold current", "drift", "warm current"]:
 		var l := Label.new()
@@ -1447,9 +1516,7 @@ func _currents_legend() -> void:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if word == "drift" else (
 			HORIZONTAL_ALIGNMENT_RIGHT if word == "warm current" else HORIZONTAL_ALIGNMENT_LEFT)
 		labels.add_child(l)
-	_legend.add_child(labels)
-	_legend_note("Surface currents. Colour: the heat a current brings to its coasts (warm runs poleward, cold runs
-toward the equator). Streaks drift the way the water flows, faster where it runs faster.")
+	_legend_box().add_child(labels)
 
 
 func on_view_changed() -> void:
@@ -1472,8 +1539,7 @@ func _biome_legend() -> void:
 		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
 		row.add_child(l)
 		grid.add_child(row)
-	_legend.add_child(grid)
-	_legend_note("Potential biomes: what this climate would support. No life exists yet.")
+	_legend_box().add_child(grid)
 
 
 # --- Brushes ----------------------------------------------------------------------------
@@ -1511,7 +1577,8 @@ func _place_inspector(animate := false) -> void:
 
 func toggle_minimaps() -> void:
 	minimaps.toggle()
-	flash("Maps shown" if minimaps.shown else "Maps hidden (Tab shows them)")
+	if not _state.get("locked", false):
+		flash("Maps shown" if minimaps.shown else "Maps hidden (Tab)")
 
 
 func show_inspector(visible_now: bool) -> void:

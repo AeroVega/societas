@@ -304,8 +304,6 @@ func run_to_event() -> void:
 	if not locked():
 		return
 	sim.run_to_event()
-	if ui:
-		ui.flash("Fast forward: time runs until the next thing happens.")
 
 
 # Sends the player's attention setting to the core (Part 2 only).
@@ -408,8 +406,6 @@ func _sync_moon() -> void:
 		moon_view.play_impact(_moon_strike, d.get("angle_deg", 45.0), d.get("impactor_mass", 0.1))
 		# From above the orbit and far enough out to watch the ring gather into a moon.
 		rig.focus_on((_moon_strike.rotated(Vector3.UP, 0.6) + Vector3.UP * 1.4).normalized(), 5.8)
-		if ui:
-			ui.flash("A giant impact: a moon forms from the debris, and the planet spins and tilts anew.")
 
 
 func _save_safe_point() -> void:
@@ -441,12 +437,12 @@ func has_safe_point() -> bool:
 func revert_to_safe_point() -> void:
 	if not has_safe_point():
 		if ui:
-			ui.flash("No safe point saved yet: one is saved when the first warning sign appears.")
+			ui.flash("No safe point yet")
 		return
 	load_slot(Game.SAFE_SLOT)
 	set_paused(true)
 	if ui:
-		ui.flash("Back at the last safe point, paused. Change course before time runs on.")
+		ui.flash("Back at the last safe point, paused")
 
 
 # --- Part 2: from worldbuilding to intelligent life (sprint 5) ------------------------
@@ -468,8 +464,6 @@ func begin_age_of_life() -> void:
 	sim.save_to_file(Game.slot_absolute_path(Game.BEFORE_LIFE_SLOT), "Before the age of life", Game.now_text(), "")
 	sim.commit()
 	_film_on_commit = true
-	if ui:
-		ui.flash("The planet is locked. The eons begin...")
 
 
 func has_before_life_save() -> bool:
@@ -480,12 +474,12 @@ func has_before_life_save() -> bool:
 func return_to_worldbuilding() -> void:
 	if not has_before_life_save():
 		if ui:
-			ui.flash("No \"Before the age of life\" save yet: it is written when you begin the age of life.")
+			ui.flash("No \"Before the age of life\" save yet")
 		return
 	load_slot(Game.BEFORE_LIFE_SLOT)
 	set_paused(true)
 	if ui:
-		ui.flash("Back to your world before the age of life, paused.")
+		ui.flash("Before the age of life, paused")
 
 
 # The era as the snapshots show it. A commit made here plays the film; a
@@ -551,7 +545,7 @@ func open_naming() -> void:
 
 func _on_named(species_name: String) -> void:
 	if ui:
-		ui.flash("The %s. Press Space to let time run. Watch them; the game stops when trouble is coming. Rain (R) or Clear skies (C) answer it through the weather." % species_name)
+		ui.flash("Space lets time run")
 
 
 func toggle_region_view() -> void:
@@ -629,7 +623,7 @@ func set_tool(tool: int) -> void:
 		return
 	if tool >= 0 and float(state.get("society", {}).get("mana", 0.0)) < tool_cost(tool):
 		if ui:
-			ui.flash("Not enough mana to %s: it costs %d." % [tool_name(tool).to_lower() if tool == RIVER_TOOL else "call " + tool_name(tool).to_lower(), int(tool_cost(tool))])
+			ui.flash("Not enough mana: %s costs %d" % [tool_name(tool), int(tool_cost(tool))])
 		tool = -1
 	weather_tool = tool
 	if tool < 0:
@@ -680,8 +674,8 @@ func tool_preview_text() -> String:
 		lines.append("%s%s (%s people): harvest %d%% → %d%% of normal, food for %s → %s ahead%s.%s" % [
 			"Downwind, " if fx["downwind"] else "",
 			EonFilm._sentence(String(fx["place"])) if not fx["downwind"] else String(fx["place"]),
-			Part2Panel._num(fx["people"]), int(round(before * 100.0)), int(round(after * 100.0)),
-			Part2Panel._months(food_before), Part2Panel._months(food_after),
+			Part2Hud.num(fx["people"]), int(round(before * 100.0)), int(round(after * 100.0)),
+			Part2Hud.months(food_before), Part2Hud.months(food_after),
 			" (the river would flood)" if fx["floods"] else "", verdict])
 	return "\n".join(lines)
 
@@ -711,7 +705,7 @@ Not here: " + String(rp.get("reason", ""))
 		var before: float = fx["before"]
 		var after: float = fx["after"]
 		lines.append("%s (%s people): their land would feed %s instead of %s in a normal year." % [
-			EonFilm._sentence(String(fx["place"])), Part2Panel._num(fx["people"]), Part2Panel._num(after), Part2Panel._num(before)])
+			EonFilm._sentence(String(fx["place"])), Part2Hud.num(fx["people"]), Part2Hud.num(after), Part2Hud.num(before)])
 	if not rp.get("affordable", false):
 		lines.append("Not enough mana now.")
 	return "
@@ -727,20 +721,16 @@ func _cast_tool(screen_pos: Vector2) -> void:
 		var rp: Dictionary = state.get("river_preview", {})
 		if not rp.get("valid", false):
 			if ui:
-				ui.flash("The river can't be moved there. " + String(rp.get("reason", "")))
+				ui.flash("Not here: " + String(rp.get("reason", "")))
 			return
 		sim.move_river(dir)
 		set_tool(-1)
-		if ui:
-			ui.flash("The river breaks from its bed and finds a new way.")
 		return
 	if tool == 0:
 		sim.rain(dir)
 	else:
 		sim.clear_skies(dir)
 	set_tool(-1)
-	if ui:
-		ui.flash("Clouds gather: half a year of rain begins." if tool == 0 else "The sky clears: half a year of sun, the rain held back.")
 
 
 func _cast_rain(screen_pos: Vector2) -> void:
@@ -783,13 +773,9 @@ func _do_act(screen_pos: Vector2) -> void:
 		# The comet comes in first; the act reaches the simulation as it lands.
 		event_view.launch_comet(dir, func():
 			sim.act(1, dir)
-			last_edit_ms = Time.get_ticks_msec()
-			if ui:
-				ui.flash("An icy comet strikes: dust and steam fill the sky, and the seas rise."))
+			last_edit_ms = Time.get_ticks_msec())
 	else:
 		sim.act(act_kind, dir)
-		if ui:
-			ui.flash("A volcanic age begins: ash, haze and carbon dioxide for 3 million years.")
 	last_edit_ms = Time.get_ticks_msec()
 	set_act(0)
 
@@ -1222,7 +1208,7 @@ func _handle_key(key: InputEventKey) -> void:
 	if key.ctrl_pressed:
 		if locked() and key.keycode in [KEY_Z, KEY_Y]:
 			if ui:
-				ui.flash("Nothing to undo: the planet is locked since the age of life began.")
+				ui.flash("The planet is locked: nothing to undo")
 			return
 		if key.keycode == KEY_Z and key.shift_pressed or key.keycode == KEY_Y:
 			redo()
@@ -1262,12 +1248,13 @@ func _handle_key(key: InputEventKey) -> void:
 				if weather_tool >= 0:
 					set_tool(-1)
 					return
+				if ui and ui.part2.card_open():
+					ui.part2.pin_people(-1)
+					return
 			KEY_EQUAL, KEY_KP_ADD, KEY_PERIOD:
 				set_speed(mini(state.get("speed_index", 1) + 1, max_speed_index()))
 				return
-			KEY_M, KEY_T, KEY_D, KEY_V, KEY_O, KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
-				if ui:
-					ui.flash("Locked since the age of life began: the land, the orbit and the acts stay as you left them. Your powers now: Rain (R), Clear skies (C) and moving a river (W).")
+			KEY_M, KEY_T, KEY_D, KEY_V, KEY_O, KEY_BRACKETLEFT, KEY_BRACKETRIGHT, KEY_TAB:
 				return
 	match key.keycode:
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
@@ -1416,6 +1403,12 @@ func _apply_brush(screen_pos: Vector2, first: bool) -> void:
 
 
 func _select_at(screen_pos: Vector2) -> void:
+	# Part 2 (sprint 9): a settlement clicked pins its people's card.
+	if locked() and ui:
+		var info: Dictionary = society_view.hover_info(screen_pos)
+		if info.has("people") and String(info.get("icon", "")) != "voices":
+			ui.part2.pin_people(int(info["people"]))
+			return
 	var dir := pick(screen_pos)
 	if dir == Vector3.ZERO:
 		return

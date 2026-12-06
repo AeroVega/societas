@@ -57,10 +57,8 @@ func setup(main_node: Node) -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
-	var hide := UiTheme.note("Tab hides")
-	hide.autowrap_mode = TextServer.AUTOWRAP_OFF
-	hide.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(hide)
+	head.tooltip_text = "Tab hides the maps. Click a map to put its layer on the globe."
+	head.mouse_filter = Control.MOUSE_FILTER_PASS
 	box.add_child(head)
 
 	# One chip per layer: which maps the column shows.
@@ -150,8 +148,24 @@ func _sync_cards() -> void:
 	_empty_note.visible = not any
 
 
-# Tab: the whole column in or out.
+# Sprint 9: the column belongs to Part 1 (worldbuilding's layers); Part 2's
+# view is about the peoples, so the column stays out of it whatever Tab
+# last chose.
+var _allowed := true
+
+
+func set_part_allowed(on: bool) -> void:
+	if on == _allowed:
+		return
+	_allowed = on
+	visible = shown and on
+	layout_changed.emit()
+
+
+# Tab: the whole column in or out (Part 1).
 func toggle() -> void:
+	if not _allowed:
+		return
 	shown = not shown
 	Game.set_setting("minimaps_shown", shown)
 	if shown:
@@ -164,7 +178,7 @@ func toggle() -> void:
 
 
 func shown_width() -> float:
-	return WIDTH + 12.0 if shown else 0.0
+	return WIDTH + 12.0 if shown and _allowed else 0.0
 
 
 func _on_snapshot(state: Dictionary) -> void:
