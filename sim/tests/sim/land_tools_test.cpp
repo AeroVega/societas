@@ -565,3 +565,38 @@ TEST_CASE("ground raised in a river's way turns the water, and the stroke rememb
     CHECK(copy.land_edits.size() == s.land_edits.size());
     CHECK(copy.land_edits.front().water_lost == s.land_edits.front().water_lost);
 }
+
+// Sprint 11 (playtest): the hint shows where salt can be laid bare before
+// the player picks a place: exactly the districts the rule itself accepts.
+TEST_CASE("the salt hint marks exactly the districts where salt can be laid bare, and no others") {
+    SaltLand sl;
+    Land &l = sl.l;
+    Normals n(l);
+    SocietyWorld w;
+    rebuild(l, n, Society{}, w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    s.mana = 100.0;
+    const double reach = 2000.0;
+    const std::vector<int32_t> hint = reveal_candidates(s, w, reach);
+    std::set<int32_t> marked(hint.begin(), hint.end());
+    int accepted = 0, checked = 0;
+    for (int c = 0; c < l.grid->cell_count(); ++c) {
+        if (w.distance_km(w.home(), l.grid->center(c)) > reach) continue;
+        ++checked;
+        const bool valid = plan_reveal(s, w, l.grid->center(c)).valid;
+        accepted += valid ? 1 : 0;
+        INFO("cell " << c);
+        CHECK(valid == (marked.count(c) == 1));
+    }
+    MESSAGE(hint.size() << " districts marked of " << checked << " within reach");
+    CHECK(marked.count(sl.dry_hollow) == 1);
+    CHECK(marked.count(sl.wet_hollow) == 0);
+    CHECK(marked.count(sl.dry_flat) == 0);
+    CHECK(accepted == static_cast<int>(hint.size()));
+    // Laid bare, it is no longer offered.
+    REQUIRE(reveal_salt(s, w, sp, plan_reveal(s, w, l.grid->center(sl.dry_hollow)), 0.0));
+    rebuild(l, n, s, w);
+    const std::vector<int32_t> after = reveal_candidates(s, w, reach);
+    CHECK(std::find(after.begin(), after.end(), sl.dry_hollow) == after.end());
+}

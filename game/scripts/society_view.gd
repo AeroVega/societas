@@ -2103,6 +2103,10 @@ func _sync_land_tools(state: Dictionary) -> void:
 		key += "|s%s%s%s" % [str(sp.get("direction", Vector3.ZERO)), str(sp.get("valid", false)), str(sp.get("raise", true))]
 	if reveal_on:
 		key += "|r%s%s" % [str(vp.get("direction", Vector3.ZERO)), str(vp.get("valid", false))]
+	# Sprint 11 (playtest): with the salt tool armed, every place it would accept, marked before one is picked.
+	var hint_on: bool = main.weather_tool == main.REVEAL_TOOL and vp.get("armed", false)
+	if hint_on:
+		key += "|h%d" % (vp.get("eligible", PackedVector3Array()) as PackedVector3Array).size()
 	_sync_deposits(so, close)
 	if key == _land_key:
 		return
@@ -2136,6 +2140,9 @@ func _sync_land_tools(state: Dictionary) -> void:
 		var col: Color = (RAISED if sp.get("raise", true) else LOWERED) if sp.get("valid", false) else HUNGER_MARK
 		for i in corners.size():
 			outline.call(corners[i], Color(col, 1.0 if i == 0 else 0.7), (1.6 if i == 0 else 0.9) * (1.0 if close else 2.0))
+	if hint_on:
+		for corners in vp.get("eligible_corners", []):
+			outline.call(corners, Color(SALT, 0.75), 0.9 if close else 2.2)
 	if reveal_on and vp.has("corners"):
 		var col := Color(0.55, 1.0, 0.62) if vp.get("valid", false) else (UiTheme.MUTED if vp.get("already", false) else HUNGER_MARK)
 		outline.call(vp["corners"], Color(col, 0.95), 1.4 if close else 2.6)

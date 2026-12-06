@@ -1263,6 +1263,16 @@ ShapePlan Simulation::plan_shape(const Vec3 &where, bool raise, double step_m) {
     return societas::plan_shape(society_, society_world_, normalize(where), raise, step_m);
 }
 
+const std::vector<int32_t> &Simulation::reveal_candidates() {
+    const std::string key = std::to_string(society_.deposits.size()) + "|" + std::to_string(society_.next_land_edit) + "|" +
+                            std::to_string(static_cast<int>(society_.known_km / 25.0)) + "|" + std::to_string(society_.groups.size());
+    if (key != reveal_key_) {
+        reveal_key_ = key;
+        reveal_cells_ = locked() ? societas::reveal_candidates(society_, society_world_, society_.known_km) : std::vector<int32_t>{};
+    }
+    return reveal_cells_;
+}
+
 RevealPlan Simulation::plan_reveal(const Vec3 &where) {
     if (!locked() || !society_world_.ready()) return RevealPlan{};
     return societas::plan_reveal(society_, society_world_, normalize(where));

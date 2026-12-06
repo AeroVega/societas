@@ -751,6 +751,7 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 	var hovering: bool = main.rain_hover != Vector3.ZERO and pv.get("armed", false)
 	var key := "%d|%s|%s|%s|%s|%.1f|%s|%s" % [tool, str(hovering), str(pv.get("valid", false)), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(main.shape_raise), str(main.shape_step)]
+	key += "|%d" % (pv.get("eligible", PackedVector3Array()) as PackedVector3Array).size()
 	if key == _preview_key and _preview.visible:
 		return
 	_preview_key = key
@@ -774,6 +775,11 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
 	head.add_child(cost)
 	_preview_box.add_child(head)
+	if not shape:
+		# Sprint 11 (playtest): where it can be done, before a place is picked.
+		var places := (pv.get("eligible", PackedVector3Array()) as PackedVector3Array).size()
+		_preview_box.add_child(_muted("Outlined in white: the %d %s in the known land where salt lies in a dry closed hollow" % [places, "place" if places == 1 else "places"]
+			if places > 0 else "Nowhere in the known land holds salt in a dry closed hollow"))
 	if not hovering:
 		_preview_box.add_child(_muted("Point at the land · " + ("X raise or lower · [ ] how far · " if shape else "") + "Esc cancels"))
 	elif not pv.get("valid", false):

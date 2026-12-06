@@ -619,14 +619,17 @@ void SimRunner::publish(double tick_ms) {
                 snap->river_plan = RiverPlan{};
                 snap->shape_plan = ShapePlan{};
                 snap->reveal_plan = RevealPlan{};
+                snap->reveal_cells.clear();
                 if (preview_tool_ >= 0 && sim_->locked()) {
                     snap->preview_tool = preview_tool_;
                     if (preview_tool_ == kRiverToolIndex)
                         snap->river_plan = sim_->plan_river(preview_at_);
                     else if (preview_tool_ == ground::kShapeToolIndex)
                         snap->shape_plan = sim_->plan_shape(preview_at_, preview_raise_, preview_step_m_);
-                    else if (preview_tool_ == ground::kRevealToolIndex)
+                    else if (preview_tool_ == ground::kRevealToolIndex) {
                         snap->reveal_plan = sim_->plan_reveal(preview_at_);
+                        snap->reveal_cells = sim_->reveal_candidates();
+                    }
                     else
                         snap->preview = sim_->preview_weather(static_cast<WeatherTool>(preview_tool_), preview_at_);
                 }

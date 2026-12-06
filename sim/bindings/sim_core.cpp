@@ -1588,6 +1588,19 @@ Dictionary SimCore::get_state() const {
             for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
             vp["corners"] = corner;
         }
+        // Sprint 11 (playtest): where salt can be laid bare, by the same rule.
+        PackedVector3Array eligible;
+        Array eligible_corners;
+        for (const int32_t c : s.reveal_cells) {
+            if (c < 0 || c >= cells) continue;
+            eligible.push_back(to_godot(s.grid->center(c)));
+            PackedVector3Array corner;
+            const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
+            for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
+            eligible_corners.push_back(corner);
+        }
+        vp["eligible"] = eligible;
+        vp["eligible_corners"] = eligible_corners;
         d["reveal_preview"] = vp;
     }
     // The speeds of this part of the game.

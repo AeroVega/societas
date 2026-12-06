@@ -138,6 +138,7 @@ struct Snapshot {
     RiverPlan river_plan;        // sprint 7: what moving a river would do, when that tool is armed
     ShapePlan shape_plan;        // sprint 10: what a stroke of the land brush would do, when armed
     RevealPlan reveal_plan;      // sprint 10: whether salt lies here, when that tool is armed
+    std::vector<int32_t> reveal_cells;  // sprint 11: where it could, in the known land (that tool armed)
 
     // Per-cell fields on the display grid.
     std::vector<float> elevation;

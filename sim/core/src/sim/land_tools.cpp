@@ -354,6 +354,22 @@ RevealPlan plan_reveal(const Society &s, SocietyWorld &world, const Vec3 &where)
     return p;
 }
 
+std::vector<int32_t> reveal_candidates(const Society &s, SocietyWorld &world, double reach_km) {
+    std::vector<int32_t> out;
+    if (!world.ready()) return out;
+    const HexGrid &g = world.grid();
+    const Drainage &d = world.drainage();
+    const double min_dot = std::cos(std::min(reach_km / world.radius_km(), kPi));
+    const Vec3 home = world.home();
+    for (int c = 0; c < g.cell_count(); ++c) {
+        if (dot(g.center(c), home) < min_dot || !d.land[c] || d.lake[c]) continue;
+        // plan_reveal refuses these whatever else holds: skip them without asking it.
+        if (d.filled_m[c] - world.elevation()[c] < ground::kHollowM || d.rain_mm[c] >= ground::kDryMm) continue;
+        if (plan_reveal(s, world, g.center(c)).valid) out.push_back(c);
+    }
+    return out;
+}
+
 bool reveal_salt(Society &s, SocietyWorld &world, const Species &species, const RevealPlan &plan, double now) {
     if (!plan.valid || s.mana < plan.cost) return false;
     s.mana -= plan.cost;

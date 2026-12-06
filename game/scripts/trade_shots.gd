@@ -9,6 +9,9 @@
 #   --stage=storms   year 260, two years into a storm spell forced on the
 #                    sea: the same views; the closed crossing on the pointer
 #   --stage=land     the close-up land (sprint 10's views), interface hidden
+#   --stage=salt     the salt tool armed over the dry basins 830 km west of
+#                    the homeland (sprint 10's), before a place is picked: the
+#                    places it would accept outlined, and the card
 #   --stage=float-<tag>  the playtest's floating villages and rivers: low,
 #                    close views across the homeland's villages and rivers
 #                    and the hills, interface hidden (run once per build)
@@ -104,6 +107,25 @@ func _trade(stage: String) -> void:
 			main.ui.part2.tip_frozen = false
 
 
+func _salt_hint() -> void:
+	main.set_tool(main.REVEAL_TOOL)
+	main.set_tool_target(_dir(SALT_CELL))
+	await _wait_for(func(): return main.state.get("reveal_preview", {}).get("armed", false), 10.0)
+	await look(_dir(SALT_CELL), 0.10, 270.0, 55.0)
+	main.set_tool_target(Vector3.ZERO)
+	main.rain_hover = Vector3.ZERO
+	await tree.create_timer(1.0).timeout
+	quiet()
+	print("salt hint: %d places" % (main.state["reveal_preview"].get("eligible", PackedVector3Array()) as PackedVector3Array).size())
+	main.ui.part2.update(main.state, true)
+	await _shot("salt_hint_regional")
+	await look(_dir(SALT_CELL), 0.04, 270.0, 50.0)
+	quiet()
+	main.ui.part2.update(main.state, true)
+	await _shot("salt_hint_close")
+	main.set_tool(-1)
+
+
 func _float(stage: String) -> void:
 	var home: Vector3 = main.region_view.center
 	var views := [
@@ -130,6 +152,8 @@ func run(main_node: Node, out_dir: String, save_path: String, stage: String) -> 
 		await _land()
 	elif stage.begins_with("float"):
 		await _float(stage)
+	elif stage == "salt":
+		await _salt_hint()
 	else:
 		await _trade(stage)
 	print("trade shots done, year %d" % _year())

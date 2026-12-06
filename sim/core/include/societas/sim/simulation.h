@@ -199,6 +199,8 @@ public:
     // Sprint 10: what a stroke of the land brush, or laying bare salt, would do here.
     ShapePlan plan_shape(const Vec3 &where, bool raise, double step_m);
     RevealPlan plan_reveal(const Vec3 &where);
+    // Sprint 11: where salt can be laid bare in the known land (cached until the land, the salt or the known land changes).
+    const std::vector<int32_t> &reveal_candidates();
     // Changes whenever the player reshapes the ground (the view rebuilds its close-up terrain).
     int32_t land_serial() const { return society_.next_land_edit; }
     // The climate's normals kept at the commit, one per display cell (half floats).
@@ -307,7 +309,9 @@ private:
 
     uint64_t tick_ = 0;
     double time_years_ = 0.0;
-    double time_carry_ = 0.0;  // sprint 11: time below the clock's resolution, carried tick to tick (slow speeds)
+    double time_carry_ = 0.0;
+    std::vector<int32_t> reveal_cells_;     // sprint 11: reveal_candidates' cache
+    std::string reveal_key_;  // sprint 11: time below the clock's resolution, carried tick to tick (slow speeds)
     int speed_index_ = kDefaultSpeedIndex;
     bool paused_ = false;
     double atmosphere_last_ = 0.0;

@@ -538,6 +538,16 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return main.state.get("reveal_preview", {}).get("armed", false) and main.state["reveal_preview"].get("reason", "") != "", 5.0)
 	var vp: Dictionary = main.state.get("reveal_preview", {})
 	_check(not vp.get("valid", true) and String(vp.get("reason", "")) != "", "salt is refused where the land holds none, with the reason")
+	# Sprint 11 (playtest): the places it would accept are offered with it: none here is refused by the rule.
+	_check(vp.has("eligible") and (vp["eligible"] as PackedVector3Array).size() == (vp["eligible_corners"] as Array).size(),
+		"the salt tool marks where salt can be laid bare (%d places)" % (vp.get("eligible", PackedVector3Array()) as PackedVector3Array).size())
+	var offered_ok := true
+	for at in (vp.get("eligible", PackedVector3Array()) as PackedVector3Array).slice(0, 3):
+		main.set_tool_target(at)
+		await _wait_for(func(): return (main.state.get("reveal_preview", {}).get("direction", Vector3.ZERO) as Vector3).angle_to(at) < 1e-4, 5.0)
+		offered_ok = offered_ok and main.state["reveal_preview"].get("valid", false)
+	_check(offered_ok, "and each place marked is one the tool accepts")
+	main.set_tool_target(home)
 	_check(absf(float(main.state["society"]["mana"]) - mana_before) < 1e-6, "previews and refusals cost no mana")
 	# Sprint 11 (playtest): with a tool armed, a click and drag is the tool's; the camera doesn't turn.
 	if not main.region_view.active:
