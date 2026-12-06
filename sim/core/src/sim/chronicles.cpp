@@ -456,13 +456,13 @@ void seasonal_voices(Ctx &x) {
     for (size_t i = 0; i < cands.size(); ++i) {
         Candidate &c = cands[i];
         if (!c.can_mislead) continue;
-        // Only where others speak truly of the same trouble (or no trouble stands behind it).
-        int others = 0;
-        for (size_t j = 0; j < cands.size(); ++j)
-            if (j != i && c.v.problem >= 0 && cands[j].v.problem == c.v.problem && !cands[j].v.misleading) ++others;
+        // Only where others have already spoken truly of the same trouble, more of them than
+        // spoke wrongly (or no trouble stands behind it): a wrong voice is never alone.
+        // (Sprint 11: counted among voices spoken, not this season's candidates, which may not speak.)
+        int others = 0, wrong = 0;
         for (const Voice &v : s.voices)
-            if (c.v.problem >= 0 && v.problem == c.v.problem && !v.misleading) ++others;
-        if (c.v.problem >= 0 && others < 1) continue;
+            if (c.v.problem >= 0 && v.problem == c.v.problem) (v.misleading ? wrong : others) += 1;
+        if (c.v.problem >= 0 && others < wrong + 1) continue;
         if (c.v.problem >= 0 && std::find(misled_problem.begin(), misled_problem.end(), c.v.problem) != misled_problem.end())
             continue;
         // At most one wrong voice a trouble in a few years, and only for some troubles.
