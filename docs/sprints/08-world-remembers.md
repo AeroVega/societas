@@ -4,9 +4,11 @@ You are building Sprint 8 of **Societas**, a real-time god game about shaping a 
 
 **Branch:** `t3/sprint-8-world-remembers`. **Plan:** `docs/sprints/08-world-remembers-plan.md`. **Report:** `docs/sprints/08-world-remembers/REPORT.md`.
 
-Sprint 6 made Part 2 a repeating loop: the land feeds a people, weather tests them, the game warns of trouble, the player answers through weather, and a record traces cause and consequence. Sprint 7's brief extends that loop through geography-separated peoples, contact, chronicles, a river intervention and a narrow myth mechanic. This sprint should make one part of that history persist in the world itself: people experience a consequential event, remember it through their own lives, adapt without player orders, and leave a visible, lasting mark on a place.
+Sprint 6 made Part 2 a repeating loop: the land feeds a people, weather tests them, the game warns of trouble, the player answers through weather, and a record traces cause and consequence. Sprint 7 added distinct peoples, contact, chronicles, river moves and a myth rule that can change where people settle. Sprint 8 makes one such story readable in the world itself: people remember an event, adapt without player orders, and leave a lasting mark on a place.
 
-**Start only after Sprint 7 is complete.** Read its final report and plan first. When either differs from its kickoff brief, the report wins. Carry forward its known issues and review questions; do not assume planned features landed as written. If Sprint 7's playtest shows the core loop is not engaging or legible, put the smallest necessary repair first and explain it in the plan.
+**Start only after Sprint 7 is complete.** Read its final report and plan first. When either differs from its kickoff brief, the report wins. Carry forward its known issues and review questions; do not assume planned features landed as written. Before extending anything, reproduce one existing Sprint 7 chain on a known seed. Check how far its myth, settlement and presentation rules already take you. If the chain is hard to follow, fix the smallest gap that blocks it; don't turn this into a general Part 2 polish sprint.
+
+**Owner playtest:** Connie reports at least an hour of hands-on play in the latest build. The exact commit, route and observations have not yet been logged. Treat this as owner exploration, separate from Sprint 7's scripted runs and from an uncoached first-time player test.
 
 ## Read first, in this order
 
@@ -15,7 +17,7 @@ Sprint 6 made Part 2 a repeating loop: the land feeds a people, weather tests th
 3. `docs/sprints/06-first-society-loop/REPORT.md` and `docs/sprints/06-first-society-loop-plan.md`.
 4. [The Dec 5 game-direction review](../reviews/game-direction-review-2026-12-05.md), especially world memory, the Great Flood example, historical traces, and its guardrails.
 5. `docs/technical-design.md` and `docs/design-notes.md`, especially the geography pillar, living chronicles, the invisible god, world legacy, and the Part 2 loop.
-6. `ROADMAP.md`, [the sprint status page](README.md), `docs/architecture.md`, and `README.md`.
+6. `ROADMAP.md`, [the sprint status page](../README.md), `docs/architecture.md`, and `README.md`.
 
 ## Why this sprint
 
@@ -31,10 +33,9 @@ Starting from a committed default world and a known seed, play through a consequ
 - Find the event's cause and consequences in the existing record and chronicles.
 - See later inhabitants adapt from experience without the player directly instructing them.
 - Recognize a persistent, simulation-caused change to the affected place, and explain why it is there.
-- Identify a later opportunity or vulnerability created by that change.
-- Reach a satisfying history whether the affected society persists, moves, merges or disappears.
+- See one later consequence that makes the adaptation matter, such as less exposure to the next flood.
 
-Use the Sprint 7 system that offers the clearest working foundation. The flood-memory chain is the default candidate because Sprint 6 already models rivers and floods, and Sprint 7 plans a river intervention and myths. If the final Sprint 7 report shows that another event provides a smaller and more reliable end-to-end chain, choose it and explain why in the plan.
+Use the Sprint 7 system that offers the clearest working foundation. Start with a flood and the existing settlement response. If a different existing event gives a smaller, reliable chain, explain the choice in the plan. Use a known seed or a prepared test save to make the walkthrough repeatable; do not script the outcome into normal play.
 
 ## Scope
 
@@ -44,9 +45,8 @@ In priority order. Items 1 and 2 are the sprint's core; item 3 makes the result 
 
 - Choose one consequential event already supported by the simulation, ideally a flood made worse or better by the player's river or weather intervention.
 - Trace it from cause to immediate effect using the existing event, record and chronicle systems. Reuse those systems where possible; do not create a parallel event framework.
-- Give the affected people a simple, deterministic way to retain collective experience after individual witnesses are gone. It may build on Sprint 7's myth mechanic, but must have a practical effect as well as a story.
-- Let that experience change one behavior that already matters to play, such as where people settle, how they use flood-prone land, or which route they favor. Inhabitants adapt through their own experience; the player never chooses their behavior or places their settlements.
-- Ensure the adaptation can persist across migration, leadership or group turnover as appropriate to the model, and has a clear limit or decay rule if it should not last forever. Pick the smallest rule that makes the chain credible and testable.
+- Reuse Sprint 7's myth state and settlement behavior if they can express the change. Extend them only where the chain needs it. Do not add a second memory store.
+- Show one practical adaptation that outlasts the original witnesses, preferably a change in settlement placement. Document when the effect ends. Do not add migration, succession or social systems to prove persistence. Inhabitants adapt on their own; the player changes conditions, never orders behavior.
 
 ### 2. A visible historical trace with consequences
 
@@ -59,9 +59,9 @@ In priority order. Items 1 and 2 are the sprint's core; item 3 makes the result 
 ### 3. Make the story understandable in play
 
 - Connect the immediate event, the remembered experience, the behavioral adaptation and the visible trace in the existing record or chronicles. A player should be able to inspect the trace and find what caused it.
-- Show the changed place both in a close view and in the broader world when practical; do not make the player read a wall of text to notice it.
+- Make the trace readable in one existing map view. Use the existing record or chronicles to explain the connection, not a new panel or a long explanation.
 - Keep the ordinary Part 2 loop playable. New memory behavior must create an understandable trade-off or new possibility, not just more events or more warnings.
-- Walk the test by hand. If other players are available, ask them to explain the trace and predict what the adaptation will do. Record what they did and said separately from your interpretation. If no players are available, say so.
+- Try the route in the Windows build if available. Give an uncoached tester the starting point, not the explanation. Ask: “What changed? What caused it? What made you think that?” Record observations separately from interpretation. If no human playtest was possible, say so and provide the exact steps for Connie.
 
 ### 4. Learn and hand off
 
@@ -88,7 +88,7 @@ Choose the smallest workable values and record each decision, its reason, and an
 - Which behavior changes, what evidence drives that change, and its limits or decay.
 - Which world trace represents the adaptation, how it is stored and rendered, and what later consequence it has.
 - How the player can trace the final state back to the initiating event.
-- Any save format change and the migration or refusal behavior for older saves.
+- Any necessary save format change and how older saves are clearly refused.
 - The performance and visual-detail trade-offs of retaining historical state.
 
 ## Hard constraints
@@ -110,10 +110,10 @@ Choose the smallest workable values and record each decision, its reason, and an
 - Capture the same place before the event, after its immediate effect, after inhabitants adapt, and generations later. Review whether a new player can tell what changed and why.
 - Keep `docs/technical-design.md` and `docs/design-notes.md` current when the implementation resolves open questions. Add dated decision-log entries for decisions left open by the documents.
 - Measure performance at the representative late-game state. Report machine, build, settings and actual results; do not claim an unrun benchmark.
-- If blocked after a few honest attempts, record the problem in the report, use the simplest workable stand-in and continue.
+- If the chain cannot be completed within this scope, report exactly which link is missing and the smallest follow-up. Do not buy a complete-looking demo with scripted outcomes or decorative traces.
 - Finish with an adversarial review of the diff and fix the issues it finds.
 - Questions that truly need Connie go in the report's review list. Choose a reasonable default and continue.
-- Update `README.md`, `docs/architecture.md`, `docs/technical-design.md`, `docs/design-notes.md`, `ROADMAP.md` and the sprint status page where the delivered behavior changes them. Remove only roadmap items this sprint actually completes.
+- Update only documentation that the delivered behavior makes inaccurate. Remove only roadmap items this sprint actually completes.
 
 ## Definition of done
 
