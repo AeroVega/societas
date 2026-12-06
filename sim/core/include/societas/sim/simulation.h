@@ -186,6 +186,8 @@ public:
     // yields (derived from saved state; rebuilt at the commit and on load).
     const SocietyWorld &society_world() const { return society_world_; }
     SocietyWorld &society_world_mut() { return society_world_; }
+    // Sprint 11 (tests and the walkthrough's saves): storms close every sea crossing for `years`.
+    void storm_the_sea(double years) { close_the_sea(society_, time_years_ + years); }
     // What the view draws of the society (texture G and the rivers), brought
     // up to date if a season or the player's weather changed it.
     const SocietyView &society_view();

@@ -151,3 +151,71 @@ TEST_CASE("sprint 11: trade on the default world over five centuries (diagnostic
     for (const RecordEntry &e : s.record)
         if (e.kind == RecordKind::Trade) std::printf("  y%6.1f %s\n", e.years - t0, e.title.c_str());
 }
+
+TEST_CASE("sprint 11: sea routes on the default world, year by year (diagnostic)" * doctest::skip()) {
+    Simulation sim;
+    default_world(sim);
+    const double t0 = sim.time_years();
+    for (int year = 220; year <= 520; year += 2) {
+        run_to(sim, t0, year);
+        const Society &s = sim.society();
+        int open = 0;
+        double carried = 0.0;
+        std::string what;
+        for (const Route &r : s.routes)
+            if (r.open && r.by_sea()) {
+                ++open;
+                carried += r.arrived_last;
+                const Group *a = s.group(r.from), *b = s.group(r.to);
+                if (what.size() < 400)
+                    what += std::string(" | ") + economy::good_name(r.good) + " " + (a ? a->place : "?") + " -> " + (b ? b->place : "?") +
+                            " " + std::to_string(static_cast<int>(r.arrived_last));
+            }
+        if (open > 0) std::printf("year %d: %d sea routes, %.0f arrived last year%s\n", year, open, carried, what.c_str());
+    }
+}
+
+// The walkthrough's saves: one seeded run of the default world, paused
+// before anyone sails (year 220), with the sea crossing south-west of the
+// homeland open (year 258), and two years into a storm spell forced on the
+// sea at year 258 (year 260). tools/the-trade-overhaul.ps1 opens them.
+TEST_CASE("the trade overhaul: write the walkthrough's saves (tool)" * doctest::skip()) {
+    auto write = [](Simulation &sim, const char *path) {
+        sim.apply(Command::set_paused(true));
+        const std::vector<uint8_t> bytes = sim.save();
+        sim.apply(Command::set_paused(false));
+        FILE *fp = std::fopen(path, "wb");
+        REQUIRE(fp != nullptr);
+        std::fwrite(bytes.data(), 1, bytes.size(), fp);
+        std::fclose(fp);
+        std::printf("y%.2f SAVED %s\n", sim.time_years(), path);
+    };
+    Simulation sim;
+    default_world(sim);
+    const double t0 = sim.time_years();
+    run_to(sim, t0, 220.0);
+    write(sim, "build/trade_y220_before_boats.societas");
+    run_to(sim, t0, 258.0);
+    write(sim, "build/trade_y258_sea_open.societas");
+    int sea = 0;
+    for (const Route &r : sim.society().routes) sea += r.open && r.by_sea() ? 1 : 0;
+    CHECK(sea > 0);
+    sim.storm_the_sea(3.0);
+    run_to(sim, t0, 260.0);
+    write(sim, "build/trade_y260_storms.societas");
+    for (const TradeLink &l : sim.society().links)
+        if ((l.a == 20 || l.a == 22 || l.a == 23) && (l.b == 20 || l.b == 22 || l.b == 23))
+            std::printf("  link %d-%d land %.2f river %.2f sea %.2f sailor %d port %d\n", l.a, l.b, l.land, l.river, l.sea, l.sailor, l.port_a);
+    for (const Route &r : sim.society().routes)
+        if (r.by_sea()) {
+            const Group *to = sim.society().group(r.to);
+            std::printf("  hops:");
+            for (int32_t h : r.hops) std::printf(" %d", h);
+            std::printf(" sea %.2f land %.2f storm_until-t0 %.2f\n", r.sea, r.land, sim.society().storm_until - t0);
+            std::printf("  sea route %s %d->%d open %d closed %.2f why '%s' arrived_last %.0f total %.0f used_last %.0f storm_record %d\n",
+                        economy::good_name(r.good), r.from, r.to, r.open ? 1 : 0, r.closed_years - t0, r.closed_why.c_str(), r.arrived_last,
+                        r.total, to ? to->econ.last.used[r.good] : -1.0, r.storm_record);
+        }
+    for (const RecordEntry &e : sim.society().record)
+        if (e.kind == RecordKind::Trade && e.years - t0 > 200.0) std::printf("  y%6.1f %s\n", e.years - t0, e.title.c_str());
+}

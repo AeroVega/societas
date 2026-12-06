@@ -1047,12 +1047,15 @@ void seasonal_trade(Ctx &x) {
             r.closed_why = "a village at its end is gone";
             continue;
         }
-        if ((r.carried_bits & 0xFu) != 0u || x.now - r.since < 1.0) continue;
+        // A way that closed (storms, war, a village gone) closes its routes at once; a route that
+        // carried nothing for a year closes too.
+        const std::vector<int32_t> links = hop_links(x, net, r.hops);
+        const bool broken = links.size() + 1 != r.hops.size();
+        if (!broken && ((r.carried_bits & 0xFu) != 0u || x.now - r.since < 1.0)) continue;
         r.open = false;
         r.closed_years = x.now;
-        const std::vector<int32_t> links = hop_links(x, net, r.hops);
         std::string why;
-        if (links.size() + 1 != r.hops.size()) {
+        if (broken) {
             for (size_t h = 0; h + 1 < r.hops.size() && why.empty(); ++h)
                 for (size_t li = 0; li < s.links.size(); ++li) {
                     const TradeLink &l = s.links[li];
@@ -1271,8 +1274,10 @@ void yearly_trade(Ctx &x) {
         p.sail_record = s.add(e).id;
         notify(x, kInterruptPeople, e.title, true, e.place, -1);
     }
-    // The network for the year ahead.
+    // The network for the year ahead; open routes are laid on it again as they next carry.
     build_links(x);
+    for (Route &r : s.routes)
+        if (r.open) r.path.clear();
     // Salt between peoples, from the salt that went between their villages last year.
     for (People &p : s.peoples) p.salt_traded = false;
     for (Contact &c : s.contacts) c.salt_ab = c.salt_ba = false;
@@ -1302,76 +1307,98 @@ void yearly_trade(Ctx &x) {
             }
         }
     }
-    // A sea route's first cargo, and a crossing closed by storms on a village that depended on it.
+    // A sea route's first cargo to a village (told once in a generation for
+    // that village), and a crossing closed by storms on a village that leaned on it.
+    auto told_lately = [&](const std::string &prefix, const std::string &place, double years) {
+        for (auto it = s.record.rbegin(); it != s.record.rend(); ++it) {
+            if (x.now - it->years > years) break;
+            if (it->kind == RecordKind::Trade && it->title.rfind(prefix, 0) == 0 && it->title.size() >= place.size() &&
+                it->title.compare(it->title.size() - place.size(), place.size(), place) == 0)
+                return it->id;
+        }
+        return -1;
+    };
     for (Route &r : s.routes) {
         const Group *to = s.group(r.to);
-        if (!to) continue;
-        if (r.by_sea() && r.record < 0 && r.arrived_last >= 1.0) {
-            bool told = false;
-            for (const Route &o : s.routes) told = told || (o.record >= 0 && o.by_sea() && ((o.from == r.from && o.to == r.to) || (o.from == r.to && o.to == r.from)));
-            if (!told) {
-                RecordEntry e;
-                e.years = x.now;
-                e.kind = RecordKind::Trade;
-                e.title = "Boats carry " + std::string(good_name(r.good)) + " to " + to->place;
-                e.text = "Boats carry " + std::string(good_name(r.good)) + " from " + place_of_group(s, r.from) + " to " + to->place +
-                         " across the water: " + thousands(std::max(1.0, std::round(r.land + r.river + r.sea))) + " days, " +
-                         pct(r.delivered) + " of it arriving.";
-                // The way round by land, if there is one.
-                const SocietyWorld::LandWay round = world.land_way(s.group(r.from) ? s.group(r.from)->cell : -1, to->cell);
-                e.cause = round.days > 0.0 ? "By land the way is " + thousands(std::round(round.days)) + " days, and " +
-                                                 pct(std::max(0.0, 1.0 - round.days * carry_of(r.good).land)) + " of a load of it would arrive."
-                                           : std::string("There is no way round by land within reach.");
-                e.effect = "What one shore has, the other can count on.";
-                e.next = "Storms close the sea some years; the boats need timber and fiber.";
-                e.has_place = true;
-                e.place = world.grid().center(to->cell);
-                e.people = to->people;
-                r.record = s.add(e).id;
-            } else {
-                r.record = -2;  // told with another good
-            }
+        if (!to || !r.by_sea() || r.record != -1 || r.arrived_last < 1.0) continue;
+        if (told_lately("Boats carry", to->place, 30.0) >= 0) {
+            r.record = -2;  // told already, with another cargo or another year's
+            continue;
         }
+        RecordEntry e;
+        e.years = x.now;
+        e.kind = RecordKind::Trade;
+        e.title = "Boats carry " + std::string(good_name(r.good)) + " to " + to->place;
+        e.text = "Boats carry " + std::string(good_name(r.good)) + " from " + place_of_group(s, r.from) + " to " + to->place +
+                 " across the water: " + thousands(std::max(1.0, std::round(r.land + r.river + r.sea))) + " days, " + pct(r.delivered) +
+                 " of it arriving.";
+        // The way round by land, if there is one.
+        const SocietyWorld::LandWay round = world.land_way(s.group(r.from) ? s.group(r.from)->cell : -1, to->cell);
+        e.cause = round.days > 0.0 ? "By land the way is " + thousands(std::round(round.days)) + " days, and " +
+                                         pct(std::max(0.0, 1.0 - round.days * carry_of(r.good).land)) + " of a load of it would arrive."
+                                   : std::string("There is no way round by land within reach.");
+        e.effect = "What one shore has, the other can count on.";
+        e.next = "Storms close the sea some years; the boats need timber and fiber.";
+        e.has_place = true;
+        e.place = world.grid().center(to->cell);
+        e.people = to->people;
+        r.record = s.add(e).id;
     }
     for (Route &r : s.routes) {
         const Group *to = s.group(r.to);
-        if (!to || !r.by_sea() || !is_food(r.good)) continue;
-        // Closed by storms this year, and the village leaned on it.
-        if (!r.open && r.storm_record < 0 && r.closed_why == "storms close the sea" && x.now - r.closed_years < 1.0 &&
-            r.sent_last + r.arrived_last >= 0.0) {
-            double prev = 0.0;
-            for (const int k : {kGrain, kLivestock, kFish}) prev += to->econ.last.in[k];
-            const double leaned = std::max(r.total > 0.0 ? to->econ.food_in : 0.0, prev);
-            if (leaned < 0.05 * to->population) continue;
+        if (!to || !r.by_sea()) continue;
+        const int k = r.good;
+        if (!r.open && r.storm_record < 0 && r.closed_why == "storms close the sea" && x.now - r.closed_years < 1.0) {
+            // The village leaned on it: food it ate by trade, or a good that came to it in good part by this route.
+            const double leaned = is_food(k) ? to->econ.food_in : r.arrived_last;
+            if (is_food(k) ? leaned < 0.05 * to->population : leaned < kBuyShare * std::max(1.0, to->econ.last.used[k])) continue;
+            const int32_t same = told_lately("Storms close the sea to", to->place, 3.0);
+            if (same >= 0) {
+                r.storm_record = same;
+                continue;
+            }
             RecordEntry e;
             e.years = x.now;
             e.kind = RecordKind::Trade;
             e.title = "Storms close the sea to " + to->place;
-            e.text = "No boats cross to " + to->place + " this year: the " + std::string(good_name(r.good)) + " from " +
-                     place_of_group(s, r.from) + " doesn't come.";
-            e.cause = "Stormy years on the crossing; it carried food for " + people_words(leaned) + " a year to them.";
-            e.effect = "They must find food elsewhere, or go back to their own fields.";
+            e.text = "No boats cross to " + to->place + ": the " + std::string(good_name(k)) + " from " + place_of_group(s, r.from) +
+                     " doesn't come.";
+            e.cause = is_food(k) ? "Stormy years on the crossing; it brought food for " + people_words(leaned) + " a year."
+                                 : "Stormy years on the crossing; it brought " + thousands(std::round(leaned)) + " people's year of " +
+                                       good_name(k) + " in its last year.";
+            e.effect = is_food(k) ? "They must find food elsewhere, or go back to their own fields."
+                                  : "They must make it themselves again, or go short.";
             e.next = "The storms pass in a year or two; until then they live on what they have.";
             e.has_place = true;
             e.place = world.grid().center(to->cell);
             e.people = to->people;
             r.storm_record = s.add(e).id;
         } else if (r.storm_record >= 0 && r.closed_years >= 0.0 && x.now - r.closed_years >= 1.0 && x.now - r.closed_years < 2.0) {
-            if (RecordEntry *e = s.entry(r.storm_record)) {
+            // A year on: what the village did without it.
+            RecordEntry *e = s.entry(r.storm_record);
+            if (!e || e->updated_years > e->years) continue;
+            std::string what;
+            if (is_food(k)) {
+                const double ate = to->econ.last.used[kGrain] + to->econ.last.used[kFish] + to->econ.last.used[kLivestock] +
+                                   to->econ.last.used[kWild];
+                if (to->hungry_seasons > 0 || ate < 0.9 * to->population) what = "They went hungry. ";
                 const Route *other = main_food_route(s, to->id);
-                std::string what;
-                if (to->econ.hungry_year || to->hungry_seasons > 0 || to->econ.last.used[kGrain] + to->econ.last.used[kFish] +
-                                                                              to->econ.last.used[kLivestock] + to->econ.last.used[kWild] <
-                                                                          0.9 * to->population)
-                    what = "They went hungry. ";
                 if (other && other != &r && other->arrived_last > 0.0)
                     what += "Food came instead from " + place_of_group(s, other->from) + (other->by_sea() ? " by sea." : " over land.");
                 else
                     what += "No other way brought food.";
-                what += " A " + pct(to->econ.craft) + " share of their hands now works for trade.";
-                e->effect = what;
-                e->updated_years = x.now;
+                what += " A " + pct(to->econ.craft) + " share of their hands works for trade now.";
+            } else {
+                const double met = k == kTimber ? to->econ.timber_met : k == kFiber ? to->econ.fiber_met : to->econ.salt_met;
+                what = "They made " + thousands(std::round(to->econ.last.made[k])) + " people's year of " + good_name(k) +
+                       " themselves, and had " + pct(met) + " of what they need.";
+                const Route *alt = nullptr;
+                for (const Route &o : s.routes)
+                    if (o.to == to->id && o.good == k && o.open && &o != &r && o.arrived_last > 0.0) alt = &o;
+                if (alt) what += " Some came instead from " + place_of_group(s, alt->from) + (alt->by_sea() ? " by sea." : " over land.");
             }
+            e->effect = what;
+            e->updated_years = x.now;
         }
     }
 }
