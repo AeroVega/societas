@@ -56,7 +56,7 @@ func show_chain(record_id: int) -> void:
 
 const KIND_COLOURS := {2: Color(0.55, 0.78, 1.0), 3: Color(1.0, 0.68, 0.30), 5: Color(0.80, 0.72, 1.0),
 	9: Color(0.95, 0.80, 0.45), 10: Color(0.75, 0.85, 0.95), 11: Color(1.0, 0.85, 0.45), 12: Color(0.95, 0.40, 0.32),
-	13: Color(0.85, 0.75, 1.0), 14: Color(0.45, 0.75, 1.0)}
+	13: Color(0.85, 0.75, 1.0), 14: Color(0.45, 0.75, 1.0), 15: Color(1.0, 0.36, 0.30)}
 
 
 func refresh(force := false) -> void:

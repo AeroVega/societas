@@ -219,6 +219,7 @@ func update(state: Dictionary, now := false) -> void:
 	_update_strip(state)
 	_update_card(state)
 	_update_alerts(state)
+	_watch_wars(so)
 	var mana: float = so.get("mana", 0.0)
 	_mana_label.text = "%d" % int(mana)
 	_mana.tooltip_text = _mana_tip(so)
@@ -305,6 +306,7 @@ func _update_strip(state: Dictionary) -> void:
 	if key != _strip_key:
 		_strip_key = key
 		for c in _strip.get_children():
+			_strip.remove_child(c)
 			c.queue_free()
 		_chips.clear()
 		for p in peoples:
@@ -439,6 +441,7 @@ func _update_card(state: Dictionary) -> void:
 		return
 	_card_key = key
 	for c in _card_box.get_children():
+		_card_box.remove_child(c)
 		c.queue_free()
 	var id: int = p["id"]
 	# Head: swatch, name (or the rename field), rename, close.
@@ -684,6 +687,7 @@ func _update_preview(state: Dictionary) -> void:
 		return
 	_preview_key = key
 	for c in _preview_box.get_children():
+		_preview_box.remove_child(c)
 		c.queue_free()
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
@@ -783,6 +787,97 @@ func on_interrupt(it: Dictionary, _pin: Array) -> void:
 		_mana.tooltip_text = String(it.get("text", "")) + "\n\n" + _mana_tip(main.state.get("society", {}))
 
 
+# The one notice that interrupts the land (sprint 9): a war has begun. Who,
+# in a line, for a few seconds once time runs again; the land shows the rest.
+var _notice: PanelContainer
+var _notice_ran_ms := -1
+
+
+# A war that began since the last look: its notice, whatever time does.
+var _war_seen := -2.0
+
+
+func _watch_wars(so: Dictionary) -> void:
+	var newest := -1.0
+	for c in so.get("contacts", []):
+		if c.get("war", false):
+			newest = maxf(newest, float(c["war_since"]))
+	if _war_seen < -1.0:
+		_war_seen = newest  # a game just opened: a war under way is no news
+		return
+	if newest > _war_seen:
+		_war_seen = newest
+		_war_notice()
+
+
+func forget_wars() -> void:
+	_war_seen = -2.0
+
+
+func _war_notice() -> void:
+	var so: Dictionary = main.state.get("society", {})
+	var war: Dictionary = {}
+	for c in so.get("contacts", []):
+		if c.get("war", false) and (war.is_empty() or float(c["war_since"]) > float(war["war_since"])):
+			war = c
+	if war.is_empty():
+		return
+	if _notice == null:
+		_notice = PanelContainer.new()
+		add_child(_notice)
+		_notice.mouse_filter = Control.MOUSE_FILTER_STOP
+		_notice.gui_input.connect(func(e):
+			if e is InputEventMouseButton and e.pressed:
+				UiMotion.conceal(_notice, Vector2(0.5, 0.0)))
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.09, 0.04, 0.04, 0.95)
+		style.border_color = Color(1.0, 0.30, 0.24)
+		style.set_border_width_all(2)
+		style.set_corner_radius_all(10)
+		style.set_content_margin_all(12)
+		_notice.add_theme_stylebox_override("panel", style)
+	for ch in _notice.get_children():
+		_notice.remove_child(ch)
+		ch.queue_free()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(UiIcons.view("war", 30, Color(1.0, 0.30, 0.24)))
+	var title := Label.new()
+	title.text = "War"
+	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 9)
+	title.add_theme_color_override("font_color", Color(1.0, 0.55, 0.48))
+	row.add_child(title)
+	var names := {}
+	for p in so.get("peoples", []):
+		names[int(p["id"])] = p
+	for id in [int(war["a"]), int(war["b"])]:
+		var sw := UiIcons.view("", 16)
+		sw.fill = SocietyView.people_colour(id)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(sw)
+		var l := Label.new()
+		l.text = chip_name(names.get(id, {}))
+		l.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 3)
+		row.add_child(l)
+	_notice.add_child(row)
+	_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
+	_notice.offset_top = 112
+	_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_notice.tooltip_text = "Click to close. The pointer on the red ring's mark tells more."
+	_notice_ran_ms = -1
+	UiMotion.reveal(_notice, Vector2(0.5, 0.0))
+
+
+func _age_notice() -> void:
+	if _notice == null or not _notice.visible:
+		return
+	if not main.state.get("paused", true) and _notice_ran_ms < 0:
+		_notice_ran_ms = Time.get_ticks_msec()
+	if _notice_ran_ms >= 0 and Time.get_ticks_msec() - _notice_ran_ms > 4000 and UiMotion.is_shown(_notice):
+		UiMotion.conceal(_notice, Vector2(0.5, 0.0))
+
+
 # --- What is under the pointer --------------------------------------------------------------
 
 # For scripted captures: show what the pointer would say at a point, and
@@ -797,7 +892,10 @@ func show_tip_at(at: Vector2) -> void:
 
 
 func _process(_delta: float) -> void:
-	if not is_visible_in_tree() or tip_frozen:
+	if not is_visible_in_tree():
+		return
+	_age_notice()
+	if tip_frozen:
 		return
 	var mouse := get_viewport().get_mouse_position()
 	var over_ui := get_viewport().gui_get_hovered_control() != null
@@ -830,6 +928,7 @@ func _set_tip(info: Dictionary) -> void:
 		return
 	_tip_key = key
 	for c in _tip_box.get_children():
+		_tip_box.remove_child(c)
 		c.queue_free()
 	if info.is_empty():
 		_tip.visible = false

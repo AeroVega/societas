@@ -92,6 +92,25 @@ void Contact::save(ByteWriter &w) const {
     w.put(raid_record);
     w.put(raids);
     w.put(carried_last);
+    w.put<uint8_t>(war ? 1 : 0);
+    w.put(war_since);
+    w.put(war_ended_years);
+    w.put(war_seasons);
+    w.put(pressed);
+    w.put(war_record);
+    w.put(war_cells);
+    w.put(war_cells_start);
+    w.put(war_stake);
+    w.put(war_deaths_a);
+    w.put(war_deaths_b);
+    w.put(war_strength_a);
+    w.put(war_strength_b);
+    w.put(war_left_a);
+    w.put(war_left_b);
+    put_vec(w, war_place);
+    w.put(war_push);
+    w.put(war_by);
+    w.put(war_eased);
 }
 
 bool Contact::load(ByteReader &r, int cells) {
@@ -103,6 +122,12 @@ bool Contact::load(ByteReader &r, int cells) {
         !get_bool(r, salt_ba) || !r.get(threat_ab) || !r.get(threat_ba) || !r.get(threat_record) || !r.get(record) ||
         !r.get(trade_record) || !r.get(salt_record) || !r.get(raid_record) || !r.get(raids) ||
         !get_finite(r, carried_last) || carried_last < 0.0)
+        return false;
+    if (!get_bool(r, war) || !get_finite(r, war_since) || !get_finite(r, war_ended_years) || !r.get(war_seasons) ||
+        !r.get(pressed) || !r.get(war_record) || !r.get(war_cells) || !r.get(war_cells_start) || !get_finite(r, war_stake) ||
+        !get_finite(r, war_deaths_a) || !get_finite(r, war_deaths_b) || !get_finite(r, war_strength_a) ||
+        !get_finite(r, war_strength_b) || !r.get(war_left_a) || !r.get(war_left_b) || !get_vec(r, war_place) ||
+        !get_finite(r, war_push) || !r.get(war_by) || !r.get(war_eased))
         return false;
     state = static_cast<ContactState>(st);
     for (const int32_t c : path)
@@ -425,8 +450,84 @@ std::vector<int32_t> link_path(SocietyWorld &world, const Link &l) {
     return pa;
 }
 
+// Sprint 9: a cluster's local practice: how most of them live, whether most
+// have salt near, and whether most keep their houses above a flood line.
+struct Practice3 {
+    LifeWay way = LifeWay::Foragers;
+    bool salt = false;
+    bool flood = false;
+};
+
+Practice3 practice_of(Ctx &x, const std::vector<int32_t> &members) {
+    std::map<int32_t, double> ways;
+    double n = 0.0, salt = 0.0, flood = 0.0;
+    for (const int32_t gi : members) {
+        const Group &g = x.s.groups[gi];
+        ways[static_cast<int32_t>(group_life(x.world, g))] += g.population;
+        n += g.population;
+        if (salt_near(x.world, g.cell)) salt += g.population;
+        if (g.above_flood()) flood += g.population;
+    }
+    Practice3 p;
+    double most = -1.0;
+    for (const auto &[w, people_n] : ways)
+        if (people_n > most) {
+            most = people_n;
+            p.way = static_cast<LifeWay>(w);
+        }
+    p.salt = salt > 0.5 * n;
+    p.flood = flood > 0.5 * n;
+    return p;
+}
+
+int32_t practice_differs(const Practice3 &a, const Practice3 &b) {
+    return (a.way != b.way ? peoples::kPracticeWay : 0) | (a.salt != b.salt ? peoples::kPracticeSalt : 0) |
+           (a.flood != b.flood ? peoples::kPracticeFlood : 0);
+}
+
+// What differs, in words: "they live as herders, while the Folk live as farmers".
+std::string practice_words(Ctx &x, const Practice3 &apart, const Practice3 &home, int32_t people) {
+    const std::string them = who(x, people);
+    std::vector<std::string> parts;
+    if (apart.way != home.way)
+        parts.push_back(std::string("they live as ") + life_way_name(apart.way) + ", while " + them + " live as " +
+                        life_way_name(home.way));
+    if (apart.salt != home.salt)
+        parts.push_back(apart.salt ? "they cure their stores with salt from near at hand, which " + them + " lack"
+                                   : "they have no salt to cure their stores, as " + them + " do");
+    if (apart.flood != home.flood)
+        parts.push_back(apart.flood ? "they build above the flood line, as " + them + " don't"
+                                    : "they build on the flood ground, which " + them + " shun");
+    std::string out;
+    for (size_t i = 0; i < parts.size(); ++i) out += (i == 0 ? "" : "; ") + parts[i];
+    return out;
+}
+
+// The record tells of a drift: a cluster out of touch that lives differently.
+void note_drift(Ctx &x, const std::vector<int32_t> &members, int32_t lead, int32_t people, const Practice3 &apart,
+                const Practice3 &home, double since) {
+    Society &s = x.s;
+    const Group &g = s.groups[lead];
+    RecordEntry e;
+    e.years = x.now;
+    e.kind = RecordKind::People;
+    e.title = "Drifting apart: " + g.place;
+    double n = 0.0;
+    for (const int32_t gi : members) n += s.groups[gi].population;
+    e.text = sentence(people_words(n)) + " of " + who(x, people) + " around " + g.place + " have been out of touch with the rest for " +
+             thousands(std::round(x.now - since)) + " years.";
+    e.cause = "No short way links them to the rest of " + who(x, people) + " any more.";
+    e.effect = sentence(practice_words(x, apart, home, people)) + ".";
+    e.next = "If it lasts, they will become a people of their own. If the way between them opens again, they may not.";
+    e.has_place = true;
+    e.place = x.world.grid().center(g.cell);
+    e.people = people;
+    const int32_t id = s.add(e).id;
+    for (const int32_t gi : members) s.groups[gi].drift_record = id;
+}
+
 void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_people, const std::vector<int32_t> &barrier_path,
-                 double apart_years) {
+                 double apart_years, const std::string &drift) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     People np;
@@ -462,6 +563,8 @@ void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_peopl
     for (const int32_t gi : cluster) {
         s.groups[gi].people = np.id;
         s.groups[gi].apart_since = -1.0;
+        s.groups[gi].diverged_since = -1.0;
+        s.groups[gi].divergence = 0;
     }
     inherit_stories(s, from_people, np.id);
     const std::string name = "the " + np.name;
@@ -481,12 +584,15 @@ void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_peopl
                         " began to meet them often."
                   : sentence(across) + " set them apart: the way to where " + np.origin + " began crosses " + across +
                         far + " too hard to travel often.";
+    if (!drift.empty()) e.cause += " Apart, their ways drifted: " + drift + ".";
     e.effect = sentence(name) + " live as " + life_way_name(np.way) + ", on " + life_way_food(np.way) + ".";
     e.next = "Their ways will follow their land. Where their range meets " + np.origin +
              "'s again, what each has and lacks will decide whether they trade or fight.";
     e.has_place = true;
     e.place = np.home;
     e.people = np.id;
+    for (const int32_t gi : cluster)
+        if (s.groups[gi].drift_record >= 0) e.cause_record = s.groups[gi].drift_record;  // it grew from the drift the record told of
     s.add(e);
     award(x, kEarnedPeople, "A people of their own: " + name + ". Peoples remember their beginnings.", &np.home);
     notify(x, kInterruptPeople, e.title, true, np.home, -1);
@@ -602,10 +708,9 @@ void yearly_peoples(Ctx &x) {
             const auto [da, ga] = open.top();
             open.pop();
             if (da > d[ga]) continue;
-            // One people while the chain is short, and both live within reach
-            // of their homeland, or both beyond it.
-            if (s.groups[ga].people == s.groups[a].people && near_home[ga] == near_home[a])
-                uf.join(static_cast<int32_t>(a), ga);
+            // One people while a chain of short routes links them, however
+            // long the chain (sprint 9: distance alone no longer parts them).
+            if (s.groups[ga].people == s.groups[a].people) uf.join(static_cast<int32_t>(a), ga);
             for (const auto &[gb, w] : adj[ga]) {
                 const double nd = da + w;
                 if (nd > peoples::kTouchCost || nd >= d[gb]) continue;
@@ -635,10 +740,18 @@ void yearly_peoples(Ctx &x) {
     std::vector<std::vector<int32_t>> to_form;
     std::vector<std::vector<int32_t>> barrier_paths;
     std::vector<double> apart_for;
+    std::vector<std::string> drift_words;
+    // Each cluster's practice, to set against its people's heart's.
+    std::map<int32_t, Practice3> practice;  // root -> practice
+    for (const auto &[root, members] : clusters) practice[root] = practice_of(x, members);
     for (const auto &[root, members] : clusters) {
         const int32_t p = s.groups[members.front()].people;
         if (heart[p] == root) {
-            for (const int32_t gi : members) s.groups[gi].apart_since = -1.0;
+            for (const int32_t gi : members) {
+                s.groups[gi].apart_since = -1.0;
+                s.groups[gi].diverged_since = -1.0;
+                s.groups[gi].divergence = 0;
+            }
             continue;
         }
         int32_t lead = members.front();
@@ -649,13 +762,31 @@ void yearly_peoples(Ctx &x) {
             pop += g.population;
             if (g.population > s.groups[lead].population) lead = gi;
         }
+        // How they live now, against how their people's heart lives.
+        const int32_t differs = practice_differs(practice[root], practice[heart[p]]);
+        for (const int32_t gi : members) {
+            Group &g = s.groups[gi];
+            if (differs == 0) {
+                g.diverged_since = -1.0;
+                g.divergence = 0;
+            } else {
+                if (g.diverged_since < 0.0) g.diverged_since = x.now;
+                g.divergence = differs;
+            }
+        }
         const double since = s.groups[lead].apart_since;
-        if (x.now - since < peoples::kApartYears || pop < peoples::kMinPopulation ||
-            static_cast<int>(s.peoples.size() + to_form.size()) >= peoples::kMaxPeoples)
+        const double drift = s.groups[lead].diverged_since;
+        // The record tells of a drift once it has lasted (a passing one isn't told).
+        if (differs != 0 && drift >= 0.0 && x.now - drift >= peoples::kDriftNoticeYears &&
+            x.now - since >= peoples::kDriftNoticeYears && s.groups[lead].drift_record < 0)
+            note_drift(x, members, lead, p, practice[root], practice[heart[p]], since);
+        if (differs == 0 || drift < 0.0 || x.now - since < peoples::kApartYears || x.now - drift < peoples::kDivergeYears ||
+            pop < peoples::kMinPopulation || static_cast<int>(s.peoples.size() + to_form.size()) >= peoples::kMaxPeoples)
             continue;
         to_form.push_back(members);
         barrier_paths.push_back({});
         apart_for.push_back(x.now - since);
+        drift_words.push_back(practice_words(x, practice[root], practice[heart[p]], p));
     }
     // The way from their people's homeland names what set them apart.
     for (size_t i = 0; i < to_form.size(); ++i) {
@@ -670,7 +801,7 @@ void yearly_peoples(Ctx &x) {
         }
     }
     for (size_t i = 0; i < to_form.size(); ++i)
-        form_people(x, to_form[i], s.groups[to_form[i].front()].people, barrier_paths[i], apart_for[i]);
+        form_people(x, to_form[i], s.groups[to_form[i].front()].people, barrier_paths[i], apart_for[i], drift_words[i]);
 
     // Each people's way of life, salt, numbers.
     for (People &p : s.peoples) {
@@ -976,15 +1107,282 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
     notify(x, kInterruptRaid, sentence(who(x, raider)) + " raid " + who(x, target) + ": " + e->cause, true, at, -1);
 }
 
+
+// --- Sprint 9: war ------------------------------------------------------------------------------
+
+// The land two peoples both work (the land use's shared cells), what it
+// feeds, and its middle.
+struct Shared {
+    std::vector<int32_t> cells;
+    double stake = 0.0;
+    Vec3 middle{0.0, 0.0, 1.0};
+};
+
+Shared shared_ground(Ctx &x, const LandUse &lu, int32_t a, int32_t b) {
+    Shared out;
+    Vec3 sum{0.0, 0.0, 0.0};
+    for (size_t i = 0; i < lu.cell.size(); ++i) {
+        const bool both = (lu.people[i] == a && lu.other[i] == b) || (lu.people[i] == b && lu.other[i] == a);
+        if (!both) continue;
+        const int c = lu.cell[i];
+        out.cells.push_back(c);
+        const LandYield &y = x.world.land(c);
+        out.stake += std::max(y.farm(), y.herding());
+        sum += x.world.grid().center(c);
+    }
+    if (!out.cells.empty()) out.middle = normalize(sum);
+    return out;
+}
+
+// A people's villages on or beside the shared ground: the front.
+std::vector<Group *> front_of(Ctx &x, int32_t people, const std::vector<int32_t> &cells) {
+    std::vector<Group *> out;
+    const HexGrid &grid = x.world.grid();
+    for (Group &g : x.s.groups) {
+        if (g.people != people || g.population <= 0.0) continue;
+        bool near = false;
+        for (const int32_t c : cells) {
+            near = near || g.cell == c;
+            for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c) && !near; ++e) near = grid.neighbor(e) == g.cell;
+            if (near) break;
+        }
+        if (near) out.push_back(&g);
+    }
+    return out;
+}
+
+bool pressed(const std::vector<Group *> &front) {
+    for (const Group *g : front)
+        if (g->food_year < war::kPressed || g->hunger > war::kHungry || g->outlook_crowd > war::kCrowded) return true;
+    return false;
+}
+
+double strength(const std::vector<Group *> &front) {
+    double s = 0.0;
+    for (const Group *g : front) s += g->population * std::clamp(g->food_year, 0.3, 1.2);
+    return s;
+}
+
+// Why a side is pressed, from the village that is: hungry, short of food, or crowded.
+std::string pressed_words(Ctx &x, const std::vector<Group *> &front) {
+    (void)x;
+    const Group *hungry = nullptr, *short_of = nullptr, *crowded = nullptr;
+    for (const Group *g : front) {
+        if (g->hunger > war::kHungry && (!hungry || g->hunger > hungry->hunger)) hungry = g;
+        if (g->food_year < war::kPressed && (!short_of || g->food_year < short_of->food_year)) short_of = g;
+        if (g->outlook_crowd > war::kCrowded && (!crowded || g->outlook_crowd > crowded->outlook_crowd)) crowded = g;
+    }
+    if (hungry) return "at " + hungry->place + " they are going hungry";
+    if (short_of) return "at " + short_of->place + " they have " + months_words(short_of->food_year) + " for the year ahead";
+    if (crowded) return "the land near " + crowded->place + " is full: there is no more land to work";
+    return "they are short of land and food";
+}
+
+void begin_war(Ctx &x, Contact &c, const Shared &sh, int32_t pressed_people, const std::vector<Group *> &front) {
+    Society &s = x.s;
+    c.war = true;
+    c.war_since = x.now;
+    c.war_seasons = 0;
+    c.war_cells = c.war_cells_start = static_cast<int32_t>(sh.cells.size());
+    c.war_stake = sh.stake;
+    c.war_place = sh.middle;
+    c.war_deaths_a = c.war_deaths_b = 0.0;
+    c.war_left_a = c.war_left_b = 0;
+    c.war_push = 0.0;
+    c.war_by = pressed_people;
+    c.war_eased = 0;
+    c.threat_ab = c.threat_ba = 0;
+    c.state = ContactState::Raiding;
+    const int32_t other = pressed_people == c.a ? c.b : c.a;
+    RecordEntry e;
+    e.years = x.now;
+    e.kind = RecordKind::War;
+    e.title = "War: " + who(x, c.a) + " and " + who(x, c.b);
+    e.text = sentence(who(x, pressed_people)) + " and " + who(x, other) + " both work the land around " +
+             x.world.place_of(x.world.grid().cell_at(sh.middle)) + ", " + thousands(static_cast<double>(sh.cells.size())) +
+             " districts that feed " + people_words(sh.stake) + ". Now they fight for it.";
+    e.cause = sentence(who(x, pressed_people)) + " are pressed there: " + pressed_words(x, front) +
+              ". Land both work, and hard times on one side, turn neighbours into enemies.";
+    e.effect = "No trade between them while it lasts. Every season both sides lose people and stores on the shared land; "
+               "where one side is much the weaker there, its villages leave.";
+    e.next = "It ends when one side no longer works the shared land, when " + who(x, pressed_people) +
+             " are pressed no more, or when both are worn out. A fed side fights harder.";
+    e.has_place = true;
+    e.place = sh.middle;
+    e.people = pressed_people;
+    e.open = true;
+    c.war_record = s.add(e).id;
+    notify(x, kInterruptWar, e.title, true, sh.middle, -1);
+}
+
+void end_war(Ctx &x, Contact &c, const Shared &sh, const std::string &why) {
+    Society &s = x.s;
+    c.war = false;
+    c.war_ended_years = x.now;
+    c.last_raid_years = x.now;  // no trade for a generation after
+    c.pressed = 0;
+    c.war_cells = static_cast<int32_t>(sh.cells.size());
+    const double years = x.now - c.war_since;
+    if (RecordEntry *open = s.entry(c.war_record)) {
+        open->open = false;
+        open->updated_years = x.now;
+    }
+    RecordEntry e;
+    e.years = x.now;
+    e.kind = RecordKind::War;
+    e.title = "Peace: " + who(x, c.a) + " and " + who(x, c.b);
+    e.text = "After " + thousands(std::max(1.0, std::round(years))) + (std::round(years) <= 1.0 ? " year" : " years") +
+             " of war, " + why + ". " + sentence(people_words(c.war_deaths_a)) + " of " + who(x, c.a) + " and " +
+             people_words(c.war_deaths_b) + " of " + who(x, c.b) + " died in it.";
+    e.cause = "The war over the land around " + x.world.place_of(x.world.grid().cell_at(c.war_place)) + ", which fed " +
+              people_words(c.war_stake) + ".";
+    auto villages = [](int32_t n) { return n == 1 ? std::string("one village") : thousands(static_cast<double>(n)) + " villages"; };
+    e.effect = c.war_left_a + c.war_left_b == 0 ? std::string("No village was left in it.")
+               : c.war_left_b == 0              ? sentence(who(x, c.a)) + " left " + villages(c.war_left_a) + " in it."
+               : c.war_left_a == 0              ? sentence(who(x, c.b)) + " left " + villages(c.war_left_b) + " in it."
+                                                : sentence(who(x, c.a)) + " left " + villages(c.war_left_a) + " in it, " +
+                                                      who(x, c.b) + " " + villages(c.war_left_b) + ".";
+    e.next = "No trade between them for a generation; then, if the way is open and one has what the other lacks, it may come back.";
+    e.has_place = true;
+    e.place = c.war_place;
+    e.people = c.a;
+    e.cause_record = c.war_record;
+    s.add(e);
+    c.war_record = -1;
+    notify(x, kInterruptPeace, e.title, true, c.war_place, -1);
+}
+
+// A village of the weaker side leaves the shared ground: away from the
+// other side, to free land; or, with none, to its own people's nearest village.
+bool leave_front(Ctx &x, Group &g, const std::vector<Group *> &enemy) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    const int old = g.cell;
+    const std::vector<int32_t> taken_cells = group_cells(s);
+    auto from_enemy = [&](int c) {
+        double d = 1e18;
+        for (const Group *o : enemy) d = std::min(d, world.distance_km(c, o->cell));
+        return d;
+    };
+    const double now_d = from_enemy(old);
+    int best = -1;
+    double best_score = 0.0;
+    for (const int c2 : world.rings(old, people::kMoveReach)) {
+        const LandYield &y = world.land(c2);
+        if (!y.land || !y.settle || claimed(taken_cells, world.grid(), c2) || from_enemy(c2) <= now_d + 30.0) continue;
+        const double score = y.for_way(way_for(s, y)) * story_pull(s, world, g.people, c2);
+        if (score > best_score) {
+            best_score = score;
+            best = c2;
+        }
+    }
+    s.marks.push_back(Mark{old, x.now, MarkKind::Burned, g.people});
+    if (best >= 0) {
+        relocate(x, g, best);
+        s.marks.push_back(Mark{old, x.now, MarkKind::Abandoned, g.people});
+        return true;
+    }
+    // No free land: the survivors go to their own people's nearest village
+    // farther from the fighting, and the village is left empty (it goes at
+    // the season's end).
+    Group *to = nullptr;
+    for (Group &o : s.groups)
+        if (o.people == g.people && o.id != g.id && o.population > 0.0 && from_enemy(o.cell) > now_d &&
+            (!to || world.distance_km(o.cell, old) < world.distance_km(to->cell, old)))
+            to = &o;
+    if (!to) return false;  // nowhere to go: they stay, and fight on
+    to->population += g.population;
+    to->stores += g.stores;
+    g.population = 0.0;
+    g.stores = 0.0;
+    s.marks.push_back(Mark{old, x.now, MarkKind::Abandoned, g.people});
+    return true;
+}
+
+// One season of war, or of the pressure that leads to it.
+void war_season(Ctx &x, Contact &c, const LandUse &lu) {
+    const Shared sh = shared_ground(x, lu, c.a, c.b);
+    std::vector<Group *> fa = front_of(x, c.a, sh.cells), fb = front_of(x, c.b, sh.cells);
+    if (!c.war) {
+        const bool worth = static_cast<int>(sh.cells.size()) >= war::kMinCells && sh.stake >= war::kStake;
+        const bool resting = x.now - c.war_ended_years < war::kPeaceYears;
+        const bool pa = worth && !fa.empty() && pressed(fa), pb = worth && !fb.empty() && pressed(fb);
+        c.pressed = (pa || pb) && !resting && c.cost <= peoples::kRaidCost ? c.pressed + 1 : 0;
+        if (c.pressed >= war::kPressSeasons && !fa.empty() && !fb.empty())
+            begin_war(x, c, sh, pa ? c.a : c.b, pa ? fa : fb);
+        return;
+    }
+    ++c.war_seasons;
+    c.war_cells = static_cast<int32_t>(sh.cells.size());
+    if (!sh.cells.empty()) c.war_place = sh.middle;
+    if (sh.cells.empty() || fa.empty() || fb.empty()) {
+        // One side no longer works the shared land.
+        const bool a_holds = !fa.empty() && (fb.empty() || people_in(fa) >= people_in(fb));
+        end_war(x, c, sh, sentence(who(x, a_holds ? c.a : c.b)) + " hold the land; " + who(x, a_holds ? c.b : c.a) +
+                              " have left it");
+        return;
+    }
+    const double sa = strength(fa), sb = strength(fb);
+    c.war_strength_a = sa;
+    c.war_strength_b = sb;
+    // Losses: each side's front by the other side's share of the strength.
+    for (int side = 0; side < 2; ++side) {
+        std::vector<Group *> &front = side == 0 ? fa : fb;
+        const double share = (side == 0 ? sb : sa) / std::max(1.0, sa + sb);
+        double &deaths = side == 0 ? c.war_deaths_a : c.war_deaths_b;
+        for (Group *g : front) {
+            const double killed = std::min(2.0 * war::kLoss * share * g->population, std::max(0.0, g->population - people::kMinGroup));
+            g->population -= killed;
+            g->stores *= 1.0 - war::kBurned;
+            deaths += killed;
+        }
+    }
+    // The front moves by the balance of strength; a whole edge, and the
+    // weaker side's weakest village on the shared land leaves.
+    c.war_push += (sb - sa) / std::max(1.0, sa + sb);
+    if (std::fabs(c.war_push) >= war::kPushVillage) {
+        const bool a_gives = c.war_push > 0.0;
+        std::vector<Group *> &weak = a_gives ? fa : fb;
+        Group *last = weak.front();
+        for (Group *g : weak)
+            if (g->population * g->food_year < last->population * last->food_year) last = g;
+        if (leave_front(x, *last, a_gives ? fb : fa)) (a_gives ? c.war_left_a : c.war_left_b) += 1;
+        c.war_push += a_gives ? -war::kPushVillage : war::kPushVillage;
+    }
+    // The side that went to war, at ease for two years: they make peace.
+    bool at_ease = true;
+    for (const Group *g : c.war_by == c.a ? fa : fb)
+        at_ease = at_ease && g->food_year >= war::kAtEase && g->hunger < war::kHungry && g->outlook_crowd < war::kCrowded;
+    c.war_eased = at_ease ? c.war_eased + 1 : 0;
+    if (c.war_eased >= war::kEasedSeasons)
+        end_war(x, c, sh, who(x, c.war_by) + " are at ease again: the hunger that drove them to it has passed");
+    else if (c.war_seasons >= war::kMaxSeasons)
+        end_war(x, c, sh, "both sides are worn out, and the shared land is still shared");
+}
+
 }  // namespace
 
 void seasonal_contact(Ctx &x) {
     Society &s = x.s;
+    // Sprint 9: the land each people works, once a season, for the wars and the map.
+    s.land = land_use(s.groups, x.world.grid(), x.world.elevation(), x.world.sea());
+    const LandUse &lu = s.land;
     for (Contact &c : s.contacts) {
-        if (!c.current) continue;
+        if (!c.current) {
+            if (c.war) {
+                // Out of reach of each other: the war ends where it stands.
+                end_war(x, c, Shared{}, "they no longer reach each other");
+            }
+            continue;
+        }
+        war_season(x, c, lu);
+        if (c.war) {
+            c.state = ContactState::Raiding;
+            continue;  // no trade, and raids give way to the war
+        }
         std::vector<Group *> ma = market(x, c.a, c.group_a);
         std::vector<Group *> mb = market(x, c.b, c.group_b);
-        if (ma.empty() || mb.empty()) continue;
+        if (ma.empty() || mb.empty()) continue;  // (a village left in a war: the market moves with the routes next year)
         const bool hostile = x.now - c.last_raid_years < peoples::kRaidYears;
         double to_b = 0.0, to_a = 0.0;
         if (!hostile) {
@@ -999,6 +1397,11 @@ void seasonal_contact(Ctx &x) {
                   : x.now - c.last_trade_years < peoples::kTradeYears ? ContactState::Trading
                                                                       : ContactState::Met;
     }
+    // Villages left in a war, emptied into their own people's others.
+    const size_t before = s.groups.size();
+    s.groups.erase(std::remove_if(s.groups.begin(), s.groups.end(), [](const Group &g) { return g.population <= 0.0; }),
+                   s.groups.end());
+    if (s.groups.size() != before) s.land = land_use(s.groups, x.world.grid(), x.world.elevation(), x.world.sea());
 }
 
 }  // namespace detail
@@ -1009,35 +1412,47 @@ namespace societas {
 
 LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const std::vector<float> &elevation, double sea_m) {
     LandUse out;
-    // Each cell's reach, per people: a few peoples at most touch any cell.
-    std::map<int32_t, std::map<int32_t, double>> reach;  // cell -> people -> reach
+    // Each group's reach, as (cell, people, reach), then summed per cell and people.
+    struct Reach {
+        int32_t cell, people;
+        double r;
+    };
+    std::vector<Reach> reach;
+    reach.reserve(groups.size() * 20);
     auto land = [&](int c) { return c >= 0 && c < static_cast<int>(elevation.size()) && elevation[c] > sea_m; };
+    std::vector<int32_t> ring1, ring2;
     for (const Group &g : groups) {
         if (g.cell < 0 || g.cell >= grid.cell_count() || g.population <= 0.0) continue;
-        reach[g.cell][g.people] += landuse::kOwn;
-        std::vector<int32_t> ring1;
+        reach.push_back({g.cell, g.people, landuse::kOwn});
+        ring1.clear();
         for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
             const int k = grid.neighbor(e);
             ring1.push_back(k);
-            if (land(k)) reach[k][g.people] += landuse::kReach;
+            if (land(k)) reach.push_back({k, g.people, landuse::kReach});
         }
         if (g.way != Way::Herding) continue;
-        std::vector<int32_t> ring2;
+        ring2.clear();
         for (const int32_t k : ring1)
             for (int f = grid.neighbor_begin(k); f < grid.neighbor_end(k); ++f) {
-                const int j = grid.neighbor(f);
-                if (j != g.cell && land(j) && std::find(ring1.begin(), ring1.end(), j) == ring1.end() &&
-                    std::find(ring2.begin(), ring2.end(), j) == ring2.end())
-                    ring2.push_back(j);
+                const int j2 = grid.neighbor(f);
+                if (j2 != g.cell && land(j2) && std::find(ring1.begin(), ring1.end(), j2) == ring1.end() &&
+                    std::find(ring2.begin(), ring2.end(), j2) == ring2.end())
+                    ring2.push_back(j2);
             }
-        for (const int32_t j : ring2) reach[j][g.people] += landuse::kHerdReach;
+        for (const int32_t j2 : ring2) reach.push_back({j2, g.people, landuse::kHerdReach});
     }
-    // Who uses each cell: the one or two peoples whose reach there is enough.
-    std::map<int32_t, std::pair<int32_t, int32_t>> users;  // cell -> (first, second or -1)
-    for (const auto &[cell, by_people] : reach) {
+    std::sort(reach.begin(), reach.end(),
+              [](const Reach &a, const Reach &b) { return a.cell != b.cell ? a.cell < b.cell : a.people < b.people; });
+    // Who uses each cell: the one or two peoples whose reach there is enough
+    // (ties keep the older people first).
+    for (size_t i = 0; i < reach.size();) {
+        const int32_t cell = reach[i].cell;
         int32_t first = -1, second = -1;
         double r1 = 0.0, r2 = 0.0;
-        for (const auto &[p, r] : by_people) {  // ordered by people id: ties keep the older people first
+        while (i < reach.size() && reach[i].cell == cell) {
+            const int32_t p = reach[i].people;
+            double r = 0.0;
+            while (i < reach.size() && reach[i].cell == cell && reach[i].people == p) r += reach[i++].r;
             if (r < landuse::kUses) continue;
             if (r > r1) {
                 second = first;
@@ -1050,29 +1465,50 @@ LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const st
             }
         }
         if (first < 0) continue;
-        users[cell] = {first, second};
-        out.cell.push_back(cell);
+        out.cell.push_back(cell);  // in cell order: found below by binary search
         out.people.push_back(first);
         out.other.push_back(second);
     }
     auto uses = [&](int cell, int32_t p) {
-        const auto it = users.find(cell);
-        return it != users.end() && (it->second.first == p || it->second.second == p);
+        const auto it = std::lower_bound(out.cell.begin(), out.cell.end(), cell);
+        if (it == out.cell.end() || *it != cell) return false;
+        const size_t k = static_cast<size_t>(it - out.cell.begin());
+        return out.people[k] == p || out.other[k] == p;
     };
     // The outline: each edge of a used cell where the land beyond isn't that people's.
-    for (const auto &[cell, u] : users) {
+    for (size_t i = 0; i < out.cell.size(); ++i) {
+        const int cell = out.cell[i];
         const int begin = grid.neighbor_begin(cell), n = grid.neighbor_count(cell);
         for (int k = 0; k < n; ++k) {
             const int nb = grid.neighbor(begin + k);
-            const Vec3 &a = grid.corner(grid.cell_corner(begin + (k + n - 1) % n));
-            const Vec3 &b = grid.corner(grid.cell_corner(begin + k));
-            for (const int32_t p : {u.first, u.second}) {
+            for (const int32_t p : {out.people[i], out.other[i]}) {
                 if (p < 0 || uses(nb, p)) continue;
-                out.edge_a.push_back(a);
-                out.edge_b.push_back(b);
+                out.edge_a.push_back(grid.corner(grid.cell_corner(begin + (k + n - 1) % n)));
+                out.edge_b.push_back(grid.corner(grid.cell_corner(begin + k)));
                 out.edge_people.push_back(p);
                 out.edge_inside.push_back(cell);
             }
+        }
+    }
+    return out;
+}
+
+SharedOutline shared_outline(const LandUse &land, const HexGrid &grid, int32_t a, int32_t b) {
+    SharedOutline out;
+    auto shared = [&](int cell) {
+        const auto it = std::lower_bound(land.cell.begin(), land.cell.end(), cell);
+        if (it == land.cell.end() || *it != cell) return false;
+        const size_t k = static_cast<size_t>(it - land.cell.begin());
+        return (land.people[k] == a && land.other[k] == b) || (land.people[k] == b && land.other[k] == a);
+    };
+    for (const int32_t cell : land.cell) {
+        if (!shared(cell)) continue;
+        const int begin = grid.neighbor_begin(cell), n = grid.neighbor_count(cell);
+        for (int k = 0; k < n; ++k) {
+            if (shared(grid.neighbor(begin + k))) continue;
+            out.a.push_back(grid.corner(grid.cell_corner(begin + (k + n - 1) % n)));
+            out.b.push_back(grid.corner(grid.cell_corner(begin + k)));
+            out.inside.push_back(cell);
         }
     }
     return out;

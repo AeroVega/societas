@@ -882,6 +882,10 @@ Dictionary SimCore::get_state() const {
         e["above_flood"] = g.above_flood();
         e["above_flood_years"] = g.above_flood_years;
         e["uphill_direction"] = g.uphill >= 0 && g.uphill < cells ? to_godot(s.grid->center(g.uphill)) : Vector3();
+        // Sprint 9: out of touch with its people, and living differently from them.
+        e["apart_since"] = g.apart_since;
+        e["diverged_since"] = g.diverged_since;
+        e["divergence"] = g.divergence;
         groups.push_back(e);
     }
     for (const auto &p : so.problems) {
@@ -977,6 +981,35 @@ Dictionary SimCore::get_state() const {
         e["food_total"] = c.food_total;
         // Sprint 9: the route's traffic, food carried a year (the last full year, or this one when busier).
         e["traffic"] = std::max(c.carried_last, c.food_ab + c.food_ba);
+        // Sprint 9: war, and the shared land it is fought over (its outline).
+        e["war"] = c.war;
+        e["war_since"] = c.war_since;
+        e["war_ended_years"] = c.war_ended_years;
+        e["war_seasons"] = c.war_seasons;
+        e["war_by"] = c.war_by;
+        e["war_place"] = to_godot(c.war_place);
+        e["war_cells"] = c.war_cells;
+        e["war_cells_start"] = c.war_cells_start;
+        e["war_stake"] = c.war_stake;
+        e["war_deaths_a"] = c.war_deaths_a;
+        e["war_deaths_b"] = c.war_deaths_b;
+        e["war_strength_a"] = c.war_strength_a;
+        e["war_strength_b"] = c.war_strength_b;
+        e["war_left_a"] = c.war_left_a;
+        e["war_left_b"] = c.war_left_b;
+        e["war_record"] = c.war_record;
+        if (c.war) {
+            PackedVector3Array wa, wb, win;
+            const core::SharedOutline o = core::shared_outline(so.land, *s.grid, c.a, c.b);
+            for (size_t i = 0; i < o.a.size(); ++i) {
+                wa.push_back(to_godot(o.a[i]));
+                wb.push_back(to_godot(o.b[i]));
+                win.push_back(to_godot(s.grid->center(o.inside[i])));
+            }
+            e["war_edge_a"] = wa;
+            e["war_edge_b"] = wb;
+            e["war_edge_inside"] = win;
+        }
         e["salt_ab"] = c.salt_ab;
         e["salt_ba"] = c.salt_ba;
         e["threat"] = std::max(c.threat_ab, c.threat_ba);
@@ -1035,7 +1068,7 @@ Dictionary SimCore::get_state() const {
     }
     // Sprint 9: the land each people uses: the cells, their corners, and the outline's edges.
     {
-        const core::LandUse &lu = s.land_use;
+        const core::LandUse &lu = s.society.land;
         Dictionary land;
         PackedInt32Array cell_ids, people_ids, other_ids, corner_counts, edge_people;
         PackedVector3Array centers, corners, edge_a, edge_b, edge_in;

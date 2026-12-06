@@ -25,6 +25,7 @@ const char *kind_tag(RecordKind k) {
         case RecordKind::Myth: return "MYTH";
         case RecordKind::River: return "RIVER";
         case RecordKind::Settled: return "settled";
+        case RecordKind::War: return "WAR";
         default: return "";
     }
 }
@@ -133,6 +134,22 @@ const RecordEntry *last_of(const Society &s, RecordKind k) {
     for (auto it = s.record.rbegin(); it != s.record.rend(); ++it)
         if (it->kind == k) return &*it;
     return nullptr;
+}
+
+// The dry grass nearest a point beyond the ridge, off the rivers: where people herd.
+int herding_cell(const Land &l, SocietyWorld &w, double x, double y) {
+    int best = -1;
+    double best_d = 1e18;
+    for (int c = 0; c < l.grid->cell_count(); ++c) {
+        if (!l.on_land(c) || l.x(c) < 520.0 || w.drainage().river(c) || w.drainage().lake[c] || !w.land(c).settle) continue;
+        if (w.land(c).herding() <= w.land(c).farm()) continue;
+        const double d = std::hypot(l.x(c) - x, l.y(c) - y);
+        if (d < best_d) {
+            best_d = d;
+            best = c;
+        }
+    }
+    return best;
 }
 
 }  // namespace

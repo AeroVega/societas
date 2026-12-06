@@ -282,6 +282,7 @@ func _forget_life() -> void:
 		region_view.forget()
 	if ui:
 		ui.visible = true
+		ui.part2.forget_wars()
 
 
 func set_params(params: Dictionary) -> void:

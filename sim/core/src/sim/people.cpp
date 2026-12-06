@@ -180,6 +180,10 @@ void Group::save(ByteWriter &w) const {
     w.put(uphill);
     w.put(flood_myth);
     w.put(kept_dry);
+    // Sprint 9 (save version 10).
+    w.put(diverged_since);
+    w.put(divergence);
+    w.put(drift_record);
 }
 
 bool Group::load(ByteReader &r, int cells) {
@@ -209,6 +213,8 @@ bool Group::load(ByteReader &r, int cells) {
         return false;
     if (!get_finite(r, above_flood_years) || !r.get(uphill) || uphill < -1 || uphill >= cells || !r.get(flood_myth) ||
         !get_finite(r, kept_dry) || kept_dry < 0.0)
+        return false;
+    if (!get_finite(r, diverged_since) || !r.get(divergence) || divergence < 0 || divergence > 7 || !r.get(drift_record))
         return false;
     return cell >= 0 && cell < cells && population >= 0.0 && stores >= 0.0;
 }

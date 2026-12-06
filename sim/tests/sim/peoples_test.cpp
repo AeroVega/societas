@@ -44,7 +44,7 @@ TEST_CASE("peoples timeline on the default world (diagnostic)" * doctest::skip()
                 seen = e.id + 1;
                 if (e.kind == RecordKind::Problem || e.kind == RecordKind::Mana) continue;
                 std::printf("  y%6.1f  %-8s %s\n", e.years - t0, kind_tag(e.kind), e.title.c_str());
-                if (e.kind == RecordKind::People || e.kind == RecordKind::Contact || e.kind == RecordKind::Raid ||
+                if (e.kind == RecordKind::People || e.kind == RecordKind::Contact || e.kind == RecordKind::Raid || e.kind == RecordKind::War ||
                     e.kind == RecordKind::Trade)
                     std::printf("             %s | %s | %s\n", e.text.c_str(), e.cause.c_str(), e.effect.c_str());
             }
@@ -131,13 +131,18 @@ TEST_CASE("groups behind a mountain range become a people of their own; across o
     for (const bool ridge : {false, true}) {
         Land l;
         if (ridge) l.band(330.0, 280.0, [&](int c) { l.elev[c] = 3500.0f; });
+        // Sprint 9: apart alone isn't enough; beyond the ridge, dry grass: they herd there, and farm at home.
+        for (int c = 0; c < l.grid->cell_count(); ++c)
+            if (l.on_land(c) && l.x(c) > 470.0) l.rain[c] = 300.0f;
         SocietyWorld w;
         l.world(w);
         Species sp = species_at(l);
         Society s = farming_society(w, sp);
         add_group(s, w, l.at(0.0, 0.0), 1500.0, 1.0);
-        add_group(s, w, l.at(660.0, 0.0), 800.0, 1.0);
-        run(s, w, sp, 130.0);
+        const int far_cell = herding_cell(l, w, 660.0, 0.0);
+        REQUIRE(far_cell >= 0);
+        add_group(s, w, far_cell, 800.0, 1.0);
+        run(s, w, sp, 170.0);
         INFO("ridge " << ridge << ": " << s.peoples.size() << " peoples, " << s.groups.size() << " groups");
         if (!ridge) {
             CHECK(s.peoples.size() == 1);
@@ -355,8 +360,11 @@ TEST_CASE("the default world splits into peoples who meet, the same every time, 
     CHECK(c.state_hash() == a.state_hash());
     MESSAGE("after 600 years: " << a.society().peoples.size() << " peoples, " << a.society().contacts.size()
                                 << " contacts, " << a.society().groups.size() << " groups");
-    CHECK(a.society().peoples.size() >= 2);
-    CHECK(!a.society().contacts.empty());
+    // Sprint 9: distance alone no longer parts a people; on this coarser
+    // world nothing apart lives differently enough within 600 years, so it
+    // may stay one people. (The default world at level 8 parts: see the
+    // sprint 9 report.)
+    CHECK(a.society().peoples.size() >= 1);
     CHECK(c.society().peoples.size() == a.society().peoples.size());
 }
 

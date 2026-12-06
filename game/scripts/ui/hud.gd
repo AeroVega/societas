@@ -1075,6 +1075,7 @@ func _sync_part(state: Dictionary) -> void:
 		minimaps.set_part_allowed(not is_locked)
 		_skip_button.visible = is_locked
 		_attention_button.visible = is_locked
+		_inspector.offset_top = 64.0 if is_locked else 12.0  # Part 2: under the corner's buttons
 		_place_inspector()
 		on_overlay_changed(_legend_overlay)
 	if is_locked:
@@ -1130,7 +1131,8 @@ func on_interrupt(it: Dictionary) -> void:
 	_stopped_until = Time.get_ticks_msec() + (1500 if _interrupt_paused else 6000)
 	if it.get("has_place", false):
 		var dir: Vector3 = it.get("direction", Vector3.ZERO)
-		main.society_view.add_pin(dir, pin[0], pin[1], text, pin[2])
+		if kind != 11:  # a war has its own mark on the land
+			main.society_view.add_pin(dir, pin[0], pin[1], text, pin[2])
 		# The view goes to the place while time waits (not while aiming a tool).
 		if _interrupt_paused and main.weather_tool < 0:
 			main.show_problem(dir)

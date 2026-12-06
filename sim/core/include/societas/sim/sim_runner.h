@@ -136,7 +136,6 @@ struct Snapshot {
     int preview_tool = -1;       // the tool previewed (-1: none; 2: moving a river)
     ToolPreview preview;
     RiverPlan river_plan;        // sprint 7: what moving a river would do, when that tool is armed
-    LandUse land_use;            // sprint 9: the land each people uses (Part 2)
 
     // Per-cell fields on the display grid.
     std::vector<float> elevation;
