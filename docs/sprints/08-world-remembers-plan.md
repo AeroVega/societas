@@ -34,8 +34,8 @@ Riskiest first: the rules are proven in native tests before the view, and the de
 | 1 | Core: the flood story names its place; "not on the flood ground": villages move above the flood line, new villages avoid it or build above it; old village marks that never fade, with their clue; dry granaries in the next flood and the record's account; record entries the trace needs are kept; save version 9; native tests (chain, counterexample, save/load, determinism, later consequence) | Done |
 | 2 | Core: the scenario on the default world (seed 1): a fixed command list from the commit, checked as a native test; a generator for the walkthrough's starting save | Done |
 | 3 | Bindings and view: the village above the flood line, the old site's footings, path and label close up; clicking the site; the record panel's traced chain | Done |
-| 4 | Captures (before, after the flood, after the move, generations later), flow test, smoke test, benchmark at a late-game state, an independent read of the captures | |
-| 5 | Docs (technical design and decision log, design notes, architecture, README, roadmap, sprint index), adversarial review of the diff, report, pull request | |
+| 4 | Captures (before, after the flood, after the move, generations later), flow test, smoke test, benchmark at a late-game state, an independent read of the captures (not done: see the report) | Done |
+| 5 | Docs (technical design and decision log, design notes, architecture, README, roadmap, sprint index), adversarial review of the diff, report, pull request | Done |
 
 ## Where things live
 

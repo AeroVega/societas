@@ -143,11 +143,7 @@ func setup(main_node: Node) -> void:
 	fmm.use_colors = true
 	var block := BoxMesh.new()
 	block.size = Vector3(1.0, 1.0, 1.0)
-	var fmat := StandardMaterial3D.new()
-	fmat.vertex_color_use_as_albedo = true
-	fmat.vertex_color_is_srgb = true
-	fmat.roughness = 1.0
-	block.material = fmat
+	block.material = _unshaded(1.0)  # the same pale stone whatever the sun (lit, they went black on the shaded side)
 	fmm.mesh = block
 	_footings.multimesh = fmm
 	_footings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -795,6 +791,11 @@ func _sync_old_sites(state: Dictionary) -> void:
 			sites.append(m)
 	var close: bool = main.region_view.active
 	var key := "%d|%s|%.3f" % [sites.size(), str(close), _exaggeration()]
+	if not sites.is_empty():
+		# The paths follow their villages (a raid can move one).
+		for g in so.get("groups", []):
+			if g.get("above_flood", false):
+				key += "|%d:%d" % [int(g["id"]), hash(g["direction"])]
 	if key == _sites_key:
 		return
 	_sites_key = key

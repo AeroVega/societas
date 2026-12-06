@@ -13,7 +13,7 @@ This page is the current status and handoff for sprint work. Sprint reports reco
 | [5. From worldbuilding to intelligent life](05-worldbuilding-to-intelligent-life.md) | **Done; merged in PR #13** | The world commit with its lock list, the eon film, the named species and its homeland close up, and mana-funded rain that can bring the first harvest. | See the [plan](05-worldbuilding-to-intelligent-life-plan.md) and [report](05-worldbuilding-to-intelligent-life/REPORT.md). Checked by tests and screenshots; nobody has played it, and no independent players have tried it. |
 | [6. The first society loop](06-first-society-loop.md) | **Done; merged in PR #15** | One people living off the land and its rivers, weather that varies and tests them with warning, clear skies beside rain, event-aware time, a record of cause and consequence, mana from history and the people's scoreboard. | See the [plan](06-first-society-loop-plan.md) and [report](06-first-society-loop/REPORT.md). Checked by tests, screenshots and scripted half hours of play; nobody has played it, and no independent players have tried it. |
 | [7. Peoples that geography sets apart](07-peoples-apart.md) | **Done; merged in PR #16** | Distinct peoples from geographic barriers, ways of life from the land, trade or raids at contact, living chronicles with misleading voices, moving a river, and myths. | See the [plan](07-peoples-apart-plan.md) and [report](07-peoples-apart/REPORT.md). Checked by tests, screenshots and a scripted hour of play; nobody has played it, and no independent players have tried it. See [PR #16](https://github.com/AeroVega/societas/pull/16). |
-| [8. A world that remembers](08-world-remembers.md) | **Draft** | One complete chain from a consequential event through collective memory and adaptation to a persistent, visible world trace. | Start after Sprint 7. Read its report first; use the Dec 5 world-history review as direction, not as a mandate to build every proposed system. |
+| [8. A world that remembers](08-world-remembers.md) | **Done; PR open, not merged** | One chain on the default world: a flood the player's moved river made becomes a story; the villages it reached move above the flood line on their own; the old village sites stay, can be clicked and traced back through the record; the next flood finds the granaries dry. | See the [plan](08-world-remembers-plan.md) and [report](08-world-remembers/REPORT.md); `tools/world-remembers.ps1` opens the walkthrough. Checked by tests, captures and a scripted scenario; nobody has played it. |
 
 ## Work already delivered
 
@@ -26,6 +26,7 @@ Sprints 1–5 established the playable foundation from planet shaping through th
 - [Sprint 5 report](05-worldbuilding-to-intelligent-life/REPORT.md): the two-part handoff, from the committed world through the eon film to the first tool users
 - [Sprint 6 report](06-first-society-loop/REPORT.md): the first society loop, with its retention hypothesis and the scripted half hours of play
 - [Sprint 7 report](07-peoples-apart/REPORT.md): peoples set apart by geography, contact, the chronicles, moving a river and myths
+- [Sprint 8 report](08-world-remembers/REPORT.md): a remembered flood, villages above the flood line, and old village sites that outlast it
 
 “First life” currently means that the game models the conditions and the moment life begins. Sprint 5 adds life's spread and the first tool users as a seeded history worked out at the commit; sprint 6 a people that lives off the land, with weather, rivers, crises and answers. Evolution, extinction, culture and civilization are not delivered yet.
 
@@ -42,7 +43,7 @@ The [roadmap](../../ROADMAP.md) is the source for the full long-term milestone l
 ## Immediate next steps
 
 1. **Play the Sprint 4 build** merged in [PR #9](https://github.com/AeroVega/societas/pull/9). Check the volcanic-age visibility test and the report's review items.
-2. **Play the Sprint 7 build** and walk through "For Connie to try" in [its report](07-peoples-apart/REPORT.md): it starts from the committed world, so it covers sprints 5 and 6 too. The title screen's bottom-left corner names the build's commit.
+2. **Play the Sprint 8 walkthrough** (`tools/world-remembers.ps1`) with "For Connie to try" in [its report](08-world-remembers/REPORT.md), then Sprint 7's list in [its report](07-peoples-apart/REPORT.md): it starts from the committed world, so it covers sprints 5 and 6 too. The title screen's bottom-left corner names the build's commit.
 3. **Try the opening and post-life loop with unfamiliar players** as the prototype becomes playable. Record when they understand the goal, intervene, accelerate, or lose interest.
 
 ## How to use these files
