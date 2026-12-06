@@ -1137,17 +1137,15 @@ Shared shared_ground(Ctx &x, const LandUse &lu, int32_t a, int32_t b) {
 // A people's villages on or beside the shared ground: the front.
 std::vector<Group *> front_of(Ctx &x, int32_t people, const std::vector<int32_t> &cells) {
     std::vector<Group *> out;
+    if (cells.empty()) return out;
     const HexGrid &grid = x.world.grid();
-    for (Group &g : x.s.groups) {
-        if (g.people != people || g.population <= 0.0) continue;
-        bool near = false;
-        for (const int32_t c : cells) {
-            near = near || g.cell == c;
-            for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c) && !near; ++e) near = grid.neighbor(e) == g.cell;
-            if (near) break;
-        }
-        if (near) out.push_back(&g);
-    }
+    std::vector<int32_t> near(cells);
+    for (const int32_t c : cells)
+        for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) near.push_back(grid.neighbor(e));
+    std::sort(near.begin(), near.end());
+    near.erase(std::unique(near.begin(), near.end()), near.end());
+    for (Group &g : x.s.groups)
+        if (g.people == people && g.population > 0.0 && std::binary_search(near.begin(), near.end(), g.cell)) out.push_back(&g);
     return out;
 }
 
