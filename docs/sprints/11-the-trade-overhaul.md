@@ -1,6 +1,38 @@
-# Sprint 11 draft: The Trade Overhaul
+# Sprint 11: The Trade Overhaul
 
-**Planning draft. Do not start implementation from this draft.** Revisit after the preceding sprints land. Sprint 11 is about trade and the economy, not discovering new lands. The player shapes conditions; peoples produce, trade and develop seafaring on their own.
+## Kickoff
+
+Implement the trade overhaul described below, and make a best effort on the playtest feedback in [2026-12-06-playtest-feedback-sprint-10.md](../reviews/2026-12-06-playtest-feedback-sprint-10.md). Sprint 11 is about trade and the economy, not discovering new lands. The player shapes conditions; peoples produce, trade and develop seafaring on their own.
+
+Treat the sections below as the sprint scope. The "Candidate checkpoints" are the intended shape, and the "Scope we agreed on" section is binding; resolve the remaining details within that scope. Do not stop at a proposal: implement, verify, and leave a reviewable plan, report and PR. Do not merge.
+
+**Start from the merged baseline.** Create `t3/sprint-11-trade-overhaul` from `main` (currently `d9f5621`, Sprint 10 merged; Sprint 9 is also merged in `9d5ad9d`). Never implement on `main` or on the design branches. Write the phased plan to `docs/sprints/11-the-trade-overhaul-plan.md` and the handoff to `docs/sprints/11-the-trade-overhaul/REPORT.md`. Follow the repository's sprint workflow.
+
+**Verify the baseline before building on it.** This draft was written before the preceding sprints landed. Record the commit, the build status and the native test results, then check each assumption and record the result:
+
+- Land trade already exists (`sim/core/include/societas/sim/peoples.h`: trade along routes, `kMarketKm`, `kTradeShare`). Check what it moves and whether it sets production, stockpiles or transport costs. Seafaring does not appear anywhere in the baseline; treat it as new work.
+- Sprint 9's trade and route visuals (peoples' lands and traffic on the map) and Sprint 10's salt reveal (`sim/core/include/societas/sim/land_tools.h`) should behave as their reports say. Where one does not, record the gap and the smallest fix in scope.
+- The biome-to-good mapping and the six starting goods are proposals. Confirm them against `sim/core/include/societas/climate/climate.h` before relying on them.
+- Read the Sprint 9 and 10 reports and the testing, save/reopen and performance policies in `docs/technical-design.md`, and use the same seeds and benchmarks the earlier sprints used.
+
+Keep simulation rules in the native core, presentation in the view, and use snapshots and bindings consistent with the existing architecture. Keep discovery separate from the economic payoff: this sprint does not add exploration voyages, colonization or a tech tree.
+
+**Feedback items: best effort, in this order.** The playtest of Sprint 10 raised items that are not part of the trade scope. Work the items in order, after the trade checkpoints are on track, and stop when the sprint's time budget is spent. Record each item as done, partly done or deferred, with the reason, in the report. Keep each feedback change in its own commit so it can be reviewed or reverted apart from the trade work.
+
+1. **Floating villages and rivers.** Villages and rivers are sometimes drawn high above the ground. Reproduce it from a seed or save, find the cause in the terrain-to-view contract, and fix it.
+2. **Timeline bar width.** Fix the bar's width so the buttons do not move when the date text changes length.
+3. **Salt eligibility hint.** Show which hexes can receive salt before the player lays it bare. Reuse the eligibility rule from Sprint 10; the hint must not claim eligibility the rule does not grant.
+4. **Camera controls.** Left-click shaping also rotates the camera. Separate shaping from camera movement, and choose azimuth and elevation controls that do not share input with shaping. Keep the controls a player already knows where they do not conflict.
+5. **Time speeds.** The top speed is 1 season per second, which is too fast. Add 1 second per second as a slow speed and a few speeds between it and 1 season per second. Keep the existing controls working. Check that human-scale animations read correctly at the slow speeds.
+6. **Region names and a compass.** Stop describing regions as "X km from the homeland" (the bearing text in `sim/core/src/sim/people.cpp` is the likely source). Give regions names, and show north, south, east and west on screen. Names must be deterministic from the seed and must survive save/reopen.
+7. **Minimap at continent scale.** The corner minimap shows the whole planet. Make it show the continent around the player's current area, and let a click on it move the view. Decide what it shows at that scale (land only, or peoples and borders too) and record the decision.
+8. **Settlement variety.** Not every hex in a people's border should have a village. Settlement level should depend on resources, trade, population, the land's capacity to support people, and how attached a people is to that piece of land. This fits the trade checkpoints, since trade and the stockpiles of checkpoint 1 are natural inputs. Attempt it only after items 1 to 7 are settled.
+
+Notifications were also raised as too frequent. Do not change notification rules in this sprint unless the time-speed work shows a clear fix; note the observation in the report.
+
+Use the repository's sprint convention for the plan, phase log, technical and design records, report, captures and PR. The final report must state the baseline and final commits, the checks actually run and their results, before/after performance, each feedback item's status, known limits, unresolved owner decisions and playtest status. Do not describe scripted evidence as a playtest.
+
+## Original draft
 
 ## Biomes and goods: wording from the design conversation
 
