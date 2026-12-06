@@ -113,11 +113,19 @@ void Mark::save(ByteWriter &w) const {
     w.put(years);
     w.put(static_cast<int32_t>(kind));
     w.put(people);
+    w.put(toward);
+    w.put(group);
+    w.put(myth);
+    w.put(record);
+    w.put_string(clue);
 }
 
 bool Mark::load(ByteReader &r, int cells) {
     int32_t k = 0;
-    if (!r.get(cell) || !get_finite(r, years) || !r.get(k) || k < 0 || k > 1 || !r.get(people)) return false;
+    if (!r.get(cell) || !get_finite(r, years) || !r.get(k) || k < 0 || k > kLastMarkKind || !r.get(people) ||
+        !r.get(toward) || toward < -1 || toward >= cells || !r.get(group) || !r.get(myth) || !r.get(record) ||
+        !r.get_string(clue, 4096))
+        return false;
     kind = static_cast<MarkKind>(k);
     return cell >= 0 && cell < cells;
 }
@@ -279,6 +287,7 @@ void relocate(Ctx &x, Group &g, int cell) {
         g.first_crop = w == Way::Farming;
     }
     g.grown = g.grown_natural = 0.0;  // the crop in the field is left behind
+    build_above_flood(x, g);          // sprint 8: on remembered flood ground, above the flood line
 }
 
 }  // namespace
@@ -525,7 +534,10 @@ void yearly_peoples(Ctx &x) {
                                        [&](const RiverMove &m) { return x.now - m.years > rivers::kTraceYears; }),
                         s.river_moves.end());
     s.marks.erase(std::remove_if(s.marks.begin(), s.marks.end(),
-                                 [&](const Mark &m) { return x.now - m.years > peoples::kMarkYears; }),
+                                 [&](const Mark &m) {
+                                     // An old village site stays (sprint 8): the land keeps it longer than anyone's memory.
+                                     return m.kind != MarkKind::OldVillage && x.now - m.years > peoples::kMarkYears;
+                                 }),
                   s.marks.end());
     if (s.groups.empty()) return;
     const size_t n = s.groups.size();

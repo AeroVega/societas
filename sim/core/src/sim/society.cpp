@@ -247,6 +247,7 @@ void Problem::save(ByteWriter &w) const {
     w.put_string(cause);
     w.put_string(advice);
     w.put(cause_record);
+    w.put(kept_dry);
 }
 
 bool Problem::load(ByteReader &r) {
@@ -258,7 +259,8 @@ bool Problem::load(ByteReader &r) {
         !r.get_string(place, 4096) || !get_vec(r, target) || !get_finite(r, people) || !get_finite(r, food_year) ||
         !get_finite(r, harvest_outlook) || !get_finite(r, before_people) || !get_finite(r, before_food_year) ||
         !get_finite(r, deaths) || !get_finite(r, left) || !r.get(quiet) || !r.get(a) || !r.get(returns) || !get_bool(r, alerted) || !r.get(record) ||
-        !r.get(move_record) || !r.get_string(cause, 4096) || !r.get_string(advice, 4096) || !r.get(cause_record))
+        !r.get(move_record) || !r.get_string(cause, 4096) || !r.get_string(advice, 4096) || !r.get(cause_record) ||
+        !get_finite(r, kept_dry) || kept_dry < 0.0)
         return false;
     kind = static_cast<ProblemKind>(k);
     stage = static_cast<ProblemStage>(st);
@@ -380,9 +382,22 @@ RecordEntry &Society::add(RecordEntry e) {
     e.id = next_record++;
     if (e.updated_years == 0.0) e.updated_years = e.years;
     if (record.size() >= society::kMaxRecord) {
+        // Sprint 8: the entries an old village site traces back to stay (a
+        // few hops along their causes), so the place can still be read.
+        std::vector<int32_t> kept;
+        for (const Mark &m : marks) {
+            if (m.kind != MarkKind::OldVillage) continue;
+            int32_t id = m.record;
+            for (int hop = 0; hop < 6 && id >= 0; ++hop) {
+                const RecordEntry *at = entry(id);
+                if (!at) break;
+                kept.push_back(id);
+                id = at->cause_record;
+            }
+        }
         // The arrival stays; then the oldest finished entry goes.
         for (size_t i = 1; i < record.size(); ++i)
-            if (!record[i].open) {
+            if (!record[i].open && std::find(kept.begin(), kept.end(), record[i].id) == kept.end()) {
                 record.erase(record.begin() + static_cast<long>(i));
                 break;
             }
@@ -1150,6 +1165,7 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.ate_recent = from.ate_recent;
     g.problem = from.problem;
     g.hungry_seasons = from.hungry_seasons;
+    build_above_flood(x, g);  // sprint 8: where their people remember a flood, above the flood line from the start
     s.groups.push_back(g);
     return s.groups.back();
 }
@@ -1315,10 +1331,16 @@ void describe(Ctx &x, Problem &p) {
                           " of its usual flow, and the fields on its floodplain are under water.";
                 p.advice = "Clear skies over the river's upper reaches would bring it down. Rain anywhere upstream would make it worse.";
                 p.target = g ? upstream_of(world, g->cell, 250.0) : p.center;
-            } else {
+            } else if (rain > 1.05) {
                 p.cause = "A wet year: the land has had " + pct(rain) +
                           " of its usual rain, and the fields are waterlogged.";
                 p.advice = "Clear skies over the fields would let them drain and dry.";
+                p.target = g ? world.grid().center(g->cell) : p.center;
+            } else {
+                // The water has gone down since (the year's average, after the harvest): sprint 8, it read
+                // "a wet year" at 70% of the usual rain.
+                p.cause = "The water rose over their fields this year, and the crop drowned.";
+                p.advice = "Clear skies over the river's upper reaches would bring a river down; over the fields, they let them drain and dry.";
                 p.target = g ? world.grid().center(g->cell) : p.center;
             }
             break;
@@ -1455,6 +1477,15 @@ void update_problems(Ctx &x) {
         if (std::find(home->groups.begin(), home->groups.end(), g.id) == home->groups.end()) home->groups.push_back(g.id);
         g.problem = home->id;
     }
+    // Sprint 8: stores kept dry above the flood line count toward the flood they belong to.
+    for (Group &g : s.groups) {
+        if (g.kept_dry <= 0.0) continue;
+        Problem *flood = nullptr;
+        for (Problem &p : s.problems)
+            if (p.id == g.problem && p.kind == ProblemKind::Flood && p.stage != ProblemStage::Over) flood = &p;
+        if (flood) flood->kept_dry += g.kept_dry;
+        g.kept_dry = 0.0;  // a flood that never became a problem: nothing to tell
+    }
     // Each open problem: its groups now, its stage, its story. Only a
     // problem that puts enough people at risk warns; smaller ones show on the
     // land alone.
@@ -1549,6 +1580,16 @@ void update_problems(Ctx &x) {
             p.averted = p.crisis_years < 0.0;
             for (Group &g : s.groups)
                 if (g.problem == p.id) g.problem = -1;
+            // Sprint 8: a flood too small to be warned of, that killed enough to be remembered, goes into
+            // the record now, so the story it becomes (and any old village site) has a beginning to trace back to.
+            if (p.record < 0 && p.kind == ProblemKind::Flood && p.deaths >= myths::kFloodDeaths) {
+                open_record(x, p, true);
+                if (RecordEntry *e = s.entry(p.record)) {
+                    e->years = p.began_years;
+                    e->text = "The water rose over the fields at " + p.place + ", where few lived: it showed only as signs on the land.";
+                    e->has_before = false;
+                }
+            }
             if (RecordEntry *e = s.entry(p.record)) {
                 double after_people = 0.0, after_food = 0.0, after_harvest = 0.0, w = 0.0;
                 for (const int32_t id : p.groups)
@@ -1564,7 +1605,8 @@ void update_problems(Ctx &x) {
                 e->after_harvest = w > 0.0 ? after_harvest / w : 0.0;
                 e->open = false;
                 e->updated_years = now;
-                if (p.averted) {
+                // Sprint 8: a trouble that came back after people had died in it isn't told as one nobody suffered.
+                if (p.averted && p.deaths < 1.0 && p.left < 1.0) {
                     e->effect = p.returns > 0 ? "This time the harvest held, and no one went hungry."
                                               : "Averted: the harvest held, and no one went hungry.";
                     e->next = "Their stores are filling again.";
@@ -1575,6 +1617,25 @@ void update_problems(Ctx &x) {
                     if (lost.empty()) lost = "Rations were short, but no one died";
                     e->effect = sentence(lost) + ".";
                     e->next = "They lived through it, and are rebuilding their stores.";
+                }
+                // Sprint 8: a village that remembers an earlier flood here kept its granaries dry.
+                if (p.kind == ProblemKind::Flood && p.kept_dry >= 1.0) {
+                    double since = 1e18;
+                    const Group *kept = nullptr;
+                    for (const int32_t id : p.groups)
+                        if (const Group *g = s.group(id))
+                            if (g->above_flood() && g->above_flood_years < since) {
+                                since = g->above_flood_years;
+                                kept = g;
+                            }
+                    if (kept) {
+                        std::string why = "Granaries stood above the flood line, where " + who(x, kept->people) +
+                                          " have built since year " + thousands(year_number(x, since));
+                        for (const Myth &m : s.myths)
+                            if (m.id == kept->flood_myth) why += ", when they began to tell of " + m.title;
+                        tell(e->effect, " " + why + ": food for " + people_words(p.kept_dry) +
+                                            " for a year stayed dry that the river would have soaked.");
+                    }
                 }
             }
             flood_story(x, p);  // sprint 7: a flood that killed, unanswered, is remembered
@@ -1844,10 +1905,14 @@ void step_season(Ctx &x) {
             g.stores += gained;
         }
         credit_events(x, g, w, gained, gained_natural, from, to);
-        // A flood soaks the granaries too.
+        // A flood soaks the granaries too, unless they stand above the flood line (sprint 8).
         if (w.river > 1.5 && y.floodplain > 0.0) {
             const double share = y.floodplain / std::max(1e-9, y.for_way(g.way));
-            g.stores *= 1.0 - 0.4 * std::clamp((w.river - 1.5) / 1.5, 0.0, 1.0) * share;
+            const double soaked = g.stores * 0.4 * std::clamp((w.river - 1.5) / 1.5, 0.0, 1.0) * share;
+            if (g.above_flood())
+                g.kept_dry += soaked;
+            else
+                g.stores -= soaked;
         }
         // Eating: stores spread over the seasons until food comes again.
         const double n = std::max(g.population, 1.0);

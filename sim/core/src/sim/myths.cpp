@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "society_internal.h"
 #include "societas/sim/eon.h"
@@ -44,14 +45,70 @@ namespace detail {
 void drawn_by_story(Ctx &x, const Group &g);
 void avoided_by_story(Ctx &x, int32_t people, int cell);
 
-double story_pull(const Society &s, const SocietyWorld &world, int32_t people, int cell) {
+bool flood_ground(SocietyWorld &world, int cell) {
+    const LandYield &y = world.land(cell);
+    return y.river && y.floodplain > 0.0;
+}
+
+int year_number(const Ctx &x, double years) {
+    return static_cast<int>(std::floor(years - std::max(0.0, x.species.emerged_years))) + 1;
+}
+
+double story_pull(const Society &s, SocietyWorld &world, int32_t people, int cell) {
     double pull = 1.0;
     for (const Myth &m : s.myths) {
         if (m.people != people) continue;
         if (world.distance_km(m.place, world.grid().center(cell)) > m.radius_km) continue;
+        // A flood story keeps them off the flood ground only (sprint 8; sprint 7 kept them out of the whole valley).
+        if (m.kind == MythKind::Flood && !flood_ground(world, cell)) continue;
         pull *= m.blessed ? myths::kBlessedPull : myths::kCursedPull;
     }
     return pull;
+}
+
+namespace {
+
+// The flood story of a people that covers a cell of flood ground, if any.
+const Myth *flood_memory(const Society &s, SocietyWorld &world, int32_t people, int cell) {
+    if (!flood_ground(world, cell)) return nullptr;
+    for (const Myth &m : s.myths)
+        if (m.people == people && m.kind == MythKind::Flood &&
+            world.distance_km(m.place, world.grid().center(cell)) <= m.radius_km)
+            return &m;
+    return nullptr;
+}
+
+// The side a village builds toward to get above the flood line: the
+// cell's highest neighbour on land.
+int32_t uphill_of(SocietyWorld &world, int cell) {
+    const HexGrid &grid = world.grid();
+    int32_t best = -1;
+    float best_h = -1e30f;
+    for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e) {
+        const int k = grid.neighbor(e);
+        const float h = world.elevation()[k];
+        if (h <= world.sea()) continue;
+        if (h > best_h) {
+            best_h = h;
+            best = k;
+        }
+    }
+    return best;
+}
+
+}  // namespace
+
+void build_above_flood(Ctx &x, Group &g) {
+    const Myth *m = flood_memory(x.s, x.world, g.people, g.cell);
+    if (!m) {
+        g.above_flood_years = -1.0;
+        g.uphill = g.flood_myth = -1;
+        return;
+    }
+    if (g.above_flood() && g.flood_myth >= 0) return;  // already there
+    g.above_flood_years = x.now;
+    g.uphill = uphill_of(x.world, g.cell);
+    g.flood_myth = m->id;
 }
 
 void inherit_stories(Society &s, int32_t from, int32_t to) {
@@ -112,13 +169,16 @@ const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, cons
                       ". The old ones say: where the river goes, follow it.";
             break;
         case MythKind::Flood:
-            m.title = "The valley where the river rose";
+            // Sprint 8: named for its place, so two floods' stories can be told apart.
+            m.title = "The year the river rose at " + where;
             m.story = "At " + where + " the river rose over the fields and took the houses, and the people in them. " +
-                      sentence(them) + " do not build there.";
+                      sentence(them) + " build above the flood line there now, and will not live on the river's flood ground.";
             break;
     }
-    m.effect = blessed ? "They settle near " + where + ", which they think blessed."
-                       : "They will not settle in " + where + ", which they think cursed.";
+    m.effect = blessed                     ? "They settle near " + where + ", which they think blessed."
+               : kind == MythKind::Flood ? "They will not live on the flood ground at " + where +
+                                               ": their villages there stand above the flood line, and new ones settle drier land."
+                                         : "They will not settle in " + where + ", which they think cursed.";
     RecordEntry e;
     e.years = x.now;
     e.kind = RecordKind::Myth;
@@ -161,6 +221,80 @@ void weather_story(Ctx &x, const WeatherEvent &e, const RecordEntry &act) {
                short_place(x.world, e.center), "", act.id);
 }
 
+namespace {
+
+std::string lost_words(const Problem &p) {
+    std::string lost;
+    if (p.deaths >= 1.0) lost = people_words(p.deaths) + " died of hunger after it";
+    if (p.left >= 1.0) lost += (lost.empty() ? "" : ", and ") + people_words(p.left) + " left for new land";
+    return lost.empty() ? std::string("no one died") : lost;
+}
+
+// Sprint 8: the people who tell a flood story move their villages on that
+// flood ground above the flood line. Each village leaves its old site on
+// the riverbank, which the land keeps for good.
+void move_above_flood(Ctx &x, const Myth &m, const Problem &p) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    std::vector<size_t> moved;
+    for (size_t i = 0; i < s.groups.size(); ++i) {
+        Group &g = s.groups[i];
+        if (g.people != m.people || g.above_flood()) continue;
+        build_above_flood(x, g);
+        if (g.above_flood()) moved.push_back(i);
+    }
+    if (moved.empty()) return;
+    const std::string them = who(x, m.people);
+    const int flood_year = year_number(x, p.began_years);
+    // Why the river rose there, when the record traces it to a moved river.
+    std::string river;
+    if (const RecordEntry *act = s.entry(p.cause_record))
+        if (act->kind == RecordKind::River)
+            river = " The river ran there because it was moved in year " + thousands(year_number(x, act->years)) + ".";
+    // The village the flood hit hardest first (the biggest), then the others.
+    std::stable_sort(moved.begin(), moved.end(),
+                     [&](size_t a, size_t b) { return s.groups[a].population > s.groups[b].population; });
+    const std::string first = s.groups[moved.front()].place;
+    const size_t others = moved.size() - 1;
+    RecordEntry e;
+    e.years = x.now;
+    e.kind = RecordKind::Settled;
+    e.title = "Above the flood line: " + them + " rebuild " + first +
+              (others == 0 ? std::string() : others == 1 ? " and one other village" : " and " + thousands(others) + " other villages");
+    std::string all;
+    for (size_t k = 0; k < moved.size(); ++k)
+        all += (k == 0 ? "" : k + 1 == moved.size() ? " and " : ", ") + s.groups[moved[k]].place;
+    e.text = "At " + all + ", " + them +
+             " move their houses and granaries up the valley side, above where the water reached, and still farm the flood ground below. " +
+             (others == 0 ? "The old village by the river stands empty." : "The old villages by the river stand empty.");
+    e.cause = "They tell of " + m.title + ": " + lost_words(p) + "." + river;
+    e.cause_record = m.record;
+    e.effect = "In the next flood, their granaries will stay dry. New villages of theirs pass by the flood ground there, the richest land, for drier land.";
+    e.next = "The old village site stays on the riverbank. Nobody tells them to keep away from the water: they remember.";
+    e.has_place = true;
+    e.place = world.grid().center(s.groups[moved.front()].cell);
+    e.people = m.people;
+    const int32_t entry = s.add(e).id;
+    for (const size_t i : moved) {
+        const Group &g = s.groups[i];
+        Mark mk;
+        mk.cell = g.cell;
+        mk.years = x.now;
+        mk.kind = MarkKind::OldVillage;
+        mk.people = g.people;
+        mk.toward = g.uphill;
+        mk.group = g.id;
+        mk.myth = m.id;
+        mk.record = entry;
+        mk.clue = "The old village of " + g.place + ", on the river's flood ground. In year " + thousands(flood_year) +
+                  " the river rose here: " + lost_words(p) + "." + river +
+                  " Its people rebuilt above the flood line, on the valley side, and tell of it: " + m.title + ".";
+        s.marks.push_back(mk);
+    }
+}
+
+}  // namespace
+
 void flood_story(Ctx &x, const Problem &p) {
     // A flood that killed, that nobody answered.
     if (p.kind != ProblemKind::Flood || p.deaths < myths::kFloodDeaths) return;
@@ -171,7 +305,11 @@ void flood_story(Ctx &x, const Problem &p) {
         if (const Group *g = x.s.group(id))
             if (!lead || g->population > lead->population) lead = g;
     if (!lead) return;
-    tell_story(x, lead->people, MythKind::Flood, false, p.center, p.place, "", p.record);
+    const Myth *m = tell_story(x, lead->people, MythKind::Flood, false, p.center, p.place, "", p.record);
+    if (m) {
+        const Myth told = *m;  // move_above_flood adds marks and entries, not myths; a copy all the same
+        move_above_flood(x, told, p);
+    }
 }
 
 void river_stories(Ctx &x) {
@@ -231,6 +369,7 @@ void avoided_by_story(Ctx &x, int32_t people, int cell) {
     for (Myth &m : x.s.myths) {
         if (m.people != people || m.blessed) continue;
         if (x.world.distance_km(m.place, x.world.grid().center(cell)) > m.radius_km) continue;
+        if (m.kind == MythKind::Flood && !flood_ground(x.world, cell)) continue;
         if (++m.followers > 1) continue;
         RecordEntry e;
         e.years = x.now;
@@ -238,7 +377,8 @@ void avoided_by_story(Ctx &x, int32_t people, int cell) {
         e.title = "Kept away by a story: " + who(x, people) + " pass by " + x.world.place_of(cell);
         e.text = "The best land within their reach lay at " + x.world.place_of(cell) + ", and " + who(x, people) +
                  " settled elsewhere.";
-        e.cause = "They tell of " + m.title + ", and will not live there.";
+        e.cause = "They tell of " + m.title + ", and will not live " +
+                  (m.kind == MythKind::Flood ? "on the river's flood ground there." : "there.");
         e.cause_record = m.record;
         e.has_place = true;
         e.place = x.world.grid().center(cell);
