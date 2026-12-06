@@ -7,6 +7,7 @@
 #include "societas/climate/weather.h"
 #include "societas/grid/hex_grid.h"
 #include "societas/hydrology/drainage.h"
+#include "societas/sim/economy.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
 
@@ -216,6 +217,8 @@ struct Group {
     double diverged_since = -1.0;     // its cluster's practice has differed from its people's since (-1: it doesn't)
     int32_t divergence = 0;           // what differs (peoples::Practice bits)
     int32_t drift_record = -1;        // the record's entry that told of it
+    // Sprint 11: its goods, its work and its accounts (sim/economy.h).
+    GroupEconomy econ;
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);

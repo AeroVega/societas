@@ -184,6 +184,8 @@ void Group::save(ByteWriter &w) const {
     w.put(diverged_since);
     w.put(divergence);
     w.put(drift_record);
+    // Sprint 11 (save version 12).
+    econ.save(w);
 }
 
 bool Group::load(ByteReader &r, int cells) {
@@ -216,6 +218,7 @@ bool Group::load(ByteReader &r, int cells) {
         return false;
     if (!get_finite(r, diverged_since) || !r.get(divergence) || divergence < 0 || divergence > 7 || !r.get(drift_record))
         return false;
+    if (!econ.load(r)) return false;
     return cell >= 0 && cell < cells && population >= 0.0 && stores >= 0.0;
 }
 

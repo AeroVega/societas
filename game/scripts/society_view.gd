@@ -95,6 +95,7 @@ var _outline_mat: ShaderMaterial
 var _war_mat: ShaderMaterial
 var _route_mat: ShaderMaterial
 var _settlement_mat: ShaderMaterial
+var trade: TradeView               # sprint 11: goods routes and boats
 var _territory_key := ""
 var _traffic_phase := 0.0          # how far the dots have travelled (follows time: still when paused)
 var _traffic_ms := 0
@@ -195,6 +196,10 @@ func setup(main_node: Node) -> void:
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_overlay)
+	# Sprint 11: goods on the move, and boats.
+	trade = TradeView.new()
+	add_child(trade)
+	trade.setup(main, self)
 
 
 func clear() -> void:
@@ -247,6 +252,8 @@ func clear() -> void:
 	_mark_list = []
 	_site_list = []
 	_voice_key_seen = -1
+	if trade:
+		trade.clear()
 	main.globe.set_marks([])
 
 
@@ -283,6 +290,7 @@ func sync(state: Dictionary) -> void:
 		_land_key = ""
 		_drift_key = ""
 		_war_key = ""
+		trade.forget_layout()
 	_sync_settlements(state)
 	_sync_rivers()
 	_sync_peoples(state)
@@ -290,6 +298,7 @@ func sync(state: Dictionary) -> void:
 	_sync_drift(state)
 	_sync_war(state)
 	_sync_routes(state)
+	trade.sync(state)
 	_sync_land_marks(state)
 	_sync_old_sites(state)
 	_sync_voices(state)
@@ -1752,6 +1761,7 @@ func hover_info(screen: Vector2) -> Dictionary:
 			lines.append("Food for %s ahead" % Part2Hud.months(float(g.get("food_year", 1.0))))
 		if g.get("above_flood", false):
 			lines.append("Built above the flood line since year %d" % (int(floor(float(g.get("above_flood_years", 0.0)) - emerged)) + 1))
+		lines.append_array(TradeView.village_lines(g, so))  # sprint 11: what they make and trade
 		return {"people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
 	for i in mini(_site_list.size(), _site_points.size()):
@@ -1768,6 +1778,10 @@ func hover_info(screen: Vector2) -> Dictionary:
 			return {"icon": "raid" if burned else "village", "colour": HUNGER_MARK if burned else UiTheme.MUTED,
 				"title": "Burned village" if burned else "Abandoned village",
 				"lines": ["%s · year %d" % [names.get(int(m.get("people", -1)), ""), int(floor(float(m["years"]) - emerged)) + 1]]}
+	# Sprint 11: a trade route under the pointer.
+	var trade_tip: Dictionary = trade.hover_info(screen, cam, so)
+	if not trade_tip.is_empty():
+		return trade_tip
 	# A route under the pointer.
 	for r in _route_lines:
 		var pts: PackedVector3Array = r["points"]

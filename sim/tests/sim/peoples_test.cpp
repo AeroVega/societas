@@ -301,7 +301,7 @@ TEST_CASE("salt from the coast reaches an inland people by trade") {
     add_people(s, w.grid().center(inland), "Kesh");
     add_group(s, w, coast, 800.0, 1.0, 0);
     add_group(s, w, inland, 800.0, 1.0, 1);
-    run(s, w, sp, 1.5);
+    run(s, w, sp, 3.0);  // sprint 11: the coast makes salt to spare once the inland people want it
     const People *p0 = s.people_of(0), *p1 = s.people_of(1);
     REQUIRE((p0 && p1));
     CHECK(p0->salt);

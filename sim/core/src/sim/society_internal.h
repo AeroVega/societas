@@ -2,6 +2,7 @@
 // Shared by the society's modules (society.cpp, peoples.cpp, and sprint 7's
 // chronicles, river tool and myths): the running context of a season and the
 // small helpers they all use. Not a public header.
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -81,7 +82,6 @@ void inherit_stories(Society &s, int32_t from_people, int32_t to_people);
 void yearly_peoples(Ctx &x);
 void seasonal_contact(Ctx &x);
 void send_pioneers(Ctx &x);
-double spoil_per_year(const Society &s, const Group &g);
 // Sprint 7 (chronicles.cpp): a few voices a season.
 void seasonal_voices(Ctx &x);
 // Sprint 7 (river_tool.cpp): trouble on a moved river's old or new course, traced back to the move.
@@ -98,5 +98,27 @@ void yearly_land(Ctx &x);
 void trace_land(Ctx &x, Problem &p);
 // After a group is founded where best_land chose: if a story changed the choice, say so.
 void story_turned(Ctx &x, const Group &g);
+
+// Sprint 11 (economy.cpp): goods, trade and seafaring.
+std::array<double, economy::kKinds> food_parts(const LandYield &y, Way way, bool gathering);
+void econ_follow(Group &g);
+void econ_store(Group &g, const std::array<double, economy::kKinds> &parts, double amount);
+void econ_grow(Group &g, const std::array<double, economy::kKinds> &parts, double amount);
+void econ_harvest(Group &g);
+void econ_forget_crop(Group &g);
+void econ_take(Group &g, double amount, bool eaten);
+void econ_spoil(Group &g, double years);
+void econ_cap(Group &g, double cap);
+void econ_crafts(Ctx &x, Group &g);
+void econ_split(Group &from, Group &to, double share);
+double timber_store_factor(const Group &g);
+double timber_growth_factor(const Group &g);
+double make_rate(SocietyWorld &world, int cell, int good);
+bool makes_well(SocietyWorld &world, int cell, int good);
+int specialty_of(SocietyWorld &world, int cell, const std::array<double, economy::kKinds> &asked);
+std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *index = nullptr);
+void build_links(Ctx &x);
+void seasonal_trade(Ctx &x);
+void yearly_trade(Ctx &x);
 
 }  // namespace societas::detail

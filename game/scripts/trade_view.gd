@@ -1,0 +1,425 @@
+# Sprint 11: trade on the map. Everything drawn here comes from the
+# snapshot's routes (society.routes): goods carried from one village to
+# another along the trade network, by land, river and sea.
+#
+# - One line for each pair of villages that trade, coloured by the good it
+#   carries most, wider for more; over the sea it turns pale blue.
+# - Boats on a sea crossing: their number follows what the crossing carried
+#   in its last full year. They stand for traffic, not crews or cargoes.
+# - Dots in the good's colour move along a land route, from giver to taker.
+# - A crossing closed by storms, or a route closed by war, stays a while
+#   as a faint dashed line.
+# - The pointer on a line: the goods and how much arrives, the days by land
+#   and by sea, and why it closed if it did. On a village (society_view):
+#   what it makes, and what it gets and gives by trade.
+# Regional and close-up views only; from orbit the planet's own detail.
+class_name TradeView
+extends Node3D
+
+const GOOD_COLOURS := [Color(0.97, 0.80, 0.36), Color(0.80, 0.56, 0.38), Color(0.56, 0.80, 0.96), Color(0.97, 0.97, 1.0),
+	Color(0.47, 0.72, 0.36), Color(0.78, 0.92, 0.46), Color(0.7, 0.7, 0.7)]
+const SEA := Color(0.80, 0.92, 1.0)
+const CLOSED := Color(0.75, 0.70, 0.66)
+const BOATS_MAX := 48
+const BOATS_ROUTE := 6
+const DOTS_MAX := 80
+const DOTS_ROUTE := 6
+const SHOWN_CLOSED_YEARS := 10.0
+
+var main: Node
+var view: Node            # the society view (its zoom band, ground placing and screen helpers)
+var _lines: MeshInstance3D
+var _boats: MultiMeshInstance3D
+var _dots: MultiMeshInstance3D
+var _key := ""
+var _pairs: Array = []    # [{a, b, points: PackedVector3Array, wet: PackedByteArray, goods: Array, open, sea, ...}]
+var _phase := 0.0
+var _ms := 0
+
+
+func setup(main_node: Node, society_view: Node) -> void:
+	main = main_node
+	view = society_view
+	name = "Trade"
+	_lines = MeshInstance3D.new()
+	_lines.name = "TradeRoutes"
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_lines.material_override = mat
+	_lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_lines.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	add_child(_lines)
+	_boats = _multimesh("Boats", _boat_mesh())
+	var dot := SphereMesh.new()
+	dot.radius = 1.0
+	dot.height = 2.0
+	dot.radial_segments = 8
+	dot.rings = 4
+	var dmat := StandardMaterial3D.new()
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dmat.vertex_color_use_as_albedo = true
+	dot.material = dmat
+	_dots = _multimesh("GoodsTraffic", dot)
+
+
+func _multimesh(node_name: String, mesh: Mesh) -> MultiMeshInstance3D:
+	var inst := MultiMeshInstance3D.new()
+	inst.name = node_name
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	inst.multimesh = mm
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	add_child(inst)
+	return inst
+
+
+# A small boat: a hull and a sail, about a unit long (along -Z), standing up along +Y.
+func _boat_mesh() -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var hull := Color(0.42, 0.28, 0.18)
+	var sail := Color(0.98, 0.95, 0.86)
+	var bow := Vector3(0, 0.05, -0.55)
+	var stern := Vector3(0, 0.05, 0.45)
+	var port := Vector3(-0.16, 0.1, 0.0)
+	var star := Vector3(0.16, 0.1, 0.0)
+	var keel := Vector3(0, -0.06, 0.0)
+	for tri in [[bow, port, keel], [bow, keel, star], [stern, keel, port], [stern, star, keel], [bow, star, port], [stern, port, star]]:
+		for v in tri:
+			verts.append(v)
+			cols.append(hull)
+	var mast_base := Vector3(0, 0.1, -0.05)
+	for tri in [[mast_base, Vector3(0, 0.75, -0.05), Vector3(0, 0.12, 0.38)]]:
+		for v in tri:
+			verts.append(v)
+			cols.append(sail)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.surface_set_material(0, mat)
+	return mesh
+
+
+func clear() -> void:
+	_key = ""
+	_pairs.clear()
+	_lines.mesh = null
+	_boats.multimesh.instance_count = 0
+	_dots.multimesh.instance_count = 0
+
+
+func forget_layout() -> void:
+	_key = ""
+
+
+# The routes as pairs of villages: what goes each way, and the way between them.
+static func pairs_of(routes: Array, now_years: float) -> Dictionary:
+	var out := {}
+	for r in routes:
+		var open: bool = r.get("open", false)
+		if not open and now_years - float(r.get("closed_years", -1e9)) > SHOWN_CLOSED_YEARS:
+			continue
+		var a := mini(int(r["from"]), int(r["to"]))
+		var b := maxi(int(r["from"]), int(r["to"]))
+		var sea: bool = float(r.get("sea_days", 0.0)) > 0.0
+		var key := "%d-%d-%d" % [a, b, int(sea)]
+		if not out.has(key):
+			out[key] = {"a": a, "b": b, "sea": sea, "routes": [], "path": r["path"], "wet": r.get("wet", PackedByteArray()),
+				"open": false, "traffic": 0.0, "main_good": -1, "main_amount": -1.0}
+		var p: Dictionary = out[key]
+		p["routes"].append(r)
+		var amount := float(r.get("arrived_last", 0.0)) + float(r.get("arrived", 0.0))
+		if open:
+			p["open"] = true
+			p["traffic"] = float(p["traffic"]) + amount
+			if (r["path"] as PackedVector3Array).size() > (p["path"] as PackedVector3Array).size():
+				p["path"] = r["path"]
+				p["wet"] = r.get("wet", PackedByteArray())
+		if open and amount > float(p["main_amount"]):
+			p["main_amount"] = amount
+			p["main_good"] = int(r["good"])
+	return out
+
+
+func sync(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var routes: Array = so.get("routes", [])
+	var band: int = view.zoom_band()
+	var now_years: float = state.get("time_years", 0.0)
+	var key := "%d|%.3f|%d|" % [band, view._exaggeration(), routes.size()]
+	for r in routes:
+		key += "%d:%d:%d:%d|" % [r["id"], int(r.get("open", false)), (r["path"] as PackedVector3Array).size(),
+			int(log(1.0 + float(r.get("arrived_last", 0.0))) * 2.0)]
+	key += str(int(now_years / 2.0))
+	if key == _key:
+		return
+	_key = key
+	_pairs.clear()
+	if band == 2 or routes.is_empty():
+		_lines.mesh = null
+		return
+	var close: bool = band != 2
+	var known: Array = view._known()
+	var planet_km: float = view._planet_km()
+	var lift: float = 110.0 * view._exaggeration() / (planet_km * 1000.0)
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var pairs := pairs_of(routes, now_years)
+	for k in pairs:
+		var p: Dictionary = pairs[k]
+		var path: PackedVector3Array = p["path"]
+		if path.size() < 2:
+			continue
+		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], path, view._exaggeration(), close)
+		for i in placed.size():
+			placed[i] = placed[i] + placed[i].normalized() * lift
+		p["points"] = placed
+		_pairs.append(p)
+		var open: bool = p["open"]
+		var traffic: float = p["traffic"]
+		var width_km := (1.2 if band == 0 else 3.2) * (1.0 + 0.35 * clampf(log(1.0 + traffic) / log(10.0) - 1.0, 0.0, 4.0))
+		var col: Color = GOOD_COLOURS[clampi(int(p["main_good"]), 0, 6)] if open else CLOSED
+		col.a = 0.85 if open else 0.45
+		var wet: PackedByteArray = p["wet"]
+		for i in placed.size() - 1:
+			var at_sea := i < wet.size() and i + 1 < wet.size() and (wet[i] == 1 or wet[i + 1] == 1)
+			if not open and i % 2 == 1:
+				continue  # closed: dashed
+			if open and at_sea and i % 2 == 1:
+				continue  # the sea: dashed, in pale blue
+			var c := Color(SEA.r, SEA.g, SEA.b, col.a) if at_sea and open else col
+			_segment(placed[i], placed[i + 1], width_km / planet_km, c, verts, cols)
+	if verts.is_empty():
+		_lines.mesh = null
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_lines.mesh = mesh
+
+
+func _segment(a: Vector3, b: Vector3, width: float, col: Color, verts: PackedVector3Array, cols: PackedColorArray) -> void:
+	var side := a.normalized().cross(b - a).normalized() * width * 0.5
+	for v in [a - side, a + side, b - side, a + side, b + side, b - side]:
+		verts.append(v)
+		cols.append(col)
+
+
+# How many boats (or dots) a pair's traffic shows: none when it carried nothing.
+static func traffic_count(amount: float, most: int) -> int:
+	if amount < 1.0:
+		return 0
+	return clampi(int(round(log(1.0 + amount) / log(10.0) * 1.5)) - 1, 1, most)
+
+
+func _process(delta: float) -> void:
+	if not view.visible or _pairs.is_empty() or view.zoom_band() == 2:
+		_boats.multimesh.instance_count = 0
+		_dots.multimesh.instance_count = 0
+		return
+	var running: bool = not main.state.get("paused", true)
+	if running and not UiMotion.reduced():
+		# Human pace: boats cross in about half a minute whatever the speed.
+		_phase += minf(delta, 0.1) * 0.035
+	var planet_km: float = view._planet_km()
+	var band: int = view.zoom_band()
+	var boat_km := 2.6 if band == 0 else 7.0
+	var dot_km := 0.5 if band == 0 else 1.3
+	var boats: Array = []  # [Transform3D]
+	var dots: Array = []   # [Transform3D, Color]
+	for p in _pairs:
+		if not p["open"]:
+			continue
+		var pts: PackedVector3Array = p.get("points", PackedVector3Array())
+		var wet: PackedByteArray = p["wet"]
+		if pts.size() < 2:
+			continue
+		# The sea part (first to last wet point) and the land around it.
+		var first := -1
+		var last := -1
+		for i in mini(wet.size(), pts.size()):
+			if wet[i] == 1:
+				if first < 0:
+					first = i
+				last = i
+		var amount: float = p["traffic"]
+		if first >= 0 and last > first and boats.size() < BOATS_MAX:
+			var n := traffic_count(amount, BOATS_ROUTE)
+			for j in n:
+				var f := fposmod(_phase + (float(j) + 0.5) / n, 1.0)
+				var u := f if j % 2 == 0 else 1.0 - f  # both ways: goods cross each way
+				boats.append(_on_path(pts, first + u * (last - first), boat_km / planet_km, j % 2 == 1))
+		# Dots on the land part, in the colour of each good, from giver to taker.
+		for r in p["routes"]:
+			if not r.get("open", false) or dots.size() >= DOTS_MAX:
+				continue
+			var n2 := traffic_count(float(r.get("arrived_last", 0.0)) + float(r.get("arrived", 0.0)), DOTS_ROUTE)
+			var forward := int(r["from"]) == int(p["a"])
+			var col: Color = GOOD_COLOURS[clampi(int(r["good"]), 0, 6)]
+			for j in n2:
+				var f2 := fposmod(_phase * 1.6 + (float(j) + 0.5 + 0.13 * int(r["good"])) / n2, 1.0)
+				var x := f2 if forward else 1.0 - f2
+				var at := x * (pts.size() - 1)
+				var k := mini(int(at), pts.size() - 2)
+				if k < wet.size() and wet[k] == 1:
+					continue  # at sea the boats carry it
+				var pt := pts[k].lerp(pts[k + 1], at - k)
+				var s := dot_km / planet_km
+				dots.append([Transform3D(Basis().scaled(Vector3(s, s, s)), pt + pt.normalized() * s), col])
+	var bm := _boats.multimesh
+	bm.instance_count = boats.size()
+	for i in boats.size():
+		bm.set_instance_transform(i, boats[i])
+		bm.set_instance_color(i, Color.WHITE)
+	var dm := _dots.multimesh
+	dm.instance_count = dots.size()
+	for i in dots.size():
+		dm.set_instance_transform(i, dots[i][0])
+		dm.set_instance_color(i, dots[i][1])
+
+
+# A boat at fractional index `x` along points, facing along the way, `size` long.
+func _on_path(pts: PackedVector3Array, x: float, size: float, back: bool) -> Transform3D:
+	var k := clampi(int(x), 0, pts.size() - 2)
+	var p := pts[k].lerp(pts[k + 1], x - k)
+	var up := p.normalized()
+	var fwd := (pts[k + 1] - pts[k])
+	if back:
+		fwd = -fwd
+	fwd = (fwd - up * fwd.dot(up)).normalized()
+	if fwd.length_squared() < 1e-8:
+		fwd = up.cross(Vector3.UP).normalized()
+	var right := up.cross(fwd).normalized()
+	# The mesh's bow is -Z: the basis' z points back along the way.
+	var basis := Basis(right * size, up * size, -fwd * size)
+	return Transform3D(basis, p + up * size * 0.15)
+
+
+# --- The pointer ----------------------------------------------------------------------------
+
+func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
+	var groups := {}
+	for g in so.get("groups", []):
+		groups[int(g["id"])] = g
+	for p in _pairs:
+		var pts: PackedVector3Array = p.get("points", PackedVector3Array())
+		var prev := Vector2(-1e9, -1e9)
+		for k in pts.size():
+			var s: Vector2 = view._screen_point(cam, pts[k])
+			if s.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, s).distance_to(screen) < 7.0:
+				return route_info(p, groups, so, float(main.state.get("species", {}).get("emerged_years", 0.0)))
+			prev = s
+	return {}
+
+
+static func place_short(g: Dictionary) -> String:
+	if g.is_empty():
+		return "a village now gone"
+	return String(g.get("place", "a village"))
+
+
+static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary, emerged: float) -> Dictionary:
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "wild food"]))
+	var lines: Array = []
+	var open_routes: Array = []
+	var closed_routes: Array = []
+	for r in p["routes"]:
+		(open_routes if r.get("open", false) else closed_routes).append(r)
+	open_routes.sort_custom(func(x, y): return float(x.get("arrived_last", 0.0)) > float(y.get("arrived_last", 0.0)))
+	var a: Dictionary = groups.get(int(p["a"]), {})
+	var b: Dictionary = groups.get(int(p["b"]), {})
+	for r in open_routes.slice(0, 3):
+		var to: Dictionary = groups.get(int(r["to"]), {})
+		var amount := float(r.get("arrived_last", 0.0))
+		var what := "%s to %s" % [String(goods[clampi(int(r["good"]), 0, goods.size() - 1)]).capitalize(), place_short(to)]
+		if amount >= 1.0:
+			lines.append("%s: %s a year · %d%% arrives" % [what, Part2Hud.num(amount), int(round(float(r.get("delivered", 1.0)) * 100.0))])
+		else:
+			lines.append("%s: when they are short · %d%% arrives" % [what, int(round(float(r.get("delivered", 1.0)) * 100.0))])
+	var any: Dictionary = open_routes[0] if not open_routes.is_empty() else (closed_routes[0] if not closed_routes.is_empty() else {})
+	if not any.is_empty():
+		var land := float(any.get("land_days", 0.0)) + float(any.get("river_days", 0.0))
+		var sea := float(any.get("sea_days", 0.0))
+		var way := ""
+		if sea > 0.0:
+			way = "%s by sea" % _days(sea) + (", %s overland" % _days(land) if land >= 0.5 else "")
+		else:
+			way = "%s overland" % _days(land) + (" (part by river)" if float(any.get("river_days", 0.0)) > 0.3 * land else "")
+		lines.append(way)
+	if open_routes.is_empty() and not closed_routes.is_empty():
+		var c: Dictionary = closed_routes[0]
+		lines.append("Closed in year %d: %s" % [int(floor(float(c.get("closed_years", 0.0)) - emerged)) + 1, String(c.get("closed_why", ""))])
+	var title := "%s ⇄ %s" % [EonFilm._sentence(place_short(a)), place_short(b)]
+	var good := int(p.get("main_good", -1))
+	return {"icon": "trade", "colour": GOOD_COLOURS[clampi(good, 0, 6)] if p["open"] else CLOSED,
+		"title": title, "lines": lines}
+
+
+static func _days(d: float) -> String:
+	var n := maxi(1, int(round(d)))
+	return "%d %s" % [n, "day" if n == 1 else "days"]
+
+
+# What a village makes and trades, in a line or two (for its pointer tip).
+static func village_lines(g: Dictionary, so: Dictionary) -> Array:
+	var ec: Dictionary = g.get("econ", {})
+	if ec.is_empty():
+		return []
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "wild food"]))
+	var made: PackedFloat64Array = ec.get("made", PackedFloat64Array())
+	var got: PackedFloat64Array = ec.get("in", PackedFloat64Array())
+	var sent: PackedFloat64Array = ec.get("out", PackedFloat64Array())
+	if made.size() < 6:
+		return []
+	var lines: Array = []
+	# What they make most of, a head (trade goods only).
+	var pop := maxf(float(g.get("population", 1.0)), 1.0)
+	var order: Array = []
+	for k in 6:
+		if made[k] > 0.05 * pop:
+			order.append(k)
+	order.sort_custom(func(x, y): return made[x] > made[y])
+	if not order.is_empty():
+		var parts: Array = []
+		for k in order.slice(0, 3):
+			parts.append(String(goods[k]))
+		lines.append("Makes " + ", ".join(parts))
+	var ins: Array = []
+	var outs: Array = []
+	for k in 6:
+		if got.size() > k and got[k] >= 1.0:
+			ins.append(String(goods[k]))
+		if sent.size() > k and sent[k] >= 1.0:
+			outs.append(String(goods[k]))
+	if not ins.is_empty() or not outs.is_empty():
+		var t := ""
+		if not ins.is_empty():
+			t = "Gets " + ", ".join(ins.slice(0, 3))
+		if not outs.is_empty():
+			t += ("; gives " if t != "" else "Gives ") + ", ".join(outs.slice(0, 3))
+		lines.append(t)
+	var food_in := got[0] + got[1] + got[2]
+	if food_in >= 0.03 * pop:
+		lines.append("%d%% of their food comes by trade" % int(round(100.0 * food_in / pop)))
+	var craft := float(ec.get("craft", 0.0))
+	if craft >= 0.05:
+		lines.append("%d%% of their hands work for trade" % int(round(craft * 100.0)))
+	return lines

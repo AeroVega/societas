@@ -329,12 +329,15 @@ func _update_strip(state: Dictionary) -> void:
 		for k in ["war", "raid", "hunger"]:
 			if t.get(k, false):
 				want.append(k)
+		if float(p.get("sail_since", -1.0)) >= 0.0:
+			want.append("boat")  # sprint 11: they sail
 		if str(want) != String(badges.get_meta("key", "")):
 			badges.set_meta("key", str(want))
 			for c in badges.get_children():
 				c.queue_free()
 			for k in want:
-				badges.add_child(UiIcons.view(k, 16, HUNGER if k != "raid" else Color(1.0, 0.55, 0.35)))
+				var tint := UiTheme.VALUE if k == "boat" else (HUNGER if k != "raid" else Color(1.0, 0.55, 0.35))
+				badges.add_child(UiIcons.view(k, 16, tint))
 		(chip["button"] as Button).tooltip_text = _people_tip(p, t)
 		(chip["button"] as Button).set_pressed_no_signal(_card_people == int(p["id"]) and _card.visible)
 
@@ -383,6 +386,8 @@ func _people_tip(p: Dictionary, t: Dictionary) -> String:
 		lines.append("Some of them are hungry")
 	if t.get("raid", false):
 		lines.append("Raiders may come")
+	if float(p.get("sail_since", -1.0)) >= 0.0:
+		lines.append("They sail out of sight of land")
 	lines.append("Click for more")
 	return "\n".join(lines)
 

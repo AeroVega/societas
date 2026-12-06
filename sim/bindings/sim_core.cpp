@@ -1069,6 +1069,30 @@ Dictionary SimCore::get_state() const {
         e["apart_since"] = g.apart_since;
         e["diverged_since"] = g.diverged_since;
         e["divergence"] = g.divergence;
+        // Sprint 11: its goods, last full year: made, used, received, sent; stocks; work given to trade.
+        {
+            Dictionary ec;
+            PackedFloat64Array made, used, got, sent, stock;
+            for (int k = 0; k < core::economy::kKinds; ++k) {
+                made.push_back(g.econ.last.made[k]);
+                used.push_back(g.econ.last.used[k]);
+                got.push_back(g.econ.last.in[k]);
+                sent.push_back(g.econ.last.out[k]);
+                stock.push_back(g.econ.stock[k]);
+            }
+            ec["made"] = made;
+            ec["used"] = used;
+            ec["in"] = got;
+            ec["out"] = sent;
+            ec["stock"] = stock;
+            ec["craft"] = g.econ.craft;
+            ec["specialty"] = g.econ.specialty;
+            ec["food_in"] = g.econ.food_in;
+            ec["salt_met"] = g.econ.salt_met;
+            ec["timber_met"] = g.econ.timber_met;
+            ec["fiber_met"] = g.econ.fiber_met;
+            e["econ"] = ec;
+        }
         groups.push_back(e);
     }
     for (const auto &p : so.problems) {
@@ -1149,6 +1173,7 @@ Dictionary SimCore::get_state() const {
         for (const auto &g : so.groups)
             if (g.people == p.id && (!big || g.population > big->population)) big = &g;
         e["heart"] = big && big->cell >= 0 && big->cell < cells ? to_godot(s.grid->center(big->cell)) : to_godot(p.home);
+        e["sail_since"] = p.sail_since;  // sprint 11
         peoples.push_back(e);
     }
     for (const auto &c : so.contacts) {
@@ -1342,6 +1367,47 @@ Dictionary SimCore::get_state() const {
             deposits.push_back(x);
         }
         society["deposits"] = deposits;
+    }
+    // Sprint 11: the routes goods take (open, and closed ones for a while),
+    // each with its cells and which of them are sea.
+    {
+        Array routes;
+        PackedStringArray goods;
+        for (int k = 0; k < core::economy::kKinds; ++k) goods.push_back(String(core::economy::good_name(k)));
+        society["goods"] = goods;
+        for (const core::Route &r : so.routes) {
+            Dictionary x;
+            x["id"] = r.id;
+            x["from"] = r.from;
+            x["to"] = r.to;
+            x["good"] = r.good;
+            x["open"] = r.open;
+            x["since"] = r.since;
+            x["closed_years"] = r.closed_years;
+            x["closed_why"] = String::utf8(r.closed_why.c_str());
+            x["land_days"] = r.land;
+            x["river_days"] = r.river;
+            x["sea_days"] = r.sea;
+            x["delivered"] = r.delivered;
+            x["sent_last"] = r.sent_last;
+            x["arrived_last"] = r.arrived_last;
+            x["arrived"] = r.arrived;
+            x["total"] = r.total;
+            x["record"] = r.record;
+            x["storm_record"] = r.storm_record;
+            PackedVector3Array path;
+            PackedByteArray wet;
+            for (const int32_t c : r.path) {
+                if (c < 0 || c >= cells) continue;
+                path.push_back(to_godot(s.grid->center(c)));
+                wet.push_back(s.elevation[c] <= so.sea_level_m ? 1 : 0);
+            }
+            x["path"] = path;
+            x["wet"] = wet;
+            routes.push_back(x);
+        }
+        society["routes"] = routes;
+        society["storm_until"] = so.storm_until;
     }
     society["river_moves_made"] = so.next_river_move;  // never falls (old moves are dropped after 300 years)
     int64_t voice_key = so.next_voice;

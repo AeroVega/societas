@@ -291,6 +291,18 @@ public:
     double step_cost(int from, int e);
     // From a reached cell back to its source, the source last.
     std::vector<int32_t> path_back(int cell) const;
+    // Sprint 11: the same search for goods. Sea cells are closed to a source
+    // that doesn't sail (`sails`, per source), and a short run under sail to
+    // one that does; the results stay as for search().
+    const std::vector<int32_t> &trade_search(const std::vector<int32_t> &sources, const std::vector<uint8_t> &sails,
+                                             double max_cost);
+    // A step by trade from a cell to its neighbour (entry `e`), under sail where it is sea.
+    double trade_step(int from, int e, bool sail);
+    // The way between two cells over land only, in days (-1: none within 80 days).
+    struct LandWay {
+        double days = -1.0;
+    };
+    LandWay land_way(int from, int to);
 
 private:
     std::shared_ptr<const HexGrid> grid_;
@@ -371,6 +383,13 @@ struct Society {
     int32_t next_land_edit = 0;
     std::vector<Deposit> deposits;
     int32_t next_deposit = 0;
+    // Sprint 11: the trade network (worked out once a year), the routes goods
+    // take along it, and a storm spell forced on every sea crossing (tests and captures).
+    std::vector<TradeLink> links;
+    std::vector<Route> routes;
+    int32_t next_route = 0;
+    double storm_until = -1.0;
+    double links_years = -1.0;      // when the network was last worked out (-1: never)
 
     double population() const;
     const People *people_of(int32_t id) const;
@@ -483,5 +502,8 @@ ScoreSample score_now(const Society &s, double now_years);
 ScoreSample score_people(const Society &s, int32_t people, double now_years);
 // A people by name: "the Tavi", or the species' own name for the first people.
 std::string people_label(const Society &s, const Species &species, int32_t people);
+
+// Sprint 11: storms close every sea crossing until `until_years` (tests and captures).
+void close_the_sea(Society &s, double until_years);
 
 }  // namespace societas

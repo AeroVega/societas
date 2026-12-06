@@ -445,6 +445,26 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", 5.0)
 	_check(String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", "a people can be renamed")
 	_check(main.sim.get_voices().size() > 0, "the people's voices are heard")
+	# Sprint 11: goods, routes and boats.
+	var so11: Dictionary = main.state["society"]
+	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 7 and so11.has("routes"),
+		"the snapshot carries the goods and the routes they take")
+	var g11: Dictionary = so11["groups"][0]
+	_check(g11.has("econ") and (g11["econ"]["made"] as PackedFloat64Array).size() == 7, "and what each village makes, uses and trades")
+	_check(main.society_view.trade != null and main.society_view.trade.get_parent() == main.society_view, "trade is drawn with the people")
+	var sea_pair := {"a": 1, "b": 2, "open": true, "sea": true, "main_good": 4, "routes": [
+		{"from": 1, "to": 2, "good": 4, "open": true, "arrived_last": 1200.0, "delivered": 0.9, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0},
+		{"from": 2, "to": 1, "good": 0, "open": true, "arrived_last": 300.0, "delivered": 0.95, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0}]}
+	var info11 := TradeView.route_info(sea_pair, {1: {"place": "the coast west"}, 2: {"place": "the coast east"}}, so11, 0.0)
+	var text11 := " | ".join(info11.get("lines", []))
+	_check(text11.contains("Timber to the coast east: 1,200 a year · 90% arrives") and text11.contains("2 days by sea"),
+		"a sea route's pointer says what it carries, how much arrives and how long it takes: " + text11)
+	var made11 := PackedFloat64Array([100.0, 0.0, 0.0, 0.0, 900.0, 10.0, 0.0])
+	var in11 := PackedFloat64Array([150.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+	var out11 := PackedFloat64Array([0.0, 0.0, 0.0, 0.0, 400.0, 0.0, 0.0])
+	var v11 := TradeView.village_lines({"population": 1000.0, "econ": {"made": made11, "in": in11, "out": out11, "craft": 0.4}}, so11)
+	_check(v11.size() >= 3 and String(v11[0]).begins_with("Makes timber, grain") and " | ".join(v11).contains("15% of their food comes by trade"),
+		"a village's pointer says what it makes and what it trades: " + " | ".join(v11))
 	main.toggle_chronicles()
 	await tree.process_frame
 	_check(main.chronicles_panel.visible and main.chronicles_panel._box.get_child_count() >= 4, "L opens the chronicles, by place")

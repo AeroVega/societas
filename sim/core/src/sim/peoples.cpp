@@ -54,6 +54,10 @@ void People::save(ByteWriter &w) const {
     w.put<uint8_t>(salt_traded ? 1 : 0);
     w.put(population);
     w.put(groups);
+    // Sprint 11 (save version 12).
+    w.put(sail_since);
+    w.put(boat_years);
+    w.put(sail_record);
 }
 
 bool People::load(ByteReader &r) {
@@ -62,7 +66,8 @@ bool People::load(ByteReader &r) {
            get_finite(r, founded_years) && get_vec(r, home) && r.get_string(barrier, 4096) &&
            r.get_string(origin, 4096) && r.get(wy) && wy >= 0 && wy <= kLastLifeWay &&
            (way = static_cast<LifeWay>(wy), true) && get_bool(r, salt) && get_bool(r, salt_traded) &&
-           get_finite(r, population) && r.get(groups);
+           get_finite(r, population) && r.get(groups) && get_finite(r, sail_since) && get_finite(r, boat_years) &&
+           boat_years >= 0.0 && r.get(sail_record);
 }
 
 void Contact::save(ByteWriter &w) const {
@@ -314,6 +319,7 @@ void relocate(Ctx &x, Group &g, int cell) {
         g.first_crop = w == Way::Farming;
     }
     g.grown = g.grown_natural = 0.0;  // the crop in the field is left behind
+    econ_forget_crop(g);
     build_above_flood(x, g);          // sprint 8: on remembered flood ground, above the flood line
 }
 
@@ -322,11 +328,6 @@ void relocate(Ctx &x, Group &g, int cell) {
 // --- Spoilage, pioneers ------------------------------------------------------------------------
 
 namespace detail {
-
-double spoil_per_year(const Society &s, const Group &g) {
-    const People *p = s.people_of(g.people);
-    return p && (p->salt || p->salt_traded) ? peoples::kSaltSpoilPerYear : people::kSpoilPerYear;
-}
 
 void send_pioneers(Ctx &x) {
     Society &s = x.s;
@@ -866,35 +867,10 @@ void yearly_peoples(Ctx &x) {
         if (fresh) open_contact(x, *c);
     }
 
-    // Salt travels along every peaceful route.
-    for (People &p : s.peoples) p.salt_traded = false;
+    // Sprint 11: salt and food go between villages along the trade network
+    // (economy.cpp); what passed between peoples last year sets their state.
     for (Contact &c : s.contacts) {
-        People *pa = s.people_of(c.a);
-        People *pb = s.people_of(c.b);
         const bool hostile = x.now - c.last_raid_years < peoples::kRaidYears;
-        c.salt_ab = c.current && !hostile && pa && pb && pa->salt && !pb->salt;
-        c.salt_ba = c.current && !hostile && pa && pb && pb->salt && !pa->salt;
-        if (c.salt_ab && pb) pb->salt_traded = true;
-        if (c.salt_ba && pa) pa->salt_traded = true;
-        if ((c.salt_ab || c.salt_ba) && c.salt_record < 0) {
-            const int32_t from = c.salt_ab ? c.a : c.b, to = c.salt_ab ? c.b : c.a;
-            const Group *at = group_by_id(s, c.salt_ab ? c.group_b : c.group_a);
-            RecordEntry e;
-            e.years = x.now;
-            e.kind = RecordKind::Trade;
-            e.title = "Salt from " + who(x, from) + " reaches " + who(x, to);
-            e.text = sentence(who(x, from)) + " trade salt to " + who(x, to) + ", who have none of their own.";
-            e.cause = "Salt comes from the coast and from salt lakes in dry country; " + who(x, to) +
-                      " live far from both. The way between them is " + route_words(world, c.path, c.cost) + ".";
-            e.effect = "With salt to cure meat and fish, " + who(x, to) + "'s stores keep twice as long.";
-            e.next = "As long as the way stays open and peaceful, the salt keeps coming.";
-            e.has_place = at != nullptr;
-            if (at) e.place = world.grid().center(at->cell);
-            e.people = to;
-            c.salt_record = s.add(e).id;
-            c.last_trade_years = x.now;
-            award(x, kEarnedTrade, "The first trade between peoples: what one land has, another lacks.", at ? &e.place : nullptr);
-        }
         if (c.salt_ab || c.salt_ba) c.last_trade_years = x.now;
         c.state = hostile ? ContactState::Raiding
                   : x.now - c.last_trade_years < peoples::kTradeYears ? ContactState::Trading
@@ -905,62 +881,6 @@ void yearly_peoples(Ctx &x) {
 // --- Every season: trade and raids ---------------------------------------------------------------
 
 namespace {
-
-// Food carried from one people's market to the other's, if one has to
-// spare and the other is short. Returns the food that arrived.
-double carry_food(Ctx &x, Contact &c, std::vector<Group *> &from, std::vector<Group *> &to, bool a_to_b) {
-    double surplus = 0.0, need = 0.0;
-    std::vector<double> give(from.size()), want(to.size());
-    for (size_t i = 0; i < from.size(); ++i) {
-        const double keep = std::min(peoples::kKeepYears, 0.8 * way_store_years(from[i]->way));
-        give[i] = std::max(0.0, from[i]->stores - from[i]->population * keep);
-        surplus += give[i];
-    }
-    for (size_t i = 0; i < to.size(); ++i) {
-        want[i] = to[i]->population * std::max(0.0, peoples::kNeedFood - to[i]->food_year);
-        need += want[i];
-    }
-    const double eff = std::clamp(1.0 - c.cost / peoples::kFoodRange, 0.0, 1.0);
-    if (surplus <= 0.0 || need <= 0.0 || eff < 0.05) return 0.0;
-    const double sent = std::min(surplus * peoples::kTradeShare, need / eff);
-    const double arrived = sent * eff;
-    for (size_t i = 0; i < from.size(); ++i) from[i]->stores -= sent * give[i] / surplus;
-    for (size_t i = 0; i < to.size(); ++i) to[i]->stores += arrived * want[i] / need;
-    (a_to_b ? c.food_ab : c.food_ba) += arrived;
-    c.food_total += arrived;
-    if (arrived >= 1.0) c.last_trade_years = x.now;
-    // A lean season carried: real shortage on the receiving side, and a good share of it met.
-    const double short_share = need / std::max(1.0, people_in(to));
-    const bool lean = short_share >= 0.05 && arrived >= 0.25 * need;
-    if (lean) ++c.lean_years_carried;
-    Society &s = x.s;
-    const int32_t giver = a_to_b ? c.a : c.b, taker = a_to_b ? c.b : c.a;
-    if (c.trade_record < 0 && arrived >= 5.0) {
-        RecordEntry e;
-        e.years = x.now;
-        e.kind = RecordKind::Trade;
-        e.title = sentence(who(x, giver)) + " carry food to " + who(x, taker);
-        e.text = sentence(who(x, giver)) + " had food to spare; " + who(x, taker) + " were short. Food for " +
-                 people_words(arrived) + " for a year reached them this season.";
-        e.cause = "A good year on one side and a thin one on the other, and a way between them of " +
-                  route_words(x.world, c.path, c.cost) + ": " + pct(1.0 - eff) + " of what is carried is eaten on the way.";
-        e.effect = "It eases the hunger of " + who(x, taker) + ".";
-        e.next = "Trade carries a neighbour through a bad year; the longer and harder the way, the less arrives.";
-        e.has_place = !to.empty();
-        if (!to.empty()) e.place = x.world.grid().center(to.front()->cell);
-        e.people = taker;
-        c.trade_record = s.add(e).id;
-        award(x, kEarnedTrade, "The first trade between peoples: what one land has, another lacks.", e.has_place ? &e.place : nullptr);
-        notify(x, kInterruptContact, e.title, e.has_place, e.place, -1);
-    } else if (RecordEntry *e = s.entry(c.trade_record); e && lean && arrived >= 1.0) {
-        e->effect = "In " + thousands(c.lean_years_carried) + (c.lean_years_carried == 1 ? " lean season" : " lean seasons") +
-                    " food carried between " + who(x, c.a) + " and " + who(x, c.b) +
-                    " kept hunger away; in all, food for " + people_words(c.food_total) +
-                    " for a year has passed between them, the last of it to " + who(x, taker) + ".";
-        e->updated_years = x.now;
-    }
-    return arrived;
-}
 
 std::string hunger_cause(Ctx &x, const std::vector<Group *> &gs) {
     const Group *worst = nullptr;
@@ -1365,6 +1285,7 @@ void seasonal_contact(Ctx &x) {
     // Sprint 9: the land each people works, once a season, for the wars and the map.
     s.land = land_use(s.groups, x.world.grid(), x.world.elevation(), x.world.sea());
     const LandUse &lu = s.land;
+    seasonal_trade(x);  // sprint 11: goods between villages, of one people or of peoples at peace
     for (Contact &c : s.contacts) {
         if (!c.current) {
             if (c.war) {
@@ -1381,12 +1302,8 @@ void seasonal_contact(Ctx &x) {
         std::vector<Group *> ma = market(x, c.a, c.group_a);
         std::vector<Group *> mb = market(x, c.b, c.group_b);
         if (ma.empty() || mb.empty()) continue;  // (a village left in a war: the market moves with the routes next year)
-        const bool hostile = x.now - c.last_raid_years < peoples::kRaidYears;
-        double to_b = 0.0, to_a = 0.0;
-        if (!hostile) {
-            to_b = carry_food(x, c, ma, mb, true);
-            to_a = carry_food(x, c, mb, ma, false);
-        }
+        // Sprint 11: the food that came between them this season came along the trade network.
+        const double to_b = c.season_ab, to_a = c.season_ba;
         if (c.cost <= peoples::kRaidCost) {
             raid_check(x, c, ma, mb, true, to_a);
             raid_check(x, c, mb, ma, false, to_b);
