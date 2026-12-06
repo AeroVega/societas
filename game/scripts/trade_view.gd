@@ -16,7 +16,7 @@
 class_name TradeView
 extends Node3D
 
-const GOOD_COLOURS := [Color(0.97, 0.80, 0.36), Color(0.80, 0.56, 0.38), Color(0.56, 0.80, 0.96), Color(0.97, 0.97, 1.0),
+const GOOD_COLOURS := [Color(0.97, 0.80, 0.36), Color(0.80, 0.56, 0.38), Color(0.56, 0.80, 0.96), Color(0.78, 0.76, 0.86),
 	Color(0.47, 0.72, 0.36), Color(0.78, 0.92, 0.46), Color(0.7, 0.7, 0.7)]
 const SEA := Color(0.80, 0.92, 1.0)
 const CLOSED := Color(0.75, 0.70, 0.66)
@@ -49,6 +49,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	mat.vertex_color_is_srgb = true
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.render_priority = 2  # after the peoples' land tint
 	_lines.material_override = mat
 	_lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_lines.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
@@ -176,7 +177,7 @@ func sync(state: Dictionary) -> void:
 	var close: bool = band != 2
 	var known: Array = view._known()
 	var planet_km: float = view._planet_km()
-	var lift: float = 110.0 * view._exaggeration() / (planet_km * 1000.0)
+	var lift: float = 20.0 * view._exaggeration() / (planet_km * 1000.0)
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
 	var pairs := pairs_of(routes, now_years)
@@ -192,7 +193,7 @@ func sync(state: Dictionary) -> void:
 		_pairs.append(p)
 		var open: bool = p["open"]
 		var traffic: float = p["traffic"]
-		var width_km := (1.2 if band == 0 else 3.2) * (1.0 + 0.35 * clampf(log(1.0 + traffic) / log(10.0) - 1.0, 0.0, 4.0))
+		var width_km := (0.6 if band == 0 else 1.5) * (1.0 + 0.3 * clampf(log(1.0 + traffic) / log(10.0) - 1.0, 0.0, 3.0))
 		var col: Color = GOOD_COLOURS[clampi(int(p["main_good"]), 0, 6)] if open else CLOSED
 		col.a = 0.85 if open else 0.45
 		var wet: PackedByteArray = p["wet"]
@@ -200,8 +201,6 @@ func sync(state: Dictionary) -> void:
 			var at_sea := i < wet.size() and i + 1 < wet.size() and (wet[i] == 1 or wet[i + 1] == 1)
 			if not open and i % 2 == 1:
 				continue  # closed: dashed
-			if open and at_sea and i % 2 == 1:
-				continue  # the sea: dashed, in pale blue
 			var c := Color(SEA.r, SEA.g, SEA.b, col.a) if at_sea and open else col
 			_segment(placed[i], placed[i + 1], width_km / planet_km, c, verts, cols)
 	if verts.is_empty():
@@ -241,7 +240,7 @@ func _process(delta: float) -> void:
 		_phase += minf(delta, 0.1) * 0.035
 	var planet_km: float = view._planet_km()
 	var band: int = view.zoom_band()
-	var boat_km := 2.6 if band == 0 else 7.0
+	var boat_km := 4.0 if band == 0 else 12.0
 	var dot_km := 0.5 if band == 0 else 1.3
 	var boats: Array = []  # [Transform3D]
 	var dots: Array = []   # [Transform3D, Color]
@@ -346,9 +345,16 @@ static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary, emerge
 	open_routes.sort_custom(func(x, y): return float(x.get("arrived_last", 0.0)) > float(y.get("arrived_last", 0.0)))
 	var a: Dictionary = groups.get(int(p["a"]), {})
 	var b: Dictionary = groups.get(int(p["b"]), {})
-	for r in open_routes.slice(0, 3):
+	var most := 0.0
+	for r in open_routes:
+		most = maxf(most, float(r.get("arrived_last", 0.0)))
+	var shown := 0
+	for r in open_routes:
 		var to: Dictionary = groups.get(int(r["to"]), {})
 		var amount := float(r.get("arrived_last", 0.0))
+		if shown >= 3 or (shown > 0 and amount < maxf(10.0, 0.02 * most)):
+			continue  # a trickle beside the main goods
+		shown += 1
 		var what := "%s to %s" % [String(goods[clampi(int(r["good"]), 0, goods.size() - 1)]).capitalize(), place_short(to)]
 		if amount >= 1.0:
 			lines.append("%s: %s a year · %d%% arrives" % [what, Part2Hud.num(amount), int(round(float(r.get("delivered", 1.0)) * 100.0))])
