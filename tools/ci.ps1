@@ -1,0 +1,116 @@
+# Standardized CI test suite for Societas. Runs all verification stages and
+# exits non-zero on the first failure:
+#   1. Source & repository hygiene (core/bindings boundary, no tracked build outputs, Git LFS payloads)
+#   2. C++ build and native simulation tests
+#   3. Headless Godot extension smoke test and scripted play-scene flow test
+#   4. Go launcher vet and unit tests
+#
+# Usage:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1
+#   tools/ci.ps1 [-NoBuild] [-SkipGodot] [-SkipLauncher]
+param([switch]$NoBuild, [switch]$SkipGodot, [switch]$SkipLauncher)
+$ErrorActionPreference = "Stop"
+. "$PSScriptRoot\common.ps1"
+
+$root = Get-RepoRoot
+
+function Invoke-Stage {
+    param([string]$Title, [scriptblock]$Body)
+    Write-Host ""
+    Write-Host "=== $Title ==="
+    & $Body
+}
+
+Invoke-Stage "1. Source and repository hygiene" {
+    # Enforce the sim/core <-> sim/bindings architectural boundary.
+    $coreFiles = Get-ChildItem (Join-Path $root "sim\core") -Recurse -File -Include *.h,*.hpp,*.c,*.cpp
+    $boundaryViolations = $coreFiles | Select-String -Pattern '^\s*#\s*include\s*[<"].*(godot_cpp|sim/bindings)'
+    if ($boundaryViolations) {
+        $boundaryViolations | ForEach-Object { Write-Error "$($_.Path):$($_.LineNumber): $($_.Line)" }
+        throw "sim/core must not include godot_cpp or sim/bindings headers"
+    }
+    Write-Host "  ok    sim/core does not include Godot or bindings headers ($($coreFiles.Count) files checked)"
+
+    # Ensure no generated build outputs or intermediates are tracked in git.
+    Push-Location $root
+    try {
+        $tracked = & git ls-files
+        if ($LASTEXITCODE -ne 0) { throw "git ls-files failed" }
+    } finally {
+        Pop-Location
+    }
+    $forbidden = $tracked | Where-Object { $_ -match '^(build/|game/bin/|\.godot/|\.sconsign\.dblite$)|.*\.(o|a|dll|pck)$' }
+    if ($forbidden) {
+        $forbidden | ForEach-Object { Write-Host "  FAIL  tracked build artifact: $_" }
+        throw "generated files must not be tracked in git"
+    }
+    Write-Host "  ok    no tracked generated build files ($($tracked.Count) tracked paths checked)"
+
+    # Ensure Git LFS binary fixtures and templates are materialized, not pointer stubs.
+    $lfsFiles = @()
+    $lfsFiles += Get-ChildItem (Join-Path $root "game\assets\templates\*.png") -File
+    $lfsFiles += Get-ChildItem (Join-Path $root "sim\tests\data\*.societas") -File
+    if ($lfsFiles.Count -eq 0) {
+        throw "expected Git LFS template or fixture files were not found"
+    }
+    $lfsPrefix = "version https://git-lfs.github.com/spec/v1"
+    foreach ($f in $lfsFiles) {
+        $buf = New-Object byte[] 64
+        $fs = [System.IO.File]::OpenRead($f.FullName)
+        try {
+            $n = $fs.Read($buf, 0, $buf.Length)
+        } finally {
+            $fs.Dispose()
+        }
+        $head = [System.Text.Encoding]::ASCII.GetString($buf, 0, $n)
+        if ($head.StartsWith($lfsPrefix)) {
+            throw "Git LFS file is not pulled (pointer stub found): $($f.FullName)"
+        }
+    }
+    Write-Host "  ok    Git LFS templates and fixtures are materialized ($($lfsFiles.Count) files checked)"
+}
+
+Invoke-Stage "2. C++ build and native simulation tests" {
+    if (-not $NoBuild) {
+        Invoke-SCons
+        Invoke-SCons -Arguments @("tests")
+        Invoke-SCons -Arguments @("tests_checked")
+    }
+
+    Push-Location $root
+    try {
+        Write-Host "Running build/sim_tests.exe..."
+        & (Join-Path $root "build\sim_tests.exe")
+        if ($LASTEXITCODE -ne 0) { throw "build/sim_tests.exe failed with exit code $LASTEXITCODE" }
+
+        Write-Host "Running build/sim_tests_checked.exe (_GLIBCXX_ASSERTIONS subset)..."
+        & (Join-Path $root "build\sim_tests_checked.exe") "-tc=*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*memory*,*undo*"
+        if ($LASTEXITCODE -ne 0) { throw "build/sim_tests_checked.exe failed with exit code $LASTEXITCODE" }
+    } finally {
+        Pop-Location
+    }
+}
+
+if (-not $SkipGodot) {
+    Invoke-Stage "3. Headless Godot extension and play-scene tests" {
+        & "$PSScriptRoot\smoke-test.ps1" -NoBuild
+        if ($LASTEXITCODE -ne 0) { throw "smoke-test.ps1 failed with exit code $LASTEXITCODE" }
+    }
+}
+
+if (-not $SkipLauncher) {
+    Invoke-Stage "4. Go launcher vet and unit tests" {
+        Push-Location (Join-Path $root "tools\launcher")
+        try {
+            & go vet ./...
+            if ($LASTEXITCODE -ne 0) { throw "go vet failed with exit code $LASTEXITCODE" }
+            & go test -v ./...
+            if ($LASTEXITCODE -ne 0) { throw "go test failed with exit code $LASTEXITCODE" }
+        } finally {
+            Pop-Location
+        }
+    }
+}
+
+Write-Host ""
+Write-Host "All CI checks passed."

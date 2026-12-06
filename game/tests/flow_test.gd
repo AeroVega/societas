@@ -428,6 +428,16 @@ func _age_of_life() -> void:
 	main.history_panel.refresh(true)
 	await tree.process_frame
 	_check(main.history_panel._box.get_child_count() > 10, "the history lists the eons and the society's years")
+	var rec: Array = main.sim.get_record()
+	_check(not rec.is_empty(), "the society's record has entries")
+	main.show_record_chain(int(rec[-1]["id"]))
+	await tree.process_frame
+	_check(main.history_panel.visible and main.history_panel._chain_from == int(rec[-1]["id"])
+		and (main.history_panel._box.get_child(1) as Label).text == "Traced back",
+		"the history panel opens traced back from a record entry")
+	main.history_panel._clear_chain()
+	main.toggle_history()
+	await _wait_for(func(): return not main.history_panel.visible, 2.0)
 	# Sprint 7: the peoples, renaming, the chronicles, the river tool.
 	var so: Dictionary = main.state["society"]
 	_check(so["peoples"].size() >= 1 and String(so["peoples"][0]["name"]) == "the Flowfolk", "the first people carry the species' name")
