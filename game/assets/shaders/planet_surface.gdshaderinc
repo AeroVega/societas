@@ -16,7 +16,194 @@ uniform sampler2D terrain_noise_tex : hint_default_white, filter_linear_mipmap, 
 uniform sampler2D terrain_normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D water_normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 
-uniform float hex_grid_opacity = 0.16;   // crisp subtle anti-aliased hex contours at regional zoom
+uniform float hex_grid_opacity = 0.05;   // faint hex contours at regional zoom (sprint 10: stronger only while a tool that works on districts is armed)
+
+// Sprint 10, the land you can read. Relief shading from a light fixed to the
+// view (upper left of the screen, like a map's hillshade), so slopes, ridges
+// and cuts read at any hour of the planet's day; contour lines every few
+// hundred metres of the simulation's own heights; the land's cover drawn as
+// patterns (canopy, grass, scrub, sand); fields as parcels around the
+// villages that farm them; herds as specks where people herd.
+uniform float land_relief = 1.0;         // 0: off (tool runs comparing before and after), 1: on
+uniform float land_contours = 1.0;
+uniform float land_patterns = 1.0;
+
+// A point's place on the local map: km east and north of the known land's
+// centre (a projection flat enough over a region a few thousand km across).
+vec2 local_km(vec3 up) {
+	vec3 e0 = east_at(region_dir);
+	vec3 n0 = cross(region_dir, e0);
+	return vec2(dot(up, e0), dot(up, n0)) * (radius_m * 0.001);
+}
+
+vec2 hash22(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+// Cellular noise: the distance to the nearest scattered point (x), and a
+// hash of that point's cell (y).
+vec2 cellular(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	float best = 8.0;
+	float id = 0.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 o = vec2(float(x), float(y));
+			vec2 r = o + hash22(i + o) * 0.8 + 0.1 - f;
+			float d = dot(r, r);
+			if (d < best) {
+				best = d;
+				id = hash12(i + o + 17.0);
+			}
+		}
+	}
+	return vec2(sqrt(best), id);
+}
+
+// How much of a pattern of this size (km) shows at this pixel: 1 when it
+// spans several pixels, 0 when it would shimmer.
+float pattern_shown(vec2 lp, float size_km) {
+	float px = max(length(fwidth(lp)), 1e-5);
+	return 1.0 - smoothstep(size_km * 0.25, size_km * 0.7, px);
+}
+
+// The land's cover as a pattern over its colour: forest crowns where it is
+// wet, grass where it is drier, scattered bushes on dry land, wind-laid
+// ripples in the desert. Strength follows how much plant cover life gives.
+vec3 cover_pattern(vec3 col, vec2 lp, float annual_t, float annual_rain, float plants, float h) {
+	float warm = smoothstep(-4.0, 6.0, annual_t);
+	float forest = smoothstep(700.0, 1300.0, annual_rain) * warm * plants;
+	float grass = smoothstep(220.0, 450.0, annual_rain) * (1.0 - smoothstep(800.0, 1300.0, annual_rain)) * warm * plants;
+	float dry = (1.0 - smoothstep(220.0, 500.0, annual_rain));
+	// Forest: crowns about 0.7 km across close up (a stylised canopy), and
+	// from farther a darker, mottled stand.
+	if (forest > 0.01) {
+		float near = pattern_shown(lp, 0.7);
+		vec2 c = cellular(lp / 0.7);
+		float crown = 1.0 - smoothstep(0.15, 0.62, c.x);
+		float lit = mix(0.62, 1.10, crown) * mix(0.92, 1.06, c.y);
+		vec2 c2 = cellular(lp / 4.5);
+		float stand = mix(0.80, 1.0, smoothstep(0.1, 0.7, c2.x));
+		col *= mix(1.0, mix(0.84 * stand, lit * stand, near), forest * land_patterns);
+	}
+	// Grassland: smooth and pale, faint streaks.
+	if (grass > 0.01) {
+		float near = pattern_shown(lp, 0.5);
+		float streak = 0.5 + 0.5 * sin((lp.x * 0.8 + lp.y * 2.6) * 3.0 + hash12(floor(lp * 0.5)) * 6.0);
+		col = mix(col, col * vec3(1.06, 1.07, 0.96) * mix(1.0, mix(0.96, 1.03, streak), near), grass * 0.6 * land_patterns);
+	}
+	// Dry land: bushes as scattered dark dots; in the desert, ripples.
+	if (dry > 0.01 && h > 0.0) {
+		float near = pattern_shown(lp, 0.45);
+		vec2 c = cellular(lp / 0.45);
+		float bush = (1.0 - smoothstep(0.08, 0.18, c.x)) * step(0.45, c.y) * plants;
+		col = mix(col, col * vec3(0.62, 0.66, 0.52), bush * near * dry * 0.8 * land_patterns);
+		float dune = 0.5 + 0.5 * sin(dot(lp, vec2(0.55, 0.83)) * 9.0 + 2.0 * sin(lp.x * 0.7));
+		col *= mix(1.0, mix(0.95, 1.04, dune), dry * (1.0 - plants) * near * land_patterns);
+	}
+	return col;
+}
+
+// Fields and herds (Part 2), from texture G (fetch_g, fetch_herds): the
+// share of a district's land a farming village works (interpolated, so
+// fields thin out away from the village), and a herding camp's stocking. Parcels
+// about 2.4 by 1.5 km close up, crop tone per parcel by the season's crop;
+// from farther a patchwork tone. Herds: small clusters of specks, no more
+// than the simulation knows (that people herd here, and how much).
+vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land) {
+	if (society_on <= 0.0) return col;
+	float fields = clamp(soc.g, 0.0, 1.0) * land;
+	float herds = clamp(herd_share, 0.0, 1.0) * land;
+	if (fields > 0.004) {
+		// Parcels in rows, each row offset: a patchwork.
+		// Each stretch of land (about 9 km) lays its parcels its own way.
+		vec2 block = floor(lp / 9.0);
+		float ang = hash12(block + 4.7) * 3.14159;
+		vec2 rl = mat2(vec2(cos(ang), sin(ang)), vec2(-sin(ang), cos(ang))) * lp;
+		vec2 size = vec2(2.2, 1.3) * mix(0.75, 1.25, hash12(block + 1.3));
+		vec2 q = rl / size;
+		q.x += hash12(vec2(floor(q.y), 3.0)) * 3.0;
+		vec2 cell = floor(q);
+		vec2 f = fract(q);
+		// Worked land comes in blocks: neighbouring parcels are mostly farmed together.
+		float pick = 0.3 * hash12(cell) + 0.7 * value_noise(vec3(cell * 0.3, 1.7));
+		float in_field = step(pick, fields * 0.9);
+		float near = pattern_shown(lp, 1.3);
+		float crop = soc.b;
+		vec3 ripe = vec3(0.62, 0.57, 0.33);
+		vec3 green = vec3(0.40, 0.50, 0.24);
+		vec3 fallow = vec3(0.47, 0.40, 0.29);
+		vec3 withered = vec3(0.46, 0.37, 0.25);
+		float tone = hash12(cell + 9.1);
+		vec3 grown = mix(green, ripe, smoothstep(0.3, 0.9, tone));
+		vec3 parcel = tone < 0.15 ? fallow : mix(withered, grown, smoothstep(0.35, 0.9, crop));
+		parcel *= mix(0.92, 1.06, hash12(cell + 2.2));
+		parcel = mix(parcel, vec3(0.33, 0.43, 0.47), smoothstep(0.1, 0.5, soc.a));  // flooded
+		// Furrows along each parcel, and a hedge or path between parcels.
+		float furrow = 0.5 + 0.5 * sin((tone > 0.5 ? f.x : f.y) * 34.0);
+		parcel *= mix(0.95, 1.04, furrow * near);
+		vec2 edge = min(f, 1.0 - f) * size;
+		float hedge = 1.0 - smoothstep(0.03, 0.08, min(edge.x, edge.y));
+		parcel = mix(parcel, col * 0.6, hedge * near * 0.6);
+		// From farther the parcels blend to the farmed share's patchwork tone.
+		vec3 far_tone = mix(col, mix(withered, mix(green, ripe, 0.45), smoothstep(0.35, 0.9, crop)), fields * 0.7);
+		vec3 near_col = mix(col, parcel, in_field);
+		col = mix(far_tone, near_col, near);
+	}
+	if (herds > 0.004) {
+		float near = pattern_shown(lp, 1.3);
+		// Herds gather in patches of the pasture; each patch a cluster of
+		// specks a few pixels across close up (a stylised herd, not a head count).
+		vec2 herd_patch = cellular(lp / 5.0);
+		float gather = step(herd_patch.y, 0.3 + herds * 0.6) * (1.0 - smoothstep(0.25, 0.5, herd_patch.x));
+		vec2 c = cellular(lp / 1.1);
+		float speck = (1.0 - smoothstep(0.12, 0.22, c.x)) * step(0.2, c.y);
+		vec3 hide = mix(vec3(0.36, 0.27, 0.20), vec3(0.16, 0.12, 0.10), step(0.6, c.y));
+		col = mix(col, hide, speck * gather * near);
+		// Grazed ground: trampled paler around the herds, and from farther a
+		// speckled tone where they range.
+		col = mix(col, col * vec3(1.05, 1.02, 0.90), herds * 0.3);
+		col = mix(col, col * 0.82, gather * (1.0 - near) * 0.5 * herds);
+	}
+	return col;
+}
+
+// Relief shading: the light fixed to the view, upper left. `n` is the
+// terrain's shape (the mesh, no fine detail), so a shade is a real slope.
+float hillshade(vec3 n, vec3 up) {
+	// From the upper left of the screen, 35 degrees above the horizon: low
+	// enough that gentle slopes read, high enough that valleys aren't black.
+	vec3 m = normalize(map_light);
+	vec3 h = m - up * dot(m, up);
+	vec3 l = length(h) > 1e-4 ? normalize(up * 0.57 + normalize(h) * 0.82) : up;
+	float s = 1.0 + 2.8 * (dot(n, l) - dot(up, l));
+	return clamp(s, 0.5, 1.5);
+}
+
+// Contour lines of the simulation's heights: every 250 m close up, 500 m
+// from farther, a stronger line every 1,000 m. Land only.
+float contour_mask(float elev_above_sea, out float index_line) {
+	float interval = u_camera_altitude < 0.06 ? 250.0 : 500.0;
+	float e = elev_above_sea;
+	float fw = max(fwidth(e), 1e-3);
+	float d = abs(fract(e / interval + 0.5) - 0.5) * interval;
+	float line = 1.0 - smoothstep(0.5 * fw, 1.6 * fw, d);
+	float di = abs(fract(e / 1000.0 + 0.5) - 0.5) * 1000.0;
+	index_line = 1.0 - smoothstep(0.7 * fw, 2.1 * fw, di);
+	// Fade where lines would crowd into a smear (steep slopes far away).
+	float crowd = smoothstep(interval * 0.18, interval * 0.45, fw);
+	index_line *= 1.0 - smoothstep(600.0, 900.0, fw);
+	return line * (1.0 - crowd) * step(1.0, e);
+}
 
 // Triplanar projection blend weights from radial/world direction.
 vec3 triplanar_weights(vec3 dir) {
@@ -93,6 +280,7 @@ PlanetSurface evaluate_true_colour_surface(
 		vec3 view_ws,
 		float land,
 		float elev,
+		float smooth_elev,
 		float annual_t,
 		float annual_rain,
 		float ice,
@@ -101,6 +289,7 @@ PlanetSurface evaluate_true_colour_surface(
 		vec4 air,
 		vec3 life,
 		vec4 soc,
+		float herd_share,
 		float field_scale) {
 	PlanetSurface s;
 	vec3 tw = triplanar_weights(up);
@@ -162,12 +351,19 @@ PlanetSurface evaluate_true_colour_surface(
 		land_col = mix(land_col, life_grass.rgb * mix(0.85, 1.15, canopy), life.z * 0.45 * has_life);
 	}
 
+	// Sprint 10: the cover as a pattern (canopy, grass, bushes, ripples).
+	vec2 lp = local_km(up);
+	land_col = cover_pattern(land_col, lp, annual_t, annual_rain, plants, h);
+
 	// Steep rock cliffs cut through vegetation and sediment.
 	float cliff_mask = smoothstep(0.09, 0.32, steepness + (ridge_val - 0.5) * 0.08);
 	land_col = mix(land_col, alpine_rock * 0.90, cliff_mask * 0.72);
 
 	// Society fields, seasonal soil moisture, and river-plain floods (Part 2).
-	land_col = with_society(land_col, 1.0 - clamp(ice, 0.0, 1.0), soc, up, field_scale);
+	// Sprint 10: the season's soil water and floods as before; fields as
+	// parcels around the villages, herds as specks on their pasture.
+	land_col = with_society(land_col, 1.0 - clamp(ice, 0.0, 1.0), vec4(soc.r, 0.0, soc.b, soc.a), up, field_scale);
+	land_col = farm_pattern(land_col, lp, soc, herd_share, 1.0 - clamp(ice, 0.0, 1.0));
 
 	// Slope-modulated snow & ice accumulation: clings to flats, bares jagged cliffs.
 	float snow_hold = smoothstep(0.48, 0.14, steepness);
@@ -179,6 +375,19 @@ PlanetSurface evaluate_true_colour_surface(
 	float micro_grain = mix(0.84, 1.16, fbm_val);
 	land_col *= mix(1.0, micro_grain, 0.72 + 0.28 * mid_w);
 	float crevice = clamp(1.0 - (1.0 - ridge_val) * (0.32 + 0.38 * high_mask + 0.32 * cliff_mask), 0.50, 1.0);
+
+	// Sprint 10: relief shading and contour lines, strongest close to the
+	// ground (from orbit the globe's own light does the work).
+	float near_ground = 1.0 - smoothstep(0.35, 1.4, u_camera_altitude);
+	if (land_relief > 0.0) {
+		land_col *= mix(1.0, hillshade(macro_nw, up), near_ground * land_relief);
+	}
+	if (land_contours > 0.0 && near_ground > 0.01) {
+		float index_line;
+		float line = contour_mask(smooth_elev - ocean_level, index_line);
+		vec3 ink = land_col * vec3(0.38, 0.33, 0.28);
+		land_col = mix(land_col, ink, max(line * 0.55, index_line * 0.8) * near_ground * land_contours * (1.0 - snow_amt * 0.4));
+	}
 
 	// --- 2. Triplanar Terrain Detail Normal ---
 	float bump_amp = (0.18 + 0.48 * high_mask + 0.38 * cliff_mask) * (1.0 - snow_amt * 0.50) * (1.0 - beach_mask * 0.45);

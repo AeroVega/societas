@@ -89,6 +89,13 @@ var history_panel: HistoryPanel
 # the land pays for the armed one; the core previews it at the pointer.
 # Sprint 7: tool 2 moves a river (RIVER_TOOL), previewed the same way.
 const RIVER_TOOL := 2
+# Sprint 10: tool 3 raises or lowers the ground (SHAPE_TOOL; one tool, X
+# flips it, [ and ] set the depth), tool 4 lays bare salt (REVEAL_TOOL).
+const SHAPE_TOOL := 3
+const REVEAL_TOOL := 4
+const SHAPE_STEPS := [25.0, 50.0, 100.0, 200.0]
+var shape_raise := true
+var shape_step := 100.0
 var weather_tool := -1
 var chronicles_panel: ChroniclesPanel
 var rain_armed: bool:
@@ -644,18 +651,56 @@ func toggle_chronicles() -> void:
 	chronicles_panel.toggle()
 
 
-# The cost of a tool: the weather's two, or moving a river.
-static func tool_cost(tool: int) -> float:
+# The cost of a tool: the weather's two, moving a river, laying bare salt;
+# for the land brush, what its preview says (or the least a stroke costs).
+func tool_cost(tool: int) -> float:
 	var rules: Dictionary = SimCore.society_rules()
 	if tool == RIVER_TOOL:
 		return float(rules["river"]["cost"])
+	if tool == REVEAL_TOOL:
+		return float(rules["ground"]["reveal_cost"])
+	if tool == SHAPE_TOOL:
+		var sp: Dictionary = state.get("shape_preview", {})
+		if weather_tool == SHAPE_TOOL and sp.get("valid", false):
+			return float(sp.get("cost", 0.0))
+		return shape_cost_estimate(float(rules["ground"]["min_step_m"]))
 	return float(rules["tools"][tool]["cost"])
+
+
+# A stroke's cost on flat land, from the grid's district area (the preview has the real one).
+func shape_cost_estimate(step_m: float) -> float:
+	var g: Dictionary = SimCore.society_rules()["ground"]
+	var cells: int = maxi(1, int(state.get("cell_count", 655362)))
+	var r_km: float = state.get("params", {}).get("radius_km", 6371.0)
+	var area := 4.0 * PI * r_km * r_km / float(cells)
+	return area * step_m * (1.0 + 6.0 * float(g["ring_share"])) / float(g["km2m_per_mana"])
 
 
 static func tool_name(tool: int) -> String:
 	if tool == RIVER_TOOL:
 		return "Move a river"
+	if tool == SHAPE_TOOL:
+		return "Shape the land"
+	if tool == REVEAL_TOOL:
+		return "Lay bare salt"
 	return String(SimCore.society_rules()["tools"][tool]["name"])
+
+
+# Sprint 10: the land brush's direction (X) and depth ([ and ]).
+func set_shape(raise: bool, step_m: float) -> void:
+	shape_raise = raise
+	shape_step = clampf(step_m, SHAPE_STEPS[0], SHAPE_STEPS[-1])
+	sim.set_shape_preview(shape_raise, shape_step)
+	_preview_tool_sent = -2  # the preview again, now
+	if ui:
+		ui.on_rain_changed()
+
+
+func shape_step_by(delta: int) -> void:
+	var i := SHAPE_STEPS.find(shape_step)
+	if i < 0:
+		i = 2
+	set_shape(shape_raise, SHAPE_STEPS[clampi(i + delta, 0, SHAPE_STEPS.size() - 1)])
 
 
 # Turns the view to a place where the people live (a problem, a record
@@ -691,6 +736,10 @@ func set_tool(tool: int) -> void:
 			ui.flash("Not enough mana: %s costs %d" % [tool_name(tool), int(tool_cost(tool))])
 		tool = -1
 	weather_tool = tool
+	if tool == SHAPE_TOOL:
+		sim.set_shape_preview(shape_raise, shape_step)
+	# Districts matter to the land's two tools: the hex grid shows more while one is armed.
+	globe.set_hex_grid_opacity(0.22 if tool in [SHAPE_TOOL, REVEAL_TOOL] else 0.05)
 	if tool < 0:
 		sim.set_tool_preview(-1, Vector3.UP)
 		_preview_tool_sent = -1
@@ -782,6 +831,32 @@ func _cast_tool(screen_pos: Vector2) -> void:
 	if dir == Vector3.ZERO or weather_tool < 0:
 		return
 	var tool := weather_tool
+	if tool == SHAPE_TOOL:
+		# The brush stays armed: stroke after stroke deepens a cut or builds a rise.
+		var sp: Dictionary = state.get("shape_preview", {})
+		if not sp.get("valid", false):
+			if ui:
+				ui.flash("Not here: " + String(sp.get("reason", "")))
+			return
+		if not sp.get("affordable", false):
+			if ui:
+				ui.flash("Not enough mana: this stroke costs %d" % int(ceil(float(sp.get("cost", 0.0)))))
+			return
+		sim.shape_land(dir, shape_raise, shape_step)
+		return
+	if tool == REVEAL_TOOL:
+		var vp: Dictionary = state.get("reveal_preview", {})
+		if not vp.get("valid", false):
+			if ui:
+				ui.flash("No salt here: " + String(vp.get("reason", "")))
+			return
+		if not vp.get("affordable", false):
+			if ui:
+				ui.flash("Not enough mana: laying bare salt costs %d" % int(tool_cost(REVEAL_TOOL)))
+			return
+		sim.reveal_salt(dir)
+		set_tool(-1)
+		return
 	if tool == RIVER_TOOL:
 		var rp: Dictionary = state.get("river_preview", {})
 		if not rp.get("valid", false):
@@ -1072,7 +1147,11 @@ func _update_sun() -> void:
 	# illustrative year (in the seasonal mode the range is zero).
 	globe.set_motion(flow_time, _season_cos, Game.settings.reduce_motion)
 	# Map light for relief shading follows the camera (upper left of the view).
+	# Sprint 10: from whichever camera shows the land, so the close-up view's
+	# relief is lit from the upper left of the screen too.
 	var cam_basis := rig.global_transform.basis
+	if region_view and region_view.active and region_view.camera:
+		cam_basis = region_view.camera.global_transform.basis
 	globe.set_map_light((cam_basis.z * 0.8 + cam_basis.y * 0.6 - cam_basis.x * 0.4).normalized())
 
 
@@ -1115,7 +1194,15 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 func _update_cursor() -> void:
 	var ring_km := (minf(brush_radius_km, DRAG_MAX_KM) if brush_kind == DRAG else brush_radius_km) if brush_kind >= 0 else float(ACT_RADIUS_KM.get(act_kind, 0.0))
 	if weather_tool >= 0:
-		ring_km = 20.0 if weather_tool == RIVER_TOOL else float(SimCore.society_rules()["tools"][weather_tool]["radius_km"])
+		if weather_tool == RIVER_TOOL:
+			ring_km = 20.0
+		elif weather_tool in [SHAPE_TOOL, REVEAL_TOOL]:
+			# One district (and for the brush its ring): about a district and a half across.
+			var cells: int = maxi(1, int(state.get("cell_count", 655362)))
+			var r_km: float = state.get("params", {}).get("radius_km", 6371.0)
+			ring_km = sqrt(4.0 * PI / float(cells)) * r_km * (1.6 if weather_tool == SHAPE_TOOL else 0.6)
+		else:
+			ring_km = float(SimCore.society_rules()["tools"][weather_tool]["radius_km"])
 	if ring_km <= 0.0 or not state.get("has_planet", false):
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		rain_hover = Vector3.ZERO
@@ -1336,6 +1423,20 @@ func _handle_key(key: InputEventKey) -> void:
 			KEY_W:
 				set_tool(RIVER_TOOL if weather_tool != RIVER_TOOL else -1)
 				return
+			KEY_E:
+				set_tool(SHAPE_TOOL if weather_tool != SHAPE_TOOL else -1)
+				return
+			KEY_T:
+				set_tool(REVEAL_TOOL if weather_tool != REVEAL_TOOL else -1)
+				return
+			KEY_X:
+				if weather_tool == SHAPE_TOOL:
+					set_shape(not shape_raise, shape_step)
+				return
+			KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
+				if weather_tool == SHAPE_TOOL:
+					shape_step_by(-1 if key.keycode == KEY_BRACKETLEFT else 1)
+				return
 			KEY_L:
 				toggle_chronicles()
 				return
@@ -1358,7 +1459,7 @@ func _handle_key(key: InputEventKey) -> void:
 			KEY_EQUAL, KEY_KP_ADD, KEY_PERIOD:
 				set_speed(mini(state.get("speed_index", 1) + 1, max_speed_index()))
 				return
-			KEY_M, KEY_T, KEY_D, KEY_V, KEY_O, KEY_BRACKETLEFT, KEY_BRACKETRIGHT, KEY_TAB:
+			KEY_M, KEY_D, KEY_V, KEY_O, KEY_TAB:
 				return
 	match key.keycode:
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:

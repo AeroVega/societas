@@ -91,6 +91,11 @@ void river_stories(Ctx &x);
 void yearly_stories(Ctx &x);
 void weather_story(Ctx &x, const WeatherEvent &e, const RecordEntry &act);
 void flood_story(Ctx &x, const Problem &p);
+// Sprint 10 (land_tools.cpp): once a year, a route through or a village on
+// reshaped ground, and the first use of salt laid bare, told and traced back.
+void yearly_land(Ctx &x);
+// Trouble where a stroke turned a river's water away (or toward), traced back to it.
+void trace_land(Ctx &x, Problem &p);
 // After a group is founded where best_land chose: if a story changed the choice, say so.
 void story_turned(Ctx &x, const Group &g);
 

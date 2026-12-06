@@ -123,7 +123,9 @@ func setup(main_node: Node) -> void:
 	_rivers = MeshInstance3D.new()
 	_rivers.name = "Rivers"
 	var rmat := StandardMaterial3D.new()
-	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	# Sprint 10: drawn in their own colour (the ribbons carry no normals, so
+	# lit they read black); water in the valleys is part of reading the land.
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rmat.vertex_color_use_as_albedo = true
 	rmat.vertex_color_is_srgb = true
 	rmat.roughness = 0.14
@@ -234,6 +236,13 @@ func clear() -> void:
 	_war_key = ""
 	if _war_lines:
 		_war_lines.mesh = null
+	if _land_lines:
+		_land_lines.mesh = null
+	_land_key = ""
+	for d in _deposit_badges:
+		(d["badge"] as Node).queue_free()
+	_deposit_badges.clear()
+	_deposit_key = ""
 	_settle_groups = []
 	_mark_list = []
 	_site_list = []
@@ -259,6 +268,21 @@ func sync(state: Dictionary) -> void:
 		return
 	visible = true
 	_overlay.visible = true
+	# Sprint 10: reshaped ground moves what stands on it; place it all again.
+	var land_serial: int = int(state.get("society", {}).get("land_serial", 0))
+	if land_serial != _land_serial_seen:
+		_land_serial_seen = land_serial
+		_settle_key = ""
+		_river_geometry_key = ""
+		_territory_key = ""
+		_route_key = ""
+		_sites_key = ""
+		_marks_key = ""
+		_names_key = ""
+		_preview_key = ""
+		_land_key = ""
+		_drift_key = ""
+		_war_key = ""
 	_sync_settlements(state)
 	_sync_rivers()
 	_sync_peoples(state)
@@ -270,6 +294,7 @@ func sync(state: Dictionary) -> void:
 	_sync_old_sites(state)
 	_sync_voices(state)
 	_sync_river_preview(state)
+	_sync_land_tools(state)
 
 
 func _process(_delta: float) -> void:
@@ -282,6 +307,7 @@ func _process(_delta: float) -> void:
 	_breathe_war()
 	_place_labels()
 	_sync_river_preview(main.state)  # follows the armed tool, snapshot or not (cached by its key)
+	_sync_land_tools(main.state)
 
 
 # --- Settlements ----------------------------------------------------------------------
@@ -1478,8 +1504,8 @@ func _place_labels() -> void:
 		b.position = brect.position
 		b.size = bs
 		taken.append(brect)
-	# Wars and peoples drifting apart, by their places.
-	for d in _war_badges + _drift:
+	# Wars, peoples drifting apart and salt laid bare, by their places.
+	for d in _war_badges + _drift + _deposit_badges:
 		var db: Control = d["badge"]
 		var dp := _screen_point(cam, d["anchor"])
 		if dp.x < -1e8:
@@ -1695,7 +1721,7 @@ func hover_info(screen: Vector2) -> Dictionary:
 		var b: Control = pin["button"]
 		if b.visible and Rect2(b.position, b.size).has_point(screen):
 			return {"icon": pin["icon"], "colour": pin["colour"], "title": pin["title"], "lines": [pin["text"], "Click: the record"]}
-	for d in _war_badges + _drift:
+	for d in _war_badges + _drift + _deposit_badges:
 		var db: Control = d["badge"]
 		if db.visible and Rect2(db.position, db.size).grow(4.0).has_point(screen):
 			return d["info"]
@@ -1751,6 +1777,10 @@ func hover_info(screen: Vector2) -> Dictionary:
 			if p.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, p).distance_to(screen) < 7.0:
 				return _route_info(r.get("contact", {}), names)
 			prev = p
+	# Ground the player reshaped (sprint 10).
+	var land_tip := land_info(main.pick(screen))
+	if not land_tip.is_empty():
+		return land_tip
 	# Inside a ring of trouble.
 	var at: Vector3 = main.pick(screen)
 	if at != Vector3.ZERO:
@@ -1997,3 +2027,169 @@ func _breathe_war() -> void:
 		return
 	var k := 1.0 if UiMotion.reduced() else 0.85 + 0.15 * sin(Time.get_ticks_msec() / 1000.0 * TAU * 0.6)
 	_war_mat.set_shader_parameter("opacity_scale", k)
+
+
+# --- Sprint 10: the land's two tools ---------------------------------------------------------
+
+var _land_lines: MeshInstance3D
+var _land_key := ""
+var _land_serial_seen := -1
+var _deposit_badges: Array = []   # [{badge: Control, anchor: Vector3, info: Dictionary}]
+var _deposit_key := ""
+const RAISED := Color(0.98, 0.80, 0.46)
+const LOWERED := Color(0.58, 0.82, 1.0)
+const SALT := Color(0.96, 0.97, 1.0)
+
+
+# Ground the player reshaped keeps a thin outline in the land's own colours
+# (warm where raised, cool where cut), so the change can be pointed at; the
+# relief and the contour lines show what changed. While the brush is armed,
+# the districts it would move are outlined brighter (the centre most); while
+# the salt tool is armed, the district under the pointer, green where salt
+# lies and red where it doesn't. Salt laid bare: a white crystal mark.
+func _sync_land_tools(state: Dictionary) -> void:
+	if _land_lines == null:
+		_land_lines = _line_instance("LandTools")
+	var so: Dictionary = state.get("society", {})
+	var changed: Array = so.get("land_changed", [])
+	var close: bool = main.region_view.active
+	var sp: Dictionary = state.get("shape_preview", {})
+	var vp: Dictionary = state.get("reveal_preview", {})
+	var shape_on: bool = main.weather_tool == main.SHAPE_TOOL and sp.get("armed", false) and main.rain_hover != Vector3.ZERO
+	var reveal_on: bool = main.weather_tool == main.REVEAL_TOOL and vp.get("armed", false) and main.rain_hover != Vector3.ZERO
+	var key := "%d|%s|%.3f|%d" % [int(so.get("land_serial", 0)), str(close), _exaggeration(), changed.size()]
+	if shape_on:
+		key += "|s%s%s%s" % [str(sp.get("direction", Vector3.ZERO)), str(sp.get("valid", false)), str(sp.get("raise", true))]
+	if reveal_on:
+		key += "|r%s%s" % [str(vp.get("direction", Vector3.ZERO)), str(vp.get("valid", false))]
+	_sync_deposits(so, close)
+	if key == _land_key:
+		return
+	_land_key = key
+	var known: Array = _known()
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var lift := 60.0 * _exaggeration() / (_planet_km() * 1000.0)
+	var outline := func(corners: PackedVector3Array, col: Color, width_km: float) -> void:
+		if corners.size() < 3:
+			return
+		var ring := PackedVector3Array()
+		for k in corners.size() + 1:
+			ring.append(corners[k % corners.size()])
+		# Each edge split in four, so the line follows the land's detail.
+		var fine := PackedVector3Array()
+		for k in ring.size() - 1:
+			for t in 4:
+				fine.append(ring[k].lerp(ring[k + 1], t / 4.0).normalized())
+		fine.append(ring[-1])
+		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], fine, _exaggeration(), close)
+		for i in placed.size():
+			placed[i] = placed[i] + placed[i].normalized() * lift
+		_ribbon(placed, width_km, col, verts, cols, false)
+	for c in changed:
+		var up: bool = float(c["delta_m"]) > 0.0
+		var col := Color(RAISED if up else LOWERED, 0.55)
+		outline.call(c["corners"], col, 0.7 if close else 1.6)
+	if shape_on:
+		var corners: Array = sp.get("corners", [])
+		var col: Color = (RAISED if sp.get("raise", true) else LOWERED) if sp.get("valid", false) else HUNGER_MARK
+		for i in corners.size():
+			outline.call(corners[i], Color(col, 1.0 if i == 0 else 0.7), (1.6 if i == 0 else 0.9) * (1.0 if close else 2.0))
+	if reveal_on and vp.has("corners"):
+		var col := Color(0.55, 1.0, 0.62) if vp.get("valid", false) else (UiTheme.MUTED if vp.get("already", false) else HUNGER_MARK)
+		outline.call(vp["corners"], Color(col, 0.95), 1.4 if close else 2.6)
+	if verts.is_empty():
+		_land_lines.mesh = null
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_land_lines.mesh = mesh
+
+
+func _sync_deposits(so: Dictionary, close: bool) -> void:
+	var deposits: Array = so.get("deposits", [])
+	var key := "%s|%d|" % [str(close), int(so.get("land_serial", 0))]
+	for d in deposits:
+		key += "%d:%d|" % [int(d["id"]), int(d["use_record"])]
+	if key == _deposit_key:
+		return
+	_deposit_key = key
+	for d in _deposit_badges:
+		(d["badge"] as Node).queue_free()
+	_deposit_badges.clear()
+	var emerged: float = main.state.get("species", {}).get("emerged_years", 0.0)
+	var known: Array = _known()
+	for d in deposits:
+		var panel := PanelContainer.new()
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.06, 0.06, 0.08, 0.8)
+		style.border_color = Color(SALT, 0.85)
+		style.set_border_width_all(1)
+		style.set_corner_radius_all(12)
+		style.set_content_margin_all(3)
+		panel.add_theme_stylebox_override("panel", style)
+		panel.add_child(UiIcons.view("salt", 18, SALT))
+		_overlay.add_child(panel)
+		var lines: Array = ["Laid bare in year %d" % (int(floor(float(d["years"]) - emerged)) + 1),
+			"A closed hollow %d m deep: %d mm of rain a year, %d mm could evaporate" % [int(round(float(d["hollow_m"]))),
+				int(round(float(d["rain_mm"]))), int(round(float(d["pet_mm"])))]]
+		if int(d["use_record"]) >= 0:
+			lines.append("A village beside it uses it (the record, Y, tells when)")
+		else:
+			lines.append("No village beside it uses it yet (checked every year)")
+		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([d["direction"]]), _exaggeration(), close)
+		_deposit_badges.append({"badge": panel, "anchor": placed[0] if placed.size() > 0 else (d["direction"] as Vector3),
+			"info": {"icon": "salt", "colour": SALT, "title": "Salt laid bare", "lines": lines}})
+
+
+# What the pointer says over ground the player reshaped: how much, when,
+# what it changed, and what came of it (or that nothing has yet).
+func land_info(at: Vector3) -> Dictionary:
+	if at == Vector3.ZERO:
+		return {}
+	var so: Dictionary = main.state.get("society", {})
+	var changed: Array = so.get("land_changed", [])
+	if changed.is_empty():
+		return {}
+	var cell: int = main.sim.cell_at(at)
+	var here: Dictionary = {}
+	for c in changed:
+		if int(c["cell"]) == cell:
+			here = c
+	if here.is_empty():
+		return {}
+	var emerged: float = main.state.get("species", {}).get("emerged_years", 0.0)
+	var delta: float = float(here["delta_m"])
+	var lines: Array = ["%s by %d m: now %d m above the sea" % ["Raised" if delta > 0.0 else "Cut down", int(round(absf(delta))),
+		int(round(float(here["elevation_m"])))]]
+	var route := false
+	var settled := false
+	var first := -1.0
+	var days_before := -1.0
+	var days_after := -1.0
+	var dir: Vector3 = here["direction"]
+	for e in so.get("land_edits", []):
+		if (e["direction"] as Vector3).angle_to(dir) * _planet_km() > 60.0:
+			continue
+		if first < 0.0:
+			first = float(e["years"])
+			days_before = float(e["days_before"])
+		days_after = float(e["days_after"])
+		route = route or int(e["route_record"]) >= 0
+		settled = settled or int(e["settle_record"]) >= 0
+	if first >= 0.0:
+		lines[0] += " (from year %d)" % (int(floor(first - emerged)) + 1)
+	if days_before >= 0.0 and absf(days_after - days_before) >= 0.05:
+		lines.append("Crossing its centre: %.1f days, was %.1f" % [days_after, days_before])
+	if route:
+		lines.append("A route between peoples now runs through it (the record, Y)")
+	if settled:
+		lines.append("A village was founded on it (the record, Y)")
+	if not route and not settled:
+		lines.append("No route or new village has used it yet (checked every year)")
+	return {"icon": "sculpt", "colour": RAISED if delta > 0.0 else LOWERED, "title": "Ground you reshaped", "lines": lines}

@@ -9,6 +9,7 @@
 #include "societas/climate/weather.h"
 #include "societas/hydrology/drainage.h"
 #include "societas/sim/eon.h"
+#include "societas/sim/land_tools.h"
 #include "societas/sim/people.h"
 #include "societas/sim/chronicles.h"
 #include "societas/sim/myths.h"
@@ -164,9 +165,12 @@ enum class RecordKind : int32_t {
     Myth = 13,     // a story a people tells
     River = 14,    // a river moved (an intervention)
     // Sprint 9.
-    War = 15       // a war begins, goes on, ends
+    War = 15,      // a war begins, goes on, ends
+    // Sprint 10.
+    Ground = 16,   // the player raised or lowered the ground (an intervention)
+    Deposit = 17   // salt laid bare, and its first use
 };
-constexpr int32_t kLastRecordKind = 15;
+constexpr int32_t kLastRecordKind = 17;
 
 // One entry of the record: what happened, where, when and why, what it did
 // to the people, and what it leads to, with the people before and after.
@@ -241,7 +245,7 @@ public:
     void build(std::shared_ptr<const HexGrid> grid, const std::vector<float> &elevation, double ocean_level_m,
                double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
                const std::vector<uint16_t> &normal_rain, const Vec3 &home,
-               const std::vector<Diversion> &diversions = {});
+               const std::vector<Diversion> &diversions = {}, const std::vector<int32_t> &salt_cells = {});
     bool ready() const { return grid_ != nullptr; }
     const HexGrid &grid() const { return *grid_; }
     const Drainage &drainage() const { return drainage_; }
@@ -295,6 +299,7 @@ private:
     uint64_t seed_ = 0;
     Vec3 home_{0.0, 0.0, 1.0};
     std::vector<float> temp_, rain_;
+    std::vector<int32_t> salt_cells_;  // sprint 10: salt laid bare (sorted)
     Drainage drainage_;
     std::vector<LandYield> land_;
     std::vector<uint8_t> land_done_;
@@ -361,6 +366,11 @@ struct Society {
     int32_t next_voice = 0;
     std::vector<RiverMove> river_moves;
     int32_t next_river_move = 0;
+    // Sprint 10: the ground the player reshaped, and salt laid bare.
+    std::vector<LandEdit> land_edits;
+    int32_t next_land_edit = 0;
+    std::vector<Deposit> deposits;
+    int32_t next_deposit = 0;
 
     double population() const;
     const People *people_of(int32_t id) const;

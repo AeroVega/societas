@@ -31,6 +31,7 @@ varying vec4 v_air;        // ash, haze, steam, current heat
 varying vec3 v_biome;
 varying vec3 v_life;       // life arrival, potential cover, wet ground
 varying vec4 v_society;    // soil water, fields, crop, flood
+varying float v_herds;     // sprint 10: herding camps (texture G)
 varying vec2 v_culture;    // pop density (0..1), frontier/war flag intensity
 varying vec3 sphere_dir;
 
@@ -62,6 +63,7 @@ void vertex() {
 	v_selected = id == selected_cell ? 1.0 : 0.0;
 	v_life = fetch_f(id);
 	v_society = society_on > 0.0 ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0);
+	v_herds = society_on > 0.0 ? fetch_herds(id) : 0.0;
 	if (culture_tex_on > 0.0) {
 		vec4 h = fetch_h(id);
 		float flags = round(h.a * 255.0);
@@ -95,8 +97,8 @@ void fragment() {
 
 	if (overlay == 0) {
 		PlanetSurface surf = evaluate_true_colour_surface(
-			up, macro_nw, view_ws, land, v_elev, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, 1400.0
+			up, macro_nw, view_ws, land, v_elev, v_elev, v_annual_t, v_rain, ice,
+			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 1400.0
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;

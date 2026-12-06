@@ -194,6 +194,11 @@ public:
     ToolPreview preview_weather(WeatherTool tool, const Vec3 &where);
     // What moving the river nearest `where` through it would do (sprint 7).
     RiverPlan plan_river(const Vec3 &where);
+    // Sprint 10: what a stroke of the land brush, or laying bare salt, would do here.
+    ShapePlan plan_shape(const Vec3 &where, bool raise, double step_m);
+    RevealPlan plan_reveal(const Vec3 &where);
+    // Changes whenever the player reshapes the ground (the view rebuilds its close-up terrain).
+    int32_t land_serial() const { return society_.next_land_edit; }
     // The climate's normals kept at the commit, one per display cell (half floats).
     const std::vector<uint16_t> &normal_temperature() const { return normal_temp_; }
     const std::vector<uint16_t> &normal_rain() const { return normal_rain_; }
@@ -233,7 +238,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 10;  // 10: sprint 9 (routes' traffic; peoples apart by lost contact; war)
+    static constexpr uint32_t kSaveVersion = 11;  // 11: sprint 10 (the ground reshaped; salt laid bare)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -263,6 +268,8 @@ private:
     void name_species(const std::string &name);
     void cast_weather(WeatherTool tool, const Vec3 &where);
     void move_river(const Vec3 &where);
+    void shape_land(const Vec3 &where, bool raise, double step_m);
+    void reveal_salt(const Vec3 &where);
     void rename_people(int32_t people, const std::string &name);
     void update_society();
     void build_society_world();

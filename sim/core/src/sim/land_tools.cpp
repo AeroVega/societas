@@ -1,0 +1,522 @@
+// Sprint 10's powers over the land: see sim/land_tools.h.
+#include "societas/sim/land_tools.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+
+#include "societas/sim/society.h"
+#include "societas/util/half.h"
+#include "society_internal.h"
+
+namespace societas {
+
+using namespace detail;
+
+void LandEdit::save(ByteWriter &w) const {
+    w.put(id);
+    w.put(years);
+    w.put(record);
+    w.put(center);
+    w.put(static_cast<uint8_t>(raise ? 1 : 0));
+    w.put(step_m);
+    w.put(cost);
+    put_ids(w, cells);
+    w.put_array(delta_m);
+    w.put(days_before);
+    w.put(days_after);
+    w.put(route_record);
+    w.put(settle_record);
+    w.put(static_cast<uint8_t>(route_before ? 1 : 0));
+    put_ids(w, water_lost);
+    put_ids(w, water_gained);
+}
+
+bool LandEdit::load(ByteReader &r, int n_cells) {
+    if (!r.get(id) || !get_finite(r, years) || !r.get(record) || !r.get(center) || !get_bool(r, raise) ||
+        !get_finite(r, step_m) || !get_finite(r, cost) || !get_ids(r, cells) || !r.get_array(delta_m, 64) ||
+        !get_finite(r, days_before) || !get_finite(r, days_after) || !r.get(route_record) || !r.get(settle_record) || !get_bool(r, route_before) ||
+        !get_ids(r, water_lost) || !get_ids(r, water_gained))
+        return false;
+    for (const auto *v : {&water_lost, &water_gained})
+        for (const int32_t c : *v)
+            if (c < 0 || c >= n_cells) return false;
+    if (cells.size() != delta_m.size() || cells.size() > 64) return false;
+    for (size_t i = 0; i < cells.size(); ++i)
+        if (cells[i] < 0 || cells[i] >= n_cells || !std::isfinite(delta_m[i]) ||
+            std::fabs(delta_m[i]) > ground::kMaxStepM + 1.0)
+            return false;
+    return center >= 0 && center < n_cells && cost >= 0.0;
+}
+
+void Deposit::save(ByteWriter &w) const {
+    w.put(id);
+    w.put(cell);
+    w.put(years);
+    w.put(record);
+    w.put(hollow_m);
+    w.put(rain_mm);
+    w.put(pet_mm);
+    w.put(use_record);
+}
+
+bool Deposit::load(ByteReader &r, int n_cells) {
+    if (!r.get(id) || !r.get(cell) || !get_finite(r, years) || !r.get(record) || !get_finite(r, hollow_m) ||
+        !get_finite(r, rain_mm) || !get_finite(r, pet_mm) || !r.get(use_record))
+        return false;
+    return cell >= 0 && cell < n_cells;
+}
+
+std::vector<std::pair<int32_t, double>> land_changes(const Society &s) {
+    std::map<int32_t, double> sum;
+    for (const LandEdit &e : s.land_edits)
+        for (size_t i = 0; i < e.cells.size(); ++i) sum[e.cells[i]] += e.delta_m[i];
+    std::vector<std::pair<int32_t, double>> out;
+    for (const auto &[c, d] : sum)
+        if (std::fabs(d) > 1e-3) out.emplace_back(c, d);
+    return out;
+}
+
+std::vector<int32_t> revealed_cells(const Society &s) {
+    std::vector<int32_t> out;
+    for (const Deposit &d : s.deposits) out.push_back(d.cell);
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+namespace {
+
+double change_of(const std::vector<std::pair<int32_t, double>> &changes, int32_t c) {
+    const auto it = std::lower_bound(changes.begin(), changes.end(), std::make_pair(c, -1e300));
+    return it != changes.end() && it->first == c ? it->second : 0.0;
+}
+
+std::string metres(double m) { return thousands(std::round(m)) + " m"; }
+
+std::string days_words(double d) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.1f", std::max(0.0, d));
+    std::string t = buf;
+    if (t.size() > 2 && t.compare(t.size() - 2, 2, ".0") == 0) t.resize(t.size() - 2);
+    return t + (t == "1" ? " day" : " days");
+}
+
+// How slow a district would be to cross with its own height and its
+// neighbours' changed by `delta` (the travel rule of sprint 7, worked on a copy).
+double crossing_days(SocietyWorld &world, int c, const std::vector<int32_t> &cells, const std::vector<float> &after_m) {
+    const HexGrid &g = world.grid();
+    const double sea = world.sea();
+    auto height = [&](int k) {
+        for (size_t i = 0; i < cells.size(); ++i)
+            if (cells[i] == k) return static_cast<double>(after_m[i]) + sea;
+        return static_cast<double>(world.elevation()[k]);
+    };
+    TravelCost t = world.travel_parts(c);
+    const double h_c = height(c);
+    if (h_c <= sea) return std::max(0.5, t.total());
+    double rough = 0.0;
+    for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
+        const int k = g.neighbor(e);
+        const double hk = height(k);
+        if (hk > sea) rough = std::max(rough, std::fabs(hk - h_c));
+    }
+    t.height = std::min(6.0, std::max(0.0, h_c - sea - 600.0) / 800.0 + std::max(0.0, rough - 300.0) / 600.0);
+    return std::max(0.5, t.total());
+}
+
+}  // namespace
+
+ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, bool raise, double step_m) {
+    ShapePlan p;
+    p.raise = raise;
+    p.step_m = std::clamp(std::isfinite(step_m) ? step_m : ground::kDefaultStepM, ground::kMinStepM, ground::kMaxStepM);
+    if (!world.ready()) {
+        p.reason = "The world is not ready.";
+        return p;
+    }
+    const HexGrid &g = world.grid();
+    const Drainage &d = world.drainage();
+    const double sea = world.sea();
+    const int c0 = g.cell_at(normalize(where));
+    p.center = c0;
+    if (!d.land[c0]) {
+        p.reason = "Point at land: the sea floor stays as it is.";
+        return p;
+    }
+    if (world.distance_km(world.home(), g.center(c0)) > s.known_km) {
+        p.reason = "Beyond the land the people know: shape the ground where they live or travel.";
+        return p;
+    }
+    if (s.land_edits.size() >= ground::kMaxEdits) {
+        p.reason = "The land has been reshaped as often as it can be.";
+        return p;
+    }
+    const auto changes = land_changes(s);
+    const double sign = raise ? 1.0 : -1.0;
+    std::vector<int32_t> cells{c0};
+    for (int e = g.neighbor_begin(c0); e < g.neighbor_end(c0); ++e) cells.push_back(g.neighbor(e));
+    const double r2 = world.radius_km() * world.radius_km();
+    int used = static_cast<int>(changes.size());
+    int added = 0;
+    double centre_after = 0.0;
+    for (size_t i = 0; i < cells.size(); ++i) {
+        const int c = cells[i];
+        if (!d.land[c]) continue;  // the sea stays
+        const double share = i == 0 ? 1.0 : ground::kRingShare;
+        const double now_m = world.elevation()[c] - sea;
+        const double was = change_of(changes, c);
+        const double part1_m = now_m - was;
+        double want = sign * p.step_m * share;
+        // Bounds: Part 1's height +- kMaxChangeM; land stays above the shore.
+        double lo = std::max(part1_m - ground::kMaxChangeM, ground::kShoreM);
+        double hi = part1_m + ground::kMaxChangeM;
+        lo = std::min(lo, now_m);  // never forced past where it stands
+        hi = std::max(hi, now_m);
+        double target = std::clamp(now_m + want, lo, hi);
+        if (std::fabs(target - (now_m + want)) > 1e-6) p.limited = true;
+        if (i == 0) {
+            centre_after = target;
+        } else if (raise) {
+            // The ring rises toward the centre's new top, never past it (a mound, not a wall around a pit).
+            if (now_m >= centre_after) continue;
+            target = std::min(target, centre_after);
+        } else {
+            // And sinks toward the cut's floor, never below it: a notch cuts the ridge, not the plain at its foot.
+            if (now_m <= centre_after) continue;
+            target = std::max(target, centre_after);
+        }
+        const double delta = target - now_m;
+        if (std::fabs(delta) < 0.5) {
+            if (i == 0) break;  // the centre can't move: nothing to do here
+            continue;
+        }
+        const bool fresh = std::fabs(was) < 1e-3 && std::fabs(was + delta) > 1e-3;
+        const bool freed = std::fabs(was) >= 1e-3 && std::fabs(was + delta) <= 1e-3;
+        added += fresh ? 1 : (freed ? -1 : 0);
+        p.cells.push_back(c);
+        p.before_m.push_back(static_cast<float>(now_m));
+        p.after_m.push_back(static_cast<float>(target));
+        p.moved_km2m += g.area(c) * r2 * std::fabs(delta);
+    }
+    p.cells_used = used;
+    p.cells_after = used + added;
+    if (p.cells.empty() || p.cells.front() != c0) {
+        p.reason = raise ? "This ground is already as high as it can be raised: " + metres(ground::kMaxChangeM) +
+                               " above the land as it was."
+                         : "This ground can't go lower: at most " + metres(ground::kMaxChangeM) +
+                               " below the land as it was, and never into the sea.";
+        p.cells.clear();
+        return p;
+    }
+    if (p.cells_after > ground::kMaxCells) {
+        p.reason = "You have reshaped " + thousands(used) + " districts: the land takes at most " +
+                   thousands(ground::kMaxCells) + " changed in all.";
+        p.cells.clear();
+        return p;
+    }
+    p.cost = p.moved_km2m / ground::kKm2MPerMana;
+    p.affordable = s.mana >= p.cost - 1e-9;
+    p.days_before = world.travel(c0);
+    p.days_after = crossing_days(world, c0, p.cells, p.after_m);
+    p.river = d.river(c0);
+    const double centre_change = p.after_m.front() - p.before_m.front();
+    std::string sum = std::string(raise ? "Raise " : "Lower ") + world.place_of(c0) + " by " + metres(std::fabs(centre_change)) +
+                      " (from " + metres(p.before_m.front()) + " to " + metres(p.after_m.front()) + "), the ground around it by up to " +
+                      metres(p.step_m * ground::kRingShare) + ".";
+    if (std::fabs(p.days_after - p.days_before) >= 0.05)
+        sum += " Crossing it: " + days_words(p.days_before) + " → " + days_words(p.days_after) + ".";
+    if (p.river) sum += " A river runs here: its water will find the lowest way again.";
+    p.summary = sum;
+    p.valid = true;
+    return p;
+}
+
+bool shape_land(Society &s, SocietyWorld &world, const Species &species, const ShapePlan &plan,
+                std::vector<float> &elevation, std::vector<uint16_t> &normal_temp, double now) {
+    if (!plan.valid || s.mana < plan.cost - 1e-9 || plan.cells.empty()) return false;
+    s.mana = std::max(0.0, s.mana - plan.cost);
+    const double sea = world.sea();
+    LandEdit ed;
+    ed.id = s.next_land_edit++;
+    ed.years = now;
+    ed.center = plan.center;
+    ed.raise = plan.raise;
+    ed.step_m = plan.step_m;
+    ed.cost = plan.cost;
+    ed.days_before = plan.days_before;
+    ed.days_after = plan.days_after;
+    // A route already over this ground isn't news when it goes on using it.
+    for (const Contact &k : s.contacts)
+        for (const int32_t c : k.path)
+            if (k.current && std::find(plan.cells.begin(), plan.cells.end(), c) != plan.cells.end()) ed.route_before = true;
+    for (size_t i = 0; i < plan.cells.size(); ++i) {
+        const int c = plan.cells[i];
+        const double delta = plan.after_m[i] - plan.before_m[i];
+        elevation[c] = static_cast<float>(plan.after_m[i] + sea);
+        if (c < static_cast<int>(normal_temp.size()))
+            normal_temp[c] = float_to_half(static_cast<float>(half_to_float(normal_temp[c]) - ground::kLapseCPerM * delta));
+        ed.cells.push_back(c);
+        ed.delta_m.push_back(static_cast<float>(delta));
+    }
+    const double centre = plan.after_m.front() - plan.before_m.front();
+    RecordEntry e;
+    e.years = now;
+    e.kind = RecordKind::Ground;
+    const std::string place = world.place_of(plan.center);
+    e.title = std::string(plan.raise ? "Ground raised at " : "Ground cut at ") + place;
+    e.text = "You " + std::string(plan.raise ? "raised" : "lowered") + " " + place + " by " + metres(std::fabs(centre)) +
+             " and the ground around it by up to " + metres(plan.step_m * ground::kRingShare) + " (" +
+             thousands(std::round(plan.cost * 10.0) / 10.0) + " mana).";
+    e.cause = "Your choice.";
+    e.effect = plan.summary;
+    e.next = "Whether anyone uses it is theirs to decide: a route through it, or a village on it, will be told here.";
+    e.has_place = true;
+    e.place = world.grid().center(plan.center);
+    ed.record = s.add(e).id;
+    s.land_edits.push_back(ed);
+    (void)species;
+    return true;
+}
+
+RevealPlan plan_reveal(const Society &s, SocietyWorld &world, const Vec3 &where) {
+    RevealPlan p;
+    p.affordable = s.mana >= p.cost;
+    if (!world.ready()) {
+        p.reason = "The world is not ready.";
+        return p;
+    }
+    const HexGrid &g = world.grid();
+    const Drainage &d = world.drainage();
+    const int c = g.cell_at(normalize(where));
+    p.cell = c;
+    for (const Group &gr : s.groups) {
+        const double km = world.distance_km(gr.cell, c);
+        if (p.nearest_km < 0.0 || km < p.nearest_km) p.nearest_km = km;
+    }
+    if (!d.land[c]) {
+        p.reason = "The sea: salt is boiled from it on any coast already.";
+        return p;
+    }
+    p.hollow_m = d.filled_m[c] - world.elevation()[c];
+    p.rain_mm = d.rain_mm[c];
+    p.pet_mm = d.pet_mm[c];
+    for (const Deposit &dep : s.deposits)
+        if (dep.cell == c) {
+            p.already = true;
+            p.reason = "Already laid bare.";
+            return p;
+        }
+    const LandYield &y = world.land(c);
+    if (y.salt) {
+        p.already = true;
+        p.reason = d.lake[c] ? "A salt lake: its shore already gives salt."
+                   : y.coast ? "A coast: salt is boiled from the sea here already."
+                             : "Salt is already at hand here, on a salt lake's shore.";
+        return p;
+    }
+    if (d.lake[c]) {
+        p.reason = "A lake that keeps its water fresh: no salt gathers under it.";
+        return p;
+    }
+    // Ground the player reshaped (or beside it) shows nothing of what Part 1 laid down.
+    for (const auto &[cell, delta] : land_changes(s)) {
+        (void)delta;
+        if (cell == c) {
+            p.reason = "You reshaped this ground: what the planet laid down here is no longer plain to see.";
+            return p;
+        }
+        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e)
+            if (g.neighbor(e) == cell) {
+                p.reason = "You reshaped the ground beside it: what the planet laid down here is no longer plain to see.";
+                return p;
+            }
+    }
+    const std::string climate = thousands(std::round(p.rain_mm)) + " mm of rain a year, and the air could take back " +
+                                thousands(std::round(p.pet_mm)) + " mm";
+    if (p.hollow_m < ground::kHollowM) {
+        p.reason = "Water drains away from here toward the sea: no closed hollow holds it, so no salt is left behind (" +
+                   climate + ").";
+        return p;
+    }
+    if (p.rain_mm >= ground::kDryMm || p.rain_mm >= p.pet_mm) {
+        p.reason = "A hollow " + metres(p.hollow_m) + " deep, but the land is too wet: " + climate +
+                   ", so rain washes salts away rather than leaving them.";
+        return p;
+    }
+    p.reason = "A closed hollow " + metres(p.hollow_m) + " below its rim in dry country (" + climate +
+               "): water that reaches it leaves only into the air, and leaves its salt behind.";
+    p.summary = "Salt lies in " + world.place_of(c) + ". " + p.reason +
+                (p.nearest_km >= 0.0 ? " The nearest village is " + thousands(std::round(p.nearest_km / 10.0) * 10.0) + " km away."
+                                     : std::string());
+    p.valid = true;
+    return p;
+}
+
+bool reveal_salt(Society &s, SocietyWorld &world, const Species &species, const RevealPlan &plan, double now) {
+    if (!plan.valid || s.mana < plan.cost) return false;
+    s.mana -= plan.cost;
+    Deposit dep;
+    dep.id = s.next_deposit++;
+    dep.cell = plan.cell;
+    dep.years = now;
+    dep.hollow_m = plan.hollow_m;
+    dep.rain_mm = plan.rain_mm;
+    dep.pet_mm = plan.pet_mm;
+    RecordEntry e;
+    e.years = now;
+    e.kind = RecordKind::Deposit;
+    const std::string place = world.place_of(plan.cell);
+    e.title = "Salt laid bare in " + place;
+    e.text = "You laid bare the salt of " + place + " (" + thousands(plan.cost) + " mana).";
+    e.cause = plan.reason;
+    e.effect = plan.nearest_km >= 0.0
+                   ? "The nearest village is " + thousands(std::round(plan.nearest_km / 10.0) * 10.0) + " km away."
+                   : std::string("No one lives near.");
+    e.next = "Villages that live by it may cure their stores with it, and trade may carry it; if anyone does, it will be told here.";
+    e.has_place = true;
+    e.place = world.grid().center(plan.cell);
+    dep.record = s.add(e).id;
+    s.deposits.push_back(dep);
+    (void)species;
+    return true;
+}
+
+void land_shaped(Society &s, SocietyWorld &world, const Species &species, double now, const std::vector<float> *flow_before) {
+    if (flow_before && !s.land_edits.empty() && s.land_edits.back().years == now) {
+        LandEdit &ed = s.land_edits.back();
+        const Drainage &d = world.drainage();
+        const size_t n = std::min(flow_before->size(), d.flow_km3.size());
+        for (size_t c = 0; c < n; ++c) {
+            const double was = (*flow_before)[c], is = d.flow_km3[c];
+            if (std::max(was, is) < drainage::kRiverKm3) continue;
+            if (std::fabs(is - was) < std::max(0.25 * was, 1.0)) continue;
+            if (ed.water_lost.size() + ed.water_gained.size() >= 400) break;
+            (is < was ? ed.water_lost : ed.water_gained).push_back(static_cast<int32_t>(c));
+        }
+    }
+    Ctx x{s, world, const_cast<Species &>(species), {}, now};
+    refresh_outlooks(x);
+}
+
+namespace detail {
+
+void trace_land(Ctx &x, Problem &p) {
+    const Society &s = x.s;
+    for (const int32_t id : p.groups) {
+        const Group *g = s.group(id);
+        if (!g) continue;
+        for (const LandEdit &ed : s.land_edits) {
+            const double ago = x.now - ed.years;
+            if (ago > ground::kTraceYears || ago < 0.0) continue;
+            const bool lost = std::find(ed.water_lost.begin(), ed.water_lost.end(), g->cell) != ed.water_lost.end();
+            const bool gained = std::find(ed.water_gained.begin(), ed.water_gained.end(), g->cell) != ed.water_gained.end();
+            const std::string when = thousands(std::max(1.0, std::round(ago))) + " years ago";
+            const std::string what = std::string(ed.raise ? "raised" : "cut down") + " at " + x.world.place_of(ed.center);
+            if (lost) {
+                p.cause += " Their river carries less since the ground was " + what + ", " + when + ": its water found another way.";
+                p.cause_record = ed.record;
+                return;
+            }
+            if (gained && p.kind == ProblemKind::Flood) {
+                p.cause += " Their river carries more since the ground was " + what + ", " + when + ": the water turned this way.";
+                p.cause_record = ed.record;
+                return;
+            }
+            if (gained && p.kind == ProblemKind::Drought) {
+                p.cause += " Since the ground was " + what + ", " + when + ", their river gathers water from other land: its dry years follow that land's rain.";
+                p.cause_record = ed.record;
+                return;
+            }
+        }
+    }
+}
+
+// Once a year: what the people made of the changed land, told once each and
+// traced back to the stroke or the reveal. Only what happened is told; the
+// absence of a response is left to the map (nothing there) and the hover.
+void yearly_land(Ctx &x) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    const HexGrid &g = world.grid();
+    if (!s.land_edits.empty()) {
+        for (LandEdit &ed : s.land_edits) {
+            const double ago = x.now - ed.years;
+            if (ago < 0.0 || ago > ground::kTraceYears) continue;
+            auto touches = [&](int32_t c) {
+                return std::find(ed.cells.begin(), ed.cells.end(), c) != ed.cells.end();
+            };
+            if (ed.route_record < 0) {
+                for (const Contact &k : s.contacts) {
+                    if (!k.current || ed.route_before) continue;
+                    if (!std::any_of(k.path.begin(), k.path.end(), touches)) continue;
+                    RecordEntry e;
+                    e.years = x.now;
+                    e.kind = RecordKind::Contact;
+                    e.title = std::string(ed.raise ? "A way over the raised ground" : "A way through the cut");
+                    e.text = sentence(who(x, k.a)) + " and " + who(x, k.b) + " meet along a route that crosses " +
+                             world.place_of(ed.center) + ", the ground you " + (ed.raise ? "raised" : "lowered") + " " +
+                             thousands(std::max(1.0, std::round(ago))) + " years ago.";
+                    e.cause = "Crossing it takes " + days_words(ed.days_after) + " where it took " + days_words(ed.days_before) +
+                              "; the route, " + days_words(k.cost) + " in all, runs through it.";
+                    e.next = "What passes along it (trade, raids or nothing) is theirs to decide.";
+                    e.has_place = true;
+                    e.place = g.center(ed.center);
+                    e.cause_record = ed.record;
+                    e.people = k.a;
+                    ed.route_record = s.add(e).id;
+                    break;
+                }
+            }
+            if (ed.settle_record < 0) {
+                for (const Group &gr : s.groups) {
+                    if (gr.founded_years < ed.years || !touches(gr.cell)) continue;
+                    double delta = 0.0;
+                    for (size_t i = 0; i < ed.cells.size(); ++i)
+                        if (ed.cells[i] == gr.cell) delta = ed.delta_m[i];
+                    RecordEntry e;
+                    e.years = x.now;
+                    e.kind = RecordKind::Settled;
+                    e.title = std::string("A village on the ") + (ed.raise ? "raised ground" : "cut ground") + " at " + gr.place;
+                    e.text = sentence(people_words(gr.population)) + " of " + who(x, gr.people) + " settled " + gr.place + ", " +
+                             (delta >= 0.0 ? metres(delta) + " higher" : metres(-delta) + " lower") + " than the land was.";
+                    e.cause = flood_ground(world, gr.cell) ? "They chose it as the best land within reach; it is still flood ground."
+                                                           : "They chose it as the best land within reach; it is not flood ground.";
+                    e.has_place = true;
+                    e.place = g.center(gr.cell);
+                    e.cause_record = ed.record;
+                    e.people = gr.people;
+                    ed.settle_record = s.add(e).id;
+                    break;
+                }
+            }
+        }
+    }
+    for (Deposit &dep : s.deposits) {
+        if (dep.use_record >= 0) continue;
+        for (const Group &gr : s.groups) {
+            bool near = gr.cell == dep.cell;
+            for (int e = g.neighbor_begin(gr.cell); !near && e < g.neighbor_end(gr.cell); ++e) near = g.neighbor(e) == dep.cell;
+            if (!near) continue;
+            RecordEntry e;
+            e.years = x.now;
+            e.kind = RecordKind::Deposit;
+            e.title = "Salt from " + world.place_of(dep.cell);
+            e.text = sentence(who(x, gr.people)) + " at " + gr.place + " take salt from the hollow you laid bare, " +
+                     thousands(std::max(1.0, std::round(x.now - dep.years))) + " years ago.";
+            e.cause = "They live beside it.";
+            e.effect = "With salt their stores keep longer, and it may go to others by trade.";
+            e.has_place = true;
+            e.place = g.center(dep.cell);
+            e.cause_record = dep.record;
+            e.people = gr.people;
+            dep.use_record = s.add(e).id;
+            break;
+        }
+    }
+}
+
+}  // namespace detail
+
+}  // namespace societas

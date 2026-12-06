@@ -136,6 +136,8 @@ struct Snapshot {
     int preview_tool = -1;       // the tool previewed (-1: none; 2: moving a river)
     ToolPreview preview;
     RiverPlan river_plan;        // sprint 7: what moving a river would do, when that tool is armed
+    ShapePlan shape_plan;        // sprint 10: what a stroke of the land brush would do, when armed
+    RevealPlan reveal_plan;      // sprint 10: whether salt lies here, when that tool is armed
 
     // Per-cell fields on the display grid.
     std::vector<float> elevation;
@@ -232,6 +234,8 @@ public:
     void set_watched_cell(int cell);
     // A weather tool to preview at a place in each snapshot (tool -1: none).
     void set_preview(int tool, const Vec3 &where);
+    // Sprint 10: the land brush's direction and depth for its preview.
+    void set_shape_preview(bool raise, double step_m);
 
     // Synchronous queries; they wait for the current tick to finish.
     std::vector<uint8_t> save();
@@ -292,6 +296,8 @@ private:
     std::mutex preview_mutex_;
     int preview_tool_ = -1;
     Vec3 preview_at_{0.0, 0.0, 1.0};
+    bool preview_raise_ = true;
+    double preview_step_m_ = ground::kDefaultStepM;
     std::thread thread_;
     std::condition_variable wake_;
     std::mutex wake_mutex_;
