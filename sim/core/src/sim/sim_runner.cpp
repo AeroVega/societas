@@ -33,6 +33,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_f_key = reuse->texture_f_key;  // what the lent buffer holds
         s->texture_g.swap(reuse->texture_g);
         s->texture_g_key = reuse->texture_g_key;
+        s->texture_h.swap(reuse->texture_h);
+        s->texture_h_key = reuse->texture_h_key;
     }
     const auto t0 = Clock::now();
     s->version = version;
@@ -126,6 +128,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->life_route = sim.shores().fine[life_cell] ? Snapshot::kRouteShore : Snapshot::kRouteVents;
 
     s->elevation = sim.elevation();
+    // Sprint 9: the land each people uses, for the map's outlines.
+    // (worked out by the society each season; a game just loaded has none yet)
+    if (sim.locked() && s->grid && s->society.land.cell.empty() && !s->society.groups.empty())
+        s->society.land = land_use(s->society.groups, *s->grid, s->elevation, s->params.ocean_level_m);
     climate.downscale(s->elevation, s->params.ocean_level_m, s->climate, threads);
     // The player's weather: rain's clouds and its rain on the view's fields
     // while it falls, clear skies' open sky. The climate's own fields are
@@ -188,6 +194,61 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     } else {
         s->texture_g.clear();
         s->texture_g_key = 0;
+    }
+    // Texture H (Part 2): per-hex culture ID, secondary culture ID, population density, and flags.
+    if (sim.locked()) {
+        const Society &so = s->society;
+        uint64_t h_key = hash64(static_cast<uint64_t>(so.land.cell.size()) ^
+                                (static_cast<uint64_t>(so.groups.size()) << 20) ^
+                                (static_cast<uint64_t>(so.season) << 40));
+        for (const auto &g : so.groups)
+            h_key = hash64(h_key ^ (static_cast<uint64_t>(g.cell) * 131u + static_cast<uint64_t>(g.people) * 17u +
+                                    static_cast<uint64_t>(std::lround(g.population * 0.25))));
+        for (const auto &c : so.contacts)
+            if (c.war) h_key = hash64(h_key ^ (static_cast<uint64_t>(c.war_cells) * 97u + 1u));
+        h_key |= 1u;
+        if (h_key != s->texture_h_key || s->texture_h.size() != texels * 4) {
+            s->texture_h.resize(texels * 4);
+            std::fill(s->texture_h.begin(), s->texture_h.end(), static_cast<uint8_t>(0));
+            auto encode_id = [](int32_t pid) -> uint8_t {
+                return pid < 0 ? 0 : static_cast<uint8_t>((pid % 254) + 1);
+            };
+            const LandUse &lu = so.land;
+            for (size_t i = 0; i < lu.cell.size(); ++i) {
+                const int cell = lu.cell[i];
+                if (cell < 0 || cell >= n) continue;
+                uint8_t *px = &s->texture_h[4 * static_cast<size_t>(cell)];
+                px[0] = encode_id(lu.people[i]);
+                px[1] = encode_id(lu.other[i]);
+                px[3] |= static_cast<uint8_t>(1u | (lu.other[i] >= 0 ? 4u : 0u));
+            }
+            for (const int32_t bc : lu.edge_inside) {
+                if (bc >= 0 && bc < n) s->texture_h[4 * static_cast<size_t>(bc) + 3] |= 2u;
+            }
+            for (const auto &c : so.contacts) {
+                if (!c.war || !c.current) continue;
+                for (size_t i = 0; i < lu.cell.size(); ++i) {
+                    const bool shared_pair = (lu.people[i] == c.a && lu.other[i] == c.b) ||
+                                             (lu.people[i] == c.b && lu.other[i] == c.a);
+                    if (shared_pair && lu.cell[i] >= 0 && lu.cell[i] < n)
+                        s->texture_h[4 * static_cast<size_t>(lu.cell[i]) + 3] |= 8u;
+                }
+            }
+            constexpr double kPopNormDenom = 10.819778284410283;  // log(1 + 50000)
+            for (const auto &g : so.groups) {
+                if (g.cell < 0 || g.cell >= n) continue;
+                uint8_t *px = &s->texture_h[4 * static_cast<size_t>(g.cell)];
+                if (px[0] == 0) px[0] = encode_id(g.people);
+                const double dens = std::clamp(std::log1p(std::max(g.population, 0.0)) / kPopNormDenom, 0.0, 1.0);
+                const uint8_t val = static_cast<uint8_t>(std::lround(dens * 255.0));
+                if (val > px[2]) px[2] = val;
+                px[3] |= 1u;
+            }
+            s->texture_h_key = h_key;
+        }
+    } else {
+        s->texture_h.clear();
+        s->texture_h_key = 0;
     }
     const std::vector<float> &slope_e = climate.fine_slope_east();
     const std::vector<float> &slope_n = climate.fine_slope_north();

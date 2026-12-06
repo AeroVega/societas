@@ -10,7 +10,9 @@ uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover, ocea
 uniform sampler2D data_e : filter_nearest, repeat_disable;  // 8 bits: ash, haze, steam, current heat (fetch_e decodes)
 uniform sampler2D data_f : filter_nearest, repeat_disable;  // 8 bits: life's arrival (two bytes), its cover, wet ground (fetch_f decodes)
 uniform sampler2D data_g : filter_nearest, repeat_disable;  // 8 bits, Part 2: soil water, fields, crop, flood (fetch_g decodes)
+uniform sampler2D data_h : filter_nearest, repeat_disable;  // 8 bits, Part 2: culture id, secondary id, pop density, territory flags
 uniform float society_on = 0.0;  // 1 once the society's texture G is there
+uniform float culture_tex_on = 0.0;  // 1 once per-hex culture/population texture H is active
 // Rings on the land (sprint 6): problems the people face, and where a weather
 // tool's moisture goes downwind. xyz: the centre (unit vector), w: the
 // ring's angular radius; the colour's alpha is its strength.
@@ -145,6 +147,15 @@ vec4 fetch_g(int id) {
 	return vec4(g.r * 2.0, g.g, g.b * 2.0, g.a);
 }
 
+// Texture H (per-hex civilization GPU lookup):
+//   r: primary culture/people id (0 = unclaimed, 1..254 = id + 1)
+//   g: secondary/contested culture id (0 = none)
+//   b: log-normalized population density (0..1)
+//   a: flags byte (bit 0 land_use, bit 1 border, bit 2 contested, bit 3 war)
+vec4 fetch_h(int id) {
+	return texelFetch(data_h, texel(id), 0);
+}
+
 // How far life has come in at the age shown: 0 before it arrived, 1 once it
 // has had `ramp` million years.
 float life_shown(float arrival, float ramp) {
@@ -256,6 +267,12 @@ bool in_region_cut(vec3 up) {
 	return region_cut > 0.0 && region_angle > 0.0 && angle_to(up, region_dir) < region_edge(up) * 0.97;
 }
 
+// The east and north directions at a point of the unit sphere (Y is the spin axis).
+vec3 east_at(vec3 up) {
+	vec3 e = cross(vec3(0.0, 1.0, 0.0), up);
+	return length(e) < 1e-4 ? vec3(1.0, 0.0, 0.0) : normalize(e);
+}
+
 // The land beyond what the species knows, dimmed under a haze, and from afar
 // a faint ring around the known land.
 vec3 region_haze(vec3 col, vec3 up) {
@@ -267,16 +284,19 @@ vec3 region_haze(vec3 col, vec3 up) {
 		col = mix(col, vec3(0.30, 0.33, 0.38) * (0.55 + 0.45 * dot(col, vec3(0.33))), beyond * 0.55);
 	}
 	if (region_ring > 0.0) {
-		float ring = 1.0 - smoothstep(0.0, region_angle * 0.06, abs(ang - edge));
-		col = mix(col, vec3(0.98, 0.88, 0.62), ring * 0.55 * region_ring);
+		// Refined cartographic compass ring around the known world from orbit.
+		float ring_w = max(fwidth(ang) * 1.8, 0.0014);
+		float core = 1.0 - smoothstep(0.0, ring_w, abs(ang - region_angle));
+		float halo = (1.0 - smoothstep(0.0, ring_w * 4.5, abs(ang - region_angle))) * 0.25;
+		vec3 tangent = up - region_dir * dot(up, region_dir);
+		vec3 re = east_at(region_dir);
+		vec3 rn = cross(region_dir, re);
+		float theta = atan(dot(tangent, rn), dot(tangent, re));
+		float dash = smoothstep(0.15, 0.45, abs(sin(theta * 36.0)));
+		float strength = clamp(core * mix(0.45, 1.0, dash) + halo, 0.0, 1.0);
+		col = mix(col, vec3(0.98, 0.89, 0.66), strength * 0.65 * region_ring);
 	}
 	return col;
-}
-
-// The east and north directions at a point of the unit sphere (Y is the spin axis).
-vec3 east_at(vec3 up) {
-	vec3 e = cross(vec3(0.0, 1.0, 0.0), up);
-	return length(e) < 1e-4 ? vec3(1.0, 0.0, 0.0) : normalize(e);
 }
 
 // A field advected along a flow without stretching forever: two copies,

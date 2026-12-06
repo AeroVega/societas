@@ -56,7 +56,7 @@ func show_chain(record_id: int) -> void:
 
 const KIND_COLOURS := {2: Color(0.55, 0.78, 1.0), 3: Color(1.0, 0.68, 0.30), 5: Color(0.80, 0.72, 1.0),
 	9: Color(0.95, 0.80, 0.45), 10: Color(0.75, 0.85, 0.95), 11: Color(1.0, 0.85, 0.45), 12: Color(0.95, 0.40, 0.32),
-	13: Color(0.85, 0.75, 1.0), 14: Color(0.45, 0.75, 1.0)}
+	13: Color(0.85, 0.75, 1.0), 14: Color(0.45, 0.75, 1.0), 15: Color(1.0, 0.36, 0.30)}
 
 
 func refresh(force := false) -> void:
@@ -172,12 +172,12 @@ func _add_entry(e: Dictionary, emerged: float) -> void:
 			n.add_theme_color_override("font_color", UiTheme.TEXT)
 			_box.add_child(n)
 	if e.get("has_before", false):
-		var before := "Before: %s people, %s for the year ahead" % [Part2Panel._num(e["before_people"]), Part2Panel._months(float(e["before_food_year"]))]
+		var before := "Before: %s people, %s for the year ahead" % [Part2Hud.num(e["before_people"]), Part2Hud.months(float(e["before_food_year"]))]
 		if float(e.get("before_harvest", 0.0)) > 0.0:
 			before += ", the harvest heading for %d%% of normal" % int(round(float(e["before_harvest"]) * 100.0))
 		var after := "After: still unfolding."
 		if e.get("has_after", false):
-			after = "After: %s people, %s for the year ahead" % [Part2Panel._num(e["after_people"]), Part2Panel._months(float(e["after_food_year"]))]
+			after = "After: %s people, %s for the year ahead" % [Part2Hud.num(e["after_people"]), Part2Hud.months(float(e["after_food_year"]))]
 			if float(e.get("after_harvest", 0.0)) > 0.0:
 				after += ", the last harvest at %d%% of normal" % int(round(float(e["after_harvest"]) * 100.0))
 		var ba := UiTheme.note(before + ".  " + after + ("" if after.ends_with(".") else "."))

@@ -10,133 +10,10 @@
 #include "doctest/doctest.h"
 #include "societas/sim/simulation.h"
 #include "societas/util/half.h"
+#include "made_up_land.h"
 
 using namespace societas;
 
-namespace {
-
-const char *kind_tag(RecordKind k) {
-    switch (k) {
-        case RecordKind::Problem: return "PROBLEM";
-        case RecordKind::Mana: return "mana";
-        case RecordKind::People: return "PEOPLE";
-        case RecordKind::Contact: return "CONTACT";
-        case RecordKind::Trade: return "TRADE";
-        case RecordKind::Raid: return "RAID";
-        case RecordKind::Myth: return "MYTH";
-        case RecordKind::River: return "RIVER";
-        case RecordKind::Settled: return "settled";
-        default: return "";
-    }
-}
-
-// A small made-up continent (level 6: cells about 110 km apart), flat,
-// temperate and well watered, with whatever the test adds: a mountain ridge,
-// a desert band, a dry corner.
-struct Land {
-    std::shared_ptr<const HexGrid> grid = HexGrid::get(6);
-    std::vector<float> elev;
-    std::vector<float> temp, rain;
-    Vec3 home = normalize(Vec3{0.3, 0.2, 0.93});
-    Vec3 east, north;
-    static constexpr double R = 6371.0;
-
-    Land() {
-        const int n = grid->cell_count();
-        east = normalize(cross(Vec3{0.0, 0.0, 1.0}, home));
-        north = cross(home, east);
-        elev.assign(n, -3000.0f);
-        temp.assign(n, 15.0f);
-        rain.assign(n, 600.0f);
-        for (int c = 0; c < n; ++c)
-            if (angle_between(grid->center(c), home) * R < 1700.0) elev[c] = 200.0f;
-    }
-    double x(int c) const { return dot(grid->center(c), east) * R; }
-    double y(int c) const { return dot(grid->center(c), north) * R; }
-    int at(double x_km, double y_km) const {
-        const double d = std::sqrt(x_km * x_km + y_km * y_km) / R;
-        Vec3 dir = home;
-        if (d > 1e-12) dir = normalize(home * std::cos(d) + normalize(east * x_km + north * y_km) * std::sin(d));
-        return grid->cell_at(dir);
-    }
-    bool on_land(int c) const { return elev[c] > 0.0f; }
-    // A band across the whole continent, x0 - w/2 < x < x0 + w/2.
-    template <class F> void band(double x0, double w, F f) {
-        for (int c = 0; c < grid->cell_count(); ++c)
-            if (on_land(c) && std::fabs(x(c) - x0) < 0.5 * w && angle_between(grid->center(c), home) * R < 1650.0) f(c);
-    }
-    void world(SocietyWorld &w, const std::vector<Diversion> &diversions = {}) const {
-        std::vector<uint16_t> th(temp.size()), rh(rain.size());
-        for (size_t i = 0; i < temp.size(); ++i) {
-            th[i] = float_to_half(temp[i]);
-            rh[i] = float_to_half(rain[i]);
-        }
-        w.build(grid, elev, 0.0, R, 7, th, rh, home, diversions);
-    }
-};
-
-Species species_at(const Land &l) {
-    Species sp;
-    sp.emerged_years = 0.0;
-    sp.origin = l.home;
-    sp.origin_cell = l.grid->cell_at(l.home);
-    sp.name = "Folk";
-    sp.region_km = 400.0;
-    return sp;
-}
-
-// A society that already farms, with no groups yet.
-Society farming_society(SocietyWorld &world, const Species &sp) {
-    Society s;
-    begin_society(s, world, sp, 0.0, 1.0, 0.0);
-    s.groups.clear();
-    s.cultivation = true;
-    s.attention = Attention::Never;
-    return s;
-}
-
-Group &add_group(Society &s, SocietyWorld &world, int cell, double people, double stores_years, int32_t people_id = 0) {
-    Group g;
-    g.id = s.next_group++;
-    g.cell = cell;
-    g.people = people_id;
-    const LandYield &y = world.land(cell);
-    g.way = y.farm() > 1.2 * y.forage && y.farm() >= y.herding() ? Way::Farming
-            : y.herding() > 1.2 * y.forage                        ? Way::Herding
-                                                                  : Way::Foraging;
-    g.population = people;
-    g.stores = people * stores_years;
-    g.place = world.place_of(cell);
-    g.well_seasons = 20;
-    s.groups.push_back(g);
-    return s.groups.back();
-}
-
-People &add_people(Society &s, const Vec3 &home, const char *name) {
-    People p;
-    p.id = s.next_people++;
-    p.name = name;
-    p.home = home;
-    s.peoples.push_back(p);
-    return s.peoples.back();
-}
-
-void run(Society &s, SocietyWorld &world, Species &sp, double years) {
-    const double end = s.season_start_years + years;
-    while (s.season_start_years < end) advance_society(s, world, sp, std::min(end, s.season_start_years + 10.0));
-}
-
-int count(const Society &s, RecordKind k) {
-    return static_cast<int>(std::count_if(s.record.begin(), s.record.end(), [&](const RecordEntry &e) { return e.kind == k; }));
-}
-
-const RecordEntry *last_of(const Society &s, RecordKind k) {
-    for (auto it = s.record.rbegin(); it != s.record.rend(); ++it)
-        if (it->kind == k) return &*it;
-    return nullptr;
-}
-
-}  // namespace
 
 // A diagnostic, not a check (run with --no-skip): the default world from the
 // start of Part 2, watching, with the peoples, contacts, trade and raids.
@@ -167,7 +44,7 @@ TEST_CASE("peoples timeline on the default world (diagnostic)" * doctest::skip()
                 seen = e.id + 1;
                 if (e.kind == RecordKind::Problem || e.kind == RecordKind::Mana) continue;
                 std::printf("  y%6.1f  %-8s %s\n", e.years - t0, kind_tag(e.kind), e.title.c_str());
-                if (e.kind == RecordKind::People || e.kind == RecordKind::Contact || e.kind == RecordKind::Raid ||
+                if (e.kind == RecordKind::People || e.kind == RecordKind::Contact || e.kind == RecordKind::Raid || e.kind == RecordKind::War ||
                     e.kind == RecordKind::Trade)
                     std::printf("             %s | %s | %s\n", e.text.c_str(), e.cause.c_str(), e.effect.c_str());
             }
@@ -254,13 +131,18 @@ TEST_CASE("groups behind a mountain range become a people of their own; across o
     for (const bool ridge : {false, true}) {
         Land l;
         if (ridge) l.band(330.0, 280.0, [&](int c) { l.elev[c] = 3500.0f; });
+        // Sprint 9: apart alone isn't enough; beyond the ridge, dry grass: they herd there, and farm at home.
+        for (int c = 0; c < l.grid->cell_count(); ++c)
+            if (l.on_land(c) && l.x(c) > 470.0) l.rain[c] = 300.0f;
         SocietyWorld w;
         l.world(w);
         Species sp = species_at(l);
         Society s = farming_society(w, sp);
         add_group(s, w, l.at(0.0, 0.0), 1500.0, 1.0);
-        add_group(s, w, l.at(660.0, 0.0), 800.0, 1.0);
-        run(s, w, sp, 130.0);
+        const int far_cell = herding_cell(l, w, 660.0, 0.0);
+        REQUIRE(far_cell >= 0);
+        add_group(s, w, far_cell, 800.0, 1.0);
+        run(s, w, sp, 170.0);
         INFO("ridge " << ridge << ": " << s.peoples.size() << " peoples, " << s.groups.size() << " groups");
         if (!ridge) {
             CHECK(s.peoples.size() == 1);
@@ -478,8 +360,11 @@ TEST_CASE("the default world splits into peoples who meet, the same every time, 
     CHECK(c.state_hash() == a.state_hash());
     MESSAGE("after 600 years: " << a.society().peoples.size() << " peoples, " << a.society().contacts.size()
                                 << " contacts, " << a.society().groups.size() << " groups");
-    CHECK(a.society().peoples.size() >= 2);
-    CHECK(!a.society().contacts.empty());
+    // Sprint 9: distance alone no longer parts a people; on this coarser
+    // world nothing apart lives differently enough within 600 years, so it
+    // may stay one people. (The default world at level 8 parts: see the
+    // sprint 9 report.)
+    CHECK(a.society().peoples.size() >= 1);
     CHECK(c.society().peoples.size() == a.society().peoples.size());
 }
 

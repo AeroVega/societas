@@ -52,7 +52,7 @@ func run(main_node: Node) -> int:
 	var life: Dictionary = main.state.get("life", {})
 	_check(life.get("factors", {}).size() == 5 and life.get("pace", 0.0) > 0.0, "the odds of life, with five factors")
 	_check(life.get("progress", 0.0) > 0.0 and not life.get("present", true), "life's chemistry builds at geological speed")
-	_check(main.ui._life_pace.text.begins_with("Pace:") and main.ui._life_hint.text != "", "the life panel shows the pace and a hint")
+	_check(main.ui._life_pace.text.begins_with("Pace") and main.ui._life_hint.text != "", "the life panel shows the pace and a hint")
 	main.set_overlay(Globe.CRADLES)
 	_check(main.globe.overlay == Globe.CRADLES, "the cradles overlay")
 	main.set_overlay(0)
@@ -162,18 +162,18 @@ func run(main_node: Node) -> int:
 	var born: Dictionary = main.state.get("life", {})
 	_check(born.get("present", false) and born.get("first_life_cell", -1) >= 0, "first life appears")
 	_check(main.state.get("paused", false) and not main.running_to_life, "the game pauses on the moment")
-	_check(main.ui._banner.visible and main.ui._banner_title.text == "First life", "and says so")
+	_check(main.ui._stopped_icon.visible and main.ui._stopped_icon.tooltip_text.begins_with("First life"), "and the time bar says why")
 	_check(main.ui._life_done.text.begins_with("Life began"), "the life panel tells when and where")
 	_check(main.globe._life_marker_on, "the place is marked on the globe")
 	# Loading a planet that already has life marks it without the fanfare.
-	main.ui._banner.visible = false
+	main.ui.hide_interrupt()
 	var with_life: PackedByteArray = main.sim.save_bytes()
 	f = FileAccess.open(Game.slot_path("near_life"), FileAccess.WRITE)
 	f.store_buffer(with_life)
 	f.close()
 	main.load_slot("near_life")
 	await _wait_for(func(): return not main.state.get("busy", true) and main._life_known == 1)
-	_check(main._life_known == 1 and not main.ui._banner.visible, "a loaded planet's life is no surprise")
+	_check(main._life_known == 1 and not main.ui._stopped_icon.visible, "a loaded planet's life is no surprise")
 
 	# Autosave keeps the one before it.
 	saves = main.state.get("saves_done", 0)
@@ -256,6 +256,24 @@ func _age_of_life() -> void:
 	main.new_planet({"seed": 1, "start_mode": "seeded", "presets": {}, "grid_level": 6, "climate_level": 4})
 	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._era_seen == 0)
 	_check(main.ui._commit_button.visible and not main.ui.part2.visible, "Part 1 offers the way into the age of life")
+	# Sprint 9: Part 1 keeps its tools: the panel (which fits without
+	# scrolling), the column of maps and the layer bar.
+	_check(main.ui._left.visible and main.ui.minimaps._allowed and main.ui._overlay_panel.visible,
+		"Part 1 shows its panel, its maps and its layers")
+	_check(main.ui._left.find_children("*", "ScrollContainer", true, false).is_empty(), "Part 1's panel doesn't scroll")
+	for i in 3:
+		await tree.process_frame
+	# Headless, the window is 64 px; the panel must fit a 1440 px screen with
+	# room for the layer bar, so it is held to 720 px whatever section shows.
+	var tallest := 0.0
+	for i in main.ui._sections.size():
+		main.ui._show_section(i)
+		for k in 3:
+			await tree.process_frame
+		tallest = maxf(tallest, main.ui._left.get_global_rect().end.y)
+	main.ui._show_section(0)
+	print("    Part 1's panel, tallest section: %d px" % int(tallest))
+	_check(tallest <= 720.0, "and fits on the screen, whatever section shows")
 	# Keep building: the dialog pauses time, and closing it lets time run again.
 	main.set_paused(false)
 	await _wait_for(func(): return not main.state.get("paused", true), 5.0)
@@ -283,6 +301,8 @@ func _age_of_life() -> void:
 	_check(main.has_before_life_save(), "the world before the commit is saved")
 	_check(main.film.playing and not main.ui.visible, "the eon film plays, without the instruments")
 	_check(not main.ui._part1_boxes[0].visible and main.ui.part2.visible, "the planet's controls give way to Part 2's")
+	_check(not main.ui._left.visible and not main.ui.minimaps.visible and not main.ui._overlay_panel.visible,
+		"Part 2 has no side panel, no column of maps and no layer bar")
 	# The core refuses what the interface no longer shows.
 	main.sim.set_params({"axial_tilt_deg": tilt + 10.0})
 	var cell: int = main.state["species"]["origin_cell"]
@@ -328,6 +348,10 @@ func _age_of_life() -> void:
 	main.set_tool_target(plain)
 	await _wait_for(func(): return main.state.get("preview", {}).get("valid", false) and main.state["preview"]["tool"] == 0, 5.0)
 	_check(main.rain_armed and main.tool_preview_text().contains("Here:"), "the rain is previewed before it is paid for")
+	main.ui.part2.update(main.state, true)
+	await tree.process_frame
+	_check(main.ui.part2._preview.visible and main.ui.part2._preview_box.get_child_count() >= 2,
+		"in a few rows over the tools")
 	_check(main.state["preview"]["cost"] == rules["tools"][0]["cost"] and main.state["preview"]["radius_km"] == rules["tools"][0]["radius_km"],
 		"the preview gives the cost and the reach")
 	main.set_tool(1)
@@ -373,22 +397,33 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return main.state.get("paused", false), 30.0)
 	_check(main.state.get("paused", false) and main.state["society"]["interrupt"]["years"] > 0.0,
 		"fast forward stops at the next event")
-	await _wait_for(func(): return main.ui._interrupt != null and main.ui._interrupt.visible, 5.0)
-	_check(main.ui._interrupt != null and main.ui._interrupt.visible, "and the banner says what happened")
+	await tree.create_timer(0.3).timeout
+	var stop_place: bool = main.state["society"]["interrupt"].get("has_place", false)
+	_check(main.ui._stopped_icon.visible and main.ui._stopped_icon.tooltip_text != "",
+		"and the time bar says why, on demand")
+	_check(not stop_place or main.society_view._pins.size() > 0, "and a pin marks the place")
 	# A game loaded in Part 2: its last stop is history, not news.
 	var saves0: int = main.state.get("saves_done", 0)
 	main.save_to_slot("Flow test, Part 2")
 	await _wait_for(func(): return main.state.get("saves_done", 0) > saves0, 10.0)
 	main.ui.hide_interrupt()
-	await _wait_for(func(): return not main.ui._interrupt.visible, 5.0)
+	main.society_view.clear_pins()
 	main.load_slot(Game.slot_id("Flow test, Part 2"))
 	await _wait_for(func(): return main._era_seen == 1 and main.state.get("locked", false), 30.0)
 	await tree.create_timer(0.5).timeout
-	_check(main.state["society"]["interrupt"]["years"] > 0.0 and not main.ui._interrupt.visible,
+	_check(main.state["society"]["interrupt"]["years"] > 0.0 and not main.ui._stopped_icon.visible and main.society_view._pins.is_empty(),
 		"a game loaded in Part 2 doesn't show its last stop as news")
+	_check(main.ui.part2.visible and not main.ui._left.visible and not main.ui.minimaps.visible and not main.ui._overlay_panel.visible,
+		"and has the same layout as entering Part 2")
 	Game.set_setting("attention", 0)
-	_check(main.ui.part2._dials["population"][0].text != "" and main.ui.part2._watch.get_child_count() > 0,
-		"the panel shows the three dials and what to watch")
+	main.ui.part2.update(main.state, true)
+	await tree.process_frame
+	_check(main.ui.part2._chips.size() == main.state["society"]["peoples"].size(), "each people has a chip")
+	var first_id: int = int(main.state["society"]["peoples"][0]["id"])
+	main.ui.part2.pin_people(first_id)
+	await tree.process_frame
+	_check(main.ui.part2.card_open() and main.ui.part2._card_box.get_child_count() >= 4, "a click pins a people's card")
+	main.ui.part2.pin_people(-1)
 	main.set_paused(true)
 	main.history_panel.refresh(true)
 	await tree.process_frame

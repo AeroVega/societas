@@ -1,12 +1,17 @@
 #pragma once
 #include <memory>
 
+#include <godot_cpp/classes/image.hpp>
+#include <godot_cpp/classes/image_texture.hpp>
+#include <godot_cpp/classes/multi_mesh.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
 #include "societas/sim/sim_runner.h"
@@ -69,6 +74,25 @@ public:
     // Texture G (Part 2): the society's last season on the known land.
     godot::PackedByteArray get_texture_g() const;
     int64_t get_texture_g_key() const;
+    // Texture H (Part 2): per-hex culture ID, secondary ID, population density, and flags.
+    godot::PackedByteArray get_texture_h() const;
+    int64_t get_texture_h_key() const;
+    // Zero-allocation GPU texture synchronization: reuses persistent CPU staging
+    // buffers and Image wrappers, issuing in-place ImageTexture::update() calls
+    // without allocating per-tick byte arrays or stalling the render thread.
+    void sync_gpu_textures(const godot::Ref<godot::ImageTexture> &tex_a,
+                           const godot::Ref<godot::ImageTexture> &tex_b,
+                           const godot::Ref<godot::ImageTexture> &tex_c,
+                           const godot::Ref<godot::ImageTexture> &tex_d,
+                           const godot::Ref<godot::ImageTexture> &tex_e,
+                           const godot::Ref<godot::ImageTexture> &tex_f, int mask);
+    void sync_gpu_texture_g(const godot::Ref<godot::ImageTexture> &tex_g);
+    void sync_gpu_texture_h(const godot::Ref<godot::ImageTexture> &tex_h);
+    // Zero-allocation MultiMesh bulk buffer updater for settlements (12 transform +
+    // 4 colour + 4 custom floats per instance uploaded in one MultiMesh::set_buffer).
+    void sync_settlement_multimesh(const godot::Ref<godot::MultiMesh> &mm,
+                                   const godot::PackedVector3Array &surface_points, double exaggeration,
+                                   bool close);
     // The known land's rivers: {from, to: directions; flow_km3, ratio}.
     godot::Dictionary get_rivers() const;
     // The record of crises and interventions, and the dials over time.
@@ -141,7 +165,19 @@ public:
     static godot::Dictionary summarize_presets(const godot::Dictionary &choice);
 
 private:
+    struct GpuTexChannel {
+        godot::PackedByteArray staging;
+        godot::Ref<godot::Image> image;
+        int width = 0;
+        int height = 0;
+        godot::Image::Format format = godot::Image::FORMAT_RGBA8;
+    };
+    static void upload_gpu_channel(GpuTexChannel &ch, const godot::Ref<godot::ImageTexture> &tex,
+                                   const void *src, size_t byte_count, int w, int h,
+                                   godot::Image::Format fmt);
     societas::PlanetParams params_from(const godot::Dictionary &d, const societas::PlanetParams &base) const;
     std::unique_ptr<societas::SimRunner> runner_;
     std::shared_ptr<const societas::Snapshot> held_;
+    GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_;
+    godot::PackedFloat32Array settlement_buffer_;
 };

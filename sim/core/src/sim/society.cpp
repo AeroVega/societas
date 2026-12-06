@@ -982,7 +982,9 @@ void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec
     Society &s = x.s;
     bool pause = false, slow = false;
     // A raid's warning stops time as a warning does, and a raid as a crisis does.
-    const int as = kind == kInterruptRaidWarning ? kInterruptWarning : kind == kInterruptRaid ? kInterruptCrisis : kind;
+    const int as = kind == kInterruptRaidWarning || kind == kInterruptPeace ? kInterruptWarning
+                   : kind == kInterruptRaid || kind == kInterruptWar        ? kInterruptCrisis
+                                                                            : kind;
     switch (s.attention) {
         case Attention::Never: break;
         case Attention::Crises:
@@ -998,7 +1000,8 @@ void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec
     // without one), and never twice within a few years, unless asked.
     const bool repeat = problem >= 0 && s.problem(problem) && s.problem(problem)->alerted;
     const bool soon = x.now - s.interrupt.years < society::kQuietYears && kind != kInterruptHarvest;
-    if (repeat || soon) pause = slow = false;
+    // A war's beginning is always told (sprint 9): it is the moment to recognise it.
+    if ((repeat || soon) && kind != kInterruptWar) pause = slow = false;
     if (s.run_to_event) {
         pause = true;
         s.run_to_event = false;

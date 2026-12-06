@@ -55,7 +55,7 @@ func setup(main_node: Node) -> void:
 	_mesh = MeshInstance3D.new()
 	_mesh.name = "Homeland"
 	_mesh.material_override = _material
-	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_mesh.visible = false
 	add_child(_mesh)
 	main.globe.add_surface_material(_material)
@@ -152,11 +152,10 @@ func enter(glide := true) -> void:
 	dist = 0.075
 	_target_dist = dist
 	main.globe.set_region(center, angle(), true, 0.0)
-	# The homeland is shown in the light of a mid-morning sun from the
-	# south-west, whatever the hour (presentation: the planet view keeps the
-	# real day and night).
+	# The homeland is shown in dramatic late-morning grazing light from the
+	# south-west so mountain ridges and river valleys cast crisp soft shadows.
 	var f := frame_at(center)
-	main.sun_hold = ((f[0] as Vector3) * 0.75 - (f[1] as Vector3) * 0.3 - (f[2] as Vector3) * 0.55).normalized()
+	main.sun_hold = ((f[0] as Vector3) * 0.48 - (f[1] as Vector3) * 0.36 - (f[2] as Vector3) * 0.80).normalized()
 	if glide:
 		_blend_from = main.rig.camera.global_transform
 		_blend = 0.0

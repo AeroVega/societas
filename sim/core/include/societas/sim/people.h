@@ -211,6 +211,11 @@ struct Group {
     int32_t uphill = -1;              // the neighbouring cell on the side they built toward
     int32_t flood_myth = -1;          // the story that keeps them there
     double kept_dry = 0.0;            // stores a flood would have soaked, kept dry, not yet told (person-years)
+    // Sprint 9: out of touch with its people, a cluster's local practice
+    // (how it lives, its salt, a remembered habit) may drift from theirs.
+    double diverged_since = -1.0;     // its cluster's practice has differed from its people's since (-1: it doesn't)
+    int32_t divergence = 0;           // what differs (peoples::Practice bits)
+    int32_t drift_record = -1;        // the record's entry that told of it
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);
