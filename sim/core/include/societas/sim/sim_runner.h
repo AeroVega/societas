@@ -177,6 +177,13 @@ struct Snapshot {
     //     key changes (a season, the player's weather, the people).
     std::vector<uint8_t> texture_g;
     uint64_t texture_g_key = 0;
+    //   H (8 bits a channel, Part 2 only): zero-allocation per-hex GPU lookup
+    //     carrying culture ID (R: 0 unclaimed, 1..254 = people_id % 254 + 1),
+    //     secondary/contested culture ID (G: 0 none), log-normalized population
+    //     density (B: 0..255), and packed flags (A: bit 0 land_use, bit 1
+    //     border, bit 2 contested, bit 3 war frontier).
+    std::vector<uint8_t> texture_h;
+    uint64_t texture_h_key = 0;
 
     // Explanation of the watched cell (cell < 0 when none), computed on the
     // sim thread so the view never waits for it.

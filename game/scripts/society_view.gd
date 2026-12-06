@@ -88,8 +88,13 @@ var _site_points := PackedVector3Array()
 var _pins: Array = []              # [{button: Button, anchor: Vector3, direction, title, text, colour, made_ms, ran_ms}]
 const PIN_SECONDS := 10.0          # a pin stays this long once time runs again
 # Sprint 9 (phase 2): the land each people uses, and routes' traffic.
-var _territory: MeshInstance3D     # the land's tint: one colour where one people uses it, striped where two do
-var _outline: MeshInstance3D       # each people's outline, with a dark edge beside it so like colours part
+var _territory: MeshInstance3D     # zoom-adaptive edge-weighted territory tint + contested hatching
+var _outline: MeshInstance3D       # soft glowing cartographic ink borders
+var _territory_mat: ShaderMaterial
+var _outline_mat: ShaderMaterial
+var _war_mat: ShaderMaterial
+var _route_mat: ShaderMaterial
+var _settlement_mat: ShaderMaterial
 var _territory_key := ""
 var _traffic_phase := 0.0          # how far the dots have travelled (follows time: still when paused)
 var _traffic_ms := 0
@@ -100,23 +105,17 @@ const PINS_SHOWN := 4
 
 func setup(main_node: Node) -> void:
 	main = main_node
+	_settlement_mat = ShaderMaterial.new()
+	_settlement_mat.shader = load("res://assets/shaders/settlement_cluster.gdshader")
 	_settlements = MultiMeshInstance3D.new()
 	_settlements.name = "Settlements"
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.8
-	mesh.bottom_radius = 1.0
-	mesh.height = 0.6
-	mesh.radial_segments = 10
-	mesh.rings = 1
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mesh.material = mat
-	mm.mesh = mesh
+	mm.use_custom_data = true
+	var cluster_mesh := _build_settlement_mesh()
+	cluster_mesh.surface_set_material(0, _settlement_mat)
+	mm.mesh = cluster_mesh
 	_settlements.multimesh = mm
 	_settlements.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_settlements.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
@@ -124,16 +123,21 @@ func setup(main_node: Node) -> void:
 	_rivers = MeshInstance3D.new()
 	_rivers.name = "Rivers"
 	var rmat := StandardMaterial3D.new()
-	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	rmat.vertex_color_use_as_albedo = true
 	rmat.vertex_color_is_srgb = true
+	rmat.roughness = 0.14
+	rmat.metallic = 0.0
 	rmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_rivers.material_override = rmat
 	_rivers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rivers.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_rivers)
-	# Sprint 7: peoples' land, marks, routes and their traffic, names, voices, the river preview.
-	_lands = _disc_multimesh("PeoplesLand", 0.55)
+	# Sprint 7: marks, routes and their traffic, names, voices, the river preview.
+	# Territory readability is now handled by the zoom-adaptive cartographic tint & borders
+	# instead of overlapping opaque halo discs.
+	_lands = _disc_multimesh("PeoplesLand", 0.0)
+	_lands.visible = false
 	_marks_mm = _disc_multimesh("Marks", 0.9)
 	_traffic = MultiMeshInstance3D.new()
 	_traffic.name = "Traffic"
@@ -151,9 +155,19 @@ func setup(main_node: Node) -> void:
 	_traffic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_traffic.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_traffic)
-	_routes = _line_instance("Routes")
-	_territory = _line_instance("Territory")
-	_outline = _line_instance("Outline")
+	_route_mat = ShaderMaterial.new()
+	_route_mat.shader = load("res://assets/shaders/trade_route.gdshader")
+	_routes = _shader_mesh_instance("Routes", _route_mat)
+	_territory_mat = ShaderMaterial.new()
+	_territory_mat.shader = load("res://assets/shaders/cartographic_territory.gdshader")
+	_territory = _shader_mesh_instance("Territory", _territory_mat)
+	_outline_mat = ShaderMaterial.new()
+	_outline_mat.shader = load("res://assets/shaders/cartographic_border.gdshader")
+	_outline_mat.set_shader_parameter("war_pulse", 0.0)
+	_outline = _shader_mesh_instance("Outline", _outline_mat)
+	_war_mat = ShaderMaterial.new()
+	_war_mat.shader = load("res://assets/shaders/cartographic_border.gdshader")
+	_war_mat.set_shader_parameter("war_pulse", 1.0)
 	_preview_lines = _line_instance("RiverPreview")
 	# Sprint 8: old village sites.
 	_site_ground = _disc_multimesh("OldSiteGround", 0.8)
@@ -272,13 +286,122 @@ func _process(_delta: float) -> void:
 
 # --- Settlements ----------------------------------------------------------------------
 
+func set_lighting(sun: Vector3, day_night: float, motion_on: bool) -> void:
+	for m in [_settlement_mat, _territory_mat, _outline_mat, _war_mat, _route_mat]:
+		if m != null:
+			m.set_shader_parameter("sun_dir", sun)
+			m.set_shader_parameter("day_night", day_night)
+	if _route_mat != null:
+		_route_mat.set_shader_parameter("motion_on", 1.0 if motion_on else 0.0)
+
+
+func _shader_mesh_instance(node_name: String, mat: ShaderMaterial) -> MeshInstance3D:
+	var inst := MeshInstance3D.new()
+	inst.name = node_name
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	add_child(inst)
+	return inst
+
+
+# Builds one lightweight batched mesh holding BOTH an organic low-poly settlement
+# cluster (UV.y = 0: grounded courtyard + 7 varied pitched-roof buildings) and an
+# orbital cartographic medallion beacon (UV.y in 0.5..1.0). settlement_cluster.gdshader
+# smoothly cross-fades between them based on global u_zoom_blend.
+func _build_settlement_mesh() -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	# Emits a triangle with explicit outward normal orientation (clockwise in Godot).
+	var add_tri := func(a: Vector3, b: Vector3, c: Vector3, ref_out: Vector3, uv_a: Vector2, uv_b: Vector2, uv_c: Vector2):
+		var n := (c - a).cross(b - a)
+		if n.length_squared() < 1e-8:
+			return
+		if n.dot(ref_out) < 0.0:
+			var tmp := b
+			b = c
+			c = tmp
+			var tmp_uv := uv_b
+			uv_b = uv_c
+			uv_c = tmp_uv
+			n = -n
+		n = n.normalized()
+		verts.append_array([a, b, c])
+		norms.append_array([n, n, n])
+		uvs.append_array([uv_a, uv_b, uv_c])
+
+	# 1. Organic cluster of 7 varied miniature structures rooted deeply into slopes (y = -0.22).
+	# [cx, cz, width, depth, wall_h, roof_h, yaw]
+	var huts := [
+		[0.0, 0.0, 0.36, 0.30, 0.34, 0.34, 0.18],        # central hall / hearth
+		[0.48, 0.18, 0.26, 0.22, 0.24, 0.24, 0.72],
+		[-0.46, 0.26, 0.28, 0.22, 0.22, 0.22, 1.48],
+		[-0.34, -0.44, 0.24, 0.22, 0.23, 0.21, 2.25],
+		[0.32, -0.46, 0.27, 0.21, 0.25, 0.23, 3.02],
+		[0.05, 0.56, 0.23, 0.20, 0.20, 0.20, 0.42],
+		[-0.64, -0.14, 0.21, 0.19, 0.19, 0.18, 1.90],
+	]
+	for h in huts:
+		var cx: float = h[0]
+		var cz: float = h[1]
+		var hw: float = h[2] * 0.5
+		var hd: float = h[3] * 0.5
+		var wh: float = h[4]
+		var rh: float = h[5]
+		var rot: float = h[6]
+		var ca := cos(rot)
+		var sa := sin(rot)
+		var pt := func(lx: float, ly: float, lz: float) -> Vector3:
+			return Vector3(cx + lx * ca - lz * sa, ly, cz + lx * sa + lz * ca)
+		var center := Vector3(cx, wh * 0.35, cz)
+		var b0: Vector3 = pt.call(-hw, -0.22, -hd)
+		var b1: Vector3 = pt.call(hw, -0.22, -hd)
+		var b2: Vector3 = pt.call(hw, -0.22, hd)
+		var b3: Vector3 = pt.call(-hw, -0.22, hd)
+		var t0: Vector3 = pt.call(-hw, wh, -hd)
+		var t1: Vector3 = pt.call(hw, wh, -hd)
+		var t2: Vector3 = pt.call(hw, wh, hd)
+		var t3: Vector3 = pt.call(-hw, wh, hd)
+		var apex: Vector3 = pt.call(0.0, wh + rh, 0.0)
+		var wall_uv := Vector2(0.5, 0.0)
+		var roof_uv := Vector2(0.9, 0.0)
+		var faces := [[b0, b1, t1, t0], [b1, b2, t2, t1], [b2, b3, t3, t2], [b3, b0, t0, t3]]
+		for f in faces:
+			var fmid: Vector3 = ((f[0] as Vector3) + (f[1] as Vector3) + (f[2] as Vector3) + (f[3] as Vector3)) * 0.25
+			var out_v := fmid - center
+			add_tri.call(f[0], f[1], f[2], out_v, wall_uv, wall_uv, wall_uv)
+			add_tri.call(f[0], f[2], f[3], out_v, wall_uv, wall_uv, wall_uv)
+		var roofs := [[t0, t1, apex], [t1, t2, apex], [t2, t3, apex], [t3, t0, apex]]
+		for rf in roofs:
+			var rmid: Vector3 = ((rf[0] as Vector3) + (rf[1] as Vector3) + (rf[2] as Vector3)) / 3.0
+			var out_r := (rmid - center) + Vector3(0.0, 0.35, 0.0)
+			add_tri.call(rf[0], rf[1], rf[2], out_r, roof_uv, roof_uv, roof_uv)
+
+	# 2. Planetary cartographic beacon quad (UV.y in 0.5..1.0; hidden at regional zoom).
+	var br := 1.0
+	var q0 := Vector3(-br, 0.18, -br)
+	var q1 := Vector3(br, 0.18, -br)
+	var q2 := Vector3(br, 0.18, br)
+	var q3 := Vector3(-br, 0.18, br)
+	add_tri.call(q0, q1, q2, Vector3.UP, Vector2(0.0, 0.5), Vector2(1.0, 0.5), Vector2(1.0, 1.0))
+	add_tri.call(q0, q2, q3, Vector3.UP, Vector2(0.0, 0.5), Vector2(1.0, 1.0), Vector2(0.0, 1.0))
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
 func _sync_settlements(state: Dictionary) -> void:
 	var groups: Array = state.get("society", {}).get("groups", [])
 	var close: bool = main.region_view.active
 	var n_peoples: int = state.get("society", {}).get("peoples", []).size()
-	var key := "%s|%.3f|%d|%d|%d" % [str(close), _exaggeration(), groups.size(), n_peoples, zoom_band()]
-	# Sizes and colours follow the people at most four times a second while time runs (sprint 7: at
-	# 192 places this was the view's biggest cost at speed); a new place, a pause or a new view at once.
+	var key := "%s|%.3f|%d|%d" % [str(close), _exaggeration(), groups.size(), n_peoples]
 	if key == _settle_key and not state.get("paused", false) and Time.get_ticks_msec() - _settle_ms < 250:
 		return
 	_settle_key = key
@@ -291,32 +414,9 @@ func _sync_settlements(state: Dictionary) -> void:
 	_settle_groups = groups
 	_settle_points = points
 	var mm := _settlements.multimesh
-	mm.instance_count = groups.size()
-	var several: bool = state.get("society", {}).get("peoples", []).size() > 1
-	var lands := _lands.multimesh
-	var halos: bool = several and zoom_band() == 0
-	lands.instance_count = groups.size() if halos else 0
-	var halo_lift := 40.0 * _exaggeration() / (float(state.get("params", {}).get("radius_km", 6371.0)) * 1000.0)
-	var planet_km: float = state.get("params", {}).get("radius_km", 6371.0)
-	for i in groups.size():
-		var g: Dictionary = groups[i]
-		var people: float = g["population"]
-		# Size by the people, on a log scale: a band is a speck, a crowded
-		# land a broad mark. Close up a few km; from orbit larger, to read.
-		var km := (0.7 + 1.1 * log(maxf(people, 10.0) / 10.0) / log(10.0)) * (1.0 if close else 4.0)
-		var r := km / planet_km
-		var up: Vector3 = (points[i] if i < points.size() else (g["direction"] as Vector3)).normalized()
-		var basis := Basis.looking_at(up.cross(Vector3.RIGHT if absf(up.y) > 0.9 else Vector3.UP).normalized(), up)
-		basis = Basis(basis.x * r, up * r * (0.6 if close else 0.25), basis.z * r)
-		var origin: Vector3 = (points[i] if i < points.size() else up) + up * r * 0.25
-		mm.set_instance_transform(i, Transform3D(basis, origin))
-		mm.set_instance_color(i, settlement_colour(g))
-		# Sprint 7: each people's land, a halo of its colour under the settlement
-		# (sprint 9: close up only; further out the land's tint says whose it is).
-		if halos:
-			lands.set_instance_transform(i, _disc_at(points[i] if i < points.size() else up, 13.0 if close else 40.0, halo_lift))
-			var c := people_colour(int(g.get("people", 0)))
-			lands.set_instance_color(i, Color(c.r, c.g, c.b, 0.45 if close else 0.7))
+	# Zero-allocation C++ MultiMesh bulk buffer fill (transforms + status colours + custom data).
+	main.sim.sync_settlement_multimesh(mm, points, _exaggeration(), close)
+	_lands.multimesh.instance_count = 0
 
 
 # Where a village stands: its district's centre, or, above the flood line
@@ -705,6 +805,8 @@ func _sync_routes(state: Dictionary) -> void:
 	var known: Array = _known()
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
 	var lift := 90.0 * _exaggeration() / (_planet_km() * 1000.0)
 	for c in contacts:
 		if not c.get("current", true):
@@ -720,14 +822,15 @@ func _sync_routes(state: Dictionary) -> void:
 			placed[k] = placed[k] + placed[k].normalized() * lift
 		var state_i: int = c["state"]
 		_route_lines.append({"points": placed, "state": state_i, "contact": c})
-		var col := Color(0.92, 0.86, 0.70, 0.55)
+		var col := Color(0.92, 0.86, 0.70, 0.65)
 		if state_i == 1:
-			col = Color(1.0, 0.78, 0.30, 0.9)
+			col = Color(1.0, 0.78, 0.34, 0.92)
 		elif state_i == 2:
-			col = Color(0.95, 0.28, 0.20, 0.9)
-		# The route's breadth says how busy it is, with or without motion.
-		var width_km := (1.6 if close else 4.5) * (1.0 if state_i == 0 else 1.5) * (1.0 + 0.35 * traffic_step(c) if state_i == 1 else 1.0)
-		_ribbon(placed, width_km, col, verts, cols, state_i == 0)
+			col = Color(0.95, 0.28, 0.20, 0.92)
+		var step_t := traffic_step(c)
+		var busy_01 := clampf(float(step_t) / float(TRAFFIC_DOTS_ROUTE), 0.0, 1.0)
+		var width_km := (2.2 if close else 5.5) * (1.0 if state_i == 0 else 1.45) * (1.0 + 0.30 * step_t if state_i == 1 else 1.0)
+		_uv_ribbon(placed, width_km, col, Vector2(float(state_i), busy_01), verts, cols, uvs, uv2s)
 	# A moved river's dry old bed, for half a century, fading.
 	for m in moves:
 		var age := now_years - float(m["years"])
@@ -737,7 +840,7 @@ func _sync_routes(state: Dictionary) -> void:
 		var placed_bed: PackedVector3Array = main.sim.surface_points(known[0], known[1], _chaikin(bed), _exaggeration(), close)
 		for k in placed_bed.size():
 			placed_bed[k] = placed_bed[k] + placed_bed[k].normalized() * lift * 1.4
-		_ribbon(placed_bed, 2.6 if close else 6.0, Color(0.86, 0.74, 0.52, 0.9 * (1.0 - age / 60.0)), verts, cols, true)
+		_uv_ribbon(placed_bed, 3.0 if close else 6.8, Color(0.86, 0.74, 0.52, 0.9 * (1.0 - age / 60.0)), Vector2(3.0, 0.0), verts, cols, uvs, uv2s)
 	if verts.is_empty():
 		_routes.mesh = null
 		_traffic.multimesh.instance_count = 0
@@ -746,9 +849,57 @@ func _sync_routes(state: Dictionary) -> void:
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_routes.mesh = mesh
+
+
+# A continuous mitered ribbon along `pts` with arc-length UV.x, cross-width UV.y (0..1),
+# and per-vertex metadata in UV2 (used by cartographic_border.gdshader and trade_route.gdshader).
+func _uv_ribbon(pts: PackedVector3Array, width_km: float, col: Color, meta: Vector2,
+		verts: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, uv2s: PackedVector2Array) -> void:
+	var n := pts.size()
+	if n < 2:
+		return
+	var half := width_km * 0.5 / _planet_km()
+	var left_pts := PackedVector3Array()
+	var right_pts := PackedVector3Array()
+	var arc := PackedFloat32Array()
+	left_pts.resize(n)
+	right_pts.resize(n)
+	arc.resize(n)
+	var dist := 0.0
+	for k in n:
+		var p := pts[k]
+		if k > 0:
+			dist += pts[k - 1].distance_to(p) * 100.0
+		arc[k] = dist
+		var up := p.normalized()
+		var tan_v := Vector3.ZERO
+		if k > 0:
+			tan_v += (p - pts[k - 1]).normalized()
+		if k < n - 1:
+			tan_v += (pts[k + 1] - p).normalized()
+		if tan_v.length_squared() < 1e-10:
+			tan_v = up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT)
+		var side := up.cross(tan_v).normalized() * half
+		left_pts[k] = p - side
+		right_pts[k] = p + side
+	for k in n - 1:
+		var a0 := left_pts[k]
+		var a1 := right_pts[k]
+		var b0 := left_pts[k + 1]
+		var b1 := right_pts[k + 1]
+		var ua := arc[k]
+		var ub := arc[k + 1]
+		verts.append_array([a0, a1, b0, a1, b1, b0])
+		uvs.append_array([Vector2(ua, 0.0), Vector2(ua, 1.0), Vector2(ub, 0.0),
+			Vector2(ua, 1.0), Vector2(ub, 1.0), Vector2(ub, 0.0)])
+		for _v in 6:
+			cols.append(col)
+			uv2s.append(meta)
 
 
 # A ribbon along points, as triangles; dashed leaves every other stretch out.
@@ -845,8 +996,8 @@ func zoom_band() -> int:
 func _sync_territory(state: Dictionary) -> void:
 	var lu: Dictionary = state.get("society", {}).get("land_use", {})
 	var several: bool = state.get("society", {}).get("peoples", []).size() > 1
-	var band := zoom_band()
-	var key := "%s|%d|%.3f|%s" % [str(lu.get("key", 0)), band, _exaggeration(), str(several)]
+	var close: bool = main.region_view.active
+	var key := "%s|%s|%.3f|%s" % [str(lu.get("key", 0)), str(close), _exaggeration(), str(several)]
 	if key == _territory_key:
 		return
 	_territory_key = key
@@ -861,58 +1012,211 @@ func _sync_territory(state: Dictionary) -> void:
 	var corners: PackedVector3Array = lu["corners"]
 	var counts: PackedInt32Array = lu["corner_counts"]
 	var known: Array = _known()
-	var close: bool = main.region_view.active
-	var lift := (30.0 if close else 60.0) * _exaggeration() / (_planet_km() * 1000.0)
+	var lift := (35.0 if close else 65.0) * _exaggeration() / (_planet_km() * 1000.0)
+	# Build a lookup of border corner positions so inner territory wash vignettes from the border inward.
+	var ea: PackedVector3Array = lu["edge_a"]
+	var eb: PackedVector3Array = lu["edge_b"]
+	var ein: PackedVector3Array = lu["edge_inside"]
+	var ep: PackedInt32Array = lu["edge_people"]
+	var border_keys := {}
+	for i in ea.size():
+		border_keys[_vec_key(ea[i])] = true
+		border_keys[_vec_key(eb[i])] = true
+
 	# Every point drapes on the land in one call: centres, then corners.
 	var dirs := PackedVector3Array(centers)
 	dirs.append_array(corners)
 	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
-	var alpha := 0.16 if band == 0 else (0.30 if band == 1 else 0.42)
+	var uvs := PackedVector2Array()
+	var custom0 := PackedFloat32Array()
 	var at := centers.size()
 	for i in cells.size():
 		var n: int = counts[i]
 		var c: Vector3 = placed[i] + placed[i].normalized() * lift
 		var c1 := people_colour(people[i])
-		var c2 := people_colour(other[i]) if other[i] >= 0 else c1
+		var contested := other[i] >= 0
+		var c2 := people_colour(other[i]) if contested else c1
+		var c2_flag := 1.0 if contested else 0.0
+		var any_border := false
 		for k in n:
-			var a: Vector3 = placed[at + k]
-			var b: Vector3 = placed[at + (k + 1) % n]
-			a += a.normalized() * lift
-			b += b.normalized() * lift
-			var col := c1 if (other[i] < 0 or k % 2 == 0) else c2
+			if border_keys.has(_vec_key(corners[at - centers.size() + k])):
+				any_border = true
+				break
+		var center_bw := 0.25 if any_border else 0.0
+		for k in n:
+			var ia := at + k
+			var ib := at + (k + 1) % n
+			var a: Vector3 = placed[ia] + placed[ia].normalized() * lift
+			var b: Vector3 = placed[ib] + placed[ib].normalized() * lift
+			var bwa := 1.0 if border_keys.has(_vec_key(corners[ia - centers.size()])) else 0.0
+			var bwb := 1.0 if border_keys.has(_vec_key(corners[ib - centers.size()])) else 0.0
 			verts.append_array([c, a, b])
-			for v in 3:
-				cols.append(Color(col.r, col.g, col.b, alpha))
+			uvs.append_array([Vector2(0.0, center_bw), Vector2(1.0, bwa), Vector2(1.0, bwb)])
+			for _v in 3:
+				cols.append(Color(c1.r, c1.g, c1.b, 1.0))
+				custom0.append_array([c2.r, c2.g, c2.b, c2_flag])
 		at += n
-	_territory.mesh = _mesh_of(verts, cols)
-	# The outline.
-	var ea: PackedVector3Array = lu["edge_a"]
-	var eb: PackedVector3Array = lu["edge_b"]
-	var ein: PackedVector3Array = lu["edge_inside"]
-	var ep: PackedInt32Array = lu["edge_people"]
-	var inset := 0.14  # of the way toward the cell's centre: a neighbour's line runs beside, not on top
-	var edirs := PackedVector3Array()
-	for i in ea.size():
-		edirs.append(ea[i].slerp(ein[i], inset))
-		edirs.append(eb[i].slerp(ein[i], inset))
-	var eplaced: PackedVector3Array = main.sim.surface_points(known[0], known[1], edirs, _exaggeration(), close)
+	if verts.is_empty():
+		_territory.mesh = null
+	else:
+		var t_arrays := []
+		t_arrays.resize(Mesh.ARRAY_MAX)
+		t_arrays[Mesh.ARRAY_VERTEX] = verts
+		t_arrays[Mesh.ARRAY_COLOR] = cols
+		t_arrays[Mesh.ARRAY_TEX_UV] = uvs
+		t_arrays[Mesh.ARRAY_CUSTOM0] = custom0
+		var t_mesh := ArrayMesh.new()
+		var t_flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		t_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, t_arrays, [], {}, t_flags)
+		_territory.mesh = t_mesh
+
+	# Soft, glowing cartographic ink borders: chain border segments per people into
+	# continuous polylines, gently round sawtooth hex corners, and emit UV-mapped ribbons.
+	var inset := 0.12
+	var chains := _chain_border_polylines(ea, eb, ein, ep, inset)
+	var all_dirs := PackedVector3Array()
+	var chain_meta: Array = []  # [start, count, people_id]
+	for ch in chains:
+		var pts: PackedVector3Array = _soften_border(ch["points"], ch["closed"])
+		chain_meta.append([all_dirs.size(), pts.size(), ch["people"]])
+		all_dirs.append_array(pts)
+	if all_dirs.is_empty():
+		_outline.mesh = null
+		return
+	var eplaced: PackedVector3Array = main.sim.surface_points(known[0], known[1], all_dirs, _exaggeration(), close)
 	var lverts := PackedVector3Array()
 	var lcols := PackedColorArray()
-	var w_km := 0.6 if band == 0 else (2.2 if band == 1 else 6.0)
-	for pass_i in 2:
-		for i in ea.size():
-			var a: Vector3 = eplaced[2 * i]
-			var b: Vector3 = eplaced[2 * i + 1]
-			a += a.normalized() * lift * 1.5
-			b += b.normalized() * lift * 1.5
-			if pass_i == 0:
-				_ribbon(PackedVector3Array([a, b]), w_km * 2.2, Color(0.04, 0.04, 0.06, 0.65), lverts, lcols, false)
-			else:
-				var pc := people_colour(ep[i]).lightened(0.2)
-				_ribbon(PackedVector3Array([a, b]), w_km, Color(pc.r, pc.g, pc.b, 0.95), lverts, lcols, false)
-	_outline.mesh = _mesh_of(lverts, lcols)
+	var luvs := PackedVector2Array()
+	var luv2s := PackedVector2Array()
+	var w_km := 4.4 if close else 13.0
+	for cm in chain_meta:
+		var st: int = cm[0]
+		var cnt: int = cm[1]
+		var pid: int = cm[2]
+		var poly := PackedVector3Array()
+		poly.resize(cnt)
+		for k in cnt:
+			var p := eplaced[st + k]
+			poly[k] = p + p.normalized() * lift * 1.6
+		var pc := people_colour(pid).lightened(0.22)
+		_uv_ribbon(poly, w_km, Color(pc.r, pc.g, pc.b, 0.96), Vector2.ZERO, lverts, lcols, luvs, luv2s)
+	_outline.mesh = _uv_mesh_of(lverts, lcols, luvs)
+
+
+static func _vec_key(v: Vector3) -> Vector3i:
+	return Vector3i(int(round(v.x * 10000.0)), int(round(v.y * 10000.0)), int(round(v.z * 10000.0)))
+
+
+# Chains unordered border edge segments belonging to the same people into
+# continuous polylines/loops so corners can be gently rounded.
+func _chain_border_polylines(ea: PackedVector3Array, eb: PackedVector3Array, ein: PackedVector3Array,
+		ep: PackedInt32Array, inset: float) -> Array:
+	var by_people := {}
+	for i in ea.size():
+		var pid: int = ep[i]
+		if not by_people.has(pid):
+			by_people[pid] = []
+		var a := ea[i].slerp(ein[i], inset)
+		var b := eb[i].slerp(ein[i], inset)
+		(by_people[pid] as Array).append([_vec_key(ea[i]), _vec_key(eb[i]), a, b])
+	var result: Array = []
+	for pid in by_people:
+		var segs: Array = by_people[pid]
+		var adj := {}
+		for idx in segs.size():
+			var s: Array = segs[idx]
+			for end_k in [s[0], s[1]]:
+				if not adj.has(end_k):
+					adj[end_k] = []
+				(adj[end_k] as Array).append(idx)
+		var used := {}
+		for idx in segs.size():
+			if used.has(idx):
+				continue
+			used[idx] = true
+			var s0: Array = segs[idx]
+			var pts: Array = [s0[2], s0[3]]
+			var start_k: Vector3i = s0[0]
+			var end_k: Vector3i = s0[1]
+			# Extend forward from end_k
+			while true:
+				var next_idx := -1
+				for cand in adj.get(end_k, []):
+					if not used.has(cand):
+						next_idx = cand
+						break
+				if next_idx < 0:
+					break
+				used[next_idx] = true
+				var sn: Array = segs[next_idx]
+				if sn[0] == end_k:
+					pts.append(sn[3])
+					end_k = sn[1]
+				else:
+					pts.append(sn[2])
+					end_k = sn[0]
+			# Extend backward from start_k
+			while true:
+				var prev_idx := -1
+				for cand in adj.get(start_k, []):
+					if not used.has(cand):
+						prev_idx = cand
+						break
+				if prev_idx < 0:
+					break
+				used[prev_idx] = true
+				var sp: Array = segs[prev_idx]
+				if sp[1] == start_k:
+					pts.push_front(sp[2])
+					start_k = sp[0]
+				else:
+					pts.push_front(sp[3])
+					start_k = sp[1]
+			var closed: bool = start_k == end_k and pts.size() >= 4
+			result.append({"people": pid, "points": PackedVector3Array(pts), "closed": closed})
+	return result
+
+
+# Applies a single light Chaikin pass (0.22 / 0.78) to soften harsh 120-degree hex
+# corners into organic cartographic ink curves while hugging the hex territory closely.
+static func _soften_border(pts: PackedVector3Array, closed: bool) -> PackedVector3Array:
+	var n := pts.size()
+	if n < 3:
+		return pts
+	var out := PackedVector3Array()
+	if closed:
+		var m := n - 1  # last point duplicates first
+		for k in m:
+			var a := pts[k]
+			var b := pts[(k + 1) % m]
+			out.append(a.lerp(b, 0.22).normalized())
+			out.append(a.lerp(b, 0.78).normalized())
+		if out.size() > 0:
+			out.append(out[0])
+	else:
+		out.append(pts[0])
+		for k in n - 1:
+			var a := pts[k]
+			var b := pts[k + 1]
+			out.append(a.lerp(b, 0.22).normalized())
+			out.append(a.lerp(b, 0.78).normalized())
+		out.append(pts[n - 1])
+	return out
+
+
+func _uv_mesh_of(verts: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array) -> ArrayMesh:
+	if verts.is_empty():
+		return null
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 func _mesh_of(verts: PackedVector3Array, cols: PackedColorArray) -> ArrayMesh:
@@ -1587,14 +1891,14 @@ const WAR_RED := Color(1.0, 0.30, 0.24)
 # since when, what it is fought over, the dead, and which side is stronger.
 func _sync_war(state: Dictionary) -> void:
 	if _war_lines == null:
-		_war_lines = _line_instance("WarLines")
+		_war_lines = _shader_mesh_instance("WarLines", _war_mat)
 	var so: Dictionary = state.get("society", {})
 	var wars: Array = []
 	for c in so.get("contacts", []):
 		if c.get("war", false) and c.get("current", true):
 			wars.append(c)
-	var band := zoom_band()
-	var key := "%d|%.3f|" % [band, _exaggeration()]
+	var close: bool = main.region_view.active
+	var key := "%s|%.3f|" % [str(close), _exaggeration()]
 	for c in wars:
 		key += "%d-%d:%d:%d:%d:%d|" % [c["a"], c["b"], int(c["war_cells"]), int(c["war_seasons"]),
 			int(float(c["war_deaths_a"]) / 50.0), int(float(c["war_deaths_b"]) / 50.0)]
@@ -1608,11 +1912,12 @@ func _sync_war(state: Dictionary) -> void:
 		_war_lines.mesh = null
 		return
 	var known: Array = _known()
-	var close: bool = main.region_view.active
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
 	var lift := 90.0 * _exaggeration() / (_planet_km() * 1000.0)
-	var w_km := 1.0 if band == 0 else (3.0 if band == 1 else 7.0)
+	var w_km := 5.0 if close else 15.0
 	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
 	var names := {}
 	for p in so.get("peoples", []):
@@ -1621,16 +1926,25 @@ func _sync_war(state: Dictionary) -> void:
 		var ea: PackedVector3Array = c.get("war_edge_a", PackedVector3Array())
 		var eb: PackedVector3Array = c.get("war_edge_b", PackedVector3Array())
 		var ein: PackedVector3Array = c.get("war_edge_inside", PackedVector3Array())
-		var dirs := PackedVector3Array()
-		for i in ea.size():
-			dirs.append(ea[i].slerp(ein[i], 0.06))
-			dirs.append(eb[i].slerp(ein[i], 0.06))
-		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
-		for i in ea.size():
-			var a: Vector3 = placed[2 * i] + placed[2 * i].normalized() * lift
-			var b: Vector3 = placed[2 * i + 1] + placed[2 * i + 1].normalized() * lift
-			_ribbon(PackedVector3Array([a, b]), w_km * 2.0, Color(0.05, 0.02, 0.02, 0.7), verts, cols, false)
-			_ribbon(PackedVector3Array([a, b]), w_km, WAR_RED, verts, cols, false)
+		var wp := PackedInt32Array()
+		wp.resize(ea.size())
+		wp.fill(0)
+		var chains := _chain_border_polylines(ea, eb, ein, wp, 0.06)
+		var all_dirs := PackedVector3Array()
+		var spans: Array = []
+		for ch in chains:
+			var pts: PackedVector3Array = _soften_border(ch["points"], ch["closed"])
+			spans.append([all_dirs.size(), pts.size()])
+			all_dirs.append_array(pts)
+		if not all_dirs.is_empty():
+			var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], all_dirs, _exaggeration(), close)
+			for sp in spans:
+				var poly := PackedVector3Array()
+				poly.resize(sp[1])
+				for k in sp[1]:
+					var p := placed[sp[0] + k]
+					poly[k] = p + p.normalized() * lift
+				_uv_ribbon(poly, w_km, WAR_RED, Vector2.ZERO, verts, cols, uvs, uv2s)
 		# The mark: crossed spears between the two peoples' colours.
 		var row := HBoxContainer.new()
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1674,13 +1988,12 @@ func _sync_war(state: Dictionary) -> void:
 		var at: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([c["war_place"]]), _exaggeration(), close)
 		_war_badges.append({"badge": panel, "anchor": at[0] if at.size() > 0 else (c["war_place"] as Vector3),
 			"info": {"icon": "war", "colour": WAR_RED, "title": "War", "lines": lines}})
-	_war_lines.mesh = _mesh_of(verts, cols)
+	_war_lines.mesh = _uv_mesh_of(verts, cols, uvs)
 
 
 # The ring breathes while the war lasts (still with reduced motion).
 func _breathe_war() -> void:
-	if _war_lines == null or _war_lines.mesh == null:
+	if _war_lines == null or _war_lines.mesh == null or _war_mat == null:
 		return
-	var mat: StandardMaterial3D = _war_lines.material_override
 	var k := 1.0 if UiMotion.reduced() else 0.85 + 0.15 * sin(Time.get_ticks_msec() / 1000.0 * TAU * 0.6)
-	mat.albedo_color = Color(1, 1, 1, k)
+	_war_mat.set_shader_parameter("opacity_scale", k)

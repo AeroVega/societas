@@ -2,6 +2,7 @@
 
 #include "build_info.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -170,6 +171,14 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_voices"), &SimCore::get_voices);
     ClassDB::bind_method(D_METHOD("get_texture_g"), &SimCore::get_texture_g);
     ClassDB::bind_method(D_METHOD("get_texture_g_key"), &SimCore::get_texture_g_key);
+    ClassDB::bind_method(D_METHOD("get_texture_h"), &SimCore::get_texture_h);
+    ClassDB::bind_method(D_METHOD("get_texture_h_key"), &SimCore::get_texture_h_key);
+    ClassDB::bind_method(D_METHOD("sync_gpu_textures", "tex_a", "tex_b", "tex_c", "tex_d", "tex_e", "tex_f", "mask"),
+                         &SimCore::sync_gpu_textures);
+    ClassDB::bind_method(D_METHOD("sync_gpu_texture_g", "tex_g"), &SimCore::sync_gpu_texture_g);
+    ClassDB::bind_method(D_METHOD("sync_gpu_texture_h", "tex_h"), &SimCore::sync_gpu_texture_h);
+    ClassDB::bind_method(D_METHOD("sync_settlement_multimesh", "mm", "surface_points", "exaggeration", "close"),
+                         &SimCore::sync_settlement_multimesh);
     ClassDB::bind_method(D_METHOD("get_rivers"), &SimCore::get_rivers);
     ClassDB::bind_method(D_METHOD("get_record"), &SimCore::get_record);
     ClassDB::bind_method(D_METHOD("get_scores"), &SimCore::get_scores);
@@ -338,6 +347,154 @@ Array SimCore::get_voices() const {
 
 PackedByteArray SimCore::get_texture_g() const { return to_bytes(held_->texture_g); }
 int64_t SimCore::get_texture_g_key() const { return static_cast<int64_t>(held_->texture_g_key); }
+PackedByteArray SimCore::get_texture_h() const { return to_bytes(held_->texture_h); }
+int64_t SimCore::get_texture_h_key() const { return static_cast<int64_t>(held_->texture_h_key); }
+
+void SimCore::upload_gpu_channel(GpuTexChannel &ch, const Ref<ImageTexture> &tex, const void *src, size_t byte_count,
+                                 int w, int h, Image::Format fmt) {
+    if (tex.is_null() || src == nullptr || byte_count == 0 || w <= 0 || h <= 0) return;
+    if (ch.staging.size() != static_cast<int64_t>(byte_count)) {
+        ch.staging.resize(static_cast<int64_t>(byte_count));
+    }
+    std::memcpy(ch.staging.ptrw(), src, byte_count);
+    if (ch.image.is_null() || ch.width != w || ch.height != h || ch.format != fmt) {
+        ch.image = Image::create_from_data(w, h, false, fmt, ch.staging);
+        ch.width = w;
+        ch.height = h;
+        ch.format = fmt;
+    } else {
+        ch.image->set_data(w, h, false, fmt, ch.staging);
+    }
+    tex->update(ch.image);
+}
+
+void SimCore::sync_gpu_textures(const Ref<ImageTexture> &tex_a, const Ref<ImageTexture> &tex_b,
+                                const Ref<ImageTexture> &tex_c, const Ref<ImageTexture> &tex_d,
+                                const Ref<ImageTexture> &tex_e, const Ref<ImageTexture> &tex_f, int mask) {
+    const core::Snapshot &s = *held_;
+    const int w = core::Snapshot::kTextureWidth;
+    const int h = s.texture_height;
+    if (!s.has_planet || h <= 0) return;
+    if ((mask & 1) && !s.texture_a.empty())
+        upload_gpu_channel(gpu_a_, tex_a, s.texture_a.data(), s.texture_a.size() * sizeof(uint16_t), w, h,
+                           Image::FORMAT_RGBAH);
+    if ((mask & 2) && !s.texture_b.empty())
+        upload_gpu_channel(gpu_b_, tex_b, s.texture_b.data(), s.texture_b.size() * sizeof(uint16_t), w, h,
+                           Image::FORMAT_RGBAH);
+    if ((mask & 4) && !s.texture_c.empty())
+        upload_gpu_channel(gpu_c_, tex_c, s.texture_c.data(), s.texture_c.size() * sizeof(uint16_t), w, h,
+                           Image::FORMAT_RGBAH);
+    if ((mask & 8) && !s.texture_d.empty())
+        upload_gpu_channel(gpu_d_, tex_d, s.texture_d.data(), s.texture_d.size() * sizeof(uint16_t), w, h,
+                           Image::FORMAT_RGBAH);
+    if ((mask & 16) && !s.texture_e.empty())
+        upload_gpu_channel(gpu_e_, tex_e, s.texture_e.data(), s.texture_e.size(), w, h, Image::FORMAT_RGBA8);
+    if ((mask & 32) && !s.texture_f.empty())
+        upload_gpu_channel(gpu_f_, tex_f, s.texture_f.data(), s.texture_f.size(), w, h, Image::FORMAT_RGBA8);
+}
+
+void SimCore::sync_gpu_texture_g(const Ref<ImageTexture> &tex_g) {
+    const core::Snapshot &s = *held_;
+    if (!s.has_planet || s.texture_height <= 0 || s.texture_g.empty()) return;
+    upload_gpu_channel(gpu_g_, tex_g, s.texture_g.data(), s.texture_g.size(), core::Snapshot::kTextureWidth,
+                       s.texture_height, Image::FORMAT_RGBA8);
+}
+
+void SimCore::sync_gpu_texture_h(const Ref<ImageTexture> &tex_h) {
+    const core::Snapshot &s = *held_;
+    if (!s.has_planet || s.texture_height <= 0 || s.texture_h.empty()) return;
+    upload_gpu_channel(gpu_h_, tex_h, s.texture_h.data(), s.texture_h.size(), core::Snapshot::kTextureWidth,
+                       s.texture_height, Image::FORMAT_RGBA8);
+}
+
+void SimCore::sync_settlement_multimesh(const Ref<MultiMesh> &mm, const PackedVector3Array &surface_points,
+                                        double /*exaggeration*/, bool close) {
+    if (mm.is_null()) return;
+    const core::Snapshot &s = *held_;
+    const auto &groups = s.society.groups;
+    const int64_t count = static_cast<int64_t>(groups.size());
+    if (mm->get_instance_count() != count) mm->set_instance_count(count);
+    if (count == 0 || !s.has_planet || !s.grid) return;
+
+    // 12 floats (3x4 transform) + 4 floats (RGBA colour) + 4 floats (INSTANCE_CUSTOM) = 20 floats/instance.
+    constexpr int64_t kStride = 20;
+    if (settlement_buffer_.size() != count * kStride) settlement_buffer_.resize(count * kStride);
+    float *dst = settlement_buffer_.ptrw();
+
+    const double planet_km = std::max(s.params.radius_km, 1.0);
+    const int cells = s.grid->cell_count();
+    const int64_t pts_n = surface_points.size();
+    constexpr double kLog10 = 2.302585092994046;
+
+    for (int64_t i = 0; i < count; ++i) {
+        const core::Group &g = groups[static_cast<size_t>(i)];
+        const Vector3 base_pt =
+            i < pts_n ? surface_points[i]
+                      : (g.cell >= 0 && g.cell < cells ? to_godot(s.grid->center(g.cell)) : Vector3(0, 1, 0));
+        const Vector3 up = base_pt.normalized();
+        const double pop = std::max(g.population, 10.0);
+        const double log_pop = std::log(pop / 10.0) / kLog10;
+        // Refined sizing: organic miniature hamlet cluster close up, crisp constellation beacon from orbit.
+        const double km = (0.95 + 1.05 * log_pop) * (close ? 1.55 : 1.90);
+        const real_t r = static_cast<real_t>(km / planet_km);
+        const real_t ry = r * static_cast<real_t>(close ? 1.15 : 0.35);
+
+        // Build tangent basis rotated deterministically per cell so neighbouring clusters look organic.
+        Vector3 ref_axis = std::fabs(up.y) > 0.9f ? Vector3(1.0f, 0.0f, 0.0f) : Vector3(0.0f, 1.0f, 0.0f);
+        Vector3 tx = up.cross(ref_axis).normalized();
+        Vector3 tz = tx.cross(up).normalized();
+        const double angle = std::fmod(static_cast<double>(g.cell * 2654435761u & 0xFFFFu) / 65535.0 * 6.283185307, 6.283185307);
+        const real_t ca = static_cast<real_t>(std::cos(angle));
+        const real_t sa = static_cast<real_t>(std::sin(angle));
+        const Vector3 col_x = (tx * ca + tz * sa) * r;
+        const Vector3 col_y = up * ry;
+        const Vector3 col_z = (-tx * sa + tz * ca) * r;
+        const Vector3 origin = base_pt + up * (r * static_cast<real_t>(close ? 0.04 : 0.22));
+
+        // Status colour (matches SocietyView.settlement_colour).
+        float cr = g.way == core::Way::Farming ? 0.98f : 0.82f;
+        float cg = g.way == core::Way::Farming ? 0.76f : 0.74f;
+        float cb = g.way == core::Way::Farming ? 0.38f : 0.58f;
+        float alert = 0.0f;
+        if (g.hunger > 0.1) {
+            cr = 0.94f;
+            cg = 0.24f;
+            cb = 0.18f;
+            alert = 1.0f;
+        } else if (g.food_year < 0.95) {
+            cr = 1.0f;
+            cg = 0.50f;
+            cb = 0.14f;
+            alert = 0.55f;
+        }
+
+        const float pop_norm = static_cast<float>(std::clamp(log_pop / 4.0, 0.0, 1.0));
+        const float seed_hash = static_cast<float>((g.cell * 1103515245u + 12345u) & 0xFFFFu) / 65535.0f;
+
+        float *out = dst + i * kStride;
+        out[0] = static_cast<float>(col_x.x);
+        out[1] = static_cast<float>(col_y.x);
+        out[2] = static_cast<float>(col_z.x);
+        out[3] = static_cast<float>(origin.x);
+        out[4] = static_cast<float>(col_x.y);
+        out[5] = static_cast<float>(col_y.y);
+        out[6] = static_cast<float>(col_z.y);
+        out[7] = static_cast<float>(origin.y);
+        out[8] = static_cast<float>(col_x.z);
+        out[9] = static_cast<float>(col_y.z);
+        out[10] = static_cast<float>(col_z.z);
+        out[11] = static_cast<float>(origin.z);
+        out[12] = cr;
+        out[13] = cg;
+        out[14] = cb;
+        out[15] = 1.0f;
+        out[16] = pop_norm;
+        out[17] = static_cast<float>(static_cast<int>(g.way));
+        out[18] = alert;
+        out[19] = seed_hash;
+    }
+    mm->set_buffer(settlement_buffer_);
+}
 
 Dictionary SimCore::get_rivers() const {
     Dictionary d;

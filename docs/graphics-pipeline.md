@@ -1,0 +1,55 @@
+# Planetary Graphics & GPU Data Pipeline (Godot 4.7 Forward+)
+
+This document summarizes the four-pass graphics upgrade implemented across the Godot 4.7 Forward+ renderer and C++ GDExtension (`SimCore`).
+
+## Pass 1 — Procedural Triplanar Terrain & Bathymetric Water
+
+- **`game/assets/shaders/planet_surface.gdshaderinc`**: Shared spatial surface module included by both `globe.gdshader` and `region.gdshader`.
+  - **World-space triplanar mapping**: Samples seamless, mipmapped `FastNoiseLite` textures (`terrain_noise_tex` packing 5-octave FBM, 4-octave Ridged, and fine grain in RGB; `terrain_normal_tex` and `water_normal_tex` generated once at startup in `Globe._build_procedural_noise_textures()`). Scales blend smoothly across macro (`11×`), meso (`58×`), and close-up micro (`310×` / `440×`) detail driven by `u_camera_altitude`.
+  - **Whiteout triplanar detail normals**: Perturbs macro slope normals along mountain ridges, cliffs, and river valleys with zero polar pinching or UV seams.
+  - **Elevation, moisture, and slope blending**: Smoothly blends coastal sand & wet tidal flats, arid sedimentary strata, alpine cliff rock (driven by radial slope `1.0 - dot(macro_nw, up)`), slope-modulated snow accumulation, and vegetation (preserving Societas's rule that green appears only where life has arrived).
+  - **Bathymetric ocean & coastline**: Beer-Lambert exponential depth absorption (turquoise coastal shelf → pelagic cerulean → deep navy abyss), dual-layer counter-drifting animated normal-mapped ripples scaled by `u_zoom_blend` and advected by local currents/wind, Schlick Fresnel atmospheric sky reflections, and organic breaking shoreline foam at regional/close-up zoom.
+- **`game/assets/shaders/globe.gdshader`** & **`game/assets/shaders/region.gdshader`**: Shaded spatial shaders using a custom `light()` block (`apply_planet_directional_light`) with real `DirectionalLight3D` soft PCF shadow `ATTENUATION`, atmospheric Rayleigh sun transmission, and GGX specular water glint. Data overlays (`overlay != 0`) and even-lighting mode bypass PBR shadows cleanly via `EMISSION` so scientific overlays stay accurate and readable.
+
+## Pass 2 — Zoom-Adaptive Civilization & Hex Overlays
+
+Global shader uniforms declared in `game/project.godot` and updated every frame in `Main._sync_lighting_and_globals()` via `RenderingServer.global_shader_parameter_set`:
+- `u_camera_altitude` (`float`): Camera altitude above the unit sphere (`0.004` close-up → `5.0` orbital).
+- `u_zoom_blend` (`float`): Continuous `0.0` (regional/close-up) to `1.0` (planetary/orbital) blend factor.
+- `u_planet_time` (`float`): View animation time (respects pause and reduced-motion settings).
+
+Cartographic shaders & batching (`game/scripts/society_view.gd`):
+- **`game/assets/shaders/cartographic_territory.gdshader`**: Border-weighted inner territory wash (richer near frontiers, airy over interiors so terrain stays readable) with anti-aliased world-space diagonal hatching on shared/contested land.
+- **`game/assets/shaders/cartographic_border.gdshader`**: Soft glowing cartographic ink lines with dark contrast drop-halo and subtle HDR planetary bloom accents. Border edges are chained per people and softened with a single light Chaikin corner-rounding pass (`0.22 / 0.78`).
+- **`game/assets/shaders/settlement_cluster.gdshader`**: Single batched `MultiMeshInstance3D` combining an organic low-poly miniature hamlet cluster (`UV.y <= 0.5`: 7 varied pitched-roof structures rooted into slopes, warm dusk/night hearth light) with a soft-edged orbital cartographic medallion (`UV.y > 0.5`) that cross-fade smoothly via `u_zoom_blend`.
+- **`game/assets/shaders/trade_route.gdshader`**: Animated directional trade-flow pulses at planetary zoom narrowing into crisp cartographic dashed roads/trails hugging the terrain at regional zoom.
+- **Anti-aliased hex contour lines**: Computed zero-draw-call in `region.gdshader` directly from `CUSTOM1.xyz` 3-cell barycentric weights (`hex_contour_mask`), hugging the exact 3D terrain normal at regional zoom.
+
+## Pass 3 — Planetary Lighting & WorldEnvironment Stack
+
+Configured in `game/scripts/main.gd` (`_setup_environment`, `_sync_lighting_and_globals`) and `game/project.godot`:
+
+| Node / Property | Value | Purpose |
+|---|---|---|
+| `DirectionalLight3D` (`SunLight`) | `light_energy = 2.05`, `light_color = Color(1.0, 0.965, 0.91)` (sky-tinted) | Grazing solar relief & terminator gradient |
+| `directional_shadow_mode` | `SHADOW_PARALLEL_4_SPLITS`, `blend_splits = true` | 4-split PSSM cascades across planetary & regional scales |
+| `directional_shadow_max_distance` | `lerpf(0.35, 5.5, u_zoom_blend)` | Concentrates shadow texels on ridges in close-up |
+| `project.godot` PCF shadows | `size = 4096`, `soft_shadow_filter_quality = 3` | Soft Medium PCF filtering |
+| `Environment.tonemap_mode` | `TONE_MAPPER_ACES`, `exposure = 0.98`, `white = 6.0` | Filmic highlight roll-off without clipping snow/clouds |
+| `Environment.glow_*` | `enabled = true`, `blend = SCREEN`, `hdr_threshold = 1.22`, `intensity = 0.34`, `strength = 0.68`, `bloom = 0.06` | Subtle HDR bloom on sun, atmospheric rim, lava, and borders |
+| `Environment.ssao_*` | `enabled = true`, `radius = clamp(alt * 0.042, 0.0035, 0.055)`, `intensity = 1.35`, `power = 1.8`, `half_size = true` | Terrain valley & mountain crevice depth |
+| `Environment.ssil_*` | `enabled = true`, `radius = clamp(alt * 0.095, 0.008, 0.12)`, `intensity = 0.42`, `half_size = true` | Subtle indirect terrain bounce light |
+| `game/assets/shaders/atmosphere.gdshader` | Rayleigh Fresnel limb + sunset terminator scatter + Henyey-Greenstein Mie solar aureole | Horizon rim-light shell (`radius = 1.036`) |
+
+## Pass 4 — Zero-Allocation C++ GDExtension Data Pipeline
+
+Implemented in `sim/core/include/societas/sim/sim_runner.h`, `sim/core/src/sim/sim_runner.cpp`, `sim/bindings/sim_core.h`, and `sim/bindings/sim_core.cpp`:
+
+1. **Snapshot Pool Reuse & Per-Hex Civilization Texture `H` (`RGBA8`, `2048 × H`)**:
+   - `build_snapshot()` reuses pooled snapshot buffers (`texture_a`–`texture_h`) on the background simulation thread.
+   - `texture_h` packs per-hex `culture_id` (`R`), `secondary_culture_id` (`G`), log-normalized `population_density` (`B`), and territory/border/contested/war flags (`A`), rebuilt only when its hash key changes.
+2. **Zero-Allocation Persistent GPU Staging Channels (`SimCore::sync_gpu_textures`, `sync_gpu_texture_g`, `sync_gpu_texture_h`)**:
+   - `SimCore` retains persistent `PackedByteArray` staging buffers and `Ref<Image>` wrappers (`gpu_a_`–`gpu_h_`) allocated once per grid resolution.
+   - Steady-state ticks copy directly into `staging.ptrw()` (`std::memcpy`), update the persistent `Image` (`set_data`), and call `ImageTexture::update(image)` in place without allocating per-tick byte arrays, recreating GPU textures, or performing GPU readbacks.
+3. **Zero-Allocation Bulk `MultiMesh` Buffer Sync (`SimCore::sync_settlement_multimesh`)**:
+   - Writes all settlement 3×4 transforms (deterministically rotated per cell and aligned to the radial normal), status RGBA colours, and `INSTANCE_CUSTOM` metadata (`20 floats/instance`) into a persistent `PackedFloat32Array` and uploads in one `MultiMesh::set_buffer()` call.

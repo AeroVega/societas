@@ -10,6 +10,8 @@ signal snapshot_applied(state: Dictionary)
 var sim: RefCounted
 var globe: Globe
 var rig: CameraRig
+var sun_light: DirectionalLight3D
+var world_env: WorldEnvironment
 var ui: Control
 var state: Dictionary = {}
 var templates: Array = []
@@ -205,11 +207,73 @@ func _exit_tree() -> void:
 func _setup_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.015, 0.02, 0.035)
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	var world := WorldEnvironment.new()
-	world.environment = env
-	add_child(world)
+	env.background_color = Color(0.008, 0.012, 0.024)
+	# Subtle deep-space / sky ambient fill so dark valleys and night silhouettes stay legible.
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.11, 0.17, 0.30)
+	env.ambient_light_energy = 0.24
+	# ACES Filmic tonemapping calibrated for planetary dynamic range without clipping snow/clouds.
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.98
+	env.tonemap_white = 6.0
+	# Subtle HDR glow / bloom (catches solar corona, atmospheric rim, lava, and glowing borders).
+	env.glow_enabled = true
+	env.glow_normalized = true
+	env.glow_intensity = 0.34
+	env.glow_strength = 0.68
+	env.glow_bloom = 0.06
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.glow_hdr_threshold = 1.22
+	env.glow_hdr_scale = 2.0
+	env.glow_hdr_luminance_cap = 8.0
+	env.set_glow_level(0, 0.0)
+	env.set_glow_level(1, 0.25)
+	env.set_glow_level(2, 0.85)
+	env.set_glow_level(3, 0.65)
+	env.set_glow_level(4, 0.30)
+	env.set_glow_level(5, 0.12)
+	# SSAO for mountain range & river valley crevice depth (radius adapts dynamically with zoom).
+	env.ssao_enabled = true
+	env.ssao_radius = 0.045
+	env.ssao_intensity = 1.35
+	env.ssao_power = 1.8
+	env.ssao_detail = 0.55
+	env.ssao_horizon = 0.08
+	env.ssao_sharpness = 0.92
+	# SSIL for gentle terrain bounce light in valleys and leeward slopes.
+	env.ssil_enabled = true
+	env.ssil_radius = 0.10
+	env.ssil_intensity = 0.42
+	env.ssil_sharpness = 0.90
+	env.ssil_normal_rejection = 1.0
+	# Cohesive subtle color grading.
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.02
+	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 1.07
+
+	world_env = WorldEnvironment.new()
+	world_env.name = "WorldEnvironment"
+	world_env.environment = env
+	add_child(world_env)
+
+	# Physically plausible solar DirectionalLight3D with 4-split soft PCF shadows.
+	sun_light = DirectionalLight3D.new()
+	sun_light.name = "SunLight"
+	sun_light.light_color = Color(1.0, 0.965, 0.91)
+	sun_light.light_energy = 2.05
+	sun_light.shadow_enabled = true
+	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun_light.directional_shadow_blend_splits = true
+	sun_light.directional_shadow_max_distance = 5.5
+	sun_light.directional_shadow_split_1 = 0.08
+	sun_light.directional_shadow_split_2 = 0.22
+	sun_light.directional_shadow_split_3 = 0.50
+	sun_light.shadow_bias = 0.015
+	sun_light.shadow_normal_bias = 1.6
+	sun_light.shadow_blur = 2.0
+	add_child(sun_light)
+
 	_add_starfield()
 
 
@@ -998,15 +1062,54 @@ func _update_sun() -> void:
 		day_night = 0.0
 	sun_direction = sun
 	globe.set_sun(sun, day_night)
+	_sync_lighting_and_globals(sun, day_night)
 	moon_view.sun_dir = sun
 	moon_view.advance(delta, not paused, Game.settings.reduce_motion)
 	event_view.advance(delta, flow_time, sun, day_night, Game.settings.reduce_motion)
+	if society_view:
+		society_view.set_lighting(sun, day_night, not Game.settings.reduce_motion)
 	# Seasons on the globe: the annual climate's ice range swept by the
 	# illustrative year (in the seasonal mode the range is zero).
 	globe.set_motion(flow_time, _season_cos, Game.settings.reduce_motion)
 	# Map light for relief shading follows the camera (upper left of the view).
 	var cam_basis := rig.global_transform.basis
 	globe.set_map_light((cam_basis.z * 0.8 + cam_basis.y * 0.6 - cam_basis.x * 0.4).normalized())
+
+
+# Synchronizes the real DirectionalLight3D sun, zoom-adaptive SSAO/shadow cascades,
+# and global shader uniforms (u_camera_altitude, u_zoom_blend, u_planet_time).
+func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
+	var altitude := maxf(rig.distance - 1.0, 0.01)
+	if region_view and region_view.active and region_view.camera:
+		altitude = maxf(region_view.camera.global_position.length() - 1.0, 0.004)
+	var zoom_blend := clampf(smoothstep(0.06, 0.55, altitude), 0.0, 1.0)
+	RenderingServer.global_shader_parameter_set("u_camera_altitude", altitude)
+	RenderingServer.global_shader_parameter_set("u_zoom_blend", zoom_blend)
+	RenderingServer.global_shader_parameter_set("u_planet_time", 0.0 if Game.settings.reduce_motion else flow_time)
+
+	if sun_light:
+		var pbr_active := day_night > 0.01 and globe.overlay == 0
+		sun_light.visible = pbr_active
+		sun_light.shadow_enabled = pbr_active
+		if pbr_active:
+			var up_hint := Vector3.UP if absf(sun.y) < 0.96 else Vector3.RIGHT
+			sun_light.global_transform = Transform3D(Basis.looking_at(-sun, up_hint), sun * 8.0)
+			# Concentrate shadow cascade texels on mountain ridges during regional close-ups.
+			var shadow_dist := lerpf(0.35, 5.5, zoom_blend)
+			sun_light.directional_shadow_max_distance = shadow_dist
+			sun_light.shadow_bias = lerpf(0.014, 0.018, zoom_blend)
+			var sky_light: Vector3 = state.get("sky", {}).get("light", Vector3.ONE)
+			var peak := maxf(maxf(sky_light.x, sky_light.y), maxf(sky_light.z, 0.01))
+			sun_light.light_color = Color(1.0, 0.965, 0.91) * Color(
+				lerpf(1.0, sky_light.x / peak, 0.45),
+				lerpf(1.0, sky_light.y / peak, 0.45),
+				lerpf(1.0, sky_light.z / peak, 0.45)
+			)
+	if world_env and world_env.environment:
+		var env := world_env.environment
+		env.ssao_radius = clampf(altitude * 0.042, 0.0035, 0.055)
+		env.ssil_radius = clampf(altitude * 0.095, 0.008, 0.12)
+		env.ambient_light_energy = 0.24 if (globe.overlay == 0 and day_night > 0.5) else 0.0
 
 
 func _update_cursor() -> void:
