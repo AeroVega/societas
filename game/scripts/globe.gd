@@ -35,7 +35,12 @@ var _tex_e: ImageTexture
 var _e_key := -1              # texture E's key as last uploaded (0: it changes every snapshot)
 var _tex_f: ImageTexture      # life's arrival, its cover, wet ground (sprint 5)
 var _tex_g: ImageTexture      # Part 2: soil water, fields, crops, floods (sprint 6)
+var _tex_h: ImageTexture      # Part 2: zero-alloc per-hex culture id, secondary id, pop density, flags
+var _terrain_noise_tex: ImageTexture
+var _terrain_normal_tex: ImageTexture
+var _water_normal_tex: ImageTexture
 var _g_key := 0
+var _h_key := 0
 var _g_upload_ms := 0
 const G_UPLOAD_MS := 200  # texture G goes up at most five times a second (a season flies by at speed)
 var _f_key := -1
@@ -60,9 +65,12 @@ var day_night_shown := 1.0
 
 
 func _ready() -> void:
+	_build_procedural_noise_textures()
 	_smooth_material = _surface_material("res://assets/shaders/globe.gdshader")
+	_bind_procedural_textures(_smooth_material)
 	_cells_material = _surface_material("res://assets/shaders/globe_cells.gdshader")
 	_smooth = _surface_instance("Surface", _smooth_material)
+	_smooth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_cells = _surface_instance("RawCells", _cells_material)
 	_cells.visible = false
 
@@ -86,8 +94,8 @@ func _ready() -> void:
 	_atmo_material = ShaderMaterial.new()
 	_atmo_material.shader = load("res://assets/shaders/atmosphere.gdshader")
 	var sphere := SphereMesh.new()
-	sphere.radius = 1.022
-	sphere.height = 2.044
+	sphere.radius = 1.036
+	sphere.height = 2.072
 	sphere.radial_segments = 96
 	sphere.rings = 48
 	_atmosphere = MeshInstance3D.new()
@@ -106,6 +114,83 @@ func _ready() -> void:
 	_arrows.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	_arrows.visible = false
 	add_child(_arrows)
+
+
+# Generates seamless, mipmapped FastNoiseLite textures once at startup for
+# world-space triplanar terrain detail, ridge normals, and dual-layer ocean ripples.
+func _build_procedural_noise_textures() -> void:
+	const SZ := 256
+	var fbm_noise := FastNoiseLite.new()
+	fbm_noise.seed = 4091
+	fbm_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fbm_noise.frequency = 0.022
+	fbm_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	fbm_noise.fractal_octaves = 5
+	fbm_noise.fractal_lacunarity = 2.05
+	fbm_noise.fractal_gain = 0.52
+
+	var ridge_noise := FastNoiseLite.new()
+	ridge_noise.seed = 7331
+	ridge_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	ridge_noise.frequency = 0.026
+	ridge_noise.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	ridge_noise.fractal_octaves = 4
+	ridge_noise.fractal_lacunarity = 2.1
+	ridge_noise.fractal_gain = 0.55
+
+	var grain_noise := FastNoiseLite.new()
+	grain_noise.seed = 9187
+	grain_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	grain_noise.frequency = 0.065
+	grain_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	grain_noise.fractal_octaves = 3
+
+	var img_r := fbm_noise.get_seamless_image(SZ, SZ)
+	var img_g := ridge_noise.get_seamless_image(SZ, SZ)
+	var img_b := grain_noise.get_seamless_image(SZ, SZ)
+
+	var packed := PackedByteArray()
+	packed.resize(SZ * SZ * 3)
+	var br := img_r.get_data()
+	var bg := img_g.get_data()
+	var bb := img_b.get_data()
+	for i in SZ * SZ:
+		packed[3 * i + 0] = br[i]
+		packed[3 * i + 1] = bg[i]
+		packed[3 * i + 2] = bb[i]
+	var noise_img := Image.create_from_data(SZ, SZ, false, Image.FORMAT_RGB8, packed)
+	noise_img.generate_mipmaps()
+	_terrain_noise_tex = ImageTexture.create_from_image(noise_img)
+
+	# Terrain bump normal map from ridged + FBM height blend.
+	var bump_bytes := PackedByteArray()
+	bump_bytes.resize(SZ * SZ)
+	for i in SZ * SZ:
+		bump_bytes[i] = clampi(int(round(0.45 * float(br[i]) + 0.55 * float(bg[i]))), 0, 255)
+	var terrain_n := Image.create_from_data(SZ, SZ, false, Image.FORMAT_L8, bump_bytes)
+	terrain_n.bump_map_to_normal_map(4.2)
+	terrain_n.generate_mipmaps()
+	_terrain_normal_tex = ImageTexture.create_from_image(terrain_n)
+
+	# Seamless ocean ripple normal map.
+	var wave_noise := FastNoiseLite.new()
+	wave_noise.seed = 20261
+	wave_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	wave_noise.frequency = 0.045
+	wave_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	wave_noise.fractal_octaves = 4
+	wave_noise.fractal_lacunarity = 2.15
+	wave_noise.fractal_gain = 0.50
+	var water_n := wave_noise.get_seamless_image(SZ, SZ)
+	water_n.bump_map_to_normal_map(3.0)
+	water_n.generate_mipmaps()
+	_water_normal_tex = ImageTexture.create_from_image(water_n)
+
+
+func _bind_procedural_textures(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("terrain_noise_tex", _terrain_noise_tex)
+	m.set_shader_parameter("terrain_normal_tex", _terrain_normal_tex)
+	m.set_shader_parameter("water_normal_tex", _water_normal_tex)
 
 
 func _surface_material(shader_path: String) -> ShaderMaterial:
@@ -136,10 +221,11 @@ func _set_surface(param: String, value) -> void:
 # Another surface drawn from the globe's data and uniforms (the region patch).
 func add_surface_material(m: ShaderMaterial) -> void:
 	Palette.apply(m)
+	_bind_procedural_textures(m)
 	_extra.append(m)
 	for key in ["overlay", "night_level", "sun_dir", "day_night", "tau_air", "map_light", "flow_time", "season_cos",
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
-			"region_angle", "region_cut", "lava_sites", "lava_count", "lava_radius"]:
+			"region_angle", "region_cut", "lava_sites", "lava_count", "lava_radius", "society_on", "culture_tex_on"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
 			m.set_shader_parameter(key, v)
@@ -147,6 +233,10 @@ func add_surface_material(m: ShaderMaterial) -> void:
 	if not tex.is_empty():
 		for k in ["a", "b", "c", "d", "e", "f"]:
 			m.set_shader_parameter("data_" + k, tex[k])
+		if _tex_g != null:
+			m.set_shader_parameter("data_g", _tex_g)
+		if _tex_h != null:
+			m.set_shader_parameter("data_h", _tex_h)
 		m.set_shader_parameter("tex_width", tex["width"])
 
 
@@ -225,30 +315,29 @@ func _arrow_mesh() -> ArrayMesh:
 	return mesh
 
 
-# Uploads the snapshot's data textures and parameters.
+# Uploads the snapshot's data textures and parameters via the zero-allocation C++
+# GDExtension texture pipeline (persistent staging buffers + in-place ImageTexture::update).
 func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var w: int = sim.get_texture_width()
 	var h: int = sim.get_texture_height()
 	if h <= 0:
 		return
-	var img_a := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_a())
-	var img_b := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_b())
-	var img_c := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_c())
-	var img_d := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_d())
-	# Texture E (ash, haze, steam, the current's heat) changes only with the
-	# terrain while the air is clear and no sea steams: skip the upload then.
+	var resized := _tex_a == null or _tex_size != Vector2i(w, h)
 	var e_key: int = sim.get_texture_e_key()
-	var fresh_e := e_key == 0 or e_key != _e_key or _tex_e == null or _tex_size != Vector2i(w, h)
+	var fresh_e := e_key == 0 or e_key != _e_key or _tex_e == null or resized
 	_e_key = e_key
-	var img_e: Image = Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_e()) if fresh_e else null
-	# Texture F (life) changes with the history, once a simulated year in
-	# Part 2, and every snapshot while a paid rain shows.
 	var f_key: int = sim.get_texture_f_key()
-	var fresh_f := f_key == 0 or f_key != _f_key or _tex_f == null or _tex_size != Vector2i(w, h)
+	var fresh_f := f_key == 0 or f_key != _f_key or _tex_f == null or resized
 	_f_key = f_key
-	var img_f: Image = Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_f()) if fresh_f else null
-	_img_c = img_c
-	if _tex_a == null or _tex_size != Vector2i(w, h):
+
+	if resized:
+		var img_a := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_a())
+		var img_b := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_b())
+		var img_c := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_c())
+		var img_d := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_d())
+		var img_e := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_e())
+		var img_f := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_f())
+		_img_c = img_c
 		_tex_a = ImageTexture.create_from_image(img_a)
 		_tex_b = ImageTexture.create_from_image(img_b)
 		_tex_c = ImageTexture.create_from_image(img_c)
@@ -266,15 +355,11 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			m.set_shader_parameter("tex_width", w)
 			m.set_shader_parameter("arrival_per_myr", SimCore.society_rules()["arrival_per_myr"])
 	else:
-		_tex_a.update(img_a)
-		_tex_b.update(img_b)
-		_tex_c.update(img_c)
-		_tex_d.update(img_d)
-		if fresh_e:
-			_tex_e.update(img_e)
-		if fresh_f:
-			_tex_f.update(img_f)
-	# Texture G (Part 2) changes with the season, the player's weather and the people.
+		# Zero-allocation native C++ update into persistent staging Images -> ImageTexture.update().
+		var mask := 1 | 2 | 4 | 8 | (16 if fresh_e else 0) | (32 if fresh_f else 0)
+		sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, mask)
+
+	# Texture G (Part 2): soil water, fields, crops, floods.
 	var g_key: int = sim.get_texture_g_key()
 	var g_due: bool = Time.get_ticks_msec() - _g_upload_ms >= G_UPLOAD_MS or state.get("paused", false)
 	if g_key == 0:
@@ -283,14 +368,30 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	elif (g_key != _g_key and g_due) or _tex_g == null or _tex_g.get_size() != Vector2(w, h):
 		_g_upload_ms = Time.get_ticks_msec()
 		_g_key = g_key
-		var img_g := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_g())
 		if _tex_g == null or _tex_g.get_size() != Vector2(w, h):
+			var img_g := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_g())
 			_tex_g = ImageTexture.create_from_image(img_g)
 			for m in [_smooth_material, _cells_material] + _extra:
 				m.set_shader_parameter("data_g", _tex_g)
 		else:
-			_tex_g.update(img_g)
+			sim.sync_gpu_texture_g(_tex_g)
 		_set_surface("society_on", 1.0)
+
+	# Texture H (Part 2): zero-alloc per-hex culture ID, secondary ID, population density, border/war flags.
+	var h_key: int = sim.get_texture_h_key()
+	if h_key == 0:
+		_set_surface("culture_tex_on", 0.0)
+		_h_key = 0
+	elif h_key != _h_key or _tex_h == null or _tex_h.get_size() != Vector2(w, h):
+		_h_key = h_key
+		if _tex_h == null or _tex_h.get_size() != Vector2(w, h):
+			var img_h := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_h())
+			_tex_h = ImageTexture.create_from_image(img_h)
+			for m in [_smooth_material, _cells_material] + _extra:
+				m.set_shader_parameter("data_h", _tex_h)
+		else:
+			sim.sync_gpu_texture_h(_tex_h)
+		_set_surface("culture_tex_on", 1.0)
 	var params: Dictionary = state.get("params", {})
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)
@@ -418,8 +519,9 @@ func set_motion(flow_time: float, season: float, reduced: bool) -> void:
 
 # The ripple: remember the rainfall before a change...
 func capture_ripple_base() -> void:
-	if _img_c == null:
+	if _sim == null or _tex_size.y <= 0:
 		return
+	_img_c = Image.create_from_data(_tex_size.x, _tex_size.y, false, Image.FORMAT_RGBAH, _sim.get_texture_c())
 	_ripple_base = _img_c.duplicate()
 	var tex := ImageTexture.create_from_image(_ripple_base)
 	for m in [_smooth_material, _cells_material]:
@@ -429,6 +531,8 @@ func capture_ripple_base() -> void:
 # ...and after it, light up where the rain shifted for a few seconds. Returns
 # whether the rain moved noticeably anywhere (a sample of the cells).
 func show_ripple() -> bool:
+	if _sim != null and _tex_size.y > 0:
+		_img_c = Image.create_from_data(_tex_size.x, _tex_size.y, false, Image.FORMAT_RGBAH, _sim.get_texture_c())
 	if _ripple_base == null or _img_c == null or _ripple_base.get_size() != _img_c.get_size():
 		return false
 	_ripple_until = Time.get_ticks_msec() + RIPPLE_MS

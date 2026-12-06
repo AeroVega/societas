@@ -1,28 +1,35 @@
-// Close-up terrain over the land the species knows (sprint 5). The core
-// builds the patch: each vertex carries the three globe cells around it and
-// their weights (CUSTOM0.xyz and CUSTOM1.xyz), so it reads the same data
-// textures as the globe and its colours match; its height (CUSTOM0.w) adds
-// seeded detail to the cells' smooth surface. Past the ragged edge of the
-// known land it gives way to the globe (globe.gdshader cuts the same edge).
+// Close-up regional terrain patch shader (Godot 4.7 Forward+):
+//   - Seamless triplanar terrain micro-detail & bathymetric ocean matching globe.gdshader
+//   - Clean anti-aliased hex contour lines computed directly from CUSTOM1.xyz barycentrics,
+//     hugging the exact terrain surface and normal at regional zoom
+//   - Grazing DirectionalLight3D soft PCF shadows + subtle aerial perspective haze
 shader_type spatial;
-render_mode unshaded, cull_back, depth_draw_opaque;
+render_mode cull_back, depth_draw_opaque;
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
+#include "res://assets/shaders/planet_surface.gdshaderinc"
 
-varying float v_elev;
-varying float v_smooth;   // the cells' own interpolated height, under the detail
-varying float v_temp;
-varying float v_precip;
-varying float v_ice;
-varying float v_wind_u;
-varying float v_rain;
-varying float v_annual_t;
+varying vec4 v_pack_a;     // elev, smooth_elev, temp, precip
+varying vec4 v_pack_b;     // ice, wind_u, wind_v, annual_t
+varying vec4 v_pack_c;     // annual_rain, season_ice, pop_density, is_border
+#define v_elev v_pack_a.x
+#define v_smooth v_pack_a.y
+#define v_temp v_pack_a.z
+#define v_precip v_pack_a.w
+#define v_ice v_pack_b.x
+#define v_wind_u v_pack_b.y
+#define v_wind_v v_pack_b.z
+#define v_annual_t v_pack_b.w
+#define v_rain v_pack_c.x
+#define v_season v_pack_c.y
+#define v_pop_density v_pack_c.z
+#define v_is_border v_pack_c.w
 varying vec2 v_current;
-varying float v_season;
 varying vec4 v_air;
 varying vec3 v_biome;
 varying vec3 v_life;
 varying vec4 v_society;
+varying vec3 v_bary;       // 3-cell barycentric weights for anti-aliased hex contour lines
 varying vec3 v_normal;
 varying vec3 sphere_dir;
 
@@ -30,6 +37,7 @@ void vertex() {
 	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0), e = vec4(0.0);
 	vec3 biome = vec3(0.0), life = vec3(0.0);
 	vec4 soc = vec4(0.0);
+	float pop_d = 0.0, border_f = 0.0;
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
 		float w = CUSTOM1[i];
@@ -42,6 +50,12 @@ void vertex() {
 		life += w * fetch_f(id);
 		soc += w * (society_on > 0.0 ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0));
 		biome += w * biome_colour(bi.r);
+		if (culture_tex_on > 0.0) {
+			vec4 h_tex = fetch_h(id);
+			pop_d += w * h_tex.b;
+			float flags = round(h_tex.a * 255.0);
+			border_f += w * mod(floor(flags / 2.0), 2.0);
+		}
 	}
 	float h = CUSTOM0.w;
 	sphere_dir = normalize(VERTEX);
@@ -52,6 +66,7 @@ void vertex() {
 	v_precip = a.b;
 	v_ice = a.a;
 	v_wind_u = b.g;
+	v_wind_v = b.b;
 	v_annual_t = b.a;
 	v_rain = c.b;
 	v_current = d.gb;
@@ -60,32 +75,94 @@ void vertex() {
 	v_biome = biome;
 	v_life = life;
 	v_society = soc;
+	v_pop_density = pop_d;
+	v_is_border = border_f;
+	v_bary = CUSTOM1.xyz;
 	v_normal = NORMAL;
 }
 
 void fragment() {
 	vec3 up = normalize(sphere_dir);
 	if (angle_to(up, region_dir) >= region_edge(up)) discard;
+
 	float above = v_elev - ocean_level;
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
 	float ice = season_ice(v_ice, v_season, up);
-	// The detail's own peaks hold snow where the cells' mean would not: the
-	// air cools 6.5 K for every kilometre the detail rises above it.
+	// Detailed alpine peaks hold snow where the coarser cell mean would not (6.5 K/km lapse rate).
 	float peak_t = v_annual_t - 6.5e-3 * max(v_elev - v_smooth, 0.0);
 	ice = max(ice, land * smoothstep(0.0, -6.0, peak_t));
-	vec3 col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, 0.0, up, v_current, v_air);
-	if (overlay == 0) col = with_life(col, land, v_life, v_annual_t, v_rain, ice);
-	if (overlay == 0) col = with_society(col, land * (1.0 - ice), v_society, up, 4200.0);
-	// Steep ground shows bare rock through its cover.
-	vec3 nw = normalize(v_normal);
-	float steep = 1.0 - smoothstep(0.80, 0.97, dot(nw, up));
-	col = mix(col, mix(tc_rock_high.rgb, tc_rock_wet.rgb, 0.5), steep * 0.6 * land * float(overlay == 0));
-	// Close up, the ground breaks into patches: groves, clearings, scree
-	// (painterly texture on the cells' colour, fixed in place like the detail).
+
+	vec3 macro_nw = normalize(mix(up, normalize(v_normal), land));
+	vec3 view_ws = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+	float pbr_mode = day_night * float(overlay == 0);
+
+	vec3 col;
+	vec3 final_nw = macro_nw;
+	float rough = 0.85;
+	float spec = 0.20;
+	float ao = 1.0;
+	vec3 emit = vec3(0.0);
+
 	if (overlay == 0) {
-		float patches = fbm(up * 2600.0, 3) * 0.7 + value_noise(up * 9000.0) * 0.3;
-		col *= mix(1.0, 0.86 + 0.28 * patches, land);
+		PlanetSurface surf = evaluate_true_colour_surface(
+			up, macro_nw, view_ws, land, v_elev, v_annual_t, v_rain, ice,
+			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, 4200.0
+		);
+		col = surf.albedo;
+		final_nw = surf.normal_ws;
+		rough = surf.roughness;
+		spec = surf.specular;
+		ao = surf.ao;
+
+		// Subtle anti-aliased hex contour lines hugging the exact terrain surface & normal at regional zoom.
+		float hex_line = hex_contour_mask(v_bary);
+		if (hex_line > 0.001) {
+			float ink_strength = hex_grid_opacity * mix(0.28, 1.0, land) * (1.0 + 0.45 * v_is_border);
+			vec3 contour_ink = mix(col * 0.62, vec3(0.92, 0.86, 0.72), 0.16);
+			col = mix(col, contour_ink, hex_line * ink_strength);
+		}
+
+		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
+		float view_dist = length(VERTEX);
+		float aerial = smoothstep(0.04, 0.28, view_dist) * (1.0 - u_zoom_blend);
+		vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, v_air.x, v_air.y);
+		col = mix(col, sky_haze, aerial * 0.36);
+
+		// Subtle dusk glow & night fill.
+		float sun_h = dot(up, sun_dir);
+		float day_f = smoothstep(-0.12, 0.12, sun_h);
+		float night_f = (1.0 - day_f) * day_night;
+		vec3 dusk = vec3(0.36, 0.14, 0.025) * (1.0 + 2.0 * v_air.y) * exp(-v_air.x);
+		emit += dusk * day_night * exp(-pow((sun_h + 0.02) / (0.048 + 0.03 * v_air.y), 2.0)) * 0.16;
+		emit += (col * night_level * 0.45 + vec3(0.004, 0.007, 0.016)) * night_f;
+	} else {
+		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, 0.0, up, v_current, v_air);
 	}
-	col = lit(col, mix(up, nw, land), up, v_air.xy);
-	ALBEDO = col;
+
+	col = apply_surface_indicators(col, up, emit);
+
+	if (pbr_mode < 0.999) {
+		vec3 map_l = normalize(map_light);
+		float relief = clamp(1.0 + 2.2 * (dot(final_nw, map_l) - dot(up, map_l)), 0.58, 1.32);
+		vec3 even_col = col * relief;
+		if (overlay == 0) {
+			even_col *= sunlight(1.0, v_air.x, v_air.y);
+		}
+		emit = mix(even_col, emit, pbr_mode);
+	}
+
+	NORMAL = normalize((VIEW_MATRIX * vec4(final_nw, 0.0)).xyz);
+	ALBEDO = col * pbr_mode;
+	ROUGHNESS = rough;
+	METALLIC = 0.0;
+	SPECULAR = spec;
+	AO = ao;
+	EMISSION = emit;
+}
+
+void light() {
+	apply_planet_directional_light(
+		normalize(sphere_dir), v_air.xy, NORMAL, VIEW, LIGHT, LIGHT_COLOR, ATTENUATION,
+		ROUGHNESS, SPECULAR_AMOUNT, DIFFUSE_LIGHT, SPECULAR_LIGHT
+	);
 }

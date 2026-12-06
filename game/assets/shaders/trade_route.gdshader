@@ -1,0 +1,74 @@
+// Zoom-adaptive cartographic trade, road & raid route shader (Pass 2):
+//   - Planetary zoom: refined glowing trade arcs with animated flow pulses
+//   - Regional zoom: organic cartographic dashed trails / worn roads hugging terrain
+//   - UV.x = arc distance along route, UV.y = 0..1 across width, UV2.x = route kind
+//     (0 contact dashed, 1 trade flow, 2 raid, 3 dried riverbed).
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled;
+
+global uniform float u_zoom_blend;
+global uniform float u_planet_time;
+
+uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
+uniform float day_night = 1.0;
+uniform float motion_on = 1.0;
+
+varying vec4 v_col;
+varying vec2 v_uv;
+varying vec2 v_uv2;
+varying vec3 v_world_dir;
+
+void vertex() {
+	v_col = COLOR;
+	v_uv = UV;
+	v_uv2 = UV2;
+	v_world_dir = normalize(VERTEX);
+}
+
+void fragment() {
+	vec3 up = normalize(v_world_dir);
+	float sun_h = dot(up, normalize(sun_dir));
+	float day = mix(1.0, smoothstep(-0.15, 0.18, sun_h), day_night);
+	float light_mod = mix(0.35, 1.0, day);
+
+	float d = abs(v_uv.y - 0.5) * 2.0;
+	float fw = max(fwidth(d), 0.03);
+	float kind = v_uv2.x;
+	float busy = clamp(v_uv2.y, 0.0, 1.0);
+
+	// Soft anti-aliased cross-section: crisp core + dark ground-contrast casing.
+	float core_w = mix(0.42, 0.54, u_zoom_blend);
+	float core = 1.0 - smoothstep(core_w - fw, core_w + fw * 1.4, d);
+	float casing = (1.0 - smoothstep(core_w, 0.96, d)) * 0.48;
+
+	// Pattern along the route by kind.
+	float pattern = 1.0;
+	float pulse_boost = 0.0;
+	if (kind < 0.5 || kind > 2.5) {
+		// Contact trail or dried riverbed: clean cartographic dashes.
+		float dash_freq = mix(24.0, 9.0, u_zoom_blend);
+		float s = sin(v_uv.x * dash_freq);
+		pattern = smoothstep(-0.15, 0.20, s);
+	} else if (kind < 1.5) {
+		// Active trade route: subtle traveling golden flow pulse.
+		float flow_freq = mix(14.0, 6.0, u_zoom_blend);
+		float phase = v_uv.x * flow_freq - u_planet_time * 1.8 * motion_on;
+		pulse_boost = pow(0.5 + 0.5 * sin(phase), 3.0) * (0.25 + 0.55 * busy);
+		// Fine stitch texture at regional zoom so it reads like a mapped road.
+		float stitch = mix(0.78 + 0.22 * sin(v_uv.x * 48.0), 1.0, u_zoom_blend);
+		pattern = stitch;
+	} else {
+		// Raid route: urgent crimson pulse.
+		float phase = v_uv.x * 16.0 - u_planet_time * 3.0 * motion_on;
+		pulse_boost = pow(0.5 + 0.5 * sin(phase), 2.0) * 0.45;
+	}
+
+	vec3 casing_col = vec3(0.05, 0.04, 0.035);
+	vec3 route_col = v_col.rgb * (light_mod + pulse_boost * mix(0.45, 1.15, u_zoom_blend));
+	vec3 col = mix(casing_col, route_col, core);
+	float alpha = clamp(max(core * 0.92, casing), 0.0, 1.0) * pattern * v_col.a;
+	if (alpha < 0.01) discard;
+
+	ALBEDO = col;
+	ALPHA = alpha;
+}
