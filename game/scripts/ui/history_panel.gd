@@ -11,6 +11,7 @@ var main: Node
 var _box: VBoxContainer
 var _key := ""
 var _titles := {}  # record id -> [title, years], for entries that trace back to another
+var _chain_from := -1  # sprint 8: an entry shown first with what it traces back to (-1: none)
 
 
 func setup(main_node: Node) -> void:
@@ -38,8 +39,18 @@ func setup(main_node: Node) -> void:
 func toggle() -> void:
 	if UiMotion.is_shown(self):
 		UiMotion.conceal(self, Vector2(1.0, 0.5))
+		_chain_from = -1
 	else:
 		refresh(true)
+		UiMotion.reveal(self, Vector2(1.0, 0.5))
+
+
+# Sprint 8: opens the record with an entry first, followed back through what
+# it grew from (each entry's "because of"), however old.
+func show_chain(record_id: int) -> void:
+	_chain_from = record_id
+	refresh(true)
+	if not UiMotion.is_shown(self):
 		UiMotion.reveal(self, Vector2(1.0, 0.5))
 
 
@@ -53,13 +64,15 @@ func refresh(force := false) -> void:
 		return
 	var state: Dictionary = main.state
 	var ms: Array = state.get("eon", {}).get("milestones", [])
-	var key := "%d|%d|%s" % [ms.size(), int(state.get("society", {}).get("record_key", 0)), state.get("species", {}).get("name", "")]
+	var key := "%d|%d|%s|%d" % [ms.size(), int(state.get("society", {}).get("record_key", 0)), state.get("species", {}).get("name", ""), _chain_from]
 	if key == _key and not force:
 		return
 	_key = key
 	for c in _box.get_children():
 		c.queue_free()
 	_box.add_child(UiTheme.heading("The planet's history", UiTheme.FONT_SIZE + 6))
+	if _chain_from >= 0 and not ms.is_empty():
+		_add_chain(main.sim.get_record(), float(state.get("species", {}).get("emerged_years", 0.0)))
 	if ms.is_empty():
 		_box.add_child(UiTheme.note("The history begins when you begin the age of life."))
 		return
@@ -97,6 +110,38 @@ func refresh(force := false) -> void:
 		_add_entry(e, emerged)
 	if record.size() > 40:
 		_box.add_child(UiTheme.note("Older entries are kept in the save; the panel shows the newest 40."))
+
+
+# Sprint 8: the chosen entry, then each entry it grew from, oldest last.
+func _add_chain(record: Array, emerged: float) -> void:
+	var by_id := {}
+	for e in record:
+		by_id[int(e["id"])] = e
+		_titles[int(e["id"])] = [String(e["title"]), float(e["years"])]
+	_box.add_child(UiTheme.heading("Traced back"))
+	_box.add_child(UiTheme.note("From what is there now, back to what began it."))
+	var id := _chain_from
+	var shown := 0
+	while by_id.has(id) and shown < 6:
+		var e: Dictionary = by_id[id]
+		if shown > 0:
+			var arrow := UiTheme.note("which grew from")
+			arrow.add_theme_color_override("font_color", UiTheme.ACCENT)
+			_box.add_child(arrow)
+		_add_entry(e, emerged)
+		shown += 1
+		id = int(e.get("cause_record", -1))
+	if shown == 0:
+		_box.add_child(UiTheme.note("The record no longer holds this story; the place itself still says what it knows."))
+	var close := UiTheme.button("Back to the whole record", _clear_chain)
+	close.focus_mode = Control.FOCUS_NONE
+	_box.add_child(close)
+	_box.add_child(HSeparator.new())
+
+
+func _clear_chain() -> void:
+	_chain_from = -1
+	refresh(true)
 
 
 func _add_entry(e: Dictionary, emerged: float) -> void:

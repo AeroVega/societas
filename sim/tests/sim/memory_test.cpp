@@ -204,13 +204,20 @@ TEST_CASE("a deadly flood nobody answered is remembered: villages on its flood g
     REQUIRE(moved != nullptr);
     CHECK(moved->cause_record == m->record);
     CHECK(moved->cause.find("died of hunger") != std::string::npos);
-    // Every village of theirs on that flood ground moved; no other did. Each stays in its district and builds toward its higher side.
+    // The villages the flood reached, of the people who tell it, on its flood ground, moved; no other did.
+    // Each stays in its district and builds toward its higher side.
+    const Problem *p = nullptr;
+    for (const Problem &q : s.problems)
+        if (q.record == flood->id) p = &q;
+    REQUIRE(p != nullptr);
     REQUIRE(!above(s).empty());
     for (const Group &g : s.groups) {
+        const bool reached = std::find(p->groups.begin(), p->groups.end(), g.id) != p->groups.end();
         const bool covered = g.people == m->people && on_flood_ground(w, g.cell) &&
                              w.distance_km(m->place, w.grid().center(g.cell)) <= m->radius_km;
-        CHECK(g.above_flood() == covered);
+        if (g.founded_years <= m->years) CHECK(g.above_flood() == (reached && covered));
         if (!g.above_flood()) continue;
+        CHECK(covered);
         CHECK(g.flood_myth == m->id);
         REQUIRE(g.uphill >= 0);
         CHECK(w.elevation()[g.uphill] > w.elevation()[g.cell]);
@@ -303,57 +310,6 @@ TEST_CASE("the next flood finds the granaries above the flood line dry, and the 
     CHECK(told->effect.find("since year") != std::string::npos);
 }
 
-TEST_CASE("the memory is the people's: their other villages on that flood ground move too; another people's don't") {
-    Land l(7);  // cells about 28 km apart: neighbours well within the story's reach
-    l.seed = 3;  // a year whose weather lets the flood, not a drought, be what they remember
-    SocietyWorld w;
-    l.world(w);
-    Species sp = species_at(l);
-    Society s = farming_society(w, sp);
-    const int a = flood_ground_cell(w);
-    REQUIRE(a >= 0);
-    // The next village downstream, of the same people, and the main one upstream, of another.
-    const Drainage &d = w.drainage();
-    const int b = d.receiver[a];
-    int c = -1;
-    for (int k = d.donor_offsets[a]; k < d.donor_offsets[a + 1]; ++k)
-        if (c < 0 || d.flow_km3[d.donors[k]] > d.flow_km3[c]) c = d.donors[k];
-    REQUIRE(b >= 0);
-    REQUIRE(c >= 0);
-    REQUIRE(on_flood_ground(w, b));
-    REQUIRE(on_flood_ground(w, c));
-    People other;
-    other.id = s.next_people++;
-    other.name = "Tavi";
-    other.home = w.grid().center(c);
-    s.peoples.push_back(other);
-    add_group(s, w, a, w.land(a).farm() * 0.8, 0.15);
-    add_group(s, w, b, 200.0, 1.5);
-    add_group(s, w, c, 200.0, 1.5, other.id);
-    flood_rain(s, w, a, s.season_start_years, 3000.0);
-    run_through_flood(s, w, sp);
-    const Myth *m = flood_myth(s);
-    REQUIRE(m != nullptr);
-    REQUIRE(m->people == 0);
-    REQUIRE(w.distance_km(m->place, w.grid().center(b)) <= m->radius_km);
-    REQUIRE(w.distance_km(m->place, w.grid().center(c)) <= m->radius_km);
-    const Group *ga = nullptr, *gb = nullptr, *gc = nullptr;
-    for (const Group &g : s.groups) {
-        if (g.cell == a && g.people == 0) ga = &g;
-        if (g.cell == b && g.people == 0) gb = &g;
-        if (g.cell == c && g.people == other.id) gc = &g;
-    }
-    REQUIRE(ga != nullptr);
-    REQUIRE(gb != nullptr);
-    REQUIRE(gc != nullptr);
-    CHECK(ga->above_flood());
-    CHECK(gb->above_flood());   // they tell the story too
-    CHECK(!gc->above_flood());  // they don't: newcomers learn nothing from it
-    CHECK(site_at(s, a) != nullptr);
-    CHECK(site_at(s, b) != nullptr);
-    CHECK(site_at(s, c) == nullptr);
-}
-
 TEST_CASE("the memory, the village above the flood line and the old site are saved and replay the same") {
     Flooded f;
     flood_a_village(f, 0.15);
@@ -424,6 +380,8 @@ namespace {
 struct Route {
     double answer_until = 0.0;
     int32_t move_at_save = -1;  // the cell to move a river toward right after the save (the walkthrough's act)
+    double late_save_at = -1.0;  // a second save, later (the benchmark's late game, with old village sites)
+    std::string late_save_path;
     double years = 1500.0;
     double save_at = -1.0;
     std::string save_path;
@@ -476,7 +434,10 @@ void remembers_route(const Route &r) {
         }
         if (r.save_at > 0.0 && !saved && sim.time_years() - t0 >= r.save_at) {
             saved = true;
+            // Saved paused, so the game opens it where it is (time stopped) and the player acts first.
+            sim.apply(Command::set_paused(true));
             const std::vector<uint8_t> bytes = sim.save();
+            sim.apply(Command::set_paused(false));
             if (FILE *fp = std::fopen(r.save_path.c_str(), "wb")) {
                 std::fwrite(bytes.data(), 1, bytes.size(), fp);
                 std::fclose(fp);
@@ -490,6 +451,17 @@ void remembers_route(const Route &r) {
                 std::printf("%s y%.2f MOVED a river at cell %d (%.6f, %.6f, %.6f): %s\n", tag, sim.time_years() - emerged,
                             r.move_at_save, at.x, at.y, at.z, p.summary.c_str());
             }
+        }
+        if (r.late_save_at > 0.0 && sim.time_years() - t0 >= r.late_save_at && !r.late_save_path.empty()) {
+            sim.apply(Command::set_paused(true));
+            const std::vector<uint8_t> bytes = sim.save();
+            sim.apply(Command::set_paused(false));
+            if (FILE *fp = std::fopen(r.late_save_path.c_str(), "wb")) {
+                std::fwrite(bytes.data(), 1, bytes.size(), fp);
+                std::fclose(fp);
+                std::printf("%s y%.2f SAVED %s (%zu bytes)\n", tag, sim.time_years() - emerged, r.late_save_path.c_str(), bytes.size());
+            }
+            break;
         }
         for (const RecordEntry &e : s.record) {
             const bool flood = e.kind == RecordKind::Problem && e.title.find("floods") != std::string::npos;
@@ -545,6 +517,34 @@ void remembers_route(const Route &r) {
 }
 
 }  // namespace
+
+// The walkthrough's starting save (tools/world-remembers.ps1 runs this): the
+// default world at year 350, as sprint 7's scripted hour plays it, just
+// before the river is moved. Written to build/world_remembers_y350.societas.
+TEST_CASE("the world remembers: write the walkthrough's starting save (tool)" * doctest::skip()) {
+    Route r;
+    r.answer_until = 350.0;
+    r.save_at = 350.0;
+    r.save_path = "build/world_remembers_y350.societas";
+    r.years = 350.0;
+    r.tag = "save";
+    remembers_route(r);
+}
+
+// The benchmark's late game (tools/benchmark.ps1 -Part2Save): the walkthrough played on to year 620,
+// with its old village sites. Written to build/world_remembers_y620.societas.
+TEST_CASE("the world remembers: write the late save (tool)" * doctest::skip()) {
+    Route r;
+    r.answer_until = 350.0;
+    r.save_at = 350.0;
+    r.save_path = "build/world_remembers_y350.societas";
+    r.move_at_save = 173818;
+    r.late_save_at = 620.0;
+    r.late_save_path = "build/world_remembers_y620.societas";
+    r.years = 700.0;
+    r.tag = "late";
+    remembers_route(r);
+}
 
 TEST_CASE("the world remembers: the walkthrough from its save (diagnostic)" * doctest::skip()) {
     Route r;
@@ -659,8 +659,9 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
     for (const RecordEntry &e : s.record)
         if (e.id == story->act_record) flood = &e;
     REQUIRE(flood != nullptr);
-    CHECK(flood->cause_record == moved);
-    CHECK(flood->cause.find("moved here") != std::string::npos);
+    INFO("the story: " << story->title << " (year " << story->years - sim.species().emerged_years << "), from: " << flood->title
+                       << " | " << flood->cause);
+    CHECK(flood->cause_record == moved);  // its "because of" (the cause's words follow whichever villages are hit each season)
     const int32_t story_id = story->id;  // the vectors grow as time runs: keep ids, not pointers
     size_t sites = 0;
     for (const Mark &m : s.marks) {
@@ -678,7 +679,8 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
     run_to(620.0, false);
     int still = 0;
     for (const Mark &m : s.marks) still += m.kind == MarkKind::OldVillage && m.myth == story_id;
-    CHECK(still == static_cast<int>(sites));
+    INFO("sites then " << sites << ", now " << still);
+    CHECK(still >= static_cast<int>(sites));  // more may come from later floods on that flood ground
     bool dry = false;
     for (const RecordEntry &e : s.record) dry = dry || (e.kind == RecordKind::Problem && e.effect.find("stayed dry") != std::string::npos);
     CHECK(dry);

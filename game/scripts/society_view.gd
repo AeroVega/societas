@@ -17,6 +17,11 @@
 # - Burned and abandoned places after a raid, fading over decades.
 # - Voices: a few of the latest, close up, by the place that spoke.
 # - The river tool's preview: the new course in blue, the old bed in sand.
+# Sprint 8:
+# - A village whose people remember a flood there stands above the flood
+#   line, toward its higher side; its old site stays on the riverbank as
+#   the footings of houses on a patch of bare ground, joined to the village
+#   by a worn path, and labelled close up. Old sites never fade.
 class_name SocietyView
 extends Node3D
 
@@ -28,6 +33,10 @@ const DRAWN_KM3 := 4.0           # rivers smaller than this (a normal year's flo
 # for bigger rivers, by a fixed pattern along each course.
 const MEANDER_KM := 5.0
 const MEANDER_WAVE_KM := 70.0
+# Sprint 8 (presentation, logged): a village above the flood line stands this
+# share of the way from its district's centre (on the river) toward its higher
+# neighbour, about 8 km; its old site stays on the riverbank.
+const VILLAGE_SHIFT := 0.3
 
 var main: Node
 var _settlements: MultiMeshInstance3D
@@ -61,6 +70,13 @@ var _voice_seen := -1             # the newest voice already shown
 var _voice_key_seen := -1         # the chronicles' change key last read
 var _names_ms := 0
 var _voice_labels: Array = []     # [{label: Control, anchor: Vector3, until: msec}]
+# Sprint 8: old village sites.
+const FOOTINGS_PER_SITE := 9
+var _footings: MultiMeshInstance3D  # the houses' stone footings
+var _site_ground: MultiMeshInstance3D  # the bare ground they stand on
+var _site_paths: MeshInstance3D       # the worn path up to the village above
+var _sites_key := ""
+var _site_labels: Array = []      # [{label: Label, anchor: Vector3}]
 
 
 func setup(main_node: Node) -> void:
@@ -118,6 +134,26 @@ func setup(main_node: Node) -> void:
 	add_child(_traffic)
 	_routes = _line_instance("Routes")
 	_preview_lines = _line_instance("RiverPreview")
+	# Sprint 8: old village sites.
+	_site_ground = _disc_multimesh("OldSiteGround", 0.8)
+	_footings = MultiMeshInstance3D.new()
+	_footings.name = "OldSiteFootings"
+	var fmm := MultiMesh.new()
+	fmm.transform_format = MultiMesh.TRANSFORM_3D
+	fmm.use_colors = true
+	var block := BoxMesh.new()
+	block.size = Vector3(1.0, 1.0, 1.0)
+	var fmat := StandardMaterial3D.new()
+	fmat.vertex_color_use_as_albedo = true
+	fmat.vertex_color_is_srgb = true
+	fmat.roughness = 1.0
+	block.material = fmat
+	fmm.mesh = block
+	_footings.multimesh = fmm
+	_footings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_footings.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	add_child(_footings)
+	_site_paths = _line_instance("OldSitePaths")
 	var layer := CanvasLayer.new()
 	layer.name = "Labels"
 	layer.layer = 0  # over the land, under the interface
@@ -137,6 +173,11 @@ func clear() -> void:
 	_settle_key = ""
 	_lands.multimesh.instance_count = 0
 	_marks_mm.multimesh.instance_count = 0
+	_footings.multimesh.instance_count = 0
+	_site_ground.multimesh.instance_count = 0
+	_site_paths.mesh = null
+	_sites_key = ""
+	_clear_site_labels()
 	_traffic.multimesh.instance_count = 0
 	_routes.mesh = null
 	_preview_lines.mesh = null
@@ -177,6 +218,7 @@ func sync(state: Dictionary) -> void:
 	_sync_peoples(state)
 	_sync_routes(state)
 	_sync_land_marks(state)
+	_sync_old_sites(state)
 	_sync_voices(state)
 	_sync_river_preview(state)
 
@@ -207,7 +249,7 @@ func _sync_settlements(state: Dictionary) -> void:
 	var known: Array = _known()
 	var dirs := PackedVector3Array()
 	for g in groups:
-		dirs.append(g["direction"])
+		dirs.append(village_direction(g))
 	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
 	var mm := _settlements.multimesh
 	mm.instance_count = groups.size()
@@ -234,6 +276,16 @@ func _sync_settlements(state: Dictionary) -> void:
 			lands.set_instance_transform(i, _disc_at(points[i] if i < points.size() else up, 13.0 if close else 40.0, halo_lift))
 			var c := people_colour(int(g.get("people", 0)))
 			lands.set_instance_color(i, Color(c.r, c.g, c.b, 0.45 if close else 0.7))
+
+
+# Where a village stands: its district's centre, or, above the flood line
+# (sprint 8), part of the way toward its higher side.
+static func village_direction(g: Dictionary) -> Vector3:
+	var at: Vector3 = g["direction"]
+	var up: Vector3 = g.get("uphill_direction", Vector3.ZERO)
+	if not g.get("above_flood", false) or up == Vector3.ZERO:
+		return at
+	return at.slerp(up, VILLAGE_SHIFT)
 
 
 static func settlement_colour(g: Dictionary) -> Color:
@@ -696,7 +748,10 @@ func _move_traffic() -> void:
 
 # Burned and abandoned places, fading over the decades they show.
 func _sync_land_marks(state: Dictionary) -> void:
-	var marks: Array = state.get("society", {}).get("marks", [])
+	var marks: Array = []
+	for m in state.get("society", {}).get("marks", []):
+		if int(m["kind"]) != 2:  # old village sites are drawn on their own (sprint 8)
+			marks.append(m)
 	if marks.is_empty():
 		if _marks_mm.multimesh.instance_count != 0:
 			_marks_mm.multimesh.instance_count = 0
@@ -726,6 +781,116 @@ func _sync_land_marks(state: Dictionary) -> void:
 		c.a = 0.95 * (1.0 - age) + 0.15
 		mm.set_instance_transform(i, _disc_at(points[i] if i < points.size() else dirs[i], (16.0 if close else 30.0) * (1.0 if burned else 0.8), lift))
 		mm.set_instance_color(i, c)
+
+
+# Sprint 8: old village sites. Each is a patch of bare ground on the
+# riverbank with the stone footings of a ring of houses, and a worn path up
+# to the village that stands above the flood line now. Labelled close up.
+# They don't fade: the land keeps them.
+func _sync_old_sites(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var sites: Array = []
+	for m in so.get("marks", []):
+		if int(m["kind"]) == 2:
+			sites.append(m)
+	var close: bool = main.region_view.active
+	var key := "%d|%s|%.3f" % [sites.size(), str(close), _exaggeration()]
+	if key == _sites_key:
+		return
+	_sites_key = key
+	_clear_site_labels()
+	var fmm := _footings.multimesh
+	var gmm := _site_ground.multimesh
+	if sites.is_empty():
+		fmm.instance_count = 0
+		gmm.instance_count = 0
+		_site_paths.mesh = null
+		return
+	# Where each village stands now (above the flood line), by group id.
+	var villages := {}
+	for g in so.get("groups", []):
+		villages[int(g["id"])] = village_direction(g)
+	var known: Array = _known()
+	var dirs := PackedVector3Array()
+	for m in sites:
+		dirs.append(m["direction"])
+	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+	var planet := _planet_km()
+	var lift := 60.0 * _exaggeration() / (planet * 1000.0)
+	# Close up, footings a few hundred metres across in a ring a few km wide;
+	# from orbit the bare ground alone, larger, to be found at all.
+	fmm.instance_count = sites.size() * FOOTINGS_PER_SITE if close else 0
+	gmm.instance_count = sites.size()
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
+	for i in sites.size():
+		var m: Dictionary = sites[i]
+		var at: Vector3 = points[i] if i < points.size() else (m["direction"] as Vector3)
+		var up := at.normalized()
+		# Grey-green, grown over: not the dark of a burned village or the grey of one abandoned in a raid.
+		gmm.set_instance_transform(i, _disc_at(at, 10.0 if close else 22.0, lift * 0.5))
+		gmm.set_instance_color(i, Color(0.46, 0.52, 0.42, 0.8))
+		if close:
+			var east := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
+			var north := up.cross(east).normalized()
+			var site_key := int(m.get("cell", i))
+			for k in FOOTINGS_PER_SITE:
+				# A ring of house footings, the same every time for a site (by its cell).
+				var a := TAU * float(k) / FOOTINGS_PER_SITE + 0.37 * float(site_key % 7)
+				var ring_km := 2.6 + 0.8 * sin(float(site_key + 3 * k))
+				var p := (at + (east * cos(a) + north * sin(a)) * (ring_km / planet)).normalized() * at.length()
+				var w := (1.0 + 0.3 * cos(float(site_key * 5 + k))) / planet
+				var basis := Basis.looking_at(east.rotated(up, a), up)
+				basis = Basis(basis.x * w, up * (0.35 / planet), basis.z * w * 1.5)
+				fmm.set_instance_transform(i * FOOTINGS_PER_SITE + k, Transform3D(basis, p + up * lift))
+				fmm.set_instance_color(i * FOOTINGS_PER_SITE + k, Color(0.90, 0.86, 0.76))
+		# The worn path up to the village above.
+		var group_id := int(m.get("group", -1))
+		if villages.has(group_id):
+			var to: Vector3 = villages[group_id]
+			var path := PackedVector3Array()
+			for s in 9:
+				path.append((m["direction"] as Vector3).slerp(to, float(s) / 8.0))
+			var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], path, _exaggeration(), close)
+			for k in placed.size():
+				placed[k] = placed[k] + placed[k].normalized() * lift
+			_ribbon(placed, 1.4 if close else 3.0, Color(0.93, 0.87, 0.70, 0.95), verts, cols, false)
+		# Its label, close up.
+		if close:
+			var label := Label.new()
+			label.text = "old village · left in year %d" % (int(floor(float(m["years"]) - emerged)) + 1)
+			label.add_theme_font_size_override("font_size", 16)
+			label.add_theme_color_override("font_color", Color(0.93, 0.87, 0.74))
+			label.add_theme_color_override("font_outline_color", Color(0.04, 0.04, 0.06, 0.9))
+			label.add_theme_constant_override("outline_size", 6)
+			label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_overlay.add_child(label)
+			_site_labels.append({"label": label, "anchor": at + up * lift})
+	if verts.is_empty():
+		_site_paths.mesh = null
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_site_paths.mesh = mesh
+
+
+func _clear_site_labels() -> void:
+	for s in _site_labels:
+		(s["label"] as Node).queue_free()
+	_site_labels.clear()
+
+
+# The old village site at a cell, if any (for the inspector).
+static func old_site_at(state: Dictionary, cell: int) -> Dictionary:
+	for m in state.get("society", {}).get("marks", []):
+		if int(m["kind"]) == 2 and int(m.get("cell", -1)) == cell:
+			return m
+	return {}
 
 
 # The latest voices, close up, by the place that spoke: a few at a time,
@@ -839,6 +1004,23 @@ func _place_labels() -> void:
 			continue
 		label.position = rect.position
 		taken.append(rect)
+	# Sprint 8: old village sites' labels, close up, after the names.
+	for s in _site_labels:
+		var site_label: Label = s["label"]
+		var sp := _screen_point(cam, s["anchor"])
+		if sp.x < -1e8 or not main.region_view.active:
+			site_label.visible = false
+			continue
+		var ssize := site_label.get_combined_minimum_size()
+		var srect := Rect2(sp + Vector2(-ssize.x * 0.5, 10.0), ssize)
+		var sclash := false
+		for r in taken:
+			sclash = sclash or srect.intersects(r.grow(4.0))
+		site_label.visible = not sclash
+		if sclash:
+			continue
+		site_label.position = srect.position
+		taken.append(srect)
 	# Voices only close up; they keep clear of the names, each other and the panels at the sides.
 	if not main.region_view.active:
 		for v in _voice_labels:

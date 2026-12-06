@@ -216,6 +216,16 @@ History must be more than a timeline of text entries. It should accumulate in th
 - **Civilizations are not immortal objectives.** Societies can rise, divide, migrate, merge, decline and disappear. Their influence can persist through descendants, shared practices, altered landscapes, routes, monuments, ruins and stories.
 - **The world is worth looking at.** Prefer visual storytelling on the planet to explanatory paragraphs in dashboards. Text and data remain useful for explanation, but should point back to places and visible evidence.
 
+### The first remembered place (sprint 8, a proposal for review)
+
+One chain is built, end to end; everything else in this section is still direction.
+
+- **What is remembered:** a flood that killed (20 or more dead of hunger) and that nobody answered. It becomes the story its people tell about that valley ("The year the river rose at …"), as in sprint 7, and it never fades while that people lives. A daughter people takes it with them.
+- **What changes:** they no longer live on that flood ground. The villages the flood reached move their houses and granaries above the flood line, on the valley side, and keep farming the flood ground below. New villages of theirs pass the flood ground by for drier land, or build above the flood line from the start. Nobody tells them to; a people that never suffered the flood builds on it.
+- **What the land keeps:** the old village site on the riverbank, its footings and a worn path up to the village above. It outlasts everyone who saw the flood and every notice about it. Clicked, it says what it knows (the year, the dead and the displaced, the moved river if there was one, the story), and the record opens at the chain from the site back to the flood and the river.
+- **Why it matters later:** the next flood finds their granaries dry. The crop on the flood ground still drowns, so a great flood can still bring hunger, and their new villages pass by the richest land.
+- **Open:** whether repeated small floods, damage without deaths or a flood the player answered should be remembered too; whether stories should fade, or be told differently by people who never saw the flood; whether a newcomer people should learn from the old site; what other events (drought, raids, a moved river's dry bed) should leave traces of their own.
+
 ### Visual variation and historical layers
 
 The planet should feel detailed and varied without requiring an expensive unique model for every location or era. The intended direction is a reusable family of assets whose appearance is selected and combined from simulation state:
@@ -371,7 +381,7 @@ The common measure across these playstyles should be the depth and diversity of 
 - [ ] How does the species discover new land, and what does discovery unlock beyond close-up detail? Sprint 6: the known land grows as groups settle farther out, and the close-up terrain follows; nothing else is unlocked yet.
 - [ ] What should a people's identity be made of beyond its land and its stories (sprint 7 proposes only these, above)? Language, technology and ideology are still open.
 - [ ] How often should the chronicles mislead, and should a misleading voice ever be explained before its trouble is over? Sprint 7: about one in ten voices, explained once the trouble ends.
-- [ ] What historical events and accumulated conditions should leave persistent visual traces on the planet, and how should those traces affect later generations?
+- [ ] What historical events and accumulated conditions should leave persistent visual traces on the planet, and how should those traces affect later generations? Sprint 8 builds one: a remembered flood moves villages above the flood line and leaves the old village site (see "The first remembered place").
 - [ ] What is the smallest useful set of historical asset states and biome/cultural variants that can create visible change without exceeding the performance budget?
 - [ ] Should Observer, Strategist and Historical become explicit modes, and which tools and views belong to each?
 - [ ] Which dimensions make a world's legacy feel meaningful, and how can they be measured without rewarding event spam, raw counts or collapse for its own sake?

@@ -64,7 +64,14 @@ func run(main_node: Node, out_path: String) -> void:
 			while not main.state.get("has_planet", false) or main.state.get("busy", true) or main._fate_seen < 0:
 				await tree.process_frame
 		results.append(await _segment(tree, seg[0], seg[1], seg[2]))
-	await _enter_part2(tree)
+	var late := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--part2-save="):
+			late = a.trim_prefix("--part2-save=")
+	if late != "":
+		await _load_part2(tree, late)
+	else:
+		await _enter_part2(tree)
 	for seg in PART2_SEGMENTS:
 		results.append(await _segment(tree, seg[0], seg[1], seg[2]))
 	main.set_tool(-1)
@@ -125,6 +132,31 @@ func _enter_part2(tree: SceneTree) -> void:
 	print("part 2 benchmark world: %d people in %d groups, %d peoples, %d contacts, known land %d km" % [
 		int(main.state["society"]["population"]), main.state["society"]["groups"].size(), main.state["society"]["peoples"].size(),
 		main.state["society"]["contacts"].size(), int(main.state["society"]["known_km"])])
+
+
+# Sprint 8: Part 2 from a save (the walkthrough's late game, with old village
+# sites), close up at the first old site if there is one.
+func _load_part2(tree: SceneTree, path: String) -> void:
+	Game.set_setting("attention", 0)
+	main.sim.load_bytes(FileAccess.get_file_as_bytes(path))
+	main.set_paused(true)
+	main._forget_life()
+	while main.state.get("busy", true) or not main.state.get("locked", false):
+		await tree.process_frame
+	main._attention_sent = -1
+	var at: Vector3 = main.state["species"]["direction"]
+	var sites := 0
+	for m in main.state["society"]["marks"]:
+		if int(m["kind"]) == 2:
+			if sites == 0:
+				at = m["direction"]
+			sites += 1
+	main.show_problem(at)
+	await tree.create_timer(2.0).timeout
+	print("part 2 benchmark world (from %s): %d people in %d groups, %d peoples, %d old village sites, year %d" % [
+		path, int(main.state["society"]["population"]), main.state["society"]["groups"].size(),
+		main.state["society"]["peoples"].size(), sites,
+		int(main.state["time_years"] - main.state["species"]["emerged_years"]) + 1])
 
 
 func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dictionary:

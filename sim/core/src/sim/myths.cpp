@@ -133,6 +133,8 @@ const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, cons
     for (const Myth &m : s.myths) {
         if (m.people != people) continue;
         ++count;
+        // Sprint 8: one flood, one story (a flood that comes back and ends twice was told twice).
+        if (kind == MythKind::Flood && m.kind == kind && act_record >= 0 && m.act_record == act_record) return nullptr;
         // A story of the same kind about the same place is retold, not told anew.
         if (m.blessed == blessed && x.world.distance_km(m.place, place) < myths::kNearKm) return nullptr;
     }
@@ -230,9 +232,11 @@ std::string lost_words(const Problem &p) {
     return lost.empty() ? std::string("no one died") : lost;
 }
 
-// Sprint 8: the people who tell a flood story move their villages on that
-// flood ground above the flood line. Each village leaves its old site on
-// the riverbank, which the land keeps for good.
+// Sprint 8: the villages the flood reached, of the people who tell its
+// story, move above the flood line where they stand on its flood ground.
+// (Their other villages that it didn't reach keep their ways; new villages
+// of theirs near there build above the flood line from the start.) Each
+// village leaves its old site on the riverbank, which the land keeps.
 void move_above_flood(Ctx &x, const Myth &m, const Problem &p) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
@@ -240,17 +244,28 @@ void move_above_flood(Ctx &x, const Myth &m, const Problem &p) {
     for (size_t i = 0; i < s.groups.size(); ++i) {
         Group &g = s.groups[i];
         if (g.people != m.people || g.above_flood()) continue;
+        if (std::find(p.groups.begin(), p.groups.end(), g.id) == p.groups.end()) continue;
         build_above_flood(x, g);
         if (g.above_flood()) moved.push_back(i);
     }
     if (moved.empty()) return;
     const std::string them = who(x, m.people);
     const int flood_year = year_number(x, p.began_years);
-    // Why the river rose there, when the record traces it to a moved river.
+    // Why the river rose there, when the record traces it to a moved river: for the
+    // record, the flood's; for each old site, only where the move watered that land.
     std::string river;
+    const RiverMove *move = nullptr;
     if (const RecordEntry *act = s.entry(p.cause_record))
-        if (act->kind == RecordKind::River)
+        if (act->kind == RecordKind::River) {
             river = " The river ran there because it was moved in year " + thousands(year_number(x, act->years)) + ".";
+            for (const RiverMove &rm : s.river_moves)
+                if (rm.record == act->id) move = &rm;
+        }
+    // The record names the moved river only when it ran through one of these villages' land.
+    bool watered_here = false;
+    for (const size_t i : moved)
+        watered_here = watered_here || (move && std::find(move->watered.begin(), move->watered.end(), s.groups[i].cell) != move->watered.end());
+    if (!watered_here) river.clear();
     // The village the flood hit hardest first (the biggest), then the others.
     std::stable_sort(moved.begin(), moved.end(),
                      [&](size_t a, size_t b) { return s.groups[a].population > s.groups[b].population; });
@@ -286,9 +301,13 @@ void move_above_flood(Ctx &x, const Myth &m, const Problem &p) {
         mk.group = g.id;
         mk.myth = m.id;
         mk.record = entry;
+        const bool moved_here = move && std::find(move->watered.begin(), move->watered.end(), g.cell) != move->watered.end();
         mk.clue = "The old village of " + g.place + ", on the river's flood ground. In year " + thousands(flood_year) +
-                  " the river rose here: " + lost_words(p) + "." + river +
-                  " Its people rebuilt above the flood line, on the valley side, and tell of it: " + m.title + ".";
+                  " the river rose here: " + lost_words(p) + "." +
+                  (moved_here ? " The river ran here because it was moved in year " +
+                                    thousands(year_number(x, move->years)) + "."
+                              : std::string()) +
+                  " Its people rebuilt above the flood line, on the valley side. They tell of " + m.title + ".";
         s.marks.push_back(mk);
     }
 }
@@ -305,7 +324,19 @@ void flood_story(Ctx &x, const Problem &p) {
         if (const Group *g = x.s.group(id))
             if (!lead || g->population > lead->population) lead = g;
     if (!lead) return;
-    const Myth *m = tell_story(x, lead->people, MythKind::Flood, false, p.center, p.place, "", p.record);
+    // Sprint 8: the story is about the hardest-hit village's valley (its title names it), not the
+    // middle of every place the flood touched.
+    const Myth *m = tell_story(x, lead->people, MythKind::Flood, false, x.world.grid().center(lead->cell), lead->place, "",
+                               p.record);
+    if (!m) {
+        // Already told: a flood that came back and ended again, or another flood on the same flood
+        // ground. The villages it reached that still live on that flood ground move now.
+        for (const Myth &old : x.s.myths)
+            if (old.people == lead->people && old.kind == MythKind::Flood &&
+                ((old.act_record == p.record && p.record >= 0) ||
+                 x.world.distance_km(old.place, x.world.grid().center(lead->cell)) < myths::kNearKm))
+                m = &old;
+    }
     if (m) {
         const Myth told = *m;  // move_above_flood adds marks and entries, not myths; a copy all the same
         move_above_flood(x, told, p);
