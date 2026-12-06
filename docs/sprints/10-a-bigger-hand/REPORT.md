@@ -1,5 +1,7 @@
 # Sprint 10 report: a bigger hand
 
+Pull request: [#23](https://github.com/AeroVega/societas/pull/23)
+
 The brief is [10-a-bigger-hand.md](../10-a-bigger-hand.md); the plan, with a record of each phase, is [10-a-bigger-hand-plan.md](../10-a-bigger-hand-plan.md). Every rule and number below is also in the decision log of [technical-design.md](../../technical-design.md). The pull request is ready for review and is not merged: Connie merges.
 
 Branch `t3/ingest-kickoff-prompt`, from `main` at `2e9e59b`. Baseline commit `2e9e59b`; the final commit is the pull request's head.
