@@ -4,7 +4,19 @@
 #   --stage=land     the land itself, interface hidden: the homeland's river
 #                    valleys, the high country to the north-west and the
 #                    dry plain to the north-east, each regional and close up
+#   --stage=relief   the readability layer's parts off and on (relief
+#                    shading, contour lines, cover patterns), same views
+#   --stage=tools    the two tools on the default world: a notch cut into the
+#                    hills 110 km north-west (district 174285), ground raised
+#                    on the floodplain 90 km east (175222), salt refused in a
+#                    river valley and laid bare in a dry basin 830 km west
+#                    (171120); each before and after from the same camera,
+#                    the previews, then 40 years on: what the pointer says
 extends RefCounted
+
+const NOTCH_CELL := 174285
+const REFUGE_CELL := 175222
+const SALT_CELL := 171120
 
 var main: Node
 var tree: SceneTree
@@ -53,6 +65,9 @@ func look(target: Vector3, dist: float, heading_deg := 0.0, tilt_deg := 50.0) ->
 
 
 func quiet() -> void:
+	# Paused, no snapshot comes: the close-up layers (villages, rivers) are
+	# drawn again for this view now, as a new snapshot would.
+	main.society_view.sync(main.state)
 	main.ui.part2.tip_frozen = true
 	main.ui.part2._set_tip({})
 	var sv = main.society_view
@@ -104,33 +119,11 @@ func run(main_node: Node, out_dir: String, save_path: String, stage: String) -> 
 		return
 	if stage == "land" or stage == "":
 		await _land()
-	if stage == "probe":
-		await _probe()
+	if stage == "tools":
+		await _tools()
+	if stage == "relief":
+		await _relief()
 	print("land shots done, year %d" % _year())
-
-
-func _probe() -> void:
-	var home: Vector3 = main.region_view.center
-	for km in [0.0, 150.0, 300.0, 450.0]:
-		var d := offset(home, 315.0, km)
-		var info: Dictionary = main.sim.cell_info(main.sim.cell_at(d))
-		print("probe %d km: elevation %.0f, exaggeration %.1f, region active %s, verts %d, day_night %s" % [km, info.get("elevation_m", -1.0),
-			main.globe.exaggeration_now, str(main.region_view.active), main.region_view.mesh_vertex_count, str(main.globe.get("day_night"))])
-	await look(offset(home, 315.0, 150.0), 0.05, 315.0, 10.0)
-	print("sun height over home: %.3f, day_night enabled %s" % [main.sun_direction.dot(home), str(main.ui.day_night_enabled)])
-	main.ui.visible = false
-	await _shot("probe_low")
-	await look(home, 0.035, 0.0, 52.0)
-	await _shot("probe_home_close_sun")
-	main.ui.day_night_enabled = false
-	await _shot("probe_home_close_even")
-	main.ui.day_night_enabled = true
-	main.sun_hold = offset(home, 225.0, 3000.0) * 0.6 + home * 0.4
-	await _shot("probe_home_close_lowsun")
-	await look(offset(home, 315.0, 300.0), 0.035, 315.0, 35.0)
-	await _shot("probe_high_close_lowsun")
-	main.sun_hold = Vector3.ZERO
-	main.ui.visible = true
 
 
 func _land() -> void:
@@ -150,3 +143,185 @@ func _land() -> void:
 	main.ui.visible = false
 	await _shot("land_planet")
 	main.ui.visible = true
+
+
+func _dir(cell: int) -> Vector3:
+	return main.sim.cell_info(cell).get("direction", Vector3.ZERO)
+
+
+func _tip_at(dir: Vector3) -> void:
+	var cam: Camera3D = main.get_viewport().get_camera_3d()
+	var p: Vector2 = main.society_view._screen_point(cam, dir.normalized() * 1.0005)
+	main.ui.part2.show_tip_at(p)
+
+
+func _mana() -> float:
+	return float(main.state.get("society", {}).get("mana", 0.0))
+
+
+func _wait_snapshot(seconds := 1.5) -> void:
+	await tree.create_timer(seconds).timeout
+
+
+# One stroke as the player makes it: aim, wait for the preview, click.
+func _stroke(dir: Vector3, raise: bool, step: float) -> Dictionary:
+	main.set_tool(main.SHAPE_TOOL)
+	main.set_shape(raise, step)
+	main.set_tool_target(dir)
+	await _wait_for(func(): return main.state.get("shape_preview", {}).get("valid", false) and \
+		(main.state.get("shape_preview", {}).get("direction", Vector3.ZERO) as Vector3).angle_to(dir) < 1e-4, 6.0)
+	var sp: Dictionary = main.state.get("shape_preview", {})
+	var serial: int = int(main.state["society"].get("land_serial", 0))
+	print("  stroke %s %d m at %s: valid %s, cost %.1f, mana %.1f, %s %s" % ["raise" if raise else "lower", int(step),
+		str(dir), str(sp.get("valid", false)), float(sp.get("cost", 0.0)), _mana(), String(sp.get("summary", "")), String(sp.get("reason", ""))])
+	if sp.get("valid", false) and sp.get("affordable", false):
+		main.sim.shape_land(dir, raise, step)
+		await _wait_for(func(): return int(main.state["society"].get("land_serial", 0)) > serial, 6.0)
+	return sp
+
+
+func _views_of(dir: Vector3, heading: float, tag: String) -> void:
+	print("  %s: patch %s" % [tag, main.region_view._built_for])
+	await look(dir, 0.022, heading, 72.0)
+	quiet()
+	main.ui.visible = false
+	await _shot(tag + "_top", 30)
+	main.ui.visible = true
+	await look(dir, 0.10, heading, 42.0)
+	quiet()
+	main.ui.visible = false
+	await _shot(tag + "_regional", 30)
+	await look(dir, 0.03, heading, 38.0)
+	quiet()
+	await _shot(tag + "_close", 30)
+	main.ui.visible = true
+
+
+func _tools() -> void:
+	var notch := _dir(NOTCH_CELL)
+	var refuge := _dir(REFUGE_CELL)
+	var salt := _dir(SALT_CELL)
+	print("tools: year %d, mana %.1f" % [_year(), _mana()])
+	# 1. The notch: before, the preview, three strokes, after.
+	await _views_of(notch, 315.0, "notch_before")
+	await look(notch, 0.05, 315.0, 45.0)
+	quiet()
+	main.set_tool(main.SHAPE_TOOL)
+	main.set_shape(false, 200.0)
+	main.set_tool_target(notch)
+	await _wait_for(func(): return main.state.get("shape_preview", {}).get("valid", false), 6.0)
+	await tree.create_timer(0.8).timeout
+	main.ui.part2.update(main.state, true)
+	await _shot("notch_preview", 20)
+	for i in 3:
+		await _stroke(notch, false, 200.0)
+	main.set_tool(-1)
+	main.set_tool_target(Vector3.ZERO)
+	await _wait_snapshot(2.5)
+	await _views_of(notch, 315.0, "notch_after")
+	# 2. Higher ground on the floodplain east of the homeland.
+	await _views_of(refuge, 250.0, "refuge_before")
+	await look(refuge, 0.05, 250.0, 45.0)
+	quiet()
+	main.set_tool(main.SHAPE_TOOL)
+	main.set_shape(true, 200.0)
+	main.set_tool_target(refuge)
+	await _wait_for(func(): return main.state.get("shape_preview", {}).get("valid", false), 6.0)
+	await tree.create_timer(0.8).timeout
+	main.ui.part2.update(main.state, true)
+	await _shot("refuge_preview", 20)
+	for i in 2:
+		await _stroke(refuge, true, 200.0)
+	main.set_tool(-1)
+	main.set_tool_target(Vector3.ZERO)
+	await _wait_snapshot(2.5)
+	await _views_of(refuge, 250.0, "refuge_after")
+	# 3. Salt: refused in a river valley (free), laid bare in a dry basin.
+	var home: Vector3 = main.region_view.center
+	await look(home, 0.05, 0.0, 45.0)
+	quiet()
+	main.set_tool(main.REVEAL_TOOL)
+	main.set_tool_target(home)
+	await _wait_for(func(): return main.state.get("reveal_preview", {}).get("armed", false) and \
+		(main.state.get("reveal_preview", {}).get("direction", Vector3.ZERO) as Vector3).angle_to(home) < 0.01, 6.0)
+	await tree.create_timer(0.8).timeout
+	main.ui.part2.update(main.state, true)
+	var refused: Dictionary = main.state.get("reveal_preview", {})
+	print("  salt at home: valid %s, %s" % [str(refused.get("valid", false)), String(refused.get("reason", ""))])
+	await _shot("salt_refused", 20)
+	var mana_before := _mana()
+	main.set_tool_target(salt)
+	await look(salt, 0.05, 270.0, 45.0)
+	quiet()
+	await _wait_for(func(): return main.state.get("reveal_preview", {}).get("valid", false), 8.0)
+	await tree.create_timer(0.8).timeout
+	main.ui.part2.update(main.state, true)
+	var vp: Dictionary = main.state.get("reveal_preview", {})
+	print("  salt in the basin: valid %s, %s; mana %.1f (unchanged by the refusal: %s)" % [str(vp.get("valid", false)),
+		String(vp.get("summary", "")), _mana(), str(absf(_mana() - mana_before) < 1e-6)])
+	await _shot("salt_preview", 20)
+	var deposits := int(main.state["society"].get("deposits", []).size())
+	main.sim.reveal_salt(salt)
+	main.set_tool(-1)
+	main.set_tool_target(Vector3.ZERO)
+	await _wait_for(func(): return main.state["society"].get("deposits", []).size() > deposits, 6.0)
+	await _wait_snapshot(2.0)
+	await look(salt, 0.05, 270.0, 45.0)
+	quiet()
+	main.ui.visible = false
+	await _shot("salt_after_land", 20)
+	main.ui.visible = true
+	await tree.process_frame
+	var badges: Array = main.society_view._deposit_badges
+	if not badges.is_empty():
+		var b: Control = badges[0]["badge"]
+		main.ui.part2.show_tip_at(b.position + b.size * 0.5)
+	await _shot("salt_after_tip", 10)
+	main.ui.part2.tip_frozen = false
+	# 4. Forty years on, at a year a second: what came of it (time doesn't
+	# stop for warnings here, so the forty years run through).
+	main.sim.set_attention(0)
+	main.set_speed(1)
+	main.set_paused(false)
+	var start := _year()
+	await _wait_for(func(): return _year() >= start + 40, 120.0)
+	main.set_paused(true)
+	await _wait_snapshot(2.0)
+	print("tools: year %d, mana %.1f" % [_year(), _mana()])
+	for e in main.state["society"].get("land_edits", []):
+		print("  edit %d: route %d, village %d, water %s" % [int(e["id"]), int(e["route_record"]), int(e["settle_record"]), str(e.get("route_before", false))])
+	for d in main.state["society"].get("deposits", []):
+		print("  deposit %d: use %d" % [int(d["id"]), int(d["use_record"])])
+	await look(notch, 0.05, 315.0, 45.0)
+	quiet()
+	main.ui.visible = false
+	await _shot("notch_later_land", 20)
+	main.ui.visible = true
+	_tip_at(notch)
+	await _shot("notch_later_tip", 10)
+	main.ui.part2.tip_frozen = false
+	await look(refuge, 0.05, 250.0, 45.0)
+	quiet()
+	_tip_at(refuge)
+	await _shot("refuge_later_tip", 10)
+	main.ui.part2.tip_frozen = false
+	main.toggle_history()
+	await tree.create_timer(1.5).timeout
+	await _shot("record", 10)
+	main.toggle_history()
+
+
+# The readability layer's parts, off and on, from the same views (for the report).
+func _relief() -> void:
+	var notch := _dir(NOTCH_CELL)
+	for v in [["high_close", offset(main.region_view.center, 315.0, 300.0), 0.035, 315.0, 35.0], ["notch_top", notch, 0.022, 315.0, 72.0],
+			["home_regional", main.region_view.center, 0.12, 0.0, 55.0]]:
+		await look(v[1], v[2], v[3], v[4])
+		quiet()
+		main.ui.visible = false
+		for mode in [[0.0, 0.0, 0.0, "off"], [1.0, 0.0, 0.0, "relief"], [1.0, 1.0, 0.0, "relief_contours"], [1.0, 1.0, 1.0, "all"]]:
+			main.globe._set_surface("land_relief", mode[0])
+			main.globe._set_surface("land_contours", mode[1])
+			main.globe._set_surface("land_patterns", mode[2])
+			await _shot("relief_%s_%s" % [v[0], mode[3]], 12)
+		main.ui.visible = true

@@ -41,8 +41,8 @@ Sprint 5 built a first slice (the species, its homeland, paid rain, the first ha
 
 - Playtest the loop with players who haven't read the design notes, and Connie's review of the sprint 6 decisions (the list in its report): is it a game, a waiting room, or a stream of interruptions?
 - The middle stretch: once the first villages are settled, the people grow for centuries without trouble before their land fills. Frontier troubles, or faster filling, might give that stretch its own decisions.
-- Terrain that reads better close up: sharper relief, and rivers carved into it rather than drawn over it.
-- Extend the local toolbelt: a single raise/lower elevation brush for changes such as a pass or flood refuge, and the ability to reveal a resource the world already supports. Keep continent-scale shaping in Part 1. Regional climate and a single volcano remain future ideas.
+- Terrain that reads better close up: sprint 10 added relief shading, contour lines, cover patterns, fields and herds ([report](docs/sprints/10-a-bigger-hand/REPORT.md)); rivers are still drawn over the land rather than carved into it, and nobody has yet said whether the land reads.
+- The local toolbelt (sprint 10: the land brush and salt laid bare): playtest whether players use a pass or raised ground and read what people made of it. On the default world nothing within the brush's reach blocks a crossing; a world with a narrow range between peoples would test the pass. Keep continent-scale shaping in Part 1. Regional climate and a single volcano remain future ideas.
 - Playtest the peoples (sprint 7) with players who haven't read the design notes: do they read why peoples differ, predict a raid, answer it through geography, and want to see what comes next? And Connie's review of the sprint 7 decisions (the list in its report).
 - Climate stability pressures that decide whether and where a thinking species emerges, beyond sprint 5's rule.
 

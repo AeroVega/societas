@@ -419,8 +419,13 @@ void trace_land(Ctx &x, Problem &p) {
                 p.cause_record = ed.record;
                 return;
             }
-            if (gained && (p.kind == ProblemKind::Flood || p.kind == ProblemKind::Drought)) {
+            if (gained && p.kind == ProblemKind::Flood) {
                 p.cause += " Their river carries more since the ground was " + what + ", " + when + ": the water turned this way.";
+                p.cause_record = ed.record;
+                return;
+            }
+            if (gained && p.kind == ProblemKind::Drought) {
+                p.cause += " Since the ground was " + what + ", " + when + ", their river gathers water from other land: its dry years follow that land's rain.";
                 p.cause_record = ed.record;
                 return;
             }

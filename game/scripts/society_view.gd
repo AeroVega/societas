@@ -123,7 +123,9 @@ func setup(main_node: Node) -> void:
 	_rivers = MeshInstance3D.new()
 	_rivers.name = "Rivers"
 	var rmat := StandardMaterial3D.new()
-	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	# Sprint 10: drawn in their own colour (the ribbons carry no normals, so
+	# lit they read black); water in the valleys is part of reading the land.
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rmat.vertex_color_use_as_albedo = true
 	rmat.vertex_color_is_srgb = true
 	rmat.roughness = 0.14

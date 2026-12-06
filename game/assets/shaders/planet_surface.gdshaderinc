@@ -134,14 +134,15 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land) {
 		q.x += hash12(vec2(floor(q.y), 3.0)) * 3.0;
 		vec2 cell = floor(q);
 		vec2 f = fract(q);
-		float pick = hash12(cell);
-		float in_field = step(pick, fields * 0.95);
+		// Worked land comes in blocks: neighbouring parcels are mostly farmed together.
+		float pick = 0.3 * hash12(cell) + 0.7 * value_noise(vec3(cell * 0.3, 1.7));
+		float in_field = step(pick, fields * 0.9);
 		float near = pattern_shown(lp, 1.3);
 		float crop = soc.b;
-		vec3 ripe = vec3(0.66, 0.60, 0.34);
-		vec3 green = vec3(0.42, 0.52, 0.25);
-		vec3 fallow = vec3(0.48, 0.40, 0.29);
-		vec3 withered = vec3(0.47, 0.37, 0.25);
+		vec3 ripe = vec3(0.62, 0.57, 0.33);
+		vec3 green = vec3(0.40, 0.50, 0.24);
+		vec3 fallow = vec3(0.47, 0.40, 0.29);
+		vec3 withered = vec3(0.46, 0.37, 0.25);
 		float tone = hash12(cell + 9.1);
 		vec3 grown = mix(green, ripe, smoothstep(0.3, 0.9, tone));
 		vec3 parcel = tone < 0.15 ? fallow : mix(withered, grown, smoothstep(0.35, 0.9, crop));
@@ -179,8 +180,12 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land) {
 // Relief shading: the light fixed to the view, upper left. `n` is the
 // terrain's shape (the mesh, no fine detail), so a shade is a real slope.
 float hillshade(vec3 n, vec3 up) {
-	vec3 l = normalize(map_light);
-	float s = 1.0 + 3.2 * (dot(n, l) - dot(up, l));
+	// From the upper left of the screen, 35 degrees above the horizon: low
+	// enough that gentle slopes read, high enough that valleys aren't black.
+	vec3 m = normalize(map_light);
+	vec3 h = m - up * dot(m, up);
+	vec3 l = length(h) > 1e-4 ? normalize(up * 0.57 + normalize(h) * 0.82) : up;
+	float s = 1.0 + 2.8 * (dot(n, l) - dot(up, l));
 	return clamp(s, 0.5, 1.5);
 }
 
@@ -380,8 +385,8 @@ PlanetSurface evaluate_true_colour_surface(
 	if (land_contours > 0.0 && near_ground > 0.01) {
 		float index_line;
 		float line = contour_mask(smooth_elev - ocean_level, index_line);
-		vec3 ink = land_col * vec3(0.52, 0.46, 0.40);
-		land_col = mix(land_col, ink, max(line * 0.42, index_line * 0.68) * near_ground * land_contours * (1.0 - snow_amt * 0.5));
+		vec3 ink = land_col * vec3(0.38, 0.33, 0.28);
+		land_col = mix(land_col, ink, max(line * 0.55, index_line * 0.8) * near_ground * land_contours * (1.0 - snow_amt * 0.4));
 	}
 
 	// --- 2. Triplanar Terrain Detail Normal ---

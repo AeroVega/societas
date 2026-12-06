@@ -1661,6 +1661,7 @@ Dictionary SimCore::cell_info(int cell) const {
     const core::Snapshot &s = *held_;
     if (!s.has_planet || cell < 0 || cell >= s.grid->cell_count()) return d;
     d["cell"] = cell;
+    d["direction"] = to_godot(s.grid->center(cell));  // sprint 10: tool runs aim at a district
     d["latitude_deg"] = s.grid->latitude(cell) * core::kRadToDeg;
     d["longitude_deg"] = s.grid->longitude(cell) * core::kRadToDeg;
     d["elevation_m"] = s.elevation[cell];

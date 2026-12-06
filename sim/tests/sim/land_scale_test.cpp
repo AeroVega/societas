@@ -368,3 +368,29 @@ TEST_CASE("sprint 10: a ridge world from Part 1 (diagnostic)" * doctest::skip())
                     w.place_of(c).c_str());
     }
 }
+
+TEST_CASE("sprint 10: where salt can be laid bare on the default world (diagnostic)" * doctest::skip()) {
+    Simulation sim;
+    default_world(sim);
+    const double t0 = sim.time_years();
+    run_to(sim, t0, 1.0);
+    SocietyWorld &w = sim.society_world_mut();
+    const HexGrid &g = w.grid();
+    int n = 0, refused = 0;
+    std::map<std::string, int> reasons;
+    for (int c = 0; c < g.cell_count(); ++c) {
+        const double km = w.distance_km(w.home(), g.center(c));
+        if (km > 1500.0 || !w.drainage().land[c]) continue;
+        const RevealPlan p = sim.plan_reveal(g.center(c));
+        if (!p.valid) {
+            ++refused;
+            reasons[p.reason.substr(0, 40)]++;
+            continue;
+        }
+        ++n;
+        std::printf("  salt cell %d at %.0f km: hollow %.1f m, rain %.0f, pet %.0f, %s\n", c, km, p.hollow_m, p.rain_mm, p.pet_mm,
+                    w.place_of(c).c_str());
+    }
+    std::printf("supported %d, refused %d within 1,500 km\n", n, refused);
+    for (const auto &[r, k] : reasons) std::printf("  %5d  %s...\n", k, r.c_str());
+}
