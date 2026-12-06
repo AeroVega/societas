@@ -214,7 +214,7 @@ func _build_tip() -> void:
 # --- Updates --------------------------------------------------------------------------------
 
 func update(state: Dictionary, now := false) -> void:
-	var every := 200 if int(state.get("speed_index", 1)) <= 1 else 350
+	var every := 200 if main.speed_years_per_second() <= 1.0 else 350
 	if not now and not state.get("paused", false) and Time.get_ticks_msec() - _update_ms < every:
 		return
 	_update_ms = Time.get_ticks_msec()

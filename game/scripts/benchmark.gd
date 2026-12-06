@@ -32,16 +32,17 @@ const SEGMENTS := [
 	["1 million years/s, volcanic ages", 10, "ages"],
 	["1 month/s, comets", 3, "comets"],
 ]
-# Part 2's speeds (indices into its own table): [label, speed, view].
+# Part 2's speeds, in years a second (sprint 11: by what they are, not their
+# place in Part 2's table, which gained slower speeds): [label, speed, view].
 const PART2_SEGMENTS := [
-	["Part 2, 1 season/s, homeland", 0, "homeland"],
-	["Part 2, 1 year/s, homeland", 1, "homeland"],
-	["Part 2, 3 years/s, homeland", 2, "homeland"],
-	["Part 2, 10 years/s, homeland", 3, "homeland"],
-	["Part 2, 30 years/s, homeland", 4, "homeland"],
-	["Part 2, 30 years/s, planet view", 4, "orbit"],
-	["Part 2, 1 year/s, rain armed", 1, "tool"],
-	["Part 2, 1 year/s, river tool armed", 1, "river"],
+	["Part 2, 1 season/s, homeland", 0.25, "homeland"],
+	["Part 2, 1 year/s, homeland", 1.0, "homeland"],
+	["Part 2, 3 years/s, homeland", 3.0, "homeland"],
+	["Part 2, 10 years/s, homeland", 10.0, "homeland"],
+	["Part 2, 30 years/s, homeland", 30.0, "homeland"],
+	["Part 2, 30 years/s, planet view", 30.0, "orbit"],
+	["Part 2, 1 year/s, rain armed", 1.0, "tool"],
+	["Part 2, 1 year/s, river tool armed", 1.0, "river"],
 ]
 
 var main: Node
@@ -63,7 +64,7 @@ func run(main_node: Node, out_path: String) -> void:
 			main.new_planet(Game.default_config())
 			while not main.state.get("has_planet", false) or main.state.get("busy", true) or main._fate_seen < 0:
 				await tree.process_frame
-		results.append(await _segment(tree, seg[0], seg[1], seg[2]))
+		results.append(await _segment(tree, seg[0], seg[1] if seg[1] is int else main.part2_speed(seg[1]), seg[2]))
 	var late := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--part2-save="):
@@ -73,7 +74,7 @@ func run(main_node: Node, out_path: String) -> void:
 	else:
 		await _enter_part2(tree)
 	for seg in PART2_SEGMENTS:
-		results.append(await _segment(tree, seg[0], seg[1], seg[2]))
+		results.append(await _segment(tree, seg[0], seg[1] if seg[1] is int else main.part2_speed(seg[1]), seg[2]))
 	main.set_tool(-1)
 	var all_frames := PackedFloat64Array()
 	for r in results:
@@ -120,7 +121,7 @@ func _enter_part2(tree: SceneTree) -> void:
 	while not main.state.get("locked", false):
 		await tree.process_frame
 	main.sim.rain(main.state["species"]["plain_direction"])
-	main.set_speed(4)
+	main.set_speed(main.part2_speed(30.0))
 	main.set_paused(false)
 	var emerged: float = main.state["species"]["emerged_years"]
 	while main.state.get("time_years", 0.0) - emerged < 200.0 or (main.state["society"]["peoples"].size() < 3 and main.state.get("time_years", 0.0) - emerged < 900.0):

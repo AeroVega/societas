@@ -116,7 +116,7 @@ func run(main_node: Node, out_dir: String) -> void:
 	main.region_view._target_dist = 0.09
 	Game.set_setting("attention", 0)
 	main.sim.rain(plain)
-	main.set_speed(0)
+	main.set_speed(main.part2_speed(0.25))
 	main.set_paused(false)
 	await _wait_for(func(): return main.state["society"]["events"].size() > 0 and main.state["society"]["events"][0]["clouds"] > 0.9, 30.0)
 	await tree.create_timer(1.5).timeout
@@ -127,7 +127,7 @@ func run(main_node: Node, out_dir: String) -> void:
 	main.rig.set_view(atan2(plain.x, plain.z), asin(plain.y) + 0.15, 1.9)
 	await tree.create_timer(0.6).timeout
 	await _shot("rain_from_orbit")
-	main.set_speed(1)
+	main.set_speed(main.part2_speed(1.0))
 	await _wait_for(func(): return main.state["society"]["first_harvest_years"] > 0.0, 60.0)
 	main.set_paused(true)
 	await tree.create_timer(0.5).timeout

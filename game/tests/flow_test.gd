@@ -364,7 +364,7 @@ func _age_of_life() -> void:
 	_check(main.state["society"]["mana"] == rules["start_mana"] - rules["tools"][0]["cost"], "rain costs mana")
 	_check(main.state["society"]["events"].size() == 2 and not main.state["society"]["events"][1]["player"],
 		"and moves moisture downwind")
-	main.set_speed(1)
+	main.set_speed(main.part2_speed(1.0))
 	main.set_paused(false)
 	await _wait_for(func(): return main.state["society"]["events"].size() >= 1 and main.state["society"]["events"][0]["clouds"] > 0.5, 10.0)
 	_check(main.sim.get_texture_f_key() == 0, "the rain shows on the ground while it falls")
@@ -389,7 +389,7 @@ func _age_of_life() -> void:
 	main.set_speed(10)
 	await tree.create_timer(0.3).timeout
 	_check(main.state["speed_index"] <= rules["last_speed_index"] and main.state["speed_names"].size() == rules["speeds"].size(),
-		"Part 2 has its own speeds, a season to 30 years a second")
+		"Part 2 has its own speeds, a second to 30 years a second")
 	_check(main.ui._speed_label.text == main.state["speed_names"][main.state["speed_index"]], "and the time bar names them")
 	# Time that knows what matters: the next event pauses time, and says what it was.
 	Game.set_setting("attention", 3)
@@ -453,6 +453,19 @@ func _age_of_life() -> void:
 	var w_long: float = main.ui.time_row.get_combined_minimum_size().x
 	main.ui._clock.text = clock_text
 	_check(absf(w_short - w_long) < 0.5, "the time bar keeps one width as the date's text changes (%.0f, %.0f px)" % [w_short, w_long])
+	# Sprint 11 (playtest): slower speeds, down to real time, and the hour on the clock there.
+	var names11: PackedStringArray = main.state.get("speed_names", PackedStringArray())
+	_check(names11.size() == 10 and names11[0] == "1 second/s" and names11[5] == "1 season/s" and names11[6] == "1 year/s",
+		"Part 2's speeds reach down to a second a second: " + ", ".join(names11))
+	var speed_was: int = int(main.state["speed_index"])
+	main.set_speed(0)
+	await _wait_for(func(): return int(main.state.get("speed_index", -1)) == 0, 3.0)
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.ui._speed_label.text == "1 second/s" and main.ui._clock.text.contains(", ") and main.ui._clock.text.contains(":"),
+		"at a second a second the clock gives the day and the hour: " + main.ui._clock.text)
+	main.set_speed(speed_was)
+	await _wait_for(func(): return int(main.state.get("speed_index", -1)) == speed_was, 3.0)
 	# Sprint 11: goods, routes and boats.
 	var so11: Dictionary = main.state["society"]
 	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 7 and so11.has("routes"),

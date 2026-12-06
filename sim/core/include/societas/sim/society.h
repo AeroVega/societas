@@ -29,12 +29,19 @@ namespace societas {
 namespace society {
 constexpr double kStartMana = 10.0;
 constexpr double kFirstHarvestMana = 20.0;
-// Part 2's speeds, years a second: from a season to three decades.
-constexpr int kSpeedCount = 5;
-constexpr std::array<double, kSpeedCount> kSpeeds = {0.25, 1.0, 3.0, 10.0, 30.0};
-constexpr std::array<const char *, kSpeedCount> kSpeedNames = {"1 season/s", "1 year/s", "3 years/s", "10 years/s",
-                                                               "30 years/s"};
-constexpr int kDefaultSpeed = 1;  // a year a second
+// Part 2's speeds, years a second: from real time (a second a second, to
+// watch the people and their boats at their own pace) to three decades.
+// Sprint 11 (playtest) added the five below a season a second.
+constexpr double kSecondYears = 1.0 / (365.25 * 86400.0);
+constexpr int kSpeedCount = 10;
+constexpr std::array<double, kSpeedCount> kSpeeds = {kSecondYears,          60.0 * kSecondYears,     3600.0 * kSecondYears,
+                                                     86400.0 * kSecondYears, 604800.0 * kSecondYears, 0.25,
+                                                     1.0,                   3.0,                     10.0,
+                                                     30.0};
+constexpr std::array<const char *, kSpeedCount> kSpeedNames = {"1 second/s", "1 minute/s", "1 hour/s",  "1 day/s",    "1 week/s",
+                                                               "1 season/s", "1 year/s",   "3 years/s", "10 years/s", "30 years/s"};
+constexpr int kSeasonSpeed = 5;   // a season a second (sprint 6's slowest)
+constexpr int kDefaultSpeed = 6;  // a year a second
 constexpr int kLastSpeedIndex = kSpeedCount - 1;
 // Problems near each other of one kind are one problem.
 constexpr double kProblemReachKm = 400.0;

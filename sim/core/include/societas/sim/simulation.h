@@ -307,6 +307,7 @@ private:
 
     uint64_t tick_ = 0;
     double time_years_ = 0.0;
+    double time_carry_ = 0.0;  // sprint 11: time below the clock's resolution, carried tick to tick (slow speeds)
     int speed_index_ = kDefaultSpeedIndex;
     bool paused_ = false;
     double atmosphere_last_ = 0.0;

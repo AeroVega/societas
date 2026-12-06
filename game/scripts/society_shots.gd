@@ -100,12 +100,12 @@ func run(main_node: Node, out_dir: String) -> void:
 	# The player calls rain over the dry plain: the first harvest.
 	var plain: Vector3 = main.state["species"]["plain_direction"]
 	main.sim.rain(plain)
-	main.set_speed(1)
+	main.set_speed(main.part2_speed(1.0))
 	main.set_paused(false)
 	await _measure("homeland view, a year a second")
 	# Let them live until the first warning stops time.
 	var start_ms := Time.get_ticks_msec()
-	main.set_speed(1)
+	main.set_speed(main.part2_speed(1.0))
 	# Other stops (the first harvest, mana) are read and passed, as a player would.
 	var deadline := Time.get_ticks_msec() + 300000
 	var next_note := 0
@@ -191,7 +191,7 @@ func run(main_node: Node, out_dir: String) -> void:
 	main.toggle_history()
 	_print_record("ignored")
 	# Later: a fuller people, from orbit and close up, at speed.
-	main.set_speed(4)
+	main.set_speed(main.part2_speed(30.0))
 	main.set_paused(false)
 	await _wait_for(func(): return main.state["time_years"] - main.state["species"]["emerged_years"] > years + 250.0, 60.0)
 	main.set_paused(true)

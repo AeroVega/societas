@@ -523,7 +523,18 @@ void Simulation::step() {
     auto t0 = Clock::now();
     climate_->step(time_years_, dt, drivers(o), annual_climate());
     layer_times_.climate_ms = ms_since(t0);
-    time_years_ += dt;
+    if (dt < 1e-3) {
+        // Sprint 11 (playtest): at the slow speeds a tick (1/30 s of real time at a second a
+        // second) is far below the clock's resolution four billion years in (about 30 s):
+        // what doesn't fit is carried to the next tick instead of lost.
+        const double want = dt + time_carry_;
+        const double next = time_years_ + want;
+        time_carry_ = want - (next - time_years_);
+        time_years_ = next;
+    } else {
+        time_carry_ = 0.0;
+        time_years_ += dt;
+    }
 
     // Atmosphere: once per simulated year (every tick at geological speeds),
     // reading the climate's annual mean with a one-step lag (3.7).

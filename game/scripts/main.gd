@@ -1090,6 +1090,17 @@ func _update_sun_from_state() -> void:
 		_sun_rate = -TAU * (1.0 / sidereal_years - cos(tilt) / year_years)
 
 
+# Sprint 11: Part 2's speed nearest to so many years a second (the scripts
+# name speeds by what they are, not by their place in the list).
+static func part2_speed(years_per_second: float) -> int:
+	var speeds: PackedFloat64Array = SimCore.society_rules()["speeds"]
+	var best := 0
+	for i in speeds.size():
+		if absf(log(speeds[i] / years_per_second)) < absf(log(speeds[best] / years_per_second)):
+			best = i
+	return best
+
+
 func speed_years_per_second() -> float:
 	if state.has("speed_years_per_second"):
 		return float(state["speed_years_per_second"])
@@ -1579,7 +1590,7 @@ func set_brush(kind: int) -> void:
 # Tools sized for the era (design notes, sprint 3): at geological speeds a
 # brush reaches twice as far and moves three times as much rock per stroke.
 func era_scale() -> float:
-	return 3.0 if state.get("speed_index", 0) >= 6 else 1.0
+	return 3.0 if state.get("speed_index", 0) >= 6 and not state.get("locked", false) else 1.0
 
 
 func set_brush_radius(km: float) -> void:

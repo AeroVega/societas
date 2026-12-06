@@ -281,7 +281,7 @@ func _tools() -> void:
 	# 4. Forty years on, at a year a second: what came of it (time doesn't
 	# stop for warnings here, so the forty years run through).
 	main.sim.set_attention(0)
-	main.set_speed(1)
+	main.set_speed(main.part2_speed(1.0))
 	main.set_paused(false)
 	var start := _year()
 	await _wait_for(func(): return _year() >= start + 40, 120.0)

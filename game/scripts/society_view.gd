@@ -504,8 +504,8 @@ func _sync_rivers() -> void:
 	# At speed the rivers change every season: recoloured at most four times a second.
 	# At speed the rivers change every season: recoloured a few times a second at a year a second,
 	# every second and a half faster (sprint 7: the known land, and its rivers, are larger).
-	var speed := int(main.state.get("speed_index", 1))
-	var every := 400 if speed <= 1 else (1500 if speed == 2 else 3000)
+	var yps: float = main.speed_years_per_second()
+	var every := 400 if yps <= 1.0 else (1500 if yps <= 3.0 else 3000)
 	if _river_colour_key != "" and Time.get_ticks_msec() - _river_ms < every and not main.state.get("paused", false):
 		return
 	_river_ms = Time.get_ticks_msec()
@@ -1002,7 +1002,8 @@ func _move_traffic() -> void:
 		return
 	var running: bool = not main.state.get("paused", true)
 	if running and not UiMotion.reduced():
-		_traffic_phase += dt * 0.05 * (1.0 + 0.25 * float(main.state.get("speed_index", 1)))
+		# Sprint 11: a steady pace on screen whatever the speed (traffic, not travellers), a little quicker fast.
+		_traffic_phase += dt * 0.05 * (1.0 + 0.25 * clampf(log(main.speed_years_per_second() / 0.25) / log(3.3), 0.0, 4.0))
 	var plan: Array = []  # [points, count, a_to_b share]
 	var total := 0
 	for r in _route_lines:
@@ -1456,7 +1457,7 @@ func _sync_voices(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	# Voices on the land close up, and only at speeds where one can be read before the next
 	# (up to 3 years a second); the chronicles panel keeps them all.
-	var readable: bool = int(state.get("speed_index", 1)) <= 2 or bool(state.get("paused", false))
+	var readable: bool = main.speed_years_per_second() <= 3.0 or bool(state.get("paused", false))
 	if not main.region_view.active or not readable:
 		for v in _voice_labels:
 			(v["label"] as Node).queue_free()

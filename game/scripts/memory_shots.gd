@@ -45,7 +45,7 @@ func _year() -> int:
 
 # Runs at the top speed, carrying on through any stop, until `cond` holds.
 func _run_until(cond: Callable, seconds: float, speed := 4) -> bool:
-	main.set_speed(speed)
+	main.set_speed(main.part2_speed([0.25, 1.0, 3.0, 10.0, 30.0][speed]))  # sprint 8's speed numbers: a season to 30 years a second
 	main.set_paused(false)
 	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
 	while Time.get_ticks_msec() < end:

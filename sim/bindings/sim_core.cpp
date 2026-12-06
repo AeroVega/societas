@@ -976,6 +976,7 @@ Dictionary SimCore::get_state() const {
     d["era"] = static_cast<int>(s.era);
     d["locked"] = s.era != core::Era::Worldbuilding;
     d["max_speed_index"] = s.max_speed_index;
+    d["speed_years_per_second"] = s.speed_years_per_second;  // sprint 11: scripts compare speeds by what they are
     Dictionary eon;
     eon["committed"] = s.commit_years >= 0.0;
     eon["commit_years"] = s.commit_years;
