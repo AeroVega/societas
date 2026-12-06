@@ -52,6 +52,9 @@ var selected_cell := -1
 
 var _version := -1
 var _left_down := false
+# Sprint 11 (playtest): a left press that a tool or an act took is the tool's:
+# dragging on with it never moves the camera.
+var _left_tool := false
 var _stroke_open := false
 var _stroke_opposite := false  # the stroke in progress is the right button's: the brush's opposite
 var _right_down := false
@@ -1260,13 +1263,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				_wheel(mb)
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			_left_down = mb.pressed
+			if not mb.pressed:
+				_left_tool = false
 			if mb.pressed and weather_tool >= 0:
 				_cast_tool(mb.position)
 				_drag_moved = 1e9
+				_left_tool = true
 				return
 			if mb.pressed and act_kind > 0:
 				_do_act(mb.position)
 				_drag_moved = 1e9  # the release doesn't also select a cell
+				_left_tool = true
 				return
 			if mb.pressed:
 				_drag_moved = 0.0
@@ -1303,7 +1310,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mm := event as InputEventMouseMotion
 		if _stroke_open:
 			_apply_brush(mm.position, false)
-		elif _left_down or _right_down or _middle_down:
+		elif (_left_down and not _left_tool) or _right_down or _middle_down:
 			_drag_moved += mm.relative.length()
 			rig.drag(mm.relative)
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -1314,6 +1321,10 @@ func _unhandled_input(event: InputEvent) -> void:
 # the place it looks at, middle drag moves that place over the ground, the
 # wheel comes closer or goes higher; a click inspects, or with the rain tool
 # pays for rain. Returns true when the event was the view's.
+# Sprint 11 (playtest): with a tool armed, the left button is the tool's
+# alone: a drag after a click never turns the camera. Right drag always
+# turns it (left and right: around; up and down: higher or lower), and so do
+# the arrow keys, which nothing else uses.
 func _region_input(event: InputEvent) -> bool:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -1325,11 +1336,15 @@ func _region_input(event: InputEvent) -> bool:
 			_left_down = mb.pressed
 			if mb.pressed:
 				_drag_moved = 0.0
+				_left_tool = false
 				if weather_tool >= 0:
 					_cast_tool(mb.position)
 					_drag_moved = 1e9
-			elif _drag_moved < 4.0:
-				_select_at(mb.position)
+					_left_tool = true
+			else:
+				if _drag_moved < 4.0:
+					_select_at(mb.position)
+				_left_tool = false
 			return true
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			_right_down = mb.pressed
@@ -1341,10 +1356,20 @@ func _region_input(event: InputEvent) -> bool:
 		var mm := event as InputEventMouseMotion
 		if _middle_down:
 			region_view.pan(mm.relative)
-		elif _left_down or _right_down:
+		elif (_left_down and not _left_tool) or _right_down:
 			_drag_moved += mm.relative.length()
 			region_view.orbit(mm.relative)
 		return _left_down or _right_down or _middle_down
+	elif event is InputEventKey and event.pressed:
+		var turn := Vector2.ZERO
+		match (event as InputEventKey).keycode:
+			KEY_LEFT: turn = Vector2(-40.0, 0.0)
+			KEY_RIGHT: turn = Vector2(40.0, 0.0)
+			KEY_UP: turn = Vector2(0.0, 30.0)     # higher: looking down more steeply
+			KEY_DOWN: turn = Vector2(0.0, -30.0)
+		if turn != Vector2.ZERO:
+			region_view.orbit(turn)
+			return true
 	return false
 
 

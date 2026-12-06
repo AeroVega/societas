@@ -837,7 +837,8 @@ func _build_help() -> void:
 		["F", "Fast forward to the next event"],
 		["Pointer on the land", "What is there: a village, a route, a mark, trouble"],
 		["Click a village", "Its people's card"],
-		["Drag / middle-drag / wheel", "In the homeland view: turn the camera, move it over the land, come closer"],
+		["Right-drag / middle-drag / wheel", "In the homeland view: turn the camera, move it over the land, come closer (left-drag turns it too when no tool is armed)"],
+		["Arrow keys", "In the homeland view: turn the camera around, and tilt it up or down"],
 		["Space / Esc during the film", "Pause or continue / skip to the species"],
 	]:
 		var k := Label.new()

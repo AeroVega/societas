@@ -526,6 +526,30 @@ func _age_of_life() -> void:
 	var vp: Dictionary = main.state.get("reveal_preview", {})
 	_check(not vp.get("valid", true) and String(vp.get("reason", "")) != "", "salt is refused where the land holds none, with the reason")
 	_check(absf(float(main.state["society"]["mana"]) - mana_before) < 1e-6, "previews and refusals cost no mana")
+	# Sprint 11 (playtest): with a tool armed, a click and drag is the tool's; the camera doesn't turn.
+	if not main.region_view.active:
+		main.toggle_region_view()
+	_check(main.region_view.active, "the close-up view, for the camera checks")
+	if main.region_view.active:
+		var heading0: float = main.region_view.heading
+		var tilt0: float = main.region_view.tilt
+		var at: Vector2 = main.get_viewport().get_visible_rect().size * 0.5
+		_click(MOUSE_BUTTON_LEFT, true, at)
+		var drag := InputEventMouseMotion.new()
+		drag.position = at + Vector2(80, 40)
+		drag.relative = Vector2(80, 40)
+		main._unhandled_input(drag)
+		_click(MOUSE_BUTTON_LEFT, false, at + Vector2(80, 40))
+		_check(main.region_view.heading == heading0 and main.region_view.tilt == tilt0, "a drag with a tool armed doesn't turn the camera")
+		_click(MOUSE_BUTTON_RIGHT, true, at)
+		main._unhandled_input(drag)
+		_click(MOUSE_BUTTON_RIGHT, false, at)
+		_check(main.region_view.heading != heading0, "a right drag turns it")
+		var heading1: float = main.region_view.heading
+		var tilt1: float = main.region_view.tilt
+		_key(KEY_LEFT)
+		_key(KEY_DOWN)
+		_check(main.region_view.heading != heading1 and main.region_view.tilt != tilt1, "and the arrow keys turn it and tilt it")
 	main.set_tool_target(Vector3.ZERO)
 	main.set_tool(-1)
 	main.replay_film()
