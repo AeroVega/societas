@@ -54,10 +54,9 @@ void fragment() {
 		alpha = max(alpha, mix(0.18, 0.34, u_zoom_blend));
 	}
 
-	// Subtle anti-aliased hex contour edge along worked territory at regional zoom.
-	float hex_edge = 1.0 - smoothstep(0.92, 1.0, v_edge_data.x);
-	float contour = (1.0 - hex_edge) * (1.0 - smoothstep(0.12, 0.60, u_zoom_blend)) * 0.22;
-	alpha = clamp(alpha + contour, 0.0, 0.52) * v_col.a;
+	// Sprint 10: no hex edge inside worked land (the land's own patterns show
+	// the fields; the outline shows where a people's land ends).
+	alpha = clamp(alpha, 0.0, 0.52) * v_col.a;
 
 	ALBEDO = col * light_mod;
 	ALPHA = alpha;

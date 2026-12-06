@@ -73,11 +73,13 @@ func build(state: Dictionary) -> bool:
 	var dir: Vector3 = sp["direction"]
 	var want := maxf(350.0, ceil(float(sp.get("region_km", 350.0)) / 100.0) * 100.0)
 	var side := clampi(int(SIDE * sqrt(want / 350.0)), SIDE, 400)
-	var key := "%s|%.1f|%d" % [str(dir), want, state.get("grid_generation", -1)]
+	# Sprint 10: the land's serial too, so reshaped ground shows close up.
+	var land_serial: int = int(state.get("society", {}).get("land_serial", 0))
+	var key := "%s|%.1f|%d|%d" % [str(dir), want, state.get("grid_generation", -1), land_serial]
 	if key == _built_for and _mesh.mesh != null:
 		return true
-	var grid_tail := "|%d" % state.get("grid_generation", -1)
-	var same_land := _mesh.mesh != null and _built_for.begins_with(str(dir) + "|") and _built_for.ends_with(grid_tail)
+	var grid_tail := "|%d|" % state.get("grid_generation", -1)
+	var same_land := _mesh.mesh != null and _built_for.begins_with(str(dir) + "|") and _built_for.contains(grid_tail)
 	if same_land:
 		if _task < 0:
 			_task_key = key

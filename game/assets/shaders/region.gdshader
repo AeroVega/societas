@@ -29,6 +29,7 @@ varying vec4 v_air;
 varying vec3 v_biome;
 varying vec3 v_life;
 varying vec4 v_society;
+varying float v_herds;     // sprint 10: herding camps (texture G)
 varying vec3 v_bary;       // 3-cell barycentric weights for anti-aliased hex contour lines
 varying vec3 v_normal;
 varying vec3 sphere_dir;
@@ -37,7 +38,7 @@ void vertex() {
 	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0), e = vec4(0.0);
 	vec3 biome = vec3(0.0), life = vec3(0.0);
 	vec4 soc = vec4(0.0);
-	float pop_d = 0.0, border_f = 0.0;
+	float pop_d = 0.0, border_f = 0.0, herds = 0.0;
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
 		float w = CUSTOM1[i];
@@ -49,6 +50,7 @@ void vertex() {
 		e += w * fetch_e(id);
 		life += w * fetch_f(id);
 		soc += w * (society_on > 0.0 ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0));
+		herds += w * (society_on > 0.0 ? fetch_herds(id) : 0.0);
 		biome += w * biome_colour(bi.r);
 		if (culture_tex_on > 0.0) {
 			vec4 h_tex = fetch_h(id);
@@ -75,6 +77,7 @@ void vertex() {
 	v_biome = biome;
 	v_life = life;
 	v_society = soc;
+	v_herds = herds;
 	v_pop_density = pop_d;
 	v_is_border = border_f;
 	v_bary = CUSTOM1.xyz;
@@ -105,8 +108,8 @@ void fragment() {
 
 	if (overlay == 0) {
 		PlanetSurface surf = evaluate_true_colour_surface(
-			up, macro_nw, view_ws, land, v_elev, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, 4200.0
+			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
+			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 4200.0
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;

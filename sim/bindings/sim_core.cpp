@@ -167,6 +167,9 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("run_to_event"), &SimCore::run_to_event);
     ClassDB::bind_method(D_METHOD("set_tool_preview", "tool", "direction"), &SimCore::set_tool_preview);
     ClassDB::bind_method(D_METHOD("move_river", "direction"), &SimCore::move_river);
+    ClassDB::bind_method(D_METHOD("shape_land", "direction", "raise", "step_m"), &SimCore::shape_land);
+    ClassDB::bind_method(D_METHOD("reveal_salt", "direction"), &SimCore::reveal_salt);
+    ClassDB::bind_method(D_METHOD("set_shape_preview", "raise", "step_m"), &SimCore::set_shape_preview);
     ClassDB::bind_method(D_METHOD("rename_people", "people", "name"), &SimCore::rename_people);
     ClassDB::bind_method(D_METHOD("get_voices"), &SimCore::get_voices);
     ClassDB::bind_method(D_METHOD("get_texture_g"), &SimCore::get_texture_g);
@@ -315,6 +318,16 @@ void SimCore::set_tool_preview(int tool, const Vector3 &direction) {
 void SimCore::move_river(const Vector3 &direction) {
     runner_->push(core::Command::move_river(core::normalize(to_core(direction))));
 }
+
+void SimCore::shape_land(const Vector3 &direction, bool raise, double step_m) {
+    runner_->push(core::Command::shape_land(core::normalize(to_core(direction)), raise, step_m));
+}
+
+void SimCore::reveal_salt(const Vector3 &direction) {
+    runner_->push(core::Command::reveal_salt(core::normalize(to_core(direction))));
+}
+
+void SimCore::set_shape_preview(bool raise, double step_m) { runner_->set_shape_preview(raise, step_m); }
 
 void SimCore::rename_people(int people, const String &name) {
     runner_->push(core::Command::rename_people(people, std::string(name.utf8().get_data())));
@@ -660,6 +673,19 @@ Dictionary SimCore::society_rules() {
     river["min_flow_km3"] = core::rivers::kMinFlowKm3;
     river["tool_index"] = core::kRiverToolIndex;
     d["river"] = river;
+    // Sprint 10: shaping the land and laying bare salt.
+    Dictionary ground;
+    ground["shape_tool"] = core::ground::kShapeToolIndex;
+    ground["reveal_tool"] = core::ground::kRevealToolIndex;
+    ground["min_step_m"] = core::ground::kMinStepM;
+    ground["max_step_m"] = core::ground::kMaxStepM;
+    ground["default_step_m"] = core::ground::kDefaultStepM;
+    ground["ring_share"] = core::ground::kRingShare;
+    ground["max_change_m"] = core::ground::kMaxChangeM;
+    ground["max_cells"] = core::ground::kMaxCells;
+    ground["km2m_per_mana"] = core::ground::kKm2MPerMana;
+    ground["reveal_cost"] = core::ground::kRevealCost;
+    d["ground"] = ground;
     d["again_mana"] = core::kHardTimesAgainMana;
     d["plenty_mana"] = core::kPlentyMana;
     d["plenty_years"] = core::society::kPlentyYears;
@@ -1265,6 +1291,58 @@ Dictionary SimCore::get_state() const {
     society["marks"] = marks;
     society["myths"] = myths;
     society["river_moves"] = moves;
+    // Sprint 10: the ground reshaped (each stroke, and each district's
+    // change with its outline) and salt laid bare.
+    {
+        Array edits;
+        for (const auto &e : so.land_edits) {
+            Dictionary x;
+            x["id"] = e.id;
+            x["years"] = e.years;
+            x["record"] = e.record;
+            x["direction"] = to_godot(s.grid->center(e.center));
+            x["raise"] = e.raise;
+            x["step_m"] = e.step_m;
+            x["cost"] = e.cost;
+            x["days_before"] = e.days_before;
+            x["days_after"] = e.days_after;
+            x["route_record"] = e.route_record;
+            x["settle_record"] = e.settle_record;
+            x["route_before"] = e.route_before;
+            edits.push_back(x);
+        }
+        society["land_edits"] = edits;
+        Array changed;
+        for (const auto &[c, delta] : core::land_changes(so)) {
+            Dictionary x;
+            x["cell"] = c;
+            x["direction"] = to_godot(s.grid->center(c));
+            x["delta_m"] = delta;
+            x["elevation_m"] = s.elevation[c] - so.sea_level_m;
+            PackedVector3Array corner;
+            const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
+            for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
+            x["corners"] = corner;
+            changed.push_back(x);
+        }
+        society["land_changed"] = changed;
+        society["land_serial"] = so.next_land_edit;
+        Array deposits;
+        for (const auto &dp : so.deposits) {
+            Dictionary x;
+            x["id"] = dp.id;
+            x["cell"] = dp.cell;
+            x["direction"] = to_godot(s.grid->center(dp.cell));
+            x["years"] = dp.years;
+            x["record"] = dp.record;
+            x["use_record"] = dp.use_record;
+            x["hollow_m"] = dp.hollow_m;
+            x["rain_mm"] = dp.rain_mm;
+            x["pet_mm"] = dp.pet_mm;
+            deposits.push_back(x);
+        }
+        society["deposits"] = deposits;
+    }
     society["river_moves_made"] = so.next_river_move;  // never falls (old moves are dropped after 300 years)
     int64_t voice_key = so.next_voice;
     for (const auto &v : so.voices) voice_key = voice_key * 31 + (v.resolved ? 1 : 0);
@@ -1369,6 +1447,65 @@ Dictionary SimCore::get_state() const {
         rp["effects"] = effects;
     }
     d["river_preview"] = rp;
+    // Sprint 10: the land brush's and the salt reveal's previews.
+    {
+        Dictionary sp;
+        const core::ShapePlan &plan = s.shape_plan;
+        sp["armed"] = s.preview_tool == core::ground::kShapeToolIndex;
+        sp["valid"] = plan.valid;
+        sp["reason"] = String::utf8(plan.reason.c_str());
+        sp["raise"] = plan.raise;
+        sp["step_m"] = plan.step_m;
+        sp["cost"] = plan.cost;
+        sp["affordable"] = plan.affordable;
+        sp["limited"] = plan.limited;
+        sp["cells_used"] = plan.cells_used;
+        sp["cells_after"] = plan.cells_after;
+        sp["days_before"] = plan.days_before;
+        sp["days_after"] = plan.days_after;
+        sp["river"] = plan.river;
+        sp["summary"] = String::utf8(plan.summary.c_str());
+        if (plan.center >= 0 && plan.center < cells) sp["direction"] = to_godot(s.grid->center(plan.center));
+        PackedVector3Array dirs;
+        PackedFloat32Array before, after;
+        Array corners;
+        for (size_t i = 0; i < plan.cells.size(); ++i) {
+            const int c = plan.cells[i];
+            dirs.push_back(to_godot(s.grid->center(c)));
+            before.push_back(plan.before_m[i]);
+            after.push_back(plan.after_m[i]);
+            PackedVector3Array corner;
+            const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
+            for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
+            corners.push_back(corner);
+        }
+        sp["cells"] = dirs;
+        sp["before_m"] = before;
+        sp["after_m"] = after;
+        sp["corners"] = corners;
+        d["shape_preview"] = sp;
+        Dictionary vp;
+        const core::RevealPlan &rv = s.reveal_plan;
+        vp["armed"] = s.preview_tool == core::ground::kRevealToolIndex;
+        vp["valid"] = rv.valid;
+        vp["already"] = rv.already;
+        vp["reason"] = String::utf8(rv.reason.c_str());
+        vp["summary"] = String::utf8(rv.summary.c_str());
+        vp["cost"] = rv.cost;
+        vp["affordable"] = rv.affordable;
+        vp["hollow_m"] = rv.hollow_m;
+        vp["rain_mm"] = rv.rain_mm;
+        vp["pet_mm"] = rv.pet_mm;
+        vp["nearest_km"] = rv.nearest_km;
+        if (rv.cell >= 0 && rv.cell < cells) {
+            vp["direction"] = to_godot(s.grid->center(rv.cell));
+            PackedVector3Array corner;
+            const int b = s.grid->neighbor_begin(rv.cell), n = s.grid->neighbor_count(rv.cell);
+            for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
+            vp["corners"] = corner;
+        }
+        d["reveal_preview"] = vp;
+    }
     // The speeds of this part of the game.
     PackedStringArray speed_names;
     if (s.era != core::Era::Worldbuilding)

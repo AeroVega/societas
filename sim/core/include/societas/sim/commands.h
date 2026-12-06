@@ -32,8 +32,11 @@ enum class CommandType : int32_t {
     // Sprint 7.
     MoveRiver = 16,    // move the river nearest `brush.center` through it (sim/river_tool.h)
     RenamePeople = 17, // the people `speed_index` is now called `text`
+    // Sprint 10 (sim/land_tools.h).
+    ShapeLand = 18,    // raise (brush.kind Raise) or lower (Lower) the ground at `brush.center` by `brush.strength` m
+    RevealSalt = 19,   // lay bare the salt of the dry hollow at `brush.center`
 };
-constexpr int32_t kLastCommandType = 17;
+constexpr int32_t kLastCommandType = 19;
 
 struct Command {
     CommandType type = CommandType::SetParams;
@@ -114,6 +117,18 @@ struct Command {
     }
     static Command move_river(const Vec3 &where) {
         Command c = of(CommandType::MoveRiver);
+        c.brush.center = where;
+        return c;
+    }
+    static Command shape_land(const Vec3 &where, bool raise, double step_m) {
+        Command c = of(CommandType::ShapeLand);
+        c.brush.center = where;
+        c.brush.kind = raise ? BrushKind::Raise : BrushKind::Lower;
+        c.brush.strength = step_m;
+        return c;
+    }
+    static Command reveal_salt(const Vec3 &where) {
+        Command c = of(CommandType::RevealSalt);
         c.brush.center = where;
         return c;
     }
