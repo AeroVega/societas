@@ -1,8 +1,11 @@
 # Frame-rate benchmark at 2560 x 1440 (fullscreen on a 1440p monitor): flies
 # the camera around the default planet at several time speeds and writes
 # average and 1%-low frame rates plus sim tick times to a JSON report.
-#   tools/benchmark.ps1 [-Out build/benchmark.json] [-NoBuild] [-Windowed]
-param([string]$Out = "build/benchmark.json", [switch]$NoBuild, [switch]$Windowed)
+#   tools/benchmark.ps1 [-Out build/benchmark.json] [-NoBuild] [-Windowed] [-Part2Only] [-Part2Save <save>]
+# -Part2Save runs Part 2's segments from a save instead of a fresh commit
+# (sprint 8: build/world_remembers_y620.societas, the late game with old
+# village sites, written by the native tool test "the world remembers: write the late save").
+param([string]$Out = "build/benchmark.json", [switch]$NoBuild, [switch]$Windowed, [switch]$Part2Only, [string]$Part2Save = "")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
@@ -16,6 +19,11 @@ New-Item -ItemType Directory -Force (Split-Path $outPath) | Out-Null
 $args = @("--path", $game, "--resolution", "2560x1440")
 if (-not $Windowed) { $args += "--fullscreen" }
 $args += @("--", "--benchmark=$outPath", "--settle=60")
+if ($Part2Only -or $Part2Save) { $args += "--part2-only" }
+if ($Part2Save) {
+    $save = if ([System.IO.Path]::IsPathRooted($Part2Save)) { $Part2Save } else { [System.IO.Path]::GetFullPath((Join-Path $root $Part2Save)) }
+    $args += "--part2-save=$save"
+}
 $p = Start-Process -FilePath $godot -ArgumentList $args -PassThru -Wait -NoNewWindow
 if (-not (Test-Path $outPath)) { throw "benchmark produced no report" }
 $r = Get-Content $outPath -Raw | ConvertFrom-Json

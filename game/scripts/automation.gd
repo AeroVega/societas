@@ -27,6 +27,8 @@
 #   --part2-shots=<dir>        commit the default planet and capture the eon film, the homeland and a rain (sprint 5)
 #   --society-shots=<dir>      commit the default planet and capture a crisis building, answered and ignored (sprint 6)
 #   --peoples-shots=<dir>      commit the default planet, let peoples part, meet and raid; capture them, the chronicles and a moved river (sprint 7)
+#   --memory-shots=<dir> --save=<path>  load the walkthrough's save, move its river, capture the place before and after a flood its people remember (sprint 8)
+#   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused), close up at a cell: the sprint 8 walkthrough
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
@@ -68,6 +70,11 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/society_shots.gd").new().run(main, opts["society-shots"])
 	elif opts.has("peoples-shots"):
 		await load("res://scripts/peoples_shots.gd").new().run(main, opts["peoples-shots"])
+	elif opts.has("memory-shots"):
+		await load("res://scripts/memory_shots.gd").new().run(main, opts["memory-shots"], String(opts.get("save", "")))
+	elif opts.has("open"):
+		await _open_save()
+		return  # the player plays on
 	elif opts.has("benchmark"):
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
 	elif opts.has("motion"):
@@ -84,6 +91,26 @@ func _process(_delta: float) -> void:
 		get_tree().quit(code)
 		return
 	get_tree().quit()
+
+
+# Sprint 8: opens a save for the player (the walkthrough's start), paused,
+# close up at a cell if one is given. Saves go to the tool runs' own folder.
+func _open_save() -> void:
+	var path := String(opts["open"])
+	if not FileAccess.file_exists(path):
+		main.ui.flash("No save at %s" % path)
+		return
+	main.sim.load_bytes(FileAccess.get_file_as_bytes(path))
+	main.set_paused(true)
+	main._forget_life()
+	while main.state.get("busy", true) or not main.state.get("locked", false):
+		await get_tree().process_frame
+	main.set_paused(true)
+	if opts.has("look-cell"):
+		await get_tree().create_timer(0.5).timeout
+		main.show_problem(main.sim.cell_center(int(opts["look-cell"])))
+	main.ui.flash("The walkthrough's start: year %d. Saves from this run go to the tool runs' own folder." % (
+		int(floor(float(main.state["time_years"]) - float(main.state["species"]["emerged_years"]))) + 1))
 
 
 func _single_shot() -> void:

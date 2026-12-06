@@ -65,7 +65,7 @@ The Dec 5 game-direction review establishes world memory and emergent storytelli
 - Build biome-specific asset families with environmental, age, historical and cultural variants. Prefer reusable meshes, materials, seeded placement and overlays over unique high-cost assets for every combination.
 - Make the world legible at multiple zoom levels while holding the established frame-time budget.
 - Prototype the Observer, Strategist and Historical presentation lenses over the same simulation, reconciling the existing cinematic-mode idea and living chronicles rather than building duplicate systems.
-- Prototype the flood-memory chain: a player intervention saves a harvest but causes flooding; later generations remember it and adapt settlement placement or architecture without the player directly instructing them.
+- Grow sprint 8's one remembered place (a deadly flood that moves villages above the flood line and leaves the old village site) into more kinds of memory: floods made by the player's rain, repeated small events that add up, stories that fade or change in the retelling, newcomers who learn from a place they didn't suffer, and traces of drought, raids and moved rivers.
 
 ## 7. Detective play: chronicles, crises and mastery
 

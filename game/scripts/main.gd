@@ -571,6 +571,14 @@ func toggle_history() -> void:
 	history_panel.toggle()
 
 
+# Sprint 8: opens the record at an entry and what it traces back to (an old
+# village site's story, back to the flood and what caused it).
+func show_record_chain(record_id: int) -> void:
+	if chronicles_panel.visible:
+		chronicles_panel.toggle()
+	history_panel.show_chain(record_id)
+
+
 func toggle_chronicles() -> void:
 	if history_panel.visible:
 		history_panel.toggle()

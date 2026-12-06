@@ -381,7 +381,7 @@ static func _months(food_year: float) -> String:
 
 const WAY_NOTES := ["They hunt and gather.", "They live on fish and fowl from the water.", "They herd animals over the grass.", "They farm fields the rain waters.", "They farm the river's flood plain."]
 const SHOWN_PEOPLES := 5  # the biggest, in full; the rest named in a line
-const LEGEND := "On the land: each people's villages sit on a halo of its colour. A pale dashed line joins peoples that meet; an amber line with moving dots, peoples that trade; a red line, peoples that raid. A dark patch is a burned village, a grey one an abandoned village. An amber ring is a warning, a red ring hunger. After you move a river, its dry old bed shows in sand-coloured dashes."
+const LEGEND := "On the land: each people's villages sit on a halo of its colour. A pale dashed line joins peoples that meet; an amber line with moving dots, peoples that trade; a red line, peoples that raid. A dark patch is a burned village, a grey one an abandoned village. An amber ring is a warning, a red ring hunger. After you move a river, its dry old bed shows in sand-coloured dashes. Pale stone footings on grey-green ground, with a path up from them, are an old village site: its people moved above the flood line after a flood they remember. Click one to read it."
 const CONTACT_WORDS := ["meet, and keep apart", "trade", "raid each other"]
 
 

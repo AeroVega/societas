@@ -119,14 +119,25 @@ struct Contact {
     bool load(ByteReader &r, int cells);
 };
 
-enum class MarkKind : int32_t { Burned = 0, Abandoned = 1 };
+enum class MarkKind : int32_t { Burned = 0, Abandoned = 1, OldVillage = 2 };
+constexpr int32_t kLastMarkKind = 2;
 
-// A place on the land marked by what happened there.
+// A place on the land marked by what happened there. Burned and abandoned
+// places fade after peoples::kMarkYears; an old village site (sprint 8: a
+// village that moved above the flood line after a flood its people
+// remember) stays for good, with a short clue that reads even when the
+// record has let the entries it came from go.
 struct Mark {
     int32_t cell = -1;
     double years = 0.0;
     MarkKind kind = MarkKind::Burned;
     int32_t people = -1;            // the people who lived there
+    // Sprint 8, an old village site.
+    int32_t toward = -1;            // the neighbouring cell its people built toward
+    int32_t group = -1;             // the village that moved
+    int32_t myth = -1;              // the story they tell of the flood
+    int32_t record = -1;            // the entry that tells of the move above the flood line
+    std::string clue;               // what the place says about itself, in words
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);
 };
