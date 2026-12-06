@@ -30,6 +30,11 @@ The Dec 5 review sets the long-term direction: Societas is a world-history gener
 - Let consequences determine what lingers. A single dry summer can fade quickly; repeated smaller events can build up and change behavior, even if no one event would do so alone. Carry that principle forward; Sprint 8 does not need to add or tune a general accumulation system.
 - A physical trace can outlast the story's prominence. For Sprint 8, leave one trace visible on the map after the immediate event has passed. Let the curious player find a short explanation through the existing record or chronicles. Do not keep story text on screen or add a new history interface to prove memory.
 
+### Carry forward after Sprint 8
+
+- People carry learned habits when they move; places keep physical evidence. Newcomers can learn from the place without automatically inheriting its former inhabitants' habits.
+- When testing attachment to a homeland, start with one effect: a people that lived there a long time can be more inclined to resettle there if conditions allow. Attachment can pull them back while experience still teaches them to avoid hazardous ground. Defer visits, rituals and other reasons to return without settling.
+
 ## The test for this sprint
 
 Starting from a committed default world and a known seed, play through a consequential local event and follow the place for generations. A player unfamiliar with the design notes should be able to:
