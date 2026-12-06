@@ -247,6 +247,11 @@ SharedOutline shared_outline(const LandUse &land, const HexGrid &grid, int32_t a
 std::string people_name(uint64_t seed, int32_t id);
 // A person's name in the same sound.
 std::string person_name(uint64_t seed, uint64_t key);
+// Sprint 11 (playtest): the land is named in regions, in the world's sound:
+// each region is one cell of a coarse grid (level 5, about 220 km across on
+// an Earth-sized planet), so its name depends only on the seed and the place.
+constexpr int kRegionLevel = 5;
+std::string region_name(uint64_t seed, const Vec3 &dir);
 
 // What makes a cell slow to cross, in days on easy ground (1 is an easy
 // cell, about 28 km): its parts, so the record can name a barrier.

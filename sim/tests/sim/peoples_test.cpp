@@ -751,3 +751,42 @@ TEST_CASE("an hour of play with peoples, answering and watching (diagnostic)" * 
     hour_of_play(true);
     hour_of_play(false);
 }
+
+// Sprint 11 (playtest): regions have names from the world's seed; a place is
+// named for its region, the same every time and after a save and reopen.
+TEST_CASE("regions have names from the seed, the same every time and after a save") {
+    const Vec3 p = normalize(Vec3{0.3, 0.2, 0.93});
+    CHECK(region_name(7, p) == region_name(7, p));
+    CHECK(!region_name(7, p).empty());
+    int differ = 0;
+    for (uint64_t seed = 1; seed <= 8; ++seed) differ += region_name(seed, p) != region_name(seed + 100, p) ? 1 : 0;
+    CHECK(differ >= 6);  // another world, another name (almost always)
+    // Neighbouring regions are named apart.
+    const auto grid = HexGrid::get(kRegionLevel);
+    const int c = grid->cell_at(p);
+    int apart = 0;
+    for (int e = grid->neighbor_begin(c); e < grid->neighbor_end(c); ++e) apart += region_name(7, grid->center(grid->neighbor(e))) != region_name(7, p);
+    CHECK(apart >= grid->neighbor_count(c) - 1);
+    // Through the simulation: the places are words, not distances, and a reopened game keeps them.
+    Simulation sim;
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.use_presets = true;
+    cfg.grid_level = 6;
+    cfg.climate_level = 4;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::of(CommandType::Commit));
+    for (const Group &g : sim.society().groups) {
+        CHECK(g.place.find(" km ") == std::string::npos);
+        CHECK(g.place == sim.society_world_mut().place_of(g.cell));
+    }
+    const auto bytes = sim.save();
+    Simulation loaded;
+    REQUIRE(loaded.load(bytes.data(), bytes.size(), error));
+    REQUIRE(loaded.society().groups.size() == sim.society().groups.size());
+    for (size_t i = 0; i < sim.society().groups.size(); ++i) {
+        CHECK(loaded.society().groups[i].place == sim.society().groups[i].place);
+        CHECK(loaded.society_world_mut().place_of(loaded.society().groups[i].cell) == sim.society().groups[i].place);
+    }
+}

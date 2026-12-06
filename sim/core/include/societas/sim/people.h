@@ -224,8 +224,10 @@ struct Group {
     bool load(ByteReader &r, int cells);
 };
 
-// A place in words: the kind of land and where it lies from the homeland.
-std::string place_words(const LandYield &y, double elevation_m, double distance_km, const std::string &bearing,
+// A place in words: the kind of land and the region it lies in ("the coast
+// of Tarvo"); the homeland's own district is "... of the homeland" (sprint
+// 11, the playtest: no longer a distance and a bearing from the homeland).
+std::string place_words(const LandYield &y, double elevation_m, double distance_km, const std::string &region,
                         double great_river_km3);
 
 }  // namespace societas

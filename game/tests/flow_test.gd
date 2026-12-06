@@ -441,6 +441,12 @@ func _age_of_life() -> void:
 	# Sprint 7: the peoples, renaming, the chronicles, the river tool.
 	var so: Dictionary = main.state["society"]
 	_check(so["peoples"].size() >= 1 and String(so["peoples"][0]["name"]) == "the Flowfolk", "the first people carry the species' name")
+	# Sprint 11 (playtest): places have names, not distances from the homeland.
+	var places11: Array = []
+	for g in so["groups"]:
+		places11.append(String(g.get("place", "")))
+	_check(places11.all(func(p): return not p.contains(" km ")) and places11.all(func(p): return p.contains(" of ")),
+		"villages' places are named regions: " + ", ".join(places11.slice(0, 4)))
 	main.sim.rename_people(0, "Riverfolk")
 	await _wait_for(func(): return String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", 5.0)
 	_check(String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", "a people can be renamed")
@@ -573,6 +579,17 @@ func _age_of_life() -> void:
 		_key(KEY_LEFT)
 		_key(KEY_DOWN)
 		_check(main.region_view.heading != heading1 and main.region_view.tilt != tilt1, "and the arrow keys turn it and tilt it")
+		# Sprint 11 (playtest): the compass turns with the view.
+		main.region_view.heading = 0.0
+		main.region_view.tilt = deg_to_rad(50.0)
+		await tree.create_timer(1.0).timeout
+		var d0: Array = main.ui.compass.directions()
+		main.region_view.heading = PI
+		await tree.create_timer(1.0).timeout
+		var d1: Array = main.ui.compass.directions()
+		_check(not d0.is_empty() and not d1.is_empty() and (d0[0] as Vector2).y < -0.5 and (d1[0] as Vector2).y > 0.5
+			and (d0[1] as Vector2).x > 0.5,
+			"the compass points north up the screen looking north, down looking south, with east to the right")
 	main.set_tool_target(Vector3.ZERO)
 	main.set_tool(-1)
 	main.replay_film()

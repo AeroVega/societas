@@ -117,6 +117,7 @@ var _attention_button: MenuButton
 var _stopped_icon: UiIcons.IconView
 const CLOCK_WIDTH := 430          # sprint 11: the date's fixed width in the time bar
 var time_row: HBoxContainer       # the time bar's row (its width is checked by the flow test)
+var compass: Compass              # sprint 11: north, south, east and west on screen
 var _overlay_panel: PanelContainer
 
 
@@ -142,6 +143,9 @@ func setup(main_node: Node) -> void:
 	add_child(_flash)
 	_build_alarm()
 	_build_ripple()
+	compass = Compass.new()  # sprint 11 (playtest)
+	add_child(compass)
+	compass.setup(main)
 	minimaps = MinimapPanel.new()
 	add_child(minimaps)
 	minimaps.setup(main)

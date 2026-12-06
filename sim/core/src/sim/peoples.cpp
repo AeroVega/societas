@@ -211,6 +211,11 @@ std::string people_name(uint64_t seed, int32_t id) { return make_name(seed, 0x9E
 
 std::string person_name(uint64_t seed, uint64_t key) { return make_name(seed, 0x7E50000000ull ^ key, 2, 2); }
 
+std::string region_name(uint64_t seed, const Vec3 &dir) {
+    const int region = HexGrid::get(kRegionLevel)->cell_at(normalize(dir));
+    return make_name(seed, 0x2E61000000ull + static_cast<uint64_t>(region), 2, 3);
+}
+
 // --- Helpers ----------------------------------------------------------------------------------
 
 namespace {

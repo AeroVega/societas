@@ -694,7 +694,7 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
 std::string SocietyWorld::place_of(int c) {
     const LandYield &y = land(c);
     const double km = angle_between(home_, grid_->center(c)) * radius_km_;
-    return place_words(y, elevation_[c] - sea_, km, bearing_text(home_, grid_->center(c)), drainage::kGreatRiverKm3);
+    return place_words(y, elevation_[c] - sea_, km, region_name(seed_, grid_->center(c)), drainage::kGreatRiverKm3);
 }
 
 const WeatherYear &SocietyWorld::year(int32_t index) {

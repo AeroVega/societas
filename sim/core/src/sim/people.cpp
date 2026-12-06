@@ -222,7 +222,7 @@ bool Group::load(ByteReader &r, int cells) {
     return cell >= 0 && cell < cells && population >= 0.0 && stores >= 0.0;
 }
 
-std::string place_words(const LandYield &y, double elevation_m, double km, const std::string &bearing,
+std::string place_words(const LandYield &y, double elevation_m, double km, const std::string &region,
                         double great_river_km3) {
     std::string kind;
     if (y.river && y.flow_km3 >= great_river_km3)
@@ -246,7 +246,7 @@ std::string place_words(const LandYield &y, double elevation_m, double km, const
     else
         kind = "the open land";
     if (km < 15.0) return kind + " of the homeland";
-    return kind + " " + thousands(std::round(km / 10.0) * 10.0) + " km " + bearing + " of the homeland";
+    return kind + " of " + region;
 }
 
 }  // namespace societas
