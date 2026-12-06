@@ -1,6 +1,6 @@
 # Sprint 8 report: a world that remembers
 
-Pull request: PR_LINK
+Pull request: [#18](https://github.com/AeroVega/societas/pull/18)
 
 The brief is [08-world-remembers.md](../08-world-remembers.md). The working plan and phase table are in [08-world-remembers-plan.md](../08-world-remembers-plan.md). Every decision below is also in the decision log of [technical-design.md](../../technical-design.md), and the design notes have a short account of the chain ("The first remembered place" in [design-notes.md](../../design-notes.md)). The pull request is ready to merge and is not merged: Connie merges.
 
