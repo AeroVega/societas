@@ -115,6 +115,8 @@ var _locked_shown := false
 var _skip_button: Button
 var _attention_button: MenuButton
 var _stopped_icon: UiIcons.IconView
+const CLOCK_WIDTH := 430          # sprint 11: the date's fixed width in the time bar
+var time_row: HBoxContainer       # the time bar's row (its width is checked by the flow test)
 var _overlay_panel: PanelContainer
 
 
@@ -679,6 +681,7 @@ func _build_time_bar() -> void:
 	row.add_child(UiIcons.button("slower", "Slower (−)", func(): main.set_speed(maxi(_state.get("speed_index", 3) - 1, 0))))
 	_speed_label = Label.new()
 	_speed_label.custom_minimum_size = Vector2(110, 0)
+	_speed_label.clip_text = true
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_speed_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_speed_label)
@@ -701,8 +704,14 @@ func _build_time_bar() -> void:
 		pop.add_radio_check_item("Stop time: " + String(Game.ATTENTION_NAMES[i]).to_lower(), i)
 	pop.id_pressed.connect(func(i): Game.set_setting("attention", i))
 	row.add_child(_attention_button)
+	# Sprint 11 (playtest): the bar keeps one width, so its buttons stay put
+	# as the date's text grows and shrinks: the clock has a fixed width (a
+	# longer text is cut short with an ellipsis), and the stopped icon keeps
+	# its place when hidden.
 	_clock = Label.new()
-	_clock.custom_minimum_size = Vector2(300, 0)
+	_clock.custom_minimum_size = Vector2(CLOCK_WIDTH, 0)
+	_clock.clip_text = true
+	_clock.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_clock.mouse_filter = Control.MOUSE_FILTER_PASS
 	_clock.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_clock.tooltip_text = "When the real day or year passes too fast to follow, the globe shows them slowed:\nthe day-night line turns once every 20 seconds and the seasons cycle once a minute."
@@ -712,7 +721,12 @@ func _build_time_bar() -> void:
 	_stopped_icon.mouse_filter = Control.MOUSE_FILTER_PASS
 	_stopped_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_stopped_icon.visible = false
-	row.add_child(_stopped_icon)
+	var stopped_slot := CenterContainer.new()
+	stopped_slot.custom_minimum_size = Vector2(22, 22)
+	stopped_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stopped_slot.add_child(_stopped_icon)
+	row.add_child(stopped_slot)
+	time_row = row
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(6, 0)
 	row.add_child(gap)

@@ -445,6 +445,14 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", 5.0)
 	_check(String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", "a people can be renamed")
 	_check(main.sim.get_voices().size() > 0, "the people's voices are heard")
+	# Sprint 11 (playtest): the time bar keeps its width whatever the date says.
+	var clock_text: String = main.ui._clock.text
+	main.ui._clock.text = "Year 1"
+	var w_short: float = main.ui.time_row.get_combined_minimum_size().x
+	main.ui._clock.text = "Year 12345 of the Riverfolk-and-their-long-name   ·   lean season   ·   day shown slowed"
+	var w_long: float = main.ui.time_row.get_combined_minimum_size().x
+	main.ui._clock.text = clock_text
+	_check(absf(w_short - w_long) < 0.5, "the time bar keeps one width as the date's text changes (%.0f, %.0f px)" % [w_short, w_long])
 	# Sprint 11: goods, routes and boats.
 	var so11: Dictionary = main.state["society"]
 	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 7 and so11.has("routes"),
