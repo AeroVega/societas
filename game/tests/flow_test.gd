@@ -590,6 +590,16 @@ func _age_of_life() -> void:
 		_check(not d0.is_empty() and not d1.is_empty() and (d0[0] as Vector2).y < -0.5 and (d1[0] as Vector2).y > 0.5
 			and (d0[1] as Vector2).x > 0.5,
 			"the compass points north up the screen looking north, down looking south, with east to the right")
+		# Sprint 11 (playtest): the continent map follows the view, and a click on it moves the view.
+		await tree.create_timer(0.5).timeout
+		var cm: ContinentMap = main.ui.continent_map
+		_check(cm.visible and cm._tex != null and cm.to_map(main.region_view.target).distance_to(Vector2(ContinentMap.PX, ContinentMap.PX) * 0.5) < 40.0,
+			"the continent map shows the land around the view")
+		var before_t: Vector3 = main.region_view.target
+		var want_t := cm.to_dir(Vector2(ContinentMap.PX * 0.5 + 25.0, ContinentMap.PX * 0.5))
+		cm.look_at_map(Vector2(ContinentMap.PX * 0.5 + 25.0, ContinentMap.PX * 0.5))
+		_check(main.region_view.target.angle_to(before_t) > 1e-4 and main.region_view.target.angle_to(want_t) < before_t.angle_to(want_t),
+			"a click on the map moves the view toward that place")
 	main.set_tool_target(Vector3.ZERO)
 	main.set_tool(-1)
 	main.replay_film()

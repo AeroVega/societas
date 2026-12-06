@@ -151,6 +151,8 @@ public:
     godot::Dictionary get_arrow_cells(int level) const;
     int cell_at(const godot::Vector3 &direction) const;
     godot::Dictionary cell_info(int cell) const;
+    // Sprint 11: for the continent map: each direction's district and its height above the sea (the globe's surface).
+    godot::Dictionary map_samples(const godot::PackedVector3Array &dirs) const;
     godot::Vector3 cell_center(int cell) const;
 
     // Synchronous queries (wait for the current tick).

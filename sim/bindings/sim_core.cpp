@@ -141,6 +141,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_arrow_cells", "level"), &SimCore::get_arrow_cells);
     ClassDB::bind_method(D_METHOD("cell_at", "direction"), &SimCore::cell_at);
     ClassDB::bind_method(D_METHOD("cell_info", "cell"), &SimCore::cell_info);
+    ClassDB::bind_method(D_METHOD("map_samples", "directions"), &SimCore::map_samples);
     ClassDB::bind_method(D_METHOD("cell_center", "cell"), &SimCore::cell_center);
     ClassDB::bind_method(D_METHOD("explain", "cell"), &SimCore::explain);
     ClassDB::bind_method(D_METHOD("set_watched_cell", "cell"), &SimCore::set_watched_cell);
@@ -1751,6 +1752,25 @@ int SimCore::cell_at(const Vector3 &direction) const {
 Vector3 SimCore::cell_center(int cell) const {
     if (!held_->has_planet || cell < 0 || cell >= held_->grid->cell_count()) return Vector3();
     return to_godot(held_->grid->center(cell));
+}
+
+Dictionary SimCore::map_samples(const PackedVector3Array &dirs) const {
+    Dictionary d;
+    const core::Snapshot &s = *held_;
+    PackedInt32Array cells;
+    PackedFloat32Array height;
+    if (!s.has_planet || !s.grid) return d;
+    const double R = s.params.radius_km, sea = s.params.ocean_level_m;
+    cells.resize(dirs.size());
+    height.resize(dirs.size());
+    for (int64_t i = 0; i < dirs.size(); ++i) {
+        const core::Vec3 v = core::normalize(to_core(dirs[i]));
+        cells.set(i, s.grid->cell_at(v));
+        height.set(i, static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, v, 1.0) - sea));
+    }
+    d["cells"] = cells;
+    d["height_m"] = height;
+    return d;
 }
 
 Dictionary SimCore::cell_info(int cell) const {
