@@ -25,6 +25,11 @@ Sprint 7 is intended to make society more than one people: geography separates p
 
 The Dec 5 review sets the long-term direction: Societas is a world-history generator disguised as a planetary sandbox. The world should carry visible evidence of its past. Sprint 8 is the first playable proof of that direction. The flood is a model, not a list of required features: one intervention might save a harvest now while making a settlement more vulnerable later. Show the resulting adaptation on the map first; use the record or chronicles to explain what the player can already see. The point is to give the player a reason to watch what happens next, not to reward disaster or require them to save a particular people. Keep this sprint to one coherent, playable chain with an observable result. Do not build a general history archive, historical viewing mode, legacy score, or several parallel memory systems.
 
+## Direction decisions from the owner review
+
+- Let consequences determine what lingers. A single dry summer can fade quickly; repeated smaller events can build up and change behavior, even if no one event would do so alone. Carry that principle forward; Sprint 8 does not need to add or tune a general accumulation system.
+- A physical trace can outlast the story's prominence. For Sprint 8, leave one trace visible on the map after the immediate event has passed. Let the curious player find a short explanation through the existing record or chronicles. Do not keep story text on screen or add a new history interface to prove memory.
+
 ## The test for this sprint
 
 Starting from a committed default world and a known seed, play through a consequential local event and follow the place for generations. A player unfamiliar with the design notes should be able to:
