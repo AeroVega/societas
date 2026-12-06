@@ -975,6 +975,8 @@ Dictionary SimCore::get_state() const {
         e["food_ab"] = c.food_ab;
         e["food_ba"] = c.food_ba;
         e["food_total"] = c.food_total;
+        // Sprint 9: the route's traffic, food carried a year (the last full year, or this one when busier).
+        e["traffic"] = std::max(c.carried_last, c.food_ab + c.food_ba);
         e["salt_ab"] = c.salt_ab;
         e["salt_ba"] = c.salt_ba;
         e["threat"] = std::max(c.threat_ab, c.threat_ba);
@@ -1030,6 +1032,43 @@ Dictionary SimCore::get_state() const {
             if (c >= 0 && c < cells) dried.push_back(to_godot(s.grid->center(c)));
         e["dried"] = dried;
         moves.push_back(e);
+    }
+    // Sprint 9: the land each people uses: the cells, their corners, and the outline's edges.
+    {
+        const core::LandUse &lu = s.land_use;
+        Dictionary land;
+        PackedInt32Array cell_ids, people_ids, other_ids, corner_counts, edge_people;
+        PackedVector3Array centers, corners, edge_a, edge_b, edge_in;
+        int64_t key = static_cast<int64_t>(lu.cell.size());
+        for (size_t i = 0; i < lu.cell.size(); ++i) {
+            const int c = lu.cell[i];
+            cell_ids.push_back(c);
+            people_ids.push_back(lu.people[i]);
+            other_ids.push_back(lu.other[i]);
+            key = key * 1000003 + c * 131 + lu.people[i] * 7 + lu.other[i];
+            centers.push_back(to_godot(s.grid->center(c)));
+            const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
+            corner_counts.push_back(n);
+            for (int k = 0; k < n; ++k) corners.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
+        }
+        for (size_t i = 0; i < lu.edge_a.size(); ++i) {
+            edge_a.push_back(to_godot(lu.edge_a[i]));
+            edge_b.push_back(to_godot(lu.edge_b[i]));
+            edge_people.push_back(lu.edge_people[i]);
+            edge_in.push_back(to_godot(s.grid->center(lu.edge_inside[i])));
+        }
+        land["cells"] = cell_ids;
+        land["people"] = people_ids;
+        land["other"] = other_ids;
+        land["centers"] = centers;
+        land["corners"] = corners;
+        land["corner_counts"] = corner_counts;
+        land["edge_a"] = edge_a;
+        land["edge_b"] = edge_b;
+        land["edge_people"] = edge_people;
+        land["edge_inside"] = edge_in;
+        land["key"] = key;
+        society["land_use"] = land;
     }
     society["peoples"] = peoples;
     society["contacts"] = contacts;

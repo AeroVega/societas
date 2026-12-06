@@ -87,6 +87,14 @@ var _site_list: Array = []
 var _site_points := PackedVector3Array()
 var _pins: Array = []              # [{button: Button, anchor: Vector3, direction, title, text, colour, made_ms, ran_ms}]
 const PIN_SECONDS := 10.0          # a pin stays this long once time runs again
+# Sprint 9 (phase 2): the land each people uses, and routes' traffic.
+var _territory: MeshInstance3D     # the land's tint: one colour where one people uses it, striped where two do
+var _outline: MeshInstance3D       # each people's outline, with a dark edge beside it so like colours part
+var _territory_key := ""
+var _traffic_phase := 0.0          # how far the dots have travelled (follows time: still when paused)
+var _traffic_ms := 0
+const TRAFFIC_DOTS_MAX := 96       # all routes together
+const TRAFFIC_DOTS_ROUTE := 8
 const PINS_SHOWN := 4
 
 
@@ -144,6 +152,8 @@ func setup(main_node: Node) -> void:
 	_traffic.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_traffic)
 	_routes = _line_instance("Routes")
+	_territory = _line_instance("Territory")
+	_outline = _line_instance("Outline")
 	_preview_lines = _line_instance("RiverPreview")
 	# Sprint 8: old village sites.
 	_site_ground = _disc_multimesh("OldSiteGround", 0.8)
@@ -179,6 +189,9 @@ func clear() -> void:
 	_river_colour_key = ""
 	_settle_key = ""
 	_lands.multimesh.instance_count = 0
+	_territory.mesh = null
+	_outline.mesh = null
+	_territory_key = ""
 	_marks_mm.multimesh.instance_count = 0
 	_footings.multimesh.instance_count = 0
 	_site_ground.multimesh.instance_count = 0
@@ -227,6 +240,7 @@ func sync(state: Dictionary) -> void:
 	_sync_settlements(state)
 	_sync_rivers()
 	_sync_peoples(state)
+	_sync_territory(state)
 	_sync_routes(state)
 	_sync_land_marks(state)
 	_sync_old_sites(state)
@@ -251,7 +265,7 @@ func _sync_settlements(state: Dictionary) -> void:
 	var groups: Array = state.get("society", {}).get("groups", [])
 	var close: bool = main.region_view.active
 	var n_peoples: int = state.get("society", {}).get("peoples", []).size()
-	var key := "%s|%.3f|%d|%d" % [str(close), _exaggeration(), groups.size(), n_peoples]
+	var key := "%s|%.3f|%d|%d|%d" % [str(close), _exaggeration(), groups.size(), n_peoples, zoom_band()]
 	# Sizes and colours follow the people at most four times a second while time runs (sprint 7: at
 	# 192 places this was the view's biggest cost at speed); a new place, a pause or a new view at once.
 	if key == _settle_key and not state.get("paused", false) and Time.get_ticks_msec() - _settle_ms < 250:
@@ -269,7 +283,8 @@ func _sync_settlements(state: Dictionary) -> void:
 	mm.instance_count = groups.size()
 	var several: bool = state.get("society", {}).get("peoples", []).size() > 1
 	var lands := _lands.multimesh
-	lands.instance_count = groups.size() if several else 0
+	var halos: bool = several and zoom_band() == 0
+	lands.instance_count = groups.size() if halos else 0
 	var halo_lift := 40.0 * _exaggeration() / (float(state.get("params", {}).get("radius_km", 6371.0)) * 1000.0)
 	var planet_km: float = state.get("params", {}).get("radius_km", 6371.0)
 	for i in groups.size():
@@ -285,8 +300,9 @@ func _sync_settlements(state: Dictionary) -> void:
 		var origin: Vector3 = (points[i] if i < points.size() else up) + up * r * 0.25
 		mm.set_instance_transform(i, Transform3D(basis, origin))
 		mm.set_instance_color(i, settlement_colour(g))
-		# Sprint 7: each people's land, a halo of its colour under the settlement.
-		if several:
+		# Sprint 7: each people's land, a halo of its colour under the settlement
+		# (sprint 9: close up only; further out the land's tint says whose it is).
+		if halos:
 			lands.set_instance_transform(i, _disc_at(points[i] if i < points.size() else up, 13.0 if close else 40.0, halo_lift))
 			var c := people_colour(int(g.get("people", 0)))
 			lands.set_instance_color(i, Color(c.r, c.g, c.b, 0.45 if close else 0.7))
@@ -669,7 +685,8 @@ func _sync_routes(state: Dictionary) -> void:
 			fading = int(now_years / 5.0)
 	var key := "%s|%.3f|%d|%d|" % [str(close), _exaggeration(), moves.size(), fading]
 	for c in contacts:
-		key += "%d-%d:%d:%d:%d|" % [c["a"], c["b"], c["state"], (c["path"] as PackedVector3Array).size(), int(c.get("current", true))]
+		key += "%d-%d:%d:%d:%d:%d:%d|" % [c["a"], c["b"], c["state"], (c["path"] as PackedVector3Array).size(), int(c.get("current", true)),
+			traffic_step(c), int(c.get("war", false))]
 	if key == _route_key:
 		return
 	_route_key = key
@@ -697,7 +714,8 @@ func _sync_routes(state: Dictionary) -> void:
 			col = Color(1.0, 0.78, 0.30, 0.9)
 		elif state_i == 2:
 			col = Color(0.95, 0.28, 0.20, 0.9)
-		var width_km := (1.6 if close else 4.5) * (1.0 if state_i == 0 else 1.5)
+		# The route's breadth says how busy it is, with or without motion.
+		var width_km := (1.6 if close else 4.5) * (1.0 if state_i == 0 else 1.5) * (1.0 + 0.35 * traffic_step(c) if state_i == 1 else 1.0)
 		_ribbon(placed, width_km, col, verts, cols, state_i == 0)
 	# A moved river's dry old bed, for half a century, fading.
 	for m in moves:
@@ -736,33 +754,166 @@ func _ribbon(pts: PackedVector3Array, width_km: float, col: Color, verts: Packed
 			cols.append(col)
 
 
-# Traffic: a few dots moving along each trading route, back and forth.
+# Sprint 9: traffic. Dots move along a trading route from the side that
+# gives to the side that takes; how many follows the food the route carried
+# in its last full year (and salt, a steady trickle). They are traffic, not
+# people or loads: none on a route that carries nothing, more on a busy one.
+# They move only while time runs, a little faster at the faster speeds; with
+# reduced motion they stand evenly along the route. Close up and regional
+# only; from orbit the route's breadth says it.
+static func traffic_step(c: Dictionary) -> int:
+	if int(c.get("state", 0)) != 1 or not c.get("current", true) or c.get("war", false):
+		return 0
+	var food: float = float(c.get("traffic", 0.0))
+	var salt := 1 if c.get("salt_ab", false) or c.get("salt_ba", false) else 0
+	return mini(TRAFFIC_DOTS_ROUTE, salt + clampi(int(round(2.0 * log(1.0 + food) / log(10.0))), 0, TRAFFIC_DOTS_ROUTE - 1))
+
+
 func _move_traffic() -> void:
-	var trading: Array = []
-	for r in _route_lines:
-		if int(r["state"]) == 1 and (r["points"] as PackedVector3Array).size() >= 2:
-			trading.append(r)
-	var per := 4
+	var now := Time.get_ticks_msec()
+	var dt := minf(float(now - _traffic_ms) / 1000.0, 0.1) if _traffic_ms > 0 else 0.0
+	_traffic_ms = now
 	var mm := _traffic.multimesh
-	mm.instance_count = trading.size() * per
-	if trading.is_empty():
+	if zoom_band() == 2:
+		mm.instance_count = 0
 		return
-	var t := Time.get_ticks_msec() / 1000.0
-	var close: bool = main.region_view.active
-	var r_km := 1.6 if close else 4.0
+	var running: bool = not main.state.get("paused", true)
+	if running and not UiMotion.reduced():
+		_traffic_phase += dt * 0.05 * (1.0 + 0.25 * float(main.state.get("speed_index", 1)))
+	var plan: Array = []  # [points, count, a_to_b share]
+	var total := 0
+	for r in _route_lines:
+		var c: Dictionary = r.get("contact", {})
+		var n := traffic_step(c)
+		if n <= 0 or (r["points"] as PackedVector3Array).size() < 2:
+			continue
+		var fab := float(c.get("food_ab", 0.0)) + (1.0 if c.get("salt_ab", false) else 0.0)
+		var fba := float(c.get("food_ba", 0.0)) + (1.0 if c.get("salt_ba", false) else 0.0)
+		plan.append([r["points"], n, fab / maxf(fab + fba, 1e-9) if fab + fba > 0.0 else 0.5])
+		total += n
+	var scale := minf(1.0, float(TRAFFIC_DOTS_MAX) / maxf(float(total), 1.0))
+	var count := 0
+	for pl in plan:
+		pl[1] = maxi(1, int(round(pl[1] * scale)))
+		count += pl[1]
+	mm.instance_count = count
+	if count == 0:
+		return
+	var close: bool = zoom_band() == 0
+	var r_km := 0.6 if close else 1.5
+	var s := r_km / _planet_km()
 	var i := 0
-	for r in trading:
-		var pts: PackedVector3Array = r["points"]
-		for j in per:
-			var f := fposmod(t * 0.06 + float(j) / per, 1.0)
-			var u := f * 2.0 if f < 0.5 else (1.0 - f) * 2.0  # there and back
+	for pl in plan:
+		var pts: PackedVector3Array = pl[0]
+		var n: int = pl[1]
+		var forward := int(round(n * float(pl[2])))
+		for j in n:
+			var f := fposmod((0.0 if UiMotion.reduced() else _traffic_phase) + (float(j) + 0.5) / n, 1.0)
+			var u := f if j < forward else 1.0 - f   # giver to taker
 			var x := u * (pts.size() - 1)
 			var k := mini(int(x), pts.size() - 2)
 			var p := pts[k].lerp(pts[k + 1], x - k)
-			var s := r_km / _planet_km()
-			mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s, s)), p))
-			mm.set_instance_color(i, Color(1.0, 0.92, 0.65))
+			mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s, s)), p + p.normalized() * s))
+			mm.set_instance_color(i, Color(1.0, 0.93, 0.70))
 			i += 1
+
+
+# 0 close up, 1 regional (the close-up camera pulled back), 2 the planet view.
+func zoom_band() -> int:
+	if not main.region_view.active:
+		return 2
+	return 0 if main.region_view.dist <= 0.05 else 1
+
+
+# Sprint 9: the land each people uses (the core's land use: villages and the
+# land they work, never empty land). One people's land is tinted its colour;
+# land two peoples share is striped in both; the outline runs inside each
+# people's edge in its colour over a dark line, so two peoples whose colours
+# are alike still part where their lands meet. No land is drawn from orbit
+# close to the halo's size: there the tint alone.
+func _sync_territory(state: Dictionary) -> void:
+	var lu: Dictionary = state.get("society", {}).get("land_use", {})
+	var several: bool = state.get("society", {}).get("peoples", []).size() > 1
+	var band := zoom_band()
+	var key := "%s|%d|%.3f|%s" % [str(lu.get("key", 0)), band, _exaggeration(), str(several)]
+	if key == _territory_key:
+		return
+	_territory_key = key
+	var cells: PackedInt32Array = lu.get("cells", PackedInt32Array())
+	if not several or cells.is_empty():
+		_territory.mesh = null
+		_outline.mesh = null
+		return
+	var people: PackedInt32Array = lu["people"]
+	var other: PackedInt32Array = lu["other"]
+	var centers: PackedVector3Array = lu["centers"]
+	var corners: PackedVector3Array = lu["corners"]
+	var counts: PackedInt32Array = lu["corner_counts"]
+	var known: Array = _known()
+	var close: bool = main.region_view.active
+	var lift := (30.0 if close else 60.0) * _exaggeration() / (_planet_km() * 1000.0)
+	# Every point drapes on the land in one call: centres, then corners.
+	var dirs := PackedVector3Array(centers)
+	dirs.append_array(corners)
+	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var alpha := 0.16 if band == 0 else (0.30 if band == 1 else 0.42)
+	var at := centers.size()
+	for i in cells.size():
+		var n: int = counts[i]
+		var c: Vector3 = placed[i] + placed[i].normalized() * lift
+		var c1 := people_colour(people[i])
+		var c2 := people_colour(other[i]) if other[i] >= 0 else c1
+		for k in n:
+			var a: Vector3 = placed[at + k]
+			var b: Vector3 = placed[at + (k + 1) % n]
+			a += a.normalized() * lift
+			b += b.normalized() * lift
+			var col := c1 if (other[i] < 0 or k % 2 == 0) else c2
+			verts.append_array([c, a, b])
+			for v in 3:
+				cols.append(Color(col.r, col.g, col.b, alpha))
+		at += n
+	_territory.mesh = _mesh_of(verts, cols)
+	# The outline.
+	var ea: PackedVector3Array = lu["edge_a"]
+	var eb: PackedVector3Array = lu["edge_b"]
+	var ein: PackedVector3Array = lu["edge_inside"]
+	var ep: PackedInt32Array = lu["edge_people"]
+	var inset := 0.14  # of the way toward the cell's centre: a neighbour's line runs beside, not on top
+	var edirs := PackedVector3Array()
+	for i in ea.size():
+		edirs.append(ea[i].slerp(ein[i], inset))
+		edirs.append(eb[i].slerp(ein[i], inset))
+	var eplaced: PackedVector3Array = main.sim.surface_points(known[0], known[1], edirs, _exaggeration(), close)
+	var lverts := PackedVector3Array()
+	var lcols := PackedColorArray()
+	var w_km := 0.6 if band == 0 else (2.2 if band == 1 else 6.0)
+	for pass_i in 2:
+		for i in ea.size():
+			var a: Vector3 = eplaced[2 * i]
+			var b: Vector3 = eplaced[2 * i + 1]
+			a += a.normalized() * lift * 1.5
+			b += b.normalized() * lift * 1.5
+			if pass_i == 0:
+				_ribbon(PackedVector3Array([a, b]), w_km * 2.2, Color(0.04, 0.04, 0.06, 0.65), lverts, lcols, false)
+			else:
+				var pc := people_colour(ep[i]).lightened(0.2)
+				_ribbon(PackedVector3Array([a, b]), w_km, Color(pc.r, pc.g, pc.b, 0.95), lverts, lcols, false)
+	_outline.mesh = _mesh_of(lverts, lcols)
+
+
+func _mesh_of(verts: PackedVector3Array, cols: PackedColorArray) -> ArrayMesh:
+	if verts.is_empty():
+		return null
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 # Burned and abandoned places, fading over the decades they show.

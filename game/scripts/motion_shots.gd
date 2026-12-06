@@ -77,6 +77,8 @@ func run(main_node: Node, out_dir: String, save_path: String, stage: String) -> 
 		return
 	if stage == "interface" or stage == "":
 		await _interface()
+	if stage == "borders":
+		await _borders()
 	print("motion shots done, year %d" % _year())
 
 
@@ -137,3 +139,52 @@ func _interface() -> void:
 	main.toggle_region_view()
 	await tree.create_timer(2.0).timeout
 	await _shot("interface_planet")
+
+
+# Phase 2: who uses which land (one people's, shared, no one's), and routes
+# busy and quiet, running and still.
+func _borders() -> void:
+	var so: Dictionary = main.state["society"]
+	var names := {}
+	for p in so["peoples"]:
+		names[int(p["id"])] = String(p["name"])
+	var trading: Array = []
+	for c in so["contacts"]:
+		print("  route %s - %s: state %d, current %s, traffic %.0f, salt %s, step %d" % [names.get(int(c["a"]), "?"), names.get(int(c["b"]), "?"),
+			int(c["state"]), str(c["current"]), float(c.get("traffic", 0.0)), str(c["salt_ab"] or c["salt_ba"]), SocietyView.traffic_step(c)])
+		if c["current"] and int(c["state"]) == 1:
+			trading.append(c)
+	var lu: Dictionary = so["land_use"]
+	var mixed := 0
+	for o in lu["other"]:
+		mixed += 1 if int(o) >= 0 else 0
+	print("  land used: %d cells, %d of them shared" % [lu["cells"].size(), mixed])
+	var home: Vector3 = main.region_view.center
+	await _look(home, 0.13, 0.0, 60.0)
+	_quiet()
+	await _shot("borders_regional")
+	main.ui.visible = false
+	await _shot("borders_regional_land")
+	main.ui.visible = true
+	# The busiest and the quietest trading route at the same moment (the
+	# save's), paused: their breadth and dots; then the busy one running.
+	trading.sort_custom(func(a, b): return SocietyView.traffic_step(a) > SocietyView.traffic_step(b))
+	for i in mini(2, trading.size()):
+		var c: Dictionary = trading[0 if i == 0 else trading.size() - 1]
+		var path: PackedVector3Array = c["path"]
+		var mid: Vector3 = path[path.size() / 2]
+		await _look(mid, 0.075, 0.0, 58.0)
+		_quiet()
+		var tag := "busy" if i == 0 else "quiet"
+		print("  %s route: %s - %s, traffic %.0f, dots %d" % [tag, names.get(int(c["a"]), "?"), names.get(int(c["b"]), "?"),
+			float(c.get("traffic", 0.0)), SocietyView.traffic_step(c)])
+		await _shot("route_%s" % tag)
+	if not trading.is_empty():
+		var path: PackedVector3Array = trading[0]["path"]
+		await _look(path[path.size() / 2], 0.075, 0.0, 58.0)
+		main.set_speed(0)
+		main.set_paused(false)
+		for f in 3:
+			await tree.create_timer(0.7).timeout
+			await _shot("route_busy_moving_%d" % (f + 1), 2)
+		main.set_paused(true)

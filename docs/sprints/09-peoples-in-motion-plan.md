@@ -59,7 +59,12 @@ Checks: the flow test passes with new checks (Part 1 shows its panel, maps and l
 
 ### Phase 2
 
-(pending)
+- **The land each people uses** (`land_use` in `sim/peoples.h`, computed into each Part 2 snapshot): a group's own district, plus the neighbouring districts its fields, pasture and gathering grounds reach (half each), plus a ring farther for herders. A people uses a cell from a reach of 0.5; two peoples that both do share it (mixed); sea and land nobody reaches are no one's. No new claim system: it is derived from where villages are, every snapshot.
+- **Drawn** (`society_view.gd`): one people's land tinted its colour, shared land striped in both, no tint on empty land; each people's outline runs inside its edge in its colour over a dark line, so neighbouring peoples whose colours are alike still part. Halos only close up, where they tell one village from the next; regional and planet views use the tint.
+- **Traffic** (`Contact::carried_last`, saved): the food a route carried in its last full year; salt counts as a steady trickle. Dots (1 to 8 a route, 96 in all) move from the side that gives to the side that takes, only while time runs, a little faster at faster speeds; none on a route that carries nothing; with reduced motion they stand evenly spaced. Close up and regional only. The route's breadth grows with its traffic, so a still frame reads too. No dot is a person or a load. Detours: a route follows the path the yearly route search found; nothing draws a path the simulation didn't use.
+- **Save version 10.**
+- Checks: three native tests (`sim/tests/sim/motion_test.cpp`: a people's land is its villages and the land they work, sea and far land no one's; land two peoples both work is mixed, far villages leave the land between unclaimed; a route's traffic is last year's food, busy in a lean year and gone once no one needs it, and survives save and load). Captures `p2_*.png` on the walkthrough's late save: 779 cells used, 70 of them shared; the people–Vidada route (546 person-years last year and salt, six dots, broad) beside the people–Kaikidaish route (salt only, one dot, thin) at the same moment, and the busy route moving.
+- The shared test helpers moved to `sim/tests/sim/made_up_land.h`.
 
 ### Phase 3
 

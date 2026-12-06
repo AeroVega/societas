@@ -108,6 +108,7 @@ struct Contact {
     double last_trade_years = -1e9, last_raid_years = -1e9;
     double food_ab = 0.0, food_ba = 0.0;  // food carried this year (person-years), a to b and b to a
     double food_total = 0.0;        // all the food ever carried
+    double carried_last = 0.0;      // sprint 9: food carried both ways in the last full year (the route's traffic)
     int32_t lean_years_carried = 0; // seasons when the food carried kept hunger away
     bool salt_ab = false, salt_ba = false;  // salt goes a to b, b to a
     int32_t threat_ab = 0, threat_ba = 0;   // seasons a has gone hungry beside b's full stores (and the reverse)
@@ -141,6 +142,37 @@ struct Mark {
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);
 };
+
+// Sprint 9: the land each people uses, for the map's outlines. Nothing here
+// is a claim: a cell is a people's because their villages live on it or work
+// it, and only then.
+// - A group's own district (its cell) is its people's.
+// - Its fields, pasture and gathering grounds reach into the neighbouring
+//   districts (the free land between villages: sprint 7 keeps one free cell
+//   between them); herders' animals range a ring farther.
+// - A people uses a cell when its groups' reach there adds up to kUses. Where
+//   two peoples both do, the cell is mixed; where nobody does, it is no
+//   one's. Sea is no one's.
+namespace landuse {
+constexpr double kOwn = 1.0;
+constexpr double kReach = 0.5;       // each neighbouring district
+constexpr double kHerdReach = 0.5;   // herders: the ring beyond
+constexpr double kUses = 0.5;
+}  // namespace landuse
+
+struct LandUse {
+    // Per cell used: the people that uses it most, and a second people that
+    // uses it too (mixed land), or -1.
+    std::vector<int32_t> cell, people, other;
+    // The outline: an edge of a cell a people uses, where the land beyond
+    // isn't theirs (another people's, no one's, or sea). Mixed cells bound
+    // both their peoples. `edge_inside` is the cell the edge belongs to.
+    std::vector<Vec3> edge_a, edge_b;
+    std::vector<int32_t> edge_people, edge_inside;
+};
+struct Group;
+class HexGrid;
+LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const std::vector<float> &elevation, double sea_m);
 
 // A people's name, from the world's seed: every world has its own sound.
 std::string people_name(uint64_t seed, int32_t id);

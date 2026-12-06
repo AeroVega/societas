@@ -822,7 +822,6 @@ func _place_tip(mouse: Vector2) -> void:
 		if at.y + size.y > screen.y - 8:
 			at.y = mouse.y - size.y - 18
 		_tip.position = at
-		_tip.size = size
 
 
 func _set_tip(info: Dictionary) -> void:
@@ -863,3 +862,4 @@ func _set_tip(info: Dictionary) -> void:
 		_tip_box.add_child(l)
 	_tip.visible = true
 	_tip.reset_size()
+	_tip.call_deferred("reset_size")  # a wrapped line knows its height a frame later

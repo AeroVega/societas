@@ -91,6 +91,7 @@ void Contact::save(ByteWriter &w) const {
     w.put(salt_record);
     w.put(raid_record);
     w.put(raids);
+    w.put(carried_last);
 }
 
 bool Contact::load(ByteReader &r, int cells) {
@@ -100,7 +101,8 @@ bool Contact::load(ByteReader &r, int cells) {
         !get_finite(r, last_trade_years) || !get_finite(r, last_raid_years) || !get_finite(r, food_ab) ||
         !get_finite(r, food_ba) || !get_finite(r, food_total) || !r.get(lean_years_carried) || !get_bool(r, salt_ab) ||
         !get_bool(r, salt_ba) || !r.get(threat_ab) || !r.get(threat_ba) || !r.get(threat_record) || !r.get(record) ||
-        !r.get(trade_record) || !r.get(salt_record) || !r.get(raid_record) || !r.get(raids))
+        !r.get(trade_record) || !r.get(salt_record) || !r.get(raid_record) || !r.get(raids) ||
+        !get_finite(r, carried_last) || carried_last < 0.0)
         return false;
     state = static_cast<ContactState>(st);
     for (const int32_t c : path)
@@ -701,7 +703,11 @@ void yearly_peoples(Ctx &x) {
         auto it = pairs.find(key);
         if (it == pairs.end() || l.cost < links[it->second].cost) pairs[key] = li;
     }
-    for (Contact &c : s.contacts) c.current = false;
+    for (Contact &c : s.contacts) {
+        // A route no one walks any more carries nothing.
+        if (!c.current) c.carried_last = 0.0;
+        c.current = false;
+    }
     for (const auto &[key, li] : pairs) {
         const Link *l = &links[li];
         Contact *c = nullptr;
@@ -724,6 +730,7 @@ void yearly_peoples(Ctx &x) {
         c->group_b = s.groups[a_first ? l->b : l->a].id;
         if (!a_first) std::reverse(path.begin(), path.end());
         c->path = std::move(path);
+        c->carried_last = c->food_ab + c->food_ba;  // the year just ended: the route's traffic
         c->food_ab = c->food_ba = 0.0;
         if (fresh) open_contact(x, *c);
     }
@@ -995,5 +1002,80 @@ void seasonal_contact(Ctx &x) {
 }
 
 }  // namespace detail
+
+}  // namespace societas
+
+namespace societas {
+
+LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const std::vector<float> &elevation, double sea_m) {
+    LandUse out;
+    // Each cell's reach, per people: a few peoples at most touch any cell.
+    std::map<int32_t, std::map<int32_t, double>> reach;  // cell -> people -> reach
+    auto land = [&](int c) { return c >= 0 && c < static_cast<int>(elevation.size()) && elevation[c] > sea_m; };
+    for (const Group &g : groups) {
+        if (g.cell < 0 || g.cell >= grid.cell_count() || g.population <= 0.0) continue;
+        reach[g.cell][g.people] += landuse::kOwn;
+        std::vector<int32_t> ring1;
+        for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
+            const int k = grid.neighbor(e);
+            ring1.push_back(k);
+            if (land(k)) reach[k][g.people] += landuse::kReach;
+        }
+        if (g.way != Way::Herding) continue;
+        std::vector<int32_t> ring2;
+        for (const int32_t k : ring1)
+            for (int f = grid.neighbor_begin(k); f < grid.neighbor_end(k); ++f) {
+                const int j = grid.neighbor(f);
+                if (j != g.cell && land(j) && std::find(ring1.begin(), ring1.end(), j) == ring1.end() &&
+                    std::find(ring2.begin(), ring2.end(), j) == ring2.end())
+                    ring2.push_back(j);
+            }
+        for (const int32_t j : ring2) reach[j][g.people] += landuse::kHerdReach;
+    }
+    // Who uses each cell: the one or two peoples whose reach there is enough.
+    std::map<int32_t, std::pair<int32_t, int32_t>> users;  // cell -> (first, second or -1)
+    for (const auto &[cell, by_people] : reach) {
+        int32_t first = -1, second = -1;
+        double r1 = 0.0, r2 = 0.0;
+        for (const auto &[p, r] : by_people) {  // ordered by people id: ties keep the older people first
+            if (r < landuse::kUses) continue;
+            if (r > r1) {
+                second = first;
+                r2 = r1;
+                first = p;
+                r1 = r;
+            } else if (r > r2) {
+                second = p;
+                r2 = r;
+            }
+        }
+        if (first < 0) continue;
+        users[cell] = {first, second};
+        out.cell.push_back(cell);
+        out.people.push_back(first);
+        out.other.push_back(second);
+    }
+    auto uses = [&](int cell, int32_t p) {
+        const auto it = users.find(cell);
+        return it != users.end() && (it->second.first == p || it->second.second == p);
+    };
+    // The outline: each edge of a used cell where the land beyond isn't that people's.
+    for (const auto &[cell, u] : users) {
+        const int begin = grid.neighbor_begin(cell), n = grid.neighbor_count(cell);
+        for (int k = 0; k < n; ++k) {
+            const int nb = grid.neighbor(begin + k);
+            const Vec3 &a = grid.corner(grid.cell_corner(begin + (k + n - 1) % n));
+            const Vec3 &b = grid.corner(grid.cell_corner(begin + k));
+            for (const int32_t p : {u.first, u.second}) {
+                if (p < 0 || uses(nb, p)) continue;
+                out.edge_a.push_back(a);
+                out.edge_b.push_back(b);
+                out.edge_people.push_back(p);
+                out.edge_inside.push_back(cell);
+            }
+        }
+    }
+    return out;
+}
 
 }  // namespace societas
