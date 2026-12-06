@@ -175,6 +175,11 @@ void Group::save(ByteWriter &w) const {
     w.put(year_seasons);
     w.put(harvest_rain);
     w.put(harvest_river);
+    // Sprint 8 (save version 9).
+    w.put(above_flood_years);
+    w.put(uphill);
+    w.put(flood_myth);
+    w.put(kept_dry);
 }
 
 bool Group::load(ByteReader &r, int cells) {
@@ -201,6 +206,9 @@ bool Group::load(ByteReader &r, int cells) {
     if (!get_finite(r, year_rain) || !get_finite(r, year_river) || !get_finite(r, year_rain_natural) ||
         !get_finite(r, year_river_natural) || !get_finite(r, year_warm_natural) || !r.get(year_seasons) ||
         !get_finite(r, harvest_rain) || !get_finite(r, harvest_river))
+        return false;
+    if (!get_finite(r, above_flood_years) || !r.get(uphill) || uphill < -1 || uphill >= cells || !r.get(flood_myth) ||
+        !get_finite(r, kept_dry) || kept_dry < 0.0)
         return false;
     return cell >= 0 && cell < cells && population >= 0.0 && stores >= 0.0;
 }

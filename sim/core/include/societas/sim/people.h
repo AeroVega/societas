@@ -204,6 +204,14 @@ struct Group {
     double year_rain_natural = 0.0, year_river_natural = 0.0, year_warm_natural = 0.0;
     int32_t year_seasons = 0;
     double harvest_rain = 1.0, harvest_river = 1.0;
+    // Sprint 8: a flood remembered (sim/myths.h). Where their people tell of a
+    // flood on this flood ground, they keep their houses and granaries above
+    // the flood line, on the valley side, and still farm the flood ground.
+    double above_flood_years = -1.0;  // since when (-1: they live on the flood ground, or it isn't flood ground)
+    int32_t uphill = -1;              // the neighbouring cell on the side they built toward
+    int32_t flood_myth = -1;          // the story that keeps them there
+    double kept_dry = 0.0;            // stores a flood would have soaked, kept dry, not yet told (person-years)
+    bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);
 };

@@ -878,6 +878,10 @@ Dictionary SimCore::get_state() const {
         e["problem"] = g.problem;
         e["parent"] = g.parent;
         e["founded_years"] = g.founded_years;
+        // Sprint 8: above the flood line, and the side they built toward.
+        e["above_flood"] = g.above_flood();
+        e["above_flood_years"] = g.above_flood_years;
+        e["uphill_direction"] = g.uphill >= 0 && g.uphill < cells ? to_godot(s.grid->center(g.uphill)) : Vector3();
         groups.push_back(e);
     }
     for (const auto &p : so.problems) {
@@ -989,6 +993,14 @@ Dictionary SimCore::get_state() const {
         e["years"] = m.years;
         e["people"] = m.people;
         e["direction"] = m.cell >= 0 && m.cell < cells ? to_godot(s.grid->center(m.cell)) : Vector3();
+        // Sprint 8: an old village site, the side its people moved toward, and its clue.
+        e["cell"] = m.cell;
+        e["toward_direction"] = m.toward >= 0 && m.toward < cells ? to_godot(s.grid->center(m.toward)) : Vector3();
+        e["group"] = m.group;
+        e["myth"] = m.myth;
+        e["record"] = m.record;
+        e["clue"] = String::utf8(m.clue.c_str());
+        e["people_name"] = String::utf8(core::people_label(so, sp, m.people).c_str());
         marks.push_back(e);
     }
     for (const auto &m : so.myths) {

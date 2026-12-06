@@ -64,7 +64,15 @@ void update_outlook(Ctx &x, Group &g);
 void refresh_outlooks(Ctx &x);
 // How much a people's stories draw them to a cell (more than 1) or keep
 // them away (less than 1) (sprint 7, myths.cpp).
-double story_pull(const Society &s, const SocietyWorld &world, int32_t people, int cell);
+double story_pull(const Society &s, SocietyWorld &world, int32_t people, int cell);
+// Sprint 8 (myths.cpp): a flood remembered. Flood ground is a river cell with
+// a floodplain. A group on flood ground its people's flood story covers
+// lives above the flood line (and a group anywhere else doesn't): set when
+// a group is founded or moves.
+bool flood_ground(SocietyWorld &world, int cell);
+void build_above_flood(Ctx &x, Group &g);
+// The year as the record shows it: year 1 is the species' first.
+int year_number(const Ctx &x, double years);
 // A new people takes its parent's stories with it.
 void inherit_stories(Society &s, int32_t from_people, int32_t to_people);
 

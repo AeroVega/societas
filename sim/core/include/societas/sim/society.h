@@ -147,6 +147,7 @@ struct Problem {
     std::string cause;           // the physical cause, in words
     std::string advice;          // what the player could do
     int32_t cause_record = -1;   // an earlier entry it traces back to (a river moved: sprint 7)
+    double kept_dry = 0.0;       // a flood: stores kept dry above the flood line (person-years, sprint 8)
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
