@@ -50,4 +50,14 @@ struct RegionPatch {
 RegionPatch build_region_patch(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed,
                                double planet_radius_km, const Vec3 &center, double radius_km, int side);
 
+// Sprint 11 (the playtest's floating villages and rivers): the height the
+// patch built with this centre, reach and side shows at a direction: its
+// vertices' heights (the sea flat at `sea_m`), interpolated over the mesh's
+// own triangles. Things standing on the drawn ground must use this, not
+// region_height_m: the detail goes down to about 1.4 km, finer than the mesh's
+// vertices (3 to 8 km apart), so a point between them would stand on a bump
+// the mesh doesn't show. Outside the patch: the globe's height (no detail).
+double region_surface_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
+                        const Vec3 &center, double radius_km, int side, const Vec3 &dir, double sea_m);
+
 }  // namespace societas

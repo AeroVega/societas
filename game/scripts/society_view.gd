@@ -25,7 +25,7 @@
 class_name SocietyView
 extends Node3D
 
-const RIVER_LIFT_M := 120.0      # ribbons sit this far above the detailed ground
+const RIVER_LIFT_M := 20.0       # ribbons sit this far above the ground as drawn, over the peoples' land tint (sprint 11: 120 before, when they stood on detail the mesh didn't show)
 const SMOOTHING := 3             # Chaikin passes on each river's course
 const DRAWN_KM3 := 4.0           # rivers smaller than this (a normal year's flow) are not drawn
 # Presentation (logged): the drainage runs cell to cell, about 28 km apart,
@@ -132,6 +132,10 @@ func setup(main_node: Node) -> void:
 	rmat.roughness = 0.14
 	rmat.metallic = 0.0
 	rmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Sprint 11: on the drawn ground now, so drawn after the peoples' land tint (which floats a
+	# little above it) rather than lifted over it: the tint never covers them.
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.render_priority = 2
 	_rivers.material_override = rmat
 	_rivers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rivers.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
@@ -512,7 +516,6 @@ func _sync_rivers() -> void:
 		by_from[from[i]] = ratio[i]
 	var vertices := PackedVector3Array()
 	var colours := PackedColorArray()
-	var planet_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
 	for course in _courses:
 		var pts: PackedVector3Array = course["points"]
 		var src: Array = course["sources"]
@@ -520,17 +523,16 @@ func _sync_rivers() -> void:
 		if n < 2:
 			continue
 		var f: float = course["flow"]
+		var left: PackedVector3Array = course["left"]
+		var right: PackedVector3Array = course["right"]
+		var w0: float = course["width0"]
 		for k in n:
 			var q: float = by_from.get(src[mini(k * src.size() / n, src.size() - 1)], 1.0)
-			var width_km := clampf(0.9 + 1.3 * log(maxf(f, 1.5) / 1.5) / log(10.0), 0.9, 5.0)
-			width_km *= clampf(0.45 + 0.55 * q, 0.35, 1.8)
+			var share := river_width_km(f, q) / w0
 			var p := pts[k]
-			var up := p.normalized()
-			var tangent := pts[mini(k + 1, n - 1)] - pts[maxi(k - 1, 0)]
-			var side := up.cross(tangent).normalized() * (width_km * 0.5 / planet_km)
 			var col := river_colour(q)
-			vertices.append(p - side)
-			vertices.append(p + side)
+			vertices.append(p.lerp(left[k], share))
+			vertices.append(p.lerp(right[k], share))
 			colours.append(col)
 			colours.append(col)
 	if vertices.is_empty():
@@ -557,6 +559,12 @@ func _sync_rivers() -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_rivers.mesh = mesh
+
+
+# A river's drawn width: by its normal flow, and wider or narrower with the season's.
+static func river_width_km(flow_km3: float, q: float) -> float:
+	var w := clampf(0.9 + 1.3 * log(maxf(flow_km3, 1.5) / 1.5) / log(10.0), 0.9, 5.0)
+	return w * clampf(0.45 + 0.55 * q, 0.35, 1.8)
 
 
 static func river_colour(q: float) -> Color:
@@ -611,7 +619,25 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], pts, _exaggeration(), true)
 		for k in placed.size():
 			placed[k] = placed[k] + placed[k].normalized() * lift
-		_courses.append({"points": placed, "flow": flow_at.get(sources[-1], 1.5), "sources": sources})
+		# Sprint 11 (playtest): the ribbon's edges stand on the drawn ground too, at the river's
+		# normal width; a season's width is drawn between them and the middle.
+		var f_course: float = flow_at.get(sources[-1], 1.5)
+		var w0 := river_width_km(f_course, 1.0)
+		var planet_km: float = float(main.state.get("params", {}).get("radius_km", 6371.0))
+		var left_dirs := PackedVector3Array()
+		var right_dirs := PackedVector3Array()
+		for k in pts.size():
+			var up: Vector3 = pts[k].normalized()
+			var tangent: Vector3 = pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]
+			var side: Vector3 = up.cross(tangent).normalized() * (w0 * 0.5 / planet_km)
+			left_dirs.append((up - side).normalized())
+			right_dirs.append((up + side).normalized())
+		var left: PackedVector3Array = main.sim.surface_points(known[0], known[1], left_dirs, _exaggeration(), true)
+		var right: PackedVector3Array = main.sim.surface_points(known[0], known[1], right_dirs, _exaggeration(), true)
+		for k in left.size():
+			left[k] = left[k] + left[k].normalized() * lift
+			right[k] = right[k] + right[k].normalized() * lift
+		_courses.append({"points": placed, "left": left, "right": right, "width0": w0, "flow": f_course, "sources": sources})
 
 
 # Wanders a course about its cell-to-cell line, the same way every time.
@@ -842,7 +868,7 @@ func _sync_routes(state: Dictionary) -> void:
 	var cols := PackedColorArray()
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
-	var lift := 90.0 * _exaggeration() / (_planet_km() * 1000.0)
+	var lift := 25.0 * _exaggeration() / (_planet_km() * 1000.0)
 	for c in contacts:
 		if not c.get("current", true):
 			continue
@@ -1960,7 +1986,7 @@ func _sync_war(state: Dictionary) -> void:
 	var cols := PackedColorArray()
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
-	var lift := 90.0 * _exaggeration() / (_planet_km() * 1000.0)
+	var lift := 25.0 * _exaggeration() / (_planet_km() * 1000.0)
 	var w_km := 5.0 if close else 15.0
 	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
 	var names := {}

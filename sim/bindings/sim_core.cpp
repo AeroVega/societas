@@ -187,6 +187,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_scores"), &SimCore::get_scores);
     ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail"),
                          &SimCore::surface_points);
+    ClassDB::bind_method(D_METHOD("set_region_patch", "center", "radius_km", "side"), &SimCore::set_region_patch);
     ClassDB::bind_static_method("SimCore", D_METHOD("society_speed_names"), &SimCore::society_speed_names);
     ClassDB::bind_static_method("SimCore", D_METHOD("build_info"), &SimCore::build_info);
     ClassDB::bind_method(D_METHOD("rain_total_mm", "center", "at"), &SimCore::rain_total_mm);
@@ -579,6 +580,12 @@ Dictionary SimCore::get_scores() const {
     return d;
 }
 
+void SimCore::set_region_patch(const Vector3 &center, double radius_km, int side) {
+    patch_center_ = center;
+    patch_radius_km_ = radius_km;
+    patch_side_ = side;
+}
+
 PackedVector3Array SimCore::surface_points(const Vector3 &center, double radius_km, const PackedVector3Array &dirs,
                                            double exaggeration, bool detail) const {
     PackedVector3Array out;
@@ -590,11 +597,21 @@ PackedVector3Array SimCore::surface_points(const Vector3 &center, double radius_
     const core::Vec3 c = core::normalize(to_core(center));
     const double angle_radius = std::max(1e-9, radius_km / R);
     out.resize(dirs.size());
+    // Sprint 11 (playtest: floating villages and rivers): close up, on the
+    // patch's mesh as drawn, not on detail finer than its vertices.
+    const bool on_patch = detail && patch_side_ >= 2 && std::fabs(patch_radius_km_ - radius_km) < 1e-6 &&
+                          (patch_center_ - center).length() < 1e-6;
+    const core::Vec3 pc = core::normalize(to_core(patch_center_));
     for (int64_t i = 0; i < dirs.size(); ++i) {
         const core::Vec3 d = core::normalize(to_core(dirs[i]));
-        const double edge = detail ? core::angle_between(c, d) / angle_radius : 1.0;
-        const double h = core::region_height_m(*s.grid, s.elevation, s.config.seed, R, d, std::min(edge, 1.0));
-        out.set(i, to_godot(d * (1.0 + scale * std::max(h, sea))));
+        double h = 0.0;
+        if (on_patch) {
+            h = core::region_surface_m(*s.grid, s.elevation, s.config.seed, R, pc, patch_radius_km_, patch_side_, d, sea);
+        } else {
+            const double edge = detail ? core::angle_between(c, d) / angle_radius : 1.0;
+            h = std::max(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, d, std::min(edge, 1.0)), sea);
+        }
+        out.set(i, to_godot(d * (1.0 + scale * h)));
     }
     return out;
 }

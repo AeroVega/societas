@@ -108,6 +108,7 @@ public:
     // Directions placed on the surface as drawn: the close-up patch's
     // detailed terrain around `center` (within `radius_km`), or the globe's
     // smooth surface (detail false), at `exaggeration`.
+    void set_region_patch(const godot::Vector3 &center, double radius_km, int side);
     godot::PackedVector3Array surface_points(const godot::Vector3 &center, double radius_km,
                                              const godot::PackedVector3Array &directions, double exaggeration,
                                              bool detail) const;
@@ -187,4 +188,9 @@ private:
     std::shared_ptr<const societas::Snapshot> held_;
     GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_;
     godot::PackedFloat32Array settlement_buffer_;
+    // Sprint 11: the close-up patch the view shows (its centre, reach and
+    // vertices across): surface_points places things on it as drawn.
+    godot::Vector3 patch_center_;
+    double patch_radius_km_ = 0.0;
+    int patch_side_ = 0;
 };

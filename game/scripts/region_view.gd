@@ -32,6 +32,8 @@ var _built_for := ""            # what the patch was built from (centre, radius,
 var _task := -1                 # a grown patch being built on a worker thread
 var _task_key := ""
 var _task_radius := 0.0
+var _task_side := 0
+var side := 0                   # vertices across the installed patch (sprint 11)
 var _task_arrays: Array = []
 var _task_generation := 0
 var _generation := 0            # bumped by forget(): a new or loaded planet
@@ -72,7 +74,7 @@ func build(state: Dictionary) -> bool:
 		return false
 	var dir: Vector3 = sp["direction"]
 	var want := maxf(350.0, ceil(float(sp.get("region_km", 350.0)) / 100.0) * 100.0)
-	var side := clampi(int(SIDE * sqrt(want / 350.0)), SIDE, 400)
+	var across := clampi(int(SIDE * sqrt(want / 350.0)), SIDE, 400)
 	# Sprint 10: the land's serial too, so reshaped ground shows close up.
 	var land_serial: int = int(state.get("society", {}).get("land_serial", 0))
 	var key := "%s|%.1f|%d|%d" % [str(dir), want, state.get("grid_generation", -1), land_serial]
@@ -84,12 +86,17 @@ func build(state: Dictionary) -> bool:
 		if _task < 0:
 			_task_key = key
 			_task_radius = want
+			_task_side = across
 			_task_generation = _generation
-			_task = WorkerThreadPool.add_task(func(): _task_arrays = main.sim.get_region_mesh(dir, want, side, EXAGGERATION))
+			_task = WorkerThreadPool.add_task(func(): _task_arrays = main.sim.get_region_mesh(dir, want, across, EXAGGERATION))
 		return true
 	center = dir
 	radius_km = want
-	return _install(main.sim.get_region_mesh(center, radius_km, side, EXAGGERATION), key)
+	if not _install(main.sim.get_region_mesh(center, radius_km, across, EXAGGERATION), key):
+		return false
+	side = across
+	main.sim.set_region_patch(center, radius_km, side)  # sprint 11: things stand on the mesh as drawn
+	return true
 
 
 func _install(arrays: Array, key: String) -> bool:
@@ -113,6 +120,8 @@ func forget() -> void:
 	_generation += 1
 	_built_for = ""
 	_mesh.mesh = null
+	side = 0
+	main.sim.set_region_patch(Vector3.UP, 0.0, 0)
 
 
 func _exit_tree() -> void:
@@ -133,6 +142,8 @@ func _poll_task() -> void:
 		return  # built for the planet before a new or loaded one
 	if arrays.size() == Mesh.ARRAY_MAX and _install(arrays, _task_key):
 		radius_km = _task_radius
+		side = _task_side
+		main.sim.set_region_patch(center, radius_km, side)
 		if active:
 			main.globe.set_region(center, angle(), true, 0.0)
 
