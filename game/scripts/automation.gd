@@ -28,6 +28,7 @@
 #   --society-shots=<dir>      commit the default planet and capture a crisis building, answered and ignored (sprint 6)
 #   --peoples-shots=<dir>      commit the default planet, let peoples part, meet and raid; capture them, the chronicles and a moved river (sprint 7)
 #   --memory-shots=<dir> --save=<path>  load the walkthrough's save, move its river, capture the place before and after a flood its people remember (sprint 8)
+#   --motion-shots=<dir> --save=<path> [--stage=<name>]  open a Part 2 save paused and capture sprint 9's views (scripts/motion_shots.gd)
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused), close up at a cell: the sprint 8 walkthrough
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
@@ -72,6 +73,8 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/peoples_shots.gd").new().run(main, opts["peoples-shots"])
 	elif opts.has("memory-shots"):
 		await load("res://scripts/memory_shots.gd").new().run(main, opts["memory-shots"], String(opts.get("save", "")))
+	elif opts.has("motion-shots"):
+		await load("res://scripts/motion_shots.gd").new().run(main, opts["motion-shots"], String(opts.get("save", "")), String(opts.get("stage", "")))
 	elif opts.has("open"):
 		await _open_save()
 		return  # the player plays on
@@ -183,6 +186,8 @@ func _single_shot() -> void:
 	if opts.has("select"):
 		var ll := String(opts["select"]).split(",")
 		select_lat_lon(float(ll[0]), float(ll[1]))
+	if opts.has("section"):
+		main.ui._show_section(int(opts["section"]))  # sprint 9: Part 1's panel section
 	if opts.has("help"):
 		main.ui.toggle_help()
 	if opts.has("menu"):

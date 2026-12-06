@@ -37,7 +37,16 @@ constexpr double kTouchCost = 10.0;     // groups linked by routes this short (a
 constexpr double kHomeReach = 20.0;     // and they drift apart beyond this many days' travel from their people's homeland
 constexpr double kContactCost = 24.0;   // peoples whose routes come this close have met
 constexpr double kRaidCost = 12.0;      // raids need an open route
-constexpr double kApartYears = 100.0;   // a century out of touch makes a people of their own
+constexpr double kApartYears = 100.0;   // a century out of touch (sprint 9: and ways of their own) makes a people of their own
+// Sprint 9: distance alone doesn't part a people. A cluster out of touch
+// (no chain of short routes to its people's heart) becomes a people of its
+// own only when it also lives differently from them, and has for two
+// generations: a different way of life, salt that the others lack (or the
+// reverse), or a remembered habit the others don't keep (building above a
+// flood line). Back in touch, the count starts over.
+constexpr double kDivergeYears = 50.0;
+constexpr double kDriftNoticeYears = 25.0;  // the record tells of a drift this old (and apart this long)
+enum Practice : int32_t { kPracticeWay = 1, kPracticeSalt = 2, kPracticeFlood = 4 };
 constexpr double kMinPopulation = 100.0;  // and they must be at least this many
 constexpr int kMaxPeoples = 12;
 // Pioneers: when the land near a crowded group is full, some go farther,
@@ -68,6 +77,38 @@ constexpr double kTradeYears = 10.0;    // trading while trade happened this rec
 constexpr double kRaidYears = 20.0;     // hostile (no trade) while a raid happened this recently
 constexpr double kMarkYears = 40.0;     // burned and abandoned places show this long
 }  // namespace peoples
+
+// Sprint 9: war. A raid is a season's grab at a neighbour's stores; a war is
+// a struggle over land both peoples work. It begins when the land they share
+// is worth fighting for and one side is pressed (short of food or of land)
+// near it for seasons in a row. While it lasts there is no trade between
+// them, and every season both sides lose people and stores on the shared
+// ground; where one side is much weaker there, its villages leave. It ends
+// when one side no longer works the shared ground, or when both are worn out.
+// The player can only change the land and the weather: rain on the pressed
+// side before it begins takes away its reason; a fed side fights harder.
+// Facts first: early wars were mostly about land and water; most were
+// seasonal campaigns rather than pitched battles, and a hard year turned
+// raids into wars of conquest. Deaths in early warfare ran to a few percent
+// of a people a year.
+namespace war {
+constexpr double kStake = 3000.0;        // shared ground that feeds this many people (a year) is worth fighting over
+constexpr int kMinCells = 2;              // and is more than a single district
+constexpr int kPressSeasons = 4;          // pressed a whole year, they go to war
+constexpr double kPressed = 0.6;          // food for the year ahead below this near the shared ground
+constexpr double kHungry = 0.05;          // or this share of a season's need unmet
+constexpr double kCrowded = 0.25;         // or this much of the harvest lost to crowding
+constexpr double kLoss = 0.012;           // a season of war kills this share of the front's people (more on the weaker side)
+constexpr double kBurned = 0.08;          // and burns this share of their stores
+// The front moves by the balance of strength, season after season: when
+// the stronger side's edge adds up to a whole (an edge of a quarter, four
+// seasons), the weaker side's weakest village on the shared land leaves.
+constexpr double kPushVillage = 1.0;
+constexpr int kEasedSeasons = 8;          // the side that went to war at ease for two years: it ends
+constexpr double kAtEase = 0.75;          // at ease: food for nine months or more, no one hungry, room to farm
+constexpr int kMaxSeasons = 48;           // twelve years of war wear both sides out
+constexpr double kPeaceYears = 60.0;      // no new war between them this long after one
+}  // namespace war
 
 // How a people lives, from the land most of them live on.
 enum class LifeWay : int32_t { Foragers = 0, Fishers = 1, Herders = 2, Farmers = 3, RiverFarmers = 4 };
@@ -108,6 +149,22 @@ struct Contact {
     double last_trade_years = -1e9, last_raid_years = -1e9;
     double food_ab = 0.0, food_ba = 0.0;  // food carried this year (person-years), a to b and b to a
     double food_total = 0.0;        // all the food ever carried
+    double carried_last = 0.0;      // sprint 9: food carried both ways in the last full year (the route's traffic)
+    // Sprint 9: war.
+    bool war = false;
+    double war_since = -1.0, war_ended_years = -1e9;
+    int32_t war_seasons = 0;
+    int32_t pressed = 0;            // seasons in a row one side has been pressed near the shared ground
+    int32_t war_record = -1;
+    int32_t war_cells = 0, war_cells_start = 0;  // shared ground now, and when it began
+    double war_stake = 0.0;         // what the shared ground feeds, people a year
+    double war_deaths_a = 0.0, war_deaths_b = 0.0;
+    double war_strength_a = 0.0, war_strength_b = 0.0;  // on the front, last season
+    int32_t war_left_a = 0, war_left_b = 0;              // villages each side has left
+    double war_push = 0.0;          // the front's balance: up to kPushVillage toward a's losing a village, down toward b's
+    int32_t war_by = -1;            // the people that went to war (pressed)
+    int32_t war_eased = 0;          // seasons in a row they have not been pressed
+    Vec3 war_place{0.0, 0.0, 1.0};  // the shared ground's middle
     int32_t lean_years_carried = 0; // seasons when the food carried kept hunger away
     bool salt_ab = false, salt_ba = false;  // salt goes a to b, b to a
     int32_t threat_ab = 0, threat_ba = 0;   // seasons a has gone hungry beside b's full stores (and the reverse)
@@ -141,6 +198,44 @@ struct Mark {
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);
 };
+
+// Sprint 9: the land each people uses, for the map's outlines. Nothing here
+// is a claim: a cell is a people's because their villages live on it or work
+// it, and only then.
+// - A group's own district (its cell) is its people's.
+// - Its fields, pasture and gathering grounds reach into the neighbouring
+//   districts (the free land between villages: sprint 7 keeps one free cell
+//   between them); herders' animals range a ring farther.
+// - A people uses a cell when its groups' reach there adds up to kUses. Where
+//   two peoples both do, the cell is mixed; where nobody does, it is no
+//   one's. Sea is no one's.
+namespace landuse {
+constexpr double kOwn = 1.0;
+constexpr double kReach = 0.5;       // each neighbouring district
+constexpr double kHerdReach = 0.5;   // herders: the ring beyond
+constexpr double kUses = 0.5;
+}  // namespace landuse
+
+struct LandUse {
+    // Per cell used: the people that uses it most, and a second people that
+    // uses it too (mixed land), or -1.
+    std::vector<int32_t> cell, people, other;
+    // The outline: an edge of a cell a people uses, where the land beyond
+    // isn't theirs (another people's, no one's, or sea). Mixed cells bound
+    // both their peoples. `edge_inside` is the cell the edge belongs to.
+    std::vector<Vec3> edge_a, edge_b;
+    std::vector<int32_t> edge_people, edge_inside;
+};
+struct Group;
+class HexGrid;
+LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const std::vector<float> &elevation, double sea_m);
+// Sprint 9: the outline of the land two peoples share (what a war between
+// them is fought over): each edge of a shared cell whose neighbour isn't shared by both.
+struct SharedOutline {
+    std::vector<Vec3> a, b;
+    std::vector<int32_t> inside;
+};
+SharedOutline shared_outline(const LandUse &land, const HexGrid &grid, int32_t a, int32_t b);
 
 // A people's name, from the world's seed: every world has its own sound.
 std::string people_name(uint64_t seed, int32_t id);

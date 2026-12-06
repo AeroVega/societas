@@ -162,9 +162,11 @@ enum class RecordKind : int32_t {
     Trade = 11,    // food or salt carried between peoples
     Raid = 12,     // a raid, or the warning of one
     Myth = 13,     // a story a people tells
-    River = 14     // a river moved (an intervention)
+    River = 14,    // a river moved (an intervention)
+    // Sprint 9.
+    War = 15       // a war begins, goes on, ends
 };
-constexpr int32_t kLastRecordKind = 14;
+constexpr int32_t kLastRecordKind = 15;
 
 // One entry of the record: what happened, where, when and why, what it did
 // to the people, and what it leads to, with the people before and after.
@@ -215,7 +217,10 @@ enum InterruptKind : int32_t { kInterruptWarning = 0, kInterruptCrisis = 1, kInt
                                // Sprint 7.
                                kInterruptPeople = 6, kInterruptContact = 7, kInterruptMyth = 8,
                                kInterruptRaidWarning = 9,  // stops time as a warning does
-                               kInterruptRaid = 10 };      // and as a crisis does
+                               kInterruptRaid = 10,        // and as a crisis does
+                               // Sprint 9.
+                               kInterruptWar = 11,         // a war begins: stops time as a crisis does
+                               kInterruptPeace = 12 };     // and ends: as a warning does
 
 // --- The scoreboard ------------------------------------------------------------------
 
@@ -346,6 +351,9 @@ struct Society {
     int32_t next_people = 0;
     std::vector<Contact> contacts;
     std::vector<Mark> marks;
+    // Sprint 9: the land each people works, worked out each season (derived,
+    // not saved: a loaded game works it out for its first snapshot).
+    LandUse land;
     double route_years = -1.0;      // when the routes were last worked out
     std::vector<Myth> myths;
     int32_t next_myth = 0;

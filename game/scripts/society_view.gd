@@ -77,6 +77,25 @@ var _site_ground: MultiMeshInstance3D  # the bare ground they stand on
 var _site_paths: MeshInstance3D       # the worn path up to the village above
 var _sites_key := ""
 var _site_labels: Array = []      # [{label: Label, anchor: Vector3}]
+# Sprint 9: what the pointer can ask about (filled as each layer is placed),
+# and the pins where time stopped for something.
+var _settle_groups: Array = []
+var _settle_points := PackedVector3Array()
+var _mark_list: Array = []
+var _mark_points := PackedVector3Array()
+var _site_list: Array = []
+var _site_points := PackedVector3Array()
+var _pins: Array = []              # [{button: Button, anchor: Vector3, direction, title, text, colour, made_ms, ran_ms}]
+const PIN_SECONDS := 10.0          # a pin stays this long once time runs again
+# Sprint 9 (phase 2): the land each people uses, and routes' traffic.
+var _territory: MeshInstance3D     # the land's tint: one colour where one people uses it, striped where two do
+var _outline: MeshInstance3D       # each people's outline, with a dark edge beside it so like colours part
+var _territory_key := ""
+var _traffic_phase := 0.0          # how far the dots have travelled (follows time: still when paused)
+var _traffic_ms := 0
+const TRAFFIC_DOTS_MAX := 96       # all routes together
+const TRAFFIC_DOTS_ROUTE := 8
+const PINS_SHOWN := 4
 
 
 func setup(main_node: Node) -> void:
@@ -133,6 +152,8 @@ func setup(main_node: Node) -> void:
 	_traffic.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_traffic)
 	_routes = _line_instance("Routes")
+	_territory = _line_instance("Territory")
+	_outline = _line_instance("Outline")
 	_preview_lines = _line_instance("RiverPreview")
 	# Sprint 8: old village sites.
 	_site_ground = _disc_multimesh("OldSiteGround", 0.8)
@@ -168,6 +189,9 @@ func clear() -> void:
 	_river_colour_key = ""
 	_settle_key = ""
 	_lands.multimesh.instance_count = 0
+	_territory.mesh = null
+	_outline.mesh = null
+	_territory_key = ""
 	_marks_mm.multimesh.instance_count = 0
 	_footings.multimesh.instance_count = 0
 	_site_ground.multimesh.instance_count = 0
@@ -187,6 +211,18 @@ func clear() -> void:
 		(v["label"] as Node).queue_free()
 	_voice_labels.clear()
 	_voice_seen = -1
+	clear_pins()
+	for d in _drift + _war_badges:
+		(d["badge"] as Node).queue_free()
+	_drift.clear()
+	_war_badges.clear()
+	_drift_key = ""
+	_war_key = ""
+	if _war_lines:
+		_war_lines.mesh = null
+	_settle_groups = []
+	_mark_list = []
+	_site_list = []
 	_voice_key_seen = -1
 	main.globe.set_marks([])
 
@@ -212,6 +248,9 @@ func sync(state: Dictionary) -> void:
 	_sync_settlements(state)
 	_sync_rivers()
 	_sync_peoples(state)
+	_sync_territory(state)
+	_sync_drift(state)
+	_sync_war(state)
 	_sync_routes(state)
 	_sync_land_marks(state)
 	_sync_old_sites(state)
@@ -225,6 +264,8 @@ func _process(_delta: float) -> void:
 	_sync_marks()
 	_move_traffic()
 	_fade_voices()
+	_age_pins()
+	_breathe_war()
 	_place_labels()
 	_sync_river_preview(main.state)  # follows the armed tool, snapshot or not (cached by its key)
 
@@ -235,7 +276,7 @@ func _sync_settlements(state: Dictionary) -> void:
 	var groups: Array = state.get("society", {}).get("groups", [])
 	var close: bool = main.region_view.active
 	var n_peoples: int = state.get("society", {}).get("peoples", []).size()
-	var key := "%s|%.3f|%d|%d" % [str(close), _exaggeration(), groups.size(), n_peoples]
+	var key := "%s|%.3f|%d|%d|%d" % [str(close), _exaggeration(), groups.size(), n_peoples, zoom_band()]
 	# Sizes and colours follow the people at most four times a second while time runs (sprint 7: at
 	# 192 places this was the view's biggest cost at speed); a new place, a pause or a new view at once.
 	if key == _settle_key and not state.get("paused", false) and Time.get_ticks_msec() - _settle_ms < 250:
@@ -247,11 +288,14 @@ func _sync_settlements(state: Dictionary) -> void:
 	for g in groups:
 		dirs.append(village_direction(g))
 	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+	_settle_groups = groups
+	_settle_points = points
 	var mm := _settlements.multimesh
 	mm.instance_count = groups.size()
 	var several: bool = state.get("society", {}).get("peoples", []).size() > 1
 	var lands := _lands.multimesh
-	lands.instance_count = groups.size() if several else 0
+	var halos: bool = several and zoom_band() == 0
+	lands.instance_count = groups.size() if halos else 0
 	var halo_lift := 40.0 * _exaggeration() / (float(state.get("params", {}).get("radius_km", 6371.0)) * 1000.0)
 	var planet_km: float = state.get("params", {}).get("radius_km", 6371.0)
 	for i in groups.size():
@@ -267,8 +311,9 @@ func _sync_settlements(state: Dictionary) -> void:
 		var origin: Vector3 = (points[i] if i < points.size() else up) + up * r * 0.25
 		mm.set_instance_transform(i, Transform3D(basis, origin))
 		mm.set_instance_color(i, settlement_colour(g))
-		# Sprint 7: each people's land, a halo of its colour under the settlement.
-		if several:
+		# Sprint 7: each people's land, a halo of its colour under the settlement
+		# (sprint 9: close up only; further out the land's tint says whose it is).
+		if halos:
 			lands.set_instance_transform(i, _disc_at(points[i] if i < points.size() else up, 13.0 if close else 40.0, halo_lift))
 			var c := people_colour(int(g.get("people", 0)))
 			lands.set_instance_color(i, Color(c.r, c.g, c.b, 0.45 if close else 0.7))
@@ -491,6 +536,11 @@ func _sync_marks() -> void:
 		var target: Vector3 = p.get("target", p["direction"])
 		if target.angle_to(p["direction"]) * planet_km > 60.0:
 			marks.append({"direction": target, "angle": 25.0 / planet_km, "color": Color(col.r, col.g, col.b, 0.7)})
+	# Sprint 9: a ring that breathes where time stopped for something.
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * TAU * 0.8)
+	for pin in _pins:
+		var pc: Color = pin["colour"]
+		marks.append({"direction": pin["direction"], "angle": (34.0 + 14.0 * pulse) / planet_km, "color": Color(pc.r, pc.g, pc.b, 0.35 + 0.45 * pulse)})
 	# The armed tool's centre, inside its ring.
 	if main.weather_tool >= 0 and main.rain_hover != Vector3.ZERO:
 		marks.append({"direction": main.rain_hover, "angle": 6.0 / planet_km, "color": Color(1.0, 1.0, 1.0, 0.9)})
@@ -646,7 +696,8 @@ func _sync_routes(state: Dictionary) -> void:
 			fading = int(now_years / 5.0)
 	var key := "%s|%.3f|%d|%d|" % [str(close), _exaggeration(), moves.size(), fading]
 	for c in contacts:
-		key += "%d-%d:%d:%d:%d|" % [c["a"], c["b"], c["state"], (c["path"] as PackedVector3Array).size(), int(c.get("current", true))]
+		key += "%d-%d:%d:%d:%d:%d:%d|" % [c["a"], c["b"], c["state"], (c["path"] as PackedVector3Array).size(), int(c.get("current", true)),
+			traffic_step(c), int(c.get("war", false))]
 	if key == _route_key:
 		return
 	_route_key = key
@@ -668,13 +719,14 @@ func _sync_routes(state: Dictionary) -> void:
 		for k in placed.size():
 			placed[k] = placed[k] + placed[k].normalized() * lift
 		var state_i: int = c["state"]
-		_route_lines.append({"points": placed, "state": state_i})
+		_route_lines.append({"points": placed, "state": state_i, "contact": c})
 		var col := Color(0.92, 0.86, 0.70, 0.55)
 		if state_i == 1:
 			col = Color(1.0, 0.78, 0.30, 0.9)
 		elif state_i == 2:
 			col = Color(0.95, 0.28, 0.20, 0.9)
-		var width_km := (1.6 if close else 4.5) * (1.0 if state_i == 0 else 1.5)
+		# The route's breadth says how busy it is, with or without motion.
+		var width_km := (1.6 if close else 4.5) * (1.0 if state_i == 0 else 1.5) * (1.0 + 0.35 * traffic_step(c) if state_i == 1 else 1.0)
 		_ribbon(placed, width_km, col, verts, cols, state_i == 0)
 	# A moved river's dry old bed, for half a century, fading.
 	for m in moves:
@@ -713,33 +765,166 @@ func _ribbon(pts: PackedVector3Array, width_km: float, col: Color, verts: Packed
 			cols.append(col)
 
 
-# Traffic: a few dots moving along each trading route, back and forth.
+# Sprint 9: traffic. Dots move along a trading route from the side that
+# gives to the side that takes; how many follows the food the route carried
+# in its last full year (and salt, a steady trickle). They are traffic, not
+# people or loads: none on a route that carries nothing, more on a busy one.
+# They move only while time runs, a little faster at the faster speeds; with
+# reduced motion they stand evenly along the route. Close up and regional
+# only; from orbit the route's breadth says it.
+static func traffic_step(c: Dictionary) -> int:
+	if int(c.get("state", 0)) != 1 or not c.get("current", true) or c.get("war", false):
+		return 0
+	var food: float = float(c.get("traffic", 0.0))
+	var salt := 1 if c.get("salt_ab", false) or c.get("salt_ba", false) else 0
+	return mini(TRAFFIC_DOTS_ROUTE, salt + clampi(int(round(2.0 * log(1.0 + food) / log(10.0))), 0, TRAFFIC_DOTS_ROUTE - 1))
+
+
 func _move_traffic() -> void:
-	var trading: Array = []
-	for r in _route_lines:
-		if int(r["state"]) == 1 and (r["points"] as PackedVector3Array).size() >= 2:
-			trading.append(r)
-	var per := 4
+	var now := Time.get_ticks_msec()
+	var dt := minf(float(now - _traffic_ms) / 1000.0, 0.1) if _traffic_ms > 0 else 0.0
+	_traffic_ms = now
 	var mm := _traffic.multimesh
-	mm.instance_count = trading.size() * per
-	if trading.is_empty():
+	if zoom_band() == 2:
+		mm.instance_count = 0
 		return
-	var t := Time.get_ticks_msec() / 1000.0
-	var close: bool = main.region_view.active
-	var r_km := 1.6 if close else 4.0
+	var running: bool = not main.state.get("paused", true)
+	if running and not UiMotion.reduced():
+		_traffic_phase += dt * 0.05 * (1.0 + 0.25 * float(main.state.get("speed_index", 1)))
+	var plan: Array = []  # [points, count, a_to_b share]
+	var total := 0
+	for r in _route_lines:
+		var c: Dictionary = r.get("contact", {})
+		var n := traffic_step(c)
+		if n <= 0 or (r["points"] as PackedVector3Array).size() < 2:
+			continue
+		var fab := float(c.get("food_ab", 0.0)) + (1.0 if c.get("salt_ab", false) else 0.0)
+		var fba := float(c.get("food_ba", 0.0)) + (1.0 if c.get("salt_ba", false) else 0.0)
+		plan.append([r["points"], n, fab / maxf(fab + fba, 1e-9) if fab + fba > 0.0 else 0.5])
+		total += n
+	var scale := minf(1.0, float(TRAFFIC_DOTS_MAX) / maxf(float(total), 1.0))
+	var count := 0
+	for pl in plan:
+		pl[1] = maxi(1, int(round(pl[1] * scale)))
+		count += pl[1]
+	mm.instance_count = count
+	if count == 0:
+		return
+	var close: bool = zoom_band() == 0
+	var r_km := 0.6 if close else 1.5
+	var s := r_km / _planet_km()
 	var i := 0
-	for r in trading:
-		var pts: PackedVector3Array = r["points"]
-		for j in per:
-			var f := fposmod(t * 0.06 + float(j) / per, 1.0)
-			var u := f * 2.0 if f < 0.5 else (1.0 - f) * 2.0  # there and back
+	for pl in plan:
+		var pts: PackedVector3Array = pl[0]
+		var n: int = pl[1]
+		var forward := int(round(n * float(pl[2])))
+		for j in n:
+			var f := fposmod((0.0 if UiMotion.reduced() else _traffic_phase) + (float(j) + 0.5) / n, 1.0)
+			var u := f if j < forward else 1.0 - f   # giver to taker
 			var x := u * (pts.size() - 1)
 			var k := mini(int(x), pts.size() - 2)
 			var p := pts[k].lerp(pts[k + 1], x - k)
-			var s := r_km / _planet_km()
-			mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s, s)), p))
-			mm.set_instance_color(i, Color(1.0, 0.92, 0.65))
+			mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s, s)), p + p.normalized() * s))
+			mm.set_instance_color(i, Color(1.0, 0.93, 0.70))
 			i += 1
+
+
+# 0 close up, 1 regional (the close-up camera pulled back), 2 the planet view.
+func zoom_band() -> int:
+	if not main.region_view.active:
+		return 2
+	return 0 if main.region_view.dist <= 0.05 else 1
+
+
+# Sprint 9: the land each people uses (the core's land use: villages and the
+# land they work, never empty land). One people's land is tinted its colour;
+# land two peoples share is striped in both; the outline runs inside each
+# people's edge in its colour over a dark line, so two peoples whose colours
+# are alike still part where their lands meet. No land is drawn from orbit
+# close to the halo's size: there the tint alone.
+func _sync_territory(state: Dictionary) -> void:
+	var lu: Dictionary = state.get("society", {}).get("land_use", {})
+	var several: bool = state.get("society", {}).get("peoples", []).size() > 1
+	var band := zoom_band()
+	var key := "%s|%d|%.3f|%s" % [str(lu.get("key", 0)), band, _exaggeration(), str(several)]
+	if key == _territory_key:
+		return
+	_territory_key = key
+	var cells: PackedInt32Array = lu.get("cells", PackedInt32Array())
+	if not several or cells.is_empty():
+		_territory.mesh = null
+		_outline.mesh = null
+		return
+	var people: PackedInt32Array = lu["people"]
+	var other: PackedInt32Array = lu["other"]
+	var centers: PackedVector3Array = lu["centers"]
+	var corners: PackedVector3Array = lu["corners"]
+	var counts: PackedInt32Array = lu["corner_counts"]
+	var known: Array = _known()
+	var close: bool = main.region_view.active
+	var lift := (30.0 if close else 60.0) * _exaggeration() / (_planet_km() * 1000.0)
+	# Every point drapes on the land in one call: centres, then corners.
+	var dirs := PackedVector3Array(centers)
+	dirs.append_array(corners)
+	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var alpha := 0.16 if band == 0 else (0.30 if band == 1 else 0.42)
+	var at := centers.size()
+	for i in cells.size():
+		var n: int = counts[i]
+		var c: Vector3 = placed[i] + placed[i].normalized() * lift
+		var c1 := people_colour(people[i])
+		var c2 := people_colour(other[i]) if other[i] >= 0 else c1
+		for k in n:
+			var a: Vector3 = placed[at + k]
+			var b: Vector3 = placed[at + (k + 1) % n]
+			a += a.normalized() * lift
+			b += b.normalized() * lift
+			var col := c1 if (other[i] < 0 or k % 2 == 0) else c2
+			verts.append_array([c, a, b])
+			for v in 3:
+				cols.append(Color(col.r, col.g, col.b, alpha))
+		at += n
+	_territory.mesh = _mesh_of(verts, cols)
+	# The outline.
+	var ea: PackedVector3Array = lu["edge_a"]
+	var eb: PackedVector3Array = lu["edge_b"]
+	var ein: PackedVector3Array = lu["edge_inside"]
+	var ep: PackedInt32Array = lu["edge_people"]
+	var inset := 0.14  # of the way toward the cell's centre: a neighbour's line runs beside, not on top
+	var edirs := PackedVector3Array()
+	for i in ea.size():
+		edirs.append(ea[i].slerp(ein[i], inset))
+		edirs.append(eb[i].slerp(ein[i], inset))
+	var eplaced: PackedVector3Array = main.sim.surface_points(known[0], known[1], edirs, _exaggeration(), close)
+	var lverts := PackedVector3Array()
+	var lcols := PackedColorArray()
+	var w_km := 0.6 if band == 0 else (2.2 if band == 1 else 6.0)
+	for pass_i in 2:
+		for i in ea.size():
+			var a: Vector3 = eplaced[2 * i]
+			var b: Vector3 = eplaced[2 * i + 1]
+			a += a.normalized() * lift * 1.5
+			b += b.normalized() * lift * 1.5
+			if pass_i == 0:
+				_ribbon(PackedVector3Array([a, b]), w_km * 2.2, Color(0.04, 0.04, 0.06, 0.65), lverts, lcols, false)
+			else:
+				var pc := people_colour(ep[i]).lightened(0.2)
+				_ribbon(PackedVector3Array([a, b]), w_km, Color(pc.r, pc.g, pc.b, 0.95), lverts, lcols, false)
+	_outline.mesh = _mesh_of(lverts, lcols)
+
+
+func _mesh_of(verts: PackedVector3Array, cols: PackedColorArray) -> ArrayMesh:
+	if verts.is_empty():
+		return null
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 # Burned and abandoned places, fading over the decades they show.
@@ -752,6 +937,7 @@ func _sync_land_marks(state: Dictionary) -> void:
 		if _marks_mm.multimesh.instance_count != 0:
 			_marks_mm.multimesh.instance_count = 0
 		_marks_key = ""
+		_mark_list = []
 		return
 	var close: bool = main.region_view.active
 	var now: float = state.get("time_years", 0.0)
@@ -768,6 +954,8 @@ func _sync_land_marks(state: Dictionary) -> void:
 	for m in marks:
 		dirs.append(m["direction"])
 	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+	_mark_list = marks
+	_mark_points = points
 	var lift := 70.0 * _exaggeration() / (_planet_km() * 1000.0)
 	for i in marks.size():
 		var m: Dictionary = marks[i]
@@ -803,6 +991,7 @@ func _sync_old_sites(state: Dictionary) -> void:
 	var fmm := _footings.multimesh
 	var gmm := _site_ground.multimesh
 	if sites.is_empty():
+		_site_list = []
 		fmm.instance_count = 0
 		gmm.instance_count = 0
 		_site_paths.mesh = null
@@ -816,6 +1005,8 @@ func _sync_old_sites(state: Dictionary) -> void:
 	for m in sites:
 		dirs.append(m["direction"])
 	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+	_site_list = sites
+	_site_points = points
 	var planet := _planet_km()
 	var lift := 60.0 * _exaggeration() / (planet * 1000.0)
 	# Close up, footings a few hundred metres across in a ring a few km wide;
@@ -932,38 +1123,20 @@ func _sync_voices(state: Dictionary) -> void:
 	_voice_seen = newest
 
 
+# Sprint 9: a voice is a small speech mark of its people's colour over the
+# place that spoke; the words show when the pointer rests on it, and the
+# chronicles keep them all.
 func _show_voice(v: Dictionary, known: Array) -> void:
 	while _voice_labels.size() >= VOICES_SHOWN:
 		(_voice_labels[0]["label"] as Node).queue_free()
 		_voice_labels.remove_at(0)
-	var panel := PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.06, 0.06, 0.08, 0.72)
-	box.set_corner_radius_all(6)
-	box.set_content_margin_all(8)
-	box.border_color = people_colour(int(v["people"]))
-	box.border_width_left = 3
-	panel.add_theme_stylebox_override("panel", box)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 2)
-	panel.add_child(col)
-	var quote := Label.new()
-	quote.text = "\u201c%s\u201d" % v["text"]
-	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	quote.custom_minimum_size = Vector2(360, 0)
-	quote.add_theme_font_size_override("font_size", 17)
-	quote.add_theme_color_override("font_color", Color(1.0, 0.95, 0.86))
-	col.add_child(quote)
-	var by := Label.new()
-	by.text = "\u2014 %s, %s of %s" % [v["speaker"], v["role"], v["people_name"]]
-	by.add_theme_font_size_override("font_size", 14)
-	by.add_theme_color_override("font_color", people_colour(int(v["people"])).lightened(0.35))
-	col.add_child(by)
-	_overlay.add_child(panel)
+	var mark := UiIcons.view("voices", 26, Color(0.06, 0.06, 0.08))
+	mark.fill = people_colour(int(v["people"]))
+	_overlay.add_child(mark)
 	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([v["direction"]]), _exaggeration(), true)
 	var at: Vector3 = placed[0] if placed.size() > 0 else (v["direction"] as Vector3)
-	_voice_labels.append({"label": panel, "anchor": at, "until": Time.get_ticks_msec() + int(VOICE_SECONDS * 1000.0)})
+	_voice_labels.append({"label": mark, "anchor": at, "until": Time.get_ticks_msec() + int(VOICE_SECONDS * 1000.0),
+		"text": String(v["text"]), "by": "%s, %s of %s" % [v["speaker"], v["role"], v["people_name"]], "people": int(v["people"])})
 
 
 func _fade_voices() -> void:
@@ -988,7 +1161,33 @@ func _place_labels() -> void:
 		return
 	var taken: Array[Rect2] = []
 	var screen := get_viewport().get_visible_rect()
-	# Names first: a people's name matters more than any one voice.
+	# Pins where time stopped come first: they are why the view is here.
+	for pin in _pins:
+		var b: Control = pin["button"]
+		var pp := _screen_point(cam, pin["anchor"])
+		if pp.x < -1e8:
+			b.visible = false
+			continue
+		b.visible = true
+		var bs := b.get_combined_minimum_size()
+		var brect := Rect2(pp - Vector2(bs.x * 0.5, bs.y + 18.0), bs)
+		b.position = brect.position
+		b.size = bs
+		taken.append(brect)
+	# Wars and peoples drifting apart, by their places.
+	for d in _war_badges + _drift:
+		var db: Control = d["badge"]
+		var dp := _screen_point(cam, d["anchor"])
+		if dp.x < -1e8:
+			db.visible = false
+			continue
+		db.visible = true
+		var ds := db.get_combined_minimum_size()
+		var drect := Rect2(dp - Vector2(ds.x * 0.5, ds.y + 30.0), ds)
+		db.position = drect.position
+		db.size = ds
+		taken.append(drect)
+	# Names next: a people's name matters more than any one voice.
 	for n in _names:
 		var label: Label = n["label"]
 		var p := _screen_point(cam, n["anchor"])
@@ -1038,8 +1237,8 @@ func _place_labels() -> void:
 		panel.visible = true
 		var size := panel.get_combined_minimum_size()
 		var rect := Rect2(p - Vector2(size.x * 0.5, size.y + 14.0), size)
-		rect.position.x = clampf(rect.position.x, screen.size.x * 0.2, screen.size.x * 0.86 - size.x)
-		rect.position.y = clampf(rect.position.y, 90.0, screen.size.y - 150.0 - size.y)
+		rect.position.x = clampf(rect.position.x, 8.0, screen.size.x - 8.0 - size.x)
+		rect.position.y = clampf(rect.position.y, 90.0, screen.size.y - 90.0 - size.y)
 		for pass_i in 4:
 			for r in taken:
 				if rect.intersects(r.grow(4.0)):
@@ -1101,3 +1300,387 @@ func _sync_river_preview(state: Dictionary) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_preview_lines.mesh = mesh
+
+
+# --- Sprint 9: pins where time stopped, and what the pointer is over --------------------------
+
+const HUNGER_MARK := Color(0.95, 0.36, 0.28)
+
+
+# A pin on the land where something stopped time: an icon and a word or two;
+# the pointer on it says what happened, a click opens the record.
+func add_pin(direction: Vector3, icon: String, title: String, text: String, colour: Color) -> void:
+	while _pins.size() >= PINS_SHOWN:
+		(_pins[0]["button"] as Node).queue_free()
+		_pins.remove_at(0)
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.06, 0.08, 0.88)
+	style.border_color = Color(colour, 0.9)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(14)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var sb: StyleBoxFlat = style.duplicate()
+		if st == "hover":
+			sb.bg_color = Color(0.12, 0.12, 0.15, 0.95)
+		b.add_theme_stylebox_override(st, sb)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 6)
+	var ic := UiIcons.view(icon, 18, colour)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ic)
+	var l := Label.new()
+	l.text = title
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(l)
+	b.add_child(row)
+	row.position = Vector2(8, 3)
+	var fit := func(): b.custom_minimum_size = row.get_combined_minimum_size() + Vector2(18, 6)
+	row.minimum_size_changed.connect(fit)
+	fit.call()
+	b.pressed.connect(func(): main.toggle_history())
+	_overlay.add_child(b)
+	var known: Array = _known()
+	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([direction]), _exaggeration(), main.region_view.active)
+	_pins.append({"button": b, "anchor": placed[0] if placed.size() > 0 else direction, "direction": direction,
+		"title": title, "text": text, "colour": colour, "icon": icon, "made_ms": Time.get_ticks_msec(), "ran_ms": -1})
+
+
+func clear_pins() -> void:
+	for p in _pins:
+		(p["button"] as Node).queue_free()
+	_pins.clear()
+
+
+# A pin stays while time is stopped, then fades once time has run a while.
+func _age_pins() -> void:
+	var running: bool = not main.state.get("paused", true)
+	var now := Time.get_ticks_msec()
+	for i in range(_pins.size() - 1, -1, -1):
+		var p: Dictionary = _pins[i]
+		if running and int(p["ran_ms"]) < 0:
+			p["ran_ms"] = now
+		if int(p["ran_ms"]) < 0:
+			continue
+		var left := PIN_SECONDS * 1000.0 - float(now - int(p["ran_ms"]))
+		var b: Control = p["button"]
+		if left <= 0.0:
+			b.queue_free()
+			_pins.remove_at(i)
+		elif left < 1500.0:
+			b.modulate.a = left / 1500.0
+
+
+# What is under a point of the screen, in a few words (the HUD shows it by
+# the pointer). Empty when nothing of the people's world is there.
+func hover_info(screen: Vector2) -> Dictionary:
+	if not visible:
+		return {}
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return {}
+	var so: Dictionary = main.state.get("society", {})
+	var emerged: float = main.state.get("species", {}).get("emerged_years", 0.0)
+	var names := {}
+	for q in so.get("peoples", []):
+		names[int(q["id"])] = String(q["name"])  # "the Vaikaitan": inside a line
+	for pin in _pins:
+		var b: Control = pin["button"]
+		if b.visible and Rect2(b.position, b.size).has_point(screen):
+			return {"icon": pin["icon"], "colour": pin["colour"], "title": pin["title"], "lines": [pin["text"], "Click: the record"]}
+	for d in _war_badges + _drift:
+		var db: Control = d["badge"]
+		if db.visible and Rect2(db.position, db.size).grow(4.0).has_point(screen):
+			return d["info"]
+	for v in _voice_labels:
+		var mark: Control = v["label"]
+		if mark.visible and Rect2(mark.position, mark.size).grow(4.0).has_point(screen):
+			return {"people": v["people"], "icon": "voices", "title": "“%s”" % v["text"], "lines": ["— " + String(v["by"])]}
+	var close: bool = main.region_view.active
+	# The nearest settlement within reach of the pointer.
+	var best := -1
+	var best_d := 18.0 if close else 12.0
+	for i in mini(_settle_groups.size(), _settle_points.size()):
+		var p := _screen_point(cam, _settle_points[i])
+		if p.x < -1e8:
+			continue
+		var d := p.distance_to(screen)
+		if d < best_d:
+			best_d = d
+			best = i
+	if best >= 0:
+		var g: Dictionary = _settle_groups[best]
+		var way: int = int(g.get("way", 0))
+		var kind := "Village" if way == 1 else ("Herders' camp" if way == 2 else "Band of foragers")
+		var lines: Array = ["%s of %s · %s people" % [kind, names.get(int(g["people"]), "?"), Part2Hud.num(g["population"])]]
+		if float(g.get("hunger", 0.0)) > 0.1:
+			lines.append("Hungry now")
+		else:
+			lines.append("Food for %s ahead" % Part2Hud.months(float(g.get("food_year", 1.0))))
+		if g.get("above_flood", false):
+			lines.append("Built above the flood line since year %d" % (int(floor(float(g.get("above_flood_years", 0.0)) - emerged)) + 1))
+		return {"people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
+			"title": EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
+	for i in mini(_site_list.size(), _site_points.size()):
+		var p := _screen_point(cam, _site_points[i])
+		if p.x > -1e8 and p.distance_to(screen) < (22.0 if close else 12.0):
+			var m: Dictionary = _site_list[i]
+			return {"icon": "village", "colour": Color(0.80, 0.86, 0.72), "title": "Old village site",
+				"lines": ["Left in year %d" % (int(floor(float(m["years"]) - emerged)) + 1), "Click to read it"]}
+	for i in mini(_mark_list.size(), _mark_points.size()):
+		var p := _screen_point(cam, _mark_points[i])
+		if p.x > -1e8 and p.distance_to(screen) < (18.0 if close else 10.0):
+			var m: Dictionary = _mark_list[i]
+			var burned: bool = int(m["kind"]) == 0
+			return {"icon": "raid" if burned else "village", "colour": HUNGER_MARK if burned else UiTheme.MUTED,
+				"title": "Burned village" if burned else "Abandoned village",
+				"lines": ["%s · year %d" % [names.get(int(m.get("people", -1)), ""), int(floor(float(m["years"]) - emerged)) + 1]]}
+	# A route under the pointer.
+	for r in _route_lines:
+		var pts: PackedVector3Array = r["points"]
+		var prev := Vector2(-1e9, -1e9)
+		for k in pts.size():
+			var p := _screen_point(cam, pts[k])
+			if p.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, p).distance_to(screen) < 7.0:
+				return _route_info(r.get("contact", {}), names)
+			prev = p
+	# Inside a ring of trouble.
+	var at: Vector3 = main.pick(screen)
+	if at != Vector3.ZERO:
+		var planet_km := _planet_km()
+		for p in so.get("problems", []):
+			var stage: int = p["stage"]
+			if stage != 1 and stage != 2:
+				continue
+			if at.angle_to(p["direction"]) * planet_km <= maxf(float(p["radius_km"]), 40.0):
+				var lines: Array = ["%s people · food for %s" % [Part2Hud.num(p["people"]), Part2Hud.months(float(p["food_year"]))]]
+				var cause := String(p.get("cause", ""))
+				if cause != "":
+					lines.append(cause)
+				return {"icon": "hunger" if stage == 2 else "warning", "colour": HUNGER_MARK if stage == 2 else UiTheme.WARN,
+					"title": "%s: %s" % ["Hunger" if stage == 2 else "Trouble coming", String(p.get("kind_name", "")).capitalize()],
+					"lines": lines}
+	return {}
+
+
+func _route_info(c: Dictionary, names: Dictionary) -> Dictionary:
+	if c.is_empty():
+		return {}
+	var a: String = names.get(int(c["a"]), "?")
+	var b: String = names.get(int(c["b"]), "?")
+	var state_i: int = clampi(int(c["state"]), 0, 2)
+	var war: bool = c.get("war", false)
+	var title: String = "War" if war else ["They have met", "Trade", "Raids"][state_i]
+	var days := maxi(1, int(round(float(c["cost"]))))
+	var lines: Array = ["%s and %s · %d %s apart" % [EonFilm._sentence(a), b, days, "day" if days == 1 else "days"]]
+	var goods: Array = []
+	if c.get("salt_ab", false):
+		goods.append("salt to " + b)
+	if c.get("salt_ba", false):
+		goods.append("salt to " + a)
+	if float(c.get("food_ab", 0.0)) >= 1.0:
+		goods.append("food to " + b)
+	if float(c.get("food_ba", 0.0)) >= 1.0:
+		goods.append("food to " + a)
+	if not goods.is_empty():
+		lines.append(", ".join(goods))
+	if int(c.get("threat", 0)) > 0:
+		lines.append("Raiders may come")
+	var colour := Color(1.0, 0.42, 0.32) if war or state_i == 2 else (Color(1.0, 0.82, 0.45) if state_i == 1 else UiTheme.MUTED)
+	return {"icon": "war" if war else ["met", "trade", "raid"][state_i], "colour": colour, "title": title, "lines": lines}
+
+
+# --- Sprint 9: a people drifting apart -------------------------------------------------------
+
+var _drift: Array = []            # [{badge: Control, anchor: Vector3, info: Dictionary}]
+var _drift_key := ""
+
+
+# Villages out of touch with the rest of their people that already live
+# differently get a mark over them: the parting sign beside what differs (a
+# way of life, salt, a remembered habit). The pointer on it says since when.
+func _sync_drift(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var drifting: Array = []
+	for g in so.get("groups", []):
+		if float(g.get("apart_since", -1.0)) >= 0.0 and float(g.get("diverged_since", -1.0)) >= 0.0:
+			drifting.append(g)
+	drifting.sort_custom(func(a, b): return float(a["population"]) > float(b["population"]))
+	# One mark a drifting cluster: the biggest village, none within 400 km of another.
+	var leads: Array = []
+	for g in drifting:
+		var near := false
+		for l in leads:
+			near = near or (g["direction"] as Vector3).angle_to(l["direction"]) * _planet_km() < 400.0
+		if not near:
+			leads.append(g)
+	var key := "%s|" % str(main.region_view.active)
+	for g in leads:
+		key += "%d:%d|" % [int(g["id"]), int(g["divergence"])]
+	if key == _drift_key:
+		return
+	_drift_key = key
+	for d in _drift:
+		(d["badge"] as Node).queue_free()
+	_drift.clear()
+	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
+	var names := {}
+	var ways := {}
+	for p in so.get("peoples", []):
+		names[int(p["id"])] = String(p["name"])
+		ways[int(p["id"])] = String(p.get("way_name", ""))
+	var known: Array = _known()
+	for g in leads:
+		var bits: int = int(g["divergence"])
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 2)
+		var col := people_colour(int(g["people"])).lightened(0.25)
+		row.add_child(UiIcons.view("split", 20, col))
+		if bits & 1:
+			row.add_child(UiIcons.view(["forage", "farm", "herd"][clampi(int(g.get("way", 0)), 0, 2)], 20, col))
+		if bits & 2:
+			row.add_child(UiIcons.view("salt", 20, col))
+		if bits & 4:
+			row.add_child(UiIcons.view("village", 20, col))
+		var panel := PanelContainer.new()
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.06, 0.06, 0.08, 0.8)
+		style.border_color = Color(col, 0.8)
+		style.set_border_width_all(1)
+		style.set_corner_radius_all(12)
+		style.set_content_margin_all(4)
+		panel.add_theme_stylebox_override("panel", style)
+		panel.add_child(row)
+		_overlay.add_child(panel)
+		var lines: Array = ["Out of touch with the rest of %s since year %d" % [names.get(int(g["people"]), "their people"),
+			int(floor(float(g["apart_since"]) - emerged)) + 1]]
+		var what: Array = []
+		if bits & 1:
+			what.append("their way of life")
+		if bits & 2:
+			what.append("their salt")
+		if bits & 4:
+			what.append("where they build")
+		lines.append("Living differently (%s) since year %d" % [", ".join(what), int(floor(float(g["diverged_since"]) - emerged)) + 1])
+		lines.append("The record (Y) tells of it")
+		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([g["direction"]]), _exaggeration(), main.region_view.active)
+		_drift.append({"badge": panel, "anchor": placed[0] if placed.size() > 0 else (g["direction"] as Vector3),
+			"info": {"icon": "split", "colour": col, "title": "Drifting apart", "lines": lines}})
+
+
+# --- Sprint 9: war ---------------------------------------------------------------------------
+
+var _war_lines: MeshInstance3D
+var _war_badges: Array = []       # [{badge: Control, anchor: Vector3, info: Dictionary}]
+var _war_key := ""
+const WAR_RED := Color(1.0, 0.30, 0.24)
+
+
+# While a war lasts: the land both peoples work (what they fight over) ringed
+# in red, breathing; a mark at its middle with both peoples' colours. The
+# ring shrinks as one side's villages leave. The pointer on the mark says
+# since when, what it is fought over, the dead, and which side is stronger.
+func _sync_war(state: Dictionary) -> void:
+	if _war_lines == null:
+		_war_lines = _line_instance("WarLines")
+	var so: Dictionary = state.get("society", {})
+	var wars: Array = []
+	for c in so.get("contacts", []):
+		if c.get("war", false) and c.get("current", true):
+			wars.append(c)
+	var band := zoom_band()
+	var key := "%d|%.3f|" % [band, _exaggeration()]
+	for c in wars:
+		key += "%d-%d:%d:%d:%d:%d|" % [c["a"], c["b"], int(c["war_cells"]), int(c["war_seasons"]),
+			int(float(c["war_deaths_a"]) / 50.0), int(float(c["war_deaths_b"]) / 50.0)]
+	if key == _war_key:
+		return
+	_war_key = key
+	for d in _war_badges:
+		(d["badge"] as Node).queue_free()
+	_war_badges.clear()
+	if wars.is_empty():
+		_war_lines.mesh = null
+		return
+	var known: Array = _known()
+	var close: bool = main.region_view.active
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var lift := 90.0 * _exaggeration() / (_planet_km() * 1000.0)
+	var w_km := 1.0 if band == 0 else (3.0 if band == 1 else 7.0)
+	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
+	var names := {}
+	for p in so.get("peoples", []):
+		names[int(p["id"])] = String(p["name"])
+	for c in wars:
+		var ea: PackedVector3Array = c.get("war_edge_a", PackedVector3Array())
+		var eb: PackedVector3Array = c.get("war_edge_b", PackedVector3Array())
+		var ein: PackedVector3Array = c.get("war_edge_inside", PackedVector3Array())
+		var dirs := PackedVector3Array()
+		for i in ea.size():
+			dirs.append(ea[i].slerp(ein[i], 0.06))
+			dirs.append(eb[i].slerp(ein[i], 0.06))
+		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+		for i in ea.size():
+			var a: Vector3 = placed[2 * i] + placed[2 * i].normalized() * lift
+			var b: Vector3 = placed[2 * i + 1] + placed[2 * i + 1].normalized() * lift
+			_ribbon(PackedVector3Array([a, b]), w_km * 2.0, Color(0.05, 0.02, 0.02, 0.7), verts, cols, false)
+			_ribbon(PackedVector3Array([a, b]), w_km, WAR_RED, verts, cols, false)
+		# The mark: crossed spears between the two peoples' colours.
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 4)
+		for id in [int(c["a"]), int(c["b"])]:
+			var sw := UiIcons.view("", 14)
+			sw.fill = people_colour(id)
+			sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(sw)
+			if id == int(c["a"]):
+				row.add_child(UiIcons.view("war", 24, WAR_RED))
+		var panel := PanelContainer.new()
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.08, 0.03, 0.03, 0.88)
+		style.border_color = WAR_RED
+		style.set_border_width_all(2)
+		style.set_corner_radius_all(14)
+		style.set_content_margin_all(5)
+		panel.add_theme_stylebox_override("panel", style)
+		panel.add_child(row)
+		_overlay.add_child(panel)
+		var na: String = names.get(int(c["a"]), "?")
+		var nb: String = names.get(int(c["b"]), "?")
+		var sa: float = c.get("war_strength_a", 0.0)
+		var sb: float = c.get("war_strength_b", 0.0)
+		var front := "evenly matched on the shared land"
+		if sa > 1.3 * sb:
+			front = "%s are the stronger on the shared land" % na
+		elif sb > 1.3 * sa:
+			front = "%s are the stronger on the shared land" % nb
+		var lines: Array = [
+			"%s and %s, since year %d" % [EonFilm._sentence(na), nb, int(floor(float(c["war_since"]) - emerged)) + 1],
+			"Fought over %d districts that feed %s (%d at first)" % [int(c["war_cells"]), Part2Hud.num(c["war_stake"]), int(c["war_cells_start"])],
+			EonFilm._sentence(front),
+			"Dead: %s of %s, %s of %s" % [Part2Hud.num(c["war_deaths_a"]), na, Part2Hud.num(c["war_deaths_b"]), nb],
+		]
+		if int(c["war_left_a"]) + int(c["war_left_b"]) > 0:
+			lines.append("Villages left: %d of %s, %d of %s" % [int(c["war_left_a"]), na, int(c["war_left_b"]), nb])
+		lines.append("The record (Y) tells how it began")
+		var at: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([c["war_place"]]), _exaggeration(), close)
+		_war_badges.append({"badge": panel, "anchor": at[0] if at.size() > 0 else (c["war_place"] as Vector3),
+			"info": {"icon": "war", "colour": WAR_RED, "title": "War", "lines": lines}})
+	_war_lines.mesh = _mesh_of(verts, cols)
+
+
+# The ring breathes while the war lasts (still with reduced motion).
+func _breathe_war() -> void:
+	if _war_lines == null or _war_lines.mesh == null:
+		return
+	var mat: StandardMaterial3D = _war_lines.material_override
+	var k := 1.0 if UiMotion.reduced() else 0.85 + 0.15 * sin(Time.get_ticks_msec() / 1000.0 * TAU * 0.6)
+	mat.albedo_color = Color(1, 1, 1, k)

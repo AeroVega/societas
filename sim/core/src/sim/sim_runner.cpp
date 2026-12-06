@@ -126,6 +126,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->life_route = sim.shores().fine[life_cell] ? Snapshot::kRouteShore : Snapshot::kRouteVents;
 
     s->elevation = sim.elevation();
+    // Sprint 9: the land each people uses, for the map's outlines.
+    // (worked out by the society each season; a game just loaded has none yet)
+    if (sim.locked() && s->grid && s->society.land.cell.empty() && !s->society.groups.empty())
+        s->society.land = land_use(s->society.groups, *s->grid, s->elevation, s->params.ocean_level_m);
     climate.downscale(s->elevation, s->params.ocean_level_m, s->climate, threads);
     // The player's weather: rain's clouds and its rain on the view's fields
     // while it falls, clear skies' open sky. The climate's own fields are

@@ -1,0 +1,964 @@
+# Part 2's interface (sprint 9): the land carries the story, so the screen
+# keeps only what a player needs at a glance and puts the rest on demand.
+#
+# - Top left: a strip of the peoples, one chip each (a swatch with their way
+#   of life drawn in it, their name, how many they are, and a mark when they
+#   go hungry or face raiders). Hover says a little more; a click pins one
+#   short card (rename, look at them, their neighbours and stories).
+# - Under the time bar: alert counts (warnings, hunger, raid threats, war),
+#   each a button that turns the view to the next one.
+# - Top right: mana, the view (close up or the planet), the record and the
+#   chronicles.
+# - Bottom: the tools, and while one is armed, what it would do at the
+#   pointer, in a few rows.
+# - Over the land: a short card for whatever is under the pointer.
+# Every number comes from the snapshot; nothing here is simulation.
+class_name Part2Hud
+extends Control
+
+const WAY_ICONS := ["forage", "fish", "herd", "farm", "river_farm"]
+const WAY_WORDS := ["Hunters and gatherers", "Fishers", "Herders", "Farmers", "River farmers"]
+const CONTACT_ICONS := ["met", "trade", "raid"]
+const CONTACT_WORDS := ["met", "trade", "raids"]
+const HUNGER := Color(0.95, 0.36, 0.28)
+const CARD_WIDTH := 340
+const SEASON_NAMES := ["sowing", "growing", "harvest", "lean season"]
+
+var main: Node
+var _strip: HFlowContainer
+var _chips := {}            # people id -> {button, swatch, name, nums, badges}
+var _strip_key := ""
+var _card: PanelContainer
+var _card_box: VBoxContainer
+var _card_people := -1
+var _card_key := ""
+var _renaming := false
+var _alerts: HBoxContainer
+var _alert_buttons := {}    # kind -> [Button, Label]
+var _alert_items := {}      # kind -> Array of {direction, line}
+var _alert_cursor := {}     # kind -> next index shown
+var _mana: Button
+var _mana_label: Label
+var _view_button: Button
+var _tools: Array[Button] = []
+var _preview: PanelContainer
+var _preview_box: VBoxContainer
+var _preview_key := ""
+var _layer: PanelContainer
+var layer_legend: VBoxContainer   # the HUD builds a layer's legend here in Part 2
+var _layer_name: Label
+var _tip: PanelContainer
+var _tip_box: VBoxContainer
+var _tip_key := ""
+var _tip_ms := 0
+var _last_mouse := Vector2(-1, -1)
+var _update_ms := 0
+
+
+func setup(main_node: Node) -> void:
+	main = main_node
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_strip()
+	_build_card()
+	_build_alerts()
+	_build_corner()
+	_build_tools()
+	_build_layer()
+	_build_tip()
+
+
+# --- Builders -------------------------------------------------------------------------------
+
+func _build_strip() -> void:
+	_strip = HFlowContainer.new()
+	_strip.position = Vector2(12, 12)
+	_strip.size = Vector2(780, 40)
+	_strip.add_theme_constant_override("h_separation", 6)
+	_strip.add_theme_constant_override("v_separation", 6)
+	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_strip)
+
+
+func _panel() -> PanelContainer:
+	var p := PanelContainer.new()
+	add_child(p)
+	return p
+
+
+func _build_card() -> void:
+	_card = _panel()
+	_card.position = Vector2(12, 64)
+	_card.custom_minimum_size = Vector2(CARD_WIDTH, 0)
+	_card_box = VBoxContainer.new()
+	_card_box.add_theme_constant_override("separation", 8)
+	_card.add_child(_card_box)
+	_card.visible = false
+
+
+func _build_alerts() -> void:
+	_alerts = HBoxContainer.new()
+	_alerts.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_alerts.offset_top = 70
+	_alerts.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_alerts.alignment = BoxContainer.ALIGNMENT_CENTER
+	_alerts.add_theme_constant_override("separation", 8)
+	_alerts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_alerts)
+	for item in [["warning", UiTheme.WARN, "Warnings: trouble coming. Click to look at the next."],
+			["hunger", HUNGER, "Hunger now. Click to look at the next."],
+			["raid", Color(1.0, 0.55, 0.35), "Raiders may come. Click to look at the next."],
+			["war", Color(1.0, 0.42, 0.32), "War. Click to look at it."]]:
+		var kind: String = item[0]
+		var b := UiIcons.button(kind, item[2], func(): _next_alert(kind), " ", 18.0)
+		var icon: UiIcons.IconView = b.get_meta("icon")
+		icon.colour = item[1]
+		var count: Label = (b.get_child(0) as HBoxContainer).get_child(1)
+		count.add_theme_color_override("font_color", item[1])
+		b.visible = false
+		UiIcons.solid(b)
+		_alerts.add_child(b)
+		_alert_buttons[kind] = [b, count, String(item[2])]
+		_alert_items[kind] = []
+		_alert_cursor[kind] = 0
+
+
+func _build_corner() -> void:
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	row.offset_right = -12
+	row.offset_top = 12
+	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	row.add_theme_constant_override("separation", 6)
+	add_child(row)
+	_mana = UiIcons.button("mana", "", func(): pass, "0", 18.0)
+	_mana.mouse_default_cursor_shape = Control.CURSOR_HELP
+	(_mana.get_meta("icon") as UiIcons.IconView).colour = Color(0.72, 0.62, 1.0)
+	_mana_label = (_mana.get_child(0) as HBoxContainer).get_child(1)
+	_mana_label.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
+	_mana_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
+	_mana.custom_minimum_size.x = 76
+	row.add_child(UiIcons.solid(_mana))
+	_view_button = UiIcons.button("planet", "Planet view (G)", func(): main.toggle_region_view())
+	row.add_child(UiIcons.solid(_view_button))
+	row.add_child(UiIcons.solid(UiIcons.button("record", "Record (Y): what happened, and why", func(): main.toggle_history())))
+	row.add_child(UiIcons.solid(UiIcons.button("voices", "Chronicles (L): what the people say", func(): main.toggle_chronicles())))
+
+
+func _build_tools() -> void:
+	var dock := PanelContainer.new()
+	add_child(dock)
+	dock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 12)
+	dock.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	dock.add_child(row)
+	var rules: Dictionary = SimCore.society_rules()
+	var defs := [
+		["rain", "Rain", 0, "R", int(rules["tools"][0]["cost"]), "Rain (R): half a year of rain over a region. Waters fields; too much floods rivers; the air downwind dries."],
+		["sun", "Clear skies", 1, "C", int(rules["tools"][1]["cost"]), "Clear skies (C): half a year of sun. Brings a flood down; can parch fields; the rain falls downwind."],
+		["river", "Move a river", main.RIVER_TOOL, "W", int(rules["river"]["cost"]), "Move a river (W): for good. New land gets its water; the old bed dries."],
+	]
+	for d in defs:
+		var tool: int = d[2]
+		var b := UiIcons.button(d[0], d[5], func(): main.set_tool(tool if main.weather_tool != tool else -1), "%s  %d" % [d[1], d[4]], 20.0)
+		b.toggle_mode = true
+		row.add_child(b)
+		_tools.append(b)
+	_preview = PanelContainer.new()
+	add_child(_preview)
+	_preview.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 12)
+	_preview.offset_bottom = -76
+	_preview.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_preview.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_preview.custom_minimum_size = Vector2(640, 0)
+	_preview_box = VBoxContainer.new()
+	_preview_box.add_theme_constant_override("separation", 4)
+	_preview.add_child(_preview_box)
+	_preview.visible = false
+
+
+func _build_layer() -> void:
+	_layer = _panel()
+	_layer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
+	_layer.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var col := VBoxContainer.new()
+	_layer.add_child(col)
+	var head := HBoxContainer.new()
+	head.add_child(UiIcons.view("layers", 18))
+	_layer_name = Label.new()
+	_layer_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_layer_name)
+	head.add_child(UiIcons.button("close", "Back to true colour (1)", func(): main.set_overlay(0), "", 14.0))
+	col.add_child(head)
+	layer_legend = VBoxContainer.new()
+	col.add_child(layer_legend)
+	_layer.visible = false
+
+
+func _build_tip() -> void:
+	_tip = PanelContainer.new()
+	add_child(_tip)
+	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip_box = VBoxContainer.new()
+	_tip_box.add_theme_constant_override("separation", 2)
+	_tip_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip.add_child(_tip_box)
+	_tip.visible = false
+
+
+# --- Updates --------------------------------------------------------------------------------
+
+func update(state: Dictionary, now := false) -> void:
+	var every := 200 if int(state.get("speed_index", 1)) <= 1 else 350
+	if not now and not state.get("paused", false) and Time.get_ticks_msec() - _update_ms < every:
+		return
+	_update_ms = Time.get_ticks_msec()
+	var so: Dictionary = state.get("society", {})
+	_update_strip(state)
+	_update_card(state)
+	_update_alerts(state)
+	_watch_wars(so)
+	var mana: float = so.get("mana", 0.0)
+	_mana_label.text = "%d" % int(mana)
+	_mana.tooltip_text = _mana_tip(so)
+	_view_button.tooltip_text = "Planet view (G)" if main.region_view.active else "Close up (G)"
+	(_view_button.get_meta("icon") as UiIcons.IconView).set_kind("planet" if main.region_view.active else "close_view")
+	for i in _tools.size():
+		_tools[i].disabled = mana < main.tool_cost(i)
+		_tools[i].set_pressed_no_signal(main.weather_tool == i)
+	_update_preview(state)
+
+
+func on_overlay_changed(index: int) -> void:
+	_layer_name.text = Globe.OVERLAYS[index] if index < Globe.OVERLAYS.size() else ""
+	UiMotion.show_if(_layer, index != 0, Vector2(0.0, 1.0))
+
+
+static func num(v) -> String:
+	var n := int(round(float(v)))
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out
+
+
+static func months(food_year: float) -> String:
+	var m := int(round(maxf(food_year, 0.0) * 12.0))
+	if m >= 24:
+		return "%d years" % int(round(food_year))
+	if m == 12:
+		return "a year"
+	return "%d %s" % [m, "month" if m == 1 else "months"]
+
+
+static func short_number(v: float) -> String:
+	if v >= 1e6:
+		return "%.1fM" % (v / 1e6)
+	if v >= 1e4:
+		return "%dk" % int(round(v / 1e3))
+	if v >= 1e3:
+		return "%.1fk" % (v / 1e3)
+	return "%d" % int(round(v))
+
+
+# A people's name on its chip, as the land labels it ("Vaikaitan", "People").
+static func chip_name(p: Dictionary) -> String:
+	var n := String(p.get("name", "")).trim_prefix("the ").trim_prefix("The ")
+	return n.left(1).to_upper() + n.substr(1)
+
+
+static func people_name(p: Dictionary) -> String:
+	return EonFilm._sentence(String(p.get("name", "")))
+
+
+# The groups of each people that go hungry or face raiders, for the chips' marks.
+func _troubles(state: Dictionary) -> Dictionary:
+	var so: Dictionary = state.get("society", {})
+	var out := {}
+	for g in so.get("groups", []):
+		if float(g.get("hunger", 0.0)) > 0.1:
+			out[int(g["people"])] = out.get(int(g["people"]), {})
+			out[int(g["people"])]["hunger"] = true
+	for c in so.get("contacts", []):
+		if c.get("current", true) and int(c.get("threat", 0)) > 0:
+			for id in [int(c["a"]), int(c["b"])]:
+				out[id] = out.get(id, {})
+				out[id]["raid"] = true
+		if c.get("war", false):
+			for id in [int(c["a"]), int(c["b"])]:
+				out[id] = out.get(id, {})
+				out[id]["war"] = true
+	return out
+
+
+func _update_strip(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var peoples: Array = so.get("peoples", []).duplicate()
+	peoples.sort_custom(func(a, b): return float(a["population"]) > float(b["population"]))
+	var key := ""
+	for p in peoples:
+		if int(p.get("groups", 0)) > 0:
+			key += "%d:%s|" % [p["id"], p["name"]]
+	if key != _strip_key:
+		_strip_key = key
+		for c in _strip.get_children():
+			_strip.remove_child(c)
+			c.queue_free()
+		_chips.clear()
+		for p in peoples:
+			if int(p.get("groups", 0)) <= 0:
+				continue
+			_strip.add_child(_make_chip(p))
+	var troubles := _troubles(state)
+	for p in peoples:
+		var chip: Dictionary = _chips.get(int(p["id"]), {})
+		if chip.is_empty():
+			continue
+		(chip["nums"] as Label).text = short_number(float(p["population"]))
+		(chip["swatch"] as UiIcons.IconView).set_kind(WAY_ICONS[clampi(int(p["way"]), 0, 4)])
+		var t: Dictionary = troubles.get(int(p["id"]), {})
+		var badges: HBoxContainer = chip["badges"]
+		var want := []
+		for k in ["war", "raid", "hunger"]:
+			if t.get(k, false):
+				want.append(k)
+		if str(want) != String(badges.get_meta("key", "")):
+			badges.set_meta("key", str(want))
+			for c in badges.get_children():
+				c.queue_free()
+			for k in want:
+				badges.add_child(UiIcons.view(k, 16, HUNGER if k != "raid" else Color(1.0, 0.55, 0.35)))
+		(chip["button"] as Button).tooltip_text = _people_tip(p, t)
+		(chip["button"] as Button).set_pressed_no_signal(_card_people == int(p["id"]) and _card.visible)
+
+
+func _make_chip(p: Dictionary) -> Button:
+	var id: int = p["id"]
+	var b := UiIcons.solid(Button.new())
+	b.toggle_mode = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func(): pin_people(id if not (_card_people == id and _card.visible) else -1))
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 7)
+	b.add_child(row)
+	var sw := UiIcons.view(WAY_ICONS[clampi(int(p["way"]), 0, 4)], 24, Color(0.06, 0.06, 0.08))
+	sw.fill = SocietyView.people_colour(id)
+	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(sw)
+	var name := Label.new()
+	name.text = chip_name(p)
+	name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(name)
+	var nums := Label.new()
+	nums.add_theme_color_override("font_color", UiTheme.VALUE)
+	nums.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(nums)
+	var badges := HBoxContainer.new()
+	badges.add_theme_constant_override("separation", 2)
+	badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(badges)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
+	_chips[id] = {"button": b, "swatch": sw, "name": name, "nums": nums, "badges": badges, "row": row}
+	# The button sizes itself to its row.
+	row.minimum_size_changed.connect(func(): b.custom_minimum_size = row.get_combined_minimum_size() + Vector2(12, 8))
+	b.custom_minimum_size = Vector2(160, 36)
+	return b
+
+
+func _people_tip(p: Dictionary, t: Dictionary) -> String:
+	var lines: Array = []
+	lines.append("%s · %s people in %d %s" % [WAY_WORDS[clampi(int(p["way"]), 0, 4)], Part2Hud.num(p["population"]),
+		int(p["groups"]), "place" if int(p["groups"]) == 1 else "places"])
+	if t.get("war", false):
+		lines.append("At war")
+	if t.get("hunger", false):
+		lines.append("Some of them are hungry")
+	if t.get("raid", false):
+		lines.append("Raiders may come")
+	lines.append("Click for more")
+	return "\n".join(lines)
+
+
+func _mana_tip(so: Dictionary) -> String:
+	var earned: int = int(so.get("earned", 0))
+	var triggers: Array = SimCore.society_rules()["triggers"]
+	var next: Array = []
+	for i in triggers.size():
+		if (earned >> i) & 1 == 0:
+			next.append("%s +%d" % [String(triggers[i]["title"]), int(triggers[i]["mana"])])
+	var text := "Mana: earned from moments in their history"
+	if not next.is_empty():
+		text += "\nStill to come: " + ", ".join(next.slice(0, 3))
+	return text
+
+
+# --- The pinned card ------------------------------------------------------------------------
+
+func pin_people(id: int) -> void:
+	_card_people = id
+	_renaming = false
+	_card_key = ""
+	if id < 0:
+		if _card.visible:
+			UiMotion.conceal(_card, Vector2(0.0, 0.0))
+	else:
+		_update_card(main.state)
+		if not UiMotion.is_shown(_card):
+			UiMotion.reveal(_card, Vector2(0.0, 0.0))
+	update(main.state, true)
+
+
+func card_open() -> bool:
+	return _card.visible and _card_people >= 0
+
+
+func _find_people(state: Dictionary, id: int) -> Dictionary:
+	for p in state.get("society", {}).get("peoples", []):
+		if int(p["id"]) == id:
+			return p
+	return {}
+
+
+func _update_card(state: Dictionary) -> void:
+	if _card_people < 0:
+		return
+	var p := _find_people(state, _card_people)
+	if p.is_empty() or int(p.get("groups", 0)) <= 0:
+		pin_people(-1)
+		return
+	_card.position.y = _strip.position.y + _strip.size.y + 8.0
+	var so: Dictionary = state.get("society", {})
+	var key := "%s|%d|%d|%d|%d|%s|%s" % [p["name"], int(p["population"] / 100.0), int(float(p["poorest"]) * 100.0),
+		int(float(p["happiness"]) * 100.0), int(p["groups"]), str(_renaming), str(so.get("myths", []).size())]
+	for c in so.get("contacts", []):
+		key += "|%d-%d:%d:%d:%s" % [c["a"], c["b"], c["state"], int(c.get("current", true)), str(c.get("war", false))]
+	if key == _card_key:
+		return
+	_card_key = key
+	for c in _card_box.get_children():
+		_card_box.remove_child(c)
+		c.queue_free()
+	var id: int = p["id"]
+	# Head: swatch, name (or the rename field), rename, close.
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	var sw := UiIcons.view(WAY_ICONS[clampi(int(p["way"]), 0, 4)], 30, Color(0.06, 0.06, 0.08))
+	sw.fill = SocietyView.people_colour(id)
+	head.add_child(sw)
+	if _renaming:
+		var edit := LineEdit.new()
+		edit.text = people_name(p).trim_prefix("The ")
+		edit.max_length = 40
+		edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		edit.text_submitted.connect(func(t):
+			main.sim.rename_people(id, t)
+			_renaming = false
+			_card_key = "")
+		head.add_child(edit)
+		edit.call_deferred("grab_focus")
+	else:
+		var name := Label.new()
+		name.text = people_name(p)
+		name.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 5)
+		name.add_theme_color_override("font_color", SocietyView.people_colour(id).lightened(0.3))
+		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name.clip_text = true
+		head.add_child(name)
+		var first_unnamed: bool = int(p.get("parent", -1)) < 0 and String(state.get("species", {}).get("name", "")) == ""
+		head.add_child(UiIcons.button("rename", "Rename", func():
+			if first_unnamed:
+				main.open_naming()
+			else:
+				_renaming = true
+				_card_key = ""
+				_update_card(main.state), "", 16.0))
+	head.add_child(UiIcons.button("show", "Look at them", func(): main.show_problem(p.get("heart", p["direction"])), "", 16.0))
+	head.add_child(UiIcons.button("close", "Close (Esc)", func(): pin_people(-1), "", 16.0))
+	_card_box.add_child(head)
+	# How they live, and how many.
+	_card_box.add_child(_fact(WAY_ICONS[clampi(int(p["way"]), 0, 4)], "%s · %s" % [WAY_WORDS[clampi(int(p["way"]), 0, 4)],
+		"salt of their own" if p.get("salt", false) else ("salt by trade" if p.get("salt_traded", false) else "no salt")],
+		String(p.get("food", ""))))
+	_card_box.add_child(_fact("people", "%s in %d %s" % [Part2Hud.num(p["population"]), int(p["groups"]),
+		"place" if int(p["groups"]) == 1 else "places"], ""))
+	_card_box.add_child(_meter("Poorest", float(p["poorest"]), "Food the worst-off place has for the year ahead, as a share of its need"))
+	_card_box.add_child(_meter("Happiness", float(p["happiness"]), "Share of the last five years they ate their fill"))
+	if int(p.get("parent", -1)) >= 0:
+		var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
+		var why := "far from where %s began" % p.get("origin", "") if String(p.get("barrier", "distance")) == "distance" \
+			else "%s lay between" % p.get("barrier", "")
+		_card_box.add_child(_fact("split", "A people since year %d" % (int(floor(float(p["founded_years"]) - emerged)) + 1),
+			"Set apart: %s" % why))
+	# Their neighbours.
+	var names := {}
+	for q in so.get("peoples", []):
+		names[int(q["id"])] = q
+	for c in so.get("contacts", []):
+		if not c.get("current", true) or (int(c["a"]) != id and int(c["b"]) != id):
+			continue
+		var other: int = int(c["b"]) if int(c["a"]) == id else int(c["a"])
+		if not names.has(other):
+			continue
+		_card_box.add_child(_neighbour(names[other], c, id))
+	# Their stories, by title; hover tells what each changed.
+	for m in so.get("myths", []):
+		if int(m["people"]) != id:
+			continue
+		var row := _fact("story", String(m["title"]), String(m["effect"]))
+		_card_box.add_child(row)
+	_card.call_deferred("reset_size")
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 6)
+	foot.add_child(UiIcons.button("voices", "Chronicles (L)", func(): main.toggle_chronicles(), "Voices"))
+	foot.add_child(UiIcons.button("record", "Record (Y)", func(): main.toggle_history(), "Record"))
+	_card_box.add_child(foot)
+
+
+func _fact(icon: String, text: String, tip: String) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.tooltip_text = tip
+	row.mouse_filter = Control.MOUSE_FILTER_PASS if tip != "" else Control.MOUSE_FILTER_IGNORE
+	var ic := UiIcons.view(icon, 18, UiTheme.MUTED)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ic)
+	var l := Label.new()
+	l.text = text
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(l)
+	if tip == "" and text.length() > 40:
+		row.tooltip_text = text
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+	return row
+
+
+func _meter(title: String, v: float, tip: String) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.tooltip_text = tip
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	var l := Label.new()
+	l.text = title
+	l.custom_minimum_size = Vector2(90, 0)
+	l.add_theme_color_override("font_color", UiTheme.MUTED)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(l)
+	var bar := ProgressBar.new()
+	bar.min_value = 0.0
+	bar.max_value = 1.0
+	bar.value = clampf(v, 0.0, 1.0)
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 8)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if v < 0.95:
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = HUNGER if v < 0.6 else UiTheme.WARN
+		fill.set_corner_radius_all(3)
+		bar.add_theme_stylebox_override("fill", fill)
+	row.add_child(bar)
+	var n := Label.new()
+	n.text = "%d%%" % int(round(v * 100.0))
+	n.custom_minimum_size = Vector2(48, 0)
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	n.add_theme_color_override("font_color", UiTheme.VALUE)
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(n)
+	return row
+
+
+func _neighbour(q: Dictionary, c: Dictionary, me: int) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	var war: bool = c.get("war", false)
+	var state_i: int = clampi(int(c["state"]), 0, 2)
+	var icon: String = "war" if war else CONTACT_ICONS[state_i]
+	var col := Color(1.0, 0.42, 0.32) if war or state_i == 2 else (Color(1.0, 0.82, 0.45) if state_i == 1 else UiTheme.MUTED)
+	var ic := UiIcons.view(icon, 18, col)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ic)
+	var sw := UiIcons.view("", 12)
+	sw.fill = SocietyView.people_colour(int(q["id"]))
+	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(sw)
+	var l := Label.new()
+	l.text = people_name(q)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(l)
+	var days := maxi(1, int(round(float(c["cost"]))))
+	var d := Label.new()
+	d.text = "%d %s" % [days, "day" if days == 1 else "days"]
+	d.add_theme_color_override("font_color", UiTheme.MUTED)
+	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(d)
+	var goods: Array = []
+	var a_is_me := int(c["a"]) == me
+	if c.get("salt_ab", false):
+		goods.append("salt to " + ("them" if a_is_me else "us"))
+	if c.get("salt_ba", false):
+		goods.append("salt to " + ("us" if a_is_me else "them"))
+	var to_them := float(c.get("food_ab" if a_is_me else "food_ba", 0.0))
+	var to_us := float(c.get("food_ba" if a_is_me else "food_ab", 0.0))
+	if to_them >= 1.0:
+		goods.append("food to them")
+	if to_us >= 1.0:
+		goods.append("food to us")
+	var what: String = "At war" if war else ["They have met", "They trade", "Raids between them"][state_i]
+	row.tooltip_text = what + ((": " + ", ".join(goods)) if not goods.is_empty() else "") + \
+		("\nHunger beside full stores: raiders may come" if int(c.get("threat", 0)) > 0 else "")
+	return row
+
+
+# --- Alerts ---------------------------------------------------------------------------------
+
+func _update_alerts(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var items := {"warning": [], "hunger": [], "raid": [], "war": []}
+	for p in so.get("problems", []):
+		var stage: int = p["stage"]
+		if (stage != 1 and stage != 2) or int(p.get("quiet", 0)) > 0:
+			continue
+		var line := "%s · %s · %s people" % [String(p.get("kind_name", "trouble")).capitalize(), String(p.get("place", "")),
+			Part2Hud.num(p["people"])]
+		items["hunger" if stage == 2 else "warning"].append({"direction": p["direction"], "line": line})
+	var names := {}
+	for q in so.get("peoples", []):
+		names[int(q["id"])] = Part2Hud.people_name(q)
+	for c in so.get("contacts", []):
+		if not c.get("current", true):
+			continue
+		var path: PackedVector3Array = c.get("path", PackedVector3Array())
+		var mid: Vector3 = path[path.size() / 2] if path.size() > 0 else Vector3.ZERO
+		var pair := "%s and %s" % [names.get(int(c["a"]), "?"), names.get(int(c["b"]), "?")]
+		if c.get("war", false):
+			items["war"].append({"direction": c.get("war_place", mid), "line": pair})
+		elif int(c.get("threat", 0)) > 0:
+			items["raid"].append({"direction": mid, "line": pair})
+	for kind in items:
+		_alert_items[kind] = items[kind]
+		var entry: Array = _alert_buttons[kind]
+		var b: Button = entry[0]
+		var n: int = items[kind].size()
+		(entry[1] as Label).text = str(n)
+		var lines: Array = [entry[2]]
+		for it in items[kind].slice(0, 5):
+			lines.append(it["line"])
+		b.tooltip_text = "\n".join(lines)
+		if (n > 0) != b.visible:
+			UiMotion.show_if(b, n > 0, Vector2(0.5, 0.0))
+
+
+func _next_alert(kind: String) -> void:
+	var items: Array = _alert_items.get(kind, [])
+	if items.is_empty():
+		return
+	var i: int = int(_alert_cursor.get(kind, 0)) % items.size()
+	_alert_cursor[kind] = i + 1
+	main.show_problem(items[i]["direction"])
+
+
+# --- The armed tool's preview ---------------------------------------------------------------
+
+func _update_preview(state: Dictionary) -> void:
+	var tool: int = main.weather_tool
+	if tool < 0:
+		if _preview.visible:
+			UiMotion.conceal(_preview, Vector2(0.5, 1.0))
+		_preview_key = ""
+		return
+	var river: bool = tool == main.RIVER_TOOL
+	var pv: Dictionary = state.get("river_preview", {}) if river else state.get("preview", {})
+	var valid: bool = pv.get("valid", false) and (river or int(pv.get("tool", -1)) == tool) and main.rain_hover != Vector3.ZERO
+	var key := "%d|%s|%s|%s" % [tool, str(valid), str(pv.get("summary", "")), str(pv.get("reason", ""))]
+	for fx in pv.get("effects", []):
+		key += "|%s:%.2f:%.2f" % [fx.get("place", ""), float(fx.get("before", 0.0)), float(fx.get("after", 0.0))]
+	if key == _preview_key and _preview.visible:
+		return
+	_preview_key = key
+	for c in _preview_box.get_children():
+		_preview_box.remove_child(c)
+		c.queue_free()
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	head.add_child(UiIcons.view(["rain", "sun", "river"][clampi(tool, 0, 2)], 20, UiTheme.ACCENT))
+	var title := Label.new()
+	title.text = main.tool_name(tool)
+	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	if river:
+		# The one tool that can't be taken back: said where the player decides.
+		var tag := Label.new()
+		tag.text = "Permanent"
+		tag.add_theme_color_override("font_color", UiTheme.WARN)
+		head.add_child(tag)
+	head.add_child(UiIcons.view("mana", 16, Color(0.72, 0.62, 1.0)))
+	var cost := Label.new()
+	cost.text = "%d" % int(main.tool_cost(tool))
+	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
+	head.add_child(cost)
+	_preview_box.add_child(head)
+	if main.rain_hover == Vector3.ZERO:
+		_preview_box.add_child(_muted("Point at the land · Esc cancels"))
+	elif not valid:
+		_preview_box.add_child(_muted("Not here: " + String(pv.get("reason", "out of reach"))))
+	else:
+		var shown := 0
+		for fx in pv.get("effects", []):
+			if shown >= 4:
+				break
+			var row := _effect_row(fx, river)
+			if row == null:
+				continue
+			_preview_box.add_child(row)
+			shown += 1
+		if shown == 0:
+			_preview_box.add_child(_muted("No village's food would change"))
+		_preview_box.add_child(_muted("Click to pay · Esc cancels" + ("" if pv.get("affordable", true) else " · not enough mana")))
+	if not _preview.visible:
+		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
+
+
+func _muted(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_color_override("font_color", UiTheme.MUTED)
+	l.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 1)
+	return l
+
+
+# One village the tool would change: its name, then before → after.
+func _effect_row(fx: Dictionary, river: bool) -> Control:
+	var before: float = fx.get("before", 0.0)
+	var after: float = fx.get("after", 0.0)
+	if not river and absf(after - before) < 0.01 and absf(float(fx.get("food_after", 0.0)) - float(fx.get("food_before", 0.0))) < 0.01:
+		return null
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var better := after > before
+	row.add_child(UiIcons.view("village", 16, UiTheme.MUTED))
+	var place := Label.new()
+	place.text = EonFilm._sentence(String(fx.get("place", ""))) + (" (downwind)" if fx.get("downwind", false) else "")
+	place.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	place.clip_text = true
+	place.custom_minimum_size = Vector2(320, 0)
+	place.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	place.tooltip_text = place.text
+	place.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(place)
+	var people := Label.new()
+	people.text = short_number(float(fx.get("people", 0.0)))
+	people.add_theme_color_override("font_color", UiTheme.MUTED)
+	row.add_child(people)
+	var change := Label.new()
+	if river:
+		change.text = "feeds %s → %s" % [short_number(before), short_number(after)]
+	else:
+		change.text = "harvest %d%% → %d%%" % [int(round(before * 100.0)), int(round(after * 100.0))]
+	change.add_theme_color_override("font_color", Color(0.62, 0.90, 0.70) if better else HUNGER)
+	row.add_child(change)
+	if fx.get("floods", false):
+		row.add_child(UiIcons.view("warning", 16, UiTheme.WARN))
+		row.tooltip_text = "The river would flood"
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+	return row
+
+
+# --- Time stopped for something -------------------------------------------------------------
+
+# The HUD has pinned the place and turned the view; here, what belongs to
+# this interface: mana that came glows.
+func on_interrupt(it: Dictionary, _pin: Array) -> void:
+	if int(it.get("kind", -1)) == 3:
+		var tw := _mana.create_tween()
+		_mana.modulate = Color(1.6, 1.4, 2.0)
+		tw.tween_property(_mana, "modulate", Color.WHITE, 1.2).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+		_mana.tooltip_text = String(it.get("text", "")) + "\n\n" + _mana_tip(main.state.get("society", {}))
+
+
+# The one notice that interrupts the land (sprint 9): a war has begun. Who,
+# in a line, for a few seconds once time runs again; the land shows the rest.
+var _notice: PanelContainer
+var _notice_ran_ms := -1
+
+
+# A war that began since the last look: its notice, whatever time does.
+var _war_seen := -2.0
+
+
+func _watch_wars(so: Dictionary) -> void:
+	var newest := -1.0
+	for c in so.get("contacts", []):
+		if c.get("war", false):
+			newest = maxf(newest, float(c["war_since"]))
+	if _war_seen < -1.0:
+		_war_seen = newest  # a game just opened: a war under way is no news
+		return
+	if newest > _war_seen:
+		_war_seen = newest
+		_war_notice()
+
+
+func forget_wars() -> void:
+	_war_seen = -2.0
+
+
+func _war_notice() -> void:
+	var so: Dictionary = main.state.get("society", {})
+	var war: Dictionary = {}
+	for c in so.get("contacts", []):
+		if c.get("war", false) and (war.is_empty() or float(c["war_since"]) > float(war["war_since"])):
+			war = c
+	if war.is_empty():
+		return
+	if _notice == null:
+		_notice = PanelContainer.new()
+		add_child(_notice)
+		_notice.mouse_filter = Control.MOUSE_FILTER_STOP
+		_notice.gui_input.connect(func(e):
+			if e is InputEventMouseButton and e.pressed:
+				UiMotion.conceal(_notice, Vector2(0.5, 0.0)))
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.09, 0.04, 0.04, 0.95)
+		style.border_color = Color(1.0, 0.30, 0.24)
+		style.set_border_width_all(2)
+		style.set_corner_radius_all(10)
+		style.set_content_margin_all(12)
+		_notice.add_theme_stylebox_override("panel", style)
+	for ch in _notice.get_children():
+		_notice.remove_child(ch)
+		ch.queue_free()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(UiIcons.view("war", 30, Color(1.0, 0.30, 0.24)))
+	var title := Label.new()
+	title.text = "War"
+	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 9)
+	title.add_theme_color_override("font_color", Color(1.0, 0.55, 0.48))
+	row.add_child(title)
+	var names := {}
+	for p in so.get("peoples", []):
+		names[int(p["id"])] = p
+	for id in [int(war["a"]), int(war["b"])]:
+		var sw := UiIcons.view("", 16)
+		sw.fill = SocietyView.people_colour(id)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(sw)
+		var l := Label.new()
+		l.text = chip_name(names.get(id, {}))
+		l.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 3)
+		row.add_child(l)
+	_notice.add_child(row)
+	_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
+	_notice.offset_top = 112
+	_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_notice.tooltip_text = "Click to close. The pointer on the red ring's mark tells more."
+	_notice_ran_ms = -1
+	UiMotion.reveal(_notice, Vector2(0.5, 0.0))
+
+
+func _age_notice() -> void:
+	if _notice == null or not _notice.visible:
+		return
+	if not main.state.get("paused", true) and _notice_ran_ms < 0:
+		_notice_ran_ms = Time.get_ticks_msec()
+	if _notice_ran_ms >= 0 and Time.get_ticks_msec() - _notice_ran_ms > 4000 and UiMotion.is_shown(_notice):
+		UiMotion.conceal(_notice, Vector2(0.5, 0.0))
+
+
+# --- What is under the pointer --------------------------------------------------------------
+
+# For scripted captures: show what the pointer would say at a point, and
+# keep it there until released.
+var tip_frozen := false
+
+
+func show_tip_at(at: Vector2) -> void:
+	tip_frozen = true
+	_set_tip(main.society_view.hover_info(at))
+	_place_tip(at)
+
+
+func _process(_delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	_age_notice()
+	if tip_frozen:
+		return
+	var mouse := get_viewport().get_mouse_position()
+	var over_ui := get_viewport().gui_get_hovered_control() != null
+	if over_ui or main.weather_tool >= 0 or (main.state.get("paused", false) == false and mouse == _last_mouse and Time.get_ticks_msec() - _tip_ms < 400):
+		if over_ui or main.weather_tool >= 0:
+			_set_tip({})
+		_last_mouse = mouse
+		return
+	_last_mouse = mouse
+	_tip_ms = Time.get_ticks_msec()
+	_set_tip(main.society_view.hover_info(mouse))
+	_place_tip(mouse)
+
+
+func _place_tip(mouse: Vector2) -> void:
+	if _tip.visible:
+		var size := _tip.get_combined_minimum_size()
+		var screen := get_viewport().get_visible_rect().size
+		var at := mouse + Vector2(18, 18)
+		if at.x + size.x > screen.x - 8:
+			at.x = mouse.x - size.x - 18
+		if at.y + size.y > screen.y - 8:
+			at.y = mouse.y - size.y - 18
+		_tip.position = at
+
+
+func _set_tip(info: Dictionary) -> void:
+	var key := str(info)
+	if key == _tip_key:
+		return
+	_tip_key = key
+	for c in _tip_box.get_children():
+		_tip_box.remove_child(c)
+		c.queue_free()
+	if info.is_empty():
+		_tip.visible = false
+		return
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if info.has("people"):
+		var sw := UiIcons.view(String(info.get("icon", "")), 18, Color(0.06, 0.06, 0.08))
+		sw.fill = SocietyView.people_colour(int(info["people"]))
+		head.add_child(sw)
+	elif info.has("icon"):
+		head.add_child(UiIcons.view(String(info["icon"]), 18, info.get("colour", UiTheme.TEXT)))
+	var t := Label.new()
+	t.text = String(info.get("title", ""))
+	t.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 1)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(t)
+	_tip_box.add_child(head)
+	for line in info.get("lines", []):
+		var l := Label.new()
+		l.text = String(line)
+		l.add_theme_color_override("font_color", UiTheme.MUTED)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Only a long line wraps, and then at a set width (a wrapping label
+		# with no width grows a character wide and the card tall).
+		if String(line).length() > 48:
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.custom_minimum_size = Vector2(360, 0)
+		_tip_box.add_child(l)
+	_tip.visible = true
+	_tip.reset_size()
+	_tip.call_deferred("reset_size")  # a wrapped line knows its height a frame later

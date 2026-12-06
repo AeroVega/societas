@@ -80,9 +80,11 @@ func _show(after: Dictionary) -> void:
 	var rain: bool = main.globe.show_ripple()
 	if parts.is_empty() and not rain:
 		return
-	var text := "Ripple: " + (" · ".join(parts) if parts.size() > 0 else "little changed yet")
-	if rain:
-		text += ". Land that got wetter glows teal, drier amber."
+	# Sprint 9: a short line of what changed; the land shows where (teal
+	# wetter, amber drier).
+	if parts.is_empty():
+		return
+	var text := "  ·  ".join(parts)
 	label.text = text
 	label.remove_meta("fading")
 	label.modulate.a = 1.0

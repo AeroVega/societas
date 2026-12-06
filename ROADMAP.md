@@ -50,7 +50,7 @@ Sprint 5 built a first slice (the species, its homeland, paid rain, the first ha
 
 - How a society changes over time beyond food and numbers: culture, ideology, technology (sprint 6 proposes only what the first loop needs).
 - Geography shaping agriculture, resources, trade routes, culture and ideology, with no placed ideologies (sprint 7: ways of life, salt and food trade, raids).
-- Make the reasons peoples separate legible on the map. Show where people live, what contact persists, and how habits diverge. Make sustained wars recognizable while they unfold, not a retrospective label for raids.
+- Sprint 9 put peoples' lands, routes' traffic, a legible split and a live war on the map ([plan](docs/sprints/09-peoples-in-motion-plan.md)). Next: playtest it with players who haven't read the design notes (who lives where, why one people became two, when a war began), review its thresholds (a century apart and 50 years of a different practice; war's stake, pressure and end), and decide whether a war should reroute other peoples' trade around it.
 - Deepen the economy through distinct goods, biome advantages and routes that respond to supply, need and access. Let seafaring connect known ports before attempting ocean exploration or discovery.
 - The invisible god: the player's acts leave fingerprints on culture beyond sprint 7's one rule (stories that change where a people settles), but nobody learns the god exists or worships it.
 - Civilization-era powers that all work through the physical world: revealing resources, opening floodplains and routes, disease, and climate events.

@@ -30,13 +30,13 @@
 5. **From worldbuilding to intelligent life:** [prompt](sprints/05-worldbuilding-to-intelligent-life.md), [plan](sprints/05-worldbuilding-to-intelligent-life-plan.md), [report](sprints/05-worldbuilding-to-intelligent-life/REPORT.md). The commit that locks the planet, the eon film from first life to the first tool users, naming the species, its homeland close up, and mana-funded rain that can bring its first harvest.
 6. **The first society loop** (merged): [prompt](sprints/06-first-society-loop.md), [report](sprints/06-first-society-loop/REPORT.md). A repeating loop of settlement, weather, indirect intervention and consequences.
 7. **Peoples that geography sets apart** (merged): [prompt](sprints/07-peoples-apart.md), [report](sprints/07-peoples-apart/REPORT.md). Distinct peoples, trade, raids, chronicles, river moves and myths.
-8. **A world that remembers** (in progress): [prompt](sprints/08-world-remembers.md). One event, one adaptation and one visible historical trace.
+8. **A world that remembers** (merged): [prompt](sprints/08-world-remembers.md), [report](sprints/08-world-remembers/REPORT.md). One event, one adaptation and one visible historical trace.
+9. **Peoples in motion** (PR open): [prompt](sprints/09-peoples-in-motion.md), [plan](sprints/09-peoples-in-motion-plan.md), [report](sprints/09-peoples-in-motion/REPORT.md). Part 2's own interface with no side panel, peoples' lands and routes' traffic on the map, a split for a legible reason, and one live war.
 
 ### Upcoming briefs
 
 These are not evidence of shipped behavior. Recheck each against the preceding sprint before starting implementation.
 
-9. **Peoples in motion** (kickoff prompt; waits for Sprint 8): [prompt](sprints/09-peoples-in-motion.md). A clearer Part 2 map, readable borders and trade activity, a legible split and one live war.
 10. **A bigger hand** (planning draft): [draft](sprints/10-a-bigger-hand.md). Readable landscapes, local elevation edits and revealing resources the world supports.
 11. **The Trade Overhaul** (planning draft): [draft](sprints/11-the-trade-overhaul.md). Biome advantages, a deeper economy, and seafaring trade between known settlements.
 12. **The Visual Overhaul** (planning draft): [draft](sprints/12-the-visual-overhaul.md). A graphics-only sprint that adds detail and distinguishes scenery from gameplay signals.
