@@ -468,6 +468,13 @@ void Society::save(ByteWriter &w) const {
     w.put<uint32_t>(static_cast<uint32_t>(river_moves.size()));
     for (const RiverMove &m : river_moves) m.save(w);
     w.put(next_river_move);
+    // Sprint 10.
+    w.put<uint32_t>(static_cast<uint32_t>(land_edits.size()));
+    for (const LandEdit &e : land_edits) e.save(w);
+    w.put(next_land_edit);
+    w.put<uint32_t>(static_cast<uint32_t>(deposits.size()));
+    for (const Deposit &d : deposits) d.save(w);
+    w.put(next_deposit);
 }
 
 bool Society::load(ByteReader &r, int cells) {
@@ -545,6 +552,17 @@ bool Society::load(ByteReader &r, int cells) {
     for (RiverMove &m : river_moves)
         if (!m.load(r, cells)) return false;
     if (!r.get(next_river_move)) return false;
+    // Sprint 10.
+    if (!r.get(n) || n > ground::kMaxEdits) return false;
+    land_edits.resize(n);
+    for (LandEdit &e : land_edits)
+        if (!e.load(r, cells)) return false;
+    if (!r.get(next_land_edit)) return false;
+    if (!r.get(n) || n > 4096) return false;
+    deposits.resize(n);
+    for (Deposit &d : deposits)
+        if (!d.load(r, cells)) return false;
+    if (!r.get(next_deposit)) return false;
     for (const Group &g : groups)
         if (!people_of(g.people)) return false;
     return true;
@@ -567,8 +585,10 @@ People *Society::people_of(int32_t id) {
 void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<float> &elevation, double sea,
                          double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
                          const std::vector<uint16_t> &normal_rain, const Vec3 &home,
-                         const std::vector<Diversion> &diversions) {
+                         const std::vector<Diversion> &diversions, const std::vector<int32_t> &salt_cells) {
     grid_ = std::move(grid);
+    salt_cells_ = salt_cells;
+    std::sort(salt_cells_.begin(), salt_cells_.end());
     elevation_ = elevation;
     sea_ = sea;
     radius_km_ = radius_km;
@@ -648,6 +668,8 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     // Salt: boiled or dried from the sea on any coast, or scraped from a salt
     // lake's shore in dry country (a lake with no outlet turns salt).
     y.salt = y.coast || ((y.lake_shore || lake) && y.rain_mm < 500.0);
+    // Sprint 10: salt laid bare in a dry hollow.
+    if (std::binary_search(salt_cells_.begin(), salt_cells_.end(), c)) y.salt = true;
     return y;
 }
 
@@ -1365,6 +1387,7 @@ void describe(Ctx &x, Problem &p) {
     if (g) p.place = g->place;
     p.cause_record = -1;
     trace_river(x, p);  // sprint 7: a moved river's consequences
+    if (p.cause_record < 0) trace_land(x, p);  // sprint 10: water the reshaped ground turned
 }
 
 void open_record(Ctx &x, Problem &p, bool hungry) {
@@ -2090,6 +2113,7 @@ void step_season(Ctx &x) {
     // Sprint 7: once a year the routes, the peoples and their contacts; every
     // season, what passes between peoples.
     if (harvest) yearly_peoples(x);
+    if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     seasonal_contact(x);
     // The next season begins: the outlook is as of its start.
     ++s.season;
@@ -2185,8 +2209,13 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
         if (it == v.cells.end() || *it != g.cell) continue;
         uint8_t *px = &v.rgba[4 * static_cast<size_t>(it - v.cells.begin())];
         const LandYield &y = world.land(g.cell);
+        // Sprint 10: green below 0.75 is the share of the land a farming
+        // village works; from 0.76 up, a herding camp and how fully its
+        // pasture is stocked (the view draws fields and herds from it).
         if (g.way == Way::Farming && y.farm() > 0.0)
-            px[1] = byte(std::max(0.3, people::kFarmLabour * g.population / y.farm()));
+            px[1] = byte(0.75 * std::clamp(people::kFarmLabour * g.population / y.farm(), 0.3, 1.0));
+        else if (g.way == Way::Herding && y.herding() > 0.0)
+            px[1] = byte(0.76 + 0.24 * std::clamp(people::kHerdLabour * g.population / y.herding(), 0.3, 1.0));
         px[2] = byte(g.last_food.total / 2.0);
     }
 }

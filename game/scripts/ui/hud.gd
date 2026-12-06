@@ -817,6 +817,7 @@ func _build_help() -> void:
 		["H or F1", "This help"],
 		["After the age of life begins", ""],
 		["R / C / W", "Rain, clear skies, move a river: pick one, point at the land, click to pay"],
+		["E / T", "Shape the land (X raise or lower, [ ] how far); lay bare salt where the land holds it"],
 		["G", "Close up or the planet"],
 		["Y / L", "The record; the chronicles (what the people say)"],
 		["F", "Fast forward to the next event"],

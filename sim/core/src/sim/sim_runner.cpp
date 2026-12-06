@@ -494,8 +494,18 @@ std::vector<uint8_t> SimRunner::save() {
 void SimRunner::set_preview(int tool, const Vec3 &where) {
     {
         std::lock_guard<std::mutex> lock(preview_mutex_);
-        preview_tool_ = tool < 0 || tool > kRiverToolIndex ? -1 : tool;
+        preview_tool_ = tool < 0 || tool > ground::kRevealToolIndex ? -1 : tool;
         preview_at_ = normalize(where);
+    }
+    force_publish_.store(true);
+    wake_.notify_all();
+}
+
+void SimRunner::set_shape_preview(bool raise, double step_m) {
+    {
+        std::lock_guard<std::mutex> lock(preview_mutex_);
+        preview_raise_ = raise;
+        preview_step_m_ = step_m;
     }
     force_publish_.store(true);
     wake_.notify_all();
@@ -607,10 +617,16 @@ void SimRunner::publish(double tick_ms) {
             {
                 std::lock_guard<std::mutex> lock(preview_mutex_);
                 snap->river_plan = RiverPlan{};
+                snap->shape_plan = ShapePlan{};
+                snap->reveal_plan = RevealPlan{};
                 if (preview_tool_ >= 0 && sim_->locked()) {
                     snap->preview_tool = preview_tool_;
                     if (preview_tool_ == kRiverToolIndex)
                         snap->river_plan = sim_->plan_river(preview_at_);
+                    else if (preview_tool_ == ground::kShapeToolIndex)
+                        snap->shape_plan = sim_->plan_shape(preview_at_, preview_raise_, preview_step_m_);
+                    else if (preview_tool_ == ground::kRevealToolIndex)
+                        snap->reveal_plan = sim_->plan_reveal(preview_at_);
                     else
                         snap->preview = sim_->preview_weather(static_cast<WeatherTool>(preview_tool_), preview_at_);
                 }

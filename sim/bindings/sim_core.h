@@ -69,6 +69,13 @@ public:
     // and rename a people.
     void move_river(const godot::Vector3 &direction);
     void rename_people(int people, const godot::String &name);
+    // Sprint 10: raise or lower the ground at a place by `step_m` at its
+    // centre, and lay bare salt in a dry hollow. Their previews are tools 3
+    // and 4 of set_tool_preview (state.shape_preview, state.reveal_preview);
+    // the brush's direction and depth for its preview go by set_shape_preview.
+    void shape_land(const godot::Vector3 &direction, bool raise, double step_m);
+    void reveal_salt(const godot::Vector3 &direction);
+    void set_shape_preview(bool raise, double step_m);
     // The chronicles: the latest voices, oldest first.
     godot::Array get_voices() const;
     // Texture G (Part 2): the society's last season on the known land.

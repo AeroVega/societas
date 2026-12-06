@@ -414,6 +414,12 @@ void Simulation::apply(const Command &command) {
         case CommandType::RenamePeople:
             rename_people(command.speed_index, command.text);
             break;
+        case CommandType::ShapeLand:
+            shape_land(command.brush.center, command.brush.kind != BrushKind::Lower, command.brush.strength);
+            break;
+        case CommandType::RevealSalt:
+            reveal_salt(command.brush.center);
+            break;
         case CommandType::RunToEvent:
             if (!locked()) break;
             society_.run_to_event = true;
@@ -1184,7 +1190,7 @@ double Simulation::homeland_spring(double now) const {
 
 void Simulation::build_society_world() {
     society_world_.build(grid_, elevation_, society_.sea_level_m, params_.radius_km, config_.seed, normal_temp_,
-                         normal_rain_, species_.origin, society_.diversions);
+                         normal_rain_, species_.origin, society_.diversions, revealed_cells(society_));
 }
 
 void Simulation::wind_at(const Vec3 &where, double &east, double &north) const {
@@ -1238,6 +1244,39 @@ void Simulation::move_river(const Vec3 &where) {
     if (!societas::move_river(society_, society_world_, species_, plan, time_years_)) return;
     build_society_world();  // the drainage again, with the new course
     societas::river_moved(society_, society_world_, species_, time_years_);
+    bump_eon_serial();
+}
+
+ShapePlan Simulation::plan_shape(const Vec3 &where, bool raise, double step_m) {
+    if (!locked() || !society_world_.ready()) return ShapePlan{};
+    return societas::plan_shape(society_, society_world_, normalize(where), raise, step_m);
+}
+
+RevealPlan Simulation::plan_reveal(const Vec3 &where) {
+    if (!locked() || !society_world_.ready()) return RevealPlan{};
+    return societas::plan_reveal(society_, society_world_, normalize(where));
+}
+
+// Sprint 10: the land brush. The plan is worked out again here, so what is
+// paid for is what the land allows now, not what a preview saw.
+void Simulation::shape_land(const Vec3 &where, bool raise, double step_m) {
+    if (!locked() || !society_world_.ready()) return;
+    const ShapePlan plan = societas::plan_shape(society_, society_world_, normalize(where), raise, step_m);
+    const std::vector<float> flow_before = society_world_.drainage().flow_km3;
+    if (!societas::shape_land(society_, society_world_, species_, plan, elevation_, normal_temp_, time_years_)) return;
+    // The climate's own picture of the land follows too, as it would after a load.
+    terrain_dirty_ = true;
+    build_society_world();  // the drainage, the yields and the travel costs on the new ground
+    societas::land_shaped(society_, society_world_, species_, time_years_, &flow_before);
+    bump_eon_serial();
+}
+
+void Simulation::reveal_salt(const Vec3 &where) {
+    if (!locked() || !society_world_.ready()) return;
+    const RevealPlan plan = societas::plan_reveal(society_, society_world_, normalize(where));
+    if (!societas::reveal_salt(society_, society_world_, species_, plan, time_years_)) return;
+    build_society_world();  // the yields know the salt
+    societas::land_shaped(society_, society_world_, species_, time_years_);
     bump_eon_serial();
 }
 

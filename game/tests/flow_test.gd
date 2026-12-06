@@ -477,6 +477,29 @@ func _age_of_life() -> void:
 		_check(main.tool_preview_text().contains("Not enough mana"), "and refused without the mana")
 	main.set_tool_target(Vector3.ZERO)
 	main.set_tool(-1)
+	# Sprint 10: the land brush and the salt tool, in the dock; previewed, and
+	# a refusal costs nothing.
+	_check(main.ui.part2._tools.size() == 5, "the dock holds rain, clear skies, moving a river, shaping the land and salt")
+	var home: Vector3 = main.state["species"]["direction"]
+	var mana_before: float = float(main.state["society"]["mana"])
+	main.weather_tool = main.SHAPE_TOOL  # armed directly: the mana check comes with the click
+	main.set_shape(false, 100.0)
+	main.set_tool_target(home)
+	await _wait_for(func(): return main.state.get("shape_preview", {}).get("armed", false) and main.state["shape_preview"].get("summary", "") != "", 5.0)
+	var sp: Dictionary = main.state.get("shape_preview", {})
+	_check(sp.get("valid", false) and float(sp.get("cost", 0.0)) > 0.0 and (sp.get("cells", PackedVector3Array()) as PackedVector3Array).size() >= 2,
+		"the land brush previews the districts it moves and what it costs")
+	main.ui.part2.update(main.state, true)
+	await tree.process_frame
+	_check(main.ui.part2._preview.visible, "and shows it at the dock")
+	main.weather_tool = main.REVEAL_TOOL
+	main.set_tool_target(home)
+	await _wait_for(func(): return main.state.get("reveal_preview", {}).get("armed", false) and main.state["reveal_preview"].get("reason", "") != "", 5.0)
+	var vp: Dictionary = main.state.get("reveal_preview", {})
+	_check(not vp.get("valid", true) and String(vp.get("reason", "")) != "", "salt is refused where the land holds none, with the reason")
+	_check(absf(float(main.state["society"]["mana"]) - mana_before) < 1e-6, "previews and refusals cost no mana")
+	main.set_tool_target(Vector3.ZERO)
+	main.set_tool(-1)
 	main.replay_film()
 	_check(main.film.playing and not main.region_view.active, "the film can be replayed")
 	main.film.skip()

@@ -142,9 +142,18 @@ vec3 fetch_f(int id) {
 // Texture G (sprint 6, Part 2): the last season's soil water relative to
 // normal (1 normal, 2 twice), the share of the land under fields, the crop
 // relative to normal (1 normal), and flood water on a river's plain.
+// Sprint 10: green below 0.75 is a farming village's share of its land
+// (decoded here to 0..1); from 0.76 up a herding camp (fetch_herds).
 vec4 fetch_g(int id) {
 	vec4 g = texelFetch(data_g, texel(id), 0);
-	return vec4(g.r * 2.0, g.g, g.b * 2.0, g.a);
+	float fields = g.g < 0.755 ? g.g / 0.75 : 0.0;
+	return vec4(g.r * 2.0, fields, g.b * 2.0, g.a);
+}
+
+// How fully a herding camp stocks its pasture (0: no herds).
+float fetch_herds(int id) {
+	float g = texelFetch(data_g, texel(id), 0).g;
+	return g >= 0.755 ? clamp((g - 0.76) / 0.24, 0.0, 1.0) : 0.0;
 }
 
 // Texture H (per-hex civilization GPU lookup):

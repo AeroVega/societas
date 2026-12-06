@@ -593,7 +593,7 @@ func set_exaggeration(x: float) -> void:
 
 # Close to the ground (0 to 1): the clouds thin and gain fine detail.
 func set_near(amount: float) -> void:
-	_cloud_material.set_shader_parameter("near_thin", lerpf(1.0, 0.3, amount))
+	_cloud_material.set_shader_parameter("near_thin", lerpf(1.0, 0.15, amount))  # sprint 10: thinner, so the land reads
 	_cloud_material.set_shader_parameter("near_detail", amount)
 
 
@@ -602,6 +602,11 @@ func set_probe(direction: Vector3) -> void:
 	_set_surface("probe_on", 0.0 if direction == Vector3.ZERO else 1.0)
 	if direction != Vector3.ZERO:
 		_set_surface("probe_dir", direction.normalized())
+
+
+# Sprint 10: the hex grid faint on the land, stronger while a tool that works on districts is armed.
+func set_hex_grid_opacity(x: float) -> void:
+	_set_surface("hex_grid_opacity", x)
 
 
 func set_map_light(direction: Vector3) -> void:
