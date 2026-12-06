@@ -34,6 +34,8 @@ The Dec 5 review sets the long-term direction: Societas is a world-history gener
 
 - People carry learned habits when they move; places keep physical evidence. Newcomers can learn from the place without automatically inheriting its former inhabitants' habits.
 - When testing attachment to a homeland, start with one effect: a people that lived there a long time can be more inclined to resettle there if conditions allow. Attachment can pull them back while experience still teaches them to avoid hazardous ground. Defer visits, rituals and other reasons to return without settling.
+- A split should follow sustained loss of contact and locally transmitted habits diverging, not distance alone. Make the cause visible: contrast a long but active river corridor with a shorter mountain crossing where contact fades and behavior diverges. The map should give the player evidence; the chronicle can confirm it.
+- Reunification is possible but harder than separation. Contact and trade can resume without shared identity. Test whether sustained exchange and shared practice can eventually bring groups together, and whether players can distinguish renewed contact from reunification. Do not add either mechanic in Sprint 8.
 
 ## The test for this sprint
 
