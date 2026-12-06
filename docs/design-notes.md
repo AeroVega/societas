@@ -249,7 +249,7 @@ A promising presentation model is three complementary lenses over one simulation
 - **Strategist — understand and intervene.** The fuller simulation interface: geography, climate, resources, populations, settlements, routes, warnings and intervention tools. It should help the player understand causes, trade-offs and likely consequences without implying direct control over people.
 - **Historical — understand how the world became this way.** A timeline and historical inspection tools: revisit eras, compare before and after, follow migrations and routes, inspect the rise and decline of societies, and connect present-day landmarks, ruins and cultural adaptations to past events. Historical viewing should not mutate the live simulation.
 
-These lenses should change emphasis, camera, overlays and available inspection tools without hiding essential context arbitrarily. A player may select a settlement while observing and see a small identity card; the same place can open into deeper analysis in Strategist or its past in Historical. The existing cinematic-mode idea and living chronicles should be developed in relation to this model, not duplicated as unrelated systems.
+These lenses are parked while the map-first Part 2 experience is tested. When revisited, they should change emphasis, camera, overlays and available inspection tools without hiding essential context arbitrarily. A player may select a settlement while observing and see a small identity card; the same place can open into deeper analysis in Strategist or its past in Historical. The existing cinematic-mode idea and living chronicles should be developed in relation to this model, not duplicated as unrelated systems.
 
 ## Look and zoom levels
 
@@ -286,18 +286,18 @@ From the sprint 2 playtest, Dec 3, 2026. In play it was hard to see all the data
 
 - A column of small flat maps on the right side of the screen, each a rectangular projection of the whole planet showing one layer (distortion at the poles is fine). The globe stays the central view.
 - Every layer gets one: temperature, rainfall, wind, ice, biomes, first-life cradles and the rest.
-- The player shows or hides each mini map, choosing between a screen crowded with data or a clean one to just watch. One hotkey hides the whole panel.
+- **Part 1 worldbuilding:** the right-hand planetary mini-map drawer belongs here. The player can show or hide maps or hide the drawer. **Part 2 societies:** leave this drawer out. Let boundaries, icons and motion show what is happening on the map, with short details available on hover, selection or keyboard focus.
 - Suggested: click a mini map to put that layer on the globe; hovering anywhere drops a matching marker on every map.
 
 ### Art direction decisions
 
-Dec 3, 2026, before sprint 2. Art gets little build effort until milestone 8, but these decisions shape what the simulation must produce, so they are settled now.
+The initial art direction was set on Dec 3, 2026, before sprint 2. The distinction between scenery and gameplay signals below supersedes the earlier ban on decoration.
 
-- **Everything on screen comes from the simulation.** Clouds come from humidity, snow from temperature, surface colour from rock, wetness and, later, life. Nothing is decoration. Every visual is a clue the player can explain.
+- **Scenery adds life; gameplay signals tell the truth.** Decorative texture, props and ambient motion do not need their own simulation entities. Anything that looks like a gameplay signal must reflect actual state: snow follows temperature, and boats moving along a trade route mean trade is happening. A boat rocking at a dock can be scenery. Make the two visually distinct. A decorative old wall is not an inspectable trace of an event.
 - **The default view is "True colour":** the planet as an astronaut thousands of kilometres up would see it, with no data layer on top. The name comes from satellite imagery, where true colour means "as the human eye sees it", and the data overlays are its false-colour counterparts.
 - **Green means life.** A lifeless planet is bare rock in muted browns, greys and beiges. Green never appears in True colour before life exists, so its arrival is the visual payoff of that milestone. Potential biomes stay a data overlay.
 - **No visible hexes.** The simulation runs on hex cells, but every view samples them smoothly: soft coastlines, blended colour. A **developer mode** toggle strips the smoothing and artistic liberties and shows the raw cells for inspection and debugging.
-- **UI: a modern instrument panel.** Timeless, and the same through every eon; neither futuristic nor antique. The cartographic and painterly character belongs to the world, not the interface.
+- **UI: a consistent visual style, different by part.** Keep the controls timeless, neither futuristic nor antique, without requiring the same panels in every era. Part 1 supports worldbuilding; Part 2 leaves room to watch societies.
 
 **Reference seeds,** to plant ideas, not rules to follow. The images are not kept in the repository, because none of them is ours.
 
