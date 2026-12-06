@@ -20,3 +20,7 @@ This discussion builds on the [December 5 direction review](game-direction-revie
 - A raid is an incident; a war is an ongoing conflict the player can recognize while it is happening. Test whether the map makes it clear who is involved and what is changing, and whether the player wants to keep watching to see the outcome. Aftereffects matter, but should not be the first sign there was a war. The player still acts through physical conditions, not direct military orders.
 - Let the population curve emerge from food and usable land: growth can slow when a place fills up, or people can spread to new land. It doesn't take a calamity to stop growth.
 - Distinguish deaths from departures. Famine, raids, war, natural disasters and disease can affect population in different ways. A flood might empty a village mostly through displacement; disease might reduce population without taking away the farmland people need to recover. Start by making consequences readable, not by adding all these mechanics together.
+
+## Visual detail and performance
+
+On build `276cb25`, Connie found the graphics too basic for the finished game she wants. The goal is more visible detail, especially when inspecting a place up close, not necessarily more expensive rendering. Prototype detail by zoom: keep the regional view readable and try reusable silhouettes, textures and small variations at close range. Measure frame times rather than assuming the extra detail is free. For Sprint 8, make the one historical trace recognizable in its surroundings; a general art overhaul is out of scope.

@@ -8,7 +8,7 @@ Sprint 6 made Part 2 a repeating loop: the land feeds a people, weather tests th
 
 **Start only after Sprint 7 is complete.** Read its final report and plan first. When either differs from its kickoff brief, the report wins. Carry forward its known issues and review questions; do not assume planned features landed as written. Before extending anything, reproduce one existing Sprint 7 chain on a known seed. Check how far its myth, settlement and presentation rules already take you. If the chain is hard to follow, fix the smallest gap that blocks it; don't turn this into a general Part 2 polish sprint.
 
-**Owner playtest:** Connie reports at least an hour of hands-on play on Windows build [`276cb25`](https://github.com/AeroVega/societas/commit/276cb258a66e1229e6713cdb585e75ad5bd3f83c). The specific route and observations have not yet been logged. Treat this as owner exploration, separate from Sprint 7's scripted runs and from an uncoached first-time player test.
+**Owner playtest:** Connie reports at least an hour of hands-on play on Windows build [`276cb25`](https://github.com/AeroVega/societas/commit/276cb258a66e1229e6713cdb585e75ad5bd3f83c). The exact route was not recorded. Connie found the visuals too basic for the intended finish and the settlement halos slow to read. See the linked design follow-up. For this sprint, apply that feedback to the legibility and detail of the one historical trace, not to a broader art pass. Treat this as owner exploration, separate from Sprint 7's scripted runs and from an uncoached first-time player test.
 
 ## Read first, in this order
 
