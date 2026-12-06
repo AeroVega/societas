@@ -20,6 +20,7 @@
 - [Game direction review, Dec 4, 2026](reviews/game-direction-review-2026-12-04.md): early retention risks and the first post-life loop.
 - [World history and long-term direction, Dec 5, 2026](reviews/game-direction-review-2026-12-05.md): emergent storytelling, world memory, visual history, presentation lenses, sandbox aspirations and legacy scoring.
 - [Follow-up on world memory and peoples](reviews/game-direction-follow-up.md): what persists, how peoples split and reconnect, live conflict, population and visual detail.
+- [Playtest feedback after Sprint 10, Dec 6, 2026](reviews/2026-12-06-playtest-feedback-sprint-10.md): the first playtest of build `d9f5621`: timeline bar, camera vs. shaping, time speeds, names and compass, minimap, settlement variety, floating objects and the salt hint.
 
 ## Sprints
 
@@ -31,12 +32,12 @@
 6. **The first society loop** (merged): [prompt](sprints/06-first-society-loop.md), [report](sprints/06-first-society-loop/REPORT.md). A repeating loop of settlement, weather, indirect intervention and consequences.
 7. **Peoples that geography sets apart** (merged): [prompt](sprints/07-peoples-apart.md), [report](sprints/07-peoples-apart/REPORT.md). Distinct peoples, trade, raids, chronicles, river moves and myths.
 8. **A world that remembers** (merged): [prompt](sprints/08-world-remembers.md), [report](sprints/08-world-remembers/REPORT.md). One event, one adaptation and one visible historical trace.
-9. **Peoples in motion** (PR open): [prompt](sprints/09-peoples-in-motion.md), [plan](sprints/09-peoples-in-motion-plan.md), [report](sprints/09-peoples-in-motion/REPORT.md). Part 2's own interface with no side panel, peoples' lands and routes' traffic on the map, a split for a legible reason, and one live war.
+9. **Peoples in motion** (merged): [prompt](sprints/09-peoples-in-motion.md), [plan](sprints/09-peoples-in-motion-plan.md), [report](sprints/09-peoples-in-motion/REPORT.md). Part 2's own interface with no side panel, peoples' lands and routes' traffic on the map, a split for a legible reason, and one live war.
+10. **A bigger hand** (merged, PR #23): [prompt](sprints/10-a-bigger-hand.md), [plan](sprints/10-a-bigger-hand-plan.md), [report](sprints/10-a-bigger-hand/REPORT.md). Readable landscapes, local elevation edits and salt laid bare where the planet holds it.
 
 ### Upcoming briefs
 
 These are not evidence of shipped behavior. Recheck each against the preceding sprint before starting implementation.
 
-10. **A bigger hand** (planning draft): [draft](sprints/10-a-bigger-hand.md). Readable landscapes, local elevation edits and revealing resources the world supports.
-11. **The Trade Overhaul** (planning draft): [draft](sprints/11-the-trade-overhaul.md). Biome advantages, a deeper economy, and seafaring trade between known settlements.
+11. **The Trade Overhaul** (kickoff ready): [kickoff and draft](sprints/11-the-trade-overhaul.md). Biome advantages, a deeper economy, seafaring trade between known settlements, and a best-effort pass on the Sprint 10 playtest feedback.
 12. **The Visual Overhaul** (planning draft): [draft](sprints/12-the-visual-overhaul.md). A graphics-only sprint that adds detail and distinguishes scenery from gameplay signals.

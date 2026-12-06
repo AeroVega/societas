@@ -2,7 +2,7 @@
 
 Pull request: [#20](https://github.com/AeroVega/societas/pull/20)
 
-The brief is [09-peoples-in-motion.md](../09-peoples-in-motion.md); the plan, with a record of each phase, is [09-peoples-in-motion-plan.md](../09-peoples-in-motion-plan.md). Every rule and number below is also in the decision log of [technical-design.md](../../technical-design.md). The pull request is ready for review and is not merged: Connie merges.
+The brief is [09-peoples-in-motion.md](../09-peoples-in-motion.md); the plan, with a record of each phase, is [09-peoples-in-motion-plan.md](../09-peoples-in-motion-plan.md). Every rule and number below is also in the decision log of [technical-design.md](../../technical-design.md). The pull request was ready for review when this report was written; it is now merged into `main` (`9d5ad9d`).
 
 Branch `t3/sprint-9-peoples-in-motion`, from `main` at `7cbf6e0`. Commits: `c24a92b` (phase 1), `0053b1f` (phase 2), `b429f80` (phases 3 and 4), then verification, performance and this report.
 
