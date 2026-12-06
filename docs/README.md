@@ -19,6 +19,7 @@
 
 - [Game direction review, Dec 4, 2026](reviews/game-direction-review-2026-12-04.md): early retention risks and the first post-life loop.
 - [World history and long-term direction, Dec 5, 2026](reviews/game-direction-review-2026-12-05.md): emergent storytelling, world memory, visual history, presentation lenses, sandbox aspirations and legacy scoring.
+- [Follow-up on world memory and peoples](reviews/game-direction-follow-up.md): what persists, how peoples split and reconnect, live conflict, population and visual detail.
 
 ## Sprints
 
@@ -27,5 +28,15 @@
 3. **A living planet:** [prompt](sprints/03-living-planet.md), [plan](sprints/03-living-planet-plan.md), [report](sprints/03-living-planet/REPORT.md). A visible sun and day-night line, clouds, currents and seasons, the mini-map column, runaway Venus and Mars with a last safe point, a bigger hand, comets and volcanic ages, and the moon-forming impact.
 4. **A planet you can see working:** [prompt](sprints/04-visible-planet.md), [plan](sprints/04-visible-planet-plan.md), [report](sprints/04-visible-planet/REPORT.md). Volcanic ages, comets and steam you can see on the planet, a sky that follows the simulation, an ocean currents layer, toggles to hide the moon, sun and clouds, clouds beyond the equator, and a new brush mode.
 5. **From worldbuilding to intelligent life:** [prompt](sprints/05-worldbuilding-to-intelligent-life.md), [plan](sprints/05-worldbuilding-to-intelligent-life-plan.md), [report](sprints/05-worldbuilding-to-intelligent-life/REPORT.md). The commit that locks the planet, the eon film from first life to the first tool users, naming the species, its homeland close up, and mana-funded rain that can bring its first harvest.
-6. **The first society loop:** [prompt](sprints/06-first-society-loop.md). One people living off the land, weather that tests them with warning, two weather tools, time that slows for what matters, a record of cause and consequence, and the people's scoreboard. Ready to start; build on the merged sprint 5 handoff.
-7. **Peoples that geography sets apart:** [prompt](sprints/07-peoples-apart.md). Distinct peoples from geographic barriers, trade or conflict when they meet, living chronicles, moving a river, and myths. Waits for sprint 6.
+6. **The first society loop** (merged): [prompt](sprints/06-first-society-loop.md), [report](sprints/06-first-society-loop/REPORT.md). A repeating loop of settlement, weather, indirect intervention and consequences.
+7. **Peoples that geography sets apart** (merged): [prompt](sprints/07-peoples-apart.md), [report](sprints/07-peoples-apart/REPORT.md). Distinct peoples, trade, raids, chronicles, river moves and myths.
+8. **A world that remembers** (in progress): [prompt](sprints/08-world-remembers.md). One event, one adaptation and one visible historical trace.
+
+### Upcoming briefs
+
+These are not evidence of shipped behavior. Recheck each against the preceding sprint before starting implementation.
+
+9. **Peoples in motion** (kickoff prompt; waits for Sprint 8): [prompt](sprints/09-peoples-in-motion.md). A clearer Part 2 map, readable borders and trade activity, a legible split and one live war.
+10. **A bigger hand** (planning draft): [draft](sprints/10-a-bigger-hand.md). Readable landscapes, local elevation edits and revealing resources the world supports.
+11. **The Trade Overhaul** (planning draft): [draft](sprints/11-the-trade-overhaul.md). Biome advantages, a deeper economy, and seafaring trade between known settlements.
+12. **The Visual Overhaul** (planning draft): [draft](sprints/12-the-visual-overhaul.md). A graphics-only sprint that adds detail and distinguishes scenery from gameplay signals.

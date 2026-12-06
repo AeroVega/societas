@@ -42,14 +42,16 @@ Sprint 5 built a first slice (the species, its homeland, paid rain, the first ha
 - Playtest the loop with players who haven't read the design notes, and Connie's review of the sprint 6 decisions (the list in its report): is it a game, a waiting room, or a stream of interruptions?
 - The middle stretch: once the first villages are settled, the people grow for centuries without trouble before their land fills. Frontier troubles, or faster filling, might give that stretch its own decisions.
 - Terrain that reads better close up: sharper relief, and rivers carved into it rather than drawn over it.
-- More of the toolbelt: a single volcano, regional climate, and tools that make the late, crowded centuries answerable (sprint 7 built a river's course).
+- Extend the local toolbelt: a single raise/lower elevation brush for changes such as a pass or flood refuge, and the ability to reveal a resource the world already supports. Keep continent-scale shaping in Part 1. Regional climate and a single volcano remain future ideas.
 - Playtest the peoples (sprint 7) with players who haven't read the design notes: do they read why peoples differ, predict a raid, answer it through geography, and want to see what comes next? And Connie's review of the sprint 7 decisions (the list in its report).
 - Climate stability pressures that decide whether and where a thinking species emerges, beyond sprint 5's rule.
 
 ## 5. Society and civilization
 
 - How a society changes over time beyond food and numbers: culture, ideology, technology (sprint 6 proposes only what the first loop needs).
-- Geography shaping agriculture, resources, trade routes, culture and ideology, with no placed ideologies (sprint 7: ways of life, salt and food trade, raids; more goods, technology and ideas spreading are still to come).
+- Geography shaping agriculture, resources, trade routes, culture and ideology, with no placed ideologies (sprint 7: ways of life, salt and food trade, raids).
+- Make the reasons peoples separate legible on the map. Show where people live, what contact persists, and how habits diverge. Make sustained wars recognizable while they unfold, not a retrospective label for raids.
+- Deepen the economy through distinct goods, biome advantages and routes that respond to supply, need and access. Let seafaring connect known ports before attempting ocean exploration or discovery.
 - The invisible god: the player's acts leave fingerprints on culture beyond sprint 7's one rule (stories that change where a people settles), but nobody learns the god exists or worships it.
 - Civilization-era powers that all work through the physical world: revealing resources, opening floodplains and routes, disease, and climate events.
 - City-scale zoom.
@@ -64,7 +66,7 @@ The Dec 5 game-direction review establishes world memory and emergent storytelli
 - Civilizations may rise, divide, migrate, merge, decline or disappear. Their disappearance is not automatically failure; their influence and traces may persist.
 - Build biome-specific asset families with environmental, age, historical and cultural variants. Prefer reusable meshes, materials, seeded placement and overlays over unique high-cost assets for every combination.
 - Make the world legible at multiple zoom levels while holding the established frame-time budget.
-- Prototype the Observer, Strategist and Historical presentation lenses over the same simulation, reconciling the existing cinematic-mode idea and living chronicles rather than building duplicate systems.
+- Park the full Observer, Strategist and Historical presentation lenses until the map-first Part 2 experience is proven. When revisited, keep them over the same simulation and reconcile them with the cinematic-mode idea and living chronicles.
 - Prototype the flood-memory chain: a player intervention saves a harvest but causes flooding; later generations remember it and adapt settlement placement or architecture without the player directly instructing them.
 
 ## 7. Detective play: chronicles, crises and mastery
@@ -77,7 +79,7 @@ The Dec 5 game-direction review establishes world memory and emergent storytelli
 ## 8. Scoring, rewards and consequences
 
 - The living-world scoreboard: population, prosperity of the poorest, and happiness. Keep it focused on present conditions and revisit the pre-society meanings after the two-part structure is tested.
-- A separate world-legacy measure, as a design direction from Dec 5: reward deep, diverse, consequential history across playstyles, not simply the survival or expansion of one civilization. Prototype longevity, diversity, complexity, transformation, adaptation and visible legacy; do not reward raw counts or collapse for its own sake.
+- Parked design direction from Dec 5: a separate world-legacy measure to reward deep, diverse, consequential history across playstyles, not simply the survival or expansion of one civilization. When revisited, prototype longevity, diversity, complexity, transformation, adaptation and visible legacy; do not reward raw counts or collapse for its own sake.
 - The full reward economy: mana from more of history, and what it buys.
 - Rare, earned rewards that bend the geography pillar, such as dropping a genius into a society.
 - Consequences that come due for neglected or mistaken geography.
@@ -85,7 +87,8 @@ The Dec 5 game-direction review establishes world memory and emergent storytelli
 
 ## 9. Presentation and feel
 
-- The stylized, painterly world (about 80%) with data-forward overlays (about 20%).
+- The stylized, painterly world with data overlays on demand. Keep planetary mini-maps in Part 1; in Part 2, show societies and their activity on the map, with details available when requested.
+- Give the world a dedicated graphics pass once the society and trade views have enough activity to support. Add rich scenery without new mechanics. Anything that looks like a gameplay signal must reflect actual simulation state.
 - Camera and controls in the RTS tradition, with hotkeys and mouse.
 - Audio and music across the chapters.
 - Parked: a decision on whether a block-by-block zoom level is worth its cost, or whether the chronicles already cover it.
