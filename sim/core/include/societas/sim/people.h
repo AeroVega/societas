@@ -224,6 +224,17 @@ struct Group {
     bool load(ByteReader &r, int cells);
 };
 
+// Sprint 11 (playtest): how built-up a village's place is, for the map:
+// farmsteads among their fields, a hamlet, a village or a town. From its
+// people (how many, and how hard they work their land: a crowded district
+// draws its houses together), its trade (goods made for others and brought
+// in: a market), and how attached its people are to the place (how long
+// they have lived there, and whether they remember a flood there). Herders
+// and foragers keep camps: a hamlet at most. Nothing in the simulation
+// depends on it.
+enum class SettlementLevel : int32_t { Farmsteads = 0, Hamlet = 1, Village = 2, Town = 3 };
+SettlementLevel settlement_level(const Group &g, const LandYield &y, double now_years);
+
 // A place in words: the kind of land and the region it lies in ("the coast
 // of Tarvo"); the homeland's own district is "... of the homeland" (sprint
 // 11, the playtest: no longer a distance and a bearing from the homeland).

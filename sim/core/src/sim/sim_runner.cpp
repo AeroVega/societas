@@ -614,6 +614,10 @@ void SimRunner::publish(double tick_ms) {
         if (has_planet_) {
             if (sim_->locked()) (void)sim_->society_view();
             snap = build_snapshot(*sim_, ++version_, worker_threads_.load(), take_spare());
+            if (sim_->locked())
+                snap->settlement_levels = sim_->settlement_levels();
+            else
+                snap->settlement_levels.clear();
             {
                 std::lock_guard<std::mutex> lock(preview_mutex_);
                 snap->river_plan = RiverPlan{};

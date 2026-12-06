@@ -384,3 +384,31 @@ TEST_CASE("transport cost: timber isn't carried far over land, and nothing cross
     CHECK(g.s.links.empty());
     CHECK(g.s.routes.empty());
 }
+
+// Sprint 11 (playtest): not every village is the same: a few farmsteads, a
+// hamlet, a village, a town, by their people, their land, their trade and
+// how long they have lived there.
+TEST_CASE("settlement levels follow the people, their land, their trade and how long they have lived there") {
+    Gulf gulf;
+    SocietyWorld w;
+    gulf.l.world(w);
+    const int cell = gulf.coast_near(w, 300.0, 0.0);
+    REQUIRE(cell >= 0);
+    const LandYield &y = w.land(cell);
+    Group g;
+    g.cell = cell;
+    g.way = Way::Farming;
+    g.founded_years = 0.0;
+    auto level = [&](double pop, double age, double traded_pp) {
+        g.population = pop;
+        g.econ.last = GoodsLedger{};
+        g.econ.last.out[kTimber] = traded_pp * pop;
+        return settlement_level(g, y, age);
+    };
+    CHECK(level(60.0, 1.0, 0.0) == SettlementLevel::Farmsteads);    // a few families, new
+    CHECK(level(20000.0, 1.0, 0.0) > SettlementLevel::Hamlet);      // many people
+    CHECK(level(1200.0, 200.0, 2.0) > level(1200.0, 1.0, 0.0));     // the same people, long settled and trading: more built up
+    CHECK(level(0.95 * y.farm() / way_labour(Way::Farming), 300.0, 2.0) == SettlementLevel::Town);  // a full, old market
+    g.way = Way::Herding;
+    CHECK(level(5000.0, 300.0, 2.0) == SettlementLevel::Hamlet);    // herders keep camps
+}

@@ -139,6 +139,7 @@ struct Snapshot {
     ShapePlan shape_plan;        // sprint 10: what a stroke of the land brush would do, when armed
     RevealPlan reveal_plan;      // sprint 10: whether salt lies here, when that tool is armed
     std::vector<int32_t> reveal_cells;  // sprint 11: where it could, in the known land (that tool armed)
+    std::vector<int32_t> settlement_levels;  // sprint 11: each group's SettlementLevel, in the society's group order
 
     // Per-cell fields on the display grid.
     std::vector<float> elevation;

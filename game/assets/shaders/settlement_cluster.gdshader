@@ -5,7 +5,7 @@
 //   - UV.y <= 0.5: Organic low-poly miniature settlement cluster (pitched roofs,
 //                  courtyard plaza, warm dusk/night hearth windows) hugging terrain.
 // INSTANCE_CUSTOM: x = pop_norm (0..1), y = way (0 forage, 1 farm, 2 herd),
-//                  z = status_alert (0 calm, 0.5 lean, 1.0 hungry), w = people_hue_seed.
+//                  z = status_alert (0 calm, 0.5 lean, 1.0 hungry), w = settlement level (sprint 11).
 shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque;
 
@@ -35,6 +35,14 @@ void vertex() {
 	float beacon_vis = smoothstep(0.32, 0.72, u_zoom_blend);
 	float cluster_vis = 1.0 - smoothstep(0.28, 0.68, u_zoom_blend);
 	float part_scale = mix(cluster_vis, beacon_vis, v_is_beacon);
+	// Sprint 11 (playtest): the settlement's level (INSTANCE_CUSTOM.w: 0 farmsteads, 1 hamlet,
+	// 2 village, 3 town) shows the first 1, 3 or all 7 huts (each hut's index is UV.y / 0.05).
+	if (v_is_beacon < 0.5) {
+		float hut = floor(UV.y / 0.05 + 0.5);
+		float level = INSTANCE_CUSTOM.w;
+		float shown = level < 0.5 ? 1.0 : (level < 1.5 ? 3.0 : 7.0);
+		if (hut >= shown) part_scale = 0.0;
+	}
 	VERTEX *= part_scale;
 
 	vec4 wp = MODEL_MATRIX * vec4(VERTEX, 1.0);

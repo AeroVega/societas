@@ -381,7 +381,12 @@ func _build_settlement_mesh() -> ArrayMesh:
 		[0.05, 0.56, 0.23, 0.20, 0.20, 0.20, 0.42],
 		[-0.64, -0.14, 0.21, 0.19, 0.19, 0.18, 1.90],
 	]
+	# Sprint 11 (playtest): each hut tagged by its place in the list (UV.y, below the beacon's
+	# 0.5); the shader shows the first 1, 3 or all of them by the settlement's level.
+	var hut_i := 0
 	for h in huts:
+		var tag := hut_i * 0.05
+		hut_i += 1
 		var cx: float = h[0]
 		var cz: float = h[1]
 		var hw: float = h[2] * 0.5
@@ -403,8 +408,8 @@ func _build_settlement_mesh() -> ArrayMesh:
 		var t2: Vector3 = pt.call(hw, wh, hd)
 		var t3: Vector3 = pt.call(-hw, wh, hd)
 		var apex: Vector3 = pt.call(0.0, wh + rh, 0.0)
-		var wall_uv := Vector2(0.5, 0.0)
-		var roof_uv := Vector2(0.9, 0.0)
+		var wall_uv := Vector2(0.5, tag)
+		var roof_uv := Vector2(0.9, tag)
 		var faces := [[b0, b1, t1, t0], [b1, b2, t2, t1], [b2, b3, t3, t2], [b3, b0, t0, t3]]
 		for f in faces:
 			var fmid: Vector3 = ((f[0] as Vector3) + (f[1] as Vector3) + (f[2] as Vector3) + (f[3] as Vector3)) * 0.25
@@ -1780,7 +1785,8 @@ func hover_info(screen: Vector2) -> Dictionary:
 	if best >= 0:
 		var g: Dictionary = _settle_groups[best]
 		var way: int = int(g.get("way", 0))
-		var kind := "Village" if way == 1 else ("Herders' camp" if way == 2 else "Band of foragers")
+		var level := int(g.get("level", 2))
+		var kind: String = ["Farmsteads", "Hamlet", "Village", "Town"][clampi(level, 0, 3)] if way == 1 			else ("Herders' camp" if way == 2 else "Band of foragers")
 		var lines: Array = ["%s of %s · %s people" % [kind, names.get(int(g["people"]), "?"), Part2Hud.num(g["population"])]]
 		if float(g.get("hunger", 0.0)) > 0.1:
 			lines.append("Hungry now")

@@ -219,3 +219,17 @@ TEST_CASE("the trade overhaul: write the walkthrough's saves (tool)" * doctest::
     for (const RecordEntry &e : sim.society().record)
         if (e.kind == RecordKind::Trade && e.years - t0 > 200.0) std::printf("  y%6.1f %s\n", e.years - t0, e.title.c_str());
 }
+
+TEST_CASE("sprint 11: settlement levels on the default world (diagnostic)" * doctest::skip()) {
+    Simulation sim;
+    default_world(sim);
+    const double t0 = sim.time_years();
+    for (const double year : {150.0, 250.0, 350.0, 500.0}) {
+        run_to(sim, t0, year);
+        int levels[4] = {};
+        SocietyWorld &w = sim.society_world_mut();
+        for (const Group &g : sim.society().groups) ++levels[static_cast<int>(settlement_level(g, w.land(g.cell), sim.time_years()))];
+        std::printf("year %.0f: %zu villages: farmsteads %d, hamlets %d, villages %d, towns %d\n", year, sim.society().groups.size(),
+                    levels[0], levels[1], levels[2], levels[3]);
+    }
+}

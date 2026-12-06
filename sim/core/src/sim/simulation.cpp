@@ -1263,6 +1263,14 @@ ShapePlan Simulation::plan_shape(const Vec3 &where, bool raise, double step_m) {
     return societas::plan_shape(society_, society_world_, normalize(where), raise, step_m);
 }
 
+std::vector<int32_t> Simulation::settlement_levels() {
+    std::vector<int32_t> out;
+    out.reserve(society_.groups.size());
+    for (const Group &g : society_.groups)
+        out.push_back(static_cast<int32_t>(settlement_level(g, society_world_.land(g.cell), time_years_)));
+    return out;
+}
+
 const std::vector<int32_t> &Simulation::reveal_candidates() {
     const std::string key = std::to_string(society_.deposits.size()) + "|" + std::to_string(society_.next_land_edit) + "|" +
                             std::to_string(static_cast<int>(society_.known_km / 25.0)) + "|" + std::to_string(society_.groups.size());

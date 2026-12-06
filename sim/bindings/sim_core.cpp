@@ -450,7 +450,15 @@ void SimCore::sync_settlement_multimesh(const Ref<MultiMesh> &mm, const PackedVe
         const double pop = std::max(g.population, 10.0);
         const double log_pop = std::log(pop / 10.0) / kLog10;
         // Refined sizing: organic miniature hamlet cluster close up, crisp constellation beacon from orbit.
-        const double km = (0.95 + 1.05 * log_pop) * (close ? 1.55 : 1.90);
+        // Sprint 11 (playtest): farmsteads draw small, towns large (the shader shows 1, 3 or 7 huts by level).
+        const core::SettlementLevel level = static_cast<size_t>(i) < s.settlement_levels.size()
+                                                ? static_cast<core::SettlementLevel>(s.settlement_levels[static_cast<size_t>(i)])
+                                                : core::SettlementLevel::Village;
+        const double level_scale = level == core::SettlementLevel::Farmsteads ? 0.6
+                                   : level == core::SettlementLevel::Hamlet   ? 0.8
+                                   : level == core::SettlementLevel::Town     ? 1.45
+                                                                              : 1.0;
+        const double km = (0.95 + 1.05 * log_pop) * (close ? 1.55 : 1.90) * level_scale;
         const real_t r = static_cast<real_t>(km / planet_km);
         const real_t ry = r * static_cast<real_t>(close ? 1.15 : 0.35);
 
@@ -506,7 +514,8 @@ void SimCore::sync_settlement_multimesh(const Ref<MultiMesh> &mm, const PackedVe
         out[16] = pop_norm;
         out[17] = static_cast<float>(static_cast<int>(g.way));
         out[18] = alert;
-        out[19] = seed_hash;
+        out[19] = static_cast<float>(static_cast<int>(level));  // sprint 11: the settlement's level (was an unused seed)
+        (void)seed_hash;
     }
     mm->set_buffer(settlement_buffer_);
 }
@@ -1112,6 +1121,7 @@ Dictionary SimCore::get_state() const {
             ec["fiber_met"] = g.econ.fiber_met;
             e["econ"] = ec;
         }
+        e["level"] = groups.size() < static_cast<int64_t>(s.settlement_levels.size()) ? s.settlement_levels[static_cast<size_t>(groups.size())] : 2;
         groups.push_back(e);
     }
     for (const auto &p : so.problems) {

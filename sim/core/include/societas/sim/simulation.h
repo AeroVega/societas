@@ -201,6 +201,8 @@ public:
     RevealPlan plan_reveal(const Vec3 &where);
     // Sprint 11: where salt can be laid bare in the known land (cached until the land, the salt or the known land changes).
     const std::vector<int32_t> &reveal_candidates();
+    // Sprint 11: each group's settlement level (people.h), in the society's group order.
+    std::vector<int32_t> settlement_levels();
     // Changes whenever the player reshapes the ground (the view rebuilds its close-up terrain).
     int32_t land_serial() const { return society_.next_land_edit; }
     // The climate's normals kept at the commit, one per display cell (half floats).
