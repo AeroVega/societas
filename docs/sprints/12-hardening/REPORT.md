@@ -140,6 +140,56 @@ Answered by the owner on Dec 7. The code does not yet reflect these answers exce
 3. **Troubles' targets beyond the known land:** rethink trouble targets. At the minimum, tone them down: too many are distracting to play. The drawn-back-into-reach rule as built is not the final answer. **Built (the minimum)**, in the commit titled "Show one trouble's target at a time": the target ring is drawn for one trouble at a time (the open, not-easing warning or crisis with the most people at risk) instead of every warning and crisis whose target lies more than 60 km away. The drawing-back rule is kept. Check that fails without it: the native test "only one trouble's target is shown at a time, and far fewer than before". Result over 400 years on the scenario world with the new homeland: 2,518 problem readings (the old figure, 2,007, was on the old homeland's history); every reading's target lies in the known land (the earlier test, unchanged, passes); target rings shown in 225 ticks against 509 ring-ticks under the old rule (56% fewer), and the old rule drew more than one ring in 152 ticks. Alternatives left for the owner, none built because each needs a design choice: (a) draw a target ring only in a crisis, not in a warning; (b) draw it only while the player has the mana to answer; (c) no rings at all, only the words in the panel and the record; (d) choose a target by what the weather could reach rather than drawing the river's upper reaches back toward the homeland; (e) show the ring only for the trouble the player has opened in the panel.
 4. **The Options rows:** keep both the Graphics and Earth-years rows. The game will later get a full settings page, and these rows are its start. **Checked, no change** (after decision 2): the flow test builds an `OptionsPanel` and requires its Graphics row (with all three presets) and its Earth-years row, and the Earth-years row, the one control, switches the calendar and the slow speeds together (the Options row's text and the setting are unchanged; its row label now reads "Calendar and slow speeds (age of life)"). Graphics at Low and Medium was not re-run.
 
+### Dec 7 follow-up: the four decisions built
+
+Baseline: Sprint 12's final code at `91d8884` (the two docs-only commits after it, `6ab3840` and `f658d73`, changed no code). Commits, in order: `59338b7` the homeland follows the biome rule (decision 1); `f2500a8` one trouble's target at a time (decision 3); `62ba923` slow speeds count the planet's own day and keep the weather animating (decision 2); this report's commit (docs). Decision 4 is a check, covered by decision 2's flow-test check and needs no commit of its own.
+
+| Decision | Status | Check that fails without it |
+| --- | --- | --- |
+| 1. Drop the closed-canopy homeland test | Built (`59338b7`) | Native test "the eons' forest is the biome rule's forest" |
+| 2. Slow speeds keep the world animating, in the planet's day | Built (`62ba923`) | Native tests "the slow speeds count the planet's own day..." and "a weather event comes and goes on screen at the slow speeds"; flow test's units and Options-row checks; `slow_shots.gd` measurements (above) |
+| 3. Fewer trouble targets | The minimum built (`f2500a8`); the rethink waits for the owner | Native test "only one trouble's target is shown at a time, and far fewer than before" |
+| 4. Keep both Options rows | Checked, no change | Flow test "Options keeps its Graphics row and its Earth-years row" |
+
+Checks run on the final code, with results:
+
+| Check | Result |
+| --- | --- |
+| Baseline `tools/ci.ps1` at `91d8884` | All four stages passed: native 267 passed, 0 failed, 38 skipped (826,833 assertions); bounds-checked subset 117 passed, 0 failed; smoke and flow tests passed; launcher vet and tests passed |
+| Final `tools/ci.ps1`, native stages | 271 passed, 0 failed, 38 skipped (836,016 assertions); bounds-checked subset 118 passed, 0 failed (107,708 assertions) |
+| Final `tools/smoke-test.ps1 -NoBuild` (smoke and flow tests, stderr scanned) | Passed, no script errors. The CI's first flow run failed on a script error that the new Options-row check exposed: `UiMotion._process` assigned a freed slider to a typed variable. Fixed in `62ba923`; the stage then passed. |
+| Launcher stage | Passed in the baseline run; unchanged since |
+| Strict native budgets (`...fits the 33 ms budget`), base and new alternating three times | All pass, base and new. 1 My/s tick + half a snapshot: base 30.7, 29.8, 29.5 ms; new 29.6, 29.4, 29.7 ms. Part 2 at 30 years/s: base 7.5, 7.6, 7.5 ms; new 5.6, 5.4, 5.4 ms (the new history has fewer places at that point: 109 against 169). Part 2 at 1 year/s: base 7.7, 7.8, 7.8 ms; new 7.4, 7.2, 7.2 ms |
+| Walkthrough saves regenerated | world remembers (y350, y620), peoples in motion (y100, y510) and the trade overhaul (now y400, y418, y420) all write their saves; the near-life fixtures are unchanged |
+
+Frame times (`tools/benchmark.ps1`, 2560 x 1440 fullscreen, RX 9070 XT, base and new alternating, two rounds each). Base is `91d8884` built in a scratch worktree; new is this branch.
+
+| | Base | New |
+| --- | --- | --- |
+| Part 1 (19 segments): average fps | 286.3, 284.9 | 285.0, 285.3 |
+| Part 1: overall 1% low | 82.5, 81.1 fps | 81.5, 80.6 fps |
+| Part 1: worst segment's 1% low | 65.6, 65.6 fps | 66.4, 61.2 fps |
+| Part 2, year-510 save from the new history: average fps | 135.6, 133.8 | 135.9, 135.2 |
+| Part 2, same save: overall 1% low | 20.8, 20.7 fps | 21.1, 20.6 fps |
+| Part 2, same save: longest frame | 71.0, 80.2 ms | 69.6, 73.1 ms |
+| Part 2, year-510 save from the old history (one run each): average, 1% low, longest frame | 157.4 fps, 66.6 fps, 30.0 ms | 158.2 fps, 68.5 fps, 29.6 ms |
+
+The two builds cost the same, so decisions 2 and 3 add no measurable frame cost. **The year-510 world that decision 1 produces is much heavier for the view: Part 2's 1% low falls from about 67 fps to about 21 fps, in both builds.** The frames that fall are the segments at 3, 10 and 30 years a second and those with a tool armed (1% lows 17 to 20 fps, longest frame 65 to 71 ms); a season a second and a year a second stay at 49 to 56 fps. A profile of the new build on that save (`--profile`) puts it in `society_view`'s sync on the main thread: 10.0 ms on average and 59 ms at worst at 3 years a second, against 2.5 ms and 27 ms at a year a second. The native tick is not the cause (3.5 ms at 30 years a second). The cause inside the view was not found. This breaks Sprint 12's Part 2 budget (1% low at or above 60 fps) on the new default history; it needs its own fix before Sprint 13's scenes, and the fix is outside this task's scope (the view's rules, not a decision). The new history's year 510 holds about 480,000 people in 41 to 49 villages (against about 48,000 people in 46 villages); the per-group and per-route work in the view is the first place to look.
+
+Which Part 2 views froze at the slow speeds, and what moves now: see "Slow speeds: what froze".
+
+Playtest status: **not played.** Everything above is scripted checks, captures and measurements. The matched captures are in the scratch folder of this run (`slow_shots.gd` output: frames at each slow speed, close-up and from orbit, planet and Earth units); no one compared them by eye beyond the numbers listed.
+
+Known limits and remaining owner decisions from this work:
+
+- The new history's Part 2 frame time (above).
+- Trouble targets: only the minimum is built. Alternatives (a) to (e) are in decision 3's entry above.
+- The sun and the land at a second and a minute a second stay near-still (true rates); whether to fake motion there is open.
+- Capture scripts that name districts around the old homeland (`land_shots.gd`'s three cells, `memory_shots.gd`'s `PLACE_CELL`, the salt view's "830 km west") were not updated.
+- `tools/peoples-in-motion.ps1 -War` no longer starts before a war.
+- The default planet's solar day is 1.0025 Earth days, so the Earth-units switch changes the slow speeds by a quarter of a percent there; the difference shows on planets with another day (tested on a 30-hour day) and on a tidally locked planet (an Earth day is used).
+- Graphics at Low and Medium were not re-run.
+
 ### Decision 1: the homeland moved
 
 With the closed-canopy test gone, the eons score a candidate homeland's forest-and-open-land mosaic with the biome rule's forest (`homeland_forest`). On the seed-1 level-7 world (the eon test's world) the homeland moved from 22°S 134°E (2,053 mm, 16.2 C) to 35°S 48°E (543 mm, 5.4 C, a cool grassland-and-forest edge). Why: the biome rule counts every forest biome as forest (temperate forest from 700 mm, boreal from 3 C), so land the old test called open now counts as forest and the mosaic score favours other places.
