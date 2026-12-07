@@ -45,6 +45,8 @@ Sprint 5 built a first slice (the species, its homeland, paid rain, the first ha
 - The local toolbelt (sprint 10: the land brush and salt laid bare): playtest whether players use a pass or raised ground and read what people made of it. On the default world nothing within the brush's reach blocks a crossing; a world with a narrow range between peoples would test the pass. Keep continent-scale shaping in Part 1. Regional climate and a single volcano remain future ideas.
 - Playtest the peoples (sprint 7) with players who haven't read the design notes: do they read why peoples differ, predict a raid, answer it through geography, and want to see what comes next? And Connie's review of the sprint 7 decisions (the list in its report).
 - Climate stability pressures that decide whether and where a thinking species emerges, beyond sprint 5's rule.
+- The first homeland follows the biome rule (owner, Dec 7): the old closed-canopy test goes, so the default world's homeland may move and its walkthroughs and scenario tests change with it.
+- Rethink trouble targets (owner, Dec 7): at the minimum, fewer of them, since too many distract from play. The rule that draws a target back into the known land is not final.
 
 ## 5. Society and civilization
 
@@ -89,12 +91,13 @@ The Dec 5 game-direction review establishes world memory and emergent storytelli
 ## 9. Presentation and feel
 
 - The stylized, painterly world with data overlays on demand. Keep planetary mini-maps in Part 1; in Part 2, show societies and their activity on the map, with details available when requested.
-- Give the world a dedicated graphics pass once the society and trade views have enough activity to support. Add rich scenery without new mechanics. Anything that looks like a gameplay signal must reflect actual simulation state.
+- Give the world a dedicated graphics pass once the society and trade views have enough activity to support. Sprint 12 added the Low, Medium and High presets and the frame budget; Sprint 13 is the visual overhaul. Add rich scenery without new mechanics. Anything that looks like a gameplay signal must reflect actual simulation state.
 - Camera and controls in the RTS tradition, with hotkeys and mouse.
+- Slow Part 2 speeds keep the world moving, so the player can explore without pausing it (owner, Dec 7). Their units are the planet's own day by default, and the existing "Count Earth years" Options row switches them to Earth-equivalent units (owner, Dec 7). Not built yet.
 - Audio and music across the chapters.
 - Parked: a decision on whether a block-by-block zoom level is worth its cost, or whether the chronicles already cover it.
 - HDR and 10-bit colour output on displays that support them, if the engine allows it.
-- Accessibility and options.
+- Accessibility and a full settings page. Options has two rows so far, Graphics (Low, Medium, High) and "Count Earth years", both kept (owner, Dec 7).
 - Parked: a **cinematic mode** (Connie, Dec 4, 2026): "one where the game shows none of the data visualization, and cranks up the graphics quality for the player to watch and enjoy as the timeline goes by."
 
 ## 10. Sandbox aspirations and endgame

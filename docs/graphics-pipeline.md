@@ -2,6 +2,12 @@
 
 This document summarizes the four-pass graphics upgrade implemented across the Godot 4.7 Forward+ renderer and C++ GDExtension (`SimCore`).
 
+## Quality presets and the renderer (Sprint 12)
+
+- **Vulkan through Forward+:** `project.godot` sets `rendering_device/driver` and `driver.windows` to `vulkan`, with no Direct3D 12 fallback. The benchmark reports the driver the game actually got.
+- **Three presets** (`game/scripts/graphics_quality.gd`, the one table): Low, Medium and High, chosen in Options. High is the default and the look the passes below describe; the values in Pass 3 are High's. Low renders 3D at 75% and upscales with FSR, uses 2048-texel shadows with two splits, no MSAA, no ambient occlusion or indirect light; Medium uses 2048-texel shadows, 2× MSAA and ambient occlusion, without indirect light. Only High's frame rate has been benchmarked.
+- A new knob is one more entry in the table plus one line in `apply()`, or in the view that reads it.
+
 ## Pass 1 — Procedural Triplanar Terrain & Bathymetric Water
 
 - **`game/assets/shaders/planet_surface.gdshaderinc`**: Shared spatial surface module included by both `globe.gdshader` and `region.gdshader`.

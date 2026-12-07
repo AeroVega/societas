@@ -365,6 +365,15 @@ The common measure across these playstyles should be the depth and diversity of 
 - **Base game stays on the home planet:** scope is fenced to one planet for now.
 - **Future expansion, the whole solar system:** other planets and moons shape how easily a society advances (imagine humanity without the Moon or Mars). Shaping them extends the geography god's influence past the cradle, and a moon is geography on a bigger scale. Not to be forgotten, but parked until the base game is built.
 
+### Owner decisions, Dec 7, 2026
+
+Decided by Connie after the Sprint 12 report, which lists them with their context ([report](sprints/12-hardening/REPORT.md)). The game does not yet reflect them except where noted in the technical design's decision log.
+
+- **Past decisions don't hold the game back.** The project is ambitious and forward-looking. The old closed-canopy rule for the first tool users' homeland is dropped, so the homeland follows the biome rule and may move. Earlier choices are revisited when new mechanics and information call for it.
+- **Slow speeds keep the world alive.** Speeds below a season exist so the player can explore the world without pausing it. The world keeps animating at them (weather, sun, land, routes and their traffic), so the player never has to stop the world to look around. The art direction leans on this: the world should feel animated and lively. Their units are the planet's own day by default, so a day a second is one of the planet's days; the existing Options row "Count Earth years, not the planet's" switches them to Earth-equivalent units. It is one control, not two.
+- **Trouble targets are rethought.** At a minimum they are toned down: too many of them distract from the game. The rule that draws a trouble's target back into the known land is not the final design.
+- **Options keeps its new rows.** Graphics and Earth years stay. Options will become a full settings page as the game's menus grow.
+
 ## Open questions
 
 - [x] What does the player do during the slow early eons so the opening hooks them?

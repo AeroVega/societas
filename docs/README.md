@@ -36,10 +36,10 @@
 9. **Peoples in motion** (merged): [prompt](sprints/09-peoples-in-motion.md), [plan](sprints/09-peoples-in-motion-plan.md), [report](sprints/09-peoples-in-motion/REPORT.md). Part 2's own interface with no side panel, peoples' lands and routes' traffic on the map, a split for a legible reason, and one live war.
 10. **A bigger hand** (merged, PR #23): [prompt](sprints/10-a-bigger-hand.md), [plan](sprints/10-a-bigger-hand-plan.md), [report](sprints/10-a-bigger-hand/REPORT.md). Readable landscapes, local elevation edits and salt laid bare where the planet holds it.
 
-### Upcoming briefs
+### Recent and upcoming briefs
 
 These are not evidence of shipped behavior. Recheck each against the preceding sprint before starting implementation.
 
-11. **The Trade Overhaul** (kickoff ready): [kickoff and draft](sprints/11-the-trade-overhaul.md). Biome advantages, a deeper economy, seafaring trade between known settlements, and a best-effort pass on the Sprint 10 playtest feedback.
-12. **Hardening** (kickoff ready): [kickoff](sprints/12-hardening.md). No new features: the planet frozen at the commit, rain from reshaped land, planet years, food by biome, the frame and tick budget, threads and saves, and the rest of the Dec 6 adversarial review.
+11. **The Trade Overhaul** (done, merged in PR #25): [kickoff and draft](sprints/11-the-trade-overhaul.md). Biome advantages, a deeper economy, seafaring trade between known settlements, and a best-effort pass on the Sprint 10 playtest feedback.
+12. **Hardening** (done; PR open, not merged): [kickoff](sprints/12-hardening.md), [report](sprints/12-hardening/REPORT.md). No new features: the planet frozen at the commit, rain from reshaped land, planet years, food by biome, the frame and tick budget, threads and saves, and the rest of the Dec 6 adversarial review.
 13. **The Visual Overhaul** (kickoff ready): [kickoff](sprints/13-the-visual-overhaul.md). A graphics-only sprint that adds detail and distinguishes scenery from gameplay signals, after Sprint 12 frees the frame budget.
