@@ -1,9 +1,11 @@
 // Close-up terrain for the discovered region (sprint 5): deterministic on
 // every visit, bounded detail over the cells, and only where it was asked for.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "doctest/doctest.h"
 #include "societas/sim/region.h"
@@ -145,6 +147,44 @@ TEST_CASE("things placed on the close-up land stand on its mesh, not on detail t
     const Vec3 far = normalize(centre * std::cos(radius * 2.0 / R) + normalize(cross(centre, Vec3{0, 0, 1})) * std::sin(radius * 2.0 / R));
     CHECK(region_surface_m(sim.grid(), sim.elevation(), seed, R, centre, radius, side, far, sea) ==
           doctest::Approx(std::max(region_height_m(sim.grid(), sim.elevation(), seed, R, far, 1.0), sea)));
+}
+
+TEST_CASE("many points at once: the same heights as one at a time, the detail noise built once") {
+    Simulation sim;
+    planet(sim);
+    const double R = sim.params().radius_km, radius = 700.0, sea = sim.params().ocean_level_m;
+    const uint64_t seed = sim.config().seed;
+    const Vec3 centre = normalize(Vec3{0.6, 0.5, 0.3});
+    std::vector<Vec3> dirs;
+    std::vector<double> edges;
+    for (int k = 0; k < 400; ++k) {
+        const double a = 0.0005 * k, b = 0.0007 * ((k * 37) % 400);
+        dirs.push_back(normalize(centre + Vec3{a - 0.1, b - 0.14, 0.05 * std::sin(0.1 * k)}));
+        edges.push_back((k % 5) * 0.25);  // 0 to 1: the last no detail at all
+    }
+    std::vector<double> hs, ss;
+    region_heights_m(sim.grid(), sim.elevation(), seed, R, dirs, edges, hs);
+    region_surfaces_m(sim.grid(), sim.elevation(), seed, R, centre, radius, 60, dirs, sea, ss);
+    REQUIRE(hs.size() == dirs.size());
+    REQUIRE(ss.size() == dirs.size());
+    using Clock = std::chrono::steady_clock;
+    const auto t0 = Clock::now();
+    std::vector<double> one(dirs.size()), one_s(dirs.size());
+    for (size_t i = 0; i < dirs.size(); ++i) {
+        one[i] = region_height_m(sim.grid(), sim.elevation(), seed, R, dirs[i], edges[i]);
+        one_s[i] = region_surface_m(sim.grid(), sim.elevation(), seed, R, centre, radius, 60, dirs[i], sea);
+    }
+    const auto t1 = Clock::now();
+    region_heights_m(sim.grid(), sim.elevation(), seed, R, dirs, edges, hs);
+    region_surfaces_m(sim.grid(), sim.elevation(), seed, R, centre, radius, 60, dirs, sea, ss);
+    const auto t2 = Clock::now();
+    MESSAGE("400 points, heights and surfaces: one at a time "
+            << std::chrono::duration<double, std::milli>(t1 - t0).count() << " ms, at once "
+            << std::chrono::duration<double, std::milli>(t2 - t1).count() << " ms");
+    for (size_t i = 0; i < dirs.size(); ++i) {
+        CHECK(hs[i] == one[i]);
+        CHECK(ss[i] == one_s[i]);
+    }
 }
 
 // The same on the default world, with the patch the game builds for its known

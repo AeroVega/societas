@@ -84,6 +84,8 @@ double height_with(const GradientNoise &noise, const HexGrid &grid, const std::v
         lo = std::min(lo, e);
         hi = std::max(hi, e);
     }
+    const double fade = 1.0 - smooth01((edge - region::kEdgeFadeStart) / (1.0 - region::kEdgeFadeStart));
+    if (fade <= 0.0) return h;  // no detail at the edge: skip its eleven octaves
     // Rougher where the cells already differ (mountains), gentle on plains.
     const double amp =
         std::min(region::kDetailMaxM, region::kDetailBaseM + region::kDetailReliefShare * (hi - lo));
@@ -92,7 +94,6 @@ double height_with(const GradientNoise &noise, const HexGrid &grid, const std::v
     const double ridges = noise.ridged(p * 1.7 + Vec3{3.1, 7.4, 1.9}, 5) - 0.5;
     const double ridged_share = smooth01((hi - lo - 300.0) / 1500.0);  // ridges where the relief is high
     const double detail = amp * ((1.0 - ridged_share) * rolling + ridged_share * 1.6 * ridges);
-    const double fade = 1.0 - smooth01((edge - region::kEdgeFadeStart) / (1.0 - region::kEdgeFadeStart));
     return h + detail * fade;
 }
 
@@ -153,11 +154,13 @@ RegionPatch build_region_patch(const HexGrid &grid, const std::vector<float> &el
     return patch;
 }
 
-double region_surface_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
-                        const Vec3 &center, double radius_km, int side, const Vec3 &dir, double sea_m) {
+namespace {
+
+double surface_with(const GradientNoise &noise, const HexGrid &grid, const std::vector<float> &elevation,
+                    double planet_radius_km, const Vec3 &center, double radius_km, int side, const Vec3 &dir,
+                    double sea_m) {
     const Vec3 c = normalize(center), d = normalize(dir);
     const double angle_radius = radius_km / planet_radius_km;
-    const GradientNoise noise = detail_noise(seed);
     const double r = angle_between(c, d);
     if (side < 2 || angle_radius <= 0.0 || r > angle_radius * 1.42)
         return std::max(height_with(noise, grid, elevation, planet_radius_km, d, 1.0), sea_m);
@@ -199,6 +202,30 @@ double region_surface_m(const HexGrid &grid, const std::vector<float> &elevation
     }
     const double hc = vertex(i0, j0 + 1);
     return ha + fy * (hc - ha) + fx * (hd - hc);
+}
+
+}  // namespace
+
+double region_surface_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
+                        const Vec3 &center, double radius_km, int side, const Vec3 &dir, double sea_m) {
+    return surface_with(detail_noise(seed), grid, elevation, planet_radius_km, center, radius_km, side, dir, sea_m);
+}
+
+void region_heights_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
+                      const std::vector<Vec3> &dirs, const std::vector<double> &edges, std::vector<double> &out) {
+    const GradientNoise noise = detail_noise(seed);
+    out.resize(dirs.size());
+    for (size_t i = 0; i < dirs.size(); ++i)
+        out[i] = height_with(noise, grid, elevation, planet_radius_km, dirs[i], i < edges.size() ? edges[i] : 0.0);
+}
+
+void region_surfaces_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
+                       const Vec3 &center, double radius_km, int side, const std::vector<Vec3> &dirs, double sea_m,
+                       std::vector<double> &out) {
+    const GradientNoise noise = detail_noise(seed);
+    out.resize(dirs.size());
+    for (size_t i = 0; i < dirs.size(); ++i)
+        out[i] = surface_with(noise, grid, elevation, planet_radius_km, center, radius_km, side, dirs[i], sea_m);
 }
 
 uint64_t RegionPatch::fingerprint() const {

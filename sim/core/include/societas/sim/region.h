@@ -60,4 +60,13 @@ RegionPatch build_region_patch(const HexGrid &grid, const std::vector<float> &el
 double region_surface_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
                         const Vec3 &center, double radius_km, int side, const Vec3 &dir, double sea_m);
 
+// The same for many directions at once, the detail noise built once (it is
+// a seeded shuffle: building it per point cost more than the heights).
+// `edges` holds each point's edge (as region_height_m's); missing ones are 0.
+void region_heights_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
+                      const std::vector<Vec3> &dirs, const std::vector<double> &edges, std::vector<double> &out);
+void region_surfaces_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
+                       const Vec3 &center, double radius_km, int side, const std::vector<Vec3> &dirs, double sea_m,
+                       std::vector<double> &out);
+
 }  // namespace societas

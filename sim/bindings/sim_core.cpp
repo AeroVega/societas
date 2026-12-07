@@ -690,17 +690,19 @@ PackedVector3Array SimCore::surface_points(const Vector3 &center, double radius_
     const bool on_patch = detail && patch_side_ >= 2 && std::fabs(patch_radius_km_ - radius_km) < 1e-6 &&
                           (patch_center_ - center).length() < 1e-6;
     const core::Vec3 pc = core::normalize(to_core(patch_center_));
-    for (int64_t i = 0; i < dirs.size(); ++i) {
-        const core::Vec3 d = core::normalize(to_core(dirs[i]));
-        double h = 0.0;
-        if (on_patch) {
-            h = core::region_surface_m(*s.grid, s.elevation, s.config.seed, R, pc, patch_radius_km_, patch_side_, d, sea);
-        } else {
-            const double edge = detail ? core::angle_between(c, d) / angle_radius : 1.0;
-            h = std::max(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, d, std::min(edge, 1.0)), sea);
-        }
-        out.set(i, to_godot(d * (1.0 + scale * h)));
+    std::vector<core::Vec3> ds(static_cast<size_t>(dirs.size()));
+    for (int64_t i = 0; i < dirs.size(); ++i) ds[static_cast<size_t>(i)] = core::normalize(to_core(dirs[i]));
+    std::vector<double> hs;
+    if (on_patch) {
+        core::region_surfaces_m(*s.grid, s.elevation, s.config.seed, R, pc, patch_radius_km_, patch_side_, ds, sea, hs);
+    } else {
+        std::vector<double> edges(ds.size(), 1.0);
+        if (detail)
+            for (size_t i = 0; i < ds.size(); ++i) edges[i] = std::min(core::angle_between(c, ds[i]) / angle_radius, 1.0);
+        core::region_heights_m(*s.grid, s.elevation, s.config.seed, R, ds, edges, hs);
+        for (double &h : hs) h = std::max(h, sea);
     }
+    for (size_t i = 0; i < ds.size(); ++i) out.set(static_cast<int64_t>(i), to_godot(ds[i] * (1.0 + scale * hs[i])));
     return out;
 }
 
