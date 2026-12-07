@@ -633,3 +633,72 @@ TEST_CASE("the salt hint marks exactly the districts where salt can be laid bare
     const std::vector<int32_t> after = reveal_candidates(s, w, reach);
     CHECK(std::find(after.begin(), after.end(), sl.dry_hollow) == after.end());
 }
+
+// Sprint 12 (owner's decision 2): ground raised across the wind wrings rain
+// from the air on its windward side and leaves its lee drier, downwind too.
+TEST_CASE("a ridge raised across the wind dries the lee side") {
+    Simulation sim;
+    WorldConfig cfg;
+    cfg.seed = 3;
+    cfg.use_presets = true;
+    cfg.grid_level = 7;
+    cfg.climate_level = 5;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::of(CommandType::Commit));
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    const double end = sim.time_years() + 120.0;
+    while (sim.time_years() < end) {
+        if (sim.paused()) sim.apply(Command::set_paused(false));
+        sim.step();
+    }
+    const HexGrid &g = sim.grid();
+    const Vec3 at = sim.species().origin;
+    const int c0 = g.cell_at(at);
+    double east = 0.0, north = 0.0;
+    sim.wind_at(at, east, north);
+    REQUIRE(std::hypot(east, north) > 0.3);
+    // Cells along the wind through the centre: upwind (k < 0) and downwind.
+    auto step = [&](int c, double sign) {
+        int best = -1;
+        double most = 0.0;
+        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
+            const double along = sign * (g.neighbor_dir_east(e) * east + g.neighbor_dir_north(e) * north);
+            if (along > most) {
+                most = along;
+                best = g.neighbor(e);
+            }
+        }
+        return best;
+    };
+    std::vector<int> lee, windward;
+    for (int c = c0, k = 0; k < 4 && c >= 0; ++k) lee.push_back(c = step(c, 1.0));
+    windward.push_back(step(c0, -1.0));
+    const auto rain = [&](int c) { return static_cast<double>(half_to_float(sim.normal_rain()[c])); };
+    double lee_before = 0.0, wind_before = rain(windward[0]);
+    for (int c : lee) lee_before += rain(c);
+    // The tallest stroke the people's mana allows.
+    double step_m = 0.0;
+    for (double s : {ground::kMaxStepM, 100.0, 50.0, ground::kMinStepM}) {
+        const ShapePlan p = sim.plan_shape(at, true, s);
+        if (p.valid && p.affordable) {
+            step_m = s;
+            break;
+        }
+    }
+    REQUIRE(step_m > 0.0);
+    sim.apply(Command::shape_land(at, true, step_m));
+    double lee_after = 0.0;
+    for (int c : lee) lee_after += rain(c);
+    MESSAGE("raised " << step_m << " m: windward " << wind_before << " -> " << rain(windward[0]) << " mm, lee (4 districts) "
+                      << lee_before << " -> " << lee_after << " mm");
+    CHECK(rain(windward[0]) > wind_before);
+    CHECK(lee_after < lee_before);
+    // A save carries the new rain, and a replay makes the same.
+    const std::vector<uint8_t> bytes = sim.save();
+    Simulation copy;
+    REQUIRE(copy.load(bytes.data(), bytes.size(), error));
+    CHECK(copy.normal_rain() == sim.normal_rain());
+}

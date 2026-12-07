@@ -1421,12 +1421,74 @@ void Simulation::shape_land(const Vec3 &where, bool raise, double step_m) {
     if (!locked() || !society_world_.ready()) return;
     const ShapePlan plan = societas::plan_shape(society_, society_world_, normalize(where), raise, step_m);
     const std::vector<float> flow_before = society_world_.drainage().flow_km3;
+    // Owner's decision 2: the rain follows the new ground. The slopes the
+    // change can touch are its districts and their neighbours.
+    std::vector<int32_t> slopes;
+    for (const int32_t c : plan.cells) {
+        slopes.push_back(c);
+        for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e) slopes.push_back(grid_->neighbor(e));
+    }
+    std::sort(slopes.begin(), slopes.end());
+    slopes.erase(std::unique(slopes.begin(), slopes.end()), slopes.end());
+    std::vector<double> oro_before(slopes.size());
+    for (size_t i = 0; i < slopes.size(); ++i) oro_before[i] = climate_->year_orographic_factor(slopes[i]);
     if (!societas::shape_land(society_, society_world_, species_, plan, elevation_, normal_temp_, time_years_)) return;
     // The climate's own picture of the land follows too, as it would after a load.
     terrain_dirty_ = true;
+    settle();
+    reshape_rain(slopes, oro_before);
     build_society_world();  // the drainage, the yields and the travel costs on the new ground
     societas::land_shaped(society_, society_world_, species_, time_years_, &flow_before);
     bump_eon_serial();
+}
+
+// Owner's decision 2 (Dec 6, 2026): raising or cutting ground changes the
+// local rain the way a ridge would, worked out from the frozen year's winds.
+// Each slope's rain moves with the factor the downscale gives it (wetter
+// windward, drier lee: climate.h, year_orographic_factor). The water a
+// windward slope newly wrings from the air is missing downwind: a rain
+// shadow over the next few districts along the wind, the nearest losing most.
+void Simulation::reshape_rain(const std::vector<int32_t> &slopes, const std::vector<double> &oro_before) {
+    constexpr int kShadowSteps = 4;
+    constexpr double kShadowShare[kShadowSteps] = {0.4, 0.3, 0.2, 0.1};
+    constexpr double kDriestShare = 0.35;  // the downscale's own floor on a slope's factor
+    const double sea = society_.sea_level_m;
+    const double r2 = params_.radius_km * params_.radius_km;
+    auto rain_at = [&](int c) { return static_cast<double>(half_to_float(normal_rain_[c])); };
+    auto set_rain = [&](int c, double mm) { normal_rain_[c] = float_to_half(static_cast<float>(std::max(0.0, mm))); };
+    std::vector<std::pair<int32_t, double>> wrung;  // a windward slope and the water it took (km2 mm)
+    for (size_t i = 0; i < slopes.size(); ++i) {
+        const int c = slopes[i];
+        if (elevation_[c] <= sea || oro_before[i] <= 0.0) continue;
+        const double before = rain_at(c);
+        const double after = before * climate_->year_orographic_factor(c) / oro_before[i];
+        set_rain(c, after);
+        if (after > before) wrung.push_back({c, (after - before) * grid_->area(c) * r2});
+    }
+    for (const auto &[from, water] : wrung) {
+        double east = 0.0, north = 0.0;
+        climate_->year_wind_at(from, east, north);
+        const double speed = std::hypot(east, north);
+        if (speed < 1e-6) continue;
+        int at = from;
+        for (int k = 0; k < kShadowSteps; ++k) {
+            // The neighbour most nearly downwind.
+            int next = -1;
+            double best = 0.0;
+            for (int e = grid_->neighbor_begin(at); e < grid_->neighbor_end(at); ++e) {
+                const double along = (grid_->neighbor_dir_east(e) * east + grid_->neighbor_dir_north(e) * north) / speed;
+                if (along > best) {
+                    best = along;
+                    next = grid_->neighbor(e);
+                }
+            }
+            if (next < 0 || elevation_[next] <= sea) break;
+            const double rain = rain_at(next);
+            const double loss = std::min(water * kShadowShare[k] / (grid_->area(next) * r2), rain * (1.0 - kDriestShare));
+            set_rain(next, rain - loss);
+            at = next;
+        }
+    }
 }
 
 void Simulation::reveal_salt(const Vec3 &where) {

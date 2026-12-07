@@ -295,6 +295,10 @@ public:
     // The coarse uplift (m/s) under winds (east, north) at a fine cell, as the
     // downscale interpolates it.
     double coarse_uplift(int fine_cell, const std::vector<float> &wind_east, const std::vector<float> &wind_north) const;
+    // The year's prevailing wind at a fine cell (m/s), and the factor its
+    // slopes give the year's rain there: what the annual rain and the normals use.
+    void year_wind_at(int fine_cell, double &east, double &north) const;
+    double year_orographic_factor(int fine_cell) const;
 
 private:
     void restore_base();

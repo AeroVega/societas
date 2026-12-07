@@ -1602,6 +1602,21 @@ double Climate::coarse_uplift(int f, const std::vector<float> &we, const std::ve
     return up;
 }
 
+void Climate::year_wind_at(int f, double &east, double &north) const {
+    const std::vector<float> &u = year_wind(true), &v = year_wind(false);
+    east = north = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        east += mapping_.interp_weight(f, k) * u[mapping_.interp_cell(f, k)];
+        north += mapping_.interp_weight(f, k) * v[mapping_.interp_cell(f, k)];
+    }
+}
+
+double Climate::year_orographic_factor(int f) const {
+    double e = 0.0, n = 0.0;
+    year_wind_at(f, e, n);
+    return orographic_factor(f, e, n, coarse_uplift(f, year_wind(true), year_wind(false)));
+}
+
 double Climate::orographic_factor(int f, double we, double wn, double coarse_up) const {
     const double up_f = (we * fine_grad_e_[f] + wn * fine_grad_n_[f]) * 1e-3;
     return std::clamp(1.0 + 6.0 * (up_f - coarse_up), 0.35, 2.5);
