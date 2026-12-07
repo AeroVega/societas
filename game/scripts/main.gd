@@ -1050,6 +1050,7 @@ func _process(_delta: float) -> void:
 		var t := Time.get_ticks_usec()
 		_version = sim.fetch_snapshot()
 		state = sim.get_state()
+		Game.year_earth_years = float(state.get("year_earth_years", 1.0))
 		t = _prof("get_state", t)
 		if state.get("has_planet", false):
 			var rebuilt := globe.sync_grid(sim, state)
@@ -1108,11 +1109,28 @@ static func part2_speed(years_per_second: float) -> int:
 	return best
 
 
+# Years a second: Earth years in Part 1, the planet's years in Part 2 (decision 4).
 func speed_years_per_second() -> float:
 	if state.has("speed_years_per_second"):
 		return float(state["speed_years_per_second"])
 	var speeds: PackedFloat64Array = SimCore.speed_values()
 	return speeds[clampi(state.get("speed_index", 3), 0, speeds.size() - 1)]
+
+
+# Sprint 12: whether the close-up view lets the real sun move: Part 2, close
+# up, time running at an hour a second or slower (a day takes 24 s or more).
+func locked_view_day_watchable(turns_per_second: float, paused: bool) -> bool:
+	if not state.get("locked", false) or region_view == null or not region_view.active:
+		return false
+	if film and film.playing:
+		return false
+	return not paused and turns_per_second > 0.0 and turns_per_second <= 1.0 / 20.0
+
+
+# Earth years a second, for the sun's motion (Part 2 converts its planet years).
+func earth_years_per_second() -> float:
+	var v := speed_years_per_second()
+	return v * float(state.get("year_earth_years", 1.0)) if state.get("locked", false) else v
 
 
 func _update_sun() -> void:
@@ -1125,13 +1143,13 @@ func _update_sun() -> void:
 	if not paused:
 		flow_time += delta
 	var elapsed := Time.get_ticks_usec() / 1e6 - _sun_time
-	var real := _sun_base.rotated(Vector3.UP, _sun_rate * speed_years_per_second() * minf(elapsed, 0.5))
+	var real := _sun_base.rotated(Vector3.UP, _sun_rate * earth_years_per_second() * minf(elapsed, 0.5))
 	# The real day, while the eye can follow it; past that, an illustrative
 	# day and year (a logged distortion): the day-night line sweeps at one
 	# turn per DISPLAY_DAY_S and the sun's height follows a year of
 	# DISPLAY_YEAR_S, in step with the seasons the globe sweeps.
-	var turns_per_second := absf(_sun_rate) / TAU * speed_years_per_second()
-	var year_s: float = state.get("orbit", {}).get("year_days", 365.25) / 365.25 / maxf(speed_years_per_second(), 1e-9)
+	var turns_per_second := absf(_sun_rate) / TAU * earth_years_per_second()
+	var year_s: float = state.get("orbit", {}).get("year_days", 365.25) / 365.25 / maxf(earth_years_per_second(), 1e-9)
 	illustrative_sky = not paused and not locked and turns_per_second > 0.75
 	var illustrative_year: bool = not paused and not locked and (state.get("annual_climate", false) or year_s < 20.0)
 	# Paused, the sky holds still where it was.
@@ -1151,7 +1169,11 @@ func _update_sun() -> void:
 		_season_cos = 0.0
 	_sky_set = true
 	var sun := Vector3(cos(_sun_decl) * cos(_sun_lon), sin(_sun_decl), -cos(_sun_decl) * sin(_sun_lon))
-	if sun_hold != Vector3.ZERO:
+	# The close-up view holds a grazing late-morning light, except when time
+	# runs slowly enough to watch the day pass (sprint 12, review F1): at an
+	# hour a second or slower the real sun moves, from the era clock.
+	var watch_day: bool = locked_view_day_watchable(turns_per_second, paused)
+	if sun_hold != Vector3.ZERO and not watch_day:
 		sun = sun_hold.normalized()
 	var day_night := 1.0
 	if ui and not ui.day_night_enabled:

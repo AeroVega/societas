@@ -46,6 +46,10 @@ public:
     double aphelion_au() const { return a_ * (1.0 + e_); }
 
     SunState at(double time_years) const;
+    // The same at base + offset, with the offset's share of the year and the
+    // day kept exactly: Part 2's clock counts from the emergence (sprint 12),
+    // where the planet's age alone resolves only about 30 seconds.
+    SunState at(double base_years, double offset_years) const;
 
 private:
     double luminosity_;

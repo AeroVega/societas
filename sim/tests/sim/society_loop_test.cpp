@@ -154,7 +154,9 @@ TEST_CASE("Part 2 begins at the homeland's spring, with the whole growing season
         Simulation sim;
         committed(sim, seed);
         CHECK(sim.society().season == 0);
-        CHECK(sim.society().season_start_years == sim.time_years());
+        // Sprint 12: the society's clock (the era's planet years) starts at zero there.
+        CHECK(sim.era_years() == 0.0);
+        CHECK(sim.society().season_start_years == sim.era_years());
         CHECK(sim.species().emerged_years == sim.time_years());
     }
 }
@@ -175,8 +177,8 @@ TEST_CASE("time stops for what matters: warnings by default, crises always, noth
     CHECK(sim.speed_index() == society::kDefaultSpeed);
     // A tick at the top speed spans a year, but time stops where the society
     // did: an answer cast now lands in the season the warning was about.
-    CHECK(sim.time_years() == sim.society().season_start_years);
-    CHECK(i.years == sim.time_years());
+    CHECK(sim.era_years() == sim.society().season_start_years);
+    CHECK(i.years == sim.era_years());
     // Never: nothing stops it.
     Simulation quiet;
     committed(quiet);

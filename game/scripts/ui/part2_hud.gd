@@ -499,10 +499,9 @@ func _update_card(state: Dictionary) -> void:
 	_card_box.add_child(_meter("Poorest", float(p["poorest"]), "Food the worst-off place has for the year ahead, as a share of its need"))
 	_card_box.add_child(_meter("Happiness", float(p["happiness"]), "Share of the last five years they ate their fill"))
 	if int(p.get("parent", -1)) >= 0:
-		var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
 		var why := "far from where %s began" % p.get("origin", "") if String(p.get("barrier", "distance")) == "distance" \
 			else "%s lay between" % p.get("barrier", "")
-		_card_box.add_child(_fact("split", "A people since year %d" % (int(floor(float(p["founded_years"]) - emerged)) + 1),
+		_card_box.add_child(_fact("split", "A people since year %d" % (Game.part2_year(float(p["founded_years"]))),
 			"Set apart: %s" % why))
 	# Their neighbours.
 	var names := {}

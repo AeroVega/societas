@@ -149,7 +149,7 @@ TEST_CASE("sprint 11: trade on the default world over five centuries (diagnostic
     }
     const Society &s = sim.society();
     for (const RecordEntry &e : s.record)
-        if (e.kind == RecordKind::Trade) std::printf("  y%6.1f %s\n", e.years - t0, e.title.c_str());
+        if (e.kind == RecordKind::Trade) std::printf("  y%6.1f %s\n", e.years, e.title.c_str());
 }
 
 TEST_CASE("sprint 11: sea routes on the default world, year by year (diagnostic)" * doctest::skip()) {
@@ -213,11 +213,11 @@ TEST_CASE("the trade overhaul: write the walkthrough's saves (tool)" * doctest::
             for (int32_t h : r.hops) std::printf(" %d", h);
             std::printf(" sea %.2f land %.2f storm_until-t0 %.2f\n", r.sea, r.land, sim.society().storm_until - t0);
             std::printf("  sea route %s %d->%d open %d closed %.2f why '%s' arrived_last %.0f total %.0f used_last %.0f storm_record %d\n",
-                        economy::good_name(r.good), r.from, r.to, r.open ? 1 : 0, r.closed_years - t0, r.closed_why.c_str(), r.arrived_last,
+                        economy::good_name(r.good), r.from, r.to, r.open ? 1 : 0, r.closed_years, r.closed_why.c_str(), r.arrived_last,
                         r.total, to ? to->econ.last.used[r.good] : -1.0, r.storm_record);
         }
     for (const RecordEntry &e : sim.society().record)
-        if (e.kind == RecordKind::Trade && e.years - t0 > 200.0) std::printf("  y%6.1f %s\n", e.years - t0, e.title.c_str());
+        if (e.kind == RecordKind::Trade && e.years > 200.0) std::printf("  y%6.1f %s\n", e.years, e.title.c_str());
 }
 
 TEST_CASE("sprint 11: settlement levels on the default world (diagnostic)" * doctest::skip()) {

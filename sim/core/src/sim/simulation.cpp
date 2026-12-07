@@ -318,6 +318,7 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     atmosphere_ = starting_atmosphere(params_.radius_km);
     tick_ = 0;
     time_years_ = 0.0;
+    era_years_ = 0.0;
     speed_index_ = kDefaultSpeedIndex;
     paused_ = false;
     atmosphere_last_ = 0.0;
@@ -348,7 +349,8 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
 }
 
 bool Simulation::annual_climate() const {
-    return tick_dt_years() >= kAnnualClimateYearShare * orbit().year_years();
+    // Part 2's ticks are in planet years already.
+    return tick_dt_years() >= kAnnualClimateYearShare * (locked() ? 1.0 : orbit().year_years());
 }
 
 void Simulation::record_history() {
@@ -585,9 +587,11 @@ void Simulation::show_season() {
     if (!climate_->frozen()) return;
     const Orbit o = orbit();
     const double year = o.year_years();
-    double into = std::fmod(time_years_, year);
+    // The orbit's phase at the emergence, then the era's planet years.
+    double into = std::fmod(species_.emerged_years, year);
     if (into < 0.0) into += year;
-    climate_->show_frozen(into / year, annual_climate());
+    const double phase = into / year + era_years_;
+    climate_->show_frozen(phase - std::floor(phase), annual_climate());
 }
 
 // Part 2: the planet stays as Part 1 left it (owner's decision 1, Dec 6,
@@ -600,7 +604,9 @@ void Simulation::step_part2() {
     show_season();
     layer_times_.climate_ms = ms_since(t0);
     if (paused_) return;
-    advance_clock(tick_dt_years());
+    // The era clock in planet years; the planet's age follows from it.
+    era_years_ += tick_dt_years();
+    time_years_ = species_.emerged_years + era_years_ * orbit().year_years();
     t0 = Clock::now();
     update_society();
     layer_times_.society_ms = ms_since(t0);
@@ -735,6 +741,7 @@ uint64_t Simulation::state_hash() const {
     w.put(config_.seed);
     w.put(tick_);
     w.put(time_years_);
+    w.put(era_years_);
     w.put(speed_index_);
     w.put<uint8_t>(paused_);
     w.put(atmosphere_last_);
@@ -792,9 +799,10 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     w.put<int32_t>(config_.climate_level);
     write_params(w, params_);
     w.put<int32_t>(grid_->level());
-    // Clock.
+    // Clock (version 13: Part 2's era clock after the age).
     w.put(tick_);
     w.put(time_years_);
+    w.put(era_years_);
     w.put<int32_t>(speed_index_);
     w.put<uint8_t>(paused_ ? 1 : 0);
     w.put(atmosphere_last_);
@@ -914,13 +922,15 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     read_params(r, params);
     r.get(level);
     uint64_t tick = 0;
-    double time = 0.0, atmo_last = 0.0;
+    double time = 0.0, atmo_last = 0.0, era_years = 0.0;
     r.get(tick);
     r.get(time);
+    r.get(era_years);
     r.get(speed);
     r.get(paused);
     r.get(atmo_last);
-    if (!r.ok() || mode < 0 || mode > 2 || level < 0 || level > HexGrid::kMaxLevel) {
+    if (!r.ok() || mode < 0 || mode > 2 || level < 0 || level > HexGrid::kMaxLevel || !std::isfinite(time) ||
+        !std::isfinite(era_years) || era_years < 0.0 || !std::isfinite(atmo_last)) {
         error = "corrupt save header";
         return false;
     }
@@ -1028,6 +1038,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     atmosphere_.partial_bar = std::move(partial);
     tick_ = tick;
     time_years_ = time;
+    era_years_ = era == 0 ? 0.0 : era_years;
     speed_index_ = std::max(0, std::min(era != 0 ? society::kLastSpeedIndex : kSpeedCount - 1, static_cast<int>(speed)));
     paused_ = paused != 0;
     atmosphere_last_ = atmo_last;
@@ -1296,7 +1307,10 @@ void Simulation::commit_world() {
     society_ = Society{};
     society_.sea_level_m = params_.ocean_level_m;
     build_society_world();
-    begin_society(society_, society_world_, species_, time_years_, o.year_years(), time_years_);
+    // Part 2 counts the planet's years from here (decision 4): the society's
+    // clock starts at zero at the homeland's spring, a year of four seasons.
+    era_years_ = 0.0;
+    begin_society(society_, society_world_, species_, 0.0, 1.0, 0.0);
     speed_index_ = society::kDefaultSpeed;  // a year a second
     paused_ = true;
     bump_eon_serial();
@@ -1340,12 +1354,17 @@ void Simulation::wind_at(const Vec3 &where, double &east, double &north) const {
 }
 
 double Simulation::speed_years_per_second() const {
-    if (locked()) return society::kSpeeds[std::clamp(speed_index_, 0, society::kLastSpeedIndex)];
+    if (locked()) {
+        // Planet years a second (decision 4): a season a second and faster are
+        // the planet's seasons and years; the slower speeds are real time.
+        const int i = std::clamp(speed_index_, 0, society::kLastSpeedIndex);
+        return i < society::kSeasonSpeed ? society::kSpeeds[i] / orbit().year_years() : society::kSpeeds[i];
+    }
     return kSpeeds[std::clamp(speed_index_, 0, kSpeedCount - 1)];
 }
 
 const SocietyView &Simulation::society_view() {
-    if (locked() && society_world_.ready()) build_society_view(society_view_, society_, society_world_, time_years_);
+    if (locked() && society_world_.ready()) build_society_view(society_view_, society_, society_world_, era_years_);
     return society_view_;
 }
 
@@ -1353,7 +1372,7 @@ ToolPreview Simulation::preview_weather(WeatherTool tool, const Vec3 &where) {
     if (!locked() || !society_world_.ready()) return ToolPreview{};
     double east = 0.0, north = 0.0;
     wind_at(where, east, north);
-    return societas::preview_weather(society_, society_world_, species_, tool, where, time_years_, east, north);
+    return societas::preview_weather(society_, society_world_, species_, tool, where, era_years_, east, north);
 }
 
 namespace {
@@ -1381,9 +1400,9 @@ RiverPlan Simulation::plan_river(const Vec3 &where) {
 void Simulation::move_river(const Vec3 &where) {
     if (!locked() || !society_world_.ready()) return;
     const RiverPlan plan = societas::plan_river(society_, society_world_, normalize(where));
-    if (!societas::move_river(society_, society_world_, species_, plan, time_years_)) return;
+    if (!societas::move_river(society_, society_world_, species_, plan, era_years_)) return;
     build_society_world();  // the drainage again, with the new course
-    societas::river_moved(society_, society_world_, species_, time_years_);
+    societas::river_moved(society_, society_world_, species_, era_years_);
     bump_eon_serial();
 }
 
@@ -1396,7 +1415,7 @@ std::vector<int32_t> Simulation::settlement_levels() {
     std::vector<int32_t> out;
     out.reserve(society_.groups.size());
     for (const Group &g : society_.groups)
-        out.push_back(static_cast<int32_t>(settlement_level(g, society_world_.land(g.cell), time_years_)));
+        out.push_back(static_cast<int32_t>(settlement_level(g, society_world_.land(g.cell), era_years_)));
     return out;
 }
 
@@ -1432,13 +1451,13 @@ void Simulation::shape_land(const Vec3 &where, bool raise, double step_m) {
     slopes.erase(std::unique(slopes.begin(), slopes.end()), slopes.end());
     std::vector<double> oro_before(slopes.size());
     for (size_t i = 0; i < slopes.size(); ++i) oro_before[i] = climate_->year_orographic_factor(slopes[i]);
-    if (!societas::shape_land(society_, society_world_, species_, plan, elevation_, normal_temp_, time_years_)) return;
+    if (!societas::shape_land(society_, society_world_, species_, plan, elevation_, normal_temp_, era_years_)) return;
     // The climate's own picture of the land follows too, as it would after a load.
     terrain_dirty_ = true;
     settle();
     reshape_rain(slopes, oro_before);
     build_society_world();  // the drainage, the yields and the travel costs on the new ground
-    societas::land_shaped(society_, society_world_, species_, time_years_, &flow_before);
+    societas::land_shaped(society_, society_world_, species_, era_years_, &flow_before);
     bump_eon_serial();
 }
 
@@ -1494,11 +1513,11 @@ void Simulation::reshape_rain(const std::vector<int32_t> &slopes, const std::vec
 void Simulation::reveal_salt(const Vec3 &where) {
     if (!locked() || !society_world_.ready()) return;
     const RevealPlan plan = societas::plan_reveal(society_, society_world_, normalize(where));
-    if (!societas::reveal_salt(society_, society_world_, species_, plan, time_years_)) return;
+    if (!societas::reveal_salt(society_, society_world_, species_, plan, era_years_)) return;
     // The yields know the salt; the ground and its drainage didn't move.
     society_view_ = SocietyView{};
     society_world_.set_salt(revealed_cells(society_));
-    societas::land_shaped(society_, society_world_, species_, time_years_);
+    societas::land_shaped(society_, society_world_, species_, era_years_);
     bump_eon_serial();
 }
 
@@ -1512,7 +1531,7 @@ void Simulation::rename_people(int32_t id, const std::string &raw) {
     p->name = name;
     p->renamed = true;
     RecordEntry entry;
-    entry.years = time_years_;
+    entry.years = era_years_;
     entry.kind = RecordKind::Named;
     entry.title = "Renamed";
     entry.text = "You call " + before + " the " + name + ".";
@@ -1537,7 +1556,7 @@ void Simulation::name_species(const std::string &raw) {
     const bool first = species_.name.empty();
     species_.name = name;
     RecordEntry entry;
-    entry.years = time_years_;
+    entry.years = era_years_;
     entry.kind = RecordKind::Named;
     entry.title = first ? "Named" : "Renamed";
     entry.text = "You call them the " + name + ".";
@@ -1548,7 +1567,7 @@ void Simulation::cast_weather(WeatherTool tool, const Vec3 &where) {
     if (!locked()) return;
     double east = 0.0, north = 0.0;
     wind_at(where, east, north);
-    if (societas::cast_weather(society_, society_world_, species_, tool, normalize(where), time_years_, east, north))
+    if (societas::cast_weather(society_, society_world_, species_, tool, normalize(where), era_years_, east, north))
         bump_eon_serial();
 }
 
@@ -1558,7 +1577,7 @@ void Simulation::update_society() {
     const size_t events = society_.events.size();
     const double known = society_.known_km;
     const int64_t season = society_.season;
-    const ClockRequest req = advance_society(society_, society_world_, species_, time_years_);
+    const ClockRequest req = advance_society(society_, society_world_, species_, era_years_);
     if (req.pause) {
         paused_ = true;
         // The society stopped at the season that asked; a fast tick may have
@@ -1566,7 +1585,10 @@ void Simulation::update_society() {
         // answer cast now lands in the season the warning was about. Nothing
         // else stepped in this tick (the planet is frozen), so nothing runs
         // ahead of the clock.
-        if (time_years_ > society_.season_start_years) time_years_ = society_.season_start_years;
+        if (era_years_ > society_.season_start_years) {
+            era_years_ = society_.season_start_years;
+            time_years_ = species_.emerged_years + era_years_ * orbit().year_years();
+        }
     }
     if ((req.pause || req.slow) && speed_index_ > society::kDefaultSpeed) speed_index_ = society::kDefaultSpeed;
     // The rains' clouds and the known land are drawn from the history's serial.

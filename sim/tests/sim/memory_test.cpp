@@ -478,7 +478,7 @@ void remembers_route(const WalkRoute &r) {
         if (s.marks.size() != marks_seen) {
             marks_seen = s.marks.size();
             for (const Mark &m : s.marks)
-                if (m.kind == MarkKind::OldVillage && m.years > sim.time_years() - 1.0)
+                if (m.kind == MarkKind::OldVillage && m.years > sim.era_years() - 1.0)
                     std::printf("%s y%.2f OLD VILLAGE cell %d toward %d: %s\n", tag, sim.time_years() - emerged, m.cell, m.toward,
                                 m.clue.c_str());
         }
@@ -667,7 +667,7 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
     for (const RecordEntry &e : s.record)
         if (e.id == story->act_record) flood = &e;
     REQUIRE(flood != nullptr);
-    INFO("the story: " << story->title << " (year " << story->years - sim.species().emerged_years << "), from: " << flood->title
+    INFO("the story: " << story->title << " (year " << story->years << "), from: " << flood->title
                        << " | " << flood->cause);
     CHECK(flood->cause_record == moved);  // its "because of" (the cause's words follow whichever villages are hit each season)
     // The villages that rose above the flood line, for the flood stories told (sprint 11: in this

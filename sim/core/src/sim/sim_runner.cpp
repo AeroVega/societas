@@ -44,6 +44,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->has_planet = true;
     s->tick = sim.tick();
     s->time_years = sim.time_years();
+    s->era_years = sim.era_years();
     s->speed_index = sim.speed_index();
     s->paused = sim.paused();
     s->annual_climate = sim.annual_climate();
@@ -67,7 +68,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->year_days = orbit.year_days();
     s->solar_day_hours = orbit.solar_day_years() * constants::kHoursPerYear;
     s->sunlight_relative = orbit.orbit_mean_flux() / constants::kSolarConstant;
-    s->sun = orbit.at(sim.time_years());
+    s->sun = sim.sun();
+    s->year_earth_years = orbit.year_years();
     s->flux_now_wm2 = s->sun.flux_wm2;
     s->distance_au = s->sun.distance_au;
     s->semi_major_axis_au = orbit.semi_major_axis_au();
@@ -116,12 +118,12 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         v.end_years = e.end_years;
         v.rain_mm = e.rain_mm;
         v.hold_share = e.hold_share;
-        v.shown = event_shown(e, sim.time_years());
-        v.ground = event_ground_shown(e, sim.time_years());
+        v.shown = event_shown(e, sim.era_years());
+        v.ground = event_ground_shown(e, sim.era_years());
         s->events.push_back(v);
     }
     if (sim.locked()) {
-        s->score = score_now(sim.society(), sim.time_years());
+        s->score = score_now(sim.society(), sim.era_years());
         s->rivers = sim.society_view_cached().rivers;
     }
     s->life_odds = sim.life_odds();
@@ -143,7 +145,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     };
     std::vector<RainShape> rain_shapes;
     for (const WeatherEvent &e : sim.society().events) {
-        const double shown = event_shown(e, sim.time_years()), ground = event_ground_shown(e, sim.time_years());
+        const double shown = event_shown(e, sim.era_years()), ground = event_ground_shown(e, sim.era_years());
         if ((shown > 0.0 || ground > 0.0) && (e.rain_mm > 0.0 || e.hold_share > 0.0))
             rain_shapes.push_back({e, std::cos(e.radius_km / s->params.radius_km), shown, ground});
     }

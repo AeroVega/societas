@@ -483,7 +483,7 @@ func _age_of_life() -> void:
 	var sea_pair := {"a": 1, "b": 2, "open": true, "sea": true, "main_good": 4, "routes": [
 		{"from": 1, "to": 2, "good": 4, "open": true, "arrived_last": 1200.0, "delivered": 0.9, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0},
 		{"from": 2, "to": 1, "good": 0, "open": true, "arrived_last": 300.0, "delivered": 0.95, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0}]}
-	var info11 := TradeView.route_info(sea_pair, {1: {"place": "the coast west"}, 2: {"place": "the coast east"}}, so11, 0.0)
+	var info11 := TradeView.route_info(sea_pair, {1: {"place": "the coast west"}, 2: {"place": "the coast east"}}, so11)
 	var text11 := " | ".join(info11.get("lines", []))
 	_check(text11.contains("Timber to the coast east: 1,200 a year · 90% arrives") and text11.contains("2 days by sea"),
 		"a sea route's pointer says what it carries, how much arrives and how long it takes: " + text11)

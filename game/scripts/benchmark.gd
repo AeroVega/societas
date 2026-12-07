@@ -124,8 +124,7 @@ func _enter_part2(tree: SceneTree) -> void:
 	main.sim.rain(main.state["species"]["plain_direction"])
 	main.set_speed(main.part2_speed(30.0))
 	main.set_paused(false)
-	var emerged: float = main.state["species"]["emerged_years"]
-	while main.state.get("time_years", 0.0) - emerged < 200.0 or (main.state["society"]["peoples"].size() < 3 and main.state.get("time_years", 0.0) - emerged < 900.0):
+	while main.state.get("era_years", 0.0) < 200.0 or (main.state["society"]["peoples"].size() < 3 and main.state.get("era_years", 0.0) < 900.0):
 		await tree.process_frame
 		if main.state.get("paused", false):
 			main.set_paused(false)
@@ -158,7 +157,7 @@ func _load_part2(tree: SceneTree, path: String) -> void:
 	print("part 2 benchmark world (from %s): %d people in %d groups, %d peoples, %d old village sites, year %d" % [
 		path, int(main.state["society"]["population"]), main.state["society"]["groups"].size(),
 		main.state["society"]["peoples"].size(), sites,
-		int(main.state["time_years"] - main.state["species"]["emerged_years"]) + 1])
+		int(main.state["era_years"]) + 1])
 
 
 var _proc_sum := 0.0

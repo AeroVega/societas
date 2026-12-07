@@ -46,6 +46,27 @@ var settings := {
 	# Sprint 12 (owner's decision 4): Part 2 counts the planet's years; this shows Earth years instead.
 	"earth_years": false,
 }
+# Sprint 12 (owner's decision 4): Part 2's one calendar. The society's times
+# count the planet's years from the emergence; with the Earth-years setting the
+# calendar shows Earth years instead. The main scene keeps the planet's year
+# (in Earth years) here from each snapshot.
+var year_earth_years := 1.0
+
+
+func part2_years(planet_years: float) -> float:
+	return planet_years * year_earth_years if settings.get("earth_years", false) else planet_years
+
+
+# The calendar year a society time falls in (year 1 the first).
+func part2_year(planet_years: float) -> int:
+	return int(floor(part2_years(planet_years))) + 1
+
+
+# "year" or "Earth year", for labels that name the unit.
+func part2_year_word() -> String:
+	return "Earth year" if settings.get("earth_years", false) else "year"
+
+
 # What the main scene should start with: {"new": config} or {"load": path}.
 var _pending: Dictionary = {}
 var automated := false  # started by a tool script (benchmark, screenshots, review kit)

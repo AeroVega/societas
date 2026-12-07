@@ -50,9 +50,9 @@ bool flood_ground(SocietyWorld &world, int cell) {
     return y.river && y.floodplain > 0.0;
 }
 
-int year_number(const Ctx &x, double years) {
-    return static_cast<int>(std::floor(years - std::max(0.0, x.species.emerged_years))) + 1;
-}
+// The people's calendar: the society's times count the planet's years from
+// the emergence (sprint 12, decision 4), year 1 the first.
+int year_number(const Ctx &, double years) { return static_cast<int>(std::floor(years)) + 1; }
 
 double story_pull(const Society &s, SocietyWorld &world, int32_t people, int cell) {
     double pull = 1.0;

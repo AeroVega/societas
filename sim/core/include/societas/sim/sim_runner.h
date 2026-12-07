@@ -35,6 +35,11 @@ struct Snapshot {
     // Clock and controls.
     uint64_t tick = 0;
     double time_years = 0.0;
+    // Sprint 12 (decision 4): Part 2's clock, the planet's years since the
+    // emergence (what the society's times count in), and the planet's year in
+    // Earth years (for the Earth-years calendar and the sun's pace).
+    double era_years = 0.0;
+    double year_earth_years = 1.0;
     int speed_index = kDefaultSpeedIndex;
     bool paused = false;
     bool annual_climate = false;  // the climate shows whole-year means (geological speeds)

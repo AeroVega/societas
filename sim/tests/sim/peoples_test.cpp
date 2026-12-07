@@ -43,7 +43,7 @@ TEST_CASE("peoples timeline on the default world (diagnostic)" * doctest::skip()
             if (e.id >= seen) {
                 seen = e.id + 1;
                 if (e.kind == RecordKind::Problem || e.kind == RecordKind::Mana) continue;
-                std::printf("  y%6.1f  %-8s %s\n", e.years - t0, kind_tag(e.kind), e.title.c_str());
+                std::printf("  y%6.1f  %-8s %s\n", e.years, kind_tag(e.kind), e.title.c_str());
                 if (e.kind == RecordKind::People || e.kind == RecordKind::Contact || e.kind == RecordKind::Raid || e.kind == RecordKind::War ||
                     e.kind == RecordKind::Trade)
                     std::printf("             %s | %s | %s\n", e.text.c_str(), e.cause.c_str(), e.effect.c_str());
@@ -54,7 +54,7 @@ TEST_CASE("peoples timeline on the default world (diagnostic)" * doctest::skip()
                 ++voice_topics[static_cast<int>(v.topic)];
                 misleading += v.misleading ? 1 : 0;
                 if (printed_voices++ < 140)
-                    std::printf("      voice y%6.1f %-14s %s%s, %s of %s at %s: \"%s\"%s%s\n", v.years - t0,
+                    std::printf("      voice y%6.1f %-14s %s%s, %s of %s at %s: \"%s\"%s%s\n", v.years,
                                 voice_topic_name(v.topic), v.misleading ? "[WRONG] " : "", v.speaker.c_str(),
                                 voice_role_name(v.role), people_label(s, sim.species(), v.people).c_str(), v.where.c_str(),
                                 v.text.c_str(), v.misleading ? " | truth: " : "", v.misleading ? v.truth.c_str() : "");
@@ -86,7 +86,7 @@ TEST_CASE("peoples timeline on the default world (diagnostic)" * doctest::skip()
     std::printf("--- contact entries at the end ---\n");
     for (const RecordEntry &e : sim.society().record)
         if (e.kind == RecordKind::Raid || e.kind == RecordKind::Trade || e.kind == RecordKind::Contact)
-            std::printf("  y%6.1f %s\n     %s\n     cause: %s\n     effect: %s\n     next: %s\n", e.years - t0, e.title.c_str(),
+            std::printf("  y%6.1f %s\n     %s\n     cause: %s\n     effect: %s\n     next: %s\n", e.years, e.title.c_str(),
                         e.text.c_str(), e.cause.c_str(), e.effect.c_str(), e.next.c_str());
 }
 
@@ -328,9 +328,7 @@ TEST_CASE("the default world splits into peoples who meet, the same every time, 
     auto start = [](Simulation &sim) {
         WorldConfig cfg;
         cfg.seed = 1;
-        cfg.use_presets = true;
-        cfg.grid_level = 7;
-        cfg.climate_level = 5;
+        cfg.use_presets = true;  // the default world at its own grid level (sprint 12: Part 2 is fast enough now)
         std::string error;
         REQUIRE(sim.create(cfg, error));
         sim.apply(Command::of(CommandType::Commit));
@@ -339,8 +337,9 @@ TEST_CASE("the default world splits into peoples who meet, the same every time, 
         sim.apply(Command::set_paused(false));
     };
     auto run_to = [](Simulation &sim, double years) {
+        // Sprint 12: the society's times count the era's planet years.
         const double end = sim.society().season_start_years + years;
-        while (sim.time_years() < end) {
+        while (sim.era_years() < end) {
             if (sim.paused()) sim.apply(Command::set_paused(false));
             sim.step();
         }
@@ -360,11 +359,11 @@ TEST_CASE("the default world splits into peoples who meet, the same every time, 
     CHECK(c.state_hash() == a.state_hash());
     MESSAGE("after 600 years: " << a.society().peoples.size() << " peoples, " << a.society().contacts.size()
                                 << " contacts, " << a.society().groups.size() << " groups");
-    // Sprint 9: distance alone no longer parts a people; on this coarser
-    // world nothing apart lives differently enough within 600 years, so it
-    // may stay one people. (The default world at level 8 parts: see the
-    // sprint 9 report.)
-    CHECK(a.society().peoples.size() >= 1);
+    // Sprint 12 (review section 4): the test used to run a coarser world that
+    // stayed one people and checked only that there was at least one. The
+    // default world parts into peoples who meet: check that it does.
+    CHECK(a.society().peoples.size() >= 2);
+    CHECK(a.society().contacts.size() >= 1);
     CHECK(c.society().peoples.size() == a.society().peoples.size());
 }
 
@@ -669,7 +668,7 @@ void hour_of_play(bool answer) {
                  (e.kind == RecordKind::Trade && e.title.find("food") != std::string::npos) ||
                  (e.kind == RecordKind::Problem && e.cause_record >= 0) ||
                  (e.kind == RecordKind::Settled && e.title.find("story") != std::string::npos)))
-                std::printf("%s y%6.1f (%4.1f min) %s | %s\n", tag, e.years - t0, (e.years - t0) / 60.0, e.title.c_str(),
+                std::printf("%s y%6.1f (%4.1f min) %s | %s\n", tag, e.years, (e.years) / 60.0, e.title.c_str(),
                             e.kind == RecordKind::Problem || e.kind == RecordKind::People ? e.cause.c_str() : "");
         // Once mana allows and peoples have parted: move a river beside a people.
         if (answer && moved_record < 0 && s.mana >= rivers::kCost && s.peoples.size() >= 2) {

@@ -544,7 +544,7 @@ TEST_CASE("wars on the default world (diagnostic)" * doctest::skip()) {
             if (e.id >= seen) {
                 seen = e.id + 1;
                 if (e.kind == RecordKind::War || e.kind == RecordKind::People || e.kind == RecordKind::Raid)
-                    std::printf("  y%6.1f %s\n     %s | %s | %s\n", e.years - t0, e.title.c_str(), e.text.c_str(), e.cause.c_str(),
+                    std::printf("  y%6.1f %s\n     %s | %s | %s\n", e.years, e.title.c_str(), e.text.c_str(), e.cause.c_str(),
                                 e.effect.c_str());
             }
         for (const Contact &c : s.contacts)
@@ -598,7 +598,7 @@ TEST_CASE("peoples in motion: write the walkthrough's saves (tool)" * doctest::s
             if (e.id >= seen) {
                 seen = e.id + 1;
                 if (e.kind == RecordKind::War || e.kind == RecordKind::People)
-                    std::printf("  y%6.1f %s\n", e.years - t0, e.title.c_str());
+                    std::printf("  y%6.1f %s\n", e.years, e.title.c_str());
             }
     }
     CHECK(next == 2);

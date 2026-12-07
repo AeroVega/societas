@@ -164,7 +164,7 @@ static func pairs_of(routes: Array, now_years: float) -> Dictionary:
 func sync(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	var band: int = view.zoom_band()
-	var now_years: float = state.get("time_years", 0.0)
+	var now_years: float = state.get("era_years", 0.0)  # sprint 12: society times count from the emergence
 	var key := "%d|%.3f|%d" % [band, view._exaggeration(), int(so.get("routes_key", 0))]
 	if key == _key:
 		return
@@ -351,7 +351,7 @@ func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
 		for k in pts.size():
 			var s: Vector2 = view._screen_point(cam, pts[k])
 			if s.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, s).distance_to(screen) < 7.0:
-				return route_info(p, groups, so, float(main.state.get("species", {}).get("emerged_years", 0.0)))
+				return route_info(p, groups, so)
 			prev = s
 	return {}
 
@@ -362,7 +362,7 @@ static func place_short(g: Dictionary) -> String:
 	return String(g.get("place", "a village"))
 
 
-static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary, emerged: float) -> Dictionary:
+static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary) -> Dictionary:
 	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "wild food"]))
 	var lines: Array = []
 	var open_routes: Array = []
@@ -399,7 +399,7 @@ static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary, emerge
 		lines.append(way)
 	if open_routes.is_empty() and not closed_routes.is_empty():
 		var c: Dictionary = closed_routes[0]
-		lines.append("Closed in year %d: %s" % [int(floor(float(c.get("closed_years", 0.0)) - emerged)) + 1, String(c.get("closed_why", ""))])
+		lines.append("Closed in year %d: %s" % [Game.part2_year(float(c.get("closed_years", 0.0))), String(c.get("closed_why", ""))])
 	var title := "%s ⇄ %s" % [EonFilm._sentence(place_short(a)), place_short(b)]
 	var good := int(p.get("main_good", -1))
 	return {"icon": "trade", "colour": GOOD_COLOURS[clampi(good, 0, 6)] if p["open"] else CLOSED,

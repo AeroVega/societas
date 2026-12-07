@@ -131,14 +131,26 @@ public:
     // planet's tilt wandering about them over millions of years.
     PlanetParams effective_params() const;
     double tilt_wander_deg() const;
-    SunState sun() const { return orbit().at(time_years_); }
+    // Part 2 keeps its own clock from the emergence, so the sun moves smoothly at its slow speeds.
+    SunState sun() const {
+        return locked() && species_.present() ? orbit().at(species_.emerged_years, era_years_ * orbit().year_years())
+                                              : orbit().at(time_years_);
+    }
 
     uint64_t tick() const { return tick_; }
+    // The planet's age in Earth years (in Part 2 derived from the era clock).
     double time_years() const { return time_years_; }
+    // Part 2's clock (owner's decision 4, Dec 6, 2026): the planet's own years
+    // since the emergence, exact at any speed. The society, its record and its
+    // weather count in it; zero in Part 1.
+    double era_years() const { return era_years_; }
+    // The planet's year in Earth years.
+    double year_earth_years() const { return orbit().year_years(); }
     int speed_index() const { return speed_index_; }
     bool paused() const { return paused_; }
-    // Years a second at the current speed: Part 1's speeds, or Part 2's own
-    // (a season to 30 years a second).
+    // Years a second at the current speed: Part 1's speeds in Earth years, or
+    // Part 2's own in the planet's years (a season to 30 years a second; the
+    // speeds below a season are real durations, seconds to weeks).
     double speed_years_per_second() const;
     double tick_dt_years() const { return speed_years_per_second() / kTickHz; }
     // True when a tick covers enough of a year that the climate runs in its
@@ -187,7 +199,7 @@ public:
     const SocietyWorld &society_world() const { return society_world_; }
     SocietyWorld &society_world_mut() { return society_world_; }
     // Sprint 11 (tests and the walkthrough's saves): storms close every sea crossing for `years`.
-    void storm_the_sea(double years) { close_the_sea(society_, time_years_ + years); }
+    void storm_the_sea(double years) { close_the_sea(society_, era_years_ + years); }
     // What the view draws of the society (texture G and the rivers), brought
     // up to date if a season or the player's weather changed it.
     const SocietyView &society_view();
@@ -318,6 +330,7 @@ private:
     uint64_t tick_ = 0;
     double time_years_ = 0.0;
     double time_carry_ = 0.0;
+    double era_years_ = 0.0;  // Part 2's clock: planet years since the emergence
     std::vector<int32_t> reveal_cells_;     // sprint 11: reveal_candidates' cache
     std::string reveal_key_;  // sprint 11: time below the clock's resolution, carried tick to tick (slow speeds)
     int speed_index_ = kDefaultSpeedIndex;

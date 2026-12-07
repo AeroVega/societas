@@ -878,7 +878,7 @@ func _clear_names() -> void:
 func _sync_routes(state: Dictionary) -> void:
 	var contacts: Array = state.get("society", {}).get("contacts", [])
 	var moves: Array = state.get("society", {}).get("river_moves", [])
-	var now_years: float = state.get("time_years", 0.0)
+	var now_years: float = state.get("era_years", 0.0)  # sprint 12: society times count from the emergence
 	var close: bool = main.region_view.active
 	var fading := 0
 	for m in moves:
@@ -1359,7 +1359,7 @@ func _sync_land_marks(state: Dictionary) -> void:
 		_mark_list = []
 		return
 	var close: bool = main.region_view.active
-	var now: float = state.get("time_years", 0.0)
+	var now: float = state.get("era_years", 0.0)
 	var key := "%d|%s|%.3f|%d" % [marks.size(), str(close), _exaggeration(), int(now / 5.0)]
 	if key == _marks_key:
 		return
@@ -1434,7 +1434,6 @@ func _sync_old_sites(state: Dictionary) -> void:
 	gmm.instance_count = sites.size()
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
-	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
 	for i in sites.size():
 		var m: Dictionary = sites[i]
 		var at: Vector3 = points[i] if i < points.size() else (m["direction"] as Vector3)
@@ -1470,7 +1469,7 @@ func _sync_old_sites(state: Dictionary) -> void:
 		# Its label, close up.
 		if close:
 			var label := Label.new()
-			label.text = "old village · left in year %d" % (int(floor(float(m["years"]) - emerged)) + 1)
+			label.text = "old village · left in year %d" % (Game.part2_year(float(m["years"])))
 			label.add_theme_font_size_override("font_size", 16)
 			label.add_theme_color_override("font_color", Color(0.93, 0.87, 0.74))
 			label.add_theme_color_override("font_outline_color", Color(0.04, 0.04, 0.06, 0.9))
@@ -1802,7 +1801,6 @@ func hover_info(screen: Vector2) -> Dictionary:
 	if cam == null:
 		return {}
 	var so: Dictionary = main.state.get("society", {})
-	var emerged: float = main.state.get("species", {}).get("emerged_years", 0.0)
 	var names := {}
 	for q in so.get("peoples", []):
 		names[int(q["id"])] = String(q["name"])  # "the Vaikaitan": inside a line
@@ -1841,7 +1839,7 @@ func hover_info(screen: Vector2) -> Dictionary:
 		else:
 			lines.append("Food for %s ahead" % Part2Hud.months(float(g.get("food_year", 1.0))))
 		if g.get("above_flood", false):
-			lines.append("Built above the flood line since year %d" % (int(floor(float(g.get("above_flood_years", 0.0)) - emerged)) + 1))
+			lines.append("Built above the flood line since year %d" % (Game.part2_year(float(g.get("above_flood_years", 0.0)))))
 		lines.append_array(TradeView.village_lines(g, so, main.sim.get_economy(int(g["id"]))))  # sprint 11: what they make and trade
 		return {"people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
@@ -1850,7 +1848,7 @@ func hover_info(screen: Vector2) -> Dictionary:
 		if p.x > -1e8 and p.distance_to(screen) < (22.0 if close else 12.0):
 			var m: Dictionary = _site_list[i]
 			return {"icon": "village", "colour": Color(0.80, 0.86, 0.72), "title": "Old village site",
-				"lines": ["Left in year %d" % (int(floor(float(m["years"]) - emerged)) + 1), "Click to read it"]}
+				"lines": ["Left in year %d" % (Game.part2_year(float(m["years"]))), "Click to read it"]}
 	for i in mini(_mark_list.size(), _mark_points.size()):
 		var p := _screen_point(cam, _mark_points[i])
 		if p.x > -1e8 and p.distance_to(screen) < (18.0 if close else 10.0):
@@ -1858,7 +1856,7 @@ func hover_info(screen: Vector2) -> Dictionary:
 			var burned: bool = int(m["kind"]) == 0
 			return {"icon": "raid" if burned else "village", "colour": HUNGER_MARK if burned else UiTheme.MUTED,
 				"title": "Burned village" if burned else "Abandoned village",
-				"lines": ["%s · year %d" % [names.get(int(m.get("people", -1)), ""), int(floor(float(m["years"]) - emerged)) + 1]]}
+				"lines": ["%s · year %d" % [names.get(int(m.get("people", -1)), ""), Game.part2_year(float(m["years"]))]]}
 	# Sprint 11: a trade route under the pointer.
 	var trade_tip: Dictionary = trade.hover_info(screen, cam, so)
 	if not trade_tip.is_empty():
@@ -1955,7 +1953,6 @@ func _sync_drift(state: Dictionary) -> void:
 	for d in _drift:
 		(d["badge"] as Node).queue_free()
 	_drift.clear()
-	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
 	var names := {}
 	var ways := {}
 	for p in so.get("peoples", []):
@@ -1987,7 +1984,7 @@ func _sync_drift(state: Dictionary) -> void:
 		panel.add_child(row)
 		_overlay.add_child(panel)
 		var lines: Array = ["Out of touch with the rest of %s since year %d" % [names.get(int(g["people"]), "their people"),
-			int(floor(float(g["apart_since"]) - emerged)) + 1]]
+			Game.part2_year(float(g["apart_since"]))]]
 		var what: Array = []
 		if bits & 1:
 			what.append("their way of life")
@@ -1995,7 +1992,7 @@ func _sync_drift(state: Dictionary) -> void:
 			what.append("their salt")
 		if bits & 4:
 			what.append("where they build")
-		lines.append("Living differently (%s) since year %d" % [", ".join(what), int(floor(float(g["diverged_since"]) - emerged)) + 1])
+		lines.append("Living differently (%s) since year %d" % [", ".join(what), Game.part2_year(float(g["diverged_since"]))])
 		lines.append("The record (Y) tells of it")
 		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([g["direction"]]), _exaggeration(), main.region_view.active)
 		_drift.append({"badge": panel, "anchor": placed[0] if placed.size() > 0 else (g["direction"] as Vector3),
@@ -2043,7 +2040,6 @@ func _sync_war(state: Dictionary) -> void:
 	var uv2s := PackedVector2Array()
 	var lift := 25.0 * _exaggeration() / (_planet_km() * 1000.0)
 	var w_km := 5.0 if close else 15.0
-	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
 	var names := {}
 	for p in so.get("peoples", []):
 		names[int(p["id"])] = String(p["name"])
@@ -2102,7 +2098,7 @@ func _sync_war(state: Dictionary) -> void:
 		elif sb > 1.3 * sa:
 			front = "%s are the stronger on the shared land" % nb
 		var lines: Array = [
-			"%s and %s, since year %d" % [EonFilm._sentence(na), nb, int(floor(float(c["war_since"]) - emerged)) + 1],
+			"%s and %s, since year %d" % [EonFilm._sentence(na), nb, Game.part2_year(float(c["war_since"]))],
 			"Fought over %d districts that feed %s (%d at first)" % [int(c["war_cells"]), Part2Hud.num(c["war_stake"]), int(c["war_cells_start"])],
 			EonFilm._sentence(front),
 			"Dead: %s of %s, %s of %s" % [Part2Hud.num(c["war_deaths_a"]), na, Part2Hud.num(c["war_deaths_b"]), nb],
@@ -2223,7 +2219,6 @@ func _sync_deposits(so: Dictionary, close: bool) -> void:
 	for d in _deposit_badges:
 		(d["badge"] as Node).queue_free()
 	_deposit_badges.clear()
-	var emerged: float = main.state.get("species", {}).get("emerged_years", 0.0)
 	var known: Array = _known()
 	for d in deposits:
 		var panel := PanelContainer.new()
@@ -2237,7 +2232,7 @@ func _sync_deposits(so: Dictionary, close: bool) -> void:
 		panel.add_theme_stylebox_override("panel", style)
 		panel.add_child(UiIcons.view("salt", 18, SALT))
 		_overlay.add_child(panel)
-		var lines: Array = ["Laid bare in year %d" % (int(floor(float(d["years"]) - emerged)) + 1),
+		var lines: Array = ["Laid bare in year %d" % (Game.part2_year(float(d["years"]))),
 			"A closed hollow %d m deep: %d mm of rain a year, %d mm could evaporate" % [int(round(float(d["hollow_m"]))),
 				int(round(float(d["rain_mm"]))), int(round(float(d["pet_mm"])))]]
 		if int(d["use_record"]) >= 0:
@@ -2265,7 +2260,6 @@ func land_info(at: Vector3) -> Dictionary:
 			here = c
 	if here.is_empty():
 		return {}
-	var emerged: float = main.state.get("species", {}).get("emerged_years", 0.0)
 	var delta: float = float(here["delta_m"])
 	var lines: Array = ["%s by %d m: now %d m above the sea" % ["Raised" if delta > 0.0 else "Cut down", int(round(absf(delta))),
 		int(round(float(here["elevation_m"])))]]
@@ -2285,7 +2279,7 @@ func land_info(at: Vector3) -> Dictionary:
 		route = route or int(e["route_record"]) >= 0
 		settled = settled or int(e["settle_record"]) >= 0
 	if first >= 0.0:
-		lines[0] += " (from year %d)" % (int(floor(first - emerged)) + 1)
+		lines[0] += " (from year %d)" % (Game.part2_year(first))
 	if days_before >= 0.0 and absf(days_after - days_before) >= 0.05:
 		lines.append("Crossing its centre: %.1f days, was %.1f" % [days_after, days_before])
 	if route:

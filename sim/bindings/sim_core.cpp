@@ -906,6 +906,8 @@ Dictionary SimCore::get_state() const {
     if (!s.has_planet) return d;
     d["tick"] = static_cast<int64_t>(s.tick);
     d["time_years"] = s.time_years;
+    d["era_years"] = s.era_years;
+    d["year_earth_years"] = s.year_earth_years;
     d["speed_index"] = s.speed_index;
     d["paused"] = s.paused;
     d["annual_climate"] = s.annual_climate;
@@ -1255,7 +1257,7 @@ Dictionary SimCore::get_state() const {
         e["salt"] = p.salt;
         e["salt_traded"] = p.salt_traded;
         e["groups"] = p.groups;
-        const core::ScoreSample sc = core::score_people(so, p.id, s.time_years);
+        const core::ScoreSample sc = core::score_people(so, p.id, s.era_years);
         e["population"] = sc.population;
         e["poorest"] = sc.poorest;
         e["happiness"] = sc.happiness;

@@ -66,9 +66,8 @@ func _look_at(p: Dictionary) -> void:
 
 
 func _print_record(tag: String) -> void:
-	var emerged: float = main.state["species"]["emerged_years"]
 	for e in main.sim.get_record():
-		print("%s record y%d %s | %s | why: %s | did: %s | next: %s" % [tag, int(float(e["years"]) - emerged) + 1,
+		print("%s record y%d %s | %s | why: %s | did: %s | next: %s" % [tag, int(float(e["years"])) + 1,
 			e["title"], e["text"], e["cause"], e["effect"], e["next"]])
 
 
@@ -114,7 +113,7 @@ func run(main_node: Node, out_dir: String) -> void:
 		if Time.get_ticks_msec() > next_note:
 			next_note = Time.get_ticks_msec() + 5000
 			print("  t=%.1f years, paused %s, speed %d, tick %.1f ms, publish %.1f ms, interrupt %s" % [
-				main.state["time_years"] - main.state["species"]["emerged_years"], str(main.state.get("paused", false)),
+				main.state["era_years"], str(main.state.get("paused", false)),
 				main.state.get("speed_index", -1), main.state.get("timings", {}).get("tick_ms", 0.0),
 				main.state.get("timings", {}).get("publish_ms", 0.0), main.state["society"]["interrupt"].get("text", "")])
 		if main.state.get("paused", false):
@@ -123,7 +122,7 @@ func run(main_node: Node, out_dir: String) -> void:
 			await tree.create_timer(0.3).timeout
 			main.set_paused(false)
 	var p := _open_problem()
-	var years: float = main.state["time_years"] - main.state["species"]["emerged_years"]
+	var years: float = main.state["era_years"]
 	print("first warning after %.1f s at a year a second (year %d): %s" % [(Time.get_ticks_msec() - start_ms) / 1000.0, int(years) + 1, str(p)])
 	if p.is_empty():
 		print("no warning came")
@@ -161,7 +160,7 @@ func run(main_node: Node, out_dir: String) -> void:
 	main.set_paused(false)
 	# Both branches are captured at the same moment after the warning: once
 	# the harvest it warned of is in.
-	await _wait_for(func(): return main.state["time_years"] - main.state["species"]["emerged_years"] > years + COMPARE_YEARS, 30.0)
+	await _wait_for(func(): return main.state["era_years"] > years + COMPARE_YEARS, 30.0)
 	main.set_paused(true)
 	_look_at(p)
 	await tree.create_timer(1.5).timeout
@@ -177,7 +176,7 @@ func run(main_node: Node, out_dir: String) -> void:
 	await _wait_for(func(): return not main.state.get("busy", true) and main.state.get("locked", false), 30.0)
 	await tree.create_timer(0.5).timeout
 	main.set_paused(false)
-	await _wait_for(func(): return main.state["time_years"] - main.state["species"]["emerged_years"] > years + COMPARE_YEARS, 30.0)
+	await _wait_for(func(): return main.state["era_years"] > years + COMPARE_YEARS, 30.0)
 	main.set_paused(true)
 	_look_at(p)
 	await tree.create_timer(1.5).timeout
@@ -193,7 +192,7 @@ func run(main_node: Node, out_dir: String) -> void:
 	# Later: a fuller people, from orbit and close up, at speed.
 	main.set_speed(main.part2_speed(30.0))
 	main.set_paused(false)
-	await _wait_for(func(): return main.state["time_years"] - main.state["species"]["emerged_years"] > years + 250.0, 60.0)
+	await _wait_for(func(): return main.state["era_years"] > years + 250.0, 60.0)
 	main.set_paused(true)
 	main.region_view.heading = deg_to_rad(-30.0)
 	main.region_view.tilt = deg_to_rad(52.0)

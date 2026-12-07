@@ -44,7 +44,7 @@ void print_since(const Simulation &sim, double t0, int32_t from_id) {
     for (const RecordEntry &e : sim.society().record)
         if (e.id >= from_id && (e.kind == RecordKind::Ground || e.kind == RecordKind::Deposit || e.cause_record >= 0 ||
                                 e.kind == RecordKind::Contact || e.kind == RecordKind::People || e.kind == RecordKind::Moved))
-            std::printf("    y%6.1f [%d] %s (cause_record %d)\n", e.years - t0, (int)e.kind, e.title.c_str(), e.cause_record);
+            std::printf("    y%6.1f [%d] %s (cause_record %d)\n", e.years, (int)e.kind, e.title.c_str(), e.cause_record);
 }
 
 }  // namespace

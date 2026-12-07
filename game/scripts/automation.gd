@@ -119,7 +119,7 @@ func _open_save() -> void:
 		await get_tree().create_timer(0.5).timeout
 		main.show_problem(main.sim.cell_center(int(opts["look-cell"])))
 	main.ui.flash("The walkthrough's start: year %d. Saves from this run go to the tool runs' own folder." % (
-		int(floor(float(main.state["time_years"]) - float(main.state["species"]["emerged_years"]))) + 1))
+		int(floor(float(main.state["era_years"]))) + 1))
 
 
 func _single_shot() -> void:

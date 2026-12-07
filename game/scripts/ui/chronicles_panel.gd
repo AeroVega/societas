@@ -69,7 +69,6 @@ func refresh(force := false) -> void:
 			by_place[where] = []
 			order.append(where)
 		(by_place[where] as Array).append(v)
-	var emerged: float = main.state.get("species", {}).get("emerged_years", 0.0)
 	for where in order.slice(0, PLACES_SHOWN):
 		var list: Array = by_place[where]
 		var first: Dictionary = list[0]
@@ -99,7 +98,7 @@ func refresh(force := false) -> void:
 			quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			quote.add_theme_color_override("font_color", UiTheme.TEXT)
 			_box.add_child(quote)
-			var by := UiTheme.note("— %s, %s, year %d" % [v["speaker"], v["role"], int(floor(float(v["years"]) - emerged)) + 1])
+			var by := UiTheme.note("— %s, %s, year %d" % [v["speaker"], v["role"], Game.part2_year(float(v["years"]))])
 			_box.add_child(by)
 			if v.get("misleading", false) and v.get("resolved", false):
 				var later := UiTheme.note("Later it was clear they were wrong: " + String(v["truth"]))
