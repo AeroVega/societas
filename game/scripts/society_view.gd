@@ -1732,6 +1732,7 @@ func add_pin(direction: Vector3, icon: String, title: String, text: String, colo
 		(_pins[0]["button"] as Node).queue_free()
 		_pins.remove_at(0)
 	var b := Button.new()
+	b.set_meta("pin", true)  # sprint 12: the tip still shows over a pin (review F13)
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	var style := StyleBoxFlat.new()

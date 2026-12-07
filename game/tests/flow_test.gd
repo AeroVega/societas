@@ -332,6 +332,8 @@ func _age_of_life() -> void:
 		"the close-up terrain is the same on every visit")
 	main.film._finish()
 	_check(main.name_dialog.is_open and main.ui.visible, "the film ends with naming the species")
+	# Sprint 12 (review F13): open, the naming takes every click, so the HUD behind it can't be used.
+	_check(main.name_dialog.mouse_filter == Control.MOUSE_FILTER_STOP, "and the interface behind it waits for the name")
 	main.name_dialog._edit.text = "Flowfolk"
 	main.name_dialog._confirm()
 	await _wait_for(func(): return main.state["species"]["name"] == "Flowfolk", 5.0)
@@ -391,6 +393,20 @@ func _age_of_life() -> void:
 	_check(main.state["speed_index"] <= rules["last_speed_index"] and main.state["speed_names"].size() == rules["speeds"].size(),
 		"Part 2 has its own speeds, a second to 30 years a second")
 	_check(main.ui._speed_label.text == main.state["speed_names"][main.state["speed_index"]], "and the time bar names them")
+	# Sprint 12 (decision 4): the calendar counts the planet's years; the Earth-years setting shows Earth years.
+	_check(main.ui._clock_text(main.state).begins_with("Year %d of" % Game.part2_year(float(main.state["era_years"]))),
+		"the clock counts the planet's years from the emergence")
+	Game.set_setting("earth_years", true)
+	_check(main.ui._clock_text(main.state).begins_with("Earth year"), "and Earth years with that setting")
+	Game.set_setting("earth_years", false)
+	# Sprint 12 (review F13): Esc closes an open panel before it opens the menu.
+	main.toggle_history()
+	_check(UiMotion.is_shown(main.history_panel), "the record opens")
+	_key(KEY_ESCAPE)
+	_check(not UiMotion.is_shown(main.history_panel) and not main.pause_menu.is_open, "Esc closes the record, not opening the menu")
+	main.toggle_chronicles()
+	_key(KEY_ESCAPE)
+	_check(not UiMotion.is_shown(main.chronicles_panel) and not main.pause_menu.is_open, "and the chronicles")
 	# Time that knows what matters: the next event pauses time, and says what it was.
 	Game.set_setting("attention", 3)
 	main.run_to_event()

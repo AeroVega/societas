@@ -23,7 +23,9 @@ func setup(main_node: Node) -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Sprint 12 (review F13): open, it takes every click; the interface behind
+	# it waits for the name (it let clicks through to the HUD).
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel = PanelContainer.new()
 	center.add_child(_panel)
 	_box = VBoxContainer.new()

@@ -641,7 +641,7 @@ func toggle_region_view() -> void:
 
 
 func toggle_history() -> void:
-	if chronicles_panel.visible:
+	if UiMotion.is_shown(chronicles_panel):
 		chronicles_panel.toggle()
 	history_panel.toggle()
 
@@ -649,13 +649,29 @@ func toggle_history() -> void:
 # Sprint 8: opens the record at an entry and what it traces back to (an old
 # village site's story, back to the flood and what caused it).
 func show_record_chain(record_id: int) -> void:
-	if chronicles_panel.visible:
+	if UiMotion.is_shown(chronicles_panel):
 		chronicles_panel.toggle()
 	history_panel.show_chain(record_id)
 
 
+# Closes the record, the chronicles or the help, whichever is open; false if none was.
+func close_open_panel() -> bool:
+	# (Shown, not visible: a panel stays visible while it fades out.)
+	if history_panel and UiMotion.is_shown(history_panel):
+		history_panel.toggle()
+		return true
+	if chronicles_panel and UiMotion.is_shown(chronicles_panel):
+		chronicles_panel.toggle()
+		return true
+	if ui and ui.help_shown():
+		ui.toggle_help()
+		return true
+	return false
+
+
 func toggle_chronicles() -> void:
-	if history_panel.visible:
+	# Shown, not visible: a panel fading out stays visible, and toggling it re-opened it.
+	if UiMotion.is_shown(history_panel):
 		history_panel.toggle()
 	chronicles_panel.toggle()
 
@@ -1586,6 +1602,9 @@ func _handle_key(key: InputEventKey) -> void:
 				if ui and ui.part2.card_open():
 					ui.part2.pin_people(-1)
 					return
+				# Sprint 12 (review F13): Esc closes an open panel before it opens the menu.
+				if close_open_panel():
+					return
 			KEY_EQUAL, KEY_KP_ADD, KEY_PERIOD:
 				set_speed(mini(state.get("speed_index", 1) + 1, max_speed_index()))
 				return
@@ -1610,7 +1629,9 @@ func _handle_key(key: InputEventKey) -> void:
 			set_brush(DRAG if brush_kind != DRAG else -1)
 		KEY_ESCAPE:
 			# Esc closes the brush and the inspector first, then opens the menu.
-			if act_kind > 0:
+			if close_open_panel():
+				pass
+			elif act_kind > 0:
 				set_act(0)
 			elif brush_kind >= 0 or selected_cell >= 0:
 				set_brush(-1)

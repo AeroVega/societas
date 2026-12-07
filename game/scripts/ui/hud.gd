@@ -1740,6 +1740,10 @@ func flash(text: String) -> void:
 		_flash.set_meta("tween", tw)
 
 
+func help_shown() -> bool:
+	return UiMotion.is_shown(_help)
+
+
 func toggle_help() -> void:
 	UiMotion.show_if(_help, not UiMotion.is_shown(_help))
 

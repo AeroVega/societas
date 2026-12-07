@@ -442,6 +442,10 @@ func _update_card(state: Dictionary) -> void:
 		pin_people(-1)
 		return
 	_card.position.y = _strip.position.y + _strip.size.y + 8.0
+	# Sprint 12 (review F13): while the name is being typed the card stays as
+	# it is; a rebuild (every few hundred ms as numbers change) freed the field.
+	if _renaming and _card_key != "":
+		return
 	var so: Dictionary = state.get("society", {})
 	var key := "%s|%d|%d|%d|%d|%s|%s" % [p["name"], int(p["population"] / 100.0), int(float(p["poorest"]) * 100.0),
 		int(float(p["happiness"]) * 100.0), int(p["groups"]), str(_renaming), str(so.get("myths", []).size())]
@@ -971,7 +975,10 @@ func _process(_delta: float) -> void:
 	if tip_frozen:
 		return
 	var mouse := get_viewport().get_mouse_position()
-	var over_ui := get_viewport().gui_get_hovered_control() != null
+	# Sprint 12 (review F13): a pin is a button (it opens the record), but the
+	# tip over it is the pin's own: only other controls hide the tip.
+	var hovered := get_viewport().gui_get_hovered_control()
+	var over_ui := hovered != null and not hovered.has_meta("pin")
 	# Sprint 12 (review F6.6): a still pointer over an unchanged world needs no
 	# new tip, paused or not; while time runs the tip refreshes at most every 400 ms.
 	var cam := get_viewport().get_camera_3d()
