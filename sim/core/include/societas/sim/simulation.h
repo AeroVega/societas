@@ -244,7 +244,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 12;  // 12: sprint 11 (goods, trade routes, seafaring)
+    static constexpr uint32_t kSaveVersion = 13;  // 13: sprint 12 (the frozen planet, the era clock, saved climate mode)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -279,6 +279,9 @@ private:
     void rename_people(int32_t people, const std::string &name);
     void update_society();
     void build_society_world();
+    void step_part2();
+    void advance_clock(double dt_years);
+    void show_season();  // Part 2: the frozen climate at the season now
     double homeland_spring(double now) const;
     void bump_eon_serial();
     // Parameters with `incoming`'s masked fields, within the current limits;

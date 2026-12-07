@@ -254,7 +254,43 @@ public:
     const std::vector<float> &ocean_swing() const { return swing_ocean_; }
     const std::vector<float> &land_swing() const { return swing_land_; }
 
+    // --- Part 2: the climate frozen at the commit (owner's decision 1, Dec 6, 2026) ---
+    // The planet stays as Part 1 left it: after the commit nothing here steps.
+    // freeze() keeps the state as it stands as the frozen base (what saves and
+    // the hash hold from then on) and records one year of seasons from it at
+    // kFrozenSamples points, which show_frozen() plays back over the frozen
+    // climate. A later tool or society that changes the climate would edit the
+    // base and call freeze() again: that is the one place such a change goes.
+    static constexpr int kFrozenSamples = 12;
+    void freeze(double t, const ClimateDrivers &drivers);
+    bool frozen() const { return !base_.empty(); }
+    // Shows the frozen climate at `year_phase` (0 to 1 of the orbit, from
+    // perihelion), or its annual state. Does nothing when the fields shown
+    // would not change.
+    void show_frozen(double year_phase, bool annual);
+    // Changes whenever the fields a downscale reads change (a step, a frozen
+    // season shown, new terrain); unique across climates.
+    uint64_t shown_serial() const { return shown_serial_; }
+    // The prevailing winds of the frozen year (its annual-mean circulation),
+    // or the live winds before the freeze.
+    const std::vector<float> &climatological_wind_east() const { return frozen() ? base_wind_u_ : wind_u_; }
+    const std::vector<float> &climatological_wind_north() const { return frozen() ? base_wind_v_ : wind_v_; }
+    // The year's annual-mean winds when known (empty before the first annual
+    // step and on a tidally locked planet).
+    const std::vector<float> &annual_wind_east() const { return annual_wind_u_; }
+    const std::vector<float> &annual_wind_north() const { return annual_wind_v_; }
+    // The orographic factor the downscale applies to a fine cell's rain for
+    // winds (east, north) in m/s at that cell: windward slopes wetter, lee
+    // slopes drier, relative to the coarse cell's own uplift `coarse_uplift`.
+    double orographic_factor(int fine_cell, double wind_east, double wind_north, double coarse_uplift) const;
+    // The coarse uplift (m/s) under winds (east, north) at a fine cell, as the
+    // downscale interpolates it.
+    double coarse_uplift(int fine_cell, const std::vector<float> &wind_east, const std::vector<float> &wind_north) const;
+
 private:
+    void restore_base();
+    // The year's winds for the annual rain: the frozen ones, the annual means, or the live ones.
+    const std::vector<float> &year_wind(bool east) const;
     struct Surface;
     void compute_insolation(double t, double dt, const Orbit &orbit);
     void compute_winds(const Orbit &orbit, const SunState &mid);
@@ -309,6 +345,18 @@ private:
     // factor; empty for a locked planet.
     std::vector<float> annual_wind_u_, annual_wind_v_, annual_rising_;
     SunState annual_sun_;  // declination 0; the mean substellar direction when locked
+
+    // The frozen climate (Part 2): the base state's arrays in the order of
+    // the state macros, its scalars, the climatological winds, and the
+    // recorded seasons (kFrozenSamples x the seasonal fields x the cells).
+    std::vector<std::vector<float>> base_;
+    double base_global_t_ = 15.0;
+    bool base_annual_ = false;
+    std::vector<float> base_wind_u_, base_wind_v_;
+    std::vector<float> season_;
+    std::vector<double> season_global_t_;
+    int shown_key_ = -2;
+    uint64_t shown_serial_ = 0;
 };
 
 }  // namespace societas

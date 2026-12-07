@@ -125,6 +125,99 @@ TEST_CASE("committing locks the planet's settings, terrain and acts") {
     CHECK(sim.speed_years_per_second() == society::kSpeeds[society::kLastSpeedIndex]);
 }
 
+// Sprint 12 (owner's decision 1): the planet stays as Part 1 left it. Its sea
+// level, air and climate do not move after the commit, though the seasons
+// still turn, and the review's old test (one step) never reached the tenth
+// tick where the sea used to follow the ice.
+TEST_CASE("after the commit the planet is frozen and only the seasons turn") {
+    Simulation sim;
+    make(sim, earthlike());
+    sim.apply(Command::of(CommandType::Commit));
+    REQUIRE(sim.locked());
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    const double sea = sim.params().ocean_level_m;
+    CHECK(sea == sim.society().sea_level_m);
+    const std::vector<double> air = sim.atmosphere().partial_bar;
+    const std::vector<float> annual_t = sim.climate().annual_land_temperature();
+    const std::vector<float> annual_p = sim.climate().annual_precipitation();
+    const size_t samples = sim.history().samples().size();
+    const FateStage stage = sim.fate_reading().stage;
+    // A season a second: four ticks of a year, with the climate shown in its seasons.
+    sim.apply(Command::set_speed(society::kSeasonSpeed));
+    sim.apply(Command::set_paused(false));
+    std::vector<float> first;
+    double coldest = 1e9, warmest = -1e9;
+    for (int i = 0; i < 120; ++i) {
+        sim.step();
+        const double t = sim.climate().global_mean_temperature();
+        coldest = std::min(coldest, t);
+        warmest = std::max(warmest, t);
+    }
+    CHECK(sim.params().ocean_level_m == sea);
+    CHECK(sim.atmosphere().partial_bar == air);
+    CHECK(sim.climate().annual_land_temperature() == annual_t);
+    CHECK(sim.climate().annual_precipitation() == annual_p);
+    CHECK(sim.history().samples().size() == samples);
+    CHECK(sim.fate_reading().stage == stage);
+    // The seasons turn: the planet's mean temperature swings through the year.
+    MESSAGE("frozen seasons: global mean " << coldest << " to " << warmest << " C");
+    CHECK(warmest - coldest > 0.5);
+    // At thirty years a second the view shows the year's means.
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    for (int i = 0; i < 40; ++i) sim.step();
+    CHECK(sim.params().ocean_level_m == sea);
+    CHECK(sim.atmosphere().partial_bar == air);
+    CHECK(sim.climate().annual_land_temperature() == annual_t);
+}
+
+// The frozen seasons are rebuilt on load from the saved base exactly as the
+// commit built them: a loaded copy steps to the same state.
+TEST_CASE("a frozen planet's seasons come back the same after a load") {
+    Simulation sim;
+    make(sim, earthlike());
+    sim.apply(Command::of(CommandType::Commit));
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::set_speed(society::kSeasonSpeed));
+    sim.apply(Command::set_paused(false));
+    for (int i = 0; i < 37; ++i) sim.step();
+    const std::vector<uint8_t> bytes = sim.save();
+    Simulation copy;
+    std::string error;
+    REQUIRE(copy.load(bytes.data(), bytes.size(), error));
+    CHECK(copy.state_hash() == sim.state_hash());
+    for (int i = 0; i < 50; ++i) {
+        sim.step();
+        copy.step();
+    }
+    CHECK(copy.state_hash() == sim.state_hash());
+    CHECK(copy.climate().ocean_temperature() == sim.climate().ocean_temperature());
+    CHECK(copy.climate().precipitation() == sim.climate().precipitation());
+}
+
+// The weather's echo falls where the frozen year's prevailing wind carries
+// it, whatever the speed (the live winds swung with the season and switched
+// to annual means at speed).
+TEST_CASE("the wind the weather tools read does not depend on the speed or the season") {
+    Simulation sim;
+    make(sim, earthlike());
+    sim.apply(Command::of(CommandType::Commit));
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    const Vec3 at = sim.species().origin;
+    double e0 = 0.0, n0 = 0.0;
+    sim.wind_at(at, e0, n0);
+    sim.apply(Command::set_paused(false));
+    for (int speed : {society::kSeasonSpeed, society::kDefaultSpeed, society::kLastSpeedIndex}) {
+        sim.apply(Command::set_speed(speed));
+        for (int i = 0; i < 7; ++i) {
+            sim.step();
+            double e = 0.0, n = 0.0;
+            sim.wind_at(at, e, n);
+            CHECK(e == e0);
+            CHECK(n == n0);
+        }
+    }
+}
+
 TEST_CASE("a world where life cannot begin cannot commit") {
     WorldConfig cfg;
     cfg.seed = 2;

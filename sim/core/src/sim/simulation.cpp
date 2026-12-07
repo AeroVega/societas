@@ -340,9 +340,8 @@ bool Simulation::annual_climate() const {
 }
 
 void Simulation::record_history() {
-    // In Part 2 the clock can step back to where the society stopped (a
-    // fraction of a year): the graph keeps time moving forward.
-    if (locked() && !history_.samples().empty() && time_years_ <= history_.samples().back().time_years) return;
+    // Part 2's planet is frozen: the graph ends at the commit.
+    if (locked()) return;
     HistorySample s;
     s.time_years = time_years_;
     const int co2 = gas_index("carbon_dioxide");
@@ -511,25 +510,13 @@ void Simulation::settle() {
     if (!terrain_dirty_) return;
     const auto t0 = Clock::now();
     refresh_terrain_derived();
-    // New coasts change the odds at once, even while paused.
-    update_life(0.0);
+    // New coasts change the odds at once, even while paused (Part 1: life's
+    // odds are settled at the commit).
+    if (!locked()) update_life(0.0);
     layer_times_.terrain_ms = ms_since(t0);
 }
 
-void Simulation::step() {
-    layer_times_ = LayerTimes{};
-    settle();
-    ++tick_;
-    if (paused_) return;
-    const double dt = tick_dt_years();
-    const Orbit o = orbit();
-
-    // Climate: runs every tick, with insolation averaged over the tick so
-    // fast speeds average the seasons rather than alias them, and in its
-    // annual mode when a tick spans most of a year or more.
-    auto t0 = Clock::now();
-    climate_->step(time_years_, dt, drivers(o), annual_climate());
-    layer_times_.climate_ms = ms_since(t0);
+void Simulation::advance_clock(double dt) {
     if (dt < 1e-3) {
         // Sprint 11 (playtest): at the slow speeds a tick (1/30 s of real time at a second a
         // second) is far below the clock's resolution four billion years in (about 30 s):
@@ -542,6 +529,53 @@ void Simulation::step() {
         time_carry_ = 0.0;
         time_years_ += dt;
     }
+}
+
+void Simulation::show_season() {
+    if (!climate_->frozen()) return;
+    const Orbit o = orbit();
+    const double year = o.year_years();
+    double into = std::fmod(time_years_, year);
+    if (into < 0.0) into += year;
+    climate_->show_frozen(into / year, annual_climate());
+}
+
+// Part 2: the planet stays as Part 1 left it (owner's decision 1, Dec 6,
+// 2026). Its spin, tilt, orbit and moon are locked, and so are its air, its
+// sea level and its climate: nothing of Part 1's planet steps. The seasons
+// still turn, played back from the year recorded at the commit over the
+// frozen climate (Climate::freeze). The society lives on it.
+void Simulation::step_part2() {
+    const auto t0 = Clock::now();
+    show_season();
+    if (!paused_) {
+        advance_clock(tick_dt_years());
+        update_society();
+        // After the society, which may have stopped the clock at its season.
+        show_season();
+    }
+    layer_times_.climate_ms = ms_since(t0);
+}
+
+void Simulation::step() {
+    layer_times_ = LayerTimes{};
+    settle();
+    ++tick_;
+    if (locked()) {
+        step_part2();
+        return;
+    }
+    if (paused_) return;
+    const double dt = tick_dt_years();
+    const Orbit o = orbit();
+
+    // Climate: runs every tick, with insolation averaged over the tick so
+    // fast speeds average the seasons rather than alias them, and in its
+    // annual mode when a tick spans most of a year or more.
+    auto t0 = Clock::now();
+    climate_->step(time_years_, dt, drivers(o), annual_climate());
+    layer_times_.climate_ms = ms_since(t0);
+    advance_clock(dt);
 
     // Atmosphere: once per simulated year (every tick at geological speeds),
     // reading the climate's annual mean with a one-step lag (3.7).
@@ -588,7 +622,6 @@ void Simulation::step() {
                        aerosol_sources(), aerosol_dt_);
         aerosol_dt_ = 0.0;
     }
-    if (locked()) update_society();
 }
 
 double Simulation::age_shown(const VolcanicAge &age) const {
@@ -950,12 +983,23 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     normal_temp_ = std::move(normal_temp);
     normal_rain_ = std::move(normal_rain);
     society_world_ = SocietyWorld{};
-    if (locked()) build_society_world();
+    if (locked()) {
+        // One sea level in Part 2: the society's, frozen at the commit.
+        params_.ocean_level_m = society_.sea_level_m;
+        terrain_dirty_ = true;
+        settle();
+        // The frozen climate's seasons, recorded again from the saved base
+        // exactly as the commit recorded them.
+        const Orbit o = orbit();
+        climate_->freeze(species_.emerged_years, drivers(o));
+        build_society_world();
+    }
     bump_eon_serial();
     aerosols_.clear();  // pictures of the air regrow from the fate within a second
     aerosol_dt_ = 0.0;
     update_life(0.0);
     read_fate();
+    show_season();
     return true;
 }
 
@@ -997,7 +1041,9 @@ double Simulation::tilt_wander_deg() const {
     if (amp <= 0.0) return 0.0;
     const double p1 = static_cast<double>(config_.seed % 1000) * 0.0063;
     const double p2 = static_cast<double>((config_.seed / 1000) % 1000) * 0.0071 + 1.3;
-    const double t = (time_years_ - fate_.wander_origin_years) * 1e-6;
+    // The tilt locks at the commit with the rest of the orbit (decision 1).
+    const double now = locked() && species_.present() ? species_.emerged_years : time_years_;
+    const double t = (now - fate_.wander_origin_years) * 1e-6;
     // Measured from the start (or, for an older save, from when it loaded),
     // so a planet starts at its chosen tilt.
     const double w = 0.6 * (std::sin(kTwoPi * t / 4.1 + p1) - std::sin(p1)) +
@@ -1178,6 +1224,9 @@ void Simulation::commit_world() {
     const double last_spring = homeland_spring(time_years_);
     if (last_spring < time_years_) time_years_ = last_spring + o.year_years();
     species_.emerged_years = time_years_;
+    // The planet freezes here: the climate keeps this state, and its seasons
+    // play back from a year recorded now (decision 1).
+    climate_->freeze(species_.emerged_years, drivers(o));
     society_ = Society{};
     society_.sea_level_m = params_.ocean_level_m;
     build_society_world();
@@ -1187,6 +1236,7 @@ void Simulation::commit_world() {
     bump_eon_serial();
     update_life(0.0);
     read_fate();
+    show_season();
 }
 
 // The last time the homeland's spring began, at or before `now`: the
@@ -1216,9 +1266,11 @@ void Simulation::build_society_world() {
 }
 
 void Simulation::wind_at(const Vec3 &where, double &east, double &north) const {
+    // The climatological winds frozen at the commit: an echo falls where the
+    // year's prevailing wind carries it, whatever the season or the speed.
     const int c = climate_->coarse().cell_at(where);
-    east = climate_->wind_east()[c];
-    north = climate_->wind_north()[c];
+    east = climate_->climatological_wind_east()[c];
+    north = climate_->climatological_wind_north()[c];
 }
 
 double Simulation::speed_years_per_second() const {
@@ -1381,7 +1433,9 @@ void Simulation::update_society() {
         paused_ = true;
         // The society stopped at the season that asked; a fast tick may have
         // carried the clock past it. Time stops where the society did, so an
-        // answer cast now lands in the season the warning was about.
+        // answer cast now lands in the season the warning was about. Nothing
+        // else stepped in this tick (the planet is frozen), so nothing runs
+        // ahead of the clock.
         if (time_years_ > society_.season_start_years) time_years_ = society_.season_start_years;
     }
     if ((req.pause || req.slow) && speed_index_ > society::kDefaultSpeed) speed_index_ = society::kDefaultSpeed;

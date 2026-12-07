@@ -1,6 +1,7 @@
 #include "societas/climate/climate.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <queue>
@@ -14,6 +15,11 @@ namespace societas {
 using namespace constants;
 
 namespace {
+
+uint64_t next_shown_serial() {
+    static std::atomic<uint64_t> serial{0};
+    return ++serial;
+}
 
 constexpr double kSigma = kStefanBoltzmann;
 constexpr double kRefTempK = 288.15;
@@ -230,8 +236,11 @@ void Climate::update_terrain(const std::vector<float> &elev, const PlanetParams 
     const HexGrid &cg = coarse();
     const HexGrid &fg = fine();
     SOCIETAS_CHECK(static_cast<int>(elev.size()) == fg.cell_count(), "elevation size mismatch");
+    shown_serial_ = next_shown_serial();
     radius_km_ = params.radius_km;
     locked_ = params.tidally_locked;
+    // The year's mean winds, for the annual rain's slopes (cached on the orbit).
+    if (!params.tidally_locked) ensure_annual_insolation(orbit);
     const double ocean = params.ocean_level_m;
     const int n = cg.cell_count();
     for (int c = 0; c < n; ++c) coarse_area_km2_[c] = cg.area(c) * radius_km_ * radius_km_;
@@ -1068,6 +1077,7 @@ void Climate::step_moisture(double dt_years, int sweeps) {
 
 void Climate::step(double t, double dt, const ClimateDrivers &drivers, bool annual) {
     SOCIETAS_CHECK(drivers.orbit != nullptr, "climate step needs an orbit");
+    shown_serial_ = next_shown_serial();
     annual_ = annual;
     if (annual) {
         // A whole year per step or more: the cached annual-mean sunlight
@@ -1239,6 +1249,11 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
     out.current_heat.resize(nf);
     const double lapse = tuning_.lapse_rate_k_per_km * 1e-3;
     const std::vector<float> cloud = cloud_cover();
+    // The year's rain falls on the year's winds: the annual rain and the biome
+    // take their slopes' factor from the annual-mean circulation (the frozen
+    // one in Part 2), not from the season's winds, which swing it each season.
+    const std::vector<float> &year_u = year_wind(true);
+    const std::vector<float> &year_v = year_wind(false);
     parallel_for(nf, threads, [&](int b, int e) {
         for (int f = b; f < e; ++f) {
             const double h = elev[f] - ocean_level;
@@ -1263,13 +1278,20 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                 cv += w * current_v_[c];
                 heat += w * current_wm2_[c];
             }
-            double oro = 1.0;
+            double oro = 1.0, oro_year = 1.0;
             double season = 0.0;
             if (land) {
                 t -= lapse * h;
                 ta -= lapse * h;
                 const double up_f = (u * fine_grad_e_[f] + v * fine_grad_n_[f]) * 1e-3;
                 oro = std::clamp(1.0 + 6.0 * (up_f - up_c), 0.35, 2.5);
+                double yu = 0.0, yv = 0.0;
+                for (int k = 0; k < 3; ++k) {
+                    const double w = mapping_.interp_weight(f, k);
+                    yu += w * year_u[mapping_.interp_cell(f, k)];
+                    yv += w * year_v[mapping_.interp_cell(f, k)];
+                }
+                oro_year = orographic_factor(f, yu, yv, coarse_uplift(f, year_u, year_v));
                 const double wet = std::clamp(0.25 + pa / 1.2, 0.0, 1.0);
                 ice = seasonal_mean_ramp(0.5, 6.0, t, sw) * wet;
                 if (ta < -10.0) {
@@ -1292,7 +1314,7 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
             out.steam[f] = land ? 0.0f : static_cast<float>(steam_from_sea(t) * (1.0 - std::clamp(ice, 0.0, 1.0)));
             out.current_heat[f] = land ? 0.0f : static_cast<float>(heat);
             p *= oro * kDaysPerYear;
-            pa *= oro * kDaysPerYear;
+            pa *= oro_year * kDaysPerYear;
             out.temperature_c[f] = static_cast<float>(t);
             out.annual_temperature_c[f] = static_cast<float>(ta);
             out.precipitation_mm_yr[f] = static_cast<float>(p);
@@ -1398,7 +1420,17 @@ Explanation Climate::explain(int f, const std::vector<float> &elev, double ocean
     x.precipitation_mm_yr = coarse_p * oro;
     x.moisture_mm = moisture;
     x.moisture_vs_ocean = cap_sum > 0 ? moisture / cap_sum : 0.0;
-    x.annual_precipitation_mm = pa * oro * scale;
+    {
+        const std::vector<float> &yu_v = year_wind(true);
+        const std::vector<float> &yv_v = year_wind(false);
+        double yu = 0.0, yv = 0.0;
+        for (int k = 0; k < 3; ++k) {
+            yu += mapping_.interp_weight(f, k) * yu_v[mapping_.interp_cell(f, k)];
+            yv += mapping_.interp_weight(f, k) * yv_v[mapping_.interp_cell(f, k)];
+        }
+        const double oro_year = x.land ? orographic_factor(f, yu, yv, coarse_uplift(f, yu_v, yv_v)) : 1.0;
+        x.annual_precipitation_mm = pa * oro_year * scale;
+    }
     x.wind_east_ms = u;
     x.wind_north_ms = v;
 
@@ -1462,28 +1494,40 @@ double Climate::global_annual_mean_temperature() const {
 // Fields added in save version 2: the seasonal swing of the annual mode.
 #define SOCIETAS_CLIMATE_STATE_V2(X) X(swing_ocean_) X(swing_land_)
 
+// The state as saved and hashed: the frozen base once the climate is frozen
+// (what plays back is derived from it), the live state before.
+#define SOCIETAS_CLIMATE_SAVED(a) (frozen() ? base_[i_++] : (++i_, a))
+
 void Climate::hash(uint64_t &h) const {
-#define X(a) fnv1a(h, a.data(), a.size() * sizeof(float));
+    size_t i_ = 0;
+#define X(a) { const std::vector<float> &v = SOCIETAS_CLIMATE_SAVED(a); fnv1a(h, v.data(), v.size() * sizeof(float)); }
     SOCIETAS_CLIMATE_STATE(X)
     SOCIETAS_CLIMATE_STATE_V2(X)
 #undef X
-    fnv1a(h, &global_mean_t_, sizeof(global_mean_t_));
+    const double gt = frozen() ? base_global_t_ : global_mean_t_;
+    const uint8_t annual = (frozen() ? base_annual_ : annual_) ? 1 : 0;
+    fnv1a(h, &gt, sizeof(gt));
     fnv1a(h, &transport_k_, sizeof(transport_k_));
     fnv1a(h, &forcing_, sizeof(forcing_));
+    fnv1a(h, &annual, sizeof(annual));
 }
 
 void Climate::save(ByteWriter &w) const {
+    size_t i_ = 0;
     w.put<int32_t>(coarse().level());
-#define X(a) w.put_array(a);
+#define X(a) w.put_array(SOCIETAS_CLIMATE_SAVED(a));
     SOCIETAS_CLIMATE_STATE(X)
 #undef X
-    w.put(global_mean_t_);
+    w.put(frozen() ? base_global_t_ : global_mean_t_);
     w.put(transport_k_);
     w.put(forcing_);
-#define X(a) w.put_array(a);
+#define X(a) w.put_array(SOCIETAS_CLIMATE_SAVED(a));
     SOCIETAS_CLIMATE_STATE_V2(X)
 #undef X
+    // Version 13: whether the state is an annual-mode step's (the view's ice).
+    w.put<uint8_t>((frozen() ? base_annual_ : annual_) ? 1 : 0);
 }
+#undef SOCIETAS_CLIMATE_SAVED
 
 bool Climate::load(ByteReader &r, uint32_t save_version) {
     int32_t level = -1;
@@ -1506,7 +1550,148 @@ bool Climate::load(ByteReader &r, uint32_t save_version) {
         swing_land_.assign(n, 0.0f);
     }
 #undef X
-    return r.ok() && std::isfinite(global_mean_t_) && std::isfinite(transport_k_) && std::isfinite(forcing_);
+    uint8_t annual = 0;
+    if (save_version >= 13 && !r.get(annual)) return false;
+    annual_ = annual != 0;
+    base_.clear();
+    season_.clear();
+    shown_key_ = -2;
+    shown_serial_ = next_shown_serial();
+    // Every value must be a number: a NaN would pass every clamp downstream.
+    bool finite = true;
+#define X(a) for (float v : a) finite = finite && std::isfinite(v);
+    SOCIETAS_CLIMATE_STATE(X)
+    SOCIETAS_CLIMATE_STATE_V2(X)
+#undef X
+    return r.ok() && finite && std::isfinite(global_mean_t_) && std::isfinite(transport_k_) && std::isfinite(forcing_);
+}
+
+// --- Part 2: the frozen climate -------------------------------------------------------
+
+namespace {
+// The fields that move with the seasons (the state less its annual means).
+#define SOCIETAS_CLIMATE_SEASONAL(X)                                                                         \
+    X(t_ocean_) X(t_land_) X(ice_ocean_) X(snow_land_) X(moisture_) X(precip_) X(rain_base_) X(rain_rising_) \
+    X(rain_uplift_) X(rain_cold_) X(albedo_o_) X(albedo_l_) X(teq_ocean_) X(teq_land_) X(insol_) X(wind_u_) \
+    X(wind_v_) X(rising_) X(upslope_) X(swing_ocean_) X(swing_land_)
+#define X(a) +1
+constexpr int kSeasonalFields = 0 SOCIETAS_CLIMATE_SEASONAL(X);
+#undef X
+// Steps of the frozen climate's year shown: a week each, interpolated between samples.
+constexpr int kShownSteps = 48;
+}  // namespace
+
+const std::vector<float> &Climate::year_wind(bool east) const {
+    if (frozen()) return east ? base_wind_u_ : base_wind_v_;
+    const std::vector<float> &annual = east ? annual_wind_u_ : annual_wind_v_;
+    const std::vector<float> &live = east ? wind_u_ : wind_v_;
+    return annual.size() == live.size() ? annual : live;
+}
+
+double Climate::coarse_uplift(int f, const std::vector<float> &we, const std::vector<float> &wn) const {
+    double up = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        const int c = mapping_.interp_cell(f, k);
+        up += mapping_.interp_weight(f, k) * (we[c] * grad_e_[c] + wn[c] * grad_n_[c]) * 1e-3;
+    }
+    return up;
+}
+
+double Climate::orographic_factor(int f, double we, double wn, double coarse_up) const {
+    const double up_f = (we * fine_grad_e_[f] + wn * fine_grad_n_[f]) * 1e-3;
+    return std::clamp(1.0 + 6.0 * (up_f - coarse_up), 0.35, 2.5);
+}
+
+void Climate::restore_base() {
+    size_t i = 0;
+#define X(a) a = base_[i++];
+    SOCIETAS_CLIMATE_STATE(X)
+    SOCIETAS_CLIMATE_STATE_V2(X)
+#undef X
+    global_mean_t_ = base_global_t_;
+    annual_ = base_annual_;
+}
+
+void Climate::freeze(double t, const ClimateDrivers &drv) {
+    SOCIETAS_CHECK(drv.orbit != nullptr, "freezing the climate needs an orbit");
+    const Orbit &orbit = *drv.orbit;
+    if (frozen()) restore_base();  // freezing again starts from the base, not the season shown
+    base_.clear();
+#define X(a) base_.push_back(a);
+    SOCIETAS_CLIMATE_STATE(X)
+    SOCIETAS_CLIMATE_STATE_V2(X)
+#undef X
+    base_global_t_ = global_mean_t_;
+    base_annual_ = annual_;
+    // The climatological winds: the annual-mean circulation of the frozen year.
+    ensure_annual_insolation(orbit);
+    compute_annual_winds(orbit);
+    base_wind_u_ = wind_u_;
+    base_wind_v_ = wind_v_;
+    // A year of seasons from the frozen state, from the start of the next
+    // orbital year: one year to let the seasons settle, one year recorded,
+    // two steps a sample. The same state and time give the same seasons, so a
+    // load records exactly what the commit did.
+    const int n = coarse().cell_count();
+    const double year = orbit.year_years();
+    double into = std::fmod(t, year);
+    if (into < 0.0) into += year;
+    const double t0 = t - into + year;
+    constexpr int kSteps = 2 * kFrozenSamples;
+    const double dt = year / kSteps;
+    season_.assign(static_cast<size_t>(kFrozenSamples) * kSeasonalFields * n, 0.0f);
+    season_global_t_.assign(kFrozenSamples, base_global_t_);
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < kSteps; ++i) {
+            const double ti = t0 + (pass * kSteps + i) * dt;
+            annual_ = false;
+            compute_insolation(ti, dt, orbit);
+            compute_winds(orbit, orbit.at(ti + 0.5 * dt));
+            step_temperature(dt, drv, false);
+            step_moisture(dt, 2 * tuning_.moisture_sweeps);
+            if (pass == 0 || i % 2 == 0) continue;
+            // The state at the step's end: phase (i + 1) / kSteps of the year.
+            const int k = ((i + 1) / 2) % kFrozenSamples;
+            float *out = &season_[static_cast<size_t>(k) * kSeasonalFields * n];
+            int field = 0;
+#define X(a) std::copy(a.begin(), a.end(), out + static_cast<size_t>(field++) * n);
+            SOCIETAS_CLIMATE_SEASONAL(X)
+#undef X
+            season_global_t_[k] = global_mean_t_;
+        }
+    }
+    restore_base();
+    shown_key_ = -2;
+    shown_serial_ = next_shown_serial();
+}
+
+void Climate::show_frozen(double phase, bool annual) {
+    if (!frozen()) return;
+    phase -= std::floor(phase);
+    const int key = annual ? -1 : std::clamp(static_cast<int>(phase * kShownSteps), 0, kShownSteps - 1);
+    if (key == shown_key_) return;
+    shown_key_ = key;
+    shown_serial_ = next_shown_serial();
+    if (annual) {
+        restore_base();
+        return;
+    }
+    const int n = coarse().cell_count();
+    const double x = static_cast<double>(key) * kFrozenSamples / kShownSteps;
+    const int k0 = static_cast<int>(std::floor(x)) % kFrozenSamples, k1 = (k0 + 1) % kFrozenSamples;
+    const float w = static_cast<float>(x - std::floor(x));
+    const float *s0 = &season_[static_cast<size_t>(k0) * kSeasonalFields * n];
+    const float *s1 = &season_[static_cast<size_t>(k1) * kSeasonalFields * n];
+    int field = 0;
+#define X(a)                                                                   \
+    {                                                                          \
+        const size_t off = static_cast<size_t>(field++) * n;                   \
+        for (int c = 0; c < n; ++c) a[c] = s0[off + c] + w * (s1[off + c] - s0[off + c]); \
+    }
+    SOCIETAS_CLIMATE_SEASONAL(X)
+#undef X
+    global_mean_t_ = season_global_t_[k0] + w * (season_global_t_[k1] - season_global_t_[k0]);
+    annual_ = false;
 }
 
 }  // namespace societas
