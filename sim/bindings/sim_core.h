@@ -148,6 +148,7 @@ public:
     godot::PackedByteArray get_texture_e() const;
     int64_t get_texture_e_key() const;
     int64_t get_texture_ad_key() const;
+    int64_t planet_requested() const;
     int get_texture_width() const;
     int get_texture_height() const;
     godot::Array get_mesh_arrays() const;         // hex fans: crisp cells (developer mode)

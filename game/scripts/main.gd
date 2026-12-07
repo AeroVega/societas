@@ -78,6 +78,7 @@ const DISPLAY_YEAR_S := 60.0
 var _automation: Node = null
 var _life_known := -1          # -1 until the first snapshot of a planet; then 0 or 1
 var _life_gate_version := -1   # snapshots up to this version show the planet before a new or load
+var _planet_wanted := 0         # the new-planet or load request the view waits for (SimCore.planet_requested)
 var running_to_life := false   # top speed until life appears, then pause
 var last_edit_ms := -100000    # when the player last changed the planet (for "+850 km" readouts)
 
@@ -336,6 +337,9 @@ func _forget_life() -> void:
 	_sky_set = false
 	_life_known = -1
 	_life_gate_version = sim.latest_version()
+	# Sprint 12 (review F10): and only snapshots that answer this request
+	# (a publish of the planet before can land after the version above).
+	_planet_wanted = sim.planet_requested()
 	running_to_life = false
 	if event_view:
 		event_view.cancel_comet()  # a comet in flight belongs to the planet before
@@ -1057,7 +1061,7 @@ func _process(_delta: float) -> void:
 			if rebuilt:
 				selected_cell = -1
 				globe.set_selected(-1)
-			if not state.get("busy", false) and _version > _life_gate_version:
+			if not state.get("busy", false) and _version > _life_gate_version and int(state.get("planet_serial", 0)) == _planet_wanted:
 				_sync_life()
 				_sync_fate()
 				_sync_moon()

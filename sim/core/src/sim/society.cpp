@@ -498,7 +498,8 @@ bool Society::load(ByteReader &r, int cells) {
     groups.resize(n);
     for (Group &g : groups)
         if (!g.load(r, cells)) return false;
-    if (!r.get(next_group) || !get_finite(r, known_km)) return false;
+    if (!r.get(next_group) || !get_finite(r, known_km) || known_km < 0.0 || known_km > people::kMaxKnownKm + 1.0)
+        return false;
     if (!r.get(n) || n > 4096) return false;
     events.resize(n);
     for (WeatherEvent &e : events)
@@ -530,7 +531,7 @@ bool Society::load(ByteReader &r, int cells) {
     if (!r.get(n) || n > 100000) return false;
     diversions.resize(n);
     for (Diversion &d : diversions)
-        if (!r.get(d.cell) || !r.get(d.to)) return false;
+        if (!r.get(d.cell) || !r.get(d.to) || d.cell < 0 || d.cell >= cells || d.to < 0 || d.to >= cells) return false;
     // Sprint 7.
     if (!r.get(n) || n > static_cast<uint32_t>(peoples::kMaxPeoples) * 4) return false;
     peoples.resize(n);

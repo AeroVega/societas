@@ -50,8 +50,13 @@ bool read_params(ByteReader &r, PlanetParams &p) {
     r.get(locked);
     r.get(p.ocean_level_m);
     p.tidally_locked = locked != 0;
-    return r.ok();
+    // Sprint 12 (review F11): a NaN passes every clamp, so none gets in.
+    return r.ok() && std::isfinite(p.radius_km) && std::isfinite(p.zone_distance_au) && std::isfinite(p.orbit_ratio) &&
+           std::isfinite(p.eccentricity) && std::isfinite(p.axial_tilt_deg) && std::isfinite(p.day_length_hours) &&
+           std::isfinite(p.ocean_level_m);
 }
+
+bool finite_vec(const Vec3 &v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
 void write_presets(ByteWriter &w, const PresetChoice &c) {
     for (int a = 0; a < kAxisCount; ++a) w.put_string(c.option(a).id);
@@ -111,10 +116,17 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     r.get(c.brush.from.y);
     r.get(c.brush.from.z);
     r.get_string(c.text, 256);
-    if (!r.ok() || type < 0 || type > kLastCommandType || kind < 0 || kind > kLastBrushKind || c.act < 0 ||
-        c.act > kLastActKind)
+    if (!r.ok() || type < 0 || type > kLastCommandType || kind < 0 || kind > kLastBrushKind) return false;
+    // Sprint 12 (review F11): each type's own fields, checked by what they
+    // mean (`act` is an act for Act, an attention for SetAttention).
+    const CommandType t = static_cast<CommandType>(type);
+    if (t == CommandType::Act && (c.act < 0 || c.act > kLastActKind)) return false;
+    if (t == CommandType::SetAttention && (c.act < 0 || c.act > kLastAttention)) return false;
+    if (t == CommandType::SetSpeed && c.speed_index < 0) return false;
+    if (!finite_vec(c.brush.center) || !finite_vec(c.brush.from) || !std::isfinite(c.brush.radius_km) ||
+        !std::isfinite(c.brush.strength))
         return false;
-    c.type = static_cast<CommandType>(type);
+    c.type = t;
     c.brush.kind = static_cast<BrushKind>(kind);
     c.paused = paused != 0;
     c.flag = flag != 0;
@@ -379,12 +391,18 @@ void Simulation::on_params_changed(const PlanetParams &old) {
     terrain_dirty_ = true;
 }
 
-void Simulation::apply(const Command &command) {
-    log_.push_back({tick_, command});
+// Sprint 12 (review F11): the command as it takes effect, or false when it
+// does nothing (the log keeps only these, so a save always reloads and a
+// replay does what the game did).
+bool Simulation::canonical(Command &c) const {
+    if (!finite_vec(c.brush.center) || !finite_vec(c.brush.from) || !std::isfinite(c.brush.radius_km) ||
+        !std::isfinite(c.brush.strength))
+        return false;
+    if (static_cast<int32_t>(c.type) < 0 || static_cast<int32_t>(c.type) > kLastCommandType) return false;
     // Part 2: the planet is locked (sim/eon.h). Its settings, its terrain and
     // the acts stay as the player committed them, whatever the interface sends.
     if (locked()) {
-        switch (command.type) {
+        switch (c.type) {
             case CommandType::SetParams:
             case CommandType::Brush:
             case CommandType::BeginStroke:
@@ -393,11 +411,43 @@ void Simulation::apply(const Command &command) {
             case CommandType::Redo:
             case CommandType::Act:
             case CommandType::Commit:
-                return;
+                return false;
             default:
                 break;
         }
     }
+    switch (c.type) {
+        case CommandType::SetSpeed:
+            c.speed_index = std::clamp(c.speed_index, 0, max_speed_index());
+            break;
+        case CommandType::SetAttention:
+            c.act = std::clamp<int32_t>(c.act, 0, kLastAttention);
+            break;
+        case CommandType::Act:
+            if (c.act < 0 || c.act > kLastActKind) return false;
+            break;
+        case CommandType::Brush:
+        case CommandType::ShapeLand:
+            if (static_cast<int32_t>(c.brush.kind) < 0 || static_cast<int32_t>(c.brush.kind) > kLastBrushKind) return false;
+            break;
+        case CommandType::Undo:
+            // After a load (or with nothing done) there is nothing to undo.
+            if (undo_.empty() && !(stroke_open_ && !group_cells_.empty())) return false;
+            break;
+        case CommandType::Redo:
+            if (redo_.empty() || (stroke_open_ && !group_cells_.empty())) return false;
+            break;
+        default:
+            break;
+    }
+    if (c.text.size() > 256) c.text.resize(256);
+    return true;
+}
+
+void Simulation::apply(const Command &raw) {
+    Command command = raw;
+    if (!canonical(command)) return;
+    log_.push_back({tick_, command});
     switch (command.type) {
         case CommandType::Commit:
             commit_world();
@@ -682,6 +732,7 @@ uint64_t Simulation::state_hash() const {
     uint64_t h = kFnvOffset;
     ByteWriter w;
     write_params(w, params_);
+    w.put(config_.seed);
     w.put(tick_);
     w.put(time_years_);
     w.put(speed_index_);
@@ -878,7 +929,9 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     std::vector<float> elevation;
     std::vector<double> partial;
     if (!r.get_array(elevation, cells) || elevation.size() != cells || !r.get_array(partial, 64) ||
-        partial.size() != gas_table().size()) {
+        partial.size() != gas_table().size() ||
+        !std::all_of(elevation.begin(), elevation.end(), [](float v) { return std::isfinite(v); }) ||
+        !std::all_of(partial.begin(), partial.end(), [](double v) { return std::isfinite(v) && v >= 0.0; })) {
         error = "corrupt save state";
         return false;
     }
@@ -933,9 +986,11 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         return false;
     }
     std::vector<uint16_t> normal_temp, normal_rain;
+    auto finite_half = [](uint16_t h) { return std::isfinite(half_to_float(h)); };
     if (!r.get_array(normal_temp, cells) || !r.get_array(normal_rain, cells) ||
         normal_temp.size() != normal_rain.size() || (era != 0 && normal_temp.size() != cells) ||
-        (era == 0 && !normal_temp.empty())) {
+        (era == 0 && !normal_temp.empty()) || !std::all_of(normal_temp.begin(), normal_temp.end(), finite_half) ||
+        !std::all_of(normal_rain.begin(), normal_rain.end(), finite_half)) {
         error = "corrupt climate normals";
         return false;
     }

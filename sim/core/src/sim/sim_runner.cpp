@@ -453,24 +453,35 @@ void SimRunner::stop() {
     finish_saves();
 }
 
-void SimRunner::new_planet(const WorldConfig &config) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    Request r{Request::NewPlanet, config, {}, {}, {}, {}};
-    requests_.push_back(std::move(r));
-    busy_.store(true);
+void SimRunner::enqueue(Request req) {
+    {
+        std::lock_guard<std::mutex> lock(queue_mutex_);
+        if (req.kind == Request::NewPlanet || req.kind == Request::Load) busy_.store(true);
+        queue_.push_back(std::move(req));
+        queued_.fetch_add(1);
+    }
+    std::lock_guard<std::mutex> lock(wake_mutex_);
+    wake_.notify_all();
 }
 
-void SimRunner::load(std::vector<uint8_t> bytes) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    Request r{Request::Load, WorldConfig{}, std::move(bytes), {}, {}, {}};
-    requests_.push_back(std::move(r));
-    busy_.store(true);
+uint64_t SimRunner::new_planet(const WorldConfig &config) {
+    Request r{Request::NewPlanet, config, {}, {}, {}, {}, {}, 0};
+    r.serial = requested_serial_.fetch_add(1) + 1;
+    const uint64_t serial = r.serial;
+    enqueue(std::move(r));
+    return serial;
+}
+
+uint64_t SimRunner::load(std::vector<uint8_t> bytes) {
+    Request r{Request::Load, WorldConfig{}, std::move(bytes), {}, {}, {}, {}, 0};
+    r.serial = requested_serial_.fetch_add(1) + 1;
+    const uint64_t serial = r.serial;
+    enqueue(std::move(r));
+    return serial;
 }
 
 void SimRunner::save_to_file(const std::string &path, const SaveInfo &info, const std::string &previous_path) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    Request r{Request::Save, WorldConfig{}, {}, path, previous_path, info};
-    requests_.push_back(std::move(r));
+    enqueue(Request{Request::Save, WorldConfig{}, {}, path, previous_path, info, {}, 0});
 }
 
 void SimRunner::write_save(const Request &req) {
@@ -519,15 +530,25 @@ void SimRunner::finish_saves() {
     std::deque<Request> pending;
     {
         std::lock_guard<std::mutex> lock(queue_mutex_);
-        pending.swap(requests_);
+        pending.swap(queue_);
+        queued_.store(0);
     }
-    for (const Request &req : pending)
-        if (req.kind == Request::Save) write_save(req);
+    // In order: a command made before the save is in it. A new planet or a
+    // load asked for while quitting is dropped (and what follows it with it).
+    for (const Request &req : pending) {
+        if (req.kind == Request::NewPlanet || req.kind == Request::Load) break;
+        if (req.kind == Request::Save) {
+            write_save(req);
+        } else if (req.kind == Request::Apply) {
+            std::lock_guard<std::mutex> lock(sim_mutex_);
+            if (has_planet_) sim_->apply(req.command);
+        }
+    }
 }
 
 void SimRunner::push(const Command &command) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    commands_.push_back(command);
+    Request r{Request::Apply, WorldConfig{}, {}, {}, {}, {}, command, 0};
+    enqueue(std::move(r));
 }
 
 std::shared_ptr<const Snapshot> SimRunner::latest() const {
@@ -548,6 +569,9 @@ void SimRunner::set_preview(int tool, const Vec3 &where) {
         preview_at_ = normalize(where);
     }
     force_publish_.store(true);
+    {
+        std::lock_guard<std::mutex> lock(wake_mutex_);
+    }
     wake_.notify_all();
 }
 
@@ -558,12 +582,18 @@ void SimRunner::set_shape_preview(bool raise, double step_m) {
         preview_step_m_ = step_m;
     }
     force_publish_.store(true);
+    {
+        std::lock_guard<std::mutex> lock(wake_mutex_);
+    }
     wake_.notify_all();
 }
 
 void SimRunner::set_watched_cell(int cell) {
     watched_cell_.store(cell);
     force_publish_.store(true);
+    {
+        std::lock_guard<std::mutex> lock(wake_mutex_);
+    }
     wake_.notify_all();
 }
 
@@ -583,15 +613,24 @@ CommitPreview SimRunner::preview_commit() {
     return societas::preview_commit(*sim_);
 }
 
-bool SimRunner::handle_requests() {
+bool SimRunner::handle_queue() {
     bool changed = false;
     for (;;) {
         Request req;
         {
             std::lock_guard<std::mutex> lock(queue_mutex_);
-            if (requests_.empty()) break;
-            req = std::move(requests_.front());
-            requests_.pop_front();
+            if (queue_.empty()) break;
+            req = std::move(queue_.front());
+            queue_.pop_front();
+            queued_.fetch_sub(1);
+        }
+        if (req.kind == Request::Apply) {
+            std::lock_guard<std::mutex> lock(sim_mutex_);
+            if (has_planet_) {
+                sim_->apply(req.command);
+                changed = true;
+            }
+            continue;
         }
         if (req.kind == Request::Save) {
             write_save(req);
@@ -610,36 +649,30 @@ bool SimRunner::handle_requests() {
             ok = next->load(req.bytes.data(), req.bytes.size(), error);
             if (!ok) error = "Could not load the save: " + error;
         }
-        if (ok) {
+        {
             std::lock_guard<std::mutex> lock(sim_mutex_);
-            sim_ = std::move(next);
-            pool_.clear();  // its buffers' keys describe the planet before
-            has_planet_ = true;
-            last_message_.clear();
-            changed = true;
-        } else {
-            last_message_ = error;
-            changed = true;
+            if (ok) {
+                sim_ = std::move(next);
+                pool_.clear();  // its buffers' keys describe the planet before
+                has_planet_ = true;
+                last_message_.clear();
+            } else {
+                last_message_ = error;
+            }
+            // Answered either way: a failed load leaves the planet before,
+            // and the view may trust it again.
+            planet_serial_ = req.serial;
         }
+        changed = true;
     }
     {
         std::lock_guard<std::mutex> lock(queue_mutex_);
-        if (requests_.empty()) busy_.store(false);
+        bool planet_pending = false;
+        for (const Request &r : queue_)
+            if (r.kind == Request::NewPlanet || r.kind == Request::Load) planet_pending = true;
+        if (!planet_pending) busy_.store(false);
     }
     return changed;
-}
-
-bool SimRunner::drain_commands() {
-    std::deque<Command> pending;
-    {
-        std::lock_guard<std::mutex> lock(queue_mutex_);
-        pending.swap(commands_);
-    }
-    if (pending.empty()) return false;
-    std::lock_guard<std::mutex> lock(sim_mutex_);
-    if (!has_planet_) return false;
-    for (const Command &c : pending) sim_->apply(c);
-    return true;
 }
 
 std::shared_ptr<Snapshot> SimRunner::take_spare() {
@@ -670,23 +703,36 @@ void SimRunner::publish(double tick_ms) {
             else
                 snap->settlement_levels.clear();
             {
-                std::lock_guard<std::mutex> lock(preview_mutex_);
+                // The preview's settings are copied out under the preview
+                // lock and worked out after it (review F10): the view's
+                // set_preview never waits for a plan or a preview.
+                int tool = -1;
+                Vec3 at{0.0, 0.0, 1.0};
+                bool raise = true;
+                double step_m = ground::kDefaultStepM;
+                {
+                    std::lock_guard<std::mutex> lock(preview_mutex_);
+                    tool = preview_tool_;
+                    at = preview_at_;
+                    raise = preview_raise_;
+                    step_m = preview_step_m_;
+                }
                 snap->river_plan = RiverPlan{};
                 snap->shape_plan = ShapePlan{};
                 snap->reveal_plan = RevealPlan{};
                 snap->reveal_cells.clear();
-                if (preview_tool_ >= 0 && sim_->locked()) {
-                    snap->preview_tool = preview_tool_;
-                    if (preview_tool_ == kRiverToolIndex)
-                        snap->river_plan = sim_->plan_river(preview_at_);
-                    else if (preview_tool_ == ground::kShapeToolIndex)
-                        snap->shape_plan = sim_->plan_shape(preview_at_, preview_raise_, preview_step_m_);
-                    else if (preview_tool_ == ground::kRevealToolIndex) {
-                        snap->reveal_plan = sim_->plan_reveal(preview_at_);
+                if (tool >= 0 && sim_->locked()) {
+                    snap->preview_tool = tool;
+                    if (tool == kRiverToolIndex)
+                        snap->river_plan = sim_->plan_river(at);
+                    else if (tool == ground::kShapeToolIndex)
+                        snap->shape_plan = sim_->plan_shape(at, raise, step_m);
+                    else if (tool == ground::kRevealToolIndex) {
+                        snap->reveal_plan = sim_->plan_reveal(at);
                         snap->reveal_cells = sim_->reveal_candidates();
                     }
                     else
-                        snap->preview = sim_->preview_weather(static_cast<WeatherTool>(preview_tool_), preview_at_);
+                        snap->preview = sim_->preview_weather(static_cast<WeatherTool>(tool), at);
                 }
             }
             pool_.push_back(snap);
@@ -700,6 +746,7 @@ void SimRunner::publish(double tick_ms) {
         }
     }
     snap->busy = busy_.load();
+    snap->planet_serial = planet_serial_;
     snap->message = last_message_;
     snap->saves_done = saves_done_;
     snap->last_save_ok = last_save_ok_;
@@ -719,8 +766,7 @@ void SimRunner::loop() {
     while (running_.load()) {
         if (busy_.load() && !was_busy) publish();  // let the view show progress
         was_busy = busy_.load();
-        bool changed = handle_requests();
-        changed |= drain_commands();
+        bool changed = handle_queue();
         bool time_runs = false;
         uint64_t tick = 0;
         {
@@ -745,14 +791,17 @@ void SimRunner::loop() {
         next += period;
         const auto now = Clock::now();
         if (next < now - period) next = now;  // fell behind: do not try to catch up
+        // Sprint 12 (review F10): new work or a preview wakes the thread at
+        // once (the predicate used to check only for stopping, so every wake
+        // went back to sleep until the next tick).
         std::unique_lock<std::mutex> lock(wake_mutex_);
-        wake_.wait_until(lock, next, [this] { return !running_.load(); });
+        wake_.wait_until(lock, next,
+                         [this] { return !running_.load() || queued_.load() > 0 || force_publish_.load(); });
     }
 }
 
 void SimRunner::run_ticks_now(int n) {
-    handle_requests();
-    drain_commands();
+    handle_queue();
     {
         std::lock_guard<std::mutex> lock(sim_mutex_);
         if (has_planet_)

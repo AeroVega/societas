@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "societas/sim/commands.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
 
@@ -174,6 +175,8 @@ struct EonPlan {
     double end_years = 0.0;
     double oxygen_bar = 0.0;
 };
+// The brush strokes of a command log that still stand after its undos and redos.
+std::vector<const Command *> standing_brushes(const std::vector<RecordedCommand> &log);
 EonPlan plan_eons(const Simulation &sim);
 
 // Words for places, times and amounts.

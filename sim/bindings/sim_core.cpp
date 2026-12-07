@@ -125,6 +125,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_worker_threads", "threads"), &SimCore::set_worker_threads);
     ClassDB::bind_method(D_METHOD("run_ticks_now", "ticks"), &SimCore::run_ticks_now);
     ClassDB::bind_method(D_METHOD("latest_version"), &SimCore::latest_version);
+    ClassDB::bind_method(D_METHOD("planet_requested"), &SimCore::planet_requested);
     ClassDB::bind_method(D_METHOD("fetch_snapshot"), &SimCore::fetch_snapshot);
     ClassDB::bind_method(D_METHOD("get_state"), &SimCore::get_state);
     ClassDB::bind_method(D_METHOD("get_history"), &SimCore::get_history);
@@ -882,6 +883,7 @@ void SimCore::set_worker_threads(int threads) { runner_->set_worker_threads(thre
 void SimCore::run_ticks_now(int ticks) { runner_->run_ticks_now(ticks); }
 
 int64_t SimCore::latest_version() const { return static_cast<int64_t>(runner_->latest()->version); }
+int64_t SimCore::planet_requested() const { return static_cast<int64_t>(runner_->planet_requested()); }
 
 int64_t SimCore::fetch_snapshot() {
     // Atomic: get_region_mesh may read the held snapshot on a worker thread.
@@ -893,6 +895,7 @@ Dictionary SimCore::get_state() const {
     const core::Snapshot &s = *held_;
     Dictionary d;
     d["version"] = static_cast<int64_t>(s.version);
+    d["planet_serial"] = static_cast<int64_t>(s.planet_serial);
     d["has_planet"] = s.has_planet;
     d["busy"] = s.busy;
     d["message"] = String::utf8(s.message.c_str());

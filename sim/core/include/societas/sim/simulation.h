@@ -281,6 +281,7 @@ private:
     void update_society();
     void build_society_world();
     void step_part2();
+    bool canonical(Command &c) const;
     void advance_clock(double dt_years);
     void show_season();  // Part 2: the frozen climate at the season now
     double homeland_spring(double now) const;

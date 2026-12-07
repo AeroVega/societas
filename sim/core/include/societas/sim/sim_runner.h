@@ -19,6 +19,10 @@ namespace societas {
 // long as they like.
 struct Snapshot {
     uint64_t version = 0;
+    // Sprint 12 (review F10): the last new-planet or load request this
+    // snapshot answers (SimRunner::new_planet and load return it). The view
+    // trusts a snapshot's planet only when this is the request it last made.
+    uint64_t planet_serial = 0;
     bool has_planet = false;
     bool busy = false;          // a new planet or a load is in progress
     std::string message;        // last error or status line, if any
@@ -224,10 +228,15 @@ public:
     void stop();
     bool running() const { return running_.load(); }
 
-    // Asynchronous requests, handled on the sim thread in order.
-    void new_planet(const WorldConfig &config);
-    void load(std::vector<uint8_t> bytes);
+    // Asynchronous requests and commands, handled on the sim thread in the
+    // order they were made (one queue: a command made before a save is in
+    // the save, and none made before a new planet or a load reaches it).
+    // new_planet and load return the request's planet serial.
+    uint64_t new_planet(const WorldConfig &config);
+    uint64_t load(std::vector<uint8_t> bytes);
     void push(const Command &command);
+    // The planet serial of the last new-planet or load request made.
+    uint64_t planet_requested() const { return requested_serial_.load(); }
     // Writes a save on the sim thread, between ticks, so the view never waits:
     // to path.tmp first, then renamed over path. With keep_previous, an
     // existing file at path is first moved to previous_path (autosave
@@ -264,17 +273,19 @@ public:
 
 private:
     struct Request {
-        enum Kind { NewPlanet, Load, Save } kind;
+        enum Kind { NewPlanet, Load, Save, Apply } kind;
         WorldConfig config;
         std::vector<uint8_t> bytes;
         std::string path, previous_path;
         SaveInfo info;
+        Command command;       // Apply
+        uint64_t serial = 0;   // NewPlanet, Load
     };
+    void enqueue(Request req);
     void write_save(const Request &req);
-    void finish_saves();  // writes queued saves, drops other requests (on stop)
+    void finish_saves();  // on stop: applies queued commands and writes queued saves, in order
     void loop();
-    bool handle_requests();  // returns true if the world changed
-    bool drain_commands();
+    bool handle_queue();  // returns true if the world changed
     void publish(double tick_ms = 0.0);
     std::shared_ptr<Snapshot> take_spare();  // a published snapshot only the pool still holds
 
@@ -283,8 +294,10 @@ private:
     bool has_planet_ = false;
 
     std::mutex queue_mutex_;
-    std::deque<Request> requests_;
-    std::deque<Command> commands_;
+    std::deque<Request> queue_;
+    std::atomic<int> queued_{0};             // items in queue_, for the wait's predicate
+    std::atomic<uint64_t> requested_serial_{0};
+    uint64_t planet_serial_ = 0;             // the last planet request handled (sim thread)
 
     mutable std::mutex snapshot_mutex_;
     std::shared_ptr<const Snapshot> latest_;
