@@ -21,6 +21,7 @@
 - [World history and long-term direction, Dec 5, 2026](reviews/game-direction-review-2026-12-05.md): emergent storytelling, world memory, visual history, presentation lenses, sandbox aspirations and legacy scoring.
 - [Follow-up on world memory and peoples](reviews/game-direction-follow-up.md): what persists, how peoples split and reconnect, live conflict, population and visual detail.
 - [Playtest feedback after Sprint 10, Dec 6, 2026](reviews/2026-12-06-playtest-feedback-sprint-10.md): the first playtest of build `d9f5621`: timeline bar, camera vs. shaping, time speeds, names and compass, minimap, settlement variety, floating objects and the salt hint.
+- [Adversarial review of `4fe25b4`, Dec 6, 2026](reviews/2026-12-06-adversarial-review-4fe25b4.md): defects and risks in the build before Sprint 11; [Sprint 11's response](sprints/11-the-trade-overhaul/review-response.md) fixed some, and the [Sprint 13 draft](sprints/13-hardening.md) takes the rest.
 
 ## Sprints
 

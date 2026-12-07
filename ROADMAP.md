@@ -55,6 +55,7 @@ Sprint 5 built a first slice (the species, its homeland, paid rain, the first ha
 - The invisible god: the player's acts leave fingerprints on culture beyond sprint 7's one rule (stories that change where a people settles), but nobody learns the god exists or worships it.
 - Civilization-era powers that all work through the physical world: revealing resources, opening floodplains and routes, disease, and climate events.
 - City-scale zoom.
+- Part 2 beyond one homeland disc, when play needs it: a close-up patch that follows the camera instead of one anchored on the homeland, discovered and inhabited land instead of the known-km disc, no fixed cap of 192 villages and 12 peoples, land use in separate channels so a district can show mixed production and settlement types, and a state boundary split into versioned parts fetched when they change (the [Dec 6 review](docs/reviews/2026-12-06-adversarial-review-4fe25b4.md)'s A1, A2 and A4).
 - Societies that keep advancing toward their own version of modernity.
 
 ## 6. A world with memory: history that changes the planet

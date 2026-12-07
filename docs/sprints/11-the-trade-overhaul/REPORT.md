@@ -131,14 +131,32 @@ Item 1 and item 8, low over the coast east of the homeland, each build with its 
 
 **Notifications** (raised in the playtest): not changed. At the slow speeds the existing three-year quiet rule spaces stops further apart in real time (a stop at most every three years of the people's time is days of play at a second a second), so the slow speeds already ease the attention load; whether some kinds of stop should go is left for a playtest at those speeds.
 
+## The adversarial review
+
+An adversarial review of `main` at `4fe25b4` came in during the sprint ([the review](../../reviews/2026-12-06-adversarial-review-4fe25b4.md); [what this PR did with it](review-response.md)). Much of what it found in Sprint 11's area the trade overhaul had already changed: the frozen clock, speed checks by index, floating villages and rivers, salt during war, the people-to-people trade model, the left-click camera and the jumping time bar. Fixed in this PR after it, each with a test or capture:
+
+| Finding | Fix | Check |
+| --- | --- | --- |
+| F4: warring contacts could read as trading; herders crossed straits; an emptied village could still raid; one war-pressure counter for both sides | War is hostile in the yearly pass; herds walk over land only; the market skips empty villages; pressure per side | Native: strait, alternating pressure, never trading at war (the market change has no direct test) |
+| F8, F9: a new planet or load reused the grid generation; reshaped ground left rivers and Texture G stale until a season passed; pooled buffers outlived a load | Process-wide grid and world generations in the view's and Texture H's keys; the view reset when the world is rebuilt; the pool cleared | Native: distinct generations; the view redrawn at once after a paused stroke |
+| F11: a corrupt command-log count could allocate gigabytes and abort; empty arrays copied from nothing; signed keys could overflow | Counts checked against the bytes left; no copy of nothing; unsigned keys | Native: a 33-million-entry log refused |
+| F6.5: the detail noise built per point | Built once per call; no octaves where the detail fades out | Native: identical heights; 2.2 to 1.6 ms per 400 points |
+| F2: villages at the wrong exaggeration after a paused view toggle; a second paused stroke's rebuild dropped; the camera at the homeland's height | Placement redone on toggle, settle and patch swap; a pending rebuild; the pivot on the drawn ground | Flow test (the pending rebuild has no direct test) |
+| F5: drags stuck after a release over a panel or a focus loss; tools, brushes and acts carried across loads | Releases caught in `_input` and on focus loss; one reset for a new planet or load; the film puts the tool down | Flow test |
+| F12: shared land never striped; a contact's pulse always ran one way | A real diagonal coordinate; the pulse signed by the goods' way, none without traffic | Capture below; flow test for the pulse's encoding (the pulse's direction doesn't show in stills) |
+
+![Shared land around the Dadeim, the year-510 save: before the fix (left, a flat wash) and after (right, striped)](review_shared_land_stripes.png)
+
+The rest is the [Sprint 13 draft](../13-hardening.md), a hardening sprint, with the owner's answers to the review's design questions. The walkthrough's saves were rewritten (the contact layout changed within save version 12); the crossing still opens by year 258 and the storm spell still closes it.
+
 ## How it was checked
 
 | What | How | Result |
 | --- | --- | --- |
-| Native tests | `build/sim_tests`, run alone on the final build | 243 cases, all pass (38 diagnostics skipped), including both tick-budget tests |
+| Native tests | `build/sim_tests`, run alone on the final build | 247 cases, all pass (38 diagnostics skipped). The two tick-budget tests pass at the test's default budget (50 ms locally); at the strict 33 ms both builds miss in Part 2 (see "Performance") |
 | Sprint 11's cases | `trade_test.cpp` (7), `speeds_test.cpp` (2), `region_test.cpp` (1), `land_tools_test.cpp` (1), `peoples_test.cpp` (1) | All pass |
 | Default-world diagnostics | `trade_scale_test.cpp` (`--no-skip`): coasts and crossings, trade over 700 years, sea routes year by year, settlement levels; `region_test.cpp`: villages off the drawn ground | Recorded above and in the plan |
-| Godot smoke and flow tests | `game/tests/smoke_test.gd`, then `--flow` (from Bash) | Both pass, with new checks for the time bar, camera, speeds, names, compass, map, salt hint, and trade on the pointer |
+| Godot smoke and flow tests | `game/tests/smoke_test.gd`, then `--flow` (from Bash) | Both pass, with new checks for the time bar, camera, speeds, names, compass, map, salt hint, and trade on the pointer, and the review's view and input fixes. The resource-leak messages at exit are the same on the pre-review head (`98aa9c8`) |
 | Captures | `game/scripts/trade_shots.gd` (`tools/the-trade-overhaul.ps1 -Shots`), stages before, open, storms, land, salt, float; the "before" of item 1 from a worktree at `4fe25b4` with its own build and save | Looked at each; fixed what they showed (below) |
 | Frame rate | `tools/benchmark.ps1`'s run with `--part2-only --part2-save`, each build's own year-510 save, alternating twice | See "Performance" |
 | A person at the keyboard | Not done | Nobody has played this build |
@@ -150,6 +168,7 @@ Fixed after looking at the captures: routes too wide and salt white (read as hig
 - **Sprint 8, the deadly flood** (made-up land): unchanged once food stopped flowing as alms between villages of one people. The "mild flood" case starts with 0.7 of a year in store instead of 0.5 (it killed 23, not under 20, with the new spoilage and granaries).
 - **Sprint 8, the default world's moved river**: another flood becomes a story first now, so the test looks for the story traced to the moved river (found at year 378, "This plain is the river's new course: it was moved here 27 years ago"); that story's hardest-hit village stands on a coast, not on flood ground, so by Sprint 8's rule nobody moves for it, and the test checks the villages that rose across all the flood stories. The window runs to year 480 (was 430) and 680 (was 620).
 - **Sprint 7, salt by trade**: three years instead of one and a half (the coast now makes salt to spare once the inland people want it).
+- **Sprint 2, the tuning band** (`presets_test.cpp`): checked that the grid generation is still 1; it now checks it is unchanged since the planet was made (generations are process-wide).
 - **Sprint 7, chronicles**: the rule meant that "a wrong voice is never alone" but counted this season's candidates, which may not speak; it now counts true voices already spoken, more than the wrong ones. A changed history had broken the test's check of that intent.
 
 ## Performance
@@ -165,7 +184,8 @@ Fixed after looking at the captures: routes too wide and salt white (read as hig
 
 - **A regression the benchmark found, and what fixed it**: the first new build ran at 75 to 81 fps (1% low 27). Converting about 500 routes with their cells and each village's goods into Godot dictionaries for every state update cost most of it (a run without them reached 128 fps); the continent map drew about 400 circles a frame. Routes and goods are now fetched on demand, the map's picture is drawn by the binding, and the trade layer rebuilds at most every two seconds while time runs.
 - **What remains**: about 10 fps at the 1% low and longer worst frames, from the trade layer's periodic rebuild (a fetch and layout of the routes every two seconds while time runs) and the map's tint every three seconds. Not fixed in this sprint.
-- **Simulation cost**: the economy adds about 2 ms a tick at 30 years a second (profiled: seasonal trade about 1.5 ms, the yearly network about 0.75 ms). The native budget test, alternating with the baseline binary twice: tick 20.2 and 20.2 ms on the baseline (481,000 people in 145 places at its test point), 22.7 and 22.8 ms on the new build (246,000 in 154: the history differs); snapshot with the view and a preview 27.3 and 26.8 against 34.1 and 29.7 ms. Both pass the 33 ms budget check.
+- **Simulation cost**: the economy adds about 2 ms a tick at 30 years a second (profiled: seasonal trade about 1.5 ms, the yearly network about 0.75 ms). The Part 2 budget test, alternating with the baseline binary three times (Dec 6, evening): tick 20.6, 20.8 and 20.6 ms on the baseline (481,000 people in 145 places at its test point), 23.1, 23.1 and 22.0 ms on the new build (246,000 in 154: the history differs); its snapshot with the view and a preview, a single noisy sample, 34.4, 32.3 and 24.6 ms against 37.8, 38.7 and 28.9 ms. An earlier pair of runs that day had the new snapshot faster (27.3 and 26.8 against 34.1 and 29.7 ms), so its share of the cost is not settled; the tick's is.
+- **The 33 ms budget**: the test passes at its default budget, which `performance_test.cpp` sets to 50 ms locally (120 ms on CI) unless `SOCIETAS_STRICT_PERF=1`. An earlier version of this report said both builds pass "the 33 ms budget check"; that was the widened budget. Strict, alternating twice: in Part 2 (tick plus half the snapshot) the baseline measured 31.9 ms (pass) and 36.8 ms (miss), the new build 41.4 and 41.4 ms (miss); at a million years a second the baseline measured 35.0 and 36.7 ms (miss), the new build 32.1 (pass) and 37.5 ms (miss). The review's fixes don't change these: the pre-review head (`98aa9c8`) and the final build measured the same, alternating three times (tick 23.6, 22.9, 22.9 against 23.0, 23.4, 22.5 ms; snapshot 40.1, 38.1, 36.4 against 36.4, 37.7, 36.8 ms). The [Sprint 13 draft](../13-hardening.md) takes up the budget: the review estimates that Part 1's planetary loop, which the owner decided should stop at the commit, takes 15 to 20 ms of Part 2's tick.
 - The benchmark's own Part 2 world isn't comparable between the builds: it runs the history until three peoples (the baseline's world had one people after 900 years; the new one three). That is why the saves were used.
 
 ## Known issues and limits
@@ -178,7 +198,9 @@ Fixed after looking at the captures: routes too wide and salt white (read as hig
 - **Routes follow the cells**, so the network reads like a road net on hexes at regional zoom.
 - **The default world's crossing lasts eight years** before a river way replaces it.
 - **No player lever on trade**: the player changes the land and the weather; storms in the walkthrough's year-260 save are forced by the save generator.
-- **Saves from Sprint 10 and earlier don't load** (version 12).
+- **Saves from Sprint 10 and earlier don't load** (version 12). Saves written by this PR before the review's fixes don't load either (the contact layout changed).
+- **The strict 33 ms budget is missed in Part 2** by both the baseline and this build on this machine today (see "Performance").
+- **`RegionView.pick()` still intersects a unit sphere** (the review's F2.5): on high ground a click lands off; Sprint 13.
 
 ## Owner decisions
 
@@ -188,6 +210,7 @@ Fixed after looking at the captures: routes too wide and salt white (read as hig
 4. The continent map shows peoples, not land only.
 5. Settlement levels' thresholds (79 / 29 / 78 / 6 on the default world at year 500).
 6. Whether the remaining 1% low cost is acceptable for now.
+7. The adversarial review's design questions, answered on Dec 6 and recorded in the [Sprint 13 draft](../13-hardening.md): the planet stays as Part 1 left it; reshaping land changes rain; tools reach the known land, each by its own reach; planet years, with an Earth-years setting; food by real biomes.
 
 ## Playtest record
 
