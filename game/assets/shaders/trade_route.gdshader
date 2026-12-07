@@ -2,7 +2,8 @@
 //   - Planetary zoom: refined glowing trade arcs with animated flow pulses
 //   - Regional zoom: organic cartographic dashed trails / worn roads hugging terrain
 //   - UV.x = arc distance along route, UV.y = 0..1 across width, UV2.x = route kind
-//     (0 contact dashed, 1 trade flow, 2 raid, 3 dried riverbed).
+//     (0 contact dashed, 1 trade flow, 2 raid, 3 dried riverbed), UV2.y = traffic
+//     and its way (SocietyView.route_flow).
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled;
 
@@ -34,7 +35,11 @@ void fragment() {
 	float d = abs(v_uv.y - 0.5) * 2.0;
 	float fw = max(fwidth(d), 0.03);
 	float kind = v_uv2.x;
-	float busy = clamp(v_uv2.y, 0.0, 1.0);
+	// UV2.y (SocietyView.route_flow): busy signed by the way goods went
+	// (+ along the path, - against it), or busy + 2 for both ways alike.
+	float both = step(1.5, v_uv2.y);
+	float busy = clamp(mix(abs(v_uv2.y), v_uv2.y - 2.0, both), 0.0, 1.0);
+	float way = mix(sign(v_uv2.y), 0.0, both);
 
 	// Soft anti-aliased cross-section: crisp core + dark ground-contrast casing.
 	float core_w = mix(0.42, 0.54, u_zoom_blend);
@@ -52,8 +57,9 @@ void fragment() {
 	} else if (kind < 1.5) {
 		// Active trade route: subtle traveling golden flow pulse.
 		float flow_freq = mix(14.0, 6.0, u_zoom_blend);
-		float phase = v_uv.x * flow_freq - u_planet_time * 1.8 * motion_on;
-		pulse_boost = pow(0.5 + 0.5 * sin(phase), 3.0) * (0.25 + 0.55 * busy);
+		// The pulse travels the way the goods go, and only while they go.
+		float phase = v_uv.x * flow_freq - u_planet_time * 1.8 * motion_on * way;
+		pulse_boost = pow(0.5 + 0.5 * sin(phase), 3.0) * (0.25 + 0.55 * busy) * step(0.001, busy);
 		// Fine stitch texture at regional zoom so it reads like a mapped road.
 		float stitch = mix(0.78 + 0.22 * sin(v_uv.x * 48.0), 1.0, u_zoom_blend);
 		pattern = stitch;

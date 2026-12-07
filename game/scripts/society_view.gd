@@ -902,7 +902,7 @@ func _sync_routes(state: Dictionary) -> void:
 		var step_t := traffic_step(c)
 		var busy_01 := clampf(float(step_t) / float(TRAFFIC_DOTS_ROUTE), 0.0, 1.0)
 		var width_km := (2.2 if close else 5.5) * (1.0 if state_i == 0 else 1.45) * (1.0 + 0.30 * step_t if state_i == 1 else 1.0)
-		_uv_ribbon(placed, width_km, col, Vector2(float(state_i), busy_01), verts, cols, uvs, uv2s)
+		_uv_ribbon(placed, width_km, col, Vector2(float(state_i), route_flow(c, busy_01)), verts, cols, uvs, uv2s)
 	# A moved river's dry old bed, for half a century, fading.
 	for m in moves:
 		var age := now_years - float(m["years"])
@@ -995,6 +995,23 @@ func _ribbon(pts: PackedVector3Array, width_km: float, col: Color, verts: Packed
 # They move only while time runs, a little faster at the faster speeds; with
 # reduced motion they stand evenly along the route. Close up and regional
 # only; from orbit the route's breadth says it.
+# The trade pulse's way along a contact's route, for trade_route.gdshader's
+# UV2.y: busy (0 to 1) signed by the way most goods went (+: people a to b,
+# along the path; -: b to a, against it), or busy + 2 when they went both
+# ways alike (the pulse then stays put). No traffic, no pulse: 0.
+static func route_flow(c: Dictionary, busy: float) -> float:
+	if busy <= 0.0:
+		return 0.0
+	var fab := float(c.get("food_ab", 0.0)) + (1.0 if c.get("salt_ab", false) else 0.0)
+	var fba := float(c.get("food_ba", 0.0)) + (1.0 if c.get("salt_ba", false) else 0.0)
+	var share := fab / (fab + fba) if fab + fba > 0.0 else 0.5
+	if share >= 0.6:
+		return busy
+	if share <= 0.4:
+		return -busy
+	return busy + 2.0
+
+
 static func traffic_step(c: Dictionary) -> int:
 	if int(c.get("state", 0)) != 1 or not c.get("current", true) or c.get("war", false):
 		return 0
