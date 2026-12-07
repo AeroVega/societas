@@ -2475,10 +2475,41 @@ void refresh_outlooks(Society &s, SocietyWorld &world, const Species &species, d
     refresh_outlooks(x);
 }
 
+ToolReach tool_reach(PlayerTool tool) {
+    switch (tool) {
+        case PlayerTool::Rain:
+        case PlayerTool::ClearSkies:
+        case PlayerTool::MoveRiver:
+        case PlayerTool::ShapeLand:
+        case PlayerTool::RevealSalt:
+            return ToolReach::KnownLand;
+    }
+    return ToolReach::KnownLand;
+}
+
+std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool tool, const Vec3 &where) {
+    if (tool_reach(tool) == ToolReach::Planet) return "";
+    if (world.distance_km(world.home(), normalize(where)) <= s.known_km) return "";
+    switch (tool) {
+        case PlayerTool::Rain:
+        case PlayerTool::ClearSkies:
+            return "Beyond the land the people know: the weather can be changed only where they live or travel.";
+        case PlayerTool::MoveRiver:
+            return "Beyond the land the people know: move a river where they live or travel.";
+        case PlayerTool::ShapeLand:
+            return "Beyond the land the people know: shape the ground where they live or travel.";
+        case PlayerTool::RevealSalt:
+            return "Beyond the land the people know: lay bare salt where they live or travel.";
+    }
+    return "Beyond the land the people know.";
+}
+
 bool cast_weather(Society &s, SocietyWorld &world, const Species &species, WeatherTool tool, const Vec3 &where,
                   double now, double wind_east, double wind_north) {
     const ToolRules &r = tool_rules(tool);
     if (!world.ready() || s.mana < r.cost) return false;
+    if (!out_of_reach(s, world, tool == WeatherTool::Rain ? PlayerTool::Rain : PlayerTool::ClearSkies, where).empty())
+        return false;
     s.mana -= r.cost;
     WeatherEvent e;
     e.id = s.next_event++;
@@ -2569,6 +2600,11 @@ ToolPreview preview_weather(const Society &s0, SocietyWorld &world, const Specie
     pv.radius_km = r.radius_km;
     pv.years = r.years;
     pv.affordable = s0.mana >= r.cost;
+    pv.reason = out_of_reach(s0, world, tool == WeatherTool::Rain ? PlayerTool::Rain : PlayerTool::ClearSkies, where);
+    if (!pv.reason.empty()) {
+        pv.valid = false;
+        return pv;
+    }
     // Cast it on a copy and compare the outlooks.
     Society s = s0;
     s.mana = std::max(s.mana, r.cost);

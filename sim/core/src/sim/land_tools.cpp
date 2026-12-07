@@ -145,8 +145,8 @@ ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, b
         p.reason = "Point at land: the sea floor stays as it is.";
         return p;
     }
-    if (world.distance_km(world.home(), g.center(c0)) > s.known_km) {
-        p.reason = "Beyond the land the people know: shape the ground where they live or travel.";
+    if (const std::string far = out_of_reach(s, world, PlayerTool::ShapeLand, g.center(c0)); !far.empty()) {
+        p.reason = far;
         return p;
     }
     if (s.land_edits.size() >= ground::kMaxEdits) {
@@ -297,6 +297,10 @@ RevealPlan plan_reveal(const Society &s, SocietyWorld &world, const Vec3 &where)
     }
     if (!d.land[c]) {
         p.reason = "The sea: salt is boiled from it on any coast already.";
+        return p;
+    }
+    if (const std::string far = out_of_reach(s, world, PlayerTool::RevealSalt, g.center(c)); !far.empty()) {
+        p.reason = far;
         return p;
     }
     p.hollow_m = d.filled_m[c] - world.elevation()[c];

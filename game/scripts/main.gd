@@ -875,6 +875,12 @@ func _cast_tool(screen_pos: Vector2) -> void:
 		sim.move_river(dir)
 		set_tool(-1)
 		return
+	# Sprint 12 (decision 3): the weather too reaches only the known land.
+	var wp: Dictionary = state.get("preview", {})
+	if int(wp.get("tool", -1)) == tool and not wp.get("valid", true) and String(wp.get("reason", "")) != "":
+		if ui:
+			ui.flash("Not here: " + String(wp.get("reason", "")))
+		return
 	if tool == 0:
 		sim.rain(dir)
 	else:

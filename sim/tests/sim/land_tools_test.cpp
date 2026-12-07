@@ -702,3 +702,46 @@ TEST_CASE("a ridge raised across the wind dries the lee side") {
     REQUIRE(copy.load(bytes.data(), bytes.size(), error));
     CHECK(copy.normal_rain() == sim.normal_rain());
 }
+
+// Sprint 12 (owner's decision 3): every current tool reaches the known land,
+// each by its own declared reach, and says why when pointed beyond it.
+TEST_CASE("each tool reaches the known land and refuses beyond it with a reason") {
+    Simulation sim;
+    WorldConfig cfg;
+    cfg.seed = 3;
+    cfg.use_presets = true;
+    cfg.grid_level = 7;
+    cfg.climate_level = 5;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::of(CommandType::Commit));
+    REQUIRE(sim.locked());
+    for (PlayerTool t : {PlayerTool::Rain, PlayerTool::ClearSkies, PlayerTool::MoveRiver, PlayerTool::ShapeLand,
+                         PlayerTool::RevealSalt})
+        CHECK(tool_reach(t) == ToolReach::KnownLand);
+    // A land cell well beyond the known land.
+    const Society &s = sim.society();
+    const Vec3 home = sim.species().origin;
+    int far = -1;
+    for (int c = 0; c < sim.grid().cell_count() && far < 0; ++c) {
+        const double km = angle_between(sim.grid().center(c), home) * sim.params().radius_km;
+        if (km > s.known_km + 400.0 && km < s.known_km + 1500.0 && sim.elevation()[c] > s.sea_level_m) far = c;
+    }
+    REQUIRE(far >= 0);
+    const Vec3 at = sim.grid().center(far);
+    const ToolPreview rain = sim.preview_weather(WeatherTool::Rain, at);
+    CHECK_FALSE(rain.valid);
+    CHECK(rain.reason.find("Beyond the land the people know") != std::string::npos);
+    CHECK(sim.plan_river(at).reason.find("Beyond the land the people know") != std::string::npos);
+    CHECK(sim.plan_shape(at, true, ground::kDefaultStepM).reason.find("Beyond the land the people know") != std::string::npos);
+    CHECK(sim.plan_reveal(at).reason.find("Beyond the land the people know") != std::string::npos);
+    // Cast anyway: nothing happens, no mana is spent.
+    const double mana = s.mana;
+    const size_t events = s.events.size();
+    sim.apply(Command::rain(at));
+    sim.apply(Command::clear_skies(at));
+    CHECK(s.mana == mana);
+    CHECK(s.events.size() == events);
+    // Within the known land the weather is cast as before.
+    CHECK(sim.preview_weather(WeatherTool::Rain, home).valid);
+}

@@ -1521,6 +1521,7 @@ Dictionary SimCore::get_state() const {
     Dictionary preview;
     preview["tool"] = s.preview_tool;
     preview["valid"] = s.preview.valid;
+    preview["reason"] = String::utf8(s.preview.reason.c_str());
     if (s.preview.valid) {
         preview["direction"] = to_godot(s.preview.center);
         preview["downwind"] = to_godot(s.preview.downwind);

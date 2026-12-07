@@ -75,6 +75,10 @@ RiverPlan plan_river(const Society &s, SocietyWorld &world, const Vec3 &where) {
         p.reason = "A river already runs here. Point at the land beside it, where you want it to go.";
         return p;
     }
+    if (const std::string far = out_of_reach(s, world, PlayerTool::MoveRiver, g.center(t)); !far.empty()) {
+        p.reason = far;
+        return p;
+    }
     // The nearest river big enough, within reach.
     const std::vector<int32_t> near = world.rings(t, rivers::kReachCells);
     int r = -1;

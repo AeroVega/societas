@@ -82,6 +82,18 @@ struct ToolRules {
     double downwind_share;  // the moisture moved: rain leaves this share less rain downwind;
                             // clear skies' water held back falls downwind at this share
 };
+// Sprint 12 (owner's decision 3, Dec 6, 2026): each of the player's Part 2
+// tools declares how far it reaches. Every current tool reaches the known land
+// (the homeland and as far as the people have gone); a later tool can declare
+// a wider reach without unpicking a rule shared by all.
+enum class PlayerTool : int32_t { Rain = 0, ClearSkies = 1, MoveRiver = 2, ShapeLand = 3, RevealSalt = 4 };
+enum class ToolReach : int32_t { KnownLand = 0, Planet = 1 };
+ToolReach tool_reach(PlayerTool tool);
+class SocietyWorld;
+struct Society;
+// Empty when `where` is within the tool's reach; otherwise why not, for the player.
+std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool tool, const Vec3 &where);
+
 // How far downwind a tool's echo falls, in radii of the tool.
 constexpr double kEchoDistance = 3.0;
 const ToolRules &tool_rules(WeatherTool tool);
@@ -480,6 +492,7 @@ struct ToolPreview {
     Vec3 downwind{0.0, 0.0, 1.0};
     double cost = 0.0, radius_km = 0.0, years = 0.0;
     bool affordable = false;
+    std::string reason;    // why it can't be cast here (sprint 12: beyond its reach); then not valid
     std::string summary;   // the expected effect in words
     struct Effect {
         int32_t group = -1;
