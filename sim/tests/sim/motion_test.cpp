@@ -473,11 +473,17 @@ TEST_CASE("war: neighbours who share land, one side pressed for seasons, go to w
     ByteWriter again;
     copy.save(again);
     CHECK(again.bytes() == wr.bytes());
+    // Sprint 12 (review section 4): and the loaded copy goes on the same,
+    // stepped season by season beside the original (the test used to only
+    // save it again).
+    Neighbours m(2);
+    m.s = copy;
     // No trade while it lasts; both sides lose people.
     const double carried = n.contact()->food_total;
     int seasons = 0;
     while (n.contact()->war && seasons < 2 * war::kMaxSeasons) {
         n.hungry_season();
+        m.hungry_season();
         ++seasons;
         if (n.contact()->war) {
             CHECK(n.contact()->food_total == carried);
@@ -485,6 +491,12 @@ TEST_CASE("war: neighbours who share land, one side pressed for seasons, go to w
         }
     }
     INFO("war lasted " << seasons << " seasons; deaths " << n.contact()->war_deaths_a << " / " << n.contact()->war_deaths_b);
+    {
+        ByteWriter a, b;
+        n.s.save(a);
+        m.s.save(b);
+        CHECK(a.bytes() == b.bytes());
+    }
     REQUIRE(!n.contact()->war);
     CHECK(titled(n.s, "Peace:") == 1);
     CHECK(n.contact()->war_deaths_a + n.contact()->war_deaths_b > 0.0);
