@@ -546,15 +546,18 @@ void Simulation::show_season() {
 // still turn, played back from the year recorded at the commit over the
 // frozen climate (Climate::freeze). The society lives on it.
 void Simulation::step_part2() {
-    const auto t0 = Clock::now();
+    auto t0 = Clock::now();
     show_season();
-    if (!paused_) {
-        advance_clock(tick_dt_years());
-        update_society();
-        // After the society, which may have stopped the clock at its season.
-        show_season();
-    }
     layer_times_.climate_ms = ms_since(t0);
+    if (paused_) return;
+    advance_clock(tick_dt_years());
+    t0 = Clock::now();
+    update_society();
+    layer_times_.society_ms = ms_since(t0);
+    // After the society, which may have stopped the clock at its season.
+    t0 = Clock::now();
+    show_season();
+    layer_times_.climate_ms += ms_since(t0);
 }
 
 void Simulation::step() {
@@ -608,10 +611,17 @@ void Simulation::step() {
     // History first, and the sea moved to follow its water with the coasts
     // redrawn, so the odds of life read what a reload would.
     if (tick_ % History::kTicksPerSample == 0) record_history();
+    t0 = Clock::now();
     update_fate(dt);
+    layer_times_.fate_ms = ms_since(t0);
     settle();
+    t0 = Clock::now();
     update_life(dt);
+    layer_times_.life_ms = ms_since(t0);
+    t0 = Clock::now();
     read_fate();
+    layer_times_.fate_ms += ms_since(t0);
+    t0 = Clock::now();
     // The air: ash and haze from the eruptions and strikes, on today's winds.
     // At geological speeds a tick is far longer than their lifetimes, so the
     // plume is steady and every second tick is enough (snapshots go out at
@@ -622,6 +632,7 @@ void Simulation::step() {
                        aerosol_sources(), aerosol_dt_);
         aerosol_dt_ = 0.0;
     }
+    layer_times_.aerosol_ms = ms_since(t0);
 }
 
 double Simulation::age_shown(const VolcanicAge &age) const {
@@ -1367,7 +1378,9 @@ void Simulation::reveal_salt(const Vec3 &where) {
     if (!locked() || !society_world_.ready()) return;
     const RevealPlan plan = societas::plan_reveal(society_, society_world_, normalize(where));
     if (!societas::reveal_salt(society_, society_world_, species_, plan, time_years_)) return;
-    build_society_world();  // the yields know the salt
+    // The yields know the salt; the ground and its drainage didn't move.
+    society_view_ = SocietyView{};
+    society_world_.set_salt(revealed_cells(society_));
     societas::land_shaped(society_, society_world_, species_, time_years_);
     bump_eon_serial();
 }

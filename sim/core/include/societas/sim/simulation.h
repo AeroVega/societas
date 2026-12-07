@@ -229,6 +229,7 @@ public:
     // Wall time spent in each layer during the last step, in milliseconds.
     struct LayerTimes {
         double orbit_ms = 0, atmosphere_ms = 0, terrain_ms = 0, climate_ms = 0;
+        double fate_ms = 0, life_ms = 0, aerosol_ms = 0, society_ms = 0;  // sprint 12
     };
     const LayerTimes &last_layer_times() const { return layer_times_; }
 

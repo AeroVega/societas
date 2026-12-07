@@ -183,7 +183,36 @@ TEST_CASE("steam rises with the sea's temperature and is absent on a temperate p
     const float most = *std::max_element(snap->climate.steam.begin(), snap->climate.steam.end());
     CHECK(most == 0.0f);
     // So texture E holds still: the view need not upload it each snapshot.
-    CHECK(snap->texture_e_key == sim.terrain_serial());
+    CHECK(snap->texture_e_key != 0);
+    auto again = build_snapshot(sim, 2, 2);
+    CHECK(again->texture_e_key == snap->texture_e_key);
+}
+
+// Sprint 12 (review F6.1): textures A to D, the fine climate and the elevation
+// are rebuilt and uploaded only when the climate shown or the terrain changed.
+TEST_CASE("a snapshot of an unchanged world keeps its textures and matches a fresh one") {
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.create(small_world(), error));
+    sim.apply(Command::set_paused(true));
+    sim.step();
+    auto first = build_snapshot(sim, 1, 2);
+    REQUIRE(first->texture_ad_fresh);
+    REQUIRE(first->texture_ad_key != 0);
+    sim.step();  // paused: nothing moves
+    auto lent = build_snapshot(sim, 2, 2);
+    auto kept = build_snapshot(sim, 3, 2, std::move(lent));
+    CHECK_FALSE(kept->texture_ad_fresh);
+    CHECK(kept->texture_ad_key == first->texture_ad_key);
+    CHECK(kept->texture_a == first->texture_a);
+    CHECK(kept->texture_d == first->texture_d);
+    CHECK(kept->climate.temperature_c == first->climate.temperature_c);
+    // Time runs: the climate steps, so they are rebuilt.
+    sim.apply(Command::set_paused(false));
+    sim.step();
+    auto moved = build_snapshot(sim, 4, 2, std::move(kept));
+    CHECK(moved->texture_ad_fresh);
+    CHECK(moved->texture_ad_key != first->texture_ad_key);
 }
 
 TEST_CASE("the sky reading dims and reddens with haze and thick air, darkens under ash") {

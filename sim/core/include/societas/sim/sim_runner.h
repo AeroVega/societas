@@ -159,6 +159,12 @@ struct Snapshot {
     int texture_height = 0;
     std::vector<uint16_t> texture_a, texture_b, texture_c, texture_d;
     std::vector<uint8_t> texture_e;
+    // Sprint 12: A to D (with the elevation and the fine climate) change only
+    // with the climate shown, the terrain and the grid, or while the player's
+    // weather shows (key 0: changed every snapshot). The view uploads them
+    // only when the key changes; texture_ad_fresh says this snapshot rebuilt them.
+    uint64_t texture_ad_key = 0;
+    bool texture_ad_fresh = true;
     // Texture E changes every snapshot while the air holds ash or haze or a
     // sea steams (key 0); otherwise only with the terrain (key: the terrain's
     // serial), so the view can skip uploading an unchanged texture.
@@ -247,9 +253,10 @@ public:
 
     // Publishes a snapshot every N ticks while time runs (default 2: 15 Hz).
     void set_publish_interval(int ticks) { publish_interval_.store(ticks < 1 ? 1 : ticks); }
-    // Threads used for downscaling. The sim keeps some hardware threads free
-    // for rendering (technical design 6).
-    void set_worker_threads(int n) { worker_threads_.store(n < 1 ? 1 : n); }
+    // Threads the simulation uses (the one worker pool, util/parallel.h, and
+    // the snapshot's downscale). The sim keeps some hardware threads free for
+    // rendering (technical design 4.2); the default is half of them.
+    void set_worker_threads(int n);
 
     // For tests and scripted runs without the thread: handle pending
     // requests and advance n ticks right now, publishing at the end.
@@ -292,7 +299,7 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> busy_{false};
     std::atomic<int> publish_interval_{2};
-    std::atomic<int> worker_threads_{4};
+    std::atomic<int> worker_threads_{0};  // set from the pool's size in the constructor
     std::atomic<int> watched_cell_{-1};
     std::atomic<bool> force_publish_{false};
     std::mutex preview_mutex_;

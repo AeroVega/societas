@@ -392,6 +392,32 @@ TEST_CASE("salt laid bare only where the planet holds it: a dry closed hollow, n
     CHECK(w2.land(sl.dry_hollow).salt);
 }
 
+// Sprint 12 (review A3): laying bare salt no longer rebuilds the planet's
+// drainage; the world it leaves is the one a full rebuild gives.
+TEST_CASE("salt laid bare keeps the drainage and gives the world a full rebuild would") {
+    SaltLand sl;
+    Land &l = sl.l;
+    Normals n(l);
+    SocietyWorld full, kept;
+    const std::vector<int32_t> salt = {sl.dry_hollow};
+    Society none;
+    rebuild(l, n, none, kept);
+    const uint64_t before = kept.generation();
+    const std::vector<float> flow = kept.drainage().flow_km3;
+    kept.set_salt(salt);
+    full.build(l.grid, l.elev, 0.0, Land::R, 7, n.temp, n.rain, l.home, {}, salt);
+    CHECK(kept.generation() != before);
+    CHECK(kept.drainage().flow_km3 == flow);
+    CHECK(kept.land(sl.dry_hollow).salt);
+    for (int c = 0; c < l.grid->cell_count(); ++c) {
+        const LandYield &a = kept.land(c), &b = full.land(c);
+        if (a.salt != b.salt || a.forage != b.forage || a.fields != b.fields || a.herd != b.herd) {
+            FAIL_CHECK("cell " << c << " differs");
+            break;
+        }
+    }
+}
+
 TEST_CASE("salt laid bare beside a village is used, and the record traces it back; far away it lies unused") {
     SaltLand sl;
     Land &l = sl.l;

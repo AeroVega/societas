@@ -601,12 +601,18 @@ People *Society::people_of(int32_t id) {
 
 // --- The world the society lives on ------------------------------------------------------
 
+namespace {
+uint64_t next_world_generation() {
+    static std::atomic<uint64_t> next_generation{0};
+    return ++next_generation;
+}
+}  // namespace
+
 void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<float> &elevation, double sea,
                          double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
                          const std::vector<uint16_t> &normal_rain, const Vec3 &home,
                          const std::vector<Diversion> &diversions, const std::vector<int32_t> &salt_cells) {
-    static std::atomic<uint64_t> next_generation{0};
-    generation_ = ++next_generation;
+    generation_ = next_world_generation();
     grid_ = std::move(grid);
     salt_cells_ = salt_cells;
     std::sort(salt_cells_.begin(), salt_cells_.end());
@@ -636,6 +642,26 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
     reached_.clear();
     // Hexagons of this area sit about 1.075 times its square root apart.
     cell_km_ = 1.0746 * std::sqrt(4.0 * kPi / n) * radius_km_;
+}
+
+void SocietyWorld::set_salt(const std::vector<int32_t> &salt_cells) {
+    if (!grid_) return;
+    generation_ = next_world_generation();
+    salt_cells_ = salt_cells;
+    std::sort(salt_cells_.begin(), salt_cells_.end());
+    // What build() derives after the drainage, which the salt doesn't touch.
+    const int n = grid_->cell_count();
+    land_.assign(n, LandYield{});
+    land_done_.assign(n, 0);
+    point_.clear();
+    basin_point_.clear();
+    year_ = WeatherYear{};
+    event_flow_.clear();
+    travel_.assign(n, -1.0f);
+    dist_.assign(n, std::numeric_limits<double>::infinity());
+    owner_.assign(n, -1);
+    from_.assign(n, -1);
+    reached_.clear();
 }
 
 double SocietyWorld::distance_km(int a, int b) const {

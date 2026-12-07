@@ -253,6 +253,10 @@ public:
                double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
                const std::vector<uint16_t> &normal_rain, const Vec3 &home,
                const std::vector<Diversion> &diversions = {}, const std::vector<int32_t> &salt_cells = {});
+    // Sprint 12 (review A3): new salt laid bare, on the same ground: the yields
+    // start again, the drainage (a whole planet's, about 60 ms at level 8) stays.
+    // The same world as build() with these salt cells.
+    void set_salt(const std::vector<int32_t> &salt_cells);
     bool ready() const { return grid_ != nullptr; }
     // Unique to each build, across every simulation in the process: views
     // derived from this world key on it, so a rebuilt or different world is

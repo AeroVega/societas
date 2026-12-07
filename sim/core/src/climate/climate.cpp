@@ -284,7 +284,7 @@ void Climate::update_terrain(const std::vector<float> &elev, const PlanetParams 
     fine_grad_n_.resize(fg.cell_count());
     std::vector<float> fine_h(fg.cell_count());
     for (int f = 0; f < fg.cell_count(); ++f) fine_h[f] = static_cast<float>(std::max(0.0, elev[f] - ocean));
-    parallel_for(fg.cell_count(), 8, [&](int b, int e) {
+    parallel_for(fg.cell_count(), parallel_threads(), [&](int b, int e) {
         for (int f = b; f < e; ++f) gradient(fg, fine_h.data(), f, radius_km_, 0.0, fine_grad_e_[f], fine_grad_n_[f]);
     });
 
@@ -963,7 +963,7 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         // drivers, so the result never depends on the thread split.
         std::vector<LandYear> years(year_cells.size());
         parallel_for(
-            static_cast<int>(year_cells.size()), 8,
+            static_cast<int>(year_cells.size()), parallel_threads(),
             [&](int b, int e) {
                 for (int i = b; i < e; ++i) {
                     const int c = year_cells[i];
