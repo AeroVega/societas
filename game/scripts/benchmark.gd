@@ -87,6 +87,7 @@ func run(main_node: Node, out_path: String) -> void:
 		"gpu": RenderingServer.get_video_adapter_name(),
 		"gpu_driver": RenderingServer.get_video_adapter_api_version(),
 		"godot": Engine.get_version_info()["string"],
+		"renderer": GraphicsQuality.driver_report(),
 		"viewport": "%dx%d" % [main.get_viewport().get_visible_rect().size.x, main.get_viewport().get_visible_rect().size.y],
 		"window_mode": DisplayServer.window_get_mode(),
 		"vsync": "disabled",

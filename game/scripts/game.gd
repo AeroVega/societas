@@ -41,6 +41,10 @@ var settings := {
 	"show_clouds": true,
 	# Part 2 (sprint 6): when time stops by itself.
 	"attention": 2,
+	# Sprint 12: graphics quality (GraphicsQuality.NAMES; High is the game as before).
+	"graphics": 2,
+	# Sprint 12 (owner's decision 4): Part 2 counts the planet's years; this shows Earth years instead.
+	"earth_years": false,
 }
 # What the main scene should start with: {"new": config} or {"load": path}.
 var _pending: Dictionary = {}
@@ -56,6 +60,9 @@ var ui_panel := ""
 
 
 func _ready() -> void:
+	# Sprint 12: say what the game renders with (Vulkan and Forward+, from project.godot).
+	var r: Dictionary = GraphicsQuality.driver_report()
+	print("Societas renders with %s (%s)" % [r["rendering_driver"], r["rendering_method"]])
 	theme = UiTheme.build()
 	add_child(UiMotion.new())  # every control answers with motion (scripts/ui/motion.gd)
 	var args := OS.get_cmdline_user_args()
@@ -119,6 +126,8 @@ func load_settings() -> void:
 	for key in ["show_sun", "show_moon", "show_clouds"]:
 		settings[key] = bool(cfg.get_value("view", key, settings[key]))
 	settings.attention = clampi(int(cfg.get_value("game", "attention", settings.attention)), 0, ATTENTION_NAMES.size() - 1)
+	settings.graphics = clampi(int(cfg.get_value("display", "graphics", settings.graphics)), 0, 2)
+	settings.earth_years = bool(cfg.get_value("game", "earth_years", settings.earth_years))
 	var maps = cfg.get_value("interface", "minimaps", settings.minimaps)
 	if maps is Array:
 		var clean: Array = []
@@ -142,6 +151,8 @@ func save_settings() -> void:
 	for key in ["show_sun", "show_moon", "show_clouds"]:
 		cfg.set_value("view", key, settings[key])
 	cfg.set_value("game", "attention", settings.attention)
+	cfg.set_value("display", "graphics", settings.graphics)
+	cfg.set_value("game", "earth_years", settings.earth_years)
 	cfg.save(settings_path)
 
 
@@ -156,7 +167,10 @@ func set_setting(key: String, value) -> void:
 
 
 func apply_display_settings() -> void:
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED)
+	# Sprint 12 (input delay): vsync as mailbox, no tearing and the newest frame
+	# shown, so a click shows a frame sooner than the queue of plain vsync;
+	# Godot falls back to plain vsync where the driver has no mailbox.
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_MAILBOX if settings.vsync else DisplayServer.VSYNC_DISABLED)
 	if settings.fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	else:

@@ -24,6 +24,12 @@ func _initialize() -> void:
 	var info: Dictionary = SimCore.build_info()
 	var sha := String(info.get("sha", ""))
 	_check(sha.length() >= 7 and sha != "unknown", "the build knows its commit (%s)" % sha)
+	# Sprint 12: the game renders with Vulkan (Forward+), never a fallback
+	# (headless runs use a dummy driver, so the project's settings are checked;
+	# the windowed benchmark reports the driver the game actually got).
+	_check(str(ProjectSettings.get_setting("rendering/renderer/rendering_method")) == "forward_plus", "the renderer is Forward+")
+	_check(str(ProjectSettings.get_setting("rendering/rendering_device/driver.windows")) == "vulkan", "Windows renders with Vulkan")
+	_check(not bool(ProjectSettings.get_setting("rendering/rendering_device/fallback_to_d3d12")), "and doesn't fall back to Direct3D 12")
 	var sim: RefCounted = ClassDB.instantiate("SimCore")
 	sim.new_planet({"seed": 7, "start_mode": "seeded", "grid_level": 5, "climate_level": 4})
 	sim.run_ticks_now(10)

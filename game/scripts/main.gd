@@ -283,6 +283,7 @@ func _setup_environment() -> void:
 	sun_light.shadow_normal_bias = 1.6
 	sun_light.shadow_blur = 2.0
 	add_child(sun_light)
+	GraphicsQuality.apply(get_viewport(), env, sun_light)
 
 	_add_starfield()
 
@@ -971,6 +972,7 @@ func _restart_autosave() -> void:
 
 
 func _on_settings_changed() -> void:
+	GraphicsQuality.apply(get_viewport(), world_env.environment if world_env else null, sun_light)
 	_restart_autosave()
 	_sync_developer_mode()
 	_sync_attention()

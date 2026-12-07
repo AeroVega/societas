@@ -1,5 +1,5 @@
-# Options: resolution, fullscreen, vsync, UI scale, autosave interval and
-# developer mode. Each change applies at once and is saved to
+# Options: resolution, fullscreen, vsync, graphics quality, UI scale, autosave
+# interval, Part 2's calendar and developer mode. Each change applies at once and is saved to
 # user://settings.cfg by the Game autoload. Settings are Godot's own; none of
 # them enters the simulation.
 class_name OptionsPanel
@@ -16,6 +16,8 @@ var _autosave: OptionButton
 var _developer: CheckBox
 var _reduce_motion: CheckBox
 var _attention: OptionButton
+var _graphics: OptionButton
+var _earth_years: CheckBox
 
 
 func _ready() -> void:
@@ -46,6 +48,12 @@ func _ready() -> void:
 	_vsync.toggled.connect(func(on): Game.set_setting("vsync", on))
 	_row(grid, "Vsync", _vsync)
 
+	_graphics = OptionButton.new()
+	for n in GraphicsQuality.NAMES:
+		_graphics.add_item(n)
+	_graphics.item_selected.connect(func(i): Game.set_setting("graphics", i))
+	_row(grid, "Graphics", _graphics)
+
 	var scale_row := HBoxContainer.new()
 	_scale = HSlider.new()
 	_scale.min_value = 0.75
@@ -73,6 +81,11 @@ func _ready() -> void:
 		_attention.add_item(n)
 	_attention.item_selected.connect(func(i): Game.set_setting("attention", i))
 	_row(grid, "Stop time (age of life)", _attention)
+
+	_earth_years = CheckBox.new()
+	_earth_years.text = "Count Earth years, not the planet's"
+	_earth_years.toggled.connect(func(on): Game.set_setting("earth_years", on))
+	_row(grid, "Calendar (age of life)", _earth_years)
 
 	_reduce_motion = CheckBox.new()
 	_reduce_motion.text = "Fades only: panels and buttons don't move or scale"
@@ -111,3 +124,5 @@ func refresh() -> void:
 	_developer.set_pressed_no_signal(s.developer_mode)
 	_reduce_motion.set_pressed_no_signal(s.get("reduce_motion", false))
 	_attention.select(clampi(int(s.get("attention", Game.ATTENTION_DEFAULT)), 0, Game.ATTENTION_NAMES.size() - 1))
+	_graphics.select(clampi(int(s.get("graphics", GraphicsQuality.DEFAULT)), 0, GraphicsQuality.NAMES.size() - 1))
+	_earth_years.set_pressed_no_signal(bool(s.get("earth_years", false)))
