@@ -412,3 +412,57 @@ TEST_CASE("settlement levels follow the people, their land, their trade and how 
     g.way = Way::Herding;
     CHECK(level(5000.0, 300.0, 2.0) == SettlementLevel::Hamlet);    // herders keep camps
 }
+
+// Sprint 12 (owner's decision 5, review F3): food follows the one biome rule.
+// Each test district takes one biome's normals on otherwise equal land.
+TEST_CASE("each biome yields the foods it can, as much as its table allows") {
+    struct Case {
+        int biome;
+        float temp, rain;
+    };
+    const Case cases[] = {{kBiomeIceSheet, -14.0f, 300.0f},   {kBiomeTundra, -5.0f, 350.0f},
+                          {kBiomeBorealForest, 0.0f, 500.0f}, {kBiomeHotDesert, 24.0f, 150.0f},
+                          {kBiomeGrassland, 12.0f, 600.0f},   {kBiomeTemperateForest, 12.0f, 1000.0f},
+                          {kBiomeSavanna, 24.0f, 1000.0f},    {kBiomeTropicalRainforest, 26.0f, 2800.0f}};
+    Land l;
+    std::vector<int> cells;
+    for (size_t i = 0; i < std::size(cases); ++i) {
+        const int c = l.at(-900.0 + 260.0 * static_cast<double>(i), -600.0);
+        REQUIRE(l.on_land(c));
+        l.temp[c] = cases[i].temp;
+        l.rain[c] = cases[i].rain;
+        cells.push_back(c);
+    }
+    SocietyWorld w;
+    l.world(w);
+    auto per_km2 = [&](int c, double v) { return v / w.land(c).area_km2; };
+    for (size_t i = 0; i < std::size(cases); ++i) {
+        const LandYield &y = w.land(cells[i]);
+        INFO(biome_name(cases[i].biome));
+        CHECK(y.biome == cases[i].biome);
+        const BiomeFood &f = biome_food(cases[i].biome);
+        if (f.grain == 0.0) CHECK(y.fields == 0.0);
+        if (f.livestock == 0.0) CHECK(y.herd == 0.0);
+        if (f.wild == 0.0) CHECK(y.forage - y.forage_water == 0.0);
+    }
+    const auto at = [&](int biome) {
+        for (size_t i = 0; i < std::size(cases); ++i)
+            if (cases[i].biome == biome) return cells[i];
+        return -1;
+    };
+    // Nothing on an ice sheet; no grain on the tundra (the old rule farmed it down to -4 C).
+    CHECK_FALSE(w.land(at(kBiomeIceSheet)).settle);
+    CHECK(w.land(at(kBiomeTundra)).fields == 0.0);
+    CHECK(w.land(at(kBiomeTundra)).herd > 0.0);
+    // Rain-fed grain grows best on grassland: more than in the forests and the savanna.
+    const double grass = per_km2(at(kBiomeGrassland), w.land(at(kBiomeGrassland)).fields);
+    CHECK(grass > per_km2(at(kBiomeTemperateForest), w.land(at(kBiomeTemperateForest)).fields));
+    CHECK(grass > per_km2(at(kBiomeSavanna), w.land(at(kBiomeSavanna)).fields));
+    CHECK(grass > per_km2(at(kBiomeTropicalRainforest), w.land(at(kBiomeTropicalRainforest)).fields));
+    // Herds: the rainforest has almost no grass to graze.
+    CHECK(per_km2(at(kBiomeTropicalRainforest), w.land(at(kBiomeTropicalRainforest)).herd) <
+          0.2 * per_km2(at(kBiomeSavanna), w.land(at(kBiomeSavanna)).herd));
+    // The forest is called forest by the same rule.
+    CHECK(forest_biome(w.land(at(kBiomeTemperateForest)).biome));
+    CHECK_FALSE(forest_biome(w.land(at(kBiomeGrassland)).biome));
+}

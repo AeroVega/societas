@@ -595,7 +595,7 @@ EonPlan plan_eons(const Simulation &sim) {
     const double tools_gap = eon::kEarthToolsAfterAshoreYears * jitter(seed, 3);
     const double t_end = t_ashore + tools_gap;
     // Around each land cell: the mosaic (land within 450 km, the share that
-    // is forest: wet and not cold) and whether a dry plain lies in reach.
+    // is closed forest) and whether a dry plain lies in reach.
     std::vector<float> mosaic(n, 0.0f);
     std::vector<uint8_t> dry_near(n, 0);
     std::vector<int> stamp(n, -1);
@@ -610,6 +610,9 @@ EonPlan plan_eons(const Simulation &sim) {
             stack.pop_back();
             if (f.land[k]) {
                 all += g.area(k);
+                // Closed canopy: the wetter, warmer part of the forest biomes (climate.h).
+                // Sprint 12 kept this test: the biome rule's wider forest moved the
+                // default world's homeland (decision log).
                 if (f.rain_mm[k] >= 1000.0f && f.temp_c[k] >= 5.0f) closed += g.area(k);
                 if (is_dry_plain(f, k) && angle_between(g.center(c), g.center(k)) * R >= eon::kPlainMinKm)
                     dry_near[c] = 1;

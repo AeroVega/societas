@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "societas/climate/climate.h"
 #include "societas/climate/weather.h"
 #include "societas/grid/hex_grid.h"
 #include "societas/hydrology/drainage.h"
@@ -92,9 +93,22 @@ double way_labour(Way w);
 double way_growth(Way w);       // a year, when well fed
 double way_store_years(Way w);  // what their stores hold at most
 
+// Food by biome (owner's decision 5, Dec 6, 2026): which foods a biome can
+// yield and how much, as a share of what the same rain and warmth would give
+// on the best land for that food. Grain is rain-fed fields; floodplain is
+// fields a river waters; livestock is herds on the land's grass; fish is food
+// from rivers, lakes and the coast; wild is gathering and hunting. Based on
+// where people have farmed, herded, fished and foraged (decision log,
+// technical design, sprint 12).
+struct BiomeFood {
+    double grain = 0.0, floodplain = 0.0, livestock = 0.0, fish = 0.0, wild = 0.0;
+};
+const BiomeFood &biome_food(int biome);
+
 // What one cell of land gives in a normal year, as the people it can feed.
 struct LandYield {
     bool land = false;
+    int biome = 0;                // the one biome rule (climate.h), from the normals
     bool settle = false;          // land a group can live on (not a lake, not ice)
     double area_km2 = 0.0;
     double rain_mm = 0.0, temp_c = 0.0;  // the climate's normals
@@ -112,8 +126,8 @@ struct LandYield {
 };
 
 // Pasture: grass grows best on semi-arid land (about 300 to 700 mm of rain),
-// thins toward the desert and gives way to forest in wet lands; none in the
-// cold. 0 to 1.
+// thins toward the desert and gives way to forest in wet lands; thin in the
+// cold (tundra pasture). 0 to 1.
 double grass_index(double rain_mm, double temp_c);
 // The dry limit of rain-fed fields: 0 below people::kDryFarmMinMm, 1 from people::kDryFarmFullMm.
 double dry_farming(double rain_mm);

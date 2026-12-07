@@ -688,6 +688,7 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     y.area_km2 = g.area(c) * radius_km_ * radius_km_;
     y.rain_mm = rain_[c];
     y.temp_c = temp_[c];
+    y.biome = land_biome(y.temp_c, y.rain_mm);
     y.flow_km3 = flow_km3;
     y.river = flow_km3 >= drainage::kRiverKm3;
     const bool lake = drainage_.lake[c] != 0;
@@ -696,7 +697,7 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
         if (elevation_[k] <= sea_) y.coast = true;
         else if (drainage_.lake[k]) y.lake_shore = true;
     }
-    y.settle = !lake && y.temp_c > -4.0;
+    y.settle = !lake && y.temp_c > -4.0 && y.biome != kBiomeIceSheet;
     if (lake) {
         y.salt = y.rain_mm < 500.0;
         return y;
@@ -708,11 +709,13 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     const double leach = std::clamp(1.0 - (y.rain_mm - 2000.0) / 3000.0, 0.4, 1.0);
     const double high = std::clamp(1.0 - (elevation_[c] - sea_ - 1500.0) / 2500.0, 0.3, 1.0);
     const double water = std::pow(std::min(1.0, y.rain_mm / need), 1.3) * dry_farming(y.rain_mm);
-    y.fields = y.area_km2 * (1.0 - fp) * people::kFieldDensity * warm * water * leach * high;
-    y.floodplain = y.area_km2 * fp * people::kFloodplainDensity * warm;
-    y.herd = y.area_km2 * (1.0 - fp) * people::kHerdDensity * grass_index(y.rain_mm, y.temp_c) * high;
-    y.forage_water = (y.river || y.lake_shore || y.coast) ? y.area_km2 * people::kWaterDensity : 0.0;
-    y.forage = y.area_km2 * people::kForageDensity * food_index(y.temp_c, y.rain_mm) + y.forage_water;
+    // Sprint 12 (decision 5): each food as the land's biome allows it.
+    const BiomeFood &food = biome_food(y.biome);
+    y.fields = y.area_km2 * (1.0 - fp) * people::kFieldDensity * warm * water * leach * high * food.grain;
+    y.floodplain = y.area_km2 * fp * people::kFloodplainDensity * warm * food.floodplain;
+    y.herd = y.area_km2 * (1.0 - fp) * people::kHerdDensity * grass_index(y.rain_mm, y.temp_c) * high * food.livestock;
+    y.forage_water = (y.river || y.lake_shore || y.coast) ? y.area_km2 * people::kWaterDensity * food.fish : 0.0;
+    y.forage = y.area_km2 * people::kForageDensity * food_index(y.temp_c, y.rain_mm) * food.wild + y.forage_water;
     // Salt: boiled or dried from the sea on any coast, or scraped from a salt
     // lake's shore in dry country (a lake with no outlet turns salt).
     y.salt = y.coast || ((y.lake_shore || lake) && y.rain_mm < 500.0);

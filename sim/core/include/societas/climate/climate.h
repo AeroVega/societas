@@ -111,7 +111,16 @@ enum Biome : int32_t {
     kBiomeCount
 };
 const char *biome_name(int biome);
+// The one biome rule (sprint 12, review F3): the globe's biome map, the
+// people's land (sim/people.h), their ways of life, the trade goods and the
+// eons' forests all classify land with it.
 int classify_biome(bool land, double annual_temp_c, double annual_precip_mm, double ice_fraction);
+// Land from its annual temperature and rain alone (an ice sheet below -10 C).
+inline int land_biome(double annual_temp_c, double annual_precip_mm) {
+    return classify_biome(true, annual_temp_c, annual_precip_mm, annual_temp_c < -10.0 ? 1.0 : 0.0);
+}
+// Closed forest: boreal, temperate, temperate rain, tropical seasonal and rain forest.
+bool forest_biome(int biome);
 
 // Named contributions that sum exactly to a value (3.4).
 struct Contribution {

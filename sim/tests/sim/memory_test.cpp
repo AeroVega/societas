@@ -641,9 +641,13 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
     };
     run_to(350.0, true);
     const Society &s = sim.society();
-    const bool told_before = std::any_of(s.myths.begin(), s.myths.end(), [](const Myth &m) { return m.kind == MythKind::Flood; });
+    // Sprint 12: with food by biome another flood may already be a story by
+    // year 350 (the history changed); the story traced to the move must be a new one.
+    std::vector<int32_t> told_before;
+    for (const Myth &m : s.myths)
+        if (m.kind == MythKind::Flood) told_before.push_back(m.id);
     const bool sites_before = std::any_of(s.marks.begin(), s.marks.end(), [](const Mark &m) { return m.kind == MarkKind::OldVillage; });
-    CHECK(!told_before);
+    MESSAGE(told_before.size() << " flood stories before the move");
     CHECK(!sites_before);
     REQUIRE(s.mana >= rivers::kCost);
     sim.apply(Command::move_river(sim.grid().center(173818)));
@@ -658,6 +662,7 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
             for (const RecordEntry &e : s.record)
                 if (e.id == m.act_record && e.cause_record == moved) story = &m;
     REQUIRE(story != nullptr);
+    CHECK(std::find(told_before.begin(), told_before.end(), story->id) == told_before.end());
     const RecordEntry *flood = nullptr;
     for (const RecordEntry &e : s.record)
         if (e.id == story->act_record) flood = &e;

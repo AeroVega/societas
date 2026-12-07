@@ -181,6 +181,11 @@ const char *biome_name(int biome) {
     return biome >= 0 && biome < kBiomeCount ? names[biome] : "Unknown";
 }
 
+bool forest_biome(int biome) {
+    return biome == kBiomeBorealForest || biome == kBiomeTemperateForest || biome == kBiomeTemperateRainforest ||
+           biome == kBiomeSeasonalForest || biome == kBiomeTropicalRainforest;
+}
+
 int classify_biome(bool land, double t, double p, double ice) {
     if (!land) return (ice > 0.5 || t < -2.0) ? kBiomeSeaIce : kBiomeOcean;
     if (t < -10.0 || ice > 0.95) return kBiomeIceSheet;
