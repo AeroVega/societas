@@ -23,6 +23,7 @@ function Invoke-GodotChecked {
     try {
         $p = Start-Process -FilePath $godot -ArgumentList $Arguments -NoNewWindow -PassThru `
             -RedirectStandardOutput $log -RedirectStandardError $err
+        $null = $p.Handle  # cached now, or ExitCode reads empty after the process ends
         # A script error can stop a test script before it quits: Godot then
         # waits forever. Stop it after the time limit and fail.
         $timedOut = -not $p.WaitForExit($TimeoutSeconds * 1000)

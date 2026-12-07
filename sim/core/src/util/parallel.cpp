@@ -133,9 +133,12 @@ int default_threads() {
     return std::clamp(static_cast<int>(hw == 0 ? 4 : hw / 2), 2, 16);
 }
 
+// Never destroyed: in the game the core lives in a DLL, and a static
+// destructor joining threads during the DLL's unload deadlocks on Windows'
+// loader lock (Godot hung at exit). The workers end with the process.
 Pool &pool() {
-    static Pool p(default_threads());
-    return p;
+    static Pool *p = new Pool(default_threads());
+    return *p;
 }
 
 }  // namespace
