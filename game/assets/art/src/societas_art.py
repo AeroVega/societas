@@ -1,0 +1,1089 @@
+# Societas scenery assets (sprint 13): every mesh the scenery draws, made in
+# Blender by this script so each family can be rebuilt, reviewed and changed
+# on its own. Run inside Blender (5.x):
+#
+#   blender --background --factory-startup --python game/assets/art/src/build.py -- <family|all>
+#
+# or, in a running Blender, exec this file and call build_family(name, root).
+#
+# Conventions the game relies on (game/scripts/scenery_view.gd,
+# game/assets/shaders/scenery.gdshader):
+# - Metres, Z up in Blender (exported Y up). Each object stands on z = 0 at
+#   its origin; boats point their bow along +Y (Godot's -Z).
+# - No textures and no materials in the export: each corner carries a colour
+#   attribute "Col" that the game's shader reads as
+#     R = palette slot / 15 (the SLOTS below; the game picks the colour per
+#         biome and season, so one mesh serves every biome),
+#     G = baked shade (1 open, lower in crevices and under crowns),
+#     B = sway (0 rigid, 1 a leaf tip or a loose rope end),
+#     A = 1.
+# - Every variant has LOD0 and LOD1 objects (<family>_<variant>_LOD0/1);
+#   trees also have a CARD: a crown of 4 to 8 faces for the far band.
+# - The .blend holds a preview material (a constant colour ramp over the slots,
+#   the temperate palette) so the file reads in Blender; it is not exported.
+
+import bpy
+import bmesh
+import math
+import random
+from mathutils import Vector, Matrix
+
+SLOTS = {
+    "bark": 0, "leaf": 1, "leaf2": 2, "stone": 3, "rock": 4, "timber": 5, "thatch": 6, "daub": 7,
+    "soil": 8, "crop": 9, "grain": 10, "rope": 11, "cloth": 12, "char": 13, "moss": 14, "paint": 15,
+}
+# The temperate palette (linear RGB), for the .blend preview only; the game's
+# palettes are in game/scripts/scenery_palette.gd.
+PREVIEW = [
+    (0.072, 0.040, 0.020), (0.030, 0.090, 0.016), (0.080, 0.170, 0.030), (0.340, 0.310, 0.250),
+    (0.140, 0.125, 0.110), (0.190, 0.095, 0.036), (0.390, 0.270, 0.085), (0.560, 0.450, 0.285),
+    (0.150, 0.085, 0.040), (0.170, 0.270, 0.040), (0.680, 0.480, 0.100), (0.450, 0.320, 0.150),
+    (0.780, 0.720, 0.520), (0.010, 0.007, 0.006), (0.090, 0.150, 0.033), (0.340, 0.040, 0.020),
+]
+
+
+# --- A mesh under construction ---------------------------------------------------------
+
+class Part:
+    def __init__(self, seed=1):
+        self.bm = bmesh.new()
+        self.col = self.bm.loops.layers.float_color.new("Col")
+        self.rng = random.Random(seed)
+        self.smooth = set()
+
+    def paint(self, faces, slot, shade=1.0, sway=0.0, smooth=False):
+        s = SLOTS[slot] / 15.0 if isinstance(slot, str) else slot / 15.0
+        for f in faces:
+            f.smooth = smooth
+            for l in f.loops:
+                sh = shade(l.vert.co) if callable(shade) else shade
+                sw = sway(l.vert.co) if callable(sway) else sway
+                l[self.col] = (s, max(0.0, min(1.0, sh)), max(0.0, min(1.0, sw)), 1.0)
+        return faces
+
+    @staticmethod
+    def faces_of(verts):
+        return list({f for v in verts for f in v.link_faces})
+
+    def tri_count(self):
+        return sum(len(f.verts) - 2 for f in self.bm.faces)
+
+    # A tapered tube from p0 to p1 (radii r0, r1), seg sides.
+    def tube(self, p0, p1, r0, r1, seg, slot, shade=1.0, sway=0.0, cap=True, smooth=False):
+        p0, p1 = Vector(p0), Vector(p1)
+        axis = p1 - p0
+        length = axis.length
+        rot = axis.normalized().to_track_quat('Z', 'Y').to_matrix().to_4x4()
+        m = Matrix.Translation((p0 + p1) * 0.5) @ rot
+        r = bmesh.ops.create_cone(self.bm, cap_ends=cap, cap_tris=False, segments=seg, radius1=r0, radius2=r1,
+                                  depth=length, matrix=m)
+        return self.paint(self.faces_of(r["verts"]), slot, shade, sway, smooth)
+
+    def box(self, center, size, slot, shade=1.0, rot_z=0.0, tilt=None, sway=0.0):
+        m = Matrix.Translation(center) @ Matrix.Rotation(rot_z, 4, 'Z')
+        if tilt is not None:
+            m = m @ Matrix.Rotation(tilt[0], 4, tilt[1])
+        m = m @ Matrix.Diagonal((size[0], size[1], size[2], 1.0))
+        r = bmesh.ops.create_cube(self.bm, size=1.0, matrix=m)
+        return self.paint(self.faces_of(r["verts"]), slot, shade, sway)
+
+    # A lumpy ball: an icosphere pushed about by noise, squashed in z.
+    def blob(self, center, radius, subdiv, slot, squash=1.0, rough=0.18, shade=None, sway=0.0, smooth=True, stretch=(1.0, 1.0)):
+        r = bmesh.ops.create_icosphere(self.bm, subdivisions=subdiv, radius=1.0, matrix=Matrix.Identity(4))
+        c = Vector(center)
+        off = Vector((self.rng.random() * 50, self.rng.random() * 50, self.rng.random() * 50))
+        from mathutils import noise
+        for v in r["verts"]:
+            d = v.co.normalized()
+            k = 1.0 + rough * noise.noise(d * 2.3 + off)
+            v.co = c + Vector((d.x * radius * k * stretch[0], d.y * radius * k * stretch[1], d.z * radius * k * squash))
+        if shade is None:
+            shade = lambda co: 0.62 + 0.38 * max(0.0, min(1.0, (co.z - (c.z - radius * squash)) / (2 * radius * squash)))
+        return self.paint(self.faces_of(r["verts"]), slot, shade, sway, smooth)
+
+    # A polygon from points, as one face (fans) or a prism to height h.
+    def prism(self, pts, z0, z1, slot, shade=1.0, sway=0.0, top=True, bottom=False):
+        bot = [self.bm.verts.new((p[0], p[1], z0)) for p in pts]
+        tp = [self.bm.verts.new((p[0], p[1], z1)) for p in pts]
+        faces = []
+        n = len(pts)
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append(self.bm.faces.new((bot[i], bot[j], tp[j], tp[i])))
+        if top:
+            faces.append(self.bm.faces.new(tp))
+        if bottom:
+            faces.append(self.bm.faces.new(list(reversed(bot))))
+        return self.paint(faces, slot, shade, sway)
+
+    def quad(self, a, b, c, d, slot, shade=1.0, sway=0.0, both=False):
+        vs = [self.bm.verts.new(p) for p in (a, b, c, d)]
+        faces = [self.bm.faces.new(vs)]
+        if both:
+            vs2 = [self.bm.verts.new(p) for p in (d, c, b, a)]
+            faces.append(self.bm.faces.new(vs2))
+        return self.paint(faces, slot, shade, sway)
+
+    def tri(self, a, b, c, slot, shade=1.0, sway=0.0, both=False):
+        faces = [self.bm.faces.new([self.bm.verts.new(p) for p in (a, b, c)])]
+        if both:
+            faces.append(self.bm.faces.new([self.bm.verts.new(p) for p in (c, b, a)]))
+        return self.paint(faces, slot, shade, sway)
+
+    # A gable roof over a w (x) by d (y) footprint from eave height z0 to ridge z1, with overhang.
+    def gable_roof(self, cx, cy, w, d, z0, z1, slot, over=0.4, rot=0.0, shade=1.0, holes=None):
+        hw, hd = w * 0.5 + over, d * 0.5 + over
+        R = Matrix.Rotation(rot, 3, 'Z')
+        def P(x, y, z):
+            v = R @ Vector((x, y, z))
+            return (cx + v.x, cy + v.y, v.z)
+        e0, e1, e2, e3 = P(-hw, -hd, z0), P(hw, -hd, z0), P(hw, hd, z0), P(-hw, hd, z0)
+        r0, r1 = P(-hw, 0, z1), P(hw, 0, z1)
+        faces = []
+        faces += self.quad(e0, e1, r1, r0, slot, shade)
+        faces += self.quad(e2, e3, r0, r1, slot, shade)
+        # Undersides, darker (seen from low cameras).
+        faces += self.quad(r0, r1, e1, e0, slot, 0.45)
+        faces += self.quad(r1, r0, e3, e2, slot, 0.45)
+        return faces
+
+    def finish(self, name, collection, flat=True):
+        me = bpy.data.meshes.new(name)
+        bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts, dist=1e-5)
+        self.bm.to_mesh(me)
+        self.bm.free()
+        attr = me.color_attributes.get("Col")
+        if attr is not None:
+            me.color_attributes.active_color = attr
+            try:
+                me.color_attributes.render_color_index = me.color_attributes.find("Col")
+            except Exception:
+                pass
+        ob = bpy.data.objects.new(name, me)
+        collection.objects.link(ob)
+        return ob
+
+
+# Shade helpers.
+def ground_ao(z_full, lo=0.55):
+    return lambda co: lo + (1.0 - lo) * max(0.0, min(1.0, co.z / z_full))
+
+
+def tip_sway(z0, z1):
+    return lambda co: max(0.0, min(1.0, (co.z - z0) / max(z1 - z0, 1e-3)))
+
+
+# --- Trees ----------------------------------------------------------------------------------
+
+def conifer(p, lod, age):
+    # age 0 young, 1 mature, 2 old
+    H = [5.5, 15.0, 22.0][age]
+    tiers = [[3, 2], [6, 3], [5, 3]][age][lod]
+    seg = [[10, 6], [12, 6], [12, 6]][age][lod]
+    trunk_r = [0.16, 0.38, 0.62][age]
+    rng = p.rng
+    p.tube((0, 0, -0.4), (0, 0, H * 0.92), trunk_r, trunk_r * 0.25, 6 if lod == 0 else 4, "bark", ground_ao(H * 0.3, 0.4))
+    base = [0.9, 2.2, 6.0][age]
+    for i in range(tiers):
+        t = i / max(tiers - 1, 1)
+        z0 = base + (H - base) * (t ** 0.95) * 0.86
+        r = (1.0 - t * 0.78) * [1.5, 3.6, 3.4][age]
+        if age == 2 and 0 < i < tiers - 1 and i % 2 == 1:
+            r *= 0.62  # old: thinned, gappy tiers
+        h = (H - base) / tiers * 1.9
+        # A cone with a ragged, drooping skirt.
+        rings = 2 if lod == 0 else 1
+        verts_ring = []
+        for k in range(rings + 1):
+            f = k / rings
+            ring = []
+            for s in range(seg):
+                a = (s + 0.5 * (k % 2)) / seg * math.tau
+                jag = 1.0 + (0.22 * (rng.random() - 0.4) if k == 0 else 0.08 * rng.random())
+                rr = r * (1.0 - f * 0.62) * jag
+                zz = z0 - (0.35 * r if k == 0 else 0.0) + f * h * 0.55 + (0.25 * rng.random() if k == 0 else 0)
+                ring.append(p.bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, zz)))
+            verts_ring.append(ring)
+        apex = p.bm.verts.new((rng.uniform(-0.1, 0.1), rng.uniform(-0.1, 0.1), z0 + h))
+        faces = []
+        for k in range(rings):
+            a_, b_ = verts_ring[k], verts_ring[k + 1]
+            for s in range(seg):
+                faces.append(p.bm.faces.new((a_[s], a_[(s + 1) % seg], b_[(s + 1) % seg], b_[s])))
+        top = verts_ring[-1]
+        for s in range(seg):
+            faces.append(p.bm.faces.new((top[s], top[(s + 1) % seg], apex)))
+        under = p.bm.faces.new(list(reversed(verts_ring[0])))
+        p.paint([under], "leaf", 0.35)
+        slot = "leaf" if (i + age) % 3 else "leaf2"
+        p.paint(faces, slot, lambda co, z0=z0, h=h: 0.55 + 0.45 * max(0.0, min(1.0, (co.z - z0 + 0.4) / h)),
+                tip_sway(base, H), smooth=False)
+    if age == 2 and lod == 0:
+        # A dead snag at the top and a bare branch.
+        p.tube((0, 0, H * 0.9), (0.3, 0.1, H * 1.06), 0.14, 0.03, 4, "bark", 0.8)
+        p.tube((0, 0, H * 0.45), (2.4, 0.6, H * 0.52), 0.12, 0.03, 4, "bark", 0.8)
+
+
+def broadleaf(p, lod, age):
+    H = [5.0, 12.0, 15.0][age]
+    rng = p.rng
+    trunk_r = [0.14, 0.45, 0.85][age]
+    crown_z = [3.2, 7.6, 9.0][age]
+    p.tube((0, 0, -0.4), (0, 0, crown_z), trunk_r, trunk_r * 0.6, 7 if lod == 0 else 4, "bark", ground_ao(crown_z, 0.35))
+    sub = 2 if lod == 0 else 1
+    if age == 0:
+        p.blob((0, 0, 3.6), 1.4, sub, "leaf2", squash=1.15, rough=0.25, sway=0.8)
+        return
+    # Limbs to a few crown masses.
+    masses = [(0, 0, crown_z + 1.6, 3.4)] if age == 1 else [(0, 0, crown_z + 2.2, 3.6)]
+    n_side = [0, 4, 5][age] if lod == 0 else [0, 2, 3][age]
+    for k in range(n_side):
+        a = k / max(n_side, 1) * math.tau + rng.uniform(-0.3, 0.3)
+        d = [0, 2.8, 4.2][age]
+        z = crown_z + rng.uniform(-0.4, 1.4)
+        masses.append((math.cos(a) * d, math.sin(a) * d, z, [0, 2.4, 2.7][age] * rng.uniform(0.85, 1.15)))
+    for i, (x, y, z, r) in enumerate(masses):
+        if i > 0:
+            p.tube((0, 0, crown_z - 1.0), (x * 0.8, y * 0.8, z - 0.6), trunk_r * 0.5, trunk_r * 0.22, 5 if lod == 0 else 3, "bark", 0.7)
+        if age == 2 and i == len(masses) - 1 and lod == 0:
+            # Old: one limb dead and bare.
+            p.tube((x * 0.8, y * 0.8, z - 0.6), (x * 1.5, y * 1.5, z + 1.8), trunk_r * 0.2, 0.04, 4, "bark", 0.9)
+            continue
+        slot = "leaf" if i % 2 == 0 else "leaf2"
+        p.blob((x, y, z), r, sub, slot, squash=0.82, rough=0.28, sway=lambda co, z=z, r=r: 0.3 + 0.7 * max(0, (co.z - z + r) / (2 * r)))
+    if age == 2 and lod == 0:
+        # Exposed roots.
+        for k in range(5):
+            a = k / 5 * math.tau
+            p.tube((0, 0, 0.6), (math.cos(a) * 1.9, math.sin(a) * 1.9, -0.25), 0.32, 0.08, 4, "bark", 0.55)
+
+
+def palm(p, lod, age):
+    H = [2.2, 9.5, 15.0][age]
+    rng = p.rng
+    lean = [0.0, 1.6, 2.6][age]
+    segs = [2, 6, 8][age] if lod == 0 else [1, 3, 4][age]
+    pts = []
+    for i in range(segs + 1):
+        t = i / segs
+        pts.append(Vector((lean * t * t, 0.0, H * t)))
+    r0 = [0.25, 0.32, 0.34][age]
+    for i in range(segs):
+        rr0 = r0 * (1.0 - 0.3 * i / segs) * (1.12 if i % 2 == 0 else 1.0)
+        p.tube(pts[i], pts[i + 1], rr0, rr0 * 0.9, 6 if lod == 0 else 4, "bark", 0.55 + 0.4 * i / segs, cap=False)
+    top = pts[-1]
+    n_fronds = [6, 9, 8][age] if lod == 0 else [4, 6, 5][age]
+    flen = [2.2, 4.4, 4.0][age]
+    for k in range(n_fronds):
+        a = k / n_fronds * math.tau + rng.uniform(-0.2, 0.2)
+        droop = rng.uniform(0.25, 0.6) + (0.5 if age == 2 and k % 3 == 0 else 0.0)
+        dirv = Vector((math.cos(a), math.sin(a), 0))
+        side = Vector((-math.sin(a), math.cos(a), 0)) * flen * 0.16
+        n_s = 3 if lod == 0 else 2
+        prev = [top, top]
+        for s in range(1, n_s + 1):
+            t = s / n_s
+            c = top + dirv * flen * t + Vector((0, 0, flen * (0.35 * t - droop * t * t)))
+            w = math.sin(t * math.pi) * (1.0 if s < n_s else 0.25)
+            l_, r_ = c - side * w, c + side * w
+            slot = "leaf2" if (age == 2 and k % 3 == 0) else "leaf"
+            if age == 2 and k % 3 == 0:
+                slot = "thatch"  # old: dead, hanging fronds
+            p.quad(prev[0], prev[1], r_, l_, slot, 0.6 + 0.4 * (1 - t), sway=0.3 + 0.7 * t, both=True)
+            prev = [l_, r_]
+    if lod == 0 and age >= 1:
+        for k in range(4):
+            a = k * 1.6
+            p.blob(top + Vector((math.cos(a) * 0.35, math.sin(a) * 0.35, -0.45)), 0.22, 1, "paint", rough=0.1, sway=0.0)
+
+
+def scrub(p, lod, age):
+    rng = p.rng
+    sub = 2 if lod == 0 else 1
+    if age == 0:
+        # A low bush: a few clumps.
+        for k in range(3 if lod == 0 else 2):
+            a = k * 2.1
+            p.blob((math.cos(a) * 0.5, math.sin(a) * 0.5, 0.45), 0.7, sub - (1 if lod else 0) if sub > 1 else 1, "leaf2", squash=0.7, rough=0.3, sway=0.5)
+        return
+    if age == 1:
+        p.tube((0, 0, -0.2), (0.1, 0, 1.0), 0.12, 0.08, 5, "bark", 0.5)
+        for k in range(5 if lod == 0 else 3):
+            a = k / 5 * math.tau + rng.random()
+            d = rng.uniform(0.6, 1.1)
+            p.blob((math.cos(a) * d, math.sin(a) * d, 1.1 + rng.uniform(-0.2, 0.4)), rng.uniform(0.8, 1.1), 1 if lod else 2,
+                   "leaf" if k % 2 else "leaf2", squash=0.65, rough=0.3, sway=0.5)
+        return
+    # Old: a flat-topped thorn tree (savanna's silhouette).
+    p.tube((0, 0, -0.3), (0.3, 0, 3.0), 0.28, 0.18, 6 if lod == 0 else 4, "bark", ground_ao(3.0, 0.4))
+    for k in range(4 if lod == 0 else 2):
+        a = k / 4 * math.tau + 0.4
+        tip = Vector((0.3 + math.cos(a) * 2.2, math.sin(a) * 2.2, 4.2))
+        p.tube((0.3, 0, 2.8), tip, 0.14, 0.06, 4, "bark", 0.7)
+    p.blob((0.3, 0, 4.6), 3.6, sub, "leaf", squash=0.22, rough=0.22, sway=0.6, stretch=(1.0, 0.85))
+
+
+def tree_card(p, kind, age):
+    # The far band's tree: its height and crown radius by kind and age.
+    if kind == "conifer":
+        H = [5.5, 15.0, 22.0][age]
+        R = [1.5, 3.6, 3.0][age]
+    elif kind == "broadleaf":
+        H = [5.0, 12.0, 15.0][age]
+        R = [1.4, 5.4, 7.0][age]
+    elif kind == "palm":
+        H = [2.4, 10.5, 16.0][age]
+        R = [2.0, 4.0, 3.6][age]
+    else:
+        H = [1.2, 2.2, 5.2][age]
+        R = [1.2, 1.8, 3.8][age]
+    # A crown of a few faces (the far band draws trees a few pixels tall, where
+    # every triangle costs and a trunk would be under a pixel): a pyramid for
+    # the conifer, a double pyramid for the others, its widest ring where the
+    # silhouette above is widest.
+    widest = {"conifer": 0.12, "broadleaf": 0.62, "palm": 0.86}.get(kind, 0.6)
+    eq = H * widest
+    turn = 0.4 * age
+    ring = [(math.cos(turn + k * math.tau / 4) * R, math.sin(turn + k * math.tau / 4) * R, eq) for k in range(4)]
+    top = (0.0, 0.0, H)
+    for k in range(4):
+        a, b = ring[k], ring[(k + 1) % 4]
+        p.tri(a, b, top, "leaf", [0.95, 0.8, 0.9, 0.72][k])
+    if kind != "conifer":
+        bottom = (0.0, 0.0, max(H * 0.18, eq - R * 0.9))
+        for k in range(4):
+            a, b = ring[k], ring[(k + 1) % 4]
+            p.tri(b, a, bottom, "leaf2" if kind != "palm" else "leaf", 0.62)
+
+
+# --- Fields, pens -----------------------------------------------------------------------------
+
+def crop_field(p, lod, state):
+    # 20 x 12 m: ripe (standing rows with heads), harvested (stubble and
+    # stooks), fallow (ploughed furrows, weeds).
+    W, D = 20.0, 12.0
+    rows = 8 if lod == 0 else 4
+    p.quad((-W / 2, -D / 2, 0.0), (W / 2, -D / 2, 0.0), (W / 2, D / 2, 0.0), (-W / 2, D / 2, 0.0), "soil", 0.8)
+    rng = p.rng
+    for r in range(rows):
+        y = -D / 2 + (r + 0.5) * D / rows
+        w = D / rows * 0.42
+        if state == 0:  # ripe
+            h = 1.1
+            a, b = (-W / 2 + 0.3, y - w, 0.0), (W / 2 - 0.3, y - w, 0.0)
+            c, d = (W / 2 - 0.3, y, h), (-W / 2 + 0.3, y, h)
+            p.quad(a, b, c, d, "crop", lambda co: 0.6 + 0.4 * co.z / 1.1, sway=lambda co: co.z / 1.1)
+            a2, b2 = (W / 2 - 0.3, y + w, 0.0), (-W / 2 + 0.3, y + w, 0.0)
+            p.quad(a2, b2, d, c, "crop", lambda co: 0.6 + 0.4 * co.z / 1.1, sway=lambda co: co.z / 1.1)
+            # Heads: a pale band along each ridge.
+            p.quad((-W / 2 + 0.3, y - w * 0.3, h * 0.86), (W / 2 - 0.3, y - w * 0.3, h * 0.86), (W / 2 - 0.3, y, h + 0.12),
+                   (-W / 2 + 0.3, y, h + 0.12), "grain", 1.0, sway=1.0)
+            p.quad((W / 2 - 0.3, y + w * 0.3, h * 0.86), (-W / 2 + 0.3, y + w * 0.3, h * 0.86), (-W / 2 + 0.3, y, h + 0.12),
+                   (W / 2 - 0.3, y, h + 0.12), "grain", 1.0, sway=1.0)
+        elif state == 1:  # harvested: short stubble ridges
+            h = 0.18
+            p.quad((-W / 2 + 0.3, y - w, 0.01), (W / 2 - 0.3, y - w, 0.01), (W / 2 - 0.3, y, h), (-W / 2 + 0.3, y, h), "grain", 0.75)
+            p.quad((W / 2 - 0.3, y + w, 0.01), (-W / 2 + 0.3, y + w, 0.01), (-W / 2 + 0.3, y, h), (W / 2 - 0.3, y, h), "grain", 0.75)
+        else:  # fallow: furrows of turned soil
+            h = 0.28
+            p.quad((-W / 2 + 0.3, y - w, 0.0), (W / 2 - 0.3, y - w, 0.0), (W / 2 - 0.3, y, h), (-W / 2 + 0.3, y, h), "soil", 0.62)
+            p.quad((W / 2 - 0.3, y + w, 0.0), (-W / 2 + 0.3, y + w, 0.0), (-W / 2 + 0.3, y, h), (W / 2 - 0.3, y, h), "soil", 1.0)
+    if state == 1:
+        # Stooks: sheaves stood together to dry.
+        for k in range(9 if lod == 0 else 4):
+            x = -W / 2 + 2.0 + (k % 5) * 4.0 + rng.uniform(-0.5, 0.5)
+            y = -D / 4 + (k // 5) * D / 2 + rng.uniform(-0.6, 0.6)
+            p.tube((x, y, 0.0), (x, y, 1.5), 0.55, 0.08, 6 if lod == 0 else 4, "grain", ground_ao(1.5, 0.6))
+    if state == 2 and lod == 0:
+        for k in range(10):
+            x, y = rng.uniform(-W / 2 + 1, W / 2 - 1), rng.uniform(-D / 2 + 1, D / 2 - 1)
+            p.blob((x, y, 0.25), 0.4, 1, "leaf2", squash=0.6, rough=0.3, sway=0.6)
+
+
+def fence_ring(p, lod, radius, n_posts, gaps=(), lean=0.0, rails=2, slot="timber"):
+    rng = p.rng
+    pts = []
+    for k in range(n_posts):
+        a = k / n_posts * math.tau
+        pts.append(Vector((math.cos(a) * radius, math.sin(a) * radius, 0)))
+    for k, pt in enumerate(pts):
+        if k in gaps:
+            continue
+        tl = Vector((rng.uniform(-lean, lean), rng.uniform(-lean, lean), 1.3))
+        p.tube(pt + Vector((0, 0, -0.3)), pt + tl, 0.09, 0.07, 4 if lod == 0 else 3, slot, 0.7, cap=lod == 0)
+    if lod == 1:
+        rails = 1
+    for k in range(n_posts):
+        if k in gaps or (k + 1) % n_posts in gaps:
+            continue
+        a, b = pts[k], pts[(k + 1) % n_posts]
+        for r in range(rails):
+            z = 0.45 + r * 0.55
+            p.tube(a + Vector((0, 0, z)), b + Vector((0, 0, z - (0.25 if lean > 0.3 and k % 3 == 0 else 0))), 0.05, 0.05, 3, slot, 0.8, cap=False)
+
+
+def pen(p, lod, state):
+    # A livestock pen: settled (whole fence, a shelter, a trough), worn
+    # (gaps, sagging), abandoned (a few leaning posts, grown over).
+    if state == 0:
+        fence_ring(p, lod, 6.0, 14 if lod == 0 else 8)
+        p.box((3.0, 3.6, 1.0), (3.6, 2.2, 0.1), "timber", 0.7)  # shelter roof
+        p.box((3.0, 3.6, 1.0), (3.6, 2.2, 0.1), "thatch", 1.0, tilt=(0.25, 'X'))
+        for dx in (-1.6, 1.6):
+            p.tube((3.0 + dx, 2.6, 0), (3.0 + dx, 2.6, 1.3), 0.08, 0.08, 4, "timber", 0.7)
+            p.tube((3.0 + dx, 4.6, 0), (3.0 + dx, 4.6, 0.8), 0.08, 0.08, 4, "timber", 0.7)
+        p.box((-2.0, -1.5, 0.25), (1.8, 0.5, 0.5), "timber", 0.8)
+        p.quad((-2.0, 0, 0.02), (2.0, 0, 0.02), (2.0, 4.0, 0.02), (-2.0, 4.0, 0.02), "soil", 0.75)
+    elif state == 1:
+        fence_ring(p, lod, 6.0, 14 if lod == 0 else 8, gaps=(3, 9), lean=0.25)
+        p.box((3.0, 3.6, 0.9), (3.6, 2.2, 0.1), "thatch", 0.7, tilt=(0.45, 'X'))
+        p.tube((1.4, 2.6, 0), (1.4, 2.6, 1.2), 0.08, 0.08, 4, "timber", 0.6)
+    else:
+        fence_ring(p, lod, 6.0, 14 if lod == 0 else 8, gaps=(1, 2, 4, 5, 7, 8, 10, 12), lean=0.6, rails=1, slot="timber")
+        if lod == 0:
+            for k in range(6):
+                a = k * 1.1
+                p.blob((math.cos(a) * 4.0, math.sin(a) * 4.0, 0.2), 0.7, 1, "moss", squash=0.5, rough=0.3, sway=0.4)
+
+
+# --- Buildings ----------------------------------------------------------------------------------
+
+def walls_box(p, cx, cy, w, d, h, slot, rot=0.0, gaps=None, broken=0.0):
+    # Four walls (no floor or ceiling); `broken` lowers the far wall's top unevenly.
+    R = Matrix.Rotation(rot, 3, 'Z')
+    def P(x, y, z):
+        v = R @ Vector((x, y, z))
+        return (cx + v.x, cy + v.y, v.z)
+    hw, hd = w / 2, d / 2
+    corners = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+    faces = []
+    rng = p.rng
+    for i in range(4):
+        (x0, y0), (x1, y1) = corners[i], corners[(i + 1) % 4]
+        t0 = h * (1.0 - broken * rng.uniform(0.3, 0.9)) if broken and i >= 2 else h
+        t1 = h * (1.0 - broken * rng.uniform(0.3, 0.9)) if broken and i >= 1 else h
+        faces += p.quad(P(x0, y0, -0.3), P(x1, y1, -0.3), P(x1, y1, t1), P(x0, y0, t0), slot,
+                        lambda co, h=h: 0.55 + 0.45 * max(0.0, min(1.0, co.z / h)))
+        faces += p.quad(P(x1, y1, -0.3), P(x0, y0, -0.3), P(x0, y0, t0), P(x1, y1, t1), slot, 0.4)  # inside
+    return faces
+
+
+def door(p, cx, cy, rot, w, h, depth_off, slot="char"):
+    R = Matrix.Rotation(rot, 3, 'Z')
+    def P(x, y, z):
+        v = R @ Vector((x, y, z))
+        return (cx + v.x, cy + v.y, v.z)
+    p.quad(P(-w / 2, depth_off, 0.0), P(w / 2, depth_off, 0.0), P(w / 2, depth_off, h), P(-w / 2, depth_off, h), slot, 0.5)
+
+
+def hut(p, lod, state):
+    # A farmstead hut: 5 x 4 m, daub walls, a steep thatched gable.
+    w, d, h = 5.0, 4.0, 2.2
+    if state < 2:
+        walls_box(p, 0, 0, w, d, h, "daub")
+        # Gable ends.
+        for sgn in (-1, 1):
+            x = sgn * w / 2
+            p.tri((x, -d / 2, h), (x, d / 2, h), (x, 0, h + 2.6), "daub", 0.8, both=True)
+        p.gable_roof(0, 0, w, d, h - 0.3, h + 2.7, "thatch", over=0.55, rot=0.0) if False else None
+        # Roof ridge along x.
+        hw, hd, over = w / 2 + 0.6, d / 2 + 0.6, 0.6
+        e0, e1, e2, e3 = (-hw, -hd, h - 0.35), (hw, -hd, h - 0.35), (hw, hd, h - 0.35), (-hw, hd, h - 0.35)
+        r0, r1 = (-hw, 0, h + 2.75), (hw, 0, h + 2.75)
+        if state == 0:
+            p.quad(e0, e1, r1, r0, "thatch", 1.0)
+            p.quad(e2, e3, r0, r1, "thatch", 0.92)
+        else:
+            # Worn: a sagging, patched roof with a hole showing rafters.
+            mid0, mid1 = (0.6, -hd * 0.45, h + 1.55), (-1.2, -hd * 0.5, h + 1.4)
+            p.quad(e0, (0.4, -hd, h - 0.45), (0.4, 0, h + 2.55), r0, "thatch", 0.85)
+            p.quad((1.6, -hd, h - 0.35), e1, r1, (1.6, 0, h + 2.65), "thatch", 0.8)
+            p.quad(e2, e3, r0, r1, "thatch", 0.78)
+            for x in (0.6, 1.0, 1.4):
+                p.tube((x, -hd + 0.2, h - 0.3), (x, -0.1, h + 2.6), 0.07, 0.07, 3, "timber", 0.5)
+            p.quad((-0.6, -hd * 0.8, h + 0.4), (0.4, -hd * 0.8, h + 0.4), (0.4, -hd * 0.3, h + 1.7), (-0.6, -hd * 0.3, h + 1.7), "moss", 0.8)
+        p.quad(r1, r0, e0, e1, "thatch", 0.35)
+        p.quad(r0, r1, e2, e3, "thatch", 0.35)
+        door(p, 0.0, -d / 2 - 0.02, 0.0, 1.0, 1.7, 0.0)
+        if lod == 0:
+            # Smoke-hole cap, a woodpile and a bench of turned soil by the door.
+            p.box((-1.6, 0, h + 2.6), (0.6, 0.6, 0.5), "daub", 0.7)
+            for k in range(4):
+                p.tube((w / 2 + 0.5, -1.2 + k * 0.32, 0.2 + (k % 2) * 0.28), (w / 2 + 0.5, -1.2 + k * 0.32 + 0.02, 0.2 + (k % 2) * 0.28),
+                       0.16, 0.16, 5, "timber", 0.7) if False else p.box((w / 2 + 0.6, -1.0 + k * 0.38, 0.25 + (k % 2) * 0.3), (0.9, 0.34, 0.3), "timber", 0.75)
+            if state == 1:
+                p.box((-w / 2 - 0.4, 1.0, 0.6), (0.3, 1.6, 1.2), "timber", 0.6, tilt=(0.35, 'Y'))  # a prop against the wall
+    else:
+        # Abandoned: roofless, a wall fallen in, the ridge beam on the ground.
+        walls_box(p, 0, 0, w, d, h, "daub", broken=0.75)
+        p.tube((-2.6, -0.4, 0.2), (2.2, 1.0, 1.6), 0.13, 0.13, 4, "timber", 0.6)
+        for x in (-1.5, 0.0, 1.5):
+            p.tube((x, -d / 2, h * 0.9), (x + 0.2, 0.2, 0.3), 0.07, 0.07, 3, "timber", 0.45)
+        if lod == 0:
+            for k in range(5):
+                a = k * 1.3
+                p.blob((math.cos(a) * 2.6, math.sin(a) * 2.2, 0.3), 0.6, 1, "moss" if k % 2 else "rock", squash=0.5, rough=0.35, sway=0.3)
+
+
+def hall(p, lod, state):
+    # A long hall: 14 x 7 m, timber posts, a high hipped roof, a porch.
+    w, d, h = 14.0, 7.0, 3.0
+    broken = 0.7 if state == 2 else 0.0
+    walls_box(p, 0, 0, w, d, h, "timber" if state < 2 else "timber", broken=broken)
+    if lod == 0:
+        for k in range(7):
+            x = -w / 2 + k * w / 6
+            for y in (-d / 2 - 0.15, d / 2 + 0.15):
+                p.box((x, y, h / 2 - 0.15), (0.35, 0.3, h + 0.3), "bark", ground_ao(h, 0.5))
+    if state < 2:
+        hw, hd = w / 2 + 0.8, d / 2 + 0.8
+        z0, z1 = h - 0.2, h + 4.2
+        e0, e1, e2, e3 = (-hw, -hd, z0), (hw, -hd, z0), (hw, hd, z0), (-hw, hd, z0)
+        r0, r1 = (-hw + 2.8, 0, z1), (hw - 2.8, 0, z1)
+        sl = "thatch"
+        if state == 0:
+            p.quad(e0, e1, r1, r0, sl, 1.0)
+        else:
+            p.quad(e0, (2.0, -hd, z0 - 0.2), (1.5, 0, z1 - 0.3), r0, sl, 0.82)
+            p.quad((4.0, -hd, z0), e1, r1, (4.0, 0, z1 - 0.1), sl, 0.78)
+            for x in (2.4, 3.0, 3.6):
+                p.tube((x, -hd + 0.3, z0), (x, 0, z1 - 0.2), 0.09, 0.09, 3, "timber", 0.5)
+        p.quad(e2, e3, r0, r1, sl, 0.92)
+        p.tri(e1, e2, r1, sl, 0.96)
+        p.tri(e3, e0, r0, sl, 0.88)
+        p.quad(r1, r0, e0, e1, sl, 0.3)
+        p.quad(r0, r1, e2, e3, sl, 0.3)
+        # Crossed gable finials, carved and painted.
+        for sx in (-1, 1):
+            x = sx * (hw - 2.8)
+            p.tube((x, 0, z1 - 0.2), (x + sx * 0.6, -0.5, z1 + 1.0), 0.09, 0.05, 4, "paint", 0.9)
+            p.tube((x, 0, z1 - 0.2), (x + sx * 0.6, 0.5, z1 + 1.0), 0.09, 0.05, 4, "paint", 0.9)
+        door(p, 0.0, -d / 2 - 0.03, 0.0, 2.0, 2.4, 0.0, "char")
+        if lod == 0:
+            # Porch over the door.
+            p.box((0, -d / 2 - 1.2, 2.6), (3.4, 2.2, 0.12), "thatch", 0.8, tilt=(-0.25, 'X'))
+            for x in (-1.5, 1.5):
+                p.tube((x, -d / 2 - 2.1, 0), (x, -d / 2 - 2.1, 2.6), 0.12, 0.12, 4, "timber", 0.7)
+            # Hearth smoke-louvre on the ridge.
+            p.box((0, 0, z1 + 0.25), (1.4, 1.0, 0.6), "timber", 0.6)
+    else:
+        for k in range(3):
+            p.tube((-4.0 + k * 4.0, -2.0, 0.3), (-2.0 + k * 4.0, 2.5, 1.8 - k * 0.4), 0.18, 0.18, 4, "timber", 0.6)
+        if lod == 0:
+            for k in range(8):
+                p.blob((-6 + k * 1.7, -3.2 + (k % 3) * 2.8, 0.25), 0.7, 1, "moss" if k % 3 else "rock", squash=0.45, rough=0.35, sway=0.3)
+
+
+def granary(p, lod, state):
+    # A round granary raised on staddle stones, with a conical thatch.
+    r, h = 2.2, 2.4
+    seg = 12 if lod == 0 else 7
+    for k in range(6):
+        a = k / 6 * math.tau
+        x, y = math.cos(a) * r * 0.75, math.sin(a) * r * 0.75
+        p.tube((x, y, -0.2), (x, y, 0.9), 0.18, 0.14, 5 if lod == 0 else 4, "stone", 0.7)
+        if lod == 0:
+            p.tube((x, y, 0.85), (x, y, 1.0), 0.42, 0.42, 6, "stone", 0.85)  # the cap that keeps rats out
+    if state == 2:
+        p.tube((0, 0, 1.0), (0, 0, 1.15), r, r, seg, "timber", 0.6)
+        p.tube((0, 0, 1.15), (0.3, 0, 2.0), r * 0.98, r * 0.94, seg, "daub", 0.55, cap=False)
+        for k in range(4):
+            a = k * 1.6
+            p.tube((math.cos(a) * r, math.sin(a) * r, 1.6), (math.cos(a) * r * 0.2, math.sin(a) * r * 0.2, 3.0), 0.08, 0.08, 3, "timber", 0.5)
+        if lod == 0:
+            p.blob((0.4, 0.3, 0.3), 1.0, 1, "moss", squash=0.4, rough=0.3)
+        return
+    p.tube((0, 0, 1.0), (0, 0, 1.0 + h), r, r * 1.05, seg, "daub", lambda co: 0.6 + 0.4 * (co.z - 1.0) / h, cap=False)
+    p.tube((0, 0, 1.0), (0, 0, 1.12), r + 0.1, r + 0.1, seg, "timber", 0.6)
+    roof_top = 1.0 + h + 2.6 - (0.5 if state == 1 else 0.0)
+    p.tube((0, 0, 1.0 + h - 0.35), ((0.25 if state == 1 else 0.0), 0, roof_top), r * 1.38, 0.12, seg, "thatch", ground_ao(roof_top, 0.7))
+    if lod == 0:
+        p.box((0, -r - 0.02, 1.9), (0.8, 0.05, 1.0), "timber", 0.45)  # hatch
+        p.tube((0.0, -r - 1.4, 0.0), (0.0, -r - 0.2, 1.9), 0.06, 0.06, 3, "timber", 0.7)  # ladder rails
+        p.tube((0.5, -r - 1.4, 0.0), (0.5, -r - 0.2, 1.9), 0.06, 0.06, 3, "timber", 0.7)
+        if state == 1:
+            p.quad((0.6, -0.5, 4.0), (1.6, -0.2, 3.5), (1.6, 0.6, 3.5), (0.6, 0.3, 4.0), "moss", 0.8)
+
+
+def warehouse(p, lod, state):
+    # A port warehouse: 12 x 6 m on a stone plinth, plank walls, shingle roof, wide doors.
+    w, d, h = 12.0, 6.0, 3.4
+    p.prism([(-w / 2 - 0.3, -d / 2 - 0.3), (w / 2 + 0.3, -d / 2 - 0.3), (w / 2 + 0.3, d / 2 + 0.3), (-w / 2 - 0.3, d / 2 + 0.3)], -0.3, 0.6, "stone",
+            ground_ao(0.6, 0.6))
+    walls = walls_box(p, 0, 0, w, d, h + 0.6, "timber" if state < 2 else "timber", broken=0.65 if state == 2 else 0.0)
+    if state < 2:
+        z0, z1 = h + 0.4, h + 3.0
+        hw, hd = w / 2 + 0.5, d / 2 + 0.5
+        e0, e1, e2, e3 = (-hw, -hd, z0), (hw, -hd, z0), (hw, hd, z0), (-hw, hd, z0)
+        r0, r1 = (-hw, 0, z1), (hw, 0, z1)
+        p.quad(e0, e1, r1, r0, "rock", 0.95)
+        if state == 0:
+            p.quad(e2, e3, r0, r1, "rock", 0.88)
+        else:
+            p.quad(e2, (1.0, hd, z0), (1.0, 0, z1), r0, "rock", 0.8)
+            p.quad((3.0, hd, z0 - 0.3), e3 if False else (hw, hd, z0), r1, (3.0, 0, z1 - 0.2), "rock", 0.75)
+            p.quad((1.2, hd * 0.8, z0 + 0.4), (2.8, hd * 0.8, z0 + 0.3), (2.8, hd * 0.2, z1 - 0.5), (1.2, hd * 0.2, z1 - 0.4), "moss", 0.8)
+        p.quad(r1, r0, e0, e1, "rock", 0.3)
+        p.quad(r0, r1, e2, e3, "rock", 0.3)
+        for sx in (-1, 1):
+            x = sx * w / 2
+            p.tri((x, -d / 2, h + 0.6), (x, d / 2, h + 0.6), (x, 0, z1 - 0.1), "timber", 0.8, both=True)
+        door(p, 0.0, -d / 2 - 0.03, 0.0, 3.2, 2.8, 0.0, "char")
+        if lod == 0:
+            # A hoist beam over the door with a rope.
+            p.box((0, -d / 2 - 0.9, h + 0.9), (0.3, 2.0, 0.3), "timber", 0.7)
+            p.tube((0, -d / 2 - 1.8, h + 0.8), (0, -d / 2 - 1.8, 1.4), 0.04, 0.04, 3, "rope", 0.9, sway=0.3)
+            # Plank lines.
+            for k in range(5):
+                z = 1.2 + k * 0.6
+                p.box((0, -d / 2 - 0.02, z), (w, 0.04, 0.06), "bark", 0.6)
+    else:
+        for k in range(3):
+            p.tube((-4.0 + k * 3.5, -2.0, 0.8), (-3.0 + k * 3.5, 2.0, 2.4), 0.16, 0.16, 4, "timber", 0.6)
+
+
+# --- Boats --------------------------------------------------------------------------------------
+
+def hull(p, L, B, D, seg, slot="timber", shade=1.0, rise=0.5):
+    # A double-ended plank hull along y (bow +y): stations across its length.
+    rings = []
+    n = seg
+    for i in range(n + 1):
+        t = i / n
+        y = (t - 0.5) * L
+        half = math.sin(t * math.pi) ** 0.7
+        bw = B * 0.5 * half
+        sheer = D + rise * (2 * abs(t - 0.5)) ** 2.2
+        keel = -D * 0.15 * half
+        ring = [
+            (-bw, y, sheer), (-bw * 0.85, y, D * 0.35), (-bw * 0.45, y, keel * 0.3 + 0.02), (0.0, y, keel),
+            (bw * 0.45, y, keel * 0.3 + 0.02), (bw * 0.85, y, D * 0.35), (bw, y, sheer),
+        ]
+        rings.append([p.bm.verts.new(v) for v in ring])
+    faces = []
+    for i in range(n):
+        a, b = rings[i], rings[i + 1]
+        for k in range(len(a) - 1):
+            faces.append(p.bm.faces.new((a[k], b[k], b[k + 1], a[k + 1])))
+    p.paint(faces, slot, lambda co: 0.5 + 0.5 * max(0.0, min(1.0, co.z / (D + rise))))
+    # Inside, darker (seen from above).
+    inner = []
+    for i in range(n):
+        a, b = rings[i], rings[i + 1]
+        for k in range(len(a) - 1):
+            va = [p.bm.verts.new(a[k + 1].co), p.bm.verts.new(b[k + 1].co), p.bm.verts.new(b[k].co), p.bm.verts.new(a[k].co)]
+            inner.append(p.bm.faces.new(va))
+    p.paint(inner, "bark", 0.55)
+    # A painted strake along the sheer.
+    return faces
+
+
+def boat(p, lod, kind):
+    seg = 10 if lod == 0 else 5
+    if kind == 0:
+        # A rowing boat, 6 m: thwarts and oars shipped.
+        hull(p, 6.0, 1.6, 0.7, seg, rise=0.35)
+        if lod == 0:
+            for y in (-1.2, 0.2, 1.4):
+                p.box((0, y, 0.48), (1.3, 0.25, 0.06), "timber", 0.85)
+            for sx in (-1, 1):
+                p.tube((sx * 0.5, -1.8, 0.6), (sx * 0.3, 2.4, 0.62), 0.04, 0.04, 3, "timber", 0.9)
+                p.box((sx * 0.35, 2.5, 0.62), (0.16, 0.6, 0.03), "timber", 0.9)
+            p.box((0, 0.0, 0.72), (0.08, 5.0, 0.06), "paint", 0.9)
+    elif kind == 1:
+        # A sailing hull, 14 m: a deck, a mast, a square sail set and a steering oar.
+        hull(p, 14.0, 3.6, 1.4, seg, rise=1.0)
+        p.box((0, 0, 1.25), (2.4, 9.0, 0.08), "timber", 0.8)
+        p.tube((0, 0.6, 1.2), (0, 0.6, 10.5), 0.16, 0.1, 6 if lod == 0 else 4, "bark", 0.8)
+        p.tube((-3.4, 0.5, 9.4), (3.4, 0.5, 9.4), 0.09, 0.09, 4, "bark", 0.8)
+        # The sail, bellied forward: a curved sheet.
+        cols = 4 if lod == 0 else 2
+        rows = 3 if lod == 0 else 1
+        grid = []
+        for r_ in range(rows + 1):
+            row = []
+            for c_ in range(cols + 1):
+                u, v = c_ / cols, r_ / rows
+                x = (u - 0.5) * 6.6
+                z = 9.3 - v * 6.4
+                y = 0.65 + 0.9 * math.sin(u * math.pi) * math.sin((0.15 + 0.85 * v) * math.pi * 0.5)
+                row.append(p.bm.verts.new((x, y, z)))
+            grid.append(row)
+        sail = []
+        for r_ in range(rows):
+            for c_ in range(cols):
+                sail.append(p.bm.faces.new((grid[r_][c_], grid[r_][c_ + 1], grid[r_ + 1][c_ + 1], grid[r_ + 1][c_])))
+                sail.append(p.bm.faces.new([p.bm.verts.new(v.co) for v in (grid[r_ + 1][c_], grid[r_ + 1][c_ + 1], grid[r_][c_ + 1], grid[r_][c_])]))
+        p.paint(sail, "cloth", lambda co: 0.75 + 0.25 * (co.z - 2.9) / 6.4, sway=0.0)
+        if lod == 0:
+            # A painted stripe on the sail and the steering oar aft.
+            p.box((0, 1.45, 6.2), (6.4, 0.05, 0.9), "paint", 0.85)
+            p.tube((1.5, -6.0, 2.2), (1.9, -7.6, -0.3), 0.08, 0.08, 4, "timber", 0.8)
+            p.box((1.9, -7.7, -0.1), (0.1, 0.6, 1.2), "timber", 0.8)
+            # Cargo: bales lashed amidships.
+            for k in range(4):
+                p.box((-0.6 + (k % 2) * 1.2, -2.6 - (k // 2) * 1.1, 1.65), (1.0, 0.9, 0.75), "rope" if k % 3 else "grain", 0.8)
+    else:
+        # A moored boat, 9 m: mast up, sail furled to the yard, low in the water, a mooring line ashore.
+        hull(p, 9.0, 2.4, 0.95, seg, rise=0.6)
+        p.tube((0, 0.4, 0.8), (0, 0.4, 7.0), 0.12, 0.08, 5 if lod == 0 else 4, "bark", 0.8)
+        p.tube((-2.2, 0.4, 6.4), (2.2, 0.4, 6.4), 0.07, 0.07, 4, "bark", 0.8)
+        p.tube((-2.0, 0.42, 6.15), (2.0, 0.42, 6.15), 0.22, 0.22, 6 if lod == 0 else 4, "cloth", 0.8)  # the furled sail
+        if lod == 0:
+            p.tube((0, 4.6, 0.9), (0.6, 9.0, 0.2), 0.04, 0.04, 3, "rope", 0.85, sway=0.0)  # bow line
+            p.tube((0, -4.6, 0.9), (-0.4, -8.0, 0.2), 0.04, 0.04, 3, "rope", 0.85, sway=0.0)
+            p.box((0.0, -1.0, 0.82), (1.6, 0.3, 0.06), "timber", 0.8)
+            p.box((0.0, 1.8, 0.82), (1.6, 0.3, 0.06), "timber", 0.8)
+            for k in range(2):
+                p.blob((0.3 - k * 0.6, -2.5, 0.95), 0.35, 1, "rope", squash=0.6, rough=0.15, smooth=False)
+
+
+# --- Props ---------------------------------------------------------------------------------------
+
+def rope_coil(p, lod):
+    turns = 4 if lod == 0 else 2
+    seg = 14 if lod == 0 else 8
+    side = 6 if lod == 0 else 3
+    pts = []
+    for i in range(turns * seg + 1):
+        t = i / seg
+        a = t * math.tau
+        r = 0.32 + 0.05 * (t % 1.0 > 0.5) - 0.012 * t
+        pts.append(Vector((math.cos(a) * r, math.sin(a) * r, 0.05 + 0.065 * t)))
+    for i in range(len(pts) - 1):
+        p.tube(pts[i], pts[i + 1], 0.045, 0.045, side, "rope", lambda co: 0.6 + 0.4 * co.z / 0.35, cap=False)
+    # The loose end.
+    p.tube(pts[-1], pts[-1] + Vector((0.4, 0.2, -0.3)), 0.045, 0.045, side, "rope", 0.8, sway=0.6)
+
+
+def basket(p, lod):
+    seg = 14 if lod == 0 else 6
+    p.tube((0, 0, 0.0), (0, 0, 0.55), 0.3, 0.38, seg, "rope", lambda co: 0.55 + 0.45 * co.z / 0.55, cap=False)
+    p.tube((0, 0, 0.55), (0, 0, 0.0), 0.37, 0.29, seg, "bark", 0.45, cap=False)  # inside
+    p.tube((0, 0, 0.0), (0, 0, 0.02), 0.3, 0.3, seg, "rope", 0.5)
+    if lod == 0:
+        p.tube((0, 0, 0.53), (0, 0, 0.6), 0.4, 0.4, seg, "timber", 0.85, cap=False)  # rim
+        # Fish or grain heaped inside.
+        p.blob((0, 0, 0.5), 0.28, 1, "grain", squash=0.35, rough=0.25)
+
+
+def dock_post(p, lod):
+    seg = 8 if lod == 0 else 4
+    p.tube((0, 0, -0.8), (0, 0, 1.4), 0.2, 0.17, seg, "timber", ground_ao(1.4, 0.35))
+    p.tube((0, 0, 1.4), (0, 0, 1.5), 0.17, 0.08, seg, "bark", 0.8)
+    if lod == 0:
+        for k in range(3):
+            z = 0.8 + k * 0.08
+            p.tube((0, 0, z), (0, 0, z + 0.07), 0.23, 0.23, seg, "rope", 0.85, cap=False)
+        p.tube((0.2, 0, 0.9), (0.9, 0.3, 0.1), 0.035, 0.035, 3, "rope", 0.85)
+        p.blob((0.0, 0.0, -0.3), 0.35, 1, "moss", squash=0.5, rough=0.2)
+
+
+# --- Ways ----------------------------------------------------------------------------------------
+
+def track(p, lod):
+    # 10 m of track: two wheel ruts and a grass strip between, laid along y.
+    L, W = 10.0, 3.0
+    p.quad((-W / 2, -L / 2, 0.0), (W / 2, -L / 2, 0.0), (W / 2, L / 2, 0.0), (-W / 2, L / 2, 0.0), "soil", 0.9)
+    if lod == 0:
+        for x in (-0.7, 0.7):
+            p.quad((x - 0.22, -L / 2, 0.01), (x + 0.22, -L / 2, 0.01), (x + 0.22, L / 2, 0.01), (x - 0.22, L / 2, 0.01), "soil", 0.6)
+        p.quad((-0.3, -L / 2, 0.03), (0.3, -L / 2, 0.03), (0.3, L / 2, 0.03), (-0.3, L / 2, 0.03), "crop", 0.85)
+        for k in range(3):
+            y = -L / 2 + 1.5 + k * 3.4
+            p.blob((W / 2 + 0.2, y, 0.1), 0.35, 1, "leaf2", squash=0.5, rough=0.3, sway=0.5)
+
+
+def paved(p, lod):
+    # 10 m of paved road, 4 m wide: setts in courses, kerbs.
+    L, W = 10.0, 4.0
+    p.quad((-W / 2, -L / 2, 0.0), (W / 2, -L / 2, 0.0), (W / 2, L / 2, 0.0), (-W / 2, L / 2, 0.0), "rock", 0.75)
+    for sx in (-1, 1):
+        p.box((sx * (W / 2 + 0.15), 0, 0.08), (0.3, L, 0.26), "stone", 0.85)
+    if lod == 0:
+        rows, cols = 10, 4
+        for r in range(rows):
+            for c in range(cols):
+                off = 0.5 * (r % 2)
+                x0 = -W / 2 + (c + off) * W / cols
+                x1 = min(x0 + W / cols - 0.08, W / 2)
+                if x0 >= W / 2 - 0.1:
+                    continue
+                y0 = -L / 2 + r * L / rows + 0.04
+                y1 = y0 + L / rows - 0.08
+                p.quad((x0 + 0.04, y0, 0.05), (x1, y0, 0.05), (x1, y1, 0.05), (x0 + 0.04, y1, 0.05), "stone",
+                       0.8 + 0.2 * p.rng.random())
+
+
+def bridge(p, lod):
+    # A stone arch bridge, 14 m span along y, 4 m wide.
+    L, W = 14.0, 4.0
+    seg = 8 if lod == 0 else 4
+    top = []
+    under = []
+    for i in range(seg + 1):
+        t = i / seg
+        y = (t - 0.5) * L
+        z_top = 1.2 + 1.3 * math.sin(t * math.pi)
+        z_arch = -0.4 + 2.0 * max(0.0, math.sin(min(max((t - 0.12) / 0.76, 0.0), 1.0) * math.pi))
+        top.append((y, z_top))
+        under.append((y, z_arch))
+    for sx in (-1, 1):
+        x = sx * W / 2
+        for i in range(seg):
+            (y0, t0), (y1, t1) = top[i], top[i + 1]
+            (_, u0), (_, u1) = under[i], under[i + 1]
+            a, b, c, d = (x, y0, u0), (x, y1, u1), (x, y1, t1), (x, y0, t0)
+            if sx < 0:
+                p.quad(b, a, d, c, "stone", lambda co: 0.6 + 0.4 * max(0, co.z) / 2.5)
+            else:
+                p.quad(a, b, c, d, "stone", lambda co: 0.6 + 0.4 * max(0, co.z) / 2.5)
+            # Parapet.
+            p.quad((x, y0, t0), (x, y1, t1), (x, y1, t1 + 0.8), (x, y0, t0 + 0.8), "stone", 0.9, both=True)
+            p.quad((x - sx * 0.3, y0, t0 + 0.8), (x - sx * 0.3, y1, t1 + 0.8), (x, y1, t1 + 0.8), (x, y0, t0 + 0.8), "stone", 1.0, both=True)
+    for i in range(seg):
+        (y0, t0), (y1, t1) = top[i], top[i + 1]
+        (_, u0), (_, u1) = under[i], under[i + 1]
+        p.quad((-W / 2, y0, t0), (W / 2, y0, t0), (W / 2, y1, t1), (-W / 2, y1, t1), "rock", 0.85)
+        p.quad((W / 2, y0, u0), (-W / 2, y0, u0), (-W / 2, y1, u1), (W / 2, y1, u1), "rock", 0.35)
+
+
+# --- Walls ---------------------------------------------------------------------------------------
+
+def stone_wall(p, lod, kind):
+    # 10 m of drystone wall along y; kind 0 a field wall, 1 a terrace step, 2 a wall with a gate.
+    L = 10.0
+    rng = p.rng
+    n = 10 if lod == 0 else 3
+    if kind == 1:
+        # A terrace step: a battered retaining wall with soil on top.
+        H = 1.6
+        prof = []
+        for i in range(n + 1):
+            y = (i / n - 0.5) * L
+            prof.append((y, H + (rng.uniform(-0.08, 0.08) if lod == 0 else 0)))
+        for i in range(n):
+            (y0, h0), (y1, h1) = prof[i], prof[i + 1]
+            p.quad((0.0, y0, -0.3), (0.0, y1, -0.3), (-0.45, y1, h1), (-0.45, y0, h0), "stone",
+                   lambda co: 0.55 + 0.45 * max(0, co.z) / H)
+            p.quad((-0.45, y0, h0), (-0.45, y1, h1), (-3.0, y1, h1 + 0.05), (-3.0, y0, h0 + 0.05), "soil", 0.95)
+        if lod == 0:
+            for k in range(4):
+                p.blob((-1.6, -3.6 + k * 2.4, h0 + 0.3), 0.5, 1, "crop", squash=0.7, rough=0.3, sway=0.6)
+        return
+    H = 1.2
+    gate = kind == 2
+    for i in range(n):
+        y0 = (i / n - 0.5) * L
+        y1 = ((i + 1) / n - 0.5) * L
+        if gate and lod == 0 and 4 <= i <= 5:
+            continue
+        h0 = H + (rng.uniform(-0.12, 0.12) if lod == 0 else 0)
+        h1 = H + (rng.uniform(-0.12, 0.12) if lod == 0 else 0)
+        w0, w1 = 0.35, 0.22
+        shade = lambda co: 0.55 + 0.45 * max(0.0, co.z) / H
+        p.quad((w0, y0, -0.2), (w0, y1, -0.2), (w1, y1, h1), (w1, y0, h0), "stone", shade)
+        p.quad((-w0, y1, -0.2), (-w0, y0, -0.2), (-w1, y0, h0), (-w1, y1, h1), "stone", shade)
+        p.quad((-w1, y0, h0), (w1, y0, h0), (w1, y1, h1), (-w1, y1, h1), "rock", 0.95)  # cope stones
+    if gate and lod == 0:
+        y0, y1 = (4 / n - 0.5) * L, (6 / n - 0.5) * L
+        for y in (y0, y1):
+            p.box((0, y, 0.75), (0.5, 0.4, 1.5), "stone", 0.85)
+        for z in (0.4, 0.8, 1.2):
+            p.box((0, (y0 + y1) / 2, z), (0.08, (y1 - y0) - 0.4, 0.1), "timber", 0.85)
+        p.box((0, (y0 + y1) / 2, 0.8), (0.08, 0.1, 1.0), "timber", 0.8, tilt=(0.6, 'X'))
+    if lod == 0:
+        p.blob((0.5, -L / 2 + 1.0, 0.15), 0.35, 1, "moss", squash=0.5, rough=0.3, sway=0.3)
+
+
+# --- Rocks ---------------------------------------------------------------------------------------
+
+def boulder(p, lod, kind):
+    sub = 2 if lod == 0 else 1
+    if kind == 0:
+        # A rounded granite boulder.
+        p.blob((0, 0, 0.9), 1.6, sub, "rock", squash=0.7, rough=0.22, smooth=False,
+               shade=lambda co: 0.5 + 0.5 * max(0.0, min(1.0, co.z / 2.0)))
+    elif kind == 1:
+        # An angular slab tor: two stacked blocks, tilted.
+        p.blob((0, 0, 0.7), 1.8, sub, "stone", squash=0.45, rough=0.32, smooth=False, stretch=(1.2, 0.8),
+               shade=lambda co: 0.5 + 0.5 * max(0.0, min(1.0, co.z / 2.5)))
+        p.blob((0.4, 0.2, 1.9), 1.1, sub, "stone", squash=0.5, rough=0.35, smooth=False, stretch=(1.1, 0.8),
+               shade=lambda co: 0.6 + 0.4 * max(0.0, min(1.0, co.z / 2.5)))
+    else:
+        # A split boulder grown over with moss on its north side.
+        for sx in (-1, 1):
+            p.blob((sx * 0.75, 0, 0.8), 1.25, sub, "rock", squash=0.75, rough=0.25, smooth=False, stretch=(0.6, 1.0),
+                   shade=lambda co: 0.5 + 0.5 * max(0.0, min(1.0, co.z / 1.8)))
+        if lod == 0:
+            p.blob((0.0, 0.9, 1.3), 0.9, 1, "moss", squash=0.45, rough=0.3)
+
+
+# --- Ruins ---------------------------------------------------------------------------------------
+
+def ruin(p, lod, kind):
+    rng = p.rng
+    if kind == 0:
+        # A collapsed wall: a broken run of stone with a stepped top and rubble.
+        n = 8 if lod == 0 else 3
+        L = 8.0
+        for i in range(n):
+            y0, y1 = (i / n - 0.5) * L, ((i + 1) / n - 0.5) * L
+            h = 2.6 * (1.0 - abs(i / (n - 1) - 0.3)) * rng.uniform(0.5, 1.0) if lod == 0 else 1.4
+            p.box((0, (y0 + y1) / 2, h / 2 - 0.2), (0.6, (y1 - y0) * 0.98, h), "stone", ground_ao(h, 0.5))
+        if lod == 0:
+            for k in range(6):
+                p.blob((rng.uniform(0.6, 2.0), rng.uniform(-3.5, 3.5), 0.15), rng.uniform(0.25, 0.5), 1, "stone",
+                       squash=0.6, rough=0.3, smooth=False)
+            p.blob((0.4, 1.0, 0.25), 1.0, 1, "moss", squash=0.35, rough=0.35)
+    elif kind == 1:
+        # An overgrown foundation: the footing of a house, low, with grass in it.
+        w, d = 6.0, 4.5
+        corners = [(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)]
+        for i in range(4):
+            (x0, y0), (x1, y1) = corners[i], corners[(i + 1) % 4]
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            ln = math.hypot(x1 - x0, y1 - y0)
+            ang = math.atan2(y1 - y0, x1 - x0)
+            h = 0.5 if i != 2 else 0.25
+            if i == 3 and lod == 0:
+                p.box((cx, cy + 1.0, h / 2), (0.5, ln * 0.4, h), "stone", 0.75, rot_z=ang)
+                continue
+            p.box((cx, cy, h / 2 - 0.1), (ln + 0.5, 0.5, h), "stone", 0.78, rot_z=ang)
+        p.quad((-w / 2, -d / 2, 0.02), (w / 2, -d / 2, 0.02), (w / 2, d / 2, 0.02), (-w / 2, d / 2, 0.02), "moss", 0.8)
+        if lod == 0:
+            for k in range(7):
+                p.blob((rng.uniform(-2.5, 2.5), rng.uniform(-1.8, 1.8), 0.2), rng.uniform(0.3, 0.6), 1,
+                       "leaf2" if k % 2 else "moss", squash=0.7, rough=0.35, sway=0.5)
+    else:
+        # A fallen hearth: a chimney stub of stone, scattered stones, a charred beam.
+        p.tube((0, 0, -0.2), (0, 0, 2.4), 0.8, 0.6, 6 if lod == 0 else 4, "stone", ground_ao(2.4, 0.5))
+        p.tube((0, 0, 2.3), (0, 0, 2.45), 0.45, 0.45, 6 if lod == 0 else 4, "char", 0.4)
+        p.tube((-2.5, -1.0, 0.15), (1.5, 1.8, 0.4), 0.15, 0.15, 4, "char", 0.6)
+        if lod == 0:
+            for k in range(8):
+                a = k * 0.8
+                p.blob((math.cos(a) * 1.8, math.sin(a) * 1.6, 0.12), rng.uniform(0.2, 0.4), 1, "stone", squash=0.6, rough=0.3, smooth=False)
+            p.blob((0.9, -0.8, 0.2), 0.8, 1, "moss", squash=0.35, rough=0.35)
+
+
+# --- Families -------------------------------------------------------------------------------------
+
+# name: (folder, [(variant, builder(p, lod)), ...], card builder or None)
+def _families():
+    T = lambda f, a: (lambda p, lod: f(p, lod, a))
+    return {
+        "tree_conifer": ("trees", [("young", T(conifer, 0)), ("mature", T(conifer, 1)), ("old", T(conifer, 2))], "conifer"),
+        "tree_broadleaf": ("trees", [("young", T(broadleaf, 0)), ("mature", T(broadleaf, 1)), ("old", T(broadleaf, 2))], "broadleaf"),
+        "tree_palm": ("trees", [("young", T(palm, 0)), ("mature", T(palm, 1)), ("old", T(palm, 2))], "palm"),
+        "tree_scrub": ("trees", [("young", T(scrub, 0)), ("mature", T(scrub, 1)), ("old", T(scrub, 2))], "scrub"),
+        "crop_field": ("farm", [("ripe", T(crop_field, 0)), ("harvested", T(crop_field, 1)), ("fallow", T(crop_field, 2))], None),
+        "livestock_pen": ("farm", [("settled", T(pen, 0)), ("worn", T(pen, 1)), ("abandoned", T(pen, 2))], None),
+        "hut": ("buildings", [("settled", T(hut, 0)), ("worn", T(hut, 1)), ("abandoned", T(hut, 2))], None),
+        "hall": ("buildings", [("settled", T(hall, 0)), ("worn", T(hall, 1)), ("abandoned", T(hall, 2))], None),
+        "granary": ("buildings", [("settled", T(granary, 0)), ("worn", T(granary, 1)), ("abandoned", T(granary, 2))], None),
+        "warehouse": ("buildings", [("settled", T(warehouse, 0)), ("worn", T(warehouse, 1)), ("abandoned", T(warehouse, 2))], None),
+        "boats": ("boats", [("rowing", T(boat, 0)), ("sailing", T(boat, 1)), ("moored", T(boat, 2))], None),
+        "harbour_props": ("props", [("rope_coil", lambda p, lod: rope_coil(p, lod)), ("basket", lambda p, lod: basket(p, lod)),
+                                    ("dock_post", lambda p, lod: dock_post(p, lod))], None),
+        "ways": ("ways", [("track", lambda p, lod: track(p, lod)), ("paved", lambda p, lod: paved(p, lod)),
+                          ("bridge", lambda p, lod: bridge(p, lod))], None),
+        "walls": ("walls", [("field_wall", T(stone_wall, 0)), ("terrace_step", T(stone_wall, 1)), ("gate_wall", T(stone_wall, 2))], None),
+        "boulders": ("rocks", [("rounded", T(boulder, 0)), ("slab", T(boulder, 1)), ("split", T(boulder, 2))], None),
+        "ruins": ("ruins", [("collapsed_wall", T(ruin, 0)), ("overgrown_foundation", T(ruin, 1)), ("fallen_hearth", T(ruin, 2))], None),
+    }
+
+
+FAMILIES = list(_families().keys())
+
+
+def _preview_material():
+    mat = bpy.data.materials.get("SocietasPalettePreview")
+    if mat:
+        return mat
+    mat = bpy.data.materials.new("SocietasPalettePreview")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "Col"
+    sep = nt.nodes.new("ShaderNodeSeparateColor")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = 'CONSTANT'
+    els = ramp.color_ramp.elements
+    while len(els) > 1:
+        els.remove(els[-1])
+    els[0].position = 0.0
+    els[0].color = (*PREVIEW[0], 1.0)
+    for i in range(1, 16):
+        e = els.new((i - 0.5) / 15.0)
+        e.color = (*PREVIEW[i], 1.0)
+    mul = nt.nodes.new("ShaderNodeMixRGB")
+    mul.blend_type = 'MULTIPLY'
+    mul.inputs[0].default_value = 1.0
+    nt.links.new(attr.outputs["Color"], sep.inputs[0])
+    nt.links.new(sep.outputs[0], ramp.inputs[0])
+    nt.links.new(ramp.outputs[0], mul.inputs[1])
+    nt.links.new(sep.outputs[1], mul.inputs[2])
+    nt.links.new(mul.outputs[0], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.85
+    return mat
+
+
+def _reset():
+    bpy.ops.wm.read_homefile(use_empty=True)
+
+
+def build_family(name, root, export=True):
+    """Builds one family's variants (LOD0, LOD1, and CARD for trees), saves
+    <root>/<folder>/<name>.blend and exports <name>.glb. Returns triangle counts."""
+    import os
+    folder, variants, card = _families()[name]
+    _reset()
+    scene = bpy.context.scene
+    coll = bpy.data.collections.new(name)
+    scene.collection.children.link(coll)
+    mat = _preview_material()
+    counts = {}
+    x = 0.0
+    for vi, (vname, fn) in enumerate(variants):
+        for lod in (0, 1):
+            p = Part(seed=hash((name, vname)) & 0xFFFF)
+            fn(p, lod)
+            counts["%s_LOD%d" % (vname, lod)] = p.tri_count()
+            ob = p.finish("%s_%s_LOD%d" % (name, vname, lod), coll)
+            ob.data.materials.append(mat)
+            ob.location = (x, lod * 30.0, 0.0)
+        if card:
+            p = Part(seed=vi)
+            tree_card(p, card, vi)
+            counts["%s_CARD" % vname] = p.tri_count()
+            ob = p.finish("%s_%s_CARD" % (name, vname), coll)
+            ob.data.materials.append(mat)
+            ob.location = (x, 60.0, 0.0)
+        x += 30.0
+    out_dir = os.path.join(root, folder)
+    os.makedirs(out_dir, exist_ok=True)
+    blend = os.path.join(out_dir, name + ".blend")
+    glb = os.path.join(out_dir, name + ".glb")
+    # Every object exports at the origin; the row is only for looking at the .blend.
+    if export:
+        saved = {ob.name: ob.location.copy() for ob in coll.objects}
+        for ob in coll.objects:
+            ob.location = (0.0, 0.0, 0.0)
+        bpy.ops.object.select_all(action='DESELECT')
+        bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', export_yup=True, export_apply=True,
+                                  export_materials='NONE', export_vertex_color='NAME', export_vertex_color_name="Col",
+                                  export_all_vertex_colors=False, export_normals=True, export_texcoords=False,
+                                  export_animations=False, export_extras=False)
+        for ob in coll.objects:
+            ob.location = saved[ob.name]
+    bpy.ops.wm.save_as_mainfile(filepath=blend, compress=True)
+    return counts
+
+
+def build_all(root, names=None):
+    out = {}
+    for n in (names or FAMILIES):
+        out[n] = build_family(n, root)
+    return out

@@ -19,3 +19,7 @@ game/bin/
 # Downloaded or unpacked game runtime used by Societas.exe
 runtime/
 runtime.partial/
+
+# Blender backups and the art generator's bytecode
+*.blend1
+__pycache__/

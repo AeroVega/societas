@@ -1,0 +1,221 @@
+// Sprint 13: the scenery and the places' models (game/assets/art), one
+// shader for all of them. The meshes carry palette slots, not colours (vertex
+// COLOR: r slot / 15, g baked shade, b sway); the colour comes from the
+// palette texture by slot and biome (game/scripts/scenery_palette.gd), so one
+// mesh serves every biome.
+//
+// INSTANCE_CUSTOM (game/scripts/scenery_view.gd and places_view.gd):
+//   x  the district (cell) it stands in, -1 for none: the live state read here
+//   y  the palette row (the biome)
+//   z  a seed, 0..1 (colour variation, sway phase, which trees a field clears);
+//      for a village building (FOOD) the integer part is its group id
+//   w  flags (integer part, below) + age 0..1 (fraction: how long abandoned)
+//
+// What it may show of the game's state, and only from that state:
+//   - lights at night only where people live (INHABITED);
+//   - an amber roof where the year ahead looks thin (LEAN), red and slowly
+//     breathing where they are hungry (HUNGRY);
+//   - grey, sinking and grown over where a place was left (ABANDONED), and
+//     charred where it burned (BURNED), less so as the decades pass;
+//   - trees cleared where the core has fields or many people (CLEARABLE);
+//   - crops short and green, then tall and ripe, by the society's own
+//     season, stubble in the lean season; thin where the harvest is poor
+//     (the crop in texture G);
+//   - snow where the season's snow lies (texture A and D, as on the land).
+// Motion is ambient and stops with time (u_planet_time): leaves and loose
+// ends sway (SWAY), and only boats moored at a harbour with open sea trade
+// rock on the water (BOB).
+shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque;
+
+#include "res://assets/shaders/globe_common.gdshaderinc"
+
+global uniform float u_camera_altitude;
+global uniform float u_zoom_blend;
+global uniform float u_planet_time;
+
+uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
+uniform int kind = 0;                 // 0 plants, 1 buildings, 2 fields, 3 stone and wood, 4 moored boats, 5 trade boats
+uniform float society_season = 1.0;   // the society's season, 0..4 (0, 1 and 2 grow; the harvest ends 2; 3 is lean)
+uniform float grow_with_distance = 0.0;  // 1: grow with the camera's height (buildings, so places read from farther)
+// Each village's food outlook by group id (places_view.gd _sync_food): 0 enough, 1/3 lean, 2/3 hungry.
+uniform sampler2D village_food : filter_nearest, repeat_disable;
+// The distance band a node draws (world units from the camera, places_view.gd): an
+// instance shows only while the camera is in [lod_near, lod_far) of it, so a
+// place changes its level of detail without new buffers.
+instance uniform float lod_near = 0.0;
+instance uniform float lod_far = 100.0;
+
+const int INHABITED = 1;
+const int LEAN = 2;
+const int HUNGRY = 4;
+const int BURNED = 8;
+const int ABANDONED = 16;
+const int CLEARABLE = 32;
+const int BOB = 64;
+const int SWAY = 128;
+const int DECIDUOUS = 256;
+const int GROWING = 512;
+const int HARVEST = 1024;
+const int FOOD = 2048;
+
+varying float v_slot;
+varying float v_shade;
+varying flat int v_flags;
+varying float v_age;
+varying float v_seed;
+varying float v_row;
+varying float v_cell;
+varying vec3 v_up;
+varying vec3 v_normal_ws;
+
+float hash11(float p) {
+	p = fract(p * 0.1031);
+	p *= p + 33.33;
+	p *= p + p;
+	return fract(p);
+}
+
+void vertex() {
+	v_slot = floor(COLOR.r * 15.0 + 0.5);
+	v_shade = COLOR.g;
+	float sway = COLOR.b;
+	vec4 ic = INSTANCE_CUSTOM;
+	v_cell = ic.x;
+	v_row = ic.y;
+	v_seed = ic.z;
+	v_flags = int(floor(ic.w));
+	v_age = fract(ic.w);
+	if ((v_flags & FOOD) != 0) {
+		// The village's outlook, live: no relayout when it changes.
+		int gid = int(floor(ic.z));
+		v_seed = fract(ic.z);
+		int outlook = int(round(texelFetch(village_food, ivec2(gid % 256, (gid / 256) % 256), 0).r * 3.0));
+		v_flags = (v_flags & ~(LEAN | HUNGRY)) | (outlook == 1 ? LEAN : (outlook == 2 ? HUNGRY : 0));
+	}
+	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	v_up = normalize(origin);
+	float t = u_planet_time;
+	float cam_d = distance(CAMERA_POSITION_WORLD, origin);
+	float scale = (cam_d >= lod_near && cam_d < lod_far) ? 1.0 : 0.0;
+	int cell = int(v_cell + 0.5);
+	// Land the core has put under fields or under many people is cleared of trees.
+	if ((v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0) {
+		float fields = fetch_g(cell).g;
+		float crowd = culture_tex_on > 0.0 ? smoothstep(0.55, 0.85, fetch_h(cell).b) : 0.0;
+		float cleared = clamp(fields * 1.6 + crowd, 0.0, 1.0);
+		if (v_seed < cleared) scale = 0.0;
+	}
+	// A field's standing crop while the season grows it (short in the first season), its
+	// stubble and stooks in the lean season: one is shown, the other collapsed.
+	if (kind == 2) {
+		if ((v_flags & GROWING) != 0) {
+			if (society_season >= 3.0) scale = 0.0;
+			VERTEX.y *= mix(0.15, 1.0, smoothstep(0.0, 1.2, society_season));
+		}
+		if ((v_flags & HARVEST) != 0 && society_season < 3.0) scale = 0.0;
+	}
+	// A left place sinks into the ground over the decades.
+	if ((v_flags & (ABANDONED | BURNED)) != 0) {
+		VERTEX.y -= v_age * 1.4;
+		VERTEX.y *= 1.0 - 0.45 * v_age;
+	}
+	if ((v_flags & SWAY) != 0) {
+		float ph = v_seed * 6.283;
+		float h = max(VERTEX.y, 0.0);
+		VERTEX.xz += sway * vec2(sin(t * 0.9 + ph), cos(t * 0.71 + ph * 1.3)) * (0.10 + 0.012 * h);
+	}
+	if ((v_flags & BOB) != 0) {
+		float ph = v_seed * 6.283;
+		VERTEX.y += 0.12 * sin(t * 1.15 + ph) + VERTEX.x * 0.03 * sin(t * 0.83 + ph * 2.0);
+	}
+	scale *= mix(1.0, clamp(u_camera_altitude / 0.02, 1.0, 2.4), grow_with_distance);
+	VERTEX *= scale;
+	v_normal_ws = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+void fragment() {
+	int slot = int(v_slot);
+	int row = int(v_row + 0.5);
+	vec3 col = texelFetch(palette, ivec2(slot, clamp(row, 0, 15)), 0).rgb;
+	// Each plant and stone its own shade.
+	float vary = hash11(v_seed * 97.0 + float(slot) * 13.0);
+	col *= mix(0.86, 1.12, vary);
+	int cell = int(v_cell + 0.5);
+
+	// Leaves turn in autumn and thin in the lean season (broadleaf trees of the temperate biomes).
+	if ((v_flags & DECIDUOUS) != 0 && (slot == 1 || slot == 2)) {
+		float autumn = smoothstep(2.2, 2.8, society_season) * (1.0 - smoothstep(3.6, 3.95, society_season));
+		vec3 turned = mix(vec3(0.62, 0.40, 0.10), vec3(0.70, 0.24, 0.08), vary);
+		col = mix(col, turned * turned, autumn * 0.75);
+		col = mix(col, col * vec3(0.78, 0.72, 0.66), smoothstep(3.2, 3.6, society_season) * (1.0 - smoothstep(3.8, 3.98, society_season)));
+	}
+	// Crops: green as they grow, ripe at the harvest, thin where the harvest is poor.
+	if (kind == 2 && (slot == 9 || slot == 10)) {
+		vec3 green = texelFetch(palette, ivec2(9, clamp(row, 0, 15)), 0).rgb;
+		vec3 ripe = texelFetch(palette, ivec2(10, clamp(row, 0, 15)), 0).rgb;
+		col = mix(green, ripe, smoothstep(1.3, 2.2, society_season)) * mix(0.9, 1.08, vary);
+		if (cell >= 0 && society_on > 0.0) {
+			float crop = fetch_g(cell).b;
+			col = mix(col, vec3(0.42, 0.33, 0.21) * mix(0.9, 1.1, vary), (1.0 - smoothstep(0.35, 0.85, crop)) * 0.7);
+		}
+	}
+
+	bool built = kind == 1;
+	bool roof = slot == 6 || (slot == 4 && built);
+	// A left place: grey, grown over on top; charred where it burned.
+	float left = ((v_flags & ABANDONED) != 0) ? 1.0 : 0.0;
+	if (left > 0.0) {
+		float g = dot(col, vec3(0.3, 0.59, 0.11));
+		col = mix(col, vec3(g) * vec3(0.92, 0.94, 0.90), 0.6) * 0.82;
+		float top = smoothstep(0.35, 0.9, dot(normalize(v_normal_ws), v_up));
+		col = mix(col, texelFetch(palette, ivec2(14, clamp(row, 0, 15)), 0).rgb, top * (0.35 + 0.5 * v_age));
+	}
+	if ((v_flags & BURNED) != 0 && (slot == 5 || slot == 6 || slot == 7 || slot == 0)) {
+		col = mix(col, vec3(0.06, 0.05, 0.045), 0.85 * (1.0 - 0.6 * v_age));
+	}
+
+	// The season's snow on what faces the sky.
+	vec3 nws = normalize(v_normal_ws);
+	if (cell >= 0) {
+		float ice = season_ice(fetch_a(cell).a, fetch_d(cell).a, v_up);
+		float facing = smoothstep(0.25, 0.75, dot(nws, v_up));
+		col = mix(col, tc_snow.rgb, smoothstep(0.15, 0.6, ice) * facing * 0.9);
+	}
+
+	// Night, day and the hearths.
+	vec3 sun = normalize(sun_dir);
+	float sun_h = dot(v_up, sun);
+	float day = mix(1.0, smoothstep(-0.12, 0.16, sun_h), day_night);
+	float night = (1.0 - day) * day_night;
+	vec3 emit = col * v_shade * vec3(0.20, 0.22, 0.26) * day;  // skylight fill, so shaded sides aren't black
+	emit += col * night_level * 0.35 * night;
+	if (built) {
+		bool lived = (v_flags & INHABITED) != 0;
+		if (lived && slot == 13) {
+			emit += vec3(1.35, 0.78, 0.30) * (0.06 + 1.2 * night);
+		}
+		// The year ahead (the core's food outlook): amber where it looks thin, red where they are hungry.
+		if (roof && (v_flags & HUNGRY) != 0) {
+			float breathe = 0.75 + 0.25 * sin(u_planet_time * 3.0 + v_seed * 6.0);
+			col = mix(col, vec3(0.80, 0.16, 0.10), 0.62);
+			emit += vec3(0.9, 0.12, 0.06) * 0.22 * breathe;
+		} else if (roof && (v_flags & LEAN) != 0) {
+			col = mix(col, vec3(0.92, 0.50, 0.12), 0.45);
+		}
+	}
+	if (kind == 5) {
+		// Trade boats: the cloth reads bright from far off.
+		if (slot == 12) emit += col * 0.35;
+	}
+
+	ALBEDO = col * v_shade * step(0.5, day_night);  // lit by the sun; none in even lighting (below)
+	if (day_night < 0.5) {
+		// Even lighting (Part 1's instruments): drawn in its own colour.
+		emit = col * v_shade;
+	}
+	ROUGHNESS = slot == 12 ? 0.7 : 0.88;
+	SPECULAR = 0.12;
+	METALLIC = 0.0;
+	EMISSION = emit;
+}
