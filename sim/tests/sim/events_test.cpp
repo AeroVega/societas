@@ -281,3 +281,31 @@ TEST_CASE("events timings" * doctest::skip(true)) {
                sim.aerosol_sources(), 33000.0);
     MESSAGE("aerosol step: " << ms(t0) / 10 << " ms");
 }
+
+// Owner decision, Dec 7, 2026: nothing the view animates may freeze at a slow
+// speed. A weather event's clouds and ground tint fade in a few seconds of
+// play at the slow speeds instead of over 0.04 and 0.12 planet years, and at
+// a week a second and faster the fades are the planet years they were.
+TEST_CASE("a weather event comes and goes on screen at the slow speeds") {
+    WeatherEvent e;
+    e.start_years = 10.0;
+    e.end_years = 10.5;
+    const double day_a_second = 1.0 / 365.25;
+    const double week_a_second = 7.0 / 365.25;
+    // Six seconds of play at a day a second: well shown now, barely so by the old fade.
+    const double six_s = 10.0 + 6.0 * day_a_second;
+    CHECK(event_shown(e, six_s, day_a_second) > 0.95);
+    CHECK(event_ground_shown(e, six_s, day_a_second) > 0.5);
+    CHECK(event_shown(e, six_s, 1.0) < 0.5);  // a year a second: the planet years' fade
+    // At the slowest speed (a second a second) the clouds still arrive within seconds.
+    const double second_a_second = 1.0 / (365.25 * 86400.0);
+    CHECK(event_shown(e, 10.0 + 6.0 * second_a_second, second_a_second) > 0.95);
+    // And they go: five seconds after its end the event has faded.
+    CHECK(event_shown(e, 10.5 + 6.0 * day_a_second, day_a_second) < 0.05);
+    // A week a second and up keeps the planet years' fades.
+    CHECK(event_shown(e, 10.02, week_a_second) == doctest::Approx(event_shown(e, 10.02)));
+    CHECK(event_ground_shown(e, 10.06, week_a_second) == doctest::Approx(event_ground_shown(e, 10.06)));
+    // Never outside its span plus the fade.
+    CHECK(event_shown(e, 9.99, day_a_second) == 0.0);
+    CHECK(event_shown(e, 11.0, day_a_second) == 0.0);
+}

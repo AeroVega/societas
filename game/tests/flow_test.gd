@@ -399,6 +399,32 @@ func _age_of_life() -> void:
 	Game.set_setting("earth_years", true)
 	_check(main.ui._clock_text(main.state).begins_with("Earth year"), "and Earth years with that setting")
 	Game.set_setting("earth_years", false)
+	# Dec 7, 2026 (owner): the one Options control also switches the slow speeds (a second to a week a
+	# second) between the planet's own day and Earth's, and the Graphics row stays beside it.
+	main.set_speed(3)
+	await _wait_for(func(): return int(main.state.get("speed_index", -1)) == 3, 3.0)
+	await tree.create_timer(0.3).timeout
+	var planet_yps: float = float(main.state["speed_years_per_second"])
+	var planet_day: float = planet_yps * float(main.state["year_earth_years"]) * 365.25  # Earth days a second
+	_check(not bool(main.state.get("earth_units", true)) and absf(planet_day - 1.0) < 0.2 and main.ui._speed_label.text == "1 day/s",
+		"the slow speeds count the planet's own day by default (a day a second is %.4f Earth days)" % planet_day)
+	Game.set_setting("earth_years", true)
+	await _wait_for(func(): return bool(main.state.get("earth_units", false)), 3.0)
+	await tree.create_timer(0.3).timeout
+	var earth_day: float = float(main.state["speed_years_per_second"]) * float(main.state["year_earth_years"]) * 365.25
+	_check(bool(main.state.get("earth_units", false)) and absf(earth_day - 1.0) < 1e-6 and main.ui._speed_label.text == "1 Earth day/s",
+		"the Earth-years setting makes them Earth's, labelled so (%.6f Earth days a second)" % earth_day)
+	Game.set_setting("earth_years", false)
+	await _wait_for(func(): return not bool(main.state.get("earth_units", true)), 3.0)
+	var opts := OptionsPanel.new()
+	main.add_child(opts)
+	await tree.process_frame
+	_check(opts._graphics != null and opts._earth_years != null and opts._graphics.item_count == GraphicsQuality.NAMES.size(),
+		"Options keeps its Graphics row and its Earth-years row")
+	Game.settings_changed.disconnect(opts.refresh)
+	opts.free()
+	main.set_speed(10)
+	await tree.create_timer(0.3).timeout
 	# Sprint 12 (review F13): Esc closes an open panel before it opens the menu.
 	main.toggle_history()
 	_check(UiMotion.is_shown(main.history_panel), "the record opens")

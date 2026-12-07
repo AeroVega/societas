@@ -99,6 +99,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->era = sim.era();
     s->max_speed_index = sim.max_speed_index();
     s->speed_years_per_second = sim.speed_years_per_second();
+    s->earth_units = sim.earth_units();
     s->commit_years = sim.eon().commit_years;
     s->oxygen_years = sim.eon().oxygen_years;
     s->pressure_before_bar = sim.eon().pressure_before_bar;
@@ -118,8 +119,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         v.end_years = e.end_years;
         v.rain_mm = e.rain_mm;
         v.hold_share = e.hold_share;
-        v.shown = event_shown(e, sim.era_years());
-        v.ground = event_ground_shown(e, sim.era_years());
+        v.shown = event_shown(e, sim.era_years(), sim.speed_years_per_second());
+        v.ground = event_ground_shown(e, sim.era_years(), sim.speed_years_per_second());
         s->events.push_back(v);
     }
     if (sim.locked()) {
@@ -145,7 +146,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     };
     std::vector<RainShape> rain_shapes;
     for (const WeatherEvent &e : sim.society().events) {
-        const double shown = event_shown(e, sim.era_years()), ground = event_ground_shown(e, sim.era_years());
+        const double shown = event_shown(e, sim.era_years(), sim.speed_years_per_second()),
+                     ground = event_ground_shown(e, sim.era_years(), sim.speed_years_per_second());
         if ((shown > 0.0 || ground > 0.0) && (e.rain_mm > 0.0 || e.hold_share > 0.0))
             rain_shapes.push_back({e, std::cos(e.radius_km / s->params.radius_km), shown, ground});
     }

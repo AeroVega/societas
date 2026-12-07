@@ -320,6 +320,7 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     time_years_ = 0.0;
     era_years_ = 0.0;
     speed_index_ = kDefaultSpeedIndex;
+    earth_units_ = false;
     paused_ = false;
     atmosphere_last_ = 0.0;
     log_.clear();
@@ -424,6 +425,9 @@ bool Simulation::canonical(Command &c) const {
             break;
         case CommandType::SetAttention:
             c.act = std::clamp<int32_t>(c.act, 0, kLastAttention);
+            break;
+        case CommandType::SetEarthUnits:
+            if (!locked() || c.flag == earth_units_) return false;  // Part 2 only; a no-op is not logged
             break;
         case CommandType::Act:
             if (c.act < 0 || c.act > kLastActKind) return false;
@@ -550,6 +554,9 @@ void Simulation::apply(const Command &raw) {
         case CommandType::SetSpeed:
             speed_index_ = std::max(0, std::min(max_speed_index(), command.speed_index));
             society_.run_to_event = false;  // the player took the clock back
+            break;
+        case CommandType::SetEarthUnits:
+            earth_units_ = command.flag;
             break;
         case CommandType::SetPaused:
             paused_ = command.paused;
@@ -1040,6 +1047,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     time_years_ = time;
     era_years_ = era == 0 ? 0.0 : era_years;
     speed_index_ = std::max(0, std::min(era != 0 ? society::kLastSpeedIndex : kSpeedCount - 1, static_cast<int>(speed)));
+    earth_units_ = false;  // a view setting: the view sends it again
     paused_ = paused != 0;
     atmosphere_last_ = atmo_last;
     log_ = std::move(log);
@@ -1353,12 +1361,23 @@ void Simulation::wind_at(const Vec3 &where, double &east, double &north) const {
     north = climate_->climatological_wind_north()[c];
 }
 
+double Simulation::slow_day_earth_days() const {
+    const Orbit o = orbit();
+    const double day = o.solar_day_years() * constants::kDaysPerYear;
+    if (!std::isfinite(day) || day <= 0.0) return 1.0;
+    // A week (7 days) must stay under a season (a quarter of the year).
+    return std::min(day, o.year_days() / 40.0);
+}
+
 double Simulation::speed_years_per_second() const {
     if (locked()) {
         // Planet years a second (decision 4): a season a second and faster are
         // the planet's seasons and years; the slower speeds are real time.
         const int i = std::clamp(speed_index_, 0, society::kLastSpeedIndex);
-        return i < society::kSeasonSpeed ? society::kSpeeds[i] / orbit().year_years() : society::kSpeeds[i];
+        if (i >= society::kSeasonSpeed) return society::kSpeeds[i];
+        // A planet's second is its day over 86,400, so on a planet with a
+        // 30-hour day an hour a second is 30 / 24 of Earth's.
+        return society::kSpeeds[i] * (earth_units_ ? 1.0 : slow_day_earth_days()) / orbit().year_years();
     }
     return kSpeeds[std::clamp(speed_index_, 0, kSpeedCount - 1)];
 }

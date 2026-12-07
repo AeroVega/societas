@@ -1052,6 +1052,9 @@ func _on_snapshot(state: Dictionary) -> void:
 
 	var speed_names: PackedStringArray = state.get("speed_names", SimCore.speed_names())
 	_speed_label.text = speed_names[clampi(int(state["speed_index"]), 0, speed_names.size() - 1)]
+	# Part 2's slow speeds count the planet's own day unless the Earth setting is on.
+	if state.get("locked", false) and int(state["speed_index"]) < 5 and bool(state.get("earth_units", false)):
+		_speed_label.text = _speed_label.text.replace("1 ", "1 Earth ")
 	(_pause_button.get_meta("icon") as UiIcons.IconView).set_kind("play" if state["paused"] else "pause")
 	_clock.text = _clock_text(state)
 	_readout.text = _readout_text(state)
@@ -1378,7 +1381,8 @@ func _clock_text(state: Dictionary) -> String:
 		var word := Game.part2_year_word()
 		text = "%s %d of %s   ·   %s" % [word.substr(0, 1).to_upper() + word.substr(1), Game.part2_year(era), who, their]
 		# Sprint 11 (playtest): at a day a second or slower, the day of the year and the hour.
-		if main.earth_years_per_second() <= 86400.0 / (365.25 * 86400.0) * 1.0001:
+		# (Dec 7: the slow speeds count the planet's own day, so the test is the speed, not Earth time.)
+		if int(state.get("speed_index", 99)) <= 3:
 			var day_hours: float = maxf(float(state["params"].get("day_length_hours", 24.0)), 0.1)
 			# The hour from the emergence's (its age resolves it well enough) plus the era's.
 			var hours: float = fposmod(float(sp.get("emerged_years", 0.0)) * 365.25 * 24.0, day_hours) + era * float(o["year_days"]) * 24.0

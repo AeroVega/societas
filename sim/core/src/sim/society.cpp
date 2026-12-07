@@ -147,14 +147,17 @@ double event_share(const WeatherEvent &e, double from, double to) {
     return std::clamp(overlap / span, 0.0, 1.0);
 }
 
-double event_shown(const WeatherEvent &e, double now) {
-    constexpr double ramp = 0.04;
+double event_shown(const WeatherEvent &e, double now, double speed_years_per_s) {
+    const double ramp = std::min(0.04, kEventRampSeconds * std::max(speed_years_per_s, 0.0));
+    if (ramp <= 0.0) return now >= e.start_years && now <= e.end_years ? 1.0 : 0.0;
     if (now < e.start_years || now > e.end_years + ramp) return 0.0;
     return std::min(smooth01((now - e.start_years) / ramp), 1.0 - smooth01((now - e.end_years) / ramp));
 }
 
-double event_ground_shown(const WeatherEvent &e, double now) {
-    constexpr double ramp = 0.12, linger = 0.5;
+double event_ground_shown(const WeatherEvent &e, double now, double speed_years_per_s) {
+    const double yps = std::max(speed_years_per_s, 0.0);
+    const double ramp = std::max(std::min(0.12, kGroundRampSeconds * yps), 1e-12);
+    const double linger = std::max(std::min(0.5, kGroundLingerSeconds * yps), 1e-12);
     if (now < e.start_years) return 0.0;
     const double in = smooth01((now - e.start_years) / ramp);
     if (now <= e.end_years) return in;

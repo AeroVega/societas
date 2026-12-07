@@ -122,6 +122,7 @@ struct Snapshot {
     Era era = Era::Worldbuilding;
     int max_speed_index = kSpeedCount - 1;
     double speed_years_per_second = 1.0 / 12.0;
+    bool earth_units = false;  // the slow speeds count Earth's units (Options)
     double commit_years = -1.0, oxygen_years = 0.0;
     double pressure_before_bar = 0.0, pressure_after_bar = 0.0;
     std::vector<Milestone> milestones;

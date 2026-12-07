@@ -84,8 +84,9 @@ func _ready() -> void:
 
 	_earth_years = CheckBox.new()
 	_earth_years.text = "Count Earth years, not the planet's"
+	_earth_years.tooltip_text = "Off: the calendar and the slow speeds (a second to a week a second) count the planet's own years and days. On: Earth's."
 	_earth_years.toggled.connect(func(on): Game.set_setting("earth_years", on))
-	_row(grid, "Calendar (age of life)", _earth_years)
+	_row(grid, "Calendar and slow speeds (age of life)", _earth_years)
 
 	_reduce_motion = CheckBox.new()
 	_reduce_motion.text = "Fades only: panels and buttons don't move or scale"

@@ -35,8 +35,10 @@ enum class CommandType : int32_t {
     // Sprint 10 (sim/land_tools.h).
     ShapeLand = 18,    // raise (brush.kind Raise) or lower (Lower) the ground at `brush.center` by `brush.strength` m
     RevealSalt = 19,   // lay bare the salt of the dry hollow at `brush.center`
+    // Dec 7, 2026 (owner decision).
+    SetEarthUnits = 20,  // `flag`: Part 2's slow speeds count Earth's seconds to weeks, not the planet's own
 };
-constexpr int32_t kLastCommandType = 19;
+constexpr int32_t kLastCommandType = 20;
 
 struct Command {
     CommandType type = CommandType::SetParams;
@@ -66,6 +68,12 @@ struct Command {
         Command c;
         c.type = CommandType::SetSpeed;
         c.speed_index = index;
+        return c;
+    }
+    static Command set_earth_units(bool earth) {
+        Command c;
+        c.type = CommandType::SetEarthUnits;
+        c.flag = earth;
         return c;
     }
     static Command set_paused(bool p) {

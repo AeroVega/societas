@@ -130,8 +130,17 @@ double event_falloff(const WeatherEvent &e, const Vec3 &at, double planet_radius
 double event_share(const WeatherEvent &e, double from_years, double to_years);
 // How strongly an event shows now, 0 to 1: its clouds (or clear sky) while
 // it lasts, and the wet (or parched) ground after.
-double event_shown(const WeatherEvent &e, double now_years);
-double event_ground_shown(const WeatherEvent &e, double now_years);
+// How much of a weather event the view shows (its clouds, and its rain on the
+// ground) at era time `now_years`, with the clock running at
+// `speed_years_per_s` planet years a second. The fades are 0.04, 0.12 and 0.5
+// planet years, but never longer than a few seconds of play, so at the slow
+// speeds (a second to a day a second) the weather still comes and goes on
+// screen instead of standing still (owner decision, Dec 7, 2026: nothing the
+// view animates may freeze at a slow speed). From a week a second up the fades
+// are the years above.
+constexpr double kEventRampSeconds = 5.0, kGroundRampSeconds = 8.0, kGroundLingerSeconds = 30.0;
+double event_shown(const WeatherEvent &e, double now_years, double speed_years_per_s = 1e9);
+double event_ground_shown(const WeatherEvent &e, double now_years, double speed_years_per_s = 1e9);
 // Sprint 5's helper, kept for the view: extra rain (mm over the whole rain) at
 // `at` from a rain centred on `center`.
 double rain_total_mm(const Vec3 &center, const Vec3 &at, double planet_radius_km);

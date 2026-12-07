@@ -149,9 +149,17 @@ public:
     int speed_index() const { return speed_index_; }
     bool paused() const { return paused_; }
     // Years a second at the current speed: Part 1's speeds in Earth years, or
-    // Part 2's own in the planet's years (a season to 30 years a second; the
-    // speeds below a season are real durations, seconds to weeks).
+    // Part 2's own in the planet's years (a season to 30 years a second). The
+    // speeds below a season (a second to a week a second) count the planet's
+    // own seconds, minutes, hours, days and weeks, its day divided as Earth's
+    // is, unless `earth_units()` (Options: "Count Earth years, not the
+    // planet's") makes them Earth's. Owner decision, Dec 7, 2026.
     double speed_years_per_second() const;
+    bool earth_units() const { return earth_units_; }
+    // The planet's day in Earth days for the slow speeds: its mean solar day,
+    // or an Earth day where there is none (a tidally locked planet) or it is
+    // too long for a week to stay shorter than a season.
+    double slow_day_earth_days() const;
     double tick_dt_years() const { return speed_years_per_second() / kTickHz; }
     // True when a tick covers enough of a year that the climate runs in its
     // annual mode (always at geological speeds on the preset planets).
@@ -334,6 +342,7 @@ private:
     std::vector<int32_t> reveal_cells_;     // sprint 11: reveal_candidates' cache
     std::string reveal_key_;  // sprint 11: time below the clock's resolution, carried tick to tick (slow speeds)
     int speed_index_ = kDefaultSpeedIndex;
+    bool earth_units_ = false;  // the slow speeds in Earth's units (a view setting, not saved)
     bool paused_ = false;
     double atmosphere_last_ = 0.0;
     bool terrain_dirty_ = true;

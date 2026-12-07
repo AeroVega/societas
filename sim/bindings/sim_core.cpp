@@ -110,6 +110,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_params", "params"), &SimCore::set_params);
     ClassDB::bind_method(D_METHOD("brush", "kind", "direction", "radius_km", "strength"), &SimCore::brush);
     ClassDB::bind_method(D_METHOD("set_speed", "index"), &SimCore::set_speed);
+    ClassDB::bind_method(D_METHOD("set_earth_units", "earth"), &SimCore::set_earth_units);
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &SimCore::set_paused);
     ClassDB::bind_method(D_METHOD("set_developer_mode", "on"), &SimCore::set_developer_mode);
     ClassDB::bind_method(D_METHOD("begin_stroke"), &SimCore::begin_stroke);
@@ -270,6 +271,7 @@ void SimCore::brush(int kind, const Vector3 &direction, double radius_km, double
 }
 
 void SimCore::set_speed(int index) { runner_->push(core::Command::set_speed(index)); }
+void SimCore::set_earth_units(bool earth) { runner_->push(core::Command::set_earth_units(earth)); }
 void SimCore::set_paused(bool paused) { runner_->push(core::Command::set_paused(paused)); }
 void SimCore::set_developer_mode(bool on) { runner_->push(core::Command::set_developer_mode(on)); }
 void SimCore::begin_stroke() { runner_->push(core::Command::of(core::CommandType::BeginStroke)); }
@@ -1073,6 +1075,7 @@ Dictionary SimCore::get_state() const {
     d["era"] = static_cast<int>(s.era);
     d["locked"] = s.era != core::Era::Worldbuilding;
     d["max_speed_index"] = s.max_speed_index;
+    d["earth_units"] = s.earth_units;
     d["speed_years_per_second"] = s.speed_years_per_second;  // sprint 11: scripts compare speeds by what they are
     Dictionary eon;
     eon["committed"] = s.commit_years >= 0.0;

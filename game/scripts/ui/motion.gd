@@ -203,9 +203,11 @@ func _process(delta: float) -> void:
 	_buttons = alive
 	alive = []
 	for entry in _sliders:
-		var s: Slider = entry[0]
-		if not is_instance_valid(s):
+		# Untyped until checked: a typed assignment of a freed slider is itself a script error.
+		var freed = entry[0]
+		if not is_instance_valid(freed):
 			continue
+		var s: Slider = freed
 		alive.append(entry)
 		if s.is_visible_in_tree():
 			var hot := s.get_global_rect().has_point(s.get_global_mouse_position()) and s.editable

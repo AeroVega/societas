@@ -1002,7 +1002,20 @@ func _on_settings_changed() -> void:
 	_restart_autosave()
 	_sync_developer_mode()
 	_sync_attention()
+	_sync_earth_units()
 	ui.on_settings_changed()
+
+
+# Owner decision, Dec 7, 2026: the slow speeds (a second to a week a second)
+# count the planet's own day; Options' "Count Earth years, not the planet's"
+# makes them Earth's, with the calendar. The core holds the units, so the
+# setting goes to it (and again after a load, which doesn't keep it).
+func _sync_earth_units() -> void:
+	if not state.get("locked", false):
+		return
+	var want: bool = bool(Game.settings.get("earth_years", false))
+	if bool(state.get("earth_units", false)) != want:
+		sim.set_earth_units(want)
 
 
 # Developer mode is a player setting (Options, or F3). It shows the raw cells
@@ -1091,6 +1104,7 @@ func _process(_delta: float) -> void:
 				_sync_era()
 		t = _prof("sync_era", t)
 		_sync_developer_mode()
+		_sync_earth_units()
 		var saves: int = state.get("saves_done", 0)
 		if saves != _saves_seen:
 			_saves_seen = saves

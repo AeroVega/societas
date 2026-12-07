@@ -92,11 +92,11 @@ The Dec 5 game-direction review establishes world memory and emergent storytelli
 - The stylized, painterly world with data overlays on demand. Keep planetary mini-maps in Part 1; in Part 2, show societies and their activity on the map, with details available when requested.
 - Give the world a dedicated graphics pass once the society and trade views have enough activity to support. Sprint 12 added the Low, Medium and High presets and the frame budget; Sprint 13 is the visual overhaul. Add rich scenery without new mechanics. Anything that looks like a gameplay signal must reflect actual simulation state.
 - Camera and controls in the RTS tradition, with hotkeys and mouse.
-- Slow Part 2 speeds keep the world moving, so the player can explore without pausing it (owner, Dec 7). Their units are the planet's own day by default, and the existing "Count Earth years" Options row switches them to Earth-equivalent units (owner, Dec 7). Not built yet.
+- Slow Part 2 speeds keep the world moving, so the player can explore without pausing it (owner, Dec 7). Built: their units are the planet's own day by default and the "Count Earth years" Options row switches them. Ongoing direction: anything new the view animates must keep moving at the slow speeds; at a second and a minute a second the sun and the land are near-still, and whether to fake motion there is open.
 - Audio and music across the chapters.
 - Parked: a decision on whether a block-by-block zoom level is worth its cost, or whether the chronicles already cover it.
 - HDR and 10-bit colour output on displays that support them, if the engine allows it.
-- Accessibility and a full settings page. Options has two rows so far, Graphics (Low, Medium, High) and "Count Earth years", both kept (owner, Dec 7).
+- Accessibility and a full settings page. Options has two rows so far, Graphics (Low, Medium, High) and "Count Earth years" (which also sets the slow speeds' units), both kept (owner, Dec 7).
 - Parked: a **cinematic mode** (Connie, Dec 4, 2026): "one where the game shows none of the data visualization, and cranks up the graphics quality for the player to watch and enjoy as the timeline goes by."
 
 ## 10. Sandbox aspirations and endgame

@@ -41,6 +41,7 @@ public:
     void set_params(const godot::Dictionary &params);
     void brush(int kind, const godot::Vector3 &direction, double radius_km, double strength);
     void set_speed(int index);
+    void set_earth_units(bool earth);
     void set_paused(bool paused);
     void set_developer_mode(bool on);
     void begin_stroke();
