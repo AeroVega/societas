@@ -48,7 +48,8 @@ const ROAD_CHUNK_KM := 40.0         # roads are grouped in chunks of about this 
 const PAVED_TRAFFIC := 300.0        # a route carrying this much a year is paved
 const SYNC_S := 1.5                 # while time runs, the layout follows the snapshot at most this often
 const WORK_US := 1000               # layout work a frame while time runs (µs)
-const WORK_US_PAUSED := 12000       # and while it is stopped
+const WORK_US_PAUSED := 12000       # and once it has been stopped for PAUSED_MS
+const PAUSED_MS := 1000             # (the core stops for a frame at some events)
 # The places draw larger than the scenery's diorama scale, layout and models
 # alike, so a village reads among the trees from the regional view.
 const PLACE_SCALE := 2.4
@@ -76,11 +77,13 @@ var _key := ""
 var _ms := 0
 var _near := {}                     # chunk id -> true: the chunks in the near (LOD0) buffers
 var _by_key := {}                   # "family/variant" -> the chunks that hold it (for the LOD1 buffers)
-var _pending: Array = []            # LOD1 mesh keys still to upload after a layout
+var _near_by_key := {}              # and the near chunks that hold it (for the LOD0 buffers)
+var _pending: Array = []            # mesh keys still to upload after a layout
 var _biomes := PackedByteArray()    # texture B, fetched again when the ground changes
 var _biomes_geo := ""
 var _ranges_km := -1.0
 var _scan_ms := 0
+var _paused_ms := -1                # when time stopped (msec), or -1 while it runs
 var _planet_km := 6371.0
 var _road_cache := {}               # edge key -> PackedVector3Array (its placed sub-points)
 var _road_geo := ""
@@ -154,6 +157,7 @@ func clear() -> void:
 	_layout_due = {}
 	_near.clear()
 	_by_key.clear()
+	_near_by_key.clear()
 	_pending.clear()
 	_biomes_geo = ""
 	_road_cache.clear()
@@ -329,10 +333,15 @@ func _layout(state: Dictionary) -> void:
 # paused view is complete within a few frames).
 func _work() -> void:
 	var t0 := Time.get_ticks_usec()
-	var budget := WORK_US_PAUSED if main.state.get("paused", false) else WORK_US
+	var stopped := _paused_ms >= 0 and Time.get_ticks_msec() - _paused_ms >= PAUSED_MS
+	var budget := WORK_US_PAUSED if stopped else WORK_US
 	var ran := false
 	while not _jobs.is_empty() and Time.get_ticks_usec() - t0 < budget:
 		var j: Array = _jobs[0]
+		# A village takes a fraction of the budget; the other jobs take one or a few
+		# milliseconds, so they start only at the top of a frame.
+		if ran and String(j[2]) != "village":
+			break
 		var items: Array = []       # [chunk, Item]
 		var list: Array = []
 		var unit: float = _ctx["unit"]
@@ -767,16 +776,23 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 			var bucket: Array = buckets[bk]
 			bucket[0] = (bucket[0] as Vector3) + mid
 			var key := "ways/" + ("paved" if e[2] else "track")
-			var items: Dictionary = bucket[1]
-			var arr: PackedFloat32Array = items.get(key, PackedFloat32Array())
+			var pieces: Dictionary = bucket[1]   # key -> [PackedFloat32Array] (joined at the end:
+			if not pieces.has(key):              # a packed array read from a dictionary is a copy)
+				pieces[key] = []
 			for s in pts.size() - 1:
-				arr.append_array(_road_segment(pts[s], pts[s + 1], unit))
-			items[key] = arr
+				(pieces[key] as Array).append(_road_segment(pts[s], pts[s + 1], unit))
 		i += 1
 	job[6] = i
 	for bk in buckets:
 		var bucket: Array = buckets[bk]
-		(job[7] as Array).append(_chunk((bucket[0] as Vector3).normalized(), bucket[1], true))
+		var items := {}
+		var pieces: Dictionary = bucket[1]
+		for key in pieces:
+			var arr := PackedFloat32Array()
+			for piece in pieces[key]:
+				arr.append_array(piece)
+			items[key] = arr
+		(job[7] as Array).append(_chunk((bucket[0] as Vector3).normalized(), items, true))
 	return true
 
 
@@ -810,7 +826,12 @@ func _process(_delta: float) -> void:
 	if version != _seen_version:
 		_seen_version = version
 		return
+	if not main.state.get("paused", false):
+		_paused_ms = -1
+	elif _paused_ms < 0:
+		_paused_ms = Time.get_ticks_msec()
 	var frame := Engine.get_process_frames()
+	var laid_out := false
 	if not _due.is_empty() and frame > _due_frame:
 		var t1 := Time.get_ticks_usec()
 		var st := _due
@@ -823,7 +844,9 @@ func _process(_delta: float) -> void:
 		_layout_due = {}
 		_layout(st)
 		main._prof("places_layout", t1)
-	if not _jobs.is_empty() or _chunks_dirty:
+		laid_out = true
+	# The jobs start on the frame after the layout.
+	if (not _jobs.is_empty() or _chunks_dirty) and not laid_out:
 		_work()
 	if not _pending.is_empty():
 		_upload()
@@ -841,7 +864,7 @@ func _process(_delta: float) -> void:
 # in the LOD0 buffers; the shader shows each instance at LOD0 or LOD1 by its
 # own distance (lod_near, lod_far), so as the camera moves only the small near
 # buffers change. A chunk joins them inside NEAR_IN of its band's edge and
-# leaves beyond NEAR_OUT. After a layout the LOD1 buffers are uploaded a few
+# leaves beyond NEAR_OUT. After a layout the buffers are uploaded a few
 # a frame (_upload), so no frame takes long: a long frame lets the GPU slow
 # its clock, and every frame after pays for it.
 func _assign_bands(force: bool) -> void:
@@ -860,9 +883,6 @@ func _assign_bands(force: bool) -> void:
 		for id in _near.keys():
 			if not ids.has(id):
 				_near.erase(id)
-		for mk in _mmi:
-			if (mk as String).ends_with("LOD1") and not _pending.has(mk):
-				_pending.append(mk)
 	var cp := cam.global_position
 	var changed := force
 	for ch in _chunks:
@@ -886,17 +906,28 @@ func _assign_bands(force: bool) -> void:
 				if not near.has(k):
 					near[k] = []
 				(near[k] as Array).append(ch)
+	_near_by_key = near
+	# After a layout every buffer is queued, the near ones first; as the camera
+	# moves only the near buffers change, and they are filled at once.
+	if force:
+		_pending.clear()
+		for lod in ["LOD0", "LOD1"]:
+			for mk in _mmi:
+				if (mk as String).ends_with(lod):
+					_pending.append(mk)
+		return
 	for mk in _mmi:
 		if (mk as String).ends_with("LOD0"):
 			_fill(mk, near.get((mk as String).trim_suffix("/LOD0"), []))
 
 
-# Uploads the pending LOD1 buffers for up to UPLOAD_US a frame.
+# Uploads the pending buffers for up to UPLOAD_US a frame.
 func _upload() -> void:
 	var t0 := Time.get_ticks_usec()
 	while not _pending.is_empty() and Time.get_ticks_usec() - t0 < UPLOAD_US:
 		var mk: String = _pending.pop_front()
-		_fill(mk, _by_key.get(mk.trim_suffix("/LOD1"), []))
+		var by: Dictionary = _near_by_key if mk.ends_with("LOD0") else _by_key
+		_fill(mk, by.get(mk.substr(0, mk.length() - 5), []))
 	main._prof("places_upload", t0)
 
 
