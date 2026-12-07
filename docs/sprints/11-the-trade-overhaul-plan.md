@@ -20,7 +20,7 @@ The brief is [11-the-trade-overhaul.md](11-the-trade-overhaul.md); the handoff i
 
 ### Sprint 9 and 10 behaviour (checked)
 
-To be recorded after the baseline captures (`tools/a-bigger-hand.ps1 -Shots` stages `land` and `tools` on the baseline build, and the save's routes).
+Captured on the baseline build from Sprint 9's year-510 save (Sprint 10's driver, stages `land` and `tools`): each people's land is tinted and outlined, the Dadeim's land outlined in their colour; relief shading, contour lines, cover patterns, fields and herds read as Sprint 10's report says; the salt tool is refused in the homeland's valley with its reason and supported in the dry basin 830 km west with its reason and the nearest village. No gap needing a fix in this sprint. In the homeland's regional view at year 510 no route between the two peoples showed (not investigated further: Sprint 11 replaces the food trade those routes drew). The playtest's "floating villages and rivers" did not show at these camera angles; it was reproduced natively and in low close-up views (item 1).
 
 ### Biomes and goods (checked against `climate.h`)
 
@@ -62,4 +62,26 @@ The biome list matches the brief's names; "seasonal forest" is `kBiomeSeasonalFo
 
 ## Records
 
-Filled in as each phase lands.
+### Phases 2 to 5: the economy, routes, seafaring, disruption
+
+Built as the "Decisions" above say; the rules and numbers are in the decision log. What changed on the way, because the evidence said so:
+
+- **Demand had to reach a village before it had anything to sell**: no village specialised until a want nobody can meet was sent to the nearest village whose land makes the good well.
+- **Food inside a people became trade, not alms**: free food between villages of one people carried them through every local crisis, and Sprint 8's deadly flood no longer killed anyone.
+- **Home crafts count what trade brings**, and a village leaves a good to trade when an open route brings a quarter of what it uses: otherwise imports never displaced home work.
+- **Villages buy timber, fiber and salt only when their own hands fall short**: otherwise almost every village bought everything (500 routes).
+- **Links reach 16 days, not 24**, and routes are laid again after each yearly rebuild (a stale path showed a river route as a sea one).
+- **The ledger test found a sign error** in how flood losses were booked.
+- **A broken link closes its routes at once** (storms were taking four seasons to show).
+
+### Phase 6: the view
+
+`game/scripts/trade_view.gd` (routes, boats, dots, the pointer), a boat badge on peoples' chips. Polished after the captures (see the report). A frame-rate regression found by the benchmark (state conversion of every route and every village's goods; the continent map's per-village draw calls) was fixed by fetching routes and goods on demand and drawing the map in the binding.
+
+### Phase 7: the playtest's items
+
+All eight done, each in its own commit; the report has a table. Items 2 and 4 landed before item 1 (interface only, while the native suite ran on the first trade commit).
+
+### Phase 8
+
+See the report.
