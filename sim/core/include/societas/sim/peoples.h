@@ -158,7 +158,7 @@ struct Contact {
     bool war = false;
     double war_since = -1.0, war_ended_years = -1e9;
     int32_t war_seasons = 0;
-    int32_t pressed = 0;            // seasons in a row one side has been pressed near the shared ground
+    int32_t pressed_a = 0, pressed_b = 0;  // seasons in a row each side has been pressed near the shared ground
     int32_t war_record = -1;
     int32_t war_cells = 0, war_cells_start = 0;  // shared ground now, and when it began
     double war_stake = 0.0;         // what the shared ground feeds, people a year

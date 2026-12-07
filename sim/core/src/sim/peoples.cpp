@@ -101,7 +101,8 @@ void Contact::save(ByteWriter &w) const {
     w.put(war_since);
     w.put(war_ended_years);
     w.put(war_seasons);
-    w.put(pressed);
+    w.put(pressed_a);
+    w.put(pressed_b);
     w.put(war_record);
     w.put(war_cells);
     w.put(war_cells_start);
@@ -129,7 +130,7 @@ bool Contact::load(ByteReader &r, int cells) {
         !get_finite(r, carried_last) || carried_last < 0.0)
         return false;
     if (!get_bool(r, war) || !get_finite(r, war_since) || !get_finite(r, war_ended_years) || !r.get(war_seasons) ||
-        !r.get(pressed) || !r.get(war_record) || !r.get(war_cells) || !r.get(war_cells_start) || !get_finite(r, war_stake) ||
+        !r.get(pressed_a) || !r.get(pressed_b) || !r.get(war_record) || !r.get(war_cells) || !r.get(war_cells_start) || !get_finite(r, war_stake) ||
         !get_finite(r, war_deaths_a) || !get_finite(r, war_deaths_b) || !get_finite(r, war_strength_a) ||
         !get_finite(r, war_strength_b) || !r.get(war_left_a) || !r.get(war_left_b) || !get_vec(r, war_place) ||
         !get_finite(r, war_push) || !r.get(war_by) || !r.get(war_eased))
@@ -266,7 +267,8 @@ std::vector<Group *> market(Ctx &x, int32_t people, int32_t end_group) {
     if (!end || end->people != people) return out;
     const Vec3 at = x.world.grid().center(end->cell);
     for (Group &g : x.s.groups)
-        if (g.people == people && x.world.distance_km(at, x.world.grid().center(g.cell)) <= peoples::kMarketKm)
+        if (g.people == people && g.population > 0.0 &&  // (a village emptied by war this season is gone)
+            x.world.distance_km(at, x.world.grid().center(g.cell)) <= peoples::kMarketKm)
             out.push_back(&g);
     return out;
 }
@@ -875,7 +877,7 @@ void yearly_peoples(Ctx &x) {
     // Sprint 11: salt and food go between villages along the trade network
     // (economy.cpp); what passed between peoples last year sets their state.
     for (Contact &c : s.contacts) {
-        const bool hostile = x.now - c.last_raid_years < peoples::kRaidYears;
+        const bool hostile = c.war || x.now - c.last_raid_years < peoples::kRaidYears;
         if (c.salt_ab || c.salt_ba) c.last_trade_years = x.now;
         c.state = hostile ? ContactState::Raiding
                   : x.now - c.last_trade_years < peoples::kTradeYears ? ContactState::Trading
@@ -1143,7 +1145,7 @@ void end_war(Ctx &x, Contact &c, const Shared &sh, const std::string &why) {
     c.war = false;
     c.war_ended_years = x.now;
     c.last_raid_years = x.now;  // no trade for a generation after
-    c.pressed = 0;
+    c.pressed_a = c.pressed_b = 0;
     c.war_cells = static_cast<int32_t>(sh.cells.size());
     const double years = x.now - c.war_since;
     if (RecordEntry *open = s.entry(c.war_record)) {
@@ -1230,9 +1232,14 @@ void war_season(Ctx &x, Contact &c, const LandUse &lu) {
         const bool worth = static_cast<int>(sh.cells.size()) >= war::kMinCells && sh.stake >= war::kStake;
         const bool resting = x.now - c.war_ended_years < war::kPeaceYears;
         const bool pa = worth && !fa.empty() && pressed(fa), pb = worth && !fb.empty() && pressed(fb);
-        c.pressed = (pa || pb) && !resting && c.cost <= peoples::kRaidCost ? c.pressed + 1 : 0;
-        if (c.pressed >= war::kPressSeasons && !fa.empty() && !fb.empty())
-            begin_war(x, c, sh, pa ? c.a : c.b, pa ? fa : fb);
+        // Each side's pressure counts on its own: one side easing does not hand
+        // its seasons to the other.
+        const bool can = !resting && c.cost <= peoples::kRaidCost;
+        c.pressed_a = pa && can ? c.pressed_a + 1 : 0;
+        c.pressed_b = pb && can ? c.pressed_b + 1 : 0;
+        const bool war_a = c.pressed_a >= war::kPressSeasons, war_b = c.pressed_b >= war::kPressSeasons;
+        if ((war_a || war_b) && !fa.empty() && !fb.empty())
+            begin_war(x, c, sh, war_a ? c.a : c.b, war_a ? fa : fb);
         return;
     }
     ++c.war_seasons;
@@ -1347,8 +1354,9 @@ LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const st
         ring1.clear();
         for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
             const int k = grid.neighbor(e);
+            if (!land(k)) continue;  // herds walk on from land only, not across a strait
             ring1.push_back(k);
-            if (land(k)) reach.push_back({k, g.people, landuse::kReach});
+            reach.push_back({k, g.people, landuse::kReach});
         }
         if (g.way != Way::Herding) continue;
         ring2.clear();
