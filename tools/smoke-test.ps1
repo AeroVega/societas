@@ -47,6 +47,10 @@ function Invoke-GodotChecked {
 }
 
 & $godot --headless --path $game --import 2>&1 | Out-Null
+# The import only prepares the project; its exit code is not part of the
+# test (on the CI runner it has exited 0xC0000005 after importing). Shown,
+# not checked, and the script ends with its own exit code below.
+if ($LASTEXITCODE -ne 0) { Write-Host "Note: the import exited with $LASTEXITCODE" }
 $code = Invoke-GodotChecked "smoke test" @("--headless", "--path", "`"$game`"", "--script", "res://tests/smoke_test.gd") 300
 if ($code -ne 0) { Write-Host "Smoke test failed ($code)"; exit $code }
 # The play scene, scripted: time, undo, save slots, loading, autosave. Uses
@@ -54,3 +58,4 @@ if ($code -ne 0) { Write-Host "Smoke test failed ($code)"; exit $code }
 $code = Invoke-GodotChecked "flow test" @("--headless", "--path", "`"$game`"", "--", "--flow", "--settle=10")
 if ($code -ne 0) { Write-Host "Flow test failed ($code)"; exit $code }
 Write-Host "Smoke test passed"
+exit 0
