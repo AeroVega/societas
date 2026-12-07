@@ -1,6 +1,6 @@
 # Response to the adversarial review of `4fe25b4`
 
-[The review](../../reviews/2026-12-06-adversarial-review-4fe25b4.md) read `main` at `4fe25b4`, Sprint 11's baseline. PR #25 (then at `98aa9c8`) already changed much of the code it reads. Each finding below was checked against `98aa9c8`, not taken from the review's line numbers. Section B is done; section C is the [Sprint 13 draft](../13-hardening.md).
+[The review](../../reviews/2026-12-06-adversarial-review-4fe25b4.md) read `main` at `4fe25b4`, Sprint 11's baseline. PR #25 (then at `98aa9c8`) already changed much of the code it reads. Each finding below was checked against `98aa9c8`, not taken from the review's line numbers. Section B is done; section C is [Sprint 12, hardening](../12-hardening.md).
 
 ## A. Already addressed by PR #25
 
@@ -39,7 +39,7 @@ Small, contained fixes, mostly in code this PR already touches, in five commits 
 
 After B1 to B15: the full native suite (247 cases pass), the smoke and flow tests (pass), the walkthrough's saves rewritten, captures for B13 and B14. No windowed benchmark: nothing changed runs per frame except the hatching (contested pixels only) and a cached camera pivot.
 
-## C. Deferred: the [Sprint 13 draft](../13-hardening.md), or the roadmap
+## C. Deferred: [Sprint 12, hardening](../12-hardening.md), or the roadmap
 
 - **F1 era clock**: a separate `era_years_` changes the save format and the state hash. 30-second steps at 1 s/s are acceptable for now.
 - **F2 deeper**: clamp detail octaves to the patch's resolution, carve river beds, draw rivers and borders as terrain overlays, heightfield picking for `pick()`.
@@ -54,4 +54,4 @@ After B1 to B15: the full native suite (247 cases pass), the smoke and flow test
 
 ## Owner decisions
 
-Answered on Dec 6 and recorded in the [Sprint 13 draft](../13-hardening.md): the planet stays as Part 1 left it; reshaping land changes rain; tools reach the known land, each by its own reach; planet years, with an Earth-years setting; food by real biomes.
+Answered on Dec 6 and recorded in [Sprint 12](../12-hardening.md): the planet stays as Part 1 left it; reshaping land changes rain; tools reach the known land, each by its own reach; planet years, with an Earth-years setting; food by real biomes.
