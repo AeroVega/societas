@@ -134,6 +134,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_d"), &SimCore::get_texture_d);
     ClassDB::bind_method(D_METHOD("get_texture_e"), &SimCore::get_texture_e);
     ClassDB::bind_method(D_METHOD("get_texture_e_key"), &SimCore::get_texture_e_key);
+    ClassDB::bind_method(D_METHOD("get_texture_ad_key"), &SimCore::get_texture_ad_key);
     ClassDB::bind_method(D_METHOD("get_smooth_mesh_arrays"), &SimCore::get_smooth_mesh_arrays);
     ClassDB::bind_method(D_METHOD("get_map_lookup", "width", "height"), &SimCore::get_map_lookup);
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
@@ -373,18 +374,19 @@ int64_t SimCore::get_texture_h_key() const { return static_cast<int64_t>(held_->
 void SimCore::upload_gpu_channel(GpuTexChannel &ch, const Ref<ImageTexture> &tex, const void *src, size_t byte_count,
                                  int w, int h, Image::Format fmt) {
     if (tex.is_null() || src == nullptr || byte_count == 0 || w <= 0 || h <= 0) return;
-    if (ch.staging.size() != static_cast<int64_t>(byte_count)) {
-        ch.staging.resize(static_cast<int64_t>(byte_count));
-    }
-    std::memcpy(ch.staging.ptrw(), src, byte_count);
+    // One persistent Image per channel, written in place: the snapshot's bytes
+    // go straight into the image's own buffer, which nothing else holds once
+    // update() has copied it to the GPU, so no copy-on-write reallocation and
+    // no second copy (the review's F6.1: a PackedByteArray staging buffer
+    // shared with the Image was reallocated and copied before every write).
     if (ch.image.is_null() || ch.width != w || ch.height != h || ch.format != fmt) {
-        ch.image = Image::create_from_data(w, h, false, fmt, ch.staging);
+        ch.image = Image::create_empty(w, h, false, fmt);
         ch.width = w;
         ch.height = h;
         ch.format = fmt;
-    } else {
-        ch.image->set_data(w, h, false, fmt, ch.staging);
     }
+    if (static_cast<size_t>(ch.image->get_data_size()) < byte_count) return;
+    std::memcpy(ch.image->ptrw(), src, byte_count);
     tex->update(ch.image);
 }
 
@@ -1699,6 +1701,7 @@ PackedByteArray SimCore::get_texture_c() const { return to_bytes(held_->texture_
 PackedByteArray SimCore::get_texture_d() const { return to_bytes(held_->texture_d); }
 PackedByteArray SimCore::get_texture_e() const { return to_bytes(held_->texture_e); }
 int64_t SimCore::get_texture_e_key() const { return static_cast<int64_t>(held_->texture_e_key); }
+int64_t SimCore::get_texture_ad_key() const { return static_cast<int64_t>(held_->texture_ad_key); }
 int SimCore::get_texture_width() const { return core::Snapshot::kTextureWidth; }
 int SimCore::get_texture_height() const { return held_->texture_height; }
 

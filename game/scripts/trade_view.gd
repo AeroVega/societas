@@ -36,6 +36,8 @@ var _pairs: Array = []    # [{a, b, points: PackedVector3Array, wet: PackedByteA
 var _phase := 0.0
 var _sync_ms := 0
 var routes_cache: Array = []     # the routes last fetched (get_trade_routes)
+var _placed := {}                # a way's cells (hashed) -> its points on the ground
+var _geo_key := ""               # what _placed was placed for
 var _ms := 0
 
 
@@ -182,6 +184,13 @@ func sync(state: Dictionary) -> void:
 	var known: Array = view._known()
 	var planet_km: float = view._planet_km()
 	var lift: float = 20.0 * view._exaggeration() / (planet_km * 1000.0)
+	# Sprint 12: a way placed on the ground stays placed until the view, the
+	# known land or the ground changes; only new ways are placed again (the
+	# rebuild every two seconds placed every way each time).
+	var geo_key := "%d|%.3f|%s|%.1f|%d" % [band, view._exaggeration(), str(known[0]), float(known[1]), int(so.get("land_serial", 0))]
+	if geo_key != _geo_key:
+		_geo_key = geo_key
+		_placed.clear()
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
 	var pairs := pairs_of(routes, now_years)
@@ -190,9 +199,15 @@ func sync(state: Dictionary) -> void:
 		var path: PackedVector3Array = p["path"]
 		if path.size() < 2:
 			continue
-		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], path, view._exaggeration(), close)
-		for i in placed.size():
-			placed[i] = placed[i] + placed[i].normalized() * lift
+		var sig := hash(path)
+		var placed: PackedVector3Array
+		if _placed.has(sig):
+			placed = _placed[sig]
+		else:
+			placed = main.sim.surface_points(known[0], known[1], path, view._exaggeration(), close)
+			for i in placed.size():
+				placed[i] = placed[i] + placed[i].normalized() * lift
+			_placed[sig] = placed
 		p["points"] = placed
 		var open: bool = p["open"]
 		var traffic: float = p["traffic"]

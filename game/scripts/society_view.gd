@@ -63,6 +63,8 @@ var _overlay: Control              # names and voices, laid out on the screen ov
 var _names: Array = []             # [{label: Label, anchor: Vector3, weight: float}]
 var _route_key := ""
 var _route_lines: Array = []      # [{points: PackedVector3Array, state: int}]
+var _route_serial := 0  # changes whenever _route_lines does
+var _traffic_key: Array = []  # what the traffic dots were last written for
 var _marks_key := ""
 var _names_key := ""
 var _preview_key := ""
@@ -231,6 +233,7 @@ func clear() -> void:
 	_names_key = ""
 	_preview_key = ""
 	_route_lines.clear()
+	_route_serial += 1
 	_clear_names()
 	for v in _voice_labels:
 		(v["label"] as Node).queue_free()
@@ -723,7 +726,8 @@ func _sync_marks() -> void:
 		if target.angle_to(p["direction"]) * planet_km > 60.0:
 			marks.append({"direction": target, "angle": 25.0 / planet_km, "color": Color(col.r, col.g, col.b, 0.7)})
 	# Sprint 9: a ring that breathes where time stopped for something.
-	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * TAU * 0.8)
+	# At 30 steps a second, so frames faster than that hit the globe's marks cache.
+	var pulse := 0.5 + 0.5 * sin(floorf(Time.get_ticks_msec() / 33.0) * 0.033 * TAU * 0.8)
 	for pin in _pins:
 		var pc: Color = pin["colour"]
 		marks.append({"direction": pin["direction"], "angle": (34.0 + 14.0 * pulse) / planet_km, "color": Color(pc.r, pc.g, pc.b, 0.35 + 0.45 * pulse)})
@@ -888,6 +892,7 @@ func _sync_routes(state: Dictionary) -> void:
 		return
 	_route_key = key
 	_route_lines.clear()
+	_route_serial += 1
 	var known: Array = _known()
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
@@ -1046,6 +1051,12 @@ func _move_traffic() -> void:
 	if running and not UiMotion.reduced():
 		# Sprint 11: a steady pace on screen whatever the speed (traffic, not travellers), a little quicker fast.
 		_traffic_phase += dt * 0.05 * (1.0 + 0.25 * clampf(log(main.speed_years_per_second() / 0.25) / log(3.3), 0.0, 4.0))
+	# Sprint 12 (review F6.6): the dots stand still while paused; write them
+	# only when the routes, the zoom or the phase changed.
+	var key := [_route_serial, zoom_band(), _traffic_phase, UiMotion.reduced()]
+	if key == _traffic_key:
+		return
+	_traffic_key = key
 	var plan: Array = []  # [points, count, a_to_b share]
 	var total := 0
 	for r in _route_lines:

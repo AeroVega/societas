@@ -44,6 +44,8 @@ var _h_key := 0
 var _g_upload_ms := 0
 const G_UPLOAD_MS := 200  # texture G goes up at most five times a second (a season flies by at speed)
 var _f_key := -1
+var _ad_key := -1             # textures A to D's key as last uploaded (0: they change every snapshot)
+var ad_uploads := 0           # how many times A to D went to the GPU (tests and the benchmark)
 var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the film's
 var film_eon := -1.0          # the eon film's age while it plays; negative follows the clock
 var exaggeration_now := EXAGGERATION  # lower in the close-up view of the homeland
@@ -329,6 +331,11 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var f_key: int = sim.get_texture_f_key()
 	var fresh_f := f_key == 0 or f_key != _f_key or _tex_f == null or resized
 	_f_key = f_key
+	# Sprint 12: A to D only when they changed (the frozen climate between its
+	# weekly seasons, anything paused): 21 MB a snapshot not sent to the GPU.
+	var ad_key: int = sim.get_texture_ad_key()
+	var fresh_ad := ad_key == 0 or ad_key != _ad_key or resized
+	_ad_key = ad_key
 
 	if resized:
 		var img_a := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_a())
@@ -356,8 +363,10 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			m.set_shader_parameter("arrival_per_myr", SimCore.society_rules()["arrival_per_myr"])
 	else:
 		# Zero-allocation native C++ update into persistent staging Images -> ImageTexture.update().
-		var mask := 1 | 2 | 4 | 8 | (16 if fresh_e else 0) | (32 if fresh_f else 0)
-		sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, mask)
+		var mask := (15 if fresh_ad else 0) | (16 if fresh_e else 0) | (32 if fresh_f else 0)
+		if mask != 0:
+			sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, mask)
+		ad_uploads += 1 if fresh_ad else 0
 
 	# Texture G (Part 2): soil water, fields, crops, floods.
 	var g_key: int = sim.get_texture_g_key()
@@ -594,7 +603,8 @@ func set_exaggeration(x: float) -> void:
 # Close to the ground (0 to 1): the clouds thin and gain fine detail.
 func set_near(amount: float) -> void:
 	_cloud_material.set_shader_parameter("near_thin", lerpf(1.0, 0.15, amount))  # sprint 10: thinner, so the land reads
-	_cloud_material.set_shader_parameter("near_detail", amount)
+	# Sprint 12: the close-up detail noise is the clouds' costliest; the graphics preset scales it.
+	_cloud_material.set_shader_parameter("near_detail", amount * float(GraphicsQuality.value("cloud_detail")))
 
 
 # A small ring at the place the pointer is over on a mini map; ZERO hides it.
