@@ -1188,9 +1188,11 @@ Dictionary SimCore::get_state() const {
         e["level"] = groups.size() < static_cast<int64_t>(s.settlement_levels.size()) ? s.settlement_levels[static_cast<size_t>(groups.size())] : 2;
         groups.push_back(e);
     }
+    const int32_t target_ring = core::shown_trouble_target(so.problems, s.params.radius_km);
     for (const auto &p : so.problems) {
         Dictionary e;
         e["id"] = p.id;
+        e["target_shown"] = p.id == target_ring;  // the one trouble whose answering place gets a ring of its own
         e["kind"] = static_cast<int>(p.kind);
         e["kind_name"] = String(core::problem_kind_name(p.kind));
         e["stage"] = static_cast<int>(p.stage);

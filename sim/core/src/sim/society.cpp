@@ -209,6 +209,29 @@ bool WeatherEvent::load(ByteReader &r) {
 
 // --- Problems, the record, interrupts ---------------------------------------------------
 
+namespace {
+bool target_is_elsewhere(const Problem &p, double planet_radius_km) {
+    return angle_between(normalize(p.target), normalize(p.center)) * planet_radius_km > kTargetRingMinKm;
+}
+}  // namespace
+
+int32_t shown_trouble_target(const std::vector<Problem> &problems, double planet_radius_km) {
+    const Problem *best = nullptr;
+    for (const Problem &p : problems) {
+        if (p.stage != ProblemStage::Warning && p.stage != ProblemStage::Crisis) continue;
+        if (p.quiet > 0 || !target_is_elsewhere(p, planet_radius_km)) continue;
+        if (!best || p.people > best->people) best = &p;
+    }
+    return best ? best->id : -1;
+}
+
+int32_t troubles_with_distant_target(const std::vector<Problem> &problems, double planet_radius_km) {
+    int32_t n = 0;
+    for (const Problem &p : problems)
+        if ((p.stage == ProblemStage::Warning || p.stage == ProblemStage::Crisis) && target_is_elsewhere(p, planet_radius_km)) ++n;
+    return n;
+}
+
 const char *problem_kind_name(ProblemKind k) {
     switch (k) {
         case ProblemKind::Drought: return "drought";

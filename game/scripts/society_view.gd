@@ -721,9 +721,10 @@ func _sync_marks() -> void:
 		if int(p.get("quiet", 0)) > 0:
 			col.a *= 0.3  # easing: no one at risk now
 		marks.append({"direction": p["direction"], "angle": maxf(float(p["radius_km"]), 40.0) / planet_km, "color": col})
-		# Where the weather could answer it, when that is elsewhere (a river's upper reaches).
+		# Where the weather could answer it, when that is elsewhere (a river's upper reaches):
+		# one trouble's at a time (the core's rule: owner decision, Dec 7, 2026; too many distract).
 		var target: Vector3 = p.get("target", p["direction"])
-		if target.angle_to(p["direction"]) * planet_km > 60.0:
+		if bool(p.get("target_shown", false)):
 			marks.append({"direction": target, "angle": 25.0 / planet_km, "color": Color(col.r, col.g, col.b, 0.7)})
 	# Sprint 9: a ring that breathes where time stopped for something.
 	# At 30 steps a second, so frames faster than that hit the globe's marks cache.
