@@ -1049,8 +1049,7 @@ Shared shared_ground(Ctx &x, const LandUse &lu, int32_t a, int32_t b) {
     Shared out;
     Vec3 sum{0.0, 0.0, 0.0};
     for (size_t i = 0; i < lu.cell.size(); ++i) {
-        const bool both = (lu.people[i] == a && lu.other[i] == b) || (lu.people[i] == b && lu.other[i] == a);
-        if (!both) continue;
+        if (!lu.shares_at(i, a, b)) continue;
         const int c = lu.cell[i];
         out.cells.push_back(c);
         const LandYield &y = x.world.land(c);
@@ -1371,37 +1370,33 @@ LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const st
     }
     std::sort(reach.begin(), reach.end(),
               [](const Reach &a, const Reach &b) { return a.cell != b.cell ? a.cell < b.cell : a.people < b.people; });
-    // Who uses each cell: the one or two peoples whose reach there is enough
-    // (ties keep the older people first).
+    // Who uses each cell: every people whose reach there is enough, most
+    // first (ties keep the older people first). The first two are the cell's
+    // people and other; the rest go on in `more` (sprint 12: a third people
+    // was dropped silently, from borders and war stakes).
+    std::vector<std::pair<double, int32_t>> users;
     for (size_t i = 0; i < reach.size();) {
         const int32_t cell = reach[i].cell;
-        int32_t first = -1, second = -1;
-        double r1 = 0.0, r2 = 0.0;
+        users.clear();
         while (i < reach.size() && reach[i].cell == cell) {
             const int32_t p = reach[i].people;
             double r = 0.0;
             while (i < reach.size() && reach[i].cell == cell && reach[i].people == p) r += reach[i++].r;
-            if (r < landuse::kUses) continue;
-            if (r > r1) {
-                second = first;
-                r2 = r1;
-                first = p;
-                r1 = r;
-            } else if (r > r2) {
-                second = p;
-                r2 = r;
-            }
+            if (r >= landuse::kUses) users.push_back({r, p});
         }
-        if (first < 0) continue;
+        if (users.empty()) continue;
+        std::stable_sort(users.begin(), users.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
         out.cell.push_back(cell);  // in cell order: found below by binary search
-        out.people.push_back(first);
-        out.other.push_back(second);
+        out.people.push_back(users[0].second);
+        out.other.push_back(users.size() > 1 ? users[1].second : -1);
+        out.more_begin.push_back(static_cast<int32_t>(out.more.size()));
+        for (size_t k = 2; k < users.size(); ++k) out.more.push_back(users[k].second);
     }
+    out.more_begin.push_back(static_cast<int32_t>(out.more.size()));
     auto uses = [&](int cell, int32_t p) {
         const auto it = std::lower_bound(out.cell.begin(), out.cell.end(), cell);
         if (it == out.cell.end() || *it != cell) return false;
-        const size_t k = static_cast<size_t>(it - out.cell.begin());
-        return out.people[k] == p || out.other[k] == p;
+        return out.uses_at(static_cast<size_t>(it - out.cell.begin()), p);
     };
     // The outline: each edge of a used cell where the land beyond isn't that people's.
     for (size_t i = 0; i < out.cell.size(); ++i) {
@@ -1409,16 +1404,28 @@ LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const st
         const int begin = grid.neighbor_begin(cell), n = grid.neighbor_count(cell);
         for (int k = 0; k < n; ++k) {
             const int nb = grid.neighbor(begin + k);
-            for (const int32_t p : {out.people[i], out.other[i]}) {
-                if (p < 0 || uses(nb, p)) continue;
+            auto edge = [&](int32_t p) {
+                if (p < 0 || uses(nb, p)) return;
                 out.edge_a.push_back(grid.corner(grid.cell_corner(begin + (k + n - 1) % n)));
                 out.edge_b.push_back(grid.corner(grid.cell_corner(begin + k)));
                 out.edge_people.push_back(p);
                 out.edge_inside.push_back(cell);
-            }
+            };
+            edge(out.people[i]);
+            edge(out.other[i]);
+            for (int32_t m = out.more_begin[i]; m < out.more_begin[i + 1]; ++m) edge(out.more[m]);
         }
     }
     return out;
+}
+
+bool LandUse::uses_at(size_t i, int32_t p) const {
+    if (p < 0 || i >= cell.size()) return false;
+    if (people[i] == p || other[i] == p) return true;
+    if (more_begin.size() != cell.size() + 1) return false;
+    for (int32_t m = more_begin[i]; m < more_begin[i + 1]; ++m)
+        if (more[m] == p) return true;
+    return false;
 }
 
 SharedOutline shared_outline(const LandUse &land, const HexGrid &grid, int32_t a, int32_t b) {
@@ -1426,8 +1433,7 @@ SharedOutline shared_outline(const LandUse &land, const HexGrid &grid, int32_t a
     auto shared = [&](int cell) {
         const auto it = std::lower_bound(land.cell.begin(), land.cell.end(), cell);
         if (it == land.cell.end() || *it != cell) return false;
-        const size_t k = static_cast<size_t>(it - land.cell.begin());
-        return (land.people[k] == a && land.other[k] == b) || (land.people[k] == b && land.other[k] == a);
+        return land.shares_at(static_cast<size_t>(it - land.cell.begin()), a, b);
     };
     for (const int32_t cell : land.cell) {
         if (!shared(cell)) continue;

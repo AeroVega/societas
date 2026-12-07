@@ -226,6 +226,13 @@ struct LandUse {
     // Per cell used: the people that uses it most, and a second people that
     // uses it too (mixed land), or -1.
     std::vector<int32_t> cell, people, other;
+    // Sprint 12 (review F4.2): any further peoples that use a cell, by their
+    // reach there (most first): cell i's are more[more_begin[i] .. more_begin[i + 1]).
+    // The view draws the first two; the rules count them all.
+    std::vector<int32_t> more_begin, more;
+    // Whether people p uses the cell at index i, and whether a and b both do.
+    bool uses_at(size_t i, int32_t p) const;
+    bool shares_at(size_t i, int32_t a, int32_t b) const { return a != b && uses_at(i, a) && uses_at(i, b); }
     // The outline: an edge of a cell a people uses, where the land beyond
     // isn't theirs (another people's, no one's, or sea). Mixed cells bound
     // both their peoples. `edge_inside` is the cell the edge belongs to.

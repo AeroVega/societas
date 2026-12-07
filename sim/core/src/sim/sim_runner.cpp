@@ -266,8 +266,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             for (const auto &c : so.contacts) {
                 if (!c.war || !c.current) continue;
                 for (size_t i = 0; i < lu.cell.size(); ++i) {
-                    const bool shared_pair = (lu.people[i] == c.a && lu.other[i] == c.b) ||
-                                             (lu.people[i] == c.b && lu.other[i] == c.a);
+                    const bool shared_pair = lu.shares_at(i, c.a, c.b);
                     if (shared_pair && lu.cell[i] >= 0 && lu.cell[i] < n)
                         s->texture_h[4 * static_cast<size_t>(lu.cell[i]) + 3] |= 8u;
                 }

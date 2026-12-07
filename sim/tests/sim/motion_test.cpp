@@ -95,6 +95,42 @@ TEST_CASE("a people's land is where its villages live and work; empty land stays
     for (const int c : cu.cell) CHECK(coast.on_land(c));
 }
 
+// Sprint 12 (review F4.2): a district three peoples work keeps all three; the
+// third used to be dropped, from the borders and from any war over that land.
+TEST_CASE("land three peoples work keeps all three") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    add_people(s, l.home, "Kesh");
+    add_people(s, l.home, "Vor");
+    const HexGrid &g = *l.grid;
+    const int x = l.at(0.0, 0.0);
+    // Three of its neighbours that don't touch each other: every other one round it.
+    std::vector<int> around;
+    for (int e = g.neighbor_begin(x); e < g.neighbor_end(x); ++e) around.push_back(g.neighbor(e));
+    REQUIRE(around.size() >= 6);
+    for (int k = 0; k < 3; ++k) {
+        REQUIRE(l.on_land(around[2 * k]));
+        add_group(s, w, around[2 * k], 2000.0, 1.0, k);
+    }
+    const LandUse u = land_use(s.groups, g, l.elev, 0.0);
+    const int i = index_of(u, x);
+    REQUIRE(i >= 0);
+    for (int p = 0; p < 3; ++p) CHECK(u.uses_at(i, p));
+    CHECK(u.shares_at(i, 0, 1));
+    CHECK(u.shares_at(i, 0, 2));
+    CHECK(u.shares_at(i, 1, 2));
+    CHECK(u.more_begin[i + 1] - u.more_begin[i] == 1);
+    // Each of the three outlines its land there.
+    for (int p = 0; p < 3; ++p) {
+        bool edged = false;
+        for (size_t k = 0; k < u.edge_inside.size(); ++k) edged = edged || (u.edge_inside[k] == x && u.edge_people[k] == p);
+        CHECK(edged);
+    }
+}
+
 TEST_CASE("land two peoples both work is mixed; land between far villages is no one's") {
     Land l;
     SocietyWorld w;
