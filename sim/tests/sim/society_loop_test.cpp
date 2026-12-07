@@ -154,7 +154,9 @@ TEST_CASE("Part 2 begins at the homeland's spring, with the whole growing season
         Simulation sim;
         committed(sim, seed);
         CHECK(sim.society().season == 0);
-        CHECK(sim.society().season_start_years == sim.time_years());
+        // Sprint 12: the society's clock (the era's planet years) starts at zero there.
+        CHECK(sim.era_years() == 0.0);
+        CHECK(sim.society().season_start_years == sim.era_years());
         CHECK(sim.species().emerged_years == sim.time_years());
     }
 }
@@ -175,8 +177,8 @@ TEST_CASE("time stops for what matters: warnings by default, crises always, noth
     CHECK(sim.speed_index() == society::kDefaultSpeed);
     // A tick at the top speed spans a year, but time stops where the society
     // did: an answer cast now lands in the season the warning was about.
-    CHECK(sim.time_years() == sim.society().season_start_years);
-    CHECK(i.years == sim.time_years());
+    CHECK(sim.era_years() == sim.society().season_start_years);
+    CHECK(i.years == sim.era_years());
     // Never: nothing stops it.
     Simulation quiet;
     committed(quiet);
@@ -554,4 +556,77 @@ TEST_CASE("the first warning answered and ignored (diagnostic)" * doctest::skip(
         while (s.time_years() < end) s.step();
         report(s, variant == 0 ? "ignored" : "answered");
     }
+}
+
+// Sprint 12 (decision 3): the weather reaches only the known land, so where
+// the game says the weather could answer a trouble is always in reach, and the
+// first rain on the homeland's plain can be cast.
+TEST_CASE("every trouble's answer and the plain's first rain lie in the known land") {
+    Simulation sim;
+    committed(sim);
+    const Society &s = sim.society();
+    auto in_reach = [&](const Vec3 &at) {
+        return angle_between(normalize(at), sim.species().origin) * sim.params().radius_km <= s.known_km + 1e-6;
+    };
+    CHECK(in_reach(sim.species().plain));
+    CHECK(sim.preview_weather(WeatherTool::Rain, sim.species().plain).valid);
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    int seen = 0;
+    for (int i = 0; i < 6000 && sim.era_years() < 400.0; ++i) {
+        sim.step();
+        for (const Problem &p : s.problems) {
+            ++seen;
+            INFO("problem " << p.id);
+            CHECK(in_reach(p.target));
+        }
+    }
+    MESSAGE(seen << " problem readings checked");
+    CHECK(seen > 0);
+}
+
+// Owner decision, Dec 7, 2026: too many trouble targets distract from play.
+// The same 400 years' readings: at most one target ring is shown at a time, a
+// shown one is an open, not-easing warning or crisis whose target lies
+// elsewhere, and far fewer rings are shown than the old rule (every warning
+// and crisis with a distant target) drew.
+TEST_CASE("only one trouble's target is shown at a time, and far fewer than before") {
+    Simulation sim;
+    committed(sim);
+    const Society &s = sim.society();
+    const double radius = sim.params().radius_km;
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    int readings = 0, old_rings = 0, new_rings = 0, frames_old_many = 0;
+    for (int i = 0; i < 6000 && sim.era_years() < 400.0; ++i) {
+        sim.step();
+        const int32_t shown = shown_trouble_target(s.problems, radius);
+        const int32_t old_n = troubles_with_distant_target(s.problems, radius);
+        readings += static_cast<int>(s.problems.size());
+        old_rings += old_n;
+        new_rings += shown >= 0 ? 1 : 0;
+        frames_old_many += old_n > 1 ? 1 : 0;
+        if (shown >= 0) {
+            const Problem *p = nullptr;
+            for (const Problem &q : s.problems)
+                if (q.id == shown) p = &q;
+            REQUIRE(p != nullptr);
+            CHECK(((p->stage == ProblemStage::Warning) || (p->stage == ProblemStage::Crisis)));
+            CHECK(p->quiet == 0);
+            CHECK(angle_between(normalize(p->target), normalize(p->center)) * radius > kTargetRingMinKm);
+            // Nothing else eligible has more people at risk.
+            for (const Problem &q : s.problems) {
+                const bool open = q.stage == ProblemStage::Warning || q.stage == ProblemStage::Crisis;
+                const bool elsewhere = angle_between(normalize(q.target), normalize(q.center)) * radius > kTargetRingMinKm;
+                if (q.id != shown && open && q.quiet == 0 && elsewhere) CHECK(q.people <= p->people);
+            }
+        }
+    }
+    MESSAGE(readings << " problem readings over 400 years: target rings shown " << new_rings << " ticks, the old rule " << old_rings
+                     << " ring-ticks; the old rule drew more than one ring in " << frames_old_many << " ticks");
+    CHECK(old_rings > 0);
+    CHECK(new_rings < old_rings);
+    CHECK(new_rings <= old_rings * 0.75);  // at least a quarter fewer
 }

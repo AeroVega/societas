@@ -478,7 +478,7 @@ void remembers_route(const WalkRoute &r) {
         if (s.marks.size() != marks_seen) {
             marks_seen = s.marks.size();
             for (const Mark &m : s.marks)
-                if (m.kind == MarkKind::OldVillage && m.years > sim.time_years() - 1.0)
+                if (m.kind == MarkKind::OldVillage && m.years > sim.era_years() - 1.0)
                     std::printf("%s y%.2f OLD VILLAGE cell %d toward %d: %s\n", tag, sim.time_years() - emerged, m.cell, m.toward,
                                 m.clue.c_str());
         }
@@ -538,7 +538,7 @@ TEST_CASE("the world remembers: write the late save (tool)" * doctest::skip()) {
     r.answer_until = 350.0;
     r.save_at = 350.0;
     r.save_path = "build/world_remembers_y350.societas";
-    r.move_at_save = 173818;
+    r.move_at_save = 71239;
     r.late_save_at = 620.0;
     r.late_save_path = "build/world_remembers_y620.societas";
     r.years = 700.0;
@@ -551,7 +551,7 @@ TEST_CASE("the world remembers: the walkthrough from its save (diagnostic)" * do
     r.answer_until = 350.0;
     r.save_at = 350.0;
     r.save_path = "build/world_remembers_y350.societas";
-    r.move_at_save = 173818;
+    r.move_at_save = 71239;
     r.years = 1100.0;
     r.tag = "walkthrough";
     remembers_route(r);
@@ -580,7 +580,7 @@ TEST_CASE("the walkthrough's history doesn't depend on the speed it is watched a
         Simulation sim;
         std::string error;
         REQUIRE(sim.load(bytes.data(), bytes.size(), error));
-        sim.apply(Command::move_river(sim.grid().center(173818)));
+        sim.apply(Command::move_river(sim.grid().center(71239)));
         sim.apply(Command::set_speed(speed));
         sim.apply(Command::set_paused(false));
         const double t0 = sim.time_years();
@@ -641,12 +641,23 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
     };
     run_to(350.0, true);
     const Society &s = sim.society();
-    const bool told_before = std::any_of(s.myths.begin(), s.myths.end(), [](const Myth &m) { return m.kind == MythKind::Flood; });
-    const bool sites_before = std::any_of(s.marks.begin(), s.marks.end(), [](const Mark &m) { return m.kind == MarkKind::OldVillage; });
-    CHECK(!told_before);
-    CHECK(!sites_before);
+    // Sprint 12: with food by biome another flood may already be a story by
+    // year 350 (the history changed); the story traced to the move must be a new one.
+    std::vector<int32_t> told_before;
+    for (const Myth &m : s.myths)
+        if (m.kind == MythKind::Flood) told_before.push_back(m.id);
+    // Any old village site already standing belongs to one of those earlier stories.
+    int sites_before = 0;
+    for (const Mark &m : s.marks) {
+        if (m.kind != MarkKind::OldVillage) continue;
+        ++sites_before;
+        bool earlier = false;
+        for (const Myth &my : s.myths) earlier = earlier || (my.id == m.myth && std::find(told_before.begin(), told_before.end(), my.id) != told_before.end());
+        CHECK(earlier);
+    }
+    MESSAGE(told_before.size() << " flood stories and " << sites_before << " old sites before the move");
     REQUIRE(s.mana >= rivers::kCost);
-    sim.apply(Command::move_river(sim.grid().center(173818)));
+    sim.apply(Command::move_river(sim.grid().center(71239)));
     REQUIRE(s.river_moves.size() == 1);
     const int32_t moved = s.river_moves.back().record;
     run_to(480.0, false);  // sprint 11: with goods and trade the deadly flood comes later (year 446, not before 430)
@@ -658,12 +669,15 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
             for (const RecordEntry &e : s.record)
                 if (e.id == m.act_record && e.cause_record == moved) story = &m;
     REQUIRE(story != nullptr);
+    CHECK(std::find(told_before.begin(), told_before.end(), story->id) == told_before.end());
     const RecordEntry *flood = nullptr;
     for (const RecordEntry &e : s.record)
         if (e.id == story->act_record) flood = &e;
     REQUIRE(flood != nullptr);
-    INFO("the story: " << story->title << " (year " << story->years - sim.species().emerged_years << "), from: " << flood->title
-                       << " | " << flood->cause);
+    // Copied: INFO is evaluated lazily, and the record and myths grow below.
+    const std::string told = "the story: " + story->title + " (year " + std::to_string(story->years) + "), from: " +
+                             flood->title + " | " + flood->cause;
+    INFO(told);
     CHECK(flood->cause_record == moved);  // its "because of" (the cause's words follow whichever villages are hit each season)
     // The villages that rose above the flood line, for the flood stories told (sprint 11: in this
     // history the traced story's hardest-hit village stands on a coast, not on flood ground, so by

@@ -9,7 +9,7 @@
 # it), so this is the history a player sees who does the same.
 extends RefCounted
 
-const MOVE_CELL := 173818   # the open land 190 km north-east of the homeland: where the river is moved to
+const MOVE_CELL := 71239   # the river valley 152 km from the homeland (Dec 7, 2026: the homeland moved with the biome rule): where the river is moved to
 const PLACE_CELL := 173112  # the river valley 460 km north-east of the homeland: the village the flood reaches
 
 var main: Node
@@ -36,7 +36,7 @@ func _wait_for(cond: Callable, seconds := 60.0) -> bool:
 
 
 func _years() -> float:
-	return main.state["time_years"] - main.state["species"]["emerged_years"]
+	return main.state["era_years"]
 
 
 func _year() -> int:
@@ -188,10 +188,10 @@ func run(main_node: Node, out_dir: String, save_path: String) -> void:
 	var id := int(site.get("record", -1))
 	while by_id.has(id):
 		var e: Dictionary = by_id[id]
-		print("  record y%d %s | %s | why: %s | did: %s" % [int(float(e["years"]) - main.state["species"]["emerged_years"]) + 1,
+		print("  record y%d %s | %s | why: %s | did: %s" % [int(float(e["years"])) + 1,
 			e["title"], e["text"], e["cause"], e["effect"]])
 		id = int(e.get("cause_record", -1))
 	for e in by_id.values():
 		if String(e.get("effect", "")).find("stayed dry") >= 0:
-			print("  later: y%d %s | %s" % [int(float(e["years"]) - main.state["species"]["emerged_years"]) + 1, e["title"], e["effect"]])
+			print("  later: y%d %s | %s" % [int(float(e["years"])) + 1, e["title"], e["effect"]])
 	print("memory shots done, year %d" % _year())

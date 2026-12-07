@@ -95,6 +95,42 @@ TEST_CASE("a people's land is where its villages live and work; empty land stays
     for (const int c : cu.cell) CHECK(coast.on_land(c));
 }
 
+// Sprint 12 (review F4.2): a district three peoples work keeps all three; the
+// third used to be dropped, from the borders and from any war over that land.
+TEST_CASE("land three peoples work keeps all three") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    add_people(s, l.home, "Kesh");
+    add_people(s, l.home, "Vor");
+    const HexGrid &g = *l.grid;
+    const int x = l.at(0.0, 0.0);
+    // Three of its neighbours that don't touch each other: every other one round it.
+    std::vector<int> around;
+    for (int e = g.neighbor_begin(x); e < g.neighbor_end(x); ++e) around.push_back(g.neighbor(e));
+    REQUIRE(around.size() >= 6);
+    for (int k = 0; k < 3; ++k) {
+        REQUIRE(l.on_land(around[2 * k]));
+        add_group(s, w, around[2 * k], 2000.0, 1.0, k);
+    }
+    const LandUse u = land_use(s.groups, g, l.elev, 0.0);
+    const int i = index_of(u, x);
+    REQUIRE(i >= 0);
+    for (int p = 0; p < 3; ++p) CHECK(u.uses_at(i, p));
+    CHECK(u.shares_at(i, 0, 1));
+    CHECK(u.shares_at(i, 0, 2));
+    CHECK(u.shares_at(i, 1, 2));
+    CHECK(u.more_begin[i + 1] - u.more_begin[i] == 1);
+    // Each of the three outlines its land there.
+    for (int p = 0; p < 3; ++p) {
+        bool edged = false;
+        for (size_t k = 0; k < u.edge_inside.size(); ++k) edged = edged || (u.edge_inside[k] == x && u.edge_people[k] == p);
+        CHECK(edged);
+    }
+}
+
 TEST_CASE("land two peoples both work is mixed; land between far villages is no one's") {
     Land l;
     SocietyWorld w;
@@ -437,11 +473,17 @@ TEST_CASE("war: neighbours who share land, one side pressed for seasons, go to w
     ByteWriter again;
     copy.save(again);
     CHECK(again.bytes() == wr.bytes());
+    // Sprint 12 (review section 4): and the loaded copy goes on the same,
+    // stepped season by season beside the original (the test used to only
+    // save it again).
+    Neighbours m(2);
+    m.s = copy;
     // No trade while it lasts; both sides lose people.
     const double carried = n.contact()->food_total;
     int seasons = 0;
     while (n.contact()->war && seasons < 2 * war::kMaxSeasons) {
         n.hungry_season();
+        m.hungry_season();
         ++seasons;
         if (n.contact()->war) {
             CHECK(n.contact()->food_total == carried);
@@ -449,6 +491,12 @@ TEST_CASE("war: neighbours who share land, one side pressed for seasons, go to w
         }
     }
     INFO("war lasted " << seasons << " seasons; deaths " << n.contact()->war_deaths_a << " / " << n.contact()->war_deaths_b);
+    {
+        ByteWriter a, b;
+        n.s.save(a);
+        m.s.save(b);
+        CHECK(a.bytes() == b.bytes());
+    }
     REQUIRE(!n.contact()->war);
     CHECK(titled(n.s, "Peace:") == 1);
     CHECK(n.contact()->war_deaths_a + n.contact()->war_deaths_b > 0.0);
@@ -544,7 +592,7 @@ TEST_CASE("wars on the default world (diagnostic)" * doctest::skip()) {
             if (e.id >= seen) {
                 seen = e.id + 1;
                 if (e.kind == RecordKind::War || e.kind == RecordKind::People || e.kind == RecordKind::Raid)
-                    std::printf("  y%6.1f %s\n     %s | %s | %s\n", e.years - t0, e.title.c_str(), e.text.c_str(), e.cause.c_str(),
+                    std::printf("  y%6.1f %s\n     %s | %s | %s\n", e.years, e.title.c_str(), e.text.c_str(), e.cause.c_str(),
                                 e.effect.c_str());
             }
         for (const Contact &c : s.contacts)
@@ -598,7 +646,7 @@ TEST_CASE("peoples in motion: write the walkthrough's saves (tool)" * doctest::s
             if (e.id >= seen) {
                 seen = e.id + 1;
                 if (e.kind == RecordKind::War || e.kind == RecordKind::People)
-                    std::printf("  y%6.1f %s\n", e.years - t0, e.title.c_str());
+                    std::printf("  y%6.1f %s\n", e.years, e.title.c_str());
             }
     }
     CHECK(next == 2);

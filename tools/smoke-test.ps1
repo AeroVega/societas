@@ -2,6 +2,9 @@
 # extension), then runs game/tests/smoke_test.gd. Exit code 0 on pass.
 #   tools/smoke-test.ps1 [-NoBuild]
 # Then runs game/tests/flow_test.gd through the play scene (headless).
+# Sprint 12 (review section 4): each run's output, stderr included, is
+# captured and scanned; a "SCRIPT ERROR:" or "Parse Error:" fails the test even
+# when the script's own checks pass.
 param([switch]$NoBuild)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
@@ -10,13 +13,49 @@ if (-not $NoBuild) { Invoke-SCons }
 $godot = Get-GodotPath
 $game = Join-Path (Get-RepoRoot) "game"
 Write-Host "Godot: $godot"
+
+# Runs Godot with the arguments, shows its output and returns its exit code,
+# or 99 when the output holds a script error.
+function Invoke-GodotChecked {
+    param([string]$Name, [string[]]$Arguments, [int]$TimeoutSeconds = 1800)
+    $log = [System.IO.Path]::GetTempFileName()
+    $err = [System.IO.Path]::GetTempFileName()
+    try {
+        $p = Start-Process -FilePath $godot -ArgumentList $Arguments -NoNewWindow -PassThru `
+            -RedirectStandardOutput $log -RedirectStandardError $err
+        $null = $p.Handle  # cached now, or ExitCode reads empty after the process ends
+        # A script error can stop a test script before it quits: Godot then
+        # waits forever. Stop it after the time limit and fail.
+        $timedOut = -not $p.WaitForExit($TimeoutSeconds * 1000)
+        if ($timedOut) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $p.WaitForExit() }
+        $text = (Get-Content $log -Raw) + "`n" + (Get-Content $err -Raw)
+        if ($timedOut) {
+            Write-Host $text
+            Write-Host "  FAIL  ${Name}: no exit within $TimeoutSeconds s"
+            return 98
+        }
+        Write-Host $text
+        $bad = $text -split "`n" | Where-Object { $_ -match "SCRIPT ERROR:|Parse Error:" }
+        if ($bad) {
+            $bad | ForEach-Object { Write-Host "  FAIL  ${Name}: $_" }
+            return 99
+        }
+        return $p.ExitCode
+    } finally {
+        Remove-Item $log, $err -ErrorAction SilentlyContinue
+    }
+}
+
 & $godot --headless --path $game --import 2>&1 | Out-Null
-& $godot --headless --path $game --script res://tests/smoke_test.gd
-$code = $LASTEXITCODE
+# The import only prepares the project; its exit code is not part of the
+# test (on the CI runner it has exited 0xC0000005 after importing). Shown,
+# not checked, and the script ends with its own exit code below.
+if ($LASTEXITCODE -ne 0) { Write-Host "Note: the import exited with $LASTEXITCODE" }
+$code = Invoke-GodotChecked "smoke test" @("--headless", "--path", "`"$game`"", "--script", "res://tests/smoke_test.gd") 300
 if ($code -ne 0) { Write-Host "Smoke test failed ($code)"; exit $code }
 # The play scene, scripted: time, undo, save slots, loading, autosave. Uses
 # its own save folder (user://test_saves), never the player's.
-& $godot --headless --path $game -- --flow --settle=10
-$code = $LASTEXITCODE
+$code = Invoke-GodotChecked "flow test" @("--headless", "--path", "`"$game`"", "--", "--flow", "--settle=10")
 if ($code -ne 0) { Write-Host "Flow test failed ($code)"; exit $code }
 Write-Host "Smoke test passed"
+exit 0

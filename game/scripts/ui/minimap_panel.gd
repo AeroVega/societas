@@ -33,6 +33,8 @@ var _hovered_map := -1
 var _hover_amount: Array[float] = []
 var _empty_note: Label
 var shown := true  # the player's choice; visible lags it while the column fades out
+var _probe_shown := false  # the globe shows this panel's probe
+var _labels_active := -2   # the overlay the labels were last coloured for
 
 
 func setup(main_node: Node) -> void:
@@ -243,6 +245,13 @@ static func dir_to_uv(d: Vector3) -> Vector2:
 func _process(delta: float) -> void:
 	if main == null or main.globe == null:
 		return
+	# Sprint 12 (review F6.6): hidden (Part 2, or folded away), it does nothing:
+	# no raycast, no uniforms, no label overrides every frame.
+	if not is_visible_in_tree():
+		if _probe_shown:
+			main.globe.set_probe(Vector3.ZERO)
+			_probe_shown = false
+		return
 	var probe := Vector3.ZERO
 	var on_map := false
 	if shown and _hovered_map >= 0:
@@ -270,8 +279,12 @@ func _process(delta: float) -> void:
 		_hover_amount[i] = lerpf(_hover_amount[i], 1.0 if i == _hovered_map else 0.0, fade)
 		mat.set_shader_parameter("hover", _hover_amount[i])
 		mat.set_shader_parameter("active", 1.0 if i == active else 0.0)
-		_labels[i].add_theme_color_override("font_color", UiTheme.ACCENT if i == active else UiTheme.MUTED)
+	if active != _labels_active:
+		_labels_active = active
+		for i in _labels.size():
+			_labels[i].add_theme_color_override("font_color", UiTheme.ACCENT if i == active else UiTheme.MUTED)
 	main.globe.set_probe(probe if on_map else Vector3.ZERO)
+	_probe_shown = on_map
 
 
 # True when the pointer is over the planet's view, not over a panel.

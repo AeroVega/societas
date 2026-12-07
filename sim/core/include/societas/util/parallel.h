@@ -1,27 +1,25 @@
 #pragma once
-#include <algorithm>
 #include <functional>
-#include <thread>
-#include <vector>
 
 namespace societas {
 
-// Runs fn(begin, end) over [0, n) in up to `threads` contiguous chunks of at
-// least about min_chunk items. Each chunk writes only its own range, so
-// results never depend on scheduling.
-inline void parallel_for(int n, int threads, const std::function<void(int, int)> &fn, int min_chunk = 4096) {
-    threads = std::max(1, std::min(threads, n / min_chunk + 1));
-    if (threads == 1) {
-        fn(0, n);
-        return;
-    }
-    std::vector<std::thread> pool;
-    const int chunk = (n + threads - 1) / threads;
-    for (int t = 0; t < threads; ++t) {
-        const int b = t * chunk, e = std::min(n, b + chunk);
-        if (b < e) pool.emplace_back(fn, b, e);
-    }
-    for (auto &th : pool) th.join();
-}
+// One process-wide pool of worker threads for the simulation (technical design
+// 4.2: the render thread is never starved). Sprint 12 (review A3): parallel_for
+// used to start and join raw threads on every call, about 345 a second at
+// geological speed, and the climate and life hard-coded 8 of them.
+//
+// The pool has parallel_threads() threads in all, the calling thread included,
+// so parallel_threads() - 1 workers wait in the background. SimRunner sets it
+// from its worker count; the default leaves half the hardware threads to Godot.
+int parallel_threads();
+void set_parallel_threads(int threads);
+
+// Runs fn(begin, end) over [0, n) in up to `chunks` contiguous chunks of at
+// least about min_chunk items. Each chunk writes only its own range, and the
+// split depends only on n, chunks and min_chunk, never on how many threads run
+// it or in what order, so results never depend on scheduling. The caller runs
+// chunks too and returns when all are done. A call from inside a chunk runs
+// inline.
+void parallel_for(int n, int chunks, const std::function<void(int, int)> &fn, int min_chunk = 4096);
 
 }  // namespace societas

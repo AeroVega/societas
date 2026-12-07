@@ -63,13 +63,20 @@ double Orbit::orbit_mean_flux() const {
     return kSolarConstant * luminosity_ / (a_ * a_ * std::sqrt(1.0 - e_ * e_));
 }
 
-SunState Orbit::at(double time_years) const {
+SunState Orbit::at(double time_years) const { return at(time_years, 0.0); }
+
+SunState Orbit::at(double base_years, double offset_years) const {
     SunState s;
+    const double time_years = base_years + offset_years;
     s.time_years = time_years;
+    auto phase = [&](double period) {
+        const double f = wrap_fraction(base_years, period) + offset_years / period;
+        return f - std::floor(f);
+    };
     // Time 0 is perihelion, which coincides with the northern winter solstice.
     // fmod is exact, so the phase stays as precise as the clock itself even
     // billions of years in (geological speeds).
-    s.mean_anomaly = kTwoPi * wrap_fraction(time_years, year_);
+    s.mean_anomaly = kTwoPi * phase(year_);
     const double E = solve_kepler(s.mean_anomaly, e_);
     s.true_anomaly = 2.0 * std::atan2(std::sqrt(1.0 + e_) * std::sin(E / 2.0), std::sqrt(1.0 - e_) * std::cos(E / 2.0));
     s.distance_au = a_ * (1.0 - e_ * std::cos(E));
@@ -84,7 +91,7 @@ SunState Orbit::at(double time_years) const {
     const Vec3 y0{0.0, 1.0, 0.0};
     // Rotation angle; the offset puts the star over longitude 0 at time 0.
     const double theta0 = std::cos(tilt_) >= 0.0 ? kPi : 0.0;
-    const double theta = theta0 + spin_sign_ * kTwoPi * wrap_fraction(time_years, sidereal_);
+    const double theta = theta0 + spin_sign_ * kTwoPi * phase(sidereal_);
     const Vec3 xb = x0 * std::cos(theta) + y0 * std::sin(theta);
     const Vec3 yb = x0 * -std::sin(theta) + y0 * std::cos(theta);
     s.sun_dir_body = normalize(Vec3{dot(sun_inertial, xb), dot(sun_inertial, yb), dot(sun_inertial, spin)});

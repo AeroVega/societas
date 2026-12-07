@@ -78,6 +78,7 @@ const DISPLAY_YEAR_S := 60.0
 var _automation: Node = null
 var _life_known := -1          # -1 until the first snapshot of a planet; then 0 or 1
 var _life_gate_version := -1   # snapshots up to this version show the planet before a new or load
+var _planet_wanted := 0         # the new-planet or load request the view waits for (SimCore.planet_requested)
 var running_to_life := false   # top speed until life appears, then pause
 var last_edit_ms := -100000    # when the player last changed the planet (for "+850 km" readouts)
 
@@ -283,6 +284,7 @@ func _setup_environment() -> void:
 	sun_light.shadow_normal_bias = 1.6
 	sun_light.shadow_blur = 2.0
 	add_child(sun_light)
+	GraphicsQuality.apply(get_viewport(), env, sun_light)
 
 	_add_starfield()
 
@@ -335,6 +337,9 @@ func _forget_life() -> void:
 	_sky_set = false
 	_life_known = -1
 	_life_gate_version = sim.latest_version()
+	# Sprint 12 (review F10): and only snapshots that answer this request
+	# (a publish of the planet before can land after the version above).
+	_planet_wanted = sim.planet_requested()
 	running_to_life = false
 	if event_view:
 		event_view.cancel_comet()  # a comet in flight belongs to the planet before
@@ -636,7 +641,7 @@ func toggle_region_view() -> void:
 
 
 func toggle_history() -> void:
-	if chronicles_panel.visible:
+	if UiMotion.is_shown(chronicles_panel):
 		chronicles_panel.toggle()
 	history_panel.toggle()
 
@@ -644,13 +649,29 @@ func toggle_history() -> void:
 # Sprint 8: opens the record at an entry and what it traces back to (an old
 # village site's story, back to the flood and what caused it).
 func show_record_chain(record_id: int) -> void:
-	if chronicles_panel.visible:
+	if UiMotion.is_shown(chronicles_panel):
 		chronicles_panel.toggle()
 	history_panel.show_chain(record_id)
 
 
+# Closes the record, the chronicles or the help, whichever is open; false if none was.
+func close_open_panel() -> bool:
+	# (Shown, not visible: a panel stays visible while it fades out.)
+	if history_panel and UiMotion.is_shown(history_panel):
+		history_panel.toggle()
+		return true
+	if chronicles_panel and UiMotion.is_shown(chronicles_panel):
+		chronicles_panel.toggle()
+		return true
+	if ui and ui.help_shown():
+		ui.toggle_help()
+		return true
+	return false
+
+
 func toggle_chronicles() -> void:
-	if history_panel.visible:
+	# Shown, not visible: a panel fading out stays visible, and toggling it re-opened it.
+	if UiMotion.is_shown(history_panel):
 		history_panel.toggle()
 	chronicles_panel.toggle()
 
@@ -870,6 +891,12 @@ func _cast_tool(screen_pos: Vector2) -> void:
 		sim.move_river(dir)
 		set_tool(-1)
 		return
+	# Sprint 12 (decision 3): the weather too reaches only the known land.
+	var wp: Dictionary = state.get("preview", {})
+	if int(wp.get("tool", -1)) == tool and not wp.get("valid", true) and String(wp.get("reason", "")) != "":
+		if ui:
+			ui.flash("Not here: " + String(wp.get("reason", "")))
+		return
 	if tool == 0:
 		sim.rain(dir)
 	else:
@@ -971,10 +998,24 @@ func _restart_autosave() -> void:
 
 
 func _on_settings_changed() -> void:
+	GraphicsQuality.apply(get_viewport(), world_env.environment if world_env else null, sun_light)
 	_restart_autosave()
 	_sync_developer_mode()
 	_sync_attention()
+	_sync_earth_units()
 	ui.on_settings_changed()
+
+
+# Owner decision, Dec 7, 2026: the slow speeds (a second to a week a second)
+# count the planet's own day; Options' "Count Earth years, not the planet's"
+# makes them Earth's, with the calendar. The core holds the units, so the
+# setting goes to it (and again after a load, which doesn't keep it).
+func _sync_earth_units() -> void:
+	if not state.get("locked", false):
+		return
+	var want: bool = bool(Game.settings.get("earth_years", false))
+	if bool(state.get("earth_units", false)) != want:
+		sim.set_earth_units(want)
 
 
 # Developer mode is a player setting (Options, or F3). It shows the raw cells
@@ -1044,6 +1085,7 @@ func _process(_delta: float) -> void:
 		var t := Time.get_ticks_usec()
 		_version = sim.fetch_snapshot()
 		state = sim.get_state()
+		Game.year_earth_years = float(state.get("year_earth_years", 1.0))
 		t = _prof("get_state", t)
 		if state.get("has_planet", false):
 			var rebuilt := globe.sync_grid(sim, state)
@@ -1055,13 +1097,14 @@ func _process(_delta: float) -> void:
 			if rebuilt:
 				selected_cell = -1
 				globe.set_selected(-1)
-			if not state.get("busy", false) and _version > _life_gate_version:
+			if not state.get("busy", false) and _version > _life_gate_version and int(state.get("planet_serial", 0)) == _planet_wanted:
 				_sync_life()
 				_sync_fate()
 				_sync_moon()
 				_sync_era()
 		t = _prof("sync_era", t)
 		_sync_developer_mode()
+		_sync_earth_units()
 		var saves: int = state.get("saves_done", 0)
 		if saves != _saves_seen:
 			_saves_seen = saves
@@ -1102,11 +1145,28 @@ static func part2_speed(years_per_second: float) -> int:
 	return best
 
 
+# Years a second: Earth years in Part 1, the planet's years in Part 2 (decision 4).
 func speed_years_per_second() -> float:
 	if state.has("speed_years_per_second"):
 		return float(state["speed_years_per_second"])
 	var speeds: PackedFloat64Array = SimCore.speed_values()
 	return speeds[clampi(state.get("speed_index", 3), 0, speeds.size() - 1)]
+
+
+# Sprint 12: whether the close-up view lets the real sun move: Part 2, close
+# up, time running at an hour a second or slower (a day takes 24 s or more).
+func locked_view_day_watchable(turns_per_second: float, paused: bool) -> bool:
+	if not state.get("locked", false) or region_view == null or not region_view.active:
+		return false
+	if film and film.playing:
+		return false
+	return not paused and turns_per_second > 0.0 and turns_per_second <= 1.0 / 20.0
+
+
+# Earth years a second, for the sun's motion (Part 2 converts its planet years).
+func earth_years_per_second() -> float:
+	var v := speed_years_per_second()
+	return v * float(state.get("year_earth_years", 1.0)) if state.get("locked", false) else v
 
 
 func _update_sun() -> void:
@@ -1119,13 +1179,13 @@ func _update_sun() -> void:
 	if not paused:
 		flow_time += delta
 	var elapsed := Time.get_ticks_usec() / 1e6 - _sun_time
-	var real := _sun_base.rotated(Vector3.UP, _sun_rate * speed_years_per_second() * minf(elapsed, 0.5))
+	var real := _sun_base.rotated(Vector3.UP, _sun_rate * earth_years_per_second() * minf(elapsed, 0.5))
 	# The real day, while the eye can follow it; past that, an illustrative
 	# day and year (a logged distortion): the day-night line sweeps at one
 	# turn per DISPLAY_DAY_S and the sun's height follows a year of
 	# DISPLAY_YEAR_S, in step with the seasons the globe sweeps.
-	var turns_per_second := absf(_sun_rate) / TAU * speed_years_per_second()
-	var year_s: float = state.get("orbit", {}).get("year_days", 365.25) / 365.25 / maxf(speed_years_per_second(), 1e-9)
+	var turns_per_second := absf(_sun_rate) / TAU * earth_years_per_second()
+	var year_s: float = state.get("orbit", {}).get("year_days", 365.25) / 365.25 / maxf(earth_years_per_second(), 1e-9)
 	illustrative_sky = not paused and not locked and turns_per_second > 0.75
 	var illustrative_year: bool = not paused and not locked and (state.get("annual_climate", false) or year_s < 20.0)
 	# Paused, the sky holds still where it was.
@@ -1145,7 +1205,11 @@ func _update_sun() -> void:
 		_season_cos = 0.0
 	_sky_set = true
 	var sun := Vector3(cos(_sun_decl) * cos(_sun_lon), sin(_sun_decl), -cos(_sun_decl) * sin(_sun_lon))
-	if sun_hold != Vector3.ZERO:
+	# The close-up view holds a grazing late-morning light, except when time
+	# runs slowly enough to watch the day pass (sprint 12, review F1): at an
+	# hour a second or slower the real sun moves, from the era clock.
+	var watch_day: bool = locked_view_day_watchable(turns_per_second, paused)
+	if sun_hold != Vector3.ZERO and not watch_day:
 		sun = sun_hold.normalized()
 	var day_night := 1.0
 	if ui and not ui.day_night_enabled:
@@ -1552,6 +1616,9 @@ func _handle_key(key: InputEventKey) -> void:
 				if ui and ui.part2.card_open():
 					ui.part2.pin_people(-1)
 					return
+				# Sprint 12 (review F13): Esc closes an open panel before it opens the menu.
+				if close_open_panel():
+					return
 			KEY_EQUAL, KEY_KP_ADD, KEY_PERIOD:
 				set_speed(mini(state.get("speed_index", 1) + 1, max_speed_index()))
 				return
@@ -1576,7 +1643,9 @@ func _handle_key(key: InputEventKey) -> void:
 			set_brush(DRAG if brush_kind != DRAG else -1)
 		KEY_ESCAPE:
 			# Esc closes the brush and the inspector first, then opens the menu.
-			if act_kind > 0:
+			if close_open_panel():
+				pass
+			elif act_kind > 0:
 				set_act(0)
 			elif brush_kind >= 0 or selected_cell >= 0:
 				set_brush(-1)

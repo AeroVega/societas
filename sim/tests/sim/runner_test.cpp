@@ -291,3 +291,93 @@ TEST_CASE("when the age of life stops time itself, the view hears of it") {
     CHECK(wait_for([&] { return runner.latest()->paused && runner.latest()->society.interrupt.years > 0.0; }, 60000));
     runner.stop();
 }
+
+// Sprint 12 (review F10): one queue, in order. A change made before a save
+// is in the save; a command made before a load stays on the planet before.
+TEST_CASE("the runner handles requests and commands in the order they were made") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "societas_fifo_test";
+    std::error_code ec0;
+    fs::create_directories(dir, ec0);
+    const std::string path = (dir / "after_edit.societas").string();
+    fs::remove(path, ec0);
+    SimRunner runner;
+    runner.new_planet(tiny());
+    runner.run_ticks_now(1);
+    REQUIRE(runner.latest()->has_planet);
+    const double tilt = runner.latest()->params.axial_tilt_deg;
+    PlanetParams p = runner.latest()->params;
+    p.axial_tilt_deg = tilt - 1.5;
+    runner.push(Command::set_params(p, kParamTilt));
+    runner.save_to_file(path, SaveInfo{});
+    runner.run_ticks_now(0);
+    const double edited = runner.latest()->params.axial_tilt_deg;
+    REQUIRE(edited != tilt);
+    std::vector<uint8_t> bytes;
+    {
+        std::ifstream in(path, std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    REQUIRE(!bytes.empty());
+    Simulation saved;
+    std::string error;
+    REQUIRE(saved.load(bytes.data(), bytes.size(), error));
+    CHECK(saved.params().axial_tilt_deg == edited);
+    // A speed set before the load belongs to the planet before it.
+    const int saved_speed = saved.speed_index();
+    runner.push(Command::set_speed(saved_speed == 1 ? 2 : 1));
+    runner.load(bytes);
+    runner.run_ticks_now(0);
+    CHECK(runner.latest()->speed_index == saved_speed);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+// The view trusts a snapshot's planet only when it answers its last request.
+TEST_CASE("each new planet or load has a serial the snapshots answering it carry") {
+    SimRunner runner;
+    const uint64_t first = runner.new_planet(tiny());
+    CHECK(runner.planet_requested() == first);
+    runner.run_ticks_now(1);
+    CHECK(runner.latest()->planet_serial == first);
+    const std::vector<uint8_t> bytes = runner.save();
+    const uint64_t second = runner.load(bytes);
+    CHECK(second > first);
+    CHECK(runner.latest()->planet_serial == first);  // not handled yet
+    runner.run_ticks_now(0);
+    CHECK(runner.latest()->planet_serial == second);
+    // A load that fails is answered too: the planet before stays, with a message.
+    const uint64_t third = runner.load(std::vector<uint8_t>{1, 2, 3});
+    runner.run_ticks_now(0);
+    CHECK(runner.latest()->planet_serial == third);
+    CHECK(runner.latest()->has_planet);
+    CHECK_FALSE(runner.latest()->message.empty());
+}
+
+// A command or preview wakes the sim thread at once instead of at the next tick.
+TEST_CASE("the runner wakes for new work") {
+    SimRunner runner;
+    runner.new_planet(tiny());
+    runner.start();
+    REQUIRE(wait_for([&] { return runner.latest()->has_planet; }));
+    runner.push(Command::set_paused(true));
+    REQUIRE(wait_for([&] { return runner.latest()->paused; }));
+    double total = 0.0;
+    const int n = 20;
+    for (int i = 0; i < n; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(7 * (i % 5)));
+        const uint64_t v = runner.latest()->version;
+        const auto t0 = std::chrono::steady_clock::now();
+        runner.set_watched_cell(i % 10);
+        // Spin, not sleep: Windows sleeps in steps of about 15.6 ms.
+        while (runner.latest()->version <= v) {
+            std::this_thread::yield();
+            REQUIRE(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(2));
+        }
+        total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+    runner.stop();
+    MESSAGE("a watched cell's snapshot after " << total / n << " ms on average");
+    // Waiting for the next tick would average about half a tick (17 ms).
+    CHECK(total / n < 12.0);
+}

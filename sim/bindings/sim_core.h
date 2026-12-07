@@ -41,6 +41,7 @@ public:
     void set_params(const godot::Dictionary &params);
     void brush(int kind, const godot::Vector3 &direction, double radius_km, double strength);
     void set_speed(int index);
+    void set_earth_units(bool earth);
     void set_paused(bool paused);
     void set_developer_mode(bool on);
     void begin_stroke();
@@ -147,6 +148,8 @@ public:
     godot::PackedByteArray get_texture_d() const;
     godot::PackedByteArray get_texture_e() const;
     int64_t get_texture_e_key() const;
+    int64_t get_texture_ad_key() const;
+    int64_t planet_requested() const;
     int get_texture_width() const;
     int get_texture_height() const;
     godot::Array get_mesh_arrays() const;         // hex fans: crisp cells (developer mode)
@@ -184,7 +187,6 @@ public:
 
 private:
     struct GpuTexChannel {
-        godot::PackedByteArray staging;
         godot::Ref<godot::Image> image;
         int width = 0;
         int height = 0;

@@ -346,6 +346,7 @@ TEST_CASE("salt laid bare only where the planet holds it: a dry closed hollow, n
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     s.mana = 100.0;
+    s.known_km = people::kMaxKnownKm;  // sprint 12: the tools reach the known land; these places are in it
     REQUIRE(w.drainage().filled_m[sl.dry_hollow] - l.elev[sl.dry_hollow] >= ground::kHollowM);
     REQUIRE_FALSE(w.land(sl.dry_hollow).salt);
     // Unsupported: refused, free, nothing made.
@@ -390,6 +391,32 @@ TEST_CASE("salt laid bare only where the planet holds it: a dry closed hollow, n
     SocietyWorld w2;
     rebuild(l, n, copy, w2);
     CHECK(w2.land(sl.dry_hollow).salt);
+}
+
+// Sprint 12 (review A3): laying bare salt no longer rebuilds the planet's
+// drainage; the world it leaves is the one a full rebuild gives.
+TEST_CASE("salt laid bare keeps the drainage and gives the world a full rebuild would") {
+    SaltLand sl;
+    Land &l = sl.l;
+    Normals n(l);
+    SocietyWorld full, kept;
+    const std::vector<int32_t> salt = {sl.dry_hollow};
+    Society none;
+    rebuild(l, n, none, kept);
+    const uint64_t before = kept.generation();
+    const std::vector<float> flow = kept.drainage().flow_km3;
+    kept.set_salt(salt);
+    full.build(l.grid, l.elev, 0.0, Land::R, 7, n.temp, n.rain, l.home, {}, salt);
+    CHECK(kept.generation() != before);
+    CHECK(kept.drainage().flow_km3 == flow);
+    CHECK(kept.land(sl.dry_hollow).salt);
+    for (int c = 0; c < l.grid->cell_count(); ++c) {
+        const LandYield &a = kept.land(c), &b = full.land(c);
+        if (a.salt != b.salt || a.forage != b.forage || a.fields != b.fields || a.herd != b.herd) {
+            FAIL_CHECK("cell " << c << " differs");
+            break;
+        }
+    }
 }
 
 TEST_CASE("salt laid bare beside a village is used, and the record traces it back; far away it lies unused") {
@@ -584,7 +611,9 @@ TEST_CASE("the salt hint marks exactly the districts where salt can be laid bare
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     s.mana = 100.0;
-    const double reach = 2000.0;
+    // Sprint 12: the salt tool reaches the known land, so the hint looks as far.
+    s.known_km = people::kMaxKnownKm;
+    const double reach = s.known_km;
     const std::vector<int32_t> hint = reveal_candidates(s, w, reach);
     std::set<int32_t> marked(hint.begin(), hint.end());
     int accepted = 0, checked = 0;
@@ -606,4 +635,116 @@ TEST_CASE("the salt hint marks exactly the districts where salt can be laid bare
     rebuild(l, n, s, w);
     const std::vector<int32_t> after = reveal_candidates(s, w, reach);
     CHECK(std::find(after.begin(), after.end(), sl.dry_hollow) == after.end());
+}
+
+// Sprint 12 (owner's decision 2): ground raised across the wind wrings rain
+// from the air on its windward side and leaves its lee drier, downwind too.
+TEST_CASE("a ridge raised across the wind dries the lee side") {
+    Simulation sim;
+    WorldConfig cfg;
+    cfg.seed = 3;
+    cfg.use_presets = true;
+    cfg.grid_level = 7;
+    cfg.climate_level = 5;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::of(CommandType::Commit));
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    const double end = sim.time_years() + 120.0;
+    while (sim.time_years() < end) {
+        if (sim.paused()) sim.apply(Command::set_paused(false));
+        sim.step();
+    }
+    const HexGrid &g = sim.grid();
+    const Vec3 at = sim.species().origin;
+    const int c0 = g.cell_at(at);
+    double east = 0.0, north = 0.0;
+    sim.wind_at(at, east, north);
+    REQUIRE(std::hypot(east, north) > 0.3);
+    // Cells along the wind through the centre: upwind (k < 0) and downwind.
+    auto step = [&](int c, double sign) {
+        int best = -1;
+        double most = 0.0;
+        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
+            const double along = sign * (g.neighbor_dir_east(e) * east + g.neighbor_dir_north(e) * north);
+            if (along > most) {
+                most = along;
+                best = g.neighbor(e);
+            }
+        }
+        return best;
+    };
+    std::vector<int> lee, windward;
+    for (int c = c0, k = 0; k < 4 && c >= 0; ++k) lee.push_back(c = step(c, 1.0));
+    windward.push_back(step(c0, -1.0));
+    const auto rain = [&](int c) { return static_cast<double>(half_to_float(sim.normal_rain()[c])); };
+    double lee_before = 0.0, wind_before = rain(windward[0]);
+    for (int c : lee) lee_before += rain(c);
+    // The tallest stroke the people's mana allows.
+    double step_m = 0.0;
+    for (double s : {ground::kMaxStepM, 100.0, 50.0, ground::kMinStepM}) {
+        const ShapePlan p = sim.plan_shape(at, true, s);
+        if (p.valid && p.affordable) {
+            step_m = s;
+            break;
+        }
+    }
+    REQUIRE(step_m > 0.0);
+    sim.apply(Command::shape_land(at, true, step_m));
+    double lee_after = 0.0;
+    for (int c : lee) lee_after += rain(c);
+    MESSAGE("raised " << step_m << " m: windward " << wind_before << " -> " << rain(windward[0]) << " mm, lee (4 districts) "
+                      << lee_before << " -> " << lee_after << " mm");
+    CHECK(rain(windward[0]) > wind_before);
+    CHECK(lee_after < lee_before);
+    // A save carries the new rain, and a replay makes the same.
+    const std::vector<uint8_t> bytes = sim.save();
+    Simulation copy;
+    REQUIRE(copy.load(bytes.data(), bytes.size(), error));
+    CHECK(copy.normal_rain() == sim.normal_rain());
+}
+
+// Sprint 12 (owner's decision 3): every current tool reaches the known land,
+// each by its own declared reach, and says why when pointed beyond it.
+TEST_CASE("each tool reaches the known land and refuses beyond it with a reason") {
+    Simulation sim;
+    WorldConfig cfg;
+    cfg.seed = 3;
+    cfg.use_presets = true;
+    cfg.grid_level = 7;
+    cfg.climate_level = 5;
+    std::string error;
+    REQUIRE(sim.create(cfg, error));
+    sim.apply(Command::of(CommandType::Commit));
+    REQUIRE(sim.locked());
+    for (PlayerTool t : {PlayerTool::Rain, PlayerTool::ClearSkies, PlayerTool::MoveRiver, PlayerTool::ShapeLand,
+                         PlayerTool::RevealSalt})
+        CHECK(tool_reach(t) == ToolReach::KnownLand);
+    // A land cell well beyond the known land.
+    const Society &s = sim.society();
+    const Vec3 home = sim.species().origin;
+    int far = -1;
+    for (int c = 0; c < sim.grid().cell_count() && far < 0; ++c) {
+        const double km = angle_between(sim.grid().center(c), home) * sim.params().radius_km;
+        if (km > s.known_km + 400.0 && km < s.known_km + 1500.0 && sim.elevation()[c] > s.sea_level_m) far = c;
+    }
+    REQUIRE(far >= 0);
+    const Vec3 at = sim.grid().center(far);
+    const ToolPreview rain = sim.preview_weather(WeatherTool::Rain, at);
+    CHECK_FALSE(rain.valid);
+    CHECK(rain.reason.find("Beyond the land the people know") != std::string::npos);
+    CHECK(sim.plan_river(at).reason.find("Beyond the land the people know") != std::string::npos);
+    CHECK(sim.plan_shape(at, true, ground::kDefaultStepM).reason.find("Beyond the land the people know") != std::string::npos);
+    CHECK(sim.plan_reveal(at).reason.find("Beyond the land the people know") != std::string::npos);
+    // Cast anyway: nothing happens, no mana is spent.
+    const double mana = s.mana;
+    const size_t events = s.events.size();
+    sim.apply(Command::rain(at));
+    sim.apply(Command::clear_skies(at));
+    CHECK(s.mana == mana);
+    CHECK(s.events.size() == events);
+    // Within the known land the weather is cast as before.
+    CHECK(sim.preview_weather(WeatherTool::Rain, home).valid);
 }

@@ -30,7 +30,7 @@ func _wait_for(cond: Callable, seconds := 60.0) -> bool:
 
 
 func _years() -> float:
-	return main.state["time_years"] - main.state["species"]["emerged_years"]
+	return main.state["era_years"]
 
 
 # Runs at the top speed, carrying on through any stop, until `cond` holds.
@@ -67,11 +67,10 @@ func _look(target: Vector3, dist: float, heading_deg := 20.0, tilt_deg := 48.0) 
 
 
 func _print_record() -> void:
-	var emerged: float = main.state["species"]["emerged_years"]
 	for e in main.sim.get_record():
 		if int(e["kind"]) in [3, 5]:
 			continue  # problems and mana: many, and told elsewhere
-		print("record y%d %s | %s | why: %s | did: %s | next: %s" % [int(float(e["years"]) - emerged) + 1,
+		print("record y%d %s | %s | why: %s | did: %s | next: %s" % [int(float(e["years"])) + 1,
 			e["title"], e["text"], e["cause"], e["effect"], e["next"]])
 
 
@@ -156,7 +155,7 @@ func run(main_node: Node, out_dir: String) -> void:
 		await _shot("chronicles_panel")
 		main.toggle_chronicles()
 	for v in main.sim.get_voices():
-		print("voice y%d %s%s, %s of %s at %s: \"%s\"%s" % [int(float(v["years"]) - main.state["species"]["emerged_years"]) + 1,
+		print("voice y%d %s%s, %s of %s at %s: \"%s\"%s" % [int(float(v["years"])) + 1,
 			"[wrong] " if v["misleading"] else "", v["speaker"], v["role"], v["people_name"], v["where"], v["text"],
 			(" | truth: " + String(v["truth"])) if v["misleading"] else ""])
 	# A river, before and after it is moved: beside the first people's biggest place if one is near.

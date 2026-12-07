@@ -89,6 +89,22 @@ TEST_CASE("the chronicles speak of real troubles: many voices about each, a few 
         CHECK(true_by_problem[problem] >= 1);
         CHECK(true_by_problem[problem] >= wrong);
     }
+    // Sprint 12 (review section 4): first in time, not only in the 400 years'
+    // count: before each misleading voice, more true voices on its trouble
+    // had already spoken than misleading ones.
+    for (size_t i = 0; i < heard.size(); ++i) {
+        const Voice &v = heard[i];
+        if (!v.misleading || v.problem < 0) continue;
+        int truer = 0, wronger = 0;
+        for (size_t j = 0; j < heard.size(); ++j) {
+            const Voice &u = heard[j];
+            if (u.problem != v.problem || u.id == v.id || u.years > v.years || (u.years == v.years && u.id > v.id)) continue;
+            (u.misleading ? wronger : truer)++;
+        }
+        INFO("misleading voice " << v.id << " at " << v.years);
+        CHECK(truer >= 1);
+        CHECK(truer > wronger);
+    }
     // Once its trouble is over, a wrong voice can be explained.
     int explained = 0;
     for (const Voice &v : heard)

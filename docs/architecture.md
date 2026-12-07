@@ -63,7 +63,7 @@ societas/
   docs/                 design notes, architecture, decisions
   tools/                common.ps1 (Godot and SCons lookup), ci.ps1 (standardized CI suite), build, run-demo,
                         smoke-test, benchmark, screenshots, review-kit, export-playtest, world-remembers (sprint 8),
-                        peoples-in-motion (sprint 9), a-bigger-hand (sprint 10), make_templates.py
+                        peoples-in-motion (sprint 9), a-bigger-hand (sprint 10), the-trade-overhaul (sprint 11), make_templates.py
   build/                native test output (ignored by git)
 ```
 

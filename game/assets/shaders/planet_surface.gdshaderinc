@@ -305,166 +305,184 @@ PlanetSurface evaluate_true_colour_surface(
 	float fbm_val = n_macro.r * 0.52 + n_meso.r * 0.34 + mix(0.5, n_micro, close_w) * 0.14;
 	float ridge_val = n_macro.g * 0.48 + n_meso.g * 0.38 + mix(0.5, n_micro, close_w) * 0.14;
 
-	// --- 1. Terrain Albedo & Slope/Elevation/Moisture Blending ---
-	float h = max(elev - ocean_level, 0.0);
-	float steepness = clamp(1.0 - dot(macro_nw, up), 0.0, 1.0);
-	float moisture = smoothstep(120.0, 2200.0, annual_rain);
+	// Sprint 12 (review F6.2): land and sea are each shaded only where they
+	// show. `land` is the coast's one-pixel antialiased edge (0 or 1 elsewhere),
+	// so the branches are coherent; where one is skipped its weight is zero.
+	vec3 land_col = vec3(0.0);
+	vec3 n_land = up;
+	float high_mask = 0.0;
+	float wet_shore = 0.0;
+	float cliff_mask = 0.0;
+	float snow_amt = 0.0;
+	float crevice = 1.0;
+	if (land > 0.001) {
+		// --- 1. Terrain Albedo & Slope/Elevation/Moisture Blending ---
+		float h = max(elev - ocean_level, 0.0);
+		float steepness = clamp(1.0 - dot(macro_nw, up), 0.0, 1.0);
+		float moisture = smoothstep(120.0, 2200.0, annual_rain);
 
-	// Base geological rock (respects Societas art rule: no green before life arrives).
-	vec3 arid_sandstone = mix(tc_rock_dry.rgb * vec3(1.06, 0.99, 0.90), tc_rock_dry.rgb * vec3(0.86, 0.78, 0.68), n_macro.r);
-	float strata = 0.5 + 0.5 * sin(h * 0.0085 + n_macro.r * 5.2 + n_meso.r * 1.8);
-	arid_sandstone *= mix(0.92, 1.07, strata * (1.0 - moisture));
+		// Base geological rock (respects Societas art rule: no green before life arrives).
+		vec3 arid_sandstone = mix(tc_rock_dry.rgb * vec3(1.06, 0.99, 0.90), tc_rock_dry.rgb * vec3(0.86, 0.78, 0.68), n_macro.r);
+		float strata = 0.5 + 0.5 * sin(h * 0.0085 + n_macro.r * 5.2 + n_meso.r * 1.8);
+		arid_sandstone *= mix(0.92, 1.07, strata * (1.0 - moisture));
 
-	vec3 basalt_loam = mix(tc_rock_wet.rgb * 0.90, tc_rock_wet.rgb * 1.12, n_meso.r);
-	vec3 rock = mix(arid_sandstone, basalt_loam, moisture);
+		vec3 basalt_loam = mix(tc_rock_wet.rgb * 0.90, tc_rock_wet.rgb * 1.12, n_meso.r);
+		vec3 rock = mix(arid_sandstone, basalt_loam, moisture);
 
-	// Alpine rock at elevation & exposed cliff faces driven by slope (1 - dot(N, up)).
-	float high_mask = smoothstep(450.0, 2600.0, h + (ridge_val - 0.5) * 450.0);
-	float peak_mask = smoothstep(2300.0, 5200.0, h + (ridge_val - 0.5) * 550.0);
-	vec3 alpine_rock = mix(tc_rock_high.rgb, tc_rock_peak.rgb, peak_mask);
-	alpine_rock *= mix(0.84, 1.16, ridge_val);
-	rock = mix(rock, alpine_rock, high_mask);
+		// Alpine rock at elevation & exposed cliff faces driven by slope (1 - dot(N, up)).
+		high_mask = smoothstep(450.0, 2600.0, h + (ridge_val - 0.5) * 450.0);
+		float peak_mask = smoothstep(2300.0, 5200.0, h + (ridge_val - 0.5) * 550.0);
+		vec3 alpine_rock = mix(tc_rock_high.rgb, tc_rock_peak.rgb, peak_mask);
+		alpine_rock *= mix(0.84, 1.16, ridge_val);
+		rock = mix(rock, alpine_rock, high_mask);
 
-	// Coastal sand & wet tidal shoreline (gentle slopes right above sea level).
-	float beach_mask = smoothstep(210.0, 0.0, h + (n_meso.r - 0.5) * 70.0)
-			* smoothstep(0.28, 0.04, steepness)
-			* (1.0 - smoothstep(0.15, 0.55, ice));
-	vec3 coastal_sand = vec3(0.76, 0.68, 0.52) * mix(0.91, 1.08, n_meso.b);
-	float wet_shore = smoothstep(42.0, 0.0, h) * beach_mask;
-	coastal_sand = mix(coastal_sand, coastal_sand * 0.68, wet_shore);
-	vec3 land_col = mix(rock, coastal_sand, beach_mask * 0.85);
+		// Coastal sand & wet tidal shoreline (gentle slopes right above sea level).
+		float beach_mask = smoothstep(210.0, 0.0, h + (n_meso.r - 0.5) * 70.0)
+				* smoothstep(0.28, 0.04, steepness)
+				* (1.0 - smoothstep(0.15, 0.55, ice));
+		vec3 coastal_sand = vec3(0.76, 0.68, 0.52) * mix(0.91, 1.08, n_meso.b);
+		wet_shore = smoothstep(42.0, 0.0, h) * beach_mask;
+		coastal_sand = mix(coastal_sand, coastal_sand * 0.68, wet_shore);
+		land_col = mix(rock, coastal_sand, beach_mask * 0.85);
 
-	// Life & biome vegetation (only once life has arrived in the simulation).
-	float has_life = life.x < 1e6 ? life_shown(life.x, 30.0) : 0.0;
-	float veg_cover = smoothstep(0.02, 0.55, life.y) * has_life * (1.0 - clamp(ice, 0.0, 1.0));
-	// Suppress vegetation on beaches, very steep cliffs, and extreme alpine peaks.
-	float veg_slope = smoothstep(0.32, 0.06, steepness) * (1.0 - beach_mask * 0.78) * (1.0 - peak_mask * 0.85);
-	float plants = veg_cover * veg_slope;
-	if (plants > 0.001 || life.z > 0.001) {
-		vec3 veg = vegetation_colour(annual_t, annual_rain);
-		// Organic canopy & clearing variation via triplanar noise.
-		float canopy = n_macro.r * 0.45 + n_meso.r * 0.35 + mix(0.5, n_micro, close_w) * 0.20;
-		veg *= mix(0.80, 1.18, canopy);
-		land_col = mix(land_col, veg, plants * 0.90);
-		// Paid rain darkens soil and greens vegetation.
-		land_col = mix(land_col, land_col * 0.62, life.z * 0.55);
-		land_col = mix(land_col, life_grass.rgb * mix(0.85, 1.15, canopy), life.z * 0.45 * has_life);
+		// Life & biome vegetation (only once life has arrived in the simulation).
+		float has_life = life.x < 1e6 ? life_shown(life.x, 30.0) : 0.0;
+		float veg_cover = smoothstep(0.02, 0.55, life.y) * has_life * (1.0 - clamp(ice, 0.0, 1.0));
+		// Suppress vegetation on beaches, very steep cliffs, and extreme alpine peaks.
+		float veg_slope = smoothstep(0.32, 0.06, steepness) * (1.0 - beach_mask * 0.78) * (1.0 - peak_mask * 0.85);
+		float plants = veg_cover * veg_slope;
+		if (plants > 0.001 || life.z > 0.001) {
+			vec3 veg = vegetation_colour(annual_t, annual_rain);
+			// Organic canopy & clearing variation via triplanar noise.
+			float canopy = n_macro.r * 0.45 + n_meso.r * 0.35 + mix(0.5, n_micro, close_w) * 0.20;
+			veg *= mix(0.80, 1.18, canopy);
+			land_col = mix(land_col, veg, plants * 0.90);
+			// Paid rain darkens soil and greens vegetation.
+			land_col = mix(land_col, land_col * 0.62, life.z * 0.55);
+			land_col = mix(land_col, life_grass.rgb * mix(0.85, 1.15, canopy), life.z * 0.45 * has_life);
+		}
+
+		// Sprint 10: the cover as a pattern (canopy, grass, bushes, ripples).
+		vec2 lp = local_km(up);
+		land_col = cover_pattern(land_col, lp, annual_t, annual_rain, plants, h);
+
+		// Steep rock cliffs cut through vegetation and sediment.
+		cliff_mask = smoothstep(0.09, 0.32, steepness + (ridge_val - 0.5) * 0.08);
+		land_col = mix(land_col, alpine_rock * 0.90, cliff_mask * 0.72);
+
+		// Society fields, seasonal soil moisture, and river-plain floods (Part 2).
+		// Sprint 10: the season's soil water and floods as before; fields as
+		// parcels around the villages, herds as specks on their pasture.
+		land_col = with_society(land_col, 1.0 - clamp(ice, 0.0, 1.0), vec4(soc.r, 0.0, soc.b, soc.a), up, field_scale);
+		land_col = farm_pattern(land_col, lp, soc, herd_share, 1.0 - clamp(ice, 0.0, 1.0));
+
+		// Slope-modulated snow & ice accumulation: clings to flats, bares jagged cliffs.
+		float snow_hold = smoothstep(0.48, 0.14, steepness);
+		snow_amt = clamp(ice * mix(0.35, 1.15, snow_hold) + (n_meso.r - 0.5) * 0.12 * ice, 0.0, 1.0);
+		vec3 snow_col = tc_snow.rgb * mix(0.94, 1.03, n_meso.b);
+		land_col = mix(land_col, snow_col, snow_amt);
+
+		// Subtle procedural micro-contrast & valley crevice darkening.
+		float micro_grain = mix(0.84, 1.16, fbm_val);
+		land_col *= mix(1.0, micro_grain, 0.72 + 0.28 * mid_w);
+		crevice = clamp(1.0 - (1.0 - ridge_val) * (0.32 + 0.38 * high_mask + 0.32 * cliff_mask), 0.50, 1.0);
+
+		// Sprint 10: relief shading and contour lines, strongest close to the
+		// ground (from orbit the globe's own light does the work).
+		float near_ground = 1.0 - smoothstep(0.35, 1.4, u_camera_altitude);
+		if (land_relief > 0.0) {
+			land_col *= mix(1.0, hillshade(macro_nw, up), near_ground * land_relief);
+		}
+		if (land_contours > 0.0 && near_ground > 0.01) {
+			float index_line;
+			float line = contour_mask(smooth_elev - ocean_level, index_line);
+			vec3 ink = land_col * vec3(0.38, 0.33, 0.28);
+			land_col = mix(land_col, ink, max(line * 0.55, index_line * 0.8) * near_ground * land_contours * (1.0 - snow_amt * 0.4));
+		}
+
+		// --- 2. Triplanar Terrain Detail Normal ---
+		float bump_amp = (0.18 + 0.48 * high_mask + 0.38 * cliff_mask) * (1.0 - snow_amt * 0.50) * (1.0 - beach_mask * 0.45);
+		n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, macro_nw, tw, 24.0, bump_amp * 0.85);
+		if (mid_w > 0.01) {
+			n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, n_land, tw, 115.0, bump_amp * 0.70 * mid_w);
+		}
+		if (close_w > 0.01) {
+			n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, n_land, tw, 440.0, (0.12 + bump_amp * 0.48) * close_w);
+		}
 	}
 
-	// Sprint 10: the cover as a pattern (canopy, grass, bushes, ripples).
-	vec2 lp = local_km(up);
-	land_col = cover_pattern(land_col, lp, annual_t, annual_rain, plants, h);
-
-	// Steep rock cliffs cut through vegetation and sediment.
-	float cliff_mask = smoothstep(0.09, 0.32, steepness + (ridge_val - 0.5) * 0.08);
-	land_col = mix(land_col, alpine_rock * 0.90, cliff_mask * 0.72);
-
-	// Society fields, seasonal soil moisture, and river-plain floods (Part 2).
-	// Sprint 10: the season's soil water and floods as before; fields as
-	// parcels around the villages, herds as specks on their pasture.
-	land_col = with_society(land_col, 1.0 - clamp(ice, 0.0, 1.0), vec4(soc.r, 0.0, soc.b, soc.a), up, field_scale);
-	land_col = farm_pattern(land_col, lp, soc, herd_share, 1.0 - clamp(ice, 0.0, 1.0));
-
-	// Slope-modulated snow & ice accumulation: clings to flats, bares jagged cliffs.
-	float snow_hold = smoothstep(0.48, 0.14, steepness);
-	float snow_amt = clamp(ice * mix(0.35, 1.15, snow_hold) + (n_meso.r - 0.5) * 0.12 * ice, 0.0, 1.0);
-	vec3 snow_col = tc_snow.rgb * mix(0.94, 1.03, n_meso.b);
-	land_col = mix(land_col, snow_col, snow_amt);
-
-	// Subtle procedural micro-contrast & valley crevice darkening.
-	float micro_grain = mix(0.84, 1.16, fbm_val);
-	land_col *= mix(1.0, micro_grain, 0.72 + 0.28 * mid_w);
-	float crevice = clamp(1.0 - (1.0 - ridge_val) * (0.32 + 0.38 * high_mask + 0.32 * cliff_mask), 0.50, 1.0);
-
-	// Sprint 10: relief shading and contour lines, strongest close to the
-	// ground (from orbit the globe's own light does the work).
-	float near_ground = 1.0 - smoothstep(0.35, 1.4, u_camera_altitude);
-	if (land_relief > 0.0) {
-		land_col *= mix(1.0, hillshade(macro_nw, up), near_ground * land_relief);
-	}
-	if (land_contours > 0.0 && near_ground > 0.01) {
-		float index_line;
-		float line = contour_mask(smooth_elev - ocean_level, index_line);
-		vec3 ink = land_col * vec3(0.38, 0.33, 0.28);
-		land_col = mix(land_col, ink, max(line * 0.55, index_line * 0.8) * near_ground * land_contours * (1.0 - snow_amt * 0.4));
-	}
-
-	// --- 2. Triplanar Terrain Detail Normal ---
-	float bump_amp = (0.18 + 0.48 * high_mask + 0.38 * cliff_mask) * (1.0 - snow_amt * 0.50) * (1.0 - beach_mask * 0.45);
-	vec3 n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, macro_nw, tw, 24.0, bump_amp * 0.85);
-	if (mid_w > 0.01) {
-		n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, n_land, tw, 115.0, bump_amp * 0.70 * mid_w);
-	}
-	if (close_w > 0.01) {
-		n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, n_land, tw, 440.0, (0.12 + bump_amp * 0.48) * close_w);
-	}
-
-	// --- 3. Bathymetric Ocean, Dual-Layer Ripples, Fresnel Reflections & Shoreline Foam ---
-	float depth_m = max(ocean_level - elev, 0.0);
+	vec3 water_col = vec3(0.0);
+	vec3 n_water = up;
 	float sea_ice_amt = clamp(ice, 0.0, 1.0);
-
-	// Beer-Lambert depth absorption: rich turquoise shelf -> pelagic cerulean -> deep navy.
-	float shallow_w = exp(-depth_m / 240.0);
-	float shelf_w = exp(-depth_m / 1550.0);
-	vec3 col_shallow = vec3(0.075, 0.40, 0.48);
-	vec3 col_pelagic = vec3(0.028, 0.17, 0.34);
-	vec3 col_abyss = vec3(0.010, 0.042, 0.13);
-	vec3 water_col = mix(col_abyss, col_pelagic, shelf_w);
-	water_col = mix(water_col, col_shallow, shallow_w * 0.82);
-
-	// Subtle seafloor sand scatter in ultra-shallow shelves (muted at orbital altitude).
-	float shallow_sand = exp(-depth_m / 60.0) * (1.0 - sea_ice_amt) * mix(0.65, 0.20, u_zoom_blend);
-	water_col += vec3(0.05, 0.10, 0.09) * shallow_sand * (0.65 + 0.35 * n_meso.r);
-
-	// Preserve simulation's ocean currents, productive sea life, and steaming seas.
-	water_col = current_colour(water_col, up, current);
-	if (life.x < 1e6) {
-		float sea_life = smoothstep(0.1, 0.8, life.y) * life_shown(life.x, 60.0) * (1.0 - sea_ice_amt);
-		water_col = mix(water_col, life_sea.rgb, sea_life * 0.40);
-	}
-	water_col = mix(water_col, vec3(0.70, 0.74, 0.77), air.b * 0.42 * (0.6 + 0.4 * n_macro.r));
-
-	// Animated dual-layer normal-mapped ocean ripples (zoom-adaptive to avoid orbital aliasing).
-	vec3 east = east_at(up);
-	vec3 north = cross(up, east);
-	vec3 flow_dir = east * (current.x * 0.35 + wind.x * 0.04 + 0.25) + north * (current.y * 0.35 + wind.y * 0.04 + 0.15);
-	float anim_t = u_planet_time * current_shimmer;
-	float wave_scale_a = mix(290.0, 26.0, u_zoom_blend);
-	float wave_scale_b = mix(640.0, 58.0, u_zoom_blend);
-	vec3 p_wave_a = up + flow_dir * (anim_t * mix(0.00018, 0.0014, u_zoom_blend));
-	vec3 p_wave_b = up - flow_dir.yzx * (anim_t * mix(0.00014, 0.0011, u_zoom_blend)) + vec3(0.37, 0.19, 0.53);
 	float wind_rough = clamp(length(wind) / 14.0, 0.0, 1.0);
-	float ripple_amp = mix(0.24, 0.095, u_zoom_blend) * (0.65 + 0.55 * wind_rough) * (1.0 - sea_ice_amt);
-
-	vec3 n_water = sample_triplanar_normal_ws(water_normal_tex, p_wave_a, up, tw, wave_scale_a, ripple_amp);
-	n_water = sample_triplanar_normal_ws(water_normal_tex, p_wave_b, n_water, tw, wave_scale_b, ripple_amp * 0.72);
-
-	// Fresnel atmospheric sky reflection on open water.
-	float ndotv = clamp(dot(n_water, view_ws), 0.0, 1.0);
-	float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
-	vec3 refl_dir = reflect(-view_ws, n_water);
-	vec3 sky_refl = sample_ocean_sky(refl_dir, up, sun_dir, air.x, air.y);
-	water_col = mix(water_col, sky_refl, clamp(fresnel * 0.62, 0.0, 0.68) * (1.0 - sea_ice_amt));
-
-	// Organic shoreline foam where terrain meets sea level (visible at regional/close zoom,
-	// fades cleanly at orbital altitude so continents never get a neon coastline halo).
-	float foam_zoom = 1.0 - smoothstep(0.18, 0.68, u_zoom_blend);
 	float foam = 0.0;
-	if (foam_zoom > 0.005) {
-		float foam_range = mix(42.0, 85.0, u_zoom_blend);
-		float shore_norm = clamp(depth_m / foam_range, 0.0, 1.0);
-		float foam_noise = sample_triplanar_scalar(terrain_noise_tex, up + vec3(anim_t * 0.0002), tw, mix(560.0, 140.0, u_zoom_blend));
-		float foam_fine = sample_triplanar_scalar(terrain_noise_tex, up - vec3(anim_t * 0.00015), tw, mix(1150.0, 280.0, u_zoom_blend));
-		float surf_wave = 0.5 + 0.5 * sin(shore_norm * 16.0 - anim_t * 1.8 + foam_noise * 5.0);
-		float lacy = foam_noise * 0.65 + foam_fine * 0.35;
-		float surf_foam = (1.0 - smoothstep(0.0, 1.0, shore_norm)) * smoothstep(0.46, 0.82, lacy + surf_wave * 0.28);
-		float crest_foam = (1.0 - smoothstep(0.0, 0.16, shore_norm)) * smoothstep(0.32, 0.72, lacy + 0.18);
-		foam = clamp(max(surf_foam * 0.52, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom;
-		water_col = mix(water_col, vec3(0.84, 0.90, 0.93), foam * 0.68);
-	}
+	if (land < 0.999) {
+		// --- 3. Bathymetric Ocean, Dual-Layer Ripples, Fresnel Reflections & Shoreline Foam ---
+		float depth_m = max(ocean_level - elev, 0.0);
+		sea_ice_amt = clamp(ice, 0.0, 1.0);
 
-	// Sea ice blends cleanly over the water.
-	water_col = mix(water_col, tc_sea_ice.rgb * mix(0.92, 1.04, n_meso.r), sea_ice_amt);
+		// Beer-Lambert depth absorption: rich turquoise shelf -> pelagic cerulean -> deep navy.
+		float shallow_w = exp(-depth_m / 240.0);
+		float shelf_w = exp(-depth_m / 1550.0);
+		vec3 col_shallow = vec3(0.075, 0.40, 0.48);
+		vec3 col_pelagic = vec3(0.028, 0.17, 0.34);
+		vec3 col_abyss = vec3(0.010, 0.042, 0.13);
+		water_col = mix(col_abyss, col_pelagic, shelf_w);
+		water_col = mix(water_col, col_shallow, shallow_w * 0.82);
+
+		// Subtle seafloor sand scatter in ultra-shallow shelves (muted at orbital altitude).
+		float shallow_sand = exp(-depth_m / 60.0) * (1.0 - sea_ice_amt) * mix(0.65, 0.20, u_zoom_blend);
+		water_col += vec3(0.05, 0.10, 0.09) * shallow_sand * (0.65 + 0.35 * n_meso.r);
+
+		// Preserve simulation's ocean currents, productive sea life, and steaming seas.
+		water_col = current_colour(water_col, up, current);
+		if (life.x < 1e6) {
+			float sea_life = smoothstep(0.1, 0.8, life.y) * life_shown(life.x, 60.0) * (1.0 - sea_ice_amt);
+			water_col = mix(water_col, life_sea.rgb, sea_life * 0.40);
+		}
+		water_col = mix(water_col, vec3(0.70, 0.74, 0.77), air.b * 0.42 * (0.6 + 0.4 * n_macro.r));
+
+		// Animated dual-layer normal-mapped ocean ripples (zoom-adaptive to avoid orbital aliasing).
+		vec3 east = east_at(up);
+		vec3 north = cross(up, east);
+		vec3 flow_dir = east * (current.x * 0.35 + wind.x * 0.04 + 0.25) + north * (current.y * 0.35 + wind.y * 0.04 + 0.15);
+		float anim_t = u_planet_time * current_shimmer;
+		float wave_scale_a = mix(290.0, 26.0, u_zoom_blend);
+		float wave_scale_b = mix(640.0, 58.0, u_zoom_blend);
+		vec3 p_wave_a = up + flow_dir * (anim_t * mix(0.00018, 0.0014, u_zoom_blend));
+		vec3 p_wave_b = up - flow_dir.yzx * (anim_t * mix(0.00014, 0.0011, u_zoom_blend)) + vec3(0.37, 0.19, 0.53);
+		wind_rough = clamp(length(wind) / 14.0, 0.0, 1.0);
+		float ripple_amp = mix(0.24, 0.095, u_zoom_blend) * (0.65 + 0.55 * wind_rough) * (1.0 - sea_ice_amt);
+
+		n_water = sample_triplanar_normal_ws(water_normal_tex, p_wave_a, up, tw, wave_scale_a, ripple_amp);
+		n_water = sample_triplanar_normal_ws(water_normal_tex, p_wave_b, n_water, tw, wave_scale_b, ripple_amp * 0.72);
+
+		// Fresnel atmospheric sky reflection on open water.
+		float ndotv = clamp(dot(n_water, view_ws), 0.0, 1.0);
+		float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
+		vec3 refl_dir = reflect(-view_ws, n_water);
+		vec3 sky_refl = sample_ocean_sky(refl_dir, up, sun_dir, air.x, air.y);
+		water_col = mix(water_col, sky_refl, clamp(fresnel * 0.62, 0.0, 0.68) * (1.0 - sea_ice_amt));
+
+		// Organic shoreline foam where terrain meets sea level (visible at regional/close zoom,
+		// fades cleanly at orbital altitude so continents never get a neon coastline halo).
+		float foam_zoom = 1.0 - smoothstep(0.18, 0.68, u_zoom_blend);
+		if (foam_zoom > 0.005) {
+			float foam_range = mix(42.0, 85.0, u_zoom_blend);
+			float shore_norm = clamp(depth_m / foam_range, 0.0, 1.0);
+			float foam_noise = sample_triplanar_scalar(terrain_noise_tex, up + vec3(anim_t * 0.0002), tw, mix(560.0, 140.0, u_zoom_blend));
+			float foam_fine = sample_triplanar_scalar(terrain_noise_tex, up - vec3(anim_t * 0.00015), tw, mix(1150.0, 280.0, u_zoom_blend));
+			float surf_wave = 0.5 + 0.5 * sin(shore_norm * 16.0 - anim_t * 1.8 + foam_noise * 5.0);
+			float lacy = foam_noise * 0.65 + foam_fine * 0.35;
+			float surf_foam = (1.0 - smoothstep(0.0, 1.0, shore_norm)) * smoothstep(0.46, 0.82, lacy + surf_wave * 0.28);
+			float crest_foam = (1.0 - smoothstep(0.0, 0.16, shore_norm)) * smoothstep(0.32, 0.72, lacy + 0.18);
+			foam = clamp(max(surf_foam * 0.52, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom;
+			water_col = mix(water_col, vec3(0.84, 0.90, 0.93), foam * 0.68);
+		}
+
+		// Sea ice blends cleanly over the water.
+		water_col = mix(water_col, tc_sea_ice.rgb * mix(0.92, 1.04, n_meso.r), sea_ice_amt);
+	}
 
 	// --- 4. Combine Land & Water Material Properties ---
 	s.albedo = mix(water_col, land_col, land);

@@ -120,9 +120,10 @@ TEST_CASE("the commit starts the society: bands in the homeland, the calendar, m
     CHECK(s.population() > 50.0);
     CHECK_FALSE(s.cultivation);
     CHECK(s.attention == Attention::Problems);
-    CHECK(s.season_years == doctest::Approx(sim.orbit().year_years() / 4.0));
-    CHECK(s.season_start_years <= sim.time_years());
-    CHECK(s.season_end_years() > sim.time_years());
+    // Sprint 12 (decision 4): a season is a quarter of the planet's year, in its own years.
+    CHECK(s.season_years == doctest::Approx(0.25));
+    CHECK(s.season_start_years <= sim.era_years());
+    CHECK(s.season_end_years() > sim.era_years());
     CHECK(sim.normal_rain().size() == static_cast<size_t>(sim.grid().cell_count()));
     REQUIRE(sim.society_world().ready());
     CHECK(sim.society_world().drainage().built());
@@ -283,7 +284,7 @@ TEST_CASE("society timeline on the default world (diagnostic)" * doctest::skip()
         const std::vector<RecordEntry> &rec = s.record;
         for (size_t i = 0; i < rec.size(); ++i)
             if (rec[i].id >= static_cast<int32_t>(seen)) {
-                std::printf("  y%6.1f  %-12s %s\n", rec[i].years - t0,
+                std::printf("  y%6.1f  %-12s %s\n", rec[i].years,
                             rec[i].kind == RecordKind::Problem ? "PROBLEM" : rec[i].kind == RecordKind::Mana ? "mana" : "",
                             rec[i].title.c_str());
                 if (rec[i].kind == RecordKind::Problem && rec[i].id < 60)

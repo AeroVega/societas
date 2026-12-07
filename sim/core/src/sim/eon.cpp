@@ -237,6 +237,10 @@ std::string land_words(double rain_mm, double temp_c) {
 
 }  // namespace
 
+bool homeland_forest(double annual_temp_c, double annual_rain_mm) {
+    return forest_biome(land_biome(annual_temp_c, annual_rain_mm));
+}
+
 double plant_growth(double annual_c, double annual_mm) {
     if (annual_c < -10.0) return 0.0;  // an ice sheet
     const double by_warmth = 3000.0 / (1.0 + std::exp(1.315 - 0.119 * annual_c));
@@ -433,6 +437,71 @@ CommitPreview preview_commit(const Simulation &sim) {
 
 // --- The plan ------------------------------------------------------------------------
 
+// Sprint 12 (review F11): the brush strokes still standing: the log replayed
+// through undo and redo as the simulation groups them (a drag between
+// BeginStroke and EndStroke is one step, a lone stroke one, a settings
+// change one), so strokes the player undid don't count as land they shaped.
+std::vector<const Command *> standing_brushes(const std::vector<RecordedCommand> &log) {
+    std::vector<std::vector<const Command *>> done, undone;
+    std::vector<const Command *> open;
+    bool in_stroke = false;
+    auto push = [&](std::vector<const Command *> step) {
+        done.push_back(std::move(step));
+        if (done.size() > Simulation::kUndoDepth) done.erase(done.begin());
+        undone.clear();
+    };
+    auto close = [&] {
+        if (!in_stroke) return;
+        in_stroke = false;
+        if (!open.empty()) push(std::move(open));
+        open.clear();
+    };
+    for (const RecordedCommand &rc : log) {
+        const Command &c = rc.command;
+        switch (c.type) {
+            case CommandType::BeginStroke:
+                close();
+                in_stroke = true;
+                break;
+            case CommandType::EndStroke:
+            case CommandType::Act:
+            case CommandType::SetDeveloperMode:
+                close();
+                break;
+            case CommandType::Brush:
+                if (in_stroke)
+                    open.push_back(&c);
+                else
+                    push({&c});
+                break;
+            case CommandType::SetParams:
+                close();
+                push({});
+                break;
+            case CommandType::Undo:
+                close();
+                if (!done.empty()) {
+                    undone.push_back(std::move(done.back()));
+                    done.pop_back();
+                }
+                break;
+            case CommandType::Redo:
+                close();
+                if (!undone.empty()) {
+                    done.push_back(std::move(undone.back()));
+                    undone.pop_back();
+                }
+                break;
+            default:
+                break;
+        }
+    }
+    close();
+    std::vector<const Command *> out;
+    for (const auto &step : done) out.insert(out.end(), step.begin(), step.end());
+    return out;
+}
+
 EonPlan plan_eons(const Simulation &sim) {
     EonPlan plan;
     const CommitPreview pre = preview_commit(sim);
@@ -530,7 +599,7 @@ EonPlan plan_eons(const Simulation &sim) {
     const double tools_gap = eon::kEarthToolsAfterAshoreYears * jitter(seed, 3);
     const double t_end = t_ashore + tools_gap;
     // Around each land cell: the mosaic (land within 450 km, the share that
-    // is forest: wet and not cold) and whether a dry plain lies in reach.
+    // is closed forest) and whether a dry plain lies in reach.
     std::vector<float> mosaic(n, 0.0f);
     std::vector<uint8_t> dry_near(n, 0);
     std::vector<int> stamp(n, -1);
@@ -545,7 +614,7 @@ EonPlan plan_eons(const Simulation &sim) {
             stack.pop_back();
             if (f.land[k]) {
                 all += g.area(k);
-                if (f.rain_mm[k] >= 1000.0f && f.temp_c[k] >= 5.0f) closed += g.area(k);
+                if (homeland_forest(f.temp_c[k], f.rain_mm[k])) closed += g.area(k);
                 if (is_dry_plain(f, k) && angle_between(g.center(c), g.center(k)) * R >= eon::kPlainMinKm)
                     dry_near[c] = 1;
             }
@@ -758,14 +827,17 @@ EonPlan plan_eons(const Simulation &sim) {
         {
             int raised = 0, lowered = 0, other = 0;
             int ages = 0, comets = 0;
+            for (const Command *c : standing_brushes(sim.command_log())) {
+                const double d = angle_between(normalize(c->brush.center), sp.origin) * R;
+                if (d > 600.0 + c->brush.radius_km) continue;
+                if (c->brush.kind == BrushKind::Raise) ++raised;
+                else if (c->brush.kind == BrushKind::Lower) ++lowered;
+                else ++other;
+            }
             for (const RecordedCommand &rc : sim.command_log()) {
                 const Command &c = rc.command;
                 const double d = angle_between(normalize(c.brush.center), sp.origin) * R;
-                if (c.type == CommandType::Brush && d <= 600.0 + c.brush.radius_km) {
-                    if (c.brush.kind == BrushKind::Raise) ++raised;
-                    else if (c.brush.kind == BrushKind::Lower) ++lowered;
-                    else ++other;
-                } else if (c.type == CommandType::Act && d <= 900.0) {
+                if (c.type == CommandType::Act && d <= 900.0) {
                     if (c.act == static_cast<int32_t>(ActKind::VolcanicAge)) ++ages;
                     else if (c.act == static_cast<int32_t>(ActKind::Comet)) ++comets;
                 }

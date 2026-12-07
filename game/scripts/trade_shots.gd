@@ -1,12 +1,12 @@
 # Sprint 11 captures (--trade-shots=<dir> --save=<path> --stage=<name>): the
 # trade overhaul on the default world, from the walkthrough's saves
 # (tools/the-trade-overhaul.ps1 writes them: one seeded run, paused).
-#   --stage=before   year 220, before anyone sails: the homeland and the
+#   --stage=before   year 400, before anyone sails: the homeland and the
 #                    south-west coast, regional; routes go over land only
-#   --stage=open     year 258: the crossing south-west of the homeland, with
+#   --stage=open     year 418: the busiest sea crossing (sprint 11: south-west), with
 #                    boats; the pointer on the crossing and on the village
 #                    that sends the timber
-#   --stage=storms   year 260, two years into a storm spell forced on the
+#   --stage=storms   year 420, two years into a storm spell forced on the
 #                    sea: the same views; the closed crossing on the pointer
 #   --stage=land     the close-up land (sprint 10's views), interface hidden
 #   --stage=salt     the salt tool armed over the dry basins 830 km west of
@@ -28,7 +28,7 @@ func _group(id: int) -> Dictionary:
 
 # The crossing: the busiest pair of villages that trade by sea (open or lately closed).
 func _crossing() -> Dictionary:
-	var pairs := TradeView.pairs_of(main.sim.get_trade_routes(), float(main.state["time_years"]))
+	var pairs := TradeView.pairs_of(main.sim.get_trade_routes(), float(main.state["era_years"]))
 	var best: Dictionary = {}
 	var best_total := -1.0
 	for k in pairs:

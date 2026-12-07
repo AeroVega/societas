@@ -73,7 +73,7 @@ func refresh(force := false) -> void:
 		c.queue_free()
 	_box.add_child(UiTheme.heading("The planet's history", UiTheme.FONT_SIZE + 6))
 	if _chain_from >= 0 and not ms.is_empty():
-		_add_chain(main.sim.get_record(), float(state.get("species", {}).get("emerged_years", 0.0)))
+		_add_chain(main.sim.get_record())
 	if ms.is_empty():
 		_box.add_child(UiTheme.note("The history begins when you begin the age of life."))
 		return
@@ -101,20 +101,19 @@ func refresh(force := false) -> void:
 	_box.add_child(replay)
 	_box.add_child(UiTheme.heading("Since they appeared"))
 	_box.add_child(UiTheme.note("Newest first. Each crisis and each thing you did, from its cause to what it led to."))
-	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
 	var record: Array = main.sim.get_record()
 	_titles.clear()
 	for e in record:
 		_titles[int(e["id"])] = [String(e["title"]), float(e["years"])]
 	record.reverse()
 	for e in record.slice(0, 40):
-		_add_entry(e, emerged)
+		_add_entry(e)
 	if record.size() > 40:
 		_box.add_child(UiTheme.note("Older entries are kept in the save; the panel shows the newest 40."))
 
 
 # Sprint 8: the chosen entry, then each entry it grew from, oldest last.
-func _add_chain(record: Array, emerged: float) -> void:
+func _add_chain(record: Array) -> void:
 	var by_id := {}
 	for e in record:
 		by_id[int(e["id"])] = e
@@ -129,7 +128,7 @@ func _add_chain(record: Array, emerged: float) -> void:
 			var arrow := UiTheme.note("which grew from")
 			arrow.add_theme_color_override("font_color", UiTheme.ACCENT)
 			_box.add_child(arrow)
-		_add_entry(e, emerged)
+		_add_entry(e)
 		shown += 1
 		id = int(e.get("cause_record", -1))
 	if shown == 0:
@@ -145,10 +144,10 @@ func _clear_chain() -> void:
 	refresh(true)
 
 
-func _add_entry(e: Dictionary, emerged: float) -> void:
+func _add_entry(e: Dictionary) -> void:
 	var row := HBoxContainer.new()
 	var line := Label.new()
-	line.text = "Year %d · %s%s" % [int(floor(float(e["years"]) - emerged)) + 1, e["title"], "  (still unfolding)" if e.get("open", false) else ""]
+	line.text = "Year %d · %s%s" % [Game.part2_year(float(e["years"])), e["title"], "  (still unfolding)" if e.get("open", false) else ""]
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_theme_color_override("font_color", KIND_COLOURS.get(int(e["kind"]), UiTheme.VALUE))
@@ -163,7 +162,7 @@ func _add_entry(e: Dictionary, emerged: float) -> void:
 	# Sprint 7: an earlier act this traces back to (a river moved, the act a story grew from).
 	var back: int = int(e.get("cause_record", -1))
 	if back >= 0 and _titles.has(back):
-		var because := UiTheme.note("Because of: %s (year %d)" % [_titles[back][0], int(floor(float(_titles[back][1]) - emerged)) + 1])
+		var because := UiTheme.note("Because of: %s (year %d)" % [_titles[back][0], Game.part2_year(float(_titles[back][1]))])
 		because.add_theme_color_override("font_color", Color(0.55, 0.78, 1.0))
 		_box.add_child(because)
 	for part in [["Why", "cause"], ["What it did", "effect"], ["What next", "next"]]:

@@ -77,10 +77,12 @@ func build(state: Dictionary) -> bool:
 		return false
 	var dir: Vector3 = sp["direction"]
 	var want := maxf(350.0, ceil(float(sp.get("region_km", 350.0)) / 100.0) * 100.0)
-	var across := clampi(int(SIDE * sqrt(want / 350.0)), SIDE, 400)
+	# Sprint 12: the graphics preset scales the patch's vertices (High as before).
+	var detail: float = GraphicsQuality.value("region_detail")
+	var across := clampi(int(SIDE * sqrt(want / 350.0) * detail), int(SIDE * detail), int(400 * detail))
 	# Sprint 10: the land's serial too, so reshaped ground shows close up.
 	var land_serial: int = int(state.get("society", {}).get("land_serial", 0))
-	var key := "%s|%.1f|%d|%d" % [str(dir), want, state.get("grid_generation", -1), land_serial]
+	var key := "%s|%.1f|%d|%d|%d" % [str(dir), want, state.get("grid_generation", -1), land_serial, across]
 	if key == _built_for and _mesh.mesh != null:
 		return true
 	var grid_tail := "|%d|" % state.get("grid_generation", -1)

@@ -36,6 +36,8 @@ var _pairs: Array = []    # [{a, b, points: PackedVector3Array, wet: PackedByteA
 var _phase := 0.0
 var _sync_ms := 0
 var routes_cache: Array = []     # the routes last fetched (get_trade_routes)
+var _placed := {}                # a way's cells (hashed) -> its points on the ground
+var _geo_key := ""               # what _placed was placed for
 var _ms := 0
 
 
@@ -162,7 +164,7 @@ static func pairs_of(routes: Array, now_years: float) -> Dictionary:
 func sync(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	var band: int = view.zoom_band()
-	var now_years: float = state.get("time_years", 0.0)
+	var now_years: float = state.get("era_years", 0.0)  # sprint 12: society times count from the emergence
 	var key := "%d|%.3f|%d" % [band, view._exaggeration(), int(so.get("routes_key", 0))]
 	if key == _key:
 		return
@@ -182,6 +184,13 @@ func sync(state: Dictionary) -> void:
 	var known: Array = view._known()
 	var planet_km: float = view._planet_km()
 	var lift: float = 20.0 * view._exaggeration() / (planet_km * 1000.0)
+	# Sprint 12: a way placed on the ground stays placed until the view, the
+	# known land or the ground changes; only new ways are placed again (the
+	# rebuild every two seconds placed every way each time).
+	var geo_key := "%d|%.3f|%s|%.1f|%d" % [band, view._exaggeration(), str(known[0]), float(known[1]), int(so.get("land_serial", 0))]
+	if geo_key != _geo_key:
+		_geo_key = geo_key
+		_placed.clear()
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
 	var pairs := pairs_of(routes, now_years)
@@ -190,9 +199,15 @@ func sync(state: Dictionary) -> void:
 		var path: PackedVector3Array = p["path"]
 		if path.size() < 2:
 			continue
-		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], path, view._exaggeration(), close)
-		for i in placed.size():
-			placed[i] = placed[i] + placed[i].normalized() * lift
+		var sig := hash(path)
+		var placed: PackedVector3Array
+		if _placed.has(sig):
+			placed = _placed[sig]
+		else:
+			placed = main.sim.surface_points(known[0], known[1], path, view._exaggeration(), close)
+			for i in placed.size():
+				placed[i] = placed[i] + placed[i].normalized() * lift
+			_placed[sig] = placed
 		p["points"] = placed
 		var open: bool = p["open"]
 		var traffic: float = p["traffic"]
@@ -336,7 +351,7 @@ func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
 		for k in pts.size():
 			var s: Vector2 = view._screen_point(cam, pts[k])
 			if s.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, s).distance_to(screen) < 7.0:
-				return route_info(p, groups, so, float(main.state.get("species", {}).get("emerged_years", 0.0)))
+				return route_info(p, groups, so)
 			prev = s
 	return {}
 
@@ -347,7 +362,7 @@ static func place_short(g: Dictionary) -> String:
 	return String(g.get("place", "a village"))
 
 
-static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary, emerged: float) -> Dictionary:
+static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary) -> Dictionary:
 	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "wild food"]))
 	var lines: Array = []
 	var open_routes: Array = []
@@ -384,7 +399,7 @@ static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary, emerge
 		lines.append(way)
 	if open_routes.is_empty() and not closed_routes.is_empty():
 		var c: Dictionary = closed_routes[0]
-		lines.append("Closed in year %d: %s" % [int(floor(float(c.get("closed_years", 0.0)) - emerged)) + 1, String(c.get("closed_why", ""))])
+		lines.append("Closed in year %d: %s" % [Game.part2_year(float(c.get("closed_years", 0.0))), String(c.get("closed_why", ""))])
 	var title := "%s ⇄ %s" % [EonFilm._sentence(place_short(a)), place_short(b)]
 	var good := int(p.get("main_good", -1))
 	return {"icon": "trade", "colour": GOOD_COLOURS[clampi(good, 0, 6)] if p["open"] else CLOSED,

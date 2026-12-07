@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -37,6 +38,10 @@ public:
     bool load(ByteReader &r) {
         std::vector<HistorySample> tmp;
         if (!r.get_array(tmp, kCapacity)) return false;
+        for (const HistorySample &s : tmp)
+            if (!std::isfinite(s.time_years) || !std::isfinite(s.co2_bar) || !std::isfinite(s.total_bar) ||
+                !std::isfinite(s.mean_temperature_c))
+                return false;
         samples_ = std::move(tmp);
         return true;
     }

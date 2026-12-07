@@ -147,14 +147,17 @@ double event_share(const WeatherEvent &e, double from, double to) {
     return std::clamp(overlap / span, 0.0, 1.0);
 }
 
-double event_shown(const WeatherEvent &e, double now) {
-    constexpr double ramp = 0.04;
+double event_shown(const WeatherEvent &e, double now, double speed_years_per_s) {
+    const double ramp = std::min(0.04, kEventRampSeconds * std::max(speed_years_per_s, 0.0));
+    if (ramp <= 0.0) return now >= e.start_years && now <= e.end_years ? 1.0 : 0.0;
     if (now < e.start_years || now > e.end_years + ramp) return 0.0;
     return std::min(smooth01((now - e.start_years) / ramp), 1.0 - smooth01((now - e.end_years) / ramp));
 }
 
-double event_ground_shown(const WeatherEvent &e, double now) {
-    constexpr double ramp = 0.12, linger = 0.5;
+double event_ground_shown(const WeatherEvent &e, double now, double speed_years_per_s) {
+    const double yps = std::max(speed_years_per_s, 0.0);
+    const double ramp = std::max(std::min(0.12, kGroundRampSeconds * yps), 1e-12);
+    const double linger = std::max(std::min(0.5, kGroundLingerSeconds * yps), 1e-12);
     if (now < e.start_years) return 0.0;
     const double in = smooth01((now - e.start_years) / ramp);
     if (now <= e.end_years) return in;
@@ -208,6 +211,29 @@ bool WeatherEvent::load(ByteReader &r) {
 }
 
 // --- Problems, the record, interrupts ---------------------------------------------------
+
+namespace {
+bool target_is_elsewhere(const Problem &p, double planet_radius_km) {
+    return angle_between(normalize(p.target), normalize(p.center)) * planet_radius_km > kTargetRingMinKm;
+}
+}  // namespace
+
+int32_t shown_trouble_target(const std::vector<Problem> &problems, double planet_radius_km) {
+    const Problem *best = nullptr;
+    for (const Problem &p : problems) {
+        if (p.stage != ProblemStage::Warning && p.stage != ProblemStage::Crisis) continue;
+        if (p.quiet > 0 || !target_is_elsewhere(p, planet_radius_km)) continue;
+        if (!best || p.people > best->people) best = &p;
+    }
+    return best ? best->id : -1;
+}
+
+int32_t troubles_with_distant_target(const std::vector<Problem> &problems, double planet_radius_km) {
+    int32_t n = 0;
+    for (const Problem &p : problems)
+        if ((p.stage == ProblemStage::Warning || p.stage == ProblemStage::Crisis) && target_is_elsewhere(p, planet_radius_km)) ++n;
+    return n;
+}
 
 const char *problem_kind_name(ProblemKind k) {
     switch (k) {
@@ -498,7 +524,8 @@ bool Society::load(ByteReader &r, int cells) {
     groups.resize(n);
     for (Group &g : groups)
         if (!g.load(r, cells)) return false;
-    if (!r.get(next_group) || !get_finite(r, known_km)) return false;
+    if (!r.get(next_group) || !get_finite(r, known_km) || known_km < 0.0 || known_km > people::kMaxKnownKm + 1.0)
+        return false;
     if (!r.get(n) || n > 4096) return false;
     events.resize(n);
     for (WeatherEvent &e : events)
@@ -530,7 +557,7 @@ bool Society::load(ByteReader &r, int cells) {
     if (!r.get(n) || n > 100000) return false;
     diversions.resize(n);
     for (Diversion &d : diversions)
-        if (!r.get(d.cell) || !r.get(d.to)) return false;
+        if (!r.get(d.cell) || !r.get(d.to) || d.cell < 0 || d.cell >= cells || d.to < 0 || d.to >= cells) return false;
     // Sprint 7.
     if (!r.get(n) || n > static_cast<uint32_t>(peoples::kMaxPeoples) * 4) return false;
     peoples.resize(n);
@@ -601,12 +628,18 @@ People *Society::people_of(int32_t id) {
 
 // --- The world the society lives on ------------------------------------------------------
 
+namespace {
+uint64_t next_world_generation() {
+    static std::atomic<uint64_t> next_generation{0};
+    return ++next_generation;
+}
+}  // namespace
+
 void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<float> &elevation, double sea,
                          double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
                          const std::vector<uint16_t> &normal_rain, const Vec3 &home,
                          const std::vector<Diversion> &diversions, const std::vector<int32_t> &salt_cells) {
-    static std::atomic<uint64_t> next_generation{0};
-    generation_ = ++next_generation;
+    generation_ = next_world_generation();
     grid_ = std::move(grid);
     salt_cells_ = salt_cells;
     std::sort(salt_cells_.begin(), salt_cells_.end());
@@ -638,6 +671,26 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
     cell_km_ = 1.0746 * std::sqrt(4.0 * kPi / n) * radius_km_;
 }
 
+void SocietyWorld::set_salt(const std::vector<int32_t> &salt_cells) {
+    if (!grid_) return;
+    generation_ = next_world_generation();
+    salt_cells_ = salt_cells;
+    std::sort(salt_cells_.begin(), salt_cells_.end());
+    // What build() derives after the drainage, which the salt doesn't touch.
+    const int n = grid_->cell_count();
+    land_.assign(n, LandYield{});
+    land_done_.assign(n, 0);
+    point_.clear();
+    basin_point_.clear();
+    year_ = WeatherYear{};
+    event_flow_.clear();
+    travel_.assign(n, -1.0f);
+    dist_.assign(n, std::numeric_limits<double>::infinity());
+    owner_.assign(n, -1);
+    from_.assign(n, -1);
+    reached_.clear();
+}
+
 double SocietyWorld::distance_km(int a, int b) const {
     return angle_between(grid_->center(a), grid_->center(b)) * radius_km_;
 }
@@ -661,6 +714,7 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     y.area_km2 = g.area(c) * radius_km_ * radius_km_;
     y.rain_mm = rain_[c];
     y.temp_c = temp_[c];
+    y.biome = land_biome(y.temp_c, y.rain_mm);
     y.flow_km3 = flow_km3;
     y.river = flow_km3 >= drainage::kRiverKm3;
     const bool lake = drainage_.lake[c] != 0;
@@ -669,7 +723,7 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
         if (elevation_[k] <= sea_) y.coast = true;
         else if (drainage_.lake[k]) y.lake_shore = true;
     }
-    y.settle = !lake && y.temp_c > -4.0;
+    y.settle = !lake && y.temp_c > -4.0 && y.biome != kBiomeIceSheet;
     if (lake) {
         y.salt = y.rain_mm < 500.0;
         return y;
@@ -681,11 +735,13 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     const double leach = std::clamp(1.0 - (y.rain_mm - 2000.0) / 3000.0, 0.4, 1.0);
     const double high = std::clamp(1.0 - (elevation_[c] - sea_ - 1500.0) / 2500.0, 0.3, 1.0);
     const double water = std::pow(std::min(1.0, y.rain_mm / need), 1.3) * dry_farming(y.rain_mm);
-    y.fields = y.area_km2 * (1.0 - fp) * people::kFieldDensity * warm * water * leach * high;
-    y.floodplain = y.area_km2 * fp * people::kFloodplainDensity * warm;
-    y.herd = y.area_km2 * (1.0 - fp) * people::kHerdDensity * grass_index(y.rain_mm, y.temp_c) * high;
-    y.forage_water = (y.river || y.lake_shore || y.coast) ? y.area_km2 * people::kWaterDensity : 0.0;
-    y.forage = y.area_km2 * people::kForageDensity * food_index(y.temp_c, y.rain_mm) + y.forage_water;
+    // Sprint 12 (decision 5): each food as the land's biome allows it.
+    const BiomeFood &food = biome_food(y.biome);
+    y.fields = y.area_km2 * (1.0 - fp) * people::kFieldDensity * warm * water * leach * high * food.grain;
+    y.floodplain = y.area_km2 * fp * people::kFloodplainDensity * warm * food.floodplain;
+    y.herd = y.area_km2 * (1.0 - fp) * people::kHerdDensity * grass_index(y.rain_mm, y.temp_c) * high * food.livestock;
+    y.forage_water = (y.river || y.lake_shore || y.coast) ? y.area_km2 * people::kWaterDensity * food.fish : 0.0;
+    y.forage = y.area_km2 * people::kForageDensity * food_index(y.temp_c, y.rain_mm) * food.wild + y.forage_water;
     // Salt: boiled or dried from the sea on any coast, or scraped from a salt
     // lake's shore in dry country (a lake with no outlet turns salt).
     y.salt = y.coast || ((y.lake_shore || lake) && y.rain_mm < 500.0);
@@ -1465,6 +1521,13 @@ void describe(Ctx &x, Problem &p) {
             p.advice = "Rain over drier land around them grows more food for a while. In the end, some of them will leave for new land.";
             p.target = g ? world.grid().center(g->cell) : p.center;
             break;
+    }
+    // Sprint 12 (decision 3): the weather reaches only the known land, so the
+    // place it could answer from is drawn back along the river until it is in reach.
+    if (g && world.distance_km(world.home(), p.target) > x.s.known_km) {
+        for (double km = 200.0; km > 0.0 && world.distance_km(world.home(), p.target) > x.s.known_km; km -= 50.0)
+            p.target = upstream_of(world, g->cell, km);
+        if (world.distance_km(world.home(), p.target) > x.s.known_km) p.target = world.grid().center(g->cell);
     }
     if (g) p.place = g->place;
     p.cause_record = -1;
@@ -2366,6 +2429,12 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     s.season = k % people::kSeasons;
     s.season_start_years = spring_years + static_cast<double>(k) * s.season_years;
     s.known_km = species.region_km;
+    // Sprint 12 (decision 3): the tools reach the known land, and the people
+    // know the plain the eons put within their reach (up to 450 km out), where
+    // the first paid rain can bring the first harvest.
+    if (species.plain_cell >= 0 && world.ready())
+        s.known_km = std::clamp(std::max(s.known_km, world.distance_km(world.home(), species.plain) + people::kKnownMarginKm),
+                                eon::kHomelandRadiusKm, people::kMaxKnownKm);
     s.attention = Attention::Problems;
     s.last_hunger_years = now;
     s.last_plenty_years = now;
@@ -2445,10 +2514,41 @@ void refresh_outlooks(Society &s, SocietyWorld &world, const Species &species, d
     refresh_outlooks(x);
 }
 
+ToolReach tool_reach(PlayerTool tool) {
+    switch (tool) {
+        case PlayerTool::Rain:
+        case PlayerTool::ClearSkies:
+        case PlayerTool::MoveRiver:
+        case PlayerTool::ShapeLand:
+        case PlayerTool::RevealSalt:
+            return ToolReach::KnownLand;
+    }
+    return ToolReach::KnownLand;
+}
+
+std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool tool, const Vec3 &where) {
+    if (tool_reach(tool) == ToolReach::Planet) return "";
+    if (world.distance_km(world.home(), normalize(where)) <= s.known_km) return "";
+    switch (tool) {
+        case PlayerTool::Rain:
+        case PlayerTool::ClearSkies:
+            return "Beyond the land the people know: the weather can be changed only where they live or travel.";
+        case PlayerTool::MoveRiver:
+            return "Beyond the land the people know: move a river where they live or travel.";
+        case PlayerTool::ShapeLand:
+            return "Beyond the land the people know: shape the ground where they live or travel.";
+        case PlayerTool::RevealSalt:
+            return "Beyond the land the people know: lay bare salt where they live or travel.";
+    }
+    return "Beyond the land the people know.";
+}
+
 bool cast_weather(Society &s, SocietyWorld &world, const Species &species, WeatherTool tool, const Vec3 &where,
                   double now, double wind_east, double wind_north) {
     const ToolRules &r = tool_rules(tool);
     if (!world.ready() || s.mana < r.cost) return false;
+    if (!out_of_reach(s, world, tool == WeatherTool::Rain ? PlayerTool::Rain : PlayerTool::ClearSkies, where).empty())
+        return false;
     s.mana -= r.cost;
     WeatherEvent e;
     e.id = s.next_event++;
@@ -2539,6 +2639,11 @@ ToolPreview preview_weather(const Society &s0, SocietyWorld &world, const Specie
     pv.radius_km = r.radius_km;
     pv.years = r.years;
     pv.affordable = s0.mana >= r.cost;
+    pv.reason = out_of_reach(s0, world, tool == WeatherTool::Rain ? PlayerTool::Rain : PlayerTool::ClearSkies, where);
+    if (!pv.reason.empty()) {
+        pv.valid = false;
+        return pv;
+    }
     // Cast it on a copy and compare the outlooks.
     Society s = s0;
     s.mana = std::max(s.mana, r.cost);

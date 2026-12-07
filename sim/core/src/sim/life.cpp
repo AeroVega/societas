@@ -58,7 +58,7 @@ ShoreMap find_shores(const GridMapping &mapping, const std::vector<float> &eleva
     const int nf = fg.cell_count();
     ShoreMap s;
     s.fine.assign(nf, 0);
-    parallel_for(nf, 8, [&](int b, int e) {
+    parallel_for(nf, parallel_threads(), [&](int b, int e) {
         for (int f = b; f < e; ++f) {
             const double h = elevation[f] - ocean_level_m;
             if (std::fabs(h) > kShoreBandM) continue;
@@ -72,7 +72,7 @@ ShoreMap find_shores(const GridMapping &mapping, const std::vector<float> &eleva
         }
     });
     s.coarse_share.assign(cg.cell_count(), 0.0f);
-    parallel_for(cg.cell_count(), 8, [&](int b, int e) {
+    parallel_for(cg.cell_count(), parallel_threads(), [&](int b, int e) {
         for (int c = b; c < e; ++c) {
             double total = 0.0, shore = 0.0;
             for (int k = mapping.child_begin(c); k < mapping.child_end(c); ++k) {

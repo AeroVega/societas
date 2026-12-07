@@ -110,6 +110,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_params", "params"), &SimCore::set_params);
     ClassDB::bind_method(D_METHOD("brush", "kind", "direction", "radius_km", "strength"), &SimCore::brush);
     ClassDB::bind_method(D_METHOD("set_speed", "index"), &SimCore::set_speed);
+    ClassDB::bind_method(D_METHOD("set_earth_units", "earth"), &SimCore::set_earth_units);
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &SimCore::set_paused);
     ClassDB::bind_method(D_METHOD("set_developer_mode", "on"), &SimCore::set_developer_mode);
     ClassDB::bind_method(D_METHOD("begin_stroke"), &SimCore::begin_stroke);
@@ -125,6 +126,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_worker_threads", "threads"), &SimCore::set_worker_threads);
     ClassDB::bind_method(D_METHOD("run_ticks_now", "ticks"), &SimCore::run_ticks_now);
     ClassDB::bind_method(D_METHOD("latest_version"), &SimCore::latest_version);
+    ClassDB::bind_method(D_METHOD("planet_requested"), &SimCore::planet_requested);
     ClassDB::bind_method(D_METHOD("fetch_snapshot"), &SimCore::fetch_snapshot);
     ClassDB::bind_method(D_METHOD("get_state"), &SimCore::get_state);
     ClassDB::bind_method(D_METHOD("get_history"), &SimCore::get_history);
@@ -134,6 +136,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_d"), &SimCore::get_texture_d);
     ClassDB::bind_method(D_METHOD("get_texture_e"), &SimCore::get_texture_e);
     ClassDB::bind_method(D_METHOD("get_texture_e_key"), &SimCore::get_texture_e_key);
+    ClassDB::bind_method(D_METHOD("get_texture_ad_key"), &SimCore::get_texture_ad_key);
     ClassDB::bind_method(D_METHOD("get_smooth_mesh_arrays"), &SimCore::get_smooth_mesh_arrays);
     ClassDB::bind_method(D_METHOD("get_map_lookup", "width", "height"), &SimCore::get_map_lookup);
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
@@ -268,6 +271,7 @@ void SimCore::brush(int kind, const Vector3 &direction, double radius_km, double
 }
 
 void SimCore::set_speed(int index) { runner_->push(core::Command::set_speed(index)); }
+void SimCore::set_earth_units(bool earth) { runner_->push(core::Command::set_earth_units(earth)); }
 void SimCore::set_paused(bool paused) { runner_->push(core::Command::set_paused(paused)); }
 void SimCore::set_developer_mode(bool on) { runner_->push(core::Command::set_developer_mode(on)); }
 void SimCore::begin_stroke() { runner_->push(core::Command::of(core::CommandType::BeginStroke)); }
@@ -373,18 +377,19 @@ int64_t SimCore::get_texture_h_key() const { return static_cast<int64_t>(held_->
 void SimCore::upload_gpu_channel(GpuTexChannel &ch, const Ref<ImageTexture> &tex, const void *src, size_t byte_count,
                                  int w, int h, Image::Format fmt) {
     if (tex.is_null() || src == nullptr || byte_count == 0 || w <= 0 || h <= 0) return;
-    if (ch.staging.size() != static_cast<int64_t>(byte_count)) {
-        ch.staging.resize(static_cast<int64_t>(byte_count));
-    }
-    std::memcpy(ch.staging.ptrw(), src, byte_count);
+    // One persistent Image per channel, written in place: the snapshot's bytes
+    // go straight into the image's own buffer, which nothing else holds once
+    // update() has copied it to the GPU, so no copy-on-write reallocation and
+    // no second copy (the review's F6.1: a PackedByteArray staging buffer
+    // shared with the Image was reallocated and copied before every write).
     if (ch.image.is_null() || ch.width != w || ch.height != h || ch.format != fmt) {
-        ch.image = Image::create_from_data(w, h, false, fmt, ch.staging);
+        ch.image = Image::create_empty(w, h, false, fmt);
         ch.width = w;
         ch.height = h;
         ch.format = fmt;
-    } else {
-        ch.image->set_data(w, h, false, fmt, ch.staging);
     }
+    if (static_cast<size_t>(ch.image->get_data_size()) < byte_count) return;
+    std::memcpy(ch.image->ptrw(), src, byte_count);
     tex->update(ch.image);
 }
 
@@ -880,6 +885,7 @@ void SimCore::set_worker_threads(int threads) { runner_->set_worker_threads(thre
 void SimCore::run_ticks_now(int ticks) { runner_->run_ticks_now(ticks); }
 
 int64_t SimCore::latest_version() const { return static_cast<int64_t>(runner_->latest()->version); }
+int64_t SimCore::planet_requested() const { return static_cast<int64_t>(runner_->planet_requested()); }
 
 int64_t SimCore::fetch_snapshot() {
     // Atomic: get_region_mesh may read the held snapshot on a worker thread.
@@ -891,6 +897,7 @@ Dictionary SimCore::get_state() const {
     const core::Snapshot &s = *held_;
     Dictionary d;
     d["version"] = static_cast<int64_t>(s.version);
+    d["planet_serial"] = static_cast<int64_t>(s.planet_serial);
     d["has_planet"] = s.has_planet;
     d["busy"] = s.busy;
     d["message"] = String::utf8(s.message.c_str());
@@ -901,6 +908,8 @@ Dictionary SimCore::get_state() const {
     if (!s.has_planet) return d;
     d["tick"] = static_cast<int64_t>(s.tick);
     d["time_years"] = s.time_years;
+    d["era_years"] = s.era_years;
+    d["year_earth_years"] = s.year_earth_years;
     d["speed_index"] = s.speed_index;
     d["paused"] = s.paused;
     d["annual_climate"] = s.annual_climate;
@@ -1066,6 +1075,7 @@ Dictionary SimCore::get_state() const {
     d["era"] = static_cast<int>(s.era);
     d["locked"] = s.era != core::Era::Worldbuilding;
     d["max_speed_index"] = s.max_speed_index;
+    d["earth_units"] = s.earth_units;
     d["speed_years_per_second"] = s.speed_years_per_second;  // sprint 11: scripts compare speeds by what they are
     Dictionary eon;
     eon["committed"] = s.commit_years >= 0.0;
@@ -1181,9 +1191,11 @@ Dictionary SimCore::get_state() const {
         e["level"] = groups.size() < static_cast<int64_t>(s.settlement_levels.size()) ? s.settlement_levels[static_cast<size_t>(groups.size())] : 2;
         groups.push_back(e);
     }
+    const int32_t target_ring = core::shown_trouble_target(so.problems, s.params.radius_km);
     for (const auto &p : so.problems) {
         Dictionary e;
         e["id"] = p.id;
+        e["target_shown"] = p.id == target_ring;  // the one trouble whose answering place gets a ring of its own
         e["kind"] = static_cast<int>(p.kind);
         e["kind_name"] = String(core::problem_kind_name(p.kind));
         e["stage"] = static_cast<int>(p.stage);
@@ -1250,7 +1262,7 @@ Dictionary SimCore::get_state() const {
         e["salt"] = p.salt;
         e["salt_traded"] = p.salt_traded;
         e["groups"] = p.groups;
-        const core::ScoreSample sc = core::score_people(so, p.id, s.time_years);
+        const core::ScoreSample sc = core::score_people(so, p.id, s.era_years);
         e["population"] = sc.population;
         e["poorest"] = sc.poorest;
         e["happiness"] = sc.happiness;
@@ -1514,6 +1526,7 @@ Dictionary SimCore::get_state() const {
     Dictionary preview;
     preview["tool"] = s.preview_tool;
     preview["valid"] = s.preview.valid;
+    preview["reason"] = String::utf8(s.preview.reason.c_str());
     if (s.preview.valid) {
         preview["direction"] = to_godot(s.preview.center);
         preview["downwind"] = to_godot(s.preview.downwind);
@@ -1699,6 +1712,7 @@ PackedByteArray SimCore::get_texture_c() const { return to_bytes(held_->texture_
 PackedByteArray SimCore::get_texture_d() const { return to_bytes(held_->texture_d); }
 PackedByteArray SimCore::get_texture_e() const { return to_bytes(held_->texture_e); }
 int64_t SimCore::get_texture_e_key() const { return static_cast<int64_t>(held_->texture_e_key); }
+int64_t SimCore::get_texture_ad_key() const { return static_cast<int64_t>(held_->texture_ad_key); }
 int SimCore::get_texture_width() const { return core::Snapshot::kTextureWidth; }
 int SimCore::get_texture_height() const { return held_->texture_height; }
 

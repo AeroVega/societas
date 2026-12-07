@@ -131,15 +131,35 @@ public:
     // planet's tilt wandering about them over millions of years.
     PlanetParams effective_params() const;
     double tilt_wander_deg() const;
-    SunState sun() const { return orbit().at(time_years_); }
+    // Part 2 keeps its own clock from the emergence, so the sun moves smoothly at its slow speeds.
+    SunState sun() const {
+        return locked() && species_.present() ? orbit().at(species_.emerged_years, era_years_ * orbit().year_years())
+                                              : orbit().at(time_years_);
+    }
 
     uint64_t tick() const { return tick_; }
+    // The planet's age in Earth years (in Part 2 derived from the era clock).
     double time_years() const { return time_years_; }
+    // Part 2's clock (owner's decision 4, Dec 6, 2026): the planet's own years
+    // since the emergence, exact at any speed. The society, its record and its
+    // weather count in it; zero in Part 1.
+    double era_years() const { return era_years_; }
+    // The planet's year in Earth years.
+    double year_earth_years() const { return orbit().year_years(); }
     int speed_index() const { return speed_index_; }
     bool paused() const { return paused_; }
-    // Years a second at the current speed: Part 1's speeds, or Part 2's own
-    // (a season to 30 years a second).
+    // Years a second at the current speed: Part 1's speeds in Earth years, or
+    // Part 2's own in the planet's years (a season to 30 years a second). The
+    // speeds below a season (a second to a week a second) count the planet's
+    // own seconds, minutes, hours, days and weeks, its day divided as Earth's
+    // is, unless `earth_units()` (Options: "Count Earth years, not the
+    // planet's") makes them Earth's. Owner decision, Dec 7, 2026.
     double speed_years_per_second() const;
+    bool earth_units() const { return earth_units_; }
+    // The planet's day in Earth days for the slow speeds: its mean solar day,
+    // or an Earth day where there is none (a tidally locked planet) or it is
+    // too long for a week to stay shorter than a season.
+    double slow_day_earth_days() const;
     double tick_dt_years() const { return speed_years_per_second() / kTickHz; }
     // True when a tick covers enough of a year that the climate runs in its
     // annual mode (always at geological speeds on the preset planets).
@@ -187,7 +207,7 @@ public:
     const SocietyWorld &society_world() const { return society_world_; }
     SocietyWorld &society_world_mut() { return society_world_; }
     // Sprint 11 (tests and the walkthrough's saves): storms close every sea crossing for `years`.
-    void storm_the_sea(double years) { close_the_sea(society_, time_years_ + years); }
+    void storm_the_sea(double years) { close_the_sea(society_, era_years_ + years); }
     // What the view draws of the society (texture G and the rivers), brought
     // up to date if a season or the player's weather changed it.
     const SocietyView &society_view();
@@ -229,6 +249,7 @@ public:
     // Wall time spent in each layer during the last step, in milliseconds.
     struct LayerTimes {
         double orbit_ms = 0, atmosphere_ms = 0, terrain_ms = 0, climate_ms = 0;
+        double fate_ms = 0, life_ms = 0, aerosol_ms = 0, society_ms = 0;  // sprint 12
     };
     const LayerTimes &last_layer_times() const { return layer_times_; }
 
@@ -244,7 +265,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 12;  // 12: sprint 11 (goods, trade routes, seafaring)
+    static constexpr uint32_t kSaveVersion = 13;  // 13: sprint 12 (the frozen planet, the era clock, saved climate mode)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -279,6 +300,11 @@ private:
     void rename_people(int32_t people, const std::string &name);
     void update_society();
     void build_society_world();
+    void step_part2();
+    bool canonical(Command &c) const;
+    void reshape_rain(const std::vector<int32_t> &slopes, const std::vector<double> &oro_before);
+    void advance_clock(double dt_years);
+    void show_season();  // Part 2: the frozen climate at the season now
     double homeland_spring(double now) const;
     void bump_eon_serial();
     // Parameters with `incoming`'s masked fields, within the current limits;
@@ -312,9 +338,11 @@ private:
     uint64_t tick_ = 0;
     double time_years_ = 0.0;
     double time_carry_ = 0.0;
+    double era_years_ = 0.0;  // Part 2's clock: planet years since the emergence
     std::vector<int32_t> reveal_cells_;     // sprint 11: reveal_candidates' cache
     std::string reveal_key_;  // sprint 11: time below the clock's resolution, carried tick to tick (slow speeds)
     int speed_index_ = kDefaultSpeedIndex;
+    bool earth_units_ = false;  // the slow speeds in Earth's units (a view setting, not saved)
     bool paused_ = false;
     double atmosphere_last_ = 0.0;
     bool terrain_dirty_ = true;

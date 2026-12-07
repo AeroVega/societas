@@ -332,6 +332,8 @@ func _age_of_life() -> void:
 		"the close-up terrain is the same on every visit")
 	main.film._finish()
 	_check(main.name_dialog.is_open and main.ui.visible, "the film ends with naming the species")
+	# Sprint 12 (review F13): open, the naming takes every click, so the HUD behind it can't be used.
+	_check(main.name_dialog.mouse_filter == Control.MOUSE_FILTER_STOP, "and the interface behind it waits for the name")
 	main.name_dialog._edit.text = "Flowfolk"
 	main.name_dialog._confirm()
 	await _wait_for(func(): return main.state["species"]["name"] == "Flowfolk", 5.0)
@@ -391,6 +393,46 @@ func _age_of_life() -> void:
 	_check(main.state["speed_index"] <= rules["last_speed_index"] and main.state["speed_names"].size() == rules["speeds"].size(),
 		"Part 2 has its own speeds, a second to 30 years a second")
 	_check(main.ui._speed_label.text == main.state["speed_names"][main.state["speed_index"]], "and the time bar names them")
+	# Sprint 12 (decision 4): the calendar counts the planet's years; the Earth-years setting shows Earth years.
+	_check(main.ui._clock_text(main.state).begins_with("Year %d of" % Game.part2_year(float(main.state["era_years"]))),
+		"the clock counts the planet's years from the emergence")
+	Game.set_setting("earth_years", true)
+	_check(main.ui._clock_text(main.state).begins_with("Earth year"), "and Earth years with that setting")
+	Game.set_setting("earth_years", false)
+	# Dec 7, 2026 (owner): the one Options control also switches the slow speeds (a second to a week a
+	# second) between the planet's own day and Earth's, and the Graphics row stays beside it.
+	main.set_speed(3)
+	await _wait_for(func(): return int(main.state.get("speed_index", -1)) == 3, 3.0)
+	await tree.create_timer(0.3).timeout
+	var planet_yps: float = float(main.state["speed_years_per_second"])
+	var planet_day: float = planet_yps * float(main.state["year_earth_years"]) * 365.25  # Earth days a second
+	_check(not bool(main.state.get("earth_units", true)) and absf(planet_day - 1.0) < 0.2 and main.ui._speed_label.text == "1 day/s",
+		"the slow speeds count the planet's own day by default (a day a second is %.4f Earth days)" % planet_day)
+	Game.set_setting("earth_years", true)
+	await _wait_for(func(): return bool(main.state.get("earth_units", false)), 3.0)
+	await tree.create_timer(0.3).timeout
+	var earth_day: float = float(main.state["speed_years_per_second"]) * float(main.state["year_earth_years"]) * 365.25
+	_check(bool(main.state.get("earth_units", false)) and absf(earth_day - 1.0) < 1e-6 and main.ui._speed_label.text == "1 Earth day/s",
+		"the Earth-years setting makes them Earth's, labelled so (%.6f Earth days a second)" % earth_day)
+	Game.set_setting("earth_years", false)
+	await _wait_for(func(): return not bool(main.state.get("earth_units", true)), 3.0)
+	var opts := OptionsPanel.new()
+	main.add_child(opts)
+	await tree.process_frame
+	_check(opts._graphics != null and opts._earth_years != null and opts._graphics.item_count == GraphicsQuality.NAMES.size(),
+		"Options keeps its Graphics row and its Earth-years row")
+	Game.settings_changed.disconnect(opts.refresh)
+	opts.free()
+	main.set_speed(10)
+	await tree.create_timer(0.3).timeout
+	# Sprint 12 (review F13): Esc closes an open panel before it opens the menu.
+	main.toggle_history()
+	_check(UiMotion.is_shown(main.history_panel), "the record opens")
+	_key(KEY_ESCAPE)
+	_check(not UiMotion.is_shown(main.history_panel) and not main.pause_menu.is_open, "Esc closes the record, not opening the menu")
+	main.toggle_chronicles()
+	_key(KEY_ESCAPE)
+	_check(not UiMotion.is_shown(main.chronicles_panel) and not main.pause_menu.is_open, "and the chronicles")
 	# Time that knows what matters: the next event pauses time, and says what it was.
 	Game.set_setting("attention", 3)
 	main.run_to_event()
@@ -483,7 +525,7 @@ func _age_of_life() -> void:
 	var sea_pair := {"a": 1, "b": 2, "open": true, "sea": true, "main_good": 4, "routes": [
 		{"from": 1, "to": 2, "good": 4, "open": true, "arrived_last": 1200.0, "delivered": 0.9, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0},
 		{"from": 2, "to": 1, "good": 0, "open": true, "arrived_last": 300.0, "delivered": 0.95, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0}]}
-	var info11 := TradeView.route_info(sea_pair, {1: {"place": "the coast west"}, 2: {"place": "the coast east"}}, so11, 0.0)
+	var info11 := TradeView.route_info(sea_pair, {1: {"place": "the coast west"}, 2: {"place": "the coast east"}}, so11)
 	var text11 := " | ".join(info11.get("lines", []))
 	_check(text11.contains("Timber to the coast east: 1,200 a year · 90% arrives") and text11.contains("2 days by sea"),
 		"a sea route's pointer says what it carries, how much arrives and how long it takes: " + text11)

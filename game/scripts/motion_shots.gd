@@ -30,7 +30,7 @@ func _wait_for(cond: Callable, seconds := 60.0) -> bool:
 
 
 func _year() -> int:
-	return int(floor(main.state["time_years"] - main.state["species"]["emerged_years"])) + 1
+	return int(floor(main.state["era_years"])) + 1
 
 
 func _look(target: Vector3, dist: float, heading_deg := 0.0, tilt_deg := 50.0) -> void:
@@ -247,7 +247,7 @@ func _split() -> void:
 		print("  no village drifting apart in this save")
 		return
 	print("  drifting: %s, apart since %.0f, living differently since %.0f, divergence %d" % [drifting["place"],
-		float(drifting["apart_since"]) - main.state["species"]["emerged_years"], float(drifting["diverged_since"]) - main.state["species"]["emerged_years"],
+		float(drifting["apart_since"]), float(drifting["diverged_since"]),
 		int(drifting["divergence"])])
 	var home: Vector3 = main.region_view.center
 	var at: Vector3 = (drifting["direction"] as Vector3).slerp(home, 0.35)
@@ -318,7 +318,7 @@ func _war() -> void:
 	await tree.create_timer(2.2).timeout
 	await _shot("war_6_peace")
 	for e in _record_titles("War:") + _record_titles("Peace:"):
-		print("  record y%d: %s | %s | %s | %s" % [int(float(e["years"]) - main.state["species"]["emerged_years"]) + 1, e["title"], e["text"], e["cause"], e["effect"]])
+		print("  record y%d: %s | %s | %s | %s" % [int(float(e["years"])) + 1, e["title"], e["text"], e["cause"], e["effect"]])
 	# A generation later: the route between them.
 	await _run_until(func(): return _year() >= 560, 120.0, 3)
 	for k in main.state["society"]["contacts"]:

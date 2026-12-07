@@ -31,6 +31,7 @@
 #   --motion-shots=<dir> --save=<path> [--stage=<name>]  open a Part 2 save paused and capture sprint 9's views (scripts/motion_shots.gd)
 #   --land-shots=<dir> --save=<path> [--stage=<name>]  open a Part 2 save paused and capture sprint 10's views (scripts/land_shots.gd)
 #   --trade-shots=<dir> --save=<path> --stage=<name>  open a walkthrough save paused and capture sprint 11's views (scripts/trade_shots.gd)
+#   --slow-shots=<dir> --save=<path> [--earth]  Part 2 at the slow speeds: what moves, and matched frames (scripts/slow_shots.gd)
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused), close up at a cell: the sprint 8 walkthrough
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
@@ -81,6 +82,8 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/land_shots.gd").new().run(main, opts["land-shots"], String(opts.get("save", "")), String(opts.get("stage", "")))
 	elif opts.has("trade-shots"):
 		await load("res://scripts/trade_shots.gd").new().run(main, opts["trade-shots"], String(opts.get("save", "")), String(opts.get("stage", "")))
+	elif opts.has("slow-shots"):
+		await load("res://scripts/slow_shots.gd").new().run_slow(main, opts["slow-shots"], String(opts.get("save", "")), opts.has("earth"))
 	elif opts.has("open"):
 		await _open_save()
 		return  # the player plays on
@@ -119,7 +122,7 @@ func _open_save() -> void:
 		await get_tree().create_timer(0.5).timeout
 		main.show_problem(main.sim.cell_center(int(opts["look-cell"])))
 	main.ui.flash("The walkthrough's start: year %d. Saves from this run go to the tool runs' own folder." % (
-		int(floor(float(main.state["time_years"]) - float(main.state["species"]["emerged_years"]))) + 1))
+		int(floor(float(main.state["era_years"]))) + 1))
 
 
 func _single_shot() -> void:

@@ -52,6 +52,8 @@ var _tip_box: VBoxContainer
 var _tip_key := ""
 var _tip_ms := 0
 var _last_mouse := Vector2(-1, -1)
+var _tip_version := -1  # the snapshot the tip was last worked out for
+var _tip_view := Transform3D()  # and the camera it was seen from
 var _update_ms := 0
 
 
@@ -440,6 +442,10 @@ func _update_card(state: Dictionary) -> void:
 		pin_people(-1)
 		return
 	_card.position.y = _strip.position.y + _strip.size.y + 8.0
+	# Sprint 12 (review F13): while the name is being typed the card stays as
+	# it is; a rebuild (every few hundred ms as numbers change) freed the field.
+	if _renaming and _card_key != "":
+		return
 	var so: Dictionary = state.get("society", {})
 	var key := "%s|%d|%d|%d|%d|%s|%s" % [p["name"], int(p["population"] / 100.0), int(float(p["poorest"]) * 100.0),
 		int(float(p["happiness"]) * 100.0), int(p["groups"]), str(_renaming), str(so.get("myths", []).size())]
@@ -497,10 +503,9 @@ func _update_card(state: Dictionary) -> void:
 	_card_box.add_child(_meter("Poorest", float(p["poorest"]), "Food the worst-off place has for the year ahead, as a share of its need"))
 	_card_box.add_child(_meter("Happiness", float(p["happiness"]), "Share of the last five years they ate their fill"))
 	if int(p.get("parent", -1)) >= 0:
-		var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
 		var why := "far from where %s began" % p.get("origin", "") if String(p.get("barrier", "distance")) == "distance" \
 			else "%s lay between" % p.get("barrier", "")
-		_card_box.add_child(_fact("split", "A people since year %d" % (int(floor(float(p["founded_years"]) - emerged)) + 1),
+		_card_box.add_child(_fact("split", "A people since year %d" % (Game.part2_year(float(p["founded_years"]))),
 			"Set apart: %s" % why))
 	# Their neighbours.
 	var names := {}
@@ -970,13 +975,24 @@ func _process(_delta: float) -> void:
 	if tip_frozen:
 		return
 	var mouse := get_viewport().get_mouse_position()
-	var over_ui := get_viewport().gui_get_hovered_control() != null
-	if over_ui or main.weather_tool >= 0 or (main.state.get("paused", false) == false and mouse == _last_mouse and Time.get_ticks_msec() - _tip_ms < 400):
+	# Sprint 12 (review F13): a pin is a button (it opens the record), but the
+	# tip over it is the pin's own: only other controls hide the tip.
+	var hovered := get_viewport().gui_get_hovered_control()
+	var over_ui := hovered != null and not hovered.has_meta("pin")
+	# Sprint 12 (review F6.6): a still pointer over an unchanged world needs no
+	# new tip, paused or not; while time runs the tip refreshes at most every 400 ms.
+	var cam := get_viewport().get_camera_3d()
+	var view: Transform3D = cam.global_transform if cam != null else Transform3D()
+	var unchanged: bool = mouse == _last_mouse and main._version == _tip_version and view == _tip_view
+	var recent: bool = Time.get_ticks_msec() - _tip_ms < 400
+	if over_ui or main.weather_tool >= 0 or (mouse == _last_mouse and view == _tip_view and (unchanged or recent)):
 		if over_ui or main.weather_tool >= 0:
 			_set_tip({})
 		_last_mouse = mouse
 		return
 	_last_mouse = mouse
+	_tip_version = main._version
+	_tip_view = view
 	_tip_ms = Time.get_ticks_msec()
 	_set_tip(main.society_view.hover_info(mouse))
 	_place_tip(mouse)

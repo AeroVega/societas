@@ -42,7 +42,7 @@ func _wait_for(cond: Callable, seconds := 60.0) -> bool:
 
 
 func _year() -> int:
-	return int(floor(main.state["time_years"] - main.state["species"]["emerged_years"])) + 1
+	return int(floor(main.state["era_years"])) + 1
 
 
 # A direction `km` from `from` toward a compass bearing (degrees from north).

@@ -36,7 +36,8 @@ double way_store_years(Way w) {
 double grass_index(double rain_mm, double temp_c) {
     const double wet = smoothstep01((rain_mm - 120.0) / 230.0);           // thin toward the desert
     const double trees = 1.0 - 0.7 * smoothstep01((rain_mm - 800.0) / 1000.0);  // forest takes the wet land
-    const double warm = smoothstep01((temp_c + 2.0) / 9.0);
+    // Thin in the cold, not gone: reindeer graze the tundra (sprint 12, decision 5).
+    const double warm = smoothstep01((temp_c + 8.0) / 14.0);
     return wet * trees * warm;
 }
 
@@ -239,6 +240,28 @@ SettlementLevel settlement_level(const Group &g, const LandYield &y, double now)
     return level;
 }
 
+const BiomeFood &biome_food(int biome) {
+    // grain, floodplain, livestock, fish, wild.
+    static const BiomeFood table[kBiomeCount] = {
+        {0.0, 0.0, 0.0, 0.0, 0.0},     // ocean
+        {0.0, 0.0, 0.0, 0.0, 0.0},     // sea ice
+        {0.0, 0.0, 0.0, 0.0, 0.0},     // ice sheet: nothing grows or grazes
+        {0.0, 0.0, 0.35, 1.0, 0.3},    // tundra: no grain; reindeer, fish and game
+        {0.25, 0.3, 0.3, 1.0, 0.5},    // boreal forest: barley and rye at the edges; fish, game, berries
+        {0.0, 1.0, 0.5, 0.7, 0.2},     // cold desert: only watered fields; steppe herds
+        {0.1, 1.0, 0.6, 0.7, 0.25},    // temperate desert: oases and floodplains; herds
+        {1.0, 1.0, 1.0, 0.8, 0.7},     // grassland: the wheat belts and the great herds
+        {0.75, 1.0, 0.6, 1.0, 1.0},    // temperate forest: fields once cleared; pigs, game, nuts
+        {0.3, 0.6, 0.35, 1.0, 1.0},    // temperate rainforest: wet, leached, cool; salmon and forest food
+        {0.0, 1.0, 0.35, 0.6, 0.1},    // hot desert: only the floodplain (the Nile); camels and goats
+        {0.8, 1.0, 0.9, 0.8, 0.6},     // shrubland: Mediterranean and Sahel grain, flocks
+        {0.75, 1.0, 1.0, 0.8, 1.0},    // savanna: sorghum and millet, cattle, rich game
+        {0.55, 1.0, 0.4, 1.0, 0.9},    // tropical seasonal forest: shifting fields; few herds
+        {0.3, 0.7, 0.1, 1.0, 0.8},     // tropical rainforest: leached soils, no grass; fish and forest food
+    };
+    return table[std::clamp(biome, 0, static_cast<int>(kBiomeCount) - 1)];
+}
+
 std::string place_words(const LandYield &y, double elevation_m, double km, const std::string &region,
                         double great_river_km3) {
     std::string kind;
@@ -258,7 +281,7 @@ std::string place_words(const LandYield &y, double elevation_m, double km, const
         kind = "the cold plain";
     else if (y.rain_mm < 450.0)
         kind = "the dry plain";
-    else if (y.rain_mm > 1300.0)
+    else if (forest_biome(y.biome))
         kind = "the forest";
     else
         kind = "the open land";

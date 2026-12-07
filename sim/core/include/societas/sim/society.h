@@ -82,6 +82,18 @@ struct ToolRules {
     double downwind_share;  // the moisture moved: rain leaves this share less rain downwind;
                             // clear skies' water held back falls downwind at this share
 };
+// Sprint 12 (owner's decision 3, Dec 6, 2026): each of the player's Part 2
+// tools declares how far it reaches. Every current tool reaches the known land
+// (the homeland and as far as the people have gone); a later tool can declare
+// a wider reach without unpicking a rule shared by all.
+enum class PlayerTool : int32_t { Rain = 0, ClearSkies = 1, MoveRiver = 2, ShapeLand = 3, RevealSalt = 4 };
+enum class ToolReach : int32_t { KnownLand = 0, Planet = 1 };
+ToolReach tool_reach(PlayerTool tool);
+class SocietyWorld;
+struct Society;
+// Empty when `where` is within the tool's reach; otherwise why not, for the player.
+std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool tool, const Vec3 &where);
+
 // How far downwind a tool's echo falls, in radii of the tool.
 constexpr double kEchoDistance = 3.0;
 const ToolRules &tool_rules(WeatherTool tool);
@@ -118,8 +130,17 @@ double event_falloff(const WeatherEvent &e, const Vec3 &at, double planet_radius
 double event_share(const WeatherEvent &e, double from_years, double to_years);
 // How strongly an event shows now, 0 to 1: its clouds (or clear sky) while
 // it lasts, and the wet (or parched) ground after.
-double event_shown(const WeatherEvent &e, double now_years);
-double event_ground_shown(const WeatherEvent &e, double now_years);
+// How much of a weather event the view shows (its clouds, and its rain on the
+// ground) at era time `now_years`, with the clock running at
+// `speed_years_per_s` planet years a second. The fades are 0.04, 0.12 and 0.5
+// planet years, but never longer than a few seconds of play, so at the slow
+// speeds (a second to a day a second) the weather still comes and goes on
+// screen instead of standing still (owner decision, Dec 7, 2026: nothing the
+// view animates may freeze at a slow speed). From a week a second up the fades
+// are the years above.
+constexpr double kEventRampSeconds = 5.0, kGroundRampSeconds = 8.0, kGroundLingerSeconds = 30.0;
+double event_shown(const WeatherEvent &e, double now_years, double speed_years_per_s = 1e9);
+double event_ground_shown(const WeatherEvent &e, double now_years, double speed_years_per_s = 1e9);
 // Sprint 5's helper, kept for the view: extra rain (mm over the whole rain) at
 // `at` from a rain centred on `center`.
 double rain_total_mm(const Vec3 &center, const Vec3 &at, double planet_radius_km);
@@ -159,6 +180,18 @@ struct Problem {
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
+
+// Where the weather could answer a trouble is drawn as a ring of its own only
+// when that place is elsewhere (more than kTargetRingMinKm from the trouble)
+// and only for one trouble at a time (owner decision, Dec 7, 2026: too many
+// distract from play; the rule that draws a target back into the known land
+// is not final). The one shown is the open warning or crisis, not easing, with
+// the most people at risk, the lowest id on a tie. Returns its id, or -1.
+constexpr double kTargetRingMinKm = 60.0;
+int32_t shown_trouble_target(const std::vector<Problem> &problems, double planet_radius_km);
+// The same test as the view applied before this rule: every warning or crisis
+// whose target lies elsewhere. Kept to measure how many fewer are shown.
+int32_t troubles_with_distant_target(const std::vector<Problem> &problems, double planet_radius_km);
 
 // --- The record -------------------------------------------------------------------
 
@@ -253,6 +286,10 @@ public:
                double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
                const std::vector<uint16_t> &normal_rain, const Vec3 &home,
                const std::vector<Diversion> &diversions = {}, const std::vector<int32_t> &salt_cells = {});
+    // Sprint 12 (review A3): new salt laid bare, on the same ground: the yields
+    // start again, the drainage (a whole planet's, about 60 ms at level 8) stays.
+    // The same world as build() with these salt cells.
+    void set_salt(const std::vector<int32_t> &salt_cells);
     bool ready() const { return grid_ != nullptr; }
     // Unique to each build, across every simulation in the process: views
     // derived from this world key on it, so a rebuilt or different world is
@@ -476,6 +513,7 @@ struct ToolPreview {
     Vec3 downwind{0.0, 0.0, 1.0};
     double cost = 0.0, radius_km = 0.0, years = 0.0;
     bool affordable = false;
+    std::string reason;    // why it can't be cast here (sprint 12: beyond its reach); then not valid
     std::string summary;   // the expected effect in words
     struct Effect {
         int32_t group = -1;

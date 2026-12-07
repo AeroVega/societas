@@ -8,6 +8,7 @@
 #include <system_error>
 
 #include "societas/util/half.h"
+#include "societas/util/parallel.h"
 #include "societas/util/rng.h"
 
 namespace societas {
@@ -29,6 +30,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_c.swap(reuse->texture_c);
         s->texture_d.swap(reuse->texture_d);
         s->texture_e.swap(reuse->texture_e);
+        s->texture_ad_key = reuse->texture_ad_key;  // what the lent elevation, climate and A to D hold
+        s->texture_e_key = reuse->texture_e_key;
         s->texture_f.swap(reuse->texture_f);
         s->texture_f_key = reuse->texture_f_key;  // what the lent buffer holds
         s->texture_g.swap(reuse->texture_g);
@@ -41,6 +44,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->has_planet = true;
     s->tick = sim.tick();
     s->time_years = sim.time_years();
+    s->era_years = sim.era_years();
     s->speed_index = sim.speed_index();
     s->paused = sim.paused();
     s->annual_climate = sim.annual_climate();
@@ -64,7 +68,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->year_days = orbit.year_days();
     s->solar_day_hours = orbit.solar_day_years() * constants::kHoursPerYear;
     s->sunlight_relative = orbit.orbit_mean_flux() / constants::kSolarConstant;
-    s->sun = orbit.at(sim.time_years());
+    s->sun = sim.sun();
+    s->year_earth_years = orbit.year_years();
     s->flux_now_wm2 = s->sun.flux_wm2;
     s->distance_au = s->sun.distance_au;
     s->semi_major_axis_au = orbit.semi_major_axis_au();
@@ -94,6 +99,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->era = sim.era();
     s->max_speed_index = sim.max_speed_index();
     s->speed_years_per_second = sim.speed_years_per_second();
+    s->earth_units = sim.earth_units();
     s->commit_years = sim.eon().commit_years;
     s->oxygen_years = sim.eon().oxygen_years;
     s->pressure_before_bar = sim.eon().pressure_before_bar;
@@ -113,12 +119,12 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         v.end_years = e.end_years;
         v.rain_mm = e.rain_mm;
         v.hold_share = e.hold_share;
-        v.shown = event_shown(e, sim.time_years());
-        v.ground = event_ground_shown(e, sim.time_years());
+        v.shown = event_shown(e, sim.era_years(), sim.speed_years_per_second());
+        v.ground = event_ground_shown(e, sim.era_years(), sim.speed_years_per_second());
         s->events.push_back(v);
     }
     if (sim.locked()) {
-        s->score = score_now(sim.society(), sim.time_years());
+        s->score = score_now(sim.society(), sim.era_years());
         s->rivers = sim.society_view_cached().rivers;
     }
     s->life_odds = sim.life_odds();
@@ -127,12 +133,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     if (s->life.present() && life_cell >= 0 && life_cell < static_cast<int>(sim.shores().fine.size()))
         s->life_route = sim.shores().fine[life_cell] ? Snapshot::kRouteShore : Snapshot::kRouteVents;
 
-    s->elevation = sim.elevation();
     // Sprint 9: the land each people uses, for the map's outlines.
     // (worked out by the society each season; a game just loaded has none yet)
     if (sim.locked() && s->grid && s->society.land.cell.empty() && !s->society.groups.empty())
-        s->society.land = land_use(s->society.groups, *s->grid, s->elevation, s->params.ocean_level_m);
-    climate.downscale(s->elevation, s->params.ocean_level_m, s->climate, threads);
+        s->society.land = land_use(s->society.groups, *s->grid, sim.elevation(), sim.society().sea_level_m);
     // The player's weather: rain's clouds and its rain on the view's fields
     // while it falls, clear skies' open sky. The climate's own fields are
     // untouched (the society's weather works on its own copy; decision log).
@@ -142,12 +146,34 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     };
     std::vector<RainShape> rain_shapes;
     for (const WeatherEvent &e : sim.society().events) {
-        const double shown = event_shown(e, sim.time_years()), ground = event_ground_shown(e, sim.time_years());
+        const double shown = event_shown(e, sim.era_years(), sim.speed_years_per_second()),
+                     ground = event_ground_shown(e, sim.era_years(), sim.speed_years_per_second());
         if ((shown > 0.0 || ground > 0.0) && (e.rain_mm > 0.0 || e.hold_share > 0.0))
             rain_shapes.push_back({e, std::cos(e.radius_km / s->params.radius_km), shown, ground});
     }
-
     const int n = sim.grid().cell_count();
+    // Sprint 12: the elevation, the fine climate and textures A to D change only
+    // when the climate shown, the terrain or the grid does (Part 2's frozen
+    // climate between its weekly seasons, and anything paused), or while the
+    // player's weather shows on them (key 0). A lent buffer that already holds
+    // this key keeps them: no downscale, no packing, and the view skips the upload.
+    {
+        uint64_t key = hash64(climate.shown_serial() * 0x9E3779B97F4A7C15ull ^ sim.terrain_serial());
+        key = hash64(key ^ (static_cast<uint64_t>(sim.grid_generation()) << 32));
+        key = rain_shapes.empty() ? (key | 1u) : 0;
+        const size_t texels = static_cast<size_t>(Snapshot::kTextureWidth) *
+                              ((n + Snapshot::kTextureWidth - 1) / Snapshot::kTextureWidth);
+        const bool fresh = key == 0 || key != s->texture_ad_key || s->elevation.size() != static_cast<size_t>(n) ||
+                           s->climate.temperature_c.size() != static_cast<size_t>(n) ||
+                           s->texture_a.size() != texels * 4 || s->texture_e.size() != texels * 4;
+        s->texture_ad_key = key;
+        if (fresh) {
+            s->elevation = sim.elevation();
+            climate.downscale(s->elevation, s->params.ocean_level_m, s->climate, threads);
+        }
+        s->texture_ad_fresh = fresh;
+    }
+
     const int w = Snapshot::kTextureWidth;
     s->texture_height = (n + w - 1) / w;
     const size_t texels = static_cast<size_t>(w) * s->texture_height;
@@ -166,11 +192,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     bool fresh_f = true;
     {
         // Part 1 has no life to show, so F is built once per planet and grid
-        // (a brush stroke doesn't rebuild it); Part 2 follows the terrain and
-        // the climate's yearly means.
+        // (a brush stroke doesn't rebuild it); Part 2 follows the terrain over
+        // the frozen climate's year (sprint 12: no yearly rebuild).
         uint64_t key = hash64(sim.eon_serial() * 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(sim.grid_generation()));
-        if (sim.locked())
-            key = hash64(key ^ sim.terrain_serial() ^ (static_cast<uint64_t>(std::floor(sim.time_years())) << 20));
+        if (sim.locked()) key = hash64(key ^ sim.terrain_serial());
         key = rain_shapes.empty() ? (key | 1u) : 0;
         fresh_f = key == 0 || key != s->texture_f_key || s->texture_f.size() != texels * 4;
         s->texture_f_key = key;
@@ -198,15 +223,29 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     // Texture H (Part 2): per-hex culture ID, secondary culture ID, population density, and flags.
     if (sim.locked()) {
         const Society &so = s->society;
-        uint64_t h_key = hash64(static_cast<uint64_t>(so.land.cell.size()) ^
-                                (static_cast<uint64_t>(so.groups.size()) << 20) ^
-                                (static_cast<uint64_t>(so.season) << 40));
-        h_key = hash64(h_key ^ sim.society_world().generation());  // another planet, or reshaped land
-        for (const auto &g : so.groups)
-            h_key = hash64(h_key ^ (static_cast<uint64_t>(g.cell) * 131u + static_cast<uint64_t>(g.people) * 17u +
-                                    static_cast<uint64_t>(std::lround(g.population * 0.25))));
+        constexpr double kPopNormDenom = 10.819778284410283;  // log(1 + 50000)
+        auto density = [&](const Group &g) {
+            const double dens = std::clamp(std::log1p(std::max(g.population, 0.0)) / kPopNormDenom, 0.0, 1.0);
+            return static_cast<uint8_t>(std::lround(dens * 255.0));
+        };
+        // Sprint 12 (F6.4): keyed on exactly what it holds, so it is rebuilt
+        // and uploaded when a byte would change, not every season.
+        uint64_t h_key = 0xcbf29ce484222325ull;
+        const LandUse &lk = so.land;
+        fnv1a(h_key, lk.cell.data(), lk.cell.size() * sizeof(int32_t));
+        fnv1a(h_key, lk.people.data(), lk.people.size() * sizeof(int32_t));
+        fnv1a(h_key, lk.other.data(), lk.other.size() * sizeof(int32_t));
+        fnv1a(h_key, lk.edge_inside.data(), lk.edge_inside.size() * sizeof(int32_t));
+        for (const auto &g : so.groups) {
+            const int32_t v[3] = {g.cell, g.people, density(g)};
+            fnv1a(h_key, v, sizeof(v));
+        }
         for (const auto &c : so.contacts)
-            if (c.war) h_key = hash64(h_key ^ (static_cast<uint64_t>(c.war_cells) * 97u + 1u));
+            if (c.war && c.current) {
+                const int32_t v[2] = {c.a, c.b};
+                fnv1a(h_key, v, sizeof(v));
+            }
+        h_key = hash64(h_key ^ sim.society_world().generation());  // another planet, or reshaped land
         h_key |= 1u;
         if (h_key != s->texture_h_key || s->texture_h.size() != texels * 4) {
             s->texture_h.resize(texels * 4);
@@ -229,19 +268,16 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             for (const auto &c : so.contacts) {
                 if (!c.war || !c.current) continue;
                 for (size_t i = 0; i < lu.cell.size(); ++i) {
-                    const bool shared_pair = (lu.people[i] == c.a && lu.other[i] == c.b) ||
-                                             (lu.people[i] == c.b && lu.other[i] == c.a);
+                    const bool shared_pair = lu.shares_at(i, c.a, c.b);
                     if (shared_pair && lu.cell[i] >= 0 && lu.cell[i] < n)
                         s->texture_h[4 * static_cast<size_t>(lu.cell[i]) + 3] |= 8u;
                 }
             }
-            constexpr double kPopNormDenom = 10.819778284410283;  // log(1 + 50000)
             for (const auto &g : so.groups) {
                 if (g.cell < 0 || g.cell >= n) continue;
                 uint8_t *px = &s->texture_h[4 * static_cast<size_t>(g.cell)];
                 if (px[0] == 0) px[0] = encode_id(g.people);
-                const double dens = std::clamp(std::log1p(std::max(g.population, 0.0)) / kPopNormDenom, 0.0, 1.0);
-                const uint8_t val = static_cast<uint8_t>(std::lround(dens * 255.0));
+                const uint8_t val = density(g);
                 if (val > px[2]) px[2] = val;
                 px[3] |= 1u;
             }
@@ -254,7 +290,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const std::vector<float> &slope_e = climate.fine_slope_east();
     const std::vector<float> &slope_n = climate.fine_slope_north();
     const FineClimate &f = s->climate;
-    const std::vector<float> cradles = cradle_scores(climate, sim.shores());
+    const bool fresh_ad = s->texture_ad_fresh;
+    const std::vector<float> cradles = fresh_ad ? cradle_scores(climate, sim.shores()) : std::vector<float>{};
     const std::vector<uint8_t> &shore = sim.shores().fine;
     const GridMapping &mapping = climate.mapping();
     const std::vector<float> &ash = sim.aerosols().ash();
@@ -262,7 +299,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const bool air = !sim.aerosols().clear_sky() && ash.size() == static_cast<size_t>(climate.coarse().cell_count());
     // Steam too faint to show in 8 bits doesn't make the texture change.
     const bool steaming = std::any_of(f.steam.begin(), f.steam.end(), [](float v) { return v >= 0.5f / 255.0f; });
-    s->texture_e_key = air || steaming ? 0 : sim.terrain_serial();
+    // E as the lent buffer holds it (key and size) is kept like A to D.
+    const uint64_t e_key = air || steaming ? 0 : (sim.terrain_serial() | (1ull << 63));
+    const bool fresh_e = e_key == 0 || e_key != s->texture_e_key || fresh_ad;
+    s->texture_e_key = e_key;
     {
         // The sky reading: the share of the surface under ice and snow.
         const HexGrid &cg = climate.coarse();
@@ -281,8 +321,6 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const double sea_level = s->params.ocean_level_m;
     auto pack = [&](int begin, int end) {
     for (int c = begin; c < end; ++c) {
-        uint16_t *a = &s->texture_a[4 * static_cast<size_t>(c)];
-        uint16_t *b = &s->texture_b[4 * static_cast<size_t>(c)];
         // Paid rain over this cell: its share of the peak, and how it shows.
         double rain_clouds = 0.0, rain_wet = 0.0, rain_mm_yr = 0.0, clear = 0.0;
         for (const RainShape &r : rain_shapes) {
@@ -297,15 +335,33 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                 clear = std::max(clear, r.shown * std::min(1.0, 1.4 * fall) * r.e.hold_share);
             }
         }
-        if (rain_clouds > 0.0) s->climate.cloud[c] = static_cast<float>(std::max<double>(f.cloud[c], rain_clouds));
-        if (clear > 0.0) {
-            s->climate.cloud[c] = static_cast<float>(f.cloud[c] * (1.0 - clear));
-            rain_mm_yr -= f.precipitation_mm_yr[c] * clear;
+        if (fresh_ad) {
+            if (rain_clouds > 0.0) s->climate.cloud[c] = static_cast<float>(std::max<double>(f.cloud[c], rain_clouds));
+            if (clear > 0.0) {
+                s->climate.cloud[c] = static_cast<float>(f.cloud[c] * (1.0 - clear));
+                rain_mm_yr -= f.precipitation_mm_yr[c] * clear;
+            }
+            uint16_t *a = &s->texture_a[4 * static_cast<size_t>(c)];
+            a[0] = float_to_half(s->elevation[c]);
+            a[1] = float_to_half(f.temperature_c[c]);
+            a[2] = float_to_half(static_cast<float>(f.precipitation_mm_yr[c] + rain_mm_yr));
+            a[3] = float_to_half(f.ice[c]);
+            uint16_t *b = &s->texture_b[4 * static_cast<size_t>(c)];
+            b[0] = float_to_half(static_cast<float>(f.biome[c]));
+            b[1] = float_to_half(f.wind_east[c]);
+            b[2] = float_to_half(f.wind_north[c]);
+            b[3] = float_to_half(f.annual_temperature_c[c]);
+            uint16_t *t = &s->texture_c[4 * static_cast<size_t>(c)];
+            t[0] = float_to_half(slope_e[c]);
+            t[1] = float_to_half(slope_n[c]);
+            t[2] = float_to_half(f.annual_precipitation_mm[c]);
+            t[3] = float_to_half(shore[c] ? 0.05f + 0.95f * cradles[mapping.parent(c)] : 0.0f);
+            uint16_t *d = &s->texture_d[4 * static_cast<size_t>(c)];
+            d[0] = float_to_half(f.cloud[c]);
+            d[1] = float_to_half(f.current_east[c]);
+            d[2] = float_to_half(f.current_north[c]);
+            d[3] = float_to_half(f.ice_season[c]);
         }
-        a[0] = float_to_half(s->elevation[c]);
-        a[1] = float_to_half(f.temperature_c[c]);
-        a[2] = float_to_half(static_cast<float>(f.precipitation_mm_yr[c] + rain_mm_yr));
-        a[3] = float_to_half(f.ice[c]);
         if (fresh_f) {
             // Texture F: life's arrival, its potential cover, the wet ground.
             uint8_t *t = &s->texture_f[4 * static_cast<size_t>(c)];
@@ -326,33 +382,25 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             t[0] = static_cast<uint8_t>(code >> 8);
             t[1] = static_cast<uint8_t>(code & 0xFF);
             double cover = 0.0;
+            // Sprint 12: the ice of the year (from the annual temperature), not
+            // the season the texture happened to be built in.
+            const double ta = f.annual_temperature_c[c];
             if (land) {
-                cover = food_index(f.annual_temperature_c[c], f.annual_precipitation_mm[c]) * (1.0 - f.ice[c]);
+                const double year_ice = ta < -10.0 ? 1.0 : std::clamp((0.5 - ta) / 6.0, 0.0, 1.0);
+                cover = food_index(ta, f.annual_precipitation_mm[c]) * (1.0 - year_ice);
             } else {
                 // Sea life gathers where the sea is shallow and where cold
                 // currents bring up nutrients.
+                const double year_ice = std::clamp((-1.0 - ta) / 8.0, 0.0, 1.0);
                 const double depth = sea_level - s->elevation[c];
                 const double shallow = 1.0 - std::clamp((depth - 100.0) / 1400.0, 0.0, 1.0);
                 const double upwelling = std::clamp(-f.current_heat[c] / 20.0, 0.0, 1.0);
-                cover = std::clamp(0.15 + 0.55 * shallow + 0.5 * upwelling, 0.0, 1.0) * (1.0 - f.ice[c]);
+                cover = std::clamp(0.15 + 0.55 * shallow + 0.5 * upwelling, 0.0, 1.0) * (1.0 - year_ice);
             }
             t[2] = static_cast<uint8_t>(std::lround(std::clamp(cover, 0.0, 1.0) * 255.0));
             t[3] = static_cast<uint8_t>(std::lround(std::clamp(rain_wet, 0.0, 1.0) * 255.0));
         }
-        b[0] = float_to_half(static_cast<float>(f.biome[c]));
-        b[1] = float_to_half(f.wind_east[c]);
-        b[2] = float_to_half(f.wind_north[c]);
-        b[3] = float_to_half(f.annual_temperature_c[c]);
-        uint16_t *t = &s->texture_c[4 * static_cast<size_t>(c)];
-        t[0] = float_to_half(slope_e[c]);
-        t[1] = float_to_half(slope_n[c]);
-        t[2] = float_to_half(f.annual_precipitation_mm[c]);
-        t[3] = float_to_half(shore[c] ? 0.05f + 0.95f * cradles[mapping.parent(c)] : 0.0f);
-        uint16_t *d = &s->texture_d[4 * static_cast<size_t>(c)];
-        d[0] = float_to_half(f.cloud[c]);
-        d[1] = float_to_half(f.current_east[c]);
-        d[2] = float_to_half(f.current_north[c]);
-        d[3] = float_to_half(f.ice_season[c]);
+        if (!fresh_e) continue;
         uint8_t *e = &s->texture_e[4 * static_cast<size_t>(c)];
         double a_c = 0.0, h_c = 0.0;
         if (air) {
@@ -371,15 +419,12 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         e[3] = static_cast<uint8_t>(std::lround(127.0 + 127.0 * std::clamp(f.current_heat[c] / Snapshot::kEHeatMax, -1.0, 1.0)));
     }
     };
-    const int workers = std::max(1, threads);
-    std::vector<std::thread> pool;
-    const int chunk = (n + workers - 1) / workers;
-    for (int t = 1; t < workers; ++t) {
-        const int b0 = t * chunk, e0 = std::min(n, b0 + chunk);
-        if (b0 < e0) pool.emplace_back(pack, b0, e0);
+    if (!fresh_ad && !fresh_f && !fresh_e) {
+        s->layer_times = sim.last_layer_times();
+        s->publish_ms = ms_since(t0);
+        return s;
     }
-    pack(0, std::min(n, chunk));
-    for (auto &th : pool) th.join();
+    parallel_for(n, std::max(1, threads), pack, 1);
     s->layer_times = sim.last_layer_times();
     s->publish_ms = ms_since(t0);
     return s;
@@ -387,6 +432,13 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
 
 SimRunner::SimRunner() : sim_(std::make_unique<Simulation>()) {
     latest_ = std::make_shared<Snapshot>();
+    worker_threads_.store(parallel_threads());
+}
+
+void SimRunner::set_worker_threads(int n) {
+    n = std::max(1, n);
+    worker_threads_.store(n);
+    set_parallel_threads(n);
 }
 
 SimRunner::~SimRunner() { stop(); }
@@ -404,24 +456,35 @@ void SimRunner::stop() {
     finish_saves();
 }
 
-void SimRunner::new_planet(const WorldConfig &config) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    Request r{Request::NewPlanet, config, {}, {}, {}, {}};
-    requests_.push_back(std::move(r));
-    busy_.store(true);
+void SimRunner::enqueue(Request req) {
+    {
+        std::lock_guard<std::mutex> lock(queue_mutex_);
+        if (req.kind == Request::NewPlanet || req.kind == Request::Load) busy_.store(true);
+        queue_.push_back(std::move(req));
+        queued_.fetch_add(1);
+    }
+    std::lock_guard<std::mutex> lock(wake_mutex_);
+    wake_.notify_all();
 }
 
-void SimRunner::load(std::vector<uint8_t> bytes) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    Request r{Request::Load, WorldConfig{}, std::move(bytes), {}, {}, {}};
-    requests_.push_back(std::move(r));
-    busy_.store(true);
+uint64_t SimRunner::new_planet(const WorldConfig &config) {
+    Request r{Request::NewPlanet, config, {}, {}, {}, {}, {}, 0};
+    r.serial = requested_serial_.fetch_add(1) + 1;
+    const uint64_t serial = r.serial;
+    enqueue(std::move(r));
+    return serial;
+}
+
+uint64_t SimRunner::load(std::vector<uint8_t> bytes) {
+    Request r{Request::Load, WorldConfig{}, std::move(bytes), {}, {}, {}, {}, 0};
+    r.serial = requested_serial_.fetch_add(1) + 1;
+    const uint64_t serial = r.serial;
+    enqueue(std::move(r));
+    return serial;
 }
 
 void SimRunner::save_to_file(const std::string &path, const SaveInfo &info, const std::string &previous_path) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    Request r{Request::Save, WorldConfig{}, {}, path, previous_path, info};
-    requests_.push_back(std::move(r));
+    enqueue(Request{Request::Save, WorldConfig{}, {}, path, previous_path, info, {}, 0});
 }
 
 void SimRunner::write_save(const Request &req) {
@@ -470,15 +533,25 @@ void SimRunner::finish_saves() {
     std::deque<Request> pending;
     {
         std::lock_guard<std::mutex> lock(queue_mutex_);
-        pending.swap(requests_);
+        pending.swap(queue_);
+        queued_.store(0);
     }
-    for (const Request &req : pending)
-        if (req.kind == Request::Save) write_save(req);
+    // In order: a command made before the save is in it. A new planet or a
+    // load asked for while quitting is dropped (and what follows it with it).
+    for (const Request &req : pending) {
+        if (req.kind == Request::NewPlanet || req.kind == Request::Load) break;
+        if (req.kind == Request::Save) {
+            write_save(req);
+        } else if (req.kind == Request::Apply) {
+            std::lock_guard<std::mutex> lock(sim_mutex_);
+            if (has_planet_) sim_->apply(req.command);
+        }
+    }
 }
 
 void SimRunner::push(const Command &command) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    commands_.push_back(command);
+    Request r{Request::Apply, WorldConfig{}, {}, {}, {}, {}, command, 0};
+    enqueue(std::move(r));
 }
 
 std::shared_ptr<const Snapshot> SimRunner::latest() const {
@@ -499,6 +572,9 @@ void SimRunner::set_preview(int tool, const Vec3 &where) {
         preview_at_ = normalize(where);
     }
     force_publish_.store(true);
+    {
+        std::lock_guard<std::mutex> lock(wake_mutex_);
+    }
     wake_.notify_all();
 }
 
@@ -509,12 +585,18 @@ void SimRunner::set_shape_preview(bool raise, double step_m) {
         preview_step_m_ = step_m;
     }
     force_publish_.store(true);
+    {
+        std::lock_guard<std::mutex> lock(wake_mutex_);
+    }
     wake_.notify_all();
 }
 
 void SimRunner::set_watched_cell(int cell) {
     watched_cell_.store(cell);
     force_publish_.store(true);
+    {
+        std::lock_guard<std::mutex> lock(wake_mutex_);
+    }
     wake_.notify_all();
 }
 
@@ -534,15 +616,24 @@ CommitPreview SimRunner::preview_commit() {
     return societas::preview_commit(*sim_);
 }
 
-bool SimRunner::handle_requests() {
+bool SimRunner::handle_queue() {
     bool changed = false;
     for (;;) {
         Request req;
         {
             std::lock_guard<std::mutex> lock(queue_mutex_);
-            if (requests_.empty()) break;
-            req = std::move(requests_.front());
-            requests_.pop_front();
+            if (queue_.empty()) break;
+            req = std::move(queue_.front());
+            queue_.pop_front();
+            queued_.fetch_sub(1);
+        }
+        if (req.kind == Request::Apply) {
+            std::lock_guard<std::mutex> lock(sim_mutex_);
+            if (has_planet_) {
+                sim_->apply(req.command);
+                changed = true;
+            }
+            continue;
         }
         if (req.kind == Request::Save) {
             write_save(req);
@@ -561,36 +652,30 @@ bool SimRunner::handle_requests() {
             ok = next->load(req.bytes.data(), req.bytes.size(), error);
             if (!ok) error = "Could not load the save: " + error;
         }
-        if (ok) {
+        {
             std::lock_guard<std::mutex> lock(sim_mutex_);
-            sim_ = std::move(next);
-            pool_.clear();  // its buffers' keys describe the planet before
-            has_planet_ = true;
-            last_message_.clear();
-            changed = true;
-        } else {
-            last_message_ = error;
-            changed = true;
+            if (ok) {
+                sim_ = std::move(next);
+                pool_.clear();  // its buffers' keys describe the planet before
+                has_planet_ = true;
+                last_message_.clear();
+            } else {
+                last_message_ = error;
+            }
+            // Answered either way: a failed load leaves the planet before,
+            // and the view may trust it again.
+            planet_serial_ = req.serial;
         }
+        changed = true;
     }
     {
         std::lock_guard<std::mutex> lock(queue_mutex_);
-        if (requests_.empty()) busy_.store(false);
+        bool planet_pending = false;
+        for (const Request &r : queue_)
+            if (r.kind == Request::NewPlanet || r.kind == Request::Load) planet_pending = true;
+        if (!planet_pending) busy_.store(false);
     }
     return changed;
-}
-
-bool SimRunner::drain_commands() {
-    std::deque<Command> pending;
-    {
-        std::lock_guard<std::mutex> lock(queue_mutex_);
-        pending.swap(commands_);
-    }
-    if (pending.empty()) return false;
-    std::lock_guard<std::mutex> lock(sim_mutex_);
-    if (!has_planet_) return false;
-    for (const Command &c : pending) sim_->apply(c);
-    return true;
 }
 
 std::shared_ptr<Snapshot> SimRunner::take_spare() {
@@ -621,23 +706,36 @@ void SimRunner::publish(double tick_ms) {
             else
                 snap->settlement_levels.clear();
             {
-                std::lock_guard<std::mutex> lock(preview_mutex_);
+                // The preview's settings are copied out under the preview
+                // lock and worked out after it (review F10): the view's
+                // set_preview never waits for a plan or a preview.
+                int tool = -1;
+                Vec3 at{0.0, 0.0, 1.0};
+                bool raise = true;
+                double step_m = ground::kDefaultStepM;
+                {
+                    std::lock_guard<std::mutex> lock(preview_mutex_);
+                    tool = preview_tool_;
+                    at = preview_at_;
+                    raise = preview_raise_;
+                    step_m = preview_step_m_;
+                }
                 snap->river_plan = RiverPlan{};
                 snap->shape_plan = ShapePlan{};
                 snap->reveal_plan = RevealPlan{};
                 snap->reveal_cells.clear();
-                if (preview_tool_ >= 0 && sim_->locked()) {
-                    snap->preview_tool = preview_tool_;
-                    if (preview_tool_ == kRiverToolIndex)
-                        snap->river_plan = sim_->plan_river(preview_at_);
-                    else if (preview_tool_ == ground::kShapeToolIndex)
-                        snap->shape_plan = sim_->plan_shape(preview_at_, preview_raise_, preview_step_m_);
-                    else if (preview_tool_ == ground::kRevealToolIndex) {
-                        snap->reveal_plan = sim_->plan_reveal(preview_at_);
+                if (tool >= 0 && sim_->locked()) {
+                    snap->preview_tool = tool;
+                    if (tool == kRiverToolIndex)
+                        snap->river_plan = sim_->plan_river(at);
+                    else if (tool == ground::kShapeToolIndex)
+                        snap->shape_plan = sim_->plan_shape(at, raise, step_m);
+                    else if (tool == ground::kRevealToolIndex) {
+                        snap->reveal_plan = sim_->plan_reveal(at);
                         snap->reveal_cells = sim_->reveal_candidates();
                     }
                     else
-                        snap->preview = sim_->preview_weather(static_cast<WeatherTool>(preview_tool_), preview_at_);
+                        snap->preview = sim_->preview_weather(static_cast<WeatherTool>(tool), at);
                 }
             }
             pool_.push_back(snap);
@@ -651,6 +749,7 @@ void SimRunner::publish(double tick_ms) {
         }
     }
     snap->busy = busy_.load();
+    snap->planet_serial = planet_serial_;
     snap->message = last_message_;
     snap->saves_done = saves_done_;
     snap->last_save_ok = last_save_ok_;
@@ -670,8 +769,7 @@ void SimRunner::loop() {
     while (running_.load()) {
         if (busy_.load() && !was_busy) publish();  // let the view show progress
         was_busy = busy_.load();
-        bool changed = handle_requests();
-        changed |= drain_commands();
+        bool changed = handle_queue();
         bool time_runs = false;
         uint64_t tick = 0;
         {
@@ -696,14 +794,17 @@ void SimRunner::loop() {
         next += period;
         const auto now = Clock::now();
         if (next < now - period) next = now;  // fell behind: do not try to catch up
+        // Sprint 12 (review F10): new work or a preview wakes the thread at
+        // once (the predicate used to check only for stopping, so every wake
+        // went back to sleep until the next tick).
         std::unique_lock<std::mutex> lock(wake_mutex_);
-        wake_.wait_until(lock, next, [this] { return !running_.load(); });
+        wake_.wait_until(lock, next,
+                         [this] { return !running_.load() || queued_.load() > 0 || force_publish_.load(); });
     }
 }
 
 void SimRunner::run_ticks_now(int n) {
-    handle_requests();
-    drain_commands();
+    handle_queue();
     {
         std::lock_guard<std::mutex> lock(sim_mutex_);
         if (has_planet_)

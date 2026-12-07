@@ -1052,6 +1052,9 @@ func _on_snapshot(state: Dictionary) -> void:
 
 	var speed_names: PackedStringArray = state.get("speed_names", SimCore.speed_names())
 	_speed_label.text = speed_names[clampi(int(state["speed_index"]), 0, speed_names.size() - 1)]
+	# Part 2's slow speeds count the planet's own day unless the Earth setting is on.
+	if state.get("locked", false) and int(state["speed_index"]) < 5 and bool(state.get("earth_units", false)):
+		_speed_label.text = _speed_label.text.replace("1 ", "1 Earth ")
 	(_pause_button.get_meta("icon") as UiIcons.IconView).set_kind("play" if state["paused"] else "pause")
 	_clock.text = _clock_text(state)
 	_readout.text = _readout_text(state)
@@ -1369,17 +1372,22 @@ func _clock_text(state: Dictionary) -> String:
 	if state.get("locked", false):
 		# Part 2 counts the species' own years; the planet's age is in the history.
 		var sp: Dictionary = state.get("species", {})
-		var since: float = t - float(sp.get("emerged_years", t))
+		# Sprint 12 (decision 4): the era clock, the planet's years since the
+		# emergence, exact at any speed; Earth years with that setting.
+		var era: float = float(state.get("era_years", 0.0))
 		var who: String = ("the " + String(sp["name"])) if String(sp.get("name", "")) != "" else "the first tool users"
 		var their: String = Part2Hud.SEASON_NAMES[clampi(int(state.get("society", {}).get("season_of_year", 0)), 0, 3)]
 		# Their own season, in their own hemisphere: not the planet's northern one.
-		text = "Year %d of %s   ·   %s" % [int(floor(since / year_years)) + 1, who, their]
+		var word := Game.part2_year_word()
+		text = "%s %d of %s   ·   %s" % [word.substr(0, 1).to_upper() + word.substr(1), Game.part2_year(era), who, their]
 		# Sprint 11 (playtest): at a day a second or slower, the day of the year and the hour.
-		if main.speed_years_per_second() <= 86400.0 / (365.25 * 86400.0) * 1.0001:
+		# (Dec 7: the slow speeds count the planet's own day, so the test is the speed, not Earth time.)
+		if int(state.get("speed_index", 99)) <= 3:
 			var day_hours: float = maxf(float(state["params"].get("day_length_hours", 24.0)), 0.1)
-			var hours: float = t * 365.25 * 24.0
+			# The hour from the emergence's (its age resolves it well enough) plus the era's.
+			var hours: float = fposmod(float(sp.get("emerged_years", 0.0)) * 365.25 * 24.0, day_hours) + era * float(o["year_days"]) * 24.0
 			var of_day := fposmod(hours / day_hours, 1.0) * day_hours
-			var day_of_year := int(fposmod(since, year_years) / year_years * float(o["year_days"])) + 1
+			var day_of_year := int(fposmod(era, 1.0) * float(o["year_days"])) + 1
 			text += "   ·   day %d, %02d:%02d" % [day_of_year, int(of_day), int(fposmod(of_day, 1.0) * 60.0)]
 	if main.illustrative_sky:
 		text += "   ·   day shown slowed"
@@ -1734,6 +1742,10 @@ func flash(text: String) -> void:
 		var tw := _flash.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tw.tween_property(_flash, "modulate:a", 1.0, 0.18)
 		_flash.set_meta("tween", tw)
+
+
+func help_shown() -> bool:
+	return UiMotion.is_shown(_help)
 
 
 func toggle_help() -> void:

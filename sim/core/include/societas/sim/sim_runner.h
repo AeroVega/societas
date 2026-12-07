@@ -19,6 +19,10 @@ namespace societas {
 // long as they like.
 struct Snapshot {
     uint64_t version = 0;
+    // Sprint 12 (review F10): the last new-planet or load request this
+    // snapshot answers (SimRunner::new_planet and load return it). The view
+    // trusts a snapshot's planet only when this is the request it last made.
+    uint64_t planet_serial = 0;
     bool has_planet = false;
     bool busy = false;          // a new planet or a load is in progress
     std::string message;        // last error or status line, if any
@@ -31,6 +35,11 @@ struct Snapshot {
     // Clock and controls.
     uint64_t tick = 0;
     double time_years = 0.0;
+    // Sprint 12 (decision 4): Part 2's clock, the planet's years since the
+    // emergence (what the society's times count in), and the planet's year in
+    // Earth years (for the Earth-years calendar and the sun's pace).
+    double era_years = 0.0;
+    double year_earth_years = 1.0;
     int speed_index = kDefaultSpeedIndex;
     bool paused = false;
     bool annual_climate = false;  // the climate shows whole-year means (geological speeds)
@@ -113,6 +122,7 @@ struct Snapshot {
     Era era = Era::Worldbuilding;
     int max_speed_index = kSpeedCount - 1;
     double speed_years_per_second = 1.0 / 12.0;
+    bool earth_units = false;  // the slow speeds count Earth's units (Options)
     double commit_years = -1.0, oxygen_years = 0.0;
     double pressure_before_bar = 0.0, pressure_after_bar = 0.0;
     std::vector<Milestone> milestones;
@@ -159,6 +169,12 @@ struct Snapshot {
     int texture_height = 0;
     std::vector<uint16_t> texture_a, texture_b, texture_c, texture_d;
     std::vector<uint8_t> texture_e;
+    // Sprint 12: A to D (with the elevation and the fine climate) change only
+    // with the climate shown, the terrain and the grid, or while the player's
+    // weather shows (key 0: changed every snapshot). The view uploads them
+    // only when the key changes; texture_ad_fresh says this snapshot rebuilt them.
+    uint64_t texture_ad_key = 0;
+    bool texture_ad_fresh = true;
     // Texture E changes every snapshot while the air holds ash or haze or a
     // sea steams (key 0); otherwise only with the terrain (key: the terrain's
     // serial), so the view can skip uploading an unchanged texture.
@@ -218,10 +234,15 @@ public:
     void stop();
     bool running() const { return running_.load(); }
 
-    // Asynchronous requests, handled on the sim thread in order.
-    void new_planet(const WorldConfig &config);
-    void load(std::vector<uint8_t> bytes);
+    // Asynchronous requests and commands, handled on the sim thread in the
+    // order they were made (one queue: a command made before a save is in
+    // the save, and none made before a new planet or a load reaches it).
+    // new_planet and load return the request's planet serial.
+    uint64_t new_planet(const WorldConfig &config);
+    uint64_t load(std::vector<uint8_t> bytes);
     void push(const Command &command);
+    // The planet serial of the last new-planet or load request made.
+    uint64_t planet_requested() const { return requested_serial_.load(); }
     // Writes a save on the sim thread, between ticks, so the view never waits:
     // to path.tmp first, then renamed over path. With keep_previous, an
     // existing file at path is first moved to previous_path (autosave
@@ -247,9 +268,10 @@ public:
 
     // Publishes a snapshot every N ticks while time runs (default 2: 15 Hz).
     void set_publish_interval(int ticks) { publish_interval_.store(ticks < 1 ? 1 : ticks); }
-    // Threads used for downscaling. The sim keeps some hardware threads free
-    // for rendering (technical design 6).
-    void set_worker_threads(int n) { worker_threads_.store(n < 1 ? 1 : n); }
+    // Threads the simulation uses (the one worker pool, util/parallel.h, and
+    // the snapshot's downscale). The sim keeps some hardware threads free for
+    // rendering (technical design 4.2); the default is half of them.
+    void set_worker_threads(int n);
 
     // For tests and scripted runs without the thread: handle pending
     // requests and advance n ticks right now, publishing at the end.
@@ -257,17 +279,19 @@ public:
 
 private:
     struct Request {
-        enum Kind { NewPlanet, Load, Save } kind;
+        enum Kind { NewPlanet, Load, Save, Apply } kind;
         WorldConfig config;
         std::vector<uint8_t> bytes;
         std::string path, previous_path;
         SaveInfo info;
+        Command command;       // Apply
+        uint64_t serial = 0;   // NewPlanet, Load
     };
+    void enqueue(Request req);
     void write_save(const Request &req);
-    void finish_saves();  // writes queued saves, drops other requests (on stop)
+    void finish_saves();  // on stop: applies queued commands and writes queued saves, in order
     void loop();
-    bool handle_requests();  // returns true if the world changed
-    bool drain_commands();
+    bool handle_queue();  // returns true if the world changed
     void publish(double tick_ms = 0.0);
     std::shared_ptr<Snapshot> take_spare();  // a published snapshot only the pool still holds
 
@@ -276,8 +300,10 @@ private:
     bool has_planet_ = false;
 
     std::mutex queue_mutex_;
-    std::deque<Request> requests_;
-    std::deque<Command> commands_;
+    std::deque<Request> queue_;
+    std::atomic<int> queued_{0};             // items in queue_, for the wait's predicate
+    std::atomic<uint64_t> requested_serial_{0};
+    uint64_t planet_serial_ = 0;             // the last planet request handled (sim thread)
 
     mutable std::mutex snapshot_mutex_;
     std::shared_ptr<const Snapshot> latest_;
@@ -292,7 +318,7 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> busy_{false};
     std::atomic<int> publish_interval_{2};
-    std::atomic<int> worker_threads_{4};
+    std::atomic<int> worker_threads_{0};  // set from the pool's size in the constructor
     std::atomic<int> watched_cell_{-1};
     std::atomic<bool> force_publish_{false};
     std::mutex preview_mutex_;

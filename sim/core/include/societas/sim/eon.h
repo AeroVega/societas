@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "societas/sim/commands.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
 
@@ -62,6 +63,12 @@ constexpr double kPlainShare = 0.72;    // a dry plain gets at most this share o
 // every wet year and never in a normal one (a logged distortion).
 constexpr double kNeedOverNormalMin = 1.2, kNeedOverNormalMax = 1.45;
 }  // namespace eon
+
+// Whether land with this annual climate is forest for the eons' choice of the
+// first tool users' homeland: the one biome rule (climate.h), like the rest of
+// the game. Owner decision, Dec 7, 2026: the old closed-canopy test (1,000 mm
+// at 5 C) is gone.
+bool homeland_forest(double annual_temp_c, double annual_rain_mm);
 
 // Potential plant growth (g of dry matter per m2 a year) from the annual mean
 // temperature (C) and rainfall (mm): Lieth's Miami model (1975), the smaller
@@ -174,6 +181,8 @@ struct EonPlan {
     double end_years = 0.0;
     double oxygen_bar = 0.0;
 };
+// The brush strokes of a command log that still stand after its undos and redos.
+std::vector<const Command *> standing_brushes(const std::vector<RecordedCommand> &log);
 EonPlan plan_eons(const Simulation &sim);
 
 // Words for places, times and amounts.
