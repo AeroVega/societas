@@ -10,6 +10,7 @@ var main: Node
 var _north := Vector2(0.0, -1.0)   # on screen, from the middle of the view
 var _east := Vector2(1.0, 0.0)
 var _shown := 0.0
+var _drawn := Vector3.INF
 
 
 func setup(main_node: Node) -> void:
@@ -49,13 +50,19 @@ func directions() -> Array:
 
 
 func _process(_delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
 	var d := directions()
 	var want := 1.0 if not d.is_empty() else 0.0
 	if not d.is_empty():
 		_north = d[0]
 		_east = d[1]
-	_shown = move_toward(_shown, want, 0.1)
-	queue_redraw()
+	var shown := move_toward(_shown, want, 0.1)
+	var key := Vector3(snappedf(_north.angle(), 0.01), snappedf(_east.angle(), 0.01), shown)
+	if key != _drawn:
+		_drawn = key
+		queue_redraw()
+	_shown = shown
+	main._prof("compass_frame", t0)
 
 
 func _draw() -> void:

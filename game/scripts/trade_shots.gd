@@ -28,7 +28,7 @@ func _group(id: int) -> Dictionary:
 
 # The crossing: the busiest pair of villages that trade by sea (open or lately closed).
 func _crossing() -> Dictionary:
-	var pairs := TradeView.pairs_of(main.state["society"].get("routes", []), float(main.state["time_years"]))
+	var pairs := TradeView.pairs_of(main.sim.get_trade_routes(), float(main.state["time_years"]))
 	var best: Dictionary = {}
 	var best_total := -1.0
 	for k in pairs:
@@ -63,7 +63,7 @@ func _trade(stage: String) -> void:
 	var so: Dictionary = main.state["society"]
 	var open := 0
 	var sea := 0
-	for r in so.get("routes", []):
+	for r in main.sim.get_trade_routes():
 		if r.get("open", false):
 			open += 1
 			if float(r.get("sea_days", 0.0)) > 0.0:

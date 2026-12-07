@@ -160,6 +160,12 @@ func _load_part2(tree: SceneTree, path: String) -> void:
 		int(main.state["time_years"] - main.state["species"]["emerged_years"]) + 1])
 
 
+var _proc_sum := 0.0
+var _proc_n := 0
+var _draw_sum := 0.0
+var _prim_sum := 0.0
+
+
 func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dictionary:
 	main.set_paused(false)
 	main.set_speed(speed)
@@ -195,6 +201,10 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 			break
 		if t >= WARMUP_SECONDS:
 			frames.append((now - prev) / 1000.0)
+			_proc_sum += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+			_proc_n += 1
+			_draw_sum += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+			_prim_sum += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 		prev = now
 		if main.state.get("paused", false) and part2:
 			main.set_paused(false)
@@ -273,6 +283,13 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 		main.set_tool_target(Vector3.ZERO)
 	r["paused_at_end"] = main.state.get("paused", false)
 	r["frames_ms"] = frames
+	r["process_ms"] = _proc_sum / maxf(1.0, _proc_n)
+	r["draw_calls"] = _draw_sum / maxf(1.0, _proc_n)
+	r["primitives"] = _prim_sum / maxf(1.0, _proc_n)
+	_proc_sum = 0.0
+	_proc_n = 0
+	_draw_sum = 0.0
+	_prim_sum = 0.0
 	return r
 
 

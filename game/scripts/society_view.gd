@@ -313,6 +313,12 @@ func sync(state: Dictionary) -> void:
 func _process(_delta: float) -> void:
 	if not visible:
 		return
+	var t0 := Time.get_ticks_usec()
+	_frame()
+	main._prof("society_frame", t0)
+
+
+func _frame() -> void:
 	_sync_marks()
 	_move_traffic()
 	_fade_voices()
@@ -1794,7 +1800,7 @@ func hover_info(screen: Vector2) -> Dictionary:
 			lines.append("Food for %s ahead" % Part2Hud.months(float(g.get("food_year", 1.0))))
 		if g.get("above_flood", false):
 			lines.append("Built above the flood line since year %d" % (int(floor(float(g.get("above_flood_years", 0.0)) - emerged)) + 1))
-		lines.append_array(TradeView.village_lines(g, so))  # sprint 11: what they make and trade
+		lines.append_array(TradeView.village_lines(g, so, main.sim.get_economy(int(g["id"]))))  # sprint 11: what they make and trade
 		return {"people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
 	for i in mini(_site_list.size(), _site_points.size()):

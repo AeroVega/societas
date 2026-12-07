@@ -474,10 +474,11 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return int(main.state.get("speed_index", -1)) == speed_was, 3.0)
 	# Sprint 11: goods, routes and boats.
 	var so11: Dictionary = main.state["society"]
-	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 7 and so11.has("routes"),
-		"the snapshot carries the goods and the routes they take")
+	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 7 and so11.has("routes_key")
+		and main.sim.get_trade_routes() is Array, "the state carries the goods and a key to the routes, fetched on demand")
 	var g11: Dictionary = so11["groups"][0]
-	_check(g11.has("econ") and (g11["econ"]["made"] as PackedFloat64Array).size() == 7, "and what each village makes, uses and trades")
+	var e11: Dictionary = main.sim.get_economy(int(g11["id"]))
+	_check((e11.get("made", PackedFloat64Array()) as PackedFloat64Array).size() == 7, "and what each village makes, uses and trades, on demand")
 	_check(main.society_view.trade != null and main.society_view.trade.get_parent() == main.society_view, "trade is drawn with the people")
 	var sea_pair := {"a": 1, "b": 2, "open": true, "sea": true, "main_good": 4, "routes": [
 		{"from": 1, "to": 2, "good": 4, "open": true, "arrived_last": 1200.0, "delivered": 0.9, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0},

@@ -34,6 +34,8 @@ var _dots: MultiMeshInstance3D
 var _key := ""
 var _pairs: Array = []    # [{a, b, points: PackedVector3Array, wet: PackedByteArray, goods: Array, open, sea, ...}]
 var _phase := 0.0
+var _sync_ms := 0
+var routes_cache: Array = []     # the routes last fetched (get_trade_routes)
 var _ms := 0
 
 
@@ -159,17 +161,19 @@ static func pairs_of(routes: Array, now_years: float) -> Dictionary:
 
 func sync(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
-	var routes: Array = so.get("routes", [])
 	var band: int = view.zoom_band()
 	var now_years: float = state.get("time_years", 0.0)
-	var key := "%d|%.3f|%d|" % [band, view._exaggeration(), routes.size()]
-	for r in routes:
-		key += "%d:%d:%d:%d|" % [r["id"], int(r.get("open", false)), (r["path"] as PackedVector3Array).size(),
-			int(log(1.0 + float(r.get("arrived_last", 0.0))) * 2.0)]
-	key += str(int(now_years / 2.0))
+	var key := "%d|%.3f|%d" % [band, view._exaggeration(), int(so.get("routes_key", 0))]
 	if key == _key:
 		return
+	# While time runs and the view stays, at most every two seconds (routes change every season at speed).
+	if _key.begins_with("%d|%.3f|" % [band, view._exaggeration()]) and not state.get("paused", false) 			and Time.get_ticks_msec() - _sync_ms < 2000:
+		return
+	_sync_ms = Time.get_ticks_msec()
 	_key = key
+	# The routes and their cells, fetched only now (too heavy for every state).
+	var routes: Array = main.sim.get_trade_routes(10.0 if band == 1 else 0.0, band == 0) if band != 2 else []
+	routes_cache = routes
 	_pairs.clear()
 	if band == 2 or routes.is_empty():
 		_lines.mesh = null
@@ -190,12 +194,14 @@ func sync(state: Dictionary) -> void:
 		for i in placed.size():
 			placed[i] = placed[i] + placed[i].normalized() * lift
 		p["points"] = placed
-		_pairs.append(p)
 		var open: bool = p["open"]
 		var traffic: float = p["traffic"]
+		if band == 1 and open and traffic < 10.0:
+			continue  # regional: only routes that carry something worth seeing
+		_pairs.append(p)
 		var width_km := (0.6 if band == 0 else 1.5) * (1.0 + 0.3 * clampf(log(1.0 + traffic) / log(10.0) - 1.0, 0.0, 3.0))
 		var col: Color = GOOD_COLOURS[clampi(int(p["main_good"]), 0, 6)] if open else CLOSED
-		col.a = 0.85 if open else 0.45
+		col.a = 0.65 if open else 0.4
 		var wet: PackedByteArray = p["wet"]
 		for i in placed.size() - 1:
 			var at_sea := i < wet.size() and i + 1 < wet.size() and (wet[i] == 1 or wet[i + 1] == 1)
@@ -230,6 +236,12 @@ static func traffic_count(amount: float, most: int) -> int:
 
 
 func _process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_move(delta)
+	main._prof("trade_frame", t0)
+
+
+func _move(delta: float) -> void:
 	if not view.visible or _pairs.is_empty() or view.zoom_band() == 2:
 		_boats.multimesh.instance_count = 0
 		_dots.multimesh.instance_count = 0
@@ -385,8 +397,8 @@ static func _days(d: float) -> String:
 
 
 # What a village makes and trades, in a line or two (for its pointer tip).
-static func village_lines(g: Dictionary, so: Dictionary) -> Array:
-	var ec: Dictionary = g.get("econ", {})
+static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) -> Array:
+	var ec: Dictionary = econ if not econ.is_empty() else g.get("econ", {})
 	if ec.is_empty():
 		return []
 	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "wild food"]))

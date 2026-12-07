@@ -24,9 +24,7 @@ var _tex: ImageTexture
 var _center := Vector3.ZERO     # what the map is centred on (unit vector)
 var _key := ""
 var _land_key := ""
-var _villages: Array = []        # [[map position, colour]]
-var _cells := PackedInt32Array() # each pixel's district
-var _base := PackedColorArray()  # each pixel's land or sea colour
+var _ring := Vector2(-1.0, -1.0)  # where the view ring was last drawn
 var _tint_ms := 0
 
 
@@ -92,84 +90,70 @@ func to_map(d: Vector3) -> Vector2:
 
 
 func _process(_delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_step()
+	main._prof("map_frame", t0)
+
+
+func _step() -> void:
 	var on: bool = main.state.get("locked", false) and not (main.film and main.film.playing) and main.ui.visible
 	visible = on
 	if not on:
 		return
 	var at := view_point()
 	if at == Vector3.ZERO:
-		_overlay.queue_redraw()
 		return
 	if _center == Vector3.ZERO or _center.angle_to(at) > _angle() / 3.0:
 		_center = at
 		_key = ""
 	_rebuild()
-	_overlay.queue_redraw()
+	var ring := to_map(at).round()
+	if ring != _ring:
+		_ring = ring
+		_overlay.queue_redraw()
 
 
 func _rebuild() -> void:
 	var so: Dictionary = main.state.get("society", {})
 	var lu: Dictionary = so.get("land_use", {})
-	# The land: sampled again only when the map is centred elsewhere or the ground is reshaped.
+	# The picture: when the map is centred elsewhere or the ground reshaped at once (the view
+	# moved), when the peoples' lands change at most every three seconds; drawn by the binding.
 	var key := "%s|%d" % [str(_center), int(so.get("land_serial", 0))]
-	if key != _key:
-		_key = key
-		_land_key = ""
-		var dirs := PackedVector3Array()
-		dirs.resize(PX * PX)
-		for j in PX:
-			for i in PX:
-				dirs[j * PX + i] = to_dir(Vector2(i + 0.5, j + 0.5))
-		var samples: Dictionary = main.sim.map_samples(dirs)
-		_cells = samples.get("cells", PackedInt32Array())
-		var height: PackedFloat32Array = samples.get("height_m", PackedFloat32Array())
-		if _cells.size() != PX * PX:
-			return
-		_base = PackedColorArray()
-		_base.resize(PX * PX)
-		for k in PX * PX:
-			var h := height[k]
-			if h <= 0.0:
-				_base[k] = SEA.lerp(SEA_DEEP, clampf(-h / 3000.0, 0.0, 1.0))
-			else:
-				_base[k] = Color(0.42, 0.56, 0.32).lerp(Color(0.62, 0.55, 0.40), clampf(h / 1500.0, 0.0, 1.0)).lerp(
-					Color(0.92, 0.92, 0.9), clampf((h - 2500.0) / 2000.0, 0.0, 1.0))
-	# The peoples' lands and the villages: at most every three seconds while they change.
 	var people_key := "%d|%d" % [int(lu.get("key", 0)), (so.get("groups", []) as Array).size()]
-	if people_key == _land_key or (_land_key != "" and Time.get_ticks_msec() - _tint_ms < 3000):
+	var moved := key != _key
+	if not moved and (people_key == _land_key or Time.get_ticks_msec() - _tint_ms < 3000):
 		return
+	if moved and Time.get_ticks_msec() - _tint_ms < 500:
+		return  # at most twice a second while the view moves
+	_key = key
 	_land_key = people_key
 	_tint_ms = Time.get_ticks_msec()
-	if _cells.size() != PX * PX:
+	var colours := PackedColorArray()
+	for i in SocietyView.PEOPLE_COLOURS.size():
+		colours.append(SocietyView.people_colour(i))
+	var radius_km: float = float(main.state.get("params", {}).get("radius_km", 6371.0))
+	var img: Image = main.sim.continent_map_image(_center, _angle() * radius_km, PX, colours, 0.45)
+	if img == null:
 		return
-	var owner := {}
-	var lu_cells: PackedInt32Array = lu.get("cells", PackedInt32Array())
-	var lu_people: PackedInt32Array = lu.get("people", PackedInt32Array())
-	for k in mini(lu_cells.size(), lu_people.size()):
-		owner[lu_cells[k]] = lu_people[k]
-	var img := Image.create(PX, PX, false, Image.FORMAT_RGBA8)
-	for k in PX * PX:
-		var c: Color = _base[k]
-		if owner.has(_cells[k]):
-			c = c.lerp(SocietyView.people_colour(int(owner[_cells[k]])), 0.45)
-		img.set_pixel(k % PX, k / PX, c)
-	if _tex == null:
+	# The villages, as dots in the picture (one image, not a draw call each).
+	for g in so.get("groups", []):
+		var p := to_map(g["direction"])
+		var ix := int(p.x)
+		var iy := int(p.y)
+		if ix < 1 or iy < 1 or ix >= PX - 1 or iy >= PX - 1:
+			continue
+		var col: Color = SocietyView.people_colour(int(g.get("people", 0))).lightened(0.35)
+		img.fill_rect(Rect2i(ix - 1, iy - 1, 3, 3), Color(0.08, 0.06, 0.05))
+		img.set_pixel(ix, iy, col)
+	if _tex == null or _tex.get_width() != img.get_width():
 		_tex = ImageTexture.create_from_image(img)
 		_rect.texture = _tex
 	else:
 		_tex.update(img)
-	_villages.clear()
-	for g in so.get("groups", []):
-		var p := to_map(g["direction"])
-		if Rect2(Vector2.ZERO, Vector2(PX, PX)).has_point(p):
-			_villages.append([p, SocietyView.people_colour(int(g.get("people", 0)))])
 
 
 func _draw_overlay() -> void:
 	var s := _overlay.size.x / float(PX)
-	for v in _villages:
-		_overlay.draw_circle((v[0] as Vector2) * s, 1.8, Color(0.08, 0.06, 0.05))
-		_overlay.draw_circle((v[0] as Vector2) * s, 1.2, (v[1] as Color).lightened(0.3))
 	var at := view_point()
 	if at != Vector3.ZERO and _center != Vector3.ZERO:
 		var p := to_map(at) * s
