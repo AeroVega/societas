@@ -111,6 +111,7 @@ Why: food by biome trims grain on forest land and adds thin cold pasture, so vil
 | Strict budget, alternating three times | See "Performance" |
 | Windowed benchmarks, alternating twice | See "Performance" (eight runs, all completed) |
 | Default-world diagnostics, baseline and final | See "The default world's history" |
+| The walkthrough save writers (world remembers, peoples in motion, near-life play save, trade overhaul) | All write their saves. The trade overhaul's sea crossing opened at year 258 in Sprint 11's history; the first sea route now opens at year 212, so its saves moved to years 200 (before boats), 216 (crossing open) and 218 (storms), and the writer now checks there is no sea route at 200 |
 | Windowed capture of a Part 2 save (close-up and regional land) | The new build's land, villages and routes draw as Sprint 11's capture at the same view |
 | The same capture at Low, Medium and High | Each renders with Vulkan and exits cleanly; Low is softer, without ambient occlusion |
 | CI on GitHub | See the PR |

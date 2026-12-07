@@ -2,14 +2,14 @@
 # walkthrough's saves from one seeded run of the default world (seed 1,
 # watching from the start of Part 2, each saved paused by the native tool
 # "the trade overhaul: write the walkthrough's saves"):
-#   build/trade_y220_before_boats.societas  before anyone sails
-#   build/trade_y258_sea_open.societas      the crossing south-west of the homeland open
-#   build/trade_y260_storms.societas        two years into a storm spell forced on the sea at year 258
+#   build/trade_y200_before_boats.societas  before any route goes by sea
+#   build/trade_y216_sea_open.societas      a sea crossing open (timber to the dry plain)
+#   build/trade_y218_storms.societas        two years into a storm spell forced on the sea at year 216
 # then opens one in the game, paused. The game's saves from that run go to
 # the tool runs' own folder (user://tool_saves/), never the player's.
-#   tools/the-trade-overhaul.ps1                    build, write the saves, play from the open crossing (year 258)
-#   tools/the-trade-overhaul.ps1 -Stage before      ... from year 220, before boats
-#   tools/the-trade-overhaul.ps1 -Stage storms      ... from year 260, the storms
+#   tools/the-trade-overhaul.ps1                    build, write the saves, play from the open crossing (year 216)
+#   tools/the-trade-overhaul.ps1 -Stage before      ... from year 200, before boats
+#   tools/the-trade-overhaul.ps1 -Stage storms      ... from year 218, the storms
 #   tools/the-trade-overhaul.ps1 -NoBuild           use the existing build and saves
 #   tools/the-trade-overhaul.ps1 -Shots <dir>       capture the sprint's screenshots instead (2560 x 1417, windowed)
 param([switch]$NoBuild, [string]$Stage = "open", [string]$Shots = "")
@@ -18,9 +18,9 @@ $ErrorActionPreference = "Stop"
 
 $root = Get-RepoRoot
 $saves = @{
-    "before" = Join-Path $root "build\trade_y220_before_boats.societas"
-    "open"   = Join-Path $root "build\trade_y258_sea_open.societas"
-    "storms" = Join-Path $root "build\trade_y260_storms.societas"
+    "before" = Join-Path $root "build\trade_y200_before_boats.societas"
+    "open"   = Join-Path $root "build\trade_y216_sea_open.societas"
+    "storms" = Join-Path $root "build\trade_y218_storms.societas"
 }
 if (-not $saves.ContainsKey($Stage)) { throw "Stage must be before, open or storms" }
 if (-not $NoBuild) {
