@@ -94,6 +94,8 @@ func _ready() -> void:
 			ui_panel = a.trim_prefix("--ui-panel=")
 		elif a.begins_with("--ui-scale="):
 			settings.ui_scale = clampf(float(a.trim_prefix("--ui-scale=")), 0.75, 1.5)
+		elif a.begins_with("--graphics="):  # sprint 12: a graphics preset for tool runs (0 Low, 1 Medium, 2 High)
+			settings.graphics = clampi(int(a.trim_prefix("--graphics=")), 0, 2)
 	automated = args.size() > 0 and ui_shot == ""
 	# Tool runs save (safe points, quicksaves, settings) in files of their
 	# own, so a screenshot or benchmark never overwrites the player's.

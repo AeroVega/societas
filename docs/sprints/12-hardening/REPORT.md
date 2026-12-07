@@ -1,0 +1,143 @@
+# Sprint 12 report: hardening
+
+The brief is [12-hardening.md](../12-hardening.md); the plan is [12-hardening-plan.md](../12-hardening-plan.md). This sprint adds no mechanics, goods, powers or visual features. It makes Part 2 follow the owner's five decisions of Dec 6, brings both budget tests under 33 ms, fixes the review's thread and save findings, and adds three engine items the owner asked for at the kickoff: Vulkan made explicit, graphics quality presets, and less input delay.
+
+- **Baseline:** `5aef20a` (Sprint 11 merged as PR #25).
+- **Final:** the PR's head (the report's own commit sits on top of the last code commit, `b30ff17`).
+- **Nobody has played it.** Everything below comes from tests, captures, diagnostics and benchmarks run by the agent.
+
+## What changed for a player
+
+- **The planet stays as Part 1 left it.** After the commit the sea level, the air and the climate don't move; the seasons still turn. Part 2 runs much lighter as a result (see "Performance").
+- **Food follows the land's biome.** Grassland grows the most grain; the tundra grows none but keeps reindeer; the rainforest keeps almost no herds. Villages grow about a fifth slower on the default world.
+- **Raised or cut ground changes the rain** around it: the windward side gets wetter, the lee and the districts downwind drier.
+- **Part 2 counts the planet's years.** On a planet with a short or long year, a year a second is one of its years, and a season a quarter of it. Options has "Count Earth years, not the planet's". At a second a second the clock moves exactly (it used to step about 30 s at a time), and close up at an hour a second or slower the real sun moves.
+- **Every tool reaches the known land**, and says so when pointed beyond it ("Beyond the land the people know: ..."). The weather tools used to reach the whole planet.
+- **Options has a Graphics row** (Low, Medium, High; High is the game as before) and vsync now uses mailbox.
+- **Interface fixes:** pin tips show, renaming a people no longer loses the field mid-word, Esc closes an open record, chronicles or help before the menu, the naming dialog blocks the HUD behind it, and opening the chronicles while the record fades out no longer re-opens it.
+- **A hang at exit is fixed** (introduced and fixed within this sprint: the new worker pool's destructor deadlocked when the DLL unloaded).
+
+## Baseline checks (before any change)
+
+| Check | Result |
+| --- | --- |
+| Build (`scons`, `scons tests`, `scons tests_checked`) | Succeeded |
+| Native suite (`build/sim_tests.exe`) | 247 passed, 0 failed, 38 skipped (3 min 19 s) |
+| Strict budget, three runs (see "Performance") | Part 1 missed twice and passed once; Part 2 missed all three |
+| Year-510 save of the default world | Written with the baseline binary (`-tc="peoples in motion: write*" --no-skip`) |
+
+## Findings checked against the code
+
+Each item was found again in the code at `5aef20a` before it was changed; the review's line numbers predate Sprint 11. Findings that no longer held, because Sprint 11 had fixed them ([its response](../11-the-trade-overhaul/review-response.md)), are listed there and not repeated: F2.1 to F2.5 in part, F4.1, F4.3 to F4.5, F5, F8, F9, F11's truncated-log and zero-length array cases, F12.1 and F12.2. Two findings needed a narrower fix than the review proposed:
+
+- **F7.3 (the auto-pause rewind):** with nothing of Part 1's planet stepping, nothing runs ahead of the clock when it stops, so the rewind is now safe as it is.
+- **F11 "save and hash `Climate::annual_` and the seed":** the seed was already saved (in the configuration); it was missing only from the hash.
+
+## Workstream status
+
+| Item | Status | What was done, or why not |
+| --- | --- | --- |
+| **1. Freeze the planet** (decision 1, F7) | Done | No atmosphere, fate, life, aerosols or climate stepping in Part 2. `Climate::freeze` keeps the commit's state as the saved, hashed base and records a year of seasons from it (twelve samples, shown in weekly steps); a load records the same year. One sea level (the society's) everywhere; the tilt's wander stops at the emergence; `wind_at` reads the frozen climatological winds; the annual rain and the biome take their slopes' factor from the year's winds. Native tests: 120 ticks leave the sea, air and annual climate unchanged while the season turns (the old code raised the sea 12 m); a loaded copy steps identically; the echo wind doesn't change with speed. |
+| **2. Budget** (C) | Done in part | Strict 33 ms: both tests now pass (see "Performance"). Done: copy-on-write-free uploads and A to D only when changed (F6.1); land and ocean shading branched (F6.2); Texture H keyed on its content (F6.4); the snapshot skips the downscale and packing when the climate shown and the terrain are unchanged; the hidden minimap, the paused hover and paused traffic idle, the pin pulse hits the marks cache (F6.6); one thread pool (A3); `reveal_salt` keeps the drainage (A3); the budget test times tick and snapshot apart with the strict result printed, and times a level-8 `build_drainage` (57 ms). Trade layer: placed ways are cached; the route fetch every two seconds and the continent map's tint every three seconds remain. Not done: the clouds' close-up noise (only scaled by the graphics preset), shadows over the terrain shaders' `discard` (F6.3), Texture H's unread channels. |
+| **3. Threads and saves** (D) | Done, chunked saves not | One FIFO queue; previews off the preview lock; the wait wakes on new work (a watched cell's snapshot after 0.03 ms on average, 18 ms before); a planet serial the interface checks. Loads refuse non-numbers in parameters, heights, air, history and normals, diversions off the grid and a known land past its cap; commands are logged as they take effect (per-type checks; out-of-range values clamped; no-op undo and redo, and commands a locked planet ignores, not logged); the climate's mode is saved; the seed is hashed; `plan_eons` counts only strokes still standing. Length-prefixed named chunks were considered and left: this sprint needed one version bump (13), and chunking every struct is a larger change than the brief's "consider". |
+| **4. One biome rule, food by biome** (decision 5, F3) | Done, one exception | `classify_biome` from the frozen normals drives the globe's biome map, `yield_with_flow`, the ways of life (through the yields), the trade goods and the place names; the per-biome food table is in the decision log ([technical design](../../technical-design.md)). Exception: the eons' choice of the homeland keeps its closed-canopy test (rain of 1,000 mm or more at 5 °C or more, a subset of the forest biomes); the wider biome forest moved the default world's homeland. Sprint 11's trade tests pass unchanged. |
+| **5. Land changes rain** (decision 2) | Done | `shape_land` updates `normal_rain_` with each slope's factor under the frozen year's winds and a rain shadow over four districts downwind. Native: a 200 m stroke took the windward district from 750 to 773 mm and the four lee districts from 1,270 to 1,220 mm. |
+| **6. Part 2's time** (decision 4, F1) | Done | `era_years`, planet years from the emergence, saved and hashed; every society time, cooldown and duration counts in it; speeds of a season a second and up are planet seasons and years, the slower ones real time; one calendar in the interface with the Earth-years setting; the sun from the emergence plus the era, moving close up at slow speeds. Native: 90 s of play at a second a second is 90.000 s; on a 0.24-year and a 2.83-year planet a season a second gives four seasons a planet year and a year a second one planet year. |
+| **7. Tool reach** (decision 3) | Done | `tool_reach` per tool, all `KnownLand`; plans, previews and casts refuse beyond it with a reason and spend nothing. The starting known land includes the homeland's plain, and a trouble's suggested target is drawn back into the known land (2,007 readings over 400 years checked). |
+| **8. Ground** (B) | Deferred | Not reached: detail octaves, river overlays, `pick()` on the drawn terrain, per-hut grounding, F12.3 and F12.4. |
+| **9. Simulation correctness** (E) | Done in part | F4.2 done: a cell keeps every people that works it (a native test with three peoples). The rest of E (river and tool edge cases, myth cap, `uphill`, cause chains, `Group::place`, weather signs, the Salt topic, repeated region names) not reached. |
+| **10. Tests** (G) | Done in part | The split test runs the default grid and checks two peoples who meet; the mid-war copy is stepped beside the original; a new freeze test steps 120 ticks past the commit (the old lock test stepped once); the chronicles test checks order; `tools/ci.ps1` runs the checked build over Part 2's tests (117 cases); `tools/smoke-test.ps1` fails on `SCRIPT ERROR:` or `Parse Error:` in the output and on a run that doesn't exit. Not done: flow tests through `push_input` at 1280 × 720 with real River, Shape and Salt casts. |
+| **11. Interface** (F) | Done in part | Pin tips, the rename field, one calendar (decision 4), the naming dialog and Esc. Flow checks cover Esc, the naming dialog and the calendar; the pin tip and the rename field have no automated check. Not done: the notification feed (A6). |
+| **12. Reaches in km** (A5) | Deferred | Not reached. |
+| **Engine** (owner, kickoff) | Done | Vulkan and Forward+ set explicitly with no Direct3D 12 fall back; the smoke test checks the settings, the game logs the driver and the benchmark records it (a windowed run reported Vulkan 1.4.359, Forward+, RX 9070 XT). Graphics presets Low, Medium and High in one table, applied at start and on change; High is the default and unchanged. Mailbox vsync. Each preset captured on the same close-up view (`--graphics=<0..2>` for tool runs; `preset_*_home_close.png` beside this report); the frame rate was measured at High only. |
+
+## Performance
+
+### The strict native budget
+
+`SOCIETAS_STRICT_PERF=1`, the baseline binary and the new one alternating three times, nothing else running. Tick and snapshot are reported apart; the budget is tick plus half a snapshot (the runner publishes every second tick). The baseline's snapshot is the old test's single sample (including a step), the new test's an average over 20 to 30 snapshots, so the two snapshot columns aren't measured the same way.
+
+| Test | Baseline: tick / snapshot / budget | New: tick / snapshot / budget |
+| --- | --- | --- |
+| Part 1, a million years a second | 22.7, 22.7, 22.8 / 22.7, 23.5, 19.8 / 34.0, 34.4, 32.7 ms | 22.4, 22.4, 22.8 / 13.9, 13.9, 14.3 / 29.4, 29.3, 29.9 ms |
+| Part 2, 30 years a second | 22.3, 22.5, 22.3 / 28.2, 28.1, 31.5 / 36.4, 36.6, 38.0 ms | 5.8, 5.7, 5.8 / 3.7, 3.6, 3.5 / 7.7, 7.5, 7.6 ms |
+| Part 2, a year a second (new test) | | 0.52, 0.52, 0.51 / 15.5, 14.9, 14.9 / 8.3, 8.0, 8.0 ms |
+
+The Part 2 test's world differs between the builds (baseline 246,185 people in 154 places at its test point, new 187,627 in 169: food by biome). The baseline misses 33 ms in Part 1 twice and in Part 2 three times; the new build passes all nine. Part 1's tick is unchanged (its climate step, about 20 ms, is Part 1's own and was out of scope); its snapshot fell with the thread pool's eight workers.
+
+### Windowed frame rate
+
+`tools/benchmark.ps1` at 2560 × 1440, fullscreen, vsync off, the baseline (a scratch worktree at `5aef20a` with the baseline's DLL) and the new build alternating twice, nothing else running. Part 1 is the full benchmark's eleven Part 1 segments; Part 2 runs from each build's own year-510 save of the default world (`-Part2Save`; the save format differs, so each build wrote its own). JSON reports beside this report (`base_*`, `new_*`). The new build's reports record the renderer: Vulkan, Forward+, graphics preset High.
+
+| | Baseline (two runs) | New (two runs) |
+| --- | --- | --- |
+| Part 1: mean of the segments' 1% lows | 92.6, 88.3 fps | 144.3, 144.5 fps |
+| Part 1: worst segment's 1% low (sculpting) | 78.0, 74.2 fps | 113.8, 115.9 fps |
+| Part 1: mean average fps | 327, 307 | 372, 375 |
+| Full run, overall 1% low | 58.2, 58.1 fps | 81.4, 79.9 fps |
+| Part 2 (year 510): overall 1% low | 42.0, 42.2 fps | 64.3, 62.4 fps |
+| Part 2 (year 510): worst segment's 1% low | 33.1, 34.1 fps (a year a second, rain armed) | 58.8, 58.2 fps |
+| Part 2 (year 510): average fps | 125.0, 125.4 | 151.9, 150.9 |
+| Part 2 (year 510): longest frame | 46.4, 47.2 ms | 40.1, 30.5 ms |
+
+Part 2's segments, 1% lows in the two new runs: a season a second 68.4 and 66.9; a year a second 67.1 and 66.6; 3 years a second 64.5 and 59.3; 10 years a second 60.9 and 58.2; 30 years a second 82.7 and 73.3; 30 years a second from orbit 69.5 and 66.0; rain armed 58.8 and 60.2; the river tool armed 61.3 and 62.7. So Part 2's overall 1% low is above the 60 fps target, and three of its sixteen segment readings fall 0.7 to 1.8 fps short of it (at 3 and 10 years a second and with rain armed). What is left there, from the benchmark's own timings: the snapshot at a year a second and slower (about 15 ms on the sim thread, every snapshot, because the season shown changes), the trade layer's route fetch every two seconds while time runs, and the continent map's tint every three seconds.
+
+## The default world's history
+
+Measured with the default-world diagnostics (`peoples timeline on the default world`, `wars on the default world`, `sprint 11: trade on the default world`), baseline and final binaries, 700 years with no player:
+
+| | Baseline | Final |
+| --- | --- | --- |
+| Peoples | 2 (split at year 150), one contact | 2 (split at year 150), one contact |
+| Villages | 192 by year 400 | 192 by year 400 |
+| Herding villages at year 400 | 33 | 36 |
+| People at years 300, 500, 700 | 94,000, 549,000, 691,000 | 82,000, 431,000, 543,000 |
+| Sailing | from year 250 | from year 250 |
+| Sea links at year 700 | 42 | 41 |
+| Wars between the people and the Dadeim | years 344, 426, 494, 564, 647 | years 375, 450, 524, 597, 670 |
+| Known land at year 1 | 350 km (547 km by year 50) | 547 km |
+
+Why: food by biome trims grain on forest land and adds thin cold pasture, so villages grow about a fifth slower and wars over the same dry plain come about 30 years later. The frozen planet changes nothing the society reads (its normals were already frozen at the commit). The known land starts at 547 km because it now holds the homeland's plain; nothing in the society's rules reads it. The sprint 8 scenario test (a moved river's flood becomes a story) finds one flood story and one old site already in place before the river move; the test now checks that the story traced to the move is a new one.
+
+## Checks run on the final code
+
+| Check | Result |
+| --- | --- |
+| `scons`, `scons tests`, `scons tests_checked` | Succeeded |
+| Native suite | 267 passed, 0 failed, 38 skipped (3 min 5 s) |
+| Bounds-checked subset (the CI's list, now with Part 2) | 117 passed, 0 failed |
+| `tools/smoke-test.ps1` (smoke and flow tests, stderr scanned) | Passed (40 s; the flow test took over 10 minutes before the exit hang was fixed) |
+| Negative check of the smoke script | An injected runtime script error failed it with the error named (exit 99); with a 20 s limit the hung run failed (exit 98) |
+| Strict budget, alternating three times | See "Performance" |
+| Windowed benchmarks, alternating twice | See "Performance" (eight runs, all completed) |
+| Default-world diagnostics, baseline and final | See "The default world's history" |
+| Windowed capture of a Part 2 save (close-up and regional land) | The new build's land, villages and routes draw as Sprint 11's capture at the same view |
+| The same capture at Low, Medium and High | Each renders with Vulkan and exits cleanly; Low is softer, without ambient occlusion |
+| CI on GitHub | See the PR |
+
+New native tests: the frozen planet (3), the snapshot's reuse, the drainage kept by salt, the runner's order, serial and wake (3), saves (4), food by biome, the ridge's rain, the tools' reach, planet years (2), the trouble targets and the plain, three peoples on one cell.
+
+## Known limits
+
+- **Nobody has played it.**
+- **The frozen seasons are recorded, not stepped.** Twelve samples a year, interpolated weekly; captures in a single season matched Sprint 11's look, but no one has compared a whole year of seasons by eye. Recording a year costs about 48 climate steps at the commit and at each Part 2 load.
+- **Part 2 at a year a second still downscales every snapshot** (the season changes faster than the snapshots); the snapshot then costs about 15 ms on the sim thread.
+- **Planet years apply to the society's time, not its climate:** the normals stay in millimetres a year and degrees, so a planet year's harvest on a short-year planet is what that climate gives in an Earth year.
+- **The reshaped ground's rain shadow is in the normals only:** the view's annual rain shows the slopes' change but not the shadow downwind.
+- **The eons' homeland test keeps its own forest threshold** (see the workstream table).
+- **Graphics presets:** each was captured once on the same view; only High was benchmarked, so Low's and Medium's frame rates aren't measured.
+- **The trade layer's route fetch every two seconds and the continent map's tint remain** on the main thread.
+- **Pin tips and the rename field have no automated check.**
+- **Saves from Sprint 11 and earlier don't load** (version 13).
+- **Deferred:** workstreams B, most of E, the flow tests through real input, the notification feed (A6) and reaches in km (A5).
+
+## Owner decisions left open
+
+1. **The eons' forest:** keep the homeland's closed-canopy test (the default world stays where it is), or move it to the biome rule and accept a new homeland?
+2. **Speeds below a season:** real seconds, minutes, hours, days and weeks (as built), or the planet's own day for "a day a second"?
+3. **Troubles' targets beyond the known land:** drawn back along the river into reach (as built), or should the known land grow to include the upper reaches?
+4. **The Options rows:** the kickoff allowed only the Earth-years setting as a new control; the Graphics row is the owner's kickoff request for graphics quality foundations. Keep both?
+
+## Playtest
+
+Not played. To try it: start a new game or load a Sprint 12 save; in Part 2 run at a season a second and watch the snow line move while the sea stays; shape a ridge across the wind and watch the harvests on both sides; switch Options → "Count Earth years" on a planet with a long year; point a tool past the known land; set Graphics to Low and Medium.
