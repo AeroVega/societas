@@ -25,7 +25,7 @@
 class_name SocietyView
 extends Node3D
 
-const RIVER_LIFT_M := 120.0      # ribbons sit this far above the detailed ground
+const RIVER_LIFT_M := 20.0       # ribbons sit this far above the ground as drawn, over the peoples' land tint (sprint 11: 120 before, when they stood on detail the mesh didn't show)
 const SMOOTHING := 3             # Chaikin passes on each river's course
 const DRAWN_KM3 := 4.0           # rivers smaller than this (a normal year's flow) are not drawn
 # Presentation (logged): the drainage runs cell to cell, about 28 km apart,
@@ -95,6 +95,7 @@ var _outline_mat: ShaderMaterial
 var _war_mat: ShaderMaterial
 var _route_mat: ShaderMaterial
 var _settlement_mat: ShaderMaterial
+var trade: TradeView               # sprint 11: goods routes and boats
 var _territory_key := ""
 var _traffic_phase := 0.0          # how far the dots have travelled (follows time: still when paused)
 var _traffic_ms := 0
@@ -131,6 +132,10 @@ func setup(main_node: Node) -> void:
 	rmat.roughness = 0.14
 	rmat.metallic = 0.0
 	rmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Sprint 11: on the drawn ground now, so drawn after the peoples' land tint (which floats a
+	# little above it) rather than lifted over it: the tint never covers them.
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.render_priority = 2
 	_rivers.material_override = rmat
 	_rivers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rivers.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
@@ -195,6 +200,10 @@ func setup(main_node: Node) -> void:
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_overlay)
+	# Sprint 11: goods on the move, and boats.
+	trade = TradeView.new()
+	add_child(trade)
+	trade.setup(main, self)
 
 
 func clear() -> void:
@@ -247,6 +256,8 @@ func clear() -> void:
 	_mark_list = []
 	_site_list = []
 	_voice_key_seen = -1
+	if trade:
+		trade.clear()
 	main.globe.set_marks([])
 
 
@@ -258,6 +269,31 @@ func _known() -> Array:
 
 func _exaggeration() -> float:
 	return main.globe.exaggeration_now
+
+
+# Everything placed on the ground is placed again at the next sync.
+func _forget_placement() -> void:
+	_settle_key = ""
+	_river_geometry_key = ""
+	_territory_key = ""
+	_route_key = ""
+	_sites_key = ""
+	_marks_key = ""
+	_names_key = ""
+	_preview_key = ""
+	_land_key = ""
+	_drift_key = ""
+	_war_key = ""
+	trade.forget_layout()
+
+
+# The ground under it changed without a snapshot (the close-up view entered
+# or left, its exaggeration settled, or its patch grew): place it all again
+# now. While paused no snapshot comes to do it.
+func replace() -> void:
+	_forget_placement()
+	if not main.state.is_empty():
+		sync(main.state)
 
 
 # Called with every snapshot.
@@ -272,17 +308,7 @@ func sync(state: Dictionary) -> void:
 	var land_serial: int = int(state.get("society", {}).get("land_serial", 0))
 	if land_serial != _land_serial_seen:
 		_land_serial_seen = land_serial
-		_settle_key = ""
-		_river_geometry_key = ""
-		_territory_key = ""
-		_route_key = ""
-		_sites_key = ""
-		_marks_key = ""
-		_names_key = ""
-		_preview_key = ""
-		_land_key = ""
-		_drift_key = ""
-		_war_key = ""
+		_forget_placement()
 	_sync_settlements(state)
 	_sync_rivers()
 	_sync_peoples(state)
@@ -290,6 +316,7 @@ func sync(state: Dictionary) -> void:
 	_sync_drift(state)
 	_sync_war(state)
 	_sync_routes(state)
+	trade.sync(state)
 	_sync_land_marks(state)
 	_sync_old_sites(state)
 	_sync_voices(state)
@@ -300,6 +327,12 @@ func sync(state: Dictionary) -> void:
 func _process(_delta: float) -> void:
 	if not visible:
 		return
+	var t0 := Time.get_ticks_usec()
+	_frame()
+	main._prof("society_frame", t0)
+
+
+func _frame() -> void:
 	_sync_marks()
 	_move_traffic()
 	_fade_voices()
@@ -368,7 +401,12 @@ func _build_settlement_mesh() -> ArrayMesh:
 		[0.05, 0.56, 0.23, 0.20, 0.20, 0.20, 0.42],
 		[-0.64, -0.14, 0.21, 0.19, 0.19, 0.18, 1.90],
 	]
+	# Sprint 11 (playtest): each hut tagged by its place in the list (UV.y, below the beacon's
+	# 0.5); the shader shows the first 1, 3 or all of them by the settlement's level.
+	var hut_i := 0
 	for h in huts:
+		var tag := hut_i * 0.05
+		hut_i += 1
 		var cx: float = h[0]
 		var cz: float = h[1]
 		var hw: float = h[2] * 0.5
@@ -390,8 +428,8 @@ func _build_settlement_mesh() -> ArrayMesh:
 		var t2: Vector3 = pt.call(hw, wh, hd)
 		var t3: Vector3 = pt.call(-hw, wh, hd)
 		var apex: Vector3 = pt.call(0.0, wh + rh, 0.0)
-		var wall_uv := Vector2(0.5, 0.0)
-		var roof_uv := Vector2(0.9, 0.0)
+		var wall_uv := Vector2(0.5, tag)
+		var roof_uv := Vector2(0.9, tag)
 		var faces := [[b0, b1, t1, t0], [b1, b2, t2, t1], [b2, b3, t3, t2], [b3, b0, t0, t3]]
 		for f in faces:
 			var fmid: Vector3 = ((f[0] as Vector3) + (f[1] as Vector3) + (f[2] as Vector3) + (f[3] as Vector3)) * 0.25
@@ -491,8 +529,8 @@ func _sync_rivers() -> void:
 	# At speed the rivers change every season: recoloured at most four times a second.
 	# At speed the rivers change every season: recoloured a few times a second at a year a second,
 	# every second and a half faster (sprint 7: the known land, and its rivers, are larger).
-	var speed := int(main.state.get("speed_index", 1))
-	var every := 400 if speed <= 1 else (1500 if speed == 2 else 3000)
+	var yps: float = main.speed_years_per_second()
+	var every := 400 if yps <= 1.0 else (1500 if yps <= 3.0 else 3000)
 	if _river_colour_key != "" and Time.get_ticks_msec() - _river_ms < every and not main.state.get("paused", false):
 		return
 	_river_ms = Time.get_ticks_msec()
@@ -503,7 +541,6 @@ func _sync_rivers() -> void:
 		by_from[from[i]] = ratio[i]
 	var vertices := PackedVector3Array()
 	var colours := PackedColorArray()
-	var planet_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
 	for course in _courses:
 		var pts: PackedVector3Array = course["points"]
 		var src: Array = course["sources"]
@@ -511,17 +548,16 @@ func _sync_rivers() -> void:
 		if n < 2:
 			continue
 		var f: float = course["flow"]
+		var left: PackedVector3Array = course["left"]
+		var right: PackedVector3Array = course["right"]
+		var w0: float = course["width0"]
 		for k in n:
 			var q: float = by_from.get(src[mini(k * src.size() / n, src.size() - 1)], 1.0)
-			var width_km := clampf(0.9 + 1.3 * log(maxf(f, 1.5) / 1.5) / log(10.0), 0.9, 5.0)
-			width_km *= clampf(0.45 + 0.55 * q, 0.35, 1.8)
+			var share := river_width_km(f, q) / w0
 			var p := pts[k]
-			var up := p.normalized()
-			var tangent := pts[mini(k + 1, n - 1)] - pts[maxi(k - 1, 0)]
-			var side := up.cross(tangent).normalized() * (width_km * 0.5 / planet_km)
 			var col := river_colour(q)
-			vertices.append(p - side)
-			vertices.append(p + side)
+			vertices.append(p.lerp(left[k], share))
+			vertices.append(p.lerp(right[k], share))
 			colours.append(col)
 			colours.append(col)
 	if vertices.is_empty():
@@ -548,6 +584,12 @@ func _sync_rivers() -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_rivers.mesh = mesh
+
+
+# A river's drawn width: by its normal flow, and wider or narrower with the season's.
+static func river_width_km(flow_km3: float, q: float) -> float:
+	var w := clampf(0.9 + 1.3 * log(maxf(flow_km3, 1.5) / 1.5) / log(10.0), 0.9, 5.0)
+	return w * clampf(0.45 + 0.55 * q, 0.35, 1.8)
 
 
 static func river_colour(q: float) -> Color:
@@ -602,7 +644,25 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], pts, _exaggeration(), true)
 		for k in placed.size():
 			placed[k] = placed[k] + placed[k].normalized() * lift
-		_courses.append({"points": placed, "flow": flow_at.get(sources[-1], 1.5), "sources": sources})
+		# Sprint 11 (playtest): the ribbon's edges stand on the drawn ground too, at the river's
+		# normal width; a season's width is drawn between them and the middle.
+		var f_course: float = flow_at.get(sources[-1], 1.5)
+		var w0 := river_width_km(f_course, 1.0)
+		var planet_km: float = float(main.state.get("params", {}).get("radius_km", 6371.0))
+		var left_dirs := PackedVector3Array()
+		var right_dirs := PackedVector3Array()
+		for k in pts.size():
+			var up: Vector3 = pts[k].normalized()
+			var tangent: Vector3 = pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]
+			var side: Vector3 = up.cross(tangent).normalized() * (w0 * 0.5 / planet_km)
+			left_dirs.append((up - side).normalized())
+			right_dirs.append((up + side).normalized())
+		var left: PackedVector3Array = main.sim.surface_points(known[0], known[1], left_dirs, _exaggeration(), true)
+		var right: PackedVector3Array = main.sim.surface_points(known[0], known[1], right_dirs, _exaggeration(), true)
+		for k in left.size():
+			left[k] = left[k] + left[k].normalized() * lift
+			right[k] = right[k] + right[k].normalized() * lift
+		_courses.append({"points": placed, "left": left, "right": right, "width0": w0, "flow": f_course, "sources": sources})
 
 
 # Wanders a course about its cell-to-cell line, the same way every time.
@@ -833,7 +893,7 @@ func _sync_routes(state: Dictionary) -> void:
 	var cols := PackedColorArray()
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
-	var lift := 90.0 * _exaggeration() / (_planet_km() * 1000.0)
+	var lift := 25.0 * _exaggeration() / (_planet_km() * 1000.0)
 	for c in contacts:
 		if not c.get("current", true):
 			continue
@@ -856,7 +916,7 @@ func _sync_routes(state: Dictionary) -> void:
 		var step_t := traffic_step(c)
 		var busy_01 := clampf(float(step_t) / float(TRAFFIC_DOTS_ROUTE), 0.0, 1.0)
 		var width_km := (2.2 if close else 5.5) * (1.0 if state_i == 0 else 1.45) * (1.0 + 0.30 * step_t if state_i == 1 else 1.0)
-		_uv_ribbon(placed, width_km, col, Vector2(float(state_i), busy_01), verts, cols, uvs, uv2s)
+		_uv_ribbon(placed, width_km, col, Vector2(float(state_i), route_flow(c, busy_01)), verts, cols, uvs, uv2s)
 	# A moved river's dry old bed, for half a century, fading.
 	for m in moves:
 		var age := now_years - float(m["years"])
@@ -949,6 +1009,23 @@ func _ribbon(pts: PackedVector3Array, width_km: float, col: Color, verts: Packed
 # They move only while time runs, a little faster at the faster speeds; with
 # reduced motion they stand evenly along the route. Close up and regional
 # only; from orbit the route's breadth says it.
+# The trade pulse's way along a contact's route, for trade_route.gdshader's
+# UV2.y: busy (0 to 1) signed by the way most goods went (+: people a to b,
+# along the path; -: b to a, against it), or busy + 2 when they went both
+# ways alike (the pulse then stays put). No traffic, no pulse: 0.
+static func route_flow(c: Dictionary, busy: float) -> float:
+	if busy <= 0.0:
+		return 0.0
+	var fab := float(c.get("food_ab", 0.0)) + (1.0 if c.get("salt_ab", false) else 0.0)
+	var fba := float(c.get("food_ba", 0.0)) + (1.0 if c.get("salt_ba", false) else 0.0)
+	var share := fab / (fab + fba) if fab + fba > 0.0 else 0.5
+	if share >= 0.6:
+		return busy
+	if share <= 0.4:
+		return -busy
+	return busy + 2.0
+
+
 static func traffic_step(c: Dictionary) -> int:
 	if int(c.get("state", 0)) != 1 or not c.get("current", true) or c.get("war", false):
 		return 0
@@ -967,7 +1044,8 @@ func _move_traffic() -> void:
 		return
 	var running: bool = not main.state.get("paused", true)
 	if running and not UiMotion.reduced():
-		_traffic_phase += dt * 0.05 * (1.0 + 0.25 * float(main.state.get("speed_index", 1)))
+		# Sprint 11: a steady pace on screen whatever the speed (traffic, not travellers), a little quicker fast.
+		_traffic_phase += dt * 0.05 * (1.0 + 0.25 * clampf(log(main.speed_years_per_second() / 0.25) / log(3.3), 0.0, 4.0))
 	var plan: Array = []  # [points, count, a_to_b share]
 	var total := 0
 	for r in _route_lines:
@@ -1421,7 +1499,7 @@ func _sync_voices(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	# Voices on the land close up, and only at speeds where one can be read before the next
 	# (up to 3 years a second); the chronicles panel keeps them all.
-	var readable: bool = int(state.get("speed_index", 1)) <= 2 or bool(state.get("paused", false))
+	var readable: bool = main.speed_years_per_second() <= 3.0 or bool(state.get("paused", false))
 	if not main.region_view.active or not readable:
 		for v in _voice_labels:
 			(v["label"] as Node).queue_free()
@@ -1744,7 +1822,8 @@ func hover_info(screen: Vector2) -> Dictionary:
 	if best >= 0:
 		var g: Dictionary = _settle_groups[best]
 		var way: int = int(g.get("way", 0))
-		var kind := "Village" if way == 1 else ("Herders' camp" if way == 2 else "Band of foragers")
+		var level := int(g.get("level", 2))
+		var kind: String = ["Farmsteads", "Hamlet", "Village", "Town"][clampi(level, 0, 3)] if way == 1 			else ("Herders' camp" if way == 2 else "Band of foragers")
 		var lines: Array = ["%s of %s · %s people" % [kind, names.get(int(g["people"]), "?"), Part2Hud.num(g["population"])]]
 		if float(g.get("hunger", 0.0)) > 0.1:
 			lines.append("Hungry now")
@@ -1752,6 +1831,7 @@ func hover_info(screen: Vector2) -> Dictionary:
 			lines.append("Food for %s ahead" % Part2Hud.months(float(g.get("food_year", 1.0))))
 		if g.get("above_flood", false):
 			lines.append("Built above the flood line since year %d" % (int(floor(float(g.get("above_flood_years", 0.0)) - emerged)) + 1))
+		lines.append_array(TradeView.village_lines(g, so, main.sim.get_economy(int(g["id"]))))  # sprint 11: what they make and trade
 		return {"people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
 	for i in mini(_site_list.size(), _site_points.size()):
@@ -1768,6 +1848,10 @@ func hover_info(screen: Vector2) -> Dictionary:
 			return {"icon": "raid" if burned else "village", "colour": HUNGER_MARK if burned else UiTheme.MUTED,
 				"title": "Burned village" if burned else "Abandoned village",
 				"lines": ["%s · year %d" % [names.get(int(m.get("people", -1)), ""), int(floor(float(m["years"]) - emerged)) + 1]]}
+	# Sprint 11: a trade route under the pointer.
+	var trade_tip: Dictionary = trade.hover_info(screen, cam, so)
+	if not trade_tip.is_empty():
+		return trade_tip
 	# A route under the pointer.
 	for r in _route_lines:
 		var pts: PackedVector3Array = r["points"]
@@ -1946,7 +2030,7 @@ func _sync_war(state: Dictionary) -> void:
 	var cols := PackedColorArray()
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
-	var lift := 90.0 * _exaggeration() / (_planet_km() * 1000.0)
+	var lift := 25.0 * _exaggeration() / (_planet_km() * 1000.0)
 	var w_km := 5.0 if close else 15.0
 	var emerged: float = state.get("species", {}).get("emerged_years", 0.0)
 	var names := {}
@@ -2062,6 +2146,10 @@ func _sync_land_tools(state: Dictionary) -> void:
 		key += "|s%s%s%s" % [str(sp.get("direction", Vector3.ZERO)), str(sp.get("valid", false)), str(sp.get("raise", true))]
 	if reveal_on:
 		key += "|r%s%s" % [str(vp.get("direction", Vector3.ZERO)), str(vp.get("valid", false))]
+	# Sprint 11 (playtest): with the salt tool armed, every place it would accept, marked before one is picked.
+	var hint_on: bool = main.weather_tool == main.REVEAL_TOOL and vp.get("armed", false)
+	if hint_on:
+		key += "|h%d" % (vp.get("eligible", PackedVector3Array()) as PackedVector3Array).size()
 	_sync_deposits(so, close)
 	if key == _land_key:
 		return
@@ -2095,6 +2183,9 @@ func _sync_land_tools(state: Dictionary) -> void:
 		var col: Color = (RAISED if sp.get("raise", true) else LOWERED) if sp.get("valid", false) else HUNGER_MARK
 		for i in corners.size():
 			outline.call(corners[i], Color(col, 1.0 if i == 0 else 0.7), (1.6 if i == 0 else 0.9) * (1.0 if close else 2.0))
+	if hint_on:
+		for corners in vp.get("eligible_corners", []):
+			outline.call(corners, Color(SALT, 0.75), 0.9 if close else 2.2)
 	if reveal_on and vp.has("corners"):
 		var col := Color(0.55, 1.0, 0.62) if vp.get("valid", false) else (UiTheme.MUTED if vp.get("already", false) else HUNGER_MARK)
 		outline.call(vp["corners"], Color(col, 0.95), 1.4 if close else 2.6)

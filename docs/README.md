@@ -21,6 +21,7 @@
 - [World history and long-term direction, Dec 5, 2026](reviews/game-direction-review-2026-12-05.md): emergent storytelling, world memory, visual history, presentation lenses, sandbox aspirations and legacy scoring.
 - [Follow-up on world memory and peoples](reviews/game-direction-follow-up.md): what persists, how peoples split and reconnect, live conflict, population and visual detail.
 - [Playtest feedback after Sprint 10, Dec 6, 2026](reviews/2026-12-06-playtest-feedback-sprint-10.md): the first playtest of build `d9f5621`: timeline bar, camera vs. shaping, time speeds, names and compass, minimap, settlement variety, floating objects and the salt hint.
+- [Adversarial review of `4fe25b4`, Dec 6, 2026](reviews/2026-12-06-adversarial-review-4fe25b4.md): defects and risks in the build before Sprint 11; [Sprint 11's response](sprints/11-the-trade-overhaul/review-response.md) fixed some, and [Sprint 12](sprints/12-hardening.md) takes the rest.
 
 ## Sprints
 
@@ -40,4 +41,5 @@
 These are not evidence of shipped behavior. Recheck each against the preceding sprint before starting implementation.
 
 11. **The Trade Overhaul** (kickoff ready): [kickoff and draft](sprints/11-the-trade-overhaul.md). Biome advantages, a deeper economy, seafaring trade between known settlements, and a best-effort pass on the Sprint 10 playtest feedback.
-12. **The Visual Overhaul** (planning draft): [draft](sprints/12-the-visual-overhaul.md). A graphics-only sprint that adds detail and distinguishes scenery from gameplay signals.
+12. **Hardening** (kickoff ready): [kickoff](sprints/12-hardening.md). No new features: the planet frozen at the commit, rain from reshaped land, planet years, food by biome, the frame and tick budget, threads and saves, and the rest of the Dec 6 adversarial review.
+13. **The Visual Overhaul** (kickoff ready): [kickoff](sprints/13-the-visual-overhaul.md). A graphics-only sprint that adds detail and distinguishes scenery from gameplay signals, after Sprint 12 frees the frame budget.

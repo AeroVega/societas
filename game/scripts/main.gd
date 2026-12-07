@@ -52,6 +52,9 @@ var selected_cell := -1
 
 var _version := -1
 var _left_down := false
+# Sprint 11 (playtest): a left press that a tool or an act took is the tool's:
+# dragging on with it never moves the camera.
+var _left_tool := false
 var _stroke_open := false
 var _stroke_opposite := false  # the stroke in progress is the right button's: the brush's opposite
 var _right_down := false
@@ -340,7 +343,7 @@ func _forget_life() -> void:
 		globe.set_region(Vector3.UP, 0.0, false, 0.0)
 	_era_seen = -1
 	_film_on_commit = false
-	weather_tool = -1
+	reset_interaction_state()
 	_interrupt_seen = -1.0
 	_attention_sent = -1
 	if society_view:
@@ -575,7 +578,8 @@ func _sync_era() -> void:
 	_sync_interrupt()
 	if was == 0 and _film_on_commit:
 		_film_on_commit = false
-		weather_tool = -1
+		if globe:
+			set_tool(-1)
 		if ui:
 			ui.visible = false
 		if history_panel.visible:
@@ -590,7 +594,7 @@ func _sync_era() -> void:
 func replay_film() -> void:
 	if not locked():
 		return
-	weather_tool = -1
+	set_tool(-1)
 	if ui:
 		ui.visible = false
 	if history_panel.visible:
@@ -1087,6 +1091,17 @@ func _update_sun_from_state() -> void:
 		_sun_rate = -TAU * (1.0 / sidereal_years - cos(tilt) / year_years)
 
 
+# Sprint 11: Part 2's speed nearest to so many years a second (the scripts
+# name speeds by what they are, not by their place in the list).
+static func part2_speed(years_per_second: float) -> int:
+	var speeds: PackedFloat64Array = SimCore.society_rules()["speeds"]
+	var best := 0
+	for i in speeds.size():
+		if absf(log(speeds[i] / years_per_second)) < absf(log(speeds[best] / years_per_second)):
+			best = i
+	return best
+
+
 func speed_years_per_second() -> float:
 	if state.has("speed_years_per_second"):
 		return float(state["speed_years_per_second"])
@@ -1230,6 +1245,65 @@ func _update_cursor() -> void:
 
 # --- Input -------------------------------------------------------------------------
 
+# Nothing held, armed or half-done carries over to another planet or save:
+# no tool, brush or act armed, no stroke open, no button held, no camera drag.
+func reset_interaction_state() -> void:
+	_stroke_open = false  # (the stroke belonged to the planet before: nothing to end on this one)
+	_stroke_opposite = false
+	_release_buttons()
+	brush_kind = -1
+	act_kind = 0
+	if globe:
+		set_tool(-1)
+	else:
+		weather_tool = -1
+	if ui:
+		ui.on_brush_changed()
+		ui.on_act_changed()
+		ui.show_inspector(false)
+
+
+func _release_buttons() -> void:
+	_left_down = false
+	_right_down = false
+	_middle_down = false
+	_left_tool = false
+	if rig:
+		rig.dragging = false
+		rig.end_drag()
+
+
+# A drag ended where _unhandled_input never hears it (the button released
+# over a panel) or the window lost focus mid-drag: let go, so the camera
+# doesn't keep turning and no brush stroke stays open.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and not (event as InputEventMouseButton).pressed:
+		_after_release.call_deferred((event as InputEventMouseButton).button_index)
+
+
+func _after_release(button: int) -> void:
+	if button == MOUSE_BUTTON_LEFT and _left_down:
+		_left_down = false
+		_left_tool = false
+		if not _stroke_opposite:
+			_end_stroke()
+		_release_camera()
+	elif button == MOUSE_BUTTON_RIGHT and _right_down:
+		_right_down = false
+		if _stroke_opposite:
+			_end_stroke()
+		_release_camera()
+	elif button == MOUSE_BUTTON_MIDDLE and _middle_down:
+		_middle_down = false
+		_release_camera()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_end_stroke()
+		_release_buttons()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if sim == null:
 		return
@@ -1260,13 +1334,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				_wheel(mb)
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			_left_down = mb.pressed
+			if not mb.pressed:
+				_left_tool = false
 			if mb.pressed and weather_tool >= 0:
 				_cast_tool(mb.position)
 				_drag_moved = 1e9
+				_left_tool = true
 				return
 			if mb.pressed and act_kind > 0:
 				_do_act(mb.position)
 				_drag_moved = 1e9  # the release doesn't also select a cell
+				_left_tool = true
 				return
 			if mb.pressed:
 				_drag_moved = 0.0
@@ -1303,7 +1381,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mm := event as InputEventMouseMotion
 		if _stroke_open:
 			_apply_brush(mm.position, false)
-		elif _left_down or _right_down or _middle_down:
+		elif (_left_down and not _left_tool) or _right_down or _middle_down:
 			_drag_moved += mm.relative.length()
 			rig.drag(mm.relative)
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -1314,6 +1392,10 @@ func _unhandled_input(event: InputEvent) -> void:
 # the place it looks at, middle drag moves that place over the ground, the
 # wheel comes closer or goes higher; a click inspects, or with the rain tool
 # pays for rain. Returns true when the event was the view's.
+# Sprint 11 (playtest): with a tool armed, the left button is the tool's
+# alone: a drag after a click never turns the camera. Right drag always
+# turns it (left and right: around; up and down: higher or lower), and so do
+# the arrow keys, which nothing else uses.
 func _region_input(event: InputEvent) -> bool:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -1325,11 +1407,15 @@ func _region_input(event: InputEvent) -> bool:
 			_left_down = mb.pressed
 			if mb.pressed:
 				_drag_moved = 0.0
+				_left_tool = false
 				if weather_tool >= 0:
 					_cast_tool(mb.position)
 					_drag_moved = 1e9
-			elif _drag_moved < 4.0:
-				_select_at(mb.position)
+					_left_tool = true
+			else:
+				if _drag_moved < 4.0:
+					_select_at(mb.position)
+				_left_tool = false
 			return true
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			_right_down = mb.pressed
@@ -1341,10 +1427,20 @@ func _region_input(event: InputEvent) -> bool:
 		var mm := event as InputEventMouseMotion
 		if _middle_down:
 			region_view.pan(mm.relative)
-		elif _left_down or _right_down:
+		elif (_left_down and not _left_tool) or _right_down:
 			_drag_moved += mm.relative.length()
 			region_view.orbit(mm.relative)
 		return _left_down or _right_down or _middle_down
+	elif event is InputEventKey and event.pressed:
+		var turn := Vector2.ZERO
+		match (event as InputEventKey).keycode:
+			KEY_LEFT: turn = Vector2(-40.0, 0.0)
+			KEY_RIGHT: turn = Vector2(40.0, 0.0)
+			KEY_UP: turn = Vector2(0.0, 30.0)     # higher: looking down more steeply
+			KEY_DOWN: turn = Vector2(0.0, -30.0)
+		if turn != Vector2.ZERO:
+			region_view.orbit(turn)
+			return true
 	return false
 
 
@@ -1554,7 +1650,7 @@ func set_brush(kind: int) -> void:
 # Tools sized for the era (design notes, sprint 3): at geological speeds a
 # brush reaches twice as far and moves three times as much rock per stroke.
 func era_scale() -> float:
-	return 3.0 if state.get("speed_index", 0) >= 6 else 1.0
+	return 3.0 if state.get("speed_index", 0) >= 6 and not state.get("locked", false) else 1.0
 
 
 func set_brush_radius(km: float) -> void:

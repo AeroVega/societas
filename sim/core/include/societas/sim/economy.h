@@ -1,0 +1,172 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "societas/util/binary_io.h"
+
+namespace societas {
+
+// Sprint 11: the trade overhaul. Every village makes, uses, keeps and loses
+// six goods, and trades them along the cheapest way that is worth it. Trade
+// changes what a village makes: one whose land is good for one thing can
+// put its hands to it, and live partly on food brought from elsewhere,
+// prosperous while it comes and hungry when the way closes. Boats come when
+// a people has timber and fiber at a coast; then the sea is a road. Nothing
+// here knows the player.
+//
+// Facts first (the decision log has each number and its bend):
+// - Overland, pack animals and porters eat a load of grain in about a month
+//   on the road (sprint 7's kFoodRange); by boat a crew eats little of a
+//   cargo, and ships carried grain across seas. Sailing ships made 50 to 150
+//   km a day; walkers 20 to 30.
+// - Timber was floated down rivers and shipped by sea; overland it was
+//   carried only short distances. Livestock walked to market on its own
+//   feet. Fresh fish spoils in days; salted or dried it keeps for months.
+// - Salt, light and precious, travelled hundreds of kilometres; it cures
+//   meat and fish.
+// - Early seafaring needed timber for hulls and fiber for rope and sails;
+//   storms closed the sea for seasons, and years.
+namespace economy {
+
+// The goods. Wild food (game and wild plants) is part of a village's food
+// store but isn't traded: it is eaten where it is gathered.
+enum Good : int32_t { kGrain = 0, kLivestock = 1, kFish = 2, kSalt = 3, kTimber = 4, kFiber = 5, kWild = 6 };
+constexpr int kTradeGoods = 6;
+constexpr int kKinds = 7;
+constexpr bool is_food(int k) { return k == kGrain || k == kLivestock || k == kFish || k == kWild; }
+const char *good_name(int k);  // "grain", "livestock", "fish", "salt", "timber", "fiber", "wild food"
+
+// What people need of the non-food goods, a person a year (in "a person's
+// year" of the good: units).
+constexpr double kNeedSalt = 0.5;
+constexpr double kNeedTimber = 1.0;
+constexpr double kNeedFiber = 0.3;
+double need_of(int k);  // 0 for food (food need is the hunger model's)
+// Off-season work: hands a person gives a year to timber, fiber and salt for
+// their own needs, at no cost in food (the lean season, the evenings).
+constexpr double kHomeHands = 0.15;
+// What one hand makes in a year, by the land.
+constexpr double kSaltMake = 50.0;       // at a salt source; none elsewhere
+constexpr double kTimberBase = 2.0;      // bushes and scrub, anywhere that grows
+constexpr double kTimberForest = 14.0;   // more by how much forest the land carries
+constexpr double kFiberBase = 1.5;       // flax, nettle, bark
+constexpr double kFiberTropics = 10.0;
+// A good a village's land makes this many times better than most land is its specialty.
+constexpr double kTimberRef = 8.0, kFiberRef = 5.0, kSaltRef = 25.0;
+constexpr double kSpecialtyRatio = 1.25;
+// Specialization: hands taken from food work for the specialty, at most this share.
+constexpr double kMaxCraft = 0.5;
+constexpr double kCraftStep = 0.05;      // a year, up or down
+constexpr double kCraftDemand = 0.25;    // trade took this share of what they made: someone wants it
+constexpr double kSpecialisedNotice = 0.2;  // the record tells of a village this specialised
+// Spoilage a year, without salt and with it (sprint 7: salt halves grain's spoiling).
+constexpr double kSpoilGrain = 0.10, kSpoilGrainSalted = 0.05;
+constexpr double kSpoilMeat = 0.10, kSpoilMeatSalted = 0.05;      // livestock, kept on the hoof
+constexpr double kSpoilFish = 0.40, kSpoilFishSalted = 0.05;      // fresh fish rots; salted keeps
+constexpr double kSpoilWild = 0.10, kSpoilWildSalted = 0.05;
+constexpr double kSpoilSalt = 0.02, kSpoilTimber = 0.05, kSpoilFiber = 0.10;
+// Non-food goods: a village keeps up to this many years of its need, and sells what is beyond.
+constexpr double kKeepGoodsYears = 1.0;
+constexpr double kMaxGoodsYears = 3.0;   // stock beyond this is left to rot (booked as spoiled)
+// Timber builds granaries and houses: short of it, a village stores less and grows more slowly.
+constexpr double kStoreWithoutTimber = 0.75;
+constexpr double kGrowthWithoutTimber = 0.7;
+// Trade: a share of the surplus a season; what arrives must be at least this share of what was sent.
+constexpr double kFoodTradeShare = 0.25;   // sprint 7's kTradeShare
+constexpr double kGoodsTradeShare = 0.5;
+constexpr double kMinDelivered = 0.4;
+constexpr double kSwitchMargin = 0.05;     // a new supplier must lose this much less on the way to replace the old
+constexpr double kRouteForgetYears = 10.0; // a closed route stays on the map and in the record this long
+constexpr double kBuyShare = 0.25;         // trade brought this share of what they used: they leave the good to trade
+// Losses on the way, a day: overland, on a river, at sea, and once at each
+// end of a sea crossing (loading and landing).
+struct Carry {
+    double land, river, sea, port;
+};
+const Carry &carry_of(int k, bool salted = true);  // fish: salted at the source, or fresh
+// Seafaring.
+constexpr double kSailDays = 0.35;      // a sea cell (about 28 km) under sail
+constexpr double kBoatYears = 20.0;     // years of boats built at a coast before they sail out of sight of land
+constexpr double kBoatMet = 0.8;        // the share of timber and fiber needs met that keeps boats
+constexpr double kUpkeepMet = 0.5;      // a sailing port short of this can't keep its boats
+constexpr double kMinBoatPeople = 150.0;
+// Storms: a crossing has a stormy year this often, and a stormy year is followed by another this often.
+constexpr double kStormChance = 0.06;
+constexpr double kStormGoesOn = 0.5;
+// The reach of a village's links, in days: neighbours (sprint 7's contacts reach 24).
+constexpr double kLinkReach = 16.0;
+
+// What the land under a village makes best, 0 to 1 (from the climate's
+// normals, by the biome they make: a comparative advantage, never a ban).
+double forest_index(double rain_mm, double temp_c);
+double fiber_index(double rain_mm, double temp_c);
+
+}  // namespace economy
+
+// A year's accounting for one village, per good (units; food in person-years).
+// stock now = stock then + made + in - used - spoiled - out + other, where
+// `other` is what raids, war, floods and people leaving or arriving moved.
+struct GoodsLedger {
+    std::array<double, economy::kKinds> made{}, used{}, spoiled{}, in{}, out{}, other{};
+    std::array<double, economy::kKinds> asked{};  // what others asked of them (sent at their end)
+    void clear();
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
+};
+
+// A village's economy (saved with the village).
+struct GroupEconomy {
+    // Stocks. The food kinds sum to the village's food store (Group::stores).
+    std::array<double, economy::kKinds> stock{};
+    std::array<double, economy::kKinds> grown{};  // the crop in the field, by kind (farming)
+    GoodsLedger year, last;           // this year so far, and the last full year (to the harvest)
+    double craft = 0.0;               // share of hands on the specialty, from food work
+    int32_t specialty = -1;           // the good their land makes best (-1: none)
+    double food_in = 0.0;             // food that came by trade a year, smoothed (person-years)
+    // Last year's needs met, 0 to 1 (a new people starts without salt, and with the timber and fiber it needs).
+    double salt_met = 0.0, timber_met = 1.0, fiber_met = 1.0;
+    bool hungry_year = false;         // hungry in a season this year
+    int32_t record = -1;              // the record's entry that told of their specialising
+    uint32_t buys = 0;                // goods (bit per good) they leave to trade: an open route brings a good share of what they use
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
+};
+
+// Two villages whose reaches meet: a link of the trade network (worked out
+// once a year, saved so a loaded game trades as the running one did).
+struct TradeLink {
+    int32_t a = -1, b = -1;          // group ids, a < b
+    double land = 0.0, river = 0.0, sea = 0.0;  // days of each
+    int32_t sailor = -1;             // the people whose boats make the crossing (-1: no sea)
+    int32_t port_a = -1, port_b = -1;  // the coast cells where the sea part begins and ends
+    std::vector<int32_t> path;       // its cells, from a's to b's
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r, int cells);
+};
+
+// A good carried from one village to another (one supplier, one taker).
+struct Route {
+    int32_t id = 0;
+    int32_t from = -1, to = -1;      // group ids
+    int32_t good = 0;
+    std::vector<int32_t> hops;       // the villages it passes, from `from` to `to`
+    std::vector<int32_t> path;       // its cells
+    double land = 0.0, river = 0.0, sea = 0.0;  // days of each
+    double delivered = 1.0;          // the share of what is sent that arrives
+    bool open = true;
+    double since = 0.0, closed_years = -1.0;
+    std::string closed_why;          // why it closed, in words
+    double sent = 0.0, arrived = 0.0;           // this year
+    double sent_last = 0.0, arrived_last = 0.0; // the last full year
+    double total = 0.0;              // all that ever arrived
+    uint32_t carried_bits = 0;       // the last 32 seasons: 1 where it carried
+    int32_t record = -1;             // the record's entry for a sea route's first cargo (-2: told with another good)
+    int32_t storm_record = -1;       // the record's entry for storms that closed it
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r, int cells);
+    bool by_sea() const { return sea > 0.0; }
+};
+
+}  // namespace societas

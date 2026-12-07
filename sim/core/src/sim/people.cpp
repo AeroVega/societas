@@ -184,6 +184,8 @@ void Group::save(ByteWriter &w) const {
     w.put(diverged_since);
     w.put(divergence);
     w.put(drift_record);
+    // Sprint 11 (save version 12).
+    econ.save(w);
 }
 
 bool Group::load(ByteReader &r, int cells) {
@@ -216,10 +218,28 @@ bool Group::load(ByteReader &r, int cells) {
         return false;
     if (!get_finite(r, diverged_since) || !r.get(divergence) || divergence < 0 || divergence > 7 || !r.get(drift_record))
         return false;
+    if (!econ.load(r)) return false;
     return cell >= 0 && cell < cells && population >= 0.0 && stores >= 0.0;
 }
 
-std::string place_words(const LandYield &y, double elevation_m, double km, const std::string &bearing,
+SettlementLevel settlement_level(const Group &g, const LandYield &y, double now) {
+    const double n = std::max(g.population, 1.0);
+    const double land = std::max(y.for_way(g.way), 1.0);
+    const double worked = std::clamp(way_labour(g.way) * n / land, 0.0, 1.2);  // how fully they work their land
+    double traded = 0.0;
+    for (int k = 0; k < economy::kTradeGoods; ++k) traded += g.econ.last.in[k] + g.econ.last.out[k];
+    const double market = std::clamp(traded / n, 0.0, 2.0) / 2.0;                 // goods in and out a person, up to 2
+    const double rooted = std::clamp((now - g.founded_years) / 150.0, 0.0, 1.0) + (g.above_flood() ? 0.3 : 0.0);
+    const double score = std::log10(n) + 0.6 * worked + 0.6 * market + 0.5 * rooted;
+    SettlementLevel level = score < 3.1   ? SettlementLevel::Farmsteads
+                            : score < 3.8 ? SettlementLevel::Hamlet
+                            : score < 5.4 ? SettlementLevel::Village
+                                          : SettlementLevel::Town;
+    if (g.way != Way::Farming && level > SettlementLevel::Hamlet) level = SettlementLevel::Hamlet;
+    return level;
+}
+
+std::string place_words(const LandYield &y, double elevation_m, double km, const std::string &region,
                         double great_river_km3) {
     std::string kind;
     if (y.river && y.flow_km3 >= great_river_km3)
@@ -243,7 +263,7 @@ std::string place_words(const LandYield &y, double elevation_m, double km, const
     else
         kind = "the open land";
     if (km < 15.0) return kind + " of the homeland";
-    return kind + " " + thousands(std::round(km / 10.0) * 10.0) + " km " + bearing + " of the homeland";
+    return kind + " of " + region;
 }
 
 }  // namespace societas

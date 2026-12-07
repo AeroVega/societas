@@ -186,6 +186,8 @@ public:
     // yields (derived from saved state; rebuilt at the commit and on load).
     const SocietyWorld &society_world() const { return society_world_; }
     SocietyWorld &society_world_mut() { return society_world_; }
+    // Sprint 11 (tests and the walkthrough's saves): storms close every sea crossing for `years`.
+    void storm_the_sea(double years) { close_the_sea(society_, time_years_ + years); }
     // What the view draws of the society (texture G and the rivers), brought
     // up to date if a season or the player's weather changed it.
     const SocietyView &society_view();
@@ -197,6 +199,10 @@ public:
     // Sprint 10: what a stroke of the land brush, or laying bare salt, would do here.
     ShapePlan plan_shape(const Vec3 &where, bool raise, double step_m);
     RevealPlan plan_reveal(const Vec3 &where);
+    // Sprint 11: where salt can be laid bare in the known land (cached until the land, the salt or the known land changes).
+    const std::vector<int32_t> &reveal_candidates();
+    // Sprint 11: each group's settlement level (people.h), in the society's group order.
+    std::vector<int32_t> settlement_levels();
     // Changes whenever the player reshapes the ground (the view rebuilds its close-up terrain).
     int32_t land_serial() const { return society_.next_land_edit; }
     // The climate's normals kept at the commit, one per display cell (half floats).
@@ -238,7 +244,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 11;  // 11: sprint 10 (the ground reshaped; salt laid bare)
+    static constexpr uint32_t kSaveVersion = 12;  // 12: sprint 11 (goods, trade routes, seafaring)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -305,6 +311,9 @@ private:
 
     uint64_t tick_ = 0;
     double time_years_ = 0.0;
+    double time_carry_ = 0.0;
+    std::vector<int32_t> reveal_cells_;     // sprint 11: reveal_candidates' cache
+    std::string reveal_key_;  // sprint 11: time below the clock's resolution, carried tick to tick (slow speeds)
     int speed_index_ = kDefaultSpeedIndex;
     bool paused_ = false;
     double atmosphere_last_ = 0.0;

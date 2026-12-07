@@ -4,6 +4,7 @@
 
 #include "doctest/doctest.h"
 #include "societas/sim/simulation.h"
+#include "societas/util/binary_io.h"
 
 using namespace societas;
 
@@ -157,7 +158,39 @@ TEST_CASE("corrupt saves are rejected without touching the current planet") {
     bad = good;
     bad.push_back(0);
     CHECK_FALSE(a.load(bad.data(), bad.size(), error));
+    // A command log longer than the file could hold: refused before anything
+    // is allocated for it (with no exceptions, a 6 GB allocation would abort).
+    REQUIRE(good.size() > 8);
+    uint64_t count = 1;
+    std::memcpy(&count, good.data() + good.size() - 8, 8);
+    REQUIRE(count == 0);  // a fresh planet's log, the save's last field
+    bad = good;
+    count = uint64_t(1) << 25;
+    std::memcpy(bad.data() + bad.size() - 8, &count, 8);
+    CHECK_FALSE(a.load(bad.data(), bad.size(), error));
+    CHECK(error.find("command log") != std::string::npos);
     CHECK(a.state_hash() == hash);
+    // A fresh planet saves empty arrays; reading one copies nothing.
+    ByteWriter w;
+    w.put<uint64_t>(0);
+    ByteReader r(w.bytes().data(), w.bytes().size());
+    std::vector<float> none{1.0f};
+    CHECK(r.get_array(none, 16));
+    CHECK(none.empty());
+    CHECK(r.at_end());
+}
+
+TEST_CASE("every simulation gets its own grid generation: a new planet or a load never looks like the last") {
+    std::string error;
+    Simulation a, b;
+    REQUIRE(a.create(small_world(), error));
+    REQUIRE(b.create(small_world(), error));
+    CHECK(a.grid_generation() != b.grid_generation());
+    const std::vector<uint8_t> bytes = a.save();
+    Simulation c;
+    REQUIRE(c.load(bytes.data(), bytes.size(), error));
+    CHECK(c.grid_generation() != a.grid_generation());
+    CHECK(c.grid_generation() != b.grid_generation());
 }
 
 TEST_CASE("changing the radius changes the level and the starting atmosphere") {

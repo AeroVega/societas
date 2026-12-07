@@ -35,7 +35,7 @@ func _years() -> float:
 
 # Runs at the top speed, carrying on through any stop, until `cond` holds.
 func _run_until(cond: Callable, seconds: float) -> bool:
-	main.set_speed(4)
+	main.set_speed(main.part2_speed(30.0))
 	main.set_paused(false)
 	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
 	var note := 0
@@ -137,7 +137,7 @@ func run(main_node: Node, out_dir: String) -> void:
 		await _look(mid, 0.045, 35.0, 52.0)
 		await _shot("route")
 	# The chronicles: close up where the latest voices speak, and the panel.
-	main.set_speed(1)
+	main.set_speed(main.part2_speed(1.0))
 	main.set_paused(false)
 	await tree.create_timer(0.2).timeout
 	main.set_paused(true)
@@ -146,7 +146,7 @@ func run(main_node: Node, out_dir: String) -> void:
 		var v: Dictionary = voices[-1]
 		await _look(v["direction"], 0.03, 25.0, 45.0)
 		main.society_view._voice_seen = int(v["id"]) - 3
-		main.set_speed(1)
+		main.set_speed(main.part2_speed(1.0))
 		main.set_paused(false)
 		await tree.create_timer(1.2).timeout
 		main.set_paused(true)
@@ -205,7 +205,7 @@ func run(main_node: Node, out_dir: String) -> void:
 		main.weather_tool = -1
 		main.set_tool_target(Vector3.ZERO)
 		await _wait_for(func(): return main.state["society"]["river_moves"].size() > 0, 10.0)
-		main.set_speed(1)
+		main.set_speed(main.part2_speed(1.0))
 		main.set_paused(false)
 		await tree.create_timer(1.5).timeout
 		main.set_paused(true)

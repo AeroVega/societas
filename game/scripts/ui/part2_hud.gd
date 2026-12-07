@@ -214,7 +214,7 @@ func _build_tip() -> void:
 # --- Updates --------------------------------------------------------------------------------
 
 func update(state: Dictionary, now := false) -> void:
-	var every := 200 if int(state.get("speed_index", 1)) <= 1 else 350
+	var every := 200 if main.speed_years_per_second() <= 1.0 else 350
 	if not now and not state.get("paused", false) and Time.get_ticks_msec() - _update_ms < every:
 		return
 	_update_ms = Time.get_ticks_msec()
@@ -329,12 +329,15 @@ func _update_strip(state: Dictionary) -> void:
 		for k in ["war", "raid", "hunger"]:
 			if t.get(k, false):
 				want.append(k)
+		if float(p.get("sail_since", -1.0)) >= 0.0:
+			want.append("boat")  # sprint 11: they sail
 		if str(want) != String(badges.get_meta("key", "")):
 			badges.set_meta("key", str(want))
 			for c in badges.get_children():
 				c.queue_free()
 			for k in want:
-				badges.add_child(UiIcons.view(k, 16, HUNGER if k != "raid" else Color(1.0, 0.55, 0.35)))
+				var tint := UiTheme.VALUE if k == "boat" else (HUNGER if k != "raid" else Color(1.0, 0.55, 0.35))
+				badges.add_child(UiIcons.view(k, 16, tint))
 		(chip["button"] as Button).tooltip_text = _people_tip(p, t)
 		(chip["button"] as Button).set_pressed_no_signal(_card_people == int(p["id"]) and _card.visible)
 
@@ -383,6 +386,8 @@ func _people_tip(p: Dictionary, t: Dictionary) -> String:
 		lines.append("Some of them are hungry")
 	if t.get("raid", false):
 		lines.append("Raiders may come")
+	if float(p.get("sail_since", -1.0)) >= 0.0:
+		lines.append("They sail out of sight of land")
 	lines.append("Click for more")
 	return "\n".join(lines)
 
@@ -746,6 +751,7 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 	var hovering: bool = main.rain_hover != Vector3.ZERO and pv.get("armed", false)
 	var key := "%d|%s|%s|%s|%s|%.1f|%s|%s" % [tool, str(hovering), str(pv.get("valid", false)), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(main.shape_raise), str(main.shape_step)]
+	key += "|%d" % (pv.get("eligible", PackedVector3Array()) as PackedVector3Array).size()
 	if key == _preview_key and _preview.visible:
 		return
 	_preview_key = key
@@ -769,6 +775,11 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
 	head.add_child(cost)
 	_preview_box.add_child(head)
+	if not shape:
+		# Sprint 11 (playtest): where it can be done, before a place is picked.
+		var places := (pv.get("eligible", PackedVector3Array()) as PackedVector3Array).size()
+		_preview_box.add_child(_muted("Outlined in white: the %d %s in the known land where salt lies in a dry closed hollow" % [places, "place" if places == 1 else "places"]
+			if places > 0 else "Nowhere in the known land holds salt in a dry closed hollow"))
 	if not hovering:
 		_preview_box.add_child(_muted("Point at the land · " + ("X raise or lower · [ ] how far · " if shape else "") + "Esc cancels"))
 	elif not pv.get("valid", false):

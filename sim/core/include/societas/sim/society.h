@@ -29,12 +29,19 @@ namespace societas {
 namespace society {
 constexpr double kStartMana = 10.0;
 constexpr double kFirstHarvestMana = 20.0;
-// Part 2's speeds, years a second: from a season to three decades.
-constexpr int kSpeedCount = 5;
-constexpr std::array<double, kSpeedCount> kSpeeds = {0.25, 1.0, 3.0, 10.0, 30.0};
-constexpr std::array<const char *, kSpeedCount> kSpeedNames = {"1 season/s", "1 year/s", "3 years/s", "10 years/s",
-                                                               "30 years/s"};
-constexpr int kDefaultSpeed = 1;  // a year a second
+// Part 2's speeds, years a second: from real time (a second a second, to
+// watch the people and their boats at their own pace) to three decades.
+// Sprint 11 (playtest) added the five below a season a second.
+constexpr double kSecondYears = 1.0 / (365.25 * 86400.0);
+constexpr int kSpeedCount = 10;
+constexpr std::array<double, kSpeedCount> kSpeeds = {kSecondYears,          60.0 * kSecondYears,     3600.0 * kSecondYears,
+                                                     86400.0 * kSecondYears, 604800.0 * kSecondYears, 0.25,
+                                                     1.0,                   3.0,                     10.0,
+                                                     30.0};
+constexpr std::array<const char *, kSpeedCount> kSpeedNames = {"1 second/s", "1 minute/s", "1 hour/s",  "1 day/s",    "1 week/s",
+                                                               "1 season/s", "1 year/s",   "3 years/s", "10 years/s", "30 years/s"};
+constexpr int kSeasonSpeed = 5;   // a season a second (sprint 6's slowest)
+constexpr int kDefaultSpeed = 6;  // a year a second
 constexpr int kLastSpeedIndex = kSpeedCount - 1;
 // Problems near each other of one kind are one problem.
 constexpr double kProblemReachKm = 400.0;
@@ -247,6 +254,10 @@ public:
                const std::vector<uint16_t> &normal_rain, const Vec3 &home,
                const std::vector<Diversion> &diversions = {}, const std::vector<int32_t> &salt_cells = {});
     bool ready() const { return grid_ != nullptr; }
+    // Unique to each build, across every simulation in the process: views
+    // derived from this world key on it, so a rebuilt or different world is
+    // never mistaken for the one they were made from.
+    uint64_t generation() const { return generation_; }
     const HexGrid &grid() const { return *grid_; }
     const Drainage &drainage() const { return drainage_; }
     const std::vector<float> &elevation() const { return elevation_; }
@@ -291,8 +302,21 @@ public:
     double step_cost(int from, int e);
     // From a reached cell back to its source, the source last.
     std::vector<int32_t> path_back(int cell) const;
+    // Sprint 11: the same search for goods. Sea cells are closed to a source
+    // that doesn't sail (`sails`, per source), and a short run under sail to
+    // one that does; the results stay as for search().
+    const std::vector<int32_t> &trade_search(const std::vector<int32_t> &sources, const std::vector<uint8_t> &sails,
+                                             double max_cost);
+    // A step by trade from a cell to its neighbour (entry `e`), under sail where it is sea.
+    double trade_step(int from, int e, bool sail);
+    // The way between two cells over land only, in days (-1: none within 80 days).
+    struct LandWay {
+        double days = -1.0;
+    };
+    LandWay land_way(int from, int to);
 
 private:
+    uint64_t generation_ = 0;
     std::shared_ptr<const HexGrid> grid_;
     std::vector<float> elevation_;
     double sea_ = 0.0, radius_km_ = 6371.0;
@@ -371,6 +395,13 @@ struct Society {
     int32_t next_land_edit = 0;
     std::vector<Deposit> deposits;
     int32_t next_deposit = 0;
+    // Sprint 11: the trade network (worked out once a year), the routes goods
+    // take along it, and a storm spell forced on every sea crossing (tests and captures).
+    std::vector<TradeLink> links;
+    std::vector<Route> routes;
+    int32_t next_route = 0;
+    double storm_until = -1.0;
+    double links_years = -1.0;      // when the network was last worked out (-1: never)
 
     double population() const;
     const People *people_of(int32_t id) const;
@@ -483,5 +514,8 @@ ScoreSample score_now(const Society &s, double now_years);
 ScoreSample score_people(const Society &s, int32_t people, double now_years);
 // A people by name: "the Tavi", or the species' own name for the first people.
 std::string people_label(const Society &s, const Species &species, int32_t people);
+
+// Sprint 11: storms close every sea crossing until `until_years` (tests and captures).
+void close_the_sea(Society &s, double until_years);
 
 }  // namespace societas

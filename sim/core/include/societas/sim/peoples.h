@@ -131,6 +131,10 @@ struct People {
     bool salt_traded = false;       // salt reaches them by trade
     double population = 0.0;
     int32_t groups = 0;
+    // Sprint 11: seafaring.
+    double sail_since = -1.0;       // when they learned to sail out of sight of land (-1: not yet)
+    double boat_years = 0.0;        // years a coastal village of theirs has had timber and fiber for boats
+    int32_t sail_record = -1;
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
@@ -154,7 +158,7 @@ struct Contact {
     bool war = false;
     double war_since = -1.0, war_ended_years = -1e9;
     int32_t war_seasons = 0;
-    int32_t pressed = 0;            // seasons in a row one side has been pressed near the shared ground
+    int32_t pressed_a = 0, pressed_b = 0;  // seasons in a row each side has been pressed near the shared ground
     int32_t war_record = -1;
     int32_t war_cells = 0, war_cells_start = 0;  // shared ground now, and when it began
     double war_stake = 0.0;         // what the shared ground feeds, people a year
@@ -172,6 +176,8 @@ struct Contact {
     int32_t record = -1;            // the meeting's entry
     int32_t trade_record = -1, salt_record = -1, raid_record = -1;
     int32_t raids = 0;
+    // Sprint 11: food that arrived each way this season (worked out each season, not saved).
+    double season_ab = 0.0, season_ba = 0.0;
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);
 };
@@ -241,6 +247,11 @@ SharedOutline shared_outline(const LandUse &land, const HexGrid &grid, int32_t a
 std::string people_name(uint64_t seed, int32_t id);
 // A person's name in the same sound.
 std::string person_name(uint64_t seed, uint64_t key);
+// Sprint 11 (playtest): the land is named in regions, in the world's sound:
+// each region is one cell of a coarse grid (level 5, about 220 km across on
+// an Earth-sized planet), so its name depends only on the seed and the place.
+constexpr int kRegionLevel = 5;
+std::string region_name(uint64_t seed, const Vec3 &dir);
 
 // What makes a cell slow to cross, in days on easy ground (1 is an easy
 // cell, about 28 km): its parts, so the record can name a barrier.

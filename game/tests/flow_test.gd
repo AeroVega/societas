@@ -364,7 +364,7 @@ func _age_of_life() -> void:
 	_check(main.state["society"]["mana"] == rules["start_mana"] - rules["tools"][0]["cost"], "rain costs mana")
 	_check(main.state["society"]["events"].size() == 2 and not main.state["society"]["events"][1]["player"],
 		"and moves moisture downwind")
-	main.set_speed(1)
+	main.set_speed(main.part2_speed(1.0))
 	main.set_paused(false)
 	await _wait_for(func(): return main.state["society"]["events"].size() >= 1 and main.state["society"]["events"][0]["clouds"] > 0.5, 10.0)
 	_check(main.sim.get_texture_f_key() == 0, "the rain shows on the ground while it falls")
@@ -389,7 +389,7 @@ func _age_of_life() -> void:
 	main.set_speed(10)
 	await tree.create_timer(0.3).timeout
 	_check(main.state["speed_index"] <= rules["last_speed_index"] and main.state["speed_names"].size() == rules["speeds"].size(),
-		"Part 2 has its own speeds, a season to 30 years a second")
+		"Part 2 has its own speeds, a second to 30 years a second")
 	_check(main.ui._speed_label.text == main.state["speed_names"][main.state["speed_index"]], "and the time bar names them")
 	# Time that knows what matters: the next event pauses time, and says what it was.
 	Game.set_setting("attention", 3)
@@ -441,10 +441,58 @@ func _age_of_life() -> void:
 	# Sprint 7: the peoples, renaming, the chronicles, the river tool.
 	var so: Dictionary = main.state["society"]
 	_check(so["peoples"].size() >= 1 and String(so["peoples"][0]["name"]) == "the Flowfolk", "the first people carry the species' name")
+	# Sprint 11 (playtest): places have names, not distances from the homeland.
+	var places11: Array = []
+	for g in so["groups"]:
+		places11.append(String(g.get("place", "")))
+	_check(places11.all(func(p): return not p.contains(" km ")) and places11.all(func(p): return p.contains(" of ")),
+		"villages' places are named regions: " + ", ".join(places11.slice(0, 4)))
 	main.sim.rename_people(0, "Riverfolk")
 	await _wait_for(func(): return String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", 5.0)
 	_check(String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", "a people can be renamed")
 	_check(main.sim.get_voices().size() > 0, "the people's voices are heard")
+	# Sprint 11 (playtest): the time bar keeps its width whatever the date says.
+	var clock_text: String = main.ui._clock.text
+	main.ui._clock.text = "Year 1"
+	var w_short: float = main.ui.time_row.get_combined_minimum_size().x
+	main.ui._clock.text = "Year 12345 of the Riverfolk-and-their-long-name   ·   lean season   ·   day shown slowed"
+	var w_long: float = main.ui.time_row.get_combined_minimum_size().x
+	main.ui._clock.text = clock_text
+	_check(absf(w_short - w_long) < 0.5, "the time bar keeps one width as the date's text changes (%.0f, %.0f px)" % [w_short, w_long])
+	# Sprint 11 (playtest): slower speeds, down to real time, and the hour on the clock there.
+	var names11: PackedStringArray = main.state.get("speed_names", PackedStringArray())
+	_check(names11.size() == 10 and names11[0] == "1 second/s" and names11[5] == "1 season/s" and names11[6] == "1 year/s",
+		"Part 2's speeds reach down to a second a second: " + ", ".join(names11))
+	var speed_was: int = int(main.state["speed_index"])
+	main.set_speed(0)
+	await _wait_for(func(): return int(main.state.get("speed_index", -1)) == 0, 3.0)
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.ui._speed_label.text == "1 second/s" and main.ui._clock.text.contains(", ") and main.ui._clock.text.contains(":"),
+		"at a second a second the clock gives the day and the hour: " + main.ui._clock.text)
+	main.set_speed(speed_was)
+	await _wait_for(func(): return int(main.state.get("speed_index", -1)) == speed_was, 3.0)
+	# Sprint 11: goods, routes and boats.
+	var so11: Dictionary = main.state["society"]
+	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 7 and so11.has("routes_key")
+		and main.sim.get_trade_routes() is Array, "the state carries the goods and a key to the routes, fetched on demand")
+	var g11: Dictionary = so11["groups"][0]
+	var e11: Dictionary = main.sim.get_economy(int(g11["id"]))
+	_check((e11.get("made", PackedFloat64Array()) as PackedFloat64Array).size() == 7, "and what each village makes, uses and trades, on demand")
+	_check(main.society_view.trade != null and main.society_view.trade.get_parent() == main.society_view, "trade is drawn with the people")
+	var sea_pair := {"a": 1, "b": 2, "open": true, "sea": true, "main_good": 4, "routes": [
+		{"from": 1, "to": 2, "good": 4, "open": true, "arrived_last": 1200.0, "delivered": 0.9, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0},
+		{"from": 2, "to": 1, "good": 0, "open": true, "arrived_last": 300.0, "delivered": 0.95, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0}]}
+	var info11 := TradeView.route_info(sea_pair, {1: {"place": "the coast west"}, 2: {"place": "the coast east"}}, so11, 0.0)
+	var text11 := " | ".join(info11.get("lines", []))
+	_check(text11.contains("Timber to the coast east: 1,200 a year · 90% arrives") and text11.contains("2 days by sea"),
+		"a sea route's pointer says what it carries, how much arrives and how long it takes: " + text11)
+	var made11 := PackedFloat64Array([100.0, 0.0, 0.0, 0.0, 900.0, 10.0, 0.0])
+	var in11 := PackedFloat64Array([150.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+	var out11 := PackedFloat64Array([0.0, 0.0, 0.0, 0.0, 400.0, 0.0, 0.0])
+	var v11 := TradeView.village_lines({"population": 1000.0, "econ": {"made": made11, "in": in11, "out": out11, "craft": 0.4}}, so11)
+	_check(v11.size() >= 3 and String(v11[0]).begins_with("Makes timber, grain") and " | ".join(v11).contains("15% of their food comes by trade"),
+		"a village's pointer says what it makes and what it trades: " + " | ".join(v11))
 	main.toggle_chronicles()
 	await tree.process_frame
 	_check(main.chronicles_panel.visible and main.chronicles_panel._box.get_child_count() >= 4, "L opens the chronicles, by place")
@@ -497,17 +545,113 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return main.state.get("reveal_preview", {}).get("armed", false) and main.state["reveal_preview"].get("reason", "") != "", 5.0)
 	var vp: Dictionary = main.state.get("reveal_preview", {})
 	_check(not vp.get("valid", true) and String(vp.get("reason", "")) != "", "salt is refused where the land holds none, with the reason")
+	# Sprint 11 (playtest): the places it would accept are offered with it: none here is refused by the rule.
+	_check(vp.has("eligible") and (vp["eligible"] as PackedVector3Array).size() == (vp["eligible_corners"] as Array).size(),
+		"the salt tool marks where salt can be laid bare (%d places)" % (vp.get("eligible", PackedVector3Array()) as PackedVector3Array).size())
+	var offered_ok := true
+	for at in (vp.get("eligible", PackedVector3Array()) as PackedVector3Array).slice(0, 3):
+		main.set_tool_target(at)
+		await _wait_for(func(): return (main.state.get("reveal_preview", {}).get("direction", Vector3.ZERO) as Vector3).angle_to(at) < 1e-4, 5.0)
+		offered_ok = offered_ok and main.state["reveal_preview"].get("valid", false)
+	_check(offered_ok, "and each place marked is one the tool accepts")
+	main.set_tool_target(home)
 	_check(absf(float(main.state["society"]["mana"]) - mana_before) < 1e-6, "previews and refusals cost no mana")
+	# Sprint 11 (playtest): with a tool armed, a click and drag is the tool's; the camera doesn't turn.
+	if not main.region_view.active:
+		main.toggle_region_view()
+	_check(main.region_view.active, "the close-up view, for the camera checks")
+	if main.region_view.active:
+		var heading0: float = main.region_view.heading
+		var tilt0: float = main.region_view.tilt
+		var at: Vector2 = main.get_viewport().get_visible_rect().size * 0.5
+		_click(MOUSE_BUTTON_LEFT, true, at)
+		var drag := InputEventMouseMotion.new()
+		drag.position = at + Vector2(80, 40)
+		drag.relative = Vector2(80, 40)
+		main._unhandled_input(drag)
+		_click(MOUSE_BUTTON_LEFT, false, at + Vector2(80, 40))
+		_check(main.region_view.heading == heading0 and main.region_view.tilt == tilt0, "a drag with a tool armed doesn't turn the camera")
+		_click(MOUSE_BUTTON_RIGHT, true, at)
+		main._unhandled_input(drag)
+		_click(MOUSE_BUTTON_RIGHT, false, at)
+		_check(main.region_view.heading != heading0, "a right drag turns it")
+		var heading1: float = main.region_view.heading
+		var tilt1: float = main.region_view.tilt
+		_key(KEY_LEFT)
+		_key(KEY_DOWN)
+		_check(main.region_view.heading != heading1 and main.region_view.tilt != tilt1, "and the arrow keys turn it and tilt it")
+		# Sprint 11 (playtest): the compass turns with the view.
+		main.region_view.heading = 0.0
+		main.region_view.tilt = deg_to_rad(50.0)
+		await tree.create_timer(1.0).timeout
+		var d0: Array = main.ui.compass.directions()
+		main.region_view.heading = PI
+		await tree.create_timer(1.0).timeout
+		var d1: Array = main.ui.compass.directions()
+		_check(not d0.is_empty() and not d1.is_empty() and (d0[0] as Vector2).y < -0.5 and (d1[0] as Vector2).y > 0.5
+			and (d0[1] as Vector2).x > 0.5,
+			"the compass points north up the screen looking north, down looking south, with east to the right")
+		# Sprint 11 (playtest): the continent map follows the view, and a click on it moves the view.
+		await tree.create_timer(0.5).timeout
+		var cm: ContinentMap = main.ui.continent_map
+		_check(cm.visible and cm._tex != null and cm.to_map(main.region_view.target).distance_to(Vector2(ContinentMap.PX, ContinentMap.PX) * 0.5) < 40.0,
+			"the continent map shows the land around the view")
+		var before_t: Vector3 = main.region_view.target
+		var want_t := cm.to_dir(Vector2(ContinentMap.PX * 0.5 + 25.0, ContinentMap.PX * 0.5))
+		cm.look_at_map(Vector2(ContinentMap.PX * 0.5 + 25.0, ContinentMap.PX * 0.5))
+		_check(main.region_view.target.angle_to(before_t) > 1e-4 and main.region_view.target.angle_to(want_t) < before_t.angle_to(want_t),
+			"a click on the map moves the view toward that place")
+		# Review B3: the camera's pivot stands on the ground under its target, not at the homeland's height.
+		var pivot_here: Vector3 = main.region_view._surface_point(main.region_view.target)
+		var ground_here: PackedVector3Array = main.sim.surface_points(main.region_view.center, main.region_view.radius_km,
+			PackedVector3Array([main.region_view.target.normalized()]), main.globe.exaggeration_now, true)
+		_check(ground_here.size() == 1 and pivot_here.distance_to(ground_here[0]) < 1e-6,
+			"the close-up camera turns around the ground it looks at")
+		# Review B9: a drag released over a panel, or lost with the window's focus, lets go.
+		_click(MOUSE_BUTTON_RIGHT, true, at)
+		_check(main._right_down, "a right drag holds the camera")
+		var up_elsewhere := InputEventMouseButton.new()
+		up_elsewhere.button_index = MOUSE_BUTTON_RIGHT
+		up_elsewhere.pressed = false
+		main._input(up_elsewhere)  # the release a panel took: _unhandled_input never sees it
+		await tree.process_frame
+		_check(not main._right_down, "released over a panel, the drag lets go")
+		_click(MOUSE_BUTTON_MIDDLE, true, at)
+		main._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		_check(not main._middle_down and not main._left_down and not main._right_down, "losing the window's focus lets go of every drag")
+		# Review B1: toggled while paused, villages are placed for the view now shown.
+		main.set_paused(true)
+		await _wait_for(func(): return main.state.get("paused", false), 5.0)
+		main.toggle_region_view()
+		_check(not main.region_view.active and main.society_view._settle_key.begins_with("false|%.3f|" % Globe.EXAGGERATION),
+			"leaving the close-up view while paused places the villages for the globe")
+		main.toggle_region_view()
+		_check(main.region_view.active and main.society_view._settle_key.begins_with("true|%.3f|" % RegionView.EXAGGERATION),
+			"and coming back places them on the close-up land")
+	# Sprint 11 review: the pulse on a contact's route runs the way the goods go, and not without them.
+	_check(is_equal_approx(SocietyView.route_flow({"food_ab": 3.0, "food_ba": 0.0}, 0.5), 0.5)
+		and is_equal_approx(SocietyView.route_flow({"food_ab": 0.0, "food_ba": 2.0}, 0.5), -0.5)
+		and is_equal_approx(SocietyView.route_flow({"food_ab": 1.0, "food_ba": 1.0}, 0.5), 2.5)
+		and SocietyView.route_flow({"food_ab": 3.0}, 0.0) == 0.0,
+		"a route's pulse follows the goods' way, both ways stays put, none is still")
 	main.set_tool_target(Vector3.ZERO)
-	main.set_tool(-1)
+	# Review B9: replaying the film disarms the armed tool (the salt tool is armed above).
+	main.weather_tool = main.REVEAL_TOOL
 	main.replay_film()
 	_check(main.film.playing and not main.region_view.active, "the film can be replayed")
+	_check(main.weather_tool == -1, "and the tool armed before is put down")
 	main.film.skip()
 	main.film._finish()
 	# Back to the designed world, to begin again.
+	# Review B9: nothing armed or held carries over to the loaded world.
+	main.act_kind = 1
+	main._left_down = true
+	main._stroke_open = true
 	main.return_to_worldbuilding()
 	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._era_seen == 0, 30.0)
 	_check(not main.state.get("locked", true) and main.ui._part1_boxes[0].visible, "the world before the commit loads back")
+	_check(main.act_kind == 0 and main.brush_kind == -1 and main.weather_tool == -1 and not main._left_down and not main._stroke_open,
+		"no act, brush, tool, stroke or held button carries over to the loaded world")
 
 
 func _click(button: MouseButton, pressed: bool, at: Vector2, shift := false, ctrl := false) -> void:

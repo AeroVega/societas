@@ -201,6 +201,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         uint64_t h_key = hash64(static_cast<uint64_t>(so.land.cell.size()) ^
                                 (static_cast<uint64_t>(so.groups.size()) << 20) ^
                                 (static_cast<uint64_t>(so.season) << 40));
+        h_key = hash64(h_key ^ sim.society_world().generation());  // another planet, or reshaped land
         for (const auto &g : so.groups)
             h_key = hash64(h_key ^ (static_cast<uint64_t>(g.cell) * 131u + static_cast<uint64_t>(g.people) * 17u +
                                     static_cast<uint64_t>(std::lround(g.population * 0.25))));
@@ -563,6 +564,7 @@ bool SimRunner::handle_requests() {
         if (ok) {
             std::lock_guard<std::mutex> lock(sim_mutex_);
             sim_ = std::move(next);
+            pool_.clear();  // its buffers' keys describe the planet before
             has_planet_ = true;
             last_message_.clear();
             changed = true;
@@ -614,19 +616,26 @@ void SimRunner::publish(double tick_ms) {
         if (has_planet_) {
             if (sim_->locked()) (void)sim_->society_view();
             snap = build_snapshot(*sim_, ++version_, worker_threads_.load(), take_spare());
+            if (sim_->locked())
+                snap->settlement_levels = sim_->settlement_levels();
+            else
+                snap->settlement_levels.clear();
             {
                 std::lock_guard<std::mutex> lock(preview_mutex_);
                 snap->river_plan = RiverPlan{};
                 snap->shape_plan = ShapePlan{};
                 snap->reveal_plan = RevealPlan{};
+                snap->reveal_cells.clear();
                 if (preview_tool_ >= 0 && sim_->locked()) {
                     snap->preview_tool = preview_tool_;
                     if (preview_tool_ == kRiverToolIndex)
                         snap->river_plan = sim_->plan_river(preview_at_);
                     else if (preview_tool_ == ground::kShapeToolIndex)
                         snap->shape_plan = sim_->plan_shape(preview_at_, preview_raise_, preview_step_m_);
-                    else if (preview_tool_ == ground::kRevealToolIndex)
+                    else if (preview_tool_ == ground::kRevealToolIndex) {
                         snap->reveal_plan = sim_->plan_reveal(preview_at_);
+                        snap->reveal_cells = sim_->reveal_candidates();
+                    }
                     else
                         snap->preview = sim_->preview_weather(static_cast<WeatherTool>(preview_tool_), preview_at_);
                 }

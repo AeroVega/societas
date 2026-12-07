@@ -14,6 +14,13 @@ namespace societas {
 
 namespace {
 
+// Process-wide, so a fresh Simulation (a new planet or a load) never reuses
+// the generation of the one before it.
+int next_grid_generation() {
+    static std::atomic<int> next{0};
+    return ++next;
+}
+
 using Clock = std::chrono::steady_clock;
 double ms_since(Clock::time_point t0) { return std::chrono::duration<double, std::milli>(Clock::now() - t0).count(); }
 
@@ -125,7 +132,7 @@ void Simulation::rebuild_grid(int level) {
     if (grid_ && life_.first_life_cell >= 0 && life_.first_life_cell < grid_->cell_count())
         life_.first_life_cell = next->cell_at(grid_->center(life_.first_life_cell));
     grid_ = next;
-    ++grid_generation_;
+    grid_generation_ = next_grid_generation();
     terrain_dirty_ = true;
 }
 
@@ -294,7 +301,7 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     band_center_ = params;
     developer_mode_ = config.developer_mode;
     grid_ = grid;
-    ++grid_generation_;
+    grid_generation_ = next_grid_generation();
     elevation_ = std::move(elevation);
     atmosphere_ = starting_atmosphere(params_.radius_km);
     tick_ = 0;
@@ -523,7 +530,18 @@ void Simulation::step() {
     auto t0 = Clock::now();
     climate_->step(time_years_, dt, drivers(o), annual_climate());
     layer_times_.climate_ms = ms_since(t0);
-    time_years_ += dt;
+    if (dt < 1e-3) {
+        // Sprint 11 (playtest): at the slow speeds a tick (1/30 s of real time at a second a
+        // second) is far below the clock's resolution four billion years in (about 30 s):
+        // what doesn't fit is carried to the next tick instead of lost.
+        const double want = dt + time_carry_;
+        const double next = time_years_ + want;
+        time_carry_ = want - (next - time_years_);
+        time_years_ = next;
+    } else {
+        time_carry_ = 0.0;
+        time_years_ += dt;
+    }
 
     // Atmosphere: once per simulated year (every tick at geological speeds),
     // reading the climate's annual mean with a one-step lag (3.7).
@@ -878,7 +896,10 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         return false;
     }
     uint64_t log_count = 0;
-    if (!r.get(log_count) || log_count > (1u << 26)) {
+    // Each command takes at least its tick and type: a count the bytes left
+    // can't hold is corrupt, found before anything is allocated for it.
+    constexpr uint64_t kMinCommandBytes = sizeof(uint64_t) + sizeof(int32_t);
+    if (!r.get(log_count) || log_count > (1u << 26) || log_count > r.remaining() / kMinCommandBytes) {
         error = "corrupt command log";
         return false;
     }
@@ -903,7 +924,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     config_ = cfg;
     params_ = params.clamped();
     grid_ = HexGrid::get(level);
-    ++grid_generation_;
+    grid_generation_ = next_grid_generation();
     elevation_ = std::move(elevation);
     atmosphere_.partial_bar = std::move(partial);
     tick_ = tick;
@@ -1189,6 +1210,7 @@ double Simulation::homeland_spring(double now) const {
 }
 
 void Simulation::build_society_world() {
+    society_view_ = SocietyView{};  // derived from the world being rebuilt
     society_world_.build(grid_, elevation_, society_.sea_level_m, params_.radius_km, config_.seed, normal_temp_,
                          normal_rain_, species_.origin, society_.diversions, revealed_cells(society_));
 }
@@ -1250,6 +1272,24 @@ void Simulation::move_river(const Vec3 &where) {
 ShapePlan Simulation::plan_shape(const Vec3 &where, bool raise, double step_m) {
     if (!locked() || !society_world_.ready()) return ShapePlan{};
     return societas::plan_shape(society_, society_world_, normalize(where), raise, step_m);
+}
+
+std::vector<int32_t> Simulation::settlement_levels() {
+    std::vector<int32_t> out;
+    out.reserve(society_.groups.size());
+    for (const Group &g : society_.groups)
+        out.push_back(static_cast<int32_t>(settlement_level(g, society_world_.land(g.cell), time_years_)));
+    return out;
+}
+
+const std::vector<int32_t> &Simulation::reveal_candidates() {
+    const std::string key = std::to_string(society_.deposits.size()) + "|" + std::to_string(society_.next_land_edit) + "|" +
+                            std::to_string(static_cast<int>(society_.known_km / 25.0)) + "|" + std::to_string(society_.groups.size());
+    if (key != reveal_key_) {
+        reveal_key_ = key;
+        reveal_cells_ = locked() ? societas::reveal_candidates(society_, society_world_, society_.known_km) : std::vector<int32_t>{};
+    }
+    return reveal_cells_;
 }
 
 RevealPlan Simulation::plan_reveal(const Vec3 &where) {

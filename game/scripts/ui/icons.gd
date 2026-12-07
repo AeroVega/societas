@@ -200,6 +200,10 @@ static func draw(ci: CanvasItem, kind: String, rect: Rect2, c: Color) -> void:
 			_line(ci, r, [[0.68, 0.22], [0.84, 0.36], [0.68, 0.5]], c, w)
 			_line(ci, r, [[0.86, 0.66], [0.16, 0.66]], c, w)
 			_line(ci, r, [[0.32, 0.52], [0.16, 0.66], [0.32, 0.8]], c, w)
+		"boat":   # sprint 11: a hull and a sail
+			_line(ci, r, [[0.12, 0.66], [0.88, 0.66], [0.74, 0.84], [0.26, 0.84], [0.12, 0.66]], c, w)
+			_line(ci, r, [[0.5, 0.66], [0.5, 0.12]], c, w)
+			_poly(ci, r, [[0.54, 0.16], [0.54, 0.58], [0.82, 0.58]], c)
 		"met":   # a dashed line between two points
 			_dot(ci, r, 0.16, 0.5, 0.07, c)
 			_dot(ci, r, 0.84, 0.5, 0.07, c)

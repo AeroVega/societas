@@ -42,11 +42,15 @@ void fragment() {
 	// Contested / shared land: clean anti-aliased cartographic diagonal hatching
 	// between both peoples' colours instead of jagged triangle wedges.
 	if (v_secondary.a > 0.5) {
-		vec3 east = normalize(length(cross(vec3(0.0, 1.0, 0.0), up)) > 1e-4
-			? cross(vec3(0.0, 1.0, 0.0), up) : vec3(1.0, 0.0, 0.0));
-		vec3 north = cross(up, east);
+		// Distance east plus distance north on the sphere (radians): the
+		// stripes run diagonally at the same spacing everywhere. (The old
+		// form, dot(up, east) + dot(up, north), was 0 everywhere: east and
+		// north are both at right angles to up, so no stripe ever showed.)
+		// One seam, where longitude wraps, far from any homeland.
+		float lat = asin(clamp(up.y, -1.0, 1.0));
+		float lon = atan(up.z, up.x);
 		float stripe_freq = mix(420.0, 95.0, u_zoom_blend);
-		float diag = (dot(up, east) + dot(up, north)) * stripe_freq;
+		float diag = (lon * cos(lat) + lat) * stripe_freq;
 		float wave = sin(diag * PI);
 		float fw = max(fwidth(wave), 0.02);
 		float stripe = smoothstep(-fw, fw, wave);

@@ -190,7 +190,7 @@ func _borders() -> void:
 	if not trading.is_empty():
 		var path: PackedVector3Array = trading[0]["path"]
 		await _look(path[path.size() / 2], 0.075, 0.0, 58.0)
-		main.set_speed(0)
+		main.set_speed(main.part2_speed(0.25))
 		main.set_paused(false)
 		for f in 3:
 			await tree.create_timer(0.7).timeout
@@ -202,7 +202,7 @@ func _borders() -> void:
 # any stop except the ones in `stop_kinds` (the interrupt's kind), where it
 # returns with time stopped.
 func _run_until(cond: Callable, seconds: float, speed: int, stop_kinds := []) -> bool:
-	main.set_speed(speed)
+	main.set_speed(main.part2_speed([0.25, 1.0, 3.0, 10.0, 30.0][speed]))  # sprint 9's speed numbers: a season to 30 years a second
 	main.set_paused(false)
 	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
 	while Time.get_ticks_msec() < end:
@@ -308,7 +308,7 @@ func _war() -> void:
 			await _shot("war_5_years_in_why")
 			main.ui.part2._set_tip({})
 	# The motion of it: frames a second apart at a season a second.
-	main.set_speed(0)
+	main.set_speed(main.part2_speed(0.25))
 	main.set_paused(false)
 	for f in 4:
 		await tree.create_timer(1.0).timeout

@@ -115,6 +115,10 @@ var _locked_shown := false
 var _skip_button: Button
 var _attention_button: MenuButton
 var _stopped_icon: UiIcons.IconView
+const CLOCK_WIDTH := 430          # sprint 11: the date's fixed width in the time bar
+var time_row: HBoxContainer       # the time bar's row (its width is checked by the flow test)
+var compass: Compass              # sprint 11: north, south, east and west on screen
+var continent_map: ContinentMap   # sprint 11: the land around the view, in the corner (Part 2)
 var _overlay_panel: PanelContainer
 
 
@@ -140,6 +144,12 @@ func setup(main_node: Node) -> void:
 	add_child(_flash)
 	_build_alarm()
 	_build_ripple()
+	compass = Compass.new()  # sprint 11 (playtest)
+	add_child(compass)
+	compass.setup(main)
+	continent_map = ContinentMap.new()  # sprint 11 (playtest): Part 2's map, at continent scale
+	add_child(continent_map)
+	continent_map.setup(main)
 	minimaps = MinimapPanel.new()
 	add_child(minimaps)
 	minimaps.setup(main)
@@ -679,6 +689,7 @@ func _build_time_bar() -> void:
 	row.add_child(UiIcons.button("slower", "Slower (−)", func(): main.set_speed(maxi(_state.get("speed_index", 3) - 1, 0))))
 	_speed_label = Label.new()
 	_speed_label.custom_minimum_size = Vector2(110, 0)
+	_speed_label.clip_text = true
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_speed_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_speed_label)
@@ -701,8 +712,14 @@ func _build_time_bar() -> void:
 		pop.add_radio_check_item("Stop time: " + String(Game.ATTENTION_NAMES[i]).to_lower(), i)
 	pop.id_pressed.connect(func(i): Game.set_setting("attention", i))
 	row.add_child(_attention_button)
+	# Sprint 11 (playtest): the bar keeps one width, so its buttons stay put
+	# as the date's text grows and shrinks: the clock has a fixed width (a
+	# longer text is cut short with an ellipsis), and the stopped icon keeps
+	# its place when hidden.
 	_clock = Label.new()
-	_clock.custom_minimum_size = Vector2(300, 0)
+	_clock.custom_minimum_size = Vector2(CLOCK_WIDTH, 0)
+	_clock.clip_text = true
+	_clock.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_clock.mouse_filter = Control.MOUSE_FILTER_PASS
 	_clock.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_clock.tooltip_text = "When the real day or year passes too fast to follow, the globe shows them slowed:\nthe day-night line turns once every 20 seconds and the seasons cycle once a minute."
@@ -712,7 +729,12 @@ func _build_time_bar() -> void:
 	_stopped_icon.mouse_filter = Control.MOUSE_FILTER_PASS
 	_stopped_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_stopped_icon.visible = false
-	row.add_child(_stopped_icon)
+	var stopped_slot := CenterContainer.new()
+	stopped_slot.custom_minimum_size = Vector2(22, 22)
+	stopped_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stopped_slot.add_child(_stopped_icon)
+	row.add_child(stopped_slot)
+	time_row = row
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(6, 0)
 	row.add_child(gap)
@@ -823,7 +845,8 @@ func _build_help() -> void:
 		["F", "Fast forward to the next event"],
 		["Pointer on the land", "What is there: a village, a route, a mark, trouble"],
 		["Click a village", "Its people's card"],
-		["Drag / middle-drag / wheel", "In the homeland view: turn the camera, move it over the land, come closer"],
+		["Right-drag / middle-drag / wheel", "In the homeland view: turn the camera, move it over the land, come closer (left-drag turns it too when no tool is armed)"],
+		["Arrow keys", "In the homeland view: turn the camera around, and tilt it up or down"],
 		["Space / Esc during the film", "Pause or continue / skip to the species"],
 	]:
 		var k := Label.new()
@@ -946,7 +969,7 @@ func _set_strength(v: float) -> void:
 # Tools sized for the era: at geological speeds the brush reaches twice as
 # far and each stroke moves three times as much rock (main.era_scale()).
 func _sync_era(state: Dictionary) -> void:
-	var geological: bool = state.get("speed_index", 0) >= 6
+	var geological: bool = state.get("speed_index", 0) >= 6 and not state.get("locked", false)
 	var size_max := 6000.0 if geological else 3000.0
 	if _brush_size.max_value != size_max:
 		_brush_size.max_value = size_max
@@ -1351,6 +1374,13 @@ func _clock_text(state: Dictionary) -> String:
 		var their: String = Part2Hud.SEASON_NAMES[clampi(int(state.get("society", {}).get("season_of_year", 0)), 0, 3)]
 		# Their own season, in their own hemisphere: not the planet's northern one.
 		text = "Year %d of %s   ·   %s" % [int(floor(since / year_years)) + 1, who, their]
+		# Sprint 11 (playtest): at a day a second or slower, the day of the year and the hour.
+		if main.speed_years_per_second() <= 86400.0 / (365.25 * 86400.0) * 1.0001:
+			var day_hours: float = maxf(float(state["params"].get("day_length_hours", 24.0)), 0.1)
+			var hours: float = t * 365.25 * 24.0
+			var of_day := fposmod(hours / day_hours, 1.0) * day_hours
+			var day_of_year := int(fposmod(since, year_years) / year_years * float(o["year_days"])) + 1
+			text += "   ·   day %d, %02d:%02d" % [day_of_year, int(of_day), int(fposmod(of_day, 1.0) * 60.0)]
 	if main.illustrative_sky:
 		text += "   ·   day shown slowed"
 	return text

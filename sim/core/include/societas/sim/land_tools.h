@@ -141,6 +141,10 @@ bool shape_land(Society &s, SocietyWorld &world, const Species &species, const S
                 std::vector<float> &elevation, std::vector<uint16_t> &normal_temp, double now_years);
 
 RevealPlan plan_reveal(const Society &s, SocietyWorld &world, const Vec3 &where);
+// Sprint 11 (playtest): every district within `reach_km` of the homeland
+// where plan_reveal would lay bare salt (the same rule, cell by cell; a
+// quick test of the land and the hollow only skips districts it would refuse).
+std::vector<int32_t> reveal_candidates(const Society &s, SocietyWorld &world, double reach_km);
 // Pays and records a supported reveal. The world must then be rebuilt (it
 // reads the deposits) and `land_shaped` called.
 bool reveal_salt(Society &s, SocietyWorld &world, const Species &species, const RevealPlan &plan, double now_years);

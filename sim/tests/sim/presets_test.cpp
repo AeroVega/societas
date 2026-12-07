@@ -220,6 +220,7 @@ TEST_CASE("the core holds the parameters inside the tuning band") {
     Simulation sim;
     std::string error;
     REQUIRE(sim.create(preset_world(c), error));
+    const int created = sim.grid_generation();
     const PlanetParams center = sim.band_center();
     PlanetParams wild;
     wild.radius_km = 12000.0;
@@ -246,7 +247,7 @@ TEST_CASE("the core holds the parameters inside the tuning band") {
     sim.apply(Command::set_params(low, kParamEccentricity | kParamTilt));
     CHECK(sim.params().eccentricity == 0.0);  // the band never goes below the engine's range
     CHECK(sim.params().axial_tilt_deg == doctest::Approx(center.axial_tilt_deg - 3.0));
-    CHECK(sim.grid_generation() == 1);
+    CHECK(sim.grid_generation() == created);  // the grid was not rebuilt
 
     // Developer mode opens the engine's ranges; leaving it brings the planet back.
     sim.apply(Command::set_developer_mode(true));

@@ -3,6 +3,7 @@
 #include "society_internal.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -475,6 +476,14 @@ void Society::save(ByteWriter &w) const {
     w.put<uint32_t>(static_cast<uint32_t>(deposits.size()));
     for (const Deposit &d : deposits) d.save(w);
     w.put(next_deposit);
+    // Sprint 11.
+    w.put<uint32_t>(static_cast<uint32_t>(links.size()));
+    for (const TradeLink &l : links) l.save(w);
+    w.put<uint32_t>(static_cast<uint32_t>(routes.size()));
+    for (const Route &r : routes) r.save(w);
+    w.put(next_route);
+    w.put(storm_until);
+    w.put(links_years);
 }
 
 bool Society::load(ByteReader &r, int cells) {
@@ -563,6 +572,16 @@ bool Society::load(ByteReader &r, int cells) {
     for (Deposit &d : deposits)
         if (!d.load(r, cells)) return false;
     if (!r.get(next_deposit)) return false;
+    // Sprint 11.
+    if (!r.get(n) || n > 65536) return false;
+    links.resize(n);
+    for (TradeLink &l : links)
+        if (!l.load(r, cells)) return false;
+    if (!r.get(n) || n > 65536) return false;
+    routes.resize(n);
+    for (Route &rt : routes)
+        if (!rt.load(r, cells)) return false;
+    if (!r.get(next_route) || !get_finite(r, storm_until) || !get_finite(r, links_years)) return false;
     for (const Group &g : groups)
         if (!people_of(g.people)) return false;
     return true;
@@ -586,6 +605,8 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
                          double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
                          const std::vector<uint16_t> &normal_rain, const Vec3 &home,
                          const std::vector<Diversion> &diversions, const std::vector<int32_t> &salt_cells) {
+    static std::atomic<uint64_t> next_generation{0};
+    generation_ = ++next_generation;
     grid_ = std::move(grid);
     salt_cells_ = salt_cells;
     std::sort(salt_cells_.begin(), salt_cells_.end());
@@ -676,7 +697,7 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
 std::string SocietyWorld::place_of(int c) {
     const LandYield &y = land(c);
     const double km = angle_between(home_, grid_->center(c)) * radius_km_;
-    return place_words(y, elevation_[c] - sea_, km, bearing_text(home_, grid_->center(c)), drainage::kGreatRiverKm3);
+    return place_words(y, elevation_[c] - sea_, km, region_name(seed_, grid_->center(c)), drainage::kGreatRiverKm3);
 }
 
 const WeatherYear &SocietyWorld::year(int32_t index) {
@@ -868,6 +889,63 @@ const std::vector<int32_t> &SocietyWorld::search(const std::vector<int32_t> &sou
     return reached_;
 }
 
+// Sprint 11: the same search for goods: the sea closed to sources that don't
+// sail, a short run under sail to those that do.
+double SocietyWorld::trade_step(int from, int e, bool sail) {
+    const int to = grid_->neighbor(e);
+    auto days = [&](int c) {
+        if (elevation_[c] > sea_) return travel(c);
+        return sail ? economy::kSailDays : std::numeric_limits<double>::infinity();
+    };
+    return 0.5 * (days(from) + days(to)) * grid_->neighbor_distance(e) * radius_km_ / cell_km_;
+}
+
+const std::vector<int32_t> &SocietyWorld::trade_search(const std::vector<int32_t> &sources, const std::vector<uint8_t> &sails,
+                                                       double max_cost) {
+    for (const int32_t c : reached_) {
+        dist_[c] = std::numeric_limits<double>::infinity();
+        owner_[c] = -1;
+        from_[c] = -1;
+    }
+    reached_.clear();
+    using Item = std::pair<double, int32_t>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+    for (size_t i = 0; i < sources.size(); ++i) {
+        const int32_t c = sources[i];
+        if (c < 0 || c >= grid_->cell_count() || dist_[c] == 0.0) continue;
+        if (owner_[c] < 0) reached_.push_back(c);
+        dist_[c] = 0.0;
+        owner_[c] = static_cast<int32_t>(i);
+        from_[c] = -1;
+        open.emplace(0.0, c);
+    }
+    while (!open.empty()) {
+        const auto [d, c] = open.top();
+        open.pop();
+        if (d > dist_[c]) continue;
+        const bool sail = owner_[c] >= 0 && owner_[c] < static_cast<int32_t>(sails.size()) && sails[owner_[c]] != 0;
+        for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e) {
+            const int k = grid_->neighbor(e);
+            const double nd = d + trade_step(c, e, sail);
+            if (!(nd <= max_cost) || nd >= dist_[k]) continue;
+            if (owner_[k] < 0) reached_.push_back(k);
+            dist_[k] = nd;
+            owner_[k] = owner_[c];
+            from_[k] = c;
+            open.emplace(nd, k);
+        }
+    }
+    return reached_;
+}
+
+SocietyWorld::LandWay SocietyWorld::land_way(int from, int to) {
+    LandWay w;
+    if (from < 0 || to < 0) return w;
+    trade_search({from}, {0}, 80.0);
+    if (std::isfinite(dist_[to])) w.days = dist_[to];
+    return w;
+}
+
 std::vector<int32_t> SocietyWorld::path_back(int cell) const {
     std::vector<int32_t> out;
     int guard = 0;
@@ -879,12 +957,14 @@ std::vector<int32_t> SocietyWorld::path_back(int cell) const {
 
 namespace detail {
 
-double store_cap(const Group &g) { return g.population * way_store_years(g.way); }
+// Sprint 11: short of timber, granaries are smaller.
+double store_cap(const Group &g) { return g.population * way_store_years(g.way) * timber_store_factor(g); }
 
-// What a group's people can raise in a normal year: their labour or their land, whichever is less.
+// What a group's people can raise in a normal year: their labour or their
+// land, whichever is less (sprint 11: less the hands given to their specialty).
 double normal_food(SocietyWorld &world, const Group &g) {
     const LandYield &y = world.land(g.cell);
-    return std::min(way_labour(g.way) * g.population, y.for_way(g.way));
+    return std::min(way_labour(g.way) * g.population * (1.0 - g.econ.craft), y.for_way(g.way));
 }
 
 // The share of their land a group works: past about 0.85 it is crowded.
@@ -1180,6 +1260,8 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.way = way_for(s, world.land(cell));
     g.first_crop = g.way == Way::Farming;
     g.population = from.population * share;
+    econ_follow(from);
+    econ_split(from, g, share);  // sprint 11: its share of the goods
     g.stores = from.stores * share;
     from.population -= g.population;
     from.stores -= g.stores;
@@ -1890,6 +1972,7 @@ void step_season(Ctx &x) {
     const size_t count = s.groups.size();
     for (size_t i = 0; i < count; ++i) {
         Group &g = s.groups[i];
+        econ_follow(g);  // sprint 11: the food kinds follow whatever changed the store since last season
         const LandYield &y = world.land(g.cell);
         const SeasonWeather w = world.season_weather(g.cell, yi, s.season, from, to, s.events);
         const SeasonFood f = season_food(y, g.way, w), fn = season_food(y, g.way, w, true);
@@ -1911,7 +1994,7 @@ void step_season(Ctx &x) {
             // Still gathering while the first crop grows.
             const double wild = std::min(people::kForageLabour * g.population, y.forage);
             const SeasonFood fw = season_food(y, Way::Foraging, w), fwn = season_food(y, Way::Foraging, w, true);
-            g.stores += wild * kForageSeason[sy] * fw.total;
+            econ_store(g, food_parts(y, Way::Foraging, true), wild * kForageSeason[sy] * fw.total);
             gained += wild * kForageSeason[sy] * fw.total;
             gained_natural += wild * kForageSeason[sy] * fwn.total;
         }
@@ -1920,6 +2003,7 @@ void step_season(Ctx &x) {
                 gained += cap / 3.0 * f.total;
                 gained_natural += cap / 3.0 * fn.total;
                 g.grown += cap / 3.0 * f.total;
+                econ_grow(g, food_parts(y, g.way, false), cap / 3.0 * f.total);
                 g.grown_natural += cap / 3.0 * fn.total;
                 g.year_dry += f.dry / 3.0;
                 g.year_flood += f.flood / 3.0;
@@ -1928,7 +2012,7 @@ void step_season(Ctx &x) {
         } else {
             gained = cap * kForageSeason[sy] * f.total;
             gained_natural = cap * kForageSeason[sy] * fn.total;
-            g.stores += gained;
+            econ_store(g, food_parts(y, g.way, false), gained);
         }
         credit_events(x, g, w, gained, gained_natural, from, to);
         // A flood soaks the granaries too, unless they stand above the flood line (sprint 8).
@@ -1938,7 +2022,7 @@ void step_season(Ctx &x) {
             if (g.above_flood())
                 g.kept_dry += soaked;
             else
-                g.stores -= soaked;
+                econ_take(g, soaked, false);
         }
         // Eating: stores spread over the seasons until food comes again.
         const double n = std::max(g.population, 1.0);
@@ -1950,9 +2034,10 @@ void step_season(Ctx &x) {
         const int horizon = seasonal ? 2 : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
         const double ration = std::clamp(g.stores / (need * horizon), 0.0, 1.0);
         const double eaten = need * ration;
-        g.stores = std::max(0.0, g.stores - eaten);
+        econ_take(g, eaten, true);
         g.hunger = 1.0 - ration;
-        g.stores *= 1.0 - spoil_per_year(s, g) * 0.25;
+        econ_spoil(g, 0.25);  // sprint 11: each kind at its own rate, slower with salt
+        econ_crafts(x, g);    // sprint 11: timber, fiber and salt made, used and spoiled
         // The harvest comes in at the end of its season.
         if (g.way == Way::Farming && harvest) {
             g.last_harvest = g.grown;
@@ -1964,7 +2049,7 @@ void step_season(Ctx &x) {
                 g.harvest_rain = g.year_rain / g.year_seasons;
                 g.harvest_river = g.year_river / g.year_seasons;
             }
-            g.stores += g.grown;
+            econ_harvest(g);  // the crop, by kind, into the store
             g.grown = g.grown_natural = 0.0;
             g.first_crop = false;
         }
@@ -1974,7 +2059,7 @@ void step_season(Ctx &x) {
             g.year_seasons = 0;
             g.year_dry = g.year_flood = g.year_cold = 0.0;
         }
-        g.stores = std::min(g.stores, store_cap(g));
+        econ_cap(g, store_cap(g));
         if (harvest || g.way != Way::Farming) g.fed_at_harvest = g.stores / n;
         // Births and deaths.
         double dead = 0.0;
@@ -1989,11 +2074,14 @@ void step_season(Ctx &x) {
             const double r = way_growth(g.way);
             // They keep a margin (the preventive check): growth slows as what
             // their land could feed per person falls toward it, and stops there.
-            const double room = y.for_way(g.way) / n;
-            g.population += g.population * r * 0.25 * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
+            // Sprint 11: food that comes by trade counts as land they have, and
+            // short of timber they build, and grow, more slowly.
+            const double room = (y.for_way(g.way) + g.econ.food_in) / n;
+            g.population += g.population * r * 0.25 * timber_growth_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
                             std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
         }
         if (g.hunger > society::kCrisisHunger) {
+            g.econ.hungry_year = true;
             ++g.hungry_seasons;
             g.well_seasons = 0;
             anyone_hungry = true;
@@ -2113,6 +2201,7 @@ void step_season(Ctx &x) {
     // Sprint 7: once a year the routes, the peoples and their contacts; every
     // season, what passes between peoples.
     if (harvest) yearly_peoples(x);
+    if (harvest) yearly_trade(x);  // sprint 11: accounts, specialization, seafaring, the network
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     seasonal_contact(x);
     // The next season begins: the outlook is as of its start.
@@ -2162,6 +2251,9 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     key = hash64(key ^ static_cast<uint64_t>(s.next_group) << 20 ^ static_cast<uint64_t>(s.groups.size()) << 40);
     key = hash64(key ^ static_cast<uint64_t>(std::llround(s.known_km)));
     key = hash64(key ^ static_cast<uint64_t>(s.next_river_move) * 0xD1B54A32D192ED03ull);
+    // The world it was drawn from: shaped land, salt laid bare, a moved river
+    // or another planet rebuild it, between seasons too.
+    key = hash64(key ^ world.generation() * 0x94D049BB133111EBull);
     for (const Group &g : s.groups) key = hash64(key ^ static_cast<uint64_t>(g.cell) * 31u ^ static_cast<uint64_t>(g.way));
     key |= 1u;  // never 0, the empty view's key
     if (key == v.key && !v.cells.empty()) return;

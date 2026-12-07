@@ -272,7 +272,11 @@ TEST_CASE("the land brush through the simulation: charged once, saved, reopened 
     CHECK(a.state_hash() == before_hash);
     const double mana = a.society().mana;
     const float h = a.elevation()[c0];
+    const uint64_t view_key = a.society_view().key;
     a.apply(Command::shape_land(at, true, ground::kMinStepM));
+    // The view (rivers, Texture G) is drawn again from the new ground at once,
+    // without waiting for a season to pass.
+    CHECK(a.society_view().key != view_key);
     CHECK(a.elevation()[c0] == doctest::Approx(h + ground::kMinStepM));
     CHECK(a.society().mana == doctest::Approx(mana - plan.cost));
     CHECK(a.society().land_edits.size() == 1);
@@ -285,6 +289,9 @@ TEST_CASE("the land brush through the simulation: charged once, saved, reopened 
     std::string error;
     REQUIRE(b.load(bytes.data(), bytes.size(), error));
     CHECK(b.state_hash() == a.state_hash());
+    // Another simulation's grid and world are never taken for this one's.
+    CHECK(b.grid_generation() != a.grid_generation());
+    CHECK(b.society_world().generation() != a.society_world().generation());
     CHECK(b.society().land_edits.size() == 1);
     CHECK(b.elevation()[c0] == a.elevation()[c0]);
     run_years(a, 25.0);
@@ -564,4 +571,39 @@ TEST_CASE("ground raised in a river's way turns the water, and the stroke rememb
     REQUIRE(copy.load(rd, l.grid->cell_count()));
     CHECK(copy.land_edits.size() == s.land_edits.size());
     CHECK(copy.land_edits.front().water_lost == s.land_edits.front().water_lost);
+}
+
+// Sprint 11 (playtest): the hint shows where salt can be laid bare before
+// the player picks a place: exactly the districts the rule itself accepts.
+TEST_CASE("the salt hint marks exactly the districts where salt can be laid bare, and no others") {
+    SaltLand sl;
+    Land &l = sl.l;
+    Normals n(l);
+    SocietyWorld w;
+    rebuild(l, n, Society{}, w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    s.mana = 100.0;
+    const double reach = 2000.0;
+    const std::vector<int32_t> hint = reveal_candidates(s, w, reach);
+    std::set<int32_t> marked(hint.begin(), hint.end());
+    int accepted = 0, checked = 0;
+    for (int c = 0; c < l.grid->cell_count(); ++c) {
+        if (w.distance_km(w.home(), l.grid->center(c)) > reach) continue;
+        ++checked;
+        const bool valid = plan_reveal(s, w, l.grid->center(c)).valid;
+        accepted += valid ? 1 : 0;
+        INFO("cell " << c);
+        CHECK(valid == (marked.count(c) == 1));
+    }
+    MESSAGE(hint.size() << " districts marked of " << checked << " within reach");
+    CHECK(marked.count(sl.dry_hollow) == 1);
+    CHECK(marked.count(sl.wet_hollow) == 0);
+    CHECK(marked.count(sl.dry_flat) == 0);
+    CHECK(accepted == static_cast<int>(hint.size()));
+    // Laid bare, it is no longer offered.
+    REQUIRE(reveal_salt(s, w, sp, plan_reveal(s, w, l.grid->center(sl.dry_hollow)), 0.0));
+    rebuild(l, n, s, w);
+    const std::vector<int32_t> after = reveal_candidates(s, w, reach);
+    CHECK(std::find(after.begin(), after.end(), sl.dry_hollow) == after.end());
 }

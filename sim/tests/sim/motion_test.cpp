@@ -134,6 +134,39 @@ TEST_CASE("land two peoples both work is mixed; land between far villages is no 
     CHECK(index_of(fu, l.at(350.0, 0.0)) < 0);
 }
 
+TEST_CASE("herders' land reaches two steps over land, never across a strait") {
+    Land l;
+    const HexGrid &g = *l.grid;
+    const int a = l.at(0.0, 0.0);
+    // A strait: one neighbour of the village is sea. The district beyond it,
+    // next to no other of the village's neighbours, is across the water.
+    const int k = g.neighbor(g.neighbor_begin(a));
+    l.elev[k] = -200.0f;
+    int beyond = -1;
+    for (int f = g.neighbor_begin(k); f < g.neighbor_end(k) && beyond < 0; ++f) {
+        const int j = g.neighbor(f);
+        if (j == a || adjacent(g, a, j) || !l.on_land(j)) continue;
+        int via_land = 0;
+        for (int h = g.neighbor_begin(j); h < g.neighbor_end(j); ++h) {
+            const int m = g.neighbor(h);
+            via_land += m != k && adjacent(g, a, m) && l.on_land(m) ? 1 : 0;
+        }
+        if (via_land == 0) beyond = j;
+    }
+    REQUIRE(beyond >= 0);
+    std::vector<Group> herd(1);
+    herd[0].cell = a;
+    herd[0].population = 2000.0;
+    herd[0].way = Way::Herding;
+    const LandUse u = land_use(herd, g, l.elev, 0.0);
+    CHECK(index_of(u, k) < 0);       // the sea is no one's
+    CHECK(index_of(u, beyond) < 0);  // nor the shore across it
+    // Two steps out over land, the herds do reach.
+    int far = 0;
+    for (const int32_t c : u.cell) far += c != a && !adjacent(g, a, c) ? 1 : 0;
+    CHECK(far > 0);
+}
+
 // --- Phase 2: a route's traffic -----------------------------------------------------------------
 
 TEST_CASE("a route's traffic is the food it carried last year: busy in a lean year, nothing once no one needs it") {
@@ -410,7 +443,10 @@ TEST_CASE("war: neighbours who share land, one side pressed for seasons, go to w
     while (n.contact()->war && seasons < 2 * war::kMaxSeasons) {
         n.hungry_season();
         ++seasons;
-        if (n.contact()->war) CHECK(n.contact()->food_total == carried);
+        if (n.contact()->war) {
+            CHECK(n.contact()->food_total == carried);
+            CHECK(n.contact()->state == ContactState::Raiding);  // never "trading" while at war
+        }
     }
     INFO("war lasted " << seasons << " seasons; deaths " << n.contact()->war_deaths_a << " / " << n.contact()->war_deaths_b);
     REQUIRE(!n.contact()->war);
@@ -423,6 +459,29 @@ TEST_CASE("war: neighbours who share land, one side pressed for seasons, go to w
     for (int k = 0; k < 8; ++k) n.hungry_season();
     CHECK(!n.contact()->war);
     CHECK(titled(n.s, "War:") == 1);
+}
+
+TEST_CASE("each side's pressure counts on its own: three seasons of one and one of the other is no war") {
+    Neighbours n(2);
+    REQUIRE(n.contact() != nullptr);
+    for (int season = 0; season < war::kPressSeasons - 1; ++season) n.hungry_season();  // the Kesh, pressed
+    REQUIRE(!n.contact()->war);
+    REQUIRE(n.contact()->pressed_b == war::kPressSeasons - 1);
+    // The Kesh are fed; now the Folk go short, for one season.
+    for (Group &g : n.s.groups) {
+        if (g.people == 0) {
+            g.stores = 0.05 * g.population;
+            g.food_year = 0.35;
+        } else {
+            g.stores = std::max(g.stores, 1.5 * g.population);
+            g.food_year = std::max(g.food_year, 1.1);
+        }
+    }
+    advance_society(n.s, n.w, n.sp, n.s.season_end_years());
+    INFO("pressed: Folk " << n.contact()->pressed_a << ", Kesh " << n.contact()->pressed_b);
+    CHECK(!n.contact()->war);
+    CHECK(n.contact()->pressed_a <= 1);
+    CHECK(titled(n.s, "War:") == 0);
 }
 
 TEST_CASE("raids that don't become war: hungry neighbours who share no land raid, and that is all") {

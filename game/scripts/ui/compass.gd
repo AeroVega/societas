@@ -1,0 +1,89 @@
+# Sprint 11 (playtest): north, south, east and west on the screen. A small
+# dial in the top-right corner that turns with the view: its N points the way
+# north runs across the land at the middle of the screen (the planet's spin
+# axis is north), close up or from orbit. Over open space it fades out.
+class_name Compass
+extends Control
+
+const SIZE := 64.0
+var main: Node
+var _north := Vector2(0.0, -1.0)   # on screen, from the middle of the view
+var _east := Vector2(1.0, 0.0)
+var _shown := 0.0
+var _drawn := Vector3.INF
+
+
+func setup(main_node: Node) -> void:
+	main = main_node
+	name = "Compass"
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	tooltip_text = "Compass: N points north across the land at the middle of the view"
+	set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	custom_minimum_size = Vector2(SIZE, SIZE)
+	size = Vector2(SIZE, SIZE)
+	offset_left = -SIZE - 16.0
+	offset_right = -16.0
+	offset_top = 60.0
+	offset_bottom = 60.0 + SIZE
+
+
+# The screen directions of north and east at the place under the middle of the view.
+func directions() -> Array:
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam == null or main == null:
+		return []
+	var mid := get_viewport().get_visible_rect().size * 0.5
+	var at: Vector3 = main.pick(mid)
+	if at == Vector3.ZERO:
+		return []
+	var f: Array = RegionView.frame_at(at)
+	var p := at
+	var eps := 0.002 * at.length()
+	if cam.is_position_behind(p):
+		return []
+	var s0 := cam.unproject_position(p)
+	var n := cam.unproject_position(p + (f[1] as Vector3) * eps) - s0
+	var e := cam.unproject_position(p + (f[2] as Vector3) * eps) - s0
+	if n.length() < 1e-3 or e.length() < 1e-3:
+		return []
+	return [n.normalized(), e.normalized()]
+
+
+func _process(_delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	var d := directions()
+	var want := 1.0 if not d.is_empty() else 0.0
+	if not d.is_empty():
+		_north = d[0]
+		_east = d[1]
+	var shown := move_toward(_shown, want, 0.1)
+	var key := Vector3(snappedf(_north.angle(), 0.01), snappedf(_east.angle(), 0.01), shown)
+	if key != _drawn:
+		_drawn = key
+		queue_redraw()
+	_shown = shown
+	main._prof("compass_frame", t0)
+
+
+func _draw() -> void:
+	if _shown <= 0.01:
+		return
+	var c := size * 0.5
+	var r := SIZE * 0.5 - 2.0
+	var a := _shown
+	draw_circle(c, r, Color(0.08, 0.09, 0.11, 0.72 * a))
+	draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.25 * a), 1.5, true)
+	# The needle: north red, south pale.
+	var tip := c + _north * (r - 14.0)
+	var tail := c - _north * (r - 14.0)
+	var side := Vector2(-_north.y, _north.x) * 4.0
+	draw_colored_polygon(PackedVector2Array([tip, c + side, c - side]), Color(0.95, 0.36, 0.28, a))
+	draw_colored_polygon(PackedVector2Array([tail, c + side, c - side]), Color(0.85, 0.85, 0.85, 0.8 * a))
+	var font := get_theme_default_font()
+	var fs := 12
+	for item in [["N", _north, Color(1.0, 0.55, 0.45)], ["S", -_north, Color(0.9, 0.9, 0.9)], ["E", _east, Color(0.9, 0.9, 0.9)],
+			["W", -_east, Color(0.9, 0.9, 0.9)]]:
+		var at: Vector2 = c + (item[1] as Vector2) * (r - 7.0)
+		var text: String = item[0]
+		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(font, at + Vector2(-w * 0.5, fs * 0.38), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(item[2], a))

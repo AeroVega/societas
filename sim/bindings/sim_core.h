@@ -105,9 +105,14 @@ public:
     // The record of crises and interventions, and the dials over time.
     godot::Array get_record() const;
     godot::Dictionary get_scores() const;
+    // Sprint 11: on demand, not in every state: open routes that carried at least `min_carried` a
+    // year (0: all), and closed ones on the map for a while (with `with_closed`; else only by sea).
+    godot::Array get_trade_routes(double min_carried = 0.0, bool with_closed = true) const;
+    godot::Dictionary get_economy(int group) const;
     // Directions placed on the surface as drawn: the close-up patch's
     // detailed terrain around `center` (within `radius_km`), or the globe's
     // smooth surface (detail false), at `exaggeration`.
+    void set_region_patch(const godot::Vector3 &center, double radius_km, int side);
     godot::PackedVector3Array surface_points(const godot::Vector3 &center, double radius_km,
                                              const godot::PackedVector3Array &directions, double exaggeration,
                                              bool detail) const;
@@ -150,6 +155,12 @@ public:
     godot::Dictionary get_arrow_cells(int level) const;
     int cell_at(const godot::Vector3 &direction) const;
     godot::Dictionary cell_info(int cell) const;
+    // Sprint 11: for the continent map: each direction's district and its height above the sea (the globe's surface).
+    godot::Dictionary map_samples(const godot::PackedVector3Array &dirs) const;
+    // Sprint 11: the continent map's picture: `px` square, `half_span_km` from the centre to each side
+    // (azimuthal equidistant, north up): sea and land by height, the peoples' lands tinted.
+    godot::Ref<godot::Image> continent_map_image(const godot::Vector3 &center, double half_span_km, int px,
+                                                 const godot::PackedColorArray &people_colours, double tint) const;
     godot::Vector3 cell_center(int cell) const;
 
     // Synchronous queries (wait for the current tick).
@@ -187,4 +198,9 @@ private:
     std::shared_ptr<const societas::Snapshot> held_;
     GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_;
     godot::PackedFloat32Array settlement_buffer_;
+    // Sprint 11: the close-up patch the view shows (its centre, reach and
+    // vertices across): surface_points places things on it as drawn.
+    godot::Vector3 patch_center_;
+    double patch_radius_km_ = 0.0;
+    int patch_side_ = 0;
 };
