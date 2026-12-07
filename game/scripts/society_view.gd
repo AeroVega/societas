@@ -98,6 +98,8 @@ var _war_mat: ShaderMaterial
 var _route_mat: ShaderMaterial
 var _settlement_mat: ShaderMaterial
 var trade: TradeView               # sprint 11: goods routes and boats
+var places: PlacesView             # sprint 13: the villages, harbours, roads and ruins as models
+var scenery: SceneryView           # sprint 13: trees and stones on the land close up
 var _territory_key := ""
 var _traffic_phase := 0.0          # how far the dots have travelled (follows time: still when paused)
 var _traffic_ms := 0
@@ -206,6 +208,13 @@ func setup(main_node: Node) -> void:
 	trade = TradeView.new()
 	add_child(trade)
 	trade.setup(main, self)
+	# Sprint 13: places and the land's scenery drawn with models made in Blender.
+	places = PlacesView.new()
+	add_child(places)
+	places.setup(main, self)
+	scenery = SceneryView.new()
+	add_child(scenery)
+	scenery.setup(main)
 
 
 func clear() -> void:
@@ -261,6 +270,10 @@ func clear() -> void:
 	_voice_key_seen = -1
 	if trade:
 		trade.clear()
+	if places:
+		places.clear()
+	if scenery:
+		scenery.clear()
 	main.globe.set_marks([])
 
 
@@ -288,6 +301,7 @@ func _forget_placement() -> void:
 	_drift_key = ""
 	_war_key = ""
 	trade.forget_layout()
+	places.forget_layout()
 
 
 # The ground under it changed without a snapshot (the close-up view entered
@@ -320,6 +334,8 @@ func sync(state: Dictionary) -> void:
 	_sync_war(state)
 	_sync_routes(state)
 	trade.sync(state)
+	_sync_season(state)
+	places.sync(state)
 	_sync_land_marks(state)
 	_sync_old_sites(state)
 	_sync_voices(state)
@@ -483,7 +499,21 @@ func _sync_settlements(state: Dictionary) -> void:
 	var mm := _settlements.multimesh
 	# Zero-allocation C++ MultiMesh bulk buffer fill (transforms + status colours + custom data).
 	main.sim.sync_settlement_multimesh(mm, points, _exaggeration(), close)
+	# Sprint 13: close up and regional the places' models stand for the village (PlacesView); the
+	# cluster's huts stay for the globe view, and its medallion from orbit.
+	_settlement_mat.set_shader_parameter("huts_shown", 0.0 if places.active() else 1.0)
 	_lands.multimesh.instance_count = 0
+
+
+# Sprint 13: the society's season (0, 1 and 2 grow, the harvest ends 2, 3 is
+# lean), with how far into it, for the crops and the leaves the models show.
+func _sync_season(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var span := float(so.get("season_years", 0.25))
+	var into := clampf((float(state.get("era_years", 0.0)) - float(so.get("season_start_years", 0.0))) / maxf(span, 1e-6), 0.0, 0.999)
+	var season := float(int(so.get("season", 0)) % 4) + into
+	for m in SceneryAssets.all_materials():
+		m.set_shader_parameter("society_season", season)
 
 
 # Where a village stands: its district's centre, or, above the flood line
@@ -1431,7 +1461,9 @@ func _sync_old_sites(state: Dictionary) -> void:
 	var lift := 60.0 * _exaggeration() / (planet * 1000.0)
 	# Close up, footings a few hundred metres across in a ring a few km wide;
 	# from orbit the bare ground alone, larger, to be found at all.
-	fmm.instance_count = sites.size() * FOOTINGS_PER_SITE if close else 0
+	# Sprint 13: the places view draws the footings as ruins (PlacesView); these boxes are the fallback.
+	var footings := close and not places.active()
+	fmm.instance_count = sites.size() * FOOTINGS_PER_SITE if footings else 0
 	gmm.instance_count = sites.size()
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
@@ -1442,7 +1474,7 @@ func _sync_old_sites(state: Dictionary) -> void:
 		# Grey-green, grown over: not the dark of a burned village or the grey of one abandoned in a raid.
 		gmm.set_instance_transform(i, _disc_at(at, 10.0 if close else 22.0, lift * 0.5))
 		gmm.set_instance_color(i, Color(0.46, 0.52, 0.42, 0.8))
-		if close:
+		if footings:
 			var east := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
 			var north := up.cross(east).normalized()
 			var site_key := int(m.get("cell", i))

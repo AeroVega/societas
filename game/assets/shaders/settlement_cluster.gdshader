@@ -15,6 +15,7 @@ global uniform float u_planet_time;
 
 uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
 uniform float day_night = 1.0;
+uniform float huts_shown = 1.0;  // sprint 13: 0 where the places' models stand for the village (region view)
 
 varying vec4 v_col;
 varying vec4 v_custom;
@@ -41,7 +42,7 @@ void vertex() {
 		float hut = floor(UV.y / 0.05 + 0.5);
 		float level = INSTANCE_CUSTOM.w;
 		float shown = level < 0.5 ? 1.0 : (level < 1.5 ? 3.0 : 7.0);
-		if (hut >= shown) part_scale = 0.0;
+		if (hut >= shown || huts_shown < 0.5) part_scale = 0.0;
 	}
 	VERTEX *= part_scale;
 
