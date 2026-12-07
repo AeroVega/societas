@@ -346,6 +346,7 @@ TEST_CASE("salt laid bare only where the planet holds it: a dry closed hollow, n
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     s.mana = 100.0;
+    s.known_km = people::kMaxKnownKm;  // sprint 12: the tools reach the known land; these places are in it
     REQUIRE(w.drainage().filled_m[sl.dry_hollow] - l.elev[sl.dry_hollow] >= ground::kHollowM);
     REQUIRE_FALSE(w.land(sl.dry_hollow).salt);
     // Unsupported: refused, free, nothing made.
@@ -610,7 +611,9 @@ TEST_CASE("the salt hint marks exactly the districts where salt can be laid bare
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     s.mana = 100.0;
-    const double reach = 2000.0;
+    // Sprint 12: the salt tool reaches the known land, so the hint looks as far.
+    s.known_km = people::kMaxKnownKm;
+    const double reach = s.known_km;
     const std::vector<int32_t> hint = reveal_candidates(s, w, reach);
     std::set<int32_t> marked(hint.begin(), hint.end());
     int accepted = 0, checked = 0;

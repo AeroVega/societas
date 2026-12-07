@@ -453,6 +453,7 @@ TEST_CASE("consequences come due: those who farmed the old bed go hungry, and th
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     s.mana = 100.0;
+    s.known_km = people::kMaxKnownKm;  // sprint 12: the river tool reaches the known land; the rivers here are in it
     RiverPlan plan;
     for (const int32_t c : w.drainage().order) {
         const int32_t below = w.drainage().receiver[c];
@@ -600,6 +601,10 @@ TEST_CASE("on a real world, a moved river takes its new channel, though the land
     const SocietyWorld &w = sim.society_world();
     const Drainage &d = w.drainage();
     // A plan whose channel starts on a cell that drains straight back into the river.
+    // (Sprint 12: the tool reaches only the known land; this test is about the
+    // drainage, so it plans as if the whole planet were known.)
+    Society wide = sim.society();
+    wide.known_km = 1e9;
     RiverPlan plan;
     for (const int32_t c : d.order) {
         if (d.flow_km3[c] < rivers::kMinFlowKm3 || d.lake[c]) continue;
@@ -609,7 +614,7 @@ TEST_CASE("on a real world, a moved river takes its new channel, though the land
             for (int e2 = w.grid().neighbor_begin(k); e2 < w.grid().neighbor_end(k); ++e2) {
                 const int t = w.grid().neighbor(e2);
                 if (!d.land[t] || d.flow_km3[t] >= drainage::kRiverKm3) continue;
-                const RiverPlan p = sim.plan_river(w.grid().center(t));
+                const RiverPlan p = plan_river(wide, sim.society_world_mut(), w.grid().center(t));
                 if (p.valid && p.from == c && !p.channel.empty() && d.receiver[p.channel.front()] == c) {
                     plan = p;
                     break;

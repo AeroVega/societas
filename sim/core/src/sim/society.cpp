@@ -1496,6 +1496,13 @@ void describe(Ctx &x, Problem &p) {
             p.target = g ? world.grid().center(g->cell) : p.center;
             break;
     }
+    // Sprint 12 (decision 3): the weather reaches only the known land, so the
+    // place it could answer from is drawn back along the river until it is in reach.
+    if (g && world.distance_km(world.home(), p.target) > x.s.known_km) {
+        for (double km = 200.0; km > 0.0 && world.distance_km(world.home(), p.target) > x.s.known_km; km -= 50.0)
+            p.target = upstream_of(world, g->cell, km);
+        if (world.distance_km(world.home(), p.target) > x.s.known_km) p.target = world.grid().center(g->cell);
+    }
     if (g) p.place = g->place;
     p.cause_record = -1;
     trace_river(x, p);  // sprint 7: a moved river's consequences
@@ -2396,6 +2403,12 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     s.season = k % people::kSeasons;
     s.season_start_years = spring_years + static_cast<double>(k) * s.season_years;
     s.known_km = species.region_km;
+    // Sprint 12 (decision 3): the tools reach the known land, and the people
+    // know the plain the eons put within their reach (up to 450 km out), where
+    // the first paid rain can bring the first harvest.
+    if (species.plain_cell >= 0 && world.ready())
+        s.known_km = std::clamp(std::max(s.known_km, world.distance_km(world.home(), species.plain) + people::kKnownMarginKm),
+                                eon::kHomelandRadiusKm, people::kMaxKnownKm);
     s.attention = Attention::Problems;
     s.last_hunger_years = now;
     s.last_plenty_years = now;

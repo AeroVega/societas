@@ -557,3 +557,31 @@ TEST_CASE("the first warning answered and ignored (diagnostic)" * doctest::skip(
         report(s, variant == 0 ? "ignored" : "answered");
     }
 }
+
+// Sprint 12 (decision 3): the weather reaches only the known land, so where
+// the game says the weather could answer a trouble is always in reach, and the
+// first rain on the homeland's plain can be cast.
+TEST_CASE("every trouble's answer and the plain's first rain lie in the known land") {
+    Simulation sim;
+    committed(sim);
+    const Society &s = sim.society();
+    auto in_reach = [&](const Vec3 &at) {
+        return angle_between(normalize(at), sim.species().origin) * sim.params().radius_km <= s.known_km + 1e-6;
+    };
+    CHECK(in_reach(sim.species().plain));
+    CHECK(sim.preview_weather(WeatherTool::Rain, sim.species().plain).valid);
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    int seen = 0;
+    for (int i = 0; i < 6000 && sim.era_years() < 400.0; ++i) {
+        sim.step();
+        for (const Problem &p : s.problems) {
+            ++seen;
+            INFO("problem " << p.id);
+            CHECK(in_reach(p.target));
+        }
+    }
+    MESSAGE(seen << " problem readings checked");
+    CHECK(seen > 0);
+}

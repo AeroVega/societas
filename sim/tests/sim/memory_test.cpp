@@ -646,9 +646,16 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
     std::vector<int32_t> told_before;
     for (const Myth &m : s.myths)
         if (m.kind == MythKind::Flood) told_before.push_back(m.id);
-    const bool sites_before = std::any_of(s.marks.begin(), s.marks.end(), [](const Mark &m) { return m.kind == MarkKind::OldVillage; });
-    MESSAGE(told_before.size() << " flood stories before the move");
-    CHECK(!sites_before);
+    // Any old village site already standing belongs to one of those earlier stories.
+    int sites_before = 0;
+    for (const Mark &m : s.marks) {
+        if (m.kind != MarkKind::OldVillage) continue;
+        ++sites_before;
+        bool earlier = false;
+        for (const Myth &my : s.myths) earlier = earlier || (my.id == m.myth && std::find(told_before.begin(), told_before.end(), my.id) != told_before.end());
+        CHECK(earlier);
+    }
+    MESSAGE(told_before.size() << " flood stories and " << sites_before << " old sites before the move");
     REQUIRE(s.mana >= rivers::kCost);
     sim.apply(Command::move_river(sim.grid().center(173818)));
     REQUIRE(s.river_moves.size() == 1);
@@ -667,8 +674,10 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
     for (const RecordEntry &e : s.record)
         if (e.id == story->act_record) flood = &e;
     REQUIRE(flood != nullptr);
-    INFO("the story: " << story->title << " (year " << story->years << "), from: " << flood->title
-                       << " | " << flood->cause);
+    // Copied: INFO is evaluated lazily, and the record and myths grow below.
+    const std::string told = "the story: " + story->title + " (year " + std::to_string(story->years) + "), from: " +
+                             flood->title + " | " + flood->cause;
+    INFO(told);
     CHECK(flood->cause_record == moved);  // its "because of" (the cause's words follow whichever villages are hit each season)
     // The villages that rose above the flood line, for the flood stories told (sprint 11: in this
     // history the traced story's hardest-hit village stands on a coast, not on flood ground, so by
