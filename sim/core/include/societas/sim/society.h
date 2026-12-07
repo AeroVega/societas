@@ -254,6 +254,10 @@ public:
                const std::vector<uint16_t> &normal_rain, const Vec3 &home,
                const std::vector<Diversion> &diversions = {}, const std::vector<int32_t> &salt_cells = {});
     bool ready() const { return grid_ != nullptr; }
+    // Unique to each build, across every simulation in the process: views
+    // derived from this world key on it, so a rebuilt or different world is
+    // never mistaken for the one they were made from.
+    uint64_t generation() const { return generation_; }
     const HexGrid &grid() const { return *grid_; }
     const Drainage &drainage() const { return drainage_; }
     const std::vector<float> &elevation() const { return elevation_; }
@@ -312,6 +316,7 @@ public:
     LandWay land_way(int from, int to);
 
 private:
+    uint64_t generation_ = 0;
     std::shared_ptr<const HexGrid> grid_;
     std::vector<float> elevation_;
     double sea_ = 0.0, radius_km_ = 6371.0;

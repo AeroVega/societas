@@ -272,7 +272,11 @@ TEST_CASE("the land brush through the simulation: charged once, saved, reopened 
     CHECK(a.state_hash() == before_hash);
     const double mana = a.society().mana;
     const float h = a.elevation()[c0];
+    const uint64_t view_key = a.society_view().key;
     a.apply(Command::shape_land(at, true, ground::kMinStepM));
+    // The view (rivers, Texture G) is drawn again from the new ground at once,
+    // without waiting for a season to pass.
+    CHECK(a.society_view().key != view_key);
     CHECK(a.elevation()[c0] == doctest::Approx(h + ground::kMinStepM));
     CHECK(a.society().mana == doctest::Approx(mana - plan.cost));
     CHECK(a.society().land_edits.size() == 1);
@@ -285,6 +289,9 @@ TEST_CASE("the land brush through the simulation: charged once, saved, reopened 
     std::string error;
     REQUIRE(b.load(bytes.data(), bytes.size(), error));
     CHECK(b.state_hash() == a.state_hash());
+    // Another simulation's grid and world are never taken for this one's.
+    CHECK(b.grid_generation() != a.grid_generation());
+    CHECK(b.society_world().generation() != a.society_world().generation());
     CHECK(b.society().land_edits.size() == 1);
     CHECK(b.elevation()[c0] == a.elevation()[c0]);
     run_years(a, 25.0);

@@ -1364,13 +1364,14 @@ Dictionary SimCore::get_state() const {
         Dictionary land;
         PackedInt32Array cell_ids, people_ids, other_ids, corner_counts, edge_people;
         PackedVector3Array centers, corners, edge_a, edge_b, edge_in;
-        int64_t key = static_cast<int64_t>(lu.cell.size());
+        uint64_t key = lu.cell.size();  // unsigned: it wraps, never overflows
         for (size_t i = 0; i < lu.cell.size(); ++i) {
             const int c = lu.cell[i];
             cell_ids.push_back(c);
             people_ids.push_back(lu.people[i]);
             other_ids.push_back(lu.other[i]);
-            key = key * 1000003 + c * 131 + lu.people[i] * 7 + lu.other[i];
+            key = key * 1000003u + static_cast<uint64_t>(c) * 131u + static_cast<uint64_t>(lu.people[i]) * 7u +
+                  static_cast<uint64_t>(static_cast<int64_t>(lu.other[i]));
             centers.push_back(to_godot(s.grid->center(c)));
             const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
             corner_counts.push_back(n);
@@ -1392,7 +1393,7 @@ Dictionary SimCore::get_state() const {
         land["edge_b"] = edge_b;
         land["edge_people"] = edge_people;
         land["edge_inside"] = edge_in;
-        land["key"] = key;
+        land["key"] = static_cast<int64_t>(key);
         society["land_use"] = land;
     }
     society["peoples"] = peoples;
@@ -1459,23 +1460,23 @@ Dictionary SimCore::get_state() const {
         PackedStringArray goods;
         for (int k = 0; k < core::economy::kKinds; ++k) goods.push_back(String(core::economy::good_name(k)));
         society["goods"] = goods;
-        int64_t key = static_cast<int64_t>(so.routes.size()) * 1000003 + so.next_route;
+        uint64_t key = so.routes.size() * 1000003u + static_cast<uint64_t>(so.next_route);  // unsigned: it wraps
         int open = 0, sea = 0;
         for (const core::Route &r : so.routes) {
-            key = key * 31 + r.id * 7 + (r.open ? 1 : 0) + static_cast<int64_t>(std::log1p(std::max(0.0, r.arrived_last)) * 2.0) * 3 +
-                  static_cast<int64_t>(r.path.size()) * 13;
+            key = key * 31u + static_cast<uint64_t>(r.id) * 7u + (r.open ? 1u : 0u) +
+                  static_cast<uint64_t>(std::log1p(std::max(0.0, r.arrived_last)) * 2.0) * 3u + r.path.size() * 13u;
             open += r.open ? 1 : 0;
             sea += r.open && r.sea > 0.0 ? 1 : 0;
         }
-        society["routes_key"] = key;
+        society["routes_key"] = static_cast<int64_t>(key);
         society["routes_open"] = open;
         society["routes_by_sea"] = sea;
         society["storm_until"] = so.storm_until;
     }
     society["river_moves_made"] = so.next_river_move;  // never falls (old moves are dropped after 300 years)
-    int64_t voice_key = so.next_voice;
-    for (const auto &v : so.voices) voice_key = voice_key * 31 + (v.resolved ? 1 : 0);
-    society["voice_key"] = voice_key;
+    uint64_t voice_key = static_cast<uint64_t>(so.next_voice);  // unsigned: it wraps, never overflows
+    for (const auto &v : so.voices) voice_key = voice_key * 31u + (v.resolved ? 1u : 0u);
+    society["voice_key"] = static_cast<int64_t>(voice_key);
     society["voice_count"] = static_cast<int64_t>(so.voices.size());
     // The record's newest change, so the view rebuilds it only then.
     uint64_t record_key = so.record.size();  // unsigned: it wraps, by design

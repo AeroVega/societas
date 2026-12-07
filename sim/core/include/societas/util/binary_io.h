@@ -51,7 +51,7 @@ public:
     }
     bool get_string(std::string &s, size_t max_size = 1 << 20) {
         uint32_t n = 0;
-        if (!get(n) || n > max_size || pos_ + n > size_) return fail();
+        if (!get(n) || n > max_size || n > remaining()) return fail();
         s.assign(reinterpret_cast<const char *>(data_ + pos_), n);
         pos_ += n;
         return true;
@@ -59,20 +59,21 @@ public:
     template <typename T>
     bool get_array(std::vector<T> &v, size_t max_count) {
         uint64_t n = 0;
-        if (!get(n) || n > max_count || pos_ + n * sizeof(T) > size_) return fail();
+        if (!get(n) || n > max_count || n > remaining() / sizeof(T)) return fail();
         v.resize(static_cast<size_t>(n));
-        std::memcpy(v.data(), data_ + pos_, static_cast<size_t>(n) * sizeof(T));
+        if (n > 0) std::memcpy(v.data(), data_ + pos_, static_cast<size_t>(n) * sizeof(T));  // (no copy from nothing)
         pos_ += static_cast<size_t>(n) * sizeof(T);
         return true;
     }
     bool get_raw(void *out, size_t size) {
-        if (pos_ + size > size_) return fail();
+        if (size > remaining()) return fail();
         std::memcpy(out, data_ + pos_, size);
         pos_ += size;
         return true;
     }
     bool ok() const { return ok_; }
     bool at_end() const { return pos_ == size_; }
+    size_t remaining() const { return size_ - pos_; }
 
 private:
     bool fail() {

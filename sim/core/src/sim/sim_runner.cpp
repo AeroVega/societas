@@ -201,6 +201,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         uint64_t h_key = hash64(static_cast<uint64_t>(so.land.cell.size()) ^
                                 (static_cast<uint64_t>(so.groups.size()) << 20) ^
                                 (static_cast<uint64_t>(so.season) << 40));
+        h_key = hash64(h_key ^ sim.society_world().generation());  // another planet, or reshaped land
         for (const auto &g : so.groups)
             h_key = hash64(h_key ^ (static_cast<uint64_t>(g.cell) * 131u + static_cast<uint64_t>(g.people) * 17u +
                                     static_cast<uint64_t>(std::lround(g.population * 0.25))));
@@ -563,6 +564,7 @@ bool SimRunner::handle_requests() {
         if (ok) {
             std::lock_guard<std::mutex> lock(sim_mutex_);
             sim_ = std::move(next);
+            pool_.clear();  // its buffers' keys describe the planet before
             has_planet_ = true;
             last_message_.clear();
             changed = true;

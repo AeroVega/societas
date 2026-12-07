@@ -3,6 +3,7 @@
 #include "society_internal.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -604,6 +605,8 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
                          double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
                          const std::vector<uint16_t> &normal_rain, const Vec3 &home,
                          const std::vector<Diversion> &diversions, const std::vector<int32_t> &salt_cells) {
+    static std::atomic<uint64_t> next_generation{0};
+    generation_ = ++next_generation;
     grid_ = std::move(grid);
     salt_cells_ = salt_cells;
     std::sort(salt_cells_.begin(), salt_cells_.end());
@@ -2248,6 +2251,9 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     key = hash64(key ^ static_cast<uint64_t>(s.next_group) << 20 ^ static_cast<uint64_t>(s.groups.size()) << 40);
     key = hash64(key ^ static_cast<uint64_t>(std::llround(s.known_km)));
     key = hash64(key ^ static_cast<uint64_t>(s.next_river_move) * 0xD1B54A32D192ED03ull);
+    // The world it was drawn from: shaped land, salt laid bare, a moved river
+    // or another planet rebuild it, between seasons too.
+    key = hash64(key ^ world.generation() * 0x94D049BB133111EBull);
     for (const Group &g : s.groups) key = hash64(key ^ static_cast<uint64_t>(g.cell) * 31u ^ static_cast<uint64_t>(g.way));
     key |= 1u;  // never 0, the empty view's key
     if (key == v.key && !v.cells.empty()) return;
