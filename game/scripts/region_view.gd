@@ -36,6 +36,9 @@ var _task_side := 0
 var side := 0                   # vertices across the installed patch (sprint 11)
 var _task_arrays: Array = []
 var _task_generation := 0
+var _rebuild_wanted := false    # a rebuild asked for while the worker was busy
+var _pivot := Vector3.ZERO       # the ground under the camera's target, and what it was found for
+var _pivot_key := ""
 var _generation := 0            # bumped by forget(): a new or loaded planet
 var _blend := 1.0
 var _blend_from := Transform3D.IDENTITY
@@ -83,7 +86,9 @@ func build(state: Dictionary) -> bool:
 	var grid_tail := "|%d|" % state.get("grid_generation", -1)
 	var same_land := _mesh.mesh != null and _built_for.begins_with(str(dir) + "|") and _built_for.contains(grid_tail)
 	if same_land:
-		if _task < 0:
+		if _task >= 0:
+			_rebuild_wanted = _task_key != key  # built when this one finishes
+		else:
 			_task_key = key
 			_task_radius = want
 			_task_side = across
@@ -118,6 +123,7 @@ func _install(arrays: Array, key: String) -> bool:
 # belong to the planet before.
 func forget() -> void:
 	_generation += 1
+	_rebuild_wanted = false
 	_built_for = ""
 	_mesh.mesh = null
 	side = 0
@@ -146,6 +152,12 @@ func _poll_task() -> void:
 		main.sim.set_region_patch(center, radius_km, side)
 		if active:
 			main.globe.set_region(center, angle(), true, 0.0)
+		main.society_view.replace()  # things stand on the new mesh
+	if _rebuild_wanted:
+		# A request that came while the worker was busy (a second paused
+		# stroke): build for the state as it is now.
+		_rebuild_wanted = false
+		build(main.state)
 
 
 func angle() -> float:
@@ -176,6 +188,7 @@ func enter(glide := true) -> void:
 		_blend = 1.0
 		main.globe.set_exaggeration(EXAGGERATION)
 		main.globe.set_near(1.0)
+		main.society_view.replace()  # at the close-up exaggeration now, paused or not
 	camera.current = true
 	_apply()
 
@@ -188,6 +201,7 @@ func leave() -> void:
 	if not (main.film and main.film.playing):
 		main.sun_hold = Vector3.ZERO
 	main.globe.set_region(center, angle(), false, 1.0 if main.state.get("locked", false) else 0.0)
+	main.society_view.replace()  # back at the globe's exaggeration
 	main.rig.camera.current = true
 	for r in _rain_nodes:
 		r.emitting = false
@@ -205,13 +219,18 @@ static func frame_at(dir: Vector3) -> Array:
 	return [up, north, east]
 
 
+# The ground under a place as the patch draws it (the sea flat), so the
+# camera's pivot sits on the land it looks at, not at the homeland's height.
+# Kept while the place, the patch and the exaggeration stay the same.
 func _surface_point(dir: Vector3) -> Vector3:
-	var p: Dictionary = main.state.get("params", {})
-	var h := 0.0
-	var cell: int = main.state.get("species", {}).get("origin_cell", -1)
-	if cell >= 0:
-		h = maxf(main.sim.cell_info(cell).get("elevation_m", 0.0), p.get("ocean_level_m", 0.0))
-	return dir.normalized() * (1.0 + main.globe.exaggeration_now * h / (p.get("radius_km", 6371.0) * 1000.0))
+	var key := "%s|%s|%.1f|%d|%.3f|%s" % [str(dir), str(center), radius_km, side, main.globe.exaggeration_now, _built_for]
+	if key == _pivot_key:
+		return _pivot
+	var pts: PackedVector3Array = main.sim.surface_points(center, radius_km, PackedVector3Array([dir.normalized()]),
+		main.globe.exaggeration_now, true)
+	_pivot = pts[0] if pts.size() == 1 else dir.normalized()
+	_pivot_key = key
+	return _pivot
 
 
 func _desired() -> Transform3D:
@@ -243,6 +262,7 @@ func _process(delta: float) -> void:
 		if _blend >= 1.0:
 			main.globe.set_exaggeration(EXAGGERATION)
 			main.globe.set_near(1.0)
+			main.society_view.replace()
 	dist = lerpf(dist, _target_dist, 1.0 - exp(-8.0 * delta))
 	_apply()
 	_sync_rain()

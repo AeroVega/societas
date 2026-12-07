@@ -271,6 +271,31 @@ func _exaggeration() -> float:
 	return main.globe.exaggeration_now
 
 
+# Everything placed on the ground is placed again at the next sync.
+func _forget_placement() -> void:
+	_settle_key = ""
+	_river_geometry_key = ""
+	_territory_key = ""
+	_route_key = ""
+	_sites_key = ""
+	_marks_key = ""
+	_names_key = ""
+	_preview_key = ""
+	_land_key = ""
+	_drift_key = ""
+	_war_key = ""
+	trade.forget_layout()
+
+
+# The ground under it changed without a snapshot (the close-up view entered
+# or left, its exaggeration settled, or its patch grew): place it all again
+# now. While paused no snapshot comes to do it.
+func replace() -> void:
+	_forget_placement()
+	if not main.state.is_empty():
+		sync(main.state)
+
+
 # Called with every snapshot.
 func sync(state: Dictionary) -> void:
 	if not state.get("locked", false) or (main.film and main.film.playing):
@@ -283,18 +308,7 @@ func sync(state: Dictionary) -> void:
 	var land_serial: int = int(state.get("society", {}).get("land_serial", 0))
 	if land_serial != _land_serial_seen:
 		_land_serial_seen = land_serial
-		_settle_key = ""
-		_river_geometry_key = ""
-		_territory_key = ""
-		_route_key = ""
-		_sites_key = ""
-		_marks_key = ""
-		_names_key = ""
-		_preview_key = ""
-		_land_key = ""
-		_drift_key = ""
-		_war_key = ""
-		trade.forget_layout()
+		_forget_placement()
 	_sync_settlements(state)
 	_sync_rivers()
 	_sync_peoples(state)

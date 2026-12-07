@@ -601,16 +601,57 @@ func _age_of_life() -> void:
 		cm.look_at_map(Vector2(ContinentMap.PX * 0.5 + 25.0, ContinentMap.PX * 0.5))
 		_check(main.region_view.target.angle_to(before_t) > 1e-4 and main.region_view.target.angle_to(want_t) < before_t.angle_to(want_t),
 			"a click on the map moves the view toward that place")
+		# Review B3: the camera's pivot stands on the ground under its target, not at the homeland's height.
+		var pivot_here: Vector3 = main.region_view._surface_point(main.region_view.target)
+		var ground_here: PackedVector3Array = main.sim.surface_points(main.region_view.center, main.region_view.radius_km,
+			PackedVector3Array([main.region_view.target.normalized()]), main.globe.exaggeration_now, true)
+		_check(ground_here.size() == 1 and pivot_here.distance_to(ground_here[0]) < 1e-6,
+			"the close-up camera turns around the ground it looks at")
+		# Review B9: a drag released over a panel, or lost with the window's focus, lets go.
+		_click(MOUSE_BUTTON_RIGHT, true, at)
+		_check(main._right_down, "a right drag holds the camera")
+		var up_elsewhere := InputEventMouseButton.new()
+		up_elsewhere.button_index = MOUSE_BUTTON_RIGHT
+		up_elsewhere.pressed = false
+		main._input(up_elsewhere)  # the release a panel took: _unhandled_input never sees it
+		await tree.process_frame
+		_check(not main._right_down, "released over a panel, the drag lets go")
+		_click(MOUSE_BUTTON_MIDDLE, true, at)
+		main._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		_check(not main._middle_down and not main._left_down and not main._right_down, "losing the window's focus lets go of every drag")
+		# Review B1: toggled while paused, villages are placed for the view now shown.
+		main.set_paused(true)
+		await _wait_for(func(): return main.state.get("paused", false), 5.0)
+		main.toggle_region_view()
+		_check(not main.region_view.active and main.society_view._settle_key.begins_with("false|%.3f|" % Globe.EXAGGERATION),
+			"leaving the close-up view while paused places the villages for the globe")
+		main.toggle_region_view()
+		_check(main.region_view.active and main.society_view._settle_key.begins_with("true|%.3f|" % RegionView.EXAGGERATION),
+			"and coming back places them on the close-up land")
+	# Sprint 11 review: the pulse on a contact's route runs the way the goods go, and not without them.
+	_check(is_equal_approx(SocietyView.route_flow({"food_ab": 3.0, "food_ba": 0.0}, 0.5), 0.5)
+		and is_equal_approx(SocietyView.route_flow({"food_ab": 0.0, "food_ba": 2.0}, 0.5), -0.5)
+		and is_equal_approx(SocietyView.route_flow({"food_ab": 1.0, "food_ba": 1.0}, 0.5), 2.5)
+		and SocietyView.route_flow({"food_ab": 3.0}, 0.0) == 0.0,
+		"a route's pulse follows the goods' way, both ways stays put, none is still")
 	main.set_tool_target(Vector3.ZERO)
-	main.set_tool(-1)
+	# Review B9: replaying the film disarms the armed tool (the salt tool is armed above).
+	main.weather_tool = main.REVEAL_TOOL
 	main.replay_film()
 	_check(main.film.playing and not main.region_view.active, "the film can be replayed")
+	_check(main.weather_tool == -1, "and the tool armed before is put down")
 	main.film.skip()
 	main.film._finish()
 	# Back to the designed world, to begin again.
+	# Review B9: nothing armed or held carries over to the loaded world.
+	main.act_kind = 1
+	main._left_down = true
+	main._stroke_open = true
 	main.return_to_worldbuilding()
 	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._era_seen == 0, 30.0)
 	_check(not main.state.get("locked", true) and main.ui._part1_boxes[0].visible, "the world before the commit loads back")
+	_check(main.act_kind == 0 and main.brush_kind == -1 and main.weather_tool == -1 and not main._left_down and not main._stroke_open,
+		"no act, brush, tool, stroke or held button carries over to the loaded world")
 
 
 func _click(button: MouseButton, pressed: bool, at: Vector2, shift := false, ctrl := false) -> void:

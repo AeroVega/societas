@@ -343,7 +343,7 @@ func _forget_life() -> void:
 		globe.set_region(Vector3.UP, 0.0, false, 0.0)
 	_era_seen = -1
 	_film_on_commit = false
-	weather_tool = -1
+	reset_interaction_state()
 	_interrupt_seen = -1.0
 	_attention_sent = -1
 	if society_view:
@@ -578,7 +578,8 @@ func _sync_era() -> void:
 	_sync_interrupt()
 	if was == 0 and _film_on_commit:
 		_film_on_commit = false
-		weather_tool = -1
+		if globe:
+			set_tool(-1)
 		if ui:
 			ui.visible = false
 		if history_panel.visible:
@@ -593,7 +594,7 @@ func _sync_era() -> void:
 func replay_film() -> void:
 	if not locked():
 		return
-	weather_tool = -1
+	set_tool(-1)
 	if ui:
 		ui.visible = false
 	if history_panel.visible:
@@ -1243,6 +1244,65 @@ func _update_cursor() -> void:
 
 
 # --- Input -------------------------------------------------------------------------
+
+# Nothing held, armed or half-done carries over to another planet or save:
+# no tool, brush or act armed, no stroke open, no button held, no camera drag.
+func reset_interaction_state() -> void:
+	_stroke_open = false  # (the stroke belonged to the planet before: nothing to end on this one)
+	_stroke_opposite = false
+	_release_buttons()
+	brush_kind = -1
+	act_kind = 0
+	if globe:
+		set_tool(-1)
+	else:
+		weather_tool = -1
+	if ui:
+		ui.on_brush_changed()
+		ui.on_act_changed()
+		ui.show_inspector(false)
+
+
+func _release_buttons() -> void:
+	_left_down = false
+	_right_down = false
+	_middle_down = false
+	_left_tool = false
+	if rig:
+		rig.dragging = false
+		rig.end_drag()
+
+
+# A drag ended where _unhandled_input never hears it (the button released
+# over a panel) or the window lost focus mid-drag: let go, so the camera
+# doesn't keep turning and no brush stroke stays open.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and not (event as InputEventMouseButton).pressed:
+		_after_release.call_deferred((event as InputEventMouseButton).button_index)
+
+
+func _after_release(button: int) -> void:
+	if button == MOUSE_BUTTON_LEFT and _left_down:
+		_left_down = false
+		_left_tool = false
+		if not _stroke_opposite:
+			_end_stroke()
+		_release_camera()
+	elif button == MOUSE_BUTTON_RIGHT and _right_down:
+		_right_down = false
+		if _stroke_opposite:
+			_end_stroke()
+		_release_camera()
+	elif button == MOUSE_BUTTON_MIDDLE and _middle_down:
+		_middle_down = false
+		_release_camera()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_end_stroke()
+		_release_buttons()
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if sim == null:
