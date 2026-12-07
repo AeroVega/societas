@@ -176,10 +176,10 @@ TEST_CASE("sprint 11: sea routes on the default world, year by year (diagnostic)
 }
 
 // The walkthrough's saves: one seeded run of the default world, paused
-// before any route goes by sea (year 200), with a sea crossing open (timber
-// over the water to the dry plain, year 216), and two years into a storm
-// spell forced on the sea at year 216 (year 218). Sprint 12's history opens
-// the first sea route at year 212. tools/the-trade-overhaul.ps1 opens them.
+// before any route goes by sea (year 400), with a sea crossing open (timber
+// over the water to the dry plain, year 418), and two years into a storm
+// spell forced on the sea at year 418 (year 420). The history after Dec 7, 2026 (the homeland follows the biome rule) opens
+// the first sea route at year 418 (it was 212). tools/the-trade-overhaul.ps1 opens them.
 TEST_CASE("the trade overhaul: write the walkthrough's saves (tool)" * doctest::skip()) {
     auto write = [](Simulation &sim, const char *path) {
         sim.apply(Command::set_paused(true));
@@ -199,15 +199,15 @@ TEST_CASE("the trade overhaul: write the walkthrough's saves (tool)" * doctest::
     Simulation sim;
     default_world(sim);
     const double t0 = sim.time_years();
-    run_to(sim, t0, 200.0);
-    write(sim, "build/trade_y200_before_boats.societas");
+    run_to(sim, t0, 400.0);
+    write(sim, "build/trade_y400_before_boats.societas");
     CHECK(sea_routes(sim) == 0);
-    run_to(sim, t0, 216.0);
-    write(sim, "build/trade_y216_sea_open.societas");
+    run_to(sim, t0, 418.0);
+    write(sim, "build/trade_y418_sea_open.societas");
     CHECK(sea_routes(sim) > 0);
     sim.storm_the_sea(3.0);
-    run_to(sim, t0, 218.0);
-    write(sim, "build/trade_y218_storms.societas");
+    run_to(sim, t0, 420.0);
+    write(sim, "build/trade_y420_storms.societas");
     for (const Route &r : sim.society().routes)
         if (r.by_sea()) {
             const Group *to = sim.society().group(r.to);

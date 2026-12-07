@@ -34,6 +34,6 @@ if ($Shots) {
     & (Get-GodotPath) --path $game --resolution 2560x1417 -- "--memory-shots=$out" "--save=$save" --settle=60
     Get-ChildItem $out -Filter "memory_*.png" | Select-Object Name, Length | Format-Table
 } else {
-    # 173818: the open land 190 km north-east of the homeland.
-    Start-Process -FilePath (Get-GodotPath -Windowed) -ArgumentList @("--path", $game, "--", "--open=$save", "--look-cell=173818")
+    # 71239: a river valley 152 km from the homeland (the homeland moved Dec 7, 2026).
+    Start-Process -FilePath (Get-GodotPath -Windowed) -ArgumentList @("--path", $game, "--", "--open=$save", "--look-cell=71239")
 }

@@ -446,3 +446,22 @@ TEST_CASE("words for places, times and amounts") {
     CHECK(bearing_text(here, normalize(Vec3{1.0, 0.1, 0.2})) == "east");
     CHECK(bearing_text(here, normalize(Vec3{1.0, 0.0, 0.3})) == "north");
 }
+
+// Owner decision, Dec 7, 2026: the first tool users' homeland follows the one
+// biome rule, like everything else. The old closed-canopy test (1,000 mm at
+// 5 C) counted only the wetter, warmer part of the forest biomes, so a
+// temperate forest at 800 mm was open land to it.
+TEST_CASE("the eons' forest is the biome rule's forest, with no closed-canopy exception") {
+    int differ_from_old = 0;
+    for (double t = -15.0; t <= 35.0; t += 1.0) {
+        for (double r = 0.0; r <= 4000.0; r += 50.0) {
+            const bool by_biome = forest_biome(land_biome(t, r));
+            INFO("temperature " << t << " C, rain " << r << " mm");
+            CHECK(homeland_forest(t, r) == by_biome);
+            if (by_biome != (r >= 1000.0 && t >= 5.0)) ++differ_from_old;
+        }
+    }
+    CHECK(differ_from_old > 0);  // the rules differed, so this check could fail
+    CHECK(homeland_forest(10.0, 800.0));  // temperate forest, open to the old test
+    CHECK_FALSE(homeland_forest(10.0, 500.0));  // grassland
+}

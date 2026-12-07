@@ -45,7 +45,6 @@ Sprint 5 built a first slice (the species, its homeland, paid rain, the first ha
 - The local toolbelt (sprint 10: the land brush and salt laid bare): playtest whether players use a pass or raised ground and read what people made of it. On the default world nothing within the brush's reach blocks a crossing; a world with a narrow range between peoples would test the pass. Keep continent-scale shaping in Part 1. Regional climate and a single volcano remain future ideas.
 - Playtest the peoples (sprint 7) with players who haven't read the design notes: do they read why peoples differ, predict a raid, answer it through geography, and want to see what comes next? And Connie's review of the sprint 7 decisions (the list in its report).
 - Climate stability pressures that decide whether and where a thinking species emerges, beyond sprint 5's rule.
-- The first homeland follows the biome rule (owner, Dec 7): the old closed-canopy test goes, so the default world's homeland may move and its walkthroughs and scenario tests change with it.
 - Rethink trouble targets (owner, Dec 7): at the minimum, fewer of them, since too many distract from play. The rule that draws a target back into the known land is not final.
 
 ## 5. Society and civilization

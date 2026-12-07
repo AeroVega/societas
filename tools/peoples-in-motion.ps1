@@ -5,7 +5,7 @@
 # in the game, paused. The game's saves from that run go to the tool runs'
 # own folder (user://tool_saves/), never the player's.
 #   tools/peoples-in-motion.ps1                    build, write the saves, play from year 100 (a people drifting apart)
-#   tools/peoples-in-motion.ps1 -War               play from year 510 (a war begins at year 519)
+#   tools/peoples-in-motion.ps1 -War               play from year 510 (its war of the old history, at year 519, no longer begins there: Dec 7, 2026)
 #   tools/peoples-in-motion.ps1 -NoBuild           use the existing build
 #   tools/peoples-in-motion.ps1 -Shots <dir>       capture the sprint's screenshots instead (2560 x 1417, windowed)
 param([switch]$NoBuild, [switch]$War, [string]$Shots = "")

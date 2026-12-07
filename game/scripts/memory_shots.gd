@@ -9,7 +9,7 @@
 # it), so this is the history a player sees who does the same.
 extends RefCounted
 
-const MOVE_CELL := 173818   # the open land 190 km north-east of the homeland: where the river is moved to
+const MOVE_CELL := 71239   # the river valley 152 km from the homeland (Dec 7, 2026: the homeland moved with the biome rule): where the river is moved to
 const PLACE_CELL := 173112  # the river valley 460 km north-east of the homeland: the village the flood reaches
 
 var main: Node

@@ -64,6 +64,12 @@ constexpr double kPlainShare = 0.72;    // a dry plain gets at most this share o
 constexpr double kNeedOverNormalMin = 1.2, kNeedOverNormalMax = 1.45;
 }  // namespace eon
 
+// Whether land with this annual climate is forest for the eons' choice of the
+// first tool users' homeland: the one biome rule (climate.h), like the rest of
+// the game. Owner decision, Dec 7, 2026: the old closed-canopy test (1,000 mm
+// at 5 C) is gone.
+bool homeland_forest(double annual_temp_c, double annual_rain_mm);
+
 // Potential plant growth (g of dry matter per m2 a year) from the annual mean
 // temperature (C) and rainfall (mm): Lieth's Miami model (1975), the smaller
 // of a temperature limit and a rain limit. Zero under an ice sheet.

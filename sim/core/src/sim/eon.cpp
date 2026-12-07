@@ -237,6 +237,10 @@ std::string land_words(double rain_mm, double temp_c) {
 
 }  // namespace
 
+bool homeland_forest(double annual_temp_c, double annual_rain_mm) {
+    return forest_biome(land_biome(annual_temp_c, annual_rain_mm));
+}
+
 double plant_growth(double annual_c, double annual_mm) {
     if (annual_c < -10.0) return 0.0;  // an ice sheet
     const double by_warmth = 3000.0 / (1.0 + std::exp(1.315 - 0.119 * annual_c));
@@ -610,10 +614,7 @@ EonPlan plan_eons(const Simulation &sim) {
             stack.pop_back();
             if (f.land[k]) {
                 all += g.area(k);
-                // Closed canopy: the wetter, warmer part of the forest biomes (climate.h).
-                // Sprint 12 kept this test: the biome rule's wider forest moved the
-                // default world's homeland (decision log).
-                if (f.rain_mm[k] >= 1000.0f && f.temp_c[k] >= 5.0f) closed += g.area(k);
+                if (homeland_forest(f.temp_c[k], f.rain_mm[k])) closed += g.area(k);
                 if (is_dry_plain(f, k) && angle_between(g.center(c), g.center(k)) * R >= eon::kPlainMinKm)
                     dry_near[c] = 1;
             }

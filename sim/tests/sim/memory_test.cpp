@@ -538,7 +538,7 @@ TEST_CASE("the world remembers: write the late save (tool)" * doctest::skip()) {
     r.answer_until = 350.0;
     r.save_at = 350.0;
     r.save_path = "build/world_remembers_y350.societas";
-    r.move_at_save = 173818;
+    r.move_at_save = 71239;
     r.late_save_at = 620.0;
     r.late_save_path = "build/world_remembers_y620.societas";
     r.years = 700.0;
@@ -551,7 +551,7 @@ TEST_CASE("the world remembers: the walkthrough from its save (diagnostic)" * do
     r.answer_until = 350.0;
     r.save_at = 350.0;
     r.save_path = "build/world_remembers_y350.societas";
-    r.move_at_save = 173818;
+    r.move_at_save = 71239;
     r.years = 1100.0;
     r.tag = "walkthrough";
     remembers_route(r);
@@ -580,7 +580,7 @@ TEST_CASE("the walkthrough's history doesn't depend on the speed it is watched a
         Simulation sim;
         std::string error;
         REQUIRE(sim.load(bytes.data(), bytes.size(), error));
-        sim.apply(Command::move_river(sim.grid().center(173818)));
+        sim.apply(Command::move_river(sim.grid().center(71239)));
         sim.apply(Command::set_speed(speed));
         sim.apply(Command::set_paused(false));
         const double t0 = sim.time_years();
@@ -657,7 +657,7 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
     }
     MESSAGE(told_before.size() << " flood stories and " << sites_before << " old sites before the move");
     REQUIRE(s.mana >= rivers::kCost);
-    sim.apply(Command::move_river(sim.grid().center(173818)));
+    sim.apply(Command::move_river(sim.grid().center(71239)));
     REQUIRE(s.river_moves.size() == 1);
     const int32_t moved = s.river_moves.back().record;
     run_to(480.0, false);  // sprint 11: with goods and trade the deadly flood comes later (year 446, not before 430)
