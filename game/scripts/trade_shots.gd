@@ -8,6 +8,7 @@
 #                    that sends the timber
 #   --stage=storms   year 420, two years into a storm spell forced on the
 #                    sea: the same views; the closed crossing on the pointer
+#   --stage=river    a recently carried inland water route, with labels off
 #   --stage=land     the close-up land (sprint 10's views), interface hidden
 #   --stage=salt     the salt tool armed over the dry basins 830 km west of
 #                    the homeland (sprint 10's), before a place is picked: the
@@ -141,6 +142,64 @@ func _float(stage: String) -> void:
 		main.ui.visible = true
 
 
+func _river() -> void:
+	var initial: float = main.state["era_years"]
+	main.set_speed(7)
+	main.set_paused(false)
+	await _wait_for(func(): return float(main.state.get("era_years", 0.0)) >= initial + 1.0, 20.0)
+	main.set_paused(true)
+	var best: Dictionary = {}
+	var best_score := -1.0
+	for r in main.sim.get_trade_routes():
+		if not r["open"] or not r["carried_last_season"] or float(r["river_days"]) <= 0.0:
+			continue
+		var score := log(1.0 + float(r["arrived"]) + float(r["arrived_last"]))
+		if float(r["land_days"]) > 0.0:
+			score += 30.0  # Prefer a route with a transfer, if this save supplies one.
+		if score > best_score:
+			best = r
+			best_score = score
+	if best.is_empty():
+		push_error("No river traffic in this save")
+		return
+	var save_out := dir.path_join("river_traffic.societas")
+	var file := FileAccess.open(save_out, FileAccess.WRITE)
+	if file == null:
+		push_error("Could not write the river capture save")
+		return
+	file.store_buffer(main.sim.save_bytes())
+	file.close()
+	if not await load_save(save_out):
+		return
+	var preserved := false
+	for r in main.sim.get_trade_routes():
+		if r["id"] == best["id"]:
+			preserved = r["open"] and r["path"] == best["path"] and r["modes"] == best["modes"] and r["total"] == best["total"]
+	if not preserved:
+		push_error("River traffic changed when reopened")
+		return
+	print("River trade save and reopen preserved route ", best["id"])
+	var modes: PackedByteArray = best["modes"]
+	var path: PackedVector3Array = best["path"]
+	var edge := modes.find(TradeView.TravelMode.RIVER)
+	var at := path[edge].slerp(path[edge + 1], 0.25)
+	for i in range(1, modes.size()):
+		if (modes[i - 1] == TradeView.TravelMode.RIVER) != (modes[i] == TradeView.TravelMode.RIVER):
+			at = path[i]
+			break
+	print("River trade capture: mode sequence %s, route %d, %d path cells" % [str(modes), best["id"], path.size()])
+	main.ui.visible = false
+	await look(at, 0.078, 218.0, 52.0)
+	quiet()
+	main.society_view._overlay.visible = false
+	main.society_view.trade.drive = 0.025
+	await _shot("river_regional")
+	await look(at, 0.009, 205.0, 49.0)
+	quiet()
+	main.society_view._overlay.visible = false
+	await _shot("river_landing")
+
+
 func run(main_node: Node, out_dir: String, save_path: String, stage: String) -> void:
 	main = main_node
 	tree = main.get_tree()
@@ -150,6 +209,8 @@ func run(main_node: Node, out_dir: String, save_path: String, stage: String) -> 
 		return
 	if stage == "land":
 		await _land()
+	elif stage == "river":
+		await _river()
 	elif stage.begins_with("float"):
 		await _float(stage)
 	elif stage == "salt":

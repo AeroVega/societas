@@ -117,6 +117,8 @@ void put_flow_fields(Dictionary &d, const core::GroupEconomy &econ) {
     d["season_land_in"] = pack_goods(fl.season_land_in);
     d["season_sea_out"] = pack_goods(fl.season_sea_out);
     d["season_land_out"] = pack_goods(fl.season_land_out);
+    d["season_river_in"] = pack_goods(fl.season_river_in);
+    d["season_river_out"] = pack_goods(fl.season_river_out);
     d["port_sea_in"] = pack_goods(fl.port_sea_in);
     d["port_sea_out"] = pack_goods(fl.port_sea_out);
     d["reserve_draw"] = pack_goods(fl.reserve_draw);
@@ -561,6 +563,7 @@ Dictionary SimCore::get_rivers() const {
     Dictionary d;
     PackedVector3Array from, to;
     PackedFloat32Array flow, ratio;
+    PackedByteArray passage, mouth;
     const core::Snapshot &s = *held_;
     if (s.has_planet && s.grid) {
         const int n = s.grid->cell_count();
@@ -570,12 +573,16 @@ Dictionary SimCore::get_rivers() const {
             to.push_back(to_godot(s.grid->center(r.to)));
             flow.push_back(r.flow_km3);
             ratio.push_back(r.ratio);
+            passage.push_back(static_cast<uint8_t>(r.passage));
+            mouth.push_back(s.elevation[r.to] <= s.society.sea_level_m ? 1 : 0);
         }
     }
     d["from"] = from;
     d["to"] = to;
     d["flow_km3"] = flow;
     d["ratio"] = ratio;
+    d["passage"] = passage;
+    d["mouth"] = mouth;
     return d;
 }
 
@@ -643,6 +650,7 @@ Array SimCore::get_trade_routes(double min_carried, bool with_closed) const {
         x["carried_bits"] = static_cast<int64_t>(r.carried_bits);
         x["record"] = r.record;
         x["storm_record"] = r.storm_record;
+        x["carried_last_season"] = (r.carried_bits & 1u) != 0;
         int32_t from_port = r.from;
         int32_t to_port = r.to;
         if (r.sea > 0.0 && !r.path.empty()) {
@@ -654,7 +662,7 @@ Array SimCore::get_trade_routes(double min_carried, bool with_closed) const {
         x["from_port"] = from_port;
         x["to_port"] = to_port;
         PackedVector3Array path;
-        PackedByteArray wet;
+        PackedByteArray wet, modes;
         for (const int32_t c : r.path) {
             if (c < 0 || c >= cells) continue;
             path.push_back(to_godot(s.grid->center(c)));
@@ -662,6 +670,8 @@ Array SimCore::get_trade_routes(double min_carried, bool with_closed) const {
         }
         x["path"] = path;
         x["wet"] = wet;
+        for (core::TravelMode mode : r.modes) modes.push_back(static_cast<uint8_t>(mode));
+        x["modes"] = modes;
         routes.push_back(x);
     }
     return routes;
@@ -1529,6 +1539,13 @@ Dictionary SimCore::get_state() const {
         for (const core::Route &r : so.routes) {
             key = key * 31u + static_cast<uint64_t>(r.id) * 7u + (r.open ? 1u : 0u) +
                   static_cast<uint64_t>(std::log1p(std::max(0.0, r.arrived_last)) * 2.0) * 3u + r.path.size() * 13u;
+            if (r.river > 0.0) {
+                key = key * 31u + (r.carried_bits & 1u) +
+                      static_cast<uint64_t>(std::log1p(std::max(0.0, r.arrived)) * 2.0);
+                for (size_t i = 0; i < r.modes.size(); ++i)
+                    key = key * 31u + static_cast<uint64_t>(r.path[i]) * 3u + static_cast<uint8_t>(r.modes[i]);
+                if (!r.path.empty()) key = key * 31u + static_cast<uint64_t>(r.path.back());
+            }
             open += r.open ? 1 : 0;
             sea += r.open && r.sea > 0.0 ? 1 : 0;
         }
@@ -1556,6 +1573,7 @@ Dictionary SimCore::get_state() const {
         society["town_activity_key"] = static_cast<int64_t>(town_key);
     }
     society["river_moves_made"] = so.next_river_move;  // never falls (old moves are dropped after 300 years)
+    society["river_season"] = so.season;
     uint64_t voice_key = static_cast<uint64_t>(so.next_voice);  // unsigned: it wraps, never overflows
     for (const auto &v : so.voices) voice_key = voice_key * 31u + (v.resolved ? 1u : 0u);
     society["voice_key"] = static_cast<int64_t>(voice_key);

@@ -950,6 +950,7 @@ const std::vector<int32_t> &SocietyWorld::search(const std::vector<int32_t> &sou
 double SocietyWorld::trade_step(int from, int e, bool sail) {
     const int to = grid_->neighbor(e);
     auto days = [&](int c) {
+        if (drainage_.lake[c]) return std::numeric_limits<double>::infinity();
         if (elevation_[c] > sea_) return travel(c);
         return sail ? economy::kSailDays : std::numeric_limits<double>::infinity();
     };
@@ -2349,14 +2350,16 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
         if (!d.land[c]) continue;
         const SeasonWeather w = world.season_weather(c, year, season, from, to, s.events);
         px[0] = byte(w.rain / 2.0);
-        if (d.river(c)) {
+        if (d.river(c) || d.lake[c]) {
             px[3] = byte((w.river - 1.5) / 1.0);
             const int r = d.receiver[c];
+            if (r < 0) continue;
             SocietyView::River rv;
             rv.cell = c;
             rv.to = r;
             rv.flow_km3 = d.flow_km3[c];
             rv.ratio = static_cast<float>(w.river);
+            rv.passage = river_reach(d, world.elevation(), c, world.distance_km(c, r), w.river).passage;
             v.rivers.push_back(rv);
         }
     }

@@ -21,6 +21,7 @@ const FAMILIES := {
 	"people": "people",
 	"harbour_props": "props", "cargo": "props", "town_props": "props",
 	"ways": "ways", "walls": "walls", "boulders": "rocks", "ruins": "ruins",
+	"river_craft": "rivers",
 }
 
 static var _meshes := {}
