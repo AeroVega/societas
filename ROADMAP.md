@@ -7,7 +7,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 - Playtest the handoff from worldbuilding through the eon film and first tool users with people who have not read the design notes.
 - Make clear what the player is shaping, what becomes fixed at the commit, why life and the first tool users appear where they do, and what the player can do next.
 - Tune the pace and presentation of first life and the eon film from play. Keep the early history engaging for new players and easy to skip for returning players.
-- Rethink Part 1 around the difficulty of life for the society that will arise: replace first-life odds and cradle views with a reading of the world's hardships, and let the eon film tell an Earth-like story for a kind world and dwell on the hard features of a hard one. See the [design notes](docs/design-notes.md#owner-decisions-dec-7-2026).
+- Rebuild Part 1 around how hard life will be for the society that will arise: remove the first-life odds and cradle views, measure the world's hardships and the time to the first tool users, replace the Part 1 scoreboard dials, and let the eon film tell an Earth-like story for a kind world and dwell on the hard features of a hard one. Let the player choose the first peoples' starting place anywhere on land, so the early game follows from that choice. See the [design notes](docs/design-notes.md#owner-decisions-dec-7-2026).
 - Playtest Part 2's band opening: whether players can read why a band moves, caches food, makes camp and finally settles, and whether the first village arrives at a satisfying pace.
 
 ## 2. Extend planetary history
