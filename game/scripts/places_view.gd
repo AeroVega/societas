@@ -39,6 +39,7 @@ class_name PlacesView
 extends Node3D
 
 const BANDS := [90.0, 1100.0]       # km from the camera: LOD0, LOD1
+const DETAIL_BANDS := [90.0, 90.0]  # close-up props, workshops and cranes: LOD0 up to 90 km, no LOD1 buffer
 const ROAD_BANDS := [70.0, 220.0]
 const NEAR_IN := 1.5                # a chunk joins the near buffers inside this many times its LOD0 distance
 const NEAR_OUT := 1.9               # and leaves them beyond this
@@ -65,7 +66,10 @@ const SWAY := 128
 const GROWING := 512                # a field's standing crop (shown while the season grows it)
 const HARVEST := 1024               # its stubble and stooks (shown in the lean season)
 const FOOD := 2048                  # a village building: its food outlook is read from village_food by its group id (the seed's integer part)
+const LANTERN := 4096               # ambient street / quay lantern glow
 const FOOD_W := 256                 # village_food is FOOD_W x FOOD_W, one texel a group id
+const GOOD_IMPORT_KEYS := {3: "cargo/salt_import", 4: "cargo/timber_import", 5: "cargo/fiber_import"}
+const GOOD_LOCAL_KEYS := {0: "cargo/grain_local", 2: "cargo/fish_local", 4: "cargo/timber_local"}
 
 const HUTS := [1, 3, 6, 10]
 const FIELDS := [3, 5, 8, 12]
@@ -106,6 +110,12 @@ var _food_img: Image
 var _food_tex: ImageTexture
 var _food_key := ""
 var _sites_changed := false         # a village moved off the water: the pointer's places follow
+var town_activity := {}             # group id -> authoritative TownFlow dictionary from SimCore
+var _activity_key := -1
+var _village_layouts := {}          # group id -> village layout anchor dictionary
+var _harbour_layouts := {}          # group id -> harbour layout anchor dictionary
+var town_layouts := {}              # merged group id -> complete town + port layout for TownActivityView
+var layouts_serial := 0
 
 
 func setup(main_node: Node, society_view: Node) -> void:
@@ -125,7 +135,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 		if key.ends_with("CARD") or fam.begins_with("tree_") or fam == "boulders":
 			continue
 		var mat: ShaderMaterial = stone
-		if fam in ["hut", "hall", "granary", "warehouse"]:
+		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "workshop"]:
 			mat = built
 		elif fam == "crop_field":
 			mat = fields
@@ -135,6 +145,8 @@ func setup(main_node: Node, society_view: Node) -> void:
 
 
 func _make(key: String, mat: ShaderMaterial) -> void:
+	if key.ends_with("/LOD1") and _is_detail_key(key.trim_suffix("/LOD1")):
+		return
 	var inst := MultiMeshInstance3D.new()
 	inst.name = key.replace("/", "_")
 	var mm := MultiMesh.new()
@@ -144,10 +156,16 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 	mm.mesh = SceneryAssets.mesh(key)
 	inst.multimesh = mm
 	inst.material_override = mat
+	inst.visible = false
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # the shading carries the form; shadows cost too much here
 	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(inst)
 	_mmi[key] = inst
+
+
+static func _is_detail_key(item_key: String) -> bool:
+	var fam := item_key.get_slice("/", 0)
+	return fam in ["cargo", "town_props", "harbour_props", "people", "vehicles", "workshop"] or item_key.begins_with("dock/crane")
 
 
 func clear() -> void:
@@ -167,8 +185,16 @@ func clear() -> void:
 	_food_key = ""
 	harbours.clear()
 	view.village_sites.clear()
+	town_activity.clear()
+	_activity_key = -1
+	_village_layouts.clear()
+	_harbour_layouts.clear()
+	town_layouts.clear()
+	layouts_serial += 1
 	for k in _mmi:
-		(_mmi[k] as MultiMeshInstance3D).multimesh.instance_count = 0
+		var inst := _mmi[k] as MultiMeshInstance3D
+		inst.multimesh.instance_count = 0
+		inst.visible = false
 	instances_drawn = 0
 
 
@@ -200,17 +226,21 @@ func _check(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	var groups: Array = so.get("groups", [])
 	_sync_food(groups)
+	if _key != "" and not state.get("paused", false) and Time.get_ticks_msec() - _ms < SYNC_S * 1000.0:
+		return
+	var ak := int(so.get("town_activity_key", 0))
+	if ak != _activity_key or town_activity.is_empty():
+		town_activity = main.sim.get_town_activity()
+		_activity_key = ak
 	# What the layout depends on (the season is the shader's: the fields show it).
 	var key := PackedStringArray([_geo(so), str(so.get("marks", []).size()), str(int(float(state.get("era_years", 0.0)) / 2.0))])
 	for r in view.trade.routes_cache:
 		if r.get("open", false):
 			key.append("%d>%d%s" % [int(r["from"]), int(r["to"]), "s" if float(r.get("sea_days", 0.0)) > 0.0 else ""])
 	for g in groups:
-		key.append(_village_sig(g))
+		key.append(_village_sig(g, town_activity.get(int(g["id"]), {})))
 	var k := "|".join(key)
 	if k == _key:
-		return
-	if _key != "" and not state.get("paused", false) and Time.get_ticks_msec() - _ms < SYNC_S * 1000.0:
 		return
 	_key = k
 	_ms = Time.get_ticks_msec()
@@ -245,11 +275,53 @@ func _geo(so: Dictionary) -> String:
 		int(so.get("land_serial", 0)), view.river_mask.serial]
 
 
-# What a village's models depend on: its place, level, way of life and stores
-# (its food outlook is the shader's: _sync_food).
-static func _village_sig(g: Dictionary) -> String:
-	return "%d:%d:%d:%d:%d:%d" % [int(g["id"]), int(g.get("level", 2)), int(g.get("way", 0)), int(g["cell"]),
-		int(g.get("above_flood", false)), int(float(g.get("stores_years", 1.0)) < 0.08)]
+static func _pop_tier(g: Dictionary) -> int:
+	var pop := float(g.get("population", 50.0))
+	return 3 if pop >= 900.0 else (2 if pop >= 380.0 else (1 if pop >= 160.0 else 0))
+
+
+static func _good_bucket(v: float) -> int:
+	return 0 if v < 4.0 else (1 if v < 25.0 else (2 if v < 120.0 else 3))
+
+
+static func _sum_arr(arr: Variant) -> float:
+	var total := 0.0
+	if arr is PackedFloat64Array or arr is Array:
+		for x in arr:
+			total += float(x)
+	return total
+
+
+# What a village's models depend on: its place, level, way of life, stores,
+# and stable TownFlow flags/threshold bits (no fine seasonal churn across 192 villages).
+static func _village_sig(g: Dictionary, act: Dictionary = {}) -> String:
+	var s := "%d:%d:%d:%d:%d:%d:%d" % [int(g["id"]), int(g.get("level", 2)), _pop_tier(g), int(g.get("way", 0)),
+		int(g["cell"]), int(g.get("above_flood", false)), int(float(g.get("stores_years", 1.0)) < 0.08)]
+	if act.is_empty():
+		return s
+	var stock: PackedFloat64Array = act.get("stock", PackedFloat64Array())
+	var imp: PackedFloat64Array = act.get("imported_stock", PackedFloat64Array())
+	var bits := 0
+	var bidx := 0
+	for gk in [3, 5, 4]:
+		if gk < stock.size() and stock[gk] >= 12.0:
+			bits |= 1 << bidx
+		if gk < imp.size() and imp[gk] > 3.0:
+			bits |= 1 << (bidx + 3)
+		bidx += 1
+	bidx = 6
+	var spec := int(act.get("specialty", -1))
+	for gk in [4, 5, 3]:
+		if spec == gk:
+			bits |= 1 << bidx
+		bidx += 1
+	if stock.size() > 0 and stock[0] > 16.0:
+		bits |= 1 << 9
+	if stock.size() > 2 and stock[2] > 5.0:
+		bits |= 1 << 10
+	return "%s:%d:%d:%d:%d:%d:%d" % [s, int(act.get("sea_closed_by_storm", false)),
+		int(act.get("local_work_shift", false)), int(act.get("storm_blocked_goods", 0)),
+		int(act.get("storm_draw_goods", 0)), int(act.get("local_shift_goods", 0)), bits]
 
 
 static func _state_flags(g: Dictionary) -> int:
@@ -292,19 +364,24 @@ func _layout(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	var now: float = state.get("era_years", 0.0)
 	var geo := _geo(so)
+	var ak := int(so.get("town_activity_key", 0))
+	if ak != _activity_key or town_activity.is_empty():
+		town_activity = main.sim.get_town_activity()
+		_activity_key = ak
 	var pairs := TradeView.pairs_of(view.trade.routes_cache, now)
 	var want := {}                  # slot -> [signature, kind, data, centre]
 	for g in so.get("groups", []):
+		var id := int(g["id"])
 		var c := SocietyView.village_direction(g).normalized()
-		want["g%d" % int(g["id"])] = ["%s|%s" % [geo, _village_sig(g)], "village", g, c]
+		want["g%d" % id] = ["%s|%s" % [geo, _village_sig(g, town_activity.get(id, {}))], "village", g, c]
 	# Harbours with the sea routes, open or closed; the marks with their age.
 	var sea := PackedStringArray()
-	var land := PackedStringArray()     # the open land routes, by their surface: the roads
+	var land := PackedStringArray()     # all open routes' dry edges: inland & sea-approach roads
 	for k in pairs:
 		var p: Dictionary = pairs[k]
 		if p["sea"]:
 			sea.append("%s:%d" % [k, int(p["open"])])
-		elif p["open"] and (p["path"] as PackedVector3Array).size() >= 2:
+		if p["open"] and (p["path"] as PackedVector3Array).size() >= 2:
 			land.append("%s:%d:%d" % [k, hash(p["path"]), int(float(p["traffic"]) >= PAVED_TRAFFIC)])
 	sea.sort()
 	land.sort()
@@ -313,6 +390,9 @@ func _layout(state: Dictionary) -> void:
 	want["marks"] = ["%s|%d|%d" % [geo, so.get("marks", []).size(), int(now / 2.0)], "marks", null, main.region_view.target]
 	for slot in _slots.keys():
 		if not want.has(slot):
+			if (slot as String).begins_with("g"):
+				var gid := int((slot as String).substr(1))
+				_village_layouts.erase(gid)
 			_slots.erase(slot)
 			_chunks_dirty = true
 	_jobs.clear()
@@ -328,7 +408,7 @@ func _layout(state: Dictionary) -> void:
 		_biomes_geo = geo
 		_biomes = main.sim.get_texture_b()
 	_ctx = {"so": so, "now": now, "unit": SceneryAssets.KM_PER_M * PLACE_SCALE / _planet_km,
-		"biomes": _biomes, "pairs": pairs}
+		"biomes": _biomes, "pairs": pairs, "activity": town_activity}
 	# The jobs run from the next frame (_process).
 
 
@@ -346,6 +426,7 @@ func _work() -> void:
 		if ran and String(j[2]) != "village":
 			break
 		var items: Array = []       # [chunk, Item]
+		var stretches: Array = []   # [chunk, key, a, b, width_unit, model_len_m, lift_m, biome, seed, flags]
 		var list: Array = []
 		var unit: float = _ctx["unit"]
 		var biomes: PackedByteArray = _ctx["biomes"]
@@ -353,14 +434,24 @@ func _work() -> void:
 			"village":
 				var g: Dictionary = j[3]
 				var c := _site_of(g)
-				var h: PackedFloat32Array = main.sim.map_samples(PackedVector3Array([c])).get("height_m", PackedFloat32Array())
+				var h_here := 100.0
+				if int(g.get("way", 0)) == 1:
+					var h: PackedFloat32Array = main.sim.map_samples(PackedVector3Array([c])).get("height_m", PackedFloat32Array())
+					if h.size() > 0:
+						h_here = h[0]
 				var chunk := _chunk(c, {}, false)
-				_village(items, chunk, g, c, h[0] if h.size() > 0 else 100.0, unit, biomes)
+				var gid := int(g["id"])
+				var vlayout := _village(items, chunk, g, c, h_here, unit, biomes, _ctx.get("activity", {}).get(gid, {}))
 				items = _on_land(items)
+				_finish_village_layout(gid, vlayout, items)
 				list = [chunk]
 			"harbours":
 				harbours.clear()
-				_harbours(_ctx["pairs"], items, biomes, unit, list)
+				_harbour_layouts.clear()
+				_harbours(_ctx["pairs"], items, stretches, biomes, unit, list)
+				var split := _filter_harbour_items(items)
+				items = split[0]
+				_place(split[1])
 			"marks":
 				_marks(_ctx["so"], _ctx["now"], items, biomes, unit, list)
 				items = _on_land(items)
@@ -372,6 +463,7 @@ func _work() -> void:
 		_jobs.pop_front()
 		ran = true
 		_place(items)
+		_place_stretches(stretches)
 		if _sites_changed:
 			_sites_changed = false
 			view.refresh_settlements()
@@ -385,6 +477,7 @@ func _work() -> void:
 		for slot in _slots:
 			all.append_array(_slots[slot]["chunks"])
 		_chunks = all
+		_rebuild_town_layouts()
 		_assign_bands(true)
 	main._prof("places_work", t0)
 
@@ -395,8 +488,115 @@ func _chunk(centre: Vector3, items: Dictionary, road: bool) -> Dictionary:
 	return {"centre": centre, "items": items, "road": road, "id": _serial}
 
 
-# A village's models: buildings by its level and way of life, stores, pens and fields.
-func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here: float, unit: float, biomes: PackedByteArray) -> void:
+func _finish_village_layout(gid: int, vlayout: Dictionary, kept_items: Array) -> void:
+	var keep_dirs := {}
+	for e in kept_items:
+		keep_dirs[(e[1] as Item).dir] = true
+	var clean_ws: Array = []
+	for ws in vlayout.get("workshops", []):
+		if keep_dirs.has(ws):
+			clean_ws.append(ws)
+	vlayout["workshops"] = clean_ws
+	var clean_homes: Array = []
+	for hdir in vlayout.get("homes", []):
+		if keep_dirs.has(hdir):
+			clean_homes.append(hdir)
+	vlayout["homes"] = clean_homes
+	_village_layouts[gid] = vlayout
+
+
+# Harbour items use two buckets: land_items are filtered by _on_land so
+# shore buildings, cargo and beached boats never float; water_items (pier,
+# quay edge, moored boats) stay in the water / seawall zone.
+func _filter_harbour_items(tagged: Array) -> Array:
+	var land_items: Array = []
+	var water_items: Array = []
+	for entry in tagged:
+		if bool(entry[2]):
+			water_items.append([entry[0], entry[1]])
+		else:
+			land_items.append([entry[0], entry[1]])
+	return [_on_land(land_items), water_items]
+
+
+func _rebuild_town_layouts() -> void:
+	town_layouts.clear()
+	for gid in _village_layouts:
+		var merged := (_village_layouts[gid] as Dictionary).duplicate(true)
+		if _harbour_layouts.has(gid):
+			var hl: Dictionary = _harbour_layouts[gid]
+			for k in hl:
+				merged[k] = hl[k]
+		town_layouts[gid] = merged
+	for gid in _harbour_layouts:
+		if not town_layouts.has(gid):
+			town_layouts[gid] = (_harbour_layouts[gid] as Dictionary).duplicate(true)
+	layouts_serial += 1
+
+
+# Sets item.face so model -Z points toward `target_dir`.
+static func _face_neg_z(it: Item, from_dir: Vector3, target_dir: Vector3) -> void:
+	var fn := from_dir.normalized()
+	it.face = (fn + (fn - target_dir.normalized())).normalized()
+
+
+# Adds stockpile props beside a storehouse strictly from TownFlow stocks and storm state.
+func _append_stockpile_yard(items: Array, chunk: Dictionary, id: int, c: Vector3, f: Array,
+		store_xy: Vector2, store_ang: float, unit: float, cell: int, biome: int, act: Dictionary) -> void:
+	var stock: PackedFloat64Array = act.get("stock", PackedFloat64Array())
+	var imp: PackedFloat64Array = act.get("imported_stock", PackedFloat64Array())
+	var blocked_bits := int(act.get("storm_blocked_goods", 0))
+	var draw_bits := int(act.get("storm_draw_goods", 0))
+	var slots: Array = []
+	var add_slot := func(prop_key: String):
+		if slots.size() < 6 and prop_key != "":
+			slots.append(prop_key)
+	var gv := func(arr: PackedFloat64Array, k: int) -> float:
+		return float(arr[k]) if k < arr.size() else 0.0
+	# Sea-traded goods first (salt 3, fiber 5, timber 4): show imported stacks or empty skids when storm-drawn.
+	for gk in [3, 5, 4]:
+		var st: float = gv.call(stock, gk)
+		var iv: float = gv.call(imp, gk)
+		var imp_key := String(GOOD_IMPORT_KEYS.get(gk, ""))
+		var drawn: bool = ((blocked_bits | draw_bits) & (1 << gk)) != 0
+		if iv > 3.0 and (st >= 12.0 or not drawn):
+			add_slot.call(imp_key)
+			if st > 120.0 and iv > 40.0:
+				add_slot.call(imp_key)
+		elif drawn:
+			if st >= 10.0 and iv > 2.0:
+				add_slot.call(imp_key)
+			add_slot.call("cargo/empty_skids")
+		elif gk == 4 and st - iv > 8.0:
+			add_slot.call("cargo/timber_local")
+	# Local grain, timber and fish reserves.
+	var grain: float = gv.call(stock, 0)
+	if grain > 16.0:
+		add_slot.call("cargo/grain_local")
+		if grain > 180.0:
+			add_slot.call("cargo/grain_local")
+	var loc_tim: float = float(gv.call(stock, 4)) - float(gv.call(imp, 4))
+	if loc_tim > 12.0:
+		add_slot.call("cargo/timber_local")
+	var fish: float = gv.call(stock, 2)
+	if fish > 5.0:
+		add_slot.call("cargo/fish_local")
+	if slots.is_empty():
+		return
+	var rad := Vector2(cos(store_ang), sin(store_ang))
+	var tang := Vector2(-rad.y, rad.x)
+	var yard_center := store_xy + tang * 0.95 - rad * 0.28
+	for i in slots.size():
+		var col := i % 3 - 1
+		var row := i / 3
+		var xy := yard_center + tang * (row * 0.56) + rad * ((col - 0.5) * 0.54)
+		var it := _item(slots[i], c, f, xy.x, xy.y, unit * 1.12, store_ang + PI * 0.5, cell, biome, id * 53 + i, 0.0)
+		items.append([chunk, it])
+
+
+# A village's models: square, storehouse, active stockpiles, workshops, homes, pens and fields.
+func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here: float, unit: float,
+		biomes: PackedByteArray, act: Dictionary) -> Dictionary:
 	var f := RegionView.frame_at(c)
 	var id := int(g["id"])
 	var cell := int(g["cell"])
@@ -404,38 +604,114 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	if biome < 0:
 		biome = 8
 	var level := clampi(int(g.get("level", 2)), 0, 3)
+	var home_tier := maxi(level, _pop_tier(g))
+	var pop := float(g.get("population", 50.0))
 	var way := int(g.get("way", 0))
 	var flags := INHABITED | FOOD
 	var empty := float(g.get("stores_years", 1.0)) < 0.08
 	var rot := _hash(id, 1) * TAU
-	# Buildings: a hall at the heart, huts in a loose ring facing it.
-	var n_huts: int = HUTS[level]
-	if way == 0:
-		n_huts = maxi(1, n_huts - 1)
-	if level >= 2:
+	var ring := 1.55 + 0.24 * float([1, 4, 7, 11][home_tier])
+	var layout := {"id": id, "cell": cell, "biome": biome, "site": c, "square_pos": c, "pop": pop,
+		"storehouse_pos": c, "workshops": [], "homes": [], "act": act}
+
+	# Town square / civic heart: hall for large centres, cobble boardwalk, well, market, ambient lanterns.
+	var has_hall := level >= 2 or pop >= 400.0
+	if has_hall:
 		items.append([chunk, _fed(_item("hall/settled", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, flags), id)])
-	var ring := 0.9 + 0.32 * n_huts
-	for k in n_huts:
-		var a := rot + TAU * (float(k) + 0.35 * _hash(id, k + 7)) / n_huts
-		var r := ring * (0.75 + 0.5 * _hash(id, k + 31)) if level >= 1 else 0.0
-		var variant := "worn" if empty and _hash(id, k + 53) < 0.6 else "settled"
-		var it := _fed(_item("hut/" + variant, c, f, cos(a) * r, sin(a) * r, unit * lerpf(0.9, 1.12, _hash(id, k)), 0.0, cell, biome, id * 31 + k, flags), id)
+	if home_tier >= 1:
+		var bw := _item("town_props/boardwalk", c, f, cos(rot + 0.9) * 0.45, sin(rot + 0.9) * 0.45, unit * 0.9, rot + 0.9, cell, biome, id + 2, 0.0)
+		items.append([chunk, bw])
+		var well_xy := Vector2(cos(rot + 2.05), sin(rot + 2.05)) * 0.85
+		items.append([chunk, _item("town_props/well", c, f, well_xy.x, well_xy.y, unit * 1.15, rot, cell, biome, id + 3, 0.0)])
+		layout["square_pos"] = _offset(c, f, well_xy.x * 0.5, well_xy.y * 0.5)
+		var mkt_xy := Vector2(cos(rot - 0.85), sin(rot - 0.85)) * (1.25 if has_hall else 0.9)
+		var mkt := _fed(_item("workshop/market", c, f, mkt_xy.x, mkt_xy.y, unit * 0.85, 0.0, cell, biome, id + 4, flags), id)
+		mkt.face = c
+		items.append([chunk, mkt])
+		var lan_xy := Vector2(cos(rot + 0.1), sin(rot + 0.1)) * 0.92
+		var lan := _item("town_props/lantern", c, f, lan_xy.x, lan_xy.y, unit * 1.18, 0.0, cell, biome, id + 5, float(LANTERN))
+		_face_neg_z(lan, lan.dir, c)
+		items.append([chunk, lan])
+
+	# Central storehouse + truthful stockpile yard (set laterally to keep square & yard visible).
+	var store_ang := rot + 1.15
+	var store_r := 1.65 if has_hall else 1.25
+	var store_xy := Vector2(cos(store_ang), sin(store_ang)) * store_r
+	if home_tier >= 1:
+		var sh := _fed(_item("town_house/storehouse", c, f, store_xy.x, store_xy.y, unit * 0.88, 0.0, cell, biome, id + 9, flags), id)
+		sh.face = c
+		items.append([chunk, sh])
+		layout["storehouse_pos"] = sh.dir
+	_append_stockpile_yard(items, chunk, id, c, f, store_xy, store_ang, unit, cell, biome, act)
+
+	# Specialty / active workshops (timber, fiber, salt) from TownFlow seasonal production.
+	var spec := int(act.get("specialty", -1))
+	var made: PackedFloat64Array = act.get("season_made", PackedFloat64Array())
+	var shift_bits := int(act.get("local_shift_goods", 0))
+	var ws_specs := [[4, "workshop/timber", rot - 1.75], [5, "workshop/fiber", rot + 2.55], [3, "workshop/salt", rot - 2.65]]
+	var ws_r := 2.05 if has_hall else 1.65
+	for entry in ws_specs:
+		var gk := int(entry[0])
+		var m_val := float(made[gk]) if gk < made.size() else 0.0
+		if spec == gk or m_val > 8.0 or (shift_bits & (1 << gk)) != 0:
+			var wang := float(entry[2])
+			var wxy := Vector2(cos(wang), sin(wang)) * ws_r
+			var ws := _fed(_item(String(entry[1]), c, f, wxy.x, wxy.y, unit * 0.88, 0.0, cell, biome, id * 17 + gk, flags), id)
+			ws.face = c
+			items.append([chunk, ws])
+			(layout["workshops"] as Array).append(ws.dir)
+			if m_val > 2.0:
+				var wk_xy := wxy * 0.78
+				var wk := _item("people/worker", c, f, wk_xy.x, wk_xy.y, unit * 1.12, 0.0, -1, biome, id * 19 + gk, 0.0)
+				_face_neg_z(wk, wk.dir, ws.dir)
+				items.append([chunk, wk])
+				if gk == 4:
+					var tl_xy := wxy + Vector2(-sin(wang), cos(wang)) * 0.55
+					items.append([chunk, _item("cargo/timber_local", c, f, tl_xy.x, tl_xy.y, unit * 1.0, wang, cell, biome, id + gk, 0.0)])
+
+	# Residential homes: mix of town_houses, cottages and huts matching honest settlement size.
+	var n_homes: int = [1, 4, 7, 11][home_tier]
+	if way == 0:
+		n_homes = maxi(1, n_homes - 1)
+	for k in n_homes:
+		var a := rot + TAU * (float(k) + 0.35 * _hash(id, k + 7)) / n_homes
+		var r := ring * (0.82 + 0.42 * _hash(id, k + 31)) if home_tier >= 1 else 0.0
+		var vkey := "hut/" + ("worn" if empty and _hash(id, k + 53) < 0.6 else "settled")
+		var hscale := unit * lerpf(0.90, 1.08, _hash(id, k))
+		if home_tier >= 1 and (home_tier >= 2 or k % 2 == 0):
+			if empty and _hash(id, k + 53) < 0.5:
+				vkey = "hut/worn"
+			elif k % 3 == 0 and (home_tier >= 2 or _hash(id, k + 17) < 0.6):
+				vkey = "town_house/timber"
+				hscale = unit * lerpf(0.84, 0.96, _hash(id, k))
+			else:
+				vkey = "town_house/cottage"
+				hscale = unit * lerpf(0.86, 0.98, _hash(id, k))
+		var it := _fed(_item(vkey, c, f, cos(a) * r, sin(a) * r, hscale, 0.0, cell, biome, id * 31 + k, flags), id)
 		it.face = c
 		items.append([chunk, it])
-		if k % 2 == 0:
-			items.append([chunk, _item("harbour_props/basket", c, f, cos(a) * (r + 0.55), sin(a) * (r + 0.55), unit, a, cell, biome, k, 0)])
-	# Stores: granaries where they farm; worn when the stores are nearly gone.
+		(layout["homes"] as Array).append(it.dir)
+		if home_tier >= 1 and k % 3 == 1:
+			var f_xy := Vector2(cos(a), sin(a)) * (r + 0.58)
+			items.append([chunk, _item("town_props/fence", c, f, f_xy.x, f_xy.y, unit * 0.9, a + PI * 0.5, cell, biome, id + k, 0.0)])
+		if home_tier >= 1 and (k == 0 or (n_homes >= 5 and k == n_homes / 2)):
+			var l_xy := Vector2(cos(a), sin(a)) * (r - 0.55)
+			var l_it := _item("town_props/lantern", c, f, l_xy.x, l_xy.y, unit * 1.15, 0.0, cell, biome, id * 41 + k, float(LANTERN))
+			_face_neg_z(l_it, l_it.dir, c)
+			items.append([chunk, l_it])
+
+	# Granaries where they farm; worn when the stores are nearly gone.
 	if way == 1:
 		var n_gran: int = [1, 1, 2, 3][level]
 		for k in n_gran:
-			var a := rot + PI + 0.7 * k
-			var r := ring + 0.7
+			var a := rot + PI + 0.65 * k
+			var r := ring + 0.95
 			items.append([chunk, _fed(_item("granary/" + ("worn" if empty else "settled"), c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + k, flags), id)])
 	# Pens where they herd (and one at a farming village of some size).
 	var n_pens: int = [1, 2, 3, 4][level] if way == 2 else (1 if way == 1 and level >= 2 else 0)
 	for k in n_pens:
-		var a := rot + 2.2 + 1.1 * k
-		var r := ring + 1.8 + 0.6 * k
+		var a := rot + 2.2 + 1.0 * k
+		var r := ring + 1.95 + 0.55 * k
 		items.append([chunk, _item("livestock_pen/" + ("worn" if empty else "settled"), c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 7 * k, 0)])
 	# Fields around farming villages, by the society's season; walls and terraces between some.
 	if way == 1:
@@ -448,11 +724,8 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			var fy := sin(a) * r
 			var fs := unit * 0.6 * lerpf(0.85, 1.1, _hash(id, k + 3))
 			if _hash(id, k + 113) < 0.15:
-				# Resting this year (the land's patchwork keeps a share fallow).
 				items.append([chunk, _item("crop_field/fallow", c, f, fx, fy, fs, a + PI * 0.5, cell, biome, id + k, 0)])
 			else:
-				# The standing crop and its stubble share a place; the shader shows the one
-				# the society's season calls for (scenery.gdshader).
 				items.append([chunk, _item("crop_field/ripe", c, f, fx, fy, fs, a + PI * 0.5, cell, biome, id + k, GROWING)])
 				items.append([chunk, _item("crop_field/harvested", c, f, fx, fy, fs, a + PI * 0.5, cell, biome, id + k, HARVEST)])
 			if level >= 1 and k % 2 == 1:
@@ -462,16 +735,22 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		if level >= 2:
 			var ga := rot + PI * 1.5
 			items.append([chunk, _item("walls/gate_wall", c, f, cos(ga) * (ring + 1.2), sin(ga) * (ring + 1.2), unit, ga + PI * 0.5, cell, biome, 3, 0)])
+	return layout
 
 
 # Old village sites: ruins in a ring on their bare ground (Sprint 8's ring);
 # villages left or burned in a raid (Sprint 7's marks), roofless.
 func _marks(so: Dictionary, now: float, items: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
+	var living_cells := {}
+	for g in so.get("groups", []):
+		living_cells[int(g["cell"])] = true
 	for m in so.get("marks", []):
 		var kind := int(m["kind"])
+		var mcell := int(m.get("cell", -1))
+		if kind != 2 and living_cells.has(mcell):
+			continue  # resettled living towns draw living models instead of old raid ruins
 		var at: Vector3 = (m["direction"] as Vector3).normalized()
 		var f := RegionView.frame_at(at)
-		var mcell := int(m.get("cell", -1))
 		var mb := SceneryView._biome(biomes, mcell)
 		if mb < 0:
 			mb = 8
@@ -498,11 +777,10 @@ func _marks(so: Dictionary, now: float, items: Array, biomes: PackedByteArray, u
 			items.append([chunk, _item("livestock_pen/abandoned", at, f, -1.1, 0.5, unit, 1.1, mcell, mb, 6, fl)])
 
 
-# Harbours where the sea routes make landfall (the last dry point of a route's
-# way before the water, at each end): busy while the route is open, idle when
-# it has lately closed (TradeView.pairs_of keeps closed routes a while).
-func _harbours(pairs: Dictionary, items: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
-	var landings := {}              # land cell -> {"land", "sea", "group", "busy", "amount"}
+# Harbours where sea routes make landfall, owned by the core's resolved port groups:
+# busy while any sea route through the landing is open, idle/storm-closed when stopped.
+func _harbours(pairs: Dictionary, items: Array, stretches: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
+	var landings := {}              # land cell -> landing record
 	for k in pairs:
 		var p: Dictionary = pairs[k]
 		if not p["sea"]:
@@ -519,33 +797,56 @@ func _harbours(pairs: Dictionary, items: Array, biomes: PackedByteArray, unit: f
 				last = i
 		if first < 1 or last < 0 or last + 1 >= n:
 			continue
-		var ga := _group_of(int(p["a"]))
-		var gb := _group_of(int(p["b"]))
-		var start_is_a := ga.is_empty() or gb.is_empty() or 			path[0].distance_to(SocietyView.village_direction(ga)) <= path[0].distance_to(SocietyView.village_direction(gb))
-		for end in [[path[first - 1], path[first], ga if start_is_a else gb], [path[last + 1], path[last], gb if start_is_a else ga]]:
+		var rep: Dictionary = p["routes"][0]
+		for r in p["routes"]:
+			if r.get("open", false):
+				rep = r
+				break
+		var r_from := int(rep["from"])
+		var r_to := int(rep["to"])
+		var g_from := _group_of(r_from)
+		var g_to := _group_of(r_to)
+		var start_is_from := g_from.is_empty() or g_to.is_empty() or \
+			path[0].distance_to(SocietyView.village_direction(g_from)) <= path[0].distance_to(SocietyView.village_direction(g_to))
+		var p_first_id := int(rep.get("from_port", r_from)) if start_is_from else int(rep.get("to_port", r_to))
+		var p_last_id := int(rep.get("to_port", r_to)) if start_is_from else int(rep.get("from_port", r_from))
+		var g_first := _group_of(p_first_id)
+		var g_last := _group_of(p_last_id)
+		for end in [[path[first - 1], path[first], g_first], [path[last + 1], path[last], g_last]]:
 			var land: Vector3 = (end[0] as Vector3).normalized()
 			var key: int = main.sim.cell_at(land)
-			var e: Dictionary = landings.get(key, {"land": land, "sea": (end[1] as Vector3).normalized(), "group": end[2],
-				"busy": false, "amount": 0.0})
-			e["busy"] = e["busy"] or p["open"]
+			var eg: Dictionary = end[2]
+			var e_dist := 1e9 if eg.is_empty() else land.angle_to(SocietyView.village_direction(eg))
+			var e: Dictionary = landings.get(key, {"land": land, "sea": (end[1] as Vector3).normalized(),
+				"group": eg, "group_dist": e_dist, "busy": false, "storm_closed": false, "amount": 0.0, "goods": {}})
+			if e_dist < float(e["group_dist"]):
+				e["group"] = eg
+				e["group_dist"] = e_dist
+			e["busy"] = e["busy"] or bool(p["open"])
+			for r in p["routes"]:
+				if r.get("open", false):
+					(e["goods"] as Dictionary)[int(r["good"])] = true
+				elif String(r.get("closed_why", "")) == "storms close the sea":
+					e["storm_closed"] = true
 			e["amount"] = float(e["amount"]) + float(p["traffic"])
 			landings[key] = e
 	if landings.is_empty():
 		return
-	# The shore itself: the last dry sample from the landing point toward the water.
+	# Sample 12 points toward water and use _dry_points (rendered shoreline rule).
 	var dirs := PackedVector3Array()
 	for key in landings:
 		var e: Dictionary = landings[key]
-		for s in 9:
-			dirs.append((e["land"] as Vector3).slerp(e["sea"], s / 8.0))
-	var h: PackedFloat32Array = main.sim.map_samples(dirs).get("height_m", PackedFloat32Array())
+		for s in 12:
+			dirs.append((e["land"] as Vector3).slerp(e["sea"], s / 11.0))
+	var dry := _dry_points(dirs, 0.0)
+	var known: Array = view._known()
 	var li := 0
 	for key in landings:
 		var e: Dictionary = landings[key]
 		var shore: Vector3 = e["land"]
-		for s in 9:
-			var at := li * 9 + s
-			if at < h.size() and h[at] > 0.5:
+		for s in 12:
+			var at := li * 12 + s
+			if at < dry.size() and dry[at] == 1:
 				shore = dirs[at]
 		li += 1
 		var f := RegionView.frame_at(shore)
@@ -561,7 +862,8 @@ func _harbours(pairs: Dictionary, items: Array, biomes: PackedByteArray, unit: f
 		var biome := SceneryView._biome(biomes, cell)
 		if biome < 0:
 			biome = 8
-		_harbour(items, chunk, id, shore, f, toward, e["busy"], e["amount"], unit, cell, biome, clampi(int(g.get("level", 1)), 0, 3))
+		var act: Dictionary = _ctx.get("activity", {}).get(id, {})
+		_harbour(items, stretches, chunk, id, g, shore, f, toward, e, unit, cell, biome, act, known)
 
 
 func _group_of(id: int) -> Dictionary:
@@ -571,48 +873,185 @@ func _group_of(id: int) -> Dictionary:
 	return {}
 
 
-func _harbour(items: Array, chunk: Dictionary, id: int, c: Vector3, f: Array, toward: Vector2, busy: bool, amount: float,
-		unit: float, cell: int, biome: int, level: int) -> void:
+func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dictionary, c: Vector3, f: Array,
+		toward: Vector2, e: Dictionary, unit: float, cell: int, biome: int, act: Dictionary, known: Array) -> void:
 	var side := Vector2(-toward.y, toward.x)
+	var busy := bool(e["busy"])
+	var storm_closed := (not busy) and (bool(e["storm_closed"]) or bool(act.get("sea_closed_by_storm", false)))
+	var amount := float(e["amount"])
 	harbours[id] = "busy" if busy else "idle"
-	# The jetty runs from the shore out into the water.
-	var shore := toward * 0.15
-	for k in 5:
-		var p := shore + toward * (0.45 * k) + side * 0.25
-		var post := _item("harbour_props/dock_post", c, f, p.x, p.y, unit * 1.4, 0.0, cell, biome, k, 0)
-		items.append([chunk, post])
-		var p2 := shore + toward * (0.45 * k) - side * 0.25
-		items.append([chunk, _item("harbour_props/dock_post", c, f, p2.x, p2.y, unit * 1.4, 0.0, cell, biome, k + 5, 0)])
+
+	# Anchors relative to coastline (shore at 0, seaward +toward).
+	var shore_pt := toward * 0.15
+	var quay_xy := -toward * 0.25
+	var quay_pt := _offset(c, f, quay_xy.x, quay_xy.y)
+	var pier_xy := shore_pt + toward * 0.85
+	var pier_tip := _offset(c, f, (shore_pt + toward * 1.9).x, (shore_pt + toward * 1.9).y)
+	var wh_xy := quay_xy - toward * 1.25 + side * 1.2
+	var wh_pt := _offset(c, f, wh_xy.x, wh_xy.y)
+	# Probe which side of the quay is drier for the boathouse & storm beached boats.
+	var bh_l := quay_xy - toward * 1.15 - side * 1.2
+	var bh_r := quay_xy - toward * 0.95 + side * 2.85
+	var probe_dirs := PackedVector3Array([
+		_offset(c, f, bh_l.x, bh_l.y),
+		_offset(c, f, bh_r.x, bh_r.y),
+		_offset(c, f, (shore_pt - toward * 1.0 - side * 0.95).x, (shore_pt - toward * 1.0 - side * 0.95).y),
+		_offset(c, f, (shore_pt - toward * 1.1 + side * 0.95).x, (shore_pt - toward * 1.1 + side * 0.95).y),
+	])
+	var p_dry := _dry_points(probe_dirs, 0.0)
+	var bh_xy := bh_l if p_dry[0] == 1 or p_dry[1] == 0 else bh_r
+	var beach_sign := -1.0 if p_dry[2] == 1 else (1.0 if p_dry[3] == 1 else -1.0)
+	var crane_xy := quay_xy + toward * 0.28 + side * 0.72
+
+	# 1. Permanent harbour infrastructure (never disappears during storms).
+	var quay := _item("dock/quay", c, f, quay_xy.x, quay_xy.y, unit * 1.0, 0.0, cell, biome, id, 0.0)
+	_face_neg_z(quay, quay.dir, _offset(c, f, quay_xy.x + toward.x, quay_xy.y + toward.y))
+	items.append([chunk, quay, true])
+
+	var pier := _item("dock/pier", c, f, pier_xy.x, pier_xy.y, unit * 1.05, 0.0, cell, biome, id + 1, 0.0)
+	pier.face = pier_tip
+	items.append([chunk, pier, true])
+
+	for k in 3:
+		var p := shore_pt + toward * (0.45 + 0.7 * k) + side * 0.34
+		items.append([chunk, _item("harbour_props/dock_post", c, f, p.x, p.y, unit * 1.2, 0.0, cell, biome, k, 0.0), true])
+		var p2 := shore_pt + toward * (0.45 + 0.7 * k) - side * 0.34
+		items.append([chunk, _item("harbour_props/dock_post", c, f, p2.x, p2.y, unit * 1.2, 0.0, cell, biome, k + 5, 0.0), true])
+
+	var bh := _item("dock/boathouse", c, f, bh_xy.x, bh_xy.y, unit * 0.95, 0.0, cell, biome, id + 2, float(INHABITED if busy else 0))
+	_face_neg_z(bh, bh.dir, pier_tip)
+	items.append([chunk, bh, false])
+
+	var wh := _item("warehouse/" + ("settled" if busy else "worn"), c, f, wh_xy.x, wh_xy.y, unit * 0.96, 0.0, cell, biome, id, float(INHABITED if busy else 0))
+	wh.face = quay_pt
+	items.append([chunk, wh, false])
+
+	# Ambient coastal dressing (explicitly non-economic).
+	var net_xy := bh_xy - side * 0.95 + toward * 0.25
+	items.append([chunk, _item("town_props/drying_net", c, f, net_xy.x, net_xy.y, unit * 1.0, atan2(toward.x, toward.y), cell, biome, id + 3, float(SWAY)), false])
+	var lan_xy := quay_xy - toward * 0.65 - side * 0.55
+	var qlan := _item("town_props/lantern", c, f, lan_xy.x, lan_xy.y, unit * 1.15, 0.0, cell, biome, id + 4, float(LANTERN))
+	_face_neg_z(qlan, qlan.dir, quay_pt)
+	items.append([chunk, qlan, false])
+	items.append([chunk, _item("harbour_props/rope_coil", c, f, (quay_xy - side * 0.65).x, (quay_xy - side * 0.65).y, unit * 1.15, 0.4, cell, biome, id + 5, 0.0), true])
+
+	# 2. Economic harbour state: active unloading crane + bobbing boats + port goods vs storm stillness.
+	var pin_arr: PackedFloat64Array = act.get("port_sea_in", PackedFloat64Array())
+	var pout_arr: PackedFloat64Array = act.get("port_sea_out", PackedFloat64Array())
+	var port_flow := _sum_arr(pin_arr) + _sum_arr(pout_arr)
 	if busy:
-		# Boats moored along the jetty, on the water, rocking; goods on the quay.
-		var n := clampi(1 + int(log(1.0 + amount) / log(10.0)), 1, 4)
-		for k in n:
-			var p := shore + toward * (0.6 + 0.55 * k) + side * (0.75 if k % 2 == 0 else -0.75)
-			var b := _item("boats/moored", c, f, p.x, p.y, unit * 1.1, 0.0, -1, biome, id + k, float(BOB))
-			b.face = _offset(c, f, p.x + toward.x, p.y + toward.y)
+		var crane := _item("dock/crane", c, f, crane_xy.x, crane_xy.y, unit * 1.0, 0.0, cell, biome, id + 6, float(SWAY))
+		crane.lift_m = 0.55
+		_face_neg_z(crane, crane.dir, _offset(c, f, crane_xy.x + toward.x, crane_xy.y + toward.y))
+		items.append([chunk, crane, true])
+		var n_boats := clampi(1 + int(log(1.0 + maxf(amount, port_flow)) / log(10.0)), 1, 4)
+		for k in n_boats:
+			var bp := shore_pt + toward * (0.65 + 0.52 * k) + side * (0.78 if k % 2 == 0 else -0.78)
+			var b := _item("boats/moored", c, f, bp.x, bp.y, unit * 1.1, 0.0, -1, biome, id + k, float(BOB))
+			b.face = _offset(c, f, bp.x + toward.x, bp.y + toward.y)
 			b.lift_m = 0.2
-			items.append([chunk, b])
-		for k in 3:
-			var q := shore - toward * 0.5 + side * (0.4 * k - 0.4)
-			items.append([chunk, _item("harbour_props/rope_coil" if k != 1 else "harbour_props/basket", c, f, q.x, q.y, unit * 1.3, k, cell, biome, k, 0)])
-		if level >= 1:
-			var w := shore - toward * 1.4 + side * 1.2
-			var wh := _item("warehouse/settled", c, f, w.x, w.y, unit, 0.0, cell, biome, id, INHABITED)
-			wh.face = _offset(c, f, shore.x, shore.y)
-			items.append([chunk, wh])
+			items.append([chunk, b, true])
+		# Stage real imported / exported cargo on the stone quay apron.
+		var cargo_keys: Array = []
+		for gk in [3, 5, 4]:
+			var flow_g := (float(pin_arr[gk]) if gk < pin_arr.size() else 0.0) + (float(pout_arr[gk]) if gk < pout_arr.size() else 0.0)
+			if flow_g > 0.5 or (e["goods"] as Dictionary).has(gk):
+				cargo_keys.append(String(GOOD_IMPORT_KEYS.get(gk, "cargo/salt_import")))
+		if (float(pin_arr[2]) if pin_arr.size() > 2 else 0.0) + (float(pout_arr[2]) if pout_arr.size() > 2 else 0.0) > 0.5 or (e["goods"] as Dictionary).has(2):
+			cargo_keys.append("cargo/fish_local")
+		if cargo_keys.is_empty():
+			cargo_keys = ["cargo/salt_import", "cargo/fiber_import"]
+		for k in mini(cargo_keys.size(), 3):
+			var qxy := quay_xy - toward * 0.12 + side * ((k - 1) * 0.42 - 0.15)
+			var cg := _item(cargo_keys[k], c, f, qxy.x, qxy.y, unit * 1.0, float(k) * 0.5, cell, biome, id + 20 + k, 0.0)
+			cg.lift_m = 0.62
+			items.append([chunk, cg, true])
+		if port_flow > 0.5 or amount > 1.0:
+			for k in (2 if port_flow > 50.0 else 1):
+				var wxy := quay_xy - toward * 0.28 + side * (-0.35 + k * 0.65)
+				var dw := _item("people/worker", c, f, wxy.x, wxy.y, unit * 1.1, 0.0, -1, biome, id + 30 + k, 0.0)
+				dw.lift_m = 0.62
+				_face_neg_z(dw, dw.dir, pier_tip)
+				items.append([chunk, dw, true])
+			var hxy := quay_xy - toward * 0.35 + side * 0.55
+			var hc := _item("vehicles/handcart", c, f, hxy.x, hxy.y, unit * 1.05, 0.0, -1, biome, id + 35, 0.0)
+			hc.lift_m = 0.62
+			_face_neg_z(hc, hc.dir, wh_pt)
+			items.append([chunk, hc, true])
 	else:
-		# Idle: the boats drawn up on the shore, still.
+		# Storm-closed / idle: zero crane, zero bobbing boats, boats drawn ashore tilted & still, empty skids on quay.
 		for k in 2:
-			var p := shore - toward * (0.7 + 0.2 * k) + side * (1.0 + 0.9 * k)
-			var b := _item("boats/rowing" if k == 0 else "boats/moored", c, f, p.x, p.y, unit, 0.0, -1, biome, id + k, 0)
-			b.face = _offset(c, f, p.x + side.x, p.y + side.y)
-			b.tilt = 0.18
-			items.append([chunk, b])
-		if level >= 3:
-			var w := shore - toward * 1.4 + side * 1.2
-			var wh := _item("warehouse/worn", c, f, w.x, w.y, unit, 0.0, cell, biome, id, 0)  # unlit: nobody works an idle quay
-			wh.face = _offset(c, f, shore.x, shore.y)
-			items.append([chunk, wh])
+			var bp := shore_pt - toward * (1.05 + 0.35 * k) + side * beach_sign * (0.95 + 0.65 * k)
+			var b := _item("boats/rowing" if k == 0 else "boats/moored", c, f, bp.x, bp.y, unit, 0.0, -1, biome, id + k, 0.0)
+			b.face = _offset(c, f, bp.x + side.x * beach_sign, bp.y + side.y * beach_sign)
+			b.tilt = 0.22
+			items.append([chunk, b, true])
+		var sk := _item("cargo/empty_skids", c, f, (quay_xy - toward * 0.1).x, (quay_xy - toward * 0.1).y, unit * 1.0, 0.2, cell, biome, id + 40, 0.0)
+		sk.lift_m = 0.62
+		items.append([chunk, sk, true])
+
+	# 3. Connecting dock-to-town road (boardwalk -> paved road + stone bridge over river_mask).
+	var dock_road := PackedVector3Array()
+	if not g.is_empty():
+		var site := _site_of(g)
+		var q_approach := _offset(c, f, (quay_xy - toward * 0.55).x, (quay_xy - toward * 0.55).y)
+		var dist_km := q_approach.angle_to(site) * _planet_km
+		if dist_km > 0.8 and dist_km <= 34.0:
+			var steps := clampi(int(ceil(dist_km / 1.0)), 2, 34)
+			var road_dirs := PackedVector3Array()
+			for s in steps + 1:
+				road_dirs.append(q_approach.slerp(site, float(s) / steps).normalized())
+			var road_pts: PackedVector3Array = main.sim.surface_points(known[0], known[1], road_dirs, main.globe.exaggeration_now, true)
+			var r_dry := _dry_points(road_dirs, -0.5)
+			dock_road = road_dirs
+			var rivers: RiverMask = view.river_mask
+			var seg_wet := PackedByteArray()
+			seg_wet.resize(steps)
+			for s in steps:
+				var mid_d := road_dirs[s].slerp(road_dirs[s + 1], 0.5).normalized()
+				var over_river := not rivers.is_empty() and rivers.clearance(rivers.local_of(mid_d)) < 0.45
+				var in_water := r_dry[s] == 0 and r_dry[s + 1] == 0
+				seg_wet[s] = 1 if (over_river or in_water) else 0
+			var road_u := SceneryAssets.KM_PER_M * 1.4 / _planet_km
+			var s := 0
+			while s < steps:
+				if seg_wet[s] == 1:
+					var s_end := s
+					while s_end + 1 < steps and seg_wet[s_end + 1] == 1:
+						s_end += 1
+					stretches.append([chunk, "ways/bridge", road_pts[s], road_pts[s_end + 1], road_u, 14.0, 0.95, biome, 0.5, 0.0])
+					s = s_end + 1
+				else:
+					var seg_key := "town_props/boardwalk" if s < 2 else "ways/paved"
+					var seg_len := 8.0 if s < 2 else 10.0
+					var seg_u := unit * 0.85 if s < 2 else road_u
+					stretches.append([chunk, seg_key, road_pts[s], road_pts[s + 1], seg_u, seg_len, 0.08, biome, 0.5, 0.0])
+					s += 1
+
+	_harbour_layouts[id] = {
+		"port_shore": c,
+		"quay_pos": quay_pt,
+		"pier_tip": pier_tip,
+		"quay_warehouse_pos": wh_pt,
+		"dock_road": dock_road,
+		"busy_port": busy,
+		"storm_closed": storm_closed,
+		"port_sea_in": pin_arr,
+		"port_sea_out": pout_arr,
+	}
+
+
+func _place_stretches(stretches: Array) -> void:
+	for st in stretches:
+		var chunk: Dictionary = st[0]
+		var arr := _stretch_segment(st[2], st[3], float(st[4]), float(st[5]), float(st[6]), int(st[7]), float(st[8]), float(st[9]))
+		if arr.is_empty():
+			continue
+		var store: Dictionary = chunk["items"]
+		var k := String(st[1])
+		var prev: PackedFloat32Array = store.get(k, PackedFloat32Array())
+		prev.append_array(arr)
+		store[k] = prev
 
 
 # A village building: the shader reads its food outlook by the group id, kept in the seed's integer part.
@@ -714,7 +1153,7 @@ func _on_land(items: Array) -> Array:
 		var reach := _reach_km(it)
 		var first := dirs.size()
 		dirs.append(it.dir)
-		if reach > 0.3:
+		if reach > 0.65:
 			var f := RegionView.frame_at(it.dir)
 			for k in 4:
 				var a := it.yaw + k * PI * 0.5
@@ -806,7 +1245,7 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 				routes.append(pairs[k])
 		job[9] = routes
 		job[10] = 0
-	# The ways: each edge between two cells once, paved if any route over it is.
+	# The ways: each dry edge between two cells once (inland routes and overland legs of sea routes).
 	var edges: Dictionary = job[5]
 	var routes: Array = job[9]
 	while int(job[10]) < routes.size():
@@ -871,7 +1310,7 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 				var mid_dir := (pts[s] + pts[s + 1]).normalized()
 				var mask: RiverMask = view.river_mask
 				if mask.clearance(mask.local_of(mid_dir)) >= 0.0:
-					(pieces[key] as Array).append(_road_segment(pts[s], pts[s + 1], unit))
+					(pieces[key] as Array).append(_stretch_segment(pts[s], pts[s + 1], unit, 10.0, 0.05, 8, 0.5, 0.0))
 		i += 1
 	job[6] = i
 	for bk in buckets:
@@ -887,8 +1326,9 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 	return true
 
 
-# One road model from a to b (stretched along the way; the model is 10 m long).
-static func _road_segment(a: Vector3, b: Vector3, unit: float) -> PackedFloat32Array:
+# One elongated model (road, boardwalk, bridge) spanning `a..b`, stretched along its forward axis.
+static func _stretch_segment(a: Vector3, b: Vector3, s: float, model_len_m: float, lift_m: float,
+		biome: int, seed: float, flags: float) -> PackedFloat32Array:
 	var mid := (a + b) * 0.5
 	var up := mid.normalized()
 	var along := b - a
@@ -896,15 +1336,15 @@ static func _road_segment(a: Vector3, b: Vector3, unit: float) -> PackedFloat32A
 	if len_units <= 0.0:
 		return PackedFloat32Array()
 	var fwd := (along - up * along.dot(up)).normalized()
+	if fwd.length_squared() < 1e-12:
+		return PackedFloat32Array()
 	var right := up.cross(fwd).normalized()
-	var s := unit
-	var stretch := len_units / (10.0 * unit)
-	var o := mid + up * (0.05 * s)
-	# Its length along the way (model z after export is Blender's y: along the road).
+	var stretch := len_units / (model_len_m * s)
+	var o := mid + up * (lift_m * s)
 	return PackedFloat32Array([right.x * s, up.x * s, fwd.x * s * stretch, o.x,
 		right.y * s, up.y * s, fwd.y * s * stretch, o.y,
 		right.z * s, up.z * s, fwd.z * s * stretch, o.z,
-		-1.0, 8.0, 0.5, 0.0])
+		-1.0, float(biome), seed, flags])
 
 
 # --- Bands (as the camera moves) ------------------------------------------------------
@@ -968,6 +1408,8 @@ func _assign_bands(force: bool) -> void:
 		for ch in _chunks:
 			ids[ch["id"]] = true
 			for k in ch["items"]:
+				if _is_detail_key(String(k)):
+					continue
 				if not _by_key.has(k):
 					_by_key[k] = []
 				(_by_key[k] as Array).append(ch)
@@ -1024,7 +1466,8 @@ func _upload() -> void:
 
 # Fills one mesh's buffer from chunks (unless it already holds just those).
 func _fill(mk: String, chunks: Array) -> void:
-	var mm: MultiMesh = (_mmi[mk] as MultiMeshInstance3D).multimesh
+	var inst := _mmi[mk] as MultiMeshInstance3D
+	var mm := inst.multimesh
 	var k := mk.substr(0, mk.length() - 5)
 	var ids := PackedInt32Array()
 	for ch in chunks:
@@ -1040,6 +1483,7 @@ func _fill(mk: String, chunks: Array) -> void:
 	instances_drawn += count - mm.instance_count
 	if mm.instance_count != count:
 		mm.instance_count = count
+	inst.visible = count > 0
 	if count > 0:
 		mm.buffer = b
 
@@ -1047,8 +1491,14 @@ func _fill(mk: String, chunks: Array) -> void:
 # Each node's distance band in world units (the shader's lod_near, lod_far).
 func _set_ranges() -> void:
 	for mk in _mmi:
-		var b: Array = ROAD_BANDS if (mk as String).begins_with("ways/") else BANDS
-		var lod0 := (mk as String).ends_with("LOD0")
+		var key := String(mk)
+		var fam := key.get_slice("/", 0)
 		var inst: MultiMeshInstance3D = _mmi[mk]
-		inst.set_instance_shader_parameter("lod_near", 0.0 if lod0 else b[0] / _planet_km)
-		inst.set_instance_shader_parameter("lod_far", (b[0] if lod0 else b[1]) / _planet_km)
+		if _is_detail_key(key):
+			inst.set_instance_shader_parameter("lod_near", 0.0)
+			inst.set_instance_shader_parameter("lod_far", DETAIL_BANDS[0] / _planet_km)
+		else:
+			var b: Array = ROAD_BANDS if fam == "ways" else BANDS
+			var lod0 := key.ends_with("LOD0")
+			inst.set_instance_shader_parameter("lod_near", 0.0 if lod0 else b[0] / _planet_km)
+			inst.set_instance_shader_parameter("lod_far", (b[0] if lod0 else b[1]) / _planet_km)

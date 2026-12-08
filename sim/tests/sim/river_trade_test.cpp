@@ -231,3 +231,164 @@ TEST_CASE("river passage reserves draft, refuses dry and steep edges, and carrie
     d.flow_km3 = {0.05f, 0.05f};
     CHECK(river_reach(d, land, 0, 25.0, 1.0).passage == RiverPassage::Lake);
 }
+
+// A Living Town's TownFlow with river legs: river arrivals and departures are
+// counted as river, never as land haulage, and a transfer village on the way
+// counts nothing (it is a hop, not a delivery).
+TEST_CASE("town flow counts river cargo as river and nothing at the transfer villages") {
+    Valleys v;
+    const int upstream = v.village(v.north[0]);
+    const int transfer_a = v.village(v.north[2]);
+    const int transfer_b = v.village(v.north[3]);
+    const int downstream = v.village(v.north[5]);
+    v.village(v.south[0]);
+    v.village(v.south[4]);
+    v.tree_trade(upstream, downstream);
+    const Route *r = v.timber(upstream, downstream);
+    REQUIRE((r && r->open));
+    REQUIRE(r->modes.front() == TravelMode::River);
+    REQUIRE(r->modes.back() == TravelMode::River);
+    const TownFlow &out = v.group(upstream).econ.flow;
+    const TownFlow &in = v.group(downstream).econ.flow;
+    CHECK(out.season_river_out[kTimber] > 0.0);
+    CHECK(out.season_land_out[kTimber] == 0.0);
+    CHECK(in.season_river_in[kTimber] > 0.0);
+    CHECK(in.season_land_in[kTimber] == 0.0);
+    CHECK(in.season_sea_in[kTimber] == 0.0);
+    CHECK(in.port_sea_in[kTimber] == 0.0);
+    CHECK(in.season_river_in[kTimber] == doctest::Approx(r->arrived));
+    for (const int id : {transfer_a, transfer_b}) {
+        const TownFlow &t = v.group(id).econ.flow;
+        CHECK(t.season_river_in[kTimber] == 0.0);
+        CHECK(t.season_river_out[kTimber] == 0.0);
+        CHECK(t.season_land_in[kTimber] == 0.0);
+        CHECK(t.season_land_out[kTimber] == 0.0);
+    }
+
+    // The river counters are saved with the rest of the village's flow.
+    ByteWriter writer;
+    v.society.save(writer);
+    ByteReader reader(writer.bytes().data(), writer.bytes().size());
+    Society reopened;
+    REQUIRE(reopened.load(reader, v.world.grid().cell_count()));
+    const Group *again = reopened.group(downstream);
+    REQUIRE(again != nullptr);
+    CHECK(again->econ.flow.season_river_in[kTimber] == in.season_river_in[kTimber]);
+}
+
+// A route that runs down the river to its mouth and then crosses water: the
+// harbour is the village at the river mouth where the sea part begins, and the
+// landing is the village where it ends.
+TEST_CASE("a mixed river and sea route puts its ports at the villages where the sea part begins and ends") {
+    Valleys v;
+    const HexGrid &grid = *v.land.grid;
+    const int mouth_cell = v.north[5], sea_cell = v.north[6];
+    int far_cell = -1;
+    for (int e = grid.neighbor_begin(sea_cell); e < grid.neighbor_end(sea_cell); ++e) {
+        const int c = grid.neighbor(e);
+        if (c != mouth_cell && v.land.on_land(c) && std::find(v.north.begin(), v.north.end(), c) == v.north.end()) {
+            far_cell = c;
+            break;
+        }
+    }
+    REQUIRE(far_cell >= 0);
+    const int upstream = v.village(v.north[0]);
+    const int mouth = v.village(mouth_cell);
+    const int far = v.village(far_cell);
+    Route r;
+    r.from = upstream;
+    r.to = far;
+    r.path = {v.north[0], v.north[1], v.north[2], v.north[3], v.north[4], mouth_cell, sea_cell, far_cell};
+    r.modes = {TravelMode::River, TravelMode::River, TravelMode::River, TravelMode::River, TravelMode::River,
+               TravelMode::Sea, TravelMode::Sea};
+    r.river = 1.0;
+    r.sea = 1.0;
+    int32_t embark = -1, landing = -1;
+    route_port_cells(r, v.world.elevation(), v.world.sea(), embark, landing);
+    CHECK(embark == mouth_cell);
+    CHECK(landing == far_cell);
+    CHECK(resolve_port_group(v.society, grid, embark, upstream) == mouth);
+    CHECK(resolve_port_group(v.society, grid, landing, far) == far);
+}
+
+// A village at a river mouth takes timber down the river and salt over the
+// water: each counted once, by the way it came.
+TEST_CASE("a sea route and a river route deliver to the same village, each counted by its way") {
+    Valleys v;
+    const HexGrid &grid = *v.land.grid;
+    const int mouth_cell = v.north[5], sea_cell = v.north[6];
+    int far_cell = -1;
+    for (int e = grid.neighbor_begin(sea_cell); e < grid.neighbor_end(sea_cell); ++e) {
+        const int c = grid.neighbor(e);
+        if (c != mouth_cell && v.land.on_land(c) && std::find(v.north.begin(), v.north.end(), c) == v.north.end()) {
+            far_cell = c;
+            break;
+        }
+    }
+    REQUIRE(far_cell >= 0);
+    v.society.peoples.front().sail_since = 0.0;
+    // The far shore first: the crossing's boats are kept at the lower id's end, and the mouth
+    // (short of timber, as it buys it) could not keep them.
+    const int far = v.village(far_cell);
+    const int upstream = v.village(v.north[0]);
+    const int mouth = v.village(mouth_cell);
+    // The network once (by land), then a crossing of the water between the mouth and the far shore.
+    {
+        detail::Ctx ctx{v.society, v.world, v.species, {}, v.society.season_end_years()};
+        detail::build_links(ctx);
+    }
+    TradeLink sea;
+    sea.a = std::min(mouth, far);
+    sea.b = std::max(mouth, far);
+    sea.sea = 0.1;
+    sea.sailor = v.group(mouth).people;
+    sea.path = {mouth_cell, sea_cell, far_cell};
+    sea.modes = {TravelMode::Sea, TravelMode::Sea};
+    sea.port_a = mouth_cell;
+    sea.port_b = far_cell;
+    if (sea.a != mouth) {
+        std::reverse(sea.path.begin(), sea.path.end());
+        std::swap(sea.port_a, sea.port_b);
+    }
+    // Only the water joins the two shores (the overland way round is left out).
+    v.society.links.erase(std::remove_if(v.society.links.begin(), v.society.links.end(),
+                                         [&](const TradeLink &l) { return l.a == sea.a && l.b == sea.b; }),
+                          v.society.links.end());
+    v.society.links.push_back(sea);
+    v.society.storm_until = -1e9;
+    for (const int id : {upstream, mouth, far}) {
+        v.group(id).econ.fiber_met = 1.0;
+        v.group(id).econ.timber_met = 1.0;
+        v.group(id).econ.salt_met = 1.0;
+    }
+    v.group(far).econ.stock[kSalt] = 10000.0;
+    v.group(mouth).econ.stock[kSalt] = 0.0;
+    v.group(mouth).econ.salt_met = 0.2;
+    v.group(upstream).econ.stock[kSalt] = 0.0;
+    {
+        detail::Ctx ctx{v.society, v.world, v.species, {}, v.society.season_end_years()};
+        INFO("the crossing: " << detail::link_closed(ctx, v.society.links.back()));
+        REQUIRE(detail::link_closed(ctx, v.society.links.back()).empty());
+    }
+    v.tree_trade(upstream, mouth);
+    const Route *timber = v.timber(upstream, mouth);
+    REQUIRE((timber && timber->open));
+    CHECK(timber->sea == 0.0);
+    const Route *salt = nullptr;
+    for (const Route &route : v.society.routes)
+        if (route.good == kSalt && route.to == mouth && route.open) salt = &route;
+    REQUIRE(salt != nullptr);
+    INFO("salt route: land " << salt->land << ", sea " << salt->sea << ", closed: " << salt->closed_why);
+    CHECK(salt->from == far);
+    CHECK(salt->by_sea());
+    const TownFlow &m = v.group(mouth).econ.flow;
+    CHECK(m.season_river_in[kTimber] > 0.0);
+    CHECK(m.season_land_in[kTimber] == 0.0);
+    CHECK(m.season_sea_in[kTimber] == 0.0);
+    CHECK(m.season_sea_in[kSalt] > 0.0);
+    CHECK(m.season_river_in[kSalt] == 0.0);
+    CHECK(m.season_land_in[kSalt] == 0.0);
+    CHECK(m.port_sea_in[kSalt] > 0.0);  // the mouth is its own harbour
+    CHECK(m.port_sea_in[kTimber] == 0.0);
+    CHECK(v.group(far).econ.flow.port_sea_out[kSalt] > 0.0);
+}

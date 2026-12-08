@@ -1239,7 +1239,7 @@ func _update_sun() -> void:
 func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 	var altitude := maxf(rig.distance - 1.0, 0.01)
 	if region_view and region_view.active and region_view.camera:
-		altitude = maxf(region_view.camera.global_position.length() - 1.0, 0.004)
+		altitude = maxf(region_view.camera.global_position.length() - 1.0, 0.0015)
 	var zoom_blend := clampf(smoothstep(0.06, 0.55, altitude), 0.0, 1.0)
 	RenderingServer.global_shader_parameter_set("u_camera_altitude", altitude)
 	RenderingServer.global_shader_parameter_set("u_zoom_blend", zoom_blend)

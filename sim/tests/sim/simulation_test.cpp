@@ -267,9 +267,9 @@ TEST_CASE("a save from an older version is refused with a message") {
     CHECK(error.find("older version") != std::string::npos);
     CHECK(sim.state_hash() == hash);
 
-    // Version 12 pre-dates the supported formats (using a current header).
+    // The version before this one (a current save with its version set back).
     std::vector<uint8_t> old = sim.save();
-    const uint32_t previous = 12;
+    const uint32_t previous = Simulation::kSaveVersion - 1;
     std::memcpy(old.data() + 8, &previous, sizeof(previous));
     error.clear();
     CHECK_FALSE(sim.load(old.data(), old.size(), error));

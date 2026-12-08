@@ -512,7 +512,7 @@ void Society::save(ByteWriter &w) const {
     w.put(links_years);
 }
 
-bool Society::load(ByteReader &r, int cells, bool with_trade_modes) {
+bool Society::load(ByteReader &r, int cells) {
     uint32_t n = 0;
     uint8_t cult = 0, run = 0;
     int32_t att = 0;
@@ -603,11 +603,11 @@ bool Society::load(ByteReader &r, int cells, bool with_trade_modes) {
     if (!r.get(n) || n > 65536) return false;
     links.resize(n);
     for (TradeLink &l : links)
-        if (!l.load(r, cells, with_trade_modes)) return false;
+        if (!l.load(r, cells)) return false;
     if (!r.get(n) || n > 65536) return false;
     routes.resize(n);
     for (Route &rt : routes)
-        if (!rt.load(r, cells, with_trade_modes)) return false;
+        if (!rt.load(r, cells)) return false;
     if (!r.get(next_route) || !get_finite(r, storm_until) || !get_finite(r, links_years)) return false;
     for (const Group &g : groups)
         if (!people_of(g.people)) return false;
@@ -2037,6 +2037,7 @@ void step_season(Ctx &x) {
     for (size_t i = 0; i < count; ++i) {
         Group &g = s.groups[i];
         econ_follow(g);  // sprint 11: the food kinds follow whatever changed the store since last season
+        econ_begin_season(g);
         const LandYield &y = world.land(g.cell);
         const SeasonWeather w = world.season_weather(g.cell, yi, s.season, from, to, s.events);
         const SeasonFood f = season_food(y, g.way, w), fn = season_food(y, g.way, w, true);

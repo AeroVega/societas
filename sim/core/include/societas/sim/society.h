@@ -451,7 +451,7 @@ struct Society {
     RecordEntry *entry(int32_t id);
     RecordEntry &add(RecordEntry entry);
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells, bool with_trade_modes = true);
+    bool load(ByteReader &r, int cells);
 };
 
 enum EarnedBit : uint32_t {

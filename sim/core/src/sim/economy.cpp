@@ -97,6 +97,51 @@ bool get_arr(ByteReader &r, std::array<double, kKinds> &a) {
 }
 }  // namespace
 
+void TownFlow::clear_season() {
+    season_made = {};
+    season_used = {};
+    season_sea_in = {};
+    season_land_in = {};
+    season_sea_out = {};
+    season_land_out = {};
+    season_river_in = {};
+    season_river_out = {};
+    port_sea_in = {};
+    port_sea_out = {};
+    reserve_draw = {};
+}
+
+void TownFlow::save(ByteWriter &w) const {
+    for (const auto *a : {&season_start_stock, &season_made, &season_used, &season_sea_in, &season_land_in,
+                          &season_sea_out, &season_land_out, &port_sea_in, &port_sea_out, &reserve_draw, &imported_stock,
+                          &season_river_in, &season_river_out})
+        put_arr(w, *a);
+    w.put(storm_blocked_goods);
+    w.put(storm_draw_goods);
+    w.put(local_shift_goods);
+    w.put(prev_buys);
+    w.put(prev_craft);
+    w.put(sea_closed_by_storm);
+    w.put(local_work_shift);
+}
+
+bool TownFlow::load(ByteReader &r) {
+    for (auto *a : {&season_start_stock, &season_made, &season_used, &season_sea_in, &season_land_in,
+                    &season_sea_out, &season_land_out, &port_sea_in, &port_sea_out, &reserve_draw, &imported_stock,
+                    &season_river_in, &season_river_out})
+        if (!get_arr(r, *a)) return false;
+    if (!r.get(storm_blocked_goods) || !r.get(storm_draw_goods) || !r.get(local_shift_goods) || !r.get(prev_buys) ||
+        !r.get(prev_craft) || !std::isfinite(prev_craft) || prev_craft < 0.0 ||
+        !r.get(sea_closed_by_storm) || !r.get(local_work_shift))
+        return false;
+    for (const auto *a : {&season_start_stock, &season_made, &season_used, &season_sea_in, &season_land_in,
+                          &season_sea_out, &season_land_out, &port_sea_in, &port_sea_out, &reserve_draw, &imported_stock,
+                          &season_river_in, &season_river_out})
+        for (double v : *a)
+            if (v < 0.0) return false;
+    return true;
+}
+
 void GoodsLedger::clear() { *this = GoodsLedger{}; }
 
 void GoodsLedger::save(ByteWriter &w) const {
@@ -123,6 +168,7 @@ void GroupEconomy::save(ByteWriter &w) const {
     w.put<uint8_t>(hungry_year ? 1 : 0);
     w.put(record);
     w.put(buys);
+    flow.save(w);
 }
 
 bool GroupEconomy::load(ByteReader &r) {
@@ -130,11 +176,12 @@ bool GroupEconomy::load(ByteReader &r) {
     if (!get_arr(r, stock) || !get_arr(r, grown) || !year.load(r) || !last.load(r) || !r.get(craft) ||
         !std::isfinite(craft) || craft < 0.0 || craft > kMaxCraft + 1e-9 || !r.get(specialty) || specialty < -1 ||
         specialty >= kTradeGoods || !r.get(food_in) || !std::isfinite(food_in) || !r.get(salt_met) ||
-        !r.get(timber_met) || !r.get(fiber_met) || !r.get(h) || !r.get(record) || !r.get(buys))
+        !r.get(timber_met) || !r.get(fiber_met) || !r.get(h) || !r.get(record) || !r.get(buys) || !flow.load(r))
         return false;
     hungry_year = h != 0;
     for (double v : {salt_met, timber_met, fiber_met})
         if (!std::isfinite(v) || v < 0.0 || v > 1.0) return false;
+    for (int k = 0; k < kKinds; ++k) flow.imported_stock[k] = std::min(flow.imported_stock[k], std::max(0.0, stock[k]));
     return true;
 }
 
@@ -142,6 +189,55 @@ static bool load_modes(ByteReader &r, std::vector<TravelMode> &modes, size_t pat
     const size_t count = path_size > 0 ? path_size - 1 : 0;
     return r.get_array(modes, count) && modes.size() == count &&
            std::all_of(modes.begin(), modes.end(), [](TravelMode m) { return m <= TravelMode::Sea; });
+}
+
+int32_t resolve_port_group(const Society &s, const HexGrid &grid, int32_t dry_cell, int32_t fallback_group) {
+    if (dry_cell < 0 || dry_cell >= grid.cell_count()) return fallback_group;
+    for (const Group &g : s.groups)
+        if (g.cell == dry_cell) return g.id;
+    const Group *best = nullptr;
+    for (int e = grid.neighbor_begin(dry_cell); e < grid.neighbor_end(dry_cell); ++e) {
+        const int nc = grid.neighbor(e);
+        for (const Group &g : s.groups) {
+            if (g.cell != nc) continue;
+            if (g.id == fallback_group) return g.id;
+            if (!best || g.population > best->population) best = &g;
+        }
+    }
+    if (best) return best->id;
+    for (int e = grid.neighbor_begin(dry_cell); e < grid.neighbor_end(dry_cell); ++e) {
+        const int nc = grid.neighbor(e);
+        for (int e2 = grid.neighbor_begin(nc); e2 < grid.neighbor_end(nc); ++e2) {
+            const int nc2 = grid.neighbor(e2);
+            for (const Group &g : s.groups) {
+                if (g.cell != nc2) continue;
+                if (g.id == fallback_group) return g.id;
+                if (!best || g.population > best->population) best = &g;
+            }
+        }
+    }
+    return best ? best->id : fallback_group;
+}
+
+void route_port_cells(const Route &r, const std::vector<float> &elevation, double sea_m, int32_t &embark_cell,
+                      int32_t &land_cell) {
+    embark_cell = -1;
+    land_cell = -1;
+    if (!r.by_sea() || r.path.empty()) return;
+    int first = -1, last = -1;
+    const int n = static_cast<int>(r.path.size());
+    const int ec = static_cast<int>(elevation.size());
+    for (int i = 0; i < n; ++i) {
+        const int32_t c = r.path[static_cast<size_t>(i)];
+        if (c >= 0 && c < ec && elevation[c] <= sea_m) {
+            if (first < 0) first = i;
+            last = i;
+        }
+    }
+    if (first >= 1 && last >= first && last + 1 < n) {
+        embark_cell = r.path[static_cast<size_t>(first - 1)];
+        land_cell = r.path[static_cast<size_t>(last + 1)];
+    }
 }
 
 void TradeLink::save(ByteWriter &w) const {
@@ -157,14 +253,14 @@ void TradeLink::save(ByteWriter &w) const {
     w.put_array(modes);
 }
 
-bool TradeLink::load(ByteReader &r, int cells, bool with_modes) {
+bool TradeLink::load(ByteReader &r, int cells) {
     if (!r.get(a) || !r.get(b) || !detail::get_finite(r, land) || !detail::get_finite(r, river) ||
         !detail::get_finite(r, sea) || !r.get(sailor) || !r.get(port_a) || !r.get(port_b) || !detail::get_ids(r, path))
         return false;
     for (const int32_t c : path)
         if (c < 0 || c >= cells) return false;
     return port_a >= -1 && port_a < cells && port_b >= -1 && port_b < cells &&
-           (!with_modes || load_modes(r, modes, path.size()));
+           load_modes(r, modes, path.size());
 }
 
 void Route::save(ByteWriter &w) const {
@@ -193,7 +289,7 @@ void Route::save(ByteWriter &w) const {
     w.put_array(modes);
 }
 
-bool Route::load(ByteReader &r, int cells, bool with_modes) {
+bool Route::load(ByteReader &r, int cells) {
     if (!r.get(id) || !r.get(from) || !r.get(to) || !r.get(good) || good < 0 || good >= kTradeGoods ||
         !detail::get_ids(r, hops) || !detail::get_ids(r, path) || !detail::get_finite(r, land) ||
         !detail::get_finite(r, river) || !detail::get_finite(r, sea) || !detail::get_finite(r, delivered) ||
@@ -204,7 +300,7 @@ bool Route::load(ByteReader &r, int cells, bool with_modes) {
         return false;
     for (const int32_t c : path)
         if (c < 0 || c >= cells) return false;
-    return !with_modes || load_modes(r, modes, path.size());
+    return load_modes(r, modes, path.size());
 }
 
 // --- The village's goods, season by season ---------------------------------------------------------
@@ -219,7 +315,23 @@ double food_stock(const Group &g) {
 
 constexpr int kFoodKinds[4] = {kGrain, kLivestock, kFish, kWild};
 
+void sync_imported_shrink(Group &g, int k, double old_stock) {
+    if (old_stock <= 1e-12 || g.econ.stock[k] <= 0.0) {
+        g.econ.flow.imported_stock[k] = 0.0;
+        return;
+    }
+    if (g.econ.stock[k] < old_stock) {
+        g.econ.flow.imported_stock[k] =
+            std::clamp(g.econ.flow.imported_stock[k] * (g.econ.stock[k] / old_stock), 0.0, g.econ.stock[k]);
+    }
+}
+
 }  // namespace
+
+void econ_begin_season(Group &g) {
+    g.econ.flow.clear_season();
+    g.econ.flow.season_start_stock = g.econ.stock;
+}
 
 // The parts of a season's food by kind, from what the land gives in a normal
 // year to each way of life (shares that sum to 1).
@@ -258,6 +370,7 @@ void econ_follow(Group &g) {
             const double before = g.econ.stock[k];
             g.econ.stock[k] *= f;
             g.econ.year.other[k] += g.econ.stock[k] - before;
+            sync_imported_shrink(g, k, before);
         }
     } else {
         // Food from nowhere we know: call it grain if they farm, else wild.
@@ -265,6 +378,7 @@ void econ_follow(Group &g) {
         for (const int j : kFoodKinds) {
             g.econ.year.other[j] -= g.econ.stock[j];
             g.econ.stock[j] = 0.0;
+            g.econ.flow.imported_stock[j] = 0.0;
         }
         g.econ.stock[k] = std::max(0.0, g.stores);
         g.econ.year.other[k] += g.econ.stock[k];
@@ -277,6 +391,7 @@ void econ_store(Group &g, const std::array<double, kKinds> &parts, double amount
     for (const int k : kFoodKinds) {
         g.econ.stock[k] += amount * parts[k];
         g.econ.year.made[k] += amount * parts[k];
+        g.econ.flow.season_made[k] += amount * parts[k];
     }
     g.stores += amount;
 }
@@ -291,6 +406,7 @@ void econ_harvest(Group &g) {
     for (const int k : kFoodKinds) {
         g.econ.stock[k] += g.econ.grown[k];
         g.econ.year.made[k] += g.econ.grown[k];
+        g.econ.flow.season_made[k] += g.econ.grown[k];
         g.stores += g.econ.grown[k];
         g.econ.grown[k] = 0.0;
     }
@@ -305,12 +421,16 @@ void econ_take(Group &g, double amount, bool eaten) {
     if (have <= 0.0 || amount <= 0.0) return;
     const double f = amount / have;
     for (const int k : kFoodKinds) {
-        const double t = g.econ.stock[k] * f;
-        g.econ.stock[k] -= t;
-        if (eaten)
+        const double before = g.econ.stock[k];
+        const double t = before * f;
+        g.econ.stock[k] = std::max(0.0, before - t);
+        sync_imported_shrink(g, k, before);
+        if (eaten) {
             g.econ.year.used[k] += t;
-        else
+            g.econ.flow.season_used[k] += t;
+        } else {
             g.econ.year.other[k] -= t;  // `other` is what came in: a loss is negative
+        }
     }
     g.stores = std::max(0.0, g.stores - amount);
 }
@@ -327,8 +447,10 @@ void econ_spoil(Group &g, double years) {
                                  kSpoilWild + (kSpoilWildSalted - kSpoilWild) * m};
     double food = 0.0;
     for (int k = 0; k < kKinds; ++k) {
-        const double lost = g.econ.stock[k] * rate[k] * years;
-        g.econ.stock[k] -= lost;
+        const double before = g.econ.stock[k];
+        const double lost = before * rate[k] * years;
+        g.econ.stock[k] = std::max(0.0, before - lost);
+        sync_imported_shrink(g, k, before);
         g.econ.year.spoiled[k] += lost;
         if (is_food(k)) food += lost;
     }
@@ -342,8 +464,10 @@ void econ_cap(Group &g, double cap) {
     const double over = g.stores - cap;
     if (have > 0.0)
         for (const int k : kFoodKinds) {
-            const double t = g.econ.stock[k] * over / have;
-            g.econ.stock[k] -= t;
+            const double before = g.econ.stock[k];
+            const double t = before * over / have;
+            g.econ.stock[k] = std::max(0.0, before - t);
+            sync_imported_shrink(g, k, before);
             g.econ.year.spoiled[k] += t;
         }
     g.stores = cap;
@@ -433,6 +557,7 @@ void econ_crafts(Ctx &x, Group &g) {
         const double made = hands * rate[i];
         g.econ.stock[goods[i]] += made;
         g.econ.year.made[goods[i]] += made;
+        g.econ.flow.season_made[goods[i]] += made;
     }
     if (g.econ.specialty >= 0) {
         const double spare = std::max(0.0, home - total);
@@ -440,16 +565,22 @@ void econ_crafts(Ctx &x, Group &g) {
         const double made = hands * make_rate(world, g.cell, g.econ.specialty);
         g.econ.stock[g.econ.specialty] += made;
         g.econ.year.made[g.econ.specialty] += made;
+        g.econ.flow.season_made[g.econ.specialty] += made;
     }
     for (int i = 0; i < 3; ++i) {
         const int k = goods[i];
-        const double used = std::min(g.econ.stock[k], need[i]);
-        g.econ.stock[k] -= used;
+        const double before_use = g.econ.stock[k];
+        const double used = std::min(before_use, need[i]);
+        g.econ.stock[k] = std::max(0.0, before_use - used);
+        sync_imported_shrink(g, k, before_use);
         g.econ.year.used[k] += used;
+        g.econ.flow.season_used[k] += used;
         const double most = n * need_of(k) * kMaxGoodsYears;
         if (g.econ.stock[k] > most) {
-            g.econ.year.spoiled[k] += g.econ.stock[k] - most;
+            const double before_cap = g.econ.stock[k];
+            g.econ.year.spoiled[k] += before_cap - most;
             g.econ.stock[k] = most;
+            sync_imported_shrink(g, k, before_cap);
         }
     }
 }
@@ -458,11 +589,15 @@ void econ_crafts(Ctx &x, Group &g) {
 void econ_split(Group &from, Group &to, double share) {
     for (int k = 0; k < kKinds; ++k) {
         const double t = from.econ.stock[k] * share;
+        const double t_imp = std::min(t, from.econ.flow.imported_stock[k] * share);
         from.econ.stock[k] -= t;
+        from.econ.flow.imported_stock[k] = std::max(0.0, from.econ.flow.imported_stock[k] - t_imp);
         from.econ.year.other[k] -= t;
         to.econ.stock[k] += t;
+        to.econ.flow.imported_stock[k] = std::min(to.econ.stock[k], to.econ.flow.imported_stock[k] + t_imp);
         to.econ.year.other[k] += t;
     }
+    to.econ.flow.season_start_stock = to.econ.stock;
     to.econ.salt_met = from.econ.salt_met;
     to.econ.timber_met = from.econ.timber_met;
     to.econ.fiber_met = from.econ.fiber_met;
@@ -1089,9 +1224,13 @@ void seasonal_trade(Ctx &x) {
         const double sent = std::min(a.want, from.econ.stock[a.good]);
         if (sent <= 1e-9) return;
         const double arrived = sent * (1.0 - a.c.loss);
+        const double from_before = from.econ.stock[a.good];
         from.econ.stock[a.good] -= sent;
+        sync_imported_shrink(from, a.good, from_before);
         from.econ.year.out[a.good] += sent;
         to.econ.stock[a.good] += arrived;
+        to.econ.flow.imported_stock[a.good] =
+            std::min(to.econ.stock[a.good], to.econ.flow.imported_stock[a.good] + arrived);
         to.econ.year.in[a.good] += arrived;
         if (is_food(a.good)) {
             from.stores = std::max(0.0, from.stores - sent);
@@ -1144,6 +1283,22 @@ void seasonal_trade(Ctx &x) {
         r->total += arrived;
         r->carried_bits |= 1u;
         current[{to.id, a.good}] = static_cast<size_t>(r - s.routes.data());
+        if (r->by_sea()) {
+            from.econ.flow.season_sea_out[a.good] += sent;
+            to.econ.flow.season_sea_in[a.good] += arrived;
+            int32_t embark_cell = -1, land_cell = -1;
+            route_port_cells(*r, x.world.elevation(), x.world.sea(), embark_cell, land_cell);
+            const int32_t ep = resolve_port_group(s, x.world.grid(), embark_cell, from.id);
+            const int32_t lp = resolve_port_group(s, x.world.grid(), land_cell, to.id);
+            if (Group *ge = find_group(s, ep)) ge->econ.flow.port_sea_out[a.good] += sent;
+            if (Group *gl = find_group(s, lp)) gl->econ.flow.port_sea_in[a.good] += arrived;
+        } else {
+            // Over land and by river: what left by the first edge, what arrived by the last.
+            const bool river_out = !r->modes.empty() && r->modes.front() == TravelMode::River;
+            const bool river_in = !r->modes.empty() && r->modes.back() == TravelMode::River;
+            (river_out ? from.econ.flow.season_river_out : from.econ.flow.season_land_out)[a.good] += sent;
+            (river_in ? to.econ.flow.season_river_in : to.econ.flow.season_land_in)[a.good] += arrived;
+        }
         // Between peoples: the contact's counts and story (sprint 7).
         if (from.people != to.people && is_food(a.good)) {
             if (Contact *c = contact_of(s, from.people, to.people)) {
@@ -1233,6 +1388,68 @@ void seasonal_trade(Ctx &x) {
         }
         if (why.empty()) why = avail[net.index[r.from]][r.good] < 1.0 ? from.place + " has none to spare" : "no longer needed";
         r.closed_why = why;
+    }
+    // Presentation-facing supply-chain attribution for the season now ended.
+    for (Group &g : s.groups) {
+        g.econ.flow.storm_blocked_goods = 0;
+        g.econ.flow.storm_draw_goods = 0;
+        g.econ.flow.local_shift_goods = 0;
+        g.econ.flow.sea_closed_by_storm = 0;
+        g.econ.flow.local_work_shift = 0;
+    }
+    for (const Route &r : s.routes) {
+        if (r.open || !r.by_sea() || r.closed_why != "storms close the sea" ||
+            x.now - r.closed_years > kRouteForgetYears)
+            continue;
+        bool still_stormy = x.now < s.storm_until;
+        for (size_t h = 0; !still_stormy && h + 1 < r.hops.size(); ++h) {
+            const int32_t ha = std::min(r.hops[h], r.hops[h + 1]);
+            const int32_t hb = std::max(r.hops[h], r.hops[h + 1]);
+            for (size_t li = 0; li < s.links.size(); ++li) {
+                if (s.links[li].a == ha && s.links[li].b == hb && net.why[li] == "storms close the sea") {
+                    still_stormy = true;
+                    break;
+                }
+            }
+        }
+        if (!still_stormy) continue;
+        if (Group *to = find_group(s, r.to)) {
+            to->econ.flow.storm_blocked_goods |= (1u << r.good);
+            to->econ.flow.sea_closed_by_storm = 1;
+        }
+        if (Group *from = find_group(s, r.from)) from->econ.flow.sea_closed_by_storm = 1;
+        int32_t embark_cell = -1, land_cell = -1;
+        route_port_cells(r, x.world.elevation(), x.world.sea(), embark_cell, land_cell);
+        const int32_t ep = resolve_port_group(s, x.world.grid(), embark_cell, r.from);
+        const int32_t lp = resolve_port_group(s, x.world.grid(), land_cell, r.to);
+        if (Group *ge = find_group(s, ep)) ge->econ.flow.sea_closed_by_storm = 1;
+        if (Group *gl = find_group(s, lp)) {
+            gl->econ.flow.sea_closed_by_storm = 1;
+            gl->econ.flow.storm_blocked_goods |= (1u << r.good);
+        }
+    }
+    for (Group &g : s.groups) {
+        const double pop = std::max(g.population, 1.0);
+        for (int k = 0; k < kKinds; ++k) {
+            const double inflow = g.econ.flow.season_made[k] + g.econ.flow.season_sea_in[k] +
+                                  g.econ.flow.season_land_in[k] + g.econ.flow.season_river_in[k];
+            const double drop = std::max(0.0, g.econ.flow.season_start_stock[k] - g.econ.stock[k]);
+            const double draw = std::min(drop, std::max(0.0, g.econ.flow.season_used[k] - inflow));
+            g.econ.flow.reserve_draw[k] = draw;
+            const double met = k == kSalt ? g.econ.salt_met : k == kTimber ? g.econ.timber_met : k == kFiber ? g.econ.fiber_met : 1.0;
+            if (((g.econ.flow.storm_blocked_goods >> k) & 1u) != 0u && (draw > 1e-6 || (k >= kSalt && met < 0.75)))
+                g.econ.flow.storm_draw_goods |= (1u << k);
+        }
+        for (const int k : {kSalt, kTimber, kFiber}) {
+            const bool had_import = ((g.econ.flow.prev_buys >> k) & 1u) != 0u ||
+                                    ((g.econ.flow.storm_blocked_goods >> k) & 1u) != 0u;
+            if (had_import && g.econ.flow.season_made[k] > 0.05 * pop * need_of(k) * 0.25)
+                g.econ.flow.local_shift_goods |= (1u << k);
+        }
+        if (g.econ.flow.local_shift_goods != 0u ||
+            (g.econ.flow.sea_closed_by_storm != 0u && g.econ.craft + 1e-6 < g.econ.flow.prev_craft)) {
+            g.econ.flow.local_work_shift = 1;
+        }
     }
 }
 
@@ -1369,6 +1586,8 @@ void yearly_trade(Ctx &x) {
         g.econ.food_in = 0.6 * g.econ.food_in + 0.4 * food_in;
         // Specialization: more hands to their specialty while someone takes it
         // and their food comes; fewer when no one does, or they went hungry.
+        g.econ.flow.prev_craft = g.econ.craft;
+        g.econ.flow.prev_buys = g.econ.buys;
         g.econ.specialty = specialty_of(world, g.cell, g.econ.year.asked);
         if (g.econ.specialty < 0) {
             g.econ.craft = std::max(0.0, g.econ.craft - kCraftStep);

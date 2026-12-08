@@ -897,10 +897,11 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "unsupported save version " + std::to_string(version);
         return false;
     }
-    // Version 13 has the same world format; only the trade edge modes were missing.
-    if (version < 13) {
+    // Backwards compatibility is not a priority (Connie, Dec 4, 2026): an
+    // older save is refused, never loaded wrong.
+    if (version < kSaveVersion) {
         error = "saved by an older version of Societas (save version " + std::to_string(version) +
-                "); this version loads save versions 13 through " + std::to_string(kSaveVersion);
+                "); this version loads only version " + std::to_string(kSaveVersion);
         return false;
     }
     {
@@ -996,7 +997,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     Society society;
     const size_t coarse_cells = static_cast<size_t>(loaded_climate->coarse().cell_count());
     if (!r.get(era) || era < 0 || era > static_cast<int32_t>(Era::Intelligence) || !eon.load(r, coarse_cells) ||
-        !species.load(r, cells) || !society.load(r, static_cast<int>(cells), version >= 14) ||
+        !species.load(r, cells) || !society.load(r, static_cast<int>(cells)) ||
         (era != 0 && (!eon.committed() || !species.present()))) {
         error = "corrupt history of the eons";
         return false;
@@ -1028,21 +1029,6 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     if (!r.at_end()) {
         error = "unexpected data after the end of the save";
         return false;
-    }
-
-    if (version == 13) {
-        // Earlier "river days" were discounted walking beside two rivers.
-        // Keep the history and reconstruct the former land and sea path.
-        society.links.clear();
-        society.links_years = -1.0;
-        for (Route &route : society.routes) {
-            route.land += route.river;
-            route.river = 0.0;
-            for (size_t i = 1; i < route.path.size(); ++i) {
-                const bool sea = std::min(elevation[route.path[i - 1]], elevation[route.path[i]]) <= society.sea_level_m;
-                route.modes.push_back(sea ? TravelMode::Sea : TravelMode::Land);
-            }
-        }
     }
 
     cfg.start_mode = static_cast<StartMode>(mode);

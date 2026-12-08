@@ -466,3 +466,76 @@ TEST_CASE("each biome yields the foods it can, as much as its table allows") {
     CHECK(forest_biome(w.land(at(kBiomeTemperateForest)).biome));
     CHECK_FALSE(forest_biome(w.land(at(kBiomeGrassland)).biome));
 }
+
+TEST_CASE("town flow tracks sea arrivals, imported stocks, storm reserve drawdown, local shift, recovery, and save reload") {
+    GulfRun g(true);
+    g.years(35.0);
+    const Group *a = g.s.group(g.a), *b = g.s.group(g.b);
+    REQUIRE((a && b));
+    // Open crossing: sea arrivals, exports, port flows, and imported stocks are populated truthfully.
+    CHECK(a->econ.flow.season_sea_out[kTimber] > 0.0);
+    CHECK(b->econ.flow.season_sea_in[kTimber] > 0.0);
+    CHECK(b->econ.flow.port_sea_in[kTimber] > 0.0);
+    CHECK(a->econ.flow.port_sea_out[kTimber] > 0.0);
+    CHECK(b->econ.flow.imported_stock[kTimber] > 0.0);
+    CHECK(b->econ.flow.imported_stock[kTimber] <= b->econ.stock[kTimber] + 1e-9);
+    CHECK(a->econ.flow.sea_closed_by_storm == 0);
+    CHECK(b->econ.flow.sea_closed_by_storm == 0);
+    CHECK(b->econ.flow.storm_blocked_goods == 0u);
+    CHECK(a->econ.flow.imported_stock[kGrain] > 0.0);
+
+    // Storms close the crossing for strictly < 3.0 years: sea flow stops, reserves draw down, local work shifts back.
+    close_the_sea(g.s, g.s.season_start_years + 3.0);
+    bool saw_draw = false;
+    bool saw_local_shift = false;
+    for (int s_i = 0; s_i < 11; ++s_i) {
+        g.years(0.25);
+        a = g.s.group(g.a);
+        b = g.s.group(g.b);
+        REQUIRE((a && b));
+        CHECK(b->econ.flow.season_sea_in[kTimber] == 0.0);
+        CHECK(b->econ.flow.port_sea_in[kTimber] == 0.0);
+        CHECK(a->econ.flow.season_sea_out[kTimber] == 0.0);
+        CHECK(a->econ.flow.port_sea_out[kTimber] == 0.0);
+        CHECK(b->econ.flow.sea_closed_by_storm == 1);
+        CHECK((b->econ.flow.storm_blocked_goods & (1u << kTimber)) != 0u);
+        if (b->econ.flow.reserve_draw[kTimber] > 1e-6 || (b->econ.flow.storm_draw_goods & (1u << kTimber)) != 0u)
+            saw_draw = true;
+        if (b->econ.flow.local_work_shift != 0u || a->econ.flow.local_work_shift != 0u) saw_local_shift = true;
+    }
+    CHECK(saw_draw);
+    CHECK(saw_local_shift);
+    // When storm_until is reached, sea trade recovers.
+    g.years(0.5);
+    a = g.s.group(g.a);
+    b = g.s.group(g.b);
+    REQUIRE((a && b));
+    CHECK(b->econ.flow.season_sea_in[kTimber] > 0.0);
+    CHECK(b->econ.flow.sea_closed_by_storm == 0);
+
+    // Verify full save/load round-trip preserves TownFlow state identically via Simulation.
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.use_presets = true;
+    std::string err;
+    Simulation sim;
+    REQUIRE(sim.create(cfg, err));
+    sim.apply(Command::of(CommandType::Commit));
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    const double t0 = sim.time_years();
+    while (sim.time_years() - t0 < 418.0) {
+        sim.step();
+        if (sim.paused()) sim.apply(Command::set_paused(false));
+    }
+    bool any_sea_flow = false;
+    for (const Group &gr : sim.society().groups)
+        for (int k = 0; k < kKinds; ++k)
+            if (gr.econ.flow.port_sea_in[k] > 0.0 || gr.econ.flow.port_sea_out[k] > 0.0) any_sea_flow = true;
+    CHECK(any_sea_flow);
+    const std::vector<uint8_t> bytes = sim.save();
+    Simulation copy;
+    REQUIRE(copy.load(bytes.data(), bytes.size(), err));
+    CHECK(copy.state_hash() == sim.state_hash());
+}
