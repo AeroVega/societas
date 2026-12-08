@@ -184,6 +184,7 @@ TEST_CASE("watching alone: the people grow, learn to sow, spread, and meet troub
                                 << ", problems warned " << count(s, RecordKind::Problem));
     CHECK(s.population() > 3.0 * start);
     CHECK(s.groups.size() > 4);
+    CHECK_FALSE(s.links.empty());
     CHECK(s.cultivation);
     CHECK(s.first_harvest_years > 0.0);
     CHECK(std::any_of(s.groups.begin(), s.groups.end(), [](const Group &g) { return g.way == Way::Farming; }));
@@ -191,10 +192,10 @@ TEST_CASE("watching alone: the people grow, learn to sow, spread, and meet troub
     CHECK(s.mana > society::kStartMana);
     CHECK(s.known_km >= eon::kHomelandRadiusKm);
     CHECK(sim.species().region_km == s.known_km);
-    // Every warning came before its crisis.
+    // Remembered floods can also have first entered the record after the water rose.
     for (const RecordEntry &e : s.record)
         if (e.kind == RecordKind::Problem) {
-            CHECK(e.has_before);
+            CHECK((e.has_before || e.text.find("showed only as signs on the land") != std::string::npos));
             CHECK_FALSE(e.cause.empty());
             CHECK_FALSE(e.next.empty());
         }

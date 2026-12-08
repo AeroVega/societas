@@ -1319,7 +1319,7 @@ void Simulation::commit_world() {
     // clock starts at zero at the homeland's spring, a year of four seasons.
     era_years_ = 0.0;
     begin_society(society_, society_world_, species_, 0.0, 1.0, 0.0);
-    speed_index_ = society::kDefaultSpeed;  // a year a second
+    speed_index_ = society::kSeasonSpeed;  // give the opening's seasonal changes time on screen
     paused_ = true;
     bump_eon_serial();
     update_life(0.0);

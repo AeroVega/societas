@@ -1435,6 +1435,94 @@ def town_prop(p, lod, kind):
 # --- Families -------------------------------------------------------------------------------------
 
 # name: (folder, [(variant, builder(p, lod)), ...], card builder or None)
+def early_shelter(p, lod, banked):
+    # Hide draped over poles, with a dark opening and an ochre seam.
+    # The insulated form has an earth and stone skirt below a lower roof.
+    width = 2.05 if banked else 1.75
+    length = 1.55
+    heights = [0.52, 2.0, 0.52] if banked else [0.08, 2.55, 0.08]
+    front = [(-width, -length, heights[0]), (0.13, -length - 0.22, heights[1]), (width, -length, heights[2])]
+    back = [(-width * 0.87, length, heights[0]), (-0.16, length, heights[1] * 0.88),
+            (width * 0.88, length, heights[2])]
+    for i, slot in enumerate(("daub", "rope")):
+        p.quad(front[i], back[i], back[i + 1], front[i + 1], slot, 0.93 - i * 0.13, sway=0.45)
+    p.tri(*back, "thatch", 0.79)
+    peak = front[1]
+    left_door = (-0.49, -length - 0.09, 0.02)
+    right_door = (0.53, -length - 0.09, 0.02)
+    p.tri(front[0], left_door, peak, "paint", 0.78)
+    p.tri(right_door, front[2], peak, "thatch", 0.93)
+    p.tri(left_door, right_door, (0.12, -length - 0.16, heights[1] * 0.79), "char")
+    if banked:
+        p.prism([(-2.35, -1.45), (-2.37, 1.24), (-1.62, 1.55), (-1.47, -1.28)], -0.12, 0.64, "soil")
+        p.prism([(1.47, -1.28), (1.62, 1.55), (2.37, 1.24), (2.35, -1.45)], -0.12, 0.64, "soil")
+    if lod == 0:
+        for x in (-1.0, 1.0):
+            p.tube((x * width, -length - 0.05, 0.0), (0.15 + x * -0.17, -length - 0.19, heights[1] + 0.4),
+                   0.065, 0.043, 4, "timber", 0.75)
+            p.tube((x * width, length * 0.8, heights[0] + 0.03), (x * (width + 0.43), length, 0.02),
+                   0.028, 0.028, 3, "rope", cap=False)
+
+
+def early_hearth(p, lod):
+    # Fire colours and the moving tips use the scenery shader's hearth flag.
+    for i in range(8 if lod == 0 else 5):
+        a = i * math.tau / (8 if lod == 0 else 5)
+        p.blob((math.cos(a) * 0.77, math.sin(a) * 0.69, 0.12), 0.29, 1, "rock",
+               squash=0.57, smooth=False)
+    p.tube((-0.5, 0.2, 0.10), (0.52, -0.18, 0.13), 0.11, 0.09, 4, "char")
+    if lod == 0:
+        p.tube((0.19, 0.50, 0.10), (-0.18, -0.51, 0.14), 0.12, 0.09, 4, "timber")
+    p.tube((0, 0, 0.17), (0.12, 0.02, 1.31), 0.47, 0.006, 5, "paint", sway=tip_sway(0.36, 1.3))
+    p.tube((-0.1, 0.06, 0.16), (-0.23, 0.09, 0.83), 0.27, 0.008, 4, "grain", sway=tip_sway(0.34, 0.85))
+    if lod == 0:
+        p.blob((0.16, 0.02, 1.63), 0.18, 1, "cloth", squash=0.7, smooth=False, sway=0.9)
+        p.blob((0.28, 0.08, 2.01), 0.23, 1, "cloth", squash=0.67, shade=0.65, smooth=False, sway=1)
+
+
+def early_cache(p, lod, stocked):
+    for x in (-0.91, 0.91):
+        for y in (-0.58, 0.58):
+            p.tube((x, y, -0.10), (x * 0.94, y, 1.15), 0.12, 0.08, 4, "timber",
+                   cap=lod == 0)
+    p.box((0, 0, 0.58), (2.05, 1.39, 0.14), "bark")
+    p.gable_roof(0, 0, 2.0, 1.36, 1.19, 1.73, "thatch", over=0.19)
+    if stocked:
+        for x in (-0.60, 0.10, 0.65) if lod == 0 else (-0.40, 0.46):
+            p.tube((x, -0.16, 0.65), (x, -0.16, 1.05), 0.24, 0.29, 5, "rope")
+            p.tube((x, -0.16, 1.04), (x, -0.16, 1.10), 0.27, 0.19, 5, "grain")
+
+
+def early_worker(p, lod, load):
+    # Small, broad shapes carry the pose at diorama scale. The thing they
+    # carry distinguishes the shore's catch from wild food and dried supplies.
+    if lod == 0:
+        for x in (-0.15, 0.15):
+            p.tube((x * 1.2, -x, 0.04), (x, 0, 0.79), 0.086, 0.128, 4, "bark")
+    else:
+        p.box((0, 0, 0.38), (0.38, 0.25, 0.76), "bark")
+    p.tube((0, 0, 0.58), (0, 0, 1.31), 0.29, 0.22, 5, "cloth" if load == "fish" else "paint")
+    if lod == 0:
+        p.blob((0, -0.024, 1.54), 0.20, 1, "daub", squash=1.24, smooth=False)
+        for x in (-0.24, 0.24):
+            p.tube((x, 0, 1.16), (x * 0.82, -0.37, 0.92), 0.083, 0.055, 4, "daub")
+    else:
+        p.box((0, -0.024, 1.54), (0.34, 0.33, 0.38), "daub")
+    if load == "fish":
+        p.blob((0, -0.37, 0.89), 0.44, 1, "cloth", squash=0.33, stretch=(1.0, 0.42), smooth=False)
+        p.tri((0.34, -0.38, 0.91), (0.61, -0.39, 1.09), (0.63, -0.39, 0.73), "rock")
+    elif load == "herd":
+        p.tube((0.35, -0.31, 0.0), (0.34, -0.42, 1.44), 0.052, 0.049, 4, "timber")
+        p.blob((-0.82, 0.19, 0.54), 0.53, 1, "cloth", squash=0.68, stretch=(0.60, 1.1), smooth=False)
+        p.blob((-0.82, -0.24, 0.69), 0.21, 1, "bark", squash=1.15, smooth=False)
+        for sign in (-1, 1):
+            p.tube((-0.82 + sign * 0.13, 0.02, 0), (-0.82 + sign * 0.13, 0.15, 0.45), 0.062, 0.071, 4, "bark")
+    else:
+        p.tube((0, -0.41, 0.72), (0, -0.41, 1.03), 0.30, 0.36, 6, "rope")
+        p.blob((0, -0.41, 1.04), 0.30, 1, "crop" if load == "gather" else "grain",
+               squash=0.4, smooth=False)
+
+
 def _families():
     T = lambda f, a: (lambda p, lod: f(p, lod, a))
     return {
@@ -1457,6 +1545,12 @@ def _families():
         "walls": ("walls", [("field_wall", T(stone_wall, 0)), ("terrace_step", T(stone_wall, 1)), ("gate_wall", T(stone_wall, 2))], None),
         "boulders": ("rocks", [("rounded", T(boulder, 0)), ("slab", T(boulder, 1)), ("split", T(boulder, 2))], None),
         "ruins": ("ruins", [("collapsed_wall", T(ruin, 0)), ("overgrown_foundation", T(ruin, 1)), ("fallen_hearth", T(ruin, 2))], None),
+        "early": ("early", [
+            ("hide", T(early_shelter, False)), ("banked", T(early_shelter, True)),
+            ("hearth", early_hearth), ("cache", T(early_cache, True)), ("cache_empty", T(early_cache, False)),
+            ("gather", T(early_worker, "gather")), ("fish", T(early_worker, "fish")),
+            ("carry", T(early_worker, "carry")), ("herd", T(early_worker, "herd")),
+        ], None),
         "dock": ("harbour", [("pier", T(dock, 0)), ("crane", T(dock, 1)), ("boathouse", T(dock, 2)), ("quay", T(dock, 3))], None),
         "cargo": ("props", [("salt_import", T(cargo, 0)), ("fiber_import", T(cargo, 1)), ("timber_import", T(cargo, 2)),
                             ("grain_local", T(cargo, 3)), ("timber_local", T(cargo, 4)), ("fish_local", T(cargo, 5)),

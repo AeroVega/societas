@@ -600,8 +600,11 @@ func _sync_rivers() -> void:
 	var flow: PackedFloat32Array = r["flow_km3"]
 	var ratio: PackedFloat32Array = r["ratio"]
 	var passage: PackedByteArray = r["passage"]
-	if geo_key != _river_geometry_key:
-		_river_geometry_key = geo_key
+	# The reaches are those on the known land, which the snapshot can widen before
+	# the key above changes: a new count of reaches is new geometry too.
+	var geometry_key := "%s|%d" % [geo_key, from.size()]
+	if geometry_key != _river_geometry_key:
+		_river_geometry_key = geometry_key
 		_build_courses(from, to, flow, r["mouth"], known)
 		_river_colour_key = ""
 		_river_state_texture = null
@@ -1892,6 +1895,10 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		var way: int = int(g.get("way", 0))
 		var level := int(g.get("level", 2))
 		var kind: String = ["Farmsteads", "Hamlet", "Village", "Town"][clampi(level, 0, 3)] if way == 1 			else ("Herders' camp" if way == 2 else "Band of foragers")
+		if g.has("home"):
+			kind = ["", "Mobile band", "Seasonal camp", "Village"][int(g["home"])]
+			if int(g["home"]) == PlacesView.Home.VILLAGE and level == 3:
+				kind = "Town"
 		var lines: Array = ["%s of %s · %s people" % [kind, names.get(int(g["people"]), "?"), Part2Hud.num(g["population"])]]
 		if float(g.get("hunger", 0.0)) > 0.1:
 			lines.append("Hungry now")

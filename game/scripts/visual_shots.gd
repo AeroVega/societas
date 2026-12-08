@@ -13,6 +13,7 @@
 #                     old village site, close up and regional
 #   --stage=dense     year 510 of the peoples-in-motion walkthrough: the
 #                     biggest village and the homeland, the busiest scene
+#   --stage=opening   the opening band's site, close and regional
 #   --stage=motion-<name>  a clip of fixed-step frames (time paused; the view's
 #                     clocks advance 1/24 s a frame, so a run gives the same
 #                     frames at any frame rate): busy (the open crossing),
@@ -223,6 +224,15 @@ func _stills(stage: String) -> void:
 		await _still(stage, "village_close", SocietyView.village_direction(big), 0.012, 30.0, 36.0)
 		await _still(stage, "village_mid", SocietyView.village_direction(big), 0.03, 30.0, 45.0)
 		await _still(stage, "home_regional", home, 0.12, 0.0, 55.0)
+	elif stage == "opening":
+		var group: Dictionary = _group(0)
+		if group.is_empty():
+			group = _biggest()
+		var at: Vector3 = main.society_view.village_site(group)
+		print("  opening: home %d, hearth %s, provision %d" %
+			[int(group.get("home", 0)), group.get("hearth", false), int(group.get("provision", 0))])
+		await _still(stage, "camp_close", at, RegionView.MIN_DIST, 35.0, 38.0)
+		await _still(stage, "camp_regional", at, 0.023, 35.0, 46.0)
 
 
 # A fixed-step clip: time stays paused (the state does not change); the

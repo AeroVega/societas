@@ -208,9 +208,10 @@ enum class RecordKind : int32_t {
     War = 15,      // a war begins, goes on, ends
     // Sprint 10.
     Ground = 16,   // the player raised or lowered the ground (an intervention)
-    Deposit = 17   // salt laid bare, and its first use
+    Deposit = 17,  // salt laid bare, and its first use
+    Survival = 18  // shelters, hearths, caches and seasonal survival
 };
-constexpr int32_t kLastRecordKind = 17;
+constexpr int32_t kLastRecordKind = 18;
 
 // One entry of the record: what happened, where, when and why, what it did
 // to the people, and what it leads to, with the people before and after.

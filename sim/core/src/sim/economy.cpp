@@ -448,13 +448,35 @@ void econ_spoil(Group &g, double years) {
     double food = 0.0;
     for (int k = 0; k < kKinds; ++k) {
         const double before = g.econ.stock[k];
-        const double lost = before * rate[k] * years;
+        const double smoke = g.survival.fire && g.survival.preserve &&
+                             (k == kLivestock || k == kFish || k == kWild) ? 0.45 : 1.0;
+        const double lost = before * rate[k] * years * smoke;
         g.econ.stock[k] = std::max(0.0, before - lost);
         sync_imported_shrink(g, k, before);
         g.econ.year.spoiled[k] += lost;
         if (is_food(k)) food += lost;
     }
     g.stores = std::max(0.0, g.stores - food);
+}
+
+double econ_cache_food(Group &g, double amount) {
+    const double have = food_stock(g);
+    amount = std::clamp(amount, 0.0, have);
+    if (amount <= 0.0) return 0.0;
+    for (const int k : kFoodKinds) g.survival.cache[k] += g.econ.stock[k] * (amount / have);
+    econ_take(g, amount, false);
+    return amount;
+}
+
+void econ_recover_cache(Group &g) {
+    for (const int k : kFoodKinds) {
+        const double amount = g.survival.cache[k];
+        g.econ.stock[k] += amount;
+        g.econ.year.other[k] += amount;
+        g.stores += amount;
+    }
+    g.survival.cache = {};
+    g.survival.cache_cell = -1;
 }
 
 // No room in the granaries: what is beyond them rots.
@@ -686,6 +708,7 @@ void append_river_links(Ctx &x, RiverWater &water) {
     const HexGrid &grid = x.world.grid();
     std::unordered_map<int32_t, std::vector<const Group *>> villages;
     for (const Group &g : s.groups) {
+        if (g.survival.mobile()) continue;  // bands and camps keep no boats on the river
         if (d.river(g.cell) || d.lake[g.cell] ||
             std::any_of(d.donors.begin() + d.donor_offsets[g.cell], d.donors.begin() + d.donor_offsets[g.cell + 1],
                         [&](int c) { return d.river(c) || d.lake[c]; }))
@@ -693,7 +716,7 @@ void append_river_links(Ctx &x, RiverWater &water) {
     }
     if (villages.size() < 2) return;
     for (const Group &a : s.groups) {
-        if (!has_river_boats(a) || villages.find(a.cell) == villages.end()) continue;
+        if (a.survival.mobile() || !has_river_boats(a) || villages.find(a.cell) == villages.end()) continue;
         using Item = std::pair<double, int32_t>;
         std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
         struct Visit {
@@ -781,6 +804,7 @@ std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *
     };
     const Group *a = lookup(l.a), *b = lookup(l.b);
     if (!a || !b) return "a village on the way is gone";
+    if (a->survival.mobile() || b->survival.mobile()) return "one end of the route has become a camp";
     if (l.path.empty() || l.path.front() != a->cell || l.path.back() != b->cell)
         return "a village on the way has moved";
     if (a->people != b->people) {
@@ -1429,6 +1453,7 @@ void seasonal_trade(Ctx &x) {
         }
     }
     for (Group &g : s.groups) {
+        if (g.survival.mobile()) continue;  // a band or camp has no town to show it
         const double pop = std::max(g.population, 1.0);
         for (int k = 0; k < kKinds; ++k) {
             const double inflow = g.econ.flow.season_made[k] + g.econ.flow.season_sea_in[k] +
@@ -1546,7 +1571,7 @@ void build_links(Ctx &x) {
     sources.reserve(s.groups.size());
     sails.reserve(s.groups.size());
     for (const Group &g : s.groups) {
-        sources.push_back(g.cell);
+        sources.push_back(g.survival.mobile() ? -1 : g.cell);  // bands and camps keep no links
         const People *p = s.people_of(g.people);
         sails.push_back(p && p->sail_since >= 0.0 && x.world.land(g.cell).coast ? 1 : 0);
     }

@@ -187,6 +187,7 @@ void Group::save(ByteWriter &w) const {
     w.put(drift_record);
     // Sprint 11 (save version 12).
     econ.save(w);
+    survival.save(w);
 }
 
 bool Group::load(ByteReader &r, int cells) {
@@ -220,10 +221,14 @@ bool Group::load(ByteReader &r, int cells) {
     if (!get_finite(r, diverged_since) || !r.get(divergence) || divergence < 0 || divergence > 7 || !r.get(drift_record))
         return false;
     if (!econ.load(r)) return false;
+    if (!survival.load(r, cells)) return false;
+    if (survival.cache_cell == cell) return false;
     return cell >= 0 && cell < cells && population >= 0.0 && stores >= 0.0;
 }
 
 SettlementLevel settlement_level(const Group &g, const LandYield &y, double now) {
+    if (g.survival.mobile())
+        return g.survival.home == Home::Band ? SettlementLevel::Farmsteads : SettlementLevel::Hamlet;
     const double n = std::max(g.population, 1.0);
     const double land = std::max(y.for_way(g.way), 1.0);
     const double worked = std::clamp(way_labour(g.way) * n / land, 0.0, 1.2);  // how fully they work their land
@@ -237,7 +242,7 @@ SettlementLevel settlement_level(const Group &g, const LandYield &y, double now)
                             : score < 5.4 ? SettlementLevel::Village
                                           : SettlementLevel::Town;
     if (g.way != Way::Farming && level > SettlementLevel::Hamlet) level = SettlementLevel::Hamlet;
-    return level;
+    return g.survival.home == Home::Village ? std::max(level, SettlementLevel::Village) : level;
 }
 
 const BiomeFood &biome_food(int biome) {

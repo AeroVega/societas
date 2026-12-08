@@ -35,7 +35,7 @@ global uniform float u_zoom_blend;
 global uniform float u_planet_time;
 
 uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
-uniform int kind = 0;                 // 0 plants, 1 buildings, 2 fields, 3 stone and wood, 4 moored boats, 5 trade boats
+uniform int kind = 0;                 // 0 plants, 1 buildings, 2 fields, 3 stone and wood, 4 moored boats, 5 trade boats, 6 opening
 uniform float society_season = 1.0;   // the society's season, 0..4 (0, 1 and 2 grow; the harvest ends 2; 3 is lean)
 // Each village's food outlook by group id (places_view.gd _sync_food): 0 enough, 1/3 lean, 2/3 hungry.
 uniform sampler2D village_food : filter_nearest, repeat_disable;
@@ -57,7 +57,9 @@ const int DECIDUOUS = 256;
 const int GROWING = 512;
 const int HARVEST = 1024;
 const int FOOD = 2048;
-const int LANTERN = 4096;
+const int LANTERN = 4096;   // tested under kind == 3 only (A Living Town's lanterns)
+const int WALK = 8192;      // tested under kind == 6 only (the opening's provisioning trips)
+const int HEARTH = 16384;   // tested under kind == 6 only; its own bit, not LANTERN's
 
 varying float v_slot;
 varying float v_shade;
@@ -128,6 +130,18 @@ void vertex() {
 	if ((v_flags & BOB) != 0) {
 		float ph = v_seed * 6.283;
 		VERTEX.y += 0.12 * sin(t * 1.15 + ph) + VERTEX.x * 0.03 * sin(t * 0.83 + ph * 2.0);
+	}
+	if (kind == 6) {
+		if ((v_flags & HEARTH) != 0) {
+			VERTEX.x += sway * 0.22 * sin(t * (v_slot == 12.0 ? 1.8 : 9.0) + VERTEX.y * 2.7);
+			VERTEX.y += sway * 0.12 * sin(t * 6.3 + v_slot);
+		}
+		if ((v_flags & WALK) != 0) {
+			// Show the recorded provisioning trip once within the visible season.
+			float journey = smoothstep(0.0, 0.78, fract(society_season));
+			VERTEX.z += 1.15 * journey;
+			VERTEX.y += 0.07 * sin(journey * 50.0) * sin(journey * PI);
+		}
 	}
 	// Sprint 14: no scale by the camera's height. A model keeps its size on the land at every
 	// zoom (they grew up to 2.4 times from afar before, so places outgrew the trees and fields).
@@ -220,6 +234,10 @@ void fragment() {
 	if (day_night < 0.5) {
 		// Even lighting (Part 1's instruments): drawn in its own colour.
 		emit = col * v_shade;
+	}
+	if (kind == 6 && (v_flags & HEARTH) != 0 && (slot == 15 || slot == 10)) {
+		emit += (slot == 15 ? vec3(1.2, 0.25, 0.052) : vec3(1.6, 0.88, 0.19)) *
+			(0.81 + 0.19 * sin(u_planet_time * 8.0 + v_seed * 6.0));
 	}
 	ROUGHNESS = slot == 12 ? 0.7 : 0.88;
 	SPECULAR = 0.12;

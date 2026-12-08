@@ -392,3 +392,43 @@ TEST_CASE("a sea route and a river route deliver to the same village, each count
     CHECK(m.port_sea_in[kTimber] == 0.0);
     CHECK(v.group(far).econ.flow.port_sea_out[kSalt] > 0.0);
 }
+
+// Before the first village: a band or camp keeps no boats and no links. A river
+// route to a village that has become a camp closes, and opens again once the
+// place is a village.
+TEST_CASE("a river route closes while one end is a camp and reopens when it is a village again") {
+    Valleys v;
+    const int upstream = v.village(v.north[0]);
+    const int downstream = v.village(v.north[5]);
+    v.village(v.south[0]);
+    v.village(v.south[4]);
+    v.tree_trade(upstream, downstream);
+    const Route *r = v.timber(upstream, downstream);
+    REQUIRE((r && r->open && r->river > 0.0));
+
+    v.group(downstream).survival.home = Home::Camp;
+    {
+        detail::Ctx ctx{v.society, v.world, v.species, {}, v.society.season_end_years()};
+        TradeLink l;
+        l.a = upstream;
+        l.b = downstream;
+        l.path = {v.north[0], v.north[5]};
+        CHECK(detail::link_closed(ctx, l) == "one end of the route has become a camp");
+    }
+    detail::econ_begin_season(v.group(downstream));
+    v.tree_trade(upstream, downstream);
+    CHECK(std::none_of(v.society.links.begin(), v.society.links.end(), [&](const TradeLink &l) {
+        return l.river > 0.0 && (l.a == downstream || l.b == downstream);
+    }));
+    r = v.timber(upstream, downstream);
+    REQUIRE(r != nullptr);
+    CHECK_FALSE(r->open);
+    CHECK(v.group(downstream).econ.flow.season_river_in[kTimber] == 0.0);
+
+    v.group(downstream).survival.home = Home::Village;
+    v.tree_trade(upstream, downstream);
+    r = v.timber(upstream, downstream);
+    REQUIRE(r != nullptr);
+    CHECK(r->open);
+    CHECK(r->river > 0.0);
+}

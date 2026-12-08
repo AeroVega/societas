@@ -262,13 +262,13 @@ TEST_CASE("the eons run from the world as built to the first tool users") {
     CHECK(span > 2.5e9);
     CHECK(span < 6.0e9);
     // The clock stands at the species' arrival (its homeland's next spring,
-    // within a year), paused, at a year a second.
+    // within a year), paused, at a season a second.
     CHECK(sim.time_years() >= ms.back().years);
     CHECK(sim.time_years() - ms.back().years < sim.orbit().year_years());
     CHECK(sim.species().emerged_years == sim.time_years());
     CHECK(sim.paused());
-    CHECK(sim.speed_index() == society::kDefaultSpeed);
-    CHECK(sim.speed_years_per_second() == 1.0);
+    CHECK(sim.speed_index() == society::kSeasonSpeed);
+    CHECK(sim.speed_years_per_second() == 0.25);
     // Life is there, where and when the film says.
     CHECK(sim.life().present());
     CHECK(sim.life().first_life_years == ms[1].years);

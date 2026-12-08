@@ -524,16 +524,22 @@ TEST_CASE("town flow tracks sea arrivals, imported stocks, storm reserve drawdow
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
     sim.apply(Command::set_speed(society::kLastSpeedIndex));
     sim.apply(Command::set_paused(false));
+    // The world opens with bands (Before the First Village); the first harbour
+    // trades after about 550 years on seed 1. Run until a port carries goods.
+    auto sea_flow = [&]() {
+        for (const Group &gr : sim.society().groups)
+            for (int k = 0; k < kKinds; ++k)
+                if (gr.econ.flow.port_sea_in[k] > 0.0 || gr.econ.flow.port_sea_out[k] > 0.0) return true;
+        return false;
+    };
     const double t0 = sim.time_years();
-    while (sim.time_years() - t0 < 418.0) {
+    bool any_sea_flow = false;
+    while (!any_sea_flow && sim.time_years() - t0 < 1000.0) {
         sim.step();
         if (sim.paused()) sim.apply(Command::set_paused(false));
+        any_sea_flow = sim.time_years() - t0 >= 418.0 && sea_flow();
     }
-    bool any_sea_flow = false;
-    for (const Group &gr : sim.society().groups)
-        for (int k = 0; k < kKinds; ++k)
-            if (gr.econ.flow.port_sea_in[k] > 0.0 || gr.econ.flow.port_sea_out[k] > 0.0) any_sea_flow = true;
-    CHECK(any_sea_flow);
+    REQUIRE(any_sea_flow);
     const std::vector<uint8_t> bytes = sim.save();
     Simulation copy;
     REQUIRE(copy.load(bytes.data(), bytes.size(), err));

@@ -1,0 +1,375 @@
+#include "society_internal.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <set>
+
+namespace societas {
+
+double Survival::cached_food() const { return std::accumulate(cache.begin(), cache.end(), 0.0); }
+
+void Survival::save(ByteWriter &w) const {
+    w.put(static_cast<uint8_t>(home));
+    w.put<uint8_t>((fire ? 1 : 0) | (insulated ? 2 : 0) | (preserve ? 4 : 0) | (wintered ? 8 : 0));
+    w.put(work);
+    w.put(cache_cell);
+    for (double food : cache) w.put(food);
+    w.put(static_cast<uint8_t>(provision));
+}
+
+bool Survival::load(ByteReader &r, int cells) {
+    uint8_t site = 0, flags = 0, food_event = 0;
+    if (!r.get(site) || site > static_cast<uint8_t>(Home::Village) || !r.get(flags) || flags > 15 ||
+        !detail::get_finite(r, work) || work < 0.0 || work > 1.0 ||
+        !r.get(cache_cell) || cache_cell < -1 || cache_cell >= cells)
+        return false;
+    for (int k = 0; k < economy::kKinds; ++k)
+        if (!detail::get_finite(r, cache[k]) || cache[k] < 0.0 || (!economy::is_food(k) && cache[k] != 0.0))
+            return false;
+    if (!r.get(food_event) ||
+        food_event > static_cast<uint8_t>(Provision::Recovered) || (cache_cell < 0) != (cached_food() == 0.0) ||
+        !std::isfinite(cached_food()))
+        return false;
+    home = static_cast<Home>(site);
+    fire = (flags & 1) != 0;
+    insulated = (flags & 2) != 0;
+    preserve = (flags & 4) != 0;
+    wintered = (flags & 8) != 0;
+    provision = static_cast<Provision>(food_event);
+    return true;
+}
+
+namespace detail {
+namespace {
+
+constexpr double kPackYears = 0.16;  // food a band can carry in addition to its shelter
+constexpr double kCampYears = 0.55;
+constexpr double kHearthCost = 0.025;
+constexpr double kInsulationCost = 0.035;
+constexpr double kCampWork = 0.10;
+constexpr double kVillageWork = 0.43;
+constexpr double kSpoilCache = 0.14;  // a sealed cache still loses some food every season
+
+double cold(const LandYield &y, const SeasonWeather &w, int sy) {
+    // Day length and annual temperature already shape the planet's climate.
+    // The lean season shifts the local temperature that the shelter has to withstand.
+    constexpr double swing[] = {0.0, 6.0, 1.0, -9.0};
+    return std::clamp((6.0 - y.temp_c - w.warm_c - swing[sy]) / 18.0, 0.0, 1.25);
+}
+
+double flood(const LandYield &y, const SeasonWeather &w) {
+    return y.river ? std::clamp((w.river - 1.45) / 1.2, 0.0, 1.0) : 0.0;
+}
+
+bool fuel(Ctx &x, int cell, const LandYield &y, const SeasonWeather &w) {
+    // Timber, scrub, dry grass and dung can all keep a fire. Heavy rain
+    // makes sparse fuel unreliable until the band can keep some dry.
+    const double biomass = y.forage - y.forage_water + 0.25 * y.herd;
+    return make_rate(x.world, cell, economy::kTimber) > 0.15 ||
+           (biomass > 3.0 && w.rain < 1.8);
+}
+
+void record(Ctx &x, const Group &g, RecordKind kind, const std::string &title, const std::string &what,
+            const std::string &cause, const std::string &next, int cell = -1) {
+    RecordEntry e;
+    e.years = x.now;
+    e.kind = kind;
+    e.title = title;
+    e.text = what;
+    e.cause = cause;
+    e.next = next;
+    e.people = g.people;
+    e.has_place = true;
+    e.place = x.world.grid().center(cell < 0 ? g.cell : cell);
+    x.s.add(e);
+}
+
+Way mobile_way(const LandYield &y) {
+    return y.herd > 1.5 * y.forage && y.herd > y.fields + y.floodplain ? Way::Herding : Way::Foraging;
+}
+
+bool invest(Group &g, double cost, double keep) {
+    if (g.stores < (keep + cost) * g.population) return false;
+    // Food supports the time spent cutting poles, fitting hides and laying foundations.
+    econ_take(g, cost * g.population, false);
+    return true;
+}
+
+double stored_at(const Group &g, int cell) {
+    return g.survival.cache_cell == cell ? g.survival.cached_food() : 0.0;
+}
+
+}  // namespace
+
+double survival_capacity(const Group &g) {
+    switch (g.survival.home) {
+        case Home::Band: return kPackYears;
+        case Home::Camp: return kCampYears;
+        case Home::Village: return std::max(0.9, way_store_years(g.way));
+        default: return way_store_years(g.way);
+    }
+}
+
+double survival_need(const Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
+    const Survival &h = g.survival;
+    if (h.home == Home::Legacy) return 1.0;
+    const double protection = (h.home == Home::Village ? 0.60 : h.insulated ? 0.44 : 0.12) + (h.fire ? 0.23 : 0.0);
+    return 1.0 + 0.32 * cold(y, w, sy) * (1.0 - protection);
+}
+
+double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &w, int sy,
+                       std::array<double, economy::kKinds> *parts) {
+    using namespace economy;
+    constexpr double wild_season[] = {0.24, 0.33, 0.29, 0.14};
+    constexpr double fish_season[] = {0.25, 0.28, 0.30, 0.17};
+    constexpr double herd_season[] = {0.27, 0.31, 0.25, 0.17};
+    const double chill = cold(y, w, sy);
+    const double high_water = flood(y, w);
+    std::array<double, kKinds> food{};
+    food[kWild] = std::max(0.0, y.forage - y.forage_water) * wild_season[sy] * forage_ratio(w.rain) * (1.0 - 0.32 * chill);
+    const double open_water = 1.0 - (y.coast ? 0.30 : 0.48) * chill;
+    food[kFish] = y.forage_water * fish_season[sy] * open_water * (1.0 - 0.45 * high_water);
+    if (g.way == Way::Herding) {
+        food[kWild] *= people::kGatherAlongside;
+        food[kFish] *= people::kGatherAlongside;
+        food[kLivestock] = y.herd * herd_season[sy] * season_food(y, Way::Herding, w).total * (1.0 - 0.22 * chill);
+    }
+    const double total = std::accumulate(food.begin(), food.end(), 0.0);
+    if (parts && total > 0.0)
+        for (int k = 0; k < kKinds; ++k) (*parts)[k] = food[k] / total;
+    const double labour = (g.way == Way::Farming ? 1.25 : way_labour(g.way)) * g.population * (1.0 - g.econ.craft);
+    // Less food fits in a day's work when part of it goes to keeping warm or off the water.
+    return std::min(total, labour * (0.25 + (sy == 3 ? -0.035 : 0.02)) /
+                               (survival_need(g, y, w, sy) + 0.14 * high_water));
+}
+
+void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
+    Survival &h = g.survival;
+    if (h.home == Home::Legacy) return;
+    if (h.cache_cell >= 0) {
+        const SeasonWeather away = x.world.season_weather(h.cache_cell, x.s.year_index(), x.s.season,
+                                    x.s.season_start_years, x.s.season_end_years(), x.s.events);
+        const double wet = flood(x.world.land(h.cache_cell), away);
+        for (double &food : h.cache) food *= (1.0 - kSpoilCache) * (1.0 - 0.65 * wet);
+        if (h.cached_food() < 0.01) {
+            h.cache = {};
+            h.cache_cell = -1;
+        }
+    }
+    h.provision = Provision::None;
+    if (!h.fire && fuel(x, g.cell, y, w) && invest(g, kHearthCost, 0.08)) {
+        h.fire = true;
+        record(x, g, RecordKind::Survival, "A hearth at " + g.place,
+               "The band sets stones and tends a fire.", "They have fuel nearby and food enough to spare hands.",
+               "The fire reduces the cost of cold seasons. Surplus fish and game can be smoked over it.");
+    }
+    if (!h.insulated && cold(y, w, sy) > 0.35 && invest(g, kInsulationCost, 0.08)) {
+        h.insulated = true;
+        record(x, g, RecordKind::Survival, "Shelters banked against the cold",
+               "The band lines hides and packs earth around the shelters at " + g.place + ".",
+               "Cold had made it harder to find enough food and stay warm.",
+               "The shelter cuts that cost as long as they stay here.");
+    }
+}
+
+void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
+    Survival &h = g.survival;
+    if (h.home == Home::Legacy) return;
+    const double n = g.population;
+    const double water = flood(y, w);
+    const double stored = g.stores / n;
+    if (h.mobile() && g.way == Way::Foraging && mobile_way(y) == Way::Herding && invest(g, 0.02, 0.11)) {
+        g.way = Way::Herding;
+        record(x, g, RecordKind::Survival, "The band keeps herds",
+               "The band at " + g.place + " feeds itself from animals on the grass.",
+               "Pasture offers more food here than what they gather.", "Animals can travel with the band.");
+    }
+    if (h.mobile() && water > 0.5 && !g.above_flood()) {
+        h.work *= 1.0 - 0.65 * water;
+        h.insulated = false;
+        h.wintered = false;
+    }
+    if (h.home == Home::Band && water < 0.4 && (h.fire || h.insulated) && invest(g, kCampWork, 0.13)) {
+        h.home = Home::Camp;
+        h.work = kCampWork;
+        h.provision = Provision::Stored;
+        record(x, g, RecordKind::Survival, "A seasonal camp at " + g.place,
+               "The band puts food in a raised store and anchors shelters around it.",
+               "A surplus fed the people while they built. The ground stayed dry enough to keep supplies.",
+               "They can keep more than they can carry, or leave the surplus behind and come back.");
+    }
+    if (!h.preserve && h.home >= Home::Camp && h.fire && stored > 0.19 &&
+        g.econ.stock[economy::kWild] + g.econ.stock[economy::kFish] + g.econ.stock[economy::kLivestock] > n * 0.06) {
+        h.preserve = true;
+        h.provision = Provision::Stored;
+        record(x, g, RecordKind::Survival, "Food smoked for the lean season",
+               "The surplus at " + g.place + " goes from the hearth to storage.",
+               "They kept the fire going when more fish or game came in than the band could eat.",
+               "Smoked food keeps longer, including in a cache the band leaves behind.");
+    }
+    if (sy == 3 && h.home == Home::Camp && !h.wintered && g.hunger < 0.06 && stored > 0.08) {
+        h.wintered = true;
+        record(x, g, RecordKind::Survival, "The camp weathers the lean season",
+               "The people at " + g.place + " came through the lean season with food left.",
+               "The season's food and the camp's stores covered their needs.", "They can put work into staying here.");
+    }
+    const double winter = cold(y, SeasonWeather{}, 3);
+    const double building_cost = 0.075 * (1.0 + 0.65 * winter);
+    const double winter_reserve = 0.25 + 0.31 * winter;
+    if (h.home == Home::Camp && h.wintered && (water < 0.35 || g.above_flood()) && g.hunger < 0.06 &&
+        (sy != 3 || winter < 0.50 || (h.fire && h.insulated)) && invest(g, building_cost, winter_reserve)) {
+        h.work += 0.075;
+        h.provision = Provision::Stored;
+        if (h.work >= kVillageWork) {
+            h.home = Home::Village;
+            const std::string title = "A permanent village at " + g.place;
+            record(x, g, RecordKind::Settled, title,
+                   "Durable homes and a larger food store go up around the hearth.",
+                   "A lean season proved the site could feed them, and later surpluses paid for foundations and storage.",
+                   "They carry more food through shortages here, but have more to lose if the land floods or fails.");
+            notify(x, kInterruptSettled, title, true, x.world.grid().center(g.cell), -1);
+        }
+    }
+
+    // Start sowing after the site can keep enough of one harvest to reach
+    // the next one. Villages can also live off fishing, gathering or herds.
+    const double grain = y.fields + y.floodplain;
+    if (sy == 3 && h.home == Home::Village && g.way != Way::Farming && h.wintered &&
+        grain > std::max(n * 1.45, y.forage * 0.7) && grain > y.herd &&
+        y.rain_mm * w.rain + (y.river ? 160.0 : 0.0) >= people::kDryFarmMinMm && invest(g, 0.035, 0.24)) {
+        g.way = Way::Farming;
+        g.first_crop = true;
+        record(x, g, RecordKind::Survival, "The first plots at " + g.place,
+               "The people save seed and prepare plots for spring.",
+               "The soil and water can support grain, and their stores can feed workers before harvest.",
+               "They will gather alongside the first crop. Leaving now would cost them the crop.");
+    }
+}
+
+void survival_harvest(Ctx &x, const Group &g, double grain) {
+    if (x.s.cultivation || !(grain > 0.0)) return;
+    x.s.cultivation = true;
+    x.s.first_harvest_years = x.now;
+    record(x, g, RecordKind::Harvest, "The first harvest",
+           "The ripe crop at " + g.place + " goes into their store.",
+           "The seed they put in the ground had enough water and warmth to ripen.",
+           "The crop feeds the people who raised it. Other bands still live on what their own land provides.");
+    const Vec3 at = x.world.grid().center(g.cell);
+    award(x, kEarnedFirstHarvest, "The people remember the first crop they raised and stored.", &at);
+    notify(x, kInterruptHarvest, "The first harvest", true, at, -1);
+}
+
+void survival_relocate(Ctx &x, Group &g, int cell) {
+    Survival &h = g.survival;
+    g.cell = cell;
+    g.place = x.world.place_of(cell);
+    g.founded_years = x.now;
+    g.way = g.way == Way::Herding ? mobile_way(x.world.land(cell)) : Way::Foraging;
+    g.first_crop = false;
+    g.grown = g.grown_natural = 0.0;
+    econ_forget_crop(g);
+    h.home = Home::Band;
+    h.fire = h.insulated = h.wintered = false;
+    h.work = 0.0;
+    h.provision = Provision::None;
+    if (h.cache_cell == cell) {
+        econ_follow(g);
+        econ_recover_cache(g);
+        h.provision = Provision::Recovered;
+    }
+    build_above_flood(x, g);
+}
+
+void survival_moves(Ctx &x) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    const int sy = (s.season_of_year() + 1) % people::kSeasons;
+    if (std::none_of(s.groups.begin(), s.groups.end(), [](const Group &g) { return g.survival.mobile(); })) return;
+    const std::vector<int32_t> cells = group_cells(s);
+    std::set<int32_t> taken(cells.begin(), cells.end());
+    for (Group &g : s.groups) {
+        Survival &h = g.survival;
+        if (!h.mobile()) continue;
+        const int here = g.cell;
+        const LandYield &land = world.land(here);
+        const auto outlook = [&](int cell) {
+            return world.season_weather(cell, 0, 0, x.now, x.now + s.season_years, s.events, true);
+        };
+        const SeasonWeather w = outlook(here);
+        // Water high this season is a reason to leave even if the event expires before next season.
+        const double water = std::max(flood(land, w), land.river ? std::clamp((g.season_river - 1.45) / 1.2, 0.0, 1.0) : 0.0);
+        const double stores = g.stores / g.population;
+        const double land_food = survival_gather(g, land, w, sy) / g.population;
+        const double need = 0.25 * survival_need(g, land, w, sy);
+        const double shelter = h.work * 0.27 + (h.insulated ? 0.035 : 0.0) + (h.fire ? 0.024 : 0.0);
+        const double risk = g.above_flood() ? 0.0 : water;
+        const bool returning = h.cache_cell >= 0 && stored_at(g, h.cache_cell) > g.population * 0.06;
+        const double chill = cold(land, w, sy);
+        const bool exposed = risk > 0.25 || chill > 0.65;
+        if (land.settle && land_food + stores >= need * 1.15 && !returning && !exposed &&
+            g.hunger < 0.12)
+            continue;
+        const double crop = g.way == Way::Farming ? std::min(0.25, g.grown / g.population + 0.13) : 0.0;
+        const double stay = land.settle ? land_food + stores - need + shelter + crop - 0.26 * risk - 0.12 * chill : -1.0;
+        const double can_cache = h.home == Home::Camp && h.cache_cell < 0 && risk < 0.30
+                                     ? std::max(0.0, stores - kPackYears) * (h.preserve ? 0.75 : 0.45) : 0.0;
+        double best = stay + 0.035;
+        int target = here;
+        Group traveller;
+        traveller.population = g.population;
+        traveller.survival.home = Home::Band;
+        // The society's usual foot travel costs account for which ridges and waters a band can cross.
+        const std::vector<int32_t> reached = world.search({here}, 12.0);
+        for (int cell : reached) {
+            if (taken.count(cell)) continue;
+            const LandYield &there = world.land(cell);
+            if (!there.settle) continue;
+            if (past_known_edge(world, g, cell)) continue;
+            const SeasonWeather weather = outlook(cell);
+            traveller.way = g.way == Way::Herding ? mobile_way(there) : Way::Foraging;
+            const double food = survival_gather(traveller, there, weather, sy) / g.population;
+            const double score = food + std::min(stores, kPackYears) + can_cache + stored_at(g, cell) / g.population -
+                                 0.25 * survival_need(traveller, there, weather, sy) - 0.26 * flood(there, weather) -
+                                 0.12 * cold(there, weather, sy) - 0.006 * world.searched_cost(cell);
+            if (score > best) {
+                best = score;
+                target = cell;
+            }
+        }
+        if (target == here) continue;
+        const double recovered = stored_at(g, target);
+        const std::string from = g.place;
+        const bool had_camp = h.home == Home::Camp;
+        const bool had_preservation = h.preserve;
+        // Move with only what can be carried. A dry, prepared camp can hold
+        // the rest, provided it does not replace a cache the band still uses.
+        const double excess = std::max(0.0, g.stores - kPackYears * g.population);
+        double left = 0.0;
+        if (excess > 0.0 && had_camp && risk < 0.30 && h.cache_cell < 0) {
+            left = econ_cache_food(g, excess * (had_preservation ? 1.0 : 0.65));
+            if (left > 0.0) h.cache_cell = here;
+        }
+        econ_take(g, excess - left, false);
+        survival_relocate(x, g, target);
+        taken.erase(here);
+        taken.insert(target);
+        if (left > 0.0)
+            record(x, g, RecordKind::Survival, "A cache left at " + from,
+                   "The band leaves " + months_words(left / g.population) + " of food in the raised store.",
+                   "They could carry only part of their supplies.", "The band can return for it before it spoils.", here);
+        record(x, g, RecordKind::Moved, recovered > 0.0 ? "The band returns to its cache" : "The band moves camp",
+               "The band leaves " + from + " for " + g.place + ".",
+               recovered > 0.0 ? "The cache still holds " + months_words(recovered / g.population) + " of food." :
+               risk > 0.25 ? "High water threatened their camp and the stores they could keep there." :
+               cold(land, w, sy) > 0.40 ? "Cold and the coming season's food made the other site safer." :
+               "The next season offered more food there, after allowing for travel and what they could carry.",
+               "They put portable shelters up at the new site.");
+        // Only one band can occupy a district. Someone else's cache remains
+        // their property, and is available once the district is free again.
+        firsts_for(x, g);
+    }
+}
+
+}  // namespace detail
+}  // namespace societas
