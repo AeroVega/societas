@@ -50,6 +50,8 @@ The design notes already say mastery becomes automation: catch tremors by hand a
 - **Risk:** instruments that remove the need to look. Keep each one narrow and tied to a place and a kind of trouble.
 - **Check:** a player who has earned the river gauge sees the same flood forecast at least one season earlier, with the same cause text.
 
+This idea is the owner's favourite of the set (Dec 8, 2026).
+
 ### 4. Aspirations chosen at the start of Part 2
 
 The design notes say the player picks their own aspirations. Make that a short, optional pick at the start of Part 2, in the player's words: keep a dry-grassland people fed through three droughts; let two valleys meet only by river; see a coastal people reach a second sea; grow a world where no town depends on one harvest. An aspiration is tracked against real state, shown as a quiet line in the legacy view, can be changed or dropped at any time and ends with a plain note of how it went, not a pass or fail screen.
@@ -69,7 +71,7 @@ The design notes call early shaping "planting the story" and rate it the stronge
 
 ### 6. Recurring voices in a place
 
-The living chronicles give a few voices a season. Let a voice recur: the ferryman at one landing, the miller below the rapids, as long as the place and its trade last. They are not individuals the simulation tracks. They are the voices the chronicle already produces, keyed to a place and its role so they stay put and change as the place changes.
+The living chronicles give a few voices a season, and a voice is spoken once and gone. Without per-person simulation, a player has no one to become attached to. Instead, let a voice recur: the ferryman at one landing, the miller below the rapids, as long as the place and its trade last. They are not individuals the simulation tracks. They are the voices the chronicle already produces, keyed to a place and its role so they stay put and change as the place changes.
 
 - **Why it retains:** attachment to a place and its voice is what makes a player want to see what happens to it, and it is a gentle way into a long game without per-person simulation.
 - **Real state:** a recurring voice exists while its place's role exists. When the landing silts up or the trade moves, the voice changes or ends, and the record says why.
