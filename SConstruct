@@ -66,6 +66,7 @@ library = ext_env.SharedLibrary(
     source=core_objects + ext_env.Object(cpp_files("sim/bindings")),
 )
 Default(library)
+Alias("extension", library)  # sprint 14: named, so one scons run can build it with the tests
 
 # Native tests: core only, never linked against Godot.
 test_env = core_env.Clone()

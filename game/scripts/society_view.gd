@@ -42,6 +42,9 @@ var main: Node
 var _settlements: MultiMeshInstance3D
 var _rivers: MeshInstance3D
 var _river_geometry_key := ""
+var village_sites := {}              # sprint 14: group id -> where its models stand when that isn't its district's centre (off the river)
+var river_mask := RiverMask.new()   # sprint 14: where the drawn rivers run, for what stands on the land to keep off
+var _mask_serial := 0
 var _river_colour_key := ""
 var _courses: Array = []         # [{points: PackedVector3Array (on the surface), flow, ratios: PackedFloat32Array}]
 var _settle_key := ""
@@ -106,6 +109,17 @@ var _traffic_ms := 0
 const TRAFFIC_DOTS_MAX := 96       # all routes together
 const TRAFFIC_DOTS_ROUTE := 8
 const PINS_SHOWN := 4
+# Sprint 14: the overlays rest quietly and the one under the pointer shows (hover_info says which).
+const RING_REST := 0.30             # a warning's ring at rest; the hunger ring a little firmer
+const RING_REST_HUNGER := 0.45
+const RING_FOCUS := 0.85
+const ROUTE_REST_ALPHA := 0.30      # a contact's line at rest, a trade's and a raid's firmer
+const ROUTE_TRADE_ALPHA := 0.50
+const ROUTE_RAID_ALPHA := 0.60
+const FOCUS_COLOUR := Color(1.0, 0.95, 0.80, 0.92)
+var _focus := {}                   # what the pointer is on: {"ring": direction} or {"path": points, "colour": Color, "width_km": float}
+var _focus_lines: MeshInstance3D
+var _focus_key := ""
 
 
 func setup(main_node: Node) -> void:
@@ -221,6 +235,9 @@ func clear() -> void:
 	_settlements.multimesh.instance_count = 0
 	_rivers.mesh = null
 	_courses.clear()
+	_mask_serial += 1
+	river_mask = RiverMask.new()
+	river_mask.serial = _mask_serial
 	_river_geometry_key = ""
 	_river_colour_key = ""
 	_settle_key = ""
@@ -480,6 +497,15 @@ func _build_settlement_mesh() -> ArrayMesh:
 	return mesh
 
 
+# A village's place as drawn (sprint 14: its models stand on a river's bank, off the water).
+func village_site(g: Dictionary) -> Vector3:
+	return village_sites.get(int(g["id"]), village_direction(g))
+
+
+func refresh_settlements() -> void:
+	_settle_key = ""
+
+
 func _sync_settlements(state: Dictionary) -> void:
 	var groups: Array = state.get("society", {}).get("groups", [])
 	var close: bool = main.region_view.active
@@ -492,7 +518,7 @@ func _sync_settlements(state: Dictionary) -> void:
 	var known: Array = _known()
 	var dirs := PackedVector3Array()
 	for g in groups:
-		dirs.append(village_direction(g))
+		dirs.append(village_site(g))
 	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
 	_settle_groups = groups
 	_settle_points = points
@@ -638,6 +664,9 @@ static func river_colour(q: float) -> Color:
 # places them on the close-up terrain.
 func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: PackedFloat32Array, known: Array) -> void:
 	_courses.clear()
+	_mask_serial += 1
+	var mask := RiverMask.new()
+	mask.setup(known[0], float(main.state.get("params", {}).get("radius_km", 6371.0)), _mask_serial)
 	var next := {}
 	var has_donor := {}
 	var flow_at := {}
@@ -696,6 +725,8 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 			left[k] = left[k] + left[k].normalized() * lift
 			right[k] = right[k] + right[k].normalized() * lift
 		_courses.append({"points": placed, "left": left, "right": right, "width0": w0, "flow": f_course, "sources": sources})
+		mask.add_course(pts, w0 * 0.5)
+	river_mask = mask
 
 
 # Wanders a course about its cell-to-cell line, the same way every time.
@@ -747,29 +778,35 @@ func _sync_marks() -> void:
 		var stage: int = p["stage"]
 		if stage != 1 and stage != 2:
 			continue
-		var col := Color(1.0, 0.68, 0.22, 0.85) if stage == 1 else Color(0.95, 0.25, 0.18, 0.95)
+		# Sprint 14: a thin, faint ring at rest (it said as much as the pointer on the land does,
+		# and covered the scenery doing it); the ring the pointer is inside is drawn firm, with a
+		# soft fill (a mark's alpha above 1 asks for the fill; globe_common.gdshaderinc).
+		var col := Color(1.0, 0.68, 0.22, RING_REST) if stage == 1 else Color(0.95, 0.25, 0.18, RING_REST_HUNGER)
 		if int(p.get("quiet", 0)) > 0:
-			col.a *= 0.3  # easing: no one at risk now
+			col.a *= 0.5  # easing: no one at risk now
+		var focused: bool = _focus.has("ring") and (p["direction"] as Vector3).is_equal_approx(_focus["ring"])
+		if focused:
+			col.a = RING_FOCUS + 1.0
 		marks.append({"direction": p["direction"], "angle": maxf(float(p["radius_km"]), 40.0) / planet_km, "color": col})
 		# Where the weather could answer it, when that is elsewhere (a river's upper reaches):
 		# one trouble's at a time (the core's rule: owner decision, Dec 7, 2026; too many distract).
 		var target: Vector3 = p.get("target", p["direction"])
 		if bool(p.get("target_shown", false)):
-			marks.append({"direction": target, "angle": 25.0 / planet_km, "color": Color(col.r, col.g, col.b, 0.7)})
+			marks.append({"direction": target, "angle": 25.0 / planet_km, "color": Color(col.r, col.g, col.b, 0.5 if focused else 0.22)})
 	# Sprint 9: a ring that breathes where time stopped for something.
 	# At 30 steps a second, so frames faster than that hit the globe's marks cache.
 	var pulse := 0.5 + 0.5 * sin(floorf(Time.get_ticks_msec() / 33.0) * 0.033 * TAU * 0.8)
 	for pin in _pins:
 		var pc: Color = pin["colour"]
-		marks.append({"direction": pin["direction"], "angle": (34.0 + 14.0 * pulse) / planet_km, "color": Color(pc.r, pc.g, pc.b, 0.35 + 0.45 * pulse)})
+		marks.append({"direction": pin["direction"], "angle": (30.0 + 8.0 * pulse) / planet_km, "color": Color(pc.r, pc.g, pc.b, 0.18 + 0.2 * pulse)})
 	# The armed tool's centre, inside its ring.
 	if main.weather_tool >= 0 and main.rain_hover != Vector3.ZERO:
-		marks.append({"direction": main.rain_hover, "angle": 6.0 / planet_km, "color": Color(1.0, 1.0, 1.0, 0.9)})
+		marks.append({"direction": main.rain_hover, "angle": 6.0 / planet_km, "color": Color(1.0, 1.0, 1.0, 0.9)})  # a tool's own feedback stays plain
 	# Where a weather tool's moved moisture would go.
 	var pv: Dictionary = main.state.get("preview", {})
 	if main.weather_tool >= 0 and pv.get("valid", false) and pv.get("tool", -1) == main.weather_tool:
 		var wetter: bool = main.weather_tool == 1
-		var col := Color(0.45, 0.70, 1.0, 0.7) if wetter else Color(0.95, 0.62, 0.30, 0.7)
+		var col := Color(0.45, 0.70, 1.0, 1.7) if wetter else Color(0.95, 0.62, 0.30, 1.7)  # (alpha above 1: with the fill)
 		marks.append({"direction": pv["downwind"], "angle": float(pv["radius_km"]) / planet_km, "color": col})
 	main.globe.set_marks(marks)
 
@@ -944,14 +981,14 @@ func _sync_routes(state: Dictionary) -> void:
 			placed[k] = placed[k] + placed[k].normalized() * lift
 		var state_i: int = c["state"]
 		_route_lines.append({"points": placed, "state": state_i, "contact": c})
-		var col := Color(0.92, 0.86, 0.70, 0.65)
+		var col := Color(0.92, 0.86, 0.70, ROUTE_REST_ALPHA)
 		if state_i == 1:
-			col = Color(1.0, 0.78, 0.34, 0.92)
+			col = Color(1.0, 0.78, 0.34, ROUTE_TRADE_ALPHA)
 		elif state_i == 2:
-			col = Color(0.95, 0.28, 0.20, 0.92)
+			col = Color(0.95, 0.28, 0.20, ROUTE_RAID_ALPHA)
 		var step_t := traffic_step(c)
 		var busy_01 := clampf(float(step_t) / float(TRAFFIC_DOTS_ROUTE), 0.0, 1.0)
-		var width_km := (2.2 if close else 5.5) * (1.0 if state_i == 0 else 1.45) * (1.0 + 0.30 * step_t if state_i == 1 else 1.0)
+		var width_km := (0.9 if close else 2.4) * (1.0 if state_i == 0 else 1.45) * (1.0 + 0.30 * step_t if state_i == 1 else 1.0)
 		_uv_ribbon(placed, width_km, col, Vector2(float(state_i), route_flow(c, busy_01)), verts, cols, uvs, uv2s)
 	# A moved river's dry old bed, for half a century, fading.
 	for m in moves:
@@ -1075,8 +1112,9 @@ func _move_traffic() -> void:
 	var dt := minf(float(now - _traffic_ms) / 1000.0, 0.1) if _traffic_ms > 0 else 0.0
 	_traffic_ms = now
 	var mm := _traffic.multimesh
-	if zoom_band() == 2:
-		mm.instance_count = 0
+	if zoom_band() != 0:
+		mm.instance_count = 0   # sprint 14: the dots are close-up detail; the regional view shows the lines alone
+		_traffic_key = []
 		return
 	var running: bool = not main.state.get("paused", true)
 	if running and not UiMotion.reduced():
@@ -1108,7 +1146,7 @@ func _move_traffic() -> void:
 	if count == 0:
 		return
 	var close: bool = zoom_band() == 0
-	var r_km := 0.6 if close else 1.5
+	var r_km := 0.32
 	var s := r_km / _planet_km()
 	var i := 0
 	for pl in plan:
@@ -1769,10 +1807,10 @@ func add_pin(direction: Vector3, icon: String, title: String, text: String, colo
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.06, 0.06, 0.08, 0.88)
-	style.border_color = Color(colour, 0.9)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(14)
+	style.bg_color = Color(0.06, 0.06, 0.08, 0.72)
+	style.border_color = Color(colour, 0.7)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(12)
 	for st in ["normal", "hover", "pressed", "focus"]:
 		var sb: StyleBoxFlat = style.duplicate()
 		if st == "hover":
@@ -1781,16 +1819,13 @@ func add_pin(direction: Vector3, icon: String, title: String, text: String, colo
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 6)
-	var ic := UiIcons.view(icon, 18, colour)
+	# Sprint 14: the icon alone; its words come with the pointer (the tip, hover_info).
+	var ic := UiIcons.view(icon, 16, colour)
 	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(ic)
-	var l := Label.new()
-	l.text = title
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(l)
 	b.add_child(row)
-	row.position = Vector2(8, 3)
-	var fit := func(): b.custom_minimum_size = row.get_combined_minimum_size() + Vector2(18, 6)
+	row.position = Vector2(6, 3)
+	var fit := func(): b.custom_minimum_size = row.get_combined_minimum_size() + Vector2(12, 6)
 	row.minimum_size_changed.connect(fit)
 	fit.call()
 	b.pressed.connect(func(): main.toggle_history())
@@ -1829,6 +1864,48 @@ func _age_pins() -> void:
 # What is under a point of the screen, in a few words (the HUD shows it by
 # the pointer). Empty when nothing of the people's world is there.
 func hover_info(screen: Vector2) -> Dictionary:
+	var info := _pointed_at(screen)
+	set_focus(info.get("focus", {}))
+	info.erase("focus")   # the tip need not carry it
+	return info
+
+
+# What the pointer is on lights up (sprint 14): a ring of trouble firm, a route's line bright.
+# An empty dictionary lets go (the pointer on nothing, or on the interface).
+func set_focus(focus: Dictionary) -> void:
+	var key := str(focus.get("ring", "")) + str(hash(focus.get("path", PackedVector3Array())))
+	if key == _focus_key:
+		return
+	_focus_key = key
+	_focus = focus
+	_sync_focus_path()
+
+
+func _sync_focus_path() -> void:
+	if _focus_lines == null:
+		_focus_lines = _line_instance("FocusLine")
+		(_focus_lines.material_override as StandardMaterial3D).render_priority = 4
+	var path: PackedVector3Array = _focus.get("path", PackedVector3Array())
+	if path.size() < 2:
+		_focus_lines.mesh = null
+		return
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var lift := 8.0 * _exaggeration() / (_planet_km() * 1000.0)
+	var raised := PackedVector3Array()
+	for p in path:
+		raised.append(p + p.normalized() * lift)
+	_ribbon(raised, float(_focus.get("width_km", 1.5)), _focus.get("colour", FOCUS_COLOUR), verts, cols, false)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_focus_lines.mesh = mesh
+
+
+func _pointed_at(screen: Vector2) -> Dictionary:
 	if not visible:
 		return {}
 	var cam := get_viewport().get_camera_3d()
@@ -1902,7 +1979,11 @@ func hover_info(screen: Vector2) -> Dictionary:
 		for k in pts.size():
 			var p := _screen_point(cam, pts[k])
 			if p.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, p).distance_to(screen) < 7.0:
-				return _route_info(r.get("contact", {}), names)
+				var tip := _route_info(r.get("contact", {}), names)
+				if not tip.is_empty():
+					var hot: Color = tip.get("colour", FOCUS_COLOUR)
+					tip["focus"] = {"path": pts, "colour": Color(hot.lerp(Color.WHITE, 0.35), 0.92), "width_km": (1.6 if main.region_view.active else 4.0)}
+				return tip
 			prev = p
 	# Ground the player reshaped (sprint 10).
 	var land_tip := land_info(main.pick(screen))
@@ -1923,7 +2004,7 @@ func hover_info(screen: Vector2) -> Dictionary:
 					lines.append(cause)
 				return {"icon": "hunger" if stage == 2 else "warning", "colour": HUNGER_MARK if stage == 2 else UiTheme.WARN,
 					"title": "%s: %s" % ["Hunger" if stage == 2 else "Trouble coming", String(p.get("kind_name", "")).capitalize()],
-					"lines": lines}
+					"lines": lines, "focus": {"ring": p["direction"]}}
 	return {}
 
 

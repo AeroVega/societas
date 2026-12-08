@@ -8,6 +8,10 @@ This document summarizes the four-pass graphics upgrade implemented across the G
 - **Three presets** (`game/scripts/graphics_quality.gd`, the one table): Low, Medium and High, chosen in Options. High is the default and the look the passes below describe; the values in Pass 3 are High's. Low renders 3D at 75% and upscales with FSR, uses 2048-texel shadows with two splits, no MSAA, no ambient occlusion or indirect light; Medium uses 2048-texel shadows, 2× MSAA and ambient occlusion, without indirect light. Only High's frame rate has been benchmarked.
 - A new knob is one more entry in the table plus one line in `apply()`, or in the view that reads it.
 
+## Sprint 14: believability
+
+Scenery and places stand only on land as drawn, off the drawn rivers (`river_mask.gd`); models keep one size at every zoom (no camera-height scaling in `scenery.gdshader`); overlays rest quietly and the one under the pointer lights (`SocietyView.set_focus`). See [the sprint note](sprints/14-graphics-believability.md).
+
 ## Pass 1 — Procedural Triplanar Terrain & Bathymetric Water
 
 - **`game/assets/shaders/planet_surface.gdshaderinc`**: Shared spatial surface module included by both `globe.gdshader` and `region.gdshader`.

@@ -155,6 +155,7 @@ func _initialize() -> void:
 	_check(sim.cell_info(brushed)["elevation_m"] == before, "undo restores the terrain")
 	_check(absf(after_undo["relief"]["max_height_m"] - 9000.0) < 1.0, "relief limit in the state")
 	_check_scripts_and_scenes()
+	_check_river_mask()
 	if _failures == 0:
 		print("PASS")
 		quit(0)
@@ -178,6 +179,29 @@ func _collect_resources(dir_path: String, out: PackedStringArray) -> void:
 				out.append(full)
 		entry = dir.get_next()
 	dir.list_dir_end()
+
+
+# Sprint 14: what stands on the land keeps off the drawn rivers.
+func _check_river_mask() -> void:
+	var centre := Vector3(0.0, 1.0, 0.0)
+	var m := RiverMask.new()
+	m.setup(centre, 6371.0, 1)
+	_check(m.is_empty() and m.clearance(Vector2.ZERO) > 1.0e8, "a mask with no rivers is clear everywhere")
+	# A river 100 km long running east through the centre, 3 km wide.
+	var course := PackedVector3Array()
+	for k in 11:
+		course.append(m.dir_of(Vector2(-50.0 + 10.0 * k, 0.0)))
+	m.add_course(course, 1.5)
+	_check(absf(m.local_of(m.dir_of(Vector2(12.0, -7.0))).distance_to(Vector2(12.0, -7.0))) < 0.01, "local km and directions round-trip")
+	_check(m.clearance(Vector2(0.0, 0.0)) < 0.0, "the river's middle is on the water")
+	_check(absf(m.clearance(Vector2(0.0, 4.0)) - 2.5) < 0.05, "4 km off the middle is 2.5 km off the bank")
+	_check(m.clearance(Vector2(0.0, 40.0)) > 1.0e8, "far from any river, nothing is near")
+	var banks := m.banks(Vector2(5.0, 0.2), 1.9)
+	_check(banks.size() == 2, "a point on a river has a place on each bank")
+	var clear := true
+	for b in banks:
+		clear = clear and m.clearance(b) >= 1.85
+	_check(clear, "both banks' places clear the river by the margin")
 
 
 func _check_scripts_and_scenes() -> void:

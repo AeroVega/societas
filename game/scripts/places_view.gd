@@ -53,6 +53,7 @@ const PAUSED_MS := 1000             # (the core stops for a frame at some events
 # The places draw larger than the scenery's diorama scale, layout and models
 # alike, so a village reads among the trees from the regional view.
 const PLACE_SCALE := 2.4
+const DRY_MIN_M := 1.5              # land is where the drawn ground stands this far above the sea
 
 const INHABITED := 1
 const LEAN := 2
@@ -104,6 +105,7 @@ var _layout_frame := 0
 var _food_img: Image
 var _food_tex: ImageTexture
 var _food_key := ""
+var _sites_changed := false         # a village moved off the water: the pointer's places follow
 
 
 func setup(main_node: Node, society_view: Node) -> void:
@@ -111,7 +113,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	view = society_view
 	name = "Places"
 	SceneryAssets.load_all()
-	var built := SceneryAssets.material(main, 1, true)
+	var built := SceneryAssets.material(main, 1)
 	_food_img = Image.create(FOOD_W, FOOD_W, false, Image.FORMAT_R8)
 	_food_tex = ImageTexture.create_from_image(_food_img)
 	built.set_shader_parameter("village_food", _food_tex)
@@ -164,6 +166,7 @@ func clear() -> void:
 	_mk_sig.clear()
 	_food_key = ""
 	harbours.clear()
+	view.village_sites.clear()
 	for k in _mmi:
 		(_mmi[k] as MultiMeshInstance3D).multimesh.instance_count = 0
 	instances_drawn = 0
@@ -238,8 +241,8 @@ func _sync_food(groups: Array) -> void:
 
 
 func _geo(so: Dictionary) -> String:
-	return "%s|%.1f|%.3f|%d" % [str(main.region_view.center), main.region_view.radius_km, main.globe.exaggeration_now,
-		int(so.get("land_serial", 0))]
+	return "%s|%.1f|%.3f|%d|%d" % [str(main.region_view.center), main.region_view.radius_km, main.globe.exaggeration_now,
+		int(so.get("land_serial", 0)), view.river_mask.serial]
 
 
 # What a village's models depend on: its place, level, way of life and stores
@@ -349,7 +352,7 @@ func _work() -> void:
 		match String(j[2]):
 			"village":
 				var g: Dictionary = j[3]
-				var c := SocietyView.village_direction(g).normalized()
+				var c := _site_of(g)
 				var h: PackedFloat32Array = main.sim.map_samples(PackedVector3Array([c])).get("height_m", PackedFloat32Array())
 				var chunk := _chunk(c, {}, false)
 				_village(items, chunk, g, c, h[0] if h.size() > 0 else 100.0, unit, biomes)
@@ -369,6 +372,9 @@ func _work() -> void:
 		_jobs.pop_front()
 		ran = true
 		_place(items)
+		if _sites_changed:
+			_sites_changed = false
+			view.refresh_settlements()
 		_slots[j[0]] = {"sig": j[1], "chunks": list}
 		_chunks_dirty = true
 	# The buffers are rebuilt once the jobs are done, on a frame of its own (until
@@ -634,19 +640,98 @@ func _item(key: String, c: Vector3, f: Array, x: float, y: float, s: float, yaw:
 	return it
 
 
-# Only the items on dry ground (a coastal village's ring of fields stops at the shore).
+# Sprint 14: where a village stands. Its district's centre is on the river by the core's rules
+# (and may be on the shore), but the models must not stand in the drawn water: the village moves
+# to a bank of the river, the nearer dry one, clear of it by its hall's reach. Remembered for the
+# pointer (SocietyView.village_sites), so it finds the village where it is drawn.
+const HALL_REACH_KM := 1.9
+
+func _site_of(g: Dictionary) -> Vector3:
+	var c0 := SocietyView.village_direction(g).normalized()
+	var c := c0
+	var rivers: RiverMask = view.river_mask
+	if not rivers.is_empty():
+		var p := rivers.local_of(c0)
+		if rivers.clearance(p) < HALL_REACH_KM:
+			var options := rivers.banks(p, HALL_REACH_KM)
+			var dirs := PackedVector3Array()
+			for o in options:
+				dirs.append(rivers.dir_of(o))
+			var dry := _dry_points(dirs, 0.0)
+			for i in options.size():
+				if dry[i]:
+					c = dirs[i]
+					break
+	var id := int(g["id"])
+	if view.village_sites.get(id, c0) != c:
+		view.village_sites[id] = c
+		_sites_changed = true
+	elif c == c0:
+		view.village_sites.erase(id)
+	return c
+
+
+# Whether each point stands on land as the ground is drawn (above the sea by `margin_m`).
+func _dry_points(dirs: PackedVector3Array, margin_m: float) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(dirs.size())
+	if dirs.is_empty():
+		return out
+	var known: Array = view._known()
+	var exag: float = main.globe.exaggeration_now
+	var pts: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, exag, true)
+	var sea_m := float(main.state.get("params", {}).get("ocean_level_m", 0.0))
+	var per_m := exag / (_planet_km * 1000.0)
+	for i in dirs.size():
+		out[i] = 1 if i < pts.size() and (pts[i].length() - 1.0) / per_m - sea_m >= DRY_MIN_M + margin_m else 0
+	return out
+
+
+static var _reach := {}
+
+# A model's horizontal reach in km as the item draws it (half its widest side, scaled).
+func _reach_km(it: Item) -> float:
+	var half_m: float = _reach.get(it.key, -1.0)
+	if half_m < 0.0:
+		var m: Mesh = SceneryAssets.mesh(it.key + "/LOD0")
+		half_m = 0.0 if m == null else maxf(m.get_aabb().size.x, m.get_aabb().size.z) * 0.5
+		_reach[it.key] = half_m
+	return half_m * it.scale * _planet_km
+
+
+# Only the items on dry ground (a coastal village's ring of fields stops at the shore), by the
+# ground as drawn and the model's own reach, and out of the drawn rivers (sprint 14: fields and
+# huts stood in the sea and on the river ribbons). A broad model is tested at its centre and four
+# points round its edge.
 func _on_land(items: Array) -> Array:
 	if items.is_empty():
 		return items
+	var rivers: RiverMask = view.river_mask
 	var dirs := PackedVector3Array()
+	var spans: Array = []              # [first test point, how many, reach km]
 	for e in items:
-		dirs.append((e[1] as Item).dir)
-	var h: PackedFloat32Array = main.sim.map_samples(dirs).get("height_m", PackedFloat32Array())
-	if h.size() != items.size():
-		return items
+		var it: Item = e[1]
+		var reach := _reach_km(it)
+		var first := dirs.size()
+		dirs.append(it.dir)
+		if reach > 0.3:
+			var f := RegionView.frame_at(it.dir)
+			for k in 4:
+				var a := it.yaw + k * PI * 0.5
+				dirs.append((it.dir + ((f[2] as Vector3) * cos(a) + (f[1] as Vector3) * sin(a)) * (reach * 0.85 / _planet_km)).normalized())
+		spans.append([first, dirs.size() - first, reach])
+	var dry := _dry_points(dirs, 0.0)
 	var kept: Array = []
 	for i in items.size():
-		if h[i] > 1.0:
+		var sp: Array = spans[i]
+		var ok := true
+		for k in range(sp[0], sp[0] + sp[1]):
+			if dry[k] == 0:
+				ok = false
+		if ok and not rivers.is_empty():
+			var p := rivers.local_of((items[i][1] as Item).dir)
+			ok = rivers.clearance(p) >= minf(float(sp[2]) * 0.85, 2.0) + 0.1
+		if ok:
 			kept.append(items[i])
 	return kept
 
