@@ -46,7 +46,7 @@ Two other ideas to revisit as the gameplay narrative and mechanics take shape:
 
 ### Two parts: worldbuilding, then intelligent life
 
-Decided Dec 4, 2026 (Connie, in the sprint 5 brief), prototyped in sprint 5 ([report](sprints/05-worldbuilding-to-intelligent-life/REPORT.md)). This changes the role of the chapters above: the player no longer manages every biological era.
+Decided Dec 4, 2026 and prototyped: the player no longer manages every biological era.
 
 - **Part 1 is worldbuilding.** The player shapes the planet, its orbit, spin, star and moon, for as long as they like, or starts from a preset or seed. The world sets the difficulty and plants the conditions later stories grow from.
 - **The commit.** When ready, the player reviews the complete list of what will lock and chooses **Begin the age of life**. Everything planet-defining locks then: continent-scale shape, planet size, orbit, day, tilt, star, moon, total water and the air's makeup.
@@ -57,7 +57,7 @@ Decided Dec 4, 2026 (Connie, in the sprint 5 brief), prototyped in sprint 5 ([re
 
 ### The first society loop: what a people is made of
 
-**A proposal for Connie's review** (sprint 6, [report](sprints/06-first-society-loop/REPORT.md); the numbers are in the technical design's decision log). It answers the open question below only as far as this loop needs, and adds no culture, ideology, technology or individuals.
+The first society model answers the open question below only as far as the current loop needs. It adds no culture, ideology, technology or individuals; its parameters are in the technical design's decision log.
 
 - **A people is groups on the land.** A group is the people living in one cell of land, about 28 km across: how many they are, the food they have stored, and how they live, by gathering or by farming. A band of foragers holds a hundred or two; a farming valley can hold thousands.
 - **Food comes from the world.** Wild food follows the land's plant growth, with more by rivers and coasts; fields follow the warmth and the rain; floodplains follow the river. Every year's weather moves all of it, and the weather's swings follow the local climate: dry lands swing hardest.
@@ -70,7 +70,7 @@ Decided Dec 4, 2026 (Connie, in the sprint 5 brief), prototyped in sprint 5 ([re
 
 ### Peoples that geography sets apart
 
-**A proposal for Connie's review** (sprint 7, [report](sprints/07-peoples-apart/REPORT.md); the numbers are in the technical design's decision log). It widens the first society loop the way the core pillar promises: geography decides who has what, who can reach whom, and what happens when they meet.
+The first society model extends to distinct peoples. Its parameters are in the technical design's decision log. Geography decides who has what, who can reach whom, and what happens when they meet.
 
 - **Land has a cost to cross.** Every place takes days to cross on foot or by boat: more in mountains, desert and cold, less along rivers; a shore is a short paddle, open sea a crossing few dared. Everything about peoples follows from these costs.
 - **A people is the groups that stay in touch.** Groups linked by short routes, within a month's travel of their homeland, are one people. A cluster cut off by a mountain range, a desert, a strait or plain distance for a century becomes a people of its own, with a name from the world's own sound (the player may rename it) and a way of life from its land: river farmers, farmers of rain-fed fields, herders of dry grassland, fishers of a coast, hunters and gatherers. Nobody places a culture.
@@ -367,7 +367,7 @@ The common measure across these playstyles should be the depth and diversity of 
 
 ### Owner decisions, Dec 7, 2026
 
-Decided by Connie after the Sprint 12 report, which lists them with their context ([report](sprints/12-hardening/REPORT.md)). The game does not yet reflect them except where noted in the technical design's decision log.
+Decided by Connie on Dec 7, 2026. Their implementation status is recorded in the technical design's decision log.
 
 - **Past decisions don't hold the game back.** The project is ambitious and forward-looking. The old closed-canopy rule for the first tool users' homeland is dropped (built Dec 7), so the homeland follows the biome rule and has moved. Earlier choices are revisited when new mechanics and information call for it.
 - **Slow speeds keep the world alive.** Speeds below a season exist so the player can explore the world without pausing it. The world keeps animating at them (weather, sun, land, routes and their traffic), so the player never has to stop the world to look around. The art direction leans on this: the world should feel animated and lively. Their units are the planet's own day by default, so a day a second is one of the planet's days; the existing Options row "Count Earth years, not the planet's" switches them to Earth-equivalent units. It is one control, not two. Built Dec 7: the units are the planet's own day (the one Options row switches them and the calendar to Earth's), and the player's weather fades in and out within seconds at every slow speed; at a second and a minute a second the sun and the land stay near-still, which is their true rate.
@@ -396,7 +396,7 @@ Decided by Connie after the Sprint 12 report, which lists them with their contex
 - [ ] Which dimensions make a world's legacy feel meaningful, and how can they be measured without rewarding event spam, raw counts or collapse for its own sake?
 - [ ] How should player-defined aspirations be represented without turning the sandbox into a fixed quest checklist?
 
-First life (write-up and numbers in [FIRST-LIFE.md](sprints/02-planet-you-can-shape/FIRST-LIFE.md)):
+First life (model and numbers in [technical design](technical-design.md)):
 
 - [ ] The timescale: an Earth-like planet reaches first life in about 100 million years at pace 1 (88.5 million on the default planet), about 90 seconds at the top speed. That is 3 to 7 times faster than Earth, logged as a deliberate distortion in the decision log. Is that the right pace, or should it be faster or slower?
 - [ ] Chance: the chemistry has no luck, so tuning reads as a pace, not a dice roll. That is also logged as a deliberate distortion. Should a little luck return, for example a threshold drawn from the seed, so two identical planets can differ?
