@@ -602,7 +602,7 @@ TEST_CASE("the walkthrough's history doesn't depend on the speed it is watched a
     CHECK(a.second == b.second);
 }
 
-TEST_CASE("the default world remembers: a moved river's flood becomes a story, villages rise above the flood line, and the next floods find them ready") {
+TEST_CASE("the legacy default world remembers: a moved river's flood becomes a story, villages rise above the flood line, and the next floods find them ready") {
     // Sprint 7's scripted hour to year 350 (every warning answered through the weather),
     // then the walkthrough's act: the river moved through the open land 190 km north-east
     // of the homeland. Then only watching.
@@ -613,6 +613,13 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
     std::string error;
     REQUIRE(sim.create(cfg, error));
     sim.apply(Command::of(CommandType::Commit));
+    // Keep the opening that produced this particular river and flood
+    // sequence. Version 13 saves restore the same legacy group state.
+    Society &opening = const_cast<Society &>(sim.society());
+    for (Group &g : opening.groups) {
+        g.survival = {};
+        g.well_seasons = 20;
+    }
     sim.apply(Command::rain(sim.species().plain));
     sim.apply(Command::set_speed(society::kLastSpeedIndex));
     sim.apply(Command::set_paused(false));

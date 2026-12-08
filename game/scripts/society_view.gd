@@ -1944,6 +1944,10 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		var way: int = int(g.get("way", 0))
 		var level := int(g.get("level", 2))
 		var kind: String = ["Farmsteads", "Hamlet", "Village", "Town"][clampi(level, 0, 3)] if way == 1 			else ("Herders' camp" if way == 2 else "Band of foragers")
+		if g.has("home"):
+			kind = ["", "Mobile band", "Seasonal camp", "Village"][int(g["home"])]
+			if int(g["home"]) == PlacesView.Home.VILLAGE and level == 3:
+				kind = "Town"
 		var lines: Array = ["%s of %s · %s people" % [kind, names.get(int(g["people"]), "?"), Part2Hud.num(g["population"])]]
 		if float(g.get("hunger", 0.0)) > 0.1:
 			lines.append("Hungry now")

@@ -63,6 +63,15 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now);
 void firsts_for(Ctx &x, const Group &g);
 void update_outlook(Ctx &x, Group &g);
 void refresh_outlooks(Ctx &x);
+double survival_capacity(const Group &g);
+double survival_need(const Group &g, const LandYield &y, const SeasonWeather &w, int season);
+double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &w, int season,
+                       std::array<double, economy::kKinds> *parts = nullptr);
+void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
+void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
+void survival_moves(Ctx &x);
+void survival_relocate(Ctx &x, Group &g, int cell);
+void survival_harvest(Ctx &x, const Group &g, double grain);
 // How much a people's stories draw them to a cell (more than 1) or keep
 // them away (less than 1) (sprint 7, myths.cpp).
 double story_pull(const Society &s, SocietyWorld &world, int32_t people, int cell);
@@ -109,6 +118,8 @@ void econ_forget_crop(Group &g);
 void econ_take(Group &g, double amount, bool eaten);
 void econ_spoil(Group &g, double years);
 void econ_cap(Group &g, double cap);
+double econ_cache_food(Group &g, double amount);
+void econ_recover_cache(Group &g);
 void econ_crafts(Ctx &x, Group &g);
 void econ_split(Group &from, Group &to, double share);
 double timber_store_factor(const Group &g);

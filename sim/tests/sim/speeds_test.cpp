@@ -33,7 +33,7 @@ TEST_CASE("at a second a second, a minute and a half of play is a minute and a h
     REQUIRE(sim.create(cfg, error));
     sim.apply(Command::of(CommandType::Commit));
     REQUIRE(sim.locked());
-    CHECK(sim.speed_index() == society::kDefaultSpeed);
+    CHECK(sim.speed_index() == society::kSeasonSpeed);
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
     sim.apply(Command::set_speed(0));
     sim.apply(Command::set_paused(false));

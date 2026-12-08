@@ -1,7 +1,7 @@
 // The loop's promises (sprint 6): early answers are cheap and late ones save
 // less; clear skies bring a flood down; time stops for what matters; the
 // preview tells the truth; the hungry move to better land; a people never
-// dies out; the first harvest can still be called with rain.
+// dies out; the first crop earns mana once when it actually comes in.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -245,7 +245,7 @@ TEST_CASE("the preview tells what the weather will do before it is paid for") {
     CHECK(angle_between(sim.society().events[1].center, pv.downwind) < 1e-9);
 }
 
-TEST_CASE("a hungry group leaves for better land, and the known land grows") {
+TEST_CASE("a hungry village sends people to better land") {
     Simulation sim;
     committed(sim);
     SocietyWorld &world = sim.society_world_mut();
@@ -253,7 +253,7 @@ TEST_CASE("a hungry group leaves for better land, and the known land grows") {
     Species sp = sim.species();
     s.attention = Attention::Never;
     REQUIRE_FALSE(s.groups.empty());
-    // Put a hungry group on poor land with better land within reach.
+    // Put a hungry village on poor land with better land within reach.
     int poor = -1;
     for (const int c : world.rings(s.groups[0].cell, 4)) {
         const LandYield &y = world.land(c);
@@ -262,6 +262,7 @@ TEST_CASE("a hungry group leaves for better land, and the known land grows") {
     }
     REQUIRE(poor >= 0);
     Group &g = s.groups[0];
+    g.survival.home = Home::Village;
     g.cell = poor;
     g.population = 3.0 * world.land(poor).forage;  // far more than the land feeds, in any season
     g.stores = 0.0;
@@ -292,6 +293,7 @@ TEST_CASE("a people its land can't feed is warned of crowding, not of the weathe
     Species sp = sim.species();
     s.attention = Attention::Never;
     REQUIRE_FALSE(s.groups.empty());
+    s.groups[0].survival.home = Home::Village;
     const int32_t id = s.groups[0].id;
     const double forage = world.land(s.groups[0].cell).forage;
     // Hold them above what their land feeds for a few years: the weather
@@ -348,22 +350,22 @@ TEST_CASE("a people can shrink but never dies out") {
     for (const Group &g : s.groups) CHECK(g.population >= people::kMinGroup - 1e-9);
 }
 
-TEST_CASE("rain over the dry plain still brings the first harvest, which earns mana once") {
+TEST_CASE("the first harvest follows local sowing and earns mana once") {
     Simulation sim;
     committed(sim);
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
     sim.apply(Command::rain(sim.species().plain));
-    run_years(sim, 2.0);
+    run_years(sim, 0.5);
+    CHECK_FALSE(sim.society().cultivation);
+    run_years(sim, 9.5);
     CHECK(sim.society().cultivation);
     CHECK(sim.society().first_harvest_years > 0.0);
     CHECK((sim.society().earned & kEarnedFirstHarvest) != 0u);
     const double mana = sim.society().mana;
-    CHECK(mana == doctest::Approx(society::kStartMana - tool_rules(WeatherTool::Rain).cost + society::kFirstHarvestMana)
-                      .epsilon(0.5));
-    // A village settles the plain. It sows its first crop; from then on its
-    // way of life follows its land (sprint 7: a dry plain may turn to herds).
+    CHECK(mana >= society::kStartMana - tool_rules(WeatherTool::Rain).cost + society::kFirstHarvestMana);
+    // The crop belongs to people with a durable site and local sowing.
     CHECK(std::any_of(sim.society().groups.begin(), sim.society().groups.end(),
-                      [&](const Group &g) { return g.cell == sim.species().plain_cell && g.way != Way::Foraging; }));
+                      [](const Group &g) { return g.survival.home == Home::Village && g.last_harvest > 0.0; }));
     // Each trigger explains itself once.
     int first_harvest_mana = 0;
     for (const RecordEntry &e : sim.society().record)

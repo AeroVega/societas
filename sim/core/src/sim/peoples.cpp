@@ -318,6 +318,10 @@ std::string unique_name(const Society &s, uint64_t seed, int32_t id) {
 
 // Moves a whole group to new land (a place abandoned after a raid).
 void relocate(Ctx &x, Group &g, int cell) {
+    if (g.survival.home != Home::Legacy) {
+        survival_relocate(x, g, cell);
+        return;
+    }
     g.cell = cell;
     g.place = x.world.place_of(cell);
     const Way w = way_for(x.s, x.world.land(cell));
@@ -345,7 +349,7 @@ void send_pioneers(Ctx &x) {
                        static_cast<int>(s.groups.size()) < people::kMaxGroups;
          ++i) {
         Group &g = s.groups[i];
-        if (crowding(world, g) < people::kSplitCrowding || x.now - g.last_pioneer_years < peoples::kPioneerCooldownYears ||
+        if (g.survival.mobile() || crowding(world, g) < people::kSplitCrowding || x.now - g.last_pioneer_years < peoples::kPioneerCooldownYears ||
             x.now - g.last_split_years < 1.0 || !can_found(g, peoples::kPioneerShare))
             continue;
         const std::vector<int32_t> taken = group_cells(s);

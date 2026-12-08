@@ -345,6 +345,8 @@ func _age_of_life() -> void:
 	_check(main.state["society"]["mana"] == rules["start_mana"], "Part 2 starts with mana for one rain")
 	_check(main.state["society"]["groups"].size() >= 1 and main.state["society"]["population"] > 0.0,
 		"the people live in bands in their homeland")
+	_check(main.state["society"]["groups"].all(func(g): return int(g.get("home", 0)) == PlacesView.Home.BAND and not bool(g["hearth"])),
+		"the opening starts with portable shelters and no established hearths")
 	var plain: Vector3 = main.state["species"]["plain_direction"]
 	main.set_tool(0)
 	main.set_tool_target(plain)
@@ -370,18 +372,21 @@ func _age_of_life() -> void:
 	main.set_paused(false)
 	await _wait_for(func(): return main.state["society"]["events"].size() >= 1 and main.state["society"]["events"][0]["clouds"] > 0.5, 10.0)
 	_check(main.sim.get_texture_f_key() == 0, "the rain shows on the ground while it falls")
-	await _wait_for(func(): return main.state["society"]["first_harvest_years"] > 0.0, 30.0)
-	_check(main.state["society"]["first_harvest_years"] > 0.0, "the rain brings the first harvest")
-	# Other moments may earn mana in the same season (a village by a river);
-	# the first harvest's own award comes once.
-	var first_awards := 0
-	for e in main.sim.get_record():
-		if int(e["kind"]) == 5 and String(e["title"]).contains("The first harvest"):
-			first_awards += 1
-	print("    mana after the first harvest: ", main.state["society"]["mana"])
-	_check(first_awards == 1 and main.state["society"]["mana"] >= rules["start_mana"] - rules["tools"][0]["cost"] + rules["first_harvest_mana"],
-		"which earns mana, once")
-	_check(main.state["society"]["cultivation"], "and teaches them to sow")
+	await _wait_for(func(): return main.state["society"]["groups"].any(func(g): return bool(g.get("hearth", false))), 20.0)
+	_check(main.state["society"]["groups"].any(func(g): return bool(g.get("hearth", false))),
+		"the bands build a hearth where there is fuel and enough food to spare hands")
+	# Check the next stop while the opening's milestones are still ahead.
+	Game.set_setting("attention", 3)
+	main.run_to_event()
+	await _wait_for(func(): return main.state.get("paused", false) and main.state["society"]["interrupt"]["years"] > 0.0, 30.0)
+	_check(main.state.get("paused", false) and main.state["society"]["interrupt"]["years"] > 0.0,
+		"fast forward stops at the next event")
+	await tree.create_timer(0.3).timeout
+	var stop_place: bool = main.state["society"]["interrupt"].get("has_place", false)
+	_check(main.ui._stopped_icon.visible and main.ui._stopped_icon.tooltip_text != "",
+		"and the time bar says why, on demand")
+	_check(not stop_place or main.society_view._pins.size() > 0, "and a pin marks the place")
+	Game.set_setting("attention", 0)
 	await _wait_for(func(): return main.sim.get_texture_g_key() != 0, 5.0)
 	_check(main.sim.get_texture_g_key() != 0 and main.globe._tex_g != null, "the season shows on the land (texture G)")
 	_check(main.society_view._settlements.multimesh.instance_count == main.state["society"]["groups"].size(),
@@ -433,17 +438,6 @@ func _age_of_life() -> void:
 	main.toggle_chronicles()
 	_key(KEY_ESCAPE)
 	_check(not UiMotion.is_shown(main.chronicles_panel) and not main.pause_menu.is_open, "and the chronicles")
-	# Time that knows what matters: the next event pauses time, and says what it was.
-	Game.set_setting("attention", 3)
-	main.run_to_event()
-	await _wait_for(func(): return main.state.get("paused", false), 30.0)
-	_check(main.state.get("paused", false) and main.state["society"]["interrupt"]["years"] > 0.0,
-		"fast forward stops at the next event")
-	await tree.create_timer(0.3).timeout
-	var stop_place: bool = main.state["society"]["interrupt"].get("has_place", false)
-	_check(main.ui._stopped_icon.visible and main.ui._stopped_icon.tooltip_text != "",
-		"and the time bar says why, on demand")
-	_check(not stop_place or main.society_view._pins.size() > 0, "and a pin marks the place")
 	# A game loaded in Part 2: its last stop is history, not news.
 	var saves0: int = main.state.get("saves_done", 0)
 	main.save_to_slot("Flow test, Part 2")

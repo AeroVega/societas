@@ -66,6 +66,12 @@ const GROWING := 512                # a field's standing crop (shown while the s
 const HARVEST := 1024               # its stubble and stooks (shown in the lean season)
 const FOOD := 2048                  # a village building: its food outlook is read from village_food by its group id (the seed's integer part)
 const FOOD_W := 256                 # village_food is FOOD_W x FOOD_W, one texel a group id
+const HEARTH := 4096
+const WALK := 8192
+const CAMP_STORE := 6.2 * SceneryAssets.KM_PER_M
+
+enum Home { LEGACY, BAND, CAMP, VILLAGE }
+enum Provision { NONE, GATHERED, FISHED, HERDED, STORED, RECOVERED }
 
 const HUTS := [1, 3, 6, 10]
 const FIELDS := [3, 5, 8, 12]
@@ -131,6 +137,8 @@ func setup(main_node: Node, society_view: Node) -> void:
 			mat = fields
 		elif fam == "boats":
 			mat = moored
+		elif fam == "early":
+			mat = SceneryAssets.material(main, 6)
 		_make(key, mat)
 
 
@@ -248,8 +256,12 @@ func _geo(so: Dictionary) -> String:
 # What a village's models depend on: its place, level, way of life and stores
 # (its food outlook is the shader's: _sync_food).
 static func _village_sig(g: Dictionary) -> String:
-	return "%d:%d:%d:%d:%d:%d" % [int(g["id"]), int(g.get("level", 2)), int(g.get("way", 0)), int(g["cell"]),
+	var key := "%d:%d:%d:%d:%d:%d" % [int(g["id"]), int(g.get("level", 2)), int(g.get("way", 0)), int(g["cell"]),
 		int(g.get("above_flood", false)), int(float(g.get("stores_years", 1.0)) < 0.08)]
+	if g.has("home"):
+		key += ":%d:%d:%d:%d:%d" % [int(g["home"]), int(g["hearth"]), int(g["insulated"]),
+			int(g["provision"]), int(g["cache_cell"])]
+	return key
 
 
 static func _state_flags(g: Dictionary) -> int:
@@ -297,6 +309,9 @@ func _layout(state: Dictionary) -> void:
 	for g in so.get("groups", []):
 		var c := SocietyView.village_direction(g).normalized()
 		want["g%d" % int(g["id"])] = ["%s|%s" % [geo, _village_sig(g)], "village", g, c]
+		if g.has("cache_direction"):
+			var cache: Vector3 = g["cache_direction"]
+			want["cache%d" % int(g["id"])] = ["%s|%d" % [geo, int(g["cache_cell"])], "cache", g, cache]
 	# Harbours with the sea routes, open or closed; the marks with their age.
 	var sea := PackedStringArray()
 	var land := PackedStringArray()     # the open land routes, by their surface: the roads
@@ -358,6 +373,17 @@ func _work() -> void:
 				_village(items, chunk, g, c, h[0] if h.size() > 0 else 100.0, unit, biomes)
 				items = _on_land(items)
 				list = [chunk]
+			"cache":
+				var g: Dictionary = j[3]
+				var c := _dry_site(g["cache_direction"])
+				var chunk := _chunk(c, {}, false)
+				var cell: int = g["cache_cell"]
+				var id: int = g["id"]
+				var a := _hash(id, 1) * TAU
+				items.append([chunk, _item("early/cache", c, RegionView.frame_at(c), cos(a) * CAMP_STORE, sin(a) * CAMP_STORE,
+					unit, a, cell, maxi(0, SceneryView._biome(biomes, cell)), id, 0)])
+				items = _on_land(items)
+				list = [chunk]
 			"harbours":
 				harbours.clear()
 				_harbours(_ctx["pairs"], items, biomes, unit, list)
@@ -405,16 +431,21 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		biome = 8
 	var level := clampi(int(g.get("level", 2)), 0, 3)
 	var way := int(g.get("way", 0))
-	var flags := INHABITED | FOOD
 	var empty := float(g.get("stores_years", 1.0)) < 0.08
 	var rot := _hash(id, 1) * TAU
+	var home: int = g.get("home", Home.LEGACY)
+	var flags := FOOD | (INHABITED if home == Home.LEGACY or g.get("hearth", false) else 0)
+	if home != Home.LEGACY:
+		_early(items, chunk, g, c, f, unit, biome, rot)
+	if home == Home.BAND or home == Home.CAMP:
+		return
 	# Buildings: a hall at the heart, huts in a loose ring facing it.
 	var n_huts: int = HUTS[level]
 	if way == 0:
 		n_huts = maxi(1, n_huts - 1)
-	if level >= 2:
+	if level >= 2 and (home == Home.LEGACY or level == 3):
 		items.append([chunk, _fed(_item("hall/settled", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, flags), id)])
-	var ring := 0.9 + 0.32 * n_huts
+	var ring := 1.5 if home == Home.VILLAGE and level < 3 else 0.9 + 0.32 * n_huts
 	for k in n_huts:
 		var a := rot + TAU * (float(k) + 0.35 * _hash(id, k + 7)) / n_huts
 		var r := ring * (0.75 + 0.5 * _hash(id, k + 31)) if level >= 1 else 0.0
@@ -425,14 +456,14 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		if k % 2 == 0:
 			items.append([chunk, _item("harbour_props/basket", c, f, cos(a) * (r + 0.55), sin(a) * (r + 0.55), unit, a, cell, biome, k, 0)])
 	# Stores: granaries where they farm; worn when the stores are nearly gone.
-	if way == 1:
+	if way == 1 or home == Home.VILLAGE:
 		var n_gran: int = [1, 1, 2, 3][level]
 		for k in n_gran:
 			var a := rot + PI + 0.7 * k
 			var r := ring + 0.7
 			items.append([chunk, _fed(_item("granary/" + ("worn" if empty else "settled"), c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + k, flags), id)])
 	# Pens where they herd (and one at a farming village of some size).
-	var n_pens: int = [1, 2, 3, 4][level] if way == 2 else (1 if way == 1 and level >= 2 else 0)
+	var n_pens: int = [1, 2, 3, 4][level] if way == 2 else (1 if home == Home.LEGACY and way == 1 and level >= 2 else 0)
 	for k in n_pens:
 		var a := rot + 2.2 + 1.1 * k
 		var r := ring + 1.8 + 0.6 * k
@@ -459,9 +490,44 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 				var wall := "walls/terrace_step" if high else "walls/field_wall"
 				var wr := r + 1.0
 				items.append([chunk, _item(wall, c, f, cos(a) * wr, sin(a) * wr, unit, a + PI * 0.5, cell, biome, k, 0)])
-		if level >= 2:
+		if level >= 2 and (home == Home.LEGACY or level == 3):
 			var ga := rot + PI * 1.5
 			items.append([chunk, _item("walls/gate_wall", c, f, cos(ga) * (ring + 1.2), sin(ga) * (ring + 1.2), unit, ga + PI * 0.5, cell, biome, 3, 0)])
+
+
+func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, unit: float, biome: int, rot: float) -> void:
+	var home: int = g["home"]
+	var cell: int = g["cell"]
+	var id: int = g["id"]
+	var ca := cos(rot)
+	var sa := sin(rot)
+	var metres := SceneryAssets.KM_PER_M
+	if home != Home.VILLAGE:
+		var n := 2 if home == Home.BAND else 3
+		var shelter := "early/banked" if g["insulated"] else "early/hide"
+		for k in n:
+			var a := rot + 1.2 + k * TAU / float(n + 1)
+			var r := 5.9 * metres
+			var it := _item(shelter, c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + k, SWAY)
+			it.face = c
+			items.append([chunk, it])
+		if home == Home.CAMP:
+			var key := "early/cache" if float(g["stores_years"]) >= 0.08 else "early/cache_empty"
+			items.append([chunk, _item(key, c, f, ca * CAMP_STORE, sa * CAMP_STORE, unit, rot, cell, biome, id, 0)])
+	if g["hearth"]:
+		var off := -2.0 if int(g["level"]) == 3 else 0.0
+		items.append([chunk, _item("early/hearth", c, f, ca * off, sa * off, unit * 1.18, rot, cell, biome, id, HEARTH)])
+	var provision: int = g["provision"]
+	if provision != Provision.NONE:
+		var model: String = ["", "gather", "fish", "herd", "carry", "carry"][provision]
+		var to_store := provision == Provision.STORED or provision == Provision.RECOVERED
+		var destination := CAMP_STORE if to_store and home == Home.CAMP else 0.0
+		if to_store and home == Home.VILLAGE:
+			destination = -2.2 if int(g["level"]) < 3 else -(0.9 + 0.32 * HUTS[3] + 0.7)
+		var start := destination + 2.8 * metres
+		var person := _item("early/" + model, c, f, ca * start, sa * start + 1.3 * metres, unit, rot, cell, biome, id, WALK)
+		person.face = _offset(c, f, ca * destination, sa * destination)
+		items.append([chunk, person])
 
 
 # Old village sites: ruins in a ring on their bare ground (Sprint 8's ring);
@@ -648,6 +714,17 @@ const HALL_REACH_KM := 1.9
 
 func _site_of(g: Dictionary) -> Vector3:
 	var c0 := SocietyView.village_direction(g).normalized()
+	var c := _dry_site(c0)
+	var id := int(g["id"])
+	if view.village_sites.get(id, c0) != c:
+		view.village_sites[id] = c
+		_sites_changed = true
+	elif c == c0:
+		view.village_sites.erase(id)
+	return c
+
+
+func _dry_site(c0: Vector3) -> Vector3:
 	var c := c0
 	var rivers: RiverMask = view.river_mask
 	if not rivers.is_empty():
@@ -662,12 +739,6 @@ func _site_of(g: Dictionary) -> Vector3:
 				if dry[i]:
 					c = dirs[i]
 					break
-	var id := int(g["id"])
-	if view.village_sites.get(id, c0) != c:
-		view.village_sites[id] = c
-		_sites_changed = true
-	elif c == c0:
-		view.village_sites.erase(id)
 	return c
 
 

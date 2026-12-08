@@ -317,12 +317,34 @@ void econ_spoil(Group &g, double years) {
                                  kSpoilWild + (kSpoilWildSalted - kSpoilWild) * m};
     double food = 0.0;
     for (int k = 0; k < kKinds; ++k) {
-        const double lost = g.econ.stock[k] * rate[k] * years;
+        const double smoke = g.survival.fire && g.survival.preserve &&
+                             (k == kLivestock || k == kFish || k == kWild) ? 0.45 : 1.0;
+        const double lost = g.econ.stock[k] * rate[k] * years * smoke;
         g.econ.stock[k] -= lost;
         g.econ.year.spoiled[k] += lost;
         if (is_food(k)) food += lost;
     }
     g.stores = std::max(0.0, g.stores - food);
+}
+
+double econ_cache_food(Group &g, double amount) {
+    const double have = food_stock(g);
+    amount = std::clamp(amount, 0.0, have);
+    if (amount <= 0.0) return 0.0;
+    for (const int k : kFoodKinds) g.survival.cache[k] += g.econ.stock[k] * (amount / have);
+    econ_take(g, amount, false);
+    return amount;
+}
+
+void econ_recover_cache(Group &g) {
+    for (const int k : kFoodKinds) {
+        const double amount = g.survival.cache[k];
+        g.econ.stock[k] += amount;
+        g.econ.year.other[k] += amount;
+        g.stores += amount;
+    }
+    g.survival.cache = {};
+    g.survival.cache_cell = -1;
 }
 
 // No room in the granaries: what is beyond them rots.
@@ -515,6 +537,7 @@ std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *
     };
     const Group *a = lookup(l.a), *b = lookup(l.b);
     if (!a || !b) return "a village on the way is gone";
+    if (a->survival.mobile() || b->survival.mobile()) return "one end of the route has become a camp";
     if (a->people != b->people) {
         const Contact *c = contact_of(s, a->people, b->people);
         if (!c || !c->current) return "they no longer reach each other";
@@ -1089,7 +1112,7 @@ void build_links(Ctx &x) {
     std::vector<uint8_t> sails;
     sources.reserve(n);
     for (const Group &g : s.groups) {
-        sources.push_back(g.cell);
+        sources.push_back(g.survival.mobile() ? -1 : g.cell);
         const People *p = s.people_of(g.people);
         sails.push_back(p && p->sail_since >= 0.0 && world.land(g.cell).coast ? 1 : 0);
     }

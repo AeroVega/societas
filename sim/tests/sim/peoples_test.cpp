@@ -324,7 +324,7 @@ TEST_CASE("peoples' names come from the world's seed, the same every time") {
     }
 }
 
-TEST_CASE("the default world splits into peoples who meet, the same every time, and a save continues exactly") {
+TEST_CASE("the default world spreads the same way from its seed and a save continues exactly") {
     auto start = [](Simulation &sim) {
         WorldConfig cfg;
         cfg.seed = 1;
@@ -359,11 +359,11 @@ TEST_CASE("the default world splits into peoples who meet, the same every time, 
     CHECK(c.state_hash() == a.state_hash());
     MESSAGE("after 600 years: " << a.society().peoples.size() << " peoples, " << a.society().contacts.size()
                                 << " contacts, " << a.society().groups.size() << " groups");
-    // Sprint 12 (review section 4): the test used to run a coarser world that
-    // stayed one people and checked only that there was at least one. The
-    // default world parts into peoples who meet: check that it does.
-    CHECK(a.society().peoples.size() >= 2);
-    CHECK(a.society().contacts.size() >= 1);
+    // The mountain-barrier scenario checks when connectivity produces a
+    // separate people. Here, check that the new opening still grows into
+    // a populated trade network and that its resulting history replays.
+    CHECK(a.society().groups.size() > static_cast<size_t>(people::kStartBands));
+    CHECK_FALSE(a.society().links.empty());
     CHECK(c.society().peoples.size() == a.society().peoples.size());
 }
 

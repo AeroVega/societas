@@ -897,11 +897,11 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "unsupported save version " + std::to_string(version);
         return false;
     }
-    // Backwards compatibility is not a priority (Connie, Dec 4, 2026): an
-    // older save is refused, never loaded wrong.
-    if (version < kSaveVersion) {
+    // Version 13 introduced the frozen-planet climate and era layout.
+    // Version 14 keeps that layout and appends survival state to groups.
+    if (version < 13) {
         error = "saved by an older version of Societas (save version " + std::to_string(version) +
-                "); this version loads only version " + std::to_string(kSaveVersion);
+                "); this version loads versions 13 through " + std::to_string(kSaveVersion);
         return false;
     }
     {
@@ -997,7 +997,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     Society society;
     const size_t coarse_cells = static_cast<size_t>(loaded_climate->coarse().cell_count());
     if (!r.get(era) || era < 0 || era > static_cast<int32_t>(Era::Intelligence) || !eon.load(r, coarse_cells) ||
-        !species.load(r, cells) || !society.load(r, static_cast<int>(cells)) ||
+        !species.load(r, cells) || !society.load(r, static_cast<int>(cells), version >= 14) ||
         (era != 0 && (!eon.committed() || !species.present()))) {
         error = "corrupt history of the eons";
         return false;
@@ -1319,7 +1319,7 @@ void Simulation::commit_world() {
     // clock starts at zero at the homeland's spring, a year of four seasons.
     era_years_ = 0.0;
     begin_society(society_, society_world_, species_, 0.0, 1.0, 0.0);
-    speed_index_ = society::kDefaultSpeed;  // a year a second
+    speed_index_ = society::kSeasonSpeed;  // give the opening's seasonal changes time on screen
     paused_ = true;
     bump_eon_serial();
     update_life(0.0);

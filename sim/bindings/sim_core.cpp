@@ -524,7 +524,8 @@ void SimCore::sync_settlement_multimesh(const Ref<MultiMesh> &mm, const PackedVe
         out[16] = pop_norm;
         out[17] = static_cast<float>(static_cast<int>(g.way));
         out[18] = alert;
-        out[19] = static_cast<float>(static_cast<int>(level));  // sprint 11: the settlement's level (was an unused seed)
+        out[19] = g.survival.mobile() ? (g.survival.home == core::Home::Band ? -1.0f : -2.0f) :
+                                      static_cast<float>(static_cast<int>(level));
         (void)seed_hash;
     }
     mm->set_buffer(settlement_buffer_);
@@ -1189,6 +1190,15 @@ Dictionary SimCore::get_state() const {
         e["divergence"] = g.divergence;
         // Sprint 11: its goods are fetched on demand (get_economy): too heavy for every state.
         e["level"] = groups.size() < static_cast<int64_t>(s.settlement_levels.size()) ? s.settlement_levels[static_cast<size_t>(groups.size())] : 2;
+        if (g.survival.home != core::Home::Legacy) {
+            e["home"] = static_cast<int>(g.survival.home);
+            e["hearth"] = g.survival.fire;
+            e["insulated"] = g.survival.insulated;
+            e["provision"] = static_cast<int>(g.survival.provision);
+            e["cache_cell"] = g.survival.cache_cell;
+            if (g.survival.cache_cell >= 0)
+                e["cache_direction"] = to_godot(s.grid->center(g.survival.cache_cell));
+        }
         groups.push_back(e);
     }
     const int32_t target_ring = core::shown_trouble_target(so.problems, s.params.radius_km);
