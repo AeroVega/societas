@@ -779,6 +779,46 @@ def dock_post(p, lod):
         p.blob((0.0, 0.0, -0.3), 0.35, 1, "moss", squash=0.5, rough=0.2)
 
 
+def river_skiff(p, lod):
+    # Flat, wide floor for a heavy load and a short draft. A stern sweep
+    # reads as a working boat even when the finer lashings drop out at LOD1.
+    hull(p, 8.0, 2.4, 0.72, 8 if lod == 0 else 5, rise=0.45)
+    p.box((0, 0.1, 0.53), (1.55, 4.5, 0.10), "timber", 0.72)
+    p.box((0, 0.3, 0.96), (1.40, 2.9, 0.76), "cloth", 0.88)
+    for y in (-0.57, 1.02):
+        p.box((0, y, 1.36), (1.45, 0.13, 0.07), "rope", 0.85)
+    p.tube((0.14, -2.1, 1.14), (1.16, -4.05, 0.29), 0.055, 0.055, 4, "timber", 0.83)
+    p.box((1.20, -4.16, 0.29), (0.37, 0.69, 0.09), "timber", 0.94, rot_z=0.45)
+    if lod == 0:
+        for x in (-0.91, 0.91):
+            p.box((x, 1.7, 0.83), (0.12, 1.8, 0.12), "paint", 0.82)
+        p.box((0, 2.62, 0.64), (1.14, 0.31, 0.12), "timber", 0.9)
+
+
+def river_landing(p, lod):
+    # The low front faces the channel, along +Y. Steps rise toward dry land.
+    for i in range(6 if lod == 0 else 3):
+        n = 6 if lod == 0 else 3
+        p.box((0.07 * (i % 2), 2.5 - (i + 0.5) * 5 / n, 0.22 + i * 0.52 / n),
+              (2.65, 4.92 / n, 0.24), "timber", 0.93 - 0.06 * (i % 3))
+    for x in (-1.06, 1.06):
+        p.tube((x, 1.92, -0.58), (x, 1.92, 1.08), 0.19, 0.15, 5 if lod == 0 else 4, "bark", 0.92)
+        if lod == 0:
+            p.tube((x, 1.92, 0.65), (x, 1.92, 0.81), 0.22, 0.20, 5, "rope", 0.92)
+    p.box((0, -2.30, 0.15), (2.9, 0.5, 0.4), "stone", 0.80)
+
+
+def river_transfer(p, lod):
+    # Bundles and broad baskets staged on a sledge at the landward end.
+    p.box((0, 0, 0.18), (2.2, 2.5, 0.30), "timber", 0.82)
+    for x in (-0.76, 0.76):
+        p.box((x, 0, 0.08), (0.22, 2.9, 0.18), "bark", 0.82)
+    for x, y, colour in [(-0.50, 0.56, "grain"), (0.52, 0.55, "rope"), (0.0, -0.56, "cloth")]:
+        p.tube((x, y, 0.32), (x, y, 0.99), 0.37, 0.46, 7 if lod == 0 else 4, colour, 0.9)
+        if lod == 0:
+            p.box((x, y, 1.01), (0.12, 0.76, 0.09), "rope", 0.93)
+
+
 # --- Ways ----------------------------------------------------------------------------------------
 
 def track(p, lod):
@@ -984,6 +1024,7 @@ def _families():
         "granary": ("buildings", [("settled", T(granary, 0)), ("worn", T(granary, 1)), ("abandoned", T(granary, 2))], None),
         "warehouse": ("buildings", [("settled", T(warehouse, 0)), ("worn", T(warehouse, 1)), ("abandoned", T(warehouse, 2))], None),
         "boats": ("boats", [("rowing", T(boat, 0)), ("sailing", T(boat, 1)), ("moored", T(boat, 2))], None),
+        "river_craft": ("rivers", [("skiff", river_skiff), ("landing", river_landing), ("transfer", river_transfer)], None),
         "harbour_props": ("props", [("rope_coil", lambda p, lod: rope_coil(p, lod)), ("basket", lambda p, lod: basket(p, lod)),
                                     ("dock_post", lambda p, lod: dock_post(p, lod))], None),
         "ways": ("ways", [("track", lambda p, lod: track(p, lod)), ("paved", lambda p, lod: paved(p, lod)),

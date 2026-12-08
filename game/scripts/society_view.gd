@@ -26,13 +26,9 @@ class_name SocietyView
 extends Node3D
 
 const RIVER_LIFT_M := 20.0       # ribbons sit this far above the ground as drawn, over the peoples' land tint (sprint 11: 120 before, when they stood on detail the mesh didn't show)
-const SMOOTHING := 3             # Chaikin passes on each river's course
-const DRAWN_KM3 := 4.0           # rivers smaller than this (a normal year's flow) are not drawn
-# Presentation (logged): the drainage runs cell to cell, about 28 km apart,
-# so a course is straight between cells. Drawn rivers wander about it, more
-# for bigger rivers, by a fixed pattern along each course.
-const MEANDER_KM := 5.0
-const MEANDER_WAVE_KM := 70.0
+const RIVER_SPANS := 4
+const RIVER_TEXTURE_WIDTH := 512
+enum RiverPassage { DRY, SHALLOW, RAPIDS, OPEN, LAKE, MOUTH }
 # Sprint 8 (presentation, logged): a village above the flood line stands this
 # share of the way from its district's centre (on the river) toward its higher
 # neighbour, about 8 km; its old site stays on the riverbank.
@@ -46,10 +42,15 @@ var village_sites := {}              # sprint 14: group id -> where its models s
 var river_mask := RiverMask.new()   # sprint 14: where the drawn rivers run, for what stands on the land to keep off
 var _mask_serial := 0
 var _river_colour_key := ""
-var _courses: Array = []         # [{points: PackedVector3Array (on the surface), flow, ratios: PackedFloat32Array}]
+var _courses: Array = []
+var _river_paths := {}
+var _river_sample_key := ""
+var _river_material: ShaderMaterial
+var _river_state_texture: ImageTexture
+var _river_clock := 0.0
+var river_passage_key := 0
 var _settle_key := ""
 var _settle_ms := 0
-var _river_ms := 0
 var _voices_ms := 0
 # Sprint 7.
 const PEOPLE_COLOURS := [Color(0.95, 0.76, 0.31), Color(0.31, 0.77, 0.85), Color(0.84, 0.36, 0.69), Color(0.91, 0.45, 0.23),
@@ -141,20 +142,10 @@ func setup(main_node: Node) -> void:
 	add_child(_settlements)
 	_rivers = MeshInstance3D.new()
 	_rivers.name = "Rivers"
-	var rmat := StandardMaterial3D.new()
-	# Sprint 10: drawn in their own colour (the ribbons carry no normals, so
-	# lit they read black); water in the valleys is part of reading the land.
-	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	rmat.vertex_color_use_as_albedo = true
-	rmat.vertex_color_is_srgb = true
-	rmat.roughness = 0.14
-	rmat.metallic = 0.0
-	rmat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	# Sprint 11: on the drawn ground now, so drawn after the peoples' land tint (which floats a
-	# little above it) rather than lifted over it: the tint never covers them.
-	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rmat.render_priority = 2
-	_rivers.material_override = rmat
+	_river_material = ShaderMaterial.new()
+	_river_material.shader = preload("res://assets/shaders/river_water.gdshader")
+	_river_material.render_priority = 2
+	_rivers.material_override = _river_material
 	_rivers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rivers.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_rivers)
@@ -235,6 +226,8 @@ func clear() -> void:
 	_settlements.multimesh.instance_count = 0
 	_rivers.mesh = null
 	_courses.clear()
+	_river_paths.clear()
+	_river_sample_key = ""
 	_mask_serial += 1
 	river_mask = RiverMask.new()
 	river_mask.serial = _mask_serial
@@ -360,10 +353,13 @@ func sync(state: Dictionary) -> void:
 	_sync_land_tools(state)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not visible:
 		return
 	var t0 := Time.get_ticks_usec()
+	if _rivers.visible and not main.state.get("paused", true) and not UiMotion.reduced():
+		_river_clock = fposmod(_river_clock + delta, TAU / (48.0 * 0.01))
+		_river_material.set_shader_parameter("flow_time", _river_clock)
 	_frame()
 	main._prof("society_frame", t0)
 
@@ -564,196 +560,137 @@ static func settlement_colour(g: Dictionary) -> Color:
 
 # --- Rivers (close up) ---------------------------------------------------------------------
 
+func river_path(a: Vector3, b: Vector3) -> PackedVector3Array:
+	var points: PackedVector3Array = _river_paths.get(a, PackedVector3Array())
+	if not points.is_empty() and (points[-1].normalized()).is_equal_approx(b):
+		return points
+	points = _river_paths.get(b, PackedVector3Array())
+	if not points.is_empty() and (points[-1].normalized()).is_equal_approx(a):
+		var reversed := points.duplicate()
+		reversed.reverse()
+		return reversed
+	return PackedVector3Array()
+
+
 func _sync_rivers() -> void:
-	if not main.region_view.active:
-		_rivers.visible = false
+	_rivers.visible = main.region_view.active
+	if not _rivers.visible:
 		return
-	_rivers.visible = true
-	var r: Dictionary = main.sim.get_rivers()
-	var from: PackedVector3Array = r.get("from", PackedVector3Array())
-	var to: PackedVector3Array = r.get("to", PackedVector3Array())
-	var flow: PackedFloat32Array = r.get("flow_km3", PackedFloat32Array())
-	var ratio: PackedFloat32Array = r.get("ratio", PackedFloat32Array())
 	var known: Array = _known()
-	# A moved river changes the courses even when the number of segments stays the same.
-	var moves: int = int(main.state.get("society", {}).get("river_moves_made", 0))
-	var geo_key := "%d|%d|%.1f|%.3f" % [from.size(), moves, known[1], _exaggeration()]
+	var so: Dictionary = main.state.get("society", {})
+	var geo_key := "%s|%.1f|%.3f|%d|%d|%d" % [str(known[0]), known[1], _exaggeration(),
+		so.get("river_moves_made", 0), so.get("land_serial", 0), main.state.get("grid_generation", 0)]
+	var sample_key := "%s|%d" % [geo_key, so.get("river_season", 0)]
+	if sample_key == _river_sample_key:
+		return
+	_river_sample_key = sample_key
+	var r: Dictionary = main.sim.get_rivers()
+	var from: PackedVector3Array = r["from"]
+	var to: PackedVector3Array = r["to"]
+	var flow: PackedFloat32Array = r["flow_km3"]
+	var ratio: PackedFloat32Array = r["ratio"]
+	var passage: PackedByteArray = r["passage"]
 	if geo_key != _river_geometry_key:
 		_river_geometry_key = geo_key
-		_build_courses(from, to, flow, known)
+		_build_courses(from, to, flow, r["mouth"], known)
 		_river_colour_key = ""
-	var colour_key := str(hash(ratio))
-	if colour_key == _river_colour_key:
+		_river_state_texture = null
+	var passage_key := hash([geo_key, passage])
+	if passage_key != river_passage_key:
+		river_passage_key = passage_key
+		_river_paths.clear()
+		for i in from.size():
+			if passage[i] in [RiverPassage.OPEN, RiverPassage.LAKE]:
+				_river_paths[from[i]] = _courses[i]
+	var colour_key := "%d|%d" % [hash(ratio), passage_key]
+	if from.is_empty() or colour_key == _river_colour_key:
 		return
-	# At speed the rivers change every season: recoloured at most four times a second.
-	# At speed the rivers change every season: recoloured a few times a second at a year a second,
-	# every second and a half faster (sprint 7: the known land, and its rivers, are larger).
-	var yps: float = main.speed_years_per_second()
-	var every := 400 if yps <= 1.0 else (1500 if yps <= 3.0 else 3000)
-	if _river_colour_key != "" and Time.get_ticks_msec() - _river_ms < every and not main.state.get("paused", false):
-		return
-	_river_ms = Time.get_ticks_msec()
 	_river_colour_key = colour_key
-	# Each course's ratio by segment, in the course's own order.
-	var by_from := {}
+	# The mesh stays put between land edits. Each reach reads its own
+	# seasonal discharge and passage from a small floating-point texture.
+	var height := ceili(float(from.size()) / RIVER_TEXTURE_WIDTH)
+	var data := PackedFloat32Array()
+	data.resize(RIVER_TEXTURE_WIDTH * height * 2)
 	for i in from.size():
-		by_from[from[i]] = ratio[i]
-	var vertices := PackedVector3Array()
-	var colours := PackedColorArray()
-	for course in _courses:
-		var pts: PackedVector3Array = course["points"]
-		var src: Array = course["sources"]
-		var n := pts.size()
-		if n < 2:
-			continue
-		var f: float = course["flow"]
-		var left: PackedVector3Array = course["left"]
-		var right: PackedVector3Array = course["right"]
-		var w0: float = course["width0"]
-		for k in n:
-			var q: float = by_from.get(src[mini(k * src.size() / n, src.size() - 1)], 1.0)
-			var share := river_width_km(f, q) / w0
-			var p := pts[k]
-			var col := river_colour(q)
-			vertices.append(p.lerp(left[k], share))
-			vertices.append(p.lerp(right[k], share))
-			colours.append(col)
-			colours.append(col)
-	if vertices.is_empty():
-		_rivers.mesh = null
-		return
-	# Strips per course into triangles.
-	var tri_v := PackedVector3Array()
-	var tri_c := PackedColorArray()
-	var base := 0
-	for course in _courses:
-		var n: int = (course["points"] as PackedVector3Array).size()
-		if n < 2:
-			continue
-		for k in n - 1:
-			var a := base + 2 * k
-			for idx in [a, a + 1, a + 2, a + 1, a + 3, a + 2]:
-				tri_v.append(vertices[idx])
-				tri_c.append(colours[idx])
-		base += 2 * n
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = tri_v
-	arrays[Mesh.ARRAY_COLOR] = tri_c
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_rivers.mesh = mesh
+		data[i * 2] = ratio[i]
+		data[i * 2 + 1] = float(passage[i])
+	var sample := Image.create_from_data(RIVER_TEXTURE_WIDTH, height, false, Image.FORMAT_RGF, data.to_byte_array())
+	if _river_state_texture == null:
+		_river_state_texture = ImageTexture.create_from_image(sample)
+		_river_material.set_shader_parameter("reach_data", _river_state_texture)
+	else:
+		_river_state_texture.update(sample)
 
 
-# A river's drawn width: by its normal flow, and wider or narrower with the season's.
-static func river_width_km(flow_km3: float, q: float) -> float:
-	var w := clampf(0.9 + 1.3 * log(maxf(flow_km3, 1.5) / 1.5) / log(10.0), 0.9, 5.0)
-	return w * clampf(0.45 + 0.55 * q, 0.35, 1.8)
-
-
-static func river_colour(q: float) -> Color:
-	var normal := Color(0.20, 0.42, 0.62)
-	if q < 0.8:
-		return normal.lerp(Color(0.62, 0.58, 0.46), clampf((0.8 - q) / 0.6, 0.0, 1.0))
-	if q > 1.3:
-		return normal.lerp(Color(0.50, 0.44, 0.30), clampf((q - 1.3) / 0.9, 0.0, 1.0))
-	return normal
-
-
-# Chains the segments into courses from each source down, smooths them, and
-# places them on the close-up terrain.
-func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: PackedFloat32Array, known: Array) -> void:
+# Sample once per course edit. The same anchored bends place the ribbon,
+# moving hull, and bank mask, including at tributary joins.
+func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: PackedFloat32Array,
+		mouth: PackedByteArray, known: Array) -> void:
 	_courses.clear()
 	_mask_serial += 1
 	var mask := RiverMask.new()
-	mask.setup(known[0], float(main.state.get("params", {}).get("radius_km", 6371.0)), _mask_serial)
-	var next := {}
-	var has_donor := {}
-	var flow_at := {}
+	var planet_km := _planet_km()
+	mask.setup(known[0], planet_km, _mask_serial)
+	var lift := RIVER_LIFT_M * _exaggeration() / (planet_km * 1000.0)
+	var dirs := PackedVector3Array()
 	for i in from.size():
-		if flow[i] < DRAWN_KM3:
-			continue
-		next[from[i]] = to[i]
-		has_donor[to[i]] = true
-		flow_at[from[i]] = flow[i]
-	var lift := RIVER_LIFT_M * _exaggeration() / (float(main.state.get("params", {}).get("radius_km", 6371.0)) * 1000.0)
-	var done := {}
+		var a := from[i]
+		var b := to[i]
+		if mouth[i] != 0:
+			b = a.slerp(b, 0.5)
+		var side := a.cross(b).normalized()
+		var width := clampf(0.9 + 1.3 * log(maxf(flow[i], 1.5) / 1.5) / log(10.0), 0.9, 5.0)
+		var bend := minf(a.angle_to(b) * 0.075, 2.8 / planet_km) * sin(a.x * 773.0 + a.z * 439.0)
+		var path := PackedVector3Array()
+		for j in RIVER_SPANS + 1:
+			var t := float(j) / RIVER_SPANS
+			var p := a.slerp(b, t)
+			if j > 0 and j < RIVER_SPANS:
+				p = (p + side * (sin(t * PI) * bend)).normalized()
+			path.append(p)
+		for j in path.size():
+			var tangent := path[mini(j + 1, RIVER_SPANS)] - path[maxi(j - 1, 0)]
+			var across := path[j].cross(tangent).normalized() * (width * 0.5 / planet_km)
+			dirs.append(path[j])
+			dirs.append((path[j] - across).normalized())
+			dirs.append((path[j] + across).normalized())
+		mask.add_course(path, width * 0.5)
+	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), true)
+	var vertices := PackedVector3Array()
+	var offsets := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var reaches := PackedVector2Array()
 	for i in from.size():
-		if flow[i] < DRAWN_KM3 or has_donor.has(from[i]):
-			continue
-		# A course from this source to the sea, or until it joins one already drawn.
-		var course: Array = [from[i]]
-		var sources: Array = [from[i]]
-		var at: Vector3 = from[i]
-		var guard := 0
-		while next.has(at) and guard < 4000:
-			guard += 1
-			var nxt: Vector3 = next[at]
-			course.append(nxt)
-			if done.has(nxt) or not next.has(nxt):
-				break
-			sources.append(nxt)
-			at = nxt
-		for p in sources:
-			done[p] = true
-		# The mouth: the river ends at the coast, halfway to the sea cell.
-		var last: Vector3 = course[-1]
-		if not next.has(last) and not done.has(last) and course.size() >= 2:
-			course[-1] = (course[-2] as Vector3).slerp(last, 0.5)
-		var pts := _meander(PackedVector3Array(course), float(flow_at.get(sources[-1], DRAWN_KM3)))
-		for pass_i in SMOOTHING:
-			pts = _chaikin(pts)
-		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], pts, _exaggeration(), true)
-		for k in placed.size():
-			placed[k] = placed[k] + placed[k].normalized() * lift
-		# Sprint 11 (playtest): the ribbon's edges stand on the drawn ground too, at the river's
-		# normal width; a season's width is drawn between them and the middle.
-		var f_course: float = flow_at.get(sources[-1], 1.5)
-		var w0 := river_width_km(f_course, 1.0)
-		var planet_km: float = float(main.state.get("params", {}).get("radius_km", 6371.0))
-		var left_dirs := PackedVector3Array()
-		var right_dirs := PackedVector3Array()
-		for k in pts.size():
-			var up: Vector3 = pts[k].normalized()
-			var tangent: Vector3 = pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]
-			var side: Vector3 = up.cross(tangent).normalized() * (w0 * 0.5 / planet_km)
-			left_dirs.append((up - side).normalized())
-			right_dirs.append((up + side).normalized())
-		var left: PackedVector3Array = main.sim.surface_points(known[0], known[1], left_dirs, _exaggeration(), true)
-		var right: PackedVector3Array = main.sim.surface_points(known[0], known[1], right_dirs, _exaggeration(), true)
-		for k in left.size():
-			left[k] = left[k] + left[k].normalized() * lift
-			right[k] = right[k] + right[k].normalized() * lift
-		_courses.append({"points": placed, "left": left, "right": right, "width0": w0, "flow": f_course, "sources": sources})
-		mask.add_course(pts, w0 * 0.5)
+		var points := PackedVector3Array()
+		for j in RIVER_SPANS + 1:
+			var k := (i * (RIVER_SPANS + 1) + j) * 3
+			points.append(placed[k] + placed[k].normalized() * lift)
+		_courses.append(points)
+		for j in RIVER_SPANS:
+			for corner in [0, 1, 2, 1, 3, 2]:
+				var k := j + (int(corner) >> 1)
+				var bank := int(corner) % 2
+				var bank_at := (i * (RIVER_SPANS + 1) + k) * 3 + bank + 1
+				var p := placed[bank_at]
+				var delta := p + p.normalized() * lift - points[k]
+				vertices.append(points[k])
+				offsets.append_array([delta.x, delta.y, delta.z])
+				uvs.append(Vector2(float(bank), float(k) / RIVER_SPANS))
+				reaches.append(Vector2(float(i % RIVER_TEXTURE_WIDTH), float(i / RIVER_TEXTURE_WIDTH)))
 	river_mask = mask
-
-
-# Wanders a course about its cell-to-cell line, the same way every time.
-func _meander(pts: PackedVector3Array, flow: float) -> PackedVector3Array:
-	if pts.size() < 3:
-		return pts
-	var planet_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
-	var amp := MEANDER_KM * clampf(0.6 + 0.4 * log(flow / DRAWN_KM3) / log(10.0), 0.6, 1.6) / planet_km
-	var out := PackedVector3Array()
-	var along := 0.0
-	var phase := fmod(absf(pts[0].x * 97.0 + pts[0].z * 61.0), TAU)
-	for k in pts.size():
-		var p := pts[k]
-		if k > 0:
-			along += pts[k - 1].angle_to(p) * planet_km
-		if k == 0 or k == pts.size() - 1:
-			out.append(p)
-			continue
-		var tangent := pts[k + 1] - pts[k - 1]
-		var side := p.cross(tangent).normalized()
-		var w := sin(TAU * along / MEANDER_WAVE_KM + phase) + 0.45 * sin(TAU * along / (MEANDER_WAVE_KM * 0.43) + phase * 1.7)
-		out.append((p + side * amp * w).normalized())
-		# A point between, so the bends read as bends.
-		var mid := p.slerp(pts[k + 1], 0.5)
-		var w2 := sin(TAU * (along + 0.5 * p.angle_to(pts[k + 1]) * planet_km) / MEANDER_WAVE_KM + phase + 1.3)
-		out.append((mid + side * amp * w2 * 0.8).normalized())
-	return out
+	if vertices.is_empty():
+		_rivers.mesh = null
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_CUSTOM0] = offsets
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = reaches
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+		Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	_rivers.mesh = mesh
 
 
 static func _chaikin(pts: PackedVector3Array) -> PackedVector3Array:

@@ -802,7 +802,7 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 		var routes: Array = []
 		var pairs: Dictionary = _ctx["pairs"]
 		for k in pairs:
-			if not pairs[k]["sea"] and pairs[k]["open"]:
+			if pairs[k]["open"]:
 				routes.append(pairs[k])
 		job[9] = routes
 		job[10] = 0
@@ -815,8 +815,11 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 		var p: Dictionary = routes[job[10]]
 		job[10] = int(job[10]) + 1
 		var path: PackedVector3Array = p["path"]
+		var modes: PackedByteArray = p["modes"]
 		var paved := float(p["traffic"]) >= PAVED_TRAFFIC
 		for i in path.size() - 1:
+			if i >= modes.size() or modes[i] != TradeView.TravelMode.LAND:
+				continue
 			var ha := hash(path[i])
 			var hb := hash(path[i + 1])
 			var ek := mini(ha, hb) * 1000003 + maxi(ha, hb)
@@ -865,7 +868,10 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 			if not pieces.has(key):              # a packed array read from a dictionary is a copy)
 				pieces[key] = []
 			for s in pts.size() - 1:
-				(pieces[key] as Array).append(_road_segment(pts[s], pts[s + 1], unit))
+				var mid_dir := (pts[s] + pts[s + 1]).normalized()
+				var mask: RiverMask = view.river_mask
+				if mask.clearance(mask.local_of(mid_dir)) >= 0.0:
+					(pieces[key] as Array).append(_road_segment(pts[s], pts[s + 1], unit))
 		i += 1
 	job[6] = i
 	for bk in buckets:

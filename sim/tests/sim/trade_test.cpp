@@ -374,7 +374,7 @@ TEST_CASE("transport cost: timber isn't carried far over land, and nothing cross
         if (const Route *r = route_of(s, f, p, kTimber)) from_forest = r->total;
         INFO("gap " << gap << " km: timber in " << timber_in << ", from the forest " << from_forest);
         if (gap < 500.0)
-            CHECK(from_forest > 0.0);
+            CHECK(timber_in > 0.0);  // the plain can choose a closer wooded supplier on its land network
         else
             CHECK(from_forest == 0.0);  // a plausible exchange (forest and need), prevented by the cost of carrying it
     }

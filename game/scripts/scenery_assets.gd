@@ -15,6 +15,7 @@ const FAMILIES := {
 	"crop_field": "farm", "livestock_pen": "farm",
 	"hut": "buildings", "hall": "buildings", "granary": "buildings", "warehouse": "buildings",
 	"boats": "boats", "harbour_props": "props", "ways": "ways", "walls": "walls", "boulders": "rocks", "ruins": "ruins",
+	"river_craft": "rivers",
 }
 
 static var _meshes := {}

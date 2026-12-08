@@ -28,6 +28,9 @@ namespace societas {
 //   meat and fish.
 // - Early seafaring needed timber for hulls and fiber for rope and sails;
 //   storms closed the sea for seasons, and years.
+// Mode of each edge, in path order. A change of mode is a transfer at the shared cell.
+enum class TravelMode : uint8_t { Land, River, Sea };
+
 namespace economy {
 
 // The goods. Wild food (game and wild plants) is part of a village's food
@@ -142,8 +145,9 @@ struct TradeLink {
     int32_t sailor = -1;             // the people whose boats make the crossing (-1: no sea)
     int32_t port_a = -1, port_b = -1;  // the coast cells where the sea part begins and ends
     std::vector<int32_t> path;       // its cells, from a's to b's
+    std::vector<TravelMode> modes;  // one per edge, in the same order
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells);
+    bool load(ByteReader &r, int cells, bool with_modes);
 };
 
 // A good carried from one village to another (one supplier, one taker).
@@ -153,6 +157,7 @@ struct Route {
     int32_t good = 0;
     std::vector<int32_t> hops;       // the villages it passes, from `from` to `to`
     std::vector<int32_t> path;       // its cells
+    std::vector<TravelMode> modes;
     double land = 0.0, river = 0.0, sea = 0.0;  // days of each
     double delivered = 1.0;          // the share of what is sent that arrives
     bool open = true;
@@ -165,7 +170,7 @@ struct Route {
     int32_t record = -1;             // the record's entry for a sea route's first cargo (-2: told with another good)
     int32_t storm_record = -1;       // the record's entry for storms that closed it
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells);
+    bool load(ByteReader &r, int cells, bool with_modes);
     bool by_sea() const { return sea > 0.0; }
 };
 

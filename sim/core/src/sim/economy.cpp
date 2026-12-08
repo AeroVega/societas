@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <queue>
+#include <unordered_map>
 
 #include "societas/climate/climate.h"
 #include "societas/util/rng.h"
@@ -137,6 +138,12 @@ bool GroupEconomy::load(ByteReader &r) {
     return true;
 }
 
+static bool load_modes(ByteReader &r, std::vector<TravelMode> &modes, size_t path_size) {
+    const size_t count = path_size > 0 ? path_size - 1 : 0;
+    return r.get_array(modes, count) && modes.size() == count &&
+           std::all_of(modes.begin(), modes.end(), [](TravelMode m) { return m <= TravelMode::Sea; });
+}
+
 void TradeLink::save(ByteWriter &w) const {
     w.put(a);
     w.put(b);
@@ -147,15 +154,17 @@ void TradeLink::save(ByteWriter &w) const {
     w.put(port_a);
     w.put(port_b);
     detail::put_ids(w, path);
+    w.put_array(modes);
 }
 
-bool TradeLink::load(ByteReader &r, int cells) {
+bool TradeLink::load(ByteReader &r, int cells, bool with_modes) {
     if (!r.get(a) || !r.get(b) || !detail::get_finite(r, land) || !detail::get_finite(r, river) ||
         !detail::get_finite(r, sea) || !r.get(sailor) || !r.get(port_a) || !r.get(port_b) || !detail::get_ids(r, path))
         return false;
     for (const int32_t c : path)
         if (c < 0 || c >= cells) return false;
-    return port_a >= -1 && port_a < cells && port_b >= -1 && port_b < cells;
+    return port_a >= -1 && port_a < cells && port_b >= -1 && port_b < cells &&
+           (!with_modes || load_modes(r, modes, path.size()));
 }
 
 void Route::save(ByteWriter &w) const {
@@ -181,9 +190,10 @@ void Route::save(ByteWriter &w) const {
     w.put(carried_bits);
     w.put(record);
     w.put(storm_record);
+    w.put_array(modes);
 }
 
-bool Route::load(ByteReader &r, int cells) {
+bool Route::load(ByteReader &r, int cells, bool with_modes) {
     if (!r.get(id) || !r.get(from) || !r.get(to) || !r.get(good) || good < 0 || good >= kTradeGoods ||
         !detail::get_ids(r, hops) || !detail::get_ids(r, path) || !detail::get_finite(r, land) ||
         !detail::get_finite(r, river) || !detail::get_finite(r, sea) || !detail::get_finite(r, delivered) ||
@@ -194,7 +204,7 @@ bool Route::load(ByteReader &r, int cells) {
         return false;
     for (const int32_t c : path)
         if (c < 0 || c >= cells) return false;
-    return true;
+    return !with_modes || load_modes(r, modes, path.size());
 }
 
 // --- The village's goods, season by season ---------------------------------------------------------
@@ -493,7 +503,128 @@ bool storm_year(uint64_t seed, int32_t cell, int64_t y) {
 
 double link_weight(const TradeLink &l, int k, bool salted) {
     const Carry &c = carry_of(k, salted);
-    return l.land * c.land + l.river * c.river + l.sea * c.sea + (l.sea > 0.0 ? 2.0 * c.port : 0.0);
+    return l.land * c.land + l.river * c.river + l.sea * c.sea +
+           (l.sea > 0.0 ? 2.0 * c.port : 0.0) + (l.river > 0.0 ? c.port : 0.0);
+}
+
+bool has_river_boats(const Group &g) {
+    return g.population >= kMinBoatPeople && g.econ.timber_met >= kUpkeepMet && g.econ.fiber_met >= kUpkeepMet;
+}
+
+// Sample each directed drainage edge at most once per network refresh. Land
+// connections stay on the existing settlement graph. A transfer is possible
+// only where an actual land or sea link meets a river link at a settlement.
+class RiverWater {
+public:
+    RiverWater(Ctx &x, int64_t season, double from, double to)
+        : x_(x), season_(season), from_(from), to_(to),
+          known_cos_(std::cos(std::min(kPi, x.s.known_km / x.world.radius_km()))),
+          cell_km_(std::sqrt(4.0 * kPi / x.world.grid().cell_count()) * x.world.radius_km()) {}
+
+    double days(int c) {
+        const Drainage &d = x_.world.drainage();
+        const int to = d.receiver[c];
+        if (to < 0 || !d.land[to] || (!d.river(c) && !(d.lake[c] && d.lake[to]))) return 0.0;
+        if (const auto found = days_.find(c); found != days_.end()) return found->second;
+        const HexGrid &grid = x_.world.grid();
+        double cost = 0.0;
+        if (dot(grid.center(c), x_.world.home()) >= known_cos_ && dot(grid.center(to), x_.world.home()) >= known_cos_) {
+            const double length = x_.world.distance_km(c, to);
+            const int year = static_cast<int>(season_ / people::kSeasons);
+            const double ratio = x_.world.season_weather(c, year, season_, from_, to_, x_.s.events).river;
+            const RiverReach reach = river_reach(d, x_.world.elevation(), c, length, ratio);
+            if (reach.navigable()) cost = (0.30 + 0.14 * std::abs(reach.slope_m_per_km)) * length / cell_km_;
+        }
+        return days_.emplace(c, cost).first->second;
+    }
+
+private:
+    Ctx &x_;
+    int64_t season_;
+    double from_, to_, known_cos_, cell_km_;
+    std::unordered_map<int32_t, double> days_;
+};
+
+void append_river_links(Ctx &x, RiverWater &water) {
+    Society &s = x.s;
+    const Drainage &d = x.world.drainage();
+    const HexGrid &grid = x.world.grid();
+    std::unordered_map<int32_t, std::vector<const Group *>> villages;
+    for (const Group &g : s.groups) {
+        if (d.river(g.cell) || d.lake[g.cell] ||
+            std::any_of(d.donors.begin() + d.donor_offsets[g.cell], d.donors.begin() + d.donor_offsets[g.cell + 1],
+                        [&](int c) { return d.river(c) || d.lake[c]; }))
+            villages[g.cell].push_back(&g);
+    }
+    if (villages.size() < 2) return;
+    for (const Group &a : s.groups) {
+        if (!has_river_boats(a) || villages.find(a.cell) == villages.end()) continue;
+        using Item = std::pair<double, int32_t>;
+        std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+        struct Visit {
+            double days;
+            int32_t prev;
+        };
+        std::unordered_map<int32_t, Visit> seen{{a.cell, {0.0, -1}}};
+        open.emplace(0.0, a.cell);
+        while (!open.empty()) {
+            const auto [cost, cell] = open.top();
+            open.pop();
+            if (cost > seen.at(cell).days) continue;
+            if (cell != a.cell) {
+                const auto at = villages.find(cell);
+                if (at != villages.end()) {
+                    for (const Group *b : at->second) {
+                        if (b->id < a.id && has_river_boats(*b)) continue;
+                        if (a.people != b->people && !at_peace(x, contact_of(s, a.people, b->people))) continue;
+                        TradeLink link;
+                        link.a = std::min(a.id, b->id);
+                        link.b = std::max(a.id, b->id);
+                        link.river = cost;
+                        for (int c = cell; c >= 0; c = seen.at(c).prev) link.path.push_back(c);
+                        if (a.id < b->id) std::reverse(link.path.begin(), link.path.end());
+                        link.modes.assign(link.path.size() - 1, TravelMode::River);
+                        s.links.push_back(std::move(link));
+                    }
+                }
+            }
+            for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e) {
+                const int to = grid.neighbor(e);
+                const int source = d.receiver[cell] == to ? cell : (d.receiver[to] == cell ? to : -1);
+                if (source < 0) continue;
+                const double step = water.days(source);
+                if (step <= 0.0 || cost + step > kLinkReach) continue;
+                const auto before = seen.find(to);
+                if (before != seen.end() && before->second.days <= cost + step) continue;
+                seen.insert_or_assign(to, Visit{cost + step, cell});
+                open.emplace(cost + step, to);
+            }
+        }
+    }
+}
+
+bool path_passable(Ctx &x, const Route &r, RiverWater &water) {
+    const Group *from = x.s.group(r.from), *to = x.s.group(r.to);
+    if (!from || !to || r.path.empty() || r.path.front() != from->cell || r.path.back() != to->cell ||
+        r.modes.size() + 1 != r.path.size())
+        return false;
+    const Drainage &d = x.world.drainage();
+    for (size_t i = 0; i < r.modes.size(); ++i) {
+        const int a = r.path[i], b = r.path[i + 1];
+        switch (r.modes[i]) {
+            case TravelMode::River:
+                if (d.receiver[a] == b ? water.days(a) <= 0.0 : d.receiver[b] != a || water.days(b) <= 0.0)
+                    return false;
+                break;
+            case TravelMode::Land:
+                if (!d.land[a] || !d.land[b] || d.lake[a] || d.lake[b]) return false;
+                break;
+            case TravelMode::Sea:
+                if (d.land[a] && d.land[b]) return false;
+                break;
+        }
+    }
+    return true;
 }
 
 struct Net {
@@ -515,6 +646,8 @@ std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *
     };
     const Group *a = lookup(l.a), *b = lookup(l.b);
     if (!a || !b) return "a village on the way is gone";
+    if (l.path.empty() || l.path.front() != a->cell || l.path.back() != b->cell)
+        return "a village on the way has moved";
     if (a->people != b->people) {
         const Contact *c = contact_of(s, a->people, b->people);
         if (!c || !c->current) return "they no longer reach each other";
@@ -532,6 +665,8 @@ std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *
         if (storm_year(x.world.seed(), l.port_a >= 0 ? l.port_a : l.path.front(), s.year_index()))
             return "storms close the sea";
     }
+    if (l.river > 0.0 && !has_river_boats(*a) && !has_river_boats(*b))
+        return "the river villages can't keep their boats";
     return "";
 }
 
@@ -598,7 +733,7 @@ Best nearest(const Ctx &x, const Net &net, const std::vector<uint8_t> &supplier,
 }
 
 // A route's way through the network now, as the links between its hops (empty if one is closed or gone).
-std::vector<int32_t> hop_links(const Ctx &x, const Net &net, const std::vector<int32_t> &hops) {
+std::vector<int32_t> hop_links(const Ctx &x, const Net &net, const std::vector<int32_t> &hops, int good, bool salted) {
     std::vector<int32_t> out;
     for (size_t h = 0; h + 1 < hops.size(); ++h) {
         const int32_t a = hops[h], b = hops[h + 1];
@@ -607,29 +742,58 @@ std::vector<int32_t> hop_links(const Ctx &x, const Net &net, const std::vector<i
         const int32_t ia = net.index[a], ib = net.index[b];
         if (ia < 0 || ib < 0) return {};
         int32_t found = -1;
-        for (const auto &[j, li] : net.adj[ia])
-            if (j == ib) found = li;
+        double cost = std::numeric_limits<double>::infinity();
+        for (const auto &[j, li] : net.adj[ia]) {
+            if (j != ib) continue;
+            const double weight = link_weight(x.s.links[li], good, salted);
+            if (weight >= cost) continue;
+            found = li;
+            cost = weight;
+        }
         if (found < 0) return {};
         out.push_back(found);
     }
-    (void)x;
     return out;
 }
 
 // The cells of a way through the network, from the first hop to the last.
 void lay_route(const Ctx &x, Route &r, const std::vector<int32_t> &links) {
     r.path.clear();
+    r.modes.clear();
     r.land = r.river = r.sea = 0.0;
     for (size_t h = 0; h < links.size(); ++h) {
         const TradeLink &l = x.s.links[links[h]];
-        std::vector<int32_t> p = l.path;
-        if (l.a != r.hops[h]) std::reverse(p.begin(), p.end());
-        if (!r.path.empty() && !p.empty() && r.path.back() == p.front()) p.erase(p.begin());
-        r.path.insert(r.path.end(), p.begin(), p.end());
+        const size_t skip = r.path.empty() ? 0 : 1;  // the shared village
+        if (l.a == r.hops[h]) {
+            r.path.insert(r.path.end(), l.path.begin() + skip, l.path.end());
+            r.modes.insert(r.modes.end(), l.modes.begin(), l.modes.end());
+        } else {
+            r.path.insert(r.path.end(), l.path.rbegin() + skip, l.path.rend());
+            r.modes.insert(r.modes.end(), l.modes.rbegin(), l.modes.rend());
+        }
         r.land += l.land;
         r.river += l.river;
         r.sea += l.sea;
     }
+}
+
+bool follows_links(const Ctx &x, const Route &r, const std::vector<int32_t> &links) {
+    size_t offset = 0;
+    for (size_t h = 0; h < links.size(); ++h) {
+        const TradeLink &l = x.s.links[links[h]];
+        if (offset + l.path.size() > r.path.size() || offset + l.modes.size() > r.modes.size()) return false;
+        const auto path_at = r.path.begin() + offset;
+        const auto mode_at = r.modes.begin() + offset;
+        if (l.a == r.hops[h]) {
+            if (!std::equal(l.path.begin(), l.path.end(), path_at) ||
+                !std::equal(l.modes.begin(), l.modes.end(), mode_at)) return false;
+        } else if (!std::equal(l.path.rbegin(), l.path.rend(), path_at) ||
+                   !std::equal(l.modes.rbegin(), l.modes.rend(), mode_at)) {
+            return false;
+        }
+        offset += l.modes.size();
+    }
+    return offset == r.modes.size();
 }
 
 double route_loss(const Ctx &x, const std::vector<int32_t> &links, int k, bool salted) {
@@ -673,6 +837,9 @@ void seasonal_trade(Ctx &x) {
     // Routes age by a season. The network is worked out once a year (and at once the first time).
     for (Route &r : s.routes) r.carried_bits <<= 1;
     if (s.links_years < 0.0) build_links(x);
+    s.links.erase(std::remove_if(s.links.begin(), s.links.end(), [](const TradeLink &l) { return l.river > 0.0; }), s.links.end());
+    RiverWater water(x, s.season, s.season_start_years, s.season_end_years());
+    append_river_links(x, water);
     if (n < 2 || s.links.empty()) {
         for (Route &r : s.routes)
             if (r.open) {
@@ -798,10 +965,10 @@ void seasonal_trade(Ctx &x) {
             // The way back along the route they send by.
             std::vector<int32_t> hops = *sent_by[{static_cast<int32_t>(i), j}];
             std::reverse(hops.begin(), hops.end());
-            const std::vector<int32_t> links = hop_links(x, net, hops);
-            if (links.empty() && hops.size() > 1) continue;
             for (int q = 0; q < 4; ++q) {
                 if (!supplies(static_cast<size_t>(j), q)) continue;
+                const std::vector<int32_t> links = hop_links(x, net, hops, searches[q].good, searches[q].salted);
+                if (links.empty() && hops.size() > 1) continue;
                 const double loss = route_loss(x, links, searches[q].good, searches[q].salted);
                 if (loss >= 1.0 - kMinDelivered || loss >= food_opts[i][q].loss) continue;
                 Option o;
@@ -829,8 +996,8 @@ void seasonal_trade(Ctx &x) {
             const int32_t si = r.from < static_cast<int32_t>(net.index.size()) ? net.index[r.from] : -1;
             const bool allowed = si >= 0 && (!is_food(good) || s.groups[si].people != g.people ||
                                              std::find(partners[i].begin(), partners[i].end(), si) != partners[i].end());
-            const std::vector<int32_t> links = hop_links(x, net, r.hops);
             const bool salted = si >= 0 && s.groups[si].econ.salt_met >= 0.5;
+            const std::vector<int32_t> links = hop_links(x, net, r.hops, good, salted);
             const double loss = links.empty() ? 1.0 : route_loss(x, links, good, salted);
             if (allowed && avail[si][good] >= 1.0 && !links.empty() && loss < 1.0 - kMinDelivered &&
                 (o.supplier < 0 || loss <= o.loss + kSwitchMargin)) {
@@ -969,10 +1136,8 @@ void seasonal_trade(Ctx &x) {
             r->closed_years = -1.0;
             r->closed_why.clear();
         }
-        if (r->hops != a.c.hops || r->path.empty()) {
-            r->hops = a.c.hops;
-            lay_route(x, *r, a.c.links);
-        }
+        r->hops = a.c.hops;
+        lay_route(x, *r, a.c.links);
         r->delivered = 1.0 - a.c.loss;
         r->sent += sent;
         r->arrived += arrived;
@@ -1049,8 +1214,10 @@ void seasonal_trade(Ctx &x) {
         }
         // A way that closed (storms, war, a village gone) closes its routes at once; a route that
         // carried nothing for a year closes too.
-        const std::vector<int32_t> links = hop_links(x, net, r.hops);
-        const bool broken = links.size() + 1 != r.hops.size();
+        const Group &from = s.groups[net.index[r.from]];
+        const std::vector<int32_t> links = hop_links(x, net, r.hops, r.good, from.econ.salt_met >= 0.5);
+        const bool river_changed = r.river > 0.0 && (r.carried_bits & 1u) == 0u && !follows_links(x, r, links);
+        const bool broken = links.size() + 1 != r.hops.size() || river_changed;
         if (!broken && ((r.carried_bits & 0xFu) != 0u || x.now - r.since < 1.0)) continue;
         r.open = false;
         r.closed_years = x.now;
@@ -1062,9 +1229,8 @@ void seasonal_trade(Ctx &x) {
                     if (l.a == std::min(r.hops[h], r.hops[h + 1]) && l.b == std::max(r.hops[h], r.hops[h + 1]) && !net.why[li].empty())
                         why = net.why[li];
                 }
-            if (why.empty()) why = "the way between them is gone";
+            if (why.empty()) why = river_changed ? "the river way has changed" : "the way between them is gone";
         }
-        const Group &from = s.groups[net.index[r.from]];
         if (why.empty()) why = avail[net.index[r.from]][r.good] < 1.0 ? from.place + " has none to spare" : "no longer needed";
         r.closed_why = why;
     }
@@ -1076,23 +1242,15 @@ void seasonal_trade(Ctx &x) {
 
 namespace detail {
 
-// The villages' reaches over land, and over the sea for peoples who sail: where two meet, a link.
-void build_links(Ctx &x) {
+namespace {
+
+// Use the same land search and costs for portages and all-land trade. Keep
+// land links independently of sailing, so a shorter sea crossing can close
+// without erasing a viable land way.
+void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std::vector<uint8_t> &sails, bool sea_only) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     const HexGrid &grid = world.grid();
-    s.links.clear();
-    s.links_years = x.now;
-    const size_t n = s.groups.size();
-    if (n < 2) return;
-    std::vector<int32_t> sources;
-    std::vector<uint8_t> sails;
-    sources.reserve(n);
-    for (const Group &g : s.groups) {
-        sources.push_back(g.cell);
-        const People *p = s.people_of(g.people);
-        sails.push_back(p && p->sail_since >= 0.0 && world.land(g.cell).coast ? 1 : 0);
-    }
     const std::vector<int32_t> &reached = world.trade_search(sources, sails, kLinkReach);
     struct Meet {
         double cost;
@@ -1132,15 +1290,16 @@ void build_links(Ctx &x) {
             const double d = world.trade_step(c, e, true);
             const bool wet_c = world.elevation()[c] <= sea, wet_k = world.elevation()[k] <= sea;
             if (wet_c || wet_k) {
+                l.modes.push_back(TravelMode::Sea);
                 l.sea += d;
                 if (!wet_c && wet_k && l.port_a < 0) l.port_a = c;
                 if (wet_c && !wet_k) l.port_b = k;
-            } else if (world.drainage().river(c) && world.drainage().river(k)) {
-                l.river += d;
             } else {
+                l.modes.push_back(TravelMode::Land);
                 l.land += d;
             }
         }
+        if (sea_only && l.sea <= 0.0) continue;
         if (l.sea > 0.0) l.sailor = sails[key.first] ? ga.people : gb.people;
         // Ids in order: a < b, the path from a.
         if (ga.id < gb.id) {
@@ -1150,12 +1309,33 @@ void build_links(Ctx &x) {
             l.a = gb.id;
             l.b = ga.id;
             std::reverse(pa.begin(), pa.end());
+            std::reverse(l.modes.begin(), l.modes.end());
             std::swap(l.port_a, l.port_b);
         }
         l.path = std::move(pa);
         s.links.push_back(std::move(l));
     }
-    std::sort(s.links.begin(), s.links.end(), [](const TradeLink &p, const TradeLink &q) { return p.a != q.a ? p.a < q.a : p.b < q.b; });
+}
+
+}  // namespace
+
+void build_links(Ctx &x) {
+    Society &s = x.s;
+    s.links.clear();
+    s.links_years = x.now;
+    if (s.groups.size() < 2) return;
+    std::vector<int32_t> sources;
+    std::vector<uint8_t> sails;
+    sources.reserve(s.groups.size());
+    sails.reserve(s.groups.size());
+    for (const Group &g : s.groups) {
+        sources.push_back(g.cell);
+        const People *p = s.people_of(g.people);
+        sails.push_back(p && p->sail_since >= 0.0 && x.world.land(g.cell).coast ? 1 : 0);
+    }
+    append_surface_links(x, sources, std::vector<uint8_t>(sources.size(), 0), false);
+    if (std::any_of(sails.begin(), sails.end(), [](uint8_t sail) { return sail != 0; }))
+        append_surface_links(x, sources, sails, true);
 }
 
 namespace {
@@ -1276,8 +1456,6 @@ void yearly_trade(Ctx &x) {
     }
     // The network for the year ahead; open routes are laid on it again as they next carry.
     build_links(x);
-    for (Route &r : s.routes)
-        if (r.open) r.path.clear();
     // Salt between peoples, from the salt that went between their villages last year.
     for (People &p : s.peoples) p.salt_traded = false;
     for (Contact &c : s.contacts) c.salt_ab = c.salt_ba = false;
@@ -1404,6 +1582,20 @@ void yearly_trade(Ctx &x) {
 }
 
 }  // namespace detail
+
+void refresh_trade_geography(Society &s, SocietyWorld &world, const Species &species, double now) {
+    detail::Ctx x{s, world, const_cast<Species &>(species), {}, now};
+    detail::build_links(x);
+    detail::RiverWater water(x, std::max<int64_t>(0, s.season - 1), s.season_start_years - s.season_years,
+                             s.season_start_years);
+    detail::append_river_links(x, water);
+    for (Route &r : s.routes) {
+        if (!r.open || detail::path_passable(x, r, water)) continue;
+        r.open = false;
+        r.closed_years = now;
+        r.closed_why = "the shape of the land cut the way";
+    }
+}
 
 void close_the_sea(Society &s, double until_years) { s.storm_until = until_years; }
 
