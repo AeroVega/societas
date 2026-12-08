@@ -13,6 +13,10 @@ Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026
 
 Lasting decisions from these sprints are in the [technical design's decision log](../technical-design.md#decision-log) and the [design notes](../design-notes.md).
 
+## Next ideas
+
+- [A visual pass and seasonal river fairs](visual-pass-and-river-fairs.md): continuous rivers, quiet town badges in place of trouble rings, foliage that stays readable farther out, and a yearly fair at a river landing to explore.
+
 ## Shared direction for future sprints
 
 **Design pillar: if it matters to the player, the world should show it.** Give each player-facing mechanic a visible consequence. Never animate an event the simulation says did not happen. Ambient motion such as drying nets, a moored boat rocking or a lantern coming on can make a place feel lived in; movement that signals cargo, crossings, work or migration must follow real state. Text can give exact quantities, history or an accessible alternative, but should not be required to follow the action.

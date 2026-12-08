@@ -21,6 +21,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 - Extend the land, river and sea network from district scale toward real crossings: fords, bridges, seasonal lake levels, ice and tidal bars, and roads the people build.
 - Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
+- Explore seasonal river fairs: a yearly market at a landing where river and road traffic meet, made only of the trade, boats and carts the simulation already has.
 - Let practices change the land itself (canals redrawing fields, terraces, fallow rotations) and give peoples visual identities readable at the regional zoom.
 - Widen the known land beyond its fixed 1,500 km reach as play requires; the opening's groups settle only within it so the weather can answer their troubles.
 - Extend the economy and conflict systems when they create meaningful choices about geography and history.
@@ -37,7 +38,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 - Extend the chronicles and warning systems into later eras and new kinds of crisis.
 - Make it easier to investigate regions, understand causes and notice trouble before it becomes urgent.
-- Revisit how the game chooses and presents trouble locations based on play.
+- Revisit how the game chooses and presents trouble locations based on play, starting with quiet town badges instead of rings.
 - Keep the current scoreboard focused on living conditions. Explore a separate world-legacy measure for the depth and variety of history across different playstyles.
 
 ## 6. Support open-ended play
@@ -48,7 +49,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 ## 7. Complete the presentation and product
 
-- Keep the world readable at planetary, regional and close-up scales, and preserve the frame-time budget as activity grows.
+- Keep the world readable at planetary, regional and close-up scales, and preserve the frame-time budget as activity grows. Rivers should read as one body of water across tributary joins and the coast, and forests and terrain should stay readable farther into the regional view.
 - Make slow-time viewing and animation work together; new motion must reflect real state and remain legible at the speeds players use.
 - Add audio, music, accessibility work and a fuller settings experience. Revisit cinematic presentation and finer zoom levels as the core map experience matures.
 - Continue playtesting with people beyond the author and use their observations to guide pacing and balance.
