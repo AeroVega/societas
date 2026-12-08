@@ -1014,21 +1014,21 @@ std::vector<int32_t> SocietyWorld::path_back(int cell) const {
 namespace detail {
 
 // Sprint 11: short of timber, granaries are smaller.
-double store_cap(const Group &g) { return g.population * way_store_years(g.way) * timber_store_factor(g); }
+double store_cap(const Group &g) { return g.population * way_store_years(g.way) * timber_store_factor(g) * granary_room(g); }
 
 // What a group's people can raise in a normal year: their labour or their
 // land, whichever is less (sprint 11: less the hands given to their specialty).
 double normal_food(SocietyWorld &world, const Group &g) {
-    const LandYield &y = world.land(g.cell);
-    return std::min(way_labour(g.way) * g.population * (1.0 - g.econ.craft), y.for_way(g.way));
+    // Knowledge travels: practices change the land they can work and what a
+    // worker grows; hands at war don't work it.
+    return std::min(way_labour(g.way) * culture_labour(g) * g.population * hands_free(g), culture_land(world, g));
 }
 
 // The share of their land a group works: past about 0.85 it is crowded.
 double crowding(SocietyWorld &world, const Group &g) {
-    const LandYield &y = world.land(g.cell);
-    const double k = y.for_way(g.way);
+    const double k = culture_land(world, g);
     if (k <= 0.0) return 9.0;
-    return way_labour(g.way) * g.population / k;
+    return way_labour(g.way) * culture_labour(g) * g.population / k;
 }
 
 constexpr double kForageSeason[people::kSeasons] = {0.275, 0.275, 0.275, 0.175};
@@ -1078,7 +1078,8 @@ void update_outlook(Ctx &x, Group &g) {
         for (int k = first; k <= people::kHarvestSeason; ++k) {
             const double from = first_start + (k - first) * L, to = from + L;
             const SeasonWeather w = expected_weather(world, g.cell, from, to, s.events, lean ? nullptr : &trend);
-            const SeasonFood f = season_food(y, g.way, w);
+            SeasonFood f = season_food(y, g.way, w);
+            culture_shield(g, f);
             expected += cap / 3.0 * f.total;
             dry += f.dry / 3.0;
             flood += f.flood / 3.0;
@@ -1328,6 +1329,7 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.ate_recent = from.ate_recent;
     g.problem = from.problem;
     g.hungry_seasons = from.hungry_seasons;
+    carry_culture(from, g);   // knowledge travels: habits go with them, works stay behind
     build_above_flood(x, g);  // sprint 8: where their people remember a flood, above the flood line from the start
     s.groups.push_back(g);
     return s.groups.back();
@@ -2038,7 +2040,9 @@ void step_season(Ctx &x) {
         econ_follow(g);  // sprint 11: the food kinds follow whatever changed the store since last season
         const LandYield &y = world.land(g.cell);
         const SeasonWeather w = world.season_weather(g.cell, yi, s.season, from, to, s.events);
-        const SeasonFood f = season_food(y, g.way, w), fn = season_food(y, g.way, w, true);
+        SeasonFood f = season_food(y, g.way, w), fn = season_food(y, g.way, w, true);
+        culture_shield(g, f);  // knowledge travels: canals
+        culture_shield(g, fn);
         g.season_rain = w.rain;
         g.season_river = w.river;
         g.season_warm_c = w.warm_c;
@@ -2139,7 +2143,7 @@ void step_season(Ctx &x) {
             // their land could feed per person falls toward it, and stops there.
             // Sprint 11: food that comes by trade counts as land they have, and
             // short of timber they build, and grow, more slowly.
-            const double room = (y.for_way(g.way) + g.econ.food_in) / n;
+            const double room = (culture_land(world, g) + g.econ.food_in) / n;
             g.population += g.population * r * 0.25 * timber_growth_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
                             std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
         }
@@ -2264,9 +2268,11 @@ void step_season(Ctx &x) {
     // Sprint 7: once a year the routes, the peoples and their contacts; every
     // season, what passes between peoples.
     if (harvest) yearly_peoples(x);
+    if (harvest) yearly_culture(x);  // knowledge travels: before the accounts close the year
     if (harvest) yearly_trade(x);  // sprint 11: accounts, specialization, seafaring, the network
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     seasonal_contact(x);
+    seasonal_culture(x);  // knowledge travels: the chief's stores to the hungry
     // The next season begins: the outlook is as of its start.
     ++s.season;
     s.season_start_years = to;

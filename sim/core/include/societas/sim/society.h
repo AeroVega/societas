@@ -208,9 +208,11 @@ enum class RecordKind : int32_t {
     War = 15,      // a war begins, goes on, ends
     // Sprint 10.
     Ground = 16,   // the player raised or lowered the ground (an intervention)
-    Deposit = 17   // salt laid bare, and its first use
+    Deposit = 17,  // salt laid bare, and its first use
+    // Knowledge travels.
+    Culture = 18   // a practice taken up or let go, a belief, a chief, speech parting
 };
-constexpr int32_t kLastRecordKind = 17;
+constexpr int32_t kLastRecordKind = 18;
 
 // One entry of the record: what happened, where, when and why, what it did
 // to the people, and what it leads to, with the people before and after.
@@ -264,7 +266,9 @@ enum InterruptKind : int32_t { kInterruptWarning = 0, kInterruptCrisis = 1, kInt
                                kInterruptRaid = 10,        // and as a crisis does
                                // Sprint 9.
                                kInterruptWar = 11,         // a war begins: stops time as a crisis does
-                               kInterruptPeace = 12 };     // and ends: as a warning does
+                               kInterruptPeace = 12,       // and ends: as a warning does
+                               // Knowledge travels.
+                               kInterruptCulture = 13 };   // a people takes up a practice, or a new way of deciding: stops time only for "everything"
 
 // --- The scoreboard ------------------------------------------------------------------
 

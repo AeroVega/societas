@@ -15,6 +15,8 @@ const FAMILIES := {
 	"crop_field": "farm", "livestock_pen": "farm",
 	"hut": "buildings", "hall": "buildings", "granary": "buildings", "warehouse": "buildings",
 	"boats": "boats", "harbour_props": "props", "ways": "ways", "walls": "walls", "boulders": "rocks", "ruins": "ruins",
+	# Knowledge travels: what a people does, believes and how it decides (places_view.gd _culture).
+	"defences": "culture", "works": "culture", "shrines": "culture", "seats": "culture",
 }
 
 static var _meshes := {}

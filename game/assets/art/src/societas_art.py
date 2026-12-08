@@ -967,6 +967,339 @@ def ruin(p, lod, kind):
             p.blob((0.9, -0.8, 0.2), 0.8, 1, "moss", squash=0.35, rough=0.35)
 
 
+# --- Knowledge travels: what a people knows, believes and how it decides ----------------------------
+#
+# Every model below stands for state the culture model carries (sim/culture.h):
+# a practice a village uses, a belief its people hold, a chief's seat or a
+# council. The game draws them only where that state is true.
+
+def stake(p, x, y, h, r, lod, slot="timber", lean=(0.0, 0.0)):
+    # A sharpened stake: a shaft and a cone point.
+    seg = 5 if lod == 0 else 3
+    top = Vector((x + lean[0], y + lean[1], h))
+    p.tube((x, y, -0.3), top, r, r * 0.9, seg, slot, ground_ao(h, 0.55), cap=False)
+    tip = top + Vector((lean[0] * 0.2, lean[1] * 0.2, r * 3.2))
+    p.tube(top, tip, r * 0.9, 0.01, seg, "timber" if slot != "timber" else "rope", 0.95, cap=False)
+
+
+def palisade(p, lod):
+    # A run of the village palisade, 8 m along x: stakes of uneven height,
+    # sharpened, bound by two rails behind; a walkway step at LOD0.
+    rng = p.rng
+    n = 18 if lod == 0 else 9
+    for k in range(n):
+        x = -4.0 + (k + 0.5) * 8.0 / n
+        h = 2.6 + rng.uniform(-0.35, 0.35)
+        stake(p, x, 0.0, h, 0.2 if lod == 0 else 0.36, lod, lean=(rng.uniform(-0.05, 0.05), rng.uniform(-0.08, 0.04)))
+    for z in ((0.7, 1.9) if lod == 0 else (1.3,)):
+        p.tube((-4.0, 0.3, z), (4.0, 0.3, z), 0.1, 0.1, 4 if lod == 0 else 3, "timber", 0.6, cap=False)
+    if lod == 0:
+        for x in (-3.0, 0.0, 3.0):  # braces
+            p.tube((x, 0.3, 1.9), (x, 1.6, -0.1), 0.09, 0.09, 3, "timber", 0.55, cap=False)
+        p.quad((-4.0, 0.2, 0.02), (4.0, 0.2, 0.02), (4.0, -0.6, 0.02), (-4.0, -0.6, 0.02), "soil", 0.7)  # the trodden ditch line
+
+
+def palisade_gate(p, lod):
+    # The gate: two tall posts with a lintel and a platform, the doors ajar.
+    for x in (-1.8, 1.8):
+        p.tube((x, 0, -0.3), (x, 0, 4.2), 0.32, 0.28, 6 if lod == 0 else 4, "bark", ground_ao(4.2, 0.5))
+        stake(p, x, 0, 4.2, 0.28, lod, "bark")
+    p.box((0, 0, 3.6), (4.4, 0.5, 0.35), "timber", 0.7)
+    if lod == 0:
+        p.box((0, 0.4, 3.95), (4.0, 1.2, 0.12), "timber", 0.75)  # the lookout's planks
+        for x in (-1.75, 1.75):
+            p.box((x, 0.4, 4.4), (0.12, 1.1, 0.8), "timber", 0.7)
+    # Doors: two leaves of planks, swung in.
+    for sx in (-1, 1):
+        cx = sx * 1.6
+        p.box((cx - sx * 0.55 * math.cos(0.6), 0.55 * math.sin(0.6) + 0.1, 1.4), (1.1, 0.12, 2.8), "timber", 0.65, rot_z=sx * 0.6)
+    # Short stub runs either side, so the gate reads as part of the wall.
+    for sx in (-1, 1):
+        for k in range(3 if lod == 0 else 2):
+            stake(p, sx * (2.4 + k * 0.5), 0.0, 2.7, 0.2 if lod == 0 else 0.3, lod)
+
+
+def stone_wall_ring(p, lod):
+    # A run of a drystone village wall, 8 m along x, 1.7 m high: where timber
+    # is short, the palisade's stakes are stones (an adaptation, not a new idea).
+    rng = p.rng
+    courses = 4 if lod == 0 else 2
+    for c in range(courses):
+        z = c * 1.7 / courses
+        x = -4.0 + (0.3 if c % 2 else 0.0)
+        while x < 4.0:
+            w = rng.uniform(0.7, 1.2) if lod == 0 else 2.0
+            w = min(w, 4.0 - x)
+            p.box((x + w / 2, rng.uniform(-0.05, 0.05), z + 1.7 / courses / 2), (w - 0.06, 0.9 - c * 0.08, 1.7 / courses - 0.04), "stone",
+                  lambda co: 0.6 + 0.4 * co.z / 1.8, rot_z=rng.uniform(-0.04, 0.04))
+            x += w
+    p.box((0, 0, 1.78), (8.0, 0.7, 0.16), "rock", 0.85)  # coping
+    if lod == 0:
+        for k in range(3):
+            p.blob((rng.uniform(-3.5, 3.5), 0.7, 0.12), 0.35, 1, "moss", squash=0.4, rough=0.3)
+
+
+def canal(p, lod):
+    # A canal run, 10 m along x: water between raised banks of dug earth, a
+    # board sluice at LOD0. Drawn through fields beside a river.
+    p.prism([(-5.0, -0.7), (5.0, -0.7), (5.0, 0.7), (-5.0, 0.7)], -0.25, -0.05, "rock", 0.62)  # the water, dark and wet
+    for sy in (-1, 1):
+        y0, y1 = sy * 0.7, sy * 1.7
+        top = 0.45
+        p.quad((-5.0, y0, -0.05), (5.0, y0, -0.05), (5.0, sy * 1.05, top), (-5.0, sy * 1.05, top), "soil", 0.6, both=False) if sy < 0 else \
+            p.quad((5.0, y0, -0.05), (-5.0, y0, -0.05), (-5.0, sy * 1.05, top), (5.0, sy * 1.05, top), "soil", 0.6)
+        if sy < 0:
+            p.quad((-5.0, sy * 1.05, top), (5.0, sy * 1.05, top), (5.0, y1, 0.0), (-5.0, y1, 0.0), "moss", 0.9)
+        else:
+            p.quad((5.0, sy * 1.05, top), (-5.0, sy * 1.05, top), (-5.0, y1, 0.0), (5.0, y1, 0.0), "moss", 0.9)
+    if lod == 0:
+        # The sluice: two posts and a board.
+        for sy in (-1, 1):
+            p.tube((1.5, sy * 0.85, -0.3), (1.5, sy * 0.85, 1.1), 0.1, 0.1, 4, "timber", 0.7)
+        p.box((1.5, 0, 0.35), (0.12, 1.5, 0.55), "timber", 0.6)
+        p.box((1.5, 0, 1.1), (0.2, 2.0, 0.14), "timber", 0.75)
+
+
+def ox(p, cx, cy, lod, rot=0.0):
+    R = Matrix.Rotation(rot, 3, 'Z')
+    def P(x, y, z):
+        v = R @ Vector((x, y, z))
+        return (cx + v.x, cy + v.y, v.z)
+    p.box(P(0, 0, 1.05), (0.75, 1.9, 0.75), "soil", 0.8, rot_z=rot)            # body
+    p.box(P(0, 1.15, 1.2), (0.45, 0.6, 0.45), "soil", 0.75, rot_z=rot)          # head
+    if lod == 0:
+        for sx in (-1, 1):
+            p.tube(P(sx * 0.18, 1.3, 1.45), P(sx * 0.45, 1.35, 1.7), 0.05, 0.02, 3, "cloth", 0.9)  # horns
+        for dx, dy in ((-0.25, -0.7), (0.25, -0.7), (-0.25, 0.7), (0.25, 0.7)):
+            p.tube(P(dx, dy, 0.0), P(dx, dy, 0.72), 0.1, 0.09, 4, "soil", 0.6)
+    else:
+        p.box(P(0, 0, 0.35), (0.6, 1.6, 0.7), "soil", 0.6, rot_z=rot)
+
+
+def plough_team(p, lod):
+    # Two oxen under a yoke, the plough behind them and the ploughman, with
+    # furrows turned behind: the plough at work in a field.
+    ox(p, -0.55, 1.6, lod)
+    ox(p, 0.55, 1.6, lod)
+    p.tube((-1.1, 2.4, 1.55), (1.1, 2.4, 1.55), 0.07, 0.07, 4, "timber", 0.8)      # yoke
+    p.tube((0, 2.4, 1.5), (0, -0.6, 0.6), 0.07, 0.07, 4, "timber", 0.75)          # beam
+    p.tube((0, -0.6, 0.6), (0, -0.9, -0.05), 0.1, 0.06, 4, "rock", 0.7)          # share
+    p.tube((0, -0.8, 0.4), (0.25, -1.8, 1.1), 0.05, 0.05, 3, "timber", 0.7)       # handle
+    # The ploughman.
+    p.tube((0.35, -2.1, 0.0), (0.35, -2.1, 1.1), 0.18, 0.16, 5 if lod == 0 else 3, "cloth", 0.75)
+    p.blob((0.35, -2.1, 1.35), 0.17, 1, "daub", rough=0.05, smooth=True)
+    # Furrows behind, dark turned earth.
+    n = 5 if lod == 0 else 2
+    for k in range(n):
+        y = -2.6 - k * 0.0
+        x = -1.6 + k * 3.2 / max(n - 1, 1)
+        p.quad((x - 0.16, -5.0, 0.04), (x + 0.16, -5.0, 0.04), (x + 0.18, -0.6, 0.04), (x - 0.18, -0.6, 0.04), "soil", 0.5)
+
+
+def drying_rack(p, lod):
+    # A fish-drying rack: A-frames with poles, fish hung in rows, a smoky fire beneath.
+    for x in (-2.0, 2.0):
+        p.tube((x, -0.8, 0), (x, 0, 2.0), 0.07, 0.06, 4 if lod == 0 else 3, "timber", 0.7)
+        p.tube((x, 0.8, 0), (x, 0, 2.0), 0.07, 0.06, 4 if lod == 0 else 3, "timber", 0.7)
+    for z, y in ((1.95, 0.0), (1.3, -0.35), (1.3, 0.35)) if lod == 0 else ((1.95, 0.0),):
+        p.tube((-2.3, y, z), (2.3, y, z), 0.045, 0.045, 3, "timber", 0.8, cap=False)
+        n = 9 if lod == 0 else 5
+        for k in range(n):
+            x = -1.8 + k * 3.6 / (n - 1)
+            # A fish: a long diamond hanging from the pole.
+            p.tri((x - 0.12, y, z - 0.05), (x + 0.12, y, z - 0.05), (x, y, z - 0.75), "grain", 0.85, sway=0.5, both=True)
+            if lod == 0:
+                p.tri((x - 0.14, y, z - 0.75), (x + 0.14, y, z - 0.75), (x, y, z - 0.6), "rope", 0.7, sway=0.6, both=True)
+    if lod == 0:
+        for k in range(5):
+            a = k * 1.25
+            p.blob((math.cos(a) * 0.4, math.sin(a) * 0.4 - 1.6, 0.1), 0.18, 1, "stone", squash=0.6, rough=0.2, smooth=False)
+        p.blob((0, -1.6, 0.1), 0.22, 1, "char", squash=0.4)
+
+
+def river_posts(p, lod):
+    # "The river gives and takes": carved posts at the water's edge, ochre
+    # bands and cloth streamers, offerings on a flat stone.
+    rng = p.rng
+    for k, (x, y, h) in enumerate(((-1.4, 0.0, 3.4), (0.0, 0.5, 4.2), (1.4, 0.0, 3.0))):
+        p.tube((x, y, -0.3), (x, y, h), 0.2, 0.17, 6 if lod == 0 else 4, "timber", ground_ao(h, 0.5))
+        for b in range(2 if lod == 0 else 1):
+            z = h - 0.6 - b * 1.1
+            p.tube((x, y, z), (x, y, z + 0.35), 0.22, 0.22, 6 if lod == 0 else 4, "paint", 0.9, cap=False)
+        if lod == 0:
+            p.quad((x, y + 0.2, h - 0.2), (x + 0.1, y + 0.25, h - 0.25), (x + 0.5, y + 1.0, h - 1.6), (x + 0.4, y + 0.95, h - 1.6), "cloth", 0.9,
+                   sway=1.0, both=True)
+    p.prism([(-0.9, -1.4), (0.9, -1.4), (1.0, -0.6), (-1.0, -0.6)], -0.1, 0.25, "stone", 0.8)
+    if lod == 0:
+        for k in range(3):
+            p.blob((-0.5 + k * 0.5, -1.0, 0.35), 0.13, 1, "grain", rough=0.1)
+
+
+def ancestor_stones(p, lod):
+    # "The lean years are remembered": standing stones in a short row by the
+    # stores, a cairn of fieldstones, a pot of seed set before the tallest.
+    rng = p.rng
+    for k, h in enumerate((2.6, 3.4, 2.2, 2.9)):
+        x = -2.1 + k * 1.4
+        r = bmesh.ops.create_cube(p.bm, size=1.0, matrix=Matrix.Translation((x, 0, h / 2 - 0.2)) @ Matrix.Rotation(rng.uniform(-0.15, 0.15), 4, 'Z')
+                                  @ Matrix.Rotation(rng.uniform(-0.06, 0.06), 4, 'Y') @ Matrix.Diagonal((0.7, 0.45, h, 1.0)))
+        p.paint(p.faces_of(r["verts"]), "rock", lambda co: 0.55 + 0.45 * min(1.0, co.z / 3.0))
+    if lod == 0:
+        for k in range(7):
+            a = k * 0.9
+            p.blob((2.4 + math.cos(a) * 0.5, 1.2 + math.sin(a) * 0.5, 0.25 + (k % 3) * 0.25), 0.35, 1, "stone", squash=0.7, rough=0.25, smooth=False)
+        p.tube((-0.7, -0.6, 0.0), (-0.7, -0.6, 0.45), 0.25, 0.3, 6, "daub", 0.8)
+        p.blob((-0.7, -0.6, 0.48), 0.2, 1, "grain", squash=0.5, rough=0.1)
+
+
+def feast_ground(p, lod):
+    # "The guest is fed": a long table of split logs with benches, a big
+    # cooking fire with a spit, a post hung with gifts for strangers.
+    p.box((0, 0, 0.8), (6.0, 1.0, 0.16), "timber", 0.85)
+    for x in (-2.6, 0.0, 2.6):
+        p.box((x, 0, 0.4), (0.25, 0.8, 0.8), "timber", 0.6)
+    for sy in (-1, 1):
+        p.box((0, sy * 1.0, 0.45), (6.0, 0.35, 0.12), "timber", 0.8)
+        if lod == 0:
+            for x in (-2.6, 0.0, 2.6):
+                p.box((x, sy * 1.0, 0.2), (0.2, 0.3, 0.4), "timber", 0.55)
+    if lod == 0:
+        for k in range(6):
+            p.blob((-2.4 + k * 0.95, 0.0, 0.95), 0.16, 1, "grain" if k % 2 else "crop", squash=0.6, rough=0.1)
+    # The fire and spit.
+    for k in range(6 if lod == 0 else 4):
+        a = k / (6 if lod == 0 else 4) * math.tau
+        p.blob((4.6 + math.cos(a) * 0.7, math.sin(a) * 0.7, 0.12), 0.2, 1, "stone", squash=0.6, rough=0.2, smooth=False)
+    p.blob((4.6, 0, 0.15), 0.4, 1, "char", squash=0.4)
+    for sy in (-1, 1):
+        p.tube((4.6, sy * 0.9, 0), (4.6, sy * 0.9, 1.3), 0.06, 0.06, 3, "timber", 0.7)
+    p.tube((4.6, -1.0, 1.25), (4.6, 1.0, 1.25), 0.05, 0.05, 3, "timber", 0.7)
+    # The gift post.
+    p.tube((-4.4, 0, -0.2), (-4.4, 0, 3.2), 0.16, 0.13, 5 if lod == 0 else 3, "bark", ground_ao(3.2, 0.5))
+    p.tube((-4.4, -0.8, 2.8), (-4.4, 0.8, 2.8), 0.06, 0.06, 3, "timber", 0.8)
+    if lod == 0:
+        for k, y in enumerate((-0.6, -0.2, 0.2, 0.6)):
+            p.quad((-4.4, y - 0.12, 2.75), (-4.4, y + 0.12, 2.75), (-4.4, y + 0.12, 2.2 - (k % 2) * 0.2), (-4.4, y - 0.12, 2.2 - (k % 2) * 0.2),
+                   "cloth" if k % 2 else "paint", 0.9, sway=0.9, both=True)
+
+
+def war_poles(p, lod):
+    # "The dead of the war are owed": tall poles painted red, hung with
+    # shields of the fallen, a mound of the dead before them.
+    for k, (x, h) in enumerate(((-1.6, 5.0), (0.0, 6.0), (1.6, 5.2))):
+        p.tube((x, 0, -0.3), (x, 0, h), 0.15, 0.12, 6 if lod == 0 else 4, "paint", ground_ao(h, 0.6))
+        p.tube((x, 0, h), (x, 0, h + 0.7), 0.12, 0.01, 4, "timber", 0.9)
+        for b in range(2 if lod == 0 else 1):
+            z = h - 1.2 - b * 1.4
+            p.tube((x, -0.05, z), (x, -0.2, z), 0.45, 0.45, 8 if lod == 0 else 5, "timber" if b else "soil", 0.8)
+    # The mound.
+    p.blob((0, -2.6, 0.0), 1.8, 2 if lod == 0 else 1, "moss", squash=0.35, rough=0.12)
+    if lod == 0:
+        for k in range(5):
+            a = k * 1.25
+            p.blob((math.cos(a) * 1.9, -2.6 + math.sin(a) * 1.9, 0.2), 0.3, 1, "stone", squash=0.6, rough=0.25, smooth=False)
+
+
+def chief_hall(p, lod):
+    # The chief's great hall: the village hall's footprint (13 x 8 m, so it
+    # stands wherever a hall can) but twice its height under a steep roof, the
+    # ridge and crossed gable finials painted, banner poles at the door. Only
+    # the seat of a chief has one.
+    w, d, h = 13.0, 8.0, 3.8
+    walls_box(p, 0, 0, w, d, h, "timber")
+    if lod == 0:
+        for k in range(7):
+            x = -w / 2 + k * w / 6
+            for y in (-d / 2 - 0.2, d / 2 + 0.2):
+                p.box((x, y, h / 2), (0.45, 0.35, h + 0.4), "bark", ground_ao(h, 0.5))
+    hw, hd = w / 2 + 0.9, d / 2 + 0.9
+    z0, z1 = h - 0.2, h + 6.4
+    e0, e1, e2, e3 = (-hw, -hd, z0), (hw, -hd, z0), (hw, hd, z0), (-hw, hd, z0)
+    r0, r1 = (-hw + 1.6, 0, z1), (hw - 1.6, 0, z1)
+    p.quad(e0, e1, r1, r0, "thatch", 1.0)
+    p.quad(e2, e3, r0, r1, "thatch", 0.92)
+    p.tri(e1, e2, r1, "thatch", 0.96)
+    p.tri(e3, e0, r0, "thatch", 0.88)
+    p.quad(r1, r0, e0, e1, "thatch", 0.3)
+    p.quad(r0, r1, e2, e3, "thatch", 0.3)
+    p.tube((r0[0], 0, z1 + 0.1), (r1[0], 0, z1 + 0.1), 0.22, 0.22, 5 if lod == 0 else 3, "paint", 0.85)
+    for sx in (-1, 1):
+        x = sx * (hw - 1.6)
+        p.tube((x, 0, z1 - 0.3), (x + sx * 0.7, -0.9, z1 + 2.2), 0.15, 0.07, 4, "paint", 0.9)
+        p.tube((x, 0, z1 - 0.3), (x + sx * 0.7, 0.9, z1 + 2.2), 0.15, 0.07, 4, "paint", 0.9)
+    door(p, 0.0, -d / 2 - 0.03, 0.0, 2.6, 3.0, 0.0, "char")
+    # Banner poles either side of the door.
+    for x in (-3.2, 3.2):
+        y = -d / 2 - 2.2
+        p.tube((x, y, -0.2), (x, y, 8.5), 0.15, 0.12, 5 if lod == 0 else 3, "bark", ground_ao(8.5, 0.5))
+        p.quad((x, y, 8.3), (x + 0.05, y - 2.0, 7.9), (x + 0.05, y - 1.8, 6.2), (x, y, 6.5), "paint", 0.95, sway=1.0, both=True)
+    if lod == 0:
+        p.box((0, -d / 2 - 1.2, 3.3), (4.4, 2.2, 0.14), "thatch", 0.85, tilt=(-0.22, 'X'))
+        for x in (-1.9, 1.9):
+            p.tube((x, -d / 2 - 2.1, 0), (x, -d / 2 - 2.1, 3.2), 0.16, 0.16, 5, "timber", 0.7)
+
+
+def council_ring(p, lod):
+    # Where the elders meet: log benches in a ring about a fire, an old
+    # post (the council's own) in the middle, the ground trodden bare.
+    rng = p.rng
+    n = 8 if lod == 0 else 5
+    p.prism([(math.cos(k / 12 * math.tau) * 5.5, math.sin(k / 12 * math.tau) * 5.5) for k in range(12)], 0.0, 0.03, "soil", 0.8)
+    for k in range(n):
+        a = k / n * math.tau
+        c, s_ = math.cos(a), math.sin(a)
+        t = Vector((-s_, c, 0)) * 1.1
+        base = Vector((c * 4.0, s_ * 4.0, 0.35))
+        p.tube(base - t, base + t, 0.28, 0.28, 6 if lod == 0 else 4, "bark", 0.75)
+    p.tube((0, 0, -0.2), (0, 0, 3.6), 0.3, 0.22, 6 if lod == 0 else 4, "timber", ground_ao(3.6, 0.5))
+    p.tube((0, 0, 3.0), (0, 0, 3.3), 0.32, 0.32, 6 if lod == 0 else 4, "paint", 0.9, cap=False)
+    if lod == 0:
+        for k in range(6):
+            a = k / 6 * math.tau
+            p.blob((1.6 + math.cos(a) * 0.5, math.sin(a) * 0.5, 0.1), 0.15, 1, "stone", squash=0.6, rough=0.2, smooth=False)
+        p.blob((1.6, 0, 0.1), 0.25, 1, "char", squash=0.4)
+
+
+def raised_store(p, lod):
+    # Raised granaries: a plank storehouse on four tall posts with rat-guard
+    # discs and a ladder; grain kept dry, off the ground.
+    w, d, h0, h = 3.6, 3.0, 1.8, 2.2
+    for x in (-w / 2 + 0.2, w / 2 - 0.2):
+        for y in (-d / 2 + 0.2, d / 2 - 0.2):
+            p.tube((x, y, -0.2), (x, y, h0), 0.14, 0.12, 5 if lod == 0 else 3, "timber", ground_ao(h0, 0.6))
+            if lod == 0:
+                p.tube((x, y, h0 - 0.4), (x, y, h0 - 0.32), 0.38, 0.38, 6, "stone", 0.85)
+    p.box((0, 0, h0 + 0.08), (w + 0.2, d + 0.2, 0.16), "timber", 0.7)
+    walls_box(p, 0, 0, w, d, h, "timber") if False else p.prism([(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)],
+                                                                  h0 + 0.16, h0 + h, "timber", lambda co: 0.65 + 0.35 * (co.z - h0) / h, top=False)
+    hw, hd, z0, z1 = w / 2 + 0.45, d / 2 + 0.45, h0 + h - 0.1, h0 + h + 1.6
+    e0, e1, e2, e3 = (-hw, -hd, z0), (hw, -hd, z0), (hw, hd, z0), (-hw, hd, z0)
+    r0, r1 = (-hw, 0, z1), (hw, 0, z1)
+    p.quad(e0, e1, r1, r0, "thatch", 1.0)
+    p.quad(e2, e3, r0, r1, "thatch", 0.9)
+    p.tri((-w / 2, -d / 2, z0), (-w / 2, d / 2, z0), (-w / 2, 0, z1 - 0.05), "timber", 0.7, both=True)
+    p.tri((w / 2, d / 2, z0), (w / 2, -d / 2, z0), (w / 2, 0, z1 - 0.05), "timber", 0.7, both=True)
+    p.quad(r1, r0, e0, e1, "thatch", 0.35)
+    p.quad(r0, r1, e2, e3, "thatch", 0.35)
+    if lod == 0:
+        p.box((0, -d / 2 - 0.02, h0 + 1.1), (0.9, 0.05, 1.0), "char", 0.5)
+        for x in (-0.25, 0.25):
+            p.tube((x, -d / 2 - 1.5, 0.0), (x, -d / 2 - 0.1, h0 + 0.6), 0.05, 0.05, 3, "timber", 0.7)
+
+
+def clay_store(p, lod):
+    # Raised granaries where timber is short: beehive stores of clay on a
+    # stone platform, sealed with a capstone, three together.
+    for k, (x, y, r) in enumerate(((-1.6, 0.0, 1.3), (1.2, 0.9, 1.1), (1.0, -1.3, 1.0))):
+        p.prism([(x + math.cos(a / 8 * math.tau) * (r + 0.35), y + math.sin(a / 8 * math.tau) * (r + 0.35)) for a in range(8)],
+                -0.1, 0.45, "stone", 0.75)
+        p.blob((x, y, 0.45), r, 2 if lod == 0 else 1, "daub", squash=1.45, rough=0.04,
+               shade=lambda co, z=0.45, rr=r: 0.6 + 0.4 * max(0.0, min(1.0, (co.z - z) / (rr * 2.6))))
+        p.tube((x, y, 0.45 + r * 1.35), (x, y, 0.45 + r * 1.55), 0.35, 0.3, 6 if lod == 0 else 4, "stone", 0.85)
+        if lod == 0:
+            p.box((x, y - r * 0.95, 0.9), (0.5, 0.1, 0.5), "char", 0.5, rot_z=0.0)
+
+
 # --- Families -------------------------------------------------------------------------------------
 
 # name: (folder, [(variant, builder(p, lod)), ...], card builder or None)
@@ -991,6 +1324,13 @@ def _families():
         "walls": ("walls", [("field_wall", T(stone_wall, 0)), ("terrace_step", T(stone_wall, 1)), ("gate_wall", T(stone_wall, 2))], None),
         "boulders": ("rocks", [("rounded", T(boulder, 0)), ("slab", T(boulder, 1)), ("split", T(boulder, 2))], None),
         "ruins": ("ruins", [("collapsed_wall", T(ruin, 0)), ("overgrown_foundation", T(ruin, 1)), ("fallen_hearth", T(ruin, 2))], None),
+        # Knowledge travels.
+        "defences": ("culture", [("palisade", palisade), ("palisade_gate", palisade_gate), ("stone_wall", stone_wall_ring)], None),
+        "works": ("culture", [("canal", canal), ("plough_team", plough_team), ("drying_rack", drying_rack)], None),
+        "shrines": ("culture", [("river_posts", river_posts), ("ancestor_stones", ancestor_stones), ("feast_ground", feast_ground),
+                                ("war_poles", war_poles)], None),
+        "seats": ("culture", [("chief_hall", chief_hall), ("council_ring", council_ring), ("raised_store", raised_store),
+                              ("clay_store", clay_store)], None),
     }
 
 

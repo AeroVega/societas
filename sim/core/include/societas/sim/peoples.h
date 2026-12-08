@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "societas/sim/culture.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
 
@@ -135,6 +136,8 @@ struct People {
     double sail_since = -1.0;       // when they learned to sail out of sight of land (-1: not yet)
     double boat_years = 0.0;        // years a coastal village of theirs has had timber and fiber for boats
     int32_t sail_record = -1;
+    // Knowledge travels: their beliefs, words and political organization (sim/culture.h).
+    PeopleCulture culture;
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
@@ -178,6 +181,8 @@ struct Contact {
     int32_t raids = 0;
     // Sprint 11: food that arrived each way this season (worked out each season, not saved).
     double season_ab = 0.0, season_ba = 0.0;
+    // Knowledge travels: go-betweens and grudges (sim/culture.h).
+    ContactCulture culture;
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);
 };

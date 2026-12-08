@@ -30,7 +30,8 @@ bpy.ops.wm.read_homefile(use_empty=True)
 scene = bpy.context.scene
 fam = societas_art._families()
 row = 0
-size = {"trees": 22.0, "farm": 26.0, "buildings": 22.0, "boats": 18.0, "props": 3.0, "ways": 16.0, "walls": 12.0, "rocks": 6.0, "ruins": 10.0}
+size = {"trees": 22.0, "farm": 26.0, "buildings": 22.0, "boats": 18.0, "props": 3.0, "ways": 16.0, "walls": 12.0, "rocks": 6.0, "ruins": 10.0,
+        "defences": 12.0, "works": 14.0, "shrines": 12.0, "seats": 26.0}
 y = 0.0
 max_x = 0.0
 for n in names:
@@ -38,7 +39,7 @@ for n in names:
     path = os.path.join(root, folder, n + ".blend")
     with bpy.data.libraries.load(path) as (src, dst):
         dst.objects = [o for o in src.objects if o.endswith(lod)]
-    step = size[folder]
+    step = size.get(n, size.get(folder, 12.0))
     scale = 14.0 / step
     for i, ob in enumerate(dst.objects):
         if ob is None:

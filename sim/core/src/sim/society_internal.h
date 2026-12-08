@@ -121,4 +121,28 @@ void build_links(Ctx &x);
 void seasonal_trade(Ctx &x);
 void yearly_trade(Ctx &x);
 
+// Knowledge travels (culture.cpp): practices, language, belief and political organization.
+double culture_land(SocietyWorld &world, const Group &g);  // the land a group works, with its practices
+double culture_labour(const Group &g);                     // a worker's food, relative to way_labour
+double hands_free(const Group &g);                         // the share of hands on their own food
+void culture_shield(const Group &g, SeasonFood &f);        // canals keep part of a flood's or a low river's loss
+double granary_spoil(const Group &g);                      // grain's spoiling, relative
+double drying_spoil(const Group &g);                       // fresh fish's spoiling, relative
+double granary_room(const Group &g);                       // the stores' room, relative
+void carry_culture(const Group &from, Group &to);          // migrants: habits go, works stay
+void leave_works(Group &g);                                // a village moved
+void new_people_culture(Ctx &x, int32_t from, int32_t to);
+void yearly_culture(Ctx &x);
+void seasonal_culture(Ctx &x);                             // the chief's stores to the hungry
+double war_muster(const Society &s, const Group &g);
+double war_shield(const Group &g);
+double raid_take_shield(const Group &g);
+double raid_kill_shield(const Group &g);
+double raid_reluctance(const Society &s, int32_t raider, int32_t target);
+int press_seasons(const Society &s, int32_t people, int32_t other);
+void war_front(Ctx &x, Contact &c, const std::vector<Group *> &fa, const std::vector<Group *> &fb);
+void war_dead(Ctx &x, int32_t people, double dead);
+void raided(Ctx &x, Group &target, int32_t raider, double killed);
+void after_war(Ctx &x, Contact &c);
+
 }  // namespace societas::detail

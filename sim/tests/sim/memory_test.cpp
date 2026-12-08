@@ -112,9 +112,13 @@ void flood_rain(Society &s, SocietyWorld &w, int cell, double from_years, double
     s.events.push_back(e);
 }
 
-// Runs season by season until a flood is over (or `seasons` pass).
+// Runs season by season until a flood is over (or `seasons` pass). These
+// villages keep no granaries: hungry years would otherwise teach them to (the
+// culture model's granaries, culture_test.cpp), and stores kept against the
+// lean years save the very lives these stories are about.
 void run_through_flood(Society &s, SocietyWorld &w, Species &sp, int seasons = 60) {
     for (int i = 0; i < seasons; ++i) {
+        for (Group &g : s.groups) g.culture.use[culture::kGranaries] = g.culture.need[culture::kGranaries] = 0.0f;
         advance_society(s, w, sp, s.season_end_years());
         for (const Problem &p : s.problems)
             if (p.kind == ProblemKind::Flood && p.stage == ProblemStage::Over) return;
@@ -660,7 +664,10 @@ TEST_CASE("the default world remembers: a moved river's flood becomes a story, v
     sim.apply(Command::move_river(sim.grid().center(71239)));
     REQUIRE(s.river_moves.size() == 1);
     const int32_t moved = s.river_moves.back().record;
-    run_to(480.0, false);  // sprint 11: with goods and trade the deadly flood comes later (year 446, not before 430)
+    // Sprint 11: with goods and trade the deadly flood comes later (year 446, not before 430). Knowledge
+    // travels: villages that learned granaries and canals hold out longer; the flood traced to the move
+    // still kills, and is over by about year 550.
+    run_to(580.0, false);
     // The flood on the river's new course, traced to the move; the story it became; the villages that rose.
     // (Sprint 11: other floods may become stories first; this is the one traced to the move.)
     const Myth *story = nullptr;

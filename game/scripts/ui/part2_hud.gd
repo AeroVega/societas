@@ -451,6 +451,8 @@ func _update_card(state: Dictionary) -> void:
 		int(float(p["happiness"]) * 100.0), int(p["groups"]), str(_renaming), str(so.get("myths", []).size())]
 	for c in so.get("contacts", []):
 		key += "|%d-%d:%d:%d:%s" % [c["a"], c["b"], c["state"], int(c.get("current", true)), str(c.get("war", false))]
+	var cu: Dictionary = main.sim.get_culture(int(p["id"]))  # knowledge travels: on demand, only while the card is open
+	key += _culture_key(cu)
 	if key == _card_key:
 		return
 	_card_key = key
@@ -507,6 +509,8 @@ func _update_card(state: Dictionary) -> void:
 			else "%s lay between" % p.get("barrier", "")
 		_card_box.add_child(_fact("split", "A people since year %d" % (Game.part2_year(float(p["founded_years"]))),
 			"Set apart: %s" % why))
+	# Knowledge travels: how they decide, what they do and what they believe.
+	_add_culture(cu)
 	# Their neighbours.
 	var names := {}
 	for q in so.get("peoples", []):
@@ -517,7 +521,7 @@ func _update_card(state: Dictionary) -> void:
 		var other: int = int(c["b"]) if int(c["a"]) == id else int(c["a"])
 		if not names.has(other):
 			continue
-		_card_box.add_child(_neighbour(names[other], c, id))
+		_card_box.add_child(_neighbour(names[other], c, id, _speech_with(cu, other)))
 	# Their stories, by title; hover tells what each changed.
 	for m in so.get("myths", []):
 		if int(m["people"]) != id:
@@ -589,7 +593,79 @@ func _meter(title: String, v: float, tip: String) -> Control:
 	return row
 
 
-func _neighbour(q: Dictionary, c: Dictionary, me: int) -> Control:
+# --- Knowledge travels: the card's culture rows -------------------------------------------
+
+const PRACTICE_ICONS := ["granary", "canal", "plough", "palisade", "rack"]
+const POLITY_ICONS := ["bands", "council", "chief"]
+
+
+static func _culture_key(cu: Dictionary) -> String:
+	var k := "|c%d" % int(cu.get("polity", 0))
+	for pr in cu.get("practices", []):
+		k += ":%d.%d.%d" % [int(pr["practice"]), int(pr["villages"]), int(pr["knowing"])]
+	for b in cu.get("beliefs", []):
+		k += ":b%d%s" % [int(b["belief"]), "h" if b["held"] else ""]
+	return k
+
+
+func _add_culture(cu: Dictionary) -> void:
+	if cu.is_empty():
+		return
+	# How they decide: one line, the reason on hover.
+	var polity := clampi(int(cu.get("polity", 0)), 0, 2)
+	var seat := String(cu.get("seat_place", ""))
+	var how: String = ["Each band decides for itself", "The elders decide together",
+		"A chief rules" + (" from " + seat if seat != "" else "")][polity]
+	var tip := String(cu.get("polity_why", ""))
+	if float(cu.get("polity_since", -1.0)) > 0.0 and tip != "":
+		tip = "Since year %d: %s" % [Game.part2_year(float(cu["polity_since"])), tip]
+	_card_box.add_child(_fact(POLITY_ICONS[polity], how, tip))
+	# What they do: a glyph a practice, bright where villages use it, faint where it is only known.
+	var practices: Array = cu.get("practices", [])
+	if not practices.is_empty():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		for pr in practices:
+			var used := int(pr["villages"]) > 0
+			var ic := UiIcons.view(PRACTICE_ICONS[clampi(int(pr["practice"]), 0, 4)], 22,
+				UiTheme.VALUE if used else Color(UiTheme.MUTED, 0.45))
+			ic.mouse_filter = Control.MOUSE_FILTER_PASS
+			ic.tooltip_text = _practice_tip(pr)
+			row.add_child(ic)
+		_card_box.add_child(row)
+	# What they believe, once it is held.
+	for b in cu.get("beliefs", []):
+		if b["held"]:
+			_card_box.add_child(_fact("belief", String(b["name"]), String(b["does"])))
+
+
+static func _practice_tip(pr: Dictionary) -> String:
+	var t := String(pr["name"])
+	var word := String(pr.get("word", ""))
+	if word != "":
+		t += ": they call it \"%s\"" % word
+		if String(pr.get("word_from", "")) != "":
+			t += ", a word of %s" % pr["word_from"]
+	var used := int(pr["villages"])
+	var known := int(pr["knowing"])
+	if used > 0:
+		t += "\nUsed in %d %s" % [used, "village" if used == 1 else "villages"]
+	else:
+		t += "\nKnown in %d %s, but no village uses it: it does not fit their land or needs" % [known, "village" if known == 1 else "villages"]
+	if String(pr.get("learned_from", "")) != "":
+		t += "\nLearned from %s" % pr["learned_from"]
+	t += "\n" + String(pr["does"])
+	return t
+
+
+static func _speech_with(cu: Dictionary, other: int) -> float:
+	for sd in cu.get("speech", []):
+		if int(sd["people"]) == other:
+			return float(sd["understanding"])
+	return -1.0
+
+
+func _neighbour(q: Dictionary, c: Dictionary, me: int, understood := -1.0) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -609,6 +685,11 @@ func _neighbour(q: Dictionary, c: Dictionary, me: int) -> Control:
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(l)
+	if understood >= 0.0:
+		# Their speech: the bubbles fade as the tongues part.
+		var sp := UiIcons.view("speech", 16, Color(UiTheme.MUTED, lerpf(0.25, 1.0, understood)))
+		sp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(sp)
 	var days := maxi(1, int(round(float(c["cost"]))))
 	var d := Label.new()
 	d.text = "%d %s" % [days, "day" if days == 1 else "days"]
@@ -629,7 +710,9 @@ func _neighbour(q: Dictionary, c: Dictionary, me: int) -> Control:
 		goods.append("food to us")
 	var what: String = "At war" if war else ["They have met", "They trade", "Raids between them"][state_i]
 	row.tooltip_text = what + ((": " + ", ".join(goods)) if not goods.is_empty() else "") + \
-		("\nHunger beside full stores: raiders may come" if int(c.get("threat", 0)) > 0 else "")
+		("\nHunger beside full stores: raiders may come" if int(c.get("threat", 0)) > 0 else "") + \
+		("" if understood < 0.0 else "\n" + ("They understand each other" if understood >= 0.85
+			else ("They understand each other in part" if understood >= 0.5 else "They need go-betweens to talk")))
 	return row
 
 

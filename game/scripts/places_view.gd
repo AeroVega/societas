@@ -125,7 +125,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 		if key.ends_with("CARD") or fam.begins_with("tree_") or fam == "boulders":
 			continue
 		var mat: ShaderMaterial = stone
-		if fam in ["hut", "hall", "granary", "warehouse"]:
+		if fam in ["hut", "hall", "granary", "warehouse", "seats"]:
 			mat = built
 		elif fam == "crop_field":
 			mat = fields
@@ -248,8 +248,14 @@ func _geo(so: Dictionary) -> String:
 # What a village's models depend on: its place, level, way of life and stores
 # (its food outlook is the shader's: _sync_food).
 static func _village_sig(g: Dictionary) -> String:
-	return "%d:%d:%d:%d:%d:%d" % [int(g["id"]), int(g.get("level", 2)), int(g.get("way", 0)), int(g["cell"]),
-		int(g.get("above_flood", false)), int(float(g.get("stores_years", 1.0)) < 0.08)]
+	return "%d:%d:%d:%d:%d:%d:%d" % [int(g["id"]), int(g.get("level", 2)), int(g.get("way", 0)), int(g["cell"]),
+		int(g.get("above_flood", false)), int(float(g.get("stores_years", 1.0)) < 0.08), _culture_sig(g)]
+
+
+# Knowledge travels: what the village's culture puts on the ground (_culture).
+static func _culture_sig(g: Dictionary) -> int:
+	return int(g.get("practices", 0)) | int(g.get("stone", 0)) << 5 | int(g.get("beliefs", 0)) << 10 \
+		| int(g.get("polity", 0)) << 14 | int(g.get("seat", false)) << 16
 
 
 static func _state_flags(g: Dictionary) -> int:
@@ -412,7 +418,10 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var n_huts: int = HUTS[level]
 	if way == 0:
 		n_huts = maxi(1, n_huts - 1)
-	if level >= 2:
+	if g.get("seat", false):
+		# A chief's seat: the great hall stands where the village hall would.
+		items.append([chunk, _item("seats/chief_hall", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, INHABITED)])
+	elif level >= 2:
 		items.append([chunk, _fed(_item("hall/settled", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, flags), id)])
 	var ring := 0.9 + 0.32 * n_huts
 	for k in n_huts:
@@ -459,9 +468,82 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 				var wall := "walls/terrace_step" if high else "walls/field_wall"
 				var wr := r + 1.0
 				items.append([chunk, _item(wall, c, f, cos(a) * wr, sin(a) * wr, unit, a + PI * 0.5, cell, biome, k, 0)])
-		if level >= 2:
+		if level >= 2 and not (int(g.get("practices", 0)) & (1 << PALISADES)):
 			var ga := rot + PI * 1.5
 			items.append([chunk, _item("walls/gate_wall", c, f, cos(ga) * (ring + 1.2), sin(ga) * (ring + 1.2), unit, ga + PI * 0.5, cell, biome, 3, 0)])
+	_culture(items, chunk, g, c, f, ring, rot, unit, cell, biome)
+
+
+# Knowledge travels: a village shows what its people do, believe and how they
+# decide, so the player reads it from the ground (sim/culture.h). Nothing is
+# drawn for what a village only knows of: only what it uses.
+const GRANARIES := 0
+const CANALS := 1
+const PLOUGH := 2
+const PALISADES := 3
+const DRYING := 4
+const RUN_M := 8.0                   # one palisade or wall model's length
+
+func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, ring: float, rot: float, unit: float,
+		cell: int, biome: int) -> void:
+	var id := int(g["id"])
+	var used := int(g.get("practices", 0))
+	var stone := int(g.get("stone", 0))
+	var beliefs := int(g.get("beliefs", 0))
+	var level := clampi(int(g.get("level", 2)), 0, 3)
+	var way := int(g.get("way", 0))
+	# The palisade (or a drystone wall where timber is short) rings the huts, a gate toward the fields' gap.
+	if used & (1 << PALISADES):
+		var wall_r := ring + 1.2
+		var run_km := RUN_M * SceneryAssets.KM_PER_M
+		var n := maxi(6, ceili(TAU * wall_r / run_km))
+		var ga := rot + PI * 1.5
+		var kind := "defences/stone_wall" if stone & (1 << PALISADES) else "defences/palisade"
+		var s := TAU * wall_r / (float(n) * run_km)  # stretch the runs to close the ring
+		for k in n:
+			var a := ga + TAU * float(k) / n
+			var key := kind
+			if k == 0 and kind == "defences/palisade":
+				key = "defences/palisade_gate"
+			items.append([chunk, _item(key, c, f, cos(a) * wall_r, sin(a) * wall_r, unit * s, a, cell, biome, id + k, 0)])  # along the ring
+	# Canals: channels led out from the river through the fields, in lines of runs.
+	if used & (1 << CANALS) and way == 1:
+		for j in [0, 1, 2].slice(0, 1 + mini(level, 2)):
+			var a := rot + 0.4 + TAU * float(j) / 3.0
+			for k in 4:
+				var r := ring + 2.2 + float(k) * 10.0 * SceneryAssets.KM_PER_M
+				items.append([chunk, _item("works/canal", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j * 5 + k, 0)])  # out from the huts
+	# The plough at work in the fields.
+	if used & (1 << PLOUGH) and way == 1:
+		for j in mini(level, 2) + 1:
+			var a := rot + 1.3 + 2.1 * j
+			var r := ring + 3.6 + 1.4 * _hash(id, j + 201)
+			items.append([chunk, _item("works/plough_team", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0)])
+	# Fish racks by the huts.
+	if used & (1 << DRYING):
+		for j in 1 + mini(level, 2):
+			var a := rot + 0.9 + 0.8 * j
+			var r := ring + 0.4
+			items.append([chunk, _item("works/drying_rack", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0)])
+	# Stores kept against the lean years: a row of raised stores, or clay ones where timber is short.
+	if used & (1 << GRANARIES):
+		var store := "seats/clay_store" if stone & (1 << GRANARIES) else "seats/raised_store"
+		for j in 1 + level:
+			var a := rot + PI - 0.55 - 0.42 * j
+			var r := ring + 0.45
+			items.append([chunk, _item(store, c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0)])
+	# What they believe, set up where all can see it, beside the huts.
+	const SHRINES := ["shrines/river_posts", "shrines/ancestor_stones", "shrines/feast_ground", "shrines/war_poles"]
+	for b in SHRINES.size():
+		if beliefs & (1 << b):
+			var a := rot + 0.35 + 1.55 * b
+			var r := ring * 0.55 + 0.4
+			items.append([chunk, _item(SHRINES[b], c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + b, 0)])
+	# How they decide: the elders' ring in each village of some size (a chief's seat has its hall).
+	if int(g.get("polity", 0)) == 1 and level >= 1:
+		var a := rot + PI * 0.75
+		var r := ring * 0.5
+		items.append([chunk, _item("seats/council_ring", c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id, 0)])
 
 
 # Old village sites: ruins in a ring on their bare ground (Sprint 8's ring);
