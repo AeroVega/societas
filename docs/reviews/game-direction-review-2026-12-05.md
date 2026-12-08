@@ -2,7 +2,7 @@
 
 **Reviewed:** December 5, 2026  
 **Purpose:** Consolidate the design direction established in the brainstorming session and translate it into guidance for future design, art, simulation and roadmap work.  
-**Status:** Directional review. Confirmed principles are distinguished from proposals that still need prototypes. This document does not change Sprint Six or authorize implementation scope for the active sprint.
+**Status:** Directional review. Confirmed principles are distinguished from proposals that still need prototypes. It records design guidance but does not set implementation scope.
 
 ## The central direction
 
@@ -209,12 +209,12 @@ The existing geography pillar remains binding: the player shapes the stage, neve
 
 ## 10. Roadmap implications
 
-The roadmap should treat this direction as cross-cutting work after the active Sprint Six, not as an instruction to expand that sprint.
+The roadmap treats this direction as cross-cutting work. It should guide future society, civilization, art and presentation work.
 
 Recommended sequence for future planning:
 
-1. Finish and evaluate the first repeatable society loop. Do not disrupt Sprint Six; use its playtest and report to understand whether the player has a reason to care about a society over time.
-2. Build on geography-driven peoples and interaction. Sprint Seven's planned divergence, contact, chronicles, river intervention and myths are natural foundations for persistent memory.
+1. Evaluate the first repeatable society loop with players. Use their observations to understand whether the player has a reason to care about a society over time.
+2. Build on geography-driven peoples and interaction. Divergence, contact, chronicles, river intervention and myths are natural foundations for persistent memory.
 3. Prototype one complete historical-memory chain. The flood example is a strong vertical slice because it links player intervention, physical consequence, collective memory, adaptation and visible architecture.
 4. Define the minimum persistent-history model. Decide which events, place states and inherited adaptations must be retained to reproduce a meaningful history without storing every transient detail.
 5. Prototype historical visual layers and asset families. Start with a few biomes and a small number of settlement states; measure rendering cost before broadening.
@@ -237,7 +237,7 @@ Recommended sequence for future planning:
 
 ## 12. What this review does not decide
 
-- It does not change Sprint Six's scope, branch or active work.
+- It does not prescribe implementation scope, sequencing or branch choices for future work.
 - It does not prescribe a particular civilization model, memory data structure or asset pipeline.
 - It does not finalize the three presentation modes.
 - It does not finalize legacy metrics, weights or a composite score.

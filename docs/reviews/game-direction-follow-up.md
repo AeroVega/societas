@@ -1,6 +1,6 @@
 # Societas: follow-up on world memory and peoples
 
-This discussion builds on the [December 5 direction review](game-direction-review-2026-12-05.md). It records design guidance and candidate tests for later sprints, not commitments to a particular sprint or implementation. The [Sprint 8 brief](../sprints/08-world-remembers.md) is the build assignment: one event, one adaptation, one visible trace.
+This discussion builds on the [December 5 direction review](game-direction-review-2026-12-05.md). It records design guidance and candidate tests for future work, not commitments to a particular implementation.
 
 ## What lasts
 
@@ -23,4 +23,4 @@ This discussion builds on the [December 5 direction review](game-direction-revie
 
 ## Visual detail and performance
 
-On build `276cb25`, Connie found the graphics too basic for the finished game she wants. The goal is more visible detail, especially when inspecting a place up close, not necessarily more expensive rendering. Prototype detail by zoom: keep the regional view readable and try reusable silhouettes, textures and small variations at close range. Measure frame times rather than assuming the extra detail is free. For Sprint 8, make the one historical trace recognizable in its surroundings; a general art overhaul is out of scope.
+On build `276cb25`, Connie found the graphics too basic for the finished game she wants. The goal is more visible detail, especially when inspecting a place up close, not necessarily more expensive rendering. Keep the regional view readable and use reusable silhouettes, textures and small variations at close range. Measure frame times rather than assuming the extra detail is free. Historical traces should be recognizable in their surroundings; broad art changes should be planned separately from work on one trace.
