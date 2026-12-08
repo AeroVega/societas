@@ -30,6 +30,8 @@ var main: Node
 var view: Node            # the society view (its zoom band, ground placing and screen helpers)
 var _lines: MeshInstance3D
 var _boats: MultiMeshInstance3D
+var _wakes: MultiMeshInstance3D   # sprint 13: the foam a moving trade boat leaves
+var drive := -1.0                 # sprint 13 captures: the boats' step a frame while paused (-1: follow time)
 var _dots: MultiMeshInstance3D
 var _key := ""
 var _pairs: Array = []    # [{a, b, points: PackedVector3Array, wet: PackedByteArray, goods: Array, open, sea, ...}]
@@ -59,6 +61,17 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_lines.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_lines)
 	_boats = _multimesh("Boats", _boat_mesh())
+	# Sprint 13: the sailing hull model when the scenery's models are there (the old boat otherwise).
+	var hull: Mesh = SceneryAssets.mesh("boats/sailing/LOD0")
+	if hull != null:
+		var bmm := _boats.multimesh
+		bmm.instance_count = 0
+		bmm.use_colors = false
+		bmm.use_custom_data = true
+		bmm.mesh = hull
+		_boats.material_override = SceneryAssets.material(main, 5)
+	_wakes = _multimesh("Wakes", _wake_mesh())
+	_wakes.multimesh.use_colors = false
 	var dot := SphereMesh.new()
 	dot.radius = 1.0
 	dot.height = 2.0
@@ -120,11 +133,49 @@ func _boat_mesh() -> ArrayMesh:
 	return mesh
 
 
+# Sprint 13: a boat's wake, a pale V spreading behind the stern on the water, in the
+# old boat's unit (a unit long, bow along -Z); faint at its far end.
+func _wake_mesh() -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var foam := Color(0.92, 0.96, 1.0, 0.75)
+	var fade := Color(0.92, 0.96, 1.0, 0.0)
+	for side in [-1.0, 1.0]:
+		var a := Vector3(side * 0.10, 0.02, 0.30)
+		var b := Vector3(side * 0.16, 0.02, 0.36)
+		var c := Vector3(side * 0.62, 0.02, 1.70)
+		var d := Vector3(side * 0.48, 0.02, 1.70)
+		for v in [[a, b, c], [a, c, d]]:
+			for k in 3:
+				verts.append(v[k])
+				cols.append(foam if (v[k] == a or v[k] == b) else fade)
+	# The churned water right behind the stern.
+	for v in [Vector3(-0.1, 0.02, 0.3), Vector3(0.1, 0.02, 0.3), Vector3(0.0, 0.02, 0.9)]:
+		verts.append(v)
+		cols.append(foam if v.z < 0.5 else fade)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.render_priority = 3
+	mesh.surface_set_material(0, mat)
+	return mesh
+
+
 func clear() -> void:
 	_key = ""
 	_pairs.clear()
 	_lines.mesh = null
 	_boats.multimesh.instance_count = 0
+	_wakes.multimesh.instance_count = 0
 	_dots.multimesh.instance_count = 0
 
 
@@ -259,15 +310,19 @@ func _process(delta: float) -> void:
 func _move(delta: float) -> void:
 	if not view.visible or _pairs.is_empty() or view.zoom_band() == 2:
 		_boats.multimesh.instance_count = 0
+		_wakes.multimesh.instance_count = 0
 		_dots.multimesh.instance_count = 0
 		return
 	var running: bool = not main.state.get("paused", true)
-	if running and not UiMotion.reduced():
+	if drive >= 0.0:
+		_phase += drive  # a capture steps the boats a fixed amount a frame (sprint 13)
+	elif running and not UiMotion.reduced():
 		# Human pace: boats cross in about half a minute whatever the speed.
 		_phase += minf(delta, 0.1) * 0.035
 	var planet_km: float = view._planet_km()
 	var band: int = view.zoom_band()
-	var boat_km := 4.0 if band == 0 else 12.0
+	# Sprint 13: the sailing model is slimmer than the old boat; it draws longer to read as well.
+	var boat_km := (4.0 if band == 0 else 12.0) * (1.8 if _boats.multimesh.use_custom_data else 1.0)
 	var dot_km := 0.5 if band == 0 else 1.3
 	var boats: Array = []  # [Transform3D]
 	var dots: Array = []   # [Transform3D, Color]
@@ -311,10 +366,24 @@ func _move(delta: float) -> void:
 				var s := dot_km / planet_km
 				dots.append([Transform3D(Basis().scaled(Vector3(s, s, s)), pt + pt.normalized() * s), col])
 	var bm := _boats.multimesh
+	# Sprint 13: the sailing hull made in Blender (14 m at the model's scale) at the old boat's
+	# drawn length, its sail set, with a wake behind it: the trade's boats. Boats that only
+	# dress a harbour (PlacesView) are smaller, their sails furled, moored or drawn up, and never move.
+	var hull: Mesh = SceneryAssets.mesh("boats/sailing/%s" % ("LOD0" if band == 0 else "LOD1"))
+	if hull != null and bm.mesh != hull:
+		bm.mesh = hull
+	var per_m := 1.0 / 14.0 if hull != null else 1.0
 	bm.instance_count = boats.size()
+	_wakes.multimesh.instance_count = boats.size() if hull != null else 0
 	for i in boats.size():
-		bm.set_instance_transform(i, boats[i])
-		bm.set_instance_color(i, Color.WHITE)
+		var t: Transform3D = boats[i]
+		var hb := Transform3D(t.basis.scaled_local(Vector3(per_m, per_m, per_m)), t.origin)
+		bm.set_instance_transform(i, hb if hull != null else t)
+		if hull != null:
+			bm.set_instance_custom_data(i, Color(-1.0, 8.0, fposmod(i * 0.618, 1.0), 0.0))
+			_wakes.multimesh.set_instance_transform(i, t)
+		else:
+			bm.set_instance_color(i, Color.WHITE)
 	var dm := _dots.multimesh
 	dm.instance_count = dots.size()
 	for i in dots.size():

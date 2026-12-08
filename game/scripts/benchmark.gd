@@ -43,6 +43,11 @@ const PART2_SEGMENTS := [
 	["Part 2, 30 years/s, planet view", 30.0, "orbit"],
 	["Part 2, 1 year/s, rain armed", 1.0, "tool"],
 	["Part 2, 1 year/s, river tool armed", 1.0, "river"],
+	# Sprint 13: the views the visual overhaul draws for, held at one zoom
+	# each (the homeland segments above swing between them): close up over
+	# the homeland's villages, and regional.
+	["Part 2, 1 year/s, close-up", 1.0, "close"],
+	["Part 2, 1 year/s, regional", 1.0, "regional"],
 ]
 
 var main: Node
@@ -54,6 +59,7 @@ func run(main_node: Node, out_path: String) -> void:
 	var tree: SceneTree = main.get_tree()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
+	RenderingServer.viewport_set_measure_render_time(main.get_viewport().get_viewport_rid(), true)
 	main.ui.visible = true
 	var results := []
 	var t_start := Time.get_ticks_usec()
@@ -73,7 +79,13 @@ func run(main_node: Node, out_path: String) -> void:
 		await _load_part2(tree, late)
 	else:
 		await _enter_part2(tree)
+	var only := ""  # --only=<text>: the Part 2 segments whose label holds it (a quick look at one zoom)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			only = a.trim_prefix("--only=")
 	for seg in PART2_SEGMENTS:
+		if only != "" and not String(seg[0]).contains(only):
+			continue
 		results.append(await _segment(tree, seg[0], seg[1] if seg[1] is int else main.part2_speed(seg[1]), seg[2]))
 	main.set_tool(-1)
 	var all_frames := PackedFloat64Array()
@@ -164,6 +176,7 @@ var _proc_sum := 0.0
 var _proc_n := 0
 var _draw_sum := 0.0
 var _prim_sum := 0.0
+var _gpu_sum := 0.0               # sprint 13: the viewport's GPU render time (ms)
 
 
 func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dictionary:
@@ -185,7 +198,7 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	var undos := 0
 	var last_event := -100.0
 	var events := 0
-	var part2 := sculpt in ["homeland", "orbit", "tool", "river"]
+	var part2 := sculpt in ["homeland", "orbit", "tool", "river", "close", "regional"]
 	if part2:
 		if sculpt == "orbit" and main.region_view.active:
 			main.toggle_region_view()
@@ -205,6 +218,7 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 			_proc_n += 1
 			_draw_sum += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 			_prim_sum += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+			_gpu_sum += RenderingServer.viewport_get_measured_render_time_gpu(main.get_viewport().get_viewport_rid())
 		prev = now
 		if main.state.get("paused", false) and part2:
 			main.set_paused(false)
@@ -215,6 +229,12 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 			main.region_view._target_dist = 0.07 + 0.035 * sin(t * 0.4)
 			if sculpt in ["tool", "river"]:
 				main.set_tool_target(home.rotated(Vector3.UP, 0.04 * sin(t * 0.9)).rotated(Vector3.RIGHT, 0.04 * cos(t * 0.7)))
+			continue_overlays(t)
+		elif sculpt in ["close", "regional"]:
+			# Sprint 13: a slow turn around the homeland at one zoom.
+			main.region_view.heading = t * TAU / 30.0
+			main.region_view.tilt = deg_to_rad(38.0 + 6.0 * sin(t * 0.5))
+			main.region_view._target_dist = (0.018 + 0.006 * sin(t * 0.4)) if sculpt == "close" else (0.10 + 0.02 * sin(t * 0.4))
 			continue_overlays(t)
 		elif sculpt == "orbit":
 			main.rig.set_view(atan2(home.x, home.z) + 0.6 * sin(t * TAU / 15.0), asin(home.y) + 0.2 * sin(t * 0.5), 1.8 + 0.6 * sin(t * 0.45))
@@ -286,6 +306,8 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	r["process_ms"] = _proc_sum / maxf(1.0, _proc_n)
 	r["draw_calls"] = _draw_sum / maxf(1.0, _proc_n)
 	r["primitives"] = _prim_sum / maxf(1.0, _proc_n)
+	r["gpu_ms"] = _gpu_sum / maxf(1.0, _proc_n)
+	_gpu_sum = 0.0
 	_proc_sum = 0.0
 	_proc_n = 0
 	_draw_sum = 0.0
@@ -326,6 +348,7 @@ func _stats(frames: PackedFloat64Array) -> Dictionary:
 		"avg_fps": 1000.0 * n / total,
 		"low_1pct_fps": 1000.0 * worst / worst_sum,
 		"avg_frame_ms": total / n,
+		"p50_frame_ms": sorted[int(0.5 * (n - 1))],
 		"p99_frame_ms": sorted[int(0.99 * (n - 1))],
 		"max_frame_ms": sorted[n - 1],
 		"frames_over_16_7ms": frames.size() - _count_below(sorted, 16.7),

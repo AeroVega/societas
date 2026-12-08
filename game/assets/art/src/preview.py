@@ -1,0 +1,86 @@
+# Renders a contact sheet of built families (LOD0 by default) for review:
+#
+#   blender --background --factory-startup --python game/assets/art/src/preview.py -- <out.png> [--lod=1|CARD] [--root=<dir>] [family ...]
+import math
+import os
+import sys
+
+import bpy
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import societas_art  # noqa: E402
+
+args = sys.argv[sys.argv.index("--") + 1:]
+out = args.pop(0)
+lod = "LOD0"
+root = os.path.normpath(os.path.join(HERE, ".."))
+names = []
+for a in args:
+    if a.startswith("--lod="):
+        v = a[len("--lod="):]
+        lod = "CARD" if v == "CARD" else "LOD" + v
+    elif a.startswith("--root="):
+        root = a[len("--root="):]
+    else:
+        names.append(a)
+names = names or societas_art.FAMILIES
+
+bpy.ops.wm.read_homefile(use_empty=True)
+scene = bpy.context.scene
+fam = societas_art._families()
+row = 0
+size = {"trees": 22.0, "farm": 26.0, "buildings": 22.0, "boats": 18.0, "props": 3.0, "ways": 16.0, "walls": 12.0, "rocks": 6.0, "ruins": 10.0}
+y = 0.0
+max_x = 0.0
+for n in names:
+    folder = fam[n][0]
+    path = os.path.join(root, folder, n + ".blend")
+    with bpy.data.libraries.load(path) as (src, dst):
+        dst.objects = [o for o in src.objects if o.endswith(lod)]
+    step = size[folder]
+    scale = 14.0 / step
+    for i, ob in enumerate(dst.objects):
+        if ob is None:
+            continue
+        scene.collection.objects.link(ob)
+        ob.location = (i * 16.0, y, 0.0)
+        ob.scale = (scale, scale, scale)
+        max_x = max(max_x, i * 16.0)
+    y -= 16.0
+
+# Ground, sun, sky.
+bpy.ops.mesh.primitive_plane_add(size=1.0, location=(max_x / 2, y / 2 + 8, -0.05))
+g = bpy.context.active_object
+g.scale = (max_x + 60, -y + 60, 1)
+gm = bpy.data.materials.new("ground")
+gm.use_nodes = True
+gm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.20, 0.22, 0.14, 1)
+g.data.materials.append(gm)
+sun = bpy.data.lights.new("sun", 'SUN')
+sun.energy = 4.0
+sun.angle = math.radians(8)
+so = bpy.data.objects.new("sun", sun)
+so.rotation_euler = (math.radians(50), math.radians(10), math.radians(-35))
+scene.collection.objects.link(so)
+world = bpy.data.worlds.new("w")
+world.use_nodes = True
+world.node_tree.nodes["Background"].inputs[0].default_value = (0.55, 0.65, 0.8, 1)
+world.node_tree.nodes["Background"].inputs[1].default_value = 0.9
+scene.world = world
+cam = bpy.data.cameras.new("cam")
+cam.type = 'ORTHO'
+cam.ortho_scale = max(max_x + 24, -y + 10) * 1.05
+co = bpy.data.objects.new("cam", cam)
+cx, cy = max_x / 2, y / 2 + 8
+co.location = (cx, cy - 60, 55)
+co.rotation_euler = (math.radians(48), 0, 0)
+scene.collection.objects.link(co)
+scene.camera = co
+scene.render.engine = 'BLENDER_EEVEE' if 'BLENDER_EEVEE' in [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items] else 'BLENDER_EEVEE_NEXT'
+scene.render.resolution_x = 1800
+scene.render.resolution_y = int(1800 * (-y + 30) / (max_x + 24) * 0.75)
+scene.render.filepath = out
+scene.view_settings.view_transform = 'Standard'
+bpy.ops.render.render(write_still=True)
+print("PREVIEW", out)
