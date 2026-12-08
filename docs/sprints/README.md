@@ -56,9 +56,9 @@ The [roadmap](../../ROADMAP.md) is the source for the full long-term milestone l
 
 ## How to use these files
 
-- `NN-name.md`: the sprint brief. A brief may be ready, draft-only or historical; use the status table above.
-- `NN-name-plan.md`: the implementation plan and phase tracking for that sprint.
-- `NN-name/REPORT.md`: the delivered work, verification, limitations and review handoff.
+- `sprint-name.md`: the sprint brief. A brief may be ready, draft-only or historical; use the status table above.
+- `sprint-name-plan.md`: the implementation plan and phase tracking for that sprint.
+- `sprint-name/REPORT.md`: the delivered work, verification, limitations and review handoff.
 - Supporting design reviews and screenshots stay beside the sprint report they belong to.
 
 Do not treat an old prompt as a current task brief. Check this page and the linked roadmap first.
