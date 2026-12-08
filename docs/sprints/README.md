@@ -2,7 +2,7 @@
 
 ## Reports
 
-- [Sprint 14: graphics believability](14-graphics-believability.md)
+- [Sprint 14: graphics believability](graphics-believability.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
 

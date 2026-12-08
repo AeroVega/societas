@@ -1,6 +1,6 @@
 # Societas technical design
 
-Dec 3, 2026. Decision log updated Dec 7, 2026.
+Dec 3, 2026. Decision log updated Dec 8, 2026.
 
 This document records the technical decisions behind the simulation and its link to Godot. [design-notes.md](design-notes.md) holds the game vision and stays the source for *what* the game is; this document covers *how* it is built. [architecture.md](architecture.md) covers repository layout.
 
