@@ -37,7 +37,6 @@ global uniform float u_planet_time;
 uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
 uniform int kind = 0;                 // 0 plants, 1 buildings, 2 fields, 3 stone and wood, 4 moored boats, 5 trade boats
 uniform float society_season = 1.0;   // the society's season, 0..4 (0, 1 and 2 grow; the harvest ends 2; 3 is lean)
-uniform float grow_with_distance = 0.0;  // 1: grow with the camera's height (buildings, so places read from farther)
 // Each village's food outlook by group id (places_view.gd _sync_food): 0 enough, 1/3 lean, 2/3 hungry.
 uniform sampler2D village_food : filter_nearest, repeat_disable;
 // The distance band a node draws (world units from the camera, places_view.gd): an
@@ -129,7 +128,8 @@ void vertex() {
 		float ph = v_seed * 6.283;
 		VERTEX.y += 0.12 * sin(t * 1.15 + ph) + VERTEX.x * 0.03 * sin(t * 0.83 + ph * 2.0);
 	}
-	scale *= mix(1.0, clamp(u_camera_altitude / 0.02, 1.0, 2.4), grow_with_distance);
+	// Sprint 14: no scale by the camera's height. A model keeps its size on the land at every
+	// zoom (they grew up to 2.4 times from afar before, so places outgrew the trees and fields).
 	VERTEX *= scale;
 	v_normal_ws = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }

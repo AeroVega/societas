@@ -7,8 +7,11 @@
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1
-#   tools/ci.ps1 [-NoBuild] [-SkipGodot] [-SkipLauncher]
-param([switch]$NoBuild, [switch]$SkipGodot, [switch]$SkipLauncher)
+#   tools/ci.ps1 [-NoBuild] [-SkipGodot] [-SkipLauncher] [-SkipChecked] [-OnlyChecked]
+# Sprint 14: GitHub runs the suite as two jobs side by side (-SkipChecked, and
+# -OnlyChecked: the bounds-checked native tests alone), so the slow checked
+# build and run no longer follow the rest. Neither flag: everything, as before.
+param([switch]$NoBuild, [switch]$SkipGodot, [switch]$SkipLauncher, [switch]$SkipChecked, [switch]$OnlyChecked)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
@@ -72,34 +75,40 @@ Invoke-Stage "1. Source and repository hygiene" {
 
 Invoke-Stage "2. C++ build and native simulation tests" {
     if (-not $NoBuild) {
-        Invoke-SCons
-        Invoke-SCons -Arguments @("tests")
-        Invoke-SCons -Arguments @("tests_checked")
+        # One SCons run for all the targets wanted: it reads the build files and checks the
+        # dependency tree once, and builds the independent targets side by side.
+        $targets = @()
+        if (-not $OnlyChecked) { $targets += @("extension", "tests") }
+        if (-not $SkipChecked) { $targets += "tests_checked" }
+        Invoke-SCons -Arguments $targets
     }
 
     Push-Location $root
     try {
-        Write-Host "Running build/sim_tests.exe..."
-        & (Join-Path $root "build\sim_tests.exe")
-        if ($LASTEXITCODE -ne 0) { throw "build/sim_tests.exe failed with exit code $LASTEXITCODE" }
-
-        Write-Host "Running build/sim_tests_checked.exe (_GLIBCXX_ASSERTIONS subset)..."
-        # Sprint 12 (review section 4): Part 2's society, peoples, motion, land tools, chronicles, trade and saves too.
-        & (Join-Path $root "build\sim_tests_checked.exe") "-tc=*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*memory*,*undo*,*society*,*peoples*,*motion*,*land*,*chronicles*,*war*,*trade*,*save*"
-        if ($LASTEXITCODE -ne 0) { throw "build/sim_tests_checked.exe failed with exit code $LASTEXITCODE" }
+        if (-not $OnlyChecked) {
+            Write-Host "Running build/sim_tests.exe..."
+            & (Join-Path $root "build\sim_tests.exe")
+            if ($LASTEXITCODE -ne 0) { throw "build/sim_tests.exe failed with exit code $LASTEXITCODE" }
+        }
+        if (-not $SkipChecked) {
+            Write-Host "Running build/sim_tests_checked.exe (_GLIBCXX_ASSERTIONS subset)..."
+            # Sprint 12 (review section 4): Part 2's society, peoples, motion, land tools, chronicles, trade and saves too.
+            & (Join-Path $root "build\sim_tests_checked.exe") "-tc=*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*memory*,*undo*,*society*,*peoples*,*motion*,*land*,*chronicles*,*war*,*trade*,*save*"
+            if ($LASTEXITCODE -ne 0) { throw "build/sim_tests_checked.exe failed with exit code $LASTEXITCODE" }
+        }
     } finally {
         Pop-Location
     }
 }
 
-if (-not $SkipGodot) {
+if (-not $SkipGodot -and -not $OnlyChecked) {
     Invoke-Stage "3. Headless Godot extension and play-scene tests" {
         & "$PSScriptRoot\smoke-test.ps1" -NoBuild
         if ($LASTEXITCODE -ne 0) { throw "smoke-test.ps1 failed with exit code $LASTEXITCODE" }
     }
 }
 
-if (-not $SkipLauncher) {
+if (-not $SkipLauncher -and -not $OnlyChecked) {
     Invoke-Stage "4. Go launcher vet and unit tests" {
         Push-Location (Join-Path $root "tools\launcher")
         try {

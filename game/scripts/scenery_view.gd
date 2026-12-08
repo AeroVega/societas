@@ -24,6 +24,10 @@ const REBUILD_S := 0.15             # new tiles and band changes are drawn at mo
 const UPLOAD_US := 1500             # buffer uploads a frame (µs)
 const MAX_TILES := 1400             # tiles held before the farthest out of sight are forgotten
 
+const DRY_MIN_M := 2.0              # a sample is land when the drawn ground stands this far above the sea
+const TREE_RIVER_KM := 0.8          # a tree keeps this far from a river's bank (its crown is about 0.7 km across at the diorama scale)
+const STONE_RIVER_KM := 0.4
+
 const SWAY := 128
 const CLEARABLE := 32
 const DECIDUOUS := 256
@@ -140,8 +144,8 @@ func _step() -> void:
 		return
 	# The ground's placing: the patch, its exaggeration, reshaped land.
 	var so: Dictionary = main.state.get("society", {})
-	var geo := "%s|%.1f|%d|%.3f|%d|%d" % [str(rv.center), rv.radius_km, rv.side, main.globe.exaggeration_now,
-		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1))]
+	var geo := "%s|%.1f|%d|%.3f|%d|%d|%d" % [str(rv.center), rv.radius_km, rv.side, main.globe.exaggeration_now,
+		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_mask.serial]
 	if geo != _geo_key:
 		clear()
 		_geo_key = geo
@@ -265,7 +269,9 @@ func _sample(key: Vector2i, fine: bool) -> void:
 	_pending[key] = true
 	var job := {"key": key, "steps": steps, "spacing": spacing, "coarse": not fine, "pts": pts, "cells": ms.get("cells", PackedInt32Array()),
 		"height": ms.get("height_m", PackedFloat32Array()), "biomes": _biomes, "planet_km": _planet_km,
-		"patch_km": rv.radius_km, "centre": _dir(x0 + TILE_KM * 0.5, y0 + TILE_KM * 0.5), "geo": _geo_key}
+		"patch_km": rv.radius_km, "centre": _dir(x0 + TILE_KM * 0.5, y0 + TILE_KM * 0.5), "geo": _geo_key,
+		"rivers": main.society_view.river_mask, "sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0)),
+		"exaggeration": main.globe.exaggeration_now}
 	WorkerThreadPool.add_task(_place.bind(job), false, "scenery tile")
 
 
@@ -300,12 +306,20 @@ func _place(job: Dictionary) -> void:
 		return
 	var spacing: float = job["spacing"]
 	var coarse: bool = job["coarse"]
+	# Sprint 14: land by the ground as drawn (the sample's own point), and clear of the drawn rivers.
+	var rivers: RiverMask = job["rivers"]
+	var sea_m: float = job["sea_m"]
+	var per_m := float(job["exaggeration"]) / (planet_km * 1000.0)   # drawn radius per metre of height
+	var wet := PackedByteArray()
+	wet.resize(n)
+	for k in n:
+		wet[k] = 1 if (pts[k].length() - 1.0) / per_m - sea_m < DRY_MIN_M else 0
 	# Each of a sample's two places; a coarse tile is the card band's already thinned share.
 	var p_tree := spacing * spacing * 0.5 / (CARD_KEEP if coarse else 1)
 	for idx in n:
 		var h: float = height[idx]
-		if h < 4.0:
-			continue  # the sea and the shore's edge
+		if h < 4.0 or wet[idx] == 1:
+			continue  # the sea and the shore's edge, as the land is drawn
 		var gx := idx % steps
 		var gy := idx / steps
 		# Slope (m per km) from the neighbouring samples.
@@ -337,6 +351,12 @@ func _place(job: Dictionary) -> void:
 				if t == 1:
 					var off := side.rotated(up, q3 * TAU) * (spacing * 0.45 / planet_km) * at.length()
 					where = at + off
+					# The place beside it is a guess at the ground: it needs dry ground all round.
+					if gx == 0 or gy == 0 or gx + 1 >= steps or gy + 1 >= steps or wet[idx - 1] == 1 or wet[idx + 1] == 1 \
+							or wet[idx - steps] == 1 or wet[idx + steps] == 1:
+						continue
+				if not rivers.is_empty() and rivers.clearance(rivers.local_of(where)) < TREE_RIVER_KM:
+					continue
 				var pick := q2
 				for e in spec[1]:
 					pick -= float(e[2])
@@ -352,7 +372,7 @@ func _place(job: Dictionary) -> void:
 		if not placed and not coarse:
 			var dry := 1.0 if biome in [5, 6, 10] else 0.0
 			var p_rock := 0.012 + 0.16 * smoothstep(120.0, 420.0, slope) + 0.06 * smoothstep(1500.0, 3000.0, h) + 0.035 * dry
-			if r2 < p_rock:
+			if r2 < p_rock and (rivers.is_empty() or rivers.clearance(rivers.local_of(at)) >= STONE_RIVER_KM):
 				_add(items, "boulders/" + ROCKS[int(r3 * 2.999)], at, unit * lerpf(0.7, 1.7, r1), r1 * TAU, cell, biome, r3, 0)
 	_finish(job, items)
 

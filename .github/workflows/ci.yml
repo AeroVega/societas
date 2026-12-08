@@ -38,16 +38,26 @@ jobs:
         with:
           go-version-file: tools/launcher/go.mod
 
-      - name: Cache SCons and godot-cpp
+      # Sprint 14: godot-cpp as built, not only SCons's cache of its objects. With the objects
+      # and SCons's record of them (.sconsign.dblite) restored, SCons finds the 3,000 objects
+      # and the library current; from the object cache alone it retrieved every object and
+      # archived the library again, about 5.5 of a run's 17 minutes. Keyed by godot-cpp alone.
+      - name: Cache godot-cpp
         uses: actions/cache@v4
         with:
           path: |
             extern/godot-cpp/gen
             extern/godot-cpp/bin
-            .scons_cache
-          key: ${{ runner.os }}-mingw-scons-${{ hashFiles('.gitmodules', 'extern/godot-cpp/SConstruct', 'extern/godot-cpp/gdextension/**') }}-${{ hashFiles('SConstruct', 'sim/**') }}
+            extern/godot-cpp/src/**/*.o
+            .sconsign.dblite
+          key: ${{ runner.os }}-mingw-godot-cpp-${{ hashFiles('.gitmodules', 'extern/godot-cpp/SConstruct', 'extern/godot-cpp/gdextension/**', 'extern/godot-cpp/tools/**') }}
+
+      - name: Cache the simulation's objects
+        uses: actions/cache@v4
+        with:
+          path: .scons_cache
+          key: ${{ runner.os }}-mingw-scons-${{ hashFiles('SConstruct', 'sim/**') }}
           restore-keys: |
-            ${{ runner.os }}-mingw-scons-${{ hashFiles('.gitmodules', 'extern/godot-cpp/SConstruct', 'extern/godot-cpp/gdextension/**') }}-
             ${{ runner.os }}-mingw-scons-
 
       - name: Cache Godot 4.7.2
@@ -74,4 +84,40 @@ jobs:
 
       - name: Run CI suite
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1 -SkipChecked
+
+  # Sprint 14: the bounds-checked native tests (a separate build and about four
+  # minutes of tests) run beside the suite above, on their own runner, not after it.
+  checked:
+    name: Checked native tests
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      SCONS_CACHE: ${{ github.workspace }}\.scons_cache
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install SCons
+        shell: pwsh
+        run: python -m pip install --upgrade pip scons
+
+      - name: Cache the checked tests' objects
+        uses: actions/cache@v4
+        with:
+          path: .scons_cache
+          key: ${{ runner.os }}-mingw-checked-${{ hashFiles('SConstruct', 'sim/**') }}
+          restore-keys: |
+            ${{ runner.os }}-mingw-checked-
+
+      - name: Run the checked tests
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1 -OnlyChecked

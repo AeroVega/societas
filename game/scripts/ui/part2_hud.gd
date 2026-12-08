@@ -988,6 +988,7 @@ func _process(_delta: float) -> void:
 	if over_ui or main.weather_tool >= 0 or (mouse == _last_mouse and view == _tip_view and (unchanged or recent)):
 		if over_ui or main.weather_tool >= 0:
 			_set_tip({})
+			main.society_view.set_focus({})   # sprint 14: nothing under the pointer lights up
 		_last_mouse = mouse
 		return
 	_last_mouse = mouse

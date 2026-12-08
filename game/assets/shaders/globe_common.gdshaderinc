@@ -294,7 +294,7 @@ vec3 region_haze(vec3 col, vec3 up) {
 	}
 	if (region_ring > 0.0) {
 		// Refined cartographic compass ring around the known world from orbit.
-		float ring_w = max(fwidth(ang) * 1.8, 0.0014);
+		float ring_w = clamp(fwidth(ang) * 1.8, 0.0014, 0.004);  // sprint 14: never a broad band at a grazing view
 		float core = 1.0 - smoothstep(0.0, ring_w, abs(ang - region_angle));
 		float halo = (1.0 - smoothstep(0.0, ring_w * 4.5, abs(ang - region_angle))) * 0.25;
 		vec3 tangent = up - region_dir * dot(up, region_dir);
@@ -303,7 +303,7 @@ vec3 region_haze(vec3 col, vec3 up) {
 		float theta = atan(dot(tangent, rn), dot(tangent, re));
 		float dash = smoothstep(0.15, 0.45, abs(sin(theta * 36.0)));
 		float strength = clamp(core * mix(0.45, 1.0, dash) + halo, 0.0, 1.0);
-		col = mix(col, vec3(0.98, 0.89, 0.66), strength * 0.65 * region_ring);
+		col = mix(col, vec3(0.98, 0.89, 0.66), strength * 0.40 * region_ring);
 	}
 	return col;
 }
@@ -554,13 +554,17 @@ vec3 lit(vec3 col, vec3 nw, vec3 up, vec2 air) {
 		float trail = ahead < 0.0 ? exp(ahead / (0.25 * shock_radius + 1e-4)) * 0.45 : 0.0;
 		col = mix(col, vec3(1.0, 0.92, 0.78), clamp(max(edge, trail), 0.0, 1.0) * shock_alpha);
 	}
-	float breathe = 0.7 + 0.3 * sin(TIME * 3.1);
 	for (int i = 0; i < mark_count; i++) {
+		// Sprint 14: a thin line, a few km wide however big the ring (at least about a pixel and a
+		// half), still at rest. A mark whose alpha is above 1 is the one in focus (the pointer is
+		// in it, or a tool shows it): its line is the alpha less 1, and the ring is filled softly.
+		float focus = step(1.0, mark_colors[i].a);
+		float strength = mark_colors[i].a - focus;
 		float ang = acos(clamp(dot(up, marks[i].xyz), -1.0, 1.0));
-		float width = max(marks[i].w * 0.06, 0.0015);
+		float width = max(clamp(marks[i].w * 0.012, 0.0006, 0.0016), fwidth(ang) * 1.5);
 		float ring = 1.0 - smoothstep(0.0, width, abs(ang - marks[i].w));
-		float inside = (1.0 - smoothstep(marks[i].w * 0.85, marks[i].w, ang)) * 0.12;
-		col = mix(col, mark_colors[i].rgb, clamp(max(ring * 0.9, inside), 0.0, 1.0) * mark_colors[i].a * breathe);
+		float inside = (1.0 - smoothstep(marks[i].w * 0.85, marks[i].w, ang)) * 0.10 * focus;
+		col = mix(col, mark_colors[i].rgb, clamp(max(ring * strength, inside * strength), 0.0, 1.0));
 	}
 	if (probe_on > 0.0) {
 		float ang = acos(clamp(dot(up, probe_dir), -1.0, 1.0));

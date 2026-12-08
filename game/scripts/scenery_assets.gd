@@ -70,8 +70,8 @@ static var _materials := {}
 static var _palette: ImageTexture
 
 
-static func material(main: Node, kind: int, grow := false) -> ShaderMaterial:
-	var key := "%d|%s" % [kind, str(grow)]
+static func material(main: Node, kind: int) -> ShaderMaterial:
+	var key := str(kind)
 	if _materials.has(key) and is_instance_valid(_materials[key]):
 		return _materials[key]
 	if _palette == null:
@@ -80,7 +80,6 @@ static func material(main: Node, kind: int, grow := false) -> ShaderMaterial:
 	m.shader = load("res://assets/shaders/scenery.gdshader")
 	m.set_shader_parameter("palette", _palette)
 	m.set_shader_parameter("kind", kind)
-	m.set_shader_parameter("grow_with_distance", 1.0 if grow else 0.0)
 	main.globe.add_surface_material(m)
 	_materials[key] = m
 	return m

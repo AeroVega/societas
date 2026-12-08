@@ -42,4 +42,5 @@ These are not evidence of shipped behavior. Recheck each against the preceding s
 
 11. **The Trade Overhaul** (done, merged in PR #25): [kickoff and draft](sprints/11-the-trade-overhaul.md). Biome advantages, a deeper economy, seafaring trade between known settlements, and a best-effort pass on the Sprint 10 playtest feedback.
 12. **Hardening** (done; PR open, not merged): [kickoff](sprints/12-hardening.md), [report](sprints/12-hardening/REPORT.md). No new features: the planet frozen at the commit, rain from reshaped land, planet years, food by biome, the frame and tick budget, threads and saves, and the rest of the Dec 6 adversarial review.
+14. **Graphics believability** (PR open): [note](sprints/14-graphics-believability.md). Assets kept off rivers and the sea, one size at every zoom, rings and routes that rest quietly and light under the pointer, and faster CI and benchmark runs.
 13. **The Visual Overhaul** (kickoff ready): [kickoff](sprints/13-the-visual-overhaul.md). A graphics-only sprint that adds detail and distinguishes scenery from gameplay signals, after Sprint 12 frees the frame budget.

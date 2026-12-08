@@ -25,6 +25,8 @@ const BOATS_ROUTE := 6
 const DOTS_MAX := 80
 const DOTS_ROUTE := 6
 const SHOWN_CLOSED_YEARS := 10.0
+const REST_ALPHA := 0.38           # a line's opacity at rest
+const MODEL_BOAT_M := 14.0         # the sailing hull's length at the model's scale
 
 var main: Node
 var view: Node            # the society view (its zoom band, ground placing and screen helpers)
@@ -265,9 +267,10 @@ func sync(state: Dictionary) -> void:
 		if band == 1 and open and traffic < 10.0:
 			continue  # regional: only routes that carry something worth seeing
 		_pairs.append(p)
-		var width_km := (0.6 if band == 0 else 1.5) * (1.0 + 0.3 * clampf(log(1.0 + traffic) / log(10.0) - 1.0, 0.0, 3.0))
+		# Sprint 14: thinner and fainter at rest; the pointer on a line brightens it (hover_info).
+		var width_km := (0.4 if band == 0 else 1.0) * (1.0 + 0.3 * clampf(log(1.0 + traffic) / log(10.0) - 1.0, 0.0, 3.0))
 		var col: Color = GOOD_COLOURS[clampi(int(p["main_good"]), 0, 6)] if open else CLOSED
-		col.a = 0.65 if open else 0.4
+		col.a = REST_ALPHA if open else REST_ALPHA * 0.6
 		var wet: PackedByteArray = p["wet"]
 		for i in placed.size() - 1:
 			var at_sea := i < wet.size() and i + 1 < wet.size() and (wet[i] == 1 or wet[i + 1] == 1)
@@ -322,8 +325,10 @@ func _move(delta: float) -> void:
 	var planet_km: float = view._planet_km()
 	var band: int = view.zoom_band()
 	# Sprint 13: the sailing model is slimmer than the old boat; it draws longer to read as well.
-	var boat_km := (4.0 if band == 0 else 12.0) * (1.8 if _boats.multimesh.use_custom_data else 1.0)
-	var dot_km := 0.5 if band == 0 else 1.3
+	# Sprint 14: the same size at every zoom, and the size of the harbours' own boats (a 14 m
+	# hull at the places' scale), not three times larger from the regional view.
+	var boat_km := MODEL_BOAT_M * SceneryAssets.KM_PER_M * PlacesView.PLACE_SCALE * 1.1
+	var dot_km := 0.45
 	var boats: Array = []  # [Transform3D]
 	var dots: Array = []   # [Transform3D, Color]
 	for p in _pairs:
@@ -420,7 +425,10 @@ func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
 		for k in pts.size():
 			var s: Vector2 = view._screen_point(cam, pts[k])
 			if s.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, s).distance_to(screen) < 7.0:
-				return route_info(p, groups, so)
+				var tip := route_info(p, groups, so)
+				var lit: Color = SEA if p["wet"].has(1) and p["open"] else (GOOD_COLOURS[clampi(int(p["main_good"]), 0, 6)] if p["open"] else CLOSED)
+				tip["focus"] = {"path": pts, "colour": Color(lit.lerp(Color.WHITE, 0.3), 0.95), "width_km": 1.2 if view.zoom_band() == 0 else 2.6}
+				return tip
 			prev = s
 	return {}
 

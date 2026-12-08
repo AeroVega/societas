@@ -14,7 +14,8 @@
 # Run through tools/benchmark.ps1.
 extends RefCounted
 
-const SEGMENT_SECONDS := 15.0
+const SEGMENT_SECONDS := 15.0   # a reportable run; --segment-seconds=<n> shortens it for a quick look (the 1% low is noisier)
+var segment_seconds := SEGMENT_SECONDS
 const WARMUP_SECONDS := 1.0
 # [label, speed index, action: "" none, "sculpt" drags, "undo" drags with an
 # undo after every second one, "age" one volcanic age, "ages" a new age every
@@ -64,7 +65,15 @@ func run(main_node: Node, out_path: String) -> void:
 	var results := []
 	var t_start := Time.get_ticks_usec()
 	var part1 := not OS.get_cmdline_user_args().has("--part2-only")
+	var part1_only := ""  # --only=<text> picks the segments of both parts whose label holds it
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--segment-seconds="):
+			segment_seconds = clampf(float(a.trim_prefix("--segment-seconds=")), 3.0, 60.0)
+		elif a.begins_with("--only="):
+			part1_only = a.trim_prefix("--only=")
 	for seg in (SEGMENTS if part1 else []):
+		if part1_only != "" and not String(seg[0]).contains(part1_only):
+			continue
 		# Each segment starts from the same planet, so events don't pile up.
 		if String(seg[2]) in ["age", "ages", "comets"]:
 			main.new_planet(Game.default_config())
@@ -106,7 +115,7 @@ func run(main_node: Node, out_path: String) -> void:
 		"grid_level": main.state.get("grid_level", -1),
 		"cells": main.state.get("cell_count", -1),
 		"climate_level": main.state.get("climate_level", -1),
-		"segment_seconds": SEGMENT_SECONDS,
+		"segment_seconds": segment_seconds,
 		"segments": results,
 		"overall": _stats(all_frames),
 		"wall_seconds": (Time.get_ticks_usec() - t_start) / 1e6,
@@ -210,7 +219,7 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 		await tree.process_frame
 		var now := Time.get_ticks_usec()
 		var t := (now - start) / 1e6
-		if t >= SEGMENT_SECONDS:
+		if t >= segment_seconds:
 			break
 		if t >= WARMUP_SECONDS:
 			frames.append((now - prev) / 1000.0)
