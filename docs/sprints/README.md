@@ -16,6 +16,7 @@ Lasting decisions from these sprints are in the [technical design's decision log
 ## Next ideas
 
 - [A visual pass and seasonal river fairs](visual-pass-and-river-fairs.md): continuous rivers, quiet town badges in place of trouble rings, foliage that stays readable farther out, and a yearly fair at a river landing to explore.
+- [Engagement and retention](engagement-and-retention-ideas.md): a return recap, wagers on forecasts, instruments earned by reading well, player-chosen aspirations, Part 1 choices that pay off in Part 2, recurring place voices, shareable world cards and a historical scrubber.
 
 ## Shared direction for future sprints
 

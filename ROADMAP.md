@@ -39,11 +39,12 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 - Extend the chronicles and warning systems into later eras and new kinds of crisis.
 - Make it easier to investigate regions, understand causes and notice trouble before it becomes urgent.
 - Revisit how the game chooses and presents trouble locations based on play, starting with quiet town badges instead of rings.
+- Explore a recap when a player returns to a saved world, quiet wagers on forecasts, and instruments earned by reading trouble well. See [engagement and retention ideas](docs/sprints/engagement-and-retention-ideas.md).
 - Keep the current scoreboard focused on living conditions. Explore a separate world-legacy measure for the depth and variety of history across different playstyles.
 
 ## 6. Support open-ended play
 
-- Let players choose their own aspirations without requiring one winner or a single technological endpoint.
+- Let players choose their own aspirations without requiring one winner or a single technological endpoint. Explore aspirations as conditions over real simulation state, and Part 1 choices that visibly pay off in Part 2.
 - Develop rewards and consequences that make interventions matter across long periods, while preserving the rule that the player changes physical conditions rather than placing or commanding people.
 - Consider multiplanetary development and multiple dominant species as optional directions after the base world supports long-running histories.
 
