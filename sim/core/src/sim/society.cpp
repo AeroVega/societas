@@ -950,6 +950,7 @@ const std::vector<int32_t> &SocietyWorld::search(const std::vector<int32_t> &sou
 double SocietyWorld::trade_step(int from, int e, bool sail) {
     const int to = grid_->neighbor(e);
     auto days = [&](int c) {
+        if (drainage_.lake[c]) return std::numeric_limits<double>::infinity();
         if (elevation_[c] > sea_) return travel(c);
         return sail ? economy::kSailDays : std::numeric_limits<double>::infinity();
     };
@@ -1014,7 +1015,12 @@ std::vector<int32_t> SocietyWorld::path_back(int cell) const {
 namespace detail {
 
 // Sprint 11: short of timber, granaries are smaller.
-double store_cap(const Group &g) { return g.population * way_store_years(g.way) * timber_store_factor(g) * granary_room(g); }
+double store_cap(const Group &g) {
+    // Before the first village: a band's or camp's capacity is what it carries and caches
+    // (survival_capacity); knowledge travels: granaries add room (granary_room is 1 for them).
+    const double timber = g.survival.mobile() ? 1.0 : timber_store_factor(g);
+    return g.population * survival_capacity(g) * timber * granary_room(g);
+}
 
 // What a group's people can raise in a normal year: their labour or their
 // land, whichever is less (sprint 11: less the hands given to their specialty).
@@ -1066,6 +1072,7 @@ void update_outlook(Ctx &x, Group &g) {
     const double L = s.season_years;
     const double n = std::max(g.population, 1.0);
     const LandYield &y = world.land(g.cell);
+    const bool opening = g.survival.home != Home::Legacy;
     if (g.way == Way::Farming) {
         // The growing seasons still ahead before the harvest, this one included;
         // in the lean season, next year's.
@@ -1097,7 +1104,11 @@ void update_outlook(Ctx &x, Group &g) {
         double gathering = 0.0;
         if (g.first_crop) {
             const double wild = std::min(people::kForageLabour * g.population, y.forage);
-            for (int i = 0; i < eating; ++i) gathering += wild * kForageSeason[(sy + i) % 4];
+            for (int i = 0; i < eating; ++i) {
+                const double from = start + i * L;
+                gathering += opening ? survival_gather(g, y, expected_weather(world, g.cell, from, from + L, s.events), (sy + i) % 4)
+                                     : wild * kForageSeason[(sy + i) % 4];
+            }
         }
         const double before = g.stores + gathering;
         g.food_year = (before - n * 0.25 * eating + harvest) / n;
@@ -1105,25 +1116,30 @@ void update_outlook(Ctx &x, Group &g) {
         if (before < n * 0.25 * eating) g.food_year = std::min(g.food_year, before / (n * 0.25 * eating));
         // This season's ration, as they will eat it: stores spread until the
         // harvest (new farmers still gathering live season to season).
-        const double wild_now =
-            g.first_crop ? std::min(people::kForageLabour * g.population, y.forage) * kForageSeason[sy] : 0.0;
-        const int horizon = g.first_crop ? 2 : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
-        g.ration_ahead = std::clamp((g.stores + wild_now) / (n * 0.25 * horizon), 0.0, 1.0);
+        const SeasonWeather next = expected_weather(world, g.cell, start, start + L, s.events);
+        const double wild_now = !g.first_crop ? 0.0 : opening ? survival_gather(g, y, next, sy) :
+                                std::min(people::kForageLabour * g.population, y.forage) * kForageSeason[sy];
+        const double horizon = g.first_crop ? (opening ? 1.15 : 2.0) : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
+        g.ration_ahead = std::clamp((g.stores + wild_now) / (n * 0.25 * horizon * survival_need(g, y, next, sy)), 0.0, 1.0);
     } else {
         // Foragers gather all year: the next four seasons, this one somewhat
         // like the last.
         const double cap = normal_food(world, g);
-        double gathered = 0.0, now = 0.0;
+        double gathered = 0.0, now = 0.0, need = 1.0;
         for (int i = 0; i < 4; ++i) {
             const double from = start + i * L, to = from + L;
             const SeasonWeather w = expected_weather(world, g.cell, from, to, s.events);
             double t = season_food(y, g.way, w).total;
             if (i == 0) t = 0.5 * t + 0.5 * g.last_food.total;
-            gathered += cap * kForageSeason[(sy + i) % 4] * t;
-            if (i == 0) now = cap * kForageSeason[sy] * t;
+            const double amount = opening ? survival_gather(g, y, w, (sy + i) % 4) : cap * kForageSeason[(sy + i) % 4] * t;
+            gathered += amount;
+            if (i == 0) {
+                now = amount;
+                need = survival_need(g, y, w, sy);
+            }
         }
         // This season's ration: what they gather now and hold, over two seasons' need.
-        g.ration_ahead = std::clamp((g.stores + now) / (n * 0.25 * 2.0), 0.0, 1.0);
+        g.ration_ahead = std::clamp((g.stores + now) / (n * 0.25 * need * (opening ? 1.15 : 2.0)), 0.0, 1.0);
         g.harvest_outlook = cap > 0.0 ? gathered / cap : 1.0;
         g.outlook_dry = g.last_food.dry;
         g.outlook_flood = g.last_food.flood;
@@ -1270,7 +1286,7 @@ int best_land(Ctx &x, const Group &from, int reach, double min_people, bool now_
     for (size_t i = 1; i < cells.size(); ++i) {
         const int c = cells[i];
         const LandYield &y = world.land(c);
-        if (!y.land || !y.settle || claimed(taken, world.grid(), c)) continue;
+        if (!y.land || !y.settle || claimed(taken, world.grid(), c) || past_known_edge(world, from, c)) continue;
         const Way w = way_for(s, y);
         double k = y.for_way(w);
         if (k < min_people) continue;
@@ -1315,6 +1331,10 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.people = from.people;
     g.apart_since = from.apart_since;
     g.way = way_for(s, world.land(cell));
+    if (from.survival.home != Home::Legacy) {
+        g.survival.home = Home::Band;
+        g.way = Way::Foraging;  // newcomers put up shelter and rely on what is available this season
+    }
     g.first_crop = g.way == Way::Farming;
     g.population = from.population * share;
     econ_follow(from);
@@ -1351,7 +1371,7 @@ void firsts_for(Ctx &x, const Group &g) {
         e.years = x.now;
         e.kind = RecordKind::Settled;
         e.title = "Beyond the homeland";
-        e.text = "A group settles " + g.place + ", farther than " + who(x.species) + " have ever lived.";
+        e.text = "A group reaches " + g.place + ", farther than " + who(x.species) + " have ever lived.";
         e.has_place = true;
         e.place = at;
         s.add(e);
@@ -1838,7 +1858,7 @@ void update_problems(Ctx &x) {
 
 // --- The first harvest ---
 
-void first_harvest(Ctx &x) {
+void legacy_first_harvest(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     Species &sp = x.species;
@@ -2028,7 +2048,8 @@ void step_season(Ctx &x) {
     s.groups.reserve(people::kMaxGroups + 8);
 
     // The dry plain's year, for the first harvest.
-    if (!s.cultivation && x.species.plain_cell >= 0 && sy <= people::kHarvestSeason) {
+    const bool legacy = !s.groups.empty() && s.groups.front().survival.home == Home::Legacy;
+    if (legacy && !s.cultivation && x.species.plain_cell >= 0 && sy <= people::kHarvestSeason) {
         const SeasonWeather pw = world.season_weather(x.species.plain_cell, yi, s.season, from, to, s.events);
         s.plain_water += pw.rain;
         ++s.plain_seasons;
@@ -2038,8 +2059,11 @@ void step_season(Ctx &x) {
     for (size_t i = 0; i < count; ++i) {
         Group &g = s.groups[i];
         econ_follow(g);  // sprint 11: the food kinds follow whatever changed the store since last season
+        econ_begin_season(g);
         const LandYield &y = world.land(g.cell);
         const SeasonWeather w = world.season_weather(g.cell, yi, s.season, from, to, s.events);
+        const bool opening = g.survival.home != Home::Legacy;
+        survival_prepare(x, g, y, w, sy);
         SeasonFood f = season_food(y, g.way, w), fn = season_food(y, g.way, w, true);
         culture_shield(g, f);  // knowledge travels: canals
         culture_shield(g, fn);
@@ -2057,7 +2081,17 @@ void step_season(Ctx &x) {
         }
         const double cap = normal_food(world, g);
         double gained = 0.0, gained_natural = 0.0;
-        if (g.way == Way::Farming && g.first_crop) {
+        if (opening && (g.way != Way::Farming || g.first_crop)) {
+            std::array<double, economy::kKinds> parts{};
+            const SeasonWeather natural{w.rain_natural, w.rain_natural, w.river_natural, w.river_natural,
+                                        w.warm_natural_c, w.warm_natural_c};
+            gained = survival_gather(g, y, w, sy, &parts);
+            gained_natural = survival_gather(g, y, natural, sy);
+            econ_store(g, parts, gained);
+            if (gained > 0.0)
+                g.survival.provision = parts[economy::kLivestock] > 0.5 ? Provision::Herded :
+                                       parts[economy::kFish] > 0.5 ? Provision::Fished : Provision::Gathered;
+        } else if (g.way == Way::Farming && g.first_crop) {
             // Still gathering while the first crop grows.
             const double wild = std::min(people::kForageLabour * g.population, y.forage);
             const SeasonFood fw = season_food(y, Way::Foraging, w), fwn = season_food(y, Way::Foraging, w, true);
@@ -2067,24 +2101,25 @@ void step_season(Ctx &x) {
         }
         if (g.way == Way::Farming) {
             if (sy <= people::kHarvestSeason) {
-                gained += cap / 3.0 * f.total;
-                gained_natural += cap / 3.0 * fn.total;
-                g.grown += cap / 3.0 * f.total;
-                econ_grow(g, food_parts(y, g.way, false), cap / 3.0 * f.total);
-                g.grown_natural += cap / 3.0 * fn.total;
+                const double planted = cap / 3.0 * (opening && g.first_crop ? 0.65 : 1.0);
+                gained += planted * f.total;
+                gained_natural += planted * fn.total;
+                g.grown += planted * f.total;
+                econ_grow(g, food_parts(y, g.way, false), planted * f.total);
+                g.grown_natural += planted * fn.total;
                 g.year_dry += f.dry / 3.0;
                 g.year_flood += f.flood / 3.0;
                 g.year_cold += f.cold / 3.0;
             }
-        } else {
+        } else if (!opening) {
             gained = cap * kForageSeason[sy] * f.total;
             gained_natural = cap * kForageSeason[sy] * fn.total;
             econ_store(g, food_parts(y, g.way, false), gained);
         }
         credit_events(x, g, w, gained, gained_natural, from, to);
         // A flood soaks the granaries too, unless they stand above the flood line (sprint 8).
-        if (w.river > 1.5 && y.floodplain > 0.0) {
-            const double share = y.floodplain / std::max(1e-9, y.for_way(g.way));
+        if (w.river > 1.5 && (y.floodplain > 0.0 || (opening && y.river))) {
+            const double share = opening ? 1.0 : y.floodplain / std::max(1e-9, y.for_way(g.way));
             const double soaked = g.stores * 0.4 * std::clamp((w.river - 1.5) / 1.5, 0.0, 1.0) * share;
             if (g.above_flood())
                 g.kept_dry += soaked;
@@ -2093,12 +2128,12 @@ void step_season(Ctx &x) {
         }
         // Eating: stores spread over the seasons until food comes again.
         const double n = std::max(g.population, 1.0);
-        const double need = n * 0.25;
+        const double need = n * 0.25 * survival_need(g, y, w, sy);
         // Farmers spread their stores until the harvest; foragers, and new
         // farmers still gathering while their first crop grows, live from
         // season to season.
         const bool seasonal = g.way != Way::Farming || g.first_crop;  // herders too
-        const int horizon = seasonal ? 2 : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
+        const double horizon = seasonal ? (opening ? 1.15 : 2.0) : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
         const double ration = std::clamp(g.stores / (need * horizon), 0.0, 1.0);
         const double eaten = need * ration;
         econ_take(g, eaten, true);
@@ -2116,7 +2151,12 @@ void step_season(Ctx &x) {
                 g.harvest_rain = g.year_rain / g.year_seasons;
                 g.harvest_river = g.year_river / g.year_seasons;
             }
+            const double grain = g.econ.grown[economy::kGrain];
             econ_harvest(g);  // the crop, by kind, into the store
+            if (opening && grain > 0.0) {
+                g.survival.provision = Provision::Stored;
+                survival_harvest(x, g, grain);
+            }
             g.grown = g.grown_natural = 0.0;
             g.first_crop = false;
         }
@@ -2126,6 +2166,7 @@ void step_season(Ctx &x) {
             g.year_seasons = 0;
             g.year_dry = g.year_flood = g.year_cold = 0.0;
         }
+        survival_finish(x, g, y, w, sy);
         econ_cap(g, store_cap(g));
         if (harvest || g.way != Way::Farming) g.fed_at_harvest = g.stores / n;
         // Births and deaths.
@@ -2161,11 +2202,12 @@ void step_season(Ctx &x) {
     if (anyone_hungry) s.last_hunger_years = to;
 
     if (harvest) {
-        first_harvest(x);
+        if (legacy) legacy_first_harvest(x);
         s.plain_water = 0.0;
         s.plain_seasons = 0;
         // Ways of life follow the land, once they know how to sow.
         for (size_t i = 0; i < s.groups.size(); ++i) {
+            if (s.groups[i].survival.home != Home::Legacy) continue;
             const Way w = way_for(s, world.land(s.groups[i].cell));
             if (w == s.groups[i].way) continue;
             // The first time farmers give up their fields for herds, say why (sprint 7).
@@ -2193,7 +2235,7 @@ void step_season(Ctx &x) {
         const size_t n_groups = s.groups.size();
         for (size_t i = 0; i < n_groups && static_cast<int>(s.groups.size()) < people::kMaxGroups; ++i) {
             Group &g = s.groups[i];
-            if (crowding(world, g) < people::kSplitCrowding || to - g.last_split_years < people::kSplitCooldownYears ||
+            if (g.survival.mobile() || crowding(world, g) < people::kSplitCrowding || to - g.last_split_years < people::kSplitCooldownYears ||
                 !can_found(g, people::kSplitShare))
                 continue;
             const int target = best_land(x, g, people::kSplitReach, g.population * people::kSplitShare * 1.5, false,
@@ -2208,12 +2250,13 @@ void step_season(Ctx &x) {
         // Where the near land is full, pioneers go farther (sprint 7).
         send_pioneers(x);
     }
+    survival_moves(x);
     // The hungry leave for better land, if they can find it.
     {
         const size_t n_groups = s.groups.size();
         for (size_t i = 0; i < n_groups && static_cast<int>(s.groups.size()) < people::kMaxGroups; ++i) {
             Group &g = s.groups[i];
-            if (g.hungry_seasons < people::kHungerSeasonsToMove || !can_found(g, people::kMoveShare)) continue;
+            if (g.survival.mobile() || g.hungry_seasons < people::kHungerSeasonsToMove || !can_found(g, people::kMoveShare)) continue;
             const LandYield &here = world.land(g.cell);
             const SeasonWeather w_here = world.season_weather(g.cell, yi, s.season, from, to, s.events);
             const double now_here = here.for_way(g.way) * season_food(here, g.way, w_here).total;
@@ -2354,14 +2397,16 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
         if (!d.land[c]) continue;
         const SeasonWeather w = world.season_weather(c, year, season, from, to, s.events);
         px[0] = byte(w.rain / 2.0);
-        if (d.river(c)) {
+        if (d.river(c) || d.lake[c]) {
             px[3] = byte((w.river - 1.5) / 1.0);
             const int r = d.receiver[c];
+            if (r < 0) continue;
             SocietyView::River rv;
             rv.cell = c;
             rv.to = r;
             rv.flow_km3 = d.flow_km3[c];
             rv.ratio = static_cast<float>(w.river);
+            rv.passage = river_reach(d, world.elevation(), c, world.distance_km(c, r), w.river).passage;
             v.rivers.push_back(rv);
         }
     }
@@ -2478,13 +2523,13 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
         g.id = s.next_group++;
         g.cell = cells[i];
         g.way = Way::Foraging;
+        g.survival.home = Home::Band;
         const double want = people::kStartPopulation * shares[std::min<size_t>(i, 2)];
         g.population = std::max(people::kMinGroup, std::min(want, people::kStartShareOfLand * y.forage));
         g.stores = g.population * 0.15;
         g.founded_years = now;
         g.last_split_years = now;
         g.place = world.place_of(g.cell);
-        g.well_seasons = 20;  // they come from a long, settled past
         s.groups.push_back(g);
     }
     RecordEntry e;
@@ -2495,7 +2540,7 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
              " bands of foragers, " + people_words(s.population()) + " in all, and know the land within " +
              thousands(species.region_km) + " km.";
     e.cause = "Rich land, forest beside open land, and water near: the world you built put them here.";
-    e.next = "They live by gathering. A good year on the dry plain could teach them to sow.";
+    e.next = "They carry shelter and gather food. The next season will show whether this ground can support a camp.";
     e.has_place = true;
     e.place = species.origin;
     s.add(e);

@@ -779,6 +779,46 @@ def dock_post(p, lod):
         p.blob((0.0, 0.0, -0.3), 0.35, 1, "moss", squash=0.5, rough=0.2)
 
 
+def river_skiff(p, lod):
+    # Flat, wide floor for a heavy load and a short draft. A stern sweep
+    # reads as a working boat even when the finer lashings drop out at LOD1.
+    hull(p, 8.0, 2.4, 0.72, 8 if lod == 0 else 5, rise=0.45)
+    p.box((0, 0.1, 0.53), (1.55, 4.5, 0.10), "timber", 0.72)
+    p.box((0, 0.3, 0.96), (1.40, 2.9, 0.76), "cloth", 0.88)
+    for y in (-0.57, 1.02):
+        p.box((0, y, 1.36), (1.45, 0.13, 0.07), "rope", 0.85)
+    p.tube((0.14, -2.1, 1.14), (1.16, -4.05, 0.29), 0.055, 0.055, 4, "timber", 0.83)
+    p.box((1.20, -4.16, 0.29), (0.37, 0.69, 0.09), "timber", 0.94, rot_z=0.45)
+    if lod == 0:
+        for x in (-0.91, 0.91):
+            p.box((x, 1.7, 0.83), (0.12, 1.8, 0.12), "paint", 0.82)
+        p.box((0, 2.62, 0.64), (1.14, 0.31, 0.12), "timber", 0.9)
+
+
+def river_landing(p, lod):
+    # The low front faces the channel, along +Y. Steps rise toward dry land.
+    for i in range(6 if lod == 0 else 3):
+        n = 6 if lod == 0 else 3
+        p.box((0.07 * (i % 2), 2.5 - (i + 0.5) * 5 / n, 0.22 + i * 0.52 / n),
+              (2.65, 4.92 / n, 0.24), "timber", 0.93 - 0.06 * (i % 3))
+    for x in (-1.06, 1.06):
+        p.tube((x, 1.92, -0.58), (x, 1.92, 1.08), 0.19, 0.15, 5 if lod == 0 else 4, "bark", 0.92)
+        if lod == 0:
+            p.tube((x, 1.92, 0.65), (x, 1.92, 0.81), 0.22, 0.20, 5, "rope", 0.92)
+    p.box((0, -2.30, 0.15), (2.9, 0.5, 0.4), "stone", 0.80)
+
+
+def river_transfer(p, lod):
+    # Bundles and broad baskets staged on a sledge at the landward end.
+    p.box((0, 0, 0.18), (2.2, 2.5, 0.30), "timber", 0.82)
+    for x in (-0.76, 0.76):
+        p.box((x, 0, 0.08), (0.22, 2.9, 0.18), "bark", 0.82)
+    for x, y, colour in [(-0.50, 0.56, "grain"), (0.52, 0.55, "rope"), (0.0, -0.56, "cloth")]:
+        p.tube((x, y, 0.32), (x, y, 0.99), 0.37, 0.46, 7 if lod == 0 else 4, colour, 0.9)
+        if lod == 0:
+            p.box((x, y, 1.01), (0.12, 0.76, 0.09), "rope", 0.93)
+
+
 # --- Ways ----------------------------------------------------------------------------------------
 
 def track(p, lod):
@@ -1300,9 +1340,522 @@ def clay_store(p, lod):
             p.box((x, y - r * 0.95, 0.9), (0.5, 0.1, 0.5), "char", 0.5, rot_z=0.0)
 
 
+# --- Town Kit (Sprint: A Living Town) -------------------------------------------------------------
+
+def _wheel(p, cx, cy, cz, radius, width, seg=8, slot="bark"):
+    # A crisp faceted wheel whose axle runs along X.
+    n = seg
+    pts_l = []
+    pts_r = []
+    for i in range(n):
+        a = i / n * math.tau
+        pts_l.append(p.bm.verts.new((cx - width * 0.5, cy + math.cos(a) * radius, cz + math.sin(a) * radius)))
+        pts_r.append(p.bm.verts.new((cx + width * 0.5, cy + math.cos(a) * radius, cz + math.sin(a) * radius)))
+    faces = []
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append(p.bm.faces.new((pts_l[i], pts_l[j], pts_r[j], pts_r[i])))
+    faces.append(p.bm.faces.new(list(reversed(pts_l))))
+    faces.append(p.bm.faces.new(pts_r))
+    p.paint(faces, slot, 0.72)
+
+
+def dock(p, lod, kind):
+    if kind == 0:
+        # Timber pier/jetty deck (4.2 x 10.0 m along Y) on deep pilings reaching down into water.
+        L, W, Z = 10.0, 4.2, 0.75
+        ys = [-3.8, -1.3, 1.3, 3.8] if lod == 0 else [-3.5, 3.5]
+        for y in ys:
+            for sx in (-1, 1):
+                x = sx * (W * 0.5 - 0.32)
+                p.tube((x, y, -2.4), (x, y, Z + 0.55), 0.22, 0.18, 6 if lod == 0 else 4, "bark", ground_ao(Z + 0.55, 0.45))
+                if lod == 0:
+                    p.tube((x, y, 0.65), (x, y, 0.92), 0.24, 0.24, 6, "rope", 0.85, cap=False)
+            p.box((0, y, Z - 0.22), (W - 0.2, 0.26, 0.26), "timber", 0.65)
+        for sx in (-1, 1):
+            p.box((sx * (W * 0.5 - 0.25), 0, Z - 0.05), (0.24, L, 0.24), "timber", 0.78)
+        if lod == 0:
+            n_planks = 14
+            pw = L / n_planks
+            for i in range(n_planks):
+                y = -L * 0.5 + (i + 0.5) * pw
+                shade = 0.84 + 0.14 * ((i * 7) % 3) * 0.5
+                p.box((0, y, Z + 0.06), (W, pw * 0.88, 0.12), "timber", shade)
+        else:
+            p.box((0, 0, Z + 0.06), (W, L, 0.14), "timber", 0.86)
+    elif kind == 1:
+        # Timber wharf jib crane with hanging red-banded cargo sling (clear active-unloading silhouette).
+        p.prism([(-1.7, -1.7), (1.7, -1.7), (1.7, 1.7), (-1.7, 1.7)], -0.6, 0.55, "stone", ground_ao(0.55, 0.6))
+        p.tube((0, -0.3, 0.5), (0, -0.3, 6.4), 0.26, 0.2, 6 if lod == 0 else 4, "bark", 0.75)
+        p.tube((0, -0.3, 5.2), (0, 3.8, 6.6), 0.18, 0.14, 6 if lod == 0 else 4, "timber", 0.88)
+        p.tube((0, -0.3, 2.2), (0, 2.4, 5.9), 0.14, 0.12, 4, "timber", 0.72)
+        if lod == 0:
+            for sx in (-1.1, 1.1):
+                p.tube((sx, -1.1, 0.5), (0, -0.3, 2.8), 0.12, 0.1, 4, "bark", 0.65)
+            p.box((-0.1, -1.0, 1.1), (1.2, 1.0, 1.0), "stone", 0.8)  # counterweight
+        p.tube((0, 3.6, 6.5), (0, 3.6, 2.9), 0.06, 0.06, 4, "rope", 0.9, sway=0.2)
+        p.box((0, 3.6, 2.35), (1.05, 1.05, 0.95), "rope", 0.85, sway=0.15)
+        p.box((0, 3.6, 2.35), (1.12, 0.28, 1.0), "paint", 0.92, sway=0.15)
+    elif kind == 2:
+        # Waterfront boathouse (6.5 x 8.0 m), dark slipway portal facing +Y water.
+        w, d, h = 6.5, 8.0, 2.8
+        p.prism([(-w * 0.5 - 0.3, -d * 0.5), (w * 0.5 + 0.3, -d * 0.5), (w * 0.5 + 0.3, d * 0.5), (-w * 0.5 - 0.3, d * 0.5)],
+                -1.4, 0.35, "stone", 0.7)
+        for sx in (-1, 1):
+            p.box((sx * (w * 0.5 - 0.25), 0, 0.35 + h * 0.5), (0.5, d, h), "timber", 0.82)
+        p.box((0, -d * 0.5 + 0.25, 0.35 + h * 0.5), (w, 0.5, h), "timber", 0.75)
+        # Slipway dark interior + timber lintel at +Y front.
+        p.quad((-w * 0.38, -d * 0.5 + 0.55, 0.36), (w * 0.38, -d * 0.5 + 0.55, 0.36),
+               (w * 0.38, d * 0.45, 0.36), (-w * 0.38, d * 0.45, 0.36), "char", 0.4)
+        p.box((0, d * 0.5 - 0.25, 0.35 + h - 0.35), (w, 0.5, 0.7), "bark", 0.65)
+        for sx in (-1, 1):
+            p.box((sx * (w * 0.42), d * 0.5 - 0.25, 0.35 + h * 0.5), (1.0, 0.55, h), "bark", 0.7)
+        p.gable_roof(0, 0, w, d, h + 0.25, h + 2.85, "rock", over=0.55, rot=math.pi * 0.5, shade=0.92)
+        for sy in (-1, 1):
+            y = sy * d * 0.5
+            p.tri((-w * 0.5, y, h + 0.35), (w * 0.5, y, h + 0.35), (0, y, h + 2.8), "timber", 0.82, both=True)
+        if lod == 0:
+            p.box((w * 0.5 + 0.55, -0.4, 0.7), (1.1, 3.6, 0.9), "timber", 0.78)
+    else:
+        # Stone quay apron (10 x 6 m), battered seawall on +Y seaward edge with timber bumper.
+        w, d, h = 10.0, 6.0, 0.65
+        p.prism([(-w * 0.5, -d * 0.5), (w * 0.5, -d * 0.5), (w * 0.5, d * 0.5), (-w * 0.5, d * 0.5)],
+                -1.8, h, "stone", ground_ao(h, 0.6))
+        p.box((0, 0, h - 0.04), (w - 0.4, d - 0.4, 0.1), "rock", 0.85)
+        p.box((0, d * 0.5 + 0.14, h * 0.55), (w + 0.2, 0.28, 0.34), "bark", 0.65)
+        if lod == 0:
+            for k in range(3):
+                p.box((w * 0.5 - 1.0, d * 0.5 - 0.5 - k * 0.8, 0.45 - k * 0.22), (1.4, 0.75, 0.26), "stone", 0.82)
+            for sx in (-3.6, 0.0, 3.2):
+                p.tube((sx, d * 0.5 - 0.45, h), (sx, d * 0.5 - 0.45, h + 0.7), 0.22, 0.2, 6, "bark", 0.75)
+
+
+def cargo(p, lod, kind):
+    # Readable stockpiles (3.4 x 2.8 m): imported trade goods (0..2: bold paint/cloth accents),
+    # local goods (3..5: golden grain baskets, raw bark logs, drying fish), or empty skids (6).
+    if kind in (0, 1, 2):
+        # Timber trade pallet under imported cargo.
+        p.box((0, 0, 0.08), (3.4, 2.6, 0.16), "timber", 0.7)
+        if kind == 0:
+            # salt_import: banded salt casks + vivid red-ochre merchant banner & pale salt crust caps.
+            pts = [(-0.9, -0.5, 0.16), (0.0, -0.5, 0.16), (0.9, -0.5, 0.16),
+                   (-0.45, 0.45, 0.16), (0.45, 0.45, 0.16), (0.0, -0.05, 1.3)]
+            for i, (x, y, z) in enumerate(pts):
+                if lod == 1 and i >= 4:
+                    continue
+                p.tube((x, y, z), (x, y, z + 1.15), 0.42, 0.46, 8 if lod == 0 else 5, "timber", 0.85)
+                p.tube((x, y, z + 0.48), (x, y, z + 0.68), 0.48, 0.48, 8 if lod == 0 else 5, "paint", 0.95, cap=False)
+                p.tube((x, y, z + 1.13), (x, y, z + 1.24), 0.39, 0.32, 6 if lod == 0 else 4, "cloth", 0.95)
+            p.tube((1.4, 1.0, 0.16), (1.4, 1.0, 2.4), 0.08, 0.06, 4, "bark", 0.7)
+            p.box((1.0, 1.0, 2.05), (0.75, 0.08, 0.55), "paint", 0.95, sway=0.2)
+        elif kind == 1:
+            # fiber_import: lashed pale cloth & rope bales with bold paint bands.
+            bales = [(-0.75, -0.3, 0.65, 1.3, 1.2, 0.95, 0.1),
+                     (0.65, -0.2, 0.65, 1.3, 1.2, 0.95, -0.15),
+                     (-0.05, 0.45, 0.65, 1.4, 1.0, 0.95, 0.2),
+                     (0.0, 0.05, 1.55, 1.35, 1.1, 0.9, 0.05)]
+            for i, (x, y, z, sx, sy, sz, rz) in enumerate(bales):
+                if lod == 1 and i == 2:
+                    continue
+                p.box((x, y, z), (sx, sy, sz), "cloth" if i % 2 == 0 else "rope", 0.9, rot_z=rz)
+                p.box((x, y, z), (sx + 0.06, 0.24, sz + 0.06), "paint", 0.95, rot_z=rz)
+                if lod == 0:
+                    p.box((x, y, z), (0.22, sy + 0.06, sz + 0.06), "paint", 0.95, rot_z=rz)
+        else:
+            # timber_import: neatly milled plank & squared-beam stack with bright merchant strapping.
+            for tier in range(4 if lod == 0 else 2):
+                z = 0.35 + tier * 0.42
+                p.box((0, -0.45, z), (3.1, 1.1, 0.36), "timber", 0.8 + 0.05 * tier)
+                p.box((0, 0.55, z), (3.1, 0.9, 0.36), "timber", 0.76 + 0.05 * tier)
+            for sx in (-1.05, 1.05):
+                p.box((sx, 0.05, 0.95 if lod == 0 else 0.55), (0.2, 2.25, 1.6 if lod == 0 else 0.9), "paint", 0.94)
+    elif kind == 3:
+        # grain_local: woven mat, full burlap sacks, overflowing golden grain baskets & sheaves (no red paint).
+        p.quad((-1.6, -1.2, 0.03), (1.6, -1.2, 0.03), (1.6, 1.2, 0.03), (-1.6, 1.2, 0.03), "thatch", 0.78)
+        for i, (x, y, s) in enumerate([(-0.85, -0.35, 1.0), (-0.75, 0.55, 0.92), (0.05, 0.45, 1.05)]):
+            p.blob((x, y, 0.48 * s), 0.52 * s, 1, "rope", squash=1.15, rough=0.12, smooth=False)
+            p.tube((x, y, 0.85 * s), (x, y, 1.05 * s), 0.22 * s, 0.1 * s, 5, "rope", 0.85)
+        for i, (x, y) in enumerate([(0.8, -0.4), (0.0, -0.45)]):
+            if lod == 1 and i > 0:
+                continue
+            p.tube((x, y, 0.04), (x, y, 0.68), 0.4, 0.52, 8 if lod == 0 else 5, "rope", 0.8)
+            p.blob((x, y, 0.68), 0.46, 1, "grain", squash=0.55, rough=0.18, smooth=False)
+        if lod == 0:
+            p.tube((1.05, 0.55, 0.04), (1.05, 0.55, 1.35), 0.42, 0.1, 6, "grain", 0.95)
+    elif kind == 4:
+        # timber_local: stacked round bark logs with bright freshly sawn timber ends.
+        rows = [(0.0, 0.34, 4), (0.0, 0.86, 3), (0.0, 1.38, 2)] if lod == 0 else [(0.0, 0.45, 2), (0.0, 1.05, 1)]
+        for _, z, count in rows:
+            for k in range(count):
+                y = (k - (count - 1) * 0.5) * 0.58
+                p.tube((-1.45, y, z), (1.45, y, z), 0.26, 0.25, 6 if lod == 0 else 4, "bark", 0.72, cap=False)
+                for sx in (-1.45, 1.45):
+                    p.tube((sx, y, z), (sx + (0.04 if sx > 0 else -0.04), y, z), 0.25, 0.24, 6 if lod == 0 else 4, "timber", 0.95)
+        if lod == 0:
+            p.box((0.2, 1.25, 0.42), (0.9, 0.7, 0.75), "timber", 0.82, rot_z=0.3)
+    elif kind == 5:
+        # fish_local: A-frame wooden drying rack with pale hanging dried fish + catch baskets.
+        for sx in (-1.35, 1.35):
+            p.tube((sx, -0.7, -0.1), (sx, 0.0, 2.35), 0.1, 0.08, 4, "timber", 0.72)
+            p.tube((sx, 0.7, -0.1), (sx, 0.0, 2.35), 0.1, 0.08, 4, "timber", 0.72)
+        p.tube((-1.5, 0.0, 2.3), (1.5, 0.0, 2.3), 0.08, 0.08, 4, "bark", 0.8)
+        n_fish = 5 if lod == 0 else 3
+        for k in range(n_fish):
+            x = -1.0 + k * (2.0 / max(1, n_fish - 1))
+            p.box((x, 0.0, 1.55), (0.16, 0.34, 0.75), "cloth", 0.92, sway=0.35)
+        p.tube((0.0, -0.85, 0.0), (0.0, -0.85, 0.65), 0.35, 0.45, 6 if lod == 0 else 4, "rope", 0.8)
+    else:
+        # empty_skids: depleted/drawn-down bay (bare skids, one tipped hollow cask shell, upturned empty basket).
+        p.box((0, -0.55, 0.08), (2.8, 0.45, 0.16), "timber", 0.62)
+        p.box((0, 0.55, 0.08), (2.8, 0.45, 0.16), "timber", 0.62)
+        for sx in (-1.0, 0.0, 1.0):
+            p.box((sx, 0.0, 0.18), (0.32, 1.9, 0.08), "timber", 0.56)
+        p.tube((-0.7, 0.15, 0.46), (-0.1, -0.35, 0.46), 0.32, 0.32, 6 if lod == 0 else 4, "timber", 0.55, cap=False)
+        if lod == 0:
+            p.tube((0.8, 0.35, 0.04), (0.8, 0.35, 0.48), 0.36, 0.25, 6, "rope", 0.55)
+
+
+def workshop(p, lod, kind):
+    # Active workshops (8.0 x 5.5 m): 0 timber sawyard, 1 fiber loom, 2 salt boiling house, 3 market stall.
+    if kind == 0:
+        # Timber carpenter/sawyard shed.
+        w, d, h = 8.2, 5.4, 2.8
+        p.prism([(-w * 0.5, -d * 0.5), (w * 0.5, -d * 0.5), (w * 0.5, d * 0.5), (-w * 0.5, d * 0.5)], -0.5, 0.25, "stone", 0.72)
+        for sx in (-3.6, 0.0, 3.6):
+            for sy in (-2.2, 2.2):
+                p.tube((sx, sy, 0.2), (sx, sy, h), 0.18, 0.16, 4, "bark", 0.68)
+        p.box((0, d * 0.5 - 0.15, 0.25 + h * 0.5), (w - 0.4, 0.3, h), "timber", 0.78)
+        p.gable_roof(0, 0, w, d, h - 0.1, h + 2.1, "rock", over=0.5, shade=0.92)
+        p.box((2.4, -0.5, 0.75), (2.4, 1.1, 0.85), "timber", 0.85)  # beam worktable
+        p.tube((-2.2, 0.0, 0.9), (0.4, 0.0, 0.9), 0.24, 0.22, 6 if lod == 0 else 4, "bark", 0.75)
+        if lod == 0:
+            p.box((-2.2, 1.7, 1.25), (1.1, 0.7, 1.9), "stone", 0.78)
+            p.box((-2.2, 1.32, 0.8), (0.65, 0.08, 0.8), "char", 0.5)
+    elif kind == 1:
+        # Fiber weaver & dyeworker shed: closed half-timber back bay + front upright loom with hanging cloth.
+        w, d, h = 8.0, 5.5, 2.7
+        p.prism([(-w * 0.5, -d * 0.5), (w * 0.5, -d * 0.5), (w * 0.5, d * 0.5), (-w * 0.5, d * 0.5)], -0.5, 0.25, "stone", 0.7)
+        walls_box(p, 0, 0.9, w - 0.6, 3.0, h + 0.2, "daub")
+        door(p, -1.6, -0.62, 0.0, 1.1, 2.0, 0.0, "char")
+        p.gable_roof(0, 0.2, w, d, h - 0.1, h + 2.2, "thatch", over=0.5, shade=0.95)
+        for sx in (-3.2, 3.2):
+            p.tube((sx, -2.1, 0.2), (sx, -2.1, h), 0.15, 0.14, 4, "bark", 0.72)
+        # Loom frame with cloth sheet facing front yard.
+        p.tube((1.0, -1.8, 0.25), (1.0, -1.8, 2.45), 0.1, 0.1, 4, "timber", 0.8)
+        p.tube((2.8, -1.8, 0.25), (2.8, -1.8, 2.45), 0.1, 0.1, 4, "timber", 0.8)
+        p.tube((0.9, -1.8, 2.35), (2.9, -1.8, 2.35), 0.09, 0.09, 4, "bark", 0.8)
+        p.quad((1.15, -1.8, 0.55), (2.65, -1.8, 0.55), (2.65, -1.8, 2.3), (1.15, -1.8, 2.3), "cloth", 0.95, sway=0.3, both=True)
+        if lod == 0:
+            p.quad((1.4, -1.76, 1.1), (2.4, -1.76, 1.1), (2.4, -1.76, 1.65), (1.4, -1.76, 1.65), "paint", 0.92, sway=0.3, both=True)
+    elif kind == 2:
+        # Salt boiling / curing house: stone hearth furnace, tall chimney, pale brine pan trays.
+        w, d, h = 8.0, 5.8, 2.6
+        p.prism([(-w * 0.5, -d * 0.5), (w * 0.5, -d * 0.5), (w * 0.5, d * 0.5), (-w * 0.5, d * 0.5)], -0.5, 0.55, "stone", ground_ao(0.55, 0.6))
+        walls_box(p, -0.8, 0.2, 5.4, 4.4, h + 0.5, "timber")
+        p.gable_roof(-0.8, 0.2, 5.4, 4.4, h + 0.3, h + 2.5, "rock", over=0.5, shade=0.9)
+        p.box((-2.2, 0.2, 2.8), (1.5, 1.5, 5.4), "stone", 0.84)  # kiln chimney
+        p.box((-2.2, -2.02, 1.3), (1.2, 0.15, 1.1), "char", 0.65)
+        # Evaporating salt trays out side by side (+X yard).
+        for y in (-1.1, 1.0):
+            p.box((2.7, y, 0.72), (2.0, 1.6, 0.24), "timber", 0.75)
+            p.box((2.7, y, 0.85), (1.75, 1.35, 0.1), "cloth", 0.96)
+    else:
+        # Town market stall / weigh-house.
+        w, d, h = 7.4, 4.8, 2.6
+        p.prism([(-w * 0.5, -d * 0.5), (w * 0.5, -d * 0.5), (w * 0.5, d * 0.5), (-w * 0.5, d * 0.5)], -0.4, 0.3, "stone", 0.75)
+        for sx in (-3.2, 0.0, 3.2):
+            for sy in (-1.9, 1.9):
+                p.tube((sx, sy, 0.3), (sx, sy, h), 0.14, 0.12, 4, "bark", 0.72)
+        # Sloped striped cloth + red paint canopy.
+        for s in range(5):
+            x0 = -w * 0.5 + s * (w / 5.0)
+            x1 = x0 + (w / 5.0)
+            p.quad((x0, -d * 0.55, h - 0.1), (x1, -d * 0.55, h - 0.1), (x1, d * 0.55, h + 1.15), (x0, d * 0.55, h + 1.15),
+                   "paint" if s % 2 == 0 else "cloth", 0.95, both=True)
+        p.box((0, -1.0, 0.85), (w - 1.2, 1.0, 0.95), "timber", 0.82)
+        if lod == 0:
+            for k in range(3):
+                x = -2.0 + k * 2.0
+                p.blob((x, -1.0, 1.45), 0.42, 1, "grain" if k == 0 else "rope", squash=0.65, rough=0.18, smooth=False)
+
+
+def town_house(p, lod, kind):
+    if kind == 0:
+        # Half-timbered town house (6.6 x 5.2 m), slate gable, chimney, stone plinth.
+        w, d, h = 6.6, 5.2, 3.2
+        p.prism([(-w * 0.5 - 0.25, -d * 0.5 - 0.25), (w * 0.5 + 0.25, -d * 0.5 - 0.25),
+                 (w * 0.5 + 0.25, d * 0.5 + 0.25), (-w * 0.5 - 0.25, d * 0.5 + 0.25)], -0.6, 0.5, "stone", 0.74)
+        walls_box(p, 0, 0, w, d, h + 0.5, "daub")
+        for sx in (-1, 1):
+            x = sx * w * 0.5
+            p.tri((x, -d * 0.5, h + 0.5), (x, d * 0.5, h + 0.5), (x, 0, h + 3.2), "daub", 0.82, both=True)
+        hw, hd = w * 0.5 + 0.55, d * 0.5 + 0.55
+        z0, z1 = h + 0.25, h + 3.3
+        e0, e1, e2, e3 = (-hw, -hd, z0), (hw, -hd, z0), (hw, hd, z0), (-hw, hd, z0)
+        r0, r1 = (-hw, 0, z1), (hw, 0, z1)
+        p.quad(e0, e1, r1, r0, "rock", 0.96)
+        p.quad(e2, e3, r0, r1, "rock", 0.9)
+        p.quad(r1, r0, e0, e1, "rock", 0.35)
+        p.quad(r0, r1, e2, e3, "rock", 0.35)
+        door(p, -1.0, -d * 0.5 - 0.03, 0.0, 1.15, 2.35, 0.0, "char")
+        # Upper warm window + side hearth chimney.
+        p.box((1.3, -d * 0.5 - 0.04, 2.55), (0.9, 0.06, 0.9), "char", 0.8)
+        p.box((w * 0.5 - 0.7, 0.8, 4.4), (1.05, 1.05, 2.7), "stone", 0.8)
+        if lod == 0:
+            for sx in (-w * 0.5, 0.0, w * 0.5):
+                for sy in (-d * 0.5, d * 0.5):
+                    p.box((sx, sy, h * 0.5 + 0.3), (0.28, 0.28, h + 0.4), "bark", 0.65)
+            for sy in (-d * 0.5 - 0.04, d * 0.5 + 0.04):
+                p.box((0, sy, 1.95), (w + 0.1, 0.1, 0.22), "bark", 0.68)
+                p.box((0, sy, h + 0.45), (w + 0.1, 0.1, 0.24), "bark", 0.68)
+    elif kind == 1:
+        # Timber & thatch town cottage (5.8 x 4.6 m) with porch hood.
+        w, d, h = 5.8, 4.6, 2.5
+        p.prism([(-w * 0.5 - 0.2, -d * 0.5 - 0.2), (w * 0.5 + 0.2, -d * 0.5 - 0.2),
+                 (w * 0.5 + 0.2, d * 0.5 + 0.2), (-w * 0.5 - 0.2, d * 0.5 + 0.2)], -0.5, 0.35, "stone", 0.74)
+        walls_box(p, 0, 0, w, d, h + 0.35, "timber")
+        for sx in (-1, 1):
+            x = sx * w * 0.5
+            p.tri((x, -d * 0.5, h + 0.35), (x, d * 0.5, h + 0.35), (x, 0, h + 2.75), "daub", 0.82, both=True)
+        p.gable_roof(0, 0, w, d, h + 0.1, h + 2.85, "thatch", over=0.5, shade=0.96)
+        door(p, 0.0, -d * 0.5 - 0.03, 0.0, 1.05, 2.0, 0.0, "char")
+        p.box((1.5, -d * 0.5 - 0.03, 1.6), (0.7, 0.05, 0.7), "char", 0.75)
+        if lod == 0:
+            p.box((0, -d * 0.5 - 0.85, 2.15), (2.2, 1.4, 0.14), "thatch", 0.82, tilt=(-0.22, 'X'))
+            p.box((-w * 0.5 - 0.45, 0.5, 0.55), (0.65, 1.6, 0.85), "timber", 0.75)
+    else:
+        # Central town storehouse (11.5 x 6.8 m): half-timbered upper, stone plinth, double wide doors.
+        w, d, h = 11.5, 6.8, 3.6
+        p.prism([(-w * 0.5 - 0.35, -d * 0.5 - 0.35), (w * 0.5 + 0.35, -d * 0.5 - 0.35),
+                 (w * 0.5 + 0.35, d * 0.5 + 0.35), (-w * 0.5 - 0.35, d * 0.5 + 0.35)], -0.7, 0.65, "stone", 0.72)
+        walls_box(p, 0, 0, w, d, h + 0.65, "daub")
+        for sx in (-1, 1):
+            x = sx * w * 0.5
+            p.tri((x, -d * 0.5, h + 0.65), (x, d * 0.5, h + 0.65), (x, 0, h + 3.9), "daub", 0.82, both=True)
+        p.gable_roof(0, 0, w, d, h + 0.4, h + 4.0, "thatch", over=0.65, shade=0.95)
+        door(p, 0.0, -d * 0.5 - 0.03, 0.0, 3.1, 2.8, 0.0, "char")
+        if lod == 0:
+            for k in range(5):
+                x = -w * 0.5 + k * w / 4
+                for sy in (-d * 0.5, d * 0.5):
+                    p.box((x, sy, h * 0.5 + 0.6), (0.34, 0.34, h + 0.4), "bark", 0.68)
+            p.box((0, -d * 0.5 - 1.1, 2.85), (4.4, 2.0, 0.18), "thatch", 0.85, tilt=(-0.2, 'X'))
+            for sx in (-1.9, 1.9):
+                p.tube((sx, -d * 0.5 - 1.9, 0.0), (sx, -d * 0.5 - 1.9, 2.7), 0.15, 0.13, 4, "timber", 0.72)
+
+
+def vehicle(p, lod, kind):
+    # Oriented facing +Y in Blender (-Z in Godot).
+    if kind == 0:
+        # handcart: empty two-wheel cart (2.4 m).
+        p.box((0, -0.1, 0.68), (1.2, 1.5, 0.38), "timber", 0.8)
+        p.box((0, -0.1, 0.76), (1.02, 1.32, 0.25), "bark", 0.5)
+        for sx in (-0.7, 0.7):
+            _wheel(p, sx, -0.1, 0.55, 0.55, 0.14, 8 if lod == 0 else 5)
+            p.tube((sx * 0.55, 0.6, 0.65), (sx * 0.65, 1.5, 0.5), 0.05, 0.04, 4, "timber", 0.75)
+    elif kind in (1, 2):
+        # Loaded carts (3.2 m): 1 = cart_import (bold paint + cloth crates), 2 = cart_local (golden grain + logs).
+        p.box((0, -0.15, 0.78), (1.45, 2.0, 0.42), "timber", 0.82)
+        for sx in (-0.84, 0.84):
+            _wheel(p, sx, -0.15, 0.65, 0.65, 0.16, 8 if lod == 0 else 5)
+            p.tube((sx * 0.55, 0.8, 0.75), (sx * 0.62, 1.85, 0.55), 0.06, 0.05, 4, "timber", 0.76)
+        if kind == 1:
+            p.box((0.0, -0.15, 1.38), (1.28, 1.65, 0.85), "cloth", 0.94)
+            p.box((0.0, -0.15, 1.42), (1.34, 0.42, 0.92), "paint", 0.96)
+            if lod == 0:
+                p.box((-0.25, -0.55, 2.05), (0.7, 0.75, 0.55), "paint", 0.92)
+        else:
+            p.blob((-0.2, -0.3, 1.25), 0.58, 1, "grain", squash=0.72, rough=0.14, smooth=False)
+            p.blob((0.25, 0.25, 1.2), 0.52, 1, "grain", squash=0.7, rough=0.16, smooth=False)
+            p.tube((0.0, -0.8, 1.62), (0.0, 0.65, 1.62), 0.24, 0.22, 5, "bark", 0.78)
+    else:
+        # Four-wheel covered trade wagon (4.8 m) for open land routes.
+        p.box((0, 0.0, 0.92), (1.75, 3.6, 0.48), "timber", 0.82)
+        for sx in (-0.98, 0.98):
+            _wheel(p, sx, 1.2, 0.68, 0.68, 0.18, 8 if lod == 0 else 5)
+            _wheel(p, sx, -1.2, 0.82, 0.82, 0.18, 8 if lod == 0 else 5)
+            p.tube((sx * 0.45, 1.75, 0.82), (sx * 0.55, 2.8, 0.55), 0.06, 0.05, 4, "timber", 0.75)
+        # Faceted covered tilt roof.
+        for s_y in range(3 if lod == 0 else 2):
+            y0, y1 = -1.6 + s_y * (3.2 / (3 if lod == 0 else 2)), -1.6 + (s_y + 1) * (3.2 / (3 if lod == 0 else 2))
+            pts = [(-0.88, 1.15), (-0.7, 2.15), (0.0, 2.48), (0.7, 2.15), (0.88, 1.15)]
+            for k in range(len(pts) - 1):
+                a, b = pts[k], pts[k + 1]
+                p.quad((a[0], y0, a[1]), (b[0], y0, b[1]), (b[0], y1, b[1]), (a[0], y1, a[1]), "cloth", 0.95, both=True)
+        p.quad((-0.7, 1.62, 1.25), (0.7, 1.62, 1.25), (0.55, 1.62, 2.25), (-0.55, 1.62, 2.25), "paint", 0.95, both=True)
+
+
+def person(p, lod, kind):
+    # Faceted low-poly human figure (~2.4 m diorama scale), facing +Y.
+    leg_col = "bark"
+    tunic = ["timber", "timber", "cloth", "daub"][kind]
+    head_col = "daub"
+    stride = 0.25 if kind in (0, 1, 3) else 0.05
+    p.box((-0.18, -stride, 0.48), (0.24, 0.28, 0.96), leg_col, 0.68)
+    p.box((0.18, stride, 0.48), (0.24, 0.28, 0.96), leg_col, 0.72)
+    p.box((0, 0, 1.34), (0.64, 0.42, 0.88), tunic, 0.86)
+    p.box((0, 0.04, 2.04), (0.42, 0.42, 0.46), head_col, 0.95)
+    if kind == 0:
+        # porter_import: bright paint-banded trade crate carried in front + merchant cap.
+        p.box((0, 0.48, 1.38), (0.78, 0.65, 0.68), "cloth", 0.95)
+        p.box((0, 0.48, 1.38), (0.84, 0.26, 0.74), "paint", 0.98)
+        p.box((0, 0.04, 2.34), (0.52, 0.52, 0.16), "paint", 0.92)
+    elif kind == 1:
+        # porter_local: overflowing golden grain basket / sack over shoulder.
+        p.box((0.28, -0.1, 1.85), (0.58, 0.68, 0.72), "rope", 0.88)
+        p.blob((0.28, -0.1, 2.24), 0.34, 1, "grain", squash=0.65, rough=0.15, smooth=False)
+    elif kind == 2:
+        # worker: dock / workshop craftsperson holding timber tool/beam.
+        p.box((-0.42, 0.16, 1.35), (0.2, 0.5, 0.22), head_col, 0.85)
+        p.box((0.42, 0.16, 1.35), (0.2, 0.5, 0.22), head_col, 0.85)
+        p.tube((0.46, -0.25, 0.75), (0.46, 0.75, 1.95), 0.07, 0.06, 4, "timber", 0.9)
+    else:
+        # villager: cloak accent + small woven hip basket.
+        p.box((0, -0.05, 1.48), (0.68, 0.44, 0.45), "paint" if lod == 0 else "cloth", 0.82)
+        p.box((-0.42, 0.08, 1.05), (0.28, 0.36, 0.36), "rope", 0.85)
+
+
+def town_prop(p, lod, kind):
+    if kind == 0:
+        # well: circular stone well curb with dark water shaft, A-frame thatch roof & bucket.
+        p.tube((0, 0, -0.35), (0, 0, 0.88), 1.05, 0.98, 8 if lod == 0 else 6, "stone", 0.82, cap=False)
+        p.tube((0, 0, 0.84), (0, 0, 0.92), 1.06, 1.06, 8 if lod == 0 else 6, "stone", 0.92)
+        p.tube((0, 0, 0.78), (0, 0, 0.86), 0.65, 0.65, 6, "char", 0.4)
+        for sx in (-0.9, 0.9):
+            p.tube((sx, 0, 0.8), (sx, 0, 2.2), 0.11, 0.1, 4, "timber", 0.75)
+        p.gable_roof(0, 0, 2.2, 1.8, 2.0, 3.15, "thatch", over=0.25, shade=0.95)
+        if lod == 0:
+            p.tube((-0.9, 0, 1.75), (0.9, 0, 1.75), 0.08, 0.08, 4, "bark", 0.7)
+            p.tube((0.0, 0, 1.75), (0.0, 0, 1.15), 0.03, 0.03, 3, "rope", 0.85)
+    elif kind == 1:
+        # lantern post: stone foot, timber post & bracket, warm glowing hanging lantern (slot 13 char, LANTERN flag).
+        p.tube((0, 0, -0.4), (0, 0, 0.4), 0.28, 0.22, 6 if lod == 0 else 4, "stone", 0.78)
+        p.tube((0, 0, 0.35), (0, 0, 3.65), 0.12, 0.09, 5 if lod == 0 else 4, "bark", 0.72)
+        p.tube((0, 0, 3.35), (0, 0.72, 3.55), 0.08, 0.07, 4, "bark", 0.75)
+        p.box((0, 0.72, 2.95), (0.42, 0.42, 0.56), "char", 0.98, sway=0.25)
+        p.tube((0, 0.72, 3.22), (0, 0.72, 3.48), 0.34, 0.06, 4, "rock", 0.82, sway=0.25)
+    elif kind == 2:
+        # drying_net: coastal net drying frame (4.6 m), ambient gently swaying rope mesh + floats.
+        for sx in (-2.0, 2.0):
+            p.tube((sx, -0.45, -0.35), (sx, 0, 2.35), 0.11, 0.08, 4, "bark", 0.7)
+            p.tube((sx, 0.45, -0.35), (sx, 0, 2.35), 0.11, 0.08, 4, "bark", 0.7)
+        p.tube((-2.3, 0, 2.3), (2.3, 0, 2.3), 0.09, 0.09, 4, "timber", 0.8)
+        p.quad((-1.9, 0.0, 0.45), (1.9, 0.0, 0.45), (1.9, 0.0, 2.28), (-1.9, 0.0, 2.28),
+               "rope", 0.85, sway=lambda co: max(0.0, 1.0 - co.z / 2.3) * 0.9, both=True)
+        if lod == 0:
+            for sx in (-1.1, 0.0, 1.1):
+                p.blob((sx, 0.0, 2.28), 0.16, 1, "paint", squash=0.7, rough=0.1, smooth=False)
+    elif kind == 3:
+        # boardwalk / cobbled town street (8.0 x 3.2 m), thick skirt z=-0.25..0.14 so edges hug uneven ground.
+        L, W = 8.0, 3.2
+        p.prism([(-W * 0.5, -L * 0.5), (W * 0.5, -L * 0.5), (W * 0.5, L * 0.5), (-W * 0.5, L * 0.5)],
+                -0.25, 0.12, "stone", 0.84)
+        for sx in (-1, 1):
+            p.box((sx * (W * 0.5 - 0.16), 0, 0.11), (0.32, L, 0.2), "timber", 0.74)
+        if lod == 0:
+            for k in range(8):
+                y = -L * 0.5 + (k + 0.5) * (L / 8.0)
+                p.box((0, y, 0.14), (W - 0.7, L / 8.0 * 0.82, 0.06), "rock" if k % 2 else "stone", 0.88)
+    else:
+        # compound wooden fence (6.0 m along Y), deep posts.
+        L = 6.0
+        for y in (-2.8, -0.95, 0.95, 2.8) if lod == 0 else (-2.6, 2.6):
+            p.tube((0, y, -0.4), (0, y, 1.15), 0.1, 0.08, 4, "bark", 0.7)
+        for z in (0.45, 0.95):
+            p.box((0, 0, z), (0.09, L, 0.12), "timber", 0.82)
+
+
 # --- Families -------------------------------------------------------------------------------------
 
 # name: (folder, [(variant, builder(p, lod)), ...], card builder or None)
+def early_shelter(p, lod, banked):
+    # Hide draped over poles, with a dark opening and an ochre seam.
+    # The insulated form has an earth and stone skirt below a lower roof.
+    width = 2.05 if banked else 1.75
+    length = 1.55
+    heights = [0.52, 2.0, 0.52] if banked else [0.08, 2.55, 0.08]
+    front = [(-width, -length, heights[0]), (0.13, -length - 0.22, heights[1]), (width, -length, heights[2])]
+    back = [(-width * 0.87, length, heights[0]), (-0.16, length, heights[1] * 0.88),
+            (width * 0.88, length, heights[2])]
+    for i, slot in enumerate(("daub", "rope")):
+        p.quad(front[i], back[i], back[i + 1], front[i + 1], slot, 0.93 - i * 0.13, sway=0.45)
+    p.tri(*back, "thatch", 0.79)
+    peak = front[1]
+    left_door = (-0.49, -length - 0.09, 0.02)
+    right_door = (0.53, -length - 0.09, 0.02)
+    p.tri(front[0], left_door, peak, "paint", 0.78)
+    p.tri(right_door, front[2], peak, "thatch", 0.93)
+    p.tri(left_door, right_door, (0.12, -length - 0.16, heights[1] * 0.79), "char")
+    if banked:
+        p.prism([(-2.35, -1.45), (-2.37, 1.24), (-1.62, 1.55), (-1.47, -1.28)], -0.12, 0.64, "soil")
+        p.prism([(1.47, -1.28), (1.62, 1.55), (2.37, 1.24), (2.35, -1.45)], -0.12, 0.64, "soil")
+    if lod == 0:
+        for x in (-1.0, 1.0):
+            p.tube((x * width, -length - 0.05, 0.0), (0.15 + x * -0.17, -length - 0.19, heights[1] + 0.4),
+                   0.065, 0.043, 4, "timber", 0.75)
+            p.tube((x * width, length * 0.8, heights[0] + 0.03), (x * (width + 0.43), length, 0.02),
+                   0.028, 0.028, 3, "rope", cap=False)
+
+
+def early_hearth(p, lod):
+    # Fire colours and the moving tips use the scenery shader's hearth flag.
+    for i in range(8 if lod == 0 else 5):
+        a = i * math.tau / (8 if lod == 0 else 5)
+        p.blob((math.cos(a) * 0.77, math.sin(a) * 0.69, 0.12), 0.29, 1, "rock",
+               squash=0.57, smooth=False)
+    p.tube((-0.5, 0.2, 0.10), (0.52, -0.18, 0.13), 0.11, 0.09, 4, "char")
+    if lod == 0:
+        p.tube((0.19, 0.50, 0.10), (-0.18, -0.51, 0.14), 0.12, 0.09, 4, "timber")
+    p.tube((0, 0, 0.17), (0.12, 0.02, 1.31), 0.47, 0.006, 5, "paint", sway=tip_sway(0.36, 1.3))
+    p.tube((-0.1, 0.06, 0.16), (-0.23, 0.09, 0.83), 0.27, 0.008, 4, "grain", sway=tip_sway(0.34, 0.85))
+    if lod == 0:
+        p.blob((0.16, 0.02, 1.63), 0.18, 1, "cloth", squash=0.7, smooth=False, sway=0.9)
+        p.blob((0.28, 0.08, 2.01), 0.23, 1, "cloth", squash=0.67, shade=0.65, smooth=False, sway=1)
+
+
+def early_cache(p, lod, stocked):
+    for x in (-0.91, 0.91):
+        for y in (-0.58, 0.58):
+            p.tube((x, y, -0.10), (x * 0.94, y, 1.15), 0.12, 0.08, 4, "timber",
+                   cap=lod == 0)
+    p.box((0, 0, 0.58), (2.05, 1.39, 0.14), "bark")
+    p.gable_roof(0, 0, 2.0, 1.36, 1.19, 1.73, "thatch", over=0.19)
+    if stocked:
+        for x in (-0.60, 0.10, 0.65) if lod == 0 else (-0.40, 0.46):
+            p.tube((x, -0.16, 0.65), (x, -0.16, 1.05), 0.24, 0.29, 5, "rope")
+            p.tube((x, -0.16, 1.04), (x, -0.16, 1.10), 0.27, 0.19, 5, "grain")
+
+
+def early_worker(p, lod, load):
+    # Small, broad shapes carry the pose at diorama scale. The thing they
+    # carry distinguishes the shore's catch from wild food and dried supplies.
+    if lod == 0:
+        for x in (-0.15, 0.15):
+            p.tube((x * 1.2, -x, 0.04), (x, 0, 0.79), 0.086, 0.128, 4, "bark")
+    else:
+        p.box((0, 0, 0.38), (0.38, 0.25, 0.76), "bark")
+    p.tube((0, 0, 0.58), (0, 0, 1.31), 0.29, 0.22, 5, "cloth" if load == "fish" else "paint")
+    if lod == 0:
+        p.blob((0, -0.024, 1.54), 0.20, 1, "daub", squash=1.24, smooth=False)
+        for x in (-0.24, 0.24):
+            p.tube((x, 0, 1.16), (x * 0.82, -0.37, 0.92), 0.083, 0.055, 4, "daub")
+    else:
+        p.box((0, -0.024, 1.54), (0.34, 0.33, 0.38), "daub")
+    if load == "fish":
+        p.blob((0, -0.37, 0.89), 0.44, 1, "cloth", squash=0.33, stretch=(1.0, 0.42), smooth=False)
+        p.tri((0.34, -0.38, 0.91), (0.61, -0.39, 1.09), (0.63, -0.39, 0.73), "rock")
+    elif load == "herd":
+        p.tube((0.35, -0.31, 0.0), (0.34, -0.42, 1.44), 0.052, 0.049, 4, "timber")
+        p.blob((-0.82, 0.19, 0.54), 0.53, 1, "cloth", squash=0.68, stretch=(0.60, 1.1), smooth=False)
+        p.blob((-0.82, -0.24, 0.69), 0.21, 1, "bark", squash=1.15, smooth=False)
+        for sign in (-1, 1):
+            p.tube((-0.82 + sign * 0.13, 0.02, 0), (-0.82 + sign * 0.13, 0.15, 0.45), 0.062, 0.071, 4, "bark")
+    else:
+        p.tube((0, -0.41, 0.72), (0, -0.41, 1.03), 0.30, 0.36, 6, "rope")
+        p.blob((0, -0.41, 1.04), 0.30, 1, "crop" if load == "gather" else "grain",
+               squash=0.4, smooth=False)
+
+
 def _families():
     T = lambda f, a: (lambda p, lod: f(p, lod, a))
     return {
@@ -1317,6 +1870,7 @@ def _families():
         "granary": ("buildings", [("settled", T(granary, 0)), ("worn", T(granary, 1)), ("abandoned", T(granary, 2))], None),
         "warehouse": ("buildings", [("settled", T(warehouse, 0)), ("worn", T(warehouse, 1)), ("abandoned", T(warehouse, 2))], None),
         "boats": ("boats", [("rowing", T(boat, 0)), ("sailing", T(boat, 1)), ("moored", T(boat, 2))], None),
+        "river_craft": ("rivers", [("skiff", river_skiff), ("landing", river_landing), ("transfer", river_transfer)], None),
         "harbour_props": ("props", [("rope_coil", lambda p, lod: rope_coil(p, lod)), ("basket", lambda p, lod: basket(p, lod)),
                                     ("dock_post", lambda p, lod: dock_post(p, lod))], None),
         "ways": ("ways", [("track", lambda p, lod: track(p, lod)), ("paved", lambda p, lod: paved(p, lod)),
@@ -1324,6 +1878,25 @@ def _families():
         "walls": ("walls", [("field_wall", T(stone_wall, 0)), ("terrace_step", T(stone_wall, 1)), ("gate_wall", T(stone_wall, 2))], None),
         "boulders": ("rocks", [("rounded", T(boulder, 0)), ("slab", T(boulder, 1)), ("split", T(boulder, 2))], None),
         "ruins": ("ruins", [("collapsed_wall", T(ruin, 0)), ("overgrown_foundation", T(ruin, 1)), ("fallen_hearth", T(ruin, 2))], None),
+        "early": ("early", [
+            ("hide", T(early_shelter, False)), ("banked", T(early_shelter, True)),
+            ("hearth", early_hearth), ("cache", T(early_cache, True)), ("cache_empty", T(early_cache, False)),
+            ("gather", T(early_worker, "gather")), ("fish", T(early_worker, "fish")),
+            ("carry", T(early_worker, "carry")), ("herd", T(early_worker, "herd")),
+        ], None),
+        "dock": ("harbour", [("pier", T(dock, 0)), ("crane", T(dock, 1)), ("boathouse", T(dock, 2)), ("quay", T(dock, 3))], None),
+        "cargo": ("props", [("salt_import", T(cargo, 0)), ("fiber_import", T(cargo, 1)), ("timber_import", T(cargo, 2)),
+                            ("grain_local", T(cargo, 3)), ("timber_local", T(cargo, 4)), ("fish_local", T(cargo, 5)),
+                            ("empty_skids", T(cargo, 6))], None),
+        "workshop": ("buildings", [("timber", T(workshop, 0)), ("fiber", T(workshop, 1)), ("salt", T(workshop, 2)),
+                                   ("market", T(workshop, 3))], None),
+        "town_house": ("buildings", [("timber", T(town_house, 0)), ("cottage", T(town_house, 1)), ("storehouse", T(town_house, 2))], None),
+        "vehicles": ("vehicles", [("handcart", T(vehicle, 0)), ("cart_import", T(vehicle, 1)), ("cart_local", T(vehicle, 2)),
+                                  ("wagon", T(vehicle, 3))], None),
+        "people": ("people", [("porter_import", T(person, 0)), ("porter_local", T(person, 1)), ("worker", T(person, 2)),
+                              ("villager", T(person, 3))], None),
+        "town_props": ("props", [("well", T(town_prop, 0)), ("lantern", T(town_prop, 1)), ("drying_net", T(town_prop, 2)),
+                                 ("boardwalk", T(town_prop, 3)), ("fence", T(town_prop, 4))], None),
         # Knowledge travels.
         "defences": ("culture", [("palisade", palisade), ("palisade_gate", palisade_gate), ("stone_wall", stone_wall_ring)], None),
         "works": ("culture", [("canal", canal), ("plough_team", plough_team), ("drying_rack", drying_rack)], None),

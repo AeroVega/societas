@@ -5,7 +5,7 @@
 //   - UV.y <= 0.5: Organic low-poly miniature settlement cluster (pitched roofs,
 //                  courtyard plaza, warm dusk/night hearth windows) hugging terrain.
 // INSTANCE_CUSTOM: x = pop_norm (0..1), y = way (0 forage, 1 farm, 2 herd),
-//                  z = status_alert (0 calm, 0.5 lean, 1.0 hungry), w = settlement level (sprint 11).
+//                  z = status alert, w = settlement level (-1 band, -2 camp, 0..3 built areas).
 shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque;
 
@@ -42,7 +42,7 @@ void vertex() {
 		float hut = floor(UV.y / 0.05 + 0.5);
 		float level = INSTANCE_CUSTOM.w;
 		float shown = level < 0.5 ? 1.0 : (level < 1.5 ? 3.0 : 7.0);
-		if (hut >= shown || huts_shown < 0.5) part_scale = 0.0;
+		if (hut >= shown || huts_shown < 0.5 || level < 0.0) part_scale = 0.0;
 	}
 	VERTEX *= part_scale;
 
@@ -65,10 +65,12 @@ void fragment() {
 		if (beacon_vis <= 0.02) discard;
 		// Soft-edged glowing cartographic medallion from orbit.
 		vec2 p = (v_uv - vec2(0.5, 0.75)) * vec2(2.0, 4.0);
-		float r = length(p);
+		// Portable camps read as diamonds or rings; established places are filled discs.
+		float r = v_custom.w == -1.0 ? abs(p.x) + abs(p.y) : length(p);
 		if (r > 1.0) discard;
 		float core = 1.0 - smoothstep(0.25, 0.62, r);
 		float rim = (1.0 - smoothstep(0.62, 0.92, r)) * smoothstep(0.45, 0.65, r);
+		if (v_custom.w < 0.0) core = (1.0 - smoothstep(0.75, 0.95, r)) * smoothstep(0.37, 0.57, r);
 		float alert = v_custom.z;
 		float pulse = alert > 0.4 ? (0.85 + 0.25 * sin(u_planet_time * 4.0)) : 1.0;
 

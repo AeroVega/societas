@@ -317,7 +317,10 @@ void culture_shield(const Group &g, SeasonFood &f) {
 
 double granary_spoil(const Group &g) { return 1.0 - kGranarySpoil * g.culture.use[kGranaries]; }
 double drying_spoil(const Group &g) { return 1.0 - kDryingFish * g.culture.use[kDrying]; }
-double granary_room(const Group &g) { return 1.0 + kGranaryRoom * g.culture.use[kGranaries]; }
+// Before the first village: a band or camp has no granary (what it keeps is survival_capacity's).
+double granary_room(const Group &g) {
+    return g.survival.mobile() ? 1.0 : 1.0 + kGranaryRoom * g.culture.use[kGranaries];
+}
 
 // --- Migration and new peoples ----------------------------------------------------------------------
 
@@ -522,7 +525,7 @@ void seasonal_culture(Ctx &x) {
         double surplus = seat->stores - kSeatKeeps * seat->population;
         if (surplus <= 0.0) continue;
         for (Group &g : s.groups) {
-            if (g.people != pp.id || g.id == seat->id || g.culture.seat_days < 0.0) continue;
+            if (g.people != pp.id || g.id == seat->id || g.culture.seat_days < 0.0 || g.survival.mobile()) continue;
             if (g.ration_ahead >= 0.95 && g.hunger < 0.05) continue;
             const double short_of = g.population * 0.25 * std::max(1.0 - g.ration_ahead, g.hunger) * kGiveBack;
             const double gave = move_food(*seat, g, std::min(short_of, surplus));
@@ -805,8 +808,12 @@ void yearly_culture(Ctx &x) {
     }
 
     // Experience: what this year's trouble taught each village.
+    // Before the first village: bands and camps are not villages. They accumulate no need, learn
+    // and give up no practice and build no works; they keep the habits they had, and their
+    // people's beliefs.
     for (size_t i = 0; i < s.groups.size(); ++i) {
         Group &g = s.groups[i];
+        if (g.survival.mobile()) continue;
         GroupCulture &gc = g.culture;
         const LandYield &y = world.land(g.cell);
         const double n = std::max(1.0, g.population);
@@ -851,6 +858,7 @@ void yearly_culture(Ctx &x) {
     // Working it out themselves, taking it up, letting it go.
     for (size_t i = 0; i < s.groups.size(); ++i) {
         Group &g = s.groups[i];
+        if (g.survival.mobile()) continue;
         GroupCulture &gc = g.culture;
         const LandYield &y = world.land(g.cell);
         for (int p = 0; p < kPractices; ++p) {
@@ -893,7 +901,7 @@ void yearly_culture(Ctx &x) {
         int villages = 0;
         Group *big = nullptr;
         for (Group &g : s.groups) {
-            if (g.people != pp.id) continue;
+            if (g.people != pp.id || g.survival.mobile()) continue;  // villages only (bands and camps aren't)
             ++villages;
             pop += g.population;
             const LandYield &y = world.land(g.cell);
@@ -923,7 +931,7 @@ void yearly_culture(Ctx &x) {
         for (int p = 0; p < kPractices; ++p) {
             const Group *best = nullptr;
             for (const Group &g : s.groups)
-                if (g.people == pp.id && (!best || g.culture.use[p] > best->culture.use[p])) best = &g;
+                if (g.people == pp.id && !g.survival.mobile() && (!best || g.culture.use[p] > best->culture.use[p])) best = &g;
             if (!best) continue;
             if (c.practice_since[p] < 0.0 && best->culture.use[p] >= kUsed) {
                 if (x.now - c.practice_faded[p] < kRetellYears) {
@@ -987,7 +995,8 @@ void yearly_culture(Ctx &x) {
         else now = Polity::Elders;
         if (now == Polity::Chiefs) {
             const Group *seat = group_at(c.seat);
-            if (!seat || seat->people != pp.id || seat->apart_since >= 0.0 || seat->population < 0.6 * big->population)
+            if (!seat || seat->people != pp.id || seat->apart_since >= 0.0 || seat->survival.mobile() ||
+                seat->population < 0.6 * big->population)
                 c.seat = big->id;
         } else {
             c.seat = -1;
@@ -1050,7 +1059,7 @@ void yearly_culture(Ctx &x) {
                 world.search({seat->cell}, kSeatReach);
                 double hungry_paying = 0.0, far = 0.0;
                 for (Group &g : s.groups) {
-                    if (g.people != pp.id || g.id == seat->id || g.apart_since >= 0.0) continue;
+                    if (g.people != pp.id || g.id == seat->id || g.apart_since >= 0.0 || g.survival.mobile()) continue;
                     const double d = world.searched_cost(g.cell);
                     if (!(d <= kSeatReach)) continue;
                     g.culture.seat_days = d;

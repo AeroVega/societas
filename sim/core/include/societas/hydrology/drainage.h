@@ -87,6 +87,18 @@ struct Drainage {
     uint64_t fingerprint() const;
 };
 
+// A reach is the directed receiver edge of a district. Radii and elevations
+// are real-scale even when the visual ribbon is widened for the diorama.
+enum class RiverPassage : uint8_t { Dry, Shallow, Rapids, Open, Lake, Mouth };
+struct RiverReach {
+    RiverPassage passage = RiverPassage::Dry;
+    double depth_m = 0.0;
+    double slope_m_per_km = 0.0;
+    bool navigable() const { return passage == RiverPassage::Open || passage == RiverPassage::Lake; }
+};
+RiverReach river_reach(const Drainage &d, const std::vector<float> &elevation, int cell, double length_km,
+                       double flow_ratio);
+
 // The share of a cell that is floodplain with a river of this flow through it.
 double floodplain_share_for(double flow_km3);
 

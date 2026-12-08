@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -171,6 +172,26 @@ struct SeasonFood {
 };
 SeasonFood season_food(const LandYield &y, Way way, const SeasonWeather &w, bool natural = false);
 
+enum class Home : uint8_t { Legacy, Band, Camp, Village };
+enum class Provision : uint8_t { None, Gathered, Fished, Herded, Stored, Recovered };
+
+struct Survival {
+    Home home = Home::Legacy;   // groups made outside the opening (tests, older rules) keep the established rules and appearance
+    bool fire = false;
+    bool insulated = false;
+    bool preserve = false;
+    bool wintered = false;      // fed through a lean season at this site
+    double work = 0.0;          // food invested in site improvements, per resident
+    int32_t cache_cell = -1;    // one supply stop kept away from the group's occupied site
+    std::array<double, economy::kKinds> cache{};
+    Provision provision = Provision::None;  // actual last season's provisioning
+
+    double cached_food() const;
+    bool mobile() const { return home == Home::Band || home == Home::Camp; }
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r, int cells);
+};
+
 struct Group {
     int32_t id = 0;
     int32_t cell = -1;
@@ -234,6 +255,7 @@ struct Group {
     int32_t drift_record = -1;        // the record's entry that told of it
     // Sprint 11: its goods, its work and its accounts (sim/economy.h).
     GroupEconomy econ;
+    Survival survival;
     // Knowledge travels: what they know how to do, and what war and the chief ask of them (sim/culture.h).
     GroupCulture culture;
     bool above_flood() const { return above_flood_years >= 0.0; }

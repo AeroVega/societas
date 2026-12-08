@@ -18,7 +18,6 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 ## 3. Deepen societies
 
-- Build a varied early survival period in which movement, food, shelter and local conditions shape whether groups settle.
 - Expand settlement, river and trade systems so waterways and land routes connect into a coherent network.
 - Develop culture, technology, language, belief and political organization from experience, geography and contact. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
 - Extend the economy and conflict systems when they create meaningful choices about geography and history.

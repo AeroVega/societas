@@ -58,7 +58,8 @@ void fragment() {
 
 	vec3 final_col = mix(dark_ink, ink_col, clamp(core_mask + outer_glow * 0.55, 0.0, 1.0));
 	float final_alpha = clamp(max(core_mask * 0.96, max(halo_mask, outer_glow * 0.62)), 0.0, 1.0);
-	final_alpha *= v_col.a * opacity_scale;
+	float walk_fade = war_pulse > 0.5 ? 1.0 : mix(0.12, 1.0, smoothstep(0.004, 0.024, u_camera_altitude));
+	final_alpha *= v_col.a * opacity_scale * walk_fade;
 
 	if (final_alpha < 0.01) discard;
 	ALBEDO = final_col;

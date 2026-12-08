@@ -209,10 +209,11 @@ enum class RecordKind : int32_t {
     // Sprint 10.
     Ground = 16,   // the player raised or lowered the ground (an intervention)
     Deposit = 17,  // salt laid bare, and its first use
+    Survival = 18, // shelters, hearths, caches and seasonal survival
     // Knowledge travels.
-    Culture = 18   // a practice taken up or let go, a belief, a chief, speech parting
+    Culture = 19   // a practice taken up or let go, a belief, a chief, speech parting
 };
-constexpr int32_t kLastRecordKind = 18;
+constexpr int32_t kLastRecordKind = 19;
 
 // One entry of the record: what happened, where, when and why, what it did
 // to the people, and what it leads to, with the people before and after.
@@ -545,10 +546,12 @@ struct SocietyView {
         int32_t cell = -1, to = -1;
         float flow_km3 = 0.0f;    // in a normal year
         float ratio = 1.0f;       // the last season's flow, relative to normal
+        RiverPassage passage = RiverPassage::Dry;
     };
     std::vector<River> rivers;
 };
 void build_society_view(SocietyView &view, const Society &s, SocietyWorld &world, double now_years);
+void refresh_trade_geography(Society &s, SocietyWorld &world, const Species &species, double now);
 
 // The three dials, now.
 ScoreSample score_now(const Society &s, double now_years);

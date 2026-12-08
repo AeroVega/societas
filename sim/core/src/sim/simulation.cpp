@@ -1319,7 +1319,7 @@ void Simulation::commit_world() {
     // clock starts at zero at the homeland's spring, a year of four seasons.
     era_years_ = 0.0;
     begin_society(society_, society_world_, species_, 0.0, 1.0, 0.0);
-    speed_index_ = society::kDefaultSpeed;  // a year a second
+    speed_index_ = society::kSeasonSpeed;  // give the opening's seasonal changes time on screen
     paused_ = true;
     bump_eon_serial();
     update_life(0.0);
@@ -1421,6 +1421,7 @@ void Simulation::move_river(const Vec3 &where) {
     const RiverPlan plan = societas::plan_river(society_, society_world_, normalize(where));
     if (!societas::move_river(society_, society_world_, species_, plan, era_years_)) return;
     build_society_world();  // the drainage again, with the new course
+    refresh_trade_geography(society_, society_world_, species_, era_years_);
     societas::river_moved(society_, society_world_, species_, era_years_);
     bump_eon_serial();
 }
@@ -1476,6 +1477,7 @@ void Simulation::shape_land(const Vec3 &where, bool raise, double step_m) {
     settle();
     reshape_rain(slopes, oro_before);
     build_society_world();  // the drainage, the yields and the travel costs on the new ground
+    refresh_trade_geography(society_, society_world_, species_, era_years_);
     societas::land_shaped(society_, society_world_, species_, era_years_, &flow_before);
     bump_eon_serial();
 }

@@ -156,6 +156,7 @@ func _initialize() -> void:
 	_check(absf(after_undo["relief"]["max_height_m"] - 9000.0) < 1.0, "relief limit in the state")
 	_check_scripts_and_scenes()
 	_check_river_mask()
+	_check_town_assets_and_activity(sim)
 	if _failures == 0:
 		print("PASS")
 		quit(0)
@@ -202,6 +203,30 @@ func _check_river_mask() -> void:
 	for b in banks:
 		clear = clear and m.clearance(b) >= 1.85
 	_check(clear, "both banks' places clear the river by the margin")
+
+
+func _check_town_assets_and_activity(sim: RefCounted) -> void:
+	var expected := {
+		"dock": ["pier", "crane", "boathouse", "quay"],
+		"cargo": ["salt_import", "fiber_import", "timber_import", "grain_local", "timber_local", "fish_local", "empty_skids"],
+		"workshop": ["timber", "fiber", "salt", "market"],
+		"town_house": ["timber", "cottage", "storehouse"],
+		"vehicles": ["handcart", "cart_import", "cart_local", "wagon"],
+		"people": ["porter_import", "porter_local", "worker", "villager"],
+		"town_props": ["well", "lantern", "drying_net", "boardwalk", "fence"],
+	}
+	var missing: Array[String] = []
+	for fam in expected:
+		for variant in expected[fam]:
+			for lod in ["LOD0", "LOD1"]:
+				var k := "%s/%s/%s" % [fam, variant, lod]
+				if SceneryAssets.mesh(k) == null:
+					missing.append(k)
+	_check(missing.is_empty(), "town asset kit loads all 7 families cleanly (%d checked)" % [expected.size()])
+	if not missing.is_empty():
+		print("    missing town meshes: ", ", ".join(missing))
+	var ta: Dictionary = sim.get_town_activity()
+	_check(ta is Dictionary, "SimCore.get_town_activity returns a Dictionary")
 
 
 func _check_scripts_and_scenes() -> void:

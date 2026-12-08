@@ -101,6 +101,34 @@ PackedByteArray to_bytes(const std::vector<uint8_t> &v) {
 
 double finite_or(double v, double fallback) { return std::isfinite(v) ? v : fallback; }
 
+PackedFloat64Array pack_goods(const std::array<double, core::economy::kKinds> &arr) {
+    PackedFloat64Array out;
+    out.resize(core::economy::kKinds);
+    for (int k = 0; k < core::economy::kKinds; ++k) out.set(k, arr[k]);
+    return out;
+}
+
+void put_flow_fields(Dictionary &d, const core::GroupEconomy &econ) {
+    const core::TownFlow &fl = econ.flow;
+    d["imported_stock"] = pack_goods(fl.imported_stock);
+    d["season_made"] = pack_goods(fl.season_made);
+    d["season_used"] = pack_goods(fl.season_used);
+    d["season_sea_in"] = pack_goods(fl.season_sea_in);
+    d["season_land_in"] = pack_goods(fl.season_land_in);
+    d["season_sea_out"] = pack_goods(fl.season_sea_out);
+    d["season_land_out"] = pack_goods(fl.season_land_out);
+    d["season_river_in"] = pack_goods(fl.season_river_in);
+    d["season_river_out"] = pack_goods(fl.season_river_out);
+    d["port_sea_in"] = pack_goods(fl.port_sea_in);
+    d["port_sea_out"] = pack_goods(fl.port_sea_out);
+    d["reserve_draw"] = pack_goods(fl.reserve_draw);
+    d["storm_blocked_goods"] = static_cast<int64_t>(fl.storm_blocked_goods);
+    d["storm_draw_goods"] = static_cast<int64_t>(fl.storm_draw_goods);
+    d["local_shift_goods"] = static_cast<int64_t>(fl.local_shift_goods);
+    d["sea_closed_by_storm"] = fl.sea_closed_by_storm != 0;
+    d["local_work_shift"] = fl.local_work_shift != 0;
+}
+
 }  // namespace
 
 void SimCore::_bind_methods() {
@@ -194,6 +222,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_scores"), &SimCore::get_scores);
     ClassDB::bind_method(D_METHOD("get_trade_routes", "min_carried", "with_closed"), &SimCore::get_trade_routes, DEFVAL(0.0), DEFVAL(true));
     ClassDB::bind_method(D_METHOD("get_economy", "group"), &SimCore::get_economy);
+    ClassDB::bind_method(D_METHOD("get_town_activity"), &SimCore::get_town_activity);
     ClassDB::bind_method(D_METHOD("get_culture", "people"), &SimCore::get_culture);
     ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail"),
                          &SimCore::surface_points);
@@ -525,7 +554,8 @@ void SimCore::sync_settlement_multimesh(const Ref<MultiMesh> &mm, const PackedVe
         out[16] = pop_norm;
         out[17] = static_cast<float>(static_cast<int>(g.way));
         out[18] = alert;
-        out[19] = static_cast<float>(static_cast<int>(level));  // sprint 11: the settlement's level (was an unused seed)
+        out[19] = g.survival.mobile() ? (g.survival.home == core::Home::Band ? -1.0f : -2.0f) :
+                                      static_cast<float>(static_cast<int>(level));
         (void)seed_hash;
     }
     mm->set_buffer(settlement_buffer_);
@@ -535,6 +565,7 @@ Dictionary SimCore::get_rivers() const {
     Dictionary d;
     PackedVector3Array from, to;
     PackedFloat32Array flow, ratio;
+    PackedByteArray passage, mouth;
     const core::Snapshot &s = *held_;
     if (s.has_planet && s.grid) {
         const int n = s.grid->cell_count();
@@ -544,12 +575,16 @@ Dictionary SimCore::get_rivers() const {
             to.push_back(to_godot(s.grid->center(r.to)));
             flow.push_back(r.flow_km3);
             ratio.push_back(r.ratio);
+            passage.push_back(static_cast<uint8_t>(r.passage));
+            mouth.push_back(s.elevation[r.to] <= s.society.sea_level_m ? 1 : 0);
         }
     }
     d["from"] = from;
     d["to"] = to;
     d["flow_km3"] = flow;
     d["ratio"] = ratio;
+    d["passage"] = passage;
+    d["mouth"] = mouth;
     return d;
 }
 
@@ -611,12 +646,25 @@ Array SimCore::get_trade_routes(double min_carried, bool with_closed) const {
         x["delivered"] = r.delivered;
         x["sent_last"] = r.sent_last;
         x["arrived_last"] = r.arrived_last;
+        x["sent"] = r.sent;
         x["arrived"] = r.arrived;
         x["total"] = r.total;
+        x["carried_bits"] = static_cast<int64_t>(r.carried_bits);
         x["record"] = r.record;
         x["storm_record"] = r.storm_record;
+        x["carried_last_season"] = (r.carried_bits & 1u) != 0;
+        int32_t from_port = r.from;
+        int32_t to_port = r.to;
+        if (r.sea > 0.0 && !r.path.empty()) {
+            int32_t embark_cell = -1, land_cell = -1;
+            core::route_port_cells(r, s.elevation, so.sea_level_m, embark_cell, land_cell);
+            from_port = core::resolve_port_group(so, *s.grid, embark_cell, r.from);
+            to_port = core::resolve_port_group(so, *s.grid, land_cell, r.to);
+        }
+        x["from_port"] = from_port;
+        x["to_port"] = to_port;
         PackedVector3Array path;
-        PackedByteArray wet;
+        PackedByteArray wet, modes;
         for (const int32_t c : r.path) {
             if (c < 0 || c >= cells) continue;
             path.push_back(to_godot(s.grid->center(c)));
@@ -624,6 +672,8 @@ Array SimCore::get_trade_routes(double min_carried, bool with_closed) const {
         }
         x["path"] = path;
         x["wet"] = wet;
+        for (core::TravelMode mode : r.modes) modes.push_back(static_cast<uint8_t>(mode));
+        x["modes"] = modes;
         routes.push_back(x);
     }
     return routes;
@@ -712,27 +762,39 @@ Dictionary SimCore::get_economy(int group) const {
     const core::Snapshot &s = *held_;
     for (const core::Group &g : s.society.groups) {
         if (g.id != group) continue;
-        PackedFloat64Array made, used, got, sent, stock;
-        for (int k = 0; k < core::economy::kKinds; ++k) {
-            made.push_back(g.econ.last.made[k]);
-            used.push_back(g.econ.last.used[k]);
-            got.push_back(g.econ.last.in[k]);
-            sent.push_back(g.econ.last.out[k]);
-            stock.push_back(g.econ.stock[k]);
-        }
-        ec["made"] = made;
-        ec["used"] = used;
-        ec["in"] = got;
-        ec["out"] = sent;
-        ec["stock"] = stock;
+        ec["made"] = pack_goods(g.econ.last.made);
+        ec["used"] = pack_goods(g.econ.last.used);
+        ec["in"] = pack_goods(g.econ.last.in);
+        ec["out"] = pack_goods(g.econ.last.out);
+        ec["stock"] = pack_goods(g.econ.stock);
         ec["craft"] = g.econ.craft;
         ec["specialty"] = g.econ.specialty;
         ec["food_in"] = g.econ.food_in;
         ec["salt_met"] = g.econ.salt_met;
         ec["timber_met"] = g.econ.timber_met;
         ec["fiber_met"] = g.econ.fiber_met;
+        put_flow_fields(ec, g.econ);
     }
     return ec;
+}
+
+Dictionary SimCore::get_town_activity() const {
+    Dictionary out;
+    const core::Snapshot &s = *held_;
+    if (!s.has_planet) return out;
+    for (const core::Group &g : s.society.groups) {
+        if (g.survival.mobile()) continue;  // bands and camps: no town yard, carts or porters
+        Dictionary d;
+        d["stock"] = pack_goods(g.econ.stock);
+        d["craft"] = g.econ.craft;
+        d["specialty"] = g.econ.specialty;
+        d["salt_met"] = g.econ.salt_met;
+        d["timber_met"] = g.econ.timber_met;
+        d["fiber_met"] = g.econ.fiber_met;
+        put_flow_fields(d, g.econ);
+        out[g.id] = d;
+    }
+    return out;
 }
 
 Dictionary SimCore::get_scores() const {
@@ -1267,6 +1329,15 @@ Dictionary SimCore::get_state() const {
         e["divergence"] = g.divergence;
         // Sprint 11: its goods are fetched on demand (get_economy): too heavy for every state.
         e["level"] = groups.size() < static_cast<int64_t>(s.settlement_levels.size()) ? s.settlement_levels[static_cast<size_t>(groups.size())] : 2;
+        if (g.survival.home != core::Home::Legacy) {
+            e["home"] = static_cast<int>(g.survival.home);
+            e["hearth"] = g.survival.fire;
+            e["insulated"] = g.survival.insulated;
+            e["provision"] = static_cast<int>(g.survival.provision);
+            e["cache_cell"] = g.survival.cache_cell;
+            if (g.survival.cache_cell >= 0)
+                e["cache_direction"] = to_godot(s.grid->center(g.survival.cache_cell));
+        }
         // Knowledge travels: what the village shows of its people's culture.
         {
             int32_t shown = 0, held = 0;
@@ -1573,6 +1644,13 @@ Dictionary SimCore::get_state() const {
         for (const core::Route &r : so.routes) {
             key = key * 31u + static_cast<uint64_t>(r.id) * 7u + (r.open ? 1u : 0u) +
                   static_cast<uint64_t>(std::log1p(std::max(0.0, r.arrived_last)) * 2.0) * 3u + r.path.size() * 13u;
+            if (r.river > 0.0) {
+                key = key * 31u + (r.carried_bits & 1u) +
+                      static_cast<uint64_t>(std::log1p(std::max(0.0, r.arrived)) * 2.0);
+                for (size_t i = 0; i < r.modes.size(); ++i)
+                    key = key * 31u + static_cast<uint64_t>(r.path[i]) * 3u + static_cast<uint8_t>(r.modes[i]);
+                if (!r.path.empty()) key = key * 31u + static_cast<uint64_t>(r.path.back());
+            }
             open += r.open ? 1 : 0;
             sea += r.open && r.sea > 0.0 ? 1 : 0;
         }
@@ -1580,8 +1658,27 @@ Dictionary SimCore::get_state() const {
         society["routes_open"] = open;
         society["routes_by_sea"] = sea;
         society["storm_until"] = so.storm_until;
+        uint64_t town_key = static_cast<uint64_t>(so.season) * 1000003u ^ key;
+        for (const core::Group &g : so.groups) {
+            town_key = town_key * 131u + static_cast<uint64_t>(g.id) * 17u +
+                       static_cast<uint64_t>(g.econ.specialty + 2) * 3u +
+                       static_cast<uint64_t>(g.econ.flow.storm_blocked_goods) * 7u +
+                       static_cast<uint64_t>(g.econ.flow.storm_draw_goods) * 11u +
+                       static_cast<uint64_t>(g.econ.flow.local_shift_goods) * 19u +
+                       (g.econ.flow.sea_closed_by_storm ? 29u : 0u) + (g.econ.flow.local_work_shift ? 43u : 0u);
+            for (int k = 0; k < core::economy::kKinds; ++k) {
+                town_key = town_key * 31u +
+                           static_cast<uint64_t>(std::round(g.econ.stock[k] * 0.25)) +
+                           static_cast<uint64_t>(std::round(g.econ.flow.imported_stock[k] * 0.25)) * 3u +
+                           static_cast<uint64_t>(std::round((g.econ.flow.port_sea_in[k] + g.econ.flow.port_sea_out[k]) * 2.0)) * 5u +
+                           static_cast<uint64_t>(std::round(g.econ.flow.season_made[k] * 0.5)) * 13u +
+                           static_cast<uint64_t>(std::round(g.econ.flow.reserve_draw[k] * 2.0)) * 23u;
+            }
+        }
+        society["town_activity_key"] = static_cast<int64_t>(town_key);
     }
     society["river_moves_made"] = so.next_river_move;  // never falls (old moves are dropped after 300 years)
+    society["river_season"] = so.season;
     uint64_t voice_key = static_cast<uint64_t>(so.next_voice);  // unsigned: it wraps, never overflows
     for (const auto &v : so.voices) voice_key = voice_key * 31u + (v.resolved ? 1u : 0u);
     society["voice_key"] = static_cast<int64_t>(voice_key);
