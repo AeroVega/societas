@@ -95,6 +95,10 @@ The design notes park a Historical lens. A first piece is a read-only time scrub
 - **Cost:** storing enough history to scrub is a real memory and save-size cost. Start from the checkpoints and records already kept, and measure the cost before committing.
 - **Check:** scrub between two autosaves and confirm that the map matches each save; confirm that returning to the present loses nothing.
 
+## Open question: a second currency
+
+Mana is the only currency, and most ideas here and the hard-start rewards would pay in it. If wagers (idea 2) and instruments (idea 3) pay in mana, mana inflates and understanding competes with acting for the same budget. A second currency, "insight", earned by reading trouble correctly and spent only on instruments and a clearer record, would keep the two apart. The owner (Dec 8, 2026) feels one currency is wrong but sees no concrete need yet, so this is parked until ideas 2 and 3 are designed. See the [design notes](../design-notes.md#owner-decisions-dec-7-2026).
+
 ## Ideas considered and set aside for now
 
 - **Daily or weekly challenge seeds.** They give a reason to return, but they pull toward a scoreboard and a fixed goal. Revisit after aspirations and legacy cards exist.
