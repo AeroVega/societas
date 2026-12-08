@@ -33,6 +33,7 @@ var view: Node            # the society view (its zoom band, ground placing and 
 var _lines: MeshInstance3D
 var _boats: MultiMeshInstance3D
 var _wakes: MultiMeshInstance3D   # sprint 13: the foam a moving trade boat leaves
+var _wagons: MultiMeshInstance3D  # close-up trade wagons along open land roads
 var drive := -1.0                 # sprint 13 captures: the boats' step a frame while paused (-1: follow time)
 var _dots: MultiMeshInstance3D
 var _key := ""
@@ -84,6 +85,17 @@ func setup(main_node: Node, society_view: Node) -> void:
 	dmat.vertex_color_use_as_albedo = true
 	dot.material = dmat
 	_dots = _multimesh("GoodsTraffic", dot)
+	_wagons = _multimesh("TradeWagons", _boat_mesh())
+	var wagon: Mesh = SceneryAssets.mesh("vehicles/wagon/LOD0")
+	if wagon != null:
+		var wmm := _wagons.multimesh
+		wmm.instance_count = 0
+		wmm.use_colors = false
+		wmm.use_custom_data = true
+		wmm.mesh = wagon
+		_wagons.material_override = SceneryAssets.material(main, 5)
+	else:
+		_wagons.multimesh.instance_count = 0
 
 
 func _multimesh(node_name: String, mesh: Mesh) -> MultiMeshInstance3D:
@@ -179,6 +191,12 @@ func clear() -> void:
 	_boats.multimesh.instance_count = 0
 	_wakes.multimesh.instance_count = 0
 	_dots.multimesh.instance_count = 0
+	_boats.visible = false
+	_wakes.visible = false
+	_dots.visible = false
+	if _wagons != null:
+		_wagons.multimesh.instance_count = 0
+		_wagons.visible = false
 
 
 func forget_layout() -> void:
@@ -268,16 +286,24 @@ func sync(state: Dictionary) -> void:
 			continue  # regional: only routes that carry something worth seeing
 		_pairs.append(p)
 		# Sprint 14: thinner and fainter at rest; the pointer on a line brightens it (hover_info).
-		var width_km := (0.4 if band == 0 else 1.0) * (1.0 + 0.3 * clampf(log(1.0 + traffic) / log(10.0) - 1.0, 0.0, 3.0))
+		var width_km := (0.24 if band == 0 else 1.0) * (1.0 + 0.3 * clampf(log(1.0 + traffic) / log(10.0) - 1.0, 0.0, 3.0))
 		var col: Color = GOOD_COLOURS[clampi(int(p["main_good"]), 0, 6)] if open else CLOSED
-		col.a = REST_ALPHA if open else REST_ALPHA * 0.6
+		col.a = (REST_ALPHA * 0.65 if band == 0 else REST_ALPHA) if open else REST_ALPHA * 0.6
 		var wet: PackedByteArray = p["wet"]
 		for i in placed.size() - 1:
 			var at_sea := i < wet.size() and i + 1 < wet.size() and (wet[i] == 1 or wet[i + 1] == 1)
-			if not open and i % 2 == 1:
-				continue  # closed: dashed
-			var c := Color(SEA.r, SEA.g, SEA.b, col.a) if at_sea and open else col
-			_segment(placed[i], placed[i + 1], width_km / planet_km, c, verts, cols)
+			if not open:
+				var seg_km := placed[i].distance_to(placed[i + 1]) * planet_km
+				var n_sub := maxi(2, int(round(seg_km / 4.0)))
+				for si in n_sub:
+					if si % 2 == 1:
+						continue
+					var u0 := float(si) / n_sub
+					var u1 := float(si + 1) / n_sub
+					_segment(placed[i].lerp(placed[i + 1], u0), placed[i].lerp(placed[i + 1], u1), width_km / planet_km, col, verts, cols)
+			else:
+				var c := Color(SEA.r, SEA.g, SEA.b, col.a) if at_sea else col
+				_segment(placed[i], placed[i + 1], width_km / planet_km, c, verts, cols)
 	if verts.is_empty():
 		_lines.mesh = null
 		return
@@ -315,6 +341,12 @@ func _move(delta: float) -> void:
 		_boats.multimesh.instance_count = 0
 		_wakes.multimesh.instance_count = 0
 		_dots.multimesh.instance_count = 0
+		_boats.visible = false
+		_wakes.visible = false
+		_dots.visible = false
+		if _wagons != null:
+			_wagons.multimesh.instance_count = 0
+			_wagons.visible = false
 		return
 	var running: bool = not main.state.get("paused", true)
 	if drive >= 0.0:
@@ -329,8 +361,12 @@ func _move(delta: float) -> void:
 	# hull at the places' scale), not three times larger from the regional view.
 	var boat_km := MODEL_BOAT_M * SceneryAssets.KM_PER_M * PlacesView.PLACE_SCALE * 1.1
 	var dot_km := 0.45
+	var wagon_mesh := SceneryAssets.mesh("vehicles/wagon/LOD0") if band == 0 else null
+	var use_wagons := wagon_mesh != null and _wagons != null
+	var wagon_s := SceneryAssets.KM_PER_M * PlacesView.PLACE_SCALE * 0.95 / planet_km
 	var boats: Array = []  # [Transform3D]
 	var dots: Array = []   # [Transform3D, Color]
+	var wagons: Array = [] # [Transform3D, float good_seed]
 	for p in _pairs:
 		if not p["open"]:
 			continue
@@ -351,11 +387,14 @@ func _move(delta: float) -> void:
 			var n := traffic_count(amount, BOATS_ROUTE)
 			for j in n:
 				var f := fposmod(_phase + (float(j) + 0.5) / n, 1.0)
-				var u := f if j % 2 == 0 else 1.0 - f  # both ways: goods cross each way
-				boats.append(_on_path(pts, first + u * (last - first), boat_km / planet_km, j % 2 == 1))
-		# Dots on the land part, in the colour of each good, from giver to taker.
+				var u := f if j % 2 == 0 else 1.0 - f  # both ways: goods cross each way on separate lanes
+				var lane_km := 0.55 if j % 2 == 0 else -0.55
+				boats.append(_on_path(pts, first + u * (last - first), boat_km / planet_km, j % 2 == 1, lane_km / planet_km, 0.15))
+		# Land leg traffic: close-up trade wagons, regional goods dots.
 		for r in p["routes"]:
-			if not r.get("open", false) or dots.size() >= DOTS_MAX:
+			if not r.get("open", false):
+				continue
+			if (use_wagons and wagons.size() >= DOTS_MAX) or (not use_wagons and dots.size() >= DOTS_MAX):
 				continue
 			var n2 := traffic_count(float(r.get("arrived_last", 0.0)) + float(r.get("arrived", 0.0)), DOTS_ROUTE)
 			var forward := int(r["from"]) == int(p["a"])
@@ -365,11 +404,15 @@ func _move(delta: float) -> void:
 				var x := f2 if forward else 1.0 - f2
 				var at := x * (pts.size() - 1)
 				var k := mini(int(at), pts.size() - 2)
-				if k < wet.size() and wet[k] == 1:
+				if (k < wet.size() and wet[k] == 1) or (k + 1 < wet.size() and wet[k + 1] == 1):
 					continue  # at sea the boats carry it
-				var pt := pts[k].lerp(pts[k + 1], at - k)
-				var s := dot_km / planet_km
-				dots.append([Transform3D(Basis().scaled(Vector3(s, s, s)), pt + pt.normalized() * s), col])
+				if use_wagons:
+					var lane_land := 0.28 / planet_km
+					wagons.append([_on_path(pts, at, wagon_s, not forward, lane_land, 0.22), float(int(r["good"])) / 7.0])
+				else:
+					var pt := pts[k].lerp(pts[k + 1], at - k)
+					var s := dot_km / planet_km
+					dots.append([Transform3D(Basis().scaled(Vector3(s, s, s)), pt + pt.normalized() * s), col])
 	var bm := _boats.multimesh
 	# Sprint 13: the sailing hull made in Blender (14 m at the model's scale) at the old boat's
 	# drawn length, its sail set, with a wake behind it: the trade's boats. Boats that only
@@ -379,7 +422,9 @@ func _move(delta: float) -> void:
 		bm.mesh = hull
 	var per_m := 1.0 / 14.0 if hull != null else 1.0
 	bm.instance_count = boats.size()
+	_boats.visible = boats.size() > 0
 	_wakes.multimesh.instance_count = boats.size() if hull != null else 0
+	_wakes.visible = hull != null and boats.size() > 0
 	for i in boats.size():
 		var t: Transform3D = boats[i]
 		var hb := Transform3D(t.basis.scaled_local(Vector3(per_m, per_m, per_m)), t.origin)
@@ -391,13 +436,23 @@ func _move(delta: float) -> void:
 			bm.set_instance_color(i, Color.WHITE)
 	var dm := _dots.multimesh
 	dm.instance_count = dots.size()
+	_dots.visible = dots.size() > 0
 	for i in dots.size():
 		dm.set_instance_transform(i, dots[i][0])
 		dm.set_instance_color(i, dots[i][1])
+	if _wagons != null:
+		var wm := _wagons.multimesh
+		if use_wagons and wm.mesh != wagon_mesh:
+			wm.mesh = wagon_mesh
+		wm.instance_count = wagons.size()
+		_wagons.visible = wagons.size() > 0
+		for i in wagons.size():
+			wm.set_instance_transform(i, wagons[i][0])
+			wm.set_instance_custom_data(i, Color(-1.0, 8.0, wagons[i][1], 0.0))
 
 
-# A boat at fractional index `x` along points, facing along the way, `size` long.
-func _on_path(pts: PackedVector3Array, x: float, size: float, back: bool) -> Transform3D:
+# A boat or wagon at fractional index `x` along points, facing along the way.
+func _on_path(pts: PackedVector3Array, x: float, size: float, back: bool, lane_offset_world := 0.0, lift_factor := 0.15) -> Transform3D:
 	var k := clampi(int(x), 0, pts.size() - 2)
 	var p := pts[k].lerp(pts[k + 1], x - k)
 	var up := p.normalized()
@@ -408,9 +463,11 @@ func _on_path(pts: PackedVector3Array, x: float, size: float, back: bool) -> Tra
 	if fwd.length_squared() < 1e-8:
 		fwd = up.cross(Vector3.UP).normalized()
 	var right := up.cross(fwd).normalized()
-	# The mesh's bow is -Z: the basis' z points back along the way.
+	if lane_offset_world != 0.0:
+		p += right * lane_offset_world
+	# The mesh's front/bow is -Z: the basis' +Z points back along the way.
 	var basis := Basis(right * size, up * size, -fwd * size)
-	return Transform3D(basis, p + up * size * 0.15)
+	return Transform3D(basis, p + up * size * lift_factor)
 
 
 # --- The pointer ----------------------------------------------------------------------------

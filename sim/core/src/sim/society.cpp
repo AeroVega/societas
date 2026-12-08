@@ -2036,6 +2036,7 @@ void step_season(Ctx &x) {
     for (size_t i = 0; i < count; ++i) {
         Group &g = s.groups[i];
         econ_follow(g);  // sprint 11: the food kinds follow whatever changed the store since last season
+        econ_begin_season(g);
         const LandYield &y = world.land(g.cell);
         const SeasonWeather w = world.season_weather(g.cell, yi, s.season, from, to, s.events);
         const SeasonFood f = season_food(y, g.way, w), fn = season_food(y, g.way, w, true);

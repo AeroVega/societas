@@ -101,6 +101,7 @@ void story_turned(Ctx &x, const Group &g);
 
 // Sprint 11 (economy.cpp): goods, trade and seafaring.
 std::array<double, economy::kKinds> food_parts(const LandYield &y, Way way, bool gathering);
+void econ_begin_season(Group &g);
 void econ_follow(Group &g);
 void econ_store(Group &g, const std::array<double, economy::kKinds> &parts, double amount);
 void econ_grow(Group &g, const std::array<double, economy::kKinds> &parts, double amount);
