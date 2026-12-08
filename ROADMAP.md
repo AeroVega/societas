@@ -1,12 +1,13 @@
 # Roadmap
 
-Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; those belong in focused kickoff documents when work is ready. The current design and binding technical decisions live in [design notes](docs/design-notes.md) and [technical design](docs/technical-design.md). Active future kickoff drafts are indexed in [docs/README.md](docs/README.md).
+Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; those belong in focused kickoff documents when work is ready. The current design and binding technical decisions live in [design notes](docs/design-notes.md) and [technical design](docs/technical-design.md). Recent sprint reports and the shared direction for future sprints are in [docs/sprints/README.md](docs/sprints/README.md).
 
 ## 1. Prove the opening
 
 - Playtest the handoff from worldbuilding through the eon film and first tool users with people who have not read the design notes.
 - Make clear what the player is shaping, what becomes fixed at the commit, why life and the first tool users appear where they do, and what the player can do next.
 - Tune the pace and presentation of first life and the eon film from play. Keep the early history engaging for new players and easy to skip for returning players.
+- Playtest Part 2's band opening: whether players can read why a band moves, caches food, makes camp and finally settles, and whether the first village arrives at a satisfying pace.
 
 ## 2. Extend planetary history
 
@@ -18,8 +19,10 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 ## 3. Deepen societies
 
-- Expand settlement, river and trade systems so waterways and land routes connect into a coherent network.
-- Develop culture, technology, language, belief and political organization from experience, geography and contact. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
+- Extend the land, river and sea network from district scale toward real crossings: fords, bridges, seasonal lake levels, ice and tidal bars, and roads the people build.
+- Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
+- Let practices change the land itself (canals redrawing fields, terraces, fallow rotations) and give peoples visual identities readable at the regional zoom.
+- Widen the known land beyond its fixed 1,500 km reach as play requires; the opening's groups settle only within it so the weather can answer their troubles.
 - Extend the economy and conflict systems when they create meaningful choices about geography and history.
 - Grow the world beyond the current homeland view as play requires: discoverable regions, city-scale detail, and room for more peoples and settlements.
 

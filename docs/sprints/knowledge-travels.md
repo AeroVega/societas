@@ -235,3 +235,13 @@ Inherited and unchanged: the 1% lows of 37 to 55 fps in the rain-armed, river-to
 - Should practices change the land itself: canals redrawing fields, terraces, fallow rotations visible from orbit?
 - What is the smallest set of new visual states (village plan, roof style, colours) that makes two peoples distinguishable at the regional zoom, where the culture models are too small to read?
 - How should the player's acts (a moved river, a salt flat) feed culture directly beyond hardship, without people ever learning a god exists?
+
+## After the merge
+
+Merged into `main` last (Dec 8, 2026), on top of the other three:
+
+- A village saves its economy, then its survival, then its culture, in save version 14. Culture records are kind 19 (survival records took 18).
+- Bands and camps gain no need, learn and give up no practice, build no works, pay no tribute and receive no gifts. A seat that becomes a camp is replaced, and a village that moves leaves its works before it becomes a band.
+- Practices travel along every open trade link, navigable rivers included. A test checks that a river carries a practice between two peoples and that a river blocked by rapids carries nothing.
+- The legacy memory test watches until the record tells of granaries kept dry, about year 720 with river trade.
+- On the default world (seed 1) at year 900 the people has a chief with a seat, granaries in 46 villages and canals in 124.

@@ -81,3 +81,13 @@ The live opening save, which exercises the new meshes, ran at 251.7 FPS average 
 ## Follow-on work
 
 The cultural sprint can build on local experiences with fire, insulation, preservation, herds and sowing, and on the record of what let a group stay or drove it away. Decisions still open include how those practices spread, whether bands keep several caches and how much of camp work the player should see at ordinary camera distances.
+
+## After the merge
+
+Merged into `main` third (Dec 8, 2026), on top of A Living Town and Rivers That Matter:
+
+- Version 13 saves are refused, as on `main`; the sentence above on loading version 13 describes the branch before the merge.
+- Bands and camps take no part in trade: no links, river links, `TownFlow` or town activity. A route closes while one end is a camp and reopens when it is a village again.
+- The opening's groups settle, flee, send pioneers and move camp only within the known land's farthest reach (1,500 km), where the weather tools can answer their troubles. In the merged history a camp of 26,000 had reached 1,645 km by year 400.
+- The first village is drawn with A Living Town's layout, so it can show houses and a market stall from its first year.
+- A matched benchmark from one year-900 save (192 villages), with the same DLL for both builds, put this sprint's views within the 2 fps bar of `main`'s: overall 1% low 68.4 against 68.5 fps, close-up 70.1 against 71.8 fps. That answers the frame-timing question left open above.

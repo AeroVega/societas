@@ -21,7 +21,7 @@ The game has two parts:
 
 1. **Part 1, worldbuilding:** shape the oceans, the orbit, the spin, the star, the moon and the land, for as long as you like, with the live odds of first life as your guide.
 2. **The eons:** when you commit, the planet locks and billions of years pass as a film: first life, oxygen filling the air, life coming ashore and greening the land, until the first species that makes tools appears.
-3. **Part 2, intelligent life:** name the species and watch bands pitch shelters, tend hearths and carry food back to camp. Some move with the seasons and return to their caches. Where supplies and shelter carry people through lean seasons, they can build homes and stay by productive waters, hunting grounds, pasture or fields. The game warns you when a dry year, a flood, a cold year or crowding is coming. You may answer through the weather or by moving a river, with mana their history earns. Geography sets groups apart into peoples who trade or raid when they meet. Societies rise from there, and geography decides who leads (to come).
+3. **Part 2, intelligent life:** name the species and watch bands pitch shelters, tend hearths and carry food back to camp. Some move with the seasons and return to their caches. Where supplies and shelter carry people through lean seasons, they can build homes and stay by productive waters, hunting grounds, pasture or fields. The game warns you when a dry year, a flood, a cold year or crowding is coming. You may answer through the weather or by moving a river, with mana their history earns. Geography sets groups apart into peoples who trade or raid when they meet. Villages trade goods by road, along rivers deep enough for boats and, once they have the timber and fiber, by sea; close up, the harbours, carts and porters move only for what really moved. Villages work out practices such as granaries, canals and palisades from their own troubles or hear of them along their routes, and a people's beliefs, speech and way of deciding, from elders to a chief, grow from what befell it.
 
 Between interventions you play detective: zoom into regions, read the **living chronicles** (the voices of individual people, which hint at what the geography is doing to them), and catch problems early, before a quiet volcano becomes an emergency. The living-world scoreboard rewards a society that does well for everyone: population, the prosperity of its poorest people, and happiness. A proposed world-legacy measure is intended to capture the depth and diversity of the history that unfolds, including across civilizations that eventually disappear.
 
@@ -87,7 +87,7 @@ Useful tools include `tools/ci.ps1` (local checks and PR CI), `tools/smoke-test.
 - [docs/design-notes.md](docs/design-notes.md): product design and open questions
 - [docs/architecture.md](docs/architecture.md): code layout and conventions
 - [docs/technical-design.md](docs/technical-design.md): simulation specification
-- [docs/README.md](docs/README.md): current documentation and future kickoff index
+- [docs/README.md](docs/README.md): current documentation and the sprint reports
 
 ## License
 

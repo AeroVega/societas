@@ -57,7 +57,7 @@ Decided Dec 4, 2026 and prototyped: the player no longer manages every biologica
 
 ### The first society loop: what a people is made of
 
-The first society model answers the open question below only as far as the current loop needs. It adds no culture, ideology, technology or individuals; its parameters are in the technical design's decision log.
+The first society model answers the open question below only as far as the current loop needs. It added no culture, ideology, technology or individuals (Knowledge Travels later added practices, beliefs, speech and rule; see below); its parameters are in the technical design's decision log.
 
 - **A people is groups on the land.** A group is the people living in one cell of land, about 28 km across: how many they are, the food they have stored, and how they live, by gathering or by farming. A band of foragers holds a hundred or two; a farming valley can hold thousands.
 - **Food comes from the world.** Wild food follows the land's plant growth, with more by rivers and coasts; fields follow the warmth and the rain; floodplains follow the river. Every year's weather moves all of it, and the weather's swings follow the local climate: dry lands swing hardest.
@@ -78,6 +78,16 @@ The first society model extends to distinct peoples. Its parameters are in the t
 - **The people speak (living chronicles, built).** A few voices a season, from the simulation's state: what each place's trouble is, as they see it. Many voices about one thing mark the real trouble; now and then a voice misreads it or wants what would harm them, and the record shows why once it is over. Nobody speaks to anyone; nobody prays.
 - **The first power over the land: a river's course (built).** The player can move a river into a new channel nearby: it waters new land and dries the old, and its consequences (a flood on the new plain, hunger on the old bed) come due years later and are traced to it in the record.
 - **The invisible god's fingerprints (built, one rule).** An act that turns a people's fortunes (a rain that kept hunger away, a river that came or left, a deadly flood nobody stopped) may become a story they tell about the rain, the river or the valley. A story changes one thing they do: where they settle. Stories travel with a people that splits off. Nobody learns anyone did anything.
+
+### From bands to towns: four sprints (built Dec 7, 2026)
+
+Four sprints extended Part 2 together; their parameters are in the technical design's decision log and their reports in `docs/sprints/`. Each follows one pillar: if it matters to the player, the world shows it, and what moves on the land follows real state.
+
+- **Before the First Village.** Part 2 opens on mobile bands, not villages. A band lives season to season on what it gathers, fishes or herds, and invests what it can spare in shelter, a hearth and stores; a camp that weathers a lean season can afford to become a village. Where it moves, what it leaves in a cache and when it settles follow its land, weather and luck. Bands and camps neither trade nor learn practices: those begin with the village.
+- **Rivers That Matter.** A river is a road where its water can carry a boat: deep enough in that season, gentle enough to pull a load back up. Rapids, dry beds and steep reaches stop the boats; goods then change to a road at a village, find another supplier or stop. Moving a river or shaping the land changes which ways are open.
+- **A Living Town.** A village shows its season of goods: what its harbour landed, what it made, what it drew from its stores when a storm closed the sea, and where its hands went instead. Carts, porters and the crane move only for goods that really moved.
+- **Knowledge Travels.** Villages work out practices from their own trouble or hear of them along open routes, rivers included, and take them up only where they fit. A people's beliefs, speech and way of deciding grow from what befell it and whom it met.
+- **The weather's reach bounds the opening.** The opening's groups settle only within the known land's farthest reach, so every trouble they meet is one the player's weather can answer. This is a merge decision; widening the known land later should widen it too.
 
 ## Steering: nudge toward a living planet
 
