@@ -1,7 +1,6 @@
-# Captures the documentation screenshot set into docs/sprints/01-vertical-slice/
-# (PNG, tracked by Git LFS).
-#   tools/screenshots.ps1 [-Out docs/sprints/01-vertical-slice] [-NoBuild]
-param([string]$Out = "docs/sprints/01-vertical-slice", [switch]$NoBuild)
+# Captures the game's current screenshot set under the ignored build directory.
+#   tools/screenshots.ps1 [-Out build/screenshots] [-NoBuild]
+param([string]$Out = "build/screenshots", [switch]$NoBuild)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 

@@ -1,9 +1,6 @@
-# Renders the review kit into docs/sprints/02-planet-you-can-shape/: the
-# default seed and every template in True colour and each overlay, from two
-# sides, with REVIEW.md holding the checklist; then the sprint's screens
-# (title, New game, geological time, developer mode, the save menu).
-#   tools/review-kit.ps1 [-Out docs/sprints/02-planet-you-can-shape] [-NoBuild]
-param([string]$Out = "docs/sprints/02-planet-you-can-shape", [switch]$NoBuild)
+# Renders the default seed, templates, overlays and key game screens for review.
+#   tools/review-kit.ps1 [-Out build/review-kit] [-NoBuild]
+param([string]$Out = "build/review-kit", [switch]$NoBuild)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
