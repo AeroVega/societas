@@ -208,6 +208,9 @@ TEST_CASE("the trade overhaul: write the walkthrough's saves (tool)" * doctest::
     sim.storm_the_sea(3.0);
     run_to(sim, t0, 420.0);
     write(sim, "build/trade_y420_storms.societas");
+    run_to(sim, t0, 423.0);
+    write(sim, "build/trade_y423_recovered.societas");
+    CHECK(sea_routes(sim) > 0);
     for (const Route &r : sim.society().routes)
         if (r.by_sea()) {
             const Group *to = sim.society().group(r.to);

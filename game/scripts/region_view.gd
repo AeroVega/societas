@@ -10,7 +10,7 @@ extends Node3D
 
 const EXAGGERATION := 12.0     # relief close up (the globe uses 30 from orbit)
 const SIDE := 220               # vertices across the patch
-const MIN_DIST := 0.006         # camera distance from the pivot, globe radii
+const MIN_DIST := 0.0028        # walking-height camera distance from the pivot, globe radii
 const MAX_DIST := 0.14
 const MIN_TILT := deg_to_rad(12.0)
 const MAX_TILT := deg_to_rad(80.0)
@@ -52,7 +52,7 @@ func setup(main_node: Node) -> void:
 	camera = Camera3D.new()
 	camera.name = "RegionCamera"
 	camera.fov = 40.0
-	camera.near = 0.0004
+	camera.near = 0.0002
 	camera.far = 100.0
 	add_child(camera)
 	_material = ShaderMaterial.new()

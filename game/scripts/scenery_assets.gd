@@ -14,7 +14,13 @@ const FAMILIES := {
 	"tree_conifer": "trees", "tree_broadleaf": "trees", "tree_palm": "trees", "tree_scrub": "trees",
 	"crop_field": "farm", "livestock_pen": "farm",
 	"hut": "buildings", "hall": "buildings", "granary": "buildings", "warehouse": "buildings",
-	"boats": "boats", "harbour_props": "props", "ways": "ways", "walls": "walls", "boulders": "rocks", "ruins": "ruins",
+	"workshop": "buildings", "town_house": "buildings",
+	"dock": "harbour",
+	"boats": "boats",
+	"vehicles": "vehicles",
+	"people": "people",
+	"harbour_props": "props", "cargo": "props", "town_props": "props",
+	"ways": "ways", "walls": "walls", "boulders": "rocks", "ruins": "ruins",
 }
 
 static var _meshes := {}

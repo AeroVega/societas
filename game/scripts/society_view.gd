@@ -102,6 +102,7 @@ var _route_mat: ShaderMaterial
 var _settlement_mat: ShaderMaterial
 var trade: TradeView               # sprint 11: goods routes and boats
 var places: PlacesView             # sprint 13: the villages, harbours, roads and ruins as models
+var town_activity: TownActivityView # close-up live town carts, porters and villagers
 var scenery: SceneryView           # sprint 13: trees and stones on the land close up
 var _territory_key := ""
 var _traffic_phase := 0.0          # how far the dots have travelled (follows time: still when paused)
@@ -226,6 +227,9 @@ func setup(main_node: Node) -> void:
 	places = PlacesView.new()
 	add_child(places)
 	places.setup(main, self)
+	town_activity = TownActivityView.new()
+	add_child(town_activity)
+	town_activity.setup(main, self)
 	scenery = SceneryView.new()
 	add_child(scenery)
 	scenery.setup(main)
@@ -289,6 +293,8 @@ func clear() -> void:
 		trade.clear()
 	if places:
 		places.clear()
+	if town_activity:
+		town_activity.clear()
 	if scenery:
 		scenery.clear()
 	main.globe.set_marks([])
@@ -319,6 +325,8 @@ func _forget_placement() -> void:
 	_war_key = ""
 	trade.forget_layout()
 	places.forget_layout()
+	if town_activity:
+		town_activity.forget_layout()
 
 
 # The ground under it changed without a snapshot (the close-up view entered
@@ -353,6 +361,8 @@ func sync(state: Dictionary) -> void:
 	trade.sync(state)
 	_sync_season(state)
 	places.sync(state)
+	if town_activity:
+		town_activity.sync(state)
 	_sync_land_marks(state)
 	_sync_old_sites(state)
 	_sync_voices(state)
@@ -1428,15 +1438,14 @@ func _sync_land_marks(state: Dictionary) -> void:
 		_mark_list = []
 		return
 	var close: bool = main.region_view.active
+	var show_discs := not (close and places.active())
 	var now: float = state.get("era_years", 0.0)
-	var key := "%d|%s|%.3f|%d" % [marks.size(), str(close), _exaggeration(), int(now / 5.0)]
+	var key := "%d|%s|%s|%.3f|%d" % [marks.size(), str(close), str(show_discs), _exaggeration(), int(now / 5.0)]
 	if key == _marks_key:
 		return
 	_marks_key = key
 	var mm := _marks_mm.multimesh
-	mm.instance_count = marks.size()
-	if marks.is_empty():
-		return
+	mm.instance_count = marks.size() if show_discs else 0
 	var known: Array = _known()
 	var dirs := PackedVector3Array()
 	for m in marks:
@@ -1444,6 +1453,8 @@ func _sync_land_marks(state: Dictionary) -> void:
 	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
 	_mark_list = marks
 	_mark_points = points
+	if not show_discs:
+		return
 	var lift := 70.0 * _exaggeration() / (_planet_km() * 1000.0)
 	for i in marks.size():
 		var m: Dictionary = marks[i]
