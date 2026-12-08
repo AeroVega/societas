@@ -13,9 +13,25 @@ Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026
 
 Lasting decisions from these sprints are in the [technical design's decision log](../technical-design.md#decision-log) and the [design notes](../design-notes.md).
 
+## Kickoffs
+
+Each kickoff is a future agent's assignment, not a claim that the sprint has started. A kickoff defines the intended player experience, the code to read first, what to build, how to prove it and what to hand off. The agent should confirm against the then-current `main` where the project has moved and sharpen the details before changing behavior. Rename a kickoff to the sprint's brief or report (`sprints/sprint-name.md`) when work starts.
+
+**Track A: rebuild Part 1 around how hard life will be.** Do these in order; each depends on the one before. The decisions are in the design notes under [Owner decisions](../design-notes.md#owner-decisions-dec-7-2026).
+
+1. [The World's Hardships](the-worlds-hardships-kickoff.md): nine hardships in two families, the Ease, Steadiness and Time dials, the ripple and the detail view, replacing first-life odds and cradles.
+2. [Where the Story Begins](where-the-story-begins-kickoff.md): the player's free choice of the first peoples' homeland, the food and water floor, the reach centred on it and higher rewards for harder starts.
+3. [The Hard World's Film](the-hard-worlds-film-kickoff.md): an eon film that is Earth-like for a kind world and dwells on the hard features of a hard one.
+
+**Track B: Part 2 and presentation.** These are independent of Track A and of each other; they can run in parallel.
+
+- [A Believable Landscape](a-believable-landscape-kickoff.md): continuous rivers, quiet town badges in place of trouble rings, and foliage that stays readable farther out.
+- [Reading the World](reading-the-world-kickoff.md): instruments that improve with use, wagers on forecasts to earn them, and a recap when you return.
+- [Voices That Stay](voices-that-stay-kickoff.md): chronicle voices tied to a place and a role that recur while the place lasts.
+
 ## Next ideas
 
-- [A visual pass and seasonal river fairs](visual-pass-and-river-fairs.md): continuous rivers, quiet town badges in place of trouble rings, foliage that stays readable farther out, and a yearly fair at a river landing to explore.
+- [A visual pass and seasonal river fairs](visual-pass-and-river-fairs.md) (the first three are now the [A Believable Landscape](a-believable-landscape-kickoff.md) kickoff): continuous rivers, quiet town badges in place of trouble rings, foliage that stays readable farther out, and a yearly fair at a river landing to explore.
 - [Engagement and retention](engagement-and-retention-ideas.md): a return recap, wagers on forecasts, instruments earned by reading well, player-chosen aspirations, Part 1 choices that pay off in Part 2, recurring place voices, shareable world cards and a historical scrubber.
 
 ## Shared direction for future sprints

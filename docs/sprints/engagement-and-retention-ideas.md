@@ -2,6 +2,8 @@
 
 Mechanic and feature proposals aimed at one question: what makes a player start another session, and what makes them start another world? They are ideas to sharpen against the then-current code and `main`, not assignments, and none is a commitment. They were drafted by Claude (Sonnet 5.5) on Dec 8, 2026 from the design notes, the roadmap and the four merged sprints, and are for Connie to accept, reshape or drop. The [visual pass and river fairs](visual-pass-and-river-fairs.md) ideas are separate and more concrete.
 
+Ideas 1, 2 and 3 are now the [Reading the World](reading-the-world-kickoff.md) kickoff and idea 6 is the [Voices That Stay](voices-that-stay-kickoff.md) kickoff; the others stay ideas.
+
 ## What each idea is tested against
 
 Every idea must pass the same tests as any other feature.

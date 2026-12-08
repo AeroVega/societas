@@ -25,7 +25,7 @@ Every power the player has works through the physical world. You shape the stage
 
 A new game starts on a barren rock, and each stage of life is earned before the next appears. A human society is a reward far down the timeline, not level one.
 
-1. **Barren rock:** sandbox shaping of oceans, sun distance and planetary makeup, with odds of life forming.
+1. **Barren rock:** sandbox shaping of oceans, sun distance and planetary makeup, with odds of life forming (Dec 8, 2026: the odds of life are replaced by a reading of how hard life will be; see "Owner decisions, Dec 7, 2026").
 2. **First life:** get life to appear at all.
 3. **Multicellular life:** tune the climate so evolution can proceed.
 4. **Early intelligence:** keep the climate stable enough for a thinking species to emerge.
@@ -96,7 +96,7 @@ Dec 3, 2026, after the first playtest. In the opening chapters, always ask how t
 - **Much tighter limits on the orbit and planet controls.** The engine's ranges (any zone from Mercury to Saturn, eccentricity up to 1/3, tilt up to 180°, days from 6 hours to tidally locked, radius from Mars to 2.5 Earths) let the player stray far from a livable world. The player-facing ranges should sit well inside them, around values that support life.
 - **Presets choose the difficulty.** Instead of free sliders, the player picks from preset planet sizes, spins and orbital characteristics. An Earth-like preset is the easy path; harsher presets, such as a small or large planet, a long or very short day, a high tilt or an eccentric orbit, are how a player asks for a harder game.
 - **Earth-like defaults.** The default planet starts Earth-like: Earth's sunlight and year, Earth's tilt and day, and Earth's share of carbon dioxide in the air.
-- **Nudge, don't block.** Within the allowed range, the game should keep showing the player whether the planet is heading toward or away from habitability, for example through the live odds of life planned for the opening chapters.
+- **Nudge, don't block.** Within the allowed range, the game should keep showing the player whether the planet is heading toward or away from habitability, for example through the live odds of life planned for the opening chapters (Dec 8, 2026: the same nudge now comes from the hardship readings, since the planet is always habitable; see "Owner decisions, Dec 7, 2026").
 
 Decided Dec 3, 2026, before sprint 2:
 
@@ -134,7 +134,7 @@ From the sprint 2 playtest, Dec 3, 2026. Connie's changes with the mouse and bru
 - Tools sized for the era: at geological speed, drag whole continents, raise mountain ranges, open seas.
 - Planet-scale acts, like a volcanic age that pumps out carbon dioxide or a comet that delivers water.
 - Show the ripple: after each change, flash what it caused (a new rain shadow, a shifted current, the odds of life jumping).
-- Local wins count: life needs only one good cradle, so one perfect warm bay matters as much as miles of average coast.
+- Local wins count (Dec 8, 2026: the first-life framing is superseded; a good place now matters as a first home for the people): life needs only one good cradle, so one perfect warm bay matters as much as miles of average coast.
 
 **Acts instead of sliders.**
 
@@ -295,7 +295,7 @@ From the sprint 3 playtest, Dec 4, 2026. The game still felt static: a volcanic 
 From the sprint 2 playtest, Dec 3, 2026. In play it was hard to see all the data at once while shaping the planet.
 
 - A column of small flat maps on the right side of the screen, each a rectangular projection of the whole planet showing one layer (distortion at the poles is fine). The globe stays the central view.
-- Every layer gets one: temperature, rainfall, wind, ice, biomes, first-life cradles and the rest.
+- Every layer gets one: temperature, rainfall, wind, ice, biomes and the rest; the first-life cradles layer is replaced by one map for each hardship (Dec 8, 2026).
 - **Part 1 worldbuilding:** the right-hand planetary mini-map drawer belongs here. The player can show or hide maps or hide the drawer. **Part 2 societies:** leave this drawer out. Let boundaries, icons and motion show what is happening on the map, with short details available on hover, selection or keyboard focus.
 - Suggested: click a mini map to put that layer on the globe; hovering anywhere drops a matching marker on every map.
 
