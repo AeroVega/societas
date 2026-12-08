@@ -141,7 +141,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 		if key.ends_with("CARD") or fam.begins_with("tree_") or fam == "boulders":
 			continue
 		var mat: ShaderMaterial = stone
-		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "workshop"]:
+		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "workshop", "seats"]:
 			mat = built
 		elif fam == "crop_field":
 			mat = fields
@@ -302,14 +302,15 @@ static func _sum_arr(arr: Variant) -> float:
 
 # What a village's models depend on: its place, level, way of life, stores,
 # its home (the opening's band, camp or village: stage, hearth, shelter, provisioning and cache,
-# which change rarely), and stable TownFlow flags/threshold bits (no fine seasonal churn
-# across 192 villages).
+# which change rarely), what its culture puts on the ground (_culture_sig), and stable
+# TownFlow flags/threshold bits (no fine seasonal churn across 192 villages).
 static func _village_sig(g: Dictionary, act: Dictionary = {}) -> String:
 	var s := "%d:%d:%d:%d:%d:%d:%d" % [int(g["id"]), int(g.get("level", 2)), _pop_tier(g), int(g.get("way", 0)),
 		int(g["cell"]), int(g.get("above_flood", false)), int(float(g.get("stores_years", 1.0)) < 0.08)]
 	if g.has("home"):
 		s += ":%d:%d:%d:%d:%d" % [int(g["home"]), int(g["hearth"]), int(g["insulated"]),
 			int(g["provision"]), int(g["cache_cell"])]
+	s += ":%d" % _culture_sig(g)
 	if act.is_empty():
 		return s
 	var stock: PackedFloat64Array = act.get("stock", PackedFloat64Array())
@@ -335,6 +336,12 @@ static func _village_sig(g: Dictionary, act: Dictionary = {}) -> String:
 	return "%s:%d:%d:%d:%d:%d:%d" % [s, int(act.get("sea_closed_by_storm", false)),
 		int(act.get("local_work_shift", false)), int(act.get("storm_blocked_goods", 0)),
 		int(act.get("storm_draw_goods", 0)), int(act.get("local_shift_goods", 0)), bits]
+
+
+# Knowledge travels: what the village's culture puts on the ground (_culture).
+static func _culture_sig(g: Dictionary) -> int:
+	return int(g.get("practices", 0)) | int(g.get("stone", 0)) << 5 | int(g.get("beliefs", 0)) << 10 \
+		| int(g.get("polity", 0)) << 14 | int(g.get("seat", false)) << 16
 
 
 static func _state_flags(g: Dictionary) -> int:
@@ -651,8 +658,13 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		"storehouse_pos": c, "workshops": [], "homes": [], "act": act}
 
 	# Town square / civic heart: hall for large centres, cobble boardwalk, well, market, ambient lanterns.
-	var has_hall := (level >= 2 or pop >= 400.0) and (home == Home.LEGACY or level == 3)
-	if has_hall:
+	# Knowledge travels: a chief's seat has the great hall where the village hall would stand (the
+	# same 13 x 8 m footprint), and the square, market and storehouse are spaced as for a hall.
+	var seat: bool = g.get("seat", false)
+	var has_hall := seat or ((level >= 2 or pop >= 400.0) and (home == Home.LEGACY or level == 3))
+	if seat:
+		items.append([chunk, _item("seats/chief_hall", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, INHABITED)])
+	elif has_hall:
 		items.append([chunk, _fed(_item("hall/settled", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, flags), id)])
 	if home_tier >= 1:
 		var bw := _item("town_props/boardwalk", c, f, cos(rot + 0.9) * 0.45, sin(rot + 0.9) * 0.45, unit * 0.9, rot + 0.9, cell, biome, id + 2, 0.0)
@@ -768,10 +780,121 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 				var wall := "walls/terrace_step" if high else "walls/field_wall"
 				var wr := r + 1.0
 				items.append([chunk, _item(wall, c, f, cos(a) * wr, sin(a) * wr, unit, a + PI * 0.5, cell, biome, k, 0)])
-		if level >= 2 and (home == Home.LEGACY or level == 3):
+		if level >= 2 and (home == Home.LEGACY or level == 3) and not (int(g.get("practices", 0)) & (1 << PALISADES)):
 			var ga := rot + PI * 1.5
 			items.append([chunk, _item("walls/gate_wall", c, f, cos(ga) * (ring + 1.2), sin(ga) * (ring + 1.2), unit, ga + PI * 0.5, cell, biome, 3, 0)])
+	_culture(items, chunk, g, c, f, ring, rot, unit, cell, biome)
 	return layout
+
+
+# Knowledge travels: a village shows what its people do, believe and how they
+# decide, so the player reads it from the ground (sim/culture.h). Nothing is
+# drawn for what a village only knows of: only what it uses.
+const GRANARIES := 0
+const CANALS := 1
+const PLOUGH := 2
+const PALISADES := 3
+const DRYING := 4
+const RUN_M := 8.0                   # one palisade or wall model's length
+const HARBOUR_GAP := 0.5             # radians either side of the way to a harbour the palisade leaves open
+const HARBOUR_NEAR_KM := 120.0       # a sea route's landing this near a village is its harbour
+
+
+# The bearings (the ring's angle, as _item's x and y) from a village to the landings of the sea
+# routes beside it: where its harbour and the dock road are.
+func _harbour_bearings(c: Vector3, f: Array) -> Array:
+	var out: Array = []
+	var pairs: Dictionary = _ctx.get("pairs", {})
+	for k in pairs:
+		var p: Dictionary = pairs[k]
+		if not p["sea"]:
+			continue
+		var path: PackedVector3Array = p["path"]
+		var wet: PackedByteArray = p["wet"]
+		var n := mini(path.size(), wet.size())
+		var first := -1
+		var last := -1
+		for i in n:
+			if wet[i] == 1:
+				if first < 0:
+					first = i
+				last = i
+		if first < 1 or last + 1 >= n:
+			continue
+		for land in [path[first - 1], path[last + 1]]:
+			var d := (land as Vector3).normalized()
+			if d.angle_to(c) * _planet_km > HARBOUR_NEAR_KM:
+				continue
+			var to := d - c
+			var x := to.dot(f[2] as Vector3)
+			var y := to.dot(f[1] as Vector3)
+			if absf(x) + absf(y) > 0.0:
+				out.append(atan2(y, x))
+	return out
+
+func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, ring: float, rot: float, unit: float,
+		cell: int, biome: int) -> void:
+	var id := int(g["id"])
+	var used := int(g.get("practices", 0))
+	var stone := int(g.get("stone", 0))
+	var beliefs := int(g.get("beliefs", 0))
+	var level := clampi(int(g.get("level", 2)), 0, 3)
+	var way := int(g.get("way", 0))
+	# The palisade (or a drystone wall where timber is short) rings the huts, a gate toward the fields' gap.
+	if used & (1 << PALISADES):
+		var wall_r := ring + 1.2
+		var run_km := RUN_M * SceneryAssets.KM_PER_M
+		var n := maxi(6, ceili(TAU * wall_r / run_km))
+		var ga := rot + PI * 1.5
+		var kind := "defences/stone_wall" if stone & (1 << PALISADES) else "defences/palisade"
+		var s := TAU * wall_r / (float(n) * run_km)  # stretch the runs to close the ring
+		var gaps := _harbour_bearings(c, f)  # A Living Town: the dock road and boardwalk stay open
+		for k in n:
+			var a := ga + TAU * float(k) / n
+			if gaps.any(func(b: float) -> bool: return absf(angle_difference(a, b)) < HARBOUR_GAP):
+				continue
+			var key := kind
+			if k == 0 and kind == "defences/palisade":
+				key = "defences/palisade_gate"
+			items.append([chunk, _item(key, c, f, cos(a) * wall_r, sin(a) * wall_r, unit * s, a, cell, biome, id + k, 0)])  # along the ring
+	# Canals: channels led out from the river through the fields, in lines of runs.
+	if used & (1 << CANALS) and way == 1:
+		for j in [0, 1, 2].slice(0, 1 + mini(level, 2)):
+			var a := rot + 0.4 + TAU * float(j) / 3.0
+			for k in 4:
+				var r := ring + 2.2 + float(k) * 10.0 * SceneryAssets.KM_PER_M
+				items.append([chunk, _item("works/canal", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j * 5 + k, 0)])  # out from the huts
+	# The plough at work in the fields.
+	if used & (1 << PLOUGH) and way == 1:
+		for j in mini(level, 2) + 1:
+			var a := rot + 1.3 + 2.1 * j
+			var r := ring + 3.6 + 1.4 * _hash(id, j + 201)
+			items.append([chunk, _item("works/plough_team", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0)])
+	# Fish racks by the huts.
+	if used & (1 << DRYING):
+		for j in 1 + mini(level, 2):
+			var a := rot + 0.9 + 0.8 * j
+			var r := ring + 0.4
+			items.append([chunk, _item("works/drying_rack", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0)])
+	# Stores kept against the lean years: a row of raised stores, or clay ones where timber is short.
+	if used & (1 << GRANARIES):
+		var store := "seats/clay_store" if stone & (1 << GRANARIES) else "seats/raised_store"
+		for j in 1 + level:
+			var a := rot + PI - 0.55 - 0.42 * j
+			var r := ring + 0.45
+			items.append([chunk, _item(store, c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0)])
+	# What they believe, set up where all can see it, beside the huts.
+	const SHRINES := ["shrines/river_posts", "shrines/ancestor_stones", "shrines/feast_ground", "shrines/war_poles"]
+	for b in SHRINES.size():
+		if beliefs & (1 << b):
+			var a := rot + 0.35 + 1.55 * b
+			var r := ring * 0.55 + 0.4
+			items.append([chunk, _item(SHRINES[b], c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + b, 0)])
+	# How they decide: the elders' ring in each village of some size (a chief's seat has its hall).
+	if int(g.get("polity", 0)) == 1 and level >= 1:
+		var a := rot + PI * 0.75
+		var r := ring * 0.5
+		items.append([chunk, _item("seats/council_ring", c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id, 0)])
 
 
 func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, unit: float, biome: int, rot: float) -> void:
@@ -794,7 +917,7 @@ func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array
 			var key := "early/cache" if float(g["stores_years"]) >= 0.08 else "early/cache_empty"
 			items.append([chunk, _item(key, c, f, ca * CAMP_STORE, sa * CAMP_STORE, unit, rot, cell, biome, id, 0)])
 	if g["hearth"]:
-		var off := -2.0 if int(g["level"]) == 3 else 0.0
+		var off := -2.0 if int(g["level"]) == 3 or g.get("seat", false) else 0.0
 		items.append([chunk, _item("early/hearth", c, f, ca * off, sa * off, unit * 1.18, rot, cell, biome, id, HEARTH)])
 	var provision: int = g["provision"]
 	if provision != Provision.NONE:

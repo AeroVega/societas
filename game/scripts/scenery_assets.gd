@@ -23,6 +23,8 @@ const FAMILIES := {
 	"ways": "ways", "walls": "walls", "boulders": "rocks", "ruins": "ruins",
 	"river_craft": "rivers",
 	"early": "early",
+	# Knowledge travels: what a people does, believes and how it decides (places_view.gd _culture).
+	"defences": "culture", "works": "culture", "shrines": "culture", "seats": "culture",
 }
 
 static var _meshes := {}

@@ -1,8 +1,10 @@
 #include <algorithm>
 #include <cstdio>
+#include <vector>
 
 #include "doctest/doctest.h"
 #include "made_up_land.h"
+#include "../../core/src/sim/society_internal.h"
 
 using namespace societas;
 
@@ -224,4 +226,53 @@ TEST_CASE("opening survival: write normal-game checkpoint saves" * doctest::skip
     }
     CHECK(camp);
     CHECK(village);
+}
+
+TEST_CASE("a people whose bands become villages learns its first practice no earlier than its first village") {
+    const Land valley = opening_land(16.0f, 890.0f);
+    SocietyWorld world;
+    Species sp;
+    Society s = start(valley, world, sp);
+    REQUIRE(homes(s, Home::Band) == static_cast<int>(s.groups.size()));
+    double first_village = -1.0, first_practice = -1.0;
+    std::vector<int32_t> villages;  // groups that have been villages
+    for (int season = 0; season < 320 && first_practice < 0.0; ++season) {
+        run(s, world, sp, 1);
+        for (const Group &g : s.groups) {
+            const bool village = g.survival.home == Home::Village;
+            if (village && std::find(villages.begin(), villages.end(), g.id) == villages.end()) villages.push_back(g.id);
+            if (first_village < 0.0 && village) first_village = s.season_start_years;
+            // A group that has never been a village knows no practice.
+            if (std::find(villages.begin(), villages.end(), g.id) == villages.end()) CHECK(g.culture.known == 0u);
+            if (first_practice < 0.0 && g.culture.known != 0u) first_practice = s.season_start_years;
+        }
+    }
+    MESSAGE("first village y" << first_village << ", first practice y" << first_practice);
+    REQUIRE(first_village >= 0.0);
+    REQUIRE(first_practice >= 0.0);
+    CHECK(first_practice > first_village);
+}
+
+TEST_CASE("a band with every reason to raise palisades learns nothing until it is a village") {
+    const Land valley = opening_land(16.0f, 890.0f);
+    SocietyWorld world;
+    Species sp;
+    Society s = start(valley, world, sp);
+    REQUIRE(!s.groups.empty());
+    Group &g = s.groups.front();
+    REQUIRE(g.survival.mobile());
+    auto year = [&]() {
+        Group &band = s.groups.front();
+        band.culture.need[culture::kPalisades] = 5.0f;  // raided again and again
+        band.culture.war_hands = 1.0;                   // at war: the threat is now
+        detail::Ctx ctx{s, world, sp, {}, s.season_end_years()};
+        detail::yearly_culture(ctx);
+        s.season_start_years += 1.0;
+    };
+    for (int y = 0; y < 5; ++y) year();
+    CHECK(s.groups.front().culture.known == 0u);
+    CHECK(s.groups.front().culture.use[culture::kPalisades] == 0.0f);
+    s.groups.front().survival.home = Home::Village;
+    year();
+    CHECK(s.groups.front().culture.knows(culture::kPalisades));
 }

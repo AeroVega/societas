@@ -188,6 +188,8 @@ void Group::save(ByteWriter &w) const {
     // Sprint 11 (save version 12).
     econ.save(w);
     survival.save(w);
+    // Knowledge travels (save version 14).
+    culture.save(w);
 }
 
 bool Group::load(ByteReader &r, int cells) {
@@ -223,6 +225,7 @@ bool Group::load(ByteReader &r, int cells) {
     if (!econ.load(r)) return false;
     if (!survival.load(r, cells)) return false;
     if (survival.cache_cell == cell) return false;
+    if (!culture.load(r)) return false;
     return cell >= 0 && cell < cells && population >= 0.0 && stores >= 0.0;
 }
 

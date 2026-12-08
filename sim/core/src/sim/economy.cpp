@@ -438,9 +438,10 @@ void econ_take(Group &g, double amount, bool eaten) {
 // Spoilage over a share of a year: each kind at its own rate (salt slows meat and fish most).
 void econ_spoil(Group &g, double years) {
     const double m = g.econ.salt_met;
-    const double rate[kKinds] = {kSpoilGrain + (kSpoilGrainSalted - kSpoilGrain) * m,
+    // Knowledge travels: raised granaries keep grain, drying racks keep fish.
+    const double rate[kKinds] = {(kSpoilGrain + (kSpoilGrainSalted - kSpoilGrain) * m) * granary_spoil(g),
                                  kSpoilMeat + (kSpoilMeatSalted - kSpoilMeat) * m,
-                                 kSpoilFish + (kSpoilFishSalted - kSpoilFish) * m,
+                                 std::min(kSpoilFish + (kSpoilFishSalted - kSpoilFish) * m, kSpoilFish * drying_spoil(g)),
                                  kSpoilSalt,
                                  kSpoilTimber,
                                  kSpoilFiber,

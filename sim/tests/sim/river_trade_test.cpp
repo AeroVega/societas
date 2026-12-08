@@ -432,3 +432,116 @@ TEST_CASE("a river route closes while one end is a camp and reopens when it is a
     CHECK(r->open);
     CHECK(r->river > 0.0);
 }
+
+namespace {
+
+struct Heard {
+    bool linked = false, knows = false;
+    float heard = 0.0f;
+    int32_t from = -1;
+};
+
+// Two villages of two peoples at the ends of the north valley, nothing else
+// between them but the river (the mountains close the land around it). The
+// upstream village keeps granaries a year at a time; the river carries timber.
+Heard hear_downstream(bool blocked) {
+    Valleys v;
+    add_people(v.society, v.world.grid().center(v.north[5]), "Kesh");
+    const int upstream = v.village(v.north[0]);
+    const int downstream = v.village(v.north[5]);
+    v.group(downstream).people = 1;
+    v.village(v.south[0]);
+    v.village(v.south[4]);
+    Contact met;  // the two peoples know each other, at peace
+    met.a = 0;
+    met.b = 1;
+    met.group_a = upstream;
+    met.group_b = downstream;
+    v.society.contacts.push_back(met);
+    if (blocked) v.steepen();
+    Heard out;
+    for (int year = 0; year < 60 && !out.knows; ++year) {
+        Group &giver = v.group(upstream);
+        giver.culture.known |= 1u << culture::kGranaries;
+        giver.culture.heard[culture::kGranaries] = 1.0f;
+        giver.culture.use[culture::kGranaries] = 1.0f;
+        giver.culture.from[culture::kGranaries] = 0;
+        v.tree_trade(upstream, downstream);
+        out.linked = out.linked || std::any_of(v.society.links.begin(), v.society.links.end(), [&](const TradeLink &l) {
+            return (l.a == upstream && l.b == downstream) || (l.a == downstream && l.b == upstream);
+        });
+        detail::Ctx ctx{v.society, v.world, v.species, {}, v.society.season_end_years()};
+        detail::yearly_culture(ctx);
+        v.society.season_start_years += 1.0;
+        out.knows = v.group(downstream).culture.knows(culture::kGranaries);
+    }
+    const Group &taker = v.group(downstream);
+    out.heard = taker.culture.heard[culture::kGranaries];
+    out.from = taker.culture.from[culture::kGranaries];
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("a navigable river carries a practice between two peoples; a river blocked by rapids carries nothing") {
+    const Heard open = hear_downstream(false);
+    CHECK(open.linked);
+    CHECK(open.knows);
+    CHECK(open.from == 0);
+    const Heard shut = hear_downstream(true);
+    CHECK_FALSE(shut.linked);
+    CHECK_FALSE(shut.knows);
+    CHECK(shut.heard == 0.0f);
+}
+
+TEST_CASE("a save with a mixed river route, a camp's cache, a town's flow and a chief's seat reopens byte for byte") {
+    Valleys v;
+    const int upstream = v.village(v.north[0]);
+    v.village(v.north[2]);
+    v.village(v.north[3]);
+    const int downstream = v.village(v.north[5]);
+    const int camp = v.village(v.south[0]);
+    v.village(v.south[4]);
+    v.steepen();
+    v.tree_trade(upstream, downstream);
+    const Route *route = v.timber(upstream, downstream);
+    REQUIRE((route && route->open));
+    REQUIRE(std::count(route->modes.begin(), route->modes.end(), TravelMode::Land) == 1);
+    REQUIRE(std::count(route->modes.begin(), route->modes.end(), TravelMode::River) == 4);
+    const double river_in = v.group(downstream).econ.flow.season_river_in[kTimber];
+    REQUIRE(river_in > 0.0);
+    const std::vector<TravelMode> modes = route->modes;
+
+    Group &c = v.group(camp);
+    c.survival.home = Home::Camp;
+    c.survival.fire = true;
+    c.survival.cache_cell = v.south[1];
+    c.survival.cache[kGrain] = 37.5;
+    c.survival.provision = Provision::Stored;
+    const double c_cached = c.survival.cached_food();
+    REQUIRE(c_cached > 0.0);
+    People &people = v.society.peoples.front();
+    people.culture.seat = downstream;
+    people.culture.hierarchy = 0.55;
+    v.group(downstream).culture.seat_days = 0.0;
+    v.group(upstream).culture.tribute = 21.0;
+
+    ByteWriter first;
+    v.society.save(first);
+    ByteReader reader(first.bytes().data(), first.bytes().size());
+    Society reopened;
+    REQUIRE(reopened.load(reader, v.world.grid().cell_count()));
+    CHECK(reader.at_end());
+    ByteWriter again;
+    reopened.save(again);
+    CHECK(again.bytes() == first.bytes());
+
+    v.society = std::move(reopened);
+    CHECK(v.timber(upstream, downstream)->modes == modes);
+    CHECK(v.group(downstream).econ.flow.season_river_in[kTimber] == river_in);
+    CHECK(v.group(camp).survival.home == Home::Camp);
+    CHECK(v.group(camp).survival.cache_cell == v.south[1]);
+    CHECK(v.group(camp).survival.cached_food() == c_cached);
+    CHECK(v.society.peoples.front().culture.seat == downstream);
+    CHECK(v.group(upstream).culture.tribute == 21.0);
+}

@@ -265,7 +265,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 14;  // 14: living town flow state, edge travel modes, site survival
+    static constexpr uint32_t kSaveVersion = 14;  // 14: living town flow state, edge travel modes, site survival, culture
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);

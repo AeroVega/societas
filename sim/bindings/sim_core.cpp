@@ -223,6 +223,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_trade_routes", "min_carried", "with_closed"), &SimCore::get_trade_routes, DEFVAL(0.0), DEFVAL(true));
     ClassDB::bind_method(D_METHOD("get_economy", "group"), &SimCore::get_economy);
     ClassDB::bind_method(D_METHOD("get_town_activity"), &SimCore::get_town_activity);
+    ClassDB::bind_method(D_METHOD("get_culture", "people"), &SimCore::get_culture);
     ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail"),
                          &SimCore::surface_points);
     ClassDB::bind_method(D_METHOD("set_region_patch", "center", "radius_km", "side"), &SimCore::set_region_patch);
@@ -676,6 +677,83 @@ Array SimCore::get_trade_routes(double min_carried, bool with_closed) const {
         routes.push_back(x);
     }
     return routes;
+}
+
+// Knowledge travels: one people's culture: how they decide and why, the practices its villages know
+// and use (their word for each, whose word, who taught them), its beliefs, and its speech with
+// every other people. On demand (the people card), not in every state.
+Dictionary SimCore::get_culture(int people) const {
+    Dictionary cu;
+    const core::Snapshot &s = *held_;
+    const core::Society &so = s.society;
+    const core::Species &sp = s.species;
+    const core::People *found = so.people_of(people);
+    if (!found) return cu;
+    const core::People &p = *found;
+    const core::PeopleCulture &pc = p.culture;
+    cu["polity"] = static_cast<int>(pc.polity);
+    cu["polity_name"] = String(core::culture::polity_name(pc.polity));
+    cu["polity_why"] = String::utf8(pc.polity_why.c_str());
+    cu["polity_since"] = pc.polity_since;
+    cu["coordination"] = pc.coordination;
+    cu["hierarchy"] = pc.hierarchy;
+    cu["tension"] = pc.tension;
+    cu["war_lost"] = pc.war_lost;
+    String seat_place;
+    for (const auto &g : so.groups)
+        if (g.id == pc.seat) seat_place = String::utf8(g.place.c_str());
+    cu["seat_place"] = seat_place;
+    Array practices;
+    for (int k = 0; k < core::culture::kPractices; ++k) {
+        int using_n = 0, knowing = 0;
+        for (const auto &g : so.groups)
+            if (g.people == p.id) {
+                using_n += g.culture.uses(k) ? 1 : 0;
+                knowing += g.culture.knows(k) ? 1 : 0;
+            }
+        if (knowing == 0) continue;
+        Dictionary pr;
+        pr["practice"] = k;
+        pr["name"] = String(core::culture::practice_name(k));
+        pr["short"] = String(core::culture::practice_short(k));
+        pr["does"] = String(core::culture::practice_does(k));
+        pr["villages"] = using_n;
+        pr["knowing"] = knowing;
+        pr["word"] = String::utf8(pc.word[k].c_str());
+        pr["word_from"] = pc.word_from[k] >= 0 && pc.word_from[k] != p.id
+                              ? String::utf8(core::people_label(so, sp, pc.word_from[k]).c_str()) : String();
+        pr["learned_from"] = pc.learned_from[k] >= 0 && pc.learned_from[k] != p.id
+                                 ? String::utf8(core::people_label(so, sp, pc.learned_from[k]).c_str()) : String();
+        pr["since"] = pc.practice_since[k];
+        pr["record"] = pc.practice_record[k];
+        practices.push_back(pr);
+    }
+    cu["practices"] = practices;
+    Array beliefs;
+    for (int b = 0; b < core::culture::kBeliefs; ++b) {
+        if (pc.belief[b] < 0.15f) continue;
+        Dictionary be;
+        be["belief"] = b;
+        be["name"] = String(core::culture::belief_name(b));
+        be["does"] = String(core::culture::belief_does(b));
+        be["strength"] = pc.belief[b];
+        be["held"] = pc.belief[b] >= core::culture::kBeliefHeld;
+        be["record"] = pc.belief_record[b];
+        beliefs.push_back(be);
+    }
+    cu["beliefs"] = beliefs;
+    Array speech;
+    for (const auto &q : so.peoples) {
+        if (q.id == p.id || q.groups <= 0) continue;
+        Dictionary sd;
+        sd["people"] = q.id;
+        sd["name"] = String::utf8(core::people_label(so, sp, q.id).c_str());
+        sd["apart"] = core::speech_apart(so, p.id, q.id, s.era_years);
+        sd["understanding"] = core::understanding(so, p.id, q.id, s.era_years);
+        speech.push_back(sd);
+    }
+    cu["speech"] = speech;
+    return cu;
 }
 
 // Sprint 11: one village's goods, last full year: made, used, received, sent; stocks; work given to trade.
@@ -1260,6 +1338,21 @@ Dictionary SimCore::get_state() const {
             if (g.survival.cache_cell >= 0)
                 e["cache_direction"] = to_godot(s.grid->center(g.survival.cache_cell));
         }
+        // Knowledge travels: what the village shows of its people's culture.
+        {
+            int32_t shown = 0, held = 0;
+            for (int k = 0; k < core::culture::kPractices; ++k)
+                if (g.culture.use[k] >= core::culture::kShown) shown |= 1 << k;
+            const core::People *gp = so.people_of(g.people);
+            if (gp)
+                for (int b = 0; b < core::culture::kBeliefs; ++b)
+                    if (gp->culture.belief[b] >= core::culture::kBeliefHeld) held |= 1 << b;
+            e["practices"] = shown;                              // bit per culture::Practice in use
+            e["stone"] = static_cast<int64_t>(g.culture.stone);  // bit per practice built of stone
+            e["beliefs"] = held;                                 // their people's beliefs (bit per culture::Belief)
+            e["polity"] = gp ? static_cast<int>(gp->culture.polity) : 0;
+            e["seat"] = gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id;
+        }
         groups.push_back(e);
     }
     const int32_t target_ring = core::shown_trouble_target(so.problems, s.params.radius_km);
@@ -1343,6 +1436,7 @@ Dictionary SimCore::get_state() const {
             if (g.people == p.id && (!big || g.population > big->population)) big = &g;
         e["heart"] = big && big->cell >= 0 && big->cell < cells ? to_godot(s.grid->center(big->cell)) : to_godot(p.home);
         e["sail_since"] = p.sail_since;  // sprint 11
+        // Knowledge travels: its culture is fetched on demand (get_culture), like a village's goods.
         peoples.push_back(e);
     }
     for (const auto &c : so.contacts) {

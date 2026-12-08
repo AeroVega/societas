@@ -294,6 +294,56 @@ static func draw(ci: CanvasItem, kind: String, rect: Rect2, c: Color) -> void:
 		"moon":
 			_arc(ci, r, 0.5, 0.5, 0.34, PI * 0.35, PI * 1.65, c, w)
 			_arc(ci, r, 0.64, 0.5, 0.26, PI * 0.62, PI * 1.38, c, w)
+		# Knowledge travels: practices, beliefs and how a people decides.
+		"granary":   # a store on legs, its roof pitched
+			_line(ci, r, [[0.24, 0.62], [0.24, 0.38], [0.5, 0.16], [0.76, 0.38], [0.76, 0.62], [0.24, 0.62]], c, w)
+			_line(ci, r, [[0.3, 0.62], [0.3, 0.88]], c, w)
+			_line(ci, r, [[0.7, 0.62], [0.7, 0.88]], c, w)
+			_line(ci, r, [[0.2, 0.76], [0.4, 0.76]], c, w * 0.8)
+			_line(ci, r, [[0.6, 0.76], [0.8, 0.76]], c, w * 0.8)
+		"canal":   # a straight cut led off a winding river
+			var pts3: Array = []
+			for i in 9:
+				pts3.append([0.18 + 0.08 * sin(i * 1.1), 0.12 + 0.76 * i / 8.0])
+			_line(ci, r, pts3, c, w)
+			_line(ci, r, [[0.22, 0.44], [0.86, 0.44]], c, w)
+			_line(ci, r, [[0.22, 0.58], [0.86, 0.58]], c, w)
+			_line(ci, r, [[0.56, 0.44], [0.56, 0.82]], c, w * 0.7)
+			_line(ci, r, [[0.66, 0.58], [0.66, 0.82]], c, w * 0.7)
+		"plough":   # a beam, the share in the ground, a handle
+			_line(ci, r, [[0.12, 0.36], [0.6, 0.62]], c, w)
+			_line(ci, r, [[0.56, 0.6], [0.66, 0.8], [0.84, 0.8]], c, w)
+			_line(ci, r, [[0.6, 0.62], [0.82, 0.24]], c, w)
+			_line(ci, r, [[0.12, 0.88], [0.88, 0.88]], c, w * 0.7)
+		"palisade":   # sharpened stakes
+			for x in [0.22, 0.4, 0.58, 0.76]:
+				_line(ci, r, [[x - 0.06, 0.86], [x - 0.06, 0.3], [x, 0.14], [x + 0.06, 0.3], [x + 0.06, 0.86]], c, w)
+			_line(ci, r, [[0.12, 0.6], [0.88, 0.6]], c, w * 0.8)
+		"rack":   # a frame hung with fish
+			_line(ci, r, [[0.14, 0.88], [0.24, 0.22], [0.34, 0.88]], c, w)
+			_line(ci, r, [[0.66, 0.88], [0.76, 0.22], [0.86, 0.88]], c, w)
+			_line(ci, r, [[0.18, 0.26], [0.82, 0.26]], c, w)
+			for x in [0.38, 0.5, 0.62]:
+				_line(ci, r, [[x, 0.26], [x - 0.04, 0.4], [x, 0.58], [x + 0.04, 0.4], [x, 0.26]], c, w * 0.8)
+		"belief":   # a standing stone with a mark
+			_line(ci, r, [[0.34, 0.88], [0.3, 0.3], [0.5, 0.12], [0.7, 0.3], [0.66, 0.88]], c, w)
+			_arc(ci, r, 0.5, 0.46, 0.1, 0.0, TAU, c, w * 0.8)
+			_line(ci, r, [[0.14, 0.88], [0.86, 0.88]], c, w)
+		"chief":   # a headdress: a band with three points
+			_line(ci, r, [[0.2, 0.72], [0.2, 0.34], [0.35, 0.54], [0.5, 0.18], [0.65, 0.54], [0.8, 0.34], [0.8, 0.72], [0.2, 0.72]], c, w)
+			_line(ci, r, [[0.2, 0.84], [0.8, 0.84]], c, w)
+		"council":   # seats in a ring about a fire
+			for i in 5:
+				var a := TAU * i / 5.0 - PI * 0.5
+				_dot(ci, r, 0.5 + 0.34 * cos(a), 0.5 + 0.34 * sin(a), 0.075, c)
+			_line(ci, r, [[0.5, 0.36], [0.6, 0.56], [0.5, 0.64], [0.4, 0.56], [0.5, 0.36]], c, w * 0.8)
+		"bands":   # three figures apart: no one rules
+			for x in [0.2, 0.5, 0.8]:
+				_arc(ci, r, x, 0.4, 0.07, 0.0, TAU, c, w)
+				_line(ci, r, [[x, 0.48], [x, 0.78]], c, w)
+		"speech":   # two bubbles, one inside the other's reach
+			_line(ci, r, [[0.1, 0.18], [0.56, 0.18], [0.56, 0.5], [0.24, 0.5], [0.16, 0.62], [0.18, 0.5], [0.1, 0.5], [0.1, 0.18]], c, w)
+			_line(ci, r, [[0.44, 0.58], [0.9, 0.58], [0.9, 0.82], [0.84, 0.82], [0.86, 0.92], [0.76, 0.82], [0.44, 0.82], [0.44, 0.58]], c, w)
 		_:
 			_dot(ci, r, 0.5, 0.5, 0.2, c)
 

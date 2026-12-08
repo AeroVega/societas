@@ -9,6 +9,7 @@
 #include "societas/climate/weather.h"
 #include "societas/grid/hex_grid.h"
 #include "societas/hydrology/drainage.h"
+#include "societas/sim/culture.h"
 #include "societas/sim/economy.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
@@ -255,6 +256,8 @@ struct Group {
     // Sprint 11: its goods, its work and its accounts (sim/economy.h).
     GroupEconomy econ;
     Survival survival;
+    // Knowledge travels: what they know how to do, and what war and the chief ask of them (sim/culture.h).
+    GroupCulture culture;
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);

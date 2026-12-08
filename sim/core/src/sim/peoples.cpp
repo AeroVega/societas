@@ -58,6 +58,7 @@ void People::save(ByteWriter &w) const {
     w.put(sail_since);
     w.put(boat_years);
     w.put(sail_record);
+    culture.save(w);  // knowledge travels (save version 14)
 }
 
 bool People::load(ByteReader &r) {
@@ -67,7 +68,7 @@ bool People::load(ByteReader &r) {
            r.get_string(origin, 4096) && r.get(wy) && wy >= 0 && wy <= kLastLifeWay &&
            (way = static_cast<LifeWay>(wy), true) && get_bool(r, salt) && get_bool(r, salt_traded) &&
            get_finite(r, population) && r.get(groups) && get_finite(r, sail_since) && get_finite(r, boat_years) &&
-           boat_years >= 0.0 && r.get(sail_record);
+           boat_years >= 0.0 && r.get(sail_record) && culture.load(r);
 }
 
 void Contact::save(ByteWriter &w) const {
@@ -117,6 +118,7 @@ void Contact::save(ByteWriter &w) const {
     w.put(war_push);
     w.put(war_by);
     w.put(war_eased);
+    culture.save(w);  // knowledge travels (save version 14)
 }
 
 bool Contact::load(ByteReader &r, int cells) {
@@ -133,7 +135,7 @@ bool Contact::load(ByteReader &r, int cells) {
         !r.get(pressed_a) || !r.get(pressed_b) || !r.get(war_record) || !r.get(war_cells) || !r.get(war_cells_start) || !get_finite(r, war_stake) ||
         !get_finite(r, war_deaths_a) || !get_finite(r, war_deaths_b) || !get_finite(r, war_strength_a) ||
         !get_finite(r, war_strength_b) || !r.get(war_left_a) || !r.get(war_left_b) || !get_vec(r, war_place) ||
-        !get_finite(r, war_push) || !r.get(war_by) || !r.get(war_eased))
+        !get_finite(r, war_push) || !r.get(war_by) || !r.get(war_eased) || !culture.load(r))
         return false;
     state = static_cast<ContactState>(st);
     for (const int32_t c : path)
@@ -319,6 +321,7 @@ std::string unique_name(const Society &s, uint64_t seed, int32_t id) {
 // Moves a whole group to new land (a place abandoned after a raid).
 void relocate(Ctx &x, Group &g, int cell) {
     if (g.survival.home != Home::Legacy) {
+        leave_works(g);  // knowledge travels: canals and palisades stay with the place
         survival_relocate(x, g, cell);
         return;
     }
@@ -331,6 +334,7 @@ void relocate(Ctx &x, Group &g, int cell) {
     }
     g.grown = g.grown_natural = 0.0;  // the crop in the field is left behind
     econ_forget_crop(g);
+    leave_works(g);                   // knowledge travels: canals and palisades stay with the place
     build_above_flood(x, g);          // sprint 8: on remembered flood ground, above the flood line
 }
 
@@ -579,6 +583,7 @@ void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_peopl
         s.groups[gi].divergence = 0;
     }
     inherit_stories(s, from_people, np.id);
+    new_people_culture(x, from_people, np.id);  // knowledge travels: beliefs and words go with them; the chief stays
     const std::string name = "the " + np.name;
     RecordEntry e;
     e.years = x.now;
@@ -926,7 +931,9 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
     const bool hungry = threat >= peoples::kThreatSeasons
                             ? hungriest->hunger > 0.02 || food_r < peoples::kNeedFood - 0.15
                             : hungriest->hunger > society::kCrisisHunger || food_r < peoples::kRaidHungry;
-    const bool full = rich->stores >= peoples::kRaidRich * rich->population && rich->food_year >= food_r + peoples::kRaidGap;
+    // Knowledge travels: a people that feeds its guests is slow to raid them; a grudge makes it quicker.
+    const bool full = rich->stores >= peoples::kRaidRich * rich->population &&
+                      rich->food_year >= food_r + peoples::kRaidGap + raid_reluctance(s, raider, target);
     double need = 0.0;
     for (const Group *g : raiders) need += g->population * std::max(0.0, peoples::kNeedFood - g->food_year);
     const bool helped = need > 0.0 && fed >= 0.5 * need;
@@ -971,11 +978,13 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
     }
     if (c.threat_record < 0) return;
     // The raid.
-    const double taken = peoples::kRaidTake * rich->stores;
+    const double taken = peoples::kRaidTake * rich->stores * raid_take_shield(*rich);  // palisades keep some
     rich->stores -= taken;
     hungriest->stores += taken * peoples::kRaidCarry;
-    const double killed = std::min(peoples::kRaidKill * rich->population, std::max(0.0, rich->population - people::kMinGroup));
+    const double killed = std::min(peoples::kRaidKill * rich->population * raid_kill_shield(*rich),
+                                   std::max(0.0, rich->population - people::kMinGroup));
     rich->population -= killed;
+    raided(x, *rich, raider, killed);  // knowledge travels: palisades, the dead, a grudge
     rich->raided_years = x.now;
     rich->raided_by = raider;
     s.marks.push_back(Mark{rich->cell, x.now, MarkKind::Burned, target});
@@ -1085,9 +1094,10 @@ bool pressed(const std::vector<Group *> &front) {
     return false;
 }
 
-double strength(const std::vector<Group *> &front) {
+double strength(const Society &so, const std::vector<Group *> &front) {
     double s = 0.0;
-    for (const Group *g : front) s += g->population * std::clamp(g->food_year, 0.3, 1.2);
+    // Knowledge travels: a people that acts together musters more; palisades hold.
+    for (const Group *g : front) s += g->population * std::clamp(g->food_year, 0.3, 1.2) * war_muster(so, *g);
     return s;
 }
 
@@ -1151,6 +1161,7 @@ void end_war(Ctx &x, Contact &c, const Shared &sh, const std::string &why) {
     c.pressed_a = c.pressed_b = 0;
     c.war_cells = static_cast<int32_t>(sh.cells.size());
     const double years = x.now - c.war_since;
+    after_war(x, c);  // knowledge travels: what the war changed in how each side decides and what it remembers
     if (RecordEntry *open = s.entry(c.war_record)) {
         open->open = false;
         open->updated_years = x.now;
@@ -1242,7 +1253,8 @@ void war_season(Ctx &x, Contact &c, const LandUse &lu) {
         const bool can = !resting && c.cost <= peoples::kRaidCost;
         c.pressed_a = pa && can ? c.pressed_a + 1 : 0;
         c.pressed_b = pb && can ? c.pressed_b + 1 : 0;
-        const bool war_a = c.pressed_a >= war::kPressSeasons, war_b = c.pressed_b >= war::kPressSeasons;
+        // Knowledge travels: the war dead make a people quicker to fight; guest-right, slower against trading partners.
+        const bool war_a = c.pressed_a >= press_seasons(x.s, c.a, c.b), war_b = c.pressed_b >= press_seasons(x.s, c.b, c.a);
         if ((war_a || war_b) && !fa.empty() && !fb.empty())
             begin_war(x, c, sh, war_a ? c.a : c.b, war_a ? fa : fb);
         return;
@@ -1257,7 +1269,7 @@ void war_season(Ctx &x, Contact &c, const LandUse &lu) {
                               " have left it");
         return;
     }
-    const double sa = strength(fa), sb = strength(fb);
+    const double sa = strength(x.s, fa), sb = strength(x.s, fb);
     c.war_strength_a = sa;
     c.war_strength_b = sb;
     // Losses: each side's front by the other side's share of the strength.
@@ -1266,12 +1278,16 @@ void war_season(Ctx &x, Contact &c, const LandUse &lu) {
         const double share = (side == 0 ? sb : sa) / std::max(1.0, sa + sb);
         double &deaths = side == 0 ? c.war_deaths_a : c.war_deaths_b;
         for (Group *g : front) {
-            const double killed = std::min(2.0 * war::kLoss * share * g->population, std::max(0.0, g->population - people::kMinGroup));
+            const double killed = std::min(2.0 * war::kLoss * share * g->population * war_shield(*g),
+                                           std::max(0.0, g->population - people::kMinGroup));
             g->population -= killed;
+            war_dead(x, g->people, killed);
             g->stores *= 1.0 - war::kBurned;
             deaths += killed;
         }
     }
+    // Knowledge travels: hands at the front leave the fields, and each side sees the other's works.
+    war_front(x, c, fa, fb);
     // The front moves by the balance of strength; a whole edge, and the
     // weaker side's weakest village on the shared land leaves.
     c.war_push += (sb - sa) / std::max(1.0, sa + sb);
@@ -1302,6 +1318,7 @@ void seasonal_contact(Ctx &x) {
     // Sprint 9: the land each people works, once a season, for the wars and the map.
     s.land = land_use(s.groups, x.world.grid(), x.world.elevation(), x.world.sea());
     const LandUse &lu = s.land;
+    for (Group &g : s.groups) g.culture.war_hands = 0.0;  // the war seasons below call them up again
     seasonal_trade(x);  // sprint 11: goods between villages, of one people or of peoples at peace
     for (Contact &c : s.contacts) {
         if (!c.current) {
