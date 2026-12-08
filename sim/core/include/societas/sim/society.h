@@ -452,7 +452,7 @@ struct Society {
     RecordEntry *entry(int32_t id);
     RecordEntry &add(RecordEntry entry);
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells, bool has_survival = true);
+    bool load(ByteReader &r, int cells);
 };
 
 enum EarnedBit : uint32_t {
@@ -542,10 +542,12 @@ struct SocietyView {
         int32_t cell = -1, to = -1;
         float flow_km3 = 0.0f;    // in a normal year
         float ratio = 1.0f;       // the last season's flow, relative to normal
+        RiverPassage passage = RiverPassage::Dry;
     };
     std::vector<River> rivers;
 };
 void build_society_view(SocietyView &view, const Society &s, SocietyWorld &world, double now_years);
+void refresh_trade_geography(Society &s, SocietyWorld &world, const Species &species, double now);
 
 // The three dials, now.
 ScoreSample score_now(const Society &s, double now_years);

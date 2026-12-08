@@ -512,7 +512,7 @@ void Society::save(ByteWriter &w) const {
     w.put(links_years);
 }
 
-bool Society::load(ByteReader &r, int cells, bool has_survival) {
+bool Society::load(ByteReader &r, int cells) {
     uint32_t n = 0;
     uint8_t cult = 0, run = 0;
     int32_t att = 0;
@@ -523,7 +523,7 @@ bool Society::load(ByteReader &r, int cells, bool has_survival) {
     if (!r.get(n) || n > static_cast<uint32_t>(people::kMaxGroups) * 2) return false;
     groups.resize(n);
     for (Group &g : groups)
-        if (!g.load(r, cells, has_survival)) return false;
+        if (!g.load(r, cells)) return false;
     if (!r.get(next_group) || !get_finite(r, known_km) || known_km < 0.0 || known_km > people::kMaxKnownKm + 1.0)
         return false;
     if (!r.get(n) || n > 4096) return false;
@@ -950,6 +950,7 @@ const std::vector<int32_t> &SocietyWorld::search(const std::vector<int32_t> &sou
 double SocietyWorld::trade_step(int from, int e, bool sail) {
     const int to = grid_->neighbor(e);
     auto days = [&](int c) {
+        if (drainage_.lake[c]) return std::numeric_limits<double>::infinity();
         if (elevation_[c] > sea_) return travel(c);
         return sail ? economy::kSailDays : std::numeric_limits<double>::infinity();
     };
@@ -1282,7 +1283,7 @@ int best_land(Ctx &x, const Group &from, int reach, double min_people, bool now_
     for (size_t i = 1; i < cells.size(); ++i) {
         const int c = cells[i];
         const LandYield &y = world.land(c);
-        if (!y.land || !y.settle || claimed(taken, world.grid(), c)) continue;
+        if (!y.land || !y.settle || claimed(taken, world.grid(), c) || past_known_edge(world, from, c)) continue;
         const Way w = way_for(s, y);
         double k = y.for_way(w);
         if (k < min_people) continue;
@@ -2054,6 +2055,7 @@ void step_season(Ctx &x) {
     for (size_t i = 0; i < count; ++i) {
         Group &g = s.groups[i];
         econ_follow(g);  // sprint 11: the food kinds follow whatever changed the store since last season
+        econ_begin_season(g);
         const LandYield &y = world.land(g.cell);
         const SeasonWeather w = world.season_weather(g.cell, yi, s.season, from, to, s.events);
         const bool opening = g.survival.home != Home::Legacy;
@@ -2387,14 +2389,16 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
         if (!d.land[c]) continue;
         const SeasonWeather w = world.season_weather(c, year, season, from, to, s.events);
         px[0] = byte(w.rain / 2.0);
-        if (d.river(c)) {
+        if (d.river(c) || d.lake[c]) {
             px[3] = byte((w.river - 1.5) / 1.0);
             const int r = d.receiver[c];
+            if (r < 0) continue;
             SocietyView::River rv;
             rv.cell = c;
             rv.to = r;
             rv.flow_km3 = d.flow_km3[c];
             rv.ratio = static_cast<float>(w.river);
+            rv.passage = river_reach(d, world.elevation(), c, world.distance_km(c, r), w.river).passage;
             v.rivers.push_back(rv);
         }
     }

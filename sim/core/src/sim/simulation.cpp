@@ -897,11 +897,11 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "unsupported save version " + std::to_string(version);
         return false;
     }
-    // Version 13 introduced the frozen-planet climate and era layout.
-    // Version 14 keeps that layout and appends survival state to groups.
-    if (version < 13) {
+    // Backwards compatibility is not a priority (Connie, Dec 4, 2026): an
+    // older save is refused, never loaded wrong.
+    if (version < kSaveVersion) {
         error = "saved by an older version of Societas (save version " + std::to_string(version) +
-                "); this version loads versions 13 through " + std::to_string(kSaveVersion);
+                "); this version loads only version " + std::to_string(kSaveVersion);
         return false;
     }
     {
@@ -997,7 +997,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     Society society;
     const size_t coarse_cells = static_cast<size_t>(loaded_climate->coarse().cell_count());
     if (!r.get(era) || era < 0 || era > static_cast<int32_t>(Era::Intelligence) || !eon.load(r, coarse_cells) ||
-        !species.load(r, cells) || !society.load(r, static_cast<int>(cells), version >= 14) ||
+        !species.load(r, cells) || !society.load(r, static_cast<int>(cells)) ||
         (era != 0 && (!eon.committed() || !species.present()))) {
         error = "corrupt history of the eons";
         return false;
@@ -1421,6 +1421,7 @@ void Simulation::move_river(const Vec3 &where) {
     const RiverPlan plan = societas::plan_river(society_, society_world_, normalize(where));
     if (!societas::move_river(society_, society_world_, species_, plan, era_years_)) return;
     build_society_world();  // the drainage again, with the new course
+    refresh_trade_geography(society_, society_world_, species_, era_years_);
     societas::river_moved(society_, society_world_, species_, era_years_);
     bump_eon_serial();
 }
@@ -1476,6 +1477,7 @@ void Simulation::shape_land(const Vec3 &where, bool raise, double step_m) {
     settle();
     reshape_rain(slopes, oro_before);
     build_society_world();  // the drainage, the yields and the travel costs on the new ground
+    refresh_trade_geography(society_, society_world_, species_, era_years_);
     societas::land_shaped(society_, society_world_, species_, era_years_, &flow_before);
     bump_eon_serial();
 }

@@ -57,8 +57,9 @@ const int DECIDUOUS = 256;
 const int GROWING = 512;
 const int HARVEST = 1024;
 const int FOOD = 2048;
-const int HEARTH = 4096;
-const int WALK = 8192;
+const int LANTERN = 4096;   // tested under kind == 3 only (A Living Town's lanterns)
+const int WALK = 8192;      // tested under kind == 6 only (the opening's provisioning trips)
+const int HEARTH = 16384;   // tested under kind == 6 only; its own bit, not LANTERN's
 
 varying float v_slot;
 varying float v_shade;
@@ -218,9 +219,15 @@ void fragment() {
 			col = mix(col, vec3(0.92, 0.50, 0.12), 0.45);
 		}
 	}
+	if (kind == 3 && (v_flags & LANTERN) != 0 && slot == 13) {
+		// Ambient town street lanterns: warm evening glow, strictly independent of economic state.
+		emit += vec3(1.50, 0.96, 0.36) * (0.28 + 1.35 * night);
+	}
 	if (kind == 5) {
-		// Trade boats: the cloth reads bright from far off.
+		// Trade boats and town carriers: sails, imported paint bands, and golden grain read clearly.
 		if (slot == 12) emit += col * 0.35;
+		if (slot == 15) emit += col * 0.22;
+		if (slot == 10) emit += col * 0.14;
 	}
 
 	ALBEDO = col * v_shade * step(0.5, day_night);  // lit by the sun; none in even lighting (below)

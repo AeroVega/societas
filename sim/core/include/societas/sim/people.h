@@ -175,7 +175,7 @@ enum class Home : uint8_t { Legacy, Band, Camp, Village };
 enum class Provision : uint8_t { None, Gathered, Fished, Herded, Stored, Recovered };
 
 struct Survival {
-    Home home = Home::Legacy;   // version 13 groups keep their established rules and appearance
+    Home home = Home::Legacy;   // groups made outside the opening (tests, older rules) keep the established rules and appearance
     bool fire = false;
     bool insulated = false;
     bool preserve = false;
@@ -257,7 +257,7 @@ struct Group {
     Survival survival;
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells, bool has_survival = true);
+    bool load(ByteReader &r, int cells);
 };
 
 // Sprint 11 (playtest): how built-up a village's place is, for the map:

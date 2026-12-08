@@ -71,6 +71,12 @@ void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather 
 void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
 void survival_moves(Ctx &x);
 void survival_relocate(Ctx &x, Group &g, int cell);
+// Before the First Village: the opening's groups settle, flee and camp only
+// within the known land's farthest reach, where the weather can answer their
+// troubles. Groups of the established rules (Home::Legacy) keep theirs.
+inline bool past_known_edge(const SocietyWorld &world, const Group &g, int cell) {
+    return g.survival.home != Home::Legacy && world.distance_km(world.home(), world.grid().center(cell)) > people::kMaxKnownKm;
+}
 void survival_harvest(Ctx &x, const Group &g, double grain);
 // How much a people's stories draw them to a cell (more than 1) or keep
 // them away (less than 1) (sprint 7, myths.cpp).
@@ -110,6 +116,7 @@ void story_turned(Ctx &x, const Group &g);
 
 // Sprint 11 (economy.cpp): goods, trade and seafaring.
 std::array<double, economy::kKinds> food_parts(const LandYield &y, Way way, bool gathering);
+void econ_begin_season(Group &g);
 void econ_follow(Group &g);
 void econ_store(Group &g, const std::array<double, economy::kKinds> &parts, double amount);
 void econ_grow(Group &g, const std::array<double, economy::kKinds> &parts, double amount);

@@ -110,6 +110,7 @@ public:
     // year (0: all), and closed ones on the map for a while (with `with_closed`; else only by sea).
     godot::Array get_trade_routes(double min_carried = 0.0, bool with_closed = true) const;
     godot::Dictionary get_economy(int group) const;
+    godot::Dictionary get_town_activity() const;
     // Directions placed on the surface as drawn: the close-up patch's
     // detailed terrain around `center` (within `radius_km`), or the globe's
     // smooth surface (detail false), at `exaggeration`.

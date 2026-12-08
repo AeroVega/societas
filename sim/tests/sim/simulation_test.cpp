@@ -249,9 +249,10 @@ std::vector<uint8_t> read_file(const char *path) {
 }
 }  // namespace
 
-// Version 13 remains readable. Older builds used a different
-// climate and era format. This fixture was written by the sprint 1 code.
-TEST_CASE("a save from an unsupported older version is refused with a message") {
+// Backwards compatibility is not a priority (Connie, Dec 4, 2026): a save
+// from an older version is refused with a message, never loaded wrong. The
+// fixture was written by the sprint 1 code (version 1).
+TEST_CASE("a save from an older version is refused with a message") {
     const std::vector<uint8_t> v1 = read_file("sim/tests/data/v1_level4.societas");
     REQUIRE_MESSAGE(v1.size() == 67488u, "run the tests from the repository root, with Git LFS pulled");
     uint32_t version = 0;
@@ -266,9 +267,9 @@ TEST_CASE("a save from an unsupported older version is refused with a message") 
     CHECK(error.find("older version") != std::string::npos);
     CHECK(sim.state_hash() == hash);
 
-    // Version 12 predates the supported climate and era format.
+    // The version before this one (a current save with its version set back).
     std::vector<uint8_t> old = sim.save();
-    const uint32_t previous = 12;
+    const uint32_t previous = Simulation::kSaveVersion - 1;
     std::memcpy(old.data() + 8, &previous, sizeof(previous));
     error.clear();
     CHECK_FALSE(sim.load(old.data(), old.size(), error));

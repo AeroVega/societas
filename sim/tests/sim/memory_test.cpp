@@ -614,7 +614,7 @@ TEST_CASE("the legacy default world remembers: a moved river's flood becomes a s
     REQUIRE(sim.create(cfg, error));
     sim.apply(Command::of(CommandType::Commit));
     // Keep the opening that produced this particular river and flood
-    // sequence. Version 13 saves restore the same legacy group state.
+    // sequence: the groups keep the established (pre-opening) rules.
     Society &opening = const_cast<Society &>(sim.society());
     for (Group &g : opening.groups) {
         g.survival = {};

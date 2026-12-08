@@ -325,6 +325,7 @@ void survival_moves(Ctx &x) {
             if (taken.count(cell)) continue;
             const LandYield &there = world.land(cell);
             if (!there.settle) continue;
+            if (past_known_edge(world, g, cell)) continue;
             const SeasonWeather weather = outlook(cell);
             traveller.way = g.way == Way::Herding ? mobile_way(there) : Way::Foraging;
             const double food = survival_gather(traveller, there, weather, sy) / g.population;

@@ -32,6 +32,7 @@
 #   --land-shots=<dir> --save=<path> [--stage=<name>]  open a Part 2 save paused and capture sprint 10's views (scripts/land_shots.gd)
 #   --trade-shots=<dir> --save=<path> --stage=<name>  open a walkthrough save paused and capture sprint 11's views (scripts/trade_shots.gd)
 #   --visual-shots=<dir> --save=<path> --stage=<name> [--tag=<name>]  open a walkthrough save paused and capture sprint 13's matched views and clips (scripts/visual_shots.gd)
+#   --town-shots=<dir> --save=<path> --stage=<name>    living town stills, parity, slow check & clips (scripts/town_shots.gd)
 #   --slow-shots=<dir> --save=<path> [--earth]  Part 2 at the slow speeds: what moves, and matched frames (scripts/slow_shots.gd)
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused), close up at a cell: the sprint 8 walkthrough
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
@@ -85,6 +86,8 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/trade_shots.gd").new().run(main, opts["trade-shots"], String(opts.get("save", "")), String(opts.get("stage", "")))
 	elif opts.has("visual-shots"):
 		await load("res://scripts/visual_shots.gd").new().run_visual(main, opts["visual-shots"], String(opts.get("save", "")), String(opts.get("stage", "")), String(opts.get("tag", "after")))
+	elif opts.has("town-shots"):
+		await load("res://scripts/town_shots.gd").new().run_town(main, opts["town-shots"], String(opts.get("save", "")), String(opts.get("stage", "open")))
 	elif opts.has("slow-shots"):
 		await load("res://scripts/slow_shots.gd").new().run_slow(main, opts["slow-shots"], String(opts.get("save", "")), opts.has("earth"))
 	elif opts.has("open"):

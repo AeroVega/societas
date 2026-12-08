@@ -358,7 +358,7 @@ void send_pioneers(Ctx &x) {
         bool near_free = false;
         for (const int c : world.rings(g.cell, people::kSplitReach)) {
             const LandYield &y = world.land(c);
-            if (y.land && y.settle && !claimed(taken, world.grid(), c) && y.for_way(way_for(s, y)) >= need) {
+            if (y.land && y.settle && !claimed(taken, world.grid(), c) && !past_known_edge(world, g, c) && y.for_way(way_for(s, y)) >= need) {
                 near_free = true;
                 break;
             }
@@ -370,7 +370,7 @@ void send_pioneers(Ctx &x) {
         double best_score = 0.0, best_cost = 0.0, plain_score = 0.0;
         for (const int32_t c : reached) {
             const LandYield &y = world.land(c);
-            if (!y.land || !y.settle || claimed(taken, world.grid(), c)) continue;
+            if (!y.land || !y.settle || claimed(taken, world.grid(), c) || past_known_edge(world, g, c)) continue;
             const double k = y.for_way(way_for(s, y));
             if (k < need) continue;
             const double cost = world.searched_cost(c);
@@ -990,7 +990,7 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
         double best_score = 0.0;
         for (const int c2 : world.rings(rich->cell, people::kMoveReach)) {
             const LandYield &y = world.land(c2);
-            if (!y.land || !y.settle || claimed(taken_cells, world.grid(), c2) ||
+            if (!y.land || !y.settle || claimed(taken_cells, world.grid(), c2) || past_known_edge(world, *rich, c2) ||
                 world.distance_km(c2, hungriest->cell) <= from_raiders + 30.0)
                 continue;
             const double score = y.for_way(way_for(s, y)) * story_pull(s, world, target, c2);
@@ -1197,7 +1197,9 @@ bool leave_front(Ctx &x, Group &g, const std::vector<Group *> &enemy) {
     double best_score = 0.0;
     for (const int c2 : world.rings(old, people::kMoveReach)) {
         const LandYield &y = world.land(c2);
-        if (!y.land || !y.settle || claimed(taken_cells, world.grid(), c2) || from_enemy(c2) <= now_d + 30.0) continue;
+        if (!y.land || !y.settle || claimed(taken_cells, world.grid(), c2) || past_known_edge(world, g, c2) ||
+            from_enemy(c2) <= now_d + 30.0)
+            continue;
         const double score = y.for_way(way_for(s, y)) * story_pull(s, world, g.people, c2);
         if (score > best_score) {
             best_score = score;

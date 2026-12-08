@@ -254,6 +254,36 @@ std::vector<int32_t> catchment(const Drainage &d, int cell, size_t limit) {
     return out;
 }
 
+RiverReach river_reach(const Drainage &d, const std::vector<float> &elevation, int cell, double length_km,
+                       double flow_ratio) {
+    RiverReach reach;
+    const int to = d.receiver[cell];
+    if (to < 0 || length_km <= 0.0) return reach;
+    const double flow = d.flow_km3[cell] * flow_ratio;
+    const bool lake = d.lake[cell] && d.lake[to];
+    if (lake && std::abs(d.filled_m[cell] - d.filled_m[to]) <= 1.0) {
+        reach.depth_m = std::min(d.filled_m[cell] - elevation[cell], d.filled_m[to] - elevation[to]);
+        reach.passage = RiverPassage::Lake;
+        return reach;
+    }
+    if (!d.river(cell) || flow < 0.15) return reach;
+    // Use actual ground at a dry bank or diversion and the surface at a
+    // lake. The priority flood's fictitious slope through an empty hollow
+    // must never turn dry ground or a ridge into a navigable channel.
+    const double start = d.lake[cell] ? d.filled_m[cell] : elevation[cell];
+    const double end = !d.land[to] || d.lake[to] ? d.filled_m[to] : elevation[to];
+    const double drop = start - end;
+    reach.slope_m_per_km = drop / length_km;
+    const double slope = std::abs(reach.slope_m_per_km);
+    // Discharge-based depth estimate, reduced on steeper ground. Draft
+    // plus clearance for a loaded shallow-draft boat is 0.8 m.
+    reach.depth_m = 0.95 * std::pow(flow / 8.0, 0.35) / std::pow(1.0 + slope, 0.35);
+    if (drop < -0.5 || slope > 2.0) reach.passage = RiverPassage::Rapids;
+    else if (reach.depth_m < 0.8) reach.passage = RiverPassage::Shallow;
+    else reach.passage = d.land[to] ? RiverPassage::Open : RiverPassage::Mouth;
+    return reach;
+}
+
 double FlowChange::at(int cell) const {
     const auto it = std::lower_bound(cells.begin(), cells.end(), cell);
     return it != cells.end() && *it == cell ? km3[it - cells.begin()] : 0.0;
