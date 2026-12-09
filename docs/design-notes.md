@@ -95,6 +95,8 @@ The opening’s 1,500 km known-land reach is an opening limit, not the size of P
 
 Keep time in the player’s hands. Fast-forward is useful through quiet stretches, especially early on. Give players a slow pace that leaves room to watch a busy harbor or explore a region in the middle and late game. Do not force a slowdown or a camera move because something happened elsewhere. Local playback can help with what the player inevitably misses.
 
+**Normal Part 2 speed range.** The slowest unpaused speed is one simulated second per real second. Cap normal fast-forward at one Earth month per real second, using Earth units rather than the current planet’s month or season. Developer mode may keep higher speeds for testing. The eons film and local history playback have separate pacing. Check the live presets in a quiet early camp and a busy later settlement.
+
 ### Capabilities, not a universal ladder
 
 Ages are optional descriptions of recognizable patterns, not mandatory steps, dates, or global unlocks. Start with small bands and make milestones visible through how people live. Later, food storage, seafaring, irrigation, and coordination between settlements can emerge in different orders. Geography creates needs and opportunities; contact can carry knowledge, and local conditions affect whether it is useful. Geography does not predetermine a society’s path.
