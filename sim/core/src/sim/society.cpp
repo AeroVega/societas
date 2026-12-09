@@ -709,12 +709,12 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     const double warm = crop_warmth(y.temp_c);
     const double need = people::kGrainNeedMm;
     // Leached soils under very heavy rain, and thin ones high up.
-    const double leach = std::clamp(1.0 - (y.rain_mm - 2000.0) / 3000.0, 0.4, 1.0);
     const double high = std::clamp(1.0 - (elevation_[c] - sea_ - 1500.0) / 2500.0, 0.3, 1.0);
     const double water = std::pow(std::min(1.0, y.rain_mm / need), 1.3) * dry_farming(y.rain_mm);
     // Sprint 12 (decision 5): each food as the land's biome allows it.
     const BiomeFood &food = biome_food(y.biome);
-    y.fields = y.area_km2 * (1.0 - fp) * people::kFieldDensity * warm * water * leach * high * food.grain;
+    y.fields = y.area_km2 * (1.0 - fp) * people::kFieldDensity * warm * water *
+               soil_retention(y.rain_mm, elevation_[c] - sea_) * food.grain;
     y.floodplain = y.area_km2 * fp * people::kFloodplainDensity * warm * food.floodplain;
     y.herd = y.area_km2 * (1.0 - fp) * people::kHerdDensity * grass_index(y.rain_mm, y.temp_c) * high * food.livestock;
     y.forage_water = (y.river || y.lake_shore || y.coast) ? y.area_km2 * people::kWaterDensity * food.fish : 0.0;
@@ -771,12 +771,11 @@ SeasonWeather SocietyWorld::season_weather(int c, int32_t year_index, int64_t se
     // The river follows its whole catchment's rain, amplified by runoff.
     if (drainage_.river(c)) {
         const double basin_cv = rain_variability(drainage_.basin_rain_mm[c]);
-        const double shrink = 1.0 / std::sqrt(1.0 + drainage_.basin_km2[c] / 2.0e6);
+        const double shrink = drainage_.weather_scale(c);
         const double zb = anomaly_at(yr.rain_z, basin_point(c)) * shrink;
         const double zs = season_z(seed_, c + 0x40000000, season) * shrink;
         const double fb = rain_factor(zb, basin_cv) * rain_factor(zs, basin_cv * weather::kSeasonSpread);
-        const double eps = runoff_elasticity(drainage_.basin_rain_mm[c], drainage_.basin_pet_mm[c]);
-        w.river_natural = std::max(0.05, 1.0 + eps * (fb - 1.0));
+        w.river_natural = drainage_.relative_flow(c, fb);
     }
     }
     w.rain = w.rain_natural;

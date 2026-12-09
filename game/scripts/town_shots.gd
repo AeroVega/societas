@@ -106,7 +106,7 @@ func _town_stills(stage: String) -> void:
 		var bytes: PackedByteArray = main.sim.save_bytes()
 		main.sim.load_bytes(bytes)
 		main.set_paused(true)
-		main._forget_life()
+		main._forget_planet()
 		await _wait_for(func(): return not main.state.get("busy", true) and main.state.get("locked", false), 60.0)
 		main.set_paused(true)
 		if not main.region_view.active:

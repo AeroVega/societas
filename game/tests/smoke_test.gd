@@ -79,19 +79,16 @@ func _initialize() -> void:
 	var hist: Dictionary = sim.get_history()
 	var times: PackedFloat64Array = hist.get("time_years", PackedFloat64Array())
 	_check(times.size() >= 3 and hist.get("co2_bar", PackedFloat64Array()).size() == times.size(), "history samples")
-	# First life: the odds and the chemistry, and the cradles in texture C.
-	var life: Dictionary = g_state.get("life", {})
-	var factors: Dictionary = life.get("factors", {})
-	_check(factors.has("water") and factors.has("shores") and factors.has("vents") and factors.has("steady")
-		and factors.has("warmth"), "life odds: five factors")
-	_check(life.get("pace", 0.0) > 0.3 and life.get("progress", 0.0) > 0.0, "life's chemistry builds")
-	_check(String(life.get("weakest", "")) != "", "life odds: the weakest factor")
-	var tex_c: PackedByteArray = sim.get_texture_c()
-	var cradles := 0
-	for i in range(6, tex_c.size(), 8):
-		if tex_c[i] != 0 or tex_c[i + 1] != 0:
-			cradles += 1
-	_check(cradles > 100, "texture C carries the cradles")
+	# The stage and the local start use one terrain-backed survey.
+	var survey: Dictionary = g_state.get("hardships", {})
+	var readings: Array = survey.get("readings", [])
+	_check(readings.size() == 9 and not g_state.has("life"), "nine hardship readings, no cradle odds")
+	var maps: Array = sim.hardship_maps()
+	var map_size: Vector2i = survey.get("map_size", Vector2i.ZERO)
+	_check(maps.size() == 9 and maps[0].size() == map_size.x * map_size.y * 2, "nine projected maps with land masks")
+	var location: Vector3 = readings[8]["direction"]
+	var local: Dictionary = sim.hardship_area(location)
+	_check(local.get("readings", []).size() == 9 and local["difficulty"] != survey["difficulty"], "local hardship area uses the same readings")
 	# A template planet, read the way the game reads it.
 	var png := FileAccess.get_file_as_bytes("res://assets/templates/archipelago.png")
 	_check(png.size() > 1000, "template file readable (Git LFS pulled)")

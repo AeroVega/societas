@@ -58,6 +58,11 @@ public:
     void rain(const godot::Vector3 &direction);
     // {ready, reason, locks: [{id, name, value}], seeds: [{id, title, text, advantage}]} (synchronous).
     godot::Dictionary preview_commit();
+    godot::Dictionary hardship_area(const godot::Vector3 &where) const;
+    godot::Array hardship_maps() const;
+    godot::PackedByteArray hardship_change_map(int layer) const;
+    static godot::Array hardship_presets();
+    static godot::Vector2 hardship_time_range();
     // Sprint 6: the second weather tool, how often time stops, the next
     // event, and a weather tool's preview at a place (tool -1: none; the
     // preview arrives in later snapshots under state.preview).

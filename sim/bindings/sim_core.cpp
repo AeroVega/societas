@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <unordered_map>
 
 #include <godot_cpp/classes/mesh.hpp>
@@ -25,6 +26,48 @@ Vector3 to_godot(const core::Vec3 &v) {
     return Vector3(static_cast<real_t>(v.x), static_cast<real_t>(v.z), static_cast<real_t>(-v.y));
 }
 core::Vec3 to_core(const Vector3 &v) { return core::Vec3{v.x, -v.z, v.y}; }
+
+Dictionary hardships_to_dict(const core::HardshipScores &scores, const core::HexGrid &grid) {
+    Dictionary out;
+    out["ease"] = scores.ease;
+    out["steadiness"] = scores.steadiness;
+    out["difficulty"] = scores.difficulty;
+    out["years"] = scores.years;
+    Array readings;
+    for (int i = 0; i < core::kHardshipCount; ++i) {
+        const core::HardshipReading &r = scores.readings[i];
+        Dictionary entry;
+        entry["id"] = core::hardship_id(i);
+        entry["name"] = core::hardship_name(i);
+        entry["short_name"] = core::hardship_short_name(i);
+        entry["score"] = r.score;
+        entry["place"] = String::utf8(r.place.c_str());
+        entry["cause"] = String::utf8(r.cause.c_str());
+        entry["direction"] = r.cell >= 0 ? to_godot(grid.center(r.cell)) : Vector3{};
+        readings.push_back(entry);
+    }
+    out["readings"] = readings;
+    return out;
+}
+
+constexpr int kHardshipMapWidth = 224, kHardshipMapHeight = 112;
+
+const std::vector<int> &hardship_map_lookup(const core::HexGrid &grid) {
+    static std::mutex mutex;
+    static std::array<std::vector<int>, core::kHardshipSurveyLevel + 1> lookups;
+    std::lock_guard<std::mutex> lock(mutex);
+    auto &cells = lookups[grid.level()];
+    if (!cells.empty()) return cells;
+    cells.reserve(kHardshipMapWidth * kHardshipMapHeight);
+    for (int y = 0; y < kHardshipMapHeight; ++y) {
+        const double lat = core::kPi * (0.5 - (y + 0.5) / kHardshipMapHeight);
+        for (int x = 0; x < kHardshipMapWidth; ++x) {
+            const double lon = core::kTwoPi * ((x + 0.5) / kHardshipMapWidth - 0.5);
+            cells.push_back(grid.cell_at({std::cos(lat) * std::cos(lon), std::cos(lat) * std::sin(lon), std::sin(lat)}));
+        }
+    }
+    return cells;
+}
 
 Dictionary params_to_dict(const core::PlanetParams &p) {
     Dictionary d;
@@ -192,6 +235,11 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("name_species", "name"), &SimCore::name_species);
     ClassDB::bind_method(D_METHOD("rain", "direction"), &SimCore::rain);
     ClassDB::bind_method(D_METHOD("preview_commit"), &SimCore::preview_commit);
+    ClassDB::bind_method(D_METHOD("hardship_area", "direction"), &SimCore::hardship_area);
+    ClassDB::bind_method(D_METHOD("hardship_maps"), &SimCore::hardship_maps);
+    ClassDB::bind_method(D_METHOD("hardship_change_map", "layer"), &SimCore::hardship_change_map);
+    ClassDB::bind_static_method("SimCore", D_METHOD("hardship_presets"), &SimCore::hardship_presets);
+    ClassDB::bind_static_method("SimCore", D_METHOD("hardship_time_range"), &SimCore::hardship_time_range);
     ClassDB::bind_method(D_METHOD("get_region_mesh", "center", "radius_km", "side", "exaggeration"),
                          &SimCore::get_region_mesh);
     ClassDB::bind_method(D_METHOD("get_texture_f"), &SimCore::get_texture_f);
@@ -885,6 +933,85 @@ Dictionary SimCore::preview_commit() {
     return d;
 }
 
+Dictionary SimCore::hardship_area(const Vector3 &where) const {
+    if (!held_->hardships || !where.is_finite() || where.length_squared() == 0.0) return {};
+    const core::HardshipSurvey &survey = *held_->hardships;
+    return hardships_to_dict(survey.area(to_core(where)), *survey.grid);
+}
+
+Array SimCore::hardship_maps() const {
+    Array out;
+    if (!held_->hardships) return out;
+    const core::HardshipSurvey &survey = *held_->hardships;
+    const auto &lookup = hardship_map_lookup(*survey.grid);
+    for (int h = 0; h < core::kHardshipCount; ++h) {
+        PackedByteArray bytes;
+        bytes.resize(static_cast<int64_t>(lookup.size() * 2));
+        uint8_t *pixels = bytes.ptrw();
+        for (size_t i = 0; i < lookup.size(); ++i) {
+            const float score = survey.cells[lookup[i]].score[h];
+            pixels[2 * i] = score < 0.0f ? 0 : static_cast<uint8_t>(std::lround(255.0f * score));
+            pixels[2 * i + 1] = score < 0.0f ? 0 : 255;
+        }
+        out.push_back(bytes);
+    }
+    return out;
+}
+
+PackedByteArray SimCore::hardship_change_map(int layer) const {
+    if (layer < 0 || layer >= core::kHardshipCount || !held_->before_hardship_edit || !held_->hardships) return {};
+    const core::HardshipSurvey &before = *held_->before_hardship_edit, &after = *held_->hardships;
+    if (before.grid != after.grid) return {};
+    const auto &lookup = hardship_map_lookup(*after.grid);
+    PackedByteArray bytes;
+    bytes.resize(static_cast<int64_t>(lookup.size() * 2));
+    uint8_t *pixels = bytes.ptrw();
+    for (size_t i = 0; i < lookup.size(); ++i) {
+        const float was = before.cells[lookup[i]].score[layer], now = after.cells[lookup[i]].score[layer];
+        const float change = now >= 0.0f && was >= 0.0f ? now - was : 0.0f;
+        pixels[2 * i] = static_cast<uint8_t>(std::lround(255.0f * std::clamp(change * 4.0f, 0.0f, 1.0f)));
+        pixels[2 * i + 1] = static_cast<uint8_t>(std::lround(255.0f * std::clamp(-change * 4.0f, 0.0f, 1.0f)));
+    }
+    return bytes;
+}
+
+Array SimCore::hardship_presets() {
+    // Reproduce with the native hardship preset calibration report. The
+    // samples use seed 1 and change one axis from Earth-like at a time.
+    struct Reference { double ease, steadiness, difficulty; };
+    static constexpr Reference earth{0.735, 0.717, 0.274};
+    static constexpr Reference references[core::kAxisCount][4] = {
+        {{0.723, 0.724, 0.277}, earth, {0.738, 0.700, 0.282}, {0.736, 0.681, 0.294}},
+        {{0.734, 0.716, 0.275}, earth, {0.727, 0.721, 0.276}, {0.696, 0.511, 0.417}},
+        {{0.727, 0.821, 0.235}, earth, {0.760, 0.561, 0.366}, {0.752, 0.487, 0.422}},
+        {earth, {0.746, 0.630, 0.322}, {0.727, 0.734, 0.270}, {0.734, 0.637, 0.322}},
+        {{0.735, 0.715, 0.275}, earth, {0.735, 0.702, 0.282}, {0.735, 0.688, 0.290}},
+        {{0.497, 0.722, 0.421}, earth, {0.579, 0.635, 0.395}},
+    };
+    Array out;
+    auto add = [&](const String &label, Reference r) {
+        Dictionary d;
+        d["label"] = label;
+        d["ease"] = r.ease;
+        d["steadiness"] = r.steadiness;
+        d["difficulty"] = r.difficulty;
+        d["years"] = core::intelligence_years(r.difficulty);
+        out.push_back(d);
+    };
+    add("Earth-like", earth);
+    for (int axis = 0; axis < core::kAxisCount; ++axis) {
+        const auto &options = core::preset_options(axis);
+        for (int i = 0; i < static_cast<int>(options.size()); ++i) {
+            if (i != core::earth_like_index(axis))
+                add(String(core::axis_name(axis)) + " · " + String::utf8(options[i].name.c_str()), references[axis][i]);
+        }
+    }
+    add("Stacked hard", {0.632, 0.357, 0.541});
+    return out;
+}
+
+Vector2 SimCore::hardship_time_range() { return {core::kKindWorldYears, core::kHardWorldYears}; }
+
 Dictionary SimCore::society_rules() {
     Dictionary d;
     d["start_mana"] = core::society::kStartMana;
@@ -1116,31 +1243,34 @@ Dictionary SimCore::get_state() const {
     climate["liquid_ocean_share"] = s.liquid_ocean_share;
     d["climate"] = climate;
 
-    // First life: the odds (each factor 0 to 1, the pace against an
-    // Earth-like planet's), the chemistry so far, and the moment.
-    Dictionary life;
-    const core::LifeOdds &lo = s.life_odds;
-    Dictionary factors;
-    for (int i = 0; i < core::kLifeFactorCount; ++i) factors[String(core::life_factor_id(i))] = lo.factor[i];
-    life["factors"] = factors;
-    life["weakest"] = String(core::life_factor_id(lo.weakest));
-    life["pace"] = lo.pace;
-    life["progress_per_myr"] = lo.progress_per_myr;
-    life["sea_temperature_c"] = lo.sea_temperature_c;
-    life["shore_km"] = lo.shore_km;
-    life["climate_swing_c"] = lo.climate_swing_c;
-    life["progress"] = s.life.progress;
-    life["present"] = s.life.present();
-    life["first_life_years"] = s.life.first_life_years;
-    life["first_life_cell"] = s.life.first_life_cell;
-    life["route"] = s.life_route == core::Snapshot::kRouteShore   ? "shore"
-                    : s.life_route == core::Snapshot::kRouteVents ? "vents"
-                                                                  : "";
-    if (s.life.present() && s.grid && s.life.first_life_cell < s.grid->cell_count()) {
-        life["latitude_deg"] = s.grid->latitude(s.life.first_life_cell) * core::kRadToDeg;
-        life["longitude_deg"] = s.grid->longitude(s.life.first_life_cell) * core::kRadToDeg;
+    if (s.hardships) {
+        Dictionary survey = hardships_to_dict(s.hardships->stage, *s.hardships->grid);
+        survey["key"] = static_cast<int64_t>(s.hardship_key);
+        survey["edit"] = static_cast<int64_t>(s.hardship_edit);
+        const auto &change = s.hardship_change;
+        survey["change_layer"] = change.layer;
+        if (change.cell >= 0) {
+            survey["change_direction"] = to_godot(s.hardships->grid->center(change.cell));
+            survey["change_amount"] = change.amount;
+        }
+        if (s.before_hardship_edit) {
+            const auto &stage = s.before_hardship_edit->stage;
+            Dictionary before;
+            before["ease"] = stage.ease;
+            before["steadiness"] = stage.steadiness;
+            before["years"] = stage.years;
+            Array readings;
+            for (const auto &r : stage.readings) {
+                Dictionary reading;
+                reading["score"] = r.score;
+                readings.push_back(reading);
+            }
+            before["readings"] = readings;
+            survey["before"] = before;
+        }
+        survey["map_size"] = Vector2i(kHardshipMapWidth, kHardshipMapHeight);
+        d["hardships"] = survey;
     }
-    d["life"] = life;
 
     // The planet's fate (sim/fate.h): dials, the stage and its warning sign,
     // and the water budget.

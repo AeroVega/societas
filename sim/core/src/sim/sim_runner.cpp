@@ -14,6 +14,26 @@
 namespace societas {
 
 namespace {
+
+Snapshot::HardshipChange greatest_hardship_change(const HardshipSurvey &before, const HardshipSurvey &after) {
+    if (before.grid != after.grid) return {};
+    std::array<double, kHardshipCount> change{};
+    std::array<Snapshot::HardshipChange, kHardshipCount> peak{};
+    for (size_t c = 0; c < after.cells.size(); ++c) {
+        if (before.cells[c].score[0] < 0.0f || after.cells[c].score[0] < 0.0f) continue;
+        for (int h = 0; h < kHardshipCount; ++h) {
+            const float diff = after.cells[c].score[h] - before.cells[c].score[h];
+            change[h] += diff * diff;
+            if (std::fabs(diff) > std::fabs(peak[h].amount)) peak[h] = {h, static_cast<int>(c), diff};
+        }
+    }
+    const auto largest = std::max_element(change.begin(), change.end());
+    return *largest > 1e-5 ? peak[largest - change.begin()] : Snapshot::HardshipChange{};
+}
+
+}  // namespace
+
+namespace {
 using Clock = std::chrono::steady_clock;
 double ms_since(Clock::time_point t0) { return std::chrono::duration<double, std::milli>(Clock::now() - t0).count(); }
 }  // namespace
@@ -127,12 +147,6 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->score = score_now(sim.society(), sim.era_years());
         s->rivers = sim.society_view_cached().rivers;
     }
-    s->life_odds = sim.life_odds();
-    s->life = sim.life();
-    const int life_cell = s->life.first_life_cell;
-    if (s->life.present() && life_cell >= 0 && life_cell < static_cast<int>(sim.shores().fine.size()))
-        s->life_route = sim.shores().fine[life_cell] ? Snapshot::kRouteShore : Snapshot::kRouteVents;
-
     // Sprint 9: the land each people uses, for the map's outlines.
     // (worked out by the society each season; a game just loaded has none yet)
     if (sim.locked() && s->grid && s->society.land.cell.empty() && !s->society.groups.empty())
@@ -291,8 +305,6 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const std::vector<float> &slope_n = climate.fine_slope_north();
     const FineClimate &f = s->climate;
     const bool fresh_ad = s->texture_ad_fresh;
-    const std::vector<float> cradles = fresh_ad ? cradle_scores(climate, sim.shores()) : std::vector<float>{};
-    const std::vector<uint8_t> &shore = sim.shores().fine;
     const GridMapping &mapping = climate.mapping();
     const std::vector<float> &ash = sim.aerosols().ash();
     const std::vector<float> &haze = sim.aerosols().haze();
@@ -355,7 +367,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             t[0] = float_to_half(slope_e[c]);
             t[1] = float_to_half(slope_n[c]);
             t[2] = float_to_half(f.annual_precipitation_mm[c]);
-            t[3] = float_to_half(shore[c] ? 0.05f + 0.95f * cradles[mapping.parent(c)] : 0.0f);
+            t[3] = 0;
             uint16_t *d = &s->texture_d[4 * static_cast<size_t>(c)];
             d[0] = float_to_half(f.cloud[c]);
             d[1] = float_to_half(f.current_east[c]);
@@ -657,6 +669,9 @@ bool SimRunner::handle_queue() {
             if (ok) {
                 sim_ = std::move(next);
                 pool_.clear();  // its buffers' keys describe the planet before
+                hardships_.reset();
+                before_hardship_edit_.reset();
+                hardship_change_ = {};
                 has_planet_ = true;
                 last_message_.clear();
             } else {
@@ -701,6 +716,35 @@ void SimRunner::publish(double tick_ms) {
         if (has_planet_) {
             if (sim_->locked()) (void)sim_->society_view();
             snap = build_snapshot(*sim_, ++version_, worker_threads_.load(), take_spare());
+            const auto survey_start = Clock::now();
+            // A drag is one edit (like undo). Between edits, let the annual
+            // climate settle and update the survey at a slower cadence than
+            // the animated surface, including on faster time settings.
+            if (!sim_->locked()) {
+                const uint64_t edit = sim_->hardship_edit();
+                if (!hardships_ || (!sim_->shaping() && (hardship_edit_ != edit ||
+                    (!sim_->paused() && sim_->tick() - hardship_tick_ >= 45)))) {
+                    auto next = survey_hardships(*sim_);
+                    if (hardships_ && hardship_edit_ != edit) {
+                        before_hardship_edit_ = hardships_;
+                        hardship_change_ = greatest_hardship_change(*hardships_, *next);
+                    }
+                    hardships_ = std::move(next);
+                    hardship_key_ = version_;
+                    hardship_edit_ = edit;
+                    hardship_tick_ = sim_->tick();
+                }
+                snap->hardships = hardships_;
+                snap->before_hardship_edit = before_hardship_edit_;
+                snap->hardship_change = hardship_change_;
+                snap->hardship_key = hardship_key_;
+                snap->hardship_edit = hardship_edit_;
+            } else {
+                hardships_.reset();
+                before_hardship_edit_.reset();
+                hardship_change_ = {};
+            }
+            snap->publish_ms += ms_since(survey_start);
             if (sim_->locked())
                 snap->settlement_levels = sim_->settlement_levels();
             else

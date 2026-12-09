@@ -96,7 +96,7 @@ Invoke-Stage "2. C++ build and native simulation tests" {
         if (-not $SkipChecked) {
             Write-Host "Running build/sim_tests_checked.exe (_GLIBCXX_ASSERTIONS subset)..."
             # Sprint 12 (review section 4): Part 2's society, peoples, motion, land tools, chronicles, trade and saves too.
-            & (Join-Path $root "build\sim_tests_checked.exe") "-tc=*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*memory*,*undo*,*society*,*peoples*,*motion*,*land*,*chronicles*,*war*,*trade*,*save*"
+            & (Join-Path $root "build\sim_tests_checked.exe") "-tc=*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*hardship*,*memory*,*undo*,*society*,*peoples*,*motion*,*land*,*chronicles*,*war*,*trade*,*save*"
             if ($LASTEXITCODE -ne 0) { throw "build/sim_tests_checked.exe failed with exit code $LASTEXITCODE" }
         }
     } finally {

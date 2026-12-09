@@ -11,7 +11,7 @@ render_mode cull_back, depth_draw_opaque;
 #include "res://assets/shaders/planet_surface.gdshaderinc"
 
 varying vec4 v_pack_a;     // elevation, temperature, precipitation, ice
-varying vec4 v_pack_b;     // wind east, annual precipitation, cradle, seasonal ice range
+varying vec3 v_pack_b;     // wind east, annual precipitation, seasonal ice range
 varying vec4 v_pack_c;     // annual rainfall before change, selected, annual temp, wind north
 #define v_elev v_pack_a.x
 #define v_temp v_pack_a.y
@@ -19,8 +19,7 @@ varying vec4 v_pack_c;     // annual rainfall before change, selected, annual te
 #define v_ice v_pack_a.w
 #define v_wind_u v_pack_b.x
 #define v_rain v_pack_b.y
-#define v_cradle v_pack_b.z
-#define v_season v_pack_b.w
+#define v_season v_pack_b.z
 #define v_rain_before v_pack_c.x
 #define v_selected v_pack_c.y
 #define v_annual_t v_pack_c.z
@@ -54,7 +53,6 @@ void vertex() {
 	v_wind_u = b.g;
 	v_wind_v = b.b;
 	v_rain = c.b;
-	v_cradle = c.a;
 	v_slope = c.rg;
 	v_current = d.gb;
 	v_season = d.a;
@@ -129,11 +127,12 @@ void fragment() {
 		// Faint starlight silhouette on the night side so continents stay legible.
 		emit += (col * night_level * 0.45 + vec3(0.004, 0.007, 0.016)) * night_f;
 	} else {
-		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, v_cradle, up, v_current, v_air);
+		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
 	}
 
 	// Rainfall shift ripple on land.
-	col = mix(col, ripple_colour(col, v_rain, v_rain_before), land);
+	if (overlay != 7 && hardship_delta_amount <= 0.001) col = mix(col, ripple_colour(col, v_rain, v_rain_before), land);
+	col = hardship_ripple(col, land, up);
 	// Selected hex highlight.
 	col = mix(col, vec3(1.0, 0.95, 0.55), 0.55 * smoothstep(0.35, 0.9, v_selected));
 	// Region haze & refined compass ring outside the known land.

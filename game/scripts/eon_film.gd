@@ -13,6 +13,7 @@ signal finished
 const BEAT_S := [8.0, 9.0, 12.0, 14.0, 11.0]  # how long each milestone holds the screen
 const GLIDE_S := 3.5                          # the camera's glide to each place
 const LABELS := ["The world", "First life", "Oxygen", "Life ashore", "Tool users"]
+const FIRST_LIFE := 1
 
 var main: Node
 var playing := false
@@ -182,10 +183,10 @@ func stop() -> void:
 	main.globe.set_film_eon(-1.0)
 	if not main.region_view.active:
 		main.sun_hold = Vector3.ZERO
-	var life: Dictionary = main.state.get("life", {})
-	if life.get("present", false) and int(life.get("first_life_cell", -1)) >= 0:
-		main.globe.set_life_marker(main.sim.cell_center(life["first_life_cell"]), 180.0,
-			main.state.get("params", {}).get("radius_km", 6371.0))
+	for milestone in main.state.get("eon", {}).get("milestones", []):
+		if milestone.get("kind", -1) == FIRST_LIFE:
+			main.globe.set_life_marker(milestone["direction"], 180.0, main.state.get("params", {}).get("radius_km", 6371.0))
+			break
 
 
 func _end() -> void:

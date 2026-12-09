@@ -14,7 +14,7 @@ extends PanelContainer
 const WIDTH := 252
 const MAP_HEIGHT := 112
 const LOOKUP_SIZE := Vector2i(512, 256)
-const SHORT_NAMES := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice", "Cradles", "Currents"]
+const SHORT_NAMES := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice", "Currents"]
 
 signal layout_changed
 
@@ -67,7 +67,7 @@ func setup(main_node: Node) -> void:
 	var chips := HFlowContainer.new()
 	chips.add_theme_constant_override("h_separation", 3)
 	chips.add_theme_constant_override("v_separation", 4)
-	for i in Globe.OVERLAYS.size():
+	for i in Globe.HARDSHIPS:
 		var chip := Button.new()
 		chip.text = str(i + 1)
 		chip.toggle_mode = true
@@ -89,7 +89,7 @@ func setup(main_node: Node) -> void:
 	_list.add_theme_constant_override("separation", 10)
 	box.add_child(_list)
 	var shader: Shader = load("res://assets/shaders/minimap.gdshader")
-	for i in Globe.OVERLAYS.size():
+	for i in Globe.HARDSHIPS:
 		var card := VBoxContainer.new()
 		card.add_theme_constant_override("separation", 3)
 		var label := Label.new()

@@ -29,7 +29,7 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 64)
 	title.add_theme_color_override("font_color", UiTheme.TEXT)
 	_menu.add_child(title)
-	var sub := UiTheme.note("Shape a lifeless planet. Watch what grows on it.")
+	var sub := UiTheme.note("Shape a planet. See how its land changes the lives of its people.")
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_menu.add_child(sub)
 	var gap := Control.new()
