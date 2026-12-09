@@ -10,7 +10,7 @@ This document summarizes the four-pass graphics upgrade implemented across the G
 
 ## Sprint 14: believability
 
-Scenery and places stand only on land as drawn, off the drawn rivers (`river_mask.gd`); models keep one size at every zoom (no camera-height scaling in `scenery.gdshader`); overlays rest quietly and the one under the pointer lights (`SocietyView.set_focus`). See [the sprint note](sprints/14-graphics-believability.md).
+Scenery and places stand only on land as drawn, off the drawn rivers (`river_mask.gd`); models keep one size at every zoom (no camera-height scaling in `scenery.gdshader`); overlays rest quietly and the one under the pointer lights (`SocietyView.set_focus`). See [the sprint note](sprints/graphics-believability.md).
 
 ## Pass 1 — Procedural Triplanar Terrain & Bathymetric Water
 

@@ -89,3 +89,11 @@ Notes:
 
 - Human uncoached playback of the rendered stills and `living_town_sequence.mp4` on Windows still needs Connie's eyes before final PR merge approval.
 - Multi-branch merge conflict reconciliation across the four concurrent sprint PRs is left to the downstream integration pass.
+
+## After the merge
+
+Merged into `main` first (Dec 8, 2026). Later merges changed three things this report describes:
+
+- `TownFlow` also counts goods that arrived and left by river (`season_river_in`, `season_river_out`), from Rivers That Matter. Dock carts still follow only the harbour's sea counts.
+- The hearth of Before the First Village has its own shader bit (16384), so it no longer shares `LANTERN` (4096).
+- Since the world opens with bands, the default world's first harbour trades about year 550; the town-flow test runs until a harbour carries goods.
