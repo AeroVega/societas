@@ -681,9 +681,11 @@ func set_selected(cell: int) -> void:
 
 
 # Marks where first life appeared (a unit direction), with a ring of about
-# radius_km; radius_km 0 hides it.
-func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: float) -> void:
+# radius_km; radius_km 0 hides it. The hard world's film rings the places its
+# hardships were found in a warm colour.
+func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: float, color := Palette.LIFE_RING) -> void:
 	_set_surface("life_dir", direction.normalized())
+	_set_surface("life_ring", color)
 	_set_surface("life_marker", radius_km / maxf(planet_radius_km, 1.0))
 	_life_marker_on = radius_km > 0.0
 

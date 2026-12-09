@@ -1,9 +1,9 @@
-# The planet's history (sprints 5 and 6), kept after the film: the eons'
-# milestones with their age, place and cause, then the record of the
-# society's history since the species appeared. Each crisis and each
-# intervention reads as a chain: what happened, why, what it did to the
-# people, and what it leads to, with the people before and after. Every
-# entry with a place can turn the view to it; the film can be replayed.
+# The people's record (sprints 5 and 6): the society's history since the species
+# appeared. Each crisis and each intervention reads as a chain: what happened,
+# why, what it did to the people, and what it leads to, with the people before
+# and after. Every entry with a place can turn the view to it. The planet's
+# own timeline (the eons) and its replay belong to the film that ends Part 1
+# (the hard world's film), not to Part 2's sidebar.
 class_name HistoryPanel
 extends PanelContainer
 
@@ -65,41 +65,21 @@ func refresh(force := false) -> void:
 	if not visible and not force:
 		return
 	var state: Dictionary = main.state
-	var ms: Array = state.get("eon", {}).get("milestones", [])
-	var key := "%d|%d|%s|%d" % [ms.size(), int(state.get("society", {}).get("record_key", 0)), state.get("species", {}).get("name", ""), _chain_from]
+	var committed: bool = not state.get("eon", {}).get("milestones", []).is_empty()
+	var key := "%s|%d|%s|%d" % [committed, int(state.get("society", {}).get("record_key", 0)), state.get("species", {}).get("name", ""), _chain_from]
 	if key == _key and not force:
 		return
 	_key = key
 	for c in _box.get_children():
 		c.queue_free()
-	_box.add_child(UiTheme.heading("The planet's history", UiTheme.FONT_SIZE + 6))
-	if _chain_from >= 0 and not ms.is_empty():
-		_add_chain(main.sim.get_record())
-	if ms.is_empty():
-		_box.add_child(UiTheme.note("The history begins when you begin the age of life."))
+	_box.add_child(UiTheme.heading("The record", UiTheme.FONT_SIZE + 6))
+	if not committed:
+		_box.add_child(UiTheme.note("The record begins when the first people appear."))
 		return
-	var end_years: float = ms[-1]["years"]
-	for m in ms:
-		var age := Label.new()
-		age.text = EonFilm.ago_text(end_years - float(m["years"]))
-		age.add_theme_color_override("font_color", UiTheme.ACCENT)
-		_box.add_child(age)
-		var row := HBoxContainer.new()
-		var title := Label.new()
-		title.text = m["title"]
-		title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(title)
-		var dir: Vector3 = m["direction"]
-		var planet: bool = m.get("planet_scale", false)
-		var show := UiTheme.button("Show", func(): main.show_place(dir, 3.2 if planet else 1.8))
-		show.focus_mode = Control.FOCUS_NONE
-		row.add_child(show)
-		_box.add_child(row)
-		_box.add_child(UiTheme.note(EonFilm._sentence(m["where"]) + ". " + String(m["cause"])))
-	var replay := UiTheme.button("Replay the eons", func(): main.replay_film())
-	replay.focus_mode = Control.FOCUS_NONE
-	_box.add_child(replay)
+	if _chain_from >= 0:
+		_add_chain(main.sim.get_record())
+	# The planet's own timeline (the eons) belongs to the film that ends Part 1;
+	# this panel holds the people's.
 	_box.add_child(UiTheme.heading("Since they appeared"))
 	_box.add_child(UiTheme.note("Newest first. Each crisis and each thing you did, from its cause to what it led to."))
 	var record: Array = main.sim.get_record()

@@ -7,7 +7,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 - Playtest the handoff from worldbuilding through the eon film and first tool users with people who have not read the design notes.
 - Make clear what the player is shaping, what becomes fixed at the commit, why life and the first tool users appear where they do, and what the player can do next.
 - Tune the pace and presentation of first life and the eon film from play. Keep the early history engaging for new players and easy to skip for returning players.
-- Let the eon film tell an Earth-like story for a kind world and dwell on the hard features of a hard one. Playtest the start picker: whether players understand what a hard start asks of the people and what it pays, and whether an easy start is always the best play. See the [design notes](docs/design-notes.md#owner-decisions-dec-7-2026).
+- Playtest the start picker and the hard-world film: whether players understand what a hard start asks of the people and what it pays, whether they can say why their world is hard after the film, and whether an easy start is always the best play. See the [design notes](docs/design-notes.md#owner-decisions-dec-7-2026).
 - Playtest Part 2's band opening: whether players can read why a band moves, caches food, makes camp and finally settles, and whether the first village arrives at a satisfying pace.
 
 ## 2. Extend planetary history

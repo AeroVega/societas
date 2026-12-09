@@ -125,6 +125,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->pressure_before_bar = sim.eon().pressure_before_bar;
     s->pressure_after_bar = sim.eon().pressure_after_bar;
     s->milestones = sim.eon().milestones;
+    s->film = sim.eon().film;
     s->seeds = sim.eon().seeds;
     s->species = sim.species();
     s->society = sim.society();

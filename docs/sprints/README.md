@@ -6,6 +6,7 @@
 - [A Believable Landscape](a-believable-landscape.md)
 - [The World's Hardships](the-worlds-hardships.md)
 - [Where the Story Begins](where-the-story-begins.md)
+- [The Hard World's Film](the-hard-worlds-film.md)
 - [Voices That Stay](reports/voices-that-stay.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
@@ -23,13 +24,7 @@ Each kickoff is a future agent's assignment, not a claim that the sprint has sta
 
 ### Launch order
 
-**Next available agent: [The Hard World's Film](the-hard-worlds-film-kickoff.md), once Where the Story Begins lands on `main`.** The World's Hardships has landed.
-
-| After this lands on main | Start this | Why it waits |
-| --- | --- | --- |
-| Where the Story Begins | [The Hard World's Film](the-hard-worlds-film-kickoff.md) | The film needs the chosen start as well as the hardship readings and Time from The World's Hardships. |
-
-Start each handoff from current `main` after its prerequisites land.
+No kickoff waits on another sprint: The World's Hardships, Where the Story Begins and The Hard World's Film have all landed on `main`.
 
 ## Next ideas
 

@@ -1,19 +1,39 @@
-# The eon film (sprint 5): the billions of years between the committed world
-# and the first tool users, as a guided film. The times, places and causes
-# are the simulation's history (state "eon"); this script only directs it:
-# the camera's path and timing, the captions and the timeline are authored
-# presentation. Life spreads on screen because the film moves the age the
-# globe shows (Globe.set_film_eon) through the history's own arrival times,
+# The eon film (sprint 5, the hard world's film): the billions of years between
+# the committed world and the first tool users, as a guided film. The times,
+# places and causes are the simulation's history (state "eon"); this script only
+# directs it: the camera's path and timing, the captions and the timeline are
+# authored presentation. Life spreads on screen because the film moves the age
+# the globe shows (Globe.set_film_eon) through the history's own arrival times,
 # so replaying needs no rebuild.
+#
+# A kind world gets the Earth-like arc (the world, first life, oxygen, life
+# ashore, the first tool users). A hard world adds one beat for each hardship
+# the survey found dominant (state eon.film.beats: at most three, each at the
+# place and with the cause the survey gave), before the first tool users. The
+# film's length follows Time: milestone beats stretch up to 30% as Time runs
+# from the shortest world (4.35 billion years) to the cap (5.5), so the film
+# is always bounded (MAX_SECONDS) and Skip always works. It ends on the
+# Part 1 dials, each with the story behind it.
 class_name EonFilm
 extends Control
 
 signal finished
 
 const BEAT_S := [8.0, 9.0, 12.0, 14.0, 11.0]  # how long each milestone holds the screen
+const HARDSHIP_S := 9.0                       # a hardship beat
+const MAX_HARDSHIPS := 3                      # the core never plans more (film::kMaxBeats)
+const SPAN_STRETCH := 0.3                     # milestone beats grow this much at the Time cap
+const KIND_YEARS := 4.35e9                    # Time's floor and cap (sim/hardships.h)
+const HARD_YEARS := 5.5e9
+const MAX_SECONDS := 54.0 * (1.0 + SPAN_STRETCH) + MAX_HARDSHIPS * HARDSHIP_S
 const GLIDE_S := 3.5                          # the camera's glide to each place
 const LABELS := ["The world", "First life", "Oxygen", "Life ashore", "Tool users"]
+const HARDSHIP_LABELS := ["Thin land", "Climate", "Isolation", "Soil", "Salt", "Floods", "Droughts", "Volcanoes", "First homes"]
+const HARDSHIP_RING := Color(1.0, 0.62, 0.30)
 const FIRST_LIFE := 1
+const CLIMATE := 1       # the hardships' indices (sim/hardships.h)
+const ISOLATION := 2
+const VOLCANIC := 7
 
 var main: Node
 var playing := false
@@ -22,10 +42,12 @@ var done := false
 var t := 0.0
 var total := 0.0
 var beat := -1
-var _ms: Array = []
+var beats: Array = []      # what the film shows, in order (see plan)
 var _starts: Array = []
 var _eon: Array = []       # [from, to] million years per beat
 var _end_years := 0.0
+var _commit_myr := 0.0
+var _time_years := 0.0
 var _from := Vector3.ZERO  # yaw, pitch, distance at the beat's start
 var _region_started := false
 var _card: PanelContainer
@@ -33,6 +55,10 @@ var _age: Label
 var _title: Label
 var _where: Label
 var _cause: Label
+var _choice: Label
+var _clock: Label
+var _summary: PanelContainer
+var _summary_box: VBoxContainer
 var _timeline: Control
 var _pause_button: Button
 var _skip_button: Button
@@ -54,6 +80,15 @@ func setup(main_node: Node) -> void:
 	_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 28)
 	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	add_child(_banner)
+	# How far the eons have run, and how much longer this world took.
+	_clock = Label.new()
+	_clock.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 1)
+	_clock.add_theme_color_override("font_color", UiTheme.ACCENT)
+	_clock.add_theme_constant_override("outline_size", 6)
+	_clock.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_clock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 56)
+	_clock.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	add_child(_clock)
 
 	_card = PanelContainer.new()
 	add_child(_card)
@@ -79,6 +114,23 @@ func setup(main_node: Node) -> void:
 	_cause.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_cause.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 1)
 	col.add_child(_cause)
+	# One result of a choice made in Part 1, on the last beat.
+	_choice = Label.new()
+	_choice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_choice.add_theme_color_override("font_color", UiTheme.ACCENT)
+	col.add_child(_choice)
+
+	# The closing hand-off: the Part 1 dials, each with its story.
+	_summary = PanelContainer.new()
+	add_child(_summary)
+	_summary.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
+	_summary.offset_top = 90
+	_summary.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_summary_box = VBoxContainer.new()
+	_summary_box.custom_minimum_size = Vector2(440, 0)
+	_summary_box.add_theme_constant_override("separation", 6)
+	_summary.add_child(_summary_box)
+	_summary.visible = false
 
 	var bar := PanelContainer.new()
 	add_child(bar)
@@ -110,24 +162,74 @@ func setup(main_node: Node) -> void:
 		b.custom_minimum_size = Vector2(0, 34)
 
 
+# How much a world's Time stretches the film: 0 at the shortest world, 1 at the cap.
+static func stretch(time_years: float) -> float:
+	return clampf((time_years - KIND_YEARS) / (HARD_YEARS - KIND_YEARS), 0.0, 1.0)
+
+
+# The beats for a history (state "eon"): the milestones, with a beat for each
+# hardship the simulation found dominant inserted before the first tool users.
+# Each beat is {label, title, where, cause, direction, seconds, hardship (-1 for
+# a milestone), milestone (its index or -1), span: [from, to] million years}.
+static func plan(eon: Dictionary) -> Array:
+	var ms: Array = eon.get("milestones", [])
+	if ms.size() < 5:
+		return []
+	var film: Dictionary = eon.get("film", {})
+	var stretched := 1.0 + SPAN_STRETCH * stretch(float(film.get("time_years", KIND_YEARS)))
+	var hard: Array = film.get("beats", []).slice(0, MAX_HARDSHIPS)
+	var commit_myr: float = eon.get("commit_years", 0.0) / 1e6
+	var end_myr: float = float(ms[4]["years"]) / 1e6
+	var oxygen: float = float(ms[2]["years"]) / 1e6
+	var ashore: float = float(ms[3]["years"]) / 1e6
+	var green := minf(ashore + 380.0, end_myr - 30.0)
+	var spans := [[commit_myr, commit_myr], [commit_myr, commit_myr],
+		[maxf(commit_myr, oxygen - 230.0), oxygen + 70.0], [ashore - 5.0, green]]
+	var out: Array = []
+	for i in 4:
+		var m: Dictionary = ms[i]
+		out.append({"label": LABELS[i], "title": m["title"], "where": m["where"], "cause": m["cause"],
+			"direction": m["direction"], "seconds": BEAT_S[i] * stretched, "hardship": -1, "milestone": i,
+			"span": spans[i]})
+	# The land's last stretch of history is shared by the hardships and the tool users.
+	var slices := hard.size() + 1
+	for k in hard.size():
+		var h: Dictionary = hard[k]
+		var from := lerpf(green, end_myr, float(k) / slices)
+		out.append({"label": HARDSHIP_LABELS[int(h["hardship"])], "title": h["title"], "where": h["where"],
+			"cause": h["cause"], "direction": h["direction"], "seconds": HARDSHIP_S, "hardship": int(h["hardship"]),
+			"milestone": -1, "span": [from, lerpf(green, end_myr, float(k + 1) / slices)]})
+	var last: Dictionary = ms[4]
+	out.append({"label": LABELS[4], "title": last["title"], "where": last["where"], "cause": last["cause"],
+		"direction": last["direction"], "seconds": BEAT_S[4] * stretched, "hardship": -1, "milestone": 4,
+		"span": [lerpf(green, end_myr, float(hard.size()) / slices), end_myr]})
+	return out
+
+
+# The film's length for a history, in seconds (never more than MAX_SECONDS).
+static func length_of(eon: Dictionary) -> float:
+	var s := 0.0
+	for b in plan(eon):
+		s += float(b["seconds"])
+	return s
+
+
 # Starts the film from the history in `state` (the core's eon milestones).
 func play(state: Dictionary) -> void:
 	var eon: Dictionary = state.get("eon", {})
-	_ms = eon.get("milestones", [])
-	if _ms.size() < 5:
+	beats = plan(eon)
+	if beats.is_empty():
 		return
-	_end_years = _ms[4]["years"]
-	var commit_myr: float = eon.get("commit_years", 0.0) / 1e6
-	var oxygen: float = _ms[2]["years"] / 1e6
-	var ashore: float = _ms[3]["years"] / 1e6
-	var green: float = minf(ashore + 380.0, _end_years / 1e6 - 30.0)
-	_eon = [[commit_myr, commit_myr], [commit_myr, commit_myr],
-		[maxf(commit_myr, oxygen - 230.0), oxygen + 70.0], [ashore - 5.0, green], [green, _end_years / 1e6]]
+	_end_years = float(eon["milestones"][4]["years"])
+	_commit_myr = eon.get("commit_years", 0.0) / 1e6
+	_time_years = float(eon.get("film", {}).get("time_years", _end_years - eon.get("commit_years", 0.0)))
 	_starts = []
+	_eon = []
 	total = 0.0
-	for s in BEAT_S:
+	for b in beats:
 		_starts.append(total)
-		total += s
+		_eon.append(b["span"])
+		total += float(b["seconds"])
 	t = 0.0
 	beat = -1
 	done = false
@@ -135,6 +237,7 @@ func play(state: Dictionary) -> void:
 	playing = true
 	_region_started = false
 	visible = true
+	_summary.visible = false
 	_meet_button.visible = false
 	_replay_button.visible = false
 	_skip_button.visible = true
@@ -142,7 +245,7 @@ func play(state: Dictionary) -> void:
 	_pause_button.text = "Pause (Space)"
 	if main.region_view.active:
 		main.region_view.leave()
-	main.globe.set_film_eon(commit_myr)
+	main.globe.set_film_eon(_commit_myr)
 	main.globe.set_life_marker(Vector3.UP, 0.0, 1.0)
 	UiMotion.reveal(self, Vector2(0.5, 1.0), false)
 
@@ -159,7 +262,7 @@ func skip() -> void:
 	if not playing:
 		return
 	t = total
-	_enter_beat(4)
+	_enter_beat(beats.size() - 1)
 	_update(0.0)
 	if not _region_started:
 		_region_started = true
@@ -183,6 +286,7 @@ func stop() -> void:
 	main.globe.set_film_eon(-1.0)
 	if not main.region_view.active:
 		main.sun_hold = Vector3.ZERO
+	main.globe.set_life_marker(Vector3.UP, 0.0, 1.0, Palette.LIFE_RING)
 	for milestone in main.state.get("eon", {}).get("milestones", []):
 		if milestone.get("kind", -1) == FIRST_LIFE:
 			main.globe.set_life_marker(milestone["direction"], 180.0, main.state.get("params", {}).get("radius_km", 6371.0))
@@ -196,7 +300,37 @@ func _end() -> void:
 	_skip_button.visible = false
 	_replay_button.visible = true
 	_meet_button.visible = true
+	_show_summary()
 	_meet_button.grab_focus.call_deferred()
+
+
+# The closing hand-off: the same plain summary the Part 1 dials gave, with the
+# film's story behind each (state eon.film.dials, from the survey at the commit).
+func _show_summary() -> void:
+	for c in _summary_box.get_children():
+		c.queue_free()
+	var dials: Array = main.state.get("eon", {}).get("film", {}).get("dials", [])
+	if dials.is_empty():
+		_summary.visible = false
+		return
+	_summary_box.add_child(UiTheme.heading("The world they inherit", UiTheme.FONT_SIZE + 4))
+	for d in dials:
+		var line := Label.new()
+		line.text = "%s: %s" % [d["name"], dial_value_text(String(d["name"]), float(d["value"]))]
+		line.add_theme_color_override("font_color", UiTheme.ACCENT)
+		_summary_box.add_child(line)
+		_summary_box.add_child(UiTheme.note(String(d["story"])))
+	_summary.visible = true
+	UiMotion.reveal(_summary, Vector2(1.0, 0.0))
+
+
+static func dial_value_text(dial: String, value: float) -> String:
+	match dial:
+		"Time":
+			return "%.2f billion years" % (value / 1e9)
+		"The start":
+			return "%d%% hard" % int(round(value * 100.0))
+	return "%d%%" % int(round(value * 100.0))
 
 
 func _process(delta: float) -> void:
@@ -221,18 +355,36 @@ func _beat_at(time: float) -> int:
 func _enter_beat(b: int) -> void:
 	beat = b
 	_from = Vector3(main.rig.yaw, main.rig.pitch, main.rig.distance)
-	var m: Dictionary = _ms[b]
-	_age.text = ago_text(_end_years - float(m["years"]))
-	_title.text = m["title"]
-	_where.text = _sentence(m["where"])
-	_cause.text = m["cause"]
+	var info: Dictionary = beats[b]
+	var radius: float = main.state.get("params", {}).get("radius_km", 6371.0)
+	if int(info["hardship"]) >= 0:
+		# A hardship the world carries: its place, ringed, and what it will ask of the people.
+		_age.text = "A hardship of this world"
+		_choice.text = ""
+		main.globe.set_life_marker(info["direction"], ring_km(int(info["hardship"])), radius, HARDSHIP_RING)
+	else:
+		_age.text = ago_text(_end_years - float(main.state["eon"]["milestones"][int(info["milestone"])]["years"]))
+		_choice.text = ""
+		# The cradle glows while first life holds the screen.
+		if int(info["milestone"]) == 1:
+			main.globe.set_life_marker(info["direction"], 180.0, radius, Palette.LIFE_RING)
+		else:
+			main.globe.set_life_marker(Vector3.UP, 0.0, 1.0, Palette.LIFE_RING)
+		if b == beats.size() - 1:
+			var film: Dictionary = main.state.get("eon", {}).get("film", {})
+			if String(film.get("choice_title", "")) != "":
+				_choice.text = "Your choice: %s. %s" % [film["choice_title"], film["choice_text"]]
+	_title.text = info["title"]
+	_where.text = _sentence(info["where"])
+	_cause.text = info["cause"]
 	_banner.visible = b == 0
+	_choice.visible = _choice.text != ""
 	UiMotion.reveal(_card, Vector2(0.0, 1.0))
-	# The cradle glows while first life holds the screen.
-	if b == 1:
-		main.globe.set_life_marker(m["direction"], 180.0, main.state.get("params", {}).get("radius_km", 6371.0))
-	elif b == 2:
-		main.globe.set_life_marker(Vector3.UP, 0.0, 1.0)
+
+
+# The ring around a hardship's place, in km: the province for the volcanic belt, wider for the rest.
+static func ring_km(hardship: int) -> float:
+	return 700.0 if hardship == VOLCANIC else 1000.0
 
 
 func _update(delta: float) -> void:
@@ -240,19 +392,21 @@ func _update(delta: float) -> void:
 	if b != beat:
 		_enter_beat(b)
 	var local := t - float(_starts[b])
-	var length: float = BEAT_S[b]
+	var length: float = beats[b]["seconds"]
 	# The age shown runs through the beat's stretch of history.
 	var span: Array = _eon[b]
 	var k := smoothstep(0.12, 0.92, local / length)
-	main.globe.set_film_eon(lerpf(span[0], span[1], k))
+	var shown := lerpf(span[0], span[1], k)
+	main.globe.set_film_eon(shown)
+	_update_clock(shown)
 	# The camera glides to the beat's place, then drifts.
-	var dir: Vector3 = _ms[b]["direction"]
+	var dir: Vector3 = beats[b]["direction"]
 	var view := _view_for(b, dir, local / length)
 	var g := smoothstep(0.0, 1.0, minf(1.0, local / GLIDE_S))
 	var yaw := lerp_angle(_from.x, view.x, g) + _drift(b) * maxf(0.0, local - GLIDE_S)
 	main.rig.set_view(yaw, lerpf(_from.y, view.y, g), lerpf(_from.z, view.z, g))
 	# The last beat comes down to the homeland from orbit.
-	if b == 4 and not _region_started and local >= length - RegionView.BLEND_S:
+	if b == beats.size() - 1 and not _region_started and local >= length - RegionView.BLEND_S:
 		_region_started = true
 		main.region_view.enter(true)
 	# Light from the side, as from orbit at dawn: the day side faces the
@@ -263,12 +417,28 @@ func _update(delta: float) -> void:
 		main.sun_hold = (to_cam.rotated(Vector3.UP, deg_to_rad(58.0)) + Vector3.UP * 0.35).normalized()
 
 
+# How far the eons have run, and how much longer than the shortest world this
+# one took: the span of the world's Time (the hardship curve), always on screen.
+func _update_clock(shown_myr: float) -> void:
+	var elapsed := clampf((shown_myr - _commit_myr) * 1e6, 0.0, _time_years)
+	var more := maxf(0.0, _time_years - KIND_YEARS)
+	_clock.text = "%.2f of %.2f billion years" % [elapsed / 1e9, _time_years / 1e9]
+	if more >= 0.005e9:
+		_clock.text += "  ·  %.2f longer than the shortest world" % (more / 1e9)
+
+
 # Yaw, pitch and distance for a beat at its place.
 func _view_for(b: int, dir: Vector3, progress: float) -> Vector3:
 	var d := dir.normalized()
 	var yaw := atan2(d.x, d.z)
 	var pitch := asin(clampf(d.y, -1.0, 1.0))
-	match b:
+	var info: Dictionary = beats[b]
+	var h := int(info["hardship"])
+	if h >= 0:
+		# Wide enough to show the barrier, the cold or the belt around the place.
+		var far := 3.3 if h == CLIMATE else 2.8 if h == ISOLATION else 2.0 if h == VOLCANIC else 2.4
+		return Vector3(yaw, clampf(pitch + 0.15, -1.3, 1.3), far)
+	match int(info["milestone"]):
 		0:
 			return Vector3(yaw, clampf(pitch + 0.2, -1.3, 1.3), 3.3)
 		1:
@@ -282,7 +452,10 @@ func _view_for(b: int, dir: Vector3, progress: float) -> Vector3:
 
 # Slow yaw drift after the glide, radians a second: wide beats turn the planet.
 func _drift(b: int) -> float:
-	return [0.05, 0.012, 0.07, 0.02, 0.0][b]
+	var info: Dictionary = beats[b]
+	if int(info["hardship"]) >= 0:
+		return 0.02
+	return [0.05, 0.012, 0.07, 0.02, 0.0][int(info["milestone"])]
 
 
 static func ago_text(years: float) -> String:
@@ -309,6 +482,7 @@ func _on_timeline_input(event: InputEvent) -> void:
 	if done:
 		done = false
 		paused = false
+		_summary.visible = false
 		_meet_button.visible = false
 		_replay_button.visible = false
 		_pause_button.visible = true
@@ -331,8 +505,10 @@ func _draw_timeline() -> void:
 	for i in _starts.size():
 		var x := 20.0 + w * float(_starts[i]) / total
 		var reached := t >= float(_starts[i])
-		_timeline.draw_circle(Vector2(x, y), 6.0 if i == beat else 4.5, UiTheme.ACCENT if reached else UiTheme.MUTED)
-		var label: String = LABELS[i]
+		var hard: bool = int(beats[i]["hardship"]) >= 0
+		var colour := HARDSHIP_RING if hard else UiTheme.ACCENT
+		_timeline.draw_circle(Vector2(x, y), 6.0 if i == beat else 4.5, colour if reached else UiTheme.MUTED)
+		var label: String = beats[i]["label"]
 		var size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.FONT_SIZE - 2)
 		_timeline.draw_string(font, Vector2(clampf(x - size.x / 2.0, 0.0, _timeline.size.x - size.x), y + 26.0), label,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.FONT_SIZE - 2, UiTheme.TEXT if i == beat else UiTheme.MUTED)

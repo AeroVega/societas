@@ -10,6 +10,7 @@
 
 #include "societas/planet/planet.h"
 #include "societas/sim/fate.h"
+#include "societas/sim/hardships.h"
 #include "societas/sim/life.h"
 #include "societas/sim/simulation.h"
 #include "societas/sim/start.h"
@@ -509,6 +510,146 @@ std::vector<const Command *> standing_brushes(const std::vector<RecordedCommand>
     return out;
 }
 
+// --- What the film dwells on -----------------------------------------------------------
+
+namespace {
+
+const char *film_title(int hardship, int feature) {
+    static const char *climate[] = {"The long cold", "The long heat", "Sunlight that swings hard", "Long lean seasons",
+                                    "A wandering sky"};
+    static const char *isolation[] = {"Seas between the lands", "Mountains that divide", "Ice that bars the way",
+                                      "A desert between peoples"};
+    switch (hardship) {
+        case kFertileLand: return "A thin land";
+        case kClimateSwing: return climate[std::clamp(feature, 0, 4)];
+        case kIsolation: return isolation[std::clamp(feature, 0, 3)];
+        case kPoorSoil: return "Soil that will not hold";
+        case kSaltAccess: return "Salt far from the people";
+        case kFloods: return "Rivers that drown the plain";
+        case kDroughts: return "Years without rain";
+        case kVolcanicRisk: return "A belt of fire";
+        default: return "Few good places to begin";
+    }
+}
+
+// What the reading will ask of the people, in the rules Part 2 plays by.
+const char *film_asks(int hardship, int feature) {
+    static const char *climate[] = {"Winters here will cost the people food and warmth.",
+                                    "The heat will cost the people water and working days.",
+                                    "The light will swing far, and food must be stored through the lean time.",
+                                    "Lean seasons will come, and food must be stored through them.",
+                                    "The seasons will not stay the same from age to age."};
+    static const char *isolation[] = {"Peoples will stay apart until someone crosses the water.",
+                                      "Mountains will keep peoples apart.", "Cold will make every crossing costly.",
+                                      "Dry ground will keep peoples apart."};
+    switch (hardship) {
+        case kFertileLand: return "Wild harvests stay thin, so bands stay small.";
+        case kClimateSwing: return climate[std::clamp(feature, 0, 4)];
+        case kIsolation: return isolation[std::clamp(feature, 0, 3)];
+        case kPoorSoil: return "Fields here will not hold their yield.";
+        case kSaltAccess: return "Salt will be a long trade or a long walk away.";
+        case kFloods: return "High water will take what grows on the floodplain.";
+        case kDroughts: return "A dry year will cut the harvest.";
+        case kVolcanicRisk: return "The ground here is not safe to settle.";
+        default: return "A lean year will leave little food or shelter.";
+    }
+}
+
+// A reading is dominant at or past its line (film::kDominantScore, or the volcanic line).
+double film_line(int hardship) { return hardship == kVolcanicRisk ? film::kVolcanicLine : film::kDominantScore; }
+
+std::string percent(double v) { return fmt("%.0f", 100.0 * v) + "%"; }
+
+// The hardest reading among some of the nine, for a dial's story.
+// The survey reads the climate of a tidally locked world from where each land lies, not from seasons
+// (the star never moves), so its seasonal causes are not repeated for one.
+std::string locked_climate_cause(const HardshipReading &r) {
+    return "One face to the star, with the light fixed overhead: the survey reads its climate " + percent(r.score) +
+           " of the way to the hardest";
+}
+
+std::string dial_story(const HardshipScores &stage, std::initializer_list<int> family, const char *none, bool locked) {
+    int best = -1;
+    for (int i : family)
+        if (best < 0 || stage.readings[i].score / film_line(i) > stage.readings[best].score / film_line(best)) best = i;
+    if (best < 0 || stage.readings[best].score < film_line(best) || stage.readings[best].cell < 0) return none;
+    const HardshipReading &r = stage.readings[best];
+    return std::string(hardship_short_name(best)) + " holds it back most (" + percent(r.score) + "): " +
+           (locked && best == kClimateSwing ? std::string("one face to the star") : r.cause) +
+           ", at its worst near " + r.place + ".";
+}
+
+}  // namespace
+
+// The film's plan from the survey of the world the player built and the start
+// they chose (or the eons' pick): pure, like the rest of the plan.
+static FilmPlan plan_film(const HardshipSurvey &survey, const StartReading &start, const Species &sp, bool locked) {
+    FilmPlan film;
+    const HardshipScores &stage = survey.stage;
+    film.time_years = stage.years;
+    std::vector<int> order;
+    for (int i = 0; i < kHardshipCount; ++i)
+        if (i != kFirstHomes && stage.readings[i].cell >= 0 && stage.readings[i].score >= film_line(i))
+            order.push_back(i);
+    std::stable_sort(order.begin(), order.end(),
+                     [&](int a, int b) { return stage.readings[a].score / film_line(a) > stage.readings[b].score / film_line(b); });
+    if (static_cast<int>(order.size()) > film::kMaxBeats) order.resize(film::kMaxBeats);
+    for (int i : order) {
+        const HardshipReading &r = stage.readings[i];
+        FilmBeat b;
+        b.hardship = i;
+        b.feature = survey.cells[r.cell].feature[i];
+        b.score = r.score;
+        b.place = survey.grid->center(r.cell);
+        b.title = film_title(i, b.feature);
+        b.where = r.place;
+        if (locked && i == kClimateSwing) {
+            b.title = "One face to the star";
+            b.cause = locked_climate_cause(r) + ". The light never changes here, so the land's place on the planet decides what it asks of the people.";
+        } else {
+            b.cause = r.cause + ". " + film_asks(i, b.feature);
+        }
+        film.beats.push_back(std::move(b));
+    }
+
+    const double extra = stage.years - kKindWorldYears;
+    film.dials.push_back({"Ease", stage.ease,
+                          dial_story(stage, {kFertileLand, kIsolation, kPoorSoil, kSaltAccess, kFirstHomes},
+                                     "Nothing in the land holds the people back much.", locked)});
+    film.dials.push_back({"Steadiness", stage.steadiness,
+                          dial_story(stage, {kClimateSwing, kFloods, kDroughts, kVolcanicRisk},
+                                     "Nothing in the weather or the ground swings hard against the people.", locked)});
+    film.dials.push_back({"Time", stage.years,
+                          fmt("%.2f", stage.years / 1e9) + " billion years to the first tool users, " +
+                              fmt("%.2f", std::max(0.0, extra) / 1e9) + " more than the shortest, " +
+                              fmt("%.2f", kKindWorldYears / 1e9) + ": the harder the world, the longer it took."});
+    std::string asks;
+    int named = 0;
+    std::vector<int> hard(kHardshipCount);
+    for (int i = 0; i < kHardshipCount; ++i) hard[i] = i;
+    std::sort(hard.begin(), hard.end(), [&](int a, int b) { return start.area.readings[a].score > start.area.readings[b].score; });
+    for (int i : hard) {
+        const HardshipReading &rd = start.area.readings[i];
+        if (rd.score < film_line(i) || named >= 2) break;
+        asks += (named++ == 0 ? "" : "; ") + std::string(hardship_short_name(i)) + ": " +
+                (locked && i == kClimateSwing ? std::string("one face to the star") : rd.cause);
+    }
+    film.dials.push_back({"The start", start.area.difficulty,
+                          "The " + sp.start_kind + " at " + place_text(sp.origin) + ". " +
+                              (asks.empty() ? std::string("It asks little of the people.") : "It asks of them: " + asks + ".")});
+
+    // One result of a Part 1 choice that the simulation supports at the start.
+    for (const char *id : {"hand", "steady", "seasons", "coast"}) {
+        const auto it = std::find_if(sp.circumstances.begin(), sp.circumstances.end(),
+                                     [&](const Circumstance &c) { return c.id == id && c.your_choice; });
+        if (it == sp.circumstances.end()) continue;
+        film.choice_title = it->title;
+        film.choice_text = it->text;
+        break;
+    }
+    return film;
+}
+
 EonPlan plan_eons(const Simulation &sim, bool suggest) {
     EonPlan plan;
     const CommitPreview pre = preview_commit(sim);
@@ -524,7 +665,8 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
     const double R = sim.params().radius_km;
     const uint64_t seed = sim.config().seed;
     const double t0 = sim.time_years();
-    const double t_end = t0 + survey_hardships(sim)->stage.years;
+    const std::shared_ptr<const HardshipSurvey> survey = survey_hardships(sim);
+    const double t_end = t0 + survey->stage.years;
     const double tools_gap = eon::kEarthToolsAfterAshoreYears * jitter(seed, 3);
     const double t_ashore = t_end - tools_gap;
     const double steady = steadiness(sim);
@@ -1018,6 +1160,7 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
                                "mix of " + listed + ".";
         h.milestones.push_back(m);
     }
+    h.film = plan_film(*survey, start_reading, sp, sim.params().tidally_locked);
     plan.end_years = t_end;
     plan.valid = true;
     return plan;
@@ -1061,10 +1204,61 @@ bool Milestone::load(ByteReader &r) {
     return true;
 }
 
+void FilmBeat::save(ByteWriter &w) const {
+    w.put(hardship);
+    w.put(feature);
+    w.put(score);
+    put_vec(w, place);
+    w.put_string(title);
+    w.put_string(where);
+    w.put_string(cause);
+}
+
+bool FilmBeat::load(ByteReader &r) {
+    return r.get(hardship) && r.get(feature) && r.get(score) && get_vec(r, place) && r.get_string(title, 4096) &&
+           r.get_string(where, 4096) && r.get_string(cause, 1 << 14) && hardship >= 0 && hardship < kHardshipCount &&
+           feature >= 0 && feature < 8 && std::isfinite(score);
+}
+
+void FilmDial::save(ByteWriter &w) const {
+    w.put_string(name);
+    w.put(value);
+    w.put_string(story);
+}
+
+bool FilmDial::load(ByteReader &r) {
+    return r.get_string(name, 256) && r.get(value) && r.get_string(story, 1 << 14) && std::isfinite(value);
+}
+
+void FilmPlan::save(ByteWriter &w) const {
+    w.put<uint32_t>(static_cast<uint32_t>(beats.size()));
+    for (const FilmBeat &b : beats) b.save(w);
+    w.put<uint32_t>(static_cast<uint32_t>(dials.size()));
+    for (const FilmDial &d : dials) d.save(w);
+    w.put(time_years);
+    w.put_string(choice_title);
+    w.put_string(choice_text);
+}
+
+bool FilmPlan::load(ByteReader &r) {
+    uint32_t n = 0;
+    if (!r.get(n) || n > 16) return false;
+    beats.resize(n);
+    for (FilmBeat &b : beats)
+        if (!b.load(r)) return false;
+    if (!r.get(n) || n > 16) return false;
+    dials.resize(n);
+    for (FilmDial &d : dials)
+        if (!d.load(r)) return false;
+    return r.get(time_years) && std::isfinite(time_years) && r.get_string(choice_title, 4096) &&
+           r.get_string(choice_text, 1 << 14);
+}
+
 void EonHistory::save(ByteWriter &w) const {
     w.put(commit_years);
     w.put<uint32_t>(static_cast<uint32_t>(milestones.size()));
     for (const Milestone &m : milestones) m.save(w);
+    film.save(w);
     w.put<uint32_t>(static_cast<uint32_t>(seeds.size()));
     for (const StorySeed &s : seeds) s.save(w);
     w.put_array(arrival_myr);
@@ -1080,6 +1274,7 @@ bool EonHistory::load(ByteReader &r, size_t coarse_cells) {
     milestones.resize(n);
     for (Milestone &m : milestones)
         if (!m.load(r)) return false;
+    if (!film.load(r)) return false;
     if (!r.get(n) || n > 64) return false;
     seeds.resize(n);
     for (StorySeed &s : seeds)
