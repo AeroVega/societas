@@ -99,6 +99,7 @@ void seasonal_contact(Ctx &x);
 void send_pioneers(Ctx &x);
 // Sprint 7 (chronicles.cpp): a few voices a season.
 void seasonal_voices(Ctx &x);
+void reconcile_recurring_voices(Ctx &x, const std::vector<RecurringVoiceKey> &roles);
 // Sprint 7 (river_tool.cpp): trouble on a moved river's old or new course, traced back to the move.
 void trace_river(Ctx &x, Problem &p);
 // Sprint 7 (myths.cpp): the stories acts become.

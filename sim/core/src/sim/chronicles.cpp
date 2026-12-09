@@ -19,6 +19,8 @@ const char *voice_role_name(VoiceRole r) {
         case VoiceRole::Elder: return "an elder";
         case VoiceRole::Trader: return "a trader";
         case VoiceRole::Mother: return "a mother";
+        case VoiceRole::Landing: return "the landing";
+        case VoiceRole::Granary: return "the granary";
     }
     return "a farmer";
 }
@@ -72,6 +74,57 @@ bool Voice::load(ByteReader &r) {
     role = static_cast<VoiceRole>(ro);
     topic = static_cast<VoiceTopic>(to);
     return true;
+}
+
+void RecurringVoice::save(ByteWriter &w) const {
+    w.put(key.cell);
+    w.put(static_cast<int32_t>(key.role));
+    w.put_string(label);
+    w.put<uint8_t>(active ? 1 : 0);
+    w.put<uint32_t>(static_cast<uint32_t>(history.size()));
+    for (const Voice &v : history) v.save(w);
+    w.put<uint32_t>(static_cast<uint32_t>(changes.size()));
+    for (const RecurringVoiceChange &change : changes) {
+        w.put(change.years);
+        w.put_string(change.text);
+    }
+}
+
+bool RecurringVoice::load(ByteReader &r, int cells) {
+    int32_t role = 0;
+    uint8_t on = 0;
+    uint32_t count = 0;
+    if (!r.get(key.cell) || key.cell < 0 || key.cell >= cells || !r.get(role) || role < 0 || role > 1 ||
+        !r.get_string(label, 256) || !r.get(on) || on > 1 || !r.get(count) || count > 120) return false;
+    key.role = static_cast<RecurringRole>(role);
+    active = on != 0;
+    history.resize(count);
+    for (Voice &v : history) if (!v.load(r)) return false;
+    if (!r.get(count) || count > 120) return false;
+    changes.resize(count);
+    for (RecurringVoiceChange &change : changes)
+        if (!get_finite(r, change.years) || !r.get_string(change.text, 4096)) return false;
+    return true;
+}
+
+std::vector<RecurringVoiceKey> recurring_voice_roles(const Society &s) {
+    std::vector<RecurringVoiceKey> keys;
+    for (const Group &g : s.groups)
+        if (g.cell >= 0 && g.culture.uses(culture::kGranaries))
+            keys.push_back({g.cell, RecurringRole::Granary});
+    for (const Route &r : s.routes) {
+        if (!r.open || r.path.size() != r.modes.size() + 1) continue;
+        for (size_t i = 0; i < r.modes.size();) {
+            if (r.modes[i] != TravelMode::River) { ++i; continue; }
+            const size_t first = i;
+            while (i < r.modes.size() && r.modes[i] == TravelMode::River) ++i;
+            if (r.path[first] >= 0) keys.push_back({r.path[first], RecurringRole::RiverLanding});
+            if (r.path[i] >= 0) keys.push_back({r.path[i], RecurringRole::RiverLanding});
+        }
+    }
+    std::sort(keys.begin(), keys.end());
+    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+    return keys;
 }
 
 namespace {
@@ -286,6 +339,69 @@ Voice base(Ctx &x, const Group &g, VoiceTopic t, VoiceRole r, uint64_t key) {
 
 namespace detail {
 
+void reconcile_recurring_voices(Ctx &x, const std::vector<RecurringVoiceKey> &roles) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    // End a role as soon as its place no longer has the underlying work.
+    for (RecurringVoice &voice : s.recurring_voices) {
+        const bool exists = std::binary_search(roles.begin(), roles.end(), voice.key);
+        if (voice.active == exists) continue;
+        voice.active = exists;
+        if (exists) {
+            RecordEntry returned;
+            returned.years = x.now;
+            returned.kind = voice.key.role == RecurringRole::Granary ? RecordKind::Culture : RecordKind::Trade;
+            returned.title = voice.label + " returns";
+            returned.text = voice.key.role == RecurringRole::Granary
+                ? "The village uses raised granaries here again."
+                : "An open trade route uses this river landing again.";
+            returned.has_place = true;
+            returned.place = world.grid().center(voice.key.cell);
+            voice.changes.push_back({x.now, returned.text});
+            if (voice.changes.size() > 120) voice.changes.erase(voice.changes.begin());
+            s.add(std::move(returned));
+            continue;
+        }
+        RecordEntry e;
+        e.years = x.now;
+        e.kind = voice.key.role == RecurringRole::Granary ? RecordKind::Culture : RecordKind::Trade;
+        e.title = voice.label + " falls quiet";
+        e.text = voice.key.role == RecurringRole::Granary
+            ? "The granary practice is no longer used at this place."
+            : "No open trade route uses this river landing any longer.";
+        if (voice.key.role == RecurringRole::Granary) {
+            const bool village_here = std::any_of(s.groups.begin(), s.groups.end(),
+                [&](const Group &g) { return g.cell == voice.key.cell; });
+            e.cause = village_here ? "The village no longer uses raised granaries."
+                                   : "The village is no longer at this place.";
+        } else {
+            e.cause = "No current open route uses a river segment ending here.";
+            for (const Route &route : s.routes) {
+                if (route.open || route.closed_why.empty() || route.closed_years < 0.0 ||
+                    x.now - route.closed_years < 0.0 || x.now - route.closed_years > 1.0 ||
+                    route.path.size() != route.modes.size() + 1) continue;
+                bool ended_here = false;
+                for (size_t i = 0; i < route.modes.size(); ++i) {
+                    if (route.modes[i] != TravelMode::River) continue;
+                    ended_here = ended_here || (route.path[i] == voice.key.cell &&
+                        (i == 0 || route.modes[i - 1] != TravelMode::River));
+                    ended_here = ended_here || (route.path[i + 1] == voice.key.cell &&
+                        (i + 1 == route.modes.size() || route.modes[i + 1] != TravelMode::River));
+                }
+                if (!ended_here) continue;
+                e.cause += " A route closed because " + route.closed_why + ".";
+                break;
+            }
+        }
+        e.has_place = true;
+        e.place = world.grid().center(voice.key.cell);
+        voice.changes.push_back({x.now, e.text + " " + e.cause});
+        if (voice.changes.size() > 120) voice.changes.erase(voice.changes.begin());
+        s.add(std::move(e));
+    }
+
+}
+
 void seasonal_voices(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
@@ -448,6 +564,9 @@ void seasonal_voices(Ctx &x) {
         cands.push_back(std::move(c));
     }
 
+    const auto roles = recurring_voice_roles(s);
+    reconcile_recurring_voices(x, roles);
+
     // A real trouble, told by several voices: now and then one of them misreads it.
     std::sort(cands.begin(), cands.end(), [](const Candidate &a, const Candidate &b) {
         return a.priority != b.priority ? a.priority > b.priority : a.key < b.key;
@@ -492,7 +611,65 @@ void seasonal_voices(Ctx &x) {
         if (added >= chronicles::kPerSeason) break;
         if (c.v.text.empty() || std::find(spoke.begin(), spoke.end(), c.v.group) != spoke.end()) continue;
         spoke.push_back(c.v.group);
-        c.v.id = s.next_voice++;
+        // Reuse a selected chronicle slot; no extra utterance is added.
+        const Group *g = s.group(c.v.group);
+        RecurringVoiceKey role;
+        bool has_role = false;
+        if (g) {
+            const bool river_topic = c.v.topic == VoiceTopic::LowRiver || c.v.topic == VoiceTopic::Flood ||
+                                     c.v.topic == VoiceTopic::Trade || c.v.topic == VoiceTopic::RouteFlood;
+            role = {g->cell, river_topic ? RecurringRole::RiverLanding : RecurringRole::Granary};
+            const bool stores_topic = c.v.topic == VoiceTopic::Dry || c.v.topic == VoiceTopic::Hunger;
+            has_role = (river_topic || stores_topic) && std::binary_search(roles.begin(), roles.end(), role);
+        }
+        if (has_role) {
+            auto it = std::find_if(s.recurring_voices.begin(), s.recurring_voices.end(),
+                                   [&](const RecurringVoice &v) { return v.key == role; });
+            if (it == s.recurring_voices.end() && s.recurring_voices.size() < 4096) {
+                RecurringVoice voice;
+                voice.key = role;
+                std::string place = g->place;
+                if (place.size() > 220) {
+                    place.resize(220);
+                    while (!place.empty() && (static_cast<unsigned char>(place.back()) & 0xC0) == 0x80) place.pop_back();
+                    if (!place.empty() && static_cast<unsigned char>(place.back()) >= 0xC0) place.pop_back();
+                }
+                voice.label = (role.role == RecurringRole::Granary ? "The granary at " : "The landing at ") + place;
+                s.recurring_voices.push_back(std::move(voice));
+                it = s.recurring_voices.end() - 1;
+            }
+            if (it != s.recurring_voices.end() &&
+                (it->history.empty() || x.now - it->history.back().years >= chronicles::kRecurringEvery)) {
+                it->active = true;
+                c.v.speaker = it->label;
+                c.v.role = role.role == RecurringRole::Granary ? VoiceRole::Granary : VoiceRole::Landing;
+                if (!c.v.misleading && role.role == RecurringRole::Granary) {
+                    const double grain = g->econ.stock[economy::kGrain];
+                    if (grain < 0.5 * g->population)
+                        c.v.text = pick({"The grain stores hold less than half a year of food.",
+                                         "There is less than half a year's grain left in the stores."}, c.key);
+                    else if (grain < g->population)
+                        c.v.text = pick({"The grain stores hold less than a year of food.",
+                                         "The grain put by would not feed the village for a whole year."}, c.key);
+                    else
+                        c.v.text = pick({"The grain stores hold at least a year of food.",
+                                         "There is enough grain put by to feed the village for a year."}, c.key);
+                }
+                if (!c.v.misleading && role.role == RecurringRole::RiverLanding) {
+                    if (c.v.topic == VoiceTopic::LowRiver)
+                        c.v.text = "The river is low at the landing, " + share_of_usual(g->season_river) + ". The boats' way runs through here.";
+                    else if (c.v.topic == VoiceTopic::Flood)
+                        c.v.text = "The river is high at the landing, " + share_of_usual(g->season_river) + ". The boats' way runs through here.";
+                }
+                c.v.id = s.next_voice++;
+                it->history.push_back(c.v);
+                if (it->history.size() > 120) it->history.erase(it->history.begin());
+            } else {
+                c.v.id = s.next_voice++;
+            }
+        } else {
+            c.v.id = s.next_voice++;
+        }
         for (Myth &m : s.myths)
             if (m.id == c.myth) m.told_years = x.now;
         s.voices.push_back(std::move(c.v));
@@ -532,6 +709,16 @@ void seasonal_voices(Ctx &x) {
             v.resolved_years = x.now;
         }
     }
+    for (RecurringVoice &voice : s.recurring_voices)
+        for (Voice &v : voice.history) {
+            if (v.resolved) continue;
+            const Problem *p = v.problem >= 0 ? s.problem(v.problem) : nullptr;
+            if (v.problem >= 0 ? (!p || p->stage == ProblemStage::Over)
+                               : x.now - v.years >= chronicles::kResolveYears) {
+                v.resolved = true;
+                v.resolved_years = x.now;
+            }
+        }
     // The voice of a trouble that just stopped time goes with it.
     if (s.interrupt.years == x.now && s.interrupt.problem >= 0 && s.interrupt.voice < 0)
         for (auto it = s.voices.rbegin(); it != s.voices.rend() && it->years == x.now; ++it)

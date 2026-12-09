@@ -545,3 +545,84 @@ TEST_CASE("a save with a mixed river route, a camp's cache, a town's flow and a 
     CHECK(v.society.peoples.front().culture.seat == downstream);
     CHECK(v.group(upstream).culture.tribute == 21.0);
 }
+
+TEST_CASE("a landing voice follows its route across two centuries and falls quiet when it closes") {
+    Valleys v;
+    const int upstream = v.village(v.north[0]);
+    const int downstream = v.village(v.north[5]);
+    v.tree_trade(upstream, downstream);
+    REQUIRE(v.timber(upstream, downstream));
+    Group &g = v.group(upstream);
+    g.way = Way::Farming;
+    g.season_river = 2.0;
+    g.problem = 0;
+    Problem p;
+    p.id = 0;
+    p.kind = ProblemKind::Flood;
+    p.stage = ProblemStage::Warning;
+    p.cause = "The river is high.";
+    v.society.problems.push_back(p);
+    for (int year = 0; year <= 200; year += 2) {
+        v.society.season = year * 4;
+        v.society.problems[0].kind = year < 100 ? ProblemKind::Flood : ProblemKind::Drought;
+        v.society.problems[0].cause = year < 100 ? "The river is high." : "The river is low.";
+        g.season_river = year < 100 ? 2.0 : 0.5;
+        detail::Ctx ctx{v.society, v.world, v.species, {}, static_cast<double>(year)};
+        detail::seasonal_voices(ctx);
+    }
+    const RecurringVoiceKey key{v.north[0], RecurringRole::RiverLanding};
+    auto found = std::find_if(v.society.recurring_voices.begin(), v.society.recurring_voices.end(),
+                              [&](const RecurringVoice &voice) { return voice.key == key; });
+    REQUIRE(found != v.society.recurring_voices.end());
+    CHECK(found->active);
+    REQUIRE(found->history.size() > 2);
+    CHECK(found->history.front().years == doctest::Approx(0.0));
+    CHECK(found->history.back().years == doctest::Approx(198.0));
+    CHECK(std::any_of(found->history.begin(), found->history.end(), [](const Voice &word) {
+        return !word.misleading && word.text.find("river is high") != std::string::npos;
+    }));
+    CHECK(std::any_of(found->history.begin(), found->history.end(), [](const Voice &word) {
+        return !word.misleading && word.text.find("river is low") != std::string::npos;
+    }));
+    // A raised riverbed blocks the old route, as a silted reach would.
+    // The simulation has no sediment process; this changes the terrain directly.
+    v.land.elev[v.north[3]] += 620.0f;
+    v.land.world(v.world);
+    refresh_trade_geography(v.society, v.world, v.species, 202.0);
+    REQUIRE_FALSE(v.timber(upstream, downstream)->open);
+    CHECK_FALSE(found->active);  // geography refresh ends it immediately
+    REQUIRE_FALSE(found->changes.empty());
+    CHECK(found->changes.back().text.find("shape of the land") != std::string::npos);
+    detail::Ctx ctx{v.society, v.world, v.species, {}, 202.0};
+    detail::seasonal_voices(ctx);
+    CHECK_FALSE(found->active);
+    CHECK(std::any_of(v.society.record.begin(), v.society.record.end(), [&](const RecordEntry &entry) {
+        return entry.title == found->label + " falls quiet";
+    }));
+}
+
+TEST_CASE("a granary voice ends when the village stops using the practice") {
+    Valleys v;
+    const int id = v.village(v.north[0]);
+    Group &g = v.group(id);
+    g.culture.use[culture::kGranaries] = 1.0f;
+    g.problem = 0;
+    g.season_river = 1.0;
+    Problem p;
+    p.id = 0;
+    p.kind = ProblemKind::Drought;
+    p.stage = ProblemStage::Warning;
+    p.cause = "A dry year.";
+    v.society.problems.push_back(p);
+    detail::Ctx first{v.society, v.world, v.species, {}, 0.0};
+    detail::seasonal_voices(first);
+    REQUIRE(v.society.recurring_voices.size() == 1);
+    CHECK(v.society.recurring_voices[0].key.role == RecurringRole::Granary);
+    REQUIRE(v.society.recurring_voices[0].history.size() == 1);
+    g.culture.use[culture::kGranaries] = 0.0f;
+    g.culture.use[culture::kDrying] = 1.0f;
+    detail::Ctx later{v.society, v.world, v.species, {}, 2.0};
+    detail::seasonal_voices(later);
+    CHECK_FALSE(v.society.recurring_voices[0].active);
+    CHECK(v.society.record.back().cause == "The village no longer uses raised granaries.");
+}

@@ -5,6 +5,7 @@
 - [Graphics Believability](reports/graphics-believability.md)
 - [A Believable Landscape](a-believable-landscape.md)
 - [The World's Hardships](the-worlds-hardships.md)
+- [Voices That Stay](reports/voices-that-stay.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
 
@@ -21,17 +22,13 @@ Each kickoff is a future agent's assignment, not a claim that the sprint has sta
 
 ### Launch order
 
-**Next available agent: [Voices That Stay](voices-that-stay-kickoff.md).** No required predecessor for the first slice. Start with an existing place and role in the chronicle. Leave warning behavior, the shared HUD, and the save format alone while the active work is landing. If the slice needs those changes, stop and coordinate instead of expanding scope.
-
-**Then start whichever is unblocked.** These are two separate chains, not a requirement that all of Part 1 finish before any of Part 2.
+**Next available agent: [Where the Story Begins](where-the-story-begins-kickoff.md).** The World's Hardships provides its area hardship calculation.
 
 | After this lands on main | Start this | Why it waits |
 | --- | --- | --- |
-| The World's Hardships | [Where the Story Begins](where-the-story-begins-kickoff.md) | The start-site preview needs the area hardship calculation. |
 | Where the Story Begins | [The Hard World's Film](the-hard-worlds-film-kickoff.md) | The film needs the chosen start as well as the hardship readings and Time from The World's Hardships. |
-| A Believable Landscape | [Reading the World](reading-the-world-kickoff.md) | The river gauge should build on the settled warning and HUD behavior. It does not need the start-site picker. |
 
-Start each handoff from current `main` after its prerequisites land. If Voices That Stay and Reading the World overlap, agree who owns any shared chronicle or saved-state changes before touching those files.
+Start each handoff from current `main` after its prerequisites land.
 
 ## Next ideas
 

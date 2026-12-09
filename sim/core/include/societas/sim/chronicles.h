@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
@@ -25,6 +26,7 @@ constexpr size_t kKept = 120;           // voices kept (the oldest go first)
 constexpr double kMisleadShare = 0.5;   // half the troubles already told truly get one wrong voice
 constexpr double kMisleadEveryYears = 4.0;  // at most one wrong voice a trouble in this many years
 constexpr double kResolveYears = 3.0;   // a misleading voice with no trouble behind it is explained after this
+constexpr double kRecurringEvery = 6.0; // a role speaks at most once in six years
 constexpr double kQuietEvery = 6.0;     // in calm times, an elder's memory or a story now and then (years)
 }  // namespace chronicles
 
@@ -33,10 +35,24 @@ enum class VoiceTopic : int32_t {
     RouteFlood = 9, RaidFear = 10, Raided = 11, Myth = 12, River = 13, Plenty = 14
 };
 constexpr int32_t kLastVoiceTopic = 14;
-enum class VoiceRole : int32_t { Farmer = 0, Herder = 1, Fisher = 2, Hunter = 3, Elder = 4, Trader = 5, Mother = 6 };
-constexpr int32_t kLastVoiceRole = 6;
+enum class VoiceRole : int32_t { Farmer = 0, Herder = 1, Fisher = 2, Hunter = 3, Elder = 4, Trader = 5, Mother = 6, Landing = 7, Granary = 8 };
+constexpr int32_t kLastVoiceRole = 8;
 const char *voice_role_name(VoiceRole r);    // "a farmer"
 const char *voice_topic_name(VoiceTopic t);  // "the rain", "the river" (what they speak of)
+
+// A role belongs to a cell, not a person or a moving group. These keys are
+// derived from the current economy and culture; they need no save data.
+enum class RecurringRole : int32_t { RiverLanding, Granary };
+struct RecurringVoiceKey {
+    int32_t cell = -1;
+    RecurringRole role = RecurringRole::RiverLanding;
+    bool operator==(const RecurringVoiceKey &other) const { return cell == other.cell && role == other.role; }
+    bool operator<(const RecurringVoiceKey &other) const {
+        return cell != other.cell ? cell < other.cell : role < other.role;
+    }
+};
+struct Society;
+std::vector<RecurringVoiceKey> recurring_voice_roles(const Society &society);
 
 struct Voice {
     int32_t id = 0;
@@ -56,6 +72,22 @@ struct Voice {
     double resolved_years = -1.0;
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
+};
+
+struct RecurringVoiceChange {
+    double years = 0.0;
+    std::string text;
+};
+
+// A place's role and the words selected for it over time.
+struct RecurringVoice {
+    RecurringVoiceKey key;
+    std::string label;
+    bool active = true;
+    std::vector<Voice> history;
+    std::vector<RecurringVoiceChange> changes;
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r, int cells);
 };
 
 }  // namespace societas

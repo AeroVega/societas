@@ -55,6 +55,7 @@ const PEOPLE_COLOURS := [Color(0.95, 0.76, 0.31), Color(0.31, 0.77, 0.85), Color
 	Color(0.25, 0.75, 0.62), Color(0.80, 0.80, 0.35), Color(0.65, 0.65, 0.70), Color(0.95, 0.55, 0.40)]
 const VOICE_SECONDS := 9.0
 const VOICES_SHOWN := 3
+const RECURRING_MARKS_SHOWN := 3
 var _lands: MultiMeshInstance3D
 var _marks_mm: MultiMeshInstance3D
 var _traffic: MultiMeshInstance3D
@@ -70,6 +71,10 @@ var _marks_key := ""
 var _names_key := ""
 var _preview_key := ""
 var _voice_seen := -1             # the newest voice already shown
+var _recurring_marks: Array = []
+var _recurring_key := ""
+var _recurring_layout := "invalid"
+var _recurring_focus_ms := 0
 var _voice_key_seen := -1         # the chronicles' change key last read
 var _names_ms := 0
 var _voice_labels: Array = []     # [{label: Control, anchor: Vector3, until: msec}]
@@ -225,6 +230,11 @@ func clear() -> void:
 	_river_geometry_key = ""
 	_river_colour_key = ""
 	_settle_key = ""
+	_recurring_key = ""
+	_recurring_layout = "invalid"
+	for mark in _recurring_marks:
+		(mark["button"] as Node).queue_free()
+	_recurring_marks.clear()
 	_lands.multimesh.instance_count = 0
 	_territory.mesh = null
 	_outline.mesh = null
@@ -293,6 +303,8 @@ func _exaggeration() -> float:
 
 # Everything placed on the ground is placed again at the next sync.
 func _forget_placement() -> void:
+	_recurring_key = ""
+	_recurring_layout = "invalid"
 	_settle_key = ""
 	_river_geometry_key = ""
 	_river_sample_key = ""
@@ -349,6 +361,7 @@ func sync(state: Dictionary) -> void:
 	_sync_land_marks(state)
 	_sync_old_sites(state)
 	_sync_voices(state)
+	_sync_recurring_voices(state)
 	_sync_river_preview(state)
 	_sync_land_tools(state)
 
@@ -368,6 +381,9 @@ func _frame() -> void:
 	_sync_marks()
 	_move_traffic()
 	_fade_voices()
+	if main.region_view.active and Time.get_ticks_msec() - _recurring_focus_ms >= 500:
+		_recurring_focus_ms = Time.get_ticks_msec()
+		_sync_recurring_voices(main.state)  # follow the close-up pivot even while paused
 	_age_pins()
 	_breathe_war()
 	_place_labels()
@@ -1619,6 +1635,67 @@ static func old_site_at(state: Dictionary, cell: int) -> Dictionary:
 	return {}
 
 
+# Quiet markers are independent of settlement labels and open a role's history.
+func _sync_recurring_voices(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var focus: Vector3 = main.region_view.target
+	var key := "%s:%s:%.2f:%.2f:%.2f" % [so.get("recurring_key", 0), main.region_view.active, focus.x, focus.y, focus.z]
+	if key == _recurring_key:
+		return
+	_recurring_key = key
+	if not main.region_view.active:
+		for mark in _recurring_marks:
+			(mark["button"] as Node).queue_free()
+		_recurring_marks.clear()
+		_recurring_layout = "invalid"
+		return
+	var known: Array = _known()
+	# The binding filters and ranks roles without allocating an entry for every
+	# place in a large world. All roles remain in the chronicle's place list.
+	var voices: Array = main.sim.get_recurring_markers(known[0], float(known[1]) / _planet_km(), focus, RECURRING_MARKS_SHOWN)
+	var directions := PackedVector3Array()
+	var parts: Array = []
+	for voice in voices:
+		directions.append(voice["direction"])
+		parts.append("%s:%s:%s" % [voice["cell"], voice["role"], voice["label"]])
+	var layout := "|".join(parts)
+	if layout == _recurring_layout:
+		return
+	_recurring_layout = layout
+	var old := {}
+	for mark in _recurring_marks:
+		old[mark["key"]] = mark
+	var next: Array = []
+	var placed := PackedVector3Array()
+	if not voices.is_empty():
+		placed = main.sim.surface_points(known[0], known[1], directions, _exaggeration(), true)
+	for i in voices.size():
+		var voice: Dictionary = voices[i]
+		var cell := int(voice["cell"])
+		var role := int(voice["role"])
+		var mark_key := "%d:%d" % [cell, role]
+		var button: Button
+		if old.has(mark_key):
+			button = old[mark_key]["button"]
+			old.erase(mark_key)
+		else:
+			button = Button.new()
+			button.flat = true
+			button.focus_mode = Control.FOCUS_NONE
+			button.custom_minimum_size = Vector2(26, 26)
+			button.tooltip_text = String(voice["label"]) + " - follow this voice"
+			button.pressed.connect(func(): main.chronicles_panel.watch_voice(cell, role))
+			var icon := UiIcons.view("voices", 26)
+			icon.fill = Color(0.08, 0.09, 0.11, 0.85)
+			icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			button.add_child(icon)
+			_overlay.add_child(button)
+		next.append({"key": mark_key, "button": button, "anchor": placed[i] if i < placed.size() else directions[i]})
+	for mark in old.values():
+		(mark["button"] as Node).queue_free()
+	_recurring_marks = next
+
+
 # The latest voices, close up, by the place that spoke: a few at a time,
 # each for some seconds.
 func _sync_voices(state: Dictionary) -> void:
@@ -1669,8 +1746,11 @@ func _show_voice(v: Dictionary, known: Array) -> void:
 	_overlay.add_child(mark)
 	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([v["direction"]]), _exaggeration(), true)
 	var at: Vector3 = placed[0] if placed.size() > 0 else (v["direction"] as Vector3)
+	var by := String(v["speaker"])
+	if v["role"] not in ["the landing", "the granary"]:
+		by += ", %s of %s" % [v["role"], v["people_name"]]
 	_voice_labels.append({"label": mark, "anchor": at, "until": Time.get_ticks_msec() + int(VOICE_SECONDS * 1000.0),
-		"text": String(v["text"]), "by": "%s, %s of %s" % [v["speaker"], v["role"], v["people_name"]], "people": int(v["people"])})
+		"text": String(v["text"]), "by": by, "people": int(v["people"])})
 
 
 func _fade_voices() -> void:
@@ -1720,6 +1800,20 @@ func _place_labels() -> void:
 			button.position = rect.position
 			button.size = size
 			taken.append(rect)
+	for mark in _recurring_marks:
+		var button: Button = mark["button"]
+		var point := _screen_point(cam, mark["anchor"])
+		button.visible = main.region_view.active and point.x > -1e8 and screen.has_point(point)
+		if button.visible:
+			var size := button.get_combined_minimum_size()
+			var rect := Rect2(point - size * 0.5, size)
+			for other in taken:
+				if rect.intersects(other.grow(2.0)):
+					rect.position.y = other.position.y - size.y - 3.0
+			button.visible = screen.intersects(rect)
+			button.position = rect.position
+			if button.visible:
+				taken.append(rect)
 	# Pins mark other events that stopped time.
 	for pin in _pins:
 		var b: Control = pin["button"]

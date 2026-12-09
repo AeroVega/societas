@@ -493,6 +493,8 @@ void Society::save(ByteWriter &w) const {
     w.put<uint8_t>(gauge_active ? 1 : 0);
     w.put(gauge_last_flow);
     w.put(gauge_expected_flow);
+    w.put<uint32_t>(static_cast<uint32_t>(recurring_voices.size()));
+    for (const RecurringVoice &voice : recurring_voices) voice.save(w);
 }
 
 bool Society::load(ByteReader &r, int cells) {
@@ -601,6 +603,10 @@ bool Society::load(ByteReader &r, int cells) {
         gauge_improved = improved != 0;
         gauge_active = active != 0;
     }
+    if (!r.get(n) || n > 4096) return false;
+    recurring_voices.resize(n);
+    for (RecurringVoice &voice : recurring_voices)
+        if (!voice.load(r, cells)) return false;
     for (const Group &g : groups)
         if (!people_of(g.people)) return false;
     return true;

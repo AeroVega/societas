@@ -84,6 +84,8 @@ public:
     void set_shape_preview(bool raise, double step_m);
     // The chronicles: the latest voices, oldest first.
     godot::Array get_voices() const;
+    godot::Array get_recurring_voices(bool with_history = false, int cell = -1, int role = -1) const;
+    godot::Array get_recurring_markers(godot::Vector3 center, double radius, godot::Vector3 focus, int limit) const;
     // Texture G (Part 2): the society's last season on the known land.
     godot::PackedByteArray get_texture_g() const;
     int64_t get_texture_g_key() const;

@@ -431,6 +431,7 @@ struct Society {
     int32_t next_myth = 0;
     std::vector<Voice> voices;      // the chronicles: the latest voices, oldest first
     int32_t next_voice = 0;
+    std::vector<RecurringVoice> recurring_voices;
     std::vector<RiverMove> river_moves;
     int32_t next_river_move = 0;
     // Sprint 10: the ground the player reshaped, and salt laid bare.
