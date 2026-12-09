@@ -85,6 +85,7 @@ var _site_labels: Array = []      # [{label: Label, anchor: Vector3}]
 var _settle_groups: Array = []
 var _settle_points := PackedVector3Array()
 var _trouble_badges := {}  # group id -> projected button and its current trouble
+var _river_gauge := {}
 var _mark_list: Array = []
 var _mark_points := PackedVector3Array()
 var _site_list: Array = []
@@ -696,9 +697,13 @@ func _clear_trouble_badges() -> void:
 	for badge in _trouble_badges.values():
 		(badge["button"] as Button).queue_free()
 	_trouble_badges.clear()
+	if not _river_gauge.is_empty():
+		(_river_gauge["button"] as Button).queue_free()
+		_river_gauge.clear()
 
 
 func _sync_trouble_badges(state: Dictionary) -> void:
+	_sync_river_gauge(state)
 	var troubles := town_troubles(state.get("society", {}))
 	for id in _trouble_badges.keys():
 		if not troubles.has(id):
@@ -757,6 +762,82 @@ func _inspect_trouble(id: int) -> void:
 	var badge: Dictionary = _trouble_badges.get(id, {})
 	if not badge.is_empty():
 		main.ui.part2.inspect_trouble(badge["button"], badge["info"])
+
+
+func _sync_river_gauge(state: Dictionary) -> void:
+	var gauge: Dictionary = state.get("society", {}).get("river_gauge", {})
+	if gauge.is_empty():
+		if not _river_gauge.is_empty():
+			(_river_gauge["button"] as Button).queue_free()
+			_river_gauge.clear()
+		return
+	if _river_gauge.is_empty():
+		var button := UiIcons.button("river", "", _inspect_river_gauge, "River gauge", 22.0)
+		UiIcons.solid(button)
+		button.focus_mode = Control.FOCUS_ALL
+		var focus := StyleBoxFlat.new()
+		focus.draw_center = false
+		focus.border_color = UiTheme.TEXT
+		focus.set_border_width_all(2)
+		focus.set_corner_radius_all(8)
+		button.add_theme_stylebox_override("focus", focus)
+		_overlay.add_child(button)
+		_river_gauge = {"button": button}
+	var improved: bool = gauge["improved"]
+	var active: bool = gauge["active"]
+	var has_reading: bool = gauge["has_reading"]
+	var last: float = gauge["last_flow"]
+	var expected: float = gauge["expected_flow"]
+	var warning: bool = gauge["high_water"]
+	var forecast_high := active and improved and expected > 1.5 and last <= 1.5
+	var status := "Water level"
+	if not active:
+		status = "No river here"
+	elif forecast_high:
+		status = "High water expected"
+	elif warning:
+		status = "High water"
+	var title := "River gauge · " + status
+	var lines: Array = ["The river no longer runs through this place."]
+	if active:
+		lines = ["Last season: %d%% of usual river flow." % roundi(last * 100.0)] if has_reading else ["Waiting for the first complete season of river flow."]
+	if last > 1.5:
+		lines.append("Rain across the upstream catchment raised the river above its usual flow.")
+	if improved:
+		lines.append("Improved after observing a full season of high water.")
+		if active:
+			lines.append("Expected this season: %d%% of usual flow, based on known weather." % roundi(expected * 100.0))
+			if expected > 1.5:
+				lines.append("Known upstream weather is expected to raise the river into high water.")
+	else:
+		lines.append("Observe a full season of high water to improve this gauge.")
+	var button: Button = _river_gauge["button"]
+	var glyph: UiIcons.IconView = button.get_meta("icon")
+	glyph.set_kind("river", UiTheme.WARN if warning else UiTheme.TEXT)
+	var label: Label = button.get_child(0).get_child(1)
+	label.text = "River gauge"
+	if not active:
+		label.text = "No river here"
+	elif forecast_high:
+		label.text = "River: high water expected"
+	elif warning:
+		label.text = "River: high water"
+	elif has_reading:
+		label.text = "River: below flood level"
+	button.tooltip_text = title
+	button.accessibility_name = title
+	button.accessibility_description = "\n".join(lines)
+	var dirs := PackedVector3Array([gauge["direction"]])
+	var known := _known()
+	var anchors: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), main.region_view.active)
+	var at: Vector3 = anchors[0] if not anchors.is_empty() else dirs[0]
+	_river_gauge["anchor"] = at + at.normalized() * (0.55 / _planet_km() if main.region_view.active else 0.0)
+	_river_gauge["info"] = {"icon": "river", "colour": UiTheme.WARN if warning else UiTheme.TEXT, "title": title, "lines": lines}
+
+
+func _inspect_river_gauge() -> void:
+	if not _river_gauge.is_empty():
+		main.ui.part2.inspect_trouble(_river_gauge["button"], _river_gauge["info"])
 
 
 func _sync_marks() -> void:
@@ -1614,6 +1695,16 @@ func _place_labels() -> void:
 		return
 	var taken: Array[Rect2] = []
 	var screen := get_viewport().get_visible_rect()
+	if not _river_gauge.is_empty():
+		var button: Button = _river_gauge["button"]
+		var at := _screen_point(cam, _river_gauge["anchor"])
+		var size := button.get_combined_minimum_size()
+		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
+		button.visible = screen.intersects(rect)
+		if button.visible:
+			button.position = rect.position
+			button.size = size
+			taken.append(rect)
 	# Trouble is readable with or without settlement names.
 	for badge in _trouble_badges.values():
 		var button: Button = badge["button"]

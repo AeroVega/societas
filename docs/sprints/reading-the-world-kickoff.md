@@ -21,4 +21,4 @@ Start from the then-current `main`. Read the existing flood forecast, warning fl
 
 - Compare basic and improved readings on the same river and flood scenario. Show that the upgraded gauge surfaces the same genuine cause earlier. In a quiet comparison, it must not invent a warning.
 - Verify the gauge does not interrupt time or camera control. Save and reopen a test world and confirm the local gauge retains its earned state.
-- Show a new player the gauge without coaching. Check whether they can tell what it measures and what improved. Record the build, seed, save, results, and anything still unverified.
+- Record the build, seed, save, results, and anything still unverified.

@@ -487,6 +487,12 @@ void Society::save(ByteWriter &w) const {
     w.put(next_route);
     w.put(storm_until);
     w.put(links_years);
+    w.put(gauge_cell);
+    w.put(gauge_first_season);
+    w.put<uint8_t>(gauge_improved ? 1 : 0);
+    w.put<uint8_t>(gauge_active ? 1 : 0);
+    w.put(gauge_last_flow);
+    w.put(gauge_expected_flow);
 }
 
 bool Society::load(ByteReader &r, int cells) {
@@ -586,6 +592,15 @@ bool Society::load(ByteReader &r, int cells) {
     for (Route &rt : routes)
         if (!rt.load(r, cells)) return false;
     if (!r.get(next_route) || !get_finite(r, storm_until) || !get_finite(r, links_years)) return false;
+    {
+        uint8_t improved = 0, active = 0;
+        if (!r.get(gauge_cell) || gauge_cell < -1 || gauge_cell >= cells || !r.get(gauge_first_season) ||
+            gauge_first_season < 0 || !r.get(improved) || improved > 1 || !r.get(active) || active > 1 ||
+            !get_finite(r, gauge_last_flow) || gauge_last_flow < 0.0 ||
+            !get_finite(r, gauge_expected_flow) || gauge_expected_flow < 0.0) return false;
+        gauge_improved = improved != 0;
+        gauge_active = active != 0;
+    }
     for (const Group &g : groups)
         if (!people_of(g.people)) return false;
     return true;
@@ -1127,6 +1142,30 @@ void update_outlook(Ctx &x, Group &g) {
 
 void refresh_outlooks(Ctx &x) {
     for (Group &g : x.s.groups) update_outlook(x, g);
+    Society &s = x.s;
+    if (s.gauge_cell < 0 && x.world.ready()) {
+        const int home = x.world.grid().cell_at(x.world.home());
+        double nearest = s.known_km;
+        for (int c : x.world.drainage().order) {
+            if (!x.world.drainage().river(c)) continue;
+            const double distance = x.world.distance_km(home, c);
+            if (distance <= nearest) {
+                nearest = distance;
+                s.gauge_cell = c;
+                s.gauge_first_season = s.season + 1;
+            }
+        }
+    }
+    const bool was_active = s.gauge_active;
+    s.gauge_active = s.gauge_cell >= 0 && x.world.drainage().river(s.gauge_cell);
+    if (!s.gauge_active || !was_active) s.gauge_last_flow = 1.0;
+    if (s.gauge_active && !was_active) s.gauge_first_season = s.season + 1;
+    if (s.gauge_active) {
+        s.gauge_expected_flow = expected_weather(x.world, s.gauge_cell, s.season_start_years,
+                                                s.season_end_years(), s.events).river;
+    } else {
+        s.gauge_expected_flow = 1.0;
+    }
 }
 
 void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec3 &place, int32_t problem) {
@@ -2029,6 +2068,10 @@ void step_season(Ctx &x) {
     x.now = to;
     const int sy = s.season_of_year();
     const int32_t yi = s.year_index();
+    if (s.gauge_cell >= 0 && s.season >= s.gauge_first_season && world.drainage().river(s.gauge_cell)) {
+        s.gauge_last_flow = world.season_weather(s.gauge_cell, yi, s.season, from, to, s.events).river;
+        if (s.gauge_last_flow > 1.5) s.gauge_improved = true;
+    }
     const bool harvest = sy == people::kHarvestSeason;
     bool anyone_hungry = false;
     // New groups are appended while groups are being read: no reallocation.
