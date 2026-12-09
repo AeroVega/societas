@@ -39,7 +39,7 @@ A new game starts on a barren rock, and each stage of life is earned before the 
 
 Two other ideas to revisit as the gameplay narrative and mechanics take shape:
 
-- **Planting the story (stronger of the two):** early shaping quietly seeds what comes due later, like hot spots, plate boundaries, ocean basins and ore. It feeds the consequences pillar, but it only pays off in later chapters.
+- **Planting the story (stronger of the two):** early shaping quietly seeds what comes due later, like hot spots, plate boundaries, ocean basins and ore. Those physical consequences carry into Part 2. The eon film is where the game explains how Part 1 choices shaped the starting conditions. Once Part 2 begins, show the consequences through play rather than calling out edits the player already made.
 - **Eon-scale crises:** the early eons get their own emergencies, like a runaway ice age or greenhouse, rescued by moving a continent off a pole or opening a volcano. It brings the crisis loop into the opening, but needs a carbon and ice model on top of the climate layers.
 
 **Decided Dec 3, 2026: the early eon is a design phase.** The player crafts the planet exactly as they want it. ~~When first life appears, many of the planetary settings lock in as the game moves into the next chapter.~~ Superseded Dec 4, 2026: the settings lock when the player commits (below).

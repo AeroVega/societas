@@ -9,11 +9,11 @@ Societas gives the player a reason to stay when there is something happening in 
 
 These briefs own their scope and checks. This page does not assign more work to either sprint.
 
-## Strongest idea to test next: What You Planted
+## Keep the two parts distinct
 
-Make one choice in Part 1 matter in a way a player can recognize in Part 2. For example, leave a basin open in one world and make a different choice in a matched world. Later, compare what happened to the floodplain and where people chose to settle.
+Part 1 is worldbuilding. The eons film is the handoff: it can show how an earlier choice shaped the landscape and what the first people will face. Part 2 is the game that follows. It inherits the actual world and its consequences, without messages that tell the player what they changed or repeat the effect they intended. Let settlement, trade, and terrain show the result.
 
-**First test:** hold the seed and other choices fixed. Pick one consequence the simulation can trace to that decision. Show both outcomes on the map without an explanation first. Can a player see what changed? An optional note can explain the link if the record supports it. If it cannot, leave the cause unstated. Hold off on an end-of-era summary until one example works.
+Use [The Hard World's Film](the-hard-worlds-film-kickoff.md) to test that handoff. This is not a separate sprint.
 
 ## Keep aspirations player-led
 

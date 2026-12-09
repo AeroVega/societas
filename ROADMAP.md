@@ -45,7 +45,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 ## 6. Support open-ended play
 
-- Let players choose their own aspirations without requiring one winner or a single technological endpoint. Explore aspirations as conditions over real simulation state, and Part 1 choices that visibly pay off in Part 2.
+- Let players choose their own aspirations without requiring one winner or a single technological endpoint. Keep aspirations player-led. The eon film explains how worldbuilding shaped the starting conditions. Part 2 inherits those conditions without calling back to the player's Part 1 edits.
 - Develop rewards and consequences that make interventions matter across long periods, while preserving the rule that the player changes physical conditions rather than placing or commanding people.
 - Consider multiplanetary development and multiple dominant species as optional directions after the base world supports long-running histories.
 

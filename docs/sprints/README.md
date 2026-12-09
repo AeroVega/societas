@@ -39,7 +39,7 @@ Start each handoff from current `main` after its prerequisites land. If Voices T
 ## Next ideas
 
 - [A visual pass and seasonal river fairs](visual-pass-and-river-fairs.md) (the first three are now the [A Believable Landscape](a-believable-landscape-kickoff.md) kickoff): continuous rivers, quiet town badges in place of trouble rings, foliage that stays readable farther out, and a yearly fair at a river landing to explore.
-- [Engagement and retention](engagement-and-retention-ideas.md): local instruments that improve with use, player-chosen aspirations, Part 1 choices that pay off in Part 2, recurring place voices, shareable world cards and a historical scrubber.
+- [Engagement and retention](engagement-and-retention-ideas.md): links to the local instrument and recurring voice kickoffs, player-led aspirations, and parked ideas for world cards and a history scrubber.
 
 ## Shared direction for future sprints
 
