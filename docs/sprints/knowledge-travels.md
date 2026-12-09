@@ -2,7 +2,7 @@
 
 Peoples now differ in what they do, what they believe, how they speak and how they decide, and the differences come from their land, their history and their contact. What a village does shows on the ground: palisades, canals, plough teams, fish racks, raised stores, shrines, a chief's hall or the elders' ring. The people card and the record say why.
 
-Kickoff: [knowledge-travels-kickoff.md](knowledge-travels-kickoff.md). Not done here: a technology tree, a research currency, player teaching, or a technology reward for victory.
+Not done here: a technology tree, a research currency, player teaching, or a technology reward for victory.
 
 ## Source and setup
 
@@ -223,7 +223,7 @@ Inherited and unchanged: the 1% lows of 37 to 55 fps in the rain-armed, river-to
 - Words are coined from the world's name generator. There is no real phonology, and a word is either borrowed whole or coined anew.
 - One belief per kind of experience. Beliefs do not split or compete within a people.
 - Elders have no single seat: each Elders village of some size shows its own council ring.
-- No unfamiliar viewers were asked (the kickoff asks for this). These captures are a first pass for that.
+- No unfamiliar viewers were asked. These captures are a first pass for that.
 - The Godot import added `.import` files for the inspiration images (`game/assets/inspiration/`). They are not part of this change.
 
 ## Open design questions
@@ -235,3 +235,13 @@ Inherited and unchanged: the 1% lows of 37 to 55 fps in the rain-armed, river-to
 - Should practices change the land itself: canals redrawing fields, terraces, fallow rotations visible from orbit?
 - What is the smallest set of new visual states (village plan, roof style, colours) that makes two peoples distinguishable at the regional zoom, where the culture models are too small to read?
 - How should the player's acts (a moved river, a salt flat) feed culture directly beyond hardship, without people ever learning a god exists?
+
+## After the merge
+
+Merged into `main` last (Dec 8, 2026), on top of the other three:
+
+- A village saves its economy, then its survival, then its culture, in save version 14. Culture records are kind 19 (survival records took 18).
+- Bands and camps gain no need, learn and give up no practice, build no works, pay no tribute and receive no gifts. A seat that becomes a camp is replaced, and a village that moves leaves its works before it becomes a band.
+- Practices travel along every open trade link, navigable rivers included. A test checks that a river carries a practice between two peoples and that a river blocked by rapids carries nothing.
+- The legacy memory test watches until the record tells of granaries kept dry, about year 720 with river trade.
+- On the default world (seed 1) at year 900 the people has a chief with a seat, granaries in 46 villages and canals in 124.

@@ -71,6 +71,9 @@ Invoke-Stage "1. Source and repository hygiene" {
         }
     }
     Write-Host "  ok    Git LFS templates and fixtures are materialized ($($lfsFiles.Count) files checked)"
+
+    # Ensure the Markdown documentation's relative links and anchors resolve.
+    & "$PSScriptRoot\check-doc-links.ps1" -Root $root
 }
 
 Invoke-Stage "2. C++ build and native simulation tests" {

@@ -60,3 +60,12 @@ The final rendering change checks the reaches used by displayed boats when passa
 | Combined | 35.43 fps | 37.05 fps | +1.62 fps |
 
 A separate 22-second run of the 10-years/s homeland segment measured 62.19 fps baseline and 51.82 fps on the branch at the 1% low. Both used the same starting save and camera path. Average simulation tick time was 3.50 ms baseline and 3.95 ms on the branch. Results varied across shared-machine runs, and the 10-years/s segment missed the 2 fps bar in both final comparisons. The overall result cleared the bar in the full run and the faster homeland subset.
+
+## After the merge
+
+Merged into `main` second (Dec 8, 2026), on top of A Living Town:
+
+- Version 13 saves no longer reopen: the four sprints share save version 14, and older saves are refused with a message. The paragraph above on version 13 describes the branch before the merge.
+- River cargo is counted in `TownFlow` as river: the first edge for what left, the last for what arrived. A transfer village counts nothing, and a route with a sea leg counts as sea.
+- Roads are laid only on land edges and kept off the river ribbons, and wagons and route dots appear only on land edges.
+- Close up, the river courses are rebuilt whenever the known land's count of reaches changes. Before, the courses could keep an old count when the known land grew, and every Part 2 benchmark logged script errors from `_sync_rivers`.

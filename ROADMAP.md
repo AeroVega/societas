@@ -1,12 +1,14 @@
 # Roadmap
 
-Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; those belong in focused kickoff documents when work is ready. The current design and binding technical decisions live in [design notes](docs/design-notes.md) and [technical design](docs/technical-design.md). Active future kickoff drafts are indexed in [docs/README.md](docs/README.md).
+Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; those belong in focused kickoff documents, and the current ones are listed in [docs/sprints/README.md](docs/sprints/README.md#kickoffs). The current design and binding technical decisions live in [design notes](docs/design-notes.md) and [technical design](docs/technical-design.md). Recent sprint reports and the shared direction for future sprints are in [docs/sprints/README.md](docs/sprints/README.md).
 
 ## 1. Prove the opening
 
 - Playtest the handoff from worldbuilding through the eon film and first tool users with people who have not read the design notes.
 - Make clear what the player is shaping, what becomes fixed at the commit, why life and the first tool users appear where they do, and what the player can do next.
 - Tune the pace and presentation of first life and the eon film from play. Keep the early history engaging for new players and easy to skip for returning players.
+- Rebuild Part 1 around how hard life will be for the society that will arise: remove the first-life odds and cradle views, measure the world's hardships and the time to the first tool users, replace the Part 1 scoreboard dials, and let the eon film tell an Earth-like story for a kind world and dwell on the hard features of a hard one. Let the player choose the first peoples' starting place anywhere on land, so the early game follows from that choice; harder starts pay out more mana and other rewards, and every start must meet a baseline of food and water. See the [design notes](docs/design-notes.md#owner-decisions-dec-7-2026).
+- Playtest Part 2's band opening: whether players can read why a band moves, caches food, makes camp and finally settles, and whether the first village arrives at a satisfying pace.
 
 ## 2. Extend planetary history
 
@@ -18,8 +20,11 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 ## 3. Deepen societies
 
-- Expand settlement, river and trade systems so waterways and land routes connect into a coherent network.
-- Develop culture, technology, language, belief and political organization from experience, geography and contact. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
+- Extend the land, river and sea network from district scale toward real crossings: fords, bridges, seasonal lake levels, ice and tidal bars, and roads the people build.
+- Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
+- Explore seasonal river fairs: a yearly market at a landing where river and road traffic meet, made only of the trade, boats and carts the simulation already has.
+- Let practices change the land itself (canals redrawing fields, terraces, fallow rotations) and give peoples visual identities readable at the regional zoom.
+- Widen the known land beyond its fixed 1,500 km reach as play requires; the opening's groups settle only within it so the weather can answer their troubles.
 - Extend the economy and conflict systems when they create meaningful choices about geography and history.
 - Grow the world beyond the current homeland view as play requires: discoverable regions, city-scale detail, and room for more peoples and settlements.
 
@@ -34,18 +39,19 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 - Extend the chronicles and warning systems into later eras and new kinds of crisis.
 - Make it easier to investigate regions, understand causes and notice trouble before it becomes urgent.
-- Revisit how the game chooses and presents trouble locations based on play.
+- Revisit how the game chooses and presents trouble locations based on play, starting with quiet town badges instead of rings.
+- Explore a recap when a player returns to a saved world, quiet wagers on forecasts, and instruments earned by reading trouble well. See [engagement and retention ideas](docs/sprints/engagement-and-retention-ideas.md).
 - Keep the current scoreboard focused on living conditions. Explore a separate world-legacy measure for the depth and variety of history across different playstyles.
 
 ## 6. Support open-ended play
 
-- Let players choose their own aspirations without requiring one winner or a single technological endpoint.
+- Let players choose their own aspirations without requiring one winner or a single technological endpoint. Explore aspirations as conditions over real simulation state, and Part 1 choices that visibly pay off in Part 2.
 - Develop rewards and consequences that make interventions matter across long periods, while preserving the rule that the player changes physical conditions rather than placing or commanding people.
 - Consider multiplanetary development and multiple dominant species as optional directions after the base world supports long-running histories.
 
 ## 7. Complete the presentation and product
 
-- Keep the world readable at planetary, regional and close-up scales, and preserve the frame-time budget as activity grows.
+- Keep the world readable at planetary, regional and close-up scales, and preserve the frame-time budget as activity grows. Rivers should read as one body of water across tributary joins and the coast, and forests and terrain should stay readable farther into the regional view.
 - Make slow-time viewing and animation work together; new motion must reflect real state and remain legible at the speeds players use.
 - Add audio, music, accessibility work and a fuller settings experience. Revisit cinematic presentation and finer zoom levels as the core map experience matures.
 - Continue playtesting with people beyond the author and use their observations to guide pacing and balance.
