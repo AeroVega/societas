@@ -18,6 +18,12 @@ Start from the then-current `main`; record the source commit, Windows build, see
 - **Closing hand-off.** Each film ends with the same plain summary the Part 1 dials gave (Ease, Steadiness, Time and the start's difficulty), now with the film's story behind each, then into Part 2's arrival.
 - **Authored but true.** Camera moves, durations and wording are authored. Which beats appear, and the ages and places they show, come from the simulation. A caption never states what the simulation did not produce.
 
+## After the handoff
+
+Part 2 should not expose the planetary History sidebar or its eons replay entry. That timeline belongs to the worldbuilding handoff. Keep Chronicles and the record of what happens to people in Part 2. Do not delete simulation history or change save data to hide the panel.
+
+Check the transition by finishing or skipping the film. Once Part 2 opens, the sidebar should offer only history and information about the societies, not the planet’s timeline. Check that Chronicles and its keyboard shortcut still work, and that a shortcut cannot reopen the planetary panel.
+
 ## Scope and boundaries
 
 Do not add new hardship measurements, a picker or reward changes; use the other sprints' outputs. Do not make the film longer without a cap: it must respect `T_max`, and a skip must always work. Do not require reading to follow it; text explains, the world shows. Keep the existing replay.
