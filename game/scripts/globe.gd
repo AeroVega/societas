@@ -7,9 +7,9 @@
 class_name Globe
 extends Node3D
 
-const OVERLAYS := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice cover", "Cradles", "Ocean currents"]
-const CRADLES := 6
-const CURRENTS := 7
+const OVERLAYS := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice cover", "Ocean currents", "Hardships"]
+const HARDSHIPS := 7
+const CURRENTS := 6
 const ARROW_LEVEL := 4
 const EXAGGERATION := 30.0
 
@@ -423,6 +423,23 @@ func set_overlay(index: int) -> void:
 	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
 	_arrows.visible = overlay == 4
 	_sync_clouds()
+
+
+func set_hardship_map(texture: Texture2D, where: Vector3, layer: int) -> void:
+	_set_surface("hardship_map", texture)
+	_set_surface("hardship_focus", where)
+	_set_surface("hardship_layer", layer)
+
+
+func set_hardship_ripple(texture: Texture2D, where := Vector3.ZERO, change := 0.0, layer := -1) -> void:
+	_set_surface("hardship_delta", texture)
+	_set_surface("hardship_pulse", Vector4(where.x, where.y, where.z, change))
+	_set_surface("hardship_delta_layer", layer if texture != null else -1)
+	set_hardship_ripple_amount(1.0 if where != Vector3.ZERO else 0.0)
+
+
+func set_hardship_ripple_amount(amount: float) -> void:
+	_set_surface("hardship_delta_amount", amount)
 
 
 # The air shell (clouds, ash, haze and steam) belongs to True colour; the

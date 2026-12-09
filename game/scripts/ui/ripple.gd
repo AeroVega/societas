@@ -1,93 +1,111 @@
-# The ripple (design notes, sprint 3: "show the ripple"): after each change
-# the player makes (a brush drag, an act, a setting, an undo), once the
-# planet has had a moment to answer, a short line says what the change
-# caused (the odds of life, the mean temperature, the cradle coast, the sea
-# level), and the places where the rain shifted glow on the globe: teal
-# wetter, amber drier, so a new rain shadow shows where it fell.
-#
-# It compares two snapshots the core published; it computes no simulation
-# value of its own.
+# A completed edit leaves a ghost on the survey scales. The short-lived
+# colours on the globe show where the strongest local change happened.
 extends Node
 
-const SETTLE_MS := 1600     # how long after the last edit the ripple reads the planet
 const SHOW_MS := 7000
+const RAIN_SETTLE_MS := 1600
 
 var main: Node
 var label: Label
-var _base := {}
-var _armed := false
-var _seen_edit := -100000
-var _hide_at := 0
+var _edit := -1
+var _seen_input := -100000
+var _rain_armed := false
+var _until := 0
+var _delta_map: ImageTexture
+var _ripple_on := false
 
 
 func setup(main_node: Node, line: Label) -> void:
 	main = main_node
 	label = line
 	label.visible = false
+	main.snapshot_applied.connect(_on_snapshot)
 
 
-func _metrics(state: Dictionary) -> Dictionary:
-	var life: Dictionary = state.get("life", {})
-	return {
-		"pace": float(life.get("pace", 0.0)),
-		"present": bool(life.get("present", false)),
-		"temp": float(state.get("climate", {}).get("annual_mean_temperature_c", 0.0)),
-		"coast": float(life.get("shore_km", 0.0)),
-		"sea": float(state.get("params", {}).get("ocean_level_m", 0.0)),
-	}
+func reset() -> void:
+	_edit = -1
+	_seen_input = main.last_edit_ms
+	_rain_armed = false
+	_until = 0
+	label.hide()
+	_ripple_on = false
+	main.globe.set_hardship_ripple(null)
+
+
+func _on_snapshot(state: Dictionary) -> void:
+	if state.get("busy", false) or int(state.get("planet_serial", -1)) != main._planet_wanted:
+		return
+	var survey: Dictionary = state.get("hardships", {})
+	if survey.is_empty():
+		if _edit >= 0:
+			reset()
+		return
+	var edit: int = survey["edit"]
+	if edit == _edit:
+		return
+	_edit = edit
+	var before: Array = survey.get("before", {}).get("readings", [])
+	if before.is_empty():
+		return
+	var readings: Array = survey["readings"]
+	var changes: Array = []
+	for i in readings.size():
+		var delta: float = readings[i]["score"] - before[i]["score"]
+		if absf(delta) >= 0.0005:
+			changes.append([absf(delta), "%s %+.1f" % [readings[i]["short_name"], delta * 100.0]])
+	changes.sort_custom(func(a, b): return a[0] > b[0])
+	var layer: int = survey.get("change_layer", -1)
+	var map_name := ""
+	_ripple_on = false
+	if layer >= 0:
+		var texture: Texture2D
+		var mapped_layer := -1
+		if main.globe.overlay == Globe.HARDSHIPS:
+			mapped_layer = main.ui.hardships.selected
+			var bytes: PackedByteArray = main.sim.hardship_change_map(mapped_layer)
+			if not bytes.is_empty():
+				var map_size: Vector2i = survey["map_size"]
+				var image := Image.create_from_data(map_size.x, map_size.y, false, Image.FORMAT_RG8, bytes)
+				if _delta_map == null:
+					_delta_map = ImageTexture.create_from_image(image)
+				else:
+					_delta_map.update(image)
+				texture = _delta_map
+		main.globe.set_hardship_ripple(texture, survey["change_direction"], survey["change_amount"], mapped_layer)
+		_ripple_on = true
+		map_name = "%s on the globe" % readings[mapped_layer if texture != null else layer]["short_name"]
+	else:
+		main.globe.set_hardship_ripple(null)
+	var notes: PackedStringArray = []
+	for entry in changes:
+		notes.append(entry[1])
+	var score_text := "  ·  ".join(notes) + " points" if not notes.is_empty() else ""
+	if not map_name.is_empty():
+		label.text = map_name if score_text.is_empty() else map_name + "\n" + score_text
+	else:
+		label.text = score_text if not score_text.is_empty() else "No measurable hardship shift"
+	label.show()
+	_until = Time.get_ticks_msec() + SHOW_MS
 
 
 func _process(_delta: float) -> void:
-	if main == null or not main.state.get("has_planet", false):
+	if main == null or main.locked() or not main.state.get("has_planet", false):
 		return
 	var now := Time.get_ticks_msec()
-	var edit: int = main.last_edit_ms
-	if edit != _seen_edit:
-		if not _armed:
-			# The snapshot in hand is still the planet before this burst of edits.
-			_base = _metrics(main.state)
+	var input: int = main.last_edit_ms
+	if input != _seen_input:
+		_seen_input = input
+		if not _rain_armed:
 			main.globe.capture_ripple_base()
-			_armed = true
-		_seen_edit = edit
-	if _armed and now - edit > SETTLE_MS:
-		_armed = false
-		_show(_metrics(main.state))
-	if label.visible and now > _hide_at and not label.has_meta("fading"):
-		label.set_meta("fading", true)
-		var tw := label.create_tween()
-		tw.tween_property(label, "modulate:a", 0.0, 0.4)
-		tw.tween_callback(func():
-			label.visible = false
-			label.modulate.a = 1.0
-			label.remove_meta("fading"))
-
-
-func _show(after: Dictionary) -> void:
-	var parts: PackedStringArray = []
-	if not after["present"] and _base["pace"] > 0.0:
-		var ratio: float = after["pace"] / _base["pace"]
-		if absf(ratio - 1.0) >= 0.01:
-			parts.append("odds of life ×%.2f" % ratio)
-	var dt: float = after["temp"] - _base["temp"]
-	if absf(dt) >= 0.05:
-		parts.append("mean temperature %+.1f °C" % dt)
-	var dc: float = after["coast"] - _base["coast"]
-	if absf(dc) >= 50.0:
-		parts.append("cradle coast %+.0f km" % dc)
-	var ds: float = after["sea"] - _base["sea"]
-	if absf(ds) >= 0.5:
-		parts.append("sea level %+.0f m" % ds)
-	var rain: bool = main.globe.show_ripple()
-	if parts.is_empty() and not rain:
-		return
-	# Sprint 9: a short line of what changed; the land shows where (teal
-	# wetter, amber drier).
-	if parts.is_empty():
-		return
-	var text := "  ·  ".join(parts)
-	label.text = text
-	label.remove_meta("fading")
-	label.modulate.a = 1.0
-	if not label.visible:
-		UiMotion.reveal(label, Vector2(0.5, 1.0))
-	_hide_at = Time.get_ticks_msec() + SHOW_MS
+			_rain_armed = true
+	if _rain_armed and now - input > RAIN_SETTLE_MS:
+		_rain_armed = false
+		if not _ripple_on:
+			main.globe.show_ripple()
+	if now >= _until:
+		label.hide()
+		if _ripple_on:
+			main.globe.set_hardship_ripple(null)
+			_ripple_on = false
+	elif _ripple_on and _until - now < 1800 and not UiMotion.reduced():
+		main.globe.set_hardship_ripple_amount(float(_until - now) / 1800.0)

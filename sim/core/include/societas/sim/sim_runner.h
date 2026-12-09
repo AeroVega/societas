@@ -84,12 +84,15 @@ struct Snapshot {
     // CO2 and temperature over the last stretch of time, oldest first.
     std::vector<HistorySample> history;
 
-    // First life: the odds now, the chemistry so far, and once it has
-    // happened, when, where and by which route.
-    LifeOdds life_odds;
-    LifeState life;
-    enum LifeRoute : int { kRouteNone = 0, kRouteShore = 1, kRouteVents = 2 };
-    int life_route = kRouteNone;
+    std::shared_ptr<const HardshipSurvey> hardships;
+    std::shared_ptr<const HardshipSurvey> before_hardship_edit;
+    struct HardshipChange {
+        int layer = -1;
+        int cell = -1;
+        float amount = 0.0f;
+    } hardship_change;
+    uint64_t hardship_key = 0;
+    uint64_t hardship_edit = 0;
 
     // The planet's fate: water, acts and the runaways' warning signs.
     FateState fate;
@@ -159,8 +162,7 @@ struct Snapshot {
     // kTextureWidth texels wide, cell id i at (i % width, i / width).
     //   A: elevation m, temperature C, precipitation mm/yr, ice 0..1
     //   B: biome id, wind east m/s, wind north m/s, annual temperature C
-    //   C: surface slope east and north (m/km), annual precipitation mm,
-    //      cradle: 0 where a cell is not low coast, else 0.05 + 0.95 x its region's score
+    //   C: surface slope east and north (m/km), annual precipitation mm, unused
     //   D: cloud cover 0..1, ocean current east and north m/s, seasonal ice range
     //   E (8 bits a channel, see the kE constants): ash and haze optical
     //     depth, steam 0..1, the current's heat W/m2
@@ -309,6 +311,10 @@ private:
     std::shared_ptr<const Snapshot> latest_;
     std::vector<std::shared_ptr<Snapshot>> pool_;  // recently published (sim thread only)
     uint64_t version_ = 0;
+    std::shared_ptr<const HardshipSurvey> hardships_;
+    std::shared_ptr<const HardshipSurvey> before_hardship_edit_;
+    Snapshot::HardshipChange hardship_change_;
+    uint64_t hardship_key_ = 0, hardship_edit_ = 0, hardship_tick_ = 0;
     std::string last_message_;
     double last_tick_ms_ = 0.0;
     uint64_t saves_done_ = 0;

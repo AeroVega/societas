@@ -60,13 +60,6 @@ const ICE := {
 	"ice": Color(0.96, 0.98, 1.00),
 }
 
-# Cradles: low coast by how good a cradle for life its region is, over the
-# land and sea dimmed toward CRADLE_BASE. Life's own colour (pale green) is
-# kept for the best cradles and the mark where life began.
-const CRADLE_STOPS := [0.05, 0.35, 0.65, 1.0]
-const CRADLE_COLORS := [Color(0.36, 0.30, 0.46), Color(0.82, 0.52, 0.26), Color(0.98, 0.84, 0.42),
-	Color(0.72, 1.00, 0.78)]
-const CRADLE_BASE := Color(0.05, 0.06, 0.09)
 const LIFE_RING := Color(0.62, 1.00, 0.72)
 
 # Ocean currents: the sea by the heat its current brings, warm red-orange to
@@ -94,9 +87,6 @@ static func apply(m: ShaderMaterial) -> void:
 		m.set_shader_parameter("wind_" + key, WIND[key])
 	for key in ICE:
 		m.set_shader_parameter("ice_" + key, ICE[key])
-	m.set_shader_parameter("cradle_stops", PackedFloat32Array(CRADLE_STOPS))
-	m.set_shader_parameter("cradle_colors", PackedColorArray(CRADLE_COLORS))
-	m.set_shader_parameter("cradle_base", CRADLE_BASE)
 	m.set_shader_parameter("life_ring", LIFE_RING)
 	for key in CURRENTS:
 		m.set_shader_parameter("current_" + key, CURRENTS[key])

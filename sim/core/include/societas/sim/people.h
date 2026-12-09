@@ -138,6 +138,8 @@ double dry_farming(double rain_mm);
 // failing in great heat. In a cool land a summer 1 C colder costs about 7 to
 // 10% of the crop (cereals in cool climates: about 5 to 10% a degree).
 double crop_warmth(double annual_c);
+// The leaching and shallow upland soil factors used in land yields.
+double soil_retention(double annual_mm, double height_m);
 // The share of a normal year's crop that a season's rain gives, from the
 // rain relative to normal: where the normal rain is short of the grain's
 // need, the crop follows the rain; where it is ample, a dry spell costs

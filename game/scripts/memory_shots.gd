@@ -117,7 +117,7 @@ func run(main_node: Node, out_dir: String, save_path: String) -> void:
 		return
 	main.sim.load_bytes(FileAccess.get_file_as_bytes(save_path))
 	main.set_paused(true)  # the save is paused; this keeps it so whatever the settings say
-	main._forget_life()
+	main._forget_planet()
 	await _wait_for(func(): return not main.state.get("busy", true) and main.state.get("locked", false), 60.0)
 	main.set_paused(true)
 	await tree.create_timer(1.0).timeout

@@ -7,6 +7,12 @@
 
 namespace societas {
 
+double soil_retention(double annual_mm, double height_m) {
+    const double leach = std::clamp(1.0 - (annual_mm - 2000.0) / 3000.0, 0.4, 1.0);
+    const double high = std::clamp(1.0 - (height_m - 1500.0) / 2500.0, 0.3, 1.0);
+    return leach * high;
+}
+
 namespace {
 
 double smoothstep01(double x) {

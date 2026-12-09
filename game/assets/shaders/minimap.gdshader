@@ -44,7 +44,7 @@ void fragment() {
 	float above = a.r - ocean_level;
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
 	float ice = season_ice(a.a, d.a, up);
-	vec3 col = overlay_colour(land, a.r, a.g, a.b, ice, b.g, c.b, biome, c.a, up, d.gb, e);
+	vec3 col = overlay_colour(land, a.r, a.g, a.b, ice, b.g, c.b, biome, up, d.gb, e);
 	if (overlay == 0) col = with_life(col, land, life, b.a, c.b, ice);
 	// Relief from the slope, lit from the north-west of the map.
 	vec3 east = east_at(up);
