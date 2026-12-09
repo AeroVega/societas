@@ -40,7 +40,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 - Extend the chronicles and warning systems into later eras and new kinds of crisis.
 - Make it easier to investigate regions, understand causes and notice trouble before it becomes urgent.
 - Revisit how the game chooses and presents trouble locations based on play, starting with quiet town badges instead of rings.
-- Explore a recap when a player returns to a saved world, quiet wagers on forecasts, and instruments earned by reading trouble well. See [engagement and retention ideas](docs/sprints/engagement-and-retention-ideas.md).
+- Explore local instruments that improve with use, starting with a river gauge. See [Reading the World](docs/sprints/reading-the-world-kickoff.md).
 - Keep the current scoreboard focused on living conditions. Explore a separate world-legacy measure for the depth and variety of history across different playstyles.
 
 ## 6. Support open-ended play

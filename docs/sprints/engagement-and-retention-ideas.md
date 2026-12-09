@@ -2,7 +2,7 @@
 
 Mechanic and feature proposals aimed at one question: what makes a player start another session, and what makes them start another world? They are ideas to sharpen against the then-current code and `main`, not assignments, and none is a commitment. They were drafted by Claude (Sonnet 5.5) on Dec 8, 2026 from the design notes, the roadmap and the four merged sprints, and are for Connie to accept, reshape or drop. The [visual pass and river fairs](visual-pass-and-river-fairs.md) ideas are separate and more concrete.
 
-Ideas 1, 2 and 3 are now the [Reading the World](reading-the-world-kickoff.md) kickoff and idea 6 is the [Voices That Stay](voices-that-stay-kickoff.md) kickoff; the others stay ideas.
+Idea 3 is the [Reading the World](reading-the-world-kickoff.md) kickoff and idea 6 is the [Voices That Stay](voices-that-stay-kickoff.md) kickoff.
 
 ## What each idea is tested against
 
@@ -22,30 +22,13 @@ A game stays engaging through a loop: notice something, understand it, act, see 
 - **Act:** local weather, a river's course, terrain, salt, paid for with mana.
 - **See the result later:** remembered floods, abandoned sites, stories that change where a people settles.
 
-The gaps are around the loop rather than inside it: what happens when the player comes back after a break, what the player wants across a whole world, how Part 1 pays off in Part 2, and what a player carries from one world to the next. The ideas follow those gaps.
+The gaps are around the loop rather than inside it: what the player wants across a whole world, how Part 1 pays off in Part 2, and what a player carries from one world to the next. The ideas follow those gaps.
 
 ## Ideas, in loose priority order
 
-### 1. "Since you were last here": a return recap
-
-A player who closes the game at year 3,100 and returns a week later should not face a blank map. On load, offer a short recap built from the saved record: the warnings that became hunger, the town that doubled, the practice that crossed the river, the people that split. Each line links to a place and opens the existing causal record. Skippable, and off after the first time if the player prefers.
-
-- **Why it retains:** it answers "what was I doing?" and gives a reason to press play, the biggest drop-off risk in a long-running simulation.
-- **Real state:** the recap only reads the chronicle and record that already exist. It adds no events and shows nothing that did not happen.
-- **Check:** save a world, advance a century in a separate run, load the earlier save with the recap on, and confirm that each line matches a record entry and that a quiet century says so plainly.
-
-### 2. Reading the forecast as a wager: "Call it"
-
-Make attention a skill with a quiet payoff. When a forecast appears, the player may mark it: "this valley will go hungry within three years", "this will pass". No stake, no effect on the people. When the outcome is known, the record shows whether the player called it, and a correct call on a hard case (several voices wrong, a trouble the weather could not fix) earns a little extra mana or a sharper reading instrument (idea 3).
-
-- **Why it retains:** it turns watching into a small, repeatable prediction game with a clear result, and rewards the detective play the design notes call for.
-- **Real state:** the outcome comes from the simulation, as the forecast does. The wager changes nothing about the world, so the pillar holds.
-- **Risk:** reward farming by marking every forecast both ways. Allow one call per trouble, make it final, and give a reward only for calls that beat the forecast's own odds.
-- **Check:** play a world with calls enabled and confirm that marking every trouble "will pass" gains less than reading the causes first.
-
 ### 3. Instruments that improve with use
 
-The design notes already say mastery becomes automation: catch tremors by hand and earn a detector. Extend that to Part 2 with a small set of readings that sharpen with experience, such as a river gauge that shows a flood a season earlier, a dry-year signal that names the valley most at risk, and a salt-stores reading for isolated bands. Each is earned by having read that kind of trouble correctly (idea 2), so the player's own skill becomes a visible upgrade.
+The design notes already say mastery becomes automation: catch tremors by hand and earn a detector. Extend that to Part 2 with a small set of readings that sharpen with experience, such as a river gauge that shows a flood a season earlier, a dry-year signal that names the valley most at risk, and a salt-stores reading for isolated bands. Start with one river gauge that improves by observing real conditions through a flood season; the upgrade follows observed river conditions.
 
 - **Why it retains:** a steady, legible sense of getting better, without a skill tree and without making the player stronger over the people.
 - **Real state:** an instrument reads real quantities earlier or more clearly. It never invents a warning.
@@ -99,7 +82,7 @@ The design notes park a Historical lens. A first piece is a read-only time scrub
 
 ## Open question: a second currency
 
-Mana is the only currency, and most ideas here and the hard-start rewards would pay in it. If wagers (idea 2) and instruments (idea 3) pay in mana, mana inflates and understanding competes with acting for the same budget. A second currency, "insight", earned by reading trouble correctly and spent only on instruments and a clearer record, would keep the two apart. The owner (Dec 8, 2026) feels one currency is wrong but sees no concrete need yet, so this is parked until ideas 2 and 3 are designed. See the [design notes](../design-notes.md#owner-decisions-dec-7-2026).
+Mana remains the only currency. Reading the World does not award or spend mana or add an insight currency.
 
 ## Ideas considered and set aside for now
 
@@ -110,4 +93,4 @@ Mana is the only currency, and most ideas here and the hard-start rewards would 
 
 ## Suggested order
 
-If one sprint is spent on this, the smallest set that closes the loop is ideas 1, 2 and 3: a recap on return, a wager on the forecast, and instruments earned by reading well. They reuse the chronicle, the record and mana, add no new simulation, and can be tried with a small group of players. Ideas 4 and 5 need a decision on how aspirations are expressed and how events trace to Part 1 choices, so they deserve a design pass first. Ideas 6 to 8 depend on the answers to those.
+Start with idea 3 alone for Reading the World. Ideas 4, 5, 7, and 8 remain proposals. Idea 6 has its own kickoff.
