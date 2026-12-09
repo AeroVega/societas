@@ -113,6 +113,7 @@ func _build_alerts() -> void:
 			["war", Color(1.0, 0.42, 0.32), "War. Click to look at it."]]:
 		var kind: String = item[0]
 		var b := UiIcons.button(kind, item[2], func(): _next_alert(kind), " ", 18.0)
+		b.focus_mode = Control.FOCUS_ALL
 		var icon: UiIcons.IconView = b.get_meta("icon")
 		icon.colour = item[1]
 		var count: Label = (b.get_child(0) as HBoxContainer).get_child(1)
@@ -751,6 +752,8 @@ func _update_alerts(state: Dictionary) -> void:
 		for it in items[kind].slice(0, 5):
 			lines.append(it["line"])
 		b.tooltip_text = "\n".join(lines)
+		b.accessibility_name = "%d %s" % [n, kind]
+		b.accessibility_description = b.tooltip_text
 		if (n > 0) != b.visible:
 			UiMotion.show_if(b, n > 0, Vector2(0.5, 0.0))
 
@@ -1043,6 +1046,17 @@ func _age_notice() -> void:
 # For scripted captures: show what the pointer would say at a point, and
 # keep it there until released.
 var tip_frozen := false
+var _trouble_button: Button
+
+
+func inspect_trouble(button: Button, info: Dictionary) -> void:
+	if _trouble_button == button:
+		_trouble_button = null
+		_set_tip({})
+		return
+	_trouble_button = button
+	_set_tip(info)
+	_place_tip(button.get_global_rect().get_center())
 
 
 func show_tip_at(at: Vector2) -> void:
@@ -1051,12 +1065,24 @@ func show_tip_at(at: Vector2) -> void:
 	_place_tip(at)
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if is_instance_valid(_trouble_button) and event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_trouble_button = null
+			_set_tip({})
+
+
 func _process(_delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_age_notice()
 	if tip_frozen:
 		return
+	if is_instance_valid(_trouble_button) and _trouble_button.is_visible_in_tree() and _trouble_button.has_focus():
+		_set_tip(main.society_view.hover_info(_trouble_button.get_global_rect().get_center()))
+		_place_tip(_trouble_button.get_global_rect().get_center())
+		return
+	_trouble_button = null
 	var mouse := get_viewport().get_mouse_position()
 	# Sprint 12 (review F13): a pin is a button (it opens the record), but the
 	# tip over it is the pin's own: only other controls hide the tip.

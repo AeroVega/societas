@@ -700,7 +700,7 @@ func _build_time_bar() -> void:
 	_attention_button = MenuButton.new()
 	_attention_button.flat = false
 	_attention_button.focus_mode = Control.FOCUS_NONE
-	_attention_button.tooltip_text = "When time stops on its own"
+	_attention_button.tooltip_text = "When other events stop time"
 	var bell_box := CenterContainer.new()
 	bell_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bell_box.add_child(UiIcons.view("bell", 18))
@@ -709,7 +709,7 @@ func _build_time_bar() -> void:
 	_attention_button.custom_minimum_size = Vector2(34, 32)
 	var pop := _attention_button.get_popup()
 	for i in Game.ATTENTION_NAMES.size():
-		pop.add_radio_check_item("Stop time: " + String(Game.ATTENTION_NAMES[i]).to_lower(), i)
+		pop.add_radio_check_item("Other events: " + String(Game.ATTENTION_NAMES[i]).to_lower(), i)
 	pop.id_pressed.connect(func(i): Game.set_setting("attention", i))
 	row.add_child(_attention_button)
 	# Sprint 11 (playtest): the bar keeps one width, so its buttons stay put
@@ -1156,7 +1156,7 @@ func on_interrupt(it: Dictionary) -> void:
 	# A stop holds the icon while time waits (and a moment for the pause to
 	# land); a slowdown, a few seconds.
 	_stopped_until = Time.get_ticks_msec() + (1500 if _interrupt_paused else 6000)
-	if it.get("has_place", false):
+	if it.get("has_place", false) and kind not in [0, 1, 9, 10]:
 		var dir: Vector3 = it.get("direction", Vector3.ZERO)
 		if kind != 11:  # a war has its own mark on the land
 			main.society_view.add_pin(dir, pin[0], pin[1], text, pin[2])

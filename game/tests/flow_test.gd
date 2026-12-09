@@ -382,7 +382,8 @@ func _age_of_life() -> void:
 	_check(main.state.get("paused", false) and main.state["society"]["interrupt"]["years"] > 0.0,
 		"fast forward stops at the next event")
 	await tree.create_timer(0.3).timeout
-	var stop_place: bool = main.state["society"]["interrupt"].get("has_place", false)
+	var stop: Dictionary = main.state["society"]["interrupt"]
+	var stop_place: bool = stop.get("has_place", false) and int(stop["kind"]) not in [0, 1, 9, 10, 11]
 	_check(main.ui._stopped_icon.visible and main.ui._stopped_icon.tooltip_text != "",
 		"and the time bar says why, on demand")
 	_check(not stop_place or main.society_view._pins.size() > 0, "and a pin marks the place")
@@ -391,8 +392,9 @@ func _age_of_life() -> void:
 	_check(main.sim.get_texture_g_key() != 0 and main.globe._tex_g != null, "the season shows on the land (texture G)")
 	_check(main.society_view._settlements.multimesh.instance_count == main.state["society"]["groups"].size(),
 		"every group has a settlement on the land")
-	await _wait_for(func(): return main.society_view._rivers.mesh != null, 5.0)
-	_check(main.region_view.active and main.society_view._rivers.mesh != null, "the known land's rivers show close up")
+	await _wait_for(func(): return not main.society_view.river_mask.is_empty(), 5.0)
+	_check(main.region_view.active and not main.society_view.river_mask.is_empty(), "the known land's rivers show close up")
+	_check_landscape_view()
 	main.set_speed(10)
 	await tree.create_timer(0.3).timeout
 	_check(main.state["speed_index"] <= rules["last_speed_index"] and main.state["speed_names"].size() == rules["speeds"].size(),
@@ -825,3 +827,45 @@ func _events_on_the_planet() -> void:
 	_check(main.state["fate"]["comets"] == comets + 1, "and the act lands with it")
 	await _wait_for(func(): return main.state.get("events", {}).get("strikes", []).size() == 1, 5.0)
 	_check(main.state.get("events", {}).get("strikes", []).size() == 1, "the strike is kept where it struck")
+
+
+func _check_landscape_view() -> void:
+	var view: SocietyView = main.society_view
+	var town: Dictionary = main.state["society"]["groups"][0].duplicate()
+	town["problem"] = 701
+	town["trouble_stage"] = 1
+	var other := town.duplicate()
+	other["id"] = int(town["id"]) + 100000
+	other["problem"] = 702
+	other["trouble_stage"] = 2
+	var healthy := town.duplicate()
+	healthy["id"] = int(other["id"]) + 1
+	healthy["trouble_stage"] = 3
+	var forecast := {"id": 701, "kind": 0, "kind_name": "drought", "stage": 1, "cause": "A dry growing season"}
+	var crisis := {"id": 702, "kind": 1, "kind_name": "flood", "stage": 2, "cause": "The river rose"}
+	var snapshot := {"society": {"groups": [town, other, healthy], "problems": [forecast, crisis]}}
+	view._sync_trouble_badges(snapshot)
+	view._place_labels()
+	var warn: Dictionary = view._trouble_badges.get(town["id"], {})
+	var hungry: Dictionary = view._trouble_badges.get(other["id"], {})
+	_check(view._trouble_badges.size() == 2 and not warn.is_empty() and not hungry.is_empty(),
+		"only towns with current warning or crisis state get a badge")
+	if not warn.is_empty() and not hungry.is_empty():
+		var button: Button = warn["button"]
+		var anchor: Vector3 = warn["anchor"]
+		_check(anchor.normalized().angle_to(view.village_site(town)) < 0.0001,
+			"the badge anchors above the actual village site")
+		_check(button.focus_mode == Control.FOCUS_ALL and "A dry growing season" in button.accessibility_description
+			and warn["info"]["icon"] != hungry["info"]["icon"], "the keyboard text and distinct badge icons explain each cause")
+	var rv: RegionView = main.region_view
+	var target := rv.target
+	var selected: int = main.selected_cell
+	var pin_count := view._pins.size()
+	for kind in [0, 1]:
+		main.ui.on_interrupt({"kind": kind, "paused": true, "has_place": true, "direction": rv.center})
+	_check(rv.target == target and main.selected_cell == selected and view._pins.size() == pin_count,
+		"warning and crisis notifications leave the view, selection and pins alone")
+	forecast["quiet"] = 1
+	view._sync_trouble_badges(snapshot)
+	_check(view._trouble_badges.size() == 1, "a badge clears when its trouble eases")
+	view._sync_trouble_badges(main.state)

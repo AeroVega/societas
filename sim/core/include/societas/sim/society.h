@@ -149,6 +149,8 @@ double rain_total_mm(const Vec3 &center, const Vec3 &at, double planet_radius_km
 
 enum class ProblemKind : int32_t { Drought = 0, Flood = 1, Cold = 2, Crowding = 3 };
 enum class ProblemStage : int32_t { Signs = 0, Warning = 1, Crisis = 2, Over = 3 };
+
+ProblemStage group_trouble_stage(const Group &g);
 constexpr int32_t kLastProblemKind = 3;
 const char *problem_kind_name(ProblemKind k);  // "drought", "flood", "cold", "crowding"
 
@@ -180,18 +182,6 @@ struct Problem {
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
-
-// Where the weather could answer a trouble is drawn as a ring of its own only
-// when that place is elsewhere (more than kTargetRingMinKm from the trouble)
-// and only for one trouble at a time (owner decision, Dec 7, 2026: too many
-// distract from play; the rule that draws a target back into the known land
-// is not final). The one shown is the open warning or crisis, not easing, with
-// the most people at risk, the lowest id on a tie. Returns its id, or -1.
-constexpr double kTargetRingMinKm = 60.0;
-int32_t shown_trouble_target(const std::vector<Problem> &problems, double planet_radius_km);
-// The same test as the view applied before this rule: every warning or crisis
-// whose target lies elsewhere. Kept to measure how many fewer are shown.
-int32_t troubles_with_distant_target(const std::vector<Problem> &problems, double planet_radius_km);
 
 // --- The record -------------------------------------------------------------------
 

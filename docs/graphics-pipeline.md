@@ -12,6 +12,10 @@ This document summarizes the four-pass graphics upgrade implemented across the G
 
 Scenery and places stand only on land as drawn, off the drawn rivers (`river_mask.gd`); models keep one size at every zoom (no camera-height scaling in `scenery.gdshader`); overlays rest quietly and the one under the pointer lights (`SocietyView.set_focus`). See [the sprint note](sprints/graphics-believability.md).
 
+## A Believable Landscape
+
+The regional surface shades river water from the same reach segments that keep scenery clear. An indexed grid lets the shader sample neighbouring segments at a junction and fade the channel into coastal water. Seasonal flow still drives water colour and surface detail. The regional forest pattern uses the same biome density as the tree placements, and crowns change mesh at staggered distances. See the [sprint report](sprints/a-believable-landscape.md).
+
 ## Pass 1 — Procedural Triplanar Terrain & Bathymetric Water
 
 - **`game/assets/shaders/planet_surface.gdshaderinc`**: Shared spatial surface module included by both `globe.gdshader` and `region.gdshader`.

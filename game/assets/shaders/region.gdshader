@@ -8,6 +8,9 @@ render_mode cull_back, depth_draw_opaque;
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
 #include "res://assets/shaders/planet_surface.gdshaderinc"
+#include "res://assets/shaders/river_water.gdshaderinc"
+
+uniform float tree_density[16];
 
 varying vec4 v_pack_a;     // elev, smooth_elev, temp, precip
 varying vec4 v_pack_b;     // ice, wind_u, wind_v, annual_t
@@ -29,6 +32,8 @@ varying vec4 v_air;
 varying vec3 v_biome;
 varying vec3 v_life;
 varying vec4 v_society;
+varying float v_tree_density;
+varying vec2 v_river_km;
 varying float v_herds;     // sprint 10: herding camps (texture G)
 varying vec3 v_bary;       // 3-cell barycentric weights for anti-aliased hex contour lines
 varying vec3 v_normal;
@@ -38,7 +43,7 @@ void vertex() {
 	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0), e = vec4(0.0);
 	vec3 biome = vec3(0.0), life = vec3(0.0);
 	vec4 soc = vec4(0.0);
-	float pop_d = 0.0, border_f = 0.0, herds = 0.0;
+	float pop_d = 0.0, border_f = 0.0, herds = 0.0, trees = 0.0;
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
 		float w = CUSTOM1[i];
@@ -52,6 +57,7 @@ void vertex() {
 		soc += w * (society_on > 0.0 ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0));
 		herds += w * (society_on > 0.0 ? fetch_herds(id) : 0.0);
 		biome += w * biome_colour(bi.r);
+		trees += w * tree_density[clamp(int(bi.r + 0.5), 0, 15)];
 		if (culture_tex_on > 0.0) {
 			vec4 h_tex = fetch_h(id);
 			pop_d += w * h_tex.b;
@@ -61,6 +67,7 @@ void vertex() {
 	}
 	float h = CUSTOM0.w;
 	sphere_dir = normalize(VERTEX);
+	v_river_km = rivers_on ? river_local(sphere_dir) : vec2(0.0);
 	VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m);
 	v_elev = h;
 	v_smooth = a.r;
@@ -78,6 +85,7 @@ void vertex() {
 	v_life = life;
 	v_society = soc;
 	v_herds = herds;
+	v_tree_density = trees;
 	v_pop_density = pop_d;
 	v_is_border = border_f;
 	v_bary = CUSTOM1.xyz;
@@ -107,15 +115,35 @@ void fragment() {
 	vec3 emit = vec3(0.0);
 
 	if (overlay == 0) {
+		RiverSurface river;
+		river.coverage = 0.0;
+		river.wet = 0.0;
+		river.colour = vec3(0.0);
+		float river_aa = clamp(length(fwidth(v_river_km)) * 0.5, 0.012, 0.46);
+		if (rivers_on && above > -50.0) {
+			river = river_surface(v_river_km, river_aa, above, land);
+		}
+		float view_dist = length(VERTEX);
+		float forest_cover = smoothstep(0.28, 0.92, v_tree_density);
+		forest_cover *= smoothstep(93.0, 215.0, view_dist * radius_m * 0.001) * society_on;
+		forest_cover *= 1.0 - smoothstep(0.52, 0.85, v_pop_density);
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 4200.0
+			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 4200.0, forest_cover, river.wet * river.coverage
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
+
+		if (river.coverage > 0.0) {
+			col = mix(col, river.colour, river.coverage);
+			float wet = river.coverage * river.wet;
+			final_nw = normalize(mix(final_nw, up, wet * 0.9));
+			rough = mix(rough, 0.60, wet);
+			spec = mix(spec, 0.24, wet);
+		}
 
 		// Subtle anti-aliased hex contour lines hugging the exact terrain surface & normal at regional zoom.
 		float hex_line = hex_contour_mask(v_bary);
@@ -126,7 +154,6 @@ void fragment() {
 		}
 
 		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
-		float view_dist = length(VERTEX);
 		float aerial = smoothstep(0.04, 0.28, view_dist) * (1.0 - u_zoom_blend);
 		vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, v_air.x, v_air.y);
 		col = mix(col, sky_haze, aerial * 0.36);

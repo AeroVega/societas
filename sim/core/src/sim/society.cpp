@@ -212,29 +212,6 @@ bool WeatherEvent::load(ByteReader &r) {
 
 // --- Problems, the record, interrupts ---------------------------------------------------
 
-namespace {
-bool target_is_elsewhere(const Problem &p, double planet_radius_km) {
-    return angle_between(normalize(p.target), normalize(p.center)) * planet_radius_km > kTargetRingMinKm;
-}
-}  // namespace
-
-int32_t shown_trouble_target(const std::vector<Problem> &problems, double planet_radius_km) {
-    const Problem *best = nullptr;
-    for (const Problem &p : problems) {
-        if (p.stage != ProblemStage::Warning && p.stage != ProblemStage::Crisis) continue;
-        if (p.quiet > 0 || !target_is_elsewhere(p, planet_radius_km)) continue;
-        if (!best || p.people > best->people) best = &p;
-    }
-    return best ? best->id : -1;
-}
-
-int32_t troubles_with_distant_target(const std::vector<Problem> &problems, double planet_radius_km) {
-    int32_t n = 0;
-    for (const Problem &p : problems)
-        if ((p.stage == ProblemStage::Warning || p.stage == ProblemStage::Crisis) && target_is_elsewhere(p, planet_radius_km)) ++n;
-    return n;
-}
-
 const char *problem_kind_name(ProblemKind k) {
     switch (k) {
         case ProblemKind::Drought: return "drought";
@@ -1155,19 +1132,22 @@ void refresh_outlooks(Ctx &x) {
 
 void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec3 &place, int32_t problem) {
     Society &s = x.s;
+    // Food trouble and raids have live map/HUD signals. Only an explicit
+    // Fast forward may stop at one of these events.
+    const bool passive = kind == kInterruptWarning || kind == kInterruptCrisis ||
+                         kind == kInterruptRaidWarning || kind == kInterruptRaid;
+    if (passive && !s.run_to_event) return;
+    const bool crisis = kind == kInterruptWar;
+    const bool warning = kind == kInterruptPeace;
     bool pause = false, slow = false;
-    // A raid's warning stops time as a warning does, and a raid as a crisis does.
-    const int as = kind == kInterruptRaidWarning || kind == kInterruptPeace ? kInterruptWarning
-                   : kind == kInterruptRaid || kind == kInterruptWar        ? kInterruptCrisis
-                                                                            : kind;
     switch (s.attention) {
         case Attention::Never: break;
         case Attention::Crises:
-            pause = as == kInterruptCrisis;
-            slow = as == kInterruptWarning;
+            pause = crisis;
+            slow = warning;
             break;
         case Attention::Problems:
-            pause = as == kInterruptCrisis || as == kInterruptWarning || as == kInterruptHarvest;
+            pause = crisis || warning || kind == kInterruptHarvest;
             break;
         case Attention::Everything: pause = true; break;
     }
@@ -1391,6 +1371,25 @@ void lose_people(Society &s, Group &g, double dead, double left) {
 
 // --- Problems ---
 
+}  // namespace detail
+
+ProblemStage group_trouble_stage(const Group &g) {
+    // While a failing crop still grows, the outlook may be too hopeful: warn
+    // with a margin that shrinks as the harvest nears, so the player hears in
+    // time to answer it.
+    const int ahead = g.way == Way::Farming && g.year_seasons > 0 ? people::kHarvestSeason + 1 - g.year_seasons : 0;
+    const double margin = ahead > 0 && g.harvest_outlook < 0.85 ? society::kWarningMargin * ahead : 0.0;
+    if (g.hunger > society::kCrisisHunger)
+        return ProblemStage::Crisis;
+    if (g.food_year < society::kWarningFoodYear + margin || g.ration_ahead < society::kWarningRation)
+        return ProblemStage::Warning;
+    if (g.food_year < society::kSignsFoodYear || g.ration_ahead < society::kSignsRation)
+        return ProblemStage::Signs;
+    return ProblemStage::Over;  // no current food trouble
+}
+
+namespace detail {
+
 struct Issue {
     bool any = false;
     ProblemStage stage = ProblemStage::Signs;
@@ -1399,19 +1398,8 @@ struct Issue {
 
 Issue issue_of(SocietyWorld &world, const Society &s, const Group &g) {
     Issue is;
-    // While a failing crop still grows, the outlook may be too hopeful: warn
-    // with a margin that shrinks as the harvest nears, so the player hears in
-    // time to answer it.
-    const int ahead = g.way == Way::Farming && g.year_seasons > 0 ? people::kHarvestSeason + 1 - g.year_seasons : 0;
-    const double margin = ahead > 0 && g.harvest_outlook < 0.85 ? society::kWarningMargin * ahead : 0.0;
-    if (g.hunger > society::kCrisisHunger)
-        is.stage = ProblemStage::Crisis;
-    else if (g.food_year < society::kWarningFoodYear + margin || g.ration_ahead < society::kWarningRation)
-        is.stage = ProblemStage::Warning;
-    else if (g.food_year < society::kSignsFoodYear || g.ration_ahead < society::kSignsRation)
-        is.stage = ProblemStage::Signs;
-    else
-        return is;
+    is.stage = group_trouble_stage(g);
+    if (is.stage == ProblemStage::Over) return {};
     is.any = true;
     // The cause: the weather's biggest bite this year, or a people its land
     // can't feed. Before the new year's crops show anything, and once hunger

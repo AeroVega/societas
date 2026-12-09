@@ -2,6 +2,7 @@
 
 ## Reports
 
+- [A Believable Landscape](a-believable-landscape.md)
 - [Sprint 14: graphics believability](graphics-believability.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
@@ -25,13 +26,12 @@ Each kickoff is a future agent's assignment, not a claim that the sprint has sta
 
 **Track B: Part 2 and presentation.** These are independent of Track A and of each other; they can run in parallel.
 
-- [A Believable Landscape](a-believable-landscape-kickoff.md): continuous rivers, quiet town badges in place of trouble rings, and foliage that stays readable farther out.
 - [Reading the World](reading-the-world-kickoff.md): instruments that improve with use, wagers on forecasts to earn them, and a recap when you return.
 - [Voices That Stay](voices-that-stay-kickoff.md): chronicle voices tied to a place and a role that recur while the place lasts.
 
 ## Next ideas
 
-- [A visual pass and seasonal river fairs](visual-pass-and-river-fairs.md) (the first three are now the [A Believable Landscape](a-believable-landscape-kickoff.md) kickoff): continuous rivers, quiet town badges in place of trouble rings, foliage that stays readable farther out, and a yearly fair at a river landing to explore.
+- [A visual pass and seasonal river fairs](visual-pass-and-river-fairs.md) proposes a yearly fair at a river landing. [A Believable Landscape](a-believable-landscape.md) covers its first three proposals.
 - [Engagement and retention](engagement-and-retention-ideas.md): a return recap, wagers on forecasts, instruments earned by reading well, player-chosen aspirations, Part 1 choices that pay off in Part 2, recurring place voices, shareable world cards and a historical scrubber.
 
 ## Shared direction for future sprints
