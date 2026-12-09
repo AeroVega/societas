@@ -64,7 +64,10 @@ func _fill() -> void:
 	for c in _box.get_children():
 		c.queue_free()
 	_box.add_child(UiTheme.heading("Begin the age of life", UiTheme.FONT_SIZE + 10))
-	_box.add_child(UiTheme.note("Billions of years will pass in a film: life starts, fills the air with oxygen, comes ashore and spreads, until the first species that makes tools appears. Then the main game begins, with that species."))
+	var survey: Dictionary = main.state.get("hardships", {})
+	if not survey.is_empty():
+		_box.add_child(UiTheme.note("Ease %d%%      Steadiness %d%%      Time %.2f billion Earth years" % [
+			roundi(survey["ease"] * 100.0), roundi(survey["steadiness"] * 100.0), float(survey["years"]) / 1e9]))
 	_box.add_child(UiTheme.heading("These lock for good"))
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -82,16 +85,6 @@ func _fill() -> void:
 		grid.add_child(v)
 	_box.add_child(grid)
 	_box.add_child(UiTheme.note("After this, nothing above can change: no brushes, no acts, no settings. Your power becomes the weather over one region at a time, paid for with mana."))
-	_box.add_child(UiTheme.heading("What your world hands the story"))
-	for seed in preview.get("seeds", []):
-		var row := VBoxContainer.new()
-		var title := Label.new()
-		title.text = ("+  " if seed.get("advantage", true) else "–  ") + String(seed["title"])
-		title.add_theme_color_override("font_color", Color(0.62, 0.90, 0.70) if seed.get("advantage", true) else UiTheme.WARN)
-		row.add_child(title)
-		var text := UiTheme.note(seed["text"])
-		row.add_child(text)
-		_box.add_child(row)
 	var ready: bool = preview.get("ready", false)
 	if not ready:
 		var why := Label.new()

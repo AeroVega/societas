@@ -65,14 +65,14 @@ func run(main_node: Node, out_path: String) -> void:
 	var results := []
 	var t_start := Time.get_ticks_usec()
 	var part1 := not OS.get_cmdline_user_args().has("--part2-only")
-	var part1_only := ""  # --only=<text> picks the segments of both parts whose label holds it
+	var only := ""  # --only=<text> picks segments in either part by label
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--segment-seconds="):
 			segment_seconds = clampf(float(a.trim_prefix("--segment-seconds=")), 3.0, 60.0)
 		elif a.begins_with("--only="):
-			part1_only = a.trim_prefix("--only=")
+			only = a.trim_prefix("--only=")
 	for seg in (SEGMENTS if part1 else []):
-		if part1_only != "" and not String(seg[0]).contains(part1_only):
+		if only != "" and not String(seg[0]).contains(only):
 			continue
 		# Each segment starts from the same planet, so events don't pile up.
 		if String(seg[2]) in ["age", "ages", "comets"]:
@@ -80,22 +80,18 @@ func run(main_node: Node, out_path: String) -> void:
 			while not main.state.get("has_planet", false) or main.state.get("busy", true) or main._fate_seen < 0:
 				await tree.process_frame
 		results.append(await _segment(tree, seg[0], seg[1] if seg[1] is int else main.part2_speed(seg[1]), seg[2]))
-	var late := ""
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--part2-save="):
-			late = a.trim_prefix("--part2-save=")
-	if late != "":
-		await _load_part2(tree, late)
-	else:
-		await _enter_part2(tree)
-	var only := ""  # --only=<text>: the Part 2 segments whose label holds it (a quick look at one zoom)
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--only="):
-			only = a.trim_prefix("--only=")
-	for seg in PART2_SEGMENTS:
-		if only != "" and not String(seg[0]).contains(only):
-			continue
-		results.append(await _segment(tree, seg[0], seg[1] if seg[1] is int else main.part2_speed(seg[1]), seg[2]))
+	var part2_segments := PART2_SEGMENTS.filter(func(seg): return only == "" or String(seg[0]).contains(only))
+	if not part2_segments.is_empty():
+		var late := ""
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--part2-save="):
+				late = a.trim_prefix("--part2-save=")
+		if late != "":
+			await _load_part2(tree, late)
+		else:
+			await _enter_part2(tree)
+		for seg in part2_segments:
+			results.append(await _segment(tree, seg[0], seg[1] if seg[1] is int else main.part2_speed(seg[1]), seg[2]))
 	main.set_tool(-1)
 	var all_frames := PackedFloat64Array()
 	for r in results:
@@ -162,7 +158,7 @@ func _load_part2(tree: SceneTree, path: String) -> void:
 	Game.set_setting("attention", 0)
 	main.sim.load_bytes(FileAccess.get_file_as_bytes(path))
 	main.set_paused(true)
-	main._forget_life()
+	main._forget_planet()
 	while main.state.get("busy", true) or not main.state.get("locked", false):
 		await tree.process_frame
 	main._attention_sent = -1

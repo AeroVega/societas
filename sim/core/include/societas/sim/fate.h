@@ -61,7 +61,7 @@ enum class ActKind : int32_t {
     None = 0,
     Comet = 1,        // an icy comet: water in, a crater, a short warm pulse
     VolcanicAge = 2,  // a volcanic age: carbon dioxide and water vapour for millions of years, a lava province
-    MoonImpact = 3,   // a giant impact that makes a moon (once, before first life)
+    MoonImpact = 3,   // a giant impact that makes a moon (once, in Part 1)
 };
 constexpr int32_t kLastActKind = 3;
 

@@ -299,6 +299,9 @@ public:
     // slopes give the year's rain there: what the annual rain and the normals use.
     void year_wind_at(int fine_cell, double &east, double &north) const;
     double year_orographic_factor(int fine_cell) const;
+    // The annual temperature and rain at one fine cell, with the same lapse
+    // rate and windward/lee adjustment as the Part 2 normals.
+    void annual_land_at(int fine_cell, double height_m, double &temp_c, double &rain_mm) const;
 
 private:
     void restore_base();
