@@ -17,17 +17,24 @@ Lasting decisions from these sprints are in the [technical design's decision log
 
 Each kickoff is a future agent's assignment, not a claim that the sprint has started. A kickoff defines the intended player experience, the code to read first, what to build, how to prove it and what to hand off. The agent should confirm against the then-current `main` where the project has moved and sharpen the details before changing behavior. Rename a kickoff to the sprint's brief or report (`sprints/sprint-name.md`) when work starts.
 
-**Track A: rebuild Part 1 around how hard life will be.** Do these in order; each depends on the one before. The decisions are in the design notes under [Owner decisions](../design-notes.md#owner-decisions-dec-7-2026).
+### Launch order
 
-1. [The World's Hardships](the-worlds-hardships-kickoff.md): nine hardships in two families, the Ease, Steadiness and Time dials, the ripple and the detail view, replacing first-life odds and cradles.
-2. [Where the Story Begins](where-the-story-begins-kickoff.md): the player's free choice of the first peoples' homeland, the food and water floor, the reach centred on it and higher rewards for harder starts.
-3. [The Hard World's Film](the-hard-worlds-film-kickoff.md): an eon film that is Earth-like for a kind world and dwells on the hard features of a hard one.
+**Start here: two sprints are already in progress.** Leave both kickoff files unchanged while their agents work.
 
-**Track B: Part 2 and presentation.** These are independent of Track A and of each other; they can run in parallel.
+- [The World's Hardships](the-worlds-hardships-kickoff.md) establishes the planet and area hardship readings.
+- [A Believable Landscape](a-believable-landscape-kickoff.md) owns river continuity, distant terrain and foliage, and quiet trouble badges.
 
-- [A Believable Landscape](a-believable-landscape-kickoff.md): continuous rivers, quiet town badges in place of trouble rings, and foliage that stays readable farther out.
-- [Reading the World](reading-the-world-kickoff.md): one local river gauge that improves through use.
-- [Voices That Stay](voices-that-stay-kickoff.md): chronicle voices tied to a place and a role that recur while the place lasts.
+**Next available agent: [Voices That Stay](voices-that-stay-kickoff.md).** No required predecessor for the first slice. Start with an existing place and role in the chronicle. Leave warning behavior, the shared HUD, and the save format alone while the active work is landing. If the slice needs those changes, stop and coordinate instead of expanding scope.
+
+**Then start whichever is unblocked.** These are two separate chains, not a requirement that all of Part 1 finish before any of Part 2.
+
+| After this lands on main | Start this | Why it waits |
+| --- | --- | --- |
+| The World's Hardships | [Where the Story Begins](where-the-story-begins-kickoff.md) | The start-site preview needs the area hardship calculation. |
+| Where the Story Begins | [The Hard World's Film](the-hard-worlds-film-kickoff.md) | The film needs the chosen start as well as the hardship readings and Time from The World's Hardships. |
+| A Believable Landscape | [Reading the World](reading-the-world-kickoff.md) | The river gauge should build on the settled warning and HUD behavior. It does not need the start-site picker. |
+
+Start each handoff from current `main` after its prerequisites land. If Voices That Stay and Reading the World overlap, agree who owns any shared chronicle or saved-state changes before touching those files.
 
 ## Next ideas
 

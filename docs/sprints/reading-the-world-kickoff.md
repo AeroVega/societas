@@ -4,6 +4,10 @@
 
 Give the player a way to read a place better by spending time with it. Start with one river gauge that improves with use. The gauge reads the world; it does not change it.
 
+## When to start
+
+Wait for [A Believable Landscape](a-believable-landscape-kickoff.md) to land on `main` so the gauge inherits quiet warnings. The first gauge does not depend on the Part 1 start-site picker.
+
 ## Build
 
 Start from the then-current `main`. Read the existing flood forecast, warning flow, and save/load code before changing anything. Coordinate with A Believable Landscape before touching shared warning or HUD code. Do not edit either active kickoff.

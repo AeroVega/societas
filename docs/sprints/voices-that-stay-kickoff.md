@@ -4,6 +4,10 @@
 
 The living chronicles give a few voices a season, and each is said once and gone. A player has no one to become attached to. Let some voices recur: the ferryman at one landing, the miller below the rapids, as long as the place and its role last. They are not individuals the simulation tracks. They are the voices the chronicle already produces, keyed to a place and a role, so they stay put and change as the place changes. This is idea 6 in the [engagement and retention ideas](engagement-and-retention-ideas.md), which the owner likes: it makes players want to see what happens to a place without per-person simulation.
 
+## When to start
+
+This is the next independent handoff. While A Believable Landscape is underway, keep the first slice in the existing chronicle. Do not change warning behavior, the shared HUD, or the save format. Coordinate first if the work requires a change to shared code or state.
+
 ## Start from the current game
 
 Start from the then-current `main`; record the source commit, Windows build, seeds and saves. Read `chronicles.h` (how voices are chosen each season and how wrong ones are explained), `chronicles_panel.gd`, the voices drawn on the map (`society_view.gd`), the record, `myths.h` and the places and roles that exist now in `economy.h` and `places_view.gd` (landings, harbours, granaries, mills if any, the works and halls of `culture.h`). Choose roles that already exist in the simulation; do not add roles only to have voices.
