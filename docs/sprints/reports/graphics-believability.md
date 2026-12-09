@@ -1,4 +1,6 @@
-# Sprint 14: Graphics believability, quieter overlays, faster checks
+# Graphics believability, quieter overlays, faster checks
+
+Historical report. The original sprint was numbered 14.
 
 Graphics and tooling only. No simulation change, no save-format change.
 

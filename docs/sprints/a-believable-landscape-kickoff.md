@@ -6,7 +6,7 @@ Make the world more believable and give the player more room to decide where to 
 
 ## Start from the current game
 
-Start from the then-current `main`; record the source commit, Windows build, seeds and saves. Read `society_view.gd` (rivers, rings, settlements), `river_mask.gd`, `trade_view.gd` (routes by travel mode and landings), `scenery_view.gd` and `scenery_assets.gd` (trees and boulders, close up), `region_view.gd`, `graphics_quality.gd`, the warning flow in `part2_hud.gd` and `main.gd` (what a warning or crisis currently pauses, slows or moves), and the [graphics pipeline](../graphics-pipeline.md) and [graphics believability report](graphics-believability.md). Do not duplicate their placement, scale and CI work.
+Start from the then-current `main`; record the source commit, Windows build, seeds and saves. Read `society_view.gd` (rivers, rings, settlements), `river_mask.gd`, `trade_view.gd` (routes by travel mode and landings), `scenery_view.gd` and `scenery_assets.gd` (trees and boulders, close up), `region_view.gd`, `graphics_quality.gd`, the warning flow in `part2_hud.gd` and `main.gd` (what a warning or crisis currently pauses, slows or moves), and the [graphics pipeline](../graphics-pipeline.md) and [graphics believability report](reports/graphics-believability.md). Do not duplicate their placement, scale and CI work.
 
 ## Build
 
