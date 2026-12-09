@@ -14,7 +14,7 @@ Societas now uses drainage to decide where shallow-draft boats can carry goods. 
 
 The skiff, stepped landing and basket sledge use the low silhouettes, faceted edges and warm timber tones in the inspiration images. The sailing hull remains distinct. Both distance bands use the same model scale. The close and regional LODs contain 300/192 triangles for the skiff, 148/72 for the landing and 144/72 for the transfer sledge. Orbit hides the craft and props.
 
-Editable Blender source and the GLB are in [the river assets](../../game/assets/art/rivers/). Use this command to rebuild them with Blender 5.0.1.
+Editable Blender source and the GLB are in [the river assets](../../../game/assets/art/rivers). Use this command to rebuild them with Blender 5.0.1.
 
 ```powershell
 blender --background --factory-startup --python game/assets/art/src/build.py -- river_craft

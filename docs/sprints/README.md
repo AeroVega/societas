@@ -2,14 +2,14 @@
 
 ## Reports
 
-- [Sprint 14: graphics believability](graphics-believability.md)
+- [Sprint 14: graphics believability](reports/graphics-believability.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
 
-- [A Living Town](a-living-town-report.md)
-- [Rivers That Matter](rivers-that-matter-report.md)
-- [Before the First Village](before-the-first-village.md)
-- [Knowledge Travels](knowledge-travels.md)
+- [A Living Town](reports/a-living-town-report.md)
+- [Rivers That Matter](reports/rivers-that-matter-report.md)
+- [Before the First Village](reports/before-the-first-village.md)
+- [Knowledge Travels](reports/knowledge-travels.md)
 
 Lasting decisions from these sprints are in the [technical design's decision log](../technical-design.md#decision-log) and the [design notes](../design-notes.md).
 

@@ -8,7 +8,7 @@ Built a multi-LOD low-poly settlement and harbour asset kit and drove ports, tow
 
 ## Asset Kit
 
-Seven new Blender 5.3.0 asset families (`31` variants, `LOD0` + `LOD1`) were authored in `game/assets/art/src/societas_art.py`, exported deterministically via `game/assets/art/src/build.py` and `game/assets/art/src/preview.py`, and registered in [`game/scripts/scenery_assets.gd`](../../game/scripts/scenery_assets.gd).
+Seven new Blender 5.3.0 asset families (`31` variants, `LOD0` + `LOD1`) were authored in `game/assets/art/src/societas_art.py`, exported deterministically via `game/assets/art/src/build.py` and `game/assets/art/src/preview.py`, and registered in [`game/scripts/scenery_assets.gd`](../../../game/scripts/scenery_assets.gd).
 
 | Family | Paths (`.blend` / `.glb`) | Variants (`LOD0 / LOD1` triangles) |
 | --- | --- | --- |
