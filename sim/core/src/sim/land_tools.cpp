@@ -12,6 +12,10 @@
 
 namespace societas {
 
+bool holds_salt(double hollow_m, double rain_mm, double pet_mm) {
+    return hollow_m >= ground::kHollowM && rain_mm < ground::kDryMm && rain_mm < pet_mm;
+}
+
 using namespace detail;
 
 void LandEdit::save(ByteWriter &w) const {
@@ -344,7 +348,7 @@ RevealPlan plan_reveal(const Society &s, SocietyWorld &world, const Vec3 &where)
                    climate + ").";
         return p;
     }
-    if (p.rain_mm >= ground::kDryMm || p.rain_mm >= p.pet_mm) {
+    if (!holds_salt(p.hollow_m, p.rain_mm, p.pet_mm)) {
         p.reason = "A hollow " + metres(p.hollow_m) + " deep, but the land is too wet: " + climate +
                    ", so rain washes salts away rather than leaving them.";
         return p;

@@ -113,8 +113,15 @@ WorldFacts gather_facts(const Simulation &sim) {
     const auto &tl = cl.annual_land_temperature();
     const auto &to = cl.annual_ocean_temperature();
     const auto &pr = cl.annual_precipitation();
+    const auto extremes = std::minmax_element(share.begin(), share.end());
+    // An isolated islet or inland sea can be smaller than one climate
+    // district. Keep one representative district for the film in that case.
+    const int island = *extremes.second > 0.0f && *extremes.second < 0.5f
+                           ? static_cast<int>(extremes.second - share.begin()) : -1;
+    const int inland_sea = *extremes.first >= 0.5f && *extremes.first < 1.0f
+                               ? static_cast<int>(extremes.first - share.begin()) : -1;
     for (int c = 0; c < n; ++c) {
-        f.land[c] = share[c] >= 0.5f ? 1 : 0;
+        f.land[c] = (share[c] >= 0.5f || c == island) && c != inland_sea;
         f.temp_c[c] = f.land[c] ? tl[c] : to[c];
         f.rain_mm[c] = static_cast<float>(pr[c] * constants::kDaysPerYear);
         f.ice[c] = f.land[c] && tl[c] < -10.0f ? 1 : 0;
@@ -196,17 +203,24 @@ int land_cell_near(const Simulation &sim, int coarse) {
     const double sea = sim.params().ocean_level_m;
     const Vec3 at = coarse_center(sim, coarse);
     int best = -1;
+    int low = -1;
     double best_d = kInf;
+    double low_d = kInf;
     for (int e = m.child_begin(coarse); e < m.child_end(coarse); ++e) {
         const int f = m.child(e);
-        if (elev[f] <= sea + 20.0) continue;
+        if (elev[f] <= sea) continue;
         const double d = angle_between(at, m.fine().center(f));
+        if (d < low_d) {
+            low_d = d;
+            low = f;
+        }
+        if (elev[f] <= sea + 20.0) continue;
         if (d < best_d) {
             best_d = d;
             best = f;
         }
     }
-    return best >= 0 ? best : m.fine().cell_at(at);
+    return best >= 0 ? best : low >= 0 ? low : m.fine().cell_at(at);
 }
 
 // How well an annual mean temperature suits a first thinking species (1 at
@@ -394,20 +408,6 @@ std::vector<StorySeed> story_seeds(const Simulation &sim, const WorldFacts &f) {
                        "live there, so " +
                        (f.shelf_share >= eon::kEarthShelfShare ? "oxygen will come sooner." : "oxygen will come later."),
                    f.shelf_share >= eon::kEarthShelfShare});
-    const LifeState &life = sim.life();
-    if (life.present()) {
-        out.push_back({"cradle", "Life has begun",
-                       "First life appeared at " + place_text(sim.grid().center(life.first_life_cell)) + ", " +
-                           years_text(sim.time_years() - life.first_life_years) + " ago.",
-                       true});
-    } else {
-        const LifeOdds &odds = sim.life_odds();
-        out.push_back({"cradle", "The cradle of life",
-                       "Life will begin at the best cradle, at " + fmt("%.2f", odds.pace) +
-                           " times an Earth-like pace: the sea there averages " + fmt("%.0f", odds.sea_temperature_c) +
-                           " °C.",
-                       odds.pace >= 0.8});
-    }
     return out;
 }
 
@@ -422,15 +422,10 @@ CommitPreview preview_commit(const Simulation &sim) {
         p.reason = "The age of life has already begun.";
     } else if (sim.fate().lost != 0 || sim.fate_reading().stage >= FateStage::Alarm) {
         p.reason = "The planet is in a runaway. Bring it back to a calm climate first.";
-    } else if (!sim.life().present() && sim.life_odds().progress_per_myr <= 0.0) {
-        p.reason = "Life cannot begin here: no sea stays liquid and mild enough.";
+    } else if (sim.climate().ocean_area_share() <= 0.0 || f.land_area <= 0.0) {
+        p.reason = "This world needs both sea and land for the age of life.";
     } else {
-        double best = 0.0;
-        for (size_t c = 0; c < f.food.size(); ++c) best = std::max(best, static_cast<double>(f.food[c]));
-        if (best < 0.1)
-            p.reason = "No land could feed a thinking species: there is too little land, or all of it is desert or ice.";
-        else
-            p.ready = true;
+        p.ready = true;
     }
     return p;
 }
@@ -517,6 +512,9 @@ EonPlan plan_eons(const Simulation &sim) {
     const double R = sim.params().radius_km;
     const uint64_t seed = sim.config().seed;
     const double t0 = sim.time_years();
+    const double t_end = t0 + survey_hardships(sim)->stage.years;
+    const double tools_gap = eon::kEarthToolsAfterAshoreYears * jitter(seed, 3);
+    const double t_ashore = t_end - tools_gap;
     const double steady = steadiness(sim);
     const FateState &fate = sim.fate();
     const double tide = moon_tide(fate.moon_mass, fate.moon_distance);
@@ -531,10 +529,13 @@ EonPlan plan_eons(const Simulation &sim) {
         plan.first_life_years = life.first_life_years;
         plan.first_life_cell = life.first_life_cell;
     } else {
-        plan.first_life_years = t0 + (1.0 - life.progress) / odds.progress_per_myr * 1e6;
+        const double myr = (1.0 - life.progress) / std::max(1e-12, odds.progress_per_myr);
+        plan.first_life_years = t0 + std::min(700.0, myr) * 1e6;
         plan.first_life_cell =
             first_life_cell(cl, sim.shores(), sim.elevation(), sim.params().ocean_level_m, odds);
-        if (plan.first_life_cell < 0) plan.first_life_cell = 0;
+        if (plan.first_life_cell < 0)
+            plan.first_life_cell = static_cast<int>(std::min_element(sim.elevation().begin(), sim.elevation().end()) -
+                                                     sim.elevation().begin());
     }
     const Vec3 cradle = fine.center(plan.first_life_cell);
     const bool shore_route = plan.first_life_cell < static_cast<int>(sim.shores().fine.size()) &&
@@ -543,7 +544,9 @@ EonPlan plan_eons(const Simulation &sim) {
     // Oxygen: sunlit shallow seas host the oxygen makers.
     const double shelf_factor = std::clamp(std::sqrt(eon::kEarthShelfShare / std::max(f.shelf_share, 0.005)), 0.6, 1.6);
     const double oxygen_gap = eon::kEarthOxygenAfterLifeYears * shelf_factor * jitter(seed, 1);
-    const double t_oxygen = std::max(plan.first_life_years + oxygen_gap, t0 + eon::kMinGapYears);
+    const double ashore_gap = eon::kEarthAshoreAfterOxygenYears * (1.2 - 0.2 * steady) * jitter(seed, 2);
+    const double first = std::max(t0, plan.first_life_years);
+    const double t_oxygen = first + (t_ashore - first) * oxygen_gap / (oxygen_gap + ashore_gap);
     h.oxygen_years = t_oxygen;
     h.shelf_share = f.shelf_share;
 
@@ -564,14 +567,12 @@ EonPlan plan_eons(const Simulation &sim) {
 
     // Life ashore: at the coast that grows the most, after an ozone layer and
     // complex life; a steady moon brings it sooner.
-    const double ashore_gap = eon::kEarthAshoreAfterOxygenYears * (1.2 - 0.2 * steady) * jitter(seed, 2);
-    const double t_ashore = t_oxygen + ashore_gap;
     int landing = -1;
     {
-        double best = 0.0;
+        double best = -1.0;
         for (int c = 0; c < n; ++c) {
-            if (!f.coastal[c] || f.ice[c]) continue;
-            const double s = f.food[c] * (1.0 + 0.3 * std::min(tide, 2.0)) * jitter(seed, 1000 + c);
+            if (!f.coastal[c]) continue;
+            const double s = (0.01 + f.food[c]) * (1.0 + 0.3 * std::min(tide, 2.0)) * jitter(seed, 1000 + c);
             if (s > best) {
                 best = s;
                 landing = c;
@@ -596,8 +597,6 @@ EonPlan plan_eons(const Simulation &sim) {
     // The first tool users: where life has long been established, the best mix
     // of food, a mosaic of forest and open land, a mild climate and a coast
     // within reach.
-    const double tools_gap = eon::kEarthToolsAfterAshoreYears * jitter(seed, 3);
-    const double t_end = t_ashore + tools_gap;
     // Around each land cell: the mosaic (land within 450 km, the share that
     // is closed forest) and whether a dry plain lies in reach.
     std::vector<float> mosaic(n, 0.0f);
@@ -637,7 +636,7 @@ EonPlan plan_eons(const Simulation &sim) {
             if (pass == 0 && (cl.land_share()[c] < 0.6f || f.temp_c[c] < 10.0f || f.temp_c[c] > 30.0f ||
                               f.food[c] < 0.2f || land_arrival[c] > t_end - 1.5e8))
                 continue;
-            if (pass == 1 && f.food[c] < 0.05f) continue;
+            if (pass == 1 && (f.food[c] < 0.05f || land_arrival[c] > t_end)) continue;
             const double coast = std::clamp(1.0 - (f.sea_km[c] - 150.0) / 650.0, 0.0, 1.0);
             const double s = std::pow(f.food[c], 0.7) * (0.55 + 0.45 * mosaic[c]) * (0.6 + 0.4 * coast) *
                              (0.5 + 0.5 * mildness(f.temp_c[c])) * (0.75 + 0.25 * dry_near[c]) *
@@ -649,8 +648,12 @@ EonPlan plan_eons(const Simulation &sim) {
         }
     }
     if (origin < 0) {
-        plan.reason = "No land could feed a thinking species.";
-        return plan;
+        // Keep the old homeland rule wherever it has a choice. On an
+        // unusually harsh world the first people start on its best available
+        // land. The start sprint will give this choice to the player.
+        origin = landing;
+        for (int c = 0; c < n; ++c)
+            if (f.land[c] && f.food[c] > f.food[origin] && land_arrival[c] <= t_end) origin = c;
     }
 
     // Arrival per climate cell, for the view: sea life at sea, life ashore on land.

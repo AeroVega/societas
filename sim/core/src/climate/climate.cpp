@@ -1617,6 +1617,19 @@ double Climate::year_orographic_factor(int f) const {
     return orographic_factor(f, e, n, coarse_uplift(f, year_wind(true), year_wind(false)));
 }
 
+void Climate::annual_land_at(int f, double height_m, double &temp_c, double &rain_mm) const {
+    temp_c = 0.0;
+    rain_mm = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        const int c = mapping_.interp_cell(f, k);
+        const double w = mapping_.interp_weight(f, k);
+        temp_c += w * annual_t_land_[c];
+        rain_mm += w * annual_precip_[c];
+    }
+    temp_c -= tuning_.lapse_rate_k_per_km * 1e-3 * height_m;
+    rain_mm *= constants::kDaysPerYear * year_orographic_factor(f);
+}
+
 double Climate::orographic_factor(int f, double we, double wn, double coarse_up) const {
     const double up_f = (we * fine_grad_e_[f] + wn * fine_grad_n_[f]) * 1e-3;
     return std::clamp(1.0 + 6.0 * (up_f - coarse_up), 0.35, 2.5);

@@ -3,6 +3,7 @@
 ## Reports
 
 - [Graphics Believability](reports/graphics-believability.md)
+- [The World's Hardships](the-worlds-hardships.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
 
@@ -18,13 +19,6 @@ Lasting decisions from these sprints are in the [technical design's decision log
 Each kickoff is a future agent's assignment, not a claim that the sprint has started. A kickoff defines the intended player experience, the code to read first, what to build, how to prove it and what to hand off. The agent should confirm against the then-current `main` where the project has moved and sharpen the details before changing behavior. Rename a kickoff to the sprint's brief or report (`sprints/sprint-name.md`) when work starts.
 
 ### Launch order
-
-**Start here: two sprints are already in progress.** Leave both kickoff files unchanged while their agents work.
-
-- [The World's Hardships](the-worlds-hardships-kickoff.md) establishes the planet and area hardship readings.
-- [A Believable Landscape](a-believable-landscape-kickoff.md) owns river continuity, distant terrain and foliage, and quiet trouble badges.
-
-**Resume before adding another sprint.** The two active assignments are paused at usage limits. Resume each on its existing branch when capacity returns and reach one playable checkpoint from each before deciding whether to start Voices That Stay.
 
 **Next available agent: [Voices That Stay](voices-that-stay-kickoff.md).** No required predecessor for the first slice. Start with an existing place and role in the chronicle. Leave warning behavior, the shared HUD, and the save format alone while the active work is landing. If the slice needs those changes, stop and coordinate instead of expanding scope.
 

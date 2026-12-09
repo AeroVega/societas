@@ -67,7 +67,7 @@ TEST_CASE("story seeds each name a physical cause") {
         CHECK_FALSE(s.title.empty());
         CHECK(s.text.size() > 40);
     }
-    for (const char *id : {"steady", "fertile", "barriers", "shelf", "cradle"}) CHECK(ids.count(id) == 1);
+    for (const char *id : {"steady", "fertile", "barriers", "shelf"}) CHECK(ids.count(id) == 1);
     // A moon changes the steadiness seed from a pressure to an advantage.
     WorldConfig moon = earthlike();
     moon.start_moon = true;
@@ -218,7 +218,7 @@ TEST_CASE("the wind the weather tools read does not depend on the speed or the s
     }
 }
 
-TEST_CASE("a world where life cannot begin cannot commit") {
+TEST_CASE("a world without a sea cannot commit") {
     WorldConfig cfg;
     cfg.seed = 2;
     cfg.start_mode = StartMode::Blank;
@@ -424,12 +424,15 @@ TEST_CASE("wide shallow seas bring oxygen sooner") {
     MESSAGE("shelf: ", sa, " / ", sb, "; oxygen gap: ", gap(a) * 1e-9, " / ", gap(b) * 1e-9, " billion years");
     REQUIRE(std::fabs(sa - sb) > 0.001);
     CHECK((sa > sb) == (gap(a) < gap(b)));
-    // The rule: Earth's interval times the square root of Earth's shelf over
-    // this one's, within 0.6 to 1.6 of Earth's.
+    // The shelf factor sets the oxygen interval relative to the following
+    // interval. Both are fitted inside the hardship survey's total span.
     auto factor = [](double s) {
         return std::clamp(std::sqrt(eon::kEarthShelfShare / std::max(s, 0.005)), 0.6, 1.6);
     };
-    CHECK(gap(a) / gap(b) == doctest::Approx(factor(sa) / factor(sb)).epsilon(1e-6));
+    auto relative = [&](const Simulation &s) {
+        return gap(s) / (s.eon().milestones[3].years - s.eon().milestones[2].years);
+    };
+    CHECK(relative(a) / relative(b) == doctest::Approx(factor(sa) / factor(sb)).epsilon(1e-6));
 }
 
 TEST_CASE("words for places, times and amounts") {

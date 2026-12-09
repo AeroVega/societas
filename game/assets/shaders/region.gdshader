@@ -139,7 +139,7 @@ void fragment() {
 		emit += dusk * day_night * exp(-pow((sun_h + 0.02) / (0.048 + 0.03 * v_air.y), 2.0)) * 0.16;
 		emit += (col * night_level * 0.45 + vec3(0.004, 0.007, 0.016)) * night_f;
 	} else {
-		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, 0.0, up, v_current, v_air);
+		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
 	}
 
 	col = apply_surface_indicators(col, up, emit);

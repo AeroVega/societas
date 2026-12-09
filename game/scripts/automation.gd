@@ -2,7 +2,7 @@
 #   --shot=<png path>          capture one screenshot when the planet is ready, then quit
 #   --overlay=<0..6>           overlay for --shot
 #   --load=<save file path>    load this save first, for --shot
-#   --run-to-life              run at the top speed until first life appears (it pauses), for --shot
+#   --hardship=<0..8>          choose a hardship map, for --shot
 #   --view=<yaw,pitch,dist>    camera for --shot (degrees, degrees, radii)
 #   --select=<lat,lon>         select a cell and open the inspector for --shot
 #   --help                     show the help overlay for --shot
@@ -123,7 +123,7 @@ func _open_save() -> void:
 		return
 	main.sim.load_bytes(FileAccess.get_file_as_bytes(path))
 	main.set_paused(true)
-	main._forget_life()
+	main._forget_planet()
 	while main.state.get("busy", true) or not main.state.get("locked", false):
 		await get_tree().process_frame
 	main.set_paused(true)
@@ -135,18 +135,20 @@ func _open_save() -> void:
 
 
 func _single_shot() -> void:
-	if opts.has("clean"):
-		main.ui.visible = false
 	if opts.has("load"):
 		main.sim.load_bytes(FileAccess.get_file_as_bytes(String(opts["load"])))
-		main._forget_life()
-		while main.state.get("busy", true) or main._life_known < 0:
+		main._forget_planet()
+		while main.state.get("busy", true) or main._fate_seen < 0:
 			await get_tree().process_frame
 	if opts.has("dev"):
 		Game.settings.developer_mode = true
 		main._sync_developer_mode()
 		main.ui.on_settings_changed()
 	main.set_overlay(int(opts.get("overlay", "0")))
+	if opts.has("hardship"):
+		main.ui.hardships.select(int(opts["hardship"]), true)
+	if opts.has("clean"):
+		main.ui.visible = false
 	if opts.has("speed"):
 		main.set_speed(int(opts["speed"]))
 	if opts.has("params"):
@@ -175,11 +177,6 @@ func _single_shot() -> void:
 		while int(main.state.get("fate", {}).get("stage", 0)) < int(opts["wait-stage"]):
 			await get_tree().process_frame
 		await get_tree().create_timer(0.6).timeout
-	if opts.has("run-to-life"):
-		main.run_to_life()
-		while not main.state.get("life", {}).get("present", false) or not main.state.get("paused", false):
-			await get_tree().process_frame
-		await get_tree().create_timer(1.8).timeout  # the view glides to the place
 	if opts.has("view"):
 		var v := String(opts["view"]).split(",")
 		main.rig.set_view(deg_to_rad(float(v[0])), deg_to_rad(float(v[1])), float(v[2]))

@@ -4,7 +4,7 @@
 
 The player chooses, where the first peoples begin. Any land can be inspected, but only a site that meets the food and fresh water floor can be confirmed. The choice has a large effect on the early game. A desert start, a river-valley start and a polar start are different games, because the people begin with that place's food, water, warmth, shelter, salt and neighbours, and their first practices, beliefs and routes grow from it.
 
-This is the one accepted exception to the geography pillar (the player places the first people, once, at the commit). Read "The player chooses where the first peoples begin" and the paragraphs after it in the [design notes](../design-notes.md#owner-decisions-dec-7-2026). It builds on [The World's Hardships](the-worlds-hardships-kickoff.md), whose area-scoring function reads how hard a chosen place is; do this sprint after it.
+This is the one accepted exception to the geography pillar (the player places the first people, once, at the commit). Read "The player chooses where the first peoples begin" and the paragraphs after it in the [design notes](../design-notes.md#owner-decisions-dec-7-2026). It builds on [The World's Hardships](the-worlds-hardships.md), whose area-scoring function reads how hard a chosen place is; do this sprint after it.
 
 ## Start from the current game
 

@@ -6,9 +6,8 @@ extends Control
 
 const PANEL_WIDTH := 350
 const FONT_SIZE := 15
-const ZoneBar := preload("res://scripts/ui/zone_bar.gd")
 const HistoryChart := preload("res://scripts/ui/history_chart.gd")
-const FateDial := preload("res://scripts/ui/fate_dial.gd")
+const HardshipPanel := preload("res://scripts/ui/hardship_panel.gd")
 
 # Slider ranges come from the core: the tuning band around the presets, or
 # the engine's full ranges in developer mode. Until the first snapshot:
@@ -37,7 +36,6 @@ var _locked: CheckBox
 var _limits: Dictionary = DEFAULT_LIMITS
 var _band_note: Label
 var _radius_note: Label
-var _zone_bar: Control
 var _readout: Label
 var _history: Control
 var _legend_overlay := 0
@@ -70,8 +68,6 @@ var _state: Dictionary = {}
 var _inspector_dirty := false
 var minimaps: MinimapPanel
 # The planet's fate and its water.
-var _hot_dial: Control
-var _cold_dial: Control
 var _fate_sign: Label
 var _water_label: Label
 var _act_buttons: Array[Button] = []
@@ -87,24 +83,8 @@ var _alarm_text: Label
 var _alarm_revert: Button
 var _place_tween: Tween
 
-# First life.
-const LIFE_FACTORS := [
-	["water", "Liquid water"], ["warmth", "Mild seas"], ["shores", "Cradle coasts"],
-	["vents", "Deep-sea vents"], ["steady", "Steady climate"]]
-var _life_progress: ProgressBar
-var _life_progress_label: Label
-var _life_pace: Label
-var _life_rows := {}        # factor id -> [ProgressBar, Label]
-var _life_factors_box: VBoxContainer
-var _life_hint: Label
-var _life_run: Button
-var _life_done: Label
-var _life_show: Button
-var _pace_samples: Array = []   # [msec, pace], about the last two seconds
-var _coast_ref := -1.0          # cradle coast before the latest change, for "+850 km"
-var _coast_shown := -1.0
-var _coast_delta_until := 0
-var _legend_life := false
+var hardships: Node
+
 # Part 2 (sprint 5).
 var part2: Part2Hud
 var _part1_boxes: Array[VBoxContainer] = []
@@ -241,17 +221,16 @@ func _slider(parent: Control, key: String, title: String, lo: float, hi: float, 
 
 
 # Sprint 9: Part 1's panel no longer scrolls. What a player needs at every
-# moment stays on top (the way into the age of life, life's progress, the
-# planet's fate); the controls sit in five sections, one shown at a time,
+# moment stays on top (the way into the age of life and the hardship readings).
+# Controls sit in five sections, one shown at a time,
 # each picked by an icon; explanations moved into tooltips. Part 2 hides the
 # panel: its own interface is Part2Hud.
-const SECTIONS := [["life", "First life: what helps and holds back life's chemistry"], ["orbit", "Star and orbit"],
+const SECTIONS := [["life", "Hardships and their maps"], ["orbit", "Star and orbit"],
 	["planet", "The planet: size, water, readings and the air over time"], ["sculpt", "Sculpt the land"],
 	["acts", "Acts and the moon"]]
 var _left: PanelContainer
 var _sections: Array[VBoxContainer] = []
 var _section_buttons: Array[Button] = []
-var _status_life: Label
 
 
 func _build_left_panel() -> void:
@@ -283,9 +262,11 @@ func _build_left_panel() -> void:
 	_commit_button.custom_minimum_size = Vector2(0, 40)
 	_commit_button.tooltip_text = "Lock the planet and watch billions of years pass, until the first species that makes tools appears."
 
-	# Always in view: life's progress and the planet's fate.
-	_build_life_status(box)
-	_build_fate_section(box)
+	var summary := VBoxContainer.new()
+	box.add_child(summary)
+	_fate_sign = _note(box, "")
+	_fate_sign.add_theme_color_override("font_color", UiTheme.WARN)
+	_fate_sign.visible = false
 
 	# The sections, one at a time.
 	var tabs := HBoxContainer.new()
@@ -303,7 +284,9 @@ func _build_left_panel() -> void:
 		sec.add_theme_constant_override("separation", 6)
 		box.add_child(sec)
 		_sections.append(sec)
-	_build_life_section(_sections[0])
+	hardships = HardshipPanel.new()
+	add_child(hardships)
+	hardships.setup(main, summary, _sections[0])
 	box = _sections[1]
 
 	# Star and orbit
@@ -315,8 +298,6 @@ func _build_left_panel() -> void:
 	_slider(box, "ratio", "Orbit within zone", 0.95, 1.68, 0.001,
 		func(v): return "%.2f × zone" % v,
 		func(v): _queue_param("orbit_ratio", v))
-	_zone_bar = ZoneBar.new()
-	box.add_child(_zone_bar)
 	_slider(box, "ecc", "Eccentricity", 0.0, 1.0 / 3.0, 0.001,
 		func(v): return "%.3f" % v,
 		func(v): _queue_param("eccentricity", v))
@@ -389,7 +370,7 @@ Shift-scroll sizes the brush, Ctrl-scroll sets its strength; middle-drag moves t
 
 	# Acts and the moon
 	_build_acts_section(_sections[4])
-	_show_section(int(Game.settings.get("part1_section", 0)) if Game.settings.has("part1_section") else 0)
+	_show_section(int(Game.settings.get("part1_section", 1)))
 
 
 func _show_section(i: int) -> void:
@@ -399,96 +380,6 @@ func _show_section(i: int) -> void:
 		_section_buttons[k].set_pressed_no_signal(k == i)
 	if _history and _sections[2].visible:
 		_history_ms = 0
-
-
-# First life: the chemistry so far, its pace against an Earth-like planet's,
-# what each factor contributes, and what holds it back most. Every number
-# comes from the core's odds; this only lays them out.
-# Sprint 9: always in view, one line: life's chemistry so far.
-func _build_life_status(box: VBoxContainer) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	row.mouse_filter = Control.MOUSE_FILTER_PASS
-	row.tooltip_text = "First life: the prebiotic chemistry so far. The first section says what helps and what holds it back."
-	var ic := UiIcons.view("life", 18, Palette.LIFE_RING)
-	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(ic)
-	_life_progress = ProgressBar.new()
-	_life_progress.min_value = 0.0
-	_life_progress.max_value = 1.0
-	_life_progress.show_percentage = false
-	_life_progress.custom_minimum_size = Vector2(0, 14)
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Palette.LIFE_RING
-	fill.set_corner_radius_all(3)
-	_life_progress.add_theme_stylebox_override("fill", fill)
-	_life_progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_life_progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_life_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(_life_progress)
-	_life_progress_label = Label.new()
-	_life_progress_label.add_theme_font_size_override("font_size", FONT_SIZE - 1)
-	_life_progress_label.custom_minimum_size = Vector2(64, 0)
-	_life_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(_life_progress_label)
-	box.add_child(row)
-
-
-# First life: its pace against an Earth-like planet's, what each factor
-# contributes, and what holds it back most. Every number comes from the
-# core's odds; this only lays them out.
-func _build_life_section(box: VBoxContainer) -> void:
-	_life_pace = Label.new()
-	_life_pace.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_life_pace.add_theme_font_size_override("font_size", FONT_SIZE - 1)
-	box.add_child(_life_pace)
-	_life_factors_box = VBoxContainer.new()
-	_life_factors_box.add_theme_constant_override("separation", 2)
-	box.add_child(_life_factors_box)
-	for item in LIFE_FACTORS:
-		var row := HBoxContainer.new()
-		var label := Label.new()
-		label.text = item[1]
-		label.custom_minimum_size = Vector2(118, 0)
-		label.add_theme_font_size_override("font_size", FONT_SIZE - 2)
-		row.add_child(label)
-		var bar := ProgressBar.new()
-		bar.min_value = 0.0
-		bar.max_value = 1.0
-		bar.show_percentage = false
-		bar.custom_minimum_size = Vector2(70, 10)
-		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(bar)
-		var value := Label.new()
-		value.add_theme_font_size_override("font_size", FONT_SIZE - 3)
-		value.add_theme_color_override("font_color", Color(0.72, 0.75, 0.80))
-		value.clip_text = true
-		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(value)
-		_life_factors_box.add_child(row)
-		_life_rows[item[0]] = [bar, value]
-	_life_hint = _note(box, "")
-	_life_hint.add_theme_color_override("font_color", Color(0.98, 0.85, 0.55))
-	_life_hint.mouse_filter = Control.MOUSE_FILTER_PASS
-	_life_run = _button(box, "Run to first life", func(): main.run_to_life())
-	_life_run.tooltip_text = "Top speed until life appears; the game pauses on the moment."
-	_life_done = _note(box, "")
-	_life_done.add_theme_color_override("font_color", Palette.LIFE_RING)
-	_life_show = _button(box, "Show me where", func(): main.show_first_life())
-
-
-# The planet's fate: two dials, warmth toward a runaway greenhouse and cold
-# toward a runaway freeze, and the most advanced warning sign in words.
-func _build_fate_section(box: VBoxContainer) -> void:
-	_hot_dial = FateDial.new()
-	_hot_dial.setup("Greenhouse (Venus)", true)
-	box.add_child(_hot_dial)
-	_cold_dial = FateDial.new()
-	_cold_dial.setup("Freeze (Mars)", false)
-	box.add_child(_cold_dial)
-	_fate_sign = _note(box, "")
-	_fate_sign.add_theme_color_override("font_color", UiTheme.WARN)
-	_fate_sign.visible = false
 
 
 # Water and the acts that change it: an icy comet brings water, a volcanic
@@ -539,7 +430,7 @@ func _build_moon_section(box: VBoxContainer) -> void:
 	_value_labels["moon_mass"].text = "1.00 × the Moon"
 	_value_labels["moon_distance"].text = "60 planet radii"
 	_moon_strike = _button(_moon_design, "Strike: make this moon (O)", func(): main.set_act(3 if main.act_kind != 3 else 0), true)
-	_moon_strike.tooltip_text = "Once, before first life. Click the globe where the impactor strikes."
+	_moon_strike.tooltip_text = "Once in Part 1. Click the globe where the impactor strikes."
 	_act_buttons.append(_moon_strike)
 	_moon_text = _note(box, "")
 
@@ -553,12 +444,8 @@ func _refresh_moon() -> void:
 		_moon_text.text = "A moon %.2f × the Moon's mass at %.0f planet radii. Its tides are %.1f × Earth's, filling tidal pools along the coasts, and it holds the tilt steady." % [
 			f["moon_mass"] / 0.0123, f["moon_distance"], f.get("moon_tide", 0.0)]
 		return
-	var life_present: bool = _state.get("life", {}).get("present", false)
-	_moon_design.visible = not life_present
+	_moon_design.visible = true
 	var wander := "No moon: the tilt wanders up to ±8° over millions of years (now %+.0f°), and the tides are the sun's alone." % f.get("tilt_wander_deg", 0.0)
-	if life_present:
-		_moon_text.text = wander + " The moon-forming era has passed."
-		return
 	var d: Dictionary = main.sim.design_moon(main.moon_mass, main.moon_distance)
 	_moon_text.text = "%s\nThe impact that would make this moon: a body %.2f × this planet's mass at %.1f km/s, %.0f° from straight down. It would leave a %.0f-hour day, a %.0f° tilt and tides %.1f × Earth's." % [
 		wander, d["impactor_mass"], d["speed_kms"], d["angle_deg"], d["day_hours"], d["tilt_deg"], d["tide"]]
@@ -594,8 +481,6 @@ func _water_text(state: Dictionary) -> String:
 
 func _update_fate(state: Dictionary) -> void:
 	var f: Dictionary = state.get("fate", {})
-	_hot_dial.set_value(f.get("hot", 0.0))
-	_cold_dial.set_value(f.get("cold", 0.0))
 	var sign: String = f.get("sign", "")
 	_fate_sign.text = sign
 	_fate_sign.visible = sign != ""
@@ -750,8 +635,8 @@ const OVERLAY_TIPS := [
 	"Biomes: what this climate would support",
 	"Surface winds. Teal: from the east. Orange: from the west",
 	"Sea ice and snow cover",
-	"Cradles: low coasts where tide pools could gather life's chemistry (deep-sea vents work under every sea)",
 	"Surface currents: the heat a current brings (warm poleward, cold toward the equator); streaks drift with the water",
+	"Hardships: choose what to map in the survey cards",
 ]
 
 
@@ -822,7 +707,7 @@ func _build_help() -> void:
 		["Mouse wheel", "Zoom"],
 		["Shift / Ctrl + wheel", "With a brush on: brush size / brush strength"],
 		["Click", "Inspect a cell: values and why"],
-		["1 – 8", "True colour, temperature, rainfall, biomes, winds, ice, cradles of life, ocean currents"],
+		["1 – 8", "True colour, temperature, rainfall, biomes, winds, ice, ocean currents, hardships"],
 		["Shift+S / M / C", "Show or hide the sun, the moon or the clouds"],
 		["F3", "Developer mode: raw cells, full ranges, debug readouts"],
 		["Space", "Pause or resume time"],
@@ -1033,7 +918,6 @@ func _on_snapshot(state: Dictionary) -> void:
 	if not state.get("has_planet", false):
 		return
 	var p: Dictionary = state["params"]
-	var o: Dictionary = state["orbit"]
 	var limits: Dictionary = state.get("limits", DEFAULT_LIMITS)
 	if limits != _limits:
 		_limits = limits
@@ -1047,8 +931,6 @@ func _on_snapshot(state: Dictionary) -> void:
 	_sync_slider("ocean", p["ocean_level_m"], "%+.0f m" % p["ocean_level_m"])
 	_locked.set_pressed_no_signal(p["tidally_locked"])
 	_sliders["day"].editable = not p["tidally_locked"] and _day_limits().y > _day_limits().x
-	_zone_bar.show_orbit(p["zone_distance_au"], o["zone_inner_au"], o["zone_outer_au"], o["semi_major_axis_au"],
-		o["perihelion_au"], o["aphelion_au"])
 
 	var speed_names: PackedStringArray = state.get("speed_names", SimCore.speed_names())
 	_speed_label.text = speed_names[clampi(int(state["speed_index"]), 0, speed_names.size() - 1)]
@@ -1073,7 +955,8 @@ func _on_snapshot(state: Dictionary) -> void:
 		_history_ms = Time.get_ticks_msec()
 		_history.show_history(main.sim.get_history())
 	t = main._prof("hud_chart", t)
-	_update_life(state)
+	if not state.get("busy", false) and int(state.get("planet_serial", -1)) == main._planet_wanted:
+		hardships.update_survey(state.get("hardships", {}))
 	_update_fate(state)
 	_sync_era(state)
 	_refresh_moon()
@@ -1180,149 +1063,6 @@ func _sync_interrupt_banner(state: Dictionary) -> void:
 
 func hide_interrupt() -> void:
 	_stopped_icon.visible = false
-
-
-func _update_life(state: Dictionary) -> void:
-	var life: Dictionary = state.get("life", {})
-	if life.is_empty():
-		return
-	var present: bool = life.get("present", false)
-	var progress: float = life.get("progress", 0.0)
-	var pace: float = life.get("pace", 0.0)
-	var now := Time.get_ticks_msec()
-	_pace_samples.append([now, pace])
-	while _pace_samples.size() > 1 and now - int(_pace_samples[0][0]) > 2000:
-		_pace_samples.pop_front()
-	_life_progress.value = progress
-	_life_factors_box.visible = not present
-	_life_hint.visible = not present
-	_life_run.visible = not present
-	_life_done.visible = present
-	_life_show.visible = present
-	_life_pace.visible = not present
-	if present != _legend_life:
-		_legend_life = present
-		if _legend_overlay == 0:
-			on_overlay_changed(0)  # True colour's note mentions life
-	if present:
-		_life_progress_label.text = "Life"
-		_life_pace.text = ""
-		_life_done.text = _first_life_text(life)
-		return
-	_life_progress_label.text = "%d%%" % int(progress * 100.0)
-	_life_pace.text = _pace_text(life, pace)
-	var factors: Dictionary = life.get("factors", {})
-	for id in _life_rows:
-		var row: Array = _life_rows[id]
-		(row[0] as ProgressBar).value = factors.get(id, 0.0)
-		(row[1] as Label).text = _factor_detail(id, life, state)
-	var hint := _life_hint_text(life)
-	var cut := hint.find(". ")
-	# The cause in a few words; how to answer it on the pointer.
-	_life_hint.text = hint.substr(0, cut + 1) if cut > 0 else hint
-	_life_hint.tooltip_text = hint.substr(cut + 2) if cut > 0 else ""
-	_life_run.text = "Running... (Space stops)" if main.running_to_life else "Run to first life"
-
-
-func _pace_text(life: Dictionary, pace: float) -> String:
-	if pace <= 0.0:
-		return "No pace: the chemistry needs liquid water"
-	# The trend over the last two seconds, so a change shows its effect.
-	var trend := ""
-	var old: float = _pace_samples[0][1]
-	if pace > old * 1.003 + 1e-4:
-		trend = "   ▲ rising"
-	elif pace < old * 0.997 - 1e-4:
-		trend = "   ▼ falling"
-	var per_myr: float = life.get("progress_per_myr", 0.0)
-	var left_myr: float = (1.0 - float(life.get("progress", 0.0))) / maxf(per_myr, 1e-12)
-	return "Pace %.2f × Earth's%s · first cells in %s" % [pace, trend, _myr_text(left_myr)]
-
-
-func _myr_text(myr: float) -> String:
-	if myr < 1.0:
-		return "under a million years"
-	if myr < 1000.0:
-		var rounded: float = myr if myr < 10.0 else (round(myr / 5.0) * 5.0 if myr < 100.0 else round(myr / 10.0) * 10.0)
-		return "about %d million years" % int(round(rounded))
-	return "about %.1f billion years" % (myr / 1000.0)
-
-
-func _factor_detail(id: String, life: Dictionary, state: Dictionary) -> String:
-	var f: float = life.get("factors", {}).get(id, 0.0)
-	match id:
-		"water":
-			return "%d%% of the sea open" % int(round(state.get("climate", {}).get("liquid_ocean_share", 0.0) * 100.0))
-		"warmth":
-			return "seas %.0f °C" % life.get("sea_temperature_c", 0.0)
-		"shores":
-			var km: float = life.get("shore_km", 0.0)
-			return "%s km%s" % [Game._thousands(km), _coast_change(km)]
-		"vents":
-			return "a hot interior" if f >= 0.99 else "less inner heat or sea floor"
-		"steady":
-			return "swung %.1f °C lately" % life.get("climate_swing_c", 0.0)
-	return ""
-
-
-# "+850 km" for a few seconds after the player's edit changes the cradle
-# coast, so a sculpted island shows what it added. Changes the climate makes
-# on its own are not counted.
-func _coast_change(km: float) -> String:
-	var now := Time.get_ticks_msec()
-	if _coast_shown < 0.0:
-		_coast_shown = km
-		_coast_ref = km
-	if absf(km - _coast_shown) >= 20.0:
-		if now - main.last_edit_ms < 2000:
-			if now > _coast_delta_until:
-				_coast_ref = _coast_shown
-			_coast_delta_until = now + 6000
-		_coast_shown = km
-	if now > _coast_delta_until or absf(km - _coast_ref) < 20.0:
-		return ""
-	return " (%s%s)" % ["+" if km > _coast_ref else "−", Game._thousands(absf(km - _coast_ref))]
-
-
-func _life_hint_text(life: Dictionary) -> String:
-	var weakest: String = life.get("weakest", "")
-	var value: float = life.get("factors", {}).get(weakest, 1.0)
-	if value >= 0.97 or weakest == "":
-		return "Nothing holds the chemistry back much. Let time run."
-	match weakest:
-		"water":
-			return "Holding it back: ice. Too much of the sea is frozen. Move the orbit inward, or let carbon dioxide build up at geological speed."
-		"warmth":
-			if life.get("sea_temperature_c", 15.0) < 25.0:
-				return "Holding it back: cold seas, which slow the chemistry. Move the orbit inward, or let carbon dioxide build up."
-			return "Holding it back: hot seas, which break its molecules apart. Move the orbit outward."
-		"shores":
-			return "Holding it back: cradle coasts. Tide pools form on low coasts beside warm, wet, open seas: raise low islands, carve shallow bays, or lower the sea a little. Overlay 7 shows where."
-		"vents":
-			return "Holding it back: deep-sea vents. A smaller planet keeps less inner heat; more cradle coasts make up for it."
-		"steady":
-			return "Holding it back: the climate is still swinging after a change. Let it settle for a few million years."
-	return ""
-
-
-func _first_life_text(life: Dictionary) -> String:
-	var route := "on a warm, low shore" if life.get("route", "") == "shore" else "at the deep-sea vents"
-	return "Life began %s in, %s near %s. Single cells, too small to see from orbit." % [
-		Game.format_age(life.get("first_life_years", 0.0)), route,
-		_lat_lon_text(life.get("latitude_deg", 0.0), life.get("longitude_deg", 0.0))]
-
-
-func _lat_lon_text(lat: float, lon: float) -> String:
-	return "%d°%s %d°%s" % [int(round(absf(lat))), "N" if lat >= 0.0 else "S", int(round(absf(lon))),
-		"E" if lon >= 0.0 else "W"]
-
-
-# The moment life appears (main.gd has paused and turned the view to it).
-func on_first_life(life: Dictionary) -> void:
-	_stopped_icon.set_kind("life", Palette.LIFE_RING)
-	_stopped_icon.tooltip_text = "First life: " + _first_life_text(life)
-	_stopped_icon.visible = true
-	_stopped_until = Time.get_ticks_msec() + 1500
 
 
 func _sync_slider(key: String, value: float, text: String) -> void:
@@ -1453,8 +1193,6 @@ func on_overlay_changed(index: int) -> void:
 		5:
 			_gradient_legend([0.0, 100.0], [Color(0.05, 0.08, 0.12), Color(1, 1, 1)], "% ice or snow")
 		6:
-			_cradle_legend()
-		7:
 			_currents_legend()
 
 
@@ -1511,27 +1249,6 @@ func _gradient_legend(stops: Array, colors: Array, unit: String) -> void:
 	u.text = unit
 	u.add_theme_font_size_override("font_size", FONT_SIZE - 3)
 	labels.add_child(u)
-	_legend_box().add_child(labels)
-
-
-func _cradle_legend() -> void:
-	var g := Gradient.new()
-	g.offsets = PackedFloat32Array(Palette.CRADLE_STOPS.map(func(s): return (s - 0.05) / 0.95))
-	g.colors = PackedColorArray(Palette.CRADLE_COLORS)
-	var tex := GradientTexture1D.new()
-	tex.gradient = g
-	var rect := TextureRect.new()
-	rect.texture = tex
-	rect.stretch_mode = TextureRect.STRETCH_SCALE
-	rect.custom_minimum_size = Vector2(560, 12)
-	_legend_box().add_child(rect)
-	var labels := HBoxContainer.new()
-	for word in ["poor", "fair", "good", "best"]:
-		var l := Label.new()
-		l.text = word
-		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		labels.add_child(l)
 	_legend_box().add_child(labels)
 
 

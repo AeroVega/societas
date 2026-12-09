@@ -5,7 +5,7 @@
 
 uniform sampler2D data_a : filter_nearest, repeat_disable;  // elevation m, temperature C, precipitation mm/yr, ice
 uniform sampler2D data_b : filter_nearest, repeat_disable;  // biome id, wind east, wind north, annual temperature C
-uniform sampler2D data_c : filter_nearest, repeat_disable;  // slope east, slope north (m/km), annual precipitation mm/yr, cradle
+uniform sampler2D data_c : filter_nearest, repeat_disable;  // slope east, slope north (m/km), annual precipitation mm/yr
 uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover, ocean current east, north (m/s), seasonal ice range
 uniform sampler2D data_e : filter_nearest, repeat_disable;  // 8 bits: ash, haze, steam, current heat (fetch_e decodes)
 uniform sampler2D data_f : filter_nearest, repeat_disable;  // 8 bits: life's arrival (two bytes), its cover, wet ground (fetch_f decodes)
@@ -59,7 +59,14 @@ vec3 ripple_colour(vec3 col, float rain_now, float rain_before) {
 uniform float ocean_level = 0.0;
 uniform float radius_m = 6371000.0;
 uniform float exaggeration = 30.0;
-uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall, 3 biomes, 4 winds, 5 ice, 6 cradles, 7 ocean currents
+uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall, 3 biomes, 4 winds, 5 ice, 6 ocean currents, 7 hardships
+uniform sampler2D hardship_map : filter_linear, repeat_enable;
+uniform sampler2D hardship_delta : filter_linear, repeat_enable;
+uniform vec3 hardship_focus = vec3(0.0);
+uniform vec4 hardship_pulse = vec4(0.0);
+uniform int hardship_layer = -2;
+uniform int hardship_delta_layer = -1;
+uniform float hardship_delta_amount = 0.0;
 uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
 uniform float day_night = 1.0;      // 1: show the terminator, 0: even lighting
 uniform float night_level = 0.2;
@@ -108,9 +115,6 @@ uniform vec4 wind_westerly;
 uniform vec4 ice_sea;
 uniform vec4 ice_land;
 uniform vec4 ice_ice;
-uniform float cradle_stops[4];
-uniform vec4 cradle_colors[4];
-uniform vec4 cradle_base;
 uniform vec4 life_ring;
 uniform vec4 current_warm;
 uniform vec4 current_cold;
@@ -367,16 +371,42 @@ vec3 rain_color(float p) {
 	return rain_colors[7].rgb;
 }
 
-// Cradles: low coast glows by how good a cradle its region is (0.05 to 1);
-// 0 is not low coast. Interpolated, the glow fades away from the coast.
-vec3 cradle_color(float v) {
-	if (v <= cradle_stops[0]) return cradle_colors[0].rgb;
-	for (int i = 1; i < 4; i++) {
-		if (v <= cradle_stops[i]) {
-			return mix(cradle_colors[i - 1].rgb, cradle_colors[i].rgb, (v - cradle_stops[i - 1]) / (cradle_stops[i] - cradle_stops[i - 1]));
-		}
+#include "res://assets/shaders/hardship_map.gdshaderinc"
+
+vec2 hardship_uv(vec3 up) {
+	return vec2(0.5 + atan(-up.z, up.x) / 6.2831853,
+		clamp(0.5 - asin(clamp(up.y, -1.0, 1.0)) / 3.14159265, 0.005, 0.995));
+}
+
+vec3 hardship_colour(float land, vec3 up) {
+	vec2 data = texture(hardship_map, hardship_uv(up)).rg;
+	vec3 col = mix(hardship_sea(), hardship_land(data.r / max(0.01, data.g)), land);
+	if (dot(hardship_focus, hardship_focus) > 0.5) {
+		float arc = length(up - hardship_focus);
+		float ring = 1.0 - smoothstep(0.0015, 0.004, abs(arc - 0.026));
+		col = mix(col, vec3(0.97, 0.98, 0.88), ring);
 	}
-	return cradle_colors[3].rgb;
+	return col;
+}
+
+vec3 hardship_ripple(vec3 col, float land, vec3 up) {
+	if (hardship_delta_amount <= 0.001) return col;
+	float glow;
+	bool worse;
+	if (overlay == 7) {
+		if (hardship_layer != hardship_delta_layer) return col;
+		vec2 shift = texture(hardship_delta, hardship_uv(up)).rg;
+		glow = smoothstep(0.015, 0.5, max(shift.r, shift.g));
+		worse = shift.r >= shift.g;
+	} else {
+		// The regular globe lights the point of greatest change. Only the
+		// dedicated survey samples a full geographical difference texture.
+		float at = dot(up, hardship_pulse.xyz);
+		glow = smoothstep(0.997, 0.9995, at);
+		worse = hardship_pulse.w > 0.0;
+	}
+	vec3 tone = worse ? vec3(0.95, 0.33, 0.10) : vec3(0.11, 0.85, 0.82);
+	return mix(col, tone, land * hardship_delta_amount * glow * 0.65);
 }
 
 // True colour: what the surface is made of right now, from the simulation.
@@ -427,15 +457,12 @@ vec3 currents_colour(float land, float ice, vec3 up, vec2 current, float heat) {
 // colour (categories blend as colours, never as numbers). `air` is texture
 // E: ash, haze, steam and the current's heat.
 vec3 overlay_colour(float land, float elev, float temp, float precip, float ice, float wind_u, float annual_rain,
-		vec3 biome, float cradle, vec3 up, vec2 current, vec4 air) {
+		vec3 biome, vec3 up, vec2 current, vec4 air) {
 	vec3 col;
 	if (overlay == 7) {
-		return currents_colour(land, ice, up, current, air.a);
+		return hardship_colour(land, up);
 	} else if (overlay == 6) {
-		// The land and sea dimmed, so the coasts that could hold life stand out.
-		vec3 base = mix(sea_colour(elev, ice), land_colour(elev, annual_rain, ice), land);
-		base = mix(cradle_base.rgb, base, 0.25);
-		return mix(base, cradle_color(cradle), smoothstep(0.01, 0.12, cradle));
+		return currents_colour(land, ice, up, current, air.a);
 	} else if (overlay == 1) {
 		col = temperature_color(temp);
 	} else if (overlay == 2) {
@@ -469,7 +496,7 @@ vec3 cell_color(int id, vec3 up) {
 	vec4 d = fetch_d(id);
 	float land = a.r > ocean_level ? 1.0 : 0.0;
 	float ice = season_ice(a.a, d.a, up);
-	vec3 col = overlay_colour(land, a.r, a.g, a.b, ice, b.g, c.b, biome_colour(b.r), c.a, up, d.gb, fetch_e(id));
+	vec3 col = overlay_colour(land, a.r, a.g, a.b, ice, b.g, c.b, biome_colour(b.r), up, d.gb, fetch_e(id));
 	return overlay == 0 ? with_life(col, land, fetch_f(id), b.a, c.b, ice) : col;
 }
 
