@@ -166,7 +166,7 @@ public:
     int cell_at(const godot::Vector3 &direction) const;
     godot::Dictionary cell_info(int cell) const;
     // Sprint 11: for the continent map: each direction's district and its height above the sea (the globe's surface).
-    godot::Dictionary map_samples(const godot::PackedVector3Array &dirs) const;
+    godot::Dictionary map_samples(const godot::PackedVector3Array &dirs, bool with_height = true) const;
     // Sprint 11: the continent map's picture: `px` square, `half_span_km` from the centre to each side
     // (azimuthal equidistant, north up): sea and land by height, the peoples' lands tinted.
     godot::Ref<godot::Image> continent_map_image(const godot::Vector3 &center, double half_span_km, int px,

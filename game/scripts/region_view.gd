@@ -66,6 +66,22 @@ func setup(main_node: Node) -> void:
 	main.globe.add_surface_material(_material)
 
 
+func set_tree_density(density: PackedFloat32Array) -> void:
+	_material.set_shader_parameter("tree_density", density)
+
+
+func set_river_mask(mask: RiverMask) -> void:
+	mask.upload_to(_material)
+
+
+func set_river_state(state: ImageTexture) -> void:
+	_material.set_shader_parameter("river_reach_data", state)
+
+
+func set_river_flow_time(time: float) -> void:
+	_material.set_shader_parameter("river_flow_time", time)
+
+
 # Builds the patch for the species' homeland, if it is not built already.
 # Returns whether a patch exists. The known land grows as the people spread
 # (sprint 6); the patch follows it in steps of 100 km, finer as it grows. A

@@ -8,20 +8,20 @@
 # The known land is cut into tiles about 20 km across. A tile is sampled
 # once (where its trees and stones stand) and kept until the ground under it
 # changes; by its distance from the camera it draws at LOD0, at LOD1, or (trees)
-# as silhouette cards, thinned, or not at all. All tiles in one band draw
+# as low-poly crowns that give way to the forest texture. All tiles in one band draw
 # through one MultiMesh per mesh, so the draw calls don't grow with the land.
 class_name SceneryView
 extends Node3D
 
 const TILE_KM := 20.0
 const SPACING_KM := 1.2             # the sampling grid inside a tile (up to two trees a sample)
-const TREE_BANDS := [24.0, 110.0, 320.0]   # km from the camera: LOD0, LOD1, CARD
-const CARD_KEEP := 3                # in the card band, one tree in three
-const COARSE_STEPS := 8             # a tile first wanted in the card band is sampled on this coarser grid (and again finely if it comes nearer)
+const TREE_BANDS := [24.0, 72.0, 168.0]  # km from the camera: LOD0, LOD1, CARD
+const BAND_BLEND := [5.0, 15.0, 32.0]  # stagger switches by this distance on either side
+const TILE_REACH := TILE_KM * 0.73     # tile diagonal from its centre, including placement jitter
 const TILES_PER_FRAME := 1          # sampled per frame (the core's calls run on the main thread)
 const RESCAN_S := 0.25
-const REBUILD_S := 0.15             # new tiles and band changes are drawn at most this often
-const UPLOAD_US := 1500             # buffer uploads a frame (µs)
+const REBUILD_S := 0.23             # new tiles and band changes are drawn at most this often
+const UPLOAD_US := 650             # buffer uploads a frame (µs)
 const MAX_TILES := 1400             # tiles held before the farthest out of sight are forgotten
 
 const DRY_MIN_M := 2.0              # a sample is land when the drawn ground stands this far above the sea
@@ -67,20 +67,25 @@ var _bands_key := ""
 var _scan_ms := 0
 var _last_cam := Vector3.ZERO
 var _wanted: Array = []         # tiles to sample, nearest first
-var _assign := {}               # Vector2i -> band (0, 1, 2) for trees
+var _assign := {}               # Vector2i -> bitset of the bands its instances may draw
 var enabled := true
 var instances_drawn := 0
 var _dirty := false
 var _rebuild_ms := 0
 var _tile_serial := 0
 var _seen_version := -1
-var _uploads := {}                  # mesh key -> the tile parts its buffer is to hold (uploaded a few a frame)
+var _uploads := {}                  # mesh key -> [signature, tile parts] to be uploaded
 var _mk_sig := {}               # mesh key -> the tiles and bands its buffer holds
 
 
 func setup(main_node: Node) -> void:
 	main = main_node
 	name = "Scenery"
+	var density := PackedFloat32Array()
+	density.resize(16)
+	for biome in PLANTS:
+		density[biome] = PLANTS[biome][0]
+	main.region_view.set_tree_density(density)
 	SceneryAssets.load_all()
 	var plant_mat := SceneryAssets.material(main, 0)
 	var stone_mat := SceneryAssets.material(main, 3)
@@ -152,6 +157,14 @@ func _step() -> void:
 		_frame = RegionView.frame_at(rv.center)
 		_planet_km = main.state.get("params", {}).get("radius_km", 6371.0)
 		_biomes = main.sim.get_texture_b()
+		for key in _mmi:
+			var instance: MultiMeshInstance3D = _mmi[key]
+			var band := ["LOD0", "LOD1", "CARD"].find(String(key).get_file())
+			instance.set_instance_shader_parameter("foliage_range", true)
+			instance.set_instance_shader_parameter("lod_near", 0.0 if band == 0 else TREE_BANDS[band - 1] / _planet_km)
+			instance.set_instance_shader_parameter("lod_far", TREE_BANDS[band] / _planet_km)
+			instance.set_instance_shader_parameter("foliage_blend", Vector2(
+				0.0 if band == 0 else BAND_BLEND[band - 1], BAND_BLEND[band]) / _planet_km)
 	_collect()
 	var cam: Camera3D = rv.camera
 	if cam == null:
@@ -193,7 +206,7 @@ func _scan(cam: Camera3D) -> void:
 	var up: Vector3 = _frame[0]
 	var tx := target.dot(_frame[2]) * _planet_km
 	var ty := target.dot(_frame[1]) * _planet_km
-	var far: float = TREE_BANDS[2]
+	var far: float = TREE_BANDS[2] + BAND_BLEND[2] + TILE_REACH
 	var reach := far + TILE_KM
 	var i0 := int(floor((tx - reach) / TILE_KM))
 	var i1 := int(floor((tx + reach) / TILE_KM))
@@ -220,11 +233,17 @@ func _scan(cam: Camera3D) -> void:
 				var margin := vp * 0.35
 				if s.x < -margin.x or s.y < -margin.y or s.x > vp.x + margin.x or s.y > vp.y + margin.y:
 					continue
-			var band := 0 if d < TREE_BANDS[0] else (1 if d < TREE_BANDS[1] else 2)
-			assign[key] = band
-			var fine := band < 2
-			if not _pending.has(key) and (not _tiles.has(key) or (fine and _tiles[key].get("coarse", false))):
-				want.append([d, key, fine])
+			var bands := 0
+			for band in TREE_BANDS.size():
+				var near: float = 0.0 if band == 0 else TREE_BANDS[band - 1] - BAND_BLEND[band - 1]
+				var end: float = TREE_BANDS[band] + BAND_BLEND[band]
+				if d + TILE_REACH >= near and d - TILE_REACH <= end:
+					bands |= 1 << band
+			if bands == 0:
+				continue
+			assign[key] = bands
+			if not _pending.has(key) and not _tiles.has(key):
+				want.append([d, key])
 	want.sort_custom(func(a, b): return a[0] < b[0])
 	_wanted = want
 	# Forget tiles well out of sight once many are held (they are sampled again if wanted).
@@ -241,21 +260,19 @@ func _request() -> void:
 	while n < TILES_PER_FRAME and not _wanted.is_empty():
 		var w: Array = _wanted.pop_front()
 		var key: Vector2i = w[1]
-		if _pending.has(key) or (_tiles.has(key) and not (w[2] and _tiles[key].get("coarse", false))):
+		if _pending.has(key) or _tiles.has(key):
 			continue
 		var ts := Time.get_ticks_usec()
-		_sample(key, w[2])
+		_sample(key)
 		main._prof("scenery_sample", ts)
 		n += 1
 
 
-# Samples a tile with the core (on this thread) and leaves the placing to a
-# worker: finely, or for the card band only on a coarser grid (a quarter of
-# the core's work; the far band thins its trees anyway).
-func _sample(key: Vector2i, fine: bool) -> void:
+# Every LOD uses these same samples. A worker selects and places trees and stones.
+func _sample(key: Vector2i) -> void:
 	var dirs := PackedVector3Array()
-	var steps := int(round(TILE_KM / SPACING_KM)) if fine else COARSE_STEPS
-	var spacing := SPACING_KM if fine else TILE_KM / COARSE_STEPS
+	var steps := int(round(TILE_KM / SPACING_KM))
+	var spacing := SPACING_KM
 	var x0 := key.x * TILE_KM
 	var y0 := key.y * TILE_KM
 	for gy in steps:
@@ -265,10 +282,10 @@ func _sample(key: Vector2i, fine: bool) -> void:
 			dirs.append(_dir(x0 + (gx + 0.15 + 0.7 * h) * spacing, y0 + (gy + 0.15 + 0.7 * h2) * spacing))
 	var rv = main.region_view
 	var pts: PackedVector3Array = main.sim.surface_points(rv.center, rv.radius_km, dirs, main.globe.exaggeration_now, true)
-	var ms: Dictionary = main.sim.map_samples(dirs)
+	var ms: Dictionary = main.sim.map_samples(dirs, false)
 	_pending[key] = true
-	var job := {"key": key, "steps": steps, "spacing": spacing, "coarse": not fine, "pts": pts, "cells": ms.get("cells", PackedInt32Array()),
-		"height": ms.get("height_m", PackedFloat32Array()), "biomes": _biomes, "planet_km": _planet_km,
+	var job := {"key": key, "steps": steps, "spacing": spacing, "pts": pts, "cells": ms.get("cells", PackedInt32Array()),
+		"biomes": _biomes, "planet_km": _planet_km,
 		"patch_km": rv.radius_km, "centre": _dir(x0 + TILE_KM * 0.5, y0 + TILE_KM * 0.5), "geo": _geo_key,
 		"rivers": main.society_view.river_mask, "sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0)),
 		"exaggeration": main.globe.exaggeration_now}
@@ -295,27 +312,28 @@ func _place(job: Dictionary) -> void:
 	var steps: int = job["steps"]
 	var pts: PackedVector3Array = job["pts"]
 	var cells: PackedInt32Array = job["cells"]
-	var height: PackedFloat32Array = job["height"]
 	var biomes: PackedByteArray = job["biomes"]
 	var planet_km: float = job["planet_km"]
 	var unit := SceneryAssets.KM_PER_M / planet_km
 	var items := {}
 	var n := pts.size()
-	if cells.size() != n or height.size() != n:
+	if cells.size() != n:
 		_finish(job, items)
 		return
 	var spacing: float = job["spacing"]
-	var coarse: bool = job["coarse"]
 	# Sprint 14: land by the ground as drawn (the sample's own point), and clear of the drawn rivers.
 	var rivers: RiverMask = job["rivers"]
 	var sea_m: float = job["sea_m"]
 	var per_m := float(job["exaggeration"]) / (planet_km * 1000.0)   # drawn radius per metre of height
+	# Reuse the ground already sampled for placement for slopes and treelines.
+	var height := PackedFloat32Array()
+	height.resize(n)
 	var wet := PackedByteArray()
 	wet.resize(n)
 	for k in n:
-		wet[k] = 1 if (pts[k].length() - 1.0) / per_m - sea_m < DRY_MIN_M else 0
-	# Each of a sample's two places; a coarse tile is the card band's already thinned share.
-	var p_tree := spacing * spacing * 0.5 / (CARD_KEEP if coarse else 1)
+		height[k] = (pts[k].length() - 1.0) / per_m - sea_m
+		wet[k] = 1 if height[k] < DRY_MIN_M else 0
+	var p_tree := spacing * spacing * 0.5
 	for idx in n:
 		var h: float = height[idx]
 		if h < 4.0 or wet[idx] == 1:
@@ -369,7 +387,7 @@ func _place(job: Dictionary) -> void:
 						placed = true
 						break
 		# Boulders: on steep and high ground and in the deserts (not drawn in the card band).
-		if not placed and not coarse:
+		if not placed:
 			var dry := 1.0 if biome in [5, 6, 10] else 0.0
 			var p_rock := 0.012 + 0.16 * smoothstep(120.0, 420.0, slope) + 0.06 * smoothstep(1500.0, 3000.0, h) + 0.035 * dry
 			if r2 < p_rock and (rivers.is_empty() or rivers.clearance(rivers.local_of(at)) >= STONE_RIVER_KM):
@@ -397,7 +415,7 @@ static func _add(items: Dictionary, key: String, at: Vector3, s: float, yaw: flo
 
 func _finish(job: Dictionary, items: Dictionary) -> void:
 	_lock.lock()
-	_done[job["key"]] = {"centre": job["centre"], "items": items, "geo": job["geo"], "coarse": job["coarse"]}
+	_done[job["key"]] = {"centre": job["centre"], "items": items, "geo": job["geo"]}
 	_lock.unlock()
 
 
@@ -413,21 +431,6 @@ func _collect() -> void:
 		var t: Dictionary = done[key]
 		if t["geo"] != _geo_key:
 			continue
-		# The card band's thinned copy, made once (a coarse tile is thinned already).
-		var thin := {}
-		for k in t["items"]:
-			if not String(k).begins_with("tree_"):
-				continue
-			var a: PackedFloat32Array = t["items"][k]
-			if t["coarse"]:
-				thin[k] = a
-				continue
-			var b := PackedFloat32Array()
-			var count := a.size() / 16
-			for i in range(0, count, CARD_KEEP):
-				b.append_array(a.slice(i * 16, i * 16 + 16))
-			thin[k] = b
-		t["thin"] = thin
 		_tile_serial += 1
 		t["id"] = _tile_serial      # names this tile's data in the buffers' signatures
 		_tiles[key] = t
@@ -452,33 +455,25 @@ func _rebuild_if_changed() -> void:
 	for k in keys:
 		if not _tiles.has(k):
 			continue
-		var band: int = _assign[k]
+		var bands: int = _assign[k]
 		var t: Dictionary = _tiles[k]
 		for item in t["items"]:
-			var fam := String(item).get_slice("/", 0)
-			var lod := ""
-			var data: PackedFloat32Array
-			if fam.begins_with("tree_"):
-				lod = ["LOD0", "LOD1", "CARD"][band]
-				data = t["thin"][item] if band == 2 else t["items"][item]
-			else:
-				if band >= 2:
+			var tree := String(item).begins_with("tree_")
+			for band in TREE_BANDS.size():
+				if (bands & (1 << band)) == 0 or (not tree and band == 2):
 					continue
-				lod = "LOD0" if band == 0 else "LOD1"
-				data = t["items"][item]
-			var mk := "%s/%s" % [item, lod]
-			if not bufs.has(mk):
-				bufs[mk] = [[], []]
-			bufs[mk][0].append(data)
-			bufs[mk][1].append(t["id"])
+				var mk := "%s/%s" % [item, ["LOD0", "LOD1", "CARD"][band]]
+				if not bufs.has(mk):
+					bufs[mk] = [[], []]
+				bufs[mk][0].append(t["items"][item])
+				bufs[mk][1].append(t["id"])
 	for mk in _mmi:
 		var e: Array = bufs.get(mk, [[], []])
 		var sig_mk := "%d:%d" % [hash(e[1]), (e[1] as Array).size()]
 		if sig_mk == _mk_sig.get(mk, "-"):
 			_uploads.erase(mk)
 			continue  # the same tiles at the same band: the buffer stands
-		_mk_sig[mk] = sig_mk
-		_uploads[mk] = e[0]
+		_uploads[mk] = [sig_mk, e[0]]
 	main._prof("scenery_rebuild", ts)
 	_upload()
 
@@ -489,11 +484,12 @@ func _upload() -> void:
 	var ts := Time.get_ticks_usec()
 	while not _uploads.is_empty() and Time.get_ticks_usec() - ts < UPLOAD_US:
 		var mk: String = _uploads.keys()[0]
-		var parts: Array = _uploads[mk]
+		var upload: Array = _uploads[mk]
 		_uploads.erase(mk)
+		_mk_sig[mk] = upload[0]
 		var mm: MultiMesh = (_mmi[mk] as MultiMeshInstance3D).multimesh
 		var b := PackedFloat32Array()  # (packed arrays copy on access: join into a local)
-		for part in parts:
+		for part in upload[1]:
 			b.append_array(part)
 		var count := b.size() / 16
 		instances_drawn += count - mm.instance_count

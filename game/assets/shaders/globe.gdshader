@@ -96,7 +96,7 @@ void fragment() {
 	if (overlay == 0) {
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_elev, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 1400.0
+			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 1400.0, 0.0, 0.0
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;

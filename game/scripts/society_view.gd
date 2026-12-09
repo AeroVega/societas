@@ -1,5 +1,5 @@
 # The people on the land (sprint 6): their settlements, the known land's
-# rivers in the close-up view, and rings where trouble is coming. Everything
+# rivers in the close-up view, and badges where trouble is coming. Everything
 # drawn here comes from the snapshot; this only places and colours it.
 #
 # - Settlements: one marker a group, sized by its people, warm when fed,
@@ -7,8 +7,8 @@
 #   for bands of foragers.
 # - Rivers: ribbons along the drainage's courses, wider for bigger rivers,
 #   pale and thin when low, broad and muddy when high.
-# - Rings: amber where a warning stands, red where hunger has begun, and,
-#   while a weather tool is armed, where its moved moisture would go.
+# - Trouble badges: amber for a warning, red for hunger. Weather tools
+#   preview where their moved moisture would go.
 # Sprint 7:
 # - Peoples: each people's land a soft disc of its own colour under each
 #   settlement, and its name over its biggest place.
@@ -25,9 +25,8 @@
 class_name SocietyView
 extends Node3D
 
-const RIVER_LIFT_M := 20.0       # ribbons sit this far above the ground as drawn, over the peoples' land tint (sprint 11: 120 before, when they stood on detail the mesh didn't show)
+const RIVER_LIFT_M := 20.0       # skiff paths ride just above the sampled ground
 const RIVER_SPANS := 4
-const RIVER_TEXTURE_WIDTH := 512
 enum RiverPassage { DRY, SHALLOW, RAPIDS, OPEN, LAKE, MOUTH }
 # Sprint 8 (presentation, logged): a village above the flood line stands this
 # share of the way from its district's centre (on the river) toward its higher
@@ -36,7 +35,6 @@ const VILLAGE_SHIFT := 0.3
 
 var main: Node
 var _settlements: MultiMeshInstance3D
-var _rivers: MeshInstance3D
 var _river_geometry_key := ""
 var village_sites := {}              # sprint 14: group id -> where its models stand when that isn't its district's centre (off the river)
 var river_mask := RiverMask.new()   # sprint 14: where the drawn rivers run, for what stands on the land to keep off
@@ -45,7 +43,6 @@ var _river_colour_key := ""
 var _courses: Array = []
 var _river_paths := {}
 var _river_sample_key := ""
-var _river_material: ShaderMaterial
 var _river_state_texture: ImageTexture
 var _river_clock := 0.0
 var river_passage_key := 0
@@ -87,6 +84,7 @@ var _site_labels: Array = []      # [{label: Label, anchor: Vector3}]
 # and the pins where time stopped for something.
 var _settle_groups: Array = []
 var _settle_points := PackedVector3Array()
+var _trouble_badges := {}  # group id -> projected button and its current trouble
 var _mark_list: Array = []
 var _mark_points := PackedVector3Array()
 var _site_list: Array = []
@@ -112,14 +110,11 @@ const TRAFFIC_DOTS_MAX := 96       # all routes together
 const TRAFFIC_DOTS_ROUTE := 8
 const PINS_SHOWN := 4
 # Sprint 14: the overlays rest quietly and the one under the pointer shows (hover_info says which).
-const RING_REST := 0.30             # a warning's ring at rest; the hunger ring a little firmer
-const RING_REST_HUNGER := 0.45
-const RING_FOCUS := 0.85
 const ROUTE_REST_ALPHA := 0.30      # a contact's line at rest, a trade's and a raid's firmer
 const ROUTE_TRADE_ALPHA := 0.50
 const ROUTE_RAID_ALPHA := 0.60
 const FOCUS_COLOUR := Color(1.0, 0.95, 0.80, 0.92)
-var _focus := {}                   # what the pointer is on: {"ring": direction} or {"path": points, "colour": Color, "width_km": float}
+var _focus := {}                   # route under the pointer, with its path, colour and width
 var _focus_lines: MeshInstance3D
 var _focus_key := ""
 
@@ -141,15 +136,6 @@ func setup(main_node: Node) -> void:
 	_settlements.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_settlements.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_settlements)
-	_rivers = MeshInstance3D.new()
-	_rivers.name = "Rivers"
-	_river_material = ShaderMaterial.new()
-	_river_material.shader = preload("res://assets/shaders/river_water.gdshader")
-	_river_material.render_priority = 2
-	_rivers.material_override = _river_material
-	_rivers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_rivers.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
-	add_child(_rivers)
 	# Sprint 7: marks, routes and their traffic, names, voices, the river preview.
 	# Territory readability is now handled by the zoom-adaptive cartographic tint & borders
 	# instead of overlapping opaque halo discs.
@@ -228,7 +214,7 @@ func setup(main_node: Node) -> void:
 
 func clear() -> void:
 	_settlements.multimesh.instance_count = 0
-	_rivers.mesh = null
+	main.region_view.set_river_mask(RiverMask.new())
 	_courses.clear()
 	_river_paths.clear()
 	_river_sample_key = ""
@@ -263,6 +249,7 @@ func clear() -> void:
 	_voice_labels.clear()
 	_voice_seen = -1
 	clear_pins()
+	_clear_trouble_badges()
 	for d in _drift + _war_badges:
 		(d["badge"] as Node).queue_free()
 	_drift.clear()
@@ -307,6 +294,7 @@ func _exaggeration() -> float:
 func _forget_placement() -> void:
 	_settle_key = ""
 	_river_geometry_key = ""
+	_river_sample_key = ""
 	_territory_key = ""
 	_route_key = ""
 	_sites_key = ""
@@ -354,6 +342,7 @@ func sync(state: Dictionary) -> void:
 	trade.sync(state)
 	_sync_season(state)
 	places.sync(state)
+	_sync_trouble_badges(state)
 	if town_activity:
 		town_activity.sync(state)
 	_sync_land_marks(state)
@@ -367,9 +356,9 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	var t0 := Time.get_ticks_usec()
-	if _rivers.visible and not main.state.get("paused", true) and not UiMotion.reduced():
+	if main.region_view.active and not river_mask.is_empty() and not main.state.get("paused", true) and not UiMotion.reduced():
 		_river_clock = fposmod(_river_clock + delta, TAU / (48.0 * 0.01))
-		_river_material.set_shader_parameter("flow_time", _river_clock)
+		main.region_view.set_river_flow_time(_river_clock)
 	_frame()
 	main._prof("society_frame", t0)
 
@@ -583,8 +572,7 @@ func river_path(a: Vector3, b: Vector3) -> PackedVector3Array:
 
 
 func _sync_rivers() -> void:
-	_rivers.visible = main.region_view.active
-	if not _rivers.visible:
+	if not main.region_view.active:
 		return
 	var known: Array = _known()
 	var so: Dictionary = main.state.get("society", {})
@@ -608,7 +596,7 @@ func _sync_rivers() -> void:
 		_build_courses(from, to, flow, r["mouth"], known)
 		_river_colour_key = ""
 		_river_state_texture = null
-	var passage_key := hash([geo_key, passage])
+	var passage_key := hash([geometry_key, river_mask.serial, passage])
 	if passage_key != river_passage_key:
 		river_passage_key = passage_key
 		_river_paths.clear()
@@ -619,24 +607,24 @@ func _sync_rivers() -> void:
 	if from.is_empty() or colour_key == _river_colour_key:
 		return
 	_river_colour_key = colour_key
-	# The mesh stays put between land edits. Each reach reads its own
+	# The channel stays put between land edits. Each reach reads its own
 	# seasonal discharge and passage from a small floating-point texture.
-	var height := ceili(float(from.size()) / RIVER_TEXTURE_WIDTH)
+	var height := ceili(float(from.size()) / RiverMask.DATA_WIDTH)
 	var data := PackedFloat32Array()
-	data.resize(RIVER_TEXTURE_WIDTH * height * 2)
+	data.resize(RiverMask.DATA_WIDTH * height * 2)
 	for i in from.size():
 		data[i * 2] = ratio[i]
 		data[i * 2 + 1] = float(passage[i])
-	var sample := Image.create_from_data(RIVER_TEXTURE_WIDTH, height, false, Image.FORMAT_RGF, data.to_byte_array())
+	var sample := Image.create_from_data(RiverMask.DATA_WIDTH, height, false, Image.FORMAT_RGF, data.to_byte_array())
 	if _river_state_texture == null:
 		_river_state_texture = ImageTexture.create_from_image(sample)
-		_river_material.set_shader_parameter("reach_data", _river_state_texture)
+		main.region_view.set_river_state(_river_state_texture)
 	else:
 		_river_state_texture.update(sample)
 
 
-# Sample once per course edit. The same anchored bends place the ribbon,
-# moving hull, and bank mask, including at tributary joins.
+# The same centre line puts skiffs on water and keeps scenery off it. The mouth's
+# visible water continues through the shore while its navigable course keeps its endpoint.
 func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: PackedFloat32Array,
 		mouth: PackedByteArray, known: Array) -> void:
 	_courses.clear()
@@ -648,62 +636,30 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 	var dirs := PackedVector3Array()
 	for i in from.size():
 		var a := from[i]
-		var b := to[i]
-		if mouth[i] != 0:
-			b = a.slerp(b, 0.5)
+		var b := a.slerp(to[i], 0.5) if mouth[i] != 0 else to[i]
 		var side := a.cross(b).normalized()
 		var width := clampf(0.9 + 1.3 * log(maxf(flow[i], 1.5) / 1.5) / log(10.0), 0.9, 5.0)
 		var bend := minf(a.angle_to(b) * 0.075, 2.8 / planet_km) * sin(a.x * 773.0 + a.z * 439.0)
 		var path := PackedVector3Array()
 		for j in RIVER_SPANS + 1:
 			var t := float(j) / RIVER_SPANS
-			var p := a.slerp(b, t)
+			var at := a.slerp(b, t)
 			if j > 0 and j < RIVER_SPANS:
-				p = (p + side * (sin(t * PI) * bend)).normalized()
-			path.append(p)
-		for j in path.size():
-			var tangent := path[mini(j + 1, RIVER_SPANS)] - path[maxi(j - 1, 0)]
-			var across := path[j].cross(tangent).normalized() * (width * 0.5 / planet_km)
-			dirs.append(path[j])
-			dirs.append((path[j] - across).normalized())
-			dirs.append((path[j] + across).normalized())
-		mask.add_course(path, width * 0.5)
+				at = (at + side * (sin(t * PI) * bend)).normalized()
+			path.append(at)
+		dirs.append_array(path)
+		if mouth[i] != 0:
+			path.append(to[i])
+		mask.add_course(path, width * 0.5, i)
 	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), true)
-	var vertices := PackedVector3Array()
-	var offsets := PackedFloat32Array()
-	var uvs := PackedVector2Array()
-	var reaches := PackedVector2Array()
 	for i in from.size():
 		var points := PackedVector3Array()
 		for j in RIVER_SPANS + 1:
-			var k := (i * (RIVER_SPANS + 1) + j) * 3
-			points.append(placed[k] + placed[k].normalized() * lift)
+			var at := placed[i * (RIVER_SPANS + 1) + j]
+			points.append(at + at.normalized() * lift)
 		_courses.append(points)
-		for j in RIVER_SPANS:
-			for corner in [0, 1, 2, 1, 3, 2]:
-				var k := j + (int(corner) >> 1)
-				var bank := int(corner) % 2
-				var bank_at := (i * (RIVER_SPANS + 1) + k) * 3 + bank + 1
-				var p := placed[bank_at]
-				var delta := p + p.normalized() * lift - points[k]
-				vertices.append(points[k])
-				offsets.append_array([delta.x, delta.y, delta.z])
-				uvs.append(Vector2(float(bank), float(k) / RIVER_SPANS))
-				reaches.append(Vector2(float(i % RIVER_TEXTURE_WIDTH), float(i / RIVER_TEXTURE_WIDTH)))
 	river_mask = mask
-	if vertices.is_empty():
-		_rivers.mesh = null
-		return
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_CUSTOM0] = offsets
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	arrays[Mesh.ARRAY_TEX_UV2] = reaches
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
-		Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
-	_rivers.mesh = mesh
+	main.region_view.set_river_mask(mask)
 
 
 static func _chaikin(pts: PackedVector3Array) -> PackedVector3Array:
@@ -719,36 +675,93 @@ static func _chaikin(pts: PackedVector3Array) -> PackedVector3Array:
 	return out
 
 
-# --- Rings on the land ------------------------------------------------------------------------
+# --- Town trouble ------------------------------------------------------------------------
+
+static func town_troubles(so: Dictionary) -> Dictionary:
+	var problems := {}
+	for problem in so.get("problems", []):
+		if int(problem["stage"]) in [1, 2] and int(problem.get("quiet", 0)) == 0:
+			problems[int(problem["id"])] = problem
+	var towns := {}
+	for group in so.get("groups", []):
+		var problem: Dictionary = problems.get(int(group.get("problem", -1)), {})
+		var stage := int(group.get("trouble_stage", 0))
+		if problem.is_empty() or stage not in [1, 2]:
+			continue
+		towns[int(group["id"])] = {"group": group, "problem": problem, "stage": stage}
+	return towns
+
+
+func _clear_trouble_badges() -> void:
+	for badge in _trouble_badges.values():
+		(badge["button"] as Button).queue_free()
+	_trouble_badges.clear()
+
+
+func _sync_trouble_badges(state: Dictionary) -> void:
+	var troubles := town_troubles(state.get("society", {}))
+	for id in _trouble_badges.keys():
+		if not troubles.has(id):
+			(_trouble_badges[id]["button"] as Button).queue_free()
+			_trouble_badges.erase(id)
+	if troubles.is_empty():
+		return
+	# Use the shifted village sites PlacesView just placed, including those on a river bank.
+	var dirs := PackedVector3Array()
+	for trouble in troubles.values():
+		dirs.append(village_site(trouble["group"]))
+	var known := _known()
+	var anchors: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), main.region_view.active)
+	var index := 0
+	for id in troubles:
+		var trouble: Dictionary = troubles[id]
+		var g: Dictionary = trouble["group"]
+		var problem: Dictionary = trouble["problem"]
+		var icon: String = ["sun", "river", "cold", "people"][clampi(int(problem["kind"]), 0, 3)]
+		var crisis: bool = trouble["stage"] == 2
+		var colour := HUNGER_MARK if crisis else UiTheme.WARN
+		var title := "%s · %s · %s" % [EonFilm._sentence(String(g["place"])),
+			"Hunger" if crisis else "Warning", String(problem["kind_name"]).capitalize()]
+		var lines: Array = [String(problem["cause"]),
+			"Food for %s" % Part2Hud.months(float(g["food_year"]))]
+		var advice := String(problem.get("advice", ""))
+		if advice != "":
+			lines.append(advice)
+		if not _trouble_badges.has(id):
+			var button := UiIcons.button(icon, "", _inspect_trouble.bind(id), "", 22.0)
+			UiIcons.solid(button)
+			var focus := StyleBoxFlat.new()
+			focus.draw_center = false
+			focus.border_color = UiTheme.TEXT
+			focus.set_border_width_all(2)
+			focus.set_corner_radius_all(8)
+			button.add_theme_stylebox_override("focus", focus)
+			button.focus_mode = Control.FOCUS_ALL
+			button.set_meta("pin", true)
+			_overlay.add_child(button)
+			_trouble_badges[id] = {"button": button}
+		var badge: Dictionary = _trouble_badges[id]
+		var button: Button = badge["button"]
+		var glyph: UiIcons.IconView = button.get_meta("icon")
+		if glyph.kind != icon or glyph.colour != colour:
+			glyph.set_kind(icon, colour)
+		button.accessibility_name = title
+		button.accessibility_description = "\n".join(lines)
+		var at := anchors[index] if index < anchors.size() else dirs[index]
+		badge["anchor"] = at + at.normalized() * (0.55 / _planet_km() if main.region_view.active else 0.0)
+		badge["info"] = {"icon": icon, "colour": colour, "title": title, "lines": lines}
+		index += 1
+
+
+func _inspect_trouble(id: int) -> void:
+	var badge: Dictionary = _trouble_badges.get(id, {})
+	if not badge.is_empty():
+		main.ui.part2.inspect_trouble(badge["button"], badge["info"])
+
 
 func _sync_marks() -> void:
 	var marks: Array = []
-	var planet_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
-	for p in main.state.get("society", {}).get("problems", []):
-		var stage: int = p["stage"]
-		if stage != 1 and stage != 2:
-			continue
-		# Sprint 14: a thin, faint ring at rest (it said as much as the pointer on the land does,
-		# and covered the scenery doing it); the ring the pointer is inside is drawn firm, with a
-		# soft fill (a mark's alpha above 1 asks for the fill; globe_common.gdshaderinc).
-		var col := Color(1.0, 0.68, 0.22, RING_REST) if stage == 1 else Color(0.95, 0.25, 0.18, RING_REST_HUNGER)
-		if int(p.get("quiet", 0)) > 0:
-			col.a *= 0.5  # easing: no one at risk now
-		var focused: bool = _focus.has("ring") and (p["direction"] as Vector3).is_equal_approx(_focus["ring"])
-		if focused:
-			col.a = RING_FOCUS + 1.0
-		marks.append({"direction": p["direction"], "angle": maxf(float(p["radius_km"]), 40.0) / planet_km, "color": col})
-		# Where the weather could answer it, when that is elsewhere (a river's upper reaches):
-		# one trouble's at a time (the core's rule: owner decision, Dec 7, 2026; too many distract).
-		var target: Vector3 = p.get("target", p["direction"])
-		if bool(p.get("target_shown", false)):
-			marks.append({"direction": target, "angle": 25.0 / planet_km, "color": Color(col.r, col.g, col.b, 0.5 if focused else 0.22)})
-	# Sprint 9: a ring that breathes where time stopped for something.
-	# At 30 steps a second, so frames faster than that hit the globe's marks cache.
-	var pulse := 0.5 + 0.5 * sin(floorf(Time.get_ticks_msec() / 33.0) * 0.033 * TAU * 0.8)
-	for pin in _pins:
-		var pc: Color = pin["colour"]
-		marks.append({"direction": pin["direction"], "angle": (30.0 + 8.0 * pulse) / planet_km, "color": Color(pc.r, pc.g, pc.b, 0.18 + 0.2 * pulse)})
+	var planet_km := _planet_km()
 	# The armed tool's centre, inside its ring.
 	if main.weather_tool >= 0 and main.rain_hover != Vector3.ZERO:
 		marks.append({"direction": main.rain_hover, "angle": 6.0 / planet_km, "color": Color(1.0, 1.0, 1.0, 0.9)})  # a tool's own feedback stays plain
@@ -1601,7 +1614,22 @@ func _place_labels() -> void:
 		return
 	var taken: Array[Rect2] = []
 	var screen := get_viewport().get_visible_rect()
-	# Pins where time stopped come first: they are why the view is here.
+	# Trouble is readable with or without settlement names.
+	for badge in _trouble_badges.values():
+		var button: Button = badge["button"]
+		var at := _screen_point(cam, badge["anchor"])
+		var size := button.get_combined_minimum_size()
+		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
+		button.visible = screen.intersects(rect)
+		if button.visible:
+			# Lift overlapping badges in screen space so each can be inspected.
+			for other in taken:
+				if rect.intersects(other.grow(2.0)):
+					rect.position.y = other.position.y - size.y - 3.0
+			button.position = rect.position
+			button.size = size
+			taken.append(rect)
+	# Pins mark other events that stopped time.
 	for pin in _pins:
 		var b: Control = pin["button"]
 		var pp := _screen_point(cam, pin["anchor"])
@@ -1821,10 +1849,10 @@ func hover_info(screen: Vector2) -> Dictionary:
 	return info
 
 
-# What the pointer is on lights up (sprint 14): a ring of trouble firm, a route's line bright.
+# A route under the pointer lights up.
 # An empty dictionary lets go (the pointer on nothing, or on the interface).
 func set_focus(focus: Dictionary) -> void:
-	var key := str(focus.get("ring", "")) + str(hash(focus.get("path", PackedVector3Array())))
+	var key := str(hash(focus.get("path", PackedVector3Array())))
 	if key == _focus_key:
 		return
 	_focus_key = key
@@ -1862,6 +1890,10 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return {}
+	for badge in _trouble_badges.values():
+		var button: Button = badge["button"]
+		if button.visible and Rect2(button.position, button.size).has_point(screen):
+			return badge["info"]
 	var so: Dictionary = main.state.get("society", {})
 	var names := {}
 	for q in so.get("peoples", []):
@@ -1944,22 +1976,6 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 	var land_tip := land_info(main.pick(screen))
 	if not land_tip.is_empty():
 		return land_tip
-	# Inside a ring of trouble.
-	var at: Vector3 = main.pick(screen)
-	if at != Vector3.ZERO:
-		var planet_km := _planet_km()
-		for p in so.get("problems", []):
-			var stage: int = p["stage"]
-			if stage != 1 and stage != 2:
-				continue
-			if at.angle_to(p["direction"]) * planet_km <= maxf(float(p["radius_km"]), 40.0):
-				var lines: Array = ["%s people · food for %s" % [Part2Hud.num(p["people"]), Part2Hud.months(float(p["food_year"]))]]
-				var cause := String(p.get("cause", ""))
-				if cause != "":
-					lines.append(cause)
-				return {"icon": "hunger" if stage == 2 else "warning", "colour": HUNGER_MARK if stage == 2 else UiTheme.WARN,
-					"title": "%s: %s" % ["Hunger" if stage == 2 else "Trouble coming", String(p.get("kind_name", "")).capitalize()],
-					"lines": lines, "focus": {"ring": p["direction"]}}
 	return {}
 
 

@@ -161,6 +161,12 @@ static func draw(ci: CanvasItem, kind: String, rect: Rect2, c: Color) -> void:
 				var a := TAU * i / 8.0
 				var d := Vector2(cos(a), sin(a))
 				_line(ci, r, [[0.5 + d.x * 0.27, 0.5 + d.y * 0.27], [0.5 + d.x * 0.38, 0.5 + d.y * 0.38]], c, w)
+		"cold":
+			for i in 3:
+				var ray := Vector2.from_angle(float(i) * PI / 3.0)
+				var a := Vector2(0.5, 0.5) - ray * 0.39
+				var b := Vector2(0.5, 0.5) + ray * 0.39
+				_line(ci, r, [[a.x, a.y], [b.x, b.y]], c, w)
 		"river":
 			var pts: Array = []
 			for i in 13:

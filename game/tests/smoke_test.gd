@@ -201,6 +201,12 @@ func _check_river_mask() -> void:
 		clear = clear and m.clearance(b) >= 1.85
 	_check(clear, "both banks' places clear the river by the margin")
 
+	# An angled tributary reaches the same water footprint as the main course.
+	m.add_course(PackedVector3Array([m.dir_of(Vector2(-8.0, 9.0)), centre]), 1.0, 1)
+	_check(m.clearance(Vector2(-4.0, 4.5)) < -0.95 and m.clearance(Vector2(-0.5, 1.0)) < 0.0,
+		"water covers the tributary and its shared junction")
+	_check(m.clearance(Vector2(2.0, 3.0)) > 0.0, "the opposite bank stays clear")
+
 
 func _check_town_assets_and_activity(sim: RefCounted) -> void:
 	var expected := {

@@ -6,7 +6,7 @@ Give the player a way to read a place better by spending time with it. Start wit
 
 ## When to start
 
-Wait for [A Believable Landscape](a-believable-landscape-kickoff.md) to land on `main` so the gauge inherits quiet warnings. The first gauge does not depend on the Part 1 start-site picker.
+With [A Believable Landscape](a-believable-landscape.md) on `main`, build the gauge on its settled warning and HUD behavior. The first gauge does not depend on the Part 1 start-site picker.
 
 ## Build
 

@@ -15,6 +15,7 @@ extends RefCounted
 const CELL_KM := 12.0
 const REACH_KM := 4.0         # farther than this from a bank, the answer is FAR
 const FAR := 1.0e9
+const DATA_WIDTH := 512
 
 var serial := 0               # names this mask: scenery and places lay out again when it changes
 var _up := Vector3.UP
@@ -22,6 +23,7 @@ var _north := Vector3.FORWARD
 var _east := Vector3.RIGHT
 var _planet_km := 6371.0
 var _seg := PackedFloat32Array()   # ax, ay, bx, by, half width: five floats a segment
+var _style := PackedVector3Array() # reach index, progress and span for each segment
 var _cells := {}                   # Vector2i -> PackedInt32Array of segment indexes
 
 
@@ -59,12 +61,13 @@ func dir_of(p: Vector2) -> Vector3:
 
 
 # A river's centre line (directions on the surface) and its half width in km.
-func add_course(dirs: PackedVector3Array, half_km: float) -> void:
+func add_course(dirs: PackedVector3Array, half_km: float, reach := 0) -> void:
 	var prev := Vector2.ZERO
 	for k in dirs.size():
 		var p := local_of(dirs[k])
 		if k > 0:
 			_add_segment(prev, p, half_km)
+			_style.append(Vector3(reach, float(k - 1) / (dirs.size() - 1), 1.0 / (dirs.size() - 1)))
 		prev = p
 
 
@@ -135,3 +138,44 @@ func pushed(p: Vector2, margin_km: float) -> Vector2:
 			break
 		at += (n[1] as Vector2) * (margin_km - c + 0.05)
 	return at
+
+
+# The regional terrain shader reads the same capsule union as clearance().
+# Each grid texel holds the offset and count of the segments near that cell.
+func upload_to(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("rivers_on", not is_empty())
+	if is_empty():
+		return
+	var cells := _cells.keys()
+	var low: Vector2i = cells[0]
+	var high: Vector2i = low
+	for cell: Vector2i in cells:
+		low = low.min(cell)
+		high = high.max(cell)
+	var size := high - low + Vector2i.ONE
+	var grid := PackedFloat32Array()
+	grid.resize(size.x * size.y * 2)
+	var data := PackedFloat32Array()
+	for i in _style.size():
+		var o := i * 5
+		data.append_array([_seg[o], _seg[o + 1], _seg[o + 2], _seg[o + 3],
+			_seg[o + 4], _style[i].x, _style[i].y, _style[i].z])
+	for cell: Vector2i in cells:
+		var local := cell - low
+		var at := (local.y * size.x + local.x) * 2
+		var indices: PackedInt32Array = _cells[cell]
+		grid[at] = float(data.size() / 4)
+		grid[at + 1] = float(indices.size())
+		for index in indices:
+			data.append_array([float(index * 2), 0.0, 0.0, 0.0])
+	var rows := ceili(float(data.size()) / (DATA_WIDTH * 4))
+	data.resize(rows * DATA_WIDTH * 4)
+	material.set_shader_parameter("river_grid", ImageTexture.create_from_image(
+		Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGF, grid.to_byte_array())))
+	material.set_shader_parameter("river_segments", ImageTexture.create_from_image(
+		Image.create_from_data(DATA_WIDTH, rows, false, Image.FORMAT_RGBAF, data.to_byte_array())))
+	material.set_shader_parameter("river_grid_origin", low)
+	material.set_shader_parameter("river_cell_km", CELL_KM)
+	material.set_shader_parameter("river_up", _up)
+	material.set_shader_parameter("river_east", _east)
+	material.set_shader_parameter("river_north", _north)

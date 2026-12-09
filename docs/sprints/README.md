@@ -3,6 +3,7 @@
 ## Reports
 
 - [Graphics Believability](reports/graphics-believability.md)
+- [A Believable Landscape](a-believable-landscape.md)
 - [The World's Hardships](the-worlds-hardships.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
@@ -34,7 +35,7 @@ Start each handoff from current `main` after its prerequisites land. If Voices T
 
 ## Next ideas
 
-- [A visual pass and seasonal river fairs](visual-pass-and-river-fairs.md) (the first three are now the [A Believable Landscape](a-believable-landscape-kickoff.md) kickoff): continuous rivers, quiet town badges in place of trouble rings, foliage that stays readable farther out, and a yearly fair at a river landing to explore.
+- [A visual pass and seasonal river fairs](visual-pass-and-river-fairs.md) ([A Believable Landscape](a-believable-landscape.md) covers its first three proposals): continuous rivers, quiet town badges in place of trouble rings, foliage that stays readable farther out, and a yearly fair at a river landing to explore.
 - [Engagement and retention](engagement-and-retention-ideas.md): links to the local instrument and recurring voice kickoffs, player-led aspirations, and parked ideas for world cards and a history scrubber.
 
 ## Shared direction for future sprints
