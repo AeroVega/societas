@@ -375,6 +375,17 @@ private:
 // --- Part 2's state (saved) ---------------------------------------------------------
 
 struct Society {
+    // A single local river gauge. A completed high-water season earns the
+    // improved reading; inspection itself never changes this state.
+    int32_t gauge_cell = -1;
+    int64_t gauge_first_season = 0;
+    bool gauge_improved = false;
+    bool gauge_active = false;
+    double gauge_last_flow = 1.0;
+    double gauge_expected_flow = 1.0;
+    bool gauge_high_water() const {
+        return gauge_active && (gauge_last_flow > 1.5 || (gauge_improved && gauge_expected_flow > 1.5));
+    }
     double mana = 0.0;
     // The people's calendar: seasons since it began; season % 4 is 0 to 2
     // while the crops grow, the harvest ends season 2, and 3 is the lean season.

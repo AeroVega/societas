@@ -1422,6 +1422,17 @@ Dictionary SimCore::get_state() const {
     society["earned"] = static_cast<int64_t>(so.earned);
     society["plain_water"] = so.plain_water;
     society["plain_seasons"] = so.plain_seasons;
+    if (s.grid && so.gauge_cell >= 0 && so.gauge_cell < s.grid->cell_count()) {
+        Dictionary gauge;
+        gauge["direction"] = to_godot(s.grid->center(so.gauge_cell));
+        gauge["improved"] = so.gauge_improved;
+        gauge["active"] = so.gauge_active;
+        gauge["has_reading"] = so.gauge_active && so.season > so.gauge_first_season;
+        gauge["last_flow"] = so.gauge_last_flow;
+        gauge["expected_flow"] = so.gauge_expected_flow;
+        gauge["high_water"] = so.gauge_high_water();
+        society["river_gauge"] = gauge;
+    }
     Array groups, problems, weather;
     const int cells = s.grid ? s.grid->cell_count() : 0;
     for (const auto &g : so.groups) {

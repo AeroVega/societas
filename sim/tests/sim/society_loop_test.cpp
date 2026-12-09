@@ -150,6 +150,77 @@ TEST_CASE("clear skies over the upper river bring its flood down") {
     CHECK(season_food(y, Way::Farming, calmer).total > season_food(y, Way::Farming, flood).total);
 }
 
+TEST_CASE("a river gauge learns only from a completed high water season") {
+    Simulation sim;
+    committed(sim);
+    SocietyWorld &world = sim.society_world_mut();
+    Society quiet = sim.society();
+    Species species = sim.species();
+    REQUIRE(quiet.gauge_cell >= 0);
+    const int cell = quiet.gauge_cell;
+    quiet.gauge_first_season = quiet.season;
+    refresh_outlooks(quiet, world, species, quiet.season_start_years);
+    CHECK(quiet.gauge_expected_flow <= 1.5);
+    CHECK_FALSE(quiet.gauge_improved);
+    Society improved_quiet = quiet;
+    improved_quiet.gauge_improved = true;
+    CHECK_FALSE(improved_quiet.gauge_high_water());
+    Society played = quiet;
+    played.mana = 100.0;
+    REQUIRE(cast_weather(played, world, species, WeatherTool::Rain, world.grid().center(cell),
+                         played.season_start_years, 0.0, 0.0));
+    Society flood = played;
+    CHECK(flood.gauge_expected_flow > 1.5);
+    CHECK_FALSE(flood.gauge_improved);
+    CHECK_FALSE(flood.gauge_high_water());
+    Society improved_flood = flood;
+    improved_flood.gauge_improved = true;
+    CHECK(improved_flood.gauge_high_water());
+    advance_society(flood, world, species, flood.season_end_years());
+    CHECK(flood.gauge_last_flow > 1.5);
+    CHECK(flood.gauge_improved);
+    CHECK(flood.gauge_high_water());
+    ByteWriter writer;
+    flood.save(writer);
+    ByteReader reader(writer.bytes().data(), writer.bytes().size());
+    Society restored;
+    REQUIRE(restored.load(reader, world.grid().cell_count()));
+    CHECK(restored.gauge_cell == cell);
+    CHECK(restored.gauge_improved);
+    CHECK(restored.gauge_last_flow == doctest::Approx(flood.gauge_last_flow));
+    Society dry_channel = flood;
+    for (int c : world.drainage().order) {
+        if (!world.drainage().river(c)) {
+            dry_channel.gauge_cell = c;
+            break;
+        }
+    }
+    REQUIRE_FALSE(world.drainage().river(dry_channel.gauge_cell));
+    refresh_outlooks(dry_channel, world, species, dry_channel.season_start_years);
+    CHECK_FALSE(dry_channel.gauge_active);
+    CHECK_FALSE(dry_channel.gauge_high_water());
+    CHECK(dry_channel.gauge_improved);
+}
+
+TEST_CASE("a world saves and reopens its earned river gauge") {
+    Simulation sim;
+    committed(sim);
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    run_years(sim, 0.3); // let the season in which the gauge appeared finish
+    const int cell = sim.society().gauge_cell;
+    REQUIRE(cell >= 0);
+    const Vec3 at = sim.society_world_mut().grid().center(cell);
+    sim.apply(Command::rain(at));
+    run_years(sim, 1.0);
+    REQUIRE(sim.society().gauge_improved);
+    const auto bytes = sim.save();
+    Simulation restored;
+    std::string error;
+    REQUIRE(restored.load(bytes.data(), bytes.size(), error));
+    CHECK(restored.society().gauge_cell == cell);
+    CHECK(restored.society().gauge_improved);
+}
+
 TEST_CASE("Part 2 begins at the homeland's spring, with the whole growing season ahead") {
     for (const uint64_t seed : {1ull, 2ull, 3ull}) {
         Simulation sim;
