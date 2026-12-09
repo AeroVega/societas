@@ -24,6 +24,8 @@ Each kickoff is a future agent's assignment, not a claim that the sprint has sta
 - [The World's Hardships](the-worlds-hardships-kickoff.md) establishes the planet and area hardship readings.
 - [A Believable Landscape](a-believable-landscape-kickoff.md) owns river continuity, distant terrain and foliage, and quiet trouble badges.
 
+**Resume before adding another sprint.** The two active assignments are paused at usage limits. Resume each on its existing branch when capacity returns and reach one playable checkpoint from each before deciding whether to start Voices That Stay.
+
 **Next available agent: [Voices That Stay](voices-that-stay-kickoff.md).** No required predecessor for the first slice. Start with an existing place and role in the chronicle. Leave warning behavior, the shared HUD, and the save format alone while the active work is landing. If the slice needs those changes, stop and coordinate instead of expanding scope.
 
 **Then start whichever is unblocked.** These are two separate chains, not a requirement that all of Part 1 finish before any of Part 2.

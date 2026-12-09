@@ -95,7 +95,7 @@ The opening’s 1,500 km known-land reach is an opening limit, not the size of P
 
 Keep time in the player’s hands. Fast-forward is useful through quiet stretches, especially early on. Give players a slow pace that leaves room to watch a busy harbor or explore a region in the middle and late game. Do not force a slowdown or a camera move because something happened elsewhere. Local playback can help with what the player inevitably misses.
 
-**Normal Part 2 speed range.** The slowest unpaused speed is one simulated second per real second. Cap normal fast-forward at one Earth month per real second, using Earth units rather than the current planet’s month or season. Developer mode may keep higher speeds for testing. The eons film and local history playback have separate pacing. Check the live presets in a quiet early camp and a busy later settlement.
+**Normal Part 2 speed range.** The slowest unpaused speed is one simulated second per real second. Cap normal fast-forward at one Earth month per real second, using Earth units rather than the current planet’s month or season. Developer mode may keep higher speeds for testing. The eons film and local history playback have separate pacing. Check the live presets in a quiet early camp and a busy later settlement. For the first arrival, playtest one simulated hour per real second as a candidate default, not a settled preset. Check whether a player can follow a full day at the first camp without immediately reaching for fast-forward. Keep the confirmed minimum and cap.
 
 ### Capabilities, not a universal ladder
 
