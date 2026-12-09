@@ -62,13 +62,15 @@ double flood(const LandYield &y, const SeasonWeather &w) {
     return y.river ? std::clamp((w.river - 1.45) / 1.2, 0.0, 1.0) : 0.0;
 }
 
-bool fuel(Ctx &x, int cell, const LandYield &y, const SeasonWeather &w) {
+bool fuel(SocietyWorld &world, int cell, const LandYield &y, const SeasonWeather &w) {
     // Timber, scrub, dry grass and dung can all keep a fire. Heavy rain
     // makes sparse fuel unreliable until the band can keep some dry.
     const double biomass = y.forage - y.forage_water + 0.25 * y.herd;
-    return make_rate(x.world, cell, economy::kTimber) > 0.15 ||
+    return make_rate(world, cell, economy::kTimber) > 0.15 ||
            (biomass > 3.0 && w.rain < 1.8);
 }
+
+bool fuel(Ctx &x, int cell, const LandYield &y, const SeasonWeather &w) { return fuel(x.world, cell, y, w); }
 
 void record(Ctx &x, const Group &g, RecordKind kind, const std::string &title, const std::string &what,
             const std::string &cause, const std::string &next, int cell = -1) {
@@ -101,6 +103,18 @@ double stored_at(const Group &g, int cell) {
 }
 
 }  // namespace
+
+void survival_opening(SocietyWorld &world, int cell, Survival &h, double &stores_years, double &winter, bool chosen) {
+    // The opening band is a band in every land (hearths and hides are learned
+    // as the winter asks, as before). A people that appeared where winters are
+    // hard arrives with provisions for them: a share of a year's food in hand
+    // that grows with the cold past the point where shelter alone fails (only
+    // for a start the player chose; the unchosen opening is unchanged).
+    h = Survival{};
+    h.home = Home::Band;
+    winter = cold(world.land(cell), SeasonWeather{}, 3);
+    stores_years = 0.15 + (chosen ? 0.2 * std::clamp(winter - 0.35, 0.0, 0.9) : 0.0);
+}
 
 double survival_capacity(const Group &g) {
     switch (g.survival.home) {

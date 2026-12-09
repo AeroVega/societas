@@ -288,7 +288,34 @@ func _age_of_life() -> void:
 		"the lock list is complete")
 	_check(preview.get("seeds", []).size() >= 4, "and the native film still receives its geography")
 	var tilt: float = main.state["params"]["axial_tilt_deg"]
-	main.commit_panel._confirm()
+	# The start sprint: the way on is the picker, which greys out what fails the floor.
+	main.commit_panel._choose_start()
+	await _wait_for(func(): return main.start_picker.is_open and not main.start_picker.reading.is_empty(), 60.0)
+	_check(main.start_picker.is_open and not main.commit_panel.is_open, "the way on from the lock list is the start picker")
+	var suggested: Dictionary = main.start_picker.reading
+	_check(suggested["passes"] and suggested["land"], "it begins at a place that passes the floor")
+	_check(suggested["begins"].size() >= 5 and not String(suggested["water_text"]).is_empty(), "and says what the people start with")
+	_check(suggested["hardships"]["readings"].size() == 9, "and how hard the place is, with its causes")
+	_check(main.globe.overlay == Globe.HARDSHIPS, "the globe shows the floor's map")
+	# A place that fails cannot be confirmed; the picker offers the nearest that passes.
+	var failing := Vector3.ZERO
+	for c in range(0, int(main.state["cell_count"]), 53):
+		var r: Dictionary = main.sim.start_reading(main.sim.cell_center(c))
+		if not r.is_empty() and r["land"] and not r["passes"]:
+			failing = main.sim.cell_center(c)
+			break
+	_check(failing != Vector3.ZERO, "the default world has land that fails the floor")
+	main.start_picker.pick(failing)
+	_check(not main.start_picker.reading["passes"] and main.start_picker.reading["has_nearest"], "a failing place is refused and the nearest passing one offered")
+	main.start_picker._confirm()
+	await tree.create_timer(0.3).timeout
+	_check(not main.state.get("locked", false) and main.start_picker.is_open, "a place that fails cannot begin the story")
+	main.start_picker.pick(main.start_picker.reading["nearest_direction"])
+	_check(main.start_picker.reading["passes"], "the nearest place passes")
+	main.start_picker.pick(suggested["direction"])
+	var chosen_at: Vector3 = main.start_picker.reading["direction"]
+	var opening_mana: float = main.start_picker.reading["opening_mana"]
+	main.start_picker._confirm()
 	await _wait_for(func(): return main.state.get("locked", false), 30.0)
 	_check(main.state.get("locked", false), "the world is committed")
 	await _wait_for(func(): return main.state.get("saves_done", 0) > 0 and main.has_before_life_save(), 10.0)
@@ -332,11 +359,20 @@ func _age_of_life() -> void:
 	main.name_dialog._confirm()
 	await _wait_for(func(): return main.state["species"]["name"] == "Flowfolk", 5.0)
 	_check(main.state["species"]["name"] == "Flowfolk", "the species takes its name")
+	# The commit may move a place that the eons left short of the floor; the record then says so plainly.
+	var moved: bool = main.state["species"]["direction"].angle_to(chosen_at) >= 0.03
+	var start_text: String = ""
+	for c in main.state["species"]["circumstances"]:
+		if c["id"] == "start":
+			start_text = c["text"]
+	_check(main.state["species"]["start_chosen"] and (not moved or start_text.contains("The eons moved")), "the people begin where the player chose, or the record says why not")
+	_check(String(main.sim.get_record()[0]["cause"]).begins_with("You chose"), "and the arrival says plainly that the player chose it")
 	_check(main.state["species"]["circumstances"].size() >= 4, "and the circumstances the world handed it")
 	# Part 2 (sprint 6): a people on the land, the weather tools, the record.
 	Game.set_setting("attention", 0)  # the walkthrough runs on; attention is checked below
 	var rules: Dictionary = SimCore.society_rules()
-	_check(main.state["society"]["mana"] == rules["start_mana"], "Part 2 starts with mana for one rain")
+	_check(is_equal_approx(main.state["society"]["mana"], opening_mana) or moved, "Part 2 starts with the mana the picker promised (a moved start reads its own)")
+	_check(main.state["society"]["mana"] >= rules["start_mana"], "and enough for one rain")
 	_check(main.state["society"]["groups"].size() >= 1 and main.state["society"]["population"] > 0.0,
 		"the people live in bands in their homeland")
 	_check(main.state["society"]["groups"].all(func(g): return int(g.get("home", 0)) == PlacesView.Home.BAND and not bool(g["hearth"])),
@@ -357,9 +393,10 @@ func _age_of_life() -> void:
 	_check(main.tool_preview_text().begins_with("Clear skies"), "clear skies are previewed too")
 	main.set_tool(-1)
 	main.set_tool_target(Vector3.ZERO)
+	var mana_before_rain: float = main.state["society"]["mana"]
 	main.sim.rain(plain)
 	await _wait_for(func(): return main.state["society"]["events"].size() == 2, 5.0)
-	_check(main.state["society"]["mana"] == rules["start_mana"] - rules["tools"][0]["cost"], "rain costs mana")
+	_check(is_equal_approx(main.state["society"]["mana"], mana_before_rain - rules["tools"][0]["cost"]), "rain costs mana")
 	_check(main.state["society"]["events"].size() == 2 and not main.state["society"]["events"][1]["player"],
 		"and moves moisture downwind")
 	main.set_speed(main.part2_speed(1.0))

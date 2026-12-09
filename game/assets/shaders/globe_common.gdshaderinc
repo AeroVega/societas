@@ -380,7 +380,15 @@ vec2 hardship_uv(vec3 up) {
 
 vec3 hardship_colour(float land, vec3 up) {
 	vec2 data = texture(hardship_map, hardship_uv(up)).rg;
-	vec3 col = mix(hardship_sea(), hardship_land(data.r / max(0.01, data.g)), land);
+	vec3 land_col = hardship_land(data.r / max(0.01, data.g));
+	if (hardship_layer == 9) {
+		// The start picker's floor (sim/start.h): land a first band could begin on
+		// shows green, richer where a bad year still feeds it; the rest is grey.
+		float feed = clamp(data.r / max(0.01, data.g), 0.0, 1.0);
+		vec3 good = mix(vec3(0.17, 0.42, 0.38), vec3(0.62, 0.80, 0.42), feed);
+		land_col = mix(vec3(0.17, 0.18, 0.19), good, smoothstep(0.35, 0.65, data.g));
+	}
+	vec3 col = mix(hardship_sea(), land_col, land);
 	if (dot(hardship_focus, hardship_focus) > 0.5) {
 		float arc = length(up - hardship_focus);
 		float ring = 1.0 - smoothstep(0.0015, 0.004, abs(arc - 0.026));

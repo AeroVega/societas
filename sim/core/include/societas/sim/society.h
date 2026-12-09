@@ -413,6 +413,17 @@ struct Society {
     Attention attention = Attention::Problems;
     bool run_to_event = false;
     Interrupt interrupt;
+    // Where the story begins (sim/start.h). A start the player chose scales
+    // the mana milestones earn by its difficulty (1 at the easiest start, up
+    // to 2 at the hardest) and adds a larger opening store; a hard start is
+    // named on the record and tells a founding story if the first generation
+    // comes through a lean time.
+    bool start_chosen = false;
+    double start_difficulty = 0.0;
+    double mana_scale = 1.0;
+    double start_people = 0.0;       // the opening bands' people
+    int32_t start_record = -1;       // the record's mark of the start
+    bool start_reported = false;     // how the first generation went has been told
     double plain_water = 0.0;       // the dry plain's water this growing year (sum of the seasons' ratios)
     int32_t plain_seasons = 0;      // and how many seasons it counts (fewer in the calendar's first year)
     double sea_level_m = 0.0;       // the sea at the commit: the rivers run to it

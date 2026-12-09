@@ -48,6 +48,11 @@ bool get_ids(ByteReader &r, std::vector<int32_t> &v);
 // Telling the player.
 void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec3 &place, int32_t problem);
 void award(Ctx &x, uint32_t bit, const std::string &why, const Vec3 *place);
+std::string mana_text(double mana);
+// Where the story begins: once the first generation is over, how a hard
+// start went (and, if they came through a lean time, the founding story).
+void start_report(Ctx &x);
+void founding_story(Ctx &x);
 
 // The people on the land.
 double normal_food(SocietyWorld &world, const Group &g);
@@ -70,6 +75,8 @@ double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &
 void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
 void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
 void survival_moves(Ctx &x);
+// The opening band's survival state on its land (sim/start.h).
+void survival_opening(SocietyWorld &world, int cell, Survival &h, double &stores_years, double &winter, bool chosen);
 void survival_relocate(Ctx &x, Group &g, int cell);
 // Before the First Village: the opening's groups settle, flee and camp only
 // within the known land's farthest reach, where the weather can answer their

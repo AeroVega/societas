@@ -628,6 +628,26 @@ CommitPreview SimRunner::preview_commit() {
     return societas::preview_commit(*sim_);
 }
 
+StartReading SimRunner::start_reading(const Vec3 &where) {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_ || sim_->era() != Era::Worldbuilding || !std::isfinite(where.x) || !std::isfinite(where.y) || !std::isfinite(where.z) || length(where) < 1e-9) return StartReading{};
+    return sim_->start_assessor()->read(normalize(where));
+}
+
+std::vector<uint8_t> SimRunner::start_floor_map(int width, int height) {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_ || sim_->era() != Era::Worldbuilding || width < 8 || height < 4 || width > 4096 || height > 2048) return {};
+    return sim_->start_assessor()->floor_map(width, height);
+}
+
+StartReading SimRunner::start_suggestion() {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_ || sim_->era() != Era::Worldbuilding) return StartReading{};
+    const EonPlan plan = plan_eons(*sim_, true);
+    if (!plan.valid) return StartReading{};
+    return sim_->start_assessor()->read(plan.species.origin);
+}
+
 bool SimRunner::handle_queue() {
     bool changed = false;
     for (;;) {

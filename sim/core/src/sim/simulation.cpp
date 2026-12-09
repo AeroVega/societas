@@ -1,4 +1,5 @@
 #include "societas/sim/simulation.h"
+#include "societas/sim/start.h"
 
 #include <algorithm>
 #include <atomic>
@@ -430,6 +431,11 @@ bool Simulation::canonical(Command &c) const {
         case CommandType::SetEarthUnits:
             if (!locked() || c.flag == earth_units_) return false;  // Part 2 only; a no-op is not logged
             break;
+        case CommandType::ChooseStart:
+            // Before the commit only; the direction must point somewhere.
+            if (locked() || !(length(c.brush.center) >= 1e-9) || !std::isfinite(length(c.brush.center))) return false;
+            c.brush.center = normalize(c.brush.center);
+            break;
         case CommandType::Act:
             if (c.act < 0 || c.act > kLastActKind) return false;
             break;
@@ -459,6 +465,8 @@ void Simulation::apply(const Command &raw) {
         case CommandType::Commit:
             commit_world();
             break;
+        case CommandType::ChooseStart:
+            break;  // the log holds the choice (has_chosen_start)
         case CommandType::NameSpecies:
             name_species(command.text);
             break;
@@ -1301,6 +1309,10 @@ void Simulation::commit_world() {
     for (int i = 0; i < 6; ++i) climate_->step(time_years_, 1.0e4, drivers(o), true);
     record_history();
     species_ = std::move(plan.species);
+    // The start assessor belongs to the planet as it was: the commit changes
+    // the air a little, and its world is the society's from here on.
+    const std::shared_ptr<StartAssessor> start_survey = start_assessor_;
+    start_assessor_.reset();
     era_ = Era::Intelligence;
     // The climate's normals: the locked planet's year, what "normal" means
     // to the people from here on (half floats, as saved).
@@ -1326,6 +1338,36 @@ void Simulation::commit_world() {
     society_ = Society{};
     society_.sea_level_m = params_.ocean_level_m;
     build_society_world();
+    // The floor was checked against the planet before the commit; the eons
+    // warm the air a little, so check the people's own world once more, and
+    // in the rare case the place just failed, begin at the nearest that passes.
+    if (start_survey) {
+        StartAssessor real(society_world_, start_survey->survey_ptr());
+        if (!real.passes(species_.origin_cell)) {
+            const int near = real.nearest_valid(species_.origin_cell);
+            if (near >= 0) {
+                const Vec3 was = species_.origin;
+                const std::string was_kind = species_.start_kind;
+                species_.origin_cell = near;
+                species_.origin = grid_->center(near);
+                const StartReading moved = real.read(species_.origin);
+                species_.start_difficulty = moved.area.difficulty;
+                species_.start_kind = moved.kind;
+                // Say so plainly: the choice the player made, and why they do not begin exactly there.
+                for (Circumstance &c : species_.circumstances) {
+                    if (c.id != "start" || !species_.start_chosen) continue;
+                    char km[32];
+                    std::snprintf(km, sizeof km, "%.0f", angle_between(was, species_.origin) * params_.radius_km);
+                    c.text = "You chose the " + was_kind + " at " + place_text(was) + ". The eons moved the rain and the rivers, and"
+                             " that ground no longer held enough food and water for a first band, so the first people begin"
+                             " at the nearest ground that does, " + std::string(km) + " km away: the " + species_.start_kind + " at " +
+                             place_text(species_.origin) + ". You will not choose again.";
+                    c.advantage = species_.start_difficulty < start::kHardStart;
+                }
+                build_society_world();
+            }
+        }
+    }
     // Part 2 counts the planet's years from here (decision 4): the society's
     // clock starts at zero at the homeland's spring, a year of four seasons.
     era_years_ = 0.0;
@@ -1336,6 +1378,34 @@ void Simulation::commit_world() {
     update_life(0.0);
     read_fate();
     show_season();
+}
+
+bool Simulation::has_chosen_start() const {
+    if (locked()) return species_.start_chosen;
+    for (auto it = log_.rbegin(); it != log_.rend(); ++it)
+        if (it->command.type == CommandType::ChooseStart) return true;
+    return false;
+}
+
+Vec3 Simulation::chosen_start() const {
+    if (locked()) return species_.origin;
+    for (auto it = log_.rbegin(); it != log_.rend(); ++it)
+        if (it->command.type == CommandType::ChooseStart) return normalize(it->command.brush.center);
+    return Vec3{0.0, 0.0, 1.0};
+}
+
+// The land as the opening would meet it, for this planet state: built once,
+// then reused until the terrain, the hardship edits or the clock change it.
+std::shared_ptr<StartAssessor> Simulation::start_assessor() const {
+    uint64_t time_bits = 0;
+    static_assert(sizeof(time_bits) == sizeof(time_years_));
+    std::memcpy(&time_bits, &time_years_, sizeof(time_bits));
+    const uint64_t key[3] = {terrain_serial_, hardship_edit_, time_bits};
+    if (!start_assessor_ || std::memcmp(key, start_assessor_key_, sizeof(key)) != 0) {
+        start_assessor_ = std::make_shared<StartAssessor>(*this, survey_hardships(*this));
+        std::memcpy(start_assessor_key_, key, sizeof(key));
+    }
+    return start_assessor_;
 }
 
 // The last time the homeland's spring began, at or before `now`: the
@@ -1626,6 +1696,42 @@ void Simulation::update_society() {
     // The rains' clouds and the known land are drawn from the history's serial.
     if (society_.events.size() != events || society_.known_km != known) bump_eon_serial();
     (void)season;
+}
+
+}  // namespace societas
+
+namespace societas {
+
+// What the commit will do to the climate, on a copy: oxygen joins the air, and
+// the climate settles under it in six whole steps. The start floor is read on
+// this, so a place that passes at the picker is the place the people get.
+void Simulation::settled_land_normals(std::vector<uint16_t> &temp, std::vector<uint16_t> &rain) const {
+    const double end_years = time_years_ + survey_hardships(*this)->stage.years;  // the commit's clock
+    Climate scratch(*climate_);
+    AtmosphereState air = atmosphere_;
+    const int n2 = gas_index("nitrogen"), o2 = gas_index("oxygen");
+    if (n2 >= 0 && o2 >= 0) air.partial_bar[o2] = eon::kOxygenPerNitrogen * air.partial_bar[n2];
+    const Orbit o = orbit();
+    scratch.update_terrain(elevation_, params_, o);
+    for (int i = 0; i < 6; ++i) {
+        ClimateDrivers d;
+        d.orbit = &o;
+        d.greenhouse = compute_greenhouse(air);
+        d.greenhouse.forcing_wm2 += fate::runaway_forcing_wm2(scratch.global_annual_mean_temperature());
+        d.rotation_hours = o.sidereal_day_years() * constants::kHoursPerYear;
+        scratch.step(end_years, 1.0e4, d, true);
+    }
+    const int n = grid_->cell_count();
+    const double sea = params_.ocean_level_m;
+    temp.assign(n, 0);
+    rain.assign(n, 0);
+    for (int c = 0; c < n; ++c) {
+        if (elevation_[c] <= sea) continue;
+        double t = 0.0, p = 0.0;
+        scratch.annual_land_at(c, elevation_[c] - sea, t, p);
+        temp[c] = float_to_half(static_cast<float>(t));
+        rain[c] = float_to_half(static_cast<float>(std::max(0.0, p)));
+    }
 }
 
 }  // namespace societas

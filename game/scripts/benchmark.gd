@@ -126,6 +126,7 @@ func run(main_node: Node, out_path: String) -> void:
 # to sow) and lets two centuries pass, nothing stopping time.
 func _enter_part2(tree: SceneTree) -> void:
 	Game.set_setting("attention", 0)
+	_choose_start_by_place()
 	main.begin_age_of_life()
 	while not main.film.playing:
 		await tree.process_frame
@@ -366,3 +367,44 @@ func _count_below(sorted: PackedFloat64Array, limit: float) -> int:
 		if v <= limit:
 			c += 1
 	return c
+
+# `--start-at=<latitude>,<longitude>` (degrees), or `--start-at=polar`: begins the opening at that
+# place (or the nearest the picker accepts), or at the most poleward place that passes the floor,
+# so a hard start can be timed like the default one. Without it the opening begins where the eons
+# would have put it.
+func _choose_start_by_place() -> Dictionary:
+	var want := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--start-at="):
+			want = a.trim_prefix("--start-at=")
+	if want == "":
+		return {}
+	var at := Vector3.ZERO
+	if want == "polar":
+		const W := 224
+		const H := 112
+		var bytes: PackedByteArray = main.sim.start_floor_map(W, H)
+		for row in range(H / 2):  # from the poles in
+			for north in [true, false]:
+				var y: int = row if north else H - 1 - row
+				for x in range(W):
+					if bytes[2 * (y * W + x) + 1] > 0 and at == Vector3.ZERO:
+						var lat := PI * (0.5 - (y + 0.5) / H)
+						var lon := TAU * ((x + 0.5) / W - 0.5)
+						at = Vector3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon))  # the core's (x, y, z) as Godot's (x, z, -y)
+			if at != Vector3.ZERO:
+				break
+	else:
+		var parts := want.split(",")
+		var lat2 := deg_to_rad(float(parts[0]))
+		var lon2 := deg_to_rad(float(parts[1]))
+		at = Vector3(cos(lat2) * cos(lon2), sin(lat2), -cos(lat2) * sin(lon2))
+	var r: Dictionary = main.sim.start_reading(at) if at != Vector3.ZERO else {}
+	if not r.is_empty() and not r["passes"] and r["has_nearest"]:
+		r = main.sim.start_reading(r["nearest_direction"])
+	if r.is_empty() or not r["passes"]:
+		push_error("no place near %s passes the floor" % want)
+		return {}
+	main.sim.choose_start(r["direction"])
+	print("benchmark start: %s at %s (difficulty %.0f%%, mana x%.2f)" % [r["kind"], r["region"], 100.0 * r["difficulty"], r["mana_scale"]])
+	return r
