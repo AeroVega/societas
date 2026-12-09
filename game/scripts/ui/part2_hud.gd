@@ -401,11 +401,17 @@ func _mana_tip(so: Dictionary) -> String:
 	var next: Array = []
 	for i in triggers.size():
 		if (earned >> i) & 1 == 0:
-			next.append("%s +%d" % [String(triggers[i]["title"]), int(triggers[i]["mana"])])
+			next.append("%s +%s" % [String(triggers[i]["title"]), _mana_text(float(triggers[i]["mana"]) * float(so.get("mana_scale", 1.0)))])
 	var text := "Mana: earned from moments in their history"
+	if float(so.get("mana_scale", 1.0)) > 1.005:
+		text += " (your start's difficulty pays %.1f times the usual)" % float(so["mana_scale"])
 	if not next.is_empty():
 		text += "\nStill to come: " + ", ".join(next.slice(0, 3))
 	return text
+
+
+func _mana_text(mana: float) -> String:
+	return "%d" % roundi(mana) if absf(mana - roundf(mana)) < 0.05 else "%.1f" % mana
 
 
 # --- The pinned card ------------------------------------------------------------------------

@@ -37,8 +37,10 @@ enum class CommandType : int32_t {
     RevealSalt = 19,   // lay bare the salt of the dry hollow at `brush.center`
     // Dec 7, 2026 (owner decision).
     SetEarthUnits = 20,  // `flag`: Part 2's slow speeds count Earth's seconds to weeks, not the planet's own
+    // Where the story begins: the first peoples' place, chosen before the commit (sim/start.h).
+    ChooseStart = 21,    // the start's direction in `brush.center`
 };
-constexpr int32_t kLastCommandType = 20;
+constexpr int32_t kLastCommandType = 21;
 
 struct Command {
     CommandType type = CommandType::SetParams;
@@ -74,6 +76,12 @@ struct Command {
         Command c;
         c.type = CommandType::SetEarthUnits;
         c.flag = earth;
+        return c;
+    }
+    static Command choose_start(const Vec3 &where) {
+        Command c;
+        c.type = CommandType::ChooseStart;
+        c.brush.center = where;
         return c;
     }
     static Command set_paused(bool p) {

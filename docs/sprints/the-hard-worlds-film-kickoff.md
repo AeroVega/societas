@@ -4,7 +4,7 @@
 
 The eon film tells the story of the world the player built. A kind world gets a film like Earth's: an unhurried story of first life, oxygen, life coming ashore and spreading, and the first tool users. A hard world gets a different film that dwells on the features that will make the game hard: the long ice age, the thin and dry interior, the strait or desert that will keep peoples apart, the volcanic belt. The player should leave the film knowing, in the world's own images, what their choices cost and where their people will start.
 
-Read "The eon movie" in the design notes and the decision in [Owner decisions](../design-notes.md#owner-decisions-dec-7-2026). It depends on [The World's Hardships](the-worlds-hardships.md) (the readings and Time) and on [Where the Story Begins](where-the-story-begins-kickoff.md) (the chosen place); start this sprint only after both have landed on `main`.
+Read "The eon movie" in the design notes and the decision in [Owner decisions](../design-notes.md#owner-decisions-dec-7-2026). It depends on [The World's Hardships](the-worlds-hardships.md) (the readings and Time) and on [Where the Story Begins](where-the-story-begins.md) (the chosen place); start this sprint only after both have landed on `main`.
 
 ## Start from the current game
 

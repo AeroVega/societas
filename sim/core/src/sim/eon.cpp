@@ -12,6 +12,7 @@
 #include "societas/sim/fate.h"
 #include "societas/sim/life.h"
 #include "societas/sim/simulation.h"
+#include "societas/sim/start.h"
 #include "societas/util/rng.h"
 
 namespace societas {
@@ -426,6 +427,17 @@ CommitPreview preview_commit(const Simulation &sim) {
         p.reason = "This world needs both sea and land for the age of life.";
     } else {
         p.ready = true;
+        // Where the story begins: a chosen start must meet the floor.
+        p.start_chosen = sim.has_chosen_start();
+        if (p.start_chosen) {
+            p.start = sim.chosen_start();
+            const StartReading r = sim.start_assessor()->read(p.start);
+            if (!r.passes) {
+                p.ready = false;
+                p.reason = "The place you chose cannot begin the story. " + r.failure +
+                           (r.nearest_text.empty() ? std::string() : " " + r.nearest_text);
+            }
+        }
     }
     return p;
 }
@@ -497,7 +509,7 @@ std::vector<const Command *> standing_brushes(const std::vector<RecordedCommand>
     return out;
 }
 
-EonPlan plan_eons(const Simulation &sim) {
+EonPlan plan_eons(const Simulation &sim, bool suggest) {
     EonPlan plan;
     const CommitPreview pre = preview_commit(sim);
     if (!pre.ready) {
@@ -648,12 +660,42 @@ EonPlan plan_eons(const Simulation &sim) {
         }
     }
     if (origin < 0) {
-        // Keep the old homeland rule wherever it has a choice. On an
-        // unusually harsh world the first people start on its best available
-        // land. The start sprint will give this choice to the player.
+        // The eons' pick wherever it has a choice. On an unusually harsh
+        // world it takes the best available land (the floor below decides
+        // whether the people can begin there).
         origin = landing;
         for (int c = 0; c < n; ++c)
             if (f.land[c] && f.food[c] > f.food[origin] && land_arrival[c] <= t_end) origin = c;
+    }
+
+    // Where the story begins (sim/start.h): the player's choice, checked
+    // against the floor, or, when none was made (or only the suggestion is
+    // asked for), the eons' pick moved to the nearest place that passes it.
+    const bool chosen = !suggest && sim.has_chosen_start();
+    const std::shared_ptr<StartAssessor> assessor = sim.start_assessor();
+    int start_fine = -1;
+    if (chosen) {
+        start_fine = fine.cell_at(sim.chosen_start());
+        if (!assessor->passes(start_fine)) {
+            plan.reason = "The place you chose cannot begin the story.";
+            return plan;
+        }
+    } else {
+        start_fine = land_cell_near(sim, origin);
+        if (!assessor->passes(start_fine)) start_fine = assessor->nearest_valid(start_fine);
+        if (start_fine < 0) {
+            plan.reason = "No land on this world can feed and water a first band. Raise fertile land near fresh water and try again.";
+            return plan;
+        }
+    }
+    origin = g.cell_at(fine.center(start_fine));
+    // Life has reached the people's land: where the spread had not come by
+    // the time they appear, it is there a good while before them.
+    {
+        const Vec3 at = fine.center(start_fine);
+        const double reached = t_end - 1.5e8;
+        for (int c = 0; c < n; ++c)
+            if (f.land[c] && angle_between(g.center(c), at) * R <= eon::kHomelandRadiusKm) land_arrival[c] = std::min(land_arrival[c], reached);
     }
 
     // Arrival per climate cell, for the view: sea life at sea, life ashore on land.
@@ -673,8 +715,12 @@ EonPlan plan_eons(const Simulation &sim) {
     // The species and its homeland.
     Species &sp = plan.species;
     sp.emerged_years = t_end;
-    sp.origin_cell = land_cell_near(sim, origin);
+    sp.origin_cell = start_fine;
     sp.origin = fine.center(sp.origin_cell);
+    sp.start_chosen = chosen;
+    const StartReading start_reading = assessor->read(sp.origin);
+    sp.start_difficulty = start_reading.area.difficulty;
+    sp.start_kind = start_reading.kind;
     const Explanation home = cl.explain(sp.origin_cell, sim.elevation(), sim.params().ocean_level_m);
 
     // The dry plain: land 120 to 450 km away (farther if there is none) that
@@ -757,6 +803,25 @@ EonPlan plan_eons(const Simulation &sim) {
     {
         auto &cs = sp.circumstances;
         const double rain = home.annual_precipitation_mm, temp = home.annual_temperature_c;
+        if (chosen) {
+            // What the choice asks of them: the hardest of the place's own readings.
+            std::vector<int> order(kHardshipCount);
+            for (int i = 0; i < kHardshipCount; ++i) order[i] = i;
+            std::sort(order.begin(), order.end(),
+                      [&](int a, int b) { return start_reading.area.readings[a].score > start_reading.area.readings[b].score; });
+            std::string asks;
+            int named = 0;
+            for (int i : order) {
+                const HardshipReading &rd = start_reading.area.readings[i];
+                if (rd.score < 0.45 || named >= 3) break;
+                asks += (named++ == 0 ? "" : "; ") + std::string(hardship_short_name(i)) + ": " + rd.cause;
+            }
+            cs.push_back({"start", "You chose where they begin",
+                          "You chose the " + sp.start_kind + " at " + place_text(sp.origin) + ". " +
+                              (asks.empty() ? std::string("It asks little of them.") : "It asks of them: " + asks + ".") +
+                              " The first people begin here, and you will not choose again.",
+                          start_reading.area.difficulty < start::kHardStart, true});
+        }
         const double richer_than = share_below(f, origin);
         cs.push_back({"food", richer_than >= 0.75 ? "Rich land" : "Enough to eat",
                       thousands(rain) + " mm of rain and " + fmt("%.0f", temp) +
@@ -945,9 +1010,12 @@ EonPlan plan_eons(const Simulation &sim) {
         std::string listed;
         for (size_t k = 0; k < mix.size(); ++k)
             listed += (k == 0 ? "" : k + 1 == mix.size() ? " and " : ", ") + mix[k];
-        m.cause = "Life had " + years_text(t_end - land_arrival[origin]) +
-                  " to grow rich here. Of all the land where life had long been established, this place had the best "
-                  "mix of " + listed + ".";
+        m.cause = chosen ? "You chose where they begin: the " + sp.start_kind + ". Life had " +
+                                years_text(t_end - land_arrival[origin]) + " to grow here, and the people begin with what it offers: " +
+                                listed + "."
+                         : "Life had " + years_text(t_end - land_arrival[origin]) +
+                               " to grow rich here. Of all the land where life had long been established, this place had the best "
+                               "mix of " + listed + ".";
         h.milestones.push_back(m);
     }
     plan.end_years = t_end;
@@ -1051,6 +1119,9 @@ void Species::save(ByteWriter &w) const {
     w.put(plain_rain_mm);
     w.put(grain_need_mm);
     w.put_string(plain_where);
+    w.put<uint8_t>(start_chosen ? 1 : 0);
+    w.put(start_difficulty);
+    w.put_string(start_kind);
 }
 
 bool Species::load(ByteReader &r, size_t fine_cells) {
@@ -1061,9 +1132,12 @@ bool Species::load(ByteReader &r, size_t fine_cells) {
     circumstances.resize(n);
     for (Circumstance &c : circumstances)
         if (!c.load(r)) return false;
+    uint8_t chosen = 0;
     if (!r.get(plain_cell) || !get_vec(r, plain) || !r.get(plain_rain_mm) || !r.get(grain_need_mm) ||
-        !r.get_string(plain_where, 4096))
+        !r.get_string(plain_where, 4096) || !r.get(chosen) || !r.get(start_difficulty) ||
+        !r.get_string(start_kind, 256) || !std::isfinite(start_difficulty))
         return false;
+    start_chosen = chosen != 0;
     const auto in = [&](int32_t c) { return c >= -1 && c < static_cast<int32_t>(fine_cells); };
     return in(origin_cell) && in(plain_cell) && std::isfinite(emerged_years) && std::isfinite(region_km) &&
            region_km >= 0.0 && std::isfinite(plain_rain_mm) && std::isfinite(grain_need_mm) &&

@@ -52,6 +52,13 @@ struct HardshipScores {
 
 void combine_hardships(HardshipScores &scores);
 
+// How well wild food feeds an opening band (Part 2's start: one band of a
+// third of kStartPopulation, no shelter, no fire) through a bad year of the
+// place's own weather (about one year in twenty): the share of its year's
+// need, 0 to 1. The one food model the hardship survey and the start floor
+// (sim/start.h) both read.
+double opening_band_food(SocietyWorld &world, int cell);
+
 struct HardshipSurvey {
     std::shared_ptr<const HexGrid> grid;
     double radius_km = 0.0;

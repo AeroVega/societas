@@ -86,6 +86,8 @@ constexpr int kClimateLevelOffset = 2;
 
 // The whole simulated world: parameters, terrain, atmosphere, climate, clock
 // and the command log. Single-threaded; SimRunner owns one on its thread.
+class StartAssessor;
+
 class Simulation {
 public:
     Simulation();
@@ -125,6 +127,17 @@ public:
     // across planets), so views can tell when terrain-bound data changed.
     uint64_t terrain_serial() const { return terrain_serial_; }
     uint64_t hardship_edit() const { return hardship_edit_; }
+    // Where the story begins (sim/start.h): the player's chosen start, the
+    // last ChooseStart in the command log (none after the commit: the species
+    // holds it then), and the land as the opening would meet it, built once
+    // for a given planet state.
+    bool has_chosen_start() const;
+    Vec3 chosen_start() const;
+    std::shared_ptr<StartAssessor> start_assessor() const;
+    // The annual land climate the people will meet: the planet as the commit will leave it
+    // (the eons add oxygen to the air and the climate settles a few steps under it), by cell,
+    // as half floats (degrees C, mm a year); dry and sea cells are zero.
+    void settled_land_normals(std::vector<uint16_t> &temp, std::vector<uint16_t> &rain) const;
     bool shaping() const { return stroke_open_; }
     const std::vector<float> &hardship_sunlight() const { return climate_->annual_insolation_swing(orbit()); }
     Greenhouse greenhouse() const { return compute_greenhouse(atmosphere_); }
@@ -269,7 +282,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 16;  // 16: recurring place voices
+    static constexpr uint32_t kSaveVersion = 17;  // 17: where the story begins (the start's choice, difficulty and rewards)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -370,6 +383,9 @@ private:
     SocietyWorld society_world_;  // derived
     SocietyView society_view_;    // derived, for the view
     uint64_t eon_serial_ = 0;
+    // The start assessor for the planet state it was built from (derived).
+    mutable std::shared_ptr<StartAssessor> start_assessor_;
+    mutable uint64_t start_assessor_key_[3] = {0, 0, 0};
 
     // Undo state: deliberately outside saves and the state hash.
     std::deque<UndoStep> undo_, redo_;

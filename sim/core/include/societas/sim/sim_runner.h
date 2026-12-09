@@ -11,6 +11,7 @@
 
 #include "societas/sim/simulation.h"
 #include "societas/sim/sky.h"
+#include "societas/sim/start.h"
 
 namespace societas {
 
@@ -267,6 +268,12 @@ public:
     Explanation explain(int cell);
     // What committing would lock and seed, and whether the world is ready.
     CommitPreview preview_commit();
+    // Where the story begins (sim/start.h): one place read for the picker,
+    // and the eons' own pick, where the picker begins. Synchronous, and the
+    // first call after a change to the planet builds its fine-resolution land.
+    StartReading start_reading(const Vec3 &where);
+    StartReading start_suggestion();
+    std::vector<uint8_t> start_floor_map(int width, int height);
 
     // Publishes a snapshot every N ticks while time runs (default 2: 15 Hz).
     void set_publish_interval(int ticks) { publish_interval_.store(ticks < 1 ? 1 : ticks); }

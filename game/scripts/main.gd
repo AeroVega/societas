@@ -85,6 +85,7 @@ var last_edit_ms := -100000    # the rain ripple captures the globe before an ed
 var region_view: RegionView
 var film: EonFilm
 var commit_panel: CommitPanel
+var start_picker: StartPicker
 var name_dialog: NameDialog
 var history_panel: HistoryPanel
 # Sprint 6: the weather tools (0 rain, 1 clear skies; -1 none). A click on
@@ -188,6 +189,10 @@ func _ready() -> void:
 	commit_panel.name = "CommitPanel"
 	ui_layer.add_child(commit_panel)
 	commit_panel.setup(self)
+	start_picker = StartPicker.new()
+	start_picker.name = "StartPicker"
+	ui_layer.add_child(start_picker)
+	start_picker.setup(self)
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	ui_layer.add_child(pause_menu)
@@ -1340,6 +1345,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 			commit_panel.close()
 		return
+	if start_picker and start_picker.is_open:
+		# The globe stays live to turn and inspect; keys other than Esc are held back so time stays still.
+		if event is InputEventKey:
+			if event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+				start_picker.back()
+			return
 	# The film holds the view: Space pauses or continues it, Esc skips it.
 	if film and film.playing:
 		if event is InputEventKey and event.pressed and not event.echo:
@@ -1734,6 +1745,12 @@ func _apply_brush(screen_pos: Vector2, first: bool) -> void:
 
 
 func _select_at(screen_pos: Vector2) -> void:
+	# The start picker reads the place clicked (and lets the globe turn as usual).
+	if start_picker and start_picker.is_open:
+		var start_dir := pick(screen_pos)
+		if start_dir != Vector3.ZERO:
+			start_picker.pick(start_dir)
+		return
 	# Part 2 (sprint 9): a settlement clicked pins its people's card.
 	if locked() and ui:
 		var info: Dictionary = society_view.hover_info(screen_pos)

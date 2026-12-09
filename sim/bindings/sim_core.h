@@ -58,6 +58,11 @@ public:
     void rain(const godot::Vector3 &direction);
     // {ready, reason, locks: [{id, name, value}], seeds: [{id, title, text, advantage}]} (synchronous).
     godot::Dictionary preview_commit();
+    // Where the story begins: choose the start (before the commit), read one place for the picker, and the eons' pick.
+    void choose_start(const godot::Vector3 &direction);
+    godot::Dictionary start_reading(const godot::Vector3 &direction);
+    godot::Dictionary start_suggestion();
+    godot::PackedByteArray start_floor_map(int width, int height);
     godot::Dictionary hardship_area(const godot::Vector3 &where) const;
     godot::Array hardship_maps() const;
     godot::PackedByteArray hardship_change_map(int layer) const;

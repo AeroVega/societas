@@ -33,8 +33,8 @@ constexpr double kRiverFood = 100.0;    // a moved river that waters (or dries) 
 constexpr double kNearKm = 150.0;       // a new story this near an old one of the same people retells it
 }  // namespace myths
 
-enum class MythKind : int32_t { Rain = 0, ClearSkies = 1, RiverCame = 2, RiverLeft = 3, Flood = 4 };
-constexpr int32_t kLastMythKind = 4;
+enum class MythKind : int32_t { Rain = 0, ClearSkies = 1, RiverCame = 2, RiverLeft = 3, Flood = 4, Founding = 5 };
+constexpr int32_t kLastMythKind = 5;
 
 struct Myth {
     int32_t id = 0;

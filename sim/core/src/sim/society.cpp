@@ -1,6 +1,7 @@
 #include "societas/sim/society.h"
 
 #include "society_internal.h"
+#include "societas/sim/start.h"
 
 #include <algorithm>
 #include <atomic>
@@ -495,6 +496,13 @@ void Society::save(ByteWriter &w) const {
     w.put(gauge_expected_flow);
     w.put<uint32_t>(static_cast<uint32_t>(recurring_voices.size()));
     for (const RecurringVoice &voice : recurring_voices) voice.save(w);
+    // Where the story begins.
+    w.put<uint8_t>(start_chosen ? 1 : 0);
+    w.put(start_difficulty);
+    w.put(mana_scale);
+    w.put(start_people);
+    w.put(start_record);
+    w.put<uint8_t>(start_reported ? 1 : 0);
 }
 
 bool Society::load(ByteReader &r, int cells) {
@@ -607,6 +615,16 @@ bool Society::load(ByteReader &r, int cells) {
     recurring_voices.resize(n);
     for (RecurringVoice &voice : recurring_voices)
         if (!voice.load(r, cells)) return false;
+    {
+        uint8_t chosen = 0, reported = 0;
+        if (!r.get(chosen) || chosen > 1 || !get_finite(r, start_difficulty) || start_difficulty < 0.0 ||
+            start_difficulty > 1.0 || !get_finite(r, mana_scale) || mana_scale < 1.0 || mana_scale > 4.0 ||
+            !get_finite(r, start_people) || start_people < 0.0 || !r.get(start_record) || start_record < -1 ||
+            !r.get(reported) || reported > 1)
+            return false;
+        start_chosen = chosen != 0;
+        start_reported = reported != 0;
+    }
     for (const Group &g : groups)
         if (!people_of(g.people)) return false;
     return true;
@@ -1221,19 +1239,34 @@ void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec
     x.req.slow = x.req.slow || slow;
 }
 
+// Mana in words: whole numbers as before, one decimal when a hard start's scale gives one.
+std::string mana_text(double mana) {
+    if (std::fabs(mana - std::round(mana)) < 0.05) return thousands(mana);
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.1f", mana);
+    return buf;
+}
+
+// The mark a hard start leaves on what history pays (empty at an ordinary start).
+std::string scale_note(const Society &s) {
+    if (s.mana_scale <= 1.005) return "";
+    return " Your hard start raises it to " + thousands(std::round(s.mana_scale * 100.0) / 100.0) + " times the usual.";
+}
+
 void award(Ctx &x, uint32_t bit, const std::string &why, const Vec3 *place) {
     Society &s = x.s;
     if (s.earned & bit) return;
     for (const ManaTrigger &t : mana_triggers()) {
         if (t.bit != bit) continue;
         s.earned |= bit;
-        s.mana += t.mana;
+        const double got = std::round(t.mana * s.mana_scale * 10.0) / 10.0;
+        s.mana += got;
         RecordEntry e;
         e.years = x.now;
         e.kind = RecordKind::Mana;
-        e.title = "Mana +" + thousands(t.mana) + ": " + t.title;
+        e.title = "Mana +" + mana_text(got) + ": " + t.title;
         e.text = why;
-        e.cause = "History gives you mana: moments the people will remember and retell.";
+        e.cause = "History gives you mana: moments the people will remember and retell." + scale_note(s);
         if (place) {
             e.has_place = true;
             e.place = *place;
@@ -1246,14 +1279,42 @@ void award(Ctx &x, uint32_t bit, const std::string &why, const Vec3 *place) {
 
 void award_again(Ctx &x, double mana, const std::string &title, const std::string &why) {
     Society &s = x.s;
+    mana = std::round(mana * s.mana_scale * 10.0) / 10.0;
     s.mana += mana;
     RecordEntry e;
     e.years = x.now;
     e.kind = RecordKind::Mana;
-    e.title = "Mana +" + thousands(mana) + ": " + title;
+    e.title = "Mana +" + mana_text(mana) + ": " + title;
     e.text = why;
     s.add(e);
     notify(x, kInterruptMana, e.title, false, Vec3{}, -1);
+}
+
+// A hard start's first generation, told when it is over: how it went, set on
+// the mark the commit left. A founding story follows only if they came through
+// a lean time (hunger in the first generation, and their numbers held).
+void start_report(Ctx &x) {
+    Society &s = x.s;
+    if (s.start_reported || s.start_record < 0 || x.now < start::kGenerationYears) return;
+    s.start_reported = true;
+    const double pop = s.population();
+    const bool hungry = s.last_hunger_years > 0.5 || s.hard_times_survived > 0;
+    const bool through = pop >= 0.9 * s.start_people;
+    RecordEntry *mark = s.entry(s.start_record);
+    if (!mark) return;
+    std::string how;
+    if (!through)
+        how = "The first generation did not hold: " + people_words(pop) + " now, from " + people_words(s.start_people) + ".";
+    else if (hungry)
+        how = "The first generation was lean (hunger as late as year " + thousands(year_number(x, s.last_hunger_years)) + ") and they came through: " +
+              people_words(pop) + " now, from " + people_words(s.start_people) + ".";
+    else
+        how = "The first generation ate every season: " + people_words(pop) + " now, from " + people_words(s.start_people) +
+              ". The place asked less of them than it seemed.";
+    mark->effect = how;
+    mark->open = false;
+    mark->updated_years = x.now;
+    if (through && hungry) founding_story(x);
 }
 
 std::string who(const Species &sp) { return sp.name.empty() ? std::string("the people") : "the " + sp.name; }
@@ -2359,6 +2420,7 @@ void step_season(Ctx &x) {
     update_problems(x);
     settle_events(x, harvest);
     seasonal_voices(x);  // sprint 7: the chronicles
+    start_report(x);     // the start sprint: how a hard start's first generation went
 
     // Population marks.
     const double pop = s.population();
@@ -2509,6 +2571,14 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     s.diversions = diversions;
     s.sea_level_m = sea;
     s.mana = society::kStartMana;
+    // Where the story begins: a start the player chose scales what history
+    // pays by its difficulty and opens with a larger store of mana.
+    s.start_chosen = species.start_chosen;
+    s.start_difficulty = species.start_difficulty;
+    if (species.start_chosen) {
+        s.mana_scale = start_mana_scale(species.start_difficulty);
+        s.mana = start_opening_mana(species.start_difficulty);
+    }
     s.season_years = std::max(1e-3, year_years) / people::kSeasons;
     // The calendar runs from the homeland's spring: the season we are in now.
     const double into = std::max(0.0, now - spring_years);
@@ -2525,25 +2595,10 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     s.attention = Attention::Problems;
     s.last_hunger_years = now;
     s.last_plenty_years = now;
-    // The homeland's bands: the origin and the best gathering land near it.
+    // The homeland's bands: the origin and the best gathering land near it,
+    // with the survival state their land asks for (sim/start.h).
     Ctx x{s, world, const_cast<Species &>(species), {}, now};
-    const int origin = species.origin_cell;
-    std::vector<int32_t> cells{origin};
-    {
-        for (int b = 1; b < people::kStartBands; ++b) {
-            int best = -1;
-            double best_k = 0.0;
-            for (const int c : world.rings(origin, 2)) {
-                const LandYield &y = world.land(c);
-                if (!y.land || !y.settle || std::find(cells.begin(), cells.end(), c) != cells.end()) continue;
-                if (y.forage > best_k) {
-                    best_k = y.forage;
-                    best = c;
-                }
-            }
-            if (best >= 0) cells.push_back(best);
-        }
-    }
+    const std::vector<OpeningBand> bands = opening_bands(world, species.origin_cell, species.start_chosen);
     // One people, for now: the first tool users (sprint 7).
     {
         People first;
@@ -2552,22 +2607,24 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
         first.home = species.origin;
         s.peoples.push_back(first);
     }
-    const double shares[3] = {0.5, 0.25, 0.25};
-    for (size_t i = 0; i < cells.size(); ++i) {
-        const LandYield &y = world.land(cells[i]);
+    for (const OpeningBand &band : bands) {
         Group g;
         g.id = s.next_group++;
-        g.cell = cells[i];
+        g.cell = band.cell;
         g.way = Way::Foraging;
-        g.survival.home = Home::Band;
-        const double want = people::kStartPopulation * shares[std::min<size_t>(i, 2)];
-        g.population = std::max(people::kMinGroup, std::min(want, people::kStartShareOfLand * y.forage));
-        g.stores = g.population * 0.15;
+        g.survival = band.survival;
+        g.population = band.population;
+        g.stores = band.stores;
         g.founded_years = now;
         g.last_split_years = now;
         g.place = world.place_of(g.cell);
         s.groups.push_back(g);
     }
+    s.start_people = s.population();
+    // What the choice asks of them, in the record's words.
+    std::string asks;
+    for (const Circumstance &c : species.circumstances)
+        if (c.id == "start") asks = c.text;
     RecordEntry e;
     e.years = now;
     e.kind = RecordKind::Arrival;
@@ -2575,11 +2632,28 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     e.text = "They appear at " + place_text(species.origin) + ", " + thousands(static_cast<double>(s.groups.size())) +
              " bands of foragers, " + people_words(s.population()) + " in all, and know the land within " +
              thousands(species.region_km) + " km.";
-    e.cause = "Rich land, forest beside open land, and water near: the world you built put them here.";
+    e.cause = species.start_chosen && !asks.empty()
+                  ? asks
+                  : "Rich land, forest beside open land, and water near: the world you built put them here.";
     e.next = "They carry shelter and gather food. The next season will show whether this ground can support a camp.";
     e.has_place = true;
     e.place = species.origin;
     s.add(e);
+    if (species.start_chosen && species.start_difficulty >= start::kHardStart) {
+        // The hard start, named on the record: what it risks and what it pays.
+        RecordEntry mark;
+        mark.years = now;
+        mark.kind = RecordKind::Milestone;
+        mark.title = "A hard start: the " + species.start_kind;
+        mark.text = "You chose a place that asks a great deal of them. The record will say how the first generation went.";
+        mark.cause = "Your choice at the commit. History pays " + std::to_string(static_cast<int>(std::lround(100.0 * s.mana_scale))) +
+                     "% of the usual mana for what they reach, and you begin with " + detail::mana_text(s.mana) + " mana.";
+        mark.next = "Only what they reach counts: the start itself earns nothing more.";
+        mark.has_place = true;
+        mark.place = species.origin;
+        mark.open = true;
+        s.start_record = s.add(mark).id;
+    }
     refresh_outlooks(x);
     s.scores.push_back(score_now(s, now));
 }

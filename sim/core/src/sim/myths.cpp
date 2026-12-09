@@ -170,6 +170,10 @@ const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, cons
             m.story = "The river left the fields of " + old_where + " one flood season and went to " + where +
                       ". The old ones say: where the river goes, follow it.";
             break;
+        case MythKind::Founding:
+            m.title = "How the first people came through at " + where;
+            m.story = "When the first people came to " + where + ", the winters were long and the food was thin, and some did not see the spring. Those who did kept to the land and learned it. The old ones say the place tests the ones it keeps.";
+            break;
         case MythKind::Flood:
             // Sprint 8: named for its place, so two floods' stories can be told apart.
             m.title = "The year the river rose at " + where;
@@ -177,7 +181,8 @@ const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, cons
                       sentence(them) + " build above the flood line there now, and will not live on the river's flood ground.";
             break;
     }
-    m.effect = blessed                     ? "They settle near " + where + ", which they think blessed."
+    m.effect = kind == MythKind::Founding ? "They remember " + where + " as the place they began, and new settlements draw toward it."
+               : blessed                  ? "They settle near " + where + ", which they think blessed."
                : kind == MythKind::Flood ? "They will not live on the flood ground at " + where +
                                                ": their villages there stand above the flood line, and new ones settle drier land."
                                          : "They will not settle in " + where + ", which they think cursed.";
@@ -205,6 +210,15 @@ const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, cons
 std::string short_place(SocietyWorld &world, const Vec3 &at) { return world.place_of(world.grid().cell_at(at)); }
 
 }  // namespace
+
+// The start sprint: the first people's story of the place they began in, told
+// when a hard start's first generation comes through a lean time.
+void founding_story(Ctx &x) {
+    Society &s = x.s;
+    if (s.peoples.empty()) return;
+    const Vec3 place = x.species.origin;
+    tell_story(x, s.peoples.front().id, MythKind::Founding, true, place, short_place(x.world, place), "", s.start_record);
+}
 
 void weather_story(Ctx &x, const WeatherEvent &e, const RecordEntry &act) {
     // An answer to a warning that kept hunger away (or ended it), for many of the people it reached.

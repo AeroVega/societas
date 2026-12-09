@@ -132,6 +132,19 @@ double bad_year_food(LandYield yield, const SeasonWeather &dry, double warmth) {
     return unit_score(food / need);
 }
 
+}  // namespace
+
+double opening_band_food(SocietyWorld &world, int c) {
+    const LandYield &y = world.land(c);
+    const double cv = rain_variability(y.rain_mm);
+    SeasonWeather dry;
+    dry.rain = rain_factor(-kTail, cv);
+    dry.river = river_at_tail(world.drainage(), c, -kTail);
+    return bad_year_food(y, dry, kTail * warmth_spread_c(world.grid().latitude(c)));
+}
+
+namespace {
+
 HardshipCell score_cell(SocietyWorld &world, int c, double swing, double volcano,
                         double long_years, double tilt_wander, double fresh_km, double salt_km,
                         double land_cover) {
@@ -140,13 +153,12 @@ HardshipCell score_cell(SocietyWorld &world, int c, double swing, double volcano
     const auto &g = world.grid();
     const double h = world.elevation()[c] - world.sea();
     const double cv = rain_variability(y.rain_mm);
-    const double warmth = kTail * warmth_spread_c(g.latitude(c));
     SeasonWeather dry, wet;
     dry.rain = rain_factor(-kTail, cv);
     dry.river = river_at_tail(d, c, -kTail);
     wet.rain = rain_factor(kTail, cv);
     wet.river = river_at_tail(d, c, kTail);
-    const double food = bad_year_food(y, dry, warmth);
+    const double food = opening_band_food(world, c);
     const double growth = food_index(y.temp_c, y.rain_mm);
     const double fertile = 0.7 * growth + 0.3 * food;
 

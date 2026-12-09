@@ -235,6 +235,10 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("name_species", "name"), &SimCore::name_species);
     ClassDB::bind_method(D_METHOD("rain", "direction"), &SimCore::rain);
     ClassDB::bind_method(D_METHOD("preview_commit"), &SimCore::preview_commit);
+    ClassDB::bind_method(D_METHOD("choose_start", "direction"), &SimCore::choose_start);
+    ClassDB::bind_method(D_METHOD("start_reading", "direction"), &SimCore::start_reading);
+    ClassDB::bind_method(D_METHOD("start_suggestion"), &SimCore::start_suggestion);
+    ClassDB::bind_method(D_METHOD("start_floor_map", "width", "height"), &SimCore::start_floor_map);
     ClassDB::bind_method(D_METHOD("hardship_area", "direction"), &SimCore::hardship_area);
     ClassDB::bind_method(D_METHOD("hardship_maps"), &SimCore::hardship_maps);
     ClassDB::bind_method(D_METHOD("hardship_change_map", "layer"), &SimCore::hardship_change_map);
@@ -997,7 +1001,70 @@ Dictionary SimCore::preview_commit() {
     }
     d["locks"] = locks;
     d["seeds"] = seeds;
+    d["start_chosen"] = p.start_chosen;
+    if (p.start_chosen) d["start_direction"] = to_godot(p.start);
     return d;
+}
+
+void SimCore::choose_start(const Vector3 &direction) {
+    if (!direction.is_finite() || direction.length_squared() == 0.0) return;
+    runner_->push(core::Command::choose_start(core::normalize(to_core(direction))));
+}
+
+namespace {
+Dictionary start_reading_to_dict(const core::StartReading &r, const core::HexGrid *grid) {
+    Dictionary d;
+    d["land"] = r.land;
+    d["passes"] = r.passes;
+    d["water_ok"] = r.water_ok;
+    d["food_ok"] = r.food_ok;
+    d["water_km"] = std::isfinite(r.water_km) ? r.water_km : -1.0;
+    d["food_share"] = r.food_share;
+    d["water_text"] = String::utf8(r.water_text.c_str());
+    d["food_text"] = String::utf8(r.food_text.c_str());
+    d["failure"] = String::utf8(r.failure.c_str());
+    d["kind"] = String::utf8(r.kind.c_str());
+    d["region"] = String::utf8(r.region.c_str());
+    d["direction"] = to_godot(r.place);
+    d["has_nearest"] = r.has_nearest;
+    d["nearest_direction"] = to_godot(r.nearest);
+    d["nearest_km"] = r.nearest_km;
+    d["nearest_text"] = String::utf8(r.nearest_text.c_str());
+    d["difficulty"] = r.area.difficulty;
+    d["mana_scale"] = r.mana_scale;
+    d["opening_mana"] = r.opening_mana;
+    if (grid && r.cell >= 0) d["hardships"] = hardships_to_dict(r.area, *grid);
+    Array begins;
+    for (const auto &b : r.begins) {
+        Dictionary e;
+        e["label"] = String::utf8(b.first.c_str());
+        e["text"] = String::utf8(b.second.c_str());
+        begins.push_back(e);
+    }
+    d["begins"] = begins;
+    return d;
+}
+}  // namespace
+
+Dictionary SimCore::start_reading(const Vector3 &where) {
+    if (!where.is_finite() || where.length_squared() == 0.0) return {};
+    const core::StartReading r = runner_->start_reading(to_core(where));
+    if (r.cell < 0) return {};
+    return start_reading_to_dict(r, r.area_grid.get());
+}
+
+PackedByteArray SimCore::start_floor_map(int width, int height) {
+    const std::vector<uint8_t> map = runner_->start_floor_map(width, height);
+    PackedByteArray out;
+    out.resize(static_cast<int64_t>(map.size()));
+    if (!map.empty()) std::memcpy(out.ptrw(), map.data(), map.size());
+    return out;
+}
+
+Dictionary SimCore::start_suggestion() {
+    const core::StartReading r = runner_->start_suggestion();
+    if (r.cell < 0) return {};
+    return start_reading_to_dict(r, r.area_grid.get());
 }
 
 Dictionary SimCore::hardship_area(const Vector3 &where) const {
@@ -1467,6 +1534,9 @@ Dictionary SimCore::get_state() const {
     species["plain_rain_mm"] = sp.plain_rain_mm;
     species["grain_need_mm"] = sp.grain_need_mm;
     species["plain_where"] = String::utf8(sp.plain_where.c_str());
+    species["start_chosen"] = sp.start_chosen;
+    species["start_difficulty"] = sp.start_difficulty;
+    species["start_kind"] = String::utf8(sp.start_kind.c_str());
     if (sp.present() && s.grid && sp.origin_cell < s.grid->cell_count()) {
         species["latitude_deg"] = s.grid->latitude(sp.origin_cell) * core::kRadToDeg;
         species["longitude_deg"] = s.grid->longitude(sp.origin_cell) * core::kRadToDeg;
@@ -1475,6 +1545,8 @@ Dictionary SimCore::get_state() const {
     const core::Society &so = s.society;
     Dictionary society;
     society["mana"] = so.mana;
+    society["mana_scale"] = so.mana_scale;
+    society["start_difficulty"] = so.start_difficulty;
     society["season"] = static_cast<int64_t>(so.season);
     society["season_of_year"] = so.season_of_year();
     society["year_index"] = so.year_index();

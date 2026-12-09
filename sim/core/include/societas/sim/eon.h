@@ -103,6 +103,12 @@ struct CommitPreview {
     std::string reason;  // why not, when not ready
     std::vector<LockItem> locks;
     std::vector<StorySeed> seeds;
+    // Where the story begins: the player's chosen start, once made, and the
+    // place the eons would pick if none is made (the picker begins there).
+    bool start_chosen = false;
+    Vec3 start{0.0, 0.0, 1.0};
+    Vec3 suggested{0.0, 0.0, 1.0};
+    bool has_suggested = false;
 };
 CommitPreview preview_commit(const Simulation &sim);
 
@@ -164,6 +170,11 @@ struct Species {
     double plain_rain_mm = 0.0;  // a normal year's rain there
     double grain_need_mm = eon::kGrainNeedMm;
     std::string plain_where;     // "a dry plain 230 km to the east"
+    // Where the story begins (sim/start.h): the origin is the player's choice,
+    // or, when none was made, the eons' own pick.
+    bool start_chosen = false;       // the player chose the origin
+    double start_difficulty = 0.0;   // the hardship survey's reading of its 1,500 km reach (0 to 1)
+    std::string start_kind;          // "high desert", "river valley", "polar coast"
     bool present() const { return emerged_years >= 0.0; }
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, size_t fine_cells);
@@ -183,7 +194,10 @@ struct EonPlan {
 };
 // The brush strokes of a command log that still stand after its undos and redos.
 std::vector<const Command *> standing_brushes(const std::vector<RecordedCommand> &log);
-EonPlan plan_eons(const Simulation &sim);
+// With `suggest`, a start the player chose is ignored: the plan's origin is the
+// eons' own pick (moved to the nearest place that passes the start floor), which
+// is where the picker begins.
+EonPlan plan_eons(const Simulation &sim, bool suggest = false);
 
 // Words for places, times and amounts.
 std::string place_text(const Vec3 &dir);            // "12°N, 40°E"
