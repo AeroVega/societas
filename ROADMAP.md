@@ -24,7 +24,8 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 - Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
 - Explore seasonal river fairs: a yearly market at a landing where river and road traffic meet, made only of the trade, boats and carts the simulation already has.
 - Let practices change the land itself (canals redrawing fields, terraces, fallow rotations) and give peoples visual identities readable at the regional zoom.
-- Widen the known land beyond its fixed 1,500 km reach as play requires; the opening's groups settle only within it so the weather can answer their troubles.
+- Keep the 1,500 km known-land reach as an opening limit. Later, let knowledge and travel expand and make the entire globe explorable at close range. Offer slow observation and fast-forward under player control.
+- Develop capabilities along multiple viable paths shaped by geography and contact. Use ages to describe what players see, never as a mandatory sequence or a global unlock.
 - Extend the economy and conflict systems when they create meaningful choices about geography and history.
 - Grow the world beyond the current homeland view as play requires: discoverable regions, city-scale detail, and room for more peoples and settlements.
 
@@ -35,17 +36,19 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 - Preserve influence after a people or civilization moves, changes or disappears. Extend memory to repeated floods, droughts, conflict, migration and adaptation.
 - Use reusable, biome-aware art and keep scenery distinct from gameplay signals.
 
+- Explore read-only playback for a place the player selects in Part 2. Start with one change the saved evidence can show, with optional recurring voices for context. See [engagement ideas](docs/sprints/engagement-and-retention-ideas.md#explore-local-history-playback).
+
 ## 5. Reward attention and understanding
 
 - Extend the chronicles and warning systems into later eras and new kinds of crisis.
 - Make it easier to investigate regions, understand causes and notice trouble before it becomes urgent.
 - Revisit how the game chooses and presents trouble locations based on play, starting with quiet town badges instead of rings.
-- Explore a recap when a player returns to a saved world, quiet wagers on forecasts, and instruments earned by reading trouble well. See [engagement and retention ideas](docs/sprints/engagement-and-retention-ideas.md).
+- Explore local instruments that improve with use, starting with a river gauge. See [Reading the World](docs/sprints/reading-the-world-kickoff.md).
 - Keep the current scoreboard focused on living conditions. Explore a separate world-legacy measure for the depth and variety of history across different playstyles.
 
 ## 6. Support open-ended play
 
-- Let players choose their own aspirations without requiring one winner or a single technological endpoint. Explore aspirations as conditions over real simulation state, and Part 1 choices that visibly pay off in Part 2.
+- Let players choose their own aspirations without requiring one winner or a single technological endpoint. Keep aspirations player-led. The eon film explains how worldbuilding shaped the starting conditions. Part 2 inherits those conditions without calling back to the player's Part 1 edits.
 - Develop rewards and consequences that make interventions matter across long periods, while preserving the rule that the player changes physical conditions rather than placing or commanding people.
 - Consider multiplanetary development and multiple dominant species as optional directions after the base world supports long-running histories.
 

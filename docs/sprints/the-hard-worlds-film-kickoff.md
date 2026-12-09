@@ -4,7 +4,7 @@
 
 The eon film tells the story of the world the player built. A kind world gets a film like Earth's: an unhurried story of first life, oxygen, life coming ashore and spreading, and the first tool users. A hard world gets a different film that dwells on the features that will make the game hard: the long ice age, the thin and dry interior, the strait or desert that will keep peoples apart, the volcanic belt. The player should leave the film knowing, in the world's own images, what their choices cost and where their people will start.
 
-Read "The eon movie" in the design notes and the decision in [Owner decisions](../design-notes.md#owner-decisions-dec-7-2026). It depends on [The World's Hardships](the-worlds-hardships.md) (the readings and Time) and on [Where the Story Begins](where-the-story-begins-kickoff.md) (the chosen place); do this sprint after both.
+Read "The eon movie" in the design notes and the decision in [Owner decisions](../design-notes.md#owner-decisions-dec-7-2026). It depends on [The World's Hardships](the-worlds-hardships.md) (the readings and Time) and on [Where the Story Begins](where-the-story-begins-kickoff.md) (the chosen place); start this sprint only after both have landed on `main`.
 
 ## Start from the current game
 
@@ -14,9 +14,15 @@ Start from the then-current `main`; record the source commit, Windows build, see
 
 - **Beats follow the hardships.** From the world's readings, choose which beats the film spends time on. A kind world keeps the Earth-like arc. A hard world adds or lengthens beats for its dominant hardships, each tied to a real cause and place in the simulation: an ice age that actually occurs, a basin that actually stays dry, a barrier that actually isolates. If no hardship is dominant, the film does not invent one.
 - **The film's span follows Time.** The shown age and the film's total length reflect the world's time to first intelligence (the capped quadratic curve). The player must always see how much longer a hard world took, and the skip control stays available.
-- **Say where and why.** The last beats go to the chosen start: why the first tool users arose there, what the place asks of them, which of the player's Part 1 choices shaped it. Name at least one choice the player made.
+- **Say where and why.** The last beats go to the chosen start: why the first tool users arose there, what the place asks of them, which of the player's Part 1 choices shaped it. Show one concrete result of a Part 1 choice in the film, where the simulation supports the connection. Use the landscape to lead, and narration only where it helps. Once Part 2 begins, do not repeat the explanation as a gameplay callout.
 - **Closing hand-off.** Each film ends with the same plain summary the Part 1 dials gave (Ease, Steadiness, Time and the start's difficulty), now with the film's story behind each, then into Part 2's arrival.
 - **Authored but true.** Camera moves, durations and wording are authored. Which beats appear, and the ages and places they show, come from the simulation. A caption never states what the simulation did not produce.
+
+## After the handoff
+
+Part 2 should not expose the planetary History sidebar or its eons replay entry. That timeline belongs to the worldbuilding handoff. Keep Chronicles and the record of what happens to people in Part 2. Do not delete simulation history or change save data to hide the panel.
+
+Check the transition by finishing or skipping the film. Once Part 2 opens, the sidebar should offer only history and information about the societies, not the planet’s timeline. Check that Chronicles and its keyboard shortcut still work, and that a shortcut cannot reopen the planetary panel.
 
 ## Scope and boundaries
 
