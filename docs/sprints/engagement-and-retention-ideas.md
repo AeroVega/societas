@@ -1,96 +1,31 @@
-# Next ideas: engagement and retention
+# Engagement and retention ideas
 
-Mechanic and feature proposals aimed at one question: what makes a player start another session, and what makes them start another world? They are ideas to sharpen against the then-current code and `main`, not assignments, and none is a commitment. They were drafted by Claude (Sonnet 5.5) on Dec 8, 2026 from the design notes, the roadmap and the four merged sprints, and are for Connie to accept, reshape or drop. The [visual pass and river fairs](visual-pass-and-river-fairs.md) ideas are separate and more concrete.
+Societas gives the player a reason to stay when there is something happening in the world worth watching. The loop is already there: notice a change, understand its cause, change the conditions if you choose, and see what the people do. These ideas should make that loop clearer or give it more depth.
 
-Idea 3 is the [Reading the World](reading-the-world-kickoff.md) kickoff and idea 6 is the [Voices That Stay](voices-that-stay-kickoff.md) kickoff.
+## Already have kickoffs
 
-## What each idea is tested against
+- [Reading the World](reading-the-world-kickoff.md): start with one local river gauge that improves through use. Follow the [launch order](README.md#launch-order).
+- [Voices That Stay](voices-that-stay-kickoff.md): give an existing place a recurring chronicle voice tied to a role, without tracking an individual.
 
-Every idea must pass the same tests as any other feature.
+These briefs own their scope and checks. This page does not assign more work to either sprint.
 
-- **Geography pillar.** The player changes physical conditions and never places or commands people. No idea here lets the player grant, teach, name a winner or steer a person.
-- **World shows it.** A mechanic that matters has a visible consequence, and anything that moves follows real simulation state (see the [shared direction](README.md#shared-direction-for-future-sprints)).
-- **No fixed ending.** There is no single win condition. Rewards recognise depth and variety of history, not speed or raw counts (see World legacy in the [design notes](../design-notes.md)).
-- **No event spam.** A reward that counts events invites farming them. Each idea below says what keeps it honest.
+## Strongest idea to test next: What You Planted
 
-## What the game already offers
+Make one choice in Part 1 matter in a way a player can recognize in Part 2. For example, leave a basin open in one world and make a different choice in a matched world. Later, compare what happened to the floodplain and where people chose to settle.
 
-A game stays engaging through a loop: notice something, understand it, act, see the result years later. Societas already has most of the pieces:
+**First test:** hold the seed and other choices fixed. Pick one consequence the simulation can trace to that decision. Show both outcomes on the map without an explanation first. Can a player see what changed? An optional note can explain the link if the record supports it. If it cannot, leave the cause unstated. Hold off on an end-of-era summary until one example works.
 
-- **Notice:** forecasts, warnings and living chronicles.
-- **Understand:** the causal record that traces a flood to a moved river.
-- **Act:** local weather, a river's course, terrain, salt, paid for with mana.
-- **See the result later:** remembered floods, abandoned sites, stories that change where a people settles.
+## Keep aspirations player-led
 
-The gaps are around the loop rather than inside it: what the player wants across a whole world, how Part 1 pays off in Part 2, and what a player carries from one world to the next. The ideas follow those gaps.
+Players can decide for themselves that they want to see a valley weather a drought or remain connected by river. Keep that freedom without a quest list, progress tracker, rewards, or a pass/fail screen. Revisit tooling only if play shows a clear need.
 
-## Ideas, in loose priority order
+## Park for later
 
-### 3. Instruments that improve with use
+- **Shareable world cards.** Revisit once players have stories they want to compare. A card can show a map, the seed, and a few real outcomes. Don't promise reproduction across builds without testing it.
+- **Historical scrubber.** Revisit once players want to go back and see how a place changed. Start by checking what existing saves and records can reconstruct and what it would cost to retain more history. Historical viewing must not alter the live world.
 
-The design notes already say mastery becomes automation: catch tremors by hand and earn a detector. Extend that to Part 2 with a small set of readings that sharpen with experience, such as a river gauge that shows a flood a season earlier, a dry-year signal that names the valley most at risk, and a salt-stores reading for isolated bands. Start with one river gauge that improves by observing real conditions through a flood season; the upgrade follows observed river conditions.
+## Design checks
 
-- **Why it retains:** a steady, legible sense of getting better, without a skill tree and without making the player stronger over the people.
-- **Real state:** an instrument reads real quantities earlier or more clearly. It never invents a warning.
-- **Risk:** instruments that remove the need to look. Keep each one narrow and tied to a place and a kind of trouble.
-- **Check:** a player who has earned the river gauge sees the same flood forecast at least one season earlier, with the same cause text.
+Keep the player’s attention on the map. Show real consequences; use text for the explanation or an accessible alternative. Preserve indirect control during play. Do not add a checklist, a score, or a second currency to make these ideas work.
 
-This idea is the owner's favourite of the set (Dec 8, 2026).
-
-### 4. Aspirations chosen at the start of Part 2
-
-The design notes say the player picks their own aspirations. Make that a short, optional pick at the start of Part 2, in the player's words: keep a dry-grassland people fed through three droughts; let two valleys meet only by river; see a coastal people reach a second sea; grow a world where no town depends on one harvest. An aspiration is tracked against real state, shown as a quiet line in the legacy view, can be changed or dropped at any time and ends with a plain note of how it went, not a pass or fail screen.
-
-- **Why it retains:** a goal gives a reason to keep one world going for hours, and the choice of goal is itself a decision that replays differently.
-- **Real state:** every aspiration is a condition over data the simulation already has. A third party can read why it was met or missed from the record.
-- **Risk:** a list of canned quests drifts toward a scripted game. Offer a small set of composable conditions, not a quest list.
-- **Check:** pick an aspiration, play it out two ways, and confirm that the record explains the difference.
-
-### 5. Part 1 pays off in Part 2: "What you planted"
-
-The design notes call early shaping "planting the story" and rate it the stronger of two ideas, but it only pays off in later chapters. Make the payoff visible. When Part 2 reaches a consequence of a Part 1 choice (the river the player let carve a delta, the strait that kept two peoples apart, the salt lake they left), the record can say so: "This valley floods because of the basin you left open." A short chapter at the end of an era, or on request, lists the Part 1 choices that mattered most to this history.
-
-- **Why it retains:** it ties the long opening to the story that follows and gives a reason to start over with different choices, since the world is a result of the first hours of play.
-- **Real state:** the link comes from which terrain and climate features the events trace to, not from authored scripts. If nothing traces back, the list is empty.
-- **Check:** build two worlds that differ in one Part 1 choice, play both to a village era, and confirm that the lists differ and each item is traceable.
-
-### 6. Recurring voices in a place
-
-The living chronicles give a few voices a season, and a voice is spoken once and gone. Without per-person simulation, a player has no one to become attached to. Instead, let a voice recur: the ferryman at one landing, the miller below the rapids, as long as the place and its trade last. They are not individuals the simulation tracks. They are the voices the chronicle already produces, keyed to a place and its role so they stay put and change as the place changes.
-
-- **Why it retains:** attachment to a place and its voice is what makes a player want to see what happens to it, and it is a gentle way into a long game without per-person simulation.
-- **Real state:** a recurring voice exists while its place's role exists. When the landing silts up or the trade moves, the voice changes or ends, and the record says why.
-- **Risk:** implying a person who lives and dies. Keep the voices tied to roles and places, never to a named individual.
-- **Check:** follow one landing over two centuries and confirm that the voice changes only when the place does.
-
-### 7. A world to compare: shareable seeds and legacy cards
-
-Because worlds are generated from a seed and shaped by the player, worlds can be compared. Offer a short card for a finished or paused world: its seed, Part 1 choices in a line each, its peoples, and a few of its most consequential records, with a small map. Players can trade seeds and Part 1 setups and compare how they went, with no leaderboard and no single score.
-
-- **Why it retains:** it gives players something to talk about and a reason to try a friend's world. It makes the world-legacy idea concrete without requiring a settled formula.
-- **Real state:** the card is built only from saved data. It ranks nothing.
-- **Risk:** a shared seed only reproduces if the simulation is deterministic across builds. Check that before promising it; a shared card that cannot be reopened is worse than none.
-- **Check:** export a card, load its seed and Part 1 setup on a clean install, and compare the early record with the original.
-
-### 8. A historical lens with a scrubber
-
-The design notes park a Historical lens. A first piece is a read-only time scrubber over saved history: drag back through the autosaves or a chronicle timeline and the map shows what each era looked like (towns, routes, river courses). It does not alter the live simulation.
-
-- **Why it retains:** it lets the player show the world's history to themselves and to others, and rewards a long game with something to look back on. It also supports the "world with memory" direction.
-- **Cost:** storing enough history to scrub is a real memory and save-size cost. Start from the checkpoints and records already kept, and measure the cost before committing.
-- **Check:** scrub between two autosaves and confirm that the map matches each save; confirm that returning to the present loses nothing.
-
-## Open question: a second currency
-
-Mana remains the only currency. Reading the World does not award or spend mana or add an insight currency.
-
-## Ideas considered and set aside for now
-
-- **Daily or weekly challenge seeds.** They give a reason to return, but they pull toward a scoreboard and a fixed goal. Revisit after aspirations and legacy cards exist.
-- **Achievements that count events.** They invite farming, which the design notes warn against. If added, base them on traced, consequential history only.
-- **Naming and following individuals.** It is the strongest attachment tool, but it needs per-person simulation and risks the "command the actors" line. Recurring place voices (idea 6) test the appetite first.
-- **Multiple dominant species and multiplanetary play.** They stay roadmap directions. They add scope without fixing the gaps above.
-
-## Suggested order
-
-Start with idea 3 alone for Reading the World. Ideas 4, 5, 7, and 8 remain proposals. Idea 6 has its own kickoff.
+The [visual pass and seasonal river fair](visual-pass-and-river-fairs.md) remain separate.
