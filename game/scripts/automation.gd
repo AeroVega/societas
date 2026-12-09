@@ -36,6 +36,7 @@
 #   --culture-shots=<dir> --save=<path>  open a knowledge travels save paused and capture its villages' culture, labels off (scripts/culture_shots.gd)
 #   --slow-shots=<dir> --save=<path> [--earth]  Part 2 at the slow speeds: what moves, and matched frames (scripts/slow_shots.gd)
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused), close up at a cell: the sprint 8 walkthrough
+#   --landscape-shots=<dir> [--save=<path>] [--reference=<frames.json>] [--landscape-mode=stills|timing|clip|badges]  matched regional terrain captures
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
@@ -96,6 +97,11 @@ func _process(_delta: float) -> void:
 	elif opts.has("open"):
 		await _open_save()
 		return  # the player plays on
+	elif opts.has("landscape-shots"):
+		var code: int = await load("res://tests/landscape_capture.gd").new().run(
+			main, opts["landscape-shots"], opts.get("save", ""), opts.get("reference", ""), opts.get("landscape-mode", "all"))
+		get_tree().quit(code)
+		return
 	elif opts.has("benchmark"):
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
 	elif opts.has("motion"):

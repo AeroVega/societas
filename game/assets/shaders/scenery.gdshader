@@ -44,6 +44,8 @@ uniform sampler2D village_food : filter_nearest, repeat_disable;
 // place changes its level of detail without new buffers.
 instance uniform float lod_near = 0.0;
 instance uniform float lod_far = 100.0;
+instance uniform bool foliage_range = false;
+instance uniform vec2 foliage_blend = vec2(0.0);
 
 const int INHABITED = 1;
 const int LEAN = 2;
@@ -98,8 +100,11 @@ void vertex() {
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	v_up = normalize(origin);
 	float t = u_planet_time;
-	float cam_d = distance(CAMERA_POSITION_WORLD, origin);
-	float scale = (cam_d >= lod_near && cam_d < lod_far) ? 1.0 : 0.0;
+	// Scenery tiles are indexed on the sphere. Use the same distance here and
+	// give each instance a stable switch point, shared by its two LODs.
+	float cam_d = distance(CAMERA_POSITION_WORLD, foliage_range ? v_up : origin);
+	vec2 jitter = foliage_blend * (2.0 * hash11(v_seed + 0.37) - 1.0);
+	float scale = (cam_d >= lod_near + jitter.x && cam_d < lod_far + jitter.y) ? 1.0 : 0.0;
 	int cell = int(v_cell + 0.5);
 	// Land the core has put under fields or under many people is cleared of trees.
 	if ((v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0) {

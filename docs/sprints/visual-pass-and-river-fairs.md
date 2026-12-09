@@ -1,6 +1,6 @@
 # Next ideas: a visual pass and seasonal river fairs
 
-Proposals from playtest feedback after the four merged sprints. The first three are now the [A Believable Landscape](a-believable-landscape-kickoff.md) kickoff. They are ideas to sharpen against the then-current code and `main`, not assignments. The first three are visual and interface fixes that could form one sprint; the fourth is a design idea to explore and not a commitment. Shared requirements (matched captures, the performance bar, truthful motion) are in the [shared direction](README.md#shared-direction-for-future-sprints).
+Proposals from playtest feedback after the four merged sprints. [A Believable Landscape](a-believable-landscape.md) reports the first three changes. The seasonal fair is an idea to explore.
 
 The little people, growing towns and moving trade already make Societas fun to watch. The next pass should make that world more believable and give players more room to decide where to look.
 

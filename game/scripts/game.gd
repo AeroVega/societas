@@ -18,7 +18,7 @@ const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1
 	Vector2i(3840, 2160)]
 const AUTOSAVE_MINUTES := [0, 2, 5, 10, 15, 30]  # 0: off
 # Part 2: how often time stops for the people's troubles (sim/society.h, Attention).
-const ATTENTION_NAMES := ["Never", "On crises", "On warnings and crises", "On every event"]
+const ATTENTION_NAMES := ["Never", "War and peace", "War, peace and first harvest", "All milestones"]
 const ATTENTION_DEFAULT := 2
 
 signal settings_changed

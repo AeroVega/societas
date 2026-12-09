@@ -216,7 +216,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_arrow_cells", "level"), &SimCore::get_arrow_cells);
     ClassDB::bind_method(D_METHOD("cell_at", "direction"), &SimCore::cell_at);
     ClassDB::bind_method(D_METHOD("cell_info", "cell"), &SimCore::cell_info);
-    ClassDB::bind_method(D_METHOD("map_samples", "directions"), &SimCore::map_samples);
+    ClassDB::bind_method(D_METHOD("map_samples", "directions", "with_height"), &SimCore::map_samples, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("continent_map_image", "center", "half_span_km", "px", "people_colours", "tint"),
                          &SimCore::continent_map_image);
     ClassDB::bind_method(D_METHOD("cell_center", "cell"), &SimCore::cell_center);
@@ -1447,6 +1447,7 @@ Dictionary SimCore::get_state() const {
         e["food"] = g.last_food.total;
         e["place"] = String::utf8(g.place.c_str());
         e["problem"] = g.problem;
+        e["trouble_stage"] = static_cast<int>(core::group_trouble_stage(g));
         e["parent"] = g.parent;
         e["founded_years"] = g.founded_years;
         // Sprint 8: above the flood line, and the side they built toward.
@@ -1485,11 +1486,9 @@ Dictionary SimCore::get_state() const {
         }
         groups.push_back(e);
     }
-    const int32_t target_ring = core::shown_trouble_target(so.problems, s.params.radius_km);
     for (const auto &p : so.problems) {
         Dictionary e;
         e["id"] = p.id;
-        e["target_shown"] = p.id == target_ring;  // the one trouble whose answering place gets a ring of its own
         e["kind"] = static_cast<int>(p.kind);
         e["kind_name"] = String(core::problem_kind_name(p.kind));
         e["stage"] = static_cast<int>(p.stage);
@@ -2136,7 +2135,7 @@ Vector3 SimCore::cell_center(int cell) const {
     return to_godot(held_->grid->center(cell));
 }
 
-Dictionary SimCore::map_samples(const PackedVector3Array &dirs) const {
+Dictionary SimCore::map_samples(const PackedVector3Array &dirs, bool with_height) const {
     Dictionary d;
     const core::Snapshot &s = *held_;
     PackedInt32Array cells;
@@ -2144,11 +2143,11 @@ Dictionary SimCore::map_samples(const PackedVector3Array &dirs) const {
     if (!s.has_planet || !s.grid) return d;
     const double R = s.params.radius_km, sea = s.params.ocean_level_m;
     cells.resize(dirs.size());
-    height.resize(dirs.size());
+    if (with_height) height.resize(dirs.size());
     for (int64_t i = 0; i < dirs.size(); ++i) {
         const core::Vec3 v = core::normalize(to_core(dirs[i]));
         cells.set(i, s.grid->cell_at(v));
-        height.set(i, static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, v, 1.0) - sea));
+        if (with_height) height.set(i, static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, v, 1.0) - sea));
     }
     d["cells"] = cells;
     d["height_m"] = height;

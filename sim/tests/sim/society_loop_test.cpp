@@ -10,6 +10,7 @@
 
 #include "doctest/doctest.h"
 #include "societas/sim/simulation.h"
+#include "../../core/src/sim/society_internal.h"
 
 using namespace societas;
 
@@ -161,24 +162,33 @@ TEST_CASE("Part 2 begins at the homeland's spring, with the whole growing season
     }
 }
 
-TEST_CASE("time stops for what matters: warnings by default, crises always, nothing when asked not to") {
+TEST_CASE("trouble notifications leave the clock alone at every attention level") {
     Simulation sim;
     committed(sim);
-    // Run until the first warning; by default, it pauses there and slows to a year a second.
-    sim.apply(Command::set_speed(society::kLastSpeedIndex));
-    sim.apply(Command::set_paused(false));
-    int guard = 0;
-    while (!sim.paused() && guard++ < 30000) sim.step();
-    REQUIRE(sim.paused());
-    const Interrupt &i = sim.society().interrupt;
-    CHECK(i.paused);
-    CHECK(i.years > 0.0);
-    CHECK_FALSE(i.text.empty());
-    CHECK(sim.speed_index() == society::kDefaultSpeed);
-    // A tick at the top speed spans a year, but time stops where the society
-    // did: an answer cast now lands in the season the warning was about.
-    CHECK(sim.era_years() == sim.society().season_start_years);
-    CHECK(i.years == sim.era_years());
+    Society s = sim.society();
+    Species species = sim.species();
+    detail::Ctx ctx{s, sim.society_world_mut(), species, {}, 10.0};
+    for (int speed = 0; speed <= society::kLastSpeedIndex; ++speed) {
+        sim.apply(Command::set_speed(speed));
+        sim.apply(Command::set_paused(false));
+        for (int attention = 0; attention <= kLastAttention; ++attention) {
+            s.attention = static_cast<Attention>(attention);
+            for (int event : {kInterruptWarning, kInterruptCrisis, kInterruptRaidWarning, kInterruptRaid}) {
+                detail::notify(ctx, event, "Trouble", true, {}, -1);
+                CHECK_FALSE(ctx.req.pause);
+                CHECK_FALSE(ctx.req.slow);
+                CHECK(s.interrupt.years < 0.0);
+            }
+        }
+    }
+    s.run_to_event = true;
+    detail::notify(ctx, kInterruptWarning, "Trouble", true, {}, -1);
+    CHECK(ctx.req.pause);
+    CHECK_FALSE(s.run_to_event);
+    CHECK(s.interrupt.kind == kInterruptWarning);
+}
+
+TEST_CASE("the player can still choose to run until the next event") {
     // Never: nothing stops it.
     Simulation quiet;
     committed(quiet);
@@ -204,7 +214,7 @@ TEST_CASE("time stops for what matters: warnings by default, crises always, noth
     quiet.apply(Command::of(CommandType::RunToEvent));
     CHECK(quiet.speed_index() == society::kLastSpeedIndex);
     CHECK_FALSE(quiet.paused());
-    guard = 0;
+    int guard = 0;
     while (!quiet.paused() && guard++ < 60000) quiet.step();
     CHECK(quiet.paused());
     CHECK_FALSE(quiet.society().run_to_event);
@@ -595,46 +605,3 @@ TEST_CASE("every trouble's answer and the plain's first rain lie in the known la
 }
 
 // Owner decision, Dec 7, 2026: too many trouble targets distract from play.
-// The same 400 years' readings: at most one target ring is shown at a time, a
-// shown one is an open, not-easing warning or crisis whose target lies
-// elsewhere, and far fewer rings are shown than the old rule (every warning
-// and crisis with a distant target) drew.
-TEST_CASE("only one trouble's target is shown at a time, and far fewer than before") {
-    Simulation sim;
-    committed(sim);
-    const Society &s = sim.society();
-    const double radius = sim.params().radius_km;
-    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
-    sim.apply(Command::set_speed(society::kLastSpeedIndex));
-    sim.apply(Command::set_paused(false));
-    int readings = 0, old_rings = 0, new_rings = 0, frames_old_many = 0;
-    for (int i = 0; i < 6000 && sim.era_years() < 400.0; ++i) {
-        sim.step();
-        const int32_t shown = shown_trouble_target(s.problems, radius);
-        const int32_t old_n = troubles_with_distant_target(s.problems, radius);
-        readings += static_cast<int>(s.problems.size());
-        old_rings += old_n;
-        new_rings += shown >= 0 ? 1 : 0;
-        frames_old_many += old_n > 1 ? 1 : 0;
-        if (shown >= 0) {
-            const Problem *p = nullptr;
-            for (const Problem &q : s.problems)
-                if (q.id == shown) p = &q;
-            REQUIRE(p != nullptr);
-            CHECK(((p->stage == ProblemStage::Warning) || (p->stage == ProblemStage::Crisis)));
-            CHECK(p->quiet == 0);
-            CHECK(angle_between(normalize(p->target), normalize(p->center)) * radius > kTargetRingMinKm);
-            // Nothing else eligible has more people at risk.
-            for (const Problem &q : s.problems) {
-                const bool open = q.stage == ProblemStage::Warning || q.stage == ProblemStage::Crisis;
-                const bool elsewhere = angle_between(normalize(q.target), normalize(q.center)) * radius > kTargetRingMinKm;
-                if (q.id != shown && open && q.quiet == 0 && elsewhere) CHECK(q.people <= p->people);
-            }
-        }
-    }
-    MESSAGE(readings << " problem readings over 400 years: target rings shown " << new_rings << " ticks, the old rule " << old_rings
-                     << " ring-ticks; the old rule drew more than one ring in " << frames_old_many << " ticks");
-    CHECK(old_rings > 0);
-    CHECK(new_rings < old_rings);
-    CHECK(new_rings <= old_rings * 0.75);  // at least a quarter fewer
-}

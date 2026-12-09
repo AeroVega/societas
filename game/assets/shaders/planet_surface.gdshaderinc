@@ -93,7 +93,11 @@ vec3 cover_pattern(vec3 col, vec2 lp, float annual_t, float annual_rain, float p
 		float lit = mix(0.62, 1.10, crown) * mix(0.92, 1.06, c.y);
 		vec2 c2 = cellular(lp / 4.5);
 		float stand = mix(0.80, 1.0, smoothstep(0.1, 0.7, c2.x));
-		col *= mix(1.0, mix(0.84 * stand, lit * stand, near), forest * land_patterns);
+		// Broad, irregular stands persist after individual crowns get too small
+		// to resolve. Filter the fine pattern before its crowns reach pixel size.
+		float stand_detail = pattern_shown(lp, 4.5);
+		vec3 canopy = vec3(0.82, 0.98, 0.84) * mix(0.86, stand, stand_detail);
+		col = mix(col, col * mix(canopy, vec3(lit * stand), near), forest * land_patterns);
 	}
 	// Grassland: smooth and pale, faint streaks.
 	if (grass > 0.01) {
@@ -290,7 +294,9 @@ PlanetSurface evaluate_true_colour_surface(
 		vec3 life,
 		vec4 soc,
 		float herd_share,
-		float field_scale) {
+		float field_scale,
+		float forest_cover,
+		float river_opening) {
 	PlanetSurface s;
 	vec3 tw = triplanar_weights(up);
 
@@ -365,6 +371,12 @@ PlanetSurface evaluate_true_colour_surface(
 		// Sprint 10: the cover as a pattern (canopy, grass, bushes, ripples).
 		vec2 lp = local_km(up);
 		land_col = cover_pattern(land_col, lp, annual_t, annual_rain, plants, h);
+		// Regional canopy follows the same biome density as the tree placements.
+		// The underlying height and slope shading still define the terrain.
+		float woodland = forest_cover * (1.0 - smoothstep(2300.0, 3300.0, h));
+		woodland *= 1.0 - clamp(soc.g * 1.6, 0.0, 1.0);
+		vec3 canopy = land_col * mix(vec3(0.48, 0.66, 0.47), vec3(0.75, 0.91, 0.72), n_meso.r);
+		land_col = mix(land_col, canopy, woodland);
 
 		// Steep rock cliffs cut through vegetation and sediment.
 		cliff_mask = smoothstep(0.09, 0.32, steepness + (ridge_val - 0.5) * 0.08);
@@ -476,7 +488,7 @@ PlanetSurface evaluate_true_colour_surface(
 			float lacy = foam_noise * 0.65 + foam_fine * 0.35;
 			float surf_foam = (1.0 - smoothstep(0.0, 1.0, shore_norm)) * smoothstep(0.46, 0.82, lacy + surf_wave * 0.28);
 			float crest_foam = (1.0 - smoothstep(0.0, 0.16, shore_norm)) * smoothstep(0.32, 0.72, lacy + 0.18);
-			foam = clamp(max(surf_foam * 0.52, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom;
+			foam = clamp(max(surf_foam * 0.52, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom * (1.0 - river_opening);
 			water_col = mix(water_col, vec3(0.84, 0.90, 0.93), foam * 0.68);
 		}
 

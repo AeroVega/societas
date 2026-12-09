@@ -1,0 +1,100 @@
+// The regional surface and RiverMask query the same reach capsules.
+uniform bool rivers_on = false;
+uniform sampler2D river_grid : filter_nearest, repeat_disable;
+uniform sampler2D river_segments : filter_nearest, repeat_disable;
+uniform sampler2D river_reach_data : filter_nearest, repeat_disable;
+uniform ivec2 river_grid_origin;
+uniform vec3 river_up;
+uniform vec3 river_east;
+uniform vec3 river_north;
+uniform float river_cell_km = 12.0;
+uniform float river_flow_time;
+
+ivec2 river_texel(int index) {
+	return ivec2(index % 512, index / 512);
+}
+
+vec2 river_local(vec3 up) {
+	vec2 tangent = vec2(dot(up, river_east), dot(up, river_north));
+	float horizontal = length(tangent);
+	return tangent * (atan(horizontal, dot(up, river_up)) * radius_m / (1000.0 * max(horizontal, 1e-8)));
+}
+
+struct RiverSurface {
+	float coverage;
+	float wet;
+	vec3 colour;
+};
+
+RiverSurface river_surface(vec2 km, float aa, float above_sea, float land) {
+	RiverSurface river;
+	river.coverage = 0.0;
+	river.wet = 0.0;
+	river.colour = vec3(0.0);
+	ivec2 cell = ivec2(floor(km / river_cell_km)) - river_grid_origin;
+	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, textureSize(river_grid, 0)))) {
+		return river;
+	}
+	vec2 range = texelFetch(river_grid, cell, 0).rg;
+	float best = 1e9;
+	float width = 1.0;
+	float along = 0.0;
+	vec2 state = vec2(0.0);
+	for (int i = 0; i < int(range.y); i++) {
+		int index = int(texelFetch(river_segments, river_texel(int(range.x) + i), 0).r);
+		vec4 bounds = texelFetch(river_segments, river_texel(index), 0);
+		vec4 style = texelFetch(river_segments, river_texel(index + 1), 0);
+		vec2 axis = bounds.zw - bounds.xy;
+		float t = clamp(dot(km - bounds.xy, axis) / max(dot(axis, axis), 1e-6), 0.0, 1.0);
+		float d = length(km - (bounds.xy + t * axis)) - style.x;
+		if (d < best && d <= aa) {
+			vec2 reach = texelFetch(river_reach_data, river_texel(int(style.y)), 0).rg;
+			if (reach.y > 0.0) {
+				best = d;
+				width = style.x;
+				state = reach;
+				along = style.z + t * style.w;
+			}
+		}
+	}
+	if (best > aa) {
+		return river;
+	}
+	float kind = state.y;
+	float coast = smoothstep(-32.0, 25.0, above_sea);
+	river.coverage = (1.0 - smoothstep(-aa, aa, best)) * coast;
+	float bank = clamp(1.0 + best / width, 0.0, 1.0);
+	river.coverage *= mix(1.0 - smoothstep(0.26, 1.0, bank), 1.0, land);
+	vec3 silt = vec3(0.29, 0.28, 0.17);
+	river.wet = 1.0;
+	// Reach colours and cross-channel ripples soften at shared endpoints.
+	// A common position-based ripple still runs through the join.
+	float interior = smoothstep(0.0, 0.19, min(along, 1.0 - along));
+	vec3 water = vec3(0.045, 0.155, 0.24);
+	vec3 reach_water = water;
+	if (kind == 1.0) {
+		reach_water = vec3(0.16, 0.33, 0.275);
+	} else if (kind == 2.0) {
+		reach_water = vec3(0.12, 0.30, 0.36);
+	} else if (kind == 4.0) {
+		reach_water = vec3(0.057, 0.18, 0.22);
+	}
+	if (kind != 4.0) {
+		reach_water = mix(reach_water, vec3(0.48, 0.39, 0.27), clamp((state.x - 1.35) * 0.55, 0.0, 0.7));
+	}
+	water = mix(water, reach_water, interior);
+	water *= mix(1.12, 0.72, smoothstep(0.32, 0.98, bank));
+	water = mix(water, silt, smoothstep(0.76, 1.0, bank) * 0.66 * land);
+	float downstream = along - river_flow_time * (kind == 2.0 ? 0.25 : 0.08);
+	float whitewater = sin(downstream * 48.0 + sin(bank * 6.5) * 0.75);
+	float flash = smoothstep(0.65, 0.95, sin(downstream * 36.0 + bank * 11.0));
+	float lane = 1.0 - smoothstep(0.015, 0.075, abs(bank - 0.29 - sin(along * 10.0) * 0.06));
+	float foam = flash * lane * (kind == 4.0 ? 0.035 : 0.22);
+	if (kind == 2.0) {
+		foam = smoothstep(0.80, 1.0, whitewater) * (1.0 - smoothstep(0.42, 0.82, bank)) * 0.78;
+	}
+	float wave_ripple = sin(dot(km, vec2(4.4, 2.3)) + sin(km.y * 2.8) * 0.7 - river_flow_time * 4.8);
+	float ripple_detail = 1.0 - smoothstep(0.06, 0.24, aa);
+	river.colour = mix(water * (1.0 + wave_ripple * 0.07 * ripple_detail), vec3(0.74, 0.85, 0.80), foam * interior * ripple_detail);
+	return river;
+}
