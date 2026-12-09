@@ -19,10 +19,18 @@ Use [The Hard World's Film](the-hard-worlds-film-kickoff.md) to test that handof
 
 Players can decide for themselves that they want to see a valley weather a drought or remain connected by river. Keep that freedom without a quest list, progress tracker, rewards, or a pass/fail screen. Revisit tooling only if play shows a clear need.
 
+## Explore local history playback
+
+The player can only watch one part of the globe at a time. Let them select a place in Part 2 and replay what actually happened there, even if they never saw the original chronicle entry. Recurring voices can add a local perspective at useful moments without forcing an alert or pretending one person lived for centuries. The map should carry the story with voices muted.
+
+Start with one landing and one recorded change over years or decades. For example, boats stop arriving and overland activity takes over, if the record supports both. Show gaps honestly. Use existing evidence first and assess storage before adding more history. Playback is read-only and returns the player to the live world as they left it. It is separate from the eons film and does not reopen the planet’s timeline.
+
+This is a follow-on idea to explore, not an expansion of the [Voices That Stay](voices-that-stay-kickoff.md) assignment or a new dispatch.
+
 ## Park for later
 
 - **Shareable world cards.** Revisit once players have stories they want to compare. A card can show a map, the seed, and a few real outcomes. Don't promise reproduction across builds without testing it.
-- **Historical scrubber.** Revisit once players want to go back and see how a place changed. Start by checking what existing saves and records can reconstruct and what it would cost to retain more history. Historical viewing must not alter the live world.
+- **Global history scrubber.** Park it. Test the smaller, place-based playback before considering a world-wide archive.
 
 ## Design checks
 

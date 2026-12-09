@@ -24,7 +24,8 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 - Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
 - Explore seasonal river fairs: a yearly market at a landing where river and road traffic meet, made only of the trade, boats and carts the simulation already has.
 - Let practices change the land itself (canals redrawing fields, terraces, fallow rotations) and give peoples visual identities readable at the regional zoom.
-- Widen the known land beyond its fixed 1,500 km reach as play requires; the opening's groups settle only within it so the weather can answer their troubles.
+- Keep the 1,500 km known-land reach as an opening limit. Later, let knowledge and travel expand and make the entire globe explorable at close range. Offer slow observation and fast-forward under player control.
+- Develop capabilities along multiple viable paths shaped by geography and contact. Use ages to describe what players see, never as a mandatory sequence or a global unlock.
 - Extend the economy and conflict systems when they create meaningful choices about geography and history.
 - Grow the world beyond the current homeland view as play requires: discoverable regions, city-scale detail, and room for more peoples and settlements.
 
@@ -34,6 +35,8 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 - Tie visible changes to simulation events and accumulated conditions so players can trace what happened and why.
 - Preserve influence after a people or civilization moves, changes or disappears. Extend memory to repeated floods, droughts, conflict, migration and adaptation.
 - Use reusable, biome-aware art and keep scenery distinct from gameplay signals.
+
+- Explore read-only playback for a place the player selects in Part 2. Start with one change the saved evidence can show, with optional recurring voices for context. See [engagement ideas](docs/sprints/engagement-and-retention-ideas.md#explore-local-history-playback).
 
 ## 5. Reward attention and understanding
 
