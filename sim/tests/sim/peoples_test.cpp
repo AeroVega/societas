@@ -11,6 +11,7 @@
 #include "societas/sim/simulation.h"
 #include "societas/util/half.h"
 #include "made_up_land.h"
+#include "../../core/src/sim/society_internal.h"
 
 using namespace societas;
 
@@ -793,4 +794,53 @@ TEST_CASE("regions have names from the seed, the same every time and after a sav
         CHECK(loaded.society().groups[i].place == sim.society().groups[i].place);
         CHECK(loaded.society_world_mut().place_of(loaded.society().groups[i].cell) == sim.society().groups[i].place);
     }
+}
+
+
+TEST_CASE("a moved river ends a landing voice on the old course") {
+    Land land;
+    SocietyWorld world;
+    land.world(world);
+    Species species = species_at(land);
+    Society s = farming_society(world, species);
+    s.mana = 100.0;
+    const RiverPlan plan = find_move(s, world);
+    REQUIRE(plan.valid);
+    REQUIRE(plan.old_course.size() >= 2);
+    const int32_t first_cell = plan.old_course[0];
+    const int32_t next_cell = plan.old_course[1];
+    const int32_t first = add_group(s, world, first_cell, 800.0, 1.0).id;
+    const int32_t second = add_group(s, world, next_cell, 800.0, 1.0).id;
+    Group &g = *std::find_if(s.groups.begin(), s.groups.end(), [first](const Group &v) { return v.id == first; });
+    g.problem = 0;
+    g.season_river = 2.0;
+    Problem problem;
+    problem.id = 0;
+    problem.kind = ProblemKind::Flood;
+    problem.stage = ProblemStage::Warning;
+    problem.cause = "High water.";
+    s.problems.push_back(problem);
+    Route route;
+    route.from = first;
+    route.to = second;
+    route.path = {first_cell, next_cell};
+    route.modes = {TravelMode::River};
+    route.river = 1.0;
+    s.routes.push_back(route);
+    detail::Ctx before{s, world, species, {}, 0.0};
+    detail::seasonal_voices(before);
+    const RecurringVoiceKey key{first_cell, RecurringRole::RiverLanding};
+    auto voice = std::find_if(s.recurring_voices.begin(), s.recurring_voices.end(),
+                              [&](const RecurringVoice &v) { return v.key == key; });
+    REQUIRE(voice != s.recurring_voices.end());
+    REQUIRE(move_river(s, world, species, plan, 1.0));
+    land.world(world, s.diversions);
+    river_moved(s, world, species, 1.0);
+    refresh_trade_geography(s, world, species, 1.0);
+    detail::Ctx after{s, world, species, {}, 1.0};
+    detail::seasonal_voices(after);
+    CHECK_FALSE(voice->active);
+    CHECK(std::any_of(s.record.begin(), s.record.end(), [&](const RecordEntry &e) {
+        return e.title == voice->label + " falls quiet";
+    }));
 }

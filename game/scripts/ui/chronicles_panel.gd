@@ -11,7 +11,10 @@ const PER_PLACE := 4
 
 var main: Node
 var _box: VBoxContainer
-var _key := -1
+var _key := ""
+var _watch_cell := -1
+var _watch_role := -1
+var _show_recurring := false
 
 
 func setup(main_node: Node) -> void:
@@ -44,10 +47,18 @@ func toggle() -> void:
 		UiMotion.reveal(self, Vector2(1.0, 0.5))
 
 
+func watch_voice(cell: int, role: int) -> void:
+	_watch_cell = cell
+	_watch_role = role
+	refresh(true)
+	if not UiMotion.is_shown(self):
+		UiMotion.reveal(self, Vector2(1.0, 0.5))
+
+
 func refresh(force := false) -> void:
 	if not visible and not force:
 		return
-	var key: int = int(main.state.get("society", {}).get("voice_key", 0))
+	var key := "%s:%s" % [main.state.get("society", {}).get("voice_key", 0), main.state.get("society", {}).get("record_key", 0)]
 	if key == _key and not force:
 		return
 	_key = key
@@ -55,6 +66,46 @@ func refresh(force := false) -> void:
 		c.queue_free()
 	_box.add_child(UiTheme.heading("The chronicles", UiTheme.FONT_SIZE + 6))
 	_box.add_child(UiTheme.note("What people say, to nobody in particular, place by place, newest first. Many voices about one thing mark the real trouble; one voice may be wrong."))
+	var recurring: Array = main.sim.get_recurring_voices(_watch_cell >= 0, _watch_cell, _watch_role)
+	if _watch_cell >= 0:
+		_box.add_child(UiTheme.button("All voices", func():
+			_watch_cell = -1
+			refresh(true)))
+		for voice in recurring:
+			if int(voice["cell"]) != _watch_cell or int(voice["role"]) != _watch_role:
+				continue
+			_box.add_child(UiTheme.heading(String(voice["label"]), UiTheme.FONT_SIZE + 2))
+			_box.add_child(UiTheme.note("This role is still here." if voice["active"] else "This role has fallen quiet."))
+			var changes: Array = voice["changes"]
+			changes.reverse()
+			for change in changes:
+				_box.add_child(UiTheme.note("Year %d: %s" % [Game.part2_year(float(change["years"])), change["text"]]))
+			var words: Array = voice["history"]
+			words.reverse()
+			for word in words:
+				_box.add_child(UiTheme.note("Year %d: %s" % [Game.part2_year(float(word["years"])), word["text"]]))
+				if word["misleading"] and word["resolved"]:
+					_box.add_child(UiTheme.note("Later it was clear: " + String(word["truth"])))
+			return
+		_box.add_child(UiTheme.note("This voice is no longer in the record."))
+		return
+	if not recurring.is_empty():
+		var find_label := "Hide voices that stay" if _show_recurring else "Find voices that stay (%d)" % recurring.size()
+		_box.add_child(UiTheme.button(find_label, func():
+			_show_recurring = not _show_recurring
+			refresh(true)))
+		if _show_recurring:
+			_box.add_child(UiTheme.note("Follow a role at a place through its earlier words."))
+			for voice in recurring:
+				var cell := int(voice["cell"])
+				var role := int(voice["role"])
+				var row := HBoxContainer.new()
+				var follow := UiTheme.button(String(voice["label"]) + ("" if voice["active"] else " (quiet)"), func(): watch_voice(cell, role))
+				follow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				row.add_child(follow)
+				var direction: Vector3 = voice["direction"]
+				row.add_child(UiTheme.button("Show", func(): main.show_problem(direction)))
+				_box.add_child(row)
 	var voices: Array = main.sim.get_voices()
 	if voices.is_empty():
 		_box.add_child(UiTheme.note("Nobody has said anything worth hearing yet."))
@@ -98,8 +149,10 @@ func refresh(force := false) -> void:
 			quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			quote.add_theme_color_override("font_color", UiTheme.TEXT)
 			_box.add_child(quote)
-			var by := UiTheme.note("— %s, %s, year %d" % [v["speaker"], v["role"], Game.part2_year(float(v["years"]))])
-			_box.add_child(by)
+			var speaker := String(v["speaker"])
+			if v["role"] not in ["the landing", "the granary"]:
+				speaker += ", " + String(v["role"])
+			_box.add_child(UiTheme.note("%s, year %d" % [speaker, Game.part2_year(float(v["years"]))]))
 			if v.get("misleading", false) and v.get("resolved", false):
 				var later := UiTheme.note("Later it was clear they were wrong: " + String(v["truth"]))
 				later.add_theme_color_override("font_color", UiTheme.WARN)

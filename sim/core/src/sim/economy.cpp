@@ -1840,6 +1840,7 @@ void refresh_trade_geography(Society &s, SocietyWorld &world, const Species &spe
         r.closed_years = now;
         r.closed_why = "the shape of the land cut the way";
     }
+    detail::reconcile_recurring_voices(x, recurring_voice_roles(s));
 }
 
 void close_the_sea(Society &s, double until_years) { s.storm_until = until_years; }

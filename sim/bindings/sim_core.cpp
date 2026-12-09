@@ -255,6 +255,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_shape_preview", "raise", "step_m"), &SimCore::set_shape_preview);
     ClassDB::bind_method(D_METHOD("rename_people", "people", "name"), &SimCore::rename_people);
     ClassDB::bind_method(D_METHOD("get_voices"), &SimCore::get_voices);
+    ClassDB::bind_method(D_METHOD("get_recurring_voices", "with_history", "cell", "role"), &SimCore::get_recurring_voices, DEFVAL(false), DEFVAL(-1), DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("get_recurring_markers", "center", "radius", "focus", "limit"), &SimCore::get_recurring_markers);
     ClassDB::bind_method(D_METHOD("get_texture_g"), &SimCore::get_texture_g);
     ClassDB::bind_method(D_METHOD("get_texture_g_key"), &SimCore::get_texture_g_key);
     ClassDB::bind_method(D_METHOD("get_texture_h"), &SimCore::get_texture_h);
@@ -443,6 +445,71 @@ Array SimCore::get_voices() const {
         e["misleading"] = v.misleading;
         e["resolved"] = v.resolved;
         out.push_back(e);
+    }
+    return out;
+}
+
+Array SimCore::get_recurring_voices(bool with_history, int cell, int role) const {
+    Array out;
+    if (!held_->grid) return out;
+    for (const auto &voice : held_->society.recurring_voices) {
+        if (cell >= 0 && (voice.key.cell != cell || static_cast<int>(voice.key.role) != role)) continue;
+        Dictionary entry;
+        entry["cell"] = voice.key.cell;
+        entry["role"] = static_cast<int>(voice.key.role);
+        entry["label"] = String::utf8(voice.label.c_str());
+        entry["active"] = voice.active;
+        entry["direction"] = to_godot(held_->grid->center(voice.key.cell));
+        Array history;
+        if (with_history) for (const auto &v : voice.history) {
+            Dictionary item;
+            item["years"] = v.years;
+            item["text"] = String::utf8(v.text.c_str());
+            item["misleading"] = v.misleading;
+            item["resolved"] = v.resolved;
+            item["truth"] = String::utf8(v.truth.c_str());
+            history.push_back(item);
+        }
+        entry["history"] = history;
+        Array changes;
+        if (with_history) for (const auto &change : voice.changes) {
+            Dictionary item;
+            item["years"] = change.years;
+            item["text"] = String::utf8(change.text.c_str());
+            changes.push_back(item);
+        }
+        entry["changes"] = changes;
+        out.push_back(entry);
+    }
+    return out;
+}
+
+Array SimCore::get_recurring_markers(Vector3 center, double radius, Vector3 focus, int limit) const {
+    Array out;
+    if (!held_->grid || !std::isfinite(radius) || radius <= 0.0 || limit <= 0) return out;
+    center = center.normalized();
+    focus = focus.normalized();
+    const double minimum = std::cos(std::min(radius, 3.141592653589793));
+    struct Marker { const core::RecurringVoice *voice; Vector3 direction; double score; };
+    std::vector<Marker> markers;
+    for (const auto &voice : held_->society.recurring_voices) {
+        if (!voice.active) continue;
+        const Vector3 direction = to_godot(held_->grid->center(voice.key.cell));
+        if (direction.dot(center) < minimum) continue;
+        markers.push_back({&voice, direction, direction.dot(focus)});
+    }
+    const size_t count = std::min(markers.size(), static_cast<size_t>(std::min(limit, 64)));
+    std::partial_sort(markers.begin(), markers.begin() + count, markers.end(), [](const Marker &a, const Marker &b) {
+        return a.score != b.score ? a.score > b.score : a.voice->key < b.voice->key;
+    });
+    for (size_t i = 0; i < count; ++i) {
+        const Marker &marker = markers[i];
+        Dictionary entry;
+        entry["cell"] = marker.voice->key.cell;
+        entry["role"] = static_cast<int>(marker.voice->key.role);
+        entry["label"] = String::utf8(marker.voice->label.c_str());
+        entry["direction"] = marker.direction;
+        out.push_back(entry);
     }
     return out;
 }
@@ -1823,6 +1890,12 @@ Dictionary SimCore::get_state() const {
     for (const auto &v : so.voices) voice_key = voice_key * 31u + (v.resolved ? 1u : 0u);
     society["voice_key"] = static_cast<int64_t>(voice_key);
     society["voice_count"] = static_cast<int64_t>(so.voices.size());
+    uint64_t recurring_key = 0;
+    for (const auto &voice : so.recurring_voices)
+        if (voice.active)
+            recurring_key = recurring_key * 1000003u + static_cast<uint64_t>(voice.key.cell) * 3u +
+                            static_cast<uint64_t>(voice.key.role) + 1u;
+    society["recurring_key"] = static_cast<int64_t>(recurring_key);
     // The record's newest change, so the view rebuilds it only then.
     uint64_t record_key = so.record.size();  // unsigned: it wraps, by design
     for (const auto &e : so.record)

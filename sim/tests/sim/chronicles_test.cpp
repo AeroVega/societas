@@ -3,6 +3,7 @@
 // spoken to nobody, the same every time.
 #include <algorithm>
 #include <cctype>
+#include <fstream>
 #include <map>
 #include <string>
 
@@ -150,4 +151,89 @@ TEST_CASE("the same seed and the same commands give the same voices") {
         CHECK(ha[i].misleading == hb[i].misleading);
     }
     CHECK(a.state_hash() == b.state_hash());
+}
+
+TEST_CASE("recurring roles follow river landing cells and granary practice") {
+    Society s;
+    Group g;
+    g.cell = 12;
+    g.culture.use[culture::kGranaries] = 1.0f;
+    s.groups.push_back(g);
+    Route r;
+    r.open = true;
+    r.path = {2, 3, 4, 5, 6};
+    r.modes = {TravelMode::River, TravelMode::River, TravelMode::Land, TravelMode::River};
+    s.routes.push_back(r);
+    s.routes.push_back(r); // Multiple goods share a landing.
+    const std::vector<RecurringVoiceKey> expected = {
+        {2, RecurringRole::RiverLanding}, {4, RecurringRole::RiverLanding},
+        {5, RecurringRole::RiverLanding}, {6, RecurringRole::RiverLanding}, {12, RecurringRole::Granary}};
+    CHECK(recurring_voice_roles(s) == expected);
+    s.routes[0].open = false;
+    s.routes[1].open = false;
+    s.groups[0].culture.use[culture::kGranaries] = 0.0f;
+    CHECK(recurring_voice_roles(s).empty());
+}
+
+TEST_CASE("recurring voice history survives a society save and reopen") {
+    Society original;
+    RecurringVoice voice;
+    voice.key = {12, RecurringRole::Granary};
+    voice.label = "The granary at the plain";
+    Voice word;
+    word.id = 4;
+    word.years = 25.0;
+    word.speaker = voice.label;
+    word.text = "The stores are holding through the season.";
+    word.truth = "The stores were full.";
+    voice.history.push_back(word);
+    voice.changes.push_back({30.0, "The practice ended."});
+    original.recurring_voices.push_back(voice);
+    ByteWriter writer;
+    original.save(writer);
+    ByteReader reader(writer.bytes().data(), writer.bytes().size());
+    Society reopened;
+    REQUIRE(reopened.load(reader, 100));
+    REQUIRE(reader.at_end());
+    REQUIRE(reopened.recurring_voices.size() == 1);
+    CHECK(reopened.recurring_voices[0].key == voice.key);
+    REQUIRE(reopened.recurring_voices[0].history.size() == 1);
+    CHECK(reopened.recurring_voices[0].history[0].text == word.text);
+    REQUIRE(reopened.recurring_voices[0].changes.size() == 1);
+    CHECK(reopened.recurring_voices[0].changes[0].text == "The practice ended.");
+}
+
+TEST_CASE("recurring voices appear in a running world") {
+    Simulation sim;
+    committed(sim);
+    std::vector<Voice> heard;
+    listen(sim, 400.0, heard);
+    MESSAGE("recurring roles: " << sim.society().recurring_voices.size());
+    int wrong = 0, explained = 0;
+    for (const auto &role : sim.society().recurring_voices)
+        for (const Voice &word : role.history) {
+            if (word.misleading) ++wrong;
+            if (word.misleading && word.resolved && !word.truth.empty()) ++explained;
+        }
+    MESSAGE(wrong << " misleading recurring words, " << explained << " explained");
+    CHECK_FALSE(sim.society().recurring_voices.empty());
+    CHECK(wrong > 0);
+    CHECK(explained > 0);
+}
+
+
+TEST_CASE("recurring voices: write walkthrough save" * doctest::skip()) {
+    Simulation sim;
+    committed(sim);
+    std::vector<Voice> heard;
+    listen(sim, 400.0, heard);
+    const auto it = std::find_if(sim.society().recurring_voices.begin(), sim.society().recurring_voices.end(),
+                                 [](const RecurringVoice &v) { return v.active; });
+    REQUIRE(it != sim.society().recurring_voices.end());
+    sim.apply(Command::set_paused(true));
+    const auto bytes = sim.save();
+    std::ofstream file("build/voices_y400.societas", std::ios::binary);
+    file.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    REQUIRE(file.good());
+    MESSAGE("seed 1, year 400, cell " << it->key.cell << ", " << it->label);
 }
