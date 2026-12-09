@@ -36,7 +36,7 @@ func run(main_node: Node) -> int:
 	Game.save_dir = "user://test_saves/"
 	Game.settings_path = "user://test_settings.cfg"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
-	for slot in ["flow_test", "sprint_1_save", "near_life", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
+	for slot in ["flow_test", "sprint_1_save", "hardships", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
 		DirAccess.remove_absolute(Game.slot_absolute_path(slot))
 
 	# The title screen names the build's commit.
@@ -49,12 +49,12 @@ func run(main_node: Node) -> int:
 	await _wait_for(func(): return main.state.get("time_years", 0.0) > 2e5)
 	_check(main.state.get("annual_climate", false), "annual climate at 1 million years per second")
 	_check(absf(main.state["params"]["orbit_ratio"] - 1.02) < 1e-9, "orbit nudged within the band")
-	var life: Dictionary = main.state.get("life", {})
-	_check(life.get("factors", {}).size() == 5 and life.get("pace", 0.0) > 0.0, "the odds of life, with five factors")
-	_check(life.get("progress", 0.0) > 0.0 and not life.get("present", true), "life's chemistry builds at geological speed")
-	_check(main.ui._life_pace.text.begins_with("Pace") and main.ui._life_hint.text != "", "the life panel shows the pace and a hint")
-	main.set_overlay(Globe.CRADLES)
-	_check(main.globe.overlay == Globe.CRADLES, "the cradles overlay")
+	var survey: Dictionary = main.state.get("hardships", {})
+	_check(survey.get("readings", []).size() == 9 and not main.state.has("life"), "nine hardships replace the first-life odds")
+	_check(survey.get("years", 0.0) > 4.0e9 and SimCore.hardship_presets().size() == 19, "Time and the preset comparisons are available")
+	main.set_overlay(Globe.HARDSHIPS)
+	_check(main.globe.overlay == Globe.HARDSHIPS and main.ui.hardships._cards.size() == 9, "the hardship overlay has nine selectable maps")
+	_check(main.ui.hardships._textures.size() == 9 and main.ui.hardships.selected >= 0, "the cards and the globe have the survey textures")
 	main.set_overlay(0)
 
 	# The living planet and the mini maps.
@@ -145,35 +145,29 @@ func run(main_node: Node) -> int:
 	_check(main.state.get("grid_level", 0) == level_before and main.state.get("has_planet", false),
 		"and the planet in play stays")
 
-	# First life: a planet whose chemistry is at 99%, run to the moment.
-	var near := FileAccess.get_file_as_bytes(
-		ProjectSettings.globalize_path("res://").path_join("../sim/tests/data/near_life_level4.societas"))
-	_check(near.size() > 1000, "near-life fixture readable")
-	f = FileAccess.open(Game.slot_path("near_life"), FileAccess.WRITE)
-	f.store_buffer(near)
-	f.close()
-	main.load_slot("near_life")
-	await _wait_for(func(): return (main.state.get("grid_level", 0) == 4 and not main.state.get("busy", true)
-		and main.state.get("life", {}).get("progress", 0.0) > 0.98))
-	_check(not main.state.get("life", {}).get("present", true), "the planet is on the verge of life")
-	main.run_to_life()
-	await _wait_for(func(): return main.state.get("life", {}).get("present", false))
+	# A completed edit moves the live survey and its ghost. Reopening the
+	# same paused world restores its measurements without replaying the ripple.
+	main.set_paused(true)
 	await _wait_for(func(): return main.state.get("paused", false))
-	var born: Dictionary = main.state.get("life", {})
-	_check(born.get("present", false) and born.get("first_life_cell", -1) >= 0, "first life appears")
-	_check(main.state.get("paused", false) and not main.running_to_life, "the game pauses on the moment")
-	_check(main.ui._stopped_icon.visible and main.ui._stopped_icon.tooltip_text.begins_with("First life"), "and the time bar says why")
-	_check(main.ui._life_done.text.begins_with("Life began"), "the life panel tells when and where")
-	_check(main.globe._life_marker_on, "the place is marked on the globe")
-	# Loading a planet that already has life marks it without the fanfare.
-	main.ui.hide_interrupt()
-	var with_life: PackedByteArray = main.sim.save_bytes()
-	f = FileAccess.open(Game.slot_path("near_life"), FileAccess.WRITE)
-	f.store_buffer(with_life)
+	var old_edit: int = main.state["hardships"]["edit"]
+	var at: Vector3 = main.state["hardships"]["readings"][8]["direction"]
+	main.sim.act(2, at)
+	_check(await _wait_for(func(): return int(main.state.get("hardships", {}).get("edit", -1)) > old_edit), "a volcanic age refreshes the hardship survey")
+	var edited: Dictionary = main.state["hardships"]
+	_check(edited["readings"][7]["score"] > edited["before"]["readings"][7]["score"], "the volcanic province increases risk and leaves a ghost")
+	_check(main.ui.get_node("Ripple").label.visible, "the edit has a visible ripple")
+	var pulse: Vector4 = main.globe._smooth_material.get_shader_parameter("hardship_pulse")
+	_check(Vector3(pulse.x, pulse.y, pulse.z).length() > 0.99 and pulse.w != 0.0,
+		"the ordinary globe receives the direction and sign of the survey change")
+	var survey_time: float = edited["years"]
+	var hardship_save: PackedByteArray = main.sim.save_bytes()
+	f = FileAccess.open(Game.slot_path("hardships"), FileAccess.WRITE)
+	f.store_buffer(hardship_save)
 	f.close()
-	main.load_slot("near_life")
-	await _wait_for(func(): return not main.state.get("busy", true) and main._life_known == 1)
-	_check(main._life_known == 1 and not main.ui._stopped_icon.visible, "a loaded planet's life is no surprise")
+	main.load_slot("hardships")
+	_check(await _wait_for(func(): return (not main.state.get("busy", true) and main.state.get("planet_serial", 0) == main._planet_wanted
+		and main.state.get("hardships", {}).get("years", 0.0) == survey_time)), "the paused survey Time is identical after reopening")
+	_check(not main.ui.get_node("Ripple").label.visible and not main.globe._life_marker_on, "loading a survey clears its transient markers")
 
 	# Autosave keeps the one before it.
 	saves = main.state.get("saves_done", 0)
@@ -184,7 +178,7 @@ func run(main_node: Node) -> int:
 	_check(FileAccess.file_exists(Game.slot_path(Game.AUTOSAVE_SLOT)), "autosave written")
 	_check(FileAccess.file_exists(Game.slot_path(Game.AUTOSAVE_PREVIOUS_SLOT)), "the previous autosave kept")
 
-	# The moon-forming impact: once, before life; the moon appears and the
+	# The moon-forming impact: once, in Part 1; the moon appears and the
 	# moon designer gives way to what the moon does.
 	main.new_planet(Game.default_config())
 	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._moon_known >= 0)
@@ -241,7 +235,7 @@ func run(main_node: Node) -> int:
 	await _events_on_the_planet()
 	await _age_of_life()
 
-	for slot in ["flow_test", "sprint_1_save", "near_life", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT,
+	for slot in ["flow_test", "sprint_1_save", "hardships", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT,
 			Game.BEFORE_LIFE_SLOT]:
 		DirAccess.remove_absolute(Game.slot_absolute_path(slot))
 	print("PASS" if _failures == 0 else "FAILED: %d" % _failures)
@@ -292,7 +286,7 @@ func _age_of_life() -> void:
 	_check(preview.get("ready", false) and ids.size() == 9, "the commit lists what will lock")
 	_check(["terrain", "size", "star", "orbit", "day", "tilt", "moon", "water", "air"].all(func(id): return ids.has(id)),
 		"the lock list is complete")
-	_check(preview.get("seeds", []).size() >= 4, "and what the world hands the story")
+	_check(preview.get("seeds", []).size() >= 4, "and the native film still receives its geography")
 	var tilt: float = main.state["params"]["axial_tilt_deg"]
 	main.commit_panel._confirm()
 	await _wait_for(func(): return main.state.get("locked", false), 30.0)
@@ -794,9 +788,9 @@ func _view_toggles() -> void:
 	await _wait_for(func(): return main.state.get("speed_index", 0) != 5, 5.0)
 	_check(main.state.get("speed_index", 0) == 6, "Shift and = still speed time up")
 	main.set_speed(speed)
-	_key(KEY_8)
-	_check(main.globe.overlay == Globe.CURRENTS, "8 shows the ocean currents layer")
-	_check(main.ui.minimaps._cards.size() == Globe.OVERLAYS.size(), "with a mini map of its own")
+	_key(KEY_7)
+	_check(main.globe.overlay == Globe.CURRENTS, "7 shows the ocean currents layer")
+	_check(main.ui.minimaps._cards.size() == Globe.HARDSHIPS, "with a mini map of its own")
 	main.set_overlay(0)
 
 

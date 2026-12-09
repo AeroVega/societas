@@ -16,6 +16,7 @@
 #include "societas/sim/commands.h"
 #include "societas/sim/eon.h"
 #include "societas/sim/fate.h"
+#include "societas/sim/hardships.h"
 #include "societas/sim/history.h"
 #include "societas/sim/life.h"
 #include "societas/sim/society.h"
@@ -123,6 +124,9 @@ public:
     // Changes whenever the terrain-derived inputs are recomputed (unique
     // across planets), so views can tell when terrain-bound data changed.
     uint64_t terrain_serial() const { return terrain_serial_; }
+    uint64_t hardship_edit() const { return hardship_edit_; }
+    bool shaping() const { return stroke_open_; }
+    const std::vector<float> &hardship_sunlight() const { return climate_->annual_insolation_swing(orbit()); }
     Greenhouse greenhouse() const { return compute_greenhouse(atmosphere_); }
     int climate_level() const { return climate_->coarse().level(); }
     PlanetPhysics physics() const { return derive_physics(params_.radius_km); }
@@ -347,6 +351,7 @@ private:
     double atmosphere_last_ = 0.0;
     bool terrain_dirty_ = true;
     uint64_t terrain_serial_ = 0;
+    uint64_t hardship_edit_ = 0;
     std::vector<RecordedCommand> log_;
     History history_;
     LifeState life_;

@@ -189,6 +189,7 @@ void Simulation::close_stroke() {
     if (!stroke_open_) return;
     stroke_open_ = false;
     if (group_cells_.empty()) return;
+    ++hardship_edit_;
     UndoStep step;
     step.terrain = true;
     step.cells = std::move(group_cells_);
@@ -495,6 +496,7 @@ void Simulation::apply(const Command &raw) {
             const PlanetParams old = params_;
             params_ = within_limits(command.params, command.param_mask);
             if (params_ == old) break;
+            ++hardship_edit_;
             on_params_changed(old);
             if (params_.radius_km == old.radius_km) {
                 UndoStep step;
@@ -506,6 +508,10 @@ void Simulation::apply(const Command &raw) {
         }
         case CommandType::Act:
             close_stroke();
+            if (command.act == static_cast<int32_t>(ActKind::VolcanicAge) ||
+                command.act == static_cast<int32_t>(ActKind::Comet) ||
+                (command.act == static_cast<int32_t>(ActKind::MoonImpact) && !fate_.has_moon()))
+                ++hardship_edit_;
             if (command.act == static_cast<int32_t>(ActKind::MoonImpact))
                 moon_impact(command.brush.center, command.brush.strength, command.brush.radius_km);
             else
@@ -522,6 +528,7 @@ void Simulation::apply(const Command &raw) {
         case CommandType::Undo:
             close_stroke();
             if (!undo_.empty()) {
+                ++hardship_edit_;
                 UndoStep step = std::move(undo_.back());
                 undo_.pop_back();
                 restore(step, false);
@@ -531,6 +538,7 @@ void Simulation::apply(const Command &raw) {
         case CommandType::Redo:
             close_stroke();
             if (!redo_.empty()) {
+                ++hardship_edit_;
                 UndoStep step = std::move(redo_.back());
                 redo_.pop_back();
                 restore(step, true);
@@ -545,7 +553,10 @@ void Simulation::apply(const Command &raw) {
             // except the sea level, which the planet's water now moves.
             const PlanetParams old = params_;
             params_ = within_limits(params_, kParamAll & ~kParamOceanLevel);
-            if (params_ != old) on_params_changed(old);
+            if (params_ != old) {
+                ++hardship_edit_;
+                on_params_changed(old);
+            }
             break;
         }
         case CommandType::Brush:
@@ -1179,7 +1190,7 @@ void Simulation::act(int32_t kind, const Vec3 &where) {
 // leaves (the tuning band follows), a basin where it struck, and a heat
 // pulse; the moon raises tides and steadies the tilt from then on.
 void Simulation::moon_impact(const Vec3 &where, double mass, double distance) {
-    if (fate_.has_moon() || life_.present()) return;
+    if (fate_.has_moon()) return;
     const MoonImpact m = design_moon(mass, distance, physics().escape_velocity_kms);
     fate_.moon_mass = std::clamp(mass, moon::kMinMass, moon::kMaxMass);
     fate_.moon_distance = std::clamp(distance, moon::kMinDistance, moon::kMaxDistance);

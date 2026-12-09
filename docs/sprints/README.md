@@ -2,6 +2,7 @@
 
 ## Reports
 
+- [The World's Hardships](the-worlds-hardships.md)
 - [Sprint 14: graphics believability](graphics-believability.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
@@ -19,9 +20,8 @@ Each kickoff is a future agent's assignment, not a claim that the sprint has sta
 
 **Track A: rebuild Part 1 around how hard life will be.** Do these in order; each depends on the one before. The decisions are in the design notes under [Owner decisions](../design-notes.md#owner-decisions-dec-7-2026).
 
-1. [The World's Hardships](the-worlds-hardships-kickoff.md): nine hardships in two families, the Ease, Steadiness and Time dials, the ripple and the detail view, replacing first-life odds and cradles.
-2. [Where the Story Begins](where-the-story-begins-kickoff.md): the player's free choice of the first peoples' homeland, the food and water floor, the reach centred on it and higher rewards for harder starts.
-3. [The Hard World's Film](the-hard-worlds-film-kickoff.md): an eon film that is Earth-like for a kind world and dwells on the hard features of a hard one.
+1. [Where the Story Begins](where-the-story-begins-kickoff.md): the player's free choice of the first peoples' homeland, the food and water floor, the reach centred on it and higher rewards for harder starts.
+2. [The Hard World's Film](the-hard-worlds-film-kickoff.md): an eon film that is Earth-like for a kind world and dwells on the hard features of a hard one.
 
 **Track B: Part 2 and presentation.** These are independent of Track A and of each other; they can run in parallel.
 

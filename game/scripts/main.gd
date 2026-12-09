@@ -76,11 +76,9 @@ var sun_hold := Vector3.ZERO   # tool runs (screenshots): hold the shown sun her
 const DISPLAY_DAY_S := 20.0
 const DISPLAY_YEAR_S := 60.0
 var _automation: Node = null
-var _life_known := -1          # -1 until the first snapshot of a planet; then 0 or 1
-var _life_gate_version := -1   # snapshots up to this version show the planet before a new or load
+var _planet_gate_version := -1   # snapshots up to this version show the planet before a new or load
 var _planet_wanted := 0         # the new-planet or load request the view waits for (SimCore.planet_requested)
-var running_to_life := false   # top speed until life appears, then pause
-var last_edit_ms := -100000    # when the player last changed the planet (for "+850 km" readouts)
+var last_edit_ms := -100000    # the rain ripple captures the globe before an edit
 
 # Part 2 (sprint 5): the commit, the eon film, the homeland's close-up view,
 # naming the species, the history and the one power of this age, paid rain.
@@ -325,22 +323,19 @@ func new_planet(config: Dictionary) -> void:
 	slot_name = ""
 	selected_cell = -1
 	globe.set_selected(-1)
-	_forget_life()
+	_forget_planet()
 
 
-# A new or loaded planet: whatever life it has was not just born. Snapshots
-# up to the current version still show the old planet.
-func _forget_life() -> void:
+# Snapshots up to the current version still show the old planet.
+func _forget_planet() -> void:
 	_safe_ms = -100000
 	_moon_known = -1
 	_fate_seen = -1
 	_sky_set = false
-	_life_known = -1
-	_life_gate_version = sim.latest_version()
+	_planet_gate_version = sim.latest_version()
 	# Sprint 12 (review F10): and only snapshots that answer this request
 	# (a publish of the planet before can land after the version above).
 	_planet_wanted = sim.planet_requested()
-	running_to_life = false
 	if event_view:
 		event_view.cancel_comet()  # a comet in flight belongs to the planet before
 	if globe:
@@ -361,6 +356,9 @@ func _forget_life() -> void:
 		region_view.forget()
 	if ui:
 		ui.visible = true
+		ui.hardships.reset()
+		ui.get_node("Ripple").reset()
+		set_overlay(0)
 		ui.part2.forget_wars()
 
 
@@ -410,47 +408,9 @@ func set_paused(paused: bool) -> void:
 
 
 func toggle_pause() -> void:
-	running_to_life = false
 	if state.get("paused", false) and ui:
 		ui.hide_interrupt()
 	set_paused(not state.get("paused", false))
-
-
-# Runs at the top speed until first life appears, then pauses on the moment.
-func run_to_life() -> void:
-	if state.get("life", {}).get("present", true):
-		return
-	running_to_life = true
-	set_speed(SimCore.speed_names().size() - 1)
-	set_paused(false)
-
-
-# Turns the view to where life began.
-func show_first_life() -> void:
-	var cell: int = state.get("life", {}).get("first_life_cell", -1)
-	if cell >= 0:
-		rig.focus_on(sim.cell_center(cell), 1.9)
-
-
-# The moment life appears: pause, mark the spot, turn the view to it and
-# tell the player. A planet loaded with life already gets only the mark.
-func _sync_life() -> void:
-	var life: Dictionary = state.get("life", {})
-	var present: bool = life.get("present", false)
-	var cell: int = life.get("first_life_cell", -1)
-	# The film marks the cradle itself, in its own time.
-	if present and cell >= 0 and not (film and film.playing):
-		globe.set_life_marker(sim.cell_center(cell), 180.0, state.get("params", {}).get("radius_km", 6371.0))
-	var was := _life_known
-	_life_known = 1 if present else 0
-	# Life that came with the commit is part of the eons, which the film shows.
-	if was != 0 or not present or locked() or _film_on_commit:
-		return
-	running_to_life = false
-	set_paused(true)
-	show_first_life()
-	if ui:
-		ui.on_first_life(life)
 
 
 # The planet's fate: the first warning sign of a runaway saves a last safe
@@ -466,7 +426,6 @@ func _sync_fate() -> void:
 		if _fate_seen == 0 and stage < FATE_LOST:
 			_save_safe_point()
 		if stage >= 3:
-			running_to_life = false
 			set_paused(true)
 		if ui:
 			ui.on_fate_stage(f, stage, _fate_seen == 0)
@@ -954,6 +913,9 @@ func _do_act(screen_pos: Vector2) -> void:
 func set_overlay(index: int) -> void:
 	globe.set_overlay(index)
 	if ui:
+		if index == Globe.HARDSHIPS and not locked():
+			ui._show_section(0)
+			ui.hardships.open_layer()
 		ui.on_overlay_changed(index)
 
 
@@ -981,7 +943,7 @@ func load_slot(slot: String) -> void:
 	selected_cell = -1
 	if globe:
 		globe.set_selected(-1)
-	_forget_life()
+	_forget_planet()
 
 
 func quit_to_title() -> void:
@@ -1097,8 +1059,7 @@ func _process(_delta: float) -> void:
 			if rebuilt:
 				selected_cell = -1
 				globe.set_selected(-1)
-			if not state.get("busy", false) and _version > _life_gate_version and int(state.get("planet_serial", 0)) == _planet_wanted:
-				_sync_life()
+			if not state.get("busy", false) and _version > _planet_gate_version and int(state.get("planet_serial", 0)) == _planet_wanted:
 				_sync_fate()
 				_sync_moon()
 				_sync_era()
@@ -1679,7 +1640,7 @@ func _handle_key(key: InputEventKey) -> void:
 		KEY_V:
 			set_act(2 if act_kind != 2 else 0)
 		KEY_O:
-			if not state.get("fate", {}).get("has_moon", false) and not state.get("life", {}).get("present", false):
+			if not state.get("fate", {}).get("has_moon", false):
 				set_act(3 if act_kind != 3 else 0)
 
 

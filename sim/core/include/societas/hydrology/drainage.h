@@ -84,6 +84,10 @@ struct Drainage {
     bool river(int c) const { return flow_km3[c] >= drainage::kRiverKm3; }
     // The share of a cell that is floodplain: none off a river, more on a big one.
     double floodplain_share(int c) const;
+    // Larger catchments average away more of a local rain anomaly.
+    double weather_scale(int c) const;
+    // Flow relative to a normal year under the catchment's rain factor.
+    double relative_flow(int c, double rain_factor) const;
     uint64_t fingerprint() const;
 };
 

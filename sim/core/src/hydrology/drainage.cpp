@@ -37,6 +37,15 @@ double Drainage::floodplain_share(int c) const {
     return floodplain_share_for(flow_km3[c]);
 }
 
+double Drainage::weather_scale(int c) const {
+    return 1.0 / std::sqrt(1.0 + basin_km2[c] / 2.0e6);
+}
+
+double Drainage::relative_flow(int c, double rain_factor) const {
+    const double eps = runoff_elasticity(basin_rain_mm[c], basin_pet_mm[c]);
+    return std::max(0.05, 1.0 + eps * (rain_factor - 1.0));
+}
+
 uint64_t Drainage::fingerprint() const {
     uint64_t h = 1469598103934665603ull;
     auto mix = [&](const void *p, size_t n) {
