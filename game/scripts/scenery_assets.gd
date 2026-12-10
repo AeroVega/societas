@@ -21,11 +21,19 @@ const FAMILIES := {
 	"people": "people",
 	"harbour_props": "props", "cargo": "props", "town_props": "props",
 	"ways": "ways", "walls": "walls", "boulders": "rocks", "ruins": "ruins",
+	# A Richer Landscape: rocks (LOD0, LOD1, CARD) and ground cover (LOD0, LOD1).
+	"outcrop": "rocks", "basalt": "rocks", "arid_rock": "rocks", "coast_rock": "rocks", "scree": "rocks", "bank_stones": "rocks",
+	"grass": "ground", "reeds": "ground", "shrub": "ground", "flowers": "ground", "cactus": "ground", "deadwood": "ground",
 	"river_craft": "rivers",
 	"early": "early",
 	# Knowledge travels: what a people does, believes and how it decides (places_view.gd _culture).
 	"defences": "culture", "works": "culture", "shrines": "culture", "seats": "culture",
 }
+
+const ROCK_FAMILIES := ["boulders", "outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones"]
+const COVER_FAMILIES := ["grass", "reeds", "shrub", "flowers", "cactus", "deadwood"]
+const LANDSCAPE_FAMILIES := ["outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones",
+	"grass", "reeds", "shrub", "flowers", "cactus", "deadwood"]
 
 static var _meshes := {}
 static var _loaded := false
@@ -38,7 +46,8 @@ static func load_all() -> void:
 	for family in FAMILIES:
 		var path := "res://assets/art/%s/%s.glb" % [FAMILIES[family], family]
 		if not ResourceLoader.exists(path):
-			push_warning("scenery: no %s" % path)
+			if not LANDSCAPE_FAMILIES.has(family):   # the landscape families arrive from the art pipeline: absent ones are skipped
+				push_warning("scenery: no %s" % path)
 			continue
 		var scene: PackedScene = load(path)
 		if scene == null:
@@ -46,6 +55,7 @@ static func load_all() -> void:
 		var root := scene.instantiate()
 		_collect(root, family)
 		root.free()
+
 
 
 static func _collect(node: Node, family: String) -> void:
@@ -62,6 +72,40 @@ static func _collect(node: Node, family: String) -> void:
 static func mesh(key: String) -> Mesh:
 	load_all()
 	return _meshes.get(key, null)
+
+
+# The variants each landscape family is expected to hold, in the order the placement
+# refers to them. variants() lists those that exist (and any the art pipeline renamed or added).
+const VARIANTS := {
+	"boulders": ["rounded", "slab", "split"],
+	"outcrop": ["tor", "ledge", "crag"], "basalt": ["columns", "cone", "flow"], "arid_rock": ["mesa", "butte", "arch"],
+	"coast_rock": ["stack", "skerry", "shelf"], "scree": ["talus", "gravel", "erratic"], "bank_stones": ["pebbles", "cobbles", "boulders"],
+	"grass": ["tuft", "meadow", "dry"], "reeds": ["reeds", "rushes", "cattail"], "shrub": ["heather", "bare", "flowering"],
+	"flowers": ["lupin", "meadow", "red"], "cactus": ["column", "prickly", "barrel"], "deadwood": ["trunk", "driftwood", "stump"],
+}
+static var _variants := {}
+
+
+# The variants of a family that have a LOD0 mesh: empty when the family is missing.
+static func variants(family: String) -> Array:
+	load_all()
+	if _variants.has(family):
+		return _variants[family]
+	var out := []
+	for v in VARIANTS.get(family, []):
+		if _meshes.has("%s/%s/LOD0" % [family, v]):
+			out.append(v)
+	var extra := []
+	for k in _meshes:
+		var s := String(k)
+		if s.begins_with(family + "/") and s.ends_with("/LOD0"):
+			var v := s.get_slice("/", 1)
+			if not out.has(v) and not extra.has(v):
+				extra.append(v)
+	extra.sort()
+	out.append_array(extra)
+	_variants[family] = out
+	return out
 
 
 static func has(key: String) -> bool:

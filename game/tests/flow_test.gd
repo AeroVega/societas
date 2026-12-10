@@ -1039,6 +1039,13 @@ func _check_far_view() -> void:
 		_check(handoff.y > prev_far, "preset %s increases forest handoff range (%.1f km)" % [GraphicsQuality.NAMES[q], handoff.y])
 		_check(view.scenery._mmi.size() == base_scenery_n and view.places._mmi.size() == base_places_n,
 			"preset %s keeps every scenery and places family" % GraphicsQuality.NAMES[q])
+		if q == 2:
+			# A Richer Landscape: the tree cards reach at least 1.5 times Far-View's 200 km edge on High.
+			_check(handoff.y >= 300.0, "High's forest handoff reaches 1.5x Far-View's (%.0f km)" % handoff.y)
+			var cards: MultiMeshInstance3D = view.scenery._mmi.get("tree_conifer/mature/CARD")
+			_check(cards != null and not cards.cast_shadow, "the far tree cards cast no shadows")
+			var lod0: MultiMeshInstance3D = view.scenery._mmi.get("tree_conifer/mature/LOD0")
+			_check(lod0 != null and lod0.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "close trees cast sun shadows")
 		prev_far = handoff.y
 
 	var slot_name := "Flow test, Far View"

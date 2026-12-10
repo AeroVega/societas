@@ -35,7 +35,7 @@ global uniform float u_zoom_blend;
 global uniform float u_planet_time;
 
 uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
-uniform int kind = 0;                 // 0 plants, 1 buildings, 2 fields, 3 stone and wood, 4 moored boats, 5 trade boats, 6 opening
+uniform int kind = 0;                 // 0 plants, 1 buildings, 2 fields, 3 stone and wood, 4 moored boats, 5 trade boats, 6 opening, 7 ground cover
 uniform float society_season = 1.0;   // the society's season, 0..4 (0, 1 and 2 grow; the harvest ends 2; 3 is lean)
 // Each village's food outlook by group id (places_view.gd _sync_food): 0 enough, 1/3 lean, 2/3 hungry.
 uniform sampler2D village_food : filter_nearest, repeat_disable;
@@ -47,6 +47,10 @@ instance uniform float lod_far = 100.0;
 instance uniform bool foliage_range = false;
 instance uniform vec2 foliage_blend = vec2(0.0);
 instance uniform float fade_out = 0.0;
+// A far tree card thins out between these distances (world units; 0 = never): the
+// ones that stay grow to cover the gap, so the canopy keeps its weight while the
+// terrain's own crown pattern takes over (scenery_view.gd FAR_THIN_KM).
+instance uniform vec2 thin_range = vec2(0.0);
 
 const int INHABITED = 1;
 const int LEAN = 2;
@@ -64,12 +68,11 @@ const int LANTERN = 4096;   // tested under kind == 3 only (A Living Town's lant
 const int WALK = 8192;      // tested under kind == 6 only (the opening's provisioning trips)
 const int HEARTH = 16384;   // tested under kind == 6 only; its own bit, not LANTERN's
 
-varying float v_slot;
+varying vec2 v_sry;   // palette slot, palette row (the biome)
 varying float v_shade;
 varying flat int v_flags;
 varying float v_age;
 varying float v_seed;
-varying float v_row;
 varying float v_cell;
 varying vec3 v_up;
 varying vec3 v_normal_ws;
@@ -82,15 +85,15 @@ float hash11(float p) {
 }
 
 void vertex() {
-	v_slot = floor(COLOR.r * 15.0 + 0.5);
+	float v_slot = floor(COLOR.r * 15.0 + 0.5);
 	v_shade = COLOR.g;
 	float sway = COLOR.b;
 	vec4 ic = INSTANCE_CUSTOM;
 	v_cell = ic.x;
-	v_row = ic.y;
 	v_seed = ic.z;
 	v_flags = int(floor(ic.w));
 	v_age = fract(ic.w);
+	v_sry = vec2(v_slot, ic.y);
 	if ((v_flags & FOOD) != 0) {
 		// The village's outlook, live: no relayout when it changes.
 		int gid = int(floor(ic.z));
@@ -110,6 +113,11 @@ void vertex() {
 	float scale = (cam_d >= near_d && cam_d < far_d) ? 1.0 : 0.0;
 	if (scale > 0.0 && fade_out > 0.0) {
 		scale *= 1.0 - smoothstep(max(near_d, far_d - fade_out), far_d, cam_d);
+	}
+	if (scale > 0.0 && thin_range.y > 0.0) {
+		float thin = smoothstep(thin_range.x, thin_range.y, cam_d);
+		if (fract(v_seed * 7.31 + 0.19) > mix(1.0, 0.5, thin)) scale = 0.0;
+		scale *= mix(1.0, 1.3, thin);
 	}
 	int cell = int(v_cell + 0.5);
 	// Land the core has put under fields or under many people is cleared of trees.
@@ -161,20 +169,45 @@ void vertex() {
 }
 
 void fragment() {
-	int slot = int(v_slot);
-	int row = int(v_row + 0.5);
+	int slot = int(v_sry.x);
+	int row = int(v_sry.y + 0.5);
 	vec3 col = texelFetch(palette, ivec2(slot, clamp(row, 0, 15)), 0).rgb;
 	// Each plant and stone its own shade.
 	float vary = hash11(v_seed * 97.0 + float(slot) * 13.0);
 	col *= mix(0.86, 1.12, vary);
 	int cell = int(v_cell + 0.5);
 
+	bool crown = kind == 0 && (slot == 1 || slot == 2);
+	// Tree to tree: broadleaf crowns run from yellow-green to deep green by the tree's seed,
+	// evergreens only a little (they stay green).
+	if (crown) {
+		float tone = hash11(v_seed * 41.0 + 3.7);
+		if ((v_flags & DECIDUOUS) != 0) {
+			col *= mix(vec3(0.74, 0.90, 0.80), vec3(1.30, 1.16, 0.52), tone);
+		} else {
+			col *= mix(vec3(0.84, 0.95, 0.92), vec3(1.06, 1.04, 0.90), tone);
+		}
+	}
 	// Leaves turn in autumn and thin in the lean season (broadleaf trees of the temperate biomes).
+	// Each tree turns red, orange or gold, and a few turn late or hold their green.
 	if ((v_flags & DECIDUOUS) != 0 && (slot == 1 || slot == 2)) {
 		float autumn = smoothstep(2.2, 2.8, society_season) * (1.0 - smoothstep(3.6, 3.95, society_season));
-		vec3 turned = mix(vec3(0.62, 0.40, 0.10), vec3(0.70, 0.24, 0.08), vary);
-		col = mix(col, turned * turned, autumn * 0.75);
+		float pick = hash11(v_seed * 71.0 + 1.3);
+		float late = hash11(v_seed * 29.0 + 5.1);
+		vec3 gold = vec3(0.93, 0.68, 0.14);
+		vec3 orange = vec3(0.92, 0.40, 0.08);
+		vec3 red = vec3(0.78, 0.15, 0.09);
+		vec3 turned = pick < 0.34 ? red : (pick < 0.68 ? orange : gold);
+		turned *= (slot == 2 ? 1.12 : 0.94) * mix(0.9, 1.1, vary);
+		float amount = clamp(autumn * 1.4 - 0.4 * late, 0.0, 1.0) * (late > 0.92 ? 0.3 : 1.0);
+		col = mix(col, turned * turned, amount * 0.92);
 		col = mix(col, col * vec3(0.78, 0.72, 0.66), smoothstep(3.2, 3.6, society_season) * (1.0 - smoothstep(3.8, 3.98, society_season)));
+	}
+	// A crown reads as a rounded volume: darker beneath and low down, lighter on top.
+	vec3 nws0 = normalize(v_normal_ws);
+	if (crown) {
+		float under = smoothstep(0.55, -0.6, dot(nws0, v_up));
+		col *= mix(1.0, 0.62, under);
 	}
 	// Crops: green as they grow, ripe at the harvest, thin where the harvest is poor.
 	if (kind == 2 && (slot == 9 || slot == 10)) {
@@ -205,8 +238,20 @@ void fragment() {
 	vec3 nws = normalize(v_normal_ws);
 	if (cell >= 0) {
 		float ice = season_ice(fetch_a(cell).a, fetch_d(cell).a, v_up);
-		float facing = smoothstep(0.25, 0.75, dot(nws, v_up));
-		col = mix(col, tc_snow.rgb, smoothstep(0.15, 0.6, ice) * facing * 0.9);
+		float up_d = dot(nws, v_up);
+		float facing = smoothstep(0.25, 0.75, up_d);
+		float cover = 0.9;
+		if (kind == 0) {
+			// Snow rests on the crown's tiers (the same ice as the ground beneath), not on bark.
+			facing = slot == 0 ? 0.0 : smoothstep(0.38, 0.82, up_d + 0.12 * (v_shade - 0.5));
+			cover = mix(0.6, 0.92, hash11(v_seed * 13.0 + 0.7));
+		} else if (kind == 7) {
+			facing = slot == 0 ? 0.0 : facing;
+			cover = 0.3;   // low growth shows through the snow
+		} else if (kind == 3 && (slot == 3 || slot == 4)) {
+			facing = smoothstep(0.15, 0.6, up_d);   // stones are capped on their tops
+		}
+		col = mix(col, tc_snow.rgb, smoothstep(0.15, 0.6, ice) * facing * cover);
 	}
 
 	// Night, day and the hearths.
@@ -216,6 +261,11 @@ void fragment() {
 	float night = (1.0 - day) * day_night;
 	vec3 emit = col * v_shade * vec3(0.20, 0.22, 0.26) * day;  // skylight fill, so shaded sides aren't black
 	emit += col * night_level * 0.35 * night;
+	if (crown) {
+		// A soft sunlit rim on the sun's side, warm, so crowns lift off the ground behind them.
+		float rim = pow(1.0 - clamp(dot(nws, -CAMERA_DIRECTION_WORLD), 0.0, 1.0), 2.5);
+		emit += col * vec3(1.0, 0.84, 0.58) * rim * smoothstep(-0.1, 0.5, dot(nws, sun)) * 0.45 * day;
+	}
 	if (built) {
 		bool lived = (v_flags & INHABITED) != 0;
 		if (lived && slot == 13) {

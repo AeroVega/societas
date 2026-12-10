@@ -155,6 +155,7 @@ func _initialize() -> void:
 	_check_river_mask()
 	_check_town_assets_and_activity(sim)
 	_check_far_view_assets()
+	_check_landscape_assets()
 	if _failures == 0:
 		print("PASS")
 		quit(0)
@@ -246,6 +247,37 @@ func _check_far_view_assets() -> void:
 		var r := float(p.get("scenery_range", 0.0))
 		_check(r > prev, "graphics preset %s has monotonic scenery_range (%.2f)" % [names[idx], r])
 		prev = r
+
+
+# A Richer Landscape: every landscape family that has been exported loads every variant at every
+# LOD it needs (rocks LOD0, LOD1, CARD; ground cover LOD0, LOD1), and the bands reach farther than Far-View's.
+# A family whose .glb is not in the project yet is listed, not failed: the art pipeline adds them one by one.
+func _check_landscape_assets() -> void:
+	var missing: Array[String] = []
+	for fam in SceneryAssets.LANDSCAPE_FAMILIES:
+		if not ResourceLoader.exists("res://assets/art/%s/%s.glb" % [SceneryAssets.FAMILIES[fam], fam]):
+			missing.append(fam)
+			continue
+		var variants: Array = SceneryAssets.variants(fam)
+		_check(variants.size() == 3, "%s has its three variants (%s)" % [fam, ", ".join(PackedStringArray(variants))])
+		var lods := ["LOD0", "LOD1"] if SceneryAssets.COVER_FAMILIES.has(fam) else ["LOD0", "LOD1", "CARD"]
+		for v in variants:
+			for lod in lods:
+				var m: Mesh = SceneryAssets.mesh("%s/%s/%s" % [fam, v, lod])
+				_check(m != null and m.get_surface_count() > 0, "%s/%s/%s loads with surfaces" % [fam, v, lod])
+	if not missing.is_empty():
+		print("  note  landscape families not exported yet: ", ", ".join(PackedStringArray(missing)))
+	var scenery: GDScript = load("res://scripts/scenery_view.gd")
+	var far_tree: float = 0.0
+	var sp: Dictionary = scenery.class_spec(scenery.CLASS_TREE, 1.0)
+	far_tree = float(sp["bands"][2]) + float(sp["blend"][2])
+	_check(far_tree >= 1.5 * 200.0, "the tree cards reach 1.5 times Far-View's 200 km (%.0f km)" % far_tree)
+	var rock: Dictionary = scenery.class_spec(scenery.CLASS_ROCK, 1.0)
+	_check(float(rock["bands"][2]) + float(rock["blend"][2]) >= 1.5 * 207.0, "the rock cards reach 1.5 times Far-View's 207 km")
+	_check(scenery.class_of("tree_palm") == scenery.CLASS_TREE and scenery.class_of("bank_stones") == scenery.CLASS_BANK
+		and scenery.class_of("grass") == scenery.CLASS_COVER and scenery.class_of("scree") == scenery.CLASS_ROCK,
+		"every landscape family has its class")
+	_check(GroundKind.COUNT == GroundKind.NAMES.size() and GroundKind.SHINGLE == GroundKind.COUNT - 1, "the ground kinds the scenery reads are published")
 
 
 func _check_scripts_and_scenes() -> void:
