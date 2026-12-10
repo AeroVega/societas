@@ -34,10 +34,14 @@ varying vec4 v_air;
 varying vec3 v_biome;
 varying vec3 v_life;
 varying vec4 v_society;
-varying float v_tree_density;
 varying vec2 v_river_km;
-varying float v_herds;     // sprint 10: herding camps (texture G)
 varying vec3 v_bary;       // 3-cell barycentric weights for anti-aliased hex contour lines
+varying vec4 v_ground0;    // A Richer Landscape: the ground kinds of the three cells, blended (kinds 0-3)
+varying vec4 v_ground1;    // kinds 4-7
+varying vec4 v_ground2;    // kinds 8-10, volcanic influence
+varying vec3 v_misc;       // tree density, herding camps (texture G), slope (m per km)
+#define v_tree_density v_misc.x
+#define v_herds v_misc.y
 varying vec3 v_normal;
 varying vec3 sphere_dir;
 
@@ -45,14 +49,20 @@ void vertex() {
 	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0), e = vec4(0.0);
 	vec3 biome = vec3(0.0), life = vec3(0.0);
 	vec4 soc = vec4(0.0);
-	float pop_d = 0.0, border_f = 0.0, herds = 0.0, trees = 0.0;
+	float pop_d = 0.0, border_f = 0.0, herds = 0.0, trees = 0.0, slope = 0.0;
+	vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
 		float w = CUSTOM1[i];
 		vec4 bi = fetch_b(id);
+		vec4 ci = fetch_c(id);
 		a += w * fetch_a(id);
 		b += w * bi;
-		c += w * fetch_c(id);
+		c += w * ci;
+		slope += w * length(ci.rg);
+		if (ground_on > 0.0) {
+			ground_weights(id, w, g0, g1, g2);
+		}
 		d += w * fetch_d(id);
 		e += w * fetch_e(id);
 		life += w * fetch_f(id);
@@ -86,11 +96,13 @@ void vertex() {
 	v_biome = biome;
 	v_life = life;
 	v_society = soc;
-	v_herds = herds;
-	v_tree_density = trees;
 	v_pop_density = pop_d;
 	v_is_border = border_f;
 	v_bary = CUSTOM1.xyz;
+	v_ground0 = g0;
+	v_ground1 = g1;
+	v_ground2 = g2;
+	v_misc = vec3(trees, herds, slope);
 	v_normal = NORMAL;
 }
 
@@ -121,24 +133,45 @@ void fragment() {
 		river.coverage = 0.0;
 		river.wet = 0.0;
 		river.colour = vec3(0.0);
+		river.bank = 0.0;
 		float river_aa = clamp(length(fwidth(v_river_km)) * 0.5, 0.012, 0.46);
 		if (rivers_on && above > -50.0) {
-			river = river_surface(v_river_km, river_aa, above, land);
+			river = river_surface(v_river_km, river_aa, above, land, v_misc.z);
 		}
 		float view_dist = length(VERTEX);
 		float cam_d_km = view_dist * radius_m * 0.001;
-		float forest_cover = smoothstep(0.06, 0.88, v_tree_density) * smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on * (1.0 - smoothstep(0.52, 0.85, v_pop_density));
+		// The terrain's own forest and stones take over past the instanced
+		// trees' and boulders' far edge (scenery_view sets the handoffs).
+		vec2 forest = vec2(smoothstep(0.06, 0.88, v_tree_density) * (1.0 - smoothstep(0.52, 0.85, v_pop_density)),
+			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on);
 		float boulder_gate = smoothstep(boulder_handoff_km.x * 0.75, boulder_handoff_km.y, cam_d_km);
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
 			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 4200.0,
-			forest_cover, river.wet * river.coverage, boulder_gate
+			forest, river.wet * river.coverage, boulder_gate,
+			ground_mix(v_ground0, v_ground1, v_ground2), 1.0
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
+
+		// The banks: a band of wet, darker ground strewn with rounded cobbles,
+		// each lit on its sunward side.
+		if (river.bank > 0.001) {
+			vec2 lp = local_km(up);
+			vec3 grit = ground_noise(lp, 1.8);
+			float near = pattern_shown(lp, 0.10);
+			float cobble = smoothstep(0.54, 0.62, grit.b) * near;
+			float lit_side = near > 0.0 ? ground_noise(lp + vec2(0.008, 0.008), 1.8).b - grit.b : 0.0;
+			vec3 stones = mix(vec3(0.42, 0.40, 0.37), vec3(0.62, 0.60, 0.55), grit.r) * (1.0 + clamp(lit_side * 9.0, -0.3, 0.3));
+			vec3 wet = col * 0.50 * vec3(0.92, 0.95, 1.0);
+			vec3 bank_col = mix(mix(wet, stones * 0.8, 0.25), stones, cobble);
+			float b = river.bank * (1.0 - smoothstep(0.35, 0.8, ice));
+			col = mix(col, bank_col, b * 0.9);
+			rough = mix(rough, 0.50, b * 0.6);
+		}
 
 		if (river.coverage > 0.0) {
 			col = mix(col, river.colour, river.coverage);
@@ -151,7 +184,10 @@ void fragment() {
 		// Subtle anti-aliased hex contour lines hugging the exact terrain surface & normal at regional zoom.
 		float hex_line = hex_contour_mask(v_bary);
 		if (hex_line > 0.001) {
-			float ink_strength = hex_grid_opacity * mix(0.28, 1.0, land) * (1.0 + 0.45 * v_is_border);
+			// A Richer Landscape: on the land itself the grid shows only where a
+			// people's border runs or while a tool that works on districts is armed.
+			float armed = smoothstep(0.06, 0.15, hex_grid_opacity);
+			float ink_strength = hex_grid_opacity * mix(0.28, 1.0, land) * (1.0 + 0.45 * v_is_border) * max(armed, 0.5 * smoothstep(0.2, 0.6, v_is_border));
 			vec3 contour_ink = mix(col * 0.62, vec3(0.92, 0.86, 0.72), 0.16);
 			col = mix(col, contour_ink, hex_line * ink_strength);
 		}

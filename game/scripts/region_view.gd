@@ -45,6 +45,8 @@ var _blend_from := Transform3D.IDENTITY
 var _rain_nodes: Array[CPUParticles3D] = []
 var _rain_shown: Array = []
 var mesh_vertex_count := 0
+var _ground_serial := -1        # GroundKind.serial last bound to the terrain materials
+var _ground_version := -1       # the snapshot version last offered to GroundKind.request
 
 
 func setup(main_node: Node) -> void:
@@ -154,6 +156,11 @@ func _install(arrays: Array, key: String) -> bool:
 # belong to the planet before.
 func forget() -> void:
 	_generation += 1
+	# The old planet's kinds stay unbound until the new planet's are installed.
+	GroundKind.forget()
+	_ground_serial = GroundKind.serial
+	_ground_version = -1
+	main.globe._set_surface("ground_on", 0.0)
 	_rebuild_wanted = false
 	_built_for = ""
 	_mesh.mesh = null
@@ -189,6 +196,20 @@ func _poll_task() -> void:
 		# stroke): build for the state as it is now.
 		_rebuild_wanted = false
 		build(main.state)
+
+
+# The ground kinds (GroundKind) for Part 2's land, computed on a worker when
+# the land changes and bound to the globe's and the patch's terrain materials.
+func _sync_ground() -> void:
+	GroundKind.poll()
+	if GroundKind.serial != _ground_serial and GroundKind.texture() != null:
+		_ground_serial = GroundKind.serial
+		main.globe._set_surface("data_ground", GroundKind.texture())
+		main.globe._set_surface("ground_on", 1.0)
+	var version: int = int(main.state.get("version", -1))
+	if version != _ground_version and main.state.get("locked", false):
+		# Asked again next frame when it could not start yet.
+		_ground_version = version if GroundKind.request(main.sim, main.state) else -1
 
 
 func angle() -> float:
@@ -287,6 +308,7 @@ func _apply() -> void:
 
 func _process(delta: float) -> void:
 	_poll_task()
+	_sync_ground()
 	if not active:
 		return
 	if _blend < 1.0:
