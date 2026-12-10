@@ -22,7 +22,19 @@ Lasting decisions from these sprints are in the [technical design's decision log
 
 ## Kickoffs
 
-No kickoffs are open. Each kickoff is a future agent's assignment, not a claim that the sprint has started. A kickoff defines the intended player experience, the code to read first, what to build, how to prove it and what to hand off. The agent should confirm against the then-current `main` where the project has moved and sharpen the details before changing behavior. Rename a kickoff to the sprint's brief or report (`sprints/sprint-name.md`) when work starts.
+Each kickoff is a future agent's assignment, not a claim that the sprint has started. A kickoff defines the intended player experience, the code to read first, what to build, how to prove it and what to hand off. The agent should confirm against the then-current `main` where the project has moved and sharpen the details before changing behavior. Rename a kickoff to the sprint's brief or report (`sprints/sprint-name.md`) when work starts.
+
+### Launch order
+
+Start each sprint after the one above it has landed on `main`. Each later sprint builds on what the earlier one decided.
+
+1. [Far-View Scenery](far-view-scenery-kickoff.md): every landscape asset stays legible at distance and toward the horizon.
+2. [A Richer Landscape](a-richer-landscape-kickoff.md): more rock, ground and plant variety, driven by the land's real fields.
+3. [Peoples You Can Tell Apart](peoples-you-can-tell-apart-kickoff.md): each people's look comes from its own history and is readable at the regional zoom.
+4. [Ruins That Remain](ruins-that-remain-kickoff.md): abandoned places weather, overgrow and sink into the land, each traceable to a real event.
+5. [Reading the Rock](reading-the-rock-kickoff.md): a small geology whose signs the player can learn to read.
+
+Later sprints, from many faiths to sky and light, are in [The road ahead](the-road-ahead.md). Write each one's kickoff when the sprint before it lands.
 
 ## Next ideas
 
