@@ -1324,11 +1324,16 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			sun_light.directional_shadow_split_1 = lerpf(0.08, 0.34 if two else 0.12, land)
 			sun_light.directional_shadow_split_2 = lerpf(0.22, 0.3, land)
 			sun_light.directional_shadow_split_3 = lerpf(0.50, 0.6, land)
-			sun_light.shadow_bias = lerpf(0.014, 0.018, zoom_blend)
+			# The default pancake (20 radii) makes the depth range, and so the bias, many times the height
+			# of a tree: no tree or rock shadow survived. Over the land the range follows the cascades.
+			sun_light.directional_shadow_pancake_size = lerpf(20.0, 0.01, land)
+			sun_light.shadow_bias = lerpf(lerpf(0.014, 0.018, zoom_blend), 0.05, land)
+			sun_light.shadow_normal_bias = lerpf(1.6, 0.5, land)
 			var sky_light: Vector3 = state.get("sky", {}).get("light", Vector3.ONE)
 			var peak := maxf(maxf(sky_light.x, sky_light.y), maxf(sky_light.z, 0.01))
 			# A Richer Landscape: close to the land the sun is warmer and the shadow fill cooler and the
 			# colour grade richer (the owner's renders); from orbit and in the overlays it is as before.
+			sun_light.light_energy = lerpf(2.05, 2.4, near_land)
 			sun_light.light_color = SUN_COLOUR_FAR.lerp(SUN_COLOUR_NEAR, near_land) * Color(
 				lerpf(1.0, sky_light.x / peak, 0.45),
 				lerpf(1.0, sky_light.y / peak, 0.45),
@@ -1338,7 +1343,9 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 		var env := world_env.environment
 		env.ssao_radius = clampf(altitude * 0.042, 0.0035, 0.055)
 		env.ssil_radius = clampf(altitude * 0.095, 0.008, 0.12)
-		env.ambient_light_energy = 0.24 if (globe.overlay == 0 and day_night > 0.5) else 0.0
+		env.ambient_light_energy = lerpf(0.24, 0.36, near_land) if (globe.overlay == 0 and day_night > 0.5) else 0.0
+		env.tonemap_exposure = lerpf(0.98, 1.08, near_land)
+		env.adjustment_brightness = lerpf(1.02, 1.04, near_land)
 		env.ambient_light_color = AMBIENT_FAR.lerp(AMBIENT_NEAR, near_land)
 		env.adjustment_saturation = lerpf(1.07, 1.17, near_land)
 		env.adjustment_contrast = lerpf(1.05, 1.09, near_land)

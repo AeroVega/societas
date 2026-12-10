@@ -25,8 +25,8 @@ enum { CLASS_TREE, CLASS_ROCK, CLASS_COVER, CLASS_BANK }
 const CLASS_SPECS := [
 	{"bands": [24.0, 72.0, 270.0], "blend": [5.0, 15.0, 40.0], "fade": 40.0, "cards": true},    # trees (were 168 km out)
 	{"bands": [24.0, 74.0, 274.0], "blend": [5.0, 15.0, 40.0], "fade": 40.0, "cards": true},    # rocks (were 175 km out)
-	{"bands": [11.0, 34.0, 34.0], "blend": [3.0, 8.0, 8.0], "fade": 14.0, "cards": false},      # ground cover
-	{"bands": [16.0, 46.0, 46.0], "blend": [4.0, 10.0, 10.0], "fade": 16.0, "cards": false},    # bank stones
+	{"bands": [28.0, 86.0, 86.0], "blend": [5.0, 12.0, 12.0], "fade": 26.0, "cards": false},      # ground cover
+	{"bands": [28.0, 80.0, 80.0], "blend": [5.0, 12.0, 12.0], "fade": 24.0, "cards": false},    # bank stones
 ]
 const FAR_THIN_KM := 150.0          # the far tree card thins out from here to its outer edge (scenery.gdshader thin_range)
 const TILE_REACH := TILE_KM * 0.73     # tile diagonal from its centre, including placement jitter
@@ -43,6 +43,7 @@ const STONE_RIVER_KM := 0.4
 const SWAY := 128
 const CLEARABLE := 32
 const DECIDUOUS := 256
+const PURPLE := 32768
 
 # Biome (row) -> [trees per km2, [[family, variant, weight], ...]].
 const PLANTS := {
@@ -65,15 +66,15 @@ const PLANTS := {
 const DECIDUOUS_BIOMES := [4, 7, 8, 9]
 const ROCKS := ["rounded", "slab", "split"]
 
-const COVER_SCALE := {   # model scale low and high by family
-	"grass": [0.8, 1.4], "flowers": [0.9, 1.3], "shrub": [0.8, 1.5], "reeds": [0.9, 1.5], "cactus": [0.8, 1.6], "deadwood": [0.8, 1.4],
+const COVER_SCALE := {   # model scale low and high by family: ART models ground cover about 1 m tall; at the diorama scale it needs about 1.5 to 2 m to read beside a 5 m young tree
+	"grass": [2.4, 3.6], "flowers": [2.2, 3.0], "shrub": [1.6, 2.4], "reeds": [1.2, 1.8], "cactus": [1.4, 2.2], "deadwood": [1.0, 1.4],
 }
 const BANK_NEAR_KM := 0.06           # bank stones and reeds stand from the water's edge out to this band
 const BANK_FAR_KM := 0.62
 const COVER_BIOME := {   # biome -> chance a ground-cover place holds something (before the fields below)
 	3: 0.30, 4: 0.45, 5: 0.12, 6: 0.08, 7: 0.75, 8: 0.60, 9: 0.75, 10: 0.04, 11: 0.45, 12: 0.50, 13: 0.60, 14: 0.70,
 }
-const COVER_PER_SAMPLE := 3          # candidate ground-cover places a sample (kept few: each tile has 289 samples)
+const COVER_PER_SAMPLE := 6          # candidate ground-cover places a sample (kept few: each tile has 289 samples)
 const BANK_PER_SAMPLE := 6
 
 var main: Node
@@ -117,6 +118,8 @@ static func class_of(fam: String) -> int:
 
 static func class_spec(cls: int, rs: float) -> Dictionary:
 	var sp: Dictionary = CLASS_SPECS[cls]
+	if OS.has_environment("SC_FARMAIN") and cls <= CLASS_ROCK: # TEMPDEBUG
+		sp = {"bands": [24.0, 72.0 if cls == 0 else 74.0, 168.0 if cls == 0 else 175.0], "blend": [5.0, 15.0, 32.0], "fade": 30.0, "cards": true}
 	var b: Array = sp["bands"]
 	var bl: Array = sp["blend"]
 	return {
@@ -158,6 +161,7 @@ func setup(main_node: Node) -> void:
 
 
 func _make(key: String, mat: ShaderMaterial) -> void:
+	if OS.has_environment("SC_NOCOVER") and (SceneryAssets.COVER_FAMILIES.has(String(key).get_slice("/", 0)) or String(key).begins_with("bank_stones")): return # TEMPDEBUG
 	var inst := MultiMeshInstance3D.new()
 	inst.name = key.replace("/", "_")
 	var mm := MultiMesh.new()
@@ -171,6 +175,7 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 	# cards and the ground cover do not (their shadow is the ground's own shading).
 	var near_lod := String(key).ends_with("/LOD0") or String(key).ends_with("/LOD1")
 	var casts := near_lod and class_of(String(key).get_slice("/", 0)) != CLASS_COVER
+	if OS.has_environment("SC_NOSHADOW"): casts = false # TEMPDEBUG
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(inst)
@@ -560,7 +565,10 @@ static func _cover_pick(c: Dictionary, vmap: Dictionary, r: float, r2: float) ->
 		if pick <= 0.0 or e == ok[-1]:
 			var fam: String = e[0]
 			var sc: Array = COVER_SCALE.get(fam, [0.8, 1.3])
-			return [fam, e[1], sc[0], sc[1], 0 if fam == "deadwood" and e[1] == "driftwood" else (SWAY | CLEARABLE)]
+			var cflags := 0 if fam == "deadwood" and e[1] == "driftwood" else (SWAY | CLEARABLE)
+			if e[1] == "lupin" or e[1] == "heather":
+				cflags |= PURPLE
+			return [fam, e[1], sc[0], sc[1], cflags]
 	return []
 
 
@@ -721,7 +729,7 @@ func _place(job: Dictionary) -> void:
 		# forest floor. Never on the water; keeps off steep ground; thin where snow lies deep (higher up).
 		var pf: float = COVER_BIOME.get(biome, 0.0)
 		if pf > 0.0 and slope < 340.0 and h < 3400.0:
-			pf *= (0.55 + 0.9 * lush) * (1.0 - smoothstep(160.0, 340.0, slope)) * (1.0 + 0.7 * smoothstep(0.62, 0.8, glade))
+			pf *= 1.5 * (0.55 + 0.9 * lush) * (1.0 - smoothstep(160.0, 340.0, slope)) * (1.0 + 0.7 * smoothstep(0.62, 0.8, glade))
 			pf *= (1.25 if tree_here else 1.0) * (1.0 - smoothstep(2400.0, 3400.0, h))
 			var ctx := {}
 			for c in (COVER_PER_SAMPLE if dry_all else 1):

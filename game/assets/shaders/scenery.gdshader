@@ -67,6 +67,7 @@ const int FOOD = 2048;
 const int LANTERN = 4096;   // tested under kind == 3 only (A Living Town's lanterns)
 const int WALK = 8192;      // tested under kind == 6 only (the opening's provisioning trips)
 const int HEARTH = 16384;   // tested under kind == 6 only; its own bit, not LANTERN's
+const int PURPLE = 32768;   // tested under kind == 7 only: lupin spikes and heather bloom (the paint slot) turn purple
 
 varying vec2 v_sry;   // palette slot, palette row (the biome)
 varying float v_shade;
@@ -106,7 +107,8 @@ void vertex() {
 	float t = u_planet_time;
 	// Scenery tiles are indexed on the sphere. Use the same distance here and
 	// give each instance a stable switch point, shared by its two LODs.
-	float cam_d = distance(CAMERA_POSITION_WORLD, foliage_range ? v_up : origin);
+	// The main camera, not the current one: in the sun's shadow pass the camera is the light, and the bands would hide every caster.
+	float cam_d = distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz, foliage_range ? v_up : origin);
 	vec2 jitter = foliage_blend * (2.0 * hash11(v_seed + 0.37) - 1.0);
 	float near_d = lod_near + jitter.x;
 	float far_d = lod_far + jitter.y;
@@ -177,6 +179,11 @@ void fragment() {
 	col *= mix(0.86, 1.12, vary);
 	int cell = int(v_cell + 0.5);
 
+	// Lupin and heather bloom: the paint slot, purple (a poppy keeps the palette's red).
+	if (kind == 7 && slot == 15 && (v_flags & PURPLE) != 0) {
+		vec3 bloom = mix(vec3(0.46, 0.26, 0.80), vec3(0.72, 0.34, 0.74), vary);
+		col = bloom * bloom;
+	}
 	bool crown = kind == 0 && (slot == 1 || slot == 2);
 	// Tree to tree: broadleaf crowns run from yellow-green to deep green by the tree's seed,
 	// evergreens only a little (they stay green).
