@@ -1,6 +1,6 @@
 # Roadmap
 
-Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; those belong in focused kickoff documents, and the current ones are listed in [docs/sprints/README.md](docs/sprints/README.md#kickoffs). The current design and binding technical decisions live in [design notes](docs/design-notes.md) and [technical design](docs/technical-design.md). Recent sprint reports and the shared direction for future sprints are in [docs/sprints/README.md](docs/sprints/README.md).
+Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; those belong in focused kickoff documents, and any open ones are listed in [docs/sprints/README.md](docs/sprints/README.md#kickoffs). The current design and binding technical decisions live in [design notes](docs/design-notes.md) and [technical design](docs/technical-design.md). Recent sprint reports and the shared direction for future sprints are in [docs/sprints/README.md](docs/sprints/README.md).
 
 ## 1. Prove the opening
 
@@ -43,7 +43,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 - Extend the chronicles and warning systems into later eras and new kinds of crisis.
 - Make it easier to investigate regions, understand causes and notice trouble before it becomes urgent.
 - Revisit how the game chooses and presents trouble locations based on play, starting with quiet town badges instead of rings.
-- Explore local instruments that improve with use, starting with a river gauge. See [Reading the World](docs/sprints/reading-the-world-kickoff.md).
+- Explore further local instruments that improve with use, beyond the first river gauge. See [Reading the World](docs/sprints/reading-the-world.md).
 - Keep the current scoreboard focused on living conditions. Explore a separate world-legacy measure for the depth and variety of history across different playstyles.
 
 ## 6. Support open-ended play

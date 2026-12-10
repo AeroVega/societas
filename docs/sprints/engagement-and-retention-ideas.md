@@ -2,12 +2,12 @@
 
 Societas gives the player a reason to stay when there is something happening in the world worth watching. The loop is already there: notice a change, understand its cause, change the conditions if you choose, and see what the people do. These ideas should make that loop clearer or give it more depth.
 
-## Already have kickoffs
+## Already built
 
-- [Reading the World](reading-the-world-kickoff.md): start with one local river gauge that improves through use. Follow the [launch order](README.md#launch-order).
-- [Voices That Stay](voices-that-stay-kickoff.md): give an existing place a recurring chronicle voice tied to a role, without tracking an individual.
+- [Reading the World](reading-the-world.md): one local river gauge that improves through use.
+- [Voices That Stay](reports/voices-that-stay.md): a recurring chronicle voice tied to a place and role, without tracking an individual.
 
-These briefs own their scope and checks. This page does not assign more work to either sprint.
+This page does not assign more work to either sprint.
 
 ## Keep the two parts distinct
 
@@ -25,7 +25,7 @@ The player can only watch one part of the globe at a time. Let them select a pla
 
 Start with one landing and one recorded change over years or decades. For example, boats stop arriving and overland activity takes over, if the record supports both. Show gaps honestly. Use existing evidence first and assess storage before adding more history. Playback is read-only and returns the player to the live world as they left it. It is separate from the eons film and does not reopen the planet’s timeline.
 
-This is a follow-on idea to explore, not an expansion of the [Voices That Stay](voices-that-stay-kickoff.md) assignment or a new dispatch.
+This is a follow-on idea to explore, not an expansion of [Voices That Stay](reports/voices-that-stay.md) or a new dispatch.
 
 ## Park for later
 

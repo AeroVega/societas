@@ -8,6 +8,7 @@
 - [Where the Story Begins](where-the-story-begins.md)
 - [The Hard World's Film](the-hard-worlds-film.md)
 - [Voices That Stay](reports/voices-that-stay.md)
+- [Reading the World](reading-the-world.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
 
@@ -20,16 +21,12 @@ Lasting decisions from these sprints are in the [technical design's decision log
 
 ## Kickoffs
 
-Each kickoff is a future agent's assignment, not a claim that the sprint has started. A kickoff defines the intended player experience, the code to read first, what to build, how to prove it and what to hand off. The agent should confirm against the then-current `main` where the project has moved and sharpen the details before changing behavior. Rename a kickoff to the sprint's brief or report (`sprints/sprint-name.md`) when work starts.
-
-### Launch order
-
-No kickoff waits on another sprint: The World's Hardships, Where the Story Begins and The Hard World's Film have all landed on `main`.
+No kickoffs are open. Each kickoff is a future agent's assignment, not a claim that the sprint has started. A kickoff defines the intended player experience, the code to read first, what to build, how to prove it and what to hand off. The agent should confirm against the then-current `main` where the project has moved and sharpen the details before changing behavior. Rename a kickoff to the sprint's brief or report (`sprints/sprint-name.md`) when work starts.
 
 ## Next ideas
 
 - [A visual pass and seasonal river fairs](visual-pass-and-river-fairs.md) ([A Believable Landscape](a-believable-landscape.md) covers its first three proposals): continuous rivers, quiet town badges in place of trouble rings, foliage that stays readable farther out, and a yearly fair at a river landing to explore.
-- [Engagement and retention](engagement-and-retention-ideas.md): links to the local instrument and recurring voice kickoffs, player-led aspirations, and parked ideas for world cards and a history scrubber.
+- [Engagement and retention](engagement-and-retention-ideas.md): builds on the river gauge and recurring voices, plus player-led aspirations and parked ideas for world cards and a history scrubber.
 
 ## Shared direction for future sprints
 

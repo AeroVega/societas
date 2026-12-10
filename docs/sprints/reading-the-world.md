@@ -10,3 +10,5 @@ The first river gauge watches the nearest river in the known land. It reports th
 - This save format is version 15. As with earlier version changes in this project, version 14 and older saves are listed but cannot be opened by this build.
 
 The uncoached new-player check was removed from the kickoff at the user's request. The automated flow check does not establish how a new player interprets the gauge, and the capture did not exercise the improved explanation visually.
+
+Recheck at `9301386` (`main`, Dec 9, 2026; Windows debug extension built with SCons and MinGW, Godot 4.7.2 windowed): the flow test ran windowed and exited 0, with a windowed capture written after its gauge checks. The capture shows a river warning label on the map. A windowed screenshot set also exited 0. The exit code 1 in the original capture was not reproduced; the command that produced it is not recorded.
