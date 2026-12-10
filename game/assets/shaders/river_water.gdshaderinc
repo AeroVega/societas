@@ -81,7 +81,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	// Reach colours and cross-channel ripples soften at shared endpoints.
 	// A common position-based ripple still runs through the join.
 	float interior = smoothstep(0.0, 0.19, min(along, 1.0 - along));
-	vec3 water = mix(vec3(0.020, 0.20, 0.42), vec3(0.06, 0.42, 0.50), smoothstep(0.40, 0.96, bank));
+	vec3 water = mix(vec3(0.015, 0.22, 0.56), vec3(0.05, 0.50, 0.64), smoothstep(0.40, 0.96, bank));
 	vec3 reach_water = water;
 	if (kind == 1.0) {
 		reach_water = mix(water, vec3(0.10, 0.46, 0.44), 0.6);
@@ -94,22 +94,29 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		reach_water = mix(reach_water, vec3(0.48, 0.39, 0.27), clamp((state.x - 1.35) * 0.55, 0.0, 0.7));
 	}
 	water = mix(water, reach_water, interior);
-	water = mix(water, silt, smoothstep(0.86, 1.0, bank) * 0.45 * land);
+	water = mix(water, silt, smoothstep(0.90, 1.0, bank) * 0.20 * land);
 	float downstream = along - river_flow_time * (kind == 2.0 ? 0.25 : 0.08);
 	// White water where the reach runs fast: the sim's rapids, or steep ground.
-	float fast = max(float(kind == 2.0), smoothstep(5.0, 15.0, slope) * float(kind != 4.0));
+	float fast = max(float(kind == 2.0), smoothstep(8.0, 18.0, slope) * float(kind != 4.0));
 	float flash = smoothstep(0.65, 0.95, sin(downstream * 36.0 + bank * 11.0));
 	float lane = 1.0 - smoothstep(0.015, 0.075, abs(bank - 0.29 - sin(along * 10.0) * 0.06));
 	float foam = flash * lane * (kind == 4.0 ? 0.035 : 0.22);
+	// Broken white water on fast reaches: churning streaks drawn out along
+	// the flow (along the reach, across the channel), drifting downstream.
+	vec2 churn = vec2(downstream * 9.0, bank * 0.8 + along * 0.37);
+	float n = texture(terrain_noise_tex, churn).b * 0.6 + texture(terrain_noise_tex, churn * vec2(2.3, 3.1) + 0.37).b * 0.4;  // planet_surface.gdshaderinc
 	if (kind == 2.0) {
+		// The rapids' bands, broken into streaks by the churn and faint where
+		// the ground is flat.
 		float whitewater = sin(downstream * 48.0 + sin(bank * 6.5) * 0.75);
-		foam = smoothstep(0.80, 1.0, whitewater) * (1.0 - smoothstep(0.42, 0.82, bank)) * 0.6;
+		foam = smoothstep(0.80, 1.0, whitewater) * (1.0 - smoothstep(0.42, 0.82, bank)) * 0.6
+			* smoothstep(0.40, 0.62, n) * mix(0.25, 1.0, smoothstep(4.0, 12.0, slope));
 	}
-	// Broken white water on fast reaches: churning patches drifting downstream.
-	vec2 churn = vec2(dot(km, vec2(0.83, 0.55)), dot(km, vec2(-0.55, 0.83))) / 0.7 + vec2(river_flow_time * 0.35, 0.0);
-	float n = texture(terrain_noise_tex, churn).b * 0.6 + texture(terrain_noise_tex, churn * 2.3 + 0.37).b * 0.4;  // planet_surface.gdshaderinc
 	float white = smoothstep(0.66 - 0.16 * fast, 0.80 - 0.08 * fast, n) * (1.0 - smoothstep(0.70, 1.0, bank) * 0.5);
 	foam = max(foam, white * fast);
+	// A broken white fringe where the water meets the stones of its banks.
+	float fringe = smoothstep(0.80, 0.97, bank) * smoothstep(0.30, 0.62, n) * float(kind != 4.0);
+	foam = max(foam, fringe * mix(0.55, 0.85, fast));
 	float wave_ripple = sin(dot(km, vec2(4.4, 2.3)) + sin(km.y * 2.8) * 0.7 - river_flow_time * 4.8);
 	float ripple_detail = 1.0 - smoothstep(0.06, 0.24, aa);
 	river.colour = mix(water * (1.0 + wave_ripple * 0.07 * ripple_detail), vec3(0.82, 0.92, 0.94), foam * interior * mix(0.5, 1.0, ripple_detail));

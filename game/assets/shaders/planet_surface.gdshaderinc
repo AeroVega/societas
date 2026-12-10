@@ -90,25 +90,18 @@ vec3 cover_pattern(vec3 col, vec2 lp, float annual_t, float annual_rain, float p
 	float forest = smoothstep(700.0, 1300.0, annual_rain) * warm * plants;
 	float grass = smoothstep(220.0, 450.0, annual_rain) * (1.0 - smoothstep(800.0, 1300.0, annual_rain)) * warm * plants;
 	float dry = (1.0 - smoothstep(220.0, 500.0, annual_rain));
-	// Forest: crowns about 0.7 km across close up (a stylised canopy), and
-	// from farther a darker, mottled stand.
+	// Forest: a darker, greener floor mottled in soft, irregular stands (the
+	// instanced trees and, past them, the terrain's crowns draw the trees; a
+	// cell pattern here read as cobbles close up).
 	if (forest > 0.01) {
-		float near = pattern_shown(lp, 0.7);
-		vec2 c = cellular(lp / 0.7);
-		float crown = 1.0 - smoothstep(0.15, 0.62, c.x);
-		float lit = mix(0.62, 1.10, crown) * mix(0.92, 1.06, c.y);
-		vec2 c2 = cellular(lp / 4.5);
-		float stand = mix(0.80, 1.0, smoothstep(0.1, 0.7, c2.x));
-		// Broad, irregular stands persist after individual crowns get too small
-		// to resolve. Filter the fine pattern before its crowns reach pixel size.
-		float stand_detail = pattern_shown(lp, 4.5);
-		vec3 canopy = vec3(0.82, 0.98, 0.84) * mix(0.86, stand, stand_detail);
-		col = mix(col, col * mix(canopy, vec3(lit * stand), near), forest * land_patterns);
+		vec3 n = texture(terrain_noise_tex, lp / 5.0).rgb;
+		float stand = mix(0.84, 1.04, n.r * 0.7 + n.b * 0.3);
+		col = mix(col, col * vec3(0.80, 0.97, 0.80) * stand, forest * land_patterns);
 	}
 	// Grassland: smooth and pale, faint streaks.
 	if (grass > 0.01) {
 		float near = pattern_shown(lp, 0.5);
-		float streak = 0.5 + 0.5 * sin((lp.x * 0.8 + lp.y * 2.6) * 3.0 + hash12(floor(lp * 0.5)) * 6.0);
+		float streak = 0.5 + 0.5 * sin((lp.x * 0.8 + lp.y * 2.6) * 3.0 + 3.0 * sin(lp.x * 0.37 + lp.y * 0.21));
 		col = mix(col, col * vec3(1.06, 1.07, 0.96) * mix(1.0, mix(0.96, 1.03, streak), near), grass * 0.6 * land_patterns);
 	}
 	// Dry land: bushes as scattered dark dots; in the desert, ripples.
@@ -610,9 +603,6 @@ PlanetSurface evaluate_true_colour_surface(
 		vec3 n0 = cross(region_dir, e0);
 		vec2 sun2 = vec2(dot(sun_dir, e0), dot(sun_dir, n0));
 		sun2 = sun2 / max(length(sun2), 1e-4);
-		// The ground's tilt in the local frame (for the snowmelt streaks), taken
-		// here so the frame is not held through the work below.
-		vec2 tilt = vec2(dot(macro_nw, e0), dot(macro_nw, n0));
 
 		// A Richer Landscape: the ground kinds, sharpened into ragged patches.
 		float kinds_on = clamp(dot(gm.k0 + gm.k1 + gm.k2, vec4(1.0)) + gm.far_on, 0.0, 1.0);
@@ -711,13 +701,19 @@ PlanetSurface evaluate_true_colour_surface(
 			veg *= mix(0.80, 1.18, canopy);
 			// Peat greens to moss, the till's grass is thin.
 			veg = mix(veg, veg * vec3(0.78, 0.86, 0.70), g.k0.y);
-			// Grass is never one flat colour: patches of tone from yellow-green
-			// to deep green, and tufts speckled close up.
-			float tone = nk_9.g * 0.6 + nk_2.r * 0.4;
-			veg *= mix(vec3(1.14, 1.10, 0.78), vec3(0.80, 0.94, 0.84), smoothstep(0.30, 0.72, tone));
-			float tuft = grit.b;
-			veg *= 1.0 + (tuft - 0.5) * 0.55;
-			land_col = mix(land_col, veg, plants * 0.90);
+			// The art's grass, never one flat colour: soft, irregular patches
+			// (km-wide and, close up, tens of metres) from sunlit yellow-green
+			// to deep green where the climate is green; elsewhere the climate's
+			// own colour in lighter and darker patches. Darker where the stand is
+			// dense (under the instanced trees).
+			float tone = smoothstep(0.36, 0.64, nk_9.g * 0.30 + nk_2.r * 0.40 + grit.r * 0.30);
+			float lush = smoothstep(300.0, 900.0, annual_rain) * smoothstep(-2.0, 8.0, annual_t);
+			vec3 art_grass = mix(vec3(0.075, 0.165, 0.040), vec3(0.235, 0.325, 0.075), tone);
+			veg = mix(veg * mix(0.82, 1.16, tone), art_grass, lush * 0.75);
+			veg *= mix(vec3(1.0), vec3(0.62, 0.80, 0.66), clamp(forest.x, 0.0, 1.0) * 0.8);
+			// Tufts: a fine speckle that the mipmaps fade out with distance.
+			veg *= 1.0 + (grit.b - 0.5) * 0.55;
+			land_col = mix(land_col, veg, clamp(plants * 1.15, 0.0, 0.97));
 			// Paid rain darkens soil and greens vegetation.
 			land_col = mix(land_col, land_col * 0.62, life.z * 0.55);
 			land_col = mix(land_col, life_grass.rgb * mix(0.85, 1.15, canopy), life.z * 0.45 * has_life);
@@ -763,47 +759,53 @@ PlanetSurface evaluate_true_colour_surface(
 		land_col = with_society(land_col, 1.0 - clamp(ice, 0.0, 1.0), vec4(soc.r, 0.0, soc.b, soc.a), up, field_scale);
 		land_col = farm_pattern(land_col, lp, soc, herd_share, 1.0 - clamp(ice, 0.0, 1.0));
 
-		// Snowmelt streaks down the fall line where the snow thins: fingers of
-		// snow in the gullies and dark wet ground between.
-		float fall = 0.5, melt = 0.0;
-		if (ice > 0.03 && ice < 0.95 && fine_px < 0.28 && detail > 0.0) {
-			float tilt_len = length(tilt);
-			vec2 down = tilt / max(tilt_len, 1e-4);
-			fall = texture(terrain_noise_tex, vec2(dot(lp, vec2(-down.y, down.x)) / 0.9, dot(lp, down) / 9.0)).r;
-			melt = smoothstep(0.03, 0.2, ice) * (1.0 - smoothstep(0.55, 0.95, ice)) * smoothstep(0.02, 0.10, tilt_len) * shown_at(fine_px, 0.4);
-			land_col *= 1.0 - 0.15 * smoothstep(0.52, 0.70, fall) * melt;
-		}
-
 		// Slope-modulated snow & ice accumulation: clings to flats, bares jagged cliffs.
 		float snow_hold = smoothstep(0.48, 0.14, steepness);
-		snow_amt = clamp(ice * mix(0.35, 1.15, snow_hold) + (n_meso.r - 0.5) * 0.12 * ice + (fall - 0.5) * 1.3 * melt, 0.0, 1.0);
-		// Snow laid in wind ripples and drifts, cool blue where it turns from the sun.
-		vec2 wdir = normalize(wind + vec2(0.23, 0.11));
-		float rip_near = shown_at(fine_px, 0.07) * detail;
-		float sastrugi = rip_near > 0.0 ? 0.5 + 0.5 * sin(dot(lp, wdir) * (6.2832 / 0.07) + nk_9.r * 26.0) : 0.5;
-		// A cool cast even in the low warm sun: snow reads white-blue, not cream.
-		vec3 snow_col = tc_snow.rgb * vec3(0.90, 0.95, 1.02) * mix(0.94, 1.03, n_meso.b) * mix(0.95, 1.02, nk_2.g);
-		snow_col *= mix(1.0, mix(0.92, 1.03, sastrugi), rip_near);
-		float turned = smoothstep(0.60, 0.10, dot(macro_nw, sun_dir)) * 0.70 + (1.0 - sastrugi) * rip_near * 0.30;
-		snow_col = mix(snow_col, snow_col * vec3(0.78, 0.87, 1.0), clamp(turned, 0.0, 1.0));
+		snow_amt = smoothstep(0.0, 0.6, ice * mix(0.4, 1.0, snow_hold) + (n_meso.r - 0.5) * 0.08 * ice);
+		// The art's snow: bright white, a cool albedo so the warm low sun does
+		// not turn it cream, blue-lilac in hollows and on slopes turned from
+		// the sun, and close up wind ripples (sastrugi, about 220 m apart, across
+		// the wind, in patches) lit on their sunward faces and blue on the lee.
+		vec3 snow_col = vec3(0.90, 0.94, 1.0) * mix(0.97, 1.02, nk_2.g);
+		vec3 lilac = vec3(0.76, 0.82, 1.0);
+		float shade = smoothstep(0.60, 0.10, dot(macro_nw, sun_dir)) * 0.70
+			+ smoothstep(0.44, 0.30, nk_9.g * 0.5 + nk_2.b * 0.5) * 0.30;
+		float rip_near = shown_at(fine_px, 0.22) * detail;
+		if (rip_near > 0.0 && snow_amt > 0.01) {
+			vec2 wdir = normalize(wind + vec2(0.23, 0.11));
+			float phase = dot(lp, wdir) * (6.2832 / 0.22) + (nk_2.r - 0.5) * 7.0 + (grit.r - 0.5) * 1.5;
+			float amp = smoothstep(0.30, 0.62, nk_2.g) * rip_near;
+			// A crest's slope along the wind is cos(phase); its face is lit where
+			// that slope faces the sun.
+			float face = cos(phase) * clamp(dot(wdir, sun2) * 1.6, -1.0, 1.0);
+			snow_col *= 1.0 + max(face, 0.0) * amp * 0.08;
+			shade += max(-face, 0.0) * amp * 0.70;
+		}
+		snow_col = mix(snow_col, snow_col * lilac, clamp(shade, 0.0, 1.0));
 		land_col = mix(land_col, snow_col, snow_amt);
 
 		// Subtle procedural micro-contrast & valley crevice darkening.
+		// Snow stays clean: little of the grain and the crevice darkening on it.
 		float micro_grain = mix(0.84, 1.16, fbm_val);
-		land_col *= mix(1.0, micro_grain, 0.72 + 0.28 * mid_w);
-		crevice = clamp(1.0 - (1.0 - ridge_val) * (0.32 + 0.38 * high_mask + 0.32 * cliff_mask), 0.50, 1.0);
+		land_col *= mix(1.0, micro_grain, (0.72 + 0.28 * mid_w) * (1.0 - snow_amt * 0.8));
+		crevice = clamp(1.0 - (1.0 - ridge_val) * (0.32 + 0.38 * high_mask + 0.32 * cliff_mask) * (1.0 - snow_amt * 0.6), 0.50, 1.0);
 
 		// Sprint 10: relief shading and contour lines, strongest close to the
 		// ground (from orbit the globe's own light does the work).
 		float near_ground = 1.0 - smoothstep(0.35, 1.4, u_camera_altitude);
 		if (land_relief > 0.0) {
-			land_col *= mix(1.0, hillshade(macro_nw, up), near_ground * land_relief);
+			// On snow the relief's shade is blue rather than grey.
+			float hs = mix(1.0, hillshade(macro_nw, up), near_ground * land_relief);
+			land_col *= mix(vec3(hs), vec3(hs * 0.94, hs * 0.98, min(hs * 1.10, 1.0)), snow_amt);
 		}
-		if (land_contours > 0.0 && near_ground > 0.01) {
+		// The contours are a map aid: they fade out at the closest zooms, where
+		// the scenery is drawn and straight lines across the ground read wrong.
+		float contour_zoom = near_ground * smoothstep(0.05, 0.12, fine_px);
+		if (land_contours > 0.0 && contour_zoom > 0.01) {
 			float index_line;
 			float line = contour_mask(smooth_elev - ocean_level, index_line);
 			vec3 ink = land_col * vec3(0.38, 0.33, 0.28);
-			land_col = mix(land_col, ink, max(line * 0.55, index_line * 0.8) * near_ground * land_contours * (1.0 - snow_amt * 0.4));
+			land_col = mix(land_col, ink, max(line * 0.55, index_line * 0.8) * contour_zoom * land_contours * (1.0 - snow_amt * 0.4));
 		}
 
 		// --- 2. Triplanar Terrain Detail Normal ---

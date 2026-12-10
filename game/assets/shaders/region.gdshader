@@ -184,10 +184,13 @@ void fragment() {
 		// Subtle anti-aliased hex contour lines hugging the exact terrain surface & normal at regional zoom.
 		float hex_line = hex_contour_mask(v_bary);
 		if (hex_line > 0.001) {
-			// A Richer Landscape: on the land itself the grid shows only where a
-			// people's border runs or while a tool that works on districts is armed.
+			// A Richer Landscape: on the land itself the grid shows only while a
+			// tool that works on districts is armed, or where a people's border
+			// runs when seen from farther than the scenery's closest zooms.
 			float armed = smoothstep(0.06, 0.15, hex_grid_opacity);
-			float ink_strength = hex_grid_opacity * mix(0.28, 1.0, land) * (1.0 + 0.45 * v_is_border) * max(armed, 0.5 * smoothstep(0.2, 0.6, v_is_border));
+			float px_km = length(fwidth(v_river_km));
+			float border = 0.5 * smoothstep(0.2, 0.6, v_is_border) * smoothstep(0.05, 0.12, px_km);
+			float ink_strength = hex_grid_opacity * mix(0.28, 1.0, land) * (1.0 + 0.45 * v_is_border) * max(armed, border);
 			vec3 contour_ink = mix(col * 0.62, vec3(0.92, 0.86, 0.72), 0.16);
 			col = mix(col, contour_ink, hex_line * ink_strength);
 		}
