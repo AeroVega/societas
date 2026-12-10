@@ -40,6 +40,7 @@
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused), close up at a cell: the sprint 8 walkthrough
 #   --landscape-shots=<dir> [--save=<path>] [--reference=<frames.json>] [--landscape-mode=stills|timing|clip|badges]  matched regional terrain captures
 #   --far-view-shots=<dir> [--save=<path>] [--reference=<camera.json>] [--far-view-mode=measure|timing|clip|stills|reopen|all] [--graphics=0|1|2]  far-view scenery captures and timings
+#   --richer-shots=<dir> --save=<path> [--views=<json>] [--stage=shots|survey] [--graphics=0|1|2]  A Richer Landscape galleries, labels off (scripts/landscape_shots.gd)
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
@@ -108,6 +109,11 @@ func _process(_delta: float) -> void:
 		var code: int = await load("res://tests/landscape_capture.gd").new().run(
 			main, opts["landscape-shots"], opts.get("save", ""), opts.get("reference", ""), opts.get("landscape-mode", "all"))
 		get_tree().quit(code)
+		return
+	elif opts.has("richer-shots"):
+		var richer_code: int = await load("res://scripts/landscape_shots.gd").new().run(
+			main, opts["richer-shots"], String(opts.get("save", "")), String(opts.get("views", "")), String(opts.get("stage", "shots")))
+		get_tree().quit(richer_code)
 		return
 	elif opts.has("far-view-shots"):
 		var drv = load("res://tests/far_view_capture.gd")
