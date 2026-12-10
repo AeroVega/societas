@@ -117,6 +117,9 @@ void flood_story(Ctx &x, const Problem &p);
 // Sprint 10 (land_tools.cpp): once a year, a route through or a village on
 // reshaped ground, and the first use of salt laid bare, told and traced back.
 void yearly_land(Ctx &x);
+// Restless Ground (upheaval.cpp): the season's eruptions, earthquakes and their signs.
+void seasonal_ground(Ctx &x);
+void lose_people(Society &s, Group &g, double dead, double left);
 // Trouble where a stroke turned a river's water away (or toward), traced back to it.
 void trace_land(Ctx &x, Problem &p);
 // After a group is founded where best_land chose: if a story changed the choice, say so.

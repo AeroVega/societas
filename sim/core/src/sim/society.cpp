@@ -503,6 +503,22 @@ void Society::save(ByteWriter &w) const {
     w.put(start_people);
     w.put(start_record);
     w.put<uint8_t>(start_reported ? 1 : 0);
+    // Restless Ground.
+    w.put<uint32_t>(static_cast<uint32_t>(ground_marks.size()));
+    for (const GroundMark &m : ground_marks) m.save(w);
+    w.put<uint32_t>(static_cast<uint32_t>(upheaval_hits.size()));
+    for (const auto &[p, y] : upheaval_hits) {
+        w.put(p);
+        w.put(y);
+    }
+    w.put<uint32_t>(static_cast<uint32_t>(recent_upheavals.size()));
+    for (const Upheaval &u : recent_upheavals) {
+        w.put(static_cast<int32_t>(u.kind));
+        w.put(u.feature);
+        w.put(u.slot);
+        w.put(u.years);
+        w.put(u.size);
+    }
 }
 
 bool Society::load(ByteReader &r, int cells) {
@@ -624,6 +640,24 @@ bool Society::load(ByteReader &r, int cells) {
             return false;
         start_chosen = chosen != 0;
         start_reported = reported != 0;
+    }
+    // Restless Ground.
+    if (!r.get(n) || n > upheaval::kMaxMarks) return false;
+    ground_marks.resize(n);
+    for (GroundMark &m : ground_marks)
+        if (!m.load(r)) return false;
+    if (!r.get(n) || n > 4096) return false;
+    upheaval_hits.resize(n);
+    for (auto &[p, y] : upheaval_hits)
+        if (!r.get(p) || !get_finite(r, y)) return false;
+    if (!r.get(n) || n > upheaval::kMaxRecent) return false;
+    recent_upheavals.resize(n);
+    for (Upheaval &u : recent_upheavals) {
+        int32_t k = 0;
+        if (!r.get(k) || k < 0 || k > 1 || !r.get(u.feature) || u.feature < 0 || !r.get(u.slot) ||
+            !get_finite(r, u.years) || !r.get(u.size) || u.size < 1 || u.size > 2)
+            return false;
+        u.kind = static_cast<UpheavalKind>(k);
     }
     for (const Group &g : groups)
         if (!people_of(g.people)) return false;
@@ -758,6 +792,14 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     y.herd = y.area_km2 * (1.0 - fp) * people::kHerdDensity * grass_index(y.rain_mm, y.temp_c) * high * food.livestock;
     y.forage_water = (y.river || y.lake_shore || y.coast) ? y.area_km2 * people::kWaterDensity * food.fish : 0.0;
     y.forage = y.area_km2 * people::kForageDensity * food_index(y.temp_c, y.rain_mm) * food.wild + y.forage_water;
+    // Restless Ground: ash weathers into rich soil near volcanoes (andisols).
+    if (ground_ && c < static_cast<int>(ground_->soil.size()) && ground_->soil[c] > 0.0f) {
+        const double soil = ground_->soil[c];
+        y.fields *= 1.0 + upheaval::kSoilYield * soil;
+        y.herd *= 1.0 + upheaval::kSoilYield * soil;
+        y.floodplain *= 1.0 + 0.5 * upheaval::kSoilYield * soil;
+        y.forage = (y.forage - y.forage_water) * (1.0 + upheaval::kSoilWild * soil) + y.forage_water;
+    }
     // Salt: boiled or dried from the sea on any coast, or scraped from a salt
     // lake's shore in dry country (a lake with no outlet turns salt).
     y.salt = y.coast || ((y.lake_shore || lake) && y.rain_mm < 500.0);
@@ -773,8 +815,36 @@ std::string SocietyWorld::place_of(int c) {
 }
 
 const WeatherYear &SocietyWorld::year(int32_t index) {
-    if (year_.year != index || !year_.valid()) year_ = weather_year(seed_, index);
+    if (year_.year != index || !year_.valid()) {
+        year_ = weather_year(seed_, index);
+        // Restless Ground: the cold summers come from the planet's own great eruptions.
+        if (ground_) {
+            year_.cold_c = 0.0;
+            const VolcanicCold cold = volcanic_cold(seed_, *ground_, ground_marks_, index);
+            year_.cold_north_c = cold.north_c;
+            year_.cold_south_c = cold.south_c;
+            year_.cold_volcano = cold.volcano;
+            year_.cold_years = cold.years;
+        }
+    }
     return year_;
+}
+
+void SocietyWorld::set_ground(std::shared_ptr<const GroundMap> ground, const std::vector<GroundMark> &marks) {
+    ground_ = std::move(ground);
+    ground_marks_ = marks;
+    generation_ = next_world_generation();
+    // The yields read the volcanic soil; the drainage doesn't.
+    if (grid_) {
+        land_.assign(grid_->cell_count(), LandYield{});
+        land_done_.assign(grid_->cell_count(), 0);
+    }
+    year_ = WeatherYear{};
+}
+
+void SocietyWorld::sync_ground(const std::vector<GroundMark> &marks) {
+    ground_marks_ = marks;
+    year_ = WeatherYear{};
 }
 
 const WeatherPoint &SocietyWorld::point(int c) {
@@ -806,7 +876,8 @@ SeasonWeather SocietyWorld::season_weather(int c, int32_t year_index, int64_t se
     const double cv = rain_variability(y.rain_mm);
     const double z = anomaly_at(yr.rain_z, point(c));
     w.rain_natural = rain_factor(z, cv) * rain_factor(season_z(seed_, c, season), cv * weather::kSeasonSpread);
-    w.warm_natural_c = anomaly_at(yr.warm_z, point(c)) * warmth_spread_c(grid_->latitude(c)) - yr.cold_c;
+    w.warm_natural_c = anomaly_at(yr.warm_z, point(c)) * warmth_spread_c(grid_->latitude(c)) - yr.cold_c -
+                       (grid_->center(c).z >= 0.0 ? yr.cold_north_c : yr.cold_south_c);
     // The river follows its whole catchment's rain, amplified by runoff.
     if (drainage_.river(c)) {
         const double basin_cv = rain_variability(drainage_.basin_rain_mm[c]);
@@ -1199,8 +1270,8 @@ void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec
     const bool passive = kind == kInterruptWarning || kind == kInterruptCrisis ||
                          kind == kInterruptRaidWarning || kind == kInterruptRaid;
     if (passive && !s.run_to_event) return;
-    const bool crisis = kind == kInterruptWar;
-    const bool warning = kind == kInterruptPeace;
+    const bool crisis = kind == kInterruptWar || kind == kInterruptUpheaval;
+    const bool warning = kind == kInterruptPeace || kind == kInterruptStirring;
     bool pause = false, slow = false;
     switch (s.attention) {
         case Attention::Never: break;
@@ -1218,7 +1289,8 @@ void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec
     const bool repeat = problem >= 0 && s.problem(problem) && s.problem(problem)->alerted;
     const bool soon = x.now - s.interrupt.years < society::kQuietYears && kind != kInterruptHarvest;
     // A war's beginning is always told (sprint 9): it is the moment to recognise it.
-    if ((repeat || soon) && kind != kInterruptWar) pause = slow = false;
+    // Nor is an eruption or an earthquake that reached people: they are rare by design.
+    if ((repeat || soon) && kind != kInterruptWar && kind != kInterruptUpheaval) pause = slow = false;
     if (s.run_to_event) {
         pause = true;
         s.run_to_event = false;
@@ -2413,6 +2485,7 @@ void step_season(Ctx &x) {
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     seasonal_contact(x);
     seasonal_culture(x);  // knowledge travels: the chief's stores to the hungry
+    seasonal_ground(x);   // Restless Ground: eruptions, earthquakes and their signs
     // The next season begins: the outlook is as of its start.
     ++s.season;
     s.season_start_years = to;
@@ -2682,6 +2755,7 @@ ToolReach tool_reach(PlayerTool tool) {
         case PlayerTool::MoveRiver:
         case PlayerTool::ShapeLand:
         case PlayerTool::RevealSalt:
+        case PlayerTool::EaseGround:
             return ToolReach::KnownLand;
     }
     return ToolReach::KnownLand;
@@ -2700,6 +2774,8 @@ std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool
             return "Beyond the land the people know: shape the ground where they live or travel.";
         case PlayerTool::RevealSalt:
             return "Beyond the land the people know: lay bare salt where they live or travel.";
+        case PlayerTool::EaseGround:
+            return "Beyond the land the people know: ease the ground where they live or travel.";
     }
     return "Beyond the land the people know.";
 }

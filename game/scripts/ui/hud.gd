@@ -71,6 +71,9 @@ var minimaps: MinimapPanel
 var _fate_sign: Label
 var _water_label: Label
 var _act_buttons: Array[Button] = []
+var _plate_buttons: Array[Button] = []
+var _plate_note: Label
+var _plate_hint: Label
 var _act_note: Label
 var _ocean_row: Array[Control] = []
 var _alarm: PanelContainer
@@ -367,6 +370,7 @@ Shift-scroll sizes the brush, Ctrl-scroll sets its strength; middle-drag moves t
 	_redo_button = _button(undo_row, "Redo (Ctrl+Y)", func(): main.redo())
 	box.add_child(undo_row)
 	_relief_note = _note(box, "")
+	_build_plates_section(box)
 
 	# Acts and the moon
 	_build_acts_section(_sections[4])
@@ -405,6 +409,54 @@ func _build_acts_section(box: VBoxContainer) -> void:
 	_act_note.add_theme_color_override("font_color", UiTheme.ACCENT)
 	_act_note.visible = false
 	_build_moon_section(box)
+
+
+# Restless Ground: the plates under the land. Their edges raise ranges, open
+# rifts and ocean floor, and set where volcanoes and earthquakes come. While
+# time runs the edges rework the land; each edit can be undone.
+const PLATE_TIPS := [
+	"Push: drag from a plate toward where it should go (its speed below).\nWhere plates close, ranges, trenches and volcano chains rise; where they part, rifts and ocean floor.",
+	"Split: drag along the line where a plate should break in two. The new plate drifts apart from the old.",
+	"Weld: click a plate to join it to the neighbour it shares the longest edge with.",
+	"Plume: click to start a mantle plume (a hotspot) there, or click one to end it. It builds a volcano and a trail of older islands.",
+]
+
+
+func _build_plates_section(box: VBoxContainer) -> void:
+	_heading(box, "Plates")
+	var row := HBoxContainer.new()
+	for i in 4:
+		var kind: int = main.PLATE_ACT + i
+		var b := _button(row, ["Push", "Split", "Weld", "Plume"][i], func(): main.set_act(kind if main.act_kind != kind else 0), true)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.tooltip_text = PLATE_TIPS[i]
+		_plate_buttons.append(b)
+	box.add_child(row)
+	var rules: Dictionary = SimCore.plate_rules()
+	_slider(box, "plate_rate", "Push speed", float(rules["min_rate_mm"]), float(rules["max_rate_mm"]), 1.0,
+		func(v): return "%.0f mm a year" % v,
+		func(v): main.plate_rate_mm = v)
+	_sliders["plate_rate"].set_value_no_signal(float(rules["default_rate_mm"]))
+	_value_labels["plate_rate"].text = "%.0f mm a year" % float(rules["default_rate_mm"])
+	_plate_hint = _note(box, "")
+	_plate_hint.add_theme_color_override("font_color", UiTheme.ACCENT)
+	_plate_hint.visible = false
+	_plate_note = _note(box, "")
+
+
+func on_plates_changed() -> void:
+	if _plate_note == null:
+		return
+	var info: Dictionary = main.plate_info
+	var plates: Array = info.get("plates", [])
+	if plates.is_empty():
+		_plate_note.text = ""
+		return
+	var fastest := 0.0
+	for p in plates:
+		fastest = maxf(fastest, float(p["speed_mm"]))
+	_plate_note.text = "%d plates, the fastest %.0f mm a year · %d volcanoes · %d plumes · %d active fault lines" % [
+		plates.size(), fastest, info.get("volcanoes", []).size(), info.get("hotspots", []).size(), int(info.get("faults", 0))]
 
 
 # The moon: designed by the player in the barren-rock era, made by a giant
@@ -454,10 +506,17 @@ func _refresh_moon() -> void:
 func on_act_changed() -> void:
 	for i in _act_buttons.size():
 		_act_buttons[i].set_pressed_no_signal(main.act_kind == i + 1)
+	for i in _plate_buttons.size():
+		_plate_buttons[i].set_pressed_no_signal(main.act_kind == main.PLATE_ACT + i)
 	# Acts can't be undone: said when one is armed, where the player decides.
-	_act_note.visible = main.act_kind > 0
-	if main.act_kind > 0:
+	var plate: bool = main.act_kind >= main.PLATE_ACT
+	_act_note.visible = main.act_kind > 0 and not plate
+	if main.act_kind > 0 and not plate:
 		_act_note.text = "Click the globe · can't be undone · Esc cancels"
+	if _plate_hint:
+		_plate_hint.visible = plate
+		if plate:
+			_plate_hint.text = ("Drag on the globe" if main.act_kind - main.PLATE_ACT < 2 else "Click the globe") + " · Ctrl+Z undoes · Esc puts the tool down"
 
 
 func _water_text(state: Dictionary) -> String:
@@ -637,6 +696,7 @@ const OVERLAY_TIPS := [
 	"Sea ice and snow cover",
 	"Surface currents: the heat a current brings (warm poleward, cold toward the equator); streaks drift with the water",
 	"Hardships: choose what to map in the survey cards",
+	"Plates: each plate its own colour, streaks drifting the way it moves; edges by kind; dark red dots volcanoes, orange dots plumes; warm ground shakes",
 ]
 
 
@@ -1025,6 +1085,9 @@ const INTERRUPT_PINS := [
 	["raid", "Raid", Color(0.95, 0.36, 0.28)],
 	["war", "War", Color(1.0, 0.42, 0.32)],
 	["peace", "Peace", Color(0.62, 0.90, 0.70)],
+	["belief", "Knowledge travels", Color(0.62, 0.90, 0.66)],
+	["volcano", "The ground breaks", Color(1.0, 0.42, 0.25)],
+	["volcano", "The ground stirs", Color(1.0, 0.70, 0.35)],
 ]
 
 
@@ -1194,6 +1257,10 @@ func on_overlay_changed(index: int) -> void:
 			_gradient_legend([0.0, 100.0], [Color(0.05, 0.08, 0.12), Color(1, 1, 1)], "% ice or snow")
 		6:
 			_currents_legend()
+		8:
+			_word_legend([["ridge", Color(0.35, 0.85, 0.95)], ["rift", Color(0.95, 0.85, 0.35)],
+				["diving plate", Color(0.92, 0.28, 0.55)], ["collision", Color(0.78, 0.48, 0.25)],
+				["sliding", Color(0.92, 0.92, 0.92)], ["volcano", Color(0.45, 0.03, 0.02)], ["plume", Color(1.0, 0.62, 0.10)]])
 
 
 # Where a layer's legend goes: under the layer bar in Part 1, in the layer
@@ -1382,6 +1449,10 @@ func refresh_inspector() -> void:
 	_add_line("Wind: %.1f m/s %s" % [Vector2(info["wind_east_ms"], info["wind_north_ms"]).length(),
 		_compass(info["wind_east_ms"], info["wind_north_ms"])])
 	_add_line("Potential biome: %s" % info["biome_name"])
+	# Restless Ground: the plate under the place and the nearest edge.
+	var ground: Dictionary = main.sim.ground_at(info["direction"])
+	if not ground.is_empty() and String(ground.get("text", "")) != "":
+		_add_line("Ground: %s" % ground["text"])
 	if x.get("cell", -1) != cell:
 		_note(_inspector_body, "Working out why...")
 		return

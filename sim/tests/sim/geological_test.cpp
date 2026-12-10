@@ -219,7 +219,8 @@ TEST_CASE("moving the orbit inward warms the planet, then CO2 falls and cools it
     CHECK(r.t_extreme > r.t_start + 2.0);
     CHECK(r.extreme_tick < 10);
     CHECK(r.co2_end < r.co2_start / 1.3);
-    CHECK(r.t_end < r.t_extreme - 1.0);
+    // About 1 C back (0.96 since the plates rework the land as time runs, 1.02 before).
+    CHECK(r.t_end < r.t_extreme - 0.8);
     CHECK(r.t_end > r.t_start);
 }
 

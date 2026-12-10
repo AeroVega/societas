@@ -31,7 +31,7 @@ constexpr Definition kDefinitions[kHardshipCount] = {
     {"salt", "Scarce salt", "Salt", {"Salt is far by land or water", "A coast, salt lake or dry hollow is close", "No salt source within reach"}},
     {"floods", "Floods", "Floods", {"Waterlog-prone ground", "High water can drown a floodplain", "Little exposure to high water"}},
     {"droughts", "Droughts", "Droughts", {"Dry years cut rain-fed harvests", "Low river flow cuts floodplain harvests", "Fish buffer the fall in wild food"}},
-    {"volcanic", "Volcanic and seismic risk", "Volcanism", {"Recorded lava province and volcanic unrest", "No recorded lava province nearby", "No recorded lava province nearby"}},
+    {"volcanic", "Volcanic and seismic risk", "Volcanism", {"A lava province you began", "No volcano or active plate edge nearby", "Volcanoes over a diving plate", "An active plate edge shakes the ground", "Volcanoes over a mantle plume or a rift"}},
     {"first_homes", "Few good first homes", "First homes", {"A lean year leaves little food or shelter", "Fresh water is far away", "A dry site near fresh water and wild food"}},
 };
 
@@ -145,7 +145,7 @@ double opening_band_food(SocietyWorld &world, int c) {
 
 namespace {
 
-HardshipCell score_cell(SocietyWorld &world, int c, double swing, double volcano,
+HardshipCell score_cell(SocietyWorld &world, int c, double swing, double volcano, uint8_t volcano_feature,
                         double long_years, double tilt_wander, double fresh_km, double salt_km,
                         double land_cover) {
     const LandYield &y = world.land(c);
@@ -204,7 +204,7 @@ HardshipCell score_cell(SocietyWorld &world, int c, double swing, double volcano
                    static_cast<uint8_t>(salt_km >= 900.0 ? 2 : salt_km < 80.0 ? 1 : 0),
                    static_cast<uint8_t>(flood < 0.03 ? 2 : river_flood > rain_flood ? 1 : 0),
                    static_cast<uint8_t>(shortage.low_river > shortage.dry ? 1 : drought < 0.10 && y.forage_water > 0.0 ? 2 : 0),
-                   static_cast<uint8_t>(volcano > 0.0 ? 0 : 1),
+                   static_cast<uint8_t>(volcano > 0.0 ? volcano_feature : 1),
                    static_cast<uint8_t>(home > 0.8 ? 2 : water < food ? 1 : 0)};
     return out;
 }
@@ -264,7 +264,7 @@ HardshipScores HardshipSurvey::area(const Vec3 &center) const {
 
 HardshipSurvey assess_hardships(SocietyWorld &world, std::shared_ptr<const HexGrid> grid,
                                 const std::vector<float> &seasonal, const std::vector<float> &volcanic,
-                                double long_years, double tilt_wander) {
+                                double long_years, double tilt_wander, const std::vector<uint8_t> *volcanic_feature) {
     HardshipSurvey out;
     out.grid = std::move(grid);
     out.radius_km = world.radius_km();
@@ -291,7 +291,8 @@ HardshipSurvey assess_hardships(SocietyWorld &world, std::shared_ptr<const HexGr
             continue;
         }
         HardshipCell &cell = out.cells[c];
-        cell = score_cell(world, c, seasonal[c], volcanic[c], long_years, tilt_wander, fresh_km[c], salt_km[c], land_cover[c]);
+        cell = score_cell(world, c, seasonal[c], volcanic[c], volcanic_feature ? (*volcanic_feature)[c] : 0, long_years,
+                          tilt_wander, fresh_km[c], salt_km[c], land_cover[c]);
         if (cell.home >= 0.62f) homes.push_back(c);
         if (best < 0 || cell.home > out.cells[best].home) best = c;
         good_area += g.area(c) * unit_score((cell.home - 0.45) / 0.40);
@@ -324,6 +325,8 @@ std::shared_ptr<const HardshipSurvey> survey_hardships(const Simulation &sim) {
     const Orbit orbit = sim.orbit();
     const auto &light = sim.hardship_sunlight();
     std::vector<float> elevation(n), seasonal(n), volcanic(n);
+    std::vector<uint8_t> volcanic_feature(n, 1);
+    const TectonicField &plates = sim.tectonic_field();
     std::vector<uint16_t> temp(n), rain(n);
     std::vector<Vec3> provinces;
     for (const RecordedCommand &entry : sim.command_log()) {
@@ -346,14 +349,30 @@ std::shared_ptr<const HardshipSurvey> survey_hardships(const Simulation &sim) {
             seasonal[c] += climate.mapping().interp_weight(fine, k) * light[climate.mapping().interp_cell(fine, k)];
         for (const Vec3 &at : provinces) {
             const double near = dot(at, grid->center(c));
-            if (near > reach)
+            if (near > reach) {
                 volcanic[c] = std::max(volcanic[c], static_cast<float>((near - reach) / (1.0 - reach)));
+                volcanic_feature[c] = 0;
+            }
+        }
+        // Restless Ground: the volcanoes and the active plate edges.
+        if (plates.ready()) {
+            const int p = plates.cell_at(grid->center(c));
+            const double fire = tectonics::kHazardVolcanic * plates.volcanic[p];
+            const double shake = tectonics::kHazardQuake * plates.quake[p];
+            if (std::max(fire, shake) > volcanic[c]) {
+                volcanic[c] = static_cast<float>(std::max(fire, shake));
+                bool arc = false;
+                for (const Volcano &v : plates.volcanoes)
+                    if (v.kind == VolcanoKind::Arc &&
+                        angle_between(v.at, grid->center(c)) * radius < tectonics::kVolcanoReachKm) arc = true;
+                volcanic_feature[c] = fire >= shake ? (arc ? 2 : 4) : 3;
+            }
         }
     }
     SocietyWorld world;
     world.build(grid, elevation, sea, radius, sim.config().seed, temp, rain, {0.0, 0.0, 1.0});
     return std::make_shared<HardshipSurvey>(assess_hardships(world, grid, seasonal, volcanic, orbit.year_years(),
-                                                            1.0 - moon_steadiness(sim.fate().moon_mass)));
+                                                            1.0 - moon_steadiness(sim.fate().moon_mass), &volcanic_feature));
 }
 
 }  // namespace societas

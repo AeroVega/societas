@@ -110,6 +110,14 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->liquid_ocean_share = climate.liquid_ocean_share();
     s->fate = sim.fate();
     s->fate_reading = sim.fate_reading();
+    s->plates = sim.tectonic_view();
+    s->plate_field = sim.tectonic_field_ptr();
+    s->tectonic_serial = sim.tectonic_serial();
+    s->plate_refusal = sim.plate_refusal();
+    if (sim.locked())
+        s->ground_sights = sim.ground_sights();
+    else
+        s->ground_sights.clear();
     s->tilt_wander_deg = sim.tilt_wander_deg();
     s->escape_velocity_kms = sim.physics().escape_velocity_kms;
     for (const VolcanicAge &a : sim.fate().ages)
@@ -581,7 +589,7 @@ std::vector<uint8_t> SimRunner::save() {
 void SimRunner::set_preview(int tool, const Vec3 &where) {
     {
         std::lock_guard<std::mutex> lock(preview_mutex_);
-        preview_tool_ = tool < 0 || tool > ground::kRevealToolIndex ? -1 : tool;
+        preview_tool_ = tool < 0 || tool > upheaval::kEaseToolIndex ? -1 : tool;
         preview_at_ = normalize(where);
     }
     force_publish_.store(true);
@@ -789,6 +797,7 @@ void SimRunner::publish(double tick_ms) {
                 snap->shape_plan = ShapePlan{};
                 snap->reveal_plan = RevealPlan{};
                 snap->reveal_cells.clear();
+                snap->ease_plan = EasePlan{};
                 if (tool >= 0 && sim_->locked()) {
                     snap->preview_tool = tool;
                     if (tool == kRiverToolIndex)
@@ -799,6 +808,8 @@ void SimRunner::publish(double tick_ms) {
                         snap->reveal_plan = sim_->plan_reveal(at);
                         snap->reveal_cells = sim_->reveal_candidates();
                     }
+                    else if (tool == upheaval::kEaseToolIndex)
+                        snap->ease_plan = sim_->plan_ease(at);
                     else
                         snap->preview = sim_->preview_weather(static_cast<WeatherTool>(tool), at);
                 }

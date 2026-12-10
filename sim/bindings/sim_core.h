@@ -86,6 +86,15 @@ public:
     // the brush's direction and depth for its preview go by set_shape_preview.
     void shape_land(const godot::Vector3 &direction, bool raise, double step_m);
     void reveal_salt(const godot::Vector3 &direction);
+    // Restless Ground: Part 1's plate edits (edit: 0 push, 1 split, 2 weld,
+    // 3 plume; `from` matters for push and split), Part 2's easing of the
+    // ground, the plates as a picture and as a list, the ground at a place.
+    void edit_plates(int edit, const godot::Vector3 &from, const godot::Vector3 &to, double rate_mm);
+    void ease_ground(const godot::Vector3 &direction);
+    godot::PackedByteArray plate_map(int width, int height) const;
+    godot::Dictionary plate_info() const;
+    godot::Dictionary ground_at(const godot::Vector3 &direction) const;
+    static godot::Dictionary plate_rules();
     void set_shape_preview(bool raise, double step_m);
     // The chronicles: the latest voices, oldest first.
     godot::Array get_voices() const;

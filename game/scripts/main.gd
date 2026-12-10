@@ -30,8 +30,19 @@ const CORE_LOWER := 1
 const CORE_SMOOTH := 2
 const CORE_ROUGHEN := 4
 var brush_kind := -1  # -1 none, else SCULPT, SMOOTH, ROUGHEN or DRAG
-var act_kind := 0     # 0 none, 1 icy comet, 2 volcanic age: armed, waiting for a click on the globe
-const ACT_RADIUS_KM := {1: 140.0, 2: 700.0, 3: 1200.0}
+var act_kind := 0     # 0 none, 1 icy comet, 2 volcanic age, 3 the moon's strike, PLATE_ACT + a plate edit: armed
+const ACT_RADIUS_KM := {1: 140.0, 2: 700.0, 3: 1200.0, 4: 60.0, 5: 60.0, 6: 60.0, 7: 60.0}
+# Restless Ground: the plate tools are acts that can be undone. Push and
+# split take a drag (from where, toward where); weld and plume take a click.
+const PLATE_ACT := 4  # + 0 push, 1 split, 2 weld, 3 plume (SimCore.edit_plates)
+const PLATE_PUSH := 0
+const PLATE_SPLIT := 1
+var plate_rate_mm := 50.0
+const PLATE_MAP_SIZE := Vector2i(1024, 512)
+var plate_info := {}           # SimCore.plate_info, fetched when the plates change
+var _plate_serial := -1
+var _plate_refusal := ""
+var _plate_from := Vector3.ZERO  # where a push or a split began
 var moon_mass := 0.0123      # the moon the player is designing (planet masses)
 var moon_distance := 60.0    # and its distance (planet radii)
 var moon_view: Node3D
@@ -96,6 +107,8 @@ const RIVER_TOOL := 2
 # flips it, [ and ] set the depth), tool 4 lays bare salt (REVEAL_TOOL).
 const SHAPE_TOOL := 3
 const REVEAL_TOOL := 4
+# Restless Ground: tool 5 eases the ground (a restless volcano or fault).
+const EASE_TOOL := 5
 const SHAPE_STEPS := [25.0, 50.0, 100.0, 200.0]
 var shape_raise := true
 var shape_step := 100.0
@@ -635,6 +648,11 @@ func tool_cost(tool: int) -> float:
 		return float(rules["river"]["cost"])
 	if tool == REVEAL_TOOL:
 		return float(rules["ground"]["reveal_cost"])
+	if tool == EASE_TOOL:
+		var ep: Dictionary = state.get("ease_preview", {})
+		if weather_tool == EASE_TOOL and ep.get("valid", false):
+			return float(ep.get("cost", 0.0))
+		return float(SimCore.plate_rules()["ease_fault_cost"]) * 0.5
 	if tool == SHAPE_TOOL:
 		var sp: Dictionary = state.get("shape_preview", {})
 		if weather_tool == SHAPE_TOOL and sp.get("valid", false):
@@ -659,6 +677,8 @@ static func tool_name(tool: int) -> String:
 		return "Shape the land"
 	if tool == REVEAL_TOOL:
 		return "Lay bare salt"
+	if tool == EASE_TOOL:
+		return "Ease the ground"
 	return String(SimCore.society_rules()["tools"][tool]["name"])
 
 
@@ -732,6 +752,10 @@ func tool_preview_text() -> String:
 		return ""
 	if weather_tool == RIVER_TOOL:
 		return river_preview_text()
+	if weather_tool == EASE_TOOL:
+		return String(state.get("ease_preview", {}).get("summary", ""))
+	if weather_tool > EASE_TOOL or weather_tool in [SHAPE_TOOL, REVEAL_TOOL]:
+		return ""
 	var t: Dictionary = SimCore.society_rules()["tools"][weather_tool]
 	var months := int(round(float(t["years"]) * 12.0))
 	var head := ""
@@ -833,6 +857,19 @@ func _cast_tool(screen_pos: Vector2) -> void:
 		sim.reveal_salt(dir)
 		set_tool(-1)
 		return
+	if tool == EASE_TOOL:
+		var ep: Dictionary = state.get("ease_preview", {})
+		if not ep.get("valid", false):
+			if ui:
+				ui.flash("Not here: " + String(ep.get("reason", "")))
+			return
+		if not ep.get("affordable", false):
+			if ui:
+				ui.flash("Not enough mana: easing %s costs %d" % [String(ep.get("name", "it")), int(ep.get("cost", 0.0))])
+			return
+		sim.ease_ground(dir)
+		set_tool(-1)
+		return
 	if tool == RIVER_TOOL:
 		var rp: Dictionary = state.get("river_preview", {})
 		if not rp.get("valid", false):
@@ -874,7 +911,10 @@ func pick(screen_pos: Vector2) -> Vector3:
 
 func set_act(kind: int) -> void:
 	_end_stroke()
+	_plate_from = Vector3.ZERO
 	act_kind = kind
+	if kind >= PLATE_ACT and globe.overlay != Globe.PLATES:
+		set_overlay(Globe.PLATES)
 	if kind > 0 and brush_kind >= 0:
 		brush_kind = -1
 		if ui:
@@ -886,6 +926,14 @@ func set_act(kind: int) -> void:
 func _do_act(screen_pos: Vector2) -> void:
 	var dir := rig.pick(screen_pos)
 	if dir == Vector3.ZERO:
+		return
+	if act_kind >= PLATE_ACT:
+		var edit := act_kind - PLATE_ACT
+		if edit == PLATE_PUSH or edit == PLATE_SPLIT:
+			_plate_from = dir  # the edit goes when the button comes up
+		else:
+			sim.edit_plates(edit, dir, dir, plate_rate_mm)
+			last_edit_ms = Time.get_ticks_msec()
 		return
 	_guard_safe_point()
 	if act_kind == 3:
@@ -900,6 +948,51 @@ func _do_act(screen_pos: Vector2) -> void:
 		sim.act(act_kind, dir)
 	last_edit_ms = Time.get_ticks_msec()
 	set_act(0)
+
+
+# A push or a split ends where the button comes up. The plate tools stay
+# armed: plates are shaped in several moves, and each one can be undone.
+func _finish_plate(screen_pos: Vector2) -> void:
+	var from := _plate_from
+	_plate_from = Vector3.ZERO
+	var to := rig.pick(screen_pos)
+	if from == Vector3.ZERO or to == Vector3.ZERO or act_kind < PLATE_ACT:
+		return
+	if from.angle_to(to) < 0.01:
+		if ui:
+			ui.flash("Drag across the globe: %s" % ("from a plate toward where it should go" if act_kind - PLATE_ACT == PLATE_PUSH else "along the line the plate should break"))
+		return
+	sim.edit_plates(act_kind - PLATE_ACT, from, to, plate_rate_mm)
+	last_edit_ms = Time.get_ticks_msec()
+
+
+# The plates' picture and list follow the snapshot's serial; a refused edit
+# says why once.
+func _sync_plates() -> void:
+	var serial := int(state.get("tectonic_serial", 0))
+	var refusal := String(state.get("plate_refusal", ""))
+	if refusal != _plate_refusal:
+		_plate_refusal = refusal
+		if refusal != "" and ui:
+			ui.flash(refusal)
+	if serial == _plate_serial:
+		return
+	_plate_serial = serial
+	plate_info = sim.plate_info()
+	var bytes: PackedByteArray = sim.plate_map(PLATE_MAP_SIZE.x, PLATE_MAP_SIZE.y)
+	if bytes.is_empty():
+		return
+	var image := Image.create_from_data(PLATE_MAP_SIZE.x, PLATE_MAP_SIZE.y, false, Image.FORMAT_RGBA8, bytes)
+	var spins := PackedVector4Array()
+	spins.resize(Globe.MAX_PLATES)
+	for p in plate_info.get("plates", []):
+		var id: int = p["id"]
+		if id >= 0 and id < Globe.MAX_PLATES:
+			var s: Vector3 = p["spin"]
+			spins[id] = Vector4(s.x, s.y, s.z, 0.0)
+	globe.set_plates(ImageTexture.create_from_image(image), spins, float(state.get("params", {}).get("radius_km", 6371.0)))
+	if ui:
+		ui.on_plates_changed()
 
 
 func set_overlay(index: int) -> void:
@@ -1044,6 +1137,7 @@ func _process(_delta: float) -> void:
 		if state.get("has_planet", false):
 			var rebuilt := globe.sync_grid(sim, state)
 			globe.update_data(sim, state)
+			_sync_plates()
 			t = _prof("textures", t)
 			globe.set_sky(state.get("sky", {}))
 			event_view.sync(state)
@@ -1228,6 +1322,8 @@ func _update_cursor() -> void:
 	if weather_tool >= 0:
 		if weather_tool == RIVER_TOOL:
 			ring_km = 20.0
+		elif weather_tool == EASE_TOOL:
+			ring_km = float(SimCore.plate_rules()["ease_reach_km"])
 		elif weather_tool in [SHAPE_TOOL, REVEAL_TOOL]:
 			# One district (and for the brush its ring): about a district and a half across.
 			var cells: int = maxi(1, int(state.get("cell_count", 655362)))
@@ -1270,6 +1366,8 @@ func reset_interaction_state() -> void:
 	_release_buttons()
 	brush_kind = -1
 	act_kind = 0
+	_plate_from = Vector3.ZERO
+	_plate_serial = -1
 	if globe:
 		set_tool(-1)
 	else:
@@ -1359,6 +1457,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_left_down = mb.pressed
 			if not mb.pressed:
 				_left_tool = false
+				if _plate_from != Vector3.ZERO:
+					_finish_plate(mb.position)
 			if mb.pressed and weather_tool >= 0:
 				_cast_tool(mb.position)
 				_drag_moved = 1e9
@@ -1548,6 +1648,9 @@ func _handle_key(key: InputEventKey) -> void:
 			KEY_T:
 				set_tool(REVEAL_TOOL if weather_tool != REVEAL_TOOL else -1)
 				return
+			KEY_Q:
+				set_tool(EASE_TOOL if weather_tool != EASE_TOOL else -1)
+				return
 			KEY_X:
 				if weather_tool == SHAPE_TOOL:
 					set_shape(not shape_raise, shape_step)
@@ -1584,7 +1687,7 @@ func _handle_key(key: InputEventKey) -> void:
 			KEY_M, KEY_D, KEY_V, KEY_O, KEY_TAB:
 				return
 	match key.keycode:
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
 			set_overlay(key.keycode - KEY_1)
 		KEY_SPACE:
 			toggle_pause()

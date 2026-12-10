@@ -39,8 +39,16 @@ enum class CommandType : int32_t {
     SetEarthUnits = 20,  // `flag`: Part 2's slow speeds count Earth's seconds to weeks, not the planet's own
     // Where the story begins: the first peoples' place, chosen before the commit (sim/start.h).
     ChooseStart = 21,    // the start's direction in `brush.center`
+    // Restless Ground (tectonics/tectonics.h): a plate edit before the commit, `act` a PlateEdit,
+    // from `brush.from` to `brush.center` (a push's speed in `brush.strength`, mm a year).
+    Plates = 22,
+    // Part 2: ease the restless ground (a volcano or a fault) nearest `brush.center` (sim/upheaval.h).
+    EaseGround = 23,
 };
-constexpr int32_t kLastCommandType = 21;
+constexpr int32_t kLastCommandType = 23;
+
+enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3 };
+constexpr int32_t kLastPlateEdit = 3;
 
 struct Command {
     CommandType type = CommandType::SetParams;
@@ -81,6 +89,21 @@ struct Command {
     static Command choose_start(const Vec3 &where) {
         Command c;
         c.type = CommandType::ChooseStart;
+        c.brush.center = where;
+        return c;
+    }
+    static Command plates(PlateEdit edit, const Vec3 &from, const Vec3 &to, double rate_mm = 50.0) {
+        Command c;
+        c.type = CommandType::Plates;
+        c.act = static_cast<int32_t>(edit);
+        c.brush.from = from;
+        c.brush.center = to;
+        c.brush.strength = rate_mm;
+        return c;
+    }
+    static Command ease_ground(const Vec3 &where) {
+        Command c;
+        c.type = CommandType::EaseGround;
         c.brush.center = where;
         return c;
     }

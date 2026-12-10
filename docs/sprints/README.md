@@ -9,6 +9,7 @@
 - [The Hard World's Film](the-hard-worlds-film.md)
 - [Voices That Stay](reports/voices-that-stay.md)
 - [Reading the World](reading-the-world.md)
+- [Restless Ground](restless-ground.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
 

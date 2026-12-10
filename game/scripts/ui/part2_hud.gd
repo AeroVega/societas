@@ -164,6 +164,7 @@ func _build_tools() -> void:
 		["river", "Move a river", main.RIVER_TOOL, "W", int(rules["river"]["cost"]), "Move a river (W): for good. New land gets its water; the old bed dries."],
 		["sculpt", "Shape the land", main.SHAPE_TOOL, "E", -1, "Shape the land (E): raise or cut one district and the ground around it. X: raise or lower; [ ]: how far. Costs by the ground moved. What people do with it is theirs."],
 		["salt", "Lay bare salt", main.REVEAL_TOOL, "T", int(rules["ground"]["reveal_cost"]), "Lay bare salt (T): only where the planet holds it, in a closed hollow in dry country. Nowhere else, and then free."],
+		["volcano", "Ease the ground", main.EASE_TOOL, "Q", -1, "Ease the ground (Q): bleed the strain from a restless volcano or fault near the pointer, so the eruption or earthquake building there never comes. Costs more the sooner it would. The people feel only small tremors."],
 	]
 	for d in defs:
 		var tool: int = d[2]
@@ -785,6 +786,9 @@ func _update_preview(state: Dictionary) -> void:
 	if tool == main.SHAPE_TOOL or tool == main.REVEAL_TOOL:
 		_land_preview(state, tool)
 		return
+	if tool == main.EASE_TOOL:
+		_ease_preview(state)
+		return
 	var river: bool = tool == main.RIVER_TOOL
 	var pv: Dictionary = state.get("river_preview", {}) if river else state.get("preview", {})
 	var valid: bool = pv.get("valid", false) and (river or int(pv.get("tool", -1)) == tool) and main.rain_hover != Vector3.ZERO
@@ -833,6 +837,53 @@ func _update_preview(state: Dictionary) -> void:
 			shown += 1
 		if shown == 0:
 			_preview_box.add_child(_muted("No village's food would change"))
+		_preview_box.add_child(_muted("Click to pay · Esc cancels" + ("" if pv.get("affordable", true) else " · not enough mana")))
+	if not _preview.visible:
+		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
+
+
+# Restless Ground: easing the ground, armed. What is building under the
+# pointer, how soon, who lives within its reach, the price. In years from
+# now, not a date: the people only know the signs.
+func _ease_preview(state: Dictionary) -> void:
+	var pv: Dictionary = state.get("ease_preview", {})
+	var hovering: bool = main.rain_hover != Vector3.ZERO and pv.get("armed", false)
+	var key := "ease|%s|%s|%s|%s|%.0f|%s" % [str(hovering), str(pv.get("valid", false)), str(pv.get("summary", "")),
+		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(pv.get("affordable", false))]
+	if key == _preview_key and _preview.visible:
+		return
+	_preview_key = key
+	for c in _preview_box.get_children():
+		_preview_box.remove_child(c)
+		c.queue_free()
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	head.add_child(UiIcons.view("volcano", 20, UiTheme.ACCENT))
+	var title := Label.new()
+	title.text = main.tool_name(main.EASE_TOOL)
+	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	head.add_child(UiIcons.view("mana", 16, Color(0.72, 0.62, 1.0)))
+	var cost := Label.new()
+	cost.text = "%d" % int(round(float(pv.get("cost", 0.0)))) if hovering and pv.get("valid", false) else "–"
+	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
+	head.add_child(cost)
+	_preview_box.add_child(head)
+	if not hovering:
+		_preview_box.add_child(_muted("Point at a volcano or a fault line in the known land · Esc cancels"))
+	elif not pv.get("valid", false):
+		_preview_box.add_child(_muted("Not here: " + String(pv.get("reason", ""))))
+		_preview_box.add_child(_muted("Nothing is paid"))
+	else:
+		var text := Label.new()
+		text.text = String(pv.get("summary", ""))
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.custom_minimum_size = Vector2(600, 0)
+		_preview_box.add_child(text)
+		var years := maxf(0.0, float(pv.get("next_years", 0.0)) - float(state.get("era_years", 0.0)))
+		var when := "within a lifetime" if years < 60.0 else ("within a few lifetimes" if years < 250.0 else "far off, but building")
+		_preview_box.add_child(_muted("It would come %s · it costs more the sooner it would come" % when))
 		_preview_box.add_child(_muted("Click to pay · Esc cancels" + ("" if pv.get("affordable", true) else " · not enough mana")))
 	if not _preview.visible:
 		UiMotion.reveal(_preview, Vector2(0.5, 1.0))

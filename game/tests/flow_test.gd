@@ -99,6 +99,7 @@ func run(main_node: Node) -> int:
 	# Shift-scroll sizes the brush, Ctrl-scroll sets its strength.
 	await _brush_mode()
 	await _view_toggles()
+	await _plates()
 
 	# Save to a named slot; it is written on the sim thread.
 	var saves: int = main.state.get("saves_done", 0)
@@ -667,7 +668,7 @@ func _age_of_life() -> void:
 	main.set_tool(-1)
 	# Sprint 10: the land brush and the salt tool, in the dock; previewed, and
 	# a refusal costs nothing.
-	_check(main.ui.part2._tools.size() == 5, "the dock holds rain, clear skies, moving a river, shaping the land and salt")
+	_check(main.ui.part2._tools.size() == 6, "the dock holds rain, clear skies, moving a river, shaping the land, salt and easing the ground")
 	var home: Vector3 = main.state["species"]["direction"]
 	var mana_before: float = float(main.state["society"]["mana"])
 	main.weather_tool = main.SHAPE_TOOL  # armed directly: the mana check comes with the click
@@ -694,6 +695,18 @@ func _age_of_life() -> void:
 		await _wait_for(func(): return (main.state.get("reveal_preview", {}).get("direction", Vector3.ZERO) as Vector3).angle_to(at) < 1e-4, 5.0)
 		offered_ok = offered_ok and main.state["reveal_preview"].get("valid", false)
 	_check(offered_ok, "and each place marked is one the tool accepts")
+	# Restless Ground: easing the ground is previewed at the pointer; far from
+	# the known land it is refused with a reason.
+	main.weather_tool = main.EASE_TOOL
+	main.set_tool_target(-home)
+	await _wait_for(func(): return main.state.get("ease_preview", {}).get("armed", false) and main.state["ease_preview"].get("reason", "") != "", 5.0)
+	var ep: Dictionary = main.state.get("ease_preview", {})
+	_check(ep.get("armed", false) and not ep.get("valid", true) and String(ep.get("reason", "")) != "",
+		"easing the ground is refused beyond the known land, with the reason")
+	main.ui.part2.update(main.state, true)
+	await tree.process_frame
+	_check(main.ui.part2._preview.visible, "and its preview shows at the dock")
+	main.weather_tool = main.REVEAL_TOOL
 	main.set_tool_target(home)
 	_check(absf(float(main.state["society"]["mana"]) - mana_before) < 1e-6, "previews and refusals cost no mana")
 	# Sprint 11 (playtest): with a tool armed, a click and drag is the tool's; the camera doesn't turn.
@@ -862,6 +875,33 @@ func _brush_mode() -> void:
 		main.undo()
 	await _wait_for(func(): return main.state.get("undo_count", 0) <= undo_base)
 	_check(main.state.get("undo_count", 0) == undo_base, "the strokes undo")
+
+
+# Restless Ground: a plate tool shows the Plates layer; a plume is one undo
+# step; a push without a drag is refused with a reason.
+func _plates() -> void:
+	var centre := main.get_viewport().get_visible_rect().size * 0.5
+	await _wait_for(func(): return not main.plate_info.get("plates", []).is_empty())
+	_check(main.plate_info.get("plates", []).size() >= 2, "the planet has plates (%d)" % main.plate_info.get("plates", []).size())
+	var plumes: int = main.plate_info.get("hotspots", []).size()
+	var undo0: int = main.state.get("undo_count", 0)
+	main.set_act(main.PLATE_ACT + 3)
+	_check(main.globe.overlay == Globe.PLATES, "a plate tool shows the Plates layer")
+	_click(MOUSE_BUTTON_LEFT, true, centre)
+	_click(MOUSE_BUTTON_LEFT, false, centre)
+	await _wait_for(func(): return main.plate_info.get("hotspots", []).size() == plumes + 1)
+	_check(main.plate_info.get("hotspots", []).size() == plumes + 1, "a click with the plume tool starts a plume")
+	_check(main.state.get("undo_count", 0) == undo0 + 1, "a plate edit is one undo step")
+	main.undo()
+	await _wait_for(func(): return main.plate_info.get("hotspots", []).size() == plumes)
+	_check(main.plate_info.get("hotspots", []).size() == plumes, "Ctrl+Z takes the plume away")
+	main.set_act(main.PLATE_ACT)
+	_click(MOUSE_BUTTON_LEFT, true, centre)
+	_click(MOUSE_BUTTON_LEFT, false, centre)
+	_check(main.act_kind == main.PLATE_ACT and main._plate_from == Vector3.ZERO, "a push without a drag sends nothing and stays armed")
+	_key(KEY_ESCAPE)
+	_check(main.act_kind == 0, "Esc puts the plate tool down")
+	main.set_overlay(0)
 
 
 func _view_toggles() -> void:

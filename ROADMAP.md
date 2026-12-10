@@ -12,7 +12,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 ## 2. Extend planetary history
 
-- Add tectonics and moving continents so geology, land, climate and life affect one another over deep time.
+- Let continents move over deep time. The plates are an editable map today: their edges rework the land in Part 1 and set Part 2's volcanoes and earthquakes, but no plate drifts.
 - Link clouds and volcanic aerosols back to climate when their modeled effects are clear and testable.
 - Give the eon film more milestones when the simulation can show their causes, including complex life, climate shifts and mass extinctions.
 - Develop multicellular life and evolution that respond to changing conditions. Keep scientific facts and deliberate simplifications clear.

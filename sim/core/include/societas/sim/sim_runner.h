@@ -154,6 +154,14 @@ struct Snapshot {
     ShapePlan shape_plan;        // sprint 10: what a stroke of the land brush would do, when armed
     RevealPlan reveal_plan;      // sprint 10: whether salt lies here, when that tool is armed
     std::vector<int32_t> reveal_cells;  // sprint 11: where it could, in the known land (that tool armed)
+    EasePlan ease_plan;          // Restless Ground: what easing the ground here would do (that tool armed)
+    std::vector<GroundSight> ground_sights;  // Part 2: the volcanoes and faults the peoples know
+    // Restless Ground: the plates and what they make, shared and replaced
+    // whole when tectonic_serial changes; the last plate edit's refusal.
+    std::shared_ptr<const TectonicState> plates;
+    std::shared_ptr<const TectonicField> plate_field;
+    uint64_t tectonic_serial = 0;
+    std::string plate_refusal;
     std::vector<int32_t> settlement_levels;  // sprint 11: each group's SettlementLevel, in the society's group order
 
     // Per-cell fields on the display grid.

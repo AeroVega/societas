@@ -58,6 +58,9 @@ const VOICES_SHOWN := 3
 const RECURRING_MARKS_SHOWN := 3
 var _lands: MultiMeshInstance3D
 var _marks_mm: MultiMeshInstance3D
+var _cones: MultiMeshInstance3D     # Restless Ground: the volcanoes in and near the known land
+var _plumes: MultiMeshInstance3D    # and the steam over those that stir
+var _ground_key := ""
 var _traffic: MultiMeshInstance3D
 var _routes: MeshInstance3D
 var _preview_lines: MeshInstance3D
@@ -78,6 +81,90 @@ var _recurring_focus_ms := 0
 var _voice_key_seen := -1         # the chronicles' change key last read
 var _names_ms := 0
 var _voice_labels: Array = []     # [{label: Control, anchor: Vector3, until: msec}]
+# Restless Ground: each volcano the peoples could know, a low cone on the
+# land (dark rock; fresh from an eruption, darker still), with a pale column
+# of steam over one that stirs. Faults have no mark: the ground looks the same
+# until it breaks.
+func _sync_ground(state: Dictionary) -> void:
+	var cones: Array = []
+	for g in state.get("ground_sights", []):
+		if g.get("eruption", false):
+			cones.append(g)
+	var close: bool = main.region_view.active
+	var key := "%d|%s|%.3f" % [cones.size(), str(close), _exaggeration()]
+	for g in cones:
+		key += "|%d:%s:%d" % [int(g["feature"]), str(g["stirring"]), int(float(g["since_years"]) / 10.0)]
+	if key == _ground_key:
+		return
+	_ground_key = key
+	var cmm := _cones.multimesh
+	var pmm := _plumes.multimesh
+	cmm.instance_count = cones.size()
+	var stirring := 0
+	for g in cones:
+		stirring += 1 if g["stirring"] else 0
+	pmm.instance_count = stirring
+	if cones.is_empty():
+		return
+	var known: Array = _known()
+	var dirs := PackedVector3Array()
+	for g in cones:
+		dirs.append(g["direction"])
+	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+	var base_km := 14.0 if close else 28.0
+	var p := 0
+	for i in cones.size():
+		var g: Dictionary = cones[i]
+		var at: Vector3 = points[i] if i < points.size() else dirs[i]
+		var since := float(g["since_years"])
+		var fresh := since >= 0.0 and since < 30.0
+		cmm.set_instance_transform(i, _cone_at(at, base_km, base_km * 0.45))
+		cmm.set_instance_color(i, Color(0.10, 0.08, 0.08) if fresh else Color(0.26, 0.22, 0.20))
+		if g["stirring"]:
+			pmm.set_instance_transform(p, _cone_at(at + at.normalized() * (base_km * 0.45 / _planet_km()), base_km * 0.35, base_km * 1.6))
+			pmm.set_instance_color(p, Color(0.92, 0.92, 0.90, 0.55))
+			p += 1
+
+
+func _cone_multimesh(node_name: String, top: float, bottom: float, alpha: float) -> MultiMeshInstance3D:
+	var inst := MultiMeshInstance3D.new()
+	inst.name = node_name
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var cone := CylinderMesh.new()
+	cone.top_radius = top
+	cone.bottom_radius = bottom
+	cone.height = 1.0
+	cone.radial_segments = 16
+	cone.rings = 1
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.95
+	if alpha < 1.0:
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cone.material = mat
+	mm.mesh = cone
+	inst.multimesh = mm
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	add_child(inst)
+	return inst
+
+
+# A cone standing on the ground at a point: `km` across its base, `tall_km`
+# high. A marker's shape, not the land's: no height exaggeration.
+func _cone_at(point: Vector3, km: float, tall_km: float) -> Transform3D:
+	var up := point.normalized()
+	var r := km * 0.5 / _planet_km()
+	var h := tall_km / _planet_km()
+	var basis := Basis.looking_at(up.cross(Vector3.RIGHT if absf(up.y) > 0.9 else Vector3.UP).normalized(), up)
+	basis = Basis(basis.x * r, up * h, basis.z * r)
+	return Transform3D(basis, point + up * h * 0.5)
+
+
 # Sprint 8: old village sites.
 const FOOTINGS_PER_SITE := 9
 var _footings: MultiMeshInstance3D  # the houses' stone footings
@@ -148,6 +235,8 @@ func setup(main_node: Node) -> void:
 	_lands = _disc_multimesh("PeoplesLand", 0.0)
 	_lands.visible = false
 	_marks_mm = _disc_multimesh("Marks", 0.9)
+	_cones = _cone_multimesh("Volcanoes", 0.25, 1.0, 1.0)
+	_plumes = _cone_multimesh("Steam", 0.9, 0.35, 0.45)
 	_traffic = MultiMeshInstance3D.new()
 	_traffic.name = "Traffic"
 	var tmm := MultiMesh.new()
@@ -236,6 +325,9 @@ func clear() -> void:
 		(mark["button"] as Node).queue_free()
 	_recurring_marks.clear()
 	_lands.multimesh.instance_count = 0
+	_cones.multimesh.instance_count = 0
+	_plumes.multimesh.instance_count = 0
+	_ground_key = ""
 	_territory.mesh = null
 	_outline.mesh = null
 	_territory_key = ""
@@ -359,6 +451,7 @@ func sync(state: Dictionary) -> void:
 	if town_activity:
 		town_activity.sync(state)
 	_sync_land_marks(state)
+	_sync_ground(state)
 	_sync_old_sites(state)
 	_sync_voices(state)
 	_sync_recurring_voices(state)

@@ -52,6 +52,11 @@ struct WeatherYear {
     int32_t year = -2147483647;
     std::vector<float> rain_z, warm_z;
     double cold_c = 0.0;
+    // Restless Ground: a great eruption's cold summer, by hemisphere (Part 2's
+    // world sets these from its volcanoes, sim/upheaval.h), and the volcano.
+    double cold_north_c = 0.0, cold_south_c = 0.0;
+    int32_t cold_volcano = -1;
+    double cold_years = 0.0;
     bool valid() const { return !rain_z.empty(); }
 };
 WeatherYear weather_year(uint64_t seed, int32_t year);
