@@ -1,4 +1,5 @@
-# Societas scenery assets (sprint 13): every mesh the scenery draws, made in
+# Societas scenery assets (sprint 13; trees, rocks and ground cover redone in A
+# Richer Landscape): every mesh the scenery draws, made in
 # Blender by this script so each family can be rebuilt, reviewed and changed
 # on its own. Run inside Blender (5.x):
 #
@@ -18,7 +19,16 @@
 #     B = sway (0 rigid, 1 a leaf tip or a loose rope end),
 #     A = 1.
 # - Every variant has LOD0 and LOD1 objects (<family>_<variant>_LOD0/1);
-#   trees also have a CARD: a crown of 4 to 8 faces for the far band.
+#   trees and rocks also have a CARD for the far band (trees at most 16
+#   faces, rocks 12), drawn by the variant's own function at lod 2 from the
+#   same plan (Part.plan) as its LODs, so the handoffs don't pop. A CARD may
+#   bend its normals (Part.bend_up) so it takes the light and the game's snow
+#   as the detail it stands for does. Ground cover (game/assets/art/ground)
+#   has no CARD: the terrain's ground texture is its far form.
+# - Budgets (triangles; instances run to the hundreds of thousands): rocks
+#   LOD0 <= 300, LOD1 <= 80, CARD <= 12; ground cover LOD0 <= 80, LOD1 <= 20.
+# - Seeds come from the family and variant names (zlib.crc32), so a rebuild
+#   writes the same meshes.
 # - The .blend holds a preview material (a constant colour ramp over the slots,
 #   the temperate palette) so the file reads in Blender; it is not exported.
 
@@ -26,6 +36,7 @@ import bpy
 import bmesh
 import math
 import random
+import zlib
 from mathutils import Vector, Matrix
 
 SLOTS = {
@@ -48,8 +59,19 @@ class Part:
     def __init__(self, seed=1):
         self.bm = bmesh.new()
         self.col = self.bm.loops.layers.float_color.new("Col")
+        self.seed = seed
         self.rng = random.Random(seed)
         self.smooth = set()
+        # Set (0..1): finish() tilts every normal toward +z by this much. A far
+        # CARD uses it so its few steep faces take the light and the game's
+        # snow (which follows the normal) as the many tiers they stand for do.
+        self.bend_up = 0.0
+
+    # A random stream for a model's plan (where its tiers, lumps and stones go),
+    # the same for every LOD of the variant, so LOD0, LOD1 and the CARD share
+    # one silhouette however many draws each LOD makes from self.rng.
+    def plan(self, salt=0):
+        return random.Random(self.seed * 1009 + salt)
 
     def paint(self, faces, slot, shade=1.0, sway=0.0, smooth=False):
         s = SLOTS[slot] / 15.0 if isinstance(slot, str) else slot / 15.0
@@ -100,6 +122,53 @@ class Part:
         if shade is None:
             shade = lambda co: 0.62 + 0.38 * max(0.0, min(1.0, (co.z - (c.z - radius * squash)) / (2 * radius * squash)))
         return self.paint(self.faces_of(r["verts"]), slot, shade, sway, smooth)
+
+    # A faceted stone: the convex hull of n points spread evenly over an
+    # ellipsoid (radii rx, ry, rz) about center, turned by rot about z. Points
+    # under `floor` are lifted to it so the stone sits on the ground, and the
+    # flat bottom is left out (no one sees it). `flat_top` (0..1) shaves the
+    # crown into a ledge that holds snow. Shade runs dark at the foot (where
+    # it meets the ground and its neighbours) to open at the top.
+    def stone(self, center, radii, n, slot, rng=None, shade=None, floor=0.0, flat_top=0.0, rot=0.0, jitter=0.16, lo=0.42,
+              hi=1.0, tilt=None):
+        rng = rng or self.rng
+        c = Vector(center)
+        R = Matrix.Rotation(rot, 3, 'Z')
+        if tilt is not None:
+            R = R @ Matrix.Rotation(tilt[0], 3, tilt[1])
+        cut = 1.0 - flat_top
+        tmp = bmesh.new()
+        pts = []
+        for i in range(n):
+            k = (i + 0.5) / n
+            z = 1.0 - 2.0 * k
+            rr = math.sqrt(max(0.0, 1.0 - z * z))
+            a = i * 2.39996 + rng.uniform(-0.3, 0.3)
+            s = 1.0 + rng.uniform(-jitter, jitter * 0.5)
+            d = Vector((math.cos(a) * rr * s, math.sin(a) * rr * s, z * s))
+            if flat_top and d.z > cut:
+                d.z = cut + (d.z - cut) * 0.12
+            v = c + R @ Vector((d.x * radii[0], d.y * radii[1], d.z * radii[2]))
+            if floor is not None and v.z < floor:
+                v.z = floor
+            pts.append(tmp.verts.new(v))
+        res = bmesh.ops.convex_hull(tmp, input=pts)
+        loose = list({g for g in res["geom_interior"] + res["geom_unused"] if isinstance(g, bmesh.types.BMVert)})
+        if loose:
+            bmesh.ops.delete(tmp, geom=loose, context='VERTS')
+        bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
+        if floor is not None:
+            bottom = [f for f in tmp.faces if f.normal.z < -0.97 and all(abs(v.co.z - floor) < 1e-4 for v in f.verts)]
+            if bottom:
+                bmesh.ops.delete(tmp, geom=bottom, context='FACES_ONLY')
+        z0 = min(v.co.z for v in tmp.verts)
+        z1 = max(v.co.z for v in tmp.verts)
+        vmap = {v: self.bm.verts.new(v.co) for v in tmp.verts}
+        faces = [self.bm.faces.new([vmap[v] for v in f.verts]) for f in tmp.faces]
+        tmp.free()
+        if shade is None:
+            shade = lambda co: lo + (hi - lo) * max(0.0, min(1.0, (co.z - z0) / max(z1 - z0, 1e-3))) ** 0.7
+        return self.paint(faces, slot, shade, 0.0, False)
 
     # A polygon from points, as one face (fans) or a prism to height h.
     def prism(self, pts, z0, z1, slot, shade=1.0, sway=0.0, top=True, bottom=False):
@@ -159,6 +228,9 @@ class Part:
                 me.color_attributes.render_color_index = me.color_attributes.find("Col")
             except Exception:
                 pass
+        if self.bend_up:
+            me.normals_split_custom_set([(Vector(poly.normal) + Vector((0, 0, self.bend_up))).normalized()
+                                         for poly in me.polygons for _ in poly.loop_indices])
         ob = bpy.data.objects.new(name, me)
         collection.objects.link(ob)
         return ob
@@ -174,186 +246,385 @@ def tip_sway(z0, z1):
 
 
 # --- Trees ----------------------------------------------------------------------------------
+#
+# Each tree function takes lod 0, 1 or 2; 2 is the CARD, a crown of at most
+# 16 faces for the far band. A variant's plan (tier heights, lump places)
+# comes from p.plan(), so its LODs share one silhouette and the handoff
+# doesn't pop. Crowns use both leaf slots: "leaf" for the shaded inside and
+# underside, "leaf2" for the lit outside, so the palette gives them depth.
+# Shade (G) is baked generously: under each tier, under the crown and down
+# the trunk, since the scenery gets little other occlusion.
+
+
+def _clamp01(x):
+    return max(0.0, min(1.0, x))
+
+
+def _ring_fan(p, ring, centre, slot, shade, sway=0.0, down=False):
+    # Triangles from each edge of a closed ring (counter-clockwise from above) to one point.
+    c = centre if isinstance(centre, bmesh.types.BMVert) else p.bm.verts.new(centre)
+    n = len(ring)
+    faces = [p.bm.faces.new((ring[(k + 1) % n], ring[k], c) if down else (ring[k], ring[(k + 1) % n], c)) for k in range(n)]
+    return p.paint(faces, slot, shade, sway)
+
+
+def _tri_up(p, a, b, c, up, slot, shade=1.0, sway=0.0):
+    # One triangle wound so its normal faces `up` (the side the light and snow come from).
+    a, b, c = Vector(a), Vector(b), Vector(c)
+    if (b - a).cross(c - a).dot(up) < 0:
+        b, c = c, b
+    return p.tri(a, b, c, slot, shade, sway)
+
+
+def _card_ring(n, r, z, turn=0.0, wobble=0.0):
+    return [(math.cos(turn + k * math.tau / n) * r * (1.0 + (wobble if k % 2 else -wobble)),
+             math.sin(turn + k * math.tau / n) * r * (1.0 + (wobble if k % 2 else -wobble)), z) for k in range(n)]
+
+
+# Conifers: height, the lowest tier's tips, the widest tier's radius, the trunk's radius.
+CONIFER = {0: (5.5, 0.4, 1.75, 0.16), 1: (15.0, 1.0, 3.7, 0.38), 2: (22.0, 4.0, 3.9, 0.62)}
+
+
+def _conifer_plan(age, n):
+    # n tiers, bottom to top, as (tips z, radius, vertical stretch, spire).
+    H, base, R, _ = CONIFER[age]
+    r_top = max(0.32, R * 0.15)
+    tip_top = H - 2.5 * r_top
+    tiers = []
+    for i in range(n):
+        u = i / max(n - 1, 1)
+        t = 1.0 - (1.0 - u) ** 1.25
+        z = base + (tip_top - base) * t
+        r = r_top if i == n - 1 else R * (0.14 + 0.86 * (1.0 - t))
+        if age == 2 and 0 < i < n - 1 and i % 3 == 1:
+            r *= 0.6  # old: thinned, gappy tiers
+        tiers.append([z, r, 1.0, i == n - 1])
+    # Stretch a tier down past the tips of the one above, so no gap shows the trunk.
+    for i in range(n - 1):
+        z, r = tiers[i][0], tiers[i][1]
+        need = (tiers[i + 1][0] - z) * 1.12
+        tiers[i][2] = max(1.0, need / (1.27 * r))
+    return tiers
+
+
+def _conifer_tier(p, rng, z_tip, r, stretch, spire, npts, lod, t, age):
+    # One branch tier: a star of drooping points around the trunk. Its top is
+    # a shallow cone (about 26 degrees: the game's snow lies on it, white)
+    # breaking into points bent down at about 72 degrees (green, the snow
+    # sliding off); its underside (LOD0) is dark.
+    f = 0.72 + 0.28 * t                   # lower tiers sit deeper in the crown's shade
+    rise = (1.7 if spire else 0.32) * r * stretch
+    droop = 0.95 * r * stretch
+    z_mid = z_tip + droop
+    zt = z_mid + rise
+    rot = rng.uniform(0.0, math.tau)
+    tips, notches, mids = [], [], []
+    for k in range(npts):
+        a = rot + k / npts * math.tau
+        rr = r * rng.uniform(0.95, 1.04)
+        if age == 2 and rng.random() < 0.22:
+            rr *= 0.6  # old: a broken branch
+        dz = droop * rng.uniform(0.92, 1.08)
+        tips.append(p.bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, z_mid - dz)))
+        a2 = a + math.pi / npts
+        notches.append(p.bm.verts.new((math.cos(a2) * r * 0.86, math.sin(a2) * r * 0.86, z_mid - droop * 0.42)))
+        mids.append(p.bm.verts.new((math.cos(a) * r * 0.7, math.sin(a) * r * 0.7, z_mid)))
+    apex = p.bm.verts.new((rng.uniform(-0.04, 0.04) * r, rng.uniform(-0.04, 0.04) * r, zt))
+    shade = lambda co: f * (0.46 + 0.54 * _clamp01(math.hypot(co.x, co.y) / max(r, 1e-3)) ** 0.8)
+    sway = lambda co: (0.2 + 0.5 * t) * _clamp01(math.hypot(co.x, co.y) / max(r, 1e-3))
+    _ring_fan(p, mids, apex, "leaf", shade, sway)
+    outer = []
+    for k in range(npts):
+        m0, m1 = mids[k], mids[(k + 1) % npts]
+        t0, n0, t1 = tips[k], notches[k], tips[(k + 1) % npts]
+        outer += [p.bm.faces.new((m0, t0, n0)), p.bm.faces.new((m0, n0, m1)), p.bm.faces.new((m1, n0, t1))]
+    p.paint(outer, "leaf2", shade, sway)
+    if lod == 0:
+        rim = [v for pair in zip(tips, notches) for v in pair]
+        _ring_fan(p, rim, (0.0, 0.0, z_mid - droop * 0.1), "leaf", 0.3 * f, sway, down=True)
+
 
 def conifer(p, lod, age):
-    # age 0 young, 1 mature, 2 old
-    H = [5.5, 15.0, 22.0][age]
-    tiers = [[3, 2], [6, 3], [5, 3]][age][lod]
-    seg = [[10, 6], [12, 6], [12, 6]][age][lod]
-    trunk_r = [0.16, 0.38, 0.62][age]
-    rng = p.rng
-    p.tube((0, 0, -0.4), (0, 0, H * 0.92), trunk_r, trunk_r * 0.25, 6 if lod == 0 else 4, "bark", ground_ao(H * 0.3, 0.4))
-    base = [0.9, 2.2, 6.0][age]
-    for i in range(tiers):
-        t = i / max(tiers - 1, 1)
-        z0 = base + (H - base) * (t ** 0.95) * 0.86
-        r = (1.0 - t * 0.78) * [1.5, 3.6, 3.4][age]
-        if age == 2 and 0 < i < tiers - 1 and i % 2 == 1:
-            r *= 0.62  # old: thinned, gappy tiers
-        h = (H - base) / tiers * 1.9
-        # A cone with a ragged, drooping skirt.
-        rings = 2 if lod == 0 else 1
-        verts_ring = []
-        for k in range(rings + 1):
-            f = k / rings
-            ring = []
-            for s in range(seg):
-                a = (s + 0.5 * (k % 2)) / seg * math.tau
-                jag = 1.0 + (0.22 * (rng.random() - 0.4) if k == 0 else 0.08 * rng.random())
-                rr = r * (1.0 - f * 0.62) * jag
-                zz = z0 - (0.35 * r if k == 0 else 0.0) + f * h * 0.55 + (0.25 * rng.random() if k == 0 else 0)
-                ring.append(p.bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, zz)))
-            verts_ring.append(ring)
-        apex = p.bm.verts.new((rng.uniform(-0.1, 0.1), rng.uniform(-0.1, 0.1), z0 + h))
-        faces = []
-        for k in range(rings):
-            a_, b_ = verts_ring[k], verts_ring[k + 1]
-            for s in range(seg):
-                faces.append(p.bm.faces.new((a_[s], a_[(s + 1) % seg], b_[(s + 1) % seg], b_[s])))
-        top = verts_ring[-1]
-        for s in range(seg):
-            faces.append(p.bm.faces.new((top[s], top[(s + 1) % seg], apex)))
-        under = p.bm.faces.new(list(reversed(verts_ring[0])))
-        p.paint([under], "leaf", 0.35)
-        slot = "leaf" if (i + age) % 3 else "leaf2"
-        p.paint(faces, slot, lambda co, z0=z0, h=h: 0.55 + 0.45 * max(0.0, min(1.0, (co.z - z0 + 0.4) / h)),
-                tip_sway(base, H), smooth=False)
+    # age 0 young, 1 mature, 2 old. Many drooping, star-edged tiers, widest
+    # low down; the old tree's crown starts high, thins and ends in a dead snag.
+    H, base, R, trunk_r = CONIFER[age]
+    rng = p.plan(age)
+    if lod == 2:
+        # Four stacked four-sided pyramids, turned 45 degrees each: the tiers'
+        # stepped outline in 16 faces, sloped like LOD0's tiers so they hold as much snow.
+        tiers = _conifer_plan(age, 4)
+        p.bend_up = 0.05  # measured: the CARD's mean colour under snow then matches LOD0's
+        for i, (z, r, stretch, spire) in enumerate(tiers):
+            zt = H if spire else tiers[i + 1][0] + 0.35 * (tiers[i + 1][0] - z)
+            ring = _card_ring(4, r * 1.12, z, turn=math.pi / 4 * i + 0.4 * age)
+            for k in range(4):
+                p.tri(ring[k], ring[(k + 1) % 4], (0.0, 0.0, zt), "leaf2", (0.74 + 0.08 * i) * [1.0, 0.84, 0.94, 0.76][k])
+        return
+    n = [[4, 3], [7, 5], [7, 5]][age][lod]
+    tiers = _conifer_plan(age, n)
+    p.tube((0, 0, -0.4), (0, 0, H * 0.8), trunk_r, trunk_r * 0.3, 5 if lod == 0 else 4, "bark",
+           lambda co: 0.32 + 0.33 * _clamp01(co.z / (base + 1.5)), cap=False)
+    for i, (z, r, stretch, spire) in enumerate(tiers):
+        if lod == 0:
+            npts = 5 if spire else max(5, min(11, int(round(4.0 + r * 1.9))))
+        else:
+            npts = 4 if (spire or r < 1.0) else 5
+        _conifer_tier(p, rng, z, r, stretch, spire, npts, lod, i / max(n - 1, 1), age)
     if age == 2 and lod == 0:
-        # A dead snag at the top and a bare branch.
-        p.tube((0, 0, H * 0.9), (0.3, 0.1, H * 1.06), 0.14, 0.03, 4, "bark", 0.8)
-        p.tube((0, 0, H * 0.45), (2.4, 0.6, H * 0.52), 0.12, 0.03, 4, "bark", 0.8)
+        # A dead snag above the crown and two bare branches below it.
+        p.tube((0, 0, H * 0.86), (0.35, 0.1, H * 1.05), 0.16, 0.0, 4, "bark", 0.75, cap=False)
+        for a, zz in ((0.6, 0.17), (3.4, 0.23)):
+            p.tube((0, 0, H * zz), (math.cos(a) * 2.6, math.sin(a) * 2.6, H * zz + 0.9), 0.13, 0.0, 4, "bark", 0.7, cap=False)
+
+
+# Broadleaves: height, crown centre z, crown radius across, crown half-height, trunk radius, fork height, limbs.
+BROADLEAF = {0: (5.0, 3.5, 1.7, 1.45, 0.14, 1.7, 2), 1: (12.0, 8.0, 4.8, 3.6, 0.42, 3.4, 3), 2: (15.0, 10.3, 5.6, 4.1, 0.8, 3.8, 4)}
+
+
+def _crown_shade(cz, rz, ctr, rad, squash):
+    # A lump lit on top and dark below, inside a crown dark at its base.
+    def f(co):
+        local = _clamp01((co.z - (ctr.z - rad * squash)) / (2.0 * rad * squash))
+        crown = _clamp01((co.z - (cz - rz)) / (1.7 * rz))
+        return (0.5 + 0.5 * local) * (0.5 + 0.5 * crown)
+    return f
 
 
 def broadleaf(p, lod, age):
-    H = [5.0, 12.0, 15.0][age]
-    rng = p.rng
-    trunk_r = [0.14, 0.45, 0.85][age]
-    crown_z = [3.2, 7.6, 9.0][age]
-    p.tube((0, 0, -0.4), (0, 0, crown_z), trunk_r, trunk_r * 0.6, 7 if lod == 0 else 4, "bark", ground_ao(crown_z, 0.35))
-    sub = 2 if lod == 0 else 1
-    if age == 0:
-        p.blob((0, 0, 3.6), 1.4, sub, "leaf2", squash=1.15, rough=0.25, sway=0.8)
+    # A crown of many small lumps (a cauliflower cloud) on a trunk that forks
+    # into limbs you can see beneath it.
+    H, cz, rx, rz, trunk_r, fork_z, n_limbs = BROADLEAF[age]
+    rng = p.plan(age)
+    turn = rng.uniform(0, math.tau)
+    if lod == 2:
+        # A six-sided double cone over a three-sided trunk: 15 faces. Its
+        # normals lean down a little: measured, its mean colour in snow then
+        # matches the lumps' (lit and white on top, green beneath).
+        p.bend_up = -0.33
+        ring = _card_ring(6, rx * (1.16 if age else 0.98), cz - rz * 0.05, turn, wobble=0.07)
+        top, bottom = (0.0, 0.0, H), (0.0, 0.0, cz - rz * 0.85)
+        for k in range(6):
+            p.tri(ring[k], ring[(k + 1) % 6], top, "leaf2", [0.95, 0.82, 0.9, 0.74, 0.88, 0.8][k])
+            p.tri(ring[(k + 1) % 6], ring[k], bottom, "leaf", 0.4)
+        p.tube((0, 0, 0), bottom, trunk_r * 1.4, 0.0, 3, "bark", 0.45, cap=False)
         return
-    # Limbs to a few crown masses.
-    masses = [(0, 0, crown_z + 1.6, 3.4)] if age == 1 else [(0, 0, crown_z + 2.2, 3.6)]
-    n_side = [0, 4, 5][age] if lod == 0 else [0, 2, 3][age]
-    for k in range(n_side):
-        a = k / max(n_side, 1) * math.tau + rng.uniform(-0.3, 0.3)
-        d = [0, 2.8, 4.2][age]
-        z = crown_z + rng.uniform(-0.4, 1.4)
-        masses.append((math.cos(a) * d, math.sin(a) * d, z, [0, 2.4, 2.7][age] * rng.uniform(0.85, 1.15)))
-    for i, (x, y, z, r) in enumerate(masses):
-        if i > 0:
-            p.tube((0, 0, crown_z - 1.0), (x * 0.8, y * 0.8, z - 0.6), trunk_r * 0.5, trunk_r * 0.22, 5 if lod == 0 else 3, "bark", 0.7)
-        if age == 2 and i == len(masses) - 1 and lod == 0:
-            # Old: one limb dead and bare.
-            p.tube((x * 0.8, y * 0.8, z - 0.6), (x * 1.5, y * 1.5, z + 1.8), trunk_r * 0.2, 0.04, 4, "bark", 0.9)
-            continue
-        slot = "leaf" if i % 2 == 0 else "leaf2"
-        p.blob((x, y, z), r, sub, slot, squash=0.82, rough=0.28, sway=lambda co, z=z, r=r: 0.3 + 0.7 * max(0, (co.z - z + r) / (2 * r)))
+    # Trunk and limbs.
+    seg = 5 if lod == 0 else (4 if age else 3)
+    trunk_shade = lambda co: 0.32 + 0.3 * _clamp01(co.z / fork_z)
+    fork = Vector((0, 0, fork_z))
+    p.tube((0, 0, -0.4), fork, trunk_r, trunk_r * 0.78, seg, "bark", trunk_shade, cap=False)
+    limbs = []
+    for j in range(n_limbs):
+        a = turn + j / n_limbs * math.tau + rng.uniform(-0.3, 0.3)
+        end = Vector((math.cos(a) * rx * 0.42, math.sin(a) * rx * 0.42, cz - rz * 0.2 + rng.uniform(0, 0.6)))
+        limbs.append((a, end))
+        if lod == 0 or age > 0:
+            p.tube(fork - Vector((0, 0, 0.3)), end, trunk_r * 0.62, trunk_r * 0.32, 4 if lod == 0 else 3, "bark", 0.45, cap=False)
+        if lod == 0 and age > 0:
+            for s in (-1, 1):
+                b = a + s * 0.55
+                tip = Vector((math.cos(b) * rx * 0.62, math.sin(b) * rx * 0.62, cz + rz * rng.uniform(-0.05, 0.35)))
+                p.tube(end, tip, trunk_r * 0.3, trunk_r * 0.12, 4, "bark", 0.5, cap=False)
+    if lod == 0:
+        # Many small lumps over the crown's shell, a few big dark ones filling it.
+        n = [9, 30, 38][age]
+        lumps = []
+        for i in range(n):
+            k = (i + 0.5) / n
+            z = 1.0 - 1.55 * k          # 1 (top) down to -0.55 (the crown's flatter underside)
+            rr = math.sqrt(max(0.0, 1.0 - z * z))
+            a = turn + i * 2.39996 + rng.uniform(-0.2, 0.2)
+            c = Vector((math.cos(a) * rr * rx * 0.74, math.sin(a) * rr * rx * 0.74, cz + z * rz * 0.72))
+            lumps.append((c, rx * rng.uniform(0.29, 0.39), "leaf2" if z + rng.uniform(-0.35, 0.35) > 0.05 else "leaf"))
+        for j in range(3 if age else 1):
+            a = turn + j * 2.1
+            c = Vector((math.cos(a) * rx * 0.25, math.sin(a) * rx * 0.25, cz - rz * 0.05))
+            lumps.append((c, rx * 0.55, "leaf"))
+    else:
+        if age == 0:
+            lumps = [(Vector((math.cos(turn + s * math.pi) * rx * 0.3, math.sin(turn + s * math.pi) * rx * 0.3, cz + 0.1 * s)), rx * 0.78,
+                      "leaf2" if s else "leaf") for s in (0, 1)]
+        else:
+            lumps = [(Vector((0, 0, cz + rz * 0.34)), rx * 0.68, "leaf2")]
+            m = [0, 4, 6][age]
+            for j in range(m):
+                a = turn + (j + 0.5) / m * math.tau
+                lumps.append((Vector((math.cos(a) * rx * 0.56, math.sin(a) * rx * 0.56, cz - rz * 0.12)), rx * 0.6,
+                              "leaf" if j % 2 else "leaf2"))
+    squash = 0.86
+    for c, rad, slot in lumps:
+        p.blob(c, rad, 1, slot, squash=squash, rough=0.2, shade=_crown_shade(cz, rz, c, rad, squash),
+               sway=lambda co: 0.25 + 0.5 * _clamp01((co.z - cz + rz) / (2 * rz)))
     if age == 2 and lod == 0:
         # Exposed roots.
-        for k in range(5):
-            a = k / 5 * math.tau
-            p.tube((0, 0, 0.6), (math.cos(a) * 1.9, math.sin(a) * 1.9, -0.25), 0.32, 0.08, 4, "bark", 0.55)
+        for k in range(4):
+            a = turn + k / 4 * math.tau
+            p.tube((0, 0, 0.7), (math.cos(a) * 1.9, math.sin(a) * 1.9, -0.25), 0.3, 0.06, 4, "bark", 0.4, cap=False)
+
+
+# Palms: crown height, lean, frond length.
+PALM = {0: (1.0, 0.0, 2.3), 1: (9.5, 1.6, 5.0), 2: (15.0, 2.6, 4.6)}
+
+
+def _palm_spine(top, a, e, L, t):
+    # A frond's midrib at t in [0, 1]: out along azimuth a at elevation e, arching down.
+    h = Vector((math.cos(a), math.sin(a), 0.0))
+    return top + h * (math.cos(e) * L * t * (1.0 - 0.12 * t)) + Vector((0, 0, math.sin(e) * L * t - 0.5 * L * t * t))
 
 
 def palm(p, lod, age):
-    H = [2.2, 9.5, 15.0][age]
-    rng = p.rng
-    lean = [0.0, 1.6, 2.6][age]
-    segs = [2, 6, 8][age] if lod == 0 else [1, 3, 4][age]
-    pts = []
-    for i in range(segs + 1):
-        t = i / segs
-        pts.append(Vector((lean * t * t, 0.0, H * t)))
-    r0 = [0.25, 0.32, 0.34][age]
+    # A ringed, leaning trunk and a crown of arching fronds, each a midrib of
+    # sawtooth leaflets folded down from it; the old palm keeps a skirt of dead fronds.
+    H, lean, L = PALM[age]
+    rng = p.plan(age)
+    turn = rng.uniform(0, math.tau)
+    top = Vector((lean, 0.0, H))
+    if lod == 2:
+        # A three-sided trunk and five fronds, each two folded faces: 13 faces.
+        p.tube((0, 0, 0), top, 0.4 if age else 0.25, 0.0, 3, "bark", 0.55, cap=False)
+        for k in range(5):
+            a = turn + k / 5 * math.tau
+            e = math.radians((35 if age else 60) - 12 * (k % 3))
+            tip = _palm_spine(top, a, e, L, 1.0)
+            mid = _palm_spine(top, a, e, L, 0.5)
+            side = Vector((-math.sin(a), math.cos(a), 0.0)) * L * (0.26 if age else 0.2)
+            fold = Vector((0, 0, -L * 0.1))
+            up = Vector((0, 0, 1))
+            _tri_up(p, top, tip, mid + side + fold, up, "leaf2", 0.92)
+            _tri_up(p, top, tip, mid - side + fold, up, "leaf", 0.7)
+        return
+    # Trunk: ringed segments, each wider at its foot.
+    segs = [2, 7, 9][age] if lod == 0 else [1, 3, 4][age]
+    r0 = [0.2, 0.3, 0.32][age]
+    pts = [Vector((lean * (i / segs) ** 2, 0.0, H * i / segs)) for i in range(segs + 1)]
     for i in range(segs):
-        rr0 = r0 * (1.0 - 0.3 * i / segs) * (1.12 if i % 2 == 0 else 1.0)
-        p.tube(pts[i], pts[i + 1], rr0, rr0 * 0.9, 6 if lod == 0 else 4, "bark", 0.55 + 0.4 * i / segs, cap=False)
-    top = pts[-1]
-    n_fronds = [6, 9, 8][age] if lod == 0 else [4, 6, 5][age]
-    flen = [2.2, 4.4, 4.0][age]
-    for k in range(n_fronds):
-        a = k / n_fronds * math.tau + rng.uniform(-0.2, 0.2)
-        droop = rng.uniform(0.25, 0.6) + (0.5 if age == 2 and k % 3 == 0 else 0.0)
-        dirv = Vector((math.cos(a), math.sin(a), 0))
-        side = Vector((-math.sin(a), math.cos(a), 0)) * flen * 0.16
-        n_s = 3 if lod == 0 else 2
-        prev = [top, top]
-        for s in range(1, n_s + 1):
-            t = s / n_s
-            c = top + dirv * flen * t + Vector((0, 0, flen * (0.35 * t - droop * t * t)))
-            w = math.sin(t * math.pi) * (1.0 if s < n_s else 0.25)
-            l_, r_ = c - side * w, c + side * w
-            slot = "leaf2" if (age == 2 and k % 3 == 0) else "leaf"
-            if age == 2 and k % 3 == 0:
-                slot = "thatch"  # old: dead, hanging fronds
-            p.quad(prev[0], prev[1], r_, l_, slot, 0.6 + 0.4 * (1 - t), sway=0.3 + 0.7 * t, both=True)
-            prev = [l_, r_]
+        rr = r0 * (1.0 - 0.25 * i / segs)
+        u = (i + 0.5) / segs
+        p.tube(pts[i] - Vector((0, 0, 0.3 if i == 0 else 0.0)), pts[i + 1], rr * 1.18, rr * 0.9, 6 if lod == 0 else 4, "bark",
+               0.42 + 0.4 * u - 0.15 * _clamp01((u - 0.8) / 0.2), cap=False)
+    n = [8, 10, 9][age] if lod == 0 else [5, 7, 7][age]
+    S = 7 if lod == 0 else 3
+    up = Vector((0, 0, 1))
+    for k in range(n):
+        a = turn + k * 2.39996
+        q = (k * 0.618034) % 1.0
+        e = math.radians(48 - 72 * q) if age else math.radians(70 - 45 * q)
+        upper = q < 0.45
+        slot = "leaf2" if upper else "leaf"
+        lit = 1.0 if upper else 0.78
+        prev = _palm_spine(top, a, e, L, 0.0)
+        for s in range(S):
+            t1 = (s + 1) / S
+            nxt = _palm_spine(top, a, e, L, t1)
+            fwd = (nxt - prev).normalized()
+            side = fwd.cross(up)
+            if side.length < 1e-4:
+                side = Vector((-math.sin(a), math.cos(a), 0.0))
+            side.normalize()
+            nrm = side.cross(fwd)
+            w = L * (0.21 if lod == 0 else 0.25) * math.sin(math.pi * (0.1 + 0.85 * (s + 0.5) / S)) ** 0.7
+            seglen = (nxt - prev).length
+            for sg in (-1, 1):
+                tip = nxt + fwd * seglen * 0.45 + side * (w * sg) - nrm * (w * 0.45)
+                _tri_up(p, prev, nxt, tip, nrm, slot, lit * (0.6 + 0.4 * t1), 0.2 + 0.8 * t1)
+            prev = nxt
+    if age == 2:
+        # Dead fronds hanging against the trunk.
+        for k in range(5 if lod == 0 else 3):
+            a = turn + 0.4 + k / (5 if lod == 0 else 3) * math.tau
+            h = Vector((math.cos(a), math.sin(a), 0.0))
+            side = Vector((-math.sin(a), math.cos(a), 0.0)) * 0.45
+            base_ = top + h * 0.3 - Vector((0, 0, 0.2))
+            end = top + h * 0.95 - Vector((0, 0, 2.6))
+            p.quad(base_ - side * 0.3, base_ + side * 0.3, end + side, end - side, "thatch", 0.55, 0.2)
     if lod == 0 and age >= 1:
-        for k in range(4):
-            a = k * 1.6
-            p.blob(top + Vector((math.cos(a) * 0.35, math.sin(a) * 0.35, -0.45)), 0.22, 1, "paint", rough=0.1, sway=0.0)
+        for k in range(3):
+            a = turn + k * 2.1
+            p.blob(top + Vector((math.cos(a) * 0.34, math.sin(a) * 0.34, -0.42)), 0.24, 1, "timber", rough=0.1,
+                   shade=0.55, sway=0.0)
+
+
+def _bush(p, lod, rng, rx, rz, n0, n1, z0=0.0):
+    # A rounded bush of lumps on the ground (rx across, rz high).
+    cz = z0 + rz * 0.5
+    turn = rng.uniform(0, math.tau)
+    lumps = []
+    if lod == 0:
+        for i in range(n0):
+            k = (i + 0.5) / n0
+            z = 1.0 - 1.3 * k
+            rr = math.sqrt(max(0.0, 1.0 - z * z))
+            a = turn + i * 2.39996 + rng.uniform(-0.25, 0.25)
+            c = Vector((math.cos(a) * rr * rx * 0.62, math.sin(a) * rr * rx * 0.62, cz + z * rz * 0.38))
+            lumps.append((c, rx * rng.uniform(0.34, 0.44), "leaf2" if z > rng.uniform(-0.2, 0.4) else "leaf"))
+    else:
+        lumps.append((Vector((0, 0, cz + rz * 0.12)), rx * 0.67, "leaf2"))
+        for j in range(n1 - 1):
+            a = turn + j / (n1 - 1) * math.tau
+            lumps.append((Vector((math.cos(a) * rx * 0.5, math.sin(a) * rx * 0.5, cz - rz * 0.08)), rx * 0.6,
+                          "leaf" if j % 2 else "leaf2"))
+    for c, rad, slot in lumps:
+        sq = rz / rx * 0.95
+        p.blob(c, rad, 1, slot, squash=sq, rough=0.22, sway=lambda co: 0.15 + 0.45 * _clamp01((co.z - z0) / rz),
+               shade=lambda co, c=c, rad=rad, sq=sq: (0.55 + 0.45 * _clamp01((co.z - c.z + rad * sq) / (2 * rad * sq)))
+               * (0.55 + 0.45 * _clamp01((co.z - z0) / rz)))
+    return turn
 
 
 def scrub(p, lod, age):
-    rng = p.rng
-    sub = 2 if lod == 0 else 1
-    if age == 0:
-        # A low bush: a few clumps.
-        for k in range(3 if lod == 0 else 2):
-            a = k * 2.1
-            p.blob((math.cos(a) * 0.5, math.sin(a) * 0.5, 0.45), 0.7, sub - (1 if lod else 0) if sub > 1 else 1, "leaf2", squash=0.7, rough=0.3, sway=0.5)
+    # Young and mature: lumpy bushes, the mature one with dead twigs poking
+    # out. Old: the savanna's flat-topped thorn tree.
+    rng = p.plan(age)
+    if age < 2:
+        rx, rz = (1.25, 1.2) if age == 0 else (2.2, 2.2)
+        if lod == 2:
+            ring = _card_ring(5, rx * (1.04 if age == 0 else 1.12), rz * 0.42, rng.uniform(0, math.tau), wobble=0.08)
+            for k in range(5):
+                p.tri(ring[k], ring[(k + 1) % 5], (0.0, 0.0, rz * 1.02), "leaf2", [0.95, 0.8, 0.9, 0.72, 0.86][k])
+                p.tri(ring[(k + 1) % 5], ring[k], (0.0, 0.0, 0.02), "leaf", 0.45)
+            return
+        turn = _bush(p, lod, rng, rx, rz, [9, 15][age], [3, 5][age])
+        if age == 1 and lod == 0:
+            for j in range(4):
+                a = turn + j * 1.7
+                p.tube((math.cos(a) * 0.4, math.sin(a) * 0.4, 0.4), (math.cos(a) * rx * 0.95, math.sin(a) * rx * 0.95, rz * 1.15),
+                       0.06, 0.0, 3, "bark", 0.7, cap=False)
         return
-    if age == 1:
-        p.tube((0, 0, -0.2), (0.1, 0, 1.0), 0.12, 0.08, 5, "bark", 0.5)
-        for k in range(5 if lod == 0 else 3):
-            a = k / 5 * math.tau + rng.random()
-            d = rng.uniform(0.6, 1.1)
-            p.blob((math.cos(a) * d, math.sin(a) * d, 1.1 + rng.uniform(-0.2, 0.4)), rng.uniform(0.8, 1.1), 1 if lod else 2,
-                   "leaf" if k % 2 else "leaf2", squash=0.65, rough=0.3, sway=0.5)
+    # The thorn tree.
+    turn = rng.uniform(0, math.tau)
+    crown_z, crown_r = 4.4, 4.0
+    if lod == 2:
+        ring = _card_ring(6, crown_r, crown_z, turn, wobble=0.08)
+        for k in range(6):
+            p.tri(ring[k], ring[(k + 1) % 6], (0.0, 0.0, crown_z + 0.8), "leaf2", [0.95, 0.82, 0.9, 0.74, 0.88, 0.8][k])
+            p.tri(ring[(k + 1) % 6], ring[k], (0.0, 0.0, crown_z - 0.5), "leaf", 0.4)
+        p.tube((0, 0, 0), (0.2, 0, crown_z - 0.4), 0.32, 0.0, 3, "bark", 0.5, cap=False)
         return
-    # Old: a flat-topped thorn tree (savanna's silhouette).
-    p.tube((0, 0, -0.3), (0.3, 0, 3.0), 0.28, 0.18, 6 if lod == 0 else 4, "bark", ground_ao(3.0, 0.4))
-    for k in range(4 if lod == 0 else 2):
-        a = k / 4 * math.tau + 0.4
-        tip = Vector((0.3 + math.cos(a) * 2.2, math.sin(a) * 2.2, 4.2))
-        p.tube((0.3, 0, 2.8), tip, 0.14, 0.06, 4, "bark", 0.7)
-    p.blob((0.3, 0, 4.6), 3.6, sub, "leaf", squash=0.22, rough=0.22, sway=0.6, stretch=(1.0, 0.85))
-
-
-def tree_card(p, kind, age):
-    # The far band's tree: its height and crown radius by kind and age.
-    if kind == "conifer":
-        H = [5.5, 15.0, 22.0][age]
-        R = [1.5, 3.6, 3.0][age]
-    elif kind == "broadleaf":
-        H = [5.0, 12.0, 15.0][age]
-        R = [1.4, 5.4, 7.0][age]
-    elif kind == "palm":
-        H = [2.4, 10.5, 16.0][age]
-        R = [2.0, 4.0, 3.6][age]
+    fork = Vector((0.2, 0.0, 2.2))
+    p.tube((0, 0, -0.3), fork, 0.27, 0.19, 5 if lod == 0 else 3, "bark", lambda co: 0.38 + 0.3 * _clamp01(co.z / 2.2), cap=False)
+    for j in range(3 if lod == 0 else 2):
+        a = turn + j / 3 * math.tau + rng.uniform(-0.25, 0.25)
+        end = Vector((math.cos(a) * 2.1, math.sin(a) * 2.1, crown_z - 0.35))
+        p.tube(fork, end, 0.16, 0.07, 5 if lod == 0 else 3, "bark", 0.5, cap=False)
+        if lod == 0:
+            twig = Vector((math.cos(a + 0.6) * 3.2, math.sin(a + 0.6) * 3.2, crown_z - 0.1))
+            p.tube(end * 0.6 + fork * 0.4, twig, 0.08, 0.02, 4, "bark", 0.55, cap=False)
+    # A flat canopy in layers: a broad lower layer, a smaller one on top.
+    if lod == 0:
+        layer = [(Vector((0, 0, crown_z)), 1.7, "leaf")]
+        for j in range(7):
+            a = turn + j / 7 * math.tau + rng.uniform(-0.15, 0.15)
+            layer.append((Vector((math.cos(a) * 2.6, math.sin(a) * 2.6, crown_z + rng.uniform(-0.12, 0.12))), rng.uniform(1.3, 1.6),
+                          "leaf" if j % 3 == 0 else "leaf2"))
+        for j in range(3):
+            a = turn + 0.5 + j / 3 * math.tau
+            layer.append((Vector((math.cos(a) * 1.1, math.sin(a) * 1.1, crown_z + 0.45)), 1.35, "leaf2"))
     else:
-        H = [1.2, 2.2, 5.2][age]
-        R = [1.2, 1.8, 3.8][age]
-    # A crown of a few faces (the far band draws trees a few pixels tall, where
-    # every triangle costs and a trunk would be under a pixel): a pyramid for
-    # the conifer, a double pyramid for the others, its widest ring where the
-    # silhouette above is widest.
-    widest = {"conifer": 0.12, "broadleaf": 0.62, "palm": 0.86}.get(kind, 0.6)
-    eq = H * widest
-    turn = 0.4 * age
-    ring = [(math.cos(turn + k * math.tau / 4) * R, math.sin(turn + k * math.tau / 4) * R, eq) for k in range(4)]
-    top = (0.0, 0.0, H)
-    for k in range(4):
-        a, b = ring[k], ring[(k + 1) % 4]
-        p.tri(a, b, top, "leaf", [0.95, 0.8, 0.9, 0.72][k])
-    if kind != "conifer":
-        bottom = (0.0, 0.0, max(H * 0.18, eq - R * 0.9))
-        for k in range(4):
-            a, b = ring[k], ring[(k + 1) % 4]
-            p.tri(b, a, bottom, "leaf2" if kind != "palm" else "leaf", 0.62)
+        layer = [(Vector((math.cos(turn + j / 3 * math.tau) * 1.8, math.sin(turn + j / 3 * math.tau) * 1.8, crown_z + 0.1)), 2.75,
+                  "leaf2" if j else "leaf") for j in range(3)]
+    for c, rad, slot in layer:
+        p.blob(c, rad, 1, slot, squash=0.24, rough=0.2, sway=0.5,
+               shade=lambda co, c=c, rad=rad: 0.4 + 0.6 * _clamp01((co.z - c.z + rad * 0.24) / (rad * 0.48)) ** 0.8)
 
 
 # --- Fields, pens -----------------------------------------------------------------------------
@@ -937,55 +1208,633 @@ def stone_wall(p, lod, kind):
 
 
 # --- Rocks ---------------------------------------------------------------------------------------
+#
+# Rocks are convex hulls of points spread over ellipsoids (Part.stone):
+# faceted low-poly stone, like game/assets/inspiration/natural-stones.png.
+# Each rock function takes lod 0, 1 or 2 (2 = the CARD: at most 12 faces over
+# the variant's outline). Tops are kept flat enough for the game's snow to
+# cap them, and every stone darkens toward its foot (the crevices between
+# stones and the ground), since scenery gets little other occlusion.
+# Slots: "rock" (grey granite, red-brown in hot deserts), "stone" (paler:
+# limestone, sandstone), "char" (basalt's darkest), "moss" (grown-over tops).
+
+
+def _rk(p, i):
+    # A stone's own random stream, the same in every LOD.
+    return random.Random(p.seed * 31 + i)
+
+
+def _rock_set(p, lod, stones, card):
+    # stones: (centre, radii, points at LOD0, at LOD1 (0: left out), slot, stone() options).
+    # card: (centre, radii, slot, options): one hull of 8 points.
+    if lod == 2:
+        c, r, slot, kw = card
+        p.stone(c, r, 8, slot, rng=_rk(p, 999), jitter=0.05, **kw)
+        return
+    for i, (c, r, n0, n1, slot, kw) in enumerate(stones):
+        n = n0 if lod == 0 else n1
+        if n:
+            p.stone(c, r, n, slot, rng=_rk(p, i), **kw)
+
+
+def _cobble(p, c, rad, squash, slot, stretch=(1.0, 1.0)):
+    # A water-rounded stone, smooth-shaded, sunk a little into the ground.
+    top = c[2] + rad * squash
+    return p.blob(c, rad, 1, slot, squash=squash, rough=0.1, smooth=True, stretch=stretch,
+                  shade=lambda co: 0.4 + 0.6 * _clamp01(co.z / max(top, 1e-3)) ** 0.7)
+
+
+def _scatter(rng, groups, L, W):
+    # Stones in a band L long (x) and about W wide (y), biggest first, not piled
+    # into each other. groups: (count, smallest radius, largest radius).
+    out = []
+    for n, rmin, rmax in groups:
+        placed = 0
+        for _ in range(600):
+            if placed >= n:
+                break
+            r = rng.uniform(rmin, rmax)
+            x = rng.uniform(-L / 2 + r, L / 2 - r)
+            y = max(-W / 2 + r * 0.5, min(W / 2 - r * 0.5, rng.gauss(0.0, W / 4)))
+            if all((x - ox) ** 2 + (y - oy) ** 2 > (r + orr) ** 2 * 0.62 for ox, oy, orr in out):
+                out.append((x, y, r))
+                placed += 1
+    return out
+
+
+def bank_stones(p, lod, kind):
+    # Rounded stones that line a river bank, in a band along x (the bank):
+    # kind 0 pebbles, 1 cobbles, 2 boulders among cobbles.
+    rng = p.plan(kind)
+    L, W, H = [(5.0, 2.0, 0.4), (6.5, 2.6, 0.7), (8.0, 3.2, 1.5)][kind]
+    groups = [[(14, 0.28, 0.55)], [(8, 0.5, 0.9), (5, 0.25, 0.42)], [(3, 1.05, 1.5), (5, 0.4, 0.75)]][kind]
+    stones = _scatter(rng, groups, L, W)
+    if lod == 2:
+        p.stone((0, 0, 0), (L * 0.5, W * 0.45, H), 8, "rock", rng=_rk(p, 999), jitter=0.05, flat_top=0.35)
+        return
+    keep = [9, 8, 6][kind] if lod == 1 else len(stones)
+    for i, (x, y, r) in enumerate(stones[:keep]):
+        srng = _rk(p, i)
+        slot = "stone" if srng.random() < 0.35 else "rock"
+        sq = srng.uniform(0.5, 0.7)
+        rot = srng.uniform(0, math.pi)
+        if lod == 0 and r < 1.0:
+            _cobble(p, (x, y, r * sq * 0.55), r, sq, slot, stretch=(srng.uniform(1.0, 1.3), 1.0))
+        else:
+            n = (22 if lod == 0 else 10) if r >= 1.0 else 6
+            p.stone((x, y, r * sq * 0.35), (r * 1.15, r, r * sq), n, slot, rng=srng, rot=rot, flat_top=0.15)
+
 
 def boulder(p, lod, kind):
-    sub = 2 if lod == 0 else 1
+    # kind 0 a rounded granite boulder with chips at its foot, 1 a slab tor
+    # (two flat-topped slabs), 2 a split boulder with moss on top.
     if kind == 0:
-        # A rounded granite boulder.
-        p.blob((0, 0, 0.9), 1.6, sub, "rock", squash=0.7, rough=0.22, smooth=False,
-               shade=lambda co: 0.5 + 0.5 * max(0.0, min(1.0, co.z / 2.0)))
+        _rock_set(p, lod, [
+            ((0, 0, 0.85), (1.75, 1.5, 1.3), 40, 14, "rock", {"flat_top": 0.15}),
+            ((1.75, -0.95, 0.2), (0.6, 0.5, 0.45), 14, 6, "rock", {}),
+            ((-1.6, 0.95, 0.15), (0.45, 0.4, 0.35), 12, 0, "stone", {}),
+        ], ((0.1, 0, 0.45), (2.2, 1.85, 1.75), "rock", {"flat_top": 0.2}))
     elif kind == 1:
-        # An angular slab tor: two stacked blocks, tilted.
-        p.blob((0, 0, 0.7), 1.8, sub, "stone", squash=0.45, rough=0.32, smooth=False, stretch=(1.2, 0.8),
-               shade=lambda co: 0.5 + 0.5 * max(0.0, min(1.0, co.z / 2.5)))
-        p.blob((0.4, 0.2, 1.9), 1.1, sub, "stone", squash=0.5, rough=0.35, smooth=False, stretch=(1.1, 0.8),
-               shade=lambda co: 0.6 + 0.4 * max(0.0, min(1.0, co.z / 2.5)))
+        _rock_set(p, lod, [
+            ((0, 0, 0.5), (2.3, 1.5, 0.75), 30, 12, "stone", {"flat_top": 0.45, "tilt": (0.1, 'Y')}),
+            ((0.5, 0.25, 1.45), (1.5, 1.1, 0.55), 24, 10, "stone", {"flat_top": 0.5, "rot": 0.5, "floor": 1.0}),
+            ((-2.0, 0.7, 0.15), (0.5, 0.4, 0.3), 10, 0, "rock", {}),
+        ], ((0.2, 0.1, 0.5), (2.45, 1.65, 1.7), "stone", {"flat_top": 0.4}))
     else:
-        # A split boulder grown over with moss on its north side.
-        for sx in (-1, 1):
-            p.blob((sx * 0.75, 0, 0.8), 1.25, sub, "rock", squash=0.75, rough=0.25, smooth=False, stretch=(0.6, 1.0),
-                   shade=lambda co: 0.5 + 0.5 * max(0.0, min(1.0, co.z / 1.8)))
+        stones = [((s * 0.64, 0, 0.9), (0.62, 1.35, 1.25), 30, 12, "rock", {"rot": s * 0.08, "flat_top": 0.2}) for s in (-1, 1)]
         if lod == 0:
-            p.blob((0.0, 0.9, 1.3), 0.9, 1, "moss", squash=0.45, rough=0.3)
+            stones.append(((-0.5, 0.2, 1.95), (0.55, 0.85, 0.18), 12, 0, "moss", {"floor": 1.85}))
+        _rock_set(p, lod, stones, ((0, 0, 0.55), (1.6, 1.5, 1.75), "rock", {"flat_top": 0.25}))
 
 
-def boulder_card(p, kind):
-    # Far-band rock outcrops (4-8 tris): broad grounded footprints (z = -0.25)
-    # matching each variant's LOD1 height, width, and stone/rock palette slot.
-    shades = [0.95, 0.76, 0.86, 0.64, 0.90, 0.72]
+def outcrop(p, lod, kind):
+    # Granite on forest rises: kind 0 a tor (stacked rounded blocks), 1 a
+    # ledge (stepped flat slabs), 2 a crag (jagged spires).
     if kind == 0:
-        # Rounded granite outcrop: 4-sided asymmetric pyramid.
-        ring = [(math.cos(0.35 + k * math.tau / 4) * 1.65,
-                 math.sin(0.35 + k * math.tau / 4) * 1.55, -0.25) for k in range(4)]
-        top = (0.10, -0.06, 1.95)
-        for k in range(4):
-            p.tri(ring[k], ring[(k + 1) % 4], top, "rock", shades[k])
+        _rock_set(p, lod, [
+            ((0, 0, 0.9), (3.0, 2.4, 1.3), 26, 9, "rock", {"flat_top": 0.35}),
+            ((-2.7, 0.9, 0.7), (1.7, 1.5, 1.1), 20, 8, "rock", {"flat_top": 0.3, "rot": 0.7}),
+            ((2.5, -0.6, 0.6), (1.5, 1.3, 0.9), 18, 7, "rock", {"flat_top": 0.3, "rot": 1.9}),
+            ((0.3, 0.2, 2.55), (2.1, 1.8, 0.85), 22, 8, "rock", {"flat_top": 0.4, "rot": 0.5, "floor": 1.85}),
+            ((0.0, 0.45, 3.7), (1.4, 1.2, 0.65), 18, 7, "rock", {"flat_top": 0.4, "rot": 1.1, "floor": 3.2}),
+            ((3.6, 1.6, 0.25), (0.6, 0.5, 0.4), 12, 0, "rock", {}),
+            ((-1.2, -2.6, 0.2), (0.5, 0.45, 0.35), 10, 0, "stone", {}),
+        ], ((0, 0.1, 0.2), (4.3, 3.0, 4.3), "rock", {"flat_top": 0.2}))
     elif kind == 1:
-        # Slab tor: wide directional block rising toward an offset crest.
-        ring = [(math.cos(0.2 + k * math.tau / 5) * 2.15,
-                 math.sin(0.2 + k * math.tau / 5) * 1.45, -0.25) for k in range(5)]
-        top = (0.35, 0.16, 2.40)
-        for k in range(5):
-            p.tri(ring[k], ring[(k + 1) % 5], top, "stone", shades[k])
+        _rock_set(p, lod, [
+            ((0, 0, 0.35), (4.5, 2.8, 0.65), 24, 9, "rock", {"flat_top": 0.6}),
+            ((0.9, 0.3, 1.0), (3.4, 2.2, 0.5), 22, 8, "rock", {"flat_top": 0.6, "rot": 0.15, "floor": 0.6}),
+            ((1.6, 0.5, 1.55), (2.2, 1.6, 0.45), 18, 7, "rock", {"flat_top": 0.6, "rot": -0.2, "floor": 1.15}),
+            ((-1.8, -0.6, 1.05), (0.8, 0.7, 0.5), 12, 5, "stone", {"floor": 0.8}),
+            ((-4.3, 1.4, 0.2), (0.6, 0.5, 0.4), 10, 0, "rock", {}),
+        ], ((0.4, 0.2, 0.4), (4.7, 3.0, 1.7), "rock", {"flat_top": 0.45}))
     else:
-        # Split boulder: twin cleft crags sharing a wide skirt (8 tris).
-        for si, sx in enumerate((-0.72, 0.72)):
-            turn = 0.25 + si * 0.45
-            ring = [(sx + math.cos(turn + k * math.tau / 4) * 1.05,
-                     math.sin(turn + k * math.tau / 4) * 1.25, -0.25) for k in range(4)]
-            top = (sx * 1.08, 0.05 * (1 - 2 * si), 1.85 - si * 0.10)
-            for k in range(4):
-                p.tri(ring[k], ring[(k + 1) % 4], top, "rock", shades[(k + si) % 4])
+        _rock_set(p, lod, [
+            ((0, 0, 0), (1.5, 1.3, 4.4), 22, 8, "rock", {"jitter": 0.25}),
+            ((1.8, 0.8, 0), (1.1, 1.0, 3.1), 18, 7, "rock", {"jitter": 0.25, "rot": 0.9}),
+            ((-1.5, 0.9, 0), (1.0, 0.9, 2.5), 16, 6, "rock", {"jitter": 0.25, "rot": 2.1}),
+            ((0.6, -1.5, 0), (0.9, 0.8, 1.7), 14, 5, "stone", {"jitter": 0.25}),
+            ((-2.3, -1.1, 0.15), (0.6, 0.5, 0.4), 10, 0, "rock", {}),
+        ], ((0.1, 0.05, 0), (2.7, 2.2, 4.5), "rock", {}))
+
+
+def scree(p, lod, kind):
+    # Broken rock: kind 0 talus (a fan of angular stones), 1 gravel (a low
+    # spread), 2 an erratic (a big stranger of a boulder on chock stones).
+    rng = p.plan(kind)
+    if kind == 2:
+        _rock_set(p, lod, [
+            ((0, 0, 1.35), (2.2, 1.8, 1.6), 40, 14, "stone", {"flat_top": 0.2, "floor": 0.25, "tilt": (0.12, 'X')}),
+            ((-1.0, 0.4, 0.15), (0.55, 0.5, 0.45), 10, 5, "rock", {}),
+            ((1.1, -0.3, 0.15), (0.5, 0.45, 0.4), 10, 5, "rock", {}),
+            ((0.2, 1.3, 0.1), (0.4, 0.4, 0.35), 8, 0, "rock", {}),
+        ], ((0, 0, 0.5), (2.4, 2.0, 2.6), "stone", {"flat_top": 0.2}))
+        return
+    L, W, H = [(6.0, 4.5, 0.9), (5.0, 4.0, 0.4)][kind]
+    groups = [[(3, 0.7, 0.95), (16, 0.3, 0.6)], [(24, 0.15, 0.4)]][kind]
+    stones = _scatter(rng, groups, L, W)
+    if lod == 2:
+        p.stone((0, 0, 0), (L * 0.5, W * 0.42, H), 8, "rock", rng=_rk(p, 999), jitter=0.05, flat_top=0.3)
+        return
+    keep = [10, 10][kind] if lod == 1 else len(stones)
+    for i, (x, y, r) in enumerate(stones[:keep]):
+        srng = _rk(p, i)
+        n = (14 if r > 0.65 else (8 if kind == 0 else 6)) if lod == 0 else (6 if r > 0.65 else 5)
+        p.stone((x, y, r * 0.2), (r * 1.2, r, r * srng.uniform(0.5, 0.8)), n, "stone" if srng.random() < 0.3 else "rock",
+                rng=srng, rot=srng.uniform(0, math.pi), jitter=0.3, flat_top=0.2)
+
+
+def basalt(p, lod, kind):
+    # Volcanic rock, dark: kind 0 columns (hexagonal prisms), 1 a small
+    # cinder cone with its crater, 2 a lava flow (low ropy lobes).
+    rng = p.plan(kind)
+    if kind == 0:
+        if lod == 2:
+            p.stone((0, 0, 0), (2.2, 2.0, 3.6), 8, "rock", rng=_rk(p, 999), jitter=0.05, flat_top=0.35)
+            return
+        cells = [(0, 0), (1, 0), (0, 1), (-1, 1), (-1, 0), (0, -1), (1, -1), (2, -1), (2, 0), (1, 1), (-2, 1), (-1, 2)]
+        rc = 0.55 if lod == 0 else 1.05
+        if lod == 1:
+            cells = [(0, 0), (1, 0), (-1, 1), (0, -1)]
+        for i, (q, r_) in enumerate(cells):
+            x = rc * 1.73 * (q + r_ / 2.0)
+            y = rc * 1.5 * r_
+            d = math.hypot(x, y)
+            h = max(0.6, 3.4 - 1.0 * d + _rk(p, i).uniform(-0.5, 0.4))
+            if lod == 1:
+                h = max(0.8, 3.2 - 0.6 * d)
+            pts = [(x + math.cos(k * math.pi / 3 + math.pi / 6) * rc * 0.98, y + math.sin(k * math.pi / 3 + math.pi / 6) * rc * 0.98) for k in range(6)]
+            p.prism(pts, -0.3, h, "rock", shade=lambda co, h=h: 0.36 + 0.5 * _clamp01(co.z / h) ** 0.8)
+        return
+    if kind == 1:
+        if lod == 2:
+            p.stone((0, 0, 0), (4.6, 4.4, 2.5), 8, "rock", rng=_rk(p, 999), jitter=0.05, flat_top=0.4)
+            return
+        n = 10 if lod == 0 else 6
+        base, rim, floor_ = [], [], []
+        for k in range(n):
+            a = k / n * math.tau
+            j = rng.uniform(0.9, 1.1)
+            base.append(p.bm.verts.new((math.cos(a) * 4.6 * j, math.sin(a) * 4.4 * j, -0.2)))
+            rim.append(p.bm.verts.new((math.cos(a) * 1.8, math.sin(a) * 1.7, 2.4 + rng.uniform(-0.25, 0.2))))
+            floor_.append(p.bm.verts.new((math.cos(a) * 0.9, math.sin(a) * 0.85, 1.6)))
+        outer = [p.bm.faces.new((base[k], base[(k + 1) % n], rim[(k + 1) % n], rim[k])) for k in range(n)]
+        p.paint(outer, "rock", lambda co: 0.4 + 0.5 * _clamp01(co.z / 2.4))
+        inner = [p.bm.faces.new((rim[k], rim[(k + 1) % n], floor_[(k + 1) % n], floor_[k])) for k in range(n)]
+        p.paint(inner, "char", 0.5)
+        _ring_fan(p, floor_, (0, 0, 1.45), "char", 0.35)
+        if lod == 0:
+            for i in range(4):
+                a = i * 1.7 + 0.3
+                p.stone((math.cos(a) * 5.4, math.sin(a) * 5.0, 0.1), (0.5, 0.45, 0.4), 8, "rock", rng=_rk(p, i), jitter=0.3)
+        return
+    # A flow: low lobes, their tops nearly flat.
+    lobes = [((0, 0, 0.1), (4.2, 1.8, 0.55)), ((-2.6, 1.6, 0.05), (2.4, 1.3, 0.45)), ((2.8, 1.3, 0.05), (2.0, 1.2, 0.5)),
+             ((1.0, -1.9, 0.0), (2.6, 1.1, 0.4)), ((-2.2, -1.4, 0.0), (1.6, 1.0, 0.35))]
+    _rock_set(p, lod, [(c, r, 18, 7, "rock", {"flat_top": 0.5, "rot": 0.3 * i, "jitter": 0.22, "lo": 0.3, "hi": 0.72})
+                       for i, (c, r) in enumerate(lobes)], ((0, 0, 0), (4.6, 3.0, 0.65), "rock", {"flat_top": 0.4}))
+
+
+def _strata(p, rng, layers, n, slots, wobble=0.2):
+    # A flat-topped rock in layers, each an uneven n-gon prism a little
+    # smaller than the one below and shifted, so each step shows a ledge
+    # and the outline stays ragged, not a stacked cake.
+    turn = rng.uniform(0, math.tau)
+    jit = [rng.uniform(1.0 - wobble, 1.0 + wobble) for _ in range(n)]
+    for i, (z0, z1, rx, ry) in enumerate(layers):
+        ox, oy = rng.uniform(-0.06, 0.06) * rx, rng.uniform(-0.06, 0.06) * ry
+        pts = [(ox + math.cos(turn + (k + rng.uniform(-0.25, 0.25)) / n * math.tau) * rx * jit[k] * rng.uniform(0.86, 1.1),
+                oy + math.sin(turn + (k + rng.uniform(-0.25, 0.25)) / n * math.tau) * ry * jit[k] * rng.uniform(0.86, 1.1)) for k in range(n)]
+        zt = layers[-1][1]
+        p.prism(pts, z0, z1, slots[i % len(slots)], shade=lambda co, zt=zt: 0.42 + 0.58 * _clamp01(co.z / zt) ** 0.6)
+
+
+def arid_rock(p, lod, kind):
+    # Desert rock in strata: kind 0 a mesa (wide, flat-topped), 1 a butte
+    # (tall and narrow), 2 an arch (two legs of stacked blocks and a span).
+    rng = p.plan(kind)
+    if kind == 0:
+        if lod == 2:
+            p.stone((0, 0, 0), (5.4, 4.6, 4.6), 8, "stone", rng=_rk(p, 999), jitter=0.04, flat_top=0.55)
+            return
+        if lod == 0:
+            _strata(p, rng, [(-0.3, 1.4, 5.2, 4.4), (1.4, 2.6, 4.8, 4.0), (2.6, 3.6, 4.5, 3.7), (3.6, 4.4, 4.2, 3.4)], 11,
+                    ["stone", "rock"])
+            for i in range(5):
+                a = i * 1.3 + 0.4
+                p.stone((math.cos(a) * 5.6, math.sin(a) * 4.8, 0.1), (1.2, 0.9, 0.8), 8, "stone", rng=_rk(p, i), jitter=0.3)
+        else:
+            _strata(p, rng, [(-0.3, 2.2, 5.1, 4.3), (2.2, 4.4, 4.5, 3.7)], 7, ["stone", "rock"])
+        return
+    if kind == 1:
+        if lod == 2:
+            p.stone((0, 0, 0), (3.2, 3.0, 7.2), 8, "stone", rng=_rk(p, 999), jitter=0.04, flat_top=0.5)
+            return
+        if lod == 0:
+            _strata(p, rng, [(0.8, 2.4, 2.6, 2.4), (2.4, 3.8, 2.45, 2.25), (3.8, 5.2, 2.3, 2.1), (5.2, 6.3, 2.15, 1.95),
+                             (6.3, 7.0, 2.3, 2.1)], 8, ["stone", "rock", "stone", "rock", "stone"])
+            p.stone((0, 0, 0), (3.8, 3.6, 2.2), 16, "stone", rng=_rk(p, 0), jitter=0.12)
+        else:
+            _strata(p, rng, [(0.8, 3.9, 2.5, 2.3), (3.9, 7.0, 2.25, 2.05)], 6, ["stone", "rock"])
+            p.stone((0, 0, 0), (3.8, 3.6, 2.2), 6, "stone", rng=_rk(p, 0), jitter=0.12)
+        return
+    # The arch.
+    if lod == 2:
+        for i, s in enumerate((-1, 1)):
+            p.stone((s * 2.9, 0, 0), (1.3, 1.1, 4.6), 5, "stone", rng=_rk(p, 990 + i), jitter=0.04)
+        p.quad((-3.2, -0.8, 4.3), (3.2, -0.8, 4.3), (3.2, 0.8, 4.4), (-3.2, 0.8, 4.4), "stone", 0.9)
+        return
+    blocks = []
+    for s in (-1, 1):
+        for j, (z, r) in enumerate(((0.65, 1.2), (1.8, 1.0), (2.9, 0.95))):
+            blocks.append(((s * 3.0 + rng.uniform(-0.15, 0.15), rng.uniform(-0.1, 0.1), z), (r, r * 0.85, 0.65), max(0.0, z - 0.6)))
+    for j in range(4):
+        t = (j + 0.5) / 4
+        x = (t - 0.5) * 6.4
+        z = 3.75 + 0.55 * math.sin(t * math.pi)
+        blocks.append(((x, 0, z), (1.05, 0.85, 0.55), z - 0.45))
+    if lod == 0:
+        for i, (c, r, fl) in enumerate(blocks):
+            p.stone(c, r, 12, "stone" if i % 3 else "rock", rng=_rk(p, i), floor=fl, flat_top=0.3, jitter=0.2)
+        for i in range(2):
+            p.stone((rng.uniform(-1.5, 1.5), rng.uniform(1.0, 2.0), 0.1), (0.5, 0.4, 0.35), 8, "stone", rng=_rk(p, 50 + i))
+    else:
+        for s in (-1, 1):
+            p.stone((s * 3.0, 0, 0), (1.2, 1.0, 3.5), 8, "stone", rng=_rk(p, 60 + s))
+        for s in (-1, 1):
+            p.stone((s * 1.6, 0, 4.0), (2.0, 0.85, 0.6), 8, "stone", rng=_rk(p, 70 + s), floor=3.5, flat_top=0.3)
+
+
+def coast_rock(p, lod, kind):
+    # Rock at the shore: kind 0 a sea stack, 1 a skerry (low rounded rocks
+    # awash), 2 a shelf (a wave-cut platform of tilted slabs).
+    if kind == 0:
+        stones = [
+            ((0, 0, 1.2), (1.9, 1.7, 1.6), 20, 8, "rock", {"flat_top": 0.2}),
+            ((0.15, 0.1, 2.9), (1.6, 1.45, 1.4), 18, 7, "rock", {"flat_top": 0.3, "rot": 0.6, "floor": 2.2}),
+            ((0.05, 0.2, 4.6), (1.4, 1.25, 0.9), 16, 6, "rock", {"flat_top": 0.5, "rot": 1.3, "floor": 3.9}),
+            ((2.2, -0.9, 0.1), (0.7, 0.6, 0.5), 10, 0, "rock", {}),
+            ((-2.0, 0.8, 0.1), (0.6, 0.5, 0.45), 10, 0, "rock", {}),
+        ]
+        if lod == 0:
+            stones.append(((0.05, 0.2, 5.15), (1.1, 1.0, 0.2), 10, 0, "moss", {"floor": 5.05}))
+        _rock_set(p, lod, stones, ((0, 0, 0), (2.2, 2.0, 5.5), "rock", {"flat_top": 0.4}))
+    elif kind == 1:
+        _rock_set(p, lod, [
+            ((0, 0, 0.1), (1.7, 1.2, 0.65), 18, 7, "rock", {"lo": 0.3}),
+            ((1.9, 0.8, 0.05), (1.1, 0.9, 0.5), 14, 6, "rock", {"lo": 0.3, "rot": 0.8}),
+            ((-1.8, 0.5, 0.0), (1.2, 0.8, 0.45), 14, 6, "rock", {"lo": 0.3, "rot": 2.0}),
+            ((0.6, -1.4, 0.0), (0.8, 0.6, 0.35), 10, 5, "rock", {"lo": 0.3}),
+            ((-0.6, 1.5, 0.0), (0.5, 0.45, 0.3), 8, 0, "rock", {"lo": 0.3}),
+        ], ((0, 0, 0), (3.2, 2.2, 0.85), "rock", {"flat_top": 0.3}))
+    else:
+        _rock_set(p, lod, [
+            ((0, 0, 0.1), (4.5, 2.6, 0.45), 18, 7, "rock", {"flat_top": 0.6, "tilt": (0.12, 'Y')}),
+            ((1.2, 1.4, 0.45), (3.2, 1.8, 0.4), 16, 6, "stone", {"flat_top": 0.6, "tilt": (0.12, 'Y'), "floor": 0.2}),
+            ((2.0, 2.4, 0.8), (2.0, 1.3, 0.35), 14, 5, "rock", {"flat_top": 0.6, "tilt": (0.12, 'Y'), "floor": 0.55}),
+            ((-3.6, -1.6, 0.05), (0.6, 0.5, 0.3), 8, 0, "rock", {}),
+        ], ((0.6, 0.6, 0), (4.8, 3.2, 1.1), "rock", {"flat_top": 0.6}))
+
+
+# --- Ground cover ----------------------------------------------------------------------------
+#
+# The small things between trees, LOD0 and LOD1 only (the terrain's ground
+# texture is their far form): blades and twigs are single faces seen from both
+# sides (the game draws without back-face culling). Sizes are stylised, a
+# tuft about a metre high, so the game scales them with the trees. Sway (B)
+# is 1 at blade tips and 0 at the root. Slots: blades "moss" (follows the
+# ground's own green) and "leaf2"; dry grass "grain"/"thatch"; flower petals
+# "paint" (red: poppies, lupin spikes, heather bloom), "cloth" (white) and
+# "grain" (yellow); twigs "timber"; cattail heads "bark".
+
+
+def _blade(p, root, a, lean, h, w, slot, segs=2, lo=0.42, sway=1.0):
+    # A blade from root, rising h and bending out along azimuth a (lean 0
+    # upright .. 1 nearly flat), w wide at its foot, narrowing to a point.
+    out = Vector((math.cos(a), math.sin(a), 0.0))
+    side = Vector((-math.sin(a), math.cos(a), 0.0))
+    root = Vector(root)
+    P = lambda t: root + out * (h * lean * t ** 1.6) + Vector((0.0, 0.0, h * t * (1.0 - 0.45 * lean * t ** 1.2)))
+    zt = max(P(1.0).z, 0.05)
+    shade = lambda co: lo + (1.0 - lo) * _clamp01(co.z / zt)
+    sw = lambda co: sway * _clamp01(co.z / zt) ** 1.3
+    if segs == 1:
+        # Wound so the face toward the sky faces it (snow and light read right).
+        return p.tri(P(0) + side * (w / 2), P(0) - side * (w / 2), P(1.0), slot, shade, sw)
+    m = P(0.55)
+    f = p.quad(P(0) + side * (w / 2), P(0) - side * (w / 2), m - side * (w * 0.32), m + side * (w * 0.32), slot, shade, sw)
+    f += p.tri(m + side * (w * 0.32), m - side * (w * 0.32), P(1.0), slot, shade, sw)
+    return f
+
+
+def _blades(rng, n, spread, hmin, hmax, lmin, lmax, centre=(0.0, 0.0)):
+    # A tuft's plan: (root, azimuth, lean, height) per blade.
+    out = []
+    for i in range(n):
+        a = i * 2.39996 + rng.uniform(-0.35, 0.35)
+        d = spread * math.sqrt(rng.random())
+        out.append(((centre[0] + math.cos(a) * d, centre[1] + math.sin(a) * d, -0.05), a, rng.uniform(lmin, lmax), rng.uniform(hmin, hmax)))
+    return out
+
+
+def _head(p, c, r, slot, tilt_a=0.0, n=3, shade=1.0):
+    # A flower head: a small cup of n faces opening to the sky.
+    c = Vector(c)
+    rim = [p.bm.verts.new(c + Vector((math.cos(tilt_a + k / n * math.tau) * r, math.sin(tilt_a + k / n * math.tau) * r, r * 0.45)))
+           for k in range(n)]
+    return _ring_fan(p, rim, c, slot, shade, 0.8)
+
+
+def grass(p, lod, kind):
+    # kind 0 a tuft, 1 meadow grass (low tufts with seed heads), 2 dry grass (straw, bent over).
+    rng = p.plan(kind)
+    if kind == 0:
+        blades = _blades(rng, 12, 0.18, 0.8, 1.25, 0.2, 0.7)
+        for i, (r, a, l, h) in enumerate(blades if lod == 0 else blades[:8]):
+            _blade(p, r, a, l, h, 0.17 if lod == 0 else 0.24, "leaf2" if i % 3 == 0 else "moss", 2 if lod == 0 else 1)
+        return
+    if kind == 1:
+        blades = []
+        for c in ((0.0, 0.0), (0.75, 0.35), (-0.45, 0.7)):
+            blades += _blades(rng, 7, 0.15, 0.45, 0.75, 0.3, 0.75, c)
+        heads = [(blades[i][0], blades[i][1], 0.1, 0.95) for i in (0, 7, 14, 3, 10)]
+        if lod == 0:
+            for i, (r, a, l, h) in enumerate(blades):
+                _blade(p, r, a, l, h, 0.15, "leaf2" if i % 4 == 0 else "moss")
+            for r, a, l, h in heads:
+                _blade(p, r, a, l, h, 0.05, "grain", 1, lo=0.6)
+                top = Vector(r) + Vector((0, 0, h * 0.96))
+                p.tri(top + Vector((0.05, 0, -0.18)), top + Vector((-0.05, 0, -0.18)), top + Vector((0, 0, 0.06)), "grain", 1.0, 1.0)
+        else:
+            for i, (r, a, l, h) in enumerate(blades[::3] + blades[1::3][:7]):
+                _blade(p, r, a, l, h, 0.22, "leaf2" if i % 4 == 0 else "moss", 1)
+            for r, a, l, h in heads[:3]:
+                _blade(p, r, a, l, h, 0.12, "grain", 1, lo=0.6)
+        return
+    blades = _blades(rng, 14, 0.22, 0.7, 1.1, 0.5, 0.95)
+    for i, (r, a, l, h) in enumerate(blades if lod == 0 else blades[:10]):
+        _blade(p, r, a, l, h, 0.16 if lod == 0 else 0.22, "grain" if i % 3 else "thatch", 2 if lod == 0 else 1, lo=0.5)
+    if lod == 0:
+        for r, a, l, h in blades[:4]:
+            top = Vector(r) + Vector((math.cos(a) * h * 0.2, math.sin(a) * h * 0.2, h * 1.0))
+            p.quad(top + Vector((0.06, 0, -0.25)), top + Vector((-0.06, 0, -0.25)), top + Vector((-0.04, 0, 0.08)),
+                   top + Vector((0.04, 0, 0.08)), "grain", 1.0, 1.0)
+
+
+def reeds(p, lod, kind):
+    # Waterside growth: kind 0 reeds (tall blades and feathery plumes), 1 rushes (stiff dark spikes), 2 cattails.
+    rng = p.plan(kind)
+    if kind == 0:
+        blades = _blades(rng, 14, 0.3, 1.8, 2.4, 0.1, 0.35)
+        for i, (r, a, l, h) in enumerate(blades if lod == 0 else blades[:10]):
+            _blade(p, r, a, l, h, 0.14 if lod == 0 else 0.2, "leaf2" if i % 3 else "moss", 2 if lod == 0 else 1)
+        for j, (r, a, l, h) in enumerate(blades[:5] if lod == 0 else blades[:3]):
+            top = Vector(r) + Vector((math.cos(a) * 0.15, math.sin(a) * 0.15, h + 0.35))
+            if lod == 0:
+                _blade(p, r, a, 0.05, h + 0.1, 0.05, "thatch", 1, lo=0.6)
+            p.quad(top + Vector((0.06, 0, -0.6)), top + Vector((-0.06, 0, -0.6)), top + Vector((-0.02, 0, 0.12)),
+                   top + Vector((0.02, 0, 0.12)), "thatch", 1.0, 1.0)
+        return
+    if kind == 1:
+        blades = _blades(rng, 26, 0.25, 1.2, 1.7, 0.0, 0.2)
+        for i, (r, a, l, h) in enumerate(blades if lod == 0 else blades[:14]):
+            _blade(p, r, a, l, h, 0.07 if lod == 0 else 0.11, "leaf" if i % 4 else "leaf2", 1, lo=0.38)
+        for r, a, l, h in (blades[:6] if lod == 0 else blades[:2]):
+            top = Vector(r) + Vector((0, 0, h * 0.8))
+            p.tri(top + Vector((0.07, 0, 0)), top + Vector((-0.07, 0, 0)), top + Vector((0, 0, 0.2)), "bark", 0.8, 0.8)
+        return
+    blades = _blades(rng, 10, 0.3, 1.4, 1.9, 0.15, 0.45)
+    for i, (r, a, l, h) in enumerate(blades if lod == 0 else blades[:6]):
+        _blade(p, r, a, l, h, 0.14 if lod == 0 else 0.2, "leaf2" if i % 2 else "moss", 2 if lod == 0 else 1)
+    for j in range(5 if lod == 0 else 2):
+        a = j * 1.9 + 0.3
+        base_ = Vector((math.cos(a) * 0.18, math.sin(a) * 0.18, 0.0))
+        h = 1.9 + 0.25 * (j % 3)
+        top = base_ + Vector((0.04, 0.0, h))
+        if lod == 0:
+            _blade(p, base_, a, 0.02, h - 0.4, 0.05, "leaf2", 1, lo=0.5, sway=0.6)
+        p.tube(top - Vector((0, 0, 0.6)), top, 0.08, 0.07, 4 if lod == 0 else 3, "bark", 0.85, sway=0.6, cap=False)
+
+
+def shrub(p, lod, kind):
+    # kind 0 heather (a low mound in bloom), 1 a bare, twiggy shrub (winter,
+    # poking through snow), 2 a flowering bush.
+    rng = p.plan(kind)
+    if kind == 1:
+        stems = []
+        for i in range(5):
+            a = i / 5 * math.tau + rng.uniform(-0.3, 0.3)
+            tip = Vector((math.cos(a) * 0.55, math.sin(a) * 0.55, rng.uniform(1.1, 1.6)))
+            stems.append((Vector((0, 0, -0.1)), tip, a))
+        for base_, tip, a in stems:
+            p.tube(base_, tip, 0.07 if lod == 0 else 0.09, 0.0, 3, "timber", lambda co: 0.5 + 0.5 * _clamp01(co.z / 1.4),
+                   sway=lambda co: 0.4 * _clamp01(co.z / 1.6), cap=False)
+            if lod == 0:
+                for s in (-1, 1):
+                    m = base_.lerp(tip, rng.uniform(0.35, 0.6))
+                    b = a + s * rng.uniform(0.4, 0.8)
+                    end = m + Vector((math.cos(b) * 0.55, math.sin(b) * 0.55, rng.uniform(0.35, 0.6)))
+                    p.tube(m, end, 0.04, 0.0, 3, "timber", 0.85, sway=0.5, cap=False)
+                    tw = end.lerp(m, 0.4)
+                    p.tube(tw, tw + Vector((math.cos(b + s * 0.6) * 0.25, math.sin(b + s * 0.6) * 0.25, 0.3)), 0.025, 0.0, 3,
+                           "timber", 0.9, sway=0.6, cap=False)
+        if lod == 1:
+            p.tube(Vector((0, 0, 0.4)), Vector((0.3, -0.5, 1.2)), 0.05, 0.0, 3, "timber", 0.85, sway=0.5, cap=False)
+        return
+    rx, rz = (1.15, 0.55) if kind == 0 else (1.0, 1.3)
+    if lod == 0:
+        turn = rng.uniform(0, math.tau)
+        lumps = [(Vector((math.cos(turn + j * 2.1) * rx * 0.4, math.sin(turn + j * 2.1) * rx * 0.4, rz * 0.4)), rx * 0.62)
+                 for j in range(3)]
+        for j, (c, rad) in enumerate(lumps):
+            sq = rz / rx * 0.75
+            p.blob(c, rad, 1, "leaf" if (kind == 0 or j == 0) else "leaf2", squash=sq, rough=0.22,
+                   sway=lambda co: 0.35 * _clamp01(co.z / rz),
+                   shade=lambda co, c=c, rad=rad, sq=sq: (0.5 + 0.5 * _clamp01((co.z - c.z + rad * sq) / (2 * rad * sq))) * (0.6 + 0.4 * _clamp01(co.z / rz)))
+        n_bloom = 6
+    else:
+        p.stone((0, 0, 0), (rx * 1.05, rx * 0.95, rz * 1.05), 8, "leaf" if kind == 0 else "leaf2", rng=_rk(p, 1), jitter=0.1, lo=0.5)
+        n_bloom = 4
+    for k in range(n_bloom):
+        a = k * 2.39996 + rng.uniform(-0.2, 0.2)
+        d = rx * 0.75 * math.sqrt((k + 0.5) / n_bloom)
+        z = rz * (0.98 - 0.35 * (d / rx) ** 2) + 0.06
+        slot = "paint" if kind == 0 else ("cloth" if k % 2 else "paint")
+        _head(p, (math.cos(a) * d, math.sin(a) * d, z), 0.17 if kind == 0 else 0.2, slot, a, 3 if lod == 0 else 3)
+        if lod == 1 and k >= 2:
+            break
+
+
+def flowers(p, lod, kind):
+    # kind 0 lupins (spikes of bloom over palmate leaves), 1 meadow flowers
+    # (white and yellow heads among grass), 2 red poppies.
+    rng = p.plan(kind)
+    if kind == 0:
+        spikes = []
+        for i in range(6):
+            a = i * 2.39996 + rng.uniform(-0.3, 0.3)
+            d = 0.35 * math.sqrt((i + 0.5) / 6)
+            spikes.append((Vector((math.cos(a) * d, math.sin(a) * d, 0.0)), rng.uniform(1.1, 1.5), a))
+        for i, (b, h, a) in enumerate(spikes if lod == 0 else spikes[:4]):
+            if lod == 0:
+                _blade(p, b, a, 0.05, h * 0.5, 0.06, "leaf2", 1, lo=0.5, sway=0.5)
+            p.tube(b + Vector((0, 0, h * 0.45)), b + Vector((0.03, 0, h)), 0.12, 0.0, 4 if lod == 0 else 3, "paint",
+                   lambda co: 0.6 + 0.4 * _clamp01(co.z / 1.4), sway=0.8, cap=False)
+        for k in range(6 if lod == 0 else 4):
+            a = k / 6 * math.tau + 0.3
+            _blade(p, (math.cos(a) * 0.1, math.sin(a) * 0.1, 0.0), a, 0.85, 0.55, 0.28, "leaf2", 1, lo=0.5, sway=0.4)
+            if lod == 0:
+                _blade(p, (math.cos(a) * 0.1, math.sin(a) * 0.1, 0.0), a + 0.35, 0.8, 0.45, 0.2, "leaf", 1, lo=0.5, sway=0.4)
+        return
+    if kind == 1:
+        blades = _blades(rng, 12, 0.5, 0.45, 0.75, 0.3, 0.7)
+        for i, (r, a, l, h) in enumerate(blades if lod == 0 else blades[:6]):
+            _blade(p, r, a, l, h, 0.14 if lod == 0 else 0.2, "moss", 1)
+        for k in range(9 if lod == 0 else 6):
+            a = k * 2.39996 + 0.5
+            d = 0.6 * math.sqrt((k + 0.5) / 9)
+            b = Vector((math.cos(a) * d, math.sin(a) * d, 0.0))
+            h = rng.uniform(0.7, 1.0)
+            slot = "cloth" if k % 3 else "grain"
+            if lod == 0:
+                _blade(p, b, a, 0.05, h, 0.05, "leaf2", 1, lo=0.5, sway=0.6)
+                c = b + Vector((0, 0, h))
+                p.quad(c + Vector((0.16, 0, 0)), c + Vector((0, 0.16, 0.02)), c + Vector((-0.16, 0, 0)), c + Vector((0, -0.16, -0.02)),
+                       slot, 1.0, 0.8)
+            else:
+                c = b + Vector((0, 0, h))
+                p.tri(c + Vector((0.2, 0, 0)), c + Vector((-0.1, 0.17, 0)), c + Vector((-0.1, -0.17, 0)), slot, 1.0, 0.8)
+        return
+    for k in range(9 if lod == 0 else 6):
+        a = k * 2.39996 + 0.2
+        d = 0.55 * math.sqrt((k + 0.5) / 9)
+        b = Vector((math.cos(a) * d, math.sin(a) * d, 0.0))
+        h = rng.uniform(0.6, 0.95)
+        _blade(p, b, a, 0.12, h, 0.05 if lod == 0 else 0.07, "leaf2", 1, lo=0.5, sway=0.6)
+        c = b + Vector((math.cos(a) * h * 0.1, math.sin(a) * h * 0.1, h))
+        if lod == 0:
+            _head(p, c, 0.19, "paint", a)
+        else:
+            p.tri(c + Vector((0.22, 0, 0)), c + Vector((-0.11, 0.19, 0)), c + Vector((-0.11, -0.19, 0)), "paint", 1.0, 0.8)
+    for k in range(6 if lod == 0 else 4):
+        a = k / 6 * math.tau
+        _blade(p, (0, 0, 0), a, 0.8, 0.45, 0.16, "leaf2" if k % 2 else "moss", 2 if lod == 0 else 1, lo=0.5, sway=0.4)
+
+
+def cactus(p, lod, kind):
+    # kind 0 a column cactus with two arms, 1 a prickly pear (a clump of pads), 2 a ribbed barrel.
+    rng = p.plan(kind)
+    sh = lambda co: 0.5 + 0.5 * _clamp01(co.z / 3.0)
+    if kind == 0:
+        seg = 6 if lod == 0 else 4
+        p.tube((0, 0, -0.2), (0, 0, 3.4), 0.32, 0.29, seg, "leaf", sh, cap=False)
+        p.tube((0, 0, 3.4), (0, 0, 3.65), 0.29, 0.0 if lod else 0.12, seg, "leaf", 0.95, cap=False)
+        if lod == 0:
+            p.tube((0, 0, 3.65), (0, 0, 3.7), 0.12, 0.0, seg, "paint", 1.0, cap=False)
+        for s, h0, h1 in ((1, 1.3, 2.5), (-1, 1.9, 2.9)):
+            if lod == 1 and s < 0:
+                continue
+            a = 0.4 + (0 if s > 0 else math.pi)
+            out = Vector((math.cos(a), math.sin(a), 0.0))
+            elbow = out * 0.75 + Vector((0, 0, h0 + 0.1))
+            if lod == 0:
+                p.tube(Vector((0, 0, h0)), elbow, 0.2, 0.19, 5, "leaf", 0.75, cap=False)
+                p.tube(elbow, elbow + Vector((0, 0, h1 - h0)), 0.19, 0.17, 5, "leaf", sh, cap=False)
+                p.tube(elbow + Vector((0, 0, h1 - h0)), elbow + Vector((0, 0, h1 - h0 + 0.2)), 0.17, 0.0, 5, "leaf", 0.95, cap=False)
+            else:
+                p.tube(Vector((0, 0, h0)), elbow + Vector((0, 0, h1 - h0)), 0.22, 0.12, 3, "leaf", sh, cap=False)
+        return
+    if kind == 1:
+        pads = [((0, 0, 0.45), 0.5, 0.0, 0.1), ((0.45, 0.1, 0.95), 0.4, 0.5, -0.3), ((-0.4, -0.05, 1.0), 0.42, -0.4, 0.4),
+                ((0.1, -0.35, 1.45), 0.34, 0.2, 0.2), ((0.75, 0.35, 0.4), 0.36, 0.9, -0.1), ((-0.7, 0.4, 0.35), 0.38, -0.9, 0.2)]
+        for i, (c, r, rot, tilt) in enumerate(pads if lod == 0 else pads[:3]):
+            p.stone(c, (r, r * 0.22, r * 1.2), 7 if lod == 0 else 5, "leaf", rng=_rk(p, i), floor=None, rot=rot, tilt=(tilt, 'Y'),
+                    jitter=0.05, lo=0.5)
+            if lod == 0 and i in (1, 2, 3):
+                top = Vector(c) + Vector((0, 0, r * 1.15))
+                _head(p, top, 0.1, "paint", rot)
+        return
+    seg = 12 if lod == 0 else 6
+    rings = [(0.0, 0.55), (0.45, 0.68), (0.9, 0.6)] if lod == 0 else [(0.0, 0.6), (0.9, 0.58)]
+    vs = []
+    for z, r in rings:
+        ring = []
+        for k in range(seg):
+            a = k / seg * math.tau
+            rr = r * (1.0 if k % 2 == 0 or lod else 0.86)
+            ring.append(p.bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, z - 0.1)))
+        vs.append(ring)
+    faces = []
+    for i in range(len(vs) - 1):
+        a_, b_ = vs[i], vs[i + 1]
+        faces += [p.bm.faces.new((a_[k], a_[(k + 1) % seg], b_[(k + 1) % seg], b_[k])) for k in range(seg)]
+    p.paint(faces, "leaf", lambda co: 0.5 + 0.5 * _clamp01(co.z / 0.9))
+    _ring_fan(p, vs[-1], (0, 0, 1.0), "leaf", 0.95)
+    if lod == 0:
+        for k in range(3):
+            a = k * 2.1
+            _head(p, (math.cos(a) * 0.18, math.sin(a) * 0.18, 0.98), 0.1, "paint" if k else "grain", a)
+
+
+def deadwood(p, lod, kind):
+    # kind 0 a fallen trunk with its root plate, 1 bleached driftwood, 2 a stump.
+    rng = p.plan(kind)
+    if kind == 0:
+        seg = 6 if lod == 0 else 4
+        a, b = Vector((-3.0, 0.0, 0.32)), Vector((3.0, 0.3, 0.26))
+        p.tube(a, b, 0.4, 0.3, seg, "bark", lambda co: 0.42 + 0.5 * _clamp01(co.z / 0.7), cap=False)
+        _ring_fan(p, [p.bm.verts.new(b + Vector((0, math.cos(k / seg * math.tau) * 0.3, math.sin(k / seg * math.tau) * 0.3)))
+                      for k in range(seg)], b + Vector((0.02, 0, 0)), "timber", 0.9)
+        p.stone(a + Vector((-0.2, 0, -0.32)), (0.35, 1.2, 1.15), 10 if lod == 0 else 5, "soil", rng=_rk(p, 0), jitter=0.25, lo=0.4)
+        if lod == 0:
+            for t, s in ((0.3, 1), (0.6, -1)):
+                m = a.lerp(b, t)
+                p.tube(m, m + Vector((0.4, s * 0.9, 0.6)), 0.12, 0.0, 4, "bark", 0.7, cap=False)
+            p.blob(a.lerp(b, 0.5) + Vector((0, 0, 0.35)), 0.45, 1, "moss", squash=0.35, rough=0.25, shade=0.85)
+        return
+    if kind == 1:
+        pts = [Vector((-2.4, 0.2, 0.15)), Vector((-0.6, -0.2, 0.3)), Vector((1.0, 0.25, 0.22)), Vector((2.5, -0.15, 0.12))]
+        rr = [0.3, 0.26, 0.2, 0.12]
+        steps = 3 if lod == 0 else 2
+        idx = [0, 1, 2, 3] if lod == 0 else [0, 2, 3]
+        for i in range(len(idx) - 1):
+            p.tube(pts[idx[i]], pts[idx[i + 1]], rr[idx[i]], rr[idx[i + 1]], 5 if lod == 0 else 4, "daub",
+                   lambda co: 0.5 + 0.5 * _clamp01(co.z / 0.5), cap=False)
+        if lod == 0:
+            for c, d in ((pts[1], Vector((0.5, 0.9, 0.35))), (pts[2], Vector((0.6, -0.8, 0.2))), (pts[0], Vector((-0.6, -0.5, 0.4)))):
+                p.tube(c, c + d, 0.1, 0.0, 4, "daub", 0.8, cap=False)
+        return
+    seg = 6 if lod == 0 else 4
+    p.tube((0, 0, -0.2), (0, 0, 0.75), 0.5, 0.45, seg, "bark", lambda co: 0.4 + 0.45 * _clamp01(co.z / 0.75), cap=False)
+    top = [p.bm.verts.new((math.cos(k / seg * math.tau) * 0.45, math.sin(k / seg * math.tau) * 0.45, 0.75 + (0.08 if k % 2 else 0.0)))
+           for k in range(seg)]
+    _ring_fan(p, top, (0.05, 0, 0.77), "timber", 0.95)
+    for k in range(4 if lod == 0 else 2):
+        a = k / 4 * math.tau + 0.4
+        p.tube((math.cos(a) * 0.3, math.sin(a) * 0.3, 0.35), (math.cos(a) * 1.0, math.sin(a) * 1.0, -0.1), 0.18, 0.0, 3, "bark", 0.55,
+               cap=False)
+    if lod == 0:
+        p.blob((0.35, -0.3, 0.1), 0.35, 1, "moss", squash=0.5, rough=0.25, shade=0.75)
 
 
 # --- Ruins ---------------------------------------------------------------------------------------
@@ -1888,10 +2737,10 @@ def early_worker(p, lod, load):
 def _families():
     T = lambda f, a: (lambda p, lod: f(p, lod, a))
     return {
-        "tree_conifer": ("trees", [("young", T(conifer, 0)), ("mature", T(conifer, 1)), ("old", T(conifer, 2))], "conifer"),
-        "tree_broadleaf": ("trees", [("young", T(broadleaf, 0)), ("mature", T(broadleaf, 1)), ("old", T(broadleaf, 2))], "broadleaf"),
-        "tree_palm": ("trees", [("young", T(palm, 0)), ("mature", T(palm, 1)), ("old", T(palm, 2))], "palm"),
-        "tree_scrub": ("trees", [("young", T(scrub, 0)), ("mature", T(scrub, 1)), ("old", T(scrub, 2))], "scrub"),
+        "tree_conifer": ("trees", [("young", T(conifer, 0)), ("mature", T(conifer, 1)), ("old", T(conifer, 2))], "lod2"),
+        "tree_broadleaf": ("trees", [("young", T(broadleaf, 0)), ("mature", T(broadleaf, 1)), ("old", T(broadleaf, 2))], "lod2"),
+        "tree_palm": ("trees", [("young", T(palm, 0)), ("mature", T(palm, 1)), ("old", T(palm, 2))], "lod2"),
+        "tree_scrub": ("trees", [("young", T(scrub, 0)), ("mature", T(scrub, 1)), ("old", T(scrub, 2))], "lod2"),
         "crop_field": ("farm", [("ripe", T(crop_field, 0)), ("harvested", T(crop_field, 1)), ("fallow", T(crop_field, 2))], None),
         "livestock_pen": ("farm", [("settled", T(pen, 0)), ("worn", T(pen, 1)), ("abandoned", T(pen, 2))], None),
         "hut": ("buildings", [("settled", T(hut, 0)), ("worn", T(hut, 1)), ("abandoned", T(hut, 2))], None),
@@ -1905,7 +2754,20 @@ def _families():
         "ways": ("ways", [("track", lambda p, lod: track(p, lod)), ("paved", lambda p, lod: paved(p, lod)),
                           ("bridge", lambda p, lod: bridge(p, lod))], None),
         "walls": ("walls", [("field_wall", T(stone_wall, 0)), ("terrace_step", T(stone_wall, 1)), ("gate_wall", T(stone_wall, 2))], None),
-        "boulders": ("rocks", [("rounded", T(boulder, 0)), ("slab", T(boulder, 1)), ("split", T(boulder, 2))], "boulder"),
+        "boulders": ("rocks", [("rounded", T(boulder, 0)), ("slab", T(boulder, 1)), ("split", T(boulder, 2))], "lod2"),
+        # A Richer Landscape: rocks (LOD0, LOD1, CARD) and ground cover (LOD0, LOD1; the terrain is its far form).
+        "bank_stones": ("rocks", [("pebbles", T(bank_stones, 0)), ("cobbles", T(bank_stones, 1)), ("boulders", T(bank_stones, 2))], "lod2"),
+        "outcrop": ("rocks", [("tor", T(outcrop, 0)), ("ledge", T(outcrop, 1)), ("crag", T(outcrop, 2))], "lod2"),
+        "scree": ("rocks", [("talus", T(scree, 0)), ("gravel", T(scree, 1)), ("erratic", T(scree, 2))], "lod2"),
+        "basalt": ("rocks", [("columns", T(basalt, 0)), ("cone", T(basalt, 1)), ("flow", T(basalt, 2))], "lod2"),
+        "arid_rock": ("rocks", [("mesa", T(arid_rock, 0)), ("butte", T(arid_rock, 1)), ("arch", T(arid_rock, 2))], "lod2"),
+        "coast_rock": ("rocks", [("stack", T(coast_rock, 0)), ("skerry", T(coast_rock, 1)), ("shelf", T(coast_rock, 2))], "lod2"),
+        "grass": ("ground", [("tuft", T(grass, 0)), ("meadow", T(grass, 1)), ("dry", T(grass, 2))], None),
+        "shrub": ("ground", [("heather", T(shrub, 0)), ("bare", T(shrub, 1)), ("flowering", T(shrub, 2))], None),
+        "flowers": ("ground", [("lupin", T(flowers, 0)), ("meadow", T(flowers, 1)), ("red", T(flowers, 2))], None),
+        "reeds": ("ground", [("reeds", T(reeds, 0)), ("rushes", T(reeds, 1)), ("cattail", T(reeds, 2))], None),
+        "cactus": ("ground", [("column", T(cactus, 0)), ("prickly", T(cactus, 1)), ("barrel", T(cactus, 2))], None),
+        "deadwood": ("ground", [("trunk", T(deadwood, 0)), ("driftwood", T(deadwood, 1)), ("stump", T(deadwood, 2))], None),
         "ruins": ("ruins", [("collapsed_wall", T(ruin, 0)), ("overgrown_foundation", T(ruin, 1)), ("fallen_hearth", T(ruin, 2))], None),
         "early": ("early", [
             ("hide", T(early_shelter, False)), ("banked", T(early_shelter, True)),
@@ -1989,23 +2851,17 @@ def build_family(name, root, export=True):
     counts = {}
     x = 0.0
     for vi, (vname, fn) in enumerate(variants):
-        for lod in (0, 1):
-            p = Part(seed=hash((name, vname)) & 0xFFFF)
+        # A seed from the names (str hash() changes with every Python run), so a rebuild is the same mesh.
+        seed = zlib.crc32(("%s/%s" % (name, vname)).encode()) & 0xFFFF
+        # `card` set: the variant's own function draws its CARD at lod 2.
+        for lod in ((0, 1, 2) if card else (0, 1)):
+            p = Part(seed=seed)
             fn(p, lod)
-            counts["%s_LOD%d" % (vname, lod)] = p.tri_count()
-            ob = p.finish("%s_%s_LOD%d" % (name, vname, lod), coll)
+            tag = "CARD" if lod == 2 else "LOD%d" % lod
+            ob = p.finish("%s_%s_%s" % (name, vname, tag), coll)
+            counts["%s_%s" % (vname, tag)] = sum(len(f.vertices) - 2 for f in ob.data.polygons)
             ob.data.materials.append(mat)
             ob.location = (x, lod * 30.0, 0.0)
-        if card:
-            p = Part(seed=vi)
-            if card == "boulder":
-                boulder_card(p, vi)
-            else:
-                tree_card(p, card, vi)
-            counts["%s_CARD" % vname] = p.tri_count()
-            ob = p.finish("%s_%s_CARD" % (name, vname), coll)
-            ob.data.materials.append(mat)
-            ob.location = (x, 60.0, 0.0)
         x += 30.0
     out_dir = os.path.join(root, folder)
     os.makedirs(out_dir, exist_ok=True)

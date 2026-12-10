@@ -30,7 +30,8 @@ bpy.ops.wm.read_homefile(use_empty=True)
 scene = bpy.context.scene
 fam = societas_art._families()
 row = 0
-size = {"trees": 22.0, "farm": 26.0, "buildings": 22.0, "harbour": 14.0, "boats": 18.0, "vehicles": 6.0, "people": 3.5, "props": 5.0, "ways": 16.0, "walls": 12.0, "rocks": 6.0, "ruins": 10.0,
+size = {"trees": 22.0, "outcrop": 12.0, "basalt": 12.0, "arid_rock": 14.0, "coast_rock": 10.0, "scree": 9.0, "bank_stones": 10.0,
+        "deadwood": 7.0, "farm": 26.0, "buildings": 22.0, "harbour": 14.0, "boats": 18.0, "vehicles": 6.0, "people": 3.5, "props": 5.0, "ways": 16.0, "walls": 12.0, "rocks": 6.0, "ground": 3.0, "ruins": 10.0,
         "defences": 12.0, "works": 14.0, "shrines": 12.0, "seats": 26.0}
 y = 0.0
 max_x = 0.0
