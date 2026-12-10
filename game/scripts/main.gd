@@ -560,19 +560,6 @@ func _sync_era() -> void:
 		ui.on_part2_started()
 
 
-func replay_film() -> void:
-	if not locked():
-		return
-	set_tool(-1)
-	if ui:
-		ui.visible = false
-	if history_panel.visible:
-		history_panel.toggle()
-	if chronicles_panel.visible:
-		chronicles_panel.toggle()
-	film.play(state)
-
-
 func _on_film_finished() -> void:
 	if ui:
 		ui.visible = true

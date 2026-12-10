@@ -13,7 +13,7 @@ These briefs own their scope and checks. This page does not assign more work to 
 
 Part 1 is worldbuilding. The eons film is the handoff: it can show how an earlier choice shaped the landscape and what the first people will face. Part 2 is the game that follows. It inherits the actual world and its consequences, without messages that tell the player what they changed or repeat the effect they intended. Let settlement, trade, and terrain show the result.
 
-Use [The Hard World's Film](the-hard-worlds-film-kickoff.md) to test that handoff. This is not a separate sprint.
+Use [The Hard World's Film](the-hard-worlds-film.md) to test that handoff. This is not a separate sprint.
 
 ## Keep aspirations player-led
 

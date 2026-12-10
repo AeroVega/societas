@@ -29,6 +29,7 @@
 #   --peoples-shots=<dir>      commit the default planet, let peoples part, meet and raid; capture them, the chronicles and a moved river (sprint 7)
 #   --memory-shots=<dir> --save=<path>  load the walkthrough's save, move its river, capture the place before and after a flood its people remember (sprint 8)
 #   --motion-shots=<dir> --save=<path> [--stage=<name>]  open a Part 2 save paused and capture sprint 9's views (scripts/motion_shots.gd)
+#   --film-shots=<dir> --world=<earth|winter|arid|volcanic|locked>  build a contrasting world, commit it and capture its film (scripts/film_shots.gd)
 #   --start-shots=<dir> --start-at=<polar|lat,lon>  the start picker and the opening on a chosen start (scripts/start_shots.gd)
 #   --land-shots=<dir> --save=<path> [--stage=<name>]  open a Part 2 save paused and capture sprint 10's views (scripts/land_shots.gd)
 #   --trade-shots=<dir> --save=<path> --stage=<name>  open a walkthrough save paused and capture sprint 11's views (scripts/trade_shots.gd)
@@ -83,6 +84,8 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/memory_shots.gd").new().run(main, opts["memory-shots"], String(opts.get("save", "")))
 	elif opts.has("motion-shots"):
 		await load("res://scripts/motion_shots.gd").new().run(main, opts["motion-shots"], String(opts.get("save", "")), String(opts.get("stage", "")))
+	elif opts.has("film-shots"):
+		await load("res://scripts/film_shots.gd").new().run(main, opts["film-shots"], String(opts.get("world", "earth")))
 	elif opts.has("start-shots"):
 		await load("res://scripts/start_shots.gd").new().run(main, opts["start-shots"])
 	elif opts.has("land-shots"):

@@ -1509,6 +1509,33 @@ Dictionary SimCore::get_state() const {
     }
     eon["milestones"] = milestones;
     eon["seeds"] = seeds;
+    // The hard world's film: what it dwells on, the closing dials and one of the player's choices.
+    Dictionary film;
+    Array film_beats, film_dials;
+    for (const auto &b : s.film.beats) {
+        Dictionary e;
+        e["hardship"] = b.hardship;
+        e["feature"] = b.feature;
+        e["score"] = b.score;
+        e["direction"] = to_godot(b.place);
+        e["title"] = String::utf8(b.title.c_str());
+        e["where"] = String::utf8(b.where.c_str());
+        e["cause"] = String::utf8(b.cause.c_str());
+        film_beats.push_back(e);
+    }
+    for (const auto &dl : s.film.dials) {
+        Dictionary e;
+        e["name"] = String::utf8(dl.name.c_str());
+        e["value"] = dl.value;
+        e["story"] = String::utf8(dl.story.c_str());
+        film_dials.push_back(e);
+    }
+    film["beats"] = film_beats;
+    film["dials"] = film_dials;
+    film["time_years"] = s.film.time_years;
+    film["choice_title"] = String::utf8(s.film.choice_title.c_str());
+    film["choice_text"] = String::utf8(s.film.choice_text.c_str());
+    eon["film"] = film;
     d["eon"] = eon;
     const core::Species &sp = s.species;
     Dictionary species;

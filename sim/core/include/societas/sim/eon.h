@@ -127,10 +127,57 @@ struct Milestone {
     bool load(ByteReader &r);
 };
 
+// What the film dwells on for a hard world (the hard world's film). A world's
+// hardships (sim/hardships.h) are read at the commit; each one that reads at
+// least film::kDominantScore across the land the people will know gets a beat of
+// its own, at the place the survey found it, with the survey's own cause.
+// The camera, timing and extra wording are the film's; which hardships appear,
+// where and why come from here. A world with none gets the Earth-like film.
+namespace film {
+constexpr double kDominantScore = 0.45;  // the same line the start's "it asks of them" uses
+// Volcanic risk reads as the share of the land the people could choose from that
+// lies inside a recorded lava province's reach, so it sits on a far smaller scale
+// (a world with no province reads exactly 0): its line is a fiftieth.
+constexpr double kVolcanicLine = 0.02;
+constexpr int kMaxBeats = 3;             // however hard the world, the film dwells on at most three
+}  // namespace film
+
+struct FilmBeat {
+    int32_t hardship = 0;       // a Hardship (sim/hardships.h)
+    int32_t feature = 0;        // which cause the survey found there
+    double score = 0.0;         // the stage reading, 0 to 1
+    Vec3 place{0.0, 0.0, 1.0};  // where the survey found it at its strongest
+    std::string title;          // "A desert between peoples"
+    std::string where;          // the survey's region and coordinates
+    std::string cause;          // the survey's cause, then what it asks of the people
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
+};
+
+// The film's closing summary: the Part 1 dials, each with the story behind it.
+struct FilmDial {
+    std::string name;   // "Ease", "Steadiness", "Time", "The start"
+    double value = 0.0; // 0 to 1; for Time, the years
+    std::string story;  // what in the world made it so
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
+};
+
+struct FilmPlan {
+    std::vector<FilmBeat> beats;  // the dominant hardships, hardest first
+    std::vector<FilmDial> dials;  // Ease, Steadiness, Time, The start
+    double time_years = 0.0;      // from the commit to the first tool users (the hardship curve)
+    std::string choice_title;     // one result of a Part 1 choice at the start (empty: none the simulation supports)
+    std::string choice_text;
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
+};
+
 // The history from the commit to the first tool users (saved).
 struct EonHistory {
     double commit_years = -1.0;     // when the player committed (-1: not yet)
     std::vector<Milestone> milestones;  // in time order, World first, ToolUsers last
+    FilmPlan film;                      // what the film dwells on (the hard world's film)
     std::vector<StorySeed> seeds;       // as they stood at the commit
     // When life reached each climate (coarse) cell, million years of the
     // planet's age; kNeverMyr where it never did. Sea cells: sea life,

@@ -343,8 +343,29 @@ func _age_of_life() -> void:
 	_check(main.film.t > t, "and continues")
 	_check(main.globe.film_eon >= main.state["eon"]["commit_years"] / 1e6, "the film moves the age the globe shows")
 	_check(main.film._title.text == main.state["eon"]["milestones"][main.film.beat]["title"], "each milestone has its caption")
+	# The hard world's film: the beats follow the simulation's hardships, the span follows Time and is bounded.
+	var eon_state: Dictionary = main.state["eon"]
+	var planned := EonFilm.plan(eon_state)
+	var film_beats: Array = eon_state["film"]["beats"]
+	_check(planned.size() == 5 + film_beats.size() and main.film.beats.size() == planned.size(),
+		"the film has the five milestones and a beat for each dominant hardship the simulation found")
+	_check(main.film.total <= EonFilm.MAX_SECONDS and main.film.total > 0.0 and is_equal_approx(main.film.total, EonFilm.length_of(eon_state)),
+		"and its length is bounded and follows Time")
+	for i in film_beats.size():
+		_check(String(planned[4 + i]["title"]) == String(film_beats[i]["title"]) and planned[4 + i]["hardship"] == int(film_beats[i]["hardship"]),
+			"each hardship beat is the simulation's own reading")
+	_check(eon_state["film"]["dials"].size() == 4 and float(eon_state["film"]["time_years"]) > 0.0, "the film carries the dials and Time")
+	_check(main.film._clock.text.contains("billion years"), "the film shows how far the eons have run")
 	main.film.skip()
 	_check(main.film.done and main.region_view.active, "skipping goes to the species' homeland")
+	_check(main.film._summary.visible and main.film._summary_box.get_child_count() >= 9,
+		"the film ends on the dials, each with its story")
+	# The film can be replayed from its own controls, and skipped again.
+	_check(main.film._replay_button.visible and main.film._meet_button.visible, "the film offers Replay and Meet them")
+	main.film.replay()
+	_check(main.film.playing and not main.film.done and not main.film._summary.visible and not main.region_view.active,
+		"the film can be replayed")
+	main.film.skip()
 	_check(main.region_view.mesh_vertex_count > 0, "with close-up terrain over the known land")
 	var center: Vector3 = main.state["species"]["direction"]
 	var a: Array = main.sim.get_region_mesh(center, 350.0, 64, RegionView.EXAGGERATION)
@@ -501,6 +522,16 @@ func _age_of_life() -> void:
 	main.toggle_chronicles()
 	_key(KEY_ESCAPE)
 	_check(not UiMotion.is_shown(main.chronicles_panel) and not main.pause_menu.is_open, "and the chronicles")
+	# The shortcuts reach the people's record and the chronicles, and nothing planetary.
+	_key(KEY_Y)
+	_check(UiMotion.is_shown(main.history_panel) and not UiMotion.is_shown(main.chronicles_panel), "Y opens the record")
+	_check(main.history_panel._box.get_children().any(func(c): return c is Label and (c as Label).text == "The record"),
+		"and it is the people's record")
+	_key(KEY_L)
+	_check(UiMotion.is_shown(main.chronicles_panel) and not UiMotion.is_shown(main.history_panel), "L opens the chronicles in its place")
+	_key(KEY_L)
+	_check(not UiMotion.is_shown(main.chronicles_panel) and not UiMotion.is_shown(main.history_panel),
+		"and nothing reopens a planetary panel")
 	# A game loaded in Part 2: its last stop is history, not news.
 	var gauge_before_save: Dictionary = main.state["society"].get("river_gauge", {}).duplicate()
 	var saves0: int = main.state.get("saves_done", 0)
@@ -530,7 +561,13 @@ func _age_of_life() -> void:
 	main.set_paused(true)
 	main.history_panel.refresh(true)
 	await tree.process_frame
-	_check(main.history_panel._box.get_child_count() > 10, "the history lists the eons and the society's years")
+	_check(main.history_panel._box.get_child_count() > 4, "the record lists the society's years")
+	for m in main.state["eon"]["milestones"]:
+		_check(not main.history_panel._box.get_children().any(func(c): return c is Label and (c as Label).text == String(m["title"])),
+			"the sidebar holds no planet milestone: " + String(m["title"]))
+	_check(not main.history_panel._box.get_children().any(func(c): return c is Button and (c as Button).text.contains("Replay")),
+		"Part 2's sidebar has no eons replay entry")
+	_check(not main.has_method("replay_film"), "and nothing but the film itself replays the eons")
 	var rec: Array = main.sim.get_record()
 	_check(not rec.is_empty(), "the society's record has entries")
 	main.show_record_chain(int(rec[-1]["id"]))
@@ -738,13 +775,6 @@ func _age_of_life() -> void:
 		and SocietyView.route_flow({"food_ab": 3.0}, 0.0) == 0.0,
 		"a route's pulse follows the goods' way, both ways stays put, none is still")
 	main.set_tool_target(Vector3.ZERO)
-	# Review B9: replaying the film disarms the armed tool (the salt tool is armed above).
-	main.weather_tool = main.REVEAL_TOOL
-	main.replay_film()
-	_check(main.film.playing and not main.region_view.active, "the film can be replayed")
-	_check(main.weather_tool == -1, "and the tool armed before is put down")
-	main.film.skip()
-	main.film._finish()
 	# Back to the designed world, to begin again.
 	# Review B9: nothing armed or held carries over to the loaded world.
 	main.act_kind = 1
