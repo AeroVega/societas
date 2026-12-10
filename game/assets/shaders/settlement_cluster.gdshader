@@ -15,7 +15,10 @@ global uniform float u_planet_time;
 
 uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
 uniform float day_night = 1.0;
+uniform float night_level = 0.03;
 uniform float huts_shown = 1.0;  // sprint 13: 0 where the places' models stand for the village (region view)
+uniform float cluster_near = 0.072;   // ~460 km / 6371 km where regional clusters start scaling in
+uniform float cluster_blend = 0.014;  // ~90 km blend width around cluster_near
 
 varying vec4 v_col;
 varying vec4 v_custom;
@@ -42,7 +45,13 @@ void vertex() {
 		float hut = floor(UV.y / 0.05 + 0.5);
 		float level = INSTANCE_CUSTOM.w;
 		float shown = level < 0.5 ? 1.0 : (level < 1.5 ? 3.0 : 7.0);
-		if (hut >= shown || huts_shown < 0.5 || level < 0.0) part_scale = 0.0;
+		if (hut >= shown || level < 0.0) {
+			part_scale = 0.0;
+		} else if (huts_shown < 0.5) {
+			vec3 inst_origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+			float cam_d = distance(CAMERA_POSITION_WORLD, inst_origin);
+			part_scale *= 0.72 * smoothstep(cluster_near - cluster_blend, cluster_near + cluster_blend, cam_d);
+		}
 	}
 	VERTEX *= part_scale;
 
@@ -91,15 +100,20 @@ void fragment() {
 		float alert = v_custom.z;
 
 		// Natural architectural palette subtly keyed to way of life & status.
-		vec3 plaza_col = vec3(0.50, 0.44, 0.34);
+		vec3 plaza_col = vec3(0.20, 0.17, 0.12);
 		vec3 wall_col = mix(vec3(0.68, 0.60, 0.48), vec3(0.76, 0.72, 0.64), step(0.5, way));
-		vec3 thatch_roof = mix(vec3(0.58, 0.46, 0.30), vec3(0.68, 0.40, 0.26), step(0.5, way));
-		// Tint roofs gently with the people's / status colour so settlements remain readable at a glance.
-		vec3 roof_col = mix(thatch_roof, v_col.rgb, 0.48 + 0.32 * alert);
+		vec3 thatch_roof = mix(vec3(0.58, 0.46, 0.30), vec3(0.66, 0.44, 0.28), step(0.5, way));
+		if (huts_shown < 0.5) {
+			wall_col *= 0.62;
+			thatch_roof *= 0.68;
+		}
+		// In regional view keep roofs natural warm thatch/terracotta, warming when under stress.
+		float status_w = (huts_shown < 0.5) ? (0.18 + 0.45 * alert) : (0.48 + 0.32 * alert);
+		vec3 roof_col = mix(thatch_roof, v_col.rgb * ((huts_shown < 0.5) ? 0.82 : 1.0), status_w);
 
 		vec3 col = v_part_type < 0.25 ? plaza_col : (v_part_type < 0.72 ? wall_col : roof_col);
 		// Slight ambient occlusion at building bases.
-		float ao = v_part_type < 0.25 ? 0.78 : (v_part_type < 0.72 ? 0.88 : 1.0);
+		float ao = v_part_type < 0.25 ? 0.80 : (v_part_type < 0.72 ? 0.88 : 1.0);
 
 		// Warm hearth-fire glow on central roofs & windows at dusk/night, or warning pulse when hungry.
 		float hearth_mask = step(0.30, v_part_type) * step(v_part_type, 0.72);
@@ -111,7 +125,7 @@ void fragment() {
 		METALLIC = 0.0;
 		SPECULAR = 0.14;
 		// Gentle daytime skylight fill keeps shaded roof slopes warm terracotta instead of pitch black.
-		vec3 sky_fill = col * ao * vec3(0.20, 0.22, 0.26) * day;
+		vec3 sky_fill = col * ao * vec3(0.20, 0.22, 0.26) * day + col * night_level * 0.35 * night;
 		EMISSION = (sky_fill + night_hearth * (0.35 + 0.65 * v_custom.x) + alert_glow + col * (0.14 + 0.12 * ndotl) * (1.0 - day_night));
 	}
 }

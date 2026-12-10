@@ -25,7 +25,7 @@ func run(main: Node, output: String, save: String, reference: String, capture_mo
 		print("Loading landscape save ", save, " (", bytes.size(), " bytes)")
 		world.sim.load_bytes(bytes)
 		world.set_paused(true)
-		world._forget_life()
+		world._forget_planet()
 	var deadline := Time.get_ticks_msec() + 20000
 	while not world.state.get("locked", false) or world.state.get("busy", true):
 		await tree.process_frame

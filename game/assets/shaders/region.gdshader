@@ -11,6 +11,8 @@ render_mode cull_back, depth_draw_opaque;
 #include "res://assets/shaders/river_water.gdshaderinc"
 
 uniform float tree_density[16];
+uniform vec2 forest_handoff_km = vec2(136.0, 200.0);
+uniform vec2 boulder_handoff_km = vec2(157.0, 233.0);
 
 varying vec4 v_pack_a;     // elev, smooth_elev, temp, precip
 varying vec4 v_pack_b;     // ice, wind_u, wind_v, annual_t
@@ -124,12 +126,13 @@ void fragment() {
 			river = river_surface(v_river_km, river_aa, above, land);
 		}
 		float view_dist = length(VERTEX);
-		float forest_cover = smoothstep(0.28, 0.92, v_tree_density);
-		forest_cover *= smoothstep(93.0, 215.0, view_dist * radius_m * 0.001) * society_on;
-		forest_cover *= 1.0 - smoothstep(0.52, 0.85, v_pop_density);
+		float cam_d_km = view_dist * radius_m * 0.001;
+		float forest_cover = smoothstep(0.06, 0.88, v_tree_density) * smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on * (1.0 - smoothstep(0.52, 0.85, v_pop_density));
+		float boulder_gate = smoothstep(boulder_handoff_km.x * 0.75, boulder_handoff_km.y, cam_d_km);
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 4200.0, forest_cover, river.wet * river.coverage
+			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 4200.0,
+			forest_cover, river.wet * river.coverage, boulder_gate
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;
@@ -154,9 +157,9 @@ void fragment() {
 		}
 
 		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
-		float aerial = smoothstep(0.04, 0.28, view_dist) * (1.0 - u_zoom_blend);
+		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend);
 		vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, v_air.x, v_air.y);
-		col = mix(col, sky_haze, aerial * 0.36);
+		col = mix(col, sky_haze, aerial * 0.28);
 
 		// Subtle dusk glow & night fill.
 		float sun_h = dot(up, sun_dir);

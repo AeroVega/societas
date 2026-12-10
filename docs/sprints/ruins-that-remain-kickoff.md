@@ -8,7 +8,7 @@ The [design notes](../design-notes.md#a-world-with-memory) set the rule: memory 
 
 ## When to start
 
-Start after [Peoples You Can Tell Apart](peoples-you-can-tell-apart-kickoff.md) has landed on `main`, since a ruin should keep the look of the people who built it. The sprint also builds on [Far-View Scenery](far-view-scenery-kickoff.md) so ruins read at regional distance.
+Start after [Peoples You Can Tell Apart](peoples-you-can-tell-apart-kickoff.md) has landed on `main`, since a ruin should keep the look of the people who built it. The sprint also builds on [Far-View Scenery](far-view-scenery.md) so ruins read at regional distance.
 
 ## Start from the current game
 

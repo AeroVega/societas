@@ -5,7 +5,7 @@ This document summarizes the four-pass graphics upgrade implemented across the G
 ## Quality presets and the renderer (Sprint 12)
 
 - **Vulkan through Forward+:** `project.godot` sets `rendering_device/driver` and `driver.windows` to `vulkan`, with no Direct3D 12 fallback. The benchmark reports the driver the game actually got.
-- **Three presets** (`game/scripts/graphics_quality.gd`, the one table): Low, Medium and High, chosen in Options. High is the default and the look the passes below describe; the values in Pass 3 are High's. Low renders 3D at 75% and upscales with FSR, uses 2048-texel shadows with two splits, no MSAA, no ambient occlusion or indirect light; Medium uses 2048-texel shadows, 2× MSAA and ambient occlusion, without indirect light. Only High's frame rate has been benchmarked.
+- **Three presets** (`game/scripts/graphics_quality.gd`, the one table): Low, Medium and High, chosen in Options. High is the default and the look the passes below describe; the values in Pass 3 are High's. Low renders 3D at 75% and upscales with FSR, uses 2048-texel shadows with two splits, no MSAA, no ambient occlusion or indirect light; Medium uses 2048-texel shadows, 2× MSAA and ambient occlusion, without indirect light. `"scenery_range"` scales scenery, place, activity, trade, and cluster handoff distances (`0.65`, `0.85`, `1.0`) without dropping any family, and all three presets are benchmarked along the far-view paths.
 - A new knob is one more entry in the table plus one line in `apply()`, or in the view that reads it.
 
 ## Sprint 14: believability
@@ -15,6 +15,10 @@ Scenery and places stand only on land as drawn, off the drawn rivers (`river_mas
 ## A Believable Landscape
 
 The regional surface shades river water from the same reach segments that keep scenery clear. An indexed grid lets the shader sample neighbouring segments at a junction and fade the channel into coastal water. Seasonal flow still drives water colour and surface detail. The regional forest pattern uses the same biome density as the tree placements, and crowns change mesh at staggered distances. See the [sprint report](sprints/a-believable-landscape.md).
+
+## Far-View Scenery
+
+Every asset family extends cleanly to oblique horizon and pulled-back views without popping or regressing frame times (`scenery_range`: `0.65` Low, `0.85` Medium, `1.0` High). `boulders` gain low-poly `CARD` meshes handing into rocky talus/scree (`region.gdshader` / `planet_surface.gdshaderinc`); `PlacesView` pairs tiered `fade_out` `LOD1` MultiMeshes (kept static with `Node3D.visible` tier culling) with a single-draw `FarRoads` ribbon (`far_road.gdshader`) and season-synced `4.8 km` quilted fields; `TownActivityView` and `TradeView` shed the close-up `zoom_band` cliff via paired `LOD0`/`LOD1` MultiMeshes; `Settlements` and `Marks` blend cleanly at regional distance (`settlement_cluster.gdshader`, `far_mark.gdshader`); `SceneryView` uses 6-plane frustum culling and staggered per-frame uploads; and `Globe` renders an altitude-gated daylight `HorizonSky` dome (`horizon_sky.gdshader`). See the [sprint report](sprints/far-view-scenery.md).
 
 ## Pass 1 — Procedural Triplanar Terrain & Bathymetric Water
 

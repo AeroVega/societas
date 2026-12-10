@@ -17,11 +17,15 @@ const TILE_KM := 20.0
 const SPACING_KM := 1.2             # the sampling grid inside a tile (up to two trees a sample)
 const TREE_BANDS := [24.0, 72.0, 168.0]  # km from the camera: LOD0, LOD1, CARD
 const BAND_BLEND := [5.0, 15.0, 32.0]  # stagger switches by this distance on either side
+const BOULDER_BANDS := [24.0, 74.0, 175.0]
+const BOULDER_BLEND := [5.0, 15.0, 32.0]
+const TREE_FADE_KM := 30.0
+const BOULDER_FADE_KM := 32.0
 const TILE_REACH := TILE_KM * 0.73     # tile diagonal from its centre, including placement jitter
 const TILES_PER_FRAME := 1          # sampled per frame (the core's calls run on the main thread)
 const RESCAN_S := 0.25
 const REBUILD_S := 0.23             # new tiles and band changes are drawn at most this often
-const UPLOAD_US := 650             # buffer uploads a frame (µs)
+const UPLOAD_US := 300             # buffer uploads a frame (µs)
 const MAX_TILES := 1400             # tiles held before the farthest out of sight are forgotten
 
 const DRY_MIN_M := 2.0              # a sample is land when the drawn ground stands this far above the sea
@@ -76,6 +80,19 @@ var _tile_serial := 0
 var _seen_version := -1
 var _uploads := {}                  # mesh key -> [signature, tile parts] to be uploaded
 var _mk_sig := {}               # mesh key -> the tiles and bands its buffer holds
+var _band_spec_key := ""
+var _item_meta := {}            # item key -> [shift, LOD0 mk, LOD1 mk, CARD mk]
+
+
+static func band_spec(fam: String, rs: float) -> Dictionary:
+	var is_boulder := fam == "boulders"
+	var raw_b: Array = BOULDER_BANDS if is_boulder else TREE_BANDS
+	var raw_bl: Array = BOULDER_BLEND if is_boulder else BAND_BLEND
+	return {
+		"bands": [float(raw_b[0]) * rs, float(raw_b[1]) * rs, float(raw_b[2]) * rs],
+		"blend": [float(raw_bl[0]) * rs, float(raw_bl[1]) * rs, float(raw_bl[2]) * rs],
+		"fade": (BOULDER_FADE_KM if is_boulder else TREE_FADE_KM) * rs,
+	}
 
 
 func setup(main_node: Node) -> void:
@@ -93,8 +110,9 @@ func setup(main_node: Node) -> void:
 		var fam: String = key.get_slice("/", 0)
 		if fam.begins_with("tree_"):
 			_make(key, plant_mat)
-		elif fam == "boulders" and not key.ends_with("CARD"):
+		elif fam == "boulders":
 			_make(key, stone_mat)
+	_apply_bands(true)
 
 
 func _make(key: String, mat: ShaderMaterial) -> void:
@@ -157,32 +175,62 @@ func _step() -> void:
 		_frame = RegionView.frame_at(rv.center)
 		_planet_km = main.state.get("params", {}).get("radius_km", 6371.0)
 		_biomes = main.sim.get_texture_b()
-		for key in _mmi:
-			var instance: MultiMeshInstance3D = _mmi[key]
-			var band := ["LOD0", "LOD1", "CARD"].find(String(key).get_file())
-			instance.set_instance_shader_parameter("foliage_range", true)
-			instance.set_instance_shader_parameter("lod_near", 0.0 if band == 0 else TREE_BANDS[band - 1] / _planet_km)
-			instance.set_instance_shader_parameter("lod_far", TREE_BANDS[band] / _planet_km)
-			instance.set_instance_shader_parameter("foliage_blend", Vector2(
-				0.0 if band == 0 else BAND_BLEND[band - 1], BAND_BLEND[band]) / _planet_km)
+		_apply_bands(true)
+	else:
+		_apply_bands(false)
 	_collect()
 	var cam: Camera3D = rv.camera
 	if cam == null:
 		return
 	var now := Time.get_ticks_msec()
-	if now - _scan_ms >= RESCAN_S * 1000.0 or cam.global_position.distance_to(_last_cam) * _planet_km > 5.0:
+	if now - _scan_ms >= RESCAN_S * 1000.0 or cam.global_position.distance_to(_last_cam) * _planet_km > 8.0:
 		_scan_ms = now
 		_last_cam = cam.global_position
 		var ts := Time.get_ticks_usec()
 		_scan(cam)
 		main._prof("scenery_scan", ts)
-	if _dirty and now - _rebuild_ms >= REBUILD_S * 1000.0:
+	elif _dirty and now - _rebuild_ms >= REBUILD_S * 1000.0:
 		_rebuild_ms = now
 		_dirty = false
 		_rebuild_if_changed()
 	elif not _uploads.is_empty():
 		_upload()
-	_request()
+	else:
+		_request()
+
+
+func apply_quality() -> void:
+	_apply_bands(true)
+	_bands_key = ""
+	_scan_ms = 0
+	_dirty = true
+
+
+func _apply_bands(force: bool) -> void:
+	var rs := GraphicsQuality.range_scale()
+	var sk := "%.1f|%.2f" % [_planet_km, rs]
+	if not force and sk == _band_spec_key:
+		return
+	_band_spec_key = sk
+	for key in _mmi:
+		var instance: MultiMeshInstance3D = _mmi[key]
+		var fam := String(key).get_slice("/", 0)
+		var spec := band_spec(fam, rs)
+		var bands: Array = spec["bands"]
+		var blends: Array = spec["blend"]
+		var band := ["LOD0", "LOD1", "CARD"].find(String(key).get_file())
+		instance.set_instance_shader_parameter("foliage_range", true)
+		instance.set_instance_shader_parameter("lod_near", 0.0 if band == 0 else float(bands[band - 1]) / _planet_km)
+		instance.set_instance_shader_parameter("lod_far", float(bands[band]) / _planet_km)
+		instance.set_instance_shader_parameter("foliage_blend", Vector2(
+			0.0 if band == 0 else float(blends[band - 1]), float(blends[band])) / _planet_km)
+		instance.set_instance_shader_parameter("fade_out", (float(spec["fade"]) / _planet_km) if band == 2 else 0.0)
+	var t_far := band_spec("tree_conifer", rs)
+	var b_far := band_spec("boulders", rs)
+	main.region_view.set_scenery_handoffs(
+		Vector2(float(t_far["bands"][2]) - float(t_far["blend"][2]), float(t_far["bands"][2]) + float(t_far["blend"][2])),
+		Vector2(float(b_far["bands"][2]) - float(b_far["blend"][2]), float(b_far["bands"][2]) + float(b_far["blend"][2]))
+	)
 
 
 # Local km (east, north of the patch centre) to a direction.
@@ -195,50 +243,94 @@ func _dir(x: float, y: float) -> Vector3:
 	return (up * cos(a) + ((_frame[2] as Vector3) * x + (_frame[1] as Vector3) * y) * (sin(a) / r)).normalized()
 
 
+# Direction to local km (east, north of the patch centre): exact spherical inverse of _dir().
+func _local_km(dir: Vector3) -> Vector2:
+	var up: Vector3 = _frame[0]
+	var d := dir.normalized()
+	var tang := d - up * d.dot(up)
+	var len_t := tang.length()
+	if len_t < 1e-7:
+		return Vector2.ZERO
+	var r := acos(clampf(d.dot(up), -1.0, 1.0)) * _planet_km
+	var unit_t := tang / len_t
+	return Vector2(unit_t.dot(_frame[2] as Vector3), unit_t.dot(_frame[1] as Vector3)) * r
+
+
 # Which tiles are wanted, and at which band: those within the far band of the
-# camera that the camera can see.
+# camera that the camera can see, scanning around the sub-camera point so
+# oblique horizon views never clip foreground tiles.
 func _scan(cam: Camera3D) -> void:
 	var rv = main.region_view
-	var vp := get_viewport().get_visible_rect().size
+	var rs := GraphicsQuality.range_scale()
+	var t_spec := band_spec("tree_conifer", rs)
+	var b_spec := band_spec("boulders", rs)
+	var max_far := maxf(float(t_spec["bands"][2]) + float(t_spec["blend"][2]), float(b_spec["bands"][2]) + float(b_spec["blend"][2])) + TILE_REACH
 	var cam_pos := cam.global_position
-	# The camera's ground point in local km.
-	var target: Vector3 = rv.target.normalized()
-	var up: Vector3 = _frame[0]
-	var tx := target.dot(_frame[2]) * _planet_km
-	var ty := target.dot(_frame[1]) * _planet_km
-	var far: float = TREE_BANDS[2] + BAND_BLEND[2] + TILE_REACH
-	var reach := far + TILE_KM
-	var i0 := int(floor((tx - reach) / TILE_KM))
-	var i1 := int(floor((tx + reach) / TILE_KM))
-	var j0 := int(floor((ty - reach) / TILE_KM))
-	var j1 := int(floor((ty + reach) / TILE_KM))
-	var patch_km: float = rv.radius_km
+	var cam_alt_km := (cam_pos.length() - 1.0) * _planet_km
+	if cam_alt_km > max_far + TILE_KM:
+		if not _assign.is_empty() or not _wanted.is_empty():
+			_assign.clear()
+			_wanted.clear()
+			_dirty = true
+		return
+	var c_xy := _local_km(cam_pos.normalized())
+	var reach_km := sqrt(maxf(0.0, max_far * max_far - cam_alt_km * cam_alt_km)) + TILE_KM
+	var reach_sq := reach_km * reach_km
+	var i0 := int(floor((c_xy.x - reach_km) / TILE_KM))
+	var i1 := int(floor((c_xy.x + reach_km) / TILE_KM))
+	var j0 := int(floor((c_xy.y - reach_km) / TILE_KM))
+	var j1 := int(floor((c_xy.y + reach_km) / TILE_KM))
+	var patch_lim := float(rv.radius_km) + TILE_KM
+	var patch_lim_sq := patch_lim * patch_lim
+	var planes: Array[Plane] = cam.get_frustum()
+	var has_frustum := planes.size() == 6
+	var tile_r := (TILE_REACH * 1.15) / _planet_km
+	var vp := Vector2.ZERO if has_frustum else get_viewport().get_visible_rect().size
 	var assign := {}
 	var want: Array = []
 	for i in range(i0, i1 + 1):
+		var cx := (i + 0.5) * TILE_KM
+		var dx := cx - c_xy.x
+		var dx_sq := dx * dx
+		if dx_sq > reach_sq:
+			continue
 		for j in range(j0, j1 + 1):
-			var cx := (i + 0.5) * TILE_KM
 			var cy := (j + 0.5) * TILE_KM
-			if sqrt(cx * cx + cy * cy) > patch_km + TILE_KM:
+			var dy := cy - c_xy.y
+			if dx_sq + dy * dy > reach_sq:
+				continue
+			if cx * cx + cy * cy > patch_lim_sq:
 				continue
 			var key := Vector2i(i, j)
 			var centre: Vector3 = _tiles[key]["centre"] if _tiles.has(key) else _dir(cx, cy)
 			var d := cam_pos.distance_to(centre) * _planet_km
-			if d > far:
+			if d > max_far:
 				continue
-			if d > TILE_KM * 1.5:
+			if has_frustum:
+				var culled := false
+				for pl in planes:
+					if pl.distance_to(centre) > tile_r:
+						culled = true
+						break
+				if culled:
+					continue
+			elif d > TILE_KM * 2.5:
 				if cam.is_position_behind(centre):
 					continue
 				var s := cam.unproject_position(centre)
-				var margin := vp * 0.35
+				var margin := vp * 0.45
 				if s.x < -margin.x or s.y < -margin.y or s.x > vp.x + margin.x or s.y > vp.y + margin.y:
 					continue
 			var bands := 0
-			for band in TREE_BANDS.size():
-				var near: float = 0.0 if band == 0 else TREE_BANDS[band - 1] - BAND_BLEND[band - 1]
-				var end: float = TREE_BANDS[band] + BAND_BLEND[band]
-				if d + TILE_REACH >= near and d - TILE_REACH <= end:
+			for band in 3:
+				var tn: float = 0.0 if band == 0 else float(t_spec["bands"][band - 1]) - float(t_spec["blend"][band - 1])
+				var te: float = float(t_spec["bands"][band]) + float(t_spec["blend"][band])
+				if d + TILE_REACH >= tn and d - TILE_REACH <= te:
 					bands |= 1 << band
+				var bn: float = 0.0 if band == 0 else float(b_spec["bands"][band - 1]) - float(b_spec["blend"][band - 1])
+				var be: float = float(b_spec["bands"][band]) + float(b_spec["blend"][band])
+				if d + TILE_REACH >= bn and d - TILE_REACH <= be:
+					bands |= 1 << (band + 3)
 			if bands == 0:
 				continue
 			assign[key] = bands
@@ -249,10 +341,11 @@ func _scan(cam: Camera3D) -> void:
 	# Forget tiles well out of sight once many are held (they are sampled again if wanted).
 	if _tiles.size() > MAX_TILES:
 		for key in _tiles.keys():
-			if not assign.has(key) and cam_pos.distance_to(_tiles[key]["centre"]) * _planet_km > far * 1.25:
+			if not assign.has(key) and cam_pos.distance_to(_tiles[key]["centre"]) * _planet_km > max_far * 1.25:
 				_tiles.erase(key)
-	_assign = assign
-	_dirty = true
+	if assign != _assign:
+		_assign = assign
+		_dirty = true
 
 
 func _request() -> void:
@@ -458,11 +551,16 @@ func _rebuild_if_changed() -> void:
 		var bands: int = _assign[k]
 		var t: Dictionary = _tiles[k]
 		for item in t["items"]:
-			var tree := String(item).begins_with("tree_")
-			for band in TREE_BANDS.size():
-				if (bands & (1 << band)) == 0 or (not tree and band == 2):
+			var meta: Array = _item_meta.get(item, [])
+			if meta.is_empty():
+				var s_item := String(item)
+				meta = [3 if s_item.begins_with("boulders/") else 0, s_item + "/LOD0", s_item + "/LOD1", s_item + "/CARD"]
+				_item_meta[item] = meta
+			var shift: int = meta[0]
+			for band in 3:
+				if (bands & (1 << (band + shift))) == 0:
 					continue
-				var mk := "%s/%s" % [item, ["LOD0", "LOD1", "CARD"][band]]
+				var mk: String = meta[band + 1]
 				if not bufs.has(mk):
 					bufs[mk] = [[], []]
 				bufs[mk][0].append(t["items"][item])
@@ -475,7 +573,6 @@ func _rebuild_if_changed() -> void:
 			continue  # the same tiles at the same band: the buffer stands
 		_uploads[mk] = [sig_mk, e[0]]
 	main._prof("scenery_rebuild", ts)
-	_upload()
 
 
 # Uploads the changed buffers for up to UPLOAD_US a frame: a long frame lets

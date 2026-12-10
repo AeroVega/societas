@@ -46,6 +46,7 @@ instance uniform float lod_near = 0.0;
 instance uniform float lod_far = 100.0;
 instance uniform bool foliage_range = false;
 instance uniform vec2 foliage_blend = vec2(0.0);
+instance uniform float fade_out = 0.0;
 
 const int INHABITED = 1;
 const int LEAN = 2;
@@ -104,7 +105,12 @@ void vertex() {
 	// give each instance a stable switch point, shared by its two LODs.
 	float cam_d = distance(CAMERA_POSITION_WORLD, foliage_range ? v_up : origin);
 	vec2 jitter = foliage_blend * (2.0 * hash11(v_seed + 0.37) - 1.0);
-	float scale = (cam_d >= lod_near + jitter.x && cam_d < lod_far + jitter.y) ? 1.0 : 0.0;
+	float near_d = lod_near + jitter.x;
+	float far_d = lod_far + jitter.y;
+	float scale = (cam_d >= near_d && cam_d < far_d) ? 1.0 : 0.0;
+	if (scale > 0.0 && fade_out > 0.0) {
+		scale *= 1.0 - smoothstep(max(near_d, far_d - fade_out), far_d, cam_d);
+	}
 	int cell = int(v_cell + 0.5);
 	// Land the core has put under fields or under many people is cleared of trees.
 	if ((v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0) {

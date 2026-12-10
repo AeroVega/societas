@@ -28,23 +28,34 @@ const SHOWN_CLOSED_YEARS := 10.0
 const REST_ALPHA := 0.38           # a line's opacity at rest
 const MODEL_BOAT_M := 14.0         # the sailing hull's length at the model's scale
 const RIVER_BOATS_MAX := 32
+const BOAT_BANDS := [130.0, 1800.0, 20.0, 120.0, 140.0]
+const SKIFF_BANDS := [110.0, 1200.0, 18.0, 90.0, 100.0]
+const LANDING_BANDS := [90.0, 1400.0, 15.0, 100.0, 110.0]
+const WAGON_BANDS := [110.0, 360.0, 18.0, 55.0, 45.0]
 enum TravelMode { LAND, RIVER, SEA }
 
 var main: Node
 var view: Node            # the society view (its zoom band, ground placing and screen helpers)
 var _lines: MeshInstance3D
 var _boats: MultiMeshInstance3D
+var _boats_lod1: MultiMeshInstance3D
 var _wakes: MultiMeshInstance3D   # sprint 13: the foam a moving trade boat leaves
 var _skiffs: MultiMeshInstance3D
+var _skiffs_lod1: MultiMeshInstance3D
 var _skiff_wakes: MultiMeshInstance3D
 var _river_landings: MultiMeshInstance3D
+var _river_landings_lod1: MultiMeshInstance3D
 var _river_transfers: MultiMeshInstance3D
+var _river_transfers_lod1: MultiMeshInstance3D
 var _river_runs: Array = []
 var _passage_key := 0
-var _wagons: MultiMeshInstance3D  # close-up trade wagons along open land roads
+var _wagons: MultiMeshInstance3D  # trade wagons along open land roads (LOD0)
+var _wagons_lod1: MultiMeshInstance3D
 var drive := -1.0                 # sprint 13 captures: the boats' step a frame while paused (-1: follow time)
 var _dots: MultiMeshInstance3D
 var _key := ""
+var _lines_band := -1
+var _ranges_key := ""
 var _pairs: Array = []    # [{a, b, points: PackedVector3Array, wet: PackedByteArray, goods: Array, open, sea, ...}]
 var _phase := 0.0
 var _sync_ms := 0
@@ -52,6 +63,13 @@ var routes_cache: Array = []     # the routes last fetched (get_trade_routes)
 var _placed := {}                # a way's cells (hashed) -> its points on the ground
 var _geo_key := ""               # what _placed was placed for
 var _ms := 0
+var _move_serial := 0
+var _last_move_phase := -1.0
+var _last_move_cam := Vector3.ZERO
+var _last_move_serial := -1
+var _last_move_rk := ""
+var _last_move_dots := false
+var _hull0: Mesh
 
 
 func setup(main_node: Node, society_view: Node) -> void:
@@ -72,20 +90,32 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_lines.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_lines)
 	_boats = _multimesh("Boats", _boat_mesh())
-	# Sprint 13: the sailing hull model when the scenery's models are there (the old boat otherwise).
-	var hull: Mesh = SceneryAssets.mesh("boats/sailing/LOD0")
-	if hull != null:
+	_boats_lod1 = _multimesh("BoatsLOD1", _boat_mesh())
+	var hull0: Mesh = SceneryAssets.mesh("boats/sailing/LOD0")
+	var hull1: Mesh = SceneryAssets.mesh("boats/sailing/LOD1")
+	_hull0 = hull0
+	if hull0 != null:
 		var bmm := _boats.multimesh
 		bmm.instance_count = 0
 		bmm.use_colors = false
 		bmm.use_custom_data = true
-		bmm.mesh = hull
+		bmm.mesh = hull0
 		_boats.material_override = SceneryAssets.material(main, 5)
+		if hull1 != null:
+			var bmm1 := _boats_lod1.multimesh
+			bmm1.instance_count = 0
+			bmm1.use_colors = false
+			bmm1.use_custom_data = true
+			bmm1.mesh = hull1
+			_boats_lod1.material_override = SceneryAssets.material(main, 5)
 	_wakes = _multimesh("Wakes", _wake_mesh())
 	_wakes.multimesh.use_colors = false
-	_skiffs = _river_instances("RiverSkiffs", "skiff")
-	_river_landings = _river_instances("RiverLandings", "landing")
-	_river_transfers = _river_instances("RiverTransfers", "transfer")
+	_skiffs = _river_instances("RiverSkiffs", "skiff", 0)
+	_skiffs_lod1 = _river_instances("RiverSkiffsLOD1", "skiff", 1)
+	_river_landings = _river_instances("RiverLandings", "landing", 0)
+	_river_landings_lod1 = _river_instances("RiverLandingsLOD1", "landing", 1)
+	_river_transfers = _river_instances("RiverTransfers", "transfer", 0)
+	_river_transfers_lod1 = _river_instances("RiverTransfersLOD1", "transfer", 1)
 	_skiff_wakes = _multimesh("SkiffWakes", _wake_mesh())
 	_skiff_wakes.multimesh.use_colors = false
 	var dot := SphereMesh.new()
@@ -99,16 +129,26 @@ func setup(main_node: Node, society_view: Node) -> void:
 	dot.material = dmat
 	_dots = _multimesh("GoodsTraffic", dot)
 	_wagons = _multimesh("TradeWagons", _boat_mesh())
-	var wagon: Mesh = SceneryAssets.mesh("vehicles/wagon/LOD0")
-	if wagon != null:
+	_wagons_lod1 = _multimesh("TradeWagonsLOD1", _boat_mesh())
+	var wagon0: Mesh = SceneryAssets.mesh("vehicles/wagon/LOD0")
+	var wagon1: Mesh = SceneryAssets.mesh("vehicles/wagon/LOD1")
+	if wagon0 != null:
 		var wmm := _wagons.multimesh
 		wmm.instance_count = 0
 		wmm.use_colors = false
 		wmm.use_custom_data = true
-		wmm.mesh = wagon
+		wmm.mesh = wagon0
 		_wagons.material_override = SceneryAssets.material(main, 5)
+		var wmm1 := _wagons_lod1.multimesh
+		wmm1.instance_count = 0
+		wmm1.use_colors = false
+		wmm1.use_custom_data = true
+		wmm1.mesh = wagon1 if wagon1 != null else wagon0
+		_wagons_lod1.material_override = SceneryAssets.material(main, 5)
 	else:
 		_wagons.multimesh.instance_count = 0
+		_wagons_lod1.multimesh.instance_count = 0
+	_set_ranges()
 
 
 func _multimesh(node_name: String, mesh: Mesh) -> MultiMeshInstance3D:
@@ -125,12 +165,52 @@ func _multimesh(node_name: String, mesh: Mesh) -> MultiMeshInstance3D:
 	return inst
 
 
-func _river_instances(node_name: String, variant: String) -> MultiMeshInstance3D:
-	var inst := _multimesh(node_name, SceneryAssets.mesh("river_craft/%s/LOD0" % variant))
+func _river_instances(node_name: String, variant: String, lod := 0) -> MultiMeshInstance3D:
+	var m := SceneryAssets.mesh("river_craft/%s/LOD%d" % [variant, lod])
+	if m == null:
+		m = SceneryAssets.mesh("river_craft/%s/LOD0" % variant)
+	var inst := _multimesh(node_name, m)
 	inst.multimesh.use_colors = false
 	inst.multimesh.use_custom_data = true
 	inst.material_override = SceneryAssets.material(main, 5)
 	return inst
+
+
+func apply_quality() -> void:
+	_move_serial += 1
+	_last_move_phase = -1.0
+	_set_ranges()
+
+
+func _set_ranges() -> void:
+	var pkm := float(view._planet_km()) if view else 6371.0
+	var rs := GraphicsQuality.range_scale()
+	_ranges_key = "%.1f|%.2f" % [pkm, rs]
+	for pair in [
+		[_boats, _boats_lod1, BOAT_BANDS],
+		[_skiffs, _skiffs_lod1, SKIFF_BANDS],
+		[_river_landings, _river_landings_lod1, LANDING_BANDS],
+		[_river_transfers, _river_transfers_lod1, LANDING_BANDS],
+		[_wagons, _wagons_lod1, WAGON_BANDS],
+	]:
+		var n0: MultiMeshInstance3D = pair[0]
+		var n1: MultiMeshInstance3D = pair[1]
+		var b: Array = pair[2]
+		var d0 := float(b[0]) * rs
+		var d1 := float(b[1]) * rs
+		var b0 := float(b[2]) * rs
+		var b1 := float(b[3]) * rs
+		var fo := float(b[4]) * rs
+		if n0 != null:
+			n0.set_instance_shader_parameter("lod_near", 0.0)
+			n0.set_instance_shader_parameter("lod_far", d0 / pkm)
+			n0.set_instance_shader_parameter("foliage_blend", Vector2(0.0, b0) / pkm)
+			n0.set_instance_shader_parameter("fade_out", 0.0)
+		if n1 != null:
+			n1.set_instance_shader_parameter("lod_near", d0 / pkm)
+			n1.set_instance_shader_parameter("lod_far", d1 / pkm)
+			n1.set_instance_shader_parameter("foliage_blend", Vector2(b0, b1) / pkm)
+			n1.set_instance_shader_parameter("fade_out", fo / pkm)
 
 
 # A small boat: a hull and a sail, about a unit long (along -Z), standing up along +Y.
@@ -207,24 +287,34 @@ func _wake_mesh() -> ArrayMesh:
 
 func clear() -> void:
 	_key = ""
+	_lines_band = -1
+	_move_serial += 1
+	_last_move_phase = -1.0
 	_pairs.clear()
 	_lines.mesh = null
 	_boats.multimesh.instance_count = 0
+	_boats_lod1.multimesh.instance_count = 0
 	_wakes.multimesh.instance_count = 0
 	_dots.multimesh.instance_count = 0
 	_river_runs.clear()
-	for node in [_skiffs, _skiff_wakes, _river_landings, _river_transfers]:
+	for node in [_skiffs, _skiffs_lod1, _skiff_wakes, _river_landings, _river_landings_lod1, _river_transfers, _river_transfers_lod1]:
 		node.multimesh.instance_count = 0
 	_boats.visible = false
+	_boats_lod1.visible = false
 	_wakes.visible = false
 	_dots.visible = false
 	if _wagons != null:
 		_wagons.multimesh.instance_count = 0
 		_wagons.visible = false
+	if _wagons_lod1 != null:
+		_wagons_lod1.multimesh.instance_count = 0
+		_wagons_lod1.visible = false
 
 
 func forget_layout() -> void:
 	_key = ""
+	_lines_band = -1
+	_move_serial += 1
 
 
 # The routes as pairs of villages: what goes each way, and the way between them.
@@ -267,12 +357,16 @@ static func pairs_of(routes: Array, now_years: float) -> Dictionary:
 func sync(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	var band: int = view.zoom_band()
+	var close := band != 2
 	var now_years: float = state.get("era_years", 0.0)  # sprint 12: society times count from the emergence
 	_check_river_passage()
-	var layout := "%d|%.3f|%d|%d|%d|" % [band, view._exaggeration(), so.get("land_serial", 0),
+	var layout := "%s|%.3f|%d|%d|%d|" % [str(close), view._exaggeration(), so.get("land_serial", 0),
 		so.get("river_moves_made", 0), state.get("grid_generation", 0)]
 	var key := layout + str(so.get("routes_key", 0))
 	if key == _key:
+		if band != _lines_band:
+			_lines_band = band
+			_rebuild_lines(band, view._planet_km())
 		return
 	# Traffic and overlays refresh at most once every two seconds while
 	# time runs. Blocked skiffs stop immediately and edits refresh the layout.
@@ -280,30 +374,27 @@ func sync(state: Dictionary) -> void:
 		return
 	_sync_ms = Time.get_ticks_msec()
 	_key = key
-	# The routes and their cells, fetched only now (too heavy for every state).
-	var routes: Array = main.sim.get_trade_routes(10.0 if band == 1 else 0.0, band == 0) if band != 2 else []
+	_lines_band = band
+	_move_serial += 1
+	# Fetch all live/recent routes whenever inside RegionView regardless of zoom_band()
+	# so roads and harbours never vanish at dist = 0.05 (318.5 km).
+	var routes: Array = main.sim.get_trade_routes(0.0, true) if close else []
 	routes_cache = routes
 	_pairs.clear()
 	_river_runs.clear()
-	_river_landings.multimesh.instance_count = 0
-	_river_transfers.multimesh.instance_count = 0
-	_river_transfers.visible = true
-	if band == 2 or routes.is_empty():
+	for node in [_river_landings, _river_landings_lod1, _river_transfers, _river_transfers_lod1]:
+		node.multimesh.instance_count = 0
+		node.visible = false
+	if not close or routes.is_empty():
 		_lines.mesh = null
 		return
-	var close: bool = band != 2
 	var known: Array = view._known()
 	var planet_km: float = view._planet_km()
 	var lift: float = 20.0 * view._exaggeration() / (planet_km * 1000.0)
-	# Sprint 12: a way placed on the ground stays placed until the view, the
-	# known land or the ground changes; only new ways are placed again (the
-	# rebuild every two seconds placed every way each time).
-	var geo_key := "%d|%.3f|%s|%.1f|%d" % [band, view._exaggeration(), str(known[0]), float(known[1]), int(so.get("land_serial", 0))]
+	var geo_key := "%.3f|%s|%.1f|%d" % [view._exaggeration(), str(known[0]), float(known[1]), int(so.get("land_serial", 0))]
 	if geo_key != _geo_key:
 		_geo_key = geo_key
 		_placed.clear()
-	var verts := PackedVector3Array()
-	var cols := PackedColorArray()
 	var pairs := pairs_of(routes, now_years)
 	var landings := {}
 	for k in pairs:
@@ -316,26 +407,55 @@ func sync(state: Dictionary) -> void:
 		if _placed.has(sig):
 			placed = _placed[sig]
 		else:
-			placed = main.sim.surface_points(known[0], known[1], path, view._exaggeration(), close)
+			placed = main.sim.surface_points(known[0], known[1], path, view._exaggeration(), true)
 			for i in placed.size():
 				placed[i] = placed[i] + placed[i].normalized() * lift
 			_placed[sig] = placed
 		p["points"] = placed
+		var wf := -1
+		var wl := -1
+		var wet_arr: PackedByteArray = p["wet"]
+		for wi in mini(wet_arr.size(), placed.size()):
+			if wet_arr[wi] == 1:
+				if wf < 0:
+					wf = wi
+				wl = wi
+		p["wet_first"] = wf
+		p["wet_last"] = wl
+		var p0 := placed[0]
+		var p1 := placed[placed.size() - 1]
+		var sump := p0 + p1
+		p["mid"] = sump.normalized() if sump.length_squared() > 1e-6 else p0.normalized()
+		p["half_km"] = p0.distance_to(p1) * planet_km * 0.55 + 35.0
 		var open: bool = p["open"]
-		var traffic: float = p["traffic"]
-		if band == 1 and open and traffic < 10.0:
-			continue  # regional: only routes that carry something worth seeing
 		_pairs.append(p)
 		if open and (p["modes"] as PackedByteArray).has(TravelMode.RIVER):
 			_collect_river_run(p, landings)
-		# Sprint 14: thinner and fainter at rest; the pointer on a line brightens it (hover_info).
+	_place_river_landings(landings, known, planet_km)
+	_rebuild_lines(band, planet_km)
+
+
+func _rebuild_lines(band: int, planet_km: float) -> void:
+	if band == 2 or _pairs.is_empty():
+		_lines.mesh = null
+		return
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	for p in _pairs:
+		var placed: PackedVector3Array = p.get("points", PackedVector3Array())
+		if placed.size() < 2:
+			continue
+		var open: bool = p["open"]
+		var traffic: float = p["traffic"]
+		if band == 1 and open and traffic < 10.0:
+			continue  # regional overlay: only routes that carry something worth seeing
 		var width_km := (0.24 if band == 0 else 1.0) * (1.0 + 0.3 * clampf(log(1.0 + traffic) / log(10.0) - 1.0, 0.0, 3.0))
 		var col: Color = GOOD_COLOURS[clampi(int(p["main_good"]), 0, 6)] if open else CLOSED
 		col.a = (REST_ALPHA * 0.65 if band == 0 else REST_ALPHA) if open else REST_ALPHA * 0.6
 		var modes: PackedByteArray = p["modes"]
 		for i in placed.size() - 1:
 			if i < modes.size() and modes[i] == TravelMode.RIVER:
-				continue  # the channel, working skiffs and landings carry this information
+				continue
 			var at_sea := i < modes.size() and modes[i] == TravelMode.SEA
 			if not open:
 				var seg_km := placed[i].distance_to(placed[i + 1]) * planet_km
@@ -349,7 +469,6 @@ func sync(state: Dictionary) -> void:
 			else:
 				var c := Color(SEA.r, SEA.g, SEA.b, col.a) if at_sea else col
 				_segment(placed[i], placed[i + 1], width_km / planet_km, c, verts, cols)
-	_place_river_landings(landings, known, band, planet_km)
 	if verts.is_empty():
 		_lines.mesh = null
 		return
@@ -375,7 +494,11 @@ func _check_river_passage() -> void:
 			if not (view.river_path(cells[i], cells[i + 1]) as PackedVector3Array).is_empty():
 				continue
 			run["active"] = false
-			_river_transfers.visible = false
+			_move_serial += 1
+			if _river_transfers != null:
+				_river_transfers.visible = false
+			if _river_transfers_lod1 != null:
+				_river_transfers_lod1.visible = false
 			break
 
 
@@ -427,7 +550,7 @@ func _river_landing(landings: Dictionary, cell: Vector3, water: Vector3, land: V
 	landings[cell] = [cell, side, transfer]
 
 
-func _place_river_landings(landings: Dictionary, known: Array, band: int, planet_km: float) -> void:
+func _place_river_landings(landings: Dictionary, known: Array, planet_km: float) -> void:
 	if landings.is_empty():
 		return
 	var dirs := PackedVector3Array()
@@ -455,21 +578,21 @@ func _place_river_landings(landings: Dictionary, known: Array, band: int, planet
 		docks.append(Transform3D(basis, p))
 		if placements[i][1]:
 			cargoes.append(Transform3D(basis, ground[2 * i + 1]))
-	_set_river_instances(_river_landings, "landing", band, docks)
-	_set_river_instances(_river_transfers, "transfer", band, cargoes)
+	_set_river_instances(_river_landings, docks, 19)
+	_set_river_instances(_river_landings_lod1, docks, 19)
+	_set_river_instances(_river_transfers, cargoes, 31)
+	_set_river_instances(_river_transfers_lod1, cargoes, 31)
 
 
-func _set_river_instances(node: MultiMeshInstance3D, variant: String, band: int, transforms: Array) -> void:
-	var mesh := SceneryAssets.mesh("river_craft/%s/LOD%d" % [variant, band])
-	var mm := node.multimesh
-	if mesh == null:
+func _set_river_instances(node: MultiMeshInstance3D, transforms: Array, seed_salt := 17) -> void:
+	if node == null or node.multimesh == null or node.multimesh.mesh == null:
 		return
-	if mm.mesh != mesh:
-		mm.mesh = mesh
+	var mm := node.multimesh
 	mm.instance_count = transforms.size()
+	node.visible = not transforms.is_empty()
 	for i in transforms.size():
 		mm.set_instance_transform(i, transforms[i])
-		mm.set_instance_custom_data(i, Color(-1.0, 8.0, 0.0, 0.0))
+		mm.set_instance_custom_data(i, Color(-1.0, 8.0, PlacesView._hash(i, seed_salt), 0.0))
 
 
 func _segment(a: Vector3, b: Vector3, width: float, col: Color, verts: PackedVector3Array, cols: PackedColorArray) -> void:
@@ -494,17 +617,11 @@ func _process(delta: float) -> void:
 
 func _move(delta: float) -> void:
 	if not view.visible or _pairs.is_empty() or view.zoom_band() == 2:
-		_boats.multimesh.instance_count = 0
-		_wakes.multimesh.instance_count = 0
-		_dots.multimesh.instance_count = 0
-		_skiffs.multimesh.instance_count = 0
-		_skiff_wakes.multimesh.instance_count = 0
-		_boats.visible = false
-		_wakes.visible = false
-		_dots.visible = false
-		if _wagons != null:
-			_wagons.multimesh.instance_count = 0
-			_wagons.visible = false
+		_last_move_phase = -1.0
+		for node in [_boats, _boats_lod1, _wakes, _dots, _skiffs, _skiffs_lod1, _skiff_wakes, _wagons, _wagons_lod1]:
+			if node != null:
+				node.multimesh.instance_count = 0
+				node.visible = false
 		return
 	var running: bool = not main.state.get("paused", true)
 	if drive >= 0.0:
@@ -513,48 +630,74 @@ func _move(delta: float) -> void:
 		# Human pace: boats cross in about half a minute whatever the speed.
 		_phase += minf(delta, 0.1) * 0.035
 	var planet_km: float = view._planet_km()
-	var band: int = view.zoom_band()
-	_move_skiffs(band, planet_km)
-	# Sprint 13: the sailing model is slimmer than the old boat; it draws longer to read as well.
-	# Sprint 14: the same size at every zoom, and the size of the harbours' own boats (a 14 m
-	# hull at the places' scale), not three times larger from the regional view.
+	var rs := GraphicsQuality.range_scale()
+	var rk := "%.1f|%.2f" % [planet_km, rs]
+	if rk != _ranges_key:
+		_set_ranges()
+	var cam: Camera3D = main.region_view.camera
+	var cp := cam.global_position if cam != null else Vector3.ZERO
+	var show_dots := _lines.visible
+	if not running and drive < 0.0 and _last_move_phase == _phase and _last_move_serial == _move_serial \
+			and _last_move_rk == rk and _last_move_dots == show_dots and cp.distance_to(_last_move_cam) * planet_km < 18.0 * rs:
+		return
+	_last_move_phase = _phase
+	_last_move_cam = cp
+	_last_move_serial = _move_serial
+	_last_move_rk = rk
+	_last_move_dots = show_dots
+	_move_skiffs(planet_km, rs, cp)
 	var boat_km := MODEL_BOAT_M * SceneryAssets.KM_PER_M * PlacesView.PLACE_SCALE * 1.1
 	var dot_km := 0.45
-	var wagon_mesh := SceneryAssets.mesh("vehicles/wagon/LOD0") if band == 0 else null
-	var use_wagons := wagon_mesh != null and _wagons != null
 	var wagon_s := SceneryAssets.KM_PER_M * PlacesView.PLACE_SCALE * 0.95 / planet_km
-	var boats: Array = []  # [Transform3D]
-	var dots: Array = []   # [Transform3D, Color]
-	var wagons: Array = [] # [Transform3D, float good_seed]
+	var boats0: Array = []
+	var boats1: Array = []
+	var wakes: Array = []
+	var dots: Array = []
+	var wagons0: Array = []
+	var wagons1: Array = []
+	var boat_lod0_max := (BOAT_BANDS[0] + BOAT_BANDS[2] + 22.0) * rs
+	var boat_lod1_min := maxf(0.0, (BOAT_BANDS[0] - BOAT_BANDS[2] - 22.0) * rs)
+	var boat_far_max := (BOAT_BANDS[1] + BOAT_BANDS[3] + 22.0) * rs
+	var wagon_lod0_max := (WAGON_BANDS[0] + WAGON_BANDS[2] + 22.0) * rs
+	var wagon_lod1_min := maxf(0.0, (WAGON_BANDS[0] - WAGON_BANDS[2] - 22.0) * rs)
+	var wagon_far_max := (WAGON_BANDS[1] + WAGON_BANDS[3] + 22.0) * rs
+	var dot_min_km := 330.0 * rs
+	var hull0: Mesh = _hull0
+	var per_m := 1.0 / 14.0 if hull0 != null else 1.0
+
 	for p in _pairs:
 		if not p["open"]:
 			continue
 		var pts: PackedVector3Array = p.get("points", PackedVector3Array())
-		var wet: PackedByteArray = p["wet"]
 		var modes: PackedByteArray = p["modes"]
 		if pts.size() < 2:
 			continue
-		# The sea part (first to last wet point) and the land around it.
-		var first := -1
-		var last := -1
-		for i in mini(wet.size(), pts.size()):
-			if wet[i] == 1:
-				if first < 0:
-					first = i
-				last = i
+		var first: int = p.get("wet_first", -1)
+		var last: int = p.get("wet_last", -1)
 		var amount: float = p["traffic"]
-		if first >= 0 and last > first and boats.size() < BOATS_MAX:
+		if first >= 0 and last > first and wakes.size() < BOATS_MAX:
 			var n := traffic_count(amount, BOATS_ROUTE)
 			for j in n:
 				var f := fposmod(_phase + (float(j) + 0.5) / n, 1.0)
-				var u := f if j % 2 == 0 else 1.0 - f  # both ways: goods cross each way on separate lanes
+				var u := f if j % 2 == 0 else 1.0 - f
 				var lane_km := 0.55 if j % 2 == 0 else -0.55
-				boats.append(_on_path(pts, first + u * (last - first), boat_km / planet_km, j % 2 == 1, lane_km / planet_km, 0.15))
-		# Land leg traffic: close-up trade wagons, regional goods dots.
+				var bt := _on_path(pts, first + u * (last - first), boat_km / planet_km, j % 2 == 1, lane_km / planet_km, 0.15)
+				var d := cp.distance_to(bt.origin) * planet_km if cam != null else 0.0
+				if d <= boat_far_max:
+					var sd := PlacesView._hash(int(p["a"]) * 73 + int(p["b"]), j * 13)
+					var hb := Transform3D(bt.basis.scaled_local(Vector3(per_m, per_m, per_m)), bt.origin)
+					wakes.append(bt)
+					if d <= boat_lod0_max:
+						boats0.append([hb if hull0 != null else bt, sd])
+					if d >= boat_lod1_min:
+						boats1.append([hb if hull0 != null else bt, sd])
+		if cam != null and not show_dots and (cp.distance_to(p["mid"] as Vector3) * planet_km - float(p["half_km"])) > wagon_far_max:
+			continue
+		var pair_wagons := 0
 		for r in p["routes"]:
 			if not r.get("open", false):
 				continue
-			if (use_wagons and wagons.size() >= DOTS_MAX) or (not use_wagons and dots.size() >= DOTS_MAX):
+			if pair_wagons + wagons0.size() + wagons1.size() >= DOTS_MAX * 2 and dots.size() >= DOTS_MAX:
 				continue
 			var n2 := traffic_count(float(r.get("arrived_last", 0.0)) + float(r.get("arrived", 0.0)), DOTS_ROUTE)
 			var forward := int(r["from"]) == int(p["a"])
@@ -565,73 +708,93 @@ func _move(delta: float) -> void:
 				var at := x * (pts.size() - 1)
 				var k := mini(int(at), pts.size() - 2)
 				if k < modes.size() and modes[k] != TravelMode.LAND:
-					continue  # on water the boats and skiffs carry it
-				if use_wagons:
-					var lane_land := 0.28 / planet_km
-					wagons.append([_on_path(pts, at, wagon_s, not forward, lane_land, 0.22), float(int(r["good"])) / 7.0])
-				else:
+					continue
+				var wt := _on_path(pts, at, wagon_s, not forward, 0.28 / planet_km, 0.22)
+				var d := cp.distance_to(wt.origin) * planet_km if cam != null else 0.0
+				if _wagons != null and d <= wagon_far_max and pair_wagons < DOTS_MAX:
+					var wseed := PlacesView._hash(int(r["from"]) * 131 + int(r["to"]), j * 7 + int(r["good"]))
+					if d <= wagon_lod0_max:
+						wagons0.append([wt, wseed])
+					if d >= wagon_lod1_min:
+						wagons1.append([wt, wseed])
+					pair_wagons += 1
+				elif show_dots and d > dot_min_km and dots.size() < DOTS_MAX:
 					var pt := pts[k].lerp(pts[k + 1], at - k)
 					var s := dot_km / planet_km
 					dots.append([Transform3D(Basis().scaled(Vector3(s, s, s)), pt + pt.normalized() * s), col])
-	var bm := _boats.multimesh
-	# Sprint 13: the sailing hull made in Blender (14 m at the model's scale) at the old boat's
-	# drawn length, its sail set, with a wake behind it: the trade's boats. Boats that only
-	# dress a harbour (PlacesView) are smaller, their sails furled, moored or drawn up, and never move.
-	var hull: Mesh = SceneryAssets.mesh("boats/sailing/%s" % ("LOD0" if band == 0 else "LOD1"))
-	if hull != null and bm.mesh != hull:
-		bm.mesh = hull
-	var per_m := 1.0 / 14.0 if hull != null else 1.0
-	bm.instance_count = boats.size()
-	_boats.visible = boats.size() > 0
-	_wakes.multimesh.instance_count = boats.size() if hull != null else 0
-	_wakes.visible = hull != null and boats.size() > 0
-	for i in boats.size():
-		var t: Transform3D = boats[i]
-		var hb := Transform3D(t.basis.scaled_local(Vector3(per_m, per_m, per_m)), t.origin)
-		bm.set_instance_transform(i, hb if hull != null else t)
-		if hull != null:
-			bm.set_instance_custom_data(i, Color(-1.0, 8.0, fposmod(i * 0.618, 1.0), 0.0))
-			_wakes.multimesh.set_instance_transform(i, t)
-		else:
-			bm.set_instance_color(i, Color.WHITE)
+
+	_set_scenery_mm(_boats, boats0, hull0 != null)
+	_set_scenery_mm(_boats_lod1, boats1, hull0 != null)
+	_wakes.multimesh.instance_count = wakes.size() if hull0 != null else 0
+	_wakes.visible = hull0 != null and not wakes.is_empty()
+	if hull0 != null:
+		for i in wakes.size():
+			_wakes.multimesh.set_instance_transform(i, wakes[i])
 	var dm := _dots.multimesh
 	dm.instance_count = dots.size()
-	_dots.visible = dots.size() > 0
+	_dots.visible = not dots.is_empty()
 	for i in dots.size():
 		dm.set_instance_transform(i, dots[i][0])
 		dm.set_instance_color(i, dots[i][1])
-	if _wagons != null:
-		var wm := _wagons.multimesh
-		if use_wagons and wm.mesh != wagon_mesh:
-			wm.mesh = wagon_mesh
-		wm.instance_count = wagons.size()
-		_wagons.visible = wagons.size() > 0
-		for i in wagons.size():
-			wm.set_instance_transform(i, wagons[i][0])
-			wm.set_instance_custom_data(i, Color(-1.0, 8.0, wagons[i][1], 0.0))
+	_set_scenery_mm(_wagons, wagons0, true)
+	_set_scenery_mm(_wagons_lod1, wagons1, true)
 
 
-func _move_skiffs(band: int, planet_km: float) -> void:
+static func _set_scenery_mm(node: MultiMeshInstance3D, items: Array, custom: bool) -> void:
+	if node == null or node.multimesh == null:
+		return
+	var mm := node.multimesh
+	if items.is_empty() and mm.instance_count == 0:
+		if node.visible:
+			node.visible = false
+		return
+	mm.instance_count = items.size()
+	node.visible = not items.is_empty()
+	for i in items.size():
+		mm.set_instance_transform(i, items[i][0])
+		if custom:
+			mm.set_instance_custom_data(i, Color(-1.0, 8.0, float(items[i][1]), 0.0))
+		else:
+			mm.set_instance_color(i, Color.WHITE)
+
+
+func _move_skiffs(planet_km: float, rs: float, cp: Vector3) -> void:
 	var boat_m := SceneryAssets.KM_PER_M * PlacesView.PLACE_SCALE / planet_km
-	var hulls: Array = []
+	var hulls0: Array = []
+	var hulls1: Array = []
 	var wakes: Array = []
-	for run in _river_runs:
-		if hulls.size() >= RIVER_BOATS_MAX:
+	var lod0_max := (SKIFF_BANDS[0] + SKIFF_BANDS[2] + 22.0) * rs
+	var lod1_min := maxf(0.0, (SKIFF_BANDS[0] - SKIFF_BANDS[2] - 22.0) * rs)
+	var far_max := (SKIFF_BANDS[1] + SKIFF_BANDS[3] + 22.0) * rs
+	var has_cam := cp != Vector3.ZERO
+	for run_idx in _river_runs.size():
+		if wakes.size() >= RIVER_BOATS_MAX:
 			break
+		var run: Dictionary = _river_runs[run_idx]
 		if not run["active"]:
 			continue
 		var pts: PackedVector3Array = run["points"]
 		for direction in 2:
-			var count := mini(traffic_count(run["traffic"][direction], 3), RIVER_BOATS_MAX - hulls.size())
+			var count := mini(traffic_count(run["traffic"][direction], 3), RIVER_BOATS_MAX - wakes.size())
 			for j in count:
 				var phase := fposmod(_phase * 0.75 + (float(j) + 0.28 + direction * 0.18) / count, 1.0)
 				var progress := smoothstep(0.0, 1.0, phase)
 				var t := progress if direction == 0 else 1.0 - progress
 				var pose := _on_path(pts, clampf(t, 0.015, 0.985) * (pts.size() - 1), boat_m * 8.0, direction != 0)
-				hulls.append(Transform3D(pose.basis.scaled_local(Vector3.ONE / 8.0), pose.origin))
+				var d := cp.distance_to(pose.origin) * planet_km if has_cam else 0.0
+				if d > far_max:
+					continue
+				var sd := PlacesView._hash(run_idx * 37 + direction, j * 11)
+				var scaled := Transform3D(pose.basis.scaled_local(Vector3.ONE / 8.0), pose.origin)
+				if d <= lod0_max:
+					hulls0.append([scaled, sd])
+				if d >= lod1_min:
+					hulls1.append([scaled, sd])
 				wakes.append(pose)
-	_set_river_instances(_skiffs, "skiff", band, hulls)
+	_set_scenery_mm(_skiffs, hulls0, true)
+	_set_scenery_mm(_skiffs_lod1, hulls1, true)
 	_skiff_wakes.multimesh.instance_count = wakes.size()
+	_skiff_wakes.visible = not wakes.is_empty()
 	for i in wakes.size():
 		_skiff_wakes.multimesh.set_instance_transform(i, wakes[i])
 

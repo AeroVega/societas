@@ -959,6 +959,35 @@ def boulder(p, lod, kind):
             p.blob((0.0, 0.9, 1.3), 0.9, 1, "moss", squash=0.45, rough=0.3)
 
 
+def boulder_card(p, kind):
+    # Far-band rock outcrops (4-8 tris): broad grounded footprints (z = -0.25)
+    # matching each variant's LOD1 height, width, and stone/rock palette slot.
+    shades = [0.95, 0.76, 0.86, 0.64, 0.90, 0.72]
+    if kind == 0:
+        # Rounded granite outcrop: 4-sided asymmetric pyramid.
+        ring = [(math.cos(0.35 + k * math.tau / 4) * 1.65,
+                 math.sin(0.35 + k * math.tau / 4) * 1.55, -0.25) for k in range(4)]
+        top = (0.10, -0.06, 1.95)
+        for k in range(4):
+            p.tri(ring[k], ring[(k + 1) % 4], top, "rock", shades[k])
+    elif kind == 1:
+        # Slab tor: wide directional block rising toward an offset crest.
+        ring = [(math.cos(0.2 + k * math.tau / 5) * 2.15,
+                 math.sin(0.2 + k * math.tau / 5) * 1.45, -0.25) for k in range(5)]
+        top = (0.35, 0.16, 2.40)
+        for k in range(5):
+            p.tri(ring[k], ring[(k + 1) % 5], top, "stone", shades[k])
+    else:
+        # Split boulder: twin cleft crags sharing a wide skirt (8 tris).
+        for si, sx in enumerate((-0.72, 0.72)):
+            turn = 0.25 + si * 0.45
+            ring = [(sx + math.cos(turn + k * math.tau / 4) * 1.05,
+                     math.sin(turn + k * math.tau / 4) * 1.25, -0.25) for k in range(4)]
+            top = (sx * 1.08, 0.05 * (1 - 2 * si), 1.85 - si * 0.10)
+            for k in range(4):
+                p.tri(ring[k], ring[(k + 1) % 4], top, "rock", shades[(k + si) % 4])
+
+
 # --- Ruins ---------------------------------------------------------------------------------------
 
 def ruin(p, lod, kind):
@@ -1876,7 +1905,7 @@ def _families():
         "ways": ("ways", [("track", lambda p, lod: track(p, lod)), ("paved", lambda p, lod: paved(p, lod)),
                           ("bridge", lambda p, lod: bridge(p, lod))], None),
         "walls": ("walls", [("field_wall", T(stone_wall, 0)), ("terrace_step", T(stone_wall, 1)), ("gate_wall", T(stone_wall, 2))], None),
-        "boulders": ("rocks", [("rounded", T(boulder, 0)), ("slab", T(boulder, 1)), ("split", T(boulder, 2))], None),
+        "boulders": ("rocks", [("rounded", T(boulder, 0)), ("slab", T(boulder, 1)), ("split", T(boulder, 2))], "boulder"),
         "ruins": ("ruins", [("collapsed_wall", T(ruin, 0)), ("overgrown_foundation", T(ruin, 1)), ("fallen_hearth", T(ruin, 2))], None),
         "early": ("early", [
             ("hide", T(early_shelter, False)), ("banked", T(early_shelter, True)),
@@ -1969,7 +1998,10 @@ def build_family(name, root, export=True):
             ob.location = (x, lod * 30.0, 0.0)
         if card:
             p = Part(seed=vi)
-            tree_card(p, card, vi)
+            if card == "boulder":
+                boulder_card(p, vi)
+            else:
+                tree_card(p, card, vi)
             counts["%s_CARD" % vname] = p.tri_count()
             ob = p.finish("%s_%s_CARD" % (name, vname), coll)
             ob.data.materials.append(mat)

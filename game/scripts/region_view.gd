@@ -70,6 +70,19 @@ func set_tree_density(density: PackedFloat32Array) -> void:
 	_material.set_shader_parameter("tree_density", density)
 
 
+func set_deciduous_share(_share: PackedFloat32Array) -> void:
+	pass
+
+
+func set_scenery_handoffs(forest_km: Vector2, boulder_km: Vector2) -> void:
+	_material.set_shader_parameter("forest_handoff_km", forest_km)
+	_material.set_shader_parameter("boulder_handoff_km", boulder_km)
+
+
+func set_society_season(season: float) -> void:
+	_material.set_shader_parameter("society_season", season)
+
+
 func set_river_mask(mask: RiverMask) -> void:
 	mask.upload_to(_material)
 
@@ -207,6 +220,7 @@ func enter(glide := true) -> void:
 		main.globe.set_exaggeration(EXAGGERATION)
 		main.globe.set_near(1.0)
 		main.society_view.replace()  # at the close-up exaggeration now, paused or not
+	main.society_view.apply_quality()
 	camera.current = true
 	_apply()
 

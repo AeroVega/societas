@@ -1046,6 +1046,8 @@ func _restart_autosave() -> void:
 
 func _on_settings_changed() -> void:
 	GraphicsQuality.apply(get_viewport(), world_env.environment if world_env else null, sun_light)
+	if society_view:
+		society_view.apply_quality()
 	_restart_autosave()
 	_sync_developer_mode()
 	_sync_attention()
@@ -1291,6 +1293,8 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 	RenderingServer.global_shader_parameter_set("u_camera_altitude", altitude)
 	RenderingServer.global_shader_parameter_set("u_zoom_blend", zoom_blend)
 	RenderingServer.global_shader_parameter_set("u_planet_time", 0.0 if Game.settings.reduce_motion else flow_time)
+	if globe:
+		globe.set_horizon_altitude(altitude)
 
 	if sun_light:
 		var pbr_active := day_night > 0.01 and globe.overlay == 0

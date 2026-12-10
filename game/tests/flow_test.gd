@@ -478,6 +478,7 @@ func _age_of_life() -> void:
 		main.society_view._inspect_river_gauge()
 		main.set_paused(true)
 	_check_landscape_view()
+	await _check_far_view()
 	main.set_speed(10)
 	await tree.create_timer(0.3).timeout
 	_check(main.state["speed_index"] <= rules["last_speed_index"] and main.state["speed_names"].size() == rules["speeds"].size(),
@@ -1004,3 +1005,68 @@ func _check_landscape_view() -> void:
 	view._sync_trouble_badges(snapshot)
 	_check(view._trouble_badges.size() == 1, "a badge clears when its trouble eases")
 	view._sync_trouble_badges(main.state)
+
+
+func _check_far_view() -> void:
+	var rv: RegionView = main.region_view
+	var view: SocietyView = main.society_view
+	var old_target := rv.target
+	var old_dist := rv.dist
+	var old_heading := rv.heading
+	var old_tilt := rv.tilt
+	var prev_gfx := int(Game.settings.get("graphics", GraphicsQuality.DEFAULT))
+
+	rv.dist = 0.085
+	rv._target_dist = 0.085
+	rv.tilt = deg_to_rad(18.0)
+	rv._apply()
+	for _i in 4:
+		await tree.process_frame
+	_check(view.scenery._mmi.has("boulders/rounded/CARD") and view.places._far_roads != null,
+		"far-view boulder CARD meshes and FarRoads node are active")
+
+	var expected := [0.65, 0.85, 1.0]
+	var prev_far := 0.0
+	var base_scenery_n := view.scenery._mmi.size()
+	var base_places_n := view.places._mmi.size()
+	for q in [0, 1, 2]:
+		Game.set_setting("graphics", q)
+		await tree.process_frame
+		await tree.process_frame
+		var handoff: Vector2 = rv._material.get_shader_parameter("forest_handoff_km")
+		_check(absf(GraphicsQuality.range_scale() - float(expected[q])) < 0.001,
+			"preset %s sets scenery_range=%.2f" % [GraphicsQuality.NAMES[q], float(expected[q])])
+		_check(handoff.y > prev_far, "preset %s increases forest handoff range (%.1f km)" % [GraphicsQuality.NAMES[q], handoff.y])
+		_check(view.scenery._mmi.size() == base_scenery_n and view.places._mmi.size() == base_places_n,
+			"preset %s keeps every scenery and places family" % GraphicsQuality.NAMES[q])
+		prev_far = handoff.y
+
+	var slot_name := "Flow test, Far View"
+	var slot_id := Game.slot_id(slot_name)
+	var saves0: int = main.state.get("saves_done", 0)
+	main.save_to_slot(slot_name)
+	await _wait_for(func(): return main.state.get("saves_done", 0) > saves0, 10.0)
+	main.load_slot(slot_id)
+	await _wait_for(func(): return main._era_seen == 1 and main.state.get("locked", false) and not main.state.get("busy", true), 30.0)
+	if not main.region_view.active:
+		main.region_view.enter(false)
+	main.set_paused(true)
+	main.region_view.target = old_target
+	main.region_view.dist = 0.085
+	main.region_view._target_dist = 0.085
+	main.region_view.heading = old_heading
+	main.region_view.tilt = deg_to_rad(18.0)
+	main.region_view._apply()
+	await _wait_for(func(): return main.society_view.places._chunks.size() > 0, 10.0)
+	_check(main.society_view._settlements.multimesh.instance_count > 0 and main.society_view.places._chunks.size() > 0,
+		"far-zoom save and reopen keeps settlements and places chunks populated")
+
+	Game.set_setting("graphics", prev_gfx)
+	main.region_view.target = old_target
+	main.region_view.dist = old_dist
+	main.region_view._target_dist = old_dist
+	main.region_view.heading = old_heading
+	main.region_view.tilt = old_tilt
+	main.region_view._apply()
+	await tree.process_frame
+	DirAccess.remove_absolute(Game.slot_absolute_path(slot_id))
