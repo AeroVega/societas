@@ -27,6 +27,7 @@ uniform float hex_grid_opacity = 0.05;   // faint hex contours at regional zoom 
 uniform float land_relief = 1.0;         // 0: off (tool runs comparing before and after), 1: on
 uniform float land_contours = 1.0;
 uniform float land_patterns = 1.0;
+uniform float society_season = 1.0;    // Part 2 crop & deciduous season, 0..4 (default 1.0 on globe)
 
 // A point's place on the local map: km east and north of the known land's
 // centre (a projection flat enough over a region a few thousand km across).
@@ -141,14 +142,19 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land) {
 		// Worked land comes in blocks: neighbouring parcels are mostly farmed together.
 		float pick = 0.3 * hash12(cell) + 0.7 * value_noise(vec3(cell * 0.3, 1.7));
 		float in_field = step(pick, fields * 0.9);
-		float near = pattern_shown(lp, 1.3);
+		float px = max(length(fwidth(lp)), 1e-5);
+		float near = 1.0 - smoothstep(1.3 * 0.25, 1.3 * 0.7, px);
 		float crop = soc.b;
+		float season_ripe = smoothstep(1.3, 2.2, society_season);
+		float is_lean = step(3.0, society_season);
 		vec3 ripe = vec3(0.62, 0.57, 0.33);
 		vec3 green = vec3(0.40, 0.50, 0.24);
 		vec3 fallow = vec3(0.47, 0.40, 0.29);
 		vec3 withered = vec3(0.46, 0.37, 0.25);
+		vec3 stubble = vec3(0.56, 0.45, 0.26);
 		float tone = hash12(cell + 9.1);
-		vec3 grown = mix(green, ripe, smoothstep(0.3, 0.9, tone));
+		vec3 season_crop = mix(green, ripe, smoothstep(0.3, 0.9, tone) * 0.45 + 0.55 * season_ripe);
+		vec3 grown = mix(season_crop, stubble, is_lean * 0.78);
 		vec3 parcel = tone < 0.15 ? fallow : mix(withered, grown, smoothstep(0.35, 0.9, crop));
 		parcel *= mix(0.92, 1.06, hash12(cell + 2.2));
 		parcel = mix(parcel, vec3(0.33, 0.43, 0.47), smoothstep(0.1, 0.5, soc.a));  // flooded
@@ -158,8 +164,18 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land) {
 		vec2 edge = min(f, 1.0 - f) * size;
 		float hedge = 1.0 - smoothstep(0.03, 0.08, min(edge.x, edge.y));
 		parcel = mix(parcel, col * 0.6, hedge * near * 0.6);
-		// From farther the parcels blend to the farmed share's patchwork tone.
-		vec3 far_tone = mix(col, mix(withered, mix(green, ripe, 0.45), smoothstep(0.35, 0.9, crop)), fields * 0.7);
+		// Mid-far quilted farmland patchwork (4.8 km) bridges close-up models/parcels to continental wash.
+		vec3 mid_season = mix(mix(green, ripe, season_ripe * 0.75), stubble, is_lean * 0.75);
+		vec3 far_tone = mix(col, mix(withered, mid_season, smoothstep(0.35, 0.9, crop)), fields * 0.72);
+		float mid_q = 1.0 - smoothstep(4.8 * 0.25, 4.8 * 0.7, px);
+		if (mid_q > 0.005) {
+			vec2 m_cell = floor(rl / 4.8);
+			float m_pick = hash12(m_cell + 19.3);
+			float m_block = 0.35 * m_pick + 0.65 * hash12(floor(m_cell * 0.5) + 7.4);
+			float m_in = smoothstep(m_block - 0.12, m_block + 0.12, fields * 1.15);
+			vec3 m_col = mix(withered, mix(mid_season * mix(0.88, 1.10, m_pick), fallow, step(0.84, m_pick) * 0.65), smoothstep(0.35, 0.9, crop));
+			far_tone = mix(far_tone, mix(far_tone, m_col, m_in * 0.85), mid_q);
+		}
 		vec3 near_col = mix(col, parcel, in_field);
 		col = mix(far_tone, near_col, near);
 	}
@@ -296,7 +312,8 @@ PlanetSurface evaluate_true_colour_surface(
 		float herd_share,
 		float field_scale,
 		float forest_cover,
-		float river_opening) {
+		float river_opening,
+		float boulder_gate) {
 	PlanetSurface s;
 	vec3 tw = triplanar_weights(up);
 
@@ -373,14 +390,20 @@ PlanetSurface evaluate_true_colour_surface(
 		land_col = cover_pattern(land_col, lp, annual_t, annual_rain, plants, h);
 		// Regional canopy follows the same biome density as the tree placements.
 		// The underlying height and slope shading still define the terrain.
-		float woodland = forest_cover * (1.0 - smoothstep(2300.0, 3300.0, h));
-		woodland *= 1.0 - clamp(soc.g * 1.6, 0.0, 1.0);
+		float woodland = forest_cover * (1.0 - smoothstep(2300.0, 3300.0, h)) * (1.0 - clamp(soc.g * 1.6, 0.0, 1.0));
 		vec3 canopy = land_col * mix(vec3(0.48, 0.66, 0.47), vec3(0.75, 0.91, 0.72), n_meso.r);
+		float dec_w = smoothstep(2.0, 9.0, annual_t) * (1.0 - smoothstep(18.0, 25.0, annual_t)) * smoothstep(450.0, 850.0, annual_rain);
+		float autumn = smoothstep(2.2, 2.8, society_season) * (1.0 - smoothstep(3.6, 3.95, society_season));
+		canopy = mix(canopy, mix(land_col, mix(vec3(0.50, 0.34, 0.12), vec3(0.56, 0.22, 0.10), n_meso.r), 0.62), autumn * dec_w * 0.72);
 		land_col = mix(land_col, canopy, woodland);
 
 		// Steep rock cliffs cut through vegetation and sediment.
 		cliff_mask = smoothstep(0.09, 0.32, steepness + (ridge_val - 0.5) * 0.08);
 		land_col = mix(land_col, alpine_rock * 0.90, cliff_mask * 0.72);
+		float dry_scree = 1.0 - smoothstep(250.0, 550.0, annual_rain);
+		float rock_pot = clamp(0.10 + 0.85 * smoothstep(0.06, 0.28, steepness) + 0.45 * high_mask + 0.35 * dry_scree, 0.0, 1.0);
+		float bw = boulder_gate * rock_pot * (1.0 - clamp(ice * 0.65, 0.0, 0.85)) * (1.0 - smoothstep(0.45, 0.85, plants)) * smoothstep(0.36, 0.76, ridge_val * 0.55 + n_meso.b * 0.45) * (1.0 - clamp(soc.g * 1.4, 0.0, 1.0));
+		land_col = mix(land_col, mix(tc_rock_high.rgb * 0.74, tc_rock_dry.rgb * 0.66, n_macro.g), bw * 0.88);
 
 		// Society fields, seasonal soil moisture, and river-plain floods (Part 2).
 		// Sprint 10: the season's soil water and floods as before; fields as
@@ -413,7 +436,7 @@ PlanetSurface evaluate_true_colour_surface(
 		}
 
 		// --- 2. Triplanar Terrain Detail Normal ---
-		float bump_amp = (0.18 + 0.48 * high_mask + 0.38 * cliff_mask) * (1.0 - snow_amt * 0.50) * (1.0 - beach_mask * 0.45);
+		float bump_amp = (0.18 + 0.48 * high_mask + 0.38 * cliff_mask + 0.24 * woodland + bw * 0.42) * (1.0 - snow_amt * 0.50) * (1.0 - beach_mask * 0.45);
 		n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, macro_nw, tw, 24.0, bump_amp * 0.85);
 		if (mid_w > 0.01) {
 			n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, n_land, tw, 115.0, bump_amp * 0.70 * mid_w);

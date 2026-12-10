@@ -8,7 +8,7 @@ Make the land much more detailed and varied, so the player has many more things 
 
 ## When to start
 
-Start after [Far-View Scenery](far-view-scenery-kickoff.md) has landed on `main`, so that new detail is built on its far-view system. If that sprint is still open, coordinate any shared change to `scenery_view.gd`, `scenery.gdshader` or the terrain shaders before building on them.
+Start after [Far-View Scenery](far-view-scenery.md) has landed on `main`, so that new detail is built on its far-view system. If that sprint is still open, coordinate any shared change to `scenery_view.gd`, `scenery.gdshader` or the terrain shaders before building on them.
 
 ## Start from the current game
 
@@ -18,7 +18,7 @@ Record the source commit, Windows build, seeds, saves and hardware. Read:
 - `region_view.gd`, `region.gdshader` and `planet_surface.gdshaderinc`: how the regional terrain blends sand, strata, alpine rock, snow and vegetation, and what drives each.
 - The [graphics pipeline](../graphics-pipeline.md) and the asset workflow it describes. Models are built in Blender (`game/assets/art/<family>/<name>.blend`, exported as `.glb`); `game/assets/inspiration` holds the reference sheets, including natural stones, desert arches, palms, snow and diverse trees.
 - The terrain and climate fields the land is drawn from: elevation, slope, moisture, temperature and the volcanic provinces (`terrain.h`, `climate.h`, the biome rule). Variety should come from these real fields.
-- [Far-View Scenery](far-view-scenery-kickoff.md): the distance system each new asset must fit.
+- [Far-View Scenery](far-view-scenery.md): the distance system each new asset must fit.
 
 **Begin with a survey.** Build a gallery of the existing land by biome and by landform at a close, a middle and a far camera, with labels off. List where the land is monotonous: which biomes look alike, which ground has no texture variety, where rock is missing. Use it to choose what to add. Show Connie the gallery before starting new art.
 
@@ -40,7 +40,7 @@ Scenery stays decoration, not state: nothing here is a resource or something the
 - Before and after galleries of the same camera positions in at least eight contrasting places (a volcanic coast, an arid basin, a boreal forest, a river delta, a mountain range, a salt flat, a tropical coast, a polar margin), with labels off.
 - A recognition check with someone who has not seen the game: shown ten unlabeled stills, can they say which are the same region and which differ, and describe how?
 - Determinism: the same seed and save draw the same ground on reload and after a rescan.
-- Budget: the cost of the new families at close, middle and far range, with the matched frame-time path from [Far-View Scenery](far-view-scenery-kickoff.md); the 2 fps 1% low bar on High, and a check on Low and Medium.
+- Budget: the cost of the new families at close, middle and far range, with the matched frame-time path from [Far-View Scenery](far-view-scenery.md); the 2 fps 1% low bar on High, and a check on Low and Medium.
 - Check that new far forms hold at the horizon and during a pullback with no pop.
 
 ## Handoff

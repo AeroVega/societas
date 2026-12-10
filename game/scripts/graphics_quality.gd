@@ -21,19 +21,19 @@ const PRESETS := [
 		"shadow_atlas": 2048, "soft_shadows": RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, "shadow_splits": 2,
 		"msaa": Viewport.MSAA_DISABLED, "ssao": false, "ssil": false,
 		"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, "ssil_quality": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
-		"scale_3d": 0.75, "region_detail": 0.7, "cloud_detail": 0.5,
+		"scale_3d": 0.75, "region_detail": 0.7, "cloud_detail": 0.5, "scenery_range": 0.65,
 	},
 	{  # Medium.
 		"shadow_atlas": 2048, "soft_shadows": RenderingServer.SHADOW_QUALITY_SOFT_LOW, "shadow_splits": 4,
 		"msaa": Viewport.MSAA_2X, "ssao": true, "ssil": false,
 		"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_LOW, "ssil_quality": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
-		"scale_3d": 1.0, "region_detail": 0.85, "cloud_detail": 0.75,
+		"scale_3d": 1.0, "region_detail": 0.85, "cloud_detail": 0.75, "scenery_range": 0.85,
 	},
 	{  # High: the game as it was drawn before the presets (project.godot's values).
 		"shadow_atlas": 4096, "soft_shadows": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "shadow_splits": 4,
 		"msaa": Viewport.MSAA_4X, "ssao": true, "ssil": true,
 		"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_MEDIUM, "ssil_quality": RenderingServer.ENV_SSIL_QUALITY_LOW,
-		"scale_3d": 1.0, "region_detail": 1.0, "cloud_detail": 1.0,
+		"scale_3d": 1.0, "region_detail": 1.0, "cloud_detail": 1.0, "scenery_range": 1.0,
 	},
 ]
 
@@ -48,6 +48,10 @@ static func preset(at: int = -1) -> Dictionary:
 
 static func value(key: String):
 	return preset()[key]
+
+
+static func range_scale() -> float:
+	return float(value("scenery_range"))
 
 
 # Applies the current preset to a viewport and, when given, the environment and the sun.

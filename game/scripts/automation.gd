@@ -39,6 +39,7 @@
 #   --slow-shots=<dir> --save=<path> [--earth]  Part 2 at the slow speeds: what moves, and matched frames (scripts/slow_shots.gd)
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused), close up at a cell: the sprint 8 walkthrough
 #   --landscape-shots=<dir> [--save=<path>] [--reference=<frames.json>] [--landscape-mode=stills|timing|clip|badges]  matched regional terrain captures
+#   --far-view-shots=<dir> [--save=<path>] [--reference=<camera.json>] [--far-view-mode=measure|timing|clip|stills|reopen|all] [--graphics=0|1|2]  far-view scenery captures and timings
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
@@ -106,6 +107,15 @@ func _process(_delta: float) -> void:
 	elif opts.has("landscape-shots"):
 		var code: int = await load("res://tests/landscape_capture.gd").new().run(
 			main, opts["landscape-shots"], opts.get("save", ""), opts.get("reference", ""), opts.get("landscape-mode", "all"))
+		get_tree().quit(code)
+		return
+	elif opts.has("far-view-shots"):
+		var drv = load("res://tests/far_view_capture.gd")
+		if drv == null or not drv.can_instantiate():
+			get_tree().quit(2)
+			return
+		var code: int = await drv.new().run(
+			main, opts["far-view-shots"], opts.get("save", ""), opts.get("reference", ""), opts.get("far-view-mode", "all"))
 		get_tree().quit(code)
 		return
 	elif opts.has("benchmark"):

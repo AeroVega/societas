@@ -19,7 +19,7 @@ Record the source commit, Windows build, seeds, saves and hardware. Read:
 - `places_view.gd` and `society_view.gd`: how towns, harbours, fields, roads, walls and halls are chosen and drawn now; `settlement_cluster.gdshader` for the far form.
 - `game/assets/art/buildings`, `walls`, `farm`, `harbour`, `ways` and `culture` (defences, seats, shrines, works), with their `.blend` sources, and the building references in `game/assets/inspiration`.
 - The [Knowledge Travels report](reports/knowledge-travels.md) and `peoples_shots.gd`, which captures peoples apart and meeting.
-- [Far-View Scenery](far-view-scenery-kickoff.md): identity has to survive the far forms.
+- [Far-View Scenery](far-view-scenery.md): identity has to survive the far forms.
 
 **Begin by auditing.** Capture the existing peoples in a long scripted history at close, middle and regional range and list what already differs between them and what does not.
 

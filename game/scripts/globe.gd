@@ -23,6 +23,9 @@ var _smooth_material: ShaderMaterial
 var _cells_material: ShaderMaterial
 var _atmosphere: MeshInstance3D
 var _atmo_material: ShaderMaterial
+var _horizon_sky: MeshInstance3D
+var _horizon_material: ShaderMaterial
+var _horizon_alt_ok := true
 var _arrows: MultiMeshInstance3D
 var _arrow_material: ShaderMaterial
 var _clouds: MeshInstance3D
@@ -108,6 +111,20 @@ func _ready() -> void:
 	_atmosphere.material_override = _atmo_material
 	_atmosphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_atmosphere)
+
+	_horizon_material = ShaderMaterial.new()
+	_horizon_material.shader = load("res://assets/shaders/horizon_sky.gdshader")
+	var sky_sphere := SphereMesh.new()
+	sky_sphere.radius = 1.034
+	sky_sphere.height = 2.068
+	sky_sphere.radial_segments = 32
+	sky_sphere.rings = 16
+	_horizon_sky = MeshInstance3D.new()
+	_horizon_sky.name = "HorizonSky"
+	_horizon_sky.mesh = sky_sphere
+	_horizon_sky.material_override = _horizon_material
+	_horizon_sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_horizon_sky)
 
 	_arrow_material = ShaderMaterial.new()
 	_arrow_material.shader = load("res://assets/shaders/wind_arrow.gdshader")
@@ -424,7 +441,15 @@ func set_overlay(index: int) -> void:
 	# Linear light: 0.03 shows as about a fifth of the day side once on screen.
 	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
 	_arrows.visible = overlay == 4
+	if _horizon_sky:
+		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok
 	_sync_clouds()
+
+
+func set_horizon_altitude(alt: float) -> void:
+	_horizon_alt_ok = alt < 0.076
+	if _horizon_sky:
+		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok
 
 
 # Restless Ground: the plates layer's picture (SimCore.plate_map) and each
@@ -496,9 +521,14 @@ func set_sky(sky: Dictionary) -> void:
 	tint = tint.lerp(Color(0.86, 0.93, 1.0), clampf(ice * 1.3, 0.0, 1.0) * 0.6)
 	var strength := 0.6 * (0.75 + 0.25 * sqrt(clampf(column, 0.2, 9.0))) * (1.0 + 1.6 * (1.0 - exp(-2.0 * haze))) \
 		* (1.0 + 0.5 * clampf(ice, 0.0, 1.0)) * (1.0 + 0.25 * clampf(vapour - 1.0, 0.0, 3.0))
+	var thickness := clampf(1.0 - exp(-2.5 * haze) + 0.15 * log(maxf(column, 1.0)), 0.0, 1.0)
 	_atmo_material.set_shader_parameter("tint", tint)
 	_atmo_material.set_shader_parameter("strength", strength)
-	_atmo_material.set_shader_parameter("thickness", clampf(1.0 - exp(-2.5 * haze) + 0.15 * log(maxf(column, 1.0)), 0.0, 1.0))
+	_atmo_material.set_shader_parameter("thickness", thickness)
+	if _horizon_material != null:
+		_horizon_material.set_shader_parameter("tint", tint)
+		_horizon_material.set_shader_parameter("strength", strength)
+		_horizon_material.set_shader_parameter("thickness", thickness)
 	# The sun's own look follows the light the surface gets (a logged
 	# distortion: seen from space its disc would not change).
 	var peak := maxf(maxf(light.x, light.y), maxf(light.z, 1e-3))
@@ -535,6 +565,9 @@ func set_sun(direction: Vector3, day_night: float) -> void:
 	_cloud_material.set_shader_parameter("day_night", day_night)
 	_atmo_material.set_shader_parameter("sun_dir", d)
 	_atmo_material.set_shader_parameter("day_night", day_night)
+	if _horizon_material != null:
+		_horizon_material.set_shader_parameter("sun_dir", d)
+		_horizon_material.set_shader_parameter("day_night", day_night)
 	_sun_material.set_shader_parameter("sun_dir", d)
 	sun_dir_shown = d
 	day_night_shown = day_night

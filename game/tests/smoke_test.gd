@@ -154,6 +154,7 @@ func _initialize() -> void:
 	_check_scripts_and_scenes()
 	_check_river_mask()
 	_check_town_assets_and_activity(sim)
+	_check_far_view_assets()
 	if _failures == 0:
 		print("PASS")
 		quit(0)
@@ -230,6 +231,21 @@ func _check_town_assets_and_activity(sim: RefCounted) -> void:
 		print("    missing town meshes: ", ", ".join(missing))
 	var ta: Dictionary = sim.get_town_activity()
 	_check(ta is Dictionary, "SimCore.get_town_activity returns a Dictionary")
+
+
+func _check_far_view_assets() -> void:
+	for v in ["rounded", "slab", "split"]:
+		var m: Mesh = SceneryAssets.mesh("boulders/%s/CARD" % v)
+		_check(m != null and m.get_surface_count() > 0, "boulders/%s/CARD loads with surfaces" % v)
+	var gfx: GDScript = load("res://scripts/graphics_quality.gd")
+	var presets: Array = gfx.PRESETS
+	var names: Array = gfx.NAMES
+	var prev := 0.0
+	for idx in [0, 1, 2]:
+		var p: Dictionary = presets[idx]
+		var r := float(p.get("scenery_range", 0.0))
+		_check(r > prev, "graphics preset %s has monotonic scenery_range (%.2f)" % [names[idx], r])
+		prev = r
 
 
 func _check_scripts_and_scenes() -> void:

@@ -192,6 +192,7 @@ var _outline_mat: ShaderMaterial
 var _war_mat: ShaderMaterial
 var _route_mat: ShaderMaterial
 var _settlement_mat: ShaderMaterial
+var _marks_mat: ShaderMaterial
 var trade: TradeView               # sprint 11: goods routes and boats
 var places: PlacesView             # sprint 13: the villages, harbours, roads and ruins as models
 var town_activity: TownActivityView # close-up live town carts, porters and villagers
@@ -234,7 +235,10 @@ func setup(main_node: Node) -> void:
 	# instead of overlapping opaque halo discs.
 	_lands = _disc_multimesh("PeoplesLand", 0.0)
 	_lands.visible = false
+	_marks_mat = ShaderMaterial.new()
+	_marks_mat.shader = load("res://assets/shaders/far_mark.gdshader")
 	_marks_mm = _disc_multimesh("Marks", 0.9)
+	(_marks_mm.multimesh.mesh as CylinderMesh).material = _marks_mat
 	_cones = _cone_multimesh("Volcanoes", 0.25, 1.0, 1.0)
 	_plumes = _cone_multimesh("Steam", 0.9, 0.35, 0.45)
 	_traffic = MultiMeshInstance3D.new()
@@ -305,6 +309,7 @@ func setup(main_node: Node) -> void:
 	scenery = SceneryView.new()
 	add_child(scenery)
 	scenery.setup(main)
+	apply_quality()
 
 
 func clear() -> void:
@@ -486,11 +491,37 @@ func _frame() -> void:
 
 # --- Settlements ----------------------------------------------------------------------
 
+func apply_quality() -> void:
+	var rs := GraphicsQuality.range_scale()
+	var pkm := _planet_km()
+	if _settlement_mat != null:
+		_settlement_mat.set_shader_parameter("cluster_near", 560.0 * rs / pkm)
+		_settlement_mat.set_shader_parameter("cluster_blend", 75.0 * rs / pkm)
+	if _marks_mat != null:
+		_marks_mat.set_shader_parameter("planet_km", pkm)
+		_marks_mat.set_shader_parameter("mark_handoff_km", Vector2(540.0, 700.0) * rs)
+	if scenery:
+		scenery.apply_quality()
+	if places:
+		places.apply_quality()
+	if town_activity:
+		town_activity.apply_quality()
+	if trade:
+		trade.apply_quality()
+
+
 func set_lighting(sun: Vector3, day_night: float, motion_on: bool) -> void:
-	for m in [_settlement_mat, _territory_mat, _outline_mat, _war_mat, _route_mat]:
+	var night_lvl := 0.03 if main.globe.overlay == 0 else 0.3
+	for m in [_settlement_mat, _territory_mat, _outline_mat, _war_mat, _route_mat, _marks_mat]:
 		if m != null:
 			m.set_shader_parameter("sun_dir", sun)
 			m.set_shader_parameter("day_night", day_night)
+	if _settlement_mat != null:
+		_settlement_mat.set_shader_parameter("night_level", night_lvl)
+	if _marks_mat != null:
+		_marks_mat.set_shader_parameter("night_level", night_lvl)
+	if places:
+		places.set_lighting(sun, day_night, night_lvl)
 	if _route_mat != null:
 		_route_mat.set_shader_parameter("motion_on", 1.0 if motion_on else 0.0)
 
@@ -530,6 +561,19 @@ func _build_settlement_mesh() -> ArrayMesh:
 		verts.append_array([a, b, c])
 		norms.append_array([n, n, n])
 		uvs.append_array([uv_a, uv_b, uv_c])
+
+	# Grounded octagonal clearing under each regional cluster (UV.x = 0.05 -> plaza_col; UV.y = 0 -> scales with hut 0).
+	var plaza_uv := Vector2(0.05, 0.0)
+	var oct_r := 0.56
+	var oct_y := 0.02
+	for k in 8:
+		var a0 := k * TAU / 8.0
+		var a1 := (k + 1) * TAU / 8.0
+		add_tri.call(
+			Vector3(0.0, oct_y, 0.0),
+			Vector3(cos(a0) * oct_r, oct_y, sin(a0) * oct_r),
+			Vector3(cos(a1) * oct_r, oct_y, sin(a1) * oct_r),
+			Vector3.UP, plaza_uv, plaza_uv, plaza_uv)
 
 	# 1. Organic cluster of 7 varied miniature structures rooted deeply into slopes (y = -0.22).
 	# [cx, cz, width, depth, wall_h, roof_h, yaw]
@@ -645,6 +689,7 @@ func _sync_season(state: Dictionary) -> void:
 	var season := float(int(so.get("season", 0)) % 4) + into
 	for m in SceneryAssets.all_materials():
 		m.set_shader_parameter("society_season", season)
+	main.region_view.set_society_season(season)
 
 
 # Where a village stands: its district's centre, or, above the flood line
@@ -1581,14 +1626,16 @@ func _sync_land_marks(state: Dictionary) -> void:
 		_mark_list = []
 		return
 	var close: bool = main.region_view.active
-	var show_discs := not (close and places.active())
+	var places_on := close and places.active()
+	if _marks_mat != null:
+		_marks_mat.set_shader_parameter("places_on", 1.0 if places_on else 0.0)
 	var now: float = state.get("era_years", 0.0)
-	var key := "%d|%s|%s|%.3f|%d" % [marks.size(), str(close), str(show_discs), _exaggeration(), int(now / 5.0)]
+	var key := "%d|%s|%s|%.3f|%d" % [marks.size(), str(close), str(places_on), _exaggeration(), int(now / 5.0)]
 	if key == _marks_key:
 		return
 	_marks_key = key
 	var mm := _marks_mm.multimesh
-	mm.instance_count = marks.size() if show_discs else 0
+	mm.instance_count = marks.size()
 	var known: Array = _known()
 	var dirs := PackedVector3Array()
 	for m in marks:
@@ -1596,8 +1643,6 @@ func _sync_land_marks(state: Dictionary) -> void:
 	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
 	_mark_list = marks
 	_mark_points = points
-	if not show_discs:
-		return
 	var lift := 70.0 * _exaggeration() / (_planet_km() * 1000.0)
 	for i in marks.size():
 		var m: Dictionary = marks[i]
