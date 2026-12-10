@@ -20,6 +20,7 @@
 #include "societas/sim/history.h"
 #include "societas/sim/life.h"
 #include "societas/sim/society.h"
+#include "societas/tectonics/tectonics.h"
 #include "societas/terrain/terrain.h"
 
 namespace societas {
@@ -236,6 +237,11 @@ public:
     // Sprint 10: what a stroke of the land brush, or laying bare salt, would do here.
     ShapePlan plan_shape(const Vec3 &where, bool raise, double step_m);
     RevealPlan plan_reveal(const Vec3 &where);
+    // Restless Ground: what easing the ground here would do, and the volcanoes
+    // and faults the view shows in and near the known land.
+    EasePlan plan_ease(const Vec3 &where);
+    std::vector<GroundSight> ground_sights() const;
+    const GroundMap *ground() const { return society_world_.ground(); }
     // Sprint 11: where salt can be laid bare in the known land (cached until the land, the salt or the known land changes).
     const std::vector<int32_t> &reveal_candidates();
     // Sprint 11: each group's settlement level (people.h), in the society's group order.
@@ -263,6 +269,19 @@ public:
     bool stroke_limited() const { return stroke_limited_; }
     const std::vector<RecordedCommand> &command_log() const { return log_; }
 
+    // Tectonics (Restless Ground): the plates as saved, and what they make of
+    // the ground (derived). In Part 1 the player edits them and, while time
+    // runs, their boundaries rework the land; at the commit they freeze.
+    const TectonicState &tectonics() const { return tectonics_; }
+    const TectonicField &tectonic_field() const { return *tect_field_; }
+    // Shared copies for the view, replaced (never changed) at each rebuild.
+    std::shared_ptr<const TectonicField> tectonic_field_ptr() const { return tect_field_; }
+    std::shared_ptr<const TectonicState> tectonic_view() const { return tect_view_; }
+    // Changes whenever the plates or what they derive change (unique across planets).
+    uint64_t tectonic_serial() const { return tectonic_serial_; }
+    // Why the last plate edit was refused ("" when it was made).
+    const std::string &plate_refusal() const { return plate_refusal_; }
+
     // Wall time spent in each layer during the last step, in milliseconds.
     struct LayerTimes {
         double orbit_ms = 0, atmosphere_ms = 0, terrain_ms = 0, climate_ms = 0;
@@ -282,7 +301,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 18;  // 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
+    static constexpr uint32_t kSaveVersion = 19;  // 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -314,6 +333,11 @@ private:
     void move_river(const Vec3 &where);
     void shape_land(const Vec3 &where, bool raise, double step_m);
     void reveal_salt(const Vec3 &where);
+    void edit_plates(const Command &command);
+    void rebuild_tectonics();          // the field and the land's targets, from the state
+    void step_tectonics();             // Part 1: the boundaries rework the land, the crust is read again
+    void crust_follows();              // the crust read again after the land changed by a command
+    void ease_ground(const Vec3 &where);  // Part 2 (sim/upheaval.h)
     void rename_people(int32_t people, const std::string &name);
     void update_society();
     void build_society_world();
@@ -334,6 +358,8 @@ private:
         std::vector<int32_t> cells;  // terrain: the cells the step changed
         std::vector<float> before, after;
         PlanetParams params_before, params_after;
+        bool plates = false;         // a plate edit: the plates before and after
+        TectonicState plates_before, plates_after;
     };
     void brush(const BrushStroke &stroke);
     void close_stroke();
@@ -382,6 +408,15 @@ private:
     std::vector<uint16_t> normal_temp_, normal_rain_;
     SocietyWorld society_world_;  // derived
     SocietyView society_view_;    // derived, for the view
+    TectonicState tectonics_;
+    std::shared_ptr<const TectonicField> tect_field_ = std::make_shared<TectonicField>();  // derived
+    std::shared_ptr<const TectonicState> tect_view_ = std::make_shared<TectonicState>();   // the plates at the last rebuild
+    UpliftMap uplift_;            // derived (Part 1)
+    uint64_t tectonic_serial_ = 0;
+    std::string plate_refusal_;
+    std::shared_ptr<const GroundMap> ground_;  // derived (Part 2)
+    uint64_t ground_serial_ = 0;
+    int ground_grid_ = -1;
     uint64_t eon_serial_ = 0;
     // The start assessor for the planet state it was built from (derived).
     mutable std::shared_ptr<StartAssessor> start_assessor_;

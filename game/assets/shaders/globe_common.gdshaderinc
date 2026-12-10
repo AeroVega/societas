@@ -59,7 +59,10 @@ vec3 ripple_colour(vec3 col, float rain_now, float rain_before) {
 uniform float ocean_level = 0.0;
 uniform float radius_m = 6371000.0;
 uniform float exaggeration = 30.0;
-uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall, 3 biomes, 4 winds, 5 ice, 6 ocean currents, 7 hardships
+uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall, 3 biomes, 4 winds, 5 ice, 6 ocean currents, 7 hardships, 8 plates
+uniform sampler2D plate_map : filter_nearest, repeat_enable;  // SimCore.plate_map: plate, boundary on edges, marks, quake hazard
+uniform vec4 plate_spin[24];         // each plate's spin (radians a million years, the view's frame)
+uniform float plate_radius_km = 6371.0;
 uniform sampler2D hardship_map : filter_linear, repeat_enable;
 uniform sampler2D hardship_delta : filter_linear, repeat_enable;
 uniform vec3 hardship_focus = vec3(0.0);
@@ -397,6 +400,46 @@ vec3 hardship_colour(float land, vec3 up) {
 	return col;
 }
 
+// The plates layer (Restless Ground): each plate its own muted colour,
+// darker at sea, with streaks drifting the way it moves; the shaking ground
+// warmer; the boundaries by kind; volcanoes and plumes as dots.
+vec3 plate_colour(float land, vec3 up) {
+	vec4 px = texture(plate_map, hardship_uv(up));
+	int id = clamp(int(px.r * 255.0 + 0.5), 0, 23);
+	int edge = int(px.g * 255.0 + 0.5);
+	int mark = int(px.b * 255.0 + 0.5);
+	float hue = fract(float(id) * 0.618034 + 0.12);
+	vec3 base = clamp(abs(fract(vec3(hue) + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+	base = mix(vec3(0.45), base, 0.62);
+	vec3 col = mix(base * 0.42, base * 0.92, land);
+	vec3 v = cross(plate_spin[id].xyz, up) * plate_radius_km;  // mm a year
+	float speed = length(v);
+	if (speed > 1.0) {
+		vec3 dir = v / speed;
+		vec2 ph = flow_phases(10.0);
+		float w = abs(1.0 - 2.0 * ph.x);
+		vec3 p = up * 140.0;
+		p -= dir * dot(p, dir) * 0.97;  // long streaks along the motion
+		float shift = 0.25 + speed / 60.0;
+		float a = value_noise(p - dir * shift * ph.x * 10.0);
+		float b = value_noise(p - dir * shift * ph.y * 10.0 + vec3(5.2, 1.3, 7.7));
+		col = mix(col, vec3(0.95, 0.96, 0.92), smoothstep(0.70, 0.92, mix(a, b, w)) * 0.3);
+	}
+	col = mix(col, vec3(0.86, 0.42, 0.20), px.a * 0.45);
+	if (edge > 0) {
+		vec3 e = vec3(0.55);                                       // 7: a quiet edge
+		if (edge == 1) e = vec3(0.35, 0.85, 0.95);                 // a mid-ocean ridge
+		else if (edge == 2) e = vec3(0.95, 0.85, 0.35);            // a rift
+		else if (edge == 3 || edge == 4) e = vec3(0.92, 0.28, 0.55);  // plates diving
+		else if (edge == 5) e = vec3(0.78, 0.48, 0.25);            // continents colliding
+		else if (edge == 6) e = vec3(0.92, 0.92, 0.92);            // sliding past
+		col = e;
+	}
+	if (mark == 1) col = vec3(0.45, 0.03, 0.02);
+	else if (mark == 2) col = vec3(1.0, 0.62, 0.10);
+	return col;
+}
+
 vec3 hardship_ripple(vec3 col, float land, vec3 up) {
 	if (hardship_delta_amount <= 0.001) return col;
 	float glow;
@@ -469,6 +512,8 @@ vec3 overlay_colour(float land, float elev, float temp, float precip, float ice,
 	vec3 col;
 	if (overlay == 7) {
 		return hardship_colour(land, up);
+	} else if (overlay == 8) {
+		return plate_colour(land, up);
 	} else if (overlay == 6) {
 		return currents_colour(land, ice, up, current, air.a);
 	} else if (overlay == 1) {

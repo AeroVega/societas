@@ -15,6 +15,7 @@
 #include "societas/sim/myths.h"
 #include "societas/sim/peoples.h"
 #include "societas/sim/river_tool.h"
+#include "societas/sim/upheaval.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
 
@@ -86,7 +87,7 @@ struct ToolRules {
 // tools declares how far it reaches. Every current tool reaches the known land
 // (the homeland and as far as the people have gone); a later tool can declare
 // a wider reach without unpicking a rule shared by all.
-enum class PlayerTool : int32_t { Rain = 0, ClearSkies = 1, MoveRiver = 2, ShapeLand = 3, RevealSalt = 4 };
+enum class PlayerTool : int32_t { Rain = 0, ClearSkies = 1, MoveRiver = 2, ShapeLand = 3, RevealSalt = 4, EaseGround = 5 };
 enum class ToolReach : int32_t { KnownLand = 0, Planet = 1 };
 ToolReach tool_reach(PlayerTool tool);
 class SocietyWorld;
@@ -201,9 +202,11 @@ enum class RecordKind : int32_t {
     Deposit = 17,  // salt laid bare, and its first use
     Survival = 18, // shelters, hearths, caches and seasonal survival
     // Knowledge travels.
-    Culture = 19   // a practice taken up or let go, a belief, a chief, speech parting
+    Culture = 19,  // a practice taken up or let go, a belief, a chief, speech parting
+    // Restless Ground.
+    Upheaval = 20  // a volcano stirs or erupts, the ground shakes, a summer without warmth
 };
-constexpr int32_t kLastRecordKind = 19;
+constexpr int32_t kLastRecordKind = 20;
 
 // One entry of the record: what happened, where, when and why, what it did
 // to the people, and what it leads to, with the people before and after.
@@ -259,7 +262,10 @@ enum InterruptKind : int32_t { kInterruptWarning = 0, kInterruptCrisis = 1, kInt
                                kInterruptWar = 11,         // a war begins: stops time as a crisis does
                                kInterruptPeace = 12,       // and ends: as a warning does
                                // Knowledge travels.
-                               kInterruptCulture = 13 };   // a people takes up a practice, or a new way of deciding: stops time only for "everything"
+                               kInterruptCulture = 13,     // a people takes up a practice, or a new way of deciding: stops time only for "everything"
+                               // Restless Ground.
+                               kInterruptUpheaval = 14,    // an eruption or an earthquake reached people: stops time as a crisis does
+                               kInterruptStirring = 15 };  // a volcano stirs, a fault trembles: as a warning does
 
 // --- The scoreboard ------------------------------------------------------------------
 
@@ -305,8 +311,13 @@ public:
     double distance_km(int a, int b) const;
     double distance_km(const Vec3 &a, const Vec3 &b) const;
     std::string place_of(int cell);
-    // The year's weather field (cached per year).
+    // The year's weather field (cached per year); with the ground, its cold
+    // summers come from the planet's great eruptions (sim/upheaval.h).
     const WeatherYear &year(int32_t year_index);
+    // Restless Ground: the ground the plates made, and the marks on its calendar.
+    void set_ground(std::shared_ptr<const GroundMap> ground, const std::vector<GroundMark> &marks);
+    void sync_ground(const std::vector<GroundMark> &marks);
+    const GroundMap *ground() const { return ground_.get(); }
     // A season's weather at a cell, natural and with the player's events.
     // With `normal`, the natural part is a normal season (the outlook: what
     // anyone could expect), or `expect`'s natural part when given, and the
@@ -356,6 +367,8 @@ private:
     Vec3 home_{0.0, 0.0, 1.0};
     std::vector<float> temp_, rain_;
     std::vector<int32_t> salt_cells_;  // sprint 10: salt laid bare (sorted)
+    std::shared_ptr<const GroundMap> ground_;  // Restless Ground
+    std::vector<GroundMark> ground_marks_;
     Drainage drainage_;
     std::vector<LandYield> land_;
     std::vector<uint8_t> land_done_;
@@ -457,6 +470,11 @@ struct Society {
     int32_t next_route = 0;
     double storm_until = -1.0;
     double links_years = -1.0;      // when the network was last worked out (-1: never)
+    // Restless Ground (sim/upheaval.h): eased and held events and what was told
+    // of them, when each people was last struck, and the latest events (for the view).
+    std::vector<GroundMark> ground_marks;
+    std::vector<std::pair<int32_t, double>> upheaval_hits;
+    std::vector<Upheaval> recent_upheavals;
 
     double population() const;
     const People *people_of(int32_t id) const;

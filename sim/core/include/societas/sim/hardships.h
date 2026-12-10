@@ -75,7 +75,8 @@ struct HardshipSurvey {
 // on the same grid. The resulting survey contains no mutable sim state.
 HardshipSurvey assess_hardships(SocietyWorld &world, std::shared_ptr<const HexGrid> grid,
                                 const std::vector<float> &seasonal, const std::vector<float> &volcanic,
-                                double long_years, double tilt_wander);
+                                double long_years, double tilt_wander,
+                                const std::vector<uint8_t> *volcanic_feature = nullptr);
 std::shared_ptr<const HardshipSurvey> survey_hardships(const Simulation &sim);
 
 }  // namespace societas

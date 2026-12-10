@@ -7,8 +7,10 @@
 class_name Globe
 extends Node3D
 
-const OVERLAYS := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice cover", "Ocean currents", "Hardships"]
+const OVERLAYS := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice cover", "Ocean currents", "Hardships", "Plates"]
 const HARDSHIPS := 7
+const PLATES := 8
+const MAX_PLATES := 24
 const CURRENTS := 6
 const ARROW_LEVEL := 4
 const EXAGGERATION := 30.0
@@ -423,6 +425,14 @@ func set_overlay(index: int) -> void:
 	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
 	_arrows.visible = overlay == 4
 	_sync_clouds()
+
+
+# Restless Ground: the plates layer's picture (SimCore.plate_map) and each
+# plate's spin, so the layer can drift streaks along the plates' motion.
+func set_plates(texture: Texture2D, spins: PackedVector4Array, radius_km: float) -> void:
+	_set_surface("plate_map", texture)
+	_set_surface("plate_spin", spins)
+	_set_surface("plate_radius_km", radius_km)
 
 
 func set_hardship_map(texture: Texture2D, where: Vector3, layer: int) -> void:

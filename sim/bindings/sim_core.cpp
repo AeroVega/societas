@@ -256,6 +256,12 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("move_river", "direction"), &SimCore::move_river);
     ClassDB::bind_method(D_METHOD("shape_land", "direction", "raise", "step_m"), &SimCore::shape_land);
     ClassDB::bind_method(D_METHOD("reveal_salt", "direction"), &SimCore::reveal_salt);
+    ClassDB::bind_method(D_METHOD("edit_plates", "edit", "from", "to", "rate_mm"), &SimCore::edit_plates);
+    ClassDB::bind_method(D_METHOD("ease_ground", "direction"), &SimCore::ease_ground);
+    ClassDB::bind_method(D_METHOD("plate_map", "width", "height"), &SimCore::plate_map);
+    ClassDB::bind_method(D_METHOD("plate_info"), &SimCore::plate_info);
+    ClassDB::bind_method(D_METHOD("ground_at", "direction"), &SimCore::ground_at);
+    ClassDB::bind_static_method("SimCore", D_METHOD("plate_rules"), &SimCore::plate_rules);
     ClassDB::bind_method(D_METHOD("set_shape_preview", "raise", "step_m"), &SimCore::set_shape_preview);
     ClassDB::bind_method(D_METHOD("rename_people", "people", "name"), &SimCore::rename_people);
     ClassDB::bind_method(D_METHOD("get_voices"), &SimCore::get_voices);
@@ -416,6 +422,129 @@ void SimCore::move_river(const Vector3 &direction) {
 
 void SimCore::shape_land(const Vector3 &direction, bool raise, double step_m) {
     runner_->push(core::Command::shape_land(core::normalize(to_core(direction)), raise, step_m));
+}
+
+void SimCore::edit_plates(int edit, const Vector3 &from, const Vector3 &to, double rate_mm) {
+    if (edit < 0 || edit > core::kLastPlateEdit) return;
+    runner_->push(core::Command::plates(static_cast<core::PlateEdit>(edit), core::normalize(to_core(from)),
+                                        core::normalize(to_core(to)), rate_mm));
+}
+
+void SimCore::ease_ground(const Vector3 &direction) {
+    runner_->push(core::Command::ease_ground(core::normalize(to_core(direction))));
+}
+
+PackedByteArray SimCore::plate_map(int width, int height) const {
+    PackedByteArray bytes;
+    const core::Snapshot &s = *held_;
+    if (!s.plates || !s.plate_field || !s.plate_field->ready() || !s.plates->valid()) return bytes;
+    width = std::clamp(width, 16, 2048);
+    height = std::clamp(height, 8, 1024);
+    const std::vector<uint8_t> px = core::plate_map(*s.plates, *s.plate_field, width, height);
+    bytes.resize(static_cast<int64_t>(px.size()));
+    std::memcpy(bytes.ptrw(), px.data(), px.size());
+    return bytes;
+}
+
+// The plates as the view lists them: each plate's middle and its motion
+// there, the plumes, the volcanoes; the serial says when to fetch the map again.
+Dictionary SimCore::plate_info() const {
+    Dictionary d;
+    const core::Snapshot &s = *held_;
+    d["serial"] = static_cast<int64_t>(s.tectonic_serial);
+    d["refusal"] = String::utf8(s.plate_refusal.c_str());
+    if (!s.plates || !s.plate_field || !s.plate_field->ready() || !s.plates->valid()) return d;
+    const core::TectonicState &st = *s.plates;
+    const core::TectonicField &f = *s.plate_field;
+    const size_t count = st.plates.size();
+    std::vector<core::Vec3> sum(count, core::Vec3{0.0, 0.0, 0.0});
+    std::vector<int> cells(count, 0), continental(count, 0);
+    for (int c = 0; c < f.grid->cell_count(); ++c) {
+        const int p = st.plate[c];
+        if (p < 0 || static_cast<size_t>(p) >= count) continue;
+        sum[p] = sum[p] + f.grid->center(c);
+        ++cells[p];
+        continental[p] += st.continental[c];
+    }
+    Array plates;
+    for (size_t p = 0; p < count; ++p) {
+        if (cells[p] == 0) continue;
+        // The middle: the plate's own cell nearest its mean direction.
+        core::Vec3 mid = core::normalize(sum[p]);
+        if (st.plate[f.grid->cell_at(mid)] != static_cast<int>(p)) {
+            double best = -2.0;
+            core::Vec3 nearest = mid;
+            for (int c = 0; c < f.grid->cell_count(); ++c)
+                if (st.plate[c] == static_cast<int>(p) && core::dot(f.grid->center(c), mid) > best) {
+                    best = core::dot(f.grid->center(c), mid);
+                    nearest = f.grid->center(c);
+                }
+            mid = nearest;
+        }
+        const core::Vec3 v = core::plate_velocity(st.plates[p], mid, f.radius_km);
+        Dictionary e;
+        e["id"] = static_cast<int>(p);
+        e["direction"] = to_godot(mid);
+        e["velocity_mm"] = to_godot(v);
+        e["spin"] = to_godot(st.plates[p].spin);  // radians a million years, about the planet's centre
+        e["speed_mm"] = core::length(v);
+        e["share"] = static_cast<double>(cells[p]) / f.grid->cell_count();
+        e["continental"] = static_cast<double>(continental[p]) / cells[p];
+        plates.push_back(e);
+    }
+    d["plates"] = plates;
+    Array hotspots;
+    for (const core::Hotspot &h : st.hotspots) hotspots.push_back(to_godot(h.at));
+    d["hotspots"] = hotspots;
+    Array volcanoes;
+    for (const core::Volcano &v : f.volcanoes) {
+        Dictionary e;
+        e["id"] = v.id;
+        e["direction"] = to_godot(v.at);
+        e["kind"] = static_cast<int>(v.kind);
+        volcanoes.push_back(e);
+    }
+    d["volcanoes"] = volcanoes;
+    d["faults"] = static_cast<int>(f.faults.size());
+    return d;
+}
+
+Dictionary SimCore::ground_at(const Vector3 &direction) const {
+    Dictionary d;
+    const core::Snapshot &s = *held_;
+    if (!s.plates || !s.plate_field || !s.plate_field->ready() || !s.plates->valid()) return d;
+    const core::GroundReading g = core::read_ground(*s.plates, *s.plate_field, core::normalize(to_core(direction)));
+    d["plate"] = g.plate;
+    d["boundary"] = static_cast<int>(g.boundary);
+    d["boundary_km"] = g.boundary_km;
+    d["closing_mm"] = g.closing_mm;
+    d["sliding_mm"] = g.sliding_mm;
+    d["speed_mm"] = g.speed_mm;
+    d["quake"] = g.quake;
+    d["volcanic"] = g.volcanic;
+    d["soil"] = g.soil;
+    d["volcano_km"] = g.volcano_km;
+    d["hotspot"] = g.hotspot;
+    d["text"] = String::utf8(g.text.c_str());
+    return d;
+}
+
+Dictionary SimCore::plate_rules() {
+    Dictionary d;
+    d["min_plates"] = core::tectonics::kMinPlates;
+    d["max_plates"] = core::tectonics::kMaxPlates;
+    d["max_hotspots"] = core::tectonics::kMaxHotspots;
+    d["min_rate_mm"] = core::tectonics::kMinRateMm;
+    d["max_rate_mm"] = core::tectonics::kMaxRateMm;
+    d["default_rate_mm"] = core::tectonics::kRefRateMm;
+    PackedStringArray names;
+    for (int b = 0; b < core::kBoundaryKinds; ++b) names.push_back(core::boundary_name(static_cast<core::Boundary>(b)));
+    d["boundary_names"] = names;
+    d["ease_tool"] = core::upheaval::kEaseToolIndex;
+    d["ease_volcano_cost"] = core::upheaval::kEaseVolcanoCost;
+    d["ease_fault_cost"] = core::upheaval::kEaseFaultCost;
+    d["ease_reach_km"] = core::upheaval::kEaseReachKm;
+    return d;
 }
 
 void SimCore::reveal_salt(const Vector3 &direction) {
@@ -2166,6 +2295,40 @@ Dictionary SimCore::get_state() const {
         vp["eligible"] = eligible;
         vp["eligible_corners"] = eligible_corners;
         d["reveal_preview"] = vp;
+        // Restless Ground: easing the ground, and what the peoples see of it.
+        Dictionary ep;
+        const core::EasePlan &ea = s.ease_plan;
+        ep["armed"] = s.preview_tool == core::upheaval::kEaseToolIndex;
+        ep["valid"] = ea.valid;
+        ep["reason"] = String::utf8(ea.reason.c_str());
+        ep["summary"] = String::utf8(ea.summary.c_str());
+        ep["name"] = String::utf8(ea.name.c_str());
+        ep["eruption"] = ea.kind == core::UpheavalKind::Eruption;
+        ep["feature"] = ea.feature;
+        ep["direction"] = to_godot(ea.at);
+        ep["km"] = ea.km;
+        ep["next_years"] = ea.next_years;
+        ep["size"] = ea.size;
+        ep["cost"] = ea.cost;
+        ep["affordable"] = ea.affordable;
+        ep["groups_near"] = ea.groups_near;
+        ep["people_near"] = ea.people_near;
+        d["ease_preview"] = ep;
+        Array sights;
+        for (const core::GroundSight &g : s.ground_sights) {
+            Dictionary e;
+            e["eruption"] = g.kind == core::UpheavalKind::Eruption;
+            e["feature"] = g.feature;
+            e["direction"] = to_godot(g.at);
+            e["volcano_kind"] = g.volcano_kind;
+            e["stirring"] = g.stirring;
+            e["since_years"] = g.since_years;
+            e["last_size"] = g.last_size;
+            sights.push_back(e);
+        }
+        d["ground_sights"] = sights;
+        d["tectonic_serial"] = static_cast<int64_t>(s.tectonic_serial);
+        d["plate_refusal"] = String::utf8(s.plate_refusal.c_str());
     }
     // The speeds of this part of the game.
     PackedStringArray speed_names;

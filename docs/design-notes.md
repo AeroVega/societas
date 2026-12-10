@@ -422,6 +422,16 @@ Decided by Connie on Dec 7, 2026. Their implementation status is recorded in the
   - **A second currency is parked, not decided.** Mana is the only currency. Revisit a second currency only if play reveals a need. Local instruments improve through use and do not need a currency.
 - **Options keeps its new rows.** Graphics and Earth years stay. Options will become a full settings page as the game's menus grow.
 
+### Owner decisions, Dec 9, 2026 (Restless Ground)
+
+Decided by Connie on Dec 9, 2026, and built the same day in [Restless Ground](sprints/restless-ground.md).
+
+- **Tectonics and volcanism are a Part 1 layer the player edits, and their effects carry into Part 2.** The design of the mechanic was delegated.
+- **Plates as a map.** The planet has a plate map seeded from its terrain, with boundary kinds (ridges, rifts, subduction arcs, collision belts, transforms) and hotspots. The player edits plates and boundaries. There is no live continental drift.
+- **Tectonics may rework terrain.** Plate edits and boundaries can reshape what the player sculpted while Part 1's time runs.
+- **All four Part 2 effects:** lasting ground (volcanic soils, the hardship reading from real boundaries), local volcanic winters from actual volcanoes, eruptions and earthquakes that hit peoples (built now, ahead of a disasters sprint), and a paid, local Part 2 power over the ground.
+- These follow earlier rules: disasters are rare, conservative, warned of and spaced; Part 2 shows the consequences of Part 1 through play and never names the player's edits.
+
 ## Open questions
 
 - [x] What does the player do during the slow early eons so the opening hooks them?

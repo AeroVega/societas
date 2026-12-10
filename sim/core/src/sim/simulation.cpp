@@ -123,6 +123,7 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     const CommandType t = static_cast<CommandType>(type);
     if (t == CommandType::Act && (c.act < 0 || c.act > kLastActKind)) return false;
     if (t == CommandType::SetAttention && (c.act < 0 || c.act > kLastAttention)) return false;
+    if (t == CommandType::Plates && (c.act < 0 || c.act > kLastPlateEdit)) return false;
     if (t == CommandType::SetSpeed && c.speed_index < 0) return false;
     if (!finite_vec(c.brush.center) || !finite_vec(c.brush.from) || !std::isfinite(c.brush.radius_km) ||
         !std::isfinite(c.brush.strength))
@@ -203,13 +204,18 @@ void Simulation::close_stroke() {
     group_cells_.clear();
     group_before_.clear();
     push_undo(std::move(step));
+    crust_follows();
 }
 
 void Simulation::restore(const UndoStep &step, bool forward) {
-    if (step.terrain) {
+    if (step.plates) {
+        tectonics_ = forward ? step.plates_after : step.plates_before;
+        rebuild_tectonics();
+    } else if (step.terrain) {
         const std::vector<float> &values = forward ? step.after : step.before;
         for (size_t i = 0; i < step.cells.size(); ++i) elevation_[step.cells[i]] = values[i];
         terrain_dirty_ = true;
+        crust_follows();
     } else {
         // Settings come back through the current limits, so undo never
         // steps outside the band either.
@@ -327,6 +333,8 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     atmosphere_last_ = 0.0;
     log_.clear();
     rebuild_climate(true);
+    // The plates, fitted to the starting land (tectonics/tectonics.h).
+    tectonics_ = seed_plates(*grid_, elevation_, params_.ocean_level_m, config_.seed, params_.radius_km);
     history_.clear();
     record_history();
     clear_undo();
@@ -345,6 +353,7 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     normal_temp_.clear();
     normal_rain_.clear();
     society_world_ = SocietyWorld{};
+    rebuild_tectonics();
     bump_eon_serial();
     update_life(0.0);
     read_fate();
@@ -387,7 +396,9 @@ void Simulation::on_params_changed(const PlanetParams &old) {
         if (new_grid) {
             rebuild_grid(level);
             rebuild_climate(true);
+            resample_plates(tectonics_, plate_level_for(level));
         }
+        rebuild_tectonics();  // the same plates on a planet of another size
         // Undo steps refer to the old body and grid: a re-formed planet starts afresh.
         clear_undo();
     }
@@ -416,6 +427,7 @@ bool Simulation::canonical(Command &c) const {
             case CommandType::Redo:
             case CommandType::Act:
             case CommandType::Commit:
+            case CommandType::Plates:
                 return false;
             default:
                 break;
@@ -438,6 +450,16 @@ bool Simulation::canonical(Command &c) const {
             break;
         case CommandType::Act:
             if (c.act < 0 || c.act > kLastActKind) return false;
+            break;
+        case CommandType::Plates:
+            if (c.act < 0 || c.act > kLastPlateEdit || !(length(c.brush.center) >= 1e-9) || !(length(c.brush.from) >= 1e-9))
+                return false;
+            c.brush.center = normalize(c.brush.center);
+            c.brush.from = normalize(c.brush.from);
+            break;
+        case CommandType::EaseGround:
+            if (!locked() || !(length(c.brush.center) >= 1e-9)) return false;
+            c.brush.center = normalize(c.brush.center);
             break;
         case CommandType::Brush:
         case CommandType::ShapeLand:
@@ -490,6 +512,13 @@ void Simulation::apply(const Command &raw) {
             break;
         case CommandType::RevealSalt:
             reveal_salt(command.brush.center);
+            break;
+        case CommandType::Plates:
+            close_stroke();
+            edit_plates(command);
+            break;
+        case CommandType::EaseGround:
+            ease_ground(command.brush.center);
             break;
         case CommandType::RunToEvent:
             if (!locked()) break;
@@ -696,6 +725,9 @@ void Simulation::step() {
     t0 = Clock::now();
     update_fate(dt);
     layer_times_.fate_ms = ms_since(t0);
+    t0 = Clock::now();
+    step_tectonics();
+    layer_times_.terrain_ms += ms_since(t0);
     settle();
     t0 = Clock::now();
     update_life(dt);
@@ -782,6 +814,7 @@ uint64_t Simulation::state_hash() const {
     eon_.save(w);
     species_.save(w);
     society_.save(w);
+    tectonics_.save(w);
     fnv1a(h, w.bytes().data(), w.bytes().size());
     fnv1a(h, normal_temp_.data(), normal_temp_.size() * sizeof(uint16_t));
     fnv1a(h, normal_rain_.data(), normal_rain_.size() * sizeof(uint16_t));
@@ -855,6 +888,8 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     // Version 7: the climate's normals at the commit (empty before it).
     w.put_array(normal_temp_);
     w.put_array(normal_rain_);
+    // Version 19: the plates.
+    tectonics_.save(w);
     // Command log.
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
@@ -1030,6 +1065,11 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "corrupt climate normals";
         return false;
     }
+    TectonicState plates;
+    if (!plates.load(r) || (plates.level >= 0 && plates.level != plate_level_for(level))) {
+        error = "corrupt plates";
+        return false;
+    }
     uint64_t log_count = 0;
     // Each command takes at least its tick and type: a count the bytes left
     // can't hold is corrupt, found before anything is allocated for it.
@@ -1086,6 +1126,8 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     society_ = std::move(society);
     normal_temp_ = std::move(normal_temp);
     normal_rain_ = std::move(normal_rain);
+    tectonics_ = std::move(plates);
+    rebuild_tectonics();
     society_world_ = SocietyWorld{};
     if (locked()) {
         // One sea level in Part 2: the society's, frozen at the commit.
@@ -1192,6 +1234,7 @@ void Simulation::act(int32_t kind, const Vec3 &where) {
     const BrushResult r = apply_brush(*grid_, params_.radius_km, elevation_, s, relief());
     if (r.changed() > 0) terrain_dirty_ = true;
     update_fate(0.0, true);  // the sea follows at once
+    crust_follows();
 }
 
 // The moon-forming impact: the planet takes the spin and tilt the impact
@@ -1314,6 +1357,11 @@ void Simulation::commit_world() {
     const std::shared_ptr<StartAssessor> start_survey = start_assessor_;
     start_assessor_.reset();
     era_ = Era::Intelligence;
+    // The plates freeze with the planet: their crust read once more from the
+    // land as it stands, and no more reworking of it from here on.
+    read_crust(tectonics_, *grid_, elevation_, params_.ocean_level_m);
+    tectonics_.crust_years = tectonics_.uplift_years = time_years_;
+    rebuild_tectonics();
     // The climate's normals: the locked planet's year, what "normal" means
     // to the people from here on (half floats, as saved).
     {
@@ -1432,6 +1480,31 @@ void Simulation::build_society_world() {
     society_view_ = SocietyView{};  // derived from the world being rebuilt
     society_world_.build(grid_, elevation_, society_.sea_level_m, params_.radius_km, config_.seed, normal_temp_,
                          normal_rain_, species_.origin, society_.diversions, revealed_cells(society_));
+    // Restless Ground: the ground the frozen plates made (built once per planet state).
+    if (!ground_ || ground_serial_ != tectonic_serial_ || ground_grid_ != grid_generation_) {
+        ground_ = build_ground_map(*tect_field_, *grid_);
+        ground_serial_ = tectonic_serial_;
+        ground_grid_ = grid_generation_;
+    }
+    society_world_.set_ground(ground_, society_.ground_marks);
+}
+
+EasePlan Simulation::plan_ease(const Vec3 &where) {
+    if (!locked() || !society_world_.ready()) return EasePlan{};
+    return societas::plan_ease(society_, society_world_, normalize(where), era_years_);
+}
+
+void Simulation::ease_ground(const Vec3 &where) {
+    if (!locked() || !society_world_.ready()) return;
+    const EasePlan plan = societas::plan_ease(society_, society_world_, normalize(where), era_years_);
+    if (!societas::ease_ground(society_, society_world_, species_, plan, era_years_)) return;
+    land_shaped(society_, society_world_, species_, era_years_);  // the outlooks, with the cold year gone
+    bump_eon_serial();
+}
+
+std::vector<GroundSight> Simulation::ground_sights() const {
+    if (!locked() || !society_world_.ready()) return {};
+    return societas::ground_sights(society_, society_world_, era_years_, society_.known_km + 300.0);
 }
 
 void Simulation::wind_at(const Vec3 &where, double &east, double &north) const {
@@ -1621,6 +1694,75 @@ void Simulation::reveal_salt(const Vec3 &where) {
     society_world_.set_salt(revealed_cells(society_));
     societas::land_shaped(society_, society_world_, species_, era_years_);
     bump_eon_serial();
+}
+
+// --- Restless Ground: the plates (tectonics/tectonics.h) ---------------------------------
+
+void Simulation::rebuild_tectonics() {
+    static std::atomic<uint64_t> serial{0};
+    tectonic_serial_ = ++serial;
+    tect_field_ = std::make_shared<const TectonicField>(derive_field(tectonics_, params_.radius_km, config_.seed));
+    tect_view_ = std::make_shared<const TectonicState>(tectonics_);
+    uplift_ = locked() ? UpliftMap{} : build_uplift(*tect_field_, *grid_, config_.seed);
+}
+
+// The crust follows the land the player shaped: a continent raised from the
+// sea meets an ocean plate as a margin, not an island arc.
+void Simulation::crust_follows() {
+    if (locked() || !tectonics_.valid()) return;
+    const std::vector<uint8_t> before = tectonics_.continental;
+    read_crust(tectonics_, *grid_, elevation_, params_.ocean_level_m);
+    if (tectonics_.continental != before) rebuild_tectonics();
+}
+
+void Simulation::edit_plates(const Command &c) {
+    plate_refusal_.clear();
+    if (locked()) return;
+    TectonicState next = tectonics_;
+    bool ok = false;
+    switch (static_cast<PlateEdit>(c.act)) {
+        case PlateEdit::Push:
+            ok = push_plate(next, c.brush.from, c.brush.center, c.brush.strength, params_.radius_km, plate_refusal_);
+            break;
+        case PlateEdit::Split:
+            ok = split_plate(next, c.brush.from, c.brush.center, params_.radius_km, plate_refusal_);
+            break;
+        case PlateEdit::Weld:
+            ok = weld_plates(next, c.brush.center, plate_refusal_);
+            break;
+        case PlateEdit::Hotspot:
+            ok = toggle_hotspot(next, c.brush.center, params_.radius_km, plate_refusal_);
+            break;
+    }
+    if (!ok) return;
+    UndoStep step;
+    step.plates = true;
+    step.plates_before = std::move(tectonics_);
+    step.plates_after = next;
+    tectonics_ = std::move(next);
+    ++hardship_edit_;
+    push_undo(std::move(step));
+    rebuild_tectonics();
+}
+
+// Part 1, while time runs: the boundaries pull the land toward the shapes
+// they build, in steps of at least kStepYears (so a slow clock still adds
+// up), and every kCrustYears the crust is read again from the land.
+void Simulation::step_tectonics() {
+    if (locked() || !tectonics_.valid()) return;
+    const double since = time_years_ - tectonics_.uplift_years;
+    if (since >= tectonics::kStepYears) {
+        const ReliefLimits lim = relief();
+        if (apply_uplift(uplift_, elevation_, params_.ocean_level_m, since, -lim.max_depth_m, lim.max_height_m) > 0)
+            terrain_dirty_ = true;
+        tectonics_.uplift_years = time_years_;
+    } else if (since < 0.0) {
+        tectonics_.uplift_years = time_years_;
+    }
+    if (time_years_ - tectonics_.crust_years >= tectonics::kCrustYears) {
+        tectonics_.crust_years = time_years_;
+        crust_follows();
+    }
 }
 
 void Simulation::rename_people(int32_t id, const std::string &raw) {

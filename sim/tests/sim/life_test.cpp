@@ -239,6 +239,7 @@ TEST_CASE("saves keep the chemistry") {
     Society{}.save(part2);
     part2.put_array(std::vector<uint16_t>{});  // the climate's normals (empty before the commit)
     part2.put_array(std::vector<uint16_t>{});
+    sim.tectonics().save(part2);  // Restless Ground: the plates, after the normals
     const size_t kLifeBytes = 20, kFateBytes = 100 + part2.bytes().size();
     sim.apply(Command::set_speed(kSpeed1My));
     const auto longer = sim.save();

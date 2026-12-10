@@ -136,9 +136,11 @@ struct Milestone {
 namespace film {
 constexpr double kDominantScore = 0.45;  // the same line the start's "it asks of them" uses
 // Volcanic risk reads as the share of the land the people could choose from that
-// lies inside a recorded lava province's reach, so it sits on a far smaller scale
-// (a world with no province reads exactly 0): its line is a fiftieth.
-constexpr double kVolcanicLine = 0.02;
+// lies inside a recorded lava province's reach, or near the plates' volcanoes and
+// active edges, so it sits on a far smaller scale. Restless Ground: an Earth-like
+// world's ordinary plate edges read about 0.018 to 0.028 (eight seeds) and the same
+// worlds with six lava provinces 0.046 to 0.072, so the line sits between.
+constexpr double kVolcanicLine = 0.036;
 constexpr int kMaxBeats = 3;             // however hard the world, the film dwells on at most three
 }  // namespace film
 
