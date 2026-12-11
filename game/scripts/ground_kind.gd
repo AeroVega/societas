@@ -52,24 +52,7 @@ static var _task := -1          # request()'s worker task
 static var _task_key := ""
 static var _task_result := {}
 static var _key := ""
-static var serial := 0          # bumped by every rebuild that changed the kinds
-static var last_ms := 0.0       # how long the last classifying took (ms)
-static var gather_ms := 0.0     # how long the last read of the snapshot took, on the main thread (ms)
-
-
-# Computes the kinds at once when the land, the grid or the plates changed
-# since the last call; otherwise returns at once. `state` is the snapshot's
-# get_state() (fetched when not given). Takes a few hundred ms on a 655k-cell
-# grid: the view uses request() and poll() instead, which compute on a worker.
-static func rebuild(sim, state: Dictionary = {}) -> void:
-	if sim == null:
-		return
-	if state.is_empty():
-		state = sim.get_state()
-	var key := _key_of(state)
-	if key == "" or (key == _key and not _cells.is_empty()):
-		return
-	_install(_classify(_gather(sim, state)), key)
+static var serial := 0          # bumped by every install of new kinds
 
 
 # Starts computing the kinds if the land changed: the snapshot's fields are
@@ -126,7 +109,6 @@ static func _install(result: Dictionary, key: String) -> bool:
 		_texture = ImageTexture.create_from_image(img)
 	_cells = result["cells"]
 	_key = key
-	last_ms = result["ms"]
 	serial += 1
 	return true
 
@@ -134,7 +116,6 @@ static func _install(result: Dictionary, key: String) -> bool:
 # What the kinds are computed from, read from the snapshot (main thread: the
 # getters read SimCore's held snapshot). Empty when it has no data yet.
 static func _gather(sim, state: Dictionary) -> Dictionary:
-	var t0 := Time.get_ticks_usec()
 	var params: Dictionary = state.get("params", {})
 	var w: int = sim.get_texture_width()
 	var h: int = sim.get_texture_height()
@@ -147,7 +128,6 @@ static func _gather(sim, state: Dictionary) -> Dictionary:
 		"a": sim.get_texture_a(), "b": sim.get_texture_b(), "c": sim.get_texture_c(),
 		"volcanic": _volcanic_samples(sim, planet_km, spacing_km),
 		"river": _river_samples(sim, planet_km, spacing_km)}
-	gather_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	return inputs
 
 
@@ -155,7 +135,6 @@ static func _gather(sim, state: Dictionary) -> Dictionary:
 static func _classify(inputs: Dictionary) -> Dictionary:
 	if inputs.is_empty():
 		return {}
-	var t0 := Time.get_ticks_usec()
 	var w: int = inputs["w"]
 	var h: int = inputs["h"]
 	var n: int = inputs["n"]
@@ -224,15 +203,10 @@ static func _classify(inputs: Dictionary) -> Dictionary:
 		data[i + 1] = clampi(int(round(fb[i])), 0, 255)
 		data[i + 2] = clampi(int(round(v * 255.0)), 0, 255)
 		data[i + 3] = clampi(int(round(r * 255.0)), 0, 255)
-	return {"cells": cells, "image": Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data),
-		"ms": (Time.get_ticks_usec() - t0) / 1000.0}
+	return {"cells": cells, "image": Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data)}
 
 
-static func of_cell(cell: int) -> int:
-	return _cells[cell] if cell >= 0 and cell < _cells.size() else LOAM
-
-
-# The kinds, one byte a display cell (empty before the first rebuild).
+# The kinds, one byte a display cell (empty before the first install and after forget()).
 static func cells() -> PackedByteArray:
 	return _cells
 
@@ -244,14 +218,17 @@ static func texture() -> Texture2D:
 	return _texture
 
 
-static func name_of(kind: int) -> String:
-	return NAMES[kind] if kind >= 0 and kind < COUNT else "unknown"
-
-
-# Forgets the key (a new planet): the next rebuild or request computes afresh.
+# Forgets the kinds (a new planet, or the view closing): waits for a
+# computation still running and drops it, and the next request computes afresh.
 static func forget() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+	_task_key = ""
+	_task_result = {}
 	_key = ""
-	_task_key = ""  # a computation still running is dropped when it finishes
+	_cells = PackedByteArray()
+	_texture = null
 
 
 # A half-float RGBA data texture as 32-bit floats, four a cell.

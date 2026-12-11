@@ -606,6 +606,9 @@ PlanetSurface evaluate_true_colour_surface(
 			// Organic canopy & clearing variation via triplanar noise.
 			float canopy = n_macro.r * 0.45 + n_meso.r * 0.35 + mix(0.5, n_micro, close_w) * 0.20;
 			veg *= mix(0.80, 1.18, canopy);
+#ifdef PLAIN_GROUND
+			land_col = mix(land_col, veg, plants * 0.90);
+#else
 			// Peat greens to moss, the till's grass is thin.
 			veg = mix(veg, veg * vec3(0.78, 0.86, 0.70), g.k0.y);
 			// The art's grass, never one flat colour: soft, irregular patches
@@ -621,6 +624,7 @@ PlanetSurface evaluate_true_colour_surface(
 			// Tufts: a fine speckle that the mipmaps fade out with distance.
 			veg *= 1.0 + tuft * 0.55;
 			land_col = mix(land_col, veg, clamp(plants * 1.15, 0.0, 0.97));
+#endif
 			// Paid rain darkens soil and greens vegetation.
 			land_col = mix(land_col, land_col * 0.62, life.z * 0.55);
 			land_col = mix(land_col, life_grass.rgb * mix(0.85, 1.15, canopy), life.z * 0.45 * has_life);
@@ -666,6 +670,10 @@ PlanetSurface evaluate_true_colour_surface(
 
 		// Slope-modulated snow & ice accumulation: clings to flats, bares jagged cliffs.
 		float snow_hold = smoothstep(0.48, 0.14, steepness);
+#ifdef PLAIN_GROUND
+		snow_amt = clamp(ice * mix(0.35, 1.15, snow_hold) + (n_meso.r - 0.5) * 0.12 * ice, 0.0, 1.0);
+		vec3 snow_col = tc_snow.rgb * mix(0.94, 1.03, n_meso.b);
+#else
 		snow_amt = smoothstep(0.0, 0.6, ice * mix(0.4, 1.0, snow_hold) + (n_meso.r - 0.5) * 0.08 * ice);
 		// The art's snow: bright white, a cool albedo so the warm low sun does
 		// not turn it cream, blue-lilac in hollows and on slopes turned from
@@ -687,6 +695,7 @@ PlanetSurface evaluate_true_colour_surface(
 			shade += max(-face, 0.0) * amp * 0.70;
 		}
 		snow_col = mix(snow_col, snow_col * lilac, clamp(shade, 0.0, 1.0));
+#endif
 		land_col = mix(land_col, snow_col, snow_amt);
 
 		// Subtle procedural micro-contrast & valley crevice darkening.

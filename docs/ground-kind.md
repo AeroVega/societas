@@ -24,7 +24,7 @@ The enum order is fixed: kinds may be appended, never reordered or renumbered.
 
 ## Inputs
 
-All from the snapshot, read once per rebuild:
+All from the snapshot, read once per computation:
 
 - Height above the sea (texture A's elevation minus `params.ocean_level_m`).
 - Slope: the length of texture C's east and north slope (m per km, a cell's mean).
@@ -53,16 +53,17 @@ On the reference save (`docs/sprints/far-view-scenery/far-view-y420.societas`, 6
 
 ## Determinism and when it changes
 
-The kinds depend only on the snapshot's fields and on `SimCore.map_samples`, so the same save gives the same bytes after every reload (checked by hashing `cells()` across two loads in one run). They are recomputed only when this key changes: the planet serial, the grid generation, the cell count, the land serial (reshaped land), the number of river moves, the tectonic serial (edited plates), the sea level and the seed. They do not follow the seasons or the slow drift of the annual climate, so the same place always looks the same during a session. A save made later in a session can carry a slightly different annual climate, so a kind near a threshold can differ between a long session and a reload of a later save; the rules use broad thresholds to keep that rare.
+The kinds depend only on the snapshot's fields and on `SimCore.map_samples`, so the same save gives the same bytes after every reload (the flow test loads a save twice and compares `cells()`). They are recomputed only when this key changes: the planet serial, the grid generation, the cell count, the land serial (reshaped land), the number of river moves, the tectonic serial (edited plates), the sea level and the seed. They do not follow the seasons or the slow drift of the annual climate, so the same place always looks the same during a session. A save made later in a session can carry a slightly different annual climate, so a kind near a threshold can differ between a long session and a reload of a later save; the rules use broad thresholds to keep that rare.
 
 ## API
 
-- `GroundKind.rebuild(sim, state := {})`: computes the kinds at once if the key changed (about 270 ms on 655,362 cells).
-- `GroundKind.request(sim, state)` and `GroundKind.poll()`: the same on a worker thread. `request` reads the snapshot on the main thread (about 17 ms; SimCore's getters are not thread-safe) and returns false when it could not start yet, so the caller asks again; `poll()` installs the result on the main thread and returns true when new kinds went in. `RegionView` uses these in Part 2.
-- `GroundKind.of_cell(cell)`, `GroundKind.cells()` (a `PackedByteArray`, one byte a display cell; pass it into worker jobs rather than calling the statics from a thread), `GroundKind.serial` (bumped on every install), `GroundKind.name_of(kind)`, `GroundKind.forget()` (a new planet: the next request computes afresh and a computation still running is dropped).
+- `GroundKind.request(sim, state)` and `GroundKind.poll()`: compute the kinds on a worker thread when the key changed (about 270 ms on 655,362 cells). `request` reads the snapshot on the main thread (about 17 ms; SimCore's getters are not thread-safe) and returns false when it could not start yet, so the caller asks again; `poll()` installs the result on the main thread and returns true when new kinds went in. `RegionView` uses these in Part 2.
+- `GroundKind.cells()` (a `PackedByteArray`, one byte a display cell; pass it into worker jobs rather than calling the statics from a thread), `GroundKind.serial` (bumped on every install), `GroundKind.NAMES`, `GroundKind.forget()` (a new planet or the view closing: waits for a computation still running and drops it, clears the cells and the texture, and the next request computes afresh). After a load, `RegionView` does not offer the old planet's snapshot, which main still holds until the new one arrives.
 - `GroundKind.texture()`: an RGBA8 texture laid out like the snapshot's data textures (cell `c` at `(c % 2048, c / 2048)`): R the kind, G the biome id, B volcanic influence, A big-river influence. `RegionView` binds it as `data_ground` with `ground_on = 1` on the globe's and the region patch's materials.
 
 In the shaders, the region patch blends its three cells' kinds per vertex into one-hot weights (`v_ground0` to `v_ground2`; the unused fourth slot of `v_ground2` carries the volcanic influence), so each fragment has a smooth mix; `ground_sharpen` then nudges each weight by its own noise and renormalises, so kinds meet along ragged lines instead of soft hexagons. The globe draws no kinds: from its distance they add little but cost frame time, so the patch fades its kinds out between 70% and 95% of its radius and meets the globe's ground there. With `ground_on = 0` all weights are zero and the ground keeps its earlier colours.
+
+On the Low graphics preset the patch draws no kinds either. `RegionView` gives its material `region_plain.gdshader`, which defines `PLAIN_GROUND` before including the same body (`region_body.gdshaderinc`) as `region.gdshader`. That build leaves out the kinds, the new grass, snow and river detail, and the river banks, so they cost nothing there; the ground looks as it did before the kinds. `RegionView` swaps the shader on the same material when the preset changes (`Game.settings_changed`), so every bound uniform, `data_ground` and `ground_on` included, carries over.
 
 ## For Reading the Rock
 

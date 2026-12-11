@@ -47,6 +47,7 @@ var _rain_shown: Array = []
 var mesh_vertex_count := 0
 var _ground_serial := -1        # GroundKind.serial last bound to the terrain materials
 var _ground_version := -1       # the snapshot version last offered to GroundKind.request
+var _ground_stale = null        # the old planet's snapshot, held by main until the new one arrives
 
 
 func setup(main_node: Node) -> void:
@@ -58,7 +59,7 @@ func setup(main_node: Node) -> void:
 	camera.far = 100.0
 	add_child(camera)
 	_material = ShaderMaterial.new()
-	_material.shader = load("res://assets/shaders/region.gdshader")
+	_material.shader = _terrain_shader()
 	_mesh = MeshInstance3D.new()
 	_mesh.name = "Homeland"
 	_mesh.material_override = _material
@@ -66,6 +67,23 @@ func setup(main_node: Node) -> void:
 	_mesh.visible = false
 	add_child(_mesh)
 	main.globe.add_surface_material(_material)
+	Game.settings_changed.connect(_on_settings_changed)
+
+
+# A Richer Landscape: the Low preset draws the ground as before the sprint,
+# from a build of the terrain shader without the new paths (region_plain), so
+# they cost nothing there. Both builds read the same uniforms, so swapping the
+# shader on the one material keeps every bound value.
+func _terrain_shader() -> Shader:
+	if GraphicsQuality.level() == GraphicsQuality.LOW:
+		return load("res://assets/shaders/region_plain.gdshader")
+	return load("res://assets/shaders/region.gdshader")
+
+
+func _on_settings_changed() -> void:
+	var shader := _terrain_shader()
+	if _material.shader != shader:
+		_material.shader = shader
 
 
 func set_tree_density(density: PackedFloat32Array) -> void:
@@ -160,6 +178,7 @@ func forget() -> void:
 	GroundKind.forget()
 	_ground_serial = GroundKind.serial
 	_ground_version = -1
+	_ground_stale = main.state  # not to be classified again for the new planet
 	main.globe._set_surface("ground_on", 0.0)
 	_rebuild_wanted = false
 	_built_for = ""
@@ -169,6 +188,7 @@ func forget() -> void:
 
 
 func _exit_tree() -> void:
+	GroundKind.forget()  # waits for its worker
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
@@ -206,6 +226,10 @@ func _sync_ground() -> void:
 		_ground_serial = GroundKind.serial
 		main.globe._set_surface("data_ground", GroundKind.texture())
 		main.globe._set_surface("ground_on", 1.0)
+	if _ground_stale != null:
+		if is_same(main.state, _ground_stale):
+			return
+		_ground_stale = null
 	var version: int = int(main.state.get("version", -1))
 	if version != _ground_version and main.state.get("locked", false):
 		# Asked again next frame when it could not start yet.
