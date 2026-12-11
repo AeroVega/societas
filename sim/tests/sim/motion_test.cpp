@@ -324,6 +324,12 @@ TEST_CASE("a short mountain crossing: out of touch, the far side takes up herdin
     // Out of touch, and living differently: the record says so before anything parts.
     CHECK(s.peoples.size() == 1);
     CHECK(drift_records(s) == 1);
+    const RecordEntry *drift = nullptr;
+    for (const RecordEntry &entry : s.record)
+        if (entry.title.rfind("Drifting apart", 0) == 0) drift = &entry;
+    REQUIRE(drift != nullptr);
+    const int32_t drift_id = drift->id;
+    const double drift_years = drift->years;
     const Group *g = s.group(far);
     REQUIRE(g != nullptr);
     CHECK(g->apart_since >= 0.0);
@@ -350,14 +356,9 @@ TEST_CASE("a short mountain crossing: out of touch, the far side takes up herdin
     CHECK(e->title.rfind("A people of their own", 0) == 0);
     CHECK(e->cause.find("mountains") != std::string::npos);
     CHECK(e->cause.find("herders") != std::string::npos);
-    // The drift was told before the parting.
-    int drift_at = -1, people_at = -1;
-    for (size_t i = 0; i < s.record.size(); ++i) {
-        if (s.record[i].title.rfind("Drifting apart", 0) == 0 && drift_at < 0) drift_at = static_cast<int>(i);
-        if (s.record[i].title.rfind("A people of their own", 0) == 0) people_at = static_cast<int>(i);
-    }
-    CHECK((drift_at >= 0 && people_at > drift_at));
-    CHECK(s.record[people_at].cause_record == s.record[drift_at].id);  // the parting traces back to the drift
+    // The earlier drift may have rotated out of the bounded record by now.
+    CHECK(e->years > drift_years);
+    CHECK(e->cause_record == drift_id);  // the parting traces back to the drift
 }
 
 TEST_CASE("out of touch across the mountains but living the same way: still one people") {

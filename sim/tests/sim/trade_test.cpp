@@ -405,11 +405,17 @@ TEST_CASE("settlement levels follow the people, their land, their trade and how 
         g.econ.last.out[kTimber] = traded_pp * pop;
         return settlement_level(g, y, age);
     };
-    CHECK(level(60.0, 1.0, 0.0) == SettlementLevel::Farmsteads);    // a few families, new
+    g.survival.home = Home::Band;
+    CHECK(level(60.0, 1.0, 0.0) == SettlementLevel::Farmsteads);
+    g.survival.home = Home::Camp;
+    CHECK(level(5000.0, 300.0, 2.0) == SettlementLevel::Hamlet);
+    g.survival.home = Home::Village;
+    CHECK(level(60.0, 1.0, 0.0) == SettlementLevel::Village);       // even a small village looks settled
     CHECK(level(20000.0, 1.0, 0.0) > SettlementLevel::Hamlet);      // many people
-    CHECK(level(1200.0, 200.0, 2.0) > level(1200.0, 1.0, 0.0));     // the same people, long settled and trading: more built up
+    CHECK(level(20000.0, 200.0, 2.0) > level(20000.0, 1.0, 0.0)); // long settled and trading: more built up
     CHECK(level(0.95 * y.farm() / way_labour(Way::Farming), 300.0, 2.0) == SettlementLevel::Town);  // a full, old market
     g.way = Way::Herding;
+    g.survival.home = Home::Camp;
     CHECK(level(5000.0, 300.0, 2.0) == SettlementLevel::Hamlet);    // herders keep camps
 }
 

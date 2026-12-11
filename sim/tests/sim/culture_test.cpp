@@ -410,7 +410,8 @@ TEST_CASE("a belief grows from what a people lives through, shapes what they do,
     run_years(s, w, sp, 1);
     CHECK(s.peoples[0].culture.belief[kWarDead] >= kBeliefHeld);
     CHECK(titled_with(s, "The dead of the war are owed", 0));
-    run_years(s, w, sp, 250);
+    // Check before the 240-entry history rolls the forgetting record out.
+    run_years(s, w, sp, 80);
     CHECK(s.peoples[0].culture.belief[kWarDead] < 0.15f);
     CHECK(titled_with(s, "forget", 0));
 }
