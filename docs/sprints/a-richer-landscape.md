@@ -1,5 +1,7 @@
 # A Richer Landscape
 
+This report records the performance rules used during the sprint. Those rules have since been replaced by the [shared sprint direction](README.md#shared-direction-for-future-sprints); its measurements remain historical evidence.
+
 The land now has something to read. A named, deterministic [ground kind](../ground-kind.md) gives every display cell one of eleven kinds of ground from its real fields, and the terrain, the rocks and the ground cover all follow it. Seven rock families and six ground-cover families were built in Blender beside rebuilt trees, and the light was warmed toward the owner's reference renders. Trees and rocks cast sun shadows, and the grade is warmer near the land. On Far-View's paused camera paths the branch matches `main` on High and Medium. With the simulation running, High's overall 1% low is 49.8 fps against `main`'s 49.9. Both builds fall under the new 60 fps floor on 8 of 10 Part 2 segments; that shortfall is inherited from `main`, and this sprint does not touch it (see [Frame time](#frame-time)).
 
 ## Environment and matched inputs
@@ -109,7 +111,7 @@ Far-View's ten timing paths at 2560×1417, `main` and branch alternating, the sa
 
 Paths and shadows were the large costs. The first combined build cost +1.0 to +1.4 ms a frame on High. The land's shadows were about 2 ms of that, and two cascades over the land took back 0.75 ms. Slicing the scenery's scan, rebuild and buffer upload across frames removed 23 to 67 ms rebuild stalls. The terrain shader's cost was halved by sharing noise lookups. Hiding empty MultiMeshes cut draw calls at the end of a Low pullback from 336 to 58 (`main`: 103).
 
-The kickoff asked for the "2 fps 1% low bar". During the sprint Connie accepted the small remaining cost on High and Medium and chose plain ground on Low. Then, on Dec 11, the bar itself was replaced: within 2 fps of `main` is 0.015 ms at 370 fps, the size of run-to-run noise, and several optimisation rounds were spent against it. The rule is now High at 60 fps or better at the 1% low with the simulation running ([decision log](../technical-design.md#decision-log)). Some quality was cut while chasing the old bar: ground kinds on the globe, the far stones, two of four shadow cascades and part of the ground cover's reach. They are [restored](#restored-after-the-rule-change) below.
+The kickoff asked for the "2 fps 1% low bar". During the sprint Connie accepted the small remaining cost on High and Medium and chose plain ground on Low. Then, on Dec 11, the bar itself was replaced: within 2 fps of `main` is 0.015 ms at 370 fps, the size of run-to-run noise, and several optimisation rounds were spent against it. The rule is now High at 60 fps or better at the 1% low with the simulation running (also summarized in the [technical design](../technical-design.md)). Some quality was cut while chasing the old bar: ground kinds on the globe, the far stones, two of four shadow cascades and part of the ground cover's reach. They are [restored](#restored-after-the-rule-change) below.
 
 ### With the simulation running (the 60 fps rule)
 

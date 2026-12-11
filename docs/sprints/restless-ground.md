@@ -39,14 +39,14 @@ Faults have no mark on the land in Part 2. The ground looks the same until it br
 
 ## Distortions
 
-Recorded in the [technical design's decision log](../technical-design.md#restless-ground) with their reasons: no continental drift (the plates are a map, not a simulation of moving crust); the plates freeze at the commit; the calendar is a slot schedule, not a stress model; the 60-year quiet opening and the 150-year gap; and the survey's reduced share of plate hazard.
+The current constraints and their rationale are summarized in the [technical design](../technical-design.md#restless-ground); exact values live beside the tectonics and upheaval code.
 
 ## Checks
 
 Built from `f963c23` (`main`, Dec 9, 2026) with SCons and MinGW (Windows debug extension), Godot 4.7.2.
 
 - **Native suite, run alone:** 334 test cases passed, 46 skipped, including both tick-budget tests. New: `sim/tests/tectonics/tectonics_test.cpp` (seeding is deterministic and fitted, every edit and its refusals, undo and redo, save and load, a corrupt plate refused, edits refused once locked, the land moving toward its targets without overshooting and nearly the same in one step or ten) and `sim/tests/sim/upheaval_test.cpp` (one event a slot, deterministic, quiet opening, spacing; easing removes exactly one event; cold summers by hemisphere and none once eased; on seed 4, the ease tool through the simulation spends its cost and marks the event, and a save reopens and runs on with the same state hash).
-- **Changed tests:** the life test's corrupt-save offset counts the plates' bytes. The inward-orbit test now asks for at least 0.8 °C of cooling back instead of 1.0: it settles at 0.96 °C with the plates reworking the land, against 1.02 °C on `main` (the margin was already thin). The film tests are unchanged; the volcanic line moved instead (see the decision log).
+- **Changed tests:** the life test's corrupt-save offset counts the plates' bytes. The inward-orbit test now asks for at least 0.8 °C of cooling back instead of 1.0: it settles at 0.96 °C with the plates reworking the land, against 1.02 °C on `main` (the margin was already thin). The film tests are unchanged; the volcanic line moved instead (see `sim/core/include/societas/tectonics/tectonics.h`).
 - **Godot smoke and flow tests** (`tools/smoke-test.ps1`): both pass. New flow checks: the planet has 11 plates, a plate tool shows the Plates layer, a plume click is one undo step and Ctrl+Z removes it, a push without a drag sends nothing, Esc puts the tool down; the Part 2 dock holds six tools, and easing the ground far from the known land is refused with a reason and previewed at the dock.
 - **Screenshots** (`tools/screenshots.ps1`, 1920 × 1080): the new `default_9_plates` shot shows seed 1's plates, edges and volcanoes. Part 2's cones and steam were not captured.
 - **Not run:** `tools/benchmark.ps1`. Part 2 now builds the ground sights into every snapshot; the Part 2 tick-budget test passed, but frame rates were not measured.

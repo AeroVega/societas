@@ -2,7 +2,7 @@
 # the camera around the default planet at several time speeds and writes
 # average and 1%-low frame rates plus sim tick times to a JSON report.
 #   tools/benchmark.ps1 [-Out build/benchmark.json] [-NoBuild] [-Windowed] [-Part2Only] [-Part2Save <save>]
-#                       [-StartAt <lat,lon>]  (begin the opening there or at the nearest accepted place, e.g. "66,142", or "polar": the most poleward place that passes)
+#                       [-StartAt <lat,lon>] [-TimeoutSeconds <n>]
 #                       [-Only <text>] [-SegmentSeconds <n>]
 # Sprint 14: a full run is 21 segments of 15 s and the two entries to Part 2, about 8 minutes.
 # -Only runs just the segments whose label holds the text (for example "regional", "close-up",
@@ -11,7 +11,7 @@
 # -Part2Save runs Part 2's segments from a save instead of a fresh commit
 # (sprint 8: build/world_remembers_y620.societas, the late game with old
 # village sites, written by the native tool test "the world remembers: write the late save").
-param([string]$Out = "build/benchmark.json", [switch]$NoBuild, [switch]$Windowed, [switch]$Part2Only, [string]$Part2Save = "", [string]$Only = "", [int]$SegmentSeconds = 0, [string]$StartAt = "")
+param([string]$Out = "build/benchmark.json", [switch]$NoBuild, [switch]$Windowed, [switch]$Part2Only, [string]$Part2Save = "", [string]$Only = "", [int]$SegmentSeconds = 0, [string]$StartAt = "", [ValidateRange(1, 2147483)][int]$TimeoutSeconds = 1200)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
@@ -19,23 +19,37 @@ if (-not $NoBuild) { Invoke-SCons }
 $godot = Get-GodotPath
 $root = Get-RepoRoot
 $game = Join-Path $root "game"
-$outPath = [System.IO.Path]::GetFullPath((Join-Path $root $Out))
+$outPath = if ([System.IO.Path]::IsPathRooted($Out)) { [System.IO.Path]::GetFullPath($Out) } else { [System.IO.Path]::GetFullPath((Join-Path $root $Out)) }
 New-Item -ItemType Directory -Force (Split-Path $outPath) | Out-Null
 & $godot --headless --path $game --import 2>&1 | Out-Null
-$args = @("--path", $game, "--resolution", "2560x1440")
+$args = @("--path", "`"$game`"", "--resolution", "2560x1440")
 if (-not $Windowed) { $args += "--fullscreen" }
-$args += @("--", "--benchmark=$outPath", "--settle=60")
+$tempReport = Join-Path (Split-Path $outPath) (".benchmark-{0}.json" -f [guid]::NewGuid())
+$args += @("--", "`"--benchmark=$tempReport`"", "--settle=60")
 if ($Part2Only -or $Part2Save) { $args += "--part2-only" }
-if ($Only) { $args += "--only=$Only" }
+if ($Only) { $args += "`"--only=$Only`"" }
 if ($StartAt) { $args += "--start-at=$StartAt" }
 if ($SegmentSeconds -gt 0) { $args += "--segment-seconds=$SegmentSeconds" }
 if ($Part2Save) {
     $save = if ([System.IO.Path]::IsPathRooted($Part2Save)) { $Part2Save } else { [System.IO.Path]::GetFullPath((Join-Path $root $Part2Save)) }
-    $args += "--part2-save=$save"
+    $args += "`"--part2-save=$save`""
 }
-$p = Start-Process -FilePath $godot -ArgumentList $args -PassThru -Wait -NoNewWindow
-if (-not (Test-Path $outPath)) { throw "benchmark produced no report" }
-$r = Get-Content $outPath -Raw | ConvertFrom-Json
+try {
+    $p = Start-Process -FilePath $godot -ArgumentList $args -PassThru -NoNewWindow
+    $null = $p.Handle
+    if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
+        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        $p.WaitForExit()
+        throw "benchmark timed out after $TimeoutSeconds seconds; prior report preserved"
+    }
+    if ($p.ExitCode -ne 0) { throw "benchmark exited with code $($p.ExitCode); prior report preserved" }
+    if (-not (Test-Path -LiteralPath $tempReport)) { throw "benchmark produced no report; prior report preserved" }
+    $r = Get-Content -LiteralPath $tempReport -Raw | ConvertFrom-Json
+    if (-not $r.overall -or -not $r.segments -or @($r.segments).Count -eq 0) { throw "benchmark produced an incomplete report; prior report preserved" }
+    Move-Item -LiteralPath $tempReport -Destination $outPath -Force
+} finally {
+    Remove-Item -LiteralPath $tempReport -Force -ErrorAction SilentlyContinue
+}
 Write-Host ("{0} | {1} | viewport {2}" -f $r.cpu, $r.gpu, $r.viewport)
 foreach ($s in $r.segments) {
     Write-Host ("{0,-32} avg {1,7:N1} fps   1% low {2,7:N1} fps   max {3,6:N1} ms   sim tick {4,5:N1} ms" -f `

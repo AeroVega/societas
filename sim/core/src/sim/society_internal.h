@@ -78,11 +78,10 @@ void survival_moves(Ctx &x);
 // The opening band's survival state on its land (sim/start.h).
 void survival_opening(SocietyWorld &world, int cell, Survival &h, double &stores_years, double &winter, bool chosen);
 void survival_relocate(Ctx &x, Group &g, int cell);
-// Before the First Village: the opening's groups settle, flee and camp only
-// within the known land's farthest reach, where the weather can answer their
-// troubles. Groups of the established rules (Home::Legacy) keep theirs.
-inline bool past_known_edge(const SocietyWorld &world, const Group &g, int cell) {
-    return g.survival.home != Home::Legacy && world.distance_km(world.home(), world.grid().center(cell)) > people::kMaxKnownKm;
+// The opening's groups settle, flee and camp only within the known land's
+// farthest reach, where the weather can answer their troubles.
+inline bool past_known_edge(const SocietyWorld &world, int cell) {
+    return world.distance_km(world.home(), world.grid().center(cell)) > people::kMaxKnownKm;
 }
 void survival_harvest(Ctx &x, const Group &g, double grain);
 // How much a people's stories draw them to a cell (more than 1) or keep

@@ -35,5 +35,3 @@ This is a follow-on idea to explore, not an expansion of [Voices That Stay](repo
 ## Design checks
 
 Keep the player’s attention on the map. Show real consequences; use text for the explanation or an accessible alternative. Preserve indirect control during play. Do not add a checklist, a score, or a second currency to make these ideas work.
-
-The [visual pass and seasonal river fair](visual-pass-and-river-fairs.md) remain separate.

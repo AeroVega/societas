@@ -6,7 +6,7 @@ Dec 2, 2026 · @Connie
 
 Societas is a real-time god game on a planetary scale, spanning billions of years from a lifeless rock to a modern civilization. You shape the planet, and life, culture and history grow out of what you built, in the spirit of *Guns, Germs, and Steel*.
 
-- **The planet is fully customizable:** hot, cold or Earth-like, with control over oceans, distance from the sun and orbit.
+- **The player shapes the planet within the game's limits:** from hard starts to Earth-like worlds, with control over terrain, oceans, spin and orbit.
 - **Geography drives everything:** the shape of continents, oceans and climate decides how life evolves, how easily a society progresses, how its culture forms and which cultures come to dominate.
 - **Zoom from sandbox to surgical:** you can stay zoomed out and hands-off, or make precise tweaks to one region or climate to nudge the story.
 - **Real time, not turns:** the simulation runs while you watch and intervene, with variable time speed (fast through geological eons, slow once civilizations appear).
@@ -19,30 +19,11 @@ Every power the player has works through the physical world. You shape the stage
 - **What changes is what the world means:** a mountain range is a barrier to migration early on, a source of copper later, and a coal field that sparks an industrial revolution after that.
 - **Economics through geography:** where resources sit, which trade routes the terrain allows, and who gets fertile land shape the economy, and culture and ideology grow out of that.
 - **No placing ideologies:** you never choose where communism or capitalism appears. Politics emerge from the conditions you set.
-- **One earned exception:** rewards may cut the corner with more direct influence on a society (see Scoring, rewards and consequences), but only when the player has earned them.
+- **One constrained exception:** at commit, the player chooses where the first people begin. After that, influence stays within the physical world.
 
 ## Timeline and chapters
 
-A new game starts on a barren rock, and each stage of life is earned before the next appears. A human society is a reward far down the timeline, not level one.
-
-1. **Barren rock:** sandbox shaping of oceans, sun distance and planetary makeup, with odds of life forming (Dec 8, 2026: the odds of life are replaced by a reading of how hard life will be; see "Owner decisions, Dec 7, 2026").
-2. **First life:** get life to appear at all.
-3. **Multicellular life:** tune the climate so evolution can proceed.
-4. **Early intelligence:** keep the climate stable enough for a thinking species to emerge.
-5. **Society and onward:** civilizations rise, and the planet's geography shapes who leads.
-
-**One continuous game.** Fast-forward carries you between milestones, rushing time until something interesting happens (first cells, a mass extinction). Later starting points unlock as you play, but they are drop-in points on the same timeline, like chapter select in a story game, not separate mini games.
-
-**Keep the opening a hook, not a chore.** The early eons must not become a two-hour grind every new game. Ideas so far: treat them as a tuning puzzle with live odds, fast-forward to milestones, and let veterans start at later chapters.
-
-**Decided, and superseded Dec 8, 2026 by a hardship reading (see "Owner decisions, Dec 7, 2026"): the opening is a habitability puzzle with live odds.** You shape oceans, orbit, sun distance and continents, and the globe lights up where life is most likely to start (warm shallow seas, stable coasts, vents), with a readout that says why. Raise the odds, press play, and fast-forward to first life. A good setup gets there fast, so the opening stays a hook, and it tests the climate model as soon as it exists.
-
-Two other ideas to revisit as the gameplay narrative and mechanics take shape:
-
-- **Planting the story (stronger of the two):** early shaping quietly seeds what comes due later, like hot spots, plate boundaries, ocean basins and ore. Those physical consequences carry into Part 2. The eon film is where the game explains how Part 1 choices shaped the starting conditions. Once Part 2 begins, show the consequences through play rather than calling out edits the player already made. Keep the planetary timeline out of Part 2’s sidebar. Keep the people’s Chronicles and their lived history available.
-- **Eon-scale crises:** the early eons get their own emergencies, like a runaway ice age or greenhouse, rescued by moving a continent off a pole or opening a volcano. It brings the crisis loop into the opening, but needs a carbon and ice model on top of the climate layers.
-
-**Decided Dec 3, 2026: the early eon is a design phase.** The player crafts the planet exactly as they want it. ~~When first life appears, many of the planetary settings lock in as the game moves into the next chapter.~~ Superseded Dec 4, 2026: the settings lock when the player commits (below).
+Part 1 is worldbuilding. At commit, the planet-defining settings lock and the eon film compresses planetary history into the first tool-using species. Part 2 begins with that species. Life always appears; the opening measures how difficult the world will be for its first people, not whether life can start. See the owner decisions below and the [technical design](technical-design.md) for the current implementation map.
 
 ### Two parts: worldbuilding, then intelligent life
 
@@ -52,25 +33,23 @@ Decided Dec 4, 2026 and prototyped: the player no longer manages every biologica
 - **The commit.** When ready, the player reviews the complete list of what will lock and chooses **Begin the age of life**. Everything planet-defining locks then: continent-scale shape, planet size, orbit, day, tilt, star, moon, total water and the air's makeup.
 - **The eon movie.** The billions of years between play as a guided film: the world as built, first life, oxygen, life coming ashore and spreading, the first tool users. Each milestone has an age, a place and a cause; the camera tours them; the player can pause, continue, skip and replay. The times and places come from the simulation; the camera, timing and wording are authored. A hard world adds a beat for each hardship the survey found dominant, before the first tool users; the film's length follows Time; it closes on the Part 1 dials with the story behind each, and the planet's timeline does not carry into Part 2's sidebar ([The Hard World's Film](sprints/the-hard-worlds-film.md)).
 - **Part 2 begins with the first tool-using species.** The player names it and learns how the world shaped where it arose and what it inherits, including at least one choice the player made.
-- **Powers in Part 2 are local and paid for.** The player may only watch, or spend mana on local weather (sprint 5: rain over one region; sprint 6 adds clear skies, holding the rain back). The society answers the weather, not the player. Mana comes from the society's history: the first harvest is the first award. Sprint 10 brought terrain back as a land tool and a salt tool; the rest of the toolbelt is still to come.
+- **Powers in Part 2 are local and paid for.** The player can watch or spend mana on local weather and geography tools, including rain, clear skies, land shaping, river moves and salt. The society answers the changed conditions; the player does not direct it.
 - **Detail where the species has been.** Close-up landscape renders only in regions the species has discovered, generated from the place and the seed so it is the same on every visit.
 
-### The first society loop: what a people is made of
+### The society model
 
-The first society model answers the open question below only as far as the current loop needs. It added no culture, ideology, technology or individuals (Knowledge Travels later added practices, beliefs, speech and rule; see below); its parameters are in the technical design's decision log.
+People, groups, culture, trade and conflict are simulated in `sim/core/include/societas/sim/`; subsystem reports are indexed in [sprints](sprints/README.md). The current loop follows these rules:
 
-- **A people is groups on the land.** A group is the people living in one cell of land, about 28 km across: how many they are, the food they have stored, and how they live, by gathering or by farming. A band of foragers holds a hundred or two; a farming valley can hold thousands.
-- **Food comes from the world.** Wild food follows the land's plant growth, with more by rivers and coasts; fields follow the warmth and the rain; floodplains follow the river. Every year's weather moves all of it, and the weather's swings follow the local climate: dry lands swing hardest.
-- **They learn to sow once.** The first harvest of wild grain (sprint 5's moment) teaches the whole people to farm where the land suits it. Farming feeds far more people on the same land, stores food against a bad year, and makes each bad year hurt more.
-- **They live by four rules.** Well fed, they grow, until their land's food per person falls near what they need; crowded, some leave to found a new place nearby; hungry for long, some leave for better land farther away; starving, some die. A people can shrink but never dies out.
-- **Trouble is forecast, not scripted.** A dry year, a flood, a cold year or a people outgrowing its land shows first on the land (pale fields, a river low or high, an orange settlement), then as a warning on the interface with its cause and what the weather could do, then as hunger. It comes from the weather and the people's own numbers, never from a timer.
-- **The player only changes the weather.** Rain and clear skies, paid for with mana, change what falls on the fields and what runs down the rivers, with costs downwind. The people never learn anyone did it.
+- Food, settlement and movement follow land, climate, rivers and local weather.
+- Practices, beliefs, speech and forms of rule develop through local experience and contact; there is no universal technology ladder.
+- Trouble comes from local conditions and the people's circumstances. Ground events use the deterministic schedule described in [Restless Ground](sprints/restless-ground.md).
+- The player changes local physical conditions through tools and never commands the people.
 - **Mana comes from their history.** Moments they would remember: the first harvest, the first village by a river, the first to settle beyond the homeland, a thousand people and more, hard times lived through, a generation without hunger. Never enough to fix everything.
 - **The scoreboard measures this people.** Population is everyone; prosperity of the poorest is the food the worst-off place has for the year ahead; happiness is how secure food has been over the last five years. Planetary conditions keep their own names.
 
 ### Peoples that geography sets apart
 
-The first society model extends to distinct peoples. Its parameters are in the technical design's decision log. Geography decides who has what, who can reach whom, and what happens when they meet.
+Peoples form through settlement, migration, shared experience and contact. Current rules live in `sim/core/include/societas/sim/peoples.h` and the related sprint reports. Geography shapes who has what, who can reach whom, and what happens when they meet.
 
 - **Land has a cost to cross.** Every place takes days to cross on foot or by boat: more in mountains, desert and cold, less along rivers; a shore is a short paddle, open sea a crossing few dared. Everything about peoples follows from these costs.
 - **A people is the groups that stay in touch.** Groups linked by short routes are one people, however long the chain. A cluster cut off by a mountain range, a desert, a strait or plain distance for a century, and living differently for fifty years, becomes a people of its own, with a name from the world's own sound (the player may rename it) and a way of life from its land: river farmers, farmers of rain-fed fields, herders of dry grassland, fishers of a coast, hunters and gatherers. Nobody places a culture.
@@ -81,7 +60,7 @@ The first society model extends to distinct peoples. Its parameters are in the t
 
 ### From bands to towns: four sprints (built Dec 7, 2026)
 
-Four sprints extended Part 2 together; their parameters are in the technical design's decision log and their reports in `docs/sprints/`. Each follows one pillar: if it matters to the player, the world shows it, and what moves on the land follows real state.
+Four sprints extended Part 2 together; current rules live in code and their reports are in `docs/sprints/`. Each follows one pillar: if it matters to the player, the world shows it, and what moves on the land follows real state.
 
 - **Before the First Village.** Part 2 opens on mobile bands, not villages. A band lives season to season on what it gathers, fishes or herds, and invests what it can spare in shelter, a hearth and stores; a camp that weathers a lean season can afford to become a village. Where it moves, what it leaves in a cache and when it settles follow its land, weather and luck. Bands and camps neither trade nor learn practices: those begin with the village.
 - **Rivers That Matter.** A river is a road where its water can carry a boat: deep enough in that season, gentle enough to pull a load back up. Rapids, dry beds and steep reaches stop the boats; goods then change to a road at a village, find another supplier or stop. Moving a river or shaping the land changes which ways are open.
@@ -110,7 +89,7 @@ Dec 3, 2026, after the first playtest. In the opening chapters, always ask how t
 - **Much tighter limits on the orbit and planet controls.** The engine's ranges (any zone from Mercury to Saturn, eccentricity up to 1/3, tilt up to 180°, days from 6 hours to tidally locked, radius from Mars to 2.5 Earths) let the player stray far from a livable world. The player-facing ranges should sit well inside them, around values that support life.
 - **Presets choose the difficulty.** Instead of free sliders, the player picks from preset planet sizes, spins and orbital characteristics. An Earth-like preset is the easy path; harsher presets, such as a small or large planet, a long or very short day, a high tilt or an eccentric orbit, are how a player asks for a harder game.
 - **Earth-like defaults.** The default planet starts Earth-like: Earth's sunlight and year, Earth's tilt and day, and Earth's share of carbon dioxide in the air.
-- **Nudge, don't block.** Within the allowed range, the game should keep showing the player whether the planet is heading toward or away from habitability, for example through the live odds of life planned for the opening chapters (Dec 8, 2026: the same nudge now comes from the hardship readings, since the planet is always habitable; see "Owner decisions, Dec 7, 2026").
+- **Nudge, don't block.** Within the allowed range, the game shows how the player's edits change the hardships the first people will face.
 
 Decided Dec 3, 2026, before sprint 2:
 
@@ -147,8 +126,8 @@ From the sprint 2 playtest, Dec 3, 2026. Connie's changes with the mouse and bru
 
 - Tools sized for the era: at geological speed, drag whole continents, raise mountain ranges, open seas.
 - Planet-scale acts, like a volcanic age that pumps out carbon dioxide or a comet that delivers water.
-- Show the ripple: after each change, flash what it caused (a new rain shadow, a shifted current, the odds of life jumping).
-- Local wins count (Dec 8, 2026: the first-life framing is superseded; a good place now matters as a first home for the people): life needs only one good cradle, so one perfect warm bay matters as much as miles of average coast.
+- Show the ripple: after each change, show which hardships moved and why.
+- Local wins count: a good place matters as a first home for the people, alongside regional conditions.
 
 **Acts instead of sliders.**
 
@@ -165,34 +144,23 @@ From the sprint 2 playtest, Dec 3, 2026. Connie's changes with the mouse and bru
 
 ## Scoring, rewards and consequences
 
-There is one shared scoreboard, and what it rewards is a society that does well for everyone, not just the biggest empire.
+The Part 2 scoreboard rewards a society that does well for everyone, not just the biggest empire.
 
 - **Population:** how many people the planet supports.
 - **Prosperity of the poorest:** how wealthy the society's poorest people are.
 - **Happiness:** how content the people are.
 
-**Rewards are rare and earned.** Hitting milestones on the scoreboard unlocks direct interventions that bend the geography pillar, like dropping a genius mind into a society to push it one way or another. They feel special because you can't spam them.
+**Rewards are rare and earned.** Milestones grant mana for local tools that change physical conditions, such as weather. The player can shape the conditions people face, but does not script what they do.
 
 **Consequences push back.** Mistakes in your geography come due: a volcano you neglected finally erupts, or bad luck strikes. With rewards come consequences, depending on how the story unfolds.
 
-**Decided, and superseded for Part 1 on Dec 8, 2026 (see "Owner decisions, Dec 7, 2026"): before a society exists, the same three dials read for the era.** The scoreboard is live from the barren rock. Population is how much of the planet can support life. Prosperity of the poorest is how livable the harshest regions are, so a planet that is lush in one belt and dead everywhere else scores low. Happiness is climate stability. The dials keep their names, with a line saying what each measures right now, and early milestones can earn rewards against them.
-
-### World legacy: a second way to measure a world
+### Meaningful history
 
 The society scoreboard above describes **how people are doing now**. It should not be asked to measure whether the world has had a remarkable history. Those are different questions and can have different answers.
 
-**Direction agreed Dec 5, 2026:** Societas should reward a world for developing a deep, varied and consequential history over long spans of time, regardless of whether any one civilization survives. Civilizations may flourish, divide, migrate, merge, decline or disappear. Their disappearance is not automatically failure, and indefinite survival is not the only successful outcome. The player is not required to rescue every society or preserve one dominant civilization forever.
+Civilizations may flourish, divide, migrate, merge, decline or disappear. Disappearance is not automatically failure, and indefinite survival is not the only successful outcome. The player is not required to rescue every society or preserve one dominant civilization forever. History should matter through visible, causal consequences in the world.
 
-A separate **world legacy** measure is the leading proposal for expressing this direction alongside present-day wellbeing:
-
-- **Living world:** the current condition of its inhabitants (the existing population, prosperity and happiness measures, subject to their definitions and review).
-- **World legacy:** the depth and diversity of the history that has unfolded and remains legible in the world.
-
-Potential ingredients for legacy include meaningful longevity, ecological and geographic diversity, distinct societies and ways of life, relationships and exchange, transformation, adaptation and resilience, and the traces that history leaves behind. These are candidate dimensions, not a final formula. Do not reward raw counts, arbitrary event spam, or collapse for its own sake. Reward consequential developments that can be understood in context and traced to causes.
-
-A young, thriving society may have a healthy living-world score and a modest legacy. An old world whose civilizations have struggled or disappeared may have a rich legacy and poor present-day wellbeing. Neither measure should pretend to answer the other's question. A peaceful world, a competitive world and a world marked by conflict should all be capable of producing meaningful history.
-
-This is a design direction, not a locked scoring implementation. Prototype the dimensions against contrasting worlds before settling weights, thresholds or a single composite score.
+Do not add a separate score for historical depth now. Revisit only after the history systems are built and play shows that players need a way to compare worlds.
 
 ### Losing: runaway Venus and Mars
 
@@ -381,43 +349,40 @@ Windows first, with the easiest possible setup: download, run the executable, an
 
 **Direction agreed Dec 5, 2026:** the long-term experience should be sandbox-like, closer to a choose-your-own-adventure than a single prescribed race to a fixed ending. There is no required win condition that every player must pursue. The player may define an aspiration for a world, pursue several at once, change direction, or simply watch history unfold.
 
-Multiplanetary development remains a possible major milestone and optional aspiration, not the mandatory definition of success or the only route to credits. Other possible aspirations include building a geographically diverse habitable world across several continents, seeing multiple civilizations coexist peacefully or otherwise, guiding a society toward technological milestones without directly controlling it, or watching isolated societies develop independently. These are examples of player-authored goals, not an exhaustive quest list.
-
-The common measure across these playstyles should be the depth and diversity of the world's history (see **World legacy** above), not how quickly one civilization reaches a technological threshold. The player should be free to choose what kind of history they want to witness.
+The player may pursue goals such as building a geographically diverse habitable world, seeing multiple civilizations coexist or compete, guiding a society toward milestones without directly controlling it, or watching isolated societies develop independently. These are examples of player-authored goals, not an exhaustive quest list.
 
 - **Societies keep advancing:** a modern society need not look like ours. Geography shapes its culture, values and manners, but the drive is always to keep advancing.
 - **Base game stays on the home planet:** scope is fenced to one planet for now.
-- **Future expansion, the whole solar system:** other planets and moons shape how easily a society advances (imagine humanity without the Moon or Mars). Shaping them extends the geography god's influence past the cradle, and a moon is geography on a bigger scale. Not to be forgotten, but parked until the base game is built.
 
 ### Owner decisions, Dec 7, 2026
 
-Decided by Connie on Dec 7, 2026. Their implementation status is recorded in the technical design's decision log.
+Decided by Connie on Dec 7, 2026. Current implementation is in the code and sprint reports linked below.
 
-- **Past decisions don't hold the game back.** The project is ambitious and forward-looking. The old closed-canopy rule for the first tool users' homeland is dropped (built Dec 7), so the homeland follows the biome rule and has moved. Earlier choices are revisited when new mechanics and information call for it.
+- **Past decisions don't hold the game back.** Revisit choices when new mechanics and evidence call for it; code behavior is the current reference.
 - **Slow speeds keep the world alive.** Speeds below a season exist so the player can explore the world without pausing it. The world keeps animating at them (weather, sun, land, routes and their traffic), so the player never has to stop the world to look around. The art direction leans on this: the world should feel animated and lively. Their units are the planet's own day by default, so a day a second is one of the planet's days; the existing Options row "Count Earth years, not the planet's" switches them to Earth-equivalent units. It is one control, not two. Built Dec 7: the units are the planet's own day (the one Options row switches them and the calendar to Earth's), and the player's weather fades in and out within seconds at every slow speed; at a second and a minute a second the sun and the land stay near-still, which is their true rate.
 - **Town badges show trouble.** The badge sits over the affected place and shows the kind of trouble and whether hunger has begun. The clock and camera stay with the player. Hover or activate the badge to read the forecast and its cause. [A Believable Landscape](sprints/a-believable-landscape.md) records the change.
 - **Part 1 is rethought around how hard the society's life will be (Dec 8, 2026). The stage survey and Time are built in [The World's Hardships](sprints/the-worlds-hardships.md). The start picker is built in [Where the Story Begins](sprints/where-the-story-begins.md); the hardship-driven film is built in [The Hard World's Film](sprints/the-hard-worlds-film.md).** Part 1 assumes that intelligent life will arise on the planet. The world is always habitable; what the player shapes is how easily, how soon, and in what ways it will be hard for the people who arise. The question the opening answers changes from "will life start?" to "in what ways will life be difficult here?".
-  - **Measure hardship, not odds of life.** The first-life cradles view and the habitability odds readout are removed from the opening; they do not stay as scaffolding. The world's hardships for a people are measured instead: scarce fertile land, harsh or swinging climate, isolation, poor soil, scarce salt or metal, floods, droughts, volcanic and seismic risk, and how few places make a good first home. Each reading names its cause on the planet, as the odds readout does now. The player's edits to the planet (shaping land and water, orbit, spin, star, moon) are how they answer "in what ways will it be difficult?".
+  - **Measure hardship, not odds of life.** The first-life cradles view and the habitability odds readout are removed from the opening; they do not stay as scaffolding. The world's hardships for a people are measured instead: scarce fertile land, harsh or swinging climate, isolation, poor soil, scarce salt, floods, droughts, volcanic and seismic risk, and how few places make a good first home. Each reading names its cause on the planet. The player's edits to the planet (shaping land and water, orbit, spin, star, moon) answer "in what ways will it be difficult?".
   - **How long intelligence takes is part of the difficulty.** A harsh world takes longer to produce the first tool users than a kind one. It is a reading the player sees and the film's length and content reflect, derived from the same hardships.
   - **The eon film tells that difficulty.** A world that will be kind to its people gets a film much like Earth's story. A hard world gets a different film that spends its time on the features that will make the game hard: the long ice age, the thin and dry interior, the strait or desert that will keep peoples apart, the volcanic belt. The film's content follows the measured hardships; its camera, timing and wording stay authored (see "The eon movie"). Built Dec 9, 2026: [The Hard World's Film](sprints/the-hard-worlds-film.md).
   - **Presets stay as difficulty.** The presets-as-difficulty idea (see "Steering") is kept, and its meaning moves from "can life start" to "how hard will the first society's life be". The player knows what they are asking for before the commit.
-  - **The player chooses where the first peoples begin.** At the commit, with complete freedom, the player picks the first peoples' starting place anywhere on land: a desert, a polar region, a forest, a coast, a mountain valley. Only the ocean is excluded. The choice has a large effect on the early game, because the people begin with the food, water, warmth, shelter, salt and neighbours of that place, and their first practices, beliefs and routes grow from it. A desert start and a river-valley start are different games; a polar start is a very hard one. The readout shows, before the commit, how hard the chosen place is and why. Built Dec 9, 2026 ([Where the Story Begins](sprints/where-the-story-begins.md)). This replaces the rule that the simulation picks the homeland from the biome rule (see the technical design's decision log, "where the first tool users appear").
+  - **The player chooses where the first peoples begin.** At commit, the player picks a starting place on land. The readout shows its difficulty and causes. The core checks the food and water floor ([Where the Story Begins](sprints/where-the-story-begins.md)).
   - **A deliberate exception to the pillar (accepted by the owner, Dec 8, 2026).** Choosing the start places the first people, which the geography pillar otherwise forbids. It is allowed once, at the commit, as part of building the stage: the player chooses where the story begins, never what the people do, and never again after the commit. The film says why the people arose there ("you chose the high desert; here is what it asks of them"). Record it as a distortion with its reason when it is built.
   - **A floor for food and water (accepted, Dec 8, 2026).** A start must pass a baseline so the people do not die off at the opening. Proposed test: the place has fresh water within a short walk (a river, a lake or a spring), and its wild food, in a bad year of its own climate (about one in twenty, from the weather's local swing), still feeds the opening band for the year. The map greys out places that fail and says which part failed and by how much; it offers the nearest place that passes. Freedom stays complete in the sense that matters: a polar coast with fish and sea mammals can pass, an inland ice cap cannot, and the player can edit the planet in Part 1 until their chosen place does. The test lives in the sim, uses the same food and water models Part 2 uses, and its thresholds are set when it is built.
   - **The opening’s known land is centred on the homeland.** The 1,500 km reach is measured from the player's chosen start, as it is now from the homeland (technical design, "the opening's reach"), so every trouble the people meet is one the player's weather can still answer.
-  - **Higher risk, higher reward (accepted, Dec 8, 2026; the four kinds of reward below are agreed).** A harder start earns more. Mana from milestones is scaled by the start's difficulty, from the base amount at the easiest start up to about double at the hardest (proposed; the curve is tuned in play). Only milestones reached count, so choosing a hard start earns nothing by itself and cannot be used to farm mana: the first harvest, the first village and the rest must still happen. Other rewards to consider: a larger opening store of mana to meet the first crisis; earlier instruments (see [engagement ideas](sprints/engagement-and-retention-ideas.md), idea 3), because a hard start gives more trouble to read; a mark on the world's record and legacy card naming the hard start and how it went; and a founding story told by the first people about the place they chose, only when they come through a lean first generation.
+  - **Higher risk, higher reward (accepted, Dec 8, 2026; the four kinds of reward below are agreed).** A harder start earns more. Mana from milestones is scaled by the start's difficulty, from the base amount at the easiest start up to about double at the hardest (proposed; the curve is tuned in play). Only milestones reached count, so choosing a hard start earns nothing by itself and cannot be used to farm mana: the first harvest, the first village and the rest must still happen. Other rewards to consider: a larger opening store of mana to meet the first crisis; earlier instruments (see [engagement ideas](sprints/engagement-and-retention-ideas.md), idea 3), because a hard start gives more trouble to read; a mark on the world's record naming the hard start and how it went; and a founding story told by the first people about the place they chose, only when they come through a lean first generation.
   - **The Part 1 scoreboard is rethought (accepted, Dec 8, 2026).** Its dials (population as the share of the planet that can support life, prosperity of the poorest as how livable the harshest regions are, happiness as climate stability) were written for the habitability puzzle (see "Scoring, rewards and consequences"). They are replaced by three dials that show the player how their edits move the difficulty: **Ease** (how kindly the world treats a first people overall), **Time** (how long the first tool users take to appear) and **Steadiness** (how steady the climate and the land will be over the people's first millennia: floods, droughts, swings, volcanic and seismic risk). The chosen start's own difficulty is shown beside them, not folded in. Part 2's dials, which measure this people, are unchanged. Names and exact meanings are tuned against contrasting worlds and presets.
   - **Time to first intelligence is a capped quadratic (decided).** Let `D` be the world's overall difficulty from 0 (the kindest allowed world) to 1 (the hardest), then `time = T_min + (T_max − T_min) × D²`. The square keeps kind and middling worlds close to Earth's span and makes the hardest worlds noticeably slower. `T_max` is a hard cap, so no world makes the player wait without limit; the eon film also keeps its skip button. `T_min` and `T_max` are set from Earth's own history as the reference when it is built, and written down with the other distortions.
   - **How the hardships combine into readouts the player can act on (accepted structure, Dec 8, 2026).** The aim is a reading that explains itself and that the player can move with an edit.
     1. **Score each hardship on its own, with a cause.** Each of the nine hardships gets a 0 to 1 score from real simulation quantities (for example food per person in a bad year, the share of land with a swinging climate, river flood risk, distance to salt) and a named place or feature behind it. Click a hardship to see its place on the globe and a one-line reason.
-    2. **Sort them into two families.** *Means* (fertile land, poor soil, salt and metal, few good first homes, isolation) feed **Ease**. *Swings* (harsh or swinging climate, floods, droughts, volcanic and seismic risk) feed **Steadiness**. A family reads the worse hardship more heavily than a plain average would, such as a weighted power mean, so one severe flaw is not hidden by many mild virtues.
+    2. **Sort them into two families.** *Means* (fertile land, poor soil, salt access, few good first homes, isolation) feed **Ease**. *Swings* (harsh or swinging climate, floods, droughts, volcanic and seismic risk) feed **Steadiness**. A family reads the worse hardship more heavily than a plain average would, such as a weighted power mean, so one severe flaw is not hidden by many mild virtues.
     3. **Measure the stage and the start separately.** The planet-wide dials score the land the first people could ever reach, weighting the best places most, since the player picks the start. The start's own difficulty scores the area within 1,500 km of the chosen place. Moving the start changes only the second.
     4. **Overall difficulty `D`.** `D` combines Ease and Steadiness with the same worst-weighted rule, and Time follows from `D` by the curve above. A hard world is hard because of identifiable causes, not an opaque number.
     5. **Show the ripple.** After each edit, show which hardships moved and by how much, with the previous value kept as a ghost marker, and a short note naming the edit's effect ("the new strait cut isolation up, flood risk down"). This continues the design notes' "show the ripple" decision and replaces the live-odds flash.
     6. **Presets calibrate it.** Each preset's overall difficulty sits as a tick on the dials, so the player sees where their world falls between "Earth-like" and the hardest preset.
     7. **Per-hardship maps replace the cradles view.** In place of the first-life layer, each hardship has its own small map (see "The data panel: mini maps"); the player can show the one they are working on.
     8. **Show two families, with a detail view (decided).** The main readout shows only the two families, Ease and Steadiness, with Time and the start's difficulty beside them. A detail view opens the nine hardships, their causes and their maps. The player does not face nine rows by default.
-  - **Tuning is delegated.** The exact scores, weights and thresholds for the nine hardships and the food and water floor, `T_min` and `T_max`, and the reward curve for hard starts are set and tuned during the build against contrasting worlds and presets, and recorded in the technical design's decision log with their reasons.
+  - **Tuning follows evidence.** The exact scores, weights and thresholds are kept beside the implementation in `sim/core/include/societas/sim/hardships.h` and `start.h`, with rationale in the relevant sprint reports.
   - **Open:** whether the player needs a second currency (see below).
   - **A second currency is parked, not decided.** Mana is the only currency. Revisit a second currency only if play reveals a need. Local instruments improve through use and do not need a currency.
 - **Options keeps its new rows.** Graphics and Earth years stay. Options will become a full settings page as the game's menus grow.
@@ -434,31 +399,15 @@ Decided by Connie on Dec 9, 2026, and built the same day in [Restless Ground](sp
 
 ## Open questions
 
-- [x] What does the player do during the slow early eons so the opening hooks them?
-- [ ] What makes a society change over time: what is a people made of in the simulation? Sprint 6 proposes the part this loop needs (groups on the land, food from the world, four rules; see "The first society loop" above), for review; culture, ideology and technology stay open.
-- [ ] Which systems get detectors to unlock, and in what order (earthquakes, climate, disease)?
+- [ ] Which new systems need a player-facing instrument, and how should existing warnings become clearer as the player investigates?
 - [ ] How do rewards and consequences get triggered, and how are they balanced?
-- [ ] Is there ever more than one dominant species competing on the same planet?
-- [x] How do the scoreboard metrics apply before a society exists?
 - [ ] How subtle should the earliest warning signs be before any tools are unlocked? Sprint 6 shows signs on the land first (ground and fields changing colour, rivers low or high, settlements changing colour), then a warning on the interface; whether that is subtle enough, or too subtle, needs players.
 - [ ] Does "acts instead of sliders" cover every slider, including the orbit nudge? The moon-forming impact can replace the spin and tilt sliders; the orbit nudge was asked about on Dec 3 and not settled.
-- [x] Which planetary settings lock in when first life appears, and which stay open in later chapters? Answered Dec 4, 2026: they lock at the player's commit to Part 2, not at first life, and all planet-defining settings lock (see "Two parts").
-- [ ] How does mana flow beyond the first harvest: which pieces of a society's history earn it, and how much? Sprint 6 proposes a handful of moments (above, and the decision log), for review.
+- [ ] How should mana rewards sustain play beyond the first harvest without encouraging event farming?
 - [ ] Does the eon film need more milestones (complex life, a mass extinction, an ice age) once the simulation can show their causes?
 - [ ] How does the species discover new land, and what does discovery unlock beyond close-up detail? Sprint 6: the known land grows as groups settle farther out, and the close-up terrain follows; nothing else is unlocked yet.
-- [ ] What should a people's identity be made of beyond its land and its stories? Knowledge Travels proposes a first model, for review: practices a village uses (learned from need or heard along trade routes, taken up only where they fit), beliefs grown from what befell a people, speech that parts with time apart and borrows words through trade, and how a people decides (bands, elders, chiefs). See [docs/sprints/knowledge-travels.md](sprints/reports/knowledge-travels.md). Which practices come next, and how far the model should reach before it needs a catalog of techniques, are open.
 - [ ] How often should the chronicles mislead, and should a misleading voice ever be explained before its trouble is over? Sprint 7: about one in ten voices, explained once the trouble ends.
 - [ ] What historical events and accumulated conditions should leave persistent visual traces on the planet, and how should those traces affect later generations? Sprint 8 builds one: a remembered flood moves villages above the flood line and leaves the old village site (see "The first remembered place").
 - [ ] What is the smallest useful set of historical asset states and biome/cultural variants that can create visible change without exceeding the performance budget?
 - [ ] Should Observer, Strategist and Historical become explicit modes, and which tools and views belong to each?
-- [ ] Which dimensions make a world's legacy feel meaningful, and how can they be measured without rewarding event spam, raw counts or collapse for its own sake?
 - [ ] How should player-defined aspirations be represented without turning the sandbox into a fixed quest checklist?
-
-First life (model and numbers in [technical design](technical-design.md)):
-
-- [ ] The timescale: an Earth-like planet reaches first life in about 100 million years at pace 1 (about 88 million on the default planet), about 90 seconds at the top speed. That is 3 to 7 times faster than Earth, logged as a deliberate distortion in the decision log. Is that the right pace, or should it be faster or slower?
-- [ ] Chance: the chemistry has no luck, so tuning reads as a pace, not a dice roll. That is also logged as a deliberate distortion. Should a little luck return, for example a threshold drawn from the seed, so two identical planets can differ?
-- [x] The lever: sculpting is a weak lever on Earth-like planets. One island barely moves the odds there, because the odds count total low coast. Scoring only the best 16 or 32 cradle regions saturated on every planet, even water worlds, so it was dropped. Sculpting matters most on water worlds, dry worlds and cold planets, and the panel shows each edit's effect in kilometres of coast. Keep this measure, or let deliberate archipelagos count for more, at a cost to realism? Answered Dec 3, 2026: local wins count, so one perfect warm bay matters as much as miles of average coast (see "Shaping the young planet").
-- [ ] Vents: should a frozen planet be able to start life, slowly, at its deep-sea vents?
-- [ ] After first life: should the cells spread, show in the oceans' colour, or die out if the planet freezes? Life cannot die out yet.
-- [ ] The green ring: the moment of first life is marked by a green ring. The art direction says green means life and never appears in True colour before life exists. Is a green marker acceptable, or should the marker use another colour?

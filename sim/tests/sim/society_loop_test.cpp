@@ -665,11 +665,10 @@ TEST_CASE("every trouble's answer and the plain's first rain lie in the known la
             CHECK(in_reach(p.target));
         }
     }
-    // Before the First Village: the opening's groups stay within the known land's farthest reach.
+    // The opening's groups stay within the known land's farthest reach.
     for (const Group &g : s.groups) {
         INFO("group " << g.id);
-        if (g.survival.home != Home::Legacy)
-            CHECK(angle_between(sim.grid().center(g.cell), sim.species().origin) * sim.params().radius_km <= people::kMaxKnownKm + 1e-6);
+        CHECK(angle_between(sim.grid().center(g.cell), sim.species().origin) * sim.params().radius_km <= people::kMaxKnownKm + 1e-6);
     }
     MESSAGE(seen << " problem readings checked");
     CHECK(seen > 0);

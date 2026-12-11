@@ -1715,8 +1715,6 @@ Dictionary SimCore::get_state() const {
     society["run_to_event"] = so.run_to_event;
     society["population"] = so.population();
     society["earned"] = static_cast<int64_t>(so.earned);
-    society["plain_water"] = so.plain_water;
-    society["plain_seasons"] = so.plain_seasons;
     if (s.grid && so.gauge_cell >= 0 && so.gauge_cell < s.grid->cell_count()) {
         Dictionary gauge;
         gauge["direction"] = to_godot(s.grid->center(so.gauge_cell));
@@ -1766,15 +1764,13 @@ Dictionary SimCore::get_state() const {
         e["divergence"] = g.divergence;
         // Sprint 11: its goods are fetched on demand (get_economy): too heavy for every state.
         e["level"] = groups.size() < static_cast<int64_t>(s.settlement_levels.size()) ? s.settlement_levels[static_cast<size_t>(groups.size())] : 2;
-        if (g.survival.home != core::Home::Legacy) {
-            e["home"] = static_cast<int>(g.survival.home);
-            e["hearth"] = g.survival.fire;
-            e["insulated"] = g.survival.insulated;
-            e["provision"] = static_cast<int>(g.survival.provision);
-            e["cache_cell"] = g.survival.cache_cell;
-            if (g.survival.cache_cell >= 0)
-                e["cache_direction"] = to_godot(s.grid->center(g.survival.cache_cell));
-        }
+        e["home"] = static_cast<int>(g.survival.home);
+        e["hearth"] = g.survival.fire;
+        e["insulated"] = g.survival.insulated;
+        e["provision"] = static_cast<int>(g.survival.provision);
+        e["cache_cell"] = g.survival.cache_cell;
+        if (g.survival.cache_cell >= 0)
+            e["cache_direction"] = to_godot(s.grid->center(g.survival.cache_cell));
         // Knowledge travels: what the village shows of its people's culture.
         {
             int32_t shown = 0, held = 0;

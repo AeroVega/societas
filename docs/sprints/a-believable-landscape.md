@@ -59,7 +59,3 @@ Godot_v4.7.2-stable_win64_console.exe --path game --windowed res://scenes/main.t
   "--landscape-shots=$PWD/build/landscape-check" "--save=$evidence/landscape-y401.societas" `
   "--reference=$evidence/camera-reference.json" --landscape-mode=timing
 ```
-
-## Seasonal fairs
-
-The same visible channel can now lead the eye from a skiff to its landing without a seam interrupting the journey. A fair prototype could reuse that landing's route, real trips, transfer cargo and market props. The existing passage, trade and surplus rules still decide which traffic the player sees.

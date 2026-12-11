@@ -1,6 +1,6 @@
 # Roadmap
 
-Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; those belong in focused kickoff documents, and any open ones are listed in [docs/sprints/README.md](docs/sprints/README.md#kickoffs). The current design and binding technical decisions live in [design notes](docs/design-notes.md) and [technical design](docs/technical-design.md). Recent sprint reports and the shared direction for future sprints are in [docs/sprints/README.md](docs/sprints/README.md).
+Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; those belong in focused kickoff documents, and any open ones are listed in [docs/sprints/README.md](docs/sprints/README.md#kickoffs). Product direction lives in [design notes](docs/design-notes.md); current technical behavior is in code, with a short map in [technical design](docs/technical-design.md). Recent sprint reports and shared direction for future sprints are in [docs/sprints/README.md](docs/sprints/README.md).
 
 ## 1. Prove the opening
 
@@ -16,13 +16,11 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 - Link clouds and volcanic aerosols back to climate when their modeled effects are clear and testable.
 - Give the eon film more milestones when the simulation can show their causes, including complex life, climate shifts and mass extinctions.
 - Develop multicellular life and evolution that respond to changing conditions. Keep scientific facts and deliberate simplifications clear.
-- Explore chapter selection and planet-scale crises as ways to revisit or intervene in the long timeline.
 
 ## 3. Deepen societies
 
 - Extend the land, river and sea network from district scale toward real crossings: fords, bridges, seasonal lake levels, ice and tidal bars, and roads the people build.
 - Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
-- Explore seasonal river fairs: a yearly market at a landing where river and road traffic meet, made only of the trade, boats and carts the simulation already has.
 - Let practices change the land itself (canals redrawing fields, terraces, fallow rotations) and give peoples visual identities readable at the regional zoom.
 - Keep the 1,500 km known-land reach as an opening limit. Later, let knowledge and travel expand and make the entire globe explorable at close range. Offer slow observation and fast-forward under player control.
 - Develop capabilities along multiple viable paths shaped by geography and contact. Use ages to describe what players see, never as a mandatory sequence or a global unlock.
@@ -41,16 +39,14 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 ## 5. Reward attention and understanding
 
 - Extend the chronicles and warning systems into later eras and new kinds of crisis.
-- Make it easier to investigate regions, understand causes and notice trouble before it becomes urgent.
+- Make it easier to investigate regions, understand causes and notice trouble before it becomes urgent. Existing warnings should become clearer as the player investigates.
 - Revisit how the game chooses and presents trouble locations based on play, starting with quiet town badges instead of rings.
 - Explore further local instruments that improve with use, beyond the first river gauge. See [Reading the World](docs/sprints/reading-the-world.md).
-- Keep the current scoreboard focused on living conditions. Explore a separate world-legacy measure for the depth and variety of history across different playstyles.
 
 ## 6. Support open-ended play
 
 - Let players choose their own aspirations without requiring one winner or a single technological endpoint. Keep aspirations player-led. The eon film explains how worldbuilding shaped the starting conditions. Part 2 inherits those conditions without calling back to the player's Part 1 edits.
 - Develop rewards and consequences that make interventions matter across long periods, while preserving the rule that the player changes physical conditions rather than placing or commanding people.
-- Consider multiplanetary development and multiple dominant species as optional directions after the base world supports long-running histories.
 
 ## 7. Complete the presentation and product
 

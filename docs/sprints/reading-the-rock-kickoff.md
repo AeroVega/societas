@@ -35,7 +35,7 @@ Record the source commit, Windows build, seeds, saves and hardware. Read:
 
 ## Scope and boundaries
 
-No ideology and no direct control of people. Keep the deposit set small and each deposit tied to real use. Geology must be deterministic and traceable to terrain; do not place deposits at random. Do not turn the world into a hunt for a checklist. Do not change the 1,500 km known-land reach. Keep High at or above 60 fps at the 1% low with the simulation running (see the [shared direction](README.md#shared-direction-for-future-sprints)).
+No ideology and no direct control of people. Keep the deposit set small and each deposit tied to real use. Geology must be deterministic and traceable to terrain; do not place deposits at random. Do not turn the world into a hunt for a checklist. Do not change the 1,500 km known-land reach. Assess performance according to the [shared direction](README.md#shared-direction-for-future-sprints).
 
 ## Prove it
 

@@ -8,7 +8,7 @@ Identity must come from what a people has actually lived: its practices, beliefs
 
 ## When to start
 
-Start after [A Richer Landscape](a-richer-landscape.md) has landed on `main`. The sprint needs the far-view system for readability at distance and the richer ground for settlements to sit on. It is independent of the faith, omen and myth sprints that follow; leave a place for faith to show later without building one.
+Start after [A Richer Landscape](a-richer-landscape.md) has landed on `main`. The sprint needs the far-view system for readability at distance and the richer ground for settlements to sit on. It is independent of later work on beliefs and myths; leave room for future visual expressions without building them here.
 
 ## Start from the current game
 
@@ -34,7 +34,7 @@ Record the source commit, Windows build, seeds, saves and hardware. Read:
 
 ## Scope and boundaries
 
-The player never chooses or edits a look. Do not add new gameplay, resources or religion. Do not add flags or colour pickers. Do not make two peoples differ for no simulated reason, and do not make a visual trait that implies a state the simulation does not hold (for example, defences on a people that has no palisades). Keep traits deterministic from state so a revisited place looks the same unless its history changed. Keep High at or above 60 fps at the 1% low with the simulation running (see the [shared direction](README.md#shared-direction-for-future-sprints)).
+The player never chooses or edits a look. Do not add new gameplay, resources or religion. Do not add flags or colour pickers. Do not make two peoples differ for no simulated reason, and do not make a visual trait that implies a state the simulation does not hold (for example, defences on a people that has no palisades). Keep traits deterministic from state so a revisited place looks the same unless its history changed. Assess performance according to the [shared direction](README.md#shared-direction-for-future-sprints).
 
 ## Prove it
 

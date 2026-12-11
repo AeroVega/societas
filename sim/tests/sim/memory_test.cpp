@@ -152,14 +152,14 @@ struct Flooded {
 
 // A village on flood ground, as many as its land feeds (or `share` of it),
 // then a flood nobody answers.
-void flood_a_village(Flooded &f, double stores_years, double share = 1.0 / 1.1) {
+void flood_a_village(Flooded &f, double stores_years, double share = 1.0 / 1.1, double rain_mm = 1500.0) {
     f.l.world(f.w);
     f.sp = species_at(f.l);
     f.s = farming_society(f.w, f.sp);
     f.cell = flood_ground_cell(f.w);
     REQUIRE(f.cell >= 0);
     add_group(f.s, f.w, f.cell, f.w.land(f.cell).farm() * share, stores_years);
-    flood_rain(f.s, f.w, f.cell, f.s.season_start_years);
+    flood_rain(f.s, f.w, f.cell, f.s.season_start_years, rain_mm);
     run_through_flood(f.s, f.w, f.sp);
 }
 
@@ -188,7 +188,7 @@ std::vector<int32_t> above(const Society &s) {
 
 TEST_CASE("a deadly flood nobody answered is remembered: villages on its flood ground move above the flood line and leave their old sites") {
     Flooded f;
-    flood_a_village(f, 0.15);
+    flood_a_village(f, 0.8, 0.1, 5000.0);
     Society &s = f.s;
     SocietyWorld &w = f.w;
     // The story, named for its place, grown from the flood's entry.
@@ -249,7 +249,7 @@ TEST_CASE("a deadly flood nobody answered is remembered: villages on its flood g
 
 TEST_CASE("not enough cause, no memory: a flood that kills only a few leaves no story, no move and no trace") {
     Flooded f;
-    flood_a_village(f, 0.7, 0.5);  // half the people the land feeds, 0.7 of a year in store (sprint 11: 0.5 before; goods moved the margin)
+    flood_a_village(f, 0.5, 0.2, 5000.0);  // a flood the people can endure without enough deaths for a story
     const Society &s = f.s;
     bool flooded = false;
     double deaths = 0.0;
@@ -268,7 +268,7 @@ TEST_CASE("not enough cause, no memory: a flood that kills only a few leaves no 
 
 TEST_CASE("the next flood finds the granaries above the flood line dry, and the record says why") {
     Flooded f;
-    flood_a_village(f, 0.15);
+    flood_a_village(f, 0.8, 0.1, 5000.0);
     REQUIRE(!above(f.s).empty());
     const int32_t id = above(f.s).front();
     run_seasons(f.s, f.w, f.sp, 4 * 15);  // past the years in which the old flood's story would go on
@@ -316,7 +316,7 @@ TEST_CASE("the next flood finds the granaries above the flood line dry, and the 
 
 TEST_CASE("the memory, the village above the flood line and the old site are saved and replay the same") {
     Flooded f;
-    flood_a_village(f, 0.15);
+    flood_a_village(f, 0.8, 0.1, 5000.0);
     REQUIRE(old_village(f.s) != nullptr);
     ByteWriter wr;
     f.s.save(wr);
@@ -331,7 +331,7 @@ TEST_CASE("the memory, the village above the flood line and the old site are sav
     CHECK(above(loaded) == above(f.s));
     // The same commands give the same history.
     Flooded g;
-    flood_a_village(g, 0.15);
+    flood_a_village(g, 0.8, 0.1, 5000.0);
     ByteWriter wg;
     g.s.save(wg);
     CHECK(wg.bytes() == wr.bytes());
@@ -347,7 +347,7 @@ TEST_CASE("the memory, the village above the flood line and the old site are sav
 
 TEST_CASE("the record keeps what an old village site traces back to") {
     Flooded f;
-    flood_a_village(f, 0.15);
+    flood_a_village(f, 0.8, 0.1, 5000.0);
     const Mark *site = old_village(f.s);
     REQUIRE(site != nullptr);
     const int32_t moved = site->record;
@@ -606,7 +606,7 @@ TEST_CASE("the walkthrough's history doesn't depend on the speed it is watched a
     CHECK(a.second == b.second);
 }
 
-TEST_CASE("the legacy default world remembers: a moved river's flood becomes a story, villages rise above the flood line, and the next floods find them ready") {
+TEST_CASE("the opening remembers a moved river's flood, villages rise above the flood line, and the next floods find them ready") {
     // Sprint 7's scripted hour to year 350 (every warning answered through the weather),
     // then the walkthrough's act: the river moved through the open land 190 km north-east
     // of the homeland. Then only watching.
@@ -617,13 +617,9 @@ TEST_CASE("the legacy default world remembers: a moved river's flood becomes a s
     std::string error;
     REQUIRE(sim.create(cfg, error));
     sim.apply(Command::of(CommandType::Commit));
-    // Keep the opening that produced this particular river and flood
-    // sequence: the groups keep the established (pre-opening) rules.
+    // Give the opening's groups enough history to test remembered flood ground.
     Society &opening = const_cast<Society &>(sim.society());
-    for (Group &g : opening.groups) {
-        g.survival = {};
-        g.well_seasons = 20;
-    }
+    for (Group &g : opening.groups) g.well_seasons = 20;
     sim.apply(Command::rain(sim.species().plain));
     sim.apply(Command::set_speed(society::kLastSpeedIndex));
     sim.apply(Command::set_paused(false));
