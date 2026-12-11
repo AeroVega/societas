@@ -25,6 +25,11 @@ var _dev_sent = null  # the developer-mode value last sent to the core, until a 
 # its opposite (raise and lower, smooth and roughen), middle-drag moves the
 # camera, Shift-scroll sizes the brush and Ctrl-scroll sets its strength.
 enum { SCULPT = 0, SMOOTH = 1, ROUGHEN = 2, DRAG = 3 }
+# Light and grade: far (orbit, overlays) as it was, near (the close land) warmer and richer.
+const SUN_COLOUR_FAR := Color(1.0, 0.965, 0.91)
+const SUN_COLOUR_NEAR := Color(1.0, 0.905, 0.76)
+const AMBIENT_FAR := Color(0.11, 0.17, 0.30)
+const AMBIENT_NEAR := Color(0.12, 0.20, 0.36)
 const CORE_RAISE := 0
 const CORE_LOWER := 1
 const CORE_SMOOTH := 2
@@ -1296,6 +1301,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 	if globe:
 		globe.set_horizon_altitude(altitude)
 
+	var near_land := (1.0 - zoom_blend) if (globe.overlay == 0 and day_night > 0.5) else 0.0
 	if sun_light:
 		var pbr_active := day_night > 0.01 and globe.overlay == 0
 		sun_light.visible = pbr_active
@@ -1305,11 +1311,35 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			sun_light.global_transform = Transform3D(Basis.looking_at(-sun, up_hint), sun * 8.0)
 			# Concentrate shadow cascade texels on mountain ridges during regional close-ups.
 			var shadow_dist := lerpf(0.35, 5.5, zoom_blend)
+			# A Richer Landscape: over the land the cascades follow the camera's distance from what it
+			# looks at, so the near cascades carry the trees' and rocks' long shadows sharply (a texel
+			# of about 10 to 40 m at the close view, instead of about 90 m).
+			var land := 0.0
+			if region_view and region_view.active and region_view.camera:
+				land = 1.0 - smoothstep(0.10, 0.35, altitude)
+				var d: float = region_view.camera.global_position.distance_to(region_view.target)
+				shadow_dist = lerpf(shadow_dist, clampf(d * 3.2, 0.012, 0.5), land)
 			sun_light.directional_shadow_max_distance = shadow_dist
-			sun_light.shadow_bias = lerpf(0.014, 0.018, zoom_blend)
+			# Two cascades over the land (four from orbit): the land's shadows are the costliest thing in
+			# the close views, and two sharp near cascades read as well as four.
+			var want_mode := DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if (land > 0.5 or int(GraphicsQuality.value("shadow_splits")) < 4) \
+				else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			if sun_light.directional_shadow_mode != want_mode:
+				sun_light.directional_shadow_mode = want_mode
+			sun_light.directional_shadow_split_1 = lerpf(0.08, 0.34, land)
+			sun_light.directional_shadow_split_2 = lerpf(0.22, 0.4, land)
+			sun_light.directional_shadow_split_3 = lerpf(0.50, 0.6, land)
+			# The default pancake (20 radii) makes the depth range, and so the bias, many times the height
+			# of a tree: no tree or rock shadow survived. Over the land the range follows the cascades.
+			sun_light.directional_shadow_pancake_size = lerpf(20.0, 0.01, land)
+			sun_light.shadow_bias = lerpf(lerpf(0.014, 0.018, zoom_blend), 0.05, land)
+			sun_light.shadow_normal_bias = lerpf(1.6, 0.5, land)
 			var sky_light: Vector3 = state.get("sky", {}).get("light", Vector3.ONE)
 			var peak := maxf(maxf(sky_light.x, sky_light.y), maxf(sky_light.z, 0.01))
-			sun_light.light_color = Color(1.0, 0.965, 0.91) * Color(
+			# A Richer Landscape: close to the land the sun is warmer and the shadow fill cooler and the
+			# colour grade richer (the owner's renders); from orbit and in the overlays it is as before.
+			sun_light.light_energy = lerpf(2.05, 2.4, near_land)
+			sun_light.light_color = SUN_COLOUR_FAR.lerp(SUN_COLOUR_NEAR, near_land) * Color(
 				lerpf(1.0, sky_light.x / peak, 0.45),
 				lerpf(1.0, sky_light.y / peak, 0.45),
 				lerpf(1.0, sky_light.z / peak, 0.45)
@@ -1318,7 +1348,12 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 		var env := world_env.environment
 		env.ssao_radius = clampf(altitude * 0.042, 0.0035, 0.055)
 		env.ssil_radius = clampf(altitude * 0.095, 0.008, 0.12)
-		env.ambient_light_energy = 0.24 if (globe.overlay == 0 and day_night > 0.5) else 0.0
+		env.ambient_light_energy = lerpf(0.24, 0.36, near_land) if (globe.overlay == 0 and day_night > 0.5) else 0.0
+		env.tonemap_exposure = lerpf(0.98, 1.08, near_land)
+		env.adjustment_brightness = lerpf(1.02, 1.04, near_land)
+		env.ambient_light_color = AMBIENT_FAR.lerp(AMBIENT_NEAR, near_land)
+		env.adjustment_saturation = lerpf(1.07, 1.17, near_land)
+		env.adjustment_contrast = lerpf(1.05, 1.09, near_land)
 
 
 func _update_cursor() -> void:

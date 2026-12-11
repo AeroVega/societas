@@ -236,7 +236,7 @@ func _wait_views_settled(max_sec := 4.0) -> void:
 		await tree.process_frame
 	while Time.get_ticks_msec() < deadline:
 		var p_done := p._due.is_empty() and p._layout_due.is_empty() and p._jobs.is_empty() and p._pending.is_empty()
-		var s_done := s._wanted.is_empty() and s._pending.is_empty() and s._uploads.is_empty() and not s._dirty
+		var s_done := s._wanted.is_empty() and s._pending.is_empty() and s._uploads.is_empty() and s._rb.is_empty() and s._up.is_empty() and s._tasks.is_empty() and not s._sc_on and not s._dirty
 		if p_done and s_done:
 			break
 		await tree.process_frame

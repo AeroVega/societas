@@ -172,6 +172,23 @@ vec4 fetch_h(int id) {
 	return texelFetch(data_h, texel(id), 0);
 }
 
+// The ground kind (A Richer Landscape, scripts/ground_kind.gd and
+// docs/ground-kind.md): r the kind (GroundKind's enum, 0 to 10), g the biome
+// id, b volcanic influence, a big-river influence (8 bits a channel).
+uniform sampler2D data_ground : filter_nearest, repeat_disable;
+uniform float ground_on = 0.0;  // 1 once GroundKind's texture is bound
+
+// One cell's kind as three one-hot vec4s (kinds 0-3, 4-7, 8-10), weighted by
+// `w`, so a vertex can sum its three cells and the fragment gets a smooth mix.
+// k2.w carries the volcanic influence (there is no kind 11).
+void ground_weights(int id, float w, inout vec4 k0, inout vec4 k1, inout vec4 k2) {
+	vec4 g = texelFetch(data_ground, texel(id), 0);
+	float k = round(g.r * 255.0);
+	k0 += w * vec4(equal(vec4(k), vec4(0.0, 1.0, 2.0, 3.0)));
+	k1 += w * vec4(equal(vec4(k), vec4(4.0, 5.0, 6.0, 7.0)));
+	k2 += w * vec4(vec3(equal(vec3(k), vec3(8.0, 9.0, 10.0))), g.b);
+}
+
 // How far life has come in at the age shown: 0 before it arrived, 1 once it
 // has had `ramp` million years.
 float life_shown(float arrival, float ramp) {

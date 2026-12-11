@@ -77,33 +77,32 @@ float pattern_shown(vec2 lp, float size_km) {
 	return 1.0 - smoothstep(size_km * 0.25, size_km * 0.7, px);
 }
 
+// pattern_shown for a pixel size (km) already measured.
+float shown_at(float px, float size_km) {
+	return 1.0 - smoothstep(size_km * 0.25, size_km * 0.7, px);
+}
+
 // The land's cover as a pattern over its colour: forest crowns where it is
 // wet, grass where it is drier, scattered bushes on dry land, wind-laid
 // ripples in the desert. Strength follows how much plant cover life gives.
-vec3 cover_pattern(vec3 col, vec2 lp, float annual_t, float annual_rain, float plants, float h) {
+// `bare` (salt crusts, basalt) keeps the dry land's bushes and ripples off.
+vec3 cover_pattern(vec3 col, vec2 lp, float annual_t, float annual_rain, float plants, float h, float bare) {
 	float warm = smoothstep(-4.0, 6.0, annual_t);
 	float forest = smoothstep(700.0, 1300.0, annual_rain) * warm * plants;
 	float grass = smoothstep(220.0, 450.0, annual_rain) * (1.0 - smoothstep(800.0, 1300.0, annual_rain)) * warm * plants;
-	float dry = (1.0 - smoothstep(220.0, 500.0, annual_rain));
-	// Forest: crowns about 0.7 km across close up (a stylised canopy), and
-	// from farther a darker, mottled stand.
+	float dry = (1.0 - smoothstep(220.0, 500.0, annual_rain)) * (1.0 - bare);
+	// Forest: a darker, greener floor mottled in soft, irregular stands (the
+	// instanced trees and, past them, the terrain's crowns draw the trees; a
+	// cell pattern here read as cobbles close up).
 	if (forest > 0.01) {
-		float near = pattern_shown(lp, 0.7);
-		vec2 c = cellular(lp / 0.7);
-		float crown = 1.0 - smoothstep(0.15, 0.62, c.x);
-		float lit = mix(0.62, 1.10, crown) * mix(0.92, 1.06, c.y);
-		vec2 c2 = cellular(lp / 4.5);
-		float stand = mix(0.80, 1.0, smoothstep(0.1, 0.7, c2.x));
-		// Broad, irregular stands persist after individual crowns get too small
-		// to resolve. Filter the fine pattern before its crowns reach pixel size.
-		float stand_detail = pattern_shown(lp, 4.5);
-		vec3 canopy = vec3(0.82, 0.98, 0.84) * mix(0.86, stand, stand_detail);
-		col = mix(col, col * mix(canopy, vec3(lit * stand), near), forest * land_patterns);
+		vec3 n = texture(terrain_noise_tex, lp / 5.0).rgb;
+		float stand = mix(0.84, 1.04, n.r * 0.7 + n.b * 0.3);
+		col = mix(col, col * vec3(0.80, 0.97, 0.80) * stand, forest * land_patterns);
 	}
 	// Grassland: smooth and pale, faint streaks.
 	if (grass > 0.01) {
 		float near = pattern_shown(lp, 0.5);
-		float streak = 0.5 + 0.5 * sin((lp.x * 0.8 + lp.y * 2.6) * 3.0 + hash12(floor(lp * 0.5)) * 6.0);
+		float streak = 0.5 + 0.5 * sin((lp.x * 0.8 + lp.y * 2.6) * 3.0 + 3.0 * sin(lp.x * 0.37 + lp.y * 0.21));
 		col = mix(col, col * vec3(1.06, 1.07, 0.96) * mix(1.0, mix(0.96, 1.03, streak), near), grass * 0.6 * land_patterns);
 	}
 	// Dry land: bushes as scattered dark dots; in the desert, ripples.
@@ -195,6 +194,155 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land) {
 		col = mix(col, col * 0.82, gather * (1.0 - near) * 0.5 * herds);
 	}
 	return col;
+}
+
+// --- A Richer Landscape: the ground kinds and the ground's own detail --------------
+// GroundKind (scripts/ground_kind.gd, docs/ground-kind.md) gives each cell one
+// kind; the region patch blends its three cells' kinds per vertex, so a
+// fragment knows the mix. All zero (the globe before Part 2, ground_on 0):
+// the ground keeps its earlier, kind-free colours.
+struct GroundMix {
+	vec4 k0;         // loam, peat, sand, salt
+	vec4 k1;         // sandstone, limestone, granite, basalt
+	vec4 k2;         // moraine, alluvium, shingle, (none)
+	float volcanic;  // 0 to 1: near a volcano or hotspot
+};
+
+// From the three varyings ground_weights fills; `k2v.w` is the volcanic
+// influence (there is no kind 11), so the mix costs three vec4 varyings.
+GroundMix ground_mix(vec4 k0, vec4 k1, vec4 k2v) {
+	GroundMix g;
+	g.k0 = k0;
+	g.k1 = k1;
+	g.k2 = vec4(k2v.xyz, 0.0);
+	g.volcanic = k2v.w;
+	return g;
+}
+
+// The shared noise texture laid flat over the local map, a tile `tile_km`
+// across: r broad FBM (about 6 features a tile), g ridged, b fine grain
+// (about 16 a tile). Mipmapped, so fine detail fades to its mean with
+// distance instead of shimmering.
+vec3 ground_noise(vec2 lp, float tile_km) {
+	return texture(terrain_noise_tex, lp / tile_km).rgb;
+}
+
+// Bare-ground colours of the kinds (loam is coloured by the climate instead).
+const vec3 GK_PEAT = vec3(0.17, 0.13, 0.10);
+const vec3 GK_SAND = vec3(0.78, 0.68, 0.50);
+const vec3 GK_SALT = vec3(0.86, 0.88, 0.90);  // cool, so the close view's warm sun lights it white
+const vec3 GK_SANDSTONE = vec3(0.62, 0.45, 0.33);
+const vec3 GK_LIMESTONE = vec3(0.74, 0.72, 0.64);
+const vec3 GK_GRANITE = vec3(0.54, 0.51, 0.49);
+const vec3 GK_BASALT = vec3(0.032, 0.035, 0.045);  // near-black, cool against the warm close sun
+const vec3 GK_MORAINE = vec3(0.52, 0.50, 0.46);
+const vec3 GK_ALLUVIUM = vec3(0.42, 0.36, 0.27);
+const vec3 GK_SHINGLE = vec3(0.58, 0.56, 0.52);
+
+// Sharpens the cells' blend so the kinds meet along ragged lines rather than
+// in soft hexagons: each weight is nudged by its own noise, cubed and
+// renormalised. `a` and `b` are two noise samples a few km across.
+GroundMix ground_sharpen(GroundMix g, vec3 a, vec3 b) {
+	float total = dot(g.k0 + g.k1 + g.k2, vec4(1.0));
+	vec4 s0 = g.k0 * (0.35 + vec4(a.r, b.g, a.b, b.r));
+	vec4 s1 = g.k1 * (0.35 + vec4(b.b, a.g, 1.0 - a.r, 1.0 - b.g));
+	vec4 s2 = g.k2 * (0.35 + vec4(1.0 - a.b, 1.0 - b.r, 0.5 * (a.g + b.b), 0.0));
+	s0 *= s0 * s0;
+	s1 *= s1 * s1;
+	s2 *= s2 * s2;
+	float inv = total / max(dot(s0 + s1 + s2, vec4(1.0)), 1e-6);
+	g.k0 = s0 * inv;
+	g.k1 = s1 * inv;
+	g.k2 = s2 * inv;
+	return g;
+}
+
+// The bare ground of the mix: loam by the climate (pale where dry, dark
+// where wet, red in the wet tropics, grey in the cold), varying by region;
+// ash darkens it near volcanoes.
+vec3 ground_colour(GroundMix g, float annual_t, float annual_rain, float moisture, vec3 regional) {
+	vec3 loam = mix(vec3(0.54, 0.43, 0.30), vec3(0.28, 0.21, 0.14), moisture);
+	loam = mix(loam, vec3(0.48, 0.25, 0.14), smoothstep(17.0, 24.0, annual_t) * smoothstep(800.0, 1600.0, annual_rain));
+	loam = mix(loam, vec3(0.36, 0.33, 0.29), 1.0 - smoothstep(-2.0, 6.0, annual_t));
+	loam *= mix(vec3(0.90, 0.95, 1.06), vec3(1.08, 1.0, 0.90), regional.r);
+	vec3 col = g.k0.x * loam + g.k0.y * GK_PEAT + g.k0.z * GK_SAND + g.k0.w * GK_SALT
+		+ g.k1.x * GK_SANDSTONE + g.k1.y * GK_LIMESTONE + g.k1.z * GK_GRANITE + g.k1.w * GK_BASALT
+		+ g.k2.x * GK_MORAINE + g.k2.y * mix(GK_ALLUVIUM, GK_ALLUVIUM * 0.72, moisture) + g.k2.z * GK_SHINGLE;
+	col *= mix(0.92, 1.08, regional.g);
+	return mix(col, col * vec3(0.42, 0.40, 0.40), clamp(g.volcanic * 1.2, 0.0, 0.85) * (1.0 - g.k1.w));
+}
+
+// The rock a cliff of this mix shows: its own rock where the kind is rock,
+// granite under till, sandstone under sand, `fallback` (the climate's rock)
+// under soils.
+vec3 ground_rock(GroundMix g, vec3 fallback) {
+	float own = g.k1.x + g.k1.y + g.k1.z + g.k1.w + g.k2.x + g.k0.z + g.k0.w;
+	vec3 rock = g.k1.x * GK_SANDSTONE + g.k1.y * GK_LIMESTONE + g.k1.z * GK_GRANITE + g.k1.w * GK_BASALT * 1.4
+		+ g.k2.x * GK_GRANITE + (g.k0.z + g.k0.w) * GK_SANDSTONE * 1.05;
+	return rock + fallback * (1.0 - own);
+}
+
+// Strata: bands of rock by height (about 85 m and 23 m apart, wavering), each
+// faded before it gets thinner than a pixel. 0.5 means no banding.
+float strata_bands(float h, float waver, float px_h) {
+	float b1 = 0.5 + 0.5 * sin((h + waver * 60.0) * (6.2832 / 85.0));
+	float b2 = 0.5 + 0.5 * sin((h + waver * 25.0) * (6.2832 / 23.0) + 1.7);
+	b1 = mix(0.5, smoothstep(0.25, 0.75, b1), 1.0 - smoothstep(85.0 * 0.15, 85.0 * 0.45, px_h));
+	b2 = mix(0.5, b2, 1.0 - smoothstep(23.0 * 0.15, 23.0 * 0.45, px_h));
+	return b1 * 0.65 + b2 * 0.35;
+}
+
+// One layer of tree crowns seen from above, about one crown a unit, from
+// the shared noise texture (its fine channel, 16 features a tile) rather
+// than a search of scattered cells: crowns are the blobs above a threshold
+// that falls as `density` rises. A second read a little towards the sun gives
+// the lit side (where the blob falls away towards the sun) and the shadow a
+// crown casts on the ground beside it. x: crown cover, y: across the crown
+// towards the sun (-1 to 1), z: shadow, w: a colour hash. `con` is 1 where
+// the stand is conifer.
+vec4 crown_layer(vec2 p, vec2 sun2, float conifer, float density, out float con) {
+	vec2 uv = p / 16.0;
+	vec3 n = texture(terrain_noise_tex, uv).rgb;
+	float towards_sun = texture(terrain_noise_tex, uv + sun2 * (0.35 / 16.0)).b;
+	float thr = mix(0.70, 0.42, density);
+	float cover = smoothstep(thr - 0.03, thr + 0.06, n.b);
+	float lit = clamp((n.b - towards_sun) * 9.0, -1.0, 1.0);
+	float shadow = smoothstep(thr - 0.02, thr + 0.08, towards_sun) * (1.0 - cover);
+	con = step(n.g, conifer);
+	return vec4(cover, lit, shadow, fract(n.r * 6.0));
+}
+
+// A crown layer as colour over the forest floor.
+vec3 crown_colour(vec4 c, float con, vec3 floor_col, vec3 leaf, vec3 needle, float autumn, float snow) {
+	vec3 broad = leaf * mix(vec3(0.72, 0.80, 0.64), vec3(1.22, 1.16, 0.78), c.w);
+	vec3 fall = mix(mix(vec3(0.56, 0.18, 0.08), vec3(0.66, 0.34, 0.10), step(0.33, c.w)), vec3(0.66, 0.52, 0.14), step(0.66, c.w));
+	broad = mix(broad, fall, autumn * step(0.2, fract(c.w * 7.0)));
+	vec3 pine = needle * mix(0.82, 1.10, c.w);
+	pine = mix(pine, vec3(0.86, 0.90, 0.95), snow * smoothstep(-0.3, 0.5, c.y) * 0.75);
+	vec3 crown = mix(broad, pine, con) * mix(0.58, 1.22, c.y * 0.5 + 0.5);
+	vec3 ground = floor_col * mix(1.0, 0.45, c.z);
+	return mix(ground, crown, c.x);
+}
+
+// The forest beyond the instanced trees: crowns at a size a few pixels
+// across wherever the camera is (`px` km a pixel), faded between two sizes
+// an octave apart so they never pop, with the lit side towards the sun, a
+// shaded side and a small shadow. `density` (0 to 1) thins the stand.
+vec3 far_canopy(vec3 floor_col, vec2 lp, float px, vec2 sun2, float density, float conifer, vec3 leaf,
+		vec3 needle, float autumn, float snow) {
+	float level = log2(max(px * 6.0 / 0.12, 1.0));
+	float l0 = floor(level);
+	// The larger size fades in over the last third of the octave only: one
+	// layer for most pixels, still no pop.
+	float t = smoothstep(0.66, 1.0, level - l0);
+	float size = 0.12 * exp2(l0);
+	float con;
+	vec3 a = crown_colour(crown_layer(lp / size, sun2, conifer, density, con), con, floor_col, leaf, needle, autumn, snow);
+	if (t > 0.01) {
+		vec3 b = crown_colour(crown_layer(lp / (size * 2.0) + 17.3, sun2, conifer, density, con), con, floor_col, leaf, needle, autumn, snow);
+		a = mix(a, b, t);
+	}
+	return a;
 }
 
 // Relief shading: the light fixed to the view, upper left. `n` is the
@@ -311,9 +459,11 @@ PlanetSurface evaluate_true_colour_surface(
 		vec4 soc,
 		float herd_share,
 		float field_scale,
-		float forest_cover,
+		vec2 forest,
 		float river_opening,
-		float boulder_gate) {
+		float boulder_gate,
+		GroundMix gm,
+		float detail) {
 	PlanetSurface s;
 	vec3 tw = triplanar_weights(up);
 
@@ -343,6 +493,29 @@ PlanetSurface evaluate_true_colour_surface(
 		float h = max(elev - ocean_level, 0.0);
 		float steepness = clamp(1.0 - dot(macro_nw, up), 0.0, 1.0);
 		float moisture = smoothstep(120.0, 2200.0, annual_rain);
+		vec2 lp = local_km(up);
+		vec2 dpx = dFdx(lp), dpy = dFdy(lp);
+		float fine_px = max(length(abs(dpx) + abs(dpy)), 1e-5);  // as pattern_shown measures it
+		float px_km = max(mix(sqrt(length(dpx) * length(dpy)), max(length(dpx), length(dpy)), 0.5), 1e-5);
+		vec3 e0 = east_at(region_dir);
+		vec3 n0 = cross(region_dir, e0);
+		vec2 sun2 = vec2(dot(sun_dir, e0), dot(sun_dir, n0));
+		sun2 = sun2 / max(length(sun2), 1e-4);
+
+		// A Richer Landscape: the ground kinds, sharpened into ragged patches.
+		float kinds_on = clamp(dot(gm.k0 + gm.k1 + gm.k2, vec4(1.0)), 0.0, 1.0);
+		// Five flat noise samples serve all the ground's detail below (each
+		// texture read counts on a full-screen patch).
+		// `detail` is a literal 0 from the globe, which is seen from far off:
+		// the compiler then drops the ragged edges and the fine patterns there.
+		vec3 nk_9 = vec3(0.5), nk_2 = vec3(0.5), grit = vec3(0.5);
+		GroundMix g = gm;
+		if (detail > 0.0) {
+			nk_9 = ground_noise(lp + 7.3, 9.0);
+			nk_2 = ground_noise(lp + 3.1, 2.4);
+			grit = ground_noise(lp, 0.45);
+			g = ground_sharpen(gm, ground_noise(lp, 24.0), nk_9);
+		}
 
 		// Base geological rock (respects Societas art rule: no green before life arrives).
 		vec3 arid_sandstone = mix(tc_rock_dry.rgb * vec3(1.06, 0.99, 0.90), tc_rock_dry.rgb * vec3(0.86, 0.78, 0.68), n_macro.r);
@@ -351,59 +524,152 @@ PlanetSurface evaluate_true_colour_surface(
 
 		vec3 basalt_loam = mix(tc_rock_wet.rgb * 0.90, tc_rock_wet.rgb * 1.12, n_meso.r);
 		vec3 rock = mix(arid_sandstone, basalt_loam, moisture);
+		rock = mix(rock, ground_colour(g, annual_t, annual_rain, moisture, n_macro) * mix(0.9, 1.1, n_meso.r), kinds_on);
 
 		// Alpine rock at elevation & exposed cliff faces driven by slope (1 - dot(N, up)).
 		high_mask = smoothstep(450.0, 2600.0, h + (ridge_val - 0.5) * 450.0);
 		float peak_mask = smoothstep(2300.0, 5200.0, h + (ridge_val - 0.5) * 550.0);
 		vec3 alpine_rock = mix(tc_rock_high.rgb, tc_rock_peak.rgb, peak_mask);
+		alpine_rock = mix(alpine_rock, ground_rock(g, alpine_rock), kinds_on * (1.0 - peak_mask * 0.5));
+		// Rock faces show their strata by height, strongest in sandstone and limestone.
+		float layered = kinds_on > 0.0 ? 0.35 + 0.65 * (g.k1.x + g.k1.y) - 0.2 * (g.k1.z + g.k2.x) : 0.0;
+		float bands = strata_bands(elev, n_meso.g - 0.5, fwidth(elev));
 		alpine_rock *= mix(0.84, 1.16, ridge_val);
+		alpine_rock *= mix(1.0, mix(0.78, 1.16, bands), layered);
+		alpine_rock = mix(alpine_rock, alpine_rock * vec3(1.08, 0.94, 0.84), (bands - 0.5) * g.k1.x * 0.8);
 		rock = mix(rock, alpine_rock, high_mask);
 
 		// Coastal sand & wet tidal shoreline (gentle slopes right above sea level).
 		float beach_mask = smoothstep(210.0, 0.0, h + (n_meso.r - 0.5) * 70.0)
 				* smoothstep(0.28, 0.04, steepness)
 				* (1.0 - smoothstep(0.15, 0.55, ice));
+		// With ground kinds, a wide beach only where the shore is sand or
+		// shingle; deltas and loamy coasts keep their silt and their plants.
+		beach_mask *= mix(1.0, clamp(g.k0.z + g.k2.z + g.k0.w + g.k1.w + 0.3, 0.0, 1.0), kinds_on);
 		vec3 coastal_sand = vec3(0.76, 0.68, 0.52) * mix(0.91, 1.08, n_meso.b);
+		// Shingle shores (cold or steep coasts, GroundKind) are pebbles, not sand.
+		float pebbles = g.k2.z + g.k2.x * 0.5;
+		coastal_sand = mix(coastal_sand, GK_SHINGLE * mix(0.70, 1.25, grit.b), clamp(pebbles * 1.4, 0.0, 1.0));
+		coastal_sand = mix(coastal_sand, coastal_sand * vec3(0.06, 0.064, 0.08), clamp((g.volcanic * 1.2 + g.k1.w) * 1.6, 0.0, 0.92));  // black sand
 		wet_shore = smoothstep(42.0, 0.0, h) * beach_mask;
 		coastal_sand = mix(coastal_sand, coastal_sand * 0.68, wet_shore);
 		land_col = mix(rock, coastal_sand, beach_mask * 0.85);
+
+		// The bare ground's own texture by kind: sand ripples across the wind,
+		// salt crusts cracked into polygons, till and shingle strewn with
+		// stones, silt smoothed by floods, ropy dark lava.
+		if (kinds_on > 0.0) {
+			vec2 wd = normalize(wind + vec2(0.31, 0.17));
+			float warp = nk_9.r;
+			// The fine patterns are skipped where they would be under a pixel.
+			float sand = g.k0.z * (1.0 - wet_shore);
+			if (sand > 0.001 && fine_px < 0.063 && detail > 0.0) {
+				float sand_ripple = 0.5 + 0.5 * sin(dot(lp, wd) * (6.2832 / 0.09) + warp * 14.0);
+				land_col *= mix(1.0, mix(0.90, 1.05, sand_ripple), sand * shown_at(fine_px, 0.09));
+			}
+			if (g.k0.w > 0.02) {
+				// Cracks: where either of two noise channels crosses its middle,
+				// a net of thin lines (a pixel or so wide) that closes into
+				// polygons about a kilometre across, large enough to read from
+				// the near views (a stylised crust: real ones are metres across).
+				float cracks = 0.0;
+				if (fine_px < 0.224 && detail > 0.0) {
+					vec2 cn = texture(terrain_noise_tex, lp / 8.0 + warp * 0.02).rb - 0.5;
+					vec2 lines = abs(cn) / max(fwidth(cn), vec2(1e-4));
+					cracks = (1.0 - smoothstep(0.6, 1.6, min(lines.x, lines.y))) * shown_at(fine_px, 0.32);
+				}
+				vec3 crust = GK_SALT * mix(0.95, 1.04, grit.r);
+				crust = mix(crust, vec3(0.58, 0.55, 0.50), cracks * 0.75);
+				land_col = mix(land_col, crust, g.k0.w * (1.0 - wet_shore));
+			}
+			float strewn = g.k2.x + g.k2.z * 0.8 + g.k2.y * 0.25;
+			float stones = smoothstep(0.64, 0.72, grit.b) - smoothstep(0.30, 0.22, grit.b) * 0.6;
+			land_col *= 1.0 + stones * 0.30 * strewn;
+			land_col *= mix(1.0, mix(0.94, 1.05, nk_2.r), g.k2.y);
+			land_col *= mix(1.0, mix(0.78, 1.30, nk_2.g), g.k1.w);
+		}
+		// What the grass and the snow below take from the noise samples, worked
+		// out now so the samples are not held through the rest of the block.
+		float grass_tone = smoothstep(0.36, 0.64, nk_9.g * 0.30 + nk_2.r * 0.40 + grit.r * 0.30);
+		float tuft = grit.b - 0.5;
+		float snow_tone = nk_2.g;
+		float snow_hollow = smoothstep(0.44, 0.30, nk_9.g * 0.5 + nk_2.b * 0.5);
+		float ripple_warp = (nk_2.r - 0.5) * 7.0 + (grit.r - 0.5) * 1.5;
 
 		// Life & biome vegetation (only once life has arrived in the simulation).
 		float has_life = life.x < 1e6 ? life_shown(life.x, 30.0) : 0.0;
 		float veg_cover = smoothstep(0.02, 0.55, life.y) * has_life * (1.0 - clamp(ice, 0.0, 1.0));
 		// Suppress vegetation on beaches, very steep cliffs, and extreme alpine peaks.
 		float veg_slope = smoothstep(0.32, 0.06, steepness) * (1.0 - beach_mask * 0.78) * (1.0 - peak_mask * 0.85);
-		float plants = veg_cover * veg_slope;
+		// Salt pans, shingle and fresh till hold few plants.
+		float veg_ground = 1.0 - 0.9 * g.k0.w - 0.5 * g.k2.z - 0.3 * g.k2.x - 0.25 * g.k0.z
+			- 0.85 * g.k1.w * (1.0 - moisture);
+		float plants = veg_cover * veg_slope * veg_ground;
+		// What the kinds add to the scree and the bumps further down, taken
+		// now so the kind weights need not be held past the plants.
+		float kinds_rock = 0.4 * (g.k2.x + g.k1.z + g.k1.w);
+		float kinds_bump = 0.2 * (g.k2.x + g.k2.z);
+		float kinds_bare = clamp(g.k0.w + g.k1.w, 0.0, 1.0);  // salt crusts and basalt: no desert ripples
 		if (plants > 0.001 || life.z > 0.001) {
 			vec3 veg = vegetation_colour(annual_t, annual_rain);
 			// Organic canopy & clearing variation via triplanar noise.
 			float canopy = n_macro.r * 0.45 + n_meso.r * 0.35 + mix(0.5, n_micro, close_w) * 0.20;
 			veg *= mix(0.80, 1.18, canopy);
+#ifdef PLAIN_GROUND
 			land_col = mix(land_col, veg, plants * 0.90);
+#else
+			// Peat greens to moss, the till's grass is thin.
+			veg = mix(veg, veg * vec3(0.78, 0.86, 0.70), g.k0.y);
+			// The art's grass, never one flat colour: soft, irregular patches
+			// (km-wide and, close up, tens of metres) from sunlit yellow-green
+			// to deep green where the climate is green; elsewhere the climate's
+			// own colour in lighter and darker patches. Darker where the stand is
+			// dense (under the instanced trees).
+			float tone = grass_tone;
+			float lush = smoothstep(300.0, 900.0, annual_rain) * smoothstep(-2.0, 8.0, annual_t);
+			vec3 art_grass = mix(vec3(0.075, 0.165, 0.040), vec3(0.235, 0.325, 0.075), tone);
+			veg = mix(veg * mix(0.82, 1.16, tone), art_grass, lush * 0.75);
+			veg *= mix(vec3(1.0), vec3(0.62, 0.80, 0.66), clamp(forest.x, 0.0, 1.0) * 0.8);
+			// Tufts: a fine speckle that the mipmaps fade out with distance.
+			veg *= 1.0 + tuft * 0.55;
+			land_col = mix(land_col, veg, clamp(plants * 1.15, 0.0, 0.97));
+#endif
 			// Paid rain darkens soil and greens vegetation.
 			land_col = mix(land_col, land_col * 0.62, life.z * 0.55);
 			land_col = mix(land_col, life_grass.rgb * mix(0.85, 1.15, canopy), life.z * 0.45 * has_life);
 		}
 
 		// Sprint 10: the cover as a pattern (canopy, grass, bushes, ripples).
-		vec2 lp = local_km(up);
-		land_col = cover_pattern(land_col, lp, annual_t, annual_rain, plants, h);
-		// Regional canopy follows the same biome density as the tree placements.
-		// The underlying height and slope shading still define the terrain.
-		float woodland = forest_cover * (1.0 - smoothstep(2300.0, 3300.0, h)) * (1.0 - clamp(soc.g * 1.6, 0.0, 1.0));
-		vec3 canopy = land_col * mix(vec3(0.48, 0.66, 0.47), vec3(0.75, 0.91, 0.72), n_meso.r);
-		float dec_w = smoothstep(2.0, 9.0, annual_t) * (1.0 - smoothstep(18.0, 25.0, annual_t)) * smoothstep(450.0, 850.0, annual_rain);
-		float autumn = smoothstep(2.2, 2.8, society_season) * (1.0 - smoothstep(3.6, 3.95, society_season));
-		canopy = mix(canopy, mix(land_col, mix(vec3(0.50, 0.34, 0.12), vec3(0.56, 0.22, 0.10), n_meso.r), 0.62), autumn * dec_w * 0.72);
-		land_col = mix(land_col, canopy, woodland);
+		land_col = cover_pattern(land_col, lp, annual_t, annual_rain, plants, h, kinds_bare);
+		// Regional canopy follows the same biome density as the tree placements:
+		// beyond the instanced trees' far edge, individual crowns all the way to
+		// the horizon (forest.x the stand's density, forest.y how much of the
+		// trees' far edge this distance is past).
+		float woodland = forest.y * step(0.005, forest.x) * (1.0 - smoothstep(2300.0, 3300.0, h)) * (1.0 - clamp(soc.g * 1.6, 0.0, 1.0));
+		if (woodland > 0.001) {
+			float dec_w = smoothstep(2.0, 9.0, annual_t) * (1.0 - smoothstep(18.0, 25.0, annual_t)) * smoothstep(450.0, 850.0, annual_rain);
+			float autumn = smoothstep(2.2, 2.8, society_season) * (1.0 - smoothstep(3.6, 3.95, society_season)) * dec_w;
+			float conifer = (1.0 - smoothstep(3.0, 11.0, annual_t)) * 0.75 + 0.25 * (1.0 - smoothstep(14.0, 20.0, annual_t));
+			vec3 leaf = vegetation_colour(annual_t, max(annual_rain, 900.0));
+			vec3 needle = leaf * vec3(0.52, 0.70, 0.66);
+			vec3 under = land_col * vec3(0.62, 0.70, 0.60);
+			vec3 crowns = far_canopy(under, lp, px_km, sun2, clamp(forest.x * 1.1, 0.0, 1.0), conifer, leaf, needle, autumn, clamp(ice * 1.6, 0.0, 1.0));
+			land_col = mix(land_col, crowns, woodland);
+		}
 
 		// Steep rock cliffs cut through vegetation and sediment.
 		cliff_mask = smoothstep(0.09, 0.32, steepness + (ridge_val - 0.5) * 0.08);
 		land_col = mix(land_col, alpine_rock * 0.90, cliff_mask * 0.72);
 		float dry_scree = 1.0 - smoothstep(250.0, 550.0, annual_rain);
-		float rock_pot = clamp(0.10 + 0.85 * smoothstep(0.06, 0.28, steepness) + 0.45 * high_mask + 0.35 * dry_scree, 0.0, 1.0);
+		float rock_pot = clamp(0.10 + 0.85 * smoothstep(0.06, 0.28, steepness) + 0.45 * high_mask + 0.35 * dry_scree
+			+ kinds_rock, 0.0, 1.0);
 		float bw = boulder_gate * rock_pot * (1.0 - clamp(ice * 0.65, 0.0, 0.85)) * (1.0 - smoothstep(0.45, 0.85, plants)) * smoothstep(0.36, 0.76, ridge_val * 0.55 + n_meso.b * 0.45) * (1.0 - clamp(soc.g * 1.4, 0.0, 1.0));
-		land_col = mix(land_col, mix(tc_rock_high.rgb * 0.74, tc_rock_dry.rgb * 0.66, n_macro.g), bw * 0.88);
+		land_col = mix(land_col, mix(tc_rock_high.rgb * 0.74, tc_rock_dry.rgb * 0.66, n_macro.g), bw * 0.45);
+		// Beyond the instanced boulders' far edge, stony ground only greys
+		// toward the stone (drawn stones there cost a fifth of the terrain's
+		// frame time for a few pixels each).
+		float share = boulder_gate * rock_pot * 0.55 * (1.0 - smoothstep(0.45, 0.85, plants)) * (1.0 - clamp(soc.g * 1.4, 0.0, 1.0));
+		land_col = mix(land_col, mix(alpine_rock, tc_rock_high.rgb, 0.4) * 0.80, share * 0.30);
 
 		// Society fields, seasonal soil moisture, and river-plain floods (Part 2).
 		// Sprint 10: the season's soil water and floods as before; fields as
@@ -413,30 +679,75 @@ PlanetSurface evaluate_true_colour_surface(
 
 		// Slope-modulated snow & ice accumulation: clings to flats, bares jagged cliffs.
 		float snow_hold = smoothstep(0.48, 0.14, steepness);
+#ifdef PLAIN_GROUND
 		snow_amt = clamp(ice * mix(0.35, 1.15, snow_hold) + (n_meso.r - 0.5) * 0.12 * ice, 0.0, 1.0);
 		vec3 snow_col = tc_snow.rgb * mix(0.94, 1.03, n_meso.b);
+#else
+		snow_amt = smoothstep(0.0, 0.6, ice * mix(0.4, 1.0, snow_hold) + (n_meso.r - 0.5) * 0.08 * ice);
+		// The art's snow: bright white, an albedo cool enough that the close
+		// view's warm sun (main.gd's SUN_COLOUR_NEAR) lights it white, not
+		// cream; clear blue-lilac in hollows and on slopes turned from the sun;
+		// close up wind ripples (sastrugi, about 220 m apart, across the wind,
+		// in patches) lit on their sunward faces and blue on the lee, and
+		// glints where single grains catch the sun.
+		vec3 snow_col = vec3(0.80, 0.88, 1.0) * mix(0.97, 1.03, snow_tone);
+		vec3 lilac = vec3(0.62, 0.72, 1.0);
+		float sun_up = dot(macro_nw, sun_dir);
+		float shade = smoothstep(0.60, 0.10, sun_up) * 0.80
+			+ snow_hollow * 0.35;
+		float rip_near = shown_at(fine_px, 0.22) * detail;
+		if (rip_near > 0.0 && snow_amt > 0.01) {
+			vec2 wdir = normalize(wind + vec2(0.23, 0.11));
+			float phase = dot(lp, wdir) * (6.2832 / 0.22) + ripple_warp;
+			float amp = smoothstep(0.30, 0.62, snow_tone) * rip_near;
+			// A crest's slope along the wind is cos(phase); its face is lit where
+			// that slope faces the sun.
+			float face = cos(phase) * clamp(dot(wdir, sun2) * 1.6, -1.0, 1.0);
+			snow_col *= 1.0 + max(face, 0.0) * amp * 0.12;
+			shade += max(-face, 0.0) * amp * 0.90;
+		}
+		snow_col = mix(snow_col, snow_col * lilac, clamp(shade, 0.0, 1.0));
+		// Glints: a sparse few cells, about two pixels across, flash on the
+		// sunlit snow; gone from farther than the near views.
+		float glint_on = (1.0 - smoothstep(0.02, 0.05, fine_px)) * detail * step(0.5, snow_amt);
+		if (glint_on > 0.0) {
+			float g = step(0.975, hash12(floor(lp / max(fine_px * 2.0, 0.004)) + 7.1));
+			snow_col += vec3(0.70, 0.70, 0.65) * g * glint_on * smoothstep(0.15, 0.5, sun_up) * (1.0 - clamp(shade, 0.0, 1.0));
+		}
+#endif
 		land_col = mix(land_col, snow_col, snow_amt);
 
 		// Subtle procedural micro-contrast & valley crevice darkening.
+		// Snow stays clean: little of the grain and the crevice darkening on it.
 		float micro_grain = mix(0.84, 1.16, fbm_val);
-		land_col *= mix(1.0, micro_grain, 0.72 + 0.28 * mid_w);
-		crevice = clamp(1.0 - (1.0 - ridge_val) * (0.32 + 0.38 * high_mask + 0.32 * cliff_mask), 0.50, 1.0);
+#ifdef PLAIN_GROUND
+		vec2 snow_clean = vec2(0.8, 0.6);
+#else
+		vec2 snow_clean = vec2(0.95, 0.85);
+#endif
+		land_col *= mix(1.0, micro_grain, (0.72 + 0.28 * mid_w) * (1.0 - snow_amt * snow_clean.x));
+		crevice = clamp(1.0 - (1.0 - ridge_val) * (0.32 + 0.38 * high_mask + 0.32 * cliff_mask) * (1.0 - snow_amt * snow_clean.y), 0.50, 1.0);
 
 		// Sprint 10: relief shading and contour lines, strongest close to the
 		// ground (from orbit the globe's own light does the work).
 		float near_ground = 1.0 - smoothstep(0.35, 1.4, u_camera_altitude);
 		if (land_relief > 0.0) {
-			land_col *= mix(1.0, hillshade(macro_nw, up), near_ground * land_relief);
+			// On snow the relief's shade is blue rather than grey.
+			float hs = mix(1.0, hillshade(macro_nw, up), near_ground * land_relief);
+			land_col *= mix(vec3(hs), vec3(hs * 0.94, hs * 0.98, min(hs * 1.10, 1.0)), snow_amt);
 		}
-		if (land_contours > 0.0 && near_ground > 0.01) {
+		// The contours are a map aid: they fade out at the closest zooms, where
+		// the scenery is drawn and straight lines across the ground read wrong.
+		float contour_zoom = near_ground * smoothstep(0.05, 0.12, fine_px);
+		if (land_contours > 0.0 && contour_zoom > 0.01) {
 			float index_line;
 			float line = contour_mask(smooth_elev - ocean_level, index_line);
 			vec3 ink = land_col * vec3(0.38, 0.33, 0.28);
-			land_col = mix(land_col, ink, max(line * 0.55, index_line * 0.8) * near_ground * land_contours * (1.0 - snow_amt * 0.4));
+			land_col = mix(land_col, ink, max(line * 0.55, index_line * 0.8) * contour_zoom * land_contours * (1.0 - snow_amt * 0.4));
 		}
 
 		// --- 2. Triplanar Terrain Detail Normal ---
-		float bump_amp = (0.18 + 0.48 * high_mask + 0.38 * cliff_mask + 0.24 * woodland + bw * 0.42) * (1.0 - snow_amt * 0.50) * (1.0 - beach_mask * 0.45);
+		float bump_amp = (0.18 + 0.48 * high_mask + 0.38 * cliff_mask + 0.24 * woodland + bw * 0.42 + kinds_bump) * (1.0 - snow_amt * 0.50) * (1.0 - beach_mask * 0.45);
 		n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, macro_nw, tw, 24.0, bump_amp * 0.85);
 		if (mid_w > 0.01) {
 			n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, n_land, tw, 115.0, bump_amp * 0.70 * mid_w);
@@ -507,12 +818,17 @@ PlanetSurface evaluate_true_colour_surface(
 			float shore_norm = clamp(depth_m / foam_range, 0.0, 1.0);
 			float foam_noise = sample_triplanar_scalar(terrain_noise_tex, up + vec3(anim_t * 0.0002), tw, mix(560.0, 140.0, u_zoom_blend));
 			float foam_fine = sample_triplanar_scalar(terrain_noise_tex, up - vec3(anim_t * 0.00015), tw, mix(1150.0, 280.0, u_zoom_blend));
-			float surf_wave = 0.5 + 0.5 * sin(shore_norm * 16.0 - anim_t * 1.8 + foam_noise * 5.0);
 			float lacy = foam_noise * 0.65 + foam_fine * 0.35;
-			float surf_foam = (1.0 - smoothstep(0.0, 1.0, shore_norm)) * smoothstep(0.46, 0.82, lacy + surf_wave * 0.28);
+			// Breaking waves: foam lines parallel to the shore rolling in, each a
+			// crisp leading crest with lacy wash trailing seaward, fading out to sea.
+			float roll = fract(shore_norm * 3.2 + anim_t * 0.10 + foam_noise * 0.45);
+			float crest_line = smoothstep(0.0, 0.035, roll) * (1.0 - smoothstep(0.05, 0.15, roll));
+			float wash = (1.0 - smoothstep(0.05, 0.55, roll)) * smoothstep(0.45, 0.80, lacy);
+			float broken = smoothstep(0.28, 0.58, lacy + 0.12);
+			float surf_foam = (crest_line * 0.95 + wash * 0.45) * broken * (1.0 - smoothstep(0.30, 1.0, shore_norm));
 			float crest_foam = (1.0 - smoothstep(0.0, 0.16, shore_norm)) * smoothstep(0.32, 0.72, lacy + 0.18);
-			foam = clamp(max(surf_foam * 0.52, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom * (1.0 - river_opening);
-			water_col = mix(water_col, vec3(0.84, 0.90, 0.93), foam * 0.68);
+			foam = clamp(max(surf_foam, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom * (1.0 - river_opening);
+			water_col = mix(water_col, vec3(0.88, 0.93, 0.95), foam * 0.82);
 		}
 
 		// Sea ice blends cleanly over the water.

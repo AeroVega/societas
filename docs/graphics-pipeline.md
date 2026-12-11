@@ -20,6 +20,17 @@ The regional surface shades river water from the same reach segments that keep s
 
 Every asset family extends cleanly to oblique horizon and pulled-back views without popping or regressing frame times (`scenery_range`: `0.65` Low, `0.85` Medium, `1.0` High). `boulders` gain low-poly `CARD` meshes handing into rocky talus/scree (`region.gdshader` / `planet_surface.gdshaderinc`); `PlacesView` pairs tiered `fade_out` `LOD1` MultiMeshes (kept static with `Node3D.visible` tier culling) with a single-draw `FarRoads` ribbon (`far_road.gdshader`) and season-synced `4.8 km` quilted fields; `TownActivityView` and `TradeView` shed the close-up `zoom_band` cliff via paired `LOD0`/`LOD1` MultiMeshes; `Settlements` and `Marks` blend cleanly at regional distance (`settlement_cluster.gdshader`, `far_mark.gdshader`); `SceneryView` uses 6-plane frustum culling and staggered per-frame uploads; and `Globe` renders an altitude-gated daylight `HorizonSky` dome (`horizon_sky.gdshader`). See the [sprint report](sprints/far-view-scenery.md).
 
+## A Richer Landscape
+
+The ground and its rocks and plants follow a decoration-only field, the [ground kind](ground-kind.md) (`ground_kind.gd`): eleven kinds per display cell (loam, peat, sand, salt, sandstone, limestone, granite, basalt, moraine, alluvium, shingle) from height, slope, annual temperature and rainfall, ice, volcanoes and big rivers, plus a per-cell wetness ranked within the cell's biome. It is computed on a worker thread and is the same after every reload.
+
+- **Terrain**: `region.gdshader` is a thin wrapper around `region_body.gdshaderinc`; `planet_surface.gdshaderinc` colours and textures the ground by kind (soft grass patches and tufts, salt crust, sand ripples, strata, black volcanic shores, cool snow with ripples) and `river_water.gdshaderinc` adds turquoise water, bank foam and gravel banks. The globe draws no kinds; the patch fades them out toward its edge. On Low the region uses `region_plain.gdshader` (`PLAIN_GROUND`), which compiles the ground as it was before the kinds; `RegionView` swaps the shader on `Game.settings_changed`.
+- **Scenery**: `SceneryView` places rocks (`boulders`, `outcrop`, `basalt`, `arid_rock`, `coast_rock`, `scree`, `bank_stones`) and ground cover (`grass`, `flowers`, `shrub`, `reeds`, `cactus`, `deadwood`) by kind, biome, slope, height, shore, river banks and wetness. Rocks have `LOD0`, `LOD1` and `CARD`; cover has `LOD0` and `LOD1` and hands over to the ground's own tuft shading. Trees and rocks at `LOD0`/`LOD1` cast the sun's shadows; cards and cover do not. Empty MultiMeshes are hidden (their custom AABB spans the planet, so culling never drops them). Tile scan, rebuild and upload are sliced across frames.
+- **Light**: near the land the sun is warmer, the shadow fill cooler and the grade richer, easing back to the orbit look with altitude; over the land the directional shadow uses two cascades that follow the camera's distance, with a tight depth range so tree-sized casters show.
+- **Art**: the families are built by `game/assets/art/src/societas_art.py` (`build.py`, background Blender), with each `.blend` kept beside its `.glb`.
+
+See the [sprint report](sprints/a-richer-landscape.md).
+
 ## Pass 1 — Procedural Triplanar Terrain & Bathymetric Water
 
 - **`game/assets/shaders/planet_surface.gdshaderinc`**: Shared spatial surface module included by both `globe.gdshader` and `region.gdshader`.

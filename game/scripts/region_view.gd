@@ -45,6 +45,8 @@ var _blend_from := Transform3D.IDENTITY
 var _rain_nodes: Array[CPUParticles3D] = []
 var _rain_shown: Array = []
 var mesh_vertex_count := 0
+var _ground_serial := -1        # GroundKind.serial last bound to the terrain materials
+var _ground_version := -1       # the snapshot version last offered to GroundKind.request
 
 
 func setup(main_node: Node) -> void:
@@ -56,7 +58,7 @@ func setup(main_node: Node) -> void:
 	camera.far = 100.0
 	add_child(camera)
 	_material = ShaderMaterial.new()
-	_material.shader = load("res://assets/shaders/region.gdshader")
+	_material.shader = _terrain_shader()
 	_mesh = MeshInstance3D.new()
 	_mesh.name = "Homeland"
 	_mesh.material_override = _material
@@ -64,6 +66,23 @@ func setup(main_node: Node) -> void:
 	_mesh.visible = false
 	add_child(_mesh)
 	main.globe.add_surface_material(_material)
+	Game.settings_changed.connect(_on_settings_changed)
+
+
+# A Richer Landscape: the Low preset draws the ground as before the sprint,
+# from a build of the terrain shader without the new paths (region_plain), so
+# they cost nothing there. Both builds read the same uniforms, so swapping the
+# shader on the one material keeps every bound value.
+func _terrain_shader() -> Shader:
+	if GraphicsQuality.level() == GraphicsQuality.LOW:
+		return load("res://assets/shaders/region_plain.gdshader")
+	return load("res://assets/shaders/region.gdshader")
+
+
+func _on_settings_changed() -> void:
+	var shader := _terrain_shader()
+	if _material.shader != shader:
+		_material.shader = shader
 
 
 func set_tree_density(density: PackedFloat32Array) -> void:
@@ -154,6 +173,11 @@ func _install(arrays: Array, key: String) -> bool:
 # belong to the planet before.
 func forget() -> void:
 	_generation += 1
+	# The old planet's kinds stay unbound until the new planet's are installed.
+	GroundKind.forget()
+	_ground_serial = GroundKind.serial
+	_ground_version = -1
+	main.globe._set_surface("ground_on", 0.0)
 	_rebuild_wanted = false
 	_built_for = ""
 	_mesh.mesh = null
@@ -162,6 +186,7 @@ func forget() -> void:
 
 
 func _exit_tree() -> void:
+	GroundKind.forget()  # waits for its worker
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
@@ -189,6 +214,24 @@ func _poll_task() -> void:
 		# stroke): build for the state as it is now.
 		_rebuild_wanted = false
 		build(main.state)
+
+
+# The ground kinds (GroundKind) for Part 2's land, computed on a worker when
+# the land changes and bound to the globe's and the patch's terrain materials.
+func _sync_ground() -> void:
+	GroundKind.poll()
+	if GroundKind.serial != _ground_serial and GroundKind.texture() != null:
+		_ground_serial = GroundKind.serial
+		main.globe._set_surface("data_ground", GroundKind.texture())
+		main.globe._set_surface("ground_on", 1.0)
+	# Only snapshots of the planet main asked for: after a load the old planet's snapshot, or a late
+	# publish of it, must not be classified for the new one (main gates its own syncs the same way).
+	if int(main.state.get("planet_serial", 0)) != main._planet_wanted:
+		return
+	var version: int = int(main.state.get("version", -1))
+	if version != _ground_version and main.state.get("locked", false):
+		# Asked again next frame when it could not start yet.
+		_ground_version = version if GroundKind.request(main.sim, main.state) else -1
 
 
 func angle() -> float:
@@ -287,6 +330,7 @@ func _apply() -> void:
 
 func _process(delta: float) -> void:
 	_poll_task()
+	_sync_ground()
 	if not active:
 		return
 	if _blend < 1.0:

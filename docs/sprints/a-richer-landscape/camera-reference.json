@@ -1,0 +1,500 @@
+{
+  "note": "Camera reference for A Richer Landscape. Save: docs/sprints/far-view-scenery/far-view-y420.societas (Seed 1, year 420). dir is the Godot-frame unit vector; lat/lon in degrees; heading is the bearing (degrees from north) the camera looks toward; km are east/north of the homeland centre.",
+  "places": {
+    "volcanic-coast": {
+      "x_km": -200,
+      "y_km": 632,
+      "lat": -29.87,
+      "lon": 41.99,
+      "dir": [
+        0.643493,
+        -0.497399,
+        -0.581816
+      ],
+      "heading": 225.0,
+      "fields": {
+        "biome": "Hot desert",
+        "temp_c": 23.9,
+        "precip_mm": 222,
+        "height_m": 17,
+        "relief_7cell_m": 218,
+        "slope_deg": 0.3,
+        "volcanic": 0.26,
+        "coast_km": 8,
+        "river_clearance_km": 99.0
+      },
+      "views": {
+        "close": {
+          "dist": 0.008,
+          "tilt": 45
+        },
+        "mid": {
+          "dist": 0.03,
+          "tilt": 52
+        },
+        "far": {
+          "dist": 0.08,
+          "tilt": 62
+        },
+        "horizon": {
+          "dist": 0.016,
+          "tilt": 15
+        },
+        "near": {
+          "dist": 0.0036,
+          "tilt": 52
+        }
+      }
+    },
+    "arid-basin": {
+      "x_km": 456,
+      "y_km": -256,
+      "lat": -37.76,
+      "lon": 49.36,
+      "dir": [
+        0.515024,
+        -0.611834,
+        -0.600342
+      ],
+      "heading": 20.0,
+      "fields": {
+        "biome": "Temp desert",
+        "temp_c": 6.2,
+        "precip_mm": 125,
+        "height_m": 1657,
+        "relief_7cell_m": 124,
+        "slope_deg": 0.1,
+        "volcanic": 0.0,
+        "coast_km": 999,
+        "river_clearance_km": 1.7
+      },
+      "views": {
+        "close": {
+          "dist": 0.008,
+          "tilt": 45
+        },
+        "mid": {
+          "dist": 0.03,
+          "tilt": 52
+        },
+        "far": {
+          "dist": 0.08,
+          "tilt": 62
+        },
+        "horizon": {
+          "dist": 0.016,
+          "tilt": 15
+        },
+        "near": {
+          "dist": 0.0036,
+          "tilt": 52
+        }
+      }
+    },
+    "boreal-forest": {
+      "x_km": 104,
+      "y_km": -56,
+      "lat": -36.04,
+      "lon": 45.44,
+      "dir": [
+        0.568406,
+        -0.588179,
+        -0.575291
+      ],
+      "heading": 20.0,
+      "fields": {
+        "biome": "Boreal",
+        "temp_c": 2.9,
+        "precip_mm": 775,
+        "height_m": 2349,
+        "relief_7cell_m": 163,
+        "slope_deg": 0.1,
+        "volcanic": 0.0,
+        "coast_km": 232,
+        "river_clearance_km": 0.8
+      },
+      "views": {
+        "close": {
+          "dist": 0.008,
+          "tilt": 45
+        },
+        "mid": {
+          "dist": 0.03,
+          "tilt": 52
+        },
+        "far": {
+          "dist": 0.08,
+          "tilt": 62
+        },
+        "horizon": {
+          "dist": 0.016,
+          "tilt": 15
+        },
+        "near": {
+          "dist": 0.0036,
+          "tilt": 52
+        }
+      }
+    },
+    "river-delta": {
+      "x_km": -408,
+      "y_km": -192,
+      "lat": -37.18,
+      "lon": 39.57,
+      "dir": [
+        0.614138,
+        -0.604177,
+        -0.507746
+      ],
+      "heading": 225.0,
+      "fields": {
+        "biome": "Temp forest",
+        "temp_c": 17.1,
+        "precip_mm": 1703,
+        "height_m": 14,
+        "relief_7cell_m": 265,
+        "slope_deg": 0.2,
+        "volcanic": 0.0,
+        "coast_km": 8,
+        "river_clearance_km": -0.8
+      },
+      "views": {
+        "close": {
+          "dist": 0.008,
+          "tilt": 45
+        },
+        "mid": {
+          "dist": 0.03,
+          "tilt": 52
+        },
+        "far": {
+          "dist": 0.08,
+          "tilt": 62
+        },
+        "horizon": {
+          "dist": 0.016,
+          "tilt": 15
+        },
+        "near": {
+          "dist": 0.0036,
+          "tilt": 52
+        }
+      }
+    },
+    "mountain-range": {
+      "x_km": -264,
+      "y_km": -480,
+      "lat": -39.83,
+      "lon": 41.27,
+      "dir": [
+        0.578882,
+        -0.640218,
+        -0.504992
+      ],
+      "heading": 39.8,
+      "fields": {
+        "biome": "Boreal",
+        "temp_c": 0.9,
+        "precip_mm": 2333,
+        "height_m": 2156,
+        "relief_7cell_m": 1752,
+        "slope_deg": 1.6,
+        "volcanic": 0.0,
+        "coast_km": 344,
+        "river_clearance_km": 8.7
+      },
+      "views": {
+        "close": {
+          "dist": 0.008,
+          "tilt": 45
+        },
+        "mid": {
+          "dist": 0.03,
+          "tilt": 52
+        },
+        "far": {
+          "dist": 0.08,
+          "tilt": 62
+        },
+        "horizon": {
+          "dist": 0.016,
+          "tilt": 15
+        },
+        "near": {
+          "dist": 0.0036,
+          "tilt": 52
+        }
+      }
+    },
+    "salt-flat": {
+      "x_km": -464,
+      "y_km": 640,
+      "lat": -29.68,
+      "lon": 39.26,
+      "dir": [
+        0.671446,
+        -0.495117,
+        -0.55138
+      ],
+      "heading": 20.0,
+      "fields": {
+        "biome": "Hot desert",
+        "temp_c": 21.2,
+        "precip_mm": 158,
+        "height_m": 56,
+        "relief_7cell_m": 17,
+        "slope_deg": 0.0,
+        "volcanic": 0.0,
+        "coast_km": 120,
+        "river_clearance_km": 99.0
+      },
+      "views": {
+        "close": {
+          "dist": 0.008,
+          "tilt": 45
+        },
+        "mid": {
+          "dist": 0.03,
+          "tilt": 52
+        },
+        "far": {
+          "dist": 0.08,
+          "tilt": 62
+        },
+        "horizon": {
+          "dist": 0.016,
+          "tilt": 15
+        },
+        "near": {
+          "dist": 0.0036,
+          "tilt": 52
+        }
+      }
+    },
+    "tropical-coast": {
+      "x_km": -8,
+      "y_km": 120,
+      "lat": -34.52,
+      "lon": 44.08,
+      "dir": [
+        0.592165,
+        -0.565695,
+        -0.573872
+      ],
+      "heading": 296.6,
+      "fields": {
+        "biome": "Savanna",
+        "temp_c": 19.0,
+        "precip_mm": 801,
+        "height_m": 56,
+        "relief_7cell_m": 137,
+        "slope_deg": 0.0,
+        "volcanic": 0.0,
+        "coast_km": 32,
+        "river_clearance_km": 6.9
+      },
+      "views": {
+        "close": {
+          "dist": 0.008,
+          "tilt": 45
+        },
+        "mid": {
+          "dist": 0.03,
+          "tilt": 52
+        },
+        "far": {
+          "dist": 0.08,
+          "tilt": 62
+        },
+        "horizon": {
+          "dist": 0.016,
+          "tilt": 15
+        },
+        "near": {
+          "dist": 0.0036,
+          "tilt": 52
+        }
+      }
+    },
+    "polar-margin": {
+      "x_km": 32,
+      "y_km": -312,
+      "lat": -38.32,
+      "lon": 44.52,
+      "dir": [
+        0.558941,
+        -0.62026,
+        -0.550329
+      ],
+      "heading": 20.0,
+      "fields": {
+        "biome": "Tundra",
+        "temp_c": -3.8,
+        "precip_mm": 594,
+        "height_m": 3161,
+        "relief_7cell_m": 393,
+        "slope_deg": 0.5,
+        "volcanic": 0.0,
+        "coast_km": 464,
+        "river_clearance_km": 0.5
+      },
+      "views": {
+        "close": {
+          "dist": 0.008,
+          "tilt": 45
+        },
+        "mid": {
+          "dist": 0.03,
+          "tilt": 52
+        },
+        "far": {
+          "dist": 0.08,
+          "tilt": 62
+        },
+        "horizon": {
+          "dist": 0.016,
+          "tilt": 15
+        },
+        "near": {
+          "dist": 0.0036,
+          "tilt": 52
+        }
+      }
+    },
+    "scene-river-mixed-forest-town": {
+      "x_km": -184,
+      "y_km": -32,
+      "lat": -35.82,
+      "lon": 42.15,
+      "dir": [
+        0.60089,
+        -0.5852363,
+        -0.5444536
+      ],
+      "heading": 20.0,
+      "fields": {
+        "biome": "Temp forest",
+        "temp_c": 11.7,
+        "precip_mm": 1780,
+        "height_m": 1028,
+        "relief_7cell_m": 983,
+        "slope_deg": 0.9,
+        "volcanic": 0.0,
+        "coast_km": 168,
+        "river_clearance_km": -0.0
+      },
+      "views": {
+        "close": {
+          "dist": 0.008,
+          "tilt": 45
+        },
+        "mid": {
+          "dist": 0.03,
+          "tilt": 52
+        },
+        "far": {
+          "dist": 0.08,
+          "tilt": 62
+        },
+        "horizon": {
+          "dist": 0.016,
+          "tilt": 15
+        },
+        "near": {
+          "dist": 0.0036,
+          "tilt": 52
+        }
+      }
+    },
+    "scene-autumn-forest-town": {
+      "x_km": 128,
+      "y_km": 72,
+      "lat": -34.83,
+      "lon": 45.57,
+      "dir": [
+        0.5741345,
+        -0.5722831,
+        -0.5855438
+      ],
+      "heading": 20.0,
+      "fields": {
+        "biome": "Temp forest",
+        "temp_c": 12.7,
+        "precip_mm": 1338,
+        "height_m": 1111,
+        "relief_7cell_m": 1394,
+        "slope_deg": 1.4,
+        "volcanic": 0.0,
+        "coast_km": 112,
+        "river_clearance_km": 0.3
+      },
+      "views": {
+        "close": {
+          "dist": 0.008,
+          "tilt": 45
+        },
+        "mid": {
+          "dist": 0.03,
+          "tilt": 52
+        },
+        "far": {
+          "dist": 0.08,
+          "tilt": 62
+        },
+        "horizon": {
+          "dist": 0.016,
+          "tilt": 15
+        },
+        "near": {
+          "dist": 0.0036,
+          "tilt": 52
+        }
+      }
+    },
+    "scene-sandy-shore-town": {
+      "x_km": 192,
+      "y_km": 192,
+      "lat": -33.75,
+      "lon": 46.3,
+      "dir": [
+        0.5721673,
+        -0.5591602,
+        -0.5999704
+      ],
+      "heading": 260.5,
+      "fields": {
+        "biome": "Shrubland",
+        "temp_c": 18.7,
+        "precip_mm": 673,
+        "height_m": 67,
+        "relief_7cell_m": 208,
+        "slope_deg": 0.2,
+        "volcanic": 0.0,
+        "coast_km": 16,
+        "river_clearance_km": 2.9
+      },
+      "views": {
+        "close": {
+          "dist": 0.008,
+          "tilt": 45
+        },
+        "mid": {
+          "dist": 0.03,
+          "tilt": 52
+        },
+        "far": {
+          "dist": 0.08,
+          "tilt": 62
+        },
+        "horizon": {
+          "dist": 0.016,
+          "tilt": 15
+        },
+        "near": {
+          "dist": 0.0036,
+          "tilt": 52
+        }
+      }
+    }
+  }
+}

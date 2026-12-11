@@ -8,7 +8,7 @@ The mountain range that is a barrier early is meant to be a copper source later 
 
 ## When to start
 
-Start after [A Richer Landscape](a-richer-landscape-kickoff.md) has landed on `main`. Its rock and ground families and its "ground kind" field are the vocabulary of signs. It does not depend on the ruins or peoples sprints, but it should come after them in the order so the world is rich enough for the signs to be noticed.
+Start after [A Richer Landscape](a-richer-landscape.md) has landed on `main`. Its rock and ground families and its "ground kind" field are the vocabulary of signs. It does not depend on the ruins or peoples sprints, but it should come after them in the order so the world is rich enough for the signs to be noticed.
 
 ## Start from the current game
 
@@ -17,7 +17,7 @@ Record the source commit, Windows build, seeds, saves and hardware. Read:
 - `economy.h`: the goods (`kGrain`, `kLivestock`, `kFish`, `kSalt`, `kTimber`, `kFiber`, `kWild`), the off-season work for timber, fibre and salt, and where a people's needs come from.
 - `culture.h` (practices; the `stone` adaptation) and `commands.h` (`RevealSalt`, the first player power that touches ground).
 - The terrain, volcanic-province and climate fields (`terrain.h`, the volcanism stand-in in `atmosphere.h`), and the technical design's section on volcanic risk.
-- The output of [A Richer Landscape](a-richer-landscape-kickoff.md): its rock families, ground types and ground-kind field.
+- The output of [A Richer Landscape](a-richer-landscape.md): its rock families, ground types and ground-kind field.
 - [Reading the World](reading-the-world.md): the local instruments that improve with use. The player's learning should have a similar feel.
 - `chronicles.h`, `history.h` and the record: how a discovery would be remembered.
 
@@ -35,7 +35,7 @@ Record the source commit, Windows build, seeds, saves and hardware. Read:
 
 ## Scope and boundaries
 
-No ideology and no direct control of people. Keep the deposit set small and each deposit tied to real use. Geology must be deterministic and traceable to terrain; do not place deposits at random. Do not turn the world into a hunt for a checklist. Do not change the 1,500 km known-land reach. Keep the 2 fps 1% low bar.
+No ideology and no direct control of people. Keep the deposit set small and each deposit tied to real use. Geology must be deterministic and traceable to terrain; do not place deposits at random. Do not turn the world into a hunt for a checklist. Do not change the 1,500 km known-land reach. Keep High at or above 60 fps at the 1% low with the simulation running (see the [shared direction](README.md#shared-direction-for-future-sprints)).
 
 ## Prove it
 

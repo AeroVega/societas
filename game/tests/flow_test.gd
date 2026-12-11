@@ -1037,8 +1037,18 @@ func _check_far_view() -> void:
 		_check(absf(GraphicsQuality.range_scale() - float(expected[q])) < 0.001,
 			"preset %s sets scenery_range=%.2f" % [GraphicsQuality.NAMES[q], float(expected[q])])
 		_check(handoff.y > prev_far, "preset %s increases forest handoff range (%.1f km)" % [GraphicsQuality.NAMES[q], handoff.y])
+		# A Richer Landscape: Low draws the ground as before the sprint, from its own shader build.
+		var plain := String(rv._material.shader.resource_path).ends_with("region_plain.gdshader")
+		_check(plain == (q == GraphicsQuality.LOW), "preset %s draws the terrain with %s" % [GraphicsQuality.NAMES[q], "region_plain" if plain else "region"])
 		_check(view.scenery._mmi.size() == base_scenery_n and view.places._mmi.size() == base_places_n,
 			"preset %s keeps every scenery and places family" % GraphicsQuality.NAMES[q])
+		if q == 2:
+			# A Richer Landscape: the tree cards reach at least 1.5 times Far-View's 200 km edge on High.
+			_check(handoff.y >= 300.0, "High's forest handoff reaches 1.5x Far-View's (%.0f km)" % handoff.y)
+			var cards: MultiMeshInstance3D = view.scenery._mmi.get("tree_conifer/mature/CARD")
+			_check(cards != null and not cards.cast_shadow, "the far tree cards cast no shadows")
+			var lod0: MultiMeshInstance3D = view.scenery._mmi.get("tree_conifer/mature/LOD0")
+			_check(lod0 != null and lod0.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "close trees cast sun shadows")
 		prev_far = handoff.y
 
 	var slot_name := "Flow test, Far View"
@@ -1060,6 +1070,22 @@ func _check_far_view() -> void:
 	await _wait_for(func(): return main.society_view.places._chunks.size() > 0, 10.0)
 	_check(main.society_view._settlements.multimesh.instance_count > 0 and main.society_view.places._chunks.size() > 0,
 		"far-zoom save and reopen keeps settlements and places chunks populated")
+
+	# The ground kinds depend only on the save: a second load gives the same bytes.
+	await _wait_for(func(): return not GroundKind.cells().is_empty(), 30.0)
+	var kinds_first := GroundKind.cells()
+	var wet_first := GroundKind.wetness()
+	var kinds_serial := GroundKind.serial
+	main.load_slot(slot_id)
+	await _wait_for(func(): return GroundKind.serial > kinds_serial and not GroundKind.cells().is_empty(), 60.0)
+	_check(not kinds_first.is_empty() and GroundKind.cells() == kinds_first,
+		"the ground kinds come back the same on a second load of the save")
+	_check(wet_first.size() == kinds_first.size() and GroundKind.wetness() == wet_first,
+		"and so does each cell's wetness for its biome")
+	await _wait_for(func(): return main.state.get("locked", false) and not main.state.get("busy", true), 30.0)
+	if not main.region_view.active:
+		main.region_view.enter(false)
+	main.set_paused(true)
 
 	Game.set_setting("graphics", prev_gfx)
 	main.region_view.target = old_target

@@ -15,18 +15,35 @@ extends Node3D
 
 const TILE_KM := 20.0
 const SPACING_KM := 1.2             # the sampling grid inside a tile (up to two trees a sample)
-const TREE_BANDS := [24.0, 72.0, 168.0]  # km from the camera: LOD0, LOD1, CARD
-const BAND_BLEND := [5.0, 15.0, 32.0]  # stagger switches by this distance on either side
-const BOULDER_BANDS := [24.0, 74.0, 175.0]
-const BOULDER_BLEND := [5.0, 15.0, 32.0]
-const TREE_FADE_KM := 30.0
-const BOULDER_FADE_KM := 32.0
+# A Richer Landscape: bands by family class (High; every distance is scaled by
+# GraphicsQuality.range_scale()). "bands" are km from the camera at which LOD0,
+# LOD1 and CARD end; "blend" staggers each switch by that distance on either side;
+# "fade" is the tail the last band thins out over; "cards" is whether there is a
+# CARD band (ground cover and bank stones end at LOD1: the terrain's own ground
+# texture carries them farther).
+enum { CLASS_TREE, CLASS_ROCK, CLASS_COVER, CLASS_BANK }
+const CLASS_SPECS := [
+	{"bands": [24.0, 72.0, 270.0], "blend": [5.0, 15.0, 40.0], "fade": 40.0, "cards": true},    # trees (were 168 km out)
+	{"bands": [24.0, 74.0, 274.0], "blend": [5.0, 15.0, 40.0], "fade": 40.0, "cards": true},    # rocks (were 175 km out)
+	{"bands": [26.0, 70.0, 70.0], "blend": [5.0, 12.0, 12.0], "fade": 22.0, "cards": false},      # ground cover
+	{"bands": [26.0, 70.0, 70.0], "blend": [5.0, 12.0, 12.0], "fade": 22.0, "cards": false},    # bank stones
+]
+const FAR_TILE := 1 << 12          # in a tile's band bits: it lies far out, its tree cards use the thinned set
+const FAR_TILE_FRAC := 0.8
+const FAR_COMMIT_MS := 1500
+const LOW_SPECS := [
+	{"bands": [24.0, 72.0, 168.0], "blend": [5.0, 15.0, 32.0], "fade": 30.0, "cards": true},
+	{"bands": [24.0, 74.0, 175.0], "blend": [5.0, 15.0, 32.0], "fade": 30.0, "cards": true},
+]
+const FAR_THIN_KM := 150.0          # the far tree card thins out from here to its outer edge (scenery.gdshader thin_range)
 const TILE_REACH := TILE_KM * 0.73     # tile diagonal from its centre, including placement jitter
 const TILES_PER_FRAME := 1          # sampled per frame (the core's calls run on the main thread)
 const RESCAN_S := 0.25
+const REBUILD_SLICE_US := 250
+const SCAN_SLICE_US := 200          # a frame's share of the tile scan
 const REBUILD_S := 0.23             # new tiles and band changes are drawn at most this often
 const UPLOAD_US := 300             # buffer uploads a frame (µs)
-const MAX_TILES := 1400             # tiles held before the farthest out of sight are forgotten
+const MAX_TILES := 2600             # tiles held before the farthest out of sight are forgotten
 
 const DRY_MIN_M := 2.0              # a sample is land when the drawn ground stands this far above the sea
 const TREE_RIVER_KM := 0.8          # a tree keeps this far from a river's bank (its crown is about 0.7 km across at the diorama scale)
@@ -35,6 +52,9 @@ const STONE_RIVER_KM := 0.4
 const SWAY := 128
 const CLEARABLE := 32
 const DECIDUOUS := 256
+const PURPLE := 32768
+const BUFF_RED := 65536     # desert rocks on sandstone and sand: red-buff
+const BUFF_PALE := 131072   # other desert rock: paler buff
 
 # Biome (row) -> [trees per km2, [[family, variant, weight], ...]].
 const PLANTS := {
@@ -56,6 +76,17 @@ const PLANTS := {
 }
 const DECIDUOUS_BIOMES := [4, 7, 8, 9]
 const ROCKS := ["rounded", "slab", "split"]
+
+const COVER_SCALE := {   # model scale low and high by family: ART models ground cover about 1 m tall; at the diorama scale it needs about 1.5 to 2 m to read beside a 5 m young tree
+	"grass": [2.4, 3.6], "flowers": [2.2, 3.0], "shrub": [1.6, 2.4], "reeds": [1.2, 1.8], "cactus": [1.4, 2.2], "deadwood": [1.0, 1.4],
+}
+const BANK_NEAR_KM := 0.06           # bank stones and reeds stand from the water's edge out to this band
+const BANK_FAR_KM := 0.62
+const COVER_BIOME := {   # biome -> chance a ground-cover place holds something (before the fields below)
+	3: 0.30, 4: 0.45, 5: 0.12, 6: 0.08, 7: 0.75, 8: 0.60, 9: 0.75, 10: 0.04, 11: 0.45, 12: 0.50, 13: 0.60, 14: 0.70,
+}
+const COVER_PER_SAMPLE := 6          # candidate ground-cover places a sample (kept few: each tile has 289 samples)
+const BANK_PER_SAMPLE := 6
 
 var main: Node
 var _mmi := {}                  # "<family>/<variant>/<LOD>" -> MultiMeshInstance3D
@@ -81,18 +112,43 @@ var _seen_version := -1
 var _uploads := {}                  # mesh key -> [signature, tile parts] to be uploaded
 var _mk_sig := {}               # mesh key -> the tiles and bands its buffer holds
 var _band_spec_key := ""
+var _far_commit_ms := 0
+var _tasks: Array = []              # worker task ids, each waited for once finished
+var _rb := {}                       # a sliced rebuild under way
+var _up := {}                       # the buffer being joined for upload
+var _sc_on := false              # a sliced scan is under way
+var _sc := {}
+static var _variants_cache := {}
 var _item_meta := {}            # item key -> [shift, LOD0 mk, LOD1 mk, CARD mk]
 
 
-static func band_spec(fam: String, rs: float) -> Dictionary:
-	var is_boulder := fam == "boulders"
-	var raw_b: Array = BOULDER_BANDS if is_boulder else TREE_BANDS
-	var raw_bl: Array = BOULDER_BLEND if is_boulder else BAND_BLEND
+# The class of a family: how it is placed, banded and drawn.
+static func class_of(fam: String) -> int:
+	if fam.begins_with("tree_"):
+		return CLASS_TREE
+	if fam == "bank_stones":
+		return CLASS_BANK
+	if SceneryAssets.COVER_FAMILIES.has(fam):
+		return CLASS_COVER
+	return CLASS_ROCK
+
+
+static func class_spec(cls: int, rs: float) -> Dictionary:
+	var sp: Dictionary = CLASS_SPECS[cls]
+	if GraphicsQuality.level() == GraphicsQuality.LOW and cls <= CLASS_ROCK:
+		sp = LOW_SPECS[cls]   # Low keeps Far-View's reach: the far cards are what its horizon views pay for
+	var b: Array = sp["bands"]
+	var bl: Array = sp["blend"]
 	return {
-		"bands": [float(raw_b[0]) * rs, float(raw_b[1]) * rs, float(raw_b[2]) * rs],
-		"blend": [float(raw_bl[0]) * rs, float(raw_bl[1]) * rs, float(raw_bl[2]) * rs],
-		"fade": (BOULDER_FADE_KM if is_boulder else TREE_FADE_KM) * rs,
+		"bands": [float(b[0]) * rs, float(b[1]) * rs, float(b[2]) * rs],
+		"blend": [float(bl[0]) * rs, float(bl[1]) * rs, float(bl[2]) * rs],
+		"fade": float(sp["fade"]) * rs,
+		"n": 3 if sp["cards"] else 2,
 	}
+
+
+static func band_spec(fam: String, rs: float) -> Dictionary:
+	return class_spec(class_of(fam), rs)
 
 
 func setup(main_node: Node) -> void:
@@ -106,12 +162,18 @@ func setup(main_node: Node) -> void:
 	SceneryAssets.load_all()
 	var plant_mat := SceneryAssets.material(main, 0)
 	var stone_mat := SceneryAssets.material(main, 3)
+	var cover_mat := SceneryAssets.material(main, 7)
 	for key in SceneryAssets.keys():
 		var fam: String = key.get_slice("/", 0)
 		if fam.begins_with("tree_"):
 			_make(key, plant_mat)
-		elif fam == "boulders":
+		elif SceneryAssets.ROCK_FAMILIES.has(fam):
+			if class_of(fam) == CLASS_BANK and String(key).ends_with("CARD"):
+				continue
 			_make(key, stone_mat)
+		elif SceneryAssets.COVER_FAMILIES.has(fam):
+			if not String(key).ends_with("CARD"):
+				_make(key, cover_mat)
 	_apply_bands(true)
 
 
@@ -125,13 +187,21 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 	mm.mesh = SceneryAssets.mesh(key)
 	inst.multimesh = mm
 	inst.material_override = mat
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Trees and rocks cast the sun's shadows close and at middle range (LOD0 and LOD1); the far
+	# cards and the ground cover do not (their shadow is the ground's own shading).
+	var near_lod := String(key).ends_with("/LOD0") or String(key).ends_with("/LOD1")
+	var casts := near_lod and class_of(String(key).get_slice("/", 0)) != CLASS_COVER
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	inst.visible = false   # shown once it holds instances (_upload)
 	add_child(inst)
 	_mmi[key] = inst
 
 
 func clear() -> void:
+	_sc_on = false
+	_rb = {}
+	_up = {}
 	_tiles.clear()
 	_pending.clear()
 	_lock.lock()
@@ -144,6 +214,7 @@ func clear() -> void:
 	_uploads.clear()
 	for k in _mmi:
 		(_mmi[k] as MultiMeshInstance3D).multimesh.instance_count = 0
+		(_mmi[k] as MultiMeshInstance3D).visible = false
 	instances_drawn = 0
 
 
@@ -167,8 +238,10 @@ func _step() -> void:
 		return
 	# The ground's placing: the patch, its exaggeration, reshaped land.
 	var so: Dictionary = main.state.get("society", {})
-	var geo := "%s|%.1f|%d|%.3f|%d|%d|%d" % [str(rv.center), rv.radius_km, rv.side, main.globe.exaggeration_now,
-		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_mask.serial]
+	# Low places half the ground cover (the job's cover_scale), so a switch to or from Low re-places the tiles.
+	var geo := "%s|%.1f|%d|%.3f|%d|%d|%d|%d|%d" % [str(rv.center), rv.radius_km, rv.side, main.globe.exaggeration_now,
+		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_mask.serial, GroundKind.serial,
+		int(GraphicsQuality.level() == GraphicsQuality.LOW)]
 	if geo != _geo_key:
 		clear()
 		_geo_key = geo
@@ -183,17 +256,25 @@ func _step() -> void:
 	if cam == null:
 		return
 	var now := Time.get_ticks_msec()
-	if now - _scan_ms >= RESCAN_S * 1000.0 or cam.global_position.distance_to(_last_cam) * _planet_km > 8.0:
+	# The scan takes its slice, and one of rebuild, upload and request its own besides: a panning
+	# camera keeps the scan busy, and the tiles still get placed, drawn and uploaded.
+	if _sc_on:
+		var ts := Time.get_ticks_usec()
+		_scan_step(true)
+		main._prof("scenery_scan", ts)
+	elif now - _scan_ms >= RESCAN_S * 1000.0 or cam.global_position.distance_to(_last_cam) * _planet_km > 8.0:
 		_scan_ms = now
 		_last_cam = cam.global_position
 		var ts := Time.get_ticks_usec()
-		_scan(cam)
+		_scan_begin(cam)
 		main._prof("scenery_scan", ts)
+	if not _rb.is_empty():
+		_rebuild_if_changed()
 	elif _dirty and now - _rebuild_ms >= REBUILD_S * 1000.0:
 		_rebuild_ms = now
 		_dirty = false
 		_rebuild_if_changed()
-	elif not _uploads.is_empty():
+	elif not _uploads.is_empty() or not _up.is_empty():
 		_upload()
 	else:
 		_request()
@@ -215,18 +296,25 @@ func _apply_bands(force: bool) -> void:
 	for key in _mmi:
 		var instance: MultiMeshInstance3D = _mmi[key]
 		var fam := String(key).get_slice("/", 0)
-		var spec := band_spec(fam, rs)
+		var cls := class_of(fam)
+		var spec := class_spec(cls, rs)
 		var bands: Array = spec["bands"]
 		var blends: Array = spec["blend"]
 		var band := ["LOD0", "LOD1", "CARD"].find(String(key).get_file())
+		var last: int = int(spec["n"]) - 1
 		instance.set_instance_shader_parameter("foliage_range", true)
 		instance.set_instance_shader_parameter("lod_near", 0.0 if band == 0 else float(bands[band - 1]) / _planet_km)
 		instance.set_instance_shader_parameter("lod_far", float(bands[band]) / _planet_km)
 		instance.set_instance_shader_parameter("foliage_blend", Vector2(
 			0.0 if band == 0 else float(blends[band - 1]), float(blends[band])) / _planet_km)
-		instance.set_instance_shader_parameter("fade_out", (float(spec["fade"]) / _planet_km) if band == 2 else 0.0)
-	var t_far := band_spec("tree_conifer", rs)
-	var b_far := band_spec("boulders", rs)
+		instance.set_instance_shader_parameter("fade_out", (float(spec["fade"]) / _planet_km) if band == last else 0.0)
+		# The far tree card thins toward its outer edge.
+		var thin := Vector2.ZERO
+		if cls == CLASS_TREE and band == 2 and GraphicsQuality.level() != GraphicsQuality.LOW:
+			thin = Vector2(FAR_THIN_KM * rs, float(bands[2])) / _planet_km
+		instance.set_instance_shader_parameter("thin_range", thin)
+	var t_far := class_spec(CLASS_TREE, rs)
+	var b_far := class_spec(CLASS_ROCK, rs)
 	main.region_view.set_scenery_handoffs(
 		Vector2(float(t_far["bands"][2]) - float(t_far["blend"][2]), float(t_far["bands"][2]) + float(t_far["blend"][2])),
 		Vector2(float(b_far["bands"][2]) - float(b_far["blend"][2]), float(b_far["bands"][2]) + float(b_far["blend"][2]))
@@ -259,12 +347,25 @@ func _local_km(dir: Vector3) -> Vector2:
 # Which tiles are wanted, and at which band: those within the far band of the
 # camera that the camera can see, scanning around the sub-camera point so
 # oblique horizon views never clip foreground tiles.
+# The scan runs in slices (a few columns of tiles a frame) so the wider reach costs no one frame a
+# spike; _scan() runs it whole, for the capture drivers.
 func _scan(cam: Camera3D) -> void:
+	_scan_begin(cam)
+	while _sc_on:
+		_scan_step(false)
+
+
+func _scan_begin(cam: Camera3D) -> void:
+	_sc_on = false
 	var rv = main.region_view
 	var rs := GraphicsQuality.range_scale()
-	var t_spec := band_spec("tree_conifer", rs)
-	var b_spec := band_spec("boulders", rs)
-	var max_far := maxf(float(t_spec["bands"][2]) + float(t_spec["blend"][2]), float(b_spec["bands"][2]) + float(b_spec["blend"][2])) + TILE_REACH
+	var specs := []
+	var max_far := 0.0
+	for cls in CLASS_SPECS.size():
+		var sp := class_spec(cls, rs)
+		specs.append(sp)
+		max_far = maxf(max_far, float(sp["bands"][int(sp["n"]) - 1]) + float(sp["blend"][int(sp["n"]) - 1]))
+	max_far += TILE_REACH
 	var cam_pos := cam.global_position
 	var cam_alt_km := (cam_pos.length() - 1.0) * _planet_km
 	if cam_alt_km > max_far + TILE_KM:
@@ -286,9 +387,34 @@ func _scan(cam: Camera3D) -> void:
 	var has_frustum := planes.size() == 6
 	var tile_r := (TILE_REACH * 1.15) / _planet_km
 	var vp := Vector2.ZERO if has_frustum else get_viewport().get_visible_rect().size
-	var assign := {}
-	var want: Array = []
-	for i in range(i0, i1 + 1):
+	_sc = {"cam": cam, "specs": specs, "max_far": max_far, "cam_pos": cam_pos, "c_xy": c_xy, "reach_sq": reach_sq, "i": i0, "i1": i1,
+		"j0": j0, "j1": j1, "patch_lim_sq": patch_lim_sq, "planes": planes, "has_frustum": has_frustum, "tile_r": tile_r, "vp": vp,
+		"assign": {}, "want": []}
+	_sc_on = true
+
+
+func _scan_step(sliced: bool) -> void:
+	var t0 := Time.get_ticks_usec()
+	var cam: Camera3D = _sc["cam"]
+	var specs: Array = _sc["specs"]
+	var max_far: float = _sc["max_far"]
+	var cam_pos: Vector3 = _sc["cam_pos"]
+	var c_xy: Vector2 = _sc["c_xy"]
+	var reach_sq: float = _sc["reach_sq"]
+	var i1: int = _sc["i1"]
+	var j0: int = _sc["j0"]
+	var j1: int = _sc["j1"]
+	var patch_lim_sq: float = _sc["patch_lim_sq"]
+	var planes: Array[Plane] = _sc["planes"]
+	var has_frustum: bool = _sc["has_frustum"]
+	var tile_r: float = _sc["tile_r"]
+	var vp: Vector2 = _sc["vp"]
+	var assign: Dictionary = _sc["assign"]
+	var want: Array = _sc["want"]
+	for i in range(int(_sc["i"]), i1 + 1):
+		if sliced and Time.get_ticks_usec() - t0 > SCAN_SLICE_US:
+			_sc["i"] = i
+			return
 		var cx := (i + 0.5) * TILE_KM
 		var dx := cx - c_xy.x
 		var dx_sq := dx * dx
@@ -322,33 +448,54 @@ func _scan(cam: Camera3D) -> void:
 				if s.x < -margin.x or s.y < -margin.y or s.x > vp.x + margin.x or s.y > vp.y + margin.y:
 					continue
 			var bands := 0
-			for band in 3:
-				var tn: float = 0.0 if band == 0 else float(t_spec["bands"][band - 1]) - float(t_spec["blend"][band - 1])
-				var te: float = float(t_spec["bands"][band]) + float(t_spec["blend"][band])
-				if d + TILE_REACH >= tn and d - TILE_REACH <= te:
-					bands |= 1 << band
-				var bn: float = 0.0 if band == 0 else float(b_spec["bands"][band - 1]) - float(b_spec["blend"][band - 1])
-				var be: float = float(b_spec["bands"][band]) + float(b_spec["blend"][band])
-				if d + TILE_REACH >= bn and d - TILE_REACH <= be:
-					bands |= 1 << (band + 3)
+			for cls in specs.size():
+				var sp: Dictionary = specs[cls]
+				for band in int(sp["n"]):
+					var bn: float = 0.0 if band == 0 else float(sp["bands"][band - 1]) - float(sp["blend"][band - 1])
+					var be: float = float(sp["bands"][band]) + float(sp["blend"][band])
+					if d + TILE_REACH >= bn and d - TILE_REACH <= be:
+						bands |= 1 << (band + cls * 3)
 			if bands == 0:
 				continue
+			if d - TILE_REACH >= FAR_TILE_FRAC * (float(specs[0]["bands"][2]) + float(specs[0]["blend"][2])):
+				bands |= FAR_TILE   # its tree cards draw thinned (the shader thins them by distance as well)
 			assign[key] = bands
 			if not _pending.has(key) and not _tiles.has(key):
 				want.append([d, key])
 	want.sort_custom(func(a, b): return a[0] < b[0])
 	_wanted = want
+	_sc_on = false
+	_sc = {}
 	# Forget tiles well out of sight once many are held (they are sampled again if wanted).
 	if _tiles.size() > MAX_TILES:
 		for key in _tiles.keys():
 			if not assign.has(key) and cam_pos.distance_to(_tiles[key]["centre"]) * _planet_km > max_far * 1.25:
 				_tiles.erase(key)
 	if assign != _assign:
-		_assign = assign
-		_dirty = true
+		# A change among the far tiles only is committed at most every FAR_COMMIT_MS: each commit
+		# re-uploads whole card buffers, and out there nothing depends on it at once.
+		var near_change := false
+		for k in assign:
+			var was: int = _assign.get(k, 0)
+			if assign[k] != was and ((assign[k] & FAR_TILE) == 0 or (was & FAR_TILE) == 0):
+				near_change = true
+				break
+		if not near_change:
+			for k in _assign:
+				if not assign.has(k) and (int(_assign[k]) & FAR_TILE) == 0:
+					near_change = true
+					break
+		var now := Time.get_ticks_msec()
+		if near_change or now - _far_commit_ms >= FAR_COMMIT_MS:
+			if not near_change:
+				_far_commit_ms = now
+			_assign = assign
+			_dirty = true
 
 
 func _request() -> void:
+	if GroundKind.cells().is_empty():
+		return   # tiles are placed by the kinds of ground: wait until they are known
 	var n := 0
 	while n < TILES_PER_FRAME and not _wanted.is_empty():
 		var w: Array = _wanted.pop_front()
@@ -380,9 +527,24 @@ func _sample(key: Vector2i) -> void:
 	var job := {"key": key, "steps": steps, "spacing": spacing, "pts": pts, "cells": ms.get("cells", PackedInt32Array()),
 		"biomes": _biomes, "planet_km": _planet_km,
 		"patch_km": rv.radius_km, "centre": _dir(x0 + TILE_KM * 0.5, y0 + TILE_KM * 0.5), "geo": _geo_key,
+		"ground": _ground_cells(), "wetness": GroundKind.wetness(), "variants": _variants_map(),
+		"cover_scale": 0.5 if GraphicsQuality.level() == GraphicsQuality.LOW else 1.0,
 		"rivers": main.society_view.river_mask, "sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0)),
 		"exaggeration": main.globe.exaggeration_now}
-	WorkerThreadPool.add_task(_place.bind(job), false, "scenery tile")
+	_tasks.append(WorkerThreadPool.add_task(_place.bind(job), false, "scenery tile"))
+
+
+# GroundKind's cell kinds for the worker (its statics are called here, on the main thread).
+static func _ground_cells() -> PackedByteArray:
+	return GroundKind.cells()
+
+
+# The variants each landscape family has, for the worker.
+static func _variants_map() -> Dictionary:
+	if _variants_cache.is_empty():
+		for fam in SceneryAssets.LANDSCAPE_FAMILIES + ["boulders"]:
+			_variants_cache[fam] = SceneryAssets.variants(fam)
+	return _variants_cache
 
 
 static func _hash3(a: int, b: int, c: int) -> float:
@@ -399,13 +561,115 @@ static func _biome(biomes: PackedByteArray, cell: int) -> int:
 	return int(round(biomes.decode_half(at)))
 
 
-# On a worker: where each tree and stone of a tile stands.
+# Low-frequency value noise (0..1) over the patch's flat km: the dry and lush land, the young and old
+# stands, the clearings. Deterministic from the position alone.
+static func _vnoise(x: float, y: float, cell_km: float, salt: int) -> float:
+	var fx := x / cell_km
+	var fy := y / cell_km
+	var ix := int(floor(fx))
+	var iy := int(floor(fy))
+	var tx := fx - float(ix)
+	var ty := fy - float(iy)
+	tx = tx * tx * (3.0 - 2.0 * tx)
+	ty = ty * ty * (3.0 - 2.0 * ty)
+	return lerpf(lerpf(_hash3(ix, iy, salt), _hash3(ix + 1, iy, salt), tx),
+		lerpf(_hash3(ix, iy + 1, salt), _hash3(ix + 1, iy + 1, salt), tx), ty)
+
+
+# A hash for a sample of a tile and a purpose (a salt), 0..1.
+static func _hs(key: Vector2i, gx: int, gy: int, salt: int) -> float:
+	return _hash3(key.x * 1031 + gx * 7 + salt * 3, key.y * 1049 + gy * 11 + salt * 5, salt)
+
+
+# The variant a family places: `want` when the family has it, else one of the family's own by `r`.
+# Empty when the family is missing (its meshes are skipped, not an error).
+static func _variant(vmap: Dictionary, fam: String, want: String, r: float) -> String:
+	var list: Array = vmap.get(fam, [])
+	if list.is_empty():
+		return ""
+	if list.has(want):
+		return want
+	return String(list[mini(int(r * list.size()), list.size() - 1)])
+
+
+# Ground cover for a place: [family, variant, scale low, scale high, flags] or empty. The weights
+# come from real fields (biome, ground kind, height, shore, the dry-lush and glade fields), never chance alone.
+static func _cover_pick(c: Dictionary, vmap: Dictionary, r: float, r2: float) -> Array:
+	var biome: int = c["biome"]
+	var gk: int = c["gk"]
+	var lush: float = c["lush"]
+	var glade: float = c["glade"]
+	var forest: bool = biome in [4, 8, 9, 13, 14]
+	var desert: bool = biome in [5, 6, 10]
+	var cold: bool = biome in [2, 3, 4] or float(c["h"]) > 2300.0 or biome == 5
+	var sandy: bool = gk == GroundKind.SAND or gk == GroundKind.SANDSTONE or gk == GroundKind.SHINGLE
+	var peaty: bool = gk == GroundKind.PEAT
+	var w: Array = []
+	if desert:
+		w.append(["cactus", "column" if r2 < 0.35 else ("prickly" if r2 < 0.8 else "barrel"), 1.0 if biome == 10 else 0.5])
+		w.append(["grass", "dry", 0.7])
+		w.append(["shrub", "bare", 0.35])
+	elif cold:
+		w.append(["shrub", "bare", 1.0])
+		w.append(["shrub", "heather", 0.7 if biome in [3, 4] else 0.2])
+		w.append(["grass", "tuft", 0.5])
+	else:
+		w.append(["grass", "tuft", 1.0])
+		w.append(["grass", "meadow", 1.4 * smoothstep(0.45, 0.8, lush)])
+		w.append(["grass", "dry", 1.1 * (1.0 - smoothstep(0.2, 0.5, lush)) + (0.8 if sandy else 0.0)])
+		if biome in [7, 8, 9, 12, 13]:
+			var patch: float = c["patch"]
+			w.append(["flowers", "lupin" if patch < 0.34 else ("meadow" if patch < 0.7 else "red"),
+				1.6 * smoothstep(0.55, 0.7, patch) * (0.4 + lush)])
+		if biome in [7, 8, 11, 12, 13]:
+			w.append(["shrub", "flowering", 0.35])
+		if biome in [3, 4, 11] or peaty:
+			w.append(["shrub", "heather", 0.6])
+		if forest and bool(c["tree"]):
+			w.append(["deadwood", "trunk", 0.22])
+		if forest and glade > 0.7:
+			w.append(["deadwood", "stump", 0.14])
+	if bool(c["shore"]) and not cold:
+		w.append(["deadwood", "driftwood", 1.4 if (gk == GroundKind.SHINGLE or gk == GroundKind.SAND) else 0.3])
+	if peaty or gk == GroundKind.SALT:
+		w.append(["reeds", "cattail" if peaty else "rushes", 1.2 if peaty else 0.4])
+	elif gk == GroundKind.ALLUVIUM and lush > 0.45:
+		w.append(["reeds", "reeds", 0.5])
+	var total := 0.0
+	var ok: Array = []
+	for e in w:
+		var wt: float = e[2]
+		if wt <= 0.0:
+			continue
+		if not (vmap.get(e[0], []) as Array).has(e[1]):
+			continue   # the family or this variant is not in the game yet
+		total += wt
+		ok.append([e[0], e[1], wt])
+	if ok.is_empty():
+		return []
+	var pick := r * total
+	for e in ok:
+		pick -= float(e[2])
+		if pick <= 0.0 or e == ok[-1]:
+			var fam: String = e[0]
+			var sc: Array = COVER_SCALE.get(fam, [0.8, 1.3])
+			var cflags := 0 if fam == "deadwood" and e[1] == "driftwood" else (SWAY | CLEARABLE)
+			if e[1] == "lupin" or e[1] == "heather":
+				cflags |= PURPLE
+			return [fam, e[1], sc[0], sc[1], cflags]
+	return []
+
+
+# On a worker: where each tree, stone and bit of ground cover of a tile stands.
 func _place(job: Dictionary) -> void:
 	var key: Vector2i = job["key"]
 	var steps: int = job["steps"]
 	var pts: PackedVector3Array = job["pts"]
 	var cells: PackedInt32Array = job["cells"]
 	var biomes: PackedByteArray = job["biomes"]
+	var ground: PackedByteArray = job["ground"]
+	var wetness: PackedByteArray = job["wetness"]
+	var vmap: Dictionary = job["variants"]
 	var planet_km: float = job["planet_km"]
 	var unit := SceneryAssets.KM_PER_M / planet_km
 	var items := {}
@@ -427,6 +691,7 @@ func _place(job: Dictionary) -> void:
 		height[k] = (pts[k].length() - 1.0) / per_m - sea_m
 		wet[k] = 1 if height[k] < DRY_MIN_M else 0
 	var p_tree := spacing * spacing * 0.5
+	var has_rivers := not rivers.is_empty()
 	for idx in n:
 		var h: float = height[idx]
 		if h < 4.0 or wet[idx] == 1:
@@ -443,14 +708,29 @@ func _place(job: Dictionary) -> void:
 		var r2 := _hash3(key.x * 71 + gx, key.y * 97 + gy, 7)
 		var r3 := _hash3(key.x * 53 + gx, key.y * 37 + gy, 13)
 		var at: Vector3 = pts[idx]
+		var up := at.normalized()
+		var side := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
+		# The land's own fields: kind of ground, the dry-lush and young-old swings, glades, shore, river.
+		var px := key.x * TILE_KM + (gx + 0.5) * spacing
+		var py := key.y * TILE_KM + (gy + 0.5) * spacing
+		var lush := _vnoise(px, py, 70.0, 101)
+		if cell >= 0 and cell < wetness.size() and wetness[cell] != 128:
+			lush = 0.7 * float(wetness[cell]) / 255.0 + 0.3 * lush   # the cell's rain against its biome's own range, with the swing of the noise
+		var stand_age := _vnoise(px, py, 38.0, 103)
+		var glade := _vnoise(px, py, 9.0, 107)
+		var gk: int = ground[cell] if cell >= 0 and cell < ground.size() else GroundKind.LOAM
+		var interior := gx > 0 and gy > 0 and gx + 1 < steps and gy + 1 < steps
+		var dry_all := interior and wet[idx - 1] == 0 and wet[idx + 1] == 0 and wet[idx - steps] == 0 and wet[idx + steps] == 0
+		var shore := h < 10.0 or (interior and not dry_all)
+		var near: Array = rivers.nearest(rivers.local_of(at)) if has_rivers else []
+		var rc: float = near[0] if has_rivers else 1.0e9
 		var placed := false
-		# Trees: by the biome.
+		# Trees: by the biome, thinner on dry land and in glades, young or old stands by the stand-age field.
 		if PLANTS.has(biome) and slope < 320.0:
 			var spec: Array = PLANTS[biome]
 			# Thinner on steep ground, none on cliffs or above the treeline.
 			var density: float = spec[0] * (1.0 - smoothstep(180.0, 320.0, slope)) * (1.0 - smoothstep(2300.0, 3300.0, h))
-			var up := at.normalized()
-			var side := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
+			density *= lerpf(0.82, 1.14, lush) * (1.0 - 0.6 * smoothstep(0.76, 0.9, glade))
 			for t in 2:
 				# Two places a sample: the sample itself, and one beside it on the same ground.
 				var q1 := r1 if t == 0 else _hash3(key.x * 59 + gx, key.y * 83 + gy, 17)
@@ -463,15 +743,25 @@ func _place(job: Dictionary) -> void:
 					var off := side.rotated(up, q3 * TAU) * (spacing * 0.45 / planet_km) * at.length()
 					where = at + off
 					# The place beside it is a guess at the ground: it needs dry ground all round.
-					if gx == 0 or gy == 0 or gx + 1 >= steps or gy + 1 >= steps or wet[idx - 1] == 1 or wet[idx + 1] == 1 \
-							or wet[idx - steps] == 1 or wet[idx + steps] == 1:
+					if not dry_all:
 						continue
-				if not rivers.is_empty() and rivers.clearance(rivers.local_of(where)) < TREE_RIVER_KM:
+				if has_rivers and rivers.clearance(rivers.local_of(where)) < TREE_RIVER_KM:
 					continue
-				var pick := q2
+				var weights: Array = []
+				var total := 0.0
 				for e in spec[1]:
-					pick -= float(e[2])
-					if pick <= 0.0 or e == spec[1][-1]:
+					var wt := float(e[2])
+					if e[1] == "young":
+						wt *= lerpf(1.7, 0.45, stand_age)
+					elif e[1] == "old":
+						wt *= lerpf(0.4, 1.9, stand_age)
+					weights.append(wt)
+					total += wt
+				var pick := q2 * total
+				for ei in spec[1].size():
+					var e: Array = spec[1][ei]
+					pick -= float(weights[ei])
+					if pick <= 0.0 or ei == spec[1].size() - 1:
 						var fam: String = e[0]
 						var flags := SWAY | CLEARABLE
 						if fam == "tree_broadleaf" and biome in DECIDUOUS_BIOMES:
@@ -479,23 +769,117 @@ func _place(job: Dictionary) -> void:
 						_add(items, "%s/%s" % [fam, e[1]], where, unit * lerpf(0.8, 1.25, q3), q3 * TAU, cell, biome, q1 / maxf(density * p_tree, 1e-4), flags)
 						placed = true
 						break
-		# Boulders: on steep and high ground and in the deserts (not drawn in the card band).
-		if not placed:
+		var tree_here := placed
+		# Stones: boulders on steep and high ground and in the deserts, as before; then the landscape's
+		# own rocks by the kind of ground (outcrops on rock, basalt on volcanic ground, mesas in arid
+		# country, stacks and shelves on the shore, scree below steep slopes and erratics on till).
+		if not placed and (rc >= STONE_RIVER_KM):
 			var dry := 1.0 if biome in [5, 6, 10] else 0.0
-			var p_rock := 0.012 + 0.16 * smoothstep(120.0, 420.0, slope) + 0.06 * smoothstep(1500.0, 3000.0, h) + 0.035 * dry
-			if r2 < p_rock and (rivers.is_empty() or rivers.clearance(rivers.local_of(at)) >= STONE_RIVER_KM):
-				_add(items, "boulders/" + ROCKS[int(r3 * 2.999)], at, unit * lerpf(0.7, 1.7, r1), r1 * TAU, cell, biome, r3, 0)
+			var p_b := 0.012 + 0.16 * smoothstep(120.0, 420.0, slope) + 0.06 * smoothstep(1500.0, 3000.0, h) + 0.035 * dry
+			if r2 < p_b:
+				_add(items, "boulders/" + ROCKS[int(r3 * 2.999)], at, unit * lerpf(0.7, 1.7, r1), r1 * TAU, cell, biome, r3, BUFF_PALE if biome in [6, 10] else 0, 0.3)
+			else:
+				var rocky := gk == GroundKind.GRANITE or gk == GroundKind.SANDSTONE or gk == GroundKind.LIMESTONE
+				var p_out := (0.006 + 0.035 * smoothstep(50.0, 200.0, slope)) * (1.4 if biome in [4, 8, 9, 13] else 1.0) if rocky else 0.0
+				var p_bas := (0.05 + 0.05 * smoothstep(100.0, 300.0, slope)) if gk == GroundKind.BASALT else 0.0
+				var p_ari := (0.028 if biome in [5, 6, 10] else 0.0) + (0.012 if gk == GroundKind.SANDSTONE else 0.0)
+				var p_coa := (0.05 + 0.07 * smoothstep(40.0, 150.0, slope)) if (shore and h < 40.0) else 0.0
+				var p_scr := 0.10 * smoothstep(150.0, 350.0, slope) * smoothstep(300.0, 900.0, h) + (0.05 if gk == GroundKind.MORAINE else 0.0)
+				var u := r2 - p_b
+				var fam := ""
+				var want := ""
+				var lo := 1.0
+				var hi := 1.8
+				if u < p_out:
+					fam = "outcrop"
+					want = "tor" if gk == GroundKind.GRANITE else "ledge"
+					if slope > 240.0:
+						want = "crag"
+					lo = 1.1
+					hi = 2.3
+				elif (u - p_out) < p_bas:
+					fam = "basalt"
+					want = "columns" if r3 < 0.4 else ("flow" if r3 < 0.72 else "cone")
+				elif (u - p_out - p_bas) < p_ari:
+					fam = "arid_rock"
+					want = "mesa" if r3 < 0.22 else ("butte" if r3 < 0.42 else ("stepped" if r3 < 0.62 else ("hoodoo" if r3 < 0.84 else "arch")))
+					lo = 1.5
+					hi = 3.0
+				elif (u - p_out - p_bas - p_ari) < p_coa:
+					fam = "coast_rock"
+					want = "stack" if slope > 150.0 else ("shelf" if r3 < 0.5 else "skerry")
+				elif (u - p_out - p_bas - p_ari - p_coa) < p_scr:
+					fam = "scree"
+					want = "talus" if slope > 200.0 else ("erratic" if (gk == GroundKind.MORAINE and r3 < 0.35) else "gravel")
+					lo = 0.7
+					hi = 1.5
+				var variant := _variant(vmap, fam, want, r3) if fam != "" else ""
+				if variant != "":
+					var warm := 0
+					if fam == "arid_rock" or (fam == "outcrop" and gk == GroundKind.SANDSTONE):
+						warm = BUFF_RED if (gk == GroundKind.SANDSTONE or gk == GroundKind.SAND) else BUFF_PALE
+					_add(items, "%s/%s" % [fam, variant], at, unit * lerpf(lo, hi, r1), r1 * TAU, cell, biome, r3, warm, 0.3)
+		# Ground cover: a few places a sample, by the biome's cover, the dry-lush field, glades and the
+		# forest floor. Never on the water; keeps off steep ground; thin where snow lies deep (higher up).
+		var pf: float = COVER_BIOME.get(biome, 0.0)
+		if pf > 0.0 and slope < 340.0 and h < 3400.0:
+			pf *= float(job["cover_scale"]) * 1.5 * (0.55 + 0.9 * lush) * (1.0 - smoothstep(160.0, 340.0, slope)) * (1.0 + 0.7 * smoothstep(0.62, 0.8, glade))
+			pf *= (1.25 if tree_here else 1.0) * (1.0 - smoothstep(2400.0, 3400.0, h))
+			var ctx := {}
+			for c in (COVER_PER_SAMPLE if dry_all else 1):
+				if _hs(key, gx, gy, 41 + c * 7) >= pf:
+					continue
+				var where := at
+				if c > 0:
+					where = at + side.rotated(up, _hs(key, gx, gy, 43 + c * 7) * TAU) * (spacing * 0.5 * _hs(key, gx, gy, 45 + c * 7) / planet_km) * at.length()
+				if has_rivers and c > 0 and rivers.clearance(rivers.local_of(where)) < 0.05:
+					continue
+				if ctx.is_empty():
+					ctx = {"biome": biome, "gk": gk, "h": h, "lush": lush, "glade": glade, "shore": shore, "tree": tree_here,
+						"patch": _vnoise(px, py, 5.0, 109)}
+				var pickc := _cover_pick(ctx, vmap, _hs(key, gx, gy, 47 + c * 7), _hs(key, gx, gy, 49 + c * 7))
+				if pickc.is_empty():
+					continue
+				var yaw := _hs(key, gx, gy, 51 + c * 7) * TAU
+				_add(items, "%s/%s" % [pickc[0], pickc[1]], where, unit * lerpf(float(pickc[2]), float(pickc[3]), _hs(key, gx, gy, 53 + c * 7)),
+					yaw, cell, biome, _hs(key, gx, gy, 55 + c * 7), int(pickc[4]), 0.08)
+		# Rivers' banks: stones just outside the water on both banks, reeds where the bank is wet.
+		if has_rivers and rc < 1.4 and (not (vmap.get("bank_stones", []) as Array).is_empty() or not (vmap.get("reeds", []) as Array).is_empty()):
+			var middle: Vector2 = near[2]
+			var away: Vector2 = near[1]
+			var half: float = near[3]
+			var tangent := away.orthogonal()
+			var wetbank: bool = lush > 0.4 or gk == GroundKind.ALLUVIUM or gk == GroundKind.PEAT
+			for b in BANK_PER_SAMPLE:
+				var off := BANK_NEAR_KM + (BANK_FAR_KM - BANK_NEAR_KM) * pow(_hs(key, gx, gy, 61 + b * 5), 1.6)
+				var along := (_hs(key, gx, gy, 63 + b * 5) - 0.5) * spacing
+				var lp := middle + away * (half + off) + tangent * along
+				var cl := rivers.clearance(lp)
+				if cl < BANK_NEAR_KM * 0.7 or cl > BANK_FAR_KM + 0.1:
+					continue   # on the water, or the bend carried it off the bank
+				var wp := rivers.dir_of(lp) * at.length()
+				var kind_r := _hs(key, gx, gy, 65 + b * 5)
+				var yaw_b := _hs(key, gx, gy, 67 + b * 5) * TAU
+				var sd := _hs(key, gx, gy, 69 + b * 5)
+				if wetbank and cl < 0.34 and kind_r < 0.38:
+					var rv := _variant(vmap, "reeds", "cattail" if gk == GroundKind.PEAT else ("rushes" if biome in [3, 4, 5] else "reeds"), kind_r)
+					if rv != "":
+						_add(items, "reeds/" + rv, wp, unit * lerpf(0.9, 1.5, sd), yaw_b, cell, biome, sd, SWAY, 0.08)
+				else:
+					var sv := _variant(vmap, "bank_stones", "pebbles" if cl < 0.2 else ("cobbles" if kind_r < 0.82 else "boulders"), kind_r)
+					if sv != "":
+						_add(items, "bank_stones/" + sv, wp, unit * lerpf(0.8, 1.5, sd), yaw_b, cell, biome, sd, 0, 0.3)
 	_finish(job, items)
 
 
-static func _add(items: Dictionary, key: String, at: Vector3, s: float, yaw: float, cell: int, biome: int, seed: float, flags: int) -> void:
+static func _add(items: Dictionary, key: String, at: Vector3, s: float, yaw: float, cell: int, biome: int, seed: float, flags: int, sink := 0.3) -> void:
 	var up := at.normalized()
 	var ref := Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT
 	var e := ref.cross(up).normalized()
 	var nrt := up.cross(e)
 	var right := (e * cos(yaw) + nrt * sin(yaw))
 	var fwd := right.cross(up)
-	var o := at - up * (s * 0.3)
+	var o := at - up * (s * sink)
 	if not items.has(key):
 		items[key] = PackedFloat32Array()
 	var a: PackedFloat32Array = items[key]
@@ -508,11 +892,35 @@ static func _add(items: Dictionary, key: String, at: Vector3, s: float, yaw: flo
 
 func _finish(job: Dictionary, items: Dictionary) -> void:
 	_lock.lock()
-	_done[job["key"]] = {"centre": job["centre"], "items": items, "geo": job["geo"]}
+	var far := {}
+	for k in items:
+		if String(k).begins_with("tree_"):
+			var a: PackedFloat32Array = items[k]
+			var f := PackedFloat32Array()
+			for o in range(0, a.size(), 16):
+				if fposmod(a[o + 14] * 7.31 + 0.19, 1.0) <= 0.5:
+					f.append_array(a.slice(o, o + 16))
+			far[k] = f
+	_done[job["key"]] = {"centre": job["centre"], "items": items, "far": far, "geo": job["geo"]}
 	_lock.unlock()
 
 
+func _reap_tasks(all: bool) -> void:
+	var left: Array = []
+	for id in _tasks:
+		if all or WorkerThreadPool.is_task_completed(id):
+			WorkerThreadPool.wait_for_task_completion(id)
+		else:
+			left.append(id)
+	_tasks = left
+
+
+func _exit_tree() -> void:
+	_reap_tasks(true)
+
+
 func _collect() -> void:
+	_reap_tasks(false)
 	_lock.lock()
 	var done := _done
 	_done = {}
@@ -531,30 +939,43 @@ func _collect() -> void:
 	_dirty = true
 
 
+# Sliced like the scan: the tiles are gathered into per-mesh lists a few at a time, so no frame pays for all.
 func _rebuild_if_changed() -> void:
 	var ts := Time.get_ticks_usec()
-	var keys := _assign.keys()
-	keys.sort()
-	var parts := PackedInt32Array()
-	for k in keys:
-		if _tiles.has(k):
-			parts.append(_tiles[k]["id"])
-			parts.append(_assign[k])
-	var sig := "%d:%d" % [hash(parts), parts.size()]
-	if sig == _bands_key:
-		return
-	_bands_key = sig
-	var bufs := {}
-	for k in keys:
-		if not _tiles.has(k):
+	if _rb.is_empty():
+		var keys := _assign.keys()
+		keys.sort()
+		var parts := PackedInt32Array()
+		var bandv := []
+		var live := []
+		for k in keys:
+			if _tiles.has(k):
+				parts.append(_tiles[k]["id"])
+				parts.append(_assign[k])
+				live.append(k)
+				bandv.append(_assign[k])
+		var sig := "%d:%d" % [hash(parts), parts.size()]
+		if sig == _bands_key:
+			return
+		_bands_key = sig
+		_rb = {"keys": live, "bands": bandv, "i": 0, "bufs": {}}
+	var keys: Array = _rb["keys"]
+	var bandv: Array = _rb["bands"]
+	var bufs: Dictionary = _rb["bufs"]
+	var i: int = _rb["i"]
+	while i < keys.size():
+		if Time.get_ticks_usec() - ts > REBUILD_SLICE_US:
+			break
+		var bands: int = bandv[i]
+		var t: Dictionary = _tiles.get(keys[i], {})
+		i += 1
+		if t.is_empty():
 			continue
-		var bands: int = _assign[k]
-		var t: Dictionary = _tiles[k]
 		for item in t["items"]:
 			var meta: Array = _item_meta.get(item, [])
 			if meta.is_empty():
 				var s_item := String(item)
-				meta = [3 if s_item.begins_with("boulders/") else 0, s_item + "/LOD0", s_item + "/LOD1", s_item + "/CARD"]
+				meta = [class_of(s_item.get_slice("/", 0)) * 3, s_item + "/LOD0", s_item + "/LOD1", s_item + "/CARD"]
 				_item_meta[item] = meta
 			var shift: int = meta[0]
 			for band in 3:
@@ -563,35 +984,58 @@ func _rebuild_if_changed() -> void:
 				var mk: String = meta[band + 1]
 				if not bufs.has(mk):
 					bufs[mk] = [[], []]
-				bufs[mk][0].append(t["items"][item])
-				bufs[mk][1].append(t["id"])
-	for mk in _mmi:
-		var e: Array = bufs.get(mk, [[], []])
-		var sig_mk := "%d:%d" % [hash(e[1]), (e[1] as Array).size()]
-		if sig_mk == _mk_sig.get(mk, "-"):
-			_uploads.erase(mk)
-			continue  # the same tiles at the same band: the buffer stands
-		_uploads[mk] = [sig_mk, e[0]]
+				var thin: bool = band == 2 and (bands & FAR_TILE) != 0 and (t["far"] as Dictionary).has(item)
+				bufs[mk][0].append(t["far"][item] if thin else t["items"][item])
+				bufs[mk][1].append(t["id"] * 2 + (1 if thin else 0))
+	_rb["i"] = i
+	if i >= keys.size():
+		for mk in _mmi:
+			var e: Array = bufs.get(mk, [[], []])
+			var sig_mk := "%d:%d" % [hash(e[1]), (e[1] as Array).size()]
+			if _up.get("mk", "") == mk:
+				_up = {}   # a join under way holds the old tiles
+			if sig_mk == _mk_sig.get(mk, "-"):
+				_uploads.erase(mk)
+				continue  # the same tiles at the same band: the buffer stands
+			_uploads[mk] = [sig_mk, e[0]]
+		_rb = {}
 	main._prof("scenery_rebuild", ts)
 
 
-# Uploads the changed buffers for up to UPLOAD_US a frame: a long frame lets
+# Uploads the changed buffers, joining each one's parts a slice at a time: a long frame lets
 # the GPU slow its clock, and the frames after it pay for that.
 func _upload() -> void:
 	var ts := Time.get_ticks_usec()
-	while not _uploads.is_empty() and Time.get_ticks_usec() - ts < UPLOAD_US:
-		var mk: String = _uploads.keys()[0]
-		var upload: Array = _uploads[mk]
-		_uploads.erase(mk)
-		_mk_sig[mk] = upload[0]
-		var mm: MultiMesh = (_mmi[mk] as MultiMeshInstance3D).multimesh
-		var b := PackedFloat32Array()  # (packed arrays copy on access: join into a local)
-		for part in upload[1]:
-			b.append_array(part)
+	while Time.get_ticks_usec() - ts < UPLOAD_US:
+		if _up.is_empty():
+			if _uploads.is_empty():
+				break
+			var mk: String = _uploads.keys()[0]
+			var upload: Array = _uploads[mk]
+			_uploads.erase(mk)
+			_up = {"mk": mk, "sig": upload[0], "parts": upload[1], "i": 0, "b": PackedFloat32Array()}
+		var parts: Array = _up["parts"]
+		var b: PackedFloat32Array = _up["b"]   # (packed arrays copy on access: join into a local)
+		var i: int = _up["i"]
+		while i < parts.size() and Time.get_ticks_usec() - ts < UPLOAD_US:
+			b.append_array(parts[i])
+			i += 1
+		if i < parts.size():
+			_up["b"] = b
+			_up["i"] = i
+			break
+		var mk2: String = _up["mk"]
+		_mk_sig[mk2] = _up["sig"]
+		var mmi: MultiMeshInstance3D = _mmi[mk2]
+		var mm: MultiMesh = mmi.multimesh
 		var count := b.size() / 16
 		instances_drawn += count - mm.instance_count
 		if mm.instance_count != count:
 			mm.instance_count = count
 		if count > 0:
 			mm.buffer = b
+		# The meshes span the planet (custom AABB), so culling never drops an empty one: hide it,
+		# or every family, variant and LOD would cost a draw call (and shadow draws) with nothing in it.
+		mmi.visible = count > 0
+		_up = {}
 	main._prof("scenery_upload", ts)

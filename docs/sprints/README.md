@@ -5,6 +5,7 @@
 - [Graphics Believability](reports/graphics-believability.md)
 - [A Believable Landscape](a-believable-landscape.md)
 - [Far-View Scenery](far-view-scenery.md)
+- [A Richer Landscape](a-richer-landscape.md)
 - [The World's Hardships](the-worlds-hardships.md)
 - [Where the Story Begins](where-the-story-begins.md)
 - [The Hard World's Film](the-hard-worlds-film.md)
@@ -29,10 +30,9 @@ Each kickoff is a future agent's assignment, not a claim that the sprint has sta
 
 Start each sprint after the one above it has landed on `main`. Each later sprint builds on what the earlier one decided.
 
-1. [A Richer Landscape](a-richer-landscape-kickoff.md): more rock, ground and plant variety, driven by the land's real fields.
-2. [Peoples You Can Tell Apart](peoples-you-can-tell-apart-kickoff.md): each people's look comes from its own history and is readable at the regional zoom.
-3. [Ruins That Remain](ruins-that-remain-kickoff.md): abandoned places weather, overgrow and sink into the land, each traceable to a real event.
-4. [Reading the Rock](reading-the-rock-kickoff.md): a small geology whose signs the player can learn to read.
+1. [Peoples You Can Tell Apart](peoples-you-can-tell-apart-kickoff.md): each people's look comes from its own history and is readable at the regional zoom.
+2. [Ruins That Remain](ruins-that-remain-kickoff.md): abandoned places weather, overgrow and sink into the land, each traceable to a real event.
+3. [Reading the Rock](reading-the-rock-kickoff.md): a small geology whose signs the player can learn to read.
 
 Later sprints, from many faiths to sky and light, are in [The road ahead](the-road-ahead.md). Write each one's kickoff when the sprint before it lands.
 
@@ -47,6 +47,8 @@ Later sprints, from many faiths to sky and light, are in [The road ahead](the-ro
 
 Build substantial, reusable game systems while preserving Societas's defining rules: geography and history shape societies; people learn from their own experiences and contact; the player changes physical conditions rather than directly controlling or teaching inhabitants; and the world can develop in more than one valid direction.
 
-Start each sprint from the then-current `main` and record its source commit, Windows build and saves in the report. Use a quick focused check during iteration, then a matched performance run for sign-off. Keep the same save, camera, speed, preset and hardware for comparisons. A fresh benchmark world grows differently under different simulation code, so to compare view code alone, give both builds the same DLL and load one save. Report inherited stutter and any new cost separately; a fixed-step clip is evidence of visual readability, not smooth live play. Keep the 2 fps 1% low non-regression bar unless Connie explicitly changes it. Do not run a long benchmark for every edit.
+Start each sprint from the then-current `main` and record its source commit, Windows build and saves in the report. Use a quick focused check during iteration, then a matched performance run for sign-off. Keep the same save, camera, speed, preset and hardware for comparisons. A fresh benchmark world grows differently under different simulation code, so to compare view code alone, give both builds the same DLL and load one save. Report inherited stutter and any new cost separately; a fixed-step clip is evidence of visual readability, not smooth live play. Keep High at or above 60 fps at the 1% low on the reference machine with the simulation running (the Part 2 benchmark, `tools/benchmark.ps1`). When High holds, Medium and Low need no separate run. The headroom above 60 fps is a budget for richer visuals and deeper simulation; report what each sprint spends.
+
+**At most three optimisation rounds.** A round is one change-and-measure cycle aimed at a performance goal, by any agent, the orchestrator's own experiments included; runs that only record proof do not count. Optimising means making the same look and behaviour cheaper: do not cut features or quality to meet a goal. If the goal still fails after the third round, stop. Report how far it was missed, where and how it was measured, and what was tried and ruled out. Connie then decides whether to accept the cost, reframe the goal, or keep it and hand the task to a fresh agent. Do not run a long benchmark for every edit.
 
 Name a sprint's documents by the sprint, not a number: `sprints/sprint-name.md` for the brief or report, `sprints/sprint-name-plan.md` for a plan.
