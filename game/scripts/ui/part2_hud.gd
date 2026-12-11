@@ -1,18 +1,5 @@
-# Part 2's interface (sprint 9): the land carries the story, so the screen
-# keeps only what a player needs at a glance and puts the rest on demand.
-#
-# - Top left: a strip of the peoples, one chip each (a swatch with their way
-#   of life drawn in it, their name, how many they are, and a mark when they
-#   go hungry or face raiders). Hover says a little more; a click pins one
-#   short card (rename, look at them, their neighbours and stories).
-# - Under the time bar: alert counts (warnings, hunger, raid threats, war),
-#   each a button that turns the view to the next one.
-# - Top right: mana, the view (close up or the planet), the record and the
-#   chronicles.
-# - Bottom: the tools, and while one is armed, what it would do at the
-#   pointer, in a few rows.
-# - Over the land: a short card for whatever is under the pointer.
-# Every number comes from the snapshot; nothing here is simulation.
+# The map stays central. The dock groups geography tools, the View menu controls
+# overlays, and the right-hand panel shows river readings or society trends.
 class_name Part2Hud
 extends Control
 
@@ -25,7 +12,7 @@ const CARD_WIDTH := 340
 const SEASON_NAMES := ["sowing", "growing", "harvest", "lean season"]
 
 var main: Node
-var _strip: HFlowContainer
+var _strip: HBoxContainer
 var _chips := {}            # people id -> {button, swatch, name, nums, badges}
 var _strip_key := ""
 var _card: PanelContainer
@@ -41,6 +28,20 @@ var _mana: Button
 var _mana_label: Label
 var _view_button: Button
 var _tools: Array[Button] = []
+var _tool_tabs: TabContainer
+var _view_menu: MenuButton
+var _readings: PanelContainer
+var _reading_title: Label
+var _river_body: VBoxContainer
+var _river_text: Label
+var _trend_body: VBoxContainer
+var _trend_plot: Control
+var _trend_value: Label
+var _trend_metric: OptionButton
+var _trend_year := -1
+const TOOL_TABS := [0, 0, 1, 2, 2, 2]
+const VIEW_TOGGLES := {"show_labels": "Map labels and badges", "show_routes": "Routes",
+	"show_clouds": "Clouds", "show_sun": "Sun", "show_moon": "Moon"}
 var _preview: PanelContainer
 var _preview_box: VBoxContainer
 var _preview_key := ""
@@ -67,19 +68,22 @@ func setup(main_node: Node) -> void:
 	_build_corner()
 	_build_tools()
 	_build_layer()
+	_build_readings()
 	_build_tip()
 
 
 # --- Builders -------------------------------------------------------------------------------
 
 func _build_strip() -> void:
-	_strip = HFlowContainer.new()
-	_strip.position = Vector2(12, 12)
-	_strip.size = Vector2(780, 40)
-	_strip.add_theme_constant_override("h_separation", 6)
-	_strip.add_theme_constant_override("v_separation", 6)
+	_strip = HBoxContainer.new()
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(12, 64)
+	scroll.size = Vector2(340, 53)
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	_strip.add_theme_constant_override("separation", 6)
 	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_strip)
+	scroll.add_child(_strip)
 
 
 func _panel() -> PanelContainer:
@@ -90,7 +94,7 @@ func _panel() -> PanelContainer:
 
 func _build_card() -> void:
 	_card = _panel()
-	_card.position = Vector2(12, 64)
+	_card.position = Vector2(12, 122)
 	_card.custom_minimum_size = Vector2(CARD_WIDTH, 0)
 	_card_box = VBoxContainer.new()
 	_card_box.add_theme_constant_override("separation", 8)
@@ -130,7 +134,7 @@ func _build_corner() -> void:
 	var row := HBoxContainer.new()
 	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	row.offset_right = -12
-	row.offset_top = 12
+	row.offset_top = 64
 	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	row.add_theme_constant_override("separation", 6)
 	add_child(row)
@@ -144,8 +148,36 @@ func _build_corner() -> void:
 	row.add_child(UiIcons.solid(_mana))
 	_view_button = UiIcons.button("planet", "Planet view (G)", func(): main.toggle_region_view())
 	row.add_child(UiIcons.solid(_view_button))
-	row.add_child(UiIcons.solid(UiIcons.button("record", "Record (Y): what happened, and why", func(): main.toggle_history())))
+	_view_menu = MenuButton.new()
+	_view_menu.text = "View"
+	_view_menu.flat = false
+	row.add_child(_view_menu)
+	var popup := _view_menu.get_popup()
+	for i in Globe.OVERLAYS.size():
+		popup.add_radio_check_item(Globe.OVERLAYS[i], i)
+	popup.add_separator()
+	for i in VIEW_TOGGLES.size():
+		popup.add_check_item(VIEW_TOGGLES.values()[i], 100 + i)
+	popup.add_item("Hide interface (F10)", 200)
+	popup.about_to_popup.connect(refresh_view_menu)
+	popup.id_pressed.connect(func(id: int):
+		if id == 200:
+			main.toggle_interface()
+		elif id >= 100:
+			main.toggle_view(VIEW_TOGGLES.keys()[id - 100])
+		else:
+			main.set_overlay(id))
+	row.add_child(UiIcons.solid(UiIcons.button("record", "Record (Y): what happened, and why", func(): main.toggle_history(), "Record")))
 	row.add_child(UiIcons.solid(UiIcons.button("voices", "Chronicles (L): what the people say", func(): main.toggle_chronicles())))
+	row.add_child(UiIcons.solid(UiIcons.button("layers", "Population and food trends", toggle_trends, "Trends")))
+
+
+func refresh_view_menu() -> void:
+	var popup := _view_menu.get_popup()
+	for i in Globe.OVERLAYS.size():
+		popup.set_item_checked(i, i == main.globe.overlay)
+	for i in VIEW_TOGGLES.size():
+		popup.set_item_checked(popup.get_item_index(100 + i), Game.settings[VIEW_TOGGLES.keys()[i]])
 
 
 func _build_tools() -> void:
@@ -154,9 +186,16 @@ func _build_tools() -> void:
 	dock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 12)
 	dock.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	dock.add_child(row)
+	dock.custom_minimum_size.x = 465
+	_tool_tabs = TabContainer.new()
+	_tool_tabs.use_hidden_tabs_for_min_size = true
+	dock.add_child(_tool_tabs)
+	for category in ["Weather", "Water", "Land"]:
+		var row := HBoxContainer.new()
+		row.name = category
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 6)
+		_tool_tabs.add_child(row)
 	var rules: Dictionary = SimCore.society_rules()
 	var defs := [
 		["rain", "Rain", 0, "R", int(rules["tools"][0]["cost"]), "Rain (R): half a year of rain over a region. Waters fields; too much floods rivers; the air downwind dries."],
@@ -171,12 +210,15 @@ func _build_tools() -> void:
 		var label := "%s  %d" % [d[1], d[4]] if int(d[4]) >= 0 else String(d[1])
 		var b := UiIcons.button(d[0], d[5], func(): main.set_tool(tool if main.weather_tool != tool else -1), label, 20.0)
 		b.toggle_mode = true
-		row.add_child(b)
+		_tool_tabs.get_child(TOOL_TABS[tool]).add_child(b)
 		_tools.append(b)
+	_tool_tabs.tab_changed.connect(func(tab: int):
+		if main.weather_tool >= 0 and TOOL_TABS[main.weather_tool] != tab:
+			main.set_tool(-1))
 	_preview = PanelContainer.new()
 	add_child(_preview)
 	_preview.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 12)
-	_preview.offset_bottom = -76
+	_preview.offset_bottom = -118
 	_preview.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_preview.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_preview.custom_minimum_size = Vector2(640, 0)
@@ -190,6 +232,7 @@ func _build_layer() -> void:
 	_layer = _panel()
 	_layer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
 	_layer.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_layer.offset_bottom = -248
 	var col := VBoxContainer.new()
 	_layer.add_child(col)
 	var head := HBoxContainer.new()
@@ -202,6 +245,120 @@ func _build_layer() -> void:
 	layer_legend = VBoxContainer.new()
 	col.add_child(layer_legend)
 	_layer.visible = false
+
+
+func _build_readings() -> void:
+	_readings = _panel()
+	_readings.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	_readings.offset_top = 184
+	_readings.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_readings.custom_minimum_size.x = 342
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	_readings.add_child(column)
+	var head := HBoxContainer.new()
+	column.add_child(head)
+	_reading_title = UiTheme.heading("River gauge")
+	_reading_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_reading_title)
+	head.add_child(UiIcons.button("close", "Close readings", close_readings, "", 16.0))
+	_river_body = VBoxContainer.new()
+	column.add_child(_river_body)
+	_river_text = UiTheme.note("")
+	_river_body.add_child(_river_text)
+	_trend_body = VBoxContainer.new()
+	column.add_child(_trend_body)
+	_trend_metric = OptionButton.new()
+	_trend_metric.add_item("Population")
+	_trend_metric.add_item("Lowest food reserves")
+	_trend_metric.get_popup().set_item_tooltip(1, "Months of food in the least supplied settlement.")
+	_trend_metric.fit_to_longest_item = false
+	_trend_metric.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_trend_metric.item_selected.connect(func(_i: int): _refresh_trend(main.state, true))
+	_trend_body.add_child(_trend_metric)
+	_trend_plot = preload("res://scripts/ui/society_trend.gd").new()
+	_trend_body.add_child(_trend_plot)
+	_trend_value = UiTheme.note("")
+	_trend_body.add_child(_trend_value)
+	_readings.hide()
+
+
+func readings_open() -> bool:
+	return _readings.is_visible_in_tree()
+
+
+func close_readings() -> void:
+	_readings.hide()
+	main.society_view.focus_river(Vector3.ZERO)
+
+
+func reset_readings() -> void:
+	close_readings()
+	_trend_year = -1
+
+
+func toggle_trends() -> void:
+	if _readings.visible and _trend_body.visible:
+		close_readings()
+		return
+	_open_readings(false)
+	_refresh_trend(main.state, true)
+
+
+func select_river(direction: Vector3) -> void:
+	main.society_view.focus_river(direction)
+	_open_readings(true)
+	_refresh_river(main.state)
+
+
+func _open_readings(river: bool) -> void:
+	if not river:
+		main.society_view.focus_river(Vector3.ZERO)
+	main.ui.show_inspector(false)
+	main.globe.set_selected(-1)
+	main.selected_cell = -1
+	if UiMotion.is_shown(main.history_panel):
+		main.history_panel.toggle()
+	if UiMotion.is_shown(main.chronicles_panel):
+		main.chronicles_panel.toggle()
+	_river_body.visible = river
+	_trend_body.visible = not river
+	_reading_title.text = "River gauge" if river else "Trends"
+	_readings.show()
+
+
+func _refresh_river(state: Dictionary) -> void:
+	var reading: Dictionary = main.society_view.river_reading(state)
+	if reading.is_empty():
+		_river_text.text = "No reading is available at the selected reach."
+		return
+	var last := float(reading["last_flow"])
+	var expected := float(reading.get("expected_flow", 1.0))
+	if reading.get("has_reading", false):
+		_river_text.text = "Last season · %d%% of usual flow" % roundi(last * 100.0)
+		if last > 1.5:
+			_river_text.text += "\nHigh water"
+	else:
+		_river_text.text = "Waiting for the first complete season."
+	if reading.get("improved", false):
+		_river_text.text += "\nExpected this season · %d%% of usual flow" % roundi(expected * 100.0)
+
+
+func _refresh_trend(state: Dictionary, force := false) -> void:
+	var year := int(state.get("society", {}).get("year_index", 0))
+	if year == _trend_year and not force:
+		return
+	_trend_year = year
+	var history: Dictionary = main.sim.get_scores()
+	var food := _trend_metric.selected == 1
+	_trend_plot.set_history(history, food)
+	var values: PackedFloat64Array = history["poorest" if food else "population"]
+	_trend_value.text = ""
+	if not values.is_empty():
+		var last := values[-1]
+		var value := months(last) if food else "%s people" % num(last)
+		var years: PackedFloat64Array = history["years"]
+		_trend_value.text = "Year %d · %s" % [Game.part2_year(years[-1]), value]
 
 
 func _build_tip() -> void:
@@ -235,7 +392,14 @@ func update(state: Dictionary, now := false) -> void:
 	for i in _tools.size():
 		_tools[i].disabled = mana < main.tool_cost(i)
 		_tools[i].set_pressed_no_signal(main.weather_tool == i)
+	if main.weather_tool >= 0:
+		_tool_tabs.current_tab = TOOL_TABS[main.weather_tool]
 	_update_preview(state)
+	if _readings.visible:
+		if _river_body.visible:
+			_refresh_river(state)
+		else:
+			_refresh_trend(state)
 
 
 func on_overlay_changed(index: int) -> void:

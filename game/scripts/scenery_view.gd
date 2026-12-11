@@ -121,7 +121,9 @@ var _up := {}                       # the buffer being joined for upload
 var _sc_on := false              # a sliced scan is under way
 var _sc := {}
 static var _variants_cache := {}
-var _item_meta := {}            # item key -> [shift, LOD0 mk, LOD1 mk, CARD mk]
+var _item_meta := {}
+var _asset_bounds := {}
+var _clearance_seen := -1
 
 
 # The class of a family: how it is placed, banded and drawn.
@@ -188,6 +190,10 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 	mm.use_custom_data = true
 	mm.mesh = SceneryAssets.mesh(key)
 	inst.multimesh = mm
+	if not key.ends_with("/CARD"):
+		var base := key.substr(0, key.length() - 5)
+		var bounds := mm.mesh.get_aabb()
+		_asset_bounds[base] = bounds.merge(_asset_bounds[base]) if _asset_bounds.has(base) else bounds
 	inst.material_override = mat
 	# Trees and rocks cast the sun's shadows close and at middle range (LOD0 and LOD1); the far
 	# cards and the ground cover do not (their shadow is the ground's own shading).
@@ -254,6 +260,11 @@ func _step() -> void:
 	else:
 		_apply_bands(false)
 	_collect()
+	if _clearance_seen != main.society_view.places.clearance_serial:
+		_clearance_seen = main.society_view.places.clearance_serial
+		_bands_key = ""
+		_rb.clear()
+		_dirty = true
 	var cam: Camera3D = rv.camera
 	if cam == null:
 		return
@@ -894,17 +905,127 @@ static func _add(items: Dictionary, key: String, at: Vector3, s: float, yaw: flo
 
 func _finish(job: Dictionary, items: Dictionary) -> void:
 	_lock.lock()
-	var far := {}
-	for k in items:
-		if String(k).begins_with("tree_"):
-			var a: PackedFloat32Array = items[k]
-			var f := PackedFloat32Array()
-			for o in range(0, a.size(), 16):
-				if fposmod(a[o + 14] * 7.31 + 0.19, 1.0) <= 0.5:
-					f.append_array(a.slice(o, o + 16))
-			far[k] = f
-	_done[job["key"]] = {"centre": job["centre"], "items": items, "far": far, "geo": job["geo"]}
+	_done[job["key"]] = {"centre": job["centre"], "items": items, "geo": job["geo"]}
 	_lock.unlock()
+
+
+# Secondary vegetation and bank props were offset from their sampled point.
+# Seat each asset at its actual location before any of its LOD buffers are built.
+func _fit_tile(tile: Dictionary) -> void:
+	var dirs := PackedVector3Array()
+	for key in tile["items"]:
+		var source: PackedFloat32Array = tile["items"][key]
+		for i in range(0, source.size(), 16):
+			dirs.append(Vector3(source[i + 3], source[i + 7], source[i + 11]).normalized())
+	if dirs.is_empty():
+		return
+	var rv: RegionView = main.region_view
+	var points: PackedVector3Array = main.sim.surface_points(rv.center, rv.radius_km, dirs, main.globe.exaggeration_now, true)
+	if points.size() != dirs.size():
+		return
+	var sea: float = 1.0 + (float(main.state.get("params", {}).get("ocean_level_m", 0.0)) + DRY_MIN_M) * main.globe.exaggeration_now / (_planet_km * 1000.0)
+	# Catch shoreline corners after jitter. Open-water samples are clamped to sea level.
+	var shore_probe := PackedVector3Array()
+	var shore_indices := PackedInt32Array()
+	var shore_limit: float = sea + 90.0 * main.globe.exaggeration_now / (_planet_km * 1000.0)
+	var sample_idx := 0
+	for key in tile["items"]:
+		var source: PackedFloat32Array = tile["items"][key]
+		var model: AABB = _asset_bounds.get(key, AABB())
+		for i in range(0, source.size(), 16):
+			if points[sample_idx].length() >= sea and points[sample_idx].length() < shore_limit:
+				shore_indices.append(sample_idx)
+				shore_probe.append_array(AssetClearance.footprint(AssetClearance.transform_at(source, i), model))
+			sample_idx += 1
+	var shore_rejected := {}
+	if not shore_probe.is_empty():
+		var edge_ground: PackedVector3Array = main.sim.surface_points(rv.center, rv.radius_km, shore_probe, main.globe.exaggeration_now, true)
+		for i in edge_ground.size():
+			if edge_ground[i].length() < sea:
+				shore_rejected[shore_indices[i / 5]] = true
+	var rivers: RiverMask = main.society_view.river_mask
+	var occupied := AssetClearance.new(2.0 / _planet_km)
+	var at := 0
+	var box := AABB()
+	for key in tile["items"]:
+		var source: PackedFloat32Array = tile["items"][key]
+		var result := PackedFloat32Array()
+		var model: AABB = _asset_bounds.get(key, AABB())
+		var family := String(key).get_slice("/", 0)
+		var broad := class_of(family) in [CLASS_TREE, CLASS_ROCK]
+		var reeds := family == "reeds"
+		for i in range(0, source.size(), 16):
+			var p := points[at]
+			var up := dirs[at]
+			at += 1
+			if p.length() < sea or shore_rejected.has(at - 1):
+				continue
+			var xf := AssetClearance.transform_at(source, i)
+			var scale := xf.basis.x.length()
+			var reach := Vector2(maxf(absf(model.position.x), absf(model.end.x)),
+				maxf(absf(model.position.z), absf(model.end.z))).length()
+			reach *= scale * _planet_km
+			if not reeds and not rivers.is_empty() and rivers.clearance(rivers.local_of(p)) < reach + 0.02:
+				continue
+			# Roots and rock feet embed slightly by design.
+			xf.origin = p - up * scale * (0.30 if broad or family == "bank_stones" else 0.08)
+			var bounds := xf * model
+			if occupied.overlaps(bounds):
+				continue
+			occupied.add("scenery", bounds)
+			source[i + 3] = xf.origin.x
+			source[i + 7] = xf.origin.y
+			source[i + 11] = xf.origin.z
+			box = bounds if not box.has_surface() else box.merge(bounds)
+			result.append_array(source.slice(i, i + 16))
+		tile["items"][key] = result
+	tile["bounds"] = box
+
+
+# Keep the sampled tile, so moving or removing a village opens the space again.
+# Filter the buffers once per placement revision, using the same bounds in every LOD.
+func _tile_for_draw(tile: Dictionary) -> Dictionary:
+	if tile.has("draw") and tile.get("draw_revision", -1) == _clearance_seen:
+		return tile["draw"]
+	var solids: AssetClearance = main.society_view.places.solid_clearance
+	var roads: AssetClearance = main.society_view.places.road_clearance
+	var items: Dictionary = tile["items"]
+	var result := {}
+	var far := {}
+	var solid_hit: bool = solids != null and tile.has("bounds") and solids.overlaps(tile["bounds"])
+	var road_hit: bool = roads != null and tile.has("bounds") and roads.overlaps(tile["bounds"])
+	var hit := solid_hit or road_hit
+	if not hit and tile.has("draw") and not tile.get("draw_filtered", false):
+		tile["draw_revision"] = _clearance_seen
+		return tile["draw"]
+	if hit:
+		for key in items:
+			var source: PackedFloat32Array = items[key]
+			var filtered := PackedFloat32Array()
+			var model: AABB = _asset_bounds.get(key, AABB())
+			for i in range(0, source.size(), 16):
+				var box := AssetClearance.transform_at(source, i) * model
+				if (solid_hit and solids.overlaps(box)) or (road_hit and roads.overlaps(box)):
+					continue
+				filtered.append_array(source.slice(i, i + 16))
+			result[key] = filtered
+	else:
+		result = items
+	for key in result:
+		if not String(key).begins_with("tree_"):
+			continue
+		var buffer: PackedFloat32Array = result[key]
+		var thin := PackedFloat32Array()
+		for i in range(0, buffer.size(), 16):
+			if fposmod(buffer[i + 14] * 7.31 + 0.19, 1.0) <= 0.5:
+				thin.append_array(buffer.slice(i, i + 16))
+		far[key] = thin
+	_tile_serial += 1
+	var draw := {"items": result, "far": far, "id": _tile_serial}
+	tile["draw_revision"] = _clearance_seen
+	tile["draw_filtered"] = hit
+	tile["draw"] = draw
+	return draw
 
 
 func _reap_tasks(all: bool) -> void:
@@ -934,8 +1055,9 @@ func _collect() -> void:
 		var t: Dictionary = done[key]
 		if t["geo"] != _geo_key:
 			continue
+		_fit_tile(t)
 		_tile_serial += 1
-		t["id"] = _tile_serial      # names this tile's data in the buffers' signatures
+		t["id"] = _tile_serial
 		_tiles[key] = t
 	_bands_key = ""  # new tiles: draw them
 	_dirty = true
@@ -973,6 +1095,7 @@ func _rebuild_if_changed() -> void:
 		i += 1
 		if t.is_empty():
 			continue
+		t = _tile_for_draw(t)
 		for item in t["items"]:
 			var meta: Array = _item_meta.get(item, [])
 			if meta.is_empty():

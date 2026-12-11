@@ -233,7 +233,7 @@ TEST_CASE("Part 2 begins at the homeland's spring, with the whole growing season
     }
 }
 
-TEST_CASE("trouble notifications leave the clock alone at every attention level") {
+TEST_CASE("trouble notifications leave the clock alone with legacy presets") {
     Simulation sim;
     committed(sim);
     Society s = sim.society();
@@ -254,24 +254,86 @@ TEST_CASE("trouble notifications leave the clock alone at every attention level"
     }
     s.run_to_event = true;
     detail::notify(ctx, kInterruptWarning, "Trouble", true, {}, -1);
-    CHECK(ctx.req.pause);
-    CHECK_FALSE(s.run_to_event);
-    CHECK(s.interrupt.kind == kInterruptWarning);
+    CHECK_FALSE(ctx.req.pause);
+    CHECK(s.run_to_event);
+    s.attention = Attention::Crises;
+    detail::notify(ctx, kInterruptPeace, "Peace", true, {}, -1);
+    CHECK_FALSE(ctx.req.slow);
+    CHECK(s.run_to_event);
 }
 
-TEST_CASE("the player can still choose to run until the next event") {
+TEST_CASE("individual pause preferences distinguish events and keep the cause of the stop") {
+    Simulation sim;
+    committed(sim);
+    Society s = sim.society();
+    Species species = sim.species();
+    s.attention = static_cast<Attention>(kAttentionMask | (1 << kInterruptRaid) | (1 << kInterruptWar));
+    detail::Ctx ctx{s, sim.society_world_mut(), species, {}, 10.0};
+    detail::notify(ctx, kInterruptRaidWarning, "Warning", true, {}, -1);
+    CHECK_FALSE(ctx.req.pause);
+    CHECK_FALSE(ctx.req.slow);
+    detail::notify(ctx, kInterruptRaid, "Raid", true, {}, -1);
+    CHECK(ctx.req.pause);
+    CHECK(s.interrupt.kind == kInterruptRaid);
+    detail::notify(ctx, kInterruptWar, "War", true, {}, -1);
+    CHECK(s.interrupt.kind == kInterruptRaid);
+}
+
+TEST_CASE("fast-forward skips unchecked events and stops for a checked event") {
+    Simulation sim;
+    committed(sim);
+    Society s = sim.society();
+    Species species = sim.species();
+    s.attention = static_cast<Attention>(kAttentionMask | (1 << kInterruptRaid));
+    s.run_to_event = true;
+    detail::Ctx ctx{s, sim.society_world_mut(), species, {}, 10.0};
+    for (const int event : {kInterruptWarning, kInterruptCrisis, kInterruptMove, kInterruptRaidWarning, kInterruptPeace}) {
+        detail::notify(ctx, event, "Unchecked", true, {}, -1);
+        CHECK_FALSE(ctx.req.pause);
+        CHECK_FALSE(ctx.req.slow);
+        CHECK(s.interrupt.years < 0.0);
+        CHECK(s.run_to_event);
+    }
+    detail::notify(ctx, kInterruptRaid, "Raid", true, {}, -1);
+    CHECK(ctx.req.pause);
+    CHECK_FALSE(s.run_to_event);
+    CHECK(s.interrupt.kind == kInterruptRaid);
+}
+
+TEST_CASE("a well supplied market town has room to grow in place") {
+    Simulation sim;
+    committed(sim);
+    SocietyWorld &world = sim.society_world_mut();
+    Group town = sim.society().groups.front();
+    town.way = Way::Farming;
+    town.survival.home = Home::Village;
+    town.population = std::max(10000.0, world.land(town.cell).farm());
+    town.well_seasons = people::kSeasons;
+    town.econ.last.in[economy::kGrain] = 2.0 * town.population;
+    const double now = town.founded_years + 150.0;
+    REQUIRE(settlement_level(town, world.land(town.cell), now) == SettlementLevel::Town);
+    CHECK(detail::crowding(world, town) > people::kSplitCrowding);
+    CHECK_FALSE(detail::stay_and_grow(world, town, now));
+    town.econ.food_in = 1.5 * town.population;
+    CHECK(detail::stay_and_grow(world, town, now));
+    town.well_seasons = 0;
+    CHECK_FALSE(detail::stay_and_grow(world, town, now));
+}
+
+TEST_CASE("fast-forward keeps going with no stops selected and ends on an eligible event or manual control") {
     // Never: nothing stops it.
     Simulation quiet;
     committed(quiet);
-    quiet.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
-    quiet.apply(Command::set_speed(society::kLastSpeedIndex));
-    quiet.apply(Command::set_paused(false));
+    quiet.apply(Command::set_attention(kAttentionMask));
+    quiet.apply(Command::of(CommandType::RunToEvent));
     const double end = quiet.time_years() + 300.0;
     while (quiet.time_years() < end) {
         quiet.step();
         REQUIRE_FALSE(quiet.paused());
     }
     CHECK(quiet.speed_index() == society::kLastSpeedIndex);
+    CHECK(quiet.society().run_to_event);
+    CHECK(quiet.society().interrupt.years < 0.0);
     // Taking the clock back, by a pause or a speed, ends a fast forward.
     quiet.apply(Command::of(CommandType::RunToEvent));
     REQUIRE(quiet.society().run_to_event);
@@ -280,7 +342,9 @@ TEST_CASE("the player can still choose to run until the next event") {
     quiet.apply(Command::of(CommandType::RunToEvent));
     quiet.apply(Command::set_speed(society::kLastSpeedIndex));
     CHECK_FALSE(quiet.society().run_to_event);
-    // The next event: top speed, then a pause on the first thing that happens.
+    // Select events and verify the actual clock stops for one of them.
+    const int eligible = (1 << kInterruptMana) | (1 << kInterruptSettled) | (1 << kInterruptHarvest) | (1 << kInterruptMove);
+    quiet.apply(Command::set_attention(kAttentionMask | eligible));
     quiet.apply(Command::set_speed(society::kDefaultSpeed));
     quiet.apply(Command::of(CommandType::RunToEvent));
     CHECK(quiet.speed_index() == society::kLastSpeedIndex);
@@ -289,6 +353,7 @@ TEST_CASE("the player can still choose to run until the next event") {
     while (!quiet.paused() && guard++ < 60000) quiet.step();
     CHECK(quiet.paused());
     CHECK_FALSE(quiet.society().run_to_event);
+    CHECK((eligible & (1 << quiet.society().interrupt.kind)) != 0);
 }
 
 TEST_CASE("the preview tells what the weather will do before it is paid for") {

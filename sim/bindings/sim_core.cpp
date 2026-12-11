@@ -813,7 +813,7 @@ Dictionary SimCore::get_rivers() const {
     Dictionary d;
     PackedVector3Array from, to;
     PackedFloat32Array flow, ratio;
-    PackedByteArray passage, mouth;
+    PackedByteArray passage, mouth, populated;
     const core::Snapshot &s = *held_;
     if (s.has_planet && s.grid) {
         const int n = s.grid->cell_count();
@@ -823,6 +823,7 @@ Dictionary SimCore::get_rivers() const {
             to.push_back(to_godot(s.grid->center(r.to)));
             flow.push_back(r.flow_km3);
             ratio.push_back(r.ratio);
+            populated.push_back(r.populated ? 1 : 0);
             passage.push_back(static_cast<uint8_t>(r.passage));
             mouth.push_back(s.elevation[r.to] <= s.society.sea_level_m ? 1 : 0);
         }
@@ -833,6 +834,7 @@ Dictionary SimCore::get_rivers() const {
     d["ratio"] = ratio;
     d["passage"] = passage;
     d["mouth"] = mouth;
+    d["populated"] = populated;
     return d;
 }
 

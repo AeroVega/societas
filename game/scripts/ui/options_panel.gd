@@ -15,7 +15,7 @@ var _scale_label: Label
 var _autosave: OptionButton
 var _developer: CheckBox
 var _reduce_motion: CheckBox
-var _attention: OptionButton
+var _attention: MenuButton
 var _graphics: OptionButton
 var _earth_years: CheckBox
 
@@ -76,11 +76,11 @@ func _ready() -> void:
 	_autosave.item_selected.connect(func(i): Game.set_setting("autosave_minutes", Game.AUTOSAVE_MINUTES[i]))
 	_row(grid, "Autosave", _autosave)
 
-	_attention = OptionButton.new()
-	for n in Game.ATTENTION_NAMES:
-		_attention.add_item(n)
-	_attention.item_selected.connect(func(i): Game.set_setting("attention", i))
-	_row(grid, "Stop time (age of life)", _attention)
+	_attention = MenuButton.new()
+	_attention.text = "Pause events"
+	_attention.flat = false
+	Game.setup_pause_menu(_attention)
+	_row(grid, "Automatic pauses (age of life)", _attention)
 
 	_earth_years = CheckBox.new()
 	_earth_years.text = "Count Earth years, not the planet's"
@@ -124,6 +124,5 @@ func refresh() -> void:
 	_autosave.select(maxi(0, Game.AUTOSAVE_MINUTES.find(s.autosave_minutes)))
 	_developer.set_pressed_no_signal(s.developer_mode)
 	_reduce_motion.set_pressed_no_signal(s.get("reduce_motion", false))
-	_attention.select(clampi(int(s.get("attention", Game.ATTENTION_DEFAULT)), 0, Game.ATTENTION_NAMES.size() - 1))
 	_graphics.select(clampi(int(s.get("graphics", GraphicsQuality.DEFAULT)), 0, GraphicsQuality.NAMES.size() - 1))
 	_earth_years.set_pressed_no_signal(bool(s.get("earth_years", false)))

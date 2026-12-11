@@ -122,7 +122,7 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     // mean (`act` is an act for Act, an attention for SetAttention).
     const CommandType t = static_cast<CommandType>(type);
     if (t == CommandType::Act && (c.act < 0 || c.act > kLastActKind)) return false;
-    if (t == CommandType::SetAttention && (c.act < 0 || c.act > kLastAttention)) return false;
+    if (t == CommandType::SetAttention && !valid_attention(c.act)) return false;
     if (t == CommandType::Plates && (c.act < 0 || c.act > kLastPlateEdit)) return false;
     if (t == CommandType::SetSpeed && c.speed_index < 0) return false;
     if (!finite_vec(c.brush.center) || !finite_vec(c.brush.from) || !std::isfinite(c.brush.radius_km) ||
@@ -438,7 +438,7 @@ bool Simulation::canonical(Command &c) const {
             c.speed_index = std::clamp(c.speed_index, 0, max_speed_index());
             break;
         case CommandType::SetAttention:
-            c.act = std::clamp<int32_t>(c.act, 0, kLastAttention);
+            if (!valid_attention(c.act)) c.act = std::clamp<int32_t>(c.act, 0, kLastAttention);
             break;
         case CommandType::SetEarthUnits:
             if (!locked() || c.flag == earth_units_) return false;  // Part 2 only; a no-op is not logged
@@ -499,7 +499,7 @@ void Simulation::apply(const Command &raw) {
             cast_weather(WeatherTool::ClearSkies, command.brush.center);
             break;
         case CommandType::SetAttention:
-            society_.attention = static_cast<Attention>(std::clamp<int32_t>(command.act, 0, kLastAttention));
+            society_.attention = static_cast<Attention>(command.act);
             break;
         case CommandType::MoveRiver:
             move_river(command.brush.center);

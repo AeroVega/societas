@@ -28,7 +28,7 @@ enum class CommandType : int32_t {
     // Sprint 6.
     ClearSkies = 13,   // paid clear skies (the rain held back) centred on `brush.center`
     SetAttention = 14, // how often time stops for events: `act` is an Attention
-    RunToEvent = 15,   // top speed until the next event, then pause
+    RunToEvent = 15,   // top speed until an event eligible to pause
     // Sprint 7.
     MoveRiver = 16,    // move the river nearest `brush.center` through it (sim/river_tool.h)
     RenamePeople = 17, // the people `speed_index` is now called `text`

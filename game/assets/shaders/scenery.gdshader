@@ -163,9 +163,11 @@ void vertex() {
 	// Land the core has put under fields or under many people is cleared of trees.
 	if ((v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0) {
 		float fields = fetch_g(cell).g;
-		float crowd = culture_tex_on > 0.0 ? smoothstep(0.55, 0.85, fetch_h(cell).b) : 0.0;
-		float cleared = clamp(fields * 1.6 + crowd, 0.0, 1.0);
-		if (v_seed < cleared) scale = 0.0;
+		float population = culture_tex_on > 0.0 ? fetch_h(cell).b : 0.0;
+		if (fields > 0.004 || population > 0.62) {
+			float pockets = working_land(normalize(origin));
+			if (v_seed < woodland_clearance(fields, population, pockets)) scale = 0.0;
+		}
 	}
 	// A field's standing crop while the season grows it (short in the first season), its
 	// stubble and stooks in the lean season: one is shown, the other collapsed.

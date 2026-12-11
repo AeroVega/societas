@@ -238,7 +238,12 @@ struct RecordEntry {
 // How often the game stops the player (sprint 6): never, on crises, on every
 // problem (the default: warnings and crises), or on every event.
 enum class Attention : int32_t { Never = 0, Crises = 1, Problems = 2, Everything = 3 };
+// A tagged event mask shares the existing save and command field with legacy presets.
+constexpr int32_t kAttentionMask = 1 << 16;
 constexpr int32_t kLastAttention = 3;
+constexpr bool valid_attention(int32_t value) {
+    return (value >= 0 && value <= kLastAttention) || (value >= kAttentionMask && value < 2 * kAttentionMask);
+}
 // What stopped (or slowed) time last.
 struct Interrupt {
     double years = -1.0;
@@ -574,6 +579,7 @@ struct SocietyView {
     struct River {
         int32_t cell = -1, to = -1;
         float flow_km3 = 0.0f;    // in a normal year
+        bool populated = false;  // a settlement lies upstream or downstream on this river
         float ratio = 1.0f;       // the last season's flow, relative to normal
         RiverPassage passage = RiverPassage::Dry;
     };

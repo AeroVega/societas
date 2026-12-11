@@ -57,6 +57,7 @@ void founding_story(Ctx &x);
 // The people on the land.
 double normal_food(SocietyWorld &world, const Group &g);
 double crowding(SocietyWorld &world, const Group &g);
+bool stay_and_grow(SocietyWorld &world, const Group &g, double now);
 bool occupied(const Society &s, int cell);
 // Every group's cell, sorted; and whether a cell or its neighbours hold a
 // group (new groups settle only on land no group's district touches).

@@ -340,7 +340,7 @@ void send_pioneers(Ctx &x) {
          ++i) {
         Group &g = s.groups[i];
         if (g.survival.mobile() || crowding(world, g) < people::kSplitCrowding || x.now - g.last_pioneer_years < peoples::kPioneerCooldownYears ||
-            x.now - g.last_split_years < 1.0 || !can_found(g, peoples::kPioneerShare))
+            x.now - g.last_split_years < 1.0 || !can_found(g, peoples::kPioneerShare) || stay_and_grow(world, g, x.now))
             continue;
         const std::vector<int32_t> taken = group_cells(s);
         const double need = g.population * peoples::kPioneerShare * 1.5;

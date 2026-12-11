@@ -13,6 +13,7 @@ global uniform float u_planet_time;
 uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
 uniform float day_night = 1.0;
 uniform float motion_on = 1.0;
+uniform bool show_routes = true;
 
 varying vec4 v_col;
 varying vec2 v_uv;
@@ -35,6 +36,7 @@ void fragment() {
 	float d = abs(v_uv.y - 0.5) * 2.0;
 	float fw = max(fwidth(d), 0.03);
 	float kind = v_uv2.x;
+	if (!show_routes && kind < 2.5) discard;
 	// UV2.y (SocietyView.route_flow): busy signed by the way goods went
 	// (+ along the path, - against it), or busy + 2 for both ways alike.
 	float both = step(1.5, v_uv2.y);

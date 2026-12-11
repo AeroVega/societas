@@ -2,7 +2,7 @@
 
 ## Vision
 
-When a people leaves a place, the place should keep the evidence. Sprint 8 built the first remembered place: an old village site on its bare ground, drawn as a ring of ruins and clickable for what it knows. Make that the start of a system. Ruins weather, fill with growth and sink into the land over decades and centuries; the paths, terraces and canal beds a people made outlast their houses; and a later people who settles nearby may reuse, avoid or build over what is there. A player pulling back over a region should be able to read, from the land alone, that someone lived here and roughly how long ago.
+When a people leaves a place, the place should keep the evidence. Sprint 8 introduced an inspectable old village site linked to the flood record. Use that saved history to give old sites a physical presence. Ruins weather, fill with growth and sink into the land over decades and centuries; the paths, terraces and canal beds a people made outlast their houses; and a later people who settles nearby may reuse, avoid or build over what is there. A player pulling back over a region should be able to read, from the land alone, that someone lived here and roughly how long ago.
 
 The [design notes](../design-notes.md#a-world-with-memory) set the rule: memory is causal, not decorative. Every ruin traces to a real abandonment or event in the simulation. Do not scatter old stones to make a map look old.
 
@@ -14,7 +14,7 @@ Start after [Peoples You Can Tell Apart](peoples-you-can-tell-apart.md) has land
 
 Record the source commit, Windows build, seeds, saves and hardware. Read:
 
-- `places_view.gd` (the old-village-site ring and the ruin items `overgrown_foundation`, `collapsed_wall` and `fallen_hearth`) and the comment at the start of the file; `society_view.gd` (the fallback footings).
+- `places_view.gd` (the existing raid aftermath) and `society_view.gd` (old-site inspection).
 - `game/assets/art/ruins/ruins.blend` and its export, and `scenery.gdshader` (`CLEARABLE`, how growth is cleared).
 - `history.h`, `myths.h`, `fate.h` and `chronicles.h`: how a place's record, remembered events and abandonment are stored, what survives a people, and how the click-through gets its text.
 - "A world with memory", "The first remembered place" and "Visual variation and historical layers" in the [design notes](../design-notes.md), and the technical design's entries for Sprint 8.

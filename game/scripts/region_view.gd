@@ -9,6 +9,7 @@ class_name RegionView
 extends Node3D
 
 const EXAGGERATION := 12.0     # relief close up (the globe uses 30 from orbit)
+const TILE_QUADS := 56
 const SIDE := 220               # vertices across the patch
 const MIN_DIST := 0.0028        # walking-height camera distance from the pivot, globe radii
 const MAX_DIST := 0.14
@@ -26,7 +27,9 @@ var heading := 0.0              # 0 looks north
 var tilt := deg_to_rad(36.0)    # above the horizon
 var dist := 0.07
 var _target_dist := 0.07
-var _mesh: MeshInstance3D
+var _terrain: Node3D
+var _tiles: Array[MeshInstance3D] = []
+var _tile_indices := {}
 var _material: ShaderMaterial
 var _built_for := ""            # what the patch was built from (centre, radius, grid)
 var _task := -1                 # a grown patch being built on a worker thread
@@ -60,12 +63,10 @@ func setup(main_node: Node) -> void:
 	add_child(camera)
 	_material = ShaderMaterial.new()
 	_material.shader = _terrain_shader()
-	_mesh = MeshInstance3D.new()
-	_mesh.name = "Homeland"
-	_mesh.material_override = _material
-	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	_mesh.visible = false
-	add_child(_mesh)
+	_terrain = Node3D.new()
+	_terrain.name = "Homeland"
+	_terrain.hide()
+	add_child(_terrain)
 	main.globe.add_surface_material(_material)
 	Game.settings_changed.connect(_on_settings_changed)
 
@@ -146,10 +147,10 @@ func build(state: Dictionary) -> bool:
 	# Sprint 10: the land's serial too, so reshaped ground shows close up.
 	var land_serial: int = int(state.get("society", {}).get("land_serial", 0))
 	var key := "%s|%.1f|%d|%d|%d" % [str(dir), want, state.get("grid_generation", -1), land_serial, across]
-	if key == _built_for and _mesh.mesh != null:
+	if key == _built_for and not _tiles.is_empty():
 		return true
 	var grid_tail := "|%d|" % state.get("grid_generation", -1)
-	var same_land := _mesh.mesh != null and _built_for.begins_with(str(dir) + "|") and _built_for.contains(grid_tail)
+	var same_land := not _tiles.is_empty() and _built_for.begins_with(str(dir) + "|") and _built_for.contains(grid_tail)
 	if same_land:
 		if _task >= 0:
 			_rebuild_wanted = _task_key != key  # built when this one finishes
@@ -162,26 +163,88 @@ func build(state: Dictionary) -> bool:
 		return true
 	center = dir
 	radius_km = want
-	if not _install(main.sim.get_region_mesh(center, radius_km, across, EXAGGERATION), key):
+	if not _install(main.sim.get_region_mesh(center, radius_km, across, EXAGGERATION), key, across):
 		return false
 	side = across
 	main.sim.set_region_patch(center, radius_km, side)  # sprint 11: things stand on the mesh as drawn
 	return true
 
 
-func _install(arrays: Array, key: String) -> bool:
-	var verts = arrays[Mesh.ARRAY_VERTEX]
-	if verts == null or (verts as PackedVector3Array).is_empty():
+func _install(arrays: Array, key: String, across: int) -> bool:
+	var source: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] if arrays[Mesh.ARRAY_VERTEX] != null else PackedVector3Array()
+	if across < 2 or source.size() != across * across:
 		return false
-	var mesh := ArrayMesh.new()
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var custom0: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+	var custom1: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM1]
 	var flags := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | \
 		(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
-	_mesh.mesh = mesh
-	_mesh.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
-	mesh_vertex_count = (verts as PackedVector3Array).size()
+	# Share border vertices and normals from the original patch. Each tile has
+	# its own bounds, so Godot can cull colour and shadow passes independently.
+	var used := 0
+	for y in range(0, across - 1, TILE_QUADS):
+		var height := mini(TILE_QUADS, across - 1 - y) + 1
+		for x in range(0, across - 1, TILE_QUADS):
+			var width := mini(TILE_QUADS, across - 1 - x) + 1
+			var vertices := PackedVector3Array()
+			var tile_normals := PackedVector3Array()
+			var tile_c0 := PackedFloat32Array()
+			var tile_c1 := PackedFloat32Array()
+			for row in range(y, y + height):
+				var start := row * across + x
+				var end := start + width
+				vertices.append_array(source.slice(start, end))
+				tile_normals.append_array(normals.slice(start, end))
+				tile_c0.append_array(custom0.slice(4 * start, 4 * end))
+				tile_c1.append_array(custom1.slice(4 * start, 4 * end))
+			var data := []
+			data.resize(Mesh.ARRAY_MAX)
+			data[Mesh.ARRAY_VERTEX] = vertices
+			data[Mesh.ARRAY_NORMAL] = tile_normals
+			data[Mesh.ARRAY_CUSTOM0] = tile_c0
+			data[Mesh.ARRAY_CUSTOM1] = tile_c1
+			data[Mesh.ARRAY_INDEX] = _indices_for(width, height)
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], {}, flags)
+			if used == _tiles.size():
+				var tile := MeshInstance3D.new()
+				tile.material_override = _material
+				_terrain.add_child(tile)
+				_tiles.append(tile)
+			_tiles[used].mesh = mesh
+			used += 1
+	while _tiles.size() > used:
+		var tile: MeshInstance3D = _tiles.pop_back()
+		tile.hide()
+		tile.queue_free()
+	_set_tile_cull_margin(active and _blend < 1.0)
+	mesh_vertex_count = source.size()
 	_built_for = key
 	return true
+
+
+func _indices_for(width: int, height: int) -> PackedInt32Array:
+	var key := Vector2i(width, height)
+	if not _tile_indices.has(key):
+		var indices := PackedInt32Array()
+		for row in height - 1:
+			for col in width - 1:
+				var a := row * width + col
+				indices.append_array([a, a + width + 1, a + 1, a, a + width, a + width + 1])
+		_tile_indices[key] = indices
+	return _tile_indices[key]
+
+
+func _set_tile_cull_margin(gliding: bool) -> void:
+	for tile in _tiles:
+		var margin := 0.0
+		if gliding:
+			var box := tile.mesh.get_aabb()
+			var near := Vector3.ZERO.clamp(box.position, box.end).length()
+			var far := box.position.abs().max(box.end.abs()).length()
+			# The vertex shader exaggerates relief during the glide from orbit.
+			margin = maxf(absf(near - 1.0), absf(far - 1.0)) * (Globe.EXAGGERATION / EXAGGERATION - 1.0)
+		tile.extra_cull_margin = margin
 
 
 # A new or loaded planet: the patch, and any grown one still being built,
@@ -196,7 +259,11 @@ func forget() -> void:
 	_apply_globe_ground()
 	_rebuild_wanted = false
 	_built_for = ""
-	_mesh.mesh = null
+	for tile in _tiles:
+		tile.hide()
+		tile.queue_free()
+	_tiles.clear()
+	mesh_vertex_count = 0
 	side = 0
 	main.sim.set_region_patch(Vector3.UP, 0.0, 0)
 
@@ -218,7 +285,7 @@ func _poll_task() -> void:
 	_task_arrays = []
 	if _task_generation != _generation:
 		return  # built for the planet before a new or loaded one
-	if arrays.size() == Mesh.ARRAY_MAX and _install(arrays, _task_key):
+	if arrays.size() == Mesh.ARRAY_MAX and _install(arrays, _task_key, _task_side):
 		radius_km = _task_radius
 		side = _task_side
 		main.sim.set_region_patch(center, radius_km, side)
@@ -261,7 +328,7 @@ func enter(glide := true) -> void:
 	if not build(main.state):
 		return
 	active = true
-	_mesh.visible = true
+	_terrain.show()
 	target = center
 	heading = 0.0
 	tilt = deg_to_rad(36.0)
@@ -280,6 +347,7 @@ func enter(glide := true) -> void:
 		main.globe.set_exaggeration(EXAGGERATION)
 		main.globe.set_near(1.0)
 		main.society_view.replace()  # at the close-up exaggeration now, paused or not
+	_set_tile_cull_margin(glide)
 	main.society_view.apply_quality()
 	camera.current = true
 	_apply()
@@ -287,7 +355,7 @@ func enter(glide := true) -> void:
 
 func leave() -> void:
 	active = false
-	_mesh.visible = false
+	_terrain.hide()
 	main.globe.set_exaggeration(Globe.EXAGGERATION)
 	main.globe.set_near(0.0)
 	if not (main.film and main.film.playing):
@@ -353,6 +421,7 @@ func _process(delta: float) -> void:
 	if _blend < 1.0:
 		_blend = minf(1.0, _blend + delta / BLEND_S)
 		if _blend >= 1.0:
+			_set_tile_cull_margin(false)
 			main.globe.set_exaggeration(EXAGGERATION)
 			main.globe.set_near(1.0)
 			main.society_view.replace()
