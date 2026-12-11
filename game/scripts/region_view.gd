@@ -47,7 +47,6 @@ var _rain_shown: Array = []
 var mesh_vertex_count := 0
 var _ground_serial := -1        # GroundKind.serial last bound to the terrain materials
 var _ground_version := -1       # the snapshot version last offered to GroundKind.request
-var _ground_stale = null        # the old planet's snapshot, held by main until the new one arrives
 
 
 func setup(main_node: Node) -> void:
@@ -178,7 +177,6 @@ func forget() -> void:
 	GroundKind.forget()
 	_ground_serial = GroundKind.serial
 	_ground_version = -1
-	_ground_stale = main.state  # not to be classified again for the new planet
 	main.globe._set_surface("ground_on", 0.0)
 	_rebuild_wanted = false
 	_built_for = ""
@@ -226,10 +224,10 @@ func _sync_ground() -> void:
 		_ground_serial = GroundKind.serial
 		main.globe._set_surface("data_ground", GroundKind.texture())
 		main.globe._set_surface("ground_on", 1.0)
-	if _ground_stale != null:
-		if is_same(main.state, _ground_stale):
-			return
-		_ground_stale = null
+	# Only snapshots of the planet main asked for: after a load the old planet's snapshot, or a late
+	# publish of it, must not be classified for the new one (main gates its own syncs the same way).
+	if int(main.state.get("planet_serial", 0)) != main._planet_wanted:
+		return
 	var version: int = int(main.state.get("version", -1))
 	if version != _ground_version and main.state.get("locked", false):
 		# Asked again next frame when it could not start yet.

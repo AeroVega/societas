@@ -238,8 +238,10 @@ func _step() -> void:
 		return
 	# The ground's placing: the patch, its exaggeration, reshaped land.
 	var so: Dictionary = main.state.get("society", {})
-	var geo := "%s|%.1f|%d|%.3f|%d|%d|%d|%d" % [str(rv.center), rv.radius_km, rv.side, main.globe.exaggeration_now,
-		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_mask.serial, GroundKind.serial]
+	# Low places half the ground cover (the job's cover_scale), so a switch to or from Low re-places the tiles.
+	var geo := "%s|%.1f|%d|%.3f|%d|%d|%d|%d|%d" % [str(rv.center), rv.radius_km, rv.side, main.globe.exaggeration_now,
+		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_mask.serial, GroundKind.serial,
+		int(GraphicsQuality.level() == GraphicsQuality.LOW)]
 	if geo != _geo_key:
 		clear()
 		_geo_key = geo

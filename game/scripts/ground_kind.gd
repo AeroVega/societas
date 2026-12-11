@@ -295,7 +295,8 @@ static func _wetness_of(fa: PackedFloat32Array, fb: PackedFloat32Array, fc: Pack
 			continue
 		if cnt[c] > 0.0:
 			v = 0.5 * v + 0.5 * sum[c] / cnt[c]
-		out[c] = clampi(int(round(v * 255.0)), 0, 255)
+		var w := clampi(int(round(v * 255.0)), 0, 255)
+		out[c] = 129 if w == 128 else w   # 128 is the sea's: a land cell never takes it
 	return out
 
 
