@@ -129,8 +129,13 @@ class Part:
     # flat bottom is left out (no one sees it). `flat_top` (0..1) shaves the
     # crown into a ledge that holds snow. Shade runs dark at the foot (where
     # it meets the ground and its neighbours) to open at the top.
+    # Grounding, so a rock never shows a gap under it on a slope: `sink`
+    # drops the lifted points that far below `floor` (the rock runs on into
+    # the ground), and `base` sends the whole lower half of the stone down to
+    # that height (a block stacked on others becomes a column rooted in the
+    # ground, hidden inside them where it is covered).
     def stone(self, center, radii, n, slot, rng=None, shade=None, floor=0.0, flat_top=0.0, rot=0.0, jitter=0.16, lo=0.42,
-              hi=1.0, tilt=None):
+              hi=1.0, tilt=None, sink=0.0, base=None):
         rng = rng or self.rng
         c = Vector(center)
         R = Matrix.Rotation(rot, 3, 'Z')
@@ -149,19 +154,24 @@ class Part:
             if flat_top and d.z > cut:
                 d.z = cut + (d.z - cut) * 0.12
             v = c + R @ Vector((d.x * radii[0], d.y * radii[1], d.z * radii[2]))
-            if floor is not None and v.z < floor:
-                v.z = floor
+            if base is not None and d.z < 0.0:
+                v.z = base
+            elif floor is not None and v.z < floor:
+                v.z = floor - sink
             pts.append(tmp.verts.new(v))
         res = bmesh.ops.convex_hull(tmp, input=pts)
         loose = list({g for g in res["geom_interior"] + res["geom_unused"] if isinstance(g, bmesh.types.BMVert)})
         if loose:
             bmesh.ops.delete(tmp, geom=loose, context='VERTS')
         bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
-        if floor is not None:
-            bottom = [f for f in tmp.faces if f.normal.z < -0.97 and all(abs(v.co.z - floor) < 1e-4 for v in f.verts)]
+        sole = base if base is not None else (floor - sink if floor is not None else None)
+        if sole is not None:
+            bottom = [f for f in tmp.faces if f.normal.z < -0.97 and all(abs(v.co.z - sole) < 1e-4 for v in f.verts)]
             if bottom:
                 bmesh.ops.delete(tmp, geom=bottom, context='FACES_ONLY')
         z0 = min(v.co.z for v in tmp.verts)
+        if floor is not None and base is None:
+            z0 = max(z0, floor)  # the foot's darkness sits at the ground line, not down at the sunk sole
         z1 = max(v.co.z for v in tmp.verts)
         vmap = {v: self.bm.verts.new(v.co) for v in tmp.verts}
         faces = [self.bm.faces.new([vmap[v] for v in f.verts]) for f in tmp.faces]
@@ -1307,11 +1317,28 @@ def boulder(p, lod, kind):
         _rock_set(p, lod, stones, ((0, 0, 0.55), (1.6, 1.5, 1.75), "rock", {"flat_top": 0.25}))
 
 
+def _grounded(stones, sink):
+    # Roots each stone in the ground: one that stands on it (no floor of its
+    # own) runs `sink` below z = 0; one stacked on others drops its lower half
+    # to there as well, so nothing hangs over a gap however the slope falls.
+    out = []
+    for c, r, n0, n1, slot, kw in stones:
+        kw = dict(kw)
+        if "floor" in kw:
+            kw.pop("floor")
+            kw["base"] = -sink
+        else:
+            kw["sink"] = sink
+        out.append((c, r, n0, n1, slot, kw))
+    return out
+
+
 def outcrop(p, lod, kind):
     # Granite on forest rises: kind 0 a tor (stacked rounded blocks), 1 a
-    # ledge (stepped flat slabs), 2 a crag (jagged spires).
+    # ledge (stepped flat slabs), 2 a crag (jagged spires). Each runs about
+    # 15% of its height into the ground.
     if kind == 0:
-        _rock_set(p, lod, [
+        _rock_set(p, lod, _grounded([
             ((0, 0, 0.9), (3.0, 2.4, 1.3), 26, 9, "rock", {"flat_top": 0.35}),
             ((-2.7, 0.9, 0.7), (1.7, 1.5, 1.1), 20, 8, "rock", {"flat_top": 0.3, "rot": 0.7}),
             ((2.5, -0.6, 0.6), (1.5, 1.3, 0.9), 18, 7, "rock", {"flat_top": 0.3, "rot": 1.9}),
@@ -1319,23 +1346,23 @@ def outcrop(p, lod, kind):
             ((0.0, 0.45, 3.7), (1.4, 1.2, 0.65), 18, 7, "rock", {"flat_top": 0.4, "rot": 1.1, "floor": 3.2}),
             ((3.6, 1.6, 0.25), (0.6, 0.5, 0.4), 12, 0, "rock", {}),
             ((-1.2, -2.6, 0.2), (0.5, 0.45, 0.35), 10, 0, "stone", {}),
-        ], ((0, 0.1, 0.2), (4.3, 3.0, 4.3), "rock", {"flat_top": 0.2}))
+        ], 0.65), ((0, 0.1, 0.2), (4.3, 3.0, 4.3), "rock", {"flat_top": 0.2, "sink": 0.65}))
     elif kind == 1:
-        _rock_set(p, lod, [
+        _rock_set(p, lod, _grounded([
             ((0, 0, 0.35), (4.5, 2.8, 0.65), 24, 9, "rock", {"flat_top": 0.6}),
             ((0.9, 0.3, 1.0), (3.4, 2.2, 0.5), 22, 8, "rock", {"flat_top": 0.6, "rot": 0.15, "floor": 0.6}),
             ((1.6, 0.5, 1.55), (2.2, 1.6, 0.45), 18, 7, "rock", {"flat_top": 0.6, "rot": -0.2, "floor": 1.15}),
             ((-1.8, -0.6, 1.05), (0.8, 0.7, 0.5), 12, 5, "stone", {"floor": 0.8}),
             ((-4.3, 1.4, 0.2), (0.6, 0.5, 0.4), 10, 0, "rock", {}),
-        ], ((0.4, 0.2, 0.4), (4.7, 3.0, 1.7), "rock", {"flat_top": 0.45}))
+        ], 0.4), ((0.4, 0.2, 0.4), (4.7, 3.0, 1.7), "rock", {"flat_top": 0.45, "sink": 0.4}))
     else:
-        _rock_set(p, lod, [
+        _rock_set(p, lod, _grounded([
             ((0, 0, 0), (1.5, 1.3, 4.4), 22, 8, "rock", {"jitter": 0.25}),
             ((1.8, 0.8, 0), (1.1, 1.0, 3.1), 18, 7, "rock", {"jitter": 0.25, "rot": 0.9}),
             ((-1.5, 0.9, 0), (1.0, 0.9, 2.5), 16, 6, "rock", {"jitter": 0.25, "rot": 2.1}),
             ((0.6, -1.5, 0), (0.9, 0.8, 1.7), 14, 5, "stone", {"jitter": 0.25}),
             ((-2.3, -1.1, 0.15), (0.6, 0.5, 0.4), 10, 0, "rock", {}),
-        ], ((0.1, 0.05, 0), (2.7, 2.2, 4.5), "rock", {}))
+        ], 0.65), ((0.1, 0.05, 0), (2.7, 2.2, 4.5), "rock", {"sink": 0.65}))
 
 
 def scree(p, lod, kind):
@@ -1415,105 +1442,161 @@ def basalt(p, lod, kind):
                        for i, (c, r) in enumerate(lobes)], ((0, 0, 0), (4.6, 3.0, 0.65), "rock", {"flat_top": 0.4}))
 
 
-def _strata(p, rng, layers, n, slots, wobble=0.2):
-    # A flat-topped rock in layers, each an uneven n-gon prism a little
-    # smaller than the one below and shifted, so each step shows a ledge
-    # and the outline stays ragged, not a stacked cake.
+def _strata(p, rng, layers, n, wobble=0.2, centre=(0.0, 0.0), lean=(0.0, 0.0), zt=None):
+    # A flat-topped rock in layers (z0, z1, rx, ry, slot), each an uneven
+    # n-gon prism a little smaller than the one below and shifted by `lean`
+    # per layer, so each step shows a ledge and the outline stays ragged,
+    # not a stacked cake. A first layer may start below z = 0 (it is rooted).
     turn = rng.uniform(0, math.tau)
     jit = [rng.uniform(1.0 - wobble, 1.0 + wobble) for _ in range(n)]
-    for i, (z0, z1, rx, ry) in enumerate(layers):
-        ox, oy = rng.uniform(-0.06, 0.06) * rx, rng.uniform(-0.06, 0.06) * ry
+    zt = zt or layers[-1][1]
+    for i, (z0, z1, rx, ry, slot) in enumerate(layers):
+        ox = centre[0] + lean[0] * i + rng.uniform(-0.06, 0.06) * rx
+        oy = centre[1] + lean[1] * i + rng.uniform(-0.06, 0.06) * ry
         pts = [(ox + math.cos(turn + (k + rng.uniform(-0.25, 0.25)) / n * math.tau) * rx * jit[k] * rng.uniform(0.86, 1.1),
                 oy + math.sin(turn + (k + rng.uniform(-0.25, 0.25)) / n * math.tau) * ry * jit[k] * rng.uniform(0.86, 1.1)) for k in range(n)]
-        zt = layers[-1][1]
-        p.prism(pts, z0, z1, slots[i % len(slots)], shade=lambda co, zt=zt: 0.42 + 0.58 * _clamp01(co.z / zt) ** 0.6)
+        p.prism(pts, z0, z1, slot, shade=lambda co, zt=zt: 0.42 + 0.58 * _clamp01(co.z / zt) ** 0.6)
+
+
+def _apron(p, lod, i, centre, radii, sink, n0, n1, scree=()):
+    # The rough talus a desert rock stands in: a low, wide, dark hull that
+    # runs `sink` into the ground, with a few fallen blocks at its edge.
+    n = n0 if lod == 0 else n1
+    if n:
+        p.stone((centre[0], centre[1], 0.0), radii, n, "rock", rng=_rk(p, 100 + i), sink=sink, jitter=0.28, lo=0.3, hi=0.78)
+    if lod == 0:
+        for j, (x, y, r) in enumerate(scree):
+            srng = _rk(p, 120 + 10 * i + j)
+            p.stone((x, y, 0.0), (r * 1.2, r, r * 0.8), 8, "soil" if j % 2 else "rock", rng=srng, sink=0.25, jitter=0.3,
+                    rot=srng.uniform(0, math.pi), lo=0.35, hi=0.85)
 
 
 def arid_rock(p, lod, kind):
-    # Desert rock in strata: kind 0 a mesa (wide, flat-topped), 1 a butte
-    # (tall and narrow), 2 an arch (two legs of stacked blocks and a span).
+    # Desert rock: a dark talus apron rooted below z = 0, a plain lower body,
+    # and pale strata bands ("stone") only on the upper body. Kind 0 a mesa
+    # (wide, flat-topped), 1 a butte (tall, leaning, an overhanging cap), 2
+    # an arch, 3 a hoodoo (an eroded, pinched spire under a cap rock, and a
+    # small one beside it), 4 stepped terraces climbing to one side.
     rng = p.plan(kind)
     if kind == 0:
         if lod == 2:
-            p.stone((0, 0, 0), (5.4, 4.6, 4.6), 8, "stone", rng=_rk(p, 999), jitter=0.04, flat_top=0.55)
+            p.stone((0, 0, 0), (5.8, 5.0, 8.8), 8, "rock", rng=_rk(p, 999), jitter=0.04, flat_top=0.55, sink=0.7)
             return
+        _apron(p, lod, 0, (0, 0), (6.3, 5.5, 1.2), 0.7, 18, 8, ((6.0, 1.5, 0.7), (-5.2, -2.4, 0.6), (1.0, -5.6, 0.55), (-2.8, 4.6, 0.5)))
         if lod == 0:
-            _strata(p, rng, [(-0.3, 1.4, 5.2, 4.4), (1.4, 2.6, 4.8, 4.0), (2.6, 3.6, 4.5, 3.7), (3.6, 4.4, 4.2, 3.4)], 11,
-                    ["stone", "rock"])
-            for i in range(5):
-                a = i * 1.3 + 0.4
-                p.stone((math.cos(a) * 5.6, math.sin(a) * 4.8, 0.1), (1.2, 0.9, 0.8), 8, "stone", rng=_rk(p, i), jitter=0.3)
+            _strata(p, rng, [(-0.7, 1.7, 5.0, 4.3, "rock"), (1.7, 2.4, 4.8, 4.1, "stone"), (2.4, 3.5, 4.6, 3.9, "rock"),
+                             (3.5, 3.85, 4.45, 3.75, "stone"), (3.85, 4.4, 4.25, 3.55, "rock")], 10)
         else:
-            _strata(p, rng, [(-0.3, 2.2, 5.1, 4.3), (2.2, 4.4, 4.5, 3.7)], 7, ["stone", "rock"])
+            _strata(p, rng, [(-0.7, 2.4, 4.95, 4.25, "rock"), (2.4, 4.4, 4.5, 3.8, "rock")], 7)
         return
     if kind == 1:
         if lod == 2:
-            p.stone((0, 0, 0), (3.2, 3.0, 7.2), 8, "stone", rng=_rk(p, 999), jitter=0.04, flat_top=0.5)
+            p.stone((0.3, 0, 0), (3.1, 2.9, 12.7), 8, "rock", rng=_rk(p, 999), jitter=0.04, flat_top=0.5, sink=1.05)
             return
+        _apron(p, lod, 0, (0, 0), (3.9, 3.6, 1.7), 1.05, 16, 7, ((3.6, -1.6, 0.6), (-3.0, 2.2, 0.55), (0.4, 3.8, 0.45)))
         if lod == 0:
-            _strata(p, rng, [(0.8, 2.4, 2.6, 2.4), (2.4, 3.8, 2.45, 2.25), (3.8, 5.2, 2.3, 2.1), (5.2, 6.3, 2.15, 1.95),
-                             (6.3, 7.0, 2.3, 2.1)], 8, ["stone", "rock", "stone", "rock", "stone"])
-            p.stone((0, 0, 0), (3.8, 3.6, 2.2), 16, "stone", rng=_rk(p, 0), jitter=0.12)
+            _strata(p, rng, [(-1.05, 2.6, 2.5, 2.3, "rock"), (2.6, 3.2, 2.4, 2.2, "stone"), (3.2, 4.6, 2.3, 2.1, "rock"),
+                             (4.6, 5.0, 2.2, 2.0, "stone"), (5.0, 6.3, 2.05, 1.9, "rock"), (6.3, 7.0, 2.4, 2.2, "rock")], 8,
+                    lean=(0.12, 0.04))
         else:
-            _strata(p, rng, [(0.8, 3.9, 2.5, 2.3), (3.9, 7.0, 2.25, 2.05)], 6, ["stone", "rock"])
-            p.stone((0, 0, 0), (3.8, 3.6, 2.2), 6, "stone", rng=_rk(p, 0), jitter=0.12)
+            _strata(p, rng, [(-1.05, 4.0, 2.45, 2.25, "rock"), (4.0, 7.0, 2.2, 2.05, "rock")], 6, lean=(0.35, 0.1))
         return
-    # The arch.
-    if lod == 2:
+    if kind == 2:
+        # The arch: two legs of stacked blocks, each in its own apron, and a span.
+        if lod == 2:
+            for i, s in enumerate((-1, 1)):
+                p.stone((s * 2.9, 0, 0), (1.4, 1.2, 5.9), 4, "rock", rng=_rk(p, 990 + i), jitter=0.04, sink=0.7)
+            p.quad((-3.2, -0.8, 4.3), (3.2, -0.8, 4.3), (3.2, 0.8, 4.4), (-3.2, 0.8, 4.4), "rock", 0.9)
+            return
         for i, s in enumerate((-1, 1)):
-            p.stone((s * 2.9, 0, 0), (1.3, 1.1, 4.6), 5, "stone", rng=_rk(p, 990 + i), jitter=0.04)
-        p.quad((-3.2, -0.8, 4.3), (3.2, -0.8, 4.3), (3.2, 0.8, 4.4), (-3.2, 0.8, 4.4), "stone", 0.9)
+            _apron(p, lod, i, (s * 3.0, 0), (2.0, 1.8, 0.9), 0.7, 10, 6)
+        blocks = []
+        for s in (-1, 1):
+            for j, (z, r) in enumerate(((0.65, 1.2), (1.8, 1.0), (2.9, 0.95))):
+                blocks.append(((s * 3.0 + rng.uniform(-0.15, 0.15), rng.uniform(-0.1, 0.1), z), (r, r * 0.85, 0.65), max(0.0, z - 0.6), j))
+        for j in range(4):
+            t = (j + 0.5) / 4
+            x = (t - 0.5) * 6.4
+            z = 3.75 + 0.55 * math.sin(t * math.pi)
+            blocks.append(((x, 0, z), (1.05, 0.85, 0.55), z - 0.45, 3))
+        if lod == 0:
+            for i, (c, r, fl, j) in enumerate(blocks):
+                kw = {"base": -0.7} if j == 0 else {"floor": fl}
+                p.stone(c, r, 12, "stone" if j == 2 else "rock", rng=_rk(p, i), flat_top=0.3, jitter=0.2, **kw)
+        else:
+            for s in (-1, 1):
+                p.stone((s * 3.0, 0, 0), (1.2, 1.0, 4.8), 8, "rock", rng=_rk(p, 60 + s), sink=0.7, flat_top=0.3)
+            for s in (-1, 1):
+                p.stone((s * 1.6, 0, 4.0), (2.0, 0.85, 0.6), 8, "rock", rng=_rk(p, 70 + s), base=3.3, flat_top=0.3)
         return
-    blocks = []
-    for s in (-1, 1):
-        for j, (z, r) in enumerate(((0.65, 1.2), (1.8, 1.0), (2.9, 0.95))):
-            blocks.append(((s * 3.0 + rng.uniform(-0.15, 0.15), rng.uniform(-0.1, 0.1), z), (r, r * 0.85, 0.65), max(0.0, z - 0.6)))
-    for j in range(4):
-        t = (j + 0.5) / 4
-        x = (t - 0.5) * 6.4
-        z = 3.75 + 0.55 * math.sin(t * math.pi)
-        blocks.append(((x, 0, z), (1.05, 0.85, 0.55), z - 0.45))
-    if lod == 0:
-        for i, (c, r, fl) in enumerate(blocks):
-            p.stone(c, r, 12, "stone" if i % 3 else "rock", rng=_rk(p, i), floor=fl, flat_top=0.3, jitter=0.2)
-        for i in range(2):
-            p.stone((rng.uniform(-1.5, 1.5), rng.uniform(1.0, 2.0), 0.1), (0.5, 0.4, 0.35), 8, "stone", rng=_rk(p, 50 + i))
-    else:
-        for s in (-1, 1):
-            p.stone((s * 3.0, 0, 0), (1.2, 1.0, 3.5), 8, "stone", rng=_rk(p, 60 + s))
-        for s in (-1, 1):
-            p.stone((s * 1.6, 0, 4.0), (2.0, 0.85, 0.6), 8, "stone", rng=_rk(p, 70 + s), floor=3.5, flat_top=0.3)
+    if kind == 3:
+        # A hoodoo: blocks stacked and leaning, pinched where it erodes, under a wide cap.
+        if lod == 2:
+            p.stone((0.3, 0.1, 0), (2.0, 1.8, 7.2), 8, "rock", rng=_rk(p, 999), jitter=0.04, flat_top=0.3, sink=1.0)
+            return
+        _apron(p, lod, 0, (0.2, 0), (2.7, 2.4, 1.1), 1.0, 14, 6, ((2.4, 1.6, 0.45), (-2.2, -1.2, 0.4)))
+        if lod == 0:
+            column = [((0.0, 0.0, 1.0), (1.25, 1.1, 1.1), "rock", {"base": -1.0}),
+                      ((0.2, 0.05, 2.3), (0.85, 0.75, 0.8), "rock", {"floor": 1.6}),
+                      ((0.42, 0.1, 3.4), (1.0, 0.9, 0.75), "stone", {"floor": 2.8}),
+                      ((0.6, 0.15, 4.4), (0.72, 0.66, 0.6), "rock", {"floor": 3.9}),
+                      ((0.75, 0.2, 5.05), (1.5, 1.25, 0.38), "rock", {"floor": 4.85, "flat_top": 0.5}),
+                      ((2.7, -1.3, 0.9), (0.8, 0.7, 0.9), "rock", {"base": -0.6}),
+                      ((2.8, -1.25, 1.9), (0.55, 0.5, 0.6), "stone", {"floor": 1.45}),
+                      ((2.85, -1.2, 2.6), (1.0, 0.85, 0.26), "rock", {"floor": 2.45, "flat_top": 0.5})]
+            for i, (c, r, slot, kw) in enumerate(column):
+                p.stone(c, r, 12, slot, rng=_rk(p, i), jitter=0.18, **kw)
+        else:
+            p.stone((0.3, 0.05, 0), (1.15, 1.0, 6.6), 8, "rock", rng=_rk(p, 0), sink=1.0, flat_top=0.3)
+            p.stone((0.75, 0.2, 5.05), (1.5, 1.25, 0.38), 6, "rock", rng=_rk(p, 4), base=4.4, flat_top=0.5)
+            p.stone((2.75, -1.25, 0), (0.8, 0.7, 2.7), 6, "rock", rng=_rk(p, 5), sink=0.6)
+        return
+    # Stepped terraces, each a block with a pale band at its lip, climbing toward +x.
+    if lod == 2:
+        p.stone((1.0, 0.2, 0), (6.2, 4.3, 6.1), 8, "rock", rng=_rk(p, 999), jitter=0.04, flat_top=0.3, sink=0.7)
+        return
+    _apron(p, lod, 0, (0.5, 0), (6.9, 4.7, 1.2), 0.7, 18, 8, ((-6.0, 1.8, 0.6), (5.8, -2.6, 0.55), (-1.5, -4.4, 0.5)))
+    terraces = [((0.0, 0.0), -0.7, 1.5, 5.8, 3.9), ((1.6, 0.3), 1.4, 3.0, 3.9, 2.9), ((3.0, 0.55), 2.9, 4.3, 2.4, 1.9)]
+    for i, (c, z0, z1, rx, ry) in enumerate(terraces):
+        trng = random.Random(p.seed * 7 + i)
+        if lod == 0:
+            _strata(p, trng, [(z0, z1 - 0.3, rx, ry, "rock"), (z1 - 0.3, z1, rx * 1.02, ry * 1.02, "stone"),
+                              (z1, z1 + 0.32, rx * 0.95, ry * 0.95, "rock")], 8,
+                    centre=c, zt=4.6)
+        else:
+            _strata(p, trng, [(z0, z1 + 0.32, rx, ry, "rock")], 6, centre=c, zt=4.6)
 
 
 def coast_rock(p, lod, kind):
-    # Rock at the shore: kind 0 a sea stack, 1 a skerry (low rounded rocks
-    # awash), 2 a shelf (a wave-cut platform of tilted slabs).
+    # Rock at the shore, rooted below z = 0: kind 0 a sea stack, 1 a skerry
+    # (low rounded rocks awash), 2 a shelf (a wave-cut platform of slabs,
+    # each rising from the ground, stepping up inland).
     if kind == 0:
-        stones = [
+        stones = _grounded([
             ((0, 0, 1.2), (1.9, 1.7, 1.6), 20, 8, "rock", {"flat_top": 0.2}),
             ((0.15, 0.1, 2.9), (1.6, 1.45, 1.4), 18, 7, "rock", {"flat_top": 0.3, "rot": 0.6, "floor": 2.2}),
             ((0.05, 0.2, 4.6), (1.4, 1.25, 0.9), 16, 6, "rock", {"flat_top": 0.5, "rot": 1.3, "floor": 3.9}),
             ((2.2, -0.9, 0.1), (0.7, 0.6, 0.5), 10, 0, "rock", {}),
             ((-2.0, 0.8, 0.1), (0.6, 0.5, 0.45), 10, 0, "rock", {}),
-        ]
+        ], 0.8)
         if lod == 0:
             stones.append(((0.05, 0.2, 5.15), (1.1, 1.0, 0.2), 10, 0, "moss", {"floor": 5.05}))
-        _rock_set(p, lod, stones, ((0, 0, 0), (2.2, 2.0, 5.5), "rock", {"flat_top": 0.4}))
+        _rock_set(p, lod, stones, ((0, 0, 0), (2.2, 2.0, 5.5), "rock", {"flat_top": 0.4, "sink": 0.8}))
     elif kind == 1:
-        _rock_set(p, lod, [
+        _rock_set(p, lod, _grounded([
             ((0, 0, 0.1), (1.7, 1.2, 0.65), 18, 7, "rock", {"lo": 0.3}),
             ((1.9, 0.8, 0.05), (1.1, 0.9, 0.5), 14, 6, "rock", {"lo": 0.3, "rot": 0.8}),
             ((-1.8, 0.5, 0.0), (1.2, 0.8, 0.45), 14, 6, "rock", {"lo": 0.3, "rot": 2.0}),
             ((0.6, -1.4, 0.0), (0.8, 0.6, 0.35), 10, 5, "rock", {"lo": 0.3}),
             ((-0.6, 1.5, 0.0), (0.5, 0.45, 0.3), 8, 0, "rock", {"lo": 0.3}),
-        ], ((0, 0, 0), (3.2, 2.2, 0.85), "rock", {"flat_top": 0.3}))
+        ], 0.3), ((0, 0, 0), (3.2, 2.2, 0.85), "rock", {"flat_top": 0.3, "sink": 0.3}))
     else:
-        _rock_set(p, lod, [
-            ((0, 0, 0.1), (4.5, 2.6, 0.45), 18, 7, "rock", {"flat_top": 0.6, "tilt": (0.12, 'Y')}),
-            ((1.2, 1.4, 0.45), (3.2, 1.8, 0.4), 16, 6, "stone", {"flat_top": 0.6, "tilt": (0.12, 'Y'), "floor": 0.2}),
-            ((2.0, 2.4, 0.8), (2.0, 1.3, 0.35), 14, 5, "rock", {"flat_top": 0.6, "tilt": (0.12, 'Y'), "floor": 0.55}),
+        _rock_set(p, lod, _grounded([
+            ((0, 0, 0), (4.5, 2.6, 1.0), 18, 7, "rock", {"flat_top": 0.6, "tilt": (0.1, 'Y')}),
+            ((1.2, 1.4, 0), (3.2, 1.8, 1.6), 16, 6, "rock", {"flat_top": 0.6, "tilt": (0.1, 'Y'), "rot": 0.2}),
+            ((2.0, 2.4, 0), (2.0, 1.3, 2.2), 14, 5, "rock", {"flat_top": 0.6, "tilt": (0.1, 'Y'), "rot": -0.15}),
             ((-3.6, -1.6, 0.05), (0.6, 0.5, 0.3), 8, 0, "rock", {}),
-        ], ((0.6, 0.6, 0), (4.8, 3.2, 1.1), "rock", {"flat_top": 0.6}))
+        ], 0.3), ((0.6, 0.6, 0), (4.8, 3.2, 1.2), "rock", {"flat_top": 0.6, "sink": 0.3}))
 
 
 # --- Ground cover ----------------------------------------------------------------------------
@@ -2760,7 +2843,8 @@ def _families():
         "outcrop": ("rocks", [("tor", T(outcrop, 0)), ("ledge", T(outcrop, 1)), ("crag", T(outcrop, 2))], "lod2"),
         "scree": ("rocks", [("talus", T(scree, 0)), ("gravel", T(scree, 1)), ("erratic", T(scree, 2))], "lod2"),
         "basalt": ("rocks", [("columns", T(basalt, 0)), ("cone", T(basalt, 1)), ("flow", T(basalt, 2))], "lod2"),
-        "arid_rock": ("rocks", [("mesa", T(arid_rock, 0)), ("butte", T(arid_rock, 1)), ("arch", T(arid_rock, 2))], "lod2"),
+        "arid_rock": ("rocks", [("mesa", T(arid_rock, 0)), ("butte", T(arid_rock, 1)), ("arch", T(arid_rock, 2)),
+                                  ("hoodoo", T(arid_rock, 3)), ("stepped", T(arid_rock, 4))], "lod2"),
         "coast_rock": ("rocks", [("stack", T(coast_rock, 0)), ("skerry", T(coast_rock, 1)), ("shelf", T(coast_rock, 2))], "lod2"),
         "grass": ("ground", [("tuft", T(grass, 0)), ("meadow", T(grass, 1)), ("dry", T(grass, 2))], None),
         "shrub": ("ground", [("heather", T(shrub, 0)), ("bare", T(shrub, 1)), ("flowering", T(shrub, 2))], None),
