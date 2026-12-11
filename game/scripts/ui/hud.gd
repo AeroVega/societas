@@ -1421,13 +1421,16 @@ func refresh_inspector() -> void:
 	var x: Dictionary = main.sim.get_watched_explanation()
 	if info.is_empty():
 		return
-	# Sprint 8: an old village site says what it knows about itself first.
-	var site: Dictionary = SocietyView.old_site_at(_state, cell)
+	# Sprint 8, Ruins That Remain: a ruin says what it knows about itself first (how it ended, when, what is left).
+	var site: Dictionary = SocietyView.ruin_on(_state, cell)
 	if not site.is_empty():
-		_heading(_inspector_body, "An old village site")
+		_heading(_inspector_body, SocietyView.ruin_title(site))
 		_add_line(String(site.get("clue", "")))
-		var who := String(site.get("people_name", "its people"))
-		_note(_inspector_body, "%s%s keep their village above the flood line, on the valley side." % [who.left(1).to_upper(), who.substr(1)])
+		for line in SocietyView.ruin_lines(site):
+			_add_line(String(line))
+		if int(site.get("kind", 0)) == 2:
+			var who := String(site.get("people_name", "its people"))
+			_note(_inspector_body, "%s%s keep their village above the flood line, on the valley side." % [who.left(1).to_upper(), who.substr(1)])
 		var record_id: int = int(site.get("record", -1))
 		if record_id >= 0:
 			_button(_inspector_body, "Trace it in the record", func(): main.show_record_chain(record_id))

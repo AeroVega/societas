@@ -39,7 +39,7 @@ void fragment() {
 		float cam_d_km = distance(CAMERA_POSITION_WORLD, v_world_pos) * planet_km;
 		float fade_in = smoothstep(mark_handoff_km.x, mark_handoff_km.y, cam_d_km);
 		float horizon_fade = 1.0 - smoothstep(1450.0, 1800.0, cam_d_km);
-		float feather = 1.0 - smoothstep(0.35, 1.0, v_radial);
+		float feather = 1.0 - smoothstep(0.88, 1.0, v_radial);   // the ring spans 0.62 to 0.86 of the radius
 		float zoom_fade = 1.0 - smoothstep(0.25, 0.68, u_zoom_blend);
 		alpha *= fade_in * horizon_fade * feather * zoom_fade * 0.85;
 	}

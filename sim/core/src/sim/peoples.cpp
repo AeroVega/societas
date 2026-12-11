@@ -9,6 +9,7 @@
 #include <numeric>
 #include <queue>
 
+#include "societas/sim/ruins.h"
 #include "societas/util/rng.h"
 #include "society_internal.h"
 
@@ -153,15 +154,32 @@ void Mark::save(ByteWriter &w) const {
     w.put(myth);
     w.put(record);
     w.put_string(clue);
+    w.put(static_cast<int32_t>(cause));
+    w.put<uint8_t>(burned ? 1 : 0);
+    w.put(material);
+    w.put(reclaim);
+    w.put(works);
+    w.put(homes);
+    w.put(level);
+    w.put(later_years);
+    w.put(later_people);
 }
 
 bool Mark::load(ByteReader &r, int cells) {
-    int32_t k = 0;
+    int32_t k = 0, c = 0;
+    uint8_t b = 0;
     if (!r.get(cell) || !get_finite(r, years) || !r.get(k) || k < 0 || k > kLastMarkKind || !r.get(people) ||
         !r.get(toward) || toward < -1 || toward >= cells || !r.get(group) || !r.get(myth) || !r.get(record) ||
         !r.get_string(clue, 4096))
         return false;
+    if (!r.get(c) || c < 0 || c > kLastRuinCause || !r.get(b) || !r.get(material) || material < 0 || material > 3 ||
+        !r.get(reclaim) || !(reclaim >= 0.0f && reclaim <= 1.0f) || !r.get(works) || works >= 64u || !r.get(homes) ||
+        homes < 0 || homes > 1000 || !r.get(level) || level < 0 || level > 3 || !get_finite(r, later_years) ||
+        !r.get(later_people))
+        return false;
     kind = static_cast<MarkKind>(k);
+    cause = static_cast<RuinCause>(c);
+    burned = b != 0;
     return cell >= 0 && cell < cells;
 }
 
@@ -644,12 +662,8 @@ void yearly_peoples(Ctx &x) {
     s.river_moves.erase(std::remove_if(s.river_moves.begin(), s.river_moves.end(),
                                        [&](const RiverMove &m) { return x.now - m.years > rivers::kTraceYears; }),
                         s.river_moves.end());
-    s.marks.erase(std::remove_if(s.marks.begin(), s.marks.end(),
-                                 [&](const Mark &m) {
-                                     // An old village site stays (sprint 8): the land keeps it longer than anyone's memory.
-                                     return m.kind != MarkKind::OldVillage && x.now - m.years > peoples::kMarkYears;
-                                 }),
-                  s.marks.end());
+    // Ruins wear by the years since and their material (sim/ruins.h), not by a fixed span; the cap holds.
+    ruins::age_marks(s, world.grid(), x.now);
     if (s.groups.empty()) return;
     const size_t n = s.groups.size();
     const HexGrid &grid = world.grid();
@@ -973,7 +987,9 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
     raided(x, *rich, raider, killed);  // knowledge travels: palisades, the dead, a grudge
     rich->raided_years = x.now;
     rich->raided_by = raider;
-    s.marks.push_back(Mark{rich->cell, x.now, MarkKind::Burned, target});
+    // The place's ruin, taken while it stands: one mark for the burning and, if they leave, the leaving.
+    Mark ruin = ruin_mark(x, *rich, RuinCause::Raid, true, MarkKind::Burned);
+    const std::string old_place = rich->place;
     // Too little left to live on: they leave, away from the raiders.
     std::string fled;
     int targets_people = 0;
@@ -995,9 +1011,8 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
             }
         }
         if (best >= 0) {
-            const int old = rich->cell;
             relocate(x, *rich, best);
-            s.marks.push_back(Mark{old, x.now, MarkKind::Abandoned, target});
+            ruin.kind = MarkKind::Abandoned;
             fled = " The survivors abandoned it and fled to " + rich->place + ".";
         }
     }
@@ -1030,6 +1045,13 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
     if (e == &fresh) c.raid_record = s.add(fresh).id;
     else c.raid_record = c.threat_record;
     c.threat_record = -1;
+    ruin.record = c.raid_record;
+    ruin.clue = "The village of " + old_place + ", raided in year " + thousands(year_number(x, x.now)) + " by " + who(x, raider) +
+                ": " + people_words(killed) + " died, and it burned." +
+                (ruin.kind == MarkKind::Abandoned
+                     ? " With too little food left to stay, its survivors left it empty and fled to " + rich->place + "."
+                     : std::string(" Its people stayed and rebuilt."));
+    ruins::add_mark(s, std::move(ruin));
     notify(x, kInterruptRaid, sentence(who(x, raider)) + " raid " + who(x, target) + ": " + e->cause, true, at, -1);
 }
 
@@ -1179,7 +1201,7 @@ void end_war(Ctx &x, Contact &c, const Shared &sh, const std::string &why) {
 
 // A village of the weaker side leaves the shared ground: away from the
 // other side, to free land; or, with none, to its own people's nearest village.
-bool leave_front(Ctx &x, Group &g, const std::vector<Group *> &enemy) {
+bool leave_front(Ctx &x, const Contact &c, Group &g, const std::vector<Group *> &enemy) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     const int old = g.cell;
@@ -1203,11 +1225,20 @@ bool leave_front(Ctx &x, Group &g, const std::vector<Group *> &enemy) {
             best = c2;
         }
     }
-    s.marks.push_back(Mark{old, x.now, MarkKind::Burned, g.people});
+    // The village's ruin, taken while it stands: one mark for the burning and, if they leave, the leaving.
+    Mark ruin = ruin_mark(x, g, RuinCause::War, true, MarkKind::Burned);
+    ruin.record = c.war_record;
+    const std::string where = "The village of " + g.place + ", in the war between " + who(x, c.a) + " and " + who(x, c.b) + ", ";
+    const std::string year = " in year " + thousands(year_number(x, x.now));
+    auto leave = [&]() {
+        ruin.kind = MarkKind::Abandoned;
+        ruin.clue = where + "left" + year + ", burned, when the front moved past it.";
+        ruins::add_mark(s, ruin);
+        return true;
+    };
     if (best >= 0) {
         relocate(x, g, best);
-        s.marks.push_back(Mark{old, x.now, MarkKind::Abandoned, g.people});
-        return true;
+        return leave();
     }
     // No free land: the survivors go to their own people's nearest village
     // farther from the fighting, and the village is left empty (it goes at
@@ -1217,13 +1248,16 @@ bool leave_front(Ctx &x, Group &g, const std::vector<Group *> &enemy) {
         if (o.people == g.people && o.id != g.id && o.population > 0.0 && from_enemy(o.cell) > now_d &&
             (!to || world.distance_km(o.cell, old) < world.distance_km(to->cell, old)))
             to = &o;
-    if (!to) return false;  // nowhere to go: they stay, and fight on
+    if (!to) {  // nowhere to go: they stay, and fight on
+        ruin.clue = where + "burned" + year + "; its people stayed and fought on.";
+        ruins::add_mark(s, std::move(ruin));
+        return false;
+    }
     to->population += g.population;
     to->stores += g.stores;
     g.population = 0.0;
     g.stores = 0.0;
-    s.marks.push_back(Mark{old, x.now, MarkKind::Abandoned, g.people});
-    return true;
+    return leave();
 }
 
 // One season of war, or of the pressure that leads to it.
@@ -1283,7 +1317,7 @@ void war_season(Ctx &x, Contact &c, const LandUse &lu) {
         Group *last = weak.front();
         for (Group *g : weak)
             if (g->population * g->food_year < last->population * last->food_year) last = g;
-        if (leave_front(x, *last, a_gives ? fb : fa)) (a_gives ? c.war_left_a : c.war_left_b) += 1;
+        if (leave_front(x, c, *last, a_gives ? fb : fa)) (a_gives ? c.war_left_a : c.war_left_b) += 1;
         c.war_push += a_gives ? -war::kPushVillage : war::kPushVillage;
     }
     // The side that went to war, at ease for two years: they make peace.

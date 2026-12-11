@@ -14,14 +14,26 @@
 #   settlement, and its name over its biggest place.
 # - Routes between peoples that have met: pale where they only meet, amber
 #   with traffic moving along it where they trade, red where they raid.
-# - Burned and abandoned places after a raid, fading over decades.
+# - Places left after a raid, a war or a flood, as quiet broken rings (see Ruins That Remain below).
 # - Voices: a few of the latest, close up, by the place that spoke.
 # - The river tool's preview: the new course in blue, the old bed in sand.
 # Sprint 8:
 # - A village whose people remember a flood there stands above the flood
 #   line, toward its higher side; its old site stays on the riverbank as
 #   the footings of houses on a patch of bare ground, joined to the village
-#   by a worn path, and labelled close up. Old sites never fade.
+#   by a worn path, and labelled close up. (Old sites now draw as ruins, below.)
+# Ruins That Remain:
+# - Every mark in the snapshot is a ruin: a place someone left or burned, kept for centuries and
+#   thinning stage by stage (fresh, weathered, overgrown, a mound, a trace). Close up, PlacesView
+#   draws its houses, the cause's piece and the works that outlast it. From the regional zoom out
+#   (and over the globe) a ruin is only a quiet, low-contrast broken ring of weathered stone
+#   colour (a little cooler for a flood, darker for a fire), smaller than a settlement's marker, with no
+#   badge, glow or label, and fading with the age the simulation gives (the trace is nearly gone), so it
+#   reads as old and is not taken for a living place or for trouble. The rings are redrawn only
+#   when a ruin's stage steps, not every frame.
+# - Every ruin still showing can be pointed at and clicked, close up or from afar, whatever ended it:
+#   the tip names how it ended, when it was left and how long ago, who lived there, what is left of it,
+#   any later people who settled beside it, and a click opens the record (ruin_lines, ruin_at).
 class_name SocietyView
 extends Node3D
 
@@ -244,8 +256,7 @@ func setup(main_node: Node) -> void:
 	_lands.visible = false
 	_marks_mat = ShaderMaterial.new()
 	_marks_mat.shader = load("res://assets/shaders/far_mark.gdshader")
-	_marks_mm = _disc_multimesh("Marks", 0.9)
-	(_marks_mm.multimesh.mesh as CylinderMesh).material = _marks_mat
+	_marks_mm = _ring_multimesh("Marks", _marks_mat)
 	_cones = _cone_multimesh("Volcanoes", 0.25, 1.0, 1.0)
 	_plumes = _cone_multimesh("Steam", 0.9, 0.35, 0.45)
 	_traffic = MultiMeshInstance3D.new()
@@ -1065,6 +1076,41 @@ func _disc_multimesh(node_name: String, alpha: float) -> MultiMeshInstance3D:
 	return inst
 
 
+# A broken ring lying on the ground (unit radius): seven arcs of weathered stone with gaps, the mark of a ruin.
+func _ring_multimesh(node_name: String, material: Material) -> MultiMeshInstance3D:
+	var verts := PackedVector3Array()
+	var arcs := 7
+	var span := TAU / float(arcs) * 0.72
+	var steps := 3
+	for k in arcs:
+		var a0 := TAU * float(k) / float(arcs)
+		for i in steps:
+			var t0 := a0 + span * float(i) / float(steps)
+			var t1 := a0 + span * float(i + 1) / float(steps)
+			var i0 := Vector3(cos(t0) * 0.62, 0.02, sin(t0) * 0.62)
+			var o0 := Vector3(cos(t0) * 0.86, 0.02, sin(t0) * 0.86)
+			var i1 := Vector3(cos(t1) * 0.62, 0.02, sin(t1) * 0.62)
+			var o1 := Vector3(cos(t1) * 0.86, 0.02, sin(t1) * 0.86)
+			verts.append_array([i0, o0, o1, i0, o1, i1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, material)
+	var inst := MultiMeshInstance3D.new()
+	inst.name = node_name
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	inst.multimesh = mm
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	add_child(inst)
+	return inst
+
+
 func _line_instance(node_name: String) -> MeshInstance3D:
 	var inst := MeshInstance3D.new()
 	inst.name = node_name
@@ -1630,24 +1676,43 @@ func _mesh_of(verts: PackedVector3Array, cols: PackedColorArray) -> ArrayMesh:
 	return mesh
 
 
-# Burned and abandoned places, fading over the decades they show.
+# How far a ruin has worn, 0 fresh to 1 gone, by the simulation's own stage (the houses' or, if the
+# works outlast them, the works').
+static func ruin_wear(m: Dictionary) -> float:
+	var houses := (float(m.get("stage", 0)) + float(m.get("stage_t", 0.0))) / 5.0
+	if int(m.get("works", 0)) == 0:
+		return houses
+	return minf(houses, (float(m.get("works_stage", 0)) + float(m.get("works_stage_t", 0.0))) / 5.0)
+
+
+# Whether anything of it is still drawn: its houses (a fading trace until 85% through the last stage) or its works.
+static func ruin_drawn(m: Dictionary) -> bool:
+	if int(m.get("stage", 0)) < 4 or float(m.get("stage_t", 0.0)) <= 0.85:
+		return true
+	return int(m.get("works", 0)) != 0 and (int(m.get("works_stage", 0)) < 4 or float(m.get("works_stage_t", 0.0)) <= 0.8)
+
+
+# Ruins as quiet broken rings from the regional zoom out, fading with age. They are redrawn when a
+# ruin's stage steps (a tenth of the way through the five), not every frame.
 func _sync_land_marks(state: Dictionary) -> void:
 	var marks: Array = []
+	var steps := PackedInt32Array()
 	for m in state.get("society", {}).get("marks", []):
-		if int(m["kind"]) != 2:  # old village sites are drawn on their own (sprint 8)
+		if ruin_drawn(m):
 			marks.append(m)
+			steps.append(int(ruin_wear(m) * 10.0))
 	if marks.is_empty():
 		if _marks_mm.multimesh.instance_count != 0:
 			_marks_mm.multimesh.instance_count = 0
 		_marks_key = ""
 		_mark_list = []
+		_mark_points = PackedVector3Array()
 		return
 	var close: bool = main.region_view.active
 	var places_on := close and places.active()
 	if _marks_mat != null:
 		_marks_mat.set_shader_parameter("places_on", 1.0 if places_on else 0.0)
-	var now: float = state.get("era_years", 0.0)
-	var key := "%d|%s|%s|%.3f|%d" % [marks.size(), str(close), str(places_on), _exaggeration(), int(now / 5.0)]
+	var key := "%d|%s|%s|%.3f|%d" % [marks.size(), str(close), str(places_on), _exaggeration(), hash(steps)]
 	if key == _marks_key:
 		return
 	_marks_key = key
@@ -1663,22 +1728,27 @@ func _sync_land_marks(state: Dictionary) -> void:
 	var lift := 70.0 * _exaggeration() / (_planet_km() * 1000.0)
 	for i in marks.size():
 		var m: Dictionary = marks[i]
-		var age := clampf((now - float(m["years"])) / 40.0, 0.0, 1.0)
-		var burned: bool = int(m["kind"]) == 0
-		var c := Color(0.16, 0.08, 0.06) if burned else Color(0.55, 0.55, 0.55)
-		c.a = 0.95 * (1.0 - age) + 0.15
-		mm.set_instance_transform(i, _disc_at(points[i] if i < points.size() else dirs[i], (16.0 if close else 30.0) * (1.0 if burned else 0.8), lift))
+		var wear := ruin_wear(m)
+		var c := RUIN_RING
+		if int(m.get("cause", 0)) == 2:
+			c = RUIN_RING_FLOOD
+		elif bool(m.get("burned", false)):
+			c = RUIN_RING_BURNED
+		c.a = 0.5 * pow(1.0 - wear, 1.3) + (0.03 if wear < 0.95 else 0.0)
+		var km := (13.0 if close else 26.0) * clampf(0.75 + 0.07 * float(m.get("homes", 3)), 0.9, 1.35)
+		mm.set_instance_transform(i, _disc_at(points[i] if i < points.size() else dirs[i], km, lift))
 		mm.set_instance_color(i, c)
 
 
-# Keep the hit locations for old sites so the player can trace their history.
+# The places the pointer can find a ruin at, close up where they are drawn (PlacesView sets a ruin
+# beside a living place); kept for the tip and the click.
 func _sync_old_sites(state: Dictionary) -> void:
 	var sites: Array = []
 	for m in state.get("society", {}).get("marks", []):
-		if int(m["kind"]) == 2:
+		if ruin_drawn(m):
 			sites.append(m)
 	var close: bool = main.region_view.active
-	var key := "%s|%.3f" % [str(close), _exaggeration()]
+	var key := "%s|%.3f|%d" % [str(close), _exaggeration(), places.ruin_serial if places != null else 0]
 	if key == _sites_key and sites == _site_list:
 		return
 	_sites_key = key
@@ -1688,16 +1758,54 @@ func _sync_old_sites(state: Dictionary) -> void:
 		return
 	var dirs := PackedVector3Array()
 	for m in sites:
-		dirs.append(m["direction"])
+		dirs.append(places.ruin_sites.get(PlacesView.ruin_key(m), m["direction"]))
 	var known: Array = _known()
 	_site_points = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
 
 
+# A flood's old village site on a cell (the Sprint 8 inspector's).
 static func old_site_at(state: Dictionary, cell: int) -> Dictionary:
 	for m in state.get("society", {}).get("marks", []):
 		if int(m["kind"]) == 2 and int(m.get("cell", -1)) == cell:
 			return m
 	return {}
+
+
+# Any ruin still drawn on a cell (a flood's site first): the inspector's.
+static func ruin_on(state: Dictionary, cell: int) -> Dictionary:
+	var found := {}
+	for m in state.get("society", {}).get("marks", []):
+		if int(m.get("cell", -1)) == cell and ruin_drawn(m) and (found.is_empty() or int(m["kind"]) == 2):
+			found = m
+	return found
+
+
+# What a ruin is called, by how it ended: "Burned village" where the people stayed and rebuilt, "Village
+# left after a raid" or "Village left in war" where they went, "Old village site" for the flood's.
+static func ruin_title(m: Dictionary) -> String:
+	match int(m.get("cause", 0)):
+		2:
+			return "Old village site"
+		1:
+			return "Village left in war"
+	return "Burned village" if int(m.get("kind", 0)) == 0 else "Village left after a raid"
+
+
+# The lines under the title: when, who, what is left, who came after.
+static func ruin_lines(m: Dictionary) -> Array:
+	var verb := "Burned" if int(m.get("kind", 0)) == 0 else "Left"
+	var ago := float(Game.part2_years(float(m.get("age_years", 0.0))))
+	var about := "less than a year" if ago < 1.0 else ("about %d year%s" % [roundi(ago), "" if roundi(ago) == 1 else "s"] if ago < 10.0 else "about %d years" % (roundi(ago / 5.0) * 5))
+	var lines: Array = ["%s in year %d · %s ago" % [verb, Game.part2_year(float(m["years"])), about]]
+	var who := String(m.get("people_name", ""))
+	if who != "":
+		lines.append("Home of " + who)
+	var left := String(m.get("left", ""))
+	if left != "":
+		lines.append("What is left: " + left)
+	if float(m.get("later_years", -1.0)) >= 0.0 and String(m.get("later_people_name", "")) != "":
+		lines.append("Later, %s settled beside it in year %d" % [m["later_people_name"], Game.part2_year(float(m["later_years"]))])
+	return lines
 
 
 # Quiet markers are independent of settlement labels and open a role's history.
@@ -1996,6 +2104,9 @@ func _sync_river_preview(state: Dictionary) -> void:
 # --- Sprint 9: pins where time stopped, and what the pointer is over --------------------------
 
 const HUNGER_MARK := Color(0.95, 0.36, 0.28)
+const RUIN_RING := Color(0.80, 0.76, 0.68)          # weathered stone, desaturated: unlike a settlement's warm disc or a trouble badge
+const RUIN_RING_BURNED := Color(0.62, 0.57, 0.52)   # darker where fire took it
+const RUIN_RING_FLOOD := Color(0.72, 0.78, 0.80)    # a little cooler where the water did
 
 
 # A pin on the land where something stopped time: an icon and a word or two;
@@ -2114,16 +2225,20 @@ func _sync_focus_path() -> void:
 
 func ruin_at(screen: Vector2) -> Dictionary:
 	var cam := get_viewport().get_camera_3d()
-	if _site_list.is_empty() or not main.region_view.active or cam == null:
+	var close: bool = main.region_view.active
+	# Close up the ruins are where PlacesView drew them; from afar, where their rings are.
+	var marks: Array = _site_list if close else _mark_list
+	var points := _site_points if close else _mark_points
+	if marks.is_empty() or cam == null:
 		return {}
-	var nearest := 15.0
+	var nearest := 15.0 if close else 10.0
 	var ruin := {}
-	for i in mini(_site_list.size(), _site_points.size()):
-		var p := _screen_point(cam, _site_points[i])
+	for i in mini(marks.size(), points.size()):
+		var p := _screen_point(cam, points[i])
 		var distance := p.distance_to(screen)
 		if distance < nearest:
 			nearest = distance
-			ruin = _site_list[i]
+			ruin = marks[i]
 	for i in mini(_settle_groups.size(), _settle_points.size()):
 		if _screen_point(cam, _settle_points[i]).distance_to(screen) < nearest:
 			return {}
@@ -2159,8 +2274,10 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 	var close: bool = main.region_view.active
 	var site := ruin_at(screen)
 	if not site.is_empty():
-		return {"icon": "village", "colour": UiTheme.MUTED, "title": "Old village site",
-			"lines": ["Left in year %d" % Game.part2_year(float(site["years"])), "Click to read its history"]}
+		var tip_lines := ruin_lines(site)
+		tip_lines.append("Click to read its history")
+		return {"icon": "raid" if bool(site.get("burned", false)) else "village", "colour": UiTheme.MUTED,
+			"title": ruin_title(site), "lines": tip_lines}
 	# The nearest settlement within reach of the pointer.
 	var best := -1
 	var best_d := 18.0 if close else 12.0
@@ -2191,14 +2308,6 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		lines.append_array(TradeView.village_lines(g, so, main.sim.get_economy(int(g["id"]))))  # sprint 11: what they make and trade
 		return {"people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
-	for i in mini(_mark_list.size(), _mark_points.size()):
-		var p := _screen_point(cam, _mark_points[i])
-		if p.x > -1e8 and p.distance_to(screen) < (18.0 if close else 10.0):
-			var m: Dictionary = _mark_list[i]
-			var burned: bool = int(m["kind"]) == 0
-			return {"icon": "raid" if burned else "village", "colour": HUNGER_MARK if burned else UiTheme.MUTED,
-				"title": "Burned village" if burned else "Abandoned village",
-				"lines": ["%s · year %d" % [names.get(int(m.get("people", -1)), ""), Game.part2_year(float(m["years"]))]]}
 	if Game.settings.show_routes:
 		# Sprint 11: a trade route under the pointer.
 		var trade_tip: Dictionary = trade.hover_info(screen, cam, so)

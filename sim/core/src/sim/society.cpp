@@ -388,12 +388,12 @@ RecordEntry &Society::add(RecordEntry e) {
     if (e.updated_years == 0.0) e.updated_years = e.years;
     if (record.size() >= society::kMaxRecord) {
         // Sprint 8: the entries an old village site traces back to stay (a
-        // few hops along their causes), so the place can still be read.
+        // few hops along their causes), so the place can still be read. Every
+        // other ruin keeps the entry that tells its ending (Ruins That Remain).
         std::vector<int32_t> kept;
         for (const Mark &m : marks) {
-            if (m.kind != MarkKind::OldVillage) continue;
             int32_t id = m.record;
-            for (int hop = 0; hop < 6 && id >= 0; ++hop) {
+            for (int hop = 0; hop < (m.kind == MarkKind::OldVillage ? 6 : 1) && id >= 0; ++hop) {
                 const RecordEntry *at = entry(id);
                 if (!at) break;
                 kept.push_back(id);

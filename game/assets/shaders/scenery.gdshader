@@ -17,6 +17,10 @@
 //     breathing where they are hungry (HUNGRY);
 //   - grey, sinking and grown over where a place was left (ABANDONED), and
 //     charred where it burned (BURNED), less so as the decades pass;
+//   - a ruin (RUIN, kind 3: the ruins family, Ruins That Remain) has its own forms by material and
+//     stage, so it keeps its own colours (a people's wall colour on its daub) and only settles a
+//     little into the ground as the age fraction (progress through the stage) runs, its works
+//     flatter as they age; charred (with BURNED) only while it is fresh;
 //   - trees cleared where the core has fields or many people (CLEARABLE);
 //   - crops short and green, then tall and ripe, by the society's own
 //     season, stubble in the lean season; thin where the harvest is poor
@@ -75,6 +79,7 @@ const int HEARTH = 16384;   // tested under kind == 6 only; its own bit, not LAN
 const int STYLED = 262144;  // the seed's integer part is a people id: its wall, roof, trim and accent colours (kinds 1 and 3)
 const int BUFF_RED = 65536;  // kind 3 rock slots: desert rock, red-buff
 const int BUFF_PALE = 131072; // paler buff
+const int RUIN = 32768;     // tested under kind == 3 only (the bit PURPLE uses under kind 7): a ruin's model, the age fraction its progress
 const int PURPLE = 32768;   // tested under kind == 7 only: lupin spikes and heather bloom (the paint slot) turn purple
 
 varying vec2 v_sry;   // palette slot, palette row (the biome)
@@ -179,7 +184,11 @@ void vertex() {
 		if ((v_flags & HARVEST) != 0 && society_season < 3.0) scale = 0.0;
 	}
 	// A left place sinks into the ground over the decades.
-	if ((v_flags & (ABANDONED | BURNED)) != 0) {
+	if (kind == 3 && (v_flags & RUIN) != 0) {
+		// A ruin's form is its stage's; within the stage it settles a little and flattens.
+		VERTEX.y -= v_age * 0.3;
+		VERTEX.y *= 1.0 - 0.5 * v_age;
+	} else if ((v_flags & (ABANDONED | BURNED)) != 0) {
 		VERTEX.y -= v_age * 1.4;
 		VERTEX.y *= 1.0 - 0.45 * v_age;
 	}
@@ -301,6 +310,18 @@ void fragment() {
 		col = mix(col, vec3(g) * vec3(0.92, 0.94, 0.90), 0.6) * 0.82;
 		float top = smoothstep(0.35, 0.9, dot(normalize(v_normal_ws), v_up));
 		col = mix(col, texelFetch(palette, ivec2(14, clamp(row, 0, 15)), 0).rgb, top * (0.35 + 0.5 * v_age));
+	}
+	if (kind == 3 && (v_flags & RUIN) != 0) {
+		// Weathering: paler and greyer as the stage runs, a little moss on the tops.
+		float g = dot(col, vec3(0.3, 0.59, 0.11));
+		col = mix(col, vec3(g), 0.2 + 0.25 * v_age) * 0.94;   // never as bright as a lived-in place, even fresh
+		float top = smoothstep(0.35, 0.9, dot(normalize(v_normal_ws), v_up));
+		if (slot != 14 && slot != 13) col = mix(col, texelFetch(palette, ivec2(14, clamp(row, 0, 15)), 0).rgb, top * 0.3 * v_age);
+		if (slot == 13) {
+			// Char (the scorch a fire leaves): dark ash, not a hole, and it greens over as the years pass.
+			col = max(col, vec3(0.13, 0.115, 0.1));
+			col = mix(col, texelFetch(palette, ivec2(14, clamp(row, 0, 15)), 0).rgb * 0.9, smoothstep(0.05, 0.8, v_age) * 0.92);
+		}
 	}
 	if ((v_flags & BURNED) != 0 && (slot == 5 || slot == 6 || slot == 7 || slot == 0)) {
 		col = mix(col, vec3(0.06, 0.05, 0.045), 0.85 * (1.0 - 0.6 * v_age));

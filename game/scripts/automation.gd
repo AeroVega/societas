@@ -41,6 +41,7 @@
 #   --landscape-shots=<dir> [--save=<path>] [--reference=<frames.json>] [--landscape-mode=stills|timing|clip|badges]  matched regional terrain captures
 #   --far-view-shots=<dir> [--save=<path>] [--reference=<camera.json>] [--far-view-mode=measure|timing|clip|stills|reopen|all] [--graphics=0|1|2]  far-view scenery captures and timings
 #   --richer-shots=<dir> --save=<path> [--views=<json>] [--stage=shots|survey] [--graphics=0|1|2]  A Richer Landscape galleries, labels off (scripts/landscape_shots.gd)
+#   --ruin-shots=<dir> --save=<path> [--stage=inventory|causes|ageing|resettled|regional|check]  Ruins That Remain: the ruins in a save by cause, age and layer, and the view-side check (scripts/ruin_shots.gd, tools/ruins-that-remain.ps1)
 #   --look-shots=<dir> --save=<path> [--stage=audit|recognition] [--graphics=0|1|2]  Peoples You Can Tell Apart: each people's town at three zooms, and meeting places, labels off (scripts/look_shots.gd)
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
@@ -120,6 +121,11 @@ func _process(_delta: float) -> void:
 		var look_code: int = await load("res://scripts/look_shots.gd").new().run(
 			main, opts["look-shots"], String(opts.get("save", "")), String(opts.get("stage", "audit")))
 		get_tree().quit(look_code)
+		return
+	elif opts.has("ruin-shots"):
+		var ruin_code: int = await load("res://scripts/ruin_shots.gd").new().run(
+			main, opts["ruin-shots"], String(opts.get("save", "")), String(opts.get("stage", "inventory")))
+		get_tree().quit(ruin_code)
 		return
 	elif opts.has("far-view-shots"):
 		var drv = load("res://tests/far_view_capture.gd")

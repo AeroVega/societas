@@ -15,6 +15,8 @@ The brief this sprint started from is in the history of this file (`peoples-you-
 | Save | [peoples_apart_y1100.societas](peoples-you-can-tell-apart/peoples_apart_y1100.societas): year 1100, 7 peoples, 192 villages, 13 contacts; 10,290,733 B; SHA-256 `8b28a64c4f7121e54c14a76962a27d0496c0b2dcf67061f148985b82536dd95d` |
 | Captures | `--look-shots=<dir> --save=<save> --stage=audit\|recognition` ([look_shots.gd](../../game/scripts/look_shots.gd)); `main` in a scratch worktree of `aac0ad8` with its own build, the branch in this one, the same save |
 
+Note (Ruins That Remain): the committed save was regenerated at save version 20 and now has SHA-256 `2ae45894b3aed1cbe18b2a0e64c07d8e41e5a92283f08abc93937c369fdcfa13` (10,351,049 B). The SHA and size above are for the version 19 file at `aac0ad8`.
+
 ### Why seed 22
 
 At `aac0ad8` the default world (seed 1) stays **one people for 2,500 years**. Since #50 keeps every group within the 1,500 km known land, the 192-village cap fills that land before any cluster is out of touch long enough to part. Of the seeds surveyed (1 to 8 to year 2500, 9 to 16 to 900, 17 to 80 to 1200), only 22, 28, 45, 53, 54 and 74 ever hold more than one people, and only seed 22 reaches seven. That is a finding about the society rules, not this sprint's work. A player on most worlds will never see a second people, so this sprint's work shows only where peoples part. [The audit](peoples-you-can-tell-apart/audit.md) has the survey.

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "doctest/doctest.h"
+#include "societas/sim/ruins.h"
 #include "societas/sim/simulation.h"
 #include "societas/util/half.h"
 
@@ -245,6 +246,39 @@ TEST_CASE("a deadly flood nobody answered is remembered: villages on its flood g
     for (const Mark &mk : s.marks) texts.push_back(mk.clue);
     for (const std::string &t : texts)
         for (const char *w2 : {"you", "You", "god", "God", "pray", "player"}) CHECK_MESSAGE(t.find(w2) == std::string::npos, t);
+}
+
+TEST_CASE("an old village site is a ruin of the flood: it keeps what the village was, its record and a clue") {
+    Flooded f;
+    flood_a_village(f, 0.8, 0.1, 5000.0);
+    const Society &s = f.s;
+    const Mark *site = old_village(s);
+    REQUIRE(site != nullptr);
+    const RecordEntry *moved = find_title(s, "Above the flood line");
+    REQUIRE(moved != nullptr);
+    CHECK(site->cause == RuinCause::Flood);
+    CHECK(!site->burned);
+    CHECK(site->record == moved->id);
+    CHECK(!site->clue.empty());
+    CHECK((site->material >= 0 && site->material <= 3));
+    CHECK(site->homes >= 1);
+    const Group *village = s.group(site->group);
+    REQUIRE(village != nullptr);
+    INFO("the village farms: " << (village->way == Way::Farming) << ", works " << site->works);
+    CHECK(((site->works & ruins::kFields) != 0u) == (village->way == Way::Farming));  // farmers on the flood ground keep their fields
+    CHECK(site->myth >= 0);
+    // Every mark has the entry that tells it and a clue.
+    for (const Mark &m : s.marks) {
+        CHECK(m.record >= 0);
+        CHECK(!m.clue.empty());
+    }
+    // A village that was there before its people moved is not a later layer on its own old site.
+    CHECK(site->later_years < 0.0);
+    // The old site outlasts the 40 years the burned and abandoned places used to show.
+    Flooded g;
+    flood_a_village(g, 0.8, 0.1, 5000.0);
+    run_seasons(g.s, g.w, g.sp, 4 * 60);
+    CHECK(old_village(g.s) != nullptr);
 }
 
 TEST_CASE("not enough cause, no memory: a flood that kills only a few leaves no story, no move and no trace") {

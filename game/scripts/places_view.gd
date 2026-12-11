@@ -20,8 +20,20 @@
 #   carries much, each way once however many routes share it (the coloured
 #   line and its moving goods stay the trade's own mark; the road says only
 #   that the way is used).
-# - Villages left or burned in a raid stand roofless (grey, or charred), and
-#   sink and grow over in the forty years their mark fades.
+# - Ruins That Remain: every mark is a place someone left or burned, drawn as what it has become
+#   by the years the simulation gives it. Its houses (as many as it had, up to eight, laid out
+#   like a village of its size) are the models of the people's wall material (timber, daub, mud
+#   brick, stone) at its stage: fresh and roofless (charred if it burned), weathered, overgrown,
+#   a low mound, then a faint trace that shrinks to nothing; within a stage the shader settles and
+#   greys the model, so a stage runs into the next. The cause leaves its piece while the houses
+#   stand: scorch and breach where fire took it, silt and a watermark on the river side where a
+#   flood did (away from where the village moved), the emptied granary after a raid. What outlasts
+#   houses is drawn by the works' own, slower stage and thins and flattens as it goes: a road bed
+#   a few lengths toward the nearest living place or other ruin, field banks, terrace banks, canal
+#   beds, landing posts at the water (or a dry landing where none is), the collapsed courses of a stone ring wall (a rotted palisade leaves nothing).
+#   A ruin keeps its people's wall colour. A living place on or beside a ruin's cell does not hide it:
+#   the old footings are set outside the town's ring and fields (away from the side a flooded village
+#   moved to), so both show. Each ruin is its own layout slot, so one ageing lays out only itself.
 # Scenery (decoration that claims nothing): baskets, rope coils and
 # woodpiles; drystone field walls, and terraces where the land is high;
 # the jetty's posts.
@@ -134,6 +146,8 @@ var _serial := 0
 var _mk_sig := {}                   # mesh key -> the chunks its buffer holds
 var enabled := true
 var instances_drawn := 0
+var ruin_sites := {}                # ruin_key -> where its models stand (beside a living place, not under it), for the pointer
+var ruin_serial := 0                # changes whenever ruin_sites does
 var harbours := {}                  # group id -> "busy" | "idle" (for captures and checks)
 var _seen_version := -1
 var _due := {}                      # the latest snapshot, checked on the frame after it arrived
@@ -273,6 +287,8 @@ func clear() -> void:
 	_mk_sig.clear()
 	_food_key = ""
 	harbours.clear()
+	ruin_sites.clear()
+	ruin_serial += 1
 	_site_cache.clear()
 	_solids = null
 	_road_solids = null
@@ -522,7 +538,7 @@ func _layout(state: Dictionary) -> void:
 	land.sort()
 	want["roads"] = ["%s|%s" % [geo, ",".join(land)], "roads", null, main.region_view.target]
 	want["harbours"] = ["%s|%s" % [geo, ",".join(sea)], "harbours", null, main.region_view.target]
-	want["marks"] = ["%s|%d|%d" % [geo, so.get("marks", []).size(), int(now / 2.0)], "marks", null, main.region_view.target]
+	_want_ruins(want, so, geo)
 	for slot in _slots.keys():
 		if not want.has(slot):
 			if (slot as String).begins_with("g"):
@@ -541,8 +557,11 @@ func _layout(state: Dictionary) -> void:
 		if not _slots.has(slot) or _slots[slot]["sig"] != w[0]:
 			_jobs.append([slot, w[0], w[1], w[2], target.distance_to(w[3])])
 	_jobs.sort_custom(func(a, b):
-		if (a[2] == "roads") != (b[2] == "roads"):
-			return b[2] == "roads" # completed building footprints guide road placement
+		# Completed building footprints guide the ruins beside them and the road placement.
+		var ra := _job_rank(String(a[2]))
+		var rb := _job_rank(String(b[2]))
+		if ra != rb:
+			return ra < rb
 		return a[4] < b[4])
 	if _jobs.is_empty() and not _chunks_dirty:
 		return
@@ -564,9 +583,9 @@ func _work() -> void:
 	var ran := false
 	while not _jobs.is_empty() and Time.get_ticks_usec() - t0 < budget:
 		var j: Array = _jobs[0]
-		# A village takes a fraction of the budget; the other jobs take one or a few
+		# A village or a ruin takes a fraction of the budget; the other jobs take one or a few
 		# milliseconds, so they start only at the top of a frame.
-		if ran and String(j[2]) != "village":
+		if ran and not String(j[2]) in ["village", "ruin"]:
 			break
 		var slot: String = j[0]
 		if _solids == null:
@@ -615,8 +634,8 @@ func _work() -> void:
 				var split := _filter_harbour_items(items, slot)
 				items = split[0]
 				_place(split[1])
-			"marks":
-				_marks(_ctx["so"], _ctx["now"], items, biomes, unit, list)
+			"ruin":
+				_ruin(j[3][0], j[3][1], items, biomes, unit, list)
 				items = _on_land(items, slot)
 			"roads":
 				# The roads are laid in pieces across frames.
@@ -1187,33 +1206,270 @@ func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array
 		items.append([chunk, person])
 
 
-# Villages left or burned in raids, with roofless buildings.
-func _marks(so: Dictionary, now: float, items: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
-	var living_cells := {}
+# --- Ruins That Remain: every mark is a place someone left, drawn as what it has become ---------------
+#
+# One slot a ruin (cell, year, kind), so a ruin ageing lays out only itself. The houses are the models of
+# the people's wall material at the stage the simulation gives (fresh, weathered, overgrown, a mound, a
+# trace), a few of them (its homes) laid out like the village was; the cause leaves its piece (scorch
+# and breach after a fire, silt and a watermark after a flood, the emptied granary after a raid); what
+# outlasts houses (a road bed toward the nearest living place or ruin, field and terrace banks, canal
+# beds, landing posts or a dry landing, a ring wall) is drawn by the works' own, slower stage and thins
+# and flattens as it ages. The age fraction in the flags is the progress through the stage: the shader
+# settles and greys the model as it runs, so a stage turns into the next without a jump.
+const RUIN := 32768                 # scenery.gdshader: a ruin's model (kind 3), the age fraction its progress
+const RUIN_MATERIALS := ["daub", "timber", "mudbrick", "stone"]
+const RUIN_STAGES := ["fresh", "weathered", "overgrown"]
+const RUIN_HOMES_MAX := 8
+const RUIN_NEAR_UNITS := 40.0       # a living place this near (layout units) shapes where a ruin's footings stand
+const RUIN_ROAD_UNITS := 45.0       # and a road bed is drawn toward a place no farther than this
+const WORK_ROAD := 1
+const WORK_FIELDS := 2
+const WORK_TERRACES := 4
+const WORK_CANAL := 8
+const WORK_LANDING := 16
+const WORK_WALL := 32
+
+
+static func ruin_key(m: Dictionary) -> String:
+	return "%d_%d_%d" % [int(m.get("cell", -1)), int(float(m.get("years", 0.0))), int(m.get("kind", 0))]
+
+
+static func _job_rank(kind: String) -> int:
+	return 2 if kind == "roads" else (1 if kind == "ruin" else 0)
+
+
+# A living place's centre where its models stand, and the radius of what it has built (layout units).
+func _living_footprint(g: Dictionary) -> Array:
+	var id := int(g["id"])
+	var at: Vector3 = view.village_sites.get(id, SocietyView.village_direction(g).normalized())
+	var tier := maxi(clampi(int(g.get("level", 2)), 0, 3), _pop_tier(g))
+	var reach := 1.55 + 0.24 * float([1, 4, 7, 11][tier]) + (4.2 if int(g.get("way", 0)) == 1 else 2.6)
+	return [at, reach]
+
+
+# The slots of the ruins. A ruin's signature holds its stages (in steps), its works' stage and the
+# living places beside it, so each is laid out again only when one of them changes.
+func _want_ruins(want: Dictionary, so: Dictionary, geo: String) -> void:
+	var seen := {}
+	var live := {}                  # the ruin keys the marks hold now
+	var per_cell := {}              # cell -> how many ruins of it are already listed (a second one stands apart from the first)
+	var towns := []                 # [direction, id, tier] of the places people live in
 	for g in so.get("groups", []):
-		living_cells[int(g["cell"])] = true
+		if int(g.get("home", Home.LEGACY)) in [Home.BAND, Home.CAMP]:
+			continue
+		towns.append([view.village_sites.get(int(g["id"]), SocietyView.village_direction(g).normalized()), int(g["id"]),
+			maxi(clampi(int(g.get("level", 2)), 0, 3), _pop_tier(g))])
+	var near_cos := cos(RUIN_NEAR_UNITS * PLACE_SCALE / _planet_km)
 	for m in so.get("marks", []):
-		var kind := int(m["kind"])
-		var mcell := int(m.get("cell", -1))
-		if kind == 2 or living_cells.has(mcell):
-			continue  # resettled living towns draw living models instead of old raid ruins
+		var base := "ruin_%d_%d_%d" % [int(m.get("cell", -1)), int(float(m.get("years", 0.0))), int(m.get("kind", 0))]
+		var slot := base
+		var n := 1
+		while seen.has(slot):
+			n += 1
+			slot = "%s_%d" % [base, n]
+		seen[slot] = true
 		var at: Vector3 = (m["direction"] as Vector3).normalized()
-		var f := RegionView.frame_at(at)
-		var mb := SceneryView._biome(biomes, mcell)
-		if mb < 0:
-			mb = 8
-		var chunk := _chunk(at, {}, false)
-		list.append(chunk)
-		# A village left (1) or burned (0) in a raid: roofless, sinking as its mark fades.
-		var age := clampf((now - float(m.get("years", now))) / 40.0, 0.0, 0.999)
-		var fl := float(BURNED if kind == 0 else ABANDONED) + age
-		var mk := int(m.get("cell", 0))
-		for k in 4:
-			var a := _hash(mk, k) * TAU
-			var r := (0.6 + 1.4 * _hash(mk, k + 9)) / PLACE_SCALE
-			items.append([chunk, _item("hut/abandoned", at, f, cos(a) * r, sin(a) * r, unit, a, mcell, mb, k, fl)])
-		items.append([chunk, _item("granary/abandoned", at, f, 0.75, -0.25, unit, 0.4, mcell, mb, 5, fl)])
-		items.append([chunk, _item("livestock_pen/abandoned", at, f, -1.1, 0.5, unit, 1.1, mcell, mb, 6, fl)])
+		var beside := PackedStringArray()
+		for t in towns:
+			if at.dot(t[0]) >= near_cos:
+				beside.append("%d:%d" % [t[1], t[2]])
+		var sig := "%s|%d|%d|%d|%d|%d|%s" % [geo, int(m.get("stage", 0)), int(float(m.get("stage_t", 0.0)) * 8.0),
+			int(m.get("works_stage", 0)), int(float(m.get("works_stage_t", 0.0)) * 8.0), int(m.get("homes", 0)), ",".join(beside)]
+		var rank: int = per_cell.get(int(m.get("cell", -1)), 0)
+		per_cell[int(m.get("cell", -1))] = rank + 1
+		want[slot] = [sig + "|%d" % rank, "ruin", [m, rank], at]
+		live[ruin_key(m)] = true
+	# A ruin that has worn away (or been dropped over the cap) leaves no site behind.
+	for k in ruin_sites.keys():
+		if not live.has(k):
+			ruin_sites.erase(k)
+			ruin_serial += 1
+
+
+# Where a ruin stands: on its cell, kept clear of a living place's houses and fields. A later place on
+# or beside it builds where it stands, so the old footings are set outside its ring (away from the side
+# the village moved to, for a flood), not under its houses.
+func _ruin_site(m: Dictionary, rank: int, extent: float, rot: float) -> Vector3:
+	var at := _dry_site((m["direction"] as Vector3).normalized())
+	if rank > 0:
+		# Another ruin on the same cell (a village left twice): set beside the first, not over it.
+		var b := rot + 2.4 * float(rank)
+		at = _dry_site(_offset(at, RegionView.frame_at(at), cos(b) * extent * 1.6 * float(rank), sin(b) * extent * 1.6 * float(rank)))
+	var toward: Vector3 = m.get("toward_direction", Vector3.ZERO)
+	for g in _ctx["so"].get("groups", []):
+		if int(g.get("home", Home.LEGACY)) in [Home.BAND, Home.CAMP]:
+			continue
+		var fp := _living_footprint(g)
+		var vp: Vector3 = fp[0]
+		var need: float = float(fp[1]) + extent + 0.8
+		var gap := at.angle_to(vp) * _planet_km / PLACE_SCALE
+		if gap >= need:
+			continue
+		var f := RegionView.frame_at(vp)
+		var away := at - vp
+		var b := rot
+		if gap > 0.25:
+			b = atan2(away.dot(f[1]), away.dot(f[2]))
+		elif toward != Vector3.ZERO:
+			var from_toward := vp - toward
+			b = atan2(from_toward.dot(f[1]), from_toward.dot(f[2]))
+		at = _dry_site(_offset(vp, f, cos(b) * need, sin(b) * need))
+	return at
+
+
+# The bearing (as _item's x and y) toward the nearest living place or other ruin, or INF if none is near.
+func _ruin_way(m: Dictionary, at: Vector3, f: Array, extent: float) -> float:
+	var best := RUIN_ROAD_UNITS
+	var to := Vector3.ZERO
+	for g in _ctx["so"].get("groups", []):
+		if int(g.get("home", Home.LEGACY)) in [Home.BAND, Home.CAMP]:
+			continue
+		var vp: Vector3 = _living_footprint(g)[0]
+		var d := at.angle_to(vp) * _planet_km / PLACE_SCALE
+		if d > extent + 4.0 and d < best:
+			best = d
+			to = vp
+	for o in _ctx["so"].get("marks", []):
+		var op: Vector3 = (o["direction"] as Vector3).normalized()
+		var d := at.angle_to(op) * _planet_km / PLACE_SCALE
+		if int(o.get("cell", -1)) != int(m.get("cell", -2)) and d > extent + 4.0 and d < best:
+			best = d
+			to = op
+	if to == Vector3.ZERO:
+		return INF
+	var away := to - at
+	return atan2(away.dot(f[1]), away.dot(f[2]))
+
+
+# The bearing toward water within a few units of a landing, or INF where there is none (the river
+# has moved, or never came this way): the water lies at the radius the posts stand short of.
+func _ruin_water(at: Vector3, f: Array) -> Array:
+	var dirs := PackedVector3Array()
+	var radii := [3.0, 5.0, 7.0]
+	for i in 8:
+		for r in radii:
+			dirs.append(_offset(at, f, cos(TAU * i / 8.0) * r, sin(TAU * i / 8.0) * r))
+	var dry := _dry_points(dirs, 0.0)
+	var rivers: RiverMask = view.river_mask
+	for i in 8:
+		for k in radii.size():
+			var d := dirs[i * radii.size() + k]
+			if dry[i * radii.size() + k] == 0 or (not rivers.is_empty() and rivers.clearance(rivers.local_of(d)) < 1.2):
+				return [TAU * i / 8.0, float(radii[k])]
+	return [INF, 0.0]
+
+
+func _ruin(m: Dictionary, rank: int, items: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
+	var cell := int(m.get("cell", 0))
+	var level := clampi(int(m.get("level", 1)), 0, 3)
+	var n := clampi(int(m.get("homes", 3)), 2, RUIN_HOMES_MAX)
+	var ring := 1.55 + 0.24 * float([1, 4, 7, 11][level])      # the village's own ring for its size
+	var extent := ring * 1.24 + 0.9
+	var rot := _hash(cell, 3) * TAU
+	var at := _ruin_site(m, rank, extent, rot)
+	var f := RegionView.frame_at(at)
+	var biome := SceneryView._biome(biomes, cell)
+	if biome < 0:
+		biome = 8
+	var rk := ruin_key(m)
+	if ruin_sites.get(rk, Vector3.ZERO) != at:
+		ruin_sites[rk] = at
+		ruin_serial += 1
+	var chunk := _chunk(at, {}, false)
+	list.append(chunk)
+	var stage := clampi(int(m.get("stage", 0)), 0, 4)
+	var st := clampf(float(m.get("stage_t", 0.0)), 0.0, 0.97)
+	var wstage := clampi(int(m.get("works_stage", 0)), 0, 4)
+	var wp := clampf((float(wstage) + float(m.get("works_stage_t", 0.0))) / 5.0, 0.0, 0.97)   # the works' progress through all five
+	var pid := int(m.get("people", -1))
+	var cause := int(m.get("cause", 0))
+	var burned := bool(m.get("burned", false))
+	var works := int(m.get("works", 0))
+	var wfl := float(RUIN) + wp
+	var seed0 := cell * 131 + int(float(m.get("years", 0.0)))
+	# Houses: the people's material at the stage the simulation gives; mounds, then a fading trace.
+	var fl := float(RUIN) + st + (float(BURNED) if burned and stage == 0 else 0.0)
+	var house := ""
+	var hs := 1.0
+	if stage <= 2:
+		house = "ruins/%s_%s" % [RUIN_MATERIALS[clampi(int(m.get("material", 0)), 0, 3)], RUIN_STAGES[stage]]
+	elif stage == 3:
+		house = "ruins/mound"
+		hs = 1.0 - 0.25 * st
+	elif st < 0.85:
+		house = "ruins/mound"
+		hs = 0.7 * (1.0 - st / 0.85)
+		fl = float(RUIN) + 0.97
+	if house != "" and SceneryAssets.has(house + "/LOD0"):
+		for k in n:
+			var a := rot + TAU * (float(k) + 0.35 * _hash(cell, k + 7)) / n
+			var r := ring * (0.82 + 0.42 * _hash(cell, k + 31))
+			var it := _item(house, at, f, cos(a) * r, sin(a) * r, unit * hs * lerpf(0.92, 1.08, _hash(cell, k)), 0.0, cell, biome, seed0 + k, fl)
+			it.face = at
+			items.append([chunk, _styled(it, pid)])
+	# What the ending left: only while the houses still stand to show it.
+	var age3 := clampf((float(stage) + st) / 3.0, 0.0, 0.97)
+	var cfl := float(RUIN) + age3
+	if stage <= 2:
+		if burned:
+			items.append([chunk, _item("ruins/scorch", at, f, 0.0, 0.0, unit, rot, cell, biome, seed0 + 41, cfl)])
+			if n >= 5:
+				for j in 2:
+					var a := rot + 1.1 + PI * j
+					items.append([chunk, _item("ruins/scorch", at, f, cos(a) * ring * 0.75, sin(a) * ring * 0.75, unit * 0.9, a, cell, biome, seed0 + 43 + j, cfl)])
+		if cause == 0 and level >= 1:
+			var a := rot + PI + 0.65
+			items.append([chunk, _item("ruins/granary_empty", at, f, cos(a) * (ring + 0.95), sin(a) * (ring + 0.95), unit, a, cell, biome, seed0 + 47, cfl)])
+		if cause == 2:
+			# Silt on the river's side: away from where the village moved to.
+			var toward: Vector3 = m.get("toward_direction", Vector3.ZERO)
+			var away := rot
+			if toward != Vector3.ZERO:
+				var d := at - toward
+				away = atan2(d.dot(f[1]), d.dot(f[2]))
+			for j in 1 + int(n >= 4) + int(n >= 7):
+				var a := away + (float(j) - 0.5 * float(int(n >= 4) + int(n >= 7))) * 0.75
+				items.append([chunk, _item("ruins/silt_fan", at, f, cos(a) * (ring * 0.8 + 0.4), sin(a) * (ring * 0.8 + 0.4), unit * lerpf(0.9, 1.15, _hash(cell, j + 5)),
+					away + PI * 0.5, cell, biome, seed0 + 53 + j, cfl)])
+	# What outlasts the houses, thinning as it ages (the works' own stage).
+	if works == 0 or (wstage == 4 and float(m.get("works_stage_t", 0.0)) > 0.8):
+		return
+	var keep := 1.0 - 0.6 * wp
+	if (works & WORK_ROAD) != 0:
+		var b := _ruin_way(m, at, f, extent)
+		if b != INF:
+			for i in clampi(roundi(5.0 * keep), 2, 5):
+				var r := extent + 0.6 + float(i) * 1.2
+				items.append([chunk, _item("ruins/road_bed", at, f, cos(b) * r, sin(b) * r, unit, b, cell, biome, seed0 + 60 + i, wfl)])
+	if (works & (WORK_FIELDS | WORK_TERRACES)) != 0:
+		var terraced := (works & WORK_TERRACES) != 0
+		var count := clampi(roundi(float(3 + level) * keep), 2, 6)
+		for k in count:
+			var a := rot + 0.7 + TAU * (float(k) + 0.4 * _hash(cell, k + 71)) / count
+			var r := extent + 1.4 + 0.9 * _hash(cell, k + 91)
+			var key := "ruins/terrace_bank" if terraced and (k % 2 == 0 or (works & WORK_FIELDS) == 0) else "ruins/field_bank"
+			items.append([chunk, _item(key, at, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, seed0 + 70 + k, wfl)])
+	if (works & WORK_CANAL) != 0:
+		for j in 2:
+			var a := rot + 0.4 + 2.1 * j
+			for k in clampi(roundi(3.0 * keep), 1, 3):
+				var r := extent + 0.6 + float(k) * 1.2
+				items.append([chunk, _item("ruins/canal_bed", at, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, seed0 + 80 + j * 4 + k, wfl)])
+	if (works & WORK_LANDING) != 0:
+		var water := _ruin_water(at, f)
+		var wa: float = water[0]
+		if wa != INF:
+			var wr := maxf(float(water[1]) - 1.0, extent * 0.8)
+			items.append([chunk, _item("ruins/landing_posts", at, f, cos(wa) * wr, sin(wa) * wr, unit, wa + PI * 0.5, cell, biome, seed0 + 90, wfl)])
+		else:
+			# The water has gone from its landing.
+			var a := rot + 1.0
+			items.append([chunk, _item("ruins/dry_landing", at, f, cos(a) * (extent + 0.6), sin(a) * (extent + 0.6), unit, a + PI * 0.5, cell, biome, seed0 + 91, wfl)])
+	if (works & WORK_WALL) != 0 and int(m.get("material", 0)) == 3:
+		# A stone wall's collapsed courses stay; a palisade's timber has rotted away (nothing to draw).
+		for k in clampi(roundi(4.0 * keep), 2, 4):
+			var a := rot + 0.5 + TAU * float(k) / 4.0
+			items.append([chunk, _item("ruins/collapsed_wall", at, f, cos(a) * extent * 0.95, sin(a) * extent * 0.95, unit, a + PI * 0.5, cell, biome, seed0 + 95 + k, wfl)])
 
 
 # Harbours where sea routes make landfall, owned by the core's resolved port groups:
