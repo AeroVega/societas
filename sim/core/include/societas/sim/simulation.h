@@ -19,6 +19,7 @@
 #include "societas/sim/hardships.h"
 #include "societas/sim/history.h"
 #include "societas/sim/life.h"
+#include "societas/sim/look.h"
 #include "societas/sim/society.h"
 #include "societas/tectonics/tectonics.h"
 #include "societas/terrain/terrain.h"
@@ -246,6 +247,8 @@ public:
     const std::vector<int32_t> &reveal_candidates();
     // Sprint 11: each group's settlement level (people.h), in the society's group order.
     std::vector<int32_t> settlement_levels();
+    // Each people's look (sim/look.h), in the society's order of peoples; derived, never saved.
+    std::vector<PeopleLook> people_looks();
     // Changes whenever the player reshapes the ground (the view rebuilds its close-up terrain).
     int32_t land_serial() const { return society_.next_land_edit; }
     // The climate's normals kept at the commit, one per display cell (half floats).

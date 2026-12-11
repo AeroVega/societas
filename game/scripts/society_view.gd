@@ -195,6 +195,14 @@ var _settlement_mat: ShaderMaterial
 var _marks_mat: ShaderMaterial
 var trade: TradeView               # sprint 11: goods routes and boats
 var places: PlacesView             # sprint 13: the villages, harbours, roads and ruins as models
+var people_look := PeopleLook.new() # each people's colours and forms, and the textures the shaders read (people_look.gd)
+const CLUSTER_W := 256                  # cluster_look: per settlement instance (snapshot group order), wall then roof colour
+const CLUSTER_ROWS := 8                 # (a band of two rows per CLUSTER_W instances; later instances wrap)
+var _cluster_img: Image
+var _cluster_tex: ImageTexture
+var _look_bound := false
+var _cluster_sig := PackedInt32Array()
+var _cluster_scratch := PackedInt32Array()
 var town_activity: TownActivityView # close-up live town carts, porters and villagers
 var scenery: SceneryView           # sprint 13: trees and stones on the land close up
 var _territory_key := ""
@@ -217,7 +225,10 @@ func setup(main_node: Node) -> void:
 	main = main_node
 	_settlement_mat = ShaderMaterial.new()
 	_settlement_mat.shader = load("res://assets/shaders/settlement_cluster.gdshader")
-	_settlements = MultiMeshInstance3D.new()
+	_cluster_img = Image.create(CLUSTER_W, CLUSTER_ROWS, false, Image.FORMAT_RGBA8)
+	_cluster_tex = ImageTexture.create_from_image(_cluster_img)
+	_settlement_mat.set_shader_parameter("cluster_look", _cluster_tex)
+	_settlements =MultiMeshInstance3D.new()
 	_settlements.name = "Settlements"
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -379,6 +390,8 @@ func clear() -> void:
 	_voice_key_seen = -1
 	if trade:
 		trade.clear()
+	people_look.clear()
+	_cluster_sig = PackedInt32Array()
 	if places:
 		places.clear()
 	if town_activity:
@@ -442,6 +455,10 @@ func sync(state: Dictionary) -> void:
 	if land_serial != _land_serial_seen:
 		_land_serial_seen = land_serial
 		_forget_placement()
+	people_look.sync(state)
+	if not _look_bound and main.region_view != null:
+		_look_bound = true
+		main.region_view.set_people_look(people_look.people_look)
 	_sync_settlements(state)
 	_sync_rivers()
 	_sync_peoples(state)
@@ -655,8 +672,34 @@ func refresh_settlements() -> void:
 	_settle_key = ""
 
 
+# The far clusters' wall and roof colours: the instances are the snapshot's groups in order
+# (SimCore::sync_settlement_multimesh), so instance i reads texel (i % CLUSTER_W, row band of i).
+# Written only when a group's people or the peoples' looks change.
+func _sync_cluster_look(groups: Array) -> void:
+	_cluster_scratch.resize(0)
+	_cluster_scratch.append(people_look.serial)
+	for g in groups:
+		_cluster_scratch.append(int(g.get("people", -1)))
+	if _cluster_scratch == _cluster_sig:
+		return
+	_cluster_sig = _cluster_scratch.duplicate()
+	_cluster_img.fill(Color(0, 0, 0, 0))
+	for i in groups.size():
+		var cols := people_look.cluster_colours(int(groups[i].get("people", -1)))
+		if cols.is_empty():
+			continue
+		var x := i % CLUSTER_W
+		var y := ((i / CLUSTER_W) % (CLUSTER_ROWS / 2)) * 2
+		var w: Color = cols[0]
+		var r: Color = cols[1]
+		_cluster_img.set_pixel(x, y, Color(w.r, w.g, w.b, 1.0))
+		_cluster_img.set_pixel(x, y + 1, Color(r.r, r.g, r.b, 1.0))
+	_cluster_tex.update(_cluster_img)
+
+
 func _sync_settlements(state: Dictionary) -> void:
 	var groups: Array = state.get("society", {}).get("groups", [])
+	_sync_cluster_look(groups)
 	var close: bool = main.region_view.active
 	var n_peoples: int = state.get("society", {}).get("peoples", []).size()
 	var key := "%s|%.3f|%d|%d" % [str(close), _exaggeration(), groups.size(), n_peoples]

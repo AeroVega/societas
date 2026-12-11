@@ -12,6 +12,7 @@
 - [Voices That Stay](reports/voices-that-stay.md)
 - [Reading the World](reading-the-world.md)
 - [Restless Ground](restless-ground.md)
+- [Peoples You Can Tell Apart](peoples-you-can-tell-apart.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
 
@@ -30,9 +31,8 @@ Each kickoff is a future agent's assignment, not a claim that the sprint has sta
 
 Start each sprint after the one above it has landed on `main`. Each later sprint builds on what the earlier one decided.
 
-1. [Peoples You Can Tell Apart](peoples-you-can-tell-apart-kickoff.md): each people's look comes from its own history and is readable at the regional zoom.
-2. [Ruins That Remain](ruins-that-remain-kickoff.md): abandoned places weather, overgrow and sink into the land, each traceable to a real event.
-3. [Reading the Rock](reading-the-rock-kickoff.md): a small geology whose signs the player can learn to read.
+1. [Ruins That Remain](ruins-that-remain-kickoff.md): abandoned places weather, overgrow and sink into the land, each traceable to a real event.
+2. [Reading the Rock](reading-the-rock-kickoff.md): a small geology whose signs the player can learn to read.
 
 Later sprints, from many faiths to sky and light, are in [The road ahead](the-road-ahead.md). Write each one's kickoff when the sprint before it lands.
 

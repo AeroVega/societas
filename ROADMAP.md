@@ -21,7 +21,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 - Extend the land, river and sea network from district scale toward real crossings: fords, bridges, seasonal lake levels, ice and tidal bars, and roads the people build.
 - Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
-- Let practices change the land itself (canals redrawing fields, terraces, fallow rotations) and give peoples visual identities readable at the regional zoom.
+- Let practices change the land itself (canals redrawing fields, terraces, fallow rotations), so a people's way of working the land reads at the regional zoom as clearly as its colours do.
 - Keep the 1,500 km known-land reach as an opening limit. Later, let knowledge and travel expand and make the entire globe explorable at close range. Offer slow observation and fast-forward under player control.
 - Develop capabilities along multiple viable paths shaped by geography and contact. Use ages to describe what players see, never as a mandatory sequence or a global unlock.
 - Extend the economy and conflict systems when they create meaningful choices about geography and history.

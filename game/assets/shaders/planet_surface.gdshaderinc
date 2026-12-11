@@ -123,7 +123,12 @@ vec3 cover_pattern(vec3 col, vec2 lp, float annual_t, float annual_rain, float p
 // about 2.4 by 1.5 km close up, crop tone per parcel by the season's crop;
 // from farther a patchwork tone. Herds: small clusters of specks, no more
 // than the simulation knows (that people herd here, and how much).
-vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land) {
+//
+// Peoples You Can Tell Apart: `pstyle` is the people's field style where the ground
+// knows one (region_body.gdshaderinc): x 1 strips (the plough), y 1 a grid (the canals),
+// z the heading (radians, in lp's frame: along the contour), w how much of the ground
+// is a people's (0 elsewhere: the irregular patchwork as before).
+vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land, vec4 pstyle) {
 	if (society_on <= 0.0) return col;
 	float fields = clamp(soc.g, 0.0, 1.0) * land;
 	float herds = clamp(herd_share, 0.0, 1.0) * land;
@@ -131,15 +136,20 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land) {
 		// Parcels in rows, each row offset: a patchwork.
 		// Each stretch of land (about 9 km) lays its parcels its own way.
 		vec2 block = floor(lp / 9.0);
-		float ang = hash12(block + 4.7) * 3.14159;
+		float strips = step(0.5, pstyle.x) * step(0.1, pstyle.w);
+		float grid = step(0.5, pstyle.y) * step(0.1, pstyle.w);
+		float ordered = max(strips, grid);
+		float ang = mix(hash12(block + 4.7) * 3.14159, pstyle.z, ordered);
 		vec2 rl = mat2(vec2(cos(ang), sin(ang)), vec2(-sin(ang), cos(ang))) * lp;
 		vec2 size = vec2(2.2, 1.3) * mix(0.75, 1.25, hash12(block + 1.3));
+		size = mix(size, strips > 0.5 ? vec2(7.0, 1.1) : vec2(2.0, 2.0), ordered);
 		vec2 q = rl / size;
-		q.x += hash12(vec2(floor(q.y), 3.0)) * 3.0;
+		q.x += hash12(vec2(floor(q.y), 3.0)) * 3.0 * (1.0 - grid);
 		vec2 cell = floor(q);
+		vec2 pc = strips > 0.5 ? vec2(0.0, cell.y) : cell;   // a strip is worked, or lies fallow, along its whole length
 		vec2 f = fract(q);
 		// Worked land comes in blocks: neighbouring parcels are mostly farmed together.
-		float pick = 0.3 * hash12(cell) + 0.7 * value_noise(vec3(cell * 0.3, 1.7));
+		float pick = 0.3 * hash12(pc) + 0.7 * value_noise(vec3(pc * 0.3, 1.7));
 		float in_field = step(pick, fields * 0.9);
 		float px = max(length(fwidth(lp)), 1e-5);
 		float near = 1.0 - smoothstep(1.3 * 0.25, 1.3 * 0.7, px);
@@ -151,11 +161,11 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land) {
 		vec3 fallow = vec3(0.47, 0.40, 0.29);
 		vec3 withered = vec3(0.46, 0.37, 0.25);
 		vec3 stubble = vec3(0.56, 0.45, 0.26);
-		float tone = hash12(cell + 9.1);
+		float tone = hash12(pc + 9.1);
 		vec3 season_crop = mix(green, ripe, smoothstep(0.3, 0.9, tone) * 0.45 + 0.55 * season_ripe);
 		vec3 grown = mix(season_crop, stubble, is_lean * 0.78);
 		vec3 parcel = tone < 0.15 ? fallow : mix(withered, grown, smoothstep(0.35, 0.9, crop));
-		parcel *= mix(0.92, 1.06, hash12(cell + 2.2));
+		parcel *= mix(0.92, 1.06, hash12(pc + 2.2));
 		parcel = mix(parcel, vec3(0.33, 0.43, 0.47), smoothstep(0.1, 0.5, soc.a));  // flooded
 		// Furrows along each parcel, and a hedge or path between parcels.
 		float furrow = 0.5 + 0.5 * sin((tone > 0.5 ? f.x : f.y) * 34.0);
@@ -166,13 +176,27 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land) {
 		// Mid-far quilted farmland patchwork (4.8 km) bridges close-up models/parcels to continental wash.
 		vec3 mid_season = mix(mix(green, ripe, season_ripe * 0.75), stubble, is_lean * 0.75);
 		vec3 far_tone = mix(col, mix(withered, mid_season, smoothstep(0.35, 0.9, crop)), fields * 0.72);
-		float mid_q = 1.0 - smoothstep(4.8 * 0.25, 4.8 * 0.7, px);
+		// A people's order: strips of the plough, or squares along the canals.
+		vec2 msize = ordered > 0.5 ? (strips > 0.5 ? vec2(12.0, 2.2) : vec2(3.4, 3.4)) : vec2(4.8, 4.8);
+		float mid_q = 1.0 - smoothstep(min(msize.x, msize.y) * 0.14, min(msize.x, msize.y) * 0.5, px);
 		if (mid_q > 0.005) {
-			vec2 m_cell = floor(rl / 4.8);
+			vec2 mq = rl / msize;
+			vec2 m_cell = floor(mq);
 			float m_pick = hash12(m_cell + 19.3);
 			float m_block = 0.35 * m_pick + 0.65 * hash12(floor(m_cell * 0.5) + 7.4);
 			float m_in = smoothstep(m_block - 0.12, m_block + 0.12, fields * 1.15);
 			vec3 m_col = mix(withered, mix(mid_season * mix(0.88, 1.10, m_pick), fallow, step(0.84, m_pick) * 0.65), smoothstep(0.35, 0.9, crop));
+			if (ordered > 0.5) {
+				// Each strip or square a tone of its own (lightness, not hue), set apart by a dark line (a furrow or a canal).
+				float lum = mix(0.74, 1.26, hash12(strips > 0.5 ? vec2(0.0, m_cell.y) + 5.5 : m_cell + 5.5));
+				m_col = mix(withered, mid_season * lum, smoothstep(0.35, 0.9, crop));
+				vec2 mf = fract(mq);
+				vec2 me = min(mf, 1.0 - mf) * msize;
+				float across = strips > 0.5 ? min(mf.y, 1.0 - mf.y) * msize.y : min(me.x, me.y);
+				float line = (1.0 - smoothstep(0.05, 0.05 + max(px * 0.6, 0.12), across)) * (grid > 0.5 ? 0.7 : 0.4);
+				m_col = mix(m_col, grid > 0.5 ? vec3(0.28, 0.36, 0.38) : m_col * 0.55, line);
+				m_in = max(m_in, smoothstep(0.1, 0.35, fields) * 0.9);
+			}
 			far_tone = mix(far_tone, mix(far_tone, m_col, m_in * 0.85), mid_q);
 		}
 		vec3 near_col = mix(col, parcel, in_field);
@@ -516,7 +540,8 @@ PlanetSurface evaluate_true_colour_surface(
 		float river_opening,
 		float boulder_gate,
 		GroundMix gm,
-		float detail) {
+		float detail,
+		vec4 pstyle) {
 	PlanetSurface s;
 	vec3 tw = triplanar_weights(up);
 
@@ -730,7 +755,7 @@ PlanetSurface evaluate_true_colour_surface(
 		// Sprint 10: the season's soil water and floods as before; fields as
 		// parcels around the villages, herds as specks on their pasture.
 		land_col = with_society(land_col, 1.0 - clamp(ice, 0.0, 1.0), vec4(soc.r, 0.0, soc.b, soc.a), up, field_scale);
-		land_col = farm_pattern(land_col, lp, soc, herd_share, 1.0 - clamp(ice, 0.0, 1.0));
+		land_col = farm_pattern(land_col, lp, soc, herd_share, 1.0 - clamp(ice, 0.0, 1.0), pstyle);
 
 		// Slope-modulated snow & ice accumulation: clings to flats, bares jagged cliffs.
 		float snow_hold = smoothstep(0.48, 0.14, steepness);

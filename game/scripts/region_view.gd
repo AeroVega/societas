@@ -94,6 +94,12 @@ func _apply_globe_ground() -> void:
 	main.globe._set_surface("ground_on", 1.0 if on else 0.0)
 
 
+# Peoples You Can Tell Apart: each people's colours and field style, read by the ground (people_look.gd).
+func set_people_look(tex: Texture2D) -> void:
+	_material.set_shader_parameter("people_look", tex)
+	_material.set_shader_parameter("people_on", 1.0)
+
+
 func set_tree_density(density: PackedFloat32Array) -> void:
 	_material.set_shader_parameter("tree_density", density)
 
