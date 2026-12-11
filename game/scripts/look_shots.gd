@@ -43,11 +43,6 @@ func run(main_node: Node, out_dir: String, save_path: String, stage: String) -> 
 	if not await _shared._load_save(save_path):
 		return 1
 	_shared._hide_everything()
-	# Old village sites (sprint 8): the bare-ground discs, footings and paths read as overlays, and are the
-	# same in every build, so they are left out of the stills.
-	var sv: SocietyView = main.society_view
-	for node in [sv._site_ground, sv._footings, sv._site_paths]:
-		node.hide()
 	main.set_process_input(false)
 	var win: Window = main.get_window()
 	win.mode = Window.MODE_WINDOWED

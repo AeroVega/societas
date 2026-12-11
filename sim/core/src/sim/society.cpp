@@ -561,7 +561,7 @@ bool Society::load(ByteReader &r, int cells) {
             return false;
     double reserved_plain_water = 0.0;
     int32_t reserved_plain_seasons = 0;
-    if (!r.get(att) || att < 0 || att > kLastAttention || !r.get(run) || !interrupt.load(r) ||
+    if (!r.get(att) || !valid_attention(att) || !r.get(run) || !interrupt.load(r) ||
         !get_finite(r, reserved_plain_water) || !r.get(reserved_plain_seasons) || !get_finite(r, sea_level_m))
         return false;
     (void)reserved_plain_water;
@@ -1128,6 +1128,16 @@ double crowding(SocietyWorld &world, const Group &g) {
     return way_labour(g.way) * culture_labour(g) * g.population / k;
 }
 
+bool stay_and_grow(SocietyWorld &world, const Group &g, double now) {
+    // Established markets can sustain a denser population when trade reliably
+    // covers part of what their fields would otherwise have to supply.
+    if (g.well_seasons < people::kSeasons || g.econ.food_in <= 0.0 ||
+        settlement_level(g, world.land(g.cell), now) != SettlementLevel::Town) return false;
+    const double local = culture_land(world, g);
+    return local + g.econ.food_in > people::kPrudentSurplus * g.population &&
+           way_labour(g.way) * culture_labour(g) * g.population < local + g.econ.food_in;
+}
+
 constexpr double kForageSeason[people::kSeasons] = {0.275, 0.275, 0.275, 0.175};
 
 // Seasons after this one until the next harvest arrives (farming).
@@ -1264,15 +1274,19 @@ void refresh_outlooks(Ctx &x) {
 
 void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec3 &place, int32_t problem) {
     Society &s = x.s;
-    // Food trouble and raids have live map/HUD signals. Only an explicit
-    // Fast forward may stop at one of these events.
+    // Food trouble and raids use the live map/HUD signals in legacy presets.
+    // Individual preferences can pause for these events at any speed.
     const bool passive = kind == kInterruptWarning || kind == kInterruptCrisis ||
                          kind == kInterruptRaidWarning || kind == kInterruptRaid;
-    if (passive && !s.run_to_event) return;
+    const int32_t attention = static_cast<int32_t>(s.attention);
+    const bool custom = attention >= kAttentionMask;
+    if (passive && !custom) return;
     const bool crisis = kind == kInterruptWar || kind == kInterruptUpheaval;
     const bool warning = kind == kInterruptPeace || kind == kInterruptStirring;
     bool pause = false, slow = false;
-    switch (s.attention) {
+    if (custom) {
+        pause = (attention & (1 << kind)) != 0;
+    } else switch (s.attention) {
         case Attention::Never: break;
         case Attention::Crises:
             pause = crisis;
@@ -1291,10 +1305,12 @@ void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec
     // Nor is an eruption or an earthquake that reached people: they are rare by design.
     if ((repeat || soon) && kind != kInterruptWar && kind != kInterruptUpheaval) pause = slow = false;
     if (s.run_to_event) {
-        pause = true;
+        if (!pause) return;  // neither unselected events nor legacy slowdowns end fast-forward
         s.run_to_event = false;
     }
     if (!pause && !slow) return;
+    // Leave the event that stopped the clock visible if more happen in this step.
+    if (custom && x.req.pause && s.interrupt.paused) return;
     if (problem >= 0)
         for (Problem &p : s.problems)
             if (p.id == problem) p.alerted = true;
@@ -1439,10 +1455,17 @@ int best_land(Ctx &x, const Group &from, int reach, double min_people, bool now_
     x.story_chosen = x.story_shunned = -1;
     const std::vector<int32_t> cells = world.rings(from.cell, reach);
     const std::vector<int32_t> taken = group_cells(s);
+    const auto &drainage = world.drainage();
+    const bool clustered = !now_weather && settlement_level(from, world.land(from.cell), x.now) == SettlementLevel::Town;
     for (size_t i = 1; i < cells.size(); ++i) {
         const int c = cells[i];
         const LandYield &y = world.land(c);
-        if (!y.land || !y.settle || claimed(taken, world.grid(), c) || past_known_edge(world, c)) continue;
+        if (!y.land || !y.settle || past_known_edge(world, c)) continue;
+        const bool same_river = clustered && drainage.river(from.cell) && drainage.river(c) &&
+                                (drainage.receiver[from.cell] == c || drainage.receiver[c] == from.cell);
+        // Fertile river corridors can support neighboring districts. Elsewhere
+        // new founders need room around them for fields or gathering.
+        if (same_river ? std::binary_search(taken.begin(), taken.end(), c) : claimed(taken, world.grid(), c)) continue;
         const Way w = way_for(s, y);
         double k = y.for_way(w);
         if (k < min_people) continue;
@@ -2289,7 +2312,7 @@ void step_season(Ctx &x) {
         for (size_t i = 0; i < n_groups && static_cast<int>(s.groups.size()) < people::kMaxGroups; ++i) {
             Group &g = s.groups[i];
             if (g.survival.mobile() || crowding(world, g) < people::kSplitCrowding || to - g.last_split_years < people::kSplitCooldownYears ||
-                !can_found(g, people::kSplitShare))
+                !can_found(g, people::kSplitShare) || stay_and_grow(world, g, to))
                 continue;
             const int target = best_land(x, g, people::kSplitReach, g.population * people::kSplitShare * 1.5, false,
                                          static_cast<uint64_t>(s.season));
@@ -2324,6 +2347,7 @@ void step_season(Ctx &x) {
             lose_people(s, g, 0.0, leaving);
             const int32_t problem = g.problem;
             const std::string from_place = g.place;
+            const double staying = g.population - leaving;
             g.hungry_seasons = 0;
             Group &m = found_group(x, s.groups[i], target, people::kMoveShare, to);
             m.hungry_seasons = 0;
@@ -2344,8 +2368,9 @@ void step_season(Ctx &x) {
                 RecordEntry e;
                 e.years = to;
                 e.kind = RecordKind::Moved;
-                e.title = "Hunger drives people from " + from_place;
-                e.text = people_words(m.population) + " leave " + from_place + " for " + m.place + ".";
+                e.title = "Some leave " + from_place + " after hunger";
+                e.text = people_words(m.population) + " leave " + from_place + " for " + m.place + ". " +
+                         thousands(staying) + " remain in " + from_place + ".";
                 e.cause = "They had gone hungry for " + thousands(people::kHungerSeasonsToMove) +
                           " seasons, and the land there promised more.";
                 e.next = "The known land grows with them; the place they left has fewer mouths to feed.";
@@ -2443,6 +2468,22 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     const double from = s.season_start_years - s.season_years, to = s.season_start_years;
     v.rgba.assign(v.cells.size() * 4, 0);
     v.rivers.clear();
+    // Trace occupied river cells in each direction separately. Downstream
+    // towns belong to the main stem, so follow its largest incoming reach.
+    std::set<int32_t> downstream, upstream;
+    for (const Group &g : s.groups) {
+        if (g.population <= 0.0 || !d.river(g.cell)) continue;
+        for (int c = g.cell; c >= 0 && d.river(c) && downstream.insert(c).second; c = d.receiver[c]) {}
+        int c = g.cell;
+        while (c >= 0 && upstream.insert(c).second) {
+            int main = -1;
+            for (int j = d.donor_offsets[c]; j < d.donor_offsets[c + 1]; ++j) {
+                const int k = d.donors[j];
+                if (d.river(k) && (main < 0 || d.flow_km3[k] > d.flow_km3[main])) main = k;
+            }
+            c = main;
+        }
+    }
     auto byte = [](double x) { return static_cast<uint8_t>(std::lround(std::clamp(x, 0.0, 1.0) * 255.0)); };
     for (size_t i = 0; i < v.cells.size(); ++i) {
         const int c = v.cells[i];
@@ -2460,6 +2501,7 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
             rv.cell = c;
             rv.to = r;
             rv.flow_km3 = d.flow_km3[c];
+            rv.populated = downstream.count(c) != 0 || upstream.count(c) != 0;
             rv.ratio = static_cast<float>(w.river);
             rv.passage = river_reach(d, world.elevation(), c, world.distance_km(c, r), w.river).passage;
             v.rivers.push_back(rv);
@@ -2524,6 +2566,7 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
                    double spring_years) {
     const std::vector<Diversion> diversions = s.diversions;
     const double sea = s.sea_level_m;
+    const Attention attention = s.attention;
     s = Society{};
     s.diversions = diversions;
     s.sea_level_m = sea;
@@ -2549,7 +2592,7 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     if (species.plain_cell >= 0 && world.ready())
         s.known_km = std::clamp(std::max(s.known_km, world.distance_km(world.home(), species.plain) + people::kKnownMarginKm),
                                 eon::kHomelandRadiusKm, people::kMaxKnownKm);
-    s.attention = Attention::Problems;
+    s.attention = attention;
     s.last_hunger_years = now;
     s.last_plenty_years = now;
     // The homeland's bands: the origin and the best gathering land near it,

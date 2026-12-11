@@ -26,12 +26,11 @@ class_name SocietyView
 extends Node3D
 
 const RIVER_LIFT_M := 20.0       # skiff paths ride just above the sampled ground
-const RIVER_SPANS := 4
 enum RiverPassage { DRY, SHALLOW, RAPIDS, OPEN, LAKE, MOUTH }
 # Sprint 8 (presentation, logged): a village above the flood line stands this
 # share of the way from its district's centre (on the river) toward its higher
-# neighbour, about 8 km; its old site stays on the riverbank.
-const VILLAGE_SHIFT := 0.3
+# neighbour; its old site stays on the riverbank.
+const VILLAGE_SHIFT := 0.46
 
 var main: Node
 var _settlements: MultiMeshInstance3D
@@ -166,18 +165,15 @@ func _cone_at(point: Vector3, km: float, tall_km: float) -> Transform3D:
 
 
 # Sprint 8: old village sites.
-const FOOTINGS_PER_SITE := 9
-var _footings: MultiMeshInstance3D  # the houses' stone footings
-var _site_ground: MultiMeshInstance3D  # the bare ground they stand on
-var _site_paths: MeshInstance3D       # the worn path up to the village above
 var _sites_key := ""
-var _site_labels: Array = []      # [{label: Label, anchor: Vector3}]
 # Sprint 9: what the pointer can ask about (filled as each layer is placed),
 # and the pins where time stopped for something.
 var _settle_groups: Array = []
 var _settle_points := PackedVector3Array()
 var _trouble_badges := {}  # group id -> projected button and its current trouble
-var _river_gauge := {}
+var _river_reaches := {}
+var _river_indices := {}
+var _selected_river := Vector3.ZERO
 var _mark_list: Array = []
 var _mark_points := PackedVector3Array()
 var _site_list: Array = []
@@ -282,22 +278,6 @@ func setup(main_node: Node) -> void:
 	_war_mat.shader = load("res://assets/shaders/cartographic_border.gdshader")
 	_war_mat.set_shader_parameter("war_pulse", 1.0)
 	_preview_lines = _line_instance("RiverPreview")
-	# Sprint 8: old village sites.
-	_site_ground = _disc_multimesh("OldSiteGround", 0.8)
-	_footings = MultiMeshInstance3D.new()
-	_footings.name = "OldSiteFootings"
-	var fmm := MultiMesh.new()
-	fmm.transform_format = MultiMesh.TRANSFORM_3D
-	fmm.use_colors = true
-	var block := BoxMesh.new()
-	block.size = Vector3(1.0, 1.0, 1.0)
-	block.material = _unshaded(1.0)  # the same pale stone whatever the sun (lit, they went black on the shaded side)
-	fmm.mesh = block
-	_footings.multimesh = fmm
-	_footings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_footings.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
-	add_child(_footings)
-	_site_paths = _line_instance("OldSitePaths")
 	var layer := CanvasLayer.new()
 	layer.name = "Labels"
 	layer.layer = 0  # over the land, under the interface
@@ -327,6 +307,9 @@ func clear() -> void:
 	_settlements.multimesh.instance_count = 0
 	main.region_view.set_river_mask(RiverMask.new())
 	_courses.clear()
+	_river_reaches.clear()
+	_river_indices.clear()
+	_selected_river = Vector3.ZERO
 	_river_paths.clear()
 	_river_sample_key = ""
 	_mask_serial += 1
@@ -348,11 +331,7 @@ func clear() -> void:
 	_outline.mesh = null
 	_territory_key = ""
 	_marks_mm.multimesh.instance_count = 0
-	_footings.multimesh.instance_count = 0
-	_site_ground.multimesh.instance_count = 0
-	_site_paths.mesh = null
 	_sites_key = ""
-	_clear_site_labels()
 	_traffic.multimesh.instance_count = 0
 	_routes.mesh = null
 	_preview_lines.mesh = null
@@ -386,7 +365,8 @@ func clear() -> void:
 	_deposit_key = ""
 	_settle_groups = []
 	_mark_list = []
-	_site_list = []
+	_site_list.clear()
+	_site_points.clear()
 	_voice_key_seen = -1
 	if trade:
 		trade.clear()
@@ -449,7 +429,7 @@ func sync(state: Dictionary) -> void:
 		_overlay.visible = false
 		return
 	visible = true
-	_overlay.visible = true
+	apply_view_settings()
 	# Sprint 10: reshaped ground moves what stands on it; place it all again.
 	var land_serial: int = int(state.get("society", {}).get("land_serial", 0))
 	if land_serial != _land_serial_seen:
@@ -781,7 +761,11 @@ func _sync_rivers() -> void:
 		return
 	_river_sample_key = sample_key
 	var r: Dictionary = main.sim.get_rivers()
+	_river_reaches = r
+	_river_indices.clear()
 	var from: PackedVector3Array = r["from"]
+	for i in from.size():
+		_river_indices[from[i]] = i
 	var to: PackedVector3Array = r["to"]
 	var flow: PackedFloat32Array = r["flow_km3"]
 	var ratio: PackedFloat32Array = r["ratio"]
@@ -831,31 +815,61 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 	var planet_km := _planet_km()
 	mask.setup(known[0], planet_km, _mask_serial)
 	var lift := RIVER_LIFT_M * _exaggeration() / (planet_km * 1000.0)
-	var dirs := PackedVector3Array()
+	var upstream := {}
+	var downstream := {}
 	for i in from.size():
-		var a := from[i]
-		var b := a.slerp(to[i], 0.5) if mouth[i] != 0 else to[i]
-		var side := a.cross(b).normalized()
+		downstream[from[i]] = i
+		var prior: int = upstream.get(to[i], -1)
+		if prior < 0 or flow[i] > flow[prior]:
+			upstream[to[i]] = i
+	var endpoints := from.duplicate()
+	endpoints.append_array(to)
+	var elevations: PackedFloat32Array = main.sim.map_samples(endpoints).get("height_m", PackedFloat32Array())
+	var dirs := PackedVector3Array()
+	var counts := PackedInt32Array()
+	for i in from.size():
+		var source := from[i]
+		var outlet := to[i]
+		var a := mask.local_of(source)
+		var b := mask.local_of(outlet)
+		var forward := (b - a).normalized()
+		var enter := forward
+		var leave := forward
+		var prior: int = upstream.get(source, -1)
+		var next: int = downstream.get(outlet, -1)
+		if prior >= 0:
+			enter = ((a - mask.local_of(from[prior])).normalized() + forward).normalized()
+		if next >= 0:
+			# At confluences, the strongest tributary carries its bend downstream.
+			var trunk: int = upstream[outlet]
+			var trunk_dir := (b - mask.local_of(from[trunk])).normalized()
+			leave = (trunk_dir + (mask.local_of(to[next]) - b).normalized()).normalized()
+		var coast := mouth[i] != 0
+		var end_dir := source.slerp(outlet, 0.5) if coast else outlet
 		var width := clampf(0.9 + 1.3 * log(maxf(flow[i], 1.5) / 1.5) / log(10.0), 0.9, 5.0)
-		var bend := minf(a.angle_to(b) * 0.075, 2.8 / planet_km) * sin(a.x * 773.0 + a.z * 439.0)
+		var phase := source.x * 773.0 + source.z * 439.0
+		var grade := 0.0
+		if elevations.size() == endpoints.size():
+			grade = absf(elevations[i] - elevations[from.size() + i]) / maxf(1.0, a.distance_to(b))
 		var path := PackedVector3Array()
-		for j in RIVER_SPANS + 1:
-			var t := float(j) / RIVER_SPANS
-			var at := a.slerp(b, t)
-			if j > 0 and j < RIVER_SPANS:
-				at = (at + side * (sin(t * PI) * bend)).normalized()
-			path.append(at)
+		var centreline := RiverMask.meander(a, mask.local_of(end_dir), enter, forward if coast else leave, width * 0.5, phase, grade)
+		for point in centreline:
+			path.append(mask.dir_of(point))
+		path[0] = source
+		path[-1] = end_dir
 		dirs.append_array(path)
-		if mouth[i] != 0:
-			path.append(to[i])
+		counts.append(path.size())
+		if coast:
+			path.append(outlet)
 		mask.add_course(path, width * 0.5, i)
 	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), true)
-	for i in from.size():
-		var points := PackedVector3Array()
-		for j in RIVER_SPANS + 1:
-			var at := placed[i * (RIVER_SPANS + 1) + j]
-			points.append(at + at.normalized() * lift)
+	var offset := 0
+	for count in counts:
+		var points := placed.slice(offset, offset + count)
+		for j in points.size():
+			points[j] += points[j].normalized() * lift
 		_courses.append(points)
+		offset += count
 	river_mask = mask
 	main.region_view.set_river_mask(mask)
 
@@ -894,13 +908,9 @@ func _clear_trouble_badges() -> void:
 	for badge in _trouble_badges.values():
 		(badge["button"] as Button).queue_free()
 	_trouble_badges.clear()
-	if not _river_gauge.is_empty():
-		(_river_gauge["button"] as Button).queue_free()
-		_river_gauge.clear()
 
 
 func _sync_trouble_badges(state: Dictionary) -> void:
-	_sync_river_gauge(state)
 	var troubles := town_troubles(state.get("society", {}))
 	for id in _trouble_badges.keys():
 		if not troubles.has(id):
@@ -961,80 +971,44 @@ func _inspect_trouble(id: int) -> void:
 		main.ui.part2.inspect_trouble(badge["button"], badge["info"])
 
 
-func _sync_river_gauge(state: Dictionary) -> void:
-	var gauge: Dictionary = state.get("society", {}).get("river_gauge", {})
-	if gauge.is_empty():
-		if not _river_gauge.is_empty():
-			(_river_gauge["button"] as Button).queue_free()
-			_river_gauge.clear()
-		return
-	if _river_gauge.is_empty():
-		var button := UiIcons.button("river", "", _inspect_river_gauge, "River gauge", 22.0)
-		UiIcons.solid(button)
-		button.focus_mode = Control.FOCUS_ALL
-		var focus := StyleBoxFlat.new()
-		focus.draw_center = false
-		focus.border_color = UiTheme.TEXT
-		focus.set_border_width_all(2)
-		focus.set_corner_radius_all(8)
-		button.add_theme_stylebox_override("focus", focus)
-		_overlay.add_child(button)
-		_river_gauge = {"button": button}
-	var improved: bool = gauge["improved"]
-	var active: bool = gauge["active"]
-	var has_reading: bool = gauge["has_reading"]
-	var last: float = gauge["last_flow"]
-	var expected: float = gauge["expected_flow"]
-	var warning: bool = gauge["high_water"]
-	var forecast_high := active and improved and expected > 1.5 and last <= 1.5
-	var status := "Water level"
-	if not active:
-		status = "No river here"
-	elif forecast_high:
-		status = "High water expected"
-	elif warning:
-		status = "High water"
-	var title := "River gauge · " + status
-	var lines: Array = ["The river no longer runs through this place."]
-	if active:
-		lines = ["Last season: %d%% of usual river flow." % roundi(last * 100.0)] if has_reading else ["Waiting for the first complete season of river flow."]
-	if last > 1.5:
-		lines.append("Rain across the upstream catchment raised the river above its usual flow.")
-	if improved:
-		lines.append("Improved after observing a full season of high water.")
-		if active:
-			lines.append("Expected this season: %d%% of usual flow, based on known weather." % roundi(expected * 100.0))
-			if expected > 1.5:
-				lines.append("Known upstream weather is expected to raise the river into high water.")
-	else:
-		lines.append("Observe a full season of high water to improve this gauge.")
-	var button: Button = _river_gauge["button"]
-	var glyph: UiIcons.IconView = button.get_meta("icon")
-	glyph.set_kind("river", UiTheme.WARN if warning else UiTheme.TEXT)
-	var label: Label = button.get_child(0).get_child(1)
-	label.text = "River gauge"
-	if not active:
-		label.text = "No river here"
-	elif forecast_high:
-		label.text = "River: high water expected"
-	elif warning:
-		label.text = "River: high water"
-	elif has_reading:
-		label.text = "River: below flood level"
-	button.tooltip_text = title
-	button.accessibility_name = title
-	button.accessibility_description = "\n".join(lines)
-	var dirs := PackedVector3Array([gauge["direction"]])
-	var known := _known()
-	var anchors: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), main.region_view.active)
-	var at: Vector3 = anchors[0] if not anchors.is_empty() else dirs[0]
-	_river_gauge["anchor"] = at + at.normalized() * (0.55 / _planet_km() if main.region_view.active else 0.0)
-	_river_gauge["info"] = {"icon": "river", "colour": UiTheme.WARN if warning else UiTheme.TEXT, "title": title, "lines": lines}
+func apply_view_settings() -> void:
+	_overlay.visible = visible and Game.settings.show_labels and not main.interface_hidden
+	_traffic.visible = Game.settings.show_routes
+	trade.set_routes_visible(Game.settings.show_routes)
+	_route_mat.set_shader_parameter("show_routes", Game.settings.show_routes)
+	if not Game.settings.show_routes:
+		set_focus({})
 
 
-func _inspect_river_gauge() -> void:
-	if not _river_gauge.is_empty():
-		main.ui.part2.inspect_trouble(_river_gauge["button"], _river_gauge["info"])
+func river_at(direction: Vector3) -> Vector3:
+	if not main.region_view.active or river_mask.is_empty():
+		return Vector3.ZERO
+	var hit: Array = river_mask.nearest(river_mask.local_of(direction))
+	var index: int = hit[4]
+	var sources: PackedVector3Array = _river_reaches.get("from", PackedVector3Array())
+	var inhabited: PackedByteArray = _river_reaches.get("populated", PackedByteArray())
+	if float(hit[0]) > 1.5 or index < 0 or index >= inhabited.size() or inhabited[index] == 0:
+		return Vector3.ZERO
+	return sources[index]
+
+
+func focus_river(direction: Vector3) -> void:
+	_selected_river = direction
+	set_focus({})
+
+
+func river_reading(state: Dictionary) -> Dictionary:
+	var i := int(_river_indices.get(_selected_river, -1))
+	var inhabited: PackedByteArray = _river_reaches.get("populated", PackedByteArray())
+	if i < 0 or i >= inhabited.size() or inhabited[i] == 0:
+		return {}
+	var so: Dictionary = state.get("society", {})
+	var ratio: float = _river_reaches["ratio"][i]
+	var reading := {"last_flow": ratio, "has_reading": int(so.get("season", 0)) > 0}
+	var gauge: Dictionary = so.get("river_gauge", {})
+	if gauge.get("active", false) and _selected_river.is_equal_approx(gauge.get("direction", Vector3.ZERO)):
+		reading = gauge
+	return reading
 
 
 func _sync_marks() -> void:
@@ -1697,118 +1671,28 @@ func _sync_land_marks(state: Dictionary) -> void:
 		mm.set_instance_color(i, c)
 
 
-# Sprint 8: old village sites. Each is a patch of bare ground on the
-# riverbank with the stone footings of a ring of houses, and a worn path up
-# to the village that stands above the flood line now. Labelled close up.
-# They don't fade: the land keeps them.
+# Keep the hit locations for old sites so the player can trace their history.
 func _sync_old_sites(state: Dictionary) -> void:
-	var so: Dictionary = state.get("society", {})
 	var sites: Array = []
-	for m in so.get("marks", []):
+	for m in state.get("society", {}).get("marks", []):
 		if int(m["kind"]) == 2:
 			sites.append(m)
 	var close: bool = main.region_view.active
-	var key := "%d|%s|%.3f" % [sites.size(), str(close), _exaggeration()]
-	if not sites.is_empty():
-		# The paths follow their villages (a raid can move one).
-		for g in so.get("groups", []):
-			if g.get("above_flood", false):
-				key += "|%d:%d" % [int(g["id"]), hash(g["direction"])]
-	if key == _sites_key:
+	var key := "%s|%.3f" % [str(close), _exaggeration()]
+	if key == _sites_key and sites == _site_list:
 		return
 	_sites_key = key
-	_clear_site_labels()
-	var fmm := _footings.multimesh
-	var gmm := _site_ground.multimesh
-	if sites.is_empty():
-		_site_list = []
-		fmm.instance_count = 0
-		gmm.instance_count = 0
-		_site_paths.mesh = null
+	_site_list = sites
+	_site_points.clear()
+	if sites.is_empty() or not close:
 		return
-	# Where each village stands now (above the flood line), by group id.
-	var villages := {}
-	for g in so.get("groups", []):
-		villages[int(g["id"])] = village_direction(g)
-	var known: Array = _known()
 	var dirs := PackedVector3Array()
 	for m in sites:
 		dirs.append(m["direction"])
-	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
-	_site_list = sites
-	_site_points = points
-	var planet := _planet_km()
-	var lift := 60.0 * _exaggeration() / (planet * 1000.0)
-	# Close up, footings a few hundred metres across in a ring a few km wide;
-	# from orbit the bare ground alone, larger, to be found at all.
-	# Sprint 13: the places view draws the footings as ruins (PlacesView); these boxes are the fallback.
-	var footings := close and not places.active()
-	fmm.instance_count = sites.size() * FOOTINGS_PER_SITE if footings else 0
-	gmm.instance_count = sites.size()
-	var verts := PackedVector3Array()
-	var cols := PackedColorArray()
-	for i in sites.size():
-		var m: Dictionary = sites[i]
-		var at: Vector3 = points[i] if i < points.size() else (m["direction"] as Vector3)
-		var up := at.normalized()
-		# Grey-green, grown over: not the dark of a burned village or the grey of one abandoned in a raid.
-		gmm.set_instance_transform(i, _disc_at(at, 10.0 if close else 22.0, lift * 0.5))
-		gmm.set_instance_color(i, Color(0.46, 0.52, 0.42, 0.8))
-		if footings:
-			var east := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
-			var north := up.cross(east).normalized()
-			var site_key := int(m.get("cell", i))
-			for k in FOOTINGS_PER_SITE:
-				# A ring of house footings, the same every time for a site (by its cell).
-				var a := TAU * float(k) / FOOTINGS_PER_SITE + 0.37 * float(site_key % 7)
-				var ring_km := 2.6 + 0.8 * sin(float(site_key + 3 * k))
-				var p := (at + (east * cos(a) + north * sin(a)) * (ring_km / planet)).normalized() * at.length()
-				var w := (1.0 + 0.3 * cos(float(site_key * 5 + k))) / planet
-				var basis := Basis.looking_at(east.rotated(up, a), up)
-				basis = Basis(basis.x * w, up * (0.35 / planet), basis.z * w * 1.5)
-				fmm.set_instance_transform(i * FOOTINGS_PER_SITE + k, Transform3D(basis, p + up * lift))
-				fmm.set_instance_color(i * FOOTINGS_PER_SITE + k, Color(0.90, 0.86, 0.76))
-		# The worn path up to the village above.
-		var group_id := int(m.get("group", -1))
-		if villages.has(group_id):
-			var to: Vector3 = villages[group_id]
-			var path := PackedVector3Array()
-			for s in 9:
-				path.append((m["direction"] as Vector3).slerp(to, float(s) / 8.0))
-			var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], path, _exaggeration(), close)
-			for k in placed.size():
-				placed[k] = placed[k] + placed[k].normalized() * lift
-			_ribbon(placed, 1.4 if close else 3.0, Color(0.93, 0.87, 0.70, 0.95), verts, cols, false)
-		# Its label, close up.
-		if close:
-			var label := Label.new()
-			label.text = "old village · left in year %d" % (Game.part2_year(float(m["years"])))
-			label.add_theme_font_size_override("font_size", 16)
-			label.add_theme_color_override("font_color", Color(0.93, 0.87, 0.74))
-			label.add_theme_color_override("font_outline_color", Color(0.04, 0.04, 0.06, 0.9))
-			label.add_theme_constant_override("outline_size", 6)
-			label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_overlay.add_child(label)
-			_site_labels.append({"label": label, "anchor": at + up * lift})
-	if verts.is_empty():
-		_site_paths.mesh = null
-		return
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_COLOR] = cols
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_site_paths.mesh = mesh
+	var known: Array = _known()
+	_site_points = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
 
 
-func _clear_site_labels() -> void:
-	for s in _site_labels:
-		(s["label"] as Node).queue_free()
-	_site_labels.clear()
-
-
-# The old village site at a cell, if any (for the inspector).
 static func old_site_at(state: Dictionary, cell: int) -> Dictionary:
 	for m in state.get("society", {}).get("marks", []):
 		if int(m["kind"]) == 2 and int(m.get("cell", -1)) == cell:
@@ -1956,16 +1840,6 @@ func _place_labels() -> void:
 		return
 	var taken: Array[Rect2] = []
 	var screen := get_viewport().get_visible_rect()
-	if not _river_gauge.is_empty():
-		var button: Button = _river_gauge["button"]
-		var at := _screen_point(cam, _river_gauge["anchor"])
-		var size := button.get_combined_minimum_size()
-		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
-		button.visible = screen.intersects(rect)
-		if button.visible:
-			button.position = rect.position
-			button.size = size
-			taken.append(rect)
 	# Trouble is readable with or without settlement names.
 	for badge in _trouble_badges.values():
 		var button: Button = badge["button"]
@@ -2038,23 +1912,6 @@ func _place_labels() -> void:
 			continue
 		label.position = rect.position
 		taken.append(rect)
-	# Sprint 8: old village sites' labels, close up, after the names.
-	for s in _site_labels:
-		var site_label: Label = s["label"]
-		var sp := _screen_point(cam, s["anchor"])
-		if sp.x < -1e8 or not main.region_view.active:
-			site_label.visible = false
-			continue
-		var ssize := site_label.get_combined_minimum_size()
-		var srect := Rect2(sp + Vector2(-ssize.x * 0.5, 10.0), ssize)
-		var sclash := false
-		for r in taken:
-			sclash = sclash or srect.intersects(r.grow(4.0))
-		site_label.visible = not sclash
-		if sclash:
-			continue
-		site_label.position = srect.position
-		taken.append(srect)
 	# Voices only close up; they keep clear of the names, each other and the panels at the sides.
 	if not main.region_view.active:
 		for v in _voice_labels:
@@ -2218,6 +2075,11 @@ func hover_info(screen: Vector2) -> Dictionary:
 # A route under the pointer lights up.
 # An empty dictionary lets go (the pointer on nothing, or on the interface).
 func set_focus(focus: Dictionary) -> void:
+	if focus.is_empty() and main.region_view.active and not main.interface_hidden:
+		var index := int(_river_indices.get(_selected_river, -1))
+		var inhabited: PackedByteArray = _river_reaches.get("populated", PackedByteArray())
+		if index >= 0 and index < mini(inhabited.size(), _courses.size()) and inhabited[index] != 0:
+			focus = {"path": _courses[index], "width_km": 1.2, "colour": Color(0.53, 0.88, 1.0, 0.9)}
 	var key := str(hash(focus.get("path", PackedVector3Array())))
 	if key == _focus_key:
 		return
@@ -2250,6 +2112,24 @@ func _sync_focus_path() -> void:
 	_focus_lines.mesh = mesh
 
 
+func ruin_at(screen: Vector2) -> Dictionary:
+	var cam := get_viewport().get_camera_3d()
+	if _site_list.is_empty() or not main.region_view.active or cam == null:
+		return {}
+	var nearest := 15.0
+	var ruin := {}
+	for i in mini(_site_list.size(), _site_points.size()):
+		var p := _screen_point(cam, _site_points[i])
+		var distance := p.distance_to(screen)
+		if distance < nearest:
+			nearest = distance
+			ruin = _site_list[i]
+	for i in mini(_settle_groups.size(), _settle_points.size()):
+		if _screen_point(cam, _settle_points[i]).distance_to(screen) < nearest:
+			return {}
+	return ruin
+
+
 func _pointed_at(screen: Vector2) -> Dictionary:
 	if not visible:
 		return {}
@@ -2258,7 +2138,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		return {}
 	for badge in _trouble_badges.values():
 		var button: Button = badge["button"]
-		if button.visible and Rect2(button.position, button.size).has_point(screen):
+		if button.is_visible_in_tree() and Rect2(button.position, button.size).has_point(screen):
 			return badge["info"]
 	var so: Dictionary = main.state.get("society", {})
 	var names := {}
@@ -2266,17 +2146,21 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		names[int(q["id"])] = String(q["name"])  # "the Vaikaitan": inside a line
 	for pin in _pins:
 		var b: Control = pin["button"]
-		if b.visible and Rect2(b.position, b.size).has_point(screen):
+		if b.is_visible_in_tree() and Rect2(b.position, b.size).has_point(screen):
 			return {"icon": pin["icon"], "colour": pin["colour"], "title": pin["title"], "lines": [pin["text"], "Click: the record"]}
 	for d in _war_badges + _drift + _deposit_badges:
 		var db: Control = d["badge"]
-		if db.visible and Rect2(db.position, db.size).grow(4.0).has_point(screen):
+		if db.is_visible_in_tree() and Rect2(db.position, db.size).grow(4.0).has_point(screen):
 			return d["info"]
 	for v in _voice_labels:
 		var mark: Control = v["label"]
-		if mark.visible and Rect2(mark.position, mark.size).grow(4.0).has_point(screen):
+		if mark.is_visible_in_tree() and Rect2(mark.position, mark.size).grow(4.0).has_point(screen):
 			return {"people": v["people"], "icon": "voices", "title": "“%s”" % v["text"], "lines": ["— " + String(v["by"])]}
 	var close: bool = main.region_view.active
+	var site := ruin_at(screen)
+	if not site.is_empty():
+		return {"icon": "village", "colour": UiTheme.MUTED, "title": "Old village site",
+			"lines": ["Left in year %d" % Game.part2_year(float(site["years"])), "Click to read its history"]}
 	# The nearest settlement within reach of the pointer.
 	var best := -1
 	var best_d := 18.0 if close else 12.0
@@ -2303,16 +2187,10 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		else:
 			lines.append("Food for %s ahead" % Part2Hud.months(float(g.get("food_year", 1.0))))
 		if g.get("above_flood", false):
-			lines.append("Built above the flood line since year %d" % (Game.part2_year(float(g.get("above_flood_years", 0.0)))))
+			lines.append("Homes uphill in this district since year %d" % (Game.part2_year(float(g.get("above_flood_years", 0.0)))))
 		lines.append_array(TradeView.village_lines(g, so, main.sim.get_economy(int(g["id"]))))  # sprint 11: what they make and trade
 		return {"people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
-	for i in mini(_site_list.size(), _site_points.size()):
-		var p := _screen_point(cam, _site_points[i])
-		if p.x > -1e8 and p.distance_to(screen) < (22.0 if close else 12.0):
-			var m: Dictionary = _site_list[i]
-			return {"icon": "village", "colour": Color(0.80, 0.86, 0.72), "title": "Old village site",
-				"lines": ["Left in year %d" % (Game.part2_year(float(m["years"]))), "Click to read it"]}
 	for i in mini(_mark_list.size(), _mark_points.size()):
 		var p := _screen_point(cam, _mark_points[i])
 		if p.x > -1e8 and p.distance_to(screen) < (18.0 if close else 10.0):
@@ -2321,23 +2199,24 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 			return {"icon": "raid" if burned else "village", "colour": HUNGER_MARK if burned else UiTheme.MUTED,
 				"title": "Burned village" if burned else "Abandoned village",
 				"lines": ["%s · year %d" % [names.get(int(m.get("people", -1)), ""), Game.part2_year(float(m["years"]))]]}
-	# Sprint 11: a trade route under the pointer.
-	var trade_tip: Dictionary = trade.hover_info(screen, cam, so)
-	if not trade_tip.is_empty():
-		return trade_tip
-	# A route under the pointer.
-	for r in _route_lines:
-		var pts: PackedVector3Array = r["points"]
-		var prev := Vector2(-1e9, -1e9)
-		for k in pts.size():
-			var p := _screen_point(cam, pts[k])
-			if p.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, p).distance_to(screen) < 7.0:
-				var tip := _route_info(r.get("contact", {}), names)
-				if not tip.is_empty():
-					var hot: Color = tip.get("colour", FOCUS_COLOUR)
-					tip["focus"] = {"path": pts, "colour": Color(hot.lerp(Color.WHITE, 0.35), 0.92), "width_km": (1.6 if main.region_view.active else 4.0)}
-				return tip
-			prev = p
+	if Game.settings.show_routes:
+		# Sprint 11: a trade route under the pointer.
+		var trade_tip: Dictionary = trade.hover_info(screen, cam, so)
+		if not trade_tip.is_empty():
+			return trade_tip
+		# A route under the pointer.
+		for r in _route_lines:
+			var pts: PackedVector3Array = r["points"]
+			var prev := Vector2(-1e9, -1e9)
+			for k in pts.size():
+				var p := _screen_point(cam, pts[k])
+				if p.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, p).distance_to(screen) < 7.0:
+					var tip := _route_info(r.get("contact", {}), names)
+					if not tip.is_empty():
+						var hot: Color = tip.get("colour", FOCUS_COLOUR)
+						tip["focus"] = {"path": pts, "colour": Color(hot.lerp(Color.WHITE, 0.35), 0.92), "width_km": (1.6 if main.region_view.active else 4.0)}
+					return tip
+				prev = p
 	# Ground the player reshaped (sprint 10).
 	var land_tip := land_info(main.pick(screen))
 	if not land_tip.is_empty():

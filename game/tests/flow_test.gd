@@ -32,6 +32,8 @@ func run(main_node: Node) -> int:
 	main = main_node
 	tree = main.get_tree()
 	print("Societas flow test")
+	_check_asset_clearance()
+	_check_river_meanders()
 	# A private save folder and settings file: the player's own are never touched.
 	Game.save_dir = "user://test_saves/"
 	Game.settings_path = "user://test_settings.cfg"
@@ -368,6 +370,24 @@ func _age_of_life() -> void:
 		"the film can be replayed")
 	main.film.skip()
 	_check(main.region_view.mesh_vertex_count > 0, "with close-up terrain over the known land")
+	var terrain: RegionView = main.region_view
+	var triangles := 0
+	for tile in terrain._tiles:
+		triangles += tile.mesh.surface_get_array_index_len(0) / 3
+	_check(terrain._tiles.size() > 1 and triangles == 2 * (terrain.side - 1) * (terrain.side - 1),
+		"cullable terrain tiles cover the original patch without dropping triangles")
+	var camera := terrain.camera
+	var planes := camera.get_frustum()
+	var cp := camera.global_position
+	var viewport_size := camera.get_viewport().get_visible_rect().size
+	var front := camera.project_position(viewport_size * 0.5, 0.1)
+	var just_offside := camera.project_position(viewport_size * Vector2(1.05, 0.5), 0.1)
+	var well_offside := camera.project_position(viewport_size * Vector2(3.0, 0.5), 0.1)
+	_check(planes.size() == 6 and CameraCull.includes(planes, cp, front, 0.0) and
+		CameraCull.includes(planes, cp, just_offside, 0.0) and
+		not CameraCull.includes(planes, cp, well_offside, 0.0) and
+		not CameraCull.includes(planes, cp, cp * 2.0 - front, 0.0),
+		"the camera keeps a margin at the edge and culls out to the side and behind")
 	var center: Vector3 = main.state["species"]["direction"]
 	var a: Array = main.sim.get_region_mesh(center, 350.0, 64, RegionView.EXAGGERATION)
 	var b: Array = main.sim.get_region_mesh(center, 350.0, 64, RegionView.EXAGGERATION)
@@ -401,6 +421,12 @@ func _age_of_life() -> void:
 		"the opening starts with portable shelters and no established hearths")
 	var plain: Vector3 = main.state["species"]["plain_direction"]
 	main.set_tool(0)
+	var tool_tabs: TabContainer = main.ui.part2._tool_tabs
+	_check(tool_tabs.get_tab_title(tool_tabs.current_tab) == "Weather", "the armed rain tool opens Weather")
+	tool_tabs.current_tab = 1
+	_check(main.weather_tool < 0 and tool_tabs.get_tab_title(tool_tabs.current_tab) == "Water",
+		"browsing Water disarms the weather tool")
+	main.set_tool(0)
 	main.set_tool_target(plain)
 	await _wait_for(func(): return main.state.get("preview", {}).get("valid", false) and main.state["preview"]["tool"] == 0, 5.0)
 	_check(main.rain_armed and main.tool_preview_text().contains("Here:"), "the rain is previewed before it is paid for")
@@ -428,14 +454,19 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return main.state["society"]["groups"].any(func(g): return bool(g.get("hearth", false))), 20.0)
 	_check(main.state["society"]["groups"].any(func(g): return bool(g.get("hearth", false))),
 		"the bands build a hearth where there is fuel and enough food to spare hands")
-	# Check the next stop while the opening's milestones are still ahead.
-	Game.set_setting("attention", 3)
+	# Enable only early milestones through the same menu the player uses.
+	var bell: PopupMenu = main.ui._attention_button.get_popup()
+	var stops := (1 << 3) | (1 << 4) | (1 << 5)
+	for event in [3, 4, 5]:
+		bell.id_pressed.emit(event)
 	main.run_to_event()
 	await _wait_for(func(): return main.state.get("paused", false) and main.state["society"]["interrupt"]["years"] > 0.0, 30.0)
 	_check(main.state.get("paused", false) and main.state["society"]["interrupt"]["years"] > 0.0,
-		"fast forward stops at the next event")
+		"fast-forward stops on a selected notification")
 	await tree.create_timer(0.3).timeout
 	var stop: Dictionary = main.state["society"]["interrupt"]
+	_check((stops & (1 << int(stop["kind"]))) != 0 and not main.state["society"]["run_to_event"],
+		"fast-forward uses the bell selection and ends after pausing")
 	var stop_place: bool = stop.get("has_place", false) and int(stop["kind"]) not in [0, 1, 9, 10, 11]
 	_check(main.ui._stopped_icon.visible and main.ui._stopped_icon.tooltip_text != "",
 		"and the time bar says why, on demand")
@@ -447,36 +478,53 @@ func _age_of_life() -> void:
 		"every group has a settlement on the land")
 	await _wait_for(func(): return not main.society_view.river_mask.is_empty(), 5.0)
 	_check(main.region_view.active and not main.society_view.river_mask.is_empty(), "the known land's rivers show close up")
-	var gauge: Dictionary = main.state["society"].get("river_gauge", {})
-	_check(not gauge.is_empty() and not main.society_view._river_gauge.is_empty(), "a local river gauge appears on the map")
-	if not gauge.is_empty() and not main.society_view._river_gauge.is_empty():
-		var gauge_button: Button = main.society_view._river_gauge["button"]
-		_check(gauge_button.focus_mode == Control.FOCUS_ALL and gauge_button.accessibility_name.begins_with("River gauge"),
-			"the river gauge can be inspected from the keyboard")
-		var forecast_state: Dictionary = main.state.duplicate(true)
-		var forecast_gauge: Dictionary = forecast_state["society"]["river_gauge"]
-		forecast_gauge["active"] = true
-		forecast_gauge["improved"] = true
-		forecast_gauge["last_flow"] = 1.0
-		forecast_gauge["expected_flow"] = 2.0
-		forecast_gauge["high_water"] = true
-		main.society_view._sync_river_gauge(forecast_state)
-		_check(gauge_button.accessibility_name.contains("expected") and gauge_button.accessibility_description.contains("Improved after"),
-			"the improved gauge identifies a forecast and explains what it learned")
-		main.society_view._sync_river_gauge(main.state)
-		main.set_speed(main.part2_speed(1.0))
-		main.set_paused(false)
-		await _wait_for(func(): return not main.state["paused"], 5.0)
-		var speed_before: int = main.state["speed_index"]
-		var heading_before: float = main.region_view.heading
-		var time_before: float = main.state["era_years"]
-		main.society_view._inspect_river_gauge()
-		await _wait_for(func(): return float(main.state["era_years"]) > time_before, 5.0)
-		_check(not main.state["paused"] and main.state["speed_index"] == speed_before and
-			float(main.state["era_years"]) > time_before and main.region_view.heading == heading_before,
-			"inspecting the gauge leaves time running and the camera alone")
-		main.society_view._inspect_river_gauge()
-		main.set_paused(true)
+	var historic := main.state.duplicate(true) as Dictionary
+	var old_site := {"kind": 2, "cell": main.state["species"]["origin_cell"],
+		"direction": main.state["species"]["direction"], "years": 0.0, "record": 0}
+	historic["society"]["marks"] = [old_site]
+	var site_view: SocietyView = main.society_view
+	site_view._sync_old_sites(historic)
+	_check(site_view._site_points.size() == 1 and SocietyView.old_site_at(historic, old_site["cell"]) == old_site,
+		"an old village site keeps its inspection point and record")
+	var scenery_items := []
+	site_view.places._marks(historic["society"], 0.0, scenery_items, PackedByteArray(), 1.0, [])
+	_check(scenery_items.is_empty() and not site_view.has_node("OldSiteGround") and
+		not site_view.has_node("OldSitePaths") and not site_view.has_node("OldSiteFootings"),
+		"old village sites draw no ground disc, path, or ruins")
+	site_view._sync_old_sites(main.state)
+	var rivers: Dictionary = main.sim.get_rivers()
+	var inhabited: PackedByteArray = rivers["populated"]
+	var reach := inhabited.find(1)
+	_check(reach >= 0, "the known rivers include a populated reach")
+	_check(not main.ui.part2._readings.visible, "the gauge stays closed until a river is selected")
+	if reach >= 0:
+		var source: Vector3 = rivers["from"][reach]
+		var course: PackedVector3Array = main.society_view._courses[reach]
+		var clicked: Vector3 = main.society_view.river_at(course[course.size() / 2])
+		_check(clicked == source, "the drawn river resolves to its populated reach")
+		main.ui.part2.select_river(clicked)
+		_check(main.ui.part2._readings.visible and main.ui.part2._river_text.text.contains("usual flow"),
+			"selecting the reach opens its seasonal reading")
+		main.ui.part2.close_readings()
+		_check(not main.ui.part2._readings.visible, "the gauge closes")
+	main.ui.part2.toggle_trends()
+	_check(main.ui.part2._readings.visible and main.ui.part2._trend_body.visible, "Trends opens an annual chart")
+	main.ui.part2.close_readings()
+	main.ui._attention_button.get_popup().id_pressed.emit(5)
+	await _wait_for(func(): return main.state["society"]["attention"] == (Game.ATTENTION_MASK | (1 << 5)), 5.0)
+	_check(main.state["society"]["attention"] == (Game.ATTENTION_MASK | (1 << 5)),
+		"the First harvest checkbox sends only that event to the simulation")
+	Game.set_setting("attention", 0)
+	Game.set_setting("show_labels", false)
+	Game.set_setting("show_routes", false)
+	_check(not main.society_view._overlay.visible and not main.society_view.trade._lines.visible,
+		"View can hide map annotations and route lines")
+	Game.set_setting("show_labels", true)
+	Game.set_setting("show_routes", true)
+	_key(KEY_F10)
+	_check(not main.ui.visible and not main.society_view._overlay.visible, "F10 hides the HUD and map labels")
+	_key(KEY_F10)
+	_check(main.ui.visible and main.society_view._overlay.visible, "F10 brings the interface back")
 	_check_landscape_view()
 	await _check_far_view()
 	main.set_speed(10)
@@ -1008,6 +1056,11 @@ func _check_landscape_view() -> void:
 
 
 func _check_far_view() -> void:
+	var small := PlacesView.residential_count({"population": 950, "level": 2, "way": 1})
+	var village := PlacesView.residential_count({"population": 3000, "level": 2, "way": 1})
+	var town := PlacesView.residential_count({"population": 12000, "level": 2, "way": 1})
+	_check(small < village and village < town and town <= 26,
+		"larger settlements get more homes even within the same settlement tier")
 	var rv: RegionView = main.region_view
 	var view: SocietyView = main.society_view
 	var old_target := rv.target
@@ -1096,3 +1149,54 @@ func _check_far_view() -> void:
 	main.region_view._apply()
 	await tree.process_frame
 	DirAccess.remove_absolute(Game.slot_absolute_path(slot_id))
+
+
+func _check_asset_clearance() -> void:
+	var occupied := AssetClearance.new(1.0)
+	occupied.add("village", AABB(Vector3(-0.3, 0.1, 0.8), Vector3.ONE))
+	var straddling := AABB(Vector3(0.65, 0.9, 1.75), Vector3.ONE)
+	var clear := AABB(Vector3(0.71, 0.9, 1.75), Vector3.ONE)
+	_check(occupied.overlaps(straddling) and not occupied.overlaps(clear), "placement detects shared volume across spatial cells")
+	var published := occupied.snapshot()
+	occupied.remove("village")
+	_check(not occupied.overlaps(straddling) and published.overlaps(straddling), "relayout frees the site's volume without changing the published frame")
+
+	var mask := RiverMask.new()
+	mask.setup(Vector3.UP, 6371.0, 1)
+	mask.add_course(PackedVector3Array([mask.dir_of(Vector2(-8, 0)), mask.dir_of(Vector2(8, 0))]), 0.4)
+	var shore := PackedVector2Array([Vector2(-1, 0.3), Vector2(1, 0.3), Vector2(1, 1.5), Vector2(-1, 1.5)])
+	_check(mask.clearance(Vector2(0, 0.9)) > 0.0 and mask.covers_footprint(shore, 0.02), "a dry building centre cannot hide a footprint crossing the riverbank")
+	for i in shore.size():
+		shore[i].y += 0.5
+	_check(not mask.covers_footprint(shore, 0.02), "the river footprint check leaves clear bank space available")
+
+
+func _check_river_meanders() -> void:
+	var a := Vector2.ZERO
+	var b := Vector2(53.0, 0.0)
+	var flat := RiverMask.meander(a, b, Vector2.RIGHT, Vector2.RIGHT, 0.75, 0.0, 0.0)
+	var steep := RiverMask.meander(a, b, Vector2.RIGHT, Vector2.RIGHT, 0.75, 0.0, 20.0)
+	var left := 0.0
+	var right := 0.0
+	var steep_bend := 0.0
+	for point in flat:
+		left = minf(left, point.y)
+		right = maxf(right, point.y)
+	for point in steep:
+		steep_bend = maxf(steep_bend, absf(point.y))
+	_check(flat[0] == a and flat[-1] == b and left < -1.0 and right > 1.0,
+		"a lowland river bends both ways and still connects its original nodes")
+	_check(steep_bend < maxf(-left, right), "steep channels meander less than lowland channels")
+
+	var mask := RiverMask.new()
+	mask.setup(Vector3.UP, 6371.0, 1)
+	var dirs := PackedVector3Array()
+	for point in flat:
+		dirs.append(mask.dir_of(point))
+	mask.add_course(dirs, 0.75, 7)
+	var aligned := true
+	for i in range(1, flat.size() - 1):
+		var sample := flat[i].lerp(flat[i + 1], 0.5)
+		var hit := mask.nearest(sample)
+		aligned = aligned and hit[0] < 0.0 and hit[4] == 7
+	_check(aligned, "river picking and clearance follow the bends between samples")

@@ -288,13 +288,13 @@ void move_above_flood(Ctx &x, const Myth &m, const Problem &p) {
     RecordEntry e;
     e.years = x.now;
     e.kind = RecordKind::Settled;
-    e.title = "Above the flood line: " + them + " rebuild " + first +
+    e.title = "Above the flood line: " + them + " rebuild uphill at " + first +
               (others == 0 ? std::string() : others == 1 ? " and one other village" : " and " + thousands(others) + " other villages");
     std::string all;
     for (size_t k = 0; k < moved.size(); ++k)
         all += (k == 0 ? "" : k + 1 == moved.size() ? " and " : ", ") + s.groups[moved[k]].place;
     e.text = "At " + all + ", " + them +
-             " move their houses and granaries up the valley side, above where the water reached, and still farm the flood ground below. " +
+             " rebuild their homes and granaries uphill within the same district and still farm the flood ground below. " +
              (others == 0 ? "The old village by the river stands empty." : "The old villages by the river stand empty.");
     e.cause = "They tell of " + m.title + ": " + lost_words(p) + "." + river;
     e.cause_record = m.record;

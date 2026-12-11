@@ -66,10 +66,14 @@ var _ms := 0
 var _move_serial := 0
 var _last_move_phase := -1.0
 var _last_move_cam := Vector3.ZERO
+var _last_move_forward := Vector3.ZERO
 var _last_move_serial := -1
 var _last_move_rk := ""
 var _last_move_dots := false
 var _hull0: Mesh
+var _sea_hull_bounds: AABB
+var _skiff_bounds: AABB
+var _wagon_bounds: AABB
 
 
 func setup(main_node: Node, society_view: Node) -> void:
@@ -108,10 +112,12 @@ func setup(main_node: Node, society_view: Node) -> void:
 			bmm1.use_custom_data = true
 			bmm1.mesh = hull1
 			_boats_lod1.material_override = SceneryAssets.material(main, 5)
+	_sea_hull_bounds = AssetClearance.lod_bounds(_boats, _boats_lod1) if hull1 != null or hull0 == null else hull0.get_aabb()
 	_wakes = _multimesh("Wakes", _wake_mesh())
 	_wakes.multimesh.use_colors = false
 	_skiffs = _river_instances("RiverSkiffs", "skiff", 0)
 	_skiffs_lod1 = _river_instances("RiverSkiffsLOD1", "skiff", 1)
+	_skiff_bounds = AssetClearance.lod_bounds(_skiffs, _skiffs_lod1)
 	_river_landings = _river_instances("RiverLandings", "landing", 0)
 	_river_landings_lod1 = _river_instances("RiverLandingsLOD1", "landing", 1)
 	_river_transfers = _river_instances("RiverTransfers", "transfer", 0)
@@ -148,6 +154,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	else:
 		_wagons.multimesh.instance_count = 0
 		_wagons_lod1.multimesh.instance_count = 0
+	_wagon_bounds = AssetClearance.lod_bounds(_wagons, _wagons_lod1)
 	_set_ranges()
 
 
@@ -309,6 +316,11 @@ func clear() -> void:
 	if _wagons_lod1 != null:
 		_wagons_lod1.multimesh.instance_count = 0
 		_wagons_lod1.visible = false
+
+
+func set_routes_visible(show: bool) -> void:
+	_lines.visible = show
+	_dots.visible = show and _dots.multimesh.instance_count > 0
 
 
 func forget_layout() -> void:
@@ -636,16 +648,24 @@ func _move(delta: float) -> void:
 		_set_ranges()
 	var cam: Camera3D = main.region_view.camera
 	var cp := cam.global_position if cam != null else Vector3.ZERO
+	var forward_axis := cam.global_basis.z if cam != null else Vector3.ZERO
 	var show_dots := _lines.visible
 	if not running and drive < 0.0 and _last_move_phase == _phase and _last_move_serial == _move_serial \
-			and _last_move_rk == rk and _last_move_dots == show_dots and cp.distance_to(_last_move_cam) * planet_km < 18.0 * rs:
+			and _last_move_rk == rk and _last_move_dots == show_dots and cp.distance_to(_last_move_cam) * planet_km < 18.0 * rs \
+			and forward_axis.dot(_last_move_forward) > CameraCull.TURN_DOT:
 		return
 	_last_move_phase = _phase
 	_last_move_cam = cp
+	_last_move_forward = forward_axis
 	_last_move_serial = _move_serial
 	_last_move_rk = rk
 	_last_move_dots = show_dots
-	_move_skiffs(planet_km, rs, cp)
+	var planes: Array[Plane] = cam.get_frustum() if cam != null else []
+	var actor_radius := 4.0 / planet_km
+	var occupied := AssetClearance.new(4.0 / planet_km)
+	var solids: AssetClearance = view.places.solid_clearance
+	var sea_r: float = 1.0 + float(main.state.get("params", {}).get("ocean_level_m", 0.0)) * view._exaggeration() / (planet_km * 1000.0)
+	_move_skiffs(planet_km, rs, cp, planes, actor_radius, occupied, solids)
 	var boat_km := MODEL_BOAT_M * SceneryAssets.KM_PER_M * PlacesView.PLACE_SCALE * 1.1
 	var dot_km := 0.45
 	var wagon_s := SceneryAssets.KM_PER_M * PlacesView.PLACE_SCALE * 0.95 / planet_km
@@ -680,12 +700,24 @@ func _move(delta: float) -> void:
 			for j in n:
 				var f := fposmod(_phase + (float(j) + 0.5) / n, 1.0)
 				var u := f if j % 2 == 0 else 1.0 - f
-				var lane_km := 0.55 if j % 2 == 0 else -0.55
+				var lane_km := 0.55 # the right vector flips for the return trip
 				var bt := _on_path(pts, first + u * (last - first), boat_km / planet_km, j % 2 == 1, lane_km / planet_km, 0.15)
+				var segment := clampi(int(first + u * (last - first)), 0, pts.size() - 2)
+				if segment >= modes.size() or modes[segment] != TravelMode.SEA:
+					continue
+				bt.origin = bt.origin.normalized() * (sea_r + bt.basis.y.length() * 0.15)
 				var d := cp.distance_to(bt.origin) * planet_km if cam != null else 0.0
-				if d <= boat_far_max:
+				if d <= boat_far_max and CameraCull.includes(planes, cp, bt.origin, actor_radius):
 					var sd := PlacesView._hash(int(p["a"]) * 73 + int(p["b"]), j * 13)
-					var hb := Transform3D(bt.basis.scaled_local(Vector3(per_m, per_m, per_m)), bt.origin)
+					var hb := Transform3D(bt.basis.scaled_local(Vector3.ONE * per_m), bt.origin)
+					var box := hb * _sea_hull_bounds
+					if occupied.overlaps(box) or (solids != null and solids.overlaps(box)):
+						continue
+					var known: Array = view._known()
+					var ground: PackedVector3Array = main.sim.surface_points(known[0], known[1], AssetClearance.footprint(hb, _sea_hull_bounds), view._exaggeration(), true)
+					if not _below_water(ground, sea_r):
+						continue
+					occupied.add("traffic", box)
 					wakes.append(bt)
 					if d <= boat_lod0_max:
 						boats0.append([hb if hull0 != null else bt, sd])
@@ -711,7 +743,16 @@ func _move(delta: float) -> void:
 					continue
 				var wt := _on_path(pts, at, wagon_s, not forward, 0.28 / planet_km, 0.22)
 				var d := cp.distance_to(wt.origin) * planet_km if cam != null else 0.0
+				if not CameraCull.includes(planes, cp, wt.origin, actor_radius):
+					continue
 				if _wagons != null and d <= wagon_far_max and pair_wagons < DOTS_MAX:
+					var box := wt * _wagon_bounds
+					if occupied.overlaps(box) or (solids != null and solids.overlaps(box)):
+						continue
+					var mask: RiverMask = view.river_mask
+					if not mask.is_empty() and mask.clearance(mask.local_of(wt.origin)) < box.size.length() * planet_km * 0.5:
+						continue
+					occupied.add("traffic", box)
 					var wseed := PlacesView._hash(int(r["from"]) * 131 + int(r["to"]), j * 7 + int(r["good"]))
 					if d <= wagon_lod0_max:
 						wagons0.append([wt, wseed])
@@ -758,7 +799,17 @@ static func _set_scenery_mm(node: MultiMeshInstance3D, items: Array, custom: boo
 			mm.set_instance_color(i, Color.WHITE)
 
 
-func _move_skiffs(planet_km: float, rs: float, cp: Vector3) -> void:
+static func _below_water(ground: PackedVector3Array, waterline: float) -> bool:
+	if ground.size() != 5:
+		return false
+	for pt in ground:
+		if pt.length() > waterline + 0.0000002: # sampled sea is already clamped to the waterline
+			return false
+	return true
+
+
+func _move_skiffs(planet_km: float, rs: float, cp: Vector3, planes: Array[Plane], radius: float,
+		occupied: AssetClearance, solids: AssetClearance) -> void:
 	var boat_m := SceneryAssets.KM_PER_M * PlacesView.PLACE_SCALE / planet_km
 	var hulls0: Array = []
 	var hulls1: Array = []
@@ -767,6 +818,7 @@ func _move_skiffs(planet_km: float, rs: float, cp: Vector3) -> void:
 	var lod1_min := maxf(0.0, (SKIFF_BANDS[0] - SKIFF_BANDS[2] - 22.0) * rs)
 	var far_max := (SKIFF_BANDS[1] + SKIFF_BANDS[3] + 22.0) * rs
 	var has_cam := cp != Vector3.ZERO
+	var mask: RiverMask = view.river_mask
 	for run_idx in _river_runs.size():
 		if wakes.size() >= RIVER_BOATS_MAX:
 			break
@@ -782,10 +834,21 @@ func _move_skiffs(planet_km: float, rs: float, cp: Vector3) -> void:
 				var t := progress if direction == 0 else 1.0 - progress
 				var pose := _on_path(pts, clampf(t, 0.015, 0.985) * (pts.size() - 1), boat_m * 8.0, direction != 0)
 				var d := cp.distance_to(pose.origin) * planet_km if has_cam else 0.0
-				if d > far_max:
+				if d > far_max or not CameraCull.includes(planes, cp, pose.origin, radius):
 					continue
 				var sd := PlacesView._hash(run_idx * 37 + direction, j * 11)
 				var scaled := Transform3D(pose.basis.scaled_local(Vector3.ONE / 8.0), pose.origin)
+				var box := scaled * _skiff_bounds
+				if occupied.overlaps(box) or (solids != null and solids.overlaps(box)):
+					continue
+				var afloat := true
+				for dir in AssetClearance.footprint(scaled, _skiff_bounds):
+					if mask.clearance(mask.local_of(dir)) > 0.0:
+						afloat = false
+						break
+				if not afloat:
+					continue
+				occupied.add("traffic", box)
 				if d <= lod0_max:
 					hulls0.append([scaled, sd])
 				if d >= lod1_min:

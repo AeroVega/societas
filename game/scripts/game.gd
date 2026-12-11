@@ -17,9 +17,16 @@ const TEMPLATE_DIR := "res://assets/templates/"
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440),
 	Vector2i(3840, 2160)]
 const AUTOSAVE_MINUTES := [0, 2, 5, 10, 15, 30]  # 0: off
-# Part 2: how often time stops for the people's troubles (sim/society.h, Attention).
-const ATTENTION_NAMES := ["Never", "War and peace", "War, peace and first harvest", "All milestones"]
-const ATTENTION_DEFAULT := 2
+# The order matches InterruptKind in society.h.
+const PAUSE_EVENTS := [
+	"Food warning", "Hunger", "Migration", "Mana milestones",
+	"Settlement milestones", "First harvest", "New peoples", "First contact",
+	"New stories", "Raid warning", "Raids", "War begins", "Peace",
+	"New practices", "Disasters affecting people", "Geological warnings",
+]
+const ATTENTION_MASK := 1 << 16
+const ATTENTION_DEFAULT := ATTENTION_MASK | (1 << 11) | (1 << 14)
+const VIEW_SETTINGS := ["show_sun", "show_moon", "show_clouds", "show_labels", "show_routes"]
 
 signal settings_changed
 
@@ -39,8 +46,10 @@ var settings := {
 	"show_sun": true,
 	"show_moon": true,
 	"show_clouds": true,
+	"show_labels": true,
+	"show_routes": true,
 	# Part 2 (sprint 6): when time stops by itself.
-	"attention": 2,
+	"attention": ATTENTION_DEFAULT,
 	# Sprint 12: graphics quality (GraphicsQuality.NAMES; High is the game as before).
 	"graphics": 2,
 	# Sprint 12 (owner's decision 4): Part 2 counts the planet's years; this shows Earth years instead.
@@ -146,9 +155,15 @@ func load_settings() -> void:
 	settings.developer_mode = bool(cfg.get_value("developer", "developer_mode", settings.developer_mode))
 	settings.reduce_motion = bool(cfg.get_value("interface", "reduce_motion", settings.reduce_motion))
 	settings.minimaps_shown = bool(cfg.get_value("interface", "minimaps_shown", settings.minimaps_shown))
-	for key in ["show_sun", "show_moon", "show_clouds"]:
+	for key in VIEW_SETTINGS:
 		settings[key] = bool(cfg.get_value("view", key, settings[key]))
-	settings.attention = clampi(int(cfg.get_value("game", "attention", settings.attention)), 0, ATTENTION_NAMES.size() - 1)
+	var attention := int(cfg.get_value("game", "attention", ATTENTION_DEFAULT))
+	if attention == 2:
+		# Existing installations commonly stored the former default.
+		attention = ATTENTION_DEFAULT
+	elif attention in [0, 1, 3]:
+		attention = pause_mask(attention)
+	settings.attention = attention if attention >= ATTENTION_MASK and attention < 2 * ATTENTION_MASK else ATTENTION_DEFAULT
 	settings.graphics = clampi(int(cfg.get_value("display", "graphics", settings.graphics)), 0, 2)
 	settings.earth_years = bool(cfg.get_value("game", "earth_years", settings.earth_years))
 	var maps = cfg.get_value("interface", "minimaps", settings.minimaps)
@@ -171,7 +186,7 @@ func save_settings() -> void:
 	cfg.set_value("interface", "reduce_motion", settings.reduce_motion)
 	cfg.set_value("interface", "minimaps_shown", settings.minimaps_shown)
 	cfg.set_value("interface", "minimaps", settings.minimaps)
-	for key in ["show_sun", "show_moon", "show_clouds"]:
+	for key in VIEW_SETTINGS:
 		cfg.set_value("view", key, settings[key])
 	cfg.set_value("game", "attention", settings.attention)
 	cfg.set_value("display", "graphics", settings.graphics)
@@ -323,3 +338,31 @@ static func _thousands(v: float) -> String:
 		out = "," + s.substr(s.length() - 3) + out
 		s = s.substr(0, s.length() - 3)
 	return s + out
+
+
+# Legacy presets are accepted by scripted walkthroughs and older settings files.
+static func pause_mask(value: int) -> int:
+	match value:
+		0: return ATTENTION_MASK
+		1: return ATTENTION_DEFAULT
+		2: return ATTENTION_DEFAULT | (1 << 5) | (1 << 12) | (1 << 15)
+		3: return (2 * ATTENTION_MASK - 1) & ~((1 << 0) | (1 << 1) | (1 << 9) | (1 << 10))
+	return value
+
+
+func setup_pause_menu(menu: MenuButton) -> void:
+	menu.tooltip_text = "Choose which events pause the game, including during fast-forward."
+	var popup := menu.get_popup()
+	for i in PAUSE_EVENTS.size():
+		popup.add_check_item(PAUSE_EVENTS[i], i)
+	popup.hide_on_checkable_item_selection = false
+	popup.about_to_popup.connect(refresh_pause_menu.bind(popup))
+	popup.id_pressed.connect(func(id: int):
+		set_setting("attention", pause_mask(int(settings.attention)) ^ (1 << id))
+		refresh_pause_menu(popup))
+
+
+func refresh_pause_menu(popup: PopupMenu) -> void:
+	var mask := pause_mask(int(settings.attention))
+	for i in PAUSE_EVENTS.size():
+		popup.set_item_checked(i, (mask & (1 << i)) != 0)

@@ -394,8 +394,6 @@ func _run_measure(view: SocietyView, rv: RegionView, planet_km: float) -> void:
 			probe_list.append(["trade", child.name, child])
 	probe_list.append(["society", "Settlements", view._settlements])
 	probe_list.append(["society", "Marks", view._marks_mm])
-	probe_list.append(["society", "OldSiteGround", view._site_ground])
-	probe_list.append(["society", "OldSiteFootings", view._footings])
 
 	for entry in probe_list:
 		var mmi: MultiMeshInstance3D = entry[2]
@@ -464,8 +462,6 @@ func _run_measure(view: SocietyView, rv: RegionView, planet_km: float) -> void:
 					"zoom_band": view.zoom_band(),
 					"huts_shown": view._settlement_mat.get_shader_parameter("huts_shown"),
 					"marks_count": view._marks_mm.multimesh.instance_count,
-					"site_ground_count": view._site_ground.multimesh.instance_count,
-					"footings_count": view._footings.multimesh.instance_count,
 					"activity": act_counts,
 					"trade": trade_counts,
 				})

@@ -131,6 +131,7 @@ var _preview_tool_sent := -2
 var society_view: SocietyView
 var _interrupt_seen := -1.0     # the last interrupt shown
 var _attention_sent := -1
+var interface_hidden := false
 var _era_seen := -1            # the era last seen for this planet; -1 until its first snapshot
 var _film_on_commit := false   # the commit was sent from here: play the film when it lands
 
@@ -378,11 +379,12 @@ func _forget_planet() -> void:
 			region_view.leave()
 		region_view.forget()
 	if ui:
-		ui.visible = true
+		ui.visible = not interface_hidden
 		ui.hardships.reset()
 		ui.get_node("Ripple").reset()
 		set_overlay(0)
 		ui.part2.forget_wars()
+		ui.part2.reset_readings()
 
 
 func set_params(params: Dictionary) -> void:
@@ -400,17 +402,17 @@ func max_speed_index() -> int:
 	return int(state.get("max_speed_index", SimCore.speed_names().size() - 1))
 
 
-# Part 2: run at the top speed until the next thing happens, then pause there.
+# Part 2: run at top speed until a notification is eligible to pause.
 func run_to_event() -> void:
 	if not locked():
 		return
 	sim.run_to_event()
 
 
-# Sends the player's attention setting to the core (Part 2 only).
+# Set the player's pause preferences before time can advance in Part 2.
 func _sync_attention() -> void:
 	var level: int = int(Game.settings.get("attention", Game.ATTENTION_DEFAULT))
-	if locked() and level != _attention_sent:
+	if level != _attention_sent:
 		_attention_sent = level
 		sim.set_attention(level)
 
@@ -524,6 +526,7 @@ func begin_age_of_life() -> void:
 	set_act(0)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
 	sim.save_to_file(Game.slot_absolute_path(Game.BEFORE_LIFE_SLOT), "Before the age of life", Game.now_text(), "")
+	_sync_attention()
 	sim.commit()
 	_film_on_commit = true
 
@@ -580,7 +583,7 @@ func _sync_era() -> void:
 
 func _on_film_finished() -> void:
 	if ui:
-		ui.visible = true
+		ui.visible = not interface_hidden
 		ui.on_part2_started()
 	if not region_view.active:
 		region_view.enter(false)
@@ -610,6 +613,9 @@ func toggle_region_view() -> void:
 
 
 func toggle_history() -> void:
+	if interface_hidden:
+		return
+	ui.part2.close_readings()
 	if UiMotion.is_shown(chronicles_panel):
 		chronicles_panel.toggle()
 	history_panel.toggle()
@@ -618,6 +624,9 @@ func toggle_history() -> void:
 # Sprint 8: opens the record at an entry and what it traces back to (an old
 # village site's story, back to the flood and what caused it).
 func show_record_chain(record_id: int) -> void:
+	if interface_hidden:
+		return
+	ui.part2.close_readings()
 	if UiMotion.is_shown(chronicles_panel):
 		chronicles_panel.toggle()
 	history_panel.show_chain(record_id)
@@ -632,6 +641,9 @@ func close_open_panel() -> bool:
 	if chronicles_panel and UiMotion.is_shown(chronicles_panel):
 		chronicles_panel.toggle()
 		return true
+	if ui and ui.part2.readings_open():
+		ui.part2.close_readings()
+		return true
 	if ui and ui.help_shown():
 		ui.toggle_help()
 		return true
@@ -639,6 +651,9 @@ func close_open_panel() -> bool:
 
 
 func toggle_chronicles() -> void:
+	if interface_hidden:
+		return
+	ui.part2.close_readings()
 	# Shown, not visible: a panel fading out stays visible, and toggling it re-opened it.
 	if UiMotion.is_shown(history_panel):
 		history_panel.toggle()
@@ -1028,6 +1043,7 @@ func load_slot(slot: String) -> void:
 	var bytes := FileAccess.get_file_as_bytes(path)
 	_safe_ours = slot == Game.SAFE_SLOT  # going back to the safe point keeps it; any other planet doesn't
 	sim.load_bytes(bytes)
+	sim.set_attention(int(Game.settings.attention))
 	var info: Dictionary = SimCore.read_save_info(bytes.slice(0, 8192))
 	slot_name = String(info.get("name", slot)) if not slot.begins_with(Game.AUTOSAVE_SLOT) else ""
 	selected_cell = -1
@@ -1057,7 +1073,9 @@ func _on_settings_changed() -> void:
 	_sync_developer_mode()
 	_sync_attention()
 	_sync_earth_units()
+	_apply_view_settings()
 	ui.on_settings_changed()
+	ui.part2.refresh_view_menu()
 
 
 # Owner decision, Dec 7, 2026: the slow speeds (a second to a week a second)
@@ -1665,6 +1683,9 @@ func _handle_key(key: InputEventKey) -> void:
 		elif key.keycode == KEY_Z:
 			undo()
 		return
+	if key.keycode == KEY_F10:
+		toggle_interface()
+		return
 	# What the view shows besides the planet: each can be hidden. Other
 	# Shift keys (+ is Shift and = on many keyboards) carry on below.
 	if key.shift_pressed and key.keycode in [KEY_S, KEY_M, KEY_C]:
@@ -1788,18 +1809,26 @@ func _handle_key(key: InputEventKey) -> void:
 # The sun, the moon and the clouds can each be hidden (sprint 4, Connie's
 # notes): the sun's light stays on the planet, the moon keeps raising tides,
 # and hiding the clouds keeps the ash, haze and steam. Saved in the settings.
-const VIEW_NAMES := {"show_sun": "The sun", "show_moon": "The moon", "show_clouds": "The clouds"}
+func toggle_interface() -> void:
+	interface_hidden = not interface_hidden
+	ui.visible = not interface_hidden
+	if interface_hidden:
+		if UiMotion.is_shown(history_panel):
+			history_panel.toggle()
+		if UiMotion.is_shown(chronicles_panel):
+			chronicles_panel.toggle()
+		society_view.set_focus({})
+	society_view.apply_view_settings()
 
 
 func toggle_view(key: String) -> void:
 	Game.set_setting(key, not Game.settings[key])
-	_apply_view_settings()
-	if ui:
-		ui.flash("%s %s" % [VIEW_NAMES[key], "shown" if Game.settings[key] else "hidden"])
-		ui.on_view_changed()
+	ui.on_view_changed()
 
 
 func _apply_view_settings() -> void:
+	if society_view:
+		society_view.apply_view_settings()
 	globe.set_show_sun(Game.settings.show_sun)
 	globe.set_show_clouds(Game.settings.show_clouds)
 	moon_view.show_moon = Game.settings.show_moon
@@ -1881,15 +1910,26 @@ func _select_at(screen_pos: Vector2) -> void:
 		if start_dir != Vector3.ZERO:
 			start_picker.pick(start_dir)
 		return
-	# Part 2 (sprint 9): a settlement clicked pins its people's card.
+	if interface_hidden:
+		return
+	var dir := pick(screen_pos)
+	if dir == Vector3.ZERO:
+		return
 	if locked() and ui:
+		var ruin: Dictionary = society_view.ruin_at(screen_pos)
+		if not ruin.is_empty():
+			show_record_chain(int(ruin["record"]))
+			return
+		var river := society_view.river_at(dir)
+		if river != Vector3.ZERO:
+			ui.part2.select_river(river)
+			return
 		var info: Dictionary = society_view.hover_info(screen_pos)
 		if info.has("people") and String(info.get("icon", "")) != "voices":
 			ui.part2.pin_people(int(info["people"]))
 			return
-	var dir := pick(screen_pos)
-	if dir == Vector3.ZERO:
-		return
+	if ui:
+		ui.part2.close_readings()
 	selected_cell = sim.cell_at(dir)
 	globe.set_selected(selected_cell)
 	if ui:

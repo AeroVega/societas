@@ -97,6 +97,7 @@ var _history_note: Label
 var _locked_shown := false
 var _skip_button: Button
 var _attention_button: MenuButton
+var _hide_hud_button: Button
 var _stopped_icon: UiIcons.IconView
 const CLOCK_WIDTH := 430          # sprint 11: the date's fixed width in the time bar
 var time_row: HBoxContainer       # the time bar's row (its width is checked by the flow test)
@@ -638,23 +639,20 @@ func _build_time_bar() -> void:
 	_speed_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_speed_label)
 	row.add_child(UiIcons.button("faster", "Faster (+)", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, main.max_speed_index()))))
-	# Part 2: run to the next event, and when time stops on its own.
-	_skip_button = UiIcons.button("skip", "Fast forward to the next event (F)", func(): main.run_to_event())
+	# Part 2: fast-forward and choose when time pauses.
+	_skip_button = UiIcons.button("skip", "Fast-forward to the next event allowed by the bell settings (F)", func(): main.run_to_event())
 	row.add_child(_skip_button)
 	_attention_button = MenuButton.new()
 	_attention_button.flat = false
 	_attention_button.focus_mode = Control.FOCUS_NONE
-	_attention_button.tooltip_text = "When other events stop time"
+	_attention_button.accessibility_name = "Pause events"
 	var bell_box := CenterContainer.new()
 	bell_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bell_box.add_child(UiIcons.view("bell", 18))
 	_attention_button.add_child(bell_box)
 	bell_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_attention_button.custom_minimum_size = Vector2(34, 32)
-	var pop := _attention_button.get_popup()
-	for i in Game.ATTENTION_NAMES.size():
-		pop.add_radio_check_item("Other events: " + String(Game.ATTENTION_NAMES[i]).to_lower(), i)
-	pop.id_pressed.connect(func(i): Game.set_setting("attention", i))
+	Game.setup_pause_menu(_attention_button)
 	row.add_child(_attention_button)
 	# Sprint 11 (playtest): the bar keeps one width, so its buttons stay put
 	# as the date's text grows and shrinks: the clock has a fixed width (a
@@ -678,6 +676,8 @@ func _build_time_bar() -> void:
 	stopped_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stopped_slot.add_child(_stopped_icon)
 	row.add_child(stopped_slot)
+	_hide_hud_button = UiIcons.button("layers", "Hide interface (F10)", main.toggle_interface)
+	row.add_child(_hide_hud_button)
 	time_row = row
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(6, 0)
@@ -761,6 +761,7 @@ func _build_help() -> void:
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
 	for pair in [
+		["F10", "Hide or restore the interface"],
 		["Left-drag", "Spin the globe; with a brush on, apply it (Sculpt raises)"],
 		["Right-drag", "Spin the globe; with a brush on, its opposite (Sculpt lowers, Smooth roughens)"],
 		["Middle-drag", "Spin the globe, brush or not"],
@@ -787,7 +788,7 @@ func _build_help() -> void:
 		["E / T", "Shape the land (X raise or lower, [ ] how far); lay bare salt where the land holds it"],
 		["G", "Close up or the planet"],
 		["Y / L", "The record; the chronicles (what the people say)"],
-		["F", "Fast forward to the next event"],
+		["F", "Fast-forward to the next event allowed by the bell settings"],
 		["Pointer on the land", "What is there: a village, a route, a mark, trouble"],
 		["Click a village", "Its people's card"],
 		["Right-drag / middle-drag / wheel", "In the homeland view: turn the camera, move it over the land, come closer (left-drag turns it too when no tool is armed)"],
@@ -1045,15 +1046,14 @@ func _sync_part(state: Dictionary) -> void:
 		minimaps.set_part_allowed(not is_locked)
 		_skip_button.visible = is_locked
 		_attention_button.visible = is_locked
-		_inspector.offset_top = 64.0 if is_locked else 12.0  # Part 2: under the corner's buttons
+		_hide_hud_button.visible = not is_locked
+		_inspector.offset_top = 184.0 if is_locked else 12.0
+		compass.offset_top = 110.0 if is_locked else 60.0
+		compass.offset_bottom = compass.offset_top + Compass.SIZE
 		_place_inspector()
 		on_overlay_changed(_legend_overlay)
 	if is_locked:
 		part2.update(state)
-		var level := clampi(int(Game.settings.get("attention", Game.ATTENTION_DEFAULT)), 0, Game.ATTENTION_NAMES.size() - 1)
-		var pop := _attention_button.get_popup()
-		for i in pop.item_count:
-			pop.set_item_checked(i, i == level)
 		main.history_panel.refresh()
 		main.chronicles_panel.refresh()
 

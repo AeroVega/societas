@@ -39,10 +39,12 @@ var _cached_geo := ""
 var _ranges_key := ""
 var _town_paths := {}  # gid -> {serial, import_pts, import_lifts, local_routes, villager_routes, counts}
 var _last_cam := Vector3.ZERO
+var _last_forward := Vector3.ZERO
 var _last_phase := -1.0
 var _last_serial := -1
 var _last_rk := ""
 var _last_geo := ""
+var _actor_bounds: Array[AABB] = []
 
 
 func setup(main_node: Node, society_view: Node) -> void:
@@ -60,6 +62,9 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_local_porters_lod1 = _make_mm("LocalPortersLOD1", _lod1_or_lod0("people/porter_local"), mat)
 	_villagers = _make_mm("Villagers", SceneryAssets.mesh("people/villager/LOD0"), mat)
 	_villagers_lod1 = _make_mm("VillagersLOD1", _lod1_or_lod0("people/villager"), mat)
+	for pair in [[_import_carts, _import_carts_lod1], [_import_porters, _import_porters_lod1],
+			[_local_carts, _local_carts_lod1], [_local_porters, _local_porters_lod1], [_villagers, _villagers_lod1]]:
+		_actor_bounds.append(AssetClearance.lod_bounds(pair[0], pair[1]))
 	_set_ranges()
 
 
@@ -188,9 +193,17 @@ func _update(delta: float) -> void:
 
 	var cp := cam.global_position
 	if not moving and _last_phase == _phase and _last_serial == places.layouts_serial \
-			and _last_rk == rk and _last_geo == geo and cp.distance_to(_last_cam) * planet_km < 13.0 * rs:
+			and _last_rk == rk and _last_geo == geo and cp.distance_to(_last_cam) * planet_km < 13.0 * rs \
+			and cam.global_basis.z.dot(_last_forward) > CameraCull.TURN_DOT:
 		return
 	_last_cam = cp
+	_last_forward = cam.global_basis.z
+	var planes := cam.get_frustum()
+	var actor_radius := 1.5 / planet_km
+	var occupied := AssetClearance.new(2.0 / planet_km)
+	var solids: AssetClearance = places.solid_clearance
+	var rivers: RiverMask = view.river_mask
+	var sea: float = 1.0 + float(main.state.get("params", {}).get("ocean_level_m", 0.0)) * exag / (planet_km * 1000.0)
 	_last_phase = _phase
 	_last_serial = places.layouts_serial
 	_last_rk = rk
@@ -253,6 +266,9 @@ func _update(delta: float) -> void:
 				var forward := not outbound
 				var prog := u if forward else 1.0 - u
 				var xf := _place_on_poly(imp_pts, imp_lifts, prog, cart_s, not forward, 0.35 / planet_km, 0.04, unit)
+				if not CameraCull.includes(planes, cp, xf.origin, actor_radius) \
+						or not _clear_actor(xf, _actor_bounds[0], occupied, solids, null, 0.0, planet_km):
+					continue
 				var row := [xf, biome, PlacesView._hash(int(gid) * 131 + k, 11)]
 				if want_c0:
 					icarts0.append(row)
@@ -269,6 +285,9 @@ func _update(delta: float) -> void:
 					var prog := u if forward else 1.0 - u
 					var bob := absf(sin((_phase * 22.0 + float(k) * 1.7) * TAU)) * 0.14 if moving else 0.0
 					var xf := _place_on_poly(imp_pts, imp_lifts, prog, person_s, not forward, -0.35 / planet_km, bob, unit)
+					if not CameraCull.includes(planes, cp, xf.origin, actor_radius) \
+							or not _clear_actor(xf, _actor_bounds[1], occupied, solids, null, 0.0, planet_km):
+						continue
 					var row := [xf, biome, PlacesView._hash(int(gid) * 131 + k, 23)]
 					if want_p0:
 						iporters0.append(row)
@@ -290,6 +309,9 @@ func _update(delta: float) -> void:
 				var back := u > 0.5
 				var prog := (u * 2.0) if not back else (2.0 - u * 2.0)
 				var xf := _place_on_poly(r_pts, PackedFloat32Array(), prog, cart_s, back, 0.25 / planet_km, 0.04, unit)
+				if not CameraCull.includes(planes, cp, xf.origin, actor_radius) \
+						or not _clear_actor(xf, _actor_bounds[2], occupied, solids, rivers, sea, planet_km):
+					continue
 				var row := [xf, biome, PlacesView._hash(int(gid) * 131 + k, 37)]
 				if want_c0:
 					lcarts0.append(row)
@@ -307,6 +329,9 @@ func _update(delta: float) -> void:
 					var prog := (u * 2.0) if not back else (2.0 - u * 2.0)
 					var bob := absf(sin((_phase * 22.0 + float(k) * 2.3) * TAU)) * 0.14 if moving else 0.0
 					var xf := _place_on_poly(r_pts, PackedFloat32Array(), prog, person_s, back, -0.22 / planet_km, bob, unit)
+					if not CameraCull.includes(planes, cp, xf.origin, actor_radius) \
+							or not _clear_actor(xf, _actor_bounds[3], occupied, solids, rivers, sea, planet_km):
+						continue
 					var row := [xf, biome, PlacesView._hash(int(gid) * 131 + k, 41)]
 					if want_p0:
 						lporters0.append(row)
@@ -328,6 +353,9 @@ func _update(delta: float) -> void:
 				var prog := (u * 2.0) if not back else (2.0 - u * 2.0)
 				var bob := absf(sin((_phase * 20.0 + float(k) * 3.1) * TAU)) * 0.12 if moving else 0.0
 				var xf := _place_on_poly(r_pts, PackedFloat32Array(), prog, person_s * 0.96, back, 0.18 / planet_km, bob, unit)
+				if not CameraCull.includes(planes, cp, xf.origin, actor_radius) \
+						or not _clear_actor(xf, _actor_bounds[4], occupied, solids, rivers, sea, planet_km):
+					continue
 				var row := [xf, biome, PlacesView._hash(int(gid) * 131 + k, 53)]
 				if want_p0:
 					vils0.append(row)
@@ -346,6 +374,26 @@ func _update(delta: float) -> void:
 	_apply_mm(_local_porters_lod1, lporters1)
 	_apply_mm(_villagers, vils0)
 	_apply_mm(_villagers_lod1, vils1)
+
+
+static func _clear_actor(xf: Transform3D, model: AABB, occupied: AssetClearance,
+		solids: AssetClearance, rivers: RiverMask, sea: float, planet_km: float) -> bool:
+	var box := xf * model
+	if occupied.overlaps(box) or (solids != null and solids.overlaps(box)):
+		return false
+	if rivers != null and (xf.origin.length() <= sea or (not rivers.is_empty() and
+			rivers.clearance(rivers.local_of(xf.origin)) < box.size.length() * planet_km * 0.5)):
+		return false
+	occupied.add("town activity", box)
+	return true
+
+
+static func _land_span(dirs: PackedVector3Array, a: Vector3, b: Vector3, planet_km: float) -> Array:
+	var start := dirs.size()
+	var steps := clampi(ceili(a.angle_to(b) * planet_km / 0.6), 1, 32)
+	for i in steps + 1:
+		dirs.append(a.slerp(b, float(i) / steps))
+	return [start, steps + 1]
 
 
 func _get_town_paths(gid: int, layout: Dictionary, known: Array, exag: float, planet_km: float) -> Dictionary:
@@ -392,28 +440,16 @@ func _get_town_paths(gid: int, layout: Dictionary, known: Array, exag: float, pl
 	var homes: Array = layout.get("homes", [])
 	if st_pt != Vector3.ZERO:
 		for wdir in ws_list:
-			var s0 := dirs.size()
-			dirs.append(st_pt)
-			dirs.append((wdir as Vector3).normalized())
-			loc_spans.append([s0, 2])
+			loc_spans.append(_land_span(dirs, st_pt, (wdir as Vector3).normalized(), planet_km))
 		if st_pt.angle_to(sq_pt) * planet_km > 0.2:
-			var s0 := dirs.size()
-			dirs.append(st_pt)
-			dirs.append(sq_pt)
-			loc_spans.append([s0, 2])
+			loc_spans.append(_land_span(dirs, st_pt, sq_pt, planet_km))
 		for i in mini(homes.size(), 4):
-			var s0 := dirs.size()
-			dirs.append(st_pt)
-			dirs.append((homes[i] as Vector3).normalized())
-			loc_spans.append([s0, 2])
+			loc_spans.append(_land_span(dirs, st_pt, (homes[i] as Vector3).normalized(), planet_km))
 
 	var vil_spans: Array = []
 	if sq_pt != Vector3.ZERO:
 		for i in homes.size():
-			var s0 := dirs.size()
-			dirs.append((homes[i] as Vector3).normalized())
-			dirs.append(sq_pt)
-			vil_spans.append([s0, 2])
+			vil_spans.append(_land_span(dirs, (homes[i] as Vector3).normalized(), sq_pt, planet_km))
 
 	var pts := PackedVector3Array()
 	if not dirs.is_empty():

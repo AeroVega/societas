@@ -3,10 +3,8 @@
 # snapshot carries, or dresses it without claiming more:
 #
 # Signals (bound to state, as true as the snapshot):
-# - A village's buildings follow its level (the core's settlement level):
-#   farmsteads a hut, a hamlet three, a village six and a hall, a town ten,
-#   a hall and a warehouse. Granaries only where they farm (worn where the
-#   stores are nearly gone); pens where they herd.
+# - Settlement level governs civic buildings. The number of homes grows with
+#   population. Granaries and pens reflect what people grow and keep.
 # - Lights at night only where people live; an amber roof where the year
 #   ahead looks thin, red and breathing where they are hungry (the shader
 #   reads each village's outlook from a small texture by its id, so a change
@@ -22,15 +20,14 @@
 #   carries much, each way once however many routes share it (the coloured
 #   line and its moving goods stay the trade's own mark; the road says only
 #   that the way is used).
-# - Old village sites (Sprint 8) are ruins in a ring on their bare ground;
-#   villages left or burned in a raid stand roofless (grey, or charred), and
+# - Villages left or burned in a raid stand roofless (grey, or charred), and
 #   sink and grow over in the forty years their mark fades.
 # Scenery (decoration that claims nothing): baskets, rope coils and
 # woodpiles; drystone field walls, and terraces where the land is high;
 # the jetty's posts.
 #
-# Everything is grouped in chunks (a village and its land, the old sites,
-# the harbours, about 40 km of road). Each instance draws at LOD0, at LOD1
+# Everything is grouped in chunks (a village and its land, a harbour, about
+# 40 km of road). Each instance draws at LOD0, at LOD1
 # or not at all by its own distance from the camera (the shader's lod_near
 # and lod_far); only the chunks near the camera are in the LOD0 buffers.
 # The layout and the uploads run a little a frame: a long frame lets the GPU
@@ -101,17 +98,24 @@ var _chunks: Array = []             # [{centre: Vector3, items: {"family/variant
 var _key := ""
 var _ms := 0
 var _near := {}                     # chunk id -> true: the chunks in the near (LOD0) buffers
-var _mid := {}                      # empty placeholder (mid tiers now use static LOD1 buffers + Node3D visibility culling)
-var _by_key := {}                   # "family/variant" -> the chunks that hold it (static LOD1 buffers)
+var _mid := {}                      # chunk ids in the padded view for LOD1
+var _by_key := {}                   # "family/variant" -> the visible chunks that hold it (LOD1)
 var _near_by_key := {}              # and the near chunks that hold it (for LOD0 buffers)
 var _pending: Array = []            # mesh keys still to upload after a layout
-var _lod0_keys: Array[String] = []
+var _model_bounds := {}             # base model key -> bounds shared by both levels of detail
 var _tier_lod1_nodes := {}          # "prop_fine" | "prop_mid" | "road" -> Array[MultiMeshInstance3D]
 var _initial_upload := false
 var _min_town_d := 0.0
 var _min_road_d := 0.0
 var _biomes := PackedByteArray()    # texture B, fetched again when the ground changes
 var _biomes_geo := ""
+var _site_cache := {}
+var _solids: AssetClearance
+var clearance_serial := 0
+var solid_clearance: AssetClearance
+var road_clearance: AssetClearance
+var _road_solids: AssetClearance
+var _solid_dirty := false
 var _ranges_key := ""
 var _scan_ms := 0
 var _paused_ms := -1                # when time stopped (msec), or -1 while it runs
@@ -205,9 +209,12 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(inst)
 	_mmi[key] = inst
-	if key.ends_with("LOD0"):
-		_lod0_keys.append(key)
-	elif key.ends_with("LOD1"):
+	var base_key := key.substr(0, key.length() - 5)
+	var bounds := mm.mesh.get_aabb()
+	if _model_bounds.has(base_key):
+		bounds = bounds.merge(_model_bounds[base_key])
+	_model_bounds[base_key] = bounds
+	if key.ends_with("LOD1"):
 		var t := _tier_name(key.substr(0, key.length() - 5))
 		if t in ["prop_fine", "prop_mid", "road"]:
 			if not _tier_lod1_nodes.has(t):
@@ -266,6 +273,13 @@ func clear() -> void:
 	_mk_sig.clear()
 	_food_key = ""
 	harbours.clear()
+	_site_cache.clear()
+	_solids = null
+	_road_solids = null
+	road_clearance = null
+	solid_clearance = null
+	_solid_dirty = false
+	clearance_serial += 1
 	view.village_sites.clear()
 	town_activity.clear()
 	_activity_key = -1
@@ -362,6 +376,14 @@ static func _pop_tier(g: Dictionary) -> int:
 	return 3 if pop >= 900.0 else (2 if pop >= 380.0 else (1 if pop >= 160.0 else 0))
 
 
+# Population grows the built-up footprint beyond the base homes for each tier.
+static func residential_count(g: Dictionary) -> int:
+	var tier := maxi(clampi(int(g.get("level", 2)), 0, 3), _pop_tier(g))
+	var population := maxf(float(g.get("population", 50.0)), 950.0)
+	var extra := mini(15, floori(log(population / 950.0) * 5.5))
+	return maxi(1, [1, 4, 7, 11][tier] + extra - int(g.get("way", 0) == 0))
+
+
 static func _good_bucket(v: float) -> int:
 	return 0 if v < 4.0 else (1 if v < 25.0 else (2 if v < 120.0 else 3))
 
@@ -384,7 +406,7 @@ func _village_sig(g: Dictionary, act: Dictionary = {}) -> String:
 	if g.has("home"):
 		s += ":%d:%d:%d:%d:%d" % [int(g["home"]), int(g["hearth"]), int(g["insulated"]),
 			int(g["provision"]), int(g["cache_cell"])]
-	s += ":%d" % _culture_sig(g)
+	s += ":%d:%d" % [_culture_sig(g), residential_count(g)]
 	s += _style_sig(g)
 	if act.is_empty():
 		return s
@@ -461,10 +483,11 @@ class Item:
 	var seed: float
 	var flags: float
 	var lift_m := 0.0     # model metres up (boats on the water, posts in it)
+	var trim_height := 0.0  # world-space adjustment after fitting the base
 	var tilt := 0.0       # radians about its length (boats drawn up on a shore)
 
 
-# Plans the layout: each village, the harbours, the old sites and raided
+# Plans the layout: each village, the harbours and raided
 # villages, and each road is a slot with a signature of what it depends on.
 # A slot whose signature changed is laid out again by a job; the jobs run a
 # few milliseconds a frame (_work), and until a slot's job has run its old
@@ -505,7 +528,11 @@ func _layout(state: Dictionary) -> void:
 			if (slot as String).begins_with("g"):
 				var gid := int((slot as String).substr(1))
 				_village_layouts.erase(gid)
+				_site_cache.erase(gid)
 			_slots.erase(slot)
+			if _solids != null:
+				_solids.remove(slot)
+				_solid_dirty = true
 			_chunks_dirty = true
 	_jobs.clear()
 	var target: Vector3 = main.region_view.target
@@ -513,10 +540,14 @@ func _layout(state: Dictionary) -> void:
 		var w: Array = want[slot]
 		if not _slots.has(slot) or _slots[slot]["sig"] != w[0]:
 			_jobs.append([slot, w[0], w[1], w[2], target.distance_to(w[3])])
-	_jobs.sort_custom(func(a, b): return a[4] < b[4])  # nearest the view first
+	_jobs.sort_custom(func(a, b):
+		if (a[2] == "roads") != (b[2] == "roads"):
+			return b[2] == "roads" # completed building footprints guide road placement
+		return a[4] < b[4])
 	if _jobs.is_empty() and not _chunks_dirty:
 		return
 	if geo != _biomes_geo:
+		_site_cache.clear()
 		_biomes_geo = geo
 		_biomes = main.sim.get_texture_b()
 	_ctx = {"so": so, "now": now, "unit": SceneryAssets.KM_PER_M * PLACE_SCALE / _planet_km,
@@ -537,6 +568,12 @@ func _work() -> void:
 		# milliseconds, so they start only at the top of a frame.
 		if ran and String(j[2]) != "village":
 			break
+		var slot: String = j[0]
+		if _solids == null:
+			_solids = AssetClearance.new(6.0 / _planet_km)
+		if j[2] != "roads":
+			_solids.remove(slot)
+			_solid_dirty = true
 		var items: Array = []       # [chunk, Item]
 		var stretches: Array = []   # [chunk, key, a, b, width_unit, model_len_m, lift_m, biome, seed, flags]
 		var list: Array = []
@@ -554,7 +591,7 @@ func _work() -> void:
 				var chunk := _chunk(c, {}, false)
 				var gid := int(g["id"])
 				var vlayout := _village(items, chunk, g, c, h_here, unit, biomes, _ctx.get("activity", {}).get(gid, {}))
-				items = _on_land(items)
+				items = _on_land(items, slot)
 				if vlayout.is_empty():
 					_village_layouts.erase(gid)  # a band or camp: no town for the activity layer
 				else:
@@ -569,18 +606,18 @@ func _work() -> void:
 				var a := _hash(id, 1) * TAU
 				items.append([chunk, _item("early/cache", c, RegionView.frame_at(c), cos(a) * CAMP_STORE, sin(a) * CAMP_STORE,
 					unit, a, cell, maxi(0, SceneryView._biome(biomes, cell)), id, 0)])
-				items = _on_land(items)
+				items = _on_land(items, slot)
 				list = [chunk]
 			"harbours":
 				harbours.clear()
 				_harbour_layouts.clear()
 				_harbours(_ctx["pairs"], items, stretches, biomes, unit, list)
-				var split := _filter_harbour_items(items)
+				var split := _filter_harbour_items(items, slot)
 				items = split[0]
 				_place(split[1])
 			"marks":
 				_marks(_ctx["so"], _ctx["now"], items, biomes, unit, list)
-				items = _on_land(items)
+				items = _on_land(items, slot)
 			"roads":
 				# The roads are laid in pieces across frames.
 				if not _roads_part(j, t0, budget):
@@ -603,6 +640,10 @@ func _work() -> void:
 		for slot in _slots:
 			all.append_array(_slots[slot]["chunks"])
 		_chunks = all
+		if _solid_dirty:
+			solid_clearance = _solids.snapshot() if _solids != null else null
+			clearance_serial += 1
+			_solid_dirty = false
 		_rebuild_town_layouts()
 		if _far_roads_dirty:
 			_far_roads_dirty = false
@@ -614,7 +655,7 @@ func _work() -> void:
 # A chunk: what it holds, where (its distance picks its band), and a serial that names it.
 func _chunk(centre: Vector3, items: Dictionary, road: bool) -> Dictionary:
 	_serial += 1
-	return {"centre": centre, "items": items, "road": road, "id": _serial}
+	return {"centre": centre, "items": items, "road": road, "id": _serial, "bounds": AABB(centre, Vector3.ZERO)}
 
 
 func _finish_village_layout(gid: int, vlayout: Dictionary, kept_items: Array) -> void:
@@ -637,7 +678,7 @@ func _finish_village_layout(gid: int, vlayout: Dictionary, kept_items: Array) ->
 # Harbour items use two buckets: land_items are filtered by _on_land so
 # shore buildings, cargo and beached boats never float; water_items (pier,
 # quay edge, moored boats) stay in the water / seawall zone.
-func _filter_harbour_items(tagged: Array) -> Array:
+func _filter_harbour_items(tagged: Array, slot: String) -> Array:
 	var land_items: Array = []
 	var water_items: Array = []
 	for entry in tagged:
@@ -645,7 +686,42 @@ func _filter_harbour_items(tagged: Array) -> Array:
 			water_items.append([entry[0], entry[1]])
 		else:
 			land_items.append([entry[0], entry[1]])
-	return [_on_land(land_items), water_items]
+	var land := _on_land(land_items, slot)
+	# The pier, quay and posts are designed to meet. Check the objects on them
+	# against other loose objects, and keep bobbing hulls clear of both groups.
+	var dirs := PackedVector3Array()
+	for entry in water_items:
+		dirs.append((entry[1] as Item).dir)
+	if dirs.is_empty():
+		return [land, water_items]
+	var known: Array = view._known()
+	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, main.globe.exaggeration_now, true)
+	var fixed := AssetClearance.new(4.0 / _planet_km)
+	var loose := AssetClearance.new(4.0 / _planet_km)
+	var kept: Array = []
+	for i in mini(points.size(), water_items.size()):
+		var entry: Array = water_items[i]
+		var it: Item = entry[1]
+		var model: AABB = _model_bounds.get(it.key, AABB())
+		var xf := Transform3D(_item_basis(it), points[i] + it.dir * it.lift_m * it.scale)
+		var box := xf * model
+		var hull := it.key.begins_with("boats/")
+		var support := it.key in ["dock/quay", "dock/pier", "harbour_props/dock_post"]
+		if hull:
+			if fixed.overlaps(box) or loose.overlaps(box) or _solids.overlaps(box):
+				continue
+			if _dry_points(AssetClearance.footprint(xf, model), 0.35 - DRY_MIN_M).has(1):
+				continue
+		elif not support and (loose.overlaps(box) or _solids.overlaps(box)):
+			continue
+		if support:
+			fixed.add(slot, box)
+		else:
+			loose.add(slot, box)
+		kept.append(entry)
+		# Deck dressing needs a clear space from natural scenery and passing traffic.
+		_solids.add(slot, box)
+	return [land, kept]
 
 
 func _rebuild_town_layouts() -> void:
@@ -815,12 +891,18 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 					items.append([chunk, _item("cargo/timber_local", c, f, tl_xy.x, tl_xy.y, unit * 1.0, wang, cell, biome, id + gk, 0.0)])
 
 	# Residential homes: mix of town_houses, cottages and huts matching honest settlement size.
-	var n_homes: int = [1, 4, 7, 11][home_tier]
-	if way == 0:
-		n_homes = maxi(1, n_homes - 1)
+	var base_homes := maxi(1, [1, 4, 7, 11][home_tier] - int(way == 0))
+	var n_homes := residential_count(g)
 	for k in n_homes:
-		var a := rot + TAU * (float(k) + 0.35 * _hash(id, k + 7)) / n_homes
+		var a := rot + TAU * (float(k) + 0.35 * _hash(id, k + 7)) / base_homes
 		var r := ring * (0.82 + 0.42 * _hash(id, k + 31)) if home_tier >= 1 else 0.0
+		if k >= base_homes:
+			# Small groups of houses extend from the core along three approaches.
+			var extra := k - base_homes
+			var lane := extra % 3
+			var row := extra / 3
+			a = rot + TAU * float(lane) / 3.0 + (0.11 if row % 2 == 0 else -0.11)
+			r = ring + 1.45 + float(row / 2) * 1.12 + 0.25 * _hash(id, k + 31)
 		var vkey := "hut/" + ("worn" if empty and _hash(id, k + 53) < 0.6 else "settled")
 		var hscale := unit * lerpf(0.90, 1.08, _hash(id, k))
 		if home_tier >= 1 and (home_tier >= 2 or k % 2 == 0):
@@ -861,6 +943,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	# Fields around farming villages, by the society's season; walls and terraces between some.
 	if way == 1:
 		var n_fields: int = FIELDS[level]
+		var field_edge := ring + 2.6 + 0.13 * float(n_homes - base_homes)
 		var high := h_here > 900.0
 		# Peoples You Can Tell Apart: where the village uses the canals its square fields stand on a grid
 		# along the canal runs (the first canal's bearing is the grid's axis); where it uses the plough
@@ -873,11 +956,11 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		var grid: Array = []
 		if canals:
 			var sq := _size_m("crop_field/ripe", Vector3(6.0, 0.0, 6.0))
-			grid = _field_grid(n_fields, ring + 2.6, maxf(sq.x, sq.z) * SceneryAssets.KM_PER_M * 0.66, grid_a, ring)
+			grid = _field_grid(n_fields, field_edge, maxf(sq.x, sq.z) * SceneryAssets.KM_PER_M * 0.66, grid_a, ring)
 		var strip := _size_m("crop_field/strip_ripe", Vector3(2.0, 0.0, 8.0)) if plough else Vector3.ZERO
 		for k in n_fields:
 			var a := rot + TAU * (float(k) + 0.5 * _hash(id, k + 71)) / n_fields
-			var r := ring + 2.6 + 2.2 * _hash(id, k + 91) + 0.9 * (k % 2)
+			var r := field_edge + 2.2 * _hash(id, k + 91) + 0.9 * (k % 2)
 			var fx := cos(a) * r
 			var fy := sin(a) * r
 			var yaw := a + PI * 0.5
@@ -1104,8 +1187,7 @@ func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array
 		items.append([chunk, person])
 
 
-# Old village sites: ruins in a ring on their bare ground (Sprint 8's ring);
-# villages left or burned in a raid (Sprint 7's marks), roofless.
+# Villages left or burned in raids, with roofless buildings.
 func _marks(so: Dictionary, now: float, items: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
 	var living_cells := {}
 	for g in so.get("groups", []):
@@ -1113,7 +1195,7 @@ func _marks(so: Dictionary, now: float, items: Array, biomes: PackedByteArray, u
 	for m in so.get("marks", []):
 		var kind := int(m["kind"])
 		var mcell := int(m.get("cell", -1))
-		if kind != 2 and living_cells.has(mcell):
+		if kind == 2 or living_cells.has(mcell):
 			continue  # resettled living towns draw living models instead of old raid ruins
 		var at: Vector3 = (m["direction"] as Vector3).normalized()
 		var f := RegionView.frame_at(at)
@@ -1122,25 +1204,16 @@ func _marks(so: Dictionary, now: float, items: Array, biomes: PackedByteArray, u
 			mb = 8
 		var chunk := _chunk(at, {}, false)
 		list.append(chunk)
-		if kind == 2:
-			var site_key := int(m.get("cell", 0))
-			for k in SocietyView.FOOTINGS_PER_SITE:
-				var a := TAU * float(k) / SocietyView.FOOTINGS_PER_SITE + 0.37 * float(site_key % 7)
-				var ring_km := (2.6 + 0.8 * sin(float(site_key + 3 * k))) / PLACE_SCALE  # on Sprint 8's bare ring
-				var ruin: String = ["ruins/overgrown_foundation", "ruins/collapsed_wall", "ruins/overgrown_foundation", "ruins/fallen_hearth"][k % 4]
-				var it := _item(ruin, at, f, cos(a) * ring_km, sin(a) * ring_km, unit * 1.2, a + PI * 0.5, mcell, mb, site_key + k, float(ABANDONED) + 0.6)
-				items.append([chunk, it])
-		else:
-			# A village left (1) or burned (0) in a raid: roofless, sinking as its mark fades.
-			var age := clampf((now - float(m.get("years", now))) / 40.0, 0.0, 0.999)
-			var fl := float(BURNED if kind == 0 else ABANDONED) + age
-			var mk := int(m.get("cell", 0))
-			for k in 4:
-				var a := _hash(mk, k) * TAU
-				var r := (0.6 + 1.4 * _hash(mk, k + 9)) / PLACE_SCALE
-				items.append([chunk, _item("hut/abandoned", at, f, cos(a) * r, sin(a) * r, unit, a, mcell, mb, k, fl)])
-			items.append([chunk, _item("granary/abandoned", at, f, 0.75, -0.25, unit, 0.4, mcell, mb, 5, fl)])
-			items.append([chunk, _item("livestock_pen/abandoned", at, f, -1.1, 0.5, unit, 1.1, mcell, mb, 6, fl)])
+		# A village left (1) or burned (0) in a raid: roofless, sinking as its mark fades.
+		var age := clampf((now - float(m.get("years", now))) / 40.0, 0.0, 0.999)
+		var fl := float(BURNED if kind == 0 else ABANDONED) + age
+		var mk := int(m.get("cell", 0))
+		for k in 4:
+			var a := _hash(mk, k) * TAU
+			var r := (0.6 + 1.4 * _hash(mk, k + 9)) / PLACE_SCALE
+			items.append([chunk, _item("hut/abandoned", at, f, cos(a) * r, sin(a) * r, unit, a, mcell, mb, k, fl)])
+		items.append([chunk, _item("granary/abandoned", at, f, 0.75, -0.25, unit, 0.4, mcell, mb, 5, fl)])
+		items.append([chunk, _item("livestock_pen/abandoned", at, f, -1.1, 0.5, unit, 1.1, mcell, mb, 6, fl)])
 
 
 # Harbours where sea routes make landfall, owned by the core's resolved port groups:
@@ -1351,7 +1424,7 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 			var b := _item("boats/rowing" if k == 0 else "boats/moored", c, f, bp.x, bp.y, unit, 0.0, -1, biome, id + k, 0.0)
 			b.face = _offset(c, f, bp.x + side.x * beach_sign, bp.y + side.y * beach_sign)
 			b.tilt = 0.22
-			items.append([chunk, b, true])
+			items.append([chunk, b, false])
 		var sk := _item("cargo/empty_skids", c, f, (quay_xy - toward * 0.1).x, (quay_xy - toward * 0.1).y, unit * 1.0, 0.2, cell, biome, id + 40, 0.0)
 		sk.lift_m = 0.62
 		items.append([chunk, sk, true])
@@ -1374,9 +1447,8 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 			var seg_wet := PackedByteArray()
 			seg_wet.resize(steps)
 			for s in steps:
-				var mid_d := road_dirs[s].slerp(road_dirs[s + 1], 0.5).normalized()
-				var over_river := not rivers.is_empty() and rivers.clearance(rivers.local_of(mid_d)) < 0.45
-				var in_water := r_dry[s] == 0 and r_dry[s + 1] == 0
+				var over_river := _road_over_river(rivers, road_dirs[s], road_dirs[s + 1], 0.45 / _planet_km)
+				var in_water := r_dry[s] == 0 or r_dry[s + 1] == 0
 				seg_wet[s] = 1 if (over_river or in_water) else 0
 			var road_u := SceneryAssets.KM_PER_M * 1.4 / _planet_km
 			var s := 0
@@ -1415,6 +1487,13 @@ func _place_stretches(stretches: Array) -> void:
 			continue
 		var store: Dictionary = chunk["items"]
 		var k := String(st[1])
+		var model: AABB = _model_bounds.get(k, AABB())
+		var box := AssetClearance.transform_at(arr, 0) * model
+		if k == "ways/paved" and _road_blocked(_solids, box, (st[2] + st[3]).normalized()):
+			continue
+		# Include the full bridge and its height, not just the centre of the harbour.
+		var bounds := AABB(st[2], Vector3.ZERO).expand(st[3]).grow(2.0 / _planet_km)
+		chunk["bounds"] = (chunk["bounds"] as AABB).merge(bounds)
 		var prev: PackedFloat32Array = store.get(k, PackedFloat32Array())
 		prev.append_array(arr)
 		store[k] = prev
@@ -1477,14 +1556,56 @@ const HALL_REACH_KM := 1.9
 
 func _site_of(g: Dictionary) -> Vector3:
 	var c0 := SocietyView.village_direction(g).normalized()
-	var c := _dry_site(c0)
 	var id := int(g["id"])
+	var key := [int(g["cell"]), c0, int(g.get("home", Home.LEGACY))]
+	var cached: Array = _site_cache.get(id, [])
+	var c: Vector3
+	if not cached.is_empty() and cached[0] == key:
+		c = cached[1]
+	else:
+		c = _inside_district(g, c0)
+		_site_cache[id] = [key, c]
 	if view.village_sites.get(id, c0) != c:
 		view.village_sites[id] = c
 		_sites_changed = true
-	elif c == c0:
+	if c == c0:
 		view.village_sites.erase(id)
 	return c
+
+
+# Place settled homes at a dry site in the district. Where the cell centre is
+# beside a river, keep the homes on a bank of that reach, away from the water.
+func _inside_district(g: Dictionary, centre: Vector3) -> Vector3:
+	var home := int(g.get("home", Home.LEGACY))
+	if home in [Home.BAND, Home.CAMP] or g.get("above_flood", false):
+		return _dry_site(centre)
+	var rivers: RiverMask = view.river_mask
+	var river := -1
+	if not rivers.is_empty():
+		var origin: Array = rivers.nearest(rivers.local_of(centre))
+		if float(origin[0]) < 5.5:
+			river = int(origin[4])
+	var f := RegionView.frame_at(centre)
+	var cell := int(g["cell"])
+	var phase := TAU * _hash(cell, 139)
+	var options := PackedVector3Array()
+	for i in 8:
+		var a := phase + float(i) * TAU / 8.0
+		var km := lerpf(3.6, 8.0, _hash(cell, 145 + i))
+		var offset: Vector3 = f[2] * cos(a) + f[1] * sin(a)
+		var dir := (centre + offset * (km / _planet_km)).normalized()
+		if main.sim.cell_at(dir) != cell:
+			continue
+		if not rivers.is_empty():
+			var bank := rivers.nearest(rivers.local_of(dir))
+			if float(bank[0]) < HALL_REACH_KM or (river >= 0 and (int(bank[4]) != river or float(bank[0]) > 6.5)):
+				continue
+		options.append(dir)
+	var dry := _dry_points(options, 0.0)
+	for i in options.size():
+		if dry[i]:
+			return options[i]
+	return _dry_site(centre)
 
 
 func _dry_site(c0: Vector3) -> Vector3:
@@ -1521,53 +1642,86 @@ func _dry_points(dirs: PackedVector3Array, margin_m: float) -> PackedByteArray:
 	return out
 
 
-static var _reach := {}
-
-# A model's horizontal reach in km as the item draws it (half its widest side, scaled).
-func _reach_km(it: Item) -> float:
-	var half_m: float = _reach.get(it.key, -1.0)
-	if half_m < 0.0:
-		var m: Mesh = SceneryAssets.mesh(it.key + "/LOD0")
-		half_m = 0.0 if m == null else maxf(m.get_aabb().size.x, m.get_aabb().size.z) * 0.5
-		_reach[it.key] = half_m
-	return half_m * it.scale * _planet_km
-
-
-# Only the items on dry ground (a coastal village's ring of fields stops at the shore), by the
-# ground as drawn and the model's own reach, and out of the drawn rivers (sprint 14: fields and
-# huts stood in the sea and on the river ribbons). A broad model is tested at its centre and four
-# points round its edge.
-func _on_land(items: Array) -> Array:
+# Fit the actual oriented base, including its corners and edge midpoints.
+# Large slopes reject rigid land props rather than floating or burying them.
+func _on_land(items: Array, slot: String) -> Array:
 	if items.is_empty():
 		return items
 	var rivers: RiverMask = view.river_mask
 	var dirs := PackedVector3Array()
-	var spans: Array = []              # [first test point, how many, reach km]
-	for e in items:
-		var it: Item = e[1]
-		var reach := _reach_km(it)
-		var first := dirs.size()
+	var candidates: Array = []
+	for entry in items:
+		var it: Item = entry[1]
+		if not _model_bounds.has(it.key):
+			continue
+		var model: AABB = _model_bounds[it.key]
+		var basis := _item_basis(it)
+		var start := dirs.size()
+		var corners := PackedVector2Array()
+		for corner in [Vector2(model.position.x, model.position.z), Vector2(model.end.x, model.position.z),
+				Vector2(model.end.x, model.end.z), Vector2(model.position.x, model.end.z)]:
+			var edge: Vector3 = (it.dir + basis.x * corner.x + basis.z * corner.y).normalized()
+			corners.append(rivers.local_of(edge))
+			dirs.append(edge)
+		if not rivers.is_empty() and rivers.covers_footprint(corners, 0.035):
+			dirs.resize(start)
+			continue
+		for k in 4:
+			dirs.append(dirs[start + k].slerp(dirs[start + (k + 1) % 4], 0.5))
 		dirs.append(it.dir)
-		if reach > 0.65:
-			var f := RegionView.frame_at(it.dir)
-			for k in 4:
-				var a := it.yaw + k * PI * 0.5
-				dirs.append((it.dir + ((f[2] as Vector3) * cos(a) + (f[1] as Vector3) * sin(a)) * (reach * 0.85 / _planet_km)).normalized())
-		spans.append([first, dirs.size() - first, reach])
-	var dry := _dry_points(dirs, 0.0)
+		candidates.append([entry, start, basis, model])
+	var known: Array = view._known()
+	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, main.globe.exaggeration_now, true)
+	var sea: float = 1.0 + (float(main.state.get("params", {}).get("ocean_level_m", 0.0)) + DRY_MIN_M) * main.globe.exaggeration_now / (_planet_km * 1000.0)
+	candidates.sort_custom(func(a, b):
+		var first: Item = a[0][1]
+		var second: Item = b[0][1]
+		return _placement_priority(first.key) < _placement_priority(second.key))
 	var kept: Array = []
-	for i in items.size():
-		var sp: Array = spans[i]
-		var ok := true
-		for k in range(sp[0], sp[0] + sp[1]):
-			if dry[k] == 0:
-				ok = false
-		if ok and not rivers.is_empty():
-			var p := rivers.local_of((items[i][1] as Item).dir)
-			ok = rivers.clearance(p) >= minf(float(sp[2]) * 0.85, 2.0) + 0.1
-		if ok:
-			kept.append(items[i])
+	var plots := {} # crop variants share a plot and the shader draws one each season
+	for candidate in candidates:
+		var entry: Array = candidate[0]
+		var it: Item = entry[1]
+		var i: int = candidate[1]
+		if i + 8 >= points.size():
+			continue
+		var base := points[i + 8]
+		var hi: float = -INF
+		var lo: float = INF
+		var dry := true
+		for j in range(i, i + 9):
+			dry = dry and points[j].length() >= sea
+			var height := (points[j] - base).dot(it.dir)
+			hi = maxf(hi, height)
+			lo = minf(lo, height)
+		var model: AABB = candidate[3]
+		if not dry or hi - lo > maxf(model.size.y * it.scale * 0.55, 0.18 / _planet_km):
+			continue
+		var basis: Basis = candidate[2]
+		# Flat props sit on the highest point under their base. Keep the
+		# slight underground parts of authored walls and foundations in contact.
+		var local_up := basis.transposed() * it.dir
+		var radial_low := model.get_support(-local_up).dot(local_up)
+		it.trim_height = hi - minf(0.0, radial_low)
+		var xf := Transform3D(basis, base + it.dir * (it.trim_height + it.lift_m * it.scale))
+		var bounds := xf * model
+		var plot := it.key.begins_with("crop_field/")
+		var same_plot := plot and plots.has(it.dir)
+		if not same_plot and _solids.overlaps(bounds):
+			continue
+		if not same_plot:
+			_solids.add(slot, bounds)
+		if plot:
+			plots[it.dir] = true
+		kept.append(entry)
 	return kept
+
+
+static func _placement_priority(key: String) -> int:
+	var family := key.get_slice("/", 0)
+	if family in ["hut", "hall", "seats", "warehouse", "granary", "dock", "town_house", "workshop", "early", "defences"]:
+		return 0
+	return 2 if family == "crop_field" else 1
 
 
 func _place(items: Array) -> void:
@@ -1581,11 +1735,11 @@ func _place(items: Array) -> void:
 	for i in items.size():
 		var it: Item = items[i][1]
 		var at: Vector3 = pts[i] if i < pts.size() else it.dir
-		_append(items[i][0]["items"], it, at)
+		_append(items[i][0], it, at)
 
 
-func _append(store: Dictionary, it: Item, at: Vector3) -> void:
-	var up := at.normalized()
+func _item_basis(it: Item) -> Basis:
+	var up := it.dir.normalized()
 	var fwd := Vector3.ZERO
 	if it.face != Vector3.ZERO:
 		# Toward the place it faces, along the ground.
@@ -1603,13 +1757,22 @@ func _append(store: Dictionary, it: Item, at: Vector3) -> void:
 		u = u.rotated(fwd, it.tilt)
 		right = right.rotated(fwd, it.tilt)
 	var s := it.scale
-	var o := at + up * (it.lift_m * s)
+	return Basis(right * s, u * s, fwd * s)
+
+
+func _append(chunk: Dictionary, it: Item, at: Vector3) -> void:
+	var basis := _item_basis(it)
+	var o := at + at.normalized() * (it.lift_m * it.scale + it.trim_height)
+	var store: Dictionary = chunk["items"]
+	var model: AABB = _model_bounds.get(it.key, AABB())
+	var bounds := Transform3D(basis, o) * model
+	chunk["bounds"] = (chunk["bounds"] as AABB).merge(bounds)
 	if not store.has(it.key):
 		store[it.key] = PackedFloat32Array()
 	var a: PackedFloat32Array = store[it.key]
-	a.append_array([right.x * s, u.x * s, fwd.x * s, o.x,
-		right.y * s, u.y * s, fwd.y * s, o.y,
-		right.z * s, u.z * s, fwd.z * s, o.z,
+	a.append_array([basis.x.x, basis.y.x, basis.z.x, o.x,
+		basis.x.y, basis.y.y, basis.z.y, o.y,
+		basis.x.z, basis.y.z, basis.z.z, o.z,
 		float(it.cell), float(it.biome), it.seed, it.flags])
 	store[it.key] = a
 
@@ -1628,6 +1791,7 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 		_road_geo = geo
 		_road_cache.clear()
 	if job.size() < 13:
+		_road_solids = AssetClearance.new(6.0 / _planet_km)
 		job.resize(13)                  # (11, 12: the edges and their keys, once gathered)
 		job[5] = {}                     # edge key -> [a, b, paved]
 		job[6] = 0
@@ -1694,24 +1858,39 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 			var q := mid * (_planet_km / ROAD_CHUNK_KM)
 			var bk := "%d_%d_%d" % [int(floor(q.x)), int(floor(q.y)), int(floor(q.z))]
 			if not buckets.has(bk):
-				buckets[bk] = [Vector3.ZERO, {}]
+				buckets[bk] = [Vector3.ZERO, {}, AABB(mid, Vector3.ZERO)]
 			var bucket: Array = buckets[bk]
 			bucket[0] = (bucket[0] as Vector3) + mid
+			var bounds: AABB = bucket[2]
+			for pt in pts:
+				bounds = bounds.expand(pt)
+			bucket[2] = bounds
 			var key := "ways/" + ("paved" if e[2] else "track")
 			var pieces: Dictionary = bucket[1]   # key -> [PackedFloat32Array] (joined at the end:
 			if not pieces.has(key):              # a packed array read from a dictionary is a copy)
 				pieces[key] = []
 			for s in pts.size() - 1:
-				var mid_dir := (pts[s] + pts[s + 1]).normalized()
-				var mask: RiverMask = view.river_mask
-				if mask.clearance(mask.local_of(mid_dir)) >= 0.0:
-					(pieces[key] as Array).append(_stretch_segment(pts[s], pts[s + 1], unit, 10.0, 0.24, 8, _hash(ek, s), 0.0))
+				var a := pts[s]
+				var b := pts[s + 1]
+				var model: AABB = _model_bounds.get(key, AABB())
+				if _road_over_river(view.river_mask, a, b, maxf(-model.position.x, model.end.x) * unit):
+					continue
+				var piece := _stretch_segment(a, b, unit, 10.0, 0.24, 8, _hash(ek, s), 0.0)
+				if piece.is_empty():
+					continue
+				var box := AssetClearance.transform_at(piece, 0) * model
+				var up := (a + b).normalized()
+				if not _road_blocked(_solids, box, up):
+					(pieces[key] as Array).append(piece)
+					_road_solids.add("roads", box.merge(AABB(box.position + up * (0.22 / _planet_km), box.size)))
 		i += 1
 	job[6] = i
 	_far_road_edges.clear()
 	for ei in all.size():
 		_far_road_edges.append([keys[ei], bool((all[ei] as Array)[2])])
 	_far_roads_dirty = true
+	road_clearance = _road_solids
+	_solid_dirty = true
 	for bk in buckets:
 		var bucket: Array = buckets[bk]
 		var items := {}
@@ -1721,8 +1900,26 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 			for piece in pieces[key]:
 				arr.append_array(piece)
 			items[key] = arr
-		(job[7] as Array).append(_chunk((bucket[0] as Vector3).normalized(), items, true))
+		var chunk := _chunk((bucket[0] as Vector3).normalized(), items, true)
+		chunk["bounds"] = (bucket[2] as AABB).grow(2.0 / _planet_km)
+		(job[7] as Array).append(chunk)
 	return true
+
+
+# Test above the road as well, including houses seated above sloping ground.
+func _road_blocked(solids: AssetClearance, box: AABB, up: Vector3) -> bool:
+	var raised := AABB(box.position + up * (0.75 / _planet_km), box.size)
+	return solids != null and solids.overlaps(box.merge(raised))
+
+
+# A road ribbon can hit a river even when its centre line stays on the bank.
+static func _road_over_river(mask: RiverMask, a: Vector3, b: Vector3, half_width: float) -> bool:
+	if mask.is_empty() or a.is_equal_approx(b):
+		return false
+	var side := (a + b).cross(b - a).normalized() * half_width
+	var corners := PackedVector2Array([mask.local_of(a - side), mask.local_of(a + side),
+		mask.local_of(b + side), mask.local_of(b - side)])
+	return mask.covers_footprint(corners, 0.02)
 
 
 # One elongated model (road, boardwalk, bridge) spanning `a..b`, stretched along its forward axis.
@@ -1734,10 +1931,11 @@ static func _stretch_segment(a: Vector3, b: Vector3, s: float, model_len_m: floa
 	var len_units := along.length()
 	if len_units <= 0.0:
 		return PackedFloat32Array()
-	var fwd := (along - up * along.dot(up)).normalized()
-	if fwd.length_squared() < 1e-12:
-		return PackedFloat32Array()
+	var fwd := along / len_units
 	var right := up.cross(fwd).normalized()
+	if right.is_zero_approx():
+		return PackedFloat32Array()
+	up = fwd.cross(right)
 	var stretch := len_units / (model_len_m * s)
 	var o := mid + up * (lift_m * s)
 	return PackedFloat32Array([right.x * s, up.x * s, fwd.x * s * stretch, o.x,
@@ -1778,15 +1976,15 @@ func _process(_delta: float) -> void:
 	# The jobs start on the frame after the layout.
 	if (not _jobs.is_empty() or _chunks_dirty) and not laid_out:
 		_work()
-	if not _pending.is_empty():
-		_upload()
-	elif not _chunks.is_empty():
+	if not _chunks.is_empty():
 		var t0 := Time.get_ticks_usec()
 		var now := Time.get_ticks_msec()
-		if now - _scan_ms >= 310:
+		if now - _scan_ms >= 100:
 			_scan_ms = now
 			_assign_bands(false)
 		main._prof("places", t0)
+	if not _pending.is_empty():
+		_upload()
 
 
 func apply_quality() -> void:
@@ -1830,7 +2028,7 @@ func _rebuild_far_roads() -> void:
 			var b := pts[s + 1]
 			var mid := (a + b) * 0.5
 			var up := mid.normalized()
-			if not mask.is_empty() and mask.clearance(mask.local_of(up)) < 0.0:
+			if _road_over_river(mask, a, b, hw):
 				continue
 			var fwd := b - a
 			if fwd.length_squared() < 1e-16:
@@ -1842,6 +2040,9 @@ func _rebuild_far_roads() -> void:
 			var a1 := al + side
 			var b0 := bl - side
 			var b1 := bl + side
+			var road_box := AABB(a0, Vector3.ZERO).expand(a1).expand(b0).expand(b1)
+			if _road_blocked(solid_clearance, road_box, up):
+				continue
 			verts.append_array([a0, a1, b0, a1, b1, b0])
 			norms.append_array([up, up, up, up, up, up])
 			uvs.append_array([Vector2(-1.0, 0.0), Vector2(1.0, 0.0), Vector2(-1.0, 1.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(-1.0, 1.0)])
@@ -1862,73 +2063,65 @@ func _rebuild_far_roads() -> void:
 	_far_roads.visible = true
 
 
-# Every chunk stays in its static LOD1 buffer (_by_key); chunks near the camera
-# also enter the LOD0 buffers, while mid/road LOD1 draw calls cull cleanly by distance
-# without regenerating Vulkan buffers.
+# Keep layout and bounds in memory. Upload only chunks around the view,
+# using the existing near-distance hysteresis for the more detailed meshes.
 func _assign_bands(force: bool) -> void:
 	var cam: Camera3D = main.region_view.camera
 	if cam == null:
 		return
-	var rs := GraphicsQuality.range_scale()
-	if force:
-		_by_key.clear()
-		var ids := {}
-		for ch in _chunks:
-			ids[ch["id"]] = true
-			for k in ch["items"]:
-				if not _by_key.has(k):
-					_by_key[k] = []
-				(_by_key[k] as Array).append(ch)
-		for id in _near.keys():
-			if not ids.has(id):
-				_near.erase(id)
 	var cp := cam.global_position
-	var near_changed := force
-	var min_town_d := 1e9
-	var min_road_d := 1e9
+	var planes := cam.get_frustum()
+	var rs := GraphicsQuality.range_scale()
+	var mid := {}
+	var near := {}
+	var min_town_d := INF
+	var min_road_d := INF
 	for ch in _chunks:
+		var bounds: AABB = ch["bounds"]
+		if not CameraCull.includes(planes, cp, bounds.get_center(), bounds.size.length() * 0.5):
+			continue
+		var id: int = ch["id"]
+		mid[id] = true
 		var d := cp.distance_to(ch["centre"]) * _planet_km
 		var is_road: bool = ch["road"]
 		if is_road:
-			if d < min_road_d:
-				min_road_d = d
-		elif d < min_town_d:
-			min_town_d = d
+			min_road_d = minf(min_road_d, d)
+		else:
+			min_town_d = minf(min_town_d, d)
 		var edge: float = (ROAD_EDGE_KM if is_road else NEAR_EDGE_KM) * rs
-		var id: int = ch["id"]
-		if _near.has(id):
-			if d > edge * NEAR_OUT:
-				_near.erase(id)
-				near_changed = true
-		elif d < edge * NEAR_IN:
-			_near[id] = true
-			near_changed = true
+		if d < edge * (NEAR_OUT if _near.has(id) else NEAR_IN):
+			near[id] = true
 	_min_town_d = min_town_d
 	_min_road_d = min_road_d
 	_update_tier_visibility(rs)
-	if not near_changed:
+	var mid_changed := force or mid != _mid
+	var near_changed := force or near != _near
+	if not mid_changed and not near_changed:
 		return
-	var near := {}
-	for ch in _chunks:
-		if _near.has(ch["id"]):
-			var items: Dictionary = ch["items"]
-			for k in items:
-				if not near.has(k):
-					near[k] = []
-				(near[k] as Array).append(ch)
-	_near_by_key = near
+	_mid = mid
+	_near = near
+	if mid_changed:
+		_by_key = _batches(mid)
+	if near_changed:
+		_near_by_key = _batches(near)
 	if force:
 		_initial_upload = true
 		_pending.clear()
-		for lod in ["LOD0", "LOD1"]:
-			for mk in _mmi:
-				if (mk as String).ends_with(lod):
-					_pending.append(mk)
-		return
-	for i in range(_lod0_keys.size() - 1, -1, -1):
-		var mk: String = _lod0_keys[i]
-		if not _pending.has(mk):
-			_pending.push_front(mk)
+	for mk in _mmi:
+		if (near_changed if (mk as String).ends_with("LOD0") else mid_changed) and not _pending.has(mk):
+			_pending.append(mk)
+
+
+func _batches(ids: Dictionary) -> Dictionary:
+	var batches := {}
+	for ch in _chunks:
+		if not ids.has(ch["id"]):
+			continue
+		for k in ch["items"]:
+			if not batches.has(k):
+				batches[k] = []
+			(batches[k] as Array).append(ch)
+	return batches
 
 
 func _tier_max_km(tier: String, rs: float) -> float:

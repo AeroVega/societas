@@ -258,6 +258,17 @@ float fbm(vec3 p, int octaves) {
 	return sum;
 }
 
+// Keep stands of trees and open parcels at a stable scale in world space.
+float working_land(vec3 up) {
+	float blocks = value_noise(up * (radius_m / 8500.0) + vec3(11.6, 3.7, 19.1));
+	return mix(0.28, 1.0, smoothstep(0.20, 0.78, blocks));
+}
+
+float woodland_clearance(float fields, float population, float parcels) {
+	float built = smoothstep(0.62, 0.95, population);
+	return clamp((fields * 0.88 + built * 0.44) * parcels, 0.0, 0.94);
+}
+
 // The society on the land, in True colour: ground parched or soaked by the
 // season, fields where the people farm in a patchwork that greens, ripens or
 // withers with the crop, and flood water over a river's plain. `fine` is the

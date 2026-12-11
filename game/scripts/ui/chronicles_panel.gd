@@ -22,7 +22,7 @@ func setup(main_node: Node) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	offset_right = -12
 	offset_left = -12 - 440
-	offset_top = 64
+	offset_top = 184
 	offset_bottom = -110
 	var bg := StyleBoxFlat.new()
 	bg.bg_color = UiTheme.PANEL_SOLID
