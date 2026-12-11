@@ -218,6 +218,34 @@ func _stills(stage: String) -> void:
 		var g := _group(int(site.get("group", -1)))
 		if not g.is_empty():
 			await _still(stage, "movedvillage_close", SocietyView.village_direction(g), 0.012, 0.0, 40.0)
+	elif stage == "ruins":
+		# Ruins That Remain: a still of each distinct kind of ruin (a quick look; the full captures are ruin_shots.gd's).
+		var seen := {}
+		var n := 0
+		var t_wait := Time.get_ticks_msec()
+		await look(home, 0.012, 0.0, 40.0)
+		var places = main.society_view.places
+		while (not places._jobs.is_empty() or places._slots.is_empty()) and Time.get_ticks_msec() - t_wait < 120000:
+			await tree.process_frame
+		print("  layout drained in %d ms, %d slots" % [Time.get_ticks_msec() - t_wait, places._slots.size()])
+		var ordered: Array = so.get("marks", []).duplicate()
+		ordered.sort_custom(func(a, b): return int(a["stage"]) < int(b["stage"]))
+		for m in ordered:
+			var sig := "%d_%d_%d_%d_%d" % [int(m["cause"]), int(m["stage"]), int(m["material"]), int(int(m["works"]) != 0), int(m["later_years"] >= 0.0)]
+			print("  ruin: cause %d kind %d stage %d.%.2f material %d works %d works_stage %d homes %d later %.0f burned %s - %s" % [int(m["cause"]),
+				int(m["kind"]), int(m["stage"]), float(m["stage_t"]), int(m["material"]), int(m["works"]), int(m["works_stage"]),
+				int(m["homes"]), float(m["later_years"]), str(m["burned"]), String(m["left"])])
+			if seen.has(sig) or n >= 6:
+				continue
+			seen[sig] = true
+			n += 1
+			print("  PICK ruin%d: cause %d kind %d stage %d.%.2f material %d burned %s works %d homes %d" % [n, int(m["cause"]), int(m["kind"]),
+				int(m["stage"]), float(m["stage_t"]), int(m["material"]), str(m["burned"]), int(m["works"]), int(m["homes"])])
+			var site: Vector3 = main.society_view.places.ruin_sites.get(PlacesView.ruin_key(m), m["direction"])
+			await _still(stage, "ruin%d_close" % n, site, 0.0035, 0.0, 35.0)
+			await _still(stage, "ruin%d_low" % n, site, 0.0028, 30.0, 26.0)
+			await _still(stage, "ruin%d_regional" % n, site, 0.12, 0.0, 55.0)
+		print("  %d marks" % so.get("marks", []).size())
 	elif stage == "dense":
 		var big := _biggest()
 		print("  biggest village: %s, %d people, level %d" % [big.get("place", "?"), int(big["population"]), int(big.get("level", -1))])

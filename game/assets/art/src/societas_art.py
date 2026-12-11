@@ -1968,6 +1968,451 @@ def ruin(p, lod, kind):
             p.blob((0.9, -0.8, 0.2), 0.8, 1, "moss", squash=0.35, rough=0.35)
 
 
+# --- Ruins That Remain: what a house leaves, by material and stage; what a cause leaves; works that outlast houses ---
+#
+# House ruins (ruin_house) are one footprint, 5.6 x 4.4 m with a doorway in the -y wall, drawn at three stages:
+# fresh (roofless, walls standing, the roof timbers fallen in), weathered (walls down to half or less, rubble),
+# overgrown (stubs among shrubs, grass and young trees). Each material keeps its own shape as well as its colour:
+# timber posts and plank, daub thin plaster over wattle stakes, mudbrick thick rounded melted walls, stone squared
+# courses. Layout (heights, rubble, growth) is drawn from p.plan() first, so LOD0 and LOD1 share one silhouette.
+
+_HW, _HD = 2.8, 2.2
+_STAGE_H = {  # (low, high) wall height by material, stage
+    "timber": ((1.7, 2.1), (0.2, 0.95), (0.1, 0.45)),
+    "daub": ((1.2, 2.0), (0.3, 0.75), (0.15, 0.4)),
+    "mudbrick": ((1.7, 2.2), (0.4, 0.95), (0.2, 0.5)),
+    "stone": ((1.9, 2.5), (0.3, 1.1), (0.15, 0.55)),
+}
+
+
+def _runs(gap=0.55):
+    return [((-_HW, -_HD), (-gap, -_HD)), ((gap, -_HD), (_HW, -_HD)), ((_HW, -_HD), (_HW, _HD)),
+            ((_HW, _HD), (-_HW, _HD)), ((-_HW, _HD), (-_HW, -_HD))]
+
+
+def _poly(p, pts, slot, shade=1.0, flip=False):
+    vs = [p.bm.verts.new(q) for q in (reversed(pts) if flip else pts)]
+    return p.paint([p.bm.faces.new(vs)], slot, shade)
+
+
+def _loft(p, path, prof, slots, scales=None, shade=None, caps=True):
+    # Sweeps a cross-section prof ((side, z) from left to right, left of travel is -side) along path ((x, y) points):
+    # a bank, a melted wall, a ditch. scales: per station (side scale, height scale).
+    n = len(path)
+    rows = []
+    for i, (x, y) in enumerate(path):
+        a, b = path[max(i - 1, 0)], path[min(i + 1, n - 1)]
+        tx, ty = b[0] - a[0], b[1] - a[1]
+        ln = math.hypot(tx, ty) or 1.0
+        nx, ny = ty / ln, -tx / ln
+        ks, kz = scales[i] if scales else (1.0, 1.0)
+        rows.append([p.bm.verts.new((x + nx * s * ks, y + ny * s * ks, z * kz)) for s, z in prof])
+    hmax = max(z for _, z in prof) * max((s[1] for s in scales), default=1.0) if scales else max(z for _, z in prof)
+    sh = shade if shade is not None else (lambda co: 0.6 + 0.4 * max(0.0, min(1.0, co.z / max(hmax, 1e-3))))
+    for i in range(n - 1):
+        for j in range(len(prof) - 1):
+            f = p.bm.faces.new((rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]))
+            p.paint([f], slots[j] if isinstance(slots, (list, tuple)) else slots, sh)
+    if caps:
+        for i, sgn in ((0, -1), (n - 1, 1)):
+            a, b = path[max(i - 1, 0)], path[min(i + 1, n - 1)]
+            f = p.bm.faces.new(rows[i] if sgn > 0 else list(reversed(rows[i])))
+            f.normal_update()
+            if f.normal.dot(Vector((b[0] - a[0], b[1] - a[1], 0.0))) * sgn < 0:
+                f.normal_flip()
+            p.paint([f], slots[0] if isinstance(slots, (list, tuple)) else slots, 0.6)
+
+
+def _tufts(p, lod, pts, h=0.45, slot="crop"):
+    if lod:
+        return  # too small to see at LOD1
+    for (x, y) in pts:
+        for k in range(3):
+            a = k * 2.1 + x * 3.0
+            ox, oy = math.cos(a) * 0.05, math.sin(a) * 0.05
+            tip = (x + math.cos(a) * 0.12, y + math.sin(a) * 0.12, h * (0.7 + 0.15 * k))
+            p.tri((x - oy, y + ox, 0.0), (x + oy, y - ox, 0.0), tip, slot, lambda co, h=h: 0.55 + 0.45 * co.z / h,
+                  sway=lambda co, h=h: co.z / h, both=True)
+
+
+def _shrub_at(p, x, y, r, slot, lod):
+    if lod:
+        p.stone((x, y, r * 0.3), (r, r, r * 0.6), 6, slot, p.plan(int(x * 31 + y * 17) & 255), floor=0.0)
+    else:
+        p.blob((x, y, r * 0.3), r, 1, slot, squash=0.7, rough=0.3, sway=0.3, smooth=False)
+
+
+def _young_tree(p, x, y, h, lod):
+    p.tube((x, y, -0.1), (x, y, h), 0.07, 0.04, 4 if lod == 0 else 3, "bark", ground_ao(h, 0.5), cap=False)
+    if lod:
+        p.stone((x, y, h), (0.75, 0.75, 0.6), 6, "leaf2", p.plan(3), floor=None)
+    else:
+        p.blob((x, y, h), 0.75, 1, "leaf2", squash=0.8, rough=0.3, sway=0.5, smooth=False)
+
+
+def _fallen_roof(p, lod, plan, n, slot="bark"):
+    for k in range(n if lod == 0 else max(2, n // 2)):
+        x0 = plan.uniform(-2.3, 2.3)
+        y0 = plan.uniform(-1.6, 1.6)
+        a = plan.uniform(0, math.pi)
+        L = plan.uniform(2.2, 3.4)
+        z1 = plan.choice((0.15, 0.2, 0.9, 1.3))
+        p.tube((x0 - math.cos(a) * L / 2, y0 - math.sin(a) * L / 2, 0.14), (x0 + math.cos(a) * L / 2, y0 + math.sin(a) * L / 2, z1),
+               0.09 if lod == 0 else 0.12, 0.08 if lod == 0 else 0.1, 4 if lod == 0 else 3, slot, 0.55, cap=False)
+
+
+def _rubble_ring(p, lod, plan, n, slot, rmax, sink=0.05):
+    for k in range(n):
+        x, y = plan.uniform(-3.4, 3.4), plan.uniform(-2.8, 2.8)
+        r = plan.uniform(0.2, rmax)
+        if k < (n if lod == 0 else n // 3):
+            p.stone((x, y, r * 0.4), (r, r * plan.uniform(0.7, 1.0), r * 0.55), 7 if lod == 0 else 6,
+                    slot if k % 3 else "rock", p.plan(k + 40), floor=0.0, sink=sink, rot=plan.uniform(0, 3))
+
+
+def ruin_house(p, lod, mat, stage):
+    plan = p.plan(13)
+    lo, hi = _STAGE_H[mat][stage]
+    runs = _runs()
+    layout = []
+    for ri, (a, b) in enumerate(runs):
+        ln = math.hypot(b[0] - a[0], b[1] - a[1])
+        unit = {"timber": 1.0, "daub": 1.2, "mudbrick": 1.4, "stone": 1.4}[mat]
+        n = max(1, round(ln / unit))
+        k = 0.6 if (stage == 0 and ri == 3) else 1.0  # a fresh ruin still has one wall sagging
+        layout.append([plan.uniform(lo, hi) * k for _ in range(n + 1)])
+    _poly(p, [(-_HW, -_HD, 0.02), (_HW, -_HD, 0.02), (_HW, _HD, 0.02), (-_HW, _HD, 0.02)],
+          "moss" if stage == 2 else "soil", 0.75 if stage < 2 else 0.8, flip=False)
+    for ri, (a, b) in enumerate(runs):
+        hs = layout[ri]
+        n = len(hs) - 1
+        ln = math.hypot(b[0] - a[0], b[1] - a[1])
+        ang = math.atan2(b[1] - a[1], b[0] - a[0])
+        pts = [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)]
+        if lod == 1 and n > 1 and mat != "timber":  # coarser: one span per wall
+            keep = [0, n]
+            if keep[-1] != n:
+                keep.append(n)
+            pts, hs = [pts[i] for i in keep], [hs[i] for i in keep]
+            n = len(hs) - 1
+        if mat == "stone":
+            for i in range(n):
+                h = (hs[i] + hs[i + 1]) / 2
+                cx, cy = (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2
+                sl = math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+                if lod == 0 and h > 0.55:
+                    p.box((cx, cy, (h - 0.3) / 2 - 0.1), (sl * 0.99, 0.6, h - 0.3 + 0.2), "stone", ground_ao(h, 0.5), rot_z=ang)
+                    p.box((cx + math.cos(ang) * 0.1, cy + math.sin(ang) * 0.1, h - 0.15), (sl * 0.82, 0.52, 0.3),
+                          "moss" if stage == 2 else "rock", 0.9, rot_z=ang)
+                else:
+                    p.box((cx, cy, h / 2 - 0.1), (sl * 0.99, 0.6, h + 0.2), "moss" if (stage == 2 and lod == 0 and h < 0.4) else "stone",
+                          ground_ao(h, 0.5), rot_z=ang)
+        elif mat == "mudbrick":
+            if stage == 0:
+                prof = [(-0.5, -0.1), (-0.42, 0.85), (-0.3, 1.0), (0.3, 1.0), (0.42, 0.85), (0.5, -0.1)]
+                slots = ["soil", "thatch", "thatch", "thatch", "soil"]
+            else:
+                prof = [(-0.95, -0.05), (-0.55, 0.4), (-0.3, 0.85), (0.0, 1.0), (0.3, 0.85), (0.55, 0.4), (0.95, -0.05)]
+                slots = ["soil", "thatch", "thatch", "thatch", "thatch", "soil"] if stage == 1 else ["soil", "thatch", "moss", "moss", "thatch", "soil"]
+            _loft(p, pts, prof, slots, [(1.0, h) for h in hs], caps=True)
+        elif mat == "daub":
+            if stage == 0:
+                for i in range(n):
+                    h = (hs[i] + hs[i + 1]) / 2
+                    cx, cy = (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2
+                    sl = math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+                    p.box((cx, cy, h / 2 - 0.1), (sl * 0.99, 0.28, h + 0.2), "daub", ground_ao(h, 0.55), rot_z=ang)
+            else:
+                prof = [(-0.75, -0.05), (-0.35, 0.5), (0.0, 1.0), (0.35, 0.5), (0.75, -0.05)]
+                slots = ["soil", "daub", "daub", "soil"] if stage == 1 else ["soil", "daub", "moss", "soil"]
+                _loft(p, pts, prof, slots, [(1.0, h) for h in hs], caps=True)
+            # the wattle stakes the plaster hung on
+            for i in range(n + 1):
+                if lod == 1 and i % 2:
+                    continue
+                h = hs[i]
+                x, y = pts[i]
+                over = (0.5 if stage == 0 else 0.35) + 0.15 * ((i * 7) % 3)
+                p.tube((x, y, -0.1), (x + 0.04, y + 0.04, h + over), 0.045 if lod == 0 else 0.07, 0.03 if lod == 0 else 0.05,
+                       3, "timber", 0.65, cap=False)
+        else:  # timber
+            nrun = len(layout[ri]) - 1
+            for i, h in enumerate(layout[ri]):
+                if lod == 1 and i % 3:
+                    continue
+                x = runs[ri][0][0] + (runs[ri][1][0] - runs[ri][0][0]) * i / nrun
+                y = runs[ri][0][1] + (runs[ri][1][1] - runs[ri][0][1]) * i / nrun
+                lean = plan.uniform(-0.06, 0.06) * (1 + 2 * stage)
+                top = (x + lean, y + lean * 0.7, h)
+                slot = "timber" if stage == 0 else "bark"
+                r = 0.11 if lod == 0 else 0.15
+                p.tube((x, y, -0.2), top, r, r * 0.9, 4, slot, ground_ao(h, 0.5), cap=lod == 0)
+                if stage == 1 and lod == 0 and i % 2:  # burnt or rotted tops
+                    p.tube((top[0], top[1], h - 0.14), (top[0], top[1], h + 0.01), r * 0.92, r * 0.8, 4, "char", 0.5)
+            if stage == 0:
+                hh = min(layout[ri]) * 0.85
+                p.box(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, hh / 2), (ln * 0.98, 0.12, hh) if abs(b[1] - a[1]) < 1e-3 else (0.12, ln * 0.98, hh),
+                      "timber", 0.62)
+            elif stage == 1 and lod == 0 and ri in (1, 3):
+                p.tube((a[0], a[1], 0.12), (b[0], b[1], 0.12), 0.12, 0.12, 4, "char", 0.5, cap=False)  # a rotted sill
+    if stage == 0:
+        _fallen_roof(p, lod, plan, 5, "bark")
+        if lod:
+            p.stone((0.0, 0.0, 0.2), (1.1, 0.9, 0.3), 6, "thatch", p.plan(9), floor=0.0)
+        else:
+            p.blob((plan.uniform(-0.8, 0.8), plan.uniform(-0.6, 0.6), 0.2), 1.1, 1, "thatch", squash=0.3, rough=0.3, smooth=False)
+        if lod == 0 and mat == "mudbrick":
+            for k in range(5):
+                p.box((plan.uniform(-2.2, 2.2), plan.uniform(-1.6, 1.6), 0.12), (0.4, 0.25, 0.22), "thatch", 0.7, rot_z=plan.uniform(0, 3))
+        if mat == "stone":
+            p.box((0.0, -_HD, 1.95), (1.7, 0.55, 0.26), "rock", 0.9)  # the doorway's lintel, still up
+    elif stage == 1:
+        _fallen_roof(p, lod, plan, 2, "char" if mat == "timber" else "bark")
+        if mat in ("stone", "daub"):
+            _rubble_ring(p, lod, plan, 11 if mat == "stone" else 5, "stone" if mat == "stone" else "soil", 0.5)
+        elif mat == "mudbrick" and lod == 0:
+            for k in range(5):
+                p.box((plan.uniform(-3, 3), plan.uniform(-2.6, 2.6), 0.1), (0.4, 0.25, 0.2), "thatch", 0.7, rot_z=plan.uniform(0, 3))
+        _tufts(p, lod, [(plan.uniform(-3, 3), plan.uniform(-2.4, 2.4)) for _ in range(5 if lod == 0 else 2)], 0.4, "crop")
+        for k in range(2 if lod == 0 else 1):
+            _shrub_at(p, plan.uniform(-1.8, 1.8), plan.uniform(-1.4, 1.4), 0.45, "leaf2", lod)
+    else:
+        if mat == "stone":
+            _rubble_ring(p, lod, plan, 5, "moss", 0.4)
+        for k in range(7 if lod == 0 else 3):
+            _shrub_at(p, plan.uniform(-3, 3), plan.uniform(-2.4, 2.4), plan.uniform(0.35, 0.7), "leaf2" if k % 2 else "moss", lod)
+        for (x, y, h) in ((-1.2, 0.8, 2.2), (1.9, 0.2, 1.7)) if lod == 0 else ((-1.2, 0.8, 2.2),):
+            _young_tree(p, x, y, h, lod)
+        _tufts(p, lod, [(plan.uniform(-3.2, 3.2), plan.uniform(-2.6, 2.6)) for _ in range(14 if lod == 0 else 4)], 0.55, "leaf2")
+
+
+def ruin_mound(p, lod):
+    # What is left when the walls have fully melted: a low grassed hump with a hint of footing.
+    plan = p.plan(5)
+    p.blob((0, 0, -0.05), 1.0, 2 if lod == 0 else 1, "moss", squash=0.38, rough=0.12, stretch=(3.4, 2.7), smooth=False)
+    p.blob((0.3, 0.2, 0.1), 1.0, 1, "leaf2", squash=0.3, rough=0.2, stretch=(2.0, 1.5), smooth=False)
+    for i, (a, b) in enumerate(_runs(0.0)[1:4]):  # three faint footing lines through the grass
+        a, b = (a[0] * 0.85, a[1] * 0.85), (b[0] * 0.85, b[1] * 0.85)
+        if lod == 1 and i == 1:
+            continue
+        _loft(p, [a, b], [(-0.3, 0.0), (-0.12, 0.2), (0.12, 0.2), (0.3, 0.0)], ["moss", "rock", "moss"],
+              [(1.0, 1.0), (1.0, 1.0)], caps=False)
+    for k in range(4 if lod == 0 else 2):
+        r = plan.uniform(0.2, 0.35)
+        p.stone((plan.uniform(-2.6, 2.6), plan.uniform(-1.9, 1.9), r * 0.2), (r, r * 0.8, r * 0.5), 6, "stone", p.plan(k + 70),
+                floor=0.0, sink=0.1)
+    _tufts(p, lod, [(plan.uniform(-2.5, 2.5), plan.uniform(-1.8, 1.8)) for _ in range(8 if lod == 0 else 2)], 0.5, "crop")
+
+
+# Causes: what the event that emptied a house leaves beside it. Each stands on its own, about 6 m across.
+
+def ruin_scorch(p, lod):
+    plan = p.plan(21)
+    pts = [(math.cos(a / 9 * math.tau) * (3.1 + plan.uniform(-0.5, 0.4)), math.sin(a / 9 * math.tau) * (2.5 + plan.uniform(-0.4, 0.4)), 0.02)
+           for a in range(9)]
+    _poly(p, pts, "char", 0.55)
+    _poly(p, [(x * 0.5, y * 0.5, 0.03) for x, y, _ in pts], "char", 0.4)
+    # a breached wall: two sections of blackened daub with the gap burnt through
+    for x0, x1, h in ((-2.6, -0.5, 1.5), (0.9, 2.6, 0.7)):
+        p.box(((x0 + x1) / 2, 1.2, h / 2 - 0.1), (x1 - x0, 0.3, h + 0.2), "daub", lambda co: 0.28 + 0.2 * co.z, rot_z=0.0)
+        p.box(((x0 + x1) / 2, 1.2, h + 0.02), (x1 - x0 - 0.2, 0.32, 0.18), "char", 0.35)
+    _fallen_roof(p, lod, plan, 6, "char")
+    for k in range(3 if lod == 0 else 1):  # burnt posts still upright
+        x, y = plan.uniform(-2, 2), plan.uniform(-1.5, 0.5)
+        h = plan.uniform(0.7, 1.7)
+        p.tube((x, y, -0.2), (x + 0.05, y, h), 0.13, 0.08, 4, "char", 0.4, cap=False)
+    if lod == 0:
+        for k in range(5):
+            r = plan.uniform(0.15, 0.3)
+            p.stone((plan.uniform(-2.6, 2.6), plan.uniform(-2, 2), r * 0.3), (r, r, r * 0.5), 6, "char", p.plan(k + 90), floor=0.0)
+
+
+def ruin_silt_fan(p, lod):
+    plan = p.plan(22)
+    # pale silt spread out from the wall, in layered lobes, with a darker line where the water stood
+    for (r, z, slot, sh) in ((3.2, 0.03, "daub", 0.85), (2.1, 0.07, "daub", 1.0)):
+        n = 10 if lod == 0 else 7
+        pts = [(math.cos(k / n * math.tau) * r * plan.uniform(0.8, 1.15) * 1.25, math.sin(k / n * math.tau) * r * plan.uniform(0.8, 1.1) - 0.3, z)
+               for k in range(n)]
+        _poly(p, pts, slot, sh)
+    p.box((0.0, 1.5, 0.35), (3.4, 0.5, 0.9), "daub", 0.7)  # silt-caked foot of the wall stub
+    p.box((0.0, 1.5, 0.9), (3.4, 0.5, 0.5), "stone", 0.95)
+    p.box((0.0, 1.5, 0.67), (3.46, 0.54, 0.08), "soil", 0.5)  # the watermark
+    p.box((-1.9, 1.5, 0.3), (0.5, 0.5, 0.6), "stone", 0.8)
+    if lod == 0:
+        p.tube((-2.0, -0.8, 0.15), (1.4, -1.6, 0.2), 0.12, 0.09, 4, "bark", 0.6)  # drift timber
+        for k in range(3):
+            r = plan.uniform(0.15, 0.3)
+            p.stone((plan.uniform(-2, 2), plan.uniform(-1.2, 0.8), r * 0.3), (r, r, r * 0.5), 6, "stone", p.plan(k + 95), floor=0.0)
+        for k in range(4):  # ripple lines in the silt
+            y = -1.6 + k * 0.5
+            p.box((0.0, y, 0.09), (2.4 - k * 0.3, 0.05, 0.03), "soil", 0.8)
+
+
+def ruin_granary_empty(p, lod):
+    plan = p.plan(23)
+    r, z0 = 2.0, 0.9
+    seg = 12 if lod == 0 else 6
+    for k in range(6):
+        a = k / 6 * math.tau
+        x, y = math.cos(a) * r * 0.7, math.sin(a) * r * 0.7
+        if k == 4:  # a staddle stone toppled
+            p.tube((x, y, 0.15), (x + 0.5, y + 0.1, 0.15), 0.18, 0.14, 5, "stone", 0.7)
+            continue
+        p.tube((x, y, -0.2), (x, y, z0), 0.17, 0.14, 5 if lod == 0 else 4, "stone", 0.7)
+    p.tube((0.0, 0.0, z0), (0.0, 0.0, z0 + 0.12), r, r, seg, "timber", 0.55)
+    # the drum: a ring of daub walls, open at the front where the door was, down at one side
+    n = seg
+    for k in range(n):
+        a0, a1 = k / n * math.tau + math.pi * 1.5 + 0.28, (k + 1) / n * math.tau + math.pi * 1.5 + 0.28
+        if k >= n - 1:
+            continue  # the doorway
+        h = (1.9, 1.7, 1.2, 0.6, 0.45, 0.5, 0.8, 1.3, 1.9, 2.0, 1.9, 1.4)[k % 12] if lod == 0 else (1.7, 1.0, 0.5, 1.1, 1.9, 1.8, 1.5, 1.2)[k % 8]
+        P = lambda a, zz, rr: (math.cos(a) * rr, math.sin(a) * rr, zz)
+        p.quad(P(a0, z0, r), P(a1, z0, r), P(a1, z0 + h, r), P(a0, z0 + h, r), "daub", lambda co: 0.5 + 0.3 * (co.z - z0), both=False)
+        p.quad(P(a1, z0, r - 0.2), P(a0, z0, r - 0.2), P(a0, z0 + h, r - 0.2), P(a1, z0 + h, r - 0.2), "daub", 0.4)
+        p.quad(P(a0, z0 + h, r), P(a1, z0 + h, r), P(a1, z0 + h, r - 0.2), P(a0, z0 + h, r - 0.2), "daub", 0.8)
+    # roof: a few thatch panels left on the far side, rafters bare, the rest fallen inside
+    tipz = z0 + 3.4
+    for k in range(4 if lod == 0 else 3):
+        a = 0.2 + k * 0.5
+        p.tube((math.cos(a) * r * 1.05, math.sin(a) * r * 1.05, z0 + 1.7), (math.cos(a + 0.2) * 0.2, math.sin(a + 0.2) * 0.2, tipz - k * 0.35),
+               0.07, 0.06, 3, "timber", 0.55, cap=False)
+    for k in range(3):
+        a = 0.3 + k * 0.55
+        p.quad((math.cos(a) * r * 1.2, math.sin(a) * r * 1.2, z0 + 1.6), (math.cos(a + 0.45) * r * 1.2, math.sin(a + 0.45) * r * 1.2, z0 + 1.6),
+               (math.cos(a + 0.45) * 0.3, math.sin(a + 0.45) * 0.3, tipz - 0.5 - k * 0.2), (math.cos(a) * 0.3, math.sin(a) * 0.3, tipz - 0.4 - k * 0.2),
+               "thatch", 0.8, both=True)
+    p.blob((0.0, -r * 1.3, 0.2), 0.9, 1, "thatch", squash=0.35, rough=0.3, smooth=False)  # the roof fallen in front
+    if lod == 0:
+        p.box((-0.2, -r - 0.9, 0.12), (0.12, 0.9, 0.12), "timber", 0.6, rot_z=0.4)  # a broken door board
+        _tufts(p, lod, [(plan.uniform(-2.5, 2.5), plan.uniform(-2.5, 2.5)) for _ in range(6)], 0.4, "crop")
+
+
+def ruin_dry_landing(p, lod):
+    plan = p.plan(24)
+    # cracked, dry bank
+    _poly(p, [(-3.4, -3.0, 0.02), (3.4, -3.0, 0.02), (3.4, 3.0, 0.02), (-3.4, 3.0, 0.02)], "daub", 0.7)
+    _poly(p, [(-3.4, -3.0, 0.03), (-1.0, -3.0, 0.03), (-1.4, 3.0, 0.03), (-3.4, 3.0, 0.03)], "soil", 0.6)  # the old waterline mud
+    if lod == 0:
+        zig = [(-0.8, -2.8), (0.2, -1.6), (-0.5, -0.4), (0.6, 0.8), (-0.2, 2.0), (0.4, 2.9)]
+        for (a, b) in zip(zig, zig[1:]):
+            p.quad((a[0] - 0.03, a[1], 0.045), (a[0] + 0.03, a[1], 0.045), (b[0] + 0.03, b[1], 0.045), (b[0] - 0.03, b[1], 0.045), "soil", 0.35)
+        for k in range(6):
+            x, y = plan.uniform(0.8, 3.0), plan.uniform(-2.6, 2.6)
+            p.quad((x, y, 0.045), (x + plan.uniform(0.5, 1.1), y + plan.uniform(-0.3, 0.3), 0.045),
+                   (x + 0.9, y + 0.07, 0.045), (x, y + 0.06, 0.045), "soil", 0.35)
+    # a boardwalk on two rows of posts, one end down
+    for k, x in enumerate((-2.2, -0.6, 1.0, 2.6)):
+        for sy in (-0.55, 0.55):
+            if k == 3 and sy > 0:
+                p.tube((x, sy, 0.1), (x + 0.9, sy + 0.2, 0.25), 0.1, 0.09, 4, "bark", 0.5)  # a post fallen
+                continue
+            h = 0.9 - 0.15 * k
+            p.tube((x, sy, -0.2), (x, sy, h), 0.1, 0.09, 4 if lod == 0 else 3, "bark", ground_ao(h, 0.5), cap=lod == 0)
+    for k in range(6):
+        if k == 4:
+            continue
+        x = -2.4 + k * 0.62
+        z = 0.95 - 0.15 * (k * 0.62 / 1.6) - 0.1 * (k == 5) * 0
+        z = max(0.35, 0.95 - 0.16 * k * 0.9)
+        p.box((x, 0.0, z), (0.5, 1.5, 0.08), "timber", 0.75, rot_z=0.0, tilt=((0.0 if k < 5 else 0.35), 'Y'))
+    for k in range(3 if lod == 0 else 1):  # landing posts, bare, on the old shore
+        x, y = -3.0 + plan.uniform(-0.2, 0.2), -2.2 + k * 1.1
+        h = plan.uniform(1.3, 2.0)
+        p.tube((x, y, -0.3), (x + plan.uniform(-0.1, 0.1), y, h), 0.17, 0.14, 5 if lod == 0 else 4, "timber", ground_ao(h, 0.5), cap=lod == 0)
+
+
+# Works that outlast houses.
+
+def ruin_road_bed(p, lod):
+    # 10 m of hollow way along y: a worn bed between grassed lips.
+    plan = p.plan(31)
+    n = 6 if lod == 0 else 3
+    path = [(0.0, (i / n - 0.5) * 10.0) for i in range(n + 1)]
+    prof = [(-2.3, 0.0), (-1.6, 0.3), (-1.1, 0.32), (-0.85, 0.04), (0.85, 0.04), (1.1, 0.32), (1.6, 0.3), (2.3, 0.0)]
+    slots = ["moss", "leaf2", "soil", "soil", "soil", "leaf2", "moss"]
+    scales = [(plan.uniform(0.9, 1.15), plan.uniform(0.8, 1.2)) for _ in range(n + 1)]
+    _loft(p, path, prof, slots, scales, caps=False)
+    if lod == 0:
+        for x in (-0.45, 0.45):  # ruts
+            _loft(p, [(x, -5.0), (x, 5.0)], [(-0.1, 0.05), (0.0, 0.0), (0.1, 0.05)], "soil", [(1, 1)] * 2, shade=0.45, caps=False)
+        _tufts(p, lod, [(plan.uniform(-0.2, 0.2), plan.uniform(-4.5, 4.5)) for _ in range(7)], 0.35, "crop")
+        for k in range(4):
+            r = plan.uniform(0.12, 0.25)
+            p.stone((plan.uniform(-0.7, 0.7), plan.uniform(-4.5, 4.5), r * 0.2), (r, r, r * 0.5), 6, "stone", p.plan(k + 80), floor=0.0)
+
+
+def ruin_field_bank(p, lod):
+    # 10 m of low field bank along y: earth and stone, grassed, a few stones left on top.
+    plan = p.plan(32)
+    n = 6 if lod == 0 else 3
+    path = [(0.0, (i / n - 0.5) * 10.0) for i in range(n + 1)]
+    prof = [(-1.1, -0.05), (-0.6, 0.28), (-0.15, 0.4), (0.15, 0.4), (0.6, 0.28), (1.1, -0.05)]
+    scales = [(plan.uniform(0.85, 1.15), plan.uniform(0.7, 1.2)) for _ in range(n + 1)]
+    _loft(p, path, prof, ["soil", "moss", "leaf2", "leaf2", "moss"], scales)
+    for k in range(7 if lod == 0 else 3):
+        r = plan.uniform(0.2, 0.36)
+        y = -4.5 + k * 1.45
+        p.stone((plan.uniform(-0.2, 0.2), y, 0.3), (r * 1.2, r, r * 0.6), 7 if lod == 0 else 6, "stone" if k % 2 else "rock", p.plan(k + 60),
+                floor=0.0, sink=0.1, rot=plan.uniform(0, 3))
+    _tufts(p, lod, [(plan.uniform(-0.5, 0.5), plan.uniform(-4.6, 4.6)) for _ in range(8 if lod == 0 else 2)], 0.4, "crop")
+
+
+def ruin_terrace_bank(p, lod):
+    # A stepped retaining edge along y; the high side lies toward -x (as terrace_step). Two risers of tumbled stone.
+    plan = p.plan(33)
+    n = 5 if lod == 0 else 3
+    path = [(0.0, (i / n - 0.5) * 10.0) for i in range(n + 1)]
+    prof = [(-2.6, 1.1), (-1.0, 1.1), (-0.8, 0.58), (0.0, 0.58), (0.2, 0.0), (2.6, 0.0)]
+    slots = ["leaf2", "stone", "moss", "stone", "leaf2"]
+    scales = [(1.0, plan.uniform(0.75, 1.1)) for _ in range(n + 1)]
+    scales[2] = (1.0, 0.45)  # a stretch where the retaining wall has slumped
+    _loft(p, path, prof, slots, scales)
+    for k in range(9 if lod == 0 else 4):
+        r = plan.uniform(0.18, 0.4)
+        p.stone((plan.uniform(0.7, 1.4), -4.6 + k * 1.15, r * 0.3), (r, r * 0.9, r * 0.55), 7 if lod == 0 else 6, "stone" if k % 3 else "rock",
+                p.plan(k + 50), floor=0.0, sink=0.08, rot=plan.uniform(0, 3))
+    _tufts(p, lod, [(plan.uniform(-2.4, 0.2), plan.uniform(-4.6, 4.6)) for _ in range(7 if lod == 0 else 2)], 0.4, "crop")
+
+
+def ruin_canal_bed(p, lod):
+    # 10 m of dry canal along x: a grassed bed between low banks, a ruined sluice.
+    plan = p.plan(34)
+    n = 5 if lod == 0 else 3
+    path = [((i / n - 0.5) * 10.0, 0.0) for i in range(n + 1)]
+    prof = [(-2.3, 0.0), (-1.6, 0.42), (-1.15, 0.45), (-0.75, -0.18), (0.75, -0.18), (1.15, 0.45), (1.6, 0.42), (2.3, 0.0)]
+    slots = ["moss", "soil", "soil", "crop", "soil", "soil", "moss"]
+    scales = [(plan.uniform(0.9, 1.1), plan.uniform(0.85, 1.1)) for _ in range(n + 1)]
+    _loft(p, path, prof, slots, scales, caps=False)
+    for sy in (-0.85, 0.85):  # sluice posts, broken
+        h = 0.5 if sy < 0 else 1.1
+        p.tube((1.5, sy, -0.3), (1.5 + 0.05, sy, h), 0.1, 0.07, 4 if lod == 0 else 3, "bark", ground_ao(h, 0.5), cap=lod == 0)
+    if lod == 0:
+        p.box((1.0, 0.1, -0.1), (0.9, 0.2, 0.08), "timber", 0.6, rot_z=0.5)  # the fallen board
+        _tufts(p, lod, [(plan.uniform(-4.5, 4.5), plan.uniform(-0.6, 0.6)) for _ in range(8)], 0.5, "leaf2")
+        for k in range(3):
+            p.stone((plan.uniform(-4, 4), plan.uniform(-0.5, 0.5), -0.1), (0.2, 0.18, 0.1), 6, "stone", p.plan(k + 85), floor=-0.18)
+
+
+def ruin_landing_posts(p, lod):
+    # A few stumps of landing posts at a shoreline, with a ribbon of shingle.
+    plan = p.plan(35)
+    _poly(p, [(-3.2, -1.1, 0.02), (3.2, -1.3, 0.02), (3.0, 0.4, 0.02), (-3.4, 0.5, 0.02)], "stone", 0.8)
+    for k, x in enumerate((-2.2, -0.9, 0.3, 1.5, 2.6)):
+        h = (0.9, 0.5, 1.2, 0.3, 0.7)[k]
+        y = plan.uniform(-0.3, 0.3)
+        lean = plan.uniform(-0.12, 0.12)
+        p.tube((x, y, -0.3), (x + lean, y, h), 0.17, 0.12, 5 if lod == 0 else 4, "bark", ground_ao(h, 0.5), cap=lod == 0)
+        if lod == 0:
+            p.tube((x + lean, y, h - 0.1), (x + lean, y, h + 0.01), 0.12, 0.1, 5, "char", 0.5)
+    if lod == 0:
+        p.tube((-1.5, 0.9, 0.12), (1.2, 1.2, 0.12), 0.1, 0.09, 4, "bark", 0.55)  # a rotted cross-beam
+        for k in range(8):
+            r = plan.uniform(0.08, 0.2)
+            p.stone((plan.uniform(-3, 3), plan.uniform(-1, 0.3), r * 0.3), (r, r, r * 0.5), 6, "stone" if k % 2 else "rock", p.plan(k + 55), floor=0.0)
+
+
 # --- Knowledge travels: what a people knows, believes and how it decides ----------------------------
 #
 # Every model below stands for state the culture model carries (sim/culture.h):
@@ -3157,7 +3602,12 @@ def _families():
         "reeds": ("ground", [("reeds", T(reeds, 0)), ("rushes", T(reeds, 1)), ("cattail", T(reeds, 2))], None),
         "cactus": ("ground", [("column", T(cactus, 0)), ("prickly", T(cactus, 1)), ("barrel", T(cactus, 2))], None),
         "deadwood": ("ground", [("trunk", T(deadwood, 0)), ("driftwood", T(deadwood, 1)), ("stump", T(deadwood, 2))], None),
-        "ruins": ("ruins", [("collapsed_wall", T(ruin, 0)), ("overgrown_foundation", T(ruin, 1)), ("fallen_hearth", T(ruin, 2))], None),
+        "ruins": ("ruins", [("collapsed_wall", T(ruin, 0)), ("overgrown_foundation", T(ruin, 1)), ("fallen_hearth", T(ruin, 2))]
+                  + [("%s_%s" % (m, s), (lambda p, lod, m=m, i=i: ruin_house(p, lod, m, i)))
+                     for m in ("timber", "daub", "mudbrick", "stone") for i, s in enumerate(("fresh", "weathered", "overgrown"))]
+                  + [("mound", ruin_mound), ("scorch", ruin_scorch), ("silt_fan", ruin_silt_fan), ("granary_empty", ruin_granary_empty),
+                     ("dry_landing", ruin_dry_landing), ("road_bed", ruin_road_bed), ("field_bank", ruin_field_bank),
+                     ("terrace_bank", ruin_terrace_bank), ("canal_bed", ruin_canal_bed), ("landing_posts", ruin_landing_posts)], None),
         "early": ("early", [
             ("hide", T(early_shelter, False)), ("banked", T(early_shelter, True)),
             ("hearth", early_hearth), ("cache", T(early_cache, True)), ("cache_empty", T(early_cache, False)),

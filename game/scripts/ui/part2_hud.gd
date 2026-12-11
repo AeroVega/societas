@@ -959,7 +959,7 @@ func _update_preview(state: Dictionary) -> void:
 	var key := "%d|%s|%s|%s" % [tool, str(valid), str(pv.get("summary", "")), str(pv.get("reason", ""))]
 	for fx in pv.get("effects", []):
 		key += "|%s:%.2f:%.2f" % [fx.get("place", ""), float(fx.get("before", 0.0)), float(fx.get("after", 0.0))]
-	if key == _preview_key and _preview.visible:
+	if key == _preview_key and UiMotion.is_shown(_preview):
 		return
 	_preview_key = key
 	for c in _preview_box.get_children():
@@ -1002,7 +1002,7 @@ func _update_preview(state: Dictionary) -> void:
 		if shown == 0:
 			_preview_box.add_child(_muted("No village's food would change"))
 		_preview_box.add_child(_muted("Click to pay · Esc cancels" + ("" if pv.get("affordable", true) else " · not enough mana")))
-	if not _preview.visible:
+	if not UiMotion.is_shown(_preview):
 		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
 
 
@@ -1014,7 +1014,7 @@ func _ease_preview(state: Dictionary) -> void:
 	var hovering: bool = main.rain_hover != Vector3.ZERO and pv.get("armed", false)
 	var key := "ease|%s|%s|%s|%s|%.0f|%s" % [str(hovering), str(pv.get("valid", false)), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(pv.get("affordable", false))]
-	if key == _preview_key and _preview.visible:
+	if key == _preview_key and UiMotion.is_shown(_preview):
 		return
 	_preview_key = key
 	for c in _preview_box.get_children():
@@ -1049,7 +1049,7 @@ func _ease_preview(state: Dictionary) -> void:
 		var when := "within a lifetime" if years < 60.0 else ("within a few lifetimes" if years < 250.0 else "far off, but building")
 		_preview_box.add_child(_muted("It would come %s · it costs more the sooner it would come" % when))
 		_preview_box.add_child(_muted("Click to pay · Esc cancels" + ("" if pv.get("affordable", true) else " · not enough mana")))
-	if not _preview.visible:
+	if not UiMotion.is_shown(_preview):
 		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
 
 
@@ -1064,7 +1064,7 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 	var key := "%d|%s|%s|%s|%s|%.1f|%s|%s" % [tool, str(hovering), str(pv.get("valid", false)), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(main.shape_raise), str(main.shape_step)]
 	key += "|%d" % (pv.get("eligible", PackedVector3Array()) as PackedVector3Array).size()
-	if key == _preview_key and _preview.visible:
+	if key == _preview_key and UiMotion.is_shown(_preview):
 		return
 	_preview_key = key
 	for c in _preview_box.get_children():
@@ -1110,7 +1110,7 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 				+ (" · held at its bound" if pv.get("limited", false) else "")))
 		_preview_box.add_child(_muted("Click to pay" + (" (again to go further)" if shape else "") + " · Esc cancels"
 			+ ("" if pv.get("affordable", true) else " · not enough mana")))
-	if not _preview.visible:
+	if not UiMotion.is_shown(_preview):
 		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
 
 

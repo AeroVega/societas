@@ -7,6 +7,7 @@
 
 #include "society_internal.h"
 #include "societas/sim/eon.h"
+#include "societas/sim/ruins.h"
 
 namespace societas {
 
@@ -306,13 +307,8 @@ void move_above_flood(Ctx &x, const Myth &m, const Problem &p) {
     const int32_t entry = s.add(e).id;
     for (const size_t i : moved) {
         const Group &g = s.groups[i];
-        Mark mk;
-        mk.cell = g.cell;
-        mk.years = x.now;
-        mk.kind = MarkKind::OldVillage;
-        mk.people = g.people;
+        Mark mk = ruin_mark(x, g, RuinCause::Flood, false, MarkKind::OldVillage);
         mk.toward = g.uphill;
-        mk.group = g.id;
         mk.myth = m.id;
         mk.record = entry;
         const bool moved_here = move && std::find(move->watered.begin(), move->watered.end(), g.cell) != move->watered.end();
@@ -322,7 +318,7 @@ void move_above_flood(Ctx &x, const Myth &m, const Problem &p) {
                                     thousands(year_number(x, move->years)) + "."
                               : std::string()) +
                   " Its people rebuilt above the flood line, on the valley side. They tell of " + m.title + ".";
-        s.marks.push_back(mk);
+        ruins::add_mark(s, std::move(mk));
     }
 }
 

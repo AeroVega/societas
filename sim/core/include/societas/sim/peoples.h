@@ -76,7 +76,6 @@ constexpr double kAbandonFood = 0.3;    // a raided place with less food per per
 // Memory.
 constexpr double kTradeYears = 10.0;    // trading while trade happened this recently
 constexpr double kRaidYears = 20.0;     // hostile (no trade) while a raid happened this recently
-constexpr double kMarkYears = 40.0;     // burned and abandoned places show this long
 }  // namespace peoples
 
 // Sprint 9: war. A raid is a season's grab at a neighbour's stores; a war is
@@ -187,25 +186,45 @@ struct Contact {
     bool load(ByteReader &r, int cells);
 };
 
+// Burned: a raided or fought-over place its people still live in. Abandoned:
+// one they left (a raid's flight, a war's front). OldVillage: the riverbank
+// site a village left for the valley side after a flood its people remember.
 enum class MarkKind : int32_t { Burned = 0, Abandoned = 1, OldVillage = 2 };
 constexpr int32_t kLastMarkKind = 2;
 
-// A place on the land marked by what happened there. Burned and abandoned
-// places fade after peoples::kMarkYears; an old village site (sprint 8: a
-// village that moved above the flood line after a flood its people
-// remember) stays for good, with a short clue that reads even when the
-// record has let the entries it came from go.
+// What ended or scarred the place; only causes the simulation records.
+enum class RuinCause : int32_t { Raid = 0, War = 1, Flood = 2 };
+constexpr int32_t kLastRuinCause = 2;
+
+// Sprint "Ruins That Remain": a place marked by what happened there, kept as
+// evidence only (it gives nothing and changes nothing). It is also the ruin's
+// record: what it was made of, how big it was and what outlasts houses are
+// kept as they were when it ended, because a people's look is derived and
+// moves on. How worn it is comes from the years since (sim/ruins.h), never
+// saved. Every mark carries the record entry that tells its ending and a
+// clue that reads when the record has let the entry go. A raid's or war's
+// burning and leaving are one mark (kind Abandoned, `burned`).
 struct Mark {
     int32_t cell = -1;
-    double years = 0.0;
+    double years = 0.0;             // when it ended
     MarkKind kind = MarkKind::Burned;
     int32_t people = -1;            // the people who lived there
     // Sprint 8, an old village site.
     int32_t toward = -1;            // the neighbouring cell its people built toward
     int32_t group = -1;             // the village that moved
     int32_t myth = -1;              // the story they tell of the flood
-    int32_t record = -1;            // the entry that tells of the move above the flood line
+    int32_t record = -1;            // the entry that tells of the ending (the raid, the war, or the move above the flood line)
     std::string clue;               // what the place says about itself, in words
+    // Ruins That Remain (save version 20).
+    RuinCause cause = RuinCause::Raid;
+    bool burned = false;            // fire took it
+    int32_t material = 0;           // look::Wall of its people then (0 daub, 1 timber, 2 mudbrick, 3 stone)
+    float reclaim = 0.5f;           // how fast the land takes it back, 0 dry or cold .. 1 warm and wet (ruins::reclaim_of)
+    uint32_t works = 0;             // what outlasts houses, ruins::Works bits
+    int32_t homes = 1;              // houses it had
+    int32_t level = 0;              // SettlementLevel it had
+    double later_years = -1.0;      // when a later village first stood on this cell or beside it (-1: none yet)
+    int32_t later_people = -1;      // and whose
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);
 };

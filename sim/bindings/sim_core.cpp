@@ -16,6 +16,7 @@
 
 #include "societas/sim/globe_mesh.h"
 #include "societas/sim/region.h"
+#include "societas/sim/ruins.h"
 
 using namespace godot;
 namespace core = societas;
@@ -1963,6 +1964,31 @@ Dictionary SimCore::get_state() const {
         e["record"] = m.record;
         e["clue"] = String::utf8(m.clue.c_str());
         e["people_name"] = String::utf8(core::people_label(so, sp, m.people).c_str());
+        // Ruins That Remain: how it ended, what it was, how worn it is now (worked out here from the
+        // years since: the rule is core::ruins::ruin_stage), what outlasts houses and what came after.
+        // cause: 0 raid, 1 war, 2 flood. material: look::Wall, 0 daub, 1 timber, 2 mudbrick, 3 stone.
+        // stage/works_stage: 0 fresh, 1 weathered, 2 overgrown, 3 mound, 4 trace; *_t its progress, 0 to 1.
+        // works: bits 1 road, 2 fields, 4 terraces, 8 canal, 16 landing, 32 palisade or stone wall.
+        const double age = std::max(0.0, s.era_years - m.years);
+        const core::ruins::StageAt house = core::ruins::ruin_stage(age, m.material, m.reclaim);
+        const core::ruins::StageAt works = core::ruins::works_stage(age, m.reclaim);
+        e["cause"] = static_cast<int>(m.cause);
+        e["burned"] = m.burned;
+        e["material"] = m.material;
+        e["stage"] = static_cast<int>(house.stage);
+        e["stage_t"] = static_cast<double>(house.t);
+        e["works_stage"] = static_cast<int>(works.stage);
+        e["works_stage_t"] = static_cast<double>(works.t);
+        e["age_years"] = age;
+        e["reclaim"] = static_cast<double>(m.reclaim);
+        e["works"] = static_cast<int64_t>(m.works);
+        e["homes"] = m.homes;
+        e["level"] = m.level;
+        e["later_years"] = m.later_years;
+        e["later_people"] = m.later_people;
+        e["later_people_name"] =
+            m.later_people >= 0 ? String::utf8(core::people_label(so, sp, m.later_people).c_str()) : String();
+        e["left"] = String::utf8(core::ruins::ruin_left(m, s.era_years).c_str());
         marks.push_back(e);
     }
     for (const auto &m : so.myths) {

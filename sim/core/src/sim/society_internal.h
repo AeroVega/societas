@@ -99,6 +99,10 @@ int year_number(const Ctx &x, double years);
 // A new people takes its parent's stories with it.
 void inherit_stories(Society &s, int32_t from_people, int32_t to_people);
 
+// Ruins That Remain (ruins.cpp): the mark a village's ending leaves, taken while it still stands (its
+// material, size, works and land as they are now); the caller sets the record id and the clue.
+Mark ruin_mark(Ctx &x, const Group &g, RuinCause cause, bool burned, MarkKind kind);
+
 // Sprint 7 (peoples.cpp): once a year, the routes, the peoples and their
 // contacts; every season, trade and raids; pioneers at the harvest.
 void yearly_peoples(Ctx &x);

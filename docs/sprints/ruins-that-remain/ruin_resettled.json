@@ -1,0 +1,40 @@
+{
+  "resettled": {
+    "age_years": 374.0,
+    "burned": true,
+    "cause": 1,
+    "clue": "The village of the lake shore of Libish, in the war between the Bibi and the Hihihi, left in year 527, burned, when the front moved past it.",
+    "homes": 7,
+    "key": "88096_526_1",
+    "kind": 1,
+    "land": "dry",
+    "later_people": "the Bibi",
+    "later_village": {
+      "group": 64,
+      "km_from_ruin": 0.0,
+      "people": 1,
+      "population": 2679
+    },
+    "later_years": 598.25,
+    "lines": [
+      "Left in year 527 · about 375 years ago",
+      "Home of the Hihihi",
+      "What is left: Stone walls half-buried in growth; still plain: a road bed, field banks and terraces",
+      "Later, the Bibi settled beside it in year 599"
+    ],
+    "material": 3,
+    "people": "the Hihihi",
+    "reclaim": 0.13,
+    "record": 1936,
+    "record_text": "The Bibi and the Hihihi both work the land around the lake shore of Libish, 4 districts that feed 9,060 people. Now they fight for it.",
+    "record_title": "War: the Bibi and the Hihihi",
+    "stage": 2,
+    "stage_t": 0.08,
+    "title": "Village left in war",
+    "works": 7,
+    "works_stage": 0
+  },
+  "save": "peoples_apart_y900.societas",
+  "stage": "resettled",
+  "year": 901
+}

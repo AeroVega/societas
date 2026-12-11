@@ -487,10 +487,19 @@ func _age_of_life() -> void:
 	_check(site_view._site_points.size() == 1 and SocietyView.old_site_at(historic, old_site["cell"]) == old_site,
 		"an old village site keeps its inspection point and record")
 	var scenery_items := []
-	site_view.places._marks(historic["society"], 0.0, scenery_items, PackedByteArray(), 1.0, [])
-	_check(scenery_items.is_empty() and not site_view.has_node("OldSiteGround") and
+	var layout_ctx: Dictionary = site_view.places._ctx
+	site_view.places._ctx = {"so": historic["society"]}
+	site_view.places._ruin(old_site, 0, scenery_items, PackedByteArray(), 1.0, [])
+	site_view.places._ctx = layout_ctx
+	_check(not scenery_items.is_empty() and not site_view.has_node("OldSiteGround") and
 		not site_view.has_node("OldSitePaths") and not site_view.has_node("OldSiteFootings"),
-		"old village sites draw no ground disc, path, or ruins")
+		"an old village site draws as a ruin, through one path, with no ground disc or path of its own")
+	var tip_mark := {"kind": 1, "cause": 1, "years": 40.0, "age_years": 123.0, "people_name": "the Vaikaitan", "left": "Low mounds where the houses stood",
+		"later_years": 90.0, "later_people_name": "the Orsa", "stage": 3, "stage_t": 0.2, "works": 0, "burned": true}
+	var tip_lines := SocietyView.ruin_lines(tip_mark)
+	_check(SocietyView.ruin_title(tip_mark) == "Village left in war" and tip_lines.size() == 4 and String(tip_lines[0]).contains("Left in year") and
+		String(tip_lines[0]).contains("about 125 years ago") and String(tip_lines[2]).begins_with("What is left: ") and
+		String(tip_lines[3]).begins_with("Later, the Orsa settled beside it"), "a ruin's tip says how and when it ended, what is left and who came after")
 	site_view._sync_old_sites(main.state)
 	var rivers: Dictionary = main.sim.get_rivers()
 	var inhabited: PackedByteArray = rivers["populated"]
@@ -729,7 +738,7 @@ func _age_of_life() -> void:
 		"the land brush previews the districts it moves and what it costs")
 	main.ui.part2.update(main.state, true)
 	await tree.process_frame
-	_check(main.ui.part2._preview.visible, "and shows it at the dock")
+	_check(UiMotion.is_shown(main.ui.part2._preview), "and shows it at the dock")
 	main.weather_tool = main.REVEAL_TOOL
 	main.set_tool_target(home)
 	await _wait_for(func(): return main.state.get("reveal_preview", {}).get("armed", false) and main.state["reveal_preview"].get("reason", "") != "", 5.0)
@@ -754,7 +763,7 @@ func _age_of_life() -> void:
 		"easing the ground is refused beyond the known land, with the reason")
 	main.ui.part2.update(main.state, true)
 	await tree.process_frame
-	_check(main.ui.part2._preview.visible, "and its preview shows at the dock")
+	_check(UiMotion.is_shown(main.ui.part2._preview), "and its preview shows at the dock")
 	main.weather_tool = main.REVEAL_TOOL
 	main.set_tool_target(home)
 	_check(absf(float(main.state["society"]["mana"]) - mana_before) < 1e-6, "previews and refusals cost no mana")
