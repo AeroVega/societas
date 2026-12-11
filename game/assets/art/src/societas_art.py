@@ -2717,13 +2717,313 @@ def town_prop(p, lod, kind):
             for k in range(8):
                 y = -L * 0.5 + (k + 0.5) * (L / 8.0)
                 p.box((0, y, 0.14), (W - 0.7, L / 8.0 * 0.82, 0.06), "rock" if k % 2 else "stone", 0.88)
-    else:
+    elif kind == 4:
         # compound wooden fence (6.0 m along Y), deep posts.
         L = 6.0
         for y in (-2.8, -0.95, 0.95, 2.8) if lod == 0 else (-2.6, 2.6):
             p.tube((0, y, -0.4), (0, y, 1.15), 0.1, 0.08, 4, "bark", 0.7)
         for z in (0.45, 0.95):
             p.box((0, 0, z), (0.09, L, 0.12), "timber", 0.82)
+    else:
+        banner(p, lod)
+
+
+# --- Peoples You Can Tell Apart: roof forms, plough strips, earth walls, banners ------------------------
+#
+# The gable buildings above are the look's `kGable` form. These variants keep
+# each base model's footprint, door side (-Y), origin and slot use (walls on
+# the wall slot, roofs on `thatch`, trim and finials on `paint`) and change the
+# silhouette, which has to read at the middle zoom (a building is 20-40 px):
+#   steep: a much higher gable (snow country), a ridge board, shingle courses;
+#   flat:  a flat earth roof with a low parapet, a roof ladder, a water spout;
+#   round: round walls under a cone (the round-house).
+
+def _rect(w, d, e=0.0):
+    return [(-w / 2 - e, -d / 2 - e), (w / 2 + e, -d / 2 - e), (w / 2 + e, d / 2 + e), (-w / 2 - e, d / 2 + e)]
+
+
+def _ring(r, n):
+    # n points round a circle, wound counter-clockwise, with a flat face centred on -Y (the door side).
+    return [(math.cos(-math.pi / 2 + (k - 0.5) * math.tau / n) * r, math.sin(-math.pi / 2 + (k - 0.5) * math.tau / n) * r) for k in range(n)]
+
+
+def _wall_shade(h):
+    return lambda co: 0.55 + 0.45 * max(0.0, min(1.0, co.z / h))
+
+
+def _walls(p, lod, w, d, h, slot):
+    if lod == 0:
+        walls_box(p, 0, 0, w, d, h, slot)
+    else:
+        p.prism(_rect(w, d), -0.3, h, slot, _wall_shade(h), top=False)
+
+
+def _stack(p, x, y, z0, z1, lod, slot="stone"):
+    p.box((x, y, (z0 + z1) / 2), (1.0, 1.0, z1 - z0), slot, 0.8)
+
+
+def _pitched(p, lod, w, d, h, rise, over, wall, inset=0.0):
+    # A steep roof: a gable (ridge the whole length; the ends filled with wall) or, with `inset`, a hip.
+    hw, hd = w / 2 + over, d / 2 + over
+    z0, z1 = h - 0.3, h + rise
+    e0, e1, e2, e3 = (-hw, -hd, z0), (hw, -hd, z0), (hw, hd, z0), (-hw, hd, z0)
+    r0, r1 = (-hw + inset, 0, z1), (hw - inset, 0, z1)
+    p.quad(e0, e1, r1, r0, "thatch", 1.0)
+    p.quad(e2, e3, r0, r1, "thatch", 0.92)
+    if inset:
+        p.tri(e1, e2, r1, "thatch", 0.96)
+        p.tri(e3, e0, r0, "thatch", 0.88)
+    else:
+        for sgn in (-1, 1):
+            x = sgn * w / 2
+            p.tri((x, -d / 2, h), (x, d / 2, h), (x, 0, z1 - 0.1), wall, 0.8, both=True)
+    p.quad(r1, r0, e0, e1, "thatch", 0.35)
+    p.quad(r0, r1, e2, e3, "thatch", 0.35)
+    # Finials: crossed, carved and painted, at each end of the ridge.
+    for sgn in (-1, 1):
+        x = sgn * (hw - inset - 0.1)
+        for sy in ((-1, 1) if lod == 0 else (1,)):
+            p.tube((x, 0, z1 - 0.2), (x + sgn * 0.5, sy * 0.45, z1 + 1.0), 0.09, 0.04, 4 if lod == 0 else 3, "paint", 0.9, cap=lod == 0)
+    if lod == 0:
+        p.tube((-hw + inset + 0.2, 0, z1 + 0.04), (hw - inset - 0.2, 0, z1 + 0.04), 0.1, 0.1, 4, "paint", 0.85, cap=False)
+        ang = math.atan2(z1 - z0, hd)
+        for f in (0.28, 0.55, 0.8):  # shingle courses: ledges across the slope
+            y, z = hd * (f - 1.0), z0 + (z1 - z0) * f
+            n = (math.sin(ang), math.cos(ang))
+            length = 2 * (hw - inset) * (0.98 if inset == 0 else 0.7)
+            p.box((0, y - 0.07 * n[0], z + 0.07 * n[1]), (length, 0.2, 0.09), "thatch", 0.72, tilt=(ang, 'X'))
+            p.box((0, -y + 0.07 * n[0], z + 0.07 * n[1]), (length, 0.2, 0.09), "thatch", 0.66, tilt=(-ang, 'X'))
+    return z1
+
+
+def _flat(p, lod, w, d, h, over, wall, ladder_x=None):
+    # A flat earth roof on a slab with a low parapet, a roof ladder up one end and a water spout.
+    top = h + 0.25
+    p.box((0, 0, h + 0.1), (w + 2 * over, d + 2 * over, 0.3), "thatch", 0.95)
+    ox, oy = w / 2 + over - 0.12, d / 2 + over - 0.12
+    if lod == 0:
+        for sy in (-1, 1):
+            p.box((0, sy * oy, top + 0.22), (2 * ox + 0.25, 0.25, 0.45), wall, 0.85)
+        for sx in (-1, 1):
+            p.box((sx * ox, 0, top + 0.22), (0.25, 2 * oy - 0.25, 0.45), wall, 0.8)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                p.box((sx * ox, sy * oy, top + 0.55), (0.34, 0.34, 0.32), "paint", 0.92)
+    else:
+        pts = [(-ox, -oy), (ox, -oy), (ox, oy), (-ox, oy)]
+        p.prism(pts, top, top + 0.45, wall, 0.85, top=False)
+        p.prism(pts[::-1], top, top + 0.45, wall, 0.5, top=False)
+    lx = ladder_x if ladder_x is not None else w / 2 + over + 0.15
+    for sy in (-0.4, 0.4):
+        p.tube((lx, sy, -0.1), (lx - 0.2, sy, top + 0.7), 0.06, 0.06, 4 if lod == 0 else 3, "timber", 0.72, cap=False)
+    if lod == 0:
+        for k in range(1, 7):
+            z = k * (top + 0.5) / 7
+            p.box((lx - 0.2 * z / (top + 0.7), 0, z), (0.07, 0.8, 0.07), "timber", 0.8)
+    p.tube((-w * 0.25, -d / 2 - over + 0.1, top + 0.05), (-w * 0.25, -d / 2 - over - 0.85, top - 0.45), 0.1, 0.1, 4 if lod == 0 else 3, "timber", 0.7, cap=False)
+    return top
+
+
+def _round(p, lod, w, d, h, rise, over, wall):
+    # Round walls under a cone; returns the radius and the door's offset from the origin.
+    r = min(math.sqrt(w * d / math.pi), d * 0.5 + 0.8)
+    n = 14 if lod == 0 else 10
+    pts = _ring(r, n)
+    p.prism(pts, -0.3, h, wall, _wall_shade(h), top=False)
+    if lod == 0:
+        p.prism(pts[::-1], -0.3, h, wall, 0.4, top=False)
+    R, z0, z1 = r + over, h - 0.25, h + rise
+    eave = _ring(R, n)
+    for k in range(n):
+        a, b = eave[k], eave[(k + 1) % n]
+        p.tri((0, 0, z1), (a[0], a[1], z0), (b[0], b[1], z0), "thatch", 1.0 if k % 2 == 0 else 0.93)
+        p.tri((b[0], b[1], z0), (a[0], a[1], z0), (0, 0, z1), "thatch", 0.35)
+    p.tube((0, 0, z1 - 0.15), (0, 0, z1 + 1.0), 0.15, 0.03, 4 if lod == 0 else 3, "paint", 0.92, cap=lod == 0)
+    if lod == 0:
+        p.prism(_ring(r + 0.05, n), h - 0.55, h - 0.3, "paint", 0.85, top=False)  # a painted band under the eave
+    return r, r * math.cos(math.pi / n) + 0.03
+
+
+def _door_facet(p, lod, r, door_y, wd, hd):
+    facet = 2 * r * math.sin(math.pi / (14 if lod == 0 else 10))
+    door(p, 0.0, -door_y, 0.0, min(wd, facet * 0.8), hd, 0.0)
+
+
+def hut_styled(p, lod, form):
+    # The farmstead hut's footprint (5 x 4 m) under a steep, flat or round roof.
+    w, d, h = 5.0, 4.0, 2.0
+    if form == "steep":
+        _walls(p, lod, w, d, h, "daub")
+        _pitched(p, lod, w, d, h, 5.2, 0.5, "daub")
+        door(p, 0.0, -d / 2 - 0.02, 0.0, 1.0, 1.7, 0.0)
+    elif form == "flat":
+        _walls(p, lod, w, d, h + 0.4, "daub")
+        _flat(p, lod, w, d, h + 0.4, 0.3, "daub")
+        door(p, 0.0, -d / 2 - 0.02, 0.0, 1.0, 1.7, 0.0)
+    else:
+        r, dy = _round(p, lod, w, d, h, 3.4, 0.55, "daub")
+        _door_facet(p, lod, r, dy, 1.0, 1.7)
+    if lod == 0:
+        for k in range(4):  # the woodpile by the door, as the gable hut has
+            p.box((w / 2 + 0.6, -1.0 + k * 0.38, 0.25 + (k % 2) * 0.3), (0.9, 0.34, 0.3), "timber", 0.75)
+
+
+def hall_styled(p, lod, form):
+    # The long hall's footprint (14 x 7 m): a hipped steep roof, a flat roof with a raised lantern block, or a great round-house.
+    w, d, h = 14.0, 7.0, 3.0
+    if form == "steep":
+        walls_box(p, 0, 0, w, d, h, "timber") if lod == 0 else p.prism(_rect(w, d), -0.3, h, "timber", _wall_shade(h), top=False)
+        _pitched(p, lod, w, d, h, 7.0, 0.8, "timber", inset=2.6)
+        door(p, 0.0, -d / 2 - 0.03, 0.0, 2.0, 2.4, 0.0, "char")
+    elif form == "flat":
+        _walls(p, lod, w, d, h, "timber")
+        top = _flat(p, lod, w, d, h, 0.5, "timber")
+        p.box((0, 0, top + 0.6), (4.6, 2.6, 1.2), "timber", 0.8)  # the raised lantern block that lights the hall
+        p.box((0, 0, top + 1.3), (5.0, 3.0, 0.22), "thatch", 0.95)
+        door(p, 0.0, -d / 2 - 0.03, 0.0, 2.0, 2.4, 0.0, "char")
+    else:
+        r, dy = _round(p, lod, w, d, h, 6.2, 0.9, "timber")
+        _door_facet(p, lod, r, dy, 2.0, 2.4)
+    if lod == 0:
+        for k in range(7):
+            x = -w / 2 + k * w / 6
+            if form != "round":
+                for y in (-d / 2 - 0.15, d / 2 + 0.15):
+                    p.box((x, y, h / 2 - 0.15), (0.35, 0.3, h + 0.3), "bark", ground_ao(h, 0.5))
+        if form == "round":
+            for k in range(12):
+                a = k / 12 * math.tau
+                p.box((math.cos(a) * 4.3, math.sin(a) * 4.3, h / 2 - 0.15), (0.3, 0.3, h + 0.3), "bark", ground_ao(h, 0.5))
+
+
+def house_styled(p, lod, kind, form):
+    # The town houses' footprints: kind 0 timber (6.6 x 5.2), 1 cottage (5.8 x 4.6), 2 storehouse (11.5 x 6.8).
+    w, d, h, plinth, wall, rise, dw, dh = ((6.6, 5.2, 3.2 + 0.5, 0.25, "daub", 6.0, 1.15, 2.35) if kind == 0 else
+                                           (5.8, 4.6, 2.5 + 0.35, 0.2, "timber", 5.4, 1.05, 2.0) if kind == 1 else
+                                           (11.5, 6.8, 3.6 + 0.65, 0.35, "daub", 7.2, 3.1, 2.8))
+    z_top = {0: 0.5, 1: 0.35, 2: 0.65}[kind]
+    p.prism(_rect(w, d, plinth) if form != "round" else _ring(min(math.sqrt(w * d / math.pi), d * 0.5 + 0.8) + plinth, 14 if lod == 0 else 10),
+            -0.6, z_top, "stone", 0.74)
+    dx = -1.0 if kind == 0 else 0.0
+    if form == "steep":
+        _walls(p, lod, w, d, h, wall)
+        z1 = _pitched(p, lod, w, d, h, rise, 0.55, "daub")
+        if kind == 0:
+            _stack(p, w / 2 - 0.9, 0.0, h, z1 + 0.6, lod)
+        door(p, dx, -d * 0.5 - 0.03, 0.0, dw, dh, 0.0, "char")
+    elif form == "flat":
+        _walls(p, lod, w, d, h, wall)
+        top = _flat(p, lod, w, d, h, 0.3, "daub" if kind != 1 else "timber")
+        if kind == 0:
+            _stack(p, w / 2 - 0.9, 0.8, top, top + 1.8, lod)
+        door(p, dx, -d * 0.5 - 0.03, 0.0, dw, dh, 0.0, "char")
+    else:
+        r, dy = _round(p, lod, w, d, h, rise * 0.62, 0.6, wall)
+        _door_facet(p, lod, r, dy, dw, dh)
+    if lod == 0 and form != "round":
+        if kind == 1:
+            p.box((0, -d * 0.5 - 0.85, 2.15), (2.2, 1.4, 0.14), "thatch", 0.82, tilt=(-0.22, 'X'))
+            p.box((-w * 0.5 - 0.45, 0.5, 0.55), (0.65, 1.6, 0.85), "timber", 0.75)
+        elif kind == 2:
+            for k in range(5):
+                x = -w * 0.5 + k * w / 4
+                for sy in (-d * 0.5, d * 0.5):
+                    p.box((x, sy, h * 0.5 + 0.6 - 0.4), (0.34, 0.34, h - 0.2), "bark", 0.68)
+        else:
+            for sx in (-w * 0.5, 0.0, w * 0.5):
+                for sy in (-d * 0.5, d * 0.5):
+                    p.box((sx, sy, h * 0.5 + 0.3), (0.28, 0.28, h + 0.4), "bark", 0.65)
+
+
+def crop_strip(p, lod, state):
+    # A plough strip, 32 x 7.5 m (the field's 240 m2, long and narrow): ripe, harvested, fallow. Same slots as
+    # crop_field so the shader's crop logic reads it; a baulk of grass along each long edge and a headland at each end.
+    W, D = 32.0, 7.5
+    rows = 5 if lod == 0 else 3
+    p.quad((-W / 2, -D / 2, 0.0), (W / 2, -D / 2, 0.0), (W / 2, D / 2, 0.0), (-W / 2, D / 2, 0.0), "soil", 0.8)
+    rng = p.rng
+    inner = D - 1.2
+    for sy in (-1, 1):  # the baulks
+        p.quad((-W / 2, sy * (D / 2 - 0.3), 0.04), (W / 2, sy * (D / 2 - 0.3), 0.04), (W / 2, sy * D / 2, 0.04), (-W / 2, sy * D / 2, 0.04), "leaf2", 0.85)
+    x0 = W / 2 - 1.4
+    for r in range(rows):
+        y = -inner / 2 + (r + 0.5) * inner / rows
+        w = inner / rows * 0.42
+        if state == 0:
+            h = 1.1
+            p.quad((-x0, y - w, 0.0), (x0, y - w, 0.0), (x0, y, h), (-x0, y, h), "crop", lambda co: 0.6 + 0.4 * co.z / 1.1, sway=lambda co: co.z / 1.1)
+            p.quad((x0, y + w, 0.0), (-x0, y + w, 0.0), (-x0, y, h), (x0, y, h), "crop", lambda co: 0.6 + 0.4 * co.z / 1.1, sway=lambda co: co.z / 1.1)
+            p.quad((-x0, y - w * 0.3, h * 0.86), (x0, y - w * 0.3, h * 0.86), (x0, y, h + 0.12), (-x0, y, h + 0.12), "grain", 1.0, sway=1.0)
+            p.quad((x0, y + w * 0.3, h * 0.86), (-x0, y + w * 0.3, h * 0.86), (-x0, y, h + 0.12), (x0, y, h + 0.12), "grain", 1.0, sway=1.0)
+        elif state == 1:
+            p.quad((-x0, y - w, 0.01), (x0, y - w, 0.01), (x0, y, 0.18), (-x0, y, 0.18), "grain", 0.75)
+            p.quad((x0, y + w, 0.01), (-x0, y + w, 0.01), (-x0, y, 0.18), (x0, y, 0.18), "grain", 0.75)
+        else:
+            p.quad((-x0, y - w, 0.0), (x0, y - w, 0.0), (x0, y, 0.28), (-x0, y, 0.28), "soil", 0.62)
+            p.quad((x0, y + w, 0.0), (-x0, y + w, 0.0), (-x0, y, 0.28), (x0, y, 0.28), "soil", 1.0)
+    if state == 1:
+        for k in range(14 if lod == 0 else 7):  # stooks stand in two lines down the strip
+            x = -W / 2 + 2.0 + k * (W - 4.0) / (13 if lod == 0 else 6) + rng.uniform(-0.3, 0.3)
+            y = (-1.3 if k % 2 else 1.3) + rng.uniform(-0.3, 0.3)
+            p.tube((x, y, 0.0), (x, y, 1.5), 0.5, 0.08, 6 if lod == 0 else 4, "grain", ground_ao(1.5, 0.6))
+    if state == 2 and lod == 0:
+        for k in range(10):
+            p.blob((rng.uniform(-W / 2 + 1, W / 2 - 1), rng.uniform(-D / 2 + 1, D / 2 - 1), 0.25), 0.4, 1, "leaf2", squash=0.6, rough=0.3, sway=0.6)
+
+
+def earth_wall(p, lod):
+    # A run of rammed-earth bank and ditch, 8 m along x (as the palisade): a ditch on the outside (-Y; drawn at ground
+    # level so the terrain doesn't hide it), a tapered bank of earth lifts with a turf crest, a few stakes along the top.
+    rng = p.rng
+    prof = [(-3.2, 0.0, "soil", 0.85), (-2.8, 0.25, "soil", 0.8), (-2.3, 0.02, "soil", 0.5), (-1.4, 0.02, "soil", 0.45),
+            (-1.15, 0.6, "daub", 0.7), (-0.85, 1.3, "daub", 0.82), (-0.55, 2.0, "daub", 0.95),
+            (0.55, 2.0, "daub", 1.0), (0.85, 1.3, "daub", 0.88), (1.15, 0.6, "daub", 0.72), (1.5, 0.0, "soil", 0.8), (2.3, 0.0, "soil", 0.8)]
+    if lod == 1:
+        prof = [prof[i] for i in (0, 1, 3, 6, 7, 9, 11)]
+    secs = 4 if lod == 0 else 2
+    hs = [1.0 + (rng.uniform(-0.1, 0.1) if 0 < i < secs else 0.0) for i in range(secs + 1)]
+    for s in range(secs):
+        xa, xb = -4.0 + 8.0 * s / secs, -4.0 + 8.0 * (s + 1) / secs
+        for i in range(len(prof) - 1):
+            ya, za, slot, sh = prof[i]
+            yb, zb, slot2, sh2 = prof[i + 1]
+            if slot == "daub" and slot2 == "daub":
+                s_ = "daub"
+            else:
+                s_ = "soil"
+            ka, kb = (hs[s] if za > 0.1 else 1.0), (hs[s + 1] if zb > 0.1 else 1.0)
+            p.quad((xa, ya, za * ka), (xb, ya, za * kb), (xb, yb, zb * kb), (xa, yb, zb * ka), s_, lambda co: 0.55 + 0.45 * max(0.0, min(1.0, co.z / 2.0)) if co.z > 0.1 else (0.5 if -2.4 < co.y < -1.3 else 0.8))
+    for xe, sg in ((-4.0, -1), (4.0, 1)):  # end caps, so a run never shows its hollow
+        cap = [p.bm.verts.new((xe, y, z)) for (y, z, _, _) in (prof if sg > 0 else prof[::-1])]
+        p.paint([p.bm.faces.new(cap)], "daub", 0.6)
+    if lod == 0:
+        for k in range(5):  # a thorn hedge of stakes along the crest
+            p.tube((-3.2 + k * 1.6, 0.0, 1.9), (-3.2 + k * 1.6 + rng.uniform(-0.1, 0.1), 0.0, 2.9 + rng.uniform(-0.2, 0.2)), 0.09, 0.05, 4, "timber", 0.7, cap=False)
+        for k in range(4):
+            p.blob((-3.0 + k * 2.0 + rng.uniform(-0.3, 0.3), 0.0, 2.1), 0.45, 1, "moss", squash=0.45, rough=0.3, sway=0.3)
+
+
+def banner(p, lod):
+    # A banner on a pole (a little over the lantern post's height): the pole on timber, the cloth hanging from a crossbar
+    # on paint with a border of cloth, a swallow-tail foot and a streamer at the top.
+    p.tube((0, 0, -0.4), (0, 0, 0.35), 0.3, 0.22, 6 if lod == 0 else 4, "stone", 0.78)
+    p.tube((0, 0, 0.3), (0, 0, 4.7), 0.12, 0.08, 5 if lod == 0 else 4, "timber", 0.72)
+    p.tube((-0.05, 0, 4.15), (1.55, 0, 4.15), 0.07, 0.07, 4 if lod == 0 else 3, "timber", 0.8, cap=False)
+    zt, zb, x0, x1 = 4.1, 2.0, 0.12, 1.45
+    sw = lambda co: max(0.0, min(1.0, (zt - co.z) / (zt - zb))) * 0.8
+    xm, zn = (x0 + x1) / 2, zb + 0.5
+    p.quad((x0, 0, zn), (x1, 0, zn), (x1, 0, zt), (x0, 0, zt), "paint", 0.95, sway=sw, both=True)
+    p.tri((x0, 0, zn), (x0, 0, zb), (xm, 0, zn), "paint", 0.95, sway=sw, both=True)
+    p.tri((xm, 0, zn), (x1, 0, zb), (x1, 0, zn), "paint", 0.95, sway=sw, both=True)
+    y = -0.01
+    p.quad((x0, y, zn), (x0 + 0.16, y, zn), (x0 + 0.16, y, zt), (x0, y, zt), "cloth", 0.95, sway=sw, both=True)
+    p.quad((x1 - 0.16, y, zn), (x1, y, zn), (x1, y, zt), (x1 - 0.16, y, zt), "cloth", 0.95, sway=sw, both=True)
+    p.quad((x0, y, zt - 0.16), (x1, y, zt - 0.16), (x1, y, zt), (x0, y, zt), "cloth", 0.95, sway=sw, both=True)
+    if lod == 0:
+        zc = (zt + zn) / 2
+        p.quad((xm, y, zc - 0.4), (xm + 0.3, y, zc), (xm, y, zc + 0.4), (xm - 0.3, y, zc), "cloth", 0.95, sway=sw, both=True)
+        p.tri((0, 0, 4.7), (0.9, 0, 4.55), (0, 0, 4.35), "paint", 0.95, sway=lambda co: co.x, both=True)
+        p.blob((0, 0, 4.78), 0.14, 1, "paint", squash=1.0, rough=0.05, smooth=False)
 
 
 # --- Families -------------------------------------------------------------------------------------
@@ -2824,10 +3124,15 @@ def _families():
         "tree_broadleaf": ("trees", [("young", T(broadleaf, 0)), ("mature", T(broadleaf, 1)), ("old", T(broadleaf, 2))], "lod2"),
         "tree_palm": ("trees", [("young", T(palm, 0)), ("mature", T(palm, 1)), ("old", T(palm, 2))], "lod2"),
         "tree_scrub": ("trees", [("young", T(scrub, 0)), ("mature", T(scrub, 1)), ("old", T(scrub, 2))], "lod2"),
-        "crop_field": ("farm", [("ripe", T(crop_field, 0)), ("harvested", T(crop_field, 1)), ("fallow", T(crop_field, 2))], None),
+        "crop_field": ("farm", [("ripe", T(crop_field, 0)), ("harvested", T(crop_field, 1)), ("fallow", T(crop_field, 2)),
+                       ("strip_ripe", T(crop_strip, 0)), ("strip_harvested", T(crop_strip, 1)), ("strip_fallow", T(crop_strip, 2))], None),
         "livestock_pen": ("farm", [("settled", T(pen, 0)), ("worn", T(pen, 1)), ("abandoned", T(pen, 2))], None),
-        "hut": ("buildings", [("settled", T(hut, 0)), ("worn", T(hut, 1)), ("abandoned", T(hut, 2))], None),
-        "hall": ("buildings", [("settled", T(hall, 0)), ("worn", T(hall, 1)), ("abandoned", T(hall, 2))], None),
+        "hut": ("buildings", [("settled", T(hut, 0)), ("worn", T(hut, 1)), ("abandoned", T(hut, 2)),
+                              ("settled_steep", T(hut_styled, "steep")), ("settled_flat", T(hut_styled, "flat")),
+                              ("settled_round", T(hut_styled, "round"))], None),
+        "hall": ("buildings", [("settled", T(hall, 0)), ("worn", T(hall, 1)), ("abandoned", T(hall, 2)),
+                              ("settled_steep", T(hall_styled, "steep")), ("settled_flat", T(hall_styled, "flat")),
+                              ("settled_round", T(hall_styled, "round"))], None),
         "granary": ("buildings", [("settled", T(granary, 0)), ("worn", T(granary, 1)), ("abandoned", T(granary, 2))], None),
         "warehouse": ("buildings", [("settled", T(warehouse, 0)), ("worn", T(warehouse, 1)), ("abandoned", T(warehouse, 2))], None),
         "boats": ("boats", [("rowing", T(boat, 0)), ("sailing", T(boat, 1)), ("moored", T(boat, 2))], None),
@@ -2865,15 +3170,18 @@ def _families():
                             ("empty_skids", T(cargo, 6))], None),
         "workshop": ("buildings", [("timber", T(workshop, 0)), ("fiber", T(workshop, 1)), ("salt", T(workshop, 2)),
                                    ("market", T(workshop, 3))], None),
-        "town_house": ("buildings", [("timber", T(town_house, 0)), ("cottage", T(town_house, 1)), ("storehouse", T(town_house, 2))], None),
+        "town_house": ("buildings", [("timber", T(town_house, 0)), ("cottage", T(town_house, 1)), ("storehouse", T(town_house, 2))]
+                       + [("%s_%s" % (nm, form), (lambda p, lod, k=k, form=form: house_styled(p, lod, k, form)))
+                          for k, nm in ((1, "cottage"), (0, "timber"), (2, "storehouse")) for form in ("steep", "flat", "round")], None),
         "vehicles": ("vehicles", [("handcart", T(vehicle, 0)), ("cart_import", T(vehicle, 1)), ("cart_local", T(vehicle, 2)),
                                   ("wagon", T(vehicle, 3))], None),
         "people": ("people", [("porter_import", T(person, 0)), ("porter_local", T(person, 1)), ("worker", T(person, 2)),
                               ("villager", T(person, 3))], None),
         "town_props": ("props", [("well", T(town_prop, 0)), ("lantern", T(town_prop, 1)), ("drying_net", T(town_prop, 2)),
-                                 ("boardwalk", T(town_prop, 3)), ("fence", T(town_prop, 4))], None),
+                                 ("boardwalk", T(town_prop, 3)), ("fence", T(town_prop, 4)),
+                                 ("banner", T(town_prop, 5))], None),
         # Knowledge travels.
-        "defences": ("culture", [("palisade", palisade), ("palisade_gate", palisade_gate), ("stone_wall", stone_wall_ring)], None),
+        "defences": ("culture", [("palisade", palisade), ("palisade_gate", palisade_gate), ("stone_wall", stone_wall_ring), ("earth_wall", earth_wall)], None),
         "works": ("culture", [("canal", canal), ("plough_team", plough_team), ("drying_rack", drying_rack)], None),
         "shrines": ("culture", [("river_posts", river_posts), ("ancestor_stones", ancestor_stones), ("feast_ground", feast_ground),
                                 ("war_poles", war_poles)], None),

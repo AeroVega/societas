@@ -1840,9 +1840,32 @@ Dictionary SimCore::get_state() const {
     // Sprint 7: the peoples and their dials, contacts and routes, marks on
     // the land, stories, moved rivers, and the chronicles' change key.
     Array peoples, contacts, marks, myths, moves;
+    std::unordered_map<int32_t, const core::PeopleLook *> looks;  // worked out once for the snapshot (sim/look.h)
+    for (const auto &k : s.people_looks) looks[k.people] = &k;
     for (const auto &p : so.peoples) {
         Dictionary e;
         e["id"] = p.id;
+        // Its look, a fixed layout (integers as floats): 0 roof, 1 roof_from, 2 wall, 3 roofing, 4 wash,
+        // 5 hue, 6 trim_light, 7 accent_hue, 8 accent_from, 9 drift, 10..14 practice_from, 15 faith.
+        if (const auto lk = looks.find(p.id); lk != looks.end()) {
+            const core::PeopleLook &k = *lk->second;
+            PackedFloat32Array look;
+            look.resize(16);
+            float *w = look.ptrw();
+            w[0] = static_cast<float>(k.roof);
+            w[1] = static_cast<float>(k.roof_from);
+            w[2] = static_cast<float>(k.wall);
+            w[3] = static_cast<float>(k.roofing);
+            w[4] = k.wash;
+            w[5] = k.hue;
+            w[6] = k.trim_light;
+            w[7] = k.accent_hue;
+            w[8] = static_cast<float>(k.accent_from);
+            w[9] = k.drift;
+            for (int q = 0; q < core::culture::kPractices; ++q) w[10 + q] = static_cast<float>(k.practice_from[static_cast<size_t>(q)]);
+            w[15] = static_cast<float>(k.faith);
+            e["look"] = look;
+        }
         e["name"] = String::utf8(core::people_label(so, sp, p.id).c_str());
         e["own_name"] = String::utf8(p.name.c_str());
         e["renamed"] = p.renamed;

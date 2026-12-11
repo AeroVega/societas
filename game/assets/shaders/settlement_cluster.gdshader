@@ -20,6 +20,15 @@ uniform float huts_shown = 1.0;  // sprint 13: 0 where the places' models stand 
 uniform float cluster_near = 0.072;   // ~460 km / 6371 km where regional clusters start scaling in
 uniform float cluster_blend = 0.014;  // ~90 km blend width around cluster_near
 
+// Peoples You Can Tell Apart: each instance (the snapshot's groups in order) reads its people's wall and roof
+// colours from this texture (society_view.gd _sync_cluster_look): 256 wide, a pair of rows (wall, roof) per
+// 256 instances; alpha 0 = no look, the cluster keeps its generic colours.
+uniform sampler2D cluster_look : source_color, filter_nearest, repeat_disable;
+uniform float people_blend = 0.85;
+
+varying flat vec3 v_own_wall;
+varying flat vec3 v_own_roof;
+varying flat float v_own;
 varying vec4 v_col;
 varying vec4 v_custom;
 varying vec2 v_uv;
@@ -34,6 +43,12 @@ void vertex() {
 	v_uv = UV;
 	v_is_beacon = step(0.5, UV.y);
 	v_part_type = UV.x;
+	int inst = int(INSTANCE_ID);
+	ivec2 look_at = ivec2(inst % 256, ((inst / 256) % 4) * 2);
+	vec4 lw = texelFetch(cluster_look, look_at, 0);
+	v_own = lw.a;
+	v_own_wall = lw.rgb;
+	v_own_roof = texelFetch(cluster_look, look_at + ivec2(0, 1), 0).rgb;
 
 	// Scale beacon vs 3D cluster smoothly in vertex space so hidden parts collapse cleanly.
 	float beacon_vis = smoothstep(0.32, 0.72, u_zoom_blend);
@@ -107,8 +122,12 @@ void fragment() {
 			wall_col *= 0.62;
 			thatch_roof *= 0.68;
 		}
+		// A people's own wall and roof colour (the shading below still modulates them).
+		wall_col = mix(wall_col, v_own_wall, people_blend * v_own);
+		thatch_roof = mix(thatch_roof, v_own_roof, people_blend * v_own);
 		// In regional view keep roofs natural warm thatch/terracotta, warming when under stress.
 		float status_w = (huts_shown < 0.5) ? (0.18 + 0.45 * alert) : (0.48 + 0.32 * alert);
+		status_w *= 1.0 - 0.6 * v_own;   // the people's roof stays its own; stress still shows (alert glow, beacon)
 		vec3 roof_col = mix(thatch_roof, v_col.rgb * ((huts_shown < 0.5) ? 0.82 : 1.0), status_w);
 
 		vec3 col = v_part_type < 0.25 ? plaza_col : (v_part_type < 0.72 ? wall_col : roof_col);

@@ -163,6 +163,7 @@ struct Snapshot {
     uint64_t tectonic_serial = 0;
     std::string plate_refusal;
     std::vector<int32_t> settlement_levels;  // sprint 11: each group's SettlementLevel, in the society's group order
+    std::vector<PeopleLook> people_looks;    // each people's look, in the society's order of peoples (empty before the commit)
 
     // Per-cell fields on the display grid.
     std::vector<float> elevation;

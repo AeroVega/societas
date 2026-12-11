@@ -8,7 +8,7 @@ The [design notes](../design-notes.md#a-world-with-memory) set the rule: memory 
 
 ## When to start
 
-Start after [Peoples You Can Tell Apart](peoples-you-can-tell-apart-kickoff.md) has landed on `main`, since a ruin should keep the look of the people who built it. The sprint also builds on [Far-View Scenery](far-view-scenery.md) so ruins read at regional distance.
+Start after [Peoples You Can Tell Apart](peoples-you-can-tell-apart.md) has landed on `main`, since a ruin should keep the look of the people who built it. The sprint also builds on [Far-View Scenery](far-view-scenery.md) so ruins read at regional distance.
 
 ## Start from the current game
 
@@ -18,7 +18,7 @@ Record the source commit, Windows build, seeds, saves and hardware. Read:
 - `game/assets/art/ruins/ruins.blend` and its export, and `scenery.gdshader` (`CLEARABLE`, how growth is cleared).
 - `history.h`, `myths.h`, `fate.h` and `chronicles.h`: how a place's record, remembered events and abandonment are stored, what survives a people, and how the click-through gets its text.
 - "A world with memory", "The first remembered place" and "Visual variation and historical layers" in the [design notes](../design-notes.md), and the technical design's entries for Sprint 8.
-- [Peoples You Can Tell Apart](peoples-you-can-tell-apart-kickoff.md) for the look a ruin keeps.
+- [Peoples You Can Tell Apart](peoples-you-can-tell-apart.md) for the look a ruin keeps.
 
 **Begin by listing** every way the simulation currently ends a place (flood, raid, hunger, silting, moving a river, a trade route shifting, resettlement), what the record keeps of each, and how long it lasts. Then decide which become visible ruins, and which leave a different trace.
 

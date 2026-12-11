@@ -8,7 +8,7 @@
 //   x  the district (cell) it stands in, -1 for none: the live state read here
 //   y  the palette row (the biome)
 //   z  a seed, 0..1 (colour variation, sway phase, which trees a field clears);
-//      for a village building (FOOD) the integer part is its group id
+//      for a village building (FOOD) the integer part is its group id, for a STYLED item its people id
 //   w  flags (integer part, below) + age 0..1 (fraction: how long abandoned)
 //
 // What it may show of the game's state, and only from that state:
@@ -39,6 +39,11 @@ uniform int kind = 0;                 // 0 plants, 1 buildings, 2 fields, 3 ston
 uniform float society_season = 1.0;   // the society's season, 0..4 (0, 1 and 2 grow; the harvest ends 2; 3 is lean)
 // Each village's food outlook by group id (places_view.gd _sync_food): 0 enough, 1/3 lean, 2/3 hungry.
 uniform sampler2D village_food : filter_nearest, repeat_disable;
+// Peoples You Can Tell Apart (game/scripts/people_look.gd): a village's people by group id (RG8: R + 256 G
+// = people id + 1, 0 none), and each people's colours (RGBA8, 256 wide, bands of 10 rows: wall, roof, trim,
+// accent, lender trims, field style; alpha 0 = no look, the biome palette stays). Read for FOOD and STYLED items of kinds 1 and 3.
+uniform sampler2D village_people : filter_nearest, repeat_disable;
+uniform sampler2D people_look : source_color, filter_nearest, repeat_disable;
 // The distance band a node draws (world units from the camera, places_view.gd): an
 // instance shows only while the camera is in [lod_near, lod_far) of it, so a
 // place changes its level of detail without new buffers.
@@ -67,7 +72,8 @@ const int FOOD = 2048;
 const int LANTERN = 4096;   // tested under kind == 3 only (A Living Town's lanterns)
 const int WALK = 8192;      // tested under kind == 6 only (the opening's provisioning trips)
 const int HEARTH = 16384;   // tested under kind == 6 only; its own bit, not LANTERN's
-const int BUFF_RED = 65536;   // kind 3 rock slots: desert rock, red-buff
+const int STYLED = 262144;  // the seed's integer part is a people id: its wall, roof, trim and accent colours (kinds 1 and 3)
+const int BUFF_RED = 65536;  // kind 3 rock slots: desert rock, red-buff
 const int BUFF_PALE = 131072; // paler buff
 const int PURPLE = 32768;   // tested under kind == 7 only: lupin spikes and heather bloom (the paint slot) turn purple
 
@@ -79,6 +85,11 @@ varying float v_seed;
 varying float v_cell;
 varying vec3 v_up;
 varying vec3 v_normal_ws;
+varying flat int v_people;      // the people this item shows (-1: none)
+varying flat vec3 v_wall;
+varying flat vec3 v_roof_c;
+varying flat vec3 v_trim;
+varying flat vec3 v_accent;
 
 float hash11(float p) {
 	p = fract(p * 0.1031);
@@ -96,6 +107,7 @@ void vertex() {
 	v_seed = ic.z;
 	v_flags = int(floor(ic.w));
 	v_age = fract(ic.w);
+	v_people = -1;
 	v_sry = vec2(v_slot, ic.y);
 	if ((v_flags & FOOD) != 0) {
 		// The village's outlook, live: no relayout when it changes.
@@ -103,6 +115,30 @@ void vertex() {
 		v_seed = fract(ic.z);
 		int outlook = int(round(texelFetch(village_food, ivec2(gid % 256, (gid / 256) % 256), 0).r * 3.0));
 		v_flags = (v_flags & ~(LEAN | HUNGRY)) | (outlook == 1 ? LEAN : (outlook == 2 ? HUNGRY : 0));
+		vec4 vp = texelFetch(village_people, ivec2(gid % 256, (gid / 256) % 256), 0);
+		v_people = int(round(vp.r * 255.0)) + 256 * int(round(vp.g * 255.0)) - 1;
+	} else if ((v_flags & STYLED) != 0) {
+		v_people = int(floor(ic.z));
+		v_seed = fract(ic.z);
+	}
+	v_wall = vec3(0.0);
+	v_roof_c = vec3(0.0);
+	v_trim = vec3(0.0);
+	v_accent = vec3(0.0);
+	if (v_people >= 0 && (kind == 1 || kind == 3)) {
+		int px = v_people % 256;
+		int py = ((v_people / 256) % 4) * 10;   // PeopleLook.ROWS
+		vec4 w = texelFetch(people_look, ivec2(px, py), 0);
+		if (w.a < 0.5) {
+			v_people = -1;
+		} else {
+			v_wall = w.rgb;
+			v_roof_c = texelFetch(people_look, ivec2(px, py + 1), 0).rgb;
+			v_trim = texelFetch(people_look, ivec2(px, py + 2), 0).rgb;
+			v_accent = texelFetch(people_look, ivec2(px, py + 3), 0).rgb;
+		}
+	} else {
+		v_people = -1;
 	}
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	v_up = normalize(origin);
@@ -180,6 +216,22 @@ void fragment() {
 	float vary = hash11(v_seed * 97.0 + float(slot) * 13.0);
 	col *= mix(0.86, 1.12, vary);
 	int cell = int(v_cell + 0.5);
+
+	// A people's own look (people_look.gd): walls (daub), roofing (thatch), trim (paint) and accent (cloth)
+	// take its colours, mostly, so the place still stands in its land. Left, burned and the food outlook
+	// act on the result below, so they still win.
+	if (v_people >= 0) {
+		vec3 own = vec3(0.0);
+		float amount = 0.0;
+		// Seen from the middle zoom (the LOD1 band) the models are small: the people's colour takes over more.
+		float far_look = lod_near > 0.0 ? 0.16 : 0.0;
+		if (slot == 7) { own = v_wall; amount = 0.78 + far_look; }
+		else if (slot == 6) { own = v_roof_c; amount = 0.78 + far_look; }
+		else if (slot == 15) { own = v_trim; amount = 0.88; }
+		else if (slot == 12) { own = v_accent; amount = 0.88; }
+		else if (slot == 5 && kind == 1) { own = v_wall; amount = 0.30; }   // timber walls and beams take the wall's lightness
+		col = mix(col, own * mix(0.86, 1.12, vary), amount);
+	}
 
 	// Lupin and heather bloom: the paint slot, purple (a poppy keeps the palette's red).
 	if (kind == 7 && slot == 15 && (v_flags & PURPLE) != 0) {

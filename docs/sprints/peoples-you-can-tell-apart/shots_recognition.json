@@ -1,0 +1,1882 @@
+{
+  "contacts": [
+    {
+      "a": 0,
+      "b": 1,
+      "current": true,
+      "met_years": 187.75,
+      "state": 1,
+      "traffic": 1463.76002632225
+    },
+    {
+      "a": 1,
+      "b": 2,
+      "current": true,
+      "met_years": 456.75,
+      "state": 0,
+      "traffic": 0.0
+    },
+    {
+      "a": 0,
+      "b": 2,
+      "current": false,
+      "met_years": 526.75,
+      "state": 0,
+      "traffic": 10.8143727908082
+    },
+    {
+      "a": 0,
+      "b": 3,
+      "current": true,
+      "met_years": 877.75,
+      "state": 2,
+      "traffic": 0.0
+    },
+    {
+      "a": 1,
+      "b": 3,
+      "current": true,
+      "met_years": 877.75,
+      "state": 1,
+      "traffic": 586.816188699741
+    },
+    {
+      "a": 2,
+      "b": 3,
+      "current": true,
+      "met_years": 877.75,
+      "state": 1,
+      "traffic": 504.123895762761
+    },
+    {
+      "a": 0,
+      "b": 4,
+      "current": true,
+      "met_years": 913.75,
+      "state": 2,
+      "traffic": 0.0
+    },
+    {
+      "a": 3,
+      "b": 4,
+      "current": true,
+      "met_years": 913.75,
+      "state": 2,
+      "traffic": 0.0
+    },
+    {
+      "a": 0,
+      "b": 5,
+      "current": true,
+      "met_years": 971.75,
+      "state": 0,
+      "traffic": 0.0
+    },
+    {
+      "a": 1,
+      "b": 5,
+      "current": true,
+      "met_years": 971.75,
+      "state": 0,
+      "traffic": 0.0
+    },
+    {
+      "a": 0,
+      "b": 6,
+      "current": true,
+      "met_years": 1025.75,
+      "state": 0,
+      "traffic": 0.0
+    },
+    {
+      "a": 1,
+      "b": 6,
+      "current": true,
+      "met_years": 1025.75,
+      "state": 0,
+      "traffic": 0.0
+    },
+    {
+      "a": 3,
+      "b": 6,
+      "current": true,
+      "met_years": 1025.75,
+      "state": 1,
+      "traffic": 134.235172394804
+    }
+  ],
+  "graphics": "High",
+  "peoples": [
+    {
+      "founded_years": 0.0,
+      "groups": 144,
+      "id": 0,
+      "main_group": 79,
+      "name": "the people",
+      "parent": -1,
+      "population": 712900,
+      "way": "farmers"
+    },
+    {
+      "founded_years": 187.75,
+      "groups": 9,
+      "id": 1,
+      "main_group": 179,
+      "name": "the Bibi",
+      "parent": 0,
+      "population": 53927,
+      "way": "farmers"
+    },
+    {
+      "founded_years": 456.75,
+      "groups": 1,
+      "id": 2,
+      "main_group": 125,
+      "name": "the Hihihi",
+      "parent": 0,
+      "population": 9020,
+      "way": "farmers"
+    },
+    {
+      "founded_years": 877.75,
+      "groups": 25,
+      "id": 3,
+      "main_group": 129,
+      "name": "the Didilam",
+      "parent": 1,
+      "population": 142516,
+      "way": "farmers"
+    },
+    {
+      "founded_years": 913.75,
+      "groups": 11,
+      "id": 4,
+      "main_group": 134,
+      "name": "the Lahibash",
+      "parent": 1,
+      "population": 22953,
+      "way": "farmers"
+    },
+    {
+      "founded_years": 971.75,
+      "groups": 1,
+      "id": 5,
+      "main_group": 139,
+      "name": "the Bihihim",
+      "parent": 1,
+      "population": 356,
+      "way": "hunters and gatherers"
+    },
+    {
+      "founded_years": 1025.75,
+      "groups": 1,
+      "id": 6,
+      "main_group": 85,
+      "name": "the Bidi",
+      "parent": 1,
+      "population": 303,
+      "way": "farmers"
+    }
+  ],
+  "seed": "22",
+  "shots": [
+    {
+      "dir": [
+        0.187006011605263,
+        -0.217604696750641,
+        -0.957954585552216
+      ],
+      "dist": 0.08,
+      "file": "meet_0_1.png",
+      "heading": 20.0,
+      "peoples_visible": [
+        0,
+        1,
+        3,
+        4
+      ],
+      "stage": "recognition",
+      "territory_tint": false,
+      "tilt": 62.0,
+      "towns": [
+        {
+          "group": 0,
+          "km_from_centre": 184,
+          "people": 0,
+          "population": 1082
+        },
+        {
+          "group": 1,
+          "km_from_centre": 170,
+          "people": 0,
+          "population": 2642
+        },
+        {
+          "group": 2,
+          "km_from_centre": 197,
+          "people": 0,
+          "population": 2727
+        },
+        {
+          "group": 4,
+          "km_from_centre": 100,
+          "people": 0,
+          "population": 3262
+        },
+        {
+          "group": 5,
+          "km_from_centre": 118,
+          "people": 0,
+          "population": 3122
+        },
+        {
+          "group": 6,
+          "km_from_centre": 120,
+          "people": 0,
+          "population": 3320
+        },
+        {
+          "group": 7,
+          "km_from_centre": 252,
+          "people": 0,
+          "population": 3861
+        },
+        {
+          "group": 8,
+          "km_from_centre": 201,
+          "people": 0,
+          "population": 240
+        },
+        {
+          "group": 9,
+          "km_from_centre": 144,
+          "people": 0,
+          "population": 2658
+        },
+        {
+          "group": 10,
+          "km_from_centre": 249,
+          "people": 0,
+          "population": 2782
+        },
+        {
+          "group": 11,
+          "km_from_centre": 283,
+          "people": 0,
+          "population": 1952
+        },
+        {
+          "group": 12,
+          "km_from_centre": 162,
+          "people": 0,
+          "population": 2995
+        },
+        {
+          "group": 13,
+          "km_from_centre": 70,
+          "people": 0,
+          "population": 3659
+        },
+        {
+          "group": 14,
+          "km_from_centre": 233,
+          "people": 0,
+          "population": 1421
+        },
+        {
+          "group": 15,
+          "km_from_centre": 92,
+          "people": 0,
+          "population": 3200
+        },
+        {
+          "group": 16,
+          "km_from_centre": 229,
+          "people": 0,
+          "population": 252
+        },
+        {
+          "group": 17,
+          "km_from_centre": 56,
+          "people": 0,
+          "population": 3988
+        },
+        {
+          "group": 19,
+          "km_from_centre": 27,
+          "people": 0,
+          "population": 10190
+        },
+        {
+          "group": 20,
+          "km_from_centre": 107,
+          "people": 0,
+          "population": 9558
+        },
+        {
+          "group": 21,
+          "km_from_centre": 94,
+          "people": 0,
+          "population": 2455
+        },
+        {
+          "group": 22,
+          "km_from_centre": 46,
+          "people": 0,
+          "population": 9242
+        },
+        {
+          "group": 23,
+          "km_from_centre": 185,
+          "people": 0,
+          "population": 6510
+        },
+        {
+          "group": 24,
+          "km_from_centre": 137,
+          "people": 0,
+          "population": 1955
+        },
+        {
+          "group": 25,
+          "km_from_centre": 238,
+          "people": 0,
+          "population": 2722
+        },
+        {
+          "group": 26,
+          "km_from_centre": 41,
+          "people": 0,
+          "population": 9459
+        },
+        {
+          "group": 27,
+          "km_from_centre": 89,
+          "people": 0,
+          "population": 6343
+        },
+        {
+          "group": 29,
+          "km_from_centre": 382,
+          "people": 0,
+          "population": 8113
+        },
+        {
+          "group": 30,
+          "km_from_centre": 349,
+          "people": 0,
+          "population": 80
+        },
+        {
+          "group": 32,
+          "km_from_centre": 275,
+          "people": 0,
+          "population": 1151
+        },
+        {
+          "group": 33,
+          "km_from_centre": 15,
+          "people": 0,
+          "population": 9233
+        },
+        {
+          "group": 34,
+          "km_from_centre": 398,
+          "people": 0,
+          "population": 382
+        },
+        {
+          "group": 35,
+          "km_from_centre": 110,
+          "people": 0,
+          "population": 3512
+        },
+        {
+          "group": 36,
+          "km_from_centre": 294,
+          "people": 4,
+          "population": 2882
+        },
+        {
+          "group": 37,
+          "km_from_centre": 331,
+          "people": 0,
+          "population": 7314
+        },
+        {
+          "group": 39,
+          "km_from_centre": 95,
+          "people": 0,
+          "population": 9426
+        },
+        {
+          "group": 40,
+          "km_from_centre": 508,
+          "people": 3,
+          "population": 2072
+        },
+        {
+          "group": 42,
+          "km_from_centre": 165,
+          "people": 0,
+          "population": 3125
+        },
+        {
+          "group": 43,
+          "km_from_centre": 383,
+          "people": 3,
+          "population": 1834
+        },
+        {
+          "group": 44,
+          "km_from_centre": 447,
+          "people": 0,
+          "population": 7379
+        },
+        {
+          "group": 45,
+          "km_from_centre": 95,
+          "people": 0,
+          "population": 857
+        },
+        {
+          "group": 46,
+          "km_from_centre": 150,
+          "people": 0,
+          "population": 7318
+        },
+        {
+          "group": 47,
+          "km_from_centre": 70,
+          "people": 0,
+          "population": 6255
+        },
+        {
+          "group": 50,
+          "km_from_centre": 188,
+          "people": 4,
+          "population": 2062
+        },
+        {
+          "group": 51,
+          "km_from_centre": 278,
+          "people": 0,
+          "population": 8179
+        },
+        {
+          "group": 52,
+          "km_from_centre": 217,
+          "people": 0,
+          "population": 7496
+        },
+        {
+          "group": 53,
+          "km_from_centre": 301,
+          "people": 0,
+          "population": 5089
+        },
+        {
+          "group": 54,
+          "km_from_centre": 179,
+          "people": 0,
+          "population": 6923
+        },
+        {
+          "group": 56,
+          "km_from_centre": 232,
+          "people": 0,
+          "population": 6724
+        },
+        {
+          "group": 57,
+          "km_from_centre": 378,
+          "people": 0,
+          "population": 7042
+        },
+        {
+          "group": 58,
+          "km_from_centre": 430,
+          "people": 0,
+          "population": 6635
+        },
+        {
+          "group": 59,
+          "km_from_centre": 461,
+          "people": 0,
+          "population": 36
+        },
+        {
+          "group": 60,
+          "km_from_centre": 228,
+          "people": 0,
+          "population": 102
+        },
+        {
+          "group": 61,
+          "km_from_centre": 495,
+          "people": 3,
+          "population": 1867
+        },
+        {
+          "group": 62,
+          "km_from_centre": 147,
+          "people": 0,
+          "population": 7198
+        },
+        {
+          "group": 64,
+          "km_from_centre": 271,
+          "people": 4,
+          "population": 2890
+        },
+        {
+          "group": 65,
+          "km_from_centre": 481,
+          "people": 0,
+          "population": 6321
+        },
+        {
+          "group": 66,
+          "km_from_centre": 326,
+          "people": 0,
+          "population": 263
+        },
+        {
+          "group": 67,
+          "km_from_centre": 485,
+          "people": 3,
+          "population": 2164
+        },
+        {
+          "group": 71,
+          "km_from_centre": 335,
+          "people": 0,
+          "population": 353
+        },
+        {
+          "group": 73,
+          "km_from_centre": 261,
+          "people": 0,
+          "population": 6239
+        },
+        {
+          "group": 74,
+          "km_from_centre": 254,
+          "people": 0,
+          "population": 118
+        },
+        {
+          "group": 77,
+          "km_from_centre": 252,
+          "people": 0,
+          "population": 69
+        },
+        {
+          "group": 78,
+          "km_from_centre": 412,
+          "people": 3,
+          "population": 1697
+        },
+        {
+          "group": 81,
+          "km_from_centre": 204,
+          "people": 0,
+          "population": 6021
+        },
+        {
+          "group": 82,
+          "km_from_centre": 199,
+          "people": 0,
+          "population": 3691
+        },
+        {
+          "group": 83,
+          "km_from_centre": 274,
+          "people": 0,
+          "population": 3651
+        },
+        {
+          "group": 84,
+          "km_from_centre": 342,
+          "people": 0,
+          "population": 2490
+        },
+        {
+          "group": 90,
+          "km_from_centre": 329,
+          "people": 0,
+          "population": 4167
+        },
+        {
+          "group": 91,
+          "km_from_centre": 168,
+          "people": 0,
+          "population": 3711
+        },
+        {
+          "group": 93,
+          "km_from_centre": 226,
+          "people": 0,
+          "population": 9973
+        },
+        {
+          "group": 95,
+          "km_from_centre": 173,
+          "people": 0,
+          "population": 6662
+        },
+        {
+          "group": 98,
+          "km_from_centre": 121,
+          "people": 0,
+          "population": 6469
+        },
+        {
+          "group": 100,
+          "km_from_centre": 507,
+          "people": 0,
+          "population": 4502
+        },
+        {
+          "group": 101,
+          "km_from_centre": 234,
+          "people": 4,
+          "population": 1900
+        },
+        {
+          "group": 103,
+          "km_from_centre": 277,
+          "people": 0,
+          "population": 6034
+        },
+        {
+          "group": 104,
+          "km_from_centre": 339,
+          "people": 0,
+          "population": 1575
+        },
+        {
+          "group": 106,
+          "km_from_centre": 434,
+          "people": 0,
+          "population": 5934
+        },
+        {
+          "group": 107,
+          "km_from_centre": 321,
+          "people": 0,
+          "population": 2265
+        },
+        {
+          "group": 108,
+          "km_from_centre": 430,
+          "people": 0,
+          "population": 3965
+        },
+        {
+          "group": 109,
+          "km_from_centre": 372,
+          "people": 0,
+          "population": 4405
+        },
+        {
+          "group": 110,
+          "km_from_centre": 141,
+          "people": 0,
+          "population": 3309
+        },
+        {
+          "group": 111,
+          "km_from_centre": 235,
+          "people": 0,
+          "population": 4061
+        },
+        {
+          "group": 112,
+          "km_from_centre": 358,
+          "people": 3,
+          "population": 26
+        },
+        {
+          "group": 113,
+          "km_from_centre": 366,
+          "people": 0,
+          "population": 1223
+        },
+        {
+          "group": 114,
+          "km_from_centre": 15,
+          "people": 1,
+          "population": 8582
+        },
+        {
+          "group": 115,
+          "km_from_centre": 239,
+          "people": 0,
+          "population": 4148
+        },
+        {
+          "group": 116,
+          "km_from_centre": 250,
+          "people": 0,
+          "population": 3881
+        },
+        {
+          "group": 117,
+          "km_from_centre": 298,
+          "people": 0,
+          "population": 1164
+        },
+        {
+          "group": 118,
+          "km_from_centre": 231,
+          "people": 0,
+          "population": 4013
+        },
+        {
+          "group": 120,
+          "km_from_centre": 373,
+          "people": 4,
+          "population": 172
+        },
+        {
+          "group": 122,
+          "km_from_centre": 196,
+          "people": 0,
+          "population": 3061
+        },
+        {
+          "group": 123,
+          "km_from_centre": 119,
+          "people": 0,
+          "population": 9017
+        },
+        {
+          "group": 124,
+          "km_from_centre": 232,
+          "people": 0,
+          "population": 9485
+        },
+        {
+          "group": 126,
+          "km_from_centre": 92,
+          "people": 1,
+          "population": 8181
+        },
+        {
+          "group": 127,
+          "km_from_centre": 225,
+          "people": 0,
+          "population": 10031
+        },
+        {
+          "group": 128,
+          "km_from_centre": 257,
+          "people": 0,
+          "population": 6403
+        },
+        {
+          "group": 130,
+          "km_from_centre": 73,
+          "people": 0,
+          "population": 5979
+        },
+        {
+          "group": 131,
+          "km_from_centre": 164,
+          "people": 0,
+          "population": 3790
+        },
+        {
+          "group": 132,
+          "km_from_centre": 410,
+          "people": 0,
+          "population": 3127
+        },
+        {
+          "group": 134,
+          "km_from_centre": 314,
+          "people": 4,
+          "population": 5412
+        },
+        {
+          "group": 135,
+          "km_from_centre": 255,
+          "people": 0,
+          "population": 4766
+        },
+        {
+          "group": 136,
+          "km_from_centre": 492,
+          "people": 3,
+          "population": 2922
+        },
+        {
+          "group": 138,
+          "km_from_centre": 288,
+          "people": 0,
+          "population": 3414
+        },
+        {
+          "group": 140,
+          "km_from_centre": 331,
+          "people": 0,
+          "population": 4281
+        },
+        {
+          "group": 141,
+          "km_from_centre": 125,
+          "people": 0,
+          "population": 9439
+        },
+        {
+          "group": 142,
+          "km_from_centre": 348,
+          "people": 4,
+          "population": 1728
+        },
+        {
+          "group": 143,
+          "km_from_centre": 199,
+          "people": 0,
+          "population": 20
+        },
+        {
+          "group": 145,
+          "km_from_centre": 399,
+          "people": 0,
+          "population": 3311
+        },
+        {
+          "group": 148,
+          "km_from_centre": 68,
+          "people": 0,
+          "population": 5802
+        },
+        {
+          "group": 149,
+          "km_from_centre": 202,
+          "people": 0,
+          "population": 9042
+        },
+        {
+          "group": 152,
+          "km_from_centre": 279,
+          "people": 1,
+          "population": 8870
+        },
+        {
+          "group": 153,
+          "km_from_centre": 284,
+          "people": 0,
+          "population": 8539
+        },
+        {
+          "group": 154,
+          "km_from_centre": 403,
+          "people": 4,
+          "population": 36
+        },
+        {
+          "group": 155,
+          "km_from_centre": 304,
+          "people": 0,
+          "population": 4455
+        },
+        {
+          "group": 159,
+          "km_from_centre": 256,
+          "people": 0,
+          "population": 75
+        },
+        {
+          "group": 160,
+          "km_from_centre": 341,
+          "people": 4,
+          "population": 2123
+        },
+        {
+          "group": 161,
+          "km_from_centre": 344,
+          "people": 0,
+          "population": 5057
+        },
+        {
+          "group": 162,
+          "km_from_centre": 252,
+          "people": 0,
+          "population": 3931
+        },
+        {
+          "group": 163,
+          "km_from_centre": 365,
+          "people": 0,
+          "population": 8718
+        },
+        {
+          "group": 165,
+          "km_from_centre": 120,
+          "people": 0,
+          "population": 2730
+        },
+        {
+          "group": 166,
+          "km_from_centre": 220,
+          "people": 0,
+          "population": 1802
+        },
+        {
+          "group": 168,
+          "km_from_centre": 235,
+          "people": 0,
+          "population": 7750
+        },
+        {
+          "group": 169,
+          "km_from_centre": 340,
+          "people": 3,
+          "population": 4525
+        },
+        {
+          "group": 170,
+          "km_from_centre": 411,
+          "people": 0,
+          "population": 8893
+        },
+        {
+          "group": 171,
+          "km_from_centre": 274,
+          "people": 0,
+          "population": 4472
+        },
+        {
+          "group": 173,
+          "km_from_centre": 366,
+          "people": 4,
+          "population": 2509
+        },
+        {
+          "group": 175,
+          "km_from_centre": 390,
+          "people": 0,
+          "population": 5455
+        },
+        {
+          "group": 176,
+          "km_from_centre": 308,
+          "people": 0,
+          "population": 4294
+        },
+        {
+          "group": 177,
+          "km_from_centre": 438,
+          "people": 3,
+          "population": 4583
+        },
+        {
+          "group": 178,
+          "km_from_centre": 473,
+          "people": 0,
+          "population": 4588
+        },
+        {
+          "group": 181,
+          "km_from_centre": 402,
+          "people": 3,
+          "population": 4363
+        },
+        {
+          "group": 182,
+          "km_from_centre": 360,
+          "people": 4,
+          "population": 1233
+        },
+        {
+          "group": 183,
+          "km_from_centre": 403,
+          "people": 0,
+          "population": 10177
+        },
+        {
+          "group": 185,
+          "km_from_centre": 480,
+          "people": 0,
+          "population": 3548
+        },
+        {
+          "group": 186,
+          "km_from_centre": 456,
+          "people": 0,
+          "population": 8383
+        },
+        {
+          "group": 187,
+          "km_from_centre": 356,
+          "people": 0,
+          "population": 3182
+        },
+        {
+          "group": 188,
+          "km_from_centre": 333,
+          "people": 3,
+          "population": 8063
+        },
+        {
+          "group": 189,
+          "km_from_centre": 319,
+          "people": 0,
+          "population": 4720
+        },
+        {
+          "group": 190,
+          "km_from_centre": 404,
+          "people": 0,
+          "population": 4999
+        },
+        {
+          "group": 193,
+          "km_from_centre": 179,
+          "people": 0,
+          "population": 6764
+        },
+        {
+          "group": 194,
+          "km_from_centre": 179,
+          "people": 0,
+          "population": 3607
+        }
+      ]
+    },
+    {
+      "dir": [
+        0.302741169929504,
+        -0.132426723837852,
+        -0.943827927112579
+      ],
+      "dist": 0.08,
+      "file": "meet_1_3.png",
+      "heading": 20.0,
+      "peoples_visible": [
+        1,
+        2,
+        3,
+        6
+      ],
+      "stage": "recognition",
+      "territory_tint": false,
+      "tilt": 62.0,
+      "towns": [
+        {
+          "group": 3,
+          "km_from_centre": 369,
+          "people": 3,
+          "population": 9225
+        },
+        {
+          "group": 18,
+          "km_from_centre": 423,
+          "people": 3,
+          "population": 8540
+        },
+        {
+          "group": 28,
+          "km_from_centre": 394,
+          "people": 3,
+          "population": 9575
+        },
+        {
+          "group": 31,
+          "km_from_centre": 15,
+          "people": 1,
+          "population": 2089
+        },
+        {
+          "group": 85,
+          "km_from_centre": 413,
+          "people": 6,
+          "population": 303
+        },
+        {
+          "group": 87,
+          "km_from_centre": 209,
+          "people": 3,
+          "population": 9830
+        },
+        {
+          "group": 99,
+          "km_from_centre": 15,
+          "people": 3,
+          "population": 3790
+        },
+        {
+          "group": 125,
+          "km_from_centre": 211,
+          "people": 2,
+          "population": 9020
+        },
+        {
+          "group": 129,
+          "km_from_centre": 232,
+          "people": 3,
+          "population": 9918
+        },
+        {
+          "group": 133,
+          "km_from_centre": 67,
+          "people": 3,
+          "population": 6474
+        },
+        {
+          "group": 137,
+          "km_from_centre": 204,
+          "people": 1,
+          "population": 423
+        },
+        {
+          "group": 151,
+          "km_from_centre": 158,
+          "people": 3,
+          "population": 352
+        },
+        {
+          "group": 167,
+          "km_from_centre": 398,
+          "people": 3,
+          "population": 9513
+        },
+        {
+          "group": 184,
+          "km_from_centre": 375,
+          "people": 3,
+          "population": 9874
+        }
+      ]
+    },
+    {
+      "dir": [
+        0.310166329145432,
+        -0.151250049471855,
+        -0.93857353925705
+      ],
+      "dist": 0.08,
+      "file": "meet_2_3.png",
+      "heading": 20.0,
+      "peoples_visible": [
+        0,
+        1,
+        2,
+        3,
+        6
+      ],
+      "stage": "recognition",
+      "territory_tint": false,
+      "tilt": 62.0,
+      "towns": [
+        {
+          "group": 3,
+          "km_from_centre": 267,
+          "people": 3,
+          "population": 9225
+        },
+        {
+          "group": 18,
+          "km_from_centre": 317,
+          "people": 3,
+          "population": 8540
+        },
+        {
+          "group": 28,
+          "km_from_centre": 287,
+          "people": 3,
+          "population": 9575
+        },
+        {
+          "group": 31,
+          "km_from_centre": 142,
+          "people": 1,
+          "population": 2089
+        },
+        {
+          "group": 85,
+          "km_from_centre": 380,
+          "people": 6,
+          "population": 303
+        },
+        {
+          "group": 87,
+          "km_from_centre": 136,
+          "people": 3,
+          "population": 9830
+        },
+        {
+          "group": 99,
+          "km_from_centre": 124,
+          "people": 3,
+          "population": 3790
+        },
+        {
+          "group": 125,
+          "km_from_centre": 83,
+          "people": 2,
+          "population": 9020
+        },
+        {
+          "group": 129,
+          "km_from_centre": 143,
+          "people": 3,
+          "population": 9918
+        },
+        {
+          "group": 133,
+          "km_from_centre": 83,
+          "people": 3,
+          "population": 6474
+        },
+        {
+          "group": 137,
+          "km_from_centre": 238,
+          "people": 1,
+          "population": 423
+        },
+        {
+          "group": 150,
+          "km_from_centre": 411,
+          "people": 3,
+          "population": 7702
+        },
+        {
+          "group": 151,
+          "km_from_centre": 113,
+          "people": 3,
+          "population": 352
+        },
+        {
+          "group": 167,
+          "km_from_centre": 298,
+          "people": 3,
+          "population": 9513
+        },
+        {
+          "group": 184,
+          "km_from_centre": 327,
+          "people": 3,
+          "population": 9874
+        },
+        {
+          "group": 186,
+          "km_from_centre": 473,
+          "people": 0,
+          "population": 8383
+        }
+      ]
+    },
+    {
+      "dir": [
+        0.263781368732452,
+        -0.180268630385399,
+        -0.947587847709656
+      ],
+      "dist": 0.08,
+      "file": "meet_3_6.png",
+      "heading": 20.0,
+      "peoples_visible": [
+        0,
+        1,
+        2,
+        3,
+        6
+      ],
+      "stage": "recognition",
+      "territory_tint": false,
+      "tilt": 62.0,
+      "towns": [
+        {
+          "group": 3,
+          "km_from_centre": 196,
+          "people": 3,
+          "population": 9225
+        },
+        {
+          "group": 18,
+          "km_from_centre": 218,
+          "people": 3,
+          "population": 8540
+        },
+        {
+          "group": 20,
+          "km_from_centre": 462,
+          "people": 0,
+          "population": 9558
+        },
+        {
+          "group": 23,
+          "km_from_centre": 388,
+          "people": 0,
+          "population": 6510
+        },
+        {
+          "group": 28,
+          "km_from_centre": 220,
+          "people": 3,
+          "population": 9575
+        },
+        {
+          "group": 31,
+          "km_from_centre": 409,
+          "people": 1,
+          "population": 2089
+        },
+        {
+          "group": 39,
+          "km_from_centre": 457,
+          "people": 0,
+          "population": 9426
+        },
+        {
+          "group": 43,
+          "km_from_centre": 460,
+          "people": 3,
+          "population": 1834
+        },
+        {
+          "group": 46,
+          "km_from_centre": 508,
+          "people": 0,
+          "population": 7318
+        },
+        {
+          "group": 47,
+          "km_from_centre": 481,
+          "people": 0,
+          "population": 6255
+        },
+        {
+          "group": 51,
+          "km_from_centre": 376,
+          "people": 0,
+          "population": 8179
+        },
+        {
+          "group": 52,
+          "km_from_centre": 409,
+          "people": 0,
+          "population": 7496
+        },
+        {
+          "group": 56,
+          "km_from_centre": 454,
+          "people": 0,
+          "population": 6724
+        },
+        {
+          "group": 60,
+          "km_from_centre": 328,
+          "people": 0,
+          "population": 102
+        },
+        {
+          "group": 62,
+          "km_from_centre": 405,
+          "people": 0,
+          "population": 7198
+        },
+        {
+          "group": 73,
+          "km_from_centre": 360,
+          "people": 0,
+          "population": 6239
+        },
+        {
+          "group": 81,
+          "km_from_centre": 502,
+          "people": 0,
+          "population": 6021
+        },
+        {
+          "group": 85,
+          "km_from_centre": 31,
+          "people": 6,
+          "population": 303
+        },
+        {
+          "group": 87,
+          "km_from_centre": 216,
+          "people": 3,
+          "population": 9830
+        },
+        {
+          "group": 93,
+          "km_from_centre": 322,
+          "people": 0,
+          "population": 9973
+        },
+        {
+          "group": 95,
+          "km_from_centre": 375,
+          "people": 0,
+          "population": 6662
+        },
+        {
+          "group": 98,
+          "km_from_centre": 428,
+          "people": 0,
+          "population": 6469
+        },
+        {
+          "group": 99,
+          "km_from_centre": 378,
+          "people": 3,
+          "population": 3790
+        },
+        {
+          "group": 103,
+          "km_from_centre": 329,
+          "people": 0,
+          "population": 6034
+        },
+        {
+          "group": 112,
+          "km_from_centre": 502,
+          "people": 3,
+          "population": 26
+        },
+        {
+          "group": 123,
+          "km_from_centre": 429,
+          "people": 0,
+          "population": 9017
+        },
+        {
+          "group": 124,
+          "km_from_centre": 323,
+          "people": 0,
+          "population": 9485
+        },
+        {
+          "group": 125,
+          "km_from_centre": 386,
+          "people": 2,
+          "population": 9020
+        },
+        {
+          "group": 126,
+          "km_from_centre": 455,
+          "people": 1,
+          "population": 8181
+        },
+        {
+          "group": 127,
+          "km_from_centre": 323,
+          "people": 0,
+          "population": 10031
+        },
+        {
+          "group": 128,
+          "km_from_centre": 470,
+          "people": 0,
+          "population": 6403
+        },
+        {
+          "group": 129,
+          "km_from_centre": 219,
+          "people": 3,
+          "population": 9918
+        },
+        {
+          "group": 131,
+          "km_from_centre": 467,
+          "people": 0,
+          "population": 3790
+        },
+        {
+          "group": 133,
+          "km_from_centre": 338,
+          "people": 3,
+          "population": 6474
+        },
+        {
+          "group": 135,
+          "km_from_centre": 335,
+          "people": 0,
+          "population": 4766
+        },
+        {
+          "group": 136,
+          "km_from_centre": 494,
+          "people": 3,
+          "population": 2922
+        },
+        {
+          "group": 137,
+          "km_from_centre": 224,
+          "people": 1,
+          "population": 423
+        },
+        {
+          "group": 141,
+          "km_from_centre": 433,
+          "people": 0,
+          "population": 9439
+        },
+        {
+          "group": 143,
+          "km_from_centre": 416,
+          "people": 0,
+          "population": 20
+        },
+        {
+          "group": 144,
+          "km_from_centre": 372,
+          "people": 3,
+          "population": 9276
+        },
+        {
+          "group": 149,
+          "km_from_centre": 348,
+          "people": 0,
+          "population": 9042
+        },
+        {
+          "group": 150,
+          "km_from_centre": 238,
+          "people": 3,
+          "population": 7702
+        },
+        {
+          "group": 151,
+          "km_from_centre": 248,
+          "people": 3,
+          "population": 352
+        },
+        {
+          "group": 152,
+          "km_from_centre": 268,
+          "people": 1,
+          "population": 8870
+        },
+        {
+          "group": 153,
+          "km_from_centre": 270,
+          "people": 0,
+          "population": 8539
+        },
+        {
+          "group": 155,
+          "km_from_centre": 284,
+          "people": 0,
+          "population": 4455
+        },
+        {
+          "group": 161,
+          "km_from_centre": 223,
+          "people": 0,
+          "population": 5057
+        },
+        {
+          "group": 162,
+          "km_from_centre": 406,
+          "people": 0,
+          "population": 3931
+        },
+        {
+          "group": 163,
+          "km_from_centre": 297,
+          "people": 0,
+          "population": 8718
+        },
+        {
+          "group": 167,
+          "km_from_centre": 191,
+          "people": 3,
+          "population": 9513
+        },
+        {
+          "group": 170,
+          "km_from_centre": 256,
+          "people": 0,
+          "population": 8893
+        },
+        {
+          "group": 171,
+          "km_from_centre": 451,
+          "people": 0,
+          "population": 4472
+        },
+        {
+          "group": 175,
+          "km_from_centre": 164,
+          "people": 0,
+          "population": 5455
+        },
+        {
+          "group": 176,
+          "km_from_centre": 242,
+          "people": 0,
+          "population": 4294
+        },
+        {
+          "group": 177,
+          "km_from_centre": 504,
+          "people": 3,
+          "population": 4583
+        },
+        {
+          "group": 183,
+          "km_from_centre": 338,
+          "people": 0,
+          "population": 10177
+        },
+        {
+          "group": 184,
+          "km_from_centre": 31,
+          "people": 3,
+          "population": 9874
+        },
+        {
+          "group": 186,
+          "km_from_centre": 143,
+          "people": 0,
+          "population": 8383
+        },
+        {
+          "group": 189,
+          "km_from_centre": 412,
+          "people": 0,
+          "population": 4720
+        },
+        {
+          "group": 190,
+          "km_from_centre": 186,
+          "people": 0,
+          "population": 4999
+        },
+        {
+          "group": 191,
+          "km_from_centre": 355,
+          "people": 3,
+          "population": 9346
+        },
+        {
+          "group": 193,
+          "km_from_centre": 458,
+          "people": 0,
+          "population": 6764
+        }
+      ]
+    }
+  ],
+  "stage": "recognition",
+  "villages_by_people": {
+    "0": [
+      0,
+      1,
+      2,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      29,
+      30,
+      32,
+      33,
+      34,
+      35,
+      37,
+      38,
+      39,
+      41,
+      42,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      62,
+      65,
+      66,
+      68,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84,
+      86,
+      88,
+      89,
+      90,
+      91,
+      92,
+      93,
+      94,
+      95,
+      96,
+      97,
+      98,
+      100,
+      102,
+      103,
+      104,
+      105,
+      106,
+      107,
+      108,
+      109,
+      110,
+      111,
+      113,
+      115,
+      116,
+      117,
+      118,
+      119,
+      121,
+      122,
+      123,
+      124,
+      127,
+      128,
+      130,
+      131,
+      132,
+      135,
+      138,
+      140,
+      141,
+      143,
+      145,
+      148,
+      149,
+      153,
+      155,
+      157,
+      158,
+      159,
+      161,
+      162,
+      163,
+      165,
+      166,
+      168,
+      170,
+      171,
+      175,
+      176,
+      178,
+      180,
+      183,
+      185,
+      186,
+      187,
+      189,
+      190,
+      192,
+      193,
+      194
+    ],
+    "1": [
+      31,
+      114,
+      126,
+      137,
+      146,
+      147,
+      152,
+      174,
+      179
+    ],
+    "2": [
+      125
+    ],
+    "3": [
+      3,
+      18,
+      28,
+      40,
+      43,
+      61,
+      63,
+      67,
+      78,
+      87,
+      99,
+      112,
+      129,
+      133,
+      136,
+      144,
+      150,
+      151,
+      167,
+      169,
+      177,
+      181,
+      184,
+      188,
+      191
+    ],
+    "4": [
+      36,
+      50,
+      64,
+      101,
+      120,
+      134,
+      142,
+      154,
+      160,
+      173,
+      182
+    ],
+    "5": [
+      139
+    ],
+    "6": [
+      85
+    ]
+  },
+  "window": [
+    1920,
+    1080
+  ],
+  "year": 1100.0
+}

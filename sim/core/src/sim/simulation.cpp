@@ -1593,6 +1593,11 @@ std::vector<int32_t> Simulation::settlement_levels() {
     return out;
 }
 
+std::vector<PeopleLook> Simulation::people_looks() {
+    if (!society_world_.ready()) return {};
+    return societas::people_looks(society_, society_world_, era_years_);
+}
+
 const std::vector<int32_t> &Simulation::reveal_candidates() {
     const std::string key = std::to_string(society_.deposits.size()) + "|" + std::to_string(society_.next_land_edit) + "|" +
                             std::to_string(static_cast<int>(society_.known_km / 25.0)) + "|" + std::to_string(society_.groups.size());

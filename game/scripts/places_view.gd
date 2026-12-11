@@ -79,6 +79,8 @@ const GROWING := 512                # a field's standing crop (shown while the s
 const HARVEST := 1024               # its stubble and stooks (shown in the lean season)
 const FOOD := 2048                  # a village building: its food outlook is read from village_food by its group id (the seed's integer part)
 const LANTERN := 4096               # ambient street / quay lantern glow
+const STYLED := 262144              # the seed's integer part is a people id: the shader gives the item that people's colours (kinds 1 and 3)
+const PEOPLE_ID_MOD := 1024         # (people ids wrap here, as people_look.gd's texture does)
 const FOOD_W := 256                 # village_food is FOOD_W x FOOD_W, one texel a group id
 const HEARTH := 16384             # the opening's hearths (kind 6 only); its own bit, not LANTERN's
 const WALK := 8192                 # the opening's provisioning trips (kind 6 only)
@@ -157,6 +159,10 @@ func setup(main_node: Node, society_view: Node) -> void:
 	built.set_shader_parameter("village_food", _food_tex)
 	var fields := SceneryAssets.material(main, 2)
 	var stone := SceneryAssets.material(main, 3)
+	# Peoples You Can Tell Apart: each people's colours (view.people_look keeps the textures up to date).
+	for m in [built, stone]:
+		m.set_shader_parameter("village_people", view.people_look.village_people)
+		m.set_shader_parameter("people_look", view.people_look.people_look)
 	var moored := SceneryAssets.material(main, 4)
 	for key in SceneryAssets.keys():
 		var fam: String = key.get_slice("/", 0)
@@ -372,13 +378,14 @@ static func _sum_arr(arr: Variant) -> float:
 # its home (the opening's band, camp or village: stage, hearth, shelter, provisioning and cache,
 # which change rarely), what its culture puts on the ground (_culture_sig), and stable
 # TownFlow flags/threshold bits (no fine seasonal churn across 192 villages).
-static func _village_sig(g: Dictionary, act: Dictionary = {}) -> String:
+func _village_sig(g: Dictionary, act: Dictionary = {}) -> String:
 	var s := "%d:%d:%d:%d:%d:%d:%d" % [int(g["id"]), int(g.get("level", 2)), _pop_tier(g), int(g.get("way", 0)),
 		int(g["cell"]), int(g.get("above_flood", false)), int(float(g.get("stores_years", 1.0)) < 0.08)]
 	if g.has("home"):
 		s += ":%d:%d:%d:%d:%d" % [int(g["home"]), int(g["hearth"]), int(g["insulated"]),
 			int(g["provision"]), int(g["cache_cell"])]
 	s += ":%d" % _culture_sig(g)
+	s += _style_sig(g)
 	if act.is_empty():
 		return s
 	var stock: PackedFloat64Array = act.get("stock", PackedFloat64Array())
@@ -404,6 +411,20 @@ static func _village_sig(g: Dictionary, act: Dictionary = {}) -> String:
 	return "%s:%d:%d:%d:%d:%d:%d" % [s, int(act.get("sea_closed_by_storm", false)),
 		int(act.get("local_work_shift", false)), int(act.get("storm_blocked_goods", 0)),
 		int(act.get("storm_draw_goods", 0)), int(act.get("local_shift_goods", 0)), bits]
+
+
+# Peoples You Can Tell Apart: what a village's people puts into the layout: its roof form and wall
+# material (they choose models) and, for each practice it uses, the people whose style the works
+# show (baked into the items' seeds). Colours are not here: they go by texture, with no new layout.
+func _style_sig(g: Dictionary) -> String:
+	var pl: PeopleLook = view.people_look
+	var pid := int(g.get("people", -1))
+	var s := ":p%d.%d" % [pid, pl.style_key(pid)]
+	var used := int(g.get("practices", 0))
+	for p in PeopleLook.PRACTICES:
+		if used & (1 << p):
+			s += ".%d" % pl.practice_style(pid, p)
+	return s
 
 
 # Knowledge travels: what the village's culture puts on the ground (_culture).
@@ -718,6 +739,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var empty := float(g.get("stores_years", 1.0)) < 0.08
 	var rot := _hash(id, 1) * TAU
 	var home: int = g.get("home", Home.LEGACY)
+	var pid := int(g.get("people", -1))   # whose look the buildings take (people_look.gd)
 	# Before the first village: a band's or camp's fire is what makes a place lived in.
 	var flags := FOOD | (INHABITED if home == Home.LEGACY or g.get("hearth", false) else 0)
 	if home != Home.LEGACY:
@@ -734,9 +756,13 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var seat: bool = g.get("seat", false)
 	var has_hall := seat or ((level >= 2 or pop >= 400.0) and (home == Home.LEGACY or level == 3))
 	if seat:
-		items.append([chunk, _item("seats/chief_hall", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, INHABITED)])
+		items.append([chunk, _styled(_item("seats/chief_hall", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, INHABITED), pid)])
 	elif has_hall:
-		items.append([chunk, _fed(_item("hall/settled", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, flags), id)])
+		items.append([chunk, _fed(_item(_form("hall/settled", pid), c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, flags), id)])
+	if (seat or has_hall) and SceneryAssets.has("town_props/banner/LOD0"):
+		# The people's banner beside its hall or chief's seat (trim and accent colours).
+		var bn_xy := Vector2(cos(rot + 1.5), sin(rot + 1.5)) * 0.95
+		items.append([chunk, _styled(_item("town_props/banner", c, f, bn_xy.x, bn_xy.y, unit * 1.1, rot, cell, biome, id + 6, 0.0), pid)])
 	if home_tier >= 1:
 		var bw := _item("town_props/boardwalk", c, f, cos(rot + 0.9) * 0.45, sin(rot + 0.9) * 0.45, unit * 0.9, rot + 0.9, cell, biome, id + 2, 0.0)
 		items.append([chunk, bw])
@@ -757,7 +783,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var store_r := 1.65 if has_hall else 1.25
 	var store_xy := Vector2(cos(store_ang), sin(store_ang)) * store_r
 	if home_tier >= 1:
-		var sh := _fed(_item("town_house/storehouse", c, f, store_xy.x, store_xy.y, unit * 0.88, 0.0, cell, biome, id + 9, flags), id)
+		var sh := _fed(_item(_form("town_house/storehouse", pid), c, f, store_xy.x, store_xy.y, unit * 0.88, 0.0, cell, biome, id + 9, flags), id)
 		sh.face = c
 		items.append([chunk, sh])
 		layout["storehouse_pos"] = sh.dir
@@ -806,7 +832,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			else:
 				vkey = "town_house/cottage"
 				hscale = unit * lerpf(0.86, 0.98, _hash(id, k))
-		var it := _fed(_item(vkey, c, f, cos(a) * r, sin(a) * r, hscale, 0.0, cell, biome, id * 31 + k, flags), id)
+		var it := _fed(_item(_form(vkey, pid), c, f, cos(a) * r, sin(a) * r, hscale, 0.0, cell, biome, id * 31 + k, flags), id)
 		it.face = c
 		items.append([chunk, it])
 		(layout["homes"] as Array).append(it.dir)
@@ -836,18 +862,53 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	if way == 1:
 		var n_fields: int = FIELDS[level]
 		var high := h_here > 900.0
+		# Peoples You Can Tell Apart: where the village uses the canals its square fields stand on a grid
+		# along the canal runs (the first canal's bearing is the grid's axis); where it uses the plough
+		# its fields are strips, all of one heading in the village. Otherwise the ring of plots.
+		var used := int(g.get("practices", 0))
+		var canals := (used & (1 << CANALS)) != 0
+		var plough := (used & (1 << PLOUGH)) != 0 and SceneryAssets.has("crop_field/strip_ripe/LOD0")
+		var grid_a := rot + 0.4
+		var heading := grid_a if canals else _hash(id, 5) * PI
+		var grid: Array = []
+		if canals:
+			var sq := _size_m("crop_field/ripe", Vector3(6.0, 0.0, 6.0))
+			grid = _field_grid(n_fields, ring + 2.6, maxf(sq.x, sq.z) * SceneryAssets.KM_PER_M * 0.66, grid_a, ring)
+		var strip := _size_m("crop_field/strip_ripe", Vector3(2.0, 0.0, 8.0)) if plough else Vector3.ZERO
 		for k in n_fields:
 			var a := rot + TAU * (float(k) + 0.5 * _hash(id, k + 71)) / n_fields
 			var r := ring + 2.6 + 2.2 * _hash(id, k + 91) + 0.9 * (k % 2)
 			var fx := cos(a) * r
 			var fy := sin(a) * r
+			var yaw := a + PI * 0.5
+			if canals:
+				if k >= grid.size():
+					break
+				fx = (grid[k] as Vector2).x
+				fy = (grid[k] as Vector2).y
+				yaw = grid_a
 			var fs := unit * 0.6 * lerpf(0.85, 1.1, _hash(id, k + 3))
-			if _hash(id, k + 113) < 0.15:
-				items.append([chunk, _item("crop_field/fallow", c, f, fx, fy, fs, a + PI * 0.5, cell, biome, id + k, 0)])
+			var fallow := _hash(id, k + 113) < 0.15
+			if plough:
+				# Three parallel strips a site, their long axis along the village's heading.
+				var long_z := strip.z >= strip.x
+				var s_yaw := heading if long_z else heading - PI * 0.5
+				var width := minf(strip.x, strip.z) * SceneryAssets.KM_PER_M * 0.6 * 1.05
+				for j in 3:
+					var sx := fx - sin(heading) * (j - 1) * width
+					var sy := fy + cos(heading) * (j - 1) * width
+					var sid := id + k * 3 + j
+					if fallow:
+						items.append([chunk, _item("crop_field/strip_fallow", c, f, sx, sy, fs, s_yaw, cell, biome, sid, 0)])
+					else:
+						items.append([chunk, _item("crop_field/strip_ripe", c, f, sx, sy, fs, s_yaw, cell, biome, sid, GROWING)])
+						items.append([chunk, _item("crop_field/strip_harvested", c, f, sx, sy, fs, s_yaw, cell, biome, sid, HARVEST)])
+			elif fallow:
+				items.append([chunk, _item("crop_field/fallow", c, f, fx, fy, fs, yaw, cell, biome, id + k, 0)])
 			else:
-				items.append([chunk, _item("crop_field/ripe", c, f, fx, fy, fs, a + PI * 0.5, cell, biome, id + k, GROWING)])
-				items.append([chunk, _item("crop_field/harvested", c, f, fx, fy, fs, a + PI * 0.5, cell, biome, id + k, HARVEST)])
-			if level >= 1 and k % 2 == 1:
+				items.append([chunk, _item("crop_field/ripe", c, f, fx, fy, fs, yaw, cell, biome, id + k, GROWING)])
+				items.append([chunk, _item("crop_field/harvested", c, f, fx, fy, fs, yaw, cell, biome, id + k, HARVEST)])
+			if level >= 1 and k % 2 == 1 and not canals and not plough:
 				var wall := "walls/terrace_step" if high else "walls/field_wall"
 				var wr := r + 1.0
 				items.append([chunk, _item(wall, c, f, cos(a) * wr, sin(a) * wr, unit, a + PI * 0.5, cell, biome, k, 0)])
@@ -856,6 +917,30 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			items.append([chunk, _item("walls/gate_wall", c, f, cos(ga) * (ring + 1.2), sin(ga) * (ring + 1.2), unit, ga + PI * 0.5, cell, biome, 3, 0)])
 	_culture(items, chunk, g, c, f, ring, rot, unit, cell, biome)
 	return layout
+
+
+# Square fields on a grid whose axis is `axis` (the first canal's bearing), `n` of them, the
+# nearest the village first, on both sides of it and clear of the other two canals' bearings.
+# Positions in layout km (_item's x and y).
+static func _field_grid(n: int, start: float, side: float, axis: float, ring: float) -> Array:
+	var cells: Array = []
+	for i in 4:
+		for jv in 4:
+			for sgn in [1.0, -1.0]:
+				cells.append(Vector2(sgn * (start + (i + 0.5) * side), (jv - 1.5) * side))
+	cells.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.length_squared() < q.length_squared())
+	var out: Array = []
+	var ca := cos(axis)
+	var sa := sin(axis)
+	for p in cells:
+		var w := Vector2(ca * p.x - sa * p.y, sa * p.x + ca * p.y)
+		var bearing := atan2(w.y, w.x)
+		if w.length() > ring and (absf(angle_difference(bearing, axis + TAU / 3.0)) < 0.25 or absf(angle_difference(bearing, axis + 2.0 * TAU / 3.0)) < 0.25):
+			continue
+		out.append(w)
+		if out.size() >= n:
+			break
+	return out
 
 
 # Knowledge travels: a village shows what its people do, believe and how they
@@ -911,6 +996,10 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 	var beliefs := int(g.get("beliefs", 0))
 	var level := clampi(int(g.get("level", 2)), 0, 3)
 	var way := int(g.get("way", 0))
+	# Peoples You Can Tell Apart: a practice's works show the style of the people it was learned from
+	# (its own where none was borrowed): the shader reads that people's colours from the seed.
+	var pl: PeopleLook = view.people_look
+	var pid := int(g.get("people", -1))
 	# The palisade (or a drystone wall where timber is short) rings the huts, a gate toward the fields' gap.
 	if used & (1 << PALISADES):
 		var wall_r := ring + 1.2
@@ -918,6 +1007,10 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 		var n := maxi(6, ceili(TAU * wall_r / run_km))
 		var ga := rot + PI * 1.5
 		var kind := "defences/stone_wall" if stone & (1 << PALISADES) else "defences/palisade"
+		# A people that builds in mudbrick raises an earth wall where the village's is of stone.
+		if kind == "defences/stone_wall" and pl.wall_kind(pid) == PeopleLook.Wall.MUDBRICK and SceneryAssets.has("defences/earth_wall/LOD0"):
+			kind = "defences/earth_wall"
+		var who := pl.practice_style(pid, PALISADES)
 		var s := TAU * wall_r / (float(n) * run_km)  # stretch the runs to close the ring
 		var gaps := _harbour_bearings(c, f)  # A Living Town: the dock road and boardwalk stay open
 		for k in n:
@@ -927,37 +1020,43 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 			var key := kind
 			if k == 0 and kind == "defences/palisade":
 				key = "defences/palisade_gate"
-			items.append([chunk, _item(key, c, f, cos(a) * wall_r, sin(a) * wall_r, unit * s, a, cell, biome, id + k, 0)])  # along the ring
+			items.append([chunk, _styled(_item(key, c, f, cos(a) * wall_r, sin(a) * wall_r, unit * s, a, cell, biome, id + k, 0), who)])  # along the ring
 	# Canals: channels led out from the river through the fields, in lines of runs.
 	if used & (1 << CANALS) and way == 1:
+		var who := pl.practice_style(pid, CANALS)
 		for j in [0, 1, 2].slice(0, 1 + mini(level, 2)):
 			var a := rot + 0.4 + TAU * float(j) / 3.0
 			for k in 4:
 				var r := ring + 2.2 + float(k) * 10.0 * SceneryAssets.KM_PER_M
-				items.append([chunk, _item("works/canal", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j * 5 + k, 0)])  # out from the huts
+				items.append([chunk, _styled(_item("works/canal", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j * 5 + k, 0), who)])  # out from the huts
 	# The plough at work in the fields.
 	if used & (1 << PLOUGH) and way == 1:
+		var who := pl.practice_style(pid, PLOUGH)
 		for j in mini(level, 2) + 1:
 			var a := rot + 1.3 + 2.1 * j
 			var r := ring + 3.6 + 1.4 * _hash(id, j + 201)
-			items.append([chunk, _item("works/plough_team", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0)])
+			items.append([chunk, _styled(_item("works/plough_team", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0), who)])
 	# Fish racks by the huts.
 	if used & (1 << DRYING):
+		var who := pl.practice_style(pid, DRYING)
 		for j in 1 + mini(level, 2):
 			var a := rot + 0.9 + 0.8 * j
 			var r := ring + 0.4
-			items.append([chunk, _item("works/drying_rack", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0)])
+			items.append([chunk, _styled(_item("works/drying_rack", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0), who)])
 	# Stores kept against the lean years: a row of raised stores, or clay ones where timber is short.
 	if used & (1 << GRANARIES):
 		var store := "seats/clay_store" if stone & (1 << GRANARIES) else "seats/raised_store"
+		var who := pl.practice_style(pid, GRANARIES)
 		for j in 1 + level:
 			var a := rot + PI - 0.55 - 0.42 * j
 			var r := ring + 0.45
-			items.append([chunk, _item(store, c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0)])
+			items.append([chunk, _styled(_item(store, c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0), who)])
 	# What they believe, set up where all can see it, beside the huts.
 	const SHRINES := ["shrines/river_posts", "shrines/ancestor_stones", "shrines/feast_ground", "shrines/war_poles"]
 	for b in SHRINES.size():
 		if beliefs & (1 << b):
+			# Faith hook: a people's faith markers (a shrine form, a trim motif) go here, read through
+			# pl.faith(pid) (PeopleLook.faith; always -1 in "Peoples You Can Tell Apart"). Nothing is drawn for it yet.
 			var a := rot + 0.35 + 1.55 * b
 			var r := ring * 0.55 + 0.4
 			items.append([chunk, _item(SHRINES[b], c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + b, 0)])
@@ -1325,6 +1424,30 @@ func _place_stretches(stretches: Array) -> void:
 static func _fed(it: Item, id: int) -> Item:
 	it.seed += float(id % (FOOD_W * FOOD_W))
 	return it
+
+
+# Peoples You Can Tell Apart: the item shows a people's colours (the seed's integer part is its id).
+static func _styled(it: Item, people: int) -> Item:
+	if people >= 0:
+		it.seed += float(people % PEOPLE_ID_MOD)
+		it.flags += float(STYLED)
+	return it
+
+
+# A building's model in its people's roof form: "hut/settled" -> "hut/settled_steep". The gable keeps
+# the existing key; a form with no mesh yet falls back to the gable.
+func _form(key: String, people: int) -> String:
+	var form: int = view.people_look.roof_form(people)
+	if form <= PeopleLook.Roof.GABLE:
+		return key
+	var v: String = key + "_" + String(["", "steep", "flat", "round"][clampi(form, 0, 3)])
+	return v if SceneryAssets.has(v + "/LOD0") else key
+
+
+# A model's size in metres (its LOD0 mesh), or a default while it has no mesh.
+static func _size_m(key: String, fallback: Vector3) -> Vector3:
+	var m: Mesh = SceneryAssets.mesh(key + "/LOD0")
+	return fallback if m == null else m.get_aabb().size
 
 
 # A direction east (x) and north (y) of a place, in layout km (km at PLACE_SCALE).

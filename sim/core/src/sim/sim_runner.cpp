@@ -778,6 +778,10 @@ void SimRunner::publish(double tick_ms) {
                 snap->settlement_levels = sim_->settlement_levels();
             else
                 snap->settlement_levels.clear();
+            if (sim_->locked())
+                snap->people_looks = sim_->people_looks();
+            else
+                snap->people_looks.clear();
             {
                 // The preview's settings are copied out under the preview
                 // lock and worked out after it (review F10): the view's
