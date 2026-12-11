@@ -46,6 +46,7 @@ var _rain_nodes: Array[CPUParticles3D] = []
 var _rain_shown: Array = []
 var mesh_vertex_count := 0
 var _ground_serial := -1        # GroundKind.serial last bound to the terrain materials
+var _ground_bound := false        # the kinds are bound to the globe (Low still draws it plain)
 var _ground_version := -1       # the snapshot version last offered to GroundKind.request
 
 
@@ -83,6 +84,14 @@ func _on_settings_changed() -> void:
 	var shader := _terrain_shader()
 	if _material.shader != shader:
 		_material.shader = shader
+	_apply_globe_ground()
+
+
+# The globe draws the ground kinds from far off (its vertices work out the bare
+# ground's colour) once they are bound; Low keeps the plain ground there too.
+func _apply_globe_ground() -> void:
+	var on := _ground_bound and GraphicsQuality.level() != GraphicsQuality.LOW
+	main.globe._set_surface("ground_on", 1.0 if on else 0.0)
 
 
 func set_tree_density(density: PackedFloat32Array) -> void:
@@ -177,7 +186,8 @@ func forget() -> void:
 	GroundKind.forget()
 	_ground_serial = GroundKind.serial
 	_ground_version = -1
-	main.globe._set_surface("ground_on", 0.0)
+	_ground_bound = false
+	_apply_globe_ground()
 	_rebuild_wanted = false
 	_built_for = ""
 	_mesh.mesh = null
@@ -223,7 +233,8 @@ func _sync_ground() -> void:
 	if GroundKind.serial != _ground_serial and GroundKind.texture() != null:
 		_ground_serial = GroundKind.serial
 		main.globe._set_surface("data_ground", GroundKind.texture())
-		main.globe._set_surface("ground_on", 1.0)
+		_ground_bound = true
+		_apply_globe_ground()
 	# Only snapshots of the planet main asked for: after a load the old planet's snapshot, or a late
 	# publish of it, must not be classified for the new one (main gates its own syncs the same way).
 	if int(main.state.get("planet_serial", 0)) != main._planet_wanted:

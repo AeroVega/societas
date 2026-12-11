@@ -146,16 +146,13 @@ void fragment() {
 		vec2 forest = vec2(smoothstep(0.06, 0.88, v_tree_density) * (1.0 - smoothstep(0.52, 0.85, v_pop_density)),
 			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on);
 		float boulder_gate = smoothstep(boulder_handoff_km.x * 0.75, boulder_handoff_km.y, cam_d_km);
-		// The ground kinds fade out towards the patch's edge, where the globe
-		// (which draws none) takes over.
 #ifdef PLAIN_GROUND
 		// The Low preset: no kinds and, as on the globe, no fine detail (the
 		// literals let the compiler drop those paths).
 		GroundMix gm = ground_mix(vec4(0.0), vec4(0.0), vec4(0.0));
 		const float detail = 0.0;
 #else
-		float kinds_fade = 1.0 - smoothstep(0.90, 0.99, angle_to(up, region_dir) / region_edge(up));
-		GroundMix gm = ground_mix(v_ground0 * kinds_fade, v_ground1 * kinds_fade, v_ground2 * kinds_fade);
+		GroundMix gm = ground_mix(v_ground0, v_ground1, v_ground2);
 		const float detail = 1.0;
 #endif
 		PlanetSurface surf = evaluate_true_colour_surface(
