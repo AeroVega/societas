@@ -193,6 +193,7 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 	var casts := near_lod and class_of(String(key).get_slice("/", 0)) != CLASS_COVER
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	inst.visible = false   # shown once it holds instances (_upload)
 	add_child(inst)
 	_mmi[key] = inst
 
@@ -213,6 +214,7 @@ func clear() -> void:
 	_uploads.clear()
 	for k in _mmi:
 		(_mmi[k] as MultiMeshInstance3D).multimesh.instance_count = 0
+		(_mmi[k] as MultiMeshInstance3D).visible = false
 	instances_drawn = 0
 
 
@@ -1022,12 +1024,16 @@ func _upload() -> void:
 			break
 		var mk2: String = _up["mk"]
 		_mk_sig[mk2] = _up["sig"]
-		var mm: MultiMesh = (_mmi[mk2] as MultiMeshInstance3D).multimesh
+		var mmi: MultiMeshInstance3D = _mmi[mk2]
+		var mm: MultiMesh = mmi.multimesh
 		var count := b.size() / 16
 		instances_drawn += count - mm.instance_count
 		if mm.instance_count != count:
 			mm.instance_count = count
 		if count > 0:
 			mm.buffer = b
+		# The meshes span the planet (custom AABB), so culling never drops an empty one: hide it,
+		# or every family, variant and LOD would cost a draw call (and shadow draws) with nothing in it.
+		mmi.visible = count > 0
 		_up = {}
 	main._prof("scenery_upload", ts)
