@@ -738,7 +738,7 @@ func _age_of_life() -> void:
 		"the land brush previews the districts it moves and what it costs")
 	main.ui.part2.update(main.state, true)
 	await tree.process_frame
-	_check(main.ui.part2._preview.visible, "and shows it at the dock")
+	_check(UiMotion.is_shown(main.ui.part2._preview), "and shows it at the dock")
 	main.weather_tool = main.REVEAL_TOOL
 	main.set_tool_target(home)
 	await _wait_for(func(): return main.state.get("reveal_preview", {}).get("armed", false) and main.state["reveal_preview"].get("reason", "") != "", 5.0)
@@ -763,7 +763,7 @@ func _age_of_life() -> void:
 		"easing the ground is refused beyond the known land, with the reason")
 	main.ui.part2.update(main.state, true)
 	await tree.process_frame
-	_check(main.ui.part2._preview.visible, "and its preview shows at the dock")
+	_check(UiMotion.is_shown(main.ui.part2._preview), "and its preview shows at the dock")
 	main.weather_tool = main.REVEAL_TOOL
 	main.set_tool_target(home)
 	_check(absf(float(main.state["society"]["mana"]) - mana_before) < 1e-6, "previews and refusals cost no mana")
