@@ -145,11 +145,14 @@ void fragment() {
 		vec2 forest = vec2(smoothstep(0.06, 0.88, v_tree_density) * (1.0 - smoothstep(0.52, 0.85, v_pop_density)),
 			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on);
 		float boulder_gate = smoothstep(boulder_handoff_km.x * 0.75, boulder_handoff_km.y, cam_d_km);
+		// The ground kinds fade out towards the patch's edge, where the globe
+		// (which draws none) takes over.
+		float kinds_fade = 1.0 - smoothstep(0.70, 0.95, angle_to(up, region_dir) / region_edge(up));
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
 			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 4200.0,
 			forest, river.wet * river.coverage, boulder_gate,
-			ground_mix(v_ground0, v_ground1, v_ground2), 1.0
+			ground_mix(v_ground0 * kinds_fade, v_ground1 * kinds_fade, v_ground2 * kinds_fade), 1.0
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;
@@ -164,8 +167,7 @@ void fragment() {
 			vec3 grit = ground_noise(lp, 1.8);
 			float near = pattern_shown(lp, 0.10);
 			float cobble = smoothstep(0.54, 0.62, grit.b) * near;
-			float lit_side = near > 0.0 ? ground_noise(lp + vec2(0.008, 0.008), 1.8).b - grit.b : 0.0;
-			vec3 stones = mix(vec3(0.42, 0.40, 0.37), vec3(0.62, 0.60, 0.55), grit.r) * (1.0 + clamp(lit_side * 9.0, -0.3, 0.3));
+			vec3 stones = mix(vec3(0.42, 0.40, 0.37), vec3(0.62, 0.60, 0.55), grit.r) * mix(0.8, 1.2, grit.g);
 			vec3 wet = col * 0.50 * vec3(0.92, 0.95, 1.0);
 			vec3 bank_col = mix(mix(wet, stones * 0.8, 0.25), stones, cobble);
 			float b = river.bank * (1.0 - smoothstep(0.35, 0.8, ice));
