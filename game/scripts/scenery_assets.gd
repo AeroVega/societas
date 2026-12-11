@@ -78,7 +78,7 @@ static func mesh(key: String) -> Mesh:
 # refers to them. variants() lists those that exist (and any the art pipeline renamed or added).
 const VARIANTS := {
 	"boulders": ["rounded", "slab", "split"],
-	"outcrop": ["tor", "ledge", "crag"], "basalt": ["columns", "cone", "flow"], "arid_rock": ["mesa", "butte", "arch"],
+	"outcrop": ["tor", "ledge", "crag"], "basalt": ["columns", "cone", "flow"], "arid_rock": ["mesa", "butte", "arch", "hoodoo", "stepped"],
 	"coast_rock": ["stack", "skerry", "shelf"], "scree": ["talus", "gravel", "erratic"], "bank_stones": ["pebbles", "cobbles", "boulders"],
 	"grass": ["tuft", "meadow", "dry"], "reeds": ["reeds", "rushes", "cattail"], "shrub": ["heather", "bare", "flowering"],
 	"flowers": ["lupin", "meadow", "red"], "cactus": ["column", "prickly", "barrel"], "deadwood": ["trunk", "driftwood", "stump"],

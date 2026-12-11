@@ -154,7 +154,7 @@ void fragment() {
 		GroundMix gm = ground_mix(vec4(0.0), vec4(0.0), vec4(0.0));
 		const float detail = 0.0;
 #else
-		float kinds_fade = 1.0 - smoothstep(0.70, 0.95, angle_to(up, region_dir) / region_edge(up));
+		float kinds_fade = 1.0 - smoothstep(0.90, 0.99, angle_to(up, region_dir) / region_edge(up));
 		GroundMix gm = ground_mix(v_ground0 * kinds_fade, v_ground1 * kinds_fade, v_ground2 * kinds_fade);
 		const float detail = 1.0;
 #endif

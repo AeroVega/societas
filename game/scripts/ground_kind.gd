@@ -43,10 +43,18 @@ const ICE_SHEET := 0.6          # mean ice cover over bedrock (granite) under th
 const VOLCANO_KM := 45.0        # basalt within this distance of a volcano or hotspot
 const ASH_KM := 130.0           # volcanic influence (texture B) fades out at this distance
 const BASALT_SHARE := 0.62      # influence above which the ground is basalt
+const BASALT_SHORE := 0.2       # volcanic reading above which a low shore is basalt (black sand, dark rock)
+const READING_KM := 150.0       # the sim's volcanic reading falls to 0 this far from a volcano ...
+const READING_GRID_KM := 55.0   # ... measured on its plate grid, whose cells lie about 110 km apart
+const READING_STRENGTH := [1.0, 0.75, 0.6]  # its strength by volcano kind: arc, rift, hotspot
 const RIVER_KM3 := 0.5          # annual flow of a reach (km3) whose plain counts as alluvium
 const ALLUVIUM_SHARE := 0.35    # river influence above which flat ground is alluvium
+const WET_BIN_MM := 10.0        # wetness: the precipitation histogram's bin (mm a year)
 
 static var _cells := PackedByteArray()
+static var _wetness := PackedByteArray()
+static var _ring_for := ""      # the grid the cached triangles belong to
+static var _triangles := PackedInt32Array()  # the grid's cell triangles (neighbours), cached per grid
 static var _texture: ImageTexture
 static var _task := -1          # request()'s worker task
 static var _task_key := ""
@@ -108,6 +116,7 @@ static func _install(result: Dictionary, key: String) -> bool:
 	else:
 		_texture = ImageTexture.create_from_image(img)
 	_cells = result["cells"]
+	_wetness = result["wetness"]
 	_key = key
 	serial += 1
 	return true
@@ -127,7 +136,8 @@ static func _gather(sim, state: Dictionary) -> Dictionary:
 	var inputs := {"w": w, "h": h, "n": n, "sea": float(params.get("ocean_level_m", 0.0)),
 		"a": sim.get_texture_a(), "b": sim.get_texture_b(), "c": sim.get_texture_c(),
 		"volcanic": _volcanic_samples(sim, planet_km, spacing_km),
-		"river": _river_samples(sim, planet_km, spacing_km)}
+		"river": _river_samples(sim, planet_km, spacing_km),
+		"reading": _reading_samples(sim, planet_km, spacing_km), "triangles": _grid_triangles(sim, state, n)}
 	return inputs
 
 
@@ -146,6 +156,7 @@ static func _classify(inputs: Dictionary) -> Dictionary:
 	var sea: float = inputs["sea"]
 	var volcanic := _per_cell(inputs["volcanic"], n)
 	var river := _per_cell(inputs["river"], n)
+	var reading := _per_cell(inputs["reading"], n)
 
 	var cells := PackedByteArray()
 	cells.resize(n)
@@ -164,7 +175,7 @@ static func _classify(inputs: Dictionary) -> Dictionary:
 		var r := river[c]
 		var k := LOAM
 		if above <= 0.0:
-			k = SHINGLE if slope > ROCK_SLOPE else SAND
+			k = SHINGLE if slope > ROCK_SLOPE else (BASALT if reading[c] >= BASALT_SHORE else SAND)
 		elif v >= BASALT_SHARE:
 			k = BASALT
 		elif ice >= ICE_SHEET:
@@ -180,6 +191,10 @@ static func _classify(inputs: Dictionary) -> Dictionary:
 				k = LIMESTONE
 			else:
 				k = GRANITE
+		elif above < SHORE_HEIGHT * 2.0 and reading[c] >= BASALT_SHORE:
+			k = BASALT     # a volcanic coast and its low hinterland: black sand and dark rock
+		elif mm < SALT_MM and slope < SALT_SLOPE and above < SALT_HEIGHT and t > 0.0:
+			k = SALT       # inland pans and coastal sabkhas alike
 		elif above < SHORE_HEIGHT:
 			if slope >= SHINGLE_SLOPE or t < SHINGLE_T:
 				k = SHINGLE
@@ -188,9 +203,7 @@ static func _classify(inputs: Dictionary) -> Dictionary:
 			else:
 				k = SAND
 		elif mm < DRY_MM:
-			if mm < SALT_MM and slope < SALT_SLOPE and above < SALT_HEIGHT and t > 0.0:
-				k = SALT
-			elif slope < FLAT_SLOPE:
+			if slope < FLAT_SLOPE:
 				k = SAND
 			else:
 				k = SANDSTONE
@@ -203,12 +216,111 @@ static func _classify(inputs: Dictionary) -> Dictionary:
 		data[i + 1] = clampi(int(round(fb[i])), 0, 255)
 		data[i + 2] = clampi(int(round(v * 255.0)), 0, 255)
 		data[i + 3] = clampi(int(round(r * 255.0)), 0, 255)
-	return {"cells": cells, "image": Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data)}
+	return {"cells": cells, "image": Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data),
+		"wetness": _wetness_of(fa, fb, fc, n, sea, inputs["triangles"])}
+
+
+# Each land cell's annual precipitation ranked among its own biome's land
+# cells on this planet (0 the driest, 255 the wettest), then averaged half and
+# half with its land neighbours. The sea is 128.
+static func _wetness_of(fa: PackedFloat32Array, fb: PackedFloat32Array, fc: PackedFloat32Array, n: int, sea: float,
+		triangles: PackedInt32Array) -> PackedByteArray:
+	var bins := 600  # 0 to 6,000 mm
+	var hist := PackedInt32Array()  # 256 biome ids x bins, then each bin's running count below it
+	hist.resize(256 * bins)
+	var total := PackedInt32Array()
+	total.resize(256)
+	var biome := PackedInt32Array()
+	biome.resize(n)
+	for c in n:
+		var b := clampi(int(round(fb[c * 4])), 0, 255)
+		biome[c] = b
+		if fa[c * 4] - sea > 0.0:
+			hist[b * bins + clampi(int(fc[c * 4 + 2] / WET_BIN_MM), 0, bins - 1)] += 1
+			total[b] += 1
+	var below := PackedInt32Array()
+	below.resize(256 * bins)
+	for b in 256:
+		if total[b] == 0:
+			continue
+		var run := 0
+		for j in bins:
+			below[b * bins + j] = run
+			run += hist[b * bins + j]
+	var raw := PackedFloat32Array()
+	raw.resize(n)
+	raw.fill(-1.0)
+	for c in n:
+		if fa[c * 4] - sea > 0.0:
+			var b := biome[c]
+			var x := clampf(fc[c * 4 + 2] / WET_BIN_MM, 0.0, bins - 0.001)
+			var k := b * bins + int(x)
+			raw[c] = (below[k] + hist[k] * fposmod(x, 1.0)) / float(total[b])
+	# Neighbours: each triangle edge of the grid, counted from both its cells.
+	var sum := PackedFloat32Array()
+	sum.resize(n)
+	var cnt := PackedFloat32Array()
+	cnt.resize(n)
+	for t in range(0, triangles.size() - 2, 3):
+		var a := triangles[t]
+		var b := triangles[t + 1]
+		var c := triangles[t + 2]
+		if a >= n or b >= n or c >= n:
+			continue
+		var ra := raw[a]
+		var rb := raw[b]
+		var rc := raw[c]
+		if ra >= 0.0:
+			if rb >= 0.0:
+				sum[a] += rb
+				cnt[a] += 1.0
+				sum[b] += ra
+				cnt[b] += 1.0
+			if rc >= 0.0:
+				sum[a] += rc
+				cnt[a] += 1.0
+				sum[c] += ra
+				cnt[c] += 1.0
+		if rb >= 0.0 and rc >= 0.0:
+			sum[b] += rc
+			cnt[b] += 1.0
+			sum[c] += rb
+			cnt[c] += 1.0
+	var out := PackedByteArray()
+	out.resize(n)
+	for c in n:
+		var v := raw[c]
+		if v < 0.0:
+			out[c] = 128
+			continue
+		if cnt[c] > 0.0:
+			v = 0.5 * v + 0.5 * sum[c] / cnt[c]
+		out[c] = clampi(int(round(v * 255.0)), 0, 255)
+	return out
+
+
+# The grid's cell triangles (cell c is vertex c of the smooth globe mesh), read
+# once per grid: main thread only.
+static func _grid_triangles(sim, state: Dictionary, n: int) -> PackedInt32Array:
+	var key := "%d|%d|%d" % [int(state.get("planet_serial", 0)), int(state.get("grid_generation", -1)), n]
+	if key != _ring_for:
+		var arrays: Array = sim.get_smooth_mesh_arrays()
+		var idx = arrays[Mesh.ARRAY_INDEX] if arrays.size() == Mesh.ARRAY_MAX else null
+		_triangles = idx if idx is PackedInt32Array else PackedInt32Array()
+		_ring_for = key
+	return _triangles
 
 
 # The kinds, one byte a display cell (empty before the first install and after forget()).
 static func cells() -> PackedByteArray:
 	return _cells
+
+
+# How wet each land cell is for its biome, one byte a display cell (0 the
+# biome's dry end on this planet, 255 its wet end, 128 the sea); empty when
+# cells() is.
+static func wetness() -> PackedByteArray:
+	return _wetness
 
 
 # The same kinds for shaders, laid out like the snapshot's data textures
@@ -228,6 +340,7 @@ static func forget() -> void:
 	_task_result = {}
 	_key = ""
 	_cells = PackedByteArray()
+	_wetness = PackedByteArray()
 	_texture = null
 
 
@@ -279,6 +392,25 @@ static func _volcanic_samples(sim, planet_km: float, spacing_km: float) -> Array
 		# Basalt out to VOLCANO_KM, then the influence falls off to the ash's reach.
 		share[i] = 1.0 - 0.3 * dist[i] / VOLCANO_KM if dist[i] <= VOLCANO_KM \
 			else (1.0 - smoothstep(VOLCANO_KM, ASH_KM, dist[i])) * (BASALT_SHARE - 0.02)
+	return _sampled(sim, dirs, share)
+
+
+# The sim's volcanic reading (SimCore.ground_at's "volcanic"), samples [cells,
+# shares]: strength by volcano kind, falling to 0 at READING_KM. The sim reads
+# it on its coarser plate grid, so a display cell takes the value of the plate
+# cell around it, up to READING_GRID_KM nearer the volcano; this matches that
+# without calling ground_at (about 40 us a call) for every cell.
+static func _reading_samples(sim, planet_km: float, spacing_km: float) -> Array:
+	var dirs := PackedVector3Array()
+	var share := PackedFloat32Array()
+	for vo in sim.plate_info().get("volcanoes", []):
+		var strength: float = READING_STRENGTH[clampi(int(vo.get("kind", 0)), 0, 2)]
+		var dist := PackedFloat32Array()
+		var at := dirs.size()
+		_disc(vo["direction"], READING_KM + READING_GRID_KM, spacing_km * 0.7, planet_km, dirs, dist)
+		share.resize(dirs.size())
+		for i in dist.size():
+			share[at + i] = strength * maxf(0.0, 1.0 - maxf(0.0, dist[i] - READING_GRID_KM) / READING_KM)
 	return _sampled(sim, dirs, share)
 
 

@@ -259,7 +259,7 @@ func _check_landscape_assets() -> void:
 			missing.append(fam)
 			continue
 		var variants: Array = SceneryAssets.variants(fam)
-		_check(variants.size() == 3, "%s has its three variants (%s)" % [fam, ", ".join(PackedStringArray(variants))])
+		_check(variants.size() >= 3, "%s has its variants (%s)" % [fam, ", ".join(PackedStringArray(variants))])
 		var lods := ["LOD0", "LOD1"] if SceneryAssets.COVER_FAMILIES.has(fam) else ["LOD0", "LOD1", "CARD"]
 		for v in variants:
 			for lod in lods:

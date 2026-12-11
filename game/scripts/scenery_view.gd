@@ -31,6 +31,10 @@ const CLASS_SPECS := [
 const FAR_TILE := 1 << 12          # in a tile's band bits: it lies far out, its tree cards use the thinned set
 const FAR_TILE_FRAC := 0.8
 const FAR_COMMIT_MS := 1500
+const LOW_SPECS := [
+	{"bands": [24.0, 72.0, 168.0], "blend": [5.0, 15.0, 32.0], "fade": 30.0, "cards": true},
+	{"bands": [24.0, 74.0, 175.0], "blend": [5.0, 15.0, 32.0], "fade": 30.0, "cards": true},
+]
 const FAR_THIN_KM := 150.0          # the far tree card thins out from here to its outer edge (scenery.gdshader thin_range)
 const TILE_REACH := TILE_KM * 0.73     # tile diagonal from its centre, including placement jitter
 const TILES_PER_FRAME := 1          # sampled per frame (the core's calls run on the main thread)
@@ -49,6 +53,8 @@ const SWAY := 128
 const CLEARABLE := 32
 const DECIDUOUS := 256
 const PURPLE := 32768
+const BUFF_RED := 65536     # desert rocks on sandstone and sand: red-buff
+const BUFF_PALE := 131072   # other desert rock: paler buff
 
 # Biome (row) -> [trees per km2, [[family, variant, weight], ...]].
 const PLANTS := {
@@ -129,6 +135,8 @@ static func class_of(fam: String) -> int:
 
 static func class_spec(cls: int, rs: float) -> Dictionary:
 	var sp: Dictionary = CLASS_SPECS[cls]
+	if GraphicsQuality.level() == GraphicsQuality.LOW and cls <= CLASS_ROCK:
+		sp = LOW_SPECS[cls]   # Low keeps Far-View's reach: the far cards are what its horizon views pay for
 	var b: Array = sp["bands"]
 	var bl: Array = sp["blend"]
 	return {
@@ -298,7 +306,7 @@ func _apply_bands(force: bool) -> void:
 		instance.set_instance_shader_parameter("fade_out", (float(spec["fade"]) / _planet_km) if band == last else 0.0)
 		# The far tree card thins toward its outer edge.
 		var thin := Vector2.ZERO
-		if cls == CLASS_TREE and band == 2:
+		if cls == CLASS_TREE and band == 2 and GraphicsQuality.level() != GraphicsQuality.LOW:
 			thin = Vector2(FAR_THIN_KM * rs, float(bands[2])) / _planet_km
 		instance.set_instance_shader_parameter("thin_range", thin)
 	var t_far := class_spec(CLASS_TREE, rs)
@@ -515,7 +523,8 @@ func _sample(key: Vector2i) -> void:
 	var job := {"key": key, "steps": steps, "spacing": spacing, "pts": pts, "cells": ms.get("cells", PackedInt32Array()),
 		"biomes": _biomes, "planet_km": _planet_km,
 		"patch_km": rv.radius_km, "centre": _dir(x0 + TILE_KM * 0.5, y0 + TILE_KM * 0.5), "geo": _geo_key,
-		"ground": _ground_cells(), "variants": _variants_map(),
+		"ground": _ground_cells(), "wetness": GroundKind.wetness(), "variants": _variants_map(),
+		"cover_scale": 0.5 if GraphicsQuality.level() == GraphicsQuality.LOW else 1.0,
 		"rivers": main.society_view.river_mask, "sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0)),
 		"exaggeration": main.globe.exaggeration_now}
 	_tasks.append(WorkerThreadPool.add_task(_place.bind(job), false, "scenery tile"))
@@ -655,6 +664,7 @@ func _place(job: Dictionary) -> void:
 	var cells: PackedInt32Array = job["cells"]
 	var biomes: PackedByteArray = job["biomes"]
 	var ground: PackedByteArray = job["ground"]
+	var wetness: PackedByteArray = job["wetness"]
 	var vmap: Dictionary = job["variants"]
 	var planet_km: float = job["planet_km"]
 	var unit := SceneryAssets.KM_PER_M / planet_km
@@ -700,6 +710,8 @@ func _place(job: Dictionary) -> void:
 		var px := key.x * TILE_KM + (gx + 0.5) * spacing
 		var py := key.y * TILE_KM + (gy + 0.5) * spacing
 		var lush := _vnoise(px, py, 70.0, 101)
+		if cell >= 0 and cell < wetness.size() and wetness[cell] != 128:
+			lush = 0.7 * float(wetness[cell]) / 255.0 + 0.3 * lush   # the cell's rain against its biome's own range, with the swing of the noise
 		var stand_age := _vnoise(px, py, 38.0, 103)
 		var glade := _vnoise(px, py, 9.0, 107)
 		var gk: int = ground[cell] if cell >= 0 and cell < ground.size() else GroundKind.LOAM
@@ -761,7 +773,7 @@ func _place(job: Dictionary) -> void:
 			var dry := 1.0 if biome in [5, 6, 10] else 0.0
 			var p_b := 0.012 + 0.16 * smoothstep(120.0, 420.0, slope) + 0.06 * smoothstep(1500.0, 3000.0, h) + 0.035 * dry
 			if r2 < p_b:
-				_add(items, "boulders/" + ROCKS[int(r3 * 2.999)], at, unit * lerpf(0.7, 1.7, r1), r1 * TAU, cell, biome, r3, 0, 0.3)
+				_add(items, "boulders/" + ROCKS[int(r3 * 2.999)], at, unit * lerpf(0.7, 1.7, r1), r1 * TAU, cell, biome, r3, BUFF_PALE if biome in [6, 10] else 0, 0.3)
 			else:
 				var rocky := gk == GroundKind.GRANITE or gk == GroundKind.SANDSTONE or gk == GroundKind.LIMESTONE
 				var p_out := (0.006 + 0.035 * smoothstep(50.0, 200.0, slope)) * (1.4 if biome in [4, 8, 9, 13] else 1.0) if rocky else 0.0
@@ -786,7 +798,7 @@ func _place(job: Dictionary) -> void:
 					want = "columns" if r3 < 0.4 else ("flow" if r3 < 0.72 else "cone")
 				elif (u - p_out - p_bas) < p_ari:
 					fam = "arid_rock"
-					want = "mesa" if r3 < 0.35 else ("butte" if r3 < 0.85 else "arch")
+					want = "mesa" if r3 < 0.22 else ("butte" if r3 < 0.42 else ("stepped" if r3 < 0.62 else ("hoodoo" if r3 < 0.84 else "arch")))
 					lo = 1.5
 					hi = 3.0
 				elif (u - p_out - p_bas - p_ari) < p_coa:
@@ -799,12 +811,15 @@ func _place(job: Dictionary) -> void:
 					hi = 1.5
 				var variant := _variant(vmap, fam, want, r3) if fam != "" else ""
 				if variant != "":
-					_add(items, "%s/%s" % [fam, variant], at, unit * lerpf(lo, hi, r1), r1 * TAU, cell, biome, r3, 0, 0.3)
+					var warm := 0
+					if fam == "arid_rock" or (fam == "outcrop" and gk == GroundKind.SANDSTONE):
+						warm = BUFF_RED if (gk == GroundKind.SANDSTONE or gk == GroundKind.SAND) else BUFF_PALE
+					_add(items, "%s/%s" % [fam, variant], at, unit * lerpf(lo, hi, r1), r1 * TAU, cell, biome, r3, warm, 0.3)
 		# Ground cover: a few places a sample, by the biome's cover, the dry-lush field, glades and the
 		# forest floor. Never on the water; keeps off steep ground; thin where snow lies deep (higher up).
 		var pf: float = COVER_BIOME.get(biome, 0.0)
 		if pf > 0.0 and slope < 340.0 and h < 3400.0:
-			pf *= 1.5 * (0.55 + 0.9 * lush) * (1.0 - smoothstep(160.0, 340.0, slope)) * (1.0 + 0.7 * smoothstep(0.62, 0.8, glade))
+			pf *= float(job["cover_scale"]) * 1.5 * (0.55 + 0.9 * lush) * (1.0 - smoothstep(160.0, 340.0, slope)) * (1.0 + 0.7 * smoothstep(0.62, 0.8, glade))
 			pf *= (1.25 if tree_here else 1.0) * (1.0 - smoothstep(2400.0, 3400.0, h))
 			var ctx := {}
 			for c in (COVER_PER_SAMPLE if dry_all else 1):

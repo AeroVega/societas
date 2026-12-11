@@ -1074,11 +1074,14 @@ func _check_far_view() -> void:
 	# The ground kinds depend only on the save: a second load gives the same bytes.
 	await _wait_for(func(): return not GroundKind.cells().is_empty(), 30.0)
 	var kinds_first := GroundKind.cells()
+	var wet_first := GroundKind.wetness()
 	var kinds_serial := GroundKind.serial
 	main.load_slot(slot_id)
 	await _wait_for(func(): return GroundKind.serial > kinds_serial and not GroundKind.cells().is_empty(), 60.0)
 	_check(not kinds_first.is_empty() and GroundKind.cells() == kinds_first,
 		"the ground kinds come back the same on a second load of the save")
+	_check(wet_first.size() == kinds_first.size() and GroundKind.wetness() == wet_first,
+		"and so does each cell's wetness for its biome")
 	await _wait_for(func(): return main.state.get("locked", false) and not main.state.get("busy", true), 30.0)
 	if not main.region_view.active:
 		main.region_view.enter(false)

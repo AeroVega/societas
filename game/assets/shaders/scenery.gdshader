@@ -67,6 +67,8 @@ const int FOOD = 2048;
 const int LANTERN = 4096;   // tested under kind == 3 only (A Living Town's lanterns)
 const int WALK = 8192;      // tested under kind == 6 only (the opening's provisioning trips)
 const int HEARTH = 16384;   // tested under kind == 6 only; its own bit, not LANTERN's
+const int BUFF_RED = 65536;   // kind 3 rock slots: desert rock, red-buff
+const int BUFF_PALE = 131072; // paler buff
 const int PURPLE = 32768;   // tested under kind == 7 only: lupin spikes and heather bloom (the paint slot) turn purple
 
 varying vec2 v_sry;   // palette slot, palette row (the biome)
@@ -183,6 +185,15 @@ void fragment() {
 	if (kind == 7 && slot == 15 && (v_flags & PURPLE) != 0) {
 		vec3 bloom = mix(vec3(0.46, 0.26, 0.80), vec3(0.72, 0.34, 0.74), vary);
 		col = bloom * bloom;
+	}
+	if (kind == 3 && (slot == 3 || slot == 4) && (v_flags & (BUFF_RED | BUFF_PALE)) != 0) {
+		// Desert rock leans toward ochre but keeps its own light and dark (the model's strata and shaded sides):
+		// the hue is pulled toward a buff of the same luminance, not replaced.
+		bool red = (v_flags & BUFF_RED) != 0;
+		vec3 dir = red ? vec3(1.0, 0.54, 0.26) : vec3(1.0, 0.90, 0.76);
+		float l = dot(col, vec3(0.3, 0.59, 0.11));
+		vec3 buff = dir / dot(dir, vec3(0.3, 0.59, 0.11)) * l * (red ? 1.15 : 1.1);
+		col = mix(col, buff, red ? 0.9 : 0.3);
 	}
 	bool crown = kind == 0 && (slot == 1 || slot == 2);
 	// Tree to tree: broadleaf crowns run from yellow-green to deep green by the tree's seed,
