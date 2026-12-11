@@ -17,7 +17,7 @@ const WIDTH := 1920
 const HEIGHT := 1080
 const IDLE_PROPS := {
 	"places": ["_due", "_layout_due", "_jobs", "_pending"],
-	"scenery": ["_wanted", "_pending", "_uploads"],
+	"scenery": ["_wanted", "_pending", "_uploads", "_rb", "_up", "_tasks"],
 }
 
 var main: Node
@@ -120,6 +120,8 @@ func _idle(obj: Object, names: Array) -> bool:
 		var val = obj.get(n)
 		if val != null and (val is Array or val is Dictionary) and not val.is_empty():
 			return false
+	if obj.get("_sc_on") == true:
+		return false
 	return obj.get("_dirty") != true
 
 

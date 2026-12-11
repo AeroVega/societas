@@ -1322,11 +1322,12 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			sun_light.directional_shadow_max_distance = shadow_dist
 			# Two cascades over the land (four from orbit): the land's shadows are the costliest thing in
 			# the close views, and two sharp near cascades read as well as four.
-			var want_two := land > 0.5 or int(GraphicsQuality.value("shadow_splits")) < 4
-			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if want_two else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			var two := want_two
-			sun_light.directional_shadow_split_1 = lerpf(0.08, 0.34 if two else 0.12, land)
-			sun_light.directional_shadow_split_2 = lerpf(0.22, 0.3, land)
+			var want_mode := DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if (land > 0.5 or int(GraphicsQuality.value("shadow_splits")) < 4) \
+				else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			if sun_light.directional_shadow_mode != want_mode:
+				sun_light.directional_shadow_mode = want_mode
+			sun_light.directional_shadow_split_1 = lerpf(0.08, 0.34, land)
+			sun_light.directional_shadow_split_2 = lerpf(0.22, 0.4, land)
 			sun_light.directional_shadow_split_3 = lerpf(0.50, 0.6, land)
 			# The default pancake (20 radii) makes the depth range, and so the bias, many times the height
 			# of a tree: no tree or rock shadow survived. Over the land the range follows the cascades.

@@ -107,6 +107,7 @@ var _uploads := {}                  # mesh key -> [signature, tile parts] to be 
 var _mk_sig := {}               # mesh key -> the tiles and bands its buffer holds
 var _band_spec_key := ""
 var _far_commit_ms := 0
+var _tasks: Array = []              # worker task ids, each waited for once finished
 var _rb := {}                       # a sliced rebuild under way
 var _up := {}                       # the buffer being joined for upload
 var _sc_on := false              # a sliced scan is under way
@@ -227,8 +228,8 @@ func _step() -> void:
 		return
 	# The ground's placing: the patch, its exaggeration, reshaped land.
 	var so: Dictionary = main.state.get("society", {})
-	var geo := "%s|%.1f|%d|%.3f|%d|%d|%d" % [str(rv.center), rv.radius_km, rv.side, main.globe.exaggeration_now,
-		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_mask.serial]
+	var geo := "%s|%.1f|%d|%.3f|%d|%d|%d|%d" % [str(rv.center), rv.radius_km, rv.side, main.globe.exaggeration_now,
+		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_mask.serial, GroundKind.serial]
 	if geo != _geo_key:
 		clear()
 		_geo_key = geo
@@ -243,6 +244,8 @@ func _step() -> void:
 	if cam == null:
 		return
 	var now := Time.get_ticks_msec()
+	# The scan takes its slice, and one of rebuild, upload and request its own besides: a panning
+	# camera keeps the scan busy, and the tiles still get placed, drawn and uploaded.
 	if _sc_on:
 		var ts := Time.get_ticks_usec()
 		_scan_step(true)
@@ -253,7 +256,7 @@ func _step() -> void:
 		var ts := Time.get_ticks_usec()
 		_scan_begin(cam)
 		main._prof("scenery_scan", ts)
-	elif not _rb.is_empty():
+	if not _rb.is_empty():
 		_rebuild_if_changed()
 	elif _dirty and now - _rebuild_ms >= REBUILD_S * 1000.0:
 		_rebuild_ms = now
@@ -372,8 +375,6 @@ func _scan_begin(cam: Camera3D) -> void:
 	var has_frustum := planes.size() == 6
 	var tile_r := (TILE_REACH * 1.15) / _planet_km
 	var vp := Vector2.ZERO if has_frustum else get_viewport().get_visible_rect().size
-	var assign := {}
-	var want: Array = []
 	_sc = {"cam": cam, "specs": specs, "max_far": max_far, "cam_pos": cam_pos, "c_xy": c_xy, "reach_sq": reach_sq, "i": i0, "i1": i1,
 		"j0": j0, "j1": j1, "patch_lim_sq": patch_lim_sq, "planes": planes, "has_frustum": has_frustum, "tile_r": tile_r, "vp": vp,
 		"assign": {}, "want": []}
@@ -481,6 +482,8 @@ func _scan_step(sliced: bool) -> void:
 
 
 func _request() -> void:
+	if GroundKind.cells().is_empty():
+		return   # tiles are placed by the kinds of ground: wait until they are known
 	var n := 0
 	while n < TILES_PER_FRAME and not _wanted.is_empty():
 		var w: Array = _wanted.pop_front()
@@ -515,7 +518,7 @@ func _sample(key: Vector2i) -> void:
 		"ground": _ground_cells(), "variants": _variants_map(),
 		"rivers": main.society_view.river_mask, "sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0)),
 		"exaggeration": main.globe.exaggeration_now}
-	WorkerThreadPool.add_task(_place.bind(job), false, "scenery tile")
+	_tasks.append(WorkerThreadPool.add_task(_place.bind(job), false, "scenery tile"))
 
 
 # GroundKind's cell kinds for the worker (its statics are called here, on the main thread).
@@ -883,7 +886,22 @@ func _finish(job: Dictionary, items: Dictionary) -> void:
 	_lock.unlock()
 
 
+func _reap_tasks(all: bool) -> void:
+	var left: Array = []
+	for id in _tasks:
+		if all or WorkerThreadPool.is_task_completed(id):
+			WorkerThreadPool.wait_for_task_completion(id)
+		else:
+			left.append(id)
+	_tasks = left
+
+
+func _exit_tree() -> void:
+	_reap_tasks(true)
+
+
 func _collect() -> void:
+	_reap_tasks(false)
 	_lock.lock()
 	var done := _done
 	_done = {}
@@ -955,6 +973,8 @@ func _rebuild_if_changed() -> void:
 		for mk in _mmi:
 			var e: Array = bufs.get(mk, [[], []])
 			var sig_mk := "%d:%d" % [hash(e[1]), (e[1] as Array).size()]
+			if _up.get("mk", "") == mk:
+				_up = {}   # a join under way holds the old tiles
 			if sig_mk == _mk_sig.get(mk, "-"):
 				_uploads.erase(mk)
 				continue  # the same tiles at the same band: the buffer stands
