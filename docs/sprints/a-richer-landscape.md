@@ -67,7 +67,7 @@ Each has `LOD0` and `LOD1`; beyond them the ground's own tuft and patch shading 
 
 ### Trees, light and shadow
 
-The four tree families were rebuilt: tiered, star-edged conifers that take snow on their upper tiers, and lumpy cloud-cluster broadleaf crowns. Each tree gets its own shade, autumn crowns mix red, orange and gold, and snow settles on up-facing crowns and rock tops. Near the land the sun is warmer, the shadow fill cooler and the grade richer, easing back to the orbit look with altitude. Trees and rocks at `LOD0` and `LOD1` cast sun shadows. Over the land the directional shadow uses two cascades that follow the camera's distance, with a depth range tight enough for tree-sized casters. Tree cards reach 310 km on High, up from Far-View's 200 km. Every family is built by [societas_art.py](../../game/assets/art/src/societas_art.py) in background Blender, with each `.blend` kept beside its `.glb`; rebuilds are byte-identical.
+The four tree families were rebuilt: tiered, star-edged conifers that take snow on their upper tiers, and lumpy cloud-cluster broadleaf crowns. Each tree gets its own shade, autumn crowns mix red, orange and gold, and snow settles on up-facing crowns and rock tops. Near the land the sun is warmer, the shadow fill cooler and the grade richer, easing back to the orbit look with altitude. Trees and rocks at `LOD0` and `LOD1` cast sun shadows. Over the land the directional shadow's cascades follow the camera's distance, with a depth range tight enough for tree-sized casters (the sprint first drew two cascades over the land; four were [restored](#restored-after-the-rule-change)). Tree cards reach 310 km on High, up from Far-View's 200 km. Every family is built by [societas_art.py](../../game/assets/art/src/societas_art.py) in background Blender, with each `.blend` kept beside its `.glb`; rebuilds are byte-identical.
 
 ## Galleries
 
@@ -109,7 +109,7 @@ Far-View's ten timing paths at 2560×1417, `main` and branch alternating, the sa
 
 Paths and shadows were the large costs. The first combined build cost +1.0 to +1.4 ms a frame on High. The land's shadows were about 2 ms of that, and two cascades over the land took back 0.75 ms. Slicing the scenery's scan, rebuild and buffer upload across frames removed 23 to 67 ms rebuild stalls. The terrain shader's cost was halved by sharing noise lookups. Hiding empty MultiMeshes cut draw calls at the end of a Low pullback from 336 to 58 (`main`: 103).
 
-The kickoff asked for the "2 fps 1% low bar". During the sprint Connie accepted the small remaining cost on High and Medium and chose plain ground on Low. Then, on Dec 11, the bar itself was replaced: within 2 fps of `main` is 0.015 ms at 370 fps, the size of run-to-run noise, and several optimisation rounds were spent against it. The rule is now High at 60 fps or better at the 1% low with the simulation running ([decision log](../technical-design.md#decision-log)). Some quality was cut while chasing the old bar: ground kinds on the globe, the far stones and two of four shadow cascades. These are listed under [Known limits](#known-limits).
+The kickoff asked for the "2 fps 1% low bar". During the sprint Connie accepted the small remaining cost on High and Medium and chose plain ground on Low. Then, on Dec 11, the bar itself was replaced: within 2 fps of `main` is 0.015 ms at 370 fps, the size of run-to-run noise, and several optimisation rounds were spent against it. The rule is now High at 60 fps or better at the 1% low with the simulation running ([decision log](../technical-design.md#decision-log)). Some quality was cut while chasing the old bar: ground kinds on the globe, the far stones, two of four shadow cascades and part of the ground cover's reach. They are [restored](#restored-after-the-rule-change) below.
 
 ### With the simulation running (the 60 fps rule)
 
@@ -140,6 +140,45 @@ The fixed-step clips (High, 24 fps, Far-View's paths) show the new far forms hol
 
 A pop shows as a spike in the change between consecutive frames. On the five horizon pans the largest change is 1.03 to 1.30 times the median, as on `main` (1.03 to 1.31). On the pullbacks the largest change comes in the first steps, where the zoom moves fastest, as on `main`. Dense forest's is higher than `main`'s (4.5 against 2.4 times the median), because the long tree shadows rescale with the zoom; no object appears or vanishes.
 
+## Restored after the rule change
+
+With the 2 fps bar retired, the four cuts made only to meet it are back. The look-free savings of the same commit stay: the shared noise texture for crowns and salt cracks, the shared grass and snow noise, and the single read for river-bank stones. Low keeps `region_plain` and its own scenery reach.
+
+| Item | What came back | Cost, frame time |
+|---|---|---|
+| 1. Ground kinds on the globe | The globe's vertices again work out each cell's bare-ground colour and rock share (`ground_far`, `ground_mix_far`), so ground variety runs to the horizon. The region patch's edge fade (`kinds_fade`) is gone: the globe's far form meets the patch's full kinds at its edge, and the stills show no seam. Low's globe stays plain (`RegionView` sets `ground_on` to 0 there). | +0.22 ms on the homeland segments, +0.33 ms in the planet view (the dense globe mesh) |
+| 2. Far stones | `stone_layer` and `far_stones` beyond the placed boulders, restored from `fd75e4d`. | +0.24 ms |
+| 3. Four shadow cascades over the land | The sun's mode no longer drops to two cascades at a fixed altitude; High and Medium keep four, Low keeps two. The splits still ease from the orbit's to the land's with the camera's distance (12%, 30%, 60% of the shadow range over the land), and `directional_shadow_blend_splits` stays on. | +0.46 ms |
+| 4. Cover and bank stones to 28 and 86 km | `CLASS_SPECS` for ground cover and bank stones, from 26 and 70 km (blends 5/14/14, fade 24). Low has its own entries (`LOW_SPECS`) at the old 26 and 70 km, so its reach is unchanged. | within noise (about 0.1 ms) |
+
+Costs come from 8-second Part 2 runs of the matched save (High, 2560×1440, the same DLL), each item added in turn: 142.1 fps average at the start (7.04 ms), 137.7 after item 1 (two runs), 133.4 after item 2, 125.6 after item 3 and 126.9 after item 4. A single run varies by a few fps, so the item costs are good to about ±0.15 ms. The whole set costs about 0.85 ms a frame here. Across the full 15-second runs below it is 146 fps (main, two runs) against 131 (five runs on the branch), also about 0.8 ms.
+
+**Stills.** [Far](a-richer-landscape/restored-far.jpg) and [horizon](a-richer-landscape/restored-horizon.jpg) views of all eleven places, `main` (`9d14a9c`) on the left and this branch on the right, 1920×1080, High, labels off, from `--richer-shots` on [far-view-y420.societas](far-view-scenery/far-view-y420.societas) with the views of [camera-reference.json](a-richer-landscape/camera-reference.json). The changes are subtle: the far ground follows its kind (the salt flat's horizon turns from ochre to pale crust, for example), small stones stand on stony ground out to the horizon, and ground cover and bank stones reach farther. I looked closely at five of the 22 pairs (arid basin far, tropical coast far, salt flat horizon, mountain range horizon, polar margin horizon) and saw no seam where the patch meets the globe; the other pairs are in the sheets.
+
+![Far views, main left and branch right](a-richer-landscape/restored-far.jpg)
+
+**Frame time with the simulation running.** `tools/benchmark.ps1 -Part2Save` on the same save, High, 2560×1440, 15 s a segment, the same DLL in both builds (SHA-256 `4F825CEB…5C4B6`, sim tick equal in both). The branch column is the last of five runs; the ranges are over all of a build's runs.
+
+| Segment | main 1% low (2 runs) | branch 1% low (last run; 5 runs) | branch average |
+|---|---|---|---|
+| 1 season/s, homeland | 45.8–47.1 | 34.5 (34.5–42.1) | 129.9 |
+| 1 year/s, homeland | 52.1–52.9 | 47.7 (45.3–49.1) | 130.7 |
+| 3 years/s, homeland | 37.3–38.0 | 35.5 (34.3–36.5) | 125.0 |
+| 10 years/s, homeland | 43.9–45.3 | 39.2 (39.2–42.9) | 126.1 |
+| 30 years/s, homeland | 42.6–42.9 | 42.3 (39.6–43.2) | 131.3 |
+| 30 years/s, planet view | 60.7–63.4 | 64.2 (61.3–64.2) | 177.6 |
+| 1 year/s, rain armed | 44.2–53.2 | 50.5 (46.2–50.5) | 117.3 |
+| 1 year/s, river tool armed | 46.6–46.9 | 52.7 (41.8–52.7) | 118.8 |
+| 1 year/s, close-up | 48.1–64.4 | 52.8 (52.8–68.3) | 128.0 |
+| 1 year/s, regional | 49.1–52.8 | 57.0 (50.2–57.0) | 119.6 |
+| Overall | 46.3–48.8 | 45.5 | 130.4 |
+
+**The 40 fps target is not met on every segment, and neither is it on `main`.** In the last run three segments read under 40 (1 season/s 34.5, 3 years/s 35.5, 10 years/s 39.2). Over five runs, 3 years/s never reached 40 (34.3 to 36.5), and `main` was at 37.3 and 38.0 on that segment, so the branch reads about 2 fps lower and most of the shortfall is inherited. Both builds miss the 60 fps floor on 9 of 10 segments (only the planet view holds it), as in the sprint's own table above.
+
+Where the time goes: with `--profile` on the 3 years/s segment the main thread's phases are the same in both builds (the snapshot's textures 3.9 ms a snapshot, 70 ms once; the places layout jobs up to 29 ms; the interface and the society view up to 53 and 30 ms), so the long frames that set the 1% low come from those bursts, not from the view. One optimisation round was tried: a cut-off that skips the far stones' two layers where fewer than 0.2% of cells hold a stone. It made no measurable difference and is not in the branch. The remaining ways to close the gap are to slice the places layout jobs and the snapshot's texture work, which belong to Part 2's main thread and were not touched here, or to give back some of the restored cost (the four cascades are the largest at 0.46 ms). That is left for Connie to decide, as the Frame time section already said of the shortfall.
+
+**Checks.** `tools/smoke-test.ps1 -NoBuild` (smoke and flow tests) passes on the final tree.
+
 ## Checks run
 
 - `tools/smoke-test.ps1 -NoBuild` (smoke and flow tests): pass at `d41c601` and on the final tree, including every new family's meshes, Low using `region_plain` and Medium and High using `region`, High's tree cards reaching 310 km, close trees casting and cards not, and the ground kinds and wetness matching across two loads.
@@ -148,11 +187,6 @@ A pop shows as a spike in the change between consecutive frames. On the five hor
 
 ## Known limits
 
-- **Cut for the old bar, to restore:**
-  - Ground kinds on the globe (beyond the region patch the far ground keeps the old biome colours).
-  - The far stones beyond the placed boulders.
-  - Four shadow cascades over the land.
-  - Ground cover at 70 km instead of 86 km.
 - **Snow versus salt.** The polar margin's snow still reads as snow, salt or pale sand to a first-time viewer.
 - **Inherited oddities** the reviewers noticed, present on `main` too:
   - Rivers that start or stop in the middle of a plain.
@@ -160,5 +194,4 @@ A pop shows as a spike in the change between consecutive frames. On the five hor
   - Translucent discs around villages.
   - Contour lines at the mid zoom.
 - **No autumn in the captures.** The reference save is paused in one season, so the autumn colouring was checked only in shader code and the art previews.
-- **Cascade switch.** Moving from orbit to the land changes from four shadow cascades to two at a fixed altitude, which can show as a small change in shadow sharpness during a long pullback.
 - **No live playtest.** Connie has not yet panned around freely in live play.

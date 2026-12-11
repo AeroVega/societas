@@ -32,6 +32,7 @@ varying vec3 v_life;       // life arrival, potential cover, wet ground
 varying vec4 v_society;    // soil water, fields, crop, flood
 varying float v_herds;     // sprint 10: herding camps (texture G)
 varying vec2 v_culture;    // pop density (0..1), frontier/war flag intensity
+varying vec4 v_ground;     // A Richer Landscape: the cell's bare ground (colour, rock share; ground_far)
 varying vec3 sphere_dir;
 
 void vertex() {
@@ -71,6 +72,12 @@ void vertex() {
 		v_culture = vec2(0.0);
 	}
 	v_annual_t = b.a;
+	v_ground = vec4(0.0);
+	if (ground_on > 0.0) {
+		vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
+		ground_weights(id, 1.0, g0, g1, g2);
+		v_ground = ground_far(g0, g1, g2, b.a, c.b);
+	}
 }
 
 void fragment() {
@@ -97,9 +104,7 @@ void fragment() {
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_elev, v_annual_t, v_rain, ice,
 			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 1400.0, vec2(0.0), 0.0,
-			0.0, // The globe draws no ground kinds (the region patch fades them out
-			// towards its edge), which keeps the dense globe mesh cheap.
-			ground_mix(vec4(0.0), vec4(0.0), vec4(0.0)), 0.0
+			0.0, ground_mix_far(v_ground, ground_on), 0.0
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;

@@ -206,6 +206,8 @@ struct GroundMix {
 	vec4 k1;         // sandstone, limestone, granite, basalt
 	vec4 k2;         // moraine, alluvium, shingle, (none)
 	float volcanic;  // 0 to 1: near a volcano or hotspot
+	vec4 far;        // the globe's form: bare-ground colour worked out per vertex, and how much of it is rock
+	float far_on;    // 1 when `far` is used instead of the weights
 };
 
 // From the three varyings ground_weights fills; `k2v.w` is the volcanic
@@ -216,6 +218,18 @@ GroundMix ground_mix(vec4 k0, vec4 k1, vec4 k2v) {
 	g.k1 = k1;
 	g.k2 = vec4(k2v.xyz, 0.0);
 	g.volcanic = k2v.w;
+	g.far = vec4(0.0);
+	g.far_on = 0.0;
+	return g;
+}
+
+// The globe's mix: seen from far off it needs only the ground's colour, so
+// its vertices work that out (ground_far) and pass one vec4, which keeps the
+// dense globe mesh cheap. `on` is ground_on.
+GroundMix ground_mix_far(vec4 far, float on) {
+	GroundMix g = ground_mix(vec4(0.0), vec4(0.0), vec4(0.0));
+	g.far = far;
+	g.far_on = on;
 	return g;
 }
 
@@ -267,7 +281,7 @@ vec3 ground_colour(GroundMix g, float annual_t, float annual_rain, float moistur
 	loam *= mix(vec3(0.90, 0.95, 1.06), vec3(1.08, 1.0, 0.90), regional.r);
 	vec3 col = g.k0.x * loam + g.k0.y * GK_PEAT + g.k0.z * GK_SAND + g.k0.w * GK_SALT
 		+ g.k1.x * GK_SANDSTONE + g.k1.y * GK_LIMESTONE + g.k1.z * GK_GRANITE + g.k1.w * GK_BASALT
-		+ g.k2.x * GK_MORAINE + g.k2.y * mix(GK_ALLUVIUM, GK_ALLUVIUM * 0.72, moisture) + g.k2.z * GK_SHINGLE;
+		+ g.k2.x * GK_MORAINE + g.k2.y * mix(GK_ALLUVIUM, GK_ALLUVIUM * 0.72, moisture) + g.k2.z * GK_SHINGLE + g.far.rgb;
 	col *= mix(0.92, 1.08, regional.g);
 	return mix(col, col * vec3(0.42, 0.40, 0.40), clamp(g.volcanic * 1.2, 0.0, 0.85) * (1.0 - g.k1.w));
 }
@@ -276,10 +290,18 @@ vec3 ground_colour(GroundMix g, float annual_t, float annual_rain, float moistur
 // granite under till, sandstone under sand, `fallback` (the climate's rock)
 // under soils.
 vec3 ground_rock(GroundMix g, vec3 fallback) {
-	float own = g.k1.x + g.k1.y + g.k1.z + g.k1.w + g.k2.x + g.k0.z + g.k0.w;
+	float own = g.k1.x + g.k1.y + g.k1.z + g.k1.w + g.k2.x + g.k0.z + g.k0.w + g.far.a;
 	vec3 rock = g.k1.x * GK_SANDSTONE + g.k1.y * GK_LIMESTONE + g.k1.z * GK_GRANITE + g.k1.w * GK_BASALT * 1.4
-		+ g.k2.x * GK_GRANITE + (g.k0.z + g.k0.w) * GK_SANDSTONE * 1.05;
+		+ g.k2.x * GK_GRANITE + (g.k0.z + g.k0.w) * GK_SANDSTONE * 1.05 + g.far.rgb * g.far.a;
 	return rock + fallback * (1.0 - own);
+}
+
+// The globe's per-vertex form of a cell's kind (see ground_mix_far): the
+// bare ground's colour by the cell's climate, and how much of it is rock.
+vec4 ground_far(vec4 k0, vec4 k1, vec4 k2v, float annual_t, float annual_rain) {
+	GroundMix g = ground_mix(k0, k1, k2v);
+	vec3 col = ground_colour(g, annual_t, annual_rain, smoothstep(120.0, 2200.0, annual_rain), vec3(0.5));
+	return vec4(col, k1.x + k1.y + k1.z + k1.w + k2v.x);
 }
 
 // Strata: bands of rock by height (about 85 m and 23 m apart, wavering), each
@@ -341,6 +363,37 @@ vec3 far_canopy(vec3 floor_col, vec2 lp, float px, vec2 sun2, float density, flo
 	if (t > 0.01) {
 		vec3 b = crown_colour(crown_layer(lp / (size * 2.0) + 17.3, sun2, conifer, density, con), con, floor_col, leaf, needle, autumn, snow);
 		a = mix(a, b, t);
+	}
+	return a;
+}
+
+// Far stones and scree: small round stones with a lit top and a shadow,
+// `share` of the cells holding one; one layer of cells one unit across.
+vec3 stone_layer(vec3 col, vec2 p, vec2 sun2, float share, vec3 stone, float snow) {
+	vec2 i = floor(p);
+	vec2 hh = hash22(i);
+	float present = step(hash12(i + 3.3), share);
+	vec2 r = p - (i + 0.3 + 0.4 * hh);
+	float rad = mix(0.14, 0.30, hh.y);
+	float body = (1.0 - smoothstep(rad * 0.75, rad, length(r))) * present;
+	float shade = (1.0 - smoothstep(rad * 0.6, rad * 1.05, length(r + sun2 * rad * 0.5))) * present;
+	float lit = clamp(dot(r, sun2) / rad, -1.0, 1.0);
+	vec3 s = stone * mix(0.62, 1.25, lit * 0.5 + 0.5) * mix(0.85, 1.12, hh.x);
+	s = mix(s, vec3(0.88, 0.91, 0.95), snow * smoothstep(-0.2, 0.4, lit));
+	col *= 1.0 - 0.35 * shade * (1.0 - body);
+	return mix(col, s, body);
+}
+
+// Stones a few pixels across wherever the camera is, blended between two
+// sizes an octave apart like the crowns.
+vec3 far_stones(vec3 col, vec2 lp, float px, vec2 sun2, float share, vec3 stone, float snow) {
+	float level = log2(max(px * 4.0 / 0.05, 1.0));
+	float l0 = floor(level);
+	float t = smoothstep(0.66, 1.0, level - l0);
+	float size = 0.05 * exp2(l0);
+	vec3 a = stone_layer(col, lp / size + 41.7, sun2, share, stone, snow);
+	if (t > 0.01) {
+		a = mix(a, stone_layer(col, lp / (size * 2.0) + 9.1, sun2, share, stone, snow), t);
 	}
 	return a;
 }
@@ -503,7 +556,7 @@ PlanetSurface evaluate_true_colour_surface(
 		sun2 = sun2 / max(length(sun2), 1e-4);
 
 		// A Richer Landscape: the ground kinds, sharpened into ragged patches.
-		float kinds_on = clamp(dot(gm.k0 + gm.k1 + gm.k2, vec4(1.0)), 0.0, 1.0);
+		float kinds_on = clamp(dot(gm.k0 + gm.k1 + gm.k2, vec4(1.0)) + gm.far_on, 0.0, 1.0);
 		// Five flat noise samples serve all the ground's detail below (each
 		// texture read counts on a full-screen patch).
 		// `detail` is a literal 0 from the globe, which is seen from far off:
@@ -545,7 +598,7 @@ PlanetSurface evaluate_true_colour_surface(
 				* (1.0 - smoothstep(0.15, 0.55, ice));
 		// With ground kinds, a wide beach only where the shore is sand or
 		// shingle; deltas and loamy coasts keep their silt and their plants.
-		beach_mask *= mix(1.0, clamp(g.k0.z + g.k2.z + g.k0.w + g.k1.w + 0.3, 0.0, 1.0), kinds_on);
+		beach_mask *= mix(1.0, clamp(g.k0.z + g.k2.z + g.k0.w + g.k1.w + 0.3 + g.far_on, 0.0, 1.0), kinds_on);
 		vec3 coastal_sand = vec3(0.76, 0.68, 0.52) * mix(0.91, 1.08, n_meso.b);
 		// Shingle shores (cold or steep coasts, GroundKind) are pebbles, not sand.
 		float pebbles = g.k2.z + g.k2.x * 0.5;
@@ -665,11 +718,13 @@ PlanetSurface evaluate_true_colour_surface(
 			+ kinds_rock, 0.0, 1.0);
 		float bw = boulder_gate * rock_pot * (1.0 - clamp(ice * 0.65, 0.0, 0.85)) * (1.0 - smoothstep(0.45, 0.85, plants)) * smoothstep(0.36, 0.76, ridge_val * 0.55 + n_meso.b * 0.45) * (1.0 - clamp(soc.g * 1.4, 0.0, 1.0));
 		land_col = mix(land_col, mix(tc_rock_high.rgb * 0.74, tc_rock_dry.rgb * 0.66, n_macro.g), bw * 0.45);
-		// Beyond the instanced boulders' far edge, stony ground only greys
-		// toward the stone (drawn stones there cost a fifth of the terrain's
-		// frame time for a few pixels each).
-		float share = boulder_gate * rock_pot * 0.55 * (1.0 - smoothstep(0.45, 0.85, plants)) * (1.0 - clamp(soc.g * 1.4, 0.0, 1.0));
-		land_col = mix(land_col, mix(alpine_rock, tc_rock_high.rgb, 0.4) * 0.80, share * 0.30);
+		// Beyond the instanced boulders' far edge: the stones themselves, small
+		// and lit, out to the horizon (snow-capped in the cold).
+		if (boulder_gate > 0.001) {
+			float share = boulder_gate * rock_pot * 0.55 * (1.0 - smoothstep(0.45, 0.85, plants)) * (1.0 - clamp(soc.g * 1.4, 0.0, 1.0));
+			vec3 stone = mix(alpine_rock, tc_rock_high.rgb, 0.4) * 0.92;
+			land_col = far_stones(land_col, lp, px_km, sun2, share, stone, smoothstep(0.1, 0.5, ice));
+		}
 
 		// Society fields, seasonal soil moisture, and river-plain floods (Part 2).
 		// Sprint 10: the season's soil water and floods as before; fields as

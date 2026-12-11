@@ -25,8 +25,8 @@ enum { CLASS_TREE, CLASS_ROCK, CLASS_COVER, CLASS_BANK }
 const CLASS_SPECS := [
 	{"bands": [24.0, 72.0, 270.0], "blend": [5.0, 15.0, 40.0], "fade": 40.0, "cards": true},    # trees (were 168 km out)
 	{"bands": [24.0, 74.0, 274.0], "blend": [5.0, 15.0, 40.0], "fade": 40.0, "cards": true},    # rocks (were 175 km out)
-	{"bands": [26.0, 70.0, 70.0], "blend": [5.0, 12.0, 12.0], "fade": 22.0, "cards": false},      # ground cover
-	{"bands": [26.0, 70.0, 70.0], "blend": [5.0, 12.0, 12.0], "fade": 22.0, "cards": false},    # bank stones
+	{"bands": [28.0, 86.0, 86.0], "blend": [5.0, 14.0, 14.0], "fade": 24.0, "cards": false},      # ground cover
+	{"bands": [28.0, 86.0, 86.0], "blend": [5.0, 14.0, 14.0], "fade": 24.0, "cards": false},    # bank stones
 ]
 const FAR_TILE := 1 << 12          # in a tile's band bits: it lies far out, its tree cards use the thinned set
 const FAR_TILE_FRAC := 0.8
@@ -34,6 +34,8 @@ const FAR_COMMIT_MS := 1500
 const LOW_SPECS := [
 	{"bands": [24.0, 72.0, 168.0], "blend": [5.0, 15.0, 32.0], "fade": 30.0, "cards": true},
 	{"bands": [24.0, 74.0, 175.0], "blend": [5.0, 15.0, 32.0], "fade": 30.0, "cards": true},
+	{"bands": [26.0, 70.0, 70.0], "blend": [5.0, 12.0, 12.0], "fade": 22.0, "cards": false},      # ground cover
+	{"bands": [26.0, 70.0, 70.0], "blend": [5.0, 12.0, 12.0], "fade": 22.0, "cards": false},      # bank stones
 ]
 const FAR_THIN_KM := 150.0          # the far tree card thins out from here to its outer edge (scenery.gdshader thin_range)
 const TILE_REACH := TILE_KM * 0.73     # tile diagonal from its centre, including placement jitter
@@ -135,8 +137,8 @@ static func class_of(fam: String) -> int:
 
 static func class_spec(cls: int, rs: float) -> Dictionary:
 	var sp: Dictionary = CLASS_SPECS[cls]
-	if GraphicsQuality.level() == GraphicsQuality.LOW and cls <= CLASS_ROCK:
-		sp = LOW_SPECS[cls]   # Low keeps Far-View's reach: the far cards are what its horizon views pay for
+	if GraphicsQuality.level() == GraphicsQuality.LOW:
+		sp = LOW_SPECS[cls]   # Low keeps its own reach: Far-View's for trees and rocks (the far cards are what its horizon views pay for), the old 26 and 70 km for cover and banks
 	var b: Array = sp["bands"]
 	var bl: Array = sp["blend"]
 	return {
