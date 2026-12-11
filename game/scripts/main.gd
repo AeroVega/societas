@@ -1320,7 +1320,11 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 				var d: float = region_view.camera.global_position.distance_to(region_view.target)
 				shadow_dist = lerpf(shadow_dist, clampf(d * 3.2, 0.012, 0.5), land)
 			sun_light.directional_shadow_max_distance = shadow_dist
-			var two := sun_light.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			# Two cascades over the land (four from orbit): the land's shadows are the costliest thing in
+			# the close views, and two sharp near cascades read as well as four.
+			var want_two := land > 0.5 or int(GraphicsQuality.value("shadow_splits")) < 4
+			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if want_two else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			var two := want_two
 			sun_light.directional_shadow_split_1 = lerpf(0.08, 0.34 if two else 0.12, land)
 			sun_light.directional_shadow_split_2 = lerpf(0.22, 0.3, land)
 			sun_light.directional_shadow_split_3 = lerpf(0.50, 0.6, land)

@@ -25,13 +25,18 @@ enum { CLASS_TREE, CLASS_ROCK, CLASS_COVER, CLASS_BANK }
 const CLASS_SPECS := [
 	{"bands": [24.0, 72.0, 270.0], "blend": [5.0, 15.0, 40.0], "fade": 40.0, "cards": true},    # trees (were 168 km out)
 	{"bands": [24.0, 74.0, 274.0], "blend": [5.0, 15.0, 40.0], "fade": 40.0, "cards": true},    # rocks (were 175 km out)
-	{"bands": [28.0, 86.0, 86.0], "blend": [5.0, 12.0, 12.0], "fade": 26.0, "cards": false},      # ground cover
-	{"bands": [28.0, 80.0, 80.0], "blend": [5.0, 12.0, 12.0], "fade": 24.0, "cards": false},    # bank stones
+	{"bands": [26.0, 70.0, 70.0], "blend": [5.0, 12.0, 12.0], "fade": 22.0, "cards": false},      # ground cover
+	{"bands": [26.0, 70.0, 70.0], "blend": [5.0, 12.0, 12.0], "fade": 22.0, "cards": false},    # bank stones
 ]
+const FAR_TILE := 1 << 12          # in a tile's band bits: it lies far out, its tree cards use the thinned set
+const FAR_TILE_FRAC := 0.8
+const FAR_COMMIT_MS := 1500
 const FAR_THIN_KM := 150.0          # the far tree card thins out from here to its outer edge (scenery.gdshader thin_range)
 const TILE_REACH := TILE_KM * 0.73     # tile diagonal from its centre, including placement jitter
 const TILES_PER_FRAME := 1          # sampled per frame (the core's calls run on the main thread)
 const RESCAN_S := 0.25
+const REBUILD_SLICE_US := 250
+const SCAN_SLICE_US := 200          # a frame's share of the tile scan
 const REBUILD_S := 0.23             # new tiles and band changes are drawn at most this often
 const UPLOAD_US := 300             # buffer uploads a frame (µs)
 const MAX_TILES := 2600             # tiles held before the farthest out of sight are forgotten
@@ -101,6 +106,11 @@ var _seen_version := -1
 var _uploads := {}                  # mesh key -> [signature, tile parts] to be uploaded
 var _mk_sig := {}               # mesh key -> the tiles and bands its buffer holds
 var _band_spec_key := ""
+var _far_commit_ms := 0
+var _rb := {}                       # a sliced rebuild under way
+var _up := {}                       # the buffer being joined for upload
+var _sc_on := false              # a sliced scan is under way
+var _sc := {}
 static var _variants_cache := {}
 var _item_meta := {}            # item key -> [shift, LOD0 mk, LOD1 mk, CARD mk]
 
@@ -118,8 +128,6 @@ static func class_of(fam: String) -> int:
 
 static func class_spec(cls: int, rs: float) -> Dictionary:
 	var sp: Dictionary = CLASS_SPECS[cls]
-	if OS.has_environment("SC_FARMAIN") and cls <= CLASS_ROCK: # TEMPDEBUG
-		sp = {"bands": [24.0, 72.0 if cls == 0 else 74.0, 168.0 if cls == 0 else 175.0], "blend": [5.0, 15.0, 32.0], "fade": 30.0, "cards": true}
 	var b: Array = sp["bands"]
 	var bl: Array = sp["blend"]
 	return {
@@ -161,7 +169,6 @@ func setup(main_node: Node) -> void:
 
 
 func _make(key: String, mat: ShaderMaterial) -> void:
-	if OS.has_environment("SC_NOCOVER") and (SceneryAssets.COVER_FAMILIES.has(String(key).get_slice("/", 0)) or String(key).begins_with("bank_stones")): return # TEMPDEBUG
 	var inst := MultiMeshInstance3D.new()
 	inst.name = key.replace("/", "_")
 	var mm := MultiMesh.new()
@@ -175,7 +182,6 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 	# cards and the ground cover do not (their shadow is the ground's own shading).
 	var near_lod := String(key).ends_with("/LOD0") or String(key).ends_with("/LOD1")
 	var casts := near_lod and class_of(String(key).get_slice("/", 0)) != CLASS_COVER
-	if OS.has_environment("SC_NOSHADOW"): casts = false # TEMPDEBUG
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(inst)
@@ -183,6 +189,9 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 
 
 func clear() -> void:
+	_sc_on = false
+	_rb = {}
+	_up = {}
 	_tiles.clear()
 	_pending.clear()
 	_lock.lock()
@@ -234,17 +243,23 @@ func _step() -> void:
 	if cam == null:
 		return
 	var now := Time.get_ticks_msec()
-	if now - _scan_ms >= RESCAN_S * 1000.0 or cam.global_position.distance_to(_last_cam) * _planet_km > 8.0:
+	if _sc_on:
+		var ts := Time.get_ticks_usec()
+		_scan_step(true)
+		main._prof("scenery_scan", ts)
+	elif now - _scan_ms >= RESCAN_S * 1000.0 or cam.global_position.distance_to(_last_cam) * _planet_km > 8.0:
 		_scan_ms = now
 		_last_cam = cam.global_position
 		var ts := Time.get_ticks_usec()
-		_scan(cam)
+		_scan_begin(cam)
 		main._prof("scenery_scan", ts)
+	elif not _rb.is_empty():
+		_rebuild_if_changed()
 	elif _dirty and now - _rebuild_ms >= REBUILD_S * 1000.0:
 		_rebuild_ms = now
 		_dirty = false
 		_rebuild_if_changed()
-	elif not _uploads.is_empty():
+	elif not _uploads.is_empty() or not _up.is_empty():
 		_upload()
 	else:
 		_request()
@@ -317,7 +332,16 @@ func _local_km(dir: Vector3) -> Vector2:
 # Which tiles are wanted, and at which band: those within the far band of the
 # camera that the camera can see, scanning around the sub-camera point so
 # oblique horizon views never clip foreground tiles.
+# The scan runs in slices (a few columns of tiles a frame) so the wider reach costs no one frame a
+# spike; _scan() runs it whole, for the capture drivers.
 func _scan(cam: Camera3D) -> void:
+	_scan_begin(cam)
+	while _sc_on:
+		_scan_step(false)
+
+
+func _scan_begin(cam: Camera3D) -> void:
+	_sc_on = false
 	var rv = main.region_view
 	var rs := GraphicsQuality.range_scale()
 	var specs := []
@@ -350,7 +374,34 @@ func _scan(cam: Camera3D) -> void:
 	var vp := Vector2.ZERO if has_frustum else get_viewport().get_visible_rect().size
 	var assign := {}
 	var want: Array = []
-	for i in range(i0, i1 + 1):
+	_sc = {"cam": cam, "specs": specs, "max_far": max_far, "cam_pos": cam_pos, "c_xy": c_xy, "reach_sq": reach_sq, "i": i0, "i1": i1,
+		"j0": j0, "j1": j1, "patch_lim_sq": patch_lim_sq, "planes": planes, "has_frustum": has_frustum, "tile_r": tile_r, "vp": vp,
+		"assign": {}, "want": []}
+	_sc_on = true
+
+
+func _scan_step(sliced: bool) -> void:
+	var t0 := Time.get_ticks_usec()
+	var cam: Camera3D = _sc["cam"]
+	var specs: Array = _sc["specs"]
+	var max_far: float = _sc["max_far"]
+	var cam_pos: Vector3 = _sc["cam_pos"]
+	var c_xy: Vector2 = _sc["c_xy"]
+	var reach_sq: float = _sc["reach_sq"]
+	var i1: int = _sc["i1"]
+	var j0: int = _sc["j0"]
+	var j1: int = _sc["j1"]
+	var patch_lim_sq: float = _sc["patch_lim_sq"]
+	var planes: Array[Plane] = _sc["planes"]
+	var has_frustum: bool = _sc["has_frustum"]
+	var tile_r: float = _sc["tile_r"]
+	var vp: Vector2 = _sc["vp"]
+	var assign: Dictionary = _sc["assign"]
+	var want: Array = _sc["want"]
+	for i in range(int(_sc["i"]), i1 + 1):
+		if sliced and Time.get_ticks_usec() - t0 > SCAN_SLICE_US:
+			_sc["i"] = i
+			return
 		var cx := (i + 0.5) * TILE_KM
 		var dx := cx - c_xy.x
 		var dx_sq := dx * dx
@@ -393,19 +444,40 @@ func _scan(cam: Camera3D) -> void:
 						bands |= 1 << (band + cls * 3)
 			if bands == 0:
 				continue
+			if d - TILE_REACH >= FAR_TILE_FRAC * (float(specs[0]["bands"][2]) + float(specs[0]["blend"][2])):
+				bands |= FAR_TILE   # its tree cards draw thinned (the shader thins them by distance as well)
 			assign[key] = bands
 			if not _pending.has(key) and not _tiles.has(key):
 				want.append([d, key])
 	want.sort_custom(func(a, b): return a[0] < b[0])
 	_wanted = want
+	_sc_on = false
+	_sc = {}
 	# Forget tiles well out of sight once many are held (they are sampled again if wanted).
 	if _tiles.size() > MAX_TILES:
 		for key in _tiles.keys():
 			if not assign.has(key) and cam_pos.distance_to(_tiles[key]["centre"]) * _planet_km > max_far * 1.25:
 				_tiles.erase(key)
 	if assign != _assign:
-		_assign = assign
-		_dirty = true
+		# A change among the far tiles only is committed at most every FAR_COMMIT_MS: each commit
+		# re-uploads whole card buffers, and out there nothing depends on it at once.
+		var near_change := false
+		for k in assign:
+			var was: int = _assign.get(k, 0)
+			if assign[k] != was and ((assign[k] & FAR_TILE) == 0 or (was & FAR_TILE) == 0):
+				near_change = true
+				break
+		if not near_change:
+			for k in _assign:
+				if not assign.has(k) and (int(_assign[k]) & FAR_TILE) == 0:
+					near_change = true
+					break
+		var now := Time.get_ticks_msec()
+		if near_change or now - _far_commit_ms >= FAR_COMMIT_MS:
+			if not near_change:
+				_far_commit_ms = now
+			_assign = assign
+			_dirty = true
 
 
 func _request() -> void:
@@ -798,7 +870,16 @@ static func _add(items: Dictionary, key: String, at: Vector3, s: float, yaw: flo
 
 func _finish(job: Dictionary, items: Dictionary) -> void:
 	_lock.lock()
-	_done[job["key"]] = {"centre": job["centre"], "items": items, "geo": job["geo"]}
+	var far := {}
+	for k in items:
+		if String(k).begins_with("tree_"):
+			var a: PackedFloat32Array = items[k]
+			var f := PackedFloat32Array()
+			for o in range(0, a.size(), 16):
+				if fposmod(a[o + 14] * 7.31 + 0.19, 1.0) <= 0.5:
+					f.append_array(a.slice(o, o + 16))
+			far[k] = f
+	_done[job["key"]] = {"centre": job["centre"], "items": items, "far": far, "geo": job["geo"]}
 	_lock.unlock()
 
 
@@ -821,25 +902,38 @@ func _collect() -> void:
 	_dirty = true
 
 
+# Sliced like the scan: the tiles are gathered into per-mesh lists a few at a time, so no frame pays for all.
 func _rebuild_if_changed() -> void:
 	var ts := Time.get_ticks_usec()
-	var keys := _assign.keys()
-	keys.sort()
-	var parts := PackedInt32Array()
-	for k in keys:
-		if _tiles.has(k):
-			parts.append(_tiles[k]["id"])
-			parts.append(_assign[k])
-	var sig := "%d:%d" % [hash(parts), parts.size()]
-	if sig == _bands_key:
-		return
-	_bands_key = sig
-	var bufs := {}
-	for k in keys:
-		if not _tiles.has(k):
+	if _rb.is_empty():
+		var keys := _assign.keys()
+		keys.sort()
+		var parts := PackedInt32Array()
+		var bandv := []
+		var live := []
+		for k in keys:
+			if _tiles.has(k):
+				parts.append(_tiles[k]["id"])
+				parts.append(_assign[k])
+				live.append(k)
+				bandv.append(_assign[k])
+		var sig := "%d:%d" % [hash(parts), parts.size()]
+		if sig == _bands_key:
+			return
+		_bands_key = sig
+		_rb = {"keys": live, "bands": bandv, "i": 0, "bufs": {}}
+	var keys: Array = _rb["keys"]
+	var bandv: Array = _rb["bands"]
+	var bufs: Dictionary = _rb["bufs"]
+	var i: int = _rb["i"]
+	while i < keys.size():
+		if Time.get_ticks_usec() - ts > REBUILD_SLICE_US:
+			break
+		var bands: int = bandv[i]
+		var t: Dictionary = _tiles.get(keys[i], {})
+		i += 1
+		if t.is_empty():
 			continue
-		var bands: int = _assign[k]
-		var t: Dictionary = _tiles[k]
 		for item in t["items"]:
 			var meta: Array = _item_meta.get(item, [])
 			if meta.is_empty():
@@ -853,35 +947,52 @@ func _rebuild_if_changed() -> void:
 				var mk: String = meta[band + 1]
 				if not bufs.has(mk):
 					bufs[mk] = [[], []]
-				bufs[mk][0].append(t["items"][item])
-				bufs[mk][1].append(t["id"])
-	for mk in _mmi:
-		var e: Array = bufs.get(mk, [[], []])
-		var sig_mk := "%d:%d" % [hash(e[1]), (e[1] as Array).size()]
-		if sig_mk == _mk_sig.get(mk, "-"):
-			_uploads.erase(mk)
-			continue  # the same tiles at the same band: the buffer stands
-		_uploads[mk] = [sig_mk, e[0]]
+				var thin: bool = band == 2 and (bands & FAR_TILE) != 0 and (t["far"] as Dictionary).has(item)
+				bufs[mk][0].append(t["far"][item] if thin else t["items"][item])
+				bufs[mk][1].append(t["id"] * 2 + (1 if thin else 0))
+	_rb["i"] = i
+	if i >= keys.size():
+		for mk in _mmi:
+			var e: Array = bufs.get(mk, [[], []])
+			var sig_mk := "%d:%d" % [hash(e[1]), (e[1] as Array).size()]
+			if sig_mk == _mk_sig.get(mk, "-"):
+				_uploads.erase(mk)
+				continue  # the same tiles at the same band: the buffer stands
+			_uploads[mk] = [sig_mk, e[0]]
+		_rb = {}
 	main._prof("scenery_rebuild", ts)
 
 
-# Uploads the changed buffers for up to UPLOAD_US a frame: a long frame lets
+# Uploads the changed buffers, joining each one's parts a slice at a time: a long frame lets
 # the GPU slow its clock, and the frames after it pay for that.
 func _upload() -> void:
 	var ts := Time.get_ticks_usec()
-	while not _uploads.is_empty() and Time.get_ticks_usec() - ts < UPLOAD_US:
-		var mk: String = _uploads.keys()[0]
-		var upload: Array = _uploads[mk]
-		_uploads.erase(mk)
-		_mk_sig[mk] = upload[0]
-		var mm: MultiMesh = (_mmi[mk] as MultiMeshInstance3D).multimesh
-		var b := PackedFloat32Array()  # (packed arrays copy on access: join into a local)
-		for part in upload[1]:
-			b.append_array(part)
+	while Time.get_ticks_usec() - ts < UPLOAD_US:
+		if _up.is_empty():
+			if _uploads.is_empty():
+				break
+			var mk: String = _uploads.keys()[0]
+			var upload: Array = _uploads[mk]
+			_uploads.erase(mk)
+			_up = {"mk": mk, "sig": upload[0], "parts": upload[1], "i": 0, "b": PackedFloat32Array()}
+		var parts: Array = _up["parts"]
+		var b: PackedFloat32Array = _up["b"]   # (packed arrays copy on access: join into a local)
+		var i: int = _up["i"]
+		while i < parts.size() and Time.get_ticks_usec() - ts < UPLOAD_US:
+			b.append_array(parts[i])
+			i += 1
+		if i < parts.size():
+			_up["b"] = b
+			_up["i"] = i
+			break
+		var mk2: String = _up["mk"]
+		_mk_sig[mk2] = _up["sig"]
+		var mm: MultiMesh = (_mmi[mk2] as MultiMeshInstance3D).multimesh
 		var count := b.size() / 16
 		instances_drawn += count - mm.instance_count
 		if mm.instance_count != count:
 			mm.instance_count = count
 		if count > 0:
 			mm.buffer = b
+		_up = {}
 	main._prof("scenery_upload", ts)
