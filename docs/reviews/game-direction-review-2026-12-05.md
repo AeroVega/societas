@@ -154,7 +154,7 @@ The modes should be lenses, not three independent games. They should share the s
 
 ## 7. Sandbox aspirations and player-authored stories
 
-The long-term experience should support choose-your-own-adventure play. There should be no mandatory race to multiplanetary development and no single required definition of a successful world.
+The long-term experience should support choose-your-own-adventure play, with no single required definition of a successful world.
 
 Possible aspirations include:
 
@@ -163,34 +163,13 @@ Possible aspirations include:
 - Watch civilizations compete, trade, fight, fracture or reunite.
 - Guide a society toward important technological milestones without directly controlling it.
 - See isolated societies develop independently behind geographic barriers.
-- Watch a civilization spread beyond its original homeland or eventually become multiplanetary.
 - Allow a world to run for immense spans of time and discover what history leaves behind.
 
 These are examples, not a fixed checklist or a promise that each requires a separate quest system. The player may pursue one, several, or none. The world should remain interesting when the player simply watches.
 
-## 8. Scoring: living world versus world legacy
+## 8. Scoring: living conditions
 
-The existing population, prosperity of the poorest and happiness measures answer a present-tense question: **how are the inhabitants doing now?** They should not also be forced to represent the quality of the world's entire history.
-
-The leading proposal is to distinguish:
-
-- **Living world:** current wellbeing and conditions.
-- **World legacy:** the depth, diversity and consequence of the history that has unfolded.
-
-Potential legacy dimensions:
-
-- **Longevity:** meaningful history across long spans, not simply an old clock.
-- **Diversity:** distinct environments, societies and ways of life.
-- **Complexity:** meaningful relationships, trade, migration, divergence and interaction.
-- **Transformation:** consequential change over time.
-- **Adaptation and resilience:** societies responding to pressures, disasters and changing conditions.
-- **Legacy:** visible or documented traces that remain and influence later history.
-
-These are candidate dimensions, not an approved formula. Avoid rewarding raw civilization counts, event spam, arbitrary conflict or collapse for its own sake. A peaceful world should be able to develop a rich legacy; a world shaped by conflict should also be able to develop a rich legacy if its events and consequences are meaningful.
-
-A young, prosperous world may have high present wellbeing and a modest legacy. An ancient world whose societies have disappeared may have a rich legacy and low present wellbeing. These scores can diverge without contradiction.
-
-Prototype the dimensions against deliberately different histories before deciding whether they should be separate measures, a composite, or a set of player-facing achievements.
+The existing population, prosperity of the poorest and happiness measures answer a present-tense question: **how are the inhabitants doing now?**
 
 ## 9. Consequences and design guardrails
 
@@ -219,8 +198,7 @@ Recommended sequence for future planning:
 4. Define the minimum persistent-history model. Decide which events, place states and inherited adaptations must be retained to reproduce a meaningful history without storing every transient detail.
 5. Prototype historical visual layers and asset families. Start with a few biomes and a small number of settlement states; measure rendering cost before broadening.
 6. Prototype the three presentation lenses. Test whether they help players shift naturally between watching, acting and understanding the past.
-7. Prototype legacy scoring against contrasting worlds, including long-lived societies, peaceful multi-civilization worlds, worlds with migration and mergers, and worlds where earlier civilizations disappear.
-8. Add optional aspirations only after the sandbox loop is compelling. They should help players articulate what they want to see, not prescribe a single correct playthrough.
+7. Add optional aspirations only after the sandbox loop is compelling. They should help players articulate what they want to see, not prescribe a single correct playthrough.
 
 ## 11. Questions that remain open
 
@@ -231,7 +209,6 @@ Recommended sequence for future planning:
 - Which asset variants can be generated or combined cheaply while still making biomes and histories visibly distinct?
 - What are the actual boundaries and shared tools of Observer, Strategist and Historical?
 - How should historical inspection interact with save/load, time controls and the live simulation?
-- Which dimensions of legacy feel meaningful to players, and how should they be measured?
 - How can player-defined aspirations remain open-ended rather than becoming a rigid checklist?
 - What happens when a civilization disappears but its descendants, neighbors or landscape preserve parts of its history?
 
@@ -240,7 +217,6 @@ Recommended sequence for future planning:
 - It does not prescribe implementation scope, sequencing or branch choices for future work.
 - It does not prescribe a particular civilization model, memory data structure or asset pipeline.
 - It does not finalize the three presentation modes.
-- It does not finalize legacy metrics, weights or a composite score.
 - It does not make every example aspiration a required feature.
 - It does not reward extinction, war or collapse as goals in themselves.
 - It does not remove the geography pillar or authorize direct control of inhabitants.

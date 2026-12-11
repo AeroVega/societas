@@ -31,7 +31,8 @@ bool Survival::load(ByteReader &r, int cells) {
         food_event > static_cast<uint8_t>(Provision::Recovered) || (cache_cell < 0) != (cached_food() == 0.0) ||
         !std::isfinite(cached_food()))
         return false;
-    home = static_cast<Home>(site);
+    // Value 0 was the removed legacy home; read old saves as an established village.
+    home = site == 0 ? Home::Village : static_cast<Home>(site);
     fire = (flags & 1) != 0;
     insulated = (flags & 2) != 0;
     preserve = (flags & 4) != 0;
@@ -127,7 +128,6 @@ double survival_capacity(const Group &g) {
 
 double survival_need(const Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
     const Survival &h = g.survival;
-    if (h.home == Home::Legacy) return 1.0;
     const double protection = (h.home == Home::Village ? 0.60 : h.insulated ? 0.44 : 0.12) + (h.fire ? 0.23 : 0.0);
     return 1.0 + 0.32 * cold(y, w, sy) * (1.0 - protection);
 }
@@ -160,7 +160,6 @@ double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &
 
 void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
     Survival &h = g.survival;
-    if (h.home == Home::Legacy) return;
     if (h.cache_cell >= 0) {
         const SeasonWeather away = x.world.season_weather(h.cache_cell, x.s.year_index(), x.s.season,
                                     x.s.season_start_years, x.s.season_end_years(), x.s.events);
@@ -189,7 +188,6 @@ void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather 
 
 void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
     Survival &h = g.survival;
-    if (h.home == Home::Legacy) return;
     const double n = g.population;
     const double water = flood(y, w);
     const double stored = g.stores / n;
@@ -339,7 +337,7 @@ void survival_moves(Ctx &x) {
             if (taken.count(cell)) continue;
             const LandYield &there = world.land(cell);
             if (!there.settle) continue;
-            if (past_known_edge(world, g, cell)) continue;
+            if (past_known_edge(world, cell)) continue;
             const SeasonWeather weather = outlook(cell);
             traveller.way = g.way == Way::Herding ? mobile_way(there) : Way::Foraging;
             const double food = survival_gather(traveller, there, weather, sy) / g.population;

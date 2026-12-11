@@ -13,6 +13,7 @@
 
 ## Engineering
 
+- Follow `docs/development-guide.md` for player-focused development and proportionate verification.
 - Read the applicable project instructions and relevant code, contracts, and workflows before changing behavior. Understand current behavior before replacing it.
 - Prefer the smallest complete change. Keep one source of truth, reduce needless layers and state, and preserve useful boundaries and external contracts.
 - Validate untrusted data at system boundaries. Design state-changing operations to recover safely from retries and partial completion.
@@ -28,4 +29,7 @@
 
 - For significant changes, define the observable outcome and likely regression risks before implementation.
 - Choose checks that can show whether the changed behavior works. Inspect the complete diff before handoff.
+- Treat failed, noisy, unavailable or inconclusive checks as evidence to report, not a mandate to keep trying until they pass. Investigate with a bounded, relevant check; stop when further attempts lack a distinct hypothesis or exceed the task's agreed limits. Preserve failures and conditions in the handoff, including failed attempts before a passing retry.
+- Do not weaken tests, reduce game quality, delete data, alter the machine or stop unrelated processes to obtain a passing result. Protect existing work and player data. Ask before an action that would discard another person's work or change their environment.
+- Performance targets guide decisions; an inherited miss or an untrustworthy measurement does not authorize harmful changes. Follow the retry and optimization limits in `docs/sprints/README.md`, including across agent handoffs.
 - Report what changed and why, checks actually run and their results, known limits, and remaining work.

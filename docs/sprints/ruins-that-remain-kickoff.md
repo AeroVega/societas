@@ -35,7 +35,7 @@ Record the source commit, Windows build, seeds, saves and hardware. Read:
 
 ## Scope and boundaries
 
-No random or decorative ruins. No per-person memory. Ruins do not give resources, score or a gameplay reward; they carry evidence and story. The player cannot place or remove them. Keep the existing save promises or bump the version explicitly and record it. Keep High at or above 60 fps at the 1% low with the simulation running (see the [shared direction](README.md#shared-direction-for-future-sprints)).
+No random or decorative ruins. No per-person memory. Ruins do not give resources, score or a gameplay reward; they carry evidence and story. The player cannot place or remove them. Keep the existing save promises or bump the version explicitly and record it. Assess performance according to the [shared direction](README.md#shared-direction-for-future-sprints).
 
 ## Prove it
 

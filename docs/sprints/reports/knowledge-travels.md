@@ -14,7 +14,7 @@ Not done here: a technology tree, a research currency, player teaching, or a tec
 
 ## The four dimensions and how they relate
 
-The model lives in `sim/core/include/societas/sim/culture.h` and `sim/core/src/sim/culture.cpp`. Its numbers are in the header, each with a comment; the technical design's decision log summarises them.
+The model lives in `sim/core/include/societas/sim/culture.h` and `sim/core/src/sim/culture.cpp`. Its numbers are in the header, each with a comment; this report records the design and implementation history.
 
 **Practices** are things a village does. There are five, each with a real effect in the existing rules:
 

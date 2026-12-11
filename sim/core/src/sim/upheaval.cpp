@@ -471,7 +471,7 @@ void strike(Ctx &x, const GroundMap &g, const Upheaval &u) {
             grp.grown *= 1.0 - (km <= core ? 1.0 : 0.6 * fall);
             grp.grown_natural *= 1.0 - (km <= core ? 1.0 : 0.6 * fall);
         } else {
-            const bool walls = grp.survival.home == Home::Village || grp.survival.home == Home::Legacy;
+            const bool walls = grp.survival.home == Home::Village;
             die = (walls ? 0.03 : 0.005) * fall * (u.size >= 2 ? 1.5 : 1.0);
             take = (walls ? 0.25 : 0.05) * fall;
         }

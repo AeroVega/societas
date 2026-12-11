@@ -174,11 +174,12 @@ struct SeasonFood {
 };
 SeasonFood season_food(const LandYield &y, Way way, const SeasonWeather &w, bool natural = false);
 
-enum class Home : uint8_t { Legacy, Band, Camp, Village };
+// Keep these values stable: they are serialized in Society saves.
+enum class Home : uint8_t { Band = 1, Camp = 2, Village = 3 };
 enum class Provision : uint8_t { None, Gathered, Fished, Herded, Stored, Recovered };
 
 struct Survival {
-    Home home = Home::Legacy;   // groups made outside the opening (tests, older rules) keep the established rules and appearance
+    Home home = Home::Village;
     bool fire = false;
     bool insulated = false;
     bool preserve = false;

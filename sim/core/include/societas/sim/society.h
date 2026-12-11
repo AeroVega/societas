@@ -437,8 +437,6 @@ struct Society {
     double start_people = 0.0;       // the opening bands' people
     int32_t start_record = -1;       // the record's mark of the start
     bool start_reported = false;     // how the first generation went has been told
-    double plain_water = 0.0;       // the dry plain's water this growing year (sum of the seasons' ratios)
-    int32_t plain_seasons = 0;      // and how many seasons it counts (fewer in the calendar's first year)
     double sea_level_m = 0.0;       // the sea at the commit: the rivers run to it
     std::vector<Diversion> diversions;  // changed river courses (sprint 7's river tool)
     // Sprint 7: the peoples, the contacts between them, and the marks of what
