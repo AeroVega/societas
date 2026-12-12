@@ -64,7 +64,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 ## Ongoing practices
 
-- Test each new feature against the geography pillar: change the world, never place the actors.
+- Keep geography decisive for both kinds of power. Make the value of a Great Person depend on where they grow up, whom they reach and what the land can support.
 - Start from the real science and record deliberate simplifications with their reasons.
 - Keep the simulation core independent of Godot and covered by native tests.
 - Choose the best design for the evolving game; do not add compatibility work for old builds unless a current need calls for it.

@@ -225,10 +225,9 @@ TEST_CASE("saves keep the chemistry") {
     CHECK(loaded.life_odds().pace == doctest::Approx(sim.life_odds().pace));
 
     // A corrupt life state is refused. The life state (20 bytes) sits before
-    // the planet's fate (100 bytes with no volcanic ages or strikes), Part 2's
+    // the planet's fate, Part 2's
     // state and the climate's normals (empty before the commit) and the
-    // command log; each recorded
-    // command takes the same number of bytes.
+    // command log with the society appendix. These speed commands have equal size.
     REQUIRE(sim.fate().ages.empty());
     REQUIRE(sim.fate().strikes.empty());
     REQUIRE_FALSE(sim.locked());
@@ -240,14 +239,16 @@ TEST_CASE("saves keep the chemistry") {
     part2.put_array(std::vector<uint16_t>{});  // the climate's normals (empty before the commit)
     part2.put_array(std::vector<uint16_t>{});
     sim.tectonics().save(part2);  // Restless Ground: the plates, after the normals
-    const size_t kLifeBytes = 20, kFateBytes = 100 + part2.bytes().size();
+    sim.society().save_appendix(part2);
+    sim.fate().save(part2);
+    const size_t kLifeBytes = 20, kAfterLife = part2.bytes().size();
     sim.apply(Command::set_speed(kSpeed1My));
     const auto longer = sim.save();
     const size_t per_command = longer.size() - bytes.size();
     const size_t log_bytes = 8 + (sim.command_log().size() - 1) * per_command;
     std::vector<uint8_t> bad = bytes;
     const double too_much = 2.0;
-    std::memcpy(bad.data() + bad.size() - log_bytes - kFateBytes - kLifeBytes, &too_much, sizeof(too_much));
+    std::memcpy(bad.data() + bad.size() - log_bytes - kAfterLife - kLifeBytes, &too_much, sizeof(too_much));
     Simulation refused;
     CHECK_FALSE(refused.load(bad.data(), bad.size(), error));
     CHECK(error == "corrupt life state");

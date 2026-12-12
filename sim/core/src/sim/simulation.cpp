@@ -125,6 +125,7 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     if ((t == CommandType::LightFlame || t == CommandType::PassFlame) && c.act < 0) return false;
     if (t == CommandType::ThirdPath && (c.act < 0 || c.act >= Flame::horizon ||
         (!c.text.empty() && std::abs(length(c.brush.center) - 1.0) > 1e-5))) return false;
+    if (t == CommandType::Inspire && (c.act < 0 || c.speed_index < 0 || c.speed_index >= 5)) return false;
     if (t == CommandType::Promise && !Promises::valid(c.act)) return false;
     if (t == CommandType::Act && (c.act < 0 || c.act > kLastActKind)) return false;
     if (t == CommandType::SetAttention && !valid_attention(c.act)) return false;
@@ -480,6 +481,9 @@ bool Simulation::canonical(Command &c) const {
         case CommandType::FlameYear:
             if (!locked() || !society_.flame.active()) return false;
             break;
+        case CommandType::Inspire:
+            if (!locked() || !society_.can_inspire(c.act, c.speed_index)) return false;
+            break;
         case CommandType::Promise:
             if (!locked() || society_.groups.empty() || !society_.promises.available(c.act)) return false;
             break;
@@ -572,6 +576,10 @@ void Simulation::apply(const Command &raw) {
             advance_to(to);
             break;
         }
+        case CommandType::Inspire:
+            society_.inspire(command.act, command.speed_index, grid(), era_years_);
+            bump_eon_serial();
+            break;
         case CommandType::Promise:
             society_.begin_promise(command.act, era_years_);
             bump_eon_serial();
@@ -879,11 +887,7 @@ uint64_t Simulation::state_hash() const {
     eon_.save(w);
     species_.save(w);
     society_.save(w);
-    society_.promises.save(w);
-    society_.save_traces(w);
-    society_.flame.save(w);
-    society_.shared_fire.save(w);
-    society_.flame.trial.save(w);
+    society_.save_appendix(w);
     tectonics_.save(w);
     fnv1a(h, w.bytes().data(), w.bytes().size());
     fnv1a(h, normal_temp_.data(), normal_temp_.size() * sizeof(uint16_t));
@@ -963,11 +967,7 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     // Command log.
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
-    society_.promises.save(w);
-    society_.save_traces(w);
-    society_.flame.save(w);
-    society_.shared_fire.save(w);
-    society_.flame.trial.save(w);
+    society_.save_appendix(w);
     return std::move(w.bytes());
 }
 
@@ -1156,6 +1156,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     for (auto &rc : log) {
         if (!read_command(r, rc) || (version == 20 && rc.command.type > CommandType::EaseGround) ||
             (version < 23 && rc.command.type > CommandType::NextSeason) ||
+            (version < 26 && rc.command.type > CommandType::ThirdPath) ||
             (version < 25 && rc.command.type > CommandType::FlameYear)) {
             error = "corrupt command log";
             return false;
@@ -1180,6 +1181,11 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     }
     if (version >= 25 && !society.flame.trial.load(r, society)) {
         error = "corrupt third path";
+        return false;
+    }
+    if (version >= 26 && (!society.load_lives(r, static_cast<int>(cells)) ||
+                          (era == 0 && (society.acumen || !society.lives.empty())))) {
+        error = "corrupt Acumen or Great People";
         return false;
     }
     if (!r.at_end()) {

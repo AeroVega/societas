@@ -232,7 +232,7 @@ func _act() -> void:
 
 
 func _challenge_text(f: Dictionary) -> String:
-	return "Beat %d fed seasons in %d. Use the fire, rain or clear skies. Each home needs at least 90%% of its ration." % [f.forecast, f.horizon]
+	return "Beat %d fed seasons in %d for 1 Acumen. Use the fire, rain or clear skies. Each home needs at least 90%% of its ration." % [f.forecast, f.horizon]
 
 
 func refresh(so: Dictionary) -> void:
@@ -275,6 +275,7 @@ func refresh(so: Dictionary) -> void:
 		var left: int = f.duration - f.elapsed
 		_guide.text = "%d seasons fed   /   Goal %d\n%d/%d homes held fire for a year. Both goals earn %d mana." % [
 			f.fed, f.goal, f.shared, f.share_goal, f.reward]
+		_guide.text += " Feed a generation for %d Acumen." % so.acumen_reward
 		if not f.active:
 			_guide.text = ("A generation fed." if f.fed >= f.goal and left == 0 else "The watch has ended.") + " " + _guide.text
 	if not _choosing and f.forecast >= 0 and f.outcome < 0:

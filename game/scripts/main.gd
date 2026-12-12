@@ -2030,6 +2030,8 @@ func _select_at(screen_pos: Vector2) -> void:
 	if dir == Vector3.ZERO:
 		return
 	if locked() and ui:
+		if ui.part2.pick_community(dir):
+			return
 		var ruin: Dictionary = society_view.ruin_at(screen_pos)
 		if not ruin.is_empty():
 			show_record_chain(int(ruin["record"]))

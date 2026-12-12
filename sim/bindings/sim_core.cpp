@@ -263,6 +263,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("first_gift"), &SimCore::first_gift);
     ClassDB::bind_method(D_METHOD("get_branches"), &SimCore::get_branches);
     ClassDB::bind_method(D_METHOD("next_season"), &SimCore::next_season);
+    ClassDB::bind_method(D_METHOD("inspire", "group", "choice"), &SimCore::inspire);
     ClassDB::bind_method(D_METHOD("make_promise", "choice"), &SimCore::make_promise);
     ClassDB::bind_method(D_METHOD("reveal_salt", "direction"), &SimCore::reveal_salt);
     ClassDB::bind_method(D_METHOD("edit_plates", "edit", "from", "to", "rate_mm"), &SimCore::edit_plates);
@@ -679,6 +680,13 @@ Array SimCore::get_branches() const {
         out.push_back(d);
     }
     return out;
+}
+
+void SimCore::inspire(int32_t group, int32_t choice) {
+    auto c = core::Command::of(core::CommandType::Inspire);
+    c.act = group;
+    c.speed_index = choice;
+    runner_->push(c);
 }
 
 void SimCore::make_promise(int32_t choice) {
@@ -1880,6 +1888,24 @@ Dictionary SimCore::get_state() const {
     d["species"] = species;
     const core::Society &so = s.society;
     Dictionary society;
+    society["teaching_angle"] = core::GreatPerson::reach_km / s.params.radius_km;
+    society["acumen"] = so.acumen;
+    society["acumen_reward"] = core::Society::reward;
+    Array costs, lives;
+    for (int i = 0; i < 5; ++i) costs.push_back(core::Society::cost(i));
+    society["costs"] = costs;
+    for (const auto &v : so.lives) {
+        Dictionary life;
+        life["name"] = String::utf8(v.name.c_str());
+        life["place"] = String::utf8(v.place.c_str());
+        life["direction"] = to_godot(s.grid->center(v.cell));
+        life["group"] = v.group;
+        life["calling"] = v.calling;
+        life["age"] = v.age(so.season);
+        life["taught"] = v.taught;
+        lives.push_back(life);
+    }
+    society["lives"] = lives;
     const auto &p = so.promises;
     Dictionary vows;
     vows["current"] = p.current;
@@ -1986,6 +2012,7 @@ Dictionary SimCore::get_state() const {
         e["cell"] = g.cell;
         e["direction"] = g.cell >= 0 && g.cell < cells ? to_godot(s.grid->center(g.cell)) : Vector3();
         e["population"] = g.population;
+        e["on_river"] = static_cast<size_t>(groups.size()) < s.river_homes.size() && s.river_homes[groups.size()];
         e["farming"] = g.way == core::Way::Farming;
         e["way"] = static_cast<int>(g.way);
         e["people"] = g.people;
@@ -2033,6 +2060,7 @@ Dictionary SimCore::get_state() const {
             if (gp)
                 for (int b = 0; b < core::culture::kBeliefs; ++b)
                     if (gp->culture.belief[b] >= core::culture::kBeliefHeld) held |= 1 << b;
+            e["inspire"] = so.inspiration_options(g, gp);
             e["practices"] = shown;                              // bit per culture::Practice in use
             e["stone"] = static_cast<int64_t>(g.culture.stone);  // bit per practice built of stone
             e["beliefs"] = held;                                 // their people's beliefs (bit per culture::Belief)

@@ -59,7 +59,7 @@ func refresh(so: Dictionary, force := false) -> void:
 	_art.queue_redraw()
 	var active: bool = current >= 0 and p.elapsed < p.duration
 	var offer := "One attempt each. Take %d mana now. Earn %d more if you keep your word and your weather adds a month of food for one person after losses." % [p.gift, p.gift]
-	_intro.text = offer
+	_intro.text = "Keep your word for %d Acumen. " % so.acumen_reward + offer
 	if active:
 		_intro.text = "%d seasons left   ·   Gold dots count. Slashes missed." % (p.duration - p.elapsed)
 	for i in _buttons.size():
@@ -84,10 +84,13 @@ func refresh(so: Dictionary, force := false) -> void:
 			_intro.text = "Goal reached. Keep them alive for %d more seasons." % (p.duration - p.elapsed)
 		elif v.goal - v.hits > p.duration - p.elapsed:
 			_intro.text = "Too many seasons missed. The people still need you."
+		_intro.text += "\nKeep it for %d Acumen." % so.acumen_reward
 		_intro.text += "\nWeather %+.2f person-months   /   Need +1 for the %d mana bonus." % [v.food, p.gift]
 	if not active and current >= 0:
 		var last: Dictionary = p.choices[current]
 		_intro.text = "%s   ·   %s" % [last.name, "+%d mana earned" % p.gift if last.bonus else "No weather bonus"]
+		if last.kept:
+			_intro.text += "  ·  %d Acumen available" % so.acumen
 		if _buttons.any(func(b): return not b.disabled):
 			_intro.text += "\n" + offer
 	_report.visible = active and not so.groups.is_empty()

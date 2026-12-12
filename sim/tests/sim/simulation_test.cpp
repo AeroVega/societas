@@ -160,13 +160,16 @@ TEST_CASE("corrupt saves are rejected without touching the current planet") {
     CHECK_FALSE(a.load(bad.data(), bad.size(), error));
     // A command log longer than the file could hold: refused before anything
     // is allocated for it (with no exceptions, a 6 GB allocation would abort).
-    REQUIRE(good.size() > 8);
+    ByteWriter appendix;
+    a.society().save_appendix(appendix);
+    REQUIRE(good.size() > 8 + appendix.bytes().size());
+    const auto log_offset = good.size() - appendix.bytes().size() - 8;
     uint64_t count = 1;
-    std::memcpy(&count, good.data() + good.size() - 8, 8);
-    REQUIRE(count == 0);  // a fresh planet's log, the save's last field
+    std::memcpy(&count, good.data() + log_offset, 8);
+    REQUIRE(count == 0);  // a fresh planet's log precedes the society appendix
     bad = good;
     count = uint64_t(1) << 25;
-    std::memcpy(bad.data() + bad.size() - 8, &count, 8);
+    std::memcpy(bad.data() + log_offset, &count, 8);
     CHECK_FALSE(a.load(bad.data(), bad.size(), error));
     CHECK(error.find("command log") != std::string::npos);
     CHECK(a.state_hash() == hash);
@@ -269,6 +272,13 @@ TEST_CASE("a save from an older version is refused with a message") {
 
     // Version 20 has precisely the same layout up to the new promises appendix.
     auto legacy = sim.save();
+    ByteWriter lives;
+    sim.society().save_lives(lives);
+    legacy.resize(legacy.size() - lives.bytes().size());
+    legacy[8] = 25;
+    Simulation from_trial;
+    REQUIRE(from_trial.load(legacy.data(), legacy.size(), error));
+    CHECK(from_trial.state_hash() == hash);
     ByteWriter trial;
     sim.society().flame.trial.save(trial);
     legacy.resize(legacy.size() - trial.bytes().size());

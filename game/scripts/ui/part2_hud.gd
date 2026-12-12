@@ -46,6 +46,10 @@ var _bowl_button: Button
 var _flame := preload("res://scripts/ui/flame_panel.gd").new()
 var _flame_button: Button
 var _flame_seen := []
+var _acumen := preload("res://scripts/ui/acumen.gd").new()
+var _acumen_button: Button
+var _balance := -1
+var _ages := []
 var _promise_button: Button
 var _promises := preload("res://scripts/ui/promises.gd").new()
 var _trend_body: VBoxContainer
@@ -302,6 +306,10 @@ func _build_readings() -> void:
 	_promise_button.add_theme_color_override("font_color", UiTheme.ACCENT)
 	_promise_button.tooltip_text = "Choose what matters over the next five years and draw mana to help."
 	UiIcons.solid(_promise_button)
+	_acumen_button = UiIcons.solid(UiTheme.button("Acumen", toggle_acumen))
+	_acumen_button.add_theme_color_override("font_color", Color("ffce83"))
+	_acumen_button.tooltip_text = "Earn Acumen through challenges. Choose a birthplace for a Great Person or hold a rite."
+	row.add_child(_acumen_button)
 	_readings = _panel()
 	_readings.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
 	_readings.offset_top = 162
@@ -331,6 +339,9 @@ func _build_readings() -> void:
 	column.add_child(_weather)
 	_weather.setup(main)
 	_weather.hide()
+	column.add_child(_acumen)
+	_acumen.setup(main)
+	_acumen.hide()
 	column.add_child(_promises)
 	_promises.setup(main)
 	_promises.hide()
@@ -368,6 +379,9 @@ func readings_open() -> bool:
 
 
 func close_readings() -> void:
+	if _acumen.visible:
+		main.globe.set_selected(-1)
+		_acumen.hide()
 	_readings.hide()
 	main.society_view.focus_river(Vector3.ZERO)
 
@@ -378,6 +392,8 @@ func reset_readings() -> void:
 	_weather.reset()
 	_flame.reset()
 	_flame_seen = []
+	_balance = -1
+	_ages.clear()
 	_await_cast = -2
 
 
@@ -424,17 +440,22 @@ func preview_handoff() -> void:
 
 
 func fire_sites() -> Array:
-	return _flame.map_points() if main.weather_tool < 0 else []
+	if main.weather_tool >= 0:
+		return []
+	return _acumen.map_points if _acumen.is_visible_in_tree() else _flame.map_points()
 
 
 func select_branch(id: int) -> void:
-	_flame.select_branch(id)
+	if _acumen.is_visible_in_tree():
+		_acumen.select_home(id)
+	else:
+		_flame.select_branch(id)
 
 
 func _update_fire(so: Dictionary) -> void:
 	var f: Dictionary = so.flame
 	_bowl_button.visible = not so.bowl.is_empty()
-	if main.weather_tool >= 0 and (_flame.is_visible_in_tree() or _bowl.is_visible_in_tree()):
+	if main.weather_tool >= 0 and (_flame.is_visible_in_tree() or _bowl.is_visible_in_tree() or _acumen.is_visible_in_tree()):
 		close_readings()
 	_flame_button.text = "Carry the flame"
 	if f.forecast >= 0 and f.outcome < 0:
@@ -468,6 +489,53 @@ func toggle_weather() -> void:
 	_weather.show()
 	_reading_title.text = "Weather history"
 	_weather.refresh(main.state.society, true)
+
+
+# Announce crossings even when several years pass between HUD updates.
+func _update_acumen(so: Dictionary) -> void:
+	_acumen_button.text = "Acumen  %d" % so.acumen
+	var notice := ""
+	if _balance >= 0 and so.acumen > _balance:
+		notice = "+%d Acumen. Choose a birthplace or hold a rite." % (so.acumen - _balance)
+	elif _balance > so.acumen:
+		notice = "The rite is now part of their beliefs."
+	for i in so.lives.size():
+		var life: Dictionary = so.lives[i]
+		if i >= _ages.size():
+			if _balance >= 0:
+				notice = "%s is born at %s." % [life.name, life.place]
+			_ages.append(life.age)
+		if _ages[i] != life.age:
+			for age in [16, 32, 52, 72, 100, 500, 1000]:
+				if _ages[i] < age and life.age >= age:
+					if age < 72:
+						notice = "%s at %d. Lessons have reached %d communities." % [life.name, age, life.taught]
+					elif age == 72:
+						notice = "%s has died. Visit their birthplace in Acumen." % life.name
+					else:
+						notice = "%d years since the birth of %s. Open Acumen to see what remains." % [age, life.name]
+			_ages[i] = life.age
+	_balance = so.acumen
+	if not notice.is_empty():
+		main.ui.flash(notice)
+
+
+func toggle_acumen() -> void:
+	if _acumen.is_visible_in_tree():
+		close_readings()
+		return
+	var cell: int = main.selected_cell
+	main.set_tool(-1)
+	main.set_paused(true)
+	_open_readings(false)
+	_trend_body.hide()
+	_acumen.show()
+	_reading_title.text = "Acumen  /  Great People & rites"
+	_acumen.begin(cell)
+
+
+func pick_community(direction: Vector3) -> bool:
+	return _acumen.pick(direction)
 
 
 func toggle_promises() -> void:
@@ -505,6 +573,7 @@ func _open_readings(river: bool) -> void:
 		main.history_panel.toggle()
 	if UiMotion.is_shown(main.chronicles_panel):
 		main.chronicles_panel.toggle()
+	_acumen.hide()
 	_promises.hide()
 	_weather.hide()
 	_flame.hide()
@@ -598,6 +667,7 @@ func update(state: Dictionary, now := false) -> void:
 		if not _weather.is_visible_in_tree():
 			toggle_weather()
 	var p: Dictionary = so.get("promises", {})
+	_update_acumen(so)
 	_promise_button.visible = not p.is_empty()
 	if not p.is_empty():
 		_promise_button.text = "Make a promise"
@@ -614,6 +684,8 @@ func update(state: Dictionary, now := false) -> void:
 			_flame.refresh(so)
 		elif _weather.visible:
 			_weather.refresh(so)
+		elif _acumen.visible:
+			_acumen.refresh(so)
 		elif _promises.visible:
 			_promises.refresh(so)
 		elif _river_body.visible:

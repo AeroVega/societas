@@ -496,7 +496,28 @@ struct SharedFire {
     bool load(ByteReader &r, int cells, const Society &s);
 };
 
+struct GreatPerson {
+    int32_t group, cell, calling;
+    int64_t born;
+    std::string name, place;
+    int32_t taught = 0;
+    int64_t age(int64_t season) const { return (season - born) / people::kSeasons; }
+    static constexpr int lifetime = 72;
+    static constexpr double reach_km = 600.0;
+};
+
 struct Society {
+    int32_t acumen = 0;
+    std::vector<GreatPerson> lives;
+    static constexpr int reward = 2;
+    static constexpr int cost(int i) { return i < 3 ? 2 : 1; }
+    int inspiration_options(const Group &g, const People *p) const;
+    bool can_inspire(int id, int choice) const;
+    void inspire(int id, int choice, const HexGrid &grid, double now);
+    void remember(SocietyWorld &world, double now);
+    void save_appendix(ByteWriter &w) const;
+    void save_lives(ByteWriter &w) const;
+    bool load_lives(ByteReader &r, int cells);
     SharedFire shared_fire;
     Flame flame;
     bool can_light(int id, bool pass) const;

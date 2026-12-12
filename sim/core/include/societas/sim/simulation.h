@@ -304,7 +304,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 25;  // 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
+    static constexpr uint32_t kSaveVersion = 26;  // 26: Acumen and Great People; 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);

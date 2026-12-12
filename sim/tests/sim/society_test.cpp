@@ -363,6 +363,7 @@ TEST_CASE("Promises: each gift is unique and every season counts") {
     for (int j = 0; j < 21; ++j) s.judge_season(j < 2, j);
     CHECK(s.promises.seasons[0] == 0xffffc);
     CHECK(s.promises.kept == 1);
+    CHECK(s.acumen == Society::reward);
     CHECK(s.mana == Promises::gift);  // no weather contribution
     CHECK(s.record.back().cause_record == s.record.front().id);
     s.begin_promise(0, 21);
@@ -374,6 +375,7 @@ TEST_CASE("Promises: each gift is unique and every season counts") {
     }
     CHECK(s.promises.hits(1) == 3);
     CHECK(s.promises.kept == 1);
+    CHECK(s.acumen == Society::reward);
     s.begin_promise(2, 42);
     CHECK(s.promises.target == 102);
     s.promises.food[2] = 1.0;
@@ -382,7 +384,78 @@ TEST_CASE("Promises: each gift is unique and every season counts") {
         s.judge_season(false, 43 + j);
     }
     CHECK(s.promises.kept == 5);
+    CHECK(s.acumen == 2 * Society::reward);
     CHECK(s.mana == 4 * Promises::gift);
+}
+
+TEST_CASE("Acumen: a promise funds a lifetime across real seasons") {
+    Simulation sim, copy;
+    committed(sim);
+    sim.apply(Command::of(CommandType::Promise));
+    run_years(sim, 6);
+    const auto &s = sim.society();
+    REQUIRE(s.acumen == 2);
+    auto birth = Command::of(CommandType::Inspire);
+    birth.act = s.groups.front().id;
+    sim.apply(birth);
+    REQUIRE(s.lives.size() == 1);
+    run_years(sim, 17);
+    const auto bytes = sim.save();
+    std::string error;
+    REQUIRE_MESSAGE(copy.load(bytes.data(), bytes.size(), error), error);
+    run_years(sim, 56);
+    run_years(copy, 56);
+    CHECK(sim.state_hash() == copy.state_hash());
+    CHECK(s.acumen == 0);
+    CHECK(s.lives.front().age(s.season) >= GreatPerson::lifetime);
+    CHECK(std::any_of(s.record.begin(), s.record.end(), [&](const RecordEntry &e) {
+        return e.title == s.lives.front().name + " dies at 72";
+    }));
+}
+
+TEST_CASE("Acumen: a birth survives a save and changes what farmers know") {
+    Simulation sim, resumed;
+    committed(sim);
+    auto &s = const_cast<Society &>(sim.society());
+    auto c = Command::of(CommandType::Inspire);
+    c.act = s.groups.front().id;
+    const auto empty = sim.state_hash();
+    sim.apply(c);
+    CHECK(sim.state_hash() == empty);
+    s.acumen = 4;
+    c.speed_index = 5;
+    sim.apply(c);
+    CHECK(s.acumen == 4);
+    c.speed_index = 0;
+    sim.apply(c);
+    sim.apply(c);
+    REQUIRE(s.lives.size() == 1);
+    CHECK(s.acumen == 2);
+    c.speed_index = 4;
+    sim.apply(c);
+    sim.apply(c);
+    CHECK(s.acumen == 1);
+    CHECK(s.people_of(s.groups.front().people)->culture.belief[culture::kGuestRight] == 1.0f);
+    auto bytes = sim.save();
+    std::string error;
+    REQUIRE(resumed.load(bytes.data(), bytes.size(), error));
+    CHECK(resumed.state_hash() == sim.state_hash());
+    bytes.back() = 127;
+    CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
+    CHECK(resumed.state_hash() == sim.state_hash());
+    auto &copy = const_cast<Society &>(resumed.society());
+    auto &g = copy.groups.front();
+    g.survival.home = Home::Village;
+    g.way = Way::Farming;
+    for (int age : {15, 16, 32, 52, 72, 100, 500, 1000}) {
+        copy.season = age * people::kSeasons;
+        copy.remember(resumed.society_world_mut(), age);
+        CHECK(g.culture.knows(culture::kGranaries) == (age >= 16));
+        if (age >= 16) CHECK(g.culture.use[culture::kGranaries] == 1.0f);
+    }
+    CHECK(copy.lives.front().taught >= 1);
+    CHECK(copy.record.back().title.find(copy.lives.front().name) != std::string::npos);
+    CHECK(copy.record.back().title.find("1000") != std::string::npos);
 }
 
 TEST_CASE("Promises: fast play and a mid-promise save judge the same seasons") {
@@ -403,6 +476,7 @@ TEST_CASE("Promises: fast play and a mid-promise save judge the same seasons") {
     a.society().flame.save(tail);
     a.society().shared_fire.save(tail);
     a.society().flame.trial.save(tail);
+    a.society().save_lives(tail);
     bytes[bytes.size() - tail.bytes().size() - 1] = 127;  // invalid founding record
     CHECK_FALSE(b.load(bytes.data(), bytes.size(), error));
     CHECK(a.state_hash() == b.state_hash());
@@ -660,7 +734,9 @@ TEST_CASE("Flame: a third path can beat both forecasts but leave a shore empty")
     REQUIRE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == rain.state_hash());
     const auto intact = resumed.state_hash();
-    bytes.back() = 0x7f;  // predicted site must stay on the unit sphere
+    ByteWriter lives;
+    rain.society().save_lives(lives);
+    bytes[bytes.size() - lives.bytes().size() - 1] = 0x7f;  // predicted site must stay on the unit sphere
     CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == intact);
     for (auto *world : {&sim, &rain, &resumed}) {
@@ -678,6 +754,8 @@ TEST_CASE("Flame: a third path can beat both forecasts but leave a shore empty")
     }
     CHECK(resumed.state_hash() == rain.state_hash());
     CHECK(s.flame.trial.score() == 6);
+    CHECK(s.acumen == 0);
+    CHECK(rain.society().acumen == 1);
     CHECK(s.flame.new_camp());
     CHECK(rain.society().flame.trial.score() == 8);
     CHECK_FALSE(rain.society().flame.new_camp());

@@ -133,6 +133,10 @@ bool Society::finish_flame_season(bool hungry, double now, const Vec3 &home) {
         else if (expected)
             result.next = "One forecast showed a band setting out for " + trial.place +
                           ". In these eight seasons no new band left the family.";
+        if (alive && actual > trial.forecast) {
+            ++acumen;
+            result.text += " You earned 1 Acumen.";
+        }
         trial.record = add(result).id;
     }
     if (alive && flame.elapsed < Flame::duration) return resolved;
@@ -151,6 +155,10 @@ bool Society::finish_flame_season(bool hungry, double now, const Vec3 &home) {
              " between them. All ate enough in " + std::to_string(flame.fed) +
              " seasons. The goal was " + std::to_string(Flame::goal) + " and a surviving community.";
     e.text += " " + std::to_string(flame.shared()) + " carried the flame for a year or more.";
+    if (kept) {
+        acumen += reward;
+        e.text += " You earned " + std::to_string(reward) + " Acumen.";
+    }
     if (kept && flame.shared() >= Flame::share_goal) {
         mana += Flame::reward;
         e.text += " You earned " + std::to_string(static_cast<int>(Flame::reward)) + " mana for sharing the fire.";

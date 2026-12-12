@@ -114,7 +114,7 @@ func _draw() -> void:
 			var at: Vector2 = points[p.id]
 			if not Rect2(Vector2.ZERO, size).has_point(at):
 				continue
-			var tint := SUN if p.lit else Color("ff9377") if p.risk else UiTheme.TEXT
+			var tint := SUN if p.lit or (p.chosen and p.get("teaching", false)) else Color("ff9377") if p.risk else UiTheme.TEXT
 			if p.get("future", false):
 				tint = Color("91fff6")
 				draw_circle(at, 16, Color(INK, 0.8), true, -1, true)

@@ -562,11 +562,25 @@ void Society::judge_season(bool hungry, double now) {
     char balance[160];
     std::snprintf(balance, sizeof(balance), " Your weather changed food production by %+.2f person-months, including losses downwind.", p.food[i]);
     e.text += balance;
+    if (kept) {
+        acumen += reward;
+        e.text += " You earned " + std::to_string(reward) + " Acumen.";
+    }
     if (p.earned_bonus(i)) {
         mana += Promises::gift;
         e.text += " You gained " + thousands(Promises::gift) + " mana.";
     }
     add(e);
+}
+
+// Appended after the command log, in order of save version (21 onwards).
+void Society::save_appendix(ByteWriter &w) const {
+    promises.save(w);
+    save_traces(w);
+    flame.save(w);
+    shared_fire.save(w);
+    flame.trial.save(w);
+    save_lives(w);
 }
 
 void Society::save(ByteWriter &w) const {
@@ -2584,6 +2598,7 @@ void step_season(Ctx &x) {
         }
     }
     ++s.season;
+    s.remember(world, to);
     s.season_start_years = to;
     refresh_outlooks(x);
     update_problems(x);

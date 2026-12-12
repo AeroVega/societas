@@ -179,7 +179,7 @@ func _listen() -> void:
 		if e.rain_mm > 0:
 			var fraction := focus.angle_to(e.direction) * radius / maxf(e.radius_km, 1.0)
 			_target[1] = maxf(_target[1], close * e.clouds * 0.66 * clampf(1.2 - fraction, 0, 1))
-	var now := {"third": fire.get("outcome", -1), "gift": so.bowl.get("record", -1), "bearer": fire.bearer, "origin": fire.origin,
+	var now := {"acumen": so.acumen, "third": fire.get("outcome", -1), "gift": so.bowl.get("record", -1), "bearer": fire.bearer, "origin": fire.origin,
 		"homes": fire.branches, "verdict": fire.verdict, "rain": so.last_weather,
 		"promise": so.promises.current, "finished": so.promises.elapsed == so.promises.duration}
 	if _last.is_empty() or _last.has("before"):
@@ -189,6 +189,8 @@ func _listen() -> void:
 			_signal([50, 57, 62], GUT)
 		else:
 			_signal([50, 57, 64, 69], REED)
+	elif now.acumen < _last.acumen:
+		_signal([50, 62, 69, 74], REED)
 	elif _last.gift != now.gift and now.gift >= 0:
 		_signal([62, 57, 50, 55], GUT)
 	elif now.verdict >= 0 and _last.verdict != now.verdict:

@@ -7,7 +7,7 @@ A real-time god game on a planetary scale. Start with a lifeless rock, shape its
 ## What it is
 
 - **Geography drives everything.** The shape of continents, oceans and climate decides how life evolves, how easily a society progresses, how its culture forms and which cultures come to dominate.
-- **You shape the stage, never the actors.** Every power you have works through the physical world. A mountain range is a migration barrier early on, a copper source later, and a coal field after that. You never place an ideology.
+- **Two ways to shape a society.** Spend mana on the physical world. Earn Acumen through challenges to bring a Great Person into a community or change a people's beliefs.
 - **A fully customizable planet.** Hot, cold or Earth-like, with control over oceans, distance from the sun and orbit.
 - **Real time, from eons to years.** Time speeds up through geological ages and slows during society play, so worldbuilding and local decisions unfold at different paces.
 - **Zoom from sandbox to surgical.** Stay zoomed out and hands-off, or make precise tweaks to one region to nudge the story.
@@ -16,6 +16,8 @@ A real-time god game on a planetary scale. Start with a lifeless rock, shape its
 ## How it plays
 
 Build a planet, then decide who you want to help. In Part 2, choose **Make a promise** to protect rations, help villages take root or grow the population. Each choice gives you mana to act. Preview who gains and loses food, then use **Next season** to see how people respond. After twenty seasons the Record tells you whether you kept your word. You can also leave the world to find its own way.
+
+**Acumen.** Keep a promise or feed a generation in Carry the Flame to earn 2 Acumen. Beat both Third Path forecasts to earn 1. Open **Acumen** and click an inhabited district. Spend 1 on a rite of hospitality or preparation for lean years, or 2 on the birth of a Great Person. Try a river engineer in a valley with several farming villages. Map labels show who could use the teaching today. At 16 they teach at home, at 32 among their people, and at 52 within 600 km of their birthplace. Revisit their name in Acumen to see how widely the practice is still used.
 
 **The Price of Rain.** Pick rain (`R`) or clear skies (`C`) and Shift-click a place to pause with a forecast pinned. Compare **Left**, **Wind** and **Right**. Spending two extra mana turns the wind 60° and moves the other end of the storm. Click the river warning to visit the valley at risk. After casting, step through the seasons in **Weather history** and select a community to find out where it lives now. [Try the four openings](docs/creative-direction.md#rebuild-the-playtests) to follow the Aru across two centuries.
 

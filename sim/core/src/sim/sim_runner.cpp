@@ -155,6 +155,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     if (sim.locked()) {
         s->score = score_now(sim.society(), sim.era_years());
         s->rivers = sim.society_view_cached().rivers;
+        for (const auto &g : s->society.groups)
+            s->river_homes.push_back(sim.society_world().drainage().river(g.cell));
     }
     // Sprint 9: the land each people uses, for the map's outlines.
     // (worked out by the society each season; a game just loaded has none yet)

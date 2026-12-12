@@ -47,6 +47,29 @@ func _run() -> void:
 		match i:
 			0:
 				_check(hud._promises.is_visible_in_tree(), "choose a five-year promise")
+				hud._promises._buttons[0].pressed.emit()
+				until = Time.get_ticks_msec() + 8000
+				while main.state.society.promises.current == -1 and Time.get_ticks_msec() < until:
+					await process_frame
+				for season in 20:
+					main.sim.next_season()
+					while main.state.society.promises.elapsed <= season and Time.get_ticks_msec() < until:
+						await process_frame
+				_check(main.state.society.acumen == 2, "keeping Bread for all earns a birth")
+				hud.toggle_acumen()
+				await process_frame
+				var panel = hud._acumen
+				_check(panel.is_visible_in_tree() and panel.pick(main.state.society.groups.back().direction), "pick a birthplace on the map")
+				panel._choice.select(1)
+				panel._choice.item_selected.emit(1)
+				_check(panel.map_points.size() > 1 and panel.map_points.front().chosen, "teaching routes start at the selected community")
+				_check(not panel._spend.disabled, "can afford a river engineer")
+				panel._spend.pressed.emit()
+				until = Time.get_ticks_msec() + 3000
+				while main.state.society.lives.is_empty() and Time.get_ticks_msec() < until:
+					await process_frame
+				_check(main.state.society.acumen == 0 and main.state.society.lives.size() == 1 and
+					main.state.society.lives[0].calling == 1, "a single birth spends the reward")
 				main.save_to_slot("Night")
 				until = Time.get_ticks_msec() + 3000
 				while main.state.saves_done == 0 and Time.get_ticks_msec() < until:
@@ -67,6 +90,7 @@ func _run() -> void:
 	await scene_changed
 	await create_timer(1).timeout
 	_check(current_scene.locked() and current_scene.slot_name == "Night", "resume the story from its own slot")
+	_check(current_scene.state.society.lives.size() == 1, "the story remembers the child")
 	current_scene.quit_to_title()
 	await scene_changed
 	game.start_story("promise", PackedByteArray([1, 2, 3]))
