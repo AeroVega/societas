@@ -187,7 +187,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 		if key.ends_with("CARD") or fam.begins_with("tree_") or fam == "boulders":
 			continue
 		var mat: ShaderMaterial = stone
-		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "commons", "workshop", "seats"]:
+		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "quarters", "commons", "workshop", "seats"]:
 			mat = built
 		elif fam == "crop_field":
 			mat = fields
@@ -244,7 +244,7 @@ static func _tier_name(item_key: String) -> String:
 		return "prop_mid" if item_key.begins_with("dock/crane") else "landmark"
 	if item_key == "commons/hall":
 		return "landmark"
-	if fam in ["hut", "commons", "town_house", "granary", "warehouse"]:
+	if fam in ["hut", "quarters", "commons", "town_house", "granary", "warehouse"]:
 		return "building"
 	if fam in ["ruins", "abandoned"]:
 		return "ruin"
@@ -400,6 +400,20 @@ static func residential_count(g: Dictionary) -> int:
 	var population := maxf(float(g.get("population", 50.0)), 950.0)
 	var extra := mini(15, floori(log(population / 950.0) * 5.5))
 	return maxi(1, [1, 4, 7, 11][tier] + extra - int(g.get("way", 0) == 0))
+
+
+# Build up the inner streets first. Use the same population buckets as
+# residential_count and _village_sig so growth and depopulation update together.
+static func quarter_plan(pop_tier: int, plots: int, k: int) -> String:
+	if pop_tier < 2:
+		return ""
+	if pop_tier == 2:
+		return "row" if k % 4 == 0 else ""
+	if k == 1 or (k == 7 and plots >= 17):
+		return "arcade"
+	if k % 4 == 2:
+		return "court"
+	return "row" if k % 4 == 0 or (plots >= 14 and k % 4 == 3) else ""
 
 
 static func _good_bucket(v: float) -> int:
@@ -830,7 +844,8 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	if biome < 0:
 		biome = 8
 	var level := clampi(int(g.get("level", 2)), 0, 3)
-	var home_tier := maxi(level, _pop_tier(g))
+	var population_tier := _pop_tier(g)
+	var home_tier := maxi(level, population_tier)
 	var pop := float(g.get("population", 50.0))
 	var way := int(g.get("way", 0))
 	var empty := float(g.get("stores_years", 1.0)) < 0.08
@@ -918,7 +933,6 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		var a := rot + TAU * (float(k) + 0.35 * _hash(id, k + 7)) / base_homes
 		var r := ring * (0.82 + 0.42 * _hash(id, k + 31)) if home_tier >= 1 else 0.0
 		if k >= base_homes:
-			# Small groups of houses extend from the core along three approaches.
 			var extra := k - base_homes
 			var lane := extra % 3
 			var row := extra / 3
@@ -935,8 +949,13 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			else:
 				vkey = "town_house/cottage"
 				hscale = unit * lerpf(0.86, 0.98, _hash(id, k))
-		if vkey.begins_with("town_house/") and k % 3 != 2 and view.people_look.roof_form(pid) == PeopleLook.Roof.GABLE:
-			vkey = "commons/lodge"
+		if vkey.begins_with("town_house/"):
+			var plan := quarter_plan(population_tier, n_homes, k)
+			if plan != "":
+				vkey = "quarters/" + plan
+				hscale = unit * lerpf(0.84, 0.94, _hash(id, k))
+			elif k % 3 != 2 and view.people_look.roof_form(pid) == PeopleLook.Roof.GABLE:
+				vkey = "commons/lodge"
 		if home_tier >= 1 and g.get("farming", false) and k % 2 == 0:
 			var garden := Vector2.from_angle(a + 0.21) * (r + 0.62)
 			items.append([chunk, _item("commons/garden", c, f, garden.x, garden.y,
@@ -953,6 +972,19 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			var l_it := _item("town_props/lantern", c, f, l_xy.x, l_xy.y, unit * 1.15, 0.0, cell, biome, id * 41 + k, float(LANTERN))
 			_face_neg_z(l_it, l_it.dir, c)
 			items.append([chunk, l_it])
+
+	# Additional compact frontages can fit behind the square. Keep the
+	# outer streets in place if terrain or the civic buildings block them.
+	var infill := clampi(n_homes - base_homes, 0, 6)
+	for block in infill:
+		var a := rot + TAU * (float((block % 2) * 3 + block / 2) + 0.35) / 6.0
+		var r := 2.42 + 0.12 * _hash(id, block + 31)
+		var row_key := _form("quarters/row", pid)
+		var frontage := _fed(_item(row_key, c, f, cos(a) * r, sin(a) * r, unit * 0.74,
+			0.0, cell, biome, id * 37 + block, flags), id)
+		frontage.face = c
+		items.append([chunk, frontage])
+		(layout["homes"] as Array).append(frontage.dir)
 
 	# Granaries where they farm; worn when the stores are nearly gone.
 	if way == 1 or home == Home.VILLAGE:
@@ -1983,9 +2015,12 @@ func _on_land(items: Array, slot: String) -> Array:
 
 static func _placement_priority(key: String) -> int:
 	var family := key.get_slice("/", 0)
+	# A new residential block must never displace a civic landmark.
+	if family in ["hall", "seats"] or key == "commons/hall":
+		return -1
 	if key == "commons/garden":
 		return 3
-	if family in ["commons", "hut", "hall", "seats", "warehouse", "granary", "dock", "town_house", "workshop", "early", "defences"]:
+	if family in ["quarters", "commons", "hut", "warehouse", "granary", "dock", "town_house", "workshop", "early", "defences"]:
 		return 0
 	return 2 if family == "crop_field" else 1
 
@@ -2482,7 +2517,7 @@ func _set_ranges() -> void:
 		var inst: MultiMeshInstance3D = _mmi[mk]
 		# Only close architecture casts on High. Keep crowds, fields, distant
 		# buffers and small props out of the shadow passes.
-		var building := item_key.get_slice("/", 0) in ["commons", "hall", "hut", "seats", "town_house", "granary", "warehouse"]
+		var building := item_key.get_slice("/", 0) in ["quarters", "commons", "hall", "hut", "seats", "town_house", "granary", "warehouse"]
 		var detailed := lod0 and building and GraphicsQuality.level() == GraphicsQuality.HIGH
 		inst.lod_bias = 4.0 if detailed else 1.0
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if detailed else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

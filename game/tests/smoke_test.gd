@@ -211,10 +211,15 @@ func _check_river_mask() -> void:
 
 
 func _check_town_assets_and_activity(sim: RefCounted) -> void:
+	var places: GDScript = load("res://scripts/places_view.gd")
+	for landmark in ["hall/settled", "seats/chief_hall", "commons/hall"]:
+		_check(places._placement_priority(landmark) < places._placement_priority("quarters/row"),
+			"housing respects the civic plot of " + landmark)
 	var expected := {
 		"dock": ["pier", "crane", "boathouse", "quay"],
 		"cargo": ["salt_import", "fiber_import", "timber_import", "grain_local", "timber_local", "fish_local", "empty_skids"],
 		"workshop": ["timber", "fiber", "salt", "market"],
+		"quarters": [],
 		"commons": ["garden", "market", "lodge", "hall"],
 		"town_house": ["timber", "cottage", "storehouse"],
 		"vehicles": ["handcart", "cart_import", "cart_local", "wagon"],
@@ -222,6 +227,9 @@ func _check_town_assets_and_activity(sim: RefCounted) -> void:
 		"town_props": ["well", "lantern", "drying_net", "boardwalk", "fence"],
 	}
 	var missing: Array[String] = []
+	for plan in ["row", "court", "arcade"]:
+		for suffix in ["", "_steep", "_flat", "_round"]:
+			expected.quarters.append(plan + suffix)
 	for fam in expected:
 		for variant in expected[fam]:
 			for lod in ["LOD0", "LOD1"]:

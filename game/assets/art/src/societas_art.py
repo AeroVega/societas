@@ -3688,9 +3688,101 @@ def commons_house(p, lod, hall):
             p.box((x, -d / 2 - 0.32, 2.7), (0.4, 0.1, 0.4), "cloth", rot_z=0, tilt=(math.pi / 4, 'Y'))
 
 
+def quarter(p, lod, plan, roof):
+    # Shared plots face the street at -Y. Step the upper floors to let daylight
+    # into the lane. Keep the same roofline and doorways at both distances.
+    def wing(x, y, w, d, floors, i):
+        h = floors * 2.38 + 0.38
+        front = y - d / 2
+        shade = (0.94, 0.72, 0.84)[i]
+        p.box((x, y, -0.04), (w, d, 0.92), "stone", 0.65)
+        p.box((x, y, (h + 0.36) / 2), (w, d, h - 0.36), "daub", shade)
+        p.box((x, front - 0.04, 1.06), (0.84, 0.14, 1.99), "bark", 0.43)
+        for floor in range(1, floors):
+            z = 2.38 * floor
+            p.box((x, y, z), (w + 0.09, d + 0.22, 0.21), "timber", 0.62)
+            for side in (-1, 1):
+                p.box((x, y + side * (d / 2 + 0.04), z + 1.15),
+                      (w * 0.61, 0.13, 0.92), "char", 0.95)
+                if not lod:
+                    for dx in (-0.31, 0, 0.31):
+                        p.box((x + dx * w, y + side * (d / 2 + 0.13), z + 1.15),
+                              (0.13, 0.14, 1.15), "bark")
+                    p.box((x, y + side * (d / 2 + 0.14), z + 0.61), (w * 0.8, 0.28, 0.15), "timber")
+        if not lod:
+            for dx in (-1, 1):
+                p.box((x + dx * (w / 2 - 0.12), front, h / 2), (0.18, 0.23, h), "bark")
+            p.box((x, front - 0.18, 0.15), (1.28, 0.52, 0.36), "stone")
+        if roof == "flat":
+            p.box((x, y, h), (w + 0.21, d + 0.28, 0.22), "thatch", 0.68)
+            for side in (-1, 1):
+                p.box((x, y + side * d / 2, h + 0.23), (w, 0.21, 0.52), "daub")
+                p.box((x + side * (w / 2 - 0.1), y, h + 0.23), (0.2, d, 0.52), "daub")
+            p.box((x - 0.53, y + 0.48, h + 0.52), (1.32, 1.38, 1.05), "daub", shade)
+            p.box((x - 0.53, y + 0.48, h + 1.1), (1.51, 1.57, 0.16), "timber")
+        elif roof == "round":
+            p.box((x, y, h), (w + 0.18, d + 0.2, 0.22), "timber")
+            radius = w * 0.69
+            for j in range(2):
+                p.tube((x, y, h + j * 0.91), (x, y, h + (j + 1) * 0.98),
+                       radius * (1 - j * 0.41), radius * (0.5 - j * 0.47), 8 if lod else 12, "thatch", shade + j * 0.05)
+            p.tube((x, y, h + 1.88), (x, y, h + 2.36), 0.16, 0.07, 6, "paint")
+        else:
+            rise = w * (0.84 if roof == "steep" else 0.49)
+            material = "rock" if i == 1 else "thatch"
+            p.gable_roof(x, y, d + 0.42, w, h, h + rise, material, over=0.08, rot=math.pi / 2, shade=shade)
+            for side in (-1, 1):
+                sy = y + side * d / 2
+                p.tri((x - w / 2, sy, h), (x + w / 2, sy, h), (x, sy, h + rise), "timber", 0.7, both=True)
+                if not lod:
+                    for dx in (-1, 1):
+                        p.tube((x + dx * (w / 2 + 0.1), sy + side * 0.29, h),
+                               (x, sy + side * 0.29, h + rise), 0.1, 0.1, 4, "bark")
+            p.box((x, y, h + rise), (0.21, d + 0.7, 0.2), "timber", 0.67)
+            if i != 1:
+                p.box((x + 0.71, y + 0.63, h + rise - 0.22), (0.53, 0.55, 2.14), "stone")
+                p.box((x + 0.71, y + 0.63, h + rise + 0.88), (0.69, 0.71, 0.2), "rock")
+
+    if plan == "court":
+        wing(0, 2.14, 3.16, 3.24, 2, 1)
+        for i in (-1, 1):
+            wing(i * 3.18, 0.76, 3.2, 5.9, 2 if i == 1 else 1, i + 1)
+        p.box((0, -0.93, 0.03), (3.18, 2.9, 0.18), "stone")
+        p.tube((0, -1, 0.08), (0, -1, 0.78), 0.68, 0.74, 8, "stone", 0.8)
+        p.tube((0, -1, 0.78), (0, -1, 0.81), 0.53, 0.53, 8, "bark", 0.3)
+        return
+
+    arcade = plan == "arcade"
+    for i in range(3):
+        wing((i - 1) * 3.34, (0.38, 0, 0.61)[i], 3.34, 4.35,
+             (2, 3, 2)[i] if arcade else (1, 2, 2)[i], i)
+    if arcade:
+        p.box((0, -2.97, 0.02), (10.2, 1.86, 0.34), "stone")
+        for i in range(7):
+            p.box(((i - 3) * 1.62, -3.68, 1.28), (0.21, 0.22, 2.58), "bark")
+        p.box((0, -3.69, 2.45), (10.22, 0.23, 0.29), "timber")
+        for i in range(12):
+            x = (i - 5.5) * 0.86
+            slot = "cloth" if i % 2 else "paint"
+            p.box((x, -2.68, 2.9), (0.86, 2.72, 0.11), slot, tilt=(0.31, 'X'))
+            if not lod:
+                p.tri((x - 0.43, -3.98, 2.5), (x + 0.43, -3.98, 2.5), (x, -3.98, 2.1), slot, both=True)
+    elif not lod:
+        for x in (0, 3.34):
+            p.box((x, -2.19, 2.42), (2.84, 1.48, 0.16), "timber")
+            p.box((x, -2.87, 2.97), (2.86, 0.13, 0.16), "bark")
+            for i in range(5):
+                p.box((x + (i - 2) * 0.68, -2.87, 2.71), (0.11, 0.12, 0.61), "bark")
+            p.box((x, -2.96, 2.58), (0.94, 0.08, 0.94), "paint")
+
+
 def _families():
     T = lambda f, a: (lambda p, lod: f(p, lod, a))
     return {
+        "quarters": ("buildings", [
+            (plan + ("" if roof == "gable" else "_" + roof),
+             lambda p, lod, plan=plan, roof=roof: quarter(p, lod, plan, roof))
+            for plan in ("row", "court", "arcade") for roof in ("gable", "steep", "flat", "round")], None),
         "commons": ("buildings", [("garden", commons_garden), ("market", commons_market), ("lodge", T(commons_house, False)),
                                    ("hall", T(commons_house, True))], None),
         "tree_copse": ("trees", [("spruce", spruce_stand)], "lod2"),

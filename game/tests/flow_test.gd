@@ -1110,6 +1110,11 @@ func _check_landscape_view() -> void:
 
 
 func _check_far_view() -> void:
+	_check(PlacesView.quarter_plan(1, 4, 0) == "" and PlacesView.quarter_plan(2, 7, 0) == "row",
+		"small villages keep detached homes before the first shared streets")
+	_check(PlacesView.quarter_plan(3, 11, 1) == "arcade" and PlacesView.quarter_plan(3, 11, 2) == "court"
+		and PlacesView.quarter_plan(3, 11, 7) == "" and PlacesView.quarter_plan(3, 17, 7) == "arcade",
+		"towns gain courtyards and a second arcade as their population grows")
 	var small := PlacesView.residential_count({"population": 950, "level": 2, "way": 1})
 	var village := PlacesView.residential_count({"population": 3000, "level": 2, "way": 1})
 	var town := PlacesView.residential_count({"population": 12000, "level": 2, "way": 1})
