@@ -60,6 +60,12 @@ func _run() -> void:
 				await process_frame
 				var panel = hud._acumen
 				_check(panel.is_visible_in_tree() and panel.pick(main.state.society.groups.back().direction), "pick a birthplace on the map")
+				_check(panel._choice.item_count == 10, "all Acumen actions are available to inspect")
+				for action in range(5, 10):
+					panel._choice.select(action)
+					panel._choice.item_selected.emit(action)
+					panel._find.pressed.emit()
+					_check(not panel.map_points.is_empty() and main.state.society.acumen == 2, "browse %s without spending" % panel.NAMES[action])
 				panel._choice.select(1)
 				panel._choice.item_selected.emit(1)
 				_check(panel.map_points.size() > 1 and panel.map_points.front().chosen, "teaching routes start at the selected community")
@@ -70,6 +76,19 @@ func _run() -> void:
 					await process_frame
 				_check(main.state.society.acumen == 0 and main.state.society.lives.size() == 1 and
 					main.state.society.lives[0].calling == 1, "a single birth spends the reward")
+				var before: float = main.state.society.mana
+				var last: int = main.state.society.last_weather
+				main.aim_weather(7, main.state.society.groups.front().direction)
+				until = Time.get_ticks_msec() + 3000
+				while not main.forecast_ready(main.state.preview) and Time.get_ticks_msec() < until:
+					await process_frame
+				_check(main.forecast_ready(main.state.preview), "pin a sea mist forecast")
+				main.cast_pinned_weather()
+				until = Time.get_ticks_msec() + 3000
+				while main.state.society.last_weather == last and Time.get_ticks_msec() < until:
+					await process_frame
+				var traces: Array = main.sim.get_weather_traces()
+				_check(not traces.is_empty() and traces.back().tool == 3 and is_equal_approx(main.state.society.mana, before - 6.0), "the cast debits Mana and enters weather history")
 				main.save_to_slot("Night")
 				until = Time.get_ticks_msec() + 3000
 				while main.state.saves_done == 0 and Time.get_ticks_msec() < until:

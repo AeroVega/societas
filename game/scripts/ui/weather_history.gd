@@ -193,7 +193,7 @@ func map_trace() -> Dictionary:
 		sites.append({"direction": _then.direction, "label": _site_name, "tint": GAIN if _net(_then) >= 0 else LOSS})
 		if not _current.is_empty() and _current.cell != _then.cell:
 			sites.append({"direction": _current.direction, "label": "Now", "tint": UiTheme.TEXT})
-	return {"source": _trace.direction, "end": _trace.downwind, "rain": _trace.tool == 0, "sites": sites}
+	return {"source": _trace.direction, "end": _trace.downwind, "rain": _trace.rain, "sites": sites}
 
 
 # The two skies are opposite ends of one transfer. Rain here dries the far
@@ -203,7 +203,7 @@ func _draw_sky() -> void:
 		return
 	var w := _sky.size.x
 	var font := get_theme_default_font()
-	var rain: bool = _trace.tool == 0
+	var rain: bool = _trace.rain
 	for side in 2:
 		var wet := (side == 0) == rain
 		var x := w * (0.18 + 0.64 * side)

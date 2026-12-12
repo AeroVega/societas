@@ -84,6 +84,7 @@ const int PURPLE = 32768;   // tested under kind == 7 only: lupin spikes and hea
 
 varying vec2 v_sry;   // palette slot, palette row (the biome)
 varying float v_shade;
+varying vec3 model_pos;
 varying flat int v_flags;
 varying float v_age;
 varying float v_seed;
@@ -106,6 +107,7 @@ float hash11(float p) {
 void vertex() {
 	float v_slot = floor(COLOR.r * 15.0 + 0.5);
 	v_shade = COLOR.g;
+	model_pos = VERTEX;
 	float sway = COLOR.b;
 	vec4 ic = INSTANCE_CUSTOM;
 	v_cell = ic.x;
@@ -266,7 +268,7 @@ void fragment() {
 		if ((v_flags & DECIDUOUS) != 0) {
 			col *= mix(vec3(0.74, 0.90, 0.80), vec3(1.30, 1.16, 0.52), tone);
 		} else {
-			col *= mix(vec3(0.84, 0.95, 0.92), vec3(1.06, 1.04, 0.90), tone);
+			col *= mix(vec3(0.36, 0.65, 0.87), vec3(0.70, 0.88, 0.79), tone);
 		}
 	}
 	// Leaves turn in autumn and thin in the lean season (broadleaf trees of the temperate biomes).
@@ -288,7 +290,8 @@ void fragment() {
 	vec3 nws0 = normalize(v_normal_ws);
 	if (crown) {
 		float under = smoothstep(0.55, -0.6, dot(nws0, v_up));
-		col *= mix(1.0, 0.62, under);
+		col *= mix(1.1, 0.47, under);
+		col *= mix(vec3(0.64, 0.79, 0.88), vec3(1.18, 1.04, 0.87), smoothstep(0.35, 0.94, v_shade));
 	}
 	// Crops: green as they grow, ripe at the harvest, thin where the harvest is poor.
 	if (kind == 2 && (slot == 9 || slot == 10)) {
@@ -303,6 +306,15 @@ void fragment() {
 
 	bool built = kind == 1;
 	bool roof = slot == 6 || (slot == 4 && built);
+	// Courses follow the roof pitch. Fade the seams before they alias at district scale.
+	if (built && roof) {
+		float course = model_pos.y * 1.85;
+		float tile = model_pos.x * 1.4 + floor(course) * 0.5;
+		float detail = 1.0 - smoothstep(0.28, 0.85, fwidth(course));
+		float seam = smoothstep(0.0, 0.24, fract(course));
+		float reed = hash11(floor(tile) + floor(course) * 14.0);
+		col *= mix(1.0, (0.53 + 0.46 * seam) * (0.74 + reed * 0.32), detail);
+	}
 	// A left place: grey, grown over on top; charred where it burned.
 	float left = ((v_flags & ABANDONED) != 0) ? 1.0 : 0.0;
 	if (left > 0.0) {
@@ -336,8 +348,8 @@ void fragment() {
 		float cover = 0.9;
 		if (kind == 0) {
 			// Snow rests on the crown's tiers (the same ice as the ground beneath), not on bark.
-			facing = slot == 0 ? 0.0 : smoothstep(0.38, 0.82, up_d + 0.12 * (v_shade - 0.5));
-			cover = mix(0.6, 0.92, hash11(v_seed * 13.0 + 0.7));
+			facing = slot == 0 ? 0.0 : smoothstep(0.32, 0.83, up_d + 0.24 * (v_shade - 0.5));
+			cover = mix(0.24, 0.62, hash11(v_seed * 13.0 + 0.7));
 		} else if (kind == 7) {
 			facing = slot == 0 ? 0.0 : facing;
 			cover = 0.3;   // low growth shows through the snow
@@ -360,9 +372,11 @@ void fragment() {
 		emit += col * vec3(1.0, 0.84, 0.58) * rim * smoothstep(-0.1, 0.5, dot(nws, sun)) * 0.45 * day;
 	}
 	if (built) {
+		if (slot == 6) col *= vec3(0.78, 0.54, 0.32);
+		if (slot == 4) col *= vec3(0.7, 0.79, 0.97);
 		bool lived = (v_flags & INHABITED) != 0;
 		if (lived && slot == 13) {
-			emit += vec3(1.35, 0.78, 0.30) * (0.06 + 1.2 * night);
+			emit += vec3(1.35, 0.61, 0.14) * (0.32 + 1.15 * night);
 		}
 		// The year ahead (the core's food outlook): amber where it looks thin, red where they are hungry.
 		if (roof && (v_flags & HUNGRY) != 0) {

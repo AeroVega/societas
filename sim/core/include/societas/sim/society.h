@@ -69,8 +69,11 @@ constexpr size_t kMaxEvents = 64;
 
 // --- The player's weather --------------------------------------------------------
 
-enum class WeatherTool : int32_t { Rain = 0, ClearSkies = 1 };
-constexpr int32_t kLastWeatherTool = 1;
+enum class WeatherTool : int32_t { Rain = 0, ClearSkies = 1, Thaw = 2, Mist = 3, Monsoon = 4 };
+constexpr int32_t kLastWeatherTool = 4;
+// Dock slots 2..5 are the permanent geography tools.
+constexpr int kWeatherOffset = 4;
+constexpr int weather_index(int dock) { return dock > 5 ? dock - kWeatherOffset : dock; }
 constexpr double kTurnCost = 2.0;
 constexpr int kTurnDegrees = 60;
 constexpr bool valid_turn(int turn) { return turn >= -1 && turn <= 1; }
@@ -510,8 +513,11 @@ struct Society {
     int32_t acumen = 0;
     std::vector<GreatPerson> lives;
     static constexpr int reward = 2;
-    static constexpr int cost(int i) { return i < 3 ? 2 : 1; }
-    int inspiration_options(const Group &g, const People *p) const;
+    static constexpr int options = 10;
+    static constexpr bool is_birth(int i) { return (i >= 0 && i < 3) || (i >= 5 && i <= 7); }
+    static constexpr int cost(int i) { return is_birth(i) ? 2 : 1; }
+    static int envoy_options(const Contact &c);
+    int inspiration_options(const Group &g, const People *p, int missions) const;
     bool can_inspire(int id, int choice) const;
     void inspire(int id, int choice, const HexGrid &grid, double now);
     void remember(SocietyWorld &world, double now);

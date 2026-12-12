@@ -1037,8 +1037,8 @@ func _sync_marks() -> void:
 	# Where a weather tool's moved moisture would go.
 	var pv: Dictionary = main.state.get("preview", {})
 	var path: Dictionary = main.ui.part2.weather_path(pv) if main.ui else {}
-	if main.weather_tool in [0, 1] and not path.is_empty():
-		var wetter: bool = main.weather_tool == 1
+	if main.is_weather(main.weather_tool) and not path.is_empty():
+		var wetter: bool = not path.rain
 		var col := Color(0.45, 0.70, 1.0, 1.7) if wetter else Color(0.95, 0.62, 0.30, 1.7)  # (alpha above 1: with the fill)
 		marks.append({"direction": pv["downwind"], "angle": float(pv["radius_km"]) / planet_km, "color": col})
 	_wind_path.show_path(path)

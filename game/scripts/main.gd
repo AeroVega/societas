@@ -115,6 +115,8 @@ const SHAPE_TOOL := 3
 const REVEAL_TOOL := 4
 # Restless Ground: tool 5 eases the ground (a restless volcano or fault).
 const EASE_TOOL := 5
+# Weather rule indices in dock order. Water and Land have their own previews.
+const WEATHER_SLOTS := [0, 1, -1, -1, -1, -1, 2, 3, 4]
 const SHAPE_STEPS := [25.0, 50.0, 100.0, 200.0]
 var shape_raise := true
 var shape_step := 100.0
@@ -671,8 +673,19 @@ func toggle_chronicles() -> void:
 	chronicles_panel.toggle()
 
 
-# The cost of a tool: the weather's two, moving a river, laying bare salt;
-# for the land brush, what its preview says (or the least a stroke costs).
+static func is_weather(tool: int) -> bool:
+	return tool >= 0 and tool < WEATHER_SLOTS.size() and WEATHER_SLOTS[tool] >= 0
+
+
+static var _weather_rules: Array = []
+
+
+static func weather_rule(tool: int) -> Dictionary:
+	if _weather_rules.is_empty():
+		_weather_rules = SimCore.society_rules().tools
+	return _weather_rules[WEATHER_SLOTS[tool]]
+
+
 func tool_cost(tool: int) -> float:
 	var rules: Dictionary = SimCore.society_rules()
 	if tool == RIVER_TOOL:
@@ -690,7 +703,7 @@ func tool_cost(tool: int) -> float:
 			return float(sp.get("cost", 0.0))
 		return shape_cost_estimate(float(rules["ground"]["min_step_m"]))
 	var extra := float(rules["turn_cost"]) if tool == weather_tool and wind_turn != 0 else 0.0
-	return float(rules["tools"][tool]["cost"]) + extra
+	return float(rules["tools"][WEATHER_SLOTS[tool]]["cost"]) + extra
 
 
 # A stroke's cost on flat land, from the grid's district area (the preview has the real one).
@@ -711,7 +724,7 @@ static func tool_name(tool: int) -> String:
 		return "Lay bare salt"
 	if tool == EASE_TOOL:
 		return "Ease the ground"
-	return String(SimCore.society_rules()["tools"][tool]["name"])
+	return String(weather_rule(tool).name)
 
 
 # Sprint 10: the land brush's direction (X) and depth ([ and ]).
@@ -758,7 +771,7 @@ func set_rain_armed(on: bool) -> void:
 # A pinned forecast pauses time so the player can inspect both ends of the
 # transfer and change the wind before deciding whether to pay.
 func aim_weather(tool: int, direction: Vector3) -> void:
-	if not locked() or tool not in [0, 1] or direction == Vector3.ZERO:
+	if not locked() or not is_weather(tool) or direction == Vector3.ZERO:
 		return
 	if weather_tool != tool:
 		set_tool(tool)
@@ -785,10 +798,10 @@ func cast_pinned_weather() -> void:
 
 
 func set_wind_turn(turn: int) -> void:
-	if weather_tool not in [0, 1] or turn < -1 or turn > 1:
+	if not is_weather(weather_tool) or turn < -1 or turn > 1:
 		return
 	var rules: Dictionary = SimCore.society_rules()
-	if turn != 0 and state.society.mana < rules.tools[weather_tool].cost + rules.turn_cost:
+	if turn != 0 and state.society.mana < rules.tools[WEATHER_SLOTS[weather_tool]].cost + rules.turn_cost:
 		ui.flash("Turning the wind costs %d extra mana" % rules.turn_cost)
 		return
 	wind_turn = turn
@@ -797,7 +810,7 @@ func set_wind_turn(turn: int) -> void:
 	ui.on_rain_changed()
 
 
-# Arms a weather tool (0 rain, 1 clear skies) or none (-1).
+# Arm a dock tool, or clear the current selection (-1).
 func set_tool(tool: int) -> void:
 	if tool >= 0 and not locked():
 		return
@@ -831,12 +844,16 @@ func tool_preview_text() -> String:
 		return river_preview_text()
 	if weather_tool == EASE_TOOL:
 		return String(state.get("ease_preview", {}).get("summary", ""))
-	if weather_tool > EASE_TOOL or weather_tool in [SHAPE_TOOL, REVEAL_TOOL]:
+	if not is_weather(weather_tool):
 		return ""
-	var t: Dictionary = SimCore.society_rules()["tools"][weather_tool]
+	var t: Dictionary = weather_rule(weather_tool)
 	var months := int(round(float(t["years"]) * 12.0))
 	var head := ""
-	if weather_tool == 0:
+	if weather_tool > EASE_TOOL:
+		head = "%s: %d mana. %d months within %d km, %+.1f°C at the centre. " % [
+			t.name, int(tool_cost(weather_tool)), months, t.radius_km, t.warm_c]
+		head += "Up to %d mm more rain. Drier downwind." % t.rain_mm if t.rain_mm > 0 else "Less rain here, more downwind."
+	elif weather_tool == 0:
 		head = "Rain: %d mana. %d months of rain, up to %d mm more at the centre, nothing past %d km; the air downwind gets drier." % [
 			int(tool_cost(weather_tool)), months, int(t["rain_mm"]), int(t["radius_km"])]
 	else:
@@ -975,7 +992,9 @@ func _cast_weather(dir: Vector3) -> void:
 		return
 	if weather_target != Vector3.ZERO:
 		ui.part2.await_weather(state.society.last_weather)
-	if tool == 0:
+	if tool > EASE_TOOL:
+		sim.climate(WEATHER_SLOTS[tool], dir, wind_turn)
+	elif tool == 0:
 		sim.rain(dir, wind_turn)
 	else:
 		sim.clear_skies(dir, wind_turn)
@@ -1453,8 +1472,9 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			# The default pancake (20 radii) makes the depth range, and so the bias, many times the height
 			# of a tree: no tree or rock shadow survived. Over the land the range follows the cascades.
 			sun_light.directional_shadow_pancake_size = lerpf(20.0, 0.01, land)
-			sun_light.shadow_bias = lerpf(lerpf(0.014, 0.018, zoom_blend), 0.05, land)
-			sun_light.shadow_normal_bias = lerpf(1.6, 0.5, land)
+			sun_light.shadow_bias = lerpf(lerpf(0.014, 0.018, zoom_blend), 0.009, land)
+			sun_light.shadow_normal_bias = lerpf(1.6, 0.32, land)
+			sun_light.shadow_opacity = lerpf(1.0, 0.68, land)
 			var sky_light: Vector3 = state.get("sky", {}).get("light", Vector3.ONE)
 			var peak := maxf(maxf(sky_light.x, sky_light.y), maxf(sky_light.z, 0.01))
 			# A Richer Landscape: close to the land the sun is warmer and the shadow fill cooler and the
@@ -1490,7 +1510,7 @@ func _update_cursor() -> void:
 			var r_km: float = state.get("params", {}).get("radius_km", 6371.0)
 			ring_km = sqrt(4.0 * PI / float(cells)) * r_km * (1.6 if weather_tool == SHAPE_TOOL else 0.6)
 		else:
-			ring_km = float(SimCore.society_rules()["tools"][weather_tool]["radius_km"])
+			ring_km = float(weather_rule(weather_tool)["radius_km"])
 	if ring_km <= 0.0 or not state.get("has_planet", false):
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		rain_hover = Vector3.ZERO
@@ -1622,7 +1642,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _plate_from != Vector3.ZERO:
 					_finish_plate(mb.position)
 			if mb.pressed and weather_tool >= 0:
-				if weather_tool in [0, 1] and (mb.shift_pressed or weather_target != Vector3.ZERO):
+				if is_weather(weather_tool) and (mb.shift_pressed or weather_target != Vector3.ZERO):
 					aim_weather(weather_tool, pick(mb.position))
 				else:
 					_cast_tool(mb.position)
@@ -1820,13 +1840,13 @@ func _handle_key(key: InputEventKey) -> void:
 				set_tool(EASE_TOOL if weather_tool != EASE_TOOL else -1)
 				return
 			KEY_X:
-				if weather_tool in [0, 1]:
+				if is_weather(weather_tool):
 					set_wind_turn(0)
 				elif weather_tool == SHAPE_TOOL:
 					set_shape(not shape_raise, shape_step)
 				return
 			KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
-				if weather_tool in [0, 1]:
+				if is_weather(weather_tool):
 					set_wind_turn(-1 if key.keycode == KEY_BRACKETLEFT else 1)
 				elif weather_tool == SHAPE_TOOL:
 					shape_step_by(-1 if key.keycode == KEY_BRACKETLEFT else 1)

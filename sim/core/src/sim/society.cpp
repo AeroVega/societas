@@ -131,7 +131,16 @@ const ToolRules &tool_rules(WeatherTool tool) {
     // back falls downwind.
     static const ToolRules rain{"Rain", 10.0, 250.0, 0.5, 240.0, 0.0, 0.0, 0.2};
     static const ToolRules clear{"Clear skies", 8.0, 250.0, 0.5, 0.0, 0.7, 1.5, 0.5};
-    return tool == WeatherTool::ClearSkies ? clear : rain;
+    static const ToolRules thaw{"Early thaw", 7.0, 165.0, 0.25, 0.0, 0.15, 5.0, 0.65};
+    static const ToolRules mist{"Sea mist", 6.0, 120.0, 0.25, 55.0, 0.0, -2.5, 0.08};
+    static const ToolRules monsoon{"Monsoon", 22.0, 420.0, 0.75, 480.0, 0.0, -0.5, 0.35};
+    switch (tool) {
+        case WeatherTool::Thaw: return thaw;
+        case WeatherTool::Mist: return mist;
+        case WeatherTool::Monsoon: return monsoon;
+        case WeatherTool::ClearSkies: return clear;
+        default: return rain;
+    }
 }
 
 double event_falloff(const WeatherEvent &e, const Vec3 &at, double planet_radius_km) {
@@ -2914,7 +2923,7 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
     const ToolRules &r = tool_rules(tool);
     const double cost = r.cost + (turn ? kTurnCost : 0.0);
     if (!valid_turn(turn) || !world.ready() || s.mana < cost) return false;
-    if (!out_of_reach(s, world, tool == WeatherTool::Rain ? PlayerTool::Rain : PlayerTool::ClearSkies, where).empty())
+    if (!out_of_reach(s, world, r.rain_mm > 0.0 ? PlayerTool::Rain : PlayerTool::ClearSkies, where).empty())
         return false;
     s.mana -= cost;
     WeatherEvent e;
@@ -2943,7 +2952,7 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
     echo.hold_share = 0.0;
     echo.warm_c = 0.0;
     const int center_cell = world.grid().cell_at(e.center);
-    if (tool == WeatherTool::Rain) {
+    if (r.rain_mm > 0.0) {
         // Air that gave up its water holds less for the land downwind: a
         // share of whatever rain falls there, not a fixed amount.
         echo.rain_mm = 0.0;
@@ -2960,10 +2969,13 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
     const std::string place = world.land(cell).land ? world.place_of(cell) : "the sea near " + place_text(e.center);
     rec.title = std::string(r.name) + " over " + place;
     const double months = r.years * 12.0;
-    rec.text = tool == WeatherTool::Rain
+    rec.text = r.rain_mm > 0.0
                    ? "You called " + thousands(months) + " months of rain over " + place + " (" + thousands(cost) + " mana)."
                    : "You held back the rain over " + place + " for " + thousands(months) + " months (" +
                          thousands(cost) + " mana).";
+    if (tool >= WeatherTool::Thaw)
+        rec.text = "You called " + std::string(r.name) + " for " + thousands(months) +
+                   " months over " + place + " (" + thousands(cost) + " mana).";
     if (turn) rec.text += turn < 0 ? " You turned the wind left." : " You turned the wind right.";
     std::string answers;
     for (const Problem &p : s.problems)
@@ -2974,7 +2986,7 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
                 break;
             }
     rec.cause = answers.empty() ? "Your choice: no warning stood there." : "To answer: " + answers + ".";
-    rec.next = tool == WeatherTool::Rain
+    rec.next = r.rain_mm > 0.0
                    ? "Downwind, " + place_text(echo.center) + " will get less rain: the air has given its water here."
                    : "Downwind, " + place_text(echo.center) + " will get more rain: the water held back falls there.";
     rec.has_place = true;
@@ -3019,7 +3031,7 @@ ToolPreview preview_weather(const Society &s0, SocietyWorld &world, const Specie
     pv.radius_km = r.radius_km;
     pv.years = r.years;
     pv.affordable = s0.mana >= pv.cost;
-    pv.reason = out_of_reach(s0, world, tool == WeatherTool::Rain ? PlayerTool::Rain : PlayerTool::ClearSkies, where);
+    pv.reason = out_of_reach(s0, world, r.rain_mm > 0.0 ? PlayerTool::Rain : PlayerTool::ClearSkies, where);
     if (!pv.reason.empty()) {
         pv.valid = false;
         return pv;

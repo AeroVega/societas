@@ -92,6 +92,7 @@ public:
     godot::Array get_branches() const;
     godot::Dictionary first_gift() const;
     static godot::Array flame_futures(const godot::PackedByteArray &bytes, int32_t group);
+    void climate(int32_t tool, const godot::Vector3 &direction, int turn);
     void inspire(int32_t group, int32_t choice);
     void make_promise(int32_t choice);
     void reveal_salt(const godot::Vector3 &direction);

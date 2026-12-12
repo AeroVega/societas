@@ -234,7 +234,7 @@ void weather_story(Ctx &x, const WeatherEvent &e, const RecordEntry &act) {
             if (!lead || g->population > lead->population) lead = g;
         }
     if (!lead || e.helped < myths::kMinShare * reached) return;
-    tell_story(x, lead->people, e.tool == WeatherTool::Rain ? MythKind::Rain : MythKind::ClearSkies, true, e.center,
+    tell_story(x, lead->people, e.rain_mm > 0.0 ? MythKind::Rain : MythKind::ClearSkies, true, e.center,
                short_place(x.world, e.center), "", act.id);
 }
 

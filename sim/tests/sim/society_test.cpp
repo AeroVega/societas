@@ -423,7 +423,7 @@ TEST_CASE("Acumen: a birth survives a save and changes what farmers know") {
     sim.apply(c);
     CHECK(sim.state_hash() == empty);
     s.acumen = 4;
-    c.speed_index = 5;
+    c.speed_index = Society::options;
     sim.apply(c);
     CHECK(s.acumen == 4);
     c.speed_index = 0;
@@ -540,6 +540,100 @@ TEST_CASE("Promises: compare a weather intervention with restraint from the same
         std::printf("Rain after %d seasons (-1 for none): %+.3f person-months, %d good seasons, bonus %d\n",
                     delay, p.food[0], p.hits(0), p.earned_bonus(0));
     }
+}
+
+TEST_CASE("Climate: three casts use the forecast, steer the echo and survive a save") {
+    for (int i = 2; i <= kLastWeatherTool; ++i) {
+        Simulation sim, restored;
+        committed(sim);
+        const auto &s = sim.society();
+        auto tool = static_cast<WeatherTool>(i);
+        const auto &rules = tool_rules(tool);
+        auto c = Command::of(CommandType::Climate);
+        c.brush.center = sim.grid().center(s.groups.front().cell);
+        c.speed_index = i;
+        c.act = -1;
+        if (i == 4) {
+            CHECK_FALSE(sim.preview_weather(tool, c.brush.center, c.act).affordable);
+            sim.apply(c);
+            CHECK(s.events.empty());
+            const_cast<Society &>(s).mana = 30;
+        }
+        const auto before = sim.state_hash();
+        const auto pv = sim.preview_weather(tool, c.brush.center, c.act);
+        REQUIRE(pv.valid);
+        REQUIRE(pv.affordable);
+        CHECK(sim.state_hash() == before);
+        const double balance = s.mana;
+        auto invalid = c;
+        invalid.speed_index = 5;
+        sim.apply(invalid);
+        CHECK(sim.state_hash() == before);
+        sim.apply(c);
+        REQUIRE(s.events.size() == 2);
+        CHECK(s.mana == balance - pv.cost);
+        CHECK(s.events.front().warm_c == rules.warm_c);
+        CHECK(s.events.front().radius_km == pv.radius_km);
+        CHECK(dot(s.events.back().center, pv.downwind) > 0.999999);
+        CHECK((s.events.back().rain_mm > 0) == (tool == WeatherTool::Thaw));
+        auto bytes = sim.save();
+        std::string error;
+        REQUIRE_MESSAGE(restored.load(bytes.data(), bytes.size(), error), error);
+        sim.apply(Command::of(CommandType::NextSeason));
+        restored.apply(Command::of(CommandType::NextSeason));
+        CHECK(sim.state_hash() == restored.state_hash());
+        CHECK(s.weather_traces.back().tool == tool);
+    }
+}
+
+TEST_CASE("Acumen: councils, river rites and curing have different legacies") {
+    for (int choice : {5, 6, 7}) {
+        Simulation sim, copy;
+        committed(sim);
+        auto &s = const_cast<Society &>(sim.society());
+        s.acumen = 2;
+        auto c = Command::of(CommandType::Inspire);
+        c.act = s.groups.front().id;
+        c.speed_index = choice;
+        sim.apply(c);
+        REQUIRE(s.acumen == 0);
+        const auto bytes = sim.save();
+        std::string error;
+        REQUIRE(copy.load(bytes.data(), bytes.size(), error));
+        CHECK(copy.state_hash() == sim.state_hash());
+        s.season = 16 * people::kSeasons;
+        s.remember(sim.society_world_mut(), 16);
+        const auto &g = s.groups.front();
+        const auto &culture = s.people_of(g.people)->culture;
+        if (choice == 5) CHECK(culture.coordination >= 0.85);
+        if (choice == 6) CHECK(culture.belief[culture::kRiverGives] == 1.0f);
+        if (choice == 7) CHECK(g.culture.knows(culture::kDrying));
+    }
+}
+
+TEST_CASE("Acumen: diplomacy needs peaceful contact and cannot be paid twice") {
+    Simulation sim;
+    committed(sim);
+    auto &s = const_cast<Society &>(sim.society());
+    s.acumen = 2;
+    const auto &g = s.groups.front();
+    CHECK_FALSE(s.can_inspire(g.id, 8));
+    Contact link;
+    link.a = g.people;
+    link.b = g.people + 1;
+    link.culture.grudge_b = 0.6;
+    link.war = true;
+    s.contacts.push_back(link);
+    CHECK_FALSE(s.can_inspire(g.id, 9));
+    s.contacts.back().war = false;
+    for (int i : {8, 9}) {
+        REQUIRE(s.can_inspire(g.id, i));
+        s.inspire(g.id, i, sim.grid(), 0);
+        CHECK_FALSE(s.can_inspire(g.id, i));
+    }
+    CHECK(s.contacts.back().culture.familiar == 0.75);
+    CHECK(s.contacts.back().culture.grudge_b == 0);
+    CHECK(s.acumen == 0);
 }
 
 TEST_CASE("Steered weather: one price and one destination from preview through save") {
@@ -851,6 +945,7 @@ TEST_CASE("Flame: the timing of the handoff changes the next generation") {
         CHECK(fire.fed == (handoff == 4 ? 89 : handoff == 8 ? 90 : 91));
         CHECK(fire.shared() == (handoff == 100 ? 1 : 5));
         CHECK(s.mana == before + (handoff == 8 ? Flame::reward : 0));
+        CHECK(s.acumen == (fire.fed >= Flame::goal ? Society::reward : 0));
         CHECK_FALSE(fire.active());
     }
 }

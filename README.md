@@ -7,7 +7,7 @@ A real-time god game on a planetary scale. Start with a lifeless rock, shape its
 ## What it is
 
 - **Geography drives everything.** The shape of continents, oceans and climate decides how life evolves, how easily a society progresses, how its culture forms and which cultures come to dominate.
-- **Two ways to shape a society.** Spend mana on the physical world. Earn Acumen through challenges to bring a Great Person into a community or change a people's beliefs.
+- **Two ways to shape a society.** Spend mana on the physical world. Earn Acumen through challenges to bring a Great Person into a community, change beliefs or send envoys.
 - **A fully customizable planet.** Hot, cold or Earth-like, with control over oceans, distance from the sun and orbit.
 - **Real time, from eons to years.** Time speeds up through geological ages and slows during society play, so worldbuilding and local decisions unfold at different paces.
 - **Zoom from sandbox to surgical.** Stay zoomed out and hands-off, or make precise tweaks to one region to nudge the story.
@@ -19,7 +19,11 @@ Build a planet, then decide who you want to help. In Part 2, choose **Make a pro
 
 **Acumen.** Keep a promise or feed a generation in Carry the Flame to earn 2 Acumen. Beat both Third Path forecasts to earn 1. Open **Acumen** and click an inhabited district. Spend 1 on a rite of hospitality or preparation for lean years, or 2 on the birth of a Great Person. Try a river engineer in a valley with several farming villages. Map labels show who could use the teaching today. At 16 they teach at home, at 32 among their people, and at 52 within 600 km of their birthplace. Revisit their name in Acumen to see how widely the practice is still used.
 
-**The Price of Rain.** Pick rain (`R`) or clear skies (`C`) and Shift-click a place to pause with a forecast pinned. Compare **Left**, **Wind** and **Right**. Spending two extra mana turns the wind 60° and moves the other end of the storm. Click the river warning to visit the valley at risk. After casting, step through the seasons in **Weather history** and select a community to find out where it lives now. [Try the four openings](docs/creative-direction.md#rebuild-the-playtests) to follow the Aru across two centuries.
+**New audiences.** Find a community where the teaching can take hold. A fish curer helps fishing villages preserve their catch. A council speaker builds cooperation and a river oracle turns flood memories into rites. Both influence their entire people at 16 and renew that work at 32. For 1 Acumen, send interpreters to make it easier to exchange knowledge or seek reconciliation to clear grievances with peaceful neighbours. Neither mission ends a war.
+
+**Climate.** Early thaw costs 7 Mana and warms the growing season at the expense of local rain. Sea mist costs 6 and cools a smaller area while adding rain. Monsoon costs 22 and brings up to 480 mm of rain over nine months. Pin the forecast before you spend. A monsoon over a headwater can flood farms downstream while drying the land downwind.
+
+**The Price of Rain.** Pick Rain (`R`), Clear skies (`C`) or a Climate tool and Shift-click a place to pause with a forecast pinned. Compare **Left**, **Wind** and **Right**. Spending two extra mana turns the wind 60° and moves the other end of the storm. Click the river warning to visit the valley at risk. After casting, step through the seasons in **Weather history** and select a community to find out where it lives now. [Try the four openings](docs/creative-direction.md#rebuild-the-playtests) to follow the Aru across two centuries.
 
 **Carry the Flame.** Press `B` to follow a community for 25 years. Your fire cuts its food needs by a fifth. Each time a new band leaves home you can visit it and see how it fares. After four seasons you may pass the fire to another branch. Select a branch and choose **See two futures** to compare the next two years before acting. A dashed line marks a possible new home.
 

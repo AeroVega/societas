@@ -439,6 +439,11 @@ func _age_of_life() -> void:
 	main.set_tool(1)
 	await _wait_for(func(): return main.state.get("preview", {}).get("tool", -1) == 1, 5.0)
 	_check(main.tool_preview_text().begins_with("Clear skies"), "clear skies are previewed too")
+	for tool in [6, 7]:
+		main.aim_weather(tool, plain)
+		await _wait_for(func(): return main.forecast_ready(main.state.preview), 5.0)
+		_check(main.state.preview.tool == tool and main.state.preview.cost == rules.tools[tool - 4].cost and
+			tool_tabs.current_tab == 3, "climate forecast matches the selected tool")
 	main.set_tool(-1)
 	main.set_tool_target(Vector3.ZERO)
 	var hud: Part2Hud = main.ui.part2
@@ -751,7 +756,7 @@ func _age_of_life() -> void:
 	main.set_tool(-1)
 	# Sprint 10: the land brush and the salt tool, in the dock; previewed, and
 	# a refusal costs nothing.
-	_check(main.ui.part2._tools.size() == 6, "the dock holds rain, clear skies, moving a river, shaping the land, salt and easing the ground")
+	_check(main.ui.part2._tools.size() == 9, "the dock holds six original tools and three climate tools")
 	var home: Vector3 = main.state["species"]["direction"]
 	var mana_before: float = float(main.state["society"]["mana"])
 	main.weather_tool = main.SHAPE_TOOL  # armed directly: the mana check comes with the click

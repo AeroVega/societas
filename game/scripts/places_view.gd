@@ -187,7 +187,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 		if key.ends_with("CARD") or fam.begins_with("tree_") or fam == "boulders":
 			continue
 		var mat: ShaderMaterial = stone
-		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "workshop", "seats"]:
+		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "commons", "workshop", "seats"]:
 			mat = built
 		elif fam == "crop_field":
 			mat = fields
@@ -219,7 +219,7 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 	inst.multimesh = mm
 	inst.material_override = mat
 	inst.visible = false
-	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # the shading carries the form; shadows cost too much here
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(inst)
 	_mmi[key] = inst
@@ -242,7 +242,9 @@ static func _tier_name(item_key: String) -> String:
 		return "landmark"
 	if fam == "dock":
 		return "prop_mid" if item_key.begins_with("dock/crane") else "landmark"
-	if fam in ["hut", "town_house", "granary", "warehouse"]:
+	if item_key == "commons/hall":
+		return "landmark"
+	if fam in ["hut", "commons", "town_house", "granary", "warehouse"]:
 		return "building"
 	if fam in ["ruins", "abandoned"]:
 		return "ruin"
@@ -853,7 +855,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	if seat:
 		items.append([chunk, _styled(_item("seats/chief_hall", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, INHABITED), pid)])
 	elif has_hall:
-		items.append([chunk, _fed(_item(_form("hall/settled", pid), c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, flags), id)])
+		items.append([chunk, _fed(_item("commons/hall" if view.people_look.roof_form(pid) == PeopleLook.Roof.GABLE else _form("hall/settled", pid), c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, flags), id)])
 	if (seat or has_hall) and SceneryAssets.has("town_props/banner/LOD0"):
 		# The people's banner beside its hall or chief's seat (trim and accent colours).
 		var bn_xy := Vector2(cos(rot + 1.5), sin(rot + 1.5)) * 0.95
@@ -864,8 +866,8 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		var well_xy := Vector2(cos(rot + 2.05), sin(rot + 2.05)) * 0.85
 		items.append([chunk, _item("town_props/well", c, f, well_xy.x, well_xy.y, unit * 1.15, rot, cell, biome, id + 3, 0.0)])
 		layout["square_pos"] = _offset(c, f, well_xy.x * 0.5, well_xy.y * 0.5)
-		var mkt_xy := Vector2(cos(rot - 0.85), sin(rot - 0.85)) * (1.25 if has_hall else 0.9)
-		var mkt := _fed(_item("workshop/market", c, f, mkt_xy.x, mkt_xy.y, unit * 0.85, 0.0, cell, biome, id + 4, flags), id)
+		var mkt_xy := Vector2(cos(rot - 0.85), sin(rot - 0.85)) * (1.68 if has_hall else 1.12)
+		var mkt := _fed(_item("commons/market", c, f, mkt_xy.x, mkt_xy.y, unit * 1.13, 0.0, cell, biome, id + 4, flags), id)
 		mkt.face = c
 		items.append([chunk, mkt])
 		var lan_xy := Vector2(cos(rot + 0.1), sin(rot + 0.1)) * 0.92
@@ -933,6 +935,12 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			else:
 				vkey = "town_house/cottage"
 				hscale = unit * lerpf(0.86, 0.98, _hash(id, k))
+		if vkey.begins_with("town_house/") and k % 3 != 2 and view.people_look.roof_form(pid) == PeopleLook.Roof.GABLE:
+			vkey = "commons/lodge"
+		if home_tier >= 1 and g.get("farming", false) and k % 2 == 0:
+			var garden := Vector2.from_angle(a + 0.21) * (r + 0.62)
+			items.append([chunk, _item("commons/garden", c, f, garden.x, garden.y,
+				unit * 1.18, a, cell, biome, id * 31 + k, 0)])
 		var it := _fed(_item(_form(vkey, pid), c, f, cos(a) * r, sin(a) * r, hscale, 0.0, cell, biome, id * 31 + k, flags), id)
 		it.face = c
 		items.append([chunk, it])
@@ -1975,7 +1983,9 @@ func _on_land(items: Array, slot: String) -> Array:
 
 static func _placement_priority(key: String) -> int:
 	var family := key.get_slice("/", 0)
-	if family in ["hut", "hall", "seats", "warehouse", "granary", "dock", "town_house", "workshop", "early", "defences"]:
+	if key == "commons/garden":
+		return 3
+	if family in ["commons", "hut", "hall", "seats", "warehouse", "granary", "dock", "town_house", "workshop", "early", "defences"]:
 		return 0
 	return 2 if family == "crop_field" else 1
 
@@ -2470,6 +2480,12 @@ func _set_ranges() -> void:
 		var b1 := float(spec[3]) * rs
 		var fo := float(spec[4]) * rs
 		var inst: MultiMeshInstance3D = _mmi[mk]
+		# Only close architecture casts on High. Keep crowds, fields, distant
+		# buffers and small props out of the shadow passes.
+		var building := item_key.get_slice("/", 0) in ["commons", "hall", "hut", "seats", "town_house", "granary", "warehouse"]
+		var detailed := lod0 and building and GraphicsQuality.level() == GraphicsQuality.HIGH
+		inst.lod_bias = 4.0 if detailed else 1.0
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if detailed else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		inst.set_instance_shader_parameter("lod_near", 0.0 if lod0 else d0 / _planet_km)
 		inst.set_instance_shader_parameter("lod_far", (d0 if lod0 else d1) / _planet_km)
 		inst.set_instance_shader_parameter("foliage_blend", Vector2(0.0 if lod0 else b0, b0 if lod0 else b1) / _planet_km)

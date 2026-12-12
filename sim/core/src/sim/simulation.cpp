@@ -125,7 +125,9 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     if ((t == CommandType::LightFlame || t == CommandType::PassFlame) && c.act < 0) return false;
     if (t == CommandType::ThirdPath && (c.act < 0 || c.act >= Flame::horizon ||
         (!c.text.empty() && std::abs(length(c.brush.center) - 1.0) > 1e-5))) return false;
-    if (t == CommandType::Inspire && (c.act < 0 || c.speed_index < 0 || c.speed_index >= 5)) return false;
+    if (t == CommandType::Climate && (!valid_turn(c.act) || c.speed_index < 2 ||
+        c.speed_index > kLastWeatherTool || !(length(c.brush.center) >= 1e-9))) return false;
+    if (t == CommandType::Inspire && (c.act < 0 || c.speed_index < 0 || c.speed_index >= Society::options)) return false;
     if (t == CommandType::Promise && !Promises::valid(c.act)) return false;
     if (t == CommandType::Act && (c.act < 0 || c.act > kLastActKind)) return false;
     if (t == CommandType::SetAttention && !valid_attention(c.act)) return false;
@@ -463,6 +465,9 @@ bool Simulation::canonical(Command &c) const {
             c.brush.center = normalize(c.brush.center);
             c.brush.from = normalize(c.brush.from);
             break;
+        case CommandType::Climate:
+            if (c.speed_index < 2 || c.speed_index > kLastWeatherTool) return false;
+            [[fallthrough]];
         case CommandType::Rain:
         case CommandType::ClearSkies:
             if (!locked() || !valid_turn(c.act) || !(length(c.brush.center) >= 1e-9)) return false;
@@ -524,6 +529,9 @@ void Simulation::apply(const Command &raw) {
             break;  // the log holds the choice (has_chosen_start)
         case CommandType::NameSpecies:
             name_species(command.text);
+            break;
+        case CommandType::Climate:
+            cast_weather(static_cast<WeatherTool>(command.speed_index), command.brush.center, command.act);
             break;
         case CommandType::Rain:
             cast_weather(WeatherTool::Rain, command.brush.center, command.act);
@@ -1156,6 +1164,8 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     for (auto &rc : log) {
         if (!read_command(r, rc) || (version == 20 && rc.command.type > CommandType::EaseGround) ||
             (version < 23 && rc.command.type > CommandType::NextSeason) ||
+            (version < 27 && (rc.command.type == CommandType::Climate ||
+                              (rc.command.type == CommandType::Inspire && rc.command.speed_index >= 5))) ||
             (version < 26 && rc.command.type > CommandType::ThirdPath) ||
             (version < 25 && rc.command.type > CommandType::FlameYear)) {
             error = "corrupt command log";

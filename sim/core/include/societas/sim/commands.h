@@ -50,9 +50,10 @@ enum class CommandType : int32_t {
     PassFlame = 27,   // act: a living branch of the current line
     FlameYear = 28,   // up to four seasons, stopping for a decision
     ThirdPath = 29,   // act: best forecast; text and center: a possible camp
-    Inspire = 30,     // act: group, speed_index: calling or rite
+    Inspire = 30,     // act: group, speed_index: calling, rite or envoy mission
+    Climate = 31,     // speed_index: WeatherTool, act: wind turn
 };
-constexpr int32_t kLastCommandType = 30;
+constexpr int32_t kLastCommandType = 31;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3 };
 constexpr int32_t kLastPlateEdit = 3;

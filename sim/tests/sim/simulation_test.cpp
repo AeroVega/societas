@@ -272,6 +272,10 @@ TEST_CASE("a save from an older version is refused with a message") {
 
     // Version 20 has precisely the same layout up to the new promises appendix.
     auto legacy = sim.save();
+    legacy[8] = 26;
+    Simulation from_acumen;
+    REQUIRE(from_acumen.load(legacy.data(), legacy.size(), error));
+    CHECK(from_acumen.state_hash() == hash);
     ByteWriter lives;
     sim.society().save_lives(lives);
     legacy.resize(legacy.size() - lives.bytes().size());

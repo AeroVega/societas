@@ -263,6 +263,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("first_gift"), &SimCore::first_gift);
     ClassDB::bind_method(D_METHOD("get_branches"), &SimCore::get_branches);
     ClassDB::bind_method(D_METHOD("next_season"), &SimCore::next_season);
+    ClassDB::bind_method(D_METHOD("climate", "tool", "direction", "turn"), &SimCore::climate);
     ClassDB::bind_method(D_METHOD("inspire", "group", "choice"), &SimCore::inspire);
     ClassDB::bind_method(D_METHOD("make_promise", "choice"), &SimCore::make_promise);
     ClassDB::bind_method(D_METHOD("reveal_salt", "direction"), &SimCore::reveal_salt);
@@ -682,6 +683,14 @@ Array SimCore::get_branches() const {
     return out;
 }
 
+void SimCore::climate(int32_t tool, const Vector3 &direction, int turn) {
+    auto c = core::Command::of(core::CommandType::Climate);
+    c.speed_index = tool;
+    c.brush.center = core::normalize(to_core(direction));
+    c.act = turn;
+    runner_->push(c);
+}
+
 void SimCore::inspire(int32_t group, int32_t choice) {
     auto c = core::Command::of(core::CommandType::Inspire);
     c.act = group;
@@ -1004,6 +1013,7 @@ Array SimCore::get_weather_traces() const {
         trace["downwind"] = to_godot(t.downwind);
         trace["turn"] = t.turn;
         trace["tool"] = static_cast<int>(t.tool);
+        trace["rain"] = core::tool_rules(t.tool).rain_mm > 0.0;
         Array changes;
         for (const auto &c : t.changes) {
             Dictionary change;
@@ -1892,7 +1902,7 @@ Dictionary SimCore::get_state() const {
     society["acumen"] = so.acumen;
     society["acumen_reward"] = core::Society::reward;
     Array costs, lives;
-    for (int i = 0; i < 5; ++i) costs.push_back(core::Society::cost(i));
+    for (int i = 0; i < core::Society::options; ++i) costs.push_back(core::Society::cost(i));
     society["costs"] = costs;
     for (const auto &v : so.lives) {
         Dictionary life;
@@ -2005,6 +2015,14 @@ Dictionary SimCore::get_state() const {
         society["river_gauge"] = gauge;
     }
     Array groups, problems, weather;
+    std::unordered_map<int, int> missions;
+    if (so.acumen >= core::Society::cost(8)) {
+        for (const auto &link : so.contacts) {
+            const int mask = core::Society::envoy_options(link);
+            missions[link.a] |= mask;
+            missions[link.b] |= mask;
+        }
+    }
     const int cells = s.grid ? s.grid->cell_count() : 0;
     for (const auto &g : so.groups) {
         Dictionary e;
@@ -2012,6 +2030,7 @@ Dictionary SimCore::get_state() const {
         e["cell"] = g.cell;
         e["direction"] = g.cell >= 0 && g.cell < cells ? to_godot(s.grid->center(g.cell)) : Vector3();
         e["population"] = g.population;
+        e["fishing_water"] = static_cast<size_t>(groups.size()) < s.fishing_water.size() && s.fishing_water[groups.size()];
         e["on_river"] = static_cast<size_t>(groups.size()) < s.river_homes.size() && s.river_homes[groups.size()];
         e["farming"] = g.way == core::Way::Farming;
         e["way"] = static_cast<int>(g.way);
@@ -2060,7 +2079,9 @@ Dictionary SimCore::get_state() const {
             if (gp)
                 for (int b = 0; b < core::culture::kBeliefs; ++b)
                     if (gp->culture.belief[b] >= core::culture::kBeliefHeld) held |= 1 << b;
-            e["inspire"] = so.inspiration_options(g, gp);
+            const auto found = missions.find(g.people);
+            e["inspire"] = so.inspiration_options(g, gp, found == missions.end() ? 0 : found->second);
+            e["council"] = gp && gp->culture.coordination >= core::culture::kEldersFrom;
             e["practices"] = shown;                              // bit per culture::Practice in use
             e["stone"] = static_cast<int64_t>(g.culture.stone);  // bit per practice built of stone
             e["beliefs"] = held;                                 // their people's beliefs (bit per culture::Belief)
@@ -2181,6 +2202,7 @@ Dictionary SimCore::get_state() const {
         e["cost"] = c.cost;
         e["state"] = static_cast<int>(c.state);
         e["current"] = c.current;
+        e["missions"] = core::Society::envoy_options(c);
         e["met_years"] = c.met_years;
         e["food_ab"] = c.food_ab;
         e["food_ba"] = c.food_ba;

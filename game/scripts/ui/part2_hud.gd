@@ -57,7 +57,7 @@ var _trend_plot: Control
 var _trend_value: Label
 var _trend_metric: OptionButton
 var _trend_year := -1
-const TOOL_TABS := [0, 0, 1, 2, 2, 2]
+const TOOL_TABS := [0, 0, 1, 2, 2, 2, 3, 3, 3]
 const VIEW_TOGGLES := {"show_labels": "Map labels and badges", "show_routes": "Routes",
 	"show_clouds": "Clouds", "show_sun": "Sun", "show_moon": "Moon"}
 var _preview: PanelContainer
@@ -209,7 +209,7 @@ func _build_tools() -> void:
 	_tool_tabs = TabContainer.new()
 	_tool_tabs.use_hidden_tabs_for_min_size = true
 	dock.add_child(_tool_tabs)
-	for category in ["Weather", "Water", "Land"]:
+	for category in ["Weather", "Water", "Land", "Climate"]:
 		var row := HBoxContainer.new()
 		row.name = category
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -224,6 +224,14 @@ func _build_tools() -> void:
 		["salt", "Lay bare salt", main.REVEAL_TOOL, "T", int(rules["ground"]["reveal_cost"]), "Lay bare salt (T): only where the planet holds it, in a closed hollow in dry country. Nowhere else, and then free."],
 		["volcano", "Ease the ground", main.EASE_TOOL, "Q", -1, "Ease the ground (Q): bleed the strain from a restless volcano or fault near the pointer, so the eruption or earthquake building there never comes. Costs more the sooner it would. The people feel only small tremors."],
 	]
+	var tips := [
+		"Warm a cold growing season by up to 5°C. Winds carry 15% of the rain away.",
+		"Cool the land by up to 2.5°C and add 55 mm of rain. Watch for cold damage.",
+		"Bring nine months of rain across 420 km. Check downstream floods and the dry shadow.",
+	]
+	for i in tips.size():
+		var rule: Dictionary = main.weather_rule(6 + i)
+		defs.append([["sun", "rain", "river"][i], rule.name, 6 + i, "", int(rule.cost), tips[i]])
 	for d in defs:
 		var tool: int = d[2]
 		var label := "%s  %d" % [d[1], d[4]] if int(d[4]) >= 0 else String(d[1])
@@ -233,17 +241,18 @@ func _build_tools() -> void:
 		_tools.append(b)
 	for tool in rules.tools:
 		_turn_prices.append(float(tool.cost) + float(rules.turn_cost))
-	var wind := HBoxContainer.new()
-	_tool_tabs.get_child(0).add_child(wind)
-	wind.add_theme_constant_override("separation", 2)
-	for turn in [-1, 0, 1]:
-		var button := UiTheme.button(["Left", "Wind", "Right"][turn + 1], func(): main.set_wind_turn(turn), true)
-		button.focus_mode = Control.FOCUS_NONE
-		button.tooltip_text = "Follow the prevailing wind (X)" if turn == 0 else (
-			"Turn the wind %d° %s for %d extra mana. The second circle moves." %
-			[rules.turn_degrees, "left ([)" if turn < 0 else "right (])", rules.turn_cost])
-		wind.add_child(button)
-		_wind_buttons.append(button)
+	for tab in [0, 3]:
+		var wind := HBoxContainer.new()
+		_tool_tabs.get_child(tab).add_child(wind)
+		wind.add_theme_constant_override("separation", 2)
+		for turn in [-1, 0, 1]:
+			var button := UiTheme.button(["Left", "Wind", "Right"][turn + 1], func(): main.set_wind_turn(turn), true)
+			button.focus_mode = Control.FOCUS_NONE
+			button.tooltip_text = "Follow the prevailing wind (X)" if turn == 0 else (
+				"Turn the wind %d° %s for %d extra mana. The second circle moves." %
+				[rules.turn_degrees, "left ([)" if turn < 0 else "right (])", rules.turn_cost])
+			wind.add_child(button)
+			_wind_buttons.append(button)
 	_tool_tabs.tab_changed.connect(func(tab: int):
 		if main.weather_tool >= 0 and TOOL_TABS[main.weather_tool] != tab:
 			main.set_tool(-1))
@@ -498,7 +507,7 @@ func _update_acumen(so: Dictionary) -> void:
 	if _balance >= 0 and so.acumen > _balance:
 		notice = "+%d Acumen. Choose a birthplace or hold a rite." % (so.acumen - _balance)
 	elif _balance > so.acumen:
-		notice = "The rite is now part of their beliefs."
+		notice = "Acumen spent. Open the Record to see what changed."
 	for i in so.lives.size():
 		var life: Dictionary = so.lives[i]
 		if i >= _ages.size():
@@ -509,7 +518,8 @@ func _update_acumen(so: Dictionary) -> void:
 			for age in [16, 32, 52, 72, 100, 500, 1000]:
 				if _ages[i] < age and life.age >= age:
 					if age < 72:
-						notice = "%s at %d. Lessons have reached %d communities." % [life.name, age, life.taught]
+						var unit := "gatherings" if life.calling in [5, 6] else "communities"
+						notice = "%s at %d. Lessons have reached %d %s." % [life.name, age, life.taught, unit]
 					elif age == 72:
 						notice = "%s has died. Visit their birthplace in Acumen." % life.name
 					else:
@@ -653,11 +663,11 @@ func update(state: Dictionary, now := false) -> void:
 		_tools[i].set_pressed_no_signal(main.weather_tool == i)
 	if main.weather_tool >= 0:
 		_tool_tabs.current_tab = TOOL_TABS[main.weather_tool]
-	var steering: bool = main.weather_tool in [0, 1]
+	var steering: bool = main.is_weather(main.weather_tool)
 	for i in _wind_buttons.size():
 		var button := _wind_buttons[i]
-		button.disabled = not steering or (i != 1 and mana < _turn_prices[main.weather_tool])
-		button.set_pressed_no_signal(steering and i == main.wind_turn + 1)
+		button.disabled = not steering or (i % 3 != 1 and mana < _turn_prices[main.WEATHER_SLOTS[main.weather_tool]])
+		button.set_pressed_no_signal(steering and i % 3 == main.wind_turn + 1)
 	_update_preview(state)
 	_update_fire(so)
 	_weather_button.visible = int(so.get("last_weather", -1)) >= 0
@@ -1241,14 +1251,14 @@ func _mark_forecast(g: Dictionary, reading: String, change: float) -> void:
 func weather_path(pv: Dictionary) -> Dictionary:
 	if main.weather_tool < 0:
 		return _weather.map_trace()
-	if main.weather_tool not in [0, 1] or main.rain_hover == Vector3.ZERO or not pv.get("valid", false):
+	if not main.is_weather(main.weather_tool) or main.rain_hover == Vector3.ZERO or not pv.get("valid", false):
 		return {}
 	if pv.tool != main.weather_tool or pv.turn != main.wind_turn:
 		return {}
 	var pinned: bool = main.weather_target != Vector3.ZERO
 	if pinned and not main.forecast_ready(pv):
 		return {}
-	return {"source": pv.direction, "end": pv.downwind, "rain": main.weather_tool == 0,
+	return {"source": pv.direction, "end": pv.downwind, "rain": main.weather_rule(main.weather_tool).rain_mm > 0,
 		"sites": _forecast_sites if pinned else []}
 
 
@@ -1287,7 +1297,7 @@ func _update_preview(state: Dictionary) -> void:
 		c.queue_free()
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
-	head.add_child(UiIcons.view(["rain", "sun", "river"][clampi(tool, 0, 2)], 20, UiTheme.ACCENT))
+	head.add_child(UiIcons.view(["rain", "sun", "river", "", "", "", "sun", "rain", "river"][tool], 20, UiTheme.ACCENT))
 	var title := Label.new()
 	title.text = main.tool_name(tool)
 	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
@@ -1308,6 +1318,11 @@ func _update_preview(state: Dictionary) -> void:
 	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
 	head.add_child(cost)
 	_preview_box.add_child(head)
+	if tool > main.EASE_TOOL:
+		var rule: Dictionary = main.weather_rule(tool)
+		var moisture := "+%d mm" % rule.rain_mm if rule.rain_mm > 0 else "-%d%% rain" % roundi(rule.hold_share * 100)
+		_preview_box.add_child(_muted("%d months  ·  %d km  ·  %+.1f°C  ·  %s  ·  %s downwind" % [
+			rule.years * 12, rule.radius_km, rule.warm_c, moisture, "Drier" if rule.rain_mm > 0 else "Wetter"]))
 	if main.rain_hover == Vector3.ZERO:
 		_preview_box.add_child(_muted("Point at the land · Esc cancels"))
 	elif turning:
@@ -1368,7 +1383,7 @@ func _update_preview(state: Dictionary) -> void:
 		if pinned:
 			var actions := HBoxContainer.new()
 			_preview_box.add_child(actions)
-			var cast := UiTheme.button("Call rain" if tool == 0 else "Clear the sky", main.cast_pinned_weather)
+			var cast := UiTheme.button("Cast " + main.tool_name(tool), main.cast_pinned_weather)
 			cast.disabled = not pv.affordable
 			cast.add_theme_color_override("font_color", UiTheme.ACCENT)
 			actions.add_child(cast)

@@ -183,6 +183,8 @@ func setup(main_node: Node) -> void:
 
 func _make(key: String, mat: ShaderMaterial) -> void:
 	var inst := MultiMeshInstance3D.new()
+	if key.begins_with("tree_") and key.ends_with("/LOD0"):
+		inst.lod_bias = 3.0
 	inst.name = key.replace("/", "_")
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -742,8 +744,14 @@ func _place(job: Dictionary) -> void:
 		if PLANTS.has(biome) and slope < 320.0:
 			var spec: Array = PLANTS[biome]
 			# Thinner on steep ground, none on cliffs or above the treeline.
-			var density: float = spec[0] * (1.0 - smoothstep(180.0, 320.0, slope)) * (1.0 - smoothstep(2300.0, 3300.0, h))
+			var density: float = spec[0]
 			density *= lerpf(0.82, 1.14, lush) * (1.0 - 0.6 * smoothstep(0.76, 0.9, glade))
+			# Moisture supports belts of trees along the bank even on open grassland.
+			if rc < 5.0 and biome in [4, 7, 8, 9, 11]:
+				density = maxf(density, (1.0 - smoothstep(1.0, 5.0, rc)) * (0.6 + 0.55 * lush))
+			if shore and biome in [10, 11, 12, 13, 14]:
+				density = maxf(density, 0.48 * (1.0 - smoothstep(20.0, 105.0, slope)))
+			density *= (1.0 - smoothstep(180.0, 320.0, slope)) * (1.0 - smoothstep(2300.0, 3300.0, h))
 			for t in 2:
 				# Two places a sample: the sample itself, and one beside it on the same ground.
 				var q1 := r1 if t == 0 else _hash3(key.x * 59 + gx, key.y * 83 + gy, 17)
@@ -776,10 +784,18 @@ func _place(job: Dictionary) -> void:
 					pick -= float(weights[ei])
 					if pick <= 0.0 or ei == spec[1].size() - 1:
 						var fam: String = e[0]
+						var variant: String = e[1]
+						# Mixed-age stands along cold valleys and palms on warm, low beaches.
+						if fam == "tree_conifer" and variant == "mature" and q3 < 0.72 and slope < 145.0:
+							fam = "tree_copse"
+							variant = "spruce"
+						elif shore and biome in [10, 11, 12, 13, 14] and q3 < 0.68:
+							fam = "tree_palm"
+							variant = "mature"
 						var flags := SWAY | CLEARABLE
 						if fam == "tree_broadleaf" and biome in DECIDUOUS_BIOMES:
 							flags |= DECIDUOUS
-						_add(items, "%s/%s" % [fam, e[1]], where, unit * lerpf(0.8, 1.25, q3), q3 * TAU, cell, biome, q1 / maxf(density * p_tree, 1e-4), flags)
+						_add(items, "%s/%s" % [fam, variant], where, unit * lerpf(0.80, 1.18, q3), q3 * TAU, cell, biome, q1 / maxf(density * p_tree, 1e-4), flags)
 						placed = true
 						break
 		var tree_here := placed
@@ -913,7 +929,12 @@ func _finish(job: Dictionary, items: Dictionary) -> void:
 # Seat each asset at its actual location before any of its LOD buffers are built.
 func _fit_tile(tile: Dictionary) -> void:
 	var dirs := PackedVector3Array()
-	for key in tile["items"]:
+	# Reserve room for canopy and outcrops before pebbles and ground cover.
+	# All three passes must traverse the same ordered keys for the sample offsets.
+	var keys: Array = tile["items"].keys()
+	keys.sort_custom(func(a, b):
+		return class_of(String(a).get_slice("/", 0)) < class_of(String(b).get_slice("/", 0)))
+	for key in keys:
 		var source: PackedFloat32Array = tile["items"][key]
 		for i in range(0, source.size(), 16):
 			dirs.append(Vector3(source[i + 3], source[i + 7], source[i + 11]).normalized())
@@ -929,7 +950,7 @@ func _fit_tile(tile: Dictionary) -> void:
 	var shore_indices := PackedInt32Array()
 	var shore_limit: float = sea + 90.0 * main.globe.exaggeration_now / (_planet_km * 1000.0)
 	var sample_idx := 0
-	for key in tile["items"]:
+	for key in keys:
 		var source: PackedFloat32Array = tile["items"][key]
 		var model: AABB = _asset_bounds.get(key, AABB())
 		for i in range(0, source.size(), 16):
@@ -947,7 +968,7 @@ func _fit_tile(tile: Dictionary) -> void:
 	var occupied := AssetClearance.new(2.0 / _planet_km)
 	var at := 0
 	var box := AABB()
-	for key in tile["items"]:
+	for key in keys:
 		var source: PackedFloat32Array = tile["items"][key]
 		var result := PackedFloat32Array()
 		var model: AABB = _asset_bounds.get(key, AABB())
