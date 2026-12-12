@@ -14,7 +14,9 @@ void Survival::save(ByteWriter &w) const {
     w.put<uint8_t>((fire ? 1 : 0) | (insulated ? 2 : 0) | (preserve ? 4 : 0) | (wintered ? 8 : 0));
     w.put(work);
     w.put(cache_cell);
-    for (double food : cache) w.put(food);
+    // The original seven slots, ending with wild food. Minerals never go in food caches.
+    for (int k = 0; k <= economy::kFiber; ++k) w.put(cache[k]);
+    w.put(cache[economy::kWild]);
     w.put(static_cast<uint8_t>(provision));
 }
 
@@ -24,9 +26,12 @@ bool Survival::load(ByteReader &r, int cells) {
         !detail::get_finite(r, work) || work < 0.0 || work > 1.0 ||
         !r.get(cache_cell) || cache_cell < -1 || cache_cell >= cells)
         return false;
-    for (int k = 0; k < economy::kKinds; ++k)
+    cache.fill(0);
+    for (int k = 0; k < economy::kKinds; ++k) {
+        if (k >= economy::kCopper && k < economy::kWild) continue;
         if (!detail::get_finite(r, cache[k]) || cache[k] < 0.0 || (!economy::is_food(k) && cache[k] != 0.0))
             return false;
+    }
     if (!r.get(food_event) ||
         food_event > static_cast<uint8_t>(Provision::Recovered) || (cache_cell < 0) != (cached_food() == 0.0) ||
         !std::isfinite(cached_food()))

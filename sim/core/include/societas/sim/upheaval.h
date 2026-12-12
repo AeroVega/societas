@@ -62,6 +62,7 @@ enum class UpheavalKind : int32_t { Eruption = 0, Quake = 1 };
 // The ground in Part 2, derived from the plates frozen at the commit.
 struct GroundMap {
     double radius_km = 6371.0;
+    std::vector<float> volcanic;
     std::vector<float> soil, quake;      // per display cell, 0 to 1
     std::vector<Volcano> volcanoes;      // `cell` is a display cell here
     std::vector<Fault> faults;           // `cells` are display cells here

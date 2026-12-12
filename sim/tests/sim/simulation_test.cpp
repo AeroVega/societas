@@ -272,6 +272,15 @@ TEST_CASE("a save from an older version is refused with a message") {
 
     // Version 20 has precisely the same layout up to the new promises appendix.
     auto legacy = sim.save();
+    // No villages yet, so there are no variable-width goods ledgers.
+    REQUIRE(sim.society().groups.empty());
+    ByteWriter finds;
+    sim.society().save_finds(finds);
+    legacy.resize(legacy.size() - finds.bytes().size());
+    legacy[8] = 27;
+    Simulation from_climate;
+    REQUIRE(from_climate.load(legacy.data(), legacy.size(), error));
+    CHECK(from_climate.state_hash() == hash);
     legacy[8] = 26;
     Simulation from_acumen;
     REQUIRE(from_acumen.load(legacy.data(), legacy.size(), error));

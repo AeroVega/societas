@@ -263,7 +263,7 @@ struct Group {
     GroupCulture culture;
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells);
+    bool load(ByteReader &r, int cells, bool legacy = false);
 };
 
 // Sprint 11 (playtest): how built-up a village's place is, for the map:

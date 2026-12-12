@@ -268,6 +268,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         // Sprint 12 (F6.4): keyed on exactly what it holds, so it is rebuilt
         // and uploaded when a byte would change, not every season.
         uint64_t h_key = 0xcbf29ce484222325ull;
+        const SocietyView &surface = sim.society_view_cached();
+        fnv1a(h_key, surface.signs.data(), surface.signs.size());
         const LandUse &lk = so.land;
         fnv1a(h_key, lk.cell.data(), lk.cell.size() * sizeof(int32_t));
         fnv1a(h_key, lk.people.data(), lk.people.size() * sizeof(int32_t));
@@ -318,6 +320,9 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                 if (val > px[2]) px[2] = val;
                 px[3] |= 1u;
             }
+            // Only surface weathering crosses to the renderer. Low four bits remain territory flags.
+            for (size_t i = 0; i < surface.signs.size(); ++i)
+                s->texture_h[4 * static_cast<size_t>(surface.cells[i]) + 3] |= surface.signs[i] << 4;
             s->texture_h_key = h_key;
         }
     } else {

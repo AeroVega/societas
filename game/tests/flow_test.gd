@@ -703,11 +703,11 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return int(main.state.get("speed_index", -1)) == speed_was, 3.0)
 	# Sprint 11: goods, routes and boats.
 	var so11: Dictionary = main.state["society"]
-	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 7 and so11.has("routes_key")
+	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 15 and so11.has("routes_key")
 		and main.sim.get_trade_routes() is Array, "the state carries the goods and a key to the routes, fetched on demand")
 	var g11: Dictionary = so11["groups"][0]
 	var e11: Dictionary = main.sim.get_economy(int(g11["id"]))
-	_check((e11.get("made", PackedFloat64Array()) as PackedFloat64Array).size() == 7, "and what each village makes, uses and trades, on demand")
+	_check((e11.get("made", PackedFloat64Array()) as PackedFloat64Array).size() == 15, "and what each village makes, uses and trades, on demand")
 	_check(main.society_view.trade != null and main.society_view.trade.get_parent() == main.society_view, "trade is drawn with the people")
 	var sea_pair := {"a": 1, "b": 2, "open": true, "sea": true, "main_good": 4, "routes": [
 		{"from": 1, "to": 2, "good": 4, "open": true, "arrived_last": 1200.0, "delivered": 0.9, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0},
@@ -719,9 +719,13 @@ func _age_of_life() -> void:
 	var made11 := PackedFloat64Array([100.0, 0.0, 0.0, 0.0, 900.0, 10.0, 0.0])
 	var in11 := PackedFloat64Array([150.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 	var out11 := PackedFloat64Array([0.0, 0.0, 0.0, 0.0, 400.0, 0.0, 0.0])
+	for ledger in [made11, in11, out11]:
+		ledger.resize(15)
+	out11[6] = 25.0
 	var v11 := TradeView.village_lines({"population": 1000.0, "econ": {"made": made11, "in": in11, "out": out11, "craft": 0.4}}, so11)
 	_check(v11.size() >= 3 and String(v11[0]).begins_with("Makes timber, grain") and " | ".join(v11).contains("15% of their food comes by trade"),
 		"a village's pointer says what it makes and what it trades: " + " | ".join(v11))
+	_check(" | ".join(v11).contains("copper") and not " | ".join(v11).contains("iron"), "only traded ore appears")
 	main.toggle_chronicles()
 	await tree.process_frame
 	_check(main.chronicles_panel.visible and main.chronicles_panel._box.get_child_count() >= 4, "L opens the chronicles, by place")

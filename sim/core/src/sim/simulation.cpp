@@ -1133,7 +1133,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     Society society;
     const size_t coarse_cells = static_cast<size_t>(loaded_climate->coarse().cell_count());
     if (!r.get(era) || era < 0 || era > static_cast<int32_t>(Era::Intelligence) || !eon.load(r, coarse_cells) ||
-        !species.load(r, cells) || !society.load(r, static_cast<int>(cells)) ||
+        !species.load(r, cells) || !society.load(r, static_cast<int>(cells), version < 28) ||
         (era != 0 && (!eon.committed() || !species.present()))) {
         error = "corrupt history of the eons";
         return false;
@@ -1196,6 +1196,10 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     if (version >= 26 && (!society.load_lives(r, static_cast<int>(cells)) ||
                           (era == 0 && (society.acumen || !society.lives.empty())))) {
         error = "corrupt Acumen or Great People";
+        return false;
+    }
+    if (version >= 28 && (!society.load_finds(r, static_cast<int>(cells)) || (era == 0 && !society.finds.empty()))) {
+        error = "corrupt mineral discoveries";
         return false;
     }
     if (!r.at_end()) {
@@ -1600,6 +1604,7 @@ void Simulation::build_society_world() {
         ground_grid_ = grid_generation_;
     }
     society_world_.set_ground(ground_, society_.ground_marks);
+    society_world_.set_overburden(society_);
 }
 
 EasePlan Simulation::plan_ease(const Vec3 &where) {

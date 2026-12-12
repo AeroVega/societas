@@ -260,6 +260,15 @@ void fragment() {
 		vec3 buff = dir / dot(dir, vec3(0.3, 0.59, 0.11)) * l * (red ? 1.15 : 1.1);
 		col = mix(col, buff, red ? 0.9 : 0.3);
 	}
+	if (kind == 3 && (slot == 3 || slot == 4) && v_cell >= 0.0 && culture_tex_on > 0.0) {
+		int mark = int(round(fetch_h(cell).a * 255.0)) >> 4;
+		if (mark > 0) {
+			float layer = mark == 4 ? model_pos.x : model_pos.y;
+			float vein = abs(fract(layer * 3.0 + v_seed + 0.07 * sin(model_pos.z * 18.0)) - 0.5);
+			float width = mark == 7 ? 0.035 : 0.13;
+			col = mix(col, weathering(mark), 0.8 * (1.0 - smoothstep(width, width + 0.05, vein)));
+		}
+	}
 	bool crown = kind == 0 && (slot == 1 || slot == 2);
 	// Tree to tree: broadleaf crowns run from yellow-green to deep green by the tree's seed,
 	// evergreens only a little (they stay green).

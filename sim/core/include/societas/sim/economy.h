@@ -9,7 +9,7 @@
 namespace societas {
 
 // Sprint 11: the trade overhaul. Every village makes, uses, keeps and loses
-// six goods, and trades them along the cheapest way that is worth it. Trade
+// food and craft goods, and trades them along the cheapest way that is worth it. Trade
 // changes what a village makes: one whose land is good for one thing can
 // put its hands to it, and live partly on food brought from elsewhere,
 // prosperous while it comes and hungry when the way closes. Boats come when
@@ -35,11 +35,12 @@ namespace economy {
 
 // The goods. Wild food (game and wild plants) is part of a village's food
 // store but isn't traded: it is eaten where it is gathered.
-enum Good : int32_t { kGrain = 0, kLivestock = 1, kFish = 2, kSalt = 3, kTimber = 4, kFiber = 5, kWild = 6 };
-constexpr int kTradeGoods = 6;
-constexpr int kKinds = 7;
+enum Good : int32_t { kGrain = 0, kLivestock = 1, kFish = 2, kSalt = 3, kTimber = 4, kFiber = 5, kCopper, kIron,
+                      kGuano, kLead, kSilver, kGold, kCoal, kSulfur, kWild };
+constexpr int kTradeGoods = kWild;
+constexpr int kKinds = kWild + 1;
 constexpr bool is_food(int k) { return k == kGrain || k == kLivestock || k == kFish || k == kWild; }
-const char *good_name(int k);  // "grain", "livestock", "fish", "salt", "timber", "fiber", "wild food"
+const char *good_name(int k);
 
 // What people need of the non-food goods, a person a year (in "a person's
 // year" of the good: units).
@@ -116,7 +117,7 @@ struct GoodsLedger {
     std::array<double, economy::kKinds> asked{};  // what others asked of them (sent at their end)
     void clear();
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r);
+    bool load(ByteReader &r, bool legacy = false);
 };
 
 // Presentation-facing supply-chain facts per season, maintained by the
@@ -148,7 +149,7 @@ struct TownFlow {
     uint8_t local_work_shift = 0;
     void clear_season();
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r);
+    bool load(ByteReader &r, bool legacy = false);
 };
 
 // A village's economy (saved with the village).
@@ -167,7 +168,7 @@ struct GroupEconomy {
     uint32_t buys = 0;                // goods (bit per good) they leave to trade: an open route brings a good share of what they use
     TownFlow flow;
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r);
+    bool load(ByteReader &r, bool legacy = false);
 };
 
 class HexGrid;

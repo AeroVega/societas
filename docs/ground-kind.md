@@ -1,6 +1,6 @@
 # The ground kind
 
-The ground kind is one kind of ground per display cell, derived from slow, real fields of the snapshot. The terrain shader colours and textures the ground by it, and the scenery chooses rocks and ground cover by it. It is decoration only: the simulation never reads it, saves never hold it, and it has no gameplay meaning. It was added in [A Richer Landscape](sprints/a-richer-landscape.md) so that [Reading the Rock](sprints/reading-the-rock-kickoff.md) can later tie deposits to it.
+The ground kind is one kind of ground per display cell, derived from slow, real fields of the snapshot. The terrain shader colours and textures the ground by it, and the scenery chooses rocks and ground cover by it. The simulation derives a separate geological field from the same landscape. See [Reading the Rock](reading-the-rock.md) for the signs and how people learn from them.
 
 Code: `game/scripts/ground_kind.gd` (`class_name GroundKind`). Shaders: `ground_weights` in `globe_common.gdshaderinc`, the `GroundMix` helpers in `planet_surface.gdshaderinc`.
 
@@ -69,14 +69,6 @@ In the shaders, the region patch blends its three cells' kinds per vertex into o
 
 On the Low graphics preset the patch draws no kinds either. `RegionView` gives its material `region_plain.gdshader`, which defines `PLAIN_GROUND` before including the same body (`region_body.gdshaderinc`) as `region.gdshader`. That build leaves out the kinds, the new grass, snow and river detail, and the river banks, so they cost nothing there; the ground looks as it did before the kinds. `RegionView` swaps the shader on the same material when the preset changes (`Game.settings_changed`), so every bound uniform, `data_ground` and `ground_on` included, carries over.
 
-## For Reading the Rock
+## Surface signs
 
-The kinds are the vocabulary of signs; deposits can be tied to them without changing them:
-
-- Salt: `SALT` cells are the dry basins where `RevealSalt` makes sense.
-- Copper and other ores: steep `GRANITE` near plate boundaries, or `BASALT` and its volcanic influence (texture B channel) for sulphur and vent yellows.
-- Coal: `PEAT` and `ALLUVIUM` lowlands in wet climates, and `SANDSTONE` strata ("a dark seam in layered stone": `strata_bands` already draws the bands a seam can sit in).
-- Clay and good soils: `ALLUVIUM`.
-- Flint, lime and building stone: `LIMESTONE`.
-
-A deposit should stay a separate, simulated field in the core; the ground kind only suggests where the signs are drawn. If a deposit needs a kind that does not exist, append it to the enum and document it here.
+The regional terrain and rock models use the high four bits of texture H's alpha channel for visible stains. The low four bits still describe territory. The signs use the same colours on both surfaces, including on the Low regional terrain. Seasonal river flows can change a stain without a rebuild of GroundKind. Neither deposit grade nor a flag for a confirmed bed is sent to the shader.
