@@ -111,7 +111,7 @@ func _group_near(m: Dictionary, people := -1) -> Array:
 	# [the nearest living village of a people (or any), its distance in km]
 	var best: Dictionary = {}
 	var best_km := 1e9
-	for g in main.state["society"]["groups"]:
+	for g in main.groups():
 		if float(g["population"]) <= 0.0 or (people >= 0 and int(g["people"]) != people):
 			continue
 		var km: float = (g["direction"] as Vector3).angle_to(m["direction"]) * KM_PER_RADIUS
@@ -409,7 +409,7 @@ func _regional() -> void:
 			if (o["direction"] as Vector3).angle_to(m["direction"]) < 0.05:
 				n += 1
 		var g_n := 0
-		for g in main.state["society"]["groups"]:
+		for g in main.groups():
 			if (g["direction"] as Vector3).angle_to(m["direction"]) < 0.05:
 				g_n += 1
 		if g_n >= 2 and n > best_n:

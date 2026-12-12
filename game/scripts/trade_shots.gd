@@ -21,7 +21,7 @@ extends "res://scripts/land_shots.gd"
 
 
 func _group(id: int) -> Dictionary:
-	for g in main.state["society"]["groups"]:
+	for g in main.groups():
 		if int(g["id"]) == id:
 			return g
 	return {}

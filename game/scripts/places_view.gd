@@ -68,12 +68,16 @@ const UPLOAD_US_INIT := 1500        # initial load buffer upload budget (µs)
 const ROAD_STEP_KM := 1.2           # one road model (10 m at the diorama scale)
 const ROAD_CHUNK_KM := 40.0         # roads are grouped in chunks of about this size
 const PAVED_TRAFFIC := 300.0        # a route carrying this much a year is paved
+# Longest shader band ends at 850 km. Leave space for model offsets and
+# camera movement before shifting the working set (including while paused).
+const DETAIL_KM := 1200.0
+const RECENTER_KM := 220.0
+const ROAD_DETAIL_KM := 650.0
 const SYNC_S := 1.5                 # while time runs, the layout follows the snapshot at most this often
-const WORK_US := 1000               # layout work a frame while time runs (µs)
-const WORK_US_PAUSED := 12000       # and once it has been stopped for PAUSED_MS
-const PAUSED_MS := 1000             # (the core stops for a frame at some events)
-# The places draw larger than the scenery's diorama scale, layout and models
-# alike, so a village reads among the trees from the regional view.
+# Keep the layout worker interruptible on a world change. Publish nearby
+# chunks during a large initial build instead of waiting for the last road.
+const BATCH_US := 90000
+const PUBLISH_MS := 550
 const PLACE_SCALE := 2.4
 const DRY_MIN_M := 1.5              # land is where the drawn ground stands this far above the sea
 
@@ -107,9 +111,13 @@ var main: Node
 var view: Node                      # the society view
 var _mmi := {}                      # "<family>/<variant>/<LOD>" -> MultiMeshInstance3D
 var _chunks: Array = []             # [{centre: Vector3, items: {"family/variant": PackedFloat32Array}, road: bool}]
-var _key := ""
 var _ms := 0
+var _focus := Vector3.ZERO
+var _layout_due := {}
 var _near := {}                     # chunk id -> true: the chunks in the near (LOD0) buffers
+var _centres := PackedVector3Array()
+var _radii := PackedFloat32Array()
+var _tier_bit := {}
 var _mid := {}                      # chunk ids in the padded view for LOD1
 var _by_key := {}                   # "family/variant" -> the visible chunks that hold it (LOD1)
 var _near_by_key := {}              # and the near chunks that hold it (for LOD0 buffers)
@@ -124,22 +132,29 @@ var _biomes_geo := ""
 var _site_cache := {}
 var _solids: AssetClearance
 var clearance_serial := 0
-var solid_clearance: AssetClearance
-var road_clearance: AssetClearance
 var _road_solids: AssetClearance
 var _solid_dirty := false
 var _ranges_key := ""
 var _scan_ms := 0
-var _paused_ms := -1                # when time stopped (msec), or -1 while it runs
+var _scan_eye := Vector3.ZERO
+var _scan_planes: Array[Plane] = []
 var _planet_km := 6371.0
-var _road_cache := {}               # edge key -> PackedVector3Array (its placed sub-points)
 var _road_geo := ""
 var _far_road_edges: Array = []     # [[ek, paved], ...] from latest finished _roads_part
 var _far_roads_dirty := false
 var _far_roads: MeshInstance3D
 var _far_road_mat: ShaderMaterial
-var _slots := {}                    # slot (a village, a road, the harbours, the marks) -> {sig, chunks}
+var _slots := {}                    # completed chunks by slot
 var _jobs: Array = []               # slots to lay out again: [slot, sig, kind, data, distance, ...]
+var _task := -1
+var _built := 0
+var _publish_at := 0
+var _new_chunks := {}
+var _new_sites := {}
+var _new_ruins := {}
+var _ports := {}
+var _port_layouts := {}
+var _published := {}
 var _ctx := {}                      # the snapshot's pieces the jobs use
 var _chunks_dirty := false
 var _serial := 0
@@ -149,17 +164,9 @@ var instances_drawn := 0
 var ruin_sites := {}                # ruin_key -> where its models stand (beside a living place, not under it), for the pointer
 var ruin_serial := 0                # changes whenever ruin_sites does
 var harbours := {}                  # group id -> "busy" | "idle" (for captures and checks)
-var _seen_version := -1
 var _due := {}                      # the latest snapshot, checked on the frame after it arrived
-var _due_frame := 0
-var _layout_due := {}               # a snapshot to lay out, on the frame after it was checked
-var _layout_frame := 0
 var _food_img: Image
 var _food_tex: ImageTexture
-var _food_key := ""
-var _sites_changed := false         # a village moved off the water: the pointer's places follow
-var town_activity := {}             # group id -> authoritative TownFlow dictionary from SimCore
-var _activity_key := -1
 var _village_layouts := {}          # group id -> village layout anchor dictionary
 var _harbour_layouts := {}          # group id -> harbour layout anchor dictionary
 var town_layouts := {}              # merged group id -> complete town + port layout for TownActivityView
@@ -228,6 +235,7 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 	if _model_bounds.has(base_key):
 		bounds = bounds.merge(_model_bounds[base_key])
 	_model_bounds[base_key] = bounds
+	_tier_bit[base_key] = 1 << TIERS.keys().find(_tier_name(base_key))
 	if key.ends_with("LOD1"):
 		var t := _tier_name(key.substr(0, key.length() - 5))
 		if t in ["prop_fine", "prop_mid", "road"]:
@@ -266,13 +274,36 @@ static func _is_mid_bucket(item_key: String) -> bool:
 	return t == "prop_mid" or t == "prop_fine" or t == "road"
 
 
+func _exit_tree() -> void:
+	_join_batch()
+
+
+func _join_batch() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+
 func clear() -> void:
+	_join_batch()
+	_new_chunks.clear()
+	_new_sites.clear()
+	_new_ruins.clear()
+	_ports.clear()
+	_port_layouts.clear()
+	_published.clear()
+	_chunks_dirty = false
+	_focus = Vector3.ZERO
+	_layout_due = {}
+	main.sim.places_reset_diff()
+	main.sim.clear_village_sites()
+	main.sim.sync_solid_clearance(clearance_serial, 6.0 / _planet_km, PackedVector3Array(), PackedVector3Array())
+	main.sim.sync_road_clearance(clearance_serial, 6.0 / _planet_km, PackedVector3Array(), PackedVector3Array())
 	_chunks.clear()
 	_slots.clear()
 	_jobs.clear()
-	_key = ""
+	_ctx = {}
 	_due = {}
-	_layout_due = {}
 	_near.clear()
 	_mid.clear()
 	_by_key.clear()
@@ -280,27 +311,20 @@ func clear() -> void:
 	_pending.clear()
 	_initial_upload = false
 	_biomes_geo = ""
-	_road_cache.clear()
-	_far_road_edges.clear()
 	_far_roads_dirty = false
 	if _far_roads != null:
 		_far_roads.mesh = null
 		_far_roads.visible = false
 	_mk_sig.clear()
-	_food_key = ""
 	harbours.clear()
 	ruin_sites.clear()
 	ruin_serial += 1
 	_site_cache.clear()
 	_solids = null
 	_road_solids = null
-	road_clearance = null
-	solid_clearance = null
 	_solid_dirty = false
 	clearance_serial += 1
 	view.village_sites.clear()
-	town_activity.clear()
-	_activity_key = -1
 	_village_layouts.clear()
 	_harbour_layouts.clear()
 	town_layouts.clear()
@@ -313,7 +337,7 @@ func clear() -> void:
 
 
 func forget_layout() -> void:
-	_key = ""
+	_focus = Vector3.ZERO
 
 
 func active() -> bool:
@@ -326,64 +350,10 @@ func active() -> bool:
 # the frame a snapshot arrives on is already the heaviest of all.
 func sync(state: Dictionary) -> void:
 	if not active():
-		if _chunks.size() > 0:
+		if _task >= 0 or not _slots.is_empty() or not _jobs.is_empty() or not _due.is_empty():
 			clear()
-		_due = {}
-		_layout_due = {}
 		return
 	_due = state
-	_due_frame = Engine.get_process_frames()
-
-
-# The frame after a snapshot: the food outlook, and whether the layout must change.
-func _check(state: Dictionary) -> void:
-	var so: Dictionary = state.get("society", {})
-	var groups: Array = so.get("groups", [])
-	_sync_food(groups)
-	if _key != "" and not state.get("paused", false) and Time.get_ticks_msec() - _ms < SYNC_S * 1000.0:
-		return
-	var ak := int(so.get("town_activity_key", 0))
-	if ak != _activity_key or town_activity.is_empty():
-		town_activity = main.sim.get_town_activity()
-		_activity_key = ak
-	# What the layout depends on (the season is the shader's: the fields show it).
-	var key := PackedStringArray([_geo(so), str(so.get("marks", []).size()), str(int(float(state.get("era_years", 0.0)) / 2.0))])
-	# The open ways (a pair of villages along one way; the layout is made from the pairs).
-	var pairs: Dictionary = view.trade.pairs_cache
-	for k in pairs:
-		if pairs[k]["open"]:
-			key.append(k)
-	for g in groups:
-		key.append(_village_sig(g, town_activity.get(int(g["id"]), {})))
-	var k := "|".join(key)
-	if k == _key:
-		return
-	_key = k
-	_ms = Time.get_ticks_msec()
-	_planet_km = state.get("params", {}).get("radius_km", 6371.0)
-	var rk := "%.1f|%.2f" % [_planet_km, GraphicsQuality.range_scale()]
-	if rk != _ranges_key:
-		_set_ranges()
-	# The plan itself on the next frame again.
-	_layout_due = state
-	_layout_frame = Engine.get_process_frames()
-
-
-# Each village's food outlook for the shader: 0 enough, 1 lean, 2 hungry (by group id).
-func _sync_food(groups: Array) -> void:
-	var outlook := PackedInt32Array()
-	for g in groups:
-		var fl := _state_flags(g)
-		outlook.append(int(g["id"]) * 4 + (2 if fl & HUNGRY else (1 if fl & LEAN else 0)))
-	var k := str(hash(outlook))
-	if k == _food_key:
-		return
-	_food_key = k
-	_food_img.fill(Color(0, 0, 0))
-	for v in outlook:
-		var id := (v >> 2) % (FOOD_W * FOOD_W)
-		_food_img.set_pixel(id % FOOD_W, id / FOOD_W, Color((v & 3) / 3.0, 0, 0))
-	_food_tex.update(_food_img)
 
 
 func _geo(so: Dictionary) -> String:
@@ -405,7 +375,7 @@ static func residential_count(g: Dictionary) -> int:
 
 
 # Build up the inner streets first. Use the same population buckets as
-# residential_count and _village_sig so growth and depopulation update together.
+# residential_count and SimCore::places_diff so growth and depopulation update together.
 static func quarter_plan(pop_tier: int, plots: int, k: int) -> String:
 	if pop_tier < 2:
 		return ""
@@ -428,74 +398,6 @@ static func _sum_arr(arr: Variant) -> float:
 		for x in arr:
 			total += float(x)
 	return total
-
-
-# What a village's models depend on: its place, level, way of life, stores,
-# its home (the opening's band, camp or village: stage, hearth, shelter, provisioning and cache,
-# which change rarely), what its culture puts on the ground (_culture_sig), and stable
-# TownFlow flags/threshold bits (no fine seasonal churn across 192 villages).
-func _village_sig(g: Dictionary, act: Dictionary = {}) -> String:
-	var s := "%d:%d:%d:%d:%d:%d:%d" % [int(g["id"]), int(g.get("level", 2)), _pop_tier(g), int(g.get("way", 0)),
-		int(g["cell"]), int(g.get("above_flood", false)), int(float(g.get("stores_years", 1.0)) < 0.08)]
-	if g.has("home"):
-		s += ":%d:%d:%d:%d:%d" % [int(g["home"]), int(g["hearth"]), int(g["insulated"]),
-			int(g["provision"]), int(g["cache_cell"])]
-	s += ":%d:%d" % [_culture_sig(g), residential_count(g)]
-	s += _style_sig(g)
-	if act.is_empty():
-		return s
-	var stock: PackedFloat64Array = act.get("stock", PackedFloat64Array())
-	var imp: PackedFloat64Array = act.get("imported_stock", PackedFloat64Array())
-	var bits := 0
-	var bidx := 0
-	for gk in [3, 5, 4]:
-		if gk < stock.size() and stock[gk] >= 12.0:
-			bits |= 1 << bidx
-		if gk < imp.size() and imp[gk] > 3.0:
-			bits |= 1 << (bidx + 3)
-		bidx += 1
-	bidx = 6
-	var spec := int(act.get("specialty", -1))
-	for gk in [4, 5, 3]:
-		if spec == gk:
-			bits |= 1 << bidx
-		bidx += 1
-	if stock.size() > 0 and stock[0] > 16.0:
-		bits |= 1 << 9
-	if stock.size() > 2 and stock[2] > 5.0:
-		bits |= 1 << 10
-	return "%s:%d:%d:%d:%d:%d:%d" % [s, int(act.get("sea_closed_by_storm", false)),
-		int(act.get("local_work_shift", false)), int(act.get("storm_blocked_goods", 0)),
-		int(act.get("storm_draw_goods", 0)), int(act.get("local_shift_goods", 0)), bits]
-
-
-# Peoples You Can Tell Apart: what a village's people puts into the layout: its roof form and wall
-# material (they choose models) and, for each practice it uses, the people whose style the works
-# show (baked into the items' seeds). Colours are not here: they go by texture, with no new layout.
-func _style_sig(g: Dictionary) -> String:
-	var pl: PeopleLook = view.people_look
-	var pid := int(g.get("people", -1))
-	var s := ":p%d.%d" % [pid, pl.style_key(pid)]
-	var used := int(g.get("practices", 0))
-	for p in PeopleLook.PRACTICES:
-		if used & (1 << p):
-			s += ".%d" % pl.practice_style(pid, p)
-	return s
-
-
-# Knowledge travels: what the village's culture puts on the ground (_culture).
-static func _culture_sig(g: Dictionary) -> int:
-	return int(g.get("practices", 0)) | int(g.get("stone", 0)) << 5 | int(g.get("beliefs", 0)) << 10 \
-		| int(g.get("polity", 0)) << 14 | int(g.get("seat", false)) << 16
-
-
-static func _state_flags(g: Dictionary) -> int:
-	var f := INHABITED
-	if float(g.get("hunger", 0.0)) > 0.1:
-		f |= HUNGRY
-	elif float(g.get("food_year", 1.0)) < 0.95:
-		f |= LEAN
-	return f
 
 
 static func _hash(a: int, b: int) -> float:
@@ -526,54 +428,124 @@ class Item:
 # A slot whose signature changed is laid out again by a job; the jobs run a
 # few milliseconds a frame (_work), and until a slot's job has run its old
 # models stand.
-func _layout(state: Dictionary) -> void:
-	var so: Dictionary = state.get("society", {})
-	var now: float = state.get("era_years", 0.0)
+func _remove_slot(slot: String) -> void:
+	_slots.erase(slot)
+	if _solids != null:
+		_solids.remove(slot)
+		_solid_dirty = true
+	_chunks_dirty = true
+
+
+func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
+	var so: Dictionary = state.society
 	var geo := _geo(so)
-	var ak := int(so.get("town_activity_key", 0))
-	if ak != _activity_key or town_activity.is_empty():
-		town_activity = main.sim.get_town_activity()
-		_activity_key = ak
-	var pairs: Dictionary = view.trade.pairs_cache
-	var want := {}                  # slot -> [signature, kind, data, centre]
-	for g in so.get("groups", []):
-		var id := int(g["id"])
-		var c := SocietyView.village_direction(g).normalized()
-		want["g%d" % id] = ["%s|%s" % [geo, _village_sig(g, town_activity.get(id, {}))], "village", g, c]
-		if g.has("cache_direction"):
-			var cache: Vector3 = g["cache_direction"]
-			want["cache%d" % id] = ["%s|%d" % [geo, int(g["cache_cell"])], "cache", g, cache]
-	# Harbours with the sea routes, open or closed; the marks with their age.
-	var sea := PackedStringArray()
-	var land := PackedStringArray()     # all open routes' dry edges: inland & sea-approach roads
-	for k in pairs:
-		var p: Dictionary = pairs[k]
-		if p["sea"]:
-			sea.append("%s:%d" % [k, int(p["open"])])
-		if p["open"] and (p["path"] as PackedVector3Array).size() >= 2:
-			land.append("%s:%d:%d" % [k, int(p["sig"]), int(float(p["traffic"]) >= PAVED_TRAFFIC)])
-	sea.sort()
-	land.sort()
-	want["roads"] = ["%s|%s" % [geo, ",".join(land)], "roads", null, main.region_view.target]
-	want["harbours"] = ["%s|%s" % [geo, ",".join(sea)], "harbours", null, main.region_view.target]
-	_want_ruins(want, so, geo)
-	for slot in _slots.keys():
-		if not want.has(slot):
-			if (slot as String).begins_with("g"):
-				var gid := int((slot as String).substr(1))
-				_village_layouts.erase(gid)
-				_site_cache.erase(gid)
-			_slots.erase(slot)
-			if _solids != null:
-				_solids.remove(slot)
-				_solid_dirty = true
-			_chunks_dirty = true
-	_jobs.clear()
+	_ms = Time.get_ticks_msec()
+	if _focus == Vector3.ZERO:
+		_site_cache.clear()
+	if moved:
+		_focus = focus
+	var diff: Dictionary = main.sim.places_diff(geo, _focus, DETAIL_KM)
+	if not moved and not diff.changed:
+		return
+	for gid in diff.removed_groups:
+		_remove_slot("g%d" % gid)
+		_village_layouts.erase(gid)
+		_site_cache.erase(gid)
+		view.village_sites.erase(gid)
+		main.sim.erase_village_site(gid)
+	for gid in diff.removed_caches:
+		_remove_slot("cache%d" % gid)
+	for slot in diff.removed_ruins:
+		_remove_slot(slot)
+	for k in ruin_sites.keys():
+		if not diff.live_ruin_keys.has(k):
+			ruin_sites.erase(k)
+			ruin_serial += 1
 	var target: Vector3 = main.region_view.target
-	for slot in want:
-		var w: Array = want[slot]
-		if not _slots.has(slot) or _slots[slot]["sig"] != w[0]:
-			_jobs.append([slot, w[0], w[1], w[2], target.distance_to(w[3])])
+	for i in diff.dirty_groups.size():
+		var gid: int = diff.dirty_groups[i]
+		_jobs.append(["g%d" % gid, diff.dirty_group_sigs[i], "village", gid, target.distance_to(diff.dirty_group_centres[i])])
+	for i in diff.dirty_caches.size():
+		var gid: int = diff.dirty_caches[i]
+		_jobs.append(["cache%d" % gid, diff.dirty_cache_sigs[i], "cache", gid, target.distance_to(diff.dirty_cache_centres[i])])
+	for r in diff.dirty_ruins:
+		_jobs.append([r[0], r[1], "ruin", [so.marks[r[2]], r[3]], target.distance_to(r[4])])
+	if moved or diff.harbours_dirty:
+		_jobs.append(["harbours", diff.harbours_sig, "harbours", null, 0.0])
+	if moved or diff.roads_dirty:
+		_jobs.append(["roads", diff.roads_sig, "roads", null, 0.0])
+	if _jobs.is_empty() and not _chunks_dirty:
+		return
+	if geo != _biomes_geo:
+		_site_cache.clear()
+		_biomes_geo = geo
+		_biomes = main.sim.get_texture_b()
+	_ctx = {"prepare": true, "unit": SceneryAssets.KM_PER_M * PLACE_SCALE / _planet_km, "biomes": _biomes, "activity": {},
+		"sim": main.sim, "known": view._known(), "exag": main.globe.exaggeration_now, "rivers": view.river_mask,
+		"sea": float(state.params.ocean_level_m), "focus": _focus, "geo": geo, "look": view.people_look.layout_copy()}
+	_publish_at = Time.get_ticks_msec() + (100 if _chunks.is_empty() else PUBLISH_MS)
+	# The jobs run from the next frame (_process).
+
+
+# The main thread owns the job queue and rendering resources. Only the
+# worker mutates the staging buffers, site cache and collision grid during
+# a batch. Consume them after joining and keep drawing the last publication.
+func _work() -> void:
+	if _task >= 0:
+		if not WorkerThreadPool.is_task_completed(_task):
+			return
+		_join_batch()
+		var t0 := Time.get_ticks_usec()
+		_jobs = _jobs.slice(_built)
+		_slots.merge(_new_chunks, true)
+		_new_chunks.clear()
+		if not _new_sites.is_empty():
+			for gid in _new_sites:
+				var site: Vector3 = _new_sites[gid]
+				if site == Vector3.ZERO:
+					view.village_sites.erase(gid)
+					main.sim.erase_village_site(gid)
+				else:
+					view.village_sites[gid] = site
+					main.sim.set_village_site(gid, site)
+			_new_sites.clear()
+			view.refresh_settlements()
+		if not _new_ruins.is_empty():
+			ruin_sites.merge(_new_ruins, true)
+			_new_ruins.clear()
+			ruin_serial += 1
+		if not _published.is_empty():
+			_chunks = _published.chunks
+			_centres = _published.centres
+			_radii = _published.radii
+			clearance_serial += 1
+			harbours = _ports.duplicate()
+			_harbour_layouts = _port_layouts.duplicate()
+			_rebuild_town_layouts()
+			if _published.has("roads"):
+				_rebuild_far_roads(_published.roads)
+			_assign_bands(true)
+			_published = {}
+			_publish_at = Time.get_ticks_msec() + PUBLISH_MS
+		main._prof("places_work", t0)
+	if not _jobs.is_empty() or _chunks_dirty:
+		_task = WorkerThreadPool.add_task(_build_batch, false, "place models")
+
+
+# The native diff pins its snapshot until this queue finishes. Resolve the
+# IDs and sort on the worker so a crowded region does not block input.
+func _prepare_jobs() -> void:
+	var ids := PackedInt32Array()
+	for j in _jobs:
+		if j[2] == "village" or j[2] == "cache":
+			ids.append(j[3])
+	var groups := {}
+	for entry in _ctx.sim.get_groups_for_layout(ids):
+		groups[entry.group.id] = entry.group
+		_ctx.activity[entry.group.id] = entry.activity
+	for j in _jobs:
+		if j[2] == "village" or j[2] == "cache":
+			j[3] = groups[j[3]]
 	_jobs.sort_custom(func(a, b):
 		# Completed building footprints guide the ruins beside them and the road placement.
 		var ra := _job_rank(String(a[2]))
@@ -581,30 +553,16 @@ func _layout(state: Dictionary) -> void:
 		if ra != rb:
 			return ra < rb
 		return a[4] < b[4])
-	if _jobs.is_empty() and not _chunks_dirty:
-		return
-	if geo != _biomes_geo:
-		_site_cache.clear()
-		_biomes_geo = geo
-		_biomes = main.sim.get_texture_b()
-	_ctx = {"so": so, "now": now, "unit": SceneryAssets.KM_PER_M * PLACE_SCALE / _planet_km,
-		"biomes": _biomes, "pairs": pairs, "activity": town_activity}
-	# The jobs run from the next frame (_process).
 
 
-# Runs layout jobs for a few milliseconds (more while time is stopped, so a
-# paused view is complete within a few frames).
-func _work() -> void:
+func _build_batch() -> void:
+	if _ctx.prepare:
+		_ctx.prepare = false
+		_prepare_jobs()
 	var t0 := Time.get_ticks_usec()
-	var stopped := _paused_ms >= 0 and Time.get_ticks_msec() - _paused_ms >= PAUSED_MS
-	var budget := WORK_US_PAUSED if stopped else WORK_US
-	var ran := false
-	while not _jobs.is_empty() and Time.get_ticks_usec() - t0 < budget:
-		var j: Array = _jobs[0]
-		# A village or a ruin takes a fraction of the budget; the other jobs take one or a few
-		# milliseconds, so they start only at the top of a frame.
-		if ran and not String(j[2]) in ["village", "ruin"]:
-			break
+	_built = 0
+	while _built < _jobs.size() and Time.get_ticks_usec() - t0 < BATCH_US:
+		var j: Array = _jobs[_built]
 		var slot: String = j[0]
 		if _solids == null:
 			_solids = AssetClearance.new(6.0 / _planet_km)
@@ -622,7 +580,7 @@ func _work() -> void:
 				var c := _site_of(g)
 				var h_here := 100.0
 				if int(g.get("way", 0)) == 1:
-					var h: PackedFloat32Array = main.sim.map_samples(PackedVector3Array([c])).get("height_m", PackedFloat32Array())
+					var h: PackedFloat32Array = _ctx.sim.map_samples(PackedVector3Array([c])).get("height_m", PackedFloat32Array())
 					if h.size() > 0:
 						h_here = h[0]
 				var chunk := _chunk(c, {}, false)
@@ -646,9 +604,9 @@ func _work() -> void:
 				items = _on_land(items, slot)
 				list = [chunk]
 			"harbours":
-				harbours.clear()
-				_harbour_layouts.clear()
-				_harbours(_ctx["pairs"], items, stretches, biomes, unit, list)
+				_ports.clear()
+				_port_layouts.clear()
+				_harbours(items, stretches, biomes, unit, list)
 				var split := _filter_harbour_items(items, slot)
 				items = split[0]
 				_place(split[1])
@@ -657,36 +615,42 @@ func _work() -> void:
 				items = _on_land(items, slot)
 			"roads":
 				# The roads are laid in pieces across frames.
-				if not _roads_part(j, t0, budget):
+				if not _roads_part(j, t0, BATCH_US):
 					break
 				list = j[7]
-		_jobs.pop_front()
-		ran = true
+		_jobs[_built] = null # release the job and its group data on this worker
+		_built += 1
 		_place(items)
 		_place_stretches(stretches)
-		if _sites_changed:
-			_sites_changed = false
-			view.refresh_settlements()
-		_slots[j[0]] = {"sig": j[1], "chunks": list}
+		_new_chunks[slot] = {"chunks": list}
 		_chunks_dirty = true
-	# The buffers are rebuilt once the jobs are done, on a frame of its own (until
-	# then the old models stand).
-	if _chunks_dirty and _jobs.is_empty() and not ran:
-		_chunks_dirty = false
-		var all: Array = []
-		for slot in _slots:
-			all.append_array(_slots[slot]["chunks"])
-		_chunks = all
-		if _solid_dirty:
-			solid_clearance = _solids.snapshot() if _solids != null else null
-			clearance_serial += 1
-			_solid_dirty = false
-		_rebuild_town_layouts()
-		if _far_roads_dirty:
-			_far_roads_dirty = false
-			_rebuild_far_roads()
-		_assign_bands(true)
-	main._prof("places_work", t0)
+	if _built == _jobs.size():
+		_ctx.activity.clear()
+	if not _chunks_dirty or (_built < _jobs.size() and Time.get_ticks_msec() < _publish_at):
+		return
+	_chunks_dirty = false
+	var chunks: Array = []
+	for slot in _slots:
+		chunks.append_array(_new_chunks.get(slot, _slots[slot]).chunks)
+	for slot in _new_chunks:
+		if not _slots.has(slot):
+			chunks.append_array(_new_chunks[slot].chunks)
+	var centres := PackedVector3Array()
+	var radii := PackedFloat32Array()
+	for ch in chunks:
+		var bounds: AABB = ch.bounds
+		centres.append(bounds.get_center())
+		radii.append(bounds.size.length() * 0.5)
+	_published = {"chunks": chunks, "centres": centres, "radii": radii}
+	if _solid_dirty and _solids != null:
+		var boxes := _solids.export_boxes()
+		_ctx.sim.sync_solid_clearance(clearance_serial + 1, 6.0 / _planet_km, boxes[0], boxes[1])
+		_solid_dirty = false
+	if _far_roads_dirty:
+		_far_roads_dirty = false
+		var boxes := _road_solids.export_boxes()
+		_ctx.sim.sync_road_clearance(clearance_serial + 1, 6.0 / _planet_km, boxes[0], boxes[1])
+		_published.roads = _ctx.sim.build_far_road_mesh(_ctx.known[0], _ctx.known[1], _ctx.exag, _planet_km, _road_geo)
 
 
 # A chunk: what it holds, where (its distance picks its band), and a serial that names it.
@@ -731,8 +695,8 @@ func _filter_harbour_items(tagged: Array, slot: String) -> Array:
 		dirs.append((entry[1] as Item).dir)
 	if dirs.is_empty():
 		return [land, water_items]
-	var known: Array = view._known()
-	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, main.globe.exaggeration_now, true)
+	var known: Array = _ctx.known
+	var points: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, _ctx.exag, true)
 	var fixed := AssetClearance.new(4.0 / _planet_km)
 	var loose := AssetClearance.new(4.0 / _planet_km)
 	var kept: Array = []
@@ -764,15 +728,16 @@ func _filter_harbour_items(tagged: Array, slot: String) -> Array:
 func _rebuild_town_layouts() -> void:
 	town_layouts.clear()
 	for gid in _village_layouts:
-		var merged := (_village_layouts[gid] as Dictionary).duplicate(true)
+		var merged: Dictionary = _village_layouts[gid]
 		if _harbour_layouts.has(gid):
+			merged = merged.duplicate()
 			var hl: Dictionary = _harbour_layouts[gid]
 			for k in hl:
 				merged[k] = hl[k]
 		town_layouts[gid] = merged
 	for gid in _harbour_layouts:
 		if not town_layouts.has(gid):
-			town_layouts[gid] = (_harbour_layouts[gid] as Dictionary).duplicate(true)
+			town_layouts[gid] = _harbour_layouts[gid]
 	layouts_serial += 1
 
 
@@ -872,7 +837,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	if seat:
 		items.append([chunk, _styled(_item("seats/chief_hall", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, INHABITED), pid)])
 	elif has_hall:
-		items.append([chunk, _fed(_item("commons/hall" if view.people_look.roof_form(pid) == PeopleLook.Roof.GABLE else _form("hall/settled", pid), c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, flags), id)])
+		items.append([chunk, _fed(_item("commons/hall" if _ctx.look.roof_form(pid) == PeopleLook.Roof.GABLE else _form("hall/settled", pid), c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, flags), id)])
 	if (seat or has_hall) and SceneryAssets.has("town_props/banner/LOD0"):
 		# The people's banner beside its hall or chief's seat (trim and accent colours).
 		var bn_xy := Vector2(cos(rot + 1.5), sin(rot + 1.5)) * 0.95
@@ -956,7 +921,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			if plan != "":
 				vkey = "quarters/" + plan
 				hscale = unit * lerpf(0.84, 0.94, _hash(id, k))
-			elif k % 3 != 2 and view.people_look.roof_form(pid) == PeopleLook.Roof.GABLE:
+			elif k % 3 != 2 and _ctx.look.roof_form(pid) == PeopleLook.Roof.GABLE:
 				vkey = "commons/lodge"
 		if home_tier >= 1 and g.get("farming", false) and k % 2 == 0:
 			var garden := Vector2.from_angle(a + 0.21) * (r + 0.62)
@@ -1100,38 +1065,6 @@ const HARBOUR_GAP := 0.5             # radians either side of the way to a harbo
 const HARBOUR_NEAR_KM := 120.0       # a sea route's landing this near a village is its harbour
 
 
-# The bearings (the ring's angle, as _item's x and y) from a village to the landings of the sea
-# routes beside it: where its harbour and the dock road are.
-func _harbour_bearings(c: Vector3, f: Array) -> Array:
-	var out: Array = []
-	var pairs: Dictionary = _ctx.get("pairs", {})
-	for k in pairs:
-		var p: Dictionary = pairs[k]
-		if not p["sea"]:
-			continue
-		var path: PackedVector3Array = p["path"]
-		var wet: PackedByteArray = p["wet"]
-		var n := mini(path.size(), wet.size())
-		var first := -1
-		var last := -1
-		for i in n:
-			if wet[i] == 1:
-				if first < 0:
-					first = i
-				last = i
-		if first < 1 or last + 1 >= n:
-			continue
-		for land in [path[first - 1], path[last + 1]]:
-			var d := (land as Vector3).normalized()
-			if d.angle_to(c) * _planet_km > HARBOUR_NEAR_KM:
-				continue
-			var to := d - c
-			var x := to.dot(f[2] as Vector3)
-			var y := to.dot(f[1] as Vector3)
-			if absf(x) + absf(y) > 0.0:
-				out.append(atan2(y, x))
-	return out
-
 func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, ring: float, rot: float, unit: float,
 		cell: int, biome: int) -> void:
 	var id := int(g["id"])
@@ -1142,7 +1075,7 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 	var way := int(g.get("way", 0))
 	# Peoples You Can Tell Apart: a practice's works show the style of the people it was learned from
 	# (its own where none was borrowed): the shader reads that people's colours from the seed.
-	var pl: PeopleLook = view.people_look
+	var pl: PeopleLook = _ctx.look
 	var pid := int(g.get("people", -1))
 	# The palisade (or a drystone wall where timber is short) rings the huts, a gate toward the fields' gap.
 	if used & (1 << PALISADES):
@@ -1156,7 +1089,7 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 			kind = "defences/earth_wall"
 		var who := pl.practice_style(pid, PALISADES)
 		var s := TAU * wall_r / (float(n) * run_km)  # stretch the runs to close the ring
-		var gaps := _harbour_bearings(c, f)  # A Living Town: the dock road and boardwalk stay open
+		var gaps := Array(_ctx.sim.harbour_bearings(c, _planet_km, HARBOUR_NEAR_KM))  # A Living Town: the dock road and boardwalk stay open
 		for k in n:
 			var a := ga + TAU * float(k) / n
 			if gaps.any(func(b: float) -> bool: return absf(angle_difference(a, b)) < HARBOUR_GAP):
@@ -1280,109 +1213,6 @@ static func _job_rank(kind: String) -> int:
 	return 2 if kind == "roads" else (1 if kind == "ruin" else 0)
 
 
-# A living place's centre where its models stand, and the radius of what it has built (layout units).
-func _living_footprint(g: Dictionary) -> Array:
-	var id := int(g["id"])
-	var at: Vector3 = view.village_sites.get(id, SocietyView.village_direction(g).normalized())
-	var tier := maxi(clampi(int(g.get("level", 2)), 0, 3), _pop_tier(g))
-	var reach := 1.55 + 0.24 * float([1, 4, 7, 11][tier]) + (4.2 if int(g.get("way", 0)) == 1 else 2.6)
-	return [at, reach]
-
-
-# The slots of the ruins. A ruin's signature holds its stages (in steps), its works' stage and the
-# living places beside it, so each is laid out again only when one of them changes.
-func _want_ruins(want: Dictionary, so: Dictionary, geo: String) -> void:
-	var seen := {}
-	var live := {}                  # the ruin keys the marks hold now
-	var per_cell := {}              # cell -> how many ruins of it are already listed (a second one stands apart from the first)
-	var towns := []                 # [direction, id, tier] of the places people live in
-	for g in so.get("groups", []):
-		if int(g.get("home", Home.LEGACY)) in [Home.BAND, Home.CAMP]:
-			continue
-		towns.append([view.village_sites.get(int(g["id"]), SocietyView.village_direction(g).normalized()), int(g["id"]),
-			maxi(clampi(int(g.get("level", 2)), 0, 3), _pop_tier(g))])
-	var near_cos := cos(RUIN_NEAR_UNITS * PLACE_SCALE / _planet_km)
-	for m in so.get("marks", []):
-		var base := "ruin_%d_%d_%d" % [int(m.get("cell", -1)), int(float(m.get("years", 0.0))), int(m.get("kind", 0))]
-		var slot := base
-		var n := 1
-		while seen.has(slot):
-			n += 1
-			slot = "%s_%d" % [base, n]
-		seen[slot] = true
-		var at: Vector3 = (m["direction"] as Vector3).normalized()
-		var beside := PackedStringArray()
-		for t in towns:
-			if at.dot(t[0]) >= near_cos:
-				beside.append("%d:%d" % [t[1], t[2]])
-		var sig := "%s|%d|%d|%d|%d|%d|%s" % [geo, int(m.get("stage", 0)), int(float(m.get("stage_t", 0.0)) * 8.0),
-			int(m.get("works_stage", 0)), int(float(m.get("works_stage_t", 0.0)) * 8.0), int(m.get("homes", 0)), ",".join(beside)]
-		var rank: int = per_cell.get(int(m.get("cell", -1)), 0)
-		per_cell[int(m.get("cell", -1))] = rank + 1
-		want[slot] = [sig + "|%d" % rank, "ruin", [m, rank], at]
-		live[ruin_key(m)] = true
-	# A ruin that has worn away (or been dropped over the cap) leaves no site behind.
-	for k in ruin_sites.keys():
-		if not live.has(k):
-			ruin_sites.erase(k)
-			ruin_serial += 1
-
-
-# Where a ruin stands: on its cell, kept clear of a living place's houses and fields. A later place on
-# or beside it builds where it stands, so the old footings are set outside its ring (away from the side
-# the village moved to, for a flood), not under its houses.
-func _ruin_site(m: Dictionary, rank: int, extent: float, rot: float) -> Vector3:
-	var at := _dry_site((m["direction"] as Vector3).normalized())
-	if rank > 0:
-		# Another ruin on the same cell (a village left twice): set beside the first, not over it.
-		var b := rot + 2.4 * float(rank)
-		at = _dry_site(_offset(at, RegionView.frame_at(at), cos(b) * extent * 1.6 * float(rank), sin(b) * extent * 1.6 * float(rank)))
-	var toward: Vector3 = m.get("toward_direction", Vector3.ZERO)
-	for g in _ctx["so"].get("groups", []):
-		if int(g.get("home", Home.LEGACY)) in [Home.BAND, Home.CAMP]:
-			continue
-		var fp := _living_footprint(g)
-		var vp: Vector3 = fp[0]
-		var need: float = float(fp[1]) + extent + 0.8
-		var gap := at.angle_to(vp) * _planet_km / PLACE_SCALE
-		if gap >= need:
-			continue
-		var f := RegionView.frame_at(vp)
-		var away := at - vp
-		var b := rot
-		if gap > 0.25:
-			b = atan2(away.dot(f[1]), away.dot(f[2]))
-		elif toward != Vector3.ZERO:
-			var from_toward := vp - toward
-			b = atan2(from_toward.dot(f[1]), from_toward.dot(f[2]))
-		at = _dry_site(_offset(vp, f, cos(b) * need, sin(b) * need))
-	return at
-
-
-# The bearing (as _item's x and y) toward the nearest living place or other ruin, or INF if none is near.
-func _ruin_way(m: Dictionary, at: Vector3, f: Array, extent: float) -> float:
-	var best := RUIN_ROAD_UNITS
-	var to := Vector3.ZERO
-	for g in _ctx["so"].get("groups", []):
-		if int(g.get("home", Home.LEGACY)) in [Home.BAND, Home.CAMP]:
-			continue
-		var vp: Vector3 = _living_footprint(g)[0]
-		var d := at.angle_to(vp) * _planet_km / PLACE_SCALE
-		if d > extent + 4.0 and d < best:
-			best = d
-			to = vp
-	for o in _ctx["so"].get("marks", []):
-		var op: Vector3 = (o["direction"] as Vector3).normalized()
-		var d := at.angle_to(op) * _planet_km / PLACE_SCALE
-		if int(o.get("cell", -1)) != int(m.get("cell", -2)) and d > extent + 4.0 and d < best:
-			best = d
-			to = op
-	if to == Vector3.ZERO:
-		return INF
-	var away := to - at
-	return atan2(away.dot(f[1]), away.dot(f[2]))
-
-
 # The bearing toward water within a few units of a landing, or INF where there is none (the river
 # has moved, or never came this way): the water lies at the radius the posts stand short of.
 func _ruin_water(at: Vector3, f: Array) -> Array:
@@ -1392,7 +1222,7 @@ func _ruin_water(at: Vector3, f: Array) -> Array:
 		for r in radii:
 			dirs.append(_offset(at, f, cos(TAU * i / 8.0) * r, sin(TAU * i / 8.0) * r))
 	var dry := _dry_points(dirs, 0.0)
-	var rivers: RiverMask = view.river_mask
+	var rivers: RiverMask = _ctx.rivers
 	for i in 8:
 		for k in radii.size():
 			var d := dirs[i * radii.size() + k]
@@ -1408,15 +1238,17 @@ func _ruin(m: Dictionary, rank: int, items: Array, biomes: PackedByteArray, unit
 	var ring := 1.55 + 0.24 * float([1, 4, 7, 11][level])      # the village's own ring for its size
 	var extent := ring * 1.24 + 0.9
 	var rot := _hash(cell, 3) * TAU
-	var at := _ruin_site(m, rank, extent, rot)
+	var known: Array = _ctx.known
+	var placement: Dictionary = _ctx.sim.ruin_placement(m.direction, cell, rank, extent, rot,
+		m.get("toward_direction", Vector3.ZERO), _planet_km, PLACE_SCALE, (int(m.get("works", 0)) & WORK_ROAD) != 0,
+		RUIN_NEAR_UNITS, RUIN_ROAD_UNITS, known[0], known[1], _ctx.exag)
+	var at: Vector3 = placement.at
 	var f := RegionView.frame_at(at)
 	var biome := SceneryView._biome(biomes, cell)
 	if biome < 0:
 		biome = 8
 	var rk := ruin_key(m)
-	if ruin_sites.get(rk, Vector3.ZERO) != at:
-		ruin_sites[rk] = at
-		ruin_serial += 1
+	_new_ruins[rk] = at
 	var chunk := _chunk(at, {}, false)
 	list.append(chunk)
 	var stage := clampi(int(m.get("stage", 0)), 0, 4)
@@ -1478,7 +1310,7 @@ func _ruin(m: Dictionary, rank: int, items: Array, biomes: PackedByteArray, unit
 		return
 	var keep := 1.0 - 0.6 * wp
 	if (works & WORK_ROAD) != 0:
-		var b := _ruin_way(m, at, f, extent)
+		var b: float = placement.way
 		if b != INF:
 			for i in clampi(roundi(5.0 * keep), 2, 5):
 				var r := extent + 0.6 + float(i) * 1.2
@@ -1516,62 +1348,17 @@ func _ruin(m: Dictionary, rank: int, items: Array, biomes: PackedByteArray, unit
 
 # Harbours where sea routes make landfall, owned by the core's resolved port groups:
 # busy while any sea route through the landing is open, idle/storm-closed when stopped.
-func _harbours(pairs: Dictionary, items: Array, stretches: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
-	var landings := {}              # land cell -> landing record
-	# Planetwide sprint: each village by its id, once (a pass over every village for each end of
-	# each sea route took 650 ms on a world of 2,200 villages).
+func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
+	var landings := {}
+	var ids := PackedInt32Array()
+	for landing in _ctx.sim.get_sea_landings():
+		if (_ctx.focus as Vector3).distance_to(landing.land) * _planet_km <= DETAIL_KM:
+			landings[landing.cell] = landing
+			ids.append(landing.group_id)
 	var by_id := {}
-	for g in main.state.get("society", {}).get("groups", []):
-		by_id[int(g["id"])] = g
-	for k in pairs:
-		var p: Dictionary = pairs[k]
-		if not p["sea"]:
-			continue
-		var path: PackedVector3Array = p["path"]
-		var wet: PackedByteArray = p["wet"]
-		var n := mini(path.size(), wet.size())
-		var first := -1
-		var last := -1
-		for i in n:
-			if wet[i] == 1:
-				if first < 0:
-					first = i
-				last = i
-		if first < 1 or last < 0 or last + 1 >= n:
-			continue
-		var rep: Dictionary = p["routes"][0]
-		for r in p["routes"]:
-			if r.get("open", false):
-				rep = r
-				break
-		var r_from := int(rep["from"])
-		var r_to := int(rep["to"])
-		var g_from: Dictionary = by_id.get(r_from, {})
-		var g_to: Dictionary = by_id.get(r_to, {})
-		var start_is_from := g_from.is_empty() or g_to.is_empty() or \
-			path[0].distance_to(SocietyView.village_direction(g_from)) <= path[0].distance_to(SocietyView.village_direction(g_to))
-		var p_first_id := int(rep.get("from_port", r_from)) if start_is_from else int(rep.get("to_port", r_to))
-		var p_last_id := int(rep.get("to_port", r_to)) if start_is_from else int(rep.get("from_port", r_from))
-		var g_first: Dictionary = by_id.get(p_first_id, {})
-		var g_last: Dictionary = by_id.get(p_last_id, {})
-		for end in [[path[first - 1], path[first], g_first], [path[last + 1], path[last], g_last]]:
-			var land: Vector3 = (end[0] as Vector3).normalized()
-			var key: int = main.sim.cell_at(land)
-			var eg: Dictionary = end[2]
-			var e_dist := 1e9 if eg.is_empty() else land.angle_to(SocietyView.village_direction(eg))
-			var e: Dictionary = landings.get(key, {"land": land, "sea": (end[1] as Vector3).normalized(),
-				"group": eg, "group_dist": e_dist, "busy": false, "storm_closed": false, "amount": 0.0, "goods": {}})
-			if e_dist < float(e["group_dist"]):
-				e["group"] = eg
-				e["group_dist"] = e_dist
-			e["busy"] = e["busy"] or bool(p["open"])
-			for r in p["routes"]:
-				if r.get("open", false):
-					(e["goods"] as Dictionary)[int(r["good"])] = true
-				elif String(r.get("closed_why", "")) == "storms close the sea":
-					e["storm_closed"] = true
-			e["amount"] = float(e["amount"]) + float(p["traffic"])
-			landings[key] = e
+	for entry in _ctx.sim.get_groups_for_layout(ids):
+		by_id[entry.group.id] = entry.group
+		_ctx.activity[entry.group.id] = entry.activity
 	if landings.is_empty():
 		return
 	# Sample 12 points toward water and use _dry_points (rendered shoreline rule).
@@ -1581,7 +1368,7 @@ func _harbours(pairs: Dictionary, items: Array, stretches: Array, biomes: Packed
 		for s in 12:
 			dirs.append((e["land"] as Vector3).slerp(e["sea"], s / 11.0))
 	var dry := _dry_points(dirs, 0.0)
-	var known: Array = view._known()
+	var known: Array = _ctx.known
 	var li := 0
 	for key in landings:
 		var e: Dictionary = landings[key]
@@ -1596,7 +1383,7 @@ func _harbours(pairs: Dictionary, items: Array, stretches: Array, biomes: Packed
 		var toward := Vector2(to_sea.dot(f[2]), to_sea.dot(f[1])).normalized()
 		if toward == Vector2.ZERO:
 			continue
-		var g: Dictionary = e["group"]
+		var g: Dictionary = by_id.get(e.group_id, {})
 		var id := int(g.get("id", key))
 		var chunk := _chunk(shore, {}, false)
 		list.append(chunk)
@@ -1614,7 +1401,7 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 	var busy := bool(e["busy"])
 	var storm_closed := (not busy) and (bool(e["storm_closed"]) or bool(act.get("sea_closed_by_storm", false)))
 	var amount := float(e["amount"])
-	harbours[id] = "busy" if busy else "idle"
+	_ports[id] = "busy" if busy else "idle"
 
 	# Anchors relative to coastline (shore at 0, seaward +toward).
 	var shore_pt := toward * 0.15
@@ -1690,9 +1477,9 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		var cargo_keys: Array = []
 		for gk in [3, 5, 4]:
 			var flow_g := (float(pin_arr[gk]) if gk < pin_arr.size() else 0.0) + (float(pout_arr[gk]) if gk < pout_arr.size() else 0.0)
-			if flow_g > 0.5 or (e["goods"] as Dictionary).has(gk):
+			if flow_g > 0.5 or (int(e.goods_mask) & (1 << gk)) != 0:
 				cargo_keys.append(String(GOOD_IMPORT_KEYS.get(gk, "cargo/salt_import")))
-		if (float(pin_arr[2]) if pin_arr.size() > 2 else 0.0) + (float(pout_arr[2]) if pout_arr.size() > 2 else 0.0) > 0.5 or (e["goods"] as Dictionary).has(2):
+		if (float(pin_arr[2]) if pin_arr.size() > 2 else 0.0) + (float(pout_arr[2]) if pout_arr.size() > 2 else 0.0) > 0.5 or (int(e.goods_mask) & (1 << 2)) != 0:
 			cargo_keys.append("cargo/fish_local")
 		if cargo_keys.is_empty():
 			cargo_keys = ["cargo/salt_import", "cargo/fiber_import"]
@@ -1736,10 +1523,10 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 			var road_dirs := PackedVector3Array()
 			for s in steps + 1:
 				road_dirs.append(q_approach.slerp(site, float(s) / steps).normalized())
-			var road_pts: PackedVector3Array = main.sim.surface_points(known[0], known[1], road_dirs, main.globe.exaggeration_now, true)
+			var road_pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], road_dirs, _ctx.exag, true)
 			var r_dry := _dry_points(road_dirs, -0.5)
 			dock_road = road_dirs
-			var rivers: RiverMask = view.river_mask
+			var rivers: RiverMask = _ctx.rivers
 			var seg_wet := PackedByteArray()
 			seg_wet.resize(steps)
 			for s in steps:
@@ -1762,7 +1549,7 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 					stretches.append([chunk, seg_key, road_pts[s], road_pts[s + 1], seg_u, seg_len, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
 					s += 1
 
-	_harbour_layouts[id] = {
+	_port_layouts[id] = {
 		"port_shore": c,
 		"quay_pos": quay_pt,
 		"pier_tip": pier_tip,
@@ -1812,7 +1599,7 @@ static func _styled(it: Item, people: int) -> Item:
 # A building's model in its people's roof form: "hut/settled" -> "hut/settled_steep". The gable keeps
 # the existing key; a form with no mesh yet falls back to the gable.
 func _form(key: String, people: int) -> String:
-	var form: int = view.people_look.roof_form(people)
+	var form: int = _ctx.look.roof_form(people)
 	if form <= PeopleLook.Roof.GABLE:
 		return key
 	var v: String = key + "_" + String(["", "steep", "flat", "round"][clampi(form, 0, 3)])
@@ -1861,11 +1648,7 @@ func _site_of(g: Dictionary) -> Vector3:
 	else:
 		c = _inside_district(g, c0)
 		_site_cache[id] = [key, c]
-	if view.village_sites.get(id, c0) != c:
-		view.village_sites[id] = c
-		_sites_changed = true
-	if c == c0:
-		view.village_sites.erase(id)
+	_new_sites[id] = c if c != c0 else Vector3.ZERO
 	return c
 
 
@@ -1875,7 +1658,7 @@ func _inside_district(g: Dictionary, centre: Vector3) -> Vector3:
 	var home := int(g.get("home", Home.LEGACY))
 	if home in [Home.BAND, Home.CAMP] or g.get("above_flood", false):
 		return _dry_site(centre)
-	var rivers: RiverMask = view.river_mask
+	var rivers: RiverMask = _ctx.rivers
 	var river := -1
 	if not rivers.is_empty():
 		var origin: Array = rivers.nearest(rivers.local_of(centre))
@@ -1890,7 +1673,7 @@ func _inside_district(g: Dictionary, centre: Vector3) -> Vector3:
 		var km := lerpf(3.6, 8.0, _hash(cell, 145 + i))
 		var offset: Vector3 = f[2] * cos(a) + f[1] * sin(a)
 		var dir := (centre + offset * (km / _planet_km)).normalized()
-		if main.sim.cell_at(dir) != cell:
+		if _ctx.sim.cell_at(dir) != cell:
 			continue
 		if not rivers.is_empty():
 			var bank := rivers.nearest(rivers.local_of(dir))
@@ -1906,7 +1689,7 @@ func _inside_district(g: Dictionary, centre: Vector3) -> Vector3:
 
 func _dry_site(c0: Vector3) -> Vector3:
 	var c := c0
-	var rivers: RiverMask = view.river_mask
+	var rivers: RiverMask = _ctx.rivers
 	if not rivers.is_empty():
 		var p := rivers.local_of(c0)
 		if rivers.clearance(p) < HALL_REACH_KM:
@@ -1928,10 +1711,10 @@ func _dry_points(dirs: PackedVector3Array, margin_m: float) -> PackedByteArray:
 	out.resize(dirs.size())
 	if dirs.is_empty():
 		return out
-	var known: Array = view._known()
-	var exag: float = main.globe.exaggeration_now
-	var pts: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, exag, true)
-	var sea_m := float(main.state.get("params", {}).get("ocean_level_m", 0.0))
+	var known: Array = _ctx.known
+	var exag: float = _ctx.exag
+	var pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, exag, true)
+	var sea_m := float(_ctx.sea)
 	var per_m := exag / (_planet_km * 1000.0)
 	for i in dirs.size():
 		out[i] = 1 if i < pts.size() and (pts[i].length() - 1.0) / per_m - sea_m >= DRY_MIN_M + margin_m else 0
@@ -1943,7 +1726,7 @@ func _dry_points(dirs: PackedVector3Array, margin_m: float) -> PackedByteArray:
 func _on_land(items: Array, slot: String) -> Array:
 	if items.is_empty():
 		return items
-	var rivers: RiverMask = view.river_mask
+	var rivers: RiverMask = _ctx.rivers
 	var dirs := PackedVector3Array()
 	var candidates: Array = []
 	for entry in items:
@@ -1966,9 +1749,9 @@ func _on_land(items: Array, slot: String) -> Array:
 			dirs.append(dirs[start + k].slerp(dirs[start + (k + 1) % 4], 0.5))
 		dirs.append(it.dir)
 		candidates.append([entry, start, basis, model])
-	var known: Array = view._known()
-	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, main.globe.exaggeration_now, true)
-	var sea: float = 1.0 + (float(main.state.get("params", {}).get("ocean_level_m", 0.0)) + DRY_MIN_M) * main.globe.exaggeration_now / (_planet_km * 1000.0)
+	var known: Array = _ctx.known
+	var points: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, _ctx.exag, true)
+	var sea: float = 1.0 + (float(_ctx.sea) + DRY_MIN_M) * _ctx.exag / (_planet_km * 1000.0)
 	candidates.sort_custom(func(a, b):
 		var first: Item = a[0][1]
 		var second: Item = b[0][1]
@@ -2031,8 +1814,8 @@ func _place(items: Array) -> void:
 	var dirs := PackedVector3Array()
 	for e in items:
 		dirs.append((e[1] as Item).dir)
-	var known: Array = view._known()
-	var pts: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, main.globe.exaggeration_now, true)
+	var known: Array = _ctx.known
+	var pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, _ctx.exag, true)
 	for i in items.size():
 		var it: Item = items[i][1]
 		var at: Vector3 = pts[i] if i < pts.size() else it.dir
@@ -2085,53 +1868,13 @@ func _append(chunk: Dictionary, it: Item, at: Vector3) -> void:
 # routes, next route, edge list, edge keys]; a few routes, then a few edges at a time; true once
 # every road is laid.
 func _roads_part(job: Array, t0: int, budget: int) -> bool:
-	var known: Array = view._known()
-	var geo := "%s|%.1f|%.3f|%d" % [str(known[0]), float(known[1]), main.globe.exaggeration_now,
-		int(main.state.get("society", {}).get("land_serial", 0))]
-	if geo != _road_geo or _road_cache.size() > 20000:
+	var known: Array = _ctx.known
+	var geo: String = _ctx.geo
+	if job.size() < 9:
 		_road_geo = geo
-		_road_cache.clear()
-	if job.size() < 13:
 		_road_solids = AssetClearance.new(6.0 / _planet_km)
-		job.resize(13)                  # (11, 12: the edges and their keys, once gathered)
-		job[5] = {}                     # edge key -> [a, b, paved]
-		job[6] = 0
-		job[7] = []
-		job[8] = {}
-		var routes: Array = []
-		var pairs: Dictionary = _ctx["pairs"]
-		for k in pairs:
-			if pairs[k]["open"]:
-				routes.append(pairs[k])
-		job[9] = routes
-		job[10] = 0
-	# The ways: each dry edge between two cells once (inland routes and overland legs of sea routes).
-	var edges: Dictionary = job[5]
-	var routes: Array = job[9]
-	while int(job[10]) < routes.size():
-		if Time.get_ticks_usec() - t0 >= budget:
-			return false
-		var p: Dictionary = routes[job[10]]
-		job[10] = int(job[10]) + 1
-		var path: PackedVector3Array = p["path"]
-		var modes: PackedByteArray = p["modes"]
-		var paved := float(p["traffic"]) >= PAVED_TRAFFIC
-		for i in path.size() - 1:
-			if i >= modes.size() or modes[i] != TradeView.TravelMode.LAND:
-				continue
-			var ha := hash(path[i])
-			var hb := hash(path[i + 1])
-			var ek := mini(ha, hb) * 1000003 + maxi(ha, hb)
-			if edges.has(ek):
-				if paved:
-					edges[ek][2] = true
-			else:
-				edges[ek] = [path[i], path[i + 1], paved]
-	if job[11] == null:
-		job[11] = edges.values()
-		job[12] = edges.keys()
-	var all: Array = job[11]
-	var keys: Array = job[12]
+		job.append_array([_ctx.sim.get_trade_road_edges(), 0, [], {}])
+	var all: Array = job[5]
 	var n_edges := all.size()
 	var buckets: Dictionary = job[8]
 	var unit := SceneryAssets.KM_PER_M / _planet_km
@@ -2141,19 +1884,12 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 			job[6] = i
 			return false
 		var e: Array = all[i]
-		var ek: int = keys[i]
-		var pts: PackedVector3Array
-		if _road_cache.has(ek):
-			pts = _road_cache[ek]
-		else:
-			var a := (e[0] as Vector3).normalized()
-			var b := (e[1] as Vector3).normalized()
-			var n := maxi(1, int(ceil(a.angle_to(b) * _planet_km / ROAD_STEP_KM)))
-			var dirs := PackedVector3Array()
-			for s in n + 1:
-				dirs.append(a.slerp(b, float(s) / n))
-			pts = main.sim.surface_points(known[0], known[1], dirs, main.globe.exaggeration_now, true)
-			_road_cache[ek] = pts
+		if (_ctx.focus as Vector3).distance_to(e[1]) * _planet_km > ROAD_DETAIL_KM:
+			i += 1
+			continue
+		var ek: int = e[0]
+		var pts: PackedVector3Array = _ctx.sim.get_road_edge_points(ek, e[1], e[2], known[0], known[1],
+			_ctx.exag, _planet_km, ROAD_STEP_KM, geo)
 		if pts.size() >= 2:
 			var mid := pts[pts.size() / 2]
 			var q := mid * (_planet_km / ROAD_CHUNK_KM)
@@ -2166,7 +1902,7 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 			for pt in pts:
 				bounds = bounds.expand(pt)
 			bucket[2] = bounds
-			var key := "ways/" + ("paved" if e[2] else "track")
+			var key := "ways/" + ("paved" if e[3] else "track")
 			var pieces: Dictionary = bucket[1]   # key -> [PackedFloat32Array] (joined at the end:
 			if not pieces.has(key):              # a packed array read from a dictionary is a copy)
 				pieces[key] = []
@@ -2174,7 +1910,7 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 				var a := pts[s]
 				var b := pts[s + 1]
 				var model: AABB = _model_bounds.get(key, AABB())
-				if _road_over_river(view.river_mask, a, b, maxf(-model.position.x, model.end.x) * unit):
+				if _road_over_river(_ctx.rivers, a, b, maxf(-model.position.x, model.end.x) * unit):
 					continue
 				var piece := _stretch_segment(a, b, unit, 10.0, 0.24, 8, _hash(ek, s), 0.0)
 				if piece.is_empty():
@@ -2186,11 +1922,7 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 					_road_solids.add("roads", box.merge(AABB(box.position + up * (0.22 / _planet_km), box.size)))
 		i += 1
 	job[6] = i
-	_far_road_edges.clear()
-	for ei in all.size():
-		_far_road_edges.append([keys[ei], bool((all[ei] as Array)[2])])
 	_far_roads_dirty = true
-	road_clearance = _road_solids
 	_solid_dirty = true
 	for bk in buckets:
 		var bucket: Array = buckets[bk]
@@ -2248,35 +1980,29 @@ static func _stretch_segment(a: Vector3, b: Vector3, s: float, model_len_m: floa
 # --- Bands (as the camera moves) ------------------------------------------------------
 
 func _process(_delta: float) -> void:
-	if not active():
+	if not active() or not main.state.get("locked", false):
 		return
-	# The frame a snapshot arrives on is already the heaviest: the places wait a frame.
-	var version: int = main.state.get("version", -1)
-	if version != _seen_version:
-		_seen_version = version
-		return
-	if not main.state.get("paused", false):
-		_paused_ms = -1
-	elif _paused_ms < 0:
-		_paused_ms = Time.get_ticks_msec()
-	var frame := Engine.get_process_frames()
-	var laid_out := false
-	if not _due.is_empty() and frame > _due_frame:
-		var t1 := Time.get_ticks_usec()
-		var st := _due
+	var now_ms := Time.get_ticks_msec()
+	var paused: bool = main.state.get("paused", false)
+	if not _due.is_empty():
+		main.sim.sync_village_food_texture(_food_tex)
+		if _task < 0:
+			_planet_km = _due.params.radius_km
+		if "%.1f|%.2f" % [_planet_km, GraphicsQuality.range_scale()] != _ranges_key:
+			_set_ranges()
+		_layout_due = _due
 		_due = {}
-		_check(st)
-		main._prof("places_check", t1)
-	elif not _layout_due.is_empty() and frame > _layout_frame:
-		var t1 := Time.get_ticks_usec()
-		var st := _layout_due
-		_layout_due = {}
-		_layout(st)
-		main._prof("places_layout", t1)
-		laid_out = true
-	# The jobs start on the frame after the layout.
-	if (not _jobs.is_empty() or _chunks_dirty) and not laid_out:
+	var focus: Vector3 = main.region_view.camera.global_position.normalized()
+	var moved := _focus == Vector3.ZERO or focus.distance_to(_focus) * _planet_km > RECENTER_KM
+	# Finish a batch before committing another diff. Coalesce intervening snapshots,
+	# including the last one before a pause. Camera movement also wakes the layout.
+	if _task >= 0 or not _jobs.is_empty() or _chunks_dirty:
 		_work()
+	elif moved or (not _layout_due.is_empty() and (paused or now_ms - _ms >= SYNC_S * 1000.0)):
+		var start := Time.get_ticks_usec()
+		_layout_due = {}
+		_layout(main.state, focus, moved)
+		main._prof("places_layout", start)
 	if not _chunks.is_empty():
 		var t0 := Time.get_ticks_usec()
 		var now := Time.get_ticks_msec()
@@ -2301,63 +2027,11 @@ func set_lighting(sun: Vector3, day_night: float, night_lvl := 0.03) -> void:
 		_far_road_mat.set_shader_parameter("night_level", night_lvl)
 
 
-func _rebuild_far_roads() -> void:
-	if _far_roads == null:
-		return
-	if _far_road_edges.is_empty():
+func _rebuild_far_roads(arrays: Array) -> void:
+	if arrays.is_empty():
 		_far_roads.mesh = null
 		_far_roads.visible = false
 		return
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	var cols := PackedColorArray()
-	var mask: RiverMask = view.river_mask
-	var track_half := 0.42 / _planet_km
-	var paved_half := 0.56 / _planet_km
-	var lift_r := 0.000080
-	for entry in _far_road_edges:
-		var ek: int = entry[0]
-		var paved: bool = entry[1]
-		var pts: PackedVector3Array = _road_cache.get(ek, PackedVector3Array())
-		if pts.size() < 2:
-			continue
-		var hw := paved_half if paved else track_half
-		var col := Color(1.0, 1.0, 1.0, 1.0 if paved else 0.0)
-		for s in pts.size() - 1:
-			var a := pts[s]
-			var b := pts[s + 1]
-			var mid := (a + b) * 0.5
-			var up := mid.normalized()
-			if _road_over_river(mask, a, b, hw):
-				continue
-			var fwd := b - a
-			if fwd.length_squared() < 1e-16:
-				continue
-			var side := up.cross(fwd).normalized() * hw
-			var al := a + a.normalized() * lift_r
-			var bl := b + b.normalized() * lift_r
-			var a0 := al - side
-			var a1 := al + side
-			var b0 := bl - side
-			var b1 := bl + side
-			var road_box := AABB(a0, Vector3.ZERO).expand(a1).expand(b0).expand(b1)
-			if _road_blocked(solid_clearance, road_box, up):
-				continue
-			verts.append_array([a0, a1, b0, a1, b1, b0])
-			norms.append_array([up, up, up, up, up, up])
-			uvs.append_array([Vector2(-1.0, 0.0), Vector2(1.0, 0.0), Vector2(-1.0, 1.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(-1.0, 1.0)])
-			cols.append_array([col, col, col, col, col, col])
-	if verts.is_empty():
-		_far_roads.mesh = null
-		_far_roads.visible = false
-		return
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = norms
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	arrays[Mesh.ARRAY_COLOR] = cols
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_far_roads.mesh = mesh
@@ -2372,18 +2046,34 @@ func _assign_bands(force: bool) -> void:
 		return
 	var cp := cam.global_position
 	var planes := cam.get_frustum()
+	if not force and cp == _scan_eye and planes == _scan_planes:
+		return
+	_scan_eye = cp
+	_scan_planes = planes
 	var rs := GraphicsQuality.range_scale()
 	var mid := {}
 	var near := {}
 	var min_town_d := INF
 	var min_road_d := INF
-	for ch in _chunks:
-		var bounds: AABB = ch["bounds"]
-		if not CameraCull.includes(planes, cp, bounds.get_center(), bounds.size.length() * 0.5):
+	# Use the nearest possible point of each chunk, plus padding for movement
+	# between scans. Skip only tiers fully beyond their shader's far blend.
+	var limits := PackedFloat32Array()
+	for spec in TIERS.values():
+		limits.append((float(spec[1]) + float(spec[3])) * rs + 45.0)
+	var visible_chunks := SimCore.spheres_in_view(planes, cp, CameraCull.TURN_MARGIN, _centres, _radii)
+	var indices: PackedInt32Array = visible_chunks[0]
+	var distances: PackedFloat32Array = visible_chunks[1]
+	for i in indices.size():
+		var ch: Dictionary = _chunks[indices[i]]
+		var id: int = ch.id
+		var d := distances[i] * _planet_km
+		var mask := 0
+		for tier in limits.size():
+			if d <= limits[tier]:
+				mask |= 1 << tier
+		if mask == 0:
 			continue
-		var id: int = ch["id"]
-		mid[id] = true
-		var d := cp.distance_to(ch["centre"]) * _planet_km
+		mid[id] = mask
 		var is_road: bool = ch["road"]
 		if is_road:
 			min_road_d = minf(min_road_d, d)
@@ -2391,7 +2081,7 @@ func _assign_bands(force: bool) -> void:
 			min_town_d = minf(min_town_d, d)
 		var edge: float = (ROAD_EDGE_KM if is_road else NEAR_EDGE_KM) * rs
 		if d < edge * (NEAR_OUT if _near.has(id) else NEAR_IN):
-			near[id] = true
+			near[id] = mask
 	_min_town_d = min_town_d
 	_min_road_d = min_road_d
 	_update_tier_visibility(rs)
@@ -2419,6 +2109,8 @@ func _batches(ids: Dictionary) -> Dictionary:
 		if not ids.has(ch["id"]):
 			continue
 		for k in ch["items"]:
+			if (int(ids[ch.id]) & int(_tier_bit[k])) == 0:
+				continue
 			if not batches.has(k):
 				batches[k] = []
 			(batches[k] as Array).append(ch)

@@ -17,7 +17,7 @@ const EXAGGERATION := 30.0
 
 var overlay := 0
 var raw_cells := false  # developer mode: crisp per-cell rendering
-var _smooth: MeshInstance3D
+var _smooth := Node3D.new()
 var _cells: MeshInstance3D
 var _smooth_material: ShaderMaterial
 var _cells_material: ShaderMaterial
@@ -28,7 +28,7 @@ var _horizon_material: ShaderMaterial
 var _horizon_alt_ok := true
 var _arrows: MultiMeshInstance3D
 var _arrow_material: ShaderMaterial
-var _clouds: MeshInstance3D
+var _clouds := Node3D.new()
 var _cloud_material: ShaderMaterial
 var _sun: MeshInstance3D
 var _sun_material: ShaderMaterial
@@ -76,14 +76,15 @@ func _ready() -> void:
 	_smooth_material = _surface_material("res://assets/shaders/globe.gdshader")
 	_bind_procedural_textures(_smooth_material)
 	_cells_material = _surface_material("res://assets/shaders/globe_cells.gdshader")
-	_smooth = _surface_instance("Surface", _smooth_material)
-	_smooth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_smooth.name = "Surface"
+	add_child(_smooth)
 	_cells = _surface_instance("RawCells", _cells_material)
 	_cells.visible = false
 
 	# Clouds share the smooth mesh, on a shell above the surface.
 	_cloud_material = _surface_material("res://assets/shaders/clouds.gdshader")
-	_clouds = _surface_instance("Clouds", _cloud_material)
+	_clouds.name = "Clouds"
+	add_child(_clouds)
 
 	# The star, far out along the sun direction.
 	_sun_material = ShaderMaterial.new()
@@ -221,13 +222,13 @@ func _surface_material(shader_path: String) -> ShaderMaterial:
 	return m
 
 
-func _surface_instance(node_name: String, material: ShaderMaterial) -> MeshInstance3D:
+func _surface_instance(node_name: String, material: ShaderMaterial, parent: Node3D = self) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
 	mi.material_override = material
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
-	add_child(mi)
+	parent.add_child(mi)
 	return mi
 
 
@@ -272,8 +273,21 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 	if generation == _grid_generation:
 		return false
 	_grid_generation = generation
-	_smooth.mesh = _array_mesh(sim.get_smooth_mesh_arrays())
-	_clouds.mesh = _smooth.mesh
+	for layer in [_smooth, _clouds]:
+		for old in layer.get_children():
+			old.free()
+	var i := 0
+	for arrays in sim.get_smooth_tiles():
+		var tile := _array_mesh(arrays)
+		var land := _surface_instance("Land%d" % i, _smooth_material, _smooth)
+		land.mesh = tile
+		land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		# Keep the original 0.3 radii of headroom for shader-displaced terrain.
+		land.custom_aabb = tile.get_aabb().grow(0.3)
+		var cloud := _surface_instance("Cloud%d" % i, _cloud_material, _clouds)
+		cloud.mesh = tile
+		cloud.custom_aabb = tile.get_aabb().grow(0.017) # shell radius 1.016
+		i += 1
 	if raw_cells:
 		_build_cells()
 	_build_arrows(sim)

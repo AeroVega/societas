@@ -74,7 +74,7 @@ func refresh(so: Dictionary, force := false) -> void:
 	_legacy = m
 	_groups = {}
 	_homes.clear()
-	for g in so.groups:
+	for g in main.groups():
 		if not m.homes.has(g.id):
 			continue
 		_groups[g.id] = g

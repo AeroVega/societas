@@ -71,6 +71,16 @@ func snapshot() -> AssetClearance:
 	return frozen
 
 
+func export_boxes() -> Array:
+	var mins := PackedVector3Array()
+	var sizes := PackedVector3Array()
+	for boxes in _owners.values():
+		for b: AABB in boxes:
+			mins.append(b.position)
+			sizes.append(b.size)
+	return [mins, sizes]
+
+
 func _cell(point: Vector3) -> Vector3i:
 	var p := point / _step
 	return Vector3i(floori(p.x), floori(p.y), floori(p.z))

@@ -98,12 +98,16 @@ var _look_sig := PackedFloat32Array()
 var _scratch_groups := PackedInt32Array()
 var _scratch_looks := PackedFloat32Array()
 var serial := 0                      # counts changes of the looks (for the far clusters' texture)
+var _cluster_arrays := []
+var _cluster_arrays_serial := -1
 var _by_id := {}                    # people id -> {roof, wall, roofing, practice_from, faith, wall_c, roof_c, trim_c, accent_c}
 var _pattern := {}                   # people id -> FIELDS_*
 var _style := {}                     # people id -> roof form * 8 + wall material (the layout's key)
 
 
-func _init() -> void:
+func _init(textures := true) -> void:
+	if not textures:
+		return
 	_vp_img = Image.create(FOOD_W, FOOD_W, false, Image.FORMAT_RG8)
 	village_people = ImageTexture.create_from_image(_vp_img)
 	_pl_img = Image.create(PEOPLE_W, PEOPLE_BANDS * ROWS, false, Image.FORMAT_RGBA8)
@@ -111,23 +115,74 @@ func _init() -> void:
 
 
 # Called with every snapshot (cheap when nothing changed).
-func sync(state: Dictionary) -> void:
+func sync(state: Dictionary, sim = null) -> void:
 	var so: Dictionary = state.get("society", {})
-	var groups: Array = so.get("groups", [])
-	var changed := _sync_looks(so.get("peoples", []))
-	if _sync_patterns(groups):
-		changed = true
+	var peoples: Array = so.get("peoples", [])
+	var changed := _sync_looks(peoples)
+	if so.has("groups"):
+		if _sync_patterns(so["groups"]):
+			changed = true
+	else:
+		if _sync_patterns_from_peoples(peoples):
+			changed = true
 	if changed:
 		_write_looks()
-	_sync_groups(groups)
+	if sim != null:
+		sim.sync_village_people_texture(village_people)
+	else:
+		_sync_groups(so.get("groups", []))
 
 
 func clear() -> void:
 	_group_sig = PackedInt32Array()
 	_look_sig = PackedFloat32Array()
+	_cluster_arrays = []
+	_cluster_arrays_serial = -1
 	_by_id.clear()
 	_style.clear()
 	_pattern.clear()
+
+
+# Layout jobs only need the immutable style entries. The next sync replaces
+# entries in the live index, never edits an existing entry.
+func layout_copy() -> PeopleLook:
+	var copy := PeopleLook.new(false)
+	copy._by_id = _by_id.duplicate()
+	return copy
+
+
+func cluster_colour_arrays() -> Array:
+	if _cluster_arrays_serial == serial and not _cluster_arrays.is_empty():
+		return _cluster_arrays
+	_cluster_arrays_serial = serial
+	var n := _by_id.size()
+	var ids := PackedInt32Array()
+	var walls := PackedColorArray()
+	var roofs := PackedColorArray()
+	ids.resize(n)
+	walls.resize(n)
+	roofs.resize(n)
+	var idx := 0
+	for id in _by_id:
+		var e: Dictionary = _by_id[id]
+		ids[idx] = int(id)
+		walls[idx] = e["wall_c"]
+		roofs[idx] = e["roof_c"]
+		idx += 1
+	_cluster_arrays = [ids, walls, roofs]
+	return _cluster_arrays
+
+
+func _sync_patterns_from_peoples(peoples: Array) -> bool:
+	var next := {}
+	for p in peoples:
+		var pat := int(p.get("field_pattern", -1))
+		if pat >= 0:
+			next[int(p["id"])] = pat
+	if next == _pattern:
+		return false
+	_pattern = next
+	return true
 
 
 # Parses the looks if they changed; true when they did (the image is written by _write_looks).

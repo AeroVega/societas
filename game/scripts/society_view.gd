@@ -52,8 +52,6 @@ var river_mask := RiverMask.new()   # sprint 14: where the drawn rivers run, for
 var _mask_serial := 0
 var _river_colour_key := ""
 var _courses: Array = []
-var _river_paths := {}
-var _river_sample_key := ""
 var _river_state_texture: ImageTexture
 var _river_clock := 0.0
 var river_passage_key := 0
@@ -182,8 +180,6 @@ func _cone_at(point: Vector3, km: float, tall_km: float) -> Transform3D:
 var _sites_key := ""
 # Sprint 9: what the pointer can ask about (filled as each layer is placed),
 # and the pins where time stopped for something.
-var _settle_groups: Array = []
-var _settle_points := PackedVector3Array()
 var _trouble_badges := {}  # group id -> projected button and its current trouble
 var _river_reaches := {}
 var _river_indices := {}
@@ -211,8 +207,6 @@ const CLUSTER_ROWS := 8                 # (a band of two rows per CLUSTER_W inst
 var _cluster_img: Image
 var _cluster_tex: ImageTexture
 var _look_bound := false
-var _cluster_sig := PackedInt32Array()
-var _cluster_scratch := PackedInt32Array()
 var town_activity: TownActivityView # close-up live town carts, porters and villagers
 var scenery: SceneryView           # sprint 13: trees and stones on the land close up
 var _placement_serial := 0   # counts _forget_placement: the territory's placed points go with it
@@ -239,7 +233,7 @@ func setup(main_node: Node) -> void:
 	_cluster_img = Image.create(CLUSTER_W, CLUSTER_ROWS, false, Image.FORMAT_RGBA8)
 	_cluster_tex = ImageTexture.create_from_image(_cluster_img)
 	_settlement_mat.set_shader_parameter("cluster_look", _cluster_tex)
-	_settlements =MultiMeshInstance3D.new()
+	_settlements = MultiMeshInstance3D.new()
 	_settlements.name = "Settlements"
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -322,14 +316,13 @@ func setup(main_node: Node) -> void:
 
 
 func clear() -> void:
+	_finish_territory(true)
 	_settlements.multimesh.instance_count = 0
 	main.region_view.set_river_mask(RiverMask.new())
 	_courses.clear()
 	_river_reaches.clear()
 	_river_indices.clear()
 	_selected_river = Vector3.ZERO
-	_river_paths.clear()
-	_river_sample_key = ""
 	_mask_serial += 1
 	river_mask = RiverMask.new()
 	river_mask.serial = _mask_serial
@@ -381,7 +374,6 @@ func clear() -> void:
 		(d["badge"] as Node).queue_free()
 	_deposit_badges.clear()
 	_deposit_key = ""
-	_settle_groups = []
 	_mark_list = []
 	_site_list.clear()
 	_site_points.clear()
@@ -389,7 +381,6 @@ func clear() -> void:
 	if trade:
 		trade.clear()
 	people_look.clear()
-	_cluster_sig = PackedInt32Array()
 	if places:
 		places.clear()
 	if town_activity:
@@ -416,7 +407,6 @@ func _forget_placement() -> void:
 	_recurring_layout = "invalid"
 	_settle_key = ""
 	_river_geometry_key = ""
-	_river_sample_key = ""
 	_territory_key = ""
 	_route_key = ""
 	_sites_key = ""
@@ -454,7 +444,7 @@ func sync(state: Dictionary) -> void:
 	if land_serial != _land_serial_seen:
 		_land_serial_seen = land_serial
 		_forget_placement()
-	people_look.sync(state)
+	people_look.sync(state, main.sim)
 	if not _look_bound and main.region_view != null:
 		_look_bound = true
 		main.region_view.set_people_look(people_look.people_look)
@@ -492,6 +482,7 @@ func _process(delta: float) -> void:
 
 
 func _frame() -> void:
+	_finish_territory(false)
 	_sync_marks()
 	_move_traffic()
 	_fade_voices()
@@ -669,59 +660,26 @@ func village_site(g: Dictionary) -> Vector3:
 
 func refresh_settlements() -> void:
 	_settle_key = ""
-
-
-# The far clusters' wall and roof colours: the instances are the snapshot's groups in order
-# (SimCore::sync_settlement_multimesh), so instance i reads texel (i % CLUSTER_W, row band of i).
-# Written only when a group's people or the peoples' looks change.
-func _sync_cluster_look(groups: Array) -> void:
-	_cluster_scratch.resize(0)
-	_cluster_scratch.append(people_look.serial)
-	for g in groups:
-		_cluster_scratch.append(int(g.get("people", -1)))
-	if _cluster_scratch == _cluster_sig:
-		return
-	_cluster_sig = _cluster_scratch.duplicate()
-	# Planetwide: no cap on the groups, so the texture grows to hold them all.
-	var rows := maxi(CLUSTER_ROWS, 2 * ceili(float(groups.size()) / CLUSTER_W))
-	if _cluster_img.get_height() < rows:
-		_cluster_img = Image.create(CLUSTER_W, rows, false, Image.FORMAT_RGBA8)
-		_cluster_tex = ImageTexture.create_from_image(_cluster_img)
-		_settlement_mat.set_shader_parameter("cluster_look", _cluster_tex)
-	_cluster_img.fill(Color(0, 0, 0, 0))
-	for i in groups.size():
-		var cols := people_look.cluster_colours(int(groups[i].get("people", -1)))
-		if cols.is_empty():
-			continue
-		var x := i % CLUSTER_W
-		var y := (i / CLUSTER_W) * 2
-		var w: Color = cols[0]
-		var r: Color = cols[1]
-		_cluster_img.set_pixel(x, y, Color(w.r, w.g, w.b, 1.0))
-		_cluster_img.set_pixel(x, y + 1, Color(r.r, r.g, r.b, 1.0))
-	_cluster_tex.update(_cluster_img)
+	if main.state.get("paused", false):
+		_sync_settlements(main.state)
 
 
 func _sync_settlements(state: Dictionary) -> void:
-	var groups: Array = state.get("society", {}).get("groups", [])
-	_sync_cluster_look(groups)
+	var so: Dictionary = state.society
 	var close: bool = main.region_view.active
-	var n_peoples: int = state.get("society", {}).get("peoples", []).size()
-	var key := "%s|%.3f|%d|%d" % [str(close), _exaggeration(), groups.size(), n_peoples]
-	if key == _settle_key and not state.get("paused", false) and Time.get_ticks_msec() - _settle_ms < 250:
+	var key := "%s|%.3f|%d|%d" % [str(close), _exaggeration(), so.group_count, people_look.serial]
+	if key == _settle_key and not state.paused and Time.get_ticks_msec() - _settle_ms < 250:
 		return
 	_settle_key = key
 	_settle_ms = Time.get_ticks_msec()
-	var known: Array = _known()
-	var dirs := PackedVector3Array()
-	for g in groups:
-		dirs.append(village_site(g))
-	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
-	_settle_groups = groups
-	_settle_points = points
-	var mm := _settlements.multimesh
-	# Zero-allocation C++ MultiMesh bulk buffer fill (transforms + status colours + custom data).
-	main.sim.sync_settlement_multimesh(mm, points, _exaggeration(), close)
+	var known := _known()
+	var colours := people_look.cluster_colour_arrays()
+	var tex: ImageTexture = main.sim.sync_settlements_full(_settlements.multimesh, _cluster_tex,
+		known[0], known[1], _exaggeration(), close, _placement_key(state), people_look.serial,
+		colours[0], colours[1], colours[2])
+	if tex != _cluster_tex:
+		_cluster_tex = tex
+		_settlement_mat.set_shader_parameter("cluster_look", tex)
 	# Sprint 13: close up and regional the places' models stand for the village (PlacesView); the
 	# cluster's huts stay for the globe view, and its medallion from orbit.
 	_settlement_mat.set_shader_parameter("huts_shown", 0.0 if places.active() else 1.0)
@@ -762,18 +720,6 @@ static func settlement_colour(g: Dictionary) -> Color:
 
 # --- Rivers (close up) ---------------------------------------------------------------------
 
-func river_path(a: Vector3, b: Vector3) -> PackedVector3Array:
-	var points: PackedVector3Array = _river_paths.get(a, PackedVector3Array())
-	if not points.is_empty() and (points[-1].normalized()).is_equal_approx(b):
-		return points
-	points = _river_paths.get(b, PackedVector3Array())
-	if not points.is_empty() and (points[-1].normalized()).is_equal_approx(a):
-		var reversed := points.duplicate()
-		reversed.reverse()
-		return reversed
-	return PackedVector3Array()
-
-
 func _sync_rivers() -> void:
 	if not main.region_view.active:
 		return
@@ -781,53 +727,31 @@ func _sync_rivers() -> void:
 	var so: Dictionary = main.state.get("society", {})
 	var geo_key := "%s|%.1f|%.3f|%d|%d|%d" % [str(known[0]), known[1], _exaggeration(),
 		so.get("river_moves_made", 0), so.get("land_serial", 0), main.state.get("grid_generation", 0)]
-	var sample_key := "%s|%d" % [geo_key, so.get("river_season", 0)]
-	if sample_key == _river_sample_key:
-		return
-	_river_sample_key = sample_key
-	var r: Dictionary = main.sim.get_rivers()
-	_river_reaches = r
-	_river_indices.clear()
-	var from: PackedVector3Array = r["from"]
-	for i in from.size():
-		_river_indices[from[i]] = i
-	var to: PackedVector3Array = r["to"]
-	var flow: PackedFloat32Array = r["flow_km3"]
-	var ratio: PackedFloat32Array = r["ratio"]
-	var passage: PackedByteArray = r["passage"]
-	# The reaches are those on the known land, which the snapshot can widen before
-	# the key above changes: a new count of reaches is new geometry too.
-	var geometry_key := "%s|%d" % [geo_key, from.size()]
+	var geometry_key := "%s|%d" % [geo_key, so.river_geometry_key]
+	river_passage_key = hash([geometry_key, so.river_passage_key])
 	if geometry_key != _river_geometry_key:
 		_river_geometry_key = geometry_key
-		_build_courses(from, to, flow, r["mouth"], known)
+		var r: Dictionary = main.sim.get_rivers()
+		_river_reaches = r
+		_river_indices.clear()
+		for i in r.from.size():
+			_river_indices[r.from[i]] = i
+		_build_courses(r.from, r.to, r.flow_km3, r.mouth, known)
+		main.sim.sync_river_mask(river_mask.serial, known[0], _planet_km(), river_mask._seg, river_mask._style)
+		var flat := PackedVector3Array()
+		var starts := PackedInt32Array([0])
+		for course in _courses:
+			flat.append_array(course)
+			starts.append(flat.size())
+		main.sim.sync_river_courses(river_mask.serial, river_passage_key, r.from, r.to, flat, starts, r.passage)
 		_river_colour_key = ""
-		_river_state_texture = null
-	var passage_key := hash([geometry_key, river_mask.serial, passage])
-	if passage_key != river_passage_key:
-		river_passage_key = passage_key
-		_river_paths.clear()
-		for i in from.size():
-			if passage[i] in [RiverPassage.OPEN, RiverPassage.LAKE]:
-				_river_paths[from[i]] = _courses[i]
-	var colour_key := "%d|%d" % [hash(ratio), passage_key]
-	if from.is_empty() or colour_key == _river_colour_key:
+	_river_reaches["populated"] = so.river_populated
+	var colour_key := str(so.river_colour_key)
+	if so.river_count == 0 or colour_key == _river_colour_key:
 		return
 	_river_colour_key = colour_key
-	# The channel stays put between land edits. Each reach reads its own
-	# seasonal discharge and passage from a small floating-point texture.
-	var height := ceili(float(from.size()) / RiverMask.DATA_WIDTH)
-	var data := PackedFloat32Array()
-	data.resize(RiverMask.DATA_WIDTH * height * 2)
-	for i in from.size():
-		data[i * 2] = ratio[i]
-		data[i * 2 + 1] = float(passage[i])
-	var sample := Image.create_from_data(RiverMask.DATA_WIDTH, height, false, Image.FORMAT_RGF, data.to_byte_array())
-	if _river_state_texture == null:
-		_river_state_texture = ImageTexture.create_from_image(sample)
-		main.region_view.set_river_state(_river_state_texture)
-	else:
-		_river_state_texture.update(sample)
+	_river_state_texture = main.sim.sync_river_state_texture(_river_state_texture)
+	main.region_view.set_river_state(_river_state_texture)
 
 
 # The same centre line puts skiffs on water and keeps scenery off it. The mouth's
@@ -914,13 +838,14 @@ static func _chaikin(pts: PackedVector3Array) -> PackedVector3Array:
 
 # --- Town trouble ------------------------------------------------------------------------
 
-static func town_troubles(so: Dictionary) -> Dictionary:
+func town_troubles(so: Dictionary) -> Dictionary:
 	var problems := {}
 	for problem in so.get("problems", []):
 		if int(problem["stage"]) in [1, 2] and int(problem.get("quiet", 0)) == 0:
 			problems[int(problem["id"])] = problem
 	var towns := {}
-	for group in so.get("groups", []):
+	var groups: Array = so.groups if so.has("groups") else main.sim.get_trouble_groups()
+	for group in groups:
 		var problem: Dictionary = problems.get(int(group.get("problem", -1)), {})
 		var stage := int(group.get("trouble_stage", 0))
 		if problem.is_empty() or stage not in [1, 2]:
@@ -1028,7 +953,7 @@ func river_reading(state: Dictionary) -> Dictionary:
 	if i < 0 or i >= inhabited.size() or inhabited[i] == 0:
 		return {}
 	var so: Dictionary = state.get("society", {})
-	var ratio: float = _river_reaches["ratio"][i]
+	var ratio: float = main.sim.get_river_ratio(i)
 	var reading := {"last_flow": ratio, "has_reading": int(so.get("season", 0)) > 0}
 	var gauge: Dictionary = so.get("river_gauge", {})
 	if gauge.get("active", false) and _selected_river.is_equal_approx(gauge.get("direction", Vector3.ZERO)):
@@ -1455,79 +1380,70 @@ func zoom_band() -> int:
 # people's edge in its colour over a dark line, so two peoples whose colours
 # are alike still part where their lands meet. No land is drawn from orbit
 # close to the halo's size: there the tint alone.
+var _territory_task := -1
+var _territory_result := {}
+var _territory_placement := ""
+
+
+func _placement_key(state: Dictionary) -> String:
+	return "%d|%d|%.4f|%s|%s" % [_placement_serial, int(state.get("grid_generation", 0)),
+		_exaggeration(), str(main.region_view.active), str(_known())]
+
+
+func _exit_tree() -> void:
+	_finish_territory(true)
+
+
+func _finish_territory(discard: bool) -> void:
+	if _territory_task < 0 or (not discard and not WorkerThreadPool.is_task_completed(_territory_task)):
+		return
+	WorkerThreadPool.wait_for_task_completion(_territory_task)
+	_territory_task = -1
+	if not discard and _territory_placement == _placement_key(main.state):
+		_apply_territory(_territory_result)
+	_territory_result = {}
+
+
+func _apply_territory(result: Dictionary) -> void:
+	for node in [_territory, _outline]:
+		var wash: bool = node == _territory
+		var arrays: Array = result.wash if wash else result.outline
+		if arrays.is_empty():
+			node.mesh = null
+			continue
+		var mesh := ArrayMesh.new()
+		var flags := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) if wash else 0
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+		node.mesh = mesh
+
+
 func _sync_territory(state: Dictionary) -> void:
-	var lu: Dictionary = state.get("society", {}).get("land_use", {})
-	var several: bool = state.get("society", {}).get("peoples", []).size() > 1
+	var so: Dictionary = state.society
 	var close: bool = main.region_view.active
-	var key := "%s|%s|%.3f|%s" % [str(lu.get("key", 0)), str(close), _exaggeration(), str(several)]
+	var placement := _placement_key(state)
+	var key := "%s|%d|%d" % [placement, so.get("land_use_key", 0), int(so.peoples.size() > 1)]
 	if key == _territory_key:
 		return
+	# Coalesce changes during a build. A paused view must also get the last update.
+	if _territory_task >= 0:
+		if not state.paused and _territory_placement == placement and so.peoples.size() > 1:
+			return
+		_finish_territory(true)
 	_territory_key = key
-	var cells: PackedInt32Array = lu.get("cells", PackedInt32Array())
-	if not several or cells.is_empty():
+	_territory_placement = placement
+	if so.peoples.size() < 2:
 		_territory.mesh = null
 		_outline.mesh = null
 		return
-	var people: PackedInt32Array = lu["people"]
-	var other: PackedInt32Array = lu["other"]
-	var known: Array = _known()
-	var lift := (35.0 if close else 65.0) * _exaggeration() / (_planet_km() * 1000.0)
-	var ea: PackedVector3Array = lu["edge_a"]
-	var eb: PackedVector3Array = lu["edge_b"]
-	var ein: PackedVector3Array = lu["edge_inside"]
-	var ep: PackedInt32Array = lu["edge_people"]
-	# Planetwide sprint: the core builds the fans and keeps each cell's placed points while
-	# the land and the view hold (about 170 ms a change in the script on a crowded world).
-	# The inner wash vignettes from the border inward: uv.y marks a corner on the outline.
-	var wash: Array = main.sim.territory_wash(known[0], known[1], _exaggeration(), close, lift,
-		"%d|%d|%.4f|%s|%s" % [_placement_serial, int(state.get("grid_generation", 0)), _exaggeration(), str(close), str(known)],
-		cells, people, other, ea, eb, PackedColorArray(PEOPLE_COLOURS))
-	var verts: PackedVector3Array = wash[0] if wash.size() == 4 else PackedVector3Array()
-	if verts.is_empty():
-		_territory.mesh = null
+	var known := _known()
+	var ex := _exaggeration()
+	var lift := (35.0 if close else 65.0) * ex / (_planet_km() * 1000.0)
+	var build: Callable = main.sim.build_territory_meshes.bind(known[0], known[1], ex, close, lift,
+		placement, PackedColorArray(PEOPLE_COLOURS), 4.4 if close else 13.0)
+	if state.paused or _territory.mesh == null:
+		_apply_territory(build.call())
 	else:
-		var t_arrays := []
-		t_arrays.resize(Mesh.ARRAY_MAX)
-		t_arrays[Mesh.ARRAY_VERTEX] = verts
-		t_arrays[Mesh.ARRAY_COLOR] = wash[1]
-		t_arrays[Mesh.ARRAY_TEX_UV] = wash[2]
-		t_arrays[Mesh.ARRAY_CUSTOM0] = wash[3]
-		var t_mesh := ArrayMesh.new()
-		var t_flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
-		t_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, t_arrays, [], {}, t_flags)
-		_territory.mesh = t_mesh
-
-	# Soft, glowing cartographic ink borders: chain border segments per people into
-	# continuous polylines, gently round sawtooth hex corners, and emit UV-mapped ribbons.
-	var inset := 0.12
-	var chains := _chain_border_polylines(ea, eb, ein, ep, inset)
-	var all_dirs := PackedVector3Array()
-	var chain_meta: Array = []  # [start, count, people_id]
-	for ch in chains:
-		var pts: PackedVector3Array = _soften_border(ch["points"], ch["closed"])
-		chain_meta.append([all_dirs.size(), pts.size(), ch["people"]])
-		all_dirs.append_array(pts)
-	if all_dirs.is_empty():
-		_outline.mesh = null
-		return
-	var eplaced: PackedVector3Array = main.sim.surface_points(known[0], known[1], all_dirs, _exaggeration(), close)
-	var lverts := PackedVector3Array()
-	var lcols := PackedColorArray()
-	var luvs := PackedVector2Array()
-	var luv2s := PackedVector2Array()
-	var w_km := 4.4 if close else 13.0
-	for cm in chain_meta:
-		var st: int = cm[0]
-		var cnt: int = cm[1]
-		var pid: int = cm[2]
-		var poly := PackedVector3Array()
-		poly.resize(cnt)
-		for k in cnt:
-			var p := eplaced[st + k]
-			poly[k] = p + p.normalized() * lift * 1.6
-		var pc := people_colour(pid).lightened(0.22)
-		_uv_ribbon(poly, w_km, Color(pc.r, pc.g, pc.b, 0.96), Vector2.ZERO, lverts, lcols, luvs, luv2s)
-	_outline.mesh = _uv_mesh_of(lverts, lcols, luvs)
+		_territory_task = WorkerThreadPool.add_task(func(): _territory_result = build.call(), false, "territory")
 
 
 static func _vec_key(v: Vector3) -> Vector3i:
@@ -1680,6 +1596,7 @@ func _sync_land_marks(state: Dictionary) -> void:
 	for m in state.get("society", {}).get("marks", []):
 		if ruin_drawn(m):
 			marks.append(m)
+			steps.append(int(m.cell))
 			steps.append(int(ruin_wear(m) * 10.0))
 	if marks.is_empty():
 		if _marks_mm.multimesh.instance_count != 0:
@@ -1729,10 +1646,16 @@ func _sync_old_sites(state: Dictionary) -> void:
 			sites.append(m)
 	var close: bool = main.region_view.active
 	var key := "%s|%.3f|%d" % [str(close), _exaggeration(), places.ruin_serial if places != null else 0]
-	if key == _sites_key and sites == _site_list:
+	var same := sites.size() == _site_list.size()
+	if same and key == _sites_key:
+		for i in sites.size():
+			if sites[i].cell != _site_list[i].cell or sites[i].years != _site_list[i].years:
+				same = false
+				break
+	_site_list = sites
+	if key == _sites_key and same:
 		return
 	_sites_key = key
-	_site_list = sites
 	_site_points.clear()
 	if sites.is_empty() or not close:
 		return
@@ -2226,18 +2149,17 @@ func ruin_at(screen: Vector2) -> Dictionary:
 	var points := _site_points if close else _mark_points
 	if marks.is_empty() or cam == null:
 		return {}
-	var nearest := 15.0 if close else 10.0
-	var ruin := {}
-	for i in mini(marks.size(), points.size()):
-		var p := _screen_point(cam, points[i])
-		var distance := p.distance_to(screen)
-		if distance < nearest:
-			nearest = distance
-			ruin = marks[i]
-	for i in mini(_settle_groups.size(), _settle_points.size()):
-		if _screen_point(cam, _settle_points[i]).distance_to(screen) < nearest:
-			return {}
-	return ruin
+	var index := SimCore.nearest_point_on_screen(points, screen, cam.get_camera_transform(),
+		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, 15.0 if close else 10.0)
+	if index < 0 or index >= marks.size():
+		return {}
+	var distance := _screen_point(cam, points[index]).distance_to(screen)
+	return marks[index] if _nearest_settlement(cam, screen, distance).is_empty() else {}
+
+
+func _nearest_settlement(cam: Camera3D, screen: Vector2, distance: float) -> Dictionary:
+	return main.sim.nearest_settlement_on_screen(screen, cam.get_camera_transform(),
+		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, distance)
 
 
 func _pointed_at(screen: Vector2) -> Dictionary:
@@ -2274,18 +2196,11 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		return {"icon": "raid" if bool(site.get("burned", false)) else "village", "colour": UiTheme.MUTED,
 			"title": ruin_title(site), "lines": tip_lines}
 	# The nearest settlement within reach of the pointer.
-	var best := -1
-	var best_d := 18.0 if close else 12.0
-	for i in mini(_settle_groups.size(), _settle_points.size()):
-		var p := _screen_point(cam, _settle_points[i])
-		if p.x < -1e8:
-			continue
-		var d := p.distance_to(screen)
-		if d < best_d:
-			best_d = d
-			best = i
-	if best >= 0:
-		var g: Dictionary = _settle_groups[best]
+	var hit := _nearest_settlement(cam, screen, 18.0 if close else 12.0)
+	if not hit.is_empty():
+		var g: Dictionary = main.sim.get_group(hit.id)
+		if g.is_empty():
+			return {}
 		var way: int = int(g.get("way", 0))
 		var level := int(g.get("level", 2))
 		var kind: String = ["Farmsteads", "Hamlet", "Village", "Town"][clampi(level, 0, 3)] if way == 1 			else ("Herders' camp" if way == 2 else "Band of foragers")
@@ -2366,10 +2281,7 @@ var _drift_key := ""
 # way of life, salt, a remembered habit). The pointer on it says since when.
 func _sync_drift(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
-	var drifting: Array = []
-	for g in so.get("groups", []):
-		if float(g.get("apart_since", -1.0)) >= 0.0 and float(g.get("diverged_since", -1.0)) >= 0.0:
-			drifting.append(g)
+	var drifting: Array = main.sim.get_drifting_groups() if so.drifting_group_count > 0 else []
 	drifting.sort_custom(func(a, b): return float(a["population"]) > float(b["population"]))
 	# One mark a drifting cluster: the biggest village, none within 400 km of another.
 	var leads: Array = []

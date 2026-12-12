@@ -59,7 +59,7 @@ func _run() -> void:
 				hud.toggle_acumen()
 				await process_frame
 				var panel = hud._acumen
-				_check(panel.is_visible_in_tree() and panel.pick(main.state.society.groups.back().direction), "pick a birthplace on the map")
+				_check(panel.is_visible_in_tree() and panel.pick(main.groups().back().direction), "pick a birthplace on the map")
 				_check(panel._choice.item_count == 10, "all Acumen actions are available to inspect")
 				for action in range(5, 10):
 					panel._choice.select(action)
@@ -78,7 +78,7 @@ func _run() -> void:
 					main.state.society.lives[0].calling == 1, "a single birth spends the reward")
 				var before: float = main.state.society.mana
 				var last: int = main.state.society.last_weather
-				main.aim_weather(7, main.state.society.groups.front().direction)
+				main.aim_weather(7, main.groups().front().direction)
 				until = Time.get_ticks_msec() + 3000
 				while not main.forecast_ready(main.state.preview) and Time.get_ticks_msec() < until:
 					await process_frame

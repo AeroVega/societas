@@ -149,7 +149,7 @@ func _enter_part2(tree: SceneTree) -> void:
 	if not main.region_view.active:
 		main.region_view.enter(false)
 	print("part 2 benchmark world: %d people in %d groups, %d peoples, %d contacts, known land %d km" % [
-		int(main.state["society"]["population"]), main.state["society"]["groups"].size(), main.state["society"]["peoples"].size(),
+		int(main.state["society"]["population"]), main.state["society"]["group_count"], main.state["society"]["peoples"].size(),
 		main.state["society"]["contacts"].size(), int(main.state["society"]["known_km"])])
 
 
@@ -173,7 +173,7 @@ func _load_part2(tree: SceneTree, path: String) -> void:
 	main.show_problem(at)
 	await tree.create_timer(2.0).timeout
 	print("part 2 benchmark world (from %s): %d people in %d groups, %d peoples, %d old village sites, year %d" % [
-		path, int(main.state["society"]["population"]), main.state["society"]["groups"].size(),
+		path, int(main.state["society"]["population"]), main.state["society"]["group_count"],
 		main.state["society"]["peoples"].size(), sites,
 		int(main.state["era_years"]) + 1])
 
@@ -306,11 +306,21 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 		for k in main.profile:
 			var e: Array = main.profile[k]
 			prof[k] = {"avg_ms": e[0] / maxi(e[2], 1), "max_ms": e[1], "calls": e[2]}
+		if part2:
+			var places: PlacesView = main.society_view.places
+			var actors := 0
+			for node in main.society_view.town_activity.get_children():
+				if node is MultiMeshInstance3D and node.visible:
+					actors += node.multimesh.instance_count
+			r["places"] = {"actor_instances": actors, "models": places.instances_drawn, "chunks": places._chunks.size(),
+				"towns": places.town_layouts.size(), "harbours": places.harbours.size(),
+				"roads": places._far_roads.visible and places._far_roads.mesh != null,
+				"pending_jobs": places._jobs.size(), "pending_uploads": places._pending.size()}
 		r["main_thread"] = prof
 		main.profile = {}
 	if part2:
 		r["people"] = int(main.state.get("society", {}).get("population", 0))
-		r["groups"] = main.state.get("society", {}).get("groups", []).size()
+		r["groups"] = main.state.get("society", {}).get("group_count", 0)
 		main.set_tool_target(Vector3.ZERO)
 	r["paused_at_end"] = main.state.get("paused", false)
 	r["frames_ms"] = frames

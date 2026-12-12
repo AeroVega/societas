@@ -91,29 +91,25 @@ func setup(game: Node) -> void:
 func begin(cell: int) -> void:
 	_key.clear()
 	var so: Dictionary = main.state.society
-	for g in so.groups:
+	for g in main.groups():
 		if g.cell == cell:
 			_group = g.id
 			break
-	if _current(so).is_empty() and not so.groups.is_empty():
-		_group = so.groups.front().id
+	if _current().is_empty() and not main.groups().is_empty():
+		_group = main.groups().front().id
 	refresh(so)
 	_visit()
 
 
-func _current(so: Dictionary) -> Dictionary:
-	for g in so.groups:
-		if g.id == _group:
-			return g
-	return {}
+func _current() -> Dictionary:
+	return main.sim.get_group(_group)
 
 
 func pick(direction: Vector3) -> bool:
 	if not is_visible_in_tree() or main.weather_tool >= 0:
 		return false
-	var so: Dictionary = main.state.society
 	var cell: int = main.sim.cell_at(direction)
-	for g in so.groups:
+	for g in main.groups():
 		if g.cell == cell:
 			select_home(g.id)
 			return true
@@ -128,19 +124,18 @@ func select_home(id: int) -> void:
 
 
 func _cycle(step: int) -> void:
-	var so: Dictionary = main.state.society
-	if so.groups.is_empty():
+	if main.groups().is_empty():
 		return
 	var index := 0
-	for i in so.groups.size():
-		if so.groups[i].id == _group:
+	for i in main.groups().size():
+		if main.groups()[i].id == _group:
 			index = i
 			break
-	select_home(so.groups[posmod(index + step, so.groups.size())].id)
+	select_home(main.groups()[posmod(index + step, main.groups().size())].id)
 
 
 func _visit() -> void:
-	var g := _current(main.state.society)
+	var g := _current()
 	if not g.is_empty():
 		main.show_problem(g.direction)
 		main.globe.set_selected(g.cell)
@@ -179,7 +174,7 @@ func _find_home() -> void:
 	var so: Dictionary = main.state.society
 	var action := _choice.selected
 	var sites := []
-	for g in so.groups:
+	for g in main.groups():
 		if not (int(g.inspire) & (1 << action)):
 			continue
 		if action in BIRTHS and (not _fits(g, action) or _in_use(g, action)):
@@ -203,7 +198,7 @@ func _audience(so: Dictionary, home: Dictionary, choice: int) -> String:
 	var reachable := 0
 	var ready := 0
 	var nearby := []
-	for g in so.groups:
+	for g in main.groups():
 		var angle: float = home.direction.angle_to(g.direction)
 		if choice >= 8:
 			if not partners.has(g.people) and g.id != home.id:
@@ -252,7 +247,7 @@ func refresh(so: Dictionary) -> void:
 	for j in _models.size():
 		_models[j].visible = j == [0, 1, 0, 2, 2, 2, 1, 1, 2, 2][i]
 	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
-	var g := _current(so)
+	var g := _current()
 	_target.text = "No community here. Browse for another home."
 	if not g.is_empty():
 		_target.text = "%s\n%s people  ·  %s  ·  %s stored" % [EonFilm._sentence(g.place),
@@ -274,7 +269,7 @@ func refresh(so: Dictionary) -> void:
 	var using_now := {}
 	for action in BIRTHS:
 		using_now[action] = 0
-	for community in so.groups:
+	for community in main.groups():
 		for practice in BIRTHS:
 			if _in_use(community, practice):
 				using_now[practice] += 1

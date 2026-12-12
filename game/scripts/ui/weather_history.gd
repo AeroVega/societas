@@ -166,11 +166,7 @@ func _follow(c: Dictionary, jump: bool) -> void:
 	_site_name = "%s  %+.1f" % [EonFilm._sentence(place), _net(c)]
 	for b in _rows.get_children():
 		b.set_pressed_no_signal(b.get_meta("group") == _group)
-	_current = {}
-	for g in main.state.society.groups:
-		if g.id == _group:
-			_current = g
-			break
+	_current = main.sim.get_group(_group)
 	_find.disabled = _current.is_empty()
 	_follow_button.disabled = _current.is_empty()
 	_aim.disabled = _current.is_empty() or main.state.society.mana < main.tool_cost(0)
