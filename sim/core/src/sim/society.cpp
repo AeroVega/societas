@@ -600,6 +600,11 @@ void Society::save_appendix(ByteWriter &w) const {
 }
 
 void Society::save(ByteWriter &w) const {
+    save_body(w);
+    save_appendix(w);
+}
+
+void Society::save_body(ByteWriter &w) const {
     w.put(mana);
     w.put(season);
     w.put(season_start_years);
@@ -709,7 +714,46 @@ void Society::save(ByteWriter &w) const {
     }
 }
 
-bool Society::load(ByteReader &r, int cells, bool legacy) {
+bool Society::load(ByteReader &r, int cells) {
+    std::string error;
+    return load_body(r, cells, false) && load_appendix(r, cells, UINT32_MAX, false, error);
+}
+
+bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool before_people, std::string &error) {
+    if (version >= 21 && (!promises.load(r, next_record) ||
+                          promises.first_event > next_event || (before_people && promises.tried))) {
+        error = "corrupt promises";
+        return false;
+    }
+    if (version >= 22 && (!load_traces(r, cells) || (before_people && !weather_traces.empty()))) {
+        error = "corrupt weather history";
+        return false;
+    }
+    if (version >= 23 && (!flame.load(r, cells, *this) || (before_people && !flame.branches.empty()))) {
+        error = "corrupt flame";
+        return false;
+    }
+    if (version >= 24 && (!shared_fire.load(r, cells, *this) || (before_people && !shared_fire.homes.empty()))) {
+        error = "corrupt shared fire";
+        return false;
+    }
+    if (version >= 25 && !flame.trial.load(r, *this)) {
+        error = "corrupt third path";
+        return false;
+    }
+    if (version >= 26 && (!load_lives(r, cells) ||
+                          (before_people && (acumen || !lives.empty())))) {
+        error = "corrupt Acumen or Great People";
+        return false;
+    }
+    if (version >= 28 && (!load_finds(r, cells) || (before_people && !finds.empty()))) {
+        error = "corrupt mineral discoveries";
+        return false;
+    }
+    return true;
+}
+
+bool Society::load_body(ByteReader &r, int cells, bool legacy) {
     uint32_t n = 0;
     uint8_t cult = 0, run = 0;
     int32_t att = 0;

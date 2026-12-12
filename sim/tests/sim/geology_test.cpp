@@ -55,15 +55,13 @@ TEST_CASE("geology: a worked ridge, its trade and memory survive burial and reop
     CHECK(s.groups.front().econ.year.out[kCopper] > 0);
     ByteWriter w;
     s.save(w);
-    s.save_finds(w);
     ByteReader r(w.bytes().data(), w.bytes().size());
     Society copy;
     REQUIRE(copy.load(r, l.grid->cell_count()));
-    REQUIRE(copy.load_finds(r, l.grid->cell_count()));
+    REQUIRE(copy.finds.size() == s.finds.size());
     CHECK(r.at_end());
     ByteWriter again;
     copy.save(again);
-    copy.save_finds(again);
     CHECK(w.bytes() == again.bytes());
 
     LandEdit ed;

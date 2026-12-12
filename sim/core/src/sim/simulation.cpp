@@ -895,7 +895,6 @@ uint64_t Simulation::state_hash() const {
     eon_.save(w);
     species_.save(w);
     society_.save(w);
-    society_.save_appendix(w);
     tectonics_.save(w);
     fnv1a(h, w.bytes().data(), w.bytes().size());
     fnv1a(h, normal_temp_.data(), normal_temp_.size() * sizeof(uint16_t));
@@ -966,7 +965,7 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     w.put(static_cast<int32_t>(era_));
     eon_.save(w);
     species_.save(w);
-    society_.save(w);
+    society_.save_body(w);
     // Version 7: the climate's normals at the commit (empty before it).
     w.put_array(normal_temp_);
     w.put_array(normal_rain_);
@@ -1133,7 +1132,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     Society society;
     const size_t coarse_cells = static_cast<size_t>(loaded_climate->coarse().cell_count());
     if (!r.get(era) || era < 0 || era > static_cast<int32_t>(Era::Intelligence) || !eon.load(r, coarse_cells) ||
-        !species.load(r, cells) || !society.load(r, static_cast<int>(cells), version < 28) ||
+        !species.load(r, cells) || !society.load_body(r, static_cast<int>(cells), version < 28) ||
         (era != 0 && (!eon.committed() || !species.present()))) {
         error = "corrupt history of the eons";
         return false;
@@ -1172,36 +1171,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
             return false;
         }
     }
-    if (version >= 21 && (!society.promises.load(r, society.next_record) ||
-                          society.promises.first_event > society.next_event || (era == 0 && society.promises.tried))) {
-        error = "corrupt promises";
-        return false;
-    }
-    if (version >= 22 && (!society.load_traces(r, static_cast<int>(cells)) || (era == 0 && !society.weather_traces.empty()))) {
-        error = "corrupt weather history";
-        return false;
-    }
-    if (version >= 23 && (!society.flame.load(r, static_cast<int>(cells), society) || (era == 0 && !society.flame.branches.empty()))) {
-        error = "corrupt flame";
-        return false;
-    }
-    if (version >= 24 && (!society.shared_fire.load(r, static_cast<int>(cells), society) || (era == 0 && !society.shared_fire.homes.empty()))) {
-        error = "corrupt shared fire";
-        return false;
-    }
-    if (version >= 25 && !society.flame.trial.load(r, society)) {
-        error = "corrupt third path";
-        return false;
-    }
-    if (version >= 26 && (!society.load_lives(r, static_cast<int>(cells)) ||
-                          (era == 0 && (society.acumen || !society.lives.empty())))) {
-        error = "corrupt Acumen or Great People";
-        return false;
-    }
-    if (version >= 28 && (!society.load_finds(r, static_cast<int>(cells)) || (era == 0 && !society.finds.empty()))) {
-        error = "corrupt mineral discoveries";
-        return false;
-    }
+    if (!society.load_appendix(r, static_cast<int>(cells), version, era == 0, error)) return false;
     if (!r.at_end()) {
         error = "unexpected data after the end of the save";
         return false;
