@@ -107,11 +107,13 @@ std::shared_ptr<const GroundMap> build_ground_map(const TectonicField &field, co
     if (!field.ready()) return g;
     g->radius_km = field.radius_km;
     const int n = display.cell_count();
+    g->volcanic.assign(n, 0.0f);
     g->soil.assign(n, 0.0f);
     g->quake.assign(n, 0.0f);
     const HexGrid &pg = *field.grid;
     if (pg.level() == display.level()) {
         for (int c = 0; c < n; ++c) {
+            if (!field.volcanic.empty()) g->volcanic[c] = field.volcanic[c];
             g->soil[c] = field.soil[c];
             g->quake[c] = field.quake[c];
         }
@@ -120,6 +122,7 @@ std::shared_ptr<const GroundMap> build_ground_map(const TectonicField &field, co
             // Smooth enough at the plate grid's 110 km: the three nearest plate cells.
             const Vec3 &at = display.center(c);
             const int p = pg.cell_at(at);
+            if (!field.volcanic.empty()) g->volcanic[c] = field.volcanic[p];
             double ws = 0.0, soil = 0.0, quake = 0.0;
             auto add = [&](int k) {
                 const double d = angle_between(pg.center(k), at);

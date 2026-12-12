@@ -35,6 +35,7 @@ varying vec4 v_life4;
 #define v_biome v_biome4.xyz
 #define v_life v_life4.xyz
 varying vec4 v_society;
+varying vec4 v_stain;
 varying vec3 v_bary;       // 3-cell barycentric weights for anti-aliased hex contour lines
 #ifndef PLAIN_GROUND
 varying vec4 v_ground0;    // A Richer Landscape: the ground kinds of the three cells, blended (kinds 0-3)
@@ -65,6 +66,7 @@ void vertex() {
 	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0), e = vec4(0.0);
 	vec3 biome = vec3(0.0), life = vec3(0.0);
 	vec4 soc = vec4(0.0);
+	vec4 stain = vec4(0.0);
 	vec2 style = vec2(0.0);
 	float pop_d = 0.0, border_f = 0.0, herds = 0.0, trees = 0.0, slope = 0.0;
 	vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
@@ -93,6 +95,8 @@ void vertex() {
 			vec4 h_tex = fetch_h(id);
 			pop_d += w * h_tex.b;
 			float flags = round(h_tex.a * 255.0);
+            int mark = int(flags) >> 4;
+            if (mark > 0) stain += w * vec4(weathering(mark), 1.0);
 			border_f += w * mod(floor(flags / 2.0), 2.0);
 			float share = h_tex.g > 0.002 ? 0.5 : 1.0;   // a shared cell: both peoples
 			style += people_field_style(round(h_tex.r * 255.0), w * share);
@@ -118,6 +122,7 @@ void vertex() {
 	v_biome = biome;
 	v_life = life;
 	v_society = soc;
+	v_stain = stain;
 	v_pop_density = pop_d;
 	v_is_border = border_f;
 	v_bary = CUSTOM1.xyz;
@@ -221,6 +226,19 @@ void fragment() {
 		}
 #endif
 
+		// Broken bands follow the height contours. Close up, grain separates
+		// from broad washes and the thin outcropping seams resolve.
+		if (v_stain.a > 0.18 && land > 0.0) {
+			vec2 lp = local_km(up);
+			vec3 pigment = v_stain.rgb / v_stain.a;
+			vec3 grain = ground_noise(lp, 6.0);
+			float bed = abs(fract(v_elev / 135.0 + grain.r * 0.42) - 0.5);
+			float seam = 1.0 - smoothstep(0.055, 0.16, bed);
+			float wash = smoothstep(0.48, 0.69, grain.r + grain.b * 0.16);
+			float patch = mix(seam, wash, smoothstep(0.22, 0.8, pigment.g));
+			float show = smoothstep(0.18, 0.76, v_stain.a) * land * (1.0 - ice);
+			col = mix(col, pigment * (0.7 + 0.5 * grain.b), show * patch * 0.82);
+		}
 		if (river.coverage > 0.0) {
 			col = mix(col, river.colour, river.coverage);
 			float wet = river.coverage * river.wet;

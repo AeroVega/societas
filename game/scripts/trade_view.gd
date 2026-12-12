@@ -17,7 +17,8 @@ class_name TradeView
 extends Node3D
 
 const GOOD_COLOURS := [Color(0.97, 0.80, 0.36), Color(0.80, 0.56, 0.38), Color(0.56, 0.80, 0.96), Color(0.78, 0.76, 0.86),
-	Color(0.47, 0.72, 0.36), Color(0.78, 0.92, 0.46), Color(0.7, 0.7, 0.7)]
+	Color(0.47, 0.72, 0.36), Color(0.78, 0.92, 0.46), Color("bc7751"), Color("a04b32"), Color("efe8c9"),
+	Color("7586a2"), Color("c6d6ec"), Color("ffc451"), Color("494546"), Color("e8dc43"), Color(0.7, 0.7, 0.7)]
 const SEA := Color(0.80, 0.92, 1.0)
 const CLOSED := Color(0.75, 0.70, 0.66)
 const BOATS_MAX := 48
@@ -462,7 +463,7 @@ func _rebuild_lines(band: int, planet_km: float) -> void:
 		if band == 1 and open and traffic < 10.0:
 			continue  # regional overlay: only routes that carry something worth seeing
 		var width_km := (0.24 if band == 0 else 1.0) * (1.0 + 0.3 * clampf(log(1.0 + traffic) / log(10.0) - 1.0, 0.0, 3.0))
-		var col: Color = GOOD_COLOURS[clampi(int(p["main_good"]), 0, 6)] if open else CLOSED
+		var col: Color = GOOD_COLOURS[clampi(int(p["main_good"]), 0, GOOD_COLOURS.size() - 1)] if open else CLOSED
 		col.a = (REST_ALPHA * 0.65 if band == 0 else REST_ALPHA) if open else REST_ALPHA * 0.6
 		var modes: PackedByteArray = p["modes"]
 		for i in placed.size() - 1:
@@ -733,7 +734,7 @@ func _move(delta: float) -> void:
 				continue
 			var n2 := traffic_count(float(r.get("arrived_last", 0.0)) + float(r.get("arrived", 0.0)), DOTS_ROUTE)
 			var forward := int(r["from"]) == int(p["a"])
-			var col: Color = GOOD_COLOURS[clampi(int(r["good"]), 0, 6)]
+			var col: Color = GOOD_COLOURS[clampi(int(r["good"]), 0, GOOD_COLOURS.size() - 1)]
 			for j in n2:
 				var f2 := fposmod(_phase * 1.6 + (float(j) + 0.5 + 0.13 * int(r["good"])) / n2, 1.0)
 				var x := f2 if forward else 1.0 - f2
@@ -894,7 +895,7 @@ func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
 			var s: Vector2 = view._screen_point(cam, pts[k])
 			if s.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, s).distance_to(screen) < 7.0:
 				var tip := route_info(p, groups, so)
-				var lit: Color = SEA if p["wet"].has(1) and p["open"] else (GOOD_COLOURS[clampi(int(p["main_good"]), 0, 6)] if p["open"] else CLOSED)
+				var lit: Color = SEA if p["wet"].has(1) and p["open"] else (GOOD_COLOURS[clampi(int(p["main_good"]), 0, GOOD_COLOURS.size() - 1)] if p["open"] else CLOSED)
 				tip["focus"] = {"path": pts, "colour": Color(lit.lerp(Color.WHITE, 0.3), 0.95), "width_km": 1.2 if view.zoom_band() == 0 else 2.6}
 				return tip
 			prev = s
@@ -908,7 +909,7 @@ static func place_short(g: Dictionary) -> String:
 
 
 static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary) -> Dictionary:
-	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "wild food"]))
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wild food"]))
 	var lines: Array = []
 	var open_routes: Array = []
 	var closed_routes: Array = []
@@ -951,7 +952,7 @@ static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary) -> Dic
 		lines.append("Closed in year %d: %s" % [Game.part2_year(float(c.get("closed_years", 0.0))), String(c.get("closed_why", ""))])
 	var title := "%s ⇄ %s" % [EonFilm._sentence(place_short(a)), place_short(b)]
 	var good := int(p.get("main_good", -1))
-	return {"icon": "trade", "colour": GOOD_COLOURS[clampi(good, 0, 6)] if p["open"] else CLOSED,
+	return {"icon": "trade", "colour": GOOD_COLOURS[clampi(good, 0, GOOD_COLOURS.size() - 1)] if p["open"] else CLOSED,
 		"title": title, "lines": lines}
 
 
@@ -965,7 +966,7 @@ static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) 
 	var ec: Dictionary = econ if not econ.is_empty() else g.get("econ", {})
 	if ec.is_empty():
 		return []
-	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "wild food"]))
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wild food"]))
 	var made: PackedFloat64Array = ec.get("made", PackedFloat64Array())
 	var got: PackedFloat64Array = ec.get("in", PackedFloat64Array())
 	var sent: PackedFloat64Array = ec.get("out", PackedFloat64Array())
@@ -975,7 +976,7 @@ static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) 
 	# What they make most of, a head (trade goods only).
 	var pop := maxf(float(g.get("population", 1.0)), 1.0)
 	var order: Array = []
-	for k in 6:
+	for k in mini(made.size(), goods.size() - 1):
 		if made[k] > 0.05 * pop:
 			order.append(k)
 	order.sort_custom(func(x, y): return made[x] > made[y])
@@ -986,7 +987,7 @@ static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) 
 		lines.append("Makes " + ", ".join(parts))
 	var ins: Array = []
 	var outs: Array = []
-	for k in 6:
+	for k in mini(made.size(), goods.size() - 1):
 		if got.size() > k and got[k] >= 1.0:
 			ins.append(String(goods[k]))
 		if sent.size() > k and sent[k] >= 1.0:

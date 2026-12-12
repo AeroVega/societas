@@ -419,6 +419,12 @@ RecordEntry &Society::add(RecordEntry e) {
                 id = at->cause_record;
             }
         }
+        // New finds and cargoes should not erase how a people came to live apart.
+        for (const RecordEntry &at : record)
+            if (at.kind == RecordKind::People) {
+                const People *p = people_of(at.people);
+                if (p && p->founded_years == at.years) kept.push_back(at.id);
+            }
         // The arrival stays; then the oldest finished entry goes.
         for (size_t i = 1; i < record.size(); ++i)
             if (!record[i].open && std::find(kept.begin(), kept.end(), record[i].id) == kept.end()) {
@@ -590,9 +596,15 @@ void Society::save_appendix(ByteWriter &w) const {
     shared_fire.save(w);
     flame.trial.save(w);
     save_lives(w);
+    save_finds(w);
 }
 
 void Society::save(ByteWriter &w) const {
+    save_body(w);
+    save_appendix(w);
+}
+
+void Society::save_body(ByteWriter &w) const {
     w.put(mana);
     w.put(season);
     w.put(season_start_years);
@@ -703,6 +715,45 @@ void Society::save(ByteWriter &w) const {
 }
 
 bool Society::load(ByteReader &r, int cells) {
+    std::string error;
+    return load_body(r, cells, false) && load_appendix(r, cells, UINT32_MAX, false, error);
+}
+
+bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool before_people, std::string &error) {
+    if (version >= 21 && (!promises.load(r, next_record) ||
+                          promises.first_event > next_event || (before_people && promises.tried))) {
+        error = "corrupt promises";
+        return false;
+    }
+    if (version >= 22 && (!load_traces(r, cells) || (before_people && !weather_traces.empty()))) {
+        error = "corrupt weather history";
+        return false;
+    }
+    if (version >= 23 && (!flame.load(r, cells, *this) || (before_people && !flame.branches.empty()))) {
+        error = "corrupt flame";
+        return false;
+    }
+    if (version >= 24 && (!shared_fire.load(r, cells, *this) || (before_people && !shared_fire.homes.empty()))) {
+        error = "corrupt shared fire";
+        return false;
+    }
+    if (version >= 25 && !flame.trial.load(r, *this)) {
+        error = "corrupt third path";
+        return false;
+    }
+    if (version >= 26 && (!load_lives(r, cells) ||
+                          (before_people && (acumen || !lives.empty())))) {
+        error = "corrupt Acumen or Great People";
+        return false;
+    }
+    if (version >= 28 && (!load_finds(r, cells) || (before_people && !finds.empty()))) {
+        error = "corrupt mineral discoveries";
+        return false;
+    }
+    return true;
+}
+
+bool Society::load_body(ByteReader &r, int cells, bool legacy) {
     uint32_t n = 0;
     uint8_t cult = 0, run = 0;
     int32_t att = 0;
@@ -713,7 +764,8 @@ bool Society::load(ByteReader &r, int cells) {
     if (!r.get(n) || n > static_cast<uint32_t>(people::kMaxGroups) * 2) return false;
     groups.resize(n);
     for (Group &g : groups)
-        if (!g.load(r, cells)) return false;
+        if (!g.load(r, cells, legacy)) return false;
+    finds.clear();
     if (!r.get(next_group) || !get_finite(r, known_km) || known_km < 0.0 || known_km > people::kMaxKnownKm + 1.0)
         return false;
     if (!r.get(n) || n > 4096) return false;
@@ -878,6 +930,7 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
     grid_ = std::move(grid);
     salt_cells_ = salt_cells;
     std::sort(salt_cells_.begin(), salt_cells_.end());
+    overburden_.clear();
     elevation_ = elevation;
     sea_ = sea;
     radius_km_ = radius_km;
@@ -2044,8 +2097,25 @@ void update_problems(Ctx &x) {
         Problem *flood = nullptr;
         for (Problem &p : s.problems)
             if (p.id == g.problem && p.kind == ProblemKind::Flood && p.stage != ProblemStage::Over) flood = &p;
-        if (flood) flood->kept_dry += g.kept_dry;
-        g.kept_dry = 0.0;  // a flood that never became a problem: nothing to tell
+        if (flood) {
+            flood->kept_dry += g.kept_dry;
+        } else if (g.kept_dry >= 1.0 && g.flood_myth >= 0) {
+            // Better stores and trade can avert a warning altogether. Add the
+            // first such outcome to the original flood instead of raising a new alarm.
+            for (const Myth &m : s.myths) {
+                if (m.id != g.flood_myth) continue;
+                RecordEntry *origin = s.entry(m.act_record);
+                if (origin && !origin->open && origin->kind == RecordKind::Problem && origin->updated_years <= m.years) {
+                    tell(origin->effect, " Granaries at " + g.place + " have stood above the flood line since year " +
+                         thousands(year_number(x, g.above_flood_years)) + ". When the river rose again in year " +
+                         thousands(year_number(x, now)) + ", food for " + people_words(g.kept_dry) +
+                         " for a year stayed dry.");
+                    origin->updated_years = now;
+                }
+                break;
+            }
+        }
+        g.kept_dry = 0.0;
     }
     // Each open problem: its groups now, its stage, its story. Only a
     // problem that puts enough people at risk warns; smaller ones show on the
@@ -2394,6 +2464,9 @@ void step_season(Ctx &x) {
                                         w.warm_natural_c, w.warm_natural_c};
             gained = survival_gather(g, y, w, sy, &parts);
             gained_natural = survival_gather(g, y, natural, sy);
+            const double nets = 1 + 0.15 * parts[economy::kFish] * mineral_share(g, economy::kLead);
+            gained *= nets;
+            gained_natural *= nets;
             econ_store(g, parts, gained);
             if (gained > 0.0)
                 g.survival.provision = parts[economy::kLivestock] > 0.5 ? Provision::Herded :
@@ -2401,7 +2474,8 @@ void step_season(Ctx &x) {
         }
         if (g.way == Way::Farming) {
             if (sy <= people::kHarvestSeason) {
-                const double planted = cap / 3.0 * (g.first_crop ? 0.65 : 1.0);
+                const double planted = cap / 3.0 * (g.first_crop ? 0.65 : 1.0) *
+                                       (1 + 0.08 * mineral_share(g, economy::kGuano));
                 gained += planted * f.total;
                 gained_natural += planted * fn.total;
                 g.grown += planted * f.total;
@@ -2672,7 +2746,10 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
         for (const int c : world.rings(home, reach))
             if (world.distance_km(home, c) <= s.known_km) v.cells.push_back(c);
         std::sort(v.cells.begin(), v.cells.end());
+        v.signs.clear();
     }
+    const bool new_ground = v.signs.empty();
+    v.signs.resize(v.cells.size());
     // The last full season.
     const int64_t season = std::max<int64_t>(0, s.season - 1);
     const int32_t year = static_cast<int32_t>(season / people::kSeasons);
@@ -2703,6 +2780,10 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
         px[2] = 128;
         if (!d.land[c]) continue;
         const SeasonWeather w = world.season_weather(c, year, season, from, to, s.events);
+        if (new_ground || d.river(c)) {
+            const int sign = world.outcrop(c, w.river).sign;
+            v.signs[i] = sign < 0 ? 0 : sign == economy::kSalt ? 1 : sign - economy::kCopper + 2;
+        }
         px[0] = byte(w.rain / 2.0);
         if (d.river(c) || d.lake[c]) {
             px[3] = byte((w.river - 1.5) / 1.0);

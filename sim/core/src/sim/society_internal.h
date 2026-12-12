@@ -142,6 +142,8 @@ void econ_spoil(Group &g, double years);
 void econ_cap(Group &g, double cap);
 double econ_cache_food(Group &g, double amount);
 void econ_recover_cache(Group &g);
+double mineral_share(const Group &g, int k);
+uint32_t prospect(Ctx &x, Group &g);
 void econ_crafts(Ctx &x, Group &g);
 void econ_split(Group &from, Group &to, double share);
 double timber_store_factor(const Group &g);

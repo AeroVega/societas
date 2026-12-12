@@ -317,6 +317,13 @@ public:
     double normal_temp(int c) const { return temp_[c]; }
     double normal_rain(int c) const { return rain_[c]; }
     const LandYield &land(int cell);
+    struct Outcrop {
+        int good = -1;  // workable material, including buried beds
+        int sign = -1;  // surface evidence can disagree
+        double cover = 0.0;
+    };
+    void set_overburden(const Society &s);
+    Outcrop outcrop(int cell, double river_ratio = 1.0);
     // What a cell would give with a river of `flow_km3` through it (sprint 7's river tool; not cached).
     LandYield yield_with_flow(int cell, double flow_km3) const;
     double distance_km(int a, int b) const;
@@ -370,6 +377,7 @@ public:
     LandWay land_way(int from, int to);
 
 private:
+    std::map<int, double> overburden_;
     uint64_t generation_ = 0;
     std::shared_ptr<const HexGrid> grid_;
     std::vector<float> elevation_;
@@ -522,6 +530,8 @@ struct Society {
     void inspire(int id, int choice, const HexGrid &grid, double now);
     void remember(SocietyWorld &world, double now);
     void save_appendix(ByteWriter &w) const;
+    void save_finds(ByteWriter &w) const;
+    bool load_finds(ByteReader &r, int cells);
     void save_lives(ByteWriter &w) const;
     bool load_lives(ByteReader &r, int cells);
     SharedFire shared_fire;
@@ -554,6 +564,8 @@ struct Society {
     double season_years = 0.25;   // a quarter of the planet's year
     bool cultivation = false;      // the first harvest has taught them to sow
     double first_harvest_years = -1.0;
+    struct Find { int32_t people, cell, good; };
+    std::vector<Find> finds;
     std::vector<Group> groups;
     int32_t next_group = 0;
     double known_km = eon::kHomelandRadiusKm;
@@ -633,6 +645,10 @@ struct Society {
     RecordEntry &add(RecordEntry entry);
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);
+    // Game files put climate, plates and the command log between these two sections.
+    void save_body(ByteWriter &w) const;
+    bool load_body(ByteReader &r, int cells, bool legacy);
+    bool load_appendix(ByteReader &r, int cells, uint32_t version, bool before_people, std::string &error);
 };
 
 enum EarnedBit : uint32_t {
@@ -722,6 +738,7 @@ struct SocietyView {
     uint64_t key = 0;             // changes when anything below does
     double known_km = -1.0;       // the cells below are the known land at this reach
     std::vector<int32_t> cells;   // the known land's cells
+    std::vector<uint8_t> signs;  // visible weathering only, indexed like cells
     std::vector<uint8_t> rgba;    // four bytes per cell above
     struct River {
         int32_t cell = -1, to = -1;

@@ -235,7 +235,7 @@ TEST_CASE("saves keep the chemistry") {
     part2.put<int32_t>(0);
     EonHistory{}.save(part2);
     Species{}.save(part2);
-    Society{}.save(part2);
+    Society{}.save_body(part2);
     part2.put_array(std::vector<uint16_t>{});  // the climate's normals (empty before the commit)
     part2.put_array(std::vector<uint16_t>{});
     sim.tectonics().save(part2);  // Restless Ground: the plates, after the normals

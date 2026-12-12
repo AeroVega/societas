@@ -198,7 +198,7 @@ void Group::save(ByteWriter &w) const {
     culture.save(w);
 }
 
-bool Group::load(ByteReader &r, int cells) {
+bool Group::load(ByteReader &r, int cells, bool legacy) {
     int32_t w = 0;
     if (!r.get(id) || !r.get(cell) || !r.get(parent) || !r.get(people) || people < 0 || !get_finite(r, apart_since) ||
         !get_finite(r, last_pioneer_years) || !get_finite(r, raided_years) || !r.get(raided_by) || !r.get(w) || w < 0 ||
@@ -228,7 +228,7 @@ bool Group::load(ByteReader &r, int cells) {
         return false;
     if (!get_finite(r, diverged_since) || !r.get(divergence) || divergence < 0 || divergence > 7 || !r.get(drift_record))
         return false;
-    if (!econ.load(r)) return false;
+    if (!econ.load(r, legacy)) return false;
     if (!survival.load(r, cells)) return false;
     if (survival.cache_cell == cell) return false;
     if (!culture.load(r)) return false;

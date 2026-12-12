@@ -172,6 +172,19 @@ vec4 fetch_h(int id) {
 	return texelFetch(data_h, texel(id), 0);
 }
 
+// High nibble of H.a, from the surface alone. Shared by rock models and regional ground.
+vec3 weathering(int mark) {
+    if (mark == 1) return vec3(0.86, 0.88, 0.90); // salt crust
+    if (mark == 2) return vec3(0.035, 0.49, 0.30); // green wash
+    if (mark == 3) return vec3(0.57, 0.105, 0.035); // rust
+    if (mark == 4) return vec3(0.98, 0.95, 0.81); // chalky streak
+    if (mark == 5) return vec3(0.12, 0.15, 0.23); // blue-grey vein
+    if (mark == 6) return vec3(0.70, 0.81, 0.93); // pale vein
+    if (mark == 7) return vec3(0.96, 0.49, 0.055); // ochre gravel
+    if (mark == 8) return vec3(0.018, 0.015, 0.014); // black seam
+    return vec3(0.92, 0.74, 0.035); // vent crust
+}
+
 // The ground kind (A Richer Landscape, scripts/ground_kind.gd and
 // docs/ground-kind.md): r the kind (GroundKind's enum, 0 to 10), g the biome
 // id, b volcanic influence, a big-river influence (8 bits a channel).
