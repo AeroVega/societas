@@ -440,7 +440,9 @@ TEST_CASE("Acumen: a birth survives a save and changes what farmers know") {
     std::string error;
     REQUIRE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == sim.state_hash());
-    bytes.back() = 127;
+    ByteWriter reach;  // planetwide: the last section; corrupt the one before it
+    sim.society().save_reach(reach);
+    bytes[bytes.size() - reach.bytes().size() - 1] = 127;
     CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == sim.state_hash());
     auto &copy = const_cast<Society &>(resumed.society());
@@ -477,6 +479,8 @@ TEST_CASE("Promises: fast play and a mid-promise save judge the same seasons") {
     a.society().shared_fire.save(tail);
     a.society().flame.trial.save(tail);
     a.society().save_lives(tail);
+    a.society().save_finds(tail);
+    a.society().save_reach(tail);
     bytes[bytes.size() - tail.bytes().size() - 1] = 127;  // invalid founding record
     CHECK_FALSE(b.load(bytes.data(), bytes.size(), error));
     CHECK(a.state_hash() == b.state_hash());
@@ -830,6 +834,8 @@ TEST_CASE("Flame: a third path can beat both forecasts but leave a shore empty")
     const auto intact = resumed.state_hash();
     ByteWriter lives;
     rain.society().save_lives(lives);
+    rain.society().save_finds(lives);
+    rain.society().save_reach(lives);
     bytes[bytes.size() - lives.bytes().size() - 1] = 0x7f;  // predicted site must stay on the unit sphere
     CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == intact);

@@ -49,7 +49,10 @@ constexpr double kDivergeYears = 50.0;
 constexpr double kDriftNoticeYears = 25.0;  // the record tells of a drift this old (and apart this long)
 enum Practice : int32_t { kPracticeWay = 1, kPracticeSalt = 2, kPracticeFlood = 4 };
 constexpr double kMinPopulation = 100.0;  // and they must be at least this many
-constexpr int kMaxPeoples = 12;
+// Planetwide: room for the peoples of a settled planet (12 before). The
+// count still has a ceiling: contacts grow with the pairs of peoples, and
+// the view gives each its own look.
+constexpr int kMaxPeoples = 48;
 // Pioneers: when the land near a crowded group is full, some go farther,
 // along routes, to the best free land they can reach.
 constexpr double kPioneerCost = 18.0;
@@ -77,6 +80,38 @@ constexpr double kAbandonFood = 0.3;    // a raided place with less food per per
 constexpr double kTradeYears = 10.0;    // trading while trade happened this recently
 constexpr double kRaidYears = 20.0;     // hostile (no trade) while a raid happened this recently
 }  // namespace peoples
+
+// Planetwide: voyages. A people that has learned to sail out of sight of land
+// (economy.h's seafaring) can, when the land near a crowded port is full,
+// send a boatload of its people across the open sea to land no one lives on:
+// an island, or another shore. How far they dare grows with the generations
+// they have sailed. Across the water the voyagers rarely see the rest of
+// their people again: out of touch, and living from new land, they may in
+// time become a people of their own (sprint 7's peoples apart).
+// Facts first:
+// - The first open-sea crossings were short: Wallacea's gaps of 30 to
+//   90 km, Taiwan to Luzon (about 350 km of sea with islands between).
+// - With experience reach grew: Lapita voyagers crossed about 850 km of open
+//   sea to Fiji and Tonga within a few centuries; Polynesians reached
+//   Hawaii, Rapa Nui and Aotearoa (2,000 to 4,000 km) a thousand to two
+//   thousand years after the first long crossings. Norse ships crossed about
+//   1,000 km a leg to Iceland and Greenland.
+// - Voyaging canoes and early sailing ships made 100 to 200 km a day; a
+//   crossing of weeks needed stores of food and water and a crew of
+//   tens; settler fleets carried a few dozen to a few hundred people.
+// - Most voyages were deliberate: settlers sought land when good land at
+//   home was taken, often following birds, clouds and drifting wood.
+namespace voyages {
+constexpr double kSailKmPerDay = 80.0;   // across open sea, stops and contrary winds included (trade's kSailDays at 28 km a cell)
+constexpr double kFirstDays = 4.0;       // days under sail out of sight of land, when a people first sails (about 320 km)
+constexpr double kFarDays = 40.0;        // and after many generations of sailing (about 3,200 km)
+constexpr double kLearnYears = 1200.0;   // the years of seafaring between the two
+constexpr double kShare = 0.15;          // of the port's people who go
+constexpr double kMinVoyagers = 40.0;    // a boatload at least
+constexpr double kPortCooldownYears = 25.0;  // a port sends a fleet at most once a generation
+constexpr int kPerYear = 2;              // fleets that sail in a year, across all peoples
+constexpr double kSailChance = 0.35;     // a crowded port with boats sails in a given year with this chance (seeded)
+}  // namespace voyages
 
 // Sprint 9: war. A raid is a season's grab at a neighbour's stores; a war is
 // a struggle over land both peoples work. It begins when the land they share
@@ -135,6 +170,9 @@ struct People {
     double sail_since = -1.0;       // when they learned to sail out of sight of land (-1: not yet)
     double boat_years = 0.0;        // years a coastal village of theirs has had timber and fiber for boats
     int32_t sail_record = -1;
+    // Planetwide (saved in the appendix): their voyages to new land.
+    int32_t voyages = 0;            // fleets that found land and stayed
+    double last_voyage_years = -1e9;
     // Knowledge travels: their beliefs, words and political organization (sim/culture.h).
     PeopleCulture culture;
     void save(ByteWriter &w) const;

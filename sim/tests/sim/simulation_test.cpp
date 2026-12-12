@@ -274,6 +274,13 @@ TEST_CASE("a save from an older version is refused with a message") {
     auto legacy = sim.save();
     // No villages yet, so there are no variable-width goods ledgers.
     REQUIRE(sim.society().groups.empty());
+    ByteWriter reach;
+    sim.society().save_reach(reach);
+    legacy.resize(legacy.size() - reach.bytes().size());
+    legacy[8] = 28;
+    Simulation from_finds;
+    REQUIRE(from_finds.load(legacy.data(), legacy.size(), error));
+    CHECK(from_finds.state_hash() == hash);
     ByteWriter finds;
     sim.society().save_finds(finds);
     legacy.resize(legacy.size() - finds.bytes().size());

@@ -44,7 +44,7 @@ void vertex() {
 	v_is_beacon = step(0.5, UV.y);
 	v_part_type = UV.x;
 	int inst = int(INSTANCE_ID);
-	ivec2 look_at = ivec2(inst % 256, ((inst / 256) % 4) * 2);
+	ivec2 look_at = ivec2(inst % 256, (inst / 256) * 2);
 	vec4 lw = texelFetch(cluster_look, look_at, 0);
 	v_own = lw.a;
 	v_own_wall = lw.rgb;

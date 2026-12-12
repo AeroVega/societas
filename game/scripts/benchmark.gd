@@ -183,6 +183,7 @@ var _proc_n := 0
 var _draw_sum := 0.0
 var _prim_sum := 0.0
 var _gpu_sum := 0.0               # sprint 13: the viewport's GPU render time (ms)
+var _render_cpu_sum := 0.0        # planetwide sprint: the viewport's render time on the CPU (ms)
 
 
 func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dictionary:
@@ -219,12 +220,16 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 		if t >= segment_seconds:
 			break
 		if t >= WARMUP_SECONDS:
+			if frames.is_empty():
+				main.profile = {}  # the main thread's timings cover the frames measured, not the settling
 			frames.append((now - prev) / 1000.0)
 			_proc_sum += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 			_proc_n += 1
 			_draw_sum += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 			_prim_sum += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 			_gpu_sum += RenderingServer.viewport_get_measured_render_time_gpu(main.get_viewport().get_viewport_rid())
+			_render_cpu_sum += RenderingServer.viewport_get_measured_render_time_cpu(main.get_viewport().get_viewport_rid()) \
+				+ RenderingServer.get_frame_setup_time_cpu()
 		prev = now
 		if main.state.get("paused", false) and part2:
 			main.set_paused(false)
@@ -313,7 +318,9 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	r["draw_calls"] = _draw_sum / maxf(1.0, _proc_n)
 	r["primitives"] = _prim_sum / maxf(1.0, _proc_n)
 	r["gpu_ms"] = _gpu_sum / maxf(1.0, _proc_n)
+	r["render_cpu_ms"] = _render_cpu_sum / maxf(1.0, _proc_n)
 	_gpu_sum = 0.0
+	_render_cpu_sum = 0.0
 	_proc_sum = 0.0
 	_proc_n = 0
 	_draw_sum = 0.0

@@ -60,7 +60,16 @@ var _ranges_key := ""
 var _pairs: Array = []    # [{a, b, points: PackedVector3Array, wet: PackedByteArray, goods: Array, open, sea, ...}]
 var _phase := 0.0
 var _sync_ms := 0
-var routes_cache: Array = []     # the routes last fetched (get_trade_routes)
+var _task := -1                  # the fetch on a worker thread (WorkerThreadPool), or -1
+var _task_out: Dictionary = {}   # what it made: written by the task only, read once it is in
+var _fetch_serial := 0           # forget_layout and clear drop a fetch that is out
+var _mids := PackedVector3Array()     # each of _pairs' middle (its "mid") and reach round it,
+var _reaches := PackedFloat32Array()  # for culling them in one call (SimCore.spheres_*)
+var _view_radii := PackedFloat32Array()  # the reaches as _move culls them (made on first use)
+var _flat := PackedVector3Array()     # every way's points, one after another, from _starts[i]
+var _starts := PackedInt32Array([0])  # to _starts[i + 1] (for picking in one call)
+var routes_cache: Array = []     # the routes last fetched (get_trade_view)
+var pairs_cache: Dictionary = {}  # their pairs of villages, as get_trade_view gives them
 var _placed := {}                # a way's cells (hashed) -> its points on the ground
 var _geo_key := ""               # what _placed was placed for
 var _ms := 0
@@ -295,10 +304,16 @@ func _wake_mesh() -> ArrayMesh:
 
 func clear() -> void:
 	_key = ""
+	_fetch_serial += 1
 	_lines_band = -1
 	_move_serial += 1
 	_last_move_phase = -1.0
 	_pairs.clear()
+	_mids = PackedVector3Array()
+	_reaches = PackedFloat32Array()
+	_view_radii = PackedFloat32Array()
+	_flat = PackedVector3Array()
+	_starts = PackedInt32Array([0])
 	_lines.mesh = null
 	_boats.multimesh.instance_count = 0
 	_boats_lod1.multimesh.instance_count = 0
@@ -326,45 +341,9 @@ func set_routes_visible(show: bool) -> void:
 
 func forget_layout() -> void:
 	_key = ""
+	_fetch_serial += 1
 	_lines_band = -1
 	_move_serial += 1
-
-
-# The routes as pairs of villages: what goes each way, and the way between them.
-static func pairs_of(routes: Array, now_years: float) -> Dictionary:
-	var out := {}
-	for r in routes:
-		var open: bool = r.get("open", false)
-		if not open and now_years - float(r.get("closed_years", -1e9)) > SHOWN_CLOSED_YEARS:
-			continue
-		var a := mini(int(r["from"]), int(r["to"]))
-		var b := maxi(int(r["from"]), int(r["to"]))
-		var sea: bool = float(r.get("sea_days", 0.0)) > 0.0
-		var path: PackedVector3Array = r["path"]
-		var modes: PackedByteArray = r.get("modes", PackedByteArray())
-		if int(r["from"]) != a:
-			path = path.duplicate()
-			path.reverse()
-			modes = modes.duplicate()
-			modes.reverse()
-		var key := "%d-%d-%d-%d" % [a, b, hash(path), hash(modes)]
-		if not out.has(key):
-			var wet: PackedByteArray = r.get("wet", PackedByteArray())
-			if int(r["from"]) != a:
-				wet = wet.duplicate()
-				wet.reverse()
-			out[key] = {"a": a, "b": b, "sea": sea, "routes": [], "path": path, "wet": wet, "modes": modes,
-				"open": false, "traffic": 0.0, "main_good": -1, "main_amount": -1.0}
-		var p: Dictionary = out[key]
-		p["routes"].append(r)
-		var amount := float(r.get("arrived_last", 0.0)) + float(r.get("arrived", 0.0))
-		if open:
-			p["open"] = true
-			p["traffic"] = float(p["traffic"]) + amount
-		if open and amount > float(p["main_amount"]):
-			p["main_amount"] = amount
-			p["main_good"] = int(r["good"])
-	return out
 
 
 func sync(state: Dictionary) -> void:
@@ -385,76 +364,153 @@ func sync(state: Dictionary) -> void:
 	# time runs. Blocked skiffs stop immediately and edits refresh the layout.
 	if _key.begins_with(layout) and not state.get("paused", false) and Time.get_ticks_msec() - _sync_ms < 2000:
 		return
+	if _task >= 0:
+		return  # one fetch at a time: the next sync asks again when it is in
 	_sync_ms = Time.get_ticks_msec()
 	_key = key
 	_lines_band = band
-	_move_serial += 1
+	if not close:
+		_fetch_serial += 1  # a fetch still out is for the close view: it is dropped
+		_apply_fetch({"routes": [], "pairs": {}, "ready": [], "lines": [], "band": band, "serial": _fetch_serial})
+		return
 	# Fetch all live/recent routes whenever inside RegionView regardless of zoom_band()
 	# so roads and harbours never vanish at dist = 0.05 (318.5 km).
-	var routes: Array = main.sim.get_trade_routes(0.0, true) if close else []
-	routes_cache = routes
-	_pairs.clear()
+	# Planetwide sprint: the core pairs the routes (pairs_of in the script was about 90 ms a
+	# fetch on a world of 14,000 routes), and while time runs the fetch, the placing of new
+	# ways and the lines are made on a worker thread (about 250 ms a fetch on such a world);
+	# the routes drawn stay until it is in. Stopped, it runs at once, as before.
+	var known: Array = view._known()
+	var planet_km: float = view._planet_km()
+	var exaggeration: float = view._exaggeration()
+	var geo_key := "%.3f|%s|%.1f|%d" % [exaggeration, str(known[0]), float(known[1]), int(so.get("land_serial", 0))]
+	var job := {"now": now_years, "known": known, "planet_km": planet_km, "exaggeration": exaggeration,
+		"lift": 20.0 * exaggeration / (planet_km * 1000.0), "band": band, "geo_key": geo_key,
+		"placed": _placed if geo_key == _geo_key else {}, "serial": _fetch_serial}
+	if state.get("paused", false):
+		_apply_fetch(_fetch(job))
+	else:
+		_task = WorkerThreadPool.add_task(func(): _task_out = _fetch(job), false, "trade routes")
+
+
+# The fetch: on a worker thread while time runs, so it touches nothing the main thread holds
+# but `placed`, which it only reads (the main thread changes it only once the task is in).
+func _fetch(job: Dictionary) -> Dictionary:
+	var fetched: Dictionary = main.sim.get_trade_view(job["now"], SHOWN_CLOSED_YEARS)
+	var pairs: Dictionary = fetched.get("pairs", {})
+	var known: Array = job["known"]
+	var planet_km: float = job["planet_km"]
+	var placed: Dictionary = job["placed"]
+	# The ways not yet placed go to the land in one call, not one call a way.
+	var new_placed := {}
+	var new_dirs := PackedVector3Array()
+	var new_ways: Array = []    # [sig, start, count]
+	for k in pairs:
+		var p: Dictionary = pairs[k]
+		var path: PackedVector3Array = p["path"]
+		var sig: int = p["sig"]
+		if path.size() >= 2 and not placed.has(sig) and not new_placed.has(sig):
+			new_placed[sig] = PackedVector3Array()
+			new_ways.append([sig, new_dirs.size(), path.size()])
+			new_dirs.append_array(path)
+	if not new_dirs.is_empty():
+		var all_placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], new_dirs, job["exaggeration"], true, job["lift"])
+		for w in new_ways:
+			new_placed[w[0]] = all_placed.slice(w[1], w[1] + w[2])
+	var ready: Array = []
+	var mids := PackedVector3Array()
+	var reaches := PackedFloat32Array()
+	var flat := PackedVector3Array()
+	var starts := PackedInt32Array([0])
+	for k in pairs:
+		var p: Dictionary = pairs[k]
+		if (p["path"] as PackedVector3Array).size() < 2:
+			continue
+		var sig: int = p["sig"]
+		var pts: PackedVector3Array = new_placed[sig] if new_placed.has(sig) else placed[sig]
+		if pts.size() < 2:
+			continue
+		p["points"] = pts
+		var p0 := pts[0]
+		var p1 := pts[pts.size() - 1]
+		var sump := p0 + p1
+		var mid := sump.normalized() if sump.length_squared() > 1e-6 else p0.normalized()
+		p["mid"] = mid
+		p["half_km"] = p0.distance_to(p1) * planet_km * 0.55 + 35.0
+		# A sphere round the whole way (about mid), for culling it whole each frame (_move).
+		var reach := 0.0
+		for pt in pts:
+			reach = maxf(reach, pt.distance_to(mid))
+		p["reach"] = reach
+		ready.append(p)
+		mids.append(mid)
+		reaches.append(reach)
+		flat.append_array(pts)
+		starts.append(flat.size())
+	return {"routes": fetched.get("routes", []), "pairs": pairs, "ready": ready, "mids": mids, "reaches": reaches,
+		"flat": flat, "starts": starts,
+		"new_placed": new_placed,
+		"geo_key": job["geo_key"], "band": job["band"], "serial": job["serial"],
+		"lines": _line_arrays(ready, job["band"], planet_km)}
+
+
+func _apply_fetch(out: Dictionary) -> void:
+	if int(out.get("serial", -1)) != _fetch_serial:
+		_key = ""  # placed for a layout since forgotten: fetch again
+		return
+	routes_cache = out["routes"]
+	pairs_cache = out["pairs"]
+	if out.has("geo_key"):
+		if out["geo_key"] != _geo_key:
+			_geo_key = out["geo_key"]
+			_placed = {}
+		_placed.merge(out["new_placed"], true)
+	_pairs = out["ready"]
+	_mids = out.get("mids", PackedVector3Array())
+	_reaches = out.get("reaches", PackedFloat32Array())
+	_flat = out.get("flat", PackedVector3Array())
+	_starts = out.get("starts", PackedInt32Array([0]))
+	_view_radii = PackedFloat32Array()
+	_move_serial += 1
 	_river_runs.clear()
 	for node in [_river_landings, _river_landings_lod1, _river_transfers, _river_transfers_lod1]:
 		node.multimesh.instance_count = 0
 		node.visible = false
-	if not close or routes.is_empty():
+	if _pairs.is_empty():
 		_lines.mesh = null
 		return
-	var known: Array = view._known()
-	var planet_km: float = view._planet_km()
-	var lift: float = 20.0 * view._exaggeration() / (planet_km * 1000.0)
-	var geo_key := "%.3f|%s|%.1f|%d" % [view._exaggeration(), str(known[0]), float(known[1]), int(so.get("land_serial", 0))]
-	if geo_key != _geo_key:
-		_geo_key = geo_key
-		_placed.clear()
-	var pairs := pairs_of(routes, now_years)
 	var landings := {}
-	for k in pairs:
-		var p: Dictionary = pairs[k]
-		var path: PackedVector3Array = p["path"]
-		if path.size() < 2:
-			continue
-		var sig := hash(path)
-		var placed: PackedVector3Array
-		if _placed.has(sig):
-			placed = _placed[sig]
-		else:
-			placed = main.sim.surface_points(known[0], known[1], path, view._exaggeration(), true)
-			for i in placed.size():
-				placed[i] = placed[i] + placed[i].normalized() * lift
-			_placed[sig] = placed
-		p["points"] = placed
-		var wf := -1
-		var wl := -1
-		var wet_arr: PackedByteArray = p["wet"]
-		for wi in mini(wet_arr.size(), placed.size()):
-			if wet_arr[wi] == 1:
-				if wf < 0:
-					wf = wi
-				wl = wi
-		p["wet_first"] = wf
-		p["wet_last"] = wl
-		var p0 := placed[0]
-		var p1 := placed[placed.size() - 1]
-		var sump := p0 + p1
-		p["mid"] = sump.normalized() if sump.length_squared() > 1e-6 else p0.normalized()
-		p["half_km"] = p0.distance_to(p1) * planet_km * 0.55 + 35.0
-		var open: bool = p["open"]
-		_pairs.append(p)
-		if open and (p["modes"] as PackedByteArray).has(TravelMode.RIVER):
+	for p in _pairs:
+		if p["open"] and (p["modes"] as PackedByteArray).has(TravelMode.RIVER):
 			_collect_river_run(p, landings)
-	_place_river_landings(landings, known, planet_km)
-	_rebuild_lines(band, planet_km)
+	_place_river_landings(landings, view._known(), view._planet_km())
+	var band: int = view.zoom_band()
+	_lines_band = band
+	if band == int(out["band"]):
+		_set_lines(out["lines"])
+	else:
+		_rebuild_lines(band, view._planet_km())
 
 
 func _rebuild_lines(band: int, planet_km: float) -> void:
-	if band == 2 or _pairs.is_empty():
+	_set_lines(_line_arrays(_pairs, band, planet_km))
+
+
+func _set_lines(arrays: Array) -> void:
+	if arrays.is_empty():
 		_lines.mesh = null
 		return
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_lines.mesh = mesh
+
+
+# The routes as ribbons: the mesh's arrays, or [] for none.
+static func _line_arrays(pairs: Array, band: int, planet_km: float) -> Array:
+	if band == 2 or pairs.is_empty():
+		return []
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
-	for p in _pairs:
+	for p in pairs:
 		var placed: PackedVector3Array = p.get("points", PackedVector3Array())
 		if placed.size() < 2:
 			continue
@@ -483,15 +539,12 @@ func _rebuild_lines(band: int, planet_km: float) -> void:
 				var c := Color(SEA.r, SEA.g, SEA.b, col.a) if at_sea else col
 				_segment(placed[i], placed[i + 1], width_km / planet_km, c, verts, cols)
 	if verts.is_empty():
-		_lines.mesh = null
-		return
+		return []
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_COLOR] = cols
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_lines.mesh = mesh
+	return arrays
 
 
 func _check_river_passage() -> void:
@@ -608,7 +661,7 @@ func _set_river_instances(node: MultiMeshInstance3D, transforms: Array, seed_sal
 		mm.set_instance_custom_data(i, Color(-1.0, 8.0, PlacesView._hash(i, seed_salt), 0.0))
 
 
-func _segment(a: Vector3, b: Vector3, width: float, col: Color, verts: PackedVector3Array, cols: PackedColorArray) -> void:
+static func _segment(a: Vector3, b: Vector3, width: float, col: Color, verts: PackedVector3Array, cols: PackedColorArray) -> void:
 	var side := a.normalized().cross(b - a).normalized() * width * 0.5
 	for v in [a - side, a + side, b - side, a + side, b + side, b - side]:
 		verts.append(v)
@@ -622,8 +675,21 @@ static func traffic_count(amount: float, most: int) -> int:
 	return clampi(int(round(log(1.0 + amount) / log(10.0) * 1.5)) - 1, 1, most)
 
 
+func _exit_tree() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+
 func _process(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
+	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		var out := _task_out
+		_task_out = {}
+		_apply_fetch(out)
+		t0 = main._prof("trade_apply", t0)
 	_move(delta)
 	main._prof("trade_frame", t0)
 
@@ -685,8 +751,38 @@ func _move(delta: float) -> void:
 	var dot_min_km := 330.0 * rs
 	var hull0: Mesh = _hull0
 	var per_m := 1.0 / 14.0 if hull0 != null else 1.0
+	# Planetwide sprint: a way wholly out of view or beyond every band is passed over whole.
+	# Everything it carries lies within its reach of its middle, give or take `pad` (a lane, a
+	# hull above the water), and each is shown only inside the frustum with actor_radius
+	# (CameraCull.includes), so the test below never drops one that would show.
+	var nearest_band := maxf(boat_far_max, wagon_far_max)
+	var order := PackedInt32Array()
+	var nears := PackedFloat32Array()
+	if cam != null and _reaches.size() == _pairs.size():
+		if _view_radii.size() != _reaches.size():
+			_view_radii.resize(_reaches.size())
+			var pad := 5.0 / planet_km
+			for i in _reaches.size():
+				_view_radii[i] = actor_radius + (_reaches[i] + pad) * (1.0 + CameraCull.TURN_MARGIN)
+		var seen: Array = SimCore.spheres_in_view(planes, cp, CameraCull.TURN_MARGIN, _mids, _view_radii)
+		order = seen[0]
+		nears = seen[1]
+	else:
+		order.resize(_pairs.size())
+		nears.resize(_pairs.size())
+		for i in _pairs.size():
+			order[i] = i
+			nears[i] = 0.0
 
-	for p in _pairs:
+	for oi in order.size():
+		# The nearest anything on the way can be to the camera. Dots show far off and only up
+		# to DOTS_MAX, boats up to BOATS_MAX: once they are all out, a way beyond the bands of
+		# what is left (wagons, boats) has nothing left to show.
+		var near_km := nears[oi] * planet_km
+		if (not show_dots or dots.size() >= DOTS_MAX) \
+				and near_km > (wagon_far_max if wakes.size() >= BOATS_MAX else nearest_band):
+			continue
+		var p: Dictionary = _pairs[order[oi]]
 		if not p["open"]:
 			continue
 		var pts: PackedVector3Array = p.get("points", PackedVector3Array())
@@ -696,7 +792,7 @@ func _move(delta: float) -> void:
 		var first: int = p.get("wet_first", -1)
 		var last: int = p.get("wet_last", -1)
 		var amount: float = p["traffic"]
-		if first >= 0 and last > first and wakes.size() < BOATS_MAX:
+		if first >= 0 and last > first and wakes.size() < BOATS_MAX and near_km <= boat_far_max:
 			var n := traffic_count(amount, BOATS_ROUTE)
 			for j in n:
 				var f := fposmod(_phase + (float(j) + 0.5) / n, 1.0)
@@ -725,6 +821,8 @@ func _move(delta: float) -> void:
 					if d >= boat_lod1_min:
 						boats1.append([hb if hull0 != null else bt, sd])
 		if cam != null and not show_dots and (cp.distance_to(p["mid"] as Vector3) * planet_km - float(p["half_km"])) > wagon_far_max:
+			continue
+		if (not show_dots or dots.size() >= DOTS_MAX) and near_km > wagon_far_max:
 			continue
 		var pair_wagons := 0
 		for r in p["routes"]:
@@ -885,21 +983,32 @@ func _on_path(pts: PackedVector3Array, x: float, size: float, back: bool, lane_o
 # --- The pointer ----------------------------------------------------------------------------
 
 func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
+	# Planetwide sprint: the core projects the ways whose sphere reaches near the pointer's ray
+	# (each point of every way in the script, every frame the view moved, was 100 ms on 14,000
+	# routes), as _screen_point does, and gives the first within 7 pixels.
+	if cam == null or _pairs.is_empty() or _starts.size() != _pairs.size() + 1:
+		return {}
+	var ray := SocietyView.pointer_ray(cam, screen)
+	var order := PackedInt32Array()
+	if not ray.is_empty():
+		order = SimCore.spheres_near_ray(ray[0], ray[1], 7.0 * float(ray[2]) * 1.01 + 1e-5, _mids, _reaches)
+	else:
+		order.resize(_pairs.size())
+		for i in _pairs.size():
+			order[i] = i
+	var hit := SimCore.first_polyline_near(screen, cam.get_camera_transform(), cam.get_camera_projection(),
+		cam.get_viewport().get_visible_rect().size, cam.near, 7.0, order, _flat, _starts)
+	if hit < 0:
+		return {}
+	var p: Dictionary = _pairs[hit]
+	var pts: PackedVector3Array = p["points"]
 	var groups := {}
 	for g in so.get("groups", []):
 		groups[int(g["id"])] = g
-	for p in _pairs:
-		var pts: PackedVector3Array = p.get("points", PackedVector3Array())
-		var prev := Vector2(-1e9, -1e9)
-		for k in pts.size():
-			var s: Vector2 = view._screen_point(cam, pts[k])
-			if s.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, s).distance_to(screen) < 7.0:
-				var tip := route_info(p, groups, so)
-				var lit: Color = SEA if p["wet"].has(1) and p["open"] else (GOOD_COLOURS[clampi(int(p["main_good"]), 0, GOOD_COLOURS.size() - 1)] if p["open"] else CLOSED)
-				tip["focus"] = {"path": pts, "colour": Color(lit.lerp(Color.WHITE, 0.3), 0.95), "width_km": 1.2 if view.zoom_band() == 0 else 2.6}
-				return tip
-			prev = s
-	return {}
+	var tip := route_info(p, groups, so)
+	var lit: Color = SEA if p["wet"].has(1) and p["open"] else (GOOD_COLOURS[clampi(int(p["main_good"]), 0, GOOD_COLOURS.size() - 1)] if p["open"] else CLOSED)
+	tip["focus"] = {"path": pts, "colour": Color(lit.lerp(Color.WHITE, 0.3), 0.95), "width_km": 1.2 if view.zoom_band() == 0 else 2.6}
+	return tip
 
 
 static func place_short(g: Dictionary) -> String:

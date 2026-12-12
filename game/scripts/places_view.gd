@@ -348,9 +348,11 @@ func _check(state: Dictionary) -> void:
 		_activity_key = ak
 	# What the layout depends on (the season is the shader's: the fields show it).
 	var key := PackedStringArray([_geo(so), str(so.get("marks", []).size()), str(int(float(state.get("era_years", 0.0)) / 2.0))])
-	for r in view.trade.routes_cache:
-		if r.get("open", false):
-			key.append("%d>%d%s" % [int(r["from"]), int(r["to"]), "s" if float(r.get("sea_days", 0.0)) > 0.0 else ""])
+	# The open ways (a pair of villages along one way; the layout is made from the pairs).
+	var pairs: Dictionary = view.trade.pairs_cache
+	for k in pairs:
+		if pairs[k]["open"]:
+			key.append(k)
 	for g in groups:
 		key.append(_village_sig(g, town_activity.get(int(g["id"]), {})))
 	var k := "|".join(key)
@@ -532,7 +534,7 @@ func _layout(state: Dictionary) -> void:
 	if ak != _activity_key or town_activity.is_empty():
 		town_activity = main.sim.get_town_activity()
 		_activity_key = ak
-	var pairs := TradeView.pairs_of(view.trade.routes_cache, now)
+	var pairs: Dictionary = view.trade.pairs_cache
 	var want := {}                  # slot -> [signature, kind, data, centre]
 	for g in so.get("groups", []):
 		var id := int(g["id"])
@@ -549,7 +551,7 @@ func _layout(state: Dictionary) -> void:
 		if p["sea"]:
 			sea.append("%s:%d" % [k, int(p["open"])])
 		if p["open"] and (p["path"] as PackedVector3Array).size() >= 2:
-			land.append("%s:%d:%d" % [k, hash(p["path"]), int(float(p["traffic"]) >= PAVED_TRAFFIC)])
+			land.append("%s:%d:%d" % [k, int(p["sig"]), int(float(p["traffic"]) >= PAVED_TRAFFIC)])
 	sea.sort()
 	land.sort()
 	want["roads"] = ["%s|%s" % [geo, ",".join(land)], "roads", null, main.region_view.target]
@@ -1516,6 +1518,11 @@ func _ruin(m: Dictionary, rank: int, items: Array, biomes: PackedByteArray, unit
 # busy while any sea route through the landing is open, idle/storm-closed when stopped.
 func _harbours(pairs: Dictionary, items: Array, stretches: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
 	var landings := {}              # land cell -> landing record
+	# Planetwide sprint: each village by its id, once (a pass over every village for each end of
+	# each sea route took 650 ms on a world of 2,200 villages).
+	var by_id := {}
+	for g in main.state.get("society", {}).get("groups", []):
+		by_id[int(g["id"])] = g
 	for k in pairs:
 		var p: Dictionary = pairs[k]
 		if not p["sea"]:
@@ -1539,14 +1546,14 @@ func _harbours(pairs: Dictionary, items: Array, stretches: Array, biomes: Packed
 				break
 		var r_from := int(rep["from"])
 		var r_to := int(rep["to"])
-		var g_from := _group_of(r_from)
-		var g_to := _group_of(r_to)
+		var g_from: Dictionary = by_id.get(r_from, {})
+		var g_to: Dictionary = by_id.get(r_to, {})
 		var start_is_from := g_from.is_empty() or g_to.is_empty() or \
 			path[0].distance_to(SocietyView.village_direction(g_from)) <= path[0].distance_to(SocietyView.village_direction(g_to))
 		var p_first_id := int(rep.get("from_port", r_from)) if start_is_from else int(rep.get("to_port", r_to))
 		var p_last_id := int(rep.get("to_port", r_to)) if start_is_from else int(rep.get("from_port", r_from))
-		var g_first := _group_of(p_first_id)
-		var g_last := _group_of(p_last_id)
+		var g_first: Dictionary = by_id.get(p_first_id, {})
+		var g_last: Dictionary = by_id.get(p_last_id, {})
 		for end in [[path[first - 1], path[first], g_first], [path[last + 1], path[last], g_last]]:
 			var land: Vector3 = (end[0] as Vector3).normalized()
 			var key: int = main.sim.cell_at(land)
@@ -1599,13 +1606,6 @@ func _harbours(pairs: Dictionary, items: Array, stretches: Array, biomes: Packed
 			biome = 8
 		var act: Dictionary = _ctx.get("activity", {}).get(id, {})
 		_harbour(items, stretches, chunk, id, g, shore, f, toward, e, unit, cell, biome, act, known)
-
-
-func _group_of(id: int) -> Dictionary:
-	for g in main.state.get("society", {}).get("groups", []):
-		if int(g["id"]) == id:
-			return g
-	return {}
 
 
 func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dictionary, c: Vector3, f: Array,

@@ -1,5 +1,8 @@
 #pragma once
 #include <memory>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
 
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/image_texture.hpp>
@@ -8,10 +11,15 @@
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_color_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/projection.hpp>
+#include <godot_cpp/variant/transform3d.hpp>
+#include <godot_cpp/variant/vector2.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
 #include "societas/sim/sim_runner.h"
@@ -141,6 +149,13 @@ public:
     // Sprint 11: on demand, not in every state: open routes that carried at least `min_carried` a
     // year (0: all), and closed ones on the map for a while (with `with_closed`; else only by sea).
     godot::Array get_trade_routes(double min_carried = 0.0, bool with_closed = true) const;
+    // Planetwide sprint: the routes (as get_trade_routes(0, true)) and the pairs of villages
+    // they join, which the view drew and laid out from: {routes, pairs: {key: {a, b, sea,
+    // routes, path, wet, modes, open, traffic, main_good, main_amount, sig, wet_first,
+    // wet_last}}}. A pair is the routes between the same two villages along the same way,
+    // its path from the lower id; a closed route shows for `shown_closed_years`.
+    // Safe to call from a worker thread, as surface_points is.
+    godot::Dictionary get_trade_view(double now_years, double shown_closed_years) const;
     godot::Dictionary get_economy(int group) const;
     godot::Dictionary get_town_activity() const;
     godot::Dictionary get_culture(int people) const;  // knowledge travels: on demand, for the people card
@@ -148,9 +163,40 @@ public:
     // detailed terrain around `center` (within `radius_km`), or the globe's
     // smooth surface (detail false), at `exaggeration`.
     void set_region_patch(const godot::Vector3 &center, double radius_km, int side);
+    // `lift` raises each point along its own up (globe radii).
     godot::PackedVector3Array surface_points(const godot::Vector3 &center, double radius_km,
                                              const godot::PackedVector3Array &directions, double exaggeration,
-                                             bool detail) const;
+                                             bool detail, double lift = 0.0) const;
+    // Planetwide sprint: the land each people uses as triangles, [vertices, colours, uvs,
+    // custom0] (the view's territory wash): a fan over each cell of `cells`, tinted
+    // palette[people mod size], striped with `other`'s colour where two peoples share it, the
+    // uv's y marking corners on the outline (`edge_a`, `edge_b`). Each cell's points are
+    // placed as surface_points places them, once while `cache_key` and the patch hold.
+    godot::Array territory_wash(const godot::Vector3 &center, double radius_km, double exaggeration, bool detail,
+                                double lift, const godot::String &cache_key, const godot::PackedInt32Array &cells,
+                                const godot::PackedInt32Array &people, const godot::PackedInt32Array &other,
+                                const godot::PackedVector3Array &edge_a, const godot::PackedVector3Array &edge_b,
+                                const godot::PackedColorArray &palette);
+    // Planetwide sprint: culling many spheres in one call (the view's routes). The indices, in
+    // order, of the spheres (centres, radii) that can show within `angle` radians of the ray
+    // from `origin` along `direction`.
+    static godot::PackedInt32Array spheres_near_ray(const godot::Vector3 &origin, const godot::Vector3 &direction,
+                                                    double angle, const godot::PackedVector3Array &centres,
+                                                    const godot::PackedFloat32Array &radii);
+    // [indices, nearest]: the spheres inside the frustum `planes` as CameraCull.includes tests
+    // them (radius plus the eye's distance times `turn_margin`), in order, and how near each
+    // comes to `eye` (0 when the eye is inside it).
+    static godot::Array spheres_in_view(const godot::Array &planes, const godot::Vector3 &eye, double turn_margin,
+                                        const godot::PackedVector3Array &centres,
+                                        const godot::PackedFloat32Array &radii);
+    // The first of `order` (indices into polylines given as `points` from starts[i] to
+    // starts[i + 1]) drawn within `px` pixels of `screen`, as the view projects points
+    // (Camera3D.unproject_position with `camera` its global transform and `projection` its
+    // camera projection; nothing behind the near plane or over the globe's horizon), or -1.
+    static int first_polyline_near(const godot::Vector2 &screen, const godot::Transform3D &camera,
+                                   const godot::Projection &projection, const godot::Vector2 &viewport_size,
+                                   double near, double px, const godot::PackedInt32Array &order,
+                                   const godot::PackedVector3Array &points, const godot::PackedInt32Array &starts);
     static godot::PackedStringArray society_speed_names();
     // {sha, date, dirty}: the commit this build came from (the title screen shows it).
     static godot::Dictionary build_info();
@@ -236,7 +282,17 @@ private:
     godot::PackedFloat32Array settlement_buffer_;
     // Sprint 11: the close-up patch the view shows (its centre, reach and
     // vertices across): surface_points places things on it as drawn.
+    // Guarded: a worker thread places points too (trade view).
+    mutable std::mutex patch_mutex_;
     godot::Vector3 patch_center_;
     double patch_radius_km_ = 0.0;
     int patch_side_ = 0;
+    // surface_points' rule on core directions: each placed on the land as drawn.
+    std::vector<societas::Vec3> place_on_land(const godot::Vector3 &center, double radius_km,
+                                              std::vector<societas::Vec3> dirs, double exaggeration,
+                                              bool detail) const;
+    // territory_wash's placed points: a cell's centre, then its corners, from wash_at_[cell].
+    godot::String wash_key_;
+    std::unordered_map<int32_t, int32_t> wash_at_;
+    std::vector<godot::Vector3> wash_points_;
 };

@@ -207,7 +207,7 @@ var trade: TradeView               # sprint 11: goods routes and boats
 var places: PlacesView             # sprint 13: the villages, harbours, roads and ruins as models
 var people_look := PeopleLook.new() # each people's colours and forms, and the textures the shaders read (people_look.gd)
 const CLUSTER_W := 256                  # cluster_look: per settlement instance (snapshot group order), wall then roof colour
-const CLUSTER_ROWS := 8                 # (a band of two rows per CLUSTER_W instances; later instances wrap)
+const CLUSTER_ROWS := 8                 # (a band of two rows per CLUSTER_W instances; planetwide: grows with the groups)
 var _cluster_img: Image
 var _cluster_tex: ImageTexture
 var _look_bound := false
@@ -215,6 +215,7 @@ var _cluster_sig := PackedInt32Array()
 var _cluster_scratch := PackedInt32Array()
 var town_activity: TownActivityView # close-up live town carts, porters and villagers
 var scenery: SceneryView           # sprint 13: trees and stones on the land close up
+var _placement_serial := 0   # counts _forget_placement: the territory's placed points go with it
 var _territory_key := ""
 var _traffic_phase := 0.0          # how far the dots have travelled (follows time: still when paused)
 var _traffic_ms := 0
@@ -410,6 +411,7 @@ func _exaggeration() -> float:
 
 # Everything placed on the ground is placed again at the next sync.
 func _forget_placement() -> void:
+	_placement_serial += 1
 	_recurring_key = ""
 	_recurring_layout = "invalid"
 	_settle_key = ""
@@ -680,13 +682,19 @@ func _sync_cluster_look(groups: Array) -> void:
 	if _cluster_scratch == _cluster_sig:
 		return
 	_cluster_sig = _cluster_scratch.duplicate()
+	# Planetwide: no cap on the groups, so the texture grows to hold them all.
+	var rows := maxi(CLUSTER_ROWS, 2 * ceili(float(groups.size()) / CLUSTER_W))
+	if _cluster_img.get_height() < rows:
+		_cluster_img = Image.create(CLUSTER_W, rows, false, Image.FORMAT_RGBA8)
+		_cluster_tex = ImageTexture.create_from_image(_cluster_img)
+		_settlement_mat.set_shader_parameter("cluster_look", _cluster_tex)
 	_cluster_img.fill(Color(0, 0, 0, 0))
 	for i in groups.size():
 		var cols := people_look.cluster_colours(int(groups[i].get("people", -1)))
 		if cols.is_empty():
 			continue
 		var x := i % CLUSTER_W
-		var y := ((i / CLUSTER_W) % (CLUSTER_ROWS / 2)) * 2
+		var y := (i / CLUSTER_W) * 2
 		var w: Color = cols[0]
 		var r: Color = cols[1]
 		_cluster_img.set_pixel(x, y, Color(w.r, w.g, w.b, 1.0))
@@ -1462,65 +1470,28 @@ func _sync_territory(state: Dictionary) -> void:
 		return
 	var people: PackedInt32Array = lu["people"]
 	var other: PackedInt32Array = lu["other"]
-	var centers: PackedVector3Array = lu["centers"]
-	var corners: PackedVector3Array = lu["corners"]
-	var counts: PackedInt32Array = lu["corner_counts"]
 	var known: Array = _known()
 	var lift := (35.0 if close else 65.0) * _exaggeration() / (_planet_km() * 1000.0)
-	# Build a lookup of border corner positions so inner territory wash vignettes from the border inward.
 	var ea: PackedVector3Array = lu["edge_a"]
 	var eb: PackedVector3Array = lu["edge_b"]
 	var ein: PackedVector3Array = lu["edge_inside"]
 	var ep: PackedInt32Array = lu["edge_people"]
-	var border_keys := {}
-	for i in ea.size():
-		border_keys[_vec_key(ea[i])] = true
-		border_keys[_vec_key(eb[i])] = true
-
-	# Every point drapes on the land in one call: centres, then corners.
-	var dirs := PackedVector3Array(centers)
-	dirs.append_array(corners)
-	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
-	var verts := PackedVector3Array()
-	var cols := PackedColorArray()
-	var uvs := PackedVector2Array()
-	var custom0 := PackedFloat32Array()
-	var at := centers.size()
-	for i in cells.size():
-		var n: int = counts[i]
-		var c: Vector3 = placed[i] + placed[i].normalized() * lift
-		var c1 := people_colour(people[i])
-		var contested := other[i] >= 0
-		var c2 := people_colour(other[i]) if contested else c1
-		var c2_flag := 1.0 if contested else 0.0
-		var any_border := false
-		for k in n:
-			if border_keys.has(_vec_key(corners[at - centers.size() + k])):
-				any_border = true
-				break
-		var center_bw := 0.25 if any_border else 0.0
-		for k in n:
-			var ia := at + k
-			var ib := at + (k + 1) % n
-			var a: Vector3 = placed[ia] + placed[ia].normalized() * lift
-			var b: Vector3 = placed[ib] + placed[ib].normalized() * lift
-			var bwa := 1.0 if border_keys.has(_vec_key(corners[ia - centers.size()])) else 0.0
-			var bwb := 1.0 if border_keys.has(_vec_key(corners[ib - centers.size()])) else 0.0
-			verts.append_array([c, a, b])
-			uvs.append_array([Vector2(0.0, center_bw), Vector2(1.0, bwa), Vector2(1.0, bwb)])
-			for _v in 3:
-				cols.append(Color(c1.r, c1.g, c1.b, 1.0))
-				custom0.append_array([c2.r, c2.g, c2.b, c2_flag])
-		at += n
+	# Planetwide sprint: the core builds the fans and keeps each cell's placed points while
+	# the land and the view hold (about 170 ms a change in the script on a crowded world).
+	# The inner wash vignettes from the border inward: uv.y marks a corner on the outline.
+	var wash: Array = main.sim.territory_wash(known[0], known[1], _exaggeration(), close, lift,
+		"%d|%d|%.4f|%s|%s" % [_placement_serial, int(state.get("grid_generation", 0)), _exaggeration(), str(close), str(known)],
+		cells, people, other, ea, eb, PackedColorArray(PEOPLE_COLOURS))
+	var verts: PackedVector3Array = wash[0] if wash.size() == 4 else PackedVector3Array()
 	if verts.is_empty():
 		_territory.mesh = null
 	else:
 		var t_arrays := []
 		t_arrays.resize(Mesh.ARRAY_MAX)
 		t_arrays[Mesh.ARRAY_VERTEX] = verts
-		t_arrays[Mesh.ARRAY_COLOR] = cols
-		t_arrays[Mesh.ARRAY_TEX_UV] = uvs
-		t_arrays[Mesh.ARRAY_CUSTOM0] = custom0
+		t_arrays[Mesh.ARRAY_COLOR] = wash[1]
+		t_arrays[Mesh.ARRAY_TEX_UV] = wash[2]
+		t_arrays[Mesh.ARRAY_CUSTOM0] = wash[3]
 		var t_mesh := ArrayMesh.new()
 		var t_flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 		t_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, t_arrays, [], {}, t_flags)
@@ -2064,6 +2035,20 @@ func _place_labels() -> void:
 
 
 # A point on the planet on the screen, or far off when it is behind the globe or the camera.
+# Planetwide sprint: the pointer's ray, for culling what may show near the pointer (see
+# SimCore.spheres_near_ray): [origin, direction, radians a pixel at most], or [] when no such
+# bound holds (no camera, or not a perspective one). A pinhole camera's image of directions only
+# spreads them (at least f pixels a radian, more off the axis), so a direction more than px / f
+# from the pointer's ray never shows within px pixels of it.
+static func pointer_ray(cam: Camera3D, screen: Vector2) -> Array:
+	if cam == null or cam.projection != Camera3D.PROJECTION_PERSPECTIVE:
+		return []
+	var size := cam.get_viewport().get_visible_rect().size
+	var across := size.x if cam.keep_aspect == Camera3D.KEEP_WIDTH else size.y
+	var f := across * 0.5 / tan(deg_to_rad(cam.fov) * 0.5)
+	return [cam.project_ray_origin(screen), cam.project_ray_normal(screen), 1.0 / f]
+
+
 func _screen_point(cam: Camera3D, at: Vector3) -> Vector2:
 	if cam.is_position_behind(at):
 		return Vector2(-1e9, -1e9)

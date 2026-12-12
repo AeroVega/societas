@@ -528,7 +528,7 @@ TEST_CASE("starts in extreme places run the opening for fifty years, and differ 
         for (const Group &g : s.groups) {
             CHECK(p.world.land(g.cell).land);
             CHECK(p.world.land(g.cell).settle);
-            CHECK(p.world.distance_km(p.world.home(), p.world.grid().center(g.cell)) <= people::kMaxKnownKm + 1.0);
+            CHECK(knows_cell(s, p.world, g.cell));  // planetwide: no edge, but where they live is known land
         }
     }
     CHECK(ran >= 5);

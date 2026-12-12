@@ -67,7 +67,7 @@ func _biggest() -> Dictionary:
 
 # The busiest pair of villages that trade by sea (open or lately closed), and its sea midpoint.
 func _crossing() -> Dictionary:
-	var pairs := TradeView.pairs_of(main.sim.get_trade_routes(), float(main.state["era_years"]))
+	var pairs: Dictionary = main.sim.get_trade_view(float(main.state["era_years"]), TradeView.SHOWN_CLOSED_YEARS)["pairs"]
 	var best: Dictionary = {}
 	var best_total := -1.0
 	for k in pairs:

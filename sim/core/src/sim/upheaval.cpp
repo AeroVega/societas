@@ -340,7 +340,7 @@ std::vector<GroundSight> ground_sights(const Society &s, const SocietyWorld &wor
     const GroundMap *g = world.ground();
     if (!g) return out;
     auto add = [&](UpheavalKind kind, int32_t feature, const Vec3 &at, int vk) {
-        if (world.distance_km(world.home(), at) > reach_km) return;
+        if (world.distance_km(world.home(), at) > reach_km && !near_known(s, world, at, upheaval::kSightMarginKm)) return;
         GroundSight sight;
         sight.kind = kind;
         sight.feature = feature;
@@ -532,14 +532,15 @@ void seasonal_ground(Ctx &x) {
     const GroundMap *g = world.ground();
     if (!g || s.groups.empty()) return;
     const double from = s.season_start_years, to = s.season_end_years();
-    const double reach = s.known_km + 300.0;
+    const double reach = s.known_km + upheaval::kSightMarginKm;
     for (int kind = 0; kind < 2; ++kind) {
         const UpheavalKind k = static_cast<UpheavalKind>(kind);
         const int32_t count = static_cast<int32_t>(kind == 0 ? g->volcanoes.size() : g->faults.size());
         const double lead = kind == 0 ? upheaval::kStirYears : upheaval::kTremorYears;
         for (int32_t f = 0; f < count; ++f) {
             if (kind == 1 && g->faults[f].kind == Boundary::Ridge) continue;  // the deep sea floor
-            if (world.distance_km(world.home(), g->where(k, f)) > reach) continue;
+            if (world.distance_km(world.home(), g->where(k, f)) > reach && !near_known(s, world, g->where(k, f), upheaval::kSightMarginKm))
+                continue;
             for (const Upheaval &u : upheavals_between(world.seed(), *g, s.ground_marks, k, f, from, to)) strike(x, *g, u);
             const Upheaval next = next_upheaval(world.seed(), *g, s.ground_marks, k, f, to);
             if (next.feature >= 0 && next.years - to <= lead) signs(x, *g, k, f, next);
@@ -568,7 +569,7 @@ void seasonal_ground(Ctx &x) {
                 e.title = "A summer without warmth";
                 e.text = "A thin haze hangs in the sky; the sun is pale and the summer cold.";
                 e.cause = "A great eruption: " + feature_name(*g, world.seed(), UpheavalKind::Eruption, w.cold_volcano) +
-                          (km > s.known_km ? ", " + km_words(km) + " away, far beyond the land the people know. "
+                          (!knows_place(s, world, at) ? ", " + km_words(km) + " away, far beyond the land the people know. "
                                            : ". ") +
                           "Its haze veils the sun over half the world, or all of it from the tropics, for a year or two.";
                 e.next = "Crops grow slowly in the cold; where the summer is already short, the harvest may fail.";

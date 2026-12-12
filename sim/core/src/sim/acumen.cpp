@@ -208,7 +208,7 @@ bool Society::load_lives(ByteReader &r, int cells) {
             !r.get(v.calling) || v.calling < 0 || v.calling >= options || !is_birth(v.calling) ||
             !r.get(v.born) || v.born < 0 || v.born > season || (i && v.born < lives.back().born) ||
             !r.get_string(v.place, 4096) || !r.get(v.taught) || v.taught < 0 ||
-            v.taught > 3 * people::kMaxGroups) return false;
+            v.taught > 3 * std::max(cells, 0)) return false;
         v.name = given_name(i);
         lives.push_back(v);
     }

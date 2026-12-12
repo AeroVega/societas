@@ -72,9 +72,22 @@ constexpr int kSplitReach = 3;              // cells (about 85 km)
 constexpr int kMoveReach = 6;               // the hungry go farther
 constexpr double kMoveShare = 0.4;
 constexpr int kHungerSeasonsToMove = 2;
-constexpr int kMaxGroups = 192;          // sprint 7: 128 before; several peoples need room
-constexpr double kKnownMarginKm = 150.0;    // the known land reaches this far beyond the farthest group
+// Planetwide: no cap on the groups and no edge to the land they may settle.
+// The whole planet is open; what the land feeds, the way there and the
+// people's own pressures decide where they go. Ice, open desert and bare
+// rock feed no one and stay empty, which also keeps the simulation's work
+// to the land people live on.
+// The known land: a disc round the homeland that grows to kMaxKnownKm (the
+// opening's land, which the hardship survey weighs), and beyond it the land
+// within kKnownMarginKm of every place a group has lived (Society::known).
+constexpr double kKnownMarginKm = 150.0;
 constexpr double kMaxKnownKm = 1500.0;
+// A crowded group that looks for free land and finds none looks again only
+// after some years (and a seeded part of a year more), not every harvest:
+// the land around it rarely frees up sooner. The longer its land has been
+// full, the longer it waits: a quarter of that time, 5 to 40 years.
+constexpr double kLookAgainYears = 5.0;
+constexpr double kLookAgainMaxYears = 40.0;
 // Sprint 7: herding on dry grassland, and the dry limit of rain-fed fields.
 // Facts first: pastoralists live at about 0.5 to 3 people per km2 on
 // semi-arid grassland, between foragers and farmers; rain-fed cereals fail
@@ -209,6 +222,9 @@ struct Group {
     double stores = 0.0;      // food stored, in person-years (a year's food for one person)
     double founded_years = 0.0;
     double last_split_years = -1e9;
+    // Planetwide (saved in the appendix): when a crowded group that found no
+    // free land near it, by a route, or across the sea looks again.
+    double split_look_years = -1e9, pioneer_look_years = -1e9, voyage_look_years = -1e9;
     std::string place;        // "the dry plain 230 km east of the homeland"
     // The year in progress.
     double grown = 0.0;           // a farming group's crop so far this year (person-years)

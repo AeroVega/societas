@@ -83,7 +83,7 @@ TEST_CASE("geology: a worked ridge, its trade and memory survive burial and reop
 }
 
 TEST_CASE("geology: save 28 reads old goods and keeps wild food separate") {
-    CHECK(Simulation::kSaveVersion == 28);
+    CHECK(Simulation::kSaveVersion >= 28);  // planetwide: 29 adds its own section after the goods
     std::ifstream in("docs/sprints/peoples-you-can-tell-apart/peoples_apart_y1100.societas", std::ios::binary);
     REQUIRE(in.good());
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), {});

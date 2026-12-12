@@ -100,6 +100,17 @@ class SocietyWorld;
 struct Society;
 // Empty when `where` is within the tool's reach; otherwise why not, for the player.
 std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool tool, const Vec3 &where);
+// Planetwide: the known land. A group lives at `cell`: the land within
+// people::kKnownMarginKm of it becomes known. Whether a place is known (the
+// disc or the marked cells), and whether known land lies within about `km`
+// of it (by regions: coarse and cheap).
+void know_land(Society &s, const SocietyWorld &world, int cell);
+bool knows_place(const Society &s, const SocietyWorld &world, const Vec3 &where);
+bool knows_cell(const Society &s, const SocietyWorld &world, int cell);
+bool near_known(const Society &s, const SocietyWorld &world, const Vec3 &where, double km);
+// Sizes the marks to the world, works out their counts and marks the land
+// round every group not yet marked (a save from before the marks).
+void settle_known_land(Society &s, const SocietyWorld &world);
 
 // How far downwind a tool's echo falls, in radii of the tool.
 constexpr double kEchoDistance = 3.0;
@@ -375,6 +386,23 @@ public:
         double days = -1.0;
     };
     LandWay land_way(int from, int to);
+    // Planetwide: the region (a cell of the level-kRegionLevel grid, about
+    // 220 km across on an Earth-sized planet) a cell lies in (cached).
+    int32_t region_of(int cell) const;
+    const HexGrid &regions() const;
+    // Planetwide: the landmass a land cell belongs to (cells joined over
+    // land, lakes included; -1 for the sea), worked out once per world.
+    int32_t landmass(int cell) const;
+    // Planetwide: the sea between a port and new land. From `from` (a land
+    // cell on a coast) out over open water to `max_days` under sail: every
+    // land cell where a boat can come ashore (a dry cell beside water the
+    // search reached), its days at sea, and the sea cell it was reached from.
+    // The results stay until the next search (shared with search()).
+    struct Landfall {
+        int32_t cell = -1, from = -1;
+        double days = 0.0;
+    };
+    std::vector<Landfall> sea_reach(int from, double max_days);
 
 private:
     std::map<int, double> overburden_;
@@ -386,6 +414,9 @@ private:
     Vec3 home_{0.0, 0.0, 1.0};
     std::vector<float> temp_, rain_;
     std::vector<int32_t> salt_cells_;  // sprint 10: salt laid bare (sorted)
+    std::shared_ptr<const HexGrid> regions_;  // planetwide: the coarse grid of regions
+    mutable std::vector<int32_t> region_;     // per cell, its region (-2: not yet asked)
+    mutable std::vector<int32_t> landmass_;   // per cell, its landmass (empty: not yet worked out)
     std::shared_ptr<const GroundMap> ground_;  // Restless Ground
     std::vector<GroundMark> ground_marks_;
     Drainage drainage_;
@@ -400,6 +431,8 @@ private:
     std::vector<double> dist_;       // the last search, per cell (infinity where not reached)
     std::vector<int32_t> owner_, from_, reached_;
     double cell_km_ = 28.0;          // the mean distance between neighbouring cells
+    mutable std::vector<uint32_t> seen_;  // rings(): the call that last saw each cell
+    mutable uint32_t seen_stamp_ = 0;
     const WeatherPoint &point(int cell);
     const WeatherPoint &basin_point(int cell);
 };
@@ -532,6 +565,10 @@ struct Society {
     void save_appendix(ByteWriter &w) const;
     void save_finds(ByteWriter &w) const;
     bool load_finds(ByteReader &r, int cells);
+    // Planetwide (save version 29): the known land's marks, each group's next
+    // look for new land, and each people's voyages.
+    void save_reach(ByteWriter &w) const;
+    bool load_reach(ByteReader &r, int cells);
     void save_lives(ByteWriter &w) const;
     bool load_lives(ByteReader &r, int cells);
     SharedFire shared_fire;
@@ -568,7 +605,15 @@ struct Society {
     std::vector<Find> finds;
     std::vector<Group> groups;
     int32_t next_group = 0;
-    double known_km = eon::kHomelandRadiusKm;
+    double known_km = eon::kHomelandRadiusKm;  // the known disc round the homeland (to people::kMaxKnownKm)
+    // Planetwide (saved in the appendix): the known land beyond the disc, per
+    // cell: within people::kKnownMarginKm of every place a group has lived
+    // (kLived). It only grows. The player's tools reach the disc and these.
+    enum : uint8_t { kKnown = 1, kLived = 2 };
+    std::vector<uint8_t> known;
+    int32_t known_count = 0;              // cells marked known (derived): views key on it
+    std::vector<int32_t> known_regions;   // marked cells in each region (derived; SocietyWorld::region_of)
+    std::vector<int32_t> known_region_list;  // the regions with any (derived, in the order first marked)
     std::vector<WeatherEvent> events;
     int32_t next_event = 0;
     std::vector<Problem> problems;  // open ones, and ended ones until their story is told
@@ -639,7 +684,8 @@ struct Society {
     int32_t year_index() const { return static_cast<int32_t>(season / people::kSeasons); }
     int season_of_year() const { return static_cast<int>(season % people::kSeasons); }
     double season_end_years() const { return season_start_years + season_years; }
-    const Group *group(int32_t id) const;
+    const Group *group(int32_t id) const;  // by id (a binary search: ids increase along `groups`)
+    Group *group(int32_t id);
     const Problem *problem(int32_t id) const;
     RecordEntry *entry(int32_t id);
     RecordEntry &add(RecordEntry entry);

@@ -175,8 +175,17 @@ class HexGrid;
 struct Society;
 struct Route;
 
-// Resolves which town/village owns a dry coastal landing cell on a sea route.
-int32_t resolve_port_group(const Society &s, const HexGrid &grid, int32_t dry_cell, int32_t fallback_group);
+// Planetwide: the groups by the cell they live on, built once for many
+// lookups (each cell's groups in their order in Society::groups).
+struct GroupsByCell {
+    std::vector<std::pair<int32_t, int32_t>> at;  // (cell, index into groups), sorted
+    explicit GroupsByCell(const Society &s);
+};
+
+// Resolves which town/village owns a dry coastal landing cell on a sea route
+// (with `by_cell`, built from `s` as it is now, without scanning every group).
+int32_t resolve_port_group(const Society &s, const HexGrid &grid, int32_t dry_cell, int32_t fallback_group,
+                           const GroupsByCell *by_cell = nullptr);
 void route_port_cells(const Route &r, const std::vector<float> &elevation, double sea_m, int32_t &embark_cell,
                       int32_t &land_cell);
 

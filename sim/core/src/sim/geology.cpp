@@ -130,7 +130,7 @@ uint32_t prospect(Ctx &x, Group &g) {
     const bool contact = g.econ.buys != 0 || g.econ.food_in > 0 ||
         std::any_of(g.econ.last.out.begin(), g.econ.last.out.end(), [](double n) { return n > 0; });
     auto visit = [&](int c) {
-        if (world.distance_km(world.home(), grid.center(c)) > x.s.known_km) return;
+        if (!knows_cell(x.s, world, c)) return;
         double flow = 1;
         if (world.drainage().river(c))
             flow = c == g.cell ? g.season_river :

@@ -110,7 +110,7 @@ TEST_CASE("a band can leave a real cache and recover it after conditions change"
     Species sp;
     Society s = start(l, world, sp);
     s.groups.resize(1);
-    s.groups.reserve(people::kMaxGroups + 8);
+    s.groups.reserve(256);
     Group &g = s.groups.front();
     const int home = g.cell;
     g.population = 40.0;

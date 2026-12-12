@@ -713,9 +713,7 @@ TEST_CASE("every trouble's answer and the plain's first rain lie in the known la
     Simulation sim;
     committed(sim);
     const Society &s = sim.society();
-    auto in_reach = [&](const Vec3 &at) {
-        return angle_between(normalize(at), sim.species().origin) * sim.params().radius_km <= s.known_km + 1e-6;
-    };
+    auto in_reach = [&](const Vec3 &at) { return knows_place(s, sim.society_world(), at); };
     CHECK(in_reach(sim.species().plain));
     CHECK(sim.preview_weather(WeatherTool::Rain, sim.species().plain).valid);
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
@@ -730,10 +728,12 @@ TEST_CASE("every trouble's answer and the plain's first rain lie in the known la
             CHECK(in_reach(p.target));
         }
     }
-    // The opening's groups stay within the known land's farthest reach.
+    // Planetwide: no edge to the land they settle, but every place a group
+    // lives is known land, and the tools reach it.
     for (const Group &g : s.groups) {
         INFO("group " << g.id);
-        CHECK(angle_between(sim.grid().center(g.cell), sim.species().origin) * sim.params().radius_km <= people::kMaxKnownKm + 1e-6);
+        CHECK(knows_cell(s, sim.society_world(), g.cell));
+        CHECK(out_of_reach(s, sim.society_world(), PlayerTool::Rain, sim.grid().center(g.cell)).empty());
     }
     MESSAGE(seen << " problem readings checked");
     CHECK(seen > 0);
