@@ -83,7 +83,7 @@ func _quiet() -> void:
 
 func _group_at(cell: int) -> Dictionary:
 	var at: Vector3 = main.sim.cell_center(cell)
-	for g in main.state["society"]["groups"]:
+	for g in main.groups():
 		if (g["direction"] as Vector3).angle_to(at) < 1e-5:
 			return g
 	return {}

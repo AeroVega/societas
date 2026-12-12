@@ -1,5 +1,8 @@
 #pragma once
 #include <memory>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
 
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/image_texture.hpp>
@@ -8,12 +11,18 @@
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_color_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/projection.hpp>
+#include <godot_cpp/variant/transform3d.hpp>
+#include <godot_cpp/variant/vector2.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
+#include "sim_internal.h"
 #include "societas/sim/sim_runner.h"
 
 // Godot-facing wrapper around the sim core (sim/core). Thin: it converts
@@ -141,6 +150,13 @@ public:
     // Sprint 11: on demand, not in every state: open routes that carried at least `min_carried` a
     // year (0: all), and closed ones on the map for a while (with `with_closed`; else only by sea).
     godot::Array get_trade_routes(double min_carried = 0.0, bool with_closed = true) const;
+    // Planetwide sprint: the routes (as get_trade_routes(0, true)) and the pairs of villages
+    // they join, which the view drew and laid out from: {routes, pairs: {key: {a, b, sea,
+    // routes, path, wet, modes, open, traffic, main_good, main_amount, sig, wet_first,
+    // wet_last}}}. A pair is the routes between the same two villages along the same way,
+    // its path from the lower id; a closed route shows for `shown_closed_years`.
+    // Safe to call from a worker thread, as surface_points is.
+    godot::Dictionary get_trade_view(double now_years, double shown_closed_years) const;
     godot::Dictionary get_economy(int group) const;
     godot::Dictionary get_town_activity() const;
     godot::Dictionary get_culture(int people) const;  // knowledge travels: on demand, for the people card
@@ -148,9 +164,40 @@ public:
     // detailed terrain around `center` (within `radius_km`), or the globe's
     // smooth surface (detail false), at `exaggeration`.
     void set_region_patch(const godot::Vector3 &center, double radius_km, int side);
+    // `lift` raises each point along its own up (globe radii).
     godot::PackedVector3Array surface_points(const godot::Vector3 &center, double radius_km,
                                              const godot::PackedVector3Array &directions, double exaggeration,
-                                             bool detail) const;
+                                             bool detail, double lift = 0.0) const;
+    // Planetwide sprint: the land each people uses as triangles, [vertices, colours, uvs,
+    // custom0] (the view's territory wash): a fan over each cell of `cells`, tinted
+    // palette[people mod size], striped with `other`'s colour where two peoples share it, the
+    // uv's y marking corners on the outline (`edge_a`, `edge_b`). Each cell's points are
+    // placed as surface_points places them, once while `cache_key` and the patch hold.
+    godot::Array territory_wash(const godot::Vector3 &center, double radius_km, double exaggeration, bool detail,
+                                double lift, const godot::String &cache_key, const godot::PackedInt32Array &cells,
+                                const godot::PackedInt32Array &people, const godot::PackedInt32Array &other,
+                                const godot::PackedVector3Array &edge_a, const godot::PackedVector3Array &edge_b,
+                                const godot::PackedColorArray &palette);
+    // Planetwide sprint: culling many spheres in one call (the view's routes). The indices, in
+    // order, of the spheres (centres, radii) that can show within `angle` radians of the ray
+    // from `origin` along `direction`.
+    static godot::PackedInt32Array spheres_near_ray(const godot::Vector3 &origin, const godot::Vector3 &direction,
+                                                    double angle, const godot::PackedVector3Array &centres,
+                                                    const godot::PackedFloat32Array &radii);
+    // [indices, nearest]: the spheres inside the frustum `planes` as CameraCull.includes tests
+    // them (radius plus the eye's distance times `turn_margin`), in order, and how near each
+    // comes to `eye` (0 when the eye is inside it).
+    static godot::Array spheres_in_view(const godot::Array &planes, const godot::Vector3 &eye, double turn_margin,
+                                        const godot::PackedVector3Array &centres,
+                                        const godot::PackedFloat32Array &radii);
+    // The first of `order` (indices into polylines given as `points` from starts[i] to
+    // starts[i + 1]) drawn within `px` pixels of `screen`, as the view projects points
+    // (Camera3D.unproject_position with `camera` its global transform and `projection` its
+    // camera projection; nothing behind the near plane or over the globe's horizon), or -1.
+    static int first_polyline_near(const godot::Vector2 &screen, const godot::Transform3D &camera,
+                                   const godot::Projection &projection, const godot::Vector2 &viewport_size,
+                                   double near, double px, const godot::PackedInt32Array &order,
+                                   const godot::PackedVector3Array &points, const godot::PackedInt32Array &starts);
     static godot::PackedStringArray society_speed_names();
     // {sha, date, dirty}: the commit this build came from (the title screen shows it).
     static godot::Dictionary build_info();
@@ -175,6 +222,104 @@ public:
     int64_t latest_version() const;
     int64_t fetch_snapshot();
     godot::Dictionary get_state() const;
+    godot::Dictionary get_frame_state() const;
+    godot::Array get_groups() const;
+    godot::Dictionary get_group(int id) const;
+    godot::Array get_trouble_groups() const;
+    godot::Array get_drifting_groups() const;
+    godot::Dictionary get_land_use() const;
+    godot::Array get_groups_for_layout(const godot::PackedInt32Array &ids) const;
+    // Spatial mirrors and C++ accelerated view pipelines.
+    void sync_river_mask(int64_t serial, const godot::Vector3 &centre, double planet_km,
+                         const godot::PackedFloat32Array &seg_floats, const godot::PackedVector3Array &style_vec);
+    void sync_river_courses(int64_t geo_serial, int64_t passage_serial, const godot::PackedVector3Array &from_dirs,
+                            const godot::PackedVector3Array &to_dirs, const godot::PackedVector3Array &points_flat,
+                            const godot::PackedInt32Array &course_starts, const godot::PackedByteArray &passages);
+    bool update_river_passages(int64_t passage_serial, const godot::PackedByteArray &passages);
+    bool sync_river_passages_from_snapshot();
+    double get_river_ratio(int index) const;
+    double soundscape_hearth_presence(const godot::Vector3 &focus, double radius_km, bool fire_active, int bearer_id) const;
+    void sync_solid_clearance(int64_t serial, double cell_step, const godot::PackedVector3Array &mins,
+                              const godot::PackedVector3Array &sizes);
+    void sync_road_clearance(int64_t serial, double cell_step, const godot::PackedVector3Array &mins,
+                             const godot::PackedVector3Array &sizes);
+    void sync_village_people_texture(const godot::Ref<godot::ImageTexture> &tex);
+    void sync_village_food_texture(const godot::Ref<godot::ImageTexture> &tex);
+    godot::Ref<godot::ImageTexture> sync_river_state_texture(const godot::Ref<godot::ImageTexture> &tex);
+    godot::Dictionary prepare_trade_view(double now_years, double shown_closed_years,
+                                         const godot::Vector3 &known_center, double known_radius_km,
+                                         double exaggeration, double lift, bool close, int band,
+                                         int64_t land_serial, int grid_generation);
+    int commit_trade_view(const godot::Ref<godot::MultiMesh> &mm_landings,
+                          const godot::Ref<godot::MultiMesh> &mm_landings1,
+                          const godot::Ref<godot::MultiMesh> &mm_transfers,
+                          const godot::Ref<godot::MultiMesh> &mm_transfers1);
+    void clear_trade_view();
+    godot::Array build_trade_line_arrays(int band, double planet_km) const;
+    godot::PackedInt32Array step_town_activity(const godot::Array &towns, const godot::Array &bounds,
+        const godot::Array &meshes, double phase, bool moving, double planet_km, double sea,
+        const godot::Vector3 &eye, const godot::Array &planes, double turn_margin);
+    godot::PackedInt32Array step_trade_traffic(
+        double phase, double planet_km, double range_scale, double sea_r, double exaggeration,
+        const godot::Vector3 &known_center, double known_radius_km, bool close, bool show_dots, bool has_hull0,
+        const godot::AABB &sea_hull_bounds, const godot::AABB &wagon_bounds, const godot::AABB &skiff_bounds,
+        const godot::Vector3 &cam_pos, const godot::Array &frustum_planes, double turn_margin,
+        const godot::Ref<godot::MultiMesh> &mm_boats0, const godot::Ref<godot::MultiMesh> &mm_boats1,
+        const godot::Ref<godot::MultiMesh> &mm_wakes, const godot::Ref<godot::MultiMesh> &mm_dots,
+        const godot::Ref<godot::MultiMesh> &mm_wagons0, const godot::Ref<godot::MultiMesh> &mm_wagons1,
+        const godot::Ref<godot::MultiMesh> &mm_skiffs0, const godot::Ref<godot::MultiMesh> &mm_skiffs1,
+        const godot::Ref<godot::MultiMesh> &mm_skiff_wakes);
+    godot::Dictionary hover_trade_route(const godot::Vector2 &screen, const godot::Transform3D &camera,
+                                          const godot::Projection &projection, const godot::Vector2 &viewport_size,
+                                          double near_plane, double px, const godot::Vector3 &ray_origin,
+                                          const godot::Vector3 &ray_dir, double ray_angle) const;
+    godot::Array get_sea_landings() const;
+    godot::PackedFloat32Array harbour_bearings(const godot::Vector3 &site_dir, double planet_km, double max_km) const;
+    godot::Array get_trade_road_edges() const;
+    godot::Dictionary build_territory_meshes(const godot::Vector3 &center, double radius_km, double exaggeration,
+                                             bool detail, double lift, const godot::String &cache_key,
+                                             const godot::PackedColorArray &palette, double outline_width_km);
+    godot::Ref<godot::ImageTexture> sync_settlements_full(
+        const godot::Ref<godot::MultiMesh> &mm, const godot::Ref<godot::ImageTexture> &cluster_tex,
+        const godot::Vector3 &known_center, double known_radius_km, double exaggeration, bool close,
+        const godot::String &place_key, int64_t look_serial, const godot::PackedInt32Array &look_people_ids,
+        const godot::PackedColorArray &wall_colours, const godot::PackedColorArray &roof_colours);
+    void set_village_site(int group_id, const godot::Vector3 &dir);
+    void erase_village_site(int group_id);
+    void clear_village_sites();
+    godot::Dictionary nearest_settlement_on_screen(const godot::Vector2 &screen, const godot::Transform3D &camera,
+                                                   const godot::Projection &projection,
+                                                   const godot::Vector2 &viewport_size, double near_plane,
+                                                   double max_px) const;
+    static int nearest_point_on_screen(const godot::PackedVector3Array &points, const godot::Vector2 &screen,
+                                       const godot::Transform3D &camera, const godot::Projection &projection,
+                                       const godot::Vector2 &viewport_size, double near_plane, double max_px);
+    godot::Ref<godot::Image> continent_map_image_with_villages(const godot::Vector3 &center, double half_span_km, int px,
+                                                               const godot::PackedColorArray &people_colours,
+                                                               double tint) const;
+    void places_reset_diff();
+    godot::Dictionary places_diff(const godot::String &geo_key, const godot::Vector3 &focus, double range_km);
+    godot::Array build_far_road_mesh(const godot::Vector3 &known_center, double known_radius_km, double exaggeration,
+                                     double planet_km, const godot::String &geo_key);
+    godot::PackedVector3Array get_road_edge_points(int64_t edge_key, const godot::Vector3 &dir_a,
+                                                     const godot::Vector3 &dir_b, const godot::Vector3 &known_center,
+                                                     double known_radius_km, double exaggeration, double planet_km,
+                                                     double road_step_km, const godot::String &geo_key);
+    godot::Dictionary ruin_placement(const godot::Vector3 &mark_dir, int mark_cell, int rank, double extent,
+                                     double rot, const godot::Vector3 &toward_dir, double planet_km,
+                                     double place_scale, bool compute_way, double near_limit, double road_limit,
+                                     const godot::Vector3 &known_center, double known_radius_km,
+                                     double exaggeration) const;
+    godot::Dictionary scenery_fit_tile(const godot::Vector3 &known_center, double known_radius_km, double exaggeration,
+                                       double sea_m, double dry_min_m, double planet_km,
+                                       const godot::PackedStringArray &ordered_keys,
+                                       const godot::PackedVector3Array &bound_pos,
+                                       const godot::PackedVector3Array &bound_size, const godot::PackedByteArray &broad_flags,
+                                       const godot::PackedByteArray &reeds_flags, const godot::Dictionary &items_in) const;
+    godot::Dictionary scenery_filter_clearances(const godot::AABB &tile_bounds, const godot::PackedStringArray &keys,
+                                                const godot::PackedVector3Array &bound_pos,
+                                                const godot::PackedVector3Array &bound_size,
+                                                const godot::Dictionary &items_in) const;
     godot::Dictionary get_history() const;
     godot::PackedByteArray get_texture_a() const;
     godot::PackedByteArray get_texture_b() const;
@@ -187,6 +332,7 @@ public:
     int get_texture_width() const;
     int get_texture_height() const;
     godot::Array get_mesh_arrays() const;         // hex fans: crisp cells (developer mode)
+    godot::Array get_smooth_tiles() const;
     godot::Array get_smooth_mesh_arrays() const;  // cell-center triangles: no visible hexes
     godot::Dictionary get_map_lookup(int width, int height) const;  // the mini maps: cells and weights per pixel
     godot::Dictionary get_arrow_cells(int level) const;
@@ -229,14 +375,69 @@ private:
     static void upload_gpu_channel(GpuTexChannel &ch, const godot::Ref<godot::ImageTexture> &tex,
                                    const void *src, size_t byte_count, int w, int h,
                                    godot::Image::Format fmt);
+    godot::Dictionary build_state_impl(bool include_bulk) const;
+    godot::Ref<godot::Image> render_continent_map(const godot::Vector3 &center, double half_span_km, int px,
+                                                  const godot::PackedColorArray &people_colours, double tint,
+                                                  bool draw_villages) const;
+    void fill_settlement_buffer(const societas::Snapshot &s, const std::vector<godot::Vector3> &pts,
+                                double exaggeration, bool close, const godot::Ref<godot::MultiMesh> &mm);
+    std::shared_ptr<const societas::Snapshot> current_snapshot() const {
+        std::lock_guard<std::mutex> lock(held_mu_);
+        return held_;
+    }
     societas::PlanetParams params_from(const godot::Dictionary &d, const societas::PlanetParams &base) const;
     std::unique_ptr<societas::SimRunner> runner_;
+    mutable std::mutex held_mu_;
     std::shared_ptr<const societas::Snapshot> held_;
     GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_;
+    GpuTexChannel village_people_tex_, village_food_tex_, river_state_tex_, cluster_look_tex_;
+    uint64_t village_people_hash_ = 0, village_food_hash_ = 0, cluster_look_hash_ = 0;
+    int cluster_look_rows_ = 0;
     godot::PackedFloat32Array settlement_buffer_;
     // Sprint 11: the close-up patch the view shows (its centre, reach and
     // vertices across): surface_points places things on it as drawn.
+    // Guarded: a worker thread places points too (trade view).
+    mutable std::mutex patch_mutex_;
     godot::Vector3 patch_center_;
     double patch_radius_km_ = 0.0;
     int patch_side_ = 0;
+    // surface_points' rule on core directions: each placed on the land as drawn.
+    std::vector<societas::Vec3> place_on_land(const godot::Vector3 &center, double radius_km,
+                                              std::vector<societas::Vec3> dirs, double exaggeration,
+                                              bool detail) const;
+    std::vector<societas::Vec3> place_on_land_snap(const societas::Snapshot &s, const godot::Vector3 &center,
+                                                   double radius_km, std::vector<societas::Vec3> dirs,
+                                                   double exaggeration, bool detail) const;
+    // territory_wash's & outline placed points: guarded for worker-thread territory builds.
+    mutable std::mutex wash_mu_;
+    godot::String wash_key_;
+    std::unordered_map<int32_t, int32_t> wash_at_;
+    std::vector<godot::Vector3> wash_points_;
+
+    // Spatial mirrors (updated on main thread, snapshotted cleanly by workers).
+    mutable std::mutex spatial_mu_;
+    std::shared_ptr<const societas_bindings::RiverMaskMirror> river_mask_;
+    std::shared_ptr<const societas_bindings::ClearanceMirror> solid_clearance_;
+    std::shared_ptr<const societas_bindings::ClearanceMirror> road_clearance_;
+    std::shared_ptr<const societas_bindings::RiverCoursesCache> river_courses_;
+
+    // TradeView caches (worker builds pending_trade_, main commits to active_trade_).
+    mutable std::mutex trade_mu_;
+    std::shared_ptr<societas_bindings::TradeViewData> pending_trade_;
+    std::shared_ptr<societas_bindings::TradeViewData> active_trade_;
+    godot::String trade_placed_geo_key_;
+    std::unordered_map<uint64_t, std::vector<godot::Vector3>> trade_placed_cache_;
+    mutable std::array<godot::PackedFloat32Array, 13> mm_scratch_;
+
+    // Settlements & village site override caches.
+    mutable std::mutex settle_mu_;
+    std::vector<societas_bindings::PlacedSettlement> placed_settlements_;
+    godot::String settle_pos_key_;
+    std::unordered_map<uint64_t, godot::Vector3> settle_pos_cache_;
+    std::unordered_map<int32_t, godot::Vector3> village_site_overrides_;
+
+    // PlacesView diff & road sub-point caches.
+    societas_bindings::PlacesDiffState places_diff_;
+    godot::String road_cache_geo_;
+    std::unordered_map<uint64_t, std::vector<godot::Vector3>> road_point_cache_;
 };

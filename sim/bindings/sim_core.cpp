@@ -7,26 +7,119 @@
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 
 #include "societas/sim/globe_mesh.h"
 #include "societas/sim/region.h"
 #include "societas/sim/ruins.h"
+#include "societas/util/binary_io.h"
 
 using namespace godot;
+using namespace societas_bindings;
 namespace core = societas;
 
-namespace {
+namespace societas_bindings {
 
-Vector3 to_godot(const core::Vec3 &v) {
-    return Vector3(static_cast<real_t>(v.x), static_cast<real_t>(v.z), static_cast<real_t>(-v.y));
+uint64_t compute_land_use_key(const core::LandUse &lu) {
+    uint64_t key = lu.cell.size();
+    for (size_t i = 0; i < lu.cell.size(); ++i) {
+        const int c = lu.cell[i];
+        key = key * 1000003u + static_cast<uint64_t>(c) * 131u + static_cast<uint64_t>(lu.people[i]) * 7u +
+              static_cast<uint64_t>(static_cast<int64_t>(lu.other[i]));
+    }
+    return key;
 }
-core::Vec3 to_core(const Vector3 &v) { return core::Vec3{v.x, -v.z, v.y}; }
+
+Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group &g,
+                         const std::unordered_map<int, int> &missions) {
+    const StateKeys &K = state_keys();
+    const core::Society &so = s.society;
+    const int cells = s.grid ? s.grid->cell_count() : 0;
+    Dictionary e;
+    e[K.id] = g.id;
+    e[K.cell] = g.cell;
+    e[K.direction] = g.cell >= 0 && g.cell < cells ? to_godot(s.grid->center(g.cell)) : Vector3();
+    e[K.population] = g.population;
+    e[K.fishing_water] = idx < s.fishing_water.size() && s.fishing_water[idx];
+    e[K.on_river] = idx < s.river_homes.size() && s.river_homes[idx];
+    e[K.farming] = g.way == core::Way::Farming;
+    e[K.way] = static_cast<int>(g.way);
+    e[K.people] = g.people;
+    e[K.raided_years] = g.raided_years;
+    e[K.first_crop] = g.first_crop;
+    e[K.stores_years] = g.population > 0.0 ? g.stores / g.population : 0.0;
+    e[K.food_year] = g.food_year;
+    e[K.ration_ahead] = g.ration_ahead;
+    e[K.harvest_outlook] = g.harvest_outlook;
+    e[K.last_harvest_ratio] = g.last_harvest_ratio;
+    e[K.hunger] = g.hunger;
+    e[K.hungry_seasons] = g.hungry_seasons;
+    e[K.season_rain] = g.season_rain;
+    e[K.season_river] = g.season_river;
+    e[K.season_warm_c] = g.season_warm_c;
+    e[K.food] = g.last_food.total;
+    e[K.place] = String::utf8(g.place.c_str());
+    e[K.problem] = g.problem;
+    e[K.trouble_stage] = static_cast<int>(core::group_trouble_stage(g));
+    e[K.parent] = g.parent;
+    e[K.founded_years] = g.founded_years;
+    e[K.above_flood] = g.above_flood();
+    e[K.above_flood_years] = g.above_flood_years;
+    e[K.uphill_direction] = g.uphill >= 0 && g.uphill < cells ? to_godot(s.grid->center(g.uphill)) : Vector3();
+    e[K.apart_since] = g.apart_since;
+    e[K.diverged_since] = g.diverged_since;
+    e[K.divergence] = g.divergence;
+    e[K.level] = idx < s.settlement_levels.size() ? s.settlement_levels[idx] : 2;
+    e[K.home] = static_cast<int>(g.survival.home);
+    e[K.hearth] = g.survival.fire;
+    e[K.insulated] = g.survival.insulated;
+    e[K.provision] = static_cast<int>(g.survival.provision);
+    e[K.cache_cell] = g.survival.cache_cell;
+    if (g.survival.cache_cell >= 0 && g.survival.cache_cell < cells)
+        e[K.cache_direction] = to_godot(s.grid->center(g.survival.cache_cell));
+    {
+        int32_t shown = 0, held = 0;
+        for (int k = 0; k < core::culture::kPractices; ++k)
+            if (g.culture.use[k] >= core::culture::kShown) shown |= 1 << k;
+        const core::People *gp = so.people_of(g.people);
+        if (gp)
+            for (int b = 0; b < core::culture::kBeliefs; ++b)
+                if (gp->culture.belief[b] >= core::culture::kBeliefHeld) held |= 1 << b;
+        const auto found = missions.find(g.people);
+        e[K.inspire] = so.inspiration_options(g, gp, found == missions.end() ? 0 : found->second);
+        e[K.council] = gp && gp->culture.coordination >= core::culture::kEldersFrom;
+        e[K.practices] = shown;
+        e[K.stone] = static_cast<int64_t>(g.culture.stone);
+        e[K.beliefs] = held;
+        e[K.polity] = gp ? static_cast<int>(gp->culture.polity) : 0;
+        e[K.seat] = gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id;
+    }
+    return e;
+}
+
+Dictionary town_activity_to_dict(const core::Group &g) {
+    const StateKeys &K = state_keys();
+    Dictionary d;
+    d[K.stock] = pack_goods(g.econ.stock);
+    d[K.craft] = g.econ.craft;
+    d[K.specialty] = g.econ.specialty;
+    d[K.salt_met] = g.econ.salt_met;
+    d[K.timber_met] = g.econ.timber_met;
+    d[K.fiber_met] = g.econ.fiber_met;
+    put_flow_fields(d, g.econ);
+    return d;
+}
+
+}  // namespace societas_bindings
+
+namespace {
 
 Dictionary hardships_to_dict(const core::HardshipScores &scores, const core::HexGrid &grid) {
     Dictionary out;
@@ -145,34 +238,6 @@ PackedByteArray to_bytes(const std::vector<uint8_t> &v) {
 
 double finite_or(double v, double fallback) { return std::isfinite(v) ? v : fallback; }
 
-PackedFloat64Array pack_goods(const std::array<double, core::economy::kKinds> &arr) {
-    PackedFloat64Array out;
-    out.resize(core::economy::kKinds);
-    for (int k = 0; k < core::economy::kKinds; ++k) out.set(k, arr[k]);
-    return out;
-}
-
-void put_flow_fields(Dictionary &d, const core::GroupEconomy &econ) {
-    const core::TownFlow &fl = econ.flow;
-    d["imported_stock"] = pack_goods(fl.imported_stock);
-    d["season_made"] = pack_goods(fl.season_made);
-    d["season_used"] = pack_goods(fl.season_used);
-    d["season_sea_in"] = pack_goods(fl.season_sea_in);
-    d["season_land_in"] = pack_goods(fl.season_land_in);
-    d["season_sea_out"] = pack_goods(fl.season_sea_out);
-    d["season_land_out"] = pack_goods(fl.season_land_out);
-    d["season_river_in"] = pack_goods(fl.season_river_in);
-    d["season_river_out"] = pack_goods(fl.season_river_out);
-    d["port_sea_in"] = pack_goods(fl.port_sea_in);
-    d["port_sea_out"] = pack_goods(fl.port_sea_out);
-    d["reserve_draw"] = pack_goods(fl.reserve_draw);
-    d["storm_blocked_goods"] = static_cast<int64_t>(fl.storm_blocked_goods);
-    d["storm_draw_goods"] = static_cast<int64_t>(fl.storm_draw_goods);
-    d["local_shift_goods"] = static_cast<int64_t>(fl.local_shift_goods);
-    d["sea_closed_by_storm"] = fl.sea_closed_by_storm != 0;
-    d["local_work_shift"] = fl.local_work_shift != 0;
-}
-
 }  // namespace
 
 void SimCore::_bind_methods() {
@@ -201,6 +266,92 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("planet_requested"), &SimCore::planet_requested);
     ClassDB::bind_method(D_METHOD("fetch_snapshot"), &SimCore::fetch_snapshot);
     ClassDB::bind_method(D_METHOD("get_state"), &SimCore::get_state);
+    ClassDB::bind_method(D_METHOD("get_frame_state"), &SimCore::get_frame_state);
+    ClassDB::bind_method(D_METHOD("get_groups"), &SimCore::get_groups);
+    ClassDB::bind_method(D_METHOD("get_group", "id"), &SimCore::get_group);
+    ClassDB::bind_method(D_METHOD("get_trouble_groups"), &SimCore::get_trouble_groups);
+    ClassDB::bind_method(D_METHOD("get_drifting_groups"), &SimCore::get_drifting_groups);
+    ClassDB::bind_method(D_METHOD("get_land_use"), &SimCore::get_land_use);
+    ClassDB::bind_method(D_METHOD("step_town_activity", "towns", "bounds", "meshes", "phase", "moving", "planet_km",
+                                  "sea", "eye", "planes", "turn_margin"), &SimCore::step_town_activity);
+    ClassDB::bind_method(D_METHOD("get_smooth_tiles"), &SimCore::get_smooth_tiles);
+    ClassDB::bind_method(D_METHOD("get_groups_for_layout", "ids"), &SimCore::get_groups_for_layout);
+    ClassDB::bind_method(D_METHOD("sync_river_mask", "serial", "centre", "planet_km", "seg_floats", "style_vec"),
+                         &SimCore::sync_river_mask);
+    ClassDB::bind_method(D_METHOD("sync_river_courses", "geo_serial", "passage_serial", "from_dirs", "to_dirs",
+                                  "points_flat", "course_starts", "passages"),
+                         &SimCore::sync_river_courses);
+    ClassDB::bind_method(D_METHOD("update_river_passages", "passage_serial", "passages"),
+                         &SimCore::update_river_passages);
+    ClassDB::bind_method(D_METHOD("sync_river_passages_from_snapshot"), &SimCore::sync_river_passages_from_snapshot);
+    ClassDB::bind_method(D_METHOD("get_river_ratio", "index"), &SimCore::get_river_ratio);
+    ClassDB::bind_method(D_METHOD("soundscape_hearth_presence", "focus", "radius_km", "fire_active", "bearer_id"),
+                         &SimCore::soundscape_hearth_presence);
+    ClassDB::bind_method(D_METHOD("sync_solid_clearance", "serial", "cell_step", "mins", "sizes"),
+                         &SimCore::sync_solid_clearance);
+    ClassDB::bind_method(D_METHOD("sync_road_clearance", "serial", "cell_step", "mins", "sizes"),
+                         &SimCore::sync_road_clearance);
+    ClassDB::bind_method(D_METHOD("sync_village_people_texture", "tex"), &SimCore::sync_village_people_texture);
+    ClassDB::bind_method(D_METHOD("sync_village_food_texture", "tex"), &SimCore::sync_village_food_texture);
+    ClassDB::bind_method(D_METHOD("sync_river_state_texture", "tex"), &SimCore::sync_river_state_texture);
+    ClassDB::bind_method(D_METHOD("prepare_trade_view", "now_years", "shown_closed_years", "known_center",
+                                  "known_radius_km", "exaggeration", "lift", "close", "band", "land_serial",
+                                  "grid_generation"),
+                         &SimCore::prepare_trade_view);
+    ClassDB::bind_method(D_METHOD("commit_trade_view", "mm_landings", "mm_landings1", "mm_transfers", "mm_transfers1"),
+                         &SimCore::commit_trade_view);
+    ClassDB::bind_method(D_METHOD("clear_trade_view"), &SimCore::clear_trade_view);
+    ClassDB::bind_method(D_METHOD("build_trade_line_arrays", "band", "planet_km"), &SimCore::build_trade_line_arrays);
+    ClassDB::bind_method(D_METHOD("step_trade_traffic", "phase", "planet_km", "range_scale", "sea_r", "exaggeration",
+                                  "known_center", "known_radius_km", "close", "show_dots", "has_hull0",
+                                  "sea_hull_bounds", "wagon_bounds", "skiff_bounds", "cam_pos", "frustum_planes",
+                                  "turn_margin", "mm_boats0", "mm_boats1", "mm_wakes", "mm_dots", "mm_wagons0",
+                                  "mm_wagons1", "mm_skiffs0", "mm_skiffs1", "mm_skiff_wakes"),
+                         &SimCore::step_trade_traffic);
+    ClassDB::bind_method(D_METHOD("hover_trade_route", "screen", "camera", "projection", "viewport_size",
+                                  "near_plane", "px", "ray_origin", "ray_dir", "ray_angle"),
+                         &SimCore::hover_trade_route);
+    ClassDB::bind_method(D_METHOD("get_sea_landings"), &SimCore::get_sea_landings);
+    ClassDB::bind_method(D_METHOD("harbour_bearings", "site_dir", "planet_km", "max_km"), &SimCore::harbour_bearings);
+    ClassDB::bind_method(D_METHOD("get_trade_road_edges"), &SimCore::get_trade_road_edges);
+    ClassDB::bind_method(D_METHOD("build_territory_meshes", "center", "radius_km", "exaggeration", "detail", "lift",
+                                  "cache_key", "palette", "outline_width_km"),
+                         &SimCore::build_territory_meshes);
+    ClassDB::bind_method(D_METHOD("sync_settlements_full", "mm", "cluster_tex", "known_center", "known_radius_km",
+                                  "exaggeration", "close", "place_key", "look_serial", "look_people_ids",
+                                  "wall_colours", "roof_colours"),
+                         &SimCore::sync_settlements_full);
+    ClassDB::bind_method(D_METHOD("set_village_site", "group_id", "dir"), &SimCore::set_village_site);
+    ClassDB::bind_method(D_METHOD("erase_village_site", "group_id"), &SimCore::erase_village_site);
+    ClassDB::bind_method(D_METHOD("clear_village_sites"), &SimCore::clear_village_sites);
+    ClassDB::bind_method(D_METHOD("nearest_settlement_on_screen", "screen", "camera", "projection", "viewport_size",
+                                  "near_plane", "max_px"),
+                         &SimCore::nearest_settlement_on_screen);
+    ClassDB::bind_static_method("SimCore", D_METHOD("nearest_point_on_screen", "points", "screen", "camera",
+                                                     "projection", "viewport_size", "near_plane", "max_px"),
+                                &SimCore::nearest_point_on_screen);
+    ClassDB::bind_method(D_METHOD("continent_map_image_with_villages", "center", "half_span_km", "px",
+                                  "people_colours", "tint"),
+                         &SimCore::continent_map_image_with_villages);
+    ClassDB::bind_method(D_METHOD("places_reset_diff"), &SimCore::places_reset_diff);
+    ClassDB::bind_method(D_METHOD("places_diff", "geo_key", "focus", "range_km"), &SimCore::places_diff);
+    ClassDB::bind_method(D_METHOD("build_far_road_mesh", "known_center", "known_radius_km", "exaggeration",
+                                  "planet_km", "geo_key"),
+                         &SimCore::build_far_road_mesh);
+    ClassDB::bind_method(D_METHOD("get_road_edge_points", "edge_key", "dir_a", "dir_b", "known_center",
+                                  "known_radius_km", "exaggeration", "planet_km", "road_step_km", "geo_key"),
+                         &SimCore::get_road_edge_points);
+    ClassDB::bind_method(D_METHOD("ruin_placement", "mark_dir", "mark_cell", "rank", "extent", "rot", "toward_dir",
+                                  "planet_km", "place_scale", "compute_way", "near_limit", "road_limit",
+                                  "known_center", "known_radius_km", "exaggeration"),
+                         &SimCore::ruin_placement);
+    ClassDB::bind_method(D_METHOD("scenery_fit_tile", "known_center", "known_radius_km", "exaggeration", "sea_m",
+                                  "dry_min_m", "planet_km", "ordered_keys", "bound_pos", "bound_size", "broad_flags",
+                                  "reeds_flags", "items_in"),
+                         &SimCore::scenery_fit_tile);
+    ClassDB::bind_method(D_METHOD("scenery_filter_clearances", "tile_bounds", "keys", "bound_pos", "bound_size",
+                                  "items_in"),
+                         &SimCore::scenery_filter_clearances);
     ClassDB::bind_method(D_METHOD("get_history"), &SimCore::get_history);
     ClassDB::bind_method(D_METHOD("get_texture_a"), &SimCore::get_texture_a);
     ClassDB::bind_method(D_METHOD("get_texture_b"), &SimCore::get_texture_b);
@@ -296,9 +447,20 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_economy", "group"), &SimCore::get_economy);
     ClassDB::bind_method(D_METHOD("get_town_activity"), &SimCore::get_town_activity);
     ClassDB::bind_method(D_METHOD("get_culture", "people"), &SimCore::get_culture);
-    ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail"),
-                         &SimCore::surface_points);
+    ClassDB::bind_method(D_METHOD("get_trade_view", "now_years", "shown_closed_years"), &SimCore::get_trade_view);
+    ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail", "lift"),
+                         &SimCore::surface_points, DEFVAL(0.0));
+    ClassDB::bind_method(D_METHOD("territory_wash", "center", "radius_km", "exaggeration", "detail", "lift", "cache_key",
+                                  "cells", "people", "other", "edge_a", "edge_b", "palette"),
+                         &SimCore::territory_wash);
     ClassDB::bind_method(D_METHOD("set_region_patch", "center", "radius_km", "side"), &SimCore::set_region_patch);
+    ClassDB::bind_static_method("SimCore", D_METHOD("spheres_near_ray", "origin", "direction", "angle", "centres", "radii"),
+                                &SimCore::spheres_near_ray);
+    ClassDB::bind_static_method("SimCore", D_METHOD("spheres_in_view", "planes", "eye", "turn_margin", "centres", "radii"),
+                                &SimCore::spheres_in_view);
+    ClassDB::bind_static_method("SimCore", D_METHOD("first_polyline_near", "screen", "camera", "projection", "viewport_size",
+                                                    "near", "px", "order", "points", "starts"),
+                                &SimCore::first_polyline_near);
     ClassDB::bind_static_method("SimCore", D_METHOD("society_speed_names"), &SimCore::society_speed_names);
     ClassDB::bind_static_method("SimCore", D_METHOD("build_info"), &SimCore::build_info);
     ClassDB::bind_method(D_METHOD("rain_total_mm", "center", "at"), &SimCore::rain_total_mm);
@@ -394,7 +556,8 @@ void SimCore::moon_impact(const Vector3 &direction, double mass, double distance
 
 // The impact that would make this moon on the current planet, and what it leaves.
 Dictionary SimCore::design_moon(double mass, double distance) const {
-    const core::MoonImpact m = core::design_moon(mass, distance, held_->escape_velocity_kms);
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::MoonImpact m = core::design_moon(mass, distance, snap->escape_velocity_kms);
     Dictionary d;
     d["impactor_mass"] = m.impactor_mass;
     d["speed_kms"] = m.speed_kms;
@@ -448,7 +611,8 @@ void SimCore::ease_ground(const Vector3 &direction) {
 
 PackedByteArray SimCore::plate_map(int width, int height) const {
     PackedByteArray bytes;
-    const core::Snapshot &s = *held_;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     if (!s.plates || !s.plate_field || !s.plate_field->ready() || !s.plates->valid()) return bytes;
     width = std::clamp(width, 16, 2048);
     height = std::clamp(height, 8, 1024);
@@ -462,7 +626,8 @@ PackedByteArray SimCore::plate_map(int width, int height) const {
 // there, the plumes, the volcanoes; the serial says when to fetch the map again.
 Dictionary SimCore::plate_info() const {
     Dictionary d;
-    const core::Snapshot &s = *held_;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     d["serial"] = static_cast<int64_t>(s.tectonic_serial);
     d["refusal"] = String::utf8(s.plate_refusal.c_str());
     if (!s.plates || !s.plate_field || !s.plate_field->ready() || !s.plates->valid()) return d;
@@ -523,7 +688,8 @@ Dictionary SimCore::plate_info() const {
 
 Dictionary SimCore::ground_at(const Vector3 &direction) const {
     Dictionary d;
-    const core::Snapshot &s = *held_;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     if (!s.plates || !s.plate_field || !s.plate_field->ready() || !s.plates->valid()) return d;
     const core::GroundReading g = core::read_ground(*s.plates, *s.plate_field, core::normalize(to_core(direction)));
     d["plate"] = g.plate;
@@ -867,10 +1033,9 @@ void SimCore::sync_gpu_texture_h(const Ref<ImageTexture> &tex_h) {
                        s.texture_height, Image::FORMAT_RGBA8);
 }
 
-void SimCore::sync_settlement_multimesh(const Ref<MultiMesh> &mm, const PackedVector3Array &surface_points,
-                                        double /*exaggeration*/, bool close) {
+void SimCore::fill_settlement_buffer(const core::Snapshot &s, const std::vector<Vector3> &pts,
+                                     double /*exaggeration*/, bool close, const Ref<MultiMesh> &mm) {
     if (mm.is_null()) return;
-    const core::Snapshot &s = *held_;
     const auto &groups = s.society.groups;
     const int64_t count = static_cast<int64_t>(groups.size());
     if (mm->get_instance_count() != count) mm->set_instance_count(count);
@@ -883,13 +1048,13 @@ void SimCore::sync_settlement_multimesh(const Ref<MultiMesh> &mm, const PackedVe
 
     const double planet_km = std::max(s.params.radius_km, 1.0);
     const int cells = s.grid->cell_count();
-    const int64_t pts_n = surface_points.size();
+    const int64_t pts_n = static_cast<int64_t>(pts.size());
     constexpr double kLog10 = 2.302585092994046;
 
     for (int64_t i = 0; i < count; ++i) {
         const core::Group &g = groups[static_cast<size_t>(i)];
         const Vector3 base_pt =
-            i < pts_n ? surface_points[i]
+            i < pts_n ? pts[static_cast<size_t>(i)]
                       : (g.cell >= 0 && g.cell < cells ? to_godot(s.grid->center(g.cell)) : Vector3(0, 1, 0));
         const Vector3 up = base_pt.normalized();
         const double pop = std::max(g.population, 10.0);
@@ -966,12 +1131,22 @@ void SimCore::sync_settlement_multimesh(const Ref<MultiMesh> &mm, const PackedVe
     mm->set_buffer(settlement_buffer_);
 }
 
+void SimCore::sync_settlement_multimesh(const Ref<MultiMesh> &mm, const PackedVector3Array &surface_points,
+                                        double exaggeration, bool close) {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    std::vector<Vector3> pts(static_cast<size_t>(surface_points.size()));
+    const Vector3 *sp = surface_points.ptr();
+    for (int64_t i = 0; i < surface_points.size(); ++i) pts[static_cast<size_t>(i)] = sp[i];
+    fill_settlement_buffer(*snap, pts, exaggeration, close, mm);
+}
+
 Dictionary SimCore::get_rivers() const {
     Dictionary d;
     PackedVector3Array from, to;
     PackedFloat32Array flow, ratio;
     PackedByteArray passage, mouth, populated;
-    const core::Snapshot &s = *held_;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     if (s.has_planet && s.grid) {
         const int n = s.grid->cell_count();
         for (const auto &r : s.rivers) {
@@ -999,8 +1174,9 @@ Dictionary SimCore::get_rivers() const {
 // place names, change lists and vectors on every frame of ordinary play.
 Array SimCore::get_weather_traces() const {
     Array out;
-    if (!held_->grid) return out;
-    const auto &so = held_->society;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    if (!snap->grid) return out;
+    const auto &so = snap->society;
     for (const auto &t : so.weather_traces) {
         const auto e = std::find_if(so.record.begin(), so.record.end(), [&](const auto &r) { return r.id == t.record; });
         if (e == so.record.end()) continue;
@@ -1019,7 +1195,7 @@ Array SimCore::get_weather_traces() const {
             Dictionary change;
             change["group"] = c.group;
             change["cell"] = c.cell;
-            change["direction"] = to_godot(held_->grid->center(c.cell));
+            change["direction"] = to_godot(snap->grid->center(c.cell));
             change["place"] = String::utf8(c.place.c_str());
             change["population"] = c.population;
             change["local"] = c.local;
@@ -1064,63 +1240,222 @@ Array SimCore::get_record() const {
     return out;
 }
 
+// The route and pair dictionaries' keys, made once: a key made from a C string for each
+// entry was half of a fetch's time on a world of 14,000 routes. Never destroyed, as the pool.
+struct TradeKeys {
+    const Variant id{String("id")};
+    const Variant from{String("from")};
+    const Variant to{String("to")};
+    const Variant good{String("good")};
+    const Variant open{String("open")};
+    const Variant since{String("since")};
+    const Variant closed_years{String("closed_years")};
+    const Variant closed_why{String("closed_why")};
+    const Variant land_days{String("land_days")};
+    const Variant river_days{String("river_days")};
+    const Variant sea_days{String("sea_days")};
+    const Variant delivered{String("delivered")};
+    const Variant sent_last{String("sent_last")};
+    const Variant arrived_last{String("arrived_last")};
+    const Variant sent{String("sent")};
+    const Variant arrived{String("arrived")};
+    const Variant total{String("total")};
+    const Variant carried_bits{String("carried_bits")};
+    const Variant record{String("record")};
+    const Variant storm_record{String("storm_record")};
+    const Variant carried_last_season{String("carried_last_season")};
+    const Variant from_port{String("from_port")};
+    const Variant to_port{String("to_port")};
+    const Variant path{String("path")};
+    const Variant wet{String("wet")};
+    const Variant modes{String("modes")};
+    const Variant a{String("a")};
+    const Variant b{String("b")};
+    const Variant sea{String("sea")};
+    const Variant routes{String("routes")};
+    const Variant traffic{String("traffic")};
+    const Variant main_good{String("main_good")};
+    const Variant main_amount{String("main_amount")};
+    const Variant sig{String("sig")};
+    const Variant wet_first{String("wet_first")};
+    const Variant wet_last{String("wet_last")};
+    const Variant pairs{String("pairs")};
+};
+static const TradeKeys &trade_keys() {
+    static const TradeKeys *keys = new TradeKeys;
+    return *keys;
+}
+
+// Sprint 11: one route as the view reads it: its cells, which of them are sea, and its ports.
+static Dictionary trade_route_dict(const core::Snapshot &s, const core::Route &r, const core::GroupsByCell &by_cell) {
+    const TradeKeys &K = trade_keys();
+    const core::Society &so = s.society;
+    const int cells = s.grid->cell_count();
+    Dictionary x;
+    x[K.id] = r.id;
+    x[K.from] = r.from;
+    x[K.to] = r.to;
+    x[K.good] = r.good;
+    x[K.open] = r.open;
+    x[K.since] = r.since;
+    x[K.closed_years] = r.closed_years;
+    x[K.closed_why] = String::utf8(r.closed_why.c_str());
+    x[K.land_days] = r.land;
+    x[K.river_days] = r.river;
+    x[K.sea_days] = r.sea;
+    x[K.delivered] = r.delivered;
+    x[K.sent_last] = r.sent_last;
+    x[K.arrived_last] = r.arrived_last;
+    x[K.sent] = r.sent;
+    x[K.arrived] = r.arrived;
+    x[K.total] = r.total;
+    x[K.carried_bits] = static_cast<int64_t>(r.carried_bits);
+    x[K.record] = r.record;
+    x[K.storm_record] = r.storm_record;
+    x[K.carried_last_season] = (r.carried_bits & 1u) != 0;
+    int32_t from_port = r.from;
+    int32_t to_port = r.to;
+    if (r.sea > 0.0 && !r.path.empty()) {
+        int32_t embark_cell = -1, land_cell = -1;
+        core::route_port_cells(r, s.elevation, so.sea_level_m, embark_cell, land_cell);
+        from_port = core::resolve_port_group(so, *s.grid, embark_cell, r.from, &by_cell);
+        to_port = core::resolve_port_group(so, *s.grid, land_cell, r.to, &by_cell);
+    }
+    x[K.from_port] = from_port;
+    x[K.to_port] = to_port;
+    PackedVector3Array path;
+    PackedByteArray wet, modes;
+    for (const int32_t c : r.path) {
+        if (c < 0 || c >= cells) continue;
+        path.push_back(to_godot(s.grid->center(c)));
+        wet.push_back(s.elevation[c] <= so.sea_level_m ? 1 : 0);
+    }
+    x[K.path] = path;
+    x[K.wet] = wet;
+    for (core::TravelMode mode : r.modes) modes.push_back(static_cast<uint8_t>(mode));
+    x[K.modes] = modes;
+    return x;
+}
+
 // Sprint 11: the routes goods take (open, and closed ones for a while), each with its cells and
 // which of them are sea.
 Array SimCore::get_trade_routes(double min_carried, bool with_closed) const {
     Array routes;
-    const core::Snapshot &s = *held_;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     if (!s.has_planet || !s.grid) return routes;
-    const core::Society &so = s.society;
-    const int cells = s.grid->cell_count();
-    for (const core::Route &r : so.routes) {
+    const core::GroupsByCell by_cell(s.society);  // planetwide: each port found by its cell, not by a pass over every group
+    for (const core::Route &r : s.society.routes) {
         if (r.open && r.arrived_last + r.arrived < min_carried) continue;
         if (!r.open && !with_closed && r.sea <= 0.0) continue;
-        Dictionary x;
-        x["id"] = r.id;
-        x["from"] = r.from;
-        x["to"] = r.to;
-        x["good"] = r.good;
-        x["open"] = r.open;
-        x["since"] = r.since;
-        x["closed_years"] = r.closed_years;
-        x["closed_why"] = String::utf8(r.closed_why.c_str());
-        x["land_days"] = r.land;
-        x["river_days"] = r.river;
-        x["sea_days"] = r.sea;
-        x["delivered"] = r.delivered;
-        x["sent_last"] = r.sent_last;
-        x["arrived_last"] = r.arrived_last;
-        x["sent"] = r.sent;
-        x["arrived"] = r.arrived;
-        x["total"] = r.total;
-        x["carried_bits"] = static_cast<int64_t>(r.carried_bits);
-        x["record"] = r.record;
-        x["storm_record"] = r.storm_record;
-        x["carried_last_season"] = (r.carried_bits & 1u) != 0;
-        int32_t from_port = r.from;
-        int32_t to_port = r.to;
-        if (r.sea > 0.0 && !r.path.empty()) {
-            int32_t embark_cell = -1, land_cell = -1;
-            core::route_port_cells(r, s.elevation, so.sea_level_m, embark_cell, land_cell);
-            from_port = core::resolve_port_group(so, *s.grid, embark_cell, r.from);
-            to_port = core::resolve_port_group(so, *s.grid, land_cell, r.to);
-        }
-        x["from_port"] = from_port;
-        x["to_port"] = to_port;
-        PackedVector3Array path;
-        PackedByteArray wet, modes;
-        for (const int32_t c : r.path) {
-            if (c < 0 || c >= cells) continue;
-            path.push_back(to_godot(s.grid->center(c)));
-            wet.push_back(s.elevation[c] <= so.sea_level_m ? 1 : 0);
-        }
-        x["path"] = path;
-        x["wet"] = wet;
-        for (core::TravelMode mode : r.modes) modes.push_back(static_cast<uint8_t>(mode));
-        x["modes"] = modes;
-        routes.push_back(x);
+        routes.push_back(trade_route_dict(s, r, by_cell));
     }
     return routes;
+}
+
+// Planetwide sprint: the pairs used to be gathered in the view's script, about 90 ms a fetch on a
+// world of 14,000 routes; here a few. Pairs come in the order their first route comes.
+Dictionary SimCore::get_trade_view(double now_years, double shown_closed_years) const {
+    const TradeKeys &K = trade_keys();
+    Dictionary out;
+    Array routes;
+    Dictionary pairs;
+    out[K.routes] = routes;
+    out[K.pairs] = pairs;
+    const std::shared_ptr<const core::Snapshot> held = current_snapshot();
+    const core::Snapshot &s = *held;
+    if (!s.has_planet || !s.grid) return out;
+    const core::Society &so = s.society;
+    const int cells = s.grid->cell_count();
+    const core::GroupsByCell by_cell(so);
+    struct Way {
+        int32_t a = 0, b = 0;
+        std::vector<int32_t> cells;
+        std::vector<uint8_t> modes;
+        Dictionary pair;
+    };
+    std::vector<Way> ways;
+    std::unordered_map<uint64_t, std::vector<int32_t>> by_hash;
+    std::vector<int32_t> way_cells;
+    std::vector<uint8_t> way_modes;
+    for (const core::Route &r : so.routes) {
+        const Dictionary x = trade_route_dict(s, r, by_cell);
+        routes.push_back(x);
+        if (!r.open && now_years - r.closed_years > shown_closed_years) continue;
+        const int32_t a = std::min(r.from, r.to), b = std::max(r.from, r.to);
+        const bool flip = r.from != a;
+        way_cells.clear();
+        for (const int32_t c : r.path)
+            if (c >= 0 && c < cells) way_cells.push_back(c);
+        way_modes.clear();
+        for (core::TravelMode mode : r.modes) way_modes.push_back(static_cast<uint8_t>(mode));
+        if (flip) {
+            std::reverse(way_cells.begin(), way_cells.end());
+            std::reverse(way_modes.begin(), way_modes.end());
+        }
+        uint64_t h = core::kFnvOffset;
+        core::fnv1a(h, &a, sizeof a);
+        core::fnv1a(h, &b, sizeof b);
+        core::fnv1a(h, way_cells.data(), way_cells.size() * sizeof(int32_t));
+        const uint64_t cells_hash = h;
+        core::fnv1a(h, way_modes.data(), way_modes.size());
+        std::vector<int32_t> &same = by_hash[h];
+        Way *way = nullptr;
+        for (const int32_t i : same)
+            if (ways[static_cast<size_t>(i)].a == a && ways[static_cast<size_t>(i)].b == b &&
+                ways[static_cast<size_t>(i)].cells == way_cells && ways[static_cast<size_t>(i)].modes == way_modes)
+                way = &ways[static_cast<size_t>(i)];
+        if (!way) {
+            same.push_back(static_cast<int32_t>(ways.size()));
+            ways.push_back(Way{a, b, way_cells, way_modes, Dictionary()});
+            way = &ways.back();
+            Dictionary p;
+            PackedVector3Array path = x[K.path];
+            PackedByteArray wet = x[K.wet];
+            PackedByteArray modes = x[K.modes];
+            if (flip) {
+                path.reverse();
+                wet.reverse();
+                modes.reverse();
+            }
+            int64_t wet_first = -1, wet_last = -1;
+            for (int64_t i = 0; i < wet.size(); ++i)
+                if (wet[i] == 1) {
+                    if (wet_first < 0) wet_first = i;
+                    wet_last = i;
+                }
+            p[K.a] = a;
+            p[K.b] = b;
+            p[K.sea] = r.sea > 0.0;
+            p[K.routes] = Array();
+            p[K.path] = path;
+            p[K.wet] = wet;
+            p[K.modes] = modes;
+            p[K.open] = false;
+            p[K.traffic] = 0.0;
+            p[K.main_good] = -1;
+            p[K.main_amount] = -1.0;
+            p[K.sig] = static_cast<int64_t>(cells_hash);  // the way's cells: the same path, the same placing
+            p[K.wet_first] = wet_first;
+            p[K.wet_last] = wet_last;
+            way->pair = p;
+            String key = vformat("%d-%d-%x", a, b, static_cast<int64_t>(h));
+            if (same.size() > 1) key += vformat("-%d", static_cast<int64_t>(same.size()));
+            pairs[key] = p;
+        }
+        Dictionary &p = way->pair;
+        Array(p[K.routes]).push_back(x);
+        const double amount = r.arrived_last + r.arrived;
+        if (r.open) {
+            p[K.open] = true;
+            p[K.traffic] = double(p[K.traffic]) + amount;
+            if (amount > double(p[K.main_amount])) {
+                p[K.main_amount] = amount;
+                p[K.main_good] = r.good;
+            }
+        }
+    }
+    return out;
 }
 
 // Knowledge travels: one people's culture: how they decide and why, the practices its villages know
@@ -1128,7 +1463,8 @@ Array SimCore::get_trade_routes(double min_carried, bool with_closed) const {
 // every other people. On demand (the people card), not in every state.
 Dictionary SimCore::get_culture(int people) const {
     Dictionary cu;
-    const core::Snapshot &s = *held_;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     const core::Society &so = s.society;
     const core::Species &sp = s.species;
     const core::People *found = so.people_of(people);
@@ -1203,7 +1539,8 @@ Dictionary SimCore::get_culture(int people) const {
 // Sprint 11: one village's goods, last full year: made, used, received, sent; stocks; work given to trade.
 Dictionary SimCore::get_economy(int group) const {
     Dictionary ec;
-    const core::Snapshot &s = *held_;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     for (const core::Group &g : s.society.groups) {
         if (g.id != group) continue;
         ec["made"] = pack_goods(g.econ.last.made);
@@ -1224,27 +1561,21 @@ Dictionary SimCore::get_economy(int group) const {
 
 Dictionary SimCore::get_town_activity() const {
     Dictionary out;
-    const core::Snapshot &s = *held_;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     if (!s.has_planet) return out;
     for (const core::Group &g : s.society.groups) {
         if (g.survival.mobile()) continue;  // bands and camps: no town yard, carts or porters
-        Dictionary d;
-        d["stock"] = pack_goods(g.econ.stock);
-        d["craft"] = g.econ.craft;
-        d["specialty"] = g.econ.specialty;
-        d["salt_met"] = g.econ.salt_met;
-        d["timber_met"] = g.econ.timber_met;
-        d["fiber_met"] = g.econ.fiber_met;
-        put_flow_fields(d, g.econ);
-        out[g.id] = d;
+        out[g.id] = town_activity_to_dict(g);
     }
     return out;
 }
 
 Dictionary SimCore::get_scores() const {
     Dictionary d;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     PackedFloat64Array years, population, poorest, happiness;
-    for (const auto &sc : held_->society.scores) {
+    for (const auto &sc : snap->society.scores) {
         years.push_back(sc.years);
         population.push_back(sc.population);
         poorest.push_back(sc.poorest);
@@ -1258,32 +1589,35 @@ Dictionary SimCore::get_scores() const {
 }
 
 void SimCore::set_region_patch(const Vector3 &center, double radius_km, int side) {
+    std::lock_guard<std::mutex> lock(patch_mutex_);
     patch_center_ = center;
     patch_radius_km_ = radius_km;
     patch_side_ = side;
 }
 
-PackedVector3Array SimCore::surface_points(const Vector3 &center, double radius_km, const PackedVector3Array &dirs,
-                                           double exaggeration, bool detail) const {
-    PackedVector3Array out;
-    const core::Snapshot &s = *held_;
-    if (!s.has_planet || !s.grid) return out;
+std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, const Vector3 &center, double radius_km,
+                                                    std::vector<core::Vec3> ds, double exaggeration, bool detail) const {
+    if (!s.has_planet || !s.grid) return {};
+    Vector3 patch_center;
+    double patch_radius_km = 0.0;
+    int patch_side = 0;
+    {
+        std::lock_guard<std::mutex> lock(patch_mutex_);
+        patch_center = patch_center_;
+        patch_radius_km = patch_radius_km_;
+        patch_side = patch_side_;
+    }
     const double R = s.params.radius_km;
     const double sea = s.params.ocean_level_m;
     const double scale = exaggeration / (R * 1000.0);
     const core::Vec3 c = core::normalize(to_core(center));
     const double angle_radius = std::max(1e-9, radius_km / R);
-    out.resize(dirs.size());
-    // Sprint 11 (playtest: floating villages and rivers): close up, on the
-    // patch's mesh as drawn, not on detail finer than its vertices.
-    const bool on_patch = detail && patch_side_ >= 2 && std::fabs(patch_radius_km_ - radius_km) < 1e-6 &&
-                          (patch_center_ - center).length() < 1e-6;
-    const core::Vec3 pc = core::normalize(to_core(patch_center_));
-    std::vector<core::Vec3> ds(static_cast<size_t>(dirs.size()));
-    for (int64_t i = 0; i < dirs.size(); ++i) ds[static_cast<size_t>(i)] = core::normalize(to_core(dirs[i]));
+    const bool on_patch = detail && patch_side >= 2 && std::fabs(patch_radius_km - radius_km) < 1e-6 &&
+                          (patch_center - center).length() < 1e-6;
+    const core::Vec3 pc = core::normalize(to_core(patch_center));
     std::vector<double> hs;
     if (on_patch) {
-        core::region_surfaces_m(*s.grid, s.elevation, s.config.seed, R, pc, patch_radius_km_, patch_side_, ds, sea, hs);
+        core::region_surfaces_m(*s.grid, s.elevation, s.config.seed, R, pc, patch_radius_km, patch_side, ds, sea, hs);
     } else {
         std::vector<double> edges(ds.size(), 1.0);
         if (detail)
@@ -1291,8 +1625,238 @@ PackedVector3Array SimCore::surface_points(const Vector3 &center, double radius_
         core::region_heights_m(*s.grid, s.elevation, s.config.seed, R, ds, edges, hs);
         for (double &h : hs) h = std::max(h, sea);
     }
-    for (size_t i = 0; i < ds.size(); ++i) out.set(static_cast<int64_t>(i), to_godot(ds[i] * (1.0 + scale * hs[i])));
+    for (size_t i = 0; i < ds.size(); ++i) ds[i] = ds[i] * (1.0 + scale * hs[i]);
+    return ds;
+}
+
+std::vector<core::Vec3> SimCore::place_on_land(const Vector3 &center, double radius_km, std::vector<core::Vec3> ds,
+                                               double exaggeration, bool detail) const {
+    const std::shared_ptr<const core::Snapshot> held = current_snapshot();
+    return place_on_land_snap(*held, center, radius_km, std::move(ds), exaggeration, detail);
+}
+
+PackedVector3Array SimCore::surface_points(const Vector3 &center, double radius_km, const PackedVector3Array &dirs,
+                                           double exaggeration, bool detail, double lift) const {
+    PackedVector3Array out;
+    std::vector<core::Vec3> ds(static_cast<size_t>(dirs.size()));
+    for (int64_t i = 0; i < dirs.size(); ++i) ds[static_cast<size_t>(i)] = core::normalize(to_core(dirs[i]));
+    const std::vector<core::Vec3> placed = place_on_land(center, radius_km, std::move(ds), exaggeration, detail);
+    if (placed.size() != static_cast<size_t>(dirs.size())) return out;
+    out.resize(dirs.size());
+    Vector3 *w = out.ptrw();
+    for (size_t i = 0; i < placed.size(); ++i) {
+        const Vector3 v = to_godot(placed[i]);
+        w[i] = lift != 0.0 ? v + v.normalized() * static_cast<real_t>(lift) : v;
+    }
     return out;
+}
+
+Array SimCore::territory_wash(const Vector3 &center, double radius_km, double exaggeration, bool detail, double lift,
+                              const String &cache_key, const PackedInt32Array &cells, const PackedInt32Array &people,
+                              const PackedInt32Array &other, const PackedVector3Array &edge_a,
+                              const PackedVector3Array &edge_b, const PackedColorArray &palette) {
+    Array out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    const int64_t n = cells.size();
+    if (!s.has_planet || !s.grid || people.size() != n || other.size() != n || palette.is_empty()) return out;
+    const core::HexGrid &grid = *s.grid;
+    const int cell_count = grid.cell_count();
+    String key;
+    {
+        std::lock_guard<std::mutex> lock(patch_mutex_);
+        key = cache_key + vformat("|%d|%.6f|%.6f|%.6f|%.3f", patch_side_, patch_center_.x, patch_center_.y,
+                                  patch_center_.z, patch_radius_km_);
+    }
+    std::lock_guard<std::mutex> wlock(wash_mu_);
+    if (key != wash_key_) {
+        wash_key_ = key;
+        wash_at_.clear();
+        wash_points_.clear();
+    }
+    std::vector<int32_t> missing;
+    std::vector<core::Vec3> dirs;
+    for (int64_t i = 0; i < n; ++i) {
+        const int32_t c = cells[i];
+        if (c < 0 || c >= cell_count || wash_at_.count(c)) continue;
+        wash_at_[c] = -1;
+        missing.push_back(c);
+        dirs.push_back(core::normalize(grid.center(c)));
+        const int b = grid.neighbor_begin(c), k = grid.neighbor_count(c);
+        for (int j = 0; j < k; ++j) dirs.push_back(core::normalize(grid.corner(grid.cell_corner(b + j))));
+    }
+    if (!dirs.empty()) {
+        const std::vector<core::Vec3> placed = place_on_land(center, radius_km, std::move(dirs), exaggeration, detail);
+        size_t at = 0;
+        for (const int32_t c : missing) {
+            wash_at_[c] = static_cast<int32_t>(wash_points_.size());
+            const size_t k = 1 + static_cast<size_t>(grid.neighbor_count(c));
+            for (size_t j = 0; j < k && at < placed.size(); ++j) wash_points_.push_back(to_godot(placed[at++]));
+        }
+    }
+    // The outline's corners, as the view keyed them: to a ten-thousandth of a globe radius.
+    auto corner_key = [](const Vector3 &v) {
+        const int64_t x = static_cast<int64_t>(std::round(static_cast<double>(v.x) * 10000.0));
+        const int64_t y = static_cast<int64_t>(std::round(static_cast<double>(v.y) * 10000.0));
+        const int64_t z = static_cast<int64_t>(std::round(static_cast<double>(v.z) * 10000.0));
+        return static_cast<uint64_t>(x & 0x1FFFFF) | (static_cast<uint64_t>(y & 0x1FFFFF) << 21) |
+               (static_cast<uint64_t>(z & 0x1FFFFF) << 42);
+    };
+    std::unordered_set<uint64_t> border;
+    border.reserve(static_cast<size_t>(edge_a.size() + edge_b.size()));
+    for (int64_t i = 0; i < edge_a.size(); ++i) border.insert(corner_key(edge_a[i]));
+    for (int64_t i = 0; i < edge_b.size(); ++i) border.insert(corner_key(edge_b[i]));
+    const int64_t colours = palette.size();
+    auto colour_of = [&](int32_t id) { return palette[((id % colours) + colours) % colours]; };
+    PackedVector3Array verts;
+    PackedColorArray cols;
+    PackedVector2Array uvs;
+    PackedFloat32Array custom0;
+    int64_t tris = 0;
+    for (int64_t i = 0; i < n; ++i) {
+        const int32_t c = cells[i];
+        if (c >= 0 && c < cell_count) tris += grid.neighbor_count(c);
+    }
+    verts.resize(tris * 3);
+    cols.resize(tris * 3);
+    uvs.resize(tris * 3);
+    custom0.resize(tris * 12);
+    Vector3 *wv = verts.ptrw();
+    Color *wc = cols.ptrw();
+    Vector2 *wu = uvs.ptrw();
+    float *w0 = custom0.ptrw();
+    const real_t up = static_cast<real_t>(lift);
+    auto raised = [&](const Vector3 &v) { return v + v.normalized() * up; };
+    int64_t at = 0;
+    bool on_border[16];
+    for (int64_t i = 0; i < n; ++i) {
+        const int32_t c = cells[i];
+        if (c < 0 || c >= cell_count) continue;
+        const auto found = wash_at_.find(c);
+        if (found == wash_at_.end() || found->second < 0) continue;
+        const Vector3 *pts = wash_points_.data() + found->second;
+        const int b = grid.neighbor_begin(c), k = std::min(grid.neighbor_count(c), 16);
+        bool any_border = false;
+        for (int j = 0; j < k; ++j) {
+            on_border[j] = border.count(corner_key(to_godot(grid.corner(grid.cell_corner(b + j))))) > 0;
+            any_border = any_border || on_border[j];
+        }
+        const Color c1 = colour_of(people[i]);
+        const bool contested = other[i] >= 0;
+        const Color c2 = contested ? colour_of(other[i]) : c1;
+        const Color tint(c1.r, c1.g, c1.b, 1.0f);
+        const Vector3 mid = raised(pts[0]);
+        const float centre_bw = any_border ? 0.25f : 0.0f;
+        for (int j = 0; j < k; ++j) {
+            const int jb = (j + 1) % k;
+            wv[at] = mid;
+            wv[at + 1] = raised(pts[1 + j]);
+            wv[at + 2] = raised(pts[1 + jb]);
+            wu[at] = Vector2(0.0f, centre_bw);
+            wu[at + 1] = Vector2(1.0f, on_border[j] ? 1.0f : 0.0f);
+            wu[at + 2] = Vector2(1.0f, on_border[jb] ? 1.0f : 0.0f);
+            for (int v = 0; v < 3; ++v) {
+                wc[at + v] = tint;
+                float *x = w0 + (at + v) * 4;
+                x[0] = c2.r;
+                x[1] = c2.g;
+                x[2] = c2.b;
+                x[3] = contested ? 1.0f : 0.0f;
+            }
+            at += 3;
+        }
+    }
+    if (at != tris * 3) {
+        verts.resize(at);
+        cols.resize(at);
+        uvs.resize(at);
+        custom0.resize(at * 4);
+    }
+    out.push_back(verts);
+    out.push_back(cols);
+    out.push_back(uvs);
+    out.push_back(custom0);
+    return out;
+}
+
+PackedInt32Array SimCore::spheres_near_ray(const Vector3 &origin, const Vector3 &direction, double angle,
+                                           const PackedVector3Array &centres, const PackedFloat32Array &radii) {
+    PackedInt32Array out;
+    const int64_t n = std::min(centres.size(), radii.size());
+    const Vector3 d = direction.normalized();
+    for (int64_t i = 0; i < n; ++i) {
+        const Vector3 v = centres[i] - origin;
+        const double dist = v.length();
+        const double r = radii[i];
+        if (dist <= r || static_cast<double>(d.angle_to(v)) - std::asin(r / dist) <= angle) out.push_back(static_cast<int32_t>(i));
+    }
+    return out;
+}
+
+Array SimCore::spheres_in_view(const Array &planes, const Vector3 &eye, double turn_margin,
+                               const PackedVector3Array &centres, const PackedFloat32Array &radii) {
+    std::vector<Plane> ps;
+    for (int64_t k = 0; k < planes.size(); ++k)
+        if (planes[k].get_type() == Variant::PLANE) ps.push_back(planes[k]);
+    PackedInt32Array indices;
+    PackedFloat32Array nearest;
+    const int64_t n = std::min(centres.size(), radii.size());
+    for (int64_t i = 0; i < n; ++i) {
+        const Vector3 c = centres[i];
+        const double dist = eye.distance_to(c);
+        const double margin = radii[i] + dist * turn_margin;
+        bool inside = true;
+        for (const Plane &pl : ps)
+            if (pl.distance_to(c) > margin) {
+                inside = false;
+                break;
+            }
+        if (!inside) continue;
+        indices.push_back(static_cast<int32_t>(i));
+        nearest.push_back(static_cast<float>(std::max(0.0, dist - radii[i])));
+    }
+    Array out;
+    out.push_back(indices);
+    out.push_back(nearest);
+    return out;
+}
+
+int SimCore::first_polyline_near(const Vector2 &screen, const Transform3D &camera, const Projection &projection,
+                                 const Vector2 &viewport_size, double near, double px, const PackedInt32Array &order,
+                                 const PackedVector3Array &points, const PackedInt32Array &starts) {
+    const Vector3 eye = camera.origin;
+    const Vector3 forward = -camera.basis.get_column(2).normalized();
+    const Transform3D to_camera = camera.affine_inverse();
+    // As SocietyView._screen_point: behind the camera or over the horizon is no point at all.
+    auto on_screen = [&](const Vector3 &at, Vector2 &out) {
+        if (forward.dot(at - eye) < near) return false;
+        if (at.normalized().dot((eye - at).normalized()) < -0.05f) return false;
+        const Vector4 v = projection.xform(Vector4(to_camera.xform(at).x, to_camera.xform(at).y, to_camera.xform(at).z, 1.0f));
+        if (v.w == 0.0f) return false;
+        out = Vector2((v.x / v.w * 0.5f + 0.5f) * viewport_size.x, (-v.y / v.w * 0.5f + 0.5f) * viewport_size.y);
+        return true;
+    };
+    const int64_t ways = starts.size() - 1;
+    for (int64_t o = 0; o < order.size(); ++o) {
+        const int64_t i = order[o];
+        if (i < 0 || i >= ways) continue;
+        const int64_t b = std::max<int64_t>(0, starts[i]), e = std::min<int64_t>(points.size(), starts[i + 1]);
+        bool have_prev = false;
+        Vector2 prev;
+        for (int64_t k = b; k < e; ++k) {
+            Vector2 at;
+            const bool shown = on_screen(points[k], at);
+            if (shown && have_prev) {
+                const Vector2 seg = at - prev;
+                const real_t len2 = seg.length_squared();
+                const real_t t = len2 > 0.0f ? std::clamp((screen - prev).dot(seg) / len2, real_t(0), real_t(1)) : real_t(0);
+                if ((prev + seg * t).distance_to(screen) < px) return static_cast<int>(i);
+            }
+            have_prev = shown;
+            if (shown) prev = at;
+        }
+    }
+    return -1;
 }
 
 Dictionary SimCore::build_info() { return societas_build_info(); }
@@ -1550,8 +2114,7 @@ int64_t SimCore::get_texture_f_key() const { return static_cast<int64_t>(held_->
 Array SimCore::get_region_mesh(const Vector3 &center, double radius_km, int side, double exaggeration) const {
     Array arrays;
     arrays.resize(Mesh::ARRAY_MAX);
-    // Safe on a worker thread (the view builds a grown patch off the main thread).
-    const std::shared_ptr<const core::Snapshot> held = std::atomic_load(&held_);
+    const std::shared_ptr<const core::Snapshot> held = current_snapshot();
     if (!held->has_planet || side < 2 || side > 1024) return arrays;
     const core::Snapshot &s = *held;
     const double R = s.params.radius_km;
@@ -1616,13 +2179,180 @@ int64_t SimCore::latest_version() const { return static_cast<int64_t>(runner_->l
 int64_t SimCore::planet_requested() const { return static_cast<int64_t>(runner_->planet_requested()); }
 
 int64_t SimCore::fetch_snapshot() {
-    // Atomic: get_region_mesh may read the held snapshot on a worker thread.
-    std::atomic_store(&held_, runner_->latest());
+    auto next = runner_->latest();
+    std::lock_guard<std::mutex> lock(held_mu_);
+    held_ = std::move(next);
     return static_cast<int64_t>(held_->version);
 }
 
-Dictionary SimCore::get_state() const {
-    const core::Snapshot &s = *held_;
+Dictionary SimCore::get_state() const { return build_state_impl(true); }
+Dictionary SimCore::get_frame_state() const { return build_state_impl(false); }
+
+Array SimCore::get_groups() const {
+    Array groups;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet) return groups;
+    const core::Society &so = s.society;
+    std::unordered_map<int, int> missions;
+    if (so.acumen >= core::Society::cost(8)) {
+        for (const auto &link : so.contacts) {
+            const int mask = core::Society::envoy_options(link);
+            missions[link.a] |= mask;
+            missions[link.b] |= mask;
+        }
+    }
+    const size_t n = so.groups.size();
+    groups.resize(static_cast<int64_t>(n));
+    for (size_t i = 0; i < n; ++i)
+        groups[static_cast<int64_t>(i)] = group_to_dict(s, i, so.groups[i], missions);
+    return groups;
+}
+
+Dictionary SimCore::get_group(int id) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet) return {};
+    const core::Society &so = s.society;
+    for (size_t i = 0; i < so.groups.size(); ++i) {
+        if (so.groups[i].id != id) continue;
+        std::unordered_map<int, int> missions;
+        if (so.acumen >= core::Society::cost(8)) {
+            for (const auto &link : so.contacts) {
+                const int mask = core::Society::envoy_options(link);
+                missions[link.a] |= mask;
+                missions[link.b] |= mask;
+            }
+        }
+        return group_to_dict(s, i, so.groups[i], missions);
+    }
+    return {};
+}
+
+Array SimCore::get_trouble_groups() const {
+    Array out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet) return out;
+    const core::Society &so = s.society;
+    std::unordered_map<int, int> missions;
+    bool built_missions = false;
+    for (size_t i = 0; i < so.groups.size(); ++i) {
+        const core::Group &g = so.groups[i];
+        if (g.problem < 0) continue;
+        const int stage = static_cast<int>(core::group_trouble_stage(g));
+        if (stage != 1 && stage != 2) continue;
+        if (!built_missions && so.acumen >= core::Society::cost(8)) {
+            for (const auto &link : so.contacts) {
+                const int mask = core::Society::envoy_options(link);
+                missions[link.a] |= mask;
+                missions[link.b] |= mask;
+            }
+            built_missions = true;
+        }
+        out.push_back(group_to_dict(s, i, g, missions));
+    }
+    return out;
+}
+
+Array SimCore::get_drifting_groups() const {
+    Array out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet) return out;
+    const core::Society &so = s.society;
+    std::unordered_map<int, int> missions;
+    bool built_missions = false;
+    for (size_t i = 0; i < so.groups.size(); ++i) {
+        const core::Group &g = so.groups[i];
+        if (g.apart_since < 0.0 || g.diverged_since < 0.0) continue;
+        if (!built_missions && so.acumen >= core::Society::cost(8)) {
+            for (const auto &link : so.contacts) {
+                const int mask = core::Society::envoy_options(link);
+                missions[link.a] |= mask;
+                missions[link.b] |= mask;
+            }
+            built_missions = true;
+        }
+        out.push_back(group_to_dict(s, i, g, missions));
+    }
+    return out;
+}
+
+Dictionary SimCore::get_land_use() const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    Dictionary land;
+    if (!s.has_planet || !s.grid) return land;
+    const core::LandUse &lu = s.society.land;
+    const int64_t nc = static_cast<int64_t>(lu.cell.size());
+    const int64_t ne = static_cast<int64_t>(lu.edge_a.size());
+    PackedInt32Array cell_ids, people_ids, other_ids, edge_people;
+    PackedVector3Array edge_a, edge_b, edge_in;
+    cell_ids.resize(nc);
+    people_ids.resize(nc);
+    other_ids.resize(nc);
+    int32_t *cw = cell_ids.ptrw();
+    int32_t *pw = people_ids.ptrw();
+    int32_t *ow = other_ids.ptrw();
+    for (int64_t i = 0; i < nc; ++i) {
+        cw[i] = lu.cell[static_cast<size_t>(i)];
+        pw[i] = lu.people[static_cast<size_t>(i)];
+        ow[i] = lu.other[static_cast<size_t>(i)];
+    }
+    edge_a.resize(ne);
+    edge_b.resize(ne);
+    edge_people.resize(ne);
+    edge_in.resize(ne);
+    Vector3 *aw = edge_a.ptrw();
+    Vector3 *bw = edge_b.ptrw();
+    Vector3 *iw = edge_in.ptrw();
+    int32_t *epw = edge_people.ptrw();
+    for (int64_t i = 0; i < ne; ++i) {
+        const size_t si = static_cast<size_t>(i);
+        aw[i] = to_godot(lu.edge_a[si]);
+        bw[i] = to_godot(lu.edge_b[si]);
+        epw[i] = lu.edge_people[si];
+        iw[i] = to_godot(s.grid->center(lu.edge_inside[si]));
+    }
+    land["cells"] = cell_ids;
+    land["people"] = people_ids;
+    land["other"] = other_ids;
+    land["edge_a"] = edge_a;
+    land["edge_b"] = edge_b;
+    land["edge_people"] = edge_people;
+    land["edge_inside"] = edge_in;
+    land["key"] = static_cast<int64_t>(compute_land_use_key(lu));
+    return land;
+}
+
+Array SimCore::get_groups_for_layout(const PackedInt32Array &ids) const {
+    Array out;
+    const std::shared_ptr<const core::Snapshot> snap = places_diff_.snapshot ? places_diff_.snapshot : current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || ids.is_empty()) return out;
+    const core::Society &so = s.society;
+    std::unordered_map<int32_t, size_t> by_id;
+    by_id.reserve(so.groups.size());
+    for (size_t i = 0; i < so.groups.size(); ++i) by_id[so.groups[i].id] = i;
+    std::unordered_map<int, int> missions;
+    const StateKeys &K = state_keys();
+    for (int64_t k = 0; k < ids.size(); ++k) {
+        const auto it = by_id.find(ids[k]);
+        if (it == by_id.end()) continue;
+        const size_t idx = it->second;
+        const core::Group &g = so.groups[idx];
+        Dictionary entry;
+        entry[K.group] = group_to_dict(s, idx, g, missions);
+        entry[K.activity] = g.survival.mobile() ? Dictionary() : town_activity_to_dict(g);
+        out.push_back(entry);
+    }
+    return out;
+}
+
+Dictionary SimCore::build_state_impl(bool include_bulk) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     Dictionary d;
     d["version"] = static_cast<int64_t>(s.version);
     d["planet_serial"] = static_cast<int64_t>(s.planet_serial);
@@ -2014,81 +2744,48 @@ Dictionary SimCore::get_state() const {
         gauge["high_water"] = so.gauge_high_water();
         society["river_gauge"] = gauge;
     }
-    Array groups, problems, weather;
-    std::unordered_map<int, int> missions;
-    if (so.acumen >= core::Society::cost(8)) {
-        for (const auto &link : so.contacts) {
-            const int mask = core::Society::envoy_options(link);
-            missions[link.a] |= mask;
-            missions[link.b] |= mask;
-        }
-    }
-    const int cells = s.grid ? s.grid->cell_count() : 0;
+    const StateKeys &K = state_keys();
+    struct PeopleAggregate {
+        const core::Group *biggest = nullptr;
+        bool has_hunger = false;
+        double farm_total = 0.0, farm_plough = 0.0, farm_canals = 0.0;
+    };
+    std::unordered_map<int32_t, PeopleAggregate> p_agg;
+    bool any_hungry = false;
+    int64_t trouble_group_count = 0, drifting_group_count = 0;
     for (const auto &g : so.groups) {
-        Dictionary e;
-        e["id"] = g.id;
-        e["cell"] = g.cell;
-        e["direction"] = g.cell >= 0 && g.cell < cells ? to_godot(s.grid->center(g.cell)) : Vector3();
-        e["population"] = g.population;
-        e["fishing_water"] = static_cast<size_t>(groups.size()) < s.fishing_water.size() && s.fishing_water[groups.size()];
-        e["on_river"] = static_cast<size_t>(groups.size()) < s.river_homes.size() && s.river_homes[groups.size()];
-        e["farming"] = g.way == core::Way::Farming;
-        e["way"] = static_cast<int>(g.way);
-        e["people"] = g.people;
-        e["raided_years"] = g.raided_years;
-        e["first_crop"] = g.first_crop;
-        e["stores_years"] = g.population > 0.0 ? g.stores / g.population : 0.0;
-        e["food_year"] = g.food_year;
-        e["ration_ahead"] = g.ration_ahead;
-        e["harvest_outlook"] = g.harvest_outlook;
-        e["last_harvest_ratio"] = g.last_harvest_ratio;
-        e["hunger"] = g.hunger;
-        e["hungry_seasons"] = g.hungry_seasons;
-        e["season_rain"] = g.season_rain;
-        e["season_river"] = g.season_river;
-        e["season_warm_c"] = g.season_warm_c;
-        e["food"] = g.last_food.total;
-        e["place"] = String::utf8(g.place.c_str());
-        e["problem"] = g.problem;
-        e["trouble_stage"] = static_cast<int>(core::group_trouble_stage(g));
-        e["parent"] = g.parent;
-        e["founded_years"] = g.founded_years;
-        // Sprint 8: above the flood line, and the side they built toward.
-        e["above_flood"] = g.above_flood();
-        e["above_flood_years"] = g.above_flood_years;
-        e["uphill_direction"] = g.uphill >= 0 && g.uphill < cells ? to_godot(s.grid->center(g.uphill)) : Vector3();
-        // Sprint 9: out of touch with its people, and living differently from them.
-        e["apart_since"] = g.apart_since;
-        e["diverged_since"] = g.diverged_since;
-        e["divergence"] = g.divergence;
-        // Sprint 11: its goods are fetched on demand (get_economy): too heavy for every state.
-        e["level"] = groups.size() < static_cast<int64_t>(s.settlement_levels.size()) ? s.settlement_levels[static_cast<size_t>(groups.size())] : 2;
-        e["home"] = static_cast<int>(g.survival.home);
-        e["hearth"] = g.survival.fire;
-        e["insulated"] = g.survival.insulated;
-        e["provision"] = static_cast<int>(g.survival.provision);
-        e["cache_cell"] = g.survival.cache_cell;
-        if (g.survival.cache_cell >= 0)
-            e["cache_direction"] = to_godot(s.grid->center(g.survival.cache_cell));
-        // Knowledge travels: what the village shows of its people's culture.
-        {
-            int32_t shown = 0, held = 0;
-            for (int k = 0; k < core::culture::kPractices; ++k)
-                if (g.culture.use[k] >= core::culture::kShown) shown |= 1 << k;
-            const core::People *gp = so.people_of(g.people);
-            if (gp)
-                for (int b = 0; b < core::culture::kBeliefs; ++b)
-                    if (gp->culture.belief[b] >= core::culture::kBeliefHeld) held |= 1 << b;
-            const auto found = missions.find(g.people);
-            e["inspire"] = so.inspiration_options(g, gp, found == missions.end() ? 0 : found->second);
-            e["council"] = gp && gp->culture.coordination >= core::culture::kEldersFrom;
-            e["practices"] = shown;                              // bit per culture::Practice in use
-            e["stone"] = static_cast<int64_t>(g.culture.stone);  // bit per practice built of stone
-            e["beliefs"] = held;                                 // their people's beliefs (bit per culture::Belief)
-            e["polity"] = gp ? static_cast<int>(gp->culture.polity) : 0;
-            e["seat"] = gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id;
+        PeopleAggregate &agg = p_agg[g.people];
+        if (!agg.biggest || g.population > agg.biggest->population) agg.biggest = &g;
+        if (g.hunger > 0.1) {
+            agg.has_hunger = true;
+            any_hungry = true;
         }
-        groups.push_back(e);
+        if (g.way == core::Way::Farming && g.people >= 0) {
+            agg.farm_total += g.population;
+            if (g.culture.use[1] >= core::culture::kShown) agg.farm_canals += g.population;
+            if (g.culture.use[2] >= core::culture::kShown) agg.farm_plough += g.population;
+        }
+        if (g.problem >= 0) {
+            const int stage = static_cast<int>(core::group_trouble_stage(g));
+            if (stage == 1 || stage == 2) ++trouble_group_count;
+        }
+        if (g.apart_since >= 0.0 && g.diverged_since >= 0.0) ++drifting_group_count;
+    }
+
+    Array groups, problems, weather;
+    const int cells = s.grid ? s.grid->cell_count() : 0;
+    if (include_bulk) {
+        std::unordered_map<int, int> missions;
+        if (so.acumen >= core::Society::cost(8)) {
+            for (const auto &link : so.contacts) {
+                const int mask = core::Society::envoy_options(link);
+                missions[link.a] |= mask;
+                missions[link.b] |= mask;
+            }
+        }
+        groups.resize(static_cast<int64_t>(so.groups.size()));
+        for (size_t i = 0; i < so.groups.size(); ++i)
+            groups[static_cast<int64_t>(i)] = group_to_dict(s, i, so.groups[i], missions);
     }
     for (const auto &p : so.problems) {
         Dictionary e;
@@ -2136,7 +2833,11 @@ Dictionary SimCore::get_state() const {
         e["wet"] = v.rain_mm > 0.0 ? v.ground : 0.0;
         weather.push_back(e);
     }
-    society["groups"] = groups;
+    if (include_bulk) society[K.groups] = groups;
+    society["group_count"] = static_cast<int64_t>(so.groups.size());
+    society["any_hungry"] = any_hungry;
+    society["trouble_group_count"] = trouble_group_count;
+    society["drifting_group_count"] = drifting_group_count;
     society["problems"] = problems;
     society["events"] = weather;
     // Sprint 7: the peoples and their dials, contacts and routes, marks on
@@ -2146,7 +2847,7 @@ Dictionary SimCore::get_state() const {
     for (const auto &k : s.people_looks) looks[k.people] = &k;
     for (const auto &p : so.peoples) {
         Dictionary e;
-        e["id"] = p.id;
+        e[K.id] = p.id;
         // Its look, a fixed layout (integers as floats): 0 roof, 1 roof_from, 2 wall, 3 roofing, 4 wash,
         // 5 hue, 6 trim_light, 7 accent_hue, 8 accent_from, 9 drift, 10..14 practice_from, 15 faith.
         if (const auto lk = looks.find(p.id); lk != looks.end()) {
@@ -2166,33 +2867,42 @@ Dictionary SimCore::get_state() const {
             w[9] = k.drift;
             for (int q = 0; q < core::culture::kPractices; ++q) w[10 + q] = static_cast<float>(k.practice_from[static_cast<size_t>(q)]);
             w[15] = static_cast<float>(k.faith);
-            e["look"] = look;
+            e[K.look] = look;
         }
-        e["name"] = String::utf8(core::people_label(so, sp, p.id).c_str());
-        e["own_name"] = String::utf8(p.name.c_str());
-        e["renamed"] = p.renamed;
-        e["parent"] = p.parent;
-        e["founded_years"] = p.founded_years;
-        e["direction"] = to_godot(p.home);
-        e["barrier"] = String::utf8(p.barrier.c_str());
-        e["origin"] = String::utf8(p.origin.c_str());
-        e["way"] = static_cast<int>(p.way);
-        e["way_name"] = String(core::life_way_name(p.way));
-        e["food"] = String(core::life_way_food(p.way));
-        e["salt"] = p.salt;
-        e["salt_traded"] = p.salt_traded;
-        e["groups"] = p.groups;
+        e[K.name] = String::utf8(core::people_label(so, sp, p.id).c_str());
+        e[K.own_name] = String::utf8(p.name.c_str());
+        e[K.renamed] = p.renamed;
+        e[K.parent] = p.parent;
+        e[K.founded_years] = p.founded_years;
+        e[K.direction] = to_godot(p.home);
+        e[K.barrier] = String::utf8(p.barrier.c_str());
+        e[K.origin] = String::utf8(p.origin.c_str());
+        e[K.way] = static_cast<int>(p.way);
+        e[K.way_name] = String(core::life_way_name(p.way));
+        e[K.food] = String(core::life_way_food(p.way));
+        e[K.salt] = p.salt;
+        e[K.salt_traded] = p.salt_traded;
+        e[K.groups] = p.groups;
         const core::ScoreSample sc = core::score_people(so, p.id, s.era_years);
-        e["population"] = sc.population;
-        e["poorest"] = sc.poorest;
-        e["happiness"] = sc.happiness;
-        // Where most of them live now: their biggest place.
-        const core::Group *big = nullptr;
-        for (const auto &g : so.groups)
-            if (g.people == p.id && (!big || g.population > big->population)) big = &g;
-        e["heart"] = big && big->cell >= 0 && big->cell < cells ? to_godot(s.grid->center(big->cell)) : to_godot(p.home);
-        e["sail_since"] = p.sail_since;  // sprint 11
-        // Knowledge travels: its culture is fetched on demand (get_culture), like a village's goods.
+        e[K.population] = sc.population;
+        e[K.poorest] = sc.poorest;
+        e[K.happiness] = sc.happiness;
+        const auto ag = p_agg.find(p.id);
+        const core::Group *big = ag != p_agg.end() ? ag->second.biggest : nullptr;
+        e[K.heart] = big && big->cell >= 0 && big->cell < cells ? to_godot(s.grid->center(big->cell)) : to_godot(p.home);
+        e[K.sail_since] = p.sail_since;  // sprint 11
+        e[K.has_hunger] = ag != p_agg.end() && ag->second.has_hunger;
+        int field_pattern = -1;
+        if (ag != p_agg.end() && ag->second.farm_total > 0.0) {
+            const double all = std::max(ag->second.farm_total, 1e-6);
+            if (ag->second.farm_canals >= 0.5 * all && ag->second.farm_canals >= ag->second.farm_plough)
+                field_pattern = 2;
+            else if (ag->second.farm_plough >= 0.5 * all)
+                field_pattern = 1;
+            else
+                field_pattern = 0;
+        }
+        e[K.field_pattern] = field_pattern;
         peoples.push_back(e);
     }
     for (const auto &c : so.contacts) {
@@ -2319,43 +3029,10 @@ Dictionary SimCore::get_state() const {
         e["dried"] = dried;
         moves.push_back(e);
     }
-    // Sprint 9: the land each people uses: the cells, their corners, and the outline's edges.
     {
-        const core::LandUse &lu = s.society.land;
-        Dictionary land;
-        PackedInt32Array cell_ids, people_ids, other_ids, corner_counts, edge_people;
-        PackedVector3Array centers, corners, edge_a, edge_b, edge_in;
-        uint64_t key = lu.cell.size();  // unsigned: it wraps, never overflows
-        for (size_t i = 0; i < lu.cell.size(); ++i) {
-            const int c = lu.cell[i];
-            cell_ids.push_back(c);
-            people_ids.push_back(lu.people[i]);
-            other_ids.push_back(lu.other[i]);
-            key = key * 1000003u + static_cast<uint64_t>(c) * 131u + static_cast<uint64_t>(lu.people[i]) * 7u +
-                  static_cast<uint64_t>(static_cast<int64_t>(lu.other[i]));
-            centers.push_back(to_godot(s.grid->center(c)));
-            const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
-            corner_counts.push_back(n);
-            for (int k = 0; k < n; ++k) corners.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
-        }
-        for (size_t i = 0; i < lu.edge_a.size(); ++i) {
-            edge_a.push_back(to_godot(lu.edge_a[i]));
-            edge_b.push_back(to_godot(lu.edge_b[i]));
-            edge_people.push_back(lu.edge_people[i]);
-            edge_in.push_back(to_godot(s.grid->center(lu.edge_inside[i])));
-        }
-        land["cells"] = cell_ids;
-        land["people"] = people_ids;
-        land["other"] = other_ids;
-        land["centers"] = centers;
-        land["corners"] = corners;
-        land["corner_counts"] = corner_counts;
-        land["edge_a"] = edge_a;
-        land["edge_b"] = edge_b;
-        land["edge_people"] = edge_people;
-        land["edge_inside"] = edge_in;
-        land["key"] = static_cast<int64_t>(key);
-        society["land_use"] = land;
+        const uint64_t lu_key = compute_land_use_key(s.society.land);
+        society["land_use_key"] = static_cast<int64_t>(lu_key);
+        if (include_bulk) society["land_use"] = get_land_use();
     }
     society["peoples"] = peoples;
     society["contacts"] = contacts;
@@ -2440,27 +3117,52 @@ Dictionary SimCore::get_state() const {
         society["routes_open"] = open;
         society["routes_by_sea"] = sea;
         society["storm_until"] = so.storm_until;
-        uint64_t town_key = static_cast<uint64_t>(so.season) * 1000003u ^ key;
-        for (const core::Group &g : so.groups) {
-            town_key = town_key * 131u + static_cast<uint64_t>(g.id) * 17u +
-                       static_cast<uint64_t>(g.econ.specialty + 2) * 3u +
-                       static_cast<uint64_t>(g.econ.flow.storm_blocked_goods) * 7u +
-                       static_cast<uint64_t>(g.econ.flow.storm_draw_goods) * 11u +
-                       static_cast<uint64_t>(g.econ.flow.local_shift_goods) * 19u +
-                       (g.econ.flow.sea_closed_by_storm ? 29u : 0u) + (g.econ.flow.local_work_shift ? 43u : 0u);
-            for (int k = 0; k < core::economy::kKinds; ++k) {
-                town_key = town_key * 31u +
-                           static_cast<uint64_t>(std::round(g.econ.stock[k] * 0.25)) +
-                           static_cast<uint64_t>(std::round(g.econ.flow.imported_stock[k] * 0.25)) * 3u +
-                           static_cast<uint64_t>(std::round((g.econ.flow.port_sea_in[k] + g.econ.flow.port_sea_out[k]) * 2.0)) * 5u +
-                           static_cast<uint64_t>(std::round(g.econ.flow.season_made[k] * 0.5)) * 13u +
-                           static_cast<uint64_t>(std::round(g.econ.flow.reserve_draw[k] * 2.0)) * 23u;
+        if (include_bulk) {
+            uint64_t town_key = static_cast<uint64_t>(so.season) * 1000003u ^ key;
+            for (const core::Group &g : so.groups) {
+                town_key = town_key * 131u + static_cast<uint64_t>(g.id) * 17u +
+                           static_cast<uint64_t>(g.econ.specialty + 2) * 3u +
+                           static_cast<uint64_t>(g.econ.flow.storm_blocked_goods) * 7u +
+                           static_cast<uint64_t>(g.econ.flow.storm_draw_goods) * 11u +
+                           static_cast<uint64_t>(g.econ.flow.local_shift_goods) * 19u +
+                           (g.econ.flow.sea_closed_by_storm ? 29u : 0u) + (g.econ.flow.local_work_shift ? 43u : 0u);
+                for (int k = 0; k < core::economy::kKinds; ++k) {
+                    town_key = town_key * 31u +
+                               static_cast<uint64_t>(std::round(g.econ.stock[k] * 0.25)) +
+                               static_cast<uint64_t>(std::round(g.econ.flow.imported_stock[k] * 0.25)) * 3u +
+                               static_cast<uint64_t>(std::round((g.econ.flow.port_sea_in[k] + g.econ.flow.port_sea_out[k]) * 2.0)) * 5u +
+                               static_cast<uint64_t>(std::round(g.econ.flow.season_made[k] * 0.5)) * 13u +
+                               static_cast<uint64_t>(std::round(g.econ.flow.reserve_draw[k] * 2.0)) * 23u;
+                }
             }
+            society["town_activity_key"] = static_cast<int64_t>(town_key);
         }
-        society["town_activity_key"] = static_cast<int64_t>(town_key);
     }
     society["river_moves_made"] = so.next_river_move;  // never falls (old moves are dropped after 300 years)
     society["river_season"] = so.season;
+    {
+        int64_t rcount = 0;
+        uint64_t rpass = core::kFnvOffset, rcol = core::kFnvOffset, geometry = core::kFnvOffset;
+        PackedByteArray populated;
+        populated.resize(static_cast<int64_t>(s.rivers.size()));
+        uint8_t *flags = populated.ptrw();
+        for (const auto &r : s.rivers) {
+            if (r.cell < 0 || r.cell >= cells || r.to < 0 || r.to >= cells) continue;
+            flags[rcount++] = r.populated ? 1 : 0;
+            core::fnv1a(geometry, &r.cell, sizeof(r.cell));
+            core::fnv1a(geometry, &r.to, sizeof(r.to));
+            const uint8_t pbyte = static_cast<uint8_t>(r.passage);
+            core::fnv1a(rpass, &pbyte, 1);
+            core::fnv1a(rcol, &r.ratio, sizeof(r.ratio));
+            core::fnv1a(rcol, &pbyte, 1);
+        }
+        populated.resize(rcount);
+        society["river_populated"] = populated;
+        society["river_geometry_key"] = static_cast<int64_t>(geometry);
+        society["river_count"] = rcount;
+        society["river_passage_key"] = static_cast<int64_t>(rpass);
+        society["river_colour_key"] = static_cast<int64_t>(rcol);
+    }
     uint64_t voice_key = static_cast<uint64_t>(so.next_voice);  // unsigned: it wraps, never overflows
     for (const auto &v : so.voices) voice_key = voice_key * 31u + (v.resolved ? 1u : 0u);
     society["voice_key"] = static_cast<int64_t>(voice_key);
@@ -2745,6 +3447,36 @@ Array SimCore::get_mesh_arrays() const {
     return mesh_to_arrays(core::build_globe_mesh(*held_->grid));
 }
 
+// HexGrid emits neighbouring triangles in strips on each of the 20 faces.
+// Keep their order and original cell IDs, but let Godot cull the strips
+// independently for both the camera and each directional shadow cascade.
+Array SimCore::get_smooth_tiles() const {
+    Array tiles;
+    if (!held_->has_planet) return tiles;
+    const auto globe = core::build_smooth_globe_mesh(*held_->grid);
+    const size_t strip = 3 * std::max<size_t>(1024, globe.indices.size() / (3 * 80));
+    std::vector<int> local(globe.center_count, -1);
+    for (size_t begin = 0; begin < globe.indices.size(); begin += strip) {
+        const size_t end = std::min(begin + strip, globe.indices.size());
+        core::GlobeMesh tile{};
+        tile.indices.reserve(end - begin);
+        for (size_t i = begin; i < end; ++i) {
+            const int c = globe.indices[i];
+            if (local[c] < 0) {
+                local[c] = tile.center_count++;
+                const auto pos = globe.positions.begin() + 3 * c;
+                const auto attr = globe.custom.begin() + 4 * c;
+                tile.positions.insert(tile.positions.end(), pos, pos + 3);
+                tile.custom.insert(tile.custom.end(), attr, attr + 4);
+            }
+            tile.indices.push_back(local[c]);
+        }
+        tiles.push_back(mesh_to_arrays(tile));
+        for (size_t i = begin; i < end; ++i) local[globe.indices[i]] = -1;
+    }
+    return tiles;
+}
+
 Array SimCore::get_smooth_mesh_arrays() const {
     if (!held_->has_planet) {
         Array arrays;
@@ -2822,18 +3554,21 @@ Dictionary SimCore::get_arrow_cells(int level) const {
 }
 
 int SimCore::cell_at(const Vector3 &direction) const {
-    if (!held_->has_planet) return -1;
-    return held_->grid->cell_at(to_core(direction));
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    if (!snap->has_planet || !snap->grid) return -1;
+    return snap->grid->cell_at(to_core(direction));
 }
 
 Vector3 SimCore::cell_center(int cell) const {
-    if (!held_->has_planet || cell < 0 || cell >= held_->grid->cell_count()) return Vector3();
-    return to_godot(held_->grid->center(cell));
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    if (!snap->has_planet || !snap->grid || cell < 0 || cell >= snap->grid->cell_count()) return Vector3();
+    return to_godot(snap->grid->center(cell));
 }
 
 Dictionary SimCore::map_samples(const PackedVector3Array &dirs, bool with_height) const {
     Dictionary d;
-    const core::Snapshot &s = *held_;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     PackedInt32Array cells;
     PackedFloat32Array height;
     if (!s.has_planet || !s.grid) return d;
@@ -2850,9 +3585,11 @@ Dictionary SimCore::map_samples(const PackedVector3Array &dirs, bool with_height
     return d;
 }
 
-Ref<Image> SimCore::continent_map_image(const Vector3 &center, double half_span_km, int px,
-                                       const PackedColorArray &people_colours, double tint) const {
-    const core::Snapshot &s = *held_;
+Ref<Image> SimCore::render_continent_map(const Vector3 &center, double half_span_km, int px,
+                                             const PackedColorArray &people_colours, double tint,
+                                             bool draw_villages) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     px = std::clamp(px, 8, 512);
     PackedByteArray data;
     data.resize(static_cast<int64_t>(px) * px * 4);
@@ -2865,9 +3602,11 @@ Ref<Image> SimCore::continent_map_image(const Vector3 &center, double half_span_
     if (core::length(north) < 1e-6) north = to_core(Vector3(0, 0, -1));
     north = core::normalize(north);
     const core::Vec3 east = core::normalize(core::cross(north, c));
-    std::unordered_map<int32_t, int32_t> owner;
+    const int n_cells = s.grid->cell_count();
+    std::vector<int32_t> owner(static_cast<size_t>(n_cells), -1);
     const core::LandUse &lu = s.society.land;
-    for (size_t i = 0; i < lu.cell.size() && i < lu.people.size(); ++i) owner[lu.cell[i]] = lu.people[i];
+    for (size_t i = 0; i < lu.cell.size() && i < lu.people.size(); ++i)
+        if (lu.cell[i] >= 0 && lu.cell[i] < n_cells) owner[static_cast<size_t>(lu.cell[i])] = lu.people[i];
     const double ang = half_span_km / R;
     uint8_t *out = data.ptrw();
     auto mix = [](double a, double b, double t) { return a + (b - a) * std::clamp(t, 0.0, 1.0); };
@@ -2894,10 +3633,10 @@ Ref<Image> SimCore::continent_map_image(const Vector3 &center, double half_span_
                 cr = mix(mix(0.42, 0.62, t), 0.92, snow);
                 cg = mix(mix(0.56, 0.55, t), 0.92, snow);
                 cb = mix(mix(0.32, 0.40, t), 0.90, snow);
-                const int cell = s.grid->cell_at(d);
-                const auto it = owner.find(cell);
-                if (it != owner.end() && !people_colours.is_empty()) {
-                    const Color pc = people_colours[it->second % people_colours.size()];
+                const int cell = ids[0];
+                const int32_t own = cell >= 0 && cell < n_cells ? owner[static_cast<size_t>(cell)] : -1;
+                if (own >= 0 && !people_colours.is_empty()) {
+                    const Color pc = people_colours[own % people_colours.size()];
                     cr = mix(cr, pc.r, tint);
                     cg = mix(cg, pc.g, tint);
                     cb = mix(cb, pc.b, tint);
@@ -2909,12 +3648,65 @@ Ref<Image> SimCore::continent_map_image(const Vector3 &center, double half_span_
             p[2] = static_cast<uint8_t>(std::clamp(cb, 0.0, 1.0) * 255.0);
             p[3] = 255;
         }
+    if (draw_villages) {
+        // Plot village markers matching ContinentMap.to_map() using the Godot-frame east/north convention.
+        const Vector3 g_up = center.normalized();
+        Vector3 g_north = Vector3(0, 1, 0) - g_up * g_up.dot(Vector3(0, 1, 0));
+        if (g_north.length() < 1e-5f) g_north = Vector3(0, 0, -1);
+        g_north.normalize();
+        const Vector3 g_east = g_north.cross(g_up);
+        const int64_t ncols = people_colours.size();
+        for (const core::Group &g : s.society.groups) {
+            if (g.cell < 0 || g.cell >= n_cells) continue;
+            const Vector3 dn = to_godot(s.grid->center(g.cell)).normalized();
+            const double r_ang = g_up.angle_to(dn);
+            Vector3 t = dn - g_up * g_up.dot(dn);
+            double vx = 0.0, vy = 0.0;
+            if (t.length() >= 1e-9f) {
+                t.normalize();
+                vx = r_ang * t.dot(g_east);
+                vy = r_ang * t.dot(g_north);
+            }
+            const int ix = static_cast<int>((vx / ang + 1.0) * 0.5 * px);
+            const int iy = static_cast<int>((1.0 - vy / ang) * 0.5 * px);
+            if (ix < 1 || iy < 1 || ix >= px - 1 || iy >= px - 1) continue;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    uint8_t *q = out + (static_cast<size_t>(iy + dy) * px + (ix + dx)) * 4;
+                    q[0] = 20;
+                    q[1] = 15;
+                    q[2] = 13;
+                    q[3] = 255;
+                }
+            }
+            if (ncols > 0) {
+                const int64_t pi = ((static_cast<int64_t>(g.people) % ncols) + ncols) % ncols;
+                const Color lc = lightened_color(people_colours[pi], 0.35f);
+                uint8_t *q = out + (static_cast<size_t>(iy) * px + ix) * 4;
+                q[0] = static_cast<uint8_t>(std::clamp(lc.r, 0.0f, 1.0f) * 255.0f);
+                q[1] = static_cast<uint8_t>(std::clamp(lc.g, 0.0f, 1.0f) * 255.0f);
+                q[2] = static_cast<uint8_t>(std::clamp(lc.b, 0.0f, 1.0f) * 255.0f);
+                q[3] = 255;
+            }
+        }
+    }
     return Image::create_from_data(px, px, false, Image::FORMAT_RGBA8, data);
+}
+
+Ref<Image> SimCore::continent_map_image(const Vector3 &center, double half_span_km, int px,
+                                          const PackedColorArray &people_colours, double tint) const {
+    return render_continent_map(center, half_span_km, px, people_colours, tint, false);
+}
+
+Ref<Image> SimCore::continent_map_image_with_villages(const Vector3 &center, double half_span_km, int px,
+                                                        const PackedColorArray &people_colours, double tint) const {
+    return render_continent_map(center, half_span_km, px, people_colours, tint, true);
 }
 
 Dictionary SimCore::cell_info(int cell) const {
     Dictionary d;
-    const core::Snapshot &s = *held_;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     if (!s.has_planet || cell < 0 || cell >= s.grid->cell_count()) return d;
     d["cell"] = cell;
     d["direction"] = to_godot(s.grid->center(cell));  // sprint 10: tool runs aim at a district
@@ -3057,4 +3849,155 @@ PackedStringArray SimCore::biome_names() {
     PackedStringArray a;
     for (int i = 0; i < core::kBiomeCount; ++i) a.push_back(core::biome_name(i));
     return a;
+}
+
+void SimCore::sync_village_people_texture(const Ref<ImageTexture> &tex) {
+    if (tex.is_null()) return;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet) return;
+    constexpr int W = 256;
+    constexpr int N = W * W;
+    uint64_t h = core::kFnvOffset;
+    const uint64_t tid = static_cast<uint64_t>(tex->get_instance_id());
+    core::fnv1a(h, &tid, sizeof(tid));
+    const auto &groups = s.society.groups;
+    const size_t cnt = groups.size();
+    core::fnv1a(h, &cnt, sizeof(cnt));
+    for (const core::Group &g : groups) {
+        const int32_t pair[2] = {g.id, g.people};
+        core::fnv1a(h, pair, sizeof(pair));
+    }
+    if (h == village_people_hash_ && village_people_tex_.image.is_valid()) return;
+    village_people_hash_ = h;
+    if (village_people_tex_.image.is_null() || village_people_tex_.width != W || village_people_tex_.height != W ||
+        village_people_tex_.format != Image::FORMAT_RG8) {
+        village_people_tex_.image = Image::create_empty(W, W, false, Image::FORMAT_RG8);
+        village_people_tex_.width = W;
+        village_people_tex_.height = W;
+        village_people_tex_.format = Image::FORMAT_RG8;
+    }
+    uint8_t *dst = village_people_tex_.image->ptrw();
+    std::memset(dst, 0, static_cast<size_t>(N) * 2);
+    for (const core::Group &g : groups) {
+        if (g.id < 0) continue;
+        const int gid = g.id % N;
+        const int v = std::clamp(g.people + 1, 0, 65535);
+        dst[gid * 2] = static_cast<uint8_t>(v & 255);
+        dst[gid * 2 + 1] = static_cast<uint8_t>((v >> 8) & 255);
+    }
+    tex->update(village_people_tex_.image);
+}
+
+void SimCore::sync_village_food_texture(const Ref<ImageTexture> &tex) {
+    if (tex.is_null()) return;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet) return;
+    constexpr int W = 256;
+    constexpr int N = W * W;
+    uint64_t h = core::kFnvOffset;
+    const uint64_t tid = static_cast<uint64_t>(tex->get_instance_id());
+    core::fnv1a(h, &tid, sizeof(tid));
+    const auto &groups = s.society.groups;
+    const size_t cnt = groups.size();
+    core::fnv1a(h, &cnt, sizeof(cnt));
+    for (const core::Group &g : groups) {
+        const int32_t fl = g.hunger > 0.1 ? 2 : (g.food_year < 0.95 ? 1 : 0);
+        const int32_t pair[2] = {g.id, fl};
+        core::fnv1a(h, pair, sizeof(pair));
+    }
+    if (h == village_food_hash_ && village_food_tex_.image.is_valid()) return;
+    village_food_hash_ = h;
+    if (village_food_tex_.image.is_null() || village_food_tex_.width != W || village_food_tex_.height != W ||
+        village_food_tex_.format != Image::FORMAT_R8) {
+        village_food_tex_.image = Image::create_empty(W, W, false, Image::FORMAT_R8);
+        village_food_tex_.width = W;
+        village_food_tex_.height = W;
+        village_food_tex_.format = Image::FORMAT_R8;
+    }
+    uint8_t *dst = village_food_tex_.image->ptrw();
+    std::memset(dst, 0, static_cast<size_t>(N));
+    static constexpr uint8_t kFoodBytes[4] = {0, 85, 170, 255};
+    for (const core::Group &g : groups) {
+        if (g.id < 0) continue;
+        const int gid = g.id % N;
+        const int fl = g.hunger > 0.1 ? 2 : (g.food_year < 0.95 ? 1 : 0);
+        dst[gid] = kFoodBytes[fl];
+    }
+    tex->update(village_food_tex_.image);
+}
+
+Ref<ImageTexture> SimCore::sync_river_state_texture(const Ref<ImageTexture> &tex) {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid) return tex;
+    const int n = s.grid->cell_count();
+    constexpr int W = 512;  // RiverMask.DATA_WIDTH
+    std::vector<float> ratios;
+    std::vector<uint8_t> passages;
+    ratios.reserve(s.rivers.size());
+    passages.reserve(s.rivers.size());
+    for (const auto &r : s.rivers) {
+        if (r.cell < 0 || r.cell >= n || r.to < 0 || r.to >= n) continue;
+        ratios.push_back(r.ratio);
+        passages.push_back(static_cast<uint8_t>(r.passage));
+    }
+    if (ratios.empty()) return tex;
+    const int count = static_cast<int>(ratios.size());
+    const int H = (count + W - 1) / W;
+    const bool recreate = tex.is_null() || river_state_tex_.image.is_null() || river_state_tex_.height != H ||
+                          tex->get_height() != H || tex->get_width() != W;
+    if (river_state_tex_.image.is_null() || river_state_tex_.width != W || river_state_tex_.height != H ||
+        river_state_tex_.format != Image::FORMAT_RGF) {
+        river_state_tex_.image = Image::create_empty(W, H, false, Image::FORMAT_RGF);
+        river_state_tex_.width = W;
+        river_state_tex_.height = H;
+        river_state_tex_.format = Image::FORMAT_RGF;
+    }
+    float *dst = reinterpret_cast<float *>(river_state_tex_.image->ptrw());
+    std::memset(dst, 0, static_cast<size_t>(W) * H * 2 * sizeof(float));
+    for (int i = 0; i < count; ++i) {
+        dst[i * 2] = ratios[static_cast<size_t>(i)];
+        dst[i * 2 + 1] = static_cast<float>(passages[static_cast<size_t>(i)]);
+    }
+    if (recreate) {
+        return ImageTexture::create_from_image(river_state_tex_.image);
+    }
+    tex->update(river_state_tex_.image);
+    return tex;
+}
+
+double SimCore::get_river_ratio(int index) const {
+    if (index < 0) return -1.0;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid) return -1.0;
+    const int n = s.grid->cell_count();
+    int idx = 0;
+    for (const auto &r : s.rivers) {
+        if (r.cell < 0 || r.cell >= n || r.to < 0 || r.to >= n) continue;
+        if (idx == index) return static_cast<double>(r.ratio);
+        ++idx;
+    }
+    return -1.0;
+}
+
+double SimCore::soundscape_hearth_presence(const Vector3 &focus, double radius_km, bool fire_active,
+                                           int bearer_id) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid) return 0.0;
+    const Vector3 f = focus.normalized();
+    const int n = s.grid->cell_count();
+    double best = 0.0;
+    for (const core::Group &g : s.society.groups) {
+        if (g.cell < 0 || g.cell >= n) continue;
+        const bool keeper = fire_active && g.id == bearer_id;
+        if (!keeper && !g.survival.fire) continue;
+        const double km = static_cast<double>(f.angle_to(to_godot(s.grid->center(g.cell)))) * radius_km;
+        const double presence = std::exp(-km / (keeper ? 65.0 : 20.0)) * (keeper ? 0.72 : 0.32);
+        if (presence > best) best = presence;
+    }
+    return best;
 }

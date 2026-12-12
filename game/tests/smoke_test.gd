@@ -45,6 +45,18 @@ func _initialize() -> void:
 	var smooth: Array = sim.get_smooth_mesh_arrays()
 	_check((smooth[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() == 10242, "smooth mesh: one vertex per cell")
 	_check((smooth[Mesh.ARRAY_INDEX] as PackedInt32Array).size() == 3 * 20480, "smooth mesh: one triangle per corner")
+	# Tiles must cover the same triangles, with the same winding and texture IDs.
+	var original: PackedInt32Array = smooth[Mesh.ARRAY_INDEX]
+	var offset := 0
+	var match_grid := true
+	for tile in sim.get_smooth_tiles():
+		var ids: PackedFloat32Array = tile[Mesh.ARRAY_CUSTOM0]
+		for i in tile[Mesh.ARRAY_INDEX]:
+			var cell_id := int(ids[4 * i])
+			match_grid = match_grid and offset < original.size() and original[offset] == cell_id \
+				and tile[Mesh.ARRAY_VERTEX][i] == smooth[Mesh.ARRAY_VERTEX][cell_id]
+			offset += 1
+	_check(match_grid and offset == original.size(), "smooth tiles preserve the complete globe")
 	# Green means life: True colour has none until life exists.
 	_check(Palette.greens_in_true_colour().is_empty(), "no green hue in the True colour palette")
 	var arrays: Array = sim.get_mesh_arrays()

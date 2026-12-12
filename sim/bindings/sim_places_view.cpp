@@ -1,0 +1,1488 @@
+#include "sim_core.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <deque>
+#include <limits>
+#include <unordered_map>
+#include <unordered_set>
+
+#include <godot_cpp/classes/mesh.hpp>
+
+#include "societas/sim/region.h"
+#include "societas/sim/ruins.h"
+
+using namespace godot;
+using namespace societas_bindings;
+namespace core = societas;
+
+namespace {
+
+inline uint64_t corner_key_10k(const Vector3 &v) {
+    const int64_t x = static_cast<int64_t>(std::round(static_cast<double>(v.x) * 10000.0));
+    const int64_t y = static_cast<int64_t>(std::round(static_cast<double>(v.y) * 10000.0));
+    const int64_t z = static_cast<int64_t>(std::round(static_cast<double>(v.z) * 10000.0));
+    return static_cast<uint64_t>(x & 0x1FFFFF) | (static_cast<uint64_t>(y & 0x1FFFFF) << 21) |
+           (static_cast<uint64_t>(z & 0x1FFFFF) << 42);
+}
+
+inline void frame_at(const Vector3 &dir, Vector3 &up, Vector3 &north, Vector3 &east) {
+    up = dir.normalized();
+    north = Vector3(0, 1, 0) - up * up.dot(Vector3(0, 1, 0));
+    if (north.length() < 1e-5f) north = Vector3(0, 0, -1);
+    north.normalize();
+    east = north.cross(up);
+}
+
+inline Vector3 offset_dir(const Vector3 &c, const Vector3 &north, const Vector3 &east, double x, double y,
+                          double place_scale, double planet_km) {
+    const double s = place_scale / planet_km;
+    return (c + (east * static_cast<real_t>(x) + north * static_cast<real_t>(y)) * static_cast<real_t>(s))
+        .normalized();
+}
+
+inline Vector3 default_village_dir(const core::HexGrid &grid, const core::Group &g, int cells) {
+    if (g.cell < 0 || g.cell >= cells) return Vector3(0, 1, 0);
+    Vector3 at = to_godot(grid.center(g.cell));
+    if (g.above_flood() && g.uphill >= 0 && g.uphill < cells) {
+        const Vector3 up = to_godot(grid.center(g.uphill));
+        if (up != Vector3()) at = at.slerp(up, 0.46f);
+    }
+    return at.normalized();
+}
+
+inline int pop_tier_of(double pop) {
+    return pop >= 900.0 ? 3 : (pop >= 380.0 ? 2 : (pop >= 160.0 ? 1 : 0));
+}
+
+inline int residential_count_of(int level, double pop, int way) {
+    const int tier = std::max(std::clamp(level, 0, 3), pop_tier_of(pop));
+    const double p = std::max(pop, 950.0);
+    const int extra = std::min(15, static_cast<int>(std::floor(std::log(p / 950.0) * 5.5)));
+    static constexpr int kBase[4] = {1, 4, 7, 11};
+    return std::max(1, kBase[tier] + extra - (way == 0 ? 1 : 0));
+}
+
+inline bool project_to_screen(const Vector3 &at, const Vector3 &eye, const Vector3 &forward, const Transform3D &to_camera,
+                              const Projection &projection, const Vector2 &viewport_size, double near_plane,
+                              Vector2 &out) {
+    if (static_cast<double>(forward.dot(at - eye)) < near_plane) return false;
+    if (at.normalized().dot((eye - at).normalized()) < -0.05f) return false;
+    const Vector3 cp = to_camera.xform(at);
+    const Vector4 v = projection.xform(Vector4(cp.x, cp.y, cp.z, 1.0f));
+    if (v.w == 0.0f) return false;
+    out = Vector2((v.x / v.w * 0.5f + 0.5f) * viewport_size.x, (-v.y / v.w * 0.5f + 0.5f) * viewport_size.y);
+    return true;
+}
+
+inline float fposmod_f(float x, float y) {
+    float r = std::fmod(x, y);
+    if (r < 0.0f) r += y;
+    return r;
+}
+
+void append_chaikin_border(const std::deque<Vector3> &pts, bool closed, std::vector<Vector3> &out) {
+    out.clear();
+    const size_t n = pts.size();
+    if (n < 3) {
+        out.assign(pts.begin(), pts.end());
+        return;
+    }
+    if (closed) {
+        const size_t m = n - 1;
+        out.reserve(m * 2 + 1);
+        for (size_t k = 0; k < m; ++k) {
+            const Vector3 &a = pts[k];
+            const Vector3 &b = pts[(k + 1) % m];
+            out.push_back(a.lerp(b, 0.22f).normalized());
+            out.push_back(a.lerp(b, 0.78f).normalized());
+        }
+        if (!out.empty()) out.push_back(out.front());
+    } else {
+        out.reserve(n * 2);
+        out.push_back(pts.front());
+        for (size_t k = 0; k + 1 < n; ++k) {
+            const Vector3 &a = pts[k];
+            const Vector3 &b = pts[k + 1];
+            out.push_back(a.lerp(b, 0.22f).normalized());
+            out.push_back(a.lerp(b, 0.78f).normalized());
+        }
+        out.push_back(pts.back());
+    }
+}
+
+void append_uv_ribbon_no_uv2(const std::vector<Vector3> &pts, double width_km, double planet_km, const Color &col,
+                             PackedVector3Array &verts, PackedColorArray &cols, PackedVector2Array &uvs) {
+    const size_t n = pts.size();
+    if (n < 2) return;
+    const float half = static_cast<float>(width_km * 0.5 / planet_km);
+    std::vector<Vector3> left_pts(n), right_pts(n);
+    std::vector<float> arc(n);
+    float dist = 0.0f;
+    for (size_t k = 0; k < n; ++k) {
+        const Vector3 &p = pts[k];
+        if (k > 0) dist += pts[k - 1].distance_to(p) * 100.0f;
+        arc[k] = dist;
+        const Vector3 up = p.normalized();
+        Vector3 tan_v;
+        if (k > 0) tan_v += (p - pts[k - 1]).normalized();
+        if (k + 1 < n) tan_v += (pts[k + 1] - p).normalized();
+        if (tan_v.length_squared() < 1e-10f)
+            tan_v = up.cross(std::fabs(up.y) < 0.9f ? Vector3(0, 1, 0) : Vector3(1, 0, 0));
+        const Vector3 side = up.cross(tan_v).normalized() * half;
+        left_pts[k] = p - side;
+        right_pts[k] = p + side;
+    }
+    const int64_t base_v = verts.size();
+    const int64_t add_v = static_cast<int64_t>((n - 1) * 6);
+    verts.resize(base_v + add_v);
+    cols.resize(base_v + add_v);
+    uvs.resize(base_v + add_v);
+    Vector3 *wv = verts.ptrw() + base_v;
+    Color *wc = cols.ptrw() + base_v;
+    Vector2 *wu = uvs.ptrw() + base_v;
+    for (size_t k = 0; k + 1 < n; ++k) {
+        const Vector3 &a0 = left_pts[k];
+        const Vector3 &a1 = right_pts[k];
+        const Vector3 &b0 = left_pts[k + 1];
+        const Vector3 &b1 = right_pts[k + 1];
+        const float ua = arc[k];
+        const float ub = arc[k + 1];
+        const size_t o = k * 6;
+        wv[o + 0] = a0;
+        wv[o + 1] = a1;
+        wv[o + 2] = b0;
+        wv[o + 3] = a1;
+        wv[o + 4] = b1;
+        wv[o + 5] = b0;
+        wu[o + 0] = Vector2(ua, 0.0f);
+        wu[o + 1] = Vector2(ua, 1.0f);
+        wu[o + 2] = Vector2(ub, 0.0f);
+        wu[o + 3] = Vector2(ua, 1.0f);
+        wu[o + 4] = Vector2(ub, 1.0f);
+        wu[o + 5] = Vector2(ub, 0.0f);
+        for (size_t v = 0; v < 6; ++v) wc[o + v] = col;
+    }
+}
+
+inline uint64_t quantize_dir_hash(const Vector3 &v) {
+    const int64_t x = static_cast<int64_t>(std::llround(static_cast<double>(v.x) * 100000.0));
+    const int64_t y = static_cast<int64_t>(std::llround(static_cast<double>(v.y) * 100000.0));
+    const int64_t z = static_cast<int64_t>(std::llround(static_cast<double>(v.z) * 100000.0));
+    uint64_t h = core::kFnvOffset;
+    core::fnv1a(h, &x, sizeof(x));
+    core::fnv1a(h, &y, sizeof(y));
+    core::fnv1a(h, &z, sizeof(z));
+    return h;
+}
+
+inline void append_footprint_dirs_xf(const float *m, const AABB &model, std::vector<core::Vec3> &out) {
+    // Column vectors from 16-float column-major/row-major MultiMesh buffer (rows of basis + origin):
+    // m[0..2], m[3] = origin.x; m[4..6], m[7] = origin.y; m[8..10], m[11] = origin.z
+    auto xform = [&](real_t lx, real_t ly, real_t lz) -> Vector3 {
+        return Vector3(m[0] * lx + m[1] * ly + m[2] * lz + m[3],
+                       m[4] * lx + m[5] * ly + m[6] * lz + m[7],
+                       m[8] * lx + m[9] * ly + m[10] * lz + m[11]);
+    };
+    const real_t xs[2] = {model.position.x, model.position.x + model.size.x};
+    const real_t zs[2] = {model.position.z, model.position.z + model.size.z};
+    const real_t y = model.position.y;
+    for (int xi = 0; xi < 2; ++xi)
+        for (int zi = 0; zi < 2; ++zi) out.push_back(core::normalize(to_core(xform(xs[xi], y, zs[zi]))));
+    const Vector3 ctr = model.get_center();
+    out.push_back(core::normalize(to_core(xform(ctr.x, 0.0f, ctr.z))));
+}
+
+inline Transform3D transform_from_buf(const float *m) {
+    return Transform3D(Vector3(m[0], m[4], m[8]), Vector3(m[1], m[5], m[9]), Vector3(m[2], m[6], m[10]),
+                       Vector3(m[3], m[7], m[11]));
+}
+
+}  // namespace
+
+Dictionary SimCore::build_territory_meshes(const Vector3 &center, double radius_km, double exaggeration, bool detail,
+                                           double lift, const String &cache_key, const PackedColorArray &palette,
+                                           double outline_width_km) {
+    Dictionary out;
+    out["wash"] = Array();
+    out["outline"] = Array();
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    const core::LandUse &lu = s.society.land;
+    const size_t n = lu.cell.size();
+    if (!s.has_planet || !s.grid || n == 0 || lu.people.size() != n || lu.other.size() != n || palette.is_empty())
+        return out;
+
+    const core::HexGrid &grid = *s.grid;
+    const int cell_count = grid.cell_count();
+    String key;
+    {
+        std::lock_guard<std::mutex> lock(patch_mutex_);
+        key = cache_key + vformat("|%d|%.6f|%.6f|%.6f|%.3f", patch_side_, patch_center_.x, patch_center_.y,
+                                  patch_center_.z, patch_radius_km_);
+    }
+
+    // 1. Wash fan mesh (using wash_mu_ cache)
+    {
+        std::lock_guard<std::mutex> wlock(wash_mu_);
+        if (key != wash_key_) {
+            wash_key_ = key;
+            wash_at_.clear();
+            wash_points_.clear();
+        }
+        std::vector<int32_t> missing;
+        std::vector<core::Vec3> dirs;
+        for (size_t i = 0; i < n; ++i) {
+            const int32_t c = lu.cell[i];
+            if (c < 0 || c >= cell_count || wash_at_.count(c)) continue;
+            wash_at_[c] = -1;
+            missing.push_back(c);
+            dirs.push_back(core::normalize(grid.center(c)));
+            const int b = grid.neighbor_begin(c), k = grid.neighbor_count(c);
+            for (int j = 0; j < k; ++j) dirs.push_back(core::normalize(grid.corner(grid.cell_corner(b + j))));
+        }
+        if (!dirs.empty()) {
+            const std::vector<core::Vec3> placed =
+                place_on_land_snap(s, center, radius_km, std::move(dirs), exaggeration, detail);
+            size_t at = 0;
+            for (const int32_t c : missing) {
+                wash_at_[c] = static_cast<int32_t>(wash_points_.size());
+                const size_t k = 1 + static_cast<size_t>(grid.neighbor_count(c));
+                for (size_t j = 0; j < k && at < placed.size(); ++j) wash_points_.push_back(to_godot(placed[at++]));
+            }
+        }
+
+        std::unordered_set<uint64_t> border;
+        border.reserve(lu.edge_a.size() * 2);
+        for (const core::Vec3 &v : lu.edge_a) border.insert(corner_key_10k(to_godot(v)));
+        for (const core::Vec3 &v : lu.edge_b) border.insert(corner_key_10k(to_godot(v)));
+
+        const int64_t colours = palette.size();
+        auto colour_of = [&](int32_t id) { return palette[((id % colours) + colours) % colours]; };
+        int64_t tris = 0;
+        for (size_t i = 0; i < n; ++i) {
+            const int32_t c = lu.cell[i];
+            if (c >= 0 && c < cell_count) tris += grid.neighbor_count(c);
+        }
+        PackedVector3Array verts;
+        PackedColorArray cols;
+        PackedVector2Array uvs;
+        PackedFloat32Array custom0;
+        verts.resize(tris * 3);
+        cols.resize(tris * 3);
+        uvs.resize(tris * 3);
+        custom0.resize(tris * 12);
+        Vector3 *wv = verts.ptrw();
+        Color *wc = cols.ptrw();
+        Vector2 *wu = uvs.ptrw();
+        float *w0 = custom0.ptrw();
+        const real_t up = static_cast<real_t>(lift);
+        auto raised = [&](const Vector3 &v) { return v + v.normalized() * up; };
+        int64_t at = 0;
+        bool on_border[16];
+        for (size_t i = 0; i < n; ++i) {
+            const int32_t c = lu.cell[i];
+            if (c < 0 || c >= cell_count) continue;
+            const auto found = wash_at_.find(c);
+            if (found == wash_at_.end() || found->second < 0) continue;
+            const Vector3 *pts = wash_points_.data() + found->second;
+            const int b = grid.neighbor_begin(c), k = std::min(grid.neighbor_count(c), 16);
+            bool any_border = false;
+            for (int j = 0; j < k; ++j) {
+                on_border[j] = border.count(corner_key_10k(to_godot(grid.corner(grid.cell_corner(b + j))))) > 0;
+                any_border = any_border || on_border[j];
+            }
+            const Color c1 = colour_of(lu.people[i]);
+            const bool contested = lu.other[i] >= 0;
+            const Color c2 = contested ? colour_of(lu.other[i]) : c1;
+            const Color tint(c1.r, c1.g, c1.b, 1.0f);
+            const Vector3 mid = raised(pts[0]);
+            const float centre_bw = any_border ? 0.25f : 0.0f;
+            for (int j = 0; j < k; ++j) {
+                const int jb = (j + 1) % k;
+                wv[at] = mid;
+                wv[at + 1] = raised(pts[1 + j]);
+                wv[at + 2] = raised(pts[1 + jb]);
+                wu[at] = Vector2(0.0f, centre_bw);
+                wu[at + 1] = Vector2(1.0f, on_border[j] ? 1.0f : 0.0f);
+                wu[at + 2] = Vector2(1.0f, on_border[jb] ? 1.0f : 0.0f);
+                for (int v = 0; v < 3; ++v) {
+                    wc[at + v] = tint;
+                    float *x = w0 + (at + v) * 4;
+                    x[0] = c2.r;
+                    x[1] = c2.g;
+                    x[2] = c2.b;
+                    x[3] = contested ? 1.0f : 0.0f;
+                }
+                at += 3;
+            }
+        }
+        if (at != tris * 3) {
+            verts.resize(at);
+            cols.resize(at);
+            uvs.resize(at);
+            custom0.resize(at * 4);
+        }
+        if (!verts.is_empty()) {
+            Array wash;
+            wash.resize(Mesh::ARRAY_MAX);
+            wash[Mesh::ARRAY_VERTEX] = verts;
+            wash[Mesh::ARRAY_COLOR] = cols;
+            wash[Mesh::ARRAY_TEX_UV] = uvs;
+            wash[Mesh::ARRAY_CUSTOM0] = custom0;
+            out["wash"] = wash;
+        }
+    }
+
+    // 2. Cartographic outline ribbon mesh (outside wash_mu_)
+    const size_t ne = lu.edge_a.size();
+    if (ne > 0 && lu.edge_b.size() == ne && lu.edge_inside.size() == ne && lu.edge_people.size() == ne) {
+        struct BorderSeg {
+            uint64_t ka, kb;
+            Vector3 a, b;
+        };
+        std::unordered_map<int32_t, std::vector<BorderSeg>> by_people;
+        constexpr float kInset = 0.12f;
+        for (size_t i = 0; i < ne; ++i) {
+            const Vector3 ea = to_godot(lu.edge_a[i]);
+            const Vector3 eb = to_godot(lu.edge_b[i]);
+            const Vector3 ein = to_godot(grid.center(lu.edge_inside[i]));
+            const int32_t pid = lu.edge_people[i];
+            by_people[pid].push_back(BorderSeg{corner_key_10k(ea), corner_key_10k(eb), ea.slerp(ein, kInset),
+                                               eb.slerp(ein, kInset)});
+        }
+        struct ChainMeta {
+            size_t begin;
+            size_t count;
+            int32_t people;
+        };
+        std::vector<core::Vec3> all_dirs;
+        std::vector<ChainMeta> metas;
+        std::vector<Vector3> softened;
+        std::unordered_map<uint64_t, std::vector<size_t>> adj;
+        for (const auto &kv : by_people) {
+            const int32_t pid = kv.first;
+            const std::vector<BorderSeg> &segs = kv.second;
+            adj.clear();
+            adj.reserve(segs.size() * 2);
+            for (size_t i = 0; i < segs.size(); ++i) {
+                adj[segs[i].ka].push_back(i);
+                adj[segs[i].kb].push_back(i);
+            }
+            std::vector<uint8_t> used(segs.size(), 0);
+            for (size_t i = 0; i < segs.size(); ++i) {
+                if (used[i]) continue;
+                used[i] = 1;
+                std::deque<Vector3> pts;
+                pts.push_back(segs[i].a);
+                pts.push_back(segs[i].b);
+                uint64_t start_k = segs[i].ka;
+                uint64_t end_k = segs[i].kb;
+                while (true) {
+                    const auto ait = adj.find(end_k);
+                    if (ait == adj.end()) break;
+                    size_t next_idx = std::numeric_limits<size_t>::max();
+                    for (size_t cand : ait->second) {
+                        if (!used[cand]) {
+                            next_idx = cand;
+                            break;
+                        }
+                    }
+                    if (next_idx == std::numeric_limits<size_t>::max()) break;
+                    used[next_idx] = 1;
+                    const BorderSeg &sn = segs[next_idx];
+                    if (sn.ka == end_k) {
+                        pts.push_back(sn.b);
+                        end_k = sn.kb;
+                    } else {
+                        pts.push_back(sn.a);
+                        end_k = sn.ka;
+                    }
+                }
+                while (true) {
+                    const auto ait = adj.find(start_k);
+                    if (ait == adj.end()) break;
+                    size_t prev_idx = std::numeric_limits<size_t>::max();
+                    for (size_t cand : ait->second) {
+                        if (!used[cand]) {
+                            prev_idx = cand;
+                            break;
+                        }
+                    }
+                    if (prev_idx == std::numeric_limits<size_t>::max()) break;
+                    used[prev_idx] = 1;
+                    const BorderSeg &sp = segs[prev_idx];
+                    if (sp.kb == start_k) {
+                        pts.push_front(sp.a);
+                        start_k = sp.ka;
+                    } else {
+                        pts.push_front(sp.b);
+                        start_k = sp.kb;
+                    }
+                }
+                const bool closed = (start_k == end_k) && pts.size() >= 4;
+                append_chaikin_border(pts, closed, softened);
+                metas.push_back(ChainMeta{all_dirs.size(), softened.size(), pid});
+                for (const Vector3 &pt : softened) all_dirs.push_back(core::normalize(to_core(pt)));
+            }
+        }
+        if (!all_dirs.empty()) {
+            const std::vector<core::Vec3> placed =
+                place_on_land_snap(s, center, radius_km, std::move(all_dirs), exaggeration, detail);
+            PackedVector3Array lverts;
+            PackedColorArray lcols;
+            PackedVector2Array luvs;
+            const double planet_km = std::max(s.params.radius_km, 1.0);
+            const int64_t colours = palette.size();
+            const real_t line_lift = static_cast<real_t>(lift * 1.6);
+            std::vector<Vector3> poly;
+            for (const ChainMeta &cm : metas) {
+                poly.resize(cm.count);
+                for (size_t k = 0; k < cm.count && cm.begin + k < placed.size(); ++k) {
+                    const Vector3 p = to_godot(placed[cm.begin + k]);
+                    poly[k] = p + p.normalized() * line_lift;
+                }
+                const Color pc = palette[((cm.people % colours) + colours) % colours];
+                const Color lc = lightened_color(pc, 0.22f);
+                append_uv_ribbon_no_uv2(poly, outline_width_km, planet_km, Color(lc.r, lc.g, lc.b, 0.96f), lverts,
+                                        lcols, luvs);
+            }
+            if (!lverts.is_empty()) {
+                Array outline;
+                outline.resize(Mesh::ARRAY_MAX);
+                outline[Mesh::ARRAY_VERTEX] = lverts;
+                outline[Mesh::ARRAY_COLOR] = lcols;
+                outline[Mesh::ARRAY_TEX_UV] = luvs;
+                out["outline"] = outline;
+            }
+        }
+    }
+    return out;
+}
+
+Ref<ImageTexture> SimCore::sync_settlements_full(const Ref<MultiMesh> &mm, const Ref<ImageTexture> &cluster_tex,
+                                                 const Vector3 &known_center, double known_radius_km,
+                                                 double exaggeration, bool close, const String &place_key,
+                                                 int64_t look_serial, const PackedInt32Array &look_people_ids,
+                                                 const PackedColorArray &wall_colours,
+                                                 const PackedColorArray &roof_colours) {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    const auto &groups = s.society.groups;
+    const size_t n = groups.size();
+
+    if (!s.has_planet || !s.grid) {
+        if (mm.is_valid() && mm->get_instance_count() != 0) mm->set_instance_count(0);
+        return cluster_tex;
+    }
+
+    // 1. Update cluster_look texture if people or look serial changed.
+    Ref<ImageTexture> out_tex = cluster_tex;
+    {
+        constexpr int W = 256;
+        constexpr int kMinRows = 8;
+        const int rows = std::max(kMinRows, 2 * static_cast<int>((n + W - 1) / W));
+        uint64_t h = core::kFnvOffset;
+        core::fnv1a(h, &look_serial, sizeof(look_serial));
+        const uint64_t tid = cluster_tex.is_valid() ? static_cast<uint64_t>(cluster_tex->get_instance_id()) : 0u;
+        core::fnv1a(h, &tid, sizeof(tid));
+        core::fnv1a(h, &n, sizeof(n));
+        for (const core::Group &g : groups) core::fnv1a(h, &g.people, sizeof(g.people));
+        const bool need_grow = cluster_tex.is_null() || cluster_look_tex_.image.is_null() ||
+                               cluster_look_rows_ < rows || cluster_tex->get_height() < rows ||
+                               cluster_tex->get_width() != W;
+        if (h != cluster_look_hash_ || need_grow) {
+            cluster_look_hash_ = h;
+            if (cluster_look_tex_.image.is_null() || cluster_look_rows_ < rows || cluster_look_tex_.width != W) {
+                cluster_look_tex_.image = Image::create_empty(W, rows, false, Image::FORMAT_RGBA8);
+                cluster_look_tex_.width = W;
+                cluster_look_tex_.height = rows;
+                cluster_look_tex_.format = Image::FORMAT_RGBA8;
+                cluster_look_rows_ = rows;
+            }
+            const int64_t ln = std::min<int64_t>({look_people_ids.size(), wall_colours.size(), roof_colours.size()});
+            std::unordered_map<int32_t, std::pair<Color, Color>> colour_map;
+            colour_map.reserve(static_cast<size_t>(ln));
+            const int32_t *lp = look_people_ids.ptr();
+            const Color *wp = wall_colours.ptr();
+            const Color *rp = roof_colours.ptr();
+            for (int64_t i = 0; i < ln; ++i) colour_map[lp[i]] = {wp[i], rp[i]};
+
+            uint8_t *dst = cluster_look_tex_.image->ptrw();
+            std::memset(dst, 0, static_cast<size_t>(W) * cluster_look_rows_ * 4);
+            for (size_t i = 0; i < n; ++i) {
+                const auto it = colour_map.find(groups[i].people);
+                if (it == colour_map.end()) continue;
+                const int x = static_cast<int>(i % W);
+                const int y = static_cast<int>(i / W) * 2;
+                const Color &wc = it->second.first;
+                const Color &rc = it->second.second;
+                uint8_t *pw = dst + (static_cast<size_t>(y) * W + x) * 4;
+                pw[0] = static_cast<uint8_t>(std::clamp(wc.r, 0.0f, 1.0f) * 255.0f);
+                pw[1] = static_cast<uint8_t>(std::clamp(wc.g, 0.0f, 1.0f) * 255.0f);
+                pw[2] = static_cast<uint8_t>(std::clamp(wc.b, 0.0f, 1.0f) * 255.0f);
+                pw[3] = 255;
+                uint8_t *pr = dst + (static_cast<size_t>(y + 1) * W + x) * 4;
+                pr[0] = static_cast<uint8_t>(std::clamp(rc.r, 0.0f, 1.0f) * 255.0f);
+                pr[1] = static_cast<uint8_t>(std::clamp(rc.g, 0.0f, 1.0f) * 255.0f);
+                pr[2] = static_cast<uint8_t>(std::clamp(rc.b, 0.0f, 1.0f) * 255.0f);
+                pr[3] = 255;
+            }
+            if (need_grow) {
+                out_tex = ImageTexture::create_from_image(cluster_look_tex_.image);
+            } else {
+                out_tex->update(cluster_look_tex_.image);
+            }
+        }
+    }
+
+    // 2. Place group directions on land using persistent settle_pos_cache_.
+    String full_key;
+    {
+        std::lock_guard<std::mutex> lock(patch_mutex_);
+        full_key = place_key + vformat("|%d|%.6f|%.6f|%.6f|%.3f", patch_side_, patch_center_.x, patch_center_.y,
+                                       patch_center_.z, patch_radius_km_);
+    }
+
+    const int cells = s.grid->cell_count();
+    std::vector<Vector3> group_dirs(n);
+    std::vector<uint64_t> cache_keys(n);
+    std::vector<Vector3> pts(n);
+    std::vector<size_t> missing_idx;
+    std::vector<core::Vec3> missing_dirs;
+    {
+        std::lock_guard<std::mutex> slock(settle_mu_);
+        if (full_key != settle_pos_key_) {
+            settle_pos_key_ = full_key;
+            settle_pos_cache_.clear();
+        }
+        for (size_t i = 0; i < n; ++i) {
+            const core::Group &g = groups[i];
+            Vector3 d;
+            if (auto ov = village_site_overrides_.find(g.id); ov != village_site_overrides_.end())
+                d = ov->second;
+            else
+                d = default_village_dir(*s.grid, g, cells);
+            group_dirs[i] = d;
+            uint64_t gk = core::kFnvOffset;
+            core::fnv1a(gk, &g.id, sizeof(g.id));
+            core::fnv1a(gk, &g.cell, sizeof(g.cell));
+            const uint8_t af = g.above_flood() ? 1 : 0;
+            core::fnv1a(gk, &af, 1);
+            const uint64_t dh = quantize_dir_hash(d);
+            core::fnv1a(gk, &dh, sizeof(dh));
+            cache_keys[i] = gk;
+            auto cit = settle_pos_cache_.find(gk);
+            if (cit != settle_pos_cache_.end()) {
+                pts[i] = cit->second;
+            } else {
+                missing_idx.push_back(i);
+                missing_dirs.push_back(core::normalize(to_core(d)));
+            }
+        }
+    }
+
+    if (!missing_dirs.empty()) {
+        const std::vector<core::Vec3> placed =
+            place_on_land_snap(s, known_center, known_radius_km, std::move(missing_dirs), exaggeration, close);
+        std::lock_guard<std::mutex> slock(settle_mu_);
+        const bool keep = full_key == settle_pos_key_;
+        for (size_t m = 0; m < missing_idx.size() && m < placed.size(); ++m) {
+            const size_t gi = missing_idx[m];
+            const Vector3 pv = to_godot(placed[m]);
+            pts[gi] = pv;
+            if (keep) settle_pos_cache_[cache_keys[gi]] = pv;
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> slock(settle_mu_);
+        placed_settlements_.resize(n);
+        for (size_t i = 0; i < n; ++i) {
+            placed_settlements_[i] = PlacedSettlement{groups[i].id, groups[i].cell, group_dirs[i], pts[i]};
+        }
+    }
+
+    fill_settlement_buffer(s, pts, exaggeration, close, mm);
+    return out_tex;
+}
+
+void SimCore::set_village_site(int group_id, const Vector3 &dir) {
+    std::lock_guard<std::mutex> lock(settle_mu_);
+    village_site_overrides_[group_id] = dir;
+}
+
+void SimCore::erase_village_site(int group_id) {
+    std::lock_guard<std::mutex> lock(settle_mu_);
+    village_site_overrides_.erase(group_id);
+}
+
+void SimCore::clear_village_sites() {
+    std::lock_guard<std::mutex> lock(settle_mu_);
+    village_site_overrides_.clear();
+}
+
+Dictionary SimCore::nearest_settlement_on_screen(const Vector2 &screen, const Transform3D &camera,
+                                                 const Projection &projection, const Vector2 &viewport_size,
+                                                 double near_plane, double max_px) const {
+    Dictionary out;
+    const Vector3 eye = camera.origin;
+    const Vector3 forward = -camera.basis.get_column(2).normalized();
+    const Transform3D to_camera = camera.affine_inverse();
+    double best_d = max_px;
+    int32_t best_id = -1;
+    std::lock_guard<std::mutex> lock(settle_mu_);
+    for (const PlacedSettlement &ps : placed_settlements_) {
+        Vector2 sp;
+        if (!project_to_screen(ps.pos, eye, forward, to_camera, projection, viewport_size, near_plane, sp)) continue;
+        const double d = static_cast<double>(sp.distance_to(screen));
+        if (d < best_d) {
+            best_d = d;
+            best_id = ps.id;
+        }
+    }
+    if (best_id >= 0) {
+        out["id"] = best_id;
+        out["dist"] = best_d;
+    }
+    return out;
+}
+
+int SimCore::nearest_point_on_screen(const PackedVector3Array &points, const Vector2 &screen, const Transform3D &camera,
+                                     const Projection &projection, const Vector2 &viewport_size, double near_plane,
+                                     double max_px) {
+    const Vector3 eye = camera.origin;
+    const Vector3 forward = -camera.basis.get_column(2).normalized();
+    const Transform3D to_camera = camera.affine_inverse();
+    double best_d = max_px;
+    int best_idx = -1;
+    const int64_t n = points.size();
+    const Vector3 *ptr = points.ptr();
+    for (int64_t i = 0; i < n; ++i) {
+        Vector2 sp;
+        if (!project_to_screen(ptr[i], eye, forward, to_camera, projection, viewport_size, near_plane, sp)) continue;
+        const double d = static_cast<double>(sp.distance_to(screen));
+        if (d < best_d) {
+            best_d = d;
+            best_idx = static_cast<int>(i);
+        }
+    }
+    return best_idx;
+}
+
+void SimCore::places_reset_diff() {
+    places_diff_.snapshot.reset();
+    places_diff_.geo_key = String();
+    places_diff_.roads_key = 0;
+    places_diff_.sea_landings_key = 0;
+    places_diff_.group_sigs.clear();
+    places_diff_.cache_sigs.clear();
+    places_diff_.ruin_sigs.clear();
+}
+
+Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, double range_km) {
+    Dictionary out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid) {
+        out["changed"] = false;
+        return out;
+    }
+    const core::Society &so = s.society;
+    const int cells = s.grid->cell_count();
+    const double planet_km = std::max(s.params.radius_km, 1.0);
+    const CharString geo_utf8 = geo_key.utf8();
+    uint64_t geo_h = core::kFnvOffset;
+    core::fnv1a(geo_h, geo_utf8.get_data(), static_cast<size_t>(geo_utf8.length()));
+    const bool geo_changed = geo_key != places_diff_.geo_key;
+    const double range = range_km / planet_km;
+    const auto nearby = [&](const Vector3 &dir) { return dir.distance_squared_to(focus) <= range * range; };
+
+    uint64_t active_roads_key = 0, active_sea_key = 0;
+    uint8_t has_active_trade = 0;
+    {
+        std::lock_guard<std::mutex> tlock(trade_mu_);
+        if (active_trade_) {
+            has_active_trade = 1;
+            active_roads_key = active_trade_->roads_key;
+            active_sea_key = active_trade_->sea_landings_key;
+        }
+    }
+
+    std::unordered_map<int32_t, Vector3> site_overrides;
+    {
+        std::lock_guard<std::mutex> slock(settle_mu_);
+        site_overrides = village_site_overrides_;
+    }
+
+    std::unordered_map<int32_t, const core::PeopleLook *> looks;
+    looks.reserve(s.people_looks.size());
+    for (const auto &k : s.people_looks) looks[k.people] = &k;
+
+    std::unordered_map<int32_t, const core::People *> peoples_map;
+    peoples_map.reserve(so.peoples.size());
+    for (const auto &p : so.peoples) peoples_map[p.id] = &p;
+
+    struct TownInfo {
+        Vector3 dir;
+        int32_t id;
+        int tier;
+    };
+    std::vector<TownInfo> towns;
+    towns.reserve(so.groups.size());
+
+    std::unordered_map<int32_t, uint64_t> next_groups;
+    std::unordered_map<int32_t, uint64_t> next_caches;
+    next_groups.reserve(so.groups.size());
+
+    PackedInt32Array dirty_groups, removed_groups, dirty_caches, removed_caches;
+    Array dirty_group_sigs, dirty_group_centres, dirty_cache_sigs, dirty_cache_centres;
+
+    for (size_t i = 0; i < so.groups.size(); ++i) {
+        const core::Group &g = so.groups[i];
+        const Vector3 centre = default_village_dir(*s.grid, g, cells);
+        if (g.survival.cache_cell >= 0 && g.survival.cache_cell < cells) {
+            const Vector3 cache = to_godot(s.grid->center(g.survival.cache_cell));
+            if (nearby(cache)) {
+                uint64_t ch = geo_h;
+                core::fnv1a(ch, &g.survival.cache_cell, sizeof(g.survival.cache_cell));
+                next_caches[g.id] = ch;
+                const auto old = places_diff_.cache_sigs.find(g.id);
+                if (old == places_diff_.cache_sigs.end() || old->second != ch) {
+                    dirty_caches.push_back(g.id);
+                    dirty_cache_sigs.push_back(static_cast<int64_t>(ch));
+                    dirty_cache_centres.push_back(cache);
+                }
+            }
+        }
+        if (!nearby(centre)) continue;
+        const int level = i < s.settlement_levels.size() ? s.settlement_levels[i] : 2;
+        const int ptier = pop_tier_of(g.population);
+        const int way = static_cast<int>(g.way);
+        const int res_count = residential_count_of(level, g.population, way);
+        const double stores_yr = g.population > 0.0 ? g.stores / g.population : 0.0;
+        const int32_t empty_stores = stores_yr < 0.08 ? 1 : 0;
+
+        uint32_t shown = 0, held = 0;
+        for (int k = 0; k < core::culture::kPractices; ++k)
+            if (g.culture.use[k] >= core::culture::kShown) shown |= 1u << k;
+        const auto pit = peoples_map.find(g.people);
+        const core::People *gp = pit != peoples_map.end() ? pit->second : nullptr;
+        if (gp)
+            for (int b = 0; b < core::culture::kBeliefs; ++b)
+                if (gp->culture.belief[b] >= core::culture::kBeliefHeld) held |= 1u << b;
+        const uint32_t polity = gp ? static_cast<uint32_t>(gp->culture.polity) : 0u;
+        const uint32_t seat = (gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id) ? 1u : 0u;
+        const uint32_t culture_sig = shown | (static_cast<uint32_t>(g.culture.stone) << 5) | (held << 10) |
+                                     (polity << 14) | (seat << 16);
+
+        uint64_t gh = geo_h;
+        core::fnv1a(gh, &g.id, sizeof(g.id));
+        core::fnv1a(gh, &level, sizeof(level));
+        core::fnv1a(gh, &ptier, sizeof(ptier));
+        core::fnv1a(gh, &way, sizeof(way));
+        core::fnv1a(gh, &g.cell, sizeof(g.cell));
+        const uint8_t af = g.above_flood() ? 1 : 0;
+        core::fnv1a(gh, &af, 1);
+        core::fnv1a(gh, &empty_stores, sizeof(empty_stores));
+        const int home_i = static_cast<int>(g.survival.home);
+        const uint8_t fire_b = g.survival.fire ? 1 : 0;
+        const uint8_t ins_b = g.survival.insulated ? 1 : 0;
+        const int prov_i = static_cast<int>(g.survival.provision);
+        core::fnv1a(gh, &home_i, sizeof(home_i));
+        core::fnv1a(gh, &fire_b, 1);
+        core::fnv1a(gh, &ins_b, 1);
+        core::fnv1a(gh, &prov_i, sizeof(prov_i));
+        core::fnv1a(gh, &g.survival.cache_cell, sizeof(g.survival.cache_cell));
+        core::fnv1a(gh, &culture_sig, sizeof(culture_sig));
+        core::fnv1a(gh, &res_count, sizeof(res_count));
+
+        // Style sig from snap->people_looks
+        core::fnv1a(gh, &g.people, sizeof(g.people));
+        const auto lit = looks.find(g.people);
+        const core::PeopleLook *lk = lit != looks.end() ? lit->second : nullptr;
+        const int skey = lk ? std::clamp(static_cast<int>(lk->roof), 0, 3) * 8 +
+                                  std::clamp(static_cast<int>(lk->wall), 0, 3)
+                            : -1;
+        core::fnv1a(gh, &skey, sizeof(skey));
+        for (int p = 0; p < core::culture::kPractices; ++p) {
+            if (shown & (1u << p)) {
+                const int ps = lk ? (lk->practice_from[p] >= 0 ? lk->practice_from[p] : g.people) : -1;
+                core::fnv1a(gh, &ps, sizeof(ps));
+            }
+        }
+
+        // TownFlow bits matching PlacesView._village_sig
+        if (!g.survival.mobile()) {
+            const auto &fl = g.econ.flow;
+            const auto &st = g.econ.stock;
+            uint32_t bits = 0;
+            static constexpr int kTradeGoods[3] = {3, 5, 4};
+            for (int bidx = 0; bidx < 3; ++bidx) {
+                const int gk = kTradeGoods[bidx];
+                if (st[gk] >= 12.0) bits |= 1u << bidx;
+                if (fl.imported_stock[gk] > 3.0) bits |= 1u << (bidx + 3);
+            }
+            static constexpr int kSpecGoods[3] = {4, 5, 3};
+            for (int bidx = 0; bidx < 3; ++bidx) {
+                if (g.econ.specialty == kSpecGoods[bidx]) bits |= 1u << (bidx + 6);
+            }
+            if (st[0] > 16.0) bits |= 1u << 9;
+            if (st[2] > 5.0) bits |= 1u << 10;
+            core::fnv1a(gh, &fl.sea_closed_by_storm, sizeof(fl.sea_closed_by_storm));
+            core::fnv1a(gh, &fl.local_work_shift, sizeof(fl.local_work_shift));
+            core::fnv1a(gh, &fl.storm_blocked_goods, sizeof(fl.storm_blocked_goods));
+            core::fnv1a(gh, &fl.storm_draw_goods, sizeof(fl.storm_draw_goods));
+            core::fnv1a(gh, &fl.local_shift_goods, sizeof(fl.local_shift_goods));
+            core::fnv1a(gh, &bits, sizeof(bits));
+        }
+
+        next_groups[g.id] = gh;
+        const auto old_g = places_diff_.group_sigs.find(g.id);
+        if (old_g == places_diff_.group_sigs.end() || old_g->second != gh) {
+            dirty_groups.push_back(g.id);
+            dirty_group_sigs.push_back(static_cast<int64_t>(gh));
+            dirty_group_centres.push_back(centre);
+        }
+
+        if (!g.survival.mobile()) {
+            Vector3 vd;
+            if (auto ov = site_overrides.find(g.id); ov != site_overrides.end())
+                vd = ov->second.normalized();
+            else
+                vd = default_village_dir(*s.grid, g, cells);
+            towns.push_back(TownInfo{vd, g.id, std::max(std::clamp(level, 0, 3), ptier)});
+        }
+    }
+
+    for (const auto &kv : places_diff_.group_sigs)
+        if (!next_groups.count(kv.first)) removed_groups.push_back(kv.first);
+    for (const auto &kv : places_diff_.cache_sigs)
+        if (!next_caches.count(kv.first)) removed_caches.push_back(kv.first);
+
+    // Roads and harbours sigs
+    uint64_t roads_sig = geo_h;
+    core::fnv1a(roads_sig, &has_active_trade, 1);
+    core::fnv1a(roads_sig, &active_roads_key, sizeof(active_roads_key));
+    const bool roads_dirty = geo_changed || places_diff_.roads_key != roads_sig;
+
+    uint64_t harbours_sig = geo_h;
+    core::fnv1a(harbours_sig, &has_active_trade, 1);
+    core::fnv1a(harbours_sig, &active_sea_key, sizeof(active_sea_key));
+    const bool harbours_dirty = geo_changed || places_diff_.sea_landings_key != harbours_sig;
+
+    // Ruins
+    constexpr double kRuinNearCosUnits = 40.0 * 2.4;
+    const double near_cos = std::cos(kRuinNearCosUnits / planet_km);
+    std::unordered_set<std::string> seen_slots;
+    std::unordered_map<int32_t, int> per_cell;
+    std::unordered_map<std::string, uint64_t> next_ruins;
+    seen_slots.reserve(so.marks.size() * 2);
+    next_ruins.reserve(so.marks.size());
+    Array dirty_ruins;
+    PackedStringArray removed_ruins, live_ruin_keys;
+    live_ruin_keys.resize(static_cast<int64_t>(so.marks.size()));
+    for (size_t mi = 0; mi < so.marks.size(); ++mi) {
+        const core::Mark &m = so.marks[mi];
+        const int64_t yr_i = static_cast<int64_t>(m.years);
+        const int kind_i = static_cast<int>(m.kind);
+        char rbuf[64];
+        std::snprintf(rbuf, sizeof(rbuf), "%d_%lld_%d", m.cell, static_cast<long long>(yr_i), kind_i);
+        live_ruin_keys.set(static_cast<int64_t>(mi), String(rbuf));
+
+        const std::string base = std::string("ruin_") + rbuf;
+        std::string slot = base;
+        int dup = 1;
+        while (seen_slots.count(slot)) {
+            ++dup;
+            char dbuf[80];
+            std::snprintf(dbuf, sizeof(dbuf), "%s_%d", base.c_str(), dup);
+            slot = dbuf;
+        }
+        seen_slots.insert(slot);
+
+        const int rank = per_cell[m.cell]++;
+        const Vector3 at = (m.cell >= 0 && m.cell < cells) ? to_godot(s.grid->center(m.cell)).normalized() : Vector3(0, 1, 0);
+        const double age = std::max(0.0, s.era_years - m.years);
+        const core::ruins::StageAt house = core::ruins::ruin_stage(age, m.material, m.reclaim);
+        const core::ruins::StageAt works = core::ruins::works_stage(age, m.reclaim);
+        const int hs_i = static_cast<int>(house.stage);
+        const int ht_i = static_cast<int>(house.t * 8.0f);
+        const int ws_i = static_cast<int>(works.stage);
+        const int wt_i = static_cast<int>(works.t * 8.0f);
+
+        uint64_t rh = geo_h;
+        core::fnv1a(rh, &hs_i, sizeof(hs_i));
+        core::fnv1a(rh, &ht_i, sizeof(ht_i));
+        core::fnv1a(rh, &ws_i, sizeof(ws_i));
+        core::fnv1a(rh, &wt_i, sizeof(wt_i));
+        core::fnv1a(rh, &m.homes, sizeof(m.homes));
+        core::fnv1a(rh, &rank, sizeof(rank));
+        for (const TownInfo &tw : towns) {
+            if (static_cast<double>(at.dot(tw.dir)) >= near_cos) {
+                core::fnv1a(rh, &tw.id, sizeof(tw.id));
+                core::fnv1a(rh, &tw.tier, sizeof(tw.tier));
+            }
+        }
+        next_ruins[slot] = rh;
+        const auto old_r = places_diff_.ruin_sigs.find(slot);
+        if (old_r == places_diff_.ruin_sigs.end() || old_r->second != rh) {
+            Array entry;
+            entry.resize(5);
+            entry[0] = String(slot.c_str());
+            entry[1] = static_cast<int64_t>(rh);
+            entry[2] = static_cast<int>(mi);
+            entry[3] = rank;
+            entry[4] = at;
+            dirty_ruins.push_back(entry);
+        }
+    }
+    for (const auto &kv : places_diff_.ruin_sigs)
+        if (!next_ruins.count(kv.first)) removed_ruins.push_back(String(kv.first.c_str()));
+
+    const bool changed = geo_changed || !dirty_groups.is_empty() || !removed_groups.is_empty() ||
+                         !dirty_caches.is_empty() || !removed_caches.is_empty() || roads_dirty || harbours_dirty ||
+                         !dirty_ruins.is_empty() || !removed_ruins.is_empty();
+
+    {
+        places_diff_.snapshot = snap;
+        places_diff_.geo_key = geo_key;
+        places_diff_.roads_key = roads_sig;
+        places_diff_.sea_landings_key = harbours_sig;
+        places_diff_.group_sigs = std::move(next_groups);
+        places_diff_.cache_sigs = std::move(next_caches);
+        places_diff_.ruin_sigs = std::move(next_ruins);
+    }
+
+    out["changed"] = changed;
+    out["geo_changed"] = geo_changed;
+    out["dirty_groups"] = dirty_groups;
+    out["dirty_group_sigs"] = dirty_group_sigs;
+    out["dirty_group_centres"] = dirty_group_centres;
+    out["removed_groups"] = removed_groups;
+    out["dirty_caches"] = dirty_caches;
+    out["dirty_cache_sigs"] = dirty_cache_sigs;
+    out["dirty_cache_centres"] = dirty_cache_centres;
+    out["removed_caches"] = removed_caches;
+    out["roads_dirty"] = roads_dirty;
+    out["roads_sig"] = static_cast<int64_t>(roads_sig);
+    out["harbours_dirty"] = harbours_dirty;
+    out["harbours_sig"] = static_cast<int64_t>(harbours_sig);
+    out["dirty_ruins"] = dirty_ruins;
+    out["removed_ruins"] = removed_ruins;
+    out["live_ruin_keys"] = live_ruin_keys;
+    return out;
+}
+
+PackedVector3Array SimCore::get_road_edge_points(int64_t edge_key, const Vector3 &dir_a, const Vector3 &dir_b,
+                                                 const Vector3 &known_center, double known_radius_km,
+                                                 double exaggeration, double planet_km, double road_step_km,
+                                                 const String &geo_key) {
+    const uint64_t ek = static_cast<uint64_t>(edge_key);
+    if (geo_key != road_cache_geo_) {
+        road_cache_geo_ = geo_key;
+        road_point_cache_.clear();
+    } else if (auto it = road_point_cache_.find(ek); it != road_point_cache_.end()) {
+        PackedVector3Array out;
+        out.resize(static_cast<int64_t>(it->second.size()));
+        if (!it->second.empty()) std::memcpy(out.ptrw(), it->second.data(), it->second.size() * sizeof(Vector3));
+        return out;
+    }
+
+    const Vector3 a = dir_a.normalized();
+    const Vector3 b = dir_b.normalized();
+    const int n = std::max(1, static_cast<int>(std::ceil(static_cast<double>(a.angle_to(b)) * planet_km / road_step_km)));
+    std::vector<core::Vec3> dirs;
+    dirs.reserve(static_cast<size_t>(n + 1));
+    for (int s = 0; s <= n; ++s) {
+        const real_t t = static_cast<real_t>(s) / static_cast<real_t>(n);
+        dirs.push_back(core::normalize(to_core(a.slerp(b, t))));
+    }
+    const std::vector<core::Vec3> placed =
+        place_on_land(known_center, known_radius_km, std::move(dirs), exaggeration, true);
+    std::vector<Vector3> &stored = road_point_cache_[ek];
+    stored.resize(placed.size());
+    for (size_t i = 0; i < placed.size(); ++i) stored[i] = to_godot(placed[i]);
+    PackedVector3Array out;
+    out.resize(static_cast<int64_t>(stored.size()));
+    if (!stored.empty()) std::memcpy(out.ptrw(), stored.data(), stored.size() * sizeof(Vector3));
+    return out;
+}
+
+Array SimCore::build_far_road_mesh(const Vector3 &known_center, double known_radius_km, double exaggeration,
+                                   double planet_km, const String &geo_key) {
+    Array out;
+    std::shared_ptr<TradeViewData> trade;
+    {
+        std::lock_guard<std::mutex> lock(trade_mu_);
+        trade = active_trade_;
+    }
+    if (!trade || trade->road_edges.empty()) return out;
+
+    if (geo_key != road_cache_geo_) {
+        road_cache_geo_ = geo_key;
+        road_point_cache_.clear();
+    }
+
+    // Batch-place any edges missing from road_point_cache_.
+    struct MissingEdge {
+        uint64_t ek;
+        size_t begin;
+        size_t count;
+    };
+    std::vector<MissingEdge> missing;
+    std::vector<core::Vec3> flat_dirs;
+    constexpr double kRoadStepKm = 1.2;
+    for (const RoadEdgeEntry &e : trade->road_edges) {
+        if (road_point_cache_.count(e.edge_key)) continue;
+        const Vector3 a = e.dir_a.normalized();
+        const Vector3 b = e.dir_b.normalized();
+        const int n = std::max(1, static_cast<int>(std::ceil(static_cast<double>(a.angle_to(b)) * planet_km / kRoadStepKm)));
+        missing.push_back(MissingEdge{e.edge_key, flat_dirs.size(), static_cast<size_t>(n + 1)});
+        for (int s = 0; s <= n; ++s) {
+            const real_t t = static_cast<real_t>(s) / static_cast<real_t>(n);
+            flat_dirs.push_back(core::normalize(to_core(a.slerp(b, t))));
+        }
+    }
+    if (!flat_dirs.empty()) {
+        const std::vector<core::Vec3> placed =
+            place_on_land(known_center, known_radius_km, std::move(flat_dirs), exaggeration, true);
+        for (const MissingEdge &me : missing) {
+            std::vector<Vector3> &vec = road_point_cache_[me.ek];
+            vec.resize(me.count);
+            for (size_t i = 0; i < me.count && me.begin + i < placed.size(); ++i) vec[i] = to_godot(placed[me.begin + i]);
+        }
+    }
+
+    std::shared_ptr<const RiverMaskMirror> rmask;
+    std::shared_ptr<const ClearanceMirror> solids;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        rmask = river_mask_;
+        solids = solid_clearance_;
+    }
+    const bool has_rmask = rmask && !rmask->is_empty();
+    const bool has_solids = solids != nullptr;
+    const float track_half = 0.42f / static_cast<float>(planet_km);
+    const float paved_half = 0.56f / static_cast<float>(planet_km);
+    const float block_lift = 0.75f / static_cast<float>(planet_km);
+    constexpr float kLiftR = 0.000080f;
+
+    PackedVector3Array verts, norms;
+    PackedVector2Array uvs;
+    PackedColorArray cols;
+
+    for (const RoadEdgeEntry &e : trade->road_edges) {
+        const auto it = road_point_cache_.find(e.edge_key);
+        if (it == road_point_cache_.end() || it->second.size() < 2) continue;
+        const std::vector<Vector3> &pts = it->second;
+        const float hw = e.paved ? paved_half : track_half;
+        const Color col(1.0f, 1.0f, 1.0f, e.paved ? 1.0f : 0.0f);
+        for (size_t s = 0; s + 1 < pts.size(); ++s) {
+            const Vector3 &a = pts[s];
+            const Vector3 &b = pts[s + 1];
+            const Vector3 mid = (a + b) * 0.5f;
+            const Vector3 up = mid.normalized();
+            if (has_rmask && !a.is_equal_approx(b)) {
+                const Vector3 rside = (a + b).cross(b - a).normalized() * hw;
+                const Vector2 corners[4] = {
+                    rmask->local_of(a - rside),
+                    rmask->local_of(a + rside),
+                    rmask->local_of(b + rside),
+                    rmask->local_of(b - rside),
+                };
+                if (rmask->covers_footprint(corners, 0.02f)) continue;
+            }
+            const Vector3 fwd = b - a;
+            if (fwd.length_squared() < 1e-16f) continue;
+            const Vector3 side = up.cross(fwd).normalized() * hw;
+            const Vector3 al = a + a.normalized() * kLiftR;
+            const Vector3 bl = b + b.normalized() * kLiftR;
+            const Vector3 a0 = al - side;
+            const Vector3 a1 = al + side;
+            const Vector3 b0 = bl - side;
+            const Vector3 b1 = bl + side;
+            if (has_solids) {
+                AABB road_box(a0, Vector3());
+                road_box.expand_to(a1);
+                road_box.expand_to(b0);
+                road_box.expand_to(b1);
+                const AABB raised(road_box.position + up * block_lift, road_box.size);
+                if (solids->overlaps(road_box.merge(raised))) continue;
+            }
+            const int64_t base_v = verts.size();
+            verts.resize(base_v + 6);
+            norms.resize(base_v + 6);
+            uvs.resize(base_v + 6);
+            cols.resize(base_v + 6);
+            Vector3 *wv = verts.ptrw() + base_v;
+            Vector3 *wn = norms.ptrw() + base_v;
+            Vector2 *wu = uvs.ptrw() + base_v;
+            Color *wc = cols.ptrw() + base_v;
+            wv[0] = a0; wv[1] = a1; wv[2] = b0;
+            wv[3] = a1; wv[4] = b1; wv[5] = b0;
+            for (int v = 0; v < 6; ++v) {
+                wn[v] = up;
+                wc[v] = col;
+            }
+            wu[0] = Vector2(-1.0f, 0.0f);
+            wu[1] = Vector2(1.0f, 0.0f);
+            wu[2] = Vector2(-1.0f, 1.0f);
+            wu[3] = Vector2(1.0f, 0.0f);
+            wu[4] = Vector2(1.0f, 1.0f);
+            wu[5] = Vector2(-1.0f, 1.0f);
+        }
+    }
+    if (verts.is_empty()) return out;
+    out.resize(Mesh::ARRAY_MAX);
+    out[Mesh::ARRAY_VERTEX] = verts;
+    out[Mesh::ARRAY_NORMAL] = norms;
+    out[Mesh::ARRAY_TEX_UV] = uvs;
+    out[Mesh::ARRAY_COLOR] = cols;
+    return out;
+}
+
+Dictionary SimCore::ruin_placement(const Vector3 &mark_dir, int mark_cell, int rank, double extent, double rot,
+                                     const Vector3 &toward_dir, double planet_km, double place_scale, bool compute_way,
+                                     double near_limit, double road_limit, const Vector3 &known_center,
+                                     double known_radius_km, double exaggeration) const {
+    (void)near_limit;
+    Dictionary out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    std::shared_ptr<const RiverMaskMirror> rmask;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        rmask = river_mask_;
+    }
+    const bool has_rmask = rmask && !rmask->is_empty();
+    const double sea_m = s.has_planet ? s.params.ocean_level_m : 0.0;
+    const double per_m = exaggeration / (planet_km * 1000.0);
+    constexpr double kDryMinM = 1.5;
+    constexpr float kHallReachKm = 1.9f;
+
+    auto dry_site = [&](const Vector3 &c0) -> Vector3 {
+        if (!has_rmask) return c0;
+        const Vector2 p = rmask->local_of(c0);
+        if (rmask->clearance(p) >= kHallReachKm) return c0;
+        const std::vector<Vector2> options = rmask->banks(p, kHallReachKm);
+        std::vector<core::Vec3> dirs;
+        std::vector<Vector3> gdirs;
+        dirs.reserve(options.size());
+        gdirs.reserve(options.size());
+        for (const Vector2 &o : options) {
+            const Vector3 gd = rmask->dir_of(o);
+            gdirs.push_back(gd);
+            dirs.push_back(core::normalize(to_core(gd)));
+        }
+        const std::vector<core::Vec3> pts =
+            place_on_land_snap(s, known_center, known_radius_km, std::move(dirs), exaggeration, true);
+        for (size_t i = 0; i < pts.size() && i < gdirs.size(); ++i) {
+            if ((core::length(pts[i]) - 1.0) / per_m - sea_m >= kDryMinM) return gdirs[i];
+        }
+        return c0;
+    };
+
+    Vector3 at = dry_site(mark_dir.normalized());
+    if (rank > 0) {
+        Vector3 up, north, east;
+        frame_at(at, up, north, east);
+        const double b = rot + 2.4 * static_cast<double>(rank);
+        const double r_off = extent * 1.6 * static_cast<double>(rank);
+        at = dry_site(offset_dir(at, north, east, std::cos(b) * r_off, std::sin(b) * r_off, place_scale, planet_km));
+    }
+
+    const core::Society &so = s.society;
+    const int cells = s.grid ? s.grid->cell_count() : 0;
+    std::unordered_map<int32_t, Vector3> site_overrides;
+    {
+        std::lock_guard<std::mutex> lock(settle_mu_);
+        site_overrides = village_site_overrides_;
+    }
+
+    struct LivingTown {
+        Vector3 dir;
+        double reach;
+    };
+    std::vector<LivingTown> living;
+    living.reserve(so.groups.size());
+    if (s.has_planet && s.grid) {
+        static constexpr double kTierReach[4] = {1.55 + 0.24 * 1.0, 1.55 + 0.24 * 4.0, 1.55 + 0.24 * 7.0,
+                                                 1.55 + 0.24 * 11.0};
+        for (size_t i = 0; i < so.groups.size(); ++i) {
+            const core::Group &g = so.groups[i];
+            if (g.survival.mobile()) continue;
+            Vector3 vp;
+            if (auto ov = site_overrides.find(g.id); ov != site_overrides.end())
+                vp = ov->second.normalized();
+            else
+                vp = default_village_dir(*s.grid, g, cells);
+            const int lvl = i < s.settlement_levels.size() ? s.settlement_levels[i] : 2;
+            const int tier = std::max(std::clamp(lvl, 0, 3), pop_tier_of(g.population));
+            const double reach = kTierReach[tier] + (g.way == core::Way::Farming ? 4.2 : 2.6);
+            living.push_back(LivingTown{vp, reach});
+        }
+    }
+
+    for (const LivingTown &lt : living) {
+        const double need = lt.reach + extent + 0.8;
+        const double gap = static_cast<double>(at.angle_to(lt.dir)) * planet_km / place_scale;
+        if (gap >= need) continue;
+        Vector3 up, north, east;
+        frame_at(lt.dir, up, north, east);
+        double b = rot;
+        if (gap > 0.25) {
+            const Vector3 away = at - lt.dir;
+            b = std::atan2(static_cast<double>(away.dot(north)), static_cast<double>(away.dot(east)));
+        } else if (toward_dir != Vector3()) {
+            const Vector3 from_toward = lt.dir - toward_dir;
+            b = std::atan2(static_cast<double>(from_toward.dot(north)), static_cast<double>(from_toward.dot(east)));
+        }
+        at = dry_site(offset_dir(lt.dir, north, east, std::cos(b) * need, std::sin(b) * need, place_scale, planet_km));
+    }
+
+    double way = std::numeric_limits<double>::infinity();
+    if (compute_way) {
+        double best = road_limit;
+        Vector3 to;
+        for (const LivingTown &lt : living) {
+            const double d = static_cast<double>(at.angle_to(lt.dir)) * planet_km / place_scale;
+            if (d > extent + 4.0 && d < best) {
+                best = d;
+                to = lt.dir;
+            }
+        }
+        if (s.has_planet && s.grid) {
+            for (const core::Mark &m : so.marks) {
+                if (m.cell == mark_cell || m.cell < 0 || m.cell >= cells) continue;
+                const Vector3 op = to_godot(s.grid->center(m.cell)).normalized();
+                const double d = static_cast<double>(at.angle_to(op)) * planet_km / place_scale;
+                if (d > extent + 4.0 && d < best) {
+                    best = d;
+                    to = op;
+                }
+            }
+        }
+        if (to != Vector3()) {
+            Vector3 up, north, east;
+            frame_at(at, up, north, east);
+            const Vector3 away = to - at;
+            way = std::atan2(static_cast<double>(away.dot(north)), static_cast<double>(away.dot(east)));
+        }
+    }
+
+    out["at"] = at;
+    out["way"] = way;
+    return out;
+}
+
+Dictionary SimCore::scenery_fit_tile(const Vector3 &known_center, double known_radius_km, double exaggeration,
+                                     double sea_m, double dry_min_m, double planet_km,
+                                     const PackedStringArray &ordered_keys, const PackedVector3Array &bound_pos,
+                                     const PackedVector3Array &bound_size, const PackedByteArray &broad_flags,
+                                     const PackedByteArray &reeds_flags, const Dictionary &items_in) const {
+    Dictionary out;
+    out["items"] = items_in;
+    out["bounds"] = AABB();
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid) return out;
+
+    const int64_t nk = std::min<int64_t>({ordered_keys.size(), bound_pos.size(), bound_size.size(),
+                                          broad_flags.size(), reeds_flags.size()});
+    struct ActiveKey {
+        String key;
+        PackedFloat32Array source;
+        AABB model;
+        bool broad;
+        bool reeds;
+        int64_t count;
+    };
+    std::vector<ActiveKey> active;
+    active.reserve(static_cast<size_t>(nk));
+    std::vector<core::Vec3> core_dirs;
+    std::vector<Vector3> gdirs;
+
+    for (int64_t ki = 0; ki < nk; ++ki) {
+        const String key = ordered_keys[ki];
+        if (!items_in.has(key)) continue;
+        const PackedFloat32Array src = items_in[key];
+        const int64_t cnt = src.size() / 16;
+        if (cnt <= 0) continue;
+        const float *sp = src.ptr();
+        for (int64_t j = 0; j < cnt; ++j) {
+            const Vector3 d = Vector3(sp[j * 16 + 3], sp[j * 16 + 7], sp[j * 16 + 11]).normalized();
+            gdirs.push_back(d);
+            core_dirs.push_back(core::normalize(to_core(d)));
+        }
+        active.push_back(ActiveKey{key, src, AABB(bound_pos[ki], bound_size[ki]), broad_flags[ki] != 0,
+                                   reeds_flags[ki] != 0, cnt});
+    }
+    if (core_dirs.empty()) return out;
+
+    const size_t total_items = core_dirs.size();
+    const std::vector<core::Vec3> placed =
+        place_on_land_snap(s, known_center, known_radius_km, std::move(core_dirs), exaggeration, true);
+    if (placed.size() != total_items) return out;
+
+    std::vector<Vector3> points(total_items);
+    for (size_t i = 0; i < total_items; ++i) points[i] = to_godot(placed[i]);
+
+    const double sea = 1.0 + (sea_m + dry_min_m) * exaggeration / (planet_km * 1000.0);
+    const double shore_limit = sea + 90.0 * exaggeration / (planet_km * 1000.0);
+
+    std::vector<size_t> shore_indices;
+    std::vector<core::Vec3> shore_probe;
+    size_t sample_idx = 0;
+    for (const ActiveKey &ak : active) {
+        const float *sp = ak.source.ptr();
+        for (int64_t j = 0; j < ak.count; ++j, ++sample_idx) {
+            const double len = static_cast<double>(points[sample_idx].length());
+            if (len >= sea && len < shore_limit) {
+                shore_indices.push_back(sample_idx);
+                append_footprint_dirs_xf(sp + j * 16, ak.model, shore_probe);
+            }
+        }
+    }
+
+    std::vector<uint8_t> shore_rejected(total_items, 0);
+    if (!shore_probe.empty()) {
+        const std::vector<core::Vec3> edge_ground =
+            place_on_land_snap(s, known_center, known_radius_km, std::move(shore_probe), exaggeration, true);
+        for (size_t i = 0; i < edge_ground.size(); ++i) {
+            if (core::length(edge_ground[i]) < sea) shore_rejected[shore_indices[i / 5]] = 1;
+        }
+    }
+
+    std::shared_ptr<const RiverMaskMirror> rmask;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        rmask = river_mask_;
+    }
+    const bool has_rmask = rmask && !rmask->is_empty();
+
+    ClearanceMirror occupied;
+    occupied.reset(0, 2.0 / planet_km);
+    size_t at = 0;
+    AABB tile_box;
+    bool has_box = false;
+    Dictionary out_items;
+    std::vector<float> buf;
+
+    for (const ActiveKey &ak : active) {
+        const float *sp = ak.source.ptr();
+        buf.clear();
+        buf.reserve(static_cast<size_t>(ak.count * 16));
+        const float reach_xy = std::hypot(std::max(std::fabs(ak.model.position.x), std::fabs(ak.model.position.x + ak.model.size.x)),
+                                          std::max(std::fabs(ak.model.position.z), std::fabs(ak.model.position.z + ak.model.size.z)));
+        const bool is_bank_stones = ak.key.begins_with("bank_stones/");
+        const float sink = (ak.broad || is_bank_stones) ? 0.30f : 0.08f;
+
+        for (int64_t j = 0; j < ak.count; ++j) {
+            const Vector3 &p = points[at];
+            const Vector3 &up = gdirs[at];
+            const uint8_t srej = shore_rejected[at];
+            ++at;
+            if (static_cast<double>(p.length()) < sea || srej) continue;
+            const float *m = sp + j * 16;
+            Transform3D xf = transform_from_buf(m);
+            const float scale = xf.basis.get_column(0).length();
+            const float reach = reach_xy * scale * static_cast<float>(planet_km);
+            if (!ak.reeds && has_rmask && rmask->clearance(rmask->local_of(p)) < reach + 0.02f) continue;
+            xf.origin = p - up * (scale * sink);
+            const AABB bounds = xf.xform(ak.model);
+            if (occupied.overlaps(bounds)) continue;
+            occupied.add(0, bounds);
+            tile_box = !has_box ? bounds : tile_box.merge(bounds);
+            has_box = true;
+            const size_t prev = buf.size();
+            buf.resize(prev + 16);
+            std::memcpy(buf.data() + prev, m, 16 * sizeof(float));
+            buf[prev + 3] = xf.origin.x;
+            buf[prev + 7] = xf.origin.y;
+            buf[prev + 11] = xf.origin.z;
+        }
+        PackedFloat32Array res;
+        res.resize(static_cast<int64_t>(buf.size()));
+        if (!buf.empty()) std::memcpy(res.ptrw(), buf.data(), buf.size() * sizeof(float));
+        out_items[ak.key] = res;
+    }
+
+    out["items"] = out_items;
+    out["bounds"] = has_box ? tile_box : AABB();
+    return out;
+}
+
+Dictionary SimCore::scenery_filter_clearances(const AABB &tile_bounds, const PackedStringArray &keys,
+                                              const PackedVector3Array &bound_pos, const PackedVector3Array &bound_size,
+                                              const Dictionary &items_in) const {
+    Dictionary out;
+    std::shared_ptr<const ClearanceMirror> solids, roads;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        solids = solid_clearance_;
+        roads = road_clearance_;
+    }
+    const bool has_box = tile_bounds.size != Vector3();
+    const bool solid_hit = solids && has_box && solids->overlaps(tile_bounds);
+    const bool road_hit = roads && has_box && roads->overlaps(tile_bounds);
+    const bool hit = solid_hit || road_hit;
+
+    const int64_t nk = std::min<int64_t>({keys.size(), bound_pos.size(), bound_size.size()});
+    Dictionary result_items;
+    Dictionary far_items;
+    std::vector<float> filtered_buf;
+    std::vector<float> thin_buf;
+
+    for (int64_t ki = 0; ki < nk; ++ki) {
+        const String key = keys[ki];
+        if (!items_in.has(key)) continue;
+        const PackedFloat32Array source = items_in[key];
+        const int64_t cnt = source.size() / 16;
+        const float *sp = source.ptr();
+
+        PackedFloat32Array active_buf = source;
+        if (hit) {
+            const AABB model(bound_pos[ki], bound_size[ki]);
+            filtered_buf.clear();
+            filtered_buf.reserve(static_cast<size_t>(cnt * 16));
+            for (int64_t j = 0; j < cnt; ++j) {
+                const float *m = sp + j * 16;
+                const AABB box = transform_from_buf(m).xform(model);
+                if ((solid_hit && solids->overlaps(box)) || (road_hit && roads->overlaps(box))) continue;
+                const size_t prev = filtered_buf.size();
+                filtered_buf.resize(prev + 16);
+                std::memcpy(filtered_buf.data() + prev, m, 16 * sizeof(float));
+            }
+            PackedFloat32Array f;
+            f.resize(static_cast<int64_t>(filtered_buf.size()));
+            if (!filtered_buf.empty()) std::memcpy(f.ptrw(), filtered_buf.data(), filtered_buf.size() * sizeof(float));
+            result_items[key] = f;
+            active_buf = f;
+        }
+        if (key.begins_with("tree_")) {
+            const int64_t acnt = active_buf.size() / 16;
+            const float *ap = active_buf.ptr();
+            thin_buf.clear();
+            thin_buf.reserve(static_cast<size_t>(acnt * 8));
+            for (int64_t j = 0; j < acnt; ++j) {
+                const float *m = ap + j * 16;
+                if (fposmod_f(m[14] * 7.31f + 0.19f, 1.0f) <= 0.5f) {
+                    const size_t prev = thin_buf.size();
+                    thin_buf.resize(prev + 16);
+                    std::memcpy(thin_buf.data() + prev, m, 16 * sizeof(float));
+                }
+            }
+            PackedFloat32Array tf;
+            tf.resize(static_cast<int64_t>(thin_buf.size()));
+            if (!thin_buf.empty()) std::memcpy(tf.ptrw(), thin_buf.data(), thin_buf.size() * sizeof(float));
+            far_items[key] = tf;
+        }
+    }
+
+    out["items"] = hit ? result_items : items_in;
+    out["far"] = far_items;
+    out["filtered"] = hit;
+    return out;
+}

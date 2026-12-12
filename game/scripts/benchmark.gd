@@ -149,7 +149,7 @@ func _enter_part2(tree: SceneTree) -> void:
 	if not main.region_view.active:
 		main.region_view.enter(false)
 	print("part 2 benchmark world: %d people in %d groups, %d peoples, %d contacts, known land %d km" % [
-		int(main.state["society"]["population"]), main.state["society"]["groups"].size(), main.state["society"]["peoples"].size(),
+		int(main.state["society"]["population"]), main.state["society"]["group_count"], main.state["society"]["peoples"].size(),
 		main.state["society"]["contacts"].size(), int(main.state["society"]["known_km"])])
 
 
@@ -173,7 +173,7 @@ func _load_part2(tree: SceneTree, path: String) -> void:
 	main.show_problem(at)
 	await tree.create_timer(2.0).timeout
 	print("part 2 benchmark world (from %s): %d people in %d groups, %d peoples, %d old village sites, year %d" % [
-		path, int(main.state["society"]["population"]), main.state["society"]["groups"].size(),
+		path, int(main.state["society"]["population"]), main.state["society"]["group_count"],
 		main.state["society"]["peoples"].size(), sites,
 		int(main.state["era_years"]) + 1])
 
@@ -183,6 +183,7 @@ var _proc_n := 0
 var _draw_sum := 0.0
 var _prim_sum := 0.0
 var _gpu_sum := 0.0               # sprint 13: the viewport's GPU render time (ms)
+var _render_cpu_sum := 0.0        # planetwide sprint: the viewport's render time on the CPU (ms)
 
 
 func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dictionary:
@@ -219,12 +220,16 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 		if t >= segment_seconds:
 			break
 		if t >= WARMUP_SECONDS:
+			if frames.is_empty():
+				main.profile = {}  # the main thread's timings cover the frames measured, not the settling
 			frames.append((now - prev) / 1000.0)
 			_proc_sum += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 			_proc_n += 1
 			_draw_sum += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 			_prim_sum += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 			_gpu_sum += RenderingServer.viewport_get_measured_render_time_gpu(main.get_viewport().get_viewport_rid())
+			_render_cpu_sum += RenderingServer.viewport_get_measured_render_time_cpu(main.get_viewport().get_viewport_rid()) \
+				+ RenderingServer.get_frame_setup_time_cpu()
 		prev = now
 		if main.state.get("paused", false) and part2:
 			main.set_paused(false)
@@ -301,11 +306,21 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 		for k in main.profile:
 			var e: Array = main.profile[k]
 			prof[k] = {"avg_ms": e[0] / maxi(e[2], 1), "max_ms": e[1], "calls": e[2]}
+		if part2:
+			var places: PlacesView = main.society_view.places
+			var actors := 0
+			for node in main.society_view.town_activity.get_children():
+				if node is MultiMeshInstance3D and node.visible:
+					actors += node.multimesh.instance_count
+			r["places"] = {"actor_instances": actors, "models": places.instances_drawn, "chunks": places._chunks.size(),
+				"towns": places.town_layouts.size(), "harbours": places.harbours.size(),
+				"roads": places._far_roads.visible and places._far_roads.mesh != null,
+				"pending_jobs": places._jobs.size(), "pending_uploads": places._pending.size()}
 		r["main_thread"] = prof
 		main.profile = {}
 	if part2:
 		r["people"] = int(main.state.get("society", {}).get("population", 0))
-		r["groups"] = main.state.get("society", {}).get("groups", []).size()
+		r["groups"] = main.state.get("society", {}).get("group_count", 0)
 		main.set_tool_target(Vector3.ZERO)
 	r["paused_at_end"] = main.state.get("paused", false)
 	r["frames_ms"] = frames
@@ -313,7 +328,9 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	r["draw_calls"] = _draw_sum / maxf(1.0, _proc_n)
 	r["primitives"] = _prim_sum / maxf(1.0, _proc_n)
 	r["gpu_ms"] = _gpu_sum / maxf(1.0, _proc_n)
+	r["render_cpu_ms"] = _render_cpu_sum / maxf(1.0, _proc_n)
 	_gpu_sum = 0.0
+	_render_cpu_sum = 0.0
 	_proc_sum = 0.0
 	_proc_n = 0
 	_draw_sum = 0.0

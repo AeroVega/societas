@@ -211,7 +211,7 @@ func _hide_overlays(view: SocietyView) -> void:
 
 func _log_save_inventory(view: SocietyView) -> void:
 	var so: Dictionary = world.state.get("society", {})
-	var groups: Array = so.get("groups", [])
+	var groups: Array = world.groups()
 	var marks: Array = so.get("marks", [])
 	var routes: Array = view.trade.routes_cache
 	var busy_ports := 0
@@ -246,7 +246,7 @@ func _wait_views_settled(max_sec := 4.0) -> void:
 
 func _discover_sites(view: SocietyView, rv: RegionView) -> void:
 	var so: Dictionary = world.state.get("society", {})
-	var groups: Array = so.get("groups", [])
+	var groups: Array = world.groups()
 	var town := Vector3.UP
 	var town_pop := -1.0
 	for g in groups:

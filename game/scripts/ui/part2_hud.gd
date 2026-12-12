@@ -752,10 +752,9 @@ static func people_name(p: Dictionary) -> String:
 func _troubles(state: Dictionary) -> Dictionary:
 	var so: Dictionary = state.get("society", {})
 	var out := {}
-	for g in so.get("groups", []):
-		if float(g.get("hunger", 0.0)) > 0.1:
-			out[int(g["people"])] = out.get(int(g["people"]), {})
-			out[int(g["people"])]["hunger"] = true
+	for p in so.get("peoples", []):
+		if p.get("has_hunger", false):
+			out[int(p.id)] = {"hunger": true}
 	for c in so.get("contacts", []):
 		if c.get("current", true) and int(c.get("threat", 0)) > 0:
 			for id in [int(c["a"]), int(c["b"])]:
@@ -1358,28 +1357,26 @@ func _update_preview(state: Dictionary) -> void:
 			if pinned and shown == 0:
 				var delta := (float(fx.food_after) - float(fx.food_before)) * 12
 				if absf(delta) >= 0.12:
-					for g in state.society.groups:
-						if g.id == fx.group:
-							_mark_forecast(g, "food %+.1f mo" % delta, delta)
-							break
+					var g: Dictionary = main.sim.get_group(fx.group)
+					if not g.is_empty():
+						_mark_forecast(g, "food %+.1f mo" % delta, delta)
 			_preview_box.add_child(row)
 			shown += 1
 		if shown == 0:
 			_preview_box.add_child(_muted("Little change expected in food supplies"))
 		if not river and pv.get("river_group", -1) >= 0:
-			for g in state.society.groups:
-				if g.id == pv.river_group:
-					var words := "Downwind runoff   ·   %+.1f%% of normal river flow at %s" % [pv.river_change * 100.0, g.place]
-					var risk: Control
-					if pinned:
-						_mark_forecast(g, "river %+.1f%%" % (pv.river_change * 100.0), pv.river_change)
-						risk = UiTheme.button(words + "   ›", func(): main.show_problem(g.direction))
-						risk.tooltip_text = "Visit this river before you decide. The food outlook may miss changes farther downstream."
-					else:
-						risk = _muted(words)
-					risk.add_theme_color_override("font_color", UiTheme.WARN if pv.river_change < 0 else UiTheme.VALUE)
-					_preview_box.add_child(risk)
-					break
+			var g: Dictionary = main.sim.get_group(pv.river_group)
+			if not g.is_empty():
+				var words := "Downwind runoff   ·   %+.1f%% of normal river flow at %s" % [pv.river_change * 100.0, g.place]
+				var risk: Control
+				if pinned:
+					_mark_forecast(g, "river %+.1f%%" % (pv.river_change * 100.0), pv.river_change)
+					risk = UiTheme.button(words + "   ›", func(): main.show_problem(g.direction))
+					risk.tooltip_text = "Visit this river before you decide. The food outlook may miss changes farther downstream."
+				else:
+					risk = _muted(words)
+				risk.add_theme_color_override("font_color", UiTheme.WARN if pv.river_change < 0 else UiTheme.VALUE)
+				_preview_box.add_child(risk)
 		if pinned:
 			var actions := HBoxContainer.new()
 			_preview_box.add_child(actions)

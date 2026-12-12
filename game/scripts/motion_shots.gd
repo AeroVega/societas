@@ -114,8 +114,8 @@ func _interface() -> void:
 	var cam: Camera3D = main.get_viewport().get_camera_3d()
 	var at := Vector2(-1, -1)
 	var sv = main.society_view
-	for i in sv._settle_points.size():
-		var p: Vector2 = sv._screen_point(cam, sv._settle_points[i])
+	for i in sv._settlements.multimesh.instance_count:
+		var p: Vector2 = sv._screen_point(cam, sv._settlements.multimesh.get_instance_transform(i).origin)
 		var screen: Vector2 = main.get_viewport().get_visible_rect().size
 		if p.x > screen.x * 0.45 and p.x < screen.x * 0.7 and p.y > screen.y * 0.35 and p.y < screen.y * 0.7:
 			at = p
@@ -125,7 +125,7 @@ func _interface() -> void:
 	await _shot("interface_on_demand")
 	hud.pin_people(-1)
 	# A stop: what the player sees when time stops for hunger somewhere.
-	var groups: Array = main.state["society"]["groups"]
+	var groups: Array = main.groups()
 	if not groups.is_empty():
 		var g: Dictionary = groups[mini(5, groups.size() - 1)]
 		main.ui.on_interrupt({"kind": 1, "paused": true, "has_place": true, "direction": g["direction"],
@@ -162,7 +162,7 @@ func _borders() -> void:
 			int(c["state"]), str(c["current"]), float(c.get("traffic", 0.0)), str(c["salt_ab"] or c["salt_ba"]), SocietyView.traffic_step(c)])
 		if c["current"] and int(c["state"]) == 1:
 			trading.append(c)
-	var lu: Dictionary = so["land_use"]
+	var lu: Dictionary = main.sim.get_land_use()
 	var mixed := 0
 	for o in lu["other"]:
 		mixed += 1 if int(o) >= 0 else 0
@@ -240,7 +240,7 @@ func _record_titles(prefix: String) -> Array:
 # Phase 3: a village drifting apart (year 100), then a people of their own.
 func _split() -> void:
 	var drifting: Dictionary = {}
-	for g in main.state["society"]["groups"]:
+	for g in main.groups():
 		if float(g.get("apart_since", -1.0)) >= 0.0 and float(g.get("diverged_since", -1.0)) >= 0.0:
 			drifting = g
 	if drifting.is_empty():

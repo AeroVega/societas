@@ -415,10 +415,16 @@ func _age_of_life() -> void:
 	var rules: Dictionary = SimCore.society_rules()
 	_check(is_equal_approx(main.state["society"]["mana"], opening_mana) or moved, "Part 2 starts with the mana the picker promised (a moved start reads its own)")
 	_check(main.state["society"]["mana"] >= rules["start_mana"], "and enough for one rain")
-	_check(main.state["society"]["groups"].size() >= 1 and main.state["society"]["population"] > 0.0,
+	_check(main.groups().size() >= 1 and main.state["society"]["population"] > 0.0,
 		"the people live in bands in their homeland")
-	_check(main.state["society"]["groups"].all(func(g): return int(g.get("home", 0)) == PlacesView.Home.BAND and not bool(g["hearth"])),
+	_check(main.groups().all(func(g): return int(g.get("home", 0)) == PlacesView.Home.BAND and not bool(g["hearth"])),
 		"the opening starts with portable shelters and no established hearths")
+	var full_society: Dictionary = main.sim.get_state().society
+	_check(not main.state.society.has("groups") and main.state.society.group_count == full_society.groups.size()
+		and main.groups() == full_society.groups, "on-demand groups match the full simulation snapshot")
+	_check(main.sim.get_group(full_society.groups[0].id) == full_society.groups[0] and main.sim.get_group(-1).is_empty(),
+		"individual settlement lookups use group IDs")
+	_check(main.sim.get_land_use() == full_society.land_use, "on-demand land matches the full simulation snapshot")
 	var plain: Vector3 = main.state["species"]["plain_direction"]
 	main.set_tool(0)
 	var tool_tabs: TabContainer = main.ui.part2._tool_tabs
@@ -481,8 +487,8 @@ func _age_of_life() -> void:
 	main.set_paused(false)
 	await _wait_for(func(): return main.state["society"]["events"].size() >= 1 and main.state["society"]["events"][0]["clouds"] > 0.5, 10.0)
 	_check(main.sim.get_texture_f_key() == 0, "the rain shows on the ground while it falls")
-	await _wait_for(func(): return main.state["society"]["groups"].any(func(g): return bool(g.get("hearth", false))), 20.0)
-	_check(main.state["society"]["groups"].any(func(g): return bool(g.get("hearth", false))),
+	await _wait_for(func(): return main.groups().any(func(g): return bool(g.get("hearth", false))), 20.0)
+	_check(main.groups().any(func(g): return bool(g.get("hearth", false))),
 		"the bands build a hearth where there is fuel and enough food to spare hands")
 	# Enable only early milestones through the same menu the player uses.
 	var bell: PopupMenu = main.ui._attention_button.get_popup()
@@ -504,7 +510,7 @@ func _age_of_life() -> void:
 	Game.set_setting("attention", 0)
 	await _wait_for(func(): return main.sim.get_texture_g_key() != 0, 5.0)
 	_check(main.sim.get_texture_g_key() != 0 and main.globe._tex_g != null, "the season shows on the land (texture G)")
-	_check(main.society_view._settlements.multimesh.instance_count == main.state["society"]["groups"].size(),
+	_check(main.society_view._settlements.multimesh.instance_count == main.groups().size(),
 		"every group has a settlement on the land")
 	await _wait_for(func(): return not main.society_view.river_mask.is_empty(), 5.0)
 	_check(main.region_view.active and not main.society_view.river_mask.is_empty(), "the known land's rivers show close up")
@@ -517,10 +523,10 @@ func _age_of_life() -> void:
 	_check(site_view._site_points.size() == 1 and SocietyView.old_site_at(historic, old_site["cell"]) == old_site,
 		"an old village site keeps its inspection point and record")
 	var scenery_items := []
-	var layout_ctx: Dictionary = site_view.places._ctx
-	site_view.places._ctx = {"so": historic["society"]}
-	site_view.places._ruin(old_site, 0, scenery_items, PackedByteArray(), 1.0, [])
-	site_view.places._ctx = layout_ctx
+	var probe := PlacesView.new()
+	probe._ctx = {"sim": main.sim, "known": site_view._known(), "exag": site_view._exaggeration(), "rivers": site_view.river_mask}
+	probe._ruin(old_site, 0, scenery_items, PackedByteArray(), 1.0, [])
+	probe.free()
 	_check(not scenery_items.is_empty() and not site_view.has_node("OldSiteGround") and
 		not site_view.has_node("OldSitePaths") and not site_view.has_node("OldSiteFootings"),
 		"an old village site draws as a ruin, through one path, with no ground disc or path of its own")
@@ -672,7 +678,7 @@ func _age_of_life() -> void:
 	_check(so["peoples"].size() >= 1 and String(so["peoples"][0]["name"]) == "the Flowfolk", "the first people carry the species' name")
 	# Sprint 11 (playtest): places have names, not distances from the homeland.
 	var places11: Array = []
-	for g in so["groups"]:
+	for g in main.groups():
 		places11.append(String(g.get("place", "")))
 	_check(places11.all(func(p): return not p.contains(" km ")) and places11.all(func(p): return p.contains(" of ")),
 		"villages' places are named regions: " + ", ".join(places11.slice(0, 4)))
@@ -705,7 +711,7 @@ func _age_of_life() -> void:
 	var so11: Dictionary = main.state["society"]
 	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 15 and so11.has("routes_key")
 		and main.sim.get_trade_routes() is Array, "the state carries the goods and a key to the routes, fetched on demand")
-	var g11: Dictionary = so11["groups"][0]
+	var g11: Dictionary = main.groups()[0]
 	var e11: Dictionary = main.sim.get_economy(int(g11["id"]))
 	_check((e11.get("made", PackedFloat64Array()) as PackedFloat64Array).size() == 15, "and what each village makes, uses and trades, on demand")
 	_check(main.society_view.trade != null and main.society_view.trade.get_parent() == main.society_view, "trade is drawn with the people")
@@ -1073,7 +1079,7 @@ func _events_on_the_planet() -> void:
 
 func _check_landscape_view() -> void:
 	var view: SocietyView = main.society_view
-	var town: Dictionary = main.state["society"]["groups"][0].duplicate()
+	var town: Dictionary = main.groups()[0].duplicate()
 	town["problem"] = 701
 	town["trouble_stage"] = 1
 	var other := town.duplicate()

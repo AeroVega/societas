@@ -85,7 +85,7 @@ func run(main_node: Node, out_dir: String, save_path: String, stage: String) -> 
 # Each people's village with the most people (ties: the lower id), among the peoples that have villages.
 func _main_towns(so: Dictionary) -> Dictionary:
 	var best := {}
-	for g in so["groups"]:
+	for g in main.groups():
 		var id := int(g["people"])
 		if float(g["population"]) <= 0.0:
 			continue
@@ -98,7 +98,7 @@ func _main_towns(so: Dictionary) -> Dictionary:
 func _meetings(so: Dictionary) -> Array:
 	var out: Array = []
 	var by_people := {}
-	for g in so["groups"]:
+	for g in main.groups():
 		if float(g["population"]) > 0.0:
 			if not by_people.has(int(g["people"])):
 				by_people[int(g["people"])] = []
@@ -130,7 +130,7 @@ func _shot(name: String, stage: String, at: Vector3, dist: float, tilt: float, h
 	await _shared._shoot(name)
 	var towns: Array = []
 	var peoples := {}
-	for g in so["groups"]:
+	for g in main.groups():
 		if float(g["population"]) <= 0.0:
 			continue
 		var ang: float = (g["direction"] as Vector3).angle_to(at)
@@ -154,7 +154,7 @@ func _write_sidecar(stage: String, so: Dictionary, mains: Dictionary) -> void:
 	for c in so["contacts"]:
 		contacts.append({"a": int(c["a"]), "b": int(c["b"]), "state": int(c["state"]), "current": bool(c.get("current", true)), "traffic": c.get("traffic", 0.0), "met_years": c["met_years"]})
 	var groups_of := {}
-	for g in so["groups"]:
+	for g in main.groups():
 		if float(g["population"]) > 0.0:
 			var key := str(int(g["people"]))
 			if not groups_of.has(key):

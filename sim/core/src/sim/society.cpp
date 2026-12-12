@@ -12,6 +12,7 @@
 #include <set>
 
 #include "societas/util/half.h"
+#include "societas/util/parallel.h"
 #include "societas/util/rng.h"
 
 namespace societas {
@@ -374,11 +375,15 @@ double Society::population() const {
     return n;
 }
 
+// Groups are kept in founding order (new ones are appended with the next id,
+// gone ones are removed in place, and a save keeps the order), so their ids
+// increase and a binary search finds one.
 const Group *Society::group(int32_t id) const {
-    for (const Group &g : groups)
-        if (g.id == id) return &g;
-    return nullptr;
+    const auto it = std::lower_bound(groups.begin(), groups.end(), id, [](const Group &g, int32_t v) { return g.id < v; });
+    return it != groups.end() && it->id == id ? &*it : nullptr;
 }
+
+Group *Society::group(int32_t id) { return const_cast<Group *>(static_cast<const Society *>(this)->group(id)); }
 
 const Problem *Society::problem(int32_t id) const {
     for (const Problem &p : problems)
@@ -484,7 +489,7 @@ bool Society::load_traces(ByteReader &r, int cells) {
         int32_t tool = 0;
         if (!r.get(t.record) || t.record <= previous || !r.get(t.turn) || !valid_turn(t.turn) ||
             !r.get(tool) || tool < 0 || tool > kLastWeatherTool || !get_vec(r, t.downwind) ||
-            !(std::abs(length(t.downwind) - 1.0) < 1e-5) || !r.get(n) || n > 2 * people::kMaxGroups) return false;
+            !(std::abs(length(t.downwind) - 1.0) < 1e-5) || !r.get(n) || n > 2 * static_cast<uint32_t>(std::max(cells, 0))) return false;
         const auto *e = entry(t.record);
         if (!e || e->kind != RecordKind::Intervention || !e->has_place) return false;
         previous = t.record;
@@ -597,6 +602,59 @@ void Society::save_appendix(ByteWriter &w) const {
     flame.trial.save(w);
     save_lives(w);
     save_finds(w);
+    save_reach(w);
+}
+
+void Society::save_reach(ByteWriter &w) const {
+    // The marks run-length coded: long runs of unknown land, and of known.
+    w.put(static_cast<uint32_t>(known.size()));
+    std::vector<std::pair<uint8_t, uint32_t>> runs;
+    for (const uint8_t k : known) {
+        if (runs.empty() || runs.back().first != k) runs.push_back({k, 0});
+        ++runs.back().second;
+    }
+    w.put(static_cast<uint32_t>(runs.size()));
+    for (const auto &[k, n] : runs) {
+        w.put(k);
+        w.put(n);
+    }
+    w.put(static_cast<uint32_t>(groups.size()));
+    for (const Group &g : groups) {
+        w.put(g.split_look_years);
+        w.put(g.pioneer_look_years);
+        w.put(g.voyage_look_years);
+    }
+    w.put(static_cast<uint32_t>(peoples.size()));
+    for (const People &p : peoples) {
+        w.put(p.voyages);
+        w.put(p.last_voyage_years);
+    }
+}
+
+bool Society::load_reach(ByteReader &r, int cells) {
+    uint32_t n = 0, runs = 0;
+    if (!r.get(n) || (n != 0 && n != static_cast<uint32_t>(std::max(cells, 0))) || !r.get(runs) || runs > n) return false;
+    known.assign(n, 0);
+    uint32_t at = 0;
+    for (uint32_t i = 0; i < runs; ++i) {
+        uint8_t k = 0;
+        uint32_t len = 0;
+        if (!r.get(k) || !r.get(len) || k > (kKnown | kLived) || ((k & kLived) && !(k & kKnown)) || len == 0 ||
+            len > n - at)
+            return false;
+        std::fill(known.begin() + at, known.begin() + at + len, k);
+        at += len;
+    }
+    if (at != n) return false;
+    uint32_t count = 0;
+    if (!r.get(count) || count != groups.size()) return false;
+    for (Group &g : groups)
+        if (!get_finite(r, g.split_look_years) || !get_finite(r, g.pioneer_look_years) || !get_finite(r, g.voyage_look_years))
+            return false;
+    if (!r.get(count) || count != peoples.size()) return false;
+    for (People &p : peoples)
+        if (!r.get(p.voyages) || p.voyages < 0 || !get_finite(r, p.last_voyage_years)) return false;
+    return true;
 }
 
 void Society::save(ByteWriter &w) const {
@@ -750,6 +808,10 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
         error = "corrupt mineral discoveries";
         return false;
     }
+    if (version >= 29 && !load_reach(r, cells)) {
+        error = "corrupt known land";
+        return false;
+    }
     return true;
 }
 
@@ -761,12 +823,13 @@ bool Society::load_body(ByteReader &r, int cells, bool legacy) {
         !get_finite(r, season_years) || !(season_years > 0.0) || !r.get(cult) || !get_finite(r, first_harvest_years))
         return false;
     cultivation = cult != 0;
-    if (!r.get(n) || n > static_cast<uint32_t>(people::kMaxGroups) * 2) return false;
+    // Planetwide: no cap on the groups, but never more than the planet has cells.
+    if (!r.get(n) || n > static_cast<uint32_t>(std::max(cells, 0))) return false;
     groups.resize(n);
-    for (Group &g : groups)
-        if (!g.load(r, cells, legacy)) return false;
+    for (size_t i = 0; i < groups.size(); ++i)
+        if (!groups[i].load(r, cells, legacy) || (i > 0 && groups[i].id <= groups[i - 1].id)) return false;
     finds.clear();
-    if (!r.get(next_group) || !get_finite(r, known_km) || known_km < 0.0 || known_km > people::kMaxKnownKm + 1.0)
+    if (!r.get(next_group) || !get_finite(r, known_km) || known_km < 0.0 || (!groups.empty() && groups.back().id >= next_group))
         return false;
     if (!r.get(n) || n > 4096) return false;
     events.resize(n);
@@ -957,6 +1020,13 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
     reached_.clear();
     // Hexagons of this area sit about 1.075 times its square root apart.
     cell_km_ = 1.0746 * std::sqrt(4.0 * kPi / n) * radius_km_;
+    // Planetwide: each cell's region, worked out once (a few ms at level 8, in parallel).
+    regions_ = HexGrid::get(std::min(kRegionLevel, grid_->level()));
+    region_.assign(n, 0);
+    parallel_for(n, 16, [&](int begin, int end) {
+        for (int c = begin; c < end; ++c) region_[c] = regions_->cell_at(grid_->center(c));
+    });
+    landmass_.clear();
 }
 
 void SocietyWorld::set_salt(const std::vector<int32_t> &salt_cells) {
@@ -1174,15 +1244,28 @@ const FlowChange &SocietyWorld::event_flow(const WeatherEvent &e) {
 }
 
 std::vector<int32_t> SocietyWorld::rings(int cell, int reach) const {
+    // Planetwide: a stamp per cell marks the cells this call has seen, so
+    // each call costs only the cells it reaches (no set, nothing to clear).
+    if (seen_.size() != static_cast<size_t>(grid_->cell_count())) {
+        seen_.assign(grid_->cell_count(), 0);
+        seen_stamp_ = 0;
+    }
+    if (++seen_stamp_ == 0) {
+        std::fill(seen_.begin(), seen_.end(), 0);
+        seen_stamp_ = 1;
+    }
     std::vector<int32_t> out{cell};
-    std::set<int32_t> seen{cell};
+    seen_[cell] = seen_stamp_;
     size_t ring_begin = 0;
     for (int r = 0; r < reach; ++r) {
         const size_t ring_end = out.size();
         for (size_t i = ring_begin; i < ring_end; ++i)
             for (int e = grid_->neighbor_begin(out[i]); e < grid_->neighbor_end(out[i]); ++e) {
                 const int k = grid_->neighbor(e);
-                if (seen.insert(k).second) out.push_back(k);
+                if (seen_[k] != seen_stamp_) {
+                    seen_[k] = seen_stamp_;
+                    out.push_back(k);
+                }
             }
         ring_begin = ring_end;
     }
@@ -1325,6 +1408,80 @@ SocietyWorld::LandWay SocietyWorld::land_way(int from, int to) {
     trade_search({from}, {0}, 80.0);
     if (std::isfinite(dist_[to])) w.days = dist_[to];
     return w;
+}
+
+int32_t SocietyWorld::region_of(int cell) const {
+    return cell >= 0 && static_cast<size_t>(cell) < region_.size() ? region_[cell] : -1;
+}
+
+const HexGrid &SocietyWorld::regions() const { return *regions_; }
+
+int32_t SocietyWorld::landmass(int cell) const {
+    const int n = grid_->cell_count();
+    if (landmass_.size() != static_cast<size_t>(n)) {
+        // Flood the dry land (lakes included) once; labels in cell order.
+        landmass_.assign(n, -1);
+        int32_t next = 0;
+        std::vector<int32_t> open;
+        for (int c = 0; c < n; ++c) {
+            if (landmass_[c] >= 0 || elevation_[c] <= sea_) continue;
+            landmass_[c] = next;
+            open.assign(1, c);
+            while (!open.empty()) {
+                const int a = open.back();
+                open.pop_back();
+                for (int e = grid_->neighbor_begin(a); e < grid_->neighbor_end(a); ++e) {
+                    const int k = grid_->neighbor(e);
+                    if (landmass_[k] < 0 && elevation_[k] > sea_) {
+                        landmass_[k] = next;
+                        open.push_back(k);
+                    }
+                }
+            }
+            ++next;
+        }
+    }
+    return cell >= 0 && cell < n ? landmass_[cell] : -1;
+}
+
+// Planetwide: out from a port over the open sea, as trade_search() sails it,
+// to every shore within `max_days`.
+std::vector<SocietyWorld::Landfall> SocietyWorld::sea_reach(int from, double max_days) {
+    std::vector<Landfall> out;
+    for (const int32_t c : reached_) {
+        dist_[c] = std::numeric_limits<double>::infinity();
+        owner_[c] = -1;
+        from_[c] = -1;
+    }
+    reached_.clear();
+    if (from < 0 || from >= grid_->cell_count()) return out;
+    using Item = std::pair<double, int32_t>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+    reached_.push_back(from);
+    dist_[from] = 0.0;
+    owner_[from] = 0;
+    open.emplace(0.0, from);
+    while (!open.empty()) {
+        const auto [d, c] = open.top();
+        open.pop();
+        if (d > dist_[c]) continue;
+        for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e) {
+            const int k = grid_->neighbor(e);
+            const bool sea = elevation_[k] <= sea_;
+            if (!sea && c == from) continue;  // the port's own coast is not a landfall
+            const double step = (sea ? 1.0 : 0.5) * grid_->neighbor_distance(e) * radius_km_ / voyages::kSailKmPerDay;
+            const double nd = d + step;
+            if (!(nd <= max_days) || nd >= dist_[k]) continue;
+            if (owner_[k] < 0) reached_.push_back(k);
+            dist_[k] = nd;
+            owner_[k] = 0;
+            from_[k] = c;
+            if (sea) open.emplace(nd, k);  // ashore: the voyage ends here
+        }
+    }
+    for (const int32_t c : reached_)
+        if (c != from && elevation_[c] > sea_ && !drainage_.lake[c]) out.push_back({c, from_[c], dist_[c]});
+    return out;
 }
 
 std::vector<int32_t> SocietyWorld::path_back(int cell) const {
@@ -1646,18 +1803,22 @@ int count_kind(const Society &s, RecordKind kind) {
     return static_cast<int>(std::count_if(s.record.begin(), s.record.end(), [&](const RecordEntry &e) { return e.kind == kind; }));
 }
 
-bool occupied(const Society &s, int cell) {
-    for (const Group &g : s.groups)
-        if (g.cell == cell) return true;
-    return false;
-}
-
 std::vector<int32_t> group_cells(const Society &s) {
     std::vector<int32_t> cells;
     cells.reserve(s.groups.size());
     for (const Group &g : s.groups) cells.push_back(g.cell);
     std::sort(cells.begin(), cells.end());
     return cells;
+}
+
+double look_again(uint64_t seed, const Group &g, double now, double since, uint64_t salt) {
+    const uint64_t when = static_cast<uint64_t>(std::llround(now * 4.0));
+    const double wait = std::clamp(0.25 * (now - since), people::kLookAgainYears, people::kLookAgainMaxYears);
+    return now + wait + unit(key_of(seed, 0x100CA6A1ull ^ salt, static_cast<uint64_t>(g.id), when));
+}
+
+void take_cell(std::vector<int32_t> &sorted_cells, int cell) {
+    sorted_cells.insert(std::upper_bound(sorted_cells.begin(), sorted_cells.end(), cell), cell);
 }
 
 // Sprint 7: a group is the people of a district: the cell it farms, herds or
@@ -1681,20 +1842,20 @@ Way way_for(const Society &s, const LandYield &y) {
 
 // The best free land within reach for a way of life, scored by what it
 // feeds; -1 if none feeds at least `min_people`.
-int best_land(Ctx &x, const Group &from, int reach, double min_people, bool now_weather, uint64_t salt) {
+int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int reach, double min_people, bool now_weather,
+              uint64_t salt) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     int best = -1, plain_best = -1;
     double best_score = 0.0, plain_score = 0.0;
     x.story_chosen = x.story_shunned = -1;
     const std::vector<int32_t> cells = world.rings(from.cell, reach);
-    const std::vector<int32_t> taken = group_cells(s);
     const auto &drainage = world.drainage();
     const bool clustered = !now_weather && settlement_level(from, world.land(from.cell), x.now) == SettlementLevel::Town;
     for (size_t i = 1; i < cells.size(); ++i) {
         const int c = cells[i];
         const LandYield &y = world.land(c);
-        if (!y.land || !y.settle || past_known_edge(world, c)) continue;
+        if (!y.land || !y.settle) continue;
         const bool same_river = clustered && drainage.river(from.cell) && drainage.river(c) &&
                                 (drainage.receiver[from.cell] == c || drainage.receiver[c] == from.cell);
         // Fertile river corridors can support neighboring districts. Elsewhere
@@ -1967,10 +2128,10 @@ void describe(Ctx &x, Problem &p) {
     }
     // Sprint 12 (decision 3): the weather reaches only the known land, so the
     // place it could answer from is drawn back along the river until it is in reach.
-    if (g && world.distance_km(world.home(), p.target) > x.s.known_km) {
-        for (double km = 200.0; km > 0.0 && world.distance_km(world.home(), p.target) > x.s.known_km; km -= 50.0)
+    if (g && !knows_place(x.s, world, p.target)) {
+        for (double km = 200.0; km > 0.0 && !knows_place(x.s, world, p.target); km -= 50.0)
             p.target = upstream_of(world, g->cell, km);
-        if (world.distance_km(world.home(), p.target) > x.s.known_km) p.target = world.grid().center(g->cell);
+        if (!knows_place(x.s, world, p.target)) p.target = world.grid().center(g->cell);
     }
     if (g) p.place = g->place;
     p.cause_record = -1;
@@ -2431,7 +2592,9 @@ void step_season(Ctx &x) {
     bool anyone_hungry = false, family_hungry = false;
     const size_t before = s.flame.branches.size();
     // New groups are appended while groups are being read: no reallocation.
-    s.groups.reserve(people::kMaxGroups + 8);
+    // A season founds at most one group from each (a split or a move) and a
+    // few pioneers and voyagers.
+    s.groups.reserve(2 * s.groups.size() + 16);
 
     const size_t count = s.groups.size();
     for (size_t i = 0; i < count; ++i) {
@@ -2584,16 +2747,22 @@ void step_season(Ctx &x) {
 
     if (harvest) {
         // Crowded groups send some of their people to free land near by.
+        // Planetwide: no cap on the groups; the land they can reach and feed on decides.
         const size_t n_groups = s.groups.size();
-        for (size_t i = 0; i < n_groups && static_cast<int>(s.groups.size()) < people::kMaxGroups; ++i) {
+        std::vector<int32_t> taken = group_cells(s);  // kept sorted as groups are founded
+        for (size_t i = 0; i < n_groups; ++i) {
             Group &g = s.groups[i];
-            if (g.survival.mobile() || crowding(world, g) < people::kSplitCrowding || to - g.last_split_years < people::kSplitCooldownYears ||
-                !can_found(g, people::kSplitShare) || stay_and_grow(world, g, to))
+            if (g.survival.mobile() || to < g.split_look_years || crowding(world, g) < people::kSplitCrowding ||
+                to - g.last_split_years < people::kSplitCooldownYears || !can_found(g, people::kSplitShare) || stay_and_grow(world, g, to))
                 continue;
-            const int target = best_land(x, g, people::kSplitReach, g.population * people::kSplitShare * 1.5, false,
+            const int target = best_land(x, g, taken, people::kSplitReach, g.population * people::kSplitShare * 1.5, false,
                                          static_cast<uint64_t>(s.season));
-            if (target < 0) continue;
+            if (target < 0) {
+                g.split_look_years = look_again(world.seed(), g, to, std::max(g.last_split_years, g.founded_years), 1);  // planetwide: the near land rarely frees up soon
+                continue;
+            }
             g.last_split_years = to;
+            take_cell(taken, target);
             Group &n = found_group(x, s.groups[i], target, people::kSplitShare, to);
             const Group copy = n;
             story_turned(x, copy);
@@ -2601,24 +2770,28 @@ void step_season(Ctx &x) {
         }
         // Where the near land is full, pioneers go farther (sprint 7).
         send_pioneers(x);
+        // Planetwide: where a seafaring people's ports are crowded, across the sea.
+        send_voyagers(x);
     }
     survival_moves(x);
     // The hungry leave for better land, if they can find it.
     {
         const size_t n_groups = s.groups.size();
-        for (size_t i = 0; i < n_groups && static_cast<int>(s.groups.size()) < people::kMaxGroups; ++i) {
+        std::vector<int32_t> taken = group_cells(s);  // after the bands' moves; kept sorted as groups are founded
+        for (size_t i = 0; i < n_groups; ++i) {
             Group &g = s.groups[i];
             if (g.survival.mobile() || g.hungry_seasons < people::kHungerSeasonsToMove || !can_found(g, people::kMoveShare)) continue;
             const LandYield &here = world.land(g.cell);
             const SeasonWeather w_here = world.season_weather(g.cell, yi, s.season, from, to, s.events);
             const double now_here = here.for_way(g.way) * season_food(here, g.way, w_here).total;
-            const int target = best_land(x, g, people::kMoveReach, people::kMinGroup * 2.0, true,
+            const int target = best_land(x, g, taken, people::kMoveReach, people::kMinGroup * 2.0, true,
                                          static_cast<uint64_t>(s.season) ^ 0x55u);
             if (target < 0) continue;
             const LandYield &there = world.land(target);
             const Way w = way_for(s, there);
             const SeasonWeather w_there = world.season_weather(target, yi, s.season, from, to, s.events);
             if (there.for_way(w) * season_food(there, w, w_there).total < 1.3 * now_here * people::kMoveShare) continue;
+            take_cell(taken, target);
             const double leaving = g.population * people::kMoveShare;
             lose_people(s, g, 0.0, leaving);
             const int32_t problem = g.problem;
@@ -2670,7 +2843,7 @@ void step_season(Ctx &x) {
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     seasonal_contact(x);
     seasonal_culture(x);  // knowledge travels: the chief's stores to the hungry
-    seasonal_ground(x);   // Restless Ground: eruptions, earthquakes and their signs
+    seasonal_ground(x);  // Restless Ground: eruptions, earthquakes and their signs
     // The next season begins: the outlook is as of its start.
     s.judge_season(anyone_hungry, to);
     if (s.flame.active()) {
@@ -2707,9 +2880,13 @@ void step_season(Ctx &x) {
         award_again(x, kPlentyMana, "A generation of plenty",
                     thousands(society::kPlentyYears) + " years without hunger anywhere: a time they will remember as good.");
     }
-    // The known land.
+    // The known land: the disc round the homeland grows to the opening's
+    // reach; beyond it, the land round every place a group has lived.
     double far = 0.0;
-    for (const Group &g : s.groups) far = std::max(far, world.distance_km(world.home(), world.grid().center(g.cell)));
+    for (const Group &g : s.groups) {
+        far = std::max(far, world.distance_km(world.home(), world.grid().center(g.cell)));
+        know_land(s, world, g.cell);
+    }
     s.known_km = std::clamp(std::max(s.known_km, far + people::kKnownMarginKm), eon::kHomelandRadiusKm, people::kMaxKnownKm);
     x.species.region_km = s.known_km;
     // The year's scores.
@@ -2946,6 +3123,8 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
         mark.open = true;
         s.start_record = s.add(mark).id;
     }
+    s.known.clear();
+    settle_known_land(s, world);  // planetwide: the land round the first bands
     refresh_outlooks(x);
     s.scores.push_back(score_now(s, now));
 }
@@ -2980,9 +3159,71 @@ ToolReach tool_reach(PlayerTool tool) {
     return ToolReach::KnownLand;
 }
 
+// --- Planetwide: the known land -------------------------------------------------------------
+
+void know_land(Society &s, const SocietyWorld &world, int cell) {
+    const int n = world.grid().cell_count();
+    if (cell < 0 || cell >= n) return;
+    if (s.known.size() != static_cast<size_t>(n)) settle_known_land(s, world);
+    if (s.known[cell] & Society::kLived) return;
+    s.known[cell] |= Society::kLived;
+    const double cell_km = std::sqrt(4.0 * kPi / n) * world.radius_km();
+    const int reach = static_cast<int>(std::ceil(people::kKnownMarginKm / (0.85 * cell_km))) + 1;
+    for (const int c : world.rings(cell, reach)) {
+        if ((s.known[c] & Society::kKnown) || world.distance_km(cell, c) > people::kKnownMarginKm) continue;
+        s.known[c] |= Society::kKnown;
+        ++s.known_count;
+        const int32_t r = world.region_of(c);
+        if (r >= 0 && static_cast<size_t>(r) < s.known_regions.size() && s.known_regions[r]++ == 0)
+            s.known_region_list.push_back(r);
+    }
+}
+
+void settle_known_land(Society &s, const SocietyWorld &world) {
+    if (!world.ready()) return;
+    const int n = world.grid().cell_count();
+    if (s.known.size() != static_cast<size_t>(n)) s.known.assign(n, 0);
+    s.known_count = 0;
+    s.known_regions.assign(world.regions().cell_count(), 0);
+    s.known_region_list.clear();
+    for (int c = 0; c < n; ++c) {
+        if (!(s.known[c] & Society::kKnown)) continue;
+        ++s.known_count;
+        const int32_t r = world.region_of(c);
+        if (r >= 0 && static_cast<size_t>(r) < s.known_regions.size() && s.known_regions[r]++ == 0)
+            s.known_region_list.push_back(r);
+    }
+    for (const Group &g : s.groups) know_land(s, world, g.cell);
+}
+
+bool knows_cell(const Society &s, const SocietyWorld &world, int cell) {
+    if (cell >= 0 && static_cast<size_t>(cell) < s.known.size() && (s.known[cell] & Society::kKnown)) return true;
+    return world.distance_km(world.home(), world.grid().center(cell)) <= s.known_km;
+}
+
+bool knows_place(const Society &s, const SocietyWorld &world, const Vec3 &where) {
+    if (world.distance_km(world.home(), normalize(where)) <= s.known_km) return true;
+    if (!world.ready() || s.known_count == 0) return false;
+    const int c = world.grid().cell_at(normalize(where));
+    return c >= 0 && static_cast<size_t>(c) < s.known.size() && (s.known[c] & Society::kKnown);
+}
+
+bool near_known(const Society &s, const SocietyWorld &world, const Vec3 &where, double km) {
+    if (world.distance_km(world.home(), normalize(where)) <= s.known_km + km) return true;
+    if (!world.ready() || s.known_count == 0) return false;
+    // A region with known land counts when any of it can lie within `km`:
+    // its centre within `km` and a region's reach.
+    const HexGrid &regions = world.regions();
+    const double region_km = 0.75 * std::sqrt(4.0 * kPi / regions.cell_count()) * world.radius_km();
+    const Vec3 at = normalize(where);
+    for (const int32_t r : s.known_region_list)
+        if (world.distance_km(at, regions.center(r)) <= km + region_km) return true;
+    return false;
+}
+
 std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool tool, const Vec3 &where) {
     if (tool_reach(tool) == ToolReach::Planet) return "";
-    if (world.distance_km(world.home(), normalize(where)) <= s.known_km) return "";
+    if (knows_place(s, world, where)) return "";
     switch (tool) {
         case PlayerTool::Rain:
         case PlayerTool::ClearSkies:

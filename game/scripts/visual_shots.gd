@@ -51,7 +51,7 @@ func _name(stage: String, view_name: String) -> String:
 
 
 func _group(id: int) -> Dictionary:
-	for g in main.state["society"]["groups"]:
+	for g in main.groups():
 		if int(g["id"]) == id:
 			return g
 	return {}
@@ -59,7 +59,7 @@ func _group(id: int) -> Dictionary:
 
 func _biggest() -> Dictionary:
 	var best: Dictionary = {}
-	for g in main.state["society"]["groups"]:
+	for g in main.groups():
 		if best.is_empty() or float(g["population"]) > float(best["population"]):
 			best = g
 	return best
@@ -67,7 +67,7 @@ func _biggest() -> Dictionary:
 
 # The busiest pair of villages that trade by sea (open or lately closed), and its sea midpoint.
 func _crossing() -> Dictionary:
-	var pairs := TradeView.pairs_of(main.sim.get_trade_routes(), float(main.state["era_years"]))
+	var pairs: Dictionary = main.sim.get_trade_view(float(main.state["era_years"]), TradeView.SHOWN_CLOSED_YEARS)["pairs"]
 	var best: Dictionary = {}
 	var best_total := -1.0
 	for k in pairs:
@@ -164,7 +164,7 @@ func _scaled(w: int) -> Image:
 func _stills(stage: String) -> void:
 	var home: Vector3 = main.region_view.center
 	var so: Dictionary = main.state["society"]
-	print("visual shots: %s, year %d, %d villages, %d people" % [stage, _year(), so["groups"].size(), int(so["population"])])
+	print("visual shots: %s, year %d, %d villages, %d people" % [stage, _year(), so["group_count"], int(so["population"])])
 	if stage == "open" or stage == "storms":
 		var p := _crossing()
 		var sea := offset(home, 225.0, 190.0)

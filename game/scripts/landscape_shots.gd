@@ -219,7 +219,7 @@ func _survey() -> void:
 			minf(float(mask.clearance(p)), 99.0)])
 	f.close()
 	var groups := []
-	for g in main.state["society"]["groups"]:
+	for g in main.groups():
 		var s: Vector3 = main.society_view.village_site(g)
 		groups.append({"id": g["id"], "pop": g.get("population", 0), "home": g.get("home", 0), "way": g.get("way", 0), "dir": [s.x, s.y, s.z]})
 	var gf := FileAccess.open(dir.path_join("groups.json"), FileAccess.WRITE)

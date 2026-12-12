@@ -115,11 +115,10 @@ func _step() -> void:
 
 func _rebuild() -> void:
 	var so: Dictionary = main.state.get("society", {})
-	var lu: Dictionary = so.get("land_use", {})
 	# The picture: when the map is centred elsewhere or the ground reshaped at once (the view
 	# moved), when the peoples' lands change at most every three seconds; drawn by the binding.
 	var key := "%s|%d" % [str(_center), int(so.get("land_serial", 0))]
-	var people_key := "%d|%d" % [int(lu.get("key", 0)), (so.get("groups", []) as Array).size()]
+	var people_key := "%d|%d" % [int(so.get("land_use_key", 0)), int(so.get("group_count", 0))]
 	var moved := key != _key
 	if not moved and (people_key == _land_key or Time.get_ticks_msec() - _tint_ms < 3000):
 		return
@@ -132,19 +131,9 @@ func _rebuild() -> void:
 	for i in SocietyView.PEOPLE_COLOURS.size():
 		colours.append(SocietyView.people_colour(i))
 	var radius_km: float = float(main.state.get("params", {}).get("radius_km", 6371.0))
-	var img: Image = main.sim.continent_map_image(_center, _angle() * radius_km, PX, colours, 0.45)
+	var img: Image = main.sim.continent_map_image_with_villages(_center, _angle() * radius_km, PX, colours, 0.45)
 	if img == null:
 		return
-	# The villages, as dots in the picture (one image, not a draw call each).
-	for g in so.get("groups", []):
-		var p := to_map(g["direction"])
-		var ix := int(p.x)
-		var iy := int(p.y)
-		if ix < 1 or iy < 1 or ix >= PX - 1 or iy >= PX - 1:
-			continue
-		var col: Color = SocietyView.people_colour(int(g.get("people", 0))).lightened(0.35)
-		img.fill_rect(Rect2i(ix - 1, iy - 1, 3, 3), Color(0.08, 0.06, 0.05))
-		img.set_pixel(ix, iy, col)
 	if _tex == null or _tex.get_width() != img.get_width():
 		_tex = ImageTexture.create_from_image(img)
 		_rect.texture = _tex

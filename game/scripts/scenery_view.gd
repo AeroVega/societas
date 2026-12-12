@@ -123,6 +123,7 @@ var _sc := {}
 static var _variants_cache := {}
 var _item_meta := {}
 var _asset_bounds := {}
+var _fit_meta := {}
 var _clearance_seen := -1
 
 
@@ -178,6 +179,20 @@ func setup(main_node: Node) -> void:
 		elif SceneryAssets.COVER_FAMILIES.has(fam):
 			if not String(key).ends_with("CARD"):
 				_make(key, cover_mat)
+	# Stable model bounds are shared by fitting workers and every draw tier.
+	var keys := _asset_bounds.keys()
+	keys.sort_custom(func(a, b): return class_of(a.get_slice("/", 0)) < class_of(b.get_slice("/", 0)))
+	var positions := PackedVector3Array()
+	var sizes := PackedVector3Array()
+	var broad := PackedByteArray()
+	var reeds := PackedByteArray()
+	for key in keys:
+		var family := String(key).get_slice("/", 0)
+		positions.append(_asset_bounds[key].position)
+		sizes.append(_asset_bounds[key].size)
+		broad.append(int(class_of(family) in [CLASS_TREE, CLASS_ROCK]))
+		reeds.append(int(family == "reeds"))
+	_fit_meta = {"models": PackedStringArray(keys), "positions": positions, "sizes": sizes, "broad": broad, "reeds": reeds}
 	_apply_bands(true)
 
 
@@ -541,7 +556,7 @@ func _sample(key: Vector2i) -> void:
 	_pending[key] = true
 	var job := {"key": key, "steps": steps, "spacing": spacing, "pts": pts, "cells": ms.get("cells", PackedInt32Array()),
 		"biomes": _biomes, "planet_km": _planet_km,
-		"patch_km": rv.radius_km, "centre": _dir(x0 + TILE_KM * 0.5, y0 + TILE_KM * 0.5), "geo": _geo_key,
+		"patch_km": rv.radius_km, "center": rv.center, "sim": main.sim, "centre": _dir(x0 + TILE_KM * 0.5, y0 + TILE_KM * 0.5), "geo": _geo_key,
 		"ground": _ground_cells(), "wetness": GroundKind.wetness(), "variants": _variants_map(),
 		"cover_scale": 0.5 if GraphicsQuality.level() == GraphicsQuality.LOW else 1.0,
 		"rivers": main.society_view.river_mask, "sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0)),
@@ -920,132 +935,28 @@ static func _add(items: Dictionary, key: String, at: Vector3, s: float, yaw: flo
 
 
 func _finish(job: Dictionary, items: Dictionary) -> void:
+	var tile: Dictionary = job.sim.scenery_fit_tile(job.center, job.patch_km, job.exaggeration,
+		job.sea_m, DRY_MIN_M, job.planet_km, _fit_meta.models, _fit_meta.positions, _fit_meta.sizes,
+		_fit_meta.broad, _fit_meta.reeds, items)
+	tile.centre = job.centre
+	tile.geo = job.geo
 	_lock.lock()
-	_done[job["key"]] = {"centre": job["centre"], "items": items, "geo": job["geo"]}
+	_done[job.key] = tile
 	_lock.unlock()
 
 
-# Secondary vegetation and bank props were offset from their sampled point.
-# Seat each asset at its actual location before any of its LOD buffers are built.
-func _fit_tile(tile: Dictionary) -> void:
-	var dirs := PackedVector3Array()
-	# Reserve room for canopy and outcrops before pebbles and ground cover.
-	# All three passes must traverse the same ordered keys for the sample offsets.
-	var keys: Array = tile["items"].keys()
-	keys.sort_custom(func(a, b):
-		return class_of(String(a).get_slice("/", 0)) < class_of(String(b).get_slice("/", 0)))
-	for key in keys:
-		var source: PackedFloat32Array = tile["items"][key]
-		for i in range(0, source.size(), 16):
-			dirs.append(Vector3(source[i + 3], source[i + 7], source[i + 11]).normalized())
-	if dirs.is_empty():
-		return
-	var rv: RegionView = main.region_view
-	var points: PackedVector3Array = main.sim.surface_points(rv.center, rv.radius_km, dirs, main.globe.exaggeration_now, true)
-	if points.size() != dirs.size():
-		return
-	var sea: float = 1.0 + (float(main.state.get("params", {}).get("ocean_level_m", 0.0)) + DRY_MIN_M) * main.globe.exaggeration_now / (_planet_km * 1000.0)
-	# Catch shoreline corners after jitter. Open-water samples are clamped to sea level.
-	var shore_probe := PackedVector3Array()
-	var shore_indices := PackedInt32Array()
-	var shore_limit: float = sea + 90.0 * main.globe.exaggeration_now / (_planet_km * 1000.0)
-	var sample_idx := 0
-	for key in keys:
-		var source: PackedFloat32Array = tile["items"][key]
-		var model: AABB = _asset_bounds.get(key, AABB())
-		for i in range(0, source.size(), 16):
-			if points[sample_idx].length() >= sea and points[sample_idx].length() < shore_limit:
-				shore_indices.append(sample_idx)
-				shore_probe.append_array(AssetClearance.footprint(AssetClearance.transform_at(source, i), model))
-			sample_idx += 1
-	var shore_rejected := {}
-	if not shore_probe.is_empty():
-		var edge_ground: PackedVector3Array = main.sim.surface_points(rv.center, rv.radius_km, shore_probe, main.globe.exaggeration_now, true)
-		for i in edge_ground.size():
-			if edge_ground[i].length() < sea:
-				shore_rejected[shore_indices[i / 5]] = true
-	var rivers: RiverMask = main.society_view.river_mask
-	var occupied := AssetClearance.new(2.0 / _planet_km)
-	var at := 0
-	var box := AABB()
-	for key in keys:
-		var source: PackedFloat32Array = tile["items"][key]
-		var result := PackedFloat32Array()
-		var model: AABB = _asset_bounds.get(key, AABB())
-		var family := String(key).get_slice("/", 0)
-		var broad := class_of(family) in [CLASS_TREE, CLASS_ROCK]
-		var reeds := family == "reeds"
-		for i in range(0, source.size(), 16):
-			var p := points[at]
-			var up := dirs[at]
-			at += 1
-			if p.length() < sea or shore_rejected.has(at - 1):
-				continue
-			var xf := AssetClearance.transform_at(source, i)
-			var scale := xf.basis.x.length()
-			var reach := Vector2(maxf(absf(model.position.x), absf(model.end.x)),
-				maxf(absf(model.position.z), absf(model.end.z))).length()
-			reach *= scale * _planet_km
-			if not reeds and not rivers.is_empty() and rivers.clearance(rivers.local_of(p)) < reach + 0.02:
-				continue
-			# Roots and rock feet embed slightly by design.
-			xf.origin = p - up * scale * (0.30 if broad or family == "bank_stones" else 0.08)
-			var bounds := xf * model
-			if occupied.overlaps(bounds):
-				continue
-			occupied.add("scenery", bounds)
-			source[i + 3] = xf.origin.x
-			source[i + 7] = xf.origin.y
-			source[i + 11] = xf.origin.z
-			box = bounds if not box.has_surface() else box.merge(bounds)
-			result.append_array(source.slice(i, i + 16))
-		tile["items"][key] = result
-	tile["bounds"] = box
-
-
-# Keep the sampled tile, so moving or removing a village opens the space again.
-# Filter the buffers once per placement revision, using the same bounds in every LOD.
+# Keep the fitted tile so removing a village opens the space again.
 func _tile_for_draw(tile: Dictionary) -> Dictionary:
-	if tile.has("draw") and tile.get("draw_revision", -1) == _clearance_seen:
-		return tile["draw"]
-	var solids: AssetClearance = main.society_view.places.solid_clearance
-	var roads: AssetClearance = main.society_view.places.road_clearance
-	var items: Dictionary = tile["items"]
-	var result := {}
-	var far := {}
-	var solid_hit: bool = solids != null and tile.has("bounds") and solids.overlaps(tile["bounds"])
-	var road_hit: bool = roads != null and tile.has("bounds") and roads.overlaps(tile["bounds"])
-	var hit := solid_hit or road_hit
-	if not hit and tile.has("draw") and not tile.get("draw_filtered", false):
-		tile["draw_revision"] = _clearance_seen
-		return tile["draw"]
-	if hit:
-		for key in items:
-			var source: PackedFloat32Array = items[key]
-			var filtered := PackedFloat32Array()
-			var model: AABB = _asset_bounds.get(key, AABB())
-			for i in range(0, source.size(), 16):
-				var box := AssetClearance.transform_at(source, i) * model
-				if (solid_hit and solids.overlaps(box)) or (road_hit and roads.overlaps(box)):
-					continue
-				filtered.append_array(source.slice(i, i + 16))
-			result[key] = filtered
-	else:
-		result = items
-	for key in result:
-		if not String(key).begins_with("tree_"):
-			continue
-		var buffer: PackedFloat32Array = result[key]
-		var thin := PackedFloat32Array()
-		for i in range(0, buffer.size(), 16):
-			if fposmod(buffer[i + 14] * 7.31 + 0.19, 1.0) <= 0.5:
-				thin.append_array(buffer.slice(i, i + 16))
-		far[key] = thin
+	if tile.has("draw") and tile.draw_revision == _clearance_seen:
+		return tile.draw
+	var draw: Dictionary = main.sim.scenery_filter_clearances(tile.bounds, _fit_meta.models,
+		_fit_meta.positions, _fit_meta.sizes, tile.items)
+	tile.draw_revision = _clearance_seen
+	if not draw.filtered and tile.has("draw") and not tile.draw.filtered:
+		return tile.draw
 	_tile_serial += 1
-	var draw := {"items": result, "far": far, "id": _tile_serial}
-	tile["draw_revision"] = _clearance_seen
-	tile["draw_filtered"] = hit
-	tile["draw"] = draw
+	draw.id = _tile_serial
+	tile.draw = draw
 	return draw
 
 
@@ -1076,7 +987,6 @@ func _collect() -> void:
 		var t: Dictionary = done[key]
 		if t["geo"] != _geo_key:
 			continue
-		_fit_tile(t)
 		_tile_serial += 1
 		t["id"] = _tile_serial
 		_tiles[key] = t

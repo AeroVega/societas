@@ -124,7 +124,7 @@ func run(main: Node, output: String, save: String, reference: String, capture_mo
 func biggest_town() -> Vector3:
 	var at: Vector3 = world.state["species"]["direction"]
 	var most := 0.0
-	for group in world.state["society"]["groups"]:
+	for group in world.groups():
 		if int(group.get("home", 0)) == PlacesView.Home.VILLAGE and float(group["population"]) > most:
 			at = group["direction"]
 			most = float(group["population"])

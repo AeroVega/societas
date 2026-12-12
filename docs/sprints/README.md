@@ -14,6 +14,7 @@
 - [Restless Ground](restless-ground.md)
 - [Peoples You Can Tell Apart](peoples-you-can-tell-apart.md)
 - [Ruins That Remain](ruins-that-remain.md)
+- [The Whole Planet](the-whole-planet.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
 

@@ -66,7 +66,7 @@ func refresh(so: Dictionary, force := false) -> void:
 		var v: Dictionary = p.choices[i]
 		var button := _buttons[i]
 		button.visible = not active or current == i
-		button.disabled = active or v.tried or so.groups.is_empty()
+		button.disabled = active or v.tried or so.group_count == 0
 		button.text = "Promise   ·   " + str(v.name)
 		_terms[i].visible = button.visible
 		_terms[i].text = "%s for %d of %d seasons." % [TERMS[i], v.goal, p.duration]
@@ -93,12 +93,12 @@ func refresh(so: Dictionary, force := false) -> void:
 			_intro.text += "  ·  %d Acumen available" % so.acumen
 		if _buttons.any(func(b): return not b.disabled):
 			_intro.text += "\n" + offer
-	_report.visible = active and not so.groups.is_empty()
+	_report.visible = active and so.group_count > 0
 	_find.visible = _report.visible
 	if not _report.visible:
 		return
-	var group: Dictionary = so.groups[0]
-	for g in so.groups:
+	var group: Dictionary = main.groups()[0]
+	for g in main.groups():
 		if (current == 1 and g.home > group.home) or (current != 1 and g.stores_years < group.stores_years):
 			group = g
 	_place = group.direction

@@ -130,7 +130,7 @@ func run(main_node: Node, out_dir: String, save_path: String, stage: String) -> 
 
 func _land() -> void:
 	var ways := {}
-	for g in main.state["society"]["groups"]:
+	for g in main.groups():
 		var k := "people %d way %d" % [int(g.get("people", -1)), int(g.get("way", -1))]
 		ways[k] = int(ways.get(k, 0)) + 1
 	print("land shots: villages by people and way: ", ways)

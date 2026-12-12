@@ -202,7 +202,7 @@ void Flame::save(ByteWriter &w) const {
 
 bool Flame::load(ByteReader &r, int cells, const Society &s) {
     uint32_t n;
-    if (!r.get(n) || n > people::kMaxGroups * (duration + 1)) return false;
+    if (!r.get(n) || n > static_cast<uint32_t>(std::max(cells, 0)) * (duration + 1)) return false;
     *this = {};
     if (!n) return true;
     if (!r.get(bearer) || !r.get(elapsed) || elapsed < 0 || elapsed > duration || elapsed > s.season ||
@@ -261,12 +261,12 @@ bool SharedFire::load(ByteReader &r, int cells, const Society &s) {
     *this = {};
     if (!detail::get_ids(r, homes)) return false;
     if (homes.empty()) return true;
-    if (homes.size() < 2 || homes.size() > people::kMaxGroups || homes.front() < 0 ||
+    if (homes.size() < 2 || homes.size() > static_cast<size_t>(std::max(cells, 0)) || homes.front() < 0 ||
         homes.back() >= s.next_group || !std::is_sorted(homes.begin(), homes.end()) ||
         std::adjacent_find(homes.begin(), homes.end()) != homes.end()) return false;
     if (!r.get(ends) || ends < Flame::duration || ends - Flame::duration > s.season ||
         !r.get(source) || source < 0 || !r.get(record) || !r.get(from) || !r.get(to) || !r.get(route) ||
-        !r.get(gifts) || gifts < 0 || gifts > 3 * people::kMaxGroups * Flame::duration ||
+        !r.get(gifts) || gifts < 0 || gifts > 3 * std::max(cells, 0) * Flame::duration ||
         !detail::get_finite(r, sent) || !detail::get_finite(r, arrived) || arrived > sent) return false;
     bool history = false, delivery = false;
     for (const auto &e : s.record) {

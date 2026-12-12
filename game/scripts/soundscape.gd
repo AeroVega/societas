@@ -166,15 +166,9 @@ func _listen() -> void:
 	var radius := float(state.params.get("radius_km", 6371.0))
 	var close := clampf(1.0 - float(region.dist) / 0.125, 0.0, 1.0) if region.active else 0.0
 	_target[0] = 0.065 + 0.17 * close
-	for g in so.groups:
-		_hungry = _hungry or g.hunger > 0.1
-		if close == 0.0:
-			continue
-		var keeper: bool = fire.active and g.id == fire.bearer
-		if keeper or g.hearth:
-			var km := focus.angle_to(g.direction) * radius
-			var presence := exp(-km / (65.0 if keeper else 20.0))
-			_target[2] = maxf(_target[2], presence * close * (0.72 if keeper else 0.32))
+	_hungry = bool(so.get("any_hungry", false))
+	if close > 0.0:
+		_target[2] = maxf(_target[2], float(_world.sim.soundscape_hearth_presence(focus, radius, bool(fire.active), int(fire.bearer))) * close)
 	for e in so.events:
 		if e.rain_mm > 0:
 			var fraction := focus.angle_to(e.direction) * radius / maxf(e.radius_km, 1.0)

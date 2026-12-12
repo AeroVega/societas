@@ -256,11 +256,11 @@ func refresh(so: Dictionary) -> void:
 	_key = key
 	_fire = f
 	_places = {}
-	for g in so.groups:
+	for g in main.groups():
 		_places[g.id] = g
 	_kin = {}
 	if _choosing:
-		for g in so.groups:
+		for g in main.groups():
 			_kin[g.id] = g
 	else:
 		for b in main.sim.get_branches():

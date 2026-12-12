@@ -21,7 +21,7 @@ func run_culture(main_node: Node, out_dir: String, save_path: String) -> void:
 	if not await load_save(save_path):
 		return
 	var tag := save_path.get_file().get_basename()
-	var groups: Array = main.state["society"]["groups"]
+	var groups: Array = main.groups()
 	for g in groups:
 		print("culture shots: village %d people %d level %d way %d: %s" % [int(g["id"]), int(g.get("people", -1)),
 			int(g.get("level", 0)), int(g.get("way", 0)), _describe(g)])

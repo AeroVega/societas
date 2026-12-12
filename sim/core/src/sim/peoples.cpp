@@ -10,6 +10,7 @@
 #include <queue>
 
 #include "societas/sim/ruins.h"
+#include "societas/util/parallel.h"
 #include "societas/util/rng.h"
 #include "society_internal.h"
 
@@ -274,11 +275,7 @@ std::string route_words(SocietyWorld &world, const std::vector<int32_t> &path, d
     return "a way of about " + days + " on foot";
 }
 
-Group *group_by_id(Society &s, int32_t id) {
-    for (Group &g : s.groups)
-        if (g.id == id) return &g;
-    return nullptr;
-}
+Group *group_by_id(Society &s, int32_t id) { return s.group(id); }
 
 // The groups of a people near a route's end: they trade, and are raided, along it.
 std::vector<Group *> market(Ctx &x, int32_t people, int32_t end_group) {
@@ -353,20 +350,19 @@ void send_pioneers(Ctx &x) {
     SocietyWorld &world = x.world;
     int sent = 0;
     const size_t n_groups = s.groups.size();
-    for (size_t i = 0; i < n_groups && sent < peoples::kPioneersPerYear &&
-                       static_cast<int>(s.groups.size()) < people::kMaxGroups;
-         ++i) {
+    std::vector<int32_t> taken = group_cells(s);  // kept sorted as pioneers settle
+    for (size_t i = 0; i < n_groups && sent < peoples::kPioneersPerYear; ++i) {
         Group &g = s.groups[i];
-        if (g.survival.mobile() || crowding(world, g) < people::kSplitCrowding || x.now - g.last_pioneer_years < peoples::kPioneerCooldownYears ||
+        if (g.survival.mobile() || x.now < g.pioneer_look_years || crowding(world, g) < people::kSplitCrowding ||
+            x.now - g.last_pioneer_years < peoples::kPioneerCooldownYears ||
             x.now - g.last_split_years < 1.0 || !can_found(g, peoples::kPioneerShare) || stay_and_grow(world, g, x.now))
             continue;
-        const std::vector<int32_t> taken = group_cells(s);
         const double need = g.population * peoples::kPioneerShare * 1.5;
         // Only where the near land is full.
         bool near_free = false;
         for (const int c : world.rings(g.cell, people::kSplitReach)) {
             const LandYield &y = world.land(c);
-            if (y.land && y.settle && !claimed(taken, world.grid(), c) && !past_known_edge(world, c) && y.for_way(way_for(s, y)) >= need) {
+            if (y.land && y.settle && !claimed(taken, world.grid(), c) && y.for_way(way_for(s, y)) >= need) {
                 near_free = true;
                 break;
             }
@@ -378,7 +374,7 @@ void send_pioneers(Ctx &x) {
         double best_score = 0.0, best_cost = 0.0, plain_score = 0.0;
         for (const int32_t c : reached) {
             const LandYield &y = world.land(c);
-            if (!y.land || !y.settle || claimed(taken, world.grid(), c) || past_known_edge(world, c)) continue;
+            if (!y.land || !y.settle || claimed(taken, world.grid(), c)) continue;
             const double k = y.for_way(way_for(s, y));
             if (k < need) continue;
             const double cost = world.searched_cost(c);
@@ -396,7 +392,10 @@ void send_pioneers(Ctx &x) {
                 plain_best = c;
             }
         }
-        if (best < 0) continue;
+        if (best < 0) {
+            g.pioneer_look_years = look_again(world.seed(), g, x.now, std::max(g.last_pioneer_years, g.founded_years), 2);  // planetwide: no route leads to free land yet
+            continue;
+        }
         x.story_chosen = x.story_shunned = -1;
         if (plain_best >= 0 && plain_best != best) {
             if (story_pull(s, world, g.people, best) > 1.0) x.story_chosen = best;
@@ -406,6 +405,7 @@ void send_pioneers(Ctx &x) {
         g.last_pioneer_years = x.now;
         g.last_split_years = x.now;
         const std::string from_place = g.place;
+        take_cell(taken, best);
         Group &p = found_group(x, s.groups[i], best, peoples::kPioneerShare, x.now);
         p.last_pioneer_years = x.now;
         ++sent;
@@ -433,6 +433,106 @@ void send_pioneers(Ctx &x) {
             s.add(e);
         }
         const Group copy = p;
+        firsts_for(x, copy);
+    }
+}
+
+// Planetwide: voyages. A crowded port of a seafaring people, its near land
+// full, sends a boatload across the open sea to free land on another shore.
+void send_voyagers(Ctx &x) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    if (x.now < s.storm_until) return;
+    int sent = 0;
+    const size_t n_groups = s.groups.size();
+    std::vector<int32_t> taken;
+    bool have_taken = false;
+    const int64_t year = static_cast<int64_t>(std::floor(x.now));
+    for (size_t i = 0; i < n_groups && sent < voyages::kPerYear; ++i) {
+        Group &g = s.groups[i];
+        if (g.survival.mobile() || x.now < g.voyage_look_years) continue;
+        const People *nation = s.people_of(g.people);
+        if (!nation || nation->sail_since < 0.0) continue;
+        // A port with boats kept, crowded, that did not just send people off.
+        if (!world.land(g.cell).coast || g.population < economy::kMinBoatPeople || g.econ.timber_met < economy::kBoatMet ||
+            g.econ.fiber_met < economy::kBoatMet || crowding(world, g) < people::kSplitCrowding ||
+            x.now - g.last_split_years < 1.0 || g.population * voyages::kShare < voyages::kMinVoyagers ||
+            !can_found(g, voyages::kShare) || stay_and_grow(world, g, x.now))
+            continue;
+        // Not every crowded port sails every year.
+        if (unit(key_of(world.seed(), 0x40Ea6Eull, static_cast<uint64_t>(g.id), static_cast<uint64_t>(year))) >= voyages::kSailChance)
+            continue;
+        if (!have_taken) {
+            taken = group_cells(s);
+            have_taken = true;
+        }
+        // How far they dare: farther with every generation at sea.
+        const double learned = std::clamp((x.now - nation->sail_since) / voyages::kLearnYears, 0.0, 1.0);
+        const double reach = voyages::kFirstDays + (voyages::kFarDays - voyages::kFirstDays) * learned;
+        const double need = g.population * voyages::kShare * 1.5;
+        const int32_t home_mass = world.landmass(g.cell);
+        int best = -1;
+        double best_score = 0.0, best_days = 0.0;
+        for (const SocietyWorld::Landfall &l : world.sea_reach(g.cell, reach)) {
+            if (world.landmass(l.cell) == home_mass) continue;  // across the sea: another shore, not their own
+            const LandYield &y = world.land(l.cell);
+            if (!y.land || !y.settle || claimed(taken, world.grid(), l.cell)) continue;
+            const double k = y.for_way(way_for(s, y));
+            if (k < need) continue;
+            const double jitter = 0.9 + 0.2 * unit(key_of(world.seed(), 0x40Ea6Full ^ static_cast<uint64_t>(year),
+                                                          static_cast<uint64_t>(g.id), static_cast<uint64_t>(l.cell)));
+            const double score = k * (1.0 - l.days / (1.5 * reach)) * jitter * story_pull(s, world, g.people, l.cell);
+            if (score > best_score) {
+                best_score = score;
+                best = l.cell;
+                best_days = l.days;
+            }
+        }
+        if (best < 0) {
+            g.voyage_look_years = look_again(world.seed(), g, x.now, std::max(g.last_split_years, g.founded_years), 3);  // no shore in reach with free land, yet
+            continue;
+        }
+        // The first of their people on that land?
+        const int32_t mass = world.landmass(best);
+        bool first = true;
+        for (const Group &o : s.groups) first = first && !(o.people == g.people && world.landmass(o.cell) == mass);
+        const std::string from_place = g.place;
+        const double km = world.distance_km(g.cell, best);
+        g.voyage_look_years = x.now + voyages::kPortCooldownYears;
+        g.last_split_years = x.now;
+        take_cell(taken, best);
+        Group &v = found_group(x, s.groups[i], best, voyages::kShare, x.now);
+        v.last_pioneer_years = x.now;
+        v.voyage_look_years = x.now + voyages::kPortCooldownYears;
+        ++sent;
+        People *pp = s.people_of(v.people);
+        bool told_lately = false;
+        if (pp) {
+            ++pp->voyages;
+            told_lately = x.now - pp->last_voyage_years < 50.0;
+            pp->last_voyage_years = x.now;
+        }
+        story_turned(x, v);
+        if (first || !told_lately) {
+            RecordEntry e;
+            e.years = x.now;
+            e.kind = RecordKind::Settled;
+            e.title = first ? "Voyagers find new land at " + v.place : "Voyagers settle " + v.place;
+            e.text = sentence(people_words(v.population)) + " sail from " + from_place + " across " +
+                     thousands(std::round(km / 10.0) * 10.0) + " km of open sea, about " +
+                     thousands(std::max(1.0, std::round(best_days))) + " days under sail, and settle " + v.place + ".";
+            e.cause = "Every field near " + from_place + " is worked, and " + who(x, v.people) +
+                      " have sailed out of sight of land for " + thousands(std::round(x.now - nation->sail_since)) +
+                      " years: they dare farther with every generation.";
+            e.next = "Across the water they will rarely see the rest of " + who(x, v.people) +
+                     ". Out of touch and living from new land, they may in time become a people of their own.";
+            e.has_place = true;
+            e.place = world.grid().center(v.cell);
+            e.people = v.people;
+            s.add(e);
+            if (first) notify(x, kInterruptSettled, e.title, true, e.place, -1);
+        }
+        const Group copy = v;
         firsts_for(x, copy);
     }
 }
@@ -714,28 +814,41 @@ void yearly_peoples(Ctx &x) {
     // Each people's groups stay one people while a chain of short routes
     // links them (through any group's land).
     UnionFind uf(n);
-    std::vector<double> d(n);
-    for (size_t a = 0; a < n; ++a) {
-        std::fill(d.begin(), d.end(), std::numeric_limits<double>::infinity());
+    // Planetwide: a search from every group, side by side on the worker
+    // threads (each resets only the groups it reached); the groups each one
+    // joins are joined after, in order. A set's root is always its lowest
+    // index, so the peoples come out the same however the work was split.
+    std::vector<std::vector<int32_t>> joins(n);
+    parallel_for(static_cast<int>(n), 16, [&](int begin, int end) {
+        std::vector<double> d(n, std::numeric_limits<double>::infinity());
+        std::vector<int32_t> touched;
         using Item = std::pair<double, int32_t>;
-        std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
-        d[a] = 0.0;
-        open.emplace(0.0, static_cast<int32_t>(a));
-        while (!open.empty()) {
-            const auto [da, ga] = open.top();
-            open.pop();
-            if (da > d[ga]) continue;
-            // One people while a chain of short routes links them, however
-            // long the chain (sprint 9: distance alone no longer parts them).
-            if (s.groups[ga].people == s.groups[a].people) uf.join(static_cast<int32_t>(a), ga);
-            for (const auto &[gb, w] : adj[ga]) {
-                const double nd = da + w;
-                if (nd > peoples::kTouchCost || nd >= d[gb]) continue;
-                d[gb] = nd;
-                open.emplace(nd, gb);
+        for (int a = begin; a < end; ++a) {
+            for (const int32_t t : touched) d[t] = std::numeric_limits<double>::infinity();
+            touched.clear();
+            std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+            d[a] = 0.0;
+            touched.push_back(a);
+            open.emplace(0.0, a);
+            while (!open.empty()) {
+                const auto [da, ga] = open.top();
+                open.pop();
+                if (da > d[ga]) continue;
+                // One people while a chain of short routes links them, however
+                // long the chain (sprint 9: distance alone no longer parts them).
+                if (s.groups[ga].people == s.groups[a].people) joins[a].push_back(ga);
+                for (const auto &[gb, w] : adj[ga]) {
+                    const double nd = da + w;
+                    if (nd > peoples::kTouchCost || nd >= d[gb]) continue;
+                    if (std::isinf(d[gb])) touched.push_back(gb);
+                    d[gb] = nd;
+                    open.emplace(nd, gb);
+                }
             }
         }
-    }
+    }, 64);
+    for (size_t a = 0; a < n; ++a)
+        for (const int32_t ga : joins[a]) uf.join(static_cast<int32_t>(a), ga);
 
     // Each people's heart is its biggest cluster; the others are apart, and
     // a cluster apart for a century becomes a people of its own.
@@ -1001,7 +1114,7 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
         double best_score = 0.0;
         for (const int c2 : world.rings(rich->cell, people::kMoveReach)) {
             const LandYield &y = world.land(c2);
-            if (!y.land || !y.settle || claimed(taken_cells, world.grid(), c2) || past_known_edge(world, c2) ||
+            if (!y.land || !y.settle || claimed(taken_cells, world.grid(), c2) ||
                 world.distance_km(c2, hungriest->cell) <= from_raiders + 30.0)
                 continue;
             const double score = y.for_way(way_for(s, y)) * story_pull(s, world, target, c2);
@@ -1216,7 +1329,7 @@ bool leave_front(Ctx &x, const Contact &c, Group &g, const std::vector<Group *> 
     double best_score = 0.0;
     for (const int c2 : world.rings(old, people::kMoveReach)) {
         const LandYield &y = world.land(c2);
-        if (!y.land || !y.settle || claimed(taken_cells, world.grid(), c2) || past_known_edge(world, c2) ||
+        if (!y.land || !y.settle || claimed(taken_cells, world.grid(), c2) ||
             from_enemy(c2) <= now_d + 30.0)
             continue;
         const double score = y.for_way(way_for(s, y)) * story_pull(s, world, g.people, c2);

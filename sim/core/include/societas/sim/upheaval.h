@@ -41,6 +41,7 @@ struct Species;
 // southern segment about 150 to 300) with little warning. Volcanic soils feed
 // dense farming under active volcanoes (Java, Campania).
 namespace upheaval {
+constexpr double kSightMarginKm = 300.0;      // the ground's signs are seen and felt this far beyond the known land
 constexpr double kQuietOpeningYears = 60.0;  // no upheaval before the people's first lifetimes are under way
 constexpr double kStirYears = 20.0;          // a volcano shows unrest this long before it erupts
 constexpr double kTremorYears = 6.0;         // small tremors this long before a fault's large earthquake

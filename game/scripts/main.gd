@@ -14,6 +14,8 @@ var sun_light: DirectionalLight3D
 var world_env: WorldEnvironment
 var ui: Control
 var state: Dictionary = {}
+var _groups: Array = []
+var _groups_version := -1
 var templates: Array = []
 var _opening := ""
 var slot_name := ""        # the save slot this planet was last saved to or loaded from
@@ -1244,6 +1246,14 @@ func _prof(key: String, since: int) -> int:
 var _ui_pending := false  # the interface catches up with the snapshot a frame after its textures
 
 
+# Only panels and captures that list every village need these dictionaries.
+func groups() -> Array:
+	if _groups_version != _version:
+		_groups = sim.get_groups()
+		_groups_version = _version
+	return _groups
+
+
 func _process(_delta: float) -> void:
 	if sim == null:
 		return
@@ -1258,13 +1268,14 @@ func _process(_delta: float) -> void:
 		tu = _prof("society_view", tu)
 		snapshot_applied.emit(state)
 		if _opening != "" and not state.get("busy", true) and state.get("planet_serial", -1) == _planet_wanted:
-			if not locked() or state.society.groups.is_empty():
+			var groups: Array = sim.get_groups() if locked() else []
+			if not locked() or groups.is_empty():
 				Game.story_error = "This story could not be loaded. Try another opening."
 				quit_to_title()
 				return
-			var cell: int = state.society.groups[0].cell
+			var cell: int = groups[0].cell
 			if _opening == "aim-rain":
-				for group in state.society.groups:
+				for group in groups:
 					if group.place.ends_with("of Lilada"):
 						cell = group.cell
 						break
@@ -1274,7 +1285,7 @@ func _process(_delta: float) -> void:
 	elif sim.latest_version() != _version:
 		var t := Time.get_ticks_usec()
 		_version = sim.fetch_snapshot()
-		state = sim.get_state()
+		state = sim.get_frame_state()
 		if _frame_weather and region_view.active and forecast_ready(state.get("preview", {})):
 			region_view.frame_weather(weather_target, state.preview.downwind)
 			_frame_weather = false

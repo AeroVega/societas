@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numeric>
 #include <set>
+#include <unordered_map>
 
 namespace societas {
 
@@ -305,14 +306,20 @@ void survival_moves(Ctx &x) {
     if (std::none_of(s.groups.begin(), s.groups.end(), [](const Group &g) { return g.survival.mobile(); })) return;
     const std::vector<int32_t> cells = group_cells(s);
     std::set<int32_t> taken(cells.begin(), cells.end());
+    // Planetwide: the season's outlook at a cell is the same for every band
+    // that weighs it, so each cell's is worked out once.
+    std::unordered_map<int32_t, SeasonWeather> outlooks;
+    const auto outlook = [&](int cell) -> const SeasonWeather & {
+        auto it = outlooks.find(cell);
+        if (it == outlooks.end())
+            it = outlooks.emplace(cell, world.season_weather(cell, 0, 0, x.now, x.now + s.season_years, s.events, true)).first;
+        return it->second;
+    };
     for (Group &g : s.groups) {
         Survival &h = g.survival;
         if (!h.mobile()) continue;
         const int here = g.cell;
         const LandYield &land = world.land(here);
-        const auto outlook = [&](int cell) {
-            return world.season_weather(cell, 0, 0, x.now, x.now + s.season_years, s.events, true);
-        };
         const SeasonWeather w = outlook(here);
         // Water high this season is a reason to leave even if the event expires before next season.
         const double water = std::max(flood(land, w), land.river ? std::clamp((g.season_river - 1.45) / 1.2, 0.0, 1.0) : 0.0);
@@ -342,8 +349,7 @@ void survival_moves(Ctx &x) {
             if (taken.count(cell)) continue;
             const LandYield &there = world.land(cell);
             if (!there.settle) continue;
-            if (past_known_edge(world, cell)) continue;
-            const SeasonWeather weather = outlook(cell);
+            const SeasonWeather &weather = outlook(cell);
             traveller.way = g.way == Way::Herding ? mobile_way(there) : Way::Foraging;
             const double food = survival_gather(traveller, there, weather, sy) / g.population;
             const double score = food + std::min(stores, kPackYears) + can_cache + stored_at(g, cell) / g.population -

@@ -5,6 +5,7 @@
 
 #include "societas/util/binary_io.h"
 #include "societas/util/noise.h"
+#include "societas/util/parallel.h"
 #include "societas/util/rng.h"
 
 namespace societas {
@@ -215,8 +216,14 @@ void region_heights_m(const HexGrid &grid, const std::vector<float> &elevation, 
                       const std::vector<Vec3> &dirs, const std::vector<double> &edges, std::vector<double> &out) {
     const GradientNoise noise = detail_noise(seed);
     out.resize(dirs.size());
-    for (size_t i = 0; i < dirs.size(); ++i)
-        out[i] = height_with(noise, grid, elevation, planet_radius_km, dirs[i], i < edges.size() ? edges[i] : 0.0);
+    // Each point depends only on its own direction, so the points split over the
+    // pool (the view places tens of thousands at once on a crowded world).
+    parallel_for(static_cast<int>(dirs.size()), 16, [&](int b, int e) {
+        for (int i = b; i < e; ++i) {
+            const size_t k = static_cast<size_t>(i);
+            out[k] = height_with(noise, grid, elevation, planet_radius_km, dirs[k], k < edges.size() ? edges[k] : 0.0);
+        }
+    }, 512);
 }
 
 void region_surfaces_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
@@ -224,8 +231,12 @@ void region_surfaces_m(const HexGrid &grid, const std::vector<float> &elevation,
                        std::vector<double> &out) {
     const GradientNoise noise = detail_noise(seed);
     out.resize(dirs.size());
-    for (size_t i = 0; i < dirs.size(); ++i)
-        out[i] = surface_with(noise, grid, elevation, planet_radius_km, center, radius_km, side, dirs[i], sea_m);
+    parallel_for(static_cast<int>(dirs.size()), 16, [&](int b, int e) {
+        for (int i = b; i < e; ++i) {
+            const size_t k = static_cast<size_t>(i);
+            out[k] = surface_with(noise, grid, elevation, planet_radius_km, center, radius_km, side, dirs[k], sea_m);
+        }
+    }, 512);
 }
 
 uint64_t RegionPatch::fingerprint() const {

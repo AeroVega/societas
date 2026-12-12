@@ -58,10 +58,15 @@ void founding_story(Ctx &x);
 double normal_food(SocietyWorld &world, const Group &g);
 double crowding(SocietyWorld &world, const Group &g);
 bool stay_and_grow(SocietyWorld &world, const Group &g, double now);
-bool occupied(const Society &s, int cell);
 // Every group's cell, sorted; and whether a cell or its neighbours hold a
 // group (new groups settle only on land no group's district touches).
 std::vector<int32_t> group_cells(const Society &s);
+void take_cell(std::vector<int32_t> &sorted_cells, int cell);  // a group was founded there: keep the cells sorted
+// Planetwide: a group that looked for new land and found none looks again
+// after a quarter of the time since `since` (when it last sent people away,
+// or was founded), people::kLookAgainYears to kLookAgainMaxYears, and a
+// seeded part of a year (so groups that fail together look again apart).
+double look_again(uint64_t seed, const Group &g, double now, double since, uint64_t salt);
 bool claimed(const std::vector<int32_t> &sorted_cells, const HexGrid &grid, int cell);
 Way way_for(const Society &s, const LandYield &y);
 bool can_found(const Group &from, double share);
@@ -79,11 +84,6 @@ void survival_moves(Ctx &x);
 // The opening band's survival state on its land (sim/start.h).
 void survival_opening(SocietyWorld &world, int cell, Survival &h, double &stores_years, double &winter, bool chosen);
 void survival_relocate(Ctx &x, Group &g, int cell);
-// The opening's groups settle, flee and camp only within the known land's
-// farthest reach, where the weather can answer their troubles.
-inline bool past_known_edge(const SocietyWorld &world, int cell) {
-    return world.distance_km(world.home(), world.grid().center(cell)) > people::kMaxKnownKm;
-}
 void survival_harvest(Ctx &x, const Group &g, double grain);
 // How much a people's stories draw them to a cell (more than 1) or keep
 // them away (less than 1) (sprint 7, myths.cpp).
@@ -108,6 +108,7 @@ Mark ruin_mark(Ctx &x, const Group &g, RuinCause cause, bool burned, MarkKind ki
 void yearly_peoples(Ctx &x);
 void seasonal_contact(Ctx &x);
 void send_pioneers(Ctx &x);
+void send_voyagers(Ctx &x);  // planetwide: across the open sea to new land
 // Sprint 7 (chronicles.cpp): a few voices a season.
 void seasonal_voices(Ctx &x);
 void reconcile_recurring_voices(Ctx &x, const std::vector<RecurringVoiceKey> &roles);

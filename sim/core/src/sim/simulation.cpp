@@ -1575,6 +1575,7 @@ void Simulation::build_society_world() {
     }
     society_world_.set_ground(ground_, society_.ground_marks);
     society_world_.set_overburden(society_);
+    settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world
 }
 
 EasePlan Simulation::plan_ease(const Vec3 &where) {
@@ -1592,7 +1593,7 @@ void Simulation::ease_ground(const Vec3 &where) {
 
 std::vector<GroundSight> Simulation::ground_sights() const {
     if (!locked() || !society_world_.ready()) return {};
-    return societas::ground_sights(society_, society_world_, era_years_, society_.known_km + 300.0);
+    return societas::ground_sights(society_, society_world_, era_years_, society_.known_km + upheaval::kSightMarginKm);
 }
 
 void Simulation::wind_at(const Vec3 &where, double &east, double &north) const {
@@ -1688,7 +1689,8 @@ std::vector<PeopleLook> Simulation::people_looks() {
 
 const std::vector<int32_t> &Simulation::reveal_candidates() {
     const std::string key = std::to_string(society_.deposits.size()) + "|" + std::to_string(society_.next_land_edit) + "|" +
-                            std::to_string(static_cast<int>(society_.known_km / 25.0)) + "|" + std::to_string(society_.groups.size());
+                            std::to_string(static_cast<int>(society_.known_km / 25.0)) + "|" + std::to_string(society_.groups.size()) + "|" +
+                            std::to_string(society_.known_count);
     if (key != reveal_key_) {
         reveal_key_ = key;
         reveal_cells_ = locked() ? societas::reveal_candidates(society_, society_world_, society_.known_km) : std::vector<int32_t>{};
@@ -1913,6 +1915,7 @@ void Simulation::cast_weather(WeatherTool tool, const Vec3 &where, int turn) {
 void Simulation::update_society() {
     const size_t events = society_.events.size();
     const double known = society_.known_km;
+    const int32_t known_cells = society_.known_count;
     const int64_t season = society_.season;
     const ClockRequest req = advance_society(society_, society_world_, species_, era_years_);
     if (req.pause) {
@@ -1929,7 +1932,7 @@ void Simulation::update_society() {
     }
     if ((req.pause || req.slow) && speed_index_ > society::kDefaultSpeed) speed_index_ = society::kDefaultSpeed;
     // The rains' clouds and the known land are drawn from the history's serial.
-    if (society_.events.size() != events || society_.known_km != known) bump_eon_serial();
+    if (society_.events.size() != events || society_.known_km != known || society_.known_count != known_cells) bump_eon_serial();
     (void)season;
 }
 

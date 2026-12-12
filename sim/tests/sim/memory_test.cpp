@@ -155,10 +155,17 @@ struct Flooded {
 // then a flood nobody answers.
 void flood_a_village(Flooded &f, double stores_years, double share = 1.0 / 1.1, double rain_mm = 1500.0) {
     f.l.world(f.w);
-    f.sp = species_at(f.l);
-    f.s = farming_society(f.w, f.sp);
     f.cell = flood_ground_cell(f.w);
     REQUIRE(f.cell >= 0);
+    // The village lies 1,500 km out, where the known land's edge once kept its
+    // hungry from leaving. Planetwide they could go, and the flood these
+    // stories are about would find no one: the land beyond is frozen here.
+    for (int c = 0; c < f.l.grid->cell_count(); ++c)
+        if (c != f.cell && angle_between(f.l.grid->center(c), f.l.home) * Land::R > people::kMaxKnownKm) f.l.temp[c] = -25.0f;
+    f.l.world(f.w);
+    REQUIRE(flood_ground_cell(f.w) == f.cell);
+    f.sp = species_at(f.l);
+    f.s = farming_society(f.w, f.sp);
     add_group(f.s, f.w, f.cell, f.w.land(f.cell).farm() * share, stores_years);
     flood_rain(f.s, f.w, f.cell, f.s.season_start_years, rain_mm);
     run_through_flood(f.s, f.w, f.sp);

@@ -92,7 +92,7 @@ func run(main_node: Node, out_dir: String) -> void:
 	main.name_dialog._edit.text = "Hearthfolk"
 	main.name_dialog._confirm()
 	await tree.create_timer(0.5).timeout
-	var groups: Array = main.state["society"]["groups"]
+	var groups: Array = main.groups()
 	print("start: ", groups.size(), " bands, ", main.state["society"]["population"], " people; plain ",
 		main.state["species"]["plain_where"])
 	await _shot("p2_start")

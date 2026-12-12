@@ -21,7 +21,7 @@ extends "res://scripts/land_shots.gd"
 
 
 func _group(id: int) -> Dictionary:
-	for g in main.state["society"]["groups"]:
+	for g in main.groups():
 		if int(g["id"]) == id:
 			return g
 	return {}
@@ -29,7 +29,7 @@ func _group(id: int) -> Dictionary:
 
 # The crossing: the busiest pair of villages that trade by sea (open or lately closed).
 func _crossing() -> Dictionary:
-	var pairs := TradeView.pairs_of(main.sim.get_trade_routes(), float(main.state["era_years"]))
+	var pairs: Dictionary = main.sim.get_trade_view(float(main.state["era_years"]), TradeView.SHOWN_CLOSED_YEARS)["pairs"]
 	var best: Dictionary = {}
 	var best_total := -1.0
 	for k in pairs:

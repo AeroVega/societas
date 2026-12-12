@@ -50,7 +50,7 @@ func _run_until(cond: Callable, seconds: float) -> bool:
 			note = Time.get_ticks_msec() + 5000
 			var so: Dictionary = main.state["society"]
 			print("  year %d: %d people in %d places, %d peoples, %d contacts, %d marks, %d stories, mana %d" % [
-				int(_years()) + 1, int(so["population"]), so["groups"].size(), so["peoples"].size(), so["contacts"].size(),
+				int(_years()) + 1, int(so["population"]), so["group_count"], so["peoples"].size(), so["contacts"].size(),
 				so["marks"].size(), so["myths"].size(), int(so["mana"])])
 	main.set_paused(true)
 	return false
