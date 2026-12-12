@@ -18,6 +18,7 @@ var _reduce_motion: CheckBox
 var _attention: MenuButton
 var _graphics: OptionButton
 var _earth_years: CheckBox
+var _audio_save := Timer.new()
 
 
 func _ready() -> void:
@@ -70,6 +71,13 @@ func _ready() -> void:
 	_scale.drag_ended.connect(func(_changed): Game.set_setting("ui_scale", _scale.value))
 	_row(grid, "Interface scale", scale_row)
 
+	_audio_save.one_shot = true
+	_audio_save.wait_time = 0.35
+	add_child(_audio_save)
+	_audio_save.timeout.connect(Game.save_settings)
+	_volume(grid, "Music", "music")
+	_volume(grid, "World sounds", "ambience")
+
 	_autosave = OptionButton.new()
 	for m in Game.AUTOSAVE_MINUTES:
 		_autosave.add_item("Off" if m == 0 else "Every %d minutes" % m)
@@ -105,6 +113,33 @@ func _ready() -> void:
 	box.add_child(row)
 	refresh()
 	Game.settings_changed.connect(refresh)
+
+
+# Sound changes are audible while dragging. Avoid resetting graphics and
+# the autosave timer on every notch of a volume slider.
+func _volume(grid: GridContainer, title: String, key: String) -> void:
+	var row := HBoxContainer.new()
+	var level := HSlider.new()
+	level.custom_minimum_size = Vector2(200, 0)
+	level.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	level.accessibility_name = title
+	level.step = 1
+	level.value = Game.settings[key]
+	var label := Label.new()
+	label.custom_minimum_size.x = 56
+	label.text = "%d%%" % level.value
+	level.value_changed.connect(func(v):
+		Game.settings[key] = int(v)
+		label.text = "Off" if v == 0 else "%d%%" % v
+		_audio_save.start())
+	row.add_child(level)
+	row.add_child(label)
+	_row(grid, title, row)
+
+
+func _exit_tree() -> void:
+	if not _audio_save.is_stopped():
+		Game.save_settings()
 
 
 func _row(grid: GridContainer, label: String, control: Control) -> void:

@@ -121,6 +121,14 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     // Sprint 12 (review F11): each type's own fields, checked by what they
     // mean (`act` is an act for Act, an attention for SetAttention).
     const CommandType t = static_cast<CommandType>(type);
+    if ((t == CommandType::Rain || t == CommandType::ClearSkies) && !valid_turn(c.act)) return false;
+    if ((t == CommandType::LightFlame || t == CommandType::PassFlame) && c.act < 0) return false;
+    if (t == CommandType::ThirdPath && (c.act < 0 || c.act >= Flame::horizon ||
+        (!c.text.empty() && std::abs(length(c.brush.center) - 1.0) > 1e-5))) return false;
+    if (t == CommandType::Climate && (!valid_turn(c.act) || c.speed_index < 2 ||
+        c.speed_index > kLastWeatherTool || !(length(c.brush.center) >= 1e-9))) return false;
+    if (t == CommandType::Inspire && (c.act < 0 || c.speed_index < 0 || c.speed_index >= Society::options)) return false;
+    if (t == CommandType::Promise && !Promises::valid(c.act)) return false;
     if (t == CommandType::Act && (c.act < 0 || c.act > kLastActKind)) return false;
     if (t == CommandType::SetAttention && !valid_attention(c.act)) return false;
     if (t == CommandType::Plates && (c.act < 0 || c.act > kLastPlateEdit)) return false;
@@ -457,6 +465,36 @@ bool Simulation::canonical(Command &c) const {
             c.brush.center = normalize(c.brush.center);
             c.brush.from = normalize(c.brush.from);
             break;
+        case CommandType::Climate:
+            if (c.speed_index < 2 || c.speed_index > kLastWeatherTool) return false;
+            [[fallthrough]];
+        case CommandType::Rain:
+        case CommandType::ClearSkies:
+            if (!locked() || !valid_turn(c.act) || !(length(c.brush.center) >= 1e-9)) return false;
+            break;
+        case CommandType::LightFlame:
+        case CommandType::PassFlame:
+            if (!locked() || !society_.can_light(c.act, c.type == CommandType::PassFlame)) return false;
+            break;
+        case CommandType::ThirdPath: {
+            const auto &f = society_.flame;
+            if (!locked() || !f.active() || f.trial.forecast >= 0 || c.act < 0 || c.act >= Flame::horizon ||
+                f.elapsed > Flame::duration - Flame::horizon || f.branches.size() < 2 || c.text.size() > 256 ||
+                (!c.text.empty() && std::abs(length(c.brush.center) - 1.0) > 1e-5)) return false;
+            break;
+        }
+        case CommandType::FlameYear:
+            if (!locked() || !society_.flame.active()) return false;
+            break;
+        case CommandType::Inspire:
+            if (!locked() || !society_.can_inspire(c.act, c.speed_index)) return false;
+            break;
+        case CommandType::Promise:
+            if (!locked() || society_.groups.empty() || !society_.promises.available(c.act)) return false;
+            break;
+        case CommandType::NextSeason:
+            if (!locked()) return false;
+            break;
         case CommandType::EaseGround:
             if (!locked() || !(length(c.brush.center) >= 1e-9)) return false;
             c.brush.center = normalize(c.brush.center);
@@ -492,11 +530,14 @@ void Simulation::apply(const Command &raw) {
         case CommandType::NameSpecies:
             name_species(command.text);
             break;
+        case CommandType::Climate:
+            cast_weather(static_cast<WeatherTool>(command.speed_index), command.brush.center, command.act);
+            break;
         case CommandType::Rain:
-            cast_weather(WeatherTool::Rain, command.brush.center);
+            cast_weather(WeatherTool::Rain, command.brush.center, command.act);
             break;
         case CommandType::ClearSkies:
-            cast_weather(WeatherTool::ClearSkies, command.brush.center);
+            cast_weather(WeatherTool::ClearSkies, command.brush.center, command.act);
             break;
         case CommandType::SetAttention:
             society_.attention = static_cast<Attention>(command.act);
@@ -519,6 +560,42 @@ void Simulation::apply(const Command &raw) {
             break;
         case CommandType::EaseGround:
             ease_ground(command.brush.center);
+            break;
+        case CommandType::LightFlame:
+        case CommandType::PassFlame:
+            society_.light(command.act, command.type == CommandType::PassFlame,
+                           grid().center(society_.group(command.act)->cell), era_years_);
+            refresh_outlooks(society_, society_world_, species_, era_years_);
+            bump_eon_serial();
+            break;
+        case CommandType::ThirdPath:
+            society_.flame.trial = {command.act, society_.flame.elapsed, 0, -1, command.brush.center, command.text};
+            paused_ = true;
+            society_.run_to_event = false;
+            bump_eon_serial();
+            break;
+        case CommandType::FlameYear: {
+            society_.run_to_event = false;
+            paused_ = true;
+            double to = society_.season_end_years();
+            const auto &fire = society_.flame;
+            const int steps = fire.ready > fire.elapsed ? fire.ready - fire.elapsed : people::kSeasons;
+            for (int i = 1; i < steps; ++i) to += society_.season_years;
+            advance_to(to);
+            break;
+        }
+        case CommandType::Inspire:
+            society_.inspire(command.act, command.speed_index, grid(), era_years_);
+            bump_eon_serial();
+            break;
+        case CommandType::Promise:
+            society_.begin_promise(command.act, era_years_);
+            bump_eon_serial();
+            break;
+        case CommandType::NextSeason:
+            society_.run_to_event = false;
+            paused_ = true;
+            advance_to(society_.season_end_years());
             break;
         case CommandType::RunToEvent:
             if (!locked()) break;
@@ -660,9 +737,13 @@ void Simulation::step_part2() {
     layer_times_.climate_ms = ms_since(t0);
     if (paused_) return;
     // The era clock in planet years; the planet's age follows from it.
-    era_years_ += tick_dt_years();
+    advance_to(era_years_ + tick_dt_years());
+}
+
+void Simulation::advance_to(double years) {
+    era_years_ = years;
     time_years_ = species_.emerged_years + era_years_ * orbit().year_years();
-    t0 = Clock::now();
+    auto t0 = Clock::now();
     update_society();
     layer_times_.society_ms = ms_since(t0);
     // After the society, which may have stopped the clock at its season.
@@ -814,6 +895,7 @@ uint64_t Simulation::state_hash() const {
     eon_.save(w);
     species_.save(w);
     society_.save(w);
+    society_.save_appendix(w);
     tectonics_.save(w);
     fnv1a(h, w.bytes().data(), w.bytes().size());
     fnv1a(h, normal_temp_.data(), normal_temp_.size() * sizeof(uint16_t));
@@ -893,6 +975,7 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     // Command log.
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
+    society_.save_appendix(w);
     return std::move(w.bytes());
 }
 
@@ -951,11 +1034,10 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "unsupported save version " + std::to_string(version);
         return false;
     }
-    // Backwards compatibility is not a priority (Connie, Dec 4, 2026): an
-    // older save is refused, never loaded wrong.
-    if (version < kSaveVersion) {
+    // Version 21 appends promises after the complete version 20 payload.
+    if (version < 20) {
         error = "saved by an older version of Societas (save version " + std::to_string(version) +
-                "); this version loads only version " + std::to_string(kSaveVersion);
+                "); this version loads versions 20 through " + std::to_string(kSaveVersion);
         return false;
     }
     {
@@ -1080,10 +1162,41 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     }
     std::vector<RecordedCommand> log(static_cast<size_t>(log_count));
     for (auto &rc : log) {
-        if (!read_command(r, rc)) {
+        if (!read_command(r, rc) || (version == 20 && rc.command.type > CommandType::EaseGround) ||
+            (version < 23 && rc.command.type > CommandType::NextSeason) ||
+            (version < 27 && (rc.command.type == CommandType::Climate ||
+                              (rc.command.type == CommandType::Inspire && rc.command.speed_index >= 5))) ||
+            (version < 26 && rc.command.type > CommandType::ThirdPath) ||
+            (version < 25 && rc.command.type > CommandType::FlameYear)) {
             error = "corrupt command log";
             return false;
         }
+    }
+    if (version >= 21 && (!society.promises.load(r, society.next_record) ||
+                          society.promises.first_event > society.next_event || (era == 0 && society.promises.tried))) {
+        error = "corrupt promises";
+        return false;
+    }
+    if (version >= 22 && (!society.load_traces(r, static_cast<int>(cells)) || (era == 0 && !society.weather_traces.empty()))) {
+        error = "corrupt weather history";
+        return false;
+    }
+    if (version >= 23 && (!society.flame.load(r, static_cast<int>(cells), society) || (era == 0 && !society.flame.branches.empty()))) {
+        error = "corrupt flame";
+        return false;
+    }
+    if (version >= 24 && (!society.shared_fire.load(r, static_cast<int>(cells), society) || (era == 0 && !society.shared_fire.homes.empty()))) {
+        error = "corrupt shared fire";
+        return false;
+    }
+    if (version >= 25 && !society.flame.trial.load(r, society)) {
+        error = "corrupt third path";
+        return false;
+    }
+    if (version >= 26 && (!society.load_lives(r, static_cast<int>(cells)) ||
+                          (era == 0 && (society.acumen || !society.lives.empty())))) {
+        error = "corrupt Acumen or Great People";
+        return false;
     }
     if (!r.at_end()) {
         error = "unexpected data after the end of the save";
@@ -1541,11 +1654,11 @@ const SocietyView &Simulation::society_view() {
     return society_view_;
 }
 
-ToolPreview Simulation::preview_weather(WeatherTool tool, const Vec3 &where) {
+ToolPreview Simulation::preview_weather(WeatherTool tool, const Vec3 &where, int turn) {
     if (!locked() || !society_world_.ready()) return ToolPreview{};
     double east = 0.0, north = 0.0;
     wind_at(where, east, north);
-    return societas::preview_weather(society_, society_world_, species_, tool, where, era_years_, east, north);
+    return societas::preview_weather(society_, society_world_, species_, tool, where, era_years_, east, north, turn);
 }
 
 namespace {
@@ -1812,11 +1925,11 @@ void Simulation::name_species(const std::string &raw) {
     society_.add(entry);
 }
 
-void Simulation::cast_weather(WeatherTool tool, const Vec3 &where) {
+void Simulation::cast_weather(WeatherTool tool, const Vec3 &where, int turn) {
     if (!locked()) return;
     double east = 0.0, north = 0.0;
     wind_at(where, east, north);
-    if (societas::cast_weather(society_, society_world_, species_, tool, normalize(where), era_years_, east, north))
+    if (societas::cast_weather(society_, society_world_, species_, tool, normalize(where), era_years_, east, north, turn))
         bump_eon_serial();
 }
 

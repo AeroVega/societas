@@ -2,6 +2,18 @@
 
 Dec 2, 2026 · @Connie
 
+## The player’s question
+
+[Who pays for the world I want?](creative-direction.md) The first playable test is an optional five-year promise in Part 2. The player chooses a priority and gets the means to act. The world judges the outcome season by season. People never hear the promise.
+
+A weather decision has two addresses. The player can hold the source still and turn the wind, sending displaced moisture or drier air elsewhere. A river can carry that change beyond either circle. Let the player visit both places before paying, then trace the actual change in production back to the community that experienced it. A group can move away. Keep its first affected site and its current home distinct.
+
+**Carry the Flame** follows the people who leave a home, down through the branches they send out themselves. A single extraordinary fire changes food needs where it burns. People decide when to leave. The player can see two possible futures, commit the fire for a year and discover how that choice changes a generation. A family can have enough to eat yet never learn to share the fire.
+
+**The Third Path** asks whether the player can do better than either forecast. Count the same eight seasons, using the same definition of a meal, then show what changed beyond that score. A coast where a village might have stood can tell the story of a successful harvest.
+
+**The Spare Bowl** lets an earlier decision matter after the player stops tending the fire. Former keepers can share real food over real routes. An elder can tell of the first gift, and the player can follow the journey back to its source. Leave room for a history in which nobody ever sends a bowl.
+
 ## The pitch
 
 Societas is a real-time god game on a planetary scale, spanning billions of years from a lifeless rock to a modern civilization. You shape the planet, and life, culture and history grow out of what you built, in the spirit of *Guns, Germs, and Steel*.
@@ -12,14 +24,14 @@ Societas is a real-time god game on a planetary scale, spanning billions of year
 - **Real time, not turns:** the simulation runs while you watch and intervene, with variable time speed (fast through geological eons, slow once civilizations appear).
 - **An invisible god:** your actions leave fingerprints on culture, so a flood you cause can become a sacred myth that shapes behavior, but nobody ever learns you exist or worships you. No shrine to God Connie.
 
-## Core pillar: everything happens through geography
+## Core pillar: geography shapes the consequences
 
-Every power the player has works through the physical world. You shape the stage, never the actors, and every new feature is tested against this rule.
+Mana changes the physical world. Acumen rewards challenges and gives the player rare chances to influence people directly. The land and the choices of communities still determine which changes last.
 
 - **What changes is what the world means:** a mountain range is a barrier to migration early on, a source of copper later, and a coal field that sparks an industrial revolution after that.
 - **Economics through geography:** where resources sit, which trade routes the terrain allows, and who gets fertile land shape the economy, and culture and ideology grow out of that.
 - **No placing ideologies:** you never choose where communism or capitalism appears. Politics emerge from the conditions you set.
-- **One constrained exception:** at commit, the player chooses where the first people begin. After that, influence stays within the physical world.
+- **A birthplace matters.** At commit the player chooses where the first people begin. Later a Great Person can teach a practice even where it cannot yet be used. A river engineer needs river farms to build working canals.
 
 ## Timeline and chapters
 
@@ -43,7 +55,7 @@ People, groups, culture, trade and conflict are simulated in `sim/core/include/s
 - Food, settlement and movement follow land, climate, rivers and local weather.
 - Practices, beliefs, speech and forms of rule develop through local experience and contact; there is no universal technology ladder.
 - Trouble comes from local conditions and the people's circumstances. Ground events use the deterministic schedule described in [Restless Ground](sprints/restless-ground.md).
-- The player changes local physical conditions through tools and never commands the people.
+- A kept promise or a successful 25-year watch earns 2 Acumen. Beating both Third Path forecasts earns 1. A birth costs 2 and a rite costs 1. Older saves start with zero Acumen and retain their existing challenges.
 - **Mana comes from their history.** Moments they would remember: the first harvest, the first village by a river, the first to settle beyond the homeland, a thousand people and more, hard times lived through, a generation without hunger. Never enough to fix everything.
 - **The scoreboard measures this people.** Population is everyone; prosperity of the poorest is the food the worst-off place has for the year ahead; happiness is how secure food has been over the last five years. Planetary conditions keep their own names.
 

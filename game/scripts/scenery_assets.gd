@@ -11,10 +11,10 @@ extends RefCounted
 const KM_PER_M := 0.12
 
 const FAMILIES := {
-	"tree_conifer": "trees", "tree_broadleaf": "trees", "tree_palm": "trees", "tree_scrub": "trees",
+	"tree_copse": "trees", "tree_conifer": "trees", "tree_broadleaf": "trees", "tree_palm": "trees", "tree_scrub": "trees",
 	"crop_field": "farm", "livestock_pen": "farm",
 	"hut": "buildings", "hall": "buildings", "granary": "buildings", "warehouse": "buildings",
-	"workshop": "buildings", "town_house": "buildings",
+	"quarters": "buildings", "commons": "buildings", "workshop": "buildings", "town_house": "buildings",
 	"dock": "harbour",
 	"boats": "boats",
 	"vehicles": "vehicles",

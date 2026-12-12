@@ -439,11 +439,41 @@ func _age_of_life() -> void:
 	main.set_tool(1)
 	await _wait_for(func(): return main.state.get("preview", {}).get("tool", -1) == 1, 5.0)
 	_check(main.tool_preview_text().begins_with("Clear skies"), "clear skies are previewed too")
+	for tool in [6, 7]:
+		main.aim_weather(tool, plain)
+		await _wait_for(func(): return main.forecast_ready(main.state.preview), 5.0)
+		_check(main.state.preview.tool == tool and main.state.preview.cost == rules.tools[tool - 4].cost and
+			tool_tabs.current_tab == 3, "climate forecast matches the selected tool")
 	main.set_tool(-1)
 	main.set_tool_target(Vector3.ZERO)
+	var hud: Part2Hud = main.ui.part2
+	hud.toggle_promises()
+	await tree.process_frame
+	_check(hud._promises.is_visible_in_tree() and not hud._trend_body.visible, "promises open beside the map")
+	var before_gift: float = main.state.society.mana
+	hud._promises._buttons[0].pressed.emit()
+	await _wait_for(func(): return main.state.society.promises.current == 0, 5.0)
+	hud.update(main.state, true)
+	_check(main.state.society.mana == before_gift + main.state.society.promises.gift and
+		hud._promises._find.visible and hud._promises._buttons[0].disabled, "the promise funds help and locates a group")
+	hud.toggle_promises()
 	var mana_before_rain: float = main.state["society"]["mana"]
-	main.sim.rain(plain)
+	main.aim_weather(0, plain)
+	_key(KEY_BRACKETRIGHT)
+	await _wait_for(func(): return main.forecast_ready(main.state.get("preview", {})), 5.0)
+	_check(main.state.preview.turn == 1 and main.state.preview.cost == rules.tools[0].cost + rules.turn_cost,
+		"turning the wind updates a pinned forecast and its price")
+	var bent: Vector3 = main.state.preview.downwind
+	_key(KEY_X)
+	await _wait_for(func(): return main.forecast_ready(main.state.get("preview", {})), 5.0)
+	_check(main.state.preview.turn == 0 and main.state.preview.downwind.angle_to(bent) > 0.01 and
+		main.state.society.mana == mana_before_rain, "resetting the wind moves the far end without spending mana")
+	main.cast_pinned_weather()
 	await _wait_for(func(): return main.state["society"]["events"].size() == 2, 5.0)
+	hud.update(main.state, true)
+	_check(hud._weather.is_visible_in_tree() and main.sim.get_weather_traces().size() == 1 and
+		main.weather_target == Vector3.ZERO, "casting opens this weather's history and releases the pin")
+	hud.close_readings()
 	_check(is_equal_approx(main.state["society"]["mana"], mana_before_rain - rules["tools"][0]["cost"]), "rain costs mana")
 	_check(main.state["society"]["events"].size() == 2 and not main.state["society"]["events"][1]["player"],
 		"and moves moisture downwind")
@@ -726,7 +756,7 @@ func _age_of_life() -> void:
 	main.set_tool(-1)
 	# Sprint 10: the land brush and the salt tool, in the dock; previewed, and
 	# a refusal costs nothing.
-	_check(main.ui.part2._tools.size() == 6, "the dock holds rain, clear skies, moving a river, shaping the land, salt and easing the ground")
+	_check(main.ui.part2._tools.size() == 9, "the dock holds six original tools and three climate tools")
 	var home: Vector3 = main.state["species"]["direction"]
 	var mana_before: float = float(main.state["society"]["mana"])
 	main.weather_tool = main.SHAPE_TOOL  # armed directly: the mana check comes with the click
@@ -846,6 +876,21 @@ func _age_of_life() -> void:
 		and SocietyView.route_flow({"food_ab": 3.0}, 0.0) == 0.0,
 		"a route's pulse follows the goods' way, both ways stays put, none is still")
 	main.set_tool_target(Vector3.ZERO)
+	# Time still belongs to the player when a generation is in motion.
+	hud.close_readings()
+	_key(KEY_B)
+	_check(hud._flame.is_visible_in_tree() and hud._flame.selected >= 0, "B opens a choice of communities")
+	var bearer: int = hud._flame.selected
+	hud._flame._action.pressed.emit()
+	await _wait_for(func(): return main.state.society.flame.active, 5.0)
+	hud.update(main.state, true)
+	_check(main.state.society.flame.bearer == bearer and hud.fire_sites().size() == 1,
+		"the flame marks its founding home on the map")
+	hud._flame._year.pressed.emit()
+	await _wait_for(func(): return main.state.society.flame.elapsed > 0, 5.0)
+	_check(main.state.paused and main.state.society.flame.elapsed <= 4, "a year step stops within four seasons")
+	hud.close_readings()
+	_check(hud.fire_sites().is_empty(), "closing the watch restores the unobstructed map")
 	# Back to the designed world, to begin again.
 	# Review B9: nothing armed or held carries over to the loaded world.
 	main.act_kind = 1
@@ -1065,6 +1110,11 @@ func _check_landscape_view() -> void:
 
 
 func _check_far_view() -> void:
+	_check(PlacesView.quarter_plan(1, 4, 0) == "" and PlacesView.quarter_plan(2, 7, 0) == "row",
+		"small villages keep detached homes before the first shared streets")
+	_check(PlacesView.quarter_plan(3, 11, 1) == "arcade" and PlacesView.quarter_plan(3, 11, 2) == "court"
+		and PlacesView.quarter_plan(3, 11, 7) == "" and PlacesView.quarter_plan(3, 17, 7) == "arcade",
+		"towns gain courtyards and a second arcade as their population grows")
 	var small := PlacesView.residential_count({"population": 950, "level": 2, "way": 1})
 	var village := PlacesView.residential_count({"population": 3000, "level": 2, "way": 1})
 	var town := PlacesView.residential_count({"population": 12000, "level": 2, "way": 1})

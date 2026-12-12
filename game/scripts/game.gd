@@ -30,6 +30,8 @@ const VIEW_SETTINGS := ["show_sun", "show_moon", "show_clouds", "show_labels", "
 
 signal settings_changed
 
+var soundscape: Node
+var _quitting := false
 var theme: Theme
 var templates: Array = []
 var settings := {
@@ -38,6 +40,8 @@ var settings := {
 	"vsync": true,
 	"ui_scale": 1.0,
 	"autosave_minutes": 5,
+	"music": 52,
+	"ambience": 50,
 	"developer_mode": false,
 	"reduce_motion": false,
 	"minimaps_shown": true,
@@ -82,6 +86,8 @@ var automated := false  # started by a tool script (benchmark, screenshots, revi
 # Where saves and settings live. Test runs point these elsewhere, so they never
 # touch the player's own files.
 var save_dir := "user://saves/"
+var _before_story := ""
+var story_error := ""
 var settings_path := "user://settings.cfg"
 # Menu screenshots for the docs: --ui-shot=<png> captures the menu scene the
 # game opens with and quits; --ui-panel=load|options opens that panel first.
@@ -120,6 +126,39 @@ func _ready() -> void:
 		load_settings()
 		apply_display_settings()
 	apply_ui_scale()
+	var playtest := false
+	for arg in args:
+		if arg.begins_with("--open="):
+			playtest = true
+	if playtest:
+		var cfg := ConfigFile.new()
+		if cfg.load(settings_path) == OK:
+			_load_audio(cfg)
+	if (DisplayServer.get_name() != "headless" and (args.is_empty() or playtest)) or args.has("--check-audio"):
+		soundscape = preload("res://scripts/soundscape.gd").new()
+		add_child(soundscape)
+		get_tree().auto_accept_quit = false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and soundscape:
+		quit_game()
+
+
+func quit_game() -> void:
+	if _quitting:
+		return
+	_quitting = true
+	if soundscape:
+		soundscape.stop_all()
+		# Let the audio thread retire queued playbacks before freeing streams.
+		await get_tree().create_timer(0.16, true, false, true).timeout
+	get_tree().quit()
+
+
+func _load_audio(cfg: ConfigFile) -> void:
+	for key in ["music", "ambience"]:
+		settings[key] = clampi(int(cfg.get_value("audio", key, settings[key])), 0, 100)
 
 
 func _load_templates() -> void:
@@ -143,6 +182,7 @@ func load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(settings_path) != OK:
 		return
+	_load_audio(cfg)
 	var res: String = cfg.get_value("display", "resolution", "%dx%d" % [settings.resolution.x, settings.resolution.y])
 	var parts := res.split("x")
 	if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
@@ -182,6 +222,8 @@ func save_settings() -> void:
 	cfg.set_value("display", "vsync", settings.vsync)
 	cfg.set_value("interface", "ui_scale", settings.ui_scale)
 	cfg.set_value("game", "autosave_minutes", settings.autosave_minutes)
+	for key in ["music", "ambience"]:
+		cfg.set_value("audio", key, settings[key])
 	cfg.set_value("developer", "developer_mode", settings.developer_mode)
 	cfg.set_value("interface", "reduce_motion", settings.reduce_motion)
 	cfg.set_value("interface", "minimaps_shown", settings.minimaps_shown)
@@ -228,6 +270,23 @@ func apply_ui_scale() -> void:
 
 # --- The title flow ------------------------------------------------------------------
 
+# Enter this scope before listing story saves as well as starting a new story.
+# Keep the tool/test namespace if the title is being exercised by a test.
+func story_slots(enabled: bool) -> void:
+	if enabled and _before_story == "":
+		_before_story = save_dir
+		save_dir = save_dir.path_join("stories/")
+	elif not enabled and _before_story != "":
+		save_dir = _before_story
+		_before_story = ""
+
+
+func start_story(kind: String, bytes: PackedByteArray) -> void:
+	story_slots(true)
+	_pending = {"story": kind, "bytes": bytes}
+	get_tree().change_scene_to_file(MAIN_SCENE)
+
+
 func start_new(config: Dictionary) -> void:
 	_pending = {"new": config}
 	get_tree().change_scene_to_file(MAIN_SCENE)
@@ -245,6 +304,7 @@ func take_pending() -> Dictionary:
 
 
 func go_to_title() -> void:
+	story_slots(false)
 	get_tree().change_scene_to_file(TITLE_SCENE)
 
 

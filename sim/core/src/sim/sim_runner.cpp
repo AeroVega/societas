@@ -155,6 +155,20 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     if (sim.locked()) {
         s->score = score_now(sim.society(), sim.era_years());
         s->rivers = sim.society_view_cached().rivers;
+        const auto &world = sim.society_world();
+        for (const auto &g : s->society.groups) {
+            s->river_homes.push_back(world.drainage().river(g.cell));
+            bool shore = false;
+            const auto &grid = world.grid();
+            for (int i = grid.neighbor_begin(g.cell); i < grid.neighbor_end(g.cell); ++i) {
+                const int n = grid.neighbor(i);
+                if (!world.drainage().land[n] || world.drainage().lake[n]) {
+                    shore = true;
+                    break;
+                }
+            }
+            s->fishing_water.push_back(shore);
+        }
     }
     // Sprint 9: the land each people uses, for the map's outlines.
     // (worked out by the society each season; a game just loaded has none yet)
@@ -586,11 +600,12 @@ std::vector<uint8_t> SimRunner::save() {
     return sim_->save();
 }
 
-void SimRunner::set_preview(int tool, const Vec3 &where) {
+void SimRunner::set_preview(int tool, const Vec3 &where, int turn) {
     {
         std::lock_guard<std::mutex> lock(preview_mutex_);
-        preview_tool_ = tool < 0 || tool > upheaval::kEaseToolIndex ? -1 : tool;
+        preview_tool_ = tool < 0 || tool > kLastWeatherTool + kWeatherOffset ? -1 : tool;
         preview_at_ = normalize(where);
+        preview_turn_ = turn;
     }
     force_publish_.store(true);
     {
@@ -786,13 +801,14 @@ void SimRunner::publish(double tick_ms) {
                 // The preview's settings are copied out under the preview
                 // lock and worked out after it (review F10): the view's
                 // set_preview never waits for a plan or a preview.
-                int tool = -1;
+                int tool = -1, turn = 0;
                 Vec3 at{0.0, 0.0, 1.0};
                 bool raise = true;
                 double step_m = ground::kDefaultStepM;
                 {
                     std::lock_guard<std::mutex> lock(preview_mutex_);
                     tool = preview_tool_;
+                    turn = preview_turn_;
                     at = preview_at_;
                     raise = preview_raise_;
                     step_m = preview_step_m_;
@@ -815,7 +831,7 @@ void SimRunner::publish(double tick_ms) {
                     else if (tool == upheaval::kEaseToolIndex)
                         snap->ease_plan = sim_->plan_ease(at);
                     else
-                        snap->preview = sim_->preview_weather(static_cast<WeatherTool>(tool), at);
+                        snap->preview = sim_->preview_weather(static_cast<WeatherTool>(weather_index(tool)), at, turn);
                 }
             }
             pool_.push_back(snap);

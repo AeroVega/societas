@@ -232,7 +232,7 @@ public:
     const SocietyView &society_view();
     const SocietyView &society_view_cached() const { return society_view_; }
     // What a weather tool would do if cast at `where` now (for the preview).
-    ToolPreview preview_weather(WeatherTool tool, const Vec3 &where);
+    ToolPreview preview_weather(WeatherTool tool, const Vec3 &where, int turn = 0);
     // What moving the river nearest `where` through it would do (sprint 7).
     RiverPlan plan_river(const Vec3 &where);
     // Sprint 10: what a stroke of the land brush, or laying bare salt, would do here.
@@ -304,7 +304,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 20;  // 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
+    static constexpr uint32_t kSaveVersion = 27;  // 27: climate and cultural callings; 26: Acumen and Great People; 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -332,7 +332,7 @@ private:
     // Part 2.
     void commit_world();
     void name_species(const std::string &name);
-    void cast_weather(WeatherTool tool, const Vec3 &where);
+    void cast_weather(WeatherTool tool, const Vec3 &where, int turn);
     void move_river(const Vec3 &where);
     void shape_land(const Vec3 &where, bool raise, double step_m);
     void reveal_salt(const Vec3 &where);
@@ -345,6 +345,7 @@ private:
     void update_society();
     void build_society_world();
     void step_part2();
+    void advance_to(double years);
     bool canonical(Command &c) const;
     void reshape_rain(const std::vector<int32_t> &slopes, const std::vector<double> &oro_before);
     void advance_clock(double dt_years);

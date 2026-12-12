@@ -7,7 +7,7 @@ A real-time god game on a planetary scale. Start with a lifeless rock, shape its
 ## What it is
 
 - **Geography drives everything.** The shape of continents, oceans and climate decides how life evolves, how easily a society progresses, how its culture forms and which cultures come to dominate.
-- **You shape the stage, never the actors.** Every power you have works through the physical world. A mountain range is a migration barrier early on, a copper source later, and a coal field after that. You never place an ideology.
+- **Two ways to shape a society.** Spend mana on the physical world. Earn Acumen through challenges to bring a Great Person into a community, change beliefs or send envoys.
 - **A fully customizable planet.** Hot, cold or Earth-like, with control over oceans, distance from the sun and orbit.
 - **Real time, from eons to years.** Time speeds up through geological ages and slows during society play, so worldbuilding and local decisions unfold at different paces.
 - **Zoom from sandbox to surgical.** Stay zoomed out and hands-off, or make precise tweaks to one region to nudge the story.
@@ -15,9 +15,25 @@ A real-time god game on a planetary scale. Start with a lifeless rock, shape its
 
 ## How it plays
 
-You set the planet up, press play, lean back and watch, and step in when something big happens or when you choose to make it happen.
+Build a planet, then decide who you want to help. In Part 2, choose **Make a promise** to protect rations, help villages take root or grow the population. Each choice gives you mana to act. Preview who gains and loses food, then use **Next season** to see how people respond. After twenty seasons the Record tells you whether you kept your word. You can also leave the world to find its own way.
 
-The game has two parts:
+**Acumen.** Keep a promise or feed a generation in Carry the Flame to earn 2 Acumen. Beat both Third Path forecasts to earn 1. Open **Acumen** and click an inhabited district. Spend 1 on a rite of hospitality or preparation for lean years, or 2 on the birth of a Great Person. Try a river engineer in a valley with several farming villages. Map labels show who could use the teaching today. At 16 they teach at home, at 32 among their people, and at 52 within 600 km of their birthplace. Revisit their name in Acumen to see how widely the practice is still used.
+
+**New audiences.** Find a community where the teaching can take hold. A fish curer helps fishing villages preserve their catch. A council speaker builds cooperation and a river oracle turns flood memories into rites. Both influence their entire people at 16 and renew that work at 32. For 1 Acumen, send interpreters to make it easier to exchange knowledge or seek reconciliation to clear grievances with peaceful neighbours. Neither mission ends a war.
+
+**Climate.** Early thaw costs 7 Mana and warms the growing season at the expense of local rain. Sea mist costs 6 and cools a smaller area while adding rain. Monsoon costs 22 and brings up to 480 mm of rain over nine months. Pin the forecast before you spend. A monsoon over a headwater can flood farms downstream while drying the land downwind.
+
+**The Price of Rain.** Pick Rain (`R`), Clear skies (`C`) or a Climate tool and Shift-click a place to pause with a forecast pinned. Compare **Left**, **Wind** and **Right**. Spending two extra mana turns the wind 60° and moves the other end of the storm. Click the river warning to visit the valley at risk. After casting, step through the seasons in **Weather history** and select a community to find out where it lives now. [Try the four openings](docs/creative-direction.md#rebuild-the-playtests) to follow the Aru across two centuries.
+
+**Carry the Flame.** Press `B` to follow a community for 25 years. Your fire cuts its food needs by a fifth. Each time a new band leaves home you can visit it and see how it fares. After four seasons you may pass the fire to another branch. Select a branch and choose **See two futures** to compare the next two years before acting. A dashed line marks a possible new home.
+
+**The Third Path.** If both futures predict lean times, try **Beat both**. You have eight seasons to do better. Press `B` to check the score after changing the weather. A camp you saw in a possible future can leave a mark on the map even when the family stays home.
+
+**The Spare Bowl.** Share the flame long enough and former keepers may help each other feed their families. Trace a gift over the old road, then follow the next generation from either end of the journey.
+
+**Stories of the Aru** on the playtest title screen takes you straight to four choices on the same planet. Each opening stands alone. Return through **Load a story save** to continue a story. **New game** and **Load game** use your usual sandbox slots. Options include separate controls for music and world sounds.
+
+The game has two parts.
 
 1. **Part 1, worldbuilding:** shape the oceans, orbit, spin, star, moon and land. The globe shows how those changes affect the people who will live there.
 2. **The eons:** when you commit, the planet locks and billions of years pass as a film: first life, oxygen filling the air, life coming ashore and greening the land, until the first species that makes tools appears.

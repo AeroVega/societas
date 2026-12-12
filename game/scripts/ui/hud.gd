@@ -34,8 +34,6 @@ var _pending := {}        # params waiting to be sent
 var _last_send_ms := 0
 var _locked: CheckBox
 var _limits: Dictionary = DEFAULT_LIMITS
-var _band_note: Label
-var _radius_note: Label
 var _readout: Label
 var _history: Control
 var _legend_overlay := 0
@@ -93,7 +91,6 @@ var part2: Part2Hud
 var _part1_boxes: Array[VBoxContainer] = []
 var _commit_button: Button
 var _subtitle: Label
-var _history_note: Label
 var _locked_shown := false
 var _skip_button: Button
 var _attention_button: MenuButton
@@ -124,7 +121,12 @@ func setup(main_node: Node) -> void:
 	_flash.offset_right = -20
 	_flash.offset_top = -196  # above the overlay bar and the ripple line
 	_flash.offset_bottom = -164
-	_flash.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_flash.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_flash.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_flash.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_flash.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_flash.add_theme_stylebox_override("normal", UiTheme._box(Color("101925ed"), Color("ffd18b70"), 5))
+	_flash.hide()
 	add_child(_flash)
 	_build_alarm()
 	_build_ripple()
@@ -294,11 +296,9 @@ func _build_left_panel() -> void:
 	box = _sections[1]
 
 	# Star and orbit
-	_band_note = Label.new()  # its words went into the zone slider's tooltip
 	_slider(box, "zone", "Habitable zone", 0.0, 1.0, 0.001,
 		func(v): return "%.2f AU" % _zone_from(v),
 		func(v): _queue_param("zone_distance_au", _zone_from(v)))
-	_sliders["zone"].tooltip_text = "Moves the zone, keeping your sunlight: sets the year's length."
 	_slider(box, "ratio", "Orbit within zone", 0.95, 1.68, 0.001,
 		func(v): return "%.2f × zone" % v,
 		func(v): _queue_param("orbit_ratio", v))
@@ -324,7 +324,6 @@ func _build_left_panel() -> void:
 	_slider(box, "radius", "Radius", 3389.5, 15927.5, 0.5,
 		func(v): return "%.0f km (%.2f × Earth)" % [v, v / 6371.0],
 		func(v): _queue_param("radius_km", v), true)
-	_radius_note = Label.new()  # its words go into the slider's tooltip
 	_slider(box, "ocean", "Ocean level", -4000.0, 4000.0, 10.0,
 		func(v): return "%+.0f m" % v,
 		func(v): _queue_param("ocean_level_m", v))
@@ -340,8 +339,6 @@ func _build_left_panel() -> void:
 	_history = HistoryChart.new()
 	_history.tooltip_text = "Carbon dioxide and temperature over time. At 100,000 years a second or faster, nudge the orbit and watch carbon dioxide answer."
 	box.add_child(_history)
-	_history_note = Label.new()
-	_history_note.visible = false
 
 	# Sculpt
 	box = _sections[3]
@@ -784,7 +781,9 @@ func _build_help() -> void:
 		["Esc", "Menu: save, load, options, quit (after closing the brush and inspector)"],
 		["H or F1", "This help"],
 		["After the age of life begins", ""],
-		["R / C / W", "Rain, clear skies, move a river: pick one, point at the land, click to pay"],
+		["R / C / W", "Rain, clear skies, move a river. Point at the land, click to pay."],
+		["B", "Carry the flame. Follow one family of settlements for a generation."],
+		["Shift-click", "Pin a weather forecast. Turn with [ or ], reset with X."],
 		["E / T", "Shape the land (X raise or lower, [ ] how far); lay bare salt where the land holds it"],
 		["G", "Close up or the planet"],
 		["Y / L", "The record; the chronicles (what the people say)"],
@@ -880,12 +879,10 @@ func _apply_limits(developer: bool) -> void:
 	_locked.disabled = not _limits.get("tidal_lock_free", false)
 	for c in _ocean_row:
 		c.visible = developer
-	if developer:
-		_band_note.text = "Developer mode: the engine's full ranges are open."
-		_radius_note.text = "Applies on release; may rebuild the grid. Earth-sized is the tuned size."
-	else:
-		_band_note.text = "Fine-tune within a small band around your presets."
-		_radius_note.text = "Set by the size preset."
+	_sliders["zone"].tooltip_text = "Moves the zone, keeping your sunlight and changing the year's length. " + (
+		"Developer mode opens the full range." if developer else "Fine-tune within a small band around your presets.")
+	_sliders["radius"].tooltip_text = (
+		"Applies on release and may rebuild the grid. Earth-sized is the tuned size." if developer else "Set by the size preset.")
 
 
 func _format_hours(h: float) -> String:
@@ -957,6 +954,7 @@ func _process(_delta: float) -> void:
 		tw.tween_property(_flash, "modulate:a", 0.0, 0.3)
 		tw.tween_callback(func():
 			_flash.text = ""
+			_flash.hide()
 			_flash.modulate.a = 1.0
 			_flash.remove_meta("fading"))
 		_flash.set_meta("tween", tw)
@@ -1386,7 +1384,17 @@ func on_brush_changed() -> void:
 # It glides there when the column comes or goes (cubic ease-out, 260 ms).
 func _place_inspector(animate := false) -> void:
 	var right := -12.0 - (minimaps.shown_width() if minimaps else 0.0)
-	var targets := [[_inspector, right, right - PANEL_WIDTH], [_flash, right - 8.0, right - 8.0 - 560.0]]
+	var targets := [[_inspector, right, right - PANEL_WIDTH]]
+	if _locked_shown:
+		_flash.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_flash.offset_top = -151
+		_flash.offset_bottom = -117
+		targets.append([_flash, 245.0, -245.0])
+	else:
+		_flash.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_flash.offset_top = -196
+		_flash.offset_bottom = -164
+		targets.append([_flash, right - 8.0, right - 8.0 - 560.0])
 	if _place_tween and _place_tween.is_valid():
 		_place_tween.kill()
 	if not animate or UiMotion.reduced():
@@ -1527,6 +1535,7 @@ func flash(text: String) -> void:
 	_flash.remove_meta("fading")
 	var appearing := _flash.text == "" or _flash.modulate.a < 1.0
 	_flash.text = text
+	_flash.visible = not text.is_empty()
 	_flash_until = Time.get_ticks_msec() + 4000
 	if appearing:
 		_flash.modulate.a = 0.0

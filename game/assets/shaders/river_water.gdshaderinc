@@ -158,7 +158,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	// Reach colours and cross-channel ripples soften at shared endpoints.
 	// A common position-based ripple still runs through the join.
 	float interior = smoothstep(0.0, 0.19, min(along, 1.0 - along));
-	vec3 water = mix(vec3(0.015, 0.22, 0.56), vec3(0.05, 0.50, 0.64), smoothstep(0.40, 0.96, bank));
+	vec3 water = mix(vec3(0.025, 0.16, 0.29), vec3(0.072, 0.36, 0.37), smoothstep(0.40, 0.96, bank));
 	vec3 reach_water = water;
 	if (kind == 1.0) {
 		reach_water = mix(water, vec3(0.10, 0.46, 0.44), 0.6);
@@ -196,7 +196,16 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	foam = max(foam, fringe * mix(0.55, 0.85, fast));
 	float wave_ripple = sin(dot(km, vec2(4.4, 2.3)) + sin(km.y * 2.8) * 0.7 - river_flow_time * 4.8);
 	float ripple_detail = 1.0 - smoothstep(0.06, 0.24, aa);
-	river.colour = mix(water * (1.0 + wave_ripple * 0.07 * ripple_detail), vec3(0.82, 0.92, 0.94), foam * interior * mix(0.5, 1.0, ripple_detail));
+	// Broken lines of light along the current. World-space shoals stay put as water passes.
+	float shoal = texture(terrain_noise_tex, km * 0.074).b;
+	float eddy = sin(downstream * 68.0 + bank * 18.0 + n * 9.0 + shoal * 7.0);
+	float thread = smoothstep(0.78, 0.99, eddy) * smoothstep(0.42, 0.68, n);
+	water *= mix(0.89, 1.14, smoothstep(0.29, 0.74, shoal));
+	water += vec3(0.02, 0.063, 0.06) * smoothstep(0.38, 0.65, n) * interior;
+	foam = max(foam, thread * (kind == 4.0 ? 0.06 : 0.54) * ripple_detail);
+	float edge = smoothstep(0.74, 0.97, bank) * smoothstep(0.34, 0.73, shoal);
+	foam = max(foam * interior, edge * 0.78);
+	river.colour = mix(water * (1.0 + wave_ripple * 0.12 * ripple_detail), vec3(0.78, 0.92, 0.93), foam * mix(0.4, 1.0, ripple_detail));
 	return river;
 }
 #endif

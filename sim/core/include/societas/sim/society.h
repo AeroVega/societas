@@ -69,8 +69,14 @@ constexpr size_t kMaxEvents = 64;
 
 // --- The player's weather --------------------------------------------------------
 
-enum class WeatherTool : int32_t { Rain = 0, ClearSkies = 1 };
-constexpr int32_t kLastWeatherTool = 1;
+enum class WeatherTool : int32_t { Rain = 0, ClearSkies = 1, Thaw = 2, Mist = 3, Monsoon = 4 };
+constexpr int32_t kLastWeatherTool = 4;
+// Dock slots 2..5 are the permanent geography tools.
+constexpr int kWeatherOffset = 4;
+constexpr int weather_index(int dock) { return dock > 5 ? dock - kWeatherOffset : dock; }
+constexpr double kTurnCost = 2.0;
+constexpr int kTurnDegrees = 60;
+constexpr bool valid_turn(int turn) { return turn >= -1 && turn <= 1; }
 
 struct ToolRules {
     const char *name;       // "Rain", "Clear skies"
@@ -392,7 +398,143 @@ private:
 
 // --- Part 2's state (saved) ---------------------------------------------------------
 
+// Each bit is one season that met the promise. Completed ribbons stay in the save.
+struct Promises {
+    static constexpr int duration = 5 * people::kSeasons;
+    static constexpr int goals[] = {18, 4, 8};
+    static constexpr const char *names[] = {"Bread for all", "Put down roots", "Many fires"};
+    static constexpr double gift = 10.0;
+    static bool valid(int i) { return i >= 0 && i < 3; }
+
+    int32_t current = -1;
+    int32_t elapsed = 0;
+    int32_t tried = 0;
+    int32_t kept = 0;
+    uint32_t seasons[3] = {};
+    int32_t first_event = 0;
+    double food[3] = {};  // net person-months grown by our weather, including its echoes
+    bool earned_bonus(int i) const { return (kept & (1 << i)) && food[i] >= 1.0; }
+    double target = 0.0;
+    int32_t origin = -1;
+
+    bool active() const { return current >= 0 && elapsed < duration; }
+    bool available(int i) const { return valid(i) && !active() && !(tried & (1 << i)); }
+    int hits(int i) const;
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r, int32_t next_record);
+};
+
+// Recent weather casts retain the first affected place and the group's
+// identity separately. A band can leave, and a new one can occupy its site.
+struct WeatherTrace {
+    static constexpr size_t limit = 6;
+    struct Change {
+        int32_t group = -1, cell = -1;
+        double population = 0.0;
+        std::string place;
+        double local = 0.0, downwind = 0.0;  // person-months of production
+    };
+    int32_t record = -1;
+    int32_t turn = 0;
+    WeatherTool tool = WeatherTool::Rain;
+    Vec3 downwind;
+    std::vector<Change> changes;
+    void credit(const Group &g, bool echo, double months);
+};
+
+// One flame, one generation. A branch keeps its founding site, even
+// when it leaves or vanishes. Group IDs increase in order of founding.
+struct Flame {
+    static constexpr int duration = 25 * people::kSeasons;
+    static constexpr int goal = 90;
+    static constexpr int share_goal = 3;
+    static constexpr double reward = 12.0;
+    int shared() const;
+
+    // The Third Path compares one two-year window with the better of two
+    // forecasts. Freeze the benchmark when accepted. Never run lookahead on a tick.
+    static constexpr int horizon = 2 * people::kSeasons;
+    struct Trial {
+        int32_t forecast = -1, start = 0, meals = 0, record = -1;
+        Vec3 site{};
+        std::string place;  // the first potential new camp, if one appeared in the forecast
+        bool running() const { return forecast >= 0 && record < 0; }
+        int score() const;
+        void save(ByteWriter &w) const;
+        bool load(ByteReader &r, const Society &s);
+    } trial;
+    bool new_camp() const;
+    static constexpr double need = 0.8;
+    struct Branch {
+        int32_t id, parent, cell, born;
+        double population;
+        std::string place;
+        int32_t hungry = 0, carried = 0;
+    };
+    std::vector<Branch> branches;
+    int32_t bearer = -1, elapsed = 0, ready = 0, fed = 0, origin = -1, verdict = -1;
+    bool active() const { return !branches.empty() && elapsed < duration && verdict < 0; }
+    double need_for(int id) const { return id == bearer && active() ? need : 1.0; }
+    int index(int id) const;
+    void include(const Group &g, int parent, int born);
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r, int cells, const Society &s);
+};
+
+// A generation remembers who shared the fire. The old agreement can
+// outlive its watch and run alongside the next one. Only ordinary trade
+// routes carry the food. The first delivery is remembered separately.
+struct SharedFire {
+    std::vector<int32_t> homes;
+    int64_t ends = 0;
+    int32_t source = -1, record = -1, from = -1, to = -1, route = -1;
+    int32_t gifts = 0;
+    double sent = 0, arrived = 0;
+    std::vector<int32_t> path;  // first journey, even if the trade route later disappears
+    std::string sender, receiver;
+    double first_sent = 0, first_arrived = 0;
+    bool active(int64_t season) const { return homes.size() >= 2 && season < ends; }
+    bool member(int id) const;
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r, int cells, const Society &s);
+};
+
+struct GreatPerson {
+    int32_t group, cell, calling;
+    int64_t born;
+    std::string name, place;
+    int32_t taught = 0;
+    int64_t age(int64_t season) const { return (season - born) / people::kSeasons; }
+    static constexpr int lifetime = 72;
+    static constexpr double reach_km = 600.0;
+};
+
 struct Society {
+    int32_t acumen = 0;
+    std::vector<GreatPerson> lives;
+    static constexpr int reward = 2;
+    static constexpr int options = 10;
+    static constexpr bool is_birth(int i) { return (i >= 0 && i < 3) || (i >= 5 && i <= 7); }
+    static constexpr int cost(int i) { return is_birth(i) ? 2 : 1; }
+    static int envoy_options(const Contact &c);
+    int inspiration_options(const Group &g, const People *p, int missions) const;
+    bool can_inspire(int id, int choice) const;
+    void inspire(int id, int choice, const HexGrid &grid, double now);
+    void remember(SocietyWorld &world, double now);
+    void save_appendix(ByteWriter &w) const;
+    void save_lives(ByteWriter &w) const;
+    bool load_lives(ByteReader &r, int cells);
+    SharedFire shared_fire;
+    Flame flame;
+    bool can_light(int id, bool pass) const;
+    void light(int id, bool pass, const Vec3 &at, double now);
+    bool finish_flame_season(bool hungry, double now, const Vec3 &home);
+    Promises promises;
+    std::vector<WeatherTrace> weather_traces;
+    void save_traces(ByteWriter &w) const;
+    bool load_traces(ByteReader &r, int cells);
+    void begin_promise(int i, double now);
+    void judge_season(bool hungry, double now);
     // A single local river gauge. A completed high-water season earns the
     // improved reading; inspection itself never changes this state.
     int32_t gauge_cell = -1;
@@ -541,11 +683,16 @@ void refresh_outlooks(Society &s, SocietyWorld &world, const Species &species, d
 // The player's weather: refused (false) without the mana. The core adds its
 // echo downwind (`wind_east`, `wind_north`: the prevailing wind there, m/s).
 bool cast_weather(Society &s, SocietyWorld &world, const Species &species, WeatherTool tool, const Vec3 &where,
-                  double now_years, double wind_east, double wind_north);
+                  double now_years, double wind_east, double wind_north, int turn = 0);
 
 // What a tool would do if cast at `where` now, for the preview: each group it
 // reaches, its harvest outlook before and after, and the echo downwind.
 struct ToolPreview {
+    int turn = 0;
+    // Largest community whose river is affected by the downwind weather,
+    // including places outside both circles. Independent of food forecasts.
+    int32_t river_group = -1;
+    double river_change = 0.0;
     bool valid = false;
     WeatherTool tool = WeatherTool::Rain;
     Vec3 center{0.0, 0.0, 1.0};
@@ -566,7 +713,7 @@ struct ToolPreview {
     std::vector<Effect> effects;
 };
 ToolPreview preview_weather(const Society &s, SocietyWorld &world, const Species &species, WeatherTool tool,
-                            const Vec3 &where, double now_years, double wind_east, double wind_north);
+                            const Vec3 &where, double now_years, double wind_east, double wind_north, int turn = 0);
 
 // What the view draws of the society (derived): the known land's soil
 // water, fields, crops and floods for the last season (texture G, four bytes

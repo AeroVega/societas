@@ -987,6 +987,56 @@ void tell_people_trade(Ctx &x, Contact &c, int32_t giver, int32_t taker, double 
 
 }  // namespace
 
+// A shipment earns this story only when a former bearer supplied food
+// without a normal trade offer. The amounts come from the route ledger.
+static void remember_gift(Ctx &x, const Group &from, const Group &to, const Route &r,
+                          double sent, double arrived) {
+    auto &s = x.s;
+    auto &m = s.shared_fire;
+    m.sent += sent;
+    m.arrived += arrived;
+    if (++m.gifts > 1) return;
+    m.from = from.id;
+    m.to = to.id;
+    m.route = r.id;
+    m.path = r.path;
+    if (m.path.empty()) m.path = {from.cell, to.cell};
+    m.sender = from.place;
+    m.receiver = to.place;
+    m.first_sent = sent;
+    m.first_arrived = arrived;
+    RecordEntry e;
+    e.kind = RecordKind::Trade;
+    e.years = x.now;
+    e.people = to.people;
+    e.has_place = true;
+    e.place = x.world.grid().center(to.cell);
+    e.cause_record = m.source;
+    e.title = "The spare bowl at " + to.place;
+    e.text = sentence(from.place) + " sent " + good_name(r.good) + " to " + to.place +
+             ". The two homes once tended the same flame. This time no return cargo was needed.";
+    e.cause = "There was food to spare in one home, a shortfall in the other and an open way between them.";
+    e.effect = pct(1.0 - r.delivered) + " of the gift was used or lost on the journey.";
+    Voice v;
+    v.id = s.next_voice++;
+    v.years = x.now;
+    v.people = to.people;
+    v.group = to.id;
+    v.place = e.place;
+    v.where = to.place;
+    v.role = VoiceRole::Elder;
+    v.topic = VoiceTopic::Trade;
+    v.speaker = person_name(x.world.seed(), key_of(x.world.seed(), to.id, m.source, 0xB041));
+    v.text = "My mother kept an empty bowl by the fire. I asked her once who it was for. Today the people from " +
+             from.place + " came with " + good_name(r.good) + ". Now I know.";
+    v.truth = e.text;
+    e.next = v.text + "   /   " + v.speaker + ", an elder at " + to.place;
+    m.record = s.add(e).id;
+    s.voices.push_back(std::move(v));
+    if (s.voices.size() > chronicles::kKept) s.voices.erase(s.voices.begin());
+    notify(x, kInterruptContact, e.title, true, e.place, -1);
+}
+
 // Every season: what each village has to spare and lacks, and goods carried
 // from the nearest that has it to those that need it, along the network.
 void seasonal_trade(Ctx &x) {
@@ -1041,6 +1091,7 @@ void seasonal_trade(Ctx &x) {
         double loss = 1.0;
         bool salted = true;
         std::vector<int32_t> links;
+        bool gift = false;
         std::vector<int32_t> hops;  // group ids, from the supplier
     };
     std::vector<std::array<Option, 4>> food_opts(n);  // grain, livestock, fish salted, fish fresh
@@ -1138,6 +1189,38 @@ void seasonal_trade(Ctx &x) {
                 o.links = links;
                 o.hops = hops;
                 food_opts[i][q] = o;
+            }
+        }
+    }
+    // Where no ordinary offer reaches a former keeper of the flame, try
+    // other keepers. Same freight, weather, reserves and capacity as trade.
+    // One multi-source search per commodity, independent of family size.
+    if (s.shared_fire.active(s.season)) {
+        std::vector<size_t> donors, receivers;
+        for (size_t i = 0; i < n; ++i) {
+            if (!s.shared_fire.member(s.groups[i].id) || s.groups[i].survival.mobile()) continue;
+            if (need[i][kWild] <= 1e-6) donors.push_back(i);
+            else if (std::none_of(food_opts[i].begin(), food_opts[i].end(),
+                                 [](const Option &o) { return o.supplier >= 0; })) receivers.push_back(i);
+        }
+        if (!receivers.empty() && !donors.empty()) {
+            for (int q = 0; q < 4; ++q) {
+                std::vector<uint8_t> sup(n, 0);
+                bool any = false;
+                for (auto i : donors)
+                    if (supplies(i, q)) any = sup[i] = 1;
+                if (!any) continue;
+                const auto &search = searches[q];
+                const Best b = nearest(x, net, sup, search.good, search.salted);
+                for (auto i : receivers) {
+                    if (b.owner[i] < 0 || s.groups[i].people != s.groups[b.owner[i]].people) continue;
+                    Option &o = food_opts[i][q];
+                    o.supplier = b.owner[i];
+                    o.loss = b.dist[i];
+                    o.salted = search.salted;
+                    o.gift = true;
+                    path_of(b, static_cast<int32_t>(i), o);
+                }
             }
         }
     }
@@ -1308,6 +1391,7 @@ void seasonal_trade(Ctx &x) {
         r->total += arrived;
         r->carried_bits |= 1u;
         current[{to.id, a.good}] = static_cast<size_t>(r - s.routes.data());
+        if (a.c.gift) remember_gift(x, from, to, *r, sent, arrived);
         if (r->by_sea()) {
             from.econ.flow.season_sea_out[a.good] += sent;
             to.econ.flow.season_sea_in[a.good] += arrived;

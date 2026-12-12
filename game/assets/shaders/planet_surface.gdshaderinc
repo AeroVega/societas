@@ -624,7 +624,7 @@ PlanetSurface evaluate_true_colour_surface(
 		// With ground kinds, a wide beach only where the shore is sand or
 		// shingle; deltas and loamy coasts keep their silt and their plants.
 		beach_mask *= mix(1.0, clamp(g.k0.z + g.k2.z + g.k0.w + g.k1.w + 0.3 + g.far_on, 0.0, 1.0), kinds_on);
-		vec3 coastal_sand = vec3(0.76, 0.68, 0.52) * mix(0.91, 1.08, n_meso.b);
+		vec3 coastal_sand = vec3(0.75, 0.56, 0.36) * mix(0.86, 1.12, n_meso.b);
 		// Shingle shores (cold or steep coasts, GroundKind) are pebbles, not sand.
 		float pebbles = g.k2.z + g.k2.x * 0.5;
 		coastal_sand = mix(coastal_sand, GK_SHINGLE * mix(0.70, 1.25, grit.b), clamp(pebbles * 1.4, 0.0, 1.0));
@@ -719,6 +719,9 @@ PlanetSurface evaluate_true_colour_surface(
 
 		// Sprint 10: the cover as a pattern (canopy, grass, bushes, ripples).
 		land_col = cover_pattern(land_col, lp, annual_t, annual_rain, plants, h, kinds_bare);
+		// Cooler hollows break up sunlit meadows beneath the tree layer.
+		vec3 meadow = mix(vec3(0.48, 0.69, 0.95), vec3(1.04, 0.90, 0.78), smoothstep(0.21, 0.79, n_meso.g));
+		land_col *= mix(vec3(1.0), meadow, clamp(plants * detail, 0.0, 1.0));
 		// Regional canopy follows the same biome density as the tree placements:
 		// beyond the instanced trees' far edge, individual crowns all the way to
 		// the horizon (forest.x the stand's density, forest.y how much of the
@@ -770,11 +773,11 @@ PlanetSurface evaluate_true_colour_surface(
 		// close up wind ripples (sastrugi, about 220 m apart, across the wind,
 		// in patches) lit on their sunward faces and blue on the lee, and
 		// glints where single grains catch the sun.
-		vec3 snow_col = vec3(0.80, 0.88, 1.0) * mix(0.97, 1.03, snow_tone);
-		vec3 lilac = vec3(0.62, 0.72, 1.0);
+		vec3 snow_col = vec3(0.64, 0.76, 0.95) * mix(0.82, 1.04, snow_tone);
+		vec3 lilac = vec3(0.44, 0.62, 0.94);
 		float sun_up = dot(macro_nw, sun_dir);
 		float shade = smoothstep(0.60, 0.10, sun_up) * 0.80
-			+ snow_hollow * 0.35;
+			+ snow_hollow * 0.52 + (1.0 - snow_tone) * 0.16;
 		float rip_near = shown_at(fine_px, 0.22) * detail;
 		if (rip_near > 0.0 && snow_amt > 0.01) {
 			vec2 wdir = normalize(wind + vec2(0.23, 0.11));
@@ -795,6 +798,10 @@ PlanetSurface evaluate_true_colour_surface(
 			snow_col += vec3(0.70, 0.70, 0.65) * g * glint_on * smoothstep(0.15, 0.5, sun_up) * (1.0 - clamp(shade, 0.0, 1.0));
 		}
 #endif
+		// Warm beaches keep a pale high-tide line even where grass would hide the sand.
+		float strand = (1.0 - smoothstep(3.0, 33.0, h + (n_meso.b - 0.5) * 12.0))
+			* (1.0 - smoothstep(0.08, 0.27, steepness)) * smoothstep(4.0, 15.0, annual_t);
+		land_col = mix(land_col, coastal_sand * mix(0.81, 1.24, smoothstep(0.0, 8.0, h)), strand * 0.85);
 		land_col = mix(land_col, snow_col, snow_amt);
 
 		// Subtle procedural micro-contrast & valley crevice darkening.
@@ -901,14 +908,15 @@ PlanetSurface evaluate_true_colour_surface(
 			float lacy = foam_noise * 0.65 + foam_fine * 0.35;
 			// Breaking waves: foam lines parallel to the shore rolling in, each a
 			// crisp leading crest with lacy wash trailing seaward, fading out to sea.
-			float roll = fract(shore_norm * 3.2 + anim_t * 0.10 + foam_noise * 0.45);
+			float roll = fract(shore_norm * 2.7 + anim_t * 0.10 + foam_noise * 0.62 + foam_fine * 0.28);
 			float crest_line = smoothstep(0.0, 0.035, roll) * (1.0 - smoothstep(0.05, 0.15, roll));
 			float wash = (1.0 - smoothstep(0.05, 0.55, roll)) * smoothstep(0.45, 0.80, lacy);
 			float broken = smoothstep(0.28, 0.58, lacy + 0.12);
 			float surf_foam = (crest_line * 0.95 + wash * 0.45) * broken * (1.0 - smoothstep(0.30, 1.0, shore_norm));
 			float crest_foam = (1.0 - smoothstep(0.0, 0.16, shore_norm)) * smoothstep(0.32, 0.72, lacy + 0.18);
 			foam = clamp(max(surf_foam, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom * (1.0 - river_opening);
-			water_col = mix(water_col, vec3(0.88, 0.93, 0.95), foam * 0.82);
+			water_col *= mix(vec3(1.0), vec3(0.40, 0.69, 0.86), shore_norm * foam_zoom);
+			water_col = mix(water_col, vec3(0.88, 0.93, 0.95), foam * 0.95);
 		}
 
 		// Sea ice blends cleanly over the water.

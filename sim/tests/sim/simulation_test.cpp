@@ -160,13 +160,16 @@ TEST_CASE("corrupt saves are rejected without touching the current planet") {
     CHECK_FALSE(a.load(bad.data(), bad.size(), error));
     // A command log longer than the file could hold: refused before anything
     // is allocated for it (with no exceptions, a 6 GB allocation would abort).
-    REQUIRE(good.size() > 8);
+    ByteWriter appendix;
+    a.society().save_appendix(appendix);
+    REQUIRE(good.size() > 8 + appendix.bytes().size());
+    const auto log_offset = good.size() - appendix.bytes().size() - 8;
     uint64_t count = 1;
-    std::memcpy(&count, good.data() + good.size() - 8, 8);
-    REQUIRE(count == 0);  // a fresh planet's log, the save's last field
+    std::memcpy(&count, good.data() + log_offset, 8);
+    REQUIRE(count == 0);  // a fresh planet's log precedes the society appendix
     bad = good;
     count = uint64_t(1) << 25;
-    std::memcpy(bad.data() + bad.size() - 8, &count, 8);
+    std::memcpy(bad.data() + log_offset, &count, 8);
     CHECK_FALSE(a.load(bad.data(), bad.size(), error));
     CHECK(error.find("command log") != std::string::npos);
     CHECK(a.state_hash() == hash);
@@ -267,9 +270,58 @@ TEST_CASE("a save from an older version is refused with a message") {
     CHECK(error.find("older version") != std::string::npos);
     CHECK(sim.state_hash() == hash);
 
-    // The version before this one (a current save with its version set back).
+    // Version 20 has precisely the same layout up to the new promises appendix.
+    auto legacy = sim.save();
+    legacy[8] = 26;
+    Simulation from_acumen;
+    REQUIRE(from_acumen.load(legacy.data(), legacy.size(), error));
+    CHECK(from_acumen.state_hash() == hash);
+    ByteWriter lives;
+    sim.society().save_lives(lives);
+    legacy.resize(legacy.size() - lives.bytes().size());
+    legacy[8] = 25;
+    Simulation from_trial;
+    REQUIRE(from_trial.load(legacy.data(), legacy.size(), error));
+    CHECK(from_trial.state_hash() == hash);
+    ByteWriter trial;
+    sim.society().flame.trial.save(trial);
+    legacy.resize(legacy.size() - trial.bytes().size());
+    legacy[8] = 24;
+    Simulation from_bowl;
+    REQUIRE(from_bowl.load(legacy.data(), legacy.size(), error));
+    CHECK(from_bowl.state_hash() == hash);
+    ByteWriter memory;
+    sim.society().shared_fire.save(memory);
+    legacy.resize(legacy.size() - memory.bytes().size());
+    legacy[8] = 23;
+    Simulation from_fire;
+    REQUIRE(from_fire.load(legacy.data(), legacy.size(), error));
+    CHECK(from_fire.state_hash() == hash);
+    ByteWriter fire;
+    sim.society().flame.save(fire);
+    legacy.resize(legacy.size() - fire.bytes().size());
+    legacy[8] = 22;
+    Simulation from_rain;
+    REQUIRE(from_rain.load(legacy.data(), legacy.size(), error));
+    CHECK(from_rain.state_hash() == hash);
+    ByteWriter traces;
+    sim.society().save_traces(traces);
+    legacy.resize(legacy.size() - traces.bytes().size());
+    legacy[8] = 21;
+    Simulation from_promises;
+    REQUIRE(from_promises.load(legacy.data(), legacy.size(), error));
+    CHECK(from_promises.state_hash() == hash);
+    ByteWriter appendix;
+    sim.society().promises.save(appendix);
+    legacy.resize(legacy.size() - appendix.bytes().size());
+    legacy[8] = 20;
+    Simulation upgraded;
+    REQUIRE(upgraded.load(legacy.data(), legacy.size(), error));
+    CHECK(upgraded.state_hash() == hash);
+
+    // Version 19 predates the current ruins layout.
     std::vector<uint8_t> old = sim.save();
-    const uint32_t previous = Simulation::kSaveVersion - 1;
+    const uint32_t previous = 19;
     std::memcpy(old.data() + 8, &previous, sizeof(previous));
     error.clear();
     CHECK_FALSE(sim.load(old.data(), old.size(), error));

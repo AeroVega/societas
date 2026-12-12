@@ -211,23 +211,32 @@ func _check_river_mask() -> void:
 
 
 func _check_town_assets_and_activity(sim: RefCounted) -> void:
+	var places: GDScript = load("res://scripts/places_view.gd")
+	for landmark in ["hall/settled", "seats/chief_hall", "commons/hall"]:
+		_check(places._placement_priority(landmark) < places._placement_priority("quarters/row"),
+			"housing respects the civic plot of " + landmark)
 	var expected := {
 		"dock": ["pier", "crane", "boathouse", "quay"],
 		"cargo": ["salt_import", "fiber_import", "timber_import", "grain_local", "timber_local", "fish_local", "empty_skids"],
 		"workshop": ["timber", "fiber", "salt", "market"],
+		"quarters": [],
+		"commons": ["garden", "market", "lodge", "hall"],
 		"town_house": ["timber", "cottage", "storehouse"],
 		"vehicles": ["handcart", "cart_import", "cart_local", "wagon"],
 		"people": ["porter_import", "porter_local", "worker", "villager"],
 		"town_props": ["well", "lantern", "drying_net", "boardwalk", "fence"],
 	}
 	var missing: Array[String] = []
+	for plan in ["row", "court", "arcade"]:
+		for suffix in ["", "_steep", "_flat", "_round"]:
+			expected.quarters.append(plan + suffix)
 	for fam in expected:
 		for variant in expected[fam]:
 			for lod in ["LOD0", "LOD1"]:
 				var k := "%s/%s/%s" % [fam, variant, lod]
 				if SceneryAssets.mesh(k) == null:
 					missing.append(k)
-	_check(missing.is_empty(), "town asset kit loads all 7 families cleanly (%d checked)" % [expected.size()])
+	_check(missing.is_empty(), "town asset kit loads all families cleanly (%d checked)" % [expected.size()])
 	if not missing.is_empty():
 		print("    missing town meshes: ", ", ".join(missing))
 	var ta: Dictionary = sim.get_town_activity()
@@ -254,6 +263,8 @@ func _check_far_view_assets() -> void:
 # A family whose .glb is not in the project yet is listed, not failed: the art pipeline adds them one by one.
 func _check_landscape_assets() -> void:
 	var missing: Array[String] = []
+	for band in ["LOD0", "LOD1", "CARD"]:
+		_check(SceneryAssets.mesh("tree_copse/spruce/" + band) != null, "spruce stand loads at " + band)
 	for fam in SceneryAssets.LANDSCAPE_FAMILIES:
 		if not ResourceLoader.exists("res://assets/art/%s/%s.glb" % [SceneryAssets.FAMILIES[fam], fam]):
 			missing.append(fam)

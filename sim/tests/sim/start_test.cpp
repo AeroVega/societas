@@ -570,9 +570,9 @@ TEST_CASE("the start is saved at the picker and after the commit, replays the sa
     run_years(a, 30.0);
     run_years(c, 30.0);
     CHECK(c.state_hash() == a.state_hash());
-    // A save from the version before this sprint is refused, with a message.
+    // A save from the last unsupported version before this sprint is refused, with a message.
     std::vector<uint8_t> old = bytes;
-    old[8] = static_cast<uint8_t>(Simulation::kSaveVersion - 1);
+    old[8] = static_cast<uint8_t>(19);
     Simulation refused;
     CHECK_FALSE(refused.load(old.data(), old.size(), error));
     CHECK(error.find("older version") != std::string::npos);

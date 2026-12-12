@@ -55,7 +55,7 @@ public:
     // Part 2 (sprint 5): begin the age of life, name the species, pay for rain.
     void commit();
     void name_species(const godot::String &name);
-    void rain(const godot::Vector3 &direction);
+    void rain(const godot::Vector3 &direction, int turn = 0);
     // {ready, reason, locks: [{id, name, value}], seeds: [{id, title, text, advantage}]} (synchronous).
     godot::Dictionary preview_commit();
     // Where the story begins: choose the start (before the commit), read one place for the picker, and the eons' pick.
@@ -71,10 +71,10 @@ public:
     // Sprint 6: the second weather tool, how often time stops, the next
     // event, and a weather tool's preview at a place (tool -1: none; the
     // preview arrives in later snapshots under state.preview).
-    void clear_skies(const godot::Vector3 &direction);
+    void clear_skies(const godot::Vector3 &direction, int turn = 0);
     void set_attention(int level);
     void run_to_event();
-    void set_tool_preview(int tool, const godot::Vector3 &direction);
+    void set_tool_preview(int tool, const godot::Vector3 &direction, int turn = 0);
     // Sprint 7: move the river nearest a place through it (the preview is
     // tool 2 of set_tool_preview, in later snapshots under state.river_preview),
     // and rename a people.
@@ -85,6 +85,16 @@ public:
     // and 4 of set_tool_preview (state.shape_preview, state.reveal_preview);
     // the brush's direction and depth for its preview go by set_shape_preview.
     void shape_land(const godot::Vector3 &direction, bool raise, double step_m);
+    void next_season();
+    void light_flame(int32_t group, bool pass);
+    void flame_year();
+    void third_path(int32_t forecast, const godot::Vector3 &site, const godot::String &place);
+    godot::Array get_branches() const;
+    godot::Dictionary first_gift() const;
+    static godot::Array flame_futures(const godot::PackedByteArray &bytes, int32_t group);
+    void climate(int32_t tool, const godot::Vector3 &direction, int turn);
+    void inspire(int32_t group, int32_t choice);
+    void make_promise(int32_t choice);
     void reveal_salt(const godot::Vector3 &direction);
     // Restless Ground: Part 1's plate edits (edit: 0 push, 1 split, 2 weld,
     // 3 plume; `from` matters for push and split), Part 2's easing of the
@@ -126,6 +136,7 @@ public:
     godot::Dictionary get_rivers() const;
     // The record of crises and interventions, and the dials over time.
     godot::Array get_record() const;
+    godot::Array get_weather_traces() const;
     godot::Dictionary get_scores() const;
     // Sprint 11: on demand, not in every state: open routes that carried at least `min_carried` a
     // year (0: all), and closed ones on the map for a while (with `with_closed`; else only by sea).
