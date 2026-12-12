@@ -459,6 +459,28 @@ func look_at_place(dir: Vector3) -> void:
 	_target_dist = clampf(_target_dist, MIN_DIST, 0.05)
 
 
+# Fit both ends of a pinned weather transfer above the forecast panel.
+# Keep the compass steady while the player compares winds.
+func frame_weather(source: Vector3, downwind: Vector3) -> void:
+	var mid := source.slerp(downwind, 0.5).normalized()
+	var basis := frame_at(mid)
+	var forward: Vector3 = basis[1] * cos(heading) + basis[2] * sin(heading)
+	var span := source.angle_to(downwind)
+	look_at_place((mid - forward * span * 0.13).normalized())
+	_target_dist = clampf(span * 1.25, MIN_DIST, MAX_DIST)
+	tilt = deg_to_rad(42.0)
+
+
+# Reserve space for the list of branches on the right.
+func frame_family(mid: Vector3, radius: float) -> void:
+	var basis := frame_at(mid)
+	var right: Vector3 = basis[2] * cos(heading) - basis[1] * sin(heading)
+	var distance := clampf(maxf(radius * 3.65, 0.009), MIN_DIST, MAX_DIST)
+	look_at_place((mid + right * distance * 0.17).normalized())
+	_target_dist = distance
+	tilt = deg_to_rad(48.0)
+
+
 func zoom(steps: float) -> void:
 	_target_dist = clampf(_target_dist * pow(0.88, steps), MIN_DIST, MAX_DIST)
 

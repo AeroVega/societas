@@ -31,9 +31,23 @@ var _tools: Array[Button] = []
 var _tool_tabs: TabContainer
 var _view_menu: MenuButton
 var _readings: PanelContainer
+var _scroll := ScrollContainer.new()
+var _pages := VBoxContainer.new()
 var _reading_title: Label
 var _river_body: VBoxContainer
 var _river_text: Label
+var _wind_buttons: Array[Button] = []
+var _turn_prices: Array[float] = []
+var _weather_button: Button
+var _await_cast := -2
+var _weather := preload("res://scripts/ui/weather_history.gd").new()
+var _bowl := preload("res://scripts/ui/spare_bowl.gd").new()
+var _bowl_button: Button
+var _flame := preload("res://scripts/ui/flame_panel.gd").new()
+var _flame_button: Button
+var _flame_seen := []
+var _promise_button: Button
+var _promises := preload("res://scripts/ui/promises.gd").new()
 var _trend_body: VBoxContainer
 var _trend_plot: Control
 var _trend_value: Label
@@ -45,6 +59,7 @@ const VIEW_TOGGLES := {"show_labels": "Map labels and badges", "show_routes": "R
 var _preview: PanelContainer
 var _preview_box: VBoxContainer
 var _preview_key := ""
+var _forecast_sites: Array = []
 var _layer: PanelContainer
 var layer_legend: VBoxContainer   # the HUD builds a layer's legend here in Part 2
 var _layer_name: Label
@@ -212,6 +227,19 @@ func _build_tools() -> void:
 		b.toggle_mode = true
 		_tool_tabs.get_child(TOOL_TABS[tool]).add_child(b)
 		_tools.append(b)
+	for tool in rules.tools:
+		_turn_prices.append(float(tool.cost) + float(rules.turn_cost))
+	var wind := HBoxContainer.new()
+	_tool_tabs.get_child(0).add_child(wind)
+	wind.add_theme_constant_override("separation", 2)
+	for turn in [-1, 0, 1]:
+		var button := UiTheme.button(["Left", "Wind", "Right"][turn + 1], func(): main.set_wind_turn(turn), true)
+		button.focus_mode = Control.FOCUS_NONE
+		button.tooltip_text = "Follow the prevailing wind (X)" if turn == 0 else (
+			"Turn the wind %d° %s for %d extra mana. The second circle moves." %
+			[rules.turn_degrees, "left ([)" if turn < 0 else "right (])", rules.turn_cost])
+		wind.add_child(button)
+		_wind_buttons.append(button)
 	_tool_tabs.tab_changed.connect(func(tab: int):
 		if main.weather_tool >= 0 and TOOL_TABS[main.weather_tool] != tab:
 			main.set_tool(-1))
@@ -248,20 +276,64 @@ func _build_layer() -> void:
 
 
 func _build_readings() -> void:
+	var row := HBoxContainer.new()
+	add_child(row)
+	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	row.offset_right = -92
+	row.offset_top = 118
+	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	row.add_theme_constant_override("separation", 6)
+	_bowl_button = UiIcons.solid(UiTheme.button("Spare bowl", toggle_bowl))
+	_bowl_button.tooltip_text = "See what survived the last generation and where the first gift travelled."
+	_bowl_button.add_theme_color_override("font_color", Color("94dbcd"))
+	_bowl_button.hide()
+	row.add_child(_bowl_button)
+	_flame_button = UiIcons.solid(UiTheme.button("Carry the flame", toggle_flame))
+	_flame_button.add_theme_color_override("font_color", Color("ffa273"))
+	_flame_button.tooltip_text = "Follow one community and its descendants for 25 years. Choose who carries the fire. (B)"
+	row.add_child(_flame_button)
+	_weather_button = UiIcons.solid(UiTheme.button("Weather history", toggle_weather))
+	_weather_button.tooltip_text = "See which communities gained food or lost it and follow them to their new homes."
+	_weather_button.add_theme_color_override("font_color", Color("81d9d0"))
+	row.add_child(_weather_button)
+	_weather_button.hide()
+	_promise_button = UiTheme.button("Make a promise", toggle_promises)
+	row.add_child(_promise_button)
+	_promise_button.add_theme_color_override("font_color", UiTheme.ACCENT)
+	_promise_button.tooltip_text = "Choose what matters over the next five years and draw mana to help."
+	UiIcons.solid(_promise_button)
 	_readings = _panel()
 	_readings.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	_readings.offset_top = 184
+	_readings.offset_top = 162
 	_readings.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_readings.custom_minimum_size.x = 342
-	var column := VBoxContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
+	_readings.add_child(_scroll)
+	var column := _pages
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 8)
-	_readings.add_child(column)
+	_scroll.add_child(column)
+	column.minimum_size_changed.connect(_fit_readings)
+	resized.connect(_fit_readings)
 	var head := HBoxContainer.new()
 	column.add_child(head)
 	_reading_title = UiTheme.heading("River gauge")
 	_reading_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_reading_title)
 	head.add_child(UiIcons.button("close", "Close readings", close_readings, "", 16.0))
+	column.add_child(_bowl)
+	_bowl.setup(main)
+	_bowl.hide()
+	column.add_child(_flame)
+	_flame.setup(main)
+	_flame.hide()
+	column.add_child(_weather)
+	_weather.setup(main)
+	_weather.hide()
+	column.add_child(_promises)
+	_promises.setup(main)
+	_promises.hide()
 	_river_body = VBoxContainer.new()
 	column.add_child(_river_body)
 	_river_text = UiTheme.note("")
@@ -283,6 +355,14 @@ func _build_readings() -> void:
 	_readings.hide()
 
 
+func _fit_readings() -> void:
+	# Long family names and a larger UI scale should never put a choice below the window.
+	var height := minf(_pages.get_combined_minimum_size().y, maxf(104, size.y - _readings.offset_top - 40))
+	if not is_equal_approx(height, _scroll.custom_minimum_size.y):
+		_scroll.custom_minimum_size.y = height
+		_readings.reset_size.call_deferred()
+
+
 func readings_open() -> bool:
 	return _readings.is_visible_in_tree()
 
@@ -295,6 +375,110 @@ func close_readings() -> void:
 func reset_readings() -> void:
 	close_readings()
 	_trend_year = -1
+	_weather.reset()
+	_flame.reset()
+	_flame_seen = []
+	_await_cast = -2
+
+
+func await_weather(previous: int) -> void:
+	_await_cast = previous
+
+
+func toggle_bowl() -> void:
+	if _bowl.is_visible_in_tree():
+		close_readings()
+		return
+	if main.state.society.bowl.is_empty():
+		return
+	if main.weather_tool >= 0:
+		main.set_tool(-1)
+	main.set_paused(true)
+	_open_readings(false)
+	_trend_body.hide()
+	_bowl.show()
+	_reading_title.text = "The spare bowl"
+	_bowl.refresh(main.state.society, true)
+
+
+func gift_journey() -> Dictionary:
+	return _bowl.journey() if main.weather_tool < 0 else {}
+
+
+func toggle_flame(group := -1) -> void:
+	if _readings.visible and _flame.visible and group < 0:
+		close_readings()
+		return
+	if main.weather_tool >= 0:
+		main.set_tool(-1)
+	_open_readings(false)
+	_trend_body.hide()
+	_flame.show()
+	_reading_title.text = "Carry the flame"
+	_flame.begin(group)
+
+
+func preview_handoff() -> void:
+	toggle_flame()
+	_flame.preview_handoff()
+
+
+func fire_sites() -> Array:
+	return _flame.map_points() if main.weather_tool < 0 else []
+
+
+func select_branch(id: int) -> void:
+	_flame.select_branch(id)
+
+
+func _update_fire(so: Dictionary) -> void:
+	var f: Dictionary = so.flame
+	_bowl_button.visible = not so.bowl.is_empty()
+	if main.weather_tool >= 0 and (_flame.is_visible_in_tree() or _bowl.is_visible_in_tree()):
+		close_readings()
+	_flame_button.text = "Carry the flame"
+	if f.forecast >= 0 and f.outcome < 0:
+		_flame_button.text = "Third Path   ·   %d/%d fed   ·   %d left" % [f.score, f.forecast + 1, f.horizon - f.progress]
+	elif f.active:
+		_flame_button.text = "Flame  ·  %d/%d fed" % [f.fed, f.goal]
+	elif f.verdict >= 0:
+		_flame_button.text = "Flame  ·  Verdict"
+	if not _flame_seen.is_empty() and _flame_seen[0] == f.origin and f.origin >= 0:
+		if f.get("outcome", -1) >= 0 and _flame_seen[4] < 0:
+			if not _flame.is_visible_in_tree():
+				toggle_flame()
+			var result := "You beat both forecasts!" if f.score > f.forecast else "The Third Path has ended."
+			var camp := " A new band set out." if f.camp else (" No band left in those years." if f.expected_camp else "")
+			main.ui.flash("%s %d well-fed seasons.%s" % [result, f.score, camp])
+		elif so.bowl.get("record", -1) >= 0 and _flame_seen[3] != so.bowl.record:
+			main.ui.flash("A gift reached a hungry home. Open Spare bowl to trace the journey.")
+		elif f.verdict >= 0 and _flame_seen[2] == -1:
+			main.ui.flash("The generation has ended. Open Flame to read the verdict.")
+		elif _flame_seen[1] < f.branches:
+			main.ui.flash("A new branch has left home. Who should carry the flame?")
+	_flame_seen = [f.origin, f.branches, f.verdict, so.bowl.get("record", -1), f.get("outcome", -1)]
+
+
+func toggle_weather() -> void:
+	if _readings.visible and _weather.visible:
+		close_readings()
+		return
+	_open_readings(false)
+	_trend_body.hide()
+	_weather.show()
+	_reading_title.text = "Weather history"
+	_weather.refresh(main.state.society, true)
+
+
+func toggle_promises() -> void:
+	if _readings.visible and _promises.visible:
+		close_readings()
+		return
+	_open_readings(false)
+	_trend_body.hide()
+	_promises.show()
+	_reading_title.text = "Five years  /  One promise"
+	_promises.refresh(main.state.society, true)
 
 
 func toggle_trends() -> void:
@@ -321,10 +505,16 @@ func _open_readings(river: bool) -> void:
 		main.history_panel.toggle()
 	if UiMotion.is_shown(main.chronicles_panel):
 		main.chronicles_panel.toggle()
+	_promises.hide()
+	_weather.hide()
+	_flame.hide()
+	_bowl.hide()
 	_river_body.visible = river
 	_trend_body.visible = not river
 	_reading_title.text = "River gauge" if river else "Trends"
 	_readings.show()
+	_scroll.scroll_vertical = 0
+	_fit_readings.call_deferred()
 
 
 func _refresh_river(state: Dictionary) -> void:
@@ -394,9 +584,39 @@ func update(state: Dictionary, now := false) -> void:
 		_tools[i].set_pressed_no_signal(main.weather_tool == i)
 	if main.weather_tool >= 0:
 		_tool_tabs.current_tab = TOOL_TABS[main.weather_tool]
+	var steering: bool = main.weather_tool in [0, 1]
+	for i in _wind_buttons.size():
+		var button := _wind_buttons[i]
+		button.disabled = not steering or (i != 1 and mana < _turn_prices[main.weather_tool])
+		button.set_pressed_no_signal(steering and i == main.wind_turn + 1)
 	_update_preview(state)
+	_update_fire(so)
+	_weather_button.visible = int(so.get("last_weather", -1)) >= 0
+	if _await_cast != -2 and int(so.get("last_weather", -1)) > _await_cast:
+		_await_cast = -2
+		_weather.reset()
+		if not _weather.is_visible_in_tree():
+			toggle_weather()
+	var p: Dictionary = so.get("promises", {})
+	_promise_button.visible = not p.is_empty()
+	if not p.is_empty():
+		_promise_button.text = "Make a promise"
+		if p.current >= 0:
+			var v: Dictionary = p.choices[p.current]
+			var status := "Kept" if v.kept else "Broken"
+			if p.elapsed < p.duration:
+				status = "%d/%d  ·  %d left" % [v.hits, v.goal, p.duration - p.elapsed]
+			_promise_button.text = "%s   /   %s" % [v.name, status]
 	if _readings.visible:
-		if _river_body.visible:
+		if _bowl.visible:
+			_bowl.refresh(so)
+		elif _flame.visible:
+			_flame.refresh(so)
+		elif _weather.visible:
+			_weather.refresh(so)
+		elif _promises.visible:
+			_promises.refresh(so)
+		elif _river_body.visible:
 			_refresh_river(state)
 		else:
 			_refresh_trend(state)
@@ -940,12 +1160,33 @@ func _next_alert(kind: String) -> void:
 
 # --- The armed tool's preview ---------------------------------------------------------------
 
+func _mark_forecast(g: Dictionary, reading: String, change: float) -> void:
+	var place := String(g.place).rsplit(" of ", true, 1)[-1]
+	_forecast_sites.append({"direction": g.direction, "label": "%s   %s" % [EonFilm._sentence(place), reading],
+		"tint": UiTheme.WARN if change < 0 else UiTheme.VALUE})
+
+
+func weather_path(pv: Dictionary) -> Dictionary:
+	if main.weather_tool < 0:
+		return _weather.map_trace()
+	if main.weather_tool not in [0, 1] or main.rain_hover == Vector3.ZERO or not pv.get("valid", false):
+		return {}
+	if pv.tool != main.weather_tool or pv.turn != main.wind_turn:
+		return {}
+	var pinned: bool = main.weather_target != Vector3.ZERO
+	if pinned and not main.forecast_ready(pv):
+		return {}
+	return {"source": pv.direction, "end": pv.downwind, "rain": main.weather_tool == 0,
+		"sites": _forecast_sites if pinned else []}
+
+
 func _update_preview(state: Dictionary) -> void:
 	var tool: int = main.weather_tool
 	if tool < 0:
 		if _preview.visible:
 			UiMotion.conceal(_preview, Vector2(0.5, 1.0))
 		_preview_key = ""
+		_forecast_sites = []
 		return
 	if tool == main.SHAPE_TOOL or tool == main.REVEAL_TOOL:
 		_land_preview(state, tool)
@@ -955,13 +1196,20 @@ func _update_preview(state: Dictionary) -> void:
 		return
 	var river: bool = tool == main.RIVER_TOOL
 	var pv: Dictionary = state.get("river_preview", {}) if river else state.get("preview", {})
-	var valid: bool = pv.get("valid", false) and (river or int(pv.get("tool", -1)) == tool) and main.rain_hover != Vector3.ZERO
+	var pinned: bool = main.weather_target != Vector3.ZERO
+	var turning: bool = not river and (pv.get("turn", 0) != main.wind_turn or
+		(pinned and pv.get("valid", false) and not main.forecast_ready(pv)))
+	var valid: bool = not turning and pv.get("valid", false) and (river or int(pv.get("tool", -1)) == tool) and main.rain_hover != Vector3.ZERO
 	var key := "%d|%s|%s|%s" % [tool, str(valid), str(pv.get("summary", "")), str(pv.get("reason", ""))]
-	for fx in pv.get("effects", []):
-		key += "|%s:%.2f:%.2f" % [fx.get("place", ""), float(fx.get("before", 0.0)), float(fx.get("after", 0.0))]
+	key += "|%d|%d|%s|%s|%s" % [hash(pv.get("effects", [])), main.wind_turn, str(turning), str(pinned), str(pv.get("affordable", true))]
+	if not river:
+		key += "|%s|%s" % [pv.get("river_group", -1), pv.get("river_change", 0.0)]
+	if pinned:
+		key += "|%d|%d" % [hash(main.weather_target), state.society.season]
 	if key == _preview_key and UiMotion.is_shown(_preview):
 		return
 	_preview_key = key
+	_forecast_sites = []
 	for c in _preview_box.get_children():
 		_preview_box.remove_child(c)
 		c.queue_free()
@@ -973,6 +1221,9 @@ func _update_preview(state: Dictionary) -> void:
 	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
+	if not river:
+		var wind: String = ["Wind left", "Prevailing wind", "Wind right"][main.wind_turn + 1]
+		head.add_child(_muted("%s   ·   [ ] turn   ·   X reset" % wind))
 	if river:
 		# The one tool that can't be taken back: said where the player decides.
 		var tag := Label.new()
@@ -987,9 +1238,29 @@ func _update_preview(state: Dictionary) -> void:
 	_preview_box.add_child(head)
 	if main.rain_hover == Vector3.ZERO:
 		_preview_box.add_child(_muted("Point at the land · Esc cancels"))
+	elif turning:
+		_preview_box.add_child(_muted("Checking the new wind direction…"))
 	elif not valid:
 		_preview_box.add_child(_muted("Not here: " + String(pv.get("reason", "out of reach"))))
 	else:
+		if not river:
+			var gaining := 0.0
+			var losing := 0.0
+			for fx in pv.get("effects", []):
+				var delta := float(fx.food_after) - float(fx.food_before)
+				if delta >= 0.01:
+					gaining += float(fx.people)
+				elif delta <= -0.01:
+					losing += float(fx.people)
+			if gaining + losing > 0:
+				var forecast := PackedStringArray()
+				if gaining > 0:
+					forecast.append("%s people may gain" % num(gaining))
+				if losing > 0:
+					forecast.append("%s may lose food" % num(losing))
+				var balance := UiTheme.heading("Food outlook   /   " + "   ·   ".join(forecast), 15)
+				balance.add_theme_color_override("font_color", UiTheme.WARN if losing > 0 else UiTheme.VALUE)
+				_preview_box.add_child(balance)
 		var shown := 0
 		for fx in pv.get("effects", []):
 			if shown >= 4:
@@ -997,11 +1268,48 @@ func _update_preview(state: Dictionary) -> void:
 			var row := _effect_row(fx, river)
 			if row == null:
 				continue
+			if pinned and shown == 0:
+				var delta := (float(fx.food_after) - float(fx.food_before)) * 12
+				if absf(delta) >= 0.12:
+					for g in state.society.groups:
+						if g.id == fx.group:
+							_mark_forecast(g, "food %+.1f mo" % delta, delta)
+							break
 			_preview_box.add_child(row)
 			shown += 1
 		if shown == 0:
-			_preview_box.add_child(_muted("No village's food would change"))
-		_preview_box.add_child(_muted("Click to pay · Esc cancels" + ("" if pv.get("affordable", true) else " · not enough mana")))
+			_preview_box.add_child(_muted("Little change expected in food supplies"))
+		if not river and pv.get("river_group", -1) >= 0:
+			for g in state.society.groups:
+				if g.id == pv.river_group:
+					var words := "Downwind runoff   ·   %+.1f%% of normal river flow at %s" % [pv.river_change * 100.0, g.place]
+					var risk: Control
+					if pinned:
+						_mark_forecast(g, "river %+.1f%%" % (pv.river_change * 100.0), pv.river_change)
+						risk = UiTheme.button(words + "   ›", func(): main.show_problem(g.direction))
+						risk.tooltip_text = "Visit this river before you decide. The food outlook may miss changes farther downstream."
+					else:
+						risk = _muted(words)
+					risk.add_theme_color_override("font_color", UiTheme.WARN if pv.river_change < 0 else UiTheme.VALUE)
+					_preview_box.add_child(risk)
+					break
+		if pinned:
+			var actions := HBoxContainer.new()
+			_preview_box.add_child(actions)
+			var cast := UiTheme.button("Call rain" if tool == 0 else "Clear the sky", main.cast_pinned_weather)
+			cast.disabled = not pv.affordable
+			cast.add_theme_color_override("font_color", UiTheme.ACCENT)
+			actions.add_child(cast)
+			actions.add_child(UiTheme.button("See downwind", func(): main.show_problem(pv.downwind)))
+			actions.add_child(UiTheme.button("Both", func():
+				if not main.region_view.active:
+					main.region_view.enter(false)
+				main.region_view.frame_weather(pv.direction, pv.downwind)))
+			actions.add_child(UiTheme.button("Return to source", func(): main.show_problem(pv.direction)))
+			actions.add_child(UiTheme.button("Cancel", func(): main.set_tool(-1)))
+		else:
+			var hint := "Click to pay   ·   Esc cancels" if river else "Click to pay   ·   Shift-click to pin and compare winds   ·   Esc cancels"
+			_preview_box.add_child(_muted(hint + ("" if pv.get("affordable", true) else " · not enough mana")))
 	if not UiMotion.is_shown(_preview):
 		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
 
@@ -1149,7 +1457,12 @@ func _effect_row(fx: Dictionary, river: bool) -> Control:
 	if river:
 		change.text = "feeds %s → %s" % [short_number(before), short_number(after)]
 	else:
-		change.text = "harvest %d%% → %d%%" % [int(round(before * 100.0)), int(round(after * 100.0))]
+		var food_delta := float(fx.food_after) - float(fx.food_before)
+		if absf(food_delta) >= 0.01:
+			better = food_delta > 0
+			change.text = "food %.1f → %.1f mo" % [float(fx.food_before) * 12, float(fx.food_after) * 12]
+		else:
+			change.text = "harvest %d%% → %d%%" % [int(round(before * 100.0)), int(round(after * 100.0))]
 	change.add_theme_color_override("font_color", Color(0.62, 0.90, 0.70) if better else HUNGER)
 	row.add_child(change)
 	if fx.get("floods", false):

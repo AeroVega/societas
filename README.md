@@ -15,9 +15,19 @@ A real-time god game on a planetary scale. Start with a lifeless rock, shape its
 
 ## How it plays
 
-You set the planet up, press play, lean back and watch, and step in when something big happens or when you choose to make it happen.
+Build a planet, then decide who you want to help. In Part 2, choose **Make a promise** to protect rations, help villages take root or grow the population. Each choice gives you mana to act. Preview who gains and loses food, then use **Next season** to see how people respond. After twenty seasons the Record tells you whether you kept your word. You can also leave the world to find its own way.
 
-The game has two parts:
+**The Price of Rain.** Pick rain (`R`) or clear skies (`C`) and Shift-click a place to pause with a forecast pinned. Compare **Left**, **Wind** and **Right**. Spending two extra mana turns the wind 60° and moves the other end of the storm. Click the river warning to visit the valley at risk. After casting, step through the seasons in **Weather history** and select a community to find out where it lives now. [Try the four openings](docs/creative-direction.md#rebuild-the-playtests) to follow the Aru across two centuries.
+
+**Carry the Flame.** Press `B` to follow a community for 25 years. Your fire cuts its food needs by a fifth. Each time a new band leaves home you can visit it and see how it fares. After four seasons you may pass the fire to another branch. Select a branch and choose **See two futures** to compare the next two years before acting. A dashed line marks a possible new home.
+
+**The Third Path.** If both futures predict lean times, try **Beat both**. You have eight seasons to do better. Press `B` to check the score after changing the weather. A camp you saw in a possible future can leave a mark on the map even when the family stays home.
+
+**The Spare Bowl.** Share the flame long enough and former keepers may help each other feed their families. Trace a gift over the old road, then follow the next generation from either end of the journey.
+
+**Stories of the Aru** on the playtest title screen takes you straight to four choices on the same planet. Each opening stands alone. Return through **Load a story save** to continue a story. **New game** and **Load game** use your usual sandbox slots. Options include separate controls for music and world sounds.
+
+The game has two parts.
 
 1. **Part 1, worldbuilding:** shape the oceans, orbit, spin, star, moon and land. The globe shows how those changes affect the people who will live there.
 2. **The eons:** when you commit, the planet locks and billions of years pass as a film: first life, oxygen filling the air, life coming ashore and greening the land, until the first species that makes tools appears.

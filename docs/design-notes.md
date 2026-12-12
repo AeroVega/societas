@@ -2,6 +2,18 @@
 
 Dec 2, 2026 · @Connie
 
+## The player’s question
+
+[Who pays for the world I want?](creative-direction.md) The first playable test is an optional five-year promise in Part 2. The player chooses a priority and gets the means to act. The world judges the outcome season by season. People never hear the promise.
+
+A weather decision has two addresses. The player can hold the source still and turn the wind, sending displaced moisture or drier air elsewhere. A river can carry that change beyond either circle. Let the player visit both places before paying, then trace the actual change in production back to the community that experienced it. A group can move away. Keep its first affected site and its current home distinct.
+
+**Carry the Flame** follows the people who leave a home, down through the branches they send out themselves. A single extraordinary fire changes food needs where it burns. People decide when to leave. The player can see two possible futures, commit the fire for a year and discover how that choice changes a generation. A family can have enough to eat yet never learn to share the fire.
+
+**The Third Path** asks whether the player can do better than either forecast. Count the same eight seasons, using the same definition of a meal, then show what changed beyond that score. A coast where a village might have stood can tell the story of a successful harvest.
+
+**The Spare Bowl** lets an earlier decision matter after the player stops tending the fire. Former keepers can share real food over real routes. An elder can tell of the first gift, and the player can follow the journey back to its source. Leave room for a history in which nobody ever sends a bowl.
+
 ## The pitch
 
 Societas is a real-time god game on a planetary scale, spanning billions of years from a lifeless rock to a modern civilization. You shape the planet, and life, culture and history grow out of what you built, in the spirit of *Guns, Germs, and Steel*.

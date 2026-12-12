@@ -1,0 +1,141 @@
+# A season is a mark on the river. The native simulation owns the history,
+# including the seasons that passed between two rendered frames.
+extends VBoxContainer
+
+const GOLD := Color("ffd38c")
+const MISSED := Color("ff907b")
+const TERMS := [
+	"Every group eats at least 90% of its ration",
+	"At least one village stands",
+	"Population is at least 2% above today's count",
+]
+var main: Node
+var _art := Control.new()
+var _intro := UiTheme.note("")
+var _buttons: Array[Button] = []
+var _terms: Array[Label] = []
+var _report := UiTheme.note("")
+var _find: Button
+var _place := Vector3.ZERO
+var _history := {}
+var _last_season := -1
+var _selection := -1
+
+
+func setup(game: Node) -> void:
+	main = game
+	add_theme_constant_override("separation", 7)
+	_art.custom_minimum_size = Vector2(304, 78)
+	_art.draw.connect(_draw_land)
+	add_child(_art)
+	add_child(_intro)
+	for i in TERMS.size():
+		var button := UiTheme.button("", func(): main.sim.make_promise(i))
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_buttons.append(button)
+		add_child(button)
+		var term := UiTheme.note("")
+		_terms.append(term)
+		add_child(term)
+	_report.add_theme_color_override("font_color", UiTheme.TEXT)
+	add_child(_report)
+	_find = UiTheme.button("", func(): main.show_problem(_place))
+	add_child(_find)
+	var step := UiTheme.button("Next season   ›", func(): main.sim.next_season())
+	step.tooltip_text = "Finish this season and pause, even at the fastest speed."
+	add_child(step)
+
+
+func refresh(so: Dictionary, force := false) -> void:
+	var p: Dictionary = so.get("promises", {})
+	if p.is_empty():
+		return
+	var current := int(p.current)
+	if not force and _last_season == so.season and _selection == current:
+		return
+	_last_season = so.season
+	_selection = current
+	_history = p
+	_art.queue_redraw()
+	var active: bool = current >= 0 and p.elapsed < p.duration
+	var offer := "One attempt each. Take %d mana now. Earn %d more if you keep your word and your weather adds a month of food for one person after losses." % [p.gift, p.gift]
+	_intro.text = offer
+	if active:
+		_intro.text = "%d seasons left   ·   Gold dots count. Slashes missed." % (p.duration - p.elapsed)
+	for i in _buttons.size():
+		var v: Dictionary = p.choices[i]
+		var button := _buttons[i]
+		button.visible = not active or current == i
+		button.disabled = active or v.tried or so.groups.is_empty()
+		button.text = "Promise   ·   " + str(v.name)
+		_terms[i].visible = button.visible
+		_terms[i].text = "%s for %d of %d seasons." % [TERMS[i], v.goal, p.duration]
+		if v.tried:
+			var status := "Kept" if v.kept else "Broken"
+			if active:
+				status = "%d / %d" % [v.hits, v.goal]
+			button.text = "%s   ·   %s" % [v.name, status]
+			button.add_theme_color_override("font_disabled_color", GOLD if active or v.kept else MISSED)
+			if not active:
+				_terms[i].text = "%d of %d needed   ·   Weather %+.2f person-months" % [v.hits, v.goal, v.food]
+	if active:
+		var v: Dictionary = p.choices[current]
+		if v.hits >= v.goal:
+			_intro.text = "Goal reached. Keep them alive for %d more seasons." % (p.duration - p.elapsed)
+		elif v.goal - v.hits > p.duration - p.elapsed:
+			_intro.text = "Too many seasons missed. The people still need you."
+		_intro.text += "\nWeather %+.2f person-months   /   Need +1 for the %d mana bonus." % [v.food, p.gift]
+	if not active and current >= 0:
+		var last: Dictionary = p.choices[current]
+		_intro.text = "%s   ·   %s" % [last.name, "+%d mana earned" % p.gift if last.bonus else "No weather bonus"]
+		if _buttons.any(func(b): return not b.disabled):
+			_intro.text += "\n" + offer
+	_report.visible = active and not so.groups.is_empty()
+	_find.visible = _report.visible
+	if not _report.visible:
+		return
+	var group: Dictionary = so.groups[0]
+	for g in so.groups:
+		if (current == 1 and g.home > group.home) or (current != 1 and g.stores_years < group.stores_years):
+			group = g
+	_place = group.direction
+	_find.text = "Find the lowest food reserves"
+	var advice := "Preview rain here. Check who loses water downwind before you spend."
+	if current == 1:
+		_find.text = ["", "Find a band", "Find a camp", "Find a village"][group.home]
+		advice = "Watch for a hearth and a food cache. Reliable food and shelter let a camp become a village."
+	elif current == 2:
+		_terms[2].text = "At least %s people for %d seasons. Today there are %s." % [Part2Hud.num(p.target), p.choices[2].goal, Part2Hud.num(so.population)]
+		advice = "Growth needs food. Look for land where a new river course could support more mouths."
+	_report.text = "%s\n%s in store for %s people. %s" % [EonFilm._sentence(str(group.place)), Part2Hud.months(group.stores_years), Part2Hud.num(group.population), advice]
+
+
+func _draw_land() -> void:
+	var w := _art.size.x
+	_art.draw_rect(Rect2(0, 0, w, 78), Color("233345"))
+	_art.draw_circle(Vector2(w * 0.66, 30), 25, Color("e59b62"))
+	_art.draw_circle(Vector2(w * 0.66, 30), 19, GOLD)
+	for layer in 3:
+		var points := PackedVector2Array([Vector2(0, 78)])
+		for j in 65:
+			var t := j / 64.0
+			var y := 27 + layer * 10 + 9 * sin(t * 7 + layer * 2) + 3 * sin(t * 23 - layer)
+			points.append(Vector2(w * t, y))
+		points.append(Vector2(w, 78))
+		_art.draw_colored_polygon(points, [Color("946056"), Color("405766"), Color("182631")][layer])
+	_art.draw_colored_polygon(PackedVector2Array([Vector2(w * 0.66, 38), Vector2(w * 0.54, 44),
+		Vector2(w * 0.61, 49), Vector2(w * 0.24, 78), Vector2(w * 0.51, 78),
+		Vector2(w * 0.64, 49), Vector2(w * 0.56, 44)]), Color("88acb4"))
+	if _selection < 0:
+		return
+	var bits := int(_history.choices[_selection].bits)
+	for i in int(_history.duration):
+		var x := 12 + (w - 24) * (i + floori(i / 4.0) * 0.5) / 21.0
+		var pos := Vector2(x, 66)
+		_art.draw_circle(pos, 5, Color("101924"))
+		if i >= _history.elapsed:
+			_art.draw_circle(pos, 3, UiTheme.MUTED, false, 1.0, true)
+		elif bits & (1 << i):
+			_art.draw_circle(pos, 4, GOLD, true, -1, true)
+		else:
+			_art.draw_line(pos - Vector2(3, -3), pos + Vector2(3, -3), MISSED, 2, true)

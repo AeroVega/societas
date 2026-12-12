@@ -1,0 +1,236 @@
+# A cast is anchored to a place. Its consequences follow the groups that
+# produced the food, even after they move or split into different peoples.
+extends VBoxContainer
+
+const GAIN := Color("87e2ce")
+const LOSS := Color("ffa088")
+const SUN := Color("ffda98")
+const WATER := Color("88c9ec")
+var main: Node
+var _picker := OptionButton.new()
+var _sky := Control.new()
+var _balance := UiTheme.note("")
+var _list := ScrollContainer.new()
+var _rows := VBoxContainer.new()
+var _now := UiTheme.note("")
+var _sites := HBoxContainer.new()
+var _follow_button: Button
+var _find: Button
+var _aim: Button
+var _trace := {}
+var _has_rows := false
+var _traces: Array = []
+var _group := -1
+var _latest := -1
+var _season := -1
+var _current := {}
+var _then := {}
+var _site_name := ""
+
+
+func setup(game: Node) -> void:
+	main = game
+	add_theme_constant_override("separation", 6)
+	_picker.fit_to_longest_item = false
+	_picker.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_picker.item_selected.connect(func(i): _select(_traces[i], -1))
+	add_child(_picker)
+	_sky.custom_minimum_size = Vector2(300, 72)
+	_sky.draw.connect(_draw_sky)
+	add_child(_sky)
+	var places := HBoxContainer.new()
+	add_child(places)
+	for item in [["Source", "direction"], ["Downwind", "downwind"]]:
+		var b := UiTheme.button(item[0], func(): main.show_problem(_trace[item[1]]))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		places.add_child(b)
+	places.add_child(UiTheme.button("Record", func(): main.show_record_chain(_trace.record)))
+	_balance.add_theme_color_override("font_color", UiTheme.TEXT)
+	add_child(_balance)
+	_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_list.custom_minimum_size.y = 104
+	add_child(_list)
+	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_child(_rows)
+	add_child(_now)
+	_now.add_theme_color_override("font_color", UiTheme.TEXT)
+	add_child(_sites)
+	_sites.add_child(UiTheme.button("First site", func(): main.show_problem(_then.direction)))
+	_find = UiTheme.button("Find now", func(): main.show_problem(_current.direction))
+	_sites.add_child(_find)
+	_aim = UiTheme.button("Aim rain", func(): main.aim_weather(0, _current.direction))
+	_sites.add_child(_aim)
+	_aim.tooltip_text = "Preview rain where this group lives today. No mana is spent until you cast."
+	_follow_button = UiTheme.button("Carry the flame here", func(): main.ui.part2.toggle_flame(_group))
+	add_child(_follow_button)
+	add_child(UiTheme.button("Next season   ›", func(): main.sim.next_season()))
+
+
+func reset() -> void:
+	_trace = {}
+	_traces.clear()
+	_latest = -1
+	_season = -1
+	_group = -1
+	_current = {}
+	_then = {}
+
+
+func refresh(so: Dictionary, force := false) -> void:
+	if not force and _latest == so.last_weather:
+		if _season == so.season:
+			return
+		if not _trace.is_empty() and not _trace.open:
+			_season = so.season
+			if _has_rows:
+				_follow(_then, false)
+			return
+	var follow_latest: bool = _trace.get("record", -1) == _latest
+	_latest = so.last_weather
+	_season = so.season
+	_traces = main.sim.get_weather_traces()
+	_traces.reverse()
+	_picker.clear()
+	if _traces.is_empty():
+		return
+	var index := 0
+	for i in _traces.size():
+		var t: Dictionary = _traces[i]
+		_picker.add_item("Y%d   %s" % [Game.part2_year(t.years), t.title])
+		if not follow_latest and t.record == _trace.get("record", -1):
+			index = i
+	_picker.select(index)
+	_select(_traces[index], _group if _traces[index].record == _trace.get("record", -1) else -1)
+
+
+static func _net(c: Dictionary) -> float:
+	return float(c.local) + float(c.downwind)
+
+
+func _select(t: Dictionary, keep: int) -> void:
+	_trace = t
+	_picker.tooltip_text = t.title
+	_sky.queue_redraw()
+	for row in _rows.get_children():
+		_rows.remove_child(row)
+		row.queue_free()
+	var gain := 0.0
+	var loss := 0.0
+	var selected := {}
+	var changes: Array = t.changes
+	changes.sort_custom(func(a, b): return absf(_net(a)) > absf(_net(b)))
+	for c in changes:
+		var net := _net(c)
+		gain += maxf(0.0, net)
+		loss += maxf(0.0, -net)
+		if selected.is_empty() or c.group == keep:
+			selected = c
+		var b := UiTheme.button("", func(): _follow(c, true), true)
+		b.set_meta("group", c.group)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 30
+		b.tooltip_text = "%s\nSource %+.2f   ·   Downwind %+.2f person-months" % [EonFilm._sentence(c.place), c.local, c.downwind]
+		var line := HBoxContainer.new()
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(line)
+		line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
+		var name_label := Label.new()
+		name_label.text = EonFilm._sentence(c.place)
+		name_label.clip_text = true
+		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_label.add_theme_font_size_override("font_size", 13)
+		line.add_child(name_label)
+		var number := UiTheme.heading("%+.1f" % net, 14)
+		number.add_theme_color_override("font_color", GAIN if net > 0 else LOSS)
+		line.add_child(number)
+		_rows.add_child(b)
+	_balance.text = "%s   ·   Food production in person-months\n+%.1f gained   /   −%.1f lost" % [
+		"So far" if t.open else "Final", gain, loss]
+	_has_rows = not changes.is_empty()
+	_list.visible = _has_rows
+	_sites.visible = _list.visible
+	_follow_button.visible = _has_rows and not main.state.society.flame.active
+	if selected.is_empty():
+		_now.text = "Advance a season to see who felt the change." if t.open else "No measurable change in food production."
+		return
+	if keep == -1:
+		_list.scroll_vertical = 0
+	_follow(selected, false)
+
+
+func _follow(c: Dictionary, jump: bool) -> void:
+	_group = c.group
+	_then = c
+	var place := String(c.place).rsplit(" of ", true, 1)[-1]
+	_site_name = "%s  %+.1f" % [EonFilm._sentence(place), _net(c)]
+	for b in _rows.get_children():
+		b.set_pressed_no_signal(b.get_meta("group") == _group)
+	_current = {}
+	for g in main.state.society.groups:
+		if g.id == _group:
+			_current = g
+			break
+	_find.disabled = _current.is_empty()
+	_follow_button.disabled = _current.is_empty()
+	_aim.disabled = _current.is_empty() or main.state.society.mana < main.tool_cost(0)
+	var words := "When the weather changed, %s lived here." % Part2Hud.num(c.population)
+	if not _current.is_empty():
+		var where := "Still here" if _current.cell == c.cell else "Now at %s" % _current.place
+		words += "\n%s   ·   %s people   ·   %s in store" % [where, Part2Hud.num(_current.population), Part2Hud.months(_current.stores_years)]
+	else:
+		words += " This group can no longer be traced."
+	_now.text = words
+	if jump:
+		main.show_problem(c.direction)
+
+
+func map_trace() -> Dictionary:
+	if not is_visible_in_tree() or _trace.is_empty():
+		return {}
+	var sites := []
+	if _sites.visible:
+		sites.append({"direction": _then.direction, "label": _site_name, "tint": GAIN if _net(_then) >= 0 else LOSS})
+		if not _current.is_empty() and _current.cell != _then.cell:
+			sites.append({"direction": _current.direction, "label": "Now", "tint": UiTheme.TEXT})
+	return {"source": _trace.direction, "end": _trace.downwind, "rain": _trace.tool == 0, "sites": sites}
+
+
+# The two skies are opposite ends of one transfer. Rain here dries the far
+# side. Clearing the sky reverses the transfer. The arc bends with the cast.
+func _draw_sky() -> void:
+	if _trace.is_empty():
+		return
+	var w := _sky.size.x
+	var font := get_theme_default_font()
+	var rain: bool = _trace.tool == 0
+	for side in 2:
+		var wet := (side == 0) == rain
+		var x := w * (0.18 + 0.64 * side)
+		_sky.draw_rect(Rect2(w * 0.5 * side, 0, w * 0.5, 72), Color("1f4354") if wet else Color("65483b"))
+		if wet:
+			for j in 7:
+				var drop := Vector2(x - 21 + 7 * j, 31 + (j % 2) * 6)
+				_sky.draw_line(drop, drop + Vector2(-4, 11), WATER, 1.5, true)
+			for p in [Vector3(-13, 24, 8), Vector3(-2, 19, 12), Vector3(12, 23, 9)]:
+				_sky.draw_circle(Vector2(x + p.x, p.y), p.z, Color("c7e5eb"), true, -1, true)
+		else:
+			_sky.draw_circle(Vector2(x, 27), 16, Color("ed9a60"))
+			_sky.draw_circle(Vector2(x, 27), 12, SUN)
+	for layer in 2:
+		var points := PackedVector2Array([Vector2(0, 72)])
+		for i in 65:
+			var t := i / 64.0
+			points.append(Vector2(t * w, 51 + layer * 9 + sin(t * 16 + layer * 3) * 6 + sin(t * 38) * 2))
+		points.append(Vector2(w, 72))
+		_sky.draw_colored_polygon(points, [Color("34505a"), Color("162632")][layer])
+	var path := PackedVector2Array()
+	for i in 31:
+		var t := i / 30.0
+		path.append(Vector2(w * (0.31 + 0.38 * t), 22 + _trace.turn * sin(t * PI) * 10))
+	_sky.draw_polyline(path, UiTheme.TEXT, 1.5, true)
+	var head := path[-1]
+	var dir := (head - path[-2]).normalized()
+	_sky.draw_polyline(PackedVector2Array([head - dir.rotated(0.52) * 8, head, head - dir.rotated(-0.52) * 8]), UiTheme.TEXT, 2, true)
+	_sky.draw_string(font, Vector2(0, 67), ["Turned left", "Prevailing wind", "Turned right"][_trace.turn + 1],
+		HORIZONTAL_ALIGNMENT_CENTER, w, 13, UiTheme.TEXT)

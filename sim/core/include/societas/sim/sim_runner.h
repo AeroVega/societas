@@ -269,7 +269,7 @@ public:
     // it publishes a fresh snapshot soon, even while paused.
     void set_watched_cell(int cell);
     // A weather tool to preview at a place in each snapshot (tool -1: none).
-    void set_preview(int tool, const Vec3 &where);
+    void set_preview(int tool, const Vec3 &where, int turn = 0);
     // Sprint 10: the land brush's direction and depth for its preview.
     void set_shape_preview(bool raise, double step_m);
 
@@ -346,6 +346,7 @@ private:
     std::atomic<bool> force_publish_{false};
     std::mutex preview_mutex_;
     int preview_tool_ = -1;
+    int preview_turn_ = 0;
     Vec3 preview_at_{0.0, 0.0, 1.0};
     bool preview_raise_ = true;
     double preview_step_m_ = ground::kDefaultStepM;

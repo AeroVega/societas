@@ -391,6 +391,16 @@ RecordEntry &Society::add(RecordEntry e) {
         // few hops along their causes), so the place can still be read. Every
         // other ruin keeps the entry that tells its ending (Ruins That Remain).
         std::vector<int32_t> kept;
+        for (const auto &trace : weather_traces) kept.push_back(trace.record);
+        if (promises.active()) kept.push_back(promises.origin);
+        if (!flame.branches.empty()) kept.push_back(flame.origin);
+        if (flame.verdict >= 0) kept.push_back(flame.verdict);
+        if (flame.trial.record >= 0) kept.push_back(flame.trial.record);
+        if (auto *origin = entry(shared_fire.source)) {
+            kept.push_back(origin->id);
+            kept.push_back(origin->cause_record);
+        }
+        if (shared_fire.record >= 0) kept.push_back(shared_fire.record);
         for (const Mark &m : marks) {
             int32_t id = m.record;
             for (int hop = 0; hop < (m.kind == MarkKind::OldVillage ? 6 : 1) && id >= 0; ++hop) {
@@ -406,10 +416,157 @@ RecordEntry &Society::add(RecordEntry e) {
                 record.erase(record.begin() + static_cast<long>(i));
                 break;
             }
-        if (record.size() >= society::kMaxRecord) record.erase(record.begin() + 1);
+        if (record.size() >= society::kMaxRecord) {
+            // Even in a record full of protected sites, a retained trace
+            // needs its source for both the map and the save reader.
+            const auto discard = std::find_if(record.begin() + 1, record.end(), [&](const RecordEntry &r) {
+                if (r.id == flame.origin || r.id == flame.verdict || r.id == flame.trial.record ||
+                    r.id == shared_fire.source || r.id == shared_fire.record) return false;
+                return std::none_of(weather_traces.begin(), weather_traces.end(),
+                                    [&](const WeatherTrace &trace) { return trace.record == r.id; });
+            });
+            record.erase(discard);
+        }
     }
     record.push_back(std::move(e));
     return record.back();
+}
+
+void WeatherTrace::credit(const Group &g, bool echo, double months) {
+    auto it = std::find_if(changes.begin(), changes.end(), [&](const Change &c) { return c.group == g.id; });
+    if (it == changes.end()) {
+        changes.push_back({g.id, g.cell, g.population, g.place});
+        it = changes.end() - 1;
+    }
+    (echo ? it->downwind : it->local) += months;
+}
+
+void Society::save_traces(ByteWriter &w) const {
+    w.put<uint32_t>(static_cast<uint32_t>(weather_traces.size()));
+    for (const auto &t : weather_traces) {
+        w.put(t.record);
+        w.put(t.turn);
+        w.put(static_cast<int32_t>(t.tool));
+        put_vec(w, t.downwind);
+        w.put<uint32_t>(static_cast<uint32_t>(t.changes.size()));
+        for (const auto &c : t.changes) {
+            w.put(c.group);
+            w.put(c.cell);
+            w.put(c.population);
+            w.put_string(c.place);
+            w.put(c.local);
+            w.put(c.downwind);
+        }
+    }
+}
+
+bool Society::load_traces(ByteReader &r, int cells) {
+    uint32_t n = 0;
+    if (!r.get(n) || n > WeatherTrace::limit) return false;
+    weather_traces.resize(n);
+    int32_t previous = -1;
+    for (auto &t : weather_traces) {
+        int32_t tool = 0;
+        if (!r.get(t.record) || t.record <= previous || !r.get(t.turn) || !valid_turn(t.turn) ||
+            !r.get(tool) || tool < 0 || tool > kLastWeatherTool || !get_vec(r, t.downwind) ||
+            !(std::abs(length(t.downwind) - 1.0) < 1e-5) || !r.get(n) || n > 2 * people::kMaxGroups) return false;
+        const auto *e = entry(t.record);
+        if (!e || e->kind != RecordKind::Intervention || !e->has_place) return false;
+        previous = t.record;
+        t.tool = static_cast<WeatherTool>(tool);
+        t.changes.resize(n);
+        std::set<int32_t> seen;
+        for (auto &c : t.changes) {
+            if (!r.get(c.group) || c.group < 0 || c.group >= next_group || !seen.insert(c.group).second ||
+                !r.get(c.cell) || c.cell < 0 || c.cell >= cells || !get_finite(r, c.population) ||
+                c.population < 0.0 || !r.get_string(c.place, 4096) || !get_finite(r, c.local) ||
+                !get_finite(r, c.downwind) || !std::isfinite(c.local + c.downwind)) return false;
+        }
+    }
+    return true;
+}
+
+int Promises::hits(int i) const {
+    int n = 0;
+    for (uint32_t bits = seasons[i]; bits; bits &= bits - 1) ++n;
+    return n;
+}
+
+void Promises::save(ByteWriter &w) const {
+    w.put(current);
+    w.put(elapsed);
+    w.put(tried);
+    w.put(kept);
+    for (auto bits : seasons) w.put(bits);
+    w.put(target);
+    w.put(first_event);
+    for (double value : food) w.put(value);
+    w.put(origin);
+}
+
+bool Promises::load(ByteReader &r, int32_t next_record) {
+    if (!r.get(current) || current < -1 || current > 2 || !r.get(elapsed) || elapsed < 0 || elapsed > duration ||
+        !r.get(tried) || tried < 0 || tried > 7 || !r.get(kept) || (kept & ~tried)) return false;
+    for (int i = 0; i < 3; ++i) {
+        const int count = !(tried & (1 << i)) ? 0 : i == current ? elapsed : duration;
+        if (!r.get(seasons[i]) || (seasons[i] >> count)) return false;
+        if ((kept & (1 << i)) && (count != duration || hits(i) < goals[i])) return false;
+    }
+    if (!get_finite(r, target) || !r.get(first_event) || first_event < 0) return false;
+    for (int i = 0; i < 3; ++i)
+        if (!get_finite(r, food[i]) || (!(tried & (1 << i)) && food[i] != 0.0)) return false;
+    if (!r.get(origin)) return false;
+    if (current < 0) return !tried && !elapsed && target == 0 && origin == -1;
+    return (tried & (1 << current)) && target > 0 && origin >= 0 && origin < next_record;
+}
+
+void Society::begin_promise(int i, double now) {
+    auto &p = promises;
+    if (!p.available(i) || groups.empty()) return;
+    p.current = i;
+    p.tried |= 1 << i;
+    p.elapsed = 0;
+    p.first_event = next_event;
+    p.target = std::ceil(population() * 1.02);
+    mana += Promises::gift;
+    RecordEntry e;
+    e.years = now;
+    e.kind = RecordKind::Mana;
+    e.title = std::string("Promise made: ") + Promises::names[i];
+    e.text = "You drew " + thousands(Promises::gift) + " mana. Over the next twenty seasons, " +
+             (i == 0 ? std::string("keep every group at or above nine tenths rations for eighteen.") :
+              i == 1 ? std::string("sustain at least one village for four.") :
+                       "reach " + thousands(p.target) + " people for eight.");
+    p.origin = add(e).id;
+}
+
+void Society::judge_season(bool hungry, double now) {
+    auto &p = promises;
+    if (!p.active()) return;
+    const int i = p.current;
+    const bool met = i == 0 ? !hungry && !groups.empty() :
+                     i == 1 ? std::any_of(groups.begin(), groups.end(), [](const Group &g) {
+                         return g.survival.home == Home::Village;
+                     }) : population() >= p.target;
+    if (met) p.seasons[i] |= 1u << p.elapsed;
+    if (++p.elapsed != Promises::duration) return;
+    const bool kept = p.hits(i) >= Promises::goals[i] && !groups.empty();
+    RecordEntry e;
+    e.years = now;
+    if (kept) p.kept |= 1 << i;
+    e.kind = p.earned_bonus(i) ? RecordKind::Mana : RecordKind::Milestone;
+    e.cause_record = p.origin;
+    e.title = std::string(kept ? "Promise kept: " : "Promise broken: ") + Promises::names[i];
+    e.text = std::to_string(p.hits(i)) + " seasons met the promise. You needed " +
+             std::to_string(Promises::goals[i]) + " and a surviving population.";
+    char balance[160];
+    std::snprintf(balance, sizeof(balance), " Your weather changed food production by %+.2f person-months, including losses downwind.", p.food[i]);
+    e.text += balance;
+    if (p.earned_bonus(i)) {
+        mana += Promises::gift;
+        e.text += " You gained " + thousands(Promises::gift) + " mana.";
+    }
+    add(e);
 }
 
 void Society::save(ByteWriter &w) const {
@@ -1241,6 +1398,7 @@ void update_outlook(Ctx &x, Group &g) {
         g.outlook_cold = g.last_food.cold;
         g.food_year = (g.stores + gathered) / n;
     }
+    g.ration_ahead = std::min(1.0, g.ration_ahead / s.flame.need_for(g.id));
     g.outlook_crowd = std::max(0.0, 1.0 - normal_food(world, g) / n);
 }
 
@@ -1528,6 +1686,8 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.hungry_seasons = from.hungry_seasons;
     carry_culture(from, g);   // knowledge travels: habits go with them, works stay behind
     build_above_flood(x, g);  // sprint 8: where their people remember a flood, above the flood line from the start
+    if (s.flame.active() && s.flame.index(from.id) >= 0)
+        s.flame.include(g, from.id, s.flame.elapsed + 1);
     s.groups.push_back(g);
     return s.groups.back();
 }
@@ -2141,6 +2301,13 @@ void credit_events(Ctx &x, Group &g, const SeasonWeather &w, double food_with, d
     if (total <= 0.0) return;
     for (auto &[e, d] : parts) {
         const double share = delta * std::fabs(d) / total;
+        for (auto &trace : s.weather_traces) {
+            if (trace.record != e->record) continue;
+            trace.credit(g, !e->player(), share * 12.0);
+            break;
+        }
+        auto &p = s.promises;
+        if (p.active() && e->id >= p.first_event) p.food[p.current] += share * 12.0;
         // The echo's effect counts on its own; the player's event keeps its own.
         if (share > 0.0) {
             e->helped += share;
@@ -2168,7 +2335,8 @@ void step_season(Ctx &x) {
         if (s.gauge_last_flow > 1.5) s.gauge_improved = true;
     }
     const bool harvest = sy == people::kHarvestSeason;
-    bool anyone_hungry = false;
+    bool anyone_hungry = false, family_hungry = false;
+    const size_t before = s.flame.branches.size();
     // New groups are appended while groups are being read: no reallocation.
     s.groups.reserve(people::kMaxGroups + 8);
 
@@ -2233,7 +2401,7 @@ void step_season(Ctx &x) {
         }
         // Eating: stores spread over the seasons until food comes again.
         const double n = std::max(g.population, 1.0);
-        const double need = n * 0.25 * survival_need(g, y, w, sy);
+        const double need = n * 0.25 * survival_need(g, y, w, sy) * s.flame.need_for(g.id);
         // Farmers spread their stores until the harvest; foragers, and new
         // farmers still gathering while their first crop grows, live from
         // season to season.
@@ -2243,6 +2411,17 @@ void step_season(Ctx &x) {
         const double eaten = need * ration;
         econ_take(g, eaten, true);
         g.hunger = 1.0 - ration;
+        if (s.flame.active()) {
+            const int idx = s.flame.index(g.id);
+            if (idx >= 0) {
+                auto &branch = s.flame.branches[idx];
+                if (s.flame.bearer == g.id) ++branch.carried;
+                if (g.hunger > society::kCrisisHunger) {
+                    ++branch.hungry;
+                    family_hungry = true;
+                }
+            }
+        }
         econ_spoil(g, 0.25);  // sprint 11: each kind at its own rate, slower with salt
         econ_crafts(x, g);    // sprint 11: timber, fiber and salt made, used and spoiled
         // The harvest comes in at the end of its season.
@@ -2396,6 +2575,14 @@ void step_season(Ctx &x) {
     seasonal_culture(x);  // knowledge travels: the chief's stores to the hungry
     seasonal_ground(x);   // Restless Ground: eruptions, earthquakes and their signs
     // The next season begins: the outlook is as of its start.
+    s.judge_season(anyone_hungry, to);
+    if (s.flame.active()) {
+        const bool decision = s.finish_flame_season(family_hungry, to, world.grid().center(s.flame.branches.front().cell));
+        if (decision || s.flame.branches.size() != before) {
+            x.req.pause = true;
+            s.run_to_event = false;
+        }
+    }
     ++s.season;
     s.season_start_years = to;
     refresh_outlooks(x);
@@ -2708,12 +2895,13 @@ std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool
 }
 
 bool cast_weather(Society &s, SocietyWorld &world, const Species &species, WeatherTool tool, const Vec3 &where,
-                  double now, double wind_east, double wind_north) {
+                  double now, double wind_east, double wind_north, int turn) {
     const ToolRules &r = tool_rules(tool);
-    if (!world.ready() || s.mana < r.cost) return false;
+    const double cost = r.cost + (turn ? kTurnCost : 0.0);
+    if (!valid_turn(turn) || !world.ready() || s.mana < cost) return false;
     if (!out_of_reach(s, world, tool == WeatherTool::Rain ? PlayerTool::Rain : PlayerTool::ClearSkies, where).empty())
         return false;
-    s.mana -= r.cost;
+    s.mana -= cost;
     WeatherEvent e;
     e.id = s.next_event++;
     e.tool = tool;
@@ -2728,6 +2916,14 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
     WeatherEvent echo = e;
     echo.id = s.next_event++;
     echo.parent = e.id;
+    if (turn) {
+        // Positive is clockwise on a north-up map. Calm air uses travel's easterly fallback.
+        if (std::hypot(wind_east, wind_north) < 1e-9) wind_east = 1.0;
+        const double angle = turn * kTurnDegrees * kPi / 180.0;
+        const double east = wind_east;
+        wind_east = east * std::cos(angle) + wind_north * std::sin(angle);
+        wind_north = wind_north * std::cos(angle) - east * std::sin(angle);
+    }
     echo.center = travel(e.center, wind_east, wind_north, kEchoDistance * r.radius_km, world.radius_km());
     echo.hold_share = 0.0;
     echo.warm_c = 0.0;
@@ -2750,9 +2946,10 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
     rec.title = std::string(r.name) + " over " + place;
     const double months = r.years * 12.0;
     rec.text = tool == WeatherTool::Rain
-                   ? "You called " + thousands(months) + " months of rain over " + place + " (" + thousands(r.cost) + " mana)."
+                   ? "You called " + thousands(months) + " months of rain over " + place + " (" + thousands(cost) + " mana)."
                    : "You held back the rain over " + place + " for " + thousands(months) + " months (" +
-                         thousands(r.cost) + " mana).";
+                         thousands(cost) + " mana).";
+    if (turn) rec.text += turn < 0 ? " You turned the wind left." : " You turned the wind right.";
     std::string answers;
     for (const Problem &p : s.problems)
         if (p.stage == ProblemStage::Warning || p.stage == ProblemStage::Crisis)
@@ -2784,6 +2981,8 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
     rec.open = true;
     e.record = s.add(rec).id;
     echo.record = e.record;
+    if (s.weather_traces.size() == WeatherTrace::limit) s.weather_traces.erase(s.weather_traces.begin());
+    s.weather_traces.push_back({e.record, turn, tool, echo.center, {}});
     s.events.push_back(e);
     s.events.push_back(echo);
     Ctx x{s, world, const_cast<Species &>(species), {}, now};
@@ -2792,17 +2991,19 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
 }
 
 ToolPreview preview_weather(const Society &s0, SocietyWorld &world, const Species &species, WeatherTool tool,
-                            const Vec3 &where, double now, double wind_east, double wind_north) {
+                            const Vec3 &where, double now, double wind_east, double wind_north, int turn) {
     ToolPreview pv;
     if (!world.ready()) return pv;
     const ToolRules &r = tool_rules(tool);
     pv.valid = true;
     pv.tool = tool;
     pv.center = normalize(where);
-    pv.cost = r.cost;
+    if (!valid_turn(turn)) return ToolPreview{};
+    pv.turn = turn;
+    pv.cost = r.cost + (turn ? kTurnCost : 0.0);
     pv.radius_km = r.radius_km;
     pv.years = r.years;
-    pv.affordable = s0.mana >= r.cost;
+    pv.affordable = s0.mana >= pv.cost;
     pv.reason = out_of_reach(s0, world, tool == WeatherTool::Rain ? PlayerTool::Rain : PlayerTool::ClearSkies, where);
     if (!pv.reason.empty()) {
         pv.valid = false;
@@ -2810,13 +3011,23 @@ ToolPreview preview_weather(const Society &s0, SocietyWorld &world, const Specie
     }
     // Cast it on a copy and compare the outlooks.
     Society s = s0;
-    s.mana = std::max(s.mana, r.cost);
+    s.mana = std::max(s.mana, pv.cost);
     Species sp = species;
-    if (!cast_weather(s, world, sp, tool, where, now, wind_east, wind_north)) return pv;
+    if (!cast_weather(s, world, sp, tool, where, now, wind_east, wind_north, turn)) return pv;
     const WeatherEvent &echo = s.events.back();
     pv.downwind = echo.center;
+    double exposed = 0.0;
     for (size_t i = 0; i < s.groups.size() && i < s0.groups.size(); ++i) {
         const Group &a = s0.groups[i], &b = s.groups[i];
+        const auto &d = world.drainage();
+        if (d.river(a.cell) && d.flow_km3[a.cell] > 0.0 && a.population > exposed) {
+            const double change = world.event_flow(echo).at(a.cell) / d.flow_km3[a.cell];
+            if (std::abs(change) >= 0.001) {
+                pv.river_group = a.id;
+                pv.river_change = change;
+                exposed = a.population;
+            }
+        }
         const bool here = event_falloff(s.events[s.events.size() - 2], world.grid().center(a.cell), world.radius_km()) > 0.0;
         const bool there = event_falloff(echo, world.grid().center(a.cell), world.radius_km()) > 0.0;
         const bool changed = std::fabs(b.harvest_outlook - a.harvest_outlook) > 0.005 ||

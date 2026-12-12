@@ -25,9 +25,11 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 $godot = Get-GodotPath
 & $godot --headless --path $game --export-pack "Windows Desktop" (Join-Path $out "Societas.pck") 2>&1 | Out-Null
-if (-not (Test-Path (Join-Path $out "Societas.pck"))) { throw "Export failed: no Societas.pck" }
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $out "Societas.pck"))) { throw "Export failed: no Societas.pck" }
 
 Copy-Item (Get-GodotPath -Windowed) (Join-Path $out "Societas.exe") -Force
 Copy-Item $godot (Join-Path $out "Societas.console.exe") -Force
 Copy-Item (Join-Path $game "bin\societas_sim.windows.template_debug.x86_64.dll") $out -Force
+& $godot --headless --path $game --script (Join-Path $PSScriptRoot "first_rains.gd")
+if ($LASTEXITCODE -ne 0) { throw "Failed to prepare Stories of the Aru" }
 Write-Host "Playtest build: $out\Societas.exe"

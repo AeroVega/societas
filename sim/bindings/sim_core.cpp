@@ -234,7 +234,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_static_method("SimCore", D_METHOD("summarize_presets", "choice"), &SimCore::summarize_presets);
     ClassDB::bind_method(D_METHOD("commit"), &SimCore::commit);
     ClassDB::bind_method(D_METHOD("name_species", "name"), &SimCore::name_species);
-    ClassDB::bind_method(D_METHOD("rain", "direction"), &SimCore::rain);
+    ClassDB::bind_method(D_METHOD("rain", "direction", "turn"), &SimCore::rain, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("preview_commit"), &SimCore::preview_commit);
     ClassDB::bind_method(D_METHOD("choose_start", "direction"), &SimCore::choose_start);
     ClassDB::bind_method(D_METHOD("start_reading", "direction"), &SimCore::start_reading);
@@ -250,12 +250,20 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_f"), &SimCore::get_texture_f);
     ClassDB::bind_method(D_METHOD("get_texture_f_key"), &SimCore::get_texture_f_key);
     ClassDB::bind_static_method("SimCore", D_METHOD("society_rules"), &SimCore::society_rules);
-    ClassDB::bind_method(D_METHOD("clear_skies", "direction"), &SimCore::clear_skies);
+    ClassDB::bind_method(D_METHOD("clear_skies", "direction", "turn"), &SimCore::clear_skies, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("set_attention", "level"), &SimCore::set_attention);
     ClassDB::bind_method(D_METHOD("run_to_event"), &SimCore::run_to_event);
-    ClassDB::bind_method(D_METHOD("set_tool_preview", "tool", "direction"), &SimCore::set_tool_preview);
+    ClassDB::bind_method(D_METHOD("set_tool_preview", "tool", "direction", "turn"), &SimCore::set_tool_preview, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("move_river", "direction"), &SimCore::move_river);
     ClassDB::bind_method(D_METHOD("shape_land", "direction", "raise", "step_m"), &SimCore::shape_land);
+    ClassDB::bind_method(D_METHOD("light_flame", "group", "pass"), &SimCore::light_flame);
+    ClassDB::bind_method(D_METHOD("third_path", "forecast", "site", "place"), &SimCore::third_path);
+    ClassDB::bind_method(D_METHOD("flame_year"), &SimCore::flame_year);
+    ClassDB::bind_static_method("SimCore", D_METHOD("flame_futures", "bytes", "group"), &SimCore::flame_futures);
+    ClassDB::bind_method(D_METHOD("first_gift"), &SimCore::first_gift);
+    ClassDB::bind_method(D_METHOD("get_branches"), &SimCore::get_branches);
+    ClassDB::bind_method(D_METHOD("next_season"), &SimCore::next_season);
+    ClassDB::bind_method(D_METHOD("make_promise", "choice"), &SimCore::make_promise);
     ClassDB::bind_method(D_METHOD("reveal_salt", "direction"), &SimCore::reveal_salt);
     ClassDB::bind_method(D_METHOD("edit_plates", "edit", "from", "to", "rate_mm"), &SimCore::edit_plates);
     ClassDB::bind_method(D_METHOD("ease_ground", "direction"), &SimCore::ease_ground);
@@ -279,6 +287,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("sync_settlement_multimesh", "mm", "surface_points", "exaggeration", "close"),
                          &SimCore::sync_settlement_multimesh);
     ClassDB::bind_method(D_METHOD("get_rivers"), &SimCore::get_rivers);
+    ClassDB::bind_method(D_METHOD("get_weather_traces"), &SimCore::get_weather_traces);
     ClassDB::bind_method(D_METHOD("get_record"), &SimCore::get_record);
     ClassDB::bind_method(D_METHOD("get_scores"), &SimCore::get_scores);
     ClassDB::bind_method(D_METHOD("get_trade_routes", "min_carried", "with_closed"), &SimCore::get_trade_routes, DEFVAL(0.0), DEFVAL(true));
@@ -407,14 +416,14 @@ void SimCore::commit() { runner_->push(core::Command::of(core::CommandType::Comm
 void SimCore::name_species(const String &name) {
     runner_->push(core::Command::name_species(name.utf8().get_data()));
 }
-void SimCore::rain(const Vector3 &direction) { runner_->push(core::Command::rain(core::normalize(to_core(direction)))); }
-void SimCore::clear_skies(const Vector3 &direction) {
-    runner_->push(core::Command::clear_skies(core::normalize(to_core(direction))));
+void SimCore::rain(const Vector3 &direction, int turn) { runner_->push(core::Command::rain(core::normalize(to_core(direction)), turn)); }
+void SimCore::clear_skies(const Vector3 &direction, int turn) {
+    runner_->push(core::Command::clear_skies(core::normalize(to_core(direction)), turn));
 }
 void SimCore::set_attention(int level) { runner_->push(core::Command::set_attention(level)); }
 void SimCore::run_to_event() { runner_->push(core::Command::of(core::CommandType::RunToEvent)); }
-void SimCore::set_tool_preview(int tool, const Vector3 &direction) {
-    runner_->set_preview(tool, direction.length() > 1e-9 ? core::normalize(to_core(direction)) : core::Vec3{0.0, 0.0, 1.0});
+void SimCore::set_tool_preview(int tool, const Vector3 &direction, int turn) {
+    runner_->set_preview(tool, direction.length() > 1e-9 ? core::normalize(to_core(direction)) : core::Vec3{0.0, 0.0, 1.0}, turn);
 }
 
 void SimCore::move_river(const Vector3 &direction) {
@@ -546,6 +555,136 @@ Dictionary SimCore::plate_rules() {
     d["ease_fault_cost"] = core::upheaval::kEaseFaultCost;
     d["ease_reach_km"] = core::upheaval::kEaseReachKm;
     return d;
+}
+
+void SimCore::next_season() { runner_->push(core::Command::of(core::CommandType::NextSeason)); }
+
+void SimCore::light_flame(int32_t group, bool pass) {
+    auto c = core::Command::of(pass ? core::CommandType::PassFlame : core::CommandType::LightFlame);
+    c.act = group;
+    runner_->push(c);
+}
+
+void SimCore::third_path(int32_t forecast, const Vector3 &site, const String &place) {
+    auto c = core::Command::of(core::CommandType::ThirdPath);
+    c.act = forecast;
+    c.brush.center = to_core(site);
+    c.text = place.utf8().get_data();
+    runner_->push(c);
+}
+
+void SimCore::flame_year() { runner_->push(core::Command::of(core::CommandType::FlameYear)); }
+
+// Worker only. The same immutable snapshot feeds both paths. No live
+// runner, render snapshots, disk saves or separate prediction model.
+Array SimCore::flame_futures(const PackedByteArray &bytes, int32_t group) {
+    Array out;
+    if (bytes.is_empty()) return out;
+    for (bool pass : {false, true}) {
+        auto path = std::make_unique<core::Simulation>();
+        std::string error;
+        if (!path->load(bytes.ptr(), bytes.size(), error)) return {};
+        const auto &s = path->society();
+        if (!path->locked() || !s.can_light(group, true)) return {};
+        const int start = s.flame.elapsed, fed = s.flame.fed;
+        if (pass) {
+            auto c = core::Command::of(core::CommandType::PassFlame);
+            c.act = group;
+            path->apply(c);
+        }
+        double lowest = 1.0;
+        std::string place;
+        Array timeline;
+        for (int i = 0; i < core::Flame::horizon && s.flame.active(); ++i) {
+            const int before = s.flame.fed;
+            const auto homes = s.flame.branches.size();
+            path->apply(core::Command::of(core::CommandType::NextSeason));
+            Dictionary season;
+            season["fed"] = s.flame.fed > before;
+            season["camp"] = s.flame.branches.size() > homes;
+            // A new camp starts eating next season. The overall verdict remains
+            // authoritative even if a hungry branch disappeared during this step.
+            const core::Group *leanest = nullptr;
+            for (const auto &g : s.groups) {
+                const int index = s.flame.index(g.id);
+                if (index < 0 || static_cast<size_t>(index) >= homes) continue;
+                if (!leanest || g.hunger > leanest->hunger) leanest = &g;
+            }
+            if (leanest && (s.flame.fed > before || leanest->hunger > core::society::kCrisisHunger)) {
+                const double ration = 1.0 - leanest->hunger;
+                season["group"] = leanest->id;
+                season["ration"] = ration;
+                season["place"] = String::utf8(leanest->place.c_str());
+                season["site"] = to_godot(path->grid().center(leanest->cell));
+                if (ration < lowest) {
+                    lowest = ration;
+                    place = leanest->place;
+                }
+            }
+            timeline.push_back(season);
+        }
+        Dictionary result;
+        result["timeline"] = timeline;
+        result["seasons"] = s.flame.elapsed - start;
+        result["fed"] = s.flame.fed - fed;
+        result["lowest"] = lowest;
+        result["place"] = String::utf8(place.c_str());
+        result["branches"] = static_cast<int>(s.flame.branches.size());
+        for (const auto &b : s.flame.branches) {
+            if (b.born <= start) continue;
+            result["new_place"] = String::utf8(b.place.c_str());
+            result["new_season"] = b.born - start;
+            result["from_group"] = b.parent;
+            result["new_site"] = to_godot(path->grid().center(b.cell));
+            break;
+        }
+        out.push_back(result);
+    }
+    return out;
+}
+
+Dictionary SimCore::first_gift() const {
+    Dictionary out;
+    const auto &m = held_->society.shared_fire;
+    if (!held_->grid || !m.gifts) return out;
+    for (const auto &entry : held_->society.record) {
+        if (entry.id != m.record) continue;
+        out["years"] = entry.years;
+        out["account"] = String::utf8(entry.next.c_str());
+        out["sender"] = String::utf8(m.sender.c_str());
+        out["receiver"] = String::utf8(m.receiver.c_str());
+        out["sent"] = m.first_sent * 12;
+        out["arrived"] = m.first_arrived * 12;
+        PackedVector3Array path;
+        for (int cell : m.path) path.push_back(to_godot(held_->grid->center(cell)));
+        out["path"] = path;
+        break;
+    }
+    return out;
+}
+
+Array SimCore::get_branches() const {
+    Array out;
+    if (!held_->grid) return out;
+    for (const auto &b : held_->society.flame.branches) {
+        Dictionary d;
+        d["id"] = b.id;
+        d["parent"] = b.parent;
+        d["born"] = b.born;
+        d["population"] = b.population;
+        d["place"] = String::utf8(b.place.c_str());
+        d["direction"] = to_godot(held_->grid->center(b.cell));
+        d["hungry"] = b.hungry;
+        d["carried"] = b.carried;
+        out.push_back(d);
+    }
+    return out;
+}
+
+void SimCore::make_promise(int32_t choice) {
+    core::Command c = core::Command::of(core::CommandType::Promise);
+    c.act = choice;
+    runner_->push(c);
 }
 
 void SimCore::reveal_salt(const Vector3 &direction) {
@@ -837,6 +976,42 @@ Dictionary SimCore::get_rivers() const {
     d["mouth"] = mouth;
     d["populated"] = populated;
     return d;
+}
+
+// Only the open weather panel asks for these. Avoid rebuilding six sets of
+// place names, change lists and vectors on every frame of ordinary play.
+Array SimCore::get_weather_traces() const {
+    Array out;
+    if (!held_->grid) return out;
+    const auto &so = held_->society;
+    for (const auto &t : so.weather_traces) {
+        const auto e = std::find_if(so.record.begin(), so.record.end(), [&](const auto &r) { return r.id == t.record; });
+        if (e == so.record.end()) continue;
+        Dictionary trace;
+        trace["record"] = t.record;
+        trace["title"] = String::utf8(e->title.c_str());
+        trace["years"] = e->years;
+        trace["open"] = e->open;
+        trace["direction"] = to_godot(e->place);
+        trace["downwind"] = to_godot(t.downwind);
+        trace["turn"] = t.turn;
+        trace["tool"] = static_cast<int>(t.tool);
+        Array changes;
+        for (const auto &c : t.changes) {
+            Dictionary change;
+            change["group"] = c.group;
+            change["cell"] = c.cell;
+            change["direction"] = to_godot(held_->grid->center(c.cell));
+            change["place"] = String::utf8(c.place.c_str());
+            change["population"] = c.population;
+            change["local"] = c.local;
+            change["downwind"] = c.downwind;
+            changes.push_back(change);
+        }
+        trace["changes"] = changes;
+        out.push_back(trace);
+    }
+    return out;
 }
 
 Array SimCore::get_record() const {
@@ -1280,6 +1455,8 @@ Vector2 SimCore::hardship_time_range() { return {core::kKindWorldYears, core::kH
 
 Dictionary SimCore::society_rules() {
     Dictionary d;
+    d["turn_cost"] = core::kTurnCost;
+    d["turn_degrees"] = core::kTurnDegrees;
     d["start_mana"] = core::society::kStartMana;
     d["first_harvest_mana"] = core::society::kFirstHarvestMana;
     const core::ToolRules &rain = core::tool_rules(core::WeatherTool::Rain);
@@ -1703,6 +1880,78 @@ Dictionary SimCore::get_state() const {
     d["species"] = species;
     const core::Society &so = s.society;
     Dictionary society;
+    const auto &p = so.promises;
+    Dictionary vows;
+    vows["current"] = p.current;
+    vows["elapsed"] = p.elapsed;
+    vows["duration"] = p.duration;
+    vows["gift"] = p.gift;
+    vows["target"] = p.target;
+    Array choices;
+    for (int i = 0; i < 3; ++i) {
+        Dictionary v;
+        v["name"] = p.names[i];
+        v["goal"] = p.goals[i];
+        v["hits"] = p.hits(i);
+        v["bits"] = p.seasons[i];
+        v["food"] = p.food[i];
+        v["bonus"] = p.earned_bonus(i);
+        v["kept"] = bool(p.kept & (1 << i));
+        v["tried"] = bool(p.tried & (1 << i));
+        choices.push_back(v);
+    }
+    vows["choices"] = choices;
+    society["promises"] = vows;
+    const auto &fire = so.flame;
+    Dictionary flame;
+    flame["origin"] = fire.origin;
+    flame["horizon"] = core::Flame::horizon;
+    flame["forecast"] = fire.trial.forecast;
+    if (fire.trial.forecast >= 0) {
+        flame["progress"] = std::min(core::Flame::horizon, fire.elapsed - fire.trial.start);
+        flame["meals"] = fire.trial.meals;
+        flame["score"] = fire.trial.score();
+        flame["outcome"] = fire.trial.record;
+        flame["expected_camp"] = !fire.trial.place.empty();
+        if (!fire.trial.place.empty()) {
+            flame["site"] = to_godot(fire.trial.site);
+            flame["place"] = String::utf8(fire.trial.place.c_str());
+        }
+        flame["camp"] = fire.new_camp();
+    }
+    flame["verdict"] = fire.verdict;
+    flame["bearer"] = fire.bearer;
+    flame["elapsed"] = fire.elapsed;
+    flame["fed"] = fire.fed;
+    flame["goal"] = fire.goal;
+    flame["share_goal"] = fire.share_goal;
+    flame["shared"] = fire.shared();
+    flame["reward"] = fire.reward;
+    flame["year"] = core::people::kSeasons;
+    flame["duration"] = fire.duration;
+    flame["need"] = fire.need;
+    flame["active"] = fire.active();
+    flame["wait"] = fire.active() && so.group(fire.bearer) ? std::max(0, fire.ready - fire.elapsed) : 0;
+    flame["branches"] = static_cast<int>(fire.branches.size());
+    society["flame"] = flame;
+    const auto &gift = so.shared_fire;
+    Dictionary bowl;
+    if (!gift.homes.empty()) {
+        bowl["left"] = std::max<int64_t>(0, gift.ends - so.season);
+        bowl["source"] = gift.source;
+        bowl["record"] = gift.record;
+        bowl["route"] = gift.route;
+        bowl["from"] = gift.from;
+        bowl["to"] = gift.to;
+        bowl["gifts"] = gift.gifts;
+        bowl["sent"] = gift.sent * 12;
+        bowl["arrived"] = gift.arrived * 12;
+        PackedInt32Array ids;
+        for (int id : gift.homes) ids.push_back(id);
+        bowl["homes"] = ids;
+    }
+    society["bowl"] = bowl;
+    society["last_weather"] = so.weather_traces.empty() ? -1 : so.weather_traces.back().record;
     society["mana"] = so.mana;
     society["mana_scale"] = so.mana_scale;
     society["start_difficulty"] = so.start_difficulty;
@@ -1744,6 +1993,7 @@ Dictionary SimCore::get_state() const {
         e["first_crop"] = g.first_crop;
         e["stores_years"] = g.population > 0.0 ? g.stores / g.population : 0.0;
         e["food_year"] = g.food_year;
+        e["ration_ahead"] = g.ration_ahead;
         e["harvest_outlook"] = g.harvest_outlook;
         e["last_harvest_ratio"] = g.last_harvest_ratio;
         e["hunger"] = g.hunger;
@@ -2203,12 +2453,15 @@ Dictionary SimCore::get_state() const {
     d["society"] = society;
     // A weather tool's preview at the pointer, when one is armed.
     Dictionary preview;
+    preview["turn"] = s.preview.turn;
     preview["tool"] = s.preview_tool;
     preview["valid"] = s.preview.valid;
     preview["reason"] = String::utf8(s.preview.reason.c_str());
     if (s.preview.valid) {
         preview["direction"] = to_godot(s.preview.center);
         preview["downwind"] = to_godot(s.preview.downwind);
+        preview["river_group"] = s.preview.river_group;
+        preview["river_change"] = s.preview.river_change;
         preview["cost"] = s.preview.cost;
         preview["radius_km"] = s.preview.radius_km;
         preview["years"] = s.preview.years;

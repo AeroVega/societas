@@ -37,6 +37,10 @@
 #   --town-shots=<dir> --save=<path> --stage=<name>    living town stills, parity, slow check & clips (scripts/town_shots.gd)
 #   --culture-shots=<dir> --save=<path>  open a knowledge travels save paused and capture its villages' culture, labels off (scripts/culture_shots.gd)
 #   --slow-shots=<dir> --save=<path> [--earth]  Part 2 at the slow speeds: what moves, and matched frames (scripts/slow_shots.gd)
+#   --promise                  choose a promise when opening a save
+#   --bowl                     open the first gift from the previous generation
+#   --flame                    open the generation in progress when loading a save
+#   --aim-rain                 pin a rain forecast at the --look-cell site when opening a save
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused), close up at a cell: the sprint 8 walkthrough
 #   --landscape-shots=<dir> [--save=<path>] [--reference=<frames.json>] [--landscape-mode=stills|timing|clip|badges]  matched regional terrain captures
 #   --far-view-shots=<dir> [--save=<path>] [--reference=<camera.json>] [--far-view-mode=measure|timing|clip|stills|reopen|all] [--graphics=0|1|2]  far-view scenery captures and timings
@@ -164,12 +168,21 @@ func _open_save() -> void:
 	main.sim.load_bytes(FileAccess.get_file_as_bytes(path))
 	main.set_paused(true)
 	main._forget_planet()
-	while main.state.get("busy", true) or not main.state.get("locked", false):
+	while main.state.get("busy", true) or main.state.get("planet_serial", -1) != main.sim.planet_requested():
 		await get_tree().process_frame
+	if not main.state.get("locked", false):
+		main.ui.flash("This opening could not be loaded.")
+		return
 	main.set_paused(true)
-	if opts.has("look-cell"):
+	var cell := int(opts.get("look-cell", "-1"))
+	if cell >= 0:
 		await get_tree().create_timer(0.5).timeout
-		main.show_problem(main.sim.cell_center(int(opts["look-cell"])))
+	for kind in ["bowl", "flame", "aim-rain", "promise"]:
+		if opts.has(kind) and (kind != "aim-rain" or cell >= 0):
+			main.present_story(kind, cell)
+			return
+	if cell >= 0:
+		main.show_problem(main.sim.cell_center(cell))
 	main.ui.flash("The walkthrough's start: year %d. Saves from this run go to the tool runs' own folder." % (
 		int(floor(float(main.state["era_years"]))) + 1))
 

@@ -2,7 +2,13 @@
 
 Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; those belong in focused kickoff documents, and any open ones are listed in [docs/sprints/README.md](docs/sprints/README.md#kickoffs). Product direction lives in [design notes](docs/design-notes.md); current technical behavior is in code, with a short map in [technical design](docs/technical-design.md). Recent sprint reports and shared direction for future sprints are in [docs/sprints/README.md](docs/sprints/README.md).
 
-## 1. Prove the opening
+## 1. Give players a reason to return
+
+- Test whether players come back to a place they helped and can explain who paid for the change. Use the [creative review](docs/creative-direction.md) to guide playtests.
+- Let players make lasting commitments to particular places and peoples. Let priorities conflict, and make the cost to other communities visible before and after an intervention.
+- Carry relationships across generations through familiar voices, migration, remembered places and visible changes to the land. Let players discover that someone they helped has built a life elsewhere.
+
+### Prove the opening
 
 - Playtest the handoff from worldbuilding through the eon film and first tool users with people who have not read the design notes.
 - Make clear what the player is shaping, what becomes fixed at the commit, why life and the first tool users appear where they do, and what the player can do next.

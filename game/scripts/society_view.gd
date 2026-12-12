@@ -75,6 +75,8 @@ var _ground_key := ""
 var _traffic: MultiMeshInstance3D
 var _routes: MeshInstance3D
 var _preview_lines: MeshInstance3D
+var _family := preload("res://scripts/ui/flame_map.gd").new()
+var _wind_path := preload("res://scripts/ui/wind_path.gd").new()
 var _overlay: Control              # names and voices, laid out on the screen over their places
 var _names: Array = []             # [{label: Label, anchor: Vector3, weight: float}]
 var _route_key := ""
@@ -297,6 +299,10 @@ func setup(main_node: Node) -> void:
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_overlay)
+	_overlay.add_child(_wind_path)
+	_wind_path.setup(self)
+	_overlay.add_child(_family)
+	_family.setup(self)
 	# Sprint 11: goods on the move, and boats.
 	trade = TradeView.new()
 	add_child(trade)
@@ -1030,10 +1036,13 @@ func _sync_marks() -> void:
 		marks.append({"direction": main.rain_hover, "angle": 6.0 / planet_km, "color": Color(1.0, 1.0, 1.0, 0.9)})  # a tool's own feedback stays plain
 	# Where a weather tool's moved moisture would go.
 	var pv: Dictionary = main.state.get("preview", {})
-	if main.weather_tool >= 0 and pv.get("valid", false) and pv.get("tool", -1) == main.weather_tool:
+	var path: Dictionary = main.ui.part2.weather_path(pv) if main.ui else {}
+	if main.weather_tool in [0, 1] and not path.is_empty():
 		var wetter: bool = main.weather_tool == 1
 		var col := Color(0.45, 0.70, 1.0, 1.7) if wetter else Color(0.95, 0.62, 0.30, 1.7)  # (alpha above 1: with the fill)
 		marks.append({"direction": pv["downwind"], "angle": float(pv["radius_km"]) / planet_km, "color": col})
+	_wind_path.show_path(path)
+	_family.show_line(main.ui.part2.fire_sites() if main.ui else [], main.ui.part2.gift_journey() if main.ui else {})
 	main.globe.set_marks(marks)
 
 
@@ -1948,6 +1957,7 @@ func _place_labels() -> void:
 		return
 	var taken: Array[Rect2] = []
 	var screen := get_viewport().get_visible_rect()
+	_family.reserve_fire(cam, taken)
 	# Trouble is readable with or without settlement names.
 	for badge in _trouble_badges.values():
 		var button: Button = badge["button"]

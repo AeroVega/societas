@@ -44,8 +44,14 @@ enum class CommandType : int32_t {
     Plates = 22,
     // Part 2: ease the restless ground (a volcano or a fault) nearest `brush.center` (sim/upheaval.h).
     EaseGround = 23,
+    Promise = 24,  // act selects a five-year promise
+    NextSeason = 25,  // advance to the next seasonal result and pause
+    LightFlame = 26,  // act: the founding group
+    PassFlame = 27,   // act: a living branch of the current line
+    FlameYear = 28,   // up to four seasons, stopping for a decision
+    ThirdPath = 29,   // act: best forecast; text and center: a possible camp
 };
-constexpr int32_t kLastCommandType = 23;
+constexpr int32_t kLastCommandType = 29;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3 };
 constexpr int32_t kLastPlateEdit = 3;
@@ -144,13 +150,15 @@ struct Command {
         c.text = name;
         return c;
     }
-    static Command rain(const Vec3 &where) {
+    static Command rain(const Vec3 &where, int turn = 0) {
         Command c = of(CommandType::Rain);
+        c.act = turn;
         c.brush.center = where;
         return c;
     }
-    static Command clear_skies(const Vec3 &where) {
+    static Command clear_skies(const Vec3 &where, int turn = 0) {
         Command c = of(CommandType::ClearSkies);
+        c.act = turn;
         c.brush.center = where;
         return c;
     }

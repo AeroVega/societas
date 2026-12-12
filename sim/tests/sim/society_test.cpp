@@ -351,3 +351,490 @@ TEST_CASE("society after geological time (diagnostic)" * doctest::skip()) {
     }
     std::printf("done at %.1f years\n", sim.time_years() - t0);
 }
+
+TEST_CASE("Promises: each gift is unique and every season counts") {
+    Society s;
+    s.groups.emplace_back();
+    auto &g = s.groups.front();
+    g.population = 100;
+    g.survival.home = Home::Band;
+    for (int i : {-1, 3, 0, 0, 1}) s.begin_promise(i, 0);
+    CHECK(s.mana == Promises::gift);
+    for (int j = 0; j < 21; ++j) s.judge_season(j < 2, j);
+    CHECK(s.promises.seasons[0] == 0xffffc);
+    CHECK(s.promises.kept == 1);
+    CHECK(s.mana == Promises::gift);  // no weather contribution
+    CHECK(s.record.back().cause_record == s.record.front().id);
+    s.begin_promise(0, 21);
+    CHECK_FALSE(s.promises.active());
+    s.begin_promise(1, 21);
+    for (int j = 0; j < 20; ++j) {
+        if (j == 17) g.survival.home = Home::Village;
+        s.judge_season(false, 22 + j);
+    }
+    CHECK(s.promises.hits(1) == 3);
+    CHECK(s.promises.kept == 1);
+    s.begin_promise(2, 42);
+    CHECK(s.promises.target == 102);
+    s.promises.food[2] = 1.0;
+    for (int j = 0; j < 20; ++j) {
+        if (j == 12) g.population = 102;
+        s.judge_season(false, 43 + j);
+    }
+    CHECK(s.promises.kept == 5);
+    CHECK(s.mana == 4 * Promises::gift);
+}
+
+TEST_CASE("Promises: fast play and a mid-promise save judge the same seasons") {
+    Simulation a, b;
+    committed(a);
+    auto c = Command::of(CommandType::Promise);
+    c.act = 0;
+    a.apply(c);
+    run_years(a, 2);
+    REQUIRE(a.society().promises.active());
+    REQUIRE(a.society().promises.elapsed > 0);
+    auto bytes = a.save();
+    std::string error;
+    REQUIRE(b.load(bytes.data(), bytes.size(), error));
+    CHECK(a.state_hash() == b.state_hash());
+    ByteWriter tail;
+    a.society().save_traces(tail);
+    a.society().flame.save(tail);
+    a.society().shared_fire.save(tail);
+    a.society().flame.trial.save(tail);
+    bytes[bytes.size() - tail.bytes().size() - 1] = 127;  // invalid founding record
+    CHECK_FALSE(b.load(bytes.data(), bytes.size(), error));
+    CHECK(a.state_hash() == b.state_hash());
+    run_years(a, 4);
+    run_years(b, 4);
+    CHECK(a.society().promises.elapsed == 20);
+    CHECK(a.state_hash() == b.state_hash());
+    std::printf("Seed 1: %d/20 seasons fed, %.0f people, %zu groups\n",
+                a.society().promises.hits(0), a.society().population(), a.society().groups.size());
+}
+
+TEST_CASE("Promises: next season lands on exactly one result at any speed") {
+    Simulation sim;
+    committed(sim);
+    sim.apply(Command::set_speed(kTop));
+    sim.apply(Command::of(CommandType::RunToEvent));
+    const auto first = sim.society().season;
+    const double initial = sim.society().population();
+    int fed = 0, villages = 0, growth = 0;
+    for (int j = 1; j <= 20; ++j) {
+        sim.apply(Command::of(CommandType::NextSeason));
+        sim.step();
+        const auto &s = sim.society();
+        REQUIRE(sim.paused());
+        CHECK_FALSE(s.run_to_event);
+        REQUIRE(s.season == first + j);
+        fed += s.last_hunger_years < s.season_start_years;
+        villages += std::any_of(s.groups.begin(), s.groups.end(), [](const Group &g) { return !g.survival.mobile(); });
+        growth += s.population() >= std::ceil(initial * 1.02);
+    }
+    std::printf("Seed 1 opening, hands off: %d fed, %d village, %d growth, %.1f to %.1f people\n",
+                fed, villages, growth, initial, sim.society().population());
+}
+
+TEST_CASE("Promises: compare a weather intervention with restraint from the same save") {
+    Simulation a;
+    committed(a);
+    a.apply(Command::of(CommandType::Promise));
+    const auto start = a.save();
+    // Seed 1: calling rain over the first group immediately costs food.
+    // Waiting twelve seasons before calling it helps instead.
+    for (int delay : {-1, 0, 12}) {
+        Simulation b;
+        std::string error;
+        REQUIRE(b.load(start.data(), start.size(), error));
+        for (int j = 0; j < Promises::duration; ++j) {
+            if (j == delay) {
+                REQUIRE_FALSE(b.society().groups.empty());
+                const auto place = b.grid().center(b.society().groups.front().cell);
+                b.apply(Command::rain(place));
+            }
+            b.apply(Command::of(CommandType::NextSeason));
+        }
+        const auto &p = b.society().promises;
+        CHECK(p.elapsed == Promises::duration);
+        CHECK(p.kept == 1);
+        CHECK(p.earned_bonus(0) == (delay == 12));
+        if (delay < 0) CHECK(p.food[0] == 0.0);
+        if (delay == 0) CHECK(p.food[0] < 0.0);
+        if (delay == 12) CHECK(p.food[0] >= 1.0);
+        std::printf("Rain after %d seasons (-1 for none): %+.3f person-months, %d good seasons, bonus %d\n",
+                    delay, p.food[0], p.hits(0), p.earned_bonus(0));
+    }
+}
+
+TEST_CASE("Steered weather: one price and one destination from preview through save") {
+    Simulation sim;
+    committed(sim);
+    const auto at = sim.grid().center(sim.society().groups.front().cell);
+    const auto normal = sim.preview_weather(WeatherTool::Rain, at);
+    const double start = sim.society().mana;
+    auto turned = sim.preview_weather(WeatherTool::Rain, at, -1);
+    CHECK(turned.cost == normal.cost + kTurnCost);
+    CHECK_FALSE(turned.affordable);
+    sim.apply(Command::rain(at, -1));
+    sim.apply(Command::clear_skies(at, 2));
+    CHECK(sim.society().events.empty());
+    CHECK(sim.society().mana == start);
+    CHECK(sim.society().weather_traces.empty());
+    sim.apply(Command::of(CommandType::Promise));
+    turned = sim.preview_weather(WeatherTool::Rain, at, -1);
+    const auto right = sim.preview_weather(WeatherTool::Rain, at, 1);
+    REQUIRE(turned.valid);
+    CHECK(turned.affordable);
+    CHECK(turned.turn == -1);
+    CHECK(angle_between(normal.downwind, turned.downwind) > 0.01);
+    CHECK(angle_between(turned.downwind, right.downwind) > 0.01);
+    CHECK(angle_between(at, normal.downwind) == doctest::Approx(angle_between(at, right.downwind)));
+    CHECK(sim.society().weather_traces.empty());
+    sim.apply(Command::rain(at, -1));
+    REQUIRE(sim.society().events.size() == 2);
+    CHECK(sim.society().mana == start + Promises::gift - turned.cost);
+    CHECK(length(sim.society().events.back().center - turned.downwind) < 1e-8);
+    REQUIRE(sim.society().weather_traces.size() == 1);
+    const auto bytes = sim.save();
+    Simulation other;
+    std::string error;
+    REQUIRE(other.load(bytes.data(), bytes.size(), error));
+    for (int i = 0; i < 8; ++i) {
+        sim.apply(Command::of(CommandType::NextSeason));
+        other.apply(Command::of(CommandType::NextSeason));
+    }
+    CHECK(other.state_hash() == sim.state_hash());
+    const auto &s = sim.society();
+    REQUIRE(s.events.empty());
+    const auto &trace = s.weather_traces.front();
+    REQUIRE_FALSE(trace.changes.empty());
+    CHECK(trace.turn == -1);
+    double food = 0;
+    for (const auto &change : trace.changes) food += change.local + change.downwind;
+    CHECK(food == doctest::Approx(s.promises.food[0]));
+    auto saved = sim.save();
+    REQUIRE(other.load(saved.data(), saved.size(), error));
+    CHECK(other.state_hash() == sim.state_hash());
+    saved.pop_back();
+    CHECK_FALSE(other.load(saved.data(), saved.size(), error));
+    CHECK(other.state_hash() == sim.state_hash());
+}
+
+TEST_CASE("Weather trace follows a group and remembers its first site") {
+    WeatherTrace trace;
+    Group g;
+    g.id = 7;
+    g.cell = 80;
+    g.population = 91;
+    g.place = "the old ford";
+    trace.credit(g, true, -8);
+    g.cell = 30;
+    g.population = 85;
+    g.place = "the hills";
+    trace.credit(g, false, 2);
+    g.id = 9;
+    g.cell = 80;
+    trace.credit(g, false, 12);
+    REQUIRE(trace.changes.size() == 2);
+    const auto &a = trace.changes.front();
+    CHECK(a.cell == 80);
+    CHECK(a.place == "the old ford");
+    CHECK(a.population == 91);
+    CHECK(a.local == 2);
+    CHECK(a.downwind == -8);
+    CHECK(trace.changes.back().group == 9);
+}
+
+TEST_CASE("Steered weather: rain at Lilada can spare the river at Peikai") {
+    Simulation sim;
+    committed(sim);
+    for (int i = 0; i < 800; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    const auto &groups = sim.society().groups;
+    const auto site = std::find_if(groups.begin(), groups.end(), [](const Group &g) { return g.id == 4; });
+    REQUIRE(site != groups.end());
+    REQUIRE(site->place.find("Lilada") != std::string::npos);
+    const auto at = sim.grid().center(site->cell);
+    const auto start = sim.save();
+    const auto before = sim.state_hash();
+    const auto typical = sim.preview_weather(WeatherTool::Rain, at);
+    CHECK(typical.river_group == 6);
+    CHECK(typical.river_change < -0.04);
+    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 6);
+    CHECK(sim.state_hash() == before);
+    for (int turn : {-1, 0, 1}) {
+        Simulation branch;
+        std::string error;
+        REQUIRE(branch.load(start.data(), start.size(), error));
+        branch.apply(Command::rain(at, turn));
+        for (int j = 0; j < 4; ++j) branch.apply(Command::of(CommandType::NextSeason));
+        REQUIRE(branch.society().weather_traces.size() == 1);
+        const auto &trace = branch.society().weather_traces.front();
+        auto impact = [&](int id) {
+            for (const auto &c : trace.changes)
+                if (c.group == id) return c.local + c.downwind;
+            return 0.0;
+        };
+        CHECK(impact(8) > 50.0);
+        if (turn == 0) CHECK(impact(6) < -140.0);
+        else CHECK(impact(6) == 0.0);
+        if (turn == 1) CHECK(impact(12) < -40.0);
+        else CHECK(impact(12) == 0.0);
+    }
+}
+
+TEST_CASE("Weather traces keep the latest six storms and their records") {
+    Simulation sim;
+    committed(sim);
+    for (int i = 0; i < 800; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    const auto &s = sim.society();
+    REQUIRE_FALSE(s.groups.empty());
+    const auto at = sim.grid().center(s.groups.front().cell);
+    sim.apply(Command::rain(at));
+    REQUIRE(s.weather_traces.size() == 1);
+    const auto oldest = s.weather_traces.front().record;
+    for (int i = 0; i < 6; ++i) sim.apply(Command::clear_skies(at, 1));
+    REQUIRE(s.weather_traces.size() == 6);
+    CHECK(s.weather_traces.front().record > oldest);
+    CHECK(s.weather_traces.back().tool == WeatherTool::ClearSkies);
+    const auto bytes = sim.save();
+    Simulation other;
+    std::string error;
+    REQUIRE(other.load(bytes.data(), bytes.size(), error));
+    CHECK(other.state_hash() == sim.state_hash());
+    Society busy = other.society();
+    for (size_t i = 0; i < society::kMaxRecord * 2; ++i) busy.add(RecordEntry{});
+    CHECK(busy.record.size() == society::kMaxRecord);
+    for (const auto &t : busy.weather_traces) CHECK(busy.entry(t.record) != nullptr);
+}
+
+namespace {
+Command torch(int id, bool pass = false) {
+    auto c = Command::of(pass ? CommandType::PassFlame : CommandType::LightFlame);
+    c.act = id;
+    return c;
+}
+}  // namespace
+
+TEST_CASE("Flame: a third path can beat both forecasts but leave a shore empty") {
+    Simulation sim;
+    committed(sim);
+    const auto &s = sim.society();
+    const auto next = Command::of(CommandType::NextSeason);
+    auto challenge = Command::of(CommandType::ThirdPath);
+    challenge.act = 6;
+    challenge.text = "the coast of Lilada";
+    challenge.brush.center = Vec3{1, 0, 0};
+    sim.apply(challenge);
+    CHECK(s.flame.trial.forecast == -1);
+    for (int i = 0; i < 30; ++i) sim.apply(next);
+    sim.apply(torch(0));
+    for (int i = 0; i < 12; ++i) sim.apply(next);
+    REQUIRE(s.flame.branches.size() == 2);
+    for (int invalid : {-1, 8}) {
+        auto bad = challenge;
+        bad.act = invalid;
+        sim.apply(bad);
+        CHECK(s.flame.trial.forecast == -1);
+    }
+    const int initial = s.flame.fed;
+    sim.apply(challenge);
+    REQUIRE(s.flame.trial.running());
+    auto again = challenge;
+    again.act = 0;
+    sim.apply(again);
+    CHECK(s.flame.trial.forecast == 6);
+    Simulation rain;
+    auto bytes = sim.save();
+    std::string error;
+    REQUIRE(rain.load(bytes.data(), bytes.size(), error));
+    rain.apply(Command::rain(sim.grid().center(s.groups.front().cell)));
+    for (int i = 0; i < 7; ++i) {
+        sim.apply(next);
+        rain.apply(next);
+    }
+    CHECK(s.flame.trial.record == -1);
+    bytes = rain.save();
+    Simulation resumed;
+    REQUIRE(resumed.load(bytes.data(), bytes.size(), error));
+    CHECK(resumed.state_hash() == rain.state_hash());
+    const auto intact = resumed.state_hash();
+    bytes.back() = 0x7f;  // predicted site must stay on the unit sphere
+    CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
+    CHECK(resumed.state_hash() == intact);
+    for (auto *world : {&sim, &rain, &resumed}) {
+        world->apply(Command::of(CommandType::FlameYear));
+        const auto &fire = world->society().flame;
+        CHECK(world->paused());
+        CHECK(fire.elapsed == 20);
+        CHECK(fire.trial.record >= 0);
+        CHECK(fire.trial.score() == fire.fed - initial);
+        const auto result = fire.trial.record;
+        world->apply(again);
+        world->apply(next);
+        CHECK(fire.trial.record == result);
+        CHECK(fire.trial.forecast == 6);
+    }
+    CHECK(resumed.state_hash() == rain.state_hash());
+    CHECK(s.flame.trial.score() == 6);
+    CHECK(s.flame.new_camp());
+    CHECK(rain.society().flame.trial.score() == 8);
+    CHECK_FALSE(rain.society().flame.new_camp());
+    CHECK(rain.society().flame.trial.place == challenge.text);
+    CHECK(resumed.society().flame.trial.site.x == 1);
+    auto final = rain.save();
+    REQUIRE(resumed.load(final.data(), final.size(), error));
+    CHECK(resumed.state_hash() == rain.state_hash());
+}
+
+TEST_CASE("Flame: a new branch stops the year, the fire travels only with kin") {
+    Simulation sim;
+    committed(sim);
+    const auto &s = sim.society();
+    for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    const auto untouched = sim.state_hash();
+    sim.apply(torch(-1));
+    sim.apply(torch(0, true));
+    sim.apply(Command::of(CommandType::FlameYear));
+    CHECK(sim.state_hash() == untouched);
+    sim.apply(torch(0));
+    REQUIRE(s.flame.active());
+    sim.apply(Command::of(CommandType::FlameYear));
+    CHECK(sim.paused());
+    REQUIRE(s.flame.elapsed == 1);
+    REQUIRE(s.flame.branches.size() == 2);
+    const auto child = s.flame.branches[1].id;
+    CHECK(s.flame.branches[1].parent == 0);
+    CHECK(s.flame.branches[1].born == 1);
+    CHECK(s.flame.branches[1].carried == 0);
+    sim.apply(torch(child, true));
+    CHECK(s.flame.bearer == 0);
+    sim.apply(Command::of(CommandType::FlameYear));
+    REQUIRE(s.flame.elapsed == 4);
+    sim.apply(torch(1, true));
+    sim.apply(torch(child));
+    CHECK(s.flame.bearer == 0);
+    sim.apply(torch(child, true));
+    CHECK(s.flame.bearer == child);
+    CHECK(s.flame.need_for(child) == 0.8);
+    CHECK(s.flame.need_for(0) == 1);
+    const auto bytes = sim.save();
+    Simulation copy;
+    std::string error;
+    REQUIRE(copy.load(bytes.data(), bytes.size(), error));
+    CHECK(copy.state_hash() == sim.state_hash());
+    for (int i = 0; i < 98; ++i) {
+        for (auto *p : {&sim, &copy}) p->apply(Command::of(CommandType::NextSeason));
+    }
+    CHECK(copy.state_hash() == sim.state_hash());
+    CHECK(s.flame.verdict >= 0);
+    CHECK(s.flame.need_for(child) == 1);
+    CHECK(s.flame.elapsed == Flame::duration);
+    CHECK(s.flame.branches[1].carried == 96);
+    const auto settled = copy.state_hash();
+    CHECK_FALSE(copy.load(bytes.data(), bytes.size() - 1, error));
+    CHECK(copy.state_hash() == settled);
+    const auto end = sim.save();
+    REQUIRE(copy.load(end.data(), end.size(), error));
+    CHECK(copy.state_hash() == sim.state_hash());
+    copy.apply(torch(1));
+    CHECK(copy.society().flame.elapsed == 0);
+    CHECK(copy.society().flame.branches.size() == 1);
+}
+
+TEST_CASE("Flame: the timing of the handoff changes the next generation") {
+    Simulation sim;
+    committed(sim);
+    for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    sim.apply(torch(0));
+    const auto start = sim.save();
+    for (int handoff : {4, 8, 100}) {
+        Simulation path;
+        std::string error;
+        REQUIRE(path.load(start.data(), start.size(), error));
+        const auto &s = path.society();
+        const auto &fire = s.flame;
+        double before = 0;
+        for (int t = 0; t < Flame::duration; ++t) {
+            if (t >= handoff && t >= fire.ready) {
+                int id = 0;
+                for (const auto &b : fire.branches)
+                    if (b.carried < people::kSeasons) {
+                        id = b.id;
+                        break;
+                    }
+                if (id != fire.bearer) path.apply(torch(id, true));
+            }
+            before = s.mana;
+            path.apply(Command::of(CommandType::NextSeason));
+        }
+        CHECK(fire.elapsed == Flame::duration);
+        CHECK(fire.fed == (handoff == 4 ? 89 : handoff == 8 ? 90 : 91));
+        CHECK(fire.shared() == (handoff == 100 ? 1 : 5));
+        CHECK(s.mana == before + (handoff == 8 ? Flame::reward : 0));
+        CHECK_FALSE(fire.active());
+    }
+}
+
+TEST_CASE("Shared fire: a new village returns food to the homeland over a real route") {
+    Simulation sim;
+    committed(sim);
+    for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    sim.apply(torch(0));
+    const auto &s = sim.society();
+    const auto &f = s.flame;
+    for (int t = 0; t < Flame::duration; ++t) {
+        if (t >= 8 && t >= f.ready) {
+            int id = 0;
+            for (const auto &b : f.branches)
+                if (b.carried < people::kSeasons) {
+                    id = b.id;
+                    break;
+                }
+            if (id != f.bearer) sim.apply(torch(id, true));
+        }
+        sim.apply(Command::of(CommandType::NextSeason));
+    }
+    const auto &m = s.shared_fire;
+    REQUIRE(m.active(s.season));
+    CHECK(m.source == f.verdict);
+    CHECK(m.homes.size() == 5);
+    CHECK_FALSE(m.member(1));
+    CHECK(m.ends - s.season == Flame::duration);
+    const auto quiet = sim.save();
+    Simulation copy;
+    std::string error;
+    REQUIRE(copy.load(quiet.data(), quiet.size(), error));
+    CHECK(copy.state_hash() == sim.state_hash());
+    for (int i = 0; i < 89; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    REQUIRE(m.gifts == 1);
+    CHECK(m.from == 3);
+    CHECK(m.to == 0);
+    CHECK(m.sent > m.arrived);
+    CHECK(m.arrived > 10);
+    const auto r = std::find_if(s.routes.begin(), s.routes.end(), [&](const auto &route) { return route.id == m.route; });
+    REQUIRE(r != s.routes.end());
+    CHECK(m.path == r->path);
+    CHECK(m.arrived == doctest::Approx(m.sent * r->delivered));
+    CHECK(m.first_arrived == m.arrived);
+    CHECK(m.first_sent == m.sent);
+    CHECK(std::any_of(s.voices.begin(), s.voices.end(), [](const auto &v) {
+        return v.group == 0 && v.topic == VoiceTopic::Trade && v.text.find("empty bowl") != std::string::npos;
+    }));
+    const auto record = std::find_if(s.record.begin(), s.record.end(), [&](const auto &e) { return e.id == m.record; });
+    REQUIRE(record != s.record.end());
+    CHECK(record->cause_record == m.source);
+    const auto travelled = sim.save();
+    REQUIRE(copy.load(travelled.data(), travelled.size(), error));
+    CHECK(copy.state_hash() == sim.state_hash());
+    CHECK_FALSE(copy.load(travelled.data(), travelled.size() - 1, error));
+    CHECK(copy.state_hash() == sim.state_hash());
+    const auto first = m.path;
+    for (int i = 0; i < 11; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    CHECK_FALSE(m.active(s.season));
+    CHECK(m.path == first);
+    const auto total = m.arrived;
+    for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    CHECK(m.arrived == total);
+}
