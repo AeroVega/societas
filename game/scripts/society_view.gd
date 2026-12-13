@@ -2428,7 +2428,7 @@ func _sync_drift(state: Dictionary) -> void:
 		if bits & 4:
 			what.append("where they build")
 		lines.append("Living differently (%s) since year %d" % [", ".join(what), Game.part2_year(float(g["diverged_since"]))])
-		lines.append("The record (Y) tells of it")
+		lines.append(Controls.text("The record ({record}) tells of it"))
 		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([g["direction"]]), _exaggeration(), main.region_view.active)
 		_drift.append({"badge": panel, "anchor": placed[0] if placed.size() > 0 else (g["direction"] as Vector3),
 			"info": {"icon": "split", "colour": col, "title": "Drifting apart", "lines": lines}})
@@ -2550,7 +2550,7 @@ func _sync_war(state: Dictionary) -> void:
 		]
 		if int(c["war_left_a"]) + int(c["war_left_b"]) > 0:
 			lines.append("Villages left: %d of %s, %d of %s" % [int(c["war_left_a"]), na, int(c["war_left_b"]), nb])
-		lines.append("The record (Y) tells how it began")
+		lines.append(Controls.text("The record ({record}) tells how it began"))
 		var at: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([c["war_place"]]), _exaggeration(), close)
 		_war_badges.append({"badge": panel, "anchor": at[0] if at.size() > 0 else (c["war_place"] as Vector3),
 			"info": {"icon": "war", "colour": WAR_RED, "title": "War", "lines": lines}})

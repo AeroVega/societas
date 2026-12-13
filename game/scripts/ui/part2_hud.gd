@@ -165,7 +165,8 @@ func _build_corner() -> void:
 	_mana_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
 	_mana.custom_minimum_size.x = 76
 	row.add_child(UiIcons.solid(_mana))
-	_view_button = UiIcons.button("planet", "Planet view (G)", func(): main.toggle_region_view())
+	_view_button = UiIcons.button("planet", "", func(): main.toggle_region_view())
+	Controls.tip(_view_button, "Planet view ({toggle_close_up})")
 	row.add_child(UiIcons.solid(_view_button))
 	_view_menu = MenuButton.new()
 	_view_menu.text = "View"
@@ -177,7 +178,7 @@ func _build_corner() -> void:
 	popup.add_separator()
 	for i in VIEW_TOGGLES.size():
 		popup.add_check_item(VIEW_TOGGLES.values()[i], 100 + i)
-	popup.add_item("Hide interface (F10)", 200)
+	popup.add_item("Hide interface", 200)
 	popup.about_to_popup.connect(refresh_view_menu)
 	popup.id_pressed.connect(func(id: int):
 		if id == 200:
@@ -186,8 +187,8 @@ func _build_corner() -> void:
 			main.toggle_view(VIEW_TOGGLES.keys()[id - 100])
 		else:
 			main.set_overlay(id))
-	row.add_child(UiIcons.solid(UiIcons.button("record", "Record (Y): what happened, and why", func(): main.toggle_history(), "Record")))
-	row.add_child(UiIcons.solid(UiIcons.button("voices", "Chronicles (L): what the people say", func(): main.toggle_chronicles())))
+	row.add_child(UiIcons.solid(Controls.tip(UiIcons.button("record", "", func(): main.toggle_history(), "Record"), "Record ({record}): what happened, and why")))
+	row.add_child(UiIcons.solid(Controls.tip(UiIcons.button("voices", "", func(): main.toggle_chronicles()), "Chronicles ({chronicles}): what the people say")))
 	row.add_child(UiIcons.solid(UiIcons.button("layers", "Population and food trends", toggle_trends, "Trends")))
 
 
@@ -217,12 +218,12 @@ func _build_tools() -> void:
 		_tool_tabs.add_child(row)
 	var rules: Dictionary = SimCore.society_rules()
 	var defs := [
-		["rain", "Rain", 0, "R", int(rules["tools"][0]["cost"]), "Rain (R): half a year of rain over a region. Waters fields; too much floods rivers; the air downwind dries."],
-		["sun", "Clear skies", 1, "C", int(rules["tools"][1]["cost"]), "Clear skies (C): half a year of sun. Brings a flood down; can parch fields; the rain falls downwind."],
-		["river", "Move a river", main.RIVER_TOOL, "W", int(rules["river"]["cost"]), "Move a river (W): for good. New land gets its water; the old bed dries."],
-		["sculpt", "Shape the land", main.SHAPE_TOOL, "E", -1, "Shape the land (E): raise or cut one district and the ground around it. X: raise or lower; [ ]: how far. Costs by the ground moved. What people do with it is theirs."],
-		["salt", "Lay bare salt", main.REVEAL_TOOL, "T", int(rules["ground"]["reveal_cost"]), "Lay bare salt (T): only where the planet holds it, in a closed hollow in dry country. Nowhere else, and then free."],
-		["volcano", "Ease the ground", main.EASE_TOOL, "Q", -1, "Ease the ground (Q): bleed the strain from a restless volcano or fault near the pointer, so the eruption or earthquake building there never comes. Costs more the sooner it would. The people feel only small tremors."],
+		["rain", "Rain", 0, "", int(rules["tools"][0]["cost"]), "Rain: half a year of rain over a region. Waters fields; too much floods rivers; the air downwind dries."],
+		["sun", "Clear skies", 1, "", int(rules["tools"][1]["cost"]), "Clear skies: half a year of sun. Brings a flood down; can parch fields; the rain falls downwind."],
+		["river", "Move a river", main.RIVER_TOOL, "", int(rules["river"]["cost"]), "Move a river: for good. New land gets its water; the old bed dries."],
+		["sculpt", "Shape the land", main.SHAPE_TOOL, "", -1, "Shape the land: raise or cut one district and the ground around it. {tool_flip}: raise or lower; {tool_less} {tool_more} or Ctrl-wheel: how far. Costs by the ground moved. What people do with it is theirs."],
+		["salt", "Lay bare salt", main.REVEAL_TOOL, "", int(rules["ground"]["reveal_cost"]), "Lay bare salt: only where the planet holds it, in a closed hollow in dry country. Nowhere else, and then free."],
+		["volcano", "Ease the ground", main.EASE_TOOL, "", -1, "Ease the ground: bleed the strain from a restless volcano or fault near the pointer, so the eruption or earthquake building there never comes. Costs more the sooner it would. The people feel only small tremors."],
 	]
 	var tips := [
 		"Warm a cold growing season by up to 5°C. Winds carry 15% of the rain away.",
@@ -235,7 +236,9 @@ func _build_tools() -> void:
 	for d in defs:
 		var tool: int = d[2]
 		var label := "%s  %d" % [d[1], d[4]] if int(d[4]) >= 0 else String(d[1])
-		var b := UiIcons.button(d[0], d[5], func(): main.set_tool(tool if main.weather_tool != tool else -1), label, 20.0)
+		var b := UiIcons.button(d[0], "", func(): main.set_tool(tool if main.weather_tool != tool else -1), label, 20.0)
+		# Standard Controls: the tool's slot key, the same slot as its kind of power before the age of life.
+		Controls.tip(b, "{tool_%d}  ·  %s" % [main.slot_of_tool(tool) + 1, d[5]])
 		b.toggle_mode = true
 		_tool_tabs.get_child(TOOL_TABS[tool]).add_child(b)
 		_tools.append(b)
@@ -248,9 +251,9 @@ func _build_tools() -> void:
 		for turn in [-1, 0, 1]:
 			var button := UiTheme.button(["Left", "Wind", "Right"][turn + 1], func(): main.set_wind_turn(turn), true)
 			button.focus_mode = Control.FOCUS_NONE
-			button.tooltip_text = "Follow the prevailing wind (X)" if turn == 0 else (
+			Controls.tip(button, "Follow the prevailing wind ({tool_flip})" if turn == 0 else (
 				"Turn the wind %d° %s for %d extra mana. The second circle moves." %
-				[rules.turn_degrees, "left ([)" if turn < 0 else "right (])", rules.turn_cost])
+				[rules.turn_degrees, "left ({tool_less})" if turn < 0 else "right ({tool_more})", rules.turn_cost]))
 			wind.add_child(button)
 			_wind_buttons.append(button)
 	_tool_tabs.tab_changed.connect(func(tab: int):
@@ -281,7 +284,7 @@ func _build_layer() -> void:
 	_layer_name = Label.new()
 	_layer_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_layer_name)
-	head.add_child(UiIcons.button("close", "Back to true colour (1)", func(): main.set_overlay(0), "", 14.0))
+	head.add_child(Controls.tip(UiIcons.button("close", "", func(): main.set_overlay(0), "", 14.0), "Back to true colour ({map_view_1})"))
 	col.add_child(head)
 	layer_legend = VBoxContainer.new()
 	col.add_child(layer_legend)
@@ -303,7 +306,7 @@ func _build_readings() -> void:
 	row.add_child(_bowl_button)
 	_flame_button = UiIcons.solid(UiTheme.button("Carry the flame", toggle_flame))
 	_flame_button.add_theme_color_override("font_color", Color("ffa273"))
-	_flame_button.tooltip_text = "Follow one community and its descendants for 25 years. Choose who carries the fire. (B)"
+	Controls.tip(_flame_button, "Follow one community and its descendants for 25 years. Choose who carries the fire. ({flame})")
 	row.add_child(_flame_button)
 	_weather_button = UiIcons.solid(UiTheme.button("Weather history", toggle_weather))
 	_weather_button.tooltip_text = "See which communities gained food or lost it and follow them to their new homes."
@@ -656,7 +659,7 @@ func update(state: Dictionary, now := false) -> void:
 	var mana: float = so.get("mana", 0.0)
 	_mana_label.text = "%d" % int(mana)
 	_mana.tooltip_text = _mana_tip(so)
-	_view_button.tooltip_text = "Planet view (G)" if main.region_view.active else "Close up (G)"
+	Controls.tip(_view_button, "Planet view ({toggle_close_up})" if main.region_view.active else "Close up ({toggle_close_up})")
 	(_view_button.get_meta("icon") as UiIcons.IconView).set_kind("planet" if main.region_view.active else "close_view")
 	for i in _tools.size():
 		_tools[i].disabled = mana < main.tool_cost(i)
@@ -967,7 +970,7 @@ func _update_card(state: Dictionary) -> void:
 				_card_key = ""
 				_update_card(main.state), "", 16.0))
 	head.add_child(UiIcons.button("show", "Look at them", func(): main.show_problem(p.get("heart", p["direction"])), "", 16.0))
-	head.add_child(UiIcons.button("close", "Close (Esc)", func(): pin_people(-1), "", 16.0))
+	head.add_child(Controls.tip(UiIcons.button("close", "", func(): pin_people(-1), "", 16.0), "Close ({cancel})"))
 	_card_box.add_child(head)
 	# How they live, and how many.
 	_card_box.add_child(_fact(WAY_ICONS[clampi(int(p["way"]), 0, 4)], "%s · %s" % [WAY_WORDS[clampi(int(p["way"]), 0, 4)],
@@ -1004,8 +1007,8 @@ func _update_card(state: Dictionary) -> void:
 	_card.call_deferred("reset_size")
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 6)
-	foot.add_child(UiIcons.button("voices", "Chronicles (L)", func(): main.toggle_chronicles(), "Voices"))
-	foot.add_child(UiIcons.button("record", "Record (Y)", func(): main.toggle_history(), "Record"))
+	foot.add_child(Controls.tip(UiIcons.button("voices", "", func(): main.toggle_chronicles(), "Voices"), "Chronicles ({chronicles})"))
+	foot.add_child(Controls.tip(UiIcons.button("record", "", func(): main.toggle_history(), "Record"), "Record ({record})"))
 	_card_box.add_child(foot)
 
 
@@ -1304,7 +1307,7 @@ func _update_preview(state: Dictionary) -> void:
 	head.add_child(title)
 	if not river:
 		var wind: String = ["Wind left", "Prevailing wind", "Wind right"][main.wind_turn + 1]
-		head.add_child(_muted("%s   ·   [ ] turn   ·   X reset" % wind))
+		head.add_child(_muted(Controls.text("%s   ·   {tool_less} {tool_more} turn   ·   {tool_flip} reset") % wind))
 	if river:
 		# The one tool that can't be taken back: said where the player decides.
 		var tag := Label.new()
@@ -1323,7 +1326,7 @@ func _update_preview(state: Dictionary) -> void:
 		_preview_box.add_child(_muted("%d months  ·  %d km  ·  %+.1f°C  ·  %s  ·  %s downwind" % [
 			rule.years * 12, rule.radius_km, rule.warm_c, moisture, "Drier" if rule.rain_mm > 0 else "Wetter"]))
 	if main.rain_hover == Vector3.ZERO:
-		_preview_box.add_child(_muted("Point at the land · Esc cancels"))
+		_preview_box.add_child(_muted(Controls.text("Point at the land · {cancel} or right-click cancels")))
 	elif turning:
 		_preview_box.add_child(_muted("Checking the new wind direction…"))
 	elif not valid:
@@ -1392,7 +1395,7 @@ func _update_preview(state: Dictionary) -> void:
 			actions.add_child(UiTheme.button("Return to source", func(): main.show_problem(pv.direction)))
 			actions.add_child(UiTheme.button("Cancel", func(): main.set_tool(-1)))
 		else:
-			var hint := "Click to pay   ·   Esc cancels" if river else "Click to pay   ·   Shift-click to pin and compare winds   ·   Esc cancels"
+			var hint := Controls.text("Click to pay   ·   {cancel} cancels" if river else "Click to pay   ·   Shift-click to pin and compare winds   ·   {cancel} cancels")
 			_preview_box.add_child(_muted(hint + ("" if pv.get("affordable", true) else " · not enough mana")))
 	if not UiMotion.is_shown(_preview):
 		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
@@ -1427,7 +1430,7 @@ func _ease_preview(state: Dictionary) -> void:
 	head.add_child(cost)
 	_preview_box.add_child(head)
 	if not hovering:
-		_preview_box.add_child(_muted("Point at a volcano or a fault line in the known land · Esc cancels"))
+		_preview_box.add_child(_muted(Controls.text("Point at a volcano or a fault line in the known land · {cancel} cancels")))
 	elif not pv.get("valid", false):
 		_preview_box.add_child(_muted("Not here: " + String(pv.get("reason", ""))))
 		_preview_box.add_child(_muted("Nothing is paid"))
@@ -1440,7 +1443,7 @@ func _ease_preview(state: Dictionary) -> void:
 		var years := maxf(0.0, float(pv.get("next_years", 0.0)) - float(state.get("era_years", 0.0)))
 		var when := "within a lifetime" if years < 60.0 else ("within a few lifetimes" if years < 250.0 else "far off, but building")
 		_preview_box.add_child(_muted("It would come %s · it costs more the sooner it would come" % when))
-		_preview_box.add_child(_muted("Click to pay · Esc cancels" + ("" if pv.get("affordable", true) else " · not enough mana")))
+		_preview_box.add_child(_muted(Controls.text("Click to pay · {cancel} cancels") + ("" if pv.get("affordable", true) else " · not enough mana")))
 	if not UiMotion.is_shown(_preview):
 		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
 
@@ -1485,10 +1488,10 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 		_preview_box.add_child(_muted("Outlined in white: the %d %s in the known land where salt lies in a dry closed hollow" % [places, "place" if places == 1 else "places"]
 			if places > 0 else "Nowhere in the known land holds salt in a dry closed hollow"))
 	if not hovering:
-		_preview_box.add_child(_muted("Point at the land · " + ("X raise or lower · [ ] how far · " if shape else "") + "Esc cancels"))
+		_preview_box.add_child(_muted(Controls.text("Point at the land · " + ("{tool_flip} raise or lower · {tool_less} {tool_more} how far · " if shape else "") + "{cancel} cancels")))
 	elif not pv.get("valid", false):
 		_preview_box.add_child(_muted(("Not here: " if shape else "No salt here: ") + String(pv.get("reason", ""))))
-		_preview_box.add_child(_muted("Nothing is paid" + (" · X raise or lower · [ ] how far" if shape else "")))
+		_preview_box.add_child(_muted(Controls.text("Nothing is paid" + (" · {tool_flip} raise or lower · {tool_less} {tool_more} how far" if shape else ""))))
 	else:
 		var text := Label.new()
 		text.text = String(pv.get("summary", ""))

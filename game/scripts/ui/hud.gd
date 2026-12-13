@@ -53,6 +53,7 @@ var _legend: VBoxContainer
 var _inspector: PanelContainer
 var _inspector_body: VBoxContainer
 var _help: PanelContainer
+var _help_box: VBoxContainer
 var _busy: PanelContainer
 var _busy_label: Label
 var _busy_back: Button
@@ -344,17 +345,17 @@ func _build_left_panel() -> void:
 	box = _sections[3]
 	var brush_row := HBoxContainer.new()
 	var brush_tips := [
-		"Sculpt (R): left-drag raises, right-drag lowers",
-		"Smooth (M): left-drag smooths, right-drag roughens",
-		"Roughen (T): left-drag roughens, right-drag smooths",
-		"Drag (D): moves the land with the pointer; right-drag spins the globe",
+		"Sculpt ({tool_1}): left-drag raises, right-drag lowers ({tool_flip} swaps them)",
+		"Smooth ({tool_2}): left-drag smooths, right-drag roughens ({tool_flip} swaps them)",
+		"Roughen ({tool_3}): left-drag roughens, right-drag smooths ({tool_flip} swaps them)",
+		"Drag ({tool_4}): moves the land with the pointer; right-drag spins the globe",
 	]
 	for item in [["Sculpt", 0], ["Smooth", 1], ["Roughen", 2], ["Drag", 3]]:
 		var kind: int = item[1]
 		var b := _button(brush_row, item[0], func(): main.set_brush(kind if main.brush_kind != kind else -1), true)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.tooltip_text = brush_tips[kind] + "
-Shift-scroll sizes the brush, Ctrl-scroll sets its strength; middle-drag moves the camera."
+		Controls.tip(b, brush_tips[kind] + "
+Shift-scroll or {tool_less} {tool_more} size the brush, Ctrl-scroll sets its strength; middle-drag moves the camera.")
 		_brush_buttons.append(b)
 	box.add_child(brush_row)
 	_brush_size = _slider(box, "brush_size", "Brush size", 50.0, 3000.0, 10.0,
@@ -364,8 +365,8 @@ Shift-scroll sizes the brush, Ctrl-scroll sets its strength; middle-drag moves t
 		func(v): return _strength_text(v),
 		func(v): _set_strength(v))
 	var undo_row := HBoxContainer.new()
-	_undo_button = _button(undo_row, "Undo (Ctrl+Z)", func(): main.undo())
-	_redo_button = _button(undo_row, "Redo (Ctrl+Y)", func(): main.redo())
+	_undo_button = Controls.caption(_button(undo_row, "", func(): main.undo()), "Undo ({undo})")
+	_redo_button = Controls.caption(_button(undo_row, "", func(): main.redo()), "Redo ({redo})")
 	box.add_child(undo_row)
 	_relief_note = _note(box, "")
 	_build_plates_section(box)
@@ -395,9 +396,10 @@ func _build_water_section(box: VBoxContainer) -> void:
 
 func _build_acts_section(box: VBoxContainer) -> void:
 	var row := HBoxContainer.new()
-	for item in [["Icy comet (C)", 1], ["Volcanic age (V)", 2]]:
+	for item in [["Icy comet ({tool_5})", 1], ["Volcanic age ({tool_6})", 2]]:
 		var kind: int = item[1]
-		var b := _button(row, item[0], func(): main.set_act(kind if main.act_kind != kind else 0), true)
+		var b := _button(row, "", func(): main.set_act(kind if main.act_kind != kind else 0), true)
+		Controls.caption(b, item[0])
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_act_buttons.append(b)
 	_act_buttons[0].tooltip_text = "Brings about 25 m of water (the whole planet's worth), leaves a crater and a short warm pulse."
@@ -427,7 +429,8 @@ func _build_plates_section(box: VBoxContainer) -> void:
 		var kind: int = main.PLATE_ACT + i
 		var b := _button(row, ["Push", "Split", "Weld", "Plume"][i], func(): main.set_act(kind if main.act_kind != kind else 0), true)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.tooltip_text = PLATE_TIPS[i]
+		var slot: int = main.slot_of_act(kind)
+		Controls.tip(b, PLATE_TIPS[i] + ("\nKey: {tool_%d}" % (slot + 1) if slot >= 0 else ""))
 		_plate_buttons.append(b)
 	box.add_child(row)
 	var rules: Dictionary = SimCore.plate_rules()
@@ -479,7 +482,8 @@ func _build_moon_section(box: VBoxContainer) -> void:
 	_sliders["moon_distance"].set_value_no_signal(60.0)
 	_value_labels["moon_mass"].text = "1.00 × the Moon"
 	_value_labels["moon_distance"].text = "60 planet radii"
-	_moon_strike = _button(_moon_design, "Strike: make this moon (O)", func(): main.set_act(3 if main.act_kind != 3 else 0), true)
+	_moon_strike = _button(_moon_design, "", func(): main.set_act(3 if main.act_kind != 3 else 0), true)
+	Controls.caption(_moon_strike, "Strike: make this moon ({tool_7})")
 	_moon_strike.tooltip_text = "Once in Part 1. Click the globe where the impactor strikes."
 	_act_buttons.append(_moon_strike)
 	_moon_text = _note(box, "")
@@ -510,11 +514,11 @@ func on_act_changed() -> void:
 	var plate: bool = main.act_kind >= main.PLATE_ACT
 	_act_note.visible = main.act_kind > 0 and not plate
 	if main.act_kind > 0 and not plate:
-		_act_note.text = "Click the globe · can't be undone · Esc cancels"
+		_act_note.text = Controls.text("Click the globe · can't be undone · {cancel} or right-click cancels")
 	if _plate_hint:
 		_plate_hint.visible = plate
 		if plate:
-			_plate_hint.text = ("Drag on the globe" if main.act_kind - main.PLATE_ACT < 2 else "Click the globe") + " · Ctrl+Z undoes · Esc puts the tool down"
+			_plate_hint.text = ("Drag on the globe" if main.act_kind - main.PLATE_ACT < 2 else "Click the globe") + Controls.text(" · {undo} undoes · {cancel} puts the tool down")
 
 
 func _water_text(state: Dictionary) -> String:
@@ -626,18 +630,20 @@ func _build_time_bar() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	panel.add_child(row)
-	_pause_button = UiIcons.button("pause", "Pause or resume (Space)", func(): main.toggle_pause())
+	_pause_button = UiIcons.button("pause", "", func(): main.toggle_pause())
+	Controls.tip(_pause_button, "Pause or resume ({pause})")
 	row.add_child(_pause_button)
-	row.add_child(UiIcons.button("slower", "Slower (−)", func(): main.set_speed(maxi(_state.get("speed_index", 3) - 1, 0))))
+	row.add_child(Controls.tip(UiIcons.button("slower", "", func(): main.set_speed(maxi(_state.get("speed_index", 3) - 1, 0))), "Slower ({speed_down})"))
 	_speed_label = Label.new()
 	_speed_label.custom_minimum_size = Vector2(110, 0)
 	_speed_label.clip_text = true
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_speed_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_speed_label)
-	row.add_child(UiIcons.button("faster", "Faster (+)", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, main.max_speed_index()))))
+	row.add_child(Controls.tip(UiIcons.button("faster", "", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, main.max_speed_index()))), "Faster ({speed_up})"))
 	# Part 2: fast-forward and choose when time pauses.
-	_skip_button = UiIcons.button("skip", "Fast-forward to the next event allowed by the bell settings (F)", func(): main.run_to_event())
+	_skip_button = UiIcons.button("skip", "", func(): main.run_to_event())
+	Controls.tip(_skip_button, "Fast-forward to the next event allowed by the bell settings ({run_to_event})")
 	row.add_child(_skip_button)
 	_attention_button = MenuButton.new()
 	_attention_button.flat = false
@@ -673,14 +679,15 @@ func _build_time_bar() -> void:
 	stopped_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stopped_slot.add_child(_stopped_icon)
 	row.add_child(stopped_slot)
-	_hide_hud_button = UiIcons.button("layers", "Hide interface (F10)", main.toggle_interface)
+	_hide_hud_button = UiIcons.button("layers", "", main.toggle_interface)
+	Controls.tip(_hide_hud_button, "Hide interface ({toggle_interface})")
 	row.add_child(_hide_hud_button)
 	time_row = row
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(6, 0)
 	row.add_child(gap)
-	row.add_child(UiIcons.button("help", "Help (H)", toggle_help))
-	row.add_child(UiIcons.button("menu", "Menu (Esc): save, load, options", func(): main.pause_menu.open()))
+	row.add_child(Controls.tip(UiIcons.button("help", "", toggle_help), "Help ({help})"))
+	row.add_child(Controls.tip(UiIcons.button("menu", "", func(): main.pause_menu.open()), "Menu ({cancel}): save, load, options"))
 
 
 # What each layer shows: on the layer's button, not under the bar.
@@ -707,22 +714,22 @@ func _build_overlay_bar() -> void:
 	panel.add_child(col)
 	var row := HBoxContainer.new()
 	for i in Globe.OVERLAYS.size():
-		var b := _button(row, "%d  %s" % [i + 1, Globe.OVERLAYS[i]], func(): main.set_overlay(i), true)
-		b.tooltip_text = OVERLAY_TIPS[i]
+		var b := _button(row, Globe.OVERLAYS[i], func(): main.set_overlay(i), true)
+		Controls.tip(b, OVERLAY_TIPS[i] + " ({map_view_%d})" % (i + 1))
 		_overlay_buttons.append(b)
 	# What the view shows besides the planet.
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(14, 0)
 	row.add_child(gap)
-	for item in [["show_sun", "Sun", "Shift+S: show or hide the sun (its light stays)"],
-			["show_moon", "Moon", "Shift+M: show or hide the moon (its tides stay)"],
-			["show_clouds", "Clouds", "Shift+C: show or hide the clouds (ash, haze and steam stay)"]]:
+	for item in [["show_sun", "Sun", "{toggle_sun}: show or hide the sun (its light stays)"],
+			["show_moon", "Moon", "{toggle_moon}: show or hide the moon (its tides stay)"],
+			["show_clouds", "Clouds", "{toggle_clouds}: show or hide the clouds (ash, haze and steam stay)"]]:
 		var key: String = item[0]
 		# Check boxes, not tabs: they show or hide, they don't pick a layer.
 		var b := CheckBox.new()
 		b.text = item[1]
 		b.focus_mode = Control.FOCUS_NONE
-		b.tooltip_text = item[2]
+		Controls.tip(b, item[2])
 		b.set_pressed_no_signal(Game.settings[key])
 		b.toggled.connect(func(_on): main.toggle_view(key))
 		row.add_child(b)
@@ -751,59 +758,74 @@ func _build_help() -> void:
 	_help = _panel(Control.PRESET_CENTER)
 	_help.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_help.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var box := VBoxContainer.new()
-	_help.add_child(box)
-	_heading(box, "Controls")
+	_help_box = VBoxContainer.new()
+	_help.add_child(_help_box)
+	_fill_help()
+	Game.controls_changed.connect(_fill_help)
+	_help.visible = false
+
+
+# Standard Controls: the help reads the current bindings (scripts/controls.gd),
+# so it lists what the keys do now. Two columns: the keys, then the mouse,
+# the tool slots and the film.
+func _fill_help() -> void:
+	for c in _help_box.get_children():
+		c.queue_free()
+	_heading(_help_box, "Controls")
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 36)
+	_help_box.add_child(columns)
+	var left := VBoxContainer.new()
+	var right := VBoxContainer.new()
+	columns.add_child(left)
+	columns.add_child(right)
+	var rows := {}
+	for a in Controls.actions():
+		var id: String = a[0]
+		if id.begins_with("tool_") and id.trim_prefix("tool_").is_valid_int() or id.begins_with("map_view_") and id.trim_prefix("map_view_").is_valid_int():
+			continue
+		var keys := Controls.keys(id)
+		if keys == "":
+			continue
+		if not rows.has(a[1]):
+			rows[a[1]] = []
+		rows[a[1]].append([keys, a[2]])
+	rows["Views and panels"].push_front([Controls.key("map_view_1") + " … " + Controls.key("map_view_9"), "Map views: " + ", ".join(Globe.OVERLAYS).to_lower()])
+	for group in ["Camera", "Time", "Views and panels"]:
+		_help_grid(left, group, rows.get(group, []))
+	var slots: Array = []
+	for i in Controls.TOOL_SLOTS:
+		var k := Controls.key("tool_%d" % (i + 1))
+		if k != "":
+			slots.append([k, main.tool_slot_name(i, false) + "   ·   " + main.tool_slot_name(i, true)])
+	_help_grid(right, "Tool slots: before the age of life · after", slots)
+	_help_grid(right, "Tools", rows.get("Tools", []) + rows.get("Game", []))
+	_help_grid(right, "Mouse", Controls.MOUSE)
+	_help_grid(right, "The eon film", [[Controls.key("pause"), "Pause or continue"], [Controls.key("cancel"), "Skip to the species"]])
+	_note(_help_box, Controls.text("Options > Controls rebinds any key. Press {help} to close."))
+
+
+func _help_grid(parent: Control, title: String, rows: Array) -> void:
+	if rows.is_empty():
+		return
+	_heading(parent, title)
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 24)
-	for pair in [
-		["F10", "Hide or restore the interface"],
-		["Left-drag", "Spin the globe; with a brush on, apply it (Sculpt raises)"],
-		["Right-drag", "Spin the globe; with a brush on, its opposite (Sculpt lowers, Smooth roughens)"],
-		["Middle-drag", "Spin the globe, brush or not"],
-		["Mouse wheel", "Zoom"],
-		["Shift / Ctrl + wheel", "With a brush on: brush size / brush strength"],
-		["Click", "Inspect a cell: values and why"],
-		["1 – 8", "True colour, temperature, rainfall, biomes, winds, ice, ocean currents, hardships"],
-		["Shift+S / M / C", "Show or hide the sun, the moon or the clouds"],
-		["F3", "Developer mode: raw cells, full ranges, debug readouts"],
-		["Space", "Pause or resume time"],
-		["+ / −  (or . / ,)", "Faster or slower time"],
-		["R / M / T / D", "Sculpt, smooth, roughen or drag brush (drag moves continents; again to turn off)"],
-		["[ / ]", "Smaller or larger brush"],
-		["Esc", "Brush or act off, clear the inspector"],
-		["C / V / O", "Pick an act: an icy comet, a volcanic age or the moon-forming impact, then click the globe"],
-		["Ctrl+Z / Ctrl+Y", "Undo or redo a brush drag or a setting"],
-		["N", "Day-night shading on or off"],
-		["Tab", "Show or hide the column of maps (before the age of life)"],
-		["F5 / F9", "Quicksave or quickload"],
-		["Esc", "Menu: save, load, options, quit (after closing the brush and inspector)"],
-		["H or F1", "This help"],
-		["After the age of life begins", ""],
-		["R / C / W", "Rain, clear skies, move a river. Point at the land, click to pay."],
-		["B", "Carry the flame. Follow one family of settlements for a generation."],
-		["Shift-click", "Pin a weather forecast. Turn with [ or ], reset with X."],
-		["E / T", "Shape the land (X raise or lower, [ ] how far); lay bare salt where the land holds it"],
-		["G", "Close up or the planet"],
-		["Y / L", "The record; the chronicles (what the people say)"],
-		["F", "Fast-forward to the next event allowed by the bell settings"],
-		["Pointer on the land", "What is there: a village, a route, a mark, trouble"],
-		["Click a village", "Its people's card"],
-		["Right-drag / middle-drag / wheel", "In the homeland view: turn the camera, move it over the land, come closer (left-drag turns it too when no tool is armed)"],
-		["Arrow keys", "In the homeland view: turn the camera around, and tilt it up or down"],
-		["Space / Esc during the film", "Pause or continue / skip to the species"],
-	]:
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 1)
+	for pair in rows:
 		var k := Label.new()
 		k.text = pair[0]
 		k.add_theme_color_override("font_color", Color(0.98, 0.85, 0.55))
+		k.add_theme_font_size_override("font_size", FONT_SIZE - 1)
 		grid.add_child(k)
 		var v := Label.new()
 		v.text = pair[1]
+		v.add_theme_font_size_override("font_size", FONT_SIZE - 1)
+		v.custom_minimum_size.x = 300
+		v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		grid.add_child(v)
-	box.add_child(grid)
-	_note(box, "Press H to close.")
-	_help.visible = false
+	parent.add_child(grid)
 
 
 func _build_busy() -> void:
@@ -1411,7 +1433,7 @@ func _place_inspector(animate := false) -> void:
 func toggle_minimaps() -> void:
 	minimaps.toggle()
 	if not _state.get("locked", false):
-		flash("Maps shown" if minimaps.shown else "Maps hidden (Tab)")
+		flash("Maps shown" if minimaps.shown else Controls.text("Maps hidden ({toggle_minimaps})"))
 
 
 func show_inspector(visible_now: bool) -> void:

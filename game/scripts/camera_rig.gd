@@ -45,6 +45,14 @@ func drag(relative: Vector2) -> void:
 	_apply()
 
 
+# A held camera key: turns the globe as a drag would, with no glide after.
+func turn(relative: Vector2) -> void:
+	yaw -= relative.x * _drag_scale()
+	pitch = clampf(pitch + relative.y * _drag_scale(), -MAX_PITCH, MAX_PITCH)
+	_velocity = Vector2.ZERO
+	_apply()
+
+
 func end_drag() -> void:
 	if Time.get_ticks_msec() - _last_drag_time > 80:
 		_velocity = Vector2.ZERO

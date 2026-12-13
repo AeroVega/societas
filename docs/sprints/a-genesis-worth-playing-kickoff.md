@@ -40,7 +40,7 @@ Choose and build a coherent first slice from these, in this rough order:
 - The erosion model and its cost; it must run on the worker pool and stay deterministic.
 - Whether plate drift is real motion or an interpolation between edited states, and how saves and undo handle it.
 - How an interactive eon chapter is presented without losing the film's sense of time.
-- How Part 1's interface grows to hold the new tools without crowding: tool palettes, tabs, the hotbar from [Standard Controls](standard-controls-kickoff.md).
+- How Part 1's interface grows to hold the new tools without crowding: tool palettes, tabs, the hotbar from [Standard Controls](standard-controls.md).
 - What the player can no longer change after each chapter, keeping the design notes' rule that powers shrink as time slows.
 
 ## Decisions for Connie

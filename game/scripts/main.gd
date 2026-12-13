@@ -79,6 +79,9 @@ var _stroke_opposite := false  # the stroke in progress is the right button's: t
 var _right_down := false
 var _middle_down := false
 var _drag_moved := 0.0
+var _right_moved := 0.0  # how far the right button has dragged: a right-click without a drag cancels
+var brush_flipped := false  # X: the brush's buttons swapped (Sculpt lowers with the left button)
+var _selected_dir := Vector3.ZERO  # the place last clicked (Home turns back to it before the age of life)
 var _last_brush_ms := 0
 var _sun_base := Vector3.RIGHT
 var _sun_time := 0.0
@@ -613,7 +616,7 @@ func open_naming() -> void:
 
 func _on_named(species_name: String) -> void:
 	if ui:
-		ui.flash("Space lets time run")
+		ui.flash(Controls.text("{pause} lets time run"))
 
 
 func toggle_region_view() -> void:
@@ -1317,6 +1320,7 @@ func _process(_delta: float) -> void:
 				ui.flash(("Saved to %s" % path) if state.get("last_save_ok", false) else String(state.get("last_save_message", "")))
 		_ui_pending = true
 	var t2 := Time.get_ticks_usec()
+	_poll_camera(_delta)
 	_update_sun()
 	_update_cursor()
 	_prof("per_frame", t2)
@@ -1558,6 +1562,7 @@ func reset_interaction_state() -> void:
 	_stroke_opposite = false
 	_release_buttons()
 	brush_kind = -1
+	brush_flipped = false
 	act_kind = 0
 	_plate_from = Vector3.ZERO
 	_plate_serial = -1
@@ -1616,32 +1621,31 @@ func _unhandled_input(event: InputEvent) -> void:
 	if sim == null:
 		return
 	if pause_menu and pause_menu.is_open:
-		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if Controls.pressed(event, "cancel"):
 			pause_menu.back()
 		return
 	if commit_panel and commit_panel.is_open:
-		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if Controls.pressed(event, "cancel"):
 			commit_panel.close()
 		return
 	if start_picker and start_picker.is_open:
 		# The globe stays live to turn and inspect; keys other than Esc are held back so time stays still.
-		if event is InputEventKey:
-			if event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if event is InputEventKey or event is InputEventAction:
+			if Controls.pressed(event, "cancel"):
 				start_picker.back()
 			return
 	# The film holds the view: Space pauses or continues it, Esc skips it.
 	if film and film.playing:
-		if event is InputEventKey and event.pressed and not event.echo:
-			if event.keycode == KEY_SPACE:
-				film.toggle_pause()
-			elif event.keycode == KEY_ESCAPE and not film.done:
-				film.skip()
+		if Controls.pressed(event, "pause"):
+			film.toggle_pause()
+		elif Controls.pressed(event, "cancel") and not film.done:
+			film.skip()
 		return
 	if name_dialog and name_dialog.is_open:
 		return
 	if region_view and region_view.active and _region_input(event):
 		return
-	if event is InputEventMouseButton:
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index in _POINTER_BUTTONS:
 		var mb := event as InputEventMouseButton
 		if mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
 			if mb.pressed:
@@ -1671,6 +1675,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					_begin_brush(mb.position, false)
 				else:
 					rig.dragging = true
+					if mb.double_click:
+						_focus_at(mb.position)
 			else:
 				if not _stroke_opposite:
 					_end_stroke()
@@ -1682,13 +1688,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			# With a brush on, the right button applies its opposite; the
 			# drag brush has none, so it spins the globe as without a brush.
 			if mb.pressed and brush_kind >= 0 and brush_kind != DRAG and act_kind == 0:
+				_right_moved = 1e9
 				_begin_brush(mb.position, true)
 			elif mb.pressed:
+				_right_moved = 0.0
 				rig.dragging = true
 			else:
 				if _stroke_opposite:
 					_end_stroke()
 				_release_camera()
+				if _right_moved < 4.0:
+					cancel(true)
 		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
 			# Middle-drag always moves the camera.
 			_middle_down = mb.pressed
@@ -1702,24 +1712,34 @@ func _unhandled_input(event: InputEvent) -> void:
 			_apply_brush(mm.position, false)
 		elif (_left_down and not _left_tool) or _right_down or _middle_down:
 			_drag_moved += mm.relative.length()
+			_right_moved += mm.relative.length()
 			rig.drag(mm.relative)
-	elif event is InputEventKey and event.pressed and not event.echo:
-		_handle_key(event as InputEventKey)
+	elif event.is_pressed() and not event.is_echo():
+		var id := Controls.matched(event)
+		if id != "":
+			do_action(id)
 
 
-# The homeland's close-up view: left or right drag turns the camera around
-# the place it looks at, middle drag moves that place over the ground, the
-# wheel comes closer or goes higher; a click inspects, or with the rain tool
-# pays for rain. Returns true when the event was the view's.
+# The buttons that point, turn and zoom; any other button (the side buttons)
+# can be bound to an action.
+const _POINTER_BUTTONS := [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_WHEEL_UP,
+	MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
+
+
+# The homeland's close-up view (Standard Controls): left-drag slides the view
+# over the land, right- or middle-drag turns and tilts it, the wheel comes
+# closer or goes higher; a click inspects, or with a tool armed uses it; a
+# right-click without a drag puts the tool down. Returns true when the event
+# was the view's.
 # Sprint 11 (playtest): with a tool armed, the left button is the tool's
-# alone: a drag after a click never turns the camera. Right drag always
-# turns it (left and right: around; up and down: higher or lower), and so do
-# the arrow keys, which nothing else uses.
+# alone: a drag after a click never moves the camera.
 func _region_input(event: InputEvent) -> bool:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			if mb.pressed:
+			if mb.pressed and weather_tool == SHAPE_TOOL and mb.ctrl_pressed:
+				shape_step_by(1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
+			elif mb.pressed:
 				region_view.zoom(1.0 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0)
 			return true
 		if mb.button_index == MOUSE_BUTTON_LEFT:
@@ -1731,6 +1751,8 @@ func _region_input(event: InputEvent) -> bool:
 					_cast_tool(mb.position)
 					_drag_moved = 1e9
 					_left_tool = true
+				elif mb.double_click:
+					_focus_at(mb.position)
 			else:
 				if _drag_moved < 4.0:
 					_select_at(mb.position)
@@ -1738,29 +1760,84 @@ func _region_input(event: InputEvent) -> bool:
 			return true
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			_right_down = mb.pressed
+			if mb.pressed:
+				_right_moved = 0.0
+			elif _right_moved < 4.0:
+				cancel(true)
 			return true
 		if mb.button_index == MOUSE_BUTTON_MIDDLE:
 			_middle_down = mb.pressed
 			return true
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		if _middle_down:
-			region_view.pan(mm.relative)
-		elif (_left_down and not _left_tool) or _right_down:
-			_drag_moved += mm.relative.length()
+		if _right_down or _middle_down:
+			_right_moved += mm.relative.length()
 			region_view.orbit(mm.relative)
+		elif _left_down and not _left_tool:
+			_drag_moved += mm.relative.length()
+			region_view.pan(mm.relative)
 		return _left_down or _right_down or _middle_down
-	elif event is InputEventKey and event.pressed:
-		var turn := Vector2.ZERO
-		match (event as InputEventKey).keycode:
-			KEY_LEFT: turn = Vector2(-40.0, 0.0)
-			KEY_RIGHT: turn = Vector2(40.0, 0.0)
-			KEY_UP: turn = Vector2(0.0, 30.0)     # higher: looking down more steeply
-			KEY_DOWN: turn = Vector2(0.0, -30.0)
-		if turn != Vector2.ZERO:
-			region_view.orbit(turn)
-			return true
 	return false
+
+
+# Double-click: the view turns to face the place (close up, it moves there).
+func _focus_at(screen_pos: Vector2) -> void:
+	var dir := pick(screen_pos)
+	if dir == Vector3.ZERO:
+		return
+	if region_view and region_view.active:
+		region_view.look_at_place(dir)
+	else:
+		rig.focus_on(dir, rig.target_distance, 0.6)
+
+
+# Held keys move, turn, tilt and zoom the view, each frame: the camera
+# actions of the layout and, when the setting is on, the pointer at the
+# screen's edge. Typing in a field, a menu or the film holds them back.
+const CAMERA_PAN_PX := 320.0    # a held key moves the view as a drag of this many pixels a second
+const CAMERA_TURN_PX := 240.0   # turns it (about 70 degrees a second close up)
+const CAMERA_TILT_PX := 150.0
+const CAMERA_ZOOM_STEPS := 6.0  # wheel steps a second
+const EDGE_PX := 6.0
+
+
+func _poll_camera(delta: float) -> void:
+	if (pause_menu and pause_menu.is_open) or (film and film.playing) or (name_dialog and name_dialog.is_open) or (
+			commit_panel and commit_panel.is_open):
+		return
+	if get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit:
+		return
+	var move := Vector2(_held("camera_left") - _held("camera_right"), _held("camera_forward") - _held("camera_back"))
+	if Game.settings.get("edge_pan", false) and DisplayServer.window_is_focused():
+		var at := get_viewport().get_mouse_position()
+		var size := get_viewport().get_visible_rect().size
+		if Rect2(Vector2.ZERO, size).has_point(at):
+			move.x += float(at.x <= EDGE_PX) - float(at.x >= size.x - EDGE_PX)
+			move.y += float(at.y <= EDGE_PX) - float(at.y >= size.y - EDGE_PX)
+	var turn := _held("camera_rotate_left") - _held("camera_rotate_right")
+	var tilt := _held("camera_tilt_up") - _held("camera_tilt_down")
+	var zoom := _held("zoom_in") - _held("zoom_out")
+	if move == Vector2.ZERO and turn == 0.0 and tilt == 0.0 and zoom == 0.0:
+		return
+	move = move.limit_length(1.0)
+	if region_view and region_view.active:
+		if move != Vector2.ZERO:
+			region_view.pan(move * CAMERA_PAN_PX * delta)
+		if turn != 0.0 or tilt != 0.0:
+			region_view.orbit(Vector2(-turn * CAMERA_TURN_PX, tilt * CAMERA_TILT_PX) * delta)
+		if zoom != 0.0:
+			region_view.zoom(zoom * CAMERA_ZOOM_STEPS * delta)
+	else:
+		# On the globe, turning and moving sideways both spin it, and tilting looks from higher or lower.
+		var spin := move * CAMERA_PAN_PX + Vector2(turn * CAMERA_TURN_PX, tilt * CAMERA_TILT_PX)
+		if spin != Vector2.ZERO:
+			rig.turn(spin * delta)
+		if zoom != 0.0:
+			rig.zoom(zoom * CAMERA_ZOOM_STEPS * delta)
+
+
+func _held(id: String) -> float:
+	return 1.0 if Input.is_action_pressed(id, true) else 0.0
 
 
 func _end_stroke() -> void:
@@ -1794,6 +1871,8 @@ func _wheel(mb: InputEventMouseButton) -> void:
 		set_brush_radius(brush_radius_km * (1.12 if up else 1.0 / 1.12))
 	elif brush_kind >= 0 and mb.ctrl_pressed:
 		set_brush_strength(brush_strength[brush_kind] + (0.05 if up else -0.05))
+	elif weather_tool == SHAPE_TOOL and mb.ctrl_pressed:
+		shape_step_by(1 if up else -1)
 	elif not sideways:
 		rig.zoom(1.0 if up else -1.0)
 
@@ -1810,145 +1889,190 @@ func redo() -> void:
 	last_edit_ms = Time.get_ticks_msec()
 
 
-func _handle_key(key: InputEventKey) -> void:
-	if key.ctrl_pressed:
-		if locked() and key.keycode in [KEY_Z, KEY_Y]:
-			if ui:
-				ui.flash("The planet is locked: nothing to undo")
-			return
-		if key.keycode == KEY_Z and key.shift_pressed or key.keycode == KEY_Y:
-			redo()
-		elif key.keycode == KEY_Z:
-			undo()
-		return
-	if key.keycode == KEY_F10:
-		toggle_interface()
-		return
-	# What the view shows besides the planet: each can be hidden. Other
-	# Shift keys (+ is Shift and = on many keyboards) carry on below.
-	if key.shift_pressed and key.keycode in [KEY_S, KEY_M, KEY_C]:
-		toggle_view({KEY_S: "show_sun", KEY_M: "show_moon", KEY_C: "show_clouds"}[key.keycode])
-		return
-	# Part 2: the planet is locked; the weather is the power.
+# Standard Controls: the tool slots. The same slot holds the same kind of
+# power in both parts: 1 to 4 shape the ground (the brushes; the land and
+# water tools), 5 and 6 come from the sky (a comet and a volcanic age; rain
+# and clear skies), 7 to 10 reach deeper (the moon and the plates) or change
+# the climate. [kind, value]: a brush, an act or a Part 2 tool.
+const PART1_SLOTS := [["brush", SCULPT], ["brush", SMOOTH], ["brush", ROUGHEN], ["brush", DRAG],
+	["act", 1], ["act", 2], ["act", 3], ["act", PLATE_ACT + PLATE_PUSH], ["act", PLATE_ACT + PLATE_SPLIT],
+	["act", PLATE_ACT + 3]]
+const PART2_SLOTS := [SHAPE_TOOL, REVEAL_TOOL, EASE_TOOL, RIVER_TOOL, 0, 1, 6, 7, 8, -1]
+
+
+# The tool slot (0-based) that holds a Part 1 brush or act, or a Part 2 tool; -1 if none.
+static func slot_of_brush(kind: int) -> int:
+	return PART1_SLOTS.find(["brush", kind])
+
+
+static func slot_of_act(kind: int) -> int:
+	return PART1_SLOTS.find(["act", kind])
+
+
+static func slot_of_tool(tool: int) -> int:
+	return PART2_SLOTS.find(tool) if tool >= 0 else -1
+
+
+const PART1_SLOT_NAMES := ["Sculpt", "Smooth", "Roughen", "Drag", "Icy comet", "Volcanic age",
+	"Moon-forming impact", "Plate push", "Plate split", "Plume"]
+
+
+# What a slot holds, before the age of life or after it.
+static func tool_slot_name(slot: int, part2: bool) -> String:
+	if not part2:
+		return PART1_SLOT_NAMES[slot]
+	return tool_name(PART2_SLOTS[slot]) if PART2_SLOTS[slot] >= 0 else "(empty)"
+
+
+func use_slot(slot: int) -> void:
 	if locked():
-		match key.keycode:
-			KEY_R:
-				set_tool(0 if weather_tool != 0 else -1)
-				return
-			KEY_C:
-				set_tool(1 if weather_tool != 1 else -1)
-				return
-			KEY_W:
-				set_tool(RIVER_TOOL if weather_tool != RIVER_TOOL else -1)
-				return
-			KEY_E:
-				set_tool(SHAPE_TOOL if weather_tool != SHAPE_TOOL else -1)
-				return
-			KEY_T:
-				set_tool(REVEAL_TOOL if weather_tool != REVEAL_TOOL else -1)
-				return
-			KEY_Q:
-				set_tool(EASE_TOOL if weather_tool != EASE_TOOL else -1)
-				return
-			KEY_X:
-				if is_weather(weather_tool):
-					set_wind_turn(0)
-				elif weather_tool == SHAPE_TOOL:
-					set_shape(not shape_raise, shape_step)
-				return
-			KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
-				if is_weather(weather_tool):
-					set_wind_turn(-1 if key.keycode == KEY_BRACKETLEFT else 1)
-				elif weather_tool == SHAPE_TOOL:
-					shape_step_by(-1 if key.keycode == KEY_BRACKETLEFT else 1)
-				return
-			KEY_B:
-				ui.part2.toggle_flame()
-				return
-			KEY_L:
-				toggle_chronicles()
-				return
-			KEY_F:
-				run_to_event()
-				return
-			KEY_G:
-				toggle_region_view()
-				return
-			KEY_Y:
-				toggle_history()
-				return
-			KEY_ESCAPE:
-				if weather_tool >= 0:
-					set_tool(-1)
-					return
-				if ui and ui.part2.card_open():
-					ui.part2.pin_people(-1)
-					return
-				# Sprint 12 (review F13): Esc closes an open panel before it opens the menu.
-				if close_open_panel():
-					return
-			KEY_EQUAL, KEY_KP_ADD, KEY_PERIOD:
-				set_speed(mini(state.get("speed_index", 1) + 1, max_speed_index()))
-				return
-			KEY_M, KEY_D, KEY_V, KEY_O, KEY_TAB:
-				return
-	match key.keycode:
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
-			set_overlay(key.keycode - KEY_1)
-		KEY_SPACE:
-			toggle_pause()
-		KEY_EQUAL, KEY_KP_ADD, KEY_PERIOD:
-			set_speed(mini(state.get("speed_index", 3) + 1, SimCore.speed_names().size() - 1))
-		KEY_MINUS, KEY_KP_SUBTRACT, KEY_COMMA:
-			set_speed(maxi(state.get("speed_index", 3) - 1, 0))
-		KEY_R:
-			set_brush(SCULPT if brush_kind != SCULPT else -1)
-		KEY_M:
-			set_brush(SMOOTH if brush_kind != SMOOTH else -1)
-		KEY_T:
-			set_brush(ROUGHEN if brush_kind != ROUGHEN else -1)
-		KEY_D:
-			set_brush(DRAG if brush_kind != DRAG else -1)
-		KEY_ESCAPE:
-			# Esc closes the brush and the inspector first, then opens the menu.
-			if close_open_panel():
-				pass
-			elif act_kind > 0:
-				set_act(0)
-			elif brush_kind >= 0 or selected_cell >= 0:
-				set_brush(-1)
-				selected_cell = -1
-				globe.set_selected(-1)
+		var tool: int = PART2_SLOTS[slot]
+		if tool >= 0:
+			set_tool(tool if weather_tool != tool else -1)
+		return
+	var kind: String = PART1_SLOTS[slot][0]
+	var value: int = PART1_SLOTS[slot][1]
+	if kind == "brush":
+		set_brush(value if brush_kind != value else -1)
+	elif value != 3 or not state.get("fate", {}).get("has_moon", false):
+		set_act(value if act_kind != value else 0)
+
+
+# The key actions (scripts/controls.gd), in both parts. Camera movement is
+# polled each frame (_poll_camera); the rest act once per press.
+func do_action(id: String) -> void:
+	if id.begins_with("tool_") and id.trim_prefix("tool_").is_valid_int():
+		use_slot(int(id.trim_prefix("tool_")) - 1)
+		return
+	if id.begins_with("map_view_") and id.trim_prefix("map_view_").is_valid_int():
+		set_overlay(int(id.trim_prefix("map_view_")) - 1)
+		return
+	match id:
+		"undo", "redo":
+			if locked():
 				if ui:
-					ui.show_inspector(false)
+					ui.flash("The planet is locked: nothing to undo")
+			elif id == "undo":
+				undo()
 			else:
-				pause_menu.open()
-		KEY_BRACKETLEFT:
-			set_brush_radius(brush_radius_km / 1.25)
-		KEY_BRACKETRIGHT:
-			set_brush_radius(brush_radius_km * 1.25)
-		KEY_F5:
+				redo()
+		"toggle_interface":
+			toggle_interface()
+		"toggle_sun", "toggle_moon", "toggle_clouds":
+			toggle_view(id.replace("toggle_", "show_"))
+		"pause":
+			toggle_pause()
+		"speed_up":
+			set_speed(mini(int(state.get("speed_index", 1 if locked() else 3)) + 1, max_speed_index()))
+		"speed_down":
+			set_speed(maxi(int(state.get("speed_index", 1 if locked() else 3)) - 1, 0))
+		"run_to_event":
+			run_to_event()
+		"tool_less", "tool_more":
+			var step := -1 if id == "tool_less" else 1
+			if locked():
+				if is_weather(weather_tool):
+					set_wind_turn(clampi(wind_turn + step, -1, 1))
+				elif weather_tool == SHAPE_TOOL:
+					shape_step_by(step)
+			else:
+				set_brush_radius(brush_radius_km * (1.25 if step > 0 else 1.0 / 1.25))
+		"tool_flip":
+			flip_tool()
+		"cancel":
+			cancel(false)
+		"map_view_next", "map_view_prev":
+			set_overlay(posmod(globe.overlay + (1 if id == "map_view_next" else -1), Globe.OVERLAYS.size()))
+		"toggle_close_up":
+			toggle_region_view()
+		"focus_home":
+			focus_home()
+		"quicksave":
 			save_to_slot("Quicksave")
-		KEY_F9:
+		"quickload":
 			load_slot(Game.slot_id("Quicksave"))
-		KEY_F3:
+		"developer_mode":
 			toggle_developer_mode()
-		KEY_H, KEY_F1:
+		"help":
 			if ui:
 				ui.toggle_help()
-		KEY_N:
+		"toggle_day_night":
 			if ui:
 				ui.toggle_day_night()
-		KEY_TAB:
-			if ui:
+		"toggle_minimaps":
+			if ui and not locked():
 				ui.toggle_minimaps()
-		KEY_C:
-			set_act(1 if act_kind != 1 else 0)
-		KEY_V:
-			set_act(2 if act_kind != 2 else 0)
-		KEY_O:
-			if not state.get("fate", {}).get("has_moon", false):
-				set_act(3 if act_kind != 3 else 0)
+		"record":
+			if locked():
+				toggle_history()
+		"chronicles":
+			if locked():
+				toggle_chronicles()
+		"flame":
+			if locked() and ui:
+				ui.part2.toggle_flame()
+
+
+# X: the armed tool's other way. Part 2: the land tool raises or lowers, the
+# weather follows the prevailing wind again. Part 1: a brush swaps its two
+# buttons (Sculpt lowers with the left button), so one button can do both.
+func flip_tool() -> void:
+	if locked():
+		if is_weather(weather_tool):
+			set_wind_turn(0)
+		elif weather_tool == SHAPE_TOOL:
+			set_shape(not shape_raise, shape_step)
+		return
+	if brush_kind < 0 or brush_kind == DRAG:
+		return
+	brush_flipped = not brush_flipped
+	if ui:
+		ui.on_brush_changed()
+		ui.flash(Controls.text(brush_flip_text() + " · {tool_flip} flips it back" if brush_flipped else brush_flip_text()))
+
+
+func brush_flip_text() -> String:
+	var names := {SCULPT: ["raises", "lowers"], SMOOTH: ["smooths", "roughens"], ROUGHEN: ["roughens", "smooths"]}
+	var pair: Array = names.get(brush_kind, ["", ""])
+	return "Left-drag %s, right-drag %s" % ([pair[1], pair[0]] if brush_flipped else pair)
+
+
+# Esc, or a right-click (from_click): the tool down, a card or panel closed,
+# the selection cleared, in that order; Esc then opens the menu. A right-click
+# leaves panels and the menu alone.
+func cancel(from_click: bool) -> void:
+	if weather_tool >= 0:
+		set_tool(-1)
+		return
+	if ui and ui.part2.card_open():
+		ui.part2.pin_people(-1)
+		return
+	# Sprint 12 (review F13): Esc closes an open panel before it opens the menu.
+	if not from_click and close_open_panel():
+		return
+	if act_kind > 0:
+		set_act(0)
+		return
+	if brush_kind >= 0 or selected_cell >= 0:
+		set_brush(-1)
+		selected_cell = -1
+		globe.set_selected(-1)
+		if ui:
+			ui.show_inspector(false)
+		return
+	if not from_click:
+		pause_menu.open()
+
+
+# Home: the homeland close up. Before the age of life, the selected place.
+func focus_home() -> void:
+	if locked():
+		if region_view.active:
+			region_view.look_at_place(region_view.center)
+		else:
+			region_view.enter(false)
+	elif selected_cell >= 0 and _selected_dir != Vector3.ZERO:
+		rig.focus_on(_selected_dir, rig.target_distance, 0.6)
 
 
 # The sun, the moon and the clouds can each be hidden (sprint 4, Connie's
@@ -1983,6 +2107,8 @@ func _apply_view_settings() -> void:
 
 func set_brush(kind: int) -> void:
 	_end_stroke()
+	if kind != brush_kind:
+		brush_flipped = false
 	brush_kind = kind
 	if kind >= 0 and act_kind > 0:
 		act_kind = 0
@@ -2043,7 +2169,7 @@ func _apply_brush(screen_pos: Vector2, first: bool) -> void:
 		_drag_last = dir
 		last_edit_ms = now
 		return
-	var stroke := _core_stroke(_stroke_opposite)
+	var stroke := _core_stroke(_stroke_opposite != brush_flipped)
 	sim.brush(stroke[0], dir, brush_radius_km, stroke[1])
 	last_edit_ms = now
 
@@ -2078,6 +2204,7 @@ func _select_at(screen_pos: Vector2) -> void:
 	if ui:
 		ui.part2.close_readings()
 	selected_cell = sim.cell_at(dir)
+	_selected_dir = dir
 	globe.set_selected(selected_cell)
 	if ui:
 		ui.show_inspector(true)

@@ -29,6 +29,7 @@ const ATTENTION_DEFAULT := ATTENTION_MASK | (1 << 11) | (1 << 14)
 const VIEW_SETTINGS := ["show_sun", "show_moon", "show_clouds", "show_labels", "show_routes"]
 
 signal settings_changed
+signal controls_changed
 
 var soundscape: Node
 var _quitting := false
@@ -58,6 +59,11 @@ var settings := {
 	"graphics": 2,
 	# Sprint 12 (owner's decision 4): Part 2 counts the planet's years; this shows Earth years instead.
 	"earth_years": false,
+	# Standard Controls: the layout the keys started from (Controls.PRESETS),
+	# screen-edge panning, and every action's keys (Controls.actions()).
+	"controls_preset": "strategy",
+	"edge_pan": false,
+	"controls": {},
 }
 # Sprint 12 (owner's decision 4): Part 2's one calendar. The society's times
 # count the planet's years from the emergence; with the Earth-years setting the
@@ -126,6 +132,7 @@ func _ready() -> void:
 		load_settings()
 		apply_display_settings()
 	apply_ui_scale()
+	_apply_controls()
 	var playtest := false
 	for arg in args:
 		if arg.begins_with("--open="):
@@ -213,6 +220,14 @@ func load_settings() -> void:
 			if (m is int or m is float) and int(m) >= 0 and int(m) < 16 and not clean.has(int(m)):
 				clean.append(int(m))
 		settings.minimaps = clean
+	var preset := String(cfg.get_value("controls", "preset", "strategy"))
+	settings.controls_preset = preset if preset in Controls.PRESETS else "strategy"
+	settings.edge_pan = bool(cfg.get_value("controls", "edge_pan", false))
+	var saved := {}
+	if cfg.has_section("bindings"):
+		for id in cfg.get_section_keys("bindings"):
+			saved[id] = cfg.get_value("bindings", id, [])
+	settings.controls = Controls.clean(saved, settings.controls_preset)
 
 
 func save_settings() -> void:
@@ -233,7 +248,42 @@ func save_settings() -> void:
 	cfg.set_value("game", "attention", settings.attention)
 	cfg.set_value("display", "graphics", settings.graphics)
 	cfg.set_value("game", "earth_years", settings.earth_years)
+	cfg.set_value("controls", "preset", settings.controls_preset)
+	cfg.set_value("controls", "edge_pan", settings.edge_pan)
+	var bindings := controls()
+	for id in bindings:
+		cfg.set_value("bindings", id, bindings[id])
 	cfg.save(settings_path)
+
+
+# --- Controls (scripts/controls.gd) -----------------------------------------------
+
+# Every action's keys: the saved bindings, or the layout's defaults.
+func controls() -> Dictionary:
+	if (settings.controls as Dictionary).is_empty():
+		settings.controls = Controls.defaults(settings.controls_preset)
+	return settings.controls
+
+
+func set_controls(bindings: Dictionary) -> void:
+	settings.controls = Controls.clean(bindings, settings.controls_preset)
+	save_settings()
+	_apply_controls()
+
+
+# A layout puts every key back to its defaults; RTS also pans at the screen's edge.
+func use_controls_preset(preset: String) -> void:
+	settings.controls_preset = preset if preset in Controls.PRESETS else "strategy"
+	settings.edge_pan = settings.controls_preset == "rts"
+	settings.controls = Controls.defaults(settings.controls_preset)
+	save_settings()
+	_apply_controls()
+	settings_changed.emit()
+
+
+func _apply_controls() -> void:
+	Controls.apply(controls())
+	controls_changed.emit()
 
 
 func set_setting(key: String, value) -> void:
