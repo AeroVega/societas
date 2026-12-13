@@ -1,5 +1,6 @@
 # Options: resolution, fullscreen, vsync, graphics quality, UI scale, autosave
-# interval, Part 2's calendar and developer mode. Each change applies at once and is saved to
+# interval, Part 2's calendar, the controls (a page of their own,
+# controls_panel.gd) and developer mode. Each change applies at once and is saved to
 # user://settings.cfg by the Game autoload. Settings are Godot's own; none of
 # them enters the simulation.
 class_name OptionsPanel
@@ -19,11 +20,14 @@ var _attention: MenuButton
 var _graphics: OptionButton
 var _earth_years: CheckBox
 var _audio_save := Timer.new()
+var _box: VBoxContainer
+var controls_page: ControlsPanel  # Options > Controls, while it shows
 
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(520, 0)
 	var box := VBoxContainer.new()
+	_box = box
 	box.add_theme_constant_override("separation", 10)
 	add_child(box)
 	box.add_child(UiTheme.heading("Options", UiTheme.FONT_SIZE + 6))
@@ -101,6 +105,9 @@ func _ready() -> void:
 	_reduce_motion.toggled.connect(func(on): Game.set_setting("reduce_motion", on))
 	_row(grid, "Reduce motion", _reduce_motion)
 
+	# Standard Controls: every key, rebindable, on a page of its own.
+	_row(grid, "Controls", UiTheme.button("Keys and mouse…", show_controls))
+
 	_developer = CheckBox.new()
 	_developer.text = "Raw hex cells, full engine ranges, debug readouts"
 	_developer.toggled.connect(func(on): Game.set_setting("developer_mode", on))
@@ -113,6 +120,25 @@ func _ready() -> void:
 	box.add_child(row)
 	refresh()
 	Game.settings_changed.connect(refresh)
+
+
+# Esc on the Controls page goes back to Options; false if no page was open under parent.
+static func close_page(parent: Node) -> bool:
+	for c in parent.get_children():
+		if c is OptionsPanel and (c as OptionsPanel).controls_page != null:
+			(c as OptionsPanel).controls_page.closed.emit()
+			return true
+	return false
+
+
+func show_controls() -> void:
+	_box.visible = false
+	controls_page = ControlsPanel.new()
+	controls_page.closed.connect(func():
+		controls_page.queue_free()
+		controls_page = null
+		_box.visible = true)
+	add_child(controls_page)
 
 
 # Sound changes are audible while dragging. Avoid resetting graphics and

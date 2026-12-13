@@ -150,9 +150,9 @@ func setup(main_node: Node) -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
 	bar_col.add_child(row)
-	_pause_button = UiTheme.button("Pause (Space)", toggle_pause)
+	_pause_button = UiTheme.button(Controls.text("Pause ({pause})"), toggle_pause)
 	row.add_child(_pause_button)
-	_skip_button = UiTheme.button("Skip to the species (Esc)", skip)
+	_skip_button = UiTheme.button(Controls.text("Skip to the species ({cancel})"), skip)
 	row.add_child(_skip_button)
 	_replay_button = UiTheme.button("Replay", replay)
 	row.add_child(_replay_button)
@@ -242,7 +242,7 @@ func play(state: Dictionary) -> void:
 	_replay_button.visible = false
 	_skip_button.visible = true
 	_pause_button.visible = true
-	_pause_button.text = "Pause (Space)"
+	_pause_button.text = Controls.text("Pause ({pause})")
 	if main.region_view.active:
 		main.region_view.leave()
 	main.globe.set_film_eon(_commit_myr)
@@ -254,7 +254,7 @@ func toggle_pause() -> void:
 	if not playing:
 		return
 	paused = not paused
-	_pause_button.text = "Continue (Space)" if paused else "Pause (Space)"
+	_pause_button.text = Controls.text("Continue ({pause})" if paused else "Pause ({pause})")
 
 
 # Straight to the species' arrival: the history is all there already.

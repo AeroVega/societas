@@ -75,6 +75,9 @@ func _ready() -> void:
 		_show_load()
 	elif Game.ui_panel == "options":
 		_show_options()
+	elif Game.ui_panel == "controls":
+		_show_options()
+		(_overlay.get_child(_overlay.get_child_count() - 1) as OptionsPanel).show_controls()
 
 
 # The commit this build came from (stamped into the simulation library when it
@@ -152,6 +155,7 @@ func _show_options() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and _overlay.visible:
-		_close_panel()
+	if Controls.pressed(event, "cancel") and _overlay.visible:
+		if not OptionsPanel.close_page(_overlay):
+			_close_panel()
 		get_viewport().set_input_as_handled()

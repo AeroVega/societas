@@ -16,7 +16,7 @@ After these sprints a player should be able to:
 
 | # | Assignment | Track | Starts after | Playtest findings |
 | --- | --- | --- | --- | --- |
-| 1 | [Standard Controls](standard-controls-kickoff.md) | View | — | 8 |
+| 1 | [Standard Controls](standard-controls.md) | View | — | 8 |
 | 2 | [One Continuous Zoom](one-continuous-zoom-kickoff.md) | View | 1 | 7 |
 | 3 | [The Whole World Up Close](the-whole-world-up-close-kickoff.md) | View | 2 | 2 |
 | 4 | [No Visible Hexes](no-visible-hexes-kickoff.md) | View | 3 | 10 |
@@ -74,7 +74,7 @@ The playtest review asked Connie eight questions. Until Connie answers, the kick
 - **Wild crops and herd animals become a resource** the player can let spread. This is the largest design addition in the plan; Living Resources starts after Powers That Grow so Connie can stop or reshape it first.
 - **City size:** decided by the Towns and Cities agent from play, within the limits in its kickoff.
 - **Fields:** the Fields That Fit the Land agent gathers references and asks Connie what looks wrong before rebuilding.
-- **Controls:** the strategy-game layout in the Standard Controls kickoff, rebindable.
+- **Controls:** decided Dec 13 by Connie: the 4X layout (mouse-led camera, panels on the F keys) is the default; an RTS layout is offered in Options. Built in [Standard Controls](standard-controls.md).
 - **Speed cap:** keep the current speeds up to 30 years a second; a world of cities needs them.
 - **Omens and the Historian** (accepted Dec 9 and not yet built) fit inside News That Scales and A Ledger for a Growing World as options for those agents.
 

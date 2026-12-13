@@ -45,7 +45,7 @@ func refresh() -> void:
 		c.queue_free()
 	var slots: Array = Game.list_slots()
 	if slots.is_empty():
-		_list.add_child(UiTheme.note("No saves yet. Save from the pause menu (Esc) during play."))
+		_list.add_child(UiTheme.note(Controls.text("No saves yet. Save from the pause menu ({cancel}) during play.")))
 		return
 	for info in slots:
 		_list.add_child(_slot_row(info))

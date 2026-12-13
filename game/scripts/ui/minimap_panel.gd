@@ -59,7 +59,7 @@ func setup(main_node: Node) -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
-	head.tooltip_text = "Tab hides the maps. Click a map to put its layer on the globe."
+	Controls.tip(head, "{toggle_minimaps} hides the maps. Click a map to put its layer on the globe.")
 	head.mouse_filter = Control.MOUSE_FILTER_PASS
 	box.add_child(head)
 

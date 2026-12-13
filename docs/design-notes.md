@@ -189,7 +189,7 @@ From the sprint 2 playtest, Dec 3, 2026.
 
 Societas is a PC game with an observe-then-act rhythm: set the planet up, press play, lean back and watch, and step in when something big happens or you choose to make it happen.
 
-- **Platform and controls:** PC, with mouse and hotkeys, RTS-style camera movement and clicking, in the spirit of Age of Empires or StarCraft.
+- **Platform and controls:** PC, with mouse and hotkeys. Decided Dec 13 (Connie): the default layout is a 4X one, mouse-led, with panels on the F keys and tools on numbered slots; an RTS layout (WASD and screen-edge panning) is one choice away in Options, and every key can be rebound ([Standard Controls](sprints/standard-controls.md)).
 - **The map is a globe:** a 3D planet you spin and zoom; it flattens out as you zoom in for detail.
 - **Time controls:** real time, with fast-forward to the next event or milestone and a pause button.
 - **Between interventions, you explore:** play detective, zooming into regions and spotting hints that something is going wrong before it gets bad.

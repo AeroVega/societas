@@ -102,6 +102,7 @@ func run(main_node: Node) -> int:
 	await _brush_mode()
 	await _view_toggles()
 	await _plates()
+	await _controls()
 
 	# Save to a named slot; it is written on the sim thread.
 	var saves: int = main.state.get("saves_done", 0)
@@ -465,12 +466,12 @@ func _age_of_life() -> void:
 	hud.toggle_promises()
 	var mana_before_rain: float = main.state["society"]["mana"]
 	main.aim_weather(0, plain)
-	_key(KEY_BRACKETRIGHT)
+	_act("tool_more")
 	await _wait_for(func(): return main.forecast_ready(main.state.get("preview", {})), 5.0)
 	_check(main.state.preview.turn == 1 and main.state.preview.cost == rules.tools[0].cost + rules.turn_cost,
 		"turning the wind updates a pinned forecast and its price")
 	var bent: Vector3 = main.state.preview.downwind
-	_key(KEY_X)
+	_act("tool_flip")
 	await _wait_for(func(): return main.forecast_ready(main.state.get("preview", {})), 5.0)
 	_check(main.state.preview.turn == 0 and main.state.preview.downwind.angle_to(bent) > 0.01 and
 		main.state.society.mana == mana_before_rain, "resetting the wind moves the far end without spending mana")
@@ -566,9 +567,9 @@ func _age_of_life() -> void:
 		"View can hide map annotations and route lines")
 	Game.set_setting("show_labels", true)
 	Game.set_setting("show_routes", true)
-	_key(KEY_F10)
+	_act("toggle_interface")
 	_check(not main.ui.visible and not main.society_view._overlay.visible, "F10 hides the HUD and map labels")
-	_key(KEY_F10)
+	_act("toggle_interface")
 	_check(main.ui.visible and main.society_view._overlay.visible, "F10 brings the interface back")
 	_check_landscape_view()
 	await _check_far_view()
@@ -612,19 +613,19 @@ func _age_of_life() -> void:
 	# Sprint 12 (review F13): Esc closes an open panel before it opens the menu.
 	main.toggle_history()
 	_check(UiMotion.is_shown(main.history_panel), "the record opens")
-	_key(KEY_ESCAPE)
+	_act("cancel")
 	_check(not UiMotion.is_shown(main.history_panel) and not main.pause_menu.is_open, "Esc closes the record, not opening the menu")
 	main.toggle_chronicles()
-	_key(KEY_ESCAPE)
+	_act("cancel")
 	_check(not UiMotion.is_shown(main.chronicles_panel) and not main.pause_menu.is_open, "and the chronicles")
 	# The shortcuts reach the people's record and the chronicles, and nothing planetary.
-	_key(KEY_Y)
-	_check(UiMotion.is_shown(main.history_panel) and not UiMotion.is_shown(main.chronicles_panel), "Y opens the record")
+	_act("record")
+	_check(UiMotion.is_shown(main.history_panel) and not UiMotion.is_shown(main.chronicles_panel), "the record key opens the record")
 	_check(main.history_panel._box.get_children().any(func(c): return c is Label and (c as Label).text == "The record"),
 		"and it is the people's record")
-	_key(KEY_L)
-	_check(UiMotion.is_shown(main.chronicles_panel) and not UiMotion.is_shown(main.history_panel), "L opens the chronicles in its place")
-	_key(KEY_L)
+	_act("chronicles")
+	_check(UiMotion.is_shown(main.chronicles_panel) and not UiMotion.is_shown(main.history_panel), "the chronicles key opens them in its place")
+	_act("chronicles")
 	_check(not UiMotion.is_shown(main.chronicles_panel) and not UiMotion.is_shown(main.history_panel),
 		"and nothing reopens a planetary panel")
 	# A game loaded in Part 2: its last stop is history, not news.
@@ -828,9 +829,28 @@ func _age_of_life() -> void:
 		_check(main.region_view.heading != heading0, "a right drag turns it")
 		var heading1: float = main.region_view.heading
 		var tilt1: float = main.region_view.tilt
-		_key(KEY_LEFT)
-		_key(KEY_DOWN)
-		_check(main.region_view.heading != heading1 and main.region_view.tilt != tilt1, "and the arrow keys turn it and tilt it")
+		await _hold("camera_rotate_left")
+		await _hold("camera_tilt_down")
+		_check(main.region_view.heading != heading1 and main.region_view.tilt != tilt1, "and the turn and tilt keys turn it and tilt it")
+		# Standard Controls: the move keys and a left-drag without a tool slide the view over the land.
+		var target1: Vector3 = main.region_view.target
+		await _hold("camera_forward")
+		_check(main.region_view.target.angle_to(target1) > 1e-5, "the move keys slide the close-up view over the land")
+		var tool_before: int = main.weather_tool
+		main.weather_tool = -1
+		target1 = main.region_view.target
+		var heading2: float = main.region_view.heading
+		_click(MOUSE_BUTTON_LEFT, true, at)
+		main._unhandled_input(drag)
+		_click(MOUSE_BUTTON_LEFT, false, at + Vector2(80, 40))
+		_check(main.region_view.target.angle_to(target1) > 1e-5 and main.region_view.heading == heading2,
+			"a left drag without a tool slides the view, and doesn't turn it")
+		# A right-click without a drag puts the tool down.
+		main.weather_tool = main.REVEAL_TOOL
+		_click(MOUSE_BUTTON_RIGHT, true, at)
+		_click(MOUSE_BUTTON_RIGHT, false, at)
+		_check(main.weather_tool == -1, "a right-click puts the tool down")
+		main.weather_tool = tool_before
 		# Sprint 11 (playtest): the compass turns with the view.
 		main.region_view.heading = 0.0
 		main.region_view.tilt = deg_to_rad(50.0)
@@ -888,8 +908,8 @@ func _age_of_life() -> void:
 	main.set_tool_target(Vector3.ZERO)
 	# Time still belongs to the player when a generation is in motion.
 	hud.close_readings()
-	_key(KEY_B)
-	_check(hud._flame.is_visible_in_tree() and hud._flame.selected >= 0, "B opens a choice of communities")
+	_act("flame")
+	_check(hud._flame.is_visible_in_tree() and hud._flame.selected >= 0, "the flame key opens a choice of communities")
 	var bearer: int = hud._flame.selected
 	hud._flame._action.pressed.emit()
 	await _wait_for(func(): return main.state.society.flame.active, 5.0)
@@ -923,12 +943,35 @@ func _click(button: MouseButton, pressed: bool, at: Vector2, shift := false, ctr
 	main._unhandled_input(e)
 
 
-func _key(code: Key, shift := false) -> void:
+# Standard Controls: the walkthrough presses actions, as the player's keys do
+# whatever they are bound to.
+func _act(id: String) -> void:
+	var e := InputEventAction.new()
+	e.action = id
+	e.pressed = true
+	main._unhandled_input(e)
+
+
+# Holds an action's key for a few frames (the camera keys act each frame).
+func _hold(id: String, frames := 8) -> void:
+	Input.action_press(id)
+	for i in frames:
+		await tree.process_frame
+	Input.action_release(id)
+	await tree.process_frame
+
+
+# A real key event with the default bindings: what Controls.matched makes of it.
+func _key_event(code: Key, shift := false, ctrl := false, physical := false) -> InputEventKey:
 	var e := InputEventKey.new()
-	e.keycode = code
+	if physical:
+		e.physical_keycode = code
+	else:
+		e.keycode = code
 	e.pressed = true
 	e.shift_pressed = shift
-	main._unhandled_input(e)
+	e.ctrl_pressed = ctrl
+	return e
 
 
 func _ground_at(at: Vector2) -> float:
@@ -939,8 +982,8 @@ func _brush_mode() -> void:
 	var centre := main.get_viewport().get_visible_rect().size * 0.5
 	_check(main.rig.pick(centre) != Vector3.ZERO, "the middle of the view is on the globe")
 	var undo_base: int = main.state.get("undo_count", 0)
-	_key(KEY_R)
-	_check(main.brush_kind == main.SCULPT, "R picks the sculpt brush")
+	_act("tool_1")
+	_check(main.brush_kind == main.SCULPT, "slot 1 picks the sculpt brush")
 	var ground := _ground_at(centre)
 	var undo0: int = main.state.get("undo_count", 0)
 	_click(MOUSE_BUTTON_LEFT, true, centre)
@@ -955,6 +998,16 @@ func _brush_mode() -> void:
 	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
 	await tree.process_frame
 	_check(_ground_at(centre) < raised - 50.0, "right click lowers it")
+	# Standard Controls: X swaps the buttons, so the left button lowers.
+	_act("tool_flip")
+	var lowered := _ground_at(centre)
+	undo0 = main.state.get("undo_count", 0)
+	_click(MOUSE_BUTTON_LEFT, true, centre)
+	_click(MOUSE_BUTTON_LEFT, false, centre)
+	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
+	await tree.process_frame
+	_check(main.brush_flipped and _ground_at(centre) < lowered - 50.0, "flipped, left click lowers it")
+	_act("tool_flip")
 	var size: float = main.brush_radius_km
 	_click(MOUSE_BUTTON_WHEEL_UP, true, centre, true)
 	_check(main.brush_radius_km > size * 1.1, "Shift-scroll sizes the brush")
@@ -973,18 +1026,18 @@ func _brush_mode() -> void:
 	main._unhandled_input(move)
 	_click(MOUSE_BUTTON_MIDDLE, false, centre + Vector2(80, 0))
 	_check(absf(main.rig.yaw - yaw) > 0.01 and not main._stroke_open, "middle-drag moves the camera, not the land")
-	_key(KEY_T)
-	_check(main.brush_kind == main.ROUGHEN, "T picks the roughen brush")
+	_act("tool_3")
+	_check(main.brush_kind == main.ROUGHEN, "slot 3 picks the roughen brush")
 	undo0 = main.state.get("undo_count", 0)
 	main.brush_radius_km = 900.0
 	_click(MOUSE_BUTTON_LEFT, true, centre)
 	_click(MOUSE_BUTTON_LEFT, false, centre)
 	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
 	_check(main.state.get("undo_count", 0) > undo0, "a roughen stroke is one undo step")
-	_key(KEY_T)
-	_check(main.brush_kind == -1, "T again turns the brush off")
-	# Undo the three strokes, so the rest of the walkthrough sees the planet as it was.
-	for i in 3:
+	_act("tool_3")
+	_check(main.brush_kind == -1, "slot 3 again turns the brush off")
+	# Undo the four strokes, so the rest of the walkthrough sees the planet as it was.
+	for i in 4:
 		main.undo()
 	await _wait_for(func(): return main.state.get("undo_count", 0) <= undo_base)
 	_check(main.state.get("undo_count", 0) == undo_base, "the strokes undo")
@@ -1012,27 +1065,111 @@ func _plates() -> void:
 	_click(MOUSE_BUTTON_LEFT, true, centre)
 	_click(MOUSE_BUTTON_LEFT, false, centre)
 	_check(main.act_kind == main.PLATE_ACT and main._plate_from == Vector3.ZERO, "a push without a drag sends nothing and stays armed")
-	_key(KEY_ESCAPE)
+	_act("cancel")
 	_check(main.act_kind == 0, "Esc puts the plate tool down")
 	main.set_overlay(0)
 
 
+# Standard Controls: one input map, every action listed in Options and
+# rebindable, saved and restored, the help and tool tips reading the bindings.
+func _controls() -> void:
+	var ids: Array = Controls.ids()
+	_check(ids.all(func(id): return InputMap.has_action(id) and not InputMap.action_get_events(id).is_empty()),
+		"every action (%d) is in the input map with a key" % ids.size())
+	_check(Controls.conflicts(Controls.defaults("strategy")).is_empty() and Controls.conflicts(Controls.defaults("rts")).is_empty(),
+		"neither layout gives one key to two actions")
+	var cases := [
+		[_key_event(KEY_1), "tool_1"], [_key_event(KEY_1, true), "map_view_1"], [_key_event(KEY_Z, false, true), "undo"],
+		[_key_event(KEY_EQUAL, true), "speed_up"], [_key_event(KEY_ESCAPE), "cancel"], [_key_event(KEY_F1), "help"],
+		[_key_event(KEY_UP), "camera_forward"], [_key_event(KEY_UP, false, true), "camera_tilt_up"],
+		[_key_event(KEY_Q, false, false, true), "camera_rotate_left"], [_key_event(KEY_S, true), "toggle_sun"],
+	]
+	_check(cases.all(func(c): return Controls.matched(c[0]) == c[1]),
+		"the keys find their actions (1 a tool, Shift+1 a view, Shift and = faster, Ctrl+Up a tilt)")
+	# No script reads key codes for play: they read actions (Options rebinding needs it).
+	var readers: Array = []
+	for path in _scripts("res://scripts"):
+		if path.get_file() != "controls.gd" and RegEx.create_from_string("\\bKEY_[A-Z0-9]").search(FileAccess.get_file_as_string(path)) != null:
+			readers.append(path.get_file())
+	_check(readers.is_empty(), "no game script checks a key code (%s)" % ", ".join(readers))
+	# The move keys turn the globe.
+	var yaw: float = main.rig.yaw
+	await _hold("camera_left")
+	_check(absf(main.rig.yaw - yaw) > 1e-3, "the move keys turn the globe")
+	# Rebinding: a key another action had moves, the help and the tips follow, and the file keeps it.
+	var bindings: Dictionary = Game.controls().duplicate(true)
+	var taken := Controls.bind(bindings, "help", 0, "G")
+	_check(taken == ["toggle_close_up"] and not bindings["toggle_close_up"].has("G"), "a key bound twice moves to the new action")
+	bindings = Game.controls().duplicate(true)
+	Controls.bind(bindings, "help", 0, "F11")
+	Game.set_controls(bindings)
+	_check(Controls.matched(_key_event(KEY_F11)) == "help" and Controls.matched(_key_event(KEY_F1)) == "", "a rebound key acts at once")
+	_check(main.ui._help_box.find_children("*", "Label", true, false).any(func(l): return (l as Label).text.contains("F11")),
+		"the help lists the new key")
+	var tipped: Array = main.ui.find_children("*", "Button", true, false).filter(func(b): return (b as Button).tooltip_text == "Help (F11)")
+	_check(not tipped.is_empty(), "and so does the help button's tip")
+	Game.settings.controls = {}
+	Game.load_settings()
+	Controls.apply(Game.controls())
+	_check(Game.controls()["help"][0] == "F11" and Controls.matched(_key_event(KEY_F11)) == "help", "the binding is saved and restored")
+	# Options lists every action.
+	var opts := OptionsPanel.new()
+	main.add_child(opts)
+	await tree.process_frame
+	opts.show_controls()
+	await tree.process_frame
+	_check(opts.controls_page != null and opts.controls_page.rows == ids.size(), "Options > Controls lists every action (%d)" % ids.size())
+	var page: ControlsPanel = opts.controls_page
+	if page != null:
+		page._search.text = "zoom"
+		page._filter()
+		var zoom_rows := page.visible_rows
+		page._search.text = "f2"
+		page._filter()
+		var f2_rows := page.visible_rows
+		page._search.text = "no such action"
+		page._filter()
+		_check(zoom_rows == 2 and f2_rows == 1 and page.visible_rows == 0 and page._empty.visible,
+			"its search finds actions by name and by key, and says when nothing matches")
+		page._search.text = ""
+		page._filter()
+		_check(page.visible_rows == ids.size(), "and an empty search shows them all")
+	Game.settings_changed.disconnect(opts.refresh)
+	opts.free()
+	# The RTS layout adds WASD and edge panning; back to the default for the rest of the walk.
+	Game.use_controls_preset("rts")
+	_check(Controls.matched(_key_event(KEY_W, false, false, true)) == "camera_forward" and Game.settings.edge_pan,
+		"the RTS layout moves the view with WASD and the screen's edge")
+	Game.use_controls_preset("strategy")
+	_check(Controls.matched(_key_event(KEY_F1)) == "help" and not Game.settings.edge_pan, "and the default layout comes back")
+
+
+func _scripts(dir: String) -> Array:
+	var out: Array = []
+	for f in DirAccess.get_files_at(dir):
+		if f.ends_with(".gd"):
+			out.append(dir.path_join(f))
+	for d in DirAccess.get_directories_at(dir):
+		out.append_array(_scripts(dir.path_join(d)))
+	return out
+
+
 func _view_toggles() -> void:
 	var sun: bool = Game.settings.show_sun
-	_key(KEY_S, true)
+	_act("toggle_sun")
 	_check(Game.settings.show_sun != sun and main.globe._sun.visible == Game.settings.show_sun, "Shift+S hides or shows the sun")
-	_key(KEY_S, true)
+	_act("toggle_sun")
 	var clouds: bool = Game.settings.show_clouds
-	_key(KEY_C, true)
+	_act("toggle_clouds")
 	_check(Game.settings.show_clouds != clouds and main.act_kind == 0, "Shift+C hides the clouds, and arms no comet")
 	_check(main.globe._clouds.visible and main.globe._cloud_material.get_shader_parameter("cloud_amount") == 0.0,
 		"hidden clouds keep the air shell for ash, haze and steam")
-	_key(KEY_C, true)
+	_act("toggle_clouds")
 	var moon: bool = Game.settings.show_moon
-	_key(KEY_M, true)
+	_act("toggle_moon")
 	_check(Game.settings.show_moon != moon and main.moon_view.show_moon == Game.settings.show_moon and main.brush_kind == -1,
 		"Shift+M hides the moon, and picks no brush")
-	_key(KEY_M, true)
+	_act("toggle_moon")
 	var speed: int = main.state.get("speed_index", 0)
 	main.set_speed(5)
 	await _wait_for(func(): return main.state.get("speed_index", 0) == 5, 5.0)
@@ -1044,8 +1181,8 @@ func _view_toggles() -> void:
 	await _wait_for(func(): return main.state.get("speed_index", 0) != 5, 5.0)
 	_check(main.state.get("speed_index", 0) == 6, "Shift and = still speed time up")
 	main.set_speed(speed)
-	_key(KEY_7)
-	_check(main.globe.overlay == Globe.CURRENTS, "7 shows the ocean currents layer")
+	_act("map_view_7")
+	_check(main.globe.overlay == Globe.CURRENTS, "map view 7 shows the ocean currents layer")
 	_check(main.ui.minimaps._cards.size() == Globe.HARDSHIPS, "with a mini map of its own")
 	main.set_overlay(0)
 

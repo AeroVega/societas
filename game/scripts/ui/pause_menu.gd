@@ -74,6 +74,8 @@ func close() -> void:
 func back() -> void:
 	if _menu.get_parent() == _overlay:
 		close()
+	elif OptionsPanel.close_page(_overlay):
+		pass
 	else:
 		_show(_menu)
 

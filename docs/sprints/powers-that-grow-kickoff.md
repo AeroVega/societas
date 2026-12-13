@@ -26,7 +26,7 @@ Now. Living Resources and Challenges and Callings build on it.
   - weather over years: a wet or dry decade, a warm or cold run of summers, a calm or stormy sailing season;
   - geography: open or close a mountain pass, raise or drown a land bridge or a ford, silt or deepen a harbour, raise a spring, bring a fertile flood to a plain;
   - disease and blight on one place, with real effects on its people and their neighbours.
-- **The tool dock grows.** Group the powers so the dock stays readable as it grows, and use the hotbar from [Standard Controls](standard-controls-kickoff.md).
+- **The tool dock grows.** Group the powers so the dock stays readable as it grows, and use the hotbar from [Standard Controls](standard-controls.md).
 
 ## Left to you
 

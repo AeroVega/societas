@@ -8,7 +8,7 @@ The player scrolls from the whole planet down to a village's rooftops in one mot
 
 ## When to start
 
-After [Standard Controls](standard-controls-kickoff.md) has landed. The Whole World Up Close follows.
+After [Standard Controls](standard-controls.md) has landed. The Whole World Up Close follows.
 
 ## Start from the current game
 
