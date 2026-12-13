@@ -169,6 +169,7 @@ func _initialize() -> void:
 	_check_far_view_assets()
 	_check_landscape_assets()
 	_check_wider_world()
+	_check_otherworlds(state)
 	if _failures == 0:
 		print("PASS")
 		quit(0)
@@ -397,6 +398,88 @@ func _check_wider_world() -> void:
 		and places.harbour_boat("boats/moored", 2, 10, 0, 0.5) == "boats/dhow" and places.harbour_boat("boats/moored", 2, 14, 0, 0.5) == "boats/junk"
 		and places.harbour_boat("boats/moored", 0, 3, 0, 0.3) == "boats/kayak",
 		"granaries and ships follow the land: rice barns, clay bins, dhows, junks and kayaks")
+
+
+# Otherworlds: a planet's traits from its gravity, air, warmth and sun; an Earth-like planet none (so
+# it looks as it did); every strange model the traits can call for loads; the trees and rocks swap
+# after the fit like the species, and villages build the planet's way only on a strange planet.
+func _check_otherworlds(seeded_state: Dictionary) -> void:
+	var O: GDScript = load("res://scripts/otherworld.gd")
+	var earth: Dictionary = O.from_planet(9.81, 1.0, 14.0, false)
+	var mild: Dictionary = O.from_planet(10.4, 1.2, 19.0, false)
+	var seeded: Dictionary = O.profile(seeded_state)
+	_check(int(earth.traits) == 0 and float(earth.strange) == 0.0 and int(mild.traits) == 0 and float(mild.strange) == 0.0
+		and int(seeded.traits) == 0 and float(seeded.strange) == 0.0,
+		"an Earth-like planet (and a new seeded one) is not strange")
+	var cases := [[O.from_planet(4.0, 1.0, 14.0, false), O.LOW_G], [O.from_planet(22.0, 1.0, 14.0, false), O.HIGH_G],
+		[O.from_planet(9.81, 6.0, 14.0, false), O.THICK], [O.from_planet(9.81, 0.08, 14.0, false), O.THIN],
+		[O.from_planet(9.81, 1.0, 42.0, false), O.HOT], [O.from_planet(9.81, 1.0, -22.0, false), O.COLD],
+		[O.from_planet(9.81, 1.0, 14.0, true), O.LOCKED]]
+	var traits_ok := true
+	for c in cases:
+		traits_ok = traits_ok and int(c[0].traits) == int(c[1]) and float(c[0].strange) >= 0.5
+	_check(traits_ok, "gravity, air, warmth and a locked sun each set their trait")
+	var missing: Array[String] = []
+	var scenery: GDScript = load("res://scripts/scenery_view.gd")
+	var trees := []
+	var rocks := []
+	var built := []
+	for pair in [[O.TREES, trees], [O.ROCKS, rocks], [O.HUTS, built], [O.HOUSES, built], [O.GRANARIES, built], [O.BOATS, built]]:
+		for bit in pair[0]:
+			(pair[1] as Array).append_array(pair[0][bit])
+	trees.append_array(O.ODD["trees"])
+	rocks.append_array(O.ODD["rocks"])
+	for k in ["huts", "houses", "granaries", "boats"]:
+		built.append_array(O.ODD[k])
+	for fam in trees:
+		if not scenery.SPECIES.has(fam):
+			missing.append("SPECIES has no " + fam)
+		for v in ["young", "mature", "old"]:
+			for band in ["LOD0", "LOD1", "CARD"]:
+				if not SceneryAssets.has("%s/%s/%s" % [fam, v, band]):
+					missing.append("%s/%s/%s" % [fam, v, band])
+	for v in rocks:
+		if not scenery.SPECIES.has("oddrock/" + v):
+			missing.append("SPECIES has no oddrock/" + v)
+		for band in ["LOD0", "LOD1", "CARD"]:
+			if not SceneryAssets.has("oddrock/%s/%s" % [v, band]):
+				missing.append("oddrock/%s/%s" % [v, band])
+	for k in built:
+		for band in ["LOD0", "LOD1"]:
+			if not SceneryAssets.has("%s/%s" % [k, band]):
+				missing.append("%s/%s" % [k, band])
+	_check(missing.is_empty() and scenery.SPECIES.size() <= 32, "every growth, stone, home, store and boat an otherworld calls for loads")
+	if not missing.is_empty():
+		print("    missing: ", ", ".join(PackedStringArray(missing)))
+	# The swap: only on a strange planet, never the spruce stands, and the stones too.
+	var low_g := {"traits": O.LOW_G, "strange": 1.0}
+	var hot := {"traits": O.HOT, "strange": 1.0}
+	var sp_odd: int = scenery.species_of("tree_broadleaf", 8, 50.0, 0.3, low_g, 0.1)
+	_check(scenery.species_of("tree_broadleaf", 12, 50.0, 0.1, earth, 0.0) == 4 and scenery.species_of("tree_broadleaf", 8, 50.0, 0.9, low_g, 0.9) == 0
+		and String(scenery.SPECIES[sp_odd]) in O.TREES[O.LOW_G] and scenery.species_of("tree_copse", 8, 50.0, 0.3, low_g, 0.0) == 0
+		and scenery.odd_rock_of(earth, 8, 0.0, 0.5) == 0 and scenery.SPECIES[scenery.odd_rock_of(hot, 10, 0.1, 0.5)] == "oddrock/shards",
+		"an otherworld's growths and stones replace a share of the trees and rocks, on a strange planet only")
+	var row := func(flags: int) -> PackedFloat32Array:
+		var r := PackedFloat32Array()
+		r.resize(16)
+		r[15] = float(flags)
+		return r
+	var shards: int = scenery.SPECIES.find("oddrock/shards")
+	var spire: int = scenery.SPECIES.find("tree_spire")
+	var items := {"boulders/slab": row.call(65536 | (shards << scenery.SPECIES_SHIFT)) + row.call(0),
+		"tree_palm/old": row.call(128 | (spire << scenery.SPECIES_SHIFT))}
+	scenery.split_species(items)
+	_check((items["boulders/slab"] as PackedFloat32Array).size() == 16 and (items["oddrock/shards"] as PackedFloat32Array).size() == 16
+		and int((items["oddrock/shards"] as PackedFloat32Array)[15]) == 65536 and (items["tree_spire/old"] as PackedFloat32Array).size() == 16
+		and (items["tree_palm/old"] as PackedFloat32Array).is_empty(),
+		"a strange stone or growth splits out after the fit to its own model, keeping its flags")
+	var places: GDScript = load("res://scripts/places_view.gd")
+	_check(places.odd_home("hut/settled", low_g, 8, 0.1, 0.3) == "hut/stilt_pod" and places.odd_home("town_house/cottage", low_g, 8, 0.1, 0.3) == "town_house/disc_stack"
+		and places.odd_home("hut/settled", earth, 8, 0.0, 0.3) == "hut/settled" and places.odd_home("hut/settled", low_g, 8, 0.9, 0.3) == "hut/settled"
+		and places.odd_home("quarters/row", low_g, 8, 0.0, 0.3) == "quarters/row" and places.odd_granary("granary/settled", hot, 8, 0.1, 0.3) == "granary/helix_silo"
+		and places.odd_boat("boats/rowing", hot, 8, 0.0, 0.3) == "boats/rowing" and places.odd_boat("boats/moored", hot, 8, 0.1, 0.3) == "boats/disc_raft"
+		and places.odd_boat("boats/moored", {}, 8, 0.0, 0.3) == "boats/moored",
+		"villages build the planet's way on a strange planet, and as before on an Earth-like one")
 
 
 # A Richer Landscape: every landscape family that has been exported loads every variant at every

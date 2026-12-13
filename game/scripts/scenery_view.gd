@@ -81,9 +81,18 @@ const DECIDUOUS_BIOMES := [4, 7, 8, 9]
 # placed and fitted (SimCore.scenery_fit_tile) as its family, so where trees stand and how many is
 # unchanged; it carries the species in its flags (SPECIES_SHIFT) and split_species moves it to the
 # species' mesh after the fit. Biome -> family -> [[species, share of that family's trees]].
-const SPECIES := ["", "tree_birch", "tree_willow", "tree_cypress", "tree_baobab", "tree_kapok"]
-const SPECIES_SHIFT := 20               # flag bits 20 to 22 (the shader reads none of them)
-const SPECIES_MASK := 7 << 20
+# Otherworlds (otherworld.gd) use the same way for their strange growths and stones: on a planet
+# unlike Earth a share of the trees, and of the rocks, carry one of the later codes. A code naming a
+# whole key ("oddrock/...") replaces the rock outright; a family keeps the tree's age.
+const SPECIES := ["", "tree_birch", "tree_willow", "tree_cypress", "tree_baobab", "tree_kapok",
+	"tree_spire", "tree_bladder", "tree_cushion", "tree_creeper", "tree_parasol", "tree_puffball", "tree_lantern",
+	"tree_crystal", "tree_pipes", "tree_corkscrew", "tree_fan", "tree_hoop",
+	"oddrock/pillar", "oddrock/cairn", "oddrock/pancake", "oddrock/honeycomb", "oddrock/geode", "oddrock/shards",
+	"oddrock/ice_spire", "oddrock/ring_arch"]
+const SPECIES_SHIFT := 19               # flag bits 19 to 23 (the shader reads none of them; a float holds them exactly)
+const SPECIES_MASK := 31 << 19
+const ODD_TREE_SHARE := 0.6             # of the trees, at full strangeness
+const ODD_ROCK_SHARE := 0.55            # of the rocks
 const SWAPS := {
 	3: {"tree_conifer": [[1, 0.4]]},                                   # tundra: birch
 	4: {"tree_conifer": [[1, 0.14]], "tree_broadleaf": [[1, 1.0]]},     # boreal: birch
@@ -147,6 +156,7 @@ var _item_meta := {}
 var _asset_bounds := {}
 var _fit_meta := {}
 var _clearance_seen := -1
+var _otherworld := {}                # Otherworld.profile of the planet the tiles were placed for
 
 
 # The class of a family: how it is placed, banded and drawn.
@@ -225,10 +235,15 @@ static func fit_order(all_keys: Array) -> Array:
 	var keys := []
 	var species_keys := []
 	for key in all_keys:
-		(species_keys if SPECIES.has(String(key).get_slice("/", 0)) else keys).append(key)
+		(species_keys if swapped_in(String(key).get_slice("/", 0)) else keys).append(key)
 	keys.sort_custom(func(a, b): return class_of(a.get_slice("/", 0)) < class_of(b.get_slice("/", 0)))
 	keys.append_array(species_keys)
 	return keys
+
+
+# A family only split_species brings in (a species or an otherworld's growth or stone): never fitted.
+static func swapped_in(fam: String) -> bool:
+	return fam == "oddrock" or SPECIES.has(fam)
 
 
 func _make(key: String, mat: ShaderMaterial) -> void:
@@ -302,7 +317,11 @@ func _step() -> void:
 	var geo := "%s|%.1f|%d|%.3f|%d|%d|%d|%d|%d" % [str(rv.center), rv.radius_km, rv.side, main.globe.exaggeration_now,
 		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_mask.serial, GroundKind.serial,
 		int(GraphicsQuality.level() == GraphicsQuality.LOW)]
+	# The planet's strangeness re-places the land only when a trait or its quarter-step changes.
+	var ow := Otherworld.profile(main.state)
+	geo += "|" + Otherworld.key(ow)
 	if geo != _geo_key:
+		_otherworld = ow
 		clear()
 		_geo_key = geo
 		_frame = RegionView.frame_at(rv.center)
@@ -595,7 +614,7 @@ func _sample(key: Vector2i) -> void:
 		"ground": _ground_cells(), "wetness": GroundKind.wetness(), "variants": _variants_map(),
 		"cover_scale": 0.5 if GraphicsQuality.level() == GraphicsQuality.LOW else 1.0,
 		"rivers": main.society_view.river_mask, "sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0)),
-		"exaggeration": main.globe.exaggeration_now}
+		"exaggeration": main.globe.exaggeration_now, "otherworld": _otherworld}
 	_tasks.append(WorkerThreadPool.add_task(_place.bind(job), false, "scenery tile"))
 
 
@@ -736,6 +755,7 @@ func _place(job: Dictionary) -> void:
 	var wetness: PackedByteArray = job["wetness"]
 	var vmap: Dictionary = job["variants"]
 	var planet_km: float = job["planet_km"]
+	var ow: Dictionary = job["otherworld"]
 	var unit := SceneryAssets.KM_PER_M / planet_km
 	var items := {}
 	var n := pts.size()
@@ -845,11 +865,14 @@ func _place(job: Dictionary) -> void:
 						var flags := SWAY | CLEARABLE
 						if fam == "tree_broadleaf" and biome in DECIDUOUS_BIOMES:
 							flags |= DECIDUOUS
-						var sp := species_of(fam, biome, rc, _hash3(key.x * 71 + gx, key.y * 97 + gy, 31 + t))
+						var sp := species_of(fam, biome, rc, _hash3(key.x * 71 + gx, key.y * 97 + gy, 31 + t), ow,
+							_hash3(key.x * 29 + gx, key.y * 61 + gy, 71 + t))
 						if sp > 0:
 							flags |= sp << SPECIES_SHIFT
 							if sp <= 2 and biome in DECIDUOUS_BIOMES:
 								flags |= DECIDUOUS   # birch and willow turn in autumn too
+							elif sp > 5:
+								flags &= ~DECIDUOUS   # an otherworld's growth keeps its colour
 						_add(items, "%s/%s" % [fam, variant], where, unit * lerpf(0.80, 1.18, q3), q3 * TAU, cell, biome, q1 / maxf(density * p_tree, 1e-4), flags)
 						placed = true
 						break
@@ -860,8 +883,9 @@ func _place(job: Dictionary) -> void:
 		if not placed and (rc >= STONE_RIVER_KM):
 			var dry := 1.0 if biome in [5, 6, 10] else 0.0
 			var p_b := 0.012 + 0.16 * smoothstep(120.0, 420.0, slope) + 0.06 * smoothstep(1500.0, 3000.0, h) + 0.035 * dry
+			var odd_rock := odd_rock_of(ow, biome, _hash3(key.x * 43 + gx, key.y * 47 + gy, 73), _hash3(key.x * 67 + gx, key.y * 19 + gy, 79)) << SPECIES_SHIFT
 			if r2 < p_b:
-				_add(items, "boulders/" + ROCKS[int(r3 * 2.999)], at, unit * lerpf(0.7, 1.7, r1), r1 * TAU, cell, biome, r3, BUFF_PALE if biome in [6, 10] else 0, 0.3)
+				_add(items, "boulders/" + ROCKS[int(r3 * 2.999)], at, unit * lerpf(0.7, 1.7, r1), r1 * TAU, cell, biome, r3, (BUFF_PALE if biome in [6, 10] else 0) | odd_rock, 0.3)
 			else:
 				var rocky := gk == GroundKind.GRANITE or gk == GroundKind.SANDSTONE or gk == GroundKind.LIMESTONE
 				var p_out := (0.006 + 0.035 * smoothstep(50.0, 200.0, slope)) * (1.4 if biome in [4, 8, 9, 13] else 1.0) if rocky else 0.0
@@ -902,7 +926,7 @@ func _place(job: Dictionary) -> void:
 					var warm := 0
 					if fam == "arid_rock" or (fam == "outcrop" and gk == GroundKind.SANDSTONE):
 						warm = BUFF_RED if (gk == GroundKind.SANDSTONE or gk == GroundKind.SAND) else BUFF_PALE
-					_add(items, "%s/%s" % [fam, variant], at, unit * lerpf(lo, hi, r1), r1 * TAU, cell, biome, r3, warm, 0.3)
+					_add(items, "%s/%s" % [fam, variant], at, unit * lerpf(lo, hi, r1), r1 * TAU, cell, biome, r3, warm | odd_rock, 0.3)
 		# Ground cover: a few places a sample, by the biome's cover, the dry-lush field, glades and the
 		# forest floor. Never on the water; keeps off steep ground; thin where snow lies deep (higher up).
 		var pf: float = COVER_BIOME.get(biome, 0.0)
@@ -957,8 +981,13 @@ func _place(job: Dictionary) -> void:
 
 
 # The species (an index into SPECIES, 0: the family itself) a tree of `fam` shows in `biome`, `rc` km
-# from a river, for a draw `r` in 0..1 of its own.
-static func species_of(fam: String, biome: int, rc: float, r: float) -> int:
+# from a river, for draws `r` and `s` in 0..1 of its own, on a planet of Otherworld profile `ow`. On a
+# strange planet its growths come first; each biome leads with one of them, so regions differ.
+static func species_of(fam: String, biome: int, rc: float, r: float, ow := {}, s := 1.0) -> int:
+	if fam != "tree_copse" and float(ow.get("strange", 0.0)) > 0.0:
+		var odd := Otherworld.pick(Otherworld.TREES, "trees", ow, ODD_TREE_SHARE, s, r, biome)
+		if odd != "":
+			return SPECIES.find(odd)
 	if fam == "tree_broadleaf" and rc < WILLOW_KM and biome in WILLOW_BIOMES and r < WILLOW_SHARE:
 		return 2
 	var swaps: Array = (SWAPS.get(biome, {}) as Dictionary).get(fam, [])
@@ -969,12 +998,21 @@ static func species_of(fam: String, biome: int, rc: float, r: float) -> int:
 	return 0
 
 
-# After the fit: moves each tree that carries a species to that species' mesh (the same variant),
-# clearing the bits. Every instance is kept; only its key changes.
+# The otherworld stone (its SPECIES code, 0 for none) a rock shows in `biome`, for draws `s` and `r`.
+static func odd_rock_of(ow: Dictionary, biome: int, s: float, r: float) -> int:
+	if float(ow.get("strange", 0.0)) <= 0.0:
+		return 0
+	var odd := Otherworld.pick(Otherworld.ROCKS, "rocks", ow, ODD_ROCK_SHARE, s, r, biome)
+	return SPECIES.find("oddrock/" + odd) if odd != "" else 0
+
+
+# After the fit: moves each tree or rock that carries a species to that species' mesh (a tree keeps
+# its variant), clearing the bits. Every instance is kept; only its key changes.
 static func split_species(items: Dictionary) -> void:
 	for key in items.keys():
 		var k := String(key)
-		if not k.begins_with("tree_"):
+		var cls := class_of(k.get_slice("/", 0))
+		if cls != CLASS_TREE and cls != CLASS_ROCK:
 			continue
 		var a: PackedFloat32Array = items[key]
 		var n := a.size() / 16
@@ -990,7 +1028,9 @@ static func split_species(items: Dictionary) -> void:
 		for i in n:
 			var fl := int(a[i * 16 + 15])
 			var sp := (fl & SPECIES_MASK) >> SPECIES_SHIFT
-			var to := k if sp == 0 or sp >= SPECIES.size() else "%s/%s" % [SPECIES[sp], variant]
+			var to := k
+			if sp > 0 and sp < SPECIES.size():
+				to = SPECIES[sp] if String(SPECIES[sp]).contains("/") else "%s/%s" % [SPECIES[sp], variant]
 			var row := a.slice(i * 16, i * 16 + 16)
 			row[15] = float(fl & ~SPECIES_MASK)
 			var dst: PackedFloat32Array = parts.get(to, PackedFloat32Array())

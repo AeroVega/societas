@@ -363,8 +363,9 @@ func sync(state: Dictionary) -> void:
 
 
 func _geo(so: Dictionary) -> String:
-	return "%s|%.1f|%.3f|%d|%d" % [str(main.region_view.center), main.region_view.radius_km, main.globe.exaggeration_now,
-		int(so.get("land_serial", 0)), view.river_mask.serial]
+	# The planet's Otherworld key too: a planet turning strange (or Earth-like again) rebuilds its villages.
+	return "%s|%.1f|%.3f|%d|%d|%s" % [str(main.region_view.center), main.region_view.radius_km, main.globe.exaggeration_now,
+		int(so.get("land_serial", 0)), view.river_mask.serial, Otherworld.key(Otherworld.profile(main.state))]
 
 
 static func _pop_tier(g: Dictionary) -> int:
@@ -500,7 +501,47 @@ const HOME_SCALE := {
 	"town_house/windcatcher": [0.82, 0.92], "town_house/plank": [0.74, 0.82], "town_house/upswept": [0.76, 0.84],
 	"town_house/saddle": [0.78, 0.86], "town_house/maloca": [0.6, 0.66], "town_house/fieldstone": [0.86, 0.96],
 }
-const BOAT_SCALE := {"boats/cog": 0.7, "boats/dhow": 0.8, "boats/junk": 0.75}
+const BOAT_SCALE := {"boats/cog": 0.7, "boats/dhow": 0.8, "boats/junk": 0.75, "boats/disc_raft": 1.3}
+
+
+# Otherworlds: on a planet unlike Earth (otherworld.gd) a share of a village's homes, its granaries
+# and its harbour's boats are built the planet's way, in place of the ones chosen above: pods on
+# long legs where gravity is light, homes dug in where it is heavy, spheres and sails in thick air,
+# packed cells where it is thin, vent mounds in the heat, ribbed and spiral towers in the cold,
+# rings and sun-wedges under a sun that never moves. Each biome leads with one, so lands differ.
+# `s` and `r` are the item's own hashes, 0..1.
+const ODD_HOME_SHARE := 0.55            # of the homes, at full strangeness
+const ODD_STORE_SHARE := 0.7
+const ODD_BOAT_SHARE := 0.6
+const ODD_HOME_SCALE := {
+	"hut/stilt_pod": [0.75, 0.85], "hut/sunken": [0.62, 0.7], "hut/orb": [0.72, 0.8], "hut/shell": [0.85, 0.95],
+	"hut/ribcage": [0.95, 1.05], "hut/ring": [0.62, 0.7],
+	"town_house/disc_stack": [0.7, 0.78], "town_house/buttress_dome": [0.5, 0.55], "town_house/membrane": [0.66, 0.72],
+	"town_house/chimney_mound": [0.86, 0.94], "town_house/cellular": [0.7, 0.78], "town_house/sun_catcher": [0.72, 0.8],
+	"town_house/helix": [0.9, 0.98],
+}
+const GRANARY_SCALE := {"granary/pod_mast": 0.72}
+
+
+static func odd_home(vkey: String, ow: Dictionary, biome: int, s: float, r: float) -> String:
+	var hut := vkey == "hut/settled"
+	if not hut and vkey not in ["town_house/timber", "town_house/cottage", "commons/lodge"]:
+		return vkey
+	var odd := Otherworld.pick(Otherworld.HUTS if hut else Otherworld.HOUSES, "huts" if hut else "houses", ow, ODD_HOME_SHARE, s, r, biome)
+	return odd if odd != "" else vkey
+
+
+static func odd_granary(gkey: String, ow: Dictionary, biome: int, s: float, r: float) -> String:
+	var odd := Otherworld.pick(Otherworld.GRANARIES, "granaries", ow, ODD_STORE_SHARE, s, r, biome)
+	return odd if odd != "" else gkey
+
+
+# Rowing boats stay rowing boats; the others may be the planet's own craft.
+static func odd_boat(bkey: String, ow: Dictionary, biome: int, s: float, r: float) -> String:
+	if bkey == "boats/rowing":
+		return bkey
+	var odd := Otherworld.pick(Otherworld.BOATS, "boats", ow, ODD_BOAT_SHARE, s, r, biome)
+	return odd if odd != "" else bkey
 
 
 # The craft at a harbour, by its village's craft and its coast: kayaks, dugouts, reed boats and
@@ -626,7 +667,8 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 		_biomes = main.sim.get_texture_b()
 	_ctx = {"prepare": true, "unit": SceneryAssets.KM_PER_M * PLACE_SCALE / _planet_km, "biomes": _biomes, "activity": {},
 		"sim": main.sim, "known": view._known(), "exag": main.globe.exaggeration_now, "rivers": view.river_mask,
-		"sea": float(state.params.ocean_level_m), "focus": _focus, "geo": geo, "look": view.people_look.layout_copy()}
+		"sea": float(state.params.ocean_level_m), "focus": _focus, "geo": geo, "look": view.people_look.layout_copy(),
+		"otherworld": Otherworld.profile(state)}
 	_publish_at = Time.get_ticks_msec() + (100 if _chunks.is_empty() else PUBLISH_MS)
 	# The jobs run from the next frame (_process).
 
@@ -1070,12 +1112,14 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 				hscale = unit * lerpf(0.84, 0.94, _hash(id, k))
 			elif k % 3 != 2 and _ctx.look.roof_form(pid) == PeopleLook.Roof.GABLE:
 				vkey = "commons/lodge"
-		var hv := local_home(vkey, craft, biome, people_wall, short_of_timber, way, _hash(id, k + 389))
+		var hv := odd_home(vkey, _ctx.otherworld, biome, _hash(id, k + 433), _hash(id, k + 457))
+		if hv == vkey:
+			hv = local_home(vkey, craft, biome, people_wall, short_of_timber, way, _hash(id, k + 389))
 		if hv == vkey:
 			hv = home_variant(vkey, craft, home_tier, biome, bool(g.get("on_river", false)), _hash(id, k + 211))
 		if hv != vkey:
 			vkey = hv
-			var sc: Array = HOME_SCALE.get(vkey, [])
+			var sc: Array = HOME_SCALE.get(vkey, ODD_HOME_SCALE.get(vkey, []))
 			if not sc.is_empty():
 				hscale = unit * lerpf(sc[0], sc[1], _hash(id, k))
 		if home_tier >= 1 and g.get("farming", false) and k % 2 == 0:
@@ -1114,8 +1158,9 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		for k in n_gran:
 			var a := rot + PI + 0.65 * k
 			var r := ring + 0.95
-			var gkey := "granary/worn" if empty else local_granary(craft, biome, people_wall)
-			items.append([chunk, _fed(_item(gkey, c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + k, flags), id)])
+			var gkey := "granary/worn" if empty else odd_granary(local_granary(craft, biome, people_wall), _ctx.otherworld, biome,
+				_hash(id, k + 461), _hash(id, k + 467))
+			items.append([chunk, _fed(_item(gkey, c, f, cos(a) * r, sin(a) * r, unit * float(GRANARY_SCALE.get(gkey, 1.0)), a, cell, biome, id + k, flags), id)])
 	# Pens where they herd (and one at a farming village of some size).
 	var n_pens: int = [1, 2, 3, 4][level] if way == 2 else (1 if home == Home.LEGACY and way == 1 and level >= 2 else 0)
 	for k in n_pens:
@@ -1626,7 +1671,8 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		var n_boats := clampi(1 + int(log(1.0 + maxf(amount, port_flow)) / log(10.0)), 1, 4)
 		for k in n_boats:
 			var bp := shore_pt + toward * (0.65 + 0.52 * k) + side * (0.78 if k % 2 == 0 else -0.78)
-			var bkey := harbour_boat("boats/moored", craft, biome, k, _hash(id, k + 307))
+			var bkey := odd_boat(harbour_boat("boats/moored", craft, biome, k, _hash(id, k + 307)), _ctx.otherworld, biome,
+				_hash(id, k + 331), _hash(id, k + 353))
 			var b := _item(bkey, c, f, bp.x, bp.y, unit * float(BOAT_SCALE.get(bkey, 1.1)), 0.0, -1, biome, id + k, float(BOB))
 			b.face = _offset(c, f, bp.x + toward.x, bp.y + toward.y)
 			b.lift_m = 0.2
@@ -1663,7 +1709,8 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		# Storm-closed / idle: zero crane, zero bobbing boats, boats drawn ashore tilted & still, empty skids on quay.
 		for k in 2:
 			var bp := shore_pt - toward * (1.05 + 0.35 * k) + side * beach_sign * (0.95 + 0.65 * k)
-			var bkey := harbour_boat("boats/rowing" if k == 0 else "boats/moored", craft, biome, k + 1, _hash(id, k + 307))
+			var bkey := odd_boat(harbour_boat("boats/rowing" if k == 0 else "boats/moored", craft, biome, k + 1, _hash(id, k + 307)),
+				_ctx.otherworld, biome, _hash(id, k + 331), _hash(id, k + 353))
 			var b := _item(bkey, c, f, bp.x, bp.y, unit, 0.0, -1, biome, id + k, 0.0)
 			b.face = _offset(c, f, bp.x + side.x * beach_sign, bp.y + side.y * beach_sign)
 			b.tilt = 0.22
