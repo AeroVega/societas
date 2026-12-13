@@ -11,7 +11,7 @@ This is a short map of the current implementation and its durable boundaries. Th
 
 ## Durable design constraints
 
-- The player changes physical conditions through geography. Once they choose a starting place at commit, they do not place, command or teach people directly. Societies, contact and conflict emerge from simulation state.
+- The player changes physical conditions through geography. Once they choose a starting place at commit, they do not place or command people. Acumen is the one rare channel of direct influence: a Great Person born into a community, a rite or an envoy, each checked by the core when it is spent. Societies, contact and conflict emerge from simulation state.
 - Part 1 edits the planet before commit. Commit locks planet-defining state and starts the eon history; Part 2 acts through local, paid interventions. The core enforces the transition.
 - Part 1's tectonic plates are an editable map whose boundaries can rework terrain. They do not drift, and they freeze at commit. Part 2 events use a deterministic schedule rather than a stress simulation. See `sim/core/include/societas/tectonics/tectonics.h`, `sim/core/include/societas/sim/upheaval.h`, and [Restless Ground](sprints/restless-ground.md).
 - The simulation is deterministic for a given seed and command history where the core promises replayability. Keep iteration order and random draws explicit; see `sim/core/include/societas/util/rng.h` and the native tests.
@@ -27,6 +27,8 @@ This is a short map of the current implementation and its durable boundaries. Th
 | Terrain, tectonics and hydrology | `sim/core/include/societas/terrain/`, `tectonics/`, `hydrology/` |
 | Eons, start assessment and hardships | `sim/core/include/societas/sim/eon.h`, `start.h`, `hardships.h`; [The World's Hardships](sprints/the-worlds-hardships.md); [Where the Story Begins](sprints/where-the-story-begins.md) |
 | People, economy, culture and records | `sim/core/include/societas/sim/`; sprint reports in [docs/sprints](sprints/README.md) |
+| Geology and minerals | `sim/core/src/sim/geology.cpp`, the goods in `economy.h`; [Reading the Rock](sprints/reading-the-rock.md) |
+| Promises, Carry the Flame, Acumen and Great People | `society.h` (`Promises`, `Flame`, `GreatPerson`), `sim/core/src/sim/flame.cpp`, `acumen.cpp`; [creative review](creative-direction.md) |
 | Binding and rendering | `sim/bindings/`, `game/scripts/`, `game/assets/shaders/` |
 
 ## Decision records
@@ -44,3 +46,7 @@ The player chooses the starting place; the core checks its food and water floor 
 ### Restless Ground
 
 Plates do not drift, freeze at commit, and Part 2 ground events use deterministic intervals. Exact values and rules are in the tectonics and upheaval headers; the [sprint report](sprints/restless-ground.md) records the rationale and measured checks.
+
+### The Whole Planet
+
+Groups have no cap and may settle any land they can reach and live on. The known land is the opening's disc round the homeland (up to 1,500 km) plus the land within 150 km of every lived-in place, and it only grows. Seafaring peoples with crowded ports send voyages to other shores. The close-up view still covers only the homeland's disc. See `people.h` and the [sprint report](sprints/the-whole-planet.md).

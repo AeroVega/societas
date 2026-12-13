@@ -34,7 +34,7 @@ The baseline gallery at `1cecf10` found:
 
 `GroundKind` ([ground_kind.gd](../../game/scripts/ground_kind.gd)) assigns each display cell one of `LOAM`, `PEAT`, `SAND`, `SALT`, `SANDSTONE`, `LIMESTONE`, `GRANITE`, `BASALT`, `MORAINE`, `ALLUVIUM` or `SHINGLE`. Its inputs are height above the sea, slope, annual temperature and rainfall, mean ice, distance to the volcanoes and hotspots of `SimCore.plate_info()`, and the big rivers' plains. It also gives each cell a wetness: its annual rainfall ranked among its own biome's cells and lightly smoothed, so a dry stretch of forest differs from a wet one. Both are computed on a worker thread, change only when the planet's land, rivers, plates or sea level change, and never reach the save or the simulation. [The ground kind](../ground-kind.md) documents the rules, thresholds and API. On the reference save the land splits into 53,499 loam, 35,937 sand, 32,613 granite, 24,388 sandstone, 17,798 moraine, 11,289 salt, 7,392 limestone, 5,079 peat, 5,058 alluvium, 1,926 basalt and 509 shingle cells.
 
-[Reading the Rock](reading-the-rock-kickoff.md) can tie deposits to kinds (salt to `SALT` pans, building stone to `LIMESTONE` and `SANDSTONE`, metal to `GRANITE` and `BASALT`), read `GroundKind.cells()` on the main thread or pass it into worker jobs, and append kinds without renumbering.
+[Reading the Rock](reading-the-rock.md) could tie deposits to kinds (salt to `SALT` pans, building stone to `LIMESTONE` and `SANDSTONE`, metal to `GRANITE` and `BASALT`), read `GroundKind.cells()` on the main thread or pass it into worker jobs, and append kinds without renumbering.
 
 ### Ground and water
 

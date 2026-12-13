@@ -78,15 +78,15 @@ Four sprints extended Part 2 together; current rules live in code and their repo
 - **Rivers That Matter.** A river is a road where its water can carry a boat: deep enough in that season, gentle enough to pull a load back up. Rapids, dry beds and steep reaches stop the boats; goods then change to a road at a village, find another supplier or stop. Moving a river or shaping the land changes which ways are open.
 - **A Living Town.** A village shows its season of goods: what its harbour landed, what it made, what it drew from its stores when a storm closed the sea, and where its hands went instead. Carts, porters and the crane move only for goods that really moved.
 - **Knowledge Travels.** Villages work out practices from their own trouble or hear of them along open routes, rivers included, and take them up only where they fit. A people's beliefs, speech and way of deciding grow from what befell it and whom it met.
-- **The weather's reach bounds the opening.** The opening's groups settle only within the known land's farthest reach, so every trouble they meet is one the player's weather can answer. This is a merge decision; widening the known land later should widen it too.
+- **The weather's reach bounded the opening.** The opening's groups settled only within the known land's farthest reach, so every trouble they met was one the player's weather could answer. [The Whole Planet](sprints/the-whole-planet.md) removed that bound: groups now settle anywhere they can reach and live, and the known land follows them.
 
 ### A wider world and breathing room
 
-The opening’s 1,500 km known-land reach is an opening limit, not the size of Part 2. Over a long game, let societies extend their known world through travel and contact. The player should eventually be able to zoom in anywhere on the planet and see what is happening there. Known and occupied are different: a forest, coast, or ocean can be explorable without a settlement.
+Since [The Whole Planet](sprints/the-whole-planet.md), societies extend their known world as they settle: the land within 150 km of every lived-in place becomes known, and seafaring peoples can cross to other shores. The close-up view still covers only the land within 1,500 km of the homeland. The player should be able to zoom in anywhere the people have reached and see what is happening there (see the [December 13 playtest](reviews/playtest-2026-12-13.md)). Known and occupied are different: a forest, coast, or ocean can be explorable without a settlement.
 
 Keep time in the player’s hands. Fast-forward is useful through quiet stretches, especially early on. Give players a slow pace that leaves room to watch a busy harbor or explore a region in the middle and late game. Do not force a slowdown or a camera move because something happened elsewhere. Local playback can help with what the player inevitably misses.
 
-**Normal Part 2 speed range.** The slowest unpaused speed is one simulated second per real second. Cap normal fast-forward at one Earth month per real second, using Earth units rather than the current planet’s month or season. Developer mode may keep higher speeds for testing. The eons film and local history playback have separate pacing. Check the live presets in a quiet early camp and a busy later settlement. For the first arrival, playtest one simulated hour per real second as a candidate default, not a settled preset. Check whether a player can follow a full day at the first camp without immediately reaching for fast-forward. Keep the confirmed minimum and cap.
+**Normal Part 2 speed range.** The slowest unpaused speed is one simulated second per real second. Cap normal fast-forward at one Earth month per real second, using Earth units rather than the current planet’s month or season. Developer mode may keep higher speeds for testing. The eons film and local history playback have separate pacing. Check the live presets in a quiet early camp and a busy later settlement. For the first arrival, playtest one simulated hour per real second as a candidate default, not a settled preset. Check whether a player can follow a full day at the first camp without immediately reaching for fast-forward. Keep the confirmed minimum and cap. Not built as written: the game's fastest normal speed is 30 years a second. Whether the cap should stand for a world of cities is an open question in the [December 13 playtest](reviews/playtest-2026-12-13.md#questions-for-connie).
 
 ### Capabilities, not a universal ladder
 
@@ -395,8 +395,7 @@ Decided by Connie on Dec 7, 2026. Current implementation is in the code and spri
     7. **Per-hardship maps replace the cradles view.** In place of the first-life layer, each hardship has its own small map (see "The data panel: mini maps"); the player can show the one they are working on.
     8. **Show two families, with a detail view (decided).** The main readout shows only the two families, Ease and Steadiness, with Time and the start's difficulty beside them. A detail view opens the nine hardships, their causes and their maps. The player does not face nine rows by default.
   - **Tuning follows evidence.** The exact scores, weights and thresholds are kept beside the implementation in `sim/core/include/societas/sim/hardships.h` and `start.h`, with rationale in the relevant sprint reports.
-  - **Open:** whether the player needs a second currency (see below).
-  - **A second currency is parked, not decided.** Mana is the only currency. Revisit a second currency only if play reveals a need. Local instruments improve through use and do not need a currency.
+  - **A second currency now exists.** Acumen, earned through promises, Carry the Flame and the Third Path, buys Great People, rites and envoys (see the [creative review](creative-direction.md)). Mana stays the currency of physical change. Local instruments still improve through use and do not need a currency.
 - **Options keeps its new rows.** Graphics and Earth years stay. Options will become a full settings page as the game's menus grow.
 
 ### Owner decisions, Dec 9, 2026 (Restless Ground)
@@ -409,6 +408,23 @@ Decided by Connie on Dec 9, 2026, and built the same day in [Restless Ground](sp
 - **All four Part 2 effects:** lasting ground (volcanic soils, the hardship reading from real boundaries), local volcanic winters from actual volcanoes, eruptions and earthquakes that hit peoples (built now, ahead of a disasters sprint), and a paid, local Part 2 power over the ground.
 - These follow earlier rules: disasters are rare, conservative, warned of and spaced; Part 2 shows the consequences of Part 1 through play and never names the player's edits.
 
+## Playtest, Dec 13, 2026
+
+Connie played the build at `3f7d23d` for about two hours. The findings, their causes in the code and a brainstorm of answers are in the [playtest review](reviews/playtest-2026-12-13.md). In short:
+
+- Worldbuilding before the age of life needs far more power, drawing on other worldbuilding sandboxes.
+- The player must be able to explore the whole world alongside the people, not only near the homeland.
+- Villages should grow into towns and cities that span many places under one name.
+- The player needs more meaningful ways to direct a society; mana builds up with nothing to spend it on.
+- Part 2 needs its own data views, not the worldbuilding layers carried over from Part 1.
+- Notifications should narrow to the more meaningful events as a society becomes global.
+- Zooming from the globe to close up should be one continuous scroll.
+- Controls should follow standard game layouts.
+- Fields look wrong, both the 3D models and the painting on the land.
+- The game should not feel like it is built on hexagons.
+- Challenges run out fast; the library that earns mana and Acumen needs to grow a great deal, and so do the rewards Acumen buys.
+- A society's technology is not visible.
+
 ## Open questions
 
 - [ ] Which new systems need a player-facing instrument, and how should existing warnings become clearer as the player investigates?
@@ -417,7 +433,7 @@ Decided by Connie on Dec 9, 2026, and built the same day in [Restless Ground](sp
 - [ ] Does "acts instead of sliders" cover every slider, including the orbit nudge? The moon-forming impact can replace the spin and tilt sliders; the orbit nudge was asked about on Dec 3 and not settled.
 - [ ] How should mana rewards sustain play beyond the first harvest without encouraging event farming?
 - [ ] Does the eon film need more milestones (complex life, a mass extinction, an ice age) once the simulation can show their causes?
-- [ ] How does the species discover new land, and what does discovery unlock beyond close-up detail? Sprint 6: the known land grows as groups settle farther out, and the close-up terrain follows; nothing else is unlocked yet.
+- [ ] How does the species discover new land, and what does discovery unlock beyond close-up detail? The known land grows round every lived-in place and across the sea with voyages ([The Whole Planet](sprints/the-whole-planet.md)); the close-up terrain still covers only the homeland's 1,500 km.
 - [ ] How often should the chronicles mislead, and should a misleading voice ever be explained before its trouble is over? Sprint 7: about one in ten voices, explained once the trouble ends.
 - [ ] What historical events and accumulated conditions should leave persistent visual traces on the planet, and how should those traces affect later generations? Sprint 8 builds one: a remembered flood moves villages above the flood line and leaves the old village site (see "The first remembered place").
 - [ ] What is the smallest useful set of historical asset states and biome/cultural variants that can create visible change without exceeding the performance budget?

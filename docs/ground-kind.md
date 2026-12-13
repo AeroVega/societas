@@ -1,6 +1,6 @@
 # The ground kind
 
-The ground kind is one kind of ground per display cell, derived from slow, real fields of the snapshot. The terrain shader colours and textures the ground by it, and the scenery chooses rocks and ground cover by it. The simulation derives a separate geological field from the same landscape. See [Reading the Rock](reading-the-rock.md) for the signs and how people learn from them.
+The ground kind is one kind of ground per display cell, derived from slow, real fields of the snapshot. The terrain shader colours and textures the ground by it, and the scenery chooses rocks and ground cover by it. The simulation derives a separate geological field from the same landscape. See [Reading the Rock](sprints/reading-the-rock.md) for the signs and how people learn from them.
 
 Code: `game/scripts/ground_kind.gd` (`class_name GroundKind`). Shaders: `ground_weights` in `globe_common.gdshaderinc`, the `GroundMix` helpers in `planet_surface.gdshaderinc`.
 

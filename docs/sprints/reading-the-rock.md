@@ -20,7 +20,7 @@ The percentages scale with the last full year's use, including imports. Off-seas
 
 ## Ground and discovery
 
-[Geology](../sim/core/src/sim/geology.cpp) reads the original heights by subtracting accumulated brush changes. Relief divided by cell spacing gives slope in metres per kilometre. A crest over 850 m or a slope above 9 counts as upland. The layered rock rule uses benches below 950 m with higher neighbours and moderate slope, plus dry hollows. This is a proxy for ancient sedimentary ground. The simulation does not reconstruct a history of ocean outlines.
+[Geology](../../sim/core/src/sim/geology.cpp) reads the original heights by subtracting accumulated brush changes. Relief divided by cell spacing gives slope in metres per kilometre. A crest over 850 m or a slope above 9 counts as upland. The layered rock rule uses benches below 950 m with higher neighbours and moderate slope, plus dry hollows. This is a proxy for ancient sedimentary ground. The simulation does not reconstruct a history of ocean outlines.
 
 Each district has one dominant host. Vents, cliffs and river gravels take precedence over layered rock and upland veins. The seed defines regional belts at 155 km and richer or poorer patches at 75 km. Within a host, patch and local variation determine grade. A stain can form from 0.48, while workable material starts at 0.59. Cover varies independently. Lowering land strips cover and raising it adds cover. A strong river cuts steep banks and lays sediment over flat ones. Moving a river also changes which gravels are accessible. No brush sets grade, discovery or ownership.
 

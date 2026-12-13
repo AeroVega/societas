@@ -2,7 +2,18 @@
 
 Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; those belong in focused kickoff documents, and any open ones are listed in [docs/sprints/README.md](docs/sprints/README.md#kickoffs). Product direction lives in [design notes](docs/design-notes.md); current technical behavior is in code, with a short map in [technical design](docs/technical-design.md). Recent sprint reports and shared direction for future sprints are in [docs/sprints/README.md](docs/sprints/README.md).
 
-## 1. Give players a reason to return
+## 1. Answer the December 13 playtest
+
+The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findings into themes, and [the next level](docs/sprints/the-next-level.md) turns them into thirteen sprint assignments on five tracks.
+
+- **One world, one camera.** One continuous zoom from orbit to the ground, close detail anywhere the people have reached, standard and rebindable controls, and a world drawn from its places, rivers and fields rather than its hex cells.
+- **Settlements that grow.** Villages that become towns and cities spanning many places under one name, growing and declining with their land, trade and roles; fields laid out by the land, water and the people's ways.
+- **A god's ledger.** Part 2's own views of peoples, settlements, trade, food, knowledge and conflict, and news whose bar rises as the world grows.
+- **Reasons to act.** Powers and costs that grow with the society, the land's living resources (wild crops and herd animals), a library of challenges generated from the world, and many more uses for Acumen, including instruments that sharpen the player's sight.
+- **A genesis worth playing.** Worldbuilding with the power of the best sandbox games: feature stamps tied to the plates, erosion, drifting continents, direct climate acts and an eon history the player can still shape.
+- **Visible capabilities.** Many capabilities, gained in any order, each with a signal the player can see from every zoom.
+
+## 2. Give players a reason to return
 
 - Test whether players come back to a place they helped and can explain who paid for the change. Use the [creative review](docs/creative-direction.md) to guide playtests.
 - Let players make lasting commitments to particular places and peoples. Let priorities conflict, and make the cost to other communities visible before and after an intervention.
@@ -16,24 +27,23 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 - Playtest the start picker and the hard-world film: whether players understand what a hard start asks of the people and what it pays, whether they can say why their world is hard after the film, and whether an easy start is always the best play. See the [design notes](docs/design-notes.md#owner-decisions-dec-7-2026).
 - Playtest Part 2's band opening: whether players can read why a band moves, caches food, makes camp and finally settles, and whether the first village arrives at a satisfying pace.
 
-## 2. Extend planetary history
+## 3. Extend planetary history
 
-- Let continents move over deep time. The plates are an editable map today: their edges rework the land in Part 1 and set Part 2's volcanoes and earthquakes, but no plate drifts.
+- Let continents move over deep time. The plates are an editable map today: their edges rework the land in Part 1 and set Part 2's volcanoes and earthquakes, but no plate drifts. This is part of a fuller genesis (section 1).
 - Link clouds and volcanic aerosols back to climate when their modeled effects are clear and testable.
 - Give the eon film more milestones when the simulation can show their causes, including complex life, climate shifts and mass extinctions.
 - Develop multicellular life and evolution that respond to changing conditions. Keep scientific facts and deliberate simplifications clear.
 
-## 3. Deepen societies
+## 4. Deepen societies
 
 - Extend the land, river and sea network from district scale toward real crossings: fords, bridges, seasonal lake levels, ice and tidal bars, and roads the people build.
 - Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
 - Let practices change the land itself (canals redrawing fields, terraces, fallow rotations), so a people's way of working the land reads at the regional zoom as clearly as its colours do.
-- Make the entire globe explorable at close range: the peoples can now settle anywhere and the known land follows them, but the close-up view still covers only the opening's land round the homeland. Offer slow observation and fast-forward under player control.
+- Offer slow observation and fast-forward under player control.
 - Develop capabilities along multiple viable paths shaped by geography and contact. Use ages to describe what players see, never as a mandatory sequence or a global unlock.
 - Extend the economy and conflict systems when they create meaningful choices about geography and history.
-- Grow the world beyond the current homeland view as play requires: discoverable regions, city-scale detail, and room for more peoples and settlements.
 
-## 4. Make history visible
+## 5. Make history visible
 
 - Let consequences accumulate in settlement patterns, architecture, land use, ruins and reclaimed places.
 - Tie visible changes to simulation events and accumulated conditions so players can trace what happened and why.
@@ -42,19 +52,19 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 - Explore read-only playback for a place the player selects in Part 2. Start with one change the saved evidence can show, with optional recurring voices for context. See [engagement ideas](docs/sprints/engagement-and-retention-ideas.md#explore-local-history-playback).
 
-## 5. Reward attention and understanding
+## 6. Reward attention and understanding
 
 - Extend the chronicles and warning systems into later eras and new kinds of crisis.
 - Make it easier to investigate regions, understand causes and notice trouble before it becomes urgent. Existing warnings should become clearer as the player investigates.
 - Revisit how the game chooses and presents trouble locations based on play, starting with quiet town badges instead of rings.
 - Explore further local instruments that improve with use, beyond the first river gauge. See [Reading the World](docs/sprints/reading-the-world.md).
 
-## 6. Support open-ended play
+## 7. Support open-ended play
 
 - Let players choose their own aspirations without requiring one winner or a single technological endpoint. Keep aspirations player-led. The eon film explains how worldbuilding shaped the starting conditions. Part 2 inherits those conditions without calling back to the player's Part 1 edits.
 - Develop rewards and consequences that make interventions matter across long periods, while preserving the rule that the player changes physical conditions rather than placing or commanding people.
 
-## 7. Complete the presentation and product
+## 8. Complete the presentation and product
 
 - Keep the world readable at planetary, regional and close-up scales, and preserve the frame-time budget as activity grows. Rivers should read as one body of water across tributary joins and the coast, and forests and terrain should stay readable farther into the regional view.
 - Make slow-time viewing and animation work together; new motion must reflect real state and remain legible at the speeds players use.
