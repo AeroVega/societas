@@ -41,11 +41,15 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		return river;
 	}
 	vec2 range = texelFetch(river_grid, cell, 0).rg;
+	int count = int(range.y);
+	if (count <= 0) {
+		return river;
+	}
 	float best = 1e9;
 	float width = 1.0;
 	float along = 0.0;
 	vec2 state = vec2(0.0);
-	for (int i = 0; i < int(range.y); i++) {
+	for (int i = 0; i < count; i++) {
 		int index = int(texelFetch(river_segments, river_texel(int(range.x) + i), 0).r);
 		vec4 bounds = texelFetch(river_segments, river_texel(index), 0);
 		vec4 style = texelFetch(river_segments, river_texel(index + 1), 0);
@@ -117,11 +121,15 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		return river;
 	}
 	vec2 range = texelFetch(river_grid, cell, 0).rg;
+	int count = int(range.y);
+	if (count <= 0) {
+		return river;
+	}
 	float best = 1e9;
 	float width = 1.0;
 	float along = 0.0;
 	vec2 state = vec2(0.0);
-	for (int i = 0; i < int(range.y); i++) {
+	for (int i = 0; i < count; i++) {
 		int index = int(texelFetch(river_segments, river_texel(int(range.x) + i), 0).r);
 		vec4 bounds = texelFetch(river_segments, river_texel(index), 0);
 		vec4 style = texelFetch(river_segments, river_texel(index + 1), 0);

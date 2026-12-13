@@ -190,6 +190,13 @@ public:
     static godot::Array spheres_in_view(const godot::Array &planes, const godot::Vector3 &eye, double turn_margin,
                                         const godot::PackedVector3Array &centres,
                                         const godot::PackedFloat32Array &radii);
+    // Combines frustum culling + per-chunk tier bitmask filtering in C++ for PlacesView.
+    // Returns [indices, masks, distances_km].
+    static godot::Array filter_place_chunks(const godot::Array &planes, const godot::Vector3 &eye, double turn_margin,
+                                            const godot::PackedVector3Array &centres,
+                                            const godot::PackedFloat32Array &radii,
+                                            const godot::PackedInt32Array &tier_masks,
+                                            const godot::PackedFloat32Array &limits_km, double planet_km);
     // The first of `order` (indices into polylines given as `points` from starts[i] to
     // starts[i + 1]) drawn within `px` pixels of `screen`, as the view projects points
     // (Camera3D.unproject_position with `camera` its global transform and `projection` its
@@ -285,6 +292,7 @@ public:
         const godot::String &place_key, int64_t look_serial, const godot::PackedInt32Array &look_people_ids,
         const godot::PackedColorArray &wall_colours, const godot::PackedColorArray &roof_colours);
     void set_village_site(int group_id, const godot::Vector3 &dir);
+    void set_village_sites_batch(const godot::PackedInt32Array &ids, const godot::PackedVector3Array &dirs);
     void erase_village_site(int group_id);
     void clear_village_sites();
     godot::Dictionary nearest_settlement_on_screen(const godot::Vector2 &screen, const godot::Transform3D &camera,
@@ -299,6 +307,7 @@ public:
                                                                double tint) const;
     void places_reset_diff();
     godot::Dictionary places_diff(const godot::String &geo_key, const godot::Vector3 &focus, double range_km);
+    int upload_place_multimesh(const godot::Ref<godot::MultiMesh> &mm, const godot::Array &buffers);
     godot::Array build_far_road_mesh(const godot::Vector3 &known_center, double known_radius_km, double exaggeration,
                                      double planet_km, const godot::String &geo_key);
     godot::PackedVector3Array get_road_edge_points(int64_t edge_key, const godot::Vector3 &dir_a,
@@ -328,6 +337,7 @@ public:
     godot::PackedByteArray get_texture_e() const;
     int64_t get_texture_e_key() const;
     int64_t get_texture_ad_key() const;
+    int64_t get_texture_c_key() const;
     int64_t planet_requested() const;
     int get_texture_width() const;
     int get_texture_height() const;
@@ -397,10 +407,21 @@ private:
     // Sprint 11: the close-up patch the view shows (its centre, reach and
     // vertices across): surface_points places things on it as drawn.
     // Guarded: a worker thread places points too (trade view).
+    struct CachedRegionHeights {
+        uint64_t seed = 0;
+        int grid_generation = -1;
+        uint64_t terrain_serial = 0;
+        double planet_radius_km = 0.0;
+        godot::Vector3 center;
+        double radius_km = 0.0;
+        int side = 0;
+        std::vector<float> height_m;
+    };
     mutable std::mutex patch_mutex_;
     godot::Vector3 patch_center_;
     double patch_radius_km_ = 0.0;
     int patch_side_ = 0;
+    mutable std::shared_ptr<const CachedRegionHeights> patch_heights_;
     // surface_points' rule on core directions: each placed on the land as drawn.
     std::vector<societas::Vec3> place_on_land(const godot::Vector3 &center, double radius_km,
                                               std::vector<societas::Vec3> dirs, double exaggeration,
@@ -428,6 +449,9 @@ private:
     godot::String trade_placed_geo_key_;
     std::unordered_map<uint64_t, std::vector<godot::Vector3>> trade_placed_cache_;
     mutable std::array<godot::PackedFloat32Array, 13> mm_scratch_;
+    societas_bindings::ClearanceMirror trade_occupied_;
+    societas_bindings::ClearanceMirror town_occupied_;
+    std::vector<uint32_t> trade_cand_pairs_;
 
     // Settlements & village site override caches.
     mutable std::mutex settle_mu_;
@@ -440,4 +464,29 @@ private:
     societas_bindings::PlacesDiffState places_diff_;
     godot::String road_cache_geo_;
     std::unordered_map<uint64_t, std::vector<godot::Vector3>> road_point_cache_;
+    godot::PackedFloat32Array place_upload_scratch_;
+
+    // Cached Godot Variants for build_state_impl() so unchanged arrays/dicts
+    // (eon, marks, myths, contacts, problems, land_edits, deposits, river_populated)
+    // are not rebuilt into fresh Dictionaries and UTF-8 Strings on every snapshot.
+    mutable std::mutex state_cache_mu_;
+    mutable uint64_t cache_eon_key_ = 0;
+    mutable godot::Dictionary cached_eon_;
+    mutable uint64_t cache_circ_key_ = 0;
+    mutable godot::Array cached_circumstances_;
+    mutable uint64_t cache_marks_key_ = 0;
+    mutable godot::Array cached_marks_;
+    mutable uint64_t cache_myths_key_ = 0;
+    mutable godot::Array cached_myths_;
+    mutable uint64_t cache_contacts_key_ = 0;
+    mutable godot::Array cached_contacts_;
+    mutable uint64_t cache_problems_key_ = 0;
+    mutable godot::Array cached_problems_;
+    mutable uint64_t cache_land_edits_key_ = 0;
+    mutable godot::Array cached_land_edits_;
+    mutable godot::Array cached_land_changed_;
+    mutable uint64_t cache_deposits_key_ = 0;
+    mutable godot::Array cached_deposits_;
+    mutable uint64_t cache_rpop_key_ = 0;
+    mutable godot::PackedByteArray cached_rpop_;
 };

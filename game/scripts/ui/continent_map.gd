@@ -26,6 +26,14 @@ var _key := ""
 var _land_key := ""
 var _ring := Vector2(-1.0, -1.0)  # where the view ring was last drawn
 var _tint_ms := 0
+var _task := -1
+var _task_img: Image = null
+
+
+func _exit_tree() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
 
 
 func setup(main_node: Node) -> void:
@@ -114,6 +122,19 @@ func _step() -> void:
 
 
 func _rebuild() -> void:
+	if _task >= 0:
+		if not WorkerThreadPool.is_task_completed(_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		var img := _task_img
+		_task_img = null
+		if img != null:
+			if _tex == null or _tex.get_width() != img.get_width():
+				_tex = ImageTexture.create_from_image(img)
+				_rect.texture = _tex
+			else:
+				_tex.update(img)
 	var so: Dictionary = main.state.get("society", {})
 	# The picture: when the map is centred elsewhere or the ground reshaped at once (the view
 	# moved), when the peoples' lands change at most every three seconds; drawn by the binding.
@@ -131,14 +152,13 @@ func _rebuild() -> void:
 	for i in SocietyView.PEOPLE_COLOURS.size():
 		colours.append(SocietyView.people_colour(i))
 	var radius_km: float = float(main.state.get("params", {}).get("radius_km", 6371.0))
-	var img: Image = main.sim.continent_map_image_with_villages(_center, _angle() * radius_km, PX, colours, 0.45)
-	if img == null:
-		return
-	if _tex == null or _tex.get_width() != img.get_width():
-		_tex = ImageTexture.create_from_image(img)
-		_rect.texture = _tex
-	else:
-		_tex.update(img)
+	var sim_ref: RefCounted = main.sim
+	var center_copy := _center
+	var half_span_km := _angle() * radius_km
+	_task_img = null
+	_task = WorkerThreadPool.add_task(func():
+		_task_img = sim_ref.continent_map_image_with_villages(center_copy, half_span_km, PX, colours, 0.45),
+		false, "continent map")
 
 
 func _draw_overlay() -> void:

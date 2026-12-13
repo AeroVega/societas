@@ -373,6 +373,23 @@ void ClearanceMirror::reset(int64_t new_serial, double new_step) {
     step = new_step > 1e-12 ? new_step : 1.0;
     entries.clear();
     buckets.clear();
+    dirty_keys.clear();
+}
+
+void ClearanceMirror::fast_reset(int64_t new_serial, double new_step) {
+    serial = new_serial;
+    const double s = new_step > 1e-12 ? new_step : 1.0;
+    entries.clear();
+    if (std::fabs(s - step) > 1e-12) {
+        step = s;
+        buckets.clear();
+        dirty_keys.clear();
+        return;
+    }
+    for (const uint64_t k : dirty_keys) {
+        if (auto it = buckets.find(k); it != buckets.end()) it->second.clear();
+    }
+    dirty_keys.clear();
 }
 
 void ClearanceMirror::add(int32_t id, const AABB &box) {
@@ -387,7 +404,12 @@ void ClearanceMirror::add(int32_t id, const AABB &box) {
     const int z1 = static_cast<int>(std::floor(end.z / step));
     for (int x = x0; x <= x1; ++x)
         for (int y = y0; y <= y1; ++y)
-            for (int z = z0; z <= z1; ++z) buckets[pack_cell(x, y, z)].push_back(idx);
+            for (int z = z0; z <= z1; ++z) {
+                const uint64_t k = pack_cell(x, y, z);
+                auto &vec = buckets[k];
+                if (vec.empty()) dirty_keys.push_back(k);
+                vec.push_back(idx);
+            }
 }
 
 void ClearanceMirror::rebuild(int64_t new_serial, double new_step, const PackedVector3Array &mins,
@@ -401,7 +423,7 @@ void ClearanceMirror::rebuild(int64_t new_serial, double new_step, const PackedV
 }
 
 bool ClearanceMirror::overlaps(const AABB &box) const {
-    if (buckets.empty()) return false;
+    if (entries.empty()) return false;
     const Vector3 end = box.position + box.size;
     const int x0 = static_cast<int>(std::floor(box.position.x / step));
     const int y0 = static_cast<int>(std::floor(box.position.y / step));
@@ -413,7 +435,7 @@ bool ClearanceMirror::overlaps(const AABB &box) const {
         for (int y = y0; y <= y1; ++y)
             for (int z = z0; z <= z1; ++z) {
                 const auto it = buckets.find(pack_cell(x, y, z));
-                if (it == buckets.end()) continue;
+                if (it == buckets.end() || it->second.empty()) continue;
                 for (const int32_t idx : it->second)
                     if (box.intersects(entries[static_cast<size_t>(idx)].box)) return true;
             }
@@ -566,8 +588,16 @@ void SimCore::sync_road_clearance(int64_t serial, double cell_step, const Packed
 static Array trade_line_arrays_from_data(const TradeViewData &data, int band, double planet_km) {
     Array out;
     if (band == 2 || data.pairs.empty()) return out;
-    PackedVector3Array verts;
-    PackedColorArray cols;
+    size_t est_segs = 0;
+    for (const TradePairEntry &p : data.pairs) {
+        if (p.points.size() < 2) continue;
+        if (band == 1 && p.open && p.traffic < 10.0) continue;
+        est_segs += p.points.size() - 1;
+    }
+    std::vector<Vector3> verts_tmp;
+    std::vector<Color> cols_tmp;
+    verts_tmp.reserve(est_segs * 6);
+    cols_tmp.reserve(est_segs * 6);
     const float inv_km = 1.0f / static_cast<float>(planet_km);
     const double log10 = std::log(10.0);
     for (const TradePairEntry &p : data.pairs) {
@@ -586,13 +616,13 @@ static Array trade_line_arrays_from_data(const TradeViewData &data, int band, do
             const Vector3 cross = a.normalized().cross(b - a);
             const float len = cross.length();
             const Vector3 side = len > 1e-12f ? cross * (half_w / len) : Vector3();
-            verts.push_back(a - side);
-            verts.push_back(a + side);
-            verts.push_back(b - side);
-            verts.push_back(a + side);
-            verts.push_back(b + side);
-            verts.push_back(b - side);
-            for (int v = 0; v < 6; ++v) cols.push_back(c);
+            verts_tmp.push_back(a - side);
+            verts_tmp.push_back(a + side);
+            verts_tmp.push_back(b - side);
+            verts_tmp.push_back(a + side);
+            verts_tmp.push_back(b + side);
+            verts_tmp.push_back(b - side);
+            for (int v = 0; v < 6; ++v) cols_tmp.push_back(c);
         };
 
         for (size_t i = 0; i + 1 < n; ++i) {
@@ -614,7 +644,13 @@ static Array trade_line_arrays_from_data(const TradeViewData &data, int band, do
             }
         }
     }
-    if (verts.is_empty()) return out;
+    if (verts_tmp.empty()) return out;
+    PackedVector3Array verts;
+    PackedColorArray cols;
+    verts.resize(static_cast<int64_t>(verts_tmp.size()));
+    cols.resize(static_cast<int64_t>(cols_tmp.size()));
+    std::memcpy(verts.ptrw(), verts_tmp.data(), verts_tmp.size() * sizeof(Vector3));
+    std::memcpy(cols.ptrw(), cols_tmp.data(), cols_tmp.size() * sizeof(Color));
     out.resize(Mesh::ARRAY_MAX);
     out[Mesh::ARRAY_VERTEX] = verts;
     out[Mesh::ARRAY_COLOR] = cols;
@@ -968,6 +1004,52 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
     data->roads_key = roads_key;
     data->sea_landings_key = sea_key;
 
+    // Build coarse spatial buckets for open pairs so step_trade_traffic culls
+    // ~13K+ planetwide pairs down to the handful in/near the camera frustum.
+    {
+        std::unordered_map<uint64_t, size_t> bucket_map;
+        std::vector<Vector3> bucket_sums;
+        constexpr float kCellScale = 6.0f;
+        for (size_t i = 0; i < data->pairs.size(); ++i) {
+            const TradePairEntry &p = data->pairs[i];
+            if (!p.open || p.points.size() < 2) continue;
+            if (p.wet_first >= 0 && p.wet_last > p.wet_first) {
+                data->sea_pair_indices.push_back(static_cast<uint32_t>(i));
+            }
+            if (p.reach > 0.18f) {
+                data->large_pair_indices.push_back(static_cast<uint32_t>(i));
+                continue;
+            }
+            const int32_t bx = static_cast<int32_t>(std::floor(p.mid.x * kCellScale));
+            const int32_t by = static_cast<int32_t>(std::floor(p.mid.y * kCellScale));
+            const int32_t bz = static_cast<int32_t>(std::floor(p.mid.z * kCellScale));
+            const uint64_t bk = ClearanceMirror::pack_cell(bx, by, bz);
+            auto it = bucket_map.find(bk);
+            if (it == bucket_map.end()) {
+                const size_t bi = data->pair_buckets.size();
+                bucket_map[bk] = bi;
+                data->pair_buckets.push_back(TradeSpatialBucket{});
+                bucket_sums.push_back(p.mid);
+                data->pair_buckets[bi].pair_indices.push_back(static_cast<uint32_t>(i));
+            } else {
+                bucket_sums[it->second] += p.mid;
+                data->pair_buckets[it->second].pair_indices.push_back(static_cast<uint32_t>(i));
+            }
+        }
+        for (size_t bi = 0; bi < data->pair_buckets.size(); ++bi) {
+            TradeSpatialBucket &b = data->pair_buckets[bi];
+            b.center = bucket_sums[bi].length_squared() > 1e-8f
+                           ? bucket_sums[bi].normalized()
+                           : data->pairs[b.pair_indices[0]].mid;
+            float r = 0.0f;
+            for (const uint32_t pi : b.pair_indices) {
+                const TradePairEntry &p = data->pairs[pi];
+                r = std::max(r, b.center.distance_to(p.mid) + p.reach);
+            }
+            b.radius = r;
+        }
+    }
+
     // Collect river runs and dock/cargo landings off the main thread!
     std::shared_ptr<const RiverCoursesCache> courses;
     std::shared_ptr<const RiverMaskMirror> rmask;
@@ -1050,6 +1132,11 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
                 run.active = true;
                 run.cell_dirs.assign(p.path_dirs.begin() + first, p.path_dirs.begin() + std::min(i + 1, p.path_dirs.size()));
                 run.points = pts;
+                const Vector3 rsum = pts.front() + pts.back();
+                run.mid = rsum.length_squared() > 1e-6f ? rsum.normalized() : pts.front().normalized();
+                float rreach = 0.0f;
+                for (const Vector3 &rp : pts) rreach = std::max(rreach, rp.distance_to(run.mid));
+                run.reach = rreach;
                 if (first < p.cells.size())
                     add_rlanding(p.cells[first], p.path_dirs[first], pts[1],
                                  first > 0 ? p.path_dirs[first - 1] : Vector3(), first > 0);
@@ -1170,37 +1257,61 @@ PackedInt32Array SimCore::step_town_activity(const Array &towns, const Array &bo
         rivers = river_mask_;
         solids = solid_clearance_;
     }
-    ClearanceMirror occupied;
-    occupied.reset(0, 2.0 / planet_km);
+    town_occupied_.fast_reset(0, 2.0 / planet_km);
+    ClearanceMirror &occupied = town_occupied_;
     std::vector<Plane> frustum;
     for (int i = 0; i < planes.size(); ++i) frustum.push_back(planes[i]);
     std::array<std::vector<MMInstance>, 10> batches;
     const float unit = kKmPerM * kPlaceScale / planet_km;
     constexpr int max_actors = 160;
     constexpr int per_town = 24;
+    struct TownKeys {
+        const Variant paths{String("paths")};
+        const Variant id{String("id")};
+        const Variant biome{String("biome")};
+        const Variant outbound{String("outbound")};
+        const Variant cart0{String("cart0")};
+        const Variant cart1{String("cart1")};
+        const Variant person0{String("person0")};
+        const Variant person1{String("person1")};
+        const Variant villager_routes{String("villager_routes")};
+        const Variant local_routes{String("local_routes")};
+        const Variant import_lifts{String("import_lifts")};
+        const Variant import_pts{String("import_pts")};
+        const Variant do_import{String("do_import")};
+        const Variant n_ic{String("n_ic")};
+        const Variant n_ip{String("n_ip")};
+        const Variant do_local{String("do_local")};
+        const Variant n_lc{String("n_lc")};
+        const Variant n_lp{String("n_lp")};
+        const Variant villagers{String("villagers")};
+    };
+    static const TownKeys *tk_ptr = new TownKeys();
+    const TownKeys &TK = *tk_ptr;
     int total = 0;
     for (int i = 0; i < towns.size() && total < max_actors; ++i) {
         const Dictionary town = towns[i];
-        const Dictionary paths = town["paths"];
-        const int gid = town["id"];
-        const int biome = town["biome"];
-        const bool outbound = paths["outbound"];
+        const Dictionary paths = town[TK.paths];
+        const int gid = town[TK.id];
+        const int biome = town[TK.biome];
+        const bool outbound = paths[TK.outbound];
         int used = 0;
         // Import carts, import porters, local carts, local porters, villagers.
         auto draw = [&](int kind, int count, double speed, double salt, double lane, int seed,
                         double gait = 0, double stride = 0) {
             const bool cart = kind == 0 || kind == 2;
             const bool port = kind < 2;
-            const bool near_lod = town[cart ? "cart0" : "person0"];
-            const bool far_lod = town[cart ? "cart1" : "person1"];
+            const bool near_lod = town[cart ? TK.cart0 : TK.person0];
+            const bool far_lod = town[cart ? TK.cart1 : TK.person1];
             if (!near_lod && !far_lod) return;
             const float scale = unit * (cart ? 1.15f : 1.12f) * (kind == 4 ? 0.96f : 1.0f);
             const AABB model = bounds[kind];
-            const Array routes = paths[kind == 4 ? "villager_routes" : "local_routes"];
+            const Array routes = paths[kind == 4 ? TK.villager_routes : TK.local_routes];
             if (!port && routes.is_empty()) return;
-            const PackedFloat32Array lifts = paths["import_lifts"];
+            const PackedFloat32Array lifts = paths[TK.import_lifts];
+            const PackedVector3Array imp_pts = port ? PackedVector3Array(paths[TK.import_pts]) : PackedVector3Array();
             for (int k = 0; k < count && total < max_actors && used < per_town; ++k) {
-                const PackedVector3Array pts = port ? paths["import_pts"] : routes[(k + (kind == 3)) % routes.size()];
+                const PackedVector3Array pts = port ? imp_pts : PackedVector3Array(routes[(k + (kind == 3)) % routes.size()]);
                 if (pts.size() < 2) continue;
                 const double u = std::fmod(phase * speed + (k + (port ? 0.5 : 0.37)) / count + salt, 1.0);
                 const bool back = port ? outbound : u > 0.5;
@@ -1234,15 +1345,15 @@ PackedInt32Array SimCore::step_town_activity(const Array &towns, const Array &bo
                 ++used;
             }
         };
-        if (paths["do_import"]) {
-            draw(0, paths["n_ic"], 0.45, 0.07, 0.35, 11);
-            draw(1, paths["n_ip"], 0.65, 0.19, -0.35, 23, 22, 1.7);
+        if (paths[TK.do_import]) {
+            draw(0, paths[TK.n_ic], 0.45, 0.07, 0.35, 11);
+            draw(1, paths[TK.n_ip], 0.65, 0.19, -0.35, 23, 22, 1.7);
         }
-        if (paths["do_local"]) {
-            draw(2, paths["n_lc"], 0.55, 0.11, 0.25, 37);
-            draw(3, paths["n_lp"], 0.78, 0.29, -0.22, 41, 22, 2.3);
+        if (paths[TK.do_local]) {
+            draw(2, paths[TK.n_lc], 0.55, 0.11, 0.25, 37);
+            draw(3, paths[TK.n_lp], 0.78, 0.29, -0.22, 41, 22, 2.3);
         }
-        draw(4, town["villagers"], 0.62, 0.37, 0.18, 53, 20, 3.1);
+        draw(4, town[TK.villagers], 0.62, 0.37, 0.18, 53, 20, 3.1);
     }
     for (int i = 0; i < 10; ++i) {
         const Ref<MultiMesh> mm = meshes[i];
@@ -1288,8 +1399,8 @@ PackedInt32Array SimCore::step_trade_traffic(
     const bool has_cam = !planes.empty() && cam_pos != Vector3();
 
     const float actor_radius = 4.0f / static_cast<float>(planet_km);
-    ClearanceMirror occupied;
-    occupied.reset(0, 4.0 / planet_km);
+    trade_occupied_.fast_reset(0, 4.0 / planet_km);
+    ClearanceMirror &occupied = trade_occupied_;
 
     // 1. River skiffs (_move_skiffs)
     std::vector<MMInstance> hulls0, hulls1, skiff_wakes;
@@ -1299,10 +1410,17 @@ PackedInt32Array SimCore::step_trade_traffic(
         const float lod1_min = std::max(0.0f, (110.0f - 18.0f - 22.0f) * static_cast<float>(range_scale));
         const float far_max = (1200.0f + 90.0f + 22.0f) * static_cast<float>(range_scale);
         const bool has_rmask = rmask && !rmask->is_empty();
+        const float tm_scale_r = 1.0f + static_cast<float>(turn_margin);
+        const float r_pad = 5.0f / static_cast<float>(planet_km);
         for (size_t run_idx = 0; run_idx < data->river_runs.size(); ++run_idx) {
             if (static_cast<int>(skiff_wakes.size()) >= kRiverBoatsMax) break;
             const RiverRunEntry &run = data->river_runs[run_idx];
             if (!run.active || run.points.size() < 2) continue;
+            if (has_cam) {
+                const float view_r = actor_radius + (run.reach + r_pad) * tm_scale_r;
+                const float near_r = std::max(0.0f, cam_pos.distance_to(run.mid) - view_r) * static_cast<float>(planet_km);
+                if (near_r > far_max || !includes_frustum(planes, cam_pos, run.mid, view_r, turn_margin)) continue;
+            }
             for (int dir = 0; dir < 2; ++dir) {
                 const int n = std::min(traffic_count(run.traffic[dir], 3),
                                        kRiverBoatsMax - static_cast<int>(skiff_wakes.size()));
@@ -1362,29 +1480,53 @@ PackedInt32Array SimCore::step_trade_traffic(
     const float wagon_lod1_min = std::max(0.0f, (110.0f - 18.0f - 22.0f) * static_cast<float>(range_scale));
     const float wagon_far_max = (360.0f + 55.0f + 22.0f) * static_cast<float>(range_scale);
     const float dot_min_km = 330.0f * static_cast<float>(range_scale);
-    const float nearest_band = std::max(boat_far_max, wagon_far_max);
     const float per_m = has_hull0 ? (1.0f / 14.0f) : 1.0f;
     const float pad_world = 5.0f / static_cast<float>(planet_km);
+    const float tm_scale = 1.0f + static_cast<float>(turn_margin);
     const bool has_rmask = rmask && !rmask->is_empty();
     const bool has_wagons = !mm_wagons0.is_null();
     std::vector<core::Vec3> fp_dirs;
+    fp_dirs.reserve(5);
 
-    for (const TradePairEntry &p : data->pairs) {
-        if (!p.open || p.points.size() < 2) continue;
-        float near_km = 0.0f;
-        if (has_cam) {
-            const float dist_cam = cam_pos.distance_to(p.mid);
-            const float view_r = actor_radius + (p.reach + pad_world) * (1.0f + static_cast<float>(turn_margin));
-            if (!includes_frustum(planes, cam_pos, p.mid, view_r, turn_margin)) continue;
-            near_km = std::max(0.0f, dist_cam - view_r) * static_cast<float>(planet_km);
+    // 2A. Sea boats: iterate only data->sea_pair_indices (a small subset of pairs)
+    // and hoist the region height-cache snapshot once outside the boat loop.
+    if (!data->sea_pair_indices.empty()) {
+        Vector3 patch_center;
+        double patch_radius_km = 0.0;
+        int patch_side = 0;
+        std::shared_ptr<const CachedRegionHeights> cached_heights;
+        {
+            std::lock_guard<std::mutex> plock(patch_mutex_);
+            patch_center = patch_center_;
+            patch_radius_km = patch_radius_km_;
+            patch_side = patch_side_;
+            cached_heights = patch_heights_;
         }
-        if ((!show_dots || static_cast<int>(dots.size()) >= kDotsMax) &&
-            near_km > (static_cast<int>(wakes.size()) >= kBoatsMax ? wagon_far_max : nearest_band))
-            continue;
+        const double R = s.params.radius_km;
+        const double sea_m = s.params.ocean_level_m;
+        const double h_scale = exaggeration / (R * 1000.0);
+        const bool fast_patch =
+            patch_side >= 2 && std::fabs(patch_radius_km - known_radius_km) < 1e-6 &&
+            (patch_center - known_center).length() < 1e-6 && cached_heights &&
+            cached_heights->seed == s.config.seed && cached_heights->grid_generation == s.grid_generation &&
+            cached_heights->terrain_serial == s.terrain_serial &&
+            std::fabs(cached_heights->planet_radius_km - R) < 1e-6 && cached_heights->side == patch_side &&
+            std::fabs(cached_heights->radius_km - patch_radius_km) < 1e-6 &&
+            (cached_heights->center - patch_center).length() < 1e-6 &&
+            cached_heights->height_m.size() == static_cast<size_t>(patch_side) * static_cast<size_t>(patch_side);
+        const core::Vec3 pc = core::normalize(to_core(patch_center));
+        std::vector<double> hs;
+        hs.reserve(5);
 
-        // Sea boats along wet segment
-        if (p.wet_first >= 0 && p.wet_last > p.wet_first && static_cast<int>(wakes.size()) < kBoatsMax &&
-            near_km <= boat_far_max) {
+        for (const uint32_t pi : data->sea_pair_indices) {
+            if (static_cast<int>(wakes.size()) >= kBoatsMax) break;
+            const TradePairEntry &p = data->pairs[pi];
+            if (!p.open || p.points.size() < 2 || p.wet_first < 0 || p.wet_last <= p.wet_first) continue;
+            if (has_cam) {
+                const float view_r = actor_radius + (p.reach + pad_world) * tm_scale;
+                const float near_km = std::max(0.0f, cam_pos.distance_to(p.mid) - view_r) * static_cast<float>(planet_km);
+                if (near_km > boat_far_max || !includes_frustum(planes, cam_pos, p.mid, view_r, turn_margin)) continue;
+            }
             const int n = traffic_count(p.traffic, kBoatsRoute);
             for (int j = 0; j < n; ++j) {
                 if (static_cast<int>(wakes.size()) >= kBoatsMax) break;
@@ -1403,14 +1545,26 @@ PackedInt32Array SimCore::step_trade_traffic(
                 const AABB box = hb.xform(sea_hull_bounds);
                 if (occupied.overlaps(box) || (solids && solids->overlaps(box))) continue;
                 build_footprint_dirs(hb, sea_hull_bounds, fp_dirs);
-                const std::vector<core::Vec3> ground =
-                    place_on_land_snap(s, known_center, known_radius_km, std::move(fp_dirs), exaggeration, true);
-                if (ground.size() != 5) continue;
                 bool below = true;
-                for (const core::Vec3 &gv : ground) {
-                    if (core::length(gv) > sea_r + 0.0000002) {
-                        below = false;
-                        break;
+                if (fast_patch) {
+                    core::region_surfaces_from_heights(*s.grid, s.elevation, R, pc, patch_radius_km, patch_side,
+                                                       cached_heights->height_m, fp_dirs, sea_m, hs);
+                    if (hs.size() != 5) continue;
+                    for (double hv : hs) {
+                        if (1.0 + h_scale * hv > sea_r + 0.0000002) {
+                            below = false;
+                            break;
+                        }
+                    }
+                } else {
+                    const std::vector<core::Vec3> ground =
+                        place_on_land_snap(s, known_center, known_radius_km, fp_dirs, exaggeration, true);
+                    if (ground.size() != 5) continue;
+                    for (const core::Vec3 &gv : ground) {
+                        if (core::length(gv) > sea_r + 0.0000002) {
+                            below = false;
+                            break;
+                        }
                     }
                 }
                 if (!below) continue;
@@ -1423,7 +1577,42 @@ PackedInt32Array SimCore::step_trade_traffic(
                 if (d >= boat_lod1_min) boats1.push_back(MMInstance{boat_xf, cust});
             }
         }
+    }
 
+    // 2B. Wagons & goods dots: collect only spatial buckets within wagon_far_max
+    // (437 km, ~1/20th the area of boat_far_max). Buckets beyond wagon_far_max can
+    // only emit distant goods dots and are touched only if show_dots && dots < kDotsMax.
+    trade_cand_pairs_.clear();
+    std::vector<uint32_t> far_bucket_indices;
+    if (has_cam) {
+        for (const uint32_t pi : data->large_pair_indices) trade_cand_pairs_.push_back(pi);
+        for (size_t bi = 0; bi < data->pair_buckets.size(); ++bi) {
+            const TradeSpatialBucket &b = data->pair_buckets[bi];
+            const float view_r = actor_radius + (b.radius + pad_world) * tm_scale;
+            if (!includes_frustum(planes, cam_pos, b.center, view_r, turn_margin)) continue;
+            const float near_b = std::max(0.0f, cam_pos.distance_to(b.center) - view_r) * static_cast<float>(planet_km);
+            if (near_b <= wagon_far_max) {
+                trade_cand_pairs_.insert(trade_cand_pairs_.end(), b.pair_indices.begin(), b.pair_indices.end());
+            } else if (show_dots) {
+                far_bucket_indices.push_back(static_cast<uint32_t>(bi));
+            }
+        }
+        std::sort(trade_cand_pairs_.begin(), trade_cand_pairs_.end());
+    } else {
+        trade_cand_pairs_.reserve(data->pairs.size());
+        for (size_t i = 0; i < data->pairs.size(); ++i) trade_cand_pairs_.push_back(static_cast<uint32_t>(i));
+    }
+
+    for (const uint32_t pi : trade_cand_pairs_) {
+        const TradePairEntry &p = data->pairs[pi];
+        if (!p.open || p.points.size() < 2) continue;
+        float near_km = 0.0f;
+        if (has_cam) {
+            const float dist_cam = cam_pos.distance_to(p.mid);
+            const float view_r = actor_radius + (p.reach + pad_world) * tm_scale;
+            if (!includes_frustum(planes, cam_pos, p.mid, view_r, turn_margin)) continue;
+            near_km = std::max(0.0f, dist_cam - view_r) * static_cast<float>(planet_km);
+        }
         if (has_cam && !show_dots &&
             (cam_pos.distance_to(p.mid) * static_cast<float>(planet_km) - p.half_km) > wagon_far_max)
             continue;
@@ -1462,10 +1651,20 @@ PackedInt32Array SimCore::step_trade_traffic(
                     if (!includes_frustum(planes, cam_pos, point, actor_radius + 2.0 / planet_km, turn_margin))
                         continue;
                 }
+                if (!want_wagons) {
+                    if (show_dots && static_cast<int>(dots.size()) < kDotsMax) {
+                        const float d = has_cam ? cam_pos.distance_to(point) * static_cast<float>(planet_km) : 0.0f;
+                        if (d > dot_min_km && (!has_cam || includes_frustum(planes, cam_pos, point, actor_radius, turn_margin))) {
+                            dots.push_back(MMInstance{
+                                Transform3D(Basis().scaled(Vector3(dot_s, dot_s, dot_s)), point + point.normalized() * dot_s), col});
+                        }
+                    }
+                    continue;
+                }
                 const Transform3D wt = on_path(p.points, at, wagon_s, !forward, 0.28f / static_cast<float>(planet_km), 0.22f);
                 const float d = has_cam ? cam_pos.distance_to(wt.origin) * static_cast<float>(planet_km) : 0.0f;
                 if (has_cam && !includes_frustum(planes, cam_pos, wt.origin, actor_radius, turn_margin)) continue;
-                if (want_wagons && d <= wagon_far_max && pair_wagons < kDotsMax) {
+                if (d <= wagon_far_max && pair_wagons < kDotsMax) {
                     const AABB box = wt.xform(wagon_bounds);
                     if (occupied.overlaps(box) || (solids && solids->overlaps(box))) continue;
                     if (has_rmask && rmask->clearance(rmask->local_of(wt.origin)) <
@@ -1481,6 +1680,44 @@ PackedInt32Array SimCore::step_trade_traffic(
                     const Vector3 &pt = point;
                     dots.push_back(MMInstance{
                         Transform3D(Basis().scaled(Vector3(dot_s, dot_s, dot_s)), pt + pt.normalized() * dot_s), col});
+                }
+            }
+        }
+    }
+
+    // 2C. Far buckets (beyond wagon_far_max) can only contribute distant goods dots.
+    if (show_dots && !far_bucket_indices.empty() && static_cast<int>(dots.size()) < kDotsMax) {
+        for (const uint32_t bi : far_bucket_indices) {
+            if (static_cast<int>(dots.size()) >= kDotsMax) break;
+            for (const uint32_t pi : data->pair_buckets[bi].pair_indices) {
+                if (static_cast<int>(dots.size()) >= kDotsMax) break;
+                const TradePairEntry &p = data->pairs[pi];
+                if (!p.open || p.points.size() < 2) continue;
+                const float view_r = actor_radius + (p.reach + pad_world) * tm_scale;
+                if (!includes_frustum(planes, cam_pos, p.mid, view_r, turn_margin)) continue;
+                const float max_idx = static_cast<float>(p.points.size() - 1);
+                for (uint32_t ri = p.route_begin; ri < p.route_end && static_cast<int>(dots.size()) < kDotsMax; ++ri) {
+                    const TradeRouteSummary &r = data->routes[ri];
+                    if (!r.open) continue;
+                    const int n2 = traffic_count(r.arrived_last + r.arrived, kDotsRoute);
+                    if (n2 <= 0) continue;
+                    const bool forward = r.from == p.a;
+                    const Color col = kGoodColours[std::clamp(r.good, 0, 14)];
+                    for (int j = 0; j < n2 && static_cast<int>(dots.size()) < kDotsMax; ++j) {
+                        const float f2 = fposmod_f(
+                            static_cast<float>(phase) * 1.6f + (static_cast<float>(j) + 0.5f + 0.13f * r.good) / n2,
+                            1.0f);
+                        const float x = forward ? f2 : 1.0f - f2;
+                        const float at = x * max_idx;
+                        const int k = std::min(static_cast<int>(at), static_cast<int>(p.points.size()) - 2);
+                        if (k < static_cast<int>(p.modes.size()) && p.modes[static_cast<size_t>(k)] != 0) continue;
+                        const Vector3 pt = p.points[k].lerp(p.points[k + 1], at - k);
+                        if (!includes_frustum(planes, cam_pos, pt, actor_radius, turn_margin)) continue;
+                        const float d = cam_pos.distance_to(pt) * static_cast<float>(planet_km);
+                        if (d <= dot_min_km) continue;
+                        dots.push_back(MMInstance{
+                            Transform3D(Basis().scaled(Vector3(dot_s, dot_s, dot_s)), pt + pt.normalized() * dot_s), col});
+                    }
                 }
             }
         }

@@ -9,7 +9,7 @@ class_name RegionView
 extends Node3D
 
 const EXAGGERATION := 12.0     # relief close up (the globe uses 30 from orbit)
-const TILE_QUADS := 56
+const TILE_QUADS := 44
 const SIDE := 220               # vertices across the patch
 const MIN_DIST := 0.0028        # walking-height camera distance from the pivot, globe radii
 const MAX_DIST := 0.14
@@ -31,6 +31,7 @@ var _terrain: Node3D
 var _tiles: Array[MeshInstance3D] = []
 var _tile_indices := {}
 var _material: ShaderMaterial
+var _interior_material: ShaderMaterial
 var _built_for := ""            # what the patch was built from (centre, radius, grid)
 var _task := -1                 # a grown patch being built on a worker thread
 var _task_key := ""
@@ -63,11 +64,14 @@ func setup(main_node: Node) -> void:
 	add_child(camera)
 	_material = ShaderMaterial.new()
 	_material.shader = _terrain_shader()
+	_interior_material = ShaderMaterial.new()
+	_interior_material.shader = _interior_terrain_shader()
 	_terrain = Node3D.new()
 	_terrain.name = "Homeland"
 	_terrain.hide()
 	add_child(_terrain)
 	main.globe.add_surface_material(_material)
+	main.globe.add_surface_material(_interior_material)
 	Game.settings_changed.connect(_on_settings_changed)
 
 
@@ -81,10 +85,19 @@ func _terrain_shader() -> Shader:
 	return load("res://assets/shaders/region.gdshader")
 
 
+func _interior_terrain_shader() -> Shader:
+	if GraphicsQuality.level() == GraphicsQuality.LOW:
+		return load("res://assets/shaders/region_plain_interior.gdshader")
+	return load("res://assets/shaders/region_interior.gdshader")
+
+
 func _on_settings_changed() -> void:
 	var shader := _terrain_shader()
 	if _material.shader != shader:
 		_material.shader = shader
+	var interior := _interior_terrain_shader()
+	if _interior_material.shader != interior:
+		_interior_material.shader = interior
 	_apply_globe_ground()
 
 
@@ -97,12 +110,14 @@ func _apply_globe_ground() -> void:
 
 # Peoples You Can Tell Apart: each people's colours and field style, read by the ground (people_look.gd).
 func set_people_look(tex: Texture2D) -> void:
-	_material.set_shader_parameter("people_look", tex)
-	_material.set_shader_parameter("people_on", 1.0)
+	for m in [_material, _interior_material]:
+		m.set_shader_parameter("people_look", tex)
+		m.set_shader_parameter("people_on", 1.0)
 
 
 func set_tree_density(density: PackedFloat32Array) -> void:
-	_material.set_shader_parameter("tree_density", density)
+	for m in [_material, _interior_material]:
+		m.set_shader_parameter("tree_density", density)
 
 
 func set_deciduous_share(_share: PackedFloat32Array) -> void:
@@ -110,24 +125,29 @@ func set_deciduous_share(_share: PackedFloat32Array) -> void:
 
 
 func set_scenery_handoffs(forest_km: Vector2, boulder_km: Vector2) -> void:
-	_material.set_shader_parameter("forest_handoff_km", forest_km)
-	_material.set_shader_parameter("boulder_handoff_km", boulder_km)
+	for m in [_material, _interior_material]:
+		m.set_shader_parameter("forest_handoff_km", forest_km)
+		m.set_shader_parameter("boulder_handoff_km", boulder_km)
 
 
 func set_society_season(season: float) -> void:
-	_material.set_shader_parameter("society_season", season)
+	for m in [_material, _interior_material]:
+		m.set_shader_parameter("society_season", season)
 
 
 func set_river_mask(mask: RiverMask) -> void:
 	mask.upload_to(_material)
+	mask.upload_to(_interior_material)
 
 
 func set_river_state(state: ImageTexture) -> void:
-	_material.set_shader_parameter("river_reach_data", state)
+	for m in [_material, _interior_material]:
+		m.set_shader_parameter("river_reach_data", state)
 
 
 func set_river_flow_time(time: float) -> void:
-	_material.set_shader_parameter("river_flow_time", time)
+	for m in [_material, _interior_material]:
+		m.set_shader_parameter("river_flow_time", time)
 
 
 # Builds the patch for the species' homeland, if it is not built already.
@@ -182,10 +202,21 @@ func _install(arrays: Array, key: String, across: int) -> bool:
 	# Share border vertices and normals from the original patch. Each tile has
 	# its own bounds, so Godot can cull colour and shadow passes independently.
 	var used := 0
+	var inv_span := 2.0 / float(across - 1)
 	for y in range(0, across - 1, TILE_QUADS):
 		var height := mini(TILE_QUADS, across - 1 - y) + 1
+		var y0 := float(y) * inv_span - 1.0
+		var y1 := float(y + height - 1) * inv_span - 1.0
+		var min_y := 0.0 if (y0 <= 0.0 and y1 >= 0.0) else minf(absf(y0), absf(y1))
+		var max_y := maxf(absf(y0), absf(y1))
 		for x in range(0, across - 1, TILE_QUADS):
 			var width := mini(TILE_QUADS, across - 1 - x) + 1
+			var x0 := float(x) * inv_span - 1.0
+			var x1 := float(x + width - 1) * inv_span - 1.0
+			var min_x := 0.0 if (x0 <= 0.0 and x1 >= 0.0) else minf(absf(x0), absf(x1))
+			var max_x := maxf(absf(x0), absf(x1))
+			var min_r := sqrt(min_x * min_x + min_y * min_y)
+			var max_r := sqrt(max_x * max_x + max_y * max_y)
 			var vertices := PackedVector3Array()
 			var tile_normals := PackedVector3Array()
 			var tile_c0 := PackedFloat32Array()
@@ -208,10 +239,22 @@ func _install(arrays: Array, key: String, across: int) -> bool:
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], {}, flags)
 			if used == _tiles.size():
 				var tile := MeshInstance3D.new()
-				tile.material_override = _material
 				_terrain.add_child(tile)
 				_tiles.append(tile)
-			_tiles[used].mesh = mesh
+			var tile_inst := _tiles[used]
+			tile_inst.mesh = mesh
+			# region_edge(up) lies in [0.965, 1.035] * region_angle.
+			# Strictly outside tiles discard 100% of fragments; strictly inside tiles
+			# never discard and use the zero-discard interior shader for Early-Z.
+			if min_r > 1.055:
+				tile_inst.visible = false
+				tile_inst.material_override = _material
+			elif max_r < 0.945:
+				tile_inst.visible = true
+				tile_inst.material_override = _interior_material
+			else:
+				tile_inst.visible = true
+				tile_inst.material_override = _material
 			used += 1
 	while _tiles.size() > used:
 		var tile: MeshInstance3D = _tiles.pop_back()

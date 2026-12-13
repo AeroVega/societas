@@ -613,6 +613,20 @@ void SimCore::set_village_site(int group_id, const Vector3 &dir) {
     village_site_overrides_[group_id] = dir;
 }
 
+void SimCore::set_village_sites_batch(const PackedInt32Array &ids, const PackedVector3Array &dirs) {
+    const int64_t n = std::min(ids.size(), dirs.size());
+    if (n <= 0) return;
+    const int32_t *ip = ids.ptr();
+    const Vector3 *dp = dirs.ptr();
+    std::lock_guard<std::mutex> lock(settle_mu_);
+    for (int64_t i = 0; i < n; ++i) {
+        if (dp[i] == Vector3())
+            village_site_overrides_.erase(ip[i]);
+        else
+            village_site_overrides_[ip[i]] = dp[i];
+    }
+}
+
 void SimCore::erase_village_site(int group_id) {
     std::lock_guard<std::mutex> lock(settle_mu_);
     village_site_overrides_.erase(group_id);
@@ -872,9 +886,20 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
     core::fnv1a(harbours_sig, &active_sea_key, sizeof(active_sea_key));
     const bool harbours_dirty = geo_changed || places_diff_.sea_landings_key != harbours_sig;
 
-    // Ruins
+    // Ruins (spatial-hash towns so proximity check is O(M) instead of O(M * T))
     constexpr double kRuinNearCosUnits = 40.0 * 2.4;
     const double near_cos = std::cos(kRuinNearCosUnits / planet_km);
+    const double town_step = std::max(kRuinNearCosUnits / planet_km, 1e-4);
+    std::unordered_map<uint64_t, std::vector<uint32_t>> town_grid;
+    town_grid.reserve(towns.size() * 2);
+    for (size_t ti = 0; ti < towns.size(); ++ti) {
+        const Vector3 &td = towns[ti].dir;
+        const int32_t tx = static_cast<int32_t>(std::floor(static_cast<double>(td.x) / town_step));
+        const int32_t ty = static_cast<int32_t>(std::floor(static_cast<double>(td.y) / town_step));
+        const int32_t tz = static_cast<int32_t>(std::floor(static_cast<double>(td.z) / town_step));
+        town_grid[ClearanceMirror::pack_cell(tx, ty, tz)].push_back(static_cast<uint32_t>(ti));
+    }
+    std::vector<uint32_t> near_town_idx;
     std::unordered_set<std::string> seen_slots;
     std::unordered_map<int32_t, int> per_cell;
     std::unordered_map<std::string, uint64_t> next_ruins;
@@ -919,11 +944,24 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
         core::fnv1a(rh, &wt_i, sizeof(wt_i));
         core::fnv1a(rh, &m.homes, sizeof(m.homes));
         core::fnv1a(rh, &rank, sizeof(rank));
-        for (const TownInfo &tw : towns) {
-            if (static_cast<double>(at.dot(tw.dir)) >= near_cos) {
-                core::fnv1a(rh, &tw.id, sizeof(tw.id));
-                core::fnv1a(rh, &tw.tier, sizeof(tw.tier));
-            }
+        near_town_idx.clear();
+        const int32_t cx = static_cast<int32_t>(std::floor(static_cast<double>(at.x) / town_step));
+        const int32_t cy = static_cast<int32_t>(std::floor(static_cast<double>(at.y) / town_step));
+        const int32_t cz = static_cast<int32_t>(std::floor(static_cast<double>(at.z) / town_step));
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dz = -1; dz <= 1; ++dz) {
+                    const auto it = town_grid.find(ClearanceMirror::pack_cell(cx + dx, cy + dy, cz + dz));
+                    if (it == town_grid.end()) continue;
+                    for (const uint32_t ti : it->second) {
+                        if (static_cast<double>(at.dot(towns[ti].dir)) >= near_cos) near_town_idx.push_back(ti);
+                    }
+                }
+        std::sort(near_town_idx.begin(), near_town_idx.end());
+        for (const uint32_t ti : near_town_idx) {
+            const TownInfo &tw = towns[ti];
+            core::fnv1a(rh, &tw.id, sizeof(tw.id));
+            core::fnv1a(rh, &tw.tier, sizeof(tw.tier));
         }
         next_ruins[slot] = rh;
         const auto old_r = places_diff_.ruin_sigs.find(slot);
@@ -1485,4 +1523,31 @@ Dictionary SimCore::scenery_filter_clearances(const AABB &tile_bounds, const Pac
     out["far"] = far_items;
     out["filtered"] = hit;
     return out;
+}
+
+int SimCore::upload_place_multimesh(const Ref<MultiMesh> &mm, const Array &buffers) {
+    if (mm.is_null()) return 0;
+    int64_t total_floats = 0;
+    const int64_t nb = buffers.size();
+    for (int64_t i = 0; i < nb; ++i) {
+        const PackedFloat32Array arr = buffers[i];
+        total_floats += arr.size();
+    }
+    const int64_t count = total_floats / 16;
+    if (mm->get_instance_count() != count) mm->set_instance_count(count);
+    if (count == 0) return 0;
+    const int64_t want = count * 16;
+    if (place_upload_scratch_.size() != want) place_upload_scratch_.resize(want);
+    float *dst = place_upload_scratch_.ptrw();
+    int64_t off = 0;
+    for (int64_t i = 0; i < nb; ++i) {
+        const PackedFloat32Array arr = buffers[i];
+        const int64_t sz = arr.size();
+        if (sz > 0 && off + sz <= want) {
+            std::memcpy(dst + off, arr.ptr(), static_cast<size_t>(sz) * sizeof(float));
+            off += sz;
+        }
+    }
+    mm->set_buffer(place_upload_scratch_);
+    return static_cast<int>(count);
 }

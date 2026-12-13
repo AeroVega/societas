@@ -13,6 +13,7 @@ class_name RiverMask
 extends RefCounted
 
 const CELL_KM := 12.0
+const SHADER_CELL_KM := 6.0   # tighter shader lookup grid (bounded <= 1024 texels per side)
 const REACH_KM := 4.0         # farther than this from a bank, the answer is FAR
 const FAR := 1.0e9
 const DATA_WIDTH := 512
@@ -25,6 +26,10 @@ var _planet_km := 6371.0
 var _seg := PackedFloat32Array()   # ax, ay, bx, by, half width: five floats a segment
 var _style := PackedVector3Array() # reach index, progress and span for each segment
 var _cells := {}                   # Vector2i -> PackedInt32Array of segment indexes
+var _gpu_grid: ImageTexture = null
+var _gpu_segs: ImageTexture = null
+var _gpu_origin := Vector2i.ZERO
+var _gpu_cell_km := CELL_KM
 
 
 func setup(centre: Vector3, planet_km: float, new_serial: int) -> void:
@@ -239,41 +244,80 @@ func pushed(p: Vector2, margin_km: float) -> Vector2:
 
 
 # The regional terrain shader reads the same capsule union as clearance().
-# Each grid texel holds the offset and count of the segments near that cell.
+# Uses a tighter 4 km cell grid padded to exact shader reach (water + bank + AA)
+# and caches the GPU textures across materials.
 func upload_to(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("rivers_on", not is_empty())
 	if is_empty():
 		return
-	var cells := _cells.keys()
-	var low: Vector2i = cells[0]
-	var high: Vector2i = low
-	for cell: Vector2i in cells:
-		low = low.min(cell)
-		high = high.max(cell)
-	var size := high - low + Vector2i.ONE
-	var grid := PackedFloat32Array()
-	grid.resize(size.x * size.y * 2)
-	var data := PackedFloat32Array()
-	for i in _style.size():
-		var o := i * 5
-		data.append_array([_seg[o], _seg[o + 1], _seg[o + 2], _seg[o + 3],
-			_seg[o + 4], _style[i].x, _style[i].y, _style[i].z])
-	for cell: Vector2i in cells:
-		var local := cell - low
-		var at := (local.y * size.x + local.x) * 2
-		var indices: PackedInt32Array = _cells[cell]
-		grid[at] = float(data.size() / 4)
-		grid[at + 1] = float(indices.size())
-		for index in indices:
-			data.append_array([float(index * 2), 0.0, 0.0, 0.0])
-	var rows := ceili(float(data.size()) / (DATA_WIDTH * 4))
-	data.resize(rows * DATA_WIDTH * 4)
-	material.set_shader_parameter("river_grid", ImageTexture.create_from_image(
-		Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGF, grid.to_byte_array())))
-	material.set_shader_parameter("river_segments", ImageTexture.create_from_image(
-		Image.create_from_data(DATA_WIDTH, rows, false, Image.FORMAT_RGBAF, data.to_byte_array())))
-	material.set_shader_parameter("river_grid_origin", low)
-	material.set_shader_parameter("river_cell_km", CELL_KM)
+	if _gpu_grid == null:
+		var seg_count := _style.size()
+		var min_x := INF
+		var min_y := INF
+		var max_x := -INF
+		var max_y := -INF
+		for i in seg_count:
+			var o := i * 5
+			var pad := _seg[o + 4] * 1.6 + 0.9
+			min_x = minf(min_x, minf(_seg[o], _seg[o + 2]) - pad)
+			max_x = maxf(max_x, maxf(_seg[o], _seg[o + 2]) + pad)
+			min_y = minf(min_y, minf(_seg[o + 1], _seg[o + 3]) - pad)
+			max_y = maxf(max_y, maxf(_seg[o + 1], _seg[o + 3]) + pad)
+		var cell_km := clampf(maxf(max_x - min_x, max_y - min_y) / 1024.0, SHADER_CELL_KM, CELL_KM)
+		var scells := {}
+		for i in seg_count:
+			var o := i * 5
+			var ax := _seg[o]
+			var ay := _seg[o + 1]
+			var bx := _seg[o + 2]
+			var by := _seg[o + 3]
+			var half_km := _seg[o + 4]
+			# Exact shader reach: half_km + bank_w (0.2 + 0.6 * half_km) + max AA (0.46) + safety margin.
+			var pad := half_km * 1.6 + 0.9
+			var i0 := int(floor((minf(ax, bx) - pad) / cell_km))
+			var i1 := int(floor((maxf(ax, bx) + pad) / cell_km))
+			var j0 := int(floor((minf(ay, by) - pad) / cell_km))
+			var j1 := int(floor((maxf(ay, by) + pad) / cell_km))
+			for cx in range(i0, i1 + 1):
+				for cy in range(j0, j1 + 1):
+					var k := Vector2i(cx, cy)
+					var list: PackedInt32Array = scells.get(k, PackedInt32Array())
+					list.append(i)
+					scells[k] = list
+		var cells := scells.keys()
+		var low: Vector2i = cells[0]
+		var high: Vector2i = low
+		for cell: Vector2i in cells:
+			low = low.min(cell)
+			high = high.max(cell)
+		var size := high - low + Vector2i.ONE
+		var grid := PackedFloat32Array()
+		grid.resize(size.x * size.y * 2)
+		var data := PackedFloat32Array()
+		for i in seg_count:
+			var o := i * 5
+			data.append_array([_seg[o], _seg[o + 1], _seg[o + 2], _seg[o + 3],
+				_seg[o + 4], _style[i].x, _style[i].y, _style[i].z])
+		for cell: Vector2i in cells:
+			var local := cell - low
+			var at := (local.y * size.x + local.x) * 2
+			var indices: PackedInt32Array = scells[cell]
+			grid[at] = float(data.size() / 4)
+			grid[at + 1] = float(indices.size())
+			for index in indices:
+				data.append_array([float(index * 2), 0.0, 0.0, 0.0])
+		var rows := ceili(float(data.size()) / (DATA_WIDTH * 4))
+		data.resize(rows * DATA_WIDTH * 4)
+		_gpu_grid = ImageTexture.create_from_image(
+			Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGF, grid.to_byte_array()))
+		_gpu_segs = ImageTexture.create_from_image(
+			Image.create_from_data(DATA_WIDTH, rows, false, Image.FORMAT_RGBAF, data.to_byte_array()))
+		_gpu_origin = low
+		_gpu_cell_km = cell_km
+	material.set_shader_parameter("river_grid", _gpu_grid)
+	material.set_shader_parameter("river_segments", _gpu_segs)
+	material.set_shader_parameter("river_grid_origin", _gpu_origin)
+	material.set_shader_parameter("river_cell_km", _gpu_cell_km)
 	material.set_shader_parameter("river_up", _up)
 	material.set_shader_parameter("river_east", _east)
 	material.set_shader_parameter("river_north", _north)

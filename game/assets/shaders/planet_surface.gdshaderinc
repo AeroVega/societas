@@ -108,11 +108,17 @@ vec3 cover_pattern(vec3 col, vec2 lp, float annual_t, float annual_rain, float p
 	// Dry land: bushes as scattered dark dots; in the desert, ripples.
 	if (dry > 0.01 && h > 0.0) {
 		float near = pattern_shown(lp, 0.45);
-		vec2 c = cellular(lp / 0.45);
-		float bush = (1.0 - smoothstep(0.08, 0.18, c.x)) * step(0.45, c.y) * plants;
-		col = mix(col, col * vec3(0.62, 0.66, 0.52), bush * near * dry * 0.8 * land_patterns);
-		float dune = 0.5 + 0.5 * sin(dot(lp, vec2(0.55, 0.83)) * 9.0 + 2.0 * sin(lp.x * 0.7));
-		col *= mix(1.0, mix(0.95, 1.04, dune), dry * (1.0 - plants) * near * land_patterns);
+		if (near > 0.001) {
+			if (plants > 0.001) {
+				vec2 c = cellular(lp / 0.45);
+				float bush = (1.0 - smoothstep(0.08, 0.18, c.x)) * step(0.45, c.y) * plants;
+				col = mix(col, col * vec3(0.62, 0.66, 0.52), bush * near * dry * 0.8 * land_patterns);
+			}
+			if (plants < 0.999) {
+				float dune = 0.5 + 0.5 * sin(dot(lp, vec2(0.55, 0.83)) * 9.0 + 2.0 * sin(lp.x * 0.7));
+				col *= mix(1.0, mix(0.95, 1.04, dune), dry * (1.0 - plants) * near * land_patterns);
+			}
+		}
 	}
 	return col;
 }
@@ -141,16 +147,6 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land, vec
 		float ordered = max(strips, grid);
 		float ang = mix(hash12(block + 4.7) * 3.14159, pstyle.z, ordered);
 		vec2 rl = mat2(vec2(cos(ang), sin(ang)), vec2(-sin(ang), cos(ang))) * lp;
-		vec2 size = vec2(2.2, 1.3) * mix(0.75, 1.25, hash12(block + 1.3));
-		size = mix(size, strips > 0.5 ? vec2(7.0, 1.1) : vec2(2.0, 2.0), ordered);
-		vec2 q = rl / size;
-		q.x += hash12(vec2(floor(q.y), 3.0)) * 3.0 * (1.0 - grid);
-		vec2 cell = floor(q);
-		vec2 pc = strips > 0.5 ? vec2(0.0, cell.y) : cell;   // a strip is worked, or lies fallow, along its whole length
-		vec2 f = fract(q);
-		// Worked land comes in blocks: neighbouring parcels are mostly farmed together.
-		float pick = 0.3 * hash12(pc) + 0.7 * value_noise(vec3(pc * 0.3, 1.7));
-		float in_field = step(pick, fields * 0.9);
 		float px = max(length(fwidth(lp)), 1e-5);
 		float near = 1.0 - smoothstep(1.3 * 0.25, 1.3 * 0.7, px);
 		float crop = soc.b;
@@ -161,45 +157,61 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land, vec
 		vec3 fallow = vec3(0.47, 0.40, 0.29);
 		vec3 withered = vec3(0.46, 0.37, 0.25);
 		vec3 stubble = vec3(0.56, 0.45, 0.26);
-		float tone = hash12(pc + 9.1);
-		vec3 season_crop = mix(green, ripe, smoothstep(0.3, 0.9, tone) * 0.45 + 0.55 * season_ripe);
-		vec3 grown = mix(season_crop, stubble, is_lean * 0.78);
-		vec3 parcel = tone < 0.15 ? fallow : mix(withered, grown, smoothstep(0.35, 0.9, crop));
-		parcel *= mix(0.92, 1.06, hash12(pc + 2.2));
-		parcel = mix(parcel, vec3(0.33, 0.43, 0.47), smoothstep(0.1, 0.5, soc.a));  // flooded
-		// Furrows along each parcel, and a hedge or path between parcels.
-		float furrow = 0.5 + 0.5 * sin((tone > 0.5 ? f.x : f.y) * 34.0);
-		parcel *= mix(0.95, 1.04, furrow * near);
-		vec2 edge = min(f, 1.0 - f) * size;
-		float hedge = 1.0 - smoothstep(0.03, 0.08, min(edge.x, edge.y));
-		parcel = mix(parcel, col * 0.6, hedge * near * 0.6);
-		// Mid-far quilted farmland patchwork (4.8 km) bridges close-up models/parcels to continental wash.
-		vec3 mid_season = mix(mix(green, ripe, season_ripe * 0.75), stubble, is_lean * 0.75);
-		vec3 far_tone = mix(col, mix(withered, mid_season, smoothstep(0.35, 0.9, crop)), fields * 0.72);
-		// A people's order: strips of the plough, or squares along the canals.
-		vec2 msize = ordered > 0.5 ? (strips > 0.5 ? vec2(12.0, 2.2) : vec2(3.4, 3.4)) : vec2(4.8, 4.8);
-		float mid_q = 1.0 - smoothstep(min(msize.x, msize.y) * 0.14, min(msize.x, msize.y) * 0.5, px);
-		if (mid_q > 0.005) {
-			vec2 mq = rl / msize;
-			vec2 m_cell = floor(mq);
-			float m_pick = hash12(m_cell + 19.3);
-			float m_block = 0.35 * m_pick + 0.65 * hash12(floor(m_cell * 0.5) + 7.4);
-			float m_in = smoothstep(m_block - 0.12, m_block + 0.12, fields * 1.15);
-			vec3 m_col = mix(withered, mix(mid_season * mix(0.88, 1.10, m_pick), fallow, step(0.84, m_pick) * 0.65), smoothstep(0.35, 0.9, crop));
-			if (ordered > 0.5) {
-				// Each strip or square a tone of its own (lightness, not hue), set apart by a dark line (a furrow or a canal).
-				float lum = mix(0.74, 1.26, hash12(strips > 0.5 ? vec2(0.0, m_cell.y) + 5.5 : m_cell + 5.5));
-				m_col = mix(withered, mid_season * lum, smoothstep(0.35, 0.9, crop));
-				vec2 mf = fract(mq);
-				vec2 me = min(mf, 1.0 - mf) * msize;
-				float across = strips > 0.5 ? min(mf.y, 1.0 - mf.y) * msize.y : min(me.x, me.y);
-				float line = (1.0 - smoothstep(0.05, 0.05 + max(px * 0.6, 0.12), across)) * (grid > 0.5 ? 0.7 : 0.4);
-				m_col = mix(m_col, grid > 0.5 ? vec3(0.28, 0.36, 0.38) : m_col * 0.55, line);
-				m_in = max(m_in, smoothstep(0.1, 0.35, fields) * 0.9);
-			}
-			far_tone = mix(far_tone, mix(far_tone, m_col, m_in * 0.85), mid_q);
+		vec3 near_col = col;
+		if (near > 0.001) {
+			vec2 size = vec2(2.2, 1.3) * mix(0.75, 1.25, hash12(block + 1.3));
+			size = mix(size, strips > 0.5 ? vec2(7.0, 1.1) : vec2(2.0, 2.0), ordered);
+			vec2 q = rl / size;
+			q.x += hash12(vec2(floor(q.y), 3.0)) * 3.0 * (1.0 - grid);
+			vec2 cell = floor(q);
+			vec2 pc = strips > 0.5 ? vec2(0.0, cell.y) : cell;   // a strip is worked, or lies fallow, along its whole length
+			vec2 f = fract(q);
+			// Worked land comes in blocks: neighbouring parcels are mostly farmed together.
+			float pick = 0.3 * hash12(pc) + 0.7 * value_noise(vec3(pc * 0.3, 1.7));
+			float in_field = step(pick, fields * 0.9);
+			float tone = hash12(pc + 9.1);
+			vec3 season_crop = mix(green, ripe, smoothstep(0.3, 0.9, tone) * 0.45 + 0.55 * season_ripe);
+			vec3 grown = mix(season_crop, stubble, is_lean * 0.78);
+			vec3 parcel = tone < 0.15 ? fallow : mix(withered, grown, smoothstep(0.35, 0.9, crop));
+			parcel *= mix(0.92, 1.06, hash12(pc + 2.2));
+			parcel = mix(parcel, vec3(0.33, 0.43, 0.47), smoothstep(0.1, 0.5, soc.a));  // flooded
+			// Furrows along each parcel, and a hedge or path between parcels.
+			float furrow = 0.5 + 0.5 * sin((tone > 0.5 ? f.x : f.y) * 34.0);
+			parcel *= mix(0.95, 1.04, furrow * near);
+			vec2 edge = min(f, 1.0 - f) * size;
+			float hedge = 1.0 - smoothstep(0.03, 0.08, min(edge.x, edge.y));
+			parcel = mix(parcel, col * 0.6, hedge * near * 0.6);
+			near_col = mix(col, parcel, in_field);
 		}
-		vec3 near_col = mix(col, parcel, in_field);
+		vec3 far_tone = near_col;
+		if (near < 0.999) {
+			// Mid-far quilted farmland patchwork (4.8 km) bridges close-up models/parcels to continental wash.
+			vec3 mid_season = mix(mix(green, ripe, season_ripe * 0.75), stubble, is_lean * 0.75);
+			far_tone = mix(col, mix(withered, mid_season, smoothstep(0.35, 0.9, crop)), fields * 0.72);
+			// A people's order: strips of the plough, or squares along the canals.
+			vec2 msize = ordered > 0.5 ? (strips > 0.5 ? vec2(12.0, 2.2) : vec2(3.4, 3.4)) : vec2(4.8, 4.8);
+			float mid_q = 1.0 - smoothstep(min(msize.x, msize.y) * 0.14, min(msize.x, msize.y) * 0.5, px);
+			if (mid_q > 0.005) {
+				vec2 mq = rl / msize;
+				vec2 m_cell = floor(mq);
+				float m_pick = hash12(m_cell + 19.3);
+				float m_block = 0.35 * m_pick + 0.65 * hash12(floor(m_cell * 0.5) + 7.4);
+				float m_in = smoothstep(m_block - 0.12, m_block + 0.12, fields * 1.15);
+				vec3 m_col = mix(withered, mix(mid_season * mix(0.88, 1.10, m_pick), fallow, step(0.84, m_pick) * 0.65), smoothstep(0.35, 0.9, crop));
+				if (ordered > 0.5) {
+					// Each strip or square a tone of its own (lightness, not hue), set apart by a dark line (a furrow or a canal).
+					float lum = mix(0.74, 1.26, hash12(strips > 0.5 ? vec2(0.0, m_cell.y) + 5.5 : m_cell + 5.5));
+					m_col = mix(withered, mid_season * lum, smoothstep(0.35, 0.9, crop));
+					vec2 mf = fract(mq);
+					vec2 me = min(mf, 1.0 - mf) * msize;
+					float across = strips > 0.5 ? min(mf.y, 1.0 - mf.y) * msize.y : min(me.x, me.y);
+					float line = (1.0 - smoothstep(0.05, 0.05 + max(px * 0.6, 0.12), across)) * (grid > 0.5 ? 0.7 : 0.4);
+					m_col = mix(m_col, grid > 0.5 ? vec3(0.28, 0.36, 0.38) : m_col * 0.55, line);
+					m_in = max(m_in, smoothstep(0.1, 0.35, fields) * 0.9);
+				}
+				far_tone = mix(far_tone, mix(far_tone, m_col, m_in * 0.85), mid_q);
+			}
+		}
 		col = mix(far_tone, near_col, near);
 	}
 	if (herds > 0.004) {
@@ -208,10 +220,12 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land, vec
 		// specks a few pixels across close up (a stylised herd, not a head count).
 		vec2 herd_patch = cellular(lp / 5.0);
 		float gather = step(herd_patch.y, 0.3 + herds * 0.6) * (1.0 - smoothstep(0.25, 0.5, herd_patch.x));
-		vec2 c = cellular(lp / 1.1);
-		float speck = (1.0 - smoothstep(0.12, 0.22, c.x)) * step(0.2, c.y);
-		vec3 hide = mix(vec3(0.36, 0.27, 0.20), vec3(0.16, 0.12, 0.10), step(0.6, c.y));
-		col = mix(col, hide, speck * gather * near);
+		if (near > 0.001 && gather > 0.001) {
+			vec2 c = cellular(lp / 1.1);
+			float speck = (1.0 - smoothstep(0.12, 0.22, c.x)) * step(0.2, c.y);
+			vec3 hide = mix(vec3(0.36, 0.27, 0.20), vec3(0.16, 0.12, 0.10), step(0.6, c.y));
+			col = mix(col, hide, speck * gather * near);
+		}
 		// Grazed ground: trampled paler around the herds, and from farther a
 		// speckled tone where they range.
 		col = mix(col, col * vec3(1.05, 1.02, 0.90), herds * 0.3);
@@ -452,39 +466,132 @@ float contour_mask(float elev_above_sea, out float index_line) {
 
 // Triplanar projection blend weights from radial/world direction.
 vec3 triplanar_weights(vec3 dir) {
-	vec3 w = pow(abs(dir), vec3(4.0));
+	vec3 a = dir * dir;
+	vec3 w = a * a;
 	return w / max(w.x + w.y + w.z, 1e-5);
 }
 
 // Single-fetch triplanar scalar sample from a seamless mipmapped FastNoiseLite texture.
+// Axes with negligible blend weight (< 0.004) are skipped and remaining weights renormalized.
 float sample_triplanar_scalar(sampler2D tex, vec3 p, vec3 w, float scale) {
-	float sx = texture(tex, p.yz * scale).r;
-	float sy = texture(tex, p.xz * scale).r;
-	float sz = texture(tex, p.xy * scale).r;
-	return sx * w.x + sy * w.y + sz * w.z;
+	float sum = 0.0;
+	float wsum = 0.0;
+	if (w.x > 0.004) { sum += texture(tex, p.yz * scale).r * w.x; wsum += w.x; }
+	if (w.y > 0.004) { sum += texture(tex, p.xz * scale).r * w.y; wsum += w.y; }
+	if (w.z > 0.004) { sum += texture(tex, p.xy * scale).r * w.z; wsum += w.z; }
+	return sum / max(wsum, 1e-5);
 }
 
 // Multi-channel triplanar sample (RGB: FBM, ridged mountain, fine grain).
 vec3 sample_triplanar_rgb(sampler2D tex, vec3 p, vec3 w, float scale) {
-	vec3 sx = texture(tex, p.yz * scale).rgb;
-	vec3 sy = texture(tex, p.xz * scale).rgb;
-	vec3 sz = texture(tex, p.xy * scale).rgb;
-	return sx * w.x + sy * w.y + sz * w.z;
+	vec3 sum = vec3(0.0);
+	float wsum = 0.0;
+	if (w.x > 0.004) { sum += texture(tex, p.yz * scale).rgb * w.x; wsum += w.x; }
+	if (w.y > 0.004) { sum += texture(tex, p.xz * scale).rgb * w.y; wsum += w.y; }
+	if (w.z > 0.004) { sum += texture(tex, p.xy * scale).rgb * w.z; wsum += w.z; }
+	return sum / max(wsum, 1e-5);
 }
 
 // Whiteout triplanar normal blending (Ben Golus) in planet object/world space.
 // Unpacks tangent-space normal maps and blends seamlessly across all 3 axes around `base_n`.
 vec3 sample_triplanar_normal_ws(sampler2D tex, vec3 p, vec3 base_n, vec3 w, float scale, float strength) {
-	vec3 tx = texture(tex, p.yz * scale).xyz * 2.0 - 1.0;
-	vec3 ty = texture(tex, p.xz * scale).xyz * 2.0 - 1.0;
-	vec3 tz = texture(tex, p.xy * scale).xyz * 2.0 - 1.0;
-	tx.xy *= strength;
-	ty.xy *= strength;
-	tz.xy *= strength;
-	vec3 nx = vec3(abs(tx.z) * base_n.x, tx.x + base_n.y, tx.y + base_n.z);
-	vec3 ny = vec3(ty.x + base_n.x, abs(ty.z) * base_n.y, ty.y + base_n.z);
-	vec3 nz = vec3(tz.x + base_n.x, tz.y + base_n.y, abs(tz.z) * base_n.z);
-	return normalize(nx * w.x + ny * w.y + nz * w.z);
+	vec3 sum = vec3(0.0);
+	if (w.x > 0.004) {
+		vec3 tx = texture(tex, p.yz * scale).xyz * 2.0 - 1.0;
+		tx.xy *= strength;
+		sum += vec3(abs(tx.z) * base_n.x, tx.x + base_n.y, tx.y + base_n.z) * w.x;
+	}
+	if (w.y > 0.004) {
+		vec3 ty = texture(tex, p.xz * scale).xyz * 2.0 - 1.0;
+		ty.xy *= strength;
+		sum += vec3(ty.x + base_n.x, abs(ty.z) * base_n.y, ty.y + base_n.z) * w.y;
+	}
+	if (w.z > 0.004) {
+		vec3 tz = texture(tex, p.xy * scale).xyz * 2.0 - 1.0;
+		tz.xy *= strength;
+		sum += vec3(tz.x + base_n.x, tz.y + base_n.y, abs(tz.z) * base_n.z) * w.z;
+	}
+	return normalize(sum);
+}
+
+// Parallel-fetch 3-octave whiteout triplanar normal blend: issues all active axis
+// texture reads back-to-back before combining sequentially, matching 3 chained calls.
+vec3 sample_triplanar_normals_3(sampler2D tex, vec3 p, vec3 base_n, vec3 w,
+		float s0, float a0, bool use1, float s1, float a1, bool use2, float s2, float a2) {
+	vec3 tx0 = vec3(0.0, 0.0, 1.0), tx1 = vec3(0.0, 0.0, 1.0), tx2 = vec3(0.0, 0.0, 1.0);
+	vec3 ty0 = vec3(0.0, 0.0, 1.0), ty1 = vec3(0.0, 0.0, 1.0), ty2 = vec3(0.0, 0.0, 1.0);
+	vec3 tz0 = vec3(0.0, 0.0, 1.0), tz1 = vec3(0.0, 0.0, 1.0), tz2 = vec3(0.0, 0.0, 1.0);
+	bool hx = w.x > 0.004;
+	bool hy = w.y > 0.004;
+	bool hz = w.z > 0.004;
+	if (hx) {
+		tx0 = texture(tex, p.yz * s0).xyz * 2.0 - 1.0;
+		if (use1) tx1 = texture(tex, p.yz * s1).xyz * 2.0 - 1.0;
+		if (use2) tx2 = texture(tex, p.yz * s2).xyz * 2.0 - 1.0;
+	}
+	if (hy) {
+		ty0 = texture(tex, p.xz * s0).xyz * 2.0 - 1.0;
+		if (use1) ty1 = texture(tex, p.xz * s1).xyz * 2.0 - 1.0;
+		if (use2) ty2 = texture(tex, p.xz * s2).xyz * 2.0 - 1.0;
+	}
+	if (hz) {
+		tz0 = texture(tex, p.xy * s0).xyz * 2.0 - 1.0;
+		if (use1) tz1 = texture(tex, p.xy * s1).xyz * 2.0 - 1.0;
+		if (use2) tz2 = texture(tex, p.xy * s2).xyz * 2.0 - 1.0;
+	}
+	vec3 n = base_n;
+	{
+		vec3 sum = vec3(0.0);
+		if (hx) { vec2 d = tx0.xy * a0; sum += vec3(abs(tx0.z) * n.x, d.x + n.y, d.y + n.z) * w.x; }
+		if (hy) { vec2 d = ty0.xy * a0; sum += vec3(d.x + n.x, abs(ty0.z) * n.y, d.y + n.z) * w.y; }
+		if (hz) { vec2 d = tz0.xy * a0; sum += vec3(d.x + n.x, d.y + n.y, abs(tz0.z) * n.z) * w.z; }
+		n = normalize(sum);
+	}
+	if (use1) {
+		vec3 sum = vec3(0.0);
+		if (hx) { vec2 d = tx1.xy * a1; sum += vec3(abs(tx1.z) * n.x, d.x + n.y, d.y + n.z) * w.x; }
+		if (hy) { vec2 d = ty1.xy * a1; sum += vec3(d.x + n.x, abs(ty1.z) * n.y, d.y + n.z) * w.y; }
+		if (hz) { vec2 d = tz1.xy * a1; sum += vec3(d.x + n.x, d.y + n.y, abs(tz1.z) * n.z) * w.z; }
+		n = normalize(sum);
+	}
+	if (use2) {
+		vec3 sum = vec3(0.0);
+		if (hx) { vec2 d = tx2.xy * a2; sum += vec3(abs(tx2.z) * n.x, d.x + n.y, d.y + n.z) * w.x; }
+		if (hy) { vec2 d = ty2.xy * a2; sum += vec3(d.x + n.x, abs(ty2.z) * n.y, d.y + n.z) * w.y; }
+		if (hz) { vec2 d = tz2.xy * a2; sum += vec3(d.x + n.x, d.y + n.y, abs(tz2.z) * n.z) * w.z; }
+		n = normalize(sum);
+	}
+	return n;
+}
+
+// Parallel-fetch 2-layer whiteout triplanar water normal blend.
+vec3 sample_triplanar_water_2(sampler2D tex, vec3 pa, vec3 pb, vec3 base_n, vec3 w,
+		float sa, float aa, float sb, float ab) {
+	vec3 txa = vec3(0.0, 0.0, 1.0), txb = vec3(0.0, 0.0, 1.0);
+	vec3 tya = vec3(0.0, 0.0, 1.0), tyb = vec3(0.0, 0.0, 1.0);
+	vec3 tza = vec3(0.0, 0.0, 1.0), tzb = vec3(0.0, 0.0, 1.0);
+	bool hx = w.x > 0.004;
+	bool hy = w.y > 0.004;
+	bool hz = w.z > 0.004;
+	if (hx) { txa = texture(tex, pa.yz * sa).xyz * 2.0 - 1.0; txb = texture(tex, pb.yz * sb).xyz * 2.0 - 1.0; }
+	if (hy) { tya = texture(tex, pa.xz * sa).xyz * 2.0 - 1.0; tyb = texture(tex, pb.xz * sb).xyz * 2.0 - 1.0; }
+	if (hz) { tza = texture(tex, pa.xy * sa).xyz * 2.0 - 1.0; tzb = texture(tex, pb.xy * sb).xyz * 2.0 - 1.0; }
+	vec3 n = base_n;
+	{
+		vec3 sum = vec3(0.0);
+		if (hx) { vec2 d = txa.xy * aa; sum += vec3(abs(txa.z) * n.x, d.x + n.y, d.y + n.z) * w.x; }
+		if (hy) { vec2 d = tya.xy * aa; sum += vec3(d.x + n.x, abs(tya.z) * n.y, d.y + n.z) * w.y; }
+		if (hz) { vec2 d = tza.xy * aa; sum += vec3(d.x + n.x, d.y + n.y, abs(tza.z) * n.z) * w.z; }
+		n = normalize(sum);
+	}
+	{
+		vec3 sum = vec3(0.0);
+		if (hx) { vec2 d = txb.xy * ab; sum += vec3(abs(txb.z) * n.x, d.x + n.y, d.y + n.z) * w.x; }
+		if (hy) { vec2 d = tyb.xy * ab; sum += vec3(d.x + n.x, abs(tyb.z) * n.y, d.y + n.z) * w.y; }
+		if (hz) { vec2 d = tzb.xy * ab; sum += vec3(d.x + n.x, d.y + n.y, abs(tzb.z) * n.z) * w.z; }
+		n = normalize(sum);
+	}
+	return n;
 }
 
 // Surface output bundle produced by evaluate_planet_surface().
@@ -549,12 +656,8 @@ PlanetSurface evaluate_true_colour_surface(
 	float close_w = 1.0 - smoothstep(0.03, 0.42, u_camera_altitude);
 	float mid_w = 1.0 - smoothstep(0.18, 1.6, u_camera_altitude);
 
-	vec3 n_macro = sample_triplanar_rgb(terrain_noise_tex, up, tw, 11.0);
-	vec3 n_meso = sample_triplanar_rgb(terrain_noise_tex, up, tw, 58.0);
-	float n_micro = close_w > 0.005 ? sample_triplanar_scalar(terrain_noise_tex, up, tw, 310.0) : 0.5;
-
-	float fbm_val = n_macro.r * 0.52 + n_meso.r * 0.34 + mix(0.5, n_micro, close_w) * 0.14;
-	float ridge_val = n_macro.g * 0.48 + n_meso.g * 0.38 + mix(0.5, n_micro, close_w) * 0.14;
+	vec3 n_macro = vec3(0.5);
+	vec3 n_meso = vec3(0.5);
 
 	// Sprint 12 (review F6.2): land and sea are each shaded only where they
 	// show. `land` is the coast's one-pixel antialiased edge (0 or 1 elsewhere),
@@ -567,16 +670,44 @@ PlanetSurface evaluate_true_colour_surface(
 	float snow_amt = 0.0;
 	float crevice = 1.0;
 	if (land > 0.001) {
+		// Fused active-axis triplanar noise fetch: issues macro, meso, and micro taps in parallel.
+		bool want_micro = close_w > 0.005;
+		vec3 mac_s = vec3(0.0), mes_s = vec3(0.0);
+		float mic_s = 0.0, wsum = 0.0;
+		if (tw.x > 0.004) {
+			mac_s += texture(terrain_noise_tex, up.yz * 11.0).rgb * tw.x;
+			mes_s += texture(terrain_noise_tex, up.yz * 58.0).rgb * tw.x;
+			if (want_micro) mic_s += texture(terrain_noise_tex, up.yz * 310.0).r * tw.x;
+			wsum += tw.x;
+		}
+		if (tw.y > 0.004) {
+			mac_s += texture(terrain_noise_tex, up.xz * 11.0).rgb * tw.y;
+			mes_s += texture(terrain_noise_tex, up.xz * 58.0).rgb * tw.y;
+			if (want_micro) mic_s += texture(terrain_noise_tex, up.xz * 310.0).r * tw.y;
+			wsum += tw.y;
+		}
+		if (tw.z > 0.004) {
+			mac_s += texture(terrain_noise_tex, up.xy * 11.0).rgb * tw.z;
+			mes_s += texture(terrain_noise_tex, up.xy * 58.0).rgb * tw.z;
+			if (want_micro) mic_s += texture(terrain_noise_tex, up.xy * 310.0).r * tw.z;
+			wsum += tw.z;
+		}
+		float inv_w = 1.0 / max(wsum, 1e-5);
+		n_macro = mac_s * inv_w;
+		n_meso = mes_s * inv_w;
+		float n_micro = want_micro ? mic_s * inv_w : 0.5;
+		float fbm_val = n_macro.r * 0.52 + n_meso.r * 0.34 + mix(0.5, n_micro, close_w) * 0.14;
+		float ridge_val = n_macro.g * 0.48 + n_meso.g * 0.38 + mix(0.5, n_micro, close_w) * 0.14;
 		// --- 1. Terrain Albedo & Slope/Elevation/Moisture Blending ---
 		float h = max(elev - ocean_level, 0.0);
 		float steepness = clamp(1.0 - dot(macro_nw, up), 0.0, 1.0);
 		float moisture = smoothstep(120.0, 2200.0, annual_rain);
-		vec2 lp = local_km(up);
+		vec3 e0 = east_at(region_dir);
+		vec3 n0 = cross(region_dir, e0);
+		vec2 lp = vec2(dot(up, e0), dot(up, n0)) * (radius_m * 0.001);
 		vec2 dpx = dFdx(lp), dpy = dFdy(lp);
 		float fine_px = max(length(abs(dpx) + abs(dpy)), 1e-5);  // as pattern_shown measures it
 		float px_km = max(mix(sqrt(length(dpx) * length(dpy)), max(length(dpx), length(dpy)), 0.5), 1e-5);
-		vec3 e0 = east_at(region_dir);
-		vec3 n0 = cross(region_dir, e0);
 		vec2 sun2 = vec2(dot(sun_dir, e0), dot(sun_dir, n0));
 		sun2 = sun2 / max(length(sun2), 1e-4);
 
@@ -607,31 +738,40 @@ PlanetSurface evaluate_true_colour_surface(
 		// Alpine rock at elevation & exposed cliff faces driven by slope (1 - dot(N, up)).
 		high_mask = smoothstep(450.0, 2600.0, h + (ridge_val - 0.5) * 450.0);
 		float peak_mask = smoothstep(2300.0, 5200.0, h + (ridge_val - 0.5) * 550.0);
-		vec3 alpine_rock = mix(tc_rock_high.rgb, tc_rock_peak.rgb, peak_mask);
-		alpine_rock = mix(alpine_rock, ground_rock(g, alpine_rock), kinds_on * (1.0 - peak_mask * 0.5));
-		// Rock faces show their strata by height, strongest in sandstone and limestone.
-		float layered = kinds_on > 0.0 ? 0.35 + 0.65 * (g.k1.x + g.k1.y) - 0.2 * (g.k1.z + g.k2.x) : 0.0;
-		float bands = strata_bands(elev, n_meso.g - 0.5, fwidth(elev));
-		alpine_rock *= mix(0.84, 1.16, ridge_val);
-		alpine_rock *= mix(1.0, mix(0.78, 1.16, bands), layered);
-		alpine_rock = mix(alpine_rock, alpine_rock * vec3(1.08, 0.94, 0.84), (bands - 0.5) * g.k1.x * 0.8);
-		rock = mix(rock, alpine_rock, high_mask);
+		vec3 alpine_rock = tc_rock_high.rgb;
+		if (high_mask > 0.001 || steepness > 0.04 || boulder_gate > 0.001) {
+			alpine_rock = mix(tc_rock_high.rgb, tc_rock_peak.rgb, peak_mask);
+			alpine_rock = mix(alpine_rock, ground_rock(g, alpine_rock), kinds_on * (1.0 - peak_mask * 0.5));
+			// Rock faces show their strata by height, strongest in sandstone and limestone.
+			float layered = kinds_on > 0.0 ? 0.35 + 0.65 * (g.k1.x + g.k1.y) - 0.2 * (g.k1.z + g.k2.x) : 0.0;
+			float bands = strata_bands(elev, n_meso.g - 0.5, fwidth(elev));
+			alpine_rock *= mix(0.84, 1.16, ridge_val);
+			alpine_rock *= mix(1.0, mix(0.78, 1.16, bands), layered);
+			alpine_rock = mix(alpine_rock, alpine_rock * vec3(1.08, 0.94, 0.84), (bands - 0.5) * g.k1.x * 0.8);
+			rock = mix(rock, alpine_rock, high_mask);
+		}
 
 		// Coastal sand & wet tidal shoreline (gentle slopes right above sea level).
-		float beach_mask = smoothstep(210.0, 0.0, h + (n_meso.r - 0.5) * 70.0)
-				* smoothstep(0.28, 0.04, steepness)
-				* (1.0 - smoothstep(0.15, 0.55, ice));
-		// With ground kinds, a wide beach only where the shore is sand or
-		// shingle; deltas and loamy coasts keep their silt and their plants.
-		beach_mask *= mix(1.0, clamp(g.k0.z + g.k2.z + g.k0.w + g.k1.w + 0.3 + g.far_on, 0.0, 1.0), kinds_on);
-		vec3 coastal_sand = vec3(0.75, 0.56, 0.36) * mix(0.86, 1.12, n_meso.b);
-		// Shingle shores (cold or steep coasts, GroundKind) are pebbles, not sand.
-		float pebbles = g.k2.z + g.k2.x * 0.5;
-		coastal_sand = mix(coastal_sand, GK_SHINGLE * mix(0.70, 1.25, grit.b), clamp(pebbles * 1.4, 0.0, 1.0));
-		coastal_sand = mix(coastal_sand, coastal_sand * vec3(0.06, 0.064, 0.08), clamp((g.volcanic * 1.2 + g.k1.w) * 1.6, 0.0, 0.92));  // black sand
-		wet_shore = smoothstep(42.0, 0.0, h) * beach_mask;
-		coastal_sand = mix(coastal_sand, coastal_sand * 0.68, wet_shore);
-		land_col = mix(rock, coastal_sand, beach_mask * 0.85);
+		float beach_mask = 0.0;
+		vec3 coastal_sand = vec3(0.0);
+		if (h < 250.0) {
+			beach_mask = smoothstep(210.0, 0.0, h + (n_meso.r - 0.5) * 70.0)
+					* smoothstep(0.28, 0.04, steepness)
+					* (1.0 - smoothstep(0.15, 0.55, ice));
+			// With ground kinds, a wide beach only where the shore is sand or
+			// shingle; deltas and loamy coasts keep their silt and their plants.
+			beach_mask *= mix(1.0, clamp(g.k0.z + g.k2.z + g.k0.w + g.k1.w + 0.3 + g.far_on, 0.0, 1.0), kinds_on);
+			coastal_sand = vec3(0.75, 0.56, 0.36) * mix(0.86, 1.12, n_meso.b);
+			// Shingle shores (cold or steep coasts, GroundKind) are pebbles, not sand.
+			float pebbles = g.k2.z + g.k2.x * 0.5;
+			coastal_sand = mix(coastal_sand, GK_SHINGLE * mix(0.70, 1.25, grit.b), clamp(pebbles * 1.4, 0.0, 1.0));
+			coastal_sand = mix(coastal_sand, coastal_sand * vec3(0.06, 0.064, 0.08), clamp((g.volcanic * 1.2 + g.k1.w) * 1.6, 0.0, 0.92));  // black sand
+			wet_shore = smoothstep(42.0, 0.0, h) * beach_mask;
+			coastal_sand = mix(coastal_sand, coastal_sand * 0.68, wet_shore);
+			land_col = mix(rock, coastal_sand, beach_mask * 0.85);
+		} else {
+			land_col = rock;
+		}
 
 		// The bare ground's own texture by kind: sand ripples across the wind,
 		// salt crusts cracked into polygons, till and shingle strewn with
@@ -750,8 +890,10 @@ PlanetSurface evaluate_true_colour_surface(
 		// and lit, out to the horizon (snow-capped in the cold).
 		if (boulder_gate > 0.001) {
 			float share = boulder_gate * rock_pot * 0.55 * (1.0 - smoothstep(0.45, 0.85, plants)) * (1.0 - clamp(soc.g * 1.4, 0.0, 1.0));
-			vec3 stone = mix(alpine_rock, tc_rock_high.rgb, 0.4) * 0.92;
-			land_col = far_stones(land_col, lp, px_km, sun2, share, stone, smoothstep(0.1, 0.5, ice));
+			if (share > 0.001) {
+				vec3 stone = mix(alpine_rock, tc_rock_high.rgb, 0.4) * 0.92;
+				land_col = far_stones(land_col, lp, px_km, sun2, share, stone, smoothstep(0.1, 0.5, ice));
+			}
 		}
 
 		// Society fields, seasonal soil moisture, and river-plain floods (Part 2).
@@ -760,49 +902,54 @@ PlanetSurface evaluate_true_colour_surface(
 		land_col = with_society(land_col, 1.0 - clamp(ice, 0.0, 1.0), vec4(soc.r, 0.0, soc.b, soc.a), up, field_scale);
 		land_col = farm_pattern(land_col, lp, soc, herd_share, 1.0 - clamp(ice, 0.0, 1.0), pstyle);
 
-		// Slope-modulated snow & ice accumulation: clings to flats, bares jagged cliffs.
-		float snow_hold = smoothstep(0.48, 0.14, steepness);
-#ifdef PLAIN_GROUND
-		snow_amt = clamp(ice * mix(0.35, 1.15, snow_hold) + (n_meso.r - 0.5) * 0.12 * ice, 0.0, 1.0);
-		vec3 snow_col = tc_snow.rgb * mix(0.94, 1.03, n_meso.b);
-#else
-		snow_amt = smoothstep(0.0, 0.6, ice * mix(0.4, 1.0, snow_hold) + (n_meso.r - 0.5) * 0.08 * ice);
-		// The art's snow: bright white, an albedo cool enough that the close
-		// view's warm sun (main.gd's SUN_COLOUR_NEAR) lights it white, not
-		// cream; clear blue-lilac in hollows and on slopes turned from the sun;
-		// close up wind ripples (sastrugi, about 220 m apart, across the wind,
-		// in patches) lit on their sunward faces and blue on the lee, and
-		// glints where single grains catch the sun.
-		vec3 snow_col = vec3(0.64, 0.76, 0.95) * mix(0.82, 1.04, snow_tone);
-		vec3 lilac = vec3(0.44, 0.62, 0.94);
-		float sun_up = dot(macro_nw, sun_dir);
-		float shade = smoothstep(0.60, 0.10, sun_up) * 0.80
-			+ snow_hollow * 0.52 + (1.0 - snow_tone) * 0.16;
-		float rip_near = shown_at(fine_px, 0.22) * detail;
-		if (rip_near > 0.0 && snow_amt > 0.01) {
-			vec2 wdir = normalize(wind + vec2(0.23, 0.11));
-			float phase = dot(lp, wdir) * (6.2832 / 0.22) + ripple_warp;
-			float amp = smoothstep(0.30, 0.62, snow_tone) * rip_near;
-			// A crest's slope along the wind is cos(phase); its face is lit where
-			// that slope faces the sun.
-			float face = cos(phase) * clamp(dot(wdir, sun2) * 1.6, -1.0, 1.0);
-			snow_col *= 1.0 + max(face, 0.0) * amp * 0.12;
-			shade += max(-face, 0.0) * amp * 0.90;
-		}
-		snow_col = mix(snow_col, snow_col * lilac, clamp(shade, 0.0, 1.0));
-		// Glints: a sparse few cells, about two pixels across, flash on the
-		// sunlit snow; gone from farther than the near views.
-		float glint_on = (1.0 - smoothstep(0.02, 0.05, fine_px)) * detail * step(0.5, snow_amt);
-		if (glint_on > 0.0) {
-			float g = step(0.975, hash12(floor(lp / max(fine_px * 2.0, 0.004)) + 7.1));
-			snow_col += vec3(0.70, 0.70, 0.65) * g * glint_on * smoothstep(0.15, 0.5, sun_up) * (1.0 - clamp(shade, 0.0, 1.0));
-		}
-#endif
 		// Warm beaches keep a pale high-tide line even where grass would hide the sand.
-		float strand = (1.0 - smoothstep(3.0, 33.0, h + (n_meso.b - 0.5) * 12.0))
-			* (1.0 - smoothstep(0.08, 0.27, steepness)) * smoothstep(4.0, 15.0, annual_t);
-		land_col = mix(land_col, coastal_sand * mix(0.81, 1.24, smoothstep(0.0, 8.0, h)), strand * 0.85);
-		land_col = mix(land_col, snow_col, snow_amt);
+		if (h < 45.0) {
+			float strand = (1.0 - smoothstep(3.0, 33.0, h + (n_meso.b - 0.5) * 12.0))
+				* (1.0 - smoothstep(0.08, 0.27, steepness)) * smoothstep(4.0, 15.0, annual_t);
+			land_col = mix(land_col, coastal_sand * mix(0.81, 1.24, smoothstep(0.0, 8.0, h)), strand * 0.85);
+		}
+
+		// Slope-modulated snow & ice accumulation: clings to flats, bares jagged cliffs.
+		if (ice > 0.001) {
+			float snow_hold = smoothstep(0.48, 0.14, steepness);
+#ifdef PLAIN_GROUND
+			snow_amt = clamp(ice * mix(0.35, 1.15, snow_hold) + (n_meso.r - 0.5) * 0.12 * ice, 0.0, 1.0);
+			vec3 snow_col = tc_snow.rgb * mix(0.94, 1.03, n_meso.b);
+#else
+			snow_amt = smoothstep(0.0, 0.6, ice * mix(0.4, 1.0, snow_hold) + (n_meso.r - 0.5) * 0.08 * ice);
+			// The art's snow: bright white, an albedo cool enough that the close
+			// view's warm sun (main.gd's SUN_COLOUR_NEAR) lights it white, not
+			// cream; clear blue-lilac in hollows and on slopes turned from the sun;
+			// close up wind ripples (sastrugi, about 220 m apart, across the wind,
+			// in patches) lit on their sunward faces and blue on the lee, and
+			// glints where single grains catch the sun.
+			vec3 snow_col = vec3(0.64, 0.76, 0.95) * mix(0.82, 1.04, snow_tone);
+			vec3 lilac = vec3(0.44, 0.62, 0.94);
+			float sun_up = dot(macro_nw, sun_dir);
+			float shade = smoothstep(0.60, 0.10, sun_up) * 0.80
+				+ snow_hollow * 0.52 + (1.0 - snow_tone) * 0.16;
+			float rip_near = shown_at(fine_px, 0.22) * detail;
+			if (rip_near > 0.0 && snow_amt > 0.01) {
+				vec2 wdir = normalize(wind + vec2(0.23, 0.11));
+				float phase = dot(lp, wdir) * (6.2832 / 0.22) + ripple_warp;
+				float amp = smoothstep(0.30, 0.62, snow_tone) * rip_near;
+				// A crest's slope along the wind is cos(phase); its face is lit where
+				// that slope faces the sun.
+				float face = cos(phase) * clamp(dot(wdir, sun2) * 1.6, -1.0, 1.0);
+				snow_col *= 1.0 + max(face, 0.0) * amp * 0.12;
+				shade += max(-face, 0.0) * amp * 0.90;
+			}
+			snow_col = mix(snow_col, snow_col * lilac, clamp(shade, 0.0, 1.0));
+			// Glints: a sparse few cells, about two pixels across, flash on the
+			// sunlit snow; gone from farther than the near views.
+			float glint_on = (1.0 - smoothstep(0.02, 0.05, fine_px)) * detail * step(0.5, snow_amt);
+			if (glint_on > 0.0) {
+				float g = step(0.975, hash12(floor(lp / max(fine_px * 2.0, 0.004)) + 7.1));
+				snow_col += vec3(0.70, 0.70, 0.65) * g * glint_on * smoothstep(0.15, 0.5, sun_up) * (1.0 - clamp(shade, 0.0, 1.0));
+			}
+#endif
+			land_col = mix(land_col, snow_col, snow_amt);
+		}
 
 		// Subtle procedural micro-contrast & valley crevice darkening.
 		// Snow stays clean: little of the grain and the crevice darkening on it.
@@ -835,13 +982,10 @@ PlanetSurface evaluate_true_colour_surface(
 
 		// --- 2. Triplanar Terrain Detail Normal ---
 		float bump_amp = (0.18 + 0.48 * high_mask + 0.38 * cliff_mask + 0.24 * woodland + bw * 0.42 + kinds_bump) * (1.0 - snow_amt * 0.50) * (1.0 - beach_mask * 0.45);
-		n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, macro_nw, tw, 24.0, bump_amp * 0.85);
-		if (mid_w > 0.01) {
-			n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, n_land, tw, 115.0, bump_amp * 0.70 * mid_w);
-		}
-		if (close_w > 0.01) {
-			n_land = sample_triplanar_normal_ws(terrain_normal_tex, up, n_land, tw, 440.0, (0.12 + bump_amp * 0.48) * close_w);
-		}
+		n_land = sample_triplanar_normals_3(terrain_normal_tex, up, macro_nw, tw,
+			24.0, bump_amp * 0.85,
+			mid_w > 0.01, 115.0, bump_amp * 0.70 * mid_w,
+			close_w > 0.01, 440.0, (0.12 + bump_amp * 0.48) * close_w);
 	}
 
 	vec3 water_col = vec3(0.0);
@@ -865,6 +1009,12 @@ PlanetSurface evaluate_true_colour_surface(
 
 		// Subtle seafloor sand scatter in ultra-shallow shelves (muted at orbital altitude).
 		float shallow_sand = exp(-depth_m / 60.0) * (1.0 - sea_ice_amt) * mix(0.65, 0.20, u_zoom_blend);
+		if (land <= 0.001 && (shallow_sand > 0.001 || sea_ice_amt > 0.001)) {
+			n_meso.r = sample_triplanar_scalar(terrain_noise_tex, up, tw, 58.0);
+		}
+		if (land <= 0.001 && air.b > 0.001) {
+			n_macro.r = sample_triplanar_scalar(terrain_noise_tex, up, tw, 11.0);
+		}
 		water_col += vec3(0.05, 0.10, 0.09) * shallow_sand * (0.65 + 0.35 * n_meso.r);
 
 		// Preserve simulation's ocean currents, productive sea life, and steaming seas.
@@ -873,29 +1023,36 @@ PlanetSurface evaluate_true_colour_surface(
 			float sea_life = smoothstep(0.1, 0.8, life.y) * life_shown(life.x, 60.0) * (1.0 - sea_ice_amt);
 			water_col = mix(water_col, life_sea.rgb, sea_life * 0.40);
 		}
-		water_col = mix(water_col, vec3(0.70, 0.74, 0.77), air.b * 0.42 * (0.6 + 0.4 * n_macro.r));
+		if (air.b > 0.001) {
+			water_col = mix(water_col, vec3(0.70, 0.74, 0.77), air.b * 0.42 * (0.6 + 0.4 * n_macro.r));
+		}
 
 		// Animated dual-layer normal-mapped ocean ripples (zoom-adaptive to avoid orbital aliasing).
-		vec3 east = east_at(up);
-		vec3 north = cross(up, east);
-		vec3 flow_dir = east * (current.x * 0.35 + wind.x * 0.04 + 0.25) + north * (current.y * 0.35 + wind.y * 0.04 + 0.15);
-		float anim_t = u_planet_time * current_shimmer;
-		float wave_scale_a = mix(290.0, 26.0, u_zoom_blend);
-		float wave_scale_b = mix(640.0, 58.0, u_zoom_blend);
-		vec3 p_wave_a = up + flow_dir * (anim_t * mix(0.00018, 0.0014, u_zoom_blend));
-		vec3 p_wave_b = up - flow_dir.yzx * (anim_t * mix(0.00014, 0.0011, u_zoom_blend)) + vec3(0.37, 0.19, 0.53);
 		wind_rough = clamp(length(wind) / 14.0, 0.0, 1.0);
 		float ripple_amp = mix(0.24, 0.095, u_zoom_blend) * (0.65 + 0.55 * wind_rough) * (1.0 - sea_ice_amt);
-
-		n_water = sample_triplanar_normal_ws(water_normal_tex, p_wave_a, up, tw, wave_scale_a, ripple_amp);
-		n_water = sample_triplanar_normal_ws(water_normal_tex, p_wave_b, n_water, tw, wave_scale_b, ripple_amp * 0.72);
+		float anim_t = u_planet_time * current_shimmer;
+		if (ripple_amp > 0.001) {
+			vec3 east = east_at(up);
+			vec3 north = cross(up, east);
+			vec3 flow_dir = east * (current.x * 0.35 + wind.x * 0.04 + 0.25) + north * (current.y * 0.35 + wind.y * 0.04 + 0.15);
+			float wave_scale_a = mix(290.0, 26.0, u_zoom_blend);
+			float wave_scale_b = mix(640.0, 58.0, u_zoom_blend);
+			vec3 p_wave_a = up + flow_dir * (anim_t * mix(0.00018, 0.0014, u_zoom_blend));
+			vec3 p_wave_b = up - flow_dir.yzx * (anim_t * mix(0.00014, 0.0011, u_zoom_blend)) + vec3(0.37, 0.19, 0.53);
+			n_water = sample_triplanar_water_2(water_normal_tex, p_wave_a, p_wave_b, up, tw,
+				wave_scale_a, ripple_amp, wave_scale_b, ripple_amp * 0.72);
+		}
 
 		// Fresnel atmospheric sky reflection on open water.
-		float ndotv = clamp(dot(n_water, view_ws), 0.0, 1.0);
-		float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
-		vec3 refl_dir = reflect(-view_ws, n_water);
-		vec3 sky_refl = sample_ocean_sky(refl_dir, up, sun_dir, air.x, air.y);
-		water_col = mix(water_col, sky_refl, clamp(fresnel * 0.62, 0.0, 0.68) * (1.0 - sea_ice_amt));
+		if (sea_ice_amt < 0.999) {
+			float ndotv = clamp(dot(n_water, view_ws), 0.0, 1.0);
+			float omv = 1.0 - ndotv;
+			float omv2 = omv * omv;
+			float fresnel = 0.02 + 0.98 * (omv2 * omv2 * omv);
+			vec3 refl_dir = reflect(-view_ws, n_water);
+			vec3 sky_refl = sample_ocean_sky(refl_dir, up, sun_dir, air.x, air.y);
+			water_col = mix(water_col, sky_refl, clamp(fresnel * 0.62, 0.0, 0.68) * (1.0 - sea_ice_amt));
+		}
 
 		// Organic shoreline foam where terrain meets sea level (visible at regional/close zoom,
 		// fades cleanly at orbital altitude so continents never get a neon coastline halo).
@@ -903,20 +1060,22 @@ PlanetSurface evaluate_true_colour_surface(
 		if (foam_zoom > 0.005) {
 			float foam_range = mix(42.0, 85.0, u_zoom_blend);
 			float shore_norm = clamp(depth_m / foam_range, 0.0, 1.0);
-			float foam_noise = sample_triplanar_scalar(terrain_noise_tex, up + vec3(anim_t * 0.0002), tw, mix(560.0, 140.0, u_zoom_blend));
-			float foam_fine = sample_triplanar_scalar(terrain_noise_tex, up - vec3(anim_t * 0.00015), tw, mix(1150.0, 280.0, u_zoom_blend));
-			float lacy = foam_noise * 0.65 + foam_fine * 0.35;
-			// Breaking waves: foam lines parallel to the shore rolling in, each a
-			// crisp leading crest with lacy wash trailing seaward, fading out to sea.
-			float roll = fract(shore_norm * 2.7 + anim_t * 0.10 + foam_noise * 0.62 + foam_fine * 0.28);
-			float crest_line = smoothstep(0.0, 0.035, roll) * (1.0 - smoothstep(0.05, 0.15, roll));
-			float wash = (1.0 - smoothstep(0.05, 0.55, roll)) * smoothstep(0.45, 0.80, lacy);
-			float broken = smoothstep(0.28, 0.58, lacy + 0.12);
-			float surf_foam = (crest_line * 0.95 + wash * 0.45) * broken * (1.0 - smoothstep(0.30, 1.0, shore_norm));
-			float crest_foam = (1.0 - smoothstep(0.0, 0.16, shore_norm)) * smoothstep(0.32, 0.72, lacy + 0.18);
-			foam = clamp(max(surf_foam, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom * (1.0 - river_opening);
 			water_col *= mix(vec3(1.0), vec3(0.40, 0.69, 0.86), shore_norm * foam_zoom);
-			water_col = mix(water_col, vec3(0.88, 0.93, 0.95), foam * 0.95);
+			if (shore_norm < 0.999) {
+				float foam_noise = sample_triplanar_scalar(terrain_noise_tex, up + vec3(anim_t * 0.0002), tw, mix(560.0, 140.0, u_zoom_blend));
+				float foam_fine = sample_triplanar_scalar(terrain_noise_tex, up - vec3(anim_t * 0.00015), tw, mix(1150.0, 280.0, u_zoom_blend));
+				float lacy = foam_noise * 0.65 + foam_fine * 0.35;
+				// Breaking waves: foam lines parallel to the shore rolling in, each a
+				// crisp leading crest with lacy wash trailing seaward, fading out to sea.
+				float roll = fract(shore_norm * 2.7 + anim_t * 0.10 + foam_noise * 0.62 + foam_fine * 0.28);
+				float crest_line = smoothstep(0.0, 0.035, roll) * (1.0 - smoothstep(0.05, 0.15, roll));
+				float wash = (1.0 - smoothstep(0.05, 0.55, roll)) * smoothstep(0.45, 0.80, lacy);
+				float broken = smoothstep(0.28, 0.58, lacy + 0.12);
+				float surf_foam = (crest_line * 0.95 + wash * 0.45) * broken * (1.0 - smoothstep(0.30, 1.0, shore_norm));
+				float crest_foam = (1.0 - smoothstep(0.0, 0.16, shore_norm)) * smoothstep(0.32, 0.72, lacy + 0.18);
+				foam = clamp(max(surf_foam, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom * (1.0 - river_opening);
+				water_col = mix(water_col, vec3(0.88, 0.93, 0.95), foam * 0.95);
+			}
 		}
 
 		// Sea ice blends cleanly over the water.
@@ -975,15 +1134,17 @@ vec3 apply_surface_indicators(vec3 col, vec3 up, inout vec3 glow_out) {
 		col = mix(col, vec3(1.0, 0.92, 0.78), s_amt);
 		glow_out += vec3(1.2, 0.98, 0.78) * edge * shock_alpha * 0.8;
 	}
-	float breathe = 0.72 + 0.28 * sin(TIME * 3.1);
-	for (int i = 0; i < mark_count; i++) {
-		float ang = acos(clamp(dot(up, marks[i].xyz), -1.0, 1.0));
-		float width = max(marks[i].w * 0.045, 0.0012);
-		float ring = 1.0 - smoothstep(0.0, width, abs(ang - marks[i].w));
-		float inside = (1.0 - smoothstep(marks[i].w * 0.85, marks[i].w, ang)) * 0.08;
-		float m_amt = clamp(max(ring * 0.9, inside), 0.0, 1.0) * mark_colors[i].a * breathe;
-		col = mix(col, mark_colors[i].rgb, m_amt);
-		glow_out += mark_colors[i].rgb * ring * mark_colors[i].a * breathe * 0.55;
+	if (mark_count > 0) {
+		float breathe = 0.72 + 0.28 * sin(TIME * 3.1);
+		for (int i = 0; i < mark_count; i++) {
+			float ang = acos(clamp(dot(up, marks[i].xyz), -1.0, 1.0));
+			float width = max(marks[i].w * 0.045, 0.0012);
+			float ring = 1.0 - smoothstep(0.0, width, abs(ang - marks[i].w));
+			float inside = (1.0 - smoothstep(marks[i].w * 0.85, marks[i].w, ang)) * 0.08;
+			float m_amt = clamp(max(ring * 0.9, inside), 0.0, 1.0) * mark_colors[i].a * breathe;
+			col = mix(col, mark_colors[i].rgb, m_amt);
+			glow_out += mark_colors[i].rgb * ring * mark_colors[i].a * breathe * 0.55;
+		}
 	}
 	if (probe_on > 0.0) {
 		float ang = acos(clamp(dot(up, probe_dir), -1.0, 1.0));
@@ -1053,7 +1214,9 @@ void apply_planet_directional_light(
 		float G_l = ndotl / (ndotl * (1.0 - k) + k);
 		float G = G_v * G_l;
 		float F0 = 0.04 * spec_amt;
-		float F = F0 + (1.0 - F0) * pow(1.0 - vdoth, 5.0);
+		float omh = 1.0 - vdoth;
+		float omh2 = omh * omh;
+		float F = F0 + (1.0 - F0) * (omh2 * omh2 * omh);
 		float spec = (D * G * F) / max(4.0 * ndotv * ndotl, 0.001);
 		specular_out += light_col * trans * spec * ndotl * atten * term * pbr_mode * 0.72;
 	}

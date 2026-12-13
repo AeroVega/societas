@@ -333,14 +333,17 @@ vec3 east_at(vec3 up) {
 // The land beyond what the species knows, dimmed under a haze, and from afar
 // a faint ring around the known land.
 vec3 region_haze(vec3 col, vec3 up) {
-	if (region_angle <= 0.0) return col;
+	if (region_angle <= 0.0 || (region_cut <= 0.0 && region_ring <= 0.0)) return col;
 	float ang = angle_to(up, region_dir);
-	float edge = region_edge(up);
 	if (region_cut > 0.0) {
-		float beyond = smoothstep(edge, edge + region_angle * 0.25, ang);
+		float beyond = 1.0;
+		if (ang < region_angle * 1.32) {
+			float edge = region_edge(up);
+			beyond = smoothstep(edge, edge + region_angle * 0.25, ang);
+		}
 		col = mix(col, vec3(0.30, 0.33, 0.38) * (0.55 + 0.45 * dot(col, vec3(0.33))), beyond * 0.55);
 	}
-	if (region_ring > 0.0) {
+	if (region_ring > 0.0 && abs(ang - region_angle) < 0.03) {
 		// Refined cartographic compass ring around the known world from orbit.
 		float ring_w = clamp(fwidth(ang) * 1.8, 0.0014, 0.004);  // sprint 14: never a broad band at a grazing view
 		float core = 1.0 - smoothstep(0.0, ring_w, abs(ang - region_angle));
@@ -601,6 +604,7 @@ vec3 cell_color(int id, vec3 up) {
 // reaches the ground as skylight (40% of the clear air's, 15% of the haze's,
 // which scatters mostly forward and up), over at most three air masses.
 const vec3 TAU_EARTH = vec3(0.131, 0.199, 0.354);
+const vec3 INV_SUNLIGHT_EARTH = vec3(1.0795281, 1.1214158, 1.2178414);
 const vec3 HAZE_SPECTRUM = vec3(0.86, 1.0, 1.17);
 vec3 sunlight(float sun_h, float ash, float haze) {
 	float m = min(1.0 / max(sun_h, 0.07), 14.0);
@@ -609,8 +613,7 @@ vec3 sunlight(float sun_h, float ash, float haze) {
 	float absorb = 0.65 * ash;
 	vec3 direct = exp(-(tau_air + aerosol + absorb) * m);
 	vec3 sky = (0.4 * (1.0 - exp(-tau_air * m3)) + 0.15 * (1.0 - exp(-aerosol * m3))) * exp(-absorb * m3);
-	vec3 earth = exp(-TAU_EARTH) + 0.4 * (1.0 - exp(-TAU_EARTH));
-	return (direct + sky) / earth;
+	return (direct + sky) * INV_SUNLIGHT_EARTH;
 }
 
 // Lava across each erupting province: fissures glowing through dark, fresh
