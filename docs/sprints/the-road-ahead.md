@@ -1,6 +1,6 @@
 # The road ahead
 
-These are directions to revisit after the five open kickoffs land, not an implementation order. Write a full kickoff only when current play shows the next system is needed. The first five are in the [kickoff index](README.md#kickoffs): Far-View Scenery, A Richer Landscape, Peoples You Can Tell Apart, Ruins That Remain and Reading the Rock.
+These are directions to revisit, not an implementation order. The five sprints that came before them (Far-View Scenery, A Richer Landscape, Peoples You Can Tell Apart, Ruins That Remain and Reading the Rock) have landed; their reports are in the [sprint index](README.md). The [December 13 playtest](../reviews/playtest-2026-12-13.md) proposes newer themes that these ideas can fit into. Write a full kickoff only when current play shows the next system is needed.
 
 Build on existing beliefs, warnings, myths and chronicles where useful. Refine each idea against current play before writing a kickoff.
 
@@ -35,9 +35,9 @@ Disasters are special, rare moments, not a recurring threat. Dial them conservat
 
 The event itself cannot be undone; the player's stance shapes what it means, which feeds the myth and faith systems. Open: whether a disaster can strike a people that is doing well, and how to keep one rare enough to feel special while still being fair.
 
-## 10. Great People (parked for refinement)
+## 10. Great People (first version built)
 
-Keep the idea of rare, mortal people emerging from consequential circumstances. Before implementation, refine why the simulation needs named individuals, how their lives change society, and how their stories differ from the existing recurring voices and collective memory. This is not ready for a kickoff.
+Acumen now brings a rare, mortal Great Person into a community. Each has a calling (a practice such as a river engineer's canals or a fish curer's drying racks, the art of council or the rites of the river). A teacher of a practice works at home at 16, among their people at 32 and within 600 km of their birthplace at 52; a council speaker or river oracle reaches their whole people at 16 and renews that work at 32. The design and its first tests are in the [creative review](../creative-direction.md). Still to refine: why the simulation needs named individuals beyond these callings, how their stories differ from the recurring voices and collective memory, and how many more callings the wider capabilities would need (see the playtest's Theme D).
 
 ## 11. Sky and light
 

@@ -14,7 +14,8 @@
 - [Restless Ground](restless-ground.md)
 - [Peoples You Can Tell Apart](peoples-you-can-tell-apart.md)
 - [Ruins That Remain](ruins-that-remain.md)
-- [The Whole Planet](the-whole-planet.md)
+- [Reading the Rock](reading-the-rock.md)
+- [The Whole Planet](the-whole-planet.md) and its follow-up, [Planetwide rendering performance](planetwide-performance.md)
 
 Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
 
@@ -22,6 +23,8 @@ Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026
 - [Rivers That Matter](reports/rivers-that-matter-report.md)
 - [Before the First Village](reports/before-the-first-village.md)
 - [Knowledge Travels](reports/knowledge-travels.md)
+
+Two recent changes have no sprint report: the promises, Carry the Flame, the Third Path, the Spare Bowl and Acumen with its Great People (#54) are recorded in the [creative review](../creative-direction.md), and the wider asset set with local variants (#57) in the [graphics pipeline](../graphics-pipeline.md).
 
 Current behavior is defined by the code; product direction is in the [design notes](../design-notes.md). Sprint reports preserve implementation history and measured results.
 
@@ -31,11 +34,17 @@ Each kickoff is a future agent's assignment, not a claim that the sprint has sta
 
 ### Launch order
 
-Start each sprint after the one above it has landed on `main`. Each later sprint builds on what the earlier one decided.
+[The next level](the-next-level.md) turns the [December 13 playtest](../reviews/playtest-2026-12-13.md) into thirteen assignments on five tracks that can run side by side. Within a track, start each sprint after the one above it has landed on `main`. The plan lists where tracks meet, the rules every assignment follows, the assumptions made until Connie answers the playtest's questions, and where the plan is deliberately open.
 
-1. [Reading the Rock](reading-the-rock-kickoff.md): a small geology whose signs the player can learn to read.
+- **View:** 1. [Standard Controls](standard-controls-kickoff.md) → 2. [One Continuous Zoom](one-continuous-zoom-kickoff.md) → 3. [The Whole World Up Close](the-whole-world-up-close-kickoff.md) → 4. [No Visible Hexes](no-visible-hexes-kickoff.md)
+- **Settlements:** 5. [Towns and Cities](towns-and-cities-kickoff.md) → 6. [Fields That Fit the Land](fields-that-fit-the-land-kickoff.md) (also after 4) → 7. [Capabilities You Can See](capabilities-you-can-see-kickoff.md)
+- **Information:** 8. [A Ledger for a Growing World](a-ledger-for-a-growing-world-kickoff.md) (after 5) → 9. [News That Scales](news-that-scales-kickoff.md)
+- **Agency:** 10. [Powers That Grow](powers-that-grow-kickoff.md) → 11. [Living Resources](living-resources-kickoff.md) and 12. [Challenges and Callings](challenges-and-callings-kickoff.md)
+- **Genesis:** 13. [A Genesis Worth Playing](a-genesis-worth-playing-kickoff.md)
 
-Later sprints, from many faiths to sky and light, are in [The road ahead](the-road-ahead.md). Write each one's kickoff when the sprint before it lands.
+A suggested first wave: Standard Controls, Towns and Cities, Powers That Grow and A Genesis Worth Playing.
+
+Earlier directions, from many faiths to sky and light, are in [The road ahead](the-road-ahead.md).
 
 ## Next ideas
 

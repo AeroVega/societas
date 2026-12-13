@@ -19,6 +19,8 @@ Use [The Hard World's Film](the-hard-worlds-film.md) to test that handoff. This 
 
 Players can decide for themselves that they want to see a valley weather a drought or remain connected by river. Keep that freedom without a quest list, progress tracker, rewards, or a pass/fail screen. Revisit tooling only if play shows a clear need.
 
+**Superseded in part (Dec 13, 2026).** The playtest asked for challenges that always offer new ways to earn mana and Acumen. [Challenges and Callings](challenges-and-callings-kickoff.md) builds a generated library with rewards. Player-written goals remain welcome alongside it.
+
 ## Explore local history playback
 
 The player can only watch one part of the globe at a time. Let them select a place in Part 2 and replay what actually happened there, even if they never saw the original chronicle entry. Recurring voices can add a local perspective at useful moments without forcing an alert or pretending one person lived for centuries. The map should carry the story with voices muted.
