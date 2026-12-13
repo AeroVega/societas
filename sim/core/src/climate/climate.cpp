@@ -242,6 +242,7 @@ void Climate::update_terrain(const std::vector<float> &elev, const PlanetParams 
     const HexGrid &fg = fine();
     SOCIETAS_CHECK(static_cast<int>(elev.size()) == fg.cell_count(), "elevation size mismatch");
     shown_serial_ = next_shown_serial();
+    annual_serial_ = shown_serial_;
     radius_km_ = params.radius_km;
     locked_ = params.tidally_locked;
     // The year's mean winds, for the annual rain's slopes (cached on the orbit).
@@ -1083,6 +1084,7 @@ void Climate::step_moisture(double dt_years, int sweeps) {
 void Climate::step(double t, double dt, const ClimateDrivers &drivers, bool annual) {
     SOCIETAS_CHECK(drivers.orbit != nullptr, "climate step needs an orbit");
     shown_serial_ = next_shown_serial();
+    annual_serial_ = shown_serial_;
     annual_ = annual;
     if (annual) {
         // A whole year per step or more: the cached annual-mean sunlight
@@ -1238,20 +1240,32 @@ std::vector<float> Climate::cloud_cover() const {
 void Climate::downscale(const std::vector<float> &elev, double ocean_level, FineClimate &out, int threads) const {
     const HexGrid &fg = fine();
     const int nf = fg.cell_count();
+    const bool reuse_static = frozen() && !annual_ && annual_serial_ != 0 &&
+                              out.static_annual_serial == annual_serial_ &&
+                              out.static_ocean_level == ocean_level &&
+                              out.annual_temperature_c.size() == static_cast<size_t>(nf) &&
+                              out.annual_precipitation_mm.size() == static_cast<size_t>(nf) &&
+                              out.current_east.size() == static_cast<size_t>(nf) &&
+                              out.current_north.size() == static_cast<size_t>(nf) &&
+                              out.current_heat.size() == static_cast<size_t>(nf) &&
+                              out.ice_season.size() == static_cast<size_t>(nf) &&
+                              out.biome.size() == static_cast<size_t>(nf);
     out.temperature_c.resize(nf);
     out.precipitation_mm_yr.resize(nf);
-    out.annual_temperature_c.resize(nf);
-    out.annual_precipitation_mm.resize(nf);
     out.ice.resize(nf);
     out.wind_east.resize(nf);
     out.wind_north.resize(nf);
-    out.biome.resize(nf);
     out.cloud.resize(nf);
-    out.current_east.resize(nf);
-    out.current_north.resize(nf);
-    out.ice_season.resize(nf);
     out.steam.resize(nf);
-    out.current_heat.resize(nf);
+    if (!reuse_static) {
+        out.annual_temperature_c.resize(nf);
+        out.annual_precipitation_mm.resize(nf);
+        out.biome.resize(nf);
+        out.current_east.resize(nf);
+        out.current_north.resize(nf);
+        out.ice_season.resize(nf);
+        out.current_heat.resize(nf);
+    }
     const double lapse = tuning_.lapse_rate_k_per_km * 1e-3;
     const std::vector<float> cloud = cloud_cover();
     // The year's rain falls on the year's winds: the annual rain and the biome
@@ -1259,6 +1273,49 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
     // one in Part 2), not from the season's winds, which swing it each season.
     const std::vector<float> &year_u = year_wind(true);
     const std::vector<float> &year_v = year_wind(false);
+    if (reuse_static) {
+        // Frozen seasonal step: annual temperature/precip, currents, and land biomes are unchanged.
+        parallel_for(nf, threads, [&](int b, int e) {
+            for (int f = b; f < e; ++f) {
+                const double h = elev[f] - ocean_level;
+                const bool land = h > 0.0;
+                double t = 0, p = 0, pa_c = 0, ice = 0, u = 0, v = 0, up_c = 0, sw = 0, cl = 0;
+                for (int k = 0; k < 3; ++k) {
+                    const int c = mapping_.interp_cell(f, k);
+                    const double w = mapping_.interp_weight(f, k);
+                    t += w * (land ? t_land_[c] : t_ocean_[c]);
+                    p += w * precip_[c];
+                    pa_c += w * annual_precip_[c];
+                    ice += w * ice_ocean_[c];
+                    u += w * wind_u_[c];
+                    v += w * wind_v_[c];
+                    up_c += w * upslope_[c];
+                    sw += w * swing_land_[c];
+                    cl += w * cloud[c];
+                }
+                double oro = 1.0;
+                if (land) {
+                    t -= lapse * h;
+                    const double up_f = (u * fine_grad_e_[f] + v * fine_grad_n_[f]) * 1e-3;
+                    oro = std::clamp(1.0 + 6.0 * (up_f - up_c), 0.35, 2.5);
+                    const double wet = std::clamp(0.25 + pa_c / 1.2, 0.0, 1.0);
+                    ice = seasonal_mean_ramp(0.5, 6.0, t, sw) * wet;
+                    if (out.annual_temperature_c[f] < -10.0f) ice = 1.0;
+                } else {
+                    out.biome[f] = static_cast<uint8_t>(
+                        classify_biome(false, out.annual_temperature_c[f], out.annual_precipitation_mm[f], ice));
+                }
+                out.cloud[f] = static_cast<float>(cl);
+                out.steam[f] = land ? 0.0f : static_cast<float>(steam_from_sea(t) * (1.0 - std::clamp(ice, 0.0, 1.0)));
+                out.temperature_c[f] = static_cast<float>(t);
+                out.precipitation_mm_yr[f] = static_cast<float>(p * oro * kDaysPerYear);
+                out.ice[f] = static_cast<float>(ice);
+                out.wind_east[f] = static_cast<float>(u);
+                out.wind_north[f] = static_cast<float>(v);
+            }
+        });
+        return;
+    }
     parallel_for(nf, threads, [&](int b, int e) {
         for (int f = b; f < e; ++f) {
             const double h = elev[f] - ocean_level;
@@ -1330,6 +1387,8 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
             out.biome[f] = static_cast<uint8_t>(classify_biome(land, ta, pa, land ? (ta < -10.0 ? 1.0 : 0.0) : ice));
         }
     });
+    out.static_annual_serial = (frozen() && !annual_) ? annual_serial_ : 0;
+    out.static_ocean_level = ocean_level;
 }
 
 Explanation Climate::explain(int f, const std::vector<float> &elev, double ocean_level) const {
@@ -1562,6 +1621,7 @@ bool Climate::load(ByteReader &r, uint32_t save_version) {
     season_.clear();
     shown_key_ = -2;
     shown_serial_ = next_shown_serial();
+    annual_serial_ = shown_serial_;
     // Every value must be a number: a NaN would pass every clamp downstream.
     bool finite = true;
 #define X(a) for (float v : a) finite = finite && std::isfinite(v);
@@ -1696,6 +1756,7 @@ void Climate::freeze(double t, const ClimateDrivers &drv) {
     restore_base();
     shown_key_ = -2;
     shown_serial_ = next_shown_serial();
+    annual_serial_ = shown_serial_;
 }
 
 void Climate::show_frozen(double phase, bool annual) {

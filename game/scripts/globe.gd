@@ -20,7 +20,18 @@ var raw_cells := false  # developer mode: crisp per-cell rendering
 var _smooth := Node3D.new()
 var _cells: MeshInstance3D
 var _smooth_material: ShaderMaterial
+var _smooth_solid_material: ShaderMaterial
 var _cells_material: ShaderMaterial
+var _smooth_tiles: Array[Dictionary] = []  # {node, base_aabb, dir, ang}
+var _cloud_tiles: Array[MeshInstance3D] = []
+var _clouds_inside := false
+var _disp_headroom := 0.3
+var _max_elev_m := 15000.0
+var _ocean_level_m := 0.0
+var _radius_m := 6371000.0
+var _region_dir := Vector3.UP
+var _region_angle := 0.0
+var _region_cut := false
 var _atmosphere: MeshInstance3D
 var _atmo_material: ShaderMaterial
 var _horizon_sky: MeshInstance3D
@@ -47,9 +58,13 @@ var _water_normal_tex: ImageTexture
 var _g_key := 0
 var _h_key := 0
 var _g_upload_ms := 0
+var _h_upload_ms := 0
+var _b_upload_ms := 0
+var _b_key := -1
 const G_UPLOAD_MS := 200  # texture G goes up at most five times a second (a season flies by at speed)
 var _f_key := -1
-var _ad_key := -1             # textures A to D's key as last uploaded (0: they change every snapshot)
+var _ad_key := -1             # textures A, B, D's key as last uploaded (0: they change every snapshot)
+var _c_key := -1              # texture C's key (slopes + annual precip: constant across Part 2 weekly seasons)
 var ad_uploads := 0           # how many times A to D went to the GPU (tests and the benchmark)
 var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the film's
 var film_eon := -1.0          # the eon film's age while it plays; negative follows the clock
@@ -75,6 +90,8 @@ func _ready() -> void:
 	_build_procedural_noise_textures()
 	_smooth_material = _surface_material("res://assets/shaders/globe.gdshader")
 	_bind_procedural_textures(_smooth_material)
+	_smooth_solid_material = _surface_material("res://assets/shaders/globe_solid.gdshader")
+	_bind_procedural_textures(_smooth_solid_material)
 	_cells_material = _surface_material("res://assets/shaders/globe_cells.gdshader")
 	_smooth.name = "Surface"
 	add_child(_smooth)
@@ -235,6 +252,7 @@ func _surface_instance(node_name: String, material: ShaderMaterial, parent: Node
 # Sets a uniform on both surfaces (and any surface added with add_surface_material).
 func _set_surface(param: String, value) -> void:
 	_smooth_material.set_shader_parameter(param, value)
+	_smooth_solid_material.set_shader_parameter(param, value)
 	_cells_material.set_shader_parameter(param, value)
 	for m in _extra:
 		m.set_shader_parameter(param, value)
@@ -276,18 +294,33 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 	for layer in [_smooth, _clouds]:
 		for old in layer.get_children():
 			old.free()
+	_smooth_tiles.clear()
+	_cloud_tiles.clear()
 	var i := 0
 	for arrays in sim.get_smooth_tiles():
 		var tile := _array_mesh(arrays)
-		var land := _surface_instance("Land%d" % i, _smooth_material, _smooth)
+		var base_aabb := tile.get_aabb()
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var center_v := base_aabb.get_center()
+		var tdir := center_v.normalized() if center_v.length_squared() > 1e-12 else Vector3.UP
+		var min_dot := 1.0
+		for v in verts:
+			var dp := tdir.dot(v)
+			if dp < min_dot:
+				min_dot = dp
+		var tang := acos(clampf(min_dot, -1.0, 1.0)) + 0.002
+		var land := _surface_instance("Land%d" % i, _smooth_solid_material, _smooth)
 		land.mesh = tile
 		land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		# Keep the original 0.3 radii of headroom for shader-displaced terrain.
-		land.custom_aabb = tile.get_aabb().grow(0.3)
+		land.custom_aabb = base_aabb.grow(_disp_headroom)
+		_smooth_tiles.append({"node": land, "base_aabb": base_aabb, "dir": tdir, "ang": tang})
 		var cloud := _surface_instance("Cloud%d" % i, _cloud_material, _clouds)
 		cloud.mesh = tile
-		cloud.custom_aabb = tile.get_aabb().grow(0.017) # shell radius 1.016
+		cloud.custom_aabb = base_aabb.grow(0.017) # shell radius 1.016
+		cloud.visible = not _clouds_inside
+		_cloud_tiles.append(cloud)
 		i += 1
+	_apply_region_tiles()
 	if raw_cells:
 		_build_cells()
 	_build_arrows(sim)
@@ -369,8 +402,13 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var ad_key: int = sim.get_texture_ad_key()
 	var fresh_ad := ad_key == 0 or ad_key != _ad_key or resized
 	_ad_key = ad_key
+	var c_key: int = sim.get_texture_c_key()
+	var fresh_c := c_key == 0 or c_key != _c_key or resized
+	_c_key = c_key
 
 	if resized:
+		_b_key = ad_key
+		_b_upload_ms = Time.get_ticks_msec()
 		var img_a := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_a())
 		var img_b := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_b())
 		var img_c := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_c())
@@ -385,7 +423,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		_tex_e = ImageTexture.create_from_image(img_e)
 		_tex_f = ImageTexture.create_from_image(img_f)
 		_tex_size = Vector2i(w, h)
-		for m in [_smooth_material, _cells_material, _arrow_material, _cloud_material] + _extra:
+		for m in [_smooth_material, _smooth_solid_material, _cells_material, _arrow_material, _cloud_material] + _extra:
 			m.set_shader_parameter("data_a", _tex_a)
 			m.set_shader_parameter("data_b", _tex_b)
 			m.set_shader_parameter("data_c", _tex_c)
@@ -396,7 +434,16 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			m.set_shader_parameter("arrival_per_myr", SimCore.society_rules()["arrival_per_myr"])
 	else:
 		# Zero-allocation native C++ update into persistent staging Images -> ImageTexture.update().
-		var mask := (15 if fresh_ad else 0) | (16 if fresh_e else 0) | (32 if fresh_f else 0)
+		# Texture B's changing channels in True colour are only subtle wind vectors; throttle to 5 Hz while running
+		# unless Winds overlay or an active weather event (ad_key == 0) is showing.
+		var now_ms := Time.get_ticks_msec()
+		var paused_now: bool = state.get("paused", false)
+		var b_due := paused_now or overlay == 4 or ad_key == 0 or now_ms - _b_upload_ms >= G_UPLOAD_MS
+		var fresh_b := (fresh_ad or ad_key != _b_key) and b_due
+		if fresh_b:
+			_b_key = ad_key
+			_b_upload_ms = now_ms
+		var mask := (9 if fresh_ad else 0) | (2 if fresh_b else 0) | (4 if fresh_c else 0) | (16 if fresh_e else 0) | (32 if fresh_f else 0)
 		if mask != 0:
 			sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, mask)
 		ad_uploads += 1 if fresh_ad else 0
@@ -413,7 +460,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		if _tex_g == null or _tex_g.get_size() != Vector2(w, h):
 			var img_g := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_g())
 			_tex_g = ImageTexture.create_from_image(img_g)
-			for m in [_smooth_material, _cells_material] + _extra:
+			for m in [_smooth_material, _smooth_solid_material, _cells_material] + _extra:
 				m.set_shader_parameter("data_g", _tex_g)
 		else:
 			sim.sync_gpu_texture_g(_tex_g)
@@ -421,15 +468,17 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 
 	# Texture H (Part 2): zero-alloc per-hex culture ID, secondary ID, population density, border/war flags.
 	var h_key: int = sim.get_texture_h_key()
+	var h_due: bool = Time.get_ticks_msec() - _h_upload_ms >= G_UPLOAD_MS or state.get("paused", false)
 	if h_key == 0:
 		_set_surface("culture_tex_on", 0.0)
 		_h_key = 0
-	elif h_key != _h_key or _tex_h == null or _tex_h.get_size() != Vector2(w, h):
+	elif (h_key != _h_key and h_due) or _tex_h == null or _tex_h.get_size() != Vector2(w, h):
+		_h_upload_ms = Time.get_ticks_msec()
 		_h_key = h_key
 		if _tex_h == null or _tex_h.get_size() != Vector2(w, h):
 			var img_h := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_h())
 			_tex_h = ImageTexture.create_from_image(img_h)
-			for m in [_smooth_material, _cells_material] + _extra:
+			for m in [_smooth_material, _smooth_solid_material, _cells_material] + _extra:
 				m.set_shader_parameter("data_h", _tex_h)
 		else:
 			sim.sync_gpu_texture_h(_tex_h)
@@ -437,7 +486,12 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var params: Dictionary = state.get("params", {})
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)
-	for m in [_smooth_material, _cells_material, _arrow_material] + _extra:
+	var relief: Dictionary = state.get("relief", {})
+	_radius_m = maxf(radius_m, 1000.0)
+	_ocean_level_m = ocean
+	_max_elev_m = float(relief.get("max_height_m", 15000.0))
+	_update_tile_aabbs()
+	for m in [_smooth_material, _smooth_solid_material, _cells_material, _arrow_material] + _extra:
 		m.set_shader_parameter("ocean_level", ocean)
 		m.set_shader_parameter("radius_m", radius_m)
 		m.set_shader_parameter("exaggeration", exaggeration_now)
@@ -464,6 +518,14 @@ func set_horizon_altitude(alt: float) -> void:
 	_horizon_alt_ok = alt < 0.076
 	if _horizon_sky:
 		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok
+	# The cloud shell sits at r = 1.016 with cull_back: when the camera is
+	# strictly inside it, zero front-facing triangles can render. Hide tile
+	# children rather than _clouds so _clouds.visible stays authoritative.
+	var inside := alt < 0.0155
+	if inside != _clouds_inside:
+		_clouds_inside = inside
+		for c in _cloud_tiles:
+			c.visible = not inside
 
 
 # Restless Ground: the plates layer's picture (SimCore.plate_map) and each
@@ -559,7 +621,7 @@ func set_lava(sites: Array) -> void:
 	for i in n:
 		var d: Vector3 = sites[i]["direction"]
 		packed[i] = Vector4(d.x, d.y, d.z, float(sites[i]["shown"]))
-	for m in [_smooth_material, _cells_material, _cloud_material]:
+	for m in [_smooth_material, _smooth_solid_material, _cells_material, _cloud_material]:
 		m.set_shader_parameter("lava_sites", packed)
 		m.set_shader_parameter("lava_count", n)
 
@@ -592,7 +654,7 @@ func set_sun(direction: Vector3, day_night: float) -> void:
 # reduced motion holds the clouds and streaks still.
 func set_motion(flow_time: float, season: float, reduced: bool) -> void:
 	season_cos = season
-	for m in [_smooth_material, _cells_material, _cloud_material] + _extra:
+	for m in [_smooth_material, _smooth_solid_material, _cells_material, _cloud_material] + _extra:
 		m.set_shader_parameter("flow_time", flow_time)
 		m.set_shader_parameter("season_cos", season)
 	_set_surface("current_shimmer", 0.0 if reduced else 1.0)
@@ -607,7 +669,7 @@ func capture_ripple_base() -> void:
 	_img_c = Image.create_from_data(_tex_size.x, _tex_size.y, false, Image.FORMAT_RGBAH, _sim.get_texture_c())
 	_ripple_base = _img_c.duplicate()
 	var tex := ImageTexture.create_from_image(_ripple_base)
-	for m in [_smooth_material, _cells_material]:
+	for m in [_smooth_material, _smooth_solid_material, _cells_material]:
 		m.set_shader_parameter("ripple_base", tex)
 
 
@@ -661,17 +723,56 @@ func set_film_eon(myr: float) -> void:
 # The land the species knows: its centre and reach (radians). `cut` gives
 # the known land to the close-up patch and dims the rest; `ring` marks it from afar.
 func set_region(direction: Vector3, angle: float, cut: bool, ring: float) -> void:
-	_set_surface("region_dir", direction.normalized())
+	_region_dir = direction.normalized()
+	_region_angle = angle
+	_region_cut = cut
+	_set_surface("region_dir", _region_dir)
 	_set_surface("region_angle", angle)
 	_set_surface("region_cut", 1.0 if cut else 0.0)
 	_set_surface("region_ring", ring)
+	_apply_region_tiles()
+
+
+func _apply_region_tiles() -> void:
+	if not _region_cut or _region_angle <= 0.0:
+		for entry in _smooth_tiles:
+			var land: MeshInstance3D = entry["node"]
+			land.visible = true
+			land.material_override = _smooth_solid_material
+		return
+	var inner_lim := _region_angle * 0.925
+	var outer_lim := _region_angle * 1.015
+	for entry in _smooth_tiles:
+		var land: MeshInstance3D = entry["node"]
+		var d: float = _region_dir.angle_to(entry["dir"])
+		var ang: float = entry["ang"]
+		if d + ang < inner_lim:
+			land.visible = false
+		elif d - ang > outer_lim:
+			land.visible = true
+			land.material_override = _smooth_solid_material
+		else:
+			land.visible = true
+			land.material_override = _smooth_material
+
+
+func _update_tile_aabbs() -> void:
+	var max_abs_h := maxf(absf(_max_elev_m), absf(_ocean_level_m))
+	var want := clampf(exaggeration_now * max_abs_h / _radius_m + 0.015, 0.02, 0.35)
+	if absf(want - _disp_headroom) <= 0.004:
+		return
+	_disp_headroom = want
+	for entry in _smooth_tiles:
+		var land: MeshInstance3D = entry["node"]
+		land.custom_aabb = (entry["base_aabb"] as AABB).grow(want)
 
 
 # The relief's vertical exaggeration: 30 times from orbit, less close up.
 func set_exaggeration(x: float) -> void:
 	exaggeration_now = x
-	for m in [_smooth_material, _cells_material, _arrow_material] + _extra:
+	for m in [_smooth_material, _smooth_solid_material, _cells_material, _arrow_material] + _extra:
 		m.set_shader_parameter("exaggeration", x)
+	_update_tile_aabbs()
 
 
 # Close to the ground (0 to 1): the clouds thin and gain fine detail.

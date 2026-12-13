@@ -51,6 +51,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_d.swap(reuse->texture_d);
         s->texture_e.swap(reuse->texture_e);
         s->texture_ad_key = reuse->texture_ad_key;  // what the lent elevation, climate and A to D hold
+        s->texture_c_key = reuse->texture_c_key;
         s->texture_e_key = reuse->texture_e_key;
         s->texture_f.swap(reuse->texture_f);
         s->texture_f_key = reuse->texture_f_key;  // what the lent buffer holds
@@ -69,6 +70,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->paused = sim.paused();
     s->annual_climate = sim.annual_climate();
     s->grid_generation = sim.grid_generation();
+    s->terrain_serial = sim.terrain_serial();
     s->grid = sim.grid_ptr();
     s->climate_level = sim.climate_level();
     s->config = sim.config();
@@ -174,6 +176,186 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     // (worked out by the society each season; a game just loaded has none yet)
     if (sim.locked() && s->grid && s->society.land.cell.empty() && !s->society.groups.empty())
         s->society.land = land_use(s->society.groups, *s->grid, sim.elevation(), sim.society().sea_level_m);
+    // Precompute view change keys off the main thread.
+    if (sim.locked()) {
+        const Society &so = s->society;
+        const LandUse &lu = so.land;
+        uint64_t lu_key = lu.cell.size();
+        for (size_t i = 0; i < lu.cell.size(); ++i) {
+            lu_key = lu_key * 1000003u + static_cast<uint64_t>(lu.cell[i]) * 131u +
+                     static_cast<uint64_t>(lu.people[i]) * 7u +
+                     static_cast<uint64_t>(static_cast<int64_t>(lu.other[i]));
+        }
+        s->land_use_key = lu_key;
+
+        uint64_t rkey = so.routes.size() * 1000003u + static_cast<uint64_t>(so.next_route);
+        int ropen = 0, rsea = 0;
+        for (const Route &r : so.routes) {
+            rkey = rkey * 31u + static_cast<uint64_t>(r.id) * 7u + (r.open ? 1u : 0u) +
+                   static_cast<uint64_t>(std::log1p(std::max(0.0, r.arrived_last)) * 2.0) * 3u + r.path.size() * 13u;
+            if (r.river > 0.0) {
+                rkey = rkey * 31u + (r.carried_bits & 1u) +
+                       static_cast<uint64_t>(std::log1p(std::max(0.0, r.arrived)) * 2.0);
+                for (size_t i = 0; i < r.modes.size(); ++i)
+                    rkey = rkey * 31u + static_cast<uint64_t>(r.path[i]) * 3u + static_cast<uint8_t>(r.modes[i]);
+                if (!r.path.empty()) rkey = rkey * 31u + static_cast<uint64_t>(r.path.back());
+            }
+            ropen += r.open ? 1 : 0;
+            rsea += r.open && r.sea > 0.0 ? 1 : 0;
+        }
+        s->routes_key = rkey;
+        s->routes_open = ropen;
+        s->routes_by_sea = rsea;
+
+        const int cell_count = s->grid ? s->grid->cell_count() : 0;
+        uint64_t rpass = kFnvOffset, rcol = kFnvOffset, rgeo = kFnvOffset, rpop = kFnvOffset;
+        s->river_populated.clear();
+        s->river_populated.reserve(s->rivers.size());
+        for (const auto &r : s->rivers) {
+            if (r.cell < 0 || r.cell >= cell_count || r.to < 0 || r.to >= cell_count) continue;
+            const uint8_t popb = r.populated ? 1 : 0;
+            s->river_populated.push_back(popb);
+            fnv1a(rpop, &popb, 1);
+            fnv1a(rgeo, &r.cell, sizeof(r.cell));
+            fnv1a(rgeo, &r.to, sizeof(r.to));
+            const uint8_t pbyte = static_cast<uint8_t>(r.passage);
+            fnv1a(rpass, &pbyte, 1);
+            fnv1a(rcol, &r.ratio, sizeof(r.ratio));
+            fnv1a(rcol, &pbyte, 1);
+        }
+        s->river_geometry_key = rgeo;
+        s->river_passage_key = rpass;
+        s->river_colour_key = rcol;
+        s->river_populated_key = rpop | 1u;
+
+        uint64_t vkey = static_cast<uint64_t>(so.next_voice);
+        for (const auto &v : so.voices) vkey = vkey * 31u + (v.resolved ? 1u : 0u);
+        s->voice_key = vkey;
+
+        uint64_t reckey = 0;
+        for (const auto &voice : so.recurring_voices)
+            if (voice.active)
+                reckey = reckey * 1000003u + static_cast<uint64_t>(voice.key.cell) * 3u +
+                         static_cast<uint64_t>(voice.key.role) + 1u;
+        s->recurring_key = reckey;
+
+        uint64_t rec_key = so.record.size();
+        for (const auto &e : so.record)
+            rec_key = rec_key * 1000003u + static_cast<uint64_t>(e.id) * 31u +
+                      static_cast<uint64_t>(static_cast<int64_t>(e.updated_years * 4.0)) + (e.open ? 7u : 0u);
+        s->record_key = rec_key;
+
+        uint64_t tkey = kFnvOffset, dkey = kFnvOffset;
+        for (const auto &g : so.groups) {
+            if (g.problem >= 0) {
+                const int stage = static_cast<int>(group_trouble_stage(g));
+                if (stage == 1 || stage == 2) {
+                    const int64_t vals[6] = {
+                        g.id, g.cell, g.problem, stage, g.hungry_seasons,
+                        static_cast<int64_t>(std::llround(g.food_year * 100.0)) ^
+                            (static_cast<int64_t>(std::llround(g.harvest_outlook * 100.0)) << 16)};
+                    fnv1a(tkey, vals, sizeof(vals));
+                    fnv1a(tkey, g.place.data(), g.place.size());
+                }
+            }
+            if (g.apart_since >= 0.0 && g.diverged_since >= 0.0) {
+                const int64_t vals[5] = {
+                    g.id, g.cell, g.people, static_cast<int64_t>(std::llround(g.population)),
+                    static_cast<int64_t>(std::llround(g.divergence * 100.0))};
+                fnv1a(dkey, vals, sizeof(vals));
+                fnv1a(dkey, g.place.data(), g.place.size());
+            }
+        }
+        for (const auto &p : so.problems) {
+            const int64_t vals[6] = {
+                p.id, static_cast<int64_t>(p.kind), static_cast<int64_t>(p.stage), p.people, p.quiet,
+                static_cast<int64_t>(p.groups.size()) ^ (static_cast<int64_t>(p.deaths) << 16) ^
+                    (static_cast<int64_t>(p.left) << 32)};
+            fnv1a(tkey, vals, sizeof(vals));
+            fnv1a(tkey, p.place.data(), p.place.size());
+            fnv1a(tkey, p.cause.data(), p.cause.size());
+            fnv1a(tkey, p.advice.data(), p.advice.size());
+        }
+        for (const auto &p : so.peoples) {
+            fnv1a(dkey, &p.id, sizeof(p.id));
+            fnv1a(dkey, p.name.data(), p.name.size());
+        }
+        s->trouble_key = tkey | 1u;
+        s->drifting_key = dkey | 1u;
+
+        uint64_t mkey = kFnvOffset;
+        const size_t n_marks = so.marks.size();
+        fnv1a(mkey, &n_marks, sizeof(n_marks));
+        for (const auto &m : so.marks) {
+            const int64_t mv[10] = {static_cast<int64_t>(m.kind), m.cell, m.toward, m.people, m.group,
+                                    static_cast<int64_t>(m.cause), m.burned ? 1 : 0, m.material, m.homes,
+                                    m.later_people};
+            fnv1a(mkey, mv, sizeof(mv));
+            fnv1a(mkey, &m.years, sizeof(m.years));
+            fnv1a(mkey, &m.later_years, sizeof(m.later_years));
+            fnv1a(mkey, &m.works, sizeof(m.works));
+            fnv1a(mkey, &m.level, sizeof(m.level));
+            fnv1a(mkey, &m.myth, sizeof(m.myth));
+            fnv1a(mkey, &m.record, sizeof(m.record));
+            fnv1a(mkey, m.clue.data(), m.clue.size());
+        }
+        for (const auto &p : so.peoples) {
+            fnv1a(mkey, &p.id, sizeof(p.id));
+            fnv1a(mkey, p.name.data(), p.name.size());
+        }
+        s->marks_key = mkey | 1u;
+
+        uint64_t mykey = kFnvOffset;
+        const size_t n_myths = so.myths.size();
+        fnv1a(mykey, &n_myths, sizeof(n_myths));
+        for (const auto &m : so.myths) {
+            const int64_t mv[5] = {m.id, m.people, static_cast<int64_t>(m.kind), m.blessed ? 1 : 0, m.followers};
+            fnv1a(mykey, mv, sizeof(mv));
+            fnv1a(mykey, &m.years, sizeof(m.years));
+            fnv1a(mykey, m.title.data(), m.title.size());
+        }
+        s->myths_key = mykey | 1u;
+
+        uint64_t ckey = kFnvOffset;
+        const size_t n_contacts = so.contacts.size();
+        fnv1a(ckey, &n_contacts, sizeof(n_contacts));
+        for (const auto &c : so.contacts) {
+            const int64_t cv[10] = {c.a, c.b, static_cast<int64_t>(c.state), c.current ? 1 : 0, c.war ? 1 : 0,
+                                    c.war_cells, c.war_seasons, c.raids, static_cast<int64_t>(c.path.size()),
+                                    Society::envoy_options(c)};
+            fnv1a(ckey, cv, sizeof(cv));
+            const double cd[8] = {c.carried_last, c.food_ab, c.food_ba, c.food_total, c.salt_ab, c.salt_ba,
+                                  c.war_deaths_a, c.war_deaths_b};
+            fnv1a(ckey, cd, sizeof(cd));
+            if (c.war) {
+                fnv1a(ckey, &c.war_strength_a, sizeof(c.war_strength_a));
+                fnv1a(ckey, &c.war_strength_b, sizeof(c.war_strength_b));
+            }
+        }
+        s->contacts_key = ckey | 1u;
+
+        uint64_t pkey = kFnvOffset;
+        const size_t n_probs = so.problems.size();
+        fnv1a(pkey, &n_probs, sizeof(n_probs));
+        for (const auto &p : so.problems) {
+            const int64_t pv[9] = {p.id, static_cast<int64_t>(p.kind), static_cast<int64_t>(p.stage), p.people,
+                                   p.deaths, p.left, p.quiet, p.returns, static_cast<int64_t>(p.groups.size())};
+            fnv1a(pkey, pv, sizeof(pv));
+            const double pd[3] = {p.food_year, p.harvest_outlook, p.ended_years};
+            fnv1a(pkey, pd, sizeof(pd));
+            fnv1a(pkey, p.cause.data(), p.cause.size());
+        }
+        s->problems_key = pkey | 1u;
+
+        uint64_t depkey = kFnvOffset;
+        const size_t n_deps = so.deposits.size();
+        fnv1a(depkey, &n_deps, sizeof(n_deps));
+        for (const auto &dp : so.deposits) {
+            const int64_t dv[4] = {dp.id, dp.cell, dp.record, dp.use_record};
+            fnv1a(depkey, dv, sizeof(dv));
+        }
+        s->deposits_key = depkey | 1u;
+    }
     // The player's weather: rain's clouds and its rain on the view's fields
     // while it falls, clear skies' open sky. The climate's own fields are
     // untouched (the society's weather works on its own copy; decision log).
@@ -209,6 +391,12 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             climate.downscale(s->elevation, s->params.ocean_level_m, s->climate, threads);
         }
         s->texture_ad_fresh = fresh;
+
+        uint64_t c_key = hash64(climate.annual_serial() * 0x9E3779B97F4A7C15ull ^ sim.terrain_serial());
+        c_key = hash64(c_key ^ (static_cast<uint64_t>(sim.grid_generation()) << 32)) | 1u;
+        const bool fresh_c = c_key != s->texture_c_key || s->texture_c.size() != texels * 4;
+        s->texture_c_key = c_key;
+        s->texture_c_fresh = fresh_c;
     }
 
     const int w = Snapshot::kTextureWidth;
@@ -333,6 +521,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const std::vector<float> &slope_n = climate.fine_slope_north();
     const FineClimate &f = s->climate;
     const bool fresh_ad = s->texture_ad_fresh;
+    const bool fresh_c = s->texture_c_fresh;
     const GridMapping &mapping = climate.mapping();
     const std::vector<float> &ash = sim.aerosols().ash();
     const std::vector<float> &haze = sim.aerosols().haze();
@@ -391,16 +580,18 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             b[1] = float_to_half(f.wind_east[c]);
             b[2] = float_to_half(f.wind_north[c]);
             b[3] = float_to_half(f.annual_temperature_c[c]);
-            uint16_t *t = &s->texture_c[4 * static_cast<size_t>(c)];
-            t[0] = float_to_half(slope_e[c]);
-            t[1] = float_to_half(slope_n[c]);
-            t[2] = float_to_half(f.annual_precipitation_mm[c]);
-            t[3] = 0;
             uint16_t *d = &s->texture_d[4 * static_cast<size_t>(c)];
             d[0] = float_to_half(f.cloud[c]);
             d[1] = float_to_half(f.current_east[c]);
             d[2] = float_to_half(f.current_north[c]);
             d[3] = float_to_half(f.ice_season[c]);
+        }
+        if (fresh_c) {
+            uint16_t *t = &s->texture_c[4 * static_cast<size_t>(c)];
+            t[0] = float_to_half(slope_e[c]);
+            t[1] = float_to_half(slope_n[c]);
+            t[2] = float_to_half(f.annual_precipitation_mm[c]);
+            t[3] = 0;
         }
         if (fresh_f) {
             // Texture F: life's arrival, its potential cover, the wet ground.
@@ -459,7 +650,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         e[3] = static_cast<uint8_t>(std::lround(127.0 + 127.0 * std::clamp(f.current_heat[c] / Snapshot::kEHeatMax, -1.0, 1.0)));
     }
     };
-    if (!fresh_ad && !fresh_f && !fresh_e) {
+    if (!fresh_ad && !fresh_c && !fresh_f && !fresh_e) {
         s->layer_times = sim.last_layer_times();
         s->publish_ms = ms_since(t0);
         return s;

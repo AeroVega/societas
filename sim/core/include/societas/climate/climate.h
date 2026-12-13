@@ -177,6 +177,9 @@ struct FineClimate {
     // Heat the surface current brings (W/m2): the gyre boundary currents the
     // climate warms and cools coasts with; positive where they run warm.
     std::vector<float> current_heat;
+    // Cache tag for static annual/ocean-current fields across weekly frozen steps.
+    uint64_t static_annual_serial = 0;
+    double static_ocean_level = 0.0;
 };
 
 // Steam (0 to 1) over open sea at this surface temperature.
@@ -280,6 +283,9 @@ public:
     // Changes whenever the fields a downscale reads change (a step, a frozen
     // season shown, new terrain); unique across climates.
     uint64_t shown_serial() const { return shown_serial_; }
+    // Changes whenever annual-mean climate or terrain slopes change (stays
+    // constant across weekly show_frozen() updates in Part 2).
+    uint64_t annual_serial() const { return annual_serial_; }
     // The prevailing winds of the frozen year (its annual-mean circulation),
     // or the live winds before the freeze.
     const std::vector<float> &climatological_wind_east() const { return frozen() ? base_wind_u_ : wind_u_; }
@@ -373,6 +379,7 @@ private:
     std::vector<double> season_global_t_;
     int shown_key_ = -2;
     uint64_t shown_serial_ = 0;
+    uint64_t annual_serial_ = 0;
 };
 
 }  // namespace societas

@@ -236,6 +236,7 @@ struct ClearanceMirror {
     double step = 1.0;
     std::vector<Entry> entries;
     std::unordered_map<uint64_t, std::vector<int32_t>> buckets;
+    std::vector<uint64_t> dirty_keys;
 
     static inline uint64_t pack_cell(int32_t x, int32_t y, int32_t z) {
         // 21 bits per coordinate (covers +/-1M cells cleanly)
@@ -245,6 +246,7 @@ struct ClearanceMirror {
     }
 
     void reset(int64_t new_serial, double new_step);
+    void fast_reset(int64_t new_serial, double new_step);
     void rebuild(int64_t new_serial, double new_step, const godot::PackedVector3Array &mins,
                  const godot::PackedVector3Array &sizes);
     void add(int32_t id, const godot::AABB &box);
@@ -334,6 +336,8 @@ struct TradePairEntry {
 struct RiverRunEntry {
     std::vector<godot::Vector3> points;
     std::vector<godot::Vector3> cell_dirs;
+    godot::Vector3 mid;
+    float reach = 0.0f;
     double traffic[2] = {0.0, 0.0};
     bool active = true;
 };
@@ -360,6 +364,12 @@ struct RoadEdgeEntry {
     bool paved = false;
 };
 
+struct TradeSpatialBucket {
+    godot::Vector3 center;
+    float radius = 0.0f;
+    std::vector<uint32_t> pair_indices;
+};
+
 struct TradeViewData {
     uint64_t roads_key = 0;
     uint64_t sea_landings_key = 0;
@@ -368,6 +378,9 @@ struct TradeViewData {
     godot::Vector3 known_center;
     double known_angle = 0.0;
     std::vector<TradePairEntry> pairs;
+    std::vector<TradeSpatialBucket> pair_buckets;
+    std::vector<uint32_t> large_pair_indices;
+    std::vector<uint32_t> sea_pair_indices;
     std::vector<TradeRouteSummary> routes;
     std::vector<RiverRunEntry> river_runs;
     std::vector<SeaLandingEntry> sea_landings;

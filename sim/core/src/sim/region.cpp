@@ -73,11 +73,8 @@ double region_height_m(const HexGrid &grid, const std::vector<float> &elevation,
 
 namespace {
 
-double height_with(const GradientNoise &noise, const HexGrid &grid, const std::vector<float> &elevation,
-                   double planet_radius_km, const Vec3 &dir, double edge) {
-    int ids[3];
-    double w[3];
-    cell_weights(grid, dir, ids, w);
+double height_with_weights(const GradientNoise &noise, const std::vector<float> &elevation, double planet_radius_km,
+                           const Vec3 &dir, double edge, const int ids[3], const double w[3]) {
     double h = 0.0, lo = 1e9, hi = -1e9;
     for (int i = 0; i < 3; ++i) {
         const double e = elevation[ids[i]];
@@ -96,6 +93,21 @@ double height_with(const GradientNoise &noise, const HexGrid &grid, const std::v
     const double ridged_share = smooth01((hi - lo - 300.0) / 1500.0);  // ridges where the relief is high
     const double detail = amp * ((1.0 - ridged_share) * rolling + ridged_share * 1.6 * ridges);
     return h + detail * fade;
+}
+
+double height_with(const GradientNoise &noise, const HexGrid &grid, const std::vector<float> &elevation,
+                   double planet_radius_km, const Vec3 &dir, double edge) {
+    int ids[3];
+    double w[3];
+    cell_weights(grid, dir, ids, w);
+    return height_with_weights(noise, elevation, planet_radius_km, dir, edge, ids, w);
+}
+
+double globe_height_m(const HexGrid &grid, const std::vector<float> &elevation, const Vec3 &dir) {
+    int ids[3];
+    double w[3];
+    cell_weights(grid, dir, ids, w);
+    return w[0] * elevation[ids[0]] + w[1] * elevation[ids[1]] + w[2] * elevation[ids[2]];
 }
 
 }  // namespace
@@ -119,31 +131,36 @@ RegionPatch build_region_patch(const HexGrid &grid, const std::vector<float> &el
     patch.reach.resize(n);
     const double angle_radius = radius_km / planet_radius_km;
     const GradientNoise noise = detail_noise(seed);
-    for (int j = 0; j < side; ++j) {
-        for (int i = 0; i < side; ++i) {
-            const size_t v = static_cast<size_t>(j) * side + i;
-            // A square of the plane mapped onto the sphere by distance and bearing.
-            const double x = (2.0 * i / (side - 1) - 1.0) * angle_radius;
-            const double y = (2.0 * j / (side - 1) - 1.0) * angle_radius;
-            const double r = std::sqrt(x * x + y * y);
-            Vec3 d = c;
-            if (r > 1e-12) {
-                const Vec3 toward = (east * x + north * y) / r;
-                d = normalize(c * std::cos(r) + toward * std::sin(r));
+    parallel_for(
+        side, parallel_threads(),
+        [&](int j_begin, int j_end) {
+            for (int j = j_begin; j < j_end; ++j) {
+                const double y = (2.0 * j / (side - 1) - 1.0) * angle_radius;
+                for (int i = 0; i < side; ++i) {
+                    const size_t v = static_cast<size_t>(j) * side + i;
+                    // A square of the plane mapped onto the sphere by distance and bearing.
+                    const double x = (2.0 * i / (side - 1) - 1.0) * angle_radius;
+                    const double r = std::sqrt(x * x + y * y);
+                    Vec3 d = c;
+                    if (r > 1e-12) {
+                        const Vec3 toward = (east * x + north * y) / r;
+                        d = normalize(c * std::cos(r) + toward * std::sin(r));
+                    }
+                    int ids[3];
+                    double w[3];
+                    cell_weights(grid, d, ids, w);
+                    patch.dirs[v] = d;
+                    patch.reach[v] = static_cast<float>(r / angle_radius);
+                    patch.height_m[v] = static_cast<float>(
+                        height_with_weights(noise, elevation, planet_radius_km, d, r / angle_radius, ids, w));
+                    for (int k = 0; k < 3; ++k) {
+                        patch.cells[3 * v + k] = ids[k];
+                        patch.weights[3 * v + k] = static_cast<float>(w[k]);
+                    }
+                }
             }
-            patch.dirs[v] = d;
-            patch.reach[v] = static_cast<float>(r / angle_radius);
-            patch.height_m[v] =
-                static_cast<float>(height_with(noise, grid, elevation, planet_radius_km, d, r / angle_radius));
-            int ids[3];
-            double w[3];
-            cell_weights(grid, d, ids, w);
-            for (int k = 0; k < 3; ++k) {
-                patch.cells[3 * v + k] = ids[k];
-                patch.weights[3 * v + k] = static_cast<float>(w[k]);
-            }
-        }
-    }
+        },
+        16);
     patch.indices.reserve(static_cast<size_t>(side - 1) * (side - 1) * 6);
     for (int j = 0; j + 1 < side; ++j) {
         for (int i = 0; i + 1 < side; ++i) {
@@ -237,6 +254,74 @@ void region_surfaces_m(const HexGrid &grid, const std::vector<float> &elevation,
             out[k] = surface_with(noise, grid, elevation, planet_radius_km, center, radius_km, side, dirs[k], sea_m);
         }
     }, 512);
+}
+
+void region_surfaces_from_heights(const HexGrid &grid, const std::vector<float> &elevation, double planet_radius_km,
+                                  const Vec3 &center, double radius_km, int side,
+                                  const std::vector<float> &patch_heights_m, const std::vector<Vec3> &dirs,
+                                  double sea_m, std::vector<double> &out) {
+    out.resize(dirs.size());
+    if (dirs.empty()) return;
+    const Vec3 c = normalize(center);
+    const double angle_radius = radius_km / planet_radius_km;
+    Vec3 east = cross(Vec3{0.0, 0.0, 1.0}, c);
+    if (length(east) < 1e-9) east = Vec3{1.0, 0.0, 0.0};
+    east = normalize(east);
+    const Vec3 north = cross(c, east);
+    const bool valid_patch =
+        side >= 2 && angle_radius > 0.0 && patch_heights_m.size() == static_cast<size_t>(side) * static_cast<size_t>(side);
+    const double inv_angle = valid_patch ? 1.0 / angle_radius : 0.0;
+    const double half_span = 0.5 * (side - 1);
+    const double max_r = angle_radius * 1.42;
+
+    auto sample_range = [&](int b, int e) {
+        for (int idx = b; idx < e; ++idx) {
+            const Vec3 d = normalize(dirs[static_cast<size_t>(idx)]);
+            if (!valid_patch) {
+                out[static_cast<size_t>(idx)] = std::max(globe_height_m(grid, elevation, d), sea_m);
+                continue;
+            }
+            const double r = angle_between(c, d);
+            if (r > max_r) {
+                out[static_cast<size_t>(idx)] = std::max(globe_height_m(grid, elevation, d), sea_m);
+                continue;
+            }
+            double x = 0.0, y = 0.0;
+            const Vec3 t = d - c * dot(c, d);
+            const double tl = length(t);
+            if (tl > 1e-12) {
+                const double scale = r / tl;
+                x = scale * dot(t, east);
+                y = scale * dot(t, north);
+            }
+            const double fi = (x * inv_angle + 1.0) * half_span;
+            const double fj = (y * inv_angle + 1.0) * half_span;
+            if (fi < 0.0 || fj < 0.0 || fi > side - 1 || fj > side - 1) {
+                out[static_cast<size_t>(idx)] = std::max(globe_height_m(grid, elevation, d), sea_m);
+                continue;
+            }
+            const int i0 = std::clamp(static_cast<int>(std::floor(fi)), 0, side - 2);
+            const int j0 = std::clamp(static_cast<int>(std::floor(fj)), 0, side - 2);
+            const double fx = fi - i0, fy = fj - j0;
+            const size_t row0 = static_cast<size_t>(j0) * static_cast<size_t>(side);
+            const size_t row1 = row0 + static_cast<size_t>(side);
+            const double ha = std::max(static_cast<double>(patch_heights_m[row0 + i0]), sea_m);
+            const double hd = std::max(static_cast<double>(patch_heights_m[row1 + i0 + 1]), sea_m);
+            if (fx >= fy) {
+                const double hb = std::max(static_cast<double>(patch_heights_m[row0 + i0 + 1]), sea_m);
+                out[static_cast<size_t>(idx)] = ha + fx * (hb - ha) + fy * (hd - hb);
+            } else {
+                const double hc = std::max(static_cast<double>(patch_heights_m[row1 + i0]), sea_m);
+                out[static_cast<size_t>(idx)] = ha + fy * (hc - ha) + fx * (hd - hc);
+            }
+        }
+    };
+
+    if (dirs.size() < 2048) {
+        sample_range(0, static_cast<int>(dirs.size()));
+    } else {
+        parallel_for(static_cast<int>(dirs.size()), parallel_threads(), sample_range, 1024);
+    }
 }
 
 uint64_t RegionPatch::fingerprint() const {

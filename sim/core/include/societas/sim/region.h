@@ -69,4 +69,12 @@ void region_surfaces_m(const HexGrid &grid, const std::vector<float> &elevation,
                        const Vec3 &center, double radius_km, int side, const std::vector<Vec3> &dirs, double sea_m,
                        std::vector<double> &out);
 
+// O(1)-per-point surface lookup using the already-built `side x side`
+// `RegionPatch::height_m` grid (bit-for-bit identical to region_surfaces_m).
+// Points outside the patch fall back to the smooth globe height (edge = 1).
+void region_surfaces_from_heights(const HexGrid &grid, const std::vector<float> &elevation, double planet_radius_km,
+                                  const Vec3 &center, double radius_km, int side,
+                                  const std::vector<float> &patch_heights_m, const std::vector<Vec3> &dirs,
+                                  double sea_m, std::vector<double> &out);
+
 }  // namespace societas

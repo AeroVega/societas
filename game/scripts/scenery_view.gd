@@ -1155,6 +1155,7 @@ func _rebuild_if_changed() -> void:
 		i += 1
 		if t.is_empty():
 			continue
+		var tile_bounds: AABB = t["bounds"]
 		t = _tile_for_draw(t)
 		for item in t["items"]:
 			var meta: Array = _item_meta.get(item, [])
@@ -1168,21 +1169,23 @@ func _rebuild_if_changed() -> void:
 					continue
 				var mk: String = meta[band + 1]
 				if not bufs.has(mk):
-					bufs[mk] = [[], []]
+					bufs[mk] = [[], [], tile_bounds, true]
+				else:
+					bufs[mk][2] = (bufs[mk][2] as AABB).merge(tile_bounds)
 				var thin: bool = band == 2 and (bands & FAR_TILE) != 0 and (t["far"] as Dictionary).has(item)
 				bufs[mk][0].append(t["far"][item] if thin else t["items"][item])
 				bufs[mk][1].append(t["id"] * 2 + (1 if thin else 0))
 	_rb["i"] = i
 	if i >= keys.size():
 		for mk in _mmi:
-			var e: Array = bufs.get(mk, [[], []])
+			var e: Array = bufs.get(mk, [[], [], AABB(), false])
 			var sig_mk := "%d:%d" % [hash(e[1]), (e[1] as Array).size()]
 			if _up.get("mk", "") == mk:
 				_up = {}   # a join under way holds the old tiles
 			if sig_mk == _mk_sig.get(mk, "-"):
 				_uploads.erase(mk)
 				continue  # the same tiles at the same band: the buffer stands
-			_uploads[mk] = [sig_mk, e[0]]
+			_uploads[mk] = [sig_mk, e[0], e[2], e[3]]
 		_rb = {}
 	main._prof("scenery_rebuild", ts)
 
@@ -1198,7 +1201,7 @@ func _upload() -> void:
 			var mk: String = _uploads.keys()[0]
 			var upload: Array = _uploads[mk]
 			_uploads.erase(mk)
-			_up = {"mk": mk, "sig": upload[0], "parts": upload[1], "i": 0, "b": PackedFloat32Array()}
+			_up = {"mk": mk, "sig": upload[0], "parts": upload[1], "bounds": upload[2], "has_bounds": upload[3], "i": 0, "b": PackedFloat32Array()}
 		var parts: Array = _up["parts"]
 		var b: PackedFloat32Array = _up["b"]   # (packed arrays copy on access: join into a local)
 		var i: int = _up["i"]
@@ -1219,8 +1222,9 @@ func _upload() -> void:
 			mm.instance_count = count
 		if count > 0:
 			mm.buffer = b
-		# The meshes span the planet (custom AABB), so culling never drops an empty one: hide it,
-		# or every family, variant and LOD would cost a draw call (and shadow draws) with nothing in it.
+			if bool(_up["has_bounds"]):
+				mmi.custom_aabb = (_up["bounds"] as AABB).grow(0.002)
+		# Hide empty MultiMeshes so culling never pays a draw call for an unused variant/LOD.
 		mmi.visible = count > 0
 		_up = {}
 	main._prof("scenery_upload", ts)

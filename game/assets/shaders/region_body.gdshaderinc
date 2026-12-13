@@ -138,7 +138,9 @@ void vertex() {
 
 void fragment() {
 	vec3 up = normalize(sphere_dir);
+#ifndef NO_REGION_CUT
 	if (angle_to(up, region_dir) >= region_edge(up)) discard;
+#endif
 
 	float above = v_elev - ocean_level;
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
@@ -189,14 +191,17 @@ void fragment() {
 		GroundMix gm = ground_mix(v_ground0, v_ground1, v_ground2);
 		const float detail = 1.0;
 #endif
-		float people_a = v_field_style.y;
-		float style_code = v_field_style.x / max(people_a, 1e-3);
-		// The plough runs along the contour (across the ground's fall); flat land takes a fixed heading.
-		vec3 e0 = east_at(region_dir);
-		vec3 n0 = cross(region_dir, e0);
-		vec3 fall = normalize(v_normal) - up * dot(normalize(v_normal), up);
-		vec2 contour = vec2(dot(fall, e0), dot(fall, n0)) * 40.0 + vec2(cos(0.9), sin(0.9));
-		vec4 pstyle = vec4(step(0.5, style_code) * step(style_code, 1.5), step(1.5, style_code), atan(contour.y, contour.x) + 1.5708, people_a);
+		vec4 pstyle = vec4(0.0);
+		if (society_on > 0.0 && worked.g > 0.004 && land > 0.001) {
+			float people_a = v_field_style.y;
+			float style_code = v_field_style.x / max(people_a, 1e-3);
+			// The plough runs along the contour (across the ground's fall); flat land takes a fixed heading.
+			vec3 e0 = east_at(region_dir);
+			vec3 n0 = cross(region_dir, e0);
+			vec3 fall = normalize(v_normal) - up * dot(normalize(v_normal), up);
+			vec2 contour = vec2(dot(fall, e0), dot(fall, n0)) * 40.0 + vec2(cos(0.9), sin(0.9));
+			pstyle = vec4(step(0.5, style_code) * step(style_code, 1.5), step(1.5, style_code), atan(contour.y, contour.x) + 1.5708, people_a);
+		}
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
 			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, worked, v_herds, 4200.0,
@@ -248,23 +253,27 @@ void fragment() {
 		}
 
 		// Subtle anti-aliased hex contour lines hugging the exact terrain surface & normal at regional zoom.
-		float hex_line = hex_contour_mask(v_bary);
-		if (hex_line > 0.001) {
-			// A Richer Landscape: on the land itself the grid shows only while a
-			// tool that works on districts is armed, or where a people's border
-			// runs when seen from farther than the scenery's closest zooms.
-			float armed = smoothstep(0.06, 0.15, hex_grid_opacity);
-			float px_km = length(fwidth(v_river_km));
-			float border = 0.5 * smoothstep(0.2, 0.6, v_is_border) * smoothstep(0.05, 0.12, px_km);
-			float ink_strength = hex_grid_opacity * mix(0.28, 1.0, land) * (1.0 + 0.45 * v_is_border) * max(armed, border);
-			vec3 contour_ink = mix(col * 0.62, vec3(0.92, 0.86, 0.72), 0.16);
-			col = mix(col, contour_ink, hex_line * ink_strength);
+		float armed = smoothstep(0.06, 0.15, hex_grid_opacity);
+		if (armed > 0.001 || (hex_grid_opacity > 0.001 && v_is_border > 0.2)) {
+			float hex_line = hex_contour_mask(v_bary);
+			if (hex_line > 0.001) {
+				// A Richer Landscape: on the land itself the grid shows only while a
+				// tool that works on districts is armed, or where a people's border
+				// runs when seen from farther than the scenery's closest zooms.
+				float px_km = length(fwidth(v_river_km));
+				float border = 0.5 * smoothstep(0.2, 0.6, v_is_border) * smoothstep(0.05, 0.12, px_km);
+				float ink_strength = hex_grid_opacity * mix(0.28, 1.0, land) * (1.0 + 0.45 * v_is_border) * max(armed, border);
+				vec3 contour_ink = mix(col * 0.62, vec3(0.92, 0.86, 0.72), 0.16);
+				col = mix(col, contour_ink, hex_line * ink_strength);
+			}
 		}
 
 		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
 		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend);
-		vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, v_air.x, v_air.y);
-		col = mix(col, sky_haze, aerial * 0.28);
+		if (aerial > 0.001) {
+			vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, v_air.x, v_air.y);
+			col = mix(col, sky_haze, aerial * 0.28);
+		}
 
 		// Subtle dusk glow & night fill.
 		float sun_h = dot(up, sun_dir);

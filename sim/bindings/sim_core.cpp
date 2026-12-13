@@ -322,6 +322,7 @@ void SimCore::_bind_methods() {
                                   "wall_colours", "roof_colours"),
                          &SimCore::sync_settlements_full);
     ClassDB::bind_method(D_METHOD("set_village_site", "group_id", "dir"), &SimCore::set_village_site);
+    ClassDB::bind_method(D_METHOD("set_village_sites_batch", "ids", "dirs"), &SimCore::set_village_sites_batch);
     ClassDB::bind_method(D_METHOD("erase_village_site", "group_id"), &SimCore::erase_village_site);
     ClassDB::bind_method(D_METHOD("clear_village_sites"), &SimCore::clear_village_sites);
     ClassDB::bind_method(D_METHOD("nearest_settlement_on_screen", "screen", "camera", "projection", "viewport_size",
@@ -335,6 +336,7 @@ void SimCore::_bind_methods() {
                          &SimCore::continent_map_image_with_villages);
     ClassDB::bind_method(D_METHOD("places_reset_diff"), &SimCore::places_reset_diff);
     ClassDB::bind_method(D_METHOD("places_diff", "geo_key", "focus", "range_km"), &SimCore::places_diff);
+    ClassDB::bind_method(D_METHOD("upload_place_multimesh", "mm", "buffers"), &SimCore::upload_place_multimesh);
     ClassDB::bind_method(D_METHOD("build_far_road_mesh", "known_center", "known_radius_km", "exaggeration",
                                   "planet_km", "geo_key"),
                          &SimCore::build_far_road_mesh);
@@ -360,6 +362,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_e"), &SimCore::get_texture_e);
     ClassDB::bind_method(D_METHOD("get_texture_e_key"), &SimCore::get_texture_e_key);
     ClassDB::bind_method(D_METHOD("get_texture_ad_key"), &SimCore::get_texture_ad_key);
+    ClassDB::bind_method(D_METHOD("get_texture_c_key"), &SimCore::get_texture_c_key);
     ClassDB::bind_method(D_METHOD("get_smooth_mesh_arrays"), &SimCore::get_smooth_mesh_arrays);
     ClassDB::bind_method(D_METHOD("get_map_lookup", "width", "height"), &SimCore::get_map_lookup);
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
@@ -458,6 +461,9 @@ void SimCore::_bind_methods() {
                                 &SimCore::spheres_near_ray);
     ClassDB::bind_static_method("SimCore", D_METHOD("spheres_in_view", "planes", "eye", "turn_margin", "centres", "radii"),
                                 &SimCore::spheres_in_view);
+    ClassDB::bind_static_method("SimCore", D_METHOD("filter_place_chunks", "planes", "eye", "turn_margin", "centres",
+                                                    "radii", "tier_masks", "limits_km", "planet_km"),
+                                &SimCore::filter_place_chunks);
     ClassDB::bind_static_method("SimCore", D_METHOD("first_polyline_near", "screen", "camera", "projection", "viewport_size",
                                                     "near", "px", "order", "points", "starts"),
                                 &SimCore::first_polyline_near);
@@ -1601,11 +1607,13 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
     Vector3 patch_center;
     double patch_radius_km = 0.0;
     int patch_side = 0;
+    std::shared_ptr<const CachedRegionHeights> cached_heights;
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
         patch_center = patch_center_;
         patch_radius_km = patch_radius_km_;
         patch_side = patch_side_;
+        cached_heights = patch_heights_;
     }
     const double R = s.params.radius_km;
     const double sea = s.params.ocean_level_m;
@@ -1617,7 +1625,22 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
     const core::Vec3 pc = core::normalize(to_core(patch_center));
     std::vector<double> hs;
     if (on_patch) {
-        core::region_surfaces_m(*s.grid, s.elevation, s.config.seed, R, pc, patch_radius_km, patch_side, ds, sea, hs);
+        const bool cache_hit = cached_heights && cached_heights->seed == s.config.seed &&
+                               cached_heights->grid_generation == s.grid_generation &&
+                               cached_heights->terrain_serial == s.terrain_serial &&
+                               std::fabs(cached_heights->planet_radius_km - R) < 1e-6 &&
+                               cached_heights->side == patch_side &&
+                               std::fabs(cached_heights->radius_km - patch_radius_km) < 1e-6 &&
+                               (cached_heights->center - patch_center).length() < 1e-6 &&
+                               cached_heights->height_m.size() ==
+                                   static_cast<size_t>(patch_side) * static_cast<size_t>(patch_side);
+        if (cache_hit) {
+            core::region_surfaces_from_heights(*s.grid, s.elevation, R, pc, patch_radius_km, patch_side,
+                                               cached_heights->height_m, ds, sea, hs);
+        } else {
+            core::region_surfaces_m(*s.grid, s.elevation, s.config.seed, R, pc, patch_radius_km, patch_side, ds, sea,
+                                    hs);
+        }
     } else {
         std::vector<double> edges(ds.size(), 1.0);
         if (detail)
@@ -1818,6 +1841,72 @@ Array SimCore::spheres_in_view(const Array &planes, const Vector3 &eye, double t
     Array out;
     out.push_back(indices);
     out.push_back(nearest);
+    return out;
+}
+
+Array SimCore::filter_place_chunks(const Array &planes, const Vector3 &eye, double turn_margin,
+                                   const PackedVector3Array &centres, const PackedFloat32Array &radii,
+                                   const PackedInt32Array &tier_masks, const PackedFloat32Array &limits_km,
+                                   double planet_km) {
+    std::vector<Plane> ps;
+    ps.reserve(planes.size());
+    for (int64_t k = 0; k < planes.size(); ++k)
+        if (planes[k].get_type() == Variant::PLANE) ps.push_back(planes[k]);
+    const int64_t n = std::min({centres.size(), radii.size(), tier_masks.size()});
+    const int64_t tcount = limits_km.size();
+    const float *lim = limits_km.ptr();
+    float max_lim_km = 0.0f;
+    for (int64_t t = 0; t < tcount; ++t) max_lim_km = std::max(max_lim_km, lim[t]);
+    const Vector3 *cptr = centres.ptr();
+    const float *rptr = radii.ptr();
+    const int32_t *mptr = tier_masks.ptr();
+    std::vector<int32_t> idx_tmp;
+    std::vector<int32_t> mask_tmp;
+    std::vector<float> dist_tmp;
+    idx_tmp.reserve(256);
+    mask_tmp.reserve(256);
+    dist_tmp.reserve(256);
+    for (int64_t i = 0; i < n; ++i) {
+        const int32_t avail = mptr[i];
+        if (avail == 0) continue;
+        const Vector3 &c = cptr[i];
+        const double r = static_cast<double>(rptr[i]);
+        const double dist = eye.distance_to(c);
+        const double near_km = std::max(0.0, dist - r) * planet_km;
+        if (near_km > static_cast<double>(max_lim_km)) continue;
+        int32_t mask = 0;
+        for (int64_t t = 0; t < tcount; ++t) {
+            if ((avail & (1 << t)) && near_km <= static_cast<double>(lim[t])) mask |= (1 << t);
+        }
+        if (mask == 0) continue;
+        const double margin = r + dist * turn_margin;
+        bool inside = true;
+        for (const Plane &pl : ps) {
+            if (pl.distance_to(c) > margin) {
+                inside = false;
+                break;
+            }
+        }
+        if (!inside) continue;
+        idx_tmp.push_back(static_cast<int32_t>(i));
+        mask_tmp.push_back(mask);
+        dist_tmp.push_back(static_cast<float>(near_km));
+    }
+    PackedInt32Array indices, masks;
+    PackedFloat32Array dists;
+    const int64_t m = static_cast<int64_t>(idx_tmp.size());
+    indices.resize(m);
+    masks.resize(m);
+    dists.resize(m);
+    if (m > 0) {
+        std::memcpy(indices.ptrw(), idx_tmp.data(), static_cast<size_t>(m) * sizeof(int32_t));
+        std::memcpy(masks.ptrw(), mask_tmp.data(), static_cast<size_t>(m) * sizeof(int32_t));
+        std::memcpy(dists.ptrw(), dist_tmp.data(), static_cast<size_t>(m) * sizeof(float));
+    }
+    Array out;
+    out.push_back(indices);
+    out.push_back(masks);
+    out.push_back(dists);
     return out;
 }
 
@@ -2120,6 +2209,19 @@ Array SimCore::get_region_mesh(const Vector3 &center, double radius_km, int side
     const double R = s.params.radius_km;
     const core::RegionPatch patch = core::build_region_patch(*s.grid, s.elevation, s.config.seed, R,
                                                              core::normalize(to_core(center)), radius_km, side);
+    {
+        auto cached = std::make_shared<CachedRegionHeights>();
+        cached->seed = s.config.seed;
+        cached->grid_generation = s.grid_generation;
+        cached->terrain_serial = s.terrain_serial;
+        cached->planet_radius_km = R;
+        cached->center = center;
+        cached->radius_km = radius_km;
+        cached->side = patch.side;
+        cached->height_m = patch.height_m;
+        std::lock_guard<std::mutex> lock(patch_mutex_);
+        patch_heights_ = std::move(cached);
+    }
     const int64_t n = static_cast<int64_t>(patch.dirs.size());
     const double sea = s.params.ocean_level_m;
     const double scale = exaggeration / (R * 1000.0);
@@ -2538,62 +2640,79 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     d["max_speed_index"] = s.max_speed_index;
     d["earth_units"] = s.earth_units;
     d["speed_years_per_second"] = s.speed_years_per_second;  // sprint 11: scripts compare speeds by what they are
-    Dictionary eon;
-    eon["committed"] = s.commit_years >= 0.0;
-    eon["commit_years"] = s.commit_years;
-    eon["oxygen_years"] = s.oxygen_years;
-    eon["pressure_before_bar"] = s.pressure_before_bar;
-    eon["pressure_after_bar"] = s.pressure_after_bar;
-    Array milestones, seeds;
-    for (const auto &m : s.milestones) {
-        Dictionary e;
-        e["kind"] = static_cast<int>(m.kind);
-        e["years"] = m.years;
-        e["direction"] = to_godot(m.place);
-        e["planet_scale"] = m.planet_scale;
-        e["title"] = String::utf8(m.title.c_str());
-        e["where"] = String::utf8(m.where.c_str());
-        e["cause"] = String::utf8(m.cause.c_str());
-        milestones.push_back(e);
+    std::lock_guard<std::mutex> state_cache_lock(state_cache_mu_);
+    {
+        uint64_t ek = core::kFnvOffset;
+        core::fnv1a(ek, &s.planet_serial, sizeof(s.planet_serial));
+        core::fnv1a(ek, &s.commit_years, sizeof(s.commit_years));
+        core::fnv1a(ek, &s.oxygen_years, sizeof(s.oxygen_years));
+        core::fnv1a(ek, &s.pressure_before_bar, sizeof(s.pressure_before_bar));
+        core::fnv1a(ek, &s.pressure_after_bar, sizeof(s.pressure_after_bar));
+        const size_t eon_sz[4] = {s.milestones.size(), s.seeds.size(), s.film.beats.size(), s.film.dials.size()};
+        core::fnv1a(ek, eon_sz, sizeof(eon_sz));
+        core::fnv1a(ek, &s.film.time_years, sizeof(s.film.time_years));
+        ek |= 1u;
+        if (ek != cache_eon_key_) {
+            Dictionary eon;
+            eon["committed"] = s.commit_years >= 0.0;
+            eon["commit_years"] = s.commit_years;
+            eon["oxygen_years"] = s.oxygen_years;
+            eon["pressure_before_bar"] = s.pressure_before_bar;
+            eon["pressure_after_bar"] = s.pressure_after_bar;
+            Array milestones, seeds;
+            for (const auto &m : s.milestones) {
+                Dictionary e;
+                e["kind"] = static_cast<int>(m.kind);
+                e["years"] = m.years;
+                e["direction"] = to_godot(m.place);
+                e["planet_scale"] = m.planet_scale;
+                e["title"] = String::utf8(m.title.c_str());
+                e["where"] = String::utf8(m.where.c_str());
+                e["cause"] = String::utf8(m.cause.c_str());
+                milestones.push_back(e);
+            }
+            for (const auto &sd : s.seeds) {
+                Dictionary e;
+                e["id"] = String::utf8(sd.id.c_str());
+                e["title"] = String::utf8(sd.title.c_str());
+                e["text"] = String::utf8(sd.text.c_str());
+                e["advantage"] = sd.advantage;
+                seeds.push_back(e);
+            }
+            eon["milestones"] = milestones;
+            eon["seeds"] = seeds;
+            // The hard world's film: what it dwells on, the closing dials and one of the player's choices.
+            Dictionary film;
+            Array film_beats, film_dials;
+            for (const auto &b : s.film.beats) {
+                Dictionary e;
+                e["hardship"] = b.hardship;
+                e["feature"] = b.feature;
+                e["score"] = b.score;
+                e["direction"] = to_godot(b.place);
+                e["title"] = String::utf8(b.title.c_str());
+                e["where"] = String::utf8(b.where.c_str());
+                e["cause"] = String::utf8(b.cause.c_str());
+                film_beats.push_back(e);
+            }
+            for (const auto &dl : s.film.dials) {
+                Dictionary e;
+                e["name"] = String::utf8(dl.name.c_str());
+                e["value"] = dl.value;
+                e["story"] = String::utf8(dl.story.c_str());
+                film_dials.push_back(e);
+            }
+            film["beats"] = film_beats;
+            film["dials"] = film_dials;
+            film["time_years"] = s.film.time_years;
+            film["choice_title"] = String::utf8(s.film.choice_title.c_str());
+            film["choice_text"] = String::utf8(s.film.choice_text.c_str());
+            eon["film"] = film;
+            cached_eon_ = eon;
+            cache_eon_key_ = ek;
+        }
+        d["eon"] = cached_eon_;
     }
-    for (const auto &sd : s.seeds) {
-        Dictionary e;
-        e["id"] = String::utf8(sd.id.c_str());
-        e["title"] = String::utf8(sd.title.c_str());
-        e["text"] = String::utf8(sd.text.c_str());
-        e["advantage"] = sd.advantage;
-        seeds.push_back(e);
-    }
-    eon["milestones"] = milestones;
-    eon["seeds"] = seeds;
-    // The hard world's film: what it dwells on, the closing dials and one of the player's choices.
-    Dictionary film;
-    Array film_beats, film_dials;
-    for (const auto &b : s.film.beats) {
-        Dictionary e;
-        e["hardship"] = b.hardship;
-        e["feature"] = b.feature;
-        e["score"] = b.score;
-        e["direction"] = to_godot(b.place);
-        e["title"] = String::utf8(b.title.c_str());
-        e["where"] = String::utf8(b.where.c_str());
-        e["cause"] = String::utf8(b.cause.c_str());
-        film_beats.push_back(e);
-    }
-    for (const auto &dl : s.film.dials) {
-        Dictionary e;
-        e["name"] = String::utf8(dl.name.c_str());
-        e["value"] = dl.value;
-        e["story"] = String::utf8(dl.story.c_str());
-        film_dials.push_back(e);
-    }
-    film["beats"] = film_beats;
-    film["dials"] = film_dials;
-    film["time_years"] = s.film.time_years;
-    film["choice_title"] = String::utf8(s.film.choice_title.c_str());
-    film["choice_text"] = String::utf8(s.film.choice_text.c_str());
-    eon["film"] = film;
-    d["eon"] = eon;
     const core::Species &sp = s.species;
     Dictionary species;
     species["present"] = sp.present();
@@ -2602,17 +2721,33 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     species["origin_cell"] = sp.origin_cell;
     species["direction"] = to_godot(sp.origin);
     species["region_km"] = sp.region_km;
-    Array circumstances;
-    for (const auto &c : sp.circumstances) {
-        Dictionary e;
-        e["id"] = String::utf8(c.id.c_str());
-        e["title"] = String::utf8(c.title.c_str());
-        e["text"] = String::utf8(c.text.c_str());
-        e["advantage"] = c.advantage;
-        e["your_choice"] = c.your_choice;
-        circumstances.push_back(e);
+    {
+        uint64_t ck = core::kFnvOffset;
+        core::fnv1a(ck, &s.planet_serial, sizeof(s.planet_serial));
+        const size_t cn = sp.circumstances.size();
+        core::fnv1a(ck, &cn, sizeof(cn));
+        for (const auto &c : sp.circumstances) {
+            core::fnv1a(ck, c.id.data(), c.id.size());
+            const uint8_t fl[2] = {c.advantage ? 1u : 0u, c.your_choice ? 1u : 0u};
+            core::fnv1a(ck, fl, sizeof(fl));
+        }
+        ck |= 1u;
+        if (ck != cache_circ_key_) {
+            Array circumstances;
+            for (const auto &c : sp.circumstances) {
+                Dictionary e;
+                e["id"] = String::utf8(c.id.c_str());
+                e["title"] = String::utf8(c.title.c_str());
+                e["text"] = String::utf8(c.text.c_str());
+                e["advantage"] = c.advantage;
+                e["your_choice"] = c.your_choice;
+                circumstances.push_back(e);
+            }
+            cached_circumstances_ = circumstances;
+            cache_circ_key_ = ck;
+        }
+        species["circumstances"] = cached_circumstances_;
     }
-    species["circumstances"] = circumstances;
     species["plain_cell"] = sp.plain_cell;
     species["plain_direction"] = to_godot(sp.plain);
     species["plain_rain_mm"] = sp.plain_rain_mm;
@@ -2748,6 +2883,8 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     struct PeopleAggregate {
         const core::Group *biggest = nullptr;
         bool has_hunger = false;
+        bool any = false;
+        double poorest = 9.0, happy = 0.0, pop_sum = 0.0;
         double farm_total = 0.0, farm_plough = 0.0, farm_canals = 0.0;
     };
     std::unordered_map<int32_t, PeopleAggregate> p_agg;
@@ -2755,6 +2892,10 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     int64_t trouble_group_count = 0, drifting_group_count = 0;
     for (const auto &g : so.groups) {
         PeopleAggregate &agg = p_agg[g.people];
+        agg.any = true;
+        agg.poorest = std::min(agg.poorest, g.food_year);
+        agg.happy += g.population * std::min(g.well_seasons, 20) / 20.0;
+        agg.pop_sum += g.population;
         if (!agg.biggest || g.population > agg.biggest->population) agg.biggest = &g;
         if (g.hunger > 0.1) {
             agg.has_hunger = true;
@@ -2772,7 +2913,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         if (g.apart_since >= 0.0 && g.diverged_since >= 0.0) ++drifting_group_count;
     }
 
-    Array groups, problems, weather;
+    Array groups, weather;
     const int cells = s.grid ? s.grid->cell_count() : 0;
     if (include_bulk) {
         std::unordered_map<int, int> missions;
@@ -2787,33 +2928,42 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         for (size_t i = 0; i < so.groups.size(); ++i)
             groups[static_cast<int64_t>(i)] = group_to_dict(s, i, so.groups[i], missions);
     }
-    for (const auto &p : so.problems) {
-        Dictionary e;
-        e["id"] = p.id;
-        e["kind"] = static_cast<int>(p.kind);
-        e["kind_name"] = String(core::problem_kind_name(p.kind));
-        e["stage"] = static_cast<int>(p.stage);
-        e["direction"] = to_godot(p.center);
-        e["target"] = to_godot(p.target);
-        e["radius_km"] = p.radius_km;
-        e["place"] = String::utf8(p.place.c_str());
-        e["people"] = p.people;
-        e["food_year"] = p.food_year;
-        e["harvest_outlook"] = p.harvest_outlook;
-        e["cause"] = String::utf8(p.cause.c_str());
-        e["advice"] = String::utf8(p.advice.c_str());
-        e["began_years"] = p.began_years;
-        e["warned_years"] = p.warned_years;
-        e["crisis_years"] = p.crisis_years;
-        e["ended_years"] = p.ended_years;
-        e["deaths"] = p.deaths;
-        e["left"] = p.left;
-        e["averted"] = p.averted;
-        e["record"] = p.record;
-        e["returns"] = p.returns;
-        e["quiet"] = p.quiet;  // seasons in a row without trouble: easing
-        e["groups"] = static_cast<int64_t>(p.groups.size());
-        problems.push_back(e);
+    {
+        uint64_t pk = s.problems_key ^ (s.planet_serial * 0x9E3779B97F4A7C15ull);
+        pk |= 1u;
+        if (pk != cache_problems_key_) {
+            Array problems;
+            for (const auto &p : so.problems) {
+                Dictionary e;
+                e["id"] = p.id;
+                e["kind"] = static_cast<int>(p.kind);
+                e["kind_name"] = String(core::problem_kind_name(p.kind));
+                e["stage"] = static_cast<int>(p.stage);
+                e["direction"] = to_godot(p.center);
+                e["target"] = to_godot(p.target);
+                e["radius_km"] = p.radius_km;
+                e["place"] = String::utf8(p.place.c_str());
+                e["people"] = p.people;
+                e["food_year"] = p.food_year;
+                e["harvest_outlook"] = p.harvest_outlook;
+                e["cause"] = String::utf8(p.cause.c_str());
+                e["advice"] = String::utf8(p.advice.c_str());
+                e["began_years"] = p.began_years;
+                e["warned_years"] = p.warned_years;
+                e["crisis_years"] = p.crisis_years;
+                e["ended_years"] = p.ended_years;
+                e["deaths"] = p.deaths;
+                e["left"] = p.left;
+                e["averted"] = p.averted;
+                e["record"] = p.record;
+                e["returns"] = p.returns;
+                e["quiet"] = p.quiet;  // seasons in a row without trouble: easing
+                e["groups"] = static_cast<int64_t>(p.groups.size());
+                problems.push_back(e);
+            }
+            cached_problems_ = problems;
+            cache_problems_key_ = pk;
+        }
     }
     for (const auto &v : s.events) {
         Dictionary e;
@@ -2838,11 +2988,11 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     society["any_hungry"] = any_hungry;
     society["trouble_group_count"] = trouble_group_count;
     society["drifting_group_count"] = drifting_group_count;
-    society["problems"] = problems;
+    society["problems"] = cached_problems_;
     society["events"] = weather;
     // Sprint 7: the peoples and their dials, contacts and routes, marks on
     // the land, stories, moved rivers, and the chronicles' change key.
-    Array peoples, contacts, marks, myths, moves;
+    Array peoples, moves;
     std::unordered_map<int32_t, const core::PeopleLook *> looks;  // worked out once for the snapshot (sim/look.h)
     for (const auto &k : s.people_looks) looks[k.people] = &k;
     for (const auto &p : so.peoples) {
@@ -2883,11 +3033,11 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         e[K.salt] = p.salt;
         e[K.salt_traded] = p.salt_traded;
         e[K.groups] = p.groups;
-        const core::ScoreSample sc = core::score_people(so, p.id, s.era_years);
-        e[K.population] = sc.population;
-        e[K.poorest] = sc.poorest;
-        e[K.happiness] = sc.happiness;
         const auto ag = p_agg.find(p.id);
+        const bool has_ag = ag != p_agg.end() && ag->second.any;
+        e[K.population] = has_ag ? ag->second.pop_sum : 0.0;
+        e[K.poorest] = has_ag ? std::clamp(ag->second.poorest, 0.0, 1.5) : 1.0;
+        e[K.happiness] = has_ag && ag->second.pop_sum > 0.0 ? ag->second.happy / ag->second.pop_sum : 1.0;
         const core::Group *big = ag != p_agg.end() ? ag->second.biggest : nullptr;
         e[K.heart] = big && big->cell >= 0 && big->cell < cells ? to_godot(s.grid->center(big->cell)) : to_godot(p.home);
         e[K.sail_since] = p.sail_since;  // sprint 11
@@ -2905,116 +3055,148 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         e[K.field_pattern] = field_pattern;
         peoples.push_back(e);
     }
-    for (const auto &c : so.contacts) {
-        Dictionary e;
-        e["a"] = c.a;
-        e["b"] = c.b;
-        e["cost"] = c.cost;
-        e["state"] = static_cast<int>(c.state);
-        e["current"] = c.current;
-        e["missions"] = core::Society::envoy_options(c);
-        e["met_years"] = c.met_years;
-        e["food_ab"] = c.food_ab;
-        e["food_ba"] = c.food_ba;
-        e["food_total"] = c.food_total;
-        // Sprint 9: the route's traffic, food carried a year (the last full year, or this one when busier).
-        e["traffic"] = std::max(c.carried_last, c.food_ab + c.food_ba);
-        // Sprint 9: war, and the shared land it is fought over (its outline).
-        e["war"] = c.war;
-        e["war_since"] = c.war_since;
-        e["war_ended_years"] = c.war_ended_years;
-        e["war_seasons"] = c.war_seasons;
-        e["war_by"] = c.war_by;
-        e["war_place"] = to_godot(c.war_place);
-        e["war_cells"] = c.war_cells;
-        e["war_cells_start"] = c.war_cells_start;
-        e["war_stake"] = c.war_stake;
-        e["war_deaths_a"] = c.war_deaths_a;
-        e["war_deaths_b"] = c.war_deaths_b;
-        e["war_strength_a"] = c.war_strength_a;
-        e["war_strength_b"] = c.war_strength_b;
-        e["war_left_a"] = c.war_left_a;
-        e["war_left_b"] = c.war_left_b;
-        e["war_record"] = c.war_record;
-        if (c.war) {
-            PackedVector3Array wa, wb, win;
-            const core::SharedOutline o = core::shared_outline(so.land, *s.grid, c.a, c.b);
-            for (size_t i = 0; i < o.a.size(); ++i) {
-                wa.push_back(to_godot(o.a[i]));
-                wb.push_back(to_godot(o.b[i]));
-                win.push_back(to_godot(s.grid->center(o.inside[i])));
+    {
+        uint64_t ck = s.contacts_key ^ (s.planet_serial * 0x9E3779B97F4A7C15ull) ^
+                      (static_cast<uint64_t>(s.grid_generation) << 32) ^ (s.land_use_key * 0xBF58476D1CE4E5B9ull);
+        ck |= 1u;
+        if (ck != cache_contacts_key_) {
+            Array contacts;
+            for (const auto &c : so.contacts) {
+                Dictionary e;
+                e["a"] = c.a;
+                e["b"] = c.b;
+                e["cost"] = c.cost;
+                e["state"] = static_cast<int>(c.state);
+                e["current"] = c.current;
+                e["missions"] = core::Society::envoy_options(c);
+                e["met_years"] = c.met_years;
+                e["food_ab"] = c.food_ab;
+                e["food_ba"] = c.food_ba;
+                e["food_total"] = c.food_total;
+                // Sprint 9: the route's traffic, food carried a year (the last full year, or this one when busier).
+                e["traffic"] = std::max(c.carried_last, c.food_ab + c.food_ba);
+                // Sprint 9: war, and the shared land it is fought over (its outline).
+                e["war"] = c.war;
+                e["war_since"] = c.war_since;
+                e["war_ended_years"] = c.war_ended_years;
+                e["war_seasons"] = c.war_seasons;
+                e["war_by"] = c.war_by;
+                e["war_place"] = to_godot(c.war_place);
+                e["war_cells"] = c.war_cells;
+                e["war_cells_start"] = c.war_cells_start;
+                e["war_stake"] = c.war_stake;
+                e["war_deaths_a"] = c.war_deaths_a;
+                e["war_deaths_b"] = c.war_deaths_b;
+                e["war_strength_a"] = c.war_strength_a;
+                e["war_strength_b"] = c.war_strength_b;
+                e["war_left_a"] = c.war_left_a;
+                e["war_left_b"] = c.war_left_b;
+                e["war_record"] = c.war_record;
+                if (c.war) {
+                    PackedVector3Array wa, wb, win;
+                    const core::SharedOutline o = core::shared_outline(so.land, *s.grid, c.a, c.b);
+                    for (size_t i = 0; i < o.a.size(); ++i) {
+                        wa.push_back(to_godot(o.a[i]));
+                        wb.push_back(to_godot(o.b[i]));
+                        win.push_back(to_godot(s.grid->center(o.inside[i])));
+                    }
+                    e["war_edge_a"] = wa;
+                    e["war_edge_b"] = wb;
+                    e["war_edge_inside"] = win;
+                }
+                e["salt_ab"] = c.salt_ab;
+                e["salt_ba"] = c.salt_ba;
+                e["threat"] = std::max(c.threat_ab, c.threat_ba);
+                e["raids"] = c.raids;
+                e["last_raid_years"] = c.last_raid_years;
+                e["last_trade_years"] = c.last_trade_years;
+                PackedVector3Array path;
+                for (const int32_t cell : c.path)
+                    if (cell >= 0 && cell < cells) path.push_back(to_godot(s.grid->center(cell)));
+                e["path"] = path;
+                contacts.push_back(e);
             }
-            e["war_edge_a"] = wa;
-            e["war_edge_b"] = wb;
-            e["war_edge_inside"] = win;
+            cached_contacts_ = contacts;
+            cache_contacts_key_ = ck;
         }
-        e["salt_ab"] = c.salt_ab;
-        e["salt_ba"] = c.salt_ba;
-        e["threat"] = std::max(c.threat_ab, c.threat_ba);
-        e["raids"] = c.raids;
-        e["last_raid_years"] = c.last_raid_years;
-        e["last_trade_years"] = c.last_trade_years;
-        PackedVector3Array path;
-        for (const int32_t cell : c.path)
-            if (cell >= 0 && cell < cells) path.push_back(to_godot(s.grid->center(cell)));
-        e["path"] = path;
-        contacts.push_back(e);
     }
-    for (const auto &m : so.marks) {
-        Dictionary e;
-        e["kind"] = static_cast<int>(m.kind);
-        e["years"] = m.years;
-        e["people"] = m.people;
-        e["direction"] = m.cell >= 0 && m.cell < cells ? to_godot(s.grid->center(m.cell)) : Vector3();
-        // Sprint 8: an old village site, the side its people moved toward, and its clue.
-        e["cell"] = m.cell;
-        e["toward_direction"] = m.toward >= 0 && m.toward < cells ? to_godot(s.grid->center(m.toward)) : Vector3();
-        e["group"] = m.group;
-        e["myth"] = m.myth;
-        e["record"] = m.record;
-        e["clue"] = String::utf8(m.clue.c_str());
-        e["people_name"] = String::utf8(core::people_label(so, sp, m.people).c_str());
-        // Ruins That Remain: how it ended, what it was, how worn it is now (worked out here from the
-        // years since: the rule is core::ruins::ruin_stage), what outlasts houses and what came after.
-        // cause: 0 raid, 1 war, 2 flood. material: look::Wall, 0 daub, 1 timber, 2 mudbrick, 3 stone.
-        // stage/works_stage: 0 fresh, 1 weathered, 2 overgrown, 3 mound, 4 trace; *_t its progress, 0 to 1.
-        // works: bits 1 road, 2 fields, 4 terraces, 8 canal, 16 landing, 32 palisade or stone wall.
-        const double age = std::max(0.0, s.era_years - m.years);
-        const core::ruins::StageAt house = core::ruins::ruin_stage(age, m.material, m.reclaim);
-        const core::ruins::StageAt works = core::ruins::works_stage(age, m.reclaim);
-        e["cause"] = static_cast<int>(m.cause);
-        e["burned"] = m.burned;
-        e["material"] = m.material;
-        e["stage"] = static_cast<int>(house.stage);
-        e["stage_t"] = static_cast<double>(house.t);
-        e["works_stage"] = static_cast<int>(works.stage);
-        e["works_stage_t"] = static_cast<double>(works.t);
-        e["age_years"] = age;
-        e["reclaim"] = static_cast<double>(m.reclaim);
-        e["works"] = static_cast<int64_t>(m.works);
-        e["homes"] = m.homes;
-        e["level"] = m.level;
-        e["later_years"] = m.later_years;
-        e["later_people"] = m.later_people;
-        e["later_people_name"] =
-            m.later_people >= 0 ? String::utf8(core::people_label(so, sp, m.later_people).c_str()) : String();
-        e["left"] = String::utf8(core::ruins::ruin_left(m, s.era_years).c_str());
-        marks.push_back(e);
+    {
+        const int64_t era_bucket = s.paused ? static_cast<int64_t>(std::llround(s.era_years * 1000.0))
+                                            : static_cast<int64_t>(std::floor(s.era_years));
+        uint64_t mk = s.marks_key ^ (s.planet_serial * 0x9E3779B97F4A7C15ull) ^
+                      (static_cast<uint64_t>(s.grid_generation) << 32) ^
+                      (static_cast<uint64_t>(era_bucket) * 0x94D049BB133111EBull);
+        mk |= 1u;
+        if (mk != cache_marks_key_) {
+            Array marks;
+            for (const auto &m : so.marks) {
+                Dictionary e;
+                e["kind"] = static_cast<int>(m.kind);
+                e["years"] = m.years;
+                e["people"] = m.people;
+                e["direction"] = m.cell >= 0 && m.cell < cells ? to_godot(s.grid->center(m.cell)) : Vector3();
+                // Sprint 8: an old village site, the side its people moved toward, and its clue.
+                e["cell"] = m.cell;
+                e["toward_direction"] = m.toward >= 0 && m.toward < cells ? to_godot(s.grid->center(m.toward)) : Vector3();
+                e["group"] = m.group;
+                e["myth"] = m.myth;
+                e["record"] = m.record;
+                e["clue"] = String::utf8(m.clue.c_str());
+                e["people_name"] = String::utf8(core::people_label(so, sp, m.people).c_str());
+                // Ruins That Remain: how it ended, what it was, how worn it is now (worked out here from the
+                // years since: the rule is core::ruins::ruin_stage), what outlasts houses and what came after.
+                // cause: 0 raid, 1 war, 2 flood. material: look::Wall, 0 daub, 1 timber, 2 mudbrick, 3 stone.
+                // stage/works_stage: 0 fresh, 1 weathered, 2 overgrown, 3 mound, 4 trace; *_t its progress, 0 to 1.
+                // works: bits 1 road, 2 fields, 4 terraces, 8 canal, 16 landing, 32 palisade or stone wall.
+                const double age = std::max(0.0, s.era_years - m.years);
+                const core::ruins::StageAt house = core::ruins::ruin_stage(age, m.material, m.reclaim);
+                const core::ruins::StageAt works = core::ruins::works_stage(age, m.reclaim);
+                e["cause"] = static_cast<int>(m.cause);
+                e["burned"] = m.burned;
+                e["material"] = m.material;
+                e["stage"] = static_cast<int>(house.stage);
+                e["stage_t"] = static_cast<double>(house.t);
+                e["works_stage"] = static_cast<int>(works.stage);
+                e["works_stage_t"] = static_cast<double>(works.t);
+                e["age_years"] = age;
+                e["reclaim"] = static_cast<double>(m.reclaim);
+                e["works"] = static_cast<int64_t>(m.works);
+                e["homes"] = m.homes;
+                e["level"] = m.level;
+                e["later_years"] = m.later_years;
+                e["later_people"] = m.later_people;
+                e["later_people_name"] =
+                    m.later_people >= 0 ? String::utf8(core::people_label(so, sp, m.later_people).c_str()) : String();
+                e["left"] = String::utf8(core::ruins::ruin_left(m, s.era_years).c_str());
+                marks.push_back(e);
+            }
+            cached_marks_ = marks;
+            cache_marks_key_ = mk;
+        }
     }
-    for (const auto &m : so.myths) {
-        Dictionary e;
-        e["id"] = m.id;
-        e["people"] = m.people;
-        e["years"] = m.years;
-        e["kind"] = static_cast<int>(m.kind);
-        e["blessed"] = m.blessed;
-        e["direction"] = to_godot(m.place);
-        e["radius_km"] = m.radius_km;
-        e["title"] = String::utf8(m.title.c_str());
-        e["story"] = String::utf8(m.story.c_str());
-        e["effect"] = String::utf8(m.effect.c_str());
-        e["followers"] = m.followers;
-        myths.push_back(e);
+    {
+        uint64_t myk = s.myths_key ^ (s.planet_serial * 0x9E3779B97F4A7C15ull);
+        myk |= 1u;
+        if (myk != cache_myths_key_) {
+            Array myths;
+            for (const auto &m : so.myths) {
+                Dictionary e;
+                e["id"] = m.id;
+                e["people"] = m.people;
+                e["years"] = m.years;
+                e["kind"] = static_cast<int>(m.kind);
+                e["blessed"] = m.blessed;
+                e["direction"] = to_godot(m.place);
+                e["radius_km"] = m.radius_km;
+                e["title"] = String::utf8(m.title.c_str());
+                e["story"] = String::utf8(m.story.c_str());
+                e["effect"] = String::utf8(m.effect.c_str());
+                e["followers"] = m.followers;
+                myths.push_back(e);
+            }
+            cached_myths_ = myths;
+            cache_myths_key_ = myk;
+        }
     }
     for (const auto &m : so.river_moves) {
         Dictionary e;
@@ -3030,92 +3212,118 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         moves.push_back(e);
     }
     {
-        const uint64_t lu_key = compute_land_use_key(s.society.land);
-        society["land_use_key"] = static_cast<int64_t>(lu_key);
+        society["land_use_key"] = static_cast<int64_t>(s.land_use_key);
         if (include_bulk) society["land_use"] = get_land_use();
     }
+    int64_t war_count = 0;
+    uint64_t routes_vis_key = core::kFnvOffset;
+    for (const auto &c : so.contacts) {
+        if (c.war && c.current) ++war_count;
+        int tstep = 0;
+        if (static_cast<int>(c.state) == 1 && c.current && !c.war) {
+            const double food = std::max(c.carried_last, c.food_ab + c.food_ba);
+            const int salt = (c.salt_ab > 0.0 || c.salt_ba > 0.0) ? 1 : 0;
+            tstep = std::min(8, salt + std::clamp(static_cast<int>(std::llround(2.0 * std::log1p(food) / std::log(10.0))), 0, 7));
+        }
+        const int64_t rv[7] = {c.a, c.b, static_cast<int64_t>(c.state), static_cast<int64_t>(c.path.size()),
+                               c.current ? 1 : 0, tstep, c.war ? 1 : 0};
+        core::fnv1a(routes_vis_key, rv, sizeof(rv));
+    }
     society["peoples"] = peoples;
-    society["contacts"] = contacts;
-    society["marks"] = marks;
-    society["myths"] = myths;
+    society["contacts"] = cached_contacts_;
+    society["contacts_key"] = static_cast<int64_t>(s.contacts_key);
+    society["routes_visual_key"] = static_cast<int64_t>(routes_vis_key | 1u);
+    society["war_count"] = war_count;
+    society["marks"] = cached_marks_;
+    society["marks_key"] = static_cast<int64_t>(s.marks_key);
+    society["myths"] = cached_myths_;
     society["river_moves"] = moves;
     // Sprint 10: the ground reshaped (each stroke, and each district's
     // change with its outline) and salt laid bare.
     {
-        Array edits;
-        for (const auto &e : so.land_edits) {
-            Dictionary x;
-            x["id"] = e.id;
-            x["years"] = e.years;
-            x["record"] = e.record;
-            x["direction"] = to_godot(s.grid->center(e.center));
-            x["raise"] = e.raise;
-            x["step_m"] = e.step_m;
-            x["cost"] = e.cost;
-            x["days_before"] = e.days_before;
-            x["days_after"] = e.days_after;
-            x["route_record"] = e.route_record;
-            x["settle_record"] = e.settle_record;
-            x["route_before"] = e.route_before;
-            edits.push_back(x);
+        uint64_t lek = core::kFnvOffset;
+        core::fnv1a(lek, &s.planet_serial, sizeof(s.planet_serial));
+        core::fnv1a(lek, &so.next_land_edit, sizeof(so.next_land_edit));
+        const size_t nle = so.land_edits.size();
+        core::fnv1a(lek, &nle, sizeof(nle));
+        core::fnv1a(lek, &s.grid_generation, sizeof(s.grid_generation));
+        core::fnv1a(lek, &so.sea_level_m, sizeof(so.sea_level_m));
+        lek |= 1u;
+        if (lek != cache_land_edits_key_) {
+            Array edits;
+            for (const auto &e : so.land_edits) {
+                Dictionary x;
+                x["id"] = e.id;
+                x["years"] = e.years;
+                x["record"] = e.record;
+                x["direction"] = to_godot(s.grid->center(e.center));
+                x["raise"] = e.raise;
+                x["step_m"] = e.step_m;
+                x["cost"] = e.cost;
+                x["days_before"] = e.days_before;
+                x["days_after"] = e.days_after;
+                x["route_record"] = e.route_record;
+                x["settle_record"] = e.settle_record;
+                x["route_before"] = e.route_before;
+                edits.push_back(x);
+            }
+            Array changed;
+            for (const auto &[c, delta] : core::land_changes(so)) {
+                Dictionary x;
+                x["cell"] = c;
+                x["direction"] = to_godot(s.grid->center(c));
+                x["delta_m"] = delta;
+                x["elevation_m"] = s.elevation[c] - so.sea_level_m;
+                PackedVector3Array corner;
+                const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
+                for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
+                x["corners"] = corner;
+                changed.push_back(x);
+            }
+            cached_land_edits_ = edits;
+            cached_land_changed_ = changed;
+            cache_land_edits_key_ = lek;
         }
-        society["land_edits"] = edits;
-        Array changed;
-        for (const auto &[c, delta] : core::land_changes(so)) {
-            Dictionary x;
-            x["cell"] = c;
-            x["direction"] = to_godot(s.grid->center(c));
-            x["delta_m"] = delta;
-            x["elevation_m"] = s.elevation[c] - so.sea_level_m;
-            PackedVector3Array corner;
-            const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
-            for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
-            x["corners"] = corner;
-            changed.push_back(x);
-        }
-        society["land_changed"] = changed;
+        society["land_edits"] = cached_land_edits_;
+        society["land_changed"] = cached_land_changed_;
         society["land_serial"] = so.next_land_edit;
-        Array deposits;
-        for (const auto &dp : so.deposits) {
-            Dictionary x;
-            x["id"] = dp.id;
-            x["cell"] = dp.cell;
-            x["direction"] = to_godot(s.grid->center(dp.cell));
-            x["years"] = dp.years;
-            x["record"] = dp.record;
-            x["use_record"] = dp.use_record;
-            x["hollow_m"] = dp.hollow_m;
-            x["rain_mm"] = dp.rain_mm;
-            x["pet_mm"] = dp.pet_mm;
-            deposits.push_back(x);
+        uint64_t dpk = s.deposits_key ^ (s.planet_serial * 0x9E3779B97F4A7C15ull) ^
+                       (static_cast<uint64_t>(s.grid_generation) << 32);
+        dpk |= 1u;
+        if (dpk != cache_deposits_key_) {
+            Array deposits;
+            for (const auto &dp : so.deposits) {
+                Dictionary x;
+                x["id"] = dp.id;
+                x["cell"] = dp.cell;
+                x["direction"] = to_godot(s.grid->center(dp.cell));
+                x["years"] = dp.years;
+                x["record"] = dp.record;
+                x["use_record"] = dp.use_record;
+                x["hollow_m"] = dp.hollow_m;
+                x["rain_mm"] = dp.rain_mm;
+                x["pet_mm"] = dp.pet_mm;
+                deposits.push_back(x);
+            }
+            cached_deposits_ = deposits;
+            cache_deposits_key_ = dpk;
         }
-        society["deposits"] = deposits;
+        society["deposits"] = cached_deposits_;
     }
     // Sprint 11: a summary of trade for every state; the routes themselves (with their cells) come
     // from get_trade_routes(), fetched by the view when this key changes: converting them for every
     // state cost the frame rate dearly (sprint 11's benchmark).
     {
-        PackedStringArray goods;
-        for (int k = 0; k < core::economy::kKinds; ++k) goods.push_back(String(core::economy::good_name(k)));
-        society["goods"] = goods;
-        uint64_t key = so.routes.size() * 1000003u + static_cast<uint64_t>(so.next_route);  // unsigned: it wraps
-        int open = 0, sea = 0;
-        for (const core::Route &r : so.routes) {
-            key = key * 31u + static_cast<uint64_t>(r.id) * 7u + (r.open ? 1u : 0u) +
-                  static_cast<uint64_t>(std::log1p(std::max(0.0, r.arrived_last)) * 2.0) * 3u + r.path.size() * 13u;
-            if (r.river > 0.0) {
-                key = key * 31u + (r.carried_bits & 1u) +
-                      static_cast<uint64_t>(std::log1p(std::max(0.0, r.arrived)) * 2.0);
-                for (size_t i = 0; i < r.modes.size(); ++i)
-                    key = key * 31u + static_cast<uint64_t>(r.path[i]) * 3u + static_cast<uint8_t>(r.modes[i]);
-                if (!r.path.empty()) key = key * 31u + static_cast<uint64_t>(r.path.back());
-            }
-            open += r.open ? 1 : 0;
-            sea += r.open && r.sea > 0.0 ? 1 : 0;
-        }
+        static const PackedStringArray *cached_goods = [] {
+            auto *a = new PackedStringArray();
+            for (int k = 0; k < core::economy::kKinds; ++k) a->push_back(String(core::economy::good_name(k)));
+            return a;
+        }();
+        society["goods"] = *cached_goods;
+        const uint64_t key = s.routes_key;
         society["routes_key"] = static_cast<int64_t>(key);
-        society["routes_open"] = open;
-        society["routes_by_sea"] = sea;
+        society["routes_open"] = s.routes_open;
+        society["routes_by_sea"] = s.routes_by_sea;
         society["storm_until"] = so.storm_until;
         if (include_bulk) {
             uint64_t town_key = static_cast<uint64_t>(so.season) * 1000003u ^ key;
@@ -3141,43 +3349,29 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     society["river_moves_made"] = so.next_river_move;  // never falls (old moves are dropped after 300 years)
     society["river_season"] = so.season;
     {
-        int64_t rcount = 0;
-        uint64_t rpass = core::kFnvOffset, rcol = core::kFnvOffset, geometry = core::kFnvOffset;
-        PackedByteArray populated;
-        populated.resize(static_cast<int64_t>(s.rivers.size()));
-        uint8_t *flags = populated.ptrw();
-        for (const auto &r : s.rivers) {
-            if (r.cell < 0 || r.cell >= cells || r.to < 0 || r.to >= cells) continue;
-            flags[rcount++] = r.populated ? 1 : 0;
-            core::fnv1a(geometry, &r.cell, sizeof(r.cell));
-            core::fnv1a(geometry, &r.to, sizeof(r.to));
-            const uint8_t pbyte = static_cast<uint8_t>(r.passage);
-            core::fnv1a(rpass, &pbyte, 1);
-            core::fnv1a(rcol, &r.ratio, sizeof(r.ratio));
-            core::fnv1a(rcol, &pbyte, 1);
+        const int64_t rcount = static_cast<int64_t>(s.river_populated.size());
+        const uint64_t rpk = (s.river_populated_key ^ (s.river_geometry_key * 0x9E3779B97F4A7C15ull) ^
+                              (s.planet_serial * 0xBF58476D1CE4E5B9ull)) |
+                             1u;
+        if (rpk != cache_rpop_key_) {
+            PackedByteArray populated;
+            populated.resize(rcount);
+            if (rcount > 0) std::memcpy(populated.ptrw(), s.river_populated.data(), static_cast<size_t>(rcount));
+            cached_rpop_ = populated;
+            cache_rpop_key_ = rpk;
         }
-        populated.resize(rcount);
-        society["river_populated"] = populated;
-        society["river_geometry_key"] = static_cast<int64_t>(geometry);
+        society["river_populated"] = cached_rpop_;
+        society["river_geometry_key"] = static_cast<int64_t>(s.river_geometry_key);
         society["river_count"] = rcount;
-        society["river_passage_key"] = static_cast<int64_t>(rpass);
-        society["river_colour_key"] = static_cast<int64_t>(rcol);
+        society["river_passage_key"] = static_cast<int64_t>(s.river_passage_key);
+        society["river_colour_key"] = static_cast<int64_t>(s.river_colour_key);
     }
-    uint64_t voice_key = static_cast<uint64_t>(so.next_voice);  // unsigned: it wraps, never overflows
-    for (const auto &v : so.voices) voice_key = voice_key * 31u + (v.resolved ? 1u : 0u);
-    society["voice_key"] = static_cast<int64_t>(voice_key);
+    society["voice_key"] = static_cast<int64_t>(s.voice_key);
     society["voice_count"] = static_cast<int64_t>(so.voices.size());
-    uint64_t recurring_key = 0;
-    for (const auto &voice : so.recurring_voices)
-        if (voice.active)
-            recurring_key = recurring_key * 1000003u + static_cast<uint64_t>(voice.key.cell) * 3u +
-                            static_cast<uint64_t>(voice.key.role) + 1u;
-    society["recurring_key"] = static_cast<int64_t>(recurring_key);
-    // The record's newest change, so the view rebuilds it only then.
-    uint64_t record_key = so.record.size();  // unsigned: it wraps, by design
-    for (const auto &e : so.record)
-        record_key = record_key * 1000003u + static_cast<uint64_t>(e.id) * 31u +
-                     static_cast<uint64_t>(static_cast<int64_t>(e.updated_years * 4.0)) + (e.open ? 7u : 0u);
+    society["recurring_key"] = static_cast<int64_t>(s.recurring_key);
+    society["trouble_key"] = static_cast<int64_t>(s.trouble_key);
+    society["drifting_key"] = static_cast<int64_t>(s.drifting_key);
+    const uint64_t record_key = s.record_key;
     society["record_key"] = static_cast<int64_t>(record_key);
     society["record_count"] = static_cast<int64_t>(so.record.size());
     Dictionary score;
@@ -3431,6 +3625,7 @@ PackedByteArray SimCore::get_texture_d() const { return to_bytes(held_->texture_
 PackedByteArray SimCore::get_texture_e() const { return to_bytes(held_->texture_e); }
 int64_t SimCore::get_texture_e_key() const { return static_cast<int64_t>(held_->texture_e_key); }
 int64_t SimCore::get_texture_ad_key() const { return static_cast<int64_t>(held_->texture_ad_key); }
+int64_t SimCore::get_texture_c_key() const { return static_cast<int64_t>(held_->texture_c_key); }
 int SimCore::get_texture_width() const { return core::Snapshot::kTextureWidth; }
 int SimCore::get_texture_height() const { return held_->texture_height; }
 
@@ -3454,7 +3649,7 @@ Array SimCore::get_smooth_tiles() const {
     Array tiles;
     if (!held_->has_planet) return tiles;
     const auto globe = core::build_smooth_globe_mesh(*held_->grid);
-    const size_t strip = 3 * std::max<size_t>(1024, globe.indices.size() / (3 * 80));
+    const size_t strip = 3 * std::max<size_t>(1024, globe.indices.size() / (3 * 240));
     std::vector<int> local(globe.center_count, -1);
     for (size_t begin = 0; begin < globe.indices.size(); begin += strip) {
         const size_t end = std::min(begin + strip, globe.indices.size());

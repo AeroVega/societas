@@ -123,11 +123,16 @@ var _layout_due := {}
 var _near := {}                     # chunk id -> true: the chunks in the near (LOD0) buffers
 var _centres := PackedVector3Array()
 var _radii := PackedFloat32Array()
+var _tier_masks := PackedInt32Array()
 var _tier_bit := {}
 var _mid := {}                      # chunk ids in the padded view for LOD1
 var _by_key := {}                   # "family/variant" -> the visible chunks that hold it (LOD1)
 var _near_by_key := {}              # and the near chunks that hold it (for LOD0 buffers)
 var _pending: Array = []            # mesh keys still to upload after a layout
+var _pending_set := {}              # O(1) membership for _pending
+var _empty_sig := ""                # cached signature for empty chunk list
+var _crop_lean := false             # society_season >= 3.0: stubble/stooks active, standing crops hidden
+var _crop_nodes := {"growing": [], "harvest": []}
 var _model_bounds := {}             # base model key -> bounds shared by both levels of detail
 var _tier_lod1_nodes := {}          # "prop_fine" | "prop_mid" | "road" -> Array[MultiMeshInstance3D]
 var _initial_upload := false
@@ -143,6 +148,7 @@ var _solid_dirty := false
 var _ranges_key := ""
 var _scan_ms := 0
 var _scan_eye := Vector3.ZERO
+var _scan_forward := Vector3.ZERO
 var _scan_planes: Array[Plane] = []
 var _planet_km := 6371.0
 var _road_geo := ""
@@ -218,6 +224,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_far_roads.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	_far_roads.visible = false
 	add_child(_far_roads)
+	_empty_sig = str(hash(PackedInt32Array())) + ":0"
 	_set_ranges()
 
 
@@ -242,6 +249,10 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 		bounds = bounds.merge(_model_bounds[base_key])
 	_model_bounds[base_key] = bounds
 	_tier_bit[base_key] = 1 << TIERS.keys().find(_tier_name(base_key))
+	if base_key == "crop_field/ripe" or base_key == "crop_field/strip_ripe":
+		(_crop_nodes["growing"] as Array).append(inst)
+	elif base_key == "crop_field/harvested" or base_key == "crop_field/strip_harvested":
+		(_crop_nodes["harvest"] as Array).append(inst)
 	if key.ends_with("LOD1"):
 		var t := _tier_name(key.substr(0, key.length() - 5))
 		if t in ["prop_fine", "prop_mid", "road"]:
@@ -306,6 +317,11 @@ func clear() -> void:
 	main.sim.sync_solid_clearance(clearance_serial, 6.0 / _planet_km, PackedVector3Array(), PackedVector3Array())
 	main.sim.sync_road_clearance(clearance_serial, 6.0 / _planet_km, PackedVector3Array(), PackedVector3Array())
 	_chunks.clear()
+	_centres = PackedVector3Array()
+	_radii = PackedFloat32Array()
+	_tier_masks = PackedInt32Array()
+	_scan_eye = Vector3.ZERO
+	_scan_forward = Vector3.ZERO
 	_slots.clear()
 	_jobs.clear()
 	_ctx = {}
@@ -315,6 +331,7 @@ func clear() -> void:
 	_by_key.clear()
 	_near_by_key.clear()
 	_pending.clear()
+	_pending_set.clear()
 	_initial_upload = false
 	_biomes_geo = ""
 	_far_roads_dirty = false
@@ -733,17 +750,22 @@ func _work() -> void:
 		_join_batch()
 		var t0 := Time.get_ticks_usec()
 		_jobs = _jobs.slice(_built)
-		_slots.merge(_new_chunks, true)
-		_new_chunks.clear()
 		if not _new_sites.is_empty():
+			var site_ids := PackedInt32Array()
+			var site_dirs := PackedVector3Array()
+			site_ids.resize(_new_sites.size())
+			site_dirs.resize(_new_sites.size())
+			var si := 0
 			for gid in _new_sites:
 				var site: Vector3 = _new_sites[gid]
+				site_ids[si] = int(gid)
+				site_dirs[si] = site
+				si += 1
 				if site == Vector3.ZERO:
 					view.village_sites.erase(gid)
-					main.sim.erase_village_site(gid)
 				else:
 					view.village_sites[gid] = site
-					main.sim.set_village_site(gid, site)
+			main.sim.set_village_sites_batch(site_ids, site_dirs)
 			_new_sites.clear()
 			view.refresh_settlements()
 		if not _new_ruins.is_empty():
@@ -754,12 +776,16 @@ func _work() -> void:
 			_chunks = _published.chunks
 			_centres = _published.centres
 			_radii = _published.radii
+			_tier_masks = _published.tier_masks
 			clearance_serial += 1
-			harbours = _ports.duplicate()
-			_harbour_layouts = _port_layouts.duplicate()
-			_rebuild_town_layouts()
-			if _published.has("roads"):
-				_rebuild_far_roads(_published.roads)
+			harbours = _published.harbours
+			_harbour_layouts = _published.harbour_layouts
+			town_layouts = _published.town_layouts
+			layouts_serial += 1
+			if _published.has("roads_mesh"):
+				var rmesh: ArrayMesh = _published.roads_mesh
+				_far_roads.mesh = rmesh
+				_far_roads.visible = rmesh != null
 			_assign_bands(true)
 			_published = {}
 			_publish_at = Time.get_ticks_msec() + PUBLISH_MS
@@ -860,6 +886,9 @@ func _build_batch() -> void:
 		_place_stretches(stretches)
 		_new_chunks[slot] = {"chunks": list}
 		_chunks_dirty = true
+	if not _new_chunks.is_empty():
+		_slots.merge(_new_chunks, true)
+		_new_chunks.clear()
 	if _built == _jobs.size():
 		_ctx.activity.clear()
 	if not _chunks_dirty or (_built < _jobs.size() and Time.get_ticks_msec() < _publish_at):
@@ -867,17 +896,27 @@ func _build_batch() -> void:
 	_chunks_dirty = false
 	var chunks: Array = []
 	for slot in _slots:
-		chunks.append_array(_new_chunks.get(slot, _slots[slot]).chunks)
-	for slot in _new_chunks:
-		if not _slots.has(slot):
-			chunks.append_array(_new_chunks[slot].chunks)
+		chunks.append_array(_slots[slot].chunks)
 	var centres := PackedVector3Array()
 	var radii := PackedFloat32Array()
-	for ch in chunks:
+	var tier_masks := PackedInt32Array()
+	centres.resize(chunks.size())
+	radii.resize(chunks.size())
+	tier_masks.resize(chunks.size())
+	for ci in chunks.size():
+		var ch: Dictionary = chunks[ci]
 		var bounds: AABB = ch.bounds
-		centres.append(bounds.get_center())
-		radii.append(bounds.size.length() * 0.5)
-	_published = {"chunks": chunks, "centres": centres, "radii": radii}
+		centres[ci] = bounds.get_center()
+		radii[ci] = bounds.size.length() * 0.5
+		var tmask := 0
+		for k in ch["items"]:
+			tmask |= int(_tier_bit.get(k, 0))
+		tier_masks[ci] = tmask
+	var harbours_copy := _ports.duplicate()
+	var harbour_layouts_copy := _port_layouts.duplicate()
+	var merged_town_layouts := _build_town_layouts(_village_layouts, harbour_layouts_copy)
+	_published = {"chunks": chunks, "centres": centres, "radii": radii, "tier_masks": tier_masks,
+		"harbours": harbours_copy, "harbour_layouts": harbour_layouts_copy, "town_layouts": merged_town_layouts}
 	if _solid_dirty and _solids != null:
 		var boxes := _solids.export_boxes()
 		_ctx.sim.sync_solid_clearance(clearance_serial + 1, 6.0 / _planet_km, boxes[0], boxes[1])
@@ -886,7 +925,13 @@ func _build_batch() -> void:
 		_far_roads_dirty = false
 		var boxes := _road_solids.export_boxes()
 		_ctx.sim.sync_road_clearance(clearance_serial + 1, 6.0 / _planet_km, boxes[0], boxes[1])
-		_published.roads = _ctx.sim.build_far_road_mesh(_ctx.known[0], _ctx.known[1], _ctx.exag, _planet_km, _road_geo)
+		var road_arrays: Array = _ctx.sim.build_far_road_mesh(_ctx.known[0], _ctx.known[1], _ctx.exag, _planet_km, _road_geo)
+		if road_arrays.is_empty():
+			_published["roads_mesh"] = null
+		else:
+			var rmesh := ArrayMesh.new()
+			rmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, road_arrays)
+			_published["roads_mesh"] = rmesh
 
 
 # A chunk: what it holds, where (its distance picks its band), and a serial that names it.
@@ -961,19 +1006,24 @@ func _filter_harbour_items(tagged: Array, slot: String) -> Array:
 	return [land, kept]
 
 
-func _rebuild_town_layouts() -> void:
-	town_layouts.clear()
-	for gid in _village_layouts:
-		var merged: Dictionary = _village_layouts[gid]
-		if _harbour_layouts.has(gid):
+static func _build_town_layouts(village_layouts: Dictionary, harbour_layouts: Dictionary) -> Dictionary:
+	var out := {}
+	for gid in village_layouts:
+		var merged: Dictionary = village_layouts[gid]
+		if harbour_layouts.has(gid):
 			merged = merged.duplicate()
-			var hl: Dictionary = _harbour_layouts[gid]
+			var hl: Dictionary = harbour_layouts[gid]
 			for k in hl:
 				merged[k] = hl[k]
-		town_layouts[gid] = merged
-	for gid in _harbour_layouts:
-		if not town_layouts.has(gid):
-			town_layouts[gid] = _harbour_layouts[gid]
+		out[gid] = merged
+	for gid in harbour_layouts:
+		if not out.has(gid):
+			out[gid] = harbour_layouts[gid]
+	return out
+
+
+func _rebuild_town_layouts() -> void:
+	town_layouts = _build_town_layouts(_village_layouts, _harbour_layouts)
 	layouts_serial += 1
 
 
@@ -2300,6 +2350,31 @@ func _rebuild_far_roads(arrays: Array) -> void:
 	_far_roads.visible = true
 
 
+func set_society_season(season: float) -> void:
+	var lean := season >= 3.0
+	if lean == _crop_lean:
+		return
+	_crop_lean = lean
+	_sync_crop_visibility()
+
+
+func _sync_crop_visibility() -> void:
+	for inst in _crop_nodes["growing"]:
+		var mmi := inst as MultiMeshInstance3D
+		mmi.visible = not _crop_lean and mmi.multimesh.instance_count > 0
+	for inst in _crop_nodes["harvest"]:
+		var mmi := inst as MultiMeshInstance3D
+		mmi.visible = _crop_lean and mmi.multimesh.instance_count > 0
+
+
+func _crop_season_visible(base_key: String) -> bool:
+	if base_key == "crop_field/ripe" or base_key == "crop_field/strip_ripe":
+		return not _crop_lean
+	if base_key == "crop_field/harvested" or base_key == "crop_field/strip_harvested":
+		return _crop_lean
+	return true
+
+
 # Keep layout and bounds in memory. Upload only chunks around the view,
 # using the existing near-distance hysteresis for the more detailed meshes.
 func _assign_bands(force: bool) -> void:
@@ -2307,14 +2382,20 @@ func _assign_bands(force: bool) -> void:
 	if cam == null:
 		return
 	var cp := cam.global_position
-	var planes := cam.get_frustum()
-	if not force and cp == _scan_eye and planes == _scan_planes:
-		return
-	_scan_eye = cp
-	_scan_planes = planes
+	var fwd := cam.global_basis.z
 	var rs := GraphicsQuality.range_scale()
+	if not force and _scan_eye != Vector3.ZERO \
+			and cp.distance_to(_scan_eye) * _planet_km < 10.0 * rs \
+			and fwd.dot(_scan_forward) > CameraCull.TURN_DOT:
+		return
+	var planes := cam.get_frustum()
+	_scan_eye = cp
+	_scan_forward = fwd
+	_scan_planes = planes
 	var mid := {}
 	var near := {}
+	var mid_list: Array = []
+	var near_list: Array = []
 	var min_town_d := INF
 	var min_road_d := INF
 	# Use the nearest possible point of each chunk, plus padding for movement
@@ -2322,20 +2403,17 @@ func _assign_bands(force: bool) -> void:
 	var limits := PackedFloat32Array()
 	for spec in TIERS.values():
 		limits.append((float(spec[1]) + float(spec[3])) * rs + 45.0)
-	var visible_chunks := SimCore.spheres_in_view(planes, cp, CameraCull.TURN_MARGIN, _centres, _radii)
+	var visible_chunks := SimCore.filter_place_chunks(planes, cp, CameraCull.TURN_MARGIN, _centres, _radii, _tier_masks, limits, _planet_km)
 	var indices: PackedInt32Array = visible_chunks[0]
-	var distances: PackedFloat32Array = visible_chunks[1]
+	var masks: PackedInt32Array = visible_chunks[1]
+	var distances: PackedFloat32Array = visible_chunks[2]
 	for i in indices.size():
 		var ch: Dictionary = _chunks[indices[i]]
 		var id: int = ch.id
-		var d := distances[i] * _planet_km
-		var mask := 0
-		for tier in limits.size():
-			if d <= limits[tier]:
-				mask |= 1 << tier
-		if mask == 0:
-			continue
+		var mask: int = masks[i]
+		var d: float = distances[i]
 		mid[id] = mask
+		mid_list.append([ch, mask])
 		var is_road: bool = ch["road"]
 		if is_road:
 			min_road_d = minf(min_road_d, d)
@@ -2344,6 +2422,7 @@ func _assign_bands(force: bool) -> void:
 		var edge: float = (ROAD_EDGE_KM if is_road else NEAR_EDGE_KM) * rs
 		if d < edge * (NEAR_OUT if _near.has(id) else NEAR_IN):
 			near[id] = mask
+			near_list.append([ch, mask])
 	_min_town_d = min_town_d
 	_min_road_d = min_road_d
 	_update_tier_visibility(rs)
@@ -2354,24 +2433,33 @@ func _assign_bands(force: bool) -> void:
 	_mid = mid
 	_near = near
 	if mid_changed:
-		_by_key = _batches(mid)
+		_by_key = _batches_from_list(mid_list)
 	if near_changed:
-		_near_by_key = _batches(near)
+		_near_by_key = _batches_from_list(near_list)
 	if force:
 		_initial_upload = true
 		_pending.clear()
+		_pending_set.clear()
 	for mk in _mmi:
-		if (near_changed if (mk as String).ends_with("LOD0") else mid_changed) and not _pending.has(mk):
+		var is_lod0 := (mk as String).ends_with("LOD0")
+		if not (near_changed if is_lod0 else mid_changed):
+			continue
+		var k := (mk as String).substr(0, (mk as String).length() - 5)
+		var by: Dictionary = _near_by_key if is_lod0 else _by_key
+		if not by.has(k) and _mk_sig.get(mk, "-") == _empty_sig:
+			continue
+		if not _pending_set.has(mk):
+			_pending_set[mk] = true
 			_pending.append(mk)
 
 
-func _batches(ids: Dictionary) -> Dictionary:
+func _batches_from_list(entries: Array) -> Dictionary:
 	var batches := {}
-	for ch in _chunks:
-		if not ids.has(ch["id"]):
-			continue
+	for entry in entries:
+		var ch: Dictionary = entry[0]
+		var mask: int = entry[1]
 		for k in ch["items"]:
-			if (int(ids[ch.id]) & int(_tier_bit[k])) == 0:
+			if (mask & int(_tier_bit[k])) == 0:
 				continue
 			if not batches.has(k):
 				batches[k] = []
@@ -2419,6 +2507,7 @@ func _upload() -> void:
 	var rs := GraphicsQuality.range_scale()
 	while not _pending.is_empty() and uploaded < max_items and (uploaded == 0 or Time.get_ticks_usec() - t0 < budget):
 		var mk: String = _pending.pop_front()
+		_pending_set.erase(mk)
 		var k := mk.substr(0, mk.length() - 5)
 		var by: Dictionary = _near_by_key if mk.ends_with("LOD0") else _by_key
 		if _fill(mk, by.get(k, []), rs):
@@ -2433,24 +2522,34 @@ func _fill(mk: String, chunks: Array, rs := -1.0) -> bool:
 	var inst := _mmi[mk] as MultiMeshInstance3D
 	var mm := inst.multimesh
 	var k := mk.substr(0, mk.length() - 5)
-	var ids := PackedInt32Array()
-	for ch in chunks:
-		ids.append(ch["id"])
-	var sig := str(hash(ids)) + ":" + str(ids.size())
+	var sig := _empty_sig
+	if not chunks.is_empty():
+		var ids := PackedInt32Array()
+		ids.resize(chunks.size())
+		for i in chunks.size():
+			ids[i] = chunks[i]["id"]
+		sig = str(hash(ids)) + ":" + str(ids.size())
 	if sig == _mk_sig.get(mk, "-"):
 		return false
 	_mk_sig[mk] = sig
-	var b := PackedFloat32Array()  # (packed arrays copy on access: join into a local)
+	var bufs: Array = []
+	var box := AABB()
+	var has_box := false
 	for ch in chunks:
-		b.append_array((ch["items"] as Dictionary)[k])
-	var count := b.size() / 16
-	instances_drawn += count - mm.instance_count
-	if mm.instance_count != count:
-		mm.instance_count = count
+		bufs.append((ch["items"] as Dictionary)[k])
+		var cb: AABB = ch["bounds"]
+		if has_box:
+			box = box.merge(cb)
+		else:
+			box = cb
+			has_box = true
+	var prev_count := mm.instance_count
+	var count: int = main.sim.upload_place_multimesh(mm, bufs)
+	instances_drawn += count - prev_count
 	var rs_val := rs if rs > 0.0 else GraphicsQuality.range_scale()
-	inst.visible = count > 0 and _tier_visible(mk, rs_val)
-	if count > 0:
-		mm.buffer = b
+	inst.visible = count > 0 and _tier_visible(mk, rs_val) and _crop_season_visible(k)
+	if count > 0 and has_box:
+		inst.custom_aabb = box.grow(0.002)
 	return true
 
 

@@ -105,51 +105,13 @@ float hash11(float p) {
 }
 
 void vertex() {
-	float v_slot = floor(COLOR.r * 15.0 + 0.5);
-	v_shade = COLOR.g;
-	model_pos = VERTEX;
-	float sway = COLOR.b;
 	vec4 ic = INSTANCE_CUSTOM;
 	v_cell = ic.x;
-	v_seed = ic.z;
 	v_flags = int(floor(ic.w));
 	v_age = fract(ic.w);
-	v_people = -1;
-	v_sry = vec2(v_slot, ic.y);
-	if ((v_flags & FOOD) != 0) {
-		// The village's outlook, live: no relayout when it changes.
-		int gid = int(floor(ic.z));
-		v_seed = fract(ic.z);
-		int outlook = int(round(texelFetch(village_food, ivec2(gid % 256, (gid / 256) % 256), 0).r * 3.0));
-		v_flags = (v_flags & ~(LEAN | HUNGRY)) | (outlook == 1 ? LEAN : (outlook == 2 ? HUNGRY : 0));
-		vec4 vp = texelFetch(village_people, ivec2(gid % 256, (gid / 256) % 256), 0);
-		v_people = int(round(vp.r * 255.0)) + 256 * int(round(vp.g * 255.0)) - 1;
-	} else if ((v_flags & STYLED) != 0) {
-		v_people = int(floor(ic.z));
-		v_seed = fract(ic.z);
-	}
-	v_wall = vec3(0.0);
-	v_roof_c = vec3(0.0);
-	v_trim = vec3(0.0);
-	v_accent = vec3(0.0);
-	if (v_people >= 0 && (kind == 1 || kind == 3)) {
-		int px = v_people % 256;
-		int py = ((v_people / 256) % 4) * 10;   // PeopleLook.ROWS
-		vec4 w = texelFetch(people_look, ivec2(px, py), 0);
-		if (w.a < 0.5) {
-			v_people = -1;
-		} else {
-			v_wall = w.rgb;
-			v_roof_c = texelFetch(people_look, ivec2(px, py + 1), 0).rgb;
-			v_trim = texelFetch(people_look, ivec2(px, py + 2), 0).rgb;
-			v_accent = texelFetch(people_look, ivec2(px, py + 3), 0).rgb;
-		}
-	} else {
-		v_people = -1;
-	}
+	v_seed = ((v_flags & (FOOD | STYLED)) != 0) ? fract(ic.z) : ic.z;
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	v_up = normalize(origin);
-	float t = u_planet_time;
 	// Scenery tiles are indexed on the sphere. Use the same distance here and
 	// give each instance a stable switch point, shared by its two LODs.
 	// The main camera, not the current one: in the sun's shadow pass the camera is the light, and the bands would hide every caster.
@@ -166,59 +128,105 @@ void vertex() {
 		if (fract(v_seed * 7.31 + 0.19) > mix(1.0, 0.5, thin)) scale = 0.0;
 		scale *= mix(1.0, 1.3, thin);
 	}
+	// A field's standing crop while the season grows it (short in the first season), its
+	// stubble and stooks in the lean season: one is shown, the other collapsed.
+	if (scale > 0.0 && kind == 2) {
+		if ((v_flags & GROWING) != 0 && society_season >= 3.0) scale = 0.0;
+		if ((v_flags & HARVEST) != 0 && society_season < 3.0) scale = 0.0;
+	}
 	int cell = int(v_cell + 0.5);
 	// Land the core has put under fields or under many people is cleared of trees.
-	if ((v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0) {
+	if (scale > 0.0 && (v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0) {
 		float fields = fetch_g(cell).g;
 		float population = culture_tex_on > 0.0 ? fetch_h(cell).b : 0.0;
 		if (fields > 0.004 || population > 0.62) {
-			float pockets = working_land(normalize(origin));
-			if (v_seed < woodland_clearance(fields, population, pockets)) scale = 0.0;
+			float pockets = working_land(v_up);
+			if (v_seed < woodland_clearance(fields, population, pockets)) {
+				scale = 0.0;
+			}
 		}
 	}
-	// A field's standing crop while the season grows it (short in the first season), its
-	// stubble and stooks in the lean season: one is shown, the other collapsed.
-	if (kind == 2) {
-		if ((v_flags & GROWING) != 0) {
-			if (society_season >= 3.0) scale = 0.0;
+	v_people = -1;
+	v_wall = vec3(0.0);
+	v_roof_c = vec3(0.0);
+	v_trim = vec3(0.0);
+	v_accent = vec3(0.0);
+	if (scale <= 0.0) {
+		v_sry = vec2(0.0);
+		v_shade = 0.0;
+		model_pos = vec3(0.0);
+		v_normal_ws = v_up;
+		VERTEX = vec3(0.0);
+	} else {
+		float v_slot = floor(COLOR.r * 15.0 + 0.5);
+		v_shade = COLOR.g;
+		model_pos = VERTEX;
+		float sway = COLOR.b;
+		v_sry = vec2(v_slot, ic.y);
+		if ((v_flags & FOOD) != 0) {
+			// The village's outlook, live: no relayout when it changes.
+			int gid = int(floor(ic.z));
+			int outlook = int(round(texelFetch(village_food, ivec2(gid % 256, (gid / 256) % 256), 0).r * 3.0));
+			v_flags = (v_flags & ~(LEAN | HUNGRY)) | (outlook == 1 ? LEAN : (outlook == 2 ? HUNGRY : 0));
+			vec4 vp = texelFetch(village_people, ivec2(gid % 256, (gid / 256) % 256), 0);
+			v_people = int(round(vp.r * 255.0)) + 256 * int(round(vp.g * 255.0)) - 1;
+		} else if ((v_flags & STYLED) != 0) {
+			v_people = int(floor(ic.z));
+		}
+		if (v_people >= 0 && (kind == 1 || kind == 3)) {
+			int px = v_people % 256;
+			int py = ((v_people / 256) % 4) * 10;   // PeopleLook.ROWS
+			vec4 w = texelFetch(people_look, ivec2(px, py), 0);
+			if (w.a < 0.5) {
+				v_people = -1;
+			} else {
+				v_wall = w.rgb;
+				v_roof_c = texelFetch(people_look, ivec2(px, py + 1), 0).rgb;
+				v_trim = texelFetch(people_look, ivec2(px, py + 2), 0).rgb;
+				v_accent = texelFetch(people_look, ivec2(px, py + 3), 0).rgb;
+			}
+		} else {
+			v_people = -1;
+		}
+		float t = u_planet_time;
+		if (kind == 2 && (v_flags & GROWING) != 0) {
 			VERTEX.y *= mix(0.15, 1.0, smoothstep(0.0, 1.2, society_season));
 		}
-		if ((v_flags & HARVEST) != 0 && society_season < 3.0) scale = 0.0;
-	}
-	// A left place sinks into the ground over the decades.
-	if (kind == 3 && (v_flags & RUIN) != 0) {
-		// A ruin's form is its stage's; within the stage it settles a little and flattens.
-		VERTEX.y -= v_age * 0.3;
-		VERTEX.y *= 1.0 - 0.5 * v_age;
-	} else if ((v_flags & (ABANDONED | BURNED)) != 0) {
-		VERTEX.y -= v_age * 1.4;
-		VERTEX.y *= 1.0 - 0.45 * v_age;
-	}
-	if ((v_flags & SWAY) != 0) {
-		float ph = v_seed * 6.283;
-		float h = max(VERTEX.y, 0.0);
-		VERTEX.xz += sway * vec2(sin(t * 0.9 + ph), cos(t * 0.71 + ph * 1.3)) * (0.10 + 0.012 * h);
-	}
-	if ((v_flags & BOB) != 0) {
-		float ph = v_seed * 6.283;
-		VERTEX.y += 0.12 * sin(t * 1.15 + ph) + VERTEX.x * 0.03 * sin(t * 0.83 + ph * 2.0);
-	}
-	if (kind == 6) {
-		if ((v_flags & HEARTH) != 0) {
-			VERTEX.x += sway * 0.22 * sin(t * (v_slot == 12.0 ? 1.8 : 9.0) + VERTEX.y * 2.7);
-			VERTEX.y += sway * 0.12 * sin(t * 6.3 + v_slot);
+		// A left place sinks into the ground over the decades.
+		if (kind == 3 && (v_flags & RUIN) != 0) {
+			// A ruin's form is its stage's; within the stage it settles a little and flattens.
+			VERTEX.y -= v_age * 0.3;
+			VERTEX.y *= 1.0 - 0.5 * v_age;
+		} else if ((v_flags & (ABANDONED | BURNED)) != 0) {
+			VERTEX.y -= v_age * 1.4;
+			VERTEX.y *= 1.0 - 0.45 * v_age;
 		}
-		if ((v_flags & WALK) != 0) {
-			// Show the recorded provisioning trip once within the visible season.
-			float journey = smoothstep(0.0, 0.78, fract(society_season));
-			VERTEX.z += 1.15 * journey;
-			VERTEX.y += 0.07 * sin(journey * 50.0) * sin(journey * PI);
+		if ((v_flags & SWAY) != 0) {
+			float ph = v_seed * 6.283;
+			float h = max(VERTEX.y, 0.0);
+			VERTEX.xz += sway * vec2(sin(t * 0.9 + ph), cos(t * 0.71 + ph * 1.3)) * (0.10 + 0.012 * h);
 		}
+		if ((v_flags & BOB) != 0) {
+			float ph = v_seed * 6.283;
+			VERTEX.y += 0.12 * sin(t * 1.15 + ph) + VERTEX.x * 0.03 * sin(t * 0.83 + ph * 2.0);
+		}
+		if (kind == 6) {
+			if ((v_flags & HEARTH) != 0) {
+				VERTEX.x += sway * 0.22 * sin(t * (v_slot == 12.0 ? 1.8 : 9.0) + VERTEX.y * 2.7);
+				VERTEX.y += sway * 0.12 * sin(t * 6.3 + v_slot);
+			}
+			if ((v_flags & WALK) != 0) {
+				// Show the recorded provisioning trip once within the visible season.
+				float journey = smoothstep(0.0, 0.78, fract(society_season));
+				VERTEX.z += 1.15 * journey;
+				VERTEX.y += 0.07 * sin(journey * 50.0) * sin(journey * PI);
+			}
+		}
+		// Sprint 14: no scale by the camera's height. A model keeps its size on the land at every
+		// zoom (they grew up to 2.4 times from afar before, so places outgrew the trees and fields).
+		VERTEX *= scale;
+		v_normal_ws = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	}
-	// Sprint 14: no scale by the camera's height. A model keeps its size on the land at every
-	// zoom (they grew up to 2.4 times from afar before, so places outgrew the trees and fields).
-	VERTEX *= scale;
-	v_normal_ws = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 void fragment() {

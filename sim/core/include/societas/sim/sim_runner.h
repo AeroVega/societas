@@ -47,6 +47,7 @@ struct Snapshot {
 
     // Planet.
     int grid_generation = 0;
+    uint64_t terrain_serial = 0;
     std::shared_ptr<const HexGrid> grid;
     int climate_level = 0;
     WorldConfig config;  // without template bytes
@@ -167,6 +168,28 @@ struct Snapshot {
     std::vector<int32_t> settlement_levels;  // sprint 11: each group's SettlementLevel, in the society's group order
     std::vector<PeopleLook> people_looks;    // each people's look, in the society's order of peoples (empty before the commit)
 
+    // Precomputed view keys (computed on the sim thread inside build_snapshot
+    // so the main thread's get_frame_state() doesn't re-hash routes/rivers/land).
+    uint64_t land_use_key = 0;
+    uint64_t routes_key = 0;
+    int routes_open = 0;
+    int routes_by_sea = 0;
+    uint64_t river_geometry_key = 0;
+    uint64_t river_passage_key = 0;
+    uint64_t river_colour_key = 0;
+    std::vector<uint8_t> river_populated;
+    uint64_t voice_key = 0;
+    uint64_t recurring_key = 0;
+    uint64_t record_key = 0;
+    uint64_t trouble_key = 0;
+    uint64_t drifting_key = 0;
+    uint64_t marks_key = 0;
+    uint64_t myths_key = 0;
+    uint64_t contacts_key = 0;
+    uint64_t problems_key = 0;
+    uint64_t deposits_key = 0;
+    uint64_t river_populated_key = 0;
+
     // Per-cell fields on the display grid.
     std::vector<float> elevation;
     FineClimate climate;
@@ -190,6 +213,10 @@ struct Snapshot {
     // only when the key changes; texture_ad_fresh says this snapshot rebuilt them.
     uint64_t texture_ad_key = 0;
     bool texture_ad_fresh = true;
+    // Texture C (slopes + annual precipitation) only changes with annual
+    // climate, terrain, or grid — stays constant across Part 2's weekly seasons.
+    uint64_t texture_c_key = 0;
+    bool texture_c_fresh = true;
     // Texture E changes every snapshot while the air holds ash or haze or a
     // sea steams (key 0); otherwise only with the terrain (key: the terrain's
     // serial), so the view can skip uploading an unchanged texture.

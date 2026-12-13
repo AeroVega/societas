@@ -78,10 +78,18 @@ var _wind_path := preload("res://scripts/ui/wind_path.gd").new()
 var _overlay: Control              # names and voices, laid out on the screen over their places
 var _names: Array = []             # [{label: Label, anchor: Vector3, weight: float}]
 var _route_key := ""
+var _route_fast_key := ""
+var _route_contacts_ref: Array = []
 var _route_lines: Array = []      # [{points: PackedVector3Array, state: int}]
 var _route_serial := 0  # changes whenever _route_lines does
 var _traffic_key: Array = []  # what the traffic dots were last written for
 var _marks_key := ""
+var _marks_fast_key := ""
+var _marks_arr_ref: Array = []
+var _sites_fast_key := ""
+var _sites_marks_ref: Array = []
+var _war_fast_key := ""
+var _war_contacts_ref: Array = []
 var _names_key := ""
 var _preview_key := ""
 var _voice_seen := -1             # the newest voice already shown
@@ -181,6 +189,8 @@ var _sites_key := ""
 # Sprint 9: what the pointer can ask about (filled as each layer is placed),
 # and the pins where time stopped for something.
 var _trouble_badges := {}  # group id -> projected button and its current trouble
+var _trouble_key := ""
+var _trouble_ms := 0
 var _river_reaches := {}
 var _river_indices := {}
 var _selected_river := Vector3.ZERO
@@ -343,11 +353,14 @@ func clear() -> void:
 	_territory_key = ""
 	_marks_mm.multimesh.instance_count = 0
 	_sites_key = ""
+	_sites_fast_key = ""
 	_traffic.multimesh.instance_count = 0
 	_routes.mesh = null
 	_preview_lines.mesh = null
 	_route_key = ""
+	_route_fast_key = ""
 	_marks_key = ""
+	_marks_fast_key = ""
 	_names_key = ""
 	_preview_key = ""
 	_route_lines.clear()
@@ -359,12 +372,16 @@ func clear() -> void:
 	_voice_seen = -1
 	clear_pins()
 	_clear_trouble_badges()
+	_trouble_key = ""
+	_trouble_ms = 0
 	for d in _drift + _war_badges:
 		(d["badge"] as Node).queue_free()
 	_drift.clear()
 	_war_badges.clear()
 	_drift_key = ""
+	_drift_fast_key = ""
 	_war_key = ""
+	_war_fast_key = ""
 	if _war_lines:
 		_war_lines.mesh = null
 	if _land_lines:
@@ -409,13 +426,20 @@ func _forget_placement() -> void:
 	_river_geometry_key = ""
 	_territory_key = ""
 	_route_key = ""
+	_route_fast_key = ""
 	_sites_key = ""
+	_sites_fast_key = ""
 	_marks_key = ""
+	_marks_fast_key = ""
 	_names_key = ""
 	_preview_key = ""
 	_land_key = ""
 	_drift_key = ""
+	_drift_fast_key = ""
+	_trouble_key = ""
+	_trouble_ms = 0
 	_war_key = ""
+	_war_fast_key = ""
 	trade.forget_layout()
 	places.forget_layout()
 	if town_activity:
@@ -660,6 +684,7 @@ func village_site(g: Dictionary) -> Vector3:
 
 func refresh_settlements() -> void:
 	_settle_key = ""
+	_trouble_key = ""
 	if main.state.get("paused", false):
 		_sync_settlements(main.state)
 
@@ -696,6 +721,8 @@ func _sync_season(state: Dictionary) -> void:
 	for m in SceneryAssets.all_materials():
 		m.set_shader_parameter("society_season", season)
 	main.region_view.set_society_season(season)
+	if places != null:
+		places.set_society_season(season)
 
 
 # Where a village stands: its district's centre, or, above the flood line
@@ -861,7 +888,17 @@ func _clear_trouble_badges() -> void:
 
 
 func _sync_trouble_badges(state: Dictionary) -> void:
-	var troubles := town_troubles(state.get("society", {}))
+	var so: Dictionary = state.get("society", {})
+	if not so.has("groups") and so.has("trouble_key"):
+		var tkey := "%d|%s|%.3f|%d" % [int(so["trouble_key"]), str(main.region_view.active), _exaggeration(), village_sites.size()]
+		if tkey == _trouble_key:
+			return
+		var now_ms := Time.get_ticks_msec()
+		if _trouble_key != "" and not state.get("paused", false) and now_ms - _trouble_ms < 250:
+			return
+		_trouble_ms = now_ms
+		_trouble_key = tkey
+	var troubles := town_troubles(so)
 	for id in _trouble_badges.keys():
 		if not troubles.has(id):
 			(_trouble_badges[id]["button"] as Button).queue_free()
@@ -1147,14 +1184,21 @@ func _clear_names() -> void:
 
 # Routes between peoples that have met, and the traffic along trading ones.
 func _sync_routes(state: Dictionary) -> void:
-	var contacts: Array = state.get("society", {}).get("contacts", [])
-	var moves: Array = state.get("society", {}).get("river_moves", [])
+	var so: Dictionary = state.get("society", {})
+	var moves: Array = so.get("river_moves", [])
 	var now_years: float = state.get("era_years", 0.0)  # sprint 12: society times count from the emergence
 	var close: bool = main.region_view.active
 	var fading := 0
 	for m in moves:
 		if now_years - float(m["years"]) <= 50.0:
 			fading = int(now_years / 5.0)
+	var contacts: Array = so.get("contacts", [])
+	if so.has("routes_visual_key"):
+		var fkey := "%d|%s|%.3f|%d|%d" % [int(so["routes_visual_key"]), str(close), _exaggeration(), moves.size(), fading]
+		if fkey == _route_fast_key and is_same(contacts, _route_contacts_ref):
+			return
+		_route_fast_key = fkey
+		_route_contacts_ref = contacts
 	var key := "%s|%.3f|%d|%d|" % [str(close), _exaggeration(), moves.size(), fading]
 	for c in contacts:
 		key += "%d-%d:%d:%d:%d:%d:%d|" % [c["a"], c["b"], c["state"], (c["path"] as PackedVector3Array).size(), int(c.get("current", true)),
@@ -1170,6 +1214,8 @@ func _sync_routes(state: Dictionary) -> void:
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
 	var lift := 25.0 * _exaggeration() / (_planet_km() * 1000.0)
+	var batch_dirs := PackedVector3Array()
+	var contact_spans: Array = []
 	for c in contacts:
 		if not c.get("current", true):
 			continue
@@ -1179,7 +1225,25 @@ func _sync_routes(state: Dictionary) -> void:
 		var pts := path
 		for pass_i in 2:
 			pts = _chaikin(pts)
-		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], pts, _exaggeration(), close)
+		contact_spans.append([c, batch_dirs.size(), pts.size()])
+		batch_dirs.append_array(pts)
+	var bed_spans: Array = []
+	for m in moves:
+		var age := now_years - float(m["years"])
+		var bed: PackedVector3Array = m.get("dried", PackedVector3Array())
+		if age > 50.0 or bed.size() < 2:
+			continue
+		var cbed := _chaikin(bed)
+		bed_spans.append([age, batch_dirs.size(), cbed.size()])
+		batch_dirs.append_array(cbed)
+	var all_placed := PackedVector3Array()
+	if not batch_dirs.is_empty():
+		all_placed = main.sim.surface_points(known[0], known[1], batch_dirs, _exaggeration(), close)
+	for entry in contact_spans:
+		var c: Dictionary = entry[0]
+		var b0: int = entry[1]
+		var cnt: int = entry[2]
+		var placed := all_placed.slice(b0, b0 + cnt)
 		for k in placed.size():
 			placed[k] = placed[k] + placed[k].normalized() * lift
 		var state_i: int = c["state"]
@@ -1194,12 +1258,11 @@ func _sync_routes(state: Dictionary) -> void:
 		var width_km := (0.9 if close else 2.4) * (1.0 if state_i == 0 else 1.45) * (1.0 + 0.30 * step_t if state_i == 1 else 1.0)
 		_uv_ribbon(placed, width_km, col, Vector2(float(state_i), route_flow(c, busy_01)), verts, cols, uvs, uv2s)
 	# A moved river's dry old bed, for half a century, fading.
-	for m in moves:
-		var age := now_years - float(m["years"])
-		var bed: PackedVector3Array = m.get("dried", PackedVector3Array())
-		if age > 50.0 or bed.size() < 2:
-			continue
-		var placed_bed: PackedVector3Array = main.sim.surface_points(known[0], known[1], _chaikin(bed), _exaggeration(), close)
+	for entry in bed_spans:
+		var age: float = entry[0]
+		var b0: int = entry[1]
+		var cnt: int = entry[2]
+		var placed_bed := all_placed.slice(b0, b0 + cnt)
 		for k in placed_bed.size():
 			placed_bed[k] = placed_bed[k] + placed_bed[k].normalized() * lift * 1.4
 		_uv_ribbon(placed_bed, 3.0 if close else 6.8, Color(0.86, 0.74, 0.52, 0.9 * (1.0 - age / 60.0)), Vector2(3.0, 0.0), verts, cols, uvs, uv2s)
@@ -1591,9 +1654,22 @@ static func ruin_drawn(m: Dictionary) -> bool:
 # Ruins as quiet broken rings from the regional zoom out, fading with age. They are redrawn when a
 # ruin's stage steps (a tenth of the way through the five), not every frame.
 func _sync_land_marks(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var close: bool = main.region_view.active
+	var places_on := close and places.active()
+	if _marks_mat != null:
+		_marks_mat.set_shader_parameter("places_on", 1.0 if places_on else 0.0)
+	var marks_src: Array = so.get("marks", [])
+	if so.has("marks_key"):
+		var era_bucket := int(floor(float(state.get("era_years", 0.0)) * 2.0))
+		var fkey := "%d|%d|%s|%s|%.3f" % [int(so["marks_key"]), era_bucket, str(close), str(places_on), _exaggeration()]
+		if fkey == _marks_fast_key and is_same(marks_src, _marks_arr_ref):
+			return
+		_marks_fast_key = fkey
+		_marks_arr_ref = marks_src
 	var marks: Array = []
 	var steps := PackedInt32Array()
-	for m in state.get("society", {}).get("marks", []):
+	for m in marks_src:
 		if ruin_drawn(m):
 			marks.append(m)
 			steps.append(int(m.cell))
@@ -1605,10 +1681,6 @@ func _sync_land_marks(state: Dictionary) -> void:
 		_mark_list = []
 		_mark_points = PackedVector3Array()
 		return
-	var close: bool = main.region_view.active
-	var places_on := close and places.active()
-	if _marks_mat != null:
-		_marks_mat.set_shader_parameter("places_on", 1.0 if places_on else 0.0)
 	var key := "%d|%s|%s|%.3f|%d" % [marks.size(), str(close), str(places_on), _exaggeration(), hash(steps)]
 	if key == _marks_key:
 		return
@@ -1640,12 +1712,22 @@ func _sync_land_marks(state: Dictionary) -> void:
 # The places the pointer can find a ruin at, close up where they are drawn (PlacesView sets a ruin
 # beside a living place); kept for the tip and the click.
 func _sync_old_sites(state: Dictionary) -> void:
+	var so: Dictionary = state.get("society", {})
+	var close: bool = main.region_view.active
+	var rser: int = places.ruin_serial if places != null else 0
+	var marks_src: Array = so.get("marks", [])
+	if so.has("marks_key"):
+		var era_bucket := int(floor(float(state.get("era_years", 0.0)) * 2.0))
+		var fkey := "%d|%d|%s|%.3f|%d" % [int(so["marks_key"]), era_bucket, str(close), _exaggeration(), rser]
+		if fkey == _sites_fast_key and is_same(marks_src, _sites_marks_ref):
+			return
+		_sites_fast_key = fkey
+		_sites_marks_ref = marks_src
 	var sites: Array = []
-	for m in state.get("society", {}).get("marks", []):
+	for m in marks_src:
 		if ruin_drawn(m):
 			sites.append(m)
-	var close: bool = main.region_view.active
-	var key := "%s|%.3f|%d" % [str(close), _exaggeration(), places.ruin_serial if places != null else 0]
+	var key := "%s|%.3f|%d" % [str(close), _exaggeration(), rser]
 	var same := sites.size() == _site_list.size()
 	if same and key == _sites_key:
 		for i in sites.size():
@@ -2274,6 +2356,7 @@ func _route_info(c: Dictionary, names: Dictionary) -> Dictionary:
 
 var _drift: Array = []            # [{badge: Control, anchor: Vector3, info: Dictionary}]
 var _drift_key := ""
+var _drift_fast_key := ""
 
 
 # Villages out of touch with the rest of their people that already live
@@ -2281,6 +2364,11 @@ var _drift_key := ""
 # way of life, salt, a remembered habit). The pointer on it says since when.
 func _sync_drift(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
+	if so.has("drifting_key"):
+		var fkey := "%d|%s|%.3f" % [int(so["drifting_key"]), str(main.region_view.active), _exaggeration()]
+		if fkey == _drift_fast_key:
+			return
+		_drift_fast_key = fkey
 	var drifting: Array = main.sim.get_drifting_groups() if so.drifting_group_count > 0 else []
 	drifting.sort_custom(func(a, b): return float(a["population"]) > float(b["population"]))
 	# One mark a drifting cluster: the biggest village, none within 400 km of another.
@@ -2362,11 +2450,21 @@ func _sync_war(state: Dictionary) -> void:
 	if _war_lines == null:
 		_war_lines = _shader_mesh_instance("WarLines", _war_mat)
 	var so: Dictionary = state.get("society", {})
+	var close: bool = main.region_view.active
+	var contacts_src: Array = so.get("contacts", [])
+	if so.has("war_count") and int(so["war_count"]) == 0 and is_same(contacts_src, _war_contacts_ref) \
+			and _war_badges.is_empty() and _war_lines.mesh == null:
+		return
+	if so.has("contacts_key"):
+		var fkey := "%d|%s|%.3f|%d" % [int(so["contacts_key"]), str(close), _exaggeration(), int(so.get("land_use_key", 0))]
+		if fkey == _war_fast_key and is_same(contacts_src, _war_contacts_ref):
+			return
+		_war_fast_key = fkey
+		_war_contacts_ref = contacts_src
 	var wars: Array = []
-	for c in so.get("contacts", []):
+	for c in contacts_src:
 		if c.get("war", false) and c.get("current", true):
 			wars.append(c)
-	var close: bool = main.region_view.active
 	var key := "%s|%.3f|" % [str(close), _exaggeration()]
 	for c in wars:
 		key += "%d-%d:%d:%d:%d:%d|" % [c["a"], c["b"], int(c["war_cells"]), int(c["war_seasons"]),

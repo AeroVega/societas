@@ -38,6 +38,8 @@ var _ranges_key := ""
 var _town_paths := {}  # gid -> {serial, import_pts, import_lifts, local_routes, villager_routes, counts}
 var _last_cam := Vector3.ZERO
 var _last_forward := Vector3.ZERO
+var _gather_cam := Vector3.ZERO
+var _gather_forward := Vector3.ZERO
 var _last_phase := -1.0
 var _last_serial := -1
 var _last_rk := ""
@@ -145,6 +147,8 @@ func forget_layout() -> void:
 	_cached_serial = -1
 	_cached_geo = ""
 	_last_phase = -1.0
+	_gather_cam = Vector3.ZERO
+	_gather_forward = Vector3.ZERO
 	_town_paths.clear()
 
 
@@ -215,17 +219,21 @@ func _update(delta: float) -> void:
 				_town_paths.erase(gid)
 
 	var cp := cam.global_position
+	var fwd := cam.global_basis.z
 	if not moving and _last_phase == _phase and _last_serial == places.layouts_serial \
 			and _last_rk == rk and _last_geo == geo and cp.distance_to(_last_cam) * planet_km < 13.0 * rs \
-			and cam.global_basis.z.dot(_last_forward) > CameraCull.TURN_DOT:
+			and fwd.dot(_last_forward) > CameraCull.TURN_DOT:
 		return
 	var planes := cam.get_frustum()
 	var sea: float = 1.0 + float(main.state.params.ocean_level_m) * exag / (planet_km * 1000.0)
-	if _last_phase < 0.0 or _last_serial != places.layouts_serial or rk != _last_rk or geo != _last_geo \
-			or cp != _last_cam or planes != _candidate_planes:
+	var cam_moved := _gather_cam == Vector3.ZERO or cp.distance_to(_gather_cam) * planet_km >= 10.0 * rs \
+			or fwd.dot(_gather_forward) <= CameraCull.TURN_DOT
+	if _last_phase < 0.0 or _last_serial != places.layouts_serial or rk != _last_rk or geo != _last_geo or cam_moved:
 		_candidate_planes = planes
 		_last_cam = cp
-		_last_forward = cam.global_basis.z
+		_last_forward = fwd
+		_gather_cam = cp
+		_gather_forward = fwd
 		_last_serial = places.layouts_serial
 		_last_rk = rk
 		_last_geo = geo

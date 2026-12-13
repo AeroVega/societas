@@ -412,6 +412,14 @@ func _fetch(job: Dictionary) -> Dictionary:
 	var out: Dictionary = main.sim.prepare_trade_view(job["now"], SHOWN_CLOSED_YEARS,
 		job["known"][0], job["known"][1], job["exaggeration"], job["lift"],
 		true, job["band"], job["land_serial"], job["grid_generation"])
+	var arrays: Array = out.get("line_arrays", [])
+	if not arrays.is_empty():
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out["line_mesh"] = mesh
+	else:
+		out["line_mesh"] = null
+	out.erase("line_arrays")
 	out["serial"] = job["serial"]
 	return out
 
@@ -433,7 +441,7 @@ func _apply_fetch(out: Dictionary) -> void:
 	var band: int = view.zoom_band()
 	_lines_band = band
 	if band == int(out.get("band", -1)):
-		_set_lines(out.get("line_arrays", []))
+		_lines.mesh = out.get("line_mesh", null)
 	else:
 		_rebuild_lines(band, view._planet_km())
 
