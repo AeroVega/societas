@@ -107,6 +107,12 @@ const GOOD_LOCAL_KEYS := {0: "cargo/grain_local", 2: "cargo/fish_local", 4: "car
 const HUTS := [1, 3, 6, 10]
 const FIELDS := [3, 5, 8, 12]
 
+# A Wider World: the biomes (climate.h) that call for their own homes and craft.
+const COLD_BIOMES := [3, 4, 5]          # tundra, boreal forest, cold desert: pit houses, sledges
+const WET_BIOMES := [9, 14]             # temperate and tropical rainforest: stilt huts
+const TROPICAL_BIOMES := [12, 13, 14]   # savanna, seasonal and tropical forest: outrigger canoes
+const ARID_BIOMES := [5, 6, 10, 11]     # the deserts and shrubland: reed boats
+
 var main: Node
 var view: Node                      # the society view
 var _mmi := {}                      # "<family>/<variant>/<LOD>" -> MultiMeshInstance3D
@@ -357,8 +363,9 @@ func sync(state: Dictionary) -> void:
 
 
 func _geo(so: Dictionary) -> String:
-	return "%s|%.1f|%.3f|%d|%d" % [str(main.region_view.center), main.region_view.radius_km, main.globe.exaggeration_now,
-		int(so.get("land_serial", 0)), view.river_mask.serial]
+	# The planet's Otherworld key too: a planet turning strange (or Earth-like again) rebuilds its villages.
+	return "%s|%.1f|%.3f|%d|%d|%s" % [str(main.region_view.center), main.region_view.radius_km, main.globe.exaggeration_now,
+		int(so.get("land_serial", 0)), view.river_mask.serial, Otherworld.key(Otherworld.profile(main.state))]
 
 
 static func _pop_tier(g: Dictionary) -> int:
@@ -386,6 +393,234 @@ static func quarter_plan(pop_tier: int, plots: int, k: int) -> String:
 	if k % 4 == 2:
 		return "court"
 	return "row" if k % 4 == 0 or (plots >= 14 and k % 4 == 3) else ""
+
+
+# A Wider World: how much craft a village shows, 0 (simple) to 2 (skilled), from what the core
+# already says of it: the practices it uses, how its people decide (bands, elders, chiefs) and
+# its settlement level. All three are in the village's layout signature (SimCore::places_diff),
+# so a change of tier lays the village out again.
+static func craft_tier(g: Dictionary) -> int:
+	var used := int(g.get("practices", 0))
+	var score := int(g.get("polity", 0)) + clampi(int(g.get("level", 2)), 0, 3) - 1
+	for p in 5:
+		score += (used >> p) & 1
+	return 0 if score <= 1 else (2 if score >= 5 else 1)
+
+
+# The home a village's craft and land call for, in place of the one its size chose (the same
+# place, so the count of homes doesn't change). Simple villages dig pit houses in the cold and
+# raise stilt huts by rivers and in rainforest; skilled ones build two storeys on dressed stone;
+# between, some homes are longhouses (not in the crowded rings of the largest towns). `r` is the
+# home's own hash, 0..1. The people's roof form is applied after (_form).
+static func home_variant(vkey: String, craft: int, home_tier: int, biome: int, on_river: bool, r: float) -> String:
+	if vkey == "hut/settled":
+		if craft == 0 and biome in COLD_BIOMES and r < 0.7:
+			return "hut/pit"
+		if craft <= 1 and (on_river or biome in WET_BIOMES) and r < 0.5:
+			return "hut/stilt"
+		return vkey
+	if vkey == "town_house/timber" or vkey == "town_house/cottage" or vkey == "commons/lodge":
+		if craft == 2 and r < 0.55:
+			return "town_house/two_storey"
+		if craft <= 1 and home_tier <= 2 and r < 0.3:
+			return "town_house/longhouse"
+	return vkey
+
+
+# Built From the Land: the homes a village raises in the way its land and its people build, each
+# drawn from a building tradition (societas_art.py), in place of the one its size chose (the same
+# place, so the count of homes doesn't change). What the land gives decides the material: felt and
+# hide for those who follow their herds or the hunt, earth where the land is dry or the people
+# builds in mudbrick, fieldstone where timber is short, timber and thatch in the forests. A share
+# of the homes keeps the village's own kind, so a village mixes them. `wall` is the people's wall
+# (PeopleLook.Wall), `short_of_timber` the village's own (its "stone"), `way` its LifeWay
+# (0 foragers, 2 herders), `r` the home's own hash, 0..1.
+static func local_home(vkey: String, craft: int, biome: int, wall: int, short_of_timber: bool, way: int, r: float) -> String:
+	var hut := vkey == "hut/settled"
+	var house := vkey == "town_house/timber" or vkey == "town_house/cottage" or vkey == "commons/lodge"
+	if not hut and not house:
+		return vkey
+	if hut:
+		if way == 2 and biome in [5, 7] and r < 0.8:
+			return "hut/yurt"            # felt on the steppe
+		if (way == 0 or way == 2) and biome in [3, 4] and r < 0.75:
+			return "hut/hide_tent"       # hide in the north, for hunters and reindeer herders
+		if way == 0 and biome == 7 and r < 0.6:
+			return "hut/hide_tent"       # and on the plains, for hunters
+	if (biome in ARID_BIOMES or wall == PeopleLook.Wall.MUDBRICK) and biome not in [9, 13, 14]:
+		if hut:
+			return "hut/earth_dome" if r < 0.5 else vkey
+		if craft == 2 and r < 0.6:
+			return "town_house/windcatcher" if biome in [5, 6, 10] else "town_house/sahel"
+		return "town_house/adobe" if r < 0.7 else vkey
+	if (short_of_timber or wall == PeopleLook.Wall.STONE) and biome not in TROPICAL_BIOMES:
+		if hut:
+			return "hut/beehive" if r < 0.55 else vkey
+		return "town_house/fieldstone" if craft <= 1 and r < 0.6 else vkey
+	match biome:
+		12:   # savanna
+			if hut:
+				return "hut/rondavel" if r < 0.65 else vkey
+			return "town_house/sahel" if craft == 2 and r < 0.45 else vkey
+		13:   # seasonal forest
+			if hut:
+				return "hut/rondavel" if r < 0.4 else vkey
+			if craft == 2:
+				return "town_house/upswept" if r < 0.4 else vkey
+			return "town_house/saddle" if r < 0.25 else vkey
+		14:   # tropical rainforest: the great communal houses where craft is simple, saddle roofs as it grows
+			if hut:
+				return vkey
+			var communal: float = [0.45, 0.25, 0.0][craft]
+			if r < communal:
+				return "town_house/maloca"
+			return "town_house/saddle" if r < communal + 0.35 else vkey
+		9:    # temperate rainforest
+			return "town_house/plank" if house and r < 0.7 else vkey
+		8:    # temperate forest
+			return "town_house/upswept" if house and craft == 2 and r < 0.3 else vkey
+	return vkey
+
+
+# The granary a village keeps its harvest in: a raised barn in the wet tropics, clay bins under
+# thatch hats in the dry lands and the savanna, on staddle stones where the craft is skilled.
+static func local_granary(craft: int, biome: int, wall: int) -> String:
+	if biome in [13, 14]:
+		return "granary/rice_barn"
+	if biome in ARID_BIOMES or biome == 12 or wall == PeopleLook.Wall.MUDBRICK:
+		return "granary/mud_hat"
+	return "granary/staddle" if craft == 2 else "granary/settled"
+
+
+# Livestock: the herd a village keeps, by its land (each a pen with its herd in it, societas_art.py
+# "Livestock", in place of the plain pen, so the count of pens doesn't change): reindeer in the
+# north, two-humped camels in the cold deserts and dromedaries in the hot, horses, cattle and sheep
+# on the grasslands, goats in the dry hills, zebu in thorn kraals on the savanna, water buffalo and
+# pigs in the wet tropics, cattle, pigs and sheep in the forests; on high ground, yaks in the cold
+# and llamas in the warm. Per biome, [herd, the draw's upper bound] in order.
+const HERD_MIX := {
+	3: [["reindeer", 1.0]],
+	4: [["reindeer", 0.6], ["cattle", 0.8], ["horses", 1.0]],
+	5: [["bactrians", 0.55], ["sheep", 0.8], ["horses", 1.0]],
+	6: [["goats", 0.4], ["sheep", 0.75], ["bactrians", 1.0]],
+	7: [["horses", 0.35], ["cattle", 0.65], ["sheep", 1.0]],
+	8: [["cattle", 0.45], ["pigs", 0.7], ["sheep", 1.0]],
+	9: [["sheep", 0.4], ["cattle", 0.75], ["pigs", 1.0]],
+	10: [["camels", 0.6], ["goats", 1.0]],
+	11: [["goats", 0.45], ["sheep", 0.75], ["cattle", 1.0]],
+	12: [["zebu", 0.65], ["goats", 1.0]],
+	13: [["buffalo", 0.45], ["zebu", 0.75], ["pigs", 1.0]],
+	14: [["pigs", 0.5], ["buffalo", 1.0]],
+}
+const HIGH_HERDS := {3: "yak", 4: "yak", 5: "yak", 7: "yak", 8: "yak", 6: "llamas", 10: "llamas", 11: "llamas", 12: "llamas", 13: "llamas"}
+const HIGH_GROUND := 900.0     # metres: a village above it keeps the high ground's herd (as its fields terrace)
+const FARM_FOWL := 0.4         # of a farming village's pen, the share that keeps geese
+
+
+# The pen for a village's LifeWay `way` (2 herders), biome and height `h`; `r` the pen's hash, 0..1.
+static func local_pen(way: int, biome: int, h: float, r: float) -> String:
+	if way != 2:
+		if r < FARM_FOWL:
+			return "livestock_pen/geese"
+		r = (r - FARM_FOWL) / (1.0 - FARM_FOWL)
+	if h > HIGH_GROUND and HIGH_HERDS.has(biome) and r < 0.7:
+		return "livestock_pen/" + String(HIGH_HERDS[biome])
+	for entry in HERD_MIX.get(biome, []):
+		if r < float(entry[1]):
+			return "livestock_pen/" + String(entry[0])
+	return "livestock_pen/settled"
+
+
+# A home's scale (of the unit) by its model, low and high, for the homes whose size differs from
+# the one they replace: so each covers about the same ground.
+const HOME_SCALE := {
+	"town_house/longhouse": [0.74, 0.82], "town_house/two_storey": [0.84, 0.94],
+	"hut/earth_dome": [0.88, 1.0], "hut/rondavel": [0.9, 1.04], "hut/yurt": [0.88, 1.0], "hut/hide_tent": [0.92, 1.06],
+	"hut/beehive": [0.9, 1.04], "town_house/adobe": [0.82, 0.92], "town_house/sahel": [0.82, 0.92],
+	"town_house/windcatcher": [0.82, 0.92], "town_house/plank": [0.74, 0.82], "town_house/upswept": [0.76, 0.84],
+	"town_house/saddle": [0.78, 0.86], "town_house/maloca": [0.6, 0.66], "town_house/fieldstone": [0.86, 0.96],
+}
+const BOAT_SCALE := {"boats/cog": 0.7, "boats/dhow": 0.8, "boats/junk": 0.75, "boats/disc_raft": 1.3}
+
+
+# Otherworlds: on a planet unlike Earth (otherworld.gd) a share of a village's homes, its granaries
+# and its harbour's boats are built the planet's way, in place of the ones chosen above: pods on
+# long legs where gravity is light, homes dug in where it is heavy, spheres and sails in thick air,
+# packed cells where it is thin, vent mounds in the heat, ribbed and spiral towers in the cold,
+# rings and sun-wedges under a sun that never moves. Each biome leads with one, so lands differ.
+# `s` and `r` are the item's own hashes, 0..1.
+const ODD_HOME_SHARE := 0.55            # of the homes, at full strangeness
+const ODD_STORE_SHARE := 0.7
+const ODD_BOAT_SHARE := 0.6
+const ODD_HOME_SCALE := {
+	"hut/stilt_pod": [0.75, 0.85], "hut/sunken": [0.62, 0.7], "hut/orb": [0.72, 0.8], "hut/shell": [0.85, 0.95],
+	"hut/ribcage": [0.95, 1.05], "hut/ring": [0.62, 0.7],
+	"town_house/disc_stack": [0.7, 0.78], "town_house/buttress_dome": [0.5, 0.55], "town_house/membrane": [0.66, 0.72],
+	"town_house/chimney_mound": [0.86, 0.94], "town_house/cellular": [0.7, 0.78], "town_house/sun_catcher": [0.72, 0.8],
+	"town_house/helix": [0.9, 0.98],
+}
+const GRANARY_SCALE := {"granary/pod_mast": 0.72}
+
+
+static func odd_home(vkey: String, ow: Dictionary, biome: int, s: float, r: float) -> String:
+	var hut := vkey == "hut/settled"
+	if not hut and vkey not in ["town_house/timber", "town_house/cottage", "commons/lodge"]:
+		return vkey
+	var odd := Otherworld.pick(Otherworld.HUTS if hut else Otherworld.HOUSES, "huts" if hut else "houses", ow, ODD_HOME_SHARE, s, r, biome)
+	return odd if odd != "" else vkey
+
+
+const ODD_HERD_SHARE := 0.7
+
+
+# A pen of the planet's own beasts in place of an Earth herd (a worn, empty pen stays as it is).
+static func odd_pen(pkey: String, ow: Dictionary, biome: int, s: float, r: float) -> String:
+	if pkey == "livestock_pen/worn":
+		return pkey
+	var odd := Otherworld.pick(Otherworld.HERDS, "herds", ow, ODD_HERD_SHARE, s, r, biome)
+	return odd if odd != "" else pkey
+
+
+static func odd_granary(gkey: String, ow: Dictionary, biome: int, s: float, r: float) -> String:
+	var odd := Otherworld.pick(Otherworld.GRANARIES, "granaries", ow, ODD_STORE_SHARE, s, r, biome)
+	return odd if odd != "" else gkey
+
+
+# Rowing boats stay rowing boats; the others may be the planet's own craft.
+static func odd_boat(bkey: String, ow: Dictionary, biome: int, s: float, r: float) -> String:
+	if bkey == "boats/rowing":
+		return bkey
+	var odd := Otherworld.pick(Otherworld.BOATS, "boats", ow, ODD_BOAT_SHARE, s, r, biome)
+	return odd if odd != "" else bkey
+
+
+# The craft at a harbour, by its village's craft and its coast: kayaks, dugouts, reed boats and
+# outriggers where the craft is simple, the plank boats between, and a ship leading a skilled
+# port's boats: a dhow on the dry and savanna coasts, a junk on the tropical forest coasts, a cog
+# elsewhere. `k` is the boat's place in the harbour's row, `r` its hash, 0..1.
+static func harbour_boat(base: String, craft: int, biome: int, k: int, r: float) -> String:
+	if craft == 2:
+		if k != 0 or base != "boats/moored":
+			return base
+		if biome in ARID_BIOMES or biome == 12:
+			return "boats/dhow"
+		return "boats/junk" if biome in [13, 14] else "boats/cog"
+	var local := 0.8 if craft == 0 else 0.45
+	if biome in [3, 4] and r < local:
+		return "boats/kayak"
+	if biome in TROPICAL_BIOMES and r < local:
+		return "boats/outrigger"
+	if biome in ARID_BIOMES and r < local:
+		return "boats/reed"
+	return "boats/dugout" if craft == 0 else base
+
+
+# The cart on a harbour's quay: a travois (a sledge in the cold) where the craft is simple, an ox
+# cart where it is skilled, the handcart between.
+static func harbour_cart(craft: int, biome: int) -> String:
+	if craft == 0:
+		return "vehicles/sledge" if biome in COLD_BIOMES else "vehicles/travois"
+	return "vehicles/ox_cart" if craft == 2 else "vehicles/handcart"
 
 
 static func _good_bucket(v: float) -> int:
@@ -482,7 +717,8 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 		_biomes = main.sim.get_texture_b()
 	_ctx = {"prepare": true, "unit": SceneryAssets.KM_PER_M * PLACE_SCALE / _planet_km, "biomes": _biomes, "activity": {},
 		"sim": main.sim, "known": view._known(), "exag": main.globe.exaggeration_now, "rivers": view.river_mask,
-		"sea": float(state.params.ocean_level_m), "focus": _focus, "geo": geo, "look": view.people_look.layout_copy()}
+		"sea": float(state.params.ocean_level_m), "focus": _focus, "geo": geo, "look": view.people_look.layout_copy(),
+		"otherworld": Otherworld.profile(state)}
 	_publish_at = Time.get_ticks_msec() + (100 if _chunks.is_empty() else PUBLISH_MS)
 	# The jobs run from the next frame (_process).
 
@@ -819,6 +1055,9 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var rot := _hash(id, 1) * TAU
 	var home: int = g.get("home", Home.LEGACY)
 	var pid := int(g.get("people", -1))   # whose look the buildings take (people_look.gd)
+	var craft := craft_tier(g)
+	var people_wall: int = _ctx.look.wall_kind(pid)       # the people's building material
+	var short_of_timber := int(g.get("stone", 0)) != 0      # the village builds in stone for want of timber
 	# Before the first village: a band's or camp's fire is what makes a place lived in.
 	var flags := FOOD | (INHABITED if home == Home.LEGACY or g.get("hearth", false) else 0)
 	if home != Home.LEGACY:
@@ -923,6 +1162,16 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 				hscale = unit * lerpf(0.84, 0.94, _hash(id, k))
 			elif k % 3 != 2 and _ctx.look.roof_form(pid) == PeopleLook.Roof.GABLE:
 				vkey = "commons/lodge"
+		var hv := odd_home(vkey, _ctx.otherworld, biome, _hash(id, k + 433), _hash(id, k + 457))
+		if hv == vkey:
+			hv = local_home(vkey, craft, biome, people_wall, short_of_timber, way, _hash(id, k + 389))
+		if hv == vkey:
+			hv = home_variant(vkey, craft, home_tier, biome, bool(g.get("on_river", false)), _hash(id, k + 211))
+		if hv != vkey:
+			vkey = hv
+			var sc: Array = HOME_SCALE.get(vkey, ODD_HOME_SCALE.get(vkey, []))
+			if not sc.is_empty():
+				hscale = unit * lerpf(sc[0], sc[1], _hash(id, k))
 		if home_tier >= 1 and g.get("farming", false) and k % 2 == 0:
 			var garden := Vector2.from_angle(a + 0.21) * (r + 0.62)
 			items.append([chunk, _item("commons/garden", c, f, garden.x, garden.y,
@@ -959,13 +1208,20 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		for k in n_gran:
 			var a := rot + PI + 0.65 * k
 			var r := ring + 0.95
-			items.append([chunk, _fed(_item("granary/" + ("worn" if empty else "settled"), c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + k, flags), id)])
-	# Pens where they herd (and one at a farming village of some size).
+			var gkey := "granary/worn" if empty else odd_granary(local_granary(craft, biome, people_wall), _ctx.otherworld, biome,
+				_hash(id, k + 461), _hash(id, k + 467))
+			items.append([chunk, _fed(_item(gkey, c, f, cos(a) * r, sin(a) * r, unit * float(GRANARY_SCALE.get(gkey, 1.0)), a, cell, biome, id + k, flags), id)])
+	# Pens where they herd (and one at a farming village of some size), each with the village's herd
+	# in it: most of a village's pens keep its main herd, the rest another of its land's.
 	var n_pens: int = [1, 2, 3, 4][level] if way == 2 else (1 if home == Home.LEGACY and way == 1 and level >= 2 else 0)
 	for k in n_pens:
 		var a := rot + 2.2 + 1.0 * k
 		var r := ring + 1.95 + 0.55 * k
-		items.append([chunk, _item("livestock_pen/" + ("worn" if empty else "settled"), c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 7 * k, 0)])
+		var pkey := "livestock_pen/worn"
+		if not empty:
+			var hr := _hash(id, 479) if k == 0 or _hash(id, k + 487) < 0.6 else _hash(id, k + 491)
+			pkey = odd_pen(local_pen(way, biome, h_here, hr), _ctx.otherworld, biome, _hash(id, k + 499), _hash(id, k + 503))
+		items.append([chunk, _item(pkey, c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 7 * k, 0)])
 	# Fields around farming villages, by the society's season; walls and terraces between some.
 	if way == 1:
 		var n_fields: int = FIELDS[level]
@@ -1399,6 +1655,7 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		toward: Vector2, e: Dictionary, unit: float, cell: int, biome: int, act: Dictionary, known: Array) -> void:
 	var side := Vector2(-toward.y, toward.x)
 	var busy := bool(e["busy"])
+	var craft := craft_tier(g) if not g.is_empty() else 1
 	var storm_closed := (not busy) and (bool(e["storm_closed"]) or bool(act.get("sea_closed_by_storm", false)))
 	var amount := float(e["amount"])
 	_ports[id] = "busy" if busy else "idle"
@@ -1469,7 +1726,9 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		var n_boats := clampi(1 + int(log(1.0 + maxf(amount, port_flow)) / log(10.0)), 1, 4)
 		for k in n_boats:
 			var bp := shore_pt + toward * (0.65 + 0.52 * k) + side * (0.78 if k % 2 == 0 else -0.78)
-			var b := _item("boats/moored", c, f, bp.x, bp.y, unit * 1.1, 0.0, -1, biome, id + k, float(BOB))
+			var bkey := odd_boat(harbour_boat("boats/moored", craft, biome, k, _hash(id, k + 307)), _ctx.otherworld, biome,
+				_hash(id, k + 331), _hash(id, k + 353))
+			var b := _item(bkey, c, f, bp.x, bp.y, unit * float(BOAT_SCALE.get(bkey, 1.1)), 0.0, -1, biome, id + k, float(BOB))
 			b.face = _offset(c, f, bp.x + toward.x, bp.y + toward.y)
 			b.lift_m = 0.2
 			items.append([chunk, b, true])
@@ -1496,7 +1755,8 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 				_face_neg_z(dw, dw.dir, pier_tip)
 				items.append([chunk, dw, true])
 			var hxy := quay_xy - toward * 0.35 + side * 0.55
-			var hc := _item("vehicles/handcart", c, f, hxy.x, hxy.y, unit * 1.05, 0.0, -1, biome, id + 35, 0.0)
+			var ckey := harbour_cart(craft, biome)
+			var hc := _item(ckey, c, f, hxy.x, hxy.y, unit * (0.8 if ckey == "vehicles/ox_cart" else 1.05), 0.0, -1, biome, id + 35, 0.0)
 			hc.lift_m = 0.62
 			_face_neg_z(hc, hc.dir, wh_pt)
 			items.append([chunk, hc, true])
@@ -1504,7 +1764,9 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		# Storm-closed / idle: zero crane, zero bobbing boats, boats drawn ashore tilted & still, empty skids on quay.
 		for k in 2:
 			var bp := shore_pt - toward * (1.05 + 0.35 * k) + side * beach_sign * (0.95 + 0.65 * k)
-			var b := _item("boats/rowing" if k == 0 else "boats/moored", c, f, bp.x, bp.y, unit, 0.0, -1, biome, id + k, 0.0)
+			var bkey := odd_boat(harbour_boat("boats/rowing" if k == 0 else "boats/moored", craft, biome, k + 1, _hash(id, k + 307)),
+				_ctx.otherworld, biome, _hash(id, k + 331), _hash(id, k + 353))
+			var b := _item(bkey, c, f, bp.x, bp.y, unit, 0.0, -1, biome, id + k, 0.0)
 			b.face = _offset(c, f, bp.x + side.x * beach_sign, bp.y + side.y * beach_sign)
 			b.tilt = 0.22
 			items.append([chunk, b, false])

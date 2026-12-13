@@ -168,6 +168,8 @@ func _initialize() -> void:
 	_check_town_assets_and_activity(sim)
 	_check_far_view_assets()
 	_check_landscape_assets()
+	_check_wider_world()
+	_check_otherworlds(state)
 	if _failures == 0:
 		print("PASS")
 		quit(0)
@@ -268,6 +270,231 @@ func _check_far_view_assets() -> void:
 		var r := float(p.get("scenery_range", 0.0))
 		_check(r > prev, "graphics preset %s has monotonic scenery_range (%.2f)" % [names[idx], r])
 		prev = r
+
+
+# A Wider World: the new species load at every band, every tree the mixes name exists, the new
+# homes and craft load (the two new house types in all four roof forms), and the craft tier picks them.
+func _check_wider_world() -> void:
+	var missing: Array[String] = []
+	for fam in ["tree_birch", "tree_willow", "tree_cypress", "tree_baobab", "tree_kapok"]:
+		for v in ["young", "mature", "old"]:
+			for band in ["LOD0", "LOD1", "CARD"]:
+				var m: Mesh = SceneryAssets.mesh("%s/%s/%s" % [fam, v, band])
+				if m == null or m.get_surface_count() == 0:
+					missing.append("%s/%s/%s" % [fam, v, band])
+	var scenery: GDScript = load("res://scripts/scenery_view.gd")
+	for biome in scenery.SWAPS:
+		for fam in scenery.SWAPS[biome]:
+			for e in scenery.SWAPS[biome][fam]:
+				for v in ["young", "mature", "old"]:
+					if SceneryAssets.mesh("%s/%s/LOD0" % [scenery.SPECIES[e[0]], v]) == null:
+						missing.append("SWAPS %d: %s" % [biome, scenery.SPECIES[e[0]]])
+	var kit := ["hut/pit", "hut/stilt", "granary/staddle", "boats/dugout", "boats/reed", "boats/outrigger", "boats/cog",
+		"vehicles/travois", "vehicles/sledge", "vehicles/ox_cart",
+		"hut/earth_dome", "hut/rondavel", "hut/yurt", "hut/hide_tent", "hut/beehive", "granary/mud_hat", "granary/rice_barn",
+		"town_house/adobe", "town_house/sahel", "town_house/windcatcher", "town_house/plank", "town_house/upswept",
+		"town_house/saddle", "town_house/maloca", "town_house/fieldstone", "boats/dhow", "boats/junk", "boats/kayak"]
+	for house in ["two_storey", "longhouse"]:
+		for suffix in ["", "_steep", "_flat", "_round"]:
+			kit.append("town_house/" + house + suffix)
+	for k in kit:
+		for band in ["LOD0", "LOD1"]:
+			if SceneryAssets.mesh("%s/%s" % [k, band]) == null:
+				missing.append("%s/%s" % [k, band])
+	_check(missing.is_empty(), "a wider world's trees, homes and craft load (%d models)" % (15 + kit.size()))
+	if not missing.is_empty():
+		print("    missing: ", ", ".join(PackedStringArray(missing)))
+	# The species ride through the fit as flag bits and are split out after it: every tree kept, bits cleared.
+	var row := func(flags: int) -> PackedFloat32Array:
+		var r := PackedFloat32Array()
+		r.resize(16)
+		r[15] = float(flags)
+		return r
+	var trees := {"tree_broadleaf/mature": row.call(128) + row.call(128 | (4 << scenery.SPECIES_SHIFT)) + row.call(128 | (2 << scenery.SPECIES_SHIFT)),
+		"tree_scrub/old": row.call(32), "grass/tuft": row.call(1 << scenery.SPECIES_SHIFT)}
+	scenery.split_species(trees)
+	var kept := 0
+	var clean := true
+	for k in trees:
+		var a: PackedFloat32Array = trees[k]
+		kept += a.size() / 16
+		for i in a.size() / 16:
+			if String(k).begins_with("tree_") and int(a[i * 16 + 15]) & scenery.SPECIES_MASK:
+				clean = false
+	_check(kept == 5 and clean and (trees["tree_baobab/mature"] as PackedFloat32Array).size() == 16
+		and (trees["tree_willow/mature"] as PackedFloat32Array).size() == 16 and (trees["tree_broadleaf/mature"] as PackedFloat32Array).size() == 16
+		and int((trees["tree_baobab/mature"] as PackedFloat32Array)[15]) == 128,
+		"tree species split out after the fit keep every tree and its own flags")
+	_check(scenery.species_of("tree_broadleaf", 12, 50.0, 0.1) == 4 and scenery.species_of("tree_broadleaf", 8, 1.0, 0.1) == 2
+		and scenery.species_of("tree_broadleaf", 8, 50.0, 0.9) == 0 and scenery.species_of("tree_palm", 14, 50.0, 0.0) == 0,
+		"each biome shows its species in place of its own trees")
+	# The fit keeps the first of two overlapping models: the species keys must not change the order
+	# of the families that are fitted, or other trees win the overlaps.
+	var models := []
+	var fitted := []
+	for k in SceneryAssets.keys():
+		var model := String(k).get_base_dir()
+		if model.begins_with("tree_") and not models.has(model):
+			models.append(model)
+			if not scenery.SPECIES.has(model.get_slice("/", 0)):
+				fitted.append(model)
+	var order: Array = scenery.fit_order(models)
+	_check(order.slice(0, fitted.size()) == scenery.fit_order(fitted) and order.size() == models.size(),
+		"the tree species leave the order the fit walks the trees in as it was")
+	var places: GDScript = load("res://scripts/places_view.gd")
+	var band_village :={"practices": 0, "polity": 0, "level": 1}
+	var chiefs_town := {"practices": 1 | 2 | 4, "polity": 2, "level": 3}
+	_check(places.craft_tier(band_village) == 0 and places.craft_tier({"practices": 1 | 4, "polity": 1, "level": 2}) == 1
+		and places.craft_tier(chiefs_town) == 2, "the craft tier reads practices, polity and level")
+	_check(places.home_variant("hut/settled", 0, 0, 3, false, 0.1) == "hut/pit"
+		and places.home_variant("hut/settled", 1, 0, 8, true, 0.1) == "hut/stilt"
+		and places.home_variant("town_house/cottage", 2, 2, 8, false, 0.1) == "town_house/two_storey"
+		and places.home_variant("town_house/cottage", 1, 3, 8, false, 0.1) == "town_house/cottage"
+		and places.home_variant("town_house/cottage", 2, 2, 8, false, 0.9) == "town_house/cottage",
+		"homes follow a village's craft and land, and keep their size's choice otherwise")
+	_check(places.harbour_boat("boats/moored", 2, 8, 0, 0.5) == "boats/cog" and places.harbour_boat("boats/moored", 0, 8, 0, 0.9) == "boats/dugout"
+		and places.harbour_boat("boats/moored", 1, 14, 1, 0.2) == "boats/outrigger" and places.harbour_boat("boats/rowing", 1, 8, 1, 0.2) == "boats/rowing"
+		and places.harbour_cart(0, 4) == "vehicles/sledge" and places.harbour_cart(2, 8) == "vehicles/ox_cart",
+		"a harbour's boats and cart follow its village's craft and coast")
+	# Built From the Land: every home, granary, boat and herd the land can call for has its model.
+	var chosen := {}
+	for biome in range(3, 15):
+		for craft in 3:
+			for wall in 4:
+				chosen[places.local_granary(craft, biome, wall)] = true
+				for way in 5:
+					for r in [0.05, 0.2, 0.3, 0.42, 0.5, 0.6, 0.75, 0.95]:
+						for vkey in ["hut/settled", "town_house/cottage", "commons/lodge"]:
+							chosen[places.local_home(vkey, craft, biome, wall, false, way, r)] = true
+							chosen[places.local_home(vkey, craft, biome, wall, true, way, r)] = true
+			for k in 2:
+				for r in [0.1, 0.9]:
+					chosen[places.harbour_boat("boats/moored", craft, biome, k, r)] = true
+		for way in 3:
+			for h in [100.0, 2000.0]:
+				for i in 20:
+					chosen[places.local_pen(way, biome, h, (float(i) + 0.5) / 20.0)] = true
+	var unbuilt: Array[String] = []
+	for key in chosen:
+		if not SceneryAssets.has(String(key) + "/LOD0") or not SceneryAssets.has(String(key) + "/LOD1"):
+			unbuilt.append(String(key))
+	_check(unbuilt.is_empty() and chosen.size() >= 37, "every home, granary, boat and herd the land calls for has its model (%d)" % chosen.size())
+	if not unbuilt.is_empty():
+		print("    no model: ", ", ".join(unbuilt))
+	var W: Dictionary = {"daub": 0, "timber": 1, "mudbrick": 2, "stone": 3}
+	_check(places.local_home("hut/settled", 1, 7, W.daub, false, 2, 0.3) == "hut/yurt"
+		and places.local_home("hut/settled", 0, 3, W.timber, false, 0, 0.3) == "hut/hide_tent"
+		and places.local_home("hut/settled", 1, 10, W.mudbrick, false, 3, 0.3) == "hut/earth_dome"
+		and places.local_home("town_house/cottage", 2, 10, W.mudbrick, false, 3, 0.3) == "town_house/windcatcher"
+		and places.local_home("town_house/cottage", 2, 12, W.daub, false, 3, 0.3) == "town_house/sahel"
+		and places.local_home("town_house/cottage", 1, 7, W.stone, false, 3, 0.3) == "town_house/fieldstone"
+		and places.local_home("hut/settled", 1, 8, W.daub, true, 3, 0.3) == "hut/beehive"
+		and places.local_home("town_house/cottage", 0, 14, W.daub, false, 3, 0.3) == "town_house/maloca"
+		and places.local_home("town_house/cottage", 2, 14, W.daub, false, 3, 0.3) == "town_house/saddle"
+		and places.local_home("town_house/cottage", 1, 9, W.timber, false, 3, 0.3) == "town_house/plank"
+		and places.local_home("town_house/cottage", 2, 8, W.timber, false, 3, 0.2) == "town_house/upswept"
+		and places.local_home("hut/settled", 1, 12, W.daub, false, 3, 0.3) == "hut/rondavel"
+		and places.local_home("town_house/cottage", 1, 8, W.daub, false, 3, 0.3) == "town_house/cottage"
+		and places.local_home("quarters/row", 1, 10, W.mudbrick, false, 3, 0.1) == "quarters/row",
+		"homes are built from what the land gives, and some keep the village's own kind")
+	_check(places.local_granary(1, 14, W.daub) == "granary/rice_barn" and places.local_granary(1, 10, W.mudbrick) == "granary/mud_hat"
+		and places.local_granary(2, 8, W.timber) == "granary/staddle" and places.local_granary(1, 8, W.daub) == "granary/settled"
+		and places.harbour_boat("boats/moored", 2, 10, 0, 0.5) == "boats/dhow" and places.harbour_boat("boats/moored", 2, 14, 0, 0.5) == "boats/junk"
+		and places.harbour_boat("boats/moored", 0, 3, 0, 0.3) == "boats/kayak",
+		"granaries and ships follow the land: rice barns, clay bins, dhows, junks and kayaks")
+	_check(places.local_pen(2, 3, 100.0, 0.5) == "livestock_pen/reindeer" and places.local_pen(2, 12, 100.0, 0.3) == "livestock_pen/zebu"
+		and places.local_pen(2, 10, 100.0, 0.3) == "livestock_pen/camels" and places.local_pen(2, 5, 100.0, 0.3) == "livestock_pen/bactrians"
+		and places.local_pen(2, 7, 2000.0, 0.3) == "livestock_pen/yak" and places.local_pen(2, 11, 2000.0, 0.3) == "livestock_pen/llamas"
+		and places.local_pen(2, 13, 100.0, 0.3) == "livestock_pen/buffalo" and places.local_pen(2, 7, 100.0, 0.2) == "livestock_pen/horses"
+		and places.local_pen(1, 8, 100.0, 0.1) == "livestock_pen/geese" and places.local_pen(2, 8, 100.0, 0.1) == "livestock_pen/cattle"
+		and places.local_pen(2, 1, 100.0, 0.5) == "livestock_pen/settled",
+		"herds follow the land: reindeer, zebu, camels, yaks and llamas on high ground, buffalo, horses, a farm's geese")
+
+
+# Otherworlds: a planet's traits from its gravity, air, warmth and sun; an Earth-like planet none (so
+# it looks as it did); every strange model the traits can call for loads; the trees and rocks swap
+# after the fit like the species, and villages build the planet's way only on a strange planet.
+func _check_otherworlds(seeded_state: Dictionary) -> void:
+	var O: GDScript = load("res://scripts/otherworld.gd")
+	var earth: Dictionary = O.from_planet(9.81, 1.0, 14.0, false)
+	var mild: Dictionary = O.from_planet(10.4, 1.2, 19.0, false)
+	var seeded: Dictionary = O.profile(seeded_state)
+	_check(int(earth.traits) == 0 and float(earth.strange) == 0.0 and int(mild.traits) == 0 and float(mild.strange) == 0.0
+		and int(seeded.traits) == 0 and float(seeded.strange) == 0.0,
+		"an Earth-like planet (and a new seeded one) is not strange")
+	var cases := [[O.from_planet(4.0, 1.0, 14.0, false), O.LOW_G], [O.from_planet(22.0, 1.0, 14.0, false), O.HIGH_G],
+		[O.from_planet(9.81, 6.0, 14.0, false), O.THICK], [O.from_planet(9.81, 0.08, 14.0, false), O.THIN],
+		[O.from_planet(9.81, 1.0, 42.0, false), O.HOT], [O.from_planet(9.81, 1.0, -22.0, false), O.COLD],
+		[O.from_planet(9.81, 1.0, 14.0, true), O.LOCKED]]
+	var traits_ok := true
+	for c in cases:
+		traits_ok = traits_ok and int(c[0].traits) == int(c[1]) and float(c[0].strange) >= 0.5
+	_check(traits_ok, "gravity, air, warmth and a locked sun each set their trait")
+	var missing: Array[String] = []
+	var scenery: GDScript = load("res://scripts/scenery_view.gd")
+	var trees := []
+	var rocks := []
+	var built := []
+	for pair in [[O.TREES, trees], [O.ROCKS, rocks], [O.HUTS, built], [O.HOUSES, built], [O.GRANARIES, built], [O.BOATS, built],
+			[O.HERDS, built]]:
+		for bit in pair[0]:
+			(pair[1] as Array).append_array(pair[0][bit])
+	trees.append_array(O.ODD["trees"])
+	rocks.append_array(O.ODD["rocks"])
+	for k in ["huts", "houses", "granaries", "boats", "herds"]:
+		built.append_array(O.ODD[k])
+	for fam in trees:
+		if not scenery.SPECIES.has(fam):
+			missing.append("SPECIES has no " + fam)
+		for v in ["young", "mature", "old"]:
+			for band in ["LOD0", "LOD1", "CARD"]:
+				if not SceneryAssets.has("%s/%s/%s" % [fam, v, band]):
+					missing.append("%s/%s/%s" % [fam, v, band])
+	for v in rocks:
+		if not scenery.SPECIES.has("oddrock/" + v):
+			missing.append("SPECIES has no oddrock/" + v)
+		for band in ["LOD0", "LOD1", "CARD"]:
+			if not SceneryAssets.has("oddrock/%s/%s" % [v, band]):
+				missing.append("oddrock/%s/%s" % [v, band])
+	for k in built:
+		for band in ["LOD0", "LOD1"]:
+			if not SceneryAssets.has("%s/%s" % [k, band]):
+				missing.append("%s/%s" % [k, band])
+	_check(missing.is_empty() and scenery.SPECIES.size() <= 32, "every growth, stone, home, store, boat and beast an otherworld calls for loads")
+	if not missing.is_empty():
+		print("    missing: ", ", ".join(PackedStringArray(missing)))
+	# The swap: only on a strange planet, never the spruce stands, and the stones too.
+	var low_g := {"traits": O.LOW_G, "strange": 1.0}
+	var hot := {"traits": O.HOT, "strange": 1.0}
+	var sp_odd: int = scenery.species_of("tree_broadleaf", 8, 50.0, 0.3, low_g, 0.1)
+	_check(scenery.species_of("tree_broadleaf", 12, 50.0, 0.1, earth, 0.0) == 4 and scenery.species_of("tree_broadleaf", 8, 50.0, 0.9, low_g, 0.9) == 0
+		and String(scenery.SPECIES[sp_odd]) in O.TREES[O.LOW_G] and scenery.species_of("tree_copse", 8, 50.0, 0.3, low_g, 0.0) == 0
+		and scenery.odd_rock_of(earth, 8, 0.0, 0.5) == 0 and scenery.SPECIES[scenery.odd_rock_of(hot, 10, 0.1, 0.5)] == "oddrock/shards",
+		"an otherworld's growths and stones replace a share of the trees and rocks, on a strange planet only")
+	var row := func(flags: int) -> PackedFloat32Array:
+		var r := PackedFloat32Array()
+		r.resize(16)
+		r[15] = float(flags)
+		return r
+	var shards: int = scenery.SPECIES.find("oddrock/shards")
+	var spire: int = scenery.SPECIES.find("tree_spire")
+	var items := {"boulders/slab": row.call(65536 | (shards << scenery.SPECIES_SHIFT)) + row.call(0),
+		"tree_palm/old": row.call(128 | (spire << scenery.SPECIES_SHIFT))}
+	scenery.split_species(items)
+	_check((items["boulders/slab"] as PackedFloat32Array).size() == 16 and (items["oddrock/shards"] as PackedFloat32Array).size() == 16
+		and int((items["oddrock/shards"] as PackedFloat32Array)[15]) == 65536 and (items["tree_spire/old"] as PackedFloat32Array).size() == 16
+		and (items["tree_palm/old"] as PackedFloat32Array).is_empty(),
+		"a strange stone or growth splits out after the fit to its own model, keeping its flags")
+	var places: GDScript = load("res://scripts/places_view.gd")
+	_check(places.odd_home("hut/settled", low_g, 8, 0.1, 0.3) == "hut/stilt_pod" and places.odd_home("town_house/cottage", low_g, 8, 0.1, 0.3) == "town_house/disc_stack"
+		and places.odd_home("hut/settled", earth, 8, 0.0, 0.3) == "hut/settled" and places.odd_home("hut/settled", low_g, 8, 0.9, 0.3) == "hut/settled"
+		and places.odd_home("quarters/row", low_g, 8, 0.0, 0.3) == "quarters/row" and places.odd_granary("granary/settled", hot, 8, 0.1, 0.3) == "granary/helix_silo"
+		and places.odd_boat("boats/rowing", hot, 8, 0.0, 0.3) == "boats/rowing" and places.odd_boat("boats/moored", hot, 8, 0.1, 0.3) == "boats/disc_raft"
+		and places.odd_boat("boats/moored", {}, 8, 0.0, 0.3) == "boats/moored"
+		and places.odd_pen("livestock_pen/sheep", low_g, 8, 0.1, 0.3) == "livestock_pen/stiltbacks"
+		and places.odd_pen("livestock_pen/worn", low_g, 8, 0.0, 0.3) == "livestock_pen/worn"
+		and places.odd_pen("livestock_pen/sheep", earth, 8, 0.0, 0.3) == "livestock_pen/sheep",
+		"villages build and herd the planet's way on a strange planet, and as before on an Earth-like one")
 
 
 # A Richer Landscape: every landscape family that has been exported loads every variant at every

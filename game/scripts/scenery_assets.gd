@@ -12,6 +12,12 @@ const KM_PER_M := 0.12
 
 const FAMILIES := {
 	"tree_copse": "trees", "tree_conifer": "trees", "tree_broadleaf": "trees", "tree_palm": "trees", "tree_scrub": "trees",
+	# A Wider World: more species for the biomes' tree mixes (scenery_view.gd PLANTS).
+	"tree_birch": "trees", "tree_willow": "trees", "tree_cypress": "trees", "tree_baobab": "trees", "tree_kapok": "trees",
+	# Otherworlds: growths and stones for planets unlike Earth (otherworld.gd; scenery_view.gd SPECIES).
+	"tree_spire": "trees", "tree_bladder": "trees", "tree_cushion": "trees", "tree_creeper": "trees", "tree_parasol": "trees",
+	"tree_puffball": "trees", "tree_lantern": "trees", "tree_crystal": "trees", "tree_pipes": "trees", "tree_corkscrew": "trees",
+	"tree_fan": "trees", "tree_hoop": "trees", "oddrock": "rocks",
 	"crop_field": "farm", "livestock_pen": "farm",
 	"hut": "buildings", "hall": "buildings", "granary": "buildings", "warehouse": "buildings",
 	"quarters": "buildings", "commons": "buildings", "workshop": "buildings", "town_house": "buildings",
@@ -30,7 +36,7 @@ const FAMILIES := {
 	"defences": "culture", "works": "culture", "shrines": "culture", "seats": "culture",
 }
 
-const ROCK_FAMILIES := ["boulders", "outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones"]
+const ROCK_FAMILIES := ["boulders", "outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones", "oddrock"]
 const COVER_FAMILIES := ["grass", "reeds", "shrub", "flowers", "cactus", "deadwood"]
 const LANDSCAPE_FAMILIES := ["outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones",
 	"grass", "reeds", "shrub", "flowers", "cactus", "deadwood"]
