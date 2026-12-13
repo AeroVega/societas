@@ -10,6 +10,8 @@
 #                        <dir>/overlay_regional.png
 #   --stage=recognition  up to four regional stills (0.08, 62, territory off) framed where two peoples'
 #                        villages are nearest: <dir>/meet_<a>_<b>.png
+#   --stage=herds        the herders' largest villages (up to four) close enough to see the herds in their
+#                        pens (0.004, tilt 48; 0.0022, tilt 38): <dir>/herds<group>_<near|nearer>.png
 # Both stages write <dir>/shots_<stage>.json: the camera of each shot, the villages within the frame's
 # reach (group, people, size, distance from the view's centre) and the peoples, with the simulation's own
 # grouping. Keep that file apart from the stills when they are shown to someone who must group them.
@@ -18,6 +20,8 @@ extends RefCounted
 const KM_PER_RADIUS := 6371.0
 const VIEWS := {"close": [0.008, 45.0], "mid": [0.03, 52.0], "regional": [0.08, 62.0]}
 const MAX_MEETINGS := 4
+const HERD_VIEWS := {"near": [0.004, 48.0], "nearer": [0.0022, 38.0]}
+const MAX_HERDS := 4
 
 var main: Node
 var tree: SceneTree
@@ -74,12 +78,44 @@ func run(main_node: Node, out_dir: String, save_path: String, stage: String) -> 
 				break
 			n += 1
 			await _shot("meet_%d_%d" % [m["a"], m["b"]], "recognition", m["at"], clampf(m["angle"] * 2.2, 0.08, 0.14), 62.0, 20.0, so)
+	elif stage == "herds":
+		var herders: Array = main.groups().filter(func(g): return int(g.get("way", 0)) == 2 and float(g["population"]) > 0.0)
+		herders.sort_custom(func(a, b): return float(a["population"]) > float(b["population"]))
+		var framed := {}
+		for i in mini(herders.size(), MAX_HERDS):
+			var g: Dictionary = herders[i]
+			for view in HERD_VIEWS:
+				await _shot("herds%d_%s" % [int(g["id"]), view], "herds", g["direction"], HERD_VIEWS[view][0], HERD_VIEWS[view][1], 20.0, so)
+				_record[-1]["pens_loaded"] = _pens_loaded()
+			# Each kind of herd standing near the village, framed on its first pen (once a kind). The
+			# places are read before any shot: the buffers change as the camera moves.
+			var places: PlacesView = main.society_view.places
+			var pens: Array = []
+			for key in _pens_loaded():
+				var kind := String(key).get_slice("/", 1)
+				if framed.has(kind) or not String(key).ends_with("LOD0"):
+					continue
+				framed[kind] = true
+				var inst: MultiMeshInstance3D = places._mmi[key]
+				pens.append([kind, (inst.global_transform * inst.multimesh.get_instance_transform(0).origin).normalized()])
+			for pen in pens:
+				await _shot("pen_" + String(pen[0]), "herds", pen[1], 0.0012, 40.0, 20.0, so)
 	else:
 		printerr("look shots: unknown stage ", stage)
 		return 1
 	_write_sidecar(stage, so, mains)
 	print("look shots done: stage %s, year %d" % [stage, int(main.state["era_years"]) + 1])
 	return 0
+
+
+# The pens in the loaded buffers: mesh key -> instances.
+func _pens_loaded() -> Dictionary:
+	var pens := {}
+	for key in main.society_view.places._mmi:
+		var n: int = (main.society_view.places._mmi[key] as MultiMeshInstance3D).multimesh.instance_count
+		if String(key).begins_with("livestock_pen/") and n > 0:
+			pens[key] = n
+	return pens
 
 
 # Each people's village with the most people (ties: the lower id), among the peoples that have villages.

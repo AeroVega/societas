@@ -492,6 +492,45 @@ static func local_granary(craft: int, biome: int, wall: int) -> String:
 	return "granary/staddle" if craft == 2 else "granary/settled"
 
 
+# Livestock: the herd a village keeps, by its land (each a pen with its herd in it, societas_art.py
+# "Livestock", in place of the plain pen, so the count of pens doesn't change): reindeer in the
+# north, two-humped camels in the cold deserts and dromedaries in the hot, horses, cattle and sheep
+# on the grasslands, goats in the dry hills, zebu in thorn kraals on the savanna, water buffalo and
+# pigs in the wet tropics, cattle, pigs and sheep in the forests; on high ground, yaks in the cold
+# and llamas in the warm. Per biome, [herd, the draw's upper bound] in order.
+const HERD_MIX := {
+	3: [["reindeer", 1.0]],
+	4: [["reindeer", 0.6], ["cattle", 0.8], ["horses", 1.0]],
+	5: [["bactrians", 0.55], ["sheep", 0.8], ["horses", 1.0]],
+	6: [["goats", 0.4], ["sheep", 0.75], ["bactrians", 1.0]],
+	7: [["horses", 0.35], ["cattle", 0.65], ["sheep", 1.0]],
+	8: [["cattle", 0.45], ["pigs", 0.7], ["sheep", 1.0]],
+	9: [["sheep", 0.4], ["cattle", 0.75], ["pigs", 1.0]],
+	10: [["camels", 0.6], ["goats", 1.0]],
+	11: [["goats", 0.45], ["sheep", 0.75], ["cattle", 1.0]],
+	12: [["zebu", 0.65], ["goats", 1.0]],
+	13: [["buffalo", 0.45], ["zebu", 0.75], ["pigs", 1.0]],
+	14: [["pigs", 0.5], ["buffalo", 1.0]],
+}
+const HIGH_HERDS := {3: "yak", 4: "yak", 5: "yak", 7: "yak", 8: "yak", 6: "llamas", 10: "llamas", 11: "llamas", 12: "llamas", 13: "llamas"}
+const HIGH_GROUND := 900.0     # metres: a village above it keeps the high ground's herd (as its fields terrace)
+const FARM_FOWL := 0.4         # of a farming village's pen, the share that keeps geese
+
+
+# The pen for a village's LifeWay `way` (2 herders), biome and height `h`; `r` the pen's hash, 0..1.
+static func local_pen(way: int, biome: int, h: float, r: float) -> String:
+	if way != 2:
+		if r < FARM_FOWL:
+			return "livestock_pen/geese"
+		r = (r - FARM_FOWL) / (1.0 - FARM_FOWL)
+	if h > HIGH_GROUND and HIGH_HERDS.has(biome) and r < 0.7:
+		return "livestock_pen/" + String(HIGH_HERDS[biome])
+	for entry in HERD_MIX.get(biome, []):
+		if r < float(entry[1]):
+			return "livestock_pen/" + String(entry[0])
+	return "livestock_pen/settled"
+
+
 # A home's scale (of the unit) by its model, low and high, for the homes whose size differs from
 # the one they replace: so each covers about the same ground.
 const HOME_SCALE := {
@@ -529,6 +568,17 @@ static func odd_home(vkey: String, ow: Dictionary, biome: int, s: float, r: floa
 		return vkey
 	var odd := Otherworld.pick(Otherworld.HUTS if hut else Otherworld.HOUSES, "huts" if hut else "houses", ow, ODD_HOME_SHARE, s, r, biome)
 	return odd if odd != "" else vkey
+
+
+const ODD_HERD_SHARE := 0.7
+
+
+# A pen of the planet's own beasts in place of an Earth herd (a worn, empty pen stays as it is).
+static func odd_pen(pkey: String, ow: Dictionary, biome: int, s: float, r: float) -> String:
+	if pkey == "livestock_pen/worn":
+		return pkey
+	var odd := Otherworld.pick(Otherworld.HERDS, "herds", ow, ODD_HERD_SHARE, s, r, biome)
+	return odd if odd != "" else pkey
 
 
 static func odd_granary(gkey: String, ow: Dictionary, biome: int, s: float, r: float) -> String:
@@ -1161,12 +1211,17 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			var gkey := "granary/worn" if empty else odd_granary(local_granary(craft, biome, people_wall), _ctx.otherworld, biome,
 				_hash(id, k + 461), _hash(id, k + 467))
 			items.append([chunk, _fed(_item(gkey, c, f, cos(a) * r, sin(a) * r, unit * float(GRANARY_SCALE.get(gkey, 1.0)), a, cell, biome, id + k, flags), id)])
-	# Pens where they herd (and one at a farming village of some size).
+	# Pens where they herd (and one at a farming village of some size), each with the village's herd
+	# in it: most of a village's pens keep its main herd, the rest another of its land's.
 	var n_pens: int = [1, 2, 3, 4][level] if way == 2 else (1 if home == Home.LEGACY and way == 1 and level >= 2 else 0)
 	for k in n_pens:
 		var a := rot + 2.2 + 1.0 * k
 		var r := ring + 1.95 + 0.55 * k
-		items.append([chunk, _item("livestock_pen/" + ("worn" if empty else "settled"), c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 7 * k, 0)])
+		var pkey := "livestock_pen/worn"
+		if not empty:
+			var hr := _hash(id, 479) if k == 0 or _hash(id, k + 487) < 0.6 else _hash(id, k + 491)
+			pkey = odd_pen(local_pen(way, biome, h_here, hr), _ctx.otherworld, biome, _hash(id, k + 499), _hash(id, k + 503))
+		items.append([chunk, _item(pkey, c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 7 * k, 0)])
 	# Fields around farming villages, by the society's season; walls and terraces between some.
 	if way == 1:
 		var n_fields: int = FIELDS[level]

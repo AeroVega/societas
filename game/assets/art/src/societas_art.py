@@ -6099,6 +6099,673 @@ def boat_wing_sail(p, lod):
             p.tube((sx, 0.0, 0.9), (0, -0.2, 9.0), 0.02, 0.02, 3, "rope", 0.85, cap=False)
 
 
+# --- Livestock: the herds peoples keep, in the pens their villages already have -------------
+#
+# Each pen variant is an enclosure built the way the people who keep that animal build one, with
+# a small herd standing in it; game/scripts/places_view.gd picks the pen by the village's land
+# (and, on a planet unlike Earth, by its traits) in place of the plain pen, so herds show with no
+# model added to the land. Thirteen are Earth's animals; six are beasts only another world would
+# breed. An animal is drawn in its own frame (x across, y forward along the spine, z up, metres
+# of life) and set in the pen at the figures' diorama scale, BEAST_SCALE times life. Everything a
+# herd's layout or an animal's pose draws comes from the plan, before any LOD branch, so LOD0 and
+# LOD1 stand the same herd in the same places.
+
+BEAST_SCALE = 1.3
+
+
+def _frame(cx, cy, rot, s=BEAST_SCALE, lift=0.0):
+    R = Matrix.Rotation(rot, 3, 'Z')
+    def F(x, y, z):
+        v = R @ Vector((x * s, y * s, z * s))
+        return Vector((cx + v.x, cy + v.y, v.z + lift))
+    F.s = s
+    return F
+
+
+def _ell(p, F, c, radii, slot, lod, pitch=0.0, seg=None, rough=0.0, lo=0.62, hi=1.0, sway=0.0):
+    # An ellipsoid in the animal's frame, pitched about x (nose up > 0), shaded belly to back.
+    from mathutils import noise
+    u, v = seg if seg else ((8, 5) if lod == 0 else (5, 3))
+    r = bmesh.ops.create_uvsphere(p.bm, u_segments=u, v_segments=v, radius=1.0)
+    Rx = Matrix.Rotation(pitch, 3, 'X')
+    c = Vector(c)
+    for vt in r["verts"]:
+        d = vt.co.copy()
+        k = 1.0 + (rough * noise.noise(d * 2.7 + c * 3.1) if rough else 0.0)
+        vt.co = F(*(Rx @ Vector((d.x * radii[0] * k, d.y * radii[1] * k, d.z * radii[2] * k)) + c))
+    zs = [vt.co.z for vt in r["verts"]]
+    z0, z1 = min(zs), max(zs)
+    return p.paint(p.faces_of(r["verts"]), slot, lambda co: lo + (hi - lo) * _clamp01((co.z - z0) / max(z1 - z0, 1e-3)),
+                   sway, True)
+
+
+def _head_seg(lod):
+    return (6, 4) if lod == 0 else (4, 3)
+
+
+def _limb(p, F, pts, r0, r1, lod, slot, shade=0.6, sway=0.0):
+    # A tapered limb (leg, neck, horn, tail) along points in the animal's frame.
+    s = F.s
+    _path_tube(p, [F(*q) for q in pts], r0 * s, r1 * s, 4 if lod == 0 else 3, slot, shade, sway)
+
+
+def _legs(p, F, lod, x, yf, yb, top, r, slot, shade=0.55, splay=0.0):
+    for y in (yf, yb):
+        for sx in (-1, 1):
+            _limb(p, F, [(sx * x, y, top), (sx * (x + splay), y, 0.0)], r, r * 0.7, lod, slot, shade)
+
+
+def _pair(p, F, lod, pts, r0, r1, slot, shade=0.85):
+    # A pair of horns, ears or antler beams: pts on the right side, mirrored to the left.
+    for sx in (-1, 1):
+        _limb(p, F, [(sx * q[0], q[1], q[2]) for q in pts], r0, r1, lod, slot, shade)
+
+
+def _herd(p, lod, beast, n, rng, coats, R=4.4, gap=2.6, keep=(), face=None, spread=0.9, scale=BEAST_SCALE, **kw):
+    # n animals at places in the pen at least `gap` apart, clear of `keep` circles (x, y, r), facing
+    # about one way (± spread), each with a coat from `coats`.
+    face = rng.uniform(0.0, math.tau) if face is None else face
+    placed = []
+    for _ in range(600):
+        if len(placed) == n:
+            break
+        a, d = rng.uniform(0.0, math.tau), R * math.sqrt(rng.random())
+        x, y = math.cos(a) * d, math.sin(a) * d
+        if any((x - q[0]) ** 2 + (y - q[1]) ** 2 < gap * gap for q in placed):
+            continue
+        if any((x - k[0]) ** 2 + (y - k[1]) ** 2 < k[2] ** 2 for k in keep):
+            continue
+        placed.append((x, y))
+    for x, y in placed:
+        rot = face + rng.uniform(-spread, spread)
+        coat = coats[rng.randrange(len(coats))]
+        beast(p, _frame(x, y, rot, scale), lod, coat, rng, **kw)
+    return placed
+
+
+def _graze(rng, share=0.4):
+    return rng.random() < share
+
+
+# The animals. `coat` is (main slot, second slot or None): a patch, a face, a mane.
+
+def cattle(p, F, lod, coat, rng, zebu=False):
+    # Cattle: a deep body on straight legs, short horns; the zebu of the hot lands with the hump on
+    # its shoulders, a dewlap under its throat, drooping ears and horns that sweep up.
+    main, patch = coat
+    graze = _graze(rng)
+    _ell(p, F, (0, 0, 1.0), (0.34 if zebu else 0.36, 0.92, 0.4), main, lod)
+    if patch:
+        _ell(p, F, (0, -0.35, 1.04), (0.38, 0.36, 0.37), patch, lod, seg=(8, 4) if lod == 0 else (5, 3))
+    if zebu:
+        _ell(p, F, (0, 0.52, 1.44), (0.17, 0.26, 0.27), main, lod, seg=_head_seg(lod))
+    _legs(p, F, lod, 0.2, 0.6, -0.62, 0.95, 0.085, main)
+    if graze:
+        _limb(p, F, [(0, 0.72, 1.08), (0, 1.0, 0.62)], 0.24, 0.17, lod, main, 0.7)
+        hc, pitch = (0, 1.08, 0.38), -1.25
+        hb = (0, 1.0, 0.6)
+    else:
+        _limb(p, F, [(0, 0.72, 1.1), (0, 1.02, 1.1)], 0.24, 0.18, lod, main, 0.75)
+        hc, pitch = (0, 1.24, 1.0), -0.5
+        hb = (0, 1.08, 1.17)
+    _ell(p, F, hc, (0.15, 0.3, 0.16), main, lod, pitch=pitch, seg=_head_seg(lod))
+    bx, by, bz = hb
+    if zebu:
+        _pair(p, F, lod, [(0.1, by, bz), (0.2, by + 0.02, bz + 0.15), (0.24, by - 0.04, bz + 0.38)], 0.045, 0.015, "cloth")
+        if lod == 0:
+            _pair(p, F, lod, [(0.12, by + 0.04, bz - 0.06), (0.26, by + 0.08, bz - 0.24)], 0.045, 0.03, main, 0.65)
+            p.tri(F(0, 0.8, 0.95), F(0, 1.06 if not graze else 0.98, 1.0 if not graze else 0.55), F(0, 0.88, 0.58), main, 0.6, both=True)
+    else:
+        _pair(p, F, lod, [(0.1, by, bz), (0.26, by + 0.04, bz + 0.04), (0.33, by + 0.1, bz + 0.16)], 0.045, 0.015, "cloth")
+    _limb(p, F, [(0, -0.88, 1.2), (0, -0.98, 0.45)], 0.03, 0.02, lod, main, 0.6)
+    if lod == 0:
+        _ell(p, F, (0, -0.98, 0.42), (0.05, 0.05, 0.1), "char", lod, seg=(4, 3))
+
+
+def buffalo(p, F, lod, coat, rng, wallow=False):
+    # Water buffalo: broad, low and dark, its horns great crescents swept back along its neck.
+    main, patch = coat
+    graze = _graze(rng, 0.3)
+    z = -0.55 if wallow else 0.0      # lying in the wallow, half sunk
+    _ell(p, F, (0, 0, 0.92 + z), (0.42, 0.95, 0.42), main, lod)
+    if not wallow:
+        _legs(p, F, lod, 0.23, 0.58, -0.6, 0.85, 0.1, main, 0.5)
+    hy, hz = (1.15, 0.45) if graze and not wallow else (1.2, 0.86 + z)
+    _limb(p, F, [(0, 0.72, 1.0 + z), (0, 1.02, hz + 0.05)], 0.26, 0.2, lod, main, 0.65)
+    _ell(p, F, (0, hy, hz), (0.17, 0.3, 0.17), main, lod, pitch=-0.25 if not graze else -1.0, seg=_head_seg(lod))
+    by, bz = hy - 0.1, hz + 0.16
+    _pair(p, F, lod, [(0.1, by, bz), (0.42, by - 0.02, bz - 0.02), (0.62, by - 0.22, bz + 0.1), (0.5, by - 0.4, bz + 0.26)],
+          0.075, 0.02, "rock", 0.8)
+    if patch and lod == 0:
+        _ell(p, F, (0, 0.85, 0.78 + z), (0.2, 0.18, 0.12), patch, lod, seg=(4, 3))   # the pale chevron at the throat
+    if not wallow:
+        _limb(p, F, [(0, -0.9, 1.1), (0, -1.0, 0.4)], 0.03, 0.02, lod, main, 0.55)
+
+
+def yak(p, F, lod, coat, rng):
+    # Yak: a hump of shoulder, a skirt of long hair hanging nearly to the ground, a bushy tail.
+    main, patch = coat
+    graze = _graze(rng, 0.5)
+    _ell(p, F, (0, 0, 1.0), (0.38, 0.85, 0.42), main, lod)
+    _ell(p, F, (0, 0.45, 1.28), (0.3, 0.38, 0.28), main, lod, seg=_head_seg(lod))
+    _ell(p, F, (0, -0.02, 0.66), (0.43, 0.9, 0.38), patch or main, lod, rough=0.14, lo=0.42, hi=0.75)
+    _legs(p, F, lod, 0.22, 0.52, -0.55, 0.5, 0.09, "char", 0.45)
+    hc = (0, 1.02, 0.42) if graze else (0, 1.04, 0.8)
+    _limb(p, F, [(0, 0.72, 1.0), (0, hc[1] - 0.1, hc[2] + 0.08)], 0.26, 0.2, lod, main, 0.6)
+    _ell(p, F, hc, (0.16, 0.26, 0.17), main, lod, pitch=-1.0 if graze else -0.55, seg=_head_seg(lod))
+    by, bz = hc[1] - 0.08, hc[2] + 0.16
+    _pair(p, F, lod, [(0.1, by, bz), (0.3, by + 0.02, bz + 0.05), (0.36, by + 0.06, bz + 0.3)], 0.05, 0.015, "cloth")
+    _ell(p, F, (0, -0.92, 0.82), (0.09, 0.09, 0.32), patch or main, lod, seg=(4, 3), rough=0.1)
+
+
+def sheep(p, F, lod, coat, rng):
+    # Sheep: a fleece on thin legs, the head small and dark or pale at its front.
+    wool, face = coat
+    graze = _graze(rng, 0.55)
+    _ell(p, F, (0, 0, 0.68), (0.3, 0.48, 0.3), wool, lod, rough=0.18, lo=0.7)
+    _legs(p, F, lod, 0.13, 0.28, -0.28, 0.46, 0.04, face, 0.5)
+    hc, pitch = ((0, 0.58, 0.3), -1.2) if graze else ((0, 0.56, 0.74), -0.5)
+    _ell(p, F, hc, (0.09, 0.17, 0.1), face, lod, pitch=pitch, seg=_head_seg(lod))
+    if lod == 0:
+        _pair(p, F, lod, [(0.06, hc[1] - 0.08, hc[2] + 0.06), (0.17, hc[1] - 0.1, hc[2] + 0.04)], 0.03, 0.02, face, 0.6)
+
+
+def goat(p, F, lod, coat, rng):
+    # Goat: lean and sure-footed, the tail cocked up, horns swept back, a beard.
+    main, patch = coat
+    graze = _graze(rng, 0.45)
+    _ell(p, F, (0, 0, 0.72), (0.2, 0.46, 0.24), main, lod)
+    if patch:
+        _ell(p, F, (0, 0.25, 0.74), (0.22, 0.24, 0.23), patch, lod, seg=_head_seg(lod))
+    _legs(p, F, lod, 0.11, 0.3, -0.3, 0.62, 0.04, main, 0.5)
+    if graze:
+        _limb(p, F, [(0, 0.36, 0.8), (0, 0.55, 0.42)], 0.1, 0.07, lod, main, 0.7)
+        hc, pitch = (0, 0.62, 0.28), -1.2
+    else:
+        _limb(p, F, [(0, 0.36, 0.82), (0, 0.52, 1.0)], 0.1, 0.07, lod, main, 0.75)
+        hc, pitch = (0, 0.62, 1.0), -0.5
+    _ell(p, F, hc, (0.08, 0.18, 0.09), main, lod, pitch=pitch, seg=_head_seg(lod))
+    by, bz = hc[1] - 0.08, hc[2] + 0.08
+    _pair(p, F, lod, [(0.04, by, bz), (0.07, by - 0.08, bz + 0.18), (0.1, by - 0.22, bz + 0.16)], 0.03, 0.01, "rock", 0.7)
+    _limb(p, F, [(0, -0.44, 0.85), (0, -0.52, 0.98)], 0.035, 0.02, lod, main, 0.8)
+    if lod == 0 and not graze:
+        _limb(p, F, [(0, hc[1] + 0.06, hc[2] - 0.1), (0, hc[1] + 0.06, hc[2] - 0.24)], 0.03, 0.01, "char", 0.5)
+
+
+def horse(p, F, lod, coat, rng):
+    # Horse: long legs, an arched neck with its mane, a flowing tail.
+    main, mane = coat
+    graze = _graze(rng, 0.4)
+    _ell(p, F, (0, 0, 1.25), (0.3, 0.78, 0.35), main, lod)
+    _legs(p, F, lod, 0.15, 0.52, -0.55, 1.15, 0.07, main, 0.5)
+    if graze:
+        neck = [(0, 0.6, 1.32), (0, 0.95, 0.8)]
+        hc, pitch = (0, 1.1, 0.4), -1.35
+        crest = [(0, 0.5, 1.5), (0, 0.92, 0.95)]
+    else:
+        neck = [(0, 0.6, 1.35), (0, 0.9, 1.85)]
+        hc, pitch = (0, 1.08, 1.78), -1.0
+        crest = [(0, 0.5, 1.52), (0, 0.84, 2.02)]
+    _limb(p, F, neck, 0.19, 0.12, lod, main, 0.75)
+    _ell(p, F, hc, (0.1, 0.3, 0.12), main, lod, pitch=pitch, seg=_head_seg(lod))
+    _limb(p, F, crest, 0.06, 0.04, lod, mane, 0.6)
+    _limb(p, F, [(0, -0.74, 1.45), (0, -0.86, 1.1), (0, -0.88, 0.62)], 0.08, 0.035, lod, mane, 0.6)
+    if lod == 0:
+        _pair(p, F, lod, [(0.05, crest[1][1] + 0.02, crest[1][2] - 0.02), (0.07, crest[1][1] + 0.06, crest[1][2] + 0.12)],
+              0.025, 0.01, main, 0.7)
+
+
+def camel(p, F, lod, coat, rng, humps=1, couched=False):
+    # Camel: the dromedary of the hot deserts with one hump, the shaggy bactrian of the cold
+    # deserts with two; standing, or couched with its legs folded under.
+    main, shag = coat
+    graze = False if couched else _graze(rng, 0.25)
+    z = 0.42 if couched else 1.65
+    _ell(p, F, (0, 0, z), (0.32, 0.72, 0.34), main, lod)
+    if humps == 1:
+        _ell(p, F, (0, -0.02, z + 0.3), (0.24, 0.38, 0.32), main, lod, seg=_head_seg(lod))
+    else:
+        for hy in (0.28, -0.32):
+            _ell(p, F, (0, hy, z + 0.28), (0.2, 0.22, 0.3), shag or main, lod, seg=_head_seg(lod), rough=0.1)
+    if couched:
+        for sx in (-1, 1):
+            _ell(p, F, (sx * 0.22, 0.1, 0.14), (0.14, 0.55, 0.14), main, lod, seg=(4, 3), lo=0.5, hi=0.8)
+        neck = [(0, 0.58, 0.52), (0, 0.9, 0.75), (0, 1.0, 1.3)]
+        hc = (0, 1.12, 1.35)
+    else:
+        _legs(p, F, lod, 0.17, 0.52, -0.55, 1.5, 0.065, main, 0.55)
+        if graze:
+            neck = [(0, 0.58, 1.6), (0, 1.05, 1.2), (0, 1.25, 0.6)]
+            hc = (0, 1.35, 0.42)
+        else:
+            neck = [(0, 0.58, 1.6), (0, 1.0, 1.3), (0, 1.22, 1.55), (0, 1.3, 1.95)]
+            hc = (0, 1.4, 2.0)
+    _limb(p, F, neck, 0.13, 0.08, lod, main, 0.75)
+    _ell(p, F, hc, (0.09, 0.24, 0.1), main, lod, pitch=-1.1 if graze else 0.05, seg=_head_seg(lod))
+    if humps == 2 and lod == 0:
+        _ell(p, F, (0, 0.72, z + 0.02 if couched else z - 0.1), (0.16, 0.2, 0.22), shag or main, lod, seg=(4, 3), rough=0.15)
+
+
+def llama(p, F, lod, coat, rng):
+    # Llama: woolly, a long upright neck, ears like bananas, coloured tassels in its ears.
+    main, patch = coat
+    tassel = rng.random() < 0.6
+    _ell(p, F, (0, 0, 1.0), (0.22, 0.5, 0.27), main, lod, rough=0.14)
+    if patch:
+        _ell(p, F, (0, -0.2, 1.04), (0.24, 0.26, 0.25), patch, lod, seg=_head_seg(lod))
+    _legs(p, F, lod, 0.12, 0.32, -0.32, 0.82, 0.05, main, 0.55)
+    _limb(p, F, [(0, 0.4, 1.06), (0, 0.5, 1.64)], 0.12, 0.09, lod, main, 0.8)
+    _ell(p, F, (0, 0.62, 1.68), (0.07, 0.17, 0.08), main, lod, pitch=-0.15, seg=_head_seg(lod))
+    _pair(p, F, lod, [(0.04, 0.53, 1.74), (0.07, 0.5, 1.9)], 0.025, 0.02, main, 0.8)
+    if lod == 0:
+        if tassel:
+            for sx in (-1, 1):
+                _ell(p, F, (sx * 0.08, 0.5, 1.92), (0.035, 0.035, 0.04), "paint", lod, seg=(4, 3))
+        _ell(p, F, (0, -0.5, 1.1), (0.05, 0.06, 0.08), main, lod, seg=(4, 3))
+
+
+def reindeer(p, F, lod, coat, rng):
+    # Reindeer: grey-brown with a pale ruff at the throat, antlers swept back and up.
+    main, ruff = coat
+    graze = _graze(rng, 0.5)
+    big = rng.random() < 0.6
+    _ell(p, F, (0, 0, 1.02), (0.24, 0.62, 0.3), main, lod)
+    _legs(p, F, lod, 0.13, 0.42, -0.42, 0.9, 0.05, main, 0.5)
+    if graze:
+        _limb(p, F, [(0, 0.48, 1.1), (0, 0.72, 0.55)], 0.16, 0.1, lod, main, 0.7)
+        hc, pitch = (0, 0.82, 0.35), -1.2
+    else:
+        _limb(p, F, [(0, 0.48, 1.12), (0, 0.72, 1.38)], 0.16, 0.1, lod, main, 0.75)
+        hc, pitch = (0, 0.86, 1.35), -0.55
+    _ell(p, F, (0, 0.58, 1.0 if not graze else 0.85), (0.15, 0.2, 0.2), ruff, lod, seg=_head_seg(lod), rough=0.1)
+    _ell(p, F, hc, (0.08, 0.22, 0.1), main, lod, pitch=pitch, seg=_head_seg(lod))
+    k = 1.0 if big else 0.6
+    bx, by, bz = 0.05, hc[1] - 0.1, hc[2] + 0.08
+    beam = [(bx, by, bz), (0.22 * k + bx, by - 0.08 * k, bz + 0.3 * k), (0.3 * k + bx, by - 0.3 * k, bz + 0.6 * k),
+            (0.2 * k + bx, by - 0.42 * k, bz + 0.88 * k)]
+    _pair(p, F, lod, beam if lod == 0 else [beam[0], beam[2], beam[3]], 0.035, 0.015, "bark", 0.7)
+    if lod == 0:
+        for t, (q, d) in enumerate(((beam[1], (0.02, 0.22, 0.12)), (beam[2], (0.06, 0.18, 0.16)))):
+            _pair(p, F, lod, [q, (q[0] + d[0] * k, q[1] + d[1] * k, q[2] + d[2] * k)], 0.02, 0.01, "bark", 0.7)
+    _ell(p, F, (0, -0.62, 1.1), (0.05, 0.05, 0.07), ruff, lod, seg=(4, 3))
+
+
+def pig(p, F, lod, coat, rng):
+    # Pig: round, low, a snout to the ground, ears flopped forward.
+    main, band = coat
+    graze = _graze(rng, 0.6)
+    _ell(p, F, (0, 0, 0.5), (0.27, 0.5, 0.27), main, lod)
+    if band:
+        _ell(p, F, (0, 0.18, 0.52), (0.29, 0.14, 0.28), band, lod, seg=_head_seg(lod))
+    _legs(p, F, lod, 0.14, 0.3, -0.3, 0.32, 0.06, main, 0.5)
+    hc, pitch = ((0, 0.56, 0.32), -0.6) if graze else ((0, 0.56, 0.46), -0.2)
+    _ell(p, F, hc, (0.16, 0.2, 0.16), main, lod, pitch=pitch, seg=_head_seg(lod))
+    sy, sz = hc[1] + 0.16, hc[2] - (0.12 if graze else 0.05)
+    _limb(p, F, [(0, sy, sz), (0, sy + 0.1, sz - (0.08 if graze else 0.02))], 0.07, 0.065, lod, "daub", 0.75)
+    if lod == 0:
+        for sx in (-1, 1):
+            p.tri(F(sx * 0.05, hc[1] - 0.04, hc[2] + 0.13), F(sx * 0.17, hc[1] - 0.06, hc[2] + 0.1),
+                  F(sx * 0.13, hc[1] + 0.1, hc[2] + 0.02), main, 0.75, both=True)
+        _limb(p, F, [(0, -0.5, 0.55), (0, -0.56, 0.62)], 0.02, 0.015, lod, main, 0.7)
+
+
+def goose(p, F, lod, coat, rng):
+    # A goose: a body, a long neck, an orange bill.
+    main, _ = coat
+    peck = _graze(rng, 0.4)
+    _ell(p, F, (0, 0, 0.28), (0.12, 0.22, 0.12), main, lod, seg=(6, 4) if lod == 0 else (4, 3))
+    top = (0, 0.24, 0.3) if peck else (0, 0.2, 0.56)
+    _limb(p, F, [(0, 0.14, 0.32), top], 0.04, 0.03, lod, main, 0.85)
+    _ell(p, F, top, (0.04, 0.07, 0.04), main, lod, seg=(4, 3))
+    if lod == 0:
+        _limb(p, F, [(0, top[1] + 0.05, top[2]), (0, top[1] + 0.12, top[2] - 0.02)], 0.02, 0.01, "paint", 0.9)
+
+
+# Beasts of other worlds. Each is a herd animal still (legs, a head that grazes, a coat that can be
+# shorn or milked) but built to a planet Earth's animals never had to live on.
+
+def stiltback(p, F, lod, coat, rng):
+    # Light gravity: a small barrel of a body held high on four legs bent like a harvestman's,
+    # its neck hanging all the way down to graze; fan ears for shedding heat.
+    main, band = coat
+    graze = _graze(rng, 0.6)
+    _ell(p, F, (0, 0, 2.6), (0.3, 0.5, 0.28), main, lod)
+    if lod == 0:
+        for y in (0.2, -0.15):
+            _ell(p, F, (0, y, 2.6), (0.31, 0.08, 0.29), band, lod, seg=(8, 4))
+    for sy in (-1, 1):
+        for sx in (-1, 1):
+            _limb(p, F, [(sx * 0.18, sy * 0.3, 2.5), (sx * 0.75, sy * 0.75, 3.0), (sx * 0.98, sy * 1.0, 0.0)], 0.045, 0.025, lod, band, 0.6)
+    if graze:
+        neck = [(0, 0.45, 2.65), (0, 1.05, 2.85), (0, 1.45, 2.2), (0, 1.55, 1.0), (0, 1.5, 0.35)]
+        hc, pitch = (0, 1.5, 0.2), -1.3
+    else:
+        neck = [(0, 0.45, 2.7), (0, 0.8, 3.25), (0, 0.95, 3.6)]
+        hc, pitch = (0, 1.08, 3.62), -0.2
+    _limb(p, F, neck if lod == 0 else [neck[0], neck[len(neck) // 2], neck[-1]], 0.08, 0.045, lod, main, 0.8)
+    _ell(p, F, hc, (0.08, 0.16, 0.08), main, lod, pitch=pitch, seg=_head_seg(lod))
+    if lod == 0:
+        for sx in (-1, 1):
+            a, b = F(sx * 0.05, hc[1] - 0.06, hc[2] + 0.04), F(sx * 0.3, hc[1] - 0.18, hc[2] + 0.2)
+            p.tri(a, b, F(sx * 0.26, hc[1] + 0.06, hc[2] + 0.1), "cloth", 0.85, both=True)
+
+
+def driftbag(p, F, lod, coat, rng):
+    # Thick air: a grazer that floats, a bag of gas the size of a cart with fins along its sides,
+    # browsing with the tendrils it trails; kept on a tether from a stake, like a kite.
+    main, vein = coat
+    h = 2.9 + 1.1 * rng.random()
+    lean = rng.uniform(-0.25, 0.25)
+    _ell(p, F, (0, 0, h), (0.65, 0.85, 0.55), main, lod, pitch=lean, lo=0.55, sway=0.25)
+    if lod == 0:
+        for y in (0.3, -0.2):
+            _ell(p, F, (0, y, h), (0.67, 0.1, 0.57), vein, lod, seg=(8, 4), pitch=lean, sway=0.25)
+    _ell(p, F, (0, 0.55, h - 0.42), (0.16, 0.18, 0.16), "daub", lod, seg=_head_seg(lod), sway=0.3)
+    for sx in (-1, 1):
+        p.tri(F(sx * 0.6, 0.4, h), F(sx * 1.15, -0.1, h + 0.05), F(sx * 0.62, -0.45, h), vein, 0.85, sway=0.5, both=True)
+    for k in range(5 if lod == 0 else 3):
+        a = k * math.tau / (5 if lod == 0 else 3)
+        x0, y0 = math.cos(a) * 0.2, 0.45 + math.sin(a) * 0.15
+        _limb(p, F, [(x0, y0, h - 0.5), (x0 * 1.4, y0 + 0.1, h - 1.2), (x0 * 1.6, y0 + 0.05, h - 1.9)], 0.035, 0.015, lod,
+              "daub", 0.7, sway=1.0)
+    p.tube(F(0.9, -0.7, -0.3), F(0.9, -0.7, 1.0), 0.07 * F.s, 0.05 * F.s, 4 if lod == 0 else 3, "timber", 0.7)
+    p.tube(F(0.9, -0.7, 0.95), F(0, -0.1, h - 0.52), 0.015 * F.s, 0.015 * F.s, 3, "rope", 0.8, cap=False)
+
+
+def shellback(p, F, lod, coat, rng):
+    # Heavy gravity: a low dome of shell on six stubby legs, its weight carried close to the
+    # ground; the head flat and wide, the eyes on stalks to see over the herd.
+    shell, skin = coat
+    _ell(p, F, (0, 0, 0.42), (0.85, 1.05, 0.5), shell, lod, lo=0.5)
+    _ell(p, F, (0, 0, 0.2), (0.92, 1.12, 0.17), skin, lod, lo=0.4, hi=0.7)
+    if lod == 0:
+        for k, y in enumerate((0.55, 0.15, -0.25, -0.62)):
+            _ell(p, F, (0, y, 0.86 - 0.04 * abs(k - 1.5)), (0.2, 0.17, 0.1), "rock", lod, seg=(5, 3))
+    for y in (0.6, 0.0, -0.6):
+        for sx in (-1, 1):
+            _limb(p, F, [(sx * 0.72, y, 0.25), (sx * 0.98, y + 0.05, 0.0)], 0.13, 0.11, lod, skin, 0.5)
+    _ell(p, F, (0, 1.05, 0.24), (0.32, 0.22, 0.12), skin, lod, seg=_head_seg(lod))
+    if lod == 0:
+        for sx in (-1, 1):
+            _limb(p, F, [(sx * 0.15, 1.05, 0.32), (sx * 0.24, 1.15, 0.78)], 0.03, 0.022, lod, skin, 0.7)
+            _ell(p, F, (sx * 0.24, 1.15, 0.8), (0.06, 0.06, 0.06), "char", lod, seg=(4, 3))
+
+
+def crawler(p, F, lod, coat, rng):
+    # Cold: a woolly crawler as long as a cart, its back in shaggy rolls of fleece, a pair of short
+    # legs under each roll, feelers at its blunt head. Shorn like a sheep.
+    wool, skin = coat
+    phase = rng.uniform(0.0, math.tau)
+    segs = [(0.22 * math.sin(i * 0.9 + phase), 1.0 - i * 0.4) for i in range(6)]
+    for i, (x, y) in enumerate(segs):
+        r = 0.38 - 0.03 * abs(i - 2)
+        _ell(p, F, (x, y, r + 0.05), (r, 0.27, r), wool, lod, rough=0.22, lo=0.55, seg=(7, 4) if lod == 0 else (4, 3))
+        if lod == 0 and i > 0:
+            for sx in (-1, 1):
+                _limb(p, F, [(x + sx * 0.25, y, 0.2), (x + sx * 0.38, y + 0.05, 0.0)], 0.05, 0.04, lod, skin, 0.45)
+    hx, hy = segs[0][0], 1.35
+    _ell(p, F, (hx, hy, 0.32), (0.22, 0.18, 0.2), skin, lod, seg=_head_seg(lod))
+    if lod == 0:
+        _pair(p, F, lod, [(0.08, hy + 0.1, 0.42), (0.22, hy + 0.4, 0.7), (0.3, hy + 0.55, 0.62)], 0.025, 0.01, "paint", 0.8)
+
+
+def sailback(p, F, lod, coat, rng):
+    # Heat: a two-legged grazer that walks with its long tail for balance and wears a tall sail of
+    # skin on its back, held up on spines, to shed the heat of its body.
+    main, sail = coat
+    graze = _graze(rng, 0.35)
+    _ell(p, F, (0, 0, 1.45), (0.3, 0.55, 0.34), main, lod, pitch=0.1)
+    _limb(p, F, [(0, -0.45, 1.45), (0, -1.1, 1.2), (0, -1.75, 0.75)], 0.17, 0.04, lod, main, 0.65)
+    for sx in (-1, 1):
+        _limb(p, F, [(sx * 0.2, 0.0, 1.3), (sx * 0.25, 0.28, 0.75), (sx * 0.22, -0.12, 0.3), (sx * 0.22, 0.06, 0.0)],
+              0.11, 0.05, lod, main, 0.55)
+    if graze:
+        _limb(p, F, [(0, 0.45, 1.55), (0, 0.8, 0.9)], 0.14, 0.1, lod, main, 0.7)
+        hc, pitch = (0, 0.92, 0.6), -1.2
+    else:
+        _limb(p, F, [(0, 0.45, 1.55), (0, 0.7, 1.85)], 0.14, 0.1, lod, main, 0.75)
+        hc, pitch = (0, 0.86, 1.9), -0.2
+    _ell(p, F, hc, (0.1, 0.24, 0.12), main, lod, pitch=pitch, seg=_head_seg(lod))
+    ys = (0.42, 0.21, 0.0, -0.21, -0.42)
+    hs = (0.7, 1.1, 1.3, 1.1, 0.7)
+    base = [F(0, y, 1.72 - 0.04 * abs(y) * 2) for y in ys]
+    tips = [F(0, y + 0.06, 1.72 + h) for y, h in zip(ys, hs)]
+    for k in range(4):
+        p.quad(base[k], base[k + 1], tips[k + 1], tips[k], sail, 0.85, both=True)
+    if lod == 0:
+        for b, t in zip(base, tips):
+            p.tube(b, t, 0.03 * F.s, 0.012 * F.s, 3, "bark", 0.7, cap=False)
+
+
+def bellows(p, F, lod, coat, rng):
+    # Thin air: a beast all chest, a barrel of lung on thick forelegs with small hindquarters,
+    # two flared trumpets of nostril to draw the thin air, and frilled fans at its throat.
+    main, frill = coat
+    _ell(p, F, (0, 0.1, 1.3), (0.55, 0.6, 0.6), main, lod)
+    _ell(p, F, (0, -0.6, 1.1), (0.3, 0.4, 0.32), main, lod, seg=_head_seg(lod))
+    for sx in (-1, 1):
+        _limb(p, F, [(sx * 0.3, 0.35, 1.0), (sx * 0.36, 0.42, 0.0)], 0.14, 0.11, lod, main, 0.55)
+        _limb(p, F, [(sx * 0.2, -0.65, 0.95), (sx * 0.22, -0.72, 0.0)], 0.09, 0.07, lod, main, 0.55)
+    _ell(p, F, (0, 0.72, 1.55), (0.18, 0.25, 0.18), main, lod, seg=_head_seg(lod))
+    for sx in (-1, 1):
+        p.tube(F(sx * 0.1, 0.85, 1.6), F(sx * 0.2, 1.25, 1.76), 0.06 * F.s, 0.16 * F.s, 6 if lod == 0 else 4, "cloth", 0.8, cap=False)
+        n = 4 if lod == 0 else 2
+        root = F(sx * 0.5, 0.35, 1.45)
+        for k in range(n):
+            a0 = 0.2 + 1.3 * k / n
+            a1 = 0.2 + 1.3 * (k + 1) / n
+            tip = lambda a: F(sx * (0.55 + 0.45 * math.cos(a)), 0.4, 1.45 + 0.45 * math.sin(a))
+            p.tri(root, tip(a0), tip(a1), frill, 0.85 - 0.1 * (k % 2), both=True)
+
+
+# The enclosures.
+
+def _thorn_ring(p, lod, R=5.8, gate=0.0):
+    # A kraal: cut thorn branches piled in a ring, a gap for the gate.
+    n = 18 if lod == 0 else 10
+    for k in range(n):
+        a = gate + (k + 0.5) / n * (math.tau - 0.7) + 0.35
+        c, t = Vector((math.cos(a) * R, math.sin(a) * R, 0.0)), Vector((-math.sin(a), math.cos(a), 0.0))
+        o = Vector((math.cos(a), math.sin(a), 0.0))
+        p.blob(c + Vector((0, 0, 0.15)), 0.75, 0, "bark", squash=0.45, rough=0.55, smooth=False, shade=0.5)
+        for j, side in enumerate((-1, 1) if lod == 0 else (1,)):
+            lean = o * (0.35 * side)
+            p.tube(c - t * 0.9 * side + Vector((0, 0, 0.1)), c + t * 0.7 * side + lean + Vector((0, 0, 1.05 - 0.2 * j)), 0.06, 0.015,
+                   3, "bark", 0.6, cap=False)
+
+
+def _fold(p, lod, R=5.8, gate=0.0, h=0.42, slot="stone"):
+    # A dry-stone fold: a ring of stones, a gap for the gate.
+    n = 22 if lod == 0 else 12
+    for k in range(n):
+        a = gate + (k + 0.5) / n * (math.tau - 0.6) + 0.3
+        p.stone((math.cos(a) * R, math.sin(a) * R, h * 0.8), (0.55 * 22 / n, 0.42, h), 8 if lod == 0 else 6, slot,
+                rot=a + math.pi / 2, sink=0.1)
+
+
+def _wattle(p, lod, R=5.6, h=0.85, gate=0.0, slot="thatch"):
+    # A woven wattle fence on stakes.
+    n = 16 if lod == 0 else 10
+    span = math.tau - 0.5
+    pts = [(math.cos(gate + 0.25 + span * k / n) * R, math.sin(gate + 0.25 + span * k / n) * R) for k in range(n + 1)]
+    for k in range(n):
+        (x0, y0), (x1, y1) = pts[k], pts[k + 1]
+        p.quad((x0, y0, 0.05), (x1, y1, 0.05), (x1, y1, h), (x0, y0, h), slot, 0.75, both=lod == 0)
+    if lod == 0:
+        for x, y in pts:
+            p.tube((x, y, -0.2), (x, y, h + 0.2), 0.06, 0.05, 4, "timber", 0.65)
+
+
+def _tether_line(p, lod, a, b):
+    # Two stakes and the rope between them that a herd is tied along.
+    for q in (a, b):
+        p.tube((q[0], q[1], -0.2), (q[0], q[1], 1.0), 0.08, 0.06, 4 if lod == 0 else 3, "timber", 0.7)
+    p.tube((a[0], a[1], 0.85), (b[0], b[1], 0.85), 0.025, 0.025, 3, "rope", 0.8, cap=False)
+
+
+def _mud(p, cx, cy, rx, ry, n=9, shade=0.4):
+    _poly(p, [(cx + math.cos(k * math.tau / n) * rx * (0.85 + 0.15 * math.sin(k * 2.1)),
+               cy + math.sin(k * math.tau / n) * ry * (0.85 + 0.15 * math.cos(k * 1.7)), 0.03) for k in range(n)], "soil", shade)
+
+
+def _hay(p, lod, x, y, r=0.8):
+    p.blob((x, y, 0.3), r, 1 if lod == 0 else 0, "grain", squash=0.55, rough=0.2, smooth=False)
+
+
+def herd_pen(p, lod, kind):
+    rng = p.plan(7)
+    if kind == "cattle":
+        # A railed pen with its shelter and trough (the plain pen's), four cattle of mixed coats.
+        pen(p, lod, 0)
+        _herd(p, lod, cattle, 4, rng, [("bark", None), ("char", None), ("char", "cloth"), ("cloth", "bark"), ("timber", None)],
+              keep=[(3.0, 3.6, 3.2), (-2.0, -1.5, 1.8)])
+    elif kind == "zebu":
+        # A thorn kraal as the herders of the savanna build them, a calf pen of stakes inside.
+        _thorn_ring(p, lod)
+        for k in range(8 if lod == 0 else 5):
+            a = k / (8 if lod == 0 else 5) * math.tau
+            p.tube((2.6 + math.cos(a) * 1.0, -2.4 + math.sin(a) * 1.0, -0.2), (2.6 + math.cos(a) * 1.0, -2.4 + math.sin(a) * 1.0, 0.9),
+                   0.05, 0.04, 3, "bark", 0.6)
+        _herd(p, lod, cattle, 5, rng, [("cloth", None), ("stone", None), ("grain", None), ("cloth", "char"), ("timber", None)],
+              keep=[(2.6, -2.4, 1.6)], zebu=True)
+    elif kind == "buffalo":
+        # Low rails round a mud wallow, one beast lying in it.
+        fence_ring(p, lod, 6.0, 12 if lod == 0 else 8, gaps=(0,), rails=1)
+        _mud(p, -1.2, 0.8, 2.4, 1.8)
+        buffalo(p, _frame(-1.3, 0.7, rng.uniform(0, math.tau)), lod, ("char", None), rng, wallow=True)
+        _herd(p, lod, buffalo, 3, rng, [("char", None), ("rock", None), ("char", "stone")], keep=[(-1.2, 0.8, 2.6)], gap=3.0)
+    elif kind == "yak":
+        # Herders of the high cold: no fence, a line of tethered yaks and a low wall of dung cakes.
+        _tether_line(p, lod, (-4.0, -1.0), (4.0, -1.0))
+        _fold(p, lod, R=5.6, gate=math.pi * 0.25, h=0.35, slot="soil")
+        for k, x in enumerate((-2.7, 0.0, 2.7)):
+            yak(p, _frame(x, -2.0, math.pi + rng.uniform(-0.25, 0.25)), lod, [("char", None), ("char", "cloth"), ("bark", None)][k], rng)
+        yak(p, _frame(1.2, 2.4, rng.uniform(0, math.tau)), lod, ("cloth", None), rng)
+    elif kind == "sheep":
+        # A dry-stone fold and a flock.
+        _fold(p, lod)
+        _herd(p, lod, sheep, 7, rng, [("cloth", "char"), ("cloth", "cloth"), ("cloth", "daub"), ("cloth", "char"), ("char", "char"),
+                                       ("grain", "bark")], gap=1.6)
+    elif kind == "goats":
+        # A smaller fold with a heap of rock inside for the goats to climb.
+        _fold(p, lod, R=5.0, h=0.5, slot="rock")
+        for k, (x, y, r) in enumerate(((1.6, 1.2, 0.9), (2.3, 0.6, 0.6), (1.0, 1.9, 0.55))):
+            p.stone((x, y, r * 0.4), (r, r * 0.85, r * 0.75), 9 if lod == 0 else 6, "rock", rot=k, sink=0.1)
+        _herd(p, lod, goat, 5, rng, [("bark", None), ("char", None), ("cloth", None), ("grain", None), ("cloth", "bark"),
+                                     ("char", "cloth")], R=3.8, gap=1.6, keep=[(1.7, 1.2, 1.6)])
+        goat(p, _frame(1.6, 1.2, rng.uniform(0, math.tau), lift=0.62), lod, ("cloth", "char"), rng)  # on top of the heap
+    elif kind == "horses":
+        # A corral of three rails, a heap of hay, horses and a foal.
+        fence_ring(p, lod, 6.0, 16 if lod == 0 else 9, gaps=(0,), rails=3)
+        _hay(p, lod, -2.4, 2.6)
+        placed = _herd(p, lod, horse, 3, rng, [("bark", "char"), ("grain", "cloth"), ("char", "char"), ("stone", "char"),
+                                               ("timber", "char")], keep=[(-2.4, 2.6, 1.8)], gap=3.0)
+        fx, fy = placed[0][0] + 1.4, placed[0][1] - 1.2
+        horse(p, _frame(fx, fy, rng.uniform(0, math.tau), BEAST_SCALE * 0.62), lod, ("timber", "char"), rng)
+    elif kind in ("camels", "bactrians"):
+        # A camp's tether line, saddles stacked by it, camels standing and couched.
+        humps = 1 if kind == "camels" else 2
+        coats = [("grain", None), ("daub", None), ("timber", None)] if humps == 1 else [("timber", "bark"), ("grain", "bark"), ("bark", "char")]
+        _tether_line(p, lod, (-4.0, 1.4), (4.0, 1.4))
+        for x, z in ((4.3, 0.15), (4.3, 0.45)):
+            p.box((x, -1.6, z), (0.9, 0.7, 0.3), "paint" if z > 0.3 else "rope", 0.8)
+        for k, x in enumerate((-2.7, 0.0, 2.7)):
+            camel(p, _frame(x, -0.6, rng.uniform(-0.2, 0.2)), lod, coats[k % len(coats)], rng, humps=humps)
+        for k, (x, y) in enumerate(((-2.3, -3.9), (1.2, -3.6))):
+            camel(p, _frame(x, y, math.pi * 0.5 * (1 - 2 * k) + rng.uniform(-0.4, 0.4)), lod, coats[(k + 1) % len(coats)], rng,
+                  humps=humps, couched=True)
+    elif kind == "llamas":
+        # An Andean stone corral and a herd of llamas, tassels in their ears.
+        _fold(p, lod, R=5.4, h=0.6)
+        _herd(p, lod, llama, 5, rng, [("cloth", None), ("grain", None), ("bark", None), ("char", None), ("cloth", "bark"),
+                                      ("timber", "cloth")], R=4.0, gap=1.8)
+    elif kind == "reindeer":
+        # A ring of leaning poles as the reindeer herders of the north set them up.
+        fence_ring(p, lod, 6.0, 18 if lod == 0 else 10, gaps=(0,), lean=0.2, rails=2, slot="bark")
+        _herd(p, lod, reindeer, 5, rng, [("bark", "cloth"), ("stone", "cloth"), ("cloth", "cloth"), ("timber", "cloth"),
+                                         ("rock", "stone")], gap=2.2)
+    elif kind == "pigs":
+        # A wattle fence round a wallow and a little sty, pigs and a few geese.
+        _wattle(p, lod)
+        p.box((-3.0, 2.8, 0.45), (2.0, 1.4, 0.9), "daub", 0.7)
+        p.box((-3.0, 2.8, 1.0), (2.4, 1.8, 0.12), "thatch", 0.95, tilt=(0.2, 'X'))
+        p.box((-3.0, 2.08, 0.35), (0.6, 0.06, 0.6), "char", 0.5)
+        _mud(p, 1.0, -0.4, 2.2, 1.6, shade=0.45)
+        _herd(p, lod, pig, 3, rng, [("char", None), ("bark", None), ("daub", None), ("daub", "char")], R=3.6, gap=1.8,
+              keep=[(-3.0, 2.8, 1.8)])
+        _herd(p, lod, goose, 3, rng, [("cloth", None), ("cloth", None), ("stone", None)], R=4.4, gap=1.2, scale=BEAST_SCALE * 1.5,
+              keep=[(-3.0, 2.8, 1.8), (1.0, -0.4, 1.8)])
+    elif kind == "geese":
+        # A farmyard's fowl: a wattle run, a coop on legs with its ramp, a pond, a flock of geese.
+        _wattle(p, lod, R=5.0, h=0.7, slot="rope")
+        for dx, dy in ((-0.7, -0.5), (0.7, -0.5), (-0.7, 0.5), (0.7, 0.5)):
+            p.tube((2.4 + dx, 2.4 + dy, 0), (2.4 + dx, 2.4 + dy, 0.8), 0.06, 0.06, 4 if lod == 0 else 3, "timber", 0.65)
+        p.box((2.4, 2.4, 1.15), (1.7, 1.3, 0.7), "timber", 0.8)
+        p.box((2.4, 2.4, 1.6), (2.0, 1.6, 0.1), "thatch", 1.0, tilt=(0.25, 'X'))
+        p.quad((1.9, 1.75, 0.8), (2.4, 1.75, 0.8), (2.4, 0.6, 0.02), (1.9, 0.6, 0.02), "timber", 0.7, both=True)
+        _poly(p, [(-1.5 + math.cos(k * math.tau / 9) * 1.6, -1.2 + math.sin(k * math.tau / 9) * 1.1, 0.03) for k in range(9)],
+              "rock", 0.55)
+        _herd(p, lod, goose, 9, rng, [("cloth", None), ("cloth", None), ("stone", None), ("grain", None)],
+              R=3.8, gap=1.2, keep=[(2.4, 2.4, 1.5)], scale=BEAST_SCALE * 1.5)
+    elif kind == "stiltbacks":
+        # Light gravity: tall, thin posts carry a single high rail at the stiltbacks' bellies.
+        n = 12 if lod == 0 else 8
+        for k in range(n):
+            a = k / n * math.tau
+            p.tube((math.cos(a) * 6.0, math.sin(a) * 6.0, -0.3), (math.cos(a) * 6.0, math.sin(a) * 6.0, 3.2), 0.05, 0.035,
+                   4 if lod == 0 else 3, "timber", 0.7)
+            b = (k + 1) / n * math.tau
+            if k:
+                p.tube((math.cos(a) * 6.0, math.sin(a) * 6.0, 3.0), (math.cos(b) * 6.0, math.sin(b) * 6.0, 3.0), 0.03, 0.03, 3,
+                       "rope", 0.8, cap=False)
+        _herd(p, lod, stiltback, 3, rng, [("grain", "paint"), ("cloth", "bark"), ("daub", "char")], R=3.0, gap=3.2)
+    elif kind == "driftbags":
+        # Thick air: floating grazers on tethers over a cropped meadow, like a field of kites.
+        _herd(p, lod, driftbag, 4, rng, [("cloth", "paint"), ("daub", "moss"), ("cloth", "rock"), ("grain", "paint")], R=4.0, gap=3.0)
+    elif kind == "shellbacks":
+        # Heavy gravity: a kerb of flat slabs, too low for anything else to keep in, and shellbacks.
+        n = 14 if lod == 0 else 8
+        for k in range(n):
+            a = (k + 0.5) / n * math.tau
+            p.stone((math.cos(a) * 6.0, math.sin(a) * 6.0, 0.12), (1.2 * 14 / n, 0.5, 0.18), 8 if lod == 0 else 6, "stone",
+                    rot=a + math.pi / 2, sink=0.1, flat_top=0.6)
+        _herd(p, lod, shellback, 3, rng, [("moss", "daub"), ("timber", "daub"), ("grain", "soil")], R=3.4, gap=3.0)
+    elif kind == "crawlers":
+        # Cold: a ring bank of packed snow and turf, burrow mounds the crawlers sleep in.
+        n = 14 if lod == 0 else 8
+        for k in range(n):
+            a = (k + 0.5) / n * (math.tau - 0.6) + 0.3
+            p.blob((math.cos(a) * 6.0, math.sin(a) * 6.0, 0.0), 1.05 * 14 / n, 0, "soil", squash=0.28, rough=0.25, smooth=False,
+                   stretch=(1.0, 1.0))
+        for x, y in ((-3.0, 2.6), (3.2, 2.2)):
+            p.blob((x, y, 0.0), 1.2, 1 if lod == 0 else 0, "soil", squash=0.6, rough=0.2, smooth=False)
+            p.box((x, y - 1.0, 0.35), (0.7, 0.2, 0.5), "char", 0.4)
+        _herd(p, lod, crawler, 3, rng, [("cloth", "char"), ("stone", "char"), ("grain", "bark")], R=3.6, gap=3.2,
+              keep=[(-3.0, 2.6, 1.6), (3.2, 2.2, 1.6)])
+    elif kind == "sailbacks":
+        # Heat: shade cloths on poles, and sailbacks turned side-on to the sun.
+        for x, y in ((-3.2, 3.0), (3.4, -2.6)):
+            for dx, dy in ((-1.2, -0.9), (1.2, -0.9), (-1.2, 0.9), (1.2, 0.9)):
+                p.tube((x + dx, y + dy, -0.2), (x + dx, y + dy, 2.4 + 0.2 * dy), 0.05, 0.04, 4 if lod == 0 else 3, "timber", 0.7)
+            p.quad((x - 1.3, y - 1.0, 2.2), (x + 1.3, y - 1.0, 2.2), (x + 1.3, y + 1.0, 2.6), (x - 1.3, y + 1.0, 2.6), "cloth", 0.85,
+                   both=True)
+        _herd(p, lod, sailback, 3, rng, [("daub", "paint"), ("soil", "paint"), ("daub", "grain")], R=3.4, gap=3.2,
+              keep=[(-3.2, 3.0, 1.6), (3.4, -2.6, 1.6)], face=0.0, spread=0.3)
+    elif kind == "bellows":
+        # Thin air: a fence of rails and windbreaks of hide where the bellows shelter.
+        fence_ring(p, lod, 6.0, 14 if lod == 0 else 8, gaps=(0,), rails=2)
+        for a in (1.2, 2.6, 4.4):
+            x, y = math.cos(a) * 5.2, math.sin(a) * 5.2
+            t = Vector((-math.sin(a), math.cos(a), 0)) * 1.3
+            p.quad((x - t.x, y - t.y, 0.0), (x + t.x, y + t.y, 0.0), (x + t.x, y + t.y, 1.8), (x - t.x, y - t.y, 1.8), "rope", 0.75, both=True)
+        _herd(p, lod, bellows, 3, rng, [("stone", "paint"), ("rock", "cloth"), ("timber", "paint")], R=3.4, gap=3.2)
+
+
+# The herds the pens hold: Earth's animals, then the beasts of other worlds.
+HERD_PENS = ("cattle", "zebu", "buffalo", "yak", "sheep", "goats", "horses", "camels", "bactrians", "llamas", "reindeer", "pigs",
+             "geese", "stiltbacks", "driftbags", "shellbacks", "crawlers", "sailbacks", "bellows")
+
+
 def _families():
     T = lambda f, a: (lambda p, lod: f(p, lod, a))
     return {
@@ -6127,7 +6794,8 @@ def _families():
                     "lod2"),
         "crop_field": ("farm", [("ripe", T(crop_field, 0)), ("harvested", T(crop_field, 1)), ("fallow", T(crop_field, 2)),
                        ("strip_ripe", T(crop_strip, 0)), ("strip_harvested", T(crop_strip, 1)), ("strip_fallow", T(crop_strip, 2))], None),
-        "livestock_pen": ("farm", [("settled", T(pen, 0)), ("worn", T(pen, 1)), ("abandoned", T(pen, 2))], None),
+        "livestock_pen": ("farm", [("settled", T(pen, 0)), ("worn", T(pen, 1)), ("abandoned", T(pen, 2))]
+                          + [(k, T(herd_pen, k)) for k in HERD_PENS], None),
         "hut": ("buildings", [("settled", T(hut, 0)), ("worn", T(hut, 1)), ("abandoned", T(hut, 2)),
                               ("settled_steep", T(hut_styled, "steep")), ("settled_flat", T(hut_styled, "flat")),
                               ("settled_round", T(hut_styled, "round")),

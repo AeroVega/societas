@@ -356,7 +356,7 @@ func _check_wider_world() -> void:
 		and places.harbour_boat("boats/moored", 1, 14, 1, 0.2) == "boats/outrigger" and places.harbour_boat("boats/rowing", 1, 8, 1, 0.2) == "boats/rowing"
 		and places.harbour_cart(0, 4) == "vehicles/sledge" and places.harbour_cart(2, 8) == "vehicles/ox_cart",
 		"a harbour's boats and cart follow its village's craft and coast")
-	# Built From the Land: every home, granary and boat the land can call for has its model.
+	# Built From the Land: every home, granary, boat and herd the land can call for has its model.
 	var chosen := {}
 	for biome in range(3, 15):
 		for craft in 3:
@@ -370,11 +370,15 @@ func _check_wider_world() -> void:
 			for k in 2:
 				for r in [0.1, 0.9]:
 					chosen[places.harbour_boat("boats/moored", craft, biome, k, r)] = true
+		for way in 3:
+			for h in [100.0, 2000.0]:
+				for i in 20:
+					chosen[places.local_pen(way, biome, h, (float(i) + 0.5) / 20.0)] = true
 	var unbuilt: Array[String] = []
 	for key in chosen:
 		if not SceneryAssets.has(String(key) + "/LOD0") or not SceneryAssets.has(String(key) + "/LOD1"):
 			unbuilt.append(String(key))
-	_check(unbuilt.is_empty() and chosen.size() >= 24, "every home, granary and boat the land calls for has its model (%d)" % chosen.size())
+	_check(unbuilt.is_empty() and chosen.size() >= 37, "every home, granary, boat and herd the land calls for has its model (%d)" % chosen.size())
 	if not unbuilt.is_empty():
 		print("    no model: ", ", ".join(unbuilt))
 	var W: Dictionary = {"daub": 0, "timber": 1, "mudbrick": 2, "stone": 3}
@@ -398,6 +402,13 @@ func _check_wider_world() -> void:
 		and places.harbour_boat("boats/moored", 2, 10, 0, 0.5) == "boats/dhow" and places.harbour_boat("boats/moored", 2, 14, 0, 0.5) == "boats/junk"
 		and places.harbour_boat("boats/moored", 0, 3, 0, 0.3) == "boats/kayak",
 		"granaries and ships follow the land: rice barns, clay bins, dhows, junks and kayaks")
+	_check(places.local_pen(2, 3, 100.0, 0.5) == "livestock_pen/reindeer" and places.local_pen(2, 12, 100.0, 0.3) == "livestock_pen/zebu"
+		and places.local_pen(2, 10, 100.0, 0.3) == "livestock_pen/camels" and places.local_pen(2, 5, 100.0, 0.3) == "livestock_pen/bactrians"
+		and places.local_pen(2, 7, 2000.0, 0.3) == "livestock_pen/yak" and places.local_pen(2, 11, 2000.0, 0.3) == "livestock_pen/llamas"
+		and places.local_pen(2, 13, 100.0, 0.3) == "livestock_pen/buffalo" and places.local_pen(2, 7, 100.0, 0.2) == "livestock_pen/horses"
+		and places.local_pen(1, 8, 100.0, 0.1) == "livestock_pen/geese" and places.local_pen(2, 8, 100.0, 0.1) == "livestock_pen/cattle"
+		and places.local_pen(2, 1, 100.0, 0.5) == "livestock_pen/settled",
+		"herds follow the land: reindeer, zebu, camels, yaks and llamas on high ground, buffalo, horses, a farm's geese")
 
 
 # Otherworlds: a planet's traits from its gravity, air, warmth and sun; an Earth-like planet none (so
@@ -424,12 +435,13 @@ func _check_otherworlds(seeded_state: Dictionary) -> void:
 	var trees := []
 	var rocks := []
 	var built := []
-	for pair in [[O.TREES, trees], [O.ROCKS, rocks], [O.HUTS, built], [O.HOUSES, built], [O.GRANARIES, built], [O.BOATS, built]]:
+	for pair in [[O.TREES, trees], [O.ROCKS, rocks], [O.HUTS, built], [O.HOUSES, built], [O.GRANARIES, built], [O.BOATS, built],
+			[O.HERDS, built]]:
 		for bit in pair[0]:
 			(pair[1] as Array).append_array(pair[0][bit])
 	trees.append_array(O.ODD["trees"])
 	rocks.append_array(O.ODD["rocks"])
-	for k in ["huts", "houses", "granaries", "boats"]:
+	for k in ["huts", "houses", "granaries", "boats", "herds"]:
 		built.append_array(O.ODD[k])
 	for fam in trees:
 		if not scenery.SPECIES.has(fam):
@@ -448,7 +460,7 @@ func _check_otherworlds(seeded_state: Dictionary) -> void:
 		for band in ["LOD0", "LOD1"]:
 			if not SceneryAssets.has("%s/%s" % [k, band]):
 				missing.append("%s/%s" % [k, band])
-	_check(missing.is_empty() and scenery.SPECIES.size() <= 32, "every growth, stone, home, store and boat an otherworld calls for loads")
+	_check(missing.is_empty() and scenery.SPECIES.size() <= 32, "every growth, stone, home, store, boat and beast an otherworld calls for loads")
 	if not missing.is_empty():
 		print("    missing: ", ", ".join(PackedStringArray(missing)))
 	# The swap: only on a strange planet, never the spruce stands, and the stones too.
@@ -478,8 +490,11 @@ func _check_otherworlds(seeded_state: Dictionary) -> void:
 		and places.odd_home("hut/settled", earth, 8, 0.0, 0.3) == "hut/settled" and places.odd_home("hut/settled", low_g, 8, 0.9, 0.3) == "hut/settled"
 		and places.odd_home("quarters/row", low_g, 8, 0.0, 0.3) == "quarters/row" and places.odd_granary("granary/settled", hot, 8, 0.1, 0.3) == "granary/helix_silo"
 		and places.odd_boat("boats/rowing", hot, 8, 0.0, 0.3) == "boats/rowing" and places.odd_boat("boats/moored", hot, 8, 0.1, 0.3) == "boats/disc_raft"
-		and places.odd_boat("boats/moored", {}, 8, 0.0, 0.3) == "boats/moored",
-		"villages build the planet's way on a strange planet, and as before on an Earth-like one")
+		and places.odd_boat("boats/moored", {}, 8, 0.0, 0.3) == "boats/moored"
+		and places.odd_pen("livestock_pen/sheep", low_g, 8, 0.1, 0.3) == "livestock_pen/stiltbacks"
+		and places.odd_pen("livestock_pen/worn", low_g, 8, 0.0, 0.3) == "livestock_pen/worn"
+		and places.odd_pen("livestock_pen/sheep", earth, 8, 0.0, 0.3) == "livestock_pen/sheep",
+		"villages build and herd the planet's way on a strange planet, and as before on an Earth-like one")
 
 
 # A Richer Landscape: every landscape family that has been exported loads every variant at every

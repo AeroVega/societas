@@ -1,9 +1,9 @@
 # Otherworlds: how far a planet strays from Earth, and the strange growths, stones and buildings
 # that go with it. A planet's gravity, air, warmth and a sun that never moves (tidal lock) each
 # set a trait; `strange` (0 on an Earth-like planet, 1 far from it) sets how much of the land shows
-# them. SceneryView swaps trees and rocks, PlacesView homes, granaries and boats, always in place
-# of a model already placed, so the count of models never changes. The models are built by
-# game/assets/art/src/societas_art.py ("Otherworlds").
+# them. SceneryView swaps trees and rocks, PlacesView homes, granaries, boats and the herds in the
+# pens, always in place of a model already placed, so the count of models never changes. The models
+# are built by game/assets/art/src/societas_art.py ("Otherworlds", "Livestock").
 #
 # For a look at the models on any world, the environment variable SOCIETAS_OTHERWORLD overrides
 # the planet's traits: a comma list of trait names (low_g, high_g, thick, thin, hot, cold, locked,
@@ -52,9 +52,17 @@ const BOATS := {
 	LOW_G: ["boats/wing_sail"], HIGH_G: ["boats/disc_raft"], THICK: ["boats/disc_raft"], THIN: ["boats/wing_sail"],
 	HOT: ["boats/disc_raft"], COLD: ["boats/wing_sail"], LOCKED: ["boats/wing_sail"],
 }
+# The beasts a planet's herders keep: stiltbacks high on long legs where gravity is light, low
+# shellbacks where it is heavy, floating driftbags on tethers in thick air, deep-chested bellows in
+# thin, sail-backed striders in the heat, woolly crawlers in the cold.
+const HERDS := {
+	LOW_G: ["livestock_pen/stiltbacks"], HIGH_G: ["livestock_pen/shellbacks"], THICK: ["livestock_pen/driftbags"],
+	THIN: ["livestock_pen/bellows"], HOT: ["livestock_pen/sailbacks"], COLD: ["livestock_pen/crawlers"],
+	LOCKED: ["livestock_pen/sailbacks", "livestock_pen/stiltbacks"],
+}
 const ODD := {
 	"trees": ["tree_lantern", "tree_hoop"], "rocks": ["ring_arch", "cairn"], "huts": ["hut/orb"], "houses": ["town_house/helix"],
-	"granaries": ["granary/helix_silo"], "boats": ["boats/wing_sail"],
+	"granaries": ["granary/helix_silo"], "boats": ["boats/wing_sail"], "herds": ["livestock_pen/driftbags"],
 }
 
 static var _forced := {}
