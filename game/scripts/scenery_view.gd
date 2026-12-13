@@ -77,6 +77,28 @@ const PLANTS := {
 		["tree_palm", "old", 0.1], ["tree_palm", "young", 0.06]]],
 }
 const DECIDUOUS_BIOMES := [4, 7, 8, 9]
+# A Wider World: more species, shown in place of trees the mixes above already place. A tree is
+# placed and fitted (SimCore.scenery_fit_tile) as its family, so where trees stand and how many is
+# unchanged; it carries the species in its flags (SPECIES_SHIFT) and split_species moves it to the
+# species' mesh after the fit. Biome -> family -> [[species, share of that family's trees]].
+const SPECIES := ["", "tree_birch", "tree_willow", "tree_cypress", "tree_baobab", "tree_kapok"]
+const SPECIES_SHIFT := 20               # flag bits 20 to 22 (the shader reads none of them)
+const SPECIES_MASK := 7 << 20
+const SWAPS := {
+	3: {"tree_conifer": [[1, 0.4]]},                                   # tundra: birch
+	4: {"tree_conifer": [[1, 0.14]], "tree_broadleaf": [[1, 1.0]]},     # boreal: birch
+	6: {"tree_scrub": [[3, 0.2]]},                                     # temperate desert: cypress
+	7: {"tree_broadleaf": [[1, 0.3]]},                                 # grassland: birch
+	8: {"tree_broadleaf": [[1, 0.15]]},                                # temperate forest: birch
+	10: {"tree_scrub": [[3, 0.1]]},                                    # hot desert: cypress
+	11: {"tree_scrub": [[3, 0.22]]},                                   # shrubland: cypress
+	12: {"tree_broadleaf": [[4, 0.6]], "tree_scrub": [[4, 0.06]]},     # savanna: baobab
+	13: {"tree_broadleaf": [[5, 0.08]]},                               # seasonal forest: kapok
+	14: {"tree_broadleaf": [[5, 0.16]]},                               # tropical rainforest: kapok
+}
+const WILLOW_BIOMES := [7, 8, 11, 13]   # where broadleaves by the water are often willows
+const WILLOW_KM := 2.5                  # within this of a river's bank
+const WILLOW_SHARE := 0.6
 const ROCKS := ["rounded", "slab", "split"]
 
 const COVER_SCALE := {   # model scale low and high by family: ART models ground cover about 1 m tall; at the diorama scale it needs about 1.5 to 2 m to read beside a 5 m young tree
@@ -180,8 +202,7 @@ func setup(main_node: Node) -> void:
 			if not String(key).ends_with("CARD"):
 				_make(key, cover_mat)
 	# Stable model bounds are shared by fitting workers and every draw tier.
-	var keys := _asset_bounds.keys()
-	keys.sort_custom(func(a, b): return class_of(a.get_slice("/", 0)) < class_of(b.get_slice("/", 0)))
+	var keys := fit_order(_asset_bounds.keys())
 	var positions := PackedVector3Array()
 	var sizes := PackedVector3Array()
 	var broad := PackedByteArray()
@@ -194,6 +215,20 @@ func setup(main_node: Node) -> void:
 		reeds.append(int(family == "reeds"))
 	_fit_meta = {"models": PackedStringArray(keys), "positions": positions, "sizes": sizes, "broad": broad, "reeds": reeds}
 	_apply_bands(true)
+
+
+# The order the fitter walks the models in, by class. It keeps the first of two overlapping models,
+# so this order decides which trees stand. sort_custom is not stable: any key added to the sort
+# reshuffles the families within a class. The species never reach the fit (split_species runs after
+# it), so they stay out of the sort and follow it: the trees the fit keeps stay as they were.
+static func fit_order(all_keys: Array) -> Array:
+	var keys := []
+	var species_keys := []
+	for key in all_keys:
+		(species_keys if SPECIES.has(String(key).get_slice("/", 0)) else keys).append(key)
+	keys.sort_custom(func(a, b): return class_of(a.get_slice("/", 0)) < class_of(b.get_slice("/", 0)))
+	keys.append_array(species_keys)
+	return keys
 
 
 func _make(key: String, mat: ShaderMaterial) -> void:
@@ -810,6 +845,11 @@ func _place(job: Dictionary) -> void:
 						var flags := SWAY | CLEARABLE
 						if fam == "tree_broadleaf" and biome in DECIDUOUS_BIOMES:
 							flags |= DECIDUOUS
+						var sp := species_of(fam, biome, rc, _hash3(key.x * 71 + gx, key.y * 97 + gy, 31 + t))
+						if sp > 0:
+							flags |= sp << SPECIES_SHIFT
+							if sp <= 2 and biome in DECIDUOUS_BIOMES:
+								flags |= DECIDUOUS   # birch and willow turn in autumn too
 						_add(items, "%s/%s" % [fam, variant], where, unit * lerpf(0.80, 1.18, q3), q3 * TAU, cell, biome, q1 / maxf(density * p_tree, 1e-4), flags)
 						placed = true
 						break
@@ -916,6 +956,54 @@ func _place(job: Dictionary) -> void:
 	_finish(job, items)
 
 
+# The species (an index into SPECIES, 0: the family itself) a tree of `fam` shows in `biome`, `rc` km
+# from a river, for a draw `r` in 0..1 of its own.
+static func species_of(fam: String, biome: int, rc: float, r: float) -> int:
+	if fam == "tree_broadleaf" and rc < WILLOW_KM and biome in WILLOW_BIOMES and r < WILLOW_SHARE:
+		return 2
+	var swaps: Array = (SWAPS.get(biome, {}) as Dictionary).get(fam, [])
+	for e in swaps:
+		r -= float(e[1])
+		if r < 0.0:
+			return int(e[0])
+	return 0
+
+
+# After the fit: moves each tree that carries a species to that species' mesh (the same variant),
+# clearing the bits. Every instance is kept; only its key changes.
+static func split_species(items: Dictionary) -> void:
+	for key in items.keys():
+		var k := String(key)
+		if not k.begins_with("tree_"):
+			continue
+		var a: PackedFloat32Array = items[key]
+		var n := a.size() / 16
+		var tagged := false
+		for i in n:
+			if int(a[i * 16 + 15]) & SPECIES_MASK:
+				tagged = true
+				break
+		if not tagged:
+			continue
+		var variant := k.get_slice("/", 1)
+		var parts := {}
+		for i in n:
+			var fl := int(a[i * 16 + 15])
+			var sp := (fl & SPECIES_MASK) >> SPECIES_SHIFT
+			var to := k if sp == 0 or sp >= SPECIES.size() else "%s/%s" % [SPECIES[sp], variant]
+			var row := a.slice(i * 16, i * 16 + 16)
+			row[15] = float(fl & ~SPECIES_MASK)
+			var dst: PackedFloat32Array = parts.get(to, PackedFloat32Array())
+			dst.append_array(row)
+			parts[to] = dst
+		items[key] = parts.get(k, PackedFloat32Array())
+		for to in parts:
+			if to != k:
+				var have: PackedFloat32Array = items.get(to, PackedFloat32Array())
+				have.append_array(parts[to])
+				items[to] = have
+
+
 static func _add(items: Dictionary, key: String, at: Vector3, s: float, yaw: float, cell: int, biome: int, seed: float, flags: int, sink := 0.3) -> void:
 	var up := at.normalized()
 	var ref := Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT
@@ -938,6 +1026,7 @@ func _finish(job: Dictionary, items: Dictionary) -> void:
 	var tile: Dictionary = job.sim.scenery_fit_tile(job.center, job.patch_km, job.exaggeration,
 		job.sea_m, DRY_MIN_M, job.planet_km, _fit_meta.models, _fit_meta.positions, _fit_meta.sizes,
 		_fit_meta.broad, _fit_meta.reeds, items)
+	split_species(tile["items"])
 	tile.centre = job.centre
 	tile.geo = job.geo
 	_lock.lock()

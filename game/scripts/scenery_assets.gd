@@ -12,6 +12,8 @@ const KM_PER_M := 0.12
 
 const FAMILIES := {
 	"tree_copse": "trees", "tree_conifer": "trees", "tree_broadleaf": "trees", "tree_palm": "trees", "tree_scrub": "trees",
+	# A Wider World: more species for the biomes' tree mixes (scenery_view.gd PLANTS).
+	"tree_birch": "trees", "tree_willow": "trees", "tree_cypress": "trees", "tree_baobab": "trees", "tree_kapok": "trees",
 	"crop_field": "farm", "livestock_pen": "farm",
 	"hut": "buildings", "hall": "buildings", "granary": "buildings", "warehouse": "buildings",
 	"quarters": "buildings", "commons": "buildings", "workshop": "buildings", "town_house": "buildings",
