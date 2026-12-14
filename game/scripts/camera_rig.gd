@@ -304,7 +304,7 @@ func surface_at(dir: Vector3) -> Vector3:
 	if main == null or main.sim == null or not main.state.get("has_planet", false):
 		return dir
 	var rv: RegionView = main.region_view
-	var on_patch := rv != null and rv.shown() and rv.detail_at(dir) > 0.01
+	var on_patch := rv != null and rv.terrain_at(dir)
 	var pts: PackedVector3Array = main.sim.surface_points(rv.center if rv else Vector3.UP, rv.radius_km if rv else 0.0,
 		PackedVector3Array([dir.normalized()]), main.globe.exaggeration_now, on_patch)
 	return pts[0] if pts.size() == 1 else dir.normalized()
@@ -369,7 +369,7 @@ func pick(screen_pos: Vector2, radius := 1.0) -> Vector3:
 	var dir := camera.project_ray_normal(screen_pos)
 	# At roof height the sea-level sphere can be kilometres behind
 	# the point being aimed at. Refine against the drawn terrain.
-	if radius == 1.0 and dist < 0.05 and main and main.region_view.close:
+	if radius == 1.0 and dist < 0.05 and main and main.region_view.low:
 		var at := _pivot
 		for i in 5:
 			var up := at.normalized()
