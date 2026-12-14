@@ -52,6 +52,12 @@ uniform sampler2D people_look : source_color, filter_nearest, repeat_disable;
 instance uniform float lod_near = 0.0;
 instance uniform float lod_far = 100.0;
 instance uniform bool foliage_range = false;
+// foliage_range measures from the instance's direction on the unit sphere; the land is drawn exaggerated, so on
+// high ground that distance counts the drawn height as well. The fine scenery (scenery_view.gd FINE_SPECS)
+// measures to the instance itself.
+instance uniform bool true_range = false;
+// A multiplier on the instance's size (the fine tree cards stand a little larger, so a stand's crowns merge into a canopy).
+instance uniform float grow = 1.0;
 instance uniform vec2 foliage_blend = vec2(0.0);
 instance uniform float fade_out = 0.0;
 // A far tree card thins out between these distances (world units; 0 = never): the
@@ -111,7 +117,7 @@ void vertex() {
 	// Scenery tiles are indexed on the sphere. Use the same distance here and
 	// give each instance a stable switch point, shared by its two LODs.
 	// The main camera, not the current one: in the sun's shadow pass the camera is the light, and the bands would hide every caster.
-	float cam_d = distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz + u_world_origin, foliage_range ? v_up : origin + u_world_origin);
+	float cam_d = distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz + u_world_origin, (foliage_range && !true_range) ? v_up : origin + u_world_origin);
 	vec2 jitter = foliage_blend * (2.0 * hash11(v_seed + 0.37) - 1.0);
 	float near_d = lod_near + jitter.x;
 	float far_d = lod_far + jitter.y;
@@ -210,7 +216,7 @@ void vertex() {
 		}
 		// Sprint 14: no scale by the camera's height. A model keeps its size on the land at every
 		// zoom (they grew up to 2.4 times from afar before, so places outgrew the trees and fields).
-		VERTEX *= scale;
+		VERTEX *= scale * grow;
 		v_normal_ws = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	}
 }
