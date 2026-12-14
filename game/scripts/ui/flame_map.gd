@@ -29,7 +29,7 @@ func show_line(sites: Array, gift: Dictionary) -> void:
 		_hits.clear()
 		return
 	var known := view._known()
-	var near: bool = view.main.region_view.active
+	var near: bool = view.main.region_view.close
 	var scale_now := view._exaggeration()
 	var terrain := [near, scale_now, known[0], known[1]]
 	if _sites != sites or _gift != gift or _terrain != terrain:

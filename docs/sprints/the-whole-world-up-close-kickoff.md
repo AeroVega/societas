@@ -8,10 +8,11 @@ Wherever the people go, the player can follow them down to the ground: a colony 
 
 ## When to start
 
-After [One Continuous Zoom](one-continuous-zoom-kickoff.md) has landed.
+After [One Continuous Zoom](one-continuous-zoom.md) has landed.
 
 ## Start from the current game
 
+- `camera_rig.gd`, the one camera ([One Continuous Zoom](one-continuous-zoom.md)): `min_dist_at` lets it down to walking height only where `RegionView.detail_at` finds the patch, and `RegionView.close` (the camera low over the patch) turns the layers' close detail on. Both read the one patch; with tiles everywhere they read the tiles. The report lists what else still assumes the homeland.
 - `region_view.gd`: one patch centred on the homeland, its radius growing to at most 1,500 km (`sp["region_km"]`), built on a worker thread by `SimCore.get_region_mesh(center, radius_km, across, EXAGGERATION)`.
 - `sim/core/src/sim/region.cpp` and `region.h`: the seeded close-up terrain, which depends only on the place.
 - `set_region_patch` and the code that stands places, scenery and traffic on the mesh as drawn (`region_heights_m`, `region_surfaces_m`).

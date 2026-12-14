@@ -1,7 +1,10 @@
 # Encodes a PNG sequence (0000.png, 0001.png, ...) to an H.264 MP4 with the
 # ffmpeg that ships inside Blender (sprint 13: there is no ffmpeg on PATH).
 #
-#   blender --background --factory-startup --python tools/encode_clip.py -- <frames dir> <out.mp4> [fps]
+#   blender --background --factory-startup --python tools/encode_clip.py -- <frames dir> <out.mp4> [fps] [quality]
+#
+# quality is Blender's constant-rate-factor name (HIGH by default; MEDIUM or LOW
+# for long, busy clips that would otherwise run to tens of megabytes).
 import os
 import sys
 
@@ -10,6 +13,7 @@ import bpy
 args = sys.argv[sys.argv.index("--") + 1:]
 frames_dir, out_path = os.path.abspath(args[0]), os.path.abspath(args[1])
 fps = int(args[2]) if len(args) > 2 else 24
+quality = args[3] if len(args) > 3 else "HIGH"
 files = sorted(f for f in os.listdir(frames_dir) if f.endswith(".png"))
 if not files:
     raise SystemExit("no frames in " + frames_dir)
@@ -33,7 +37,7 @@ if hasattr(r.image_settings, "media_type"):  # Blender 5: video is a media type 
 r.image_settings.file_format = "FFMPEG"
 r.ffmpeg.format = "MPEG4"
 r.ffmpeg.codec = "H264"
-r.ffmpeg.constant_rate_factor = "HIGH"
+r.ffmpeg.constant_rate_factor = quality
 r.ffmpeg.ffmpeg_preset = "GOOD"
 r.filepath = out_path
 r.use_file_extension = False

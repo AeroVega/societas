@@ -364,7 +364,7 @@ func forget_layout() -> void:
 
 
 func active() -> bool:
-	return enabled and main.region_view.active
+	return enabled and main.region_view.close
 
 
 # --- Layout (with the snapshot) -------------------------------------------------------
@@ -722,7 +722,7 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 		if not diff.live_ruin_keys.has(k):
 			ruin_sites.erase(k)
 			ruin_serial += 1
-	var target: Vector3 = main.region_view.target
+	var target: Vector3 = main.rig.target
 	for i in diff.dirty_groups.size():
 		var gid: int = diff.dirty_groups[i]
 		_jobs.append(["g%d" % gid, diff.dirty_group_sigs[i], "village", gid, target.distance_to(diff.dirty_group_centres[i])])
@@ -2484,7 +2484,7 @@ func _process(_delta: float) -> void:
 			_set_ranges()
 		_layout_due = _due
 		_due = {}
-	var focus: Vector3 = main.region_view.camera.global_position.normalized()
+	var focus: Vector3 = main.rig.camera.global_position.normalized()
 	var moved := _focus == Vector3.ZERO or focus.distance_to(_focus) * _planet_km > RECENTER_KM
 	# Finish a batch before committing another diff. Coalesce intervening snapshots,
 	# including the last one before a pause. Camera movement also wakes the layout.
@@ -2558,7 +2558,7 @@ func _crop_season_visible(base_key: String) -> bool:
 # Keep layout and bounds in memory. Upload only chunks around the view,
 # using the existing near-distance hysteresis for the more detailed meshes.
 func _assign_bands(force: bool) -> void:
-	var cam: Camera3D = main.region_view.camera
+	var cam: Camera3D = main.rig.camera
 	if cam == null:
 		return
 	var cp := cam.global_position

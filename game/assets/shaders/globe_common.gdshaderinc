@@ -25,12 +25,14 @@ uniform int tex_width = 2048;
 // screen as it did in the simulation's history.
 uniform float eon_myr = 0.0;
 uniform float arrival_per_myr = 5.0;
-// The region the species knows: its centre and reach (radians). In the
-// close-up view (region_cut 1) the globe gives way to the region's own
-// detailed patch, and the land beyond lies under the haze of the unknown.
+// The region the species knows: its centre and reach (radians). In the age of
+// life (region_cut 1) the globe gives way to the region's own detailed patch;
+// as the camera comes down (region_dim to 1) the land beyond lies under the
+// haze of the unknown.
 uniform vec3 region_dir = vec3(0.0, 1.0, 0.0);
 uniform float region_angle = 0.0;
 uniform float region_cut = 0.0;
+uniform float region_dim = 0.0;
 uniform float region_ring = 0.0;  // 1: a faint ring marks the known land from afar
 uniform vec4 life_forest;
 uniform vec4 life_grass;
@@ -333,15 +335,15 @@ vec3 east_at(vec3 up) {
 // The land beyond what the species knows, dimmed under a haze, and from afar
 // a faint ring around the known land.
 vec3 region_haze(vec3 col, vec3 up) {
-	if (region_angle <= 0.0 || (region_cut <= 0.0 && region_ring <= 0.0)) return col;
+	if (region_angle <= 0.0 || (region_dim <= 0.0 && region_ring <= 0.0)) return col;
 	float ang = angle_to(up, region_dir);
-	if (region_cut > 0.0) {
+	if (region_dim > 0.0) {
 		float beyond = 1.0;
 		if (ang < region_angle * 1.32) {
 			float edge = region_edge(up);
 			beyond = smoothstep(edge, edge + region_angle * 0.25, ang);
 		}
-		col = mix(col, vec3(0.30, 0.33, 0.38) * (0.55 + 0.45 * dot(col, vec3(0.33))), beyond * 0.55);
+		col = mix(col, vec3(0.30, 0.33, 0.38) * (0.55 + 0.45 * dot(col, vec3(0.33))), beyond * 0.55 * region_dim);
 	}
 	if (region_ring > 0.0 && abs(ang - region_angle) < 0.03) {
 		// Refined cartographic compass ring around the known world from orbit.

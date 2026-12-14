@@ -429,7 +429,7 @@ Connie played the build at `3f7d23d` for about two hours. The findings, their ca
 - The player needs more meaningful ways to direct a society; mana builds up with nothing to spend it on.
 - Part 2 needs its own data views, not the worldbuilding layers carried over from Part 1.
 - Notifications should narrow to the more meaningful events as a society becomes global.
-- Zooming from the globe to close up should be one continuous scroll.
+- Zooming from the globe to close up should be one continuous scroll. Built Dec 13, 2026: [One Continuous Zoom](sprints/one-continuous-zoom.md).
 - Controls should follow standard game layouts.
 - Fields look wrong, both the 3D models and the painting on the land.
 - The game should not feel like it is built on hexagons.

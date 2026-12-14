@@ -59,10 +59,8 @@ func _open_problem() -> Dictionary:
 
 
 func _look_at(p: Dictionary) -> void:
-	main.show_problem(p["direction"])
-	main.region_view.heading = deg_to_rad(25.0)
-	main.region_view.tilt = deg_to_rad(40.0)
-	main.region_view._target_dist = 0.035
+	main.come_down(true)
+	main.rig.frame(p["direction"], 0.035, deg_to_rad(25.0), deg_to_rad(40.0))
 
 
 func _print_record(tag: String) -> void:
@@ -194,10 +192,7 @@ func run(main_node: Node, out_dir: String) -> void:
 	main.set_paused(false)
 	await _wait_for(func(): return main.state["era_years"] > years + 250.0, 60.0)
 	main.set_paused(true)
-	main.region_view.heading = deg_to_rad(-30.0)
-	main.region_view.tilt = deg_to_rad(52.0)
-	main.region_view._target_dist = 0.11
-	main.region_view.target = main.state["species"]["direction"]
+	main.rig.frame(main.state["species"]["direction"], 0.11, deg_to_rad(-30.0), deg_to_rad(52.0))
 	await tree.create_timer(1.5).timeout
 	await _shot("people_later")
 	main.set_paused(false)

@@ -361,13 +361,13 @@ func _age_of_life() -> void:
 	_check(eon_state["film"]["dials"].size() == 4 and float(eon_state["film"]["time_years"]) > 0.0, "the film carries the dials and Time")
 	_check(main.film._clock.text.contains("billion years"), "the film shows how far the eons have run")
 	main.film.skip()
-	_check(main.film.done and main.region_view.active, "skipping goes to the species' homeland")
+	_check(main.film.done and main.region_view.close, "skipping goes to the species' homeland")
 	_check(main.film._summary.visible and main.film._summary_box.get_child_count() >= 9,
 		"the film ends on the dials, each with its story")
 	# The film can be replayed from its own controls, and skipped again.
 	_check(main.film._replay_button.visible and main.film._meet_button.visible, "the film offers Replay and Meet them")
 	main.film.replay()
-	_check(main.film.playing and not main.film.done and not main.film._summary.visible and not main.region_view.active,
+	_check(main.film.playing and not main.film.done and not main.film._summary.visible and not main.region_view.close,
 		"the film can be replayed")
 	main.film.skip()
 	_check(main.region_view.mesh_vertex_count > 0, "with close-up terrain over the known land")
@@ -377,7 +377,7 @@ func _age_of_life() -> void:
 		triangles += tile.mesh.surface_get_array_index_len(0) / 3
 	_check(terrain._tiles.size() > 1 and triangles == 2 * (terrain.side - 1) * (terrain.side - 1),
 		"cullable terrain tiles cover the original patch without dropping triangles")
-	var camera := terrain.camera
+	var camera: Camera3D = main.rig.camera
 	var planes := camera.get_frustum()
 	var cp := camera.global_position
 	var viewport_size := camera.get_viewport().get_visible_rect().size
@@ -514,7 +514,8 @@ func _age_of_life() -> void:
 	_check(main.society_view._settlements.multimesh.instance_count == main.groups().size(),
 		"every group has a settlement on the land")
 	await _wait_for(func(): return not main.society_view.river_mask.is_empty(), 5.0)
-	_check(main.region_view.active and not main.society_view.river_mask.is_empty(), "the known land's rivers show close up")
+	await _wait_for(func(): return not main.rig.flying(), 5.0)  # the view goes to a stop's place by a flight
+	_check(main.region_view.close and not main.society_view.river_mask.is_empty(), "the known land's rivers show close up")
 	var historic := main.state.duplicate(true) as Dictionary
 	var old_site := {"kind": 2, "cell": main.state["species"]["origin_cell"],
 		"direction": main.state["species"]["direction"], "years": 0.0, "record": 0}
@@ -828,12 +829,13 @@ func _age_of_life() -> void:
 	main.set_tool_target(home)
 	_check(absf(float(main.state["society"]["mana"]) - mana_before) < 1e-6, "previews and refusals cost no mana")
 	# Sprint 11 (playtest): with a tool armed, a click and drag is the tool's; the camera doesn't turn.
-	if not main.region_view.active:
-		main.toggle_region_view()
-	_check(main.region_view.active, "the close-up view, for the camera checks")
-	if main.region_view.active:
-		var heading0: float = main.region_view.heading
-		var tilt0: float = main.region_view.tilt
+	main.come_down(true)
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.region_view.close, "the close-up view, for the camera checks")
+	if main.region_view.close:
+		var heading0: float = main.rig.heading
+		var tilt0: float = main.rig.tilt
 		var at: Vector2 = main.get_viewport().get_visible_rect().size * 0.5
 		_click(MOUSE_BUTTON_LEFT, true, at)
 		var drag := InputEventMouseMotion.new()
@@ -841,28 +843,28 @@ func _age_of_life() -> void:
 		drag.relative = Vector2(80, 40)
 		main._unhandled_input(drag)
 		_click(MOUSE_BUTTON_LEFT, false, at + Vector2(80, 40))
-		_check(main.region_view.heading == heading0 and main.region_view.tilt == tilt0, "a drag with a tool armed doesn't turn the camera")
+		_check(main.rig.heading == heading0 and main.rig.tilt == tilt0, "a drag with a tool armed doesn't turn the camera")
 		_click(MOUSE_BUTTON_RIGHT, true, at)
 		main._unhandled_input(drag)
 		_click(MOUSE_BUTTON_RIGHT, false, at)
-		_check(main.region_view.heading != heading0, "a right drag turns it")
-		var heading1: float = main.region_view.heading
-		var tilt1: float = main.region_view.tilt
+		_check(main.rig.heading != heading0, "a right drag turns it")
+		var heading1: float = main.rig.heading
+		var tilt1: float = main.rig.tilt
 		await _hold("camera_rotate_left")
 		await _hold("camera_tilt_down")
-		_check(main.region_view.heading != heading1 and main.region_view.tilt != tilt1, "and the turn and tilt keys turn it and tilt it")
+		_check(main.rig.heading != heading1 and main.rig.tilt != tilt1, "and the turn and tilt keys turn it and tilt it")
 		# Standard Controls: the move keys and a left-drag without a tool slide the view over the land.
-		var target1: Vector3 = main.region_view.target
+		var target1: Vector3 = main.rig.target
 		await _hold("camera_forward")
-		_check(main.region_view.target.angle_to(target1) > 1e-5, "the move keys slide the close-up view over the land")
+		_check(main.rig.target.angle_to(target1) > 1e-5, "the move keys slide the close-up view over the land")
 		var tool_before: int = main.weather_tool
 		main.weather_tool = -1
-		target1 = main.region_view.target
-		var heading2: float = main.region_view.heading
+		target1 = main.rig.target
+		var heading2: float = main.rig.heading
 		_click(MOUSE_BUTTON_LEFT, true, at)
 		main._unhandled_input(drag)
 		_click(MOUSE_BUTTON_LEFT, false, at + Vector2(80, 40))
-		_check(main.region_view.target.angle_to(target1) > 1e-5 and main.region_view.heading == heading2,
+		_check(main.rig.target.angle_to(target1) > 1e-5 and main.rig.heading == heading2,
 			"a left drag without a tool slides the view, and doesn't turn it")
 		# A right-click without a drag puts the tool down.
 		main.weather_tool = main.REVEAL_TOOL
@@ -871,11 +873,10 @@ func _age_of_life() -> void:
 		_check(main.weather_tool == -1, "a right-click puts the tool down")
 		main.weather_tool = tool_before
 		# Sprint 11 (playtest): the compass turns with the view.
-		main.region_view.heading = 0.0
-		main.region_view.tilt = deg_to_rad(50.0)
+		main.rig.frame(main.rig.target, main.rig.dist, 0.0, deg_to_rad(50.0))
 		await tree.create_timer(1.0).timeout
 		var d0: Array = main.ui.compass.directions()
-		main.region_view.heading = PI
+		main.rig.heading = PI
 		await tree.create_timer(1.0).timeout
 		var d1: Array = main.ui.compass.directions()
 		_check(not d0.is_empty() and not d1.is_empty() and (d0[0] as Vector2).y < -0.5 and (d1[0] as Vector2).y > 0.5
@@ -884,17 +885,18 @@ func _age_of_life() -> void:
 		# Sprint 11 (playtest): the continent map follows the view, and a click on it moves the view.
 		await tree.create_timer(0.5).timeout
 		var cm: ContinentMap = main.ui.continent_map
-		_check(cm.visible and cm._tex != null and cm.to_map(main.region_view.target).distance_to(Vector2(ContinentMap.PX, ContinentMap.PX) * 0.5) < 40.0,
+		_check(cm.visible and cm._tex != null and cm.to_map(main.rig.target).distance_to(Vector2(ContinentMap.PX, ContinentMap.PX) * 0.5) < 40.0,
 			"the continent map shows the land around the view")
-		var before_t: Vector3 = main.region_view.target
+		var before_t: Vector3 = main.rig.target
 		var want_t := cm.to_dir(Vector2(ContinentMap.PX * 0.5 + 25.0, ContinentMap.PX * 0.5))
 		cm.look_at_map(Vector2(ContinentMap.PX * 0.5 + 25.0, ContinentMap.PX * 0.5))
-		_check(main.region_view.target.angle_to(before_t) > 1e-4 and main.region_view.target.angle_to(want_t) < before_t.angle_to(want_t),
+		await _wait_for(func(): return not main.rig.flying(), 5.0)
+		_check(main.rig.target.angle_to(before_t) > 1e-4 and main.rig.target.angle_to(want_t) < before_t.angle_to(want_t),
 			"a click on the map moves the view toward that place")
 		# Review B3: the camera's pivot stands on the ground under its target, not at the homeland's height.
-		var pivot_here: Vector3 = main.region_view._surface_point(main.region_view.target)
+		var pivot_here: Vector3 = main.rig.surface_at(main.rig.target)
 		var ground_here: PackedVector3Array = main.sim.surface_points(main.region_view.center, main.region_view.radius_km,
-			PackedVector3Array([main.region_view.target.normalized()]), main.globe.exaggeration_now, true)
+			PackedVector3Array([main.rig.target.normalized()]), main.globe.exaggeration_now, true)
 		_check(ground_here.size() == 1 and pivot_here.distance_to(ground_here[0]) < 1e-6,
 			"the close-up camera turns around the ground it looks at")
 		# Review B9: a drag released over a panel, or lost with the window's focus, lets go.
@@ -912,12 +914,21 @@ func _age_of_life() -> void:
 		# Review B1: toggled while paused, villages are placed for the view now shown.
 		main.set_paused(true)
 		await _wait_for(func(): return main.state.get("paused", false), 5.0)
+		# One Continuous Zoom: G flies out, and back down; what stands on the land is placed again
+		# for the relief the camera settles at.
 		main.toggle_region_view()
-		_check(not main.region_view.active and main.society_view._settle_key.begins_with("false|%.3f|" % Globe.EXAGGERATION),
-			"leaving the close-up view while paused places the villages for the globe")
+		_check(main.rig.flying(), "G flies out from the land")
+		await _wait_for(func(): return not main.rig.flying(), 6.0)
+		for _i in 3:
+			await tree.process_frame
+		_check(not main.region_view.close and main.society_view._settle_key.begins_with("false|%.3f|" % Globe.EXAGGERATION),
+			"flying out while paused places the villages for the globe")
 		main.toggle_region_view()
-		_check(main.region_view.active and main.society_view._settle_key.begins_with("true|%.3f|" % RegionView.EXAGGERATION),
-			"and coming back places them on the close-up land")
+		await _wait_for(func(): return not main.rig.flying(), 6.0)
+		for _i in 3:
+			await tree.process_frame
+		_check(main.region_view.close and main.society_view._settle_key.begins_with("true|%.3f|" % RegionView.EXAGGERATION),
+			"and flying back down places them on the close-up land")
 	# Sprint 11 review: the pulse on a contact's route runs the way the goods go, and not without them.
 	_check(is_equal_approx(SocietyView.route_flow({"food_ab": 3.0, "food_ba": 0.0}, 0.5), 0.5)
 		and is_equal_approx(SocietyView.route_flow({"food_ab": 0.0, "food_ba": 2.0}, 0.5), -0.5)
@@ -1036,7 +1047,7 @@ func _brush_mode() -> void:
 	var distance: float = main.rig.target_distance
 	_click(MOUSE_BUTTON_WHEEL_UP, true, centre)
 	_check(main.rig.target_distance < distance, "plain scroll still zooms")
-	var yaw: float = main.rig.yaw
+	var heading: float = main.rig.heading
 	undo0 = main.state.get("undo_count", 0)
 	_click(MOUSE_BUTTON_MIDDLE, true, centre)
 	var move := InputEventMouseMotion.new()
@@ -1044,7 +1055,7 @@ func _brush_mode() -> void:
 	move.relative = Vector2(80, 0)
 	main._unhandled_input(move)
 	_click(MOUSE_BUTTON_MIDDLE, false, centre + Vector2(80, 0))
-	_check(absf(main.rig.yaw - yaw) > 0.01 and not main._stroke_open, "middle-drag moves the camera, not the land")
+	_check(absf(main.rig.heading - heading) > 0.01 and not main._stroke_open, "middle-drag turns the camera, not the land")
 	_act("tool_3")
 	_check(main.brush_kind == main.ROUGHEN, "slot 3 picks the roughen brush")
 	undo0 = main.state.get("undo_count", 0)
@@ -1262,12 +1273,12 @@ func _check_landscape_view() -> void:
 		_check(button.focus_mode == Control.FOCUS_ALL and "A dry growing season" in button.accessibility_description
 			and warn["info"]["icon"] != hungry["info"]["icon"], "the keyboard text and distinct badge icons explain each cause")
 	var rv: RegionView = main.region_view
-	var target := rv.target
+	var target: Vector3 = main.rig.target
 	var selected: int = main.selected_cell
 	var pin_count := view._pins.size()
 	for kind in [0, 1]:
 		main.ui.on_interrupt({"kind": kind, "paused": true, "has_place": true, "direction": rv.center})
-	_check(rv.target == target and main.selected_cell == selected and view._pins.size() == pin_count,
+	_check(main.rig.target == target and main.selected_cell == selected and view._pins.size() == pin_count,
 		"warning and crisis notifications leave the view, selection and pins alone")
 	forecast["quiet"] = 1
 	view._sync_trouble_badges(snapshot)
@@ -1288,16 +1299,13 @@ func _check_far_view() -> void:
 		"larger settlements get more homes even within the same settlement tier")
 	var rv: RegionView = main.region_view
 	var view: SocietyView = main.society_view
-	var old_target := rv.target
-	var old_dist := rv.dist
-	var old_heading := rv.heading
-	var old_tilt := rv.tilt
+	var old_target: Vector3 = main.rig.target
+	var old_dist: float = main.rig.dist
+	var old_heading: float = main.rig.heading
+	var old_tilt: float = main.rig.tilt
 	var prev_gfx := int(Game.settings.get("graphics", GraphicsQuality.DEFAULT))
 
-	rv.dist = 0.085
-	rv._target_dist = 0.085
-	rv.tilt = deg_to_rad(18.0)
-	rv._apply()
+	main.rig.frame(old_target, 0.085, old_heading, deg_to_rad(18.0))
 	for _i in 4:
 		await tree.process_frame
 	_check(view.scenery._mmi.has("boulders/rounded/CARD") and view.places._far_roads != null,
@@ -1336,15 +1344,9 @@ func _check_far_view() -> void:
 	await _wait_for(func(): return main.state.get("saves_done", 0) > saves0, 10.0)
 	main.load_slot(slot_id)
 	await _wait_for(func(): return main._era_seen == 1 and main.state.get("locked", false) and not main.state.get("busy", true), 30.0)
-	if not main.region_view.active:
-		main.region_view.enter(false)
+	main.come_down(true)
 	main.set_paused(true)
-	main.region_view.target = old_target
-	main.region_view.dist = 0.085
-	main.region_view._target_dist = 0.085
-	main.region_view.heading = old_heading
-	main.region_view.tilt = deg_to_rad(18.0)
-	main.region_view._apply()
+	main.rig.frame(old_target, 0.085, old_heading, deg_to_rad(18.0))
 	await _wait_for(func(): return main.society_view.places._chunks.size() > 0, 10.0)
 	_check(main.society_view._settlements.multimesh.instance_count > 0 and main.society_view.places._chunks.size() > 0,
 		"far-zoom save and reopen keeps settlements and places chunks populated")
@@ -1361,17 +1363,11 @@ func _check_far_view() -> void:
 	_check(wet_first.size() == kinds_first.size() and GroundKind.wetness() == wet_first,
 		"and so does each cell's wetness for its biome")
 	await _wait_for(func(): return main.state.get("locked", false) and not main.state.get("busy", true), 30.0)
-	if not main.region_view.active:
-		main.region_view.enter(false)
+	main.come_down(true)
 	main.set_paused(true)
 
 	Game.set_setting("graphics", prev_gfx)
-	main.region_view.target = old_target
-	main.region_view.dist = old_dist
-	main.region_view._target_dist = old_dist
-	main.region_view.heading = old_heading
-	main.region_view.tilt = old_tilt
-	main.region_view._apply()
+	main.rig.frame(old_target, old_dist, old_heading, old_tilt)
 	await tree.process_frame
 	DirAccess.remove_absolute(Game.slot_absolute_path(slot_id))
 

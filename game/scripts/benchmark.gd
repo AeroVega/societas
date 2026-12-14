@@ -49,6 +49,9 @@ const PART2_SEGMENTS := [
 	# the homeland's villages, and regional.
 	["Part 2, 1 year/s, close-up", 1.0, "close"],
 	["Part 2, 1 year/s, regional", 1.0, "regional"],
+	# One Continuous Zoom: from orbit down to the homeland's villages and back
+	# once a segment, the camera following its goal as it follows the wheel.
+	["Part 2, 1 year/s, zoom from orbit to the land and back", 1.0, "zoom"],
 ]
 
 var main: Node
@@ -146,8 +149,7 @@ func _enter_part2(tree: SceneTree) -> void:
 		await tree.process_frame
 		if main.state.get("paused", false):
 			main.set_paused(false)
-	if not main.region_view.active:
-		main.region_view.enter(false)
+	main.come_down(true)
 	print("part 2 benchmark world: %d people in %d groups, %d peoples, %d contacts, known land %d km" % [
 		int(main.state["society"]["population"]), main.state["society"]["group_count"], main.state["society"]["peoples"].size(),
 		main.state["society"]["contacts"].size(), int(main.state["society"]["known_km"])])
@@ -205,12 +207,12 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	var undos := 0
 	var last_event := -100.0
 	var events := 0
-	var part2 := sculpt in ["homeland", "orbit", "tool", "river", "close", "regional"]
+	var part2 := sculpt in ["homeland", "orbit", "tool", "river", "close", "regional", "zoom"]
 	if part2:
-		if sculpt == "orbit" and main.region_view.active:
+		if sculpt == "orbit" and main.region_view.close:
 			main.toggle_region_view()
-		elif sculpt != "orbit" and not main.region_view.active:
-			main.region_view.enter(false)
+		elif sculpt != "orbit" and not main.region_view.close:
+			main.come_down(true, main.region_view.center)
 		main.set_tool(0 if sculpt == "tool" else (main.RIVER_TOOL if sculpt == "river" else -1))
 	var home: Vector3 = main.state.get("species", {}).get("direction", Vector3.UP)
 	while true:
@@ -235,17 +237,23 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 			main.set_paused(false)
 		if sculpt in ["homeland", "tool", "river"]:
 			# Around the homeland, low over the land, coming closer and going higher.
-			main.region_view.heading = t * TAU / 20.0
-			main.region_view.tilt = deg_to_rad(32.0 + 12.0 * sin(t * 0.5))
-			main.region_view._target_dist = 0.07 + 0.035 * sin(t * 0.4)
+			main.rig.frame(home, 0.07 + 0.035 * sin(t * 0.4), t * TAU / 20.0, deg_to_rad(32.0 + 12.0 * sin(t * 0.5)))
 			if sculpt in ["tool", "river"]:
 				main.set_tool_target(home.rotated(Vector3.UP, 0.04 * sin(t * 0.9)).rotated(Vector3.RIGHT, 0.04 * cos(t * 0.7)))
 			continue_overlays(t)
 		elif sculpt in ["close", "regional"]:
 			# Sprint 13: a slow turn around the homeland at one zoom.
-			main.region_view.heading = t * TAU / 30.0
-			main.region_view.tilt = deg_to_rad(38.0 + 6.0 * sin(t * 0.5))
-			main.region_view._target_dist = (0.018 + 0.006 * sin(t * 0.4)) if sculpt == "close" else (0.10 + 0.02 * sin(t * 0.4))
+			main.rig.frame(home, (0.018 + 0.006 * sin(t * 0.4)) if sculpt == "close" else (0.10 + 0.02 * sin(t * 0.4)),
+				t * TAU / 30.0, deg_to_rad(38.0 + 6.0 * sin(t * 0.5)))
+			continue_overlays(t)
+		elif sculpt == "zoom":
+			# ln(distance) on a cosine from 2.0 (the planet) to 0.006 (above the rooftops) and back.
+			var lo := log(0.006)
+			var hi := log(2.0)
+			var k := 0.5 + 0.5 * cos(TAU * t / segment_seconds)
+			if t < 0.05:
+				main.rig.frame(home, 2.0, 0.6)
+			main.rig._target_dist = exp(lerpf(lo, hi, k))
 			continue_overlays(t)
 		elif sculpt == "orbit":
 			main.rig.set_view(atan2(home.x, home.z) + 0.6 * sin(t * TAU / 15.0), asin(home.y) + 0.2 * sin(t * 0.5), 1.8 + 0.6 * sin(t * 0.45))

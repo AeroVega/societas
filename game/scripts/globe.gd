@@ -265,7 +265,7 @@ func add_surface_material(m: ShaderMaterial) -> void:
 	_extra.append(m)
 	for key in ["overlay", "night_level", "sun_dir", "day_night", "tau_air", "map_light", "flow_time", "season_cos",
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
-			"region_angle", "region_cut", "lava_sites", "lava_count", "lava_radius", "society_on", "culture_tex_on"]:
+			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_radius", "society_on", "culture_tex_on"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
 			m.set_shader_parameter(key, v)
@@ -721,7 +721,8 @@ func set_film_eon(myr: float) -> void:
 
 
 # The land the species knows: its centre and reach (radians). `cut` gives
-# the known land to the close-up patch and dims the rest; `ring` marks it from afar.
+# the known land to the detailed patch; `ring` marks it from afar (set_region_view
+# then follows the camera).
 func set_region(direction: Vector3, angle: float, cut: bool, ring: float) -> void:
 	_region_dir = direction.normalized()
 	_region_angle = angle
@@ -731,6 +732,14 @@ func set_region(direction: Vector3, angle: float, cut: bool, ring: float) -> voi
 	_set_surface("region_cut", 1.0 if cut else 0.0)
 	_set_surface("region_ring", ring)
 	_apply_region_tiles()
+
+
+# One Continuous Zoom: how much the land beyond the known lies under the haze
+# (0 from orbit, 1 low over the land), and how strongly the ring marks the known
+# land (the other way about), from the camera's distance each frame.
+func set_region_view(dim: float, ring: float) -> void:
+	_set_surface("region_dim", dim)
+	_set_surface("region_ring", ring)
 
 
 func _apply_region_tiles() -> void:

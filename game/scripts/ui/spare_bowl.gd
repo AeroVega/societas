@@ -133,11 +133,11 @@ func frame() -> void:
 	var path: PackedVector3Array = _gift.path
 	var mid := path[0].slerp(path[-1], 0.5)
 	main.show_problem(mid)
-	if main.region_view.active:
+	if main.region_view.close:
 		var reach := 0.0
 		for p in path:
 			reach = maxf(reach, mid.angle_to(p))
-		main.region_view.frame_family(mid, reach)
+		main.frame_family(mid, reach)
 
 
 func journey() -> Dictionary:

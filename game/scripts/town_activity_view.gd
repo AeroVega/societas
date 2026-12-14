@@ -174,10 +174,10 @@ func _process(delta: float) -> void:
 
 
 func _update(delta: float) -> void:
-	if not view.visible or not main.region_view.active or view.zoom_band() == 2:
+	if not view.visible or not main.region_view.close or view.zoom_band() == 2:
 		_clear_counts()
 		return
-	var cam: Camera3D = main.region_view.camera
+	var cam: Camera3D = main.rig.camera
 	var places: PlacesView = view.places
 	if cam == null or places == null or places.town_layouts.is_empty():
 		_clear_counts()

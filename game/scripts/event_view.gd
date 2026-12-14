@@ -252,7 +252,7 @@ func launch_comet(target: Vector3, on_strike: Callable) -> void:
 	if comet_in_flight():
 		_comet_done.call()  # the one before lands at once
 	_comet_target = target.normalized()
-	var right: Vector3 = main.rig.global_transform.basis.x
+	var right: Vector3 = main.rig.camera.global_transform.basis.x
 	var side := (right - _comet_target * right.dot(_comet_target))
 	_comet_side = side.normalized() if side.length() > 1e-3 else Vector3.UP.cross(_comet_target).normalized()
 	var a := deg_to_rad(70.0)  # a shallow path, so the streak sweeps across the view

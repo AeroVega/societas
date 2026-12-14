@@ -100,6 +100,15 @@ var _skiff_bounds: AABB
 var _wagon_bounds: AABB
 
 
+var _lines_mat: StandardMaterial3D
+
+
+# One Continuous Zoom: the routes' lines fade in as the camera comes down past the close detail's edge.
+func set_fade(amount: float) -> void:
+	if _lines_mat:
+		_lines_mat.albedo_color = Color(1.0, 1.0, 1.0, amount)
+
+
 func setup(main_node: Node, society_view: Node) -> void:
 	main = main_node
 	view = society_view
@@ -114,6 +123,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.render_priority = 2  # after the peoples' land tint
 	_lines.material_override = mat
+	_lines_mat = mat
 	_lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_lines.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_lines)
@@ -517,7 +527,7 @@ func _move(delta: float) -> void:
 	var rk := "%.1f|%.2f" % [planet_km, rs]
 	if rk != _ranges_key:
 		_set_ranges()
-	var cam: Camera3D = main.region_view.camera
+	var cam: Camera3D = main.rig.camera
 	var cp := cam.global_position if cam != null else Vector3.ZERO
 	var forward_axis := cam.global_basis.z if cam != null else Vector3.ZERO
 	var show_dots := _lines.visible

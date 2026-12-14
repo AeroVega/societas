@@ -61,12 +61,8 @@ func _run_until(cond: Callable, seconds: float, speed := 4) -> bool:
 
 
 func _look(target: Vector3, dist: float, heading_deg := 20.0, tilt_deg := 50.0) -> void:
-	if not main.region_view.active:
-		main.region_view.enter(false)
-	main.region_view.target = target.normalized()
-	main.region_view.heading = deg_to_rad(heading_deg)
-	main.region_view.tilt = deg_to_rad(tilt_deg)
-	main.region_view._target_dist = dist
+	main.come_down(true)
+	main.rig.frame(target.normalized(), dist, deg_to_rad(heading_deg), deg_to_rad(tilt_deg))
 	await tree.create_timer(1.8).timeout
 
 

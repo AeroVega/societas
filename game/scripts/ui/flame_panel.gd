@@ -416,8 +416,8 @@ func frame() -> void:
 		middle += p.direction
 	middle = middle.normalized()
 	main.show_problem(middle)
-	if main.region_view.active:
+	if main.region_view.close:
 		var radius := 0.0
 		for p in _map:
 			radius = maxf(radius, middle.angle_to(p.direction))
-		main.region_view.frame_family(middle, radius)
+		main.frame_family(middle, radius)

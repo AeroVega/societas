@@ -301,7 +301,7 @@ func _process(_delta: float) -> void:
 
 func _step() -> void:
 	var rv = main.region_view
-	if not enabled or not rv.active or main.state.is_empty() or not main.state.get("locked", false) or not main.society_view.visible:
+	if not enabled or not rv.close or main.state.is_empty() or not main.state.get("locked", false) or not main.society_view.visible:
 		if visible:
 			visible = false
 		return
@@ -336,7 +336,7 @@ func _step() -> void:
 		_bands_key = ""
 		_rb.clear()
 		_dirty = true
-	var cam: Camera3D = rv.camera
+	var cam: Camera3D = main.rig.camera
 	if cam == null:
 		return
 	var now := Time.get_ticks_msec()

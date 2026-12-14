@@ -143,8 +143,7 @@ func _prepare_world(save_out: String) -> bool:
 	world.set_paused(true)
 	while not world.state.get("paused", false):
 		await tree.process_frame
-	if not world.region_view.active:
-		world.region_view.enter(false)
+	world.come_down(true)
 	world.society_view.sync(world.state)
 	while world.region_view.side <= 0 or world.society_view.river_mask.is_empty():
 		await tree.process_frame
@@ -187,8 +186,7 @@ func _load_save(save: String) -> bool:
 			printerr("Timed out waiting for save to load; state.message=", world.state.get("message", ""))
 			return false
 	world.set_paused(true)
-	if not world.region_view.active:
-		world.region_view.enter(false)
+	world.come_down(true)
 	world.society_view.sync(world.state)
 	while world.region_view.side <= 0 or world.society_view.river_mask.is_empty():
 		await tree.process_frame
@@ -229,8 +227,8 @@ func _wait_views_settled(max_sec := 4.0) -> void:
 	var deadline := Time.get_ticks_msec() + int(max_sec * 1000.0)
 	for _i in 3:
 		await tree.process_frame
-	if world.region_view.active and world.region_view.camera != null:
-		s._scan(world.region_view.camera)
+	if world.region_view.close:
+		s._scan(world.rig.camera)
 		p._assign_bands(false)
 	for _i in 3:
 		await tree.process_frame
@@ -449,8 +447,8 @@ func _run_measure(view: SocietyView, rv: RegionView, planet_km: float) -> void:
 				rows.append({
 					"dist_radii": d,
 					"dist_km": d * planet_km,
-					"cam_alt_km": (rv.camera.global_position.length() - 1.0) * planet_km,
-					"cam_to_target_km": rv.camera.global_position.distance_to(rv.target) * planet_km,
+					"cam_alt_km": (world.rig.camera.global_position.length() - 1.0) * planet_km,
+					"cam_to_target_km": world.rig.camera.global_position.distance_to(world.rig.target) * planet_km,
 					"scenery_assign_tiles": view.scenery._assign.size(),
 					"scenery_drawn": view.scenery.instances_drawn,
 					"scenery_families": active_scenery,
@@ -508,8 +506,7 @@ func _run_reopen(save: String, view: SocietyView, rv: RegionView) -> int:
 			printerr("Reopen timed out")
 			return 1
 	world.set_paused(true)
-	if not rv.active:
-		rv.enter(false)
+	world.come_down(true)
 	world.society_view.sync(world.state)
 	while rv.side <= 0 or world.society_view.river_mask.is_empty():
 		await tree.process_frame
@@ -649,13 +646,7 @@ func _run_clips(_view: SocietyView, _rv: RegionView) -> void:
 
 
 func set_camera(at: Vector3, dist: float, heading: float, tilt: float) -> void:
-	var rv: RegionView = world.region_view
-	rv.look_at_place(at)
-	rv.dist = dist
-	rv._target_dist = dist
-	rv.heading = heading
-	rv.tilt = deg_to_rad(tilt)
-	rv._apply()
+	world.rig.frame(at, dist, heading, deg_to_rad(tilt))
 
 
 static func _sum_arr(arr) -> float:

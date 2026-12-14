@@ -116,7 +116,7 @@ func _sync_ground(state: Dictionary) -> void:
 			cones.append(g)
 		elif float(g.get("since_years", -1.0)) >= 0.0:
 			broken.append(g)
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	var key := "%d|%d|%s|%.3f" % [cones.size(), broken.size(), str(close), _exaggeration()]
 	for g in cones + broken:
 		key += "|%d:%s:%d:%s" % [int(g["feature"]), str(g["stirring"]), int(float(g["since_years"]) / 10.0), String(g.get("name", ""))]
@@ -424,8 +424,10 @@ func _known() -> Array:
 	return [sp.get("direction", Vector3.UP), main.region_view.radius_km]
 
 
+# One Continuous Zoom: the exaggeration things are placed for, which follows
+# the drawn relief once a zoom settles (RegionView.placed_exaggeration).
 func _exaggeration() -> float:
-	return main.globe.exaggeration_now
+	return main.region_view.placed_exaggeration
 
 
 # Everything placed on the ground is placed again at the next sync.
@@ -509,20 +511,38 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	var t0 := Time.get_ticks_usec()
-	if main.region_view.active and not river_mask.is_empty() and not main.state.get("paused", true) and not UiMotion.reduced():
+	if main.region_view.close and not river_mask.is_empty() and not main.state.get("paused", true) and not UiMotion.reduced():
 		_river_clock = fposmod(_river_clock + delta, TAU / (48.0 * 0.01))
 		main.region_view.set_river_flow_time(_river_clock)
 	_frame()
 	main._prof("society_frame", t0)
 
 
+var _close_fade := -1.0
+
+
+# One Continuous Zoom: the close detail's lines (the routes on the land and the
+# goods' routes) fade in over the first stretch below where the close detail
+# comes on, so they don't appear all at once.
+func _fade_close_lines() -> void:
+	var fade := 1.0
+	if main.region_view.close:
+		fade = 1.0 - smoothstep(RegionView.CLOSE_IN * 0.6, RegionView.CLOSE_IN, main.rig.dist)
+	if absf(fade - _close_fade) < 0.01:
+		return
+	_close_fade = fade
+	_route_mat.set_shader_parameter("fade", fade)
+	trade.set_fade(fade)
+
+
 func _frame() -> void:
+	_fade_close_lines()
 	_finish_territory(false)
 	_sync_marks()
 	_move_traffic()
 	_fade_voices()
 	_fade_built_up()
-	if main.region_view.active and Time.get_ticks_msec() - _recurring_focus_ms >= 500:
+	if main.region_view.close and Time.get_ticks_msec() - _recurring_focus_ms >= 500:
 		_recurring_focus_ms = Time.get_ticks_msec()
 		_sync_recurring_voices(main.state)  # follow the close-up pivot even while paused
 	_age_pins()
@@ -703,7 +723,7 @@ func refresh_settlements() -> void:
 
 func _sync_settlements(state: Dictionary) -> void:
 	var so: Dictionary = state.society
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	var key := "%s|%.3f|%d|%d" % [str(close), _exaggeration(), so.group_count, people_look.serial]
 	if key == _settle_key and not state.paused and Time.get_ticks_msec() - _settle_ms < 250:
 		return
@@ -767,7 +787,7 @@ func _fade_built_up() -> void:
 	if _built_up.multimesh.instance_count == 0:
 		return
 	var mat := (_built_up.multimesh.mesh as CylinderMesh).material as StandardMaterial3D
-	var km: float = main.region_view.dist * _planet_km()
+	var km: float = main.rig.dist * _planet_km()
 	mat.albedo_color.a = 0.42 * smoothstep(BUILT_UP_FADE_KM.x, BUILT_UP_FADE_KM.y, km)
 
 
@@ -808,7 +828,7 @@ static func settlement_colour(g: Dictionary) -> Color:
 # --- Rivers (close up) ---------------------------------------------------------------------
 
 func _sync_rivers() -> void:
-	if not main.region_view.active:
+	if not main.region_view.close:
 		return
 	var known: Array = _known()
 	var so: Dictionary = main.state.get("society", {})
@@ -950,7 +970,7 @@ func _clear_trouble_badges() -> void:
 func _sync_trouble_badges(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	if not so.has("groups") and so.has("trouble_key"):
-		var tkey := "%d|%s|%.3f|%d" % [int(so["trouble_key"]), str(main.region_view.active), _exaggeration(), village_sites.size()]
+		var tkey := "%d|%s|%.3f|%d" % [int(so["trouble_key"]), str(main.region_view.close), _exaggeration(), village_sites.size()]
 		if tkey == _trouble_key:
 			return
 		var now_ms := Time.get_ticks_msec()
@@ -970,7 +990,7 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 	for trouble in troubles.values():
 		dirs.append(village_site(trouble["group"]))
 	var known := _known()
-	var anchors: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), main.region_view.active)
+	var anchors: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), main.region_view.close)
 	var index := 0
 	for id in troubles:
 		var trouble: Dictionary = troubles[id]
@@ -1007,7 +1027,7 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 		button.accessibility_name = title
 		button.accessibility_description = "\n".join(lines)
 		var at := anchors[index] if index < anchors.size() else dirs[index]
-		badge["anchor"] = at + at.normalized() * (0.55 / _planet_km() if main.region_view.active else 0.0)
+		badge["anchor"] = at + at.normalized() * (0.55 / _planet_km() if main.region_view.close else 0.0)
 		badge["info"] = {"icon": icon, "colour": colour, "title": title, "lines": lines}
 		index += 1
 
@@ -1028,7 +1048,7 @@ func apply_view_settings() -> void:
 
 
 func river_at(direction: Vector3) -> Vector3:
-	if not main.region_view.active or river_mask.is_empty():
+	if not main.region_view.close or river_mask.is_empty():
 		return Vector3.ZERO
 	var hit: Array = river_mask.nearest(river_mask.local_of(direction))
 	var index: int = hit[4]
@@ -1180,7 +1200,7 @@ func _disc_at(point: Vector3, km: float, lift: float) -> Transform3D:
 func _sync_peoples(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	var peoples: Array = so.get("peoples", [])
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	# Only once there is more than one people does each people's colour (and name) mean something.
 	if peoples.size() <= 1:
 		if not _names.is_empty():
@@ -1247,7 +1267,7 @@ func _sync_routes(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	var moves: Array = so.get("river_moves", [])
 	var now_years: float = state.get("era_years", 0.0)  # sprint 12: society times count from the emergence
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	var fading := 0
 	for m in moves:
 		if now_years - float(m["years"]) <= 50.0:
@@ -1492,9 +1512,9 @@ func _move_traffic() -> void:
 
 # 0 close up, 1 regional (the close-up camera pulled back), 2 the planet view.
 func zoom_band() -> int:
-	if not main.region_view.active:
+	if not main.region_view.close:
 		return 2
-	return 0 if main.region_view.dist <= 0.05 else 1
+	return 0 if main.rig.dist <= 0.05 else 1
 
 
 # Sprint 9: the land each people uses (the core's land use: villages and the
@@ -1510,7 +1530,7 @@ var _territory_placement := ""
 
 func _placement_key(state: Dictionary) -> String:
 	return "%d|%d|%.4f|%s|%s" % [_placement_serial, int(state.get("grid_generation", 0)),
-		_exaggeration(), str(main.region_view.active), str(_known())]
+		_exaggeration(), str(main.region_view.close), str(_known())]
 
 
 func _exit_tree() -> void:
@@ -1542,7 +1562,7 @@ func _apply_territory(result: Dictionary) -> void:
 
 func _sync_territory(state: Dictionary) -> void:
 	var so: Dictionary = state.society
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	var placement := _placement_key(state)
 	var key := "%s|%d|%d" % [placement, so.get("land_use_key", 0), int(so.peoples.size() > 1)]
 	if key == _territory_key:
@@ -1715,7 +1735,7 @@ static func ruin_drawn(m: Dictionary) -> bool:
 # ruin's stage steps (a tenth of the way through the five), not every frame.
 func _sync_land_marks(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	var places_on := close and places.active()
 	if _marks_mat != null:
 		_marks_mat.set_shader_parameter("places_on", 1.0 if places_on else 0.0)
@@ -1773,7 +1793,7 @@ func _sync_land_marks(state: Dictionary) -> void:
 # beside a living place); kept for the tip and the click.
 func _sync_old_sites(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	var rser: int = places.ruin_serial if places != null else 0
 	var marks_src: Array = so.get("marks", [])
 	if so.has("marks_key"):
@@ -1834,7 +1854,7 @@ func rename_target(screen: Vector2) -> Dictionary:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or not visible:
 		return {}
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	var hit := _nearest_settlement(cam, screen, 18.0 if close else 12.0)
 	if not hit.is_empty():
 		var g: Dictionary = main.sim.get_group(hit.id)
@@ -1904,12 +1924,12 @@ static func roles_words(bits: int) -> String:
 # Quiet markers are independent of settlement labels and open a role's history.
 func _sync_recurring_voices(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
-	var focus: Vector3 = main.region_view.target
-	var key := "%s:%s:%.2f:%.2f:%.2f" % [so.get("recurring_key", 0), main.region_view.active, focus.x, focus.y, focus.z]
+	var focus: Vector3 = main.rig.target
+	var key := "%s:%s:%.2f:%.2f:%.2f" % [so.get("recurring_key", 0), main.region_view.close, focus.x, focus.y, focus.z]
 	if key == _recurring_key:
 		return
 	_recurring_key = key
-	if not main.region_view.active:
+	if not main.region_view.close:
 		for mark in _recurring_marks:
 			(mark["button"] as Node).queue_free()
 		_recurring_marks.clear()
@@ -1969,7 +1989,7 @@ func _sync_voices(state: Dictionary) -> void:
 	# Voices on the land close up, and only at speeds where one can be read before the next
 	# (up to 3 years a second); the chronicles panel keeps them all.
 	var readable: bool = main.speed_years_per_second() <= 3.0 or bool(state.get("paused", false))
-	if not main.region_view.active or not readable:
+	if not main.region_view.close or not readable:
 		for v in _voice_labels:
 			(v["label"] as Node).queue_free()
 		_voice_labels.clear()
@@ -2060,7 +2080,7 @@ func _place_labels() -> void:
 	for mark in _recurring_marks:
 		var button: Button = mark["button"]
 		var point := _screen_point(cam, mark["anchor"])
-		button.visible = main.region_view.active and point.x > -1e8 and screen.has_point(point)
+		button.visible = main.region_view.close and point.x > -1e8 and screen.has_point(point)
 		if button.visible:
 			var size := button.get_combined_minimum_size()
 			var rect := Rect2(point - size * 0.5, size)
@@ -2115,7 +2135,7 @@ func _place_labels() -> void:
 		label.position = rect.position
 		taken.append(rect)
 	# Voices only close up; they keep clear of the names, each other and the panels at the sides.
-	if not main.region_view.active:
+	if not main.region_view.close:
 		for v in _voice_labels:
 			(v["label"] as Node).queue_free()
 		_voice_labels.clear()
@@ -2180,7 +2200,7 @@ func _sync_river_preview(state: Dictionary) -> void:
 		return
 	var new_course: PackedVector3Array = rp.get("new_course", PackedVector3Array())
 	var old_course: PackedVector3Array = rp.get("old_course", PackedVector3Array())
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	var key := "%s|%s|%s|%.3f" % [str(hash(new_course)), str(hash(old_course)), str(close), _exaggeration()]
 	if key == _preview_key:
 		return
@@ -2255,7 +2275,7 @@ func add_pin(direction: Vector3, icon: String, title: String, text: String, colo
 	b.pressed.connect(func(): main.toggle_history())
 	_overlay.add_child(b)
 	var known: Array = _known()
-	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([direction]), _exaggeration(), main.region_view.active)
+	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([direction]), _exaggeration(), main.region_view.close)
 	_pins.append({"button": b, "anchor": placed[0] if placed.size() > 0 else direction, "direction": direction,
 		"title": title, "text": text, "colour": colour, "icon": icon, "made_ms": Time.get_ticks_msec(), "ran_ms": -1})
 
@@ -2297,7 +2317,7 @@ func hover_info(screen: Vector2) -> Dictionary:
 # A route under the pointer lights up.
 # An empty dictionary lets go (the pointer on nothing, or on the interface).
 func set_focus(focus: Dictionary) -> void:
-	if focus.is_empty() and main.region_view.active and not main.interface_hidden:
+	if focus.is_empty() and main.region_view.close and not main.interface_hidden:
 		var index := int(_river_indices.get(_selected_river, -1))
 		var inhabited: PackedByteArray = _river_reaches.get("populated", PackedByteArray())
 		if index >= 0 and index < mini(inhabited.size(), _courses.size()) and inhabited[index] != 0:
@@ -2336,7 +2356,7 @@ func _sync_focus_path() -> void:
 
 func ruin_at(screen: Vector2) -> Dictionary:
 	var cam := get_viewport().get_camera_3d()
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	# Close up the ruins are where PlacesView drew them; from afar, where their rings are.
 	var marks: Array = _site_list if close else _mark_list
 	var points := _site_points if close else _mark_points
@@ -2381,7 +2401,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		var mark: Control = v["label"]
 		if mark.is_visible_in_tree() and Rect2(mark.position, mark.size).grow(4.0).has_point(screen):
 			return {"people": v["people"], "icon": "voices", "title": "“%s”" % v["text"], "lines": ["— " + String(v["by"])]}
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	var site := ruin_at(screen)
 	if not site.is_empty():
 		var tip_lines := ruin_lines(site)
@@ -2437,7 +2457,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 					var tip := _route_info(r.get("contact", {}), names)
 					if not tip.is_empty():
 						var hot: Color = tip.get("colour", FOCUS_COLOUR)
-						tip["focus"] = {"path": pts, "colour": Color(hot.lerp(Color.WHITE, 0.35), 0.92), "width_km": (1.6 if main.region_view.active else 4.0)}
+						tip["focus"] = {"path": pts, "colour": Color(hot.lerp(Color.WHITE, 0.35), 0.92), "width_km": (1.6 if main.region_view.close else 4.0)}
 					return tip
 				prev = p
 	# Towns and Cities: a volcano, or a fault that broke, by its name.
@@ -2498,7 +2518,7 @@ var _drift_fast_key := ""
 func _sync_drift(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	if so.has("drifting_key"):
-		var fkey := "%d|%s|%.3f" % [int(so["drifting_key"]), str(main.region_view.active), _exaggeration()]
+		var fkey := "%d|%s|%.3f" % [int(so["drifting_key"]), str(main.region_view.close), _exaggeration()]
 		if fkey == _drift_fast_key:
 			return
 		_drift_fast_key = fkey
@@ -2512,7 +2532,7 @@ func _sync_drift(state: Dictionary) -> void:
 			near = near or (g["direction"] as Vector3).angle_to(l["direction"]) * _planet_km() < 400.0
 		if not near:
 			leads.append(g)
-	var key := "%s|" % str(main.region_view.active)
+	var key := "%s|" % str(main.region_view.close)
 	for g in leads:
 		key += "%d:%d|" % [int(g["id"]), int(g["divergence"])]
 	if key == _drift_key:
@@ -2562,7 +2582,7 @@ func _sync_drift(state: Dictionary) -> void:
 			what.append("where they build")
 		lines.append("Living differently (%s) since year %d" % [", ".join(what), Game.part2_year(float(g["diverged_since"]))])
 		lines.append(Controls.text("The record ({record}) tells of it"))
-		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([g["direction"]]), _exaggeration(), main.region_view.active)
+		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([g["direction"]]), _exaggeration(), main.region_view.close)
 		_drift.append({"badge": panel, "anchor": placed[0] if placed.size() > 0 else (g["direction"] as Vector3),
 			"info": {"icon": "split", "colour": col, "title": "Drifting apart", "lines": lines}})
 
@@ -2583,7 +2603,7 @@ func _sync_war(state: Dictionary) -> void:
 	if _war_lines == null:
 		_war_lines = _shader_mesh_instance("WarLines", _war_mat)
 	var so: Dictionary = state.get("society", {})
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	var contacts_src: Array = so.get("contacts", [])
 	if so.has("war_count") and int(so["war_count"]) == 0 and is_same(contacts_src, _war_contacts_ref) \
 			and _war_badges.is_empty() and _war_lines.mesh == null:
@@ -2721,7 +2741,7 @@ func _sync_land_tools(state: Dictionary) -> void:
 		_land_lines = _line_instance("LandTools")
 	var so: Dictionary = state.get("society", {})
 	var changed: Array = so.get("land_changed", [])
-	var close: bool = main.region_view.active
+	var close: bool = main.region_view.close
 	var sp: Dictionary = state.get("shape_preview", {})
 	var vp: Dictionary = state.get("reveal_preview", {})
 	var shape_on: bool = main.weather_tool == main.SHAPE_TOOL and sp.get("armed", false) and main.rain_hover != Vector3.ZERO

@@ -6,7 +6,7 @@ Long-term direction, ordered loosely by priority. There are no deadlines or impl
 
 The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findings into themes, and [the next level](docs/sprints/the-next-level.md) turns them into thirteen sprint assignments on five tracks.
 
-- **One world, one camera.** One continuous zoom from orbit to the ground, close detail anywhere the people have reached, and a world drawn from its places, rivers and fields rather than its hex cells.
+- **One world, one camera.** Close detail anywhere the people have reached (the one camera already zooms from orbit to the ground over the homeland), and a world drawn from its places, rivers and fields rather than its hex cells.
 - **Settlements that grow.** Towns and cities that look like what they are, with streets, quarters and civic buildings over the cells they hold; fields laid out by the land, water and the people's ways.
 - **A god's ledger.** Part 2's own views of peoples, settlements, trade, food, knowledge and conflict, and news whose bar rises as the world grows.
 - **Reasons to act.** Powers and costs that grow with the society, the land's living resources (wild crops and herd animals), a library of challenges generated from the world, and many more uses for Acumen, including instruments that sharpen the player's sight.
