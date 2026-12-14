@@ -41,17 +41,17 @@ const FINE_PER_FRAME := 2           # fine tiles sampled a frame
 const FINE_MAX := 400               # fine tiles held before the farthest are forgotten
 const FINE_REBUILD_S := 0.12        # the fine buffers are rebuilt at most this often
 const FINE_SPECS := [
-	{"bands": [0.22, 2.0, 3.2], "blend": [0.04, 0.25, 0.3], "fade": 0.5, "cards": true},    # trees
+	{"bands": [0.18, 1.4, 3.2], "blend": [0.04, 0.2, 0.3], "fade": 0.5, "cards": true},    # trees
 	{"bands": [0.25, 1.2, 2.6], "blend": [0.04, 0.2, 0.3], "fade": 0.5, "cards": true},    # rocks
-	{"bands": [0.15, 0.40, 0.40], "blend": [0.03, 0.06, 0.06], "fade": 0.12, "cards": false},  # ground cover
-	{"bands": [0.15, 0.40, 0.40], "blend": [0.03, 0.06, 0.06], "fade": 0.12, "cards": false},  # bank stones
+	{"bands": [0.10, 0.30, 0.30], "blend": [0.02, 0.05, 0.05], "fade": 0.10, "cards": false},  # ground cover
+	{"bands": [0.10, 0.30, 0.30], "blend": [0.02, 0.05, 0.05], "fade": 0.10, "cards": false},  # bank stones
 ]
 # Trees per km2 of fine land by biome row (the family mixes are PLANTS'): a forest stands at about
 # one tree to a 13 m square, open woodland and savanna far fewer.
 const FINE_DENSITY := {
 	3: 80.0, 4: 8000.0, 5: 8.0, 6: 14.0, 7: 60.0, 8: 7500.0, 9: 9000.0, 10: 7.0, 11: 800.0, 12: 150.0, 13: 6500.0, 14: 9500.0,
 }
-const COVER_FINE_PER_SAMPLE := 14   # candidate ground-cover places a fine sample
+const COVER_FINE_PER_SAMPLE := 9    # candidate ground-cover places a fine sample
 const BANK_FINE_KEEP := 0.012       # of the bank candidates a fine sample tries, the share kept (about 130 to a km of bank)
 const FINE_CARD_GROW := 1.3         # fine tree cards are drawn this much larger, so a stand's crowns merge into a canopy
 const FINE_CORE := 0.15             # the share of a tree's crown width the fine fit keeps clear round it
@@ -319,7 +319,7 @@ func _make(key: String, mat: ShaderMaterial, fine := false) -> void:
 	inst.material_override = mat
 	# Trees and rocks cast the sun's shadows close and at middle range (LOD0 and LOD1); the far
 	# cards and the ground cover do not (their shadow is the ground's own shading).
-	var near_lod := String(key).ends_with("/LOD0") or String(key).ends_with("/LOD1")
+	var near_lod := String(key).ends_with("/LOD0") or (String(key).ends_with("/LOD1") and not fine)   # a fine stand's middle band is too many casters
 	var casts := near_lod and class_of(String(key).get_slice("/", 0)) != CLASS_COVER
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
