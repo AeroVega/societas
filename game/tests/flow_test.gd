@@ -441,6 +441,22 @@ func _age_of_life() -> void:
 	_check(main.sim.get_group(full_society.groups[0].id) == full_society.groups[0] and main.sim.get_group(-1).is_empty(),
 		"individual settlement lookups use group IDs")
 	_check(main.sim.get_land_use() == full_society.land_use, "on-demand land matches the full simulation snapshot")
+	# Rebuild without using the placement cache. Neither a streamed tile
+	# nor the order of groups should shift a home to another district.
+	var sites: Dictionary = main.sim.sync_land_sites(full_society.land_serial, full_society.river_moves_made)
+	main.sim.clear_village_sites()
+	var again: Dictionary = main.sim.sync_land_sites(full_society.land_serial, full_society.river_moves_made)
+	_check(sites == again and sites.size() == full_society.groups.size(), "land sites reproduce from the same world")
+	var farm_texture: ImageTexture = main.sim.sync_farm_layout()
+	var records := farm_texture.get_image().get_data().to_float32_array()
+	for group in full_society.groups:
+		var offset := int(records[group.cell]) * 4
+		_check(offset > 0 and Vector3(records[offset + 4], records[offset + 5], records[offset + 6]) == sites[group.id]
+			and records[offset + 7] >= 0.069, "the terrain leaves a yard at the actual settlement")
+		_check(main.sim.cell_at(sites[group.id]) == group.cell, "the home stays in its own district")
+	_check(is_equal_approx(SceneryAssets.KM_PER_M, 0.001) and
+		is_equal_approx(PlacesView.PLAN_PER_M * PlacesView.PLACE_SCALE, SceneryAssets.KM_PER_M),
+		"model metres and street spacing share the planet scale")
 	var plain: Vector3 = main.state["species"]["plain_direction"]
 	main.set_tool(0)
 	var tool_tabs: TabContainer = main.ui.part2._tool_tabs

@@ -350,6 +350,9 @@ void SimCore::_bind_methods() {
                                   "exaggeration", "close", "place_key", "look_serial", "look_people_ids",
                                   "wall_colours", "roof_colours"),
                          &SimCore::sync_settlements_full);
+    ClassDB::bind_method(D_METHOD("sync_farm_layout"), &SimCore::sync_farm_layout);
+    ClassDB::bind_method(D_METHOD("sync_land_sites", "land_serial", "river_moves"), &SimCore::sync_land_sites);
+    ClassDB::bind_method(D_METHOD("land_people_at", "dir"), &SimCore::land_people_at);
     ClassDB::bind_method(D_METHOD("set_village_site", "group_id", "dir"), &SimCore::set_village_site);
     ClassDB::bind_method(D_METHOD("set_village_sites_batch", "ids", "dirs"), &SimCore::set_village_sites_batch);
     ClassDB::bind_method(D_METHOD("erase_village_site", "group_id"), &SimCore::erase_village_site);
@@ -366,12 +369,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("places_reset_diff"), &SimCore::places_reset_diff);
     ClassDB::bind_method(D_METHOD("places_diff", "geo_key", "focus", "range_km"), &SimCore::places_diff);
     ClassDB::bind_method(D_METHOD("upload_place_multimesh", "mm", "buffers"), &SimCore::upload_place_multimesh);
-    ClassDB::bind_method(D_METHOD("build_far_road_mesh", "known_center", "known_radius_km", "exaggeration",
-                                  "planet_km", "geo_key"),
-                         &SimCore::build_far_road_mesh);
-    ClassDB::bind_method(D_METHOD("get_road_edge_points", "edge_key", "dir_a", "dir_b", "known_center",
-                                  "known_radius_km", "exaggeration", "planet_km", "road_step_km", "geo_key"),
-                         &SimCore::get_road_edge_points);
+    ClassDB::bind_method(D_METHOD("build_far_road_mesh", "planet_km"), &SimCore::build_far_road_mesh);
     ClassDB::bind_method(D_METHOD("ruin_placement", "mark_dir", "mark_cell", "rank", "extent", "rot", "toward_dir",
                                   "planet_km", "place_scale", "compute_way", "near_limit", "road_limit",
                                   "known_center", "known_radius_km", "exaggeration"),
@@ -1167,7 +1165,7 @@ void SimCore::fill_settlement_buffer(const core::Snapshot &s, const std::vector<
         const Vector3 col_x = (tx * ca + tz * sa) * r;
         const Vector3 col_y = up * ry;
         const Vector3 col_z = (-tx * sa + tz * ca) * r;
-        const Vector3 origin = base_pt + up * (r * static_cast<real_t>(close ? 0.04 : 0.22));
+        const Vector3 origin = close ? base_pt : base_pt + up * (r * 0.22f);
 
         // Status colour (matches SocietyView.settlement_colour).
         float cr = g.way == core::Way::Farming ? 0.98f : 0.82f;

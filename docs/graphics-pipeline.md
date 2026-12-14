@@ -1,5 +1,13 @@
 # Planetary Graphics & GPU Data Pipeline (Godot 4.7 Forward+)
 
+## Current landscape
+
+[No Visible Hexes](sprints/no-visible-hexes.md) and [Fields That Fit the Land](sprints/fields-that-fit-the-land.md) supersede the older scale, field and selection descriptions below. An asset metre occupies 0.001 km before division by the planet radius. The view compensates for oversized figures and livestock in the authored meshes. Structural runs span their endpoints. A small locator marks a settlement when the roofs are too small to see. Developer mode retains the raw cells.
+
+Both region materials use `farmland.gdshaderinc`. `SimCore::sync_farm_layout` publishes a float texture indexed by district, with the site, axes, clearances, practices and people. Texture G supplies agricultural activity, water and crop condition. The old Blender crop variants stay in the source collection. The game no longer loads or instantiates them.
+
+## Earlier passes
+
 This document summarizes the four-pass graphics upgrade implemented across the Godot 4.7 Forward+ renderer and C++ GDExtension (`SimCore`).
 
 ## Quality presets and the renderer (Sprint 12)

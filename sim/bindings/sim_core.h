@@ -321,6 +321,9 @@ public:
         const godot::Vector3 &known_center, double known_radius_km, double exaggeration, bool close,
         const godot::String &place_key, int64_t look_serial, const godot::PackedInt32Array &look_people_ids,
         const godot::PackedColorArray &wall_colours, const godot::PackedColorArray &roof_colours);
+    godot::Ref<godot::ImageTexture> sync_farm_layout();
+    godot::Dictionary sync_land_sites(int64_t land_serial, int64_t river_moves);
+    int land_people_at(const godot::Vector3 &dir) const;
     void set_village_site(int group_id, const godot::Vector3 &dir);
     void set_village_sites_batch(const godot::PackedInt32Array &ids, const godot::PackedVector3Array &dirs);
     void erase_village_site(int group_id);
@@ -338,12 +341,7 @@ public:
     void places_reset_diff();
     godot::Dictionary places_diff(const godot::String &geo_key, const godot::Vector3 &focus, double range_km);
     int upload_place_multimesh(const godot::Ref<godot::MultiMesh> &mm, const godot::Array &buffers);
-    godot::Array build_far_road_mesh(const godot::Vector3 &known_center, double known_radius_km, double exaggeration,
-                                     double planet_km, const godot::String &geo_key);
-    godot::PackedVector3Array get_road_edge_points(int64_t edge_key, const godot::Vector3 &dir_a,
-                                                     const godot::Vector3 &dir_b, const godot::Vector3 &known_center,
-                                                     double known_radius_km, double exaggeration, double planet_km,
-                                                     double road_step_km, const godot::String &geo_key);
+    godot::Array build_far_road_mesh(double planet_km);
     godot::Dictionary ruin_placement(const godot::Vector3 &mark_dir, int mark_cell, int rank, double extent,
                                      double rot, const godot::Vector3 &toward_dir, double planet_km,
                                      double place_scale, bool compute_way, double near_limit, double road_limit,
@@ -431,6 +429,8 @@ private:
     std::shared_ptr<const societas::Snapshot> held_;
     GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_, gpu_known_;
     GpuTexChannel village_people_tex_, village_food_tex_, river_state_tex_, cluster_look_tex_;
+    godot::Ref<godot::ImageTexture> farm_layout_;
+    uint64_t farm_key_ = 0;
     uint64_t village_people_hash_ = 0, village_food_hash_ = 0, cluster_look_hash_ = 0;
     int cluster_look_rows_ = 0;
     godot::PackedFloat32Array settlement_buffer_;
@@ -509,11 +509,11 @@ private:
     godot::String settle_pos_key_;
     std::unordered_map<uint64_t, godot::Vector3> settle_pos_cache_;
     std::unordered_map<int32_t, godot::Vector3> village_site_overrides_;
+    std::unordered_map<int32_t, uint64_t> site_keys_;
 
-    // PlacesView diff & road sub-point caches.
+    // PlacesView layout diff.
     societas_bindings::PlacesDiffState places_diff_;
-    godot::String road_cache_geo_;
-    std::unordered_map<uint64_t, std::vector<godot::Vector3>> road_point_cache_;
+
     godot::PackedFloat32Array place_upload_scratch_;
 
     // Cached Godot Variants for build_state_impl() so unchanged arrays/dicts

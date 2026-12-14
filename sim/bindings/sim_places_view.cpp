@@ -227,6 +227,35 @@ Dictionary SimCore::build_territory_meshes(const Vector3 &center, double radius_
         }
     }
 
+    // Each corner gets ONE sample shared by every adjacent triangle.
+    // Pull nearby samples onto banks or toward the higher side of a divide.
+    std::shared_ptr<const RiverMaskMirror> water;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        water = river_mask_;
+    }
+    auto contour = [&](const Vector3 &at) {
+        if (water) {
+            const auto hit = water->nearest_dir(at);
+            if (hit.dist < 6.0f)
+                return at.lerp(hit.middle, 0.85f * std::clamp(1 - hit.dist / 6.0f, 0.0f, 1.0f)).normalized();
+        }
+        const int c = grid.cell_at(to_core(at));
+        Vector3 high = at;
+        float rise = 0;
+        for (int j = grid.neighbor_begin(c); j < grid.neighbor_end(c); ++j) {
+            const int other = grid.neighbor(j);
+            const Vector3 d = to_godot(grid.center(other));
+            const float slope = (s.elevation[other] - s.elevation[c]) /
+                                (1.0f + at.distance_squared_to(d) * 80000.0f);
+            if (slope > rise) {
+                rise = slope;
+                high = d;
+            }
+        }
+        return at.lerp(high, 0.09f * rise / (rise + 32)).normalized();
+    };
+
     // 1. Wash fan mesh (using wash_mu_ cache)
     {
         std::lock_guard<std::mutex> wlock(wash_mu_);
@@ -244,7 +273,7 @@ Dictionary SimCore::build_territory_meshes(const Vector3 &center, double radius_
             missing.push_back(c);
             dirs.push_back(core::normalize(grid.center(c)));
             const int b = grid.neighbor_begin(c), k = grid.neighbor_count(c);
-            for (int j = 0; j < k; ++j) dirs.push_back(core::normalize(grid.corner(grid.cell_corner(b + j))));
+            for (int j = 0; j < k; ++j) dirs.push_back(to_core(contour(to_godot(grid.corner(grid.cell_corner(b + j))))));
         }
         if (!dirs.empty()) {
             const std::vector<core::Vec3> placed =
@@ -264,6 +293,8 @@ Dictionary SimCore::build_territory_meshes(const Vector3 &center, double radius_
 
         const int64_t colours = palette.size();
         auto colour_of = [&](int32_t id) { return palette[((id % colours) + colours) % colours]; };
+        std::unordered_map<int, size_t> ownership;
+        for (size_t i = 0; i < n; ++i) ownership[lu.cell[i]] = i;
         int64_t tris = 0;
         for (size_t i = 0; i < n; ++i) {
             const int32_t c = lu.cell[i];
@@ -311,13 +342,35 @@ Dictionary SimCore::build_territory_meshes(const Vector3 &center, double radius_
                 wu[at] = Vector2(0.0f, centre_bw);
                 wu[at + 1] = Vector2(1.0f, on_border[j] ? 1.0f : 0.0f);
                 wu[at + 2] = Vector2(1.0f, on_border[jb] ? 1.0f : 0.0f);
-                for (int v = 0; v < 3; ++v) {
-                    wc[at + v] = tint;
-                    float *x = w0 + (at + v) * 4;
-                    x[0] = c2.r;
-                    x[1] = c2.g;
-                    x[2] = c2.b;
-                    x[3] = contested ? 1.0f : 0.0f;
+                wc[at] = tint;
+                w0[at*4] = c2.r;
+                w0[at*4+1] = c2.g;
+                w0[at*4+2] = c2.b;
+                w0[at*4+3] = contested ? 1.0f : 0.0f;
+                for (int v = 1; v <= 2; ++v) {
+                    const int *around = grid.corner_cells(grid.cell_corner(b + (v == 1 ? j : jb)));
+                    Color primary(0,0,0,0), secondary(0,0,0,0);
+                    int count = 0, shared = 0;
+                    for (int k = 0; k < 3; ++k) {
+                        auto it = ownership.find(around[k]);
+                        if (it == ownership.end()) continue;
+                        const auto idx = it->second;
+                        primary += colour_of(lu.people[idx]);
+                        if (lu.other[idx] >= 0) {
+                            secondary += colour_of(lu.other[idx]);
+                            ++shared;
+                        }
+                        ++count;
+                    }
+                    primary = primary / float(std::max(count, 1));
+                    primary.a = count == 3 ? 1.0f : 0.0f;
+                    wc[at+v] = primary;
+                    secondary = shared ? secondary / float(shared) : primary;
+                    float *x = w0 + (at+v)*4;
+                    x[0] = secondary.r;
+                    x[1] = secondary.g;
+                    x[2] = secondary.b;
+                    x[3] = shared / 3.0f;
                 }
                 at += 3;
             }
@@ -352,9 +405,14 @@ Dictionary SimCore::build_territory_meshes(const Vector3 &center, double radius_
             const Vector3 ea = to_godot(lu.edge_a[i]);
             const Vector3 eb = to_godot(lu.edge_b[i]);
             const Vector3 ein = to_godot(grid.center(lu.edge_inside[i]));
+            // The shore already bounds the land. An averaged parallel
+            // line offshore makes an invented, angular second coastline.
+            const Vector3 outside = (ea + eb - ein).normalized();
+            const int other = grid.cell_at(to_core(outside));
+            if (s.elevation[other] <= s.params.ocean_level_m) continue;
             const int32_t pid = lu.edge_people[i];
-            by_people[pid].push_back(BorderSeg{corner_key_10k(ea), corner_key_10k(eb), ea.slerp(ein, kInset),
-                                               eb.slerp(ein, kInset)});
+            by_people[pid].push_back(BorderSeg{corner_key_10k(ea), corner_key_10k(eb), contour(ea).lerp(ein, kInset).normalized(),
+                                               contour(eb).lerp(ein, kInset).normalized()});
         }
         struct ChainMeta {
             size_t begin;
@@ -426,7 +484,19 @@ Dictionary SimCore::build_territory_meshes(const Vector3 &center, double radius_
                     }
                 }
                 const bool closed = (start_k == end_k) && pts.size() >= 4;
-                append_chaikin_border(pts, closed, softened);
+                // Relax the staircase over several spans before rounding
+                // it, retaining endpoints where three territories meet.
+                for (int pass = 0; pass < 2; ++pass) {
+                    const auto old = pts;
+                    const size_t end = pts.size() - 1;
+                    for (size_t j = closed ? 0 : 1; j < end; ++j)
+                        pts[j] = (old[j] * 2 + old[j ? j-1 : end-1] + old[j+1]).normalized();
+                    if (closed) pts.back() = pts.front();
+                }
+                for (int pass = 0; pass < 3; ++pass) {
+                    append_chaikin_border(pts, closed, softened);
+                    if (pass < 2) pts.assign(softened.begin(), softened.end());
+                }
                 metas.push_back(ChainMeta{all_dirs.size(), softened.size(), pid});
                 for (const Vector3 &pt : softened) all_dirs.push_back(core::normalize(to_core(pt)));
             }
@@ -616,6 +686,250 @@ Ref<ImageTexture> SimCore::sync_settlements_full(const Ref<MultiMesh> &mm, const
     return out_tex;
 }
 
+// Use the same underlying relief on both sides of a tile handoff. Choosing
+// from resident triangles would move a home when the camera returned.
+static Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const RiverMaskMirror *water) {
+    const auto &grid = *s.grid;
+    const double radius = s.params.radius_km;
+    const Vector3 center = to_godot(grid.center(g.cell));
+    Vector3 origin = default_village_dir(grid, g, grid.cell_count());
+    // Flood memory can point to a distant high cell. Keep its bearing
+    // but bring the search (including its last resort) back onto home land.
+    if (grid.cell_at(to_core(origin)) != g.cell) {
+        const float span = center.distance_to(origin);
+        const float limit = grid.neighbor_distance(grid.neighbor_begin(g.cell)) * 0.38f;
+        origin = center.lerp(origin, std::min(1.0f, limit / span)).normalized();
+        if (grid.cell_at(to_core(origin)) != g.cell) origin = center;
+    }
+    Vector3 up, north, east;
+    frame_at(origin, up, north, east);
+    auto height = [&](const Vector3 &d) {
+        return core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0)
+               - s.params.ocean_level_m;
+    };
+    Vector3 best = origin;
+    double score = -1e30;
+    const double phase = (static_cast<uint32_t>(g.cell) * 2654435761u >> 16) * (6.283185307 / 65536);
+    const double reach = std::min(g.above_flood() ? 2.0 : 11.5, grid.neighbor_distance(grid.neighbor_begin(g.cell)) * radius * 0.46);
+    for (int i = 0; i < 18; ++i) {
+        const double angle = phase + i * 2.39996323;
+        const double r = reach * std::sqrt((i + 0.4) / 18.0);
+        const Vector3 d = offset_dir(origin, north, east, r * std::cos(angle), r * std::sin(angle), 1, radius);
+        if (grid.cell_at(to_core(d)) != g.cell) continue;
+        const double bank = water ? water->clearance_dir(d) : 100;
+        const double h = height(d);
+        if (h < 2 || bank < 0.18) continue;
+        const double hx = height(offset_dir(d, north, east, 0.65, 0, 1, radius));
+        const double hy = height(offset_dir(d, north, east, 0, 0.65, 1, radius));
+        const double grade = std::hypot(hx - h, hy - h);
+        const double value = 4.0 / (1 + bank) + 1.2 / (1 + std::abs(h - 12) * 0.04)
+                             - 0.075 * grade - (g.above_flood() ? r * 2 : 0);
+        if (value > score) {
+            score = value;
+            best = d;
+        }
+    }
+    if (score < -1e20 && water) {
+        for (const auto &d : water->banks_dir(origin, 0.25f))
+            if (grid.cell_at(to_core(d)) == g.cell && height(d) > 2) return d;
+    }
+    return best;
+}
+
+// Sparse RGBA32F table shared by both terrain passes. The first N floats
+// point to the first texel of a district's record, or zero for untouched
+// land. The shaders fetch actual fields, pasture and crop from texture G.
+// Only the main thread publishes textures. Workers publish immutable mirrors.
+Ref<ImageTexture> SimCore::sync_farm_layout() {
+    const auto snap = current_snapshot();
+    const auto &s = *snap;
+    if (!s.grid) return {};
+    const auto &grid = *s.grid;
+    const int cells = grid.cell_count();
+    const float radius = static_cast<float>(s.params.radius_km);
+    std::shared_ptr<const RiverMaskMirror> water;
+    std::shared_ptr<const ClearanceMirror> solids;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        water = river_mask_;
+        solids = solid_clearance_;
+    }
+    struct Plot {
+        int cell, flags, people;
+        Vector3 site;
+        float yard;
+    };
+    std::vector<Plot> plots;
+    uint64_t key = core::kFnvOffset;
+    auto hash = [&](auto value) { core::fnv1a(key, &value, sizeof(value)); };
+    hash(cells);
+    hash(radius);
+    hash(s.config.seed);
+    hash(solids ? solids->serial : 0);
+    // Bearings must survive re-tessellation, camera changes and a reload
+    // before the first road mesh arrives. Use the same route endpoints.
+    std::unordered_map<int, int> roads;
+    for (const auto &route : s.society.routes) {
+        if (!route.open) continue;
+        for (size_t j = 0; j < route.modes.size() && j + 1 < route.path.size(); ++j) {
+            if (route.modes[j] != core::TravelMode::Land) continue;
+            const int a = route.path[j], b = route.path[j + 1];
+            if (a < 0 || a >= cells || b < 0 || b >= cells) continue;
+            roads.emplace(a, b);
+            roads.emplace(b, a);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(settle_mu_);
+        for (size_t i = 0; i < s.society.groups.size(); ++i) {
+            const auto &g = s.society.groups[i];
+            const auto it = village_site_overrides_.find(g.id);
+            if (it == village_site_overrides_.end() || g.cell < 0 || g.cell >= cells) continue;
+            const int level = i < s.settlement_levels.size() ? s.settlement_levels[i] : 2;
+            // Adjoining quarters reach 202 m from the square before their
+            // own streets. Leave a verge beyond the last street.
+            const float yard = level >= 3 ? 0.31f + 0.12f * (level - 3) : 0.070f;
+            int flags = 0;
+            if (g.culture.use[core::culture::kCanals] >= core::culture::kShown) flags |= 1;
+            if (g.culture.use[core::culture::kPlough] >= core::culture::kShown) flags |= 2;
+            if (s.elevation[g.cell] - s.params.ocean_level_m >= core::ruins::kTerraceHeightM) flags |= 4;
+            hash(g.cell);
+            hash(roads.count(g.cell) ? roads.at(g.cell) : -1);
+            hash(flags);
+            hash(g.people);
+            hash(it->second);
+            hash(yard);
+            hash(site_keys_[g.id]);
+            plots.push_back({g.cell, flags, g.people, it->second, yard});
+        }
+    }
+    if (farm_layout_.is_valid() && farm_key_ == key) return farm_layout_;
+
+    // Include secondary sites (quays, ruins, outlying stores). Merge
+    // neighbouring reservations so the fragment loop stays local.
+    std::unordered_map<int, std::vector<Vector4>> reserves, yards;
+    std::unordered_map<int, const Plot *> by_cell;
+    for (const auto &p : plots) by_cell[p.cell] = &p;
+    if (solids) {
+        for (const auto &entry : solids->entries) {
+            const Vector3 at = entry.box.get_center().normalized();
+            const int cell = grid.cell_at(to_core(at));
+            auto it = by_cell.find(cell);
+            if (it == by_cell.end()) continue;
+            const Plot &p = *it->second;
+            const float r = 0.007f + entry.box.size.length() * radius * 0.70f;
+            const float offset = at.distance_to(p.site) * radius;
+            if (offset < 0.085f && r > 0.012f) {
+                auto &paths = yards[cell];
+                if (paths.size() < 28) paths.emplace_back(at.x, at.y, at.z, std::min(0.017f, r - 0.005f));
+            }
+            if (offset + r < p.yard) continue;
+            auto &list = reserves[cell];
+            bool covered = false;
+            for (auto &disk : list) {
+                const float d = at.distance_to(Vector3(disk.x, disk.y, disk.z)) * radius;
+                if (d > 0.040f) continue;
+                disk.w = std::max(disk.w, d + r);
+                covered = true;
+                break;
+            }
+            if (!covered) list.emplace_back(at.x, at.y, at.z, r);
+        }
+    }
+    constexpr int width = 1024;
+    std::vector<float> data(((cells + 3) / 4) * 4, 0);
+    auto write = [&](Vector3 d, float w) { data.insert(data.end(), {d.x, d.y, d.z, w}); };
+    for (const auto &p : plots) {
+        const Vector3 center = to_godot(grid.center(p.cell));
+        // Stay inside the bisector to every neighbour, including pentagons.
+        float reach = 1e9f;
+        for (int j = grid.neighbor_begin(p.cell); j < grid.neighbor_end(p.cell); ++j)
+            reach = std::min(reach, center.distance_to(to_godot(grid.center(grid.neighbor(j)))) * radius * 0.495f);
+        Vector3 up, north, east;
+        frame_at(p.site, up, north, east);
+        const float phase = (static_cast<uint32_t>(p.cell) * 2654435761u >> 16) * (6.2831853f / 65536);
+        Vector3 axis = north * std::cos(phase) + east * std::sin(phase);
+        Vector3 lane;
+        if (auto it = roads.find(p.cell); it != roads.end()) {
+            const auto next = by_cell.find(it->second);
+            Vector3 toward = next != by_cell.end() ? next->second->site : to_godot(grid.center(it->second));
+            lane = up.cross(toward - p.site).normalized();
+            if (!lane.is_zero_approx()) axis = lane;
+        }
+        if (water) {
+            const auto bank = water->nearest_dir(p.site);
+            if (bank.dist < 4.0f && !bank.away.is_zero_approx()) axis = bank.away;
+        }
+        axis = (axis - up * axis.dot(up)).normalized();
+        auto &list = reserves[p.cell];
+        data[p.cell] = static_cast<float>(data.size() / 4);
+        write(center, reach);
+        write(p.site, p.yard);
+        write(axis, static_cast<float>(p.flags));
+        write(lane, static_cast<float>(p.people));
+        const auto &paths = yards[p.cell];
+        write(Vector3(static_cast<float>(paths.size()), 0, 0), static_cast<float>(list.size()));
+        for (const auto &d : list) write(Vector3(d.x, d.y, d.z), d.w);
+        for (const auto &d : paths) write(Vector3(d.x, d.y, d.z), d.w);
+    }
+    const int rows = static_cast<int>((data.size() + 4 * width - 1) / (4 * width));
+    Ref<Image> img = Image::create_empty(width, rows, false, Image::FORMAT_RGBAF);
+    std::memcpy(img->ptrw(), data.data(), data.size() * sizeof(float));
+    if (farm_layout_.is_null() || farm_layout_->get_height() != rows)
+        farm_layout_ = ImageTexture::create_from_image(img);
+    else
+        farm_layout_->update(img);
+    farm_key_ = key;
+    return farm_layout_;
+}
+
+Dictionary SimCore::sync_land_sites(int64_t land_serial, int64_t river_moves) {
+    const auto snap = current_snapshot();
+    Dictionary result;
+    if (!snap->grid) return result;
+    std::shared_ptr<const RiverMaskMirror> water;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        water = river_mask_;
+    }
+    std::lock_guard<std::mutex> lock(settle_mu_);
+    for (const auto &g : snap->society.groups) {
+        if (g.cell < 0 || g.cell >= snap->grid->cell_count()) continue;
+        const int uphill = g.above_flood() ? g.uphill : -1;
+        uint64_t key = core::kFnvOffset;
+        core::fnv1a(key, &g.cell, sizeof(g.cell));
+        core::fnv1a(key, &uphill, sizeof(uphill));
+        core::fnv1a(key, &land_serial, sizeof(land_serial));
+        core::fnv1a(key, &river_moves, sizeof(river_moves));
+        if (site_keys_[g.id] != key) {
+            site_keys_[g.id] = key;
+            village_site_overrides_[g.id] = choose_site(*snap, g, water.get());
+        }
+        result[g.id] = village_site_overrides_.at(g.id);
+    }
+    if (site_keys_.size() != static_cast<size_t>(result.size())) {
+        for (auto it = site_keys_.begin(); it != site_keys_.end();) {
+            if (result.has(it->first)) {
+                ++it;
+            } else {
+                village_site_overrides_.erase(it->first);
+                it = site_keys_.erase(it);
+            }
+        }
+    }
+    return result;
+}
+
+int SimCore::land_people_at(const Vector3 &dir) const {
+    const auto snap = current_snapshot();
+    if (!snap->grid || !dir.is_finite() || dir.length_squared() < 1e-10f) return -1;
+    const int cell = snap->grid->cell_at(to_core(dir.normalized()));
+    const auto &land = snap->society.land;
+    for (size_t i = 0; i < land.cell.size(); ++i)
+        if (land.cell[i] == cell) return land.people[i];
+    return -1;
+}
+
 void SimCore::set_village_site(int group_id, const Vector3 &dir) {
     std::lock_guard<std::mutex> lock(settle_mu_);
     village_site_overrides_[group_id] = dir;
@@ -629,7 +943,7 @@ void SimCore::set_village_sites_batch(const PackedInt32Array &ids, const PackedV
     std::lock_guard<std::mutex> lock(settle_mu_);
     for (int64_t i = 0; i < n; ++i) {
         if (dp[i] == Vector3())
-            village_site_overrides_.erase(ip[i]);
+            { village_site_overrides_.erase(ip[i]); site_keys_.erase(ip[i]); }
         else
             village_site_overrides_[ip[i]] = dp[i];
     }
@@ -638,11 +952,13 @@ void SimCore::set_village_sites_batch(const PackedInt32Array &ids, const PackedV
 void SimCore::erase_village_site(int group_id) {
     std::lock_guard<std::mutex> lock(settle_mu_);
     village_site_overrides_.erase(group_id);
+    site_keys_.erase(group_id);
 }
 
 void SimCore::clear_village_sites() {
     std::lock_guard<std::mutex> lock(settle_mu_);
     village_site_overrides_.clear();
+    site_keys_.clear();
 }
 
 Dictionary SimCore::nearest_settlement_on_screen(const Vector2 &screen, const Transform3D &camera,
@@ -897,7 +1213,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
     const bool harbours_dirty = geo_changed || places_diff_.sea_landings_key != harbours_sig;
 
     // Ruins (spatial-hash towns so proximity check is O(M) instead of O(M * T))
-    constexpr double kRuinNearCosUnits = 40.0 * 2.4;
+    constexpr double kRuinNearCosUnits = 40.0 * (0.001 / 0.12);
     const double near_cos = std::cos(kRuinNearCosUnits / planet_km);
     const double town_step = std::max(kRuinNearCosUnits / planet_km, 1e-4);
     std::unordered_map<uint64_t, std::vector<uint32_t>> town_grid;
@@ -1023,43 +1339,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
     return out;
 }
 
-PackedVector3Array SimCore::get_road_edge_points(int64_t edge_key, const Vector3 &dir_a, const Vector3 &dir_b,
-                                                 const Vector3 &known_center, double known_radius_km,
-                                                 double exaggeration, double planet_km, double road_step_km,
-                                                 const String &geo_key) {
-    const uint64_t ek = static_cast<uint64_t>(edge_key);
-    if (geo_key != road_cache_geo_) {
-        road_cache_geo_ = geo_key;
-        road_point_cache_.clear();
-    } else if (auto it = road_point_cache_.find(ek); it != road_point_cache_.end()) {
-        PackedVector3Array out;
-        out.resize(static_cast<int64_t>(it->second.size()));
-        if (!it->second.empty()) std::memcpy(out.ptrw(), it->second.data(), it->second.size() * sizeof(Vector3));
-        return out;
-    }
-
-    const Vector3 a = dir_a.normalized();
-    const Vector3 b = dir_b.normalized();
-    const int n = std::max(1, static_cast<int>(std::ceil(static_cast<double>(a.angle_to(b)) * planet_km / road_step_km)));
-    std::vector<core::Vec3> dirs;
-    dirs.reserve(static_cast<size_t>(n + 1));
-    for (int s = 0; s <= n; ++s) {
-        const real_t t = static_cast<real_t>(s) / static_cast<real_t>(n);
-        dirs.push_back(core::normalize(to_core(a.slerp(b, t))));
-    }
-    const std::vector<core::Vec3> placed =
-        place_on_land(known_center, known_radius_km, std::move(dirs), exaggeration, true);
-    std::vector<Vector3> &stored = road_point_cache_[ek];
-    stored.resize(placed.size());
-    for (size_t i = 0; i < placed.size(); ++i) stored[i] = to_godot(placed[i]);
-    PackedVector3Array out;
-    out.resize(static_cast<int64_t>(stored.size()));
-    if (!stored.empty()) std::memcpy(out.ptrw(), stored.data(), stored.size() * sizeof(Vector3));
-    return out;
-}
-
-Array SimCore::build_far_road_mesh(const Vector3 &known_center, double known_radius_km, double exaggeration,
-                                   double planet_km, const String &geo_key) {
+Array SimCore::build_far_road_mesh(double planet_km) {
     Array out;
     std::shared_ptr<TradeViewData> trade;
     {
@@ -1067,41 +1347,6 @@ Array SimCore::build_far_road_mesh(const Vector3 &known_center, double known_rad
         trade = active_trade_;
     }
     if (!trade || trade->road_edges.empty()) return out;
-
-    if (geo_key != road_cache_geo_) {
-        road_cache_geo_ = geo_key;
-        road_point_cache_.clear();
-    }
-
-    // Batch-place any edges missing from road_point_cache_.
-    struct MissingEdge {
-        uint64_t ek;
-        size_t begin;
-        size_t count;
-    };
-    std::vector<MissingEdge> missing;
-    std::vector<core::Vec3> flat_dirs;
-    constexpr double kRoadStepKm = 1.2;
-    for (const RoadEdgeEntry &e : trade->road_edges) {
-        if (road_point_cache_.count(e.edge_key)) continue;
-        const Vector3 a = e.dir_a.normalized();
-        const Vector3 b = e.dir_b.normalized();
-        const int n = std::max(1, static_cast<int>(std::ceil(static_cast<double>(a.angle_to(b)) * planet_km / kRoadStepKm)));
-        missing.push_back(MissingEdge{e.edge_key, flat_dirs.size(), static_cast<size_t>(n + 1)});
-        for (int s = 0; s <= n; ++s) {
-            const real_t t = static_cast<real_t>(s) / static_cast<real_t>(n);
-            flat_dirs.push_back(core::normalize(to_core(a.slerp(b, t))));
-        }
-    }
-    if (!flat_dirs.empty()) {
-        const std::vector<core::Vec3> placed =
-            place_on_land(known_center, known_radius_km, std::move(flat_dirs), exaggeration, true);
-        for (const MissingEdge &me : missing) {
-            std::vector<Vector3> &vec = road_point_cache_[me.ek];
-            vec.resize(me.count);
-            for (size_t i = 0; i < me.count && me.begin + i < placed.size(); ++i) vec[i] = to_godot(placed[me.begin + i]);
-        }
-    }
 
     std::shared_ptr<const RiverMaskMirror> rmask;
     std::shared_ptr<const ClearanceMirror> solids;
@@ -1122,9 +1367,7 @@ Array SimCore::build_far_road_mesh(const Vector3 &known_center, double known_rad
     PackedColorArray cols;
 
     for (const RoadEdgeEntry &e : trade->road_edges) {
-        const auto it = road_point_cache_.find(e.edge_key);
-        if (it == road_point_cache_.end() || it->second.size() < 2) continue;
-        const std::vector<Vector3> &pts = it->second;
+        const std::vector<Vector3> &pts = e.points;
         const float hw = e.paved ? paved_half : track_half;
         const Color col(1.0f, 1.0f, 1.0f, e.paved ? 1.0f : 0.0f);
         for (size_t s = 0; s + 1 < pts.size(); ++s) {

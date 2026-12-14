@@ -888,8 +888,6 @@ func set_tool(tool: int) -> void:
 	weather_tool = tool
 	if tool == SHAPE_TOOL:
 		sim.set_shape_preview(shape_raise, shape_step)
-	# Districts matter to the land's two tools: the hex grid shows more while one is armed.
-	globe.set_hex_grid_opacity(0.22 if tool in [SHAPE_TOOL, REVEAL_TOOL] else 0.05)
 	if tool < 0:
 		sim.set_tool_preview(-1, Vector3.UP)
 		_preview_tool_sent = -1
@@ -1527,7 +1525,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			# of about 10 to 40 m at the close view, instead of about 90 m).
 			var land := 1.0 - smoothstep(0.10, 0.35, altitude)
 			if land > 0.0:
-				shadow_dist = lerpf(shadow_dist, clampf(rig.dist * 3.2, 0.012, 0.5), land)
+				shadow_dist = lerpf(shadow_dist, clampf(rig.dist * 3.2, 0.00009, 0.5), land)
 			sun_light.directional_shadow_max_distance = shadow_dist
 			# Four cascades everywhere, two only on Low. The splits blend continuously from the orbit's
 			# to the land's, so nothing switches as the camera comes down.
@@ -1541,7 +1539,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			sun_light.directional_shadow_split_3 = lerpf(0.50, 0.6, land)
 			# The default pancake (20 radii) makes the depth range, and so the bias, many times the height
 			# of a tree: no tree or rock shadow survived. Over the land the range follows the cascades.
-			sun_light.directional_shadow_pancake_size = lerpf(20.0, 0.01, land)
+			sun_light.directional_shadow_pancake_size = lerpf(20.0, minf(0.01, rig.dist * 1.5), land)
 			sun_light.shadow_bias = lerpf(lerpf(0.014, 0.018, zoom_blend), 0.009, land)
 			sun_light.shadow_normal_bias = lerpf(1.6, 0.32, land)
 			sun_light.shadow_opacity = lerpf(1.0, 0.68, land)
@@ -1790,6 +1788,11 @@ func _focus_at(screen_pos: Vector2) -> void:
 	var dir := pick(screen_pos)
 	if dir == Vector3.ZERO:
 		return
+	if locked() and not Game.settings.developer_mode:
+		var info := society_view.hover_info(screen_pos)
+		if info.has("site"):
+			rig.fly_to(info.site, minf(0.00004, rig._target_dist))
+			return
 	if locked() and not region_view.close and sim.knows_place(dir):
 		come_down(false, dir)
 		return
@@ -2186,21 +2189,30 @@ func _select_at(screen_pos: Vector2) -> void:
 	var dir := pick(screen_pos)
 	if dir == Vector3.ZERO:
 		return
-	if locked() and ui:
+	if locked() and ui and not Game.settings.developer_mode:
 		if ui.part2.pick_community(dir):
 			return
 		var ruin: Dictionary = society_view.ruin_at(screen_pos)
 		if not ruin.is_empty():
 			show_record_chain(int(ruin["record"]))
 			return
+		var info: Dictionary = society_view.hover_info(screen_pos)
+		if info.has("site"):
+			ui.part2.pin_people(int(info.people))
+			return
 		var river := society_view.river_at(dir)
 		if river != Vector3.ZERO:
 			ui.part2.select_river(river)
 			return
-		var info: Dictionary = society_view.hover_info(screen_pos)
-		if info.has("people") and String(info.get("icon", "")) != "voices":
-			ui.part2.pin_people(int(info["people"]))
+		if info.has("route"):
+			ui.part2.pin_route(screen_pos, info)
 			return
+		var owner: int = sim.land_people_at(dir) if sim.knows_place(dir) else -1
+		if owner >= 0:
+			ui.part2.pin_people(owner)
+		else:
+			ui.part2.close_readings()
+		return
 	if ui:
 		ui.part2.close_readings()
 	selected_cell = sim.cell_at(dir)

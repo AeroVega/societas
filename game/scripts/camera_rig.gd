@@ -11,7 +11,7 @@
 class_name CameraRig
 extends Node3D
 
-const MIN_DIST := 0.0028        # walking height over the detailed patch (globe radii)
+const MIN_DIST := 0.000018      # about 115 m from the target on Earth
 const GLOBE_MIN_DIST := 0.05    # the nearest over the globe's own detail (about 320 km on an Earth)
 const MAX_DIST := 5.0           # the whole planet with room around it
 const MIN_TILT := deg_to_rad(10.0)
@@ -183,7 +183,7 @@ func zoom(steps: float, toward := Vector3.ZERO) -> void:
 			# Going out, less so as the planet comes into view: it ends in the middle.
 			share *= 1.0 - smoothstep(0.4, 1.2, _target_dist)
 		var a := _target_goal.angle_to(toward)
-		if a > 1e-6 and a < 1.2:
+		if a > 1e-7 and a < 1.2:
 			var axis := _target_goal.cross(toward).normalized()
 			_target_goal = _clamp_lat(_target_goal.rotated(axis, clampf(a * share, -0.6, 0.6)))
 
@@ -358,7 +358,10 @@ func _apply() -> void:
 	x = x.normalized()
 	camera.global_transform = Transform3D(Basis(x, back.cross(x).normalized(), back), pos)
 	camera.fov = fov_at(dist)
-	camera.near = clampf(dist * 0.05, 0.00008, 0.01)
+	# Godot rejects frustum planes below its float epsilon. Shorten
+	# the far plane down here as well to preserve the inverse projection.
+	camera.near = clampf(dist * 0.05, 0.000011, 0.01)
+	camera.far = lerpf(2.5, 100.0, smoothstep(0.0002, 0.015, dist))
 
 
 # Ray from the camera through a screen point, intersected with the globe.
@@ -366,6 +369,23 @@ func _apply() -> void:
 func pick(screen_pos: Vector2, radius := 1.0) -> Vector3:
 	var origin := camera.project_ray_origin(screen_pos)
 	var dir := camera.project_ray_normal(screen_pos)
+	# At roof height the sea-level sphere can be kilometres behind
+	# the point being aimed at. Refine against the drawn terrain.
+	if radius == 1.0 and dist < 0.05 and main and main.region_view.close:
+		var at := _pivot
+		for i in 5:
+			var up := at.normalized()
+			var incidence := -dir.dot(up)
+			if incidence < 0.04:
+				break
+			var t_ground := (origin - at).dot(up) / incidence
+			if t_ground < 0.0 or t_ground > dist * 12.0:
+				break
+			var hit := origin + dir * t_ground
+			var next := surface_at(hit.normalized())
+			if next.distance_squared_to(at) < 1e-14 or i == 4:
+				return hit.normalized()
+			at = next
 	var b := origin.dot(dir)
 	var c := origin.dot(origin) - radius * radius
 	var disc := b * b - c

@@ -48,7 +48,7 @@ const UPLOAD_US := 300             # buffer uploads a frame (µs)
 const MAX_TILES := 2600             # tiles held before the farthest out of sight are forgotten
 
 const DRY_MIN_M := 2.0              # a sample is land when the drawn ground stands this far above the sea
-const TREE_RIVER_KM := 0.8          # a tree keeps this far from a river's bank (its crown is about 0.7 km across at the diorama scale)
+const TREE_RIVER_KM := 0.008
 const STONE_RIVER_KM := 0.4
 
 const SWAY := 128
@@ -110,7 +110,7 @@ const WILLOW_KM := 2.5                  # within this of a river's bank
 const WILLOW_SHARE := 0.6
 const ROCKS := ["rounded", "slab", "split"]
 
-const COVER_SCALE := {   # model scale low and high by family: ART models ground cover about 1 m tall; at the diorama scale it needs about 1.5 to 2 m to read beside a 5 m young tree
+const COVER_SCALE := {   # authored variation, capped at the model size on placement
 	"grass": [2.4, 3.6], "flowers": [2.2, 3.0], "shrub": [1.6, 2.4], "reeds": [1.2, 1.8], "cactus": [1.4, 2.2], "deadwood": [1.0, 1.4],
 }
 const BANK_NEAR_KM := 0.06           # bank stones and reeds stand from the water's edge out to this band
@@ -868,7 +868,7 @@ func _place(job: Dictionary) -> void:
 								flags |= DECIDUOUS
 							elif sp > 5:
 								flags &= ~DECIDUOUS
-						_add(items, "%s/%s" % [fam, variant], where, unit * lerpf(0.80, 1.18, q3), q3 * TAU, cell, biome, q1 / maxf(density * p_tree, 1e-4), flags)
+						_add(items, "%s/%s" % [fam, variant], where, unit * lerpf(0.76, 1.0, q3), q3 * TAU, cell, biome, q1 / maxf(density * p_tree, 1e-4), flags)
 						placed = true
 						break
 		var tree_here := placed
@@ -877,7 +877,7 @@ func _place(job: Dictionary) -> void:
 			var p_b := 0.012 + 0.16 * smoothstep(120.0, 420.0, slope) + 0.06 * smoothstep(1500.0, 3000.0, h) + 0.035 * dry
 			var odd_rock := odd_rock_of(ow, biome, _hash3(hkey_x * 43 + gx, key.z * 47 + gy, 73), _hash3(hkey_x * 67 + gx, key.z * 19 + gy, 79)) << SPECIES_SHIFT
 			if r2 < p_b:
-				_add(items, "boulders/" + ROCKS[int(r3 * 2.999)], at, unit * lerpf(0.7, 1.7, r1), r1 * TAU, cell, biome, r3, (BUFF_PALE if biome in [6, 10] else 0) | odd_rock, 0.3)
+				_add(items, "boulders/" + ROCKS[int(r3 * 2.999)], at, unit * minf(1.0, lerpf(0.7, 1.7, r1)), r1 * TAU, cell, biome, r3, (BUFF_PALE if biome in [6, 10] else 0) | odd_rock, 0.3)
 			else:
 				var rocky := gk == GroundKind.GRANITE or gk == GroundKind.SANDSTONE or gk == GroundKind.LIMESTONE
 				var p_out := (0.006 + 0.035 * smoothstep(50.0, 200.0, slope)) * (1.4 if biome in [4, 8, 9, 13] else 1.0) if rocky else 0.0
@@ -918,7 +918,7 @@ func _place(job: Dictionary) -> void:
 					var warm := 0
 					if fam == "arid_rock" or (fam == "outcrop" and gk == GroundKind.SANDSTONE):
 						warm = BUFF_RED if (gk == GroundKind.SANDSTONE or gk == GroundKind.SAND) else BUFF_PALE
-					_add(items, "%s/%s" % [fam, variant], at, unit * lerpf(lo, hi, r1), r1 * TAU, cell, biome, r3, warm | odd_rock, 0.3)
+					_add(items, "%s/%s" % [fam, variant], at, unit * minf(1.0, lerpf(lo, hi, r1)), r1 * TAU, cell, biome, r3, warm | odd_rock, 0.3)
 		var pf: float = COVER_BIOME.get(biome, 0.0)
 		if pf > 0.0 and slope < 340.0 and h < 3400.0:
 			pf *= float(job["cover_scale"]) * 1.5 * (0.55 + 0.9 * lush) * (1.0 - smoothstep(160.0, 340.0, slope)) * (1.0 + 0.7 * smoothstep(0.62, 0.8, glade))
@@ -939,7 +939,7 @@ func _place(job: Dictionary) -> void:
 				if pickc.is_empty():
 					continue
 				var yaw := _hs(key, gx, gy, 51 + c * 7) * TAU
-				_add(items, "%s/%s" % [pickc[0], pickc[1]], where, unit * lerpf(float(pickc[2]), float(pickc[3]), _hs(key, gx, gy, 53 + c * 7)),
+				_add(items, "%s/%s" % [pickc[0], pickc[1]], where, unit * minf(1.0, lerpf(float(pickc[2]), float(pickc[3]), _hs(key, gx, gy, 53 + c * 7))),
 					yaw, cell, biome, _hs(key, gx, gy, 55 + c * 7), int(pickc[4]), 0.08)
 		if rc < 1.4 and (not (vmap.get("bank_stones", []) as Array).is_empty() or not (vmap.get("reeds", []) as Array).is_empty()):
 			var middle: Vector3 = near[2]
@@ -963,11 +963,11 @@ func _place(job: Dictionary) -> void:
 				if wetbank and cl < 0.34 and kind_r < 0.38:
 					var rv := _variant(vmap, "reeds", "cattail" if gk == GroundKind.PEAT else ("rushes" if biome in [3, 4, 5] else "reeds"), kind_r)
 					if rv != "":
-						_add(items, "reeds/" + rv, wp, unit * lerpf(0.9, 1.5, sd), yaw_b, cell, biome, sd, SWAY, 0.08)
+						_add(items, "reeds/" + rv, wp, unit * minf(1.0, lerpf(0.9, 1.5, sd)), yaw_b, cell, biome, sd, SWAY, 0.08)
 				else:
 					var sv := _variant(vmap, "bank_stones", "pebbles" if cl < 0.2 else ("cobbles" if kind_r < 0.82 else "boulders"), kind_r)
 					if sv != "":
-						_add(items, "bank_stones/" + sv, wp, unit * lerpf(0.8, 1.5, sd), yaw_b, cell, biome, sd, 0, 0.3)
+						_add(items, "bank_stones/" + sv, wp, unit * minf(1.0, lerpf(0.8, 1.5, sd)), yaw_b, cell, biome, sd, 0, 0.3)
 	_finish(job, items)
 
 

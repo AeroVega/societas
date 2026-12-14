@@ -33,15 +33,15 @@ void fragment() {
 	// Edge-weighted inner tint: richer near civilization borders, airy in the interior
 	// so mountains, forests, and farms breathe through the map overlay.
 	float border_w = clamp(v_edge_data.y, 0.0, 1.0);
-	float inner_wash = mix(0.045, 0.24, u_zoom_blend);
-	float border_wash = mix(0.22, 0.42, u_zoom_blend);
+	float inner_wash = mix(0.025, 0.19, u_zoom_blend);
+	float border_wash = mix(0.09, 0.35, u_zoom_blend);
 	float alpha = mix(inner_wash, border_wash, smoothstep(0.15, 0.95, border_w));
 
 	vec3 col = v_col.rgb;
 
 	// Contested / shared land: clean anti-aliased cartographic diagonal hatching
 	// between both peoples' colours instead of jagged triangle wedges.
-	if (v_secondary.a > 0.5) {
+	if (v_secondary.a > 0.001) {
 		// Distance east plus distance north on the sphere (radians): the
 		// stripes run diagonally at the same spacing everywhere. (The old
 		// form, dot(up, east) + dot(up, north), was 0 everywhere: east and
@@ -49,13 +49,13 @@ void fragment() {
 		// One seam, where longitude wraps, far from any homeland.
 		float lat = asin(clamp(up.y, -1.0, 1.0));
 		float lon = atan(up.z, up.x);
-		float stripe_freq = mix(420.0, 95.0, u_zoom_blend);
+		float stripe_freq = mix(1200.0, 120.0, u_zoom_blend);
 		float diag = (lon * cos(lat) + lat) * stripe_freq;
 		float wave = sin(diag * PI);
 		float fw = max(fwidth(wave), 0.02);
 		float stripe = smoothstep(-fw, fw, wave);
-		col = mix(v_col.rgb, v_secondary.rgb, stripe);
-		alpha = max(alpha, mix(0.18, 0.34, u_zoom_blend));
+		col = mix(v_col.rgb, v_secondary.rgb, (0.29 + 0.42 * stripe) * v_secondary.a);
+		alpha = mix(alpha, max(alpha, mix(0.065, 0.24, u_zoom_blend)), v_secondary.a);
 	}
 
 	// Sprint 10: no hex edge inside worked land (the land's own patterns show
@@ -63,5 +63,5 @@ void fragment() {
 	alpha = clamp(alpha, 0.0, 0.52) * v_col.a;
 
 	ALBEDO = col * light_mod;
-	ALPHA = alpha;
+	ALPHA = alpha * smoothstep(0.002, 0.022, length(VERTEX));
 }

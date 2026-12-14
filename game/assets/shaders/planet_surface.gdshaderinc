@@ -4,7 +4,7 @@
 //   - Elevation, moisture, and slope (NORMAL.y / radial slope) biome blending
 //   - Bathymetric Beer-Lambert ocean absorption, dual-layer animated wave normals,
 //     Fresnel sky reflections, and organic shoreline foam
-//   - Zoom-adaptive anti-aliased hex contour lines and night-side hearth lights
+//   - Night-side hearth lights
 //   - Physically plausible DirectionalLight3D + soft PCF shadow lighting with
 //     atmospheric Rayleigh transmission and GGX specular.
 
@@ -16,14 +16,12 @@ uniform sampler2D terrain_noise_tex : hint_default_white, filter_linear_mipmap, 
 uniform sampler2D terrain_normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D water_normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 
-uniform float hex_grid_opacity = 0.05;   // faint hex contours at regional zoom (sprint 10: stronger only while a tool that works on districts is armed)
 
 // Sprint 10, the land you can read. Relief shading from a light fixed to the
 // view (upper left of the screen, like a map's hillshade), so slopes, ridges
 // and cuts read at any hour of the planet's day; contour lines every few
 // hundred metres of the simulation's own heights; the land's cover drawn as
-// patterns (canopy, grass, scrub, sand); fields as parcels around the
-// villages that farm them; herds as specks where people herd.
+// patterns (canopy, grass, scrub, sand). Fields and grazing land are drawn by the region pass.
 uniform float land_relief = 1.0;         // 0: off (tool runs comparing before and after), 1: on
 uniform float land_contours = 1.0;
 uniform float land_patterns = 1.0;
@@ -119,116 +117,6 @@ vec3 cover_pattern(vec3 col, vec2 lp, float px, float annual_t, float annual_rai
 				col *= mix(1.0, mix(0.95, 1.04, dune), dry * (1.0 - plants) * near * land_patterns);
 			}
 		}
-	}
-	return col;
-}
-
-// Fields and herds (Part 2), from texture G (fetch_g, fetch_herds): the
-// share of a district's land a farming village works (interpolated, so
-// fields thin out away from the village), and a herding camp's stocking. Parcels
-// about 2.4 by 1.5 km close up, crop tone per parcel by the season's crop;
-// from farther a patchwork tone. Herds: small clusters of specks, no more
-// than the simulation knows (that people herd here, and how much).
-//
-// Peoples You Can Tell Apart: `pstyle` is the people's field style where the ground
-// knows one (region_body.gdshaderinc): x 1 strips (the plough), y 1 a grid (the canals),
-// z the heading (radians, in lp's frame: along the contour), w how much of the ground
-// is a people's (0 elsewhere: the irregular patchwork as before).
-vec3 farm_pattern(vec3 col, vec2 lp, float px, vec4 soc, float herd_share, float land, vec4 pstyle) {
-	if (society_on <= 0.0) return col;
-	float fields = clamp(soc.g, 0.0, 1.0) * land;
-	float herds = clamp(herd_share, 0.0, 1.0) * land;
-	if (fields > 0.004) {
-		// Parcels in rows, each row offset: a patchwork.
-		// Each stretch of land (about 9 km) lays its parcels its own way.
-		vec2 block = floor(lp / 9.0);
-		float strips = step(0.5, pstyle.x) * step(0.1, pstyle.w);
-		float grid = step(0.5, pstyle.y) * step(0.1, pstyle.w);
-		float ordered = max(strips, grid);
-		float ang = mix(hash12(block + 4.7) * 3.14159, pstyle.z, ordered);
-		vec2 rl = mat2(vec2(cos(ang), sin(ang)), vec2(-sin(ang), cos(ang))) * lp;
-		float near = shown_at(px, 1.3);
-		float crop = soc.b;
-		float season_ripe = smoothstep(1.3, 2.2, society_season);
-		float is_lean = step(3.0, society_season);
-		vec3 ripe = vec3(0.62, 0.57, 0.33);
-		vec3 green = vec3(0.40, 0.50, 0.24);
-		vec3 fallow = vec3(0.47, 0.40, 0.29);
-		vec3 withered = vec3(0.46, 0.37, 0.25);
-		vec3 stubble = vec3(0.56, 0.45, 0.26);
-		vec3 near_col = col;
-		if (near > 0.001) {
-			vec2 size = vec2(2.2, 1.3) * mix(0.75, 1.25, hash12(block + 1.3));
-			size = mix(size, strips > 0.5 ? vec2(7.0, 1.1) : vec2(2.0, 2.0), ordered);
-			vec2 q = rl / size;
-			q.x += hash12(vec2(floor(q.y), 3.0)) * 3.0 * (1.0 - grid);
-			vec2 cell = floor(q);
-			vec2 pc = strips > 0.5 ? vec2(0.0, cell.y) : cell;   // a strip is worked, or lies fallow, along its whole length
-			vec2 f = fract(q);
-			// Worked land comes in blocks: neighbouring parcels are mostly farmed together.
-			float pick = 0.3 * hash12(pc) + 0.7 * value_noise(vec3(pc * 0.3, 1.7));
-			float in_field = step(pick, fields * 0.9);
-			float tone = hash12(pc + 9.1);
-			vec3 season_crop = mix(green, ripe, smoothstep(0.3, 0.9, tone) * 0.45 + 0.55 * season_ripe);
-			vec3 grown = mix(season_crop, stubble, is_lean * 0.78);
-			vec3 parcel = tone < 0.15 ? fallow : mix(withered, grown, smoothstep(0.35, 0.9, crop));
-			parcel *= mix(0.92, 1.06, hash12(pc + 2.2));
-			parcel = mix(parcel, vec3(0.33, 0.43, 0.47), smoothstep(0.1, 0.5, soc.a));  // flooded
-			// Furrows along each parcel, and a hedge or path between parcels.
-			float furrow = 0.5 + 0.5 * sin((tone > 0.5 ? f.x : f.y) * 34.0);
-			parcel *= mix(0.95, 1.04, furrow * near);
-			vec2 edge = min(f, 1.0 - f) * size;
-			float hedge = 1.0 - smoothstep(0.03, 0.08, min(edge.x, edge.y));
-			parcel = mix(parcel, col * 0.6, hedge * near * 0.6);
-			near_col = mix(col, parcel, in_field);
-		}
-		vec3 far_tone = near_col;
-		if (near < 0.999) {
-			// Mid-far quilted farmland patchwork (4.8 km) bridges close-up models/parcels to continental wash.
-			vec3 mid_season = mix(mix(green, ripe, season_ripe * 0.75), stubble, is_lean * 0.75);
-			far_tone = mix(col, mix(withered, mid_season, smoothstep(0.35, 0.9, crop)), fields * 0.72);
-			// A people's order: strips of the plough, or squares along the canals.
-			vec2 msize = ordered > 0.5 ? (strips > 0.5 ? vec2(12.0, 2.2) : vec2(3.4, 3.4)) : vec2(4.8, 4.8);
-			float mid_q = 1.0 - smoothstep(min(msize.x, msize.y) * 0.14, min(msize.x, msize.y) * 0.5, px);
-			if (mid_q > 0.005) {
-				vec2 mq = rl / msize;
-				vec2 m_cell = floor(mq);
-				float m_pick = hash12(m_cell + 19.3);
-				float m_block = 0.35 * m_pick + 0.65 * hash12(floor(m_cell * 0.5) + 7.4);
-				float m_in = smoothstep(m_block - 0.12, m_block + 0.12, fields * 1.15);
-				vec3 m_col = mix(withered, mix(mid_season * mix(0.88, 1.10, m_pick), fallow, step(0.84, m_pick) * 0.65), smoothstep(0.35, 0.9, crop));
-				if (ordered > 0.5) {
-					// Each strip or square a tone of its own (lightness, not hue), set apart by a dark line (a furrow or a canal).
-					float lum = mix(0.74, 1.26, hash12(strips > 0.5 ? vec2(0.0, m_cell.y) + 5.5 : m_cell + 5.5));
-					m_col = mix(withered, mid_season * lum, smoothstep(0.35, 0.9, crop));
-					vec2 mf = fract(mq);
-					vec2 me = min(mf, 1.0 - mf) * msize;
-					float across = strips > 0.5 ? min(mf.y, 1.0 - mf.y) * msize.y : min(me.x, me.y);
-					float line = (1.0 - smoothstep(0.05, 0.05 + max(px * 0.6, 0.12), across)) * (grid > 0.5 ? 0.7 : 0.4);
-					m_col = mix(m_col, grid > 0.5 ? vec3(0.28, 0.36, 0.38) : m_col * 0.55, line);
-					m_in = max(m_in, smoothstep(0.1, 0.35, fields) * 0.9);
-				}
-				far_tone = mix(far_tone, mix(far_tone, m_col, m_in * 0.85), mid_q);
-			}
-		}
-		col = mix(far_tone, near_col, near);
-	}
-	if (herds > 0.004) {
-		float near = shown_at(px, 1.3);
-		// Herds gather in patches of the pasture; each patch a cluster of
-		// specks a few pixels across close up (a stylised herd, not a head count).
-		vec2 herd_patch = cellular(lp / 5.0);
-		float gather = step(herd_patch.y, 0.3 + herds * 0.6) * (1.0 - smoothstep(0.25, 0.5, herd_patch.x));
-		if (near > 0.001 && gather > 0.001) {
-			vec2 c = cellular(lp / 1.1);
-			float speck = (1.0 - smoothstep(0.12, 0.22, c.x)) * step(0.2, c.y);
-			vec3 hide = mix(vec3(0.36, 0.27, 0.20), vec3(0.16, 0.12, 0.10), step(0.6, c.y));
-			col = mix(col, hide, speck * gather * near);
-		}
-		// Grazed ground: trampled paler around the herds, and from farther a
-		// speckled tone where they range.
-		col = mix(col, col * vec3(1.05, 1.02, 0.90), herds * 0.3);
-		col = mix(col, col * 0.82, gather * (1.0 - near) * 0.5 * herds);
 	}
 	return col;
 }
@@ -640,14 +528,11 @@ PlanetSurface evaluate_true_colour_surface(
 		vec4 air,
 		vec3 life,
 		vec4 soc,
-		float herd_share,
-		float field_scale,
 		vec2 forest,
 		float river_opening,
 		float boulder_gate,
 		GroundMix gm,
 		float detail,
-		vec4 pstyle,
 		int surface_face) {
 	PlanetSurface s;
 	vec3 tw = triplanar_weights(up);
@@ -904,8 +789,8 @@ PlanetSurface evaluate_true_colour_surface(
 		// Society fields, seasonal soil moisture, and river-plain floods (Part 2).
 		// Sprint 10: the season's soil water and floods as before; fields as
 		// parcels around the villages, herds as specks on their pasture.
-		land_col = with_society(land_col, 1.0 - clamp(ice, 0.0, 1.0), vec4(soc.r, 0.0, soc.b, soc.a), up, field_scale);
-		land_col = farm_pattern(land_col, lp, fine_px, soc, herd_share, 1.0 - clamp(ice, 0.0, 1.0), pstyle);
+		land_col = with_society(land_col, 1.0 - clamp(ice, 0.0, 1.0), soc);
+
 
 		// Warm beaches keep a pale high-tide line even where grass would hide the sand.
 		if (h < 45.0) {
@@ -980,7 +865,7 @@ PlanetSurface evaluate_true_colour_surface(
 		float contour_zoom = near_ground * smoothstep(0.05, 0.12, fine_px);
 		if (land_contours > 0.0 && contour_zoom > 0.01) {
 			float index_line;
-			float line = contour_mask(smooth_elev - ocean_level, index_line);
+			float line = contour_mask(mix(smooth_elev, elev, 0.68) - ocean_level, index_line);
 			vec3 ink = land_col * vec3(0.38, 0.33, 0.28);
 			land_col = mix(land_col, ink, max(line * 0.55, index_line * 0.8) * contour_zoom * land_contours * (1.0 - snow_amt * 0.4));
 		}
@@ -1104,21 +989,6 @@ PlanetSurface evaluate_true_colour_surface(
 	s.ao = mix(1.0, crevice, land);
 	s.emission = vec3(0.0);
 	return s;
-}
-
-// Clean anti-aliased hex contour lines from 3-cell barycentric weights (w0, w1, w2).
-// Hugs the exact terrain surface and normal; fades in smoothly at regional zoom.
-float hex_contour_mask(vec3 bary) {
-	float zoom_vis = 1.0 - smoothstep(0.15, 0.58, u_zoom_blend);
-	if (zoom_vis <= 0.001) return 0.0;
-	// Voronoi/hex cell edges lie where the two largest barycentric weights match.
-	float m1 = max(bary.x, max(bary.y, bary.z));
-	float m3 = min(bary.x, min(bary.y, bary.z));
-	float m2 = (bary.x + bary.y + bary.z) - m1 - m3;
-	float edge_d = max(m1 - m2, 0.0);
-	float fw = max(fwidth(edge_d), 1e-4);
-	float line = 1.0 - smoothstep(fw * 0.22, fw * 1.15, edge_d);
-	return line * zoom_vis;
 }
 
 // Overlay indicators (brush ring, shockwave, weather/problem marks, probe, first-life ring).

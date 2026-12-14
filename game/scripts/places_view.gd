@@ -10,9 +10,7 @@
 #   reads each village's outlook from a small texture by its id, so a change
 #   of outlook does not lay the village out again); huts, granaries and pens
 #   worn where the stores are nearly gone.
-# - Fields only around farming villages, ripening with the society's own
-#   season (green, ripe, then stubble and stooks in the lean season), and
-#   thin where the crop is poor (texture G).
+# - Crops, enclosure walls and irrigation are painted by farmland.gdshaderinc.
 # - A harbour with open sea trade has boats moored at its jetty, rocking,
 #   with goods on the quay; a harbour without (idle, or its crossing closed
 #   by storms) has its boats drawn up on the shore, still.
@@ -65,7 +63,6 @@ const ROAD_HANDOFF_MIN_KM := 195.0
 const ROAD_HANDOFF_MAX_KM := 290.0
 const UPLOAD_US := 250              # live LOD0 buffer upload budget a frame (µs)
 const UPLOAD_US_INIT := 1500        # initial load buffer upload budget (µs)
-const ROAD_STEP_KM := 1.2           # one road model (10 m at the diorama scale)
 const ROAD_CHUNK_KM := 40.0         # roads are grouped in chunks of about this size
 const PAVED_TRAFFIC := 300.0        # a route carrying this much a year is paved
 # Longest shader band ends at 850 km. Leave space for model offsets and
@@ -78,7 +75,10 @@ const SYNC_S := 1.5                 # while time runs, the layout follows the sn
 # chunks during a large initial build instead of waiting for the last road.
 const BATCH_US := 90000
 const PUBLISH_MS := 550
-const PLACE_SCALE := 2.4
+# Existing street plans use 0.12 layout units per metre. Convert offsets
+# separately from mesh dimensions, including the pitch of adjoining walls.
+const PLAN_PER_M := 0.12
+const PLACE_SCALE := SceneryAssets.KM_PER_M / PLAN_PER_M
 const DRY_MIN_M := 1.5              # land is where the drawn ground stands this far above the sea
 
 const INHABITED := 1
@@ -88,8 +88,6 @@ const BURNED := 8
 const ABANDONED := 16
 const BOB := 64
 const SWAY := 128
-const GROWING := 512                # a field's standing crop (shown while the season grows it)
-const HARVEST := 1024               # its stubble and stooks (shown in the lean season)
 const FOOD := 2048                  # a village building: its food outlook is read from village_food by its group id (the seed's integer part)
 const LANTERN := 4096               # ambient street / quay lantern glow
 const STYLED := 262144              # the seed's integer part is a people id: the shader gives the item that people's colours (kinds 1 and 3)
@@ -97,7 +95,7 @@ const PEOPLE_ID_MOD := 1024         # (people ids wrap here, as people_look.gd's
 const FOOD_W := 256                 # village_food is FOOD_W x FOOD_W, one texel a group id
 const HEARTH := 16384             # the opening's hearths (kind 6 only); its own bit, not LANTERN's
 const WALK := 8192                 # the opening's provisioning trips (kind 6 only)
-const CAMP_STORE := 6.2 * SceneryAssets.KM_PER_M
+const CAMP_STORE := 6.2 * PLAN_PER_M
 
 enum Home { LEGACY, BAND, CAMP, VILLAGE }
 enum Provision { NONE, GATHERED, FISHED, HERDED, STORED, RECOVERED }
@@ -105,7 +103,6 @@ const GOOD_IMPORT_KEYS := {3: "cargo/salt_import", 4: "cargo/timber_import", 5: 
 const GOOD_LOCAL_KEYS := {0: "cargo/grain_local", 2: "cargo/fish_local", 4: "cargo/timber_local"}
 
 const HUTS := [1, 3, 6, 10]
-const FIELDS := [3, 5, 8, 12]
 
 # A Wider World: the biomes (climate.h) that call for their own homes and craft.
 const COLD_BIOMES := [3, 4, 5]          # tundra, boreal forest, cold desert: pit houses, sledges
@@ -131,8 +128,6 @@ var _near_by_key := {}              # and the near chunks that hold it (for LOD0
 var _pending: Array = []            # mesh keys still to upload after a layout
 var _pending_set := {}              # O(1) membership for _pending
 var _empty_sig := ""                # cached signature for empty chunk list
-var _crop_lean := false             # society_season >= 3.0: stubble/stooks active, standing crops hidden
-var _crop_nodes := {"growing": [], "harvest": []}
 var _model_bounds := {}             # base model key -> bounds shared by both levels of detail
 var _tier_lod1_nodes := {}          # "prop_fine" | "prop_mid" | "road" -> Array[MultiMeshInstance3D]
 var _initial_upload := false
@@ -140,7 +135,6 @@ var _min_town_d := 0.0
 var _min_road_d := 0.0
 var _biomes := PackedByteArray()    # texture B, fetched again when the ground changes
 var _biomes_geo := ""
-var _site_cache := {}
 var _solids: AssetClearance
 var clearance_serial := 0
 var _upgraded_l6_set := {}
@@ -152,8 +146,6 @@ var _scan_eye := Vector3.ZERO
 var _scan_forward := Vector3.ZERO
 var _scan_planes: Array[Plane] = []
 var _planet_km := 6371.0
-var _road_geo := ""
-var _far_road_edges: Array = []     # [[ek, paved], ...] from latest finished _roads_part
 var _far_roads_dirty := false
 var _far_roads: MeshInstance3D
 var _far_road_mat: ShaderMaterial
@@ -163,7 +155,6 @@ var _task := -1
 var _built := 0
 var _publish_at := 0
 var _new_chunks := {}
-var _new_sites := {}
 var _new_ruins := {}
 var _ports := {}
 var _port_layouts := {}
@@ -195,7 +186,8 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_food_img = Image.create(FOOD_W, FOOD_W, false, Image.FORMAT_R8)
 	_food_tex = ImageTexture.create_from_image(_food_img)
 	built.set_shader_parameter("village_food", _food_tex)
-	var fields := SceneryAssets.material(main, 2)
+	var trees := SceneryAssets.material(main, 0)
+	var roads := SceneryAssets.material(main, 2)
 	var stone := SceneryAssets.material(main, 3)
 	# Peoples You Can Tell Apart: each people's colours (view.people_look keeps the textures up to date).
 	for m in [built, stone]:
@@ -204,13 +196,15 @@ func setup(main_node: Node, society_view: Node) -> void:
 	var moored := SceneryAssets.material(main, 4)
 	for key in SceneryAssets.keys():
 		var fam: String = key.get_slice("/", 0)
-		if key.ends_with("CARD") or fam.begins_with("tree_") or fam == "boulders":
+		if key.ends_with("CARD") or fam == "boulders":
 			continue
 		var mat: ShaderMaterial = stone
 		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "quarters", "commons", "workshop", "seats"]:
 			mat = built
-		elif fam == "crop_field":
-			mat = fields
+		elif fam.begins_with("tree_"):
+			mat = trees
+		elif fam == "ways" and not key.begins_with("ways/bridge/"):
+			mat = roads
 		elif fam == "boats":
 			mat = moored
 		elif fam == "early":
@@ -250,10 +244,6 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 		bounds = bounds.merge(_model_bounds[base_key])
 	_model_bounds[base_key] = bounds
 	_tier_bit[base_key] = 1 << TIERS.keys().find(_tier_name(base_key))
-	if base_key == "crop_field/ripe" or base_key == "crop_field/strip_ripe":
-		(_crop_nodes["growing"] as Array).append(inst)
-	elif base_key == "crop_field/harvested" or base_key == "crop_field/strip_harvested":
-		(_crop_nodes["harvest"] as Array).append(inst)
 	if key.ends_with("LOD1"):
 		var t := _tier_name(key.substr(0, key.length() - 5))
 		if t in ["prop_fine", "prop_mid", "road"]:
@@ -274,7 +264,7 @@ static func _tier_name(item_key: String) -> String:
 		return "building"
 	if fam in ["ruins", "abandoned"]:
 		return "ruin"
-	if fam in ["crop_field", "livestock_pen"]:
+	if fam == "livestock_pen":
 		return "field"
 	if fam == "ways":
 		return "road"
@@ -305,7 +295,6 @@ func _join_batch() -> void:
 func clear() -> void:
 	_join_batch()
 	_new_chunks.clear()
-	_new_sites.clear()
 	_new_ruins.clear()
 	_ports.clear()
 	_port_layouts.clear()
@@ -314,7 +303,6 @@ func clear() -> void:
 	_focus = Vector3.ZERO
 	_layout_due = {}
 	main.sim.places_reset_diff()
-	main.sim.clear_village_sites()
 	main.sim.sync_solid_clearance(clearance_serial, 6.0 / _planet_km, PackedVector3Array(), PackedVector3Array())
 	main.sim.sync_road_clearance(clearance_serial, 6.0 / _planet_km, PackedVector3Array(), PackedVector3Array())
 	_chunks.clear()
@@ -343,13 +331,11 @@ func clear() -> void:
 	harbours.clear()
 	ruin_sites.clear()
 	ruin_serial += 1
-	_site_cache.clear()
 	_upgraded_l6_set.clear()
 	_solids = null
 	_road_solids = null
 	_solid_dirty = false
 	clearance_serial += 1
-	view.village_sites.clear()
 	_village_layouts.clear()
 	_harbour_layouts.clear()
 	town_layouts.clear()
@@ -703,8 +689,6 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 	var so: Dictionary = state.society
 	var geo := _geo(so)
 	_ms = Time.get_ticks_msec()
-	if _focus == Vector3.ZERO:
-		_site_cache.clear()
 	if moved:
 		_focus = focus
 	var diff: Dictionary = main.sim.places_diff(geo, _focus, DETAIL_KM)
@@ -713,9 +697,6 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 	for gid in diff.removed_groups:
 		_remove_slot("g%d" % gid)
 		_village_layouts.erase(gid)
-		_site_cache.erase(gid)
-		view.village_sites.erase(gid)
-		main.sim.erase_village_site(gid)
 	for gid in diff.removed_caches:
 		_remove_slot("cache%d" % gid)
 	for slot in diff.removed_ruins:
@@ -740,10 +721,9 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 	if _jobs.is_empty() and not _chunks_dirty:
 		return
 	if geo != _biomes_geo:
-		_site_cache.clear()
 		_biomes_geo = geo
 		_biomes = main.sim.get_texture_b()
-	_ctx = {"prepare": true, "unit": SceneryAssets.KM_PER_M * PLACE_SCALE / _planet_km, "biomes": _biomes, "activity": {},
+	_ctx = {"prepare": true, "sites": view.village_sites, "unit": SceneryAssets.KM_PER_M / _planet_km, "biomes": _biomes, "activity": {},
 		"sim": main.sim, "known": view._known(), "exag": main.globe.exaggeration_now,
 		"sea": float(state.params.ocean_level_m), "focus": _focus, "geo": geo, "look": view.people_look.layout_copy(),
 		"otherworld": Otherworld.profile(state)}
@@ -752,7 +732,7 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 
 
 # The main thread owns the job queue and rendering resources. Only the
-# worker mutates the staging buffers, site cache and collision grid during
+# worker mutates the staging buffers and collision grid during
 # a batch. Consume them after joining and keep drawing the last publication.
 func _work() -> void:
 	if _task >= 0:
@@ -761,24 +741,6 @@ func _work() -> void:
 		_join_batch()
 		var t0 := Time.get_ticks_usec()
 		_jobs = _jobs.slice(_built)
-		if not _new_sites.is_empty():
-			var site_ids := PackedInt32Array()
-			var site_dirs := PackedVector3Array()
-			site_ids.resize(_new_sites.size())
-			site_dirs.resize(_new_sites.size())
-			var si := 0
-			for gid in _new_sites:
-				var site: Vector3 = _new_sites[gid]
-				site_ids[si] = int(gid)
-				site_dirs[si] = site
-				si += 1
-				if site == Vector3.ZERO:
-					view.village_sites.erase(gid)
-				else:
-					view.village_sites[gid] = site
-			main.sim.set_village_sites_batch(site_ids, site_dirs)
-			_new_sites.clear()
-			view.refresh_settlements()
 		if not _new_ruins.is_empty():
 			ruin_sites.merge(_new_ruins, true)
 			_new_ruins.clear()
@@ -789,6 +751,7 @@ func _work() -> void:
 			_radii = _published.radii
 			_tier_masks = _published.tier_masks
 			clearance_serial += 1
+			view.sync_farms()
 			harbours = _published.harbours
 			_harbour_layouts = _published.harbour_layouts
 			town_layouts = _published.town_layouts
@@ -940,7 +903,7 @@ func _build_batch() -> void:
 		_far_roads_dirty = false
 		var boxes := _road_solids.export_boxes()
 		_ctx.sim.sync_road_clearance(clearance_serial + 1, 6.0 / _planet_km, boxes[0], boxes[1])
-		var road_arrays: Array = _ctx.sim.build_far_road_mesh(_ctx.known[0], _ctx.known[1], _ctx.exag, _planet_km, _road_geo)
+		var road_arrays: Array = _ctx.sim.build_far_road_mesh(_planet_km)
 		if road_arrays.is_empty():
 			_published["roads_mesh"] = null
 		else:
@@ -1102,7 +1065,7 @@ func _append_stockpile_yard(items: Array, chunk: Dictionary, id: int, c: Vector3
 		items.append([chunk, it])
 
 
-# A village's models: square, storehouse, active stockpiles, workshops, homes, pens and fields.
+# A village's models: square, storehouse, active stockpiles, workshops, homes and pens.
 func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here: float, unit: float,
 		biomes: PackedByteArray, act: Dictionary) -> Dictionary:
 	var f := RegionView.frame_at(c)
@@ -1302,65 +1265,29 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			var hr := _hash(id, 479) if k == 0 or _hash(id, k + 487) < 0.6 else _hash(id, k + 491)
 			pkey = odd_pen(local_pen(way, biome, h_here, hr), _ctx.otherworld, biome, _hash(id, k + 499), _hash(id, k + 503))
 		items.append([chunk, _item(pkey, c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 7 * k, 0)])
-	# Fields around farming villages, by the society's season; walls and terraces between some.
 	if way == 1:
-		var n_fields: int = FIELDS[lv3]
-		var field_edge := ring + 2.6 + 0.13 * float(mini(n_homes - base_homes, 16))
-		var high := h_here > 900.0
-		# Peoples You Can Tell Apart: where the village uses the canals its square fields stand on a grid
-		# along the canal runs (the first canal's bearing is the grid's axis); where it uses the plough
-		# its fields are strips, all of one heading in the village. Otherwise the ring of plots.
-		var used := int(g.get("practices", 0))
-		var canals := (used & (1 << CANALS)) != 0
-		var plough := (used & (1 << PLOUGH)) != 0 and SceneryAssets.has("crop_field/strip_ripe/LOD0")
-		var grid_a := rot + 0.4
-		var heading := grid_a if canals else _hash(id, 5) * PI
-		var grid: Array = []
-		if canals:
-			var sq := _size_m("crop_field/ripe", Vector3(6.0, 0.0, 6.0))
-			grid = _field_grid(n_fields, field_edge, maxf(sq.x, sq.z) * SceneryAssets.KM_PER_M * 0.66, grid_a, ring)
-		var strip := _size_m("crop_field/strip_ripe", Vector3(2.0, 0.0, 8.0)) if plough else Vector3.ZERO
-		for k in n_fields:
-			var a := rot + TAU * (float(k) + 0.5 * _hash(id, k + 71)) / n_fields
-			var r := field_edge + 2.2 * _hash(id, k + 91) + 0.9 * (k % 2)
-			var fx := cos(a) * r
-			var fy := sin(a) * r
-			var yaw := a + PI * 0.5
-			if canals:
-				if k >= grid.size():
-					break
-				fx = (grid[k] as Vector2).x
-				fy = (grid[k] as Vector2).y
-				yaw = grid_a
-			var fs := unit * 0.6 * lerpf(0.85, 1.1, _hash(id, k + 3))
-			var fallow := _hash(id, k + 113) < 0.15
-			if plough:
-				# Three parallel strips a site, their long axis along the village's heading.
-				var long_z := strip.z >= strip.x
-				var s_yaw := heading if long_z else heading - PI * 0.5
-				var width := minf(strip.x, strip.z) * SceneryAssets.KM_PER_M * 0.6 * 1.05
-				for j in 3:
-					var sx := fx - sin(heading) * (j - 1) * width
-					var sy := fy + cos(heading) * (j - 1) * width
-					var sid := id + k * 3 + j
-					if fallow:
-						items.append([chunk, _item("crop_field/strip_fallow", c, f, sx, sy, fs, s_yaw, cell, biome, sid, 0)])
-					else:
-						items.append([chunk, _item("crop_field/strip_ripe", c, f, sx, sy, fs, s_yaw, cell, biome, sid, GROWING)])
-						items.append([chunk, _item("crop_field/strip_harvested", c, f, sx, sy, fs, s_yaw, cell, biome, sid, HARVEST)])
-			elif fallow:
-				items.append([chunk, _item("crop_field/fallow", c, f, fx, fy, fs, yaw, cell, biome, id + k, 0)])
-			else:
-				items.append([chunk, _item("crop_field/ripe", c, f, fx, fy, fs, yaw, cell, biome, id + k, GROWING)])
-				items.append([chunk, _item("crop_field/harvested", c, f, fx, fy, fs, yaw, cell, biome, id + k, HARVEST)])
-			if level >= 1 and k % 2 == 1 and not canals and not plough:
-				var wall := "walls/terrace_step" if high else "walls/field_wall"
-				var wr := r + 1.0
-				items.append([chunk, _item(wall, c, f, cos(a) * wr, sin(a) * wr, unit, a + PI * 0.5, cell, biome, k, 0)])
 		if level >= 2 and (home == Home.LEGACY or level >= 3) and not (int(g.get("practices", 0)) & (1 << PALISADES)):
 			var ga := rot + PI * 1.5
 			items.append([chunk, _item("walls/gate_wall", c, f, cos(ga) * (ring + 1.2), sin(ga) * (ring + 1.2), unit, ga + PI * 0.5, cell, biome, 3, 0)])
 	_culture(items, chunk, g, c, f, ring, rot, unit, cell, biome)
+	# Shade trees in small groups on the edge of the yards. They yield
+	# to every structure in the same clearance pass as the houses.
+	var plants: Array = SceneryView.PLANTS.get(biome, [])
+	if not plants.is_empty():
+		var count := clampi(roundi(14 + 28 * float(plants[0])), 10, 40)
+		for k in count:
+			var angle := rot + TAU * _hash(id, 720 + k / 4) + _hash(id, 779 + k) * 0.42
+			var r := ring * (0.78 + _hash(id, 830 + k) * 1.12)
+			var species: Array = plants[1][0]
+			var pick := _hash(id, 887 + k)
+			for option in plants[1]:
+				pick -= float(option[2])
+				if pick <= 0.0:
+					species = option
+					break
+			var key := "%s/%s" % [species[0], species[1]]
+			items.append([chunk, _item(key, c, f, cos(angle) * r, sin(angle) * r,
+				unit * lerpf(0.72, 1.0, _hash(id, 947 + k)), angle, cell, biome, id + k, SWAY)])
 	return layout
 
 
@@ -1477,7 +1404,7 @@ func _quarters(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Ar
 		return []
 	var id := int(g["id"])
 	var dctx := _dense_ctx(g)
-	var to_layout := _planet_km / PLACE_SCALE
+	var to_layout := 1.0 / PLACE_SCALE
 	var order: Array = []
 	for d in feet:
 		var at: Vector3 = (d as Vector3).normalized()
@@ -1491,9 +1418,13 @@ func _quarters(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Ar
 		if budget <= 0:
 			break
 		var qd: Vector3 = order[qi][1]
-		var qx := (qd - c).dot(f[2]) * to_layout
-		var qy := (qd - c).dot(f[1]) * to_layout
-		var qchunk := _chunk(qd, {}, false)
+		# Footprint growth supplies bearings and capacity. Build adjoining
+		# streets instead of scattering tiny blocks tens of kilometres apart.
+		var bearing := atan2((qd - c).dot(f[1]), (qd - c).dot(f[2]))
+		var reach := (0.085 + qi * 0.009) * to_layout
+		var qx := cos(bearing) * reach
+		var qy := sin(bearing) * reach
+		var qchunk := _chunk(_offset(c, f, qx, qy), {}, false)
 		chunks.append(qchunk)
 		var n := mini(budget, maxi(5, roundi(float(per_quarter) * lerpf(1.0, 0.5, float(qi) / float(maxi(1, count))))))
 		budget -= n
@@ -1512,35 +1443,10 @@ func _quarters(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Ar
 	return chunks
 
 
-# Square fields on a grid whose axis is `axis` (the first canal's bearing), `n` of them, the
-# nearest the village first, on both sides of it and clear of the other two canals' bearings.
-# Positions in layout km (_item's x and y).
-static func _field_grid(n: int, start: float, side: float, axis: float, ring: float) -> Array:
-	var cells: Array = []
-	for i in 4:
-		for jv in 4:
-			for sgn in [1.0, -1.0]:
-				cells.append(Vector2(sgn * (start + (i + 0.5) * side), (jv - 1.5) * side))
-	cells.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.length_squared() < q.length_squared())
-	var out: Array = []
-	var ca := cos(axis)
-	var sa := sin(axis)
-	for p in cells:
-		var w := Vector2(ca * p.x - sa * p.y, sa * p.x + ca * p.y)
-		var bearing := atan2(w.y, w.x)
-		if w.length() > ring and (absf(angle_difference(bearing, axis + TAU / 3.0)) < 0.25 or absf(angle_difference(bearing, axis + 2.0 * TAU / 3.0)) < 0.25):
-			continue
-		out.append(w)
-		if out.size() >= n:
-			break
-	return out
-
-
 # Knowledge travels: a village shows what its people do, believe and how they
 # decide, so the player reads it from the ground (sim/culture.h). Nothing is
 # drawn for what a village only knows of: only what it uses.
 const GRANARIES := 0
-const CANALS := 1
 const PLOUGH := 2
 const PALISADES := 3
 const DRYING := 4
@@ -1564,7 +1470,7 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 	# The palisade (or a drystone wall where timber is short) rings the huts, a gate toward the fields' gap.
 	if used & (1 << PALISADES):
 		var wall_r := ring + 1.2
-		var run_km := RUN_M * SceneryAssets.KM_PER_M
+		var run_km := RUN_M * PLAN_PER_M
 		var n := maxi(6, ceili(TAU * wall_r / run_km))
 		var ga := rot + PI * 1.5
 		var kind := "defences/stone_wall" if stone & (1 << PALISADES) else "defences/palisade"
@@ -1581,15 +1487,9 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 			var key := kind
 			if k == 0 and kind == "defences/palisade":
 				key = "defences/palisade_gate"
-			items.append([chunk, _styled(_item(key, c, f, cos(a) * wall_r, sin(a) * wall_r, unit * s, a, cell, biome, id + k, 0), who)])  # along the ring
-	# Canals: channels led out from the river through the fields, in lines of runs.
-	if used & (1 << CANALS) and way == 1:
-		var who := pl.practice_style(pid, CANALS)
-		for j in [0, 1, 2].slice(0, 1 + mini(level, 2)):
-			var a := rot + 0.4 + TAU * float(j) / 3.0
-			for k in 4:
-				var r := ring + 2.2 + float(k) * 10.0 * SceneryAssets.KM_PER_M
-				items.append([chunk, _styled(_item("works/canal", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j * 5 + k, 0), who)])  # out from the huts
+			var section := _item(key, c, f, cos(a) * wall_r, sin(a) * wall_r, unit * s, a, cell, biome, id + k, 0)
+			section.row = true  # adjoining runs deliberately meet at the ends
+			items.append([chunk, _styled(section, who)])
 	# The plough at work in the fields.
 	if used & (1 << PLOUGH) and way == 1:
 		var who := pl.practice_style(pid, PLOUGH)
@@ -1634,7 +1534,7 @@ func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array
 	var id: int = g["id"]
 	var ca := cos(rot)
 	var sa := sin(rot)
-	var metres := SceneryAssets.KM_PER_M
+	var metres := PLAN_PER_M
 	if home != Home.VILLAGE:
 		var n := 2 if home == Home.BAND else 3
 		var shelter := "early/banked" if g["insulated"] else "early/hide"
@@ -1852,17 +1752,28 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 		var e: Dictionary = landings[key]
 		for s in 12:
 			dirs.append((e["land"] as Vector3).slerp(e["sea"], s / 11.0))
-	var dry := _dry_points(dirs, 0.0)
+	var dry := _dry_points(dirs, 0.10 - DRY_MIN_M)
 	var known: Array = _ctx.known
 	var li := 0
 	for key in landings:
 		var e: Dictionary = landings[key]
-		var shore: Vector3 = e["land"]
+		var shore := Vector3.ZERO
 		for s in 12:
 			var at := li * 12 + s
 			if at < dry.size() and dry[at] == 1:
 				shore = dirs[at]
 		li += 1
+		# A model-sized quay needs the actual waterline. Refine the last
+		# dry sample to about a metre, even on a wide coastal shelf.
+		if shore == Vector3.ZERO or dry[li * 12 - 1] == 1:
+			continue
+		var offshore: Vector3 = e.sea
+		for step in 15:
+			var mid := (shore + offshore).normalized()
+			if _dry_points(PackedVector3Array([mid]), 0.10 - DRY_MIN_M)[0]:
+				shore = mid
+			else:
+				offshore = mid
 		var f := RegionView.frame_at(shore)
 		var to_sea: Vector3 = (e["sea"] as Vector3) - shore
 		var toward := Vector2(to_sea.dot(f[2]), to_sea.dot(f[1])).normalized()
@@ -2010,20 +1921,30 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		var q_approach := _offset(c, f, (quay_xy - toward * 0.55).x, (quay_xy - toward * 0.55).y)
 		var dist_km := q_approach.angle_to(site) * _planet_km
 		if dist_km > 0.8 and dist_km <= 34.0:
-			var steps := clampi(int(ceil(dist_km / 1.0)), 2, 34)
+			var steps := clampi(int(ceil(dist_km / 0.6)), 6, 60)
 			var road_dirs := PackedVector3Array()
+			# Follow the drier side of the approach. A smooth offset keeps
+			# the harbour road from cutting a ruler line across the fields.
+			var side_dir := q_approach.cross(site).normalized()
+			var midpoint := (q_approach + site).normalized()
+			var side_step := side_dir * (dist_km * 0.115 / _planet_km)
+			var options := PackedVector3Array([(midpoint + side_step).normalized(), (midpoint - side_step).normalized()])
+			var heights: PackedFloat32Array = _ctx.sim.map_samples(options).get("height_m", PackedFloat32Array())
+			if heights.size() == 2 and heights[1] > heights[0]:
+				side_step = -side_step
 			for s in steps + 1:
-				road_dirs.append(q_approach.slerp(site, float(s) / steps).normalized())
+				var t := float(s) / steps
+				road_dirs.append((q_approach.slerp(site, t) + side_step * sin(t * PI)).normalized())
 			var road_pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], road_dirs, _ctx.exag, true)
 			var r_dry := _dry_points(road_dirs, -0.5)
 			dock_road = road_dirs
 			var seg_wet := PackedByteArray()
 			seg_wet.resize(steps)
 			for s in steps:
-				var over_river := _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.45 / _planet_km)
+				var over_river := _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.0023 / _planet_km)
 				var in_water := r_dry[s] == 0 or r_dry[s + 1] == 0
 				seg_wet[s] = 1 if (over_river or in_water) else 0
-			var road_u := SceneryAssets.KM_PER_M * 1.4 / _planet_km
+			var road_u := SceneryAssets.KM_PER_M / _planet_km
 			var s := 0
 			while s < steps:
 				if seg_wet[s] == 1:
@@ -2096,12 +2017,6 @@ func _form(key: String, people: int) -> String:
 	return v if SceneryAssets.has(v + "/LOD0") else key
 
 
-# A model's size in metres (its LOD0 mesh), or a default while it has no mesh.
-static func _size_m(key: String, fallback: Vector3) -> Vector3:
-	var m: Mesh = SceneryAssets.mesh(key + "/LOD0")
-	return fallback if m == null else m.get_aabb().size
-
-
 # A direction east (x) and north (y) of a place, in layout km (km at PLACE_SCALE).
 func _offset(c: Vector3, f: Array, x: float, y: float) -> Vector3:
 	return (c + ((f[2] as Vector3) * x + (f[1] as Vector3) * y) * PLACE_SCALE / _planet_km).normalized()
@@ -2111,7 +2026,13 @@ func _item(key: String, c: Vector3, f: Array, x: float, y: float, s: float, yaw:
 	var it := Item.new()
 	it.key = key
 	it.dir = _offset(c, f, x, y) if (x != 0.0 or y != 0.0) else c
-	it.scale = s
+	# Pens contain animals authored at 1.3x, and figures are 2.4 m tall.
+	var metres := SceneryAssets.KM_PER_M / _planet_km
+	if key.begins_with("livestock_pen/"):
+		metres /= 1.3
+	elif key.begins_with("people/"):
+		metres *= 0.73
+	it.scale = minf(s, metres)
 	it.face = Vector3.ZERO
 	it.yaw = yaw
 	it.cell = cell
@@ -2121,57 +2042,11 @@ func _item(key: String, c: Vector3, f: Array, x: float, y: float, s: float, yaw:
 	return it
 
 
-# Sprint 14: where a village stands. Its district's centre is on the river by the core's rules
-# (and may be on the shore), but the models must not stand in the drawn water: the village moves
-# to a bank of the river, the nearer dry one, clear of it by its hall's reach. Remembered for the
-# pointer (SocietyView.village_sites), so it finds the village where it is drawn.
-const HALL_REACH_KM := 1.9
+const HALL_REACH_KM := 0.08
+
 
 func _site_of(g: Dictionary) -> Vector3:
-	var c0 := SocietyView.village_direction(g).normalized()
-	var id := int(g["id"])
-	var key := [int(g["cell"]), c0, int(g.get("home", Home.LEGACY))]
-	var cached: Array = _site_cache.get(id, [])
-	var c: Vector3
-	if not cached.is_empty() and cached[0] == key:
-		c = cached[1]
-	else:
-		c = _inside_district(g, c0)
-		_site_cache[id] = [key, c]
-	_new_sites[id] = c if c != c0 else Vector3.ZERO
-	return c
-
-
-# Place settled homes at a dry site in the district. Where the cell centre is
-# beside a river, keep the homes on a bank of that reach, away from the water.
-func _inside_district(g: Dictionary, centre: Vector3) -> Vector3:
-	var home := int(g.get("home", Home.LEGACY))
-	if home in [Home.BAND, Home.CAMP] or g.get("above_flood", false):
-		return _dry_site(centre)
-	var river := -1
-	var origin: Array = _ctx.sim.river_nearest(centre)
-	if float(origin[0]) < 5.5:
-		river = int(origin[4])
-	var f := RegionView.frame_at(centre)
-	var cell := int(g["cell"])
-	var phase := TAU * _hash(cell, 139)
-	var options := PackedVector3Array()
-	for i in 8:
-		var a := phase + float(i) * TAU / 8.0
-		var km := lerpf(3.6, 8.0, _hash(cell, 145 + i))
-		var offset: Vector3 = f[2] * cos(a) + f[1] * sin(a)
-		var dir := (centre + offset * (km / _planet_km)).normalized()
-		if _ctx.sim.cell_at(dir) != cell:
-			continue
-		var bank: Array = _ctx.sim.river_nearest(dir)
-		if float(bank[0]) < HALL_REACH_KM or (river >= 0 and (int(bank[4]) != river or float(bank[0]) > 6.5)):
-			continue
-		options.append(dir)
-	var dry := _dry_points(options, 0.0)
-	for i in options.size():
-		if dry[i]:
-			return options[i]
-	return _dry_site(centre)
+	return _ctx.sites.get(g.id, SocietyView.village_direction(g))
 
 
 func _dry_site(c0: Vector3) -> Vector3:
@@ -2237,7 +2112,6 @@ func _on_land(items: Array, slot: String) -> Array:
 		var second: Item = b[0][1]
 		return _placement_priority(first.key) < _placement_priority(second.key))
 	var kept: Array = []
-	var plots := {} # crop variants share a plot and the shader draws one each season
 	for candidate in candidates:
 		var entry: Array = candidate[0]
 		var it: Item = entry[1]
@@ -2254,28 +2128,23 @@ func _on_land(items: Array, slot: String) -> Array:
 			hi = maxf(hi, height)
 			lo = minf(lo, height)
 		var model: AABB = candidate[3]
-		if not dry or hi - lo > maxf(model.size.y * it.scale * 0.55, 0.18 / _planet_km):
+		if not dry or hi - lo > maxf(model.size.y * it.scale * 0.55, 0.002 / _planet_km):
 			continue
 		var basis: Basis = candidate[2]
 		# Flat props sit on the highest point under their base. Keep the
 		# slight underground parts of authored walls and foundations in contact.
 		var local_up := basis.transposed() * it.dir
 		var radial_low := model.get_support(-local_up).dot(local_up)
-		it.trim_height = hi - minf(0.0, radial_low)
+		it.trim_height = 0.5 * (hi + lo) - minf(0.0, radial_low)
 		var xf := Transform3D(basis, base + it.dir * (it.trim_height + it.lift_m * it.scale))
 		var bounds := xf * model
 		if it.row:
 			# A world box round a turned house on a sphere is far wider than the house; its row's spacing
 			# keeps it off its neighbours, so it claims only its middle and still yields to everything else.
 			bounds = AABB(bounds.get_center() - bounds.size * ROW_CLAIM * 0.5, bounds.size * ROW_CLAIM)
-		var plot := it.key.begins_with("crop_field/")
-		var same_plot := plot and plots.has(it.dir)
-		if not same_plot and _solids.overlaps(bounds):
+		if _solids.overlaps(bounds):
 			continue
-		if not same_plot:
-			_solids.add(slot, bounds)
-		if plot:
-			plots[it.dir] = true
+		_solids.add(slot, bounds)
 		kept.append(entry)
 	return kept
 
@@ -2285,11 +2154,13 @@ static func _placement_priority(key: String) -> int:
 	# A new residential block must never displace a civic landmark.
 	if family in ["hall", "seats"] or key == "commons/hall":
 		return -1
+	if family.begins_with("tree_"):
+		return 4
 	if key == "commons/garden":
 		return 3
 	if family in ["quarters", "commons", "hut", "warehouse", "granary", "dock", "town_house", "workshop", "early", "defences"]:
 		return 0
-	return 2 if family == "crop_field" else 1
+	return 1
 
 
 func _place(items: Array) -> void:
@@ -2346,16 +2217,11 @@ func _append(chunk: Dictionary, it: Item, at: Vector3) -> void:
 
 
 # Lays the roads of the open land routes, each way once however many routes
-# share it (their paths run through cell centres, so shared ways have the
-# same points), paved where a route over it carries much. A job's data:
-# [slot, sig, "roads", null, distance, edges, next edge, chunks, buckets,
-# routes, next route, edge list, edge keys]; a few routes, then a few edges at a time; true once
-# every road is laid.
+# share it. The trade worker supplies the same sampled curves used for
+# wagons and map ribbons. A job's data:
+# [slot, sig, "roads", null, distance, edges, next edge, chunks, buckets].
 func _roads_part(job: Array, t0: int, budget: int) -> bool:
-	var known: Array = _ctx.known
-	var geo: String = _ctx.geo
 	if job.size() < 9:
-		_road_geo = geo
 		_road_solids = AssetClearance.new(6.0 / _planet_km)
 		job.append_array([_ctx.sim.get_trade_road_edges(), 0, [], {}])
 	var all: Array = job[5]
@@ -2372,8 +2238,11 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 			i += 1
 			continue
 		var ek: int = e[0]
-		var pts: PackedVector3Array = _ctx.sim.get_road_edge_points(ek, e[1], e[2], known[0], known[1],
-			_ctx.exag, _planet_km, ROAD_STEP_KM, geo)
+		var pts: PackedVector3Array = e[4]
+		# The road cache can predate the detailed terrain. Keep the
+		# route's bearings and refit its height with the houses.
+		var known: Array = _ctx.known
+		pts = _ctx.sim.surface_points(known[0], known[1], pts, _ctx.exag, true)
 		if pts.size() >= 2:
 			var mid := pts[pts.size() / 2]
 			var q := mid * (_planet_km / ROAD_CHUNK_KM)
@@ -2390,20 +2259,9 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 			var pieces: Dictionary = bucket[1]   # key -> [PackedFloat32Array] (joined at the end:
 			if not pieces.has(key):              # a packed array read from a dictionary is a copy)
 				pieces[key] = []
+			var model: AABB = _model_bounds.get(key, AABB())
 			for s in pts.size() - 1:
-				var a := pts[s]
-				var b := pts[s + 1]
-				var model: AABB = _model_bounds.get(key, AABB())
-				if _road_over_river(_ctx.sim, a, b, maxf(-model.position.x, model.end.x) * unit):
-					continue
-				var piece := _stretch_segment(a, b, unit, 10.0, 0.24, 8, _hash(ek, s), 0.0)
-				if piece.is_empty():
-					continue
-				var box := AssetClearance.transform_at(piece, 0) * model
-				var up := (a + b).normalized()
-				if not _road_blocked(_solids, box, up):
-					(pieces[key] as Array).append(piece)
-					_road_solids.add("roads", box.merge(AABB(box.position + up * (0.22 / _planet_km), box.size)))
+				_road_span(pieces[key], pts[s], pts[s + 1], model, unit, _hash(ek, s))
 		i += 1
 	job[6] = i
 	_far_roads_dirty = true
@@ -2423,15 +2281,36 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 	return true
 
 
+# A house at the end of a kilometre-long span should interrupt only
+# the last few metres. Split obstructed spans down to short approaches.
+func _road_span(pieces: Array, a: Vector3, b: Vector3, model: AABB, unit: float, seed: float, depth := 0) -> void:
+	var width := maxf(-model.position.x, model.end.x) * unit
+	if _road_over_river(_ctx.sim, a, b, width):
+		return
+	var piece := _stretch_segment(a, b, unit, 10.0, 0.24, 8, seed, 0.0)
+	if piece.is_empty():
+		return
+	var box := AssetClearance.transform_at(piece, 0) * model
+	var up := (a + b).normalized()
+	if _road_blocked(_solids, box, up):
+		if depth < 7 and a.distance_to(b) > 24.0 * unit:
+			var mid := (a + b) * 0.5
+			_road_span(pieces, a, mid, model, unit, seed, depth + 1)
+			_road_span(pieces, mid, b, model, unit, seed, depth + 1)
+		return
+	pieces.append(piece)
+	_road_solids.add("roads", box.merge(AABB(box.position + up * (0.22 * unit), box.size)))
+
+
 # Test above the road as well, including houses seated above sloping ground.
 func _road_blocked(solids: AssetClearance, box: AABB, up: Vector3) -> bool:
-	var raised := AABB(box.position + up * (0.75 / _planet_km), box.size)
+	var raised := AABB(box.position + up * (0.00075 / _planet_km), box.size)
 	return solids != null and solids.overlaps(box.merge(raised))
 
 
 # A road ribbon can hit a river even when its centre line stays on the bank.
 static func _road_over_river(sim: SimCore, a: Vector3, b: Vector3, half_width: float) -> bool:
-	if sim == null or a.is_equal_approx(b):
+	if sim == null or a.distance_squared_to(b) < 1e-16:
 		return false
 	var an := a.normalized()
 	var bn := b.normalized()
@@ -2506,7 +2385,6 @@ func _process(_delta: float) -> void:
 				break
 		_upgraded_l6_set.clear()
 		if hit_chunk:
-			_site_cache.clear()
 			main.sim.places_reset_diff()
 			_layout(main.state, focus, true)
 	if not _chunks.is_empty():
@@ -2542,31 +2420,6 @@ func _rebuild_far_roads(arrays: Array) -> void:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_far_roads.mesh = mesh
 	_far_roads.visible = true
-
-
-func set_society_season(season: float) -> void:
-	var lean := season >= 3.0
-	if lean == _crop_lean:
-		return
-	_crop_lean = lean
-	_sync_crop_visibility()
-
-
-func _sync_crop_visibility() -> void:
-	for inst in _crop_nodes["growing"]:
-		var mmi := inst as MultiMeshInstance3D
-		mmi.visible = not _crop_lean and mmi.multimesh.instance_count > 0
-	for inst in _crop_nodes["harvest"]:
-		var mmi := inst as MultiMeshInstance3D
-		mmi.visible = _crop_lean and mmi.multimesh.instance_count > 0
-
-
-func _crop_season_visible(base_key: String) -> bool:
-	if base_key == "crop_field/ripe" or base_key == "crop_field/strip_ripe":
-		return not _crop_lean
-	if base_key == "crop_field/harvested" or base_key == "crop_field/strip_harvested":
-		return _crop_lean
-	return true
 
 
 # Keep layout and bounds in memory. Upload only chunks around the view,
@@ -2741,7 +2594,7 @@ func _fill(mk: String, chunks: Array, rs := -1.0) -> bool:
 	var count: int = main.sim.upload_place_multimesh(mm, bufs)
 	instances_drawn += count - prev_count
 	var rs_val := rs if rs > 0.0 else GraphicsQuality.range_scale()
-	inst.visible = count > 0 and _tier_visible(mk, rs_val) and _crop_season_visible(k)
+	inst.visible = count > 0 and _tier_visible(mk, rs_val)
 	if count > 0 and has_box:
 		inst.custom_aabb = box.grow(0.002)
 	return true
@@ -2764,7 +2617,7 @@ func _set_ranges() -> void:
 		var inst: MultiMeshInstance3D = _mmi[mk]
 		# Only close architecture casts on High. Keep crowds, fields, distant
 		# buffers and small props out of the shadow passes.
-		var building := item_key.get_slice("/", 0) in ["quarters", "commons", "hall", "hut", "seats", "town_house", "granary", "warehouse"]
+		var building := item_key.begins_with("tree_") or item_key.get_slice("/", 0) in ["quarters", "commons", "hall", "hut", "seats", "town_house", "granary", "warehouse"]
 		var detailed := lod0 and building and GraphicsQuality.level() == GraphicsQuality.HIGH
 		inst.lod_bias = 4.0 if detailed else 1.0
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if detailed else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

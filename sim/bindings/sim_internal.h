@@ -317,6 +317,9 @@ struct TradeRouteSummary {
     std::string closed_why;
 };
 
+// Simulation indices stay in cells and modes. Only the drawn path is denser.
+constexpr int kWaySteps = 12;
+
 struct TradePairEntry {
     int32_t a = -1;
     int32_t b = -1;
@@ -372,6 +375,7 @@ struct RoadEdgeEntry {
     godot::Vector3 dir_a;
     godot::Vector3 dir_b;
     bool paved = false;
+    std::vector<godot::Vector3> points;
 };
 
 struct TradeSpatialBucket {

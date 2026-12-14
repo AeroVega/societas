@@ -22,9 +22,6 @@
 //     little into the ground as the age fraction (progress through the stage) runs, its works
 //     flatter as they age; charred (with BURNED) only while it is fresh;
 //   - trees cleared where the core has fields or many people (CLEARABLE);
-//   - crops short and green, then tall and ripe, by the society's own
-//     season, stubble in the lean season; thin where the harvest is poor
-//     (the crop in texture G);
 //   - snow where the season's snow lies (texture A and D, as on the land).
 // Motion is ambient and stops with time (u_planet_time): leaves and loose
 // ends sway (SWAY), and only boats moored at a harbour with open sea trade
@@ -39,7 +36,7 @@ global uniform float u_zoom_blend;
 global uniform float u_planet_time;
 
 uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
-uniform int kind = 0;                 // 0 plants, 1 buildings, 2 fields, 3 stone and wood, 4 moored boats, 5 trade boats, 6 opening, 7 ground cover
+uniform int kind = 0;                 // 0 plants, 1 buildings, 2 roads, 3 stone and wood, 4 moored boats, 5 trade boats, 6 opening, 7 ground cover
 uniform float society_season = 1.0;   // the society's season, 0..4 (0, 1 and 2 grow; the harvest ends 2; 3 is lean)
 // Each village's food outlook by group id (places_view.gd _sync_food): 0 enough, 1/3 lean, 2/3 hungry.
 uniform sampler2D village_food : filter_nearest, repeat_disable;
@@ -70,8 +67,6 @@ const int CLEARABLE = 32;
 const int BOB = 64;
 const int SWAY = 128;
 const int DECIDUOUS = 256;
-const int GROWING = 512;
-const int HARVEST = 1024;
 const int FOOD = 2048;
 const int LANTERN = 4096;   // tested under kind == 3 only (A Living Town's lanterns)
 const int WALK = 8192;      // tested under kind == 6 only (the opening's provisioning trips)
@@ -126,15 +121,8 @@ void vertex() {
 	if (scale > 0.0 && thin_range.y > 0.0) {
 		float thin = smoothstep(thin_range.x, thin_range.y, cam_d);
 		if (fract(v_seed * 7.31 + 0.19) > mix(1.0, 0.5, thin)) scale = 0.0;
-		scale *= mix(1.0, 1.3, thin);
 	}
-	// A field's standing crop while the season grows it (short in the first season), its
-	// stubble and stooks in the lean season: one is shown, the other collapsed.
-	if (scale > 0.0 && kind == 2) {
-		if ((v_flags & GROWING) != 0 && society_season >= 3.0) scale = 0.0;
-		if ((v_flags & HARVEST) != 0 && society_season < 3.0) scale = 0.0;
-	}
-	int cell = int(v_cell + 0.5);
+	int cell = int(round(v_cell));
 	// Land the core has put under fields or under many people is cleared of trees.
 	if (scale > 0.0 && (v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0) {
 		float fields = fetch_g(cell).g;
@@ -189,9 +177,6 @@ void vertex() {
 			v_people = -1;
 		}
 		float t = u_planet_time;
-		if (kind == 2 && (v_flags & GROWING) != 0) {
-			VERTEX.y *= mix(0.15, 1.0, smoothstep(0.0, 1.2, society_season));
-		}
 		// A left place sinks into the ground over the decades.
 		if (kind == 3 && (v_flags & RUIN) != 0) {
 			// A ruin's form is its stage's; within the stage it settles a little and flattens.
@@ -236,7 +221,14 @@ void fragment() {
 	// Each plant and stone its own shade.
 	float vary = hash11(v_seed * 97.0 + float(slot) * 13.0);
 	col *= mix(0.86, 1.12, vary);
-	int cell = int(v_cell + 0.5);
+	int cell = int(round(v_cell));
+
+	// The track and its kerbs use the same stone and soil slots as
+	// buildings. Keep their long runs close to the surrounding earth.
+	if (kind == 2) {
+		vec3 earth = slot == 3 || slot == 4 ? vec3(0.195, 0.153, 0.107) : vec3(0.145, 0.087, 0.043);
+		col = mix(earth, col, 0.12);
+	}
 
 	// A people's own look (people_look.gd): walls (daub), roofing (thatch), trim (paint) and accent (cloth)
 	// take its colours, mostly, so the place still stands in its land. Left, burned and the food outlook
@@ -310,17 +302,6 @@ void fragment() {
 		col *= mix(1.1, 0.47, under);
 		col *= mix(vec3(0.64, 0.79, 0.88), vec3(1.18, 1.04, 0.87), smoothstep(0.35, 0.94, v_shade));
 	}
-	// Crops: green as they grow, ripe at the harvest, thin where the harvest is poor.
-	if (kind == 2 && (slot == 9 || slot == 10)) {
-		vec3 green = texelFetch(palette, ivec2(9, clamp(row, 0, 15)), 0).rgb;
-		vec3 ripe = texelFetch(palette, ivec2(10, clamp(row, 0, 15)), 0).rgb;
-		col = mix(green, ripe, smoothstep(1.3, 2.2, society_season)) * mix(0.9, 1.08, vary);
-		if (cell >= 0 && society_on > 0.0) {
-			float crop = fetch_g(cell).b;
-			col = mix(col, vec3(0.42, 0.33, 0.21) * mix(0.9, 1.1, vary), (1.0 - smoothstep(0.35, 0.85, crop)) * 0.7);
-		}
-	}
-
 	bool built = kind == 1;
 	bool roof = slot == 6 || (slot == 4 && built);
 	// Courses follow the roof pitch. Fade the seams before they alias at district scale.
@@ -356,7 +337,8 @@ void fragment() {
 		col = mix(col, vec3(0.06, 0.05, 0.045), 0.85 * (1.0 - 0.6 * v_age));
 	}
 
-	// The season's snow on what faces the sky.
+	// Preserve the -1 sentinel for spans without a cell. Truncating -0.5
+	// to zero gave tropical roads the snow cover of district zero.
 	vec3 nws = normalize(v_normal_ws);
 	if (cell >= 0) {
 		float ice = season_ice(fetch_a(cell).a, fetch_d(cell).a, v_up);

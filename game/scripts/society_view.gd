@@ -37,7 +37,7 @@
 class_name SocietyView
 extends Node3D
 
-const RIVER_LIFT_M := 20.0       # skiff paths ride just above the sampled ground
+const RIVER_LIFT_M := 0.025       # skiff paths ride just above the sampled ground
 enum RiverPassage { DRY, SHALLOW, RAPIDS, OPEN, LAKE, MOUTH }
 # Sprint 8 (presentation, logged): a village above the flood line stands this
 # share of the way from its district's centre (on the river) toward its higher
@@ -78,8 +78,6 @@ const VOICE_SECONDS := 9.0
 const VOICES_SHOWN := 3
 const RECURRING_MARKS_SHOWN := 3
 var _lands: MultiMeshInstance3D
-var _built_up: MultiMeshInstance3D    # Towns and Cities: a warm tint on the cells a town or city has grown into
-var _built_key := 0
 var _marks_mm: MultiMeshInstance3D
 var _cones: MultiMeshInstance3D     # Restless Ground: the volcanoes in and near the known land
 var _plumes: MultiMeshInstance3D    # and the steam over those that stir
@@ -284,7 +282,6 @@ func setup(main_node: Node) -> void:
 	# instead of overlapping opaque halo discs.
 	_lands = _disc_multimesh("PeoplesLand", 0.0)
 	_lands.visible = false
-	_built_up = _disc_multimesh("BuiltUp", 0.42)
 	_marks_mat = ShaderMaterial.new()
 	_marks_mat.shader = load("res://assets/shaders/far_mark.gdshader")
 	_marks_mm = _ring_multimesh("Marks", _marks_mat)
@@ -432,6 +429,8 @@ func clear() -> void:
 	people_look.clear()
 	if places:
 		places.clear()
+	village_sites.clear()
+	main.sim.clear_village_sites()
 	if town_activity:
 		town_activity.clear()
 	if scenery:
@@ -505,8 +504,10 @@ func sync(state: Dictionary) -> void:
 	if not _look_bound and main.region_view != null:
 		_look_bound = true
 		main.region_view.set_people_look(people_look.people_look)
-	_sync_settlements(state)
 	_sync_rivers()
+	village_sites = main.sim.sync_land_sites(land_serial, state.society.get("river_moves_made", 0))
+	sync_farms()
+	_sync_settlements(state)
 	_sync_peoples(state)
 	_sync_territory(state)
 	_sync_drift(state)
@@ -525,6 +526,11 @@ func sync(state: Dictionary) -> void:
 	_sync_recurring_voices(state)
 	_sync_river_preview(state)
 	_sync_land_tools(state)
+
+
+func sync_farms() -> void:
+	if main.region_view != null:
+		main.region_view.set_farm_layout(main.sim.sync_farm_layout())
 
 
 func _process(delta: float) -> void:
@@ -549,6 +555,7 @@ func _fade_close_lines() -> void:
 	var fade := 1.0
 	if main.region_view.close:
 		fade = 1.0 - smoothstep(RegionView.CLOSE_IN * 0.6, RegionView.CLOSE_IN, main.rig.dist)
+		fade *= smoothstep(0.0006, 0.006, main.rig.dist)
 	if absf(fade - _close_fade) < 0.01:
 		return
 	_close_fade = fade
@@ -562,7 +569,6 @@ func _frame() -> void:
 	_sync_marks()
 	_move_traffic()
 	_fade_voices()
-	_fade_built_up()
 	if main.region_view.close and Time.get_ticks_msec() - _recurring_focus_ms >= 500:
 		_recurring_focus_ms = Time.get_ticks_msec()
 		_sync_recurring_voices(main.state)  # follow the close-up pivot even while paused
@@ -578,9 +584,6 @@ func _frame() -> void:
 func apply_quality() -> void:
 	var rs := GraphicsQuality.range_scale()
 	var pkm := _planet_km()
-	if _settlement_mat != null:
-		_settlement_mat.set_shader_parameter("cluster_near", 560.0 * rs / pkm)
-		_settlement_mat.set_shader_parameter("cluster_blend", 75.0 * rs / pkm)
 	if _marks_mat != null:
 		_marks_mat.set_shader_parameter("planet_km", pkm)
 		_marks_mat.set_shader_parameter("mark_handoff_km", Vector2(540.0, 700.0) * rs)
@@ -620,111 +623,13 @@ func _shader_mesh_instance(node_name: String, mat: ShaderMaterial) -> MeshInstan
 	return inst
 
 
-# Builds one lightweight batched mesh holding BOTH an organic low-poly settlement
-# cluster (UV.y = 0: grounded courtyard + 7 varied pitched-roof buildings) and an
-# orbital cartographic medallion beacon (UV.y in 0.5..1.0). settlement_cluster.gdshader
-# smoothly cross-fades between them based on global u_zoom_blend.
+# A cartographic locator. The only buildings are the actual models.
 func _build_settlement_mesh() -> ArrayMesh:
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	# Emits a triangle with explicit outward normal orientation (clockwise in Godot).
-	var add_tri := func(a: Vector3, b: Vector3, c: Vector3, ref_out: Vector3, uv_a: Vector2, uv_b: Vector2, uv_c: Vector2):
-		var n := (c - a).cross(b - a)
-		if n.length_squared() < 1e-8:
-			return
-		if n.dot(ref_out) < 0.0:
-			var tmp := b
-			b = c
-			c = tmp
-			var tmp_uv := uv_b
-			uv_b = uv_c
-			uv_c = tmp_uv
-			n = -n
-		n = n.normalized()
-		verts.append_array([a, b, c])
-		norms.append_array([n, n, n])
-		uvs.append_array([uv_a, uv_b, uv_c])
-
-	# Grounded octagonal clearing under each regional cluster (UV.x = 0.05 -> plaza_col; UV.y = 0 -> scales with hut 0).
-	var plaza_uv := Vector2(0.05, 0.0)
-	var oct_r := 0.56
-	var oct_y := 0.02
-	for k in 8:
-		var a0 := k * TAU / 8.0
-		var a1 := (k + 1) * TAU / 8.0
-		add_tri.call(
-			Vector3(0.0, oct_y, 0.0),
-			Vector3(cos(a0) * oct_r, oct_y, sin(a0) * oct_r),
-			Vector3(cos(a1) * oct_r, oct_y, sin(a1) * oct_r),
-			Vector3.UP, plaza_uv, plaza_uv, plaza_uv)
-
-	# 1. Organic cluster of 7 varied miniature structures rooted deeply into slopes (y = -0.22).
-	# [cx, cz, width, depth, wall_h, roof_h, yaw]
-	var huts := [
-		[0.0, 0.0, 0.36, 0.30, 0.34, 0.34, 0.18],        # central hall / hearth
-		[0.48, 0.18, 0.26, 0.22, 0.24, 0.24, 0.72],
-		[-0.46, 0.26, 0.28, 0.22, 0.22, 0.22, 1.48],
-		[-0.34, -0.44, 0.24, 0.22, 0.23, 0.21, 2.25],
-		[0.32, -0.46, 0.27, 0.21, 0.25, 0.23, 3.02],
-		[0.05, 0.56, 0.23, 0.20, 0.20, 0.20, 0.42],
-		[-0.64, -0.14, 0.21, 0.19, 0.19, 0.18, 1.90],
-	]
-	# Sprint 11 (playtest): each hut tagged by its place in the list (UV.y, below the beacon's
-	# 0.5); the shader shows the first 1, 3 or all of them by the settlement's level.
-	var hut_i := 0
-	for h in huts:
-		var tag := hut_i * 0.05
-		hut_i += 1
-		var cx: float = h[0]
-		var cz: float = h[1]
-		var hw: float = h[2] * 0.5
-		var hd: float = h[3] * 0.5
-		var wh: float = h[4]
-		var rh: float = h[5]
-		var rot: float = h[6]
-		var ca := cos(rot)
-		var sa := sin(rot)
-		var pt := func(lx: float, ly: float, lz: float) -> Vector3:
-			return Vector3(cx + lx * ca - lz * sa, ly, cz + lx * sa + lz * ca)
-		var center := Vector3(cx, wh * 0.35, cz)
-		var b0: Vector3 = pt.call(-hw, -0.22, -hd)
-		var b1: Vector3 = pt.call(hw, -0.22, -hd)
-		var b2: Vector3 = pt.call(hw, -0.22, hd)
-		var b3: Vector3 = pt.call(-hw, -0.22, hd)
-		var t0: Vector3 = pt.call(-hw, wh, -hd)
-		var t1: Vector3 = pt.call(hw, wh, -hd)
-		var t2: Vector3 = pt.call(hw, wh, hd)
-		var t3: Vector3 = pt.call(-hw, wh, hd)
-		var apex: Vector3 = pt.call(0.0, wh + rh, 0.0)
-		var wall_uv := Vector2(0.5, tag)
-		var roof_uv := Vector2(0.9, tag)
-		var faces := [[b0, b1, t1, t0], [b1, b2, t2, t1], [b2, b3, t3, t2], [b3, b0, t0, t3]]
-		for f in faces:
-			var fmid: Vector3 = ((f[0] as Vector3) + (f[1] as Vector3) + (f[2] as Vector3) + (f[3] as Vector3)) * 0.25
-			var out_v := fmid - center
-			add_tri.call(f[0], f[1], f[2], out_v, wall_uv, wall_uv, wall_uv)
-			add_tri.call(f[0], f[2], f[3], out_v, wall_uv, wall_uv, wall_uv)
-		var roofs := [[t0, t1, apex], [t1, t2, apex], [t2, t3, apex], [t3, t0, apex]]
-		for rf in roofs:
-			var rmid: Vector3 = ((rf[0] as Vector3) + (rf[1] as Vector3) + (rf[2] as Vector3)) / 3.0
-			var out_r := (rmid - center) + Vector3(0.0, 0.35, 0.0)
-			add_tri.call(rf[0], rf[1], rf[2], out_r, roof_uv, roof_uv, roof_uv)
-
-	# 2. Planetary cartographic beacon quad (UV.y in 0.5..1.0; hidden at regional zoom).
-	var br := 1.0
-	var q0 := Vector3(-br, 0.18, -br)
-	var q1 := Vector3(br, 0.18, -br)
-	var q2 := Vector3(br, 0.18, br)
-	var q3 := Vector3(-br, 0.18, br)
-	add_tri.call(q0, q1, q2, Vector3.UP, Vector2(0.0, 0.5), Vector2(1.0, 0.5), Vector2(1.0, 1.0))
-	add_tri.call(q0, q2, q3, Vector3.UP, Vector2(0.0, 0.5), Vector2(1.0, 1.0), Vector2(0.0, 1.0))
-
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = norms
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([
+		Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(1, 0, 1),
+		Vector3(-1, 0, -1), Vector3(1, 0, 1), Vector3(-1, 0, 1)])
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
@@ -759,58 +664,7 @@ func _sync_settlements(state: Dictionary) -> void:
 	if tex != _cluster_tex:
 		_cluster_tex = tex
 		_settlement_mat.set_shader_parameter("cluster_look", tex)
-	# Sprint 13: close up and regional the places' models stand for the village (PlacesView); the
-	# cluster's huts stay for the globe view, and its medallion from orbit.
-	_settlement_mat.set_shader_parameter("huts_shown", 0.0 if places.active() else 1.0)
 	_lands.multimesh.instance_count = 0
-	_sync_built_up(close)
-
-
-# Towns and Cities: from the regional zoom in, each cell a place has grown into (and the cell it grew
-# from) wears a warm tint, so a town's footprint reads on the map. Rebuilt only when the cells change.
-func _sync_built_up(close: bool) -> void:
-	var mm := _built_up.multimesh
-	if not close:
-		_built_key = 0
-		if mm.instance_count != 0:
-			mm.instance_count = 0
-		return
-	var b: Dictionary = main.sim.get_built_up()
-	var cells: PackedVector3Array = b.cells
-	var key := hash([cells, b.levels, _exaggeration()])
-	if key == _built_key:
-		return
-	_built_key = key
-	if cells.is_empty():
-		mm.instance_count = 0
-		return
-	var dirs := PackedVector3Array()
-	var tint := PackedFloat32Array()
-	var seen := {}
-	for i in cells.size():
-		var own: Vector3 = b.own[i]
-		if not seen.has(own):
-			seen[own] = true
-			dirs.append(own)
-			tint.append(1.0)
-		dirs.append(cells[i])
-		tint.append(clampf(0.6 + 0.15 * float(int(b.levels[i]) - 3), 0.6, 1.0))
-	var known := _known()
-	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), true)
-	var lift := 90.0 * _exaggeration() / (_planet_km() * 1000.0)
-	mm.instance_count = dirs.size()
-	for i in dirs.size():
-		mm.set_instance_transform(i, _disc_at(points[i] if i < points.size() else dirs[i], BUILT_UP_KM, lift))
-		mm.set_instance_color(i, Color(0.95, 0.66, 0.30, tint[i]))
-
-
-# The tint is for the map: it fades out as the camera comes down to the houses it would hide.
-func _fade_built_up() -> void:
-	if _built_up.multimesh.instance_count == 0:
-		return
-	var mat := (_built_up.multimesh.mesh as CylinderMesh).material as StandardMaterial3D
-	var km: float = main.rig.dist * _planet_km()
-	mat.albedo_color.a = 0.42 * smoothstep(BUILT_UP_FADE_KM.x, BUILT_UP_FADE_KM.y, km)
 
 
 # Sprint 13: the society's season (0, 1 and 2 grow, the harvest ends 2, 3 is
@@ -822,9 +676,7 @@ func _sync_season(state: Dictionary) -> void:
 	var season := float(int(so.get("season", 0)) % 4) + into
 	for m in SceneryAssets.all_materials():
 		m.set_shader_parameter("society_season", season)
-	main.region_view.set_society_season(season)
-	if places != null:
-		places.set_society_season(season)
+	main.region_view.set_society_season(season, int(so.get("season", 0)) >> 2)
 
 
 # Where a village stands: its district's centre, or, above the flood line
@@ -890,9 +742,6 @@ func _update_river_window() -> void:
 
 
 func _sync_rivers() -> void:
-	if not main.region_view.close:
-		_finish_river_gpu(false)
-		return
 	var known: Array = _known()
 	var so: Dictionary = main.state.get("society", {})
 	var geo_key := "%.3f|%d|%d|%d" % [_exaggeration(),
@@ -917,6 +766,9 @@ func _sync_rivers() -> void:
 			starts.append(flat.size())
 		main.sim.sync_river_courses(river_geometry_serial, river_passage_key, r.from, r.to, flat, starts, r.passage)
 		_river_colour_key = ""
+	if not main.region_view.close:
+		_finish_river_gpu(false)
+		return
 	_update_river_window()
 	_river_reaches["populated"] = so.river_populated
 	var colour_key := str(so.river_colour_key)
@@ -1403,8 +1255,13 @@ func _sync_routes(state: Dictionary) -> void:
 		var path: PackedVector3Array = c["path"]
 		if path.size() < 2:
 			continue
-		var pts := path
-		for pass_i in 2:
+		var pts := path.duplicate()
+		# Neighbouring points on a long straight contact route follow
+		# a broad sweep instead of sharing a row of district centres.
+		for j in range(1, pts.size() - 1):
+			var side := pts[j].cross(pts[j+1] - pts[j-1]).normalized()
+			pts[j] = (pts[j] + side * (sin(j * 0.71 + path[0].y * 90.0) * 4.0 / _planet_km())).normalized()
+		for pass_i in 3:
 			pts = _chaikin(pts)
 		contact_spans.append([c, batch_dirs.size(), pts.size()])
 		batch_dirs.append_array(pts)
@@ -1436,7 +1293,7 @@ func _sync_routes(state: Dictionary) -> void:
 			col = Color(0.95, 0.28, 0.20, ROUTE_RAID_ALPHA)
 		var step_t := traffic_step(c)
 		var busy_01 := clampf(float(step_t) / float(TRAFFIC_DOTS_ROUTE), 0.0, 1.0)
-		var width_km := (0.9 if close else 2.4) * (1.0 if state_i == 0 else 1.45) * (1.0 + 0.30 * step_t if state_i == 1 else 1.0)
+		var width_km := (0.32 if close else 1.6) * (1.0 if state_i == 0 else 1.45) * (1.0 + 0.30 * step_t if state_i == 1 else 1.0)
 		_uv_ribbon(placed, width_km, col, Vector2(float(state_i), route_flow(c, busy_01)), verts, cols, uvs, uv2s)
 	# A moved river's dry old bed, for half a century, fading.
 	for entry in bed_spans:
@@ -1685,7 +1542,7 @@ func _sync_territory(state: Dictionary) -> void:
 	var ex := _exaggeration()
 	var lift := (35.0 if close else 65.0) * ex / (_planet_km() * 1000.0)
 	var build: Callable = main.sim.build_territory_meshes.bind(known[0], known[1], ex, close, lift,
-		placement, PackedColorArray(PEOPLE_COLOURS), 4.4 if close else 13.0)
+		placement, PackedColorArray(PEOPLE_COLOURS), 1.5 if close else 7.0)
 	if state.paused or _territory.mesh == null:
 		_apply_territory(build.call())
 	else:
@@ -2335,8 +2192,6 @@ func _sync_river_preview(state: Dictionary) -> void:
 # --- Sprint 9: pins where time stopped, and what the pointer is over --------------------------
 
 const HUNGER_MARK := Color(0.95, 0.36, 0.28)
-const BUILT_UP_FADE_KM := Vector2(70.0, 200.0)   # camera distances over which the tint fades in
-const BUILT_UP_KM := 12.5   # a built-up cell's tint (a disc about a hex cell wide)
 const ROLE_NAMES := ["market", "port", "chief's seat", "crossing", "shrine"]   # towns::Role bits, low to high
 const RUIN_RING := Color(0.80, 0.76, 0.68)          # weathered stone, desaturated: unlike a settlement's warm disc or a trouble badge
 const RUIN_RING_BURNED := Color(0.62, 0.57, 0.52)   # darker where fire took it
@@ -2413,6 +2268,8 @@ func _age_pins() -> void:
 func hover_info(screen: Vector2) -> Dictionary:
 	var info := _pointed_at(screen)
 	set_focus(info.get("focus", {}))
+	if info.has("focus"):
+		info["route"] = true
 	info.erase("focus")   # the tip need not carry it
 	return info
 
@@ -2542,7 +2399,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		if g.get("above_flood", false):
 			lines.append("Homes uphill in this district since year %d" % (Game.part2_year(float(g.get("above_flood_years", 0.0)))))
 		lines.append_array(TradeView.village_lines(g, so, main.sim.get_economy(int(g["id"]))))  # sprint 11: what they make and trade
-		return {"people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
+		return {"site": village_site(g), "people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": ("%s, %s %s of %s" % [place_name, "an" if kind.to_lower().begins_with("a") else "a", kind.to_lower(), people_name]) if place_name != ""
 				else EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
 	if Game.settings.show_routes:
@@ -2755,7 +2612,9 @@ func _sync_war(state: Dictionary) -> void:
 		var all_dirs := PackedVector3Array()
 		var spans: Array = []
 		for ch in chains:
-			var pts: PackedVector3Array = _soften_border(ch["points"], ch["closed"])
+			var pts: PackedVector3Array = ch["points"]
+			for pass_i in 3:
+				pts = _soften_border(pts, ch["closed"])
 			spans.append([all_dirs.size(), pts.size()])
 			all_dirs.append_array(pts)
 		if not all_dirs.is_empty():
@@ -2869,15 +2728,19 @@ func _sync_land_tools(state: Dictionary) -> void:
 	var outline := func(corners: PackedVector3Array, col: Color, width_km: float) -> void:
 		if corners.size() < 3:
 			return
-		var ring := PackedVector3Array()
-		for k in corners.size() + 1:
-			ring.append(corners[k % corners.size()])
-		# Each edge split in four, so the line follows the land's detail.
+		# A tool indicates the affected locality with a soft irregular loop.
+		var centre := Vector3.ZERO
+		for corner in corners:
+			centre += corner
+		centre = centre.normalized()
+		var frame := RegionView.frame_at(centre)
+		var span := centre.angle_to(corners[0]) * 0.84
 		var fine := PackedVector3Array()
-		for k in ring.size() - 1:
-			for t in 4:
-				fine.append(ring[k].lerp(ring[k + 1], t / 4.0).normalized())
-		fine.append(ring[-1])
+		for k in 40:
+			var a := TAU * k / 40.0
+			var r := span * (1.0 + 0.055 * sin(3.0 * a + centre.x * 91.0) + 0.04 * cos(5.0 * a + centre.z * 43.0))
+			fine.append((centre + (frame[1] * sin(a) + frame[2] * cos(a)) * r).normalized())
+		fine.append(fine[0])
 		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], fine, _exaggeration(), close)
 		for i in placed.size():
 			placed[i] = placed[i] + placed[i].normalized() * lift

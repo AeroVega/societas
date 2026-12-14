@@ -11,7 +11,7 @@ uniform vec2 boulder_handoff_km = vec2(157.0, 233.0);
 
 varying vec4 v_pack_a;     // elev, smooth_elev, temp, precip
 varying vec4 v_pack_b;     // ice, wind_u, wind_v, annual_t
-varying vec4 v_pack_c;     // annual_rain, season_ice, pop_density, is_border
+varying vec4 v_pack_c;     // annual_rain, season_ice, pop_density, unused
 #define v_elev v_pack_a.x
 #define v_smooth v_pack_a.y
 #define v_temp v_pack_a.z
@@ -23,13 +23,11 @@ varying vec4 v_pack_c;     // annual_rain, season_ice, pop_density, is_border
 #define v_rain v_pack_c.x
 #define v_season v_pack_c.y
 #define v_pop_density v_pack_c.z
-#define v_is_border v_pack_c.w
 // (the river's local km and the current share one varying: the shader is at the 32-varying limit)
 varying vec4 v_rc;
 #define v_river_km v_rc.xy
 #define v_current v_rc.zw
 varying vec4 v_air;
-// (v_biome, v_life and v_misc carry a fourth lane each: the people's trim colour, blended like the others)
 varying vec4 v_biome4;
 varying vec4 v_life4;
 #define v_biome v_biome4.xyz
@@ -38,39 +36,29 @@ varying vec4 v_life4;
 instance uniform int tile_face = -1;
 varying vec4 v_society;
 varying vec4 v_stain;
-varying vec3 v_bary;       // 3-cell barycentric weights for anti-aliased hex contour lines
 #ifndef PLAIN_GROUND
 varying vec4 v_ground0;    // A Richer Landscape: the ground kinds of the three cells, blended (kinds 0-3)
 varying vec4 v_ground1;    // kinds 4-7
 varying vec4 v_ground2;    // kinds 8-10, volcanic influence
 #endif
-// Field style (irregular parcels, plough strips or canal grid), blended by the
-// vertex's three cells and weighted by their share of the ground.
 uniform sampler2D people_look : source_color, filter_nearest, repeat_disable;  // people_look.gd: bands of 10 rows (wall, roof, ..., style)
 uniform float people_on = 0.0;
-varying vec2 v_field_style;
+varying flat vec3 v_districts;
 varying vec3 v_misc;      // tree density, herding camps (texture G), slope (m per km)
 #define v_tree_density v_misc.x
 #define v_herds v_misc.y
 varying vec3 v_normal;
 varying vec3 sphere_dir;
 
-// Read the style map without painting roofs across an entire district.
-vec2 people_field_style(float code, float weight) {
-	if (code < 0.5 || people_on <= 0.0 || weight <= 0.0) return vec2(0.0);
-	int pid = int(code + 0.5) - 1;
-	ivec2 at = ivec2(pid % 256, ((pid / 256) % 4) * 10);
-	vec2 style = texelFetch(people_look, at + ivec2(0, 9), 0).rg;
-	return vec2(style.x + 2.0 * style.y, 1.0) * weight;
-}
+#include "res://assets/shaders/farmland.gdshaderinc"
 
 void vertex() {
 	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0), e = vec4(0.0);
 	vec3 biome = vec3(0.0), life = vec3(0.0);
 	vec4 soc = vec4(0.0);
 	vec4 stain = vec4(0.0);
-	vec2 style = vec2(0.0);
-	float pop_d = 0.0, border_f = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0;
+	v_districts = CUSTOM0.xyz;
+	float pop_d = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0;
 	vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
@@ -100,10 +88,6 @@ void vertex() {
 			float flags = round(h_tex.a * 255.0);
             int mark = int(flags) >> 4;
             if (mark > 0) stain += w * vec4(weathering(mark), 1.0);
-			border_f += w * mod(floor(flags / 2.0), 2.0);
-			float share = h_tex.g > 0.002 ? 0.5 : 1.0;   // a shared cell: both peoples
-			style += people_field_style(round(h_tex.r * 255.0), w * share);
-			style += people_field_style(round(h_tex.g * 255.0), w * 0.5);
 		}
 	}
 	float h = CUSTOM0.w;
@@ -132,15 +116,12 @@ void vertex() {
 	v_society = soc;
 	v_stain = stain;
 	v_pop_density = pop_d;
-	v_is_border = border_f;
-	v_bary = CUSTOM1.xyz;
 #ifndef PLAIN_GROUND
 	v_ground0 = g0;
 	v_ground1 = g1;
 	v_ground2 = g2;
 #endif
 	v_misc = vec3(trees, herds, slope);
-	v_field_style = style;
 	v_normal = NORMAL;
 }
 
@@ -206,23 +187,11 @@ void fragment() {
 		GroundMix gm = ground_mix(v_ground0, v_ground1, v_ground2);
 		float detail = known_detail;
 #endif
-		vec4 pstyle = vec4(0.0);
-		if (society_on > 0.0 && worked.g > 0.004 && land > 0.001) {
-			float people_a = v_field_style.y;
-			float style_code = v_field_style.x / max(people_a, 1e-3);
-			// The plough runs along the contour (across the ground's fall); flat land takes a fixed heading.
-			vec2 lp_tmp;
-			vec3 e0, n0;
-			cube_local_km(up, tile_face, lp_tmp, e0, n0);
-			vec3 fall = normalize(v_normal) - up * dot(normalize(v_normal), up);
-			vec2 contour = vec2(dot(fall, e0), dot(fall, n0)) * 40.0 + vec2(cos(0.9), sin(0.9));
-			pstyle = vec4(step(0.5, style_code) * step(style_code, 1.5), step(1.5, style_code), atan(contour.y, contour.x) + 1.5708, people_a);
-		}
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, worked, v_herds * known_detail, 4200.0,
+			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, worked,
 			forest, river.wet * river.coverage, boulder_gate,
-			gm, detail, pstyle, tile_face
+			gm, detail, tile_face
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;
@@ -237,12 +206,13 @@ void fragment() {
 			vec2 lp;
 			vec3 _e0, _n0;
 			cube_local_km(up, tile_face, lp, _e0, _n0);
-			vec3 grit = ground_noise(lp, 1.8);
-			float near = pattern_shown(lp, 0.10);
-			float cobble = smoothstep(0.54, 0.62, grit.b) * near;
-			vec3 stones = mix(vec3(0.42, 0.40, 0.37), vec3(0.62, 0.60, 0.55), grit.r) * mix(0.8, 1.2, grit.g);
-			vec3 wet = col * 0.50 * vec3(0.92, 0.95, 1.0);
-			vec3 bank_col = mix(mix(wet, stones * 0.8, 0.25), stones, cobble);
+			// Moist alluvium on the floodplain. Gravel resolves at the water's
+			// edge in metres, so it cannot turn into house-sized white slabs.
+			vec3 grit = ground_noise(lp, 0.036);
+			float cobble = smoothstep(0.53, 0.73, grit.b) * pattern_shown(lp, 0.003);
+			vec3 stones = vec3(0.31, 0.26, 0.18) * mix(0.68, 1.12, grit.g);
+			vec3 wet = col * vec3(0.65, 0.71, 0.62);
+			vec3 bank_col = mix(wet * (0.90 + 0.2 * grit.r), stones, cobble * 0.72);
 			float b = river.bank * (1.0 - smoothstep(0.35, 0.8, ice));
 			col = mix(col, bank_col, b * 0.9);
 			rough = mix(rough, 0.50, b * 0.6);
@@ -264,6 +234,11 @@ void fragment() {
 			float show = smoothstep(0.18, 0.76, v_stain.a) * land * (1.0 - ice);
 			col = mix(col, pigment * (0.7 + 0.5 * grain.b), show * patch * 0.82);
 		}
+		float pixel_km = max(0.0001, length(fwidth(up)) * radius_m * 0.0005);
+		if (society_on > 0.0 && known_detail > 0.001 && land > 0.0 && (v_society.g > 0.0 || v_herds > 0.0)) {
+			float show = land * known_detail * (1.0 - smoothstep(0.02, 0.4, ice)) * (1.0 - river.bank);
+			col = mix(col, farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z), show);
+		}
 		if (river.coverage > 0.0) {
 			col = mix(col, river.colour, river.coverage);
 			float wet = river.coverage * river.wet;
@@ -272,21 +247,21 @@ void fragment() {
 			spec = mix(spec, 0.24, wet);
 		}
 
-		// Subtle anti-aliased hex contour lines hugging the exact terrain surface & normal at regional zoom.
-		float armed = smoothstep(0.06, 0.15, hex_grid_opacity);
-		if (armed > 0.001 || (hex_grid_opacity > 0.001 && v_is_border > 0.2)) {
-			float hex_line = hex_contour_mask(v_bary);
-			if (hex_line > 0.001) {
-				// A Richer Landscape: on the land itself the grid shows only while a
-				// tool that works on districts is armed, or where a people's border
-				// runs when seen from farther than the scenery's closest zooms.
-				float px_km = length(fwidth(up)) * (radius_m * 0.001);
-				float border = 0.5 * smoothstep(0.2, 0.6, v_is_border) * smoothstep(0.05, 0.12, px_km);
-				float ink_strength = hex_grid_opacity * mix(0.28, 1.0, land) * (1.0 + 0.45 * v_is_border) * max(armed, border);
-				vec3 contour_ink = mix(col * 0.62, vec3(0.92, 0.86, 0.72), 0.16);
-				col = mix(col, contour_ink, hex_line * ink_strength);
-			}
+		// Grain, clumps of grass and exposed earth at walking scale.
+		// Use a metre-scale repeat here so the last five octaves of
+		// camera travel never resolve into a single terrain texel.
+#ifndef PLAIN_GROUND
+		if (cam_d_km < 7.0 && land > 0.0) {
+			vec2 local;
+			vec3 east, north;
+			cube_local_km(up, tile_face, local, east, north);
+			vec3 tuft = ground_noise(local, 0.16);
+			vec3 dust = ground_noise(local, 0.034);
+			float grain = (tuft.r - 0.5) * 0.65 + (dust.b - 0.5) * 0.36;
+			float weight = land * (1.0 - smoothstep(0.8, 7.0, cam_d_km)) * known_detail * (1.0 - river.coverage);
+			col *= 1.0 + (grain - 0.12) * weight;
 		}
+#endif
 
 		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
 		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend) * known_detail;

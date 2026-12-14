@@ -1679,10 +1679,26 @@ func inspect_trouble(button: Button, info: Dictionary) -> void:
 	_place_tip(button.get_global_rect().get_center())
 
 
+var _route_pinned := false
+
+
+func pin_route(at: Vector2, info: Dictionary) -> void:
+	close_readings()
+	_set_tip(info)
+	_place_tip(at)
+	_route_pinned = true
+
+
 func show_tip_at(at: Vector2) -> void:
 	tip_frozen = true
 	_set_tip(main.society_view.hover_info(at))
 	_place_tip(at)
+
+
+func _input(event: InputEvent) -> void:
+	if _route_pinned and event.is_pressed():
+		_route_pinned = false
+		_set_tip({})
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1696,7 +1712,7 @@ func _process(_delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_age_notice()
-	if tip_frozen:
+	if tip_frozen or _route_pinned:
 		return
 	if is_instance_valid(_trouble_button) and _trouble_button.is_visible_in_tree() and _trouble_button.has_focus():
 		_set_tip(main.society_view.hover_info(_trouble_button.get_global_rect().get_center()))

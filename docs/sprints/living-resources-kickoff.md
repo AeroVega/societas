@@ -26,7 +26,7 @@ After [Powers That Grow](powers-that-grow-kickoff.md) has landed. This is the la
 - **Domestication from what is there.** Farming and herding begin where the ancestors live and the people's needs push them, and the kind of crop or herd sets yields and the field look.
 - **Spread along routes and latitudes.** Crops and herds travel with migrants and along trade routes, more easily along the same climate (east–west on Earth) than across it.
 - **A power to let them spread.** Using [Powers That Grow](powers-that-grow-kickoff.md)'s rules, the player can let a wild plant or herd cross a barrier into new land, at a mana cost, physically (seed on the wind or a current, a herd over a land bridge or ice), with a preview and a record.
-- **Visible.** Which crops and herds a people has shows in its fields and pastures (coordinate with [Fields That Fit the Land](fields-that-fit-the-land-kickoff.md)) and in a map view.
+- **Visible.** Which crops and herds a people has shows in its fields and pastures (coordinate with [Fields That Fit the Land](fields-that-fit-the-land.md)) and in a map view.
 - **Saves**: a version bump.
 
 ## Left to you
