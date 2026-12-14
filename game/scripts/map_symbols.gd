@@ -7,11 +7,11 @@ class_name MapSymbols
 extends RefCounted
 
 const SIZE := [0.0125, 0.016, 0.021, 0.030, 0.043, 0.058, 0.021, 0.0165]   # symbol height, share of the screen's
-const RANGE := [0.045, 0.085, 0.22, 0.75, 2.8, 12.0, 0.16, 0.07]            # camera distance (planet radii) it fades out beyond
+const RANGE := [0.04, 0.07, 0.2, 0.32, 2.8, 12.0, 0.14, 0.07]            # camera distance (planet radii) it fades out beyond
 const NEAR_KM := [Vector2(0.5, 1.5), Vector2(0.6, 1.8), Vector2(0.8, 2.4), Vector2(1.0, 3.0),
 	Vector2(1.2, 3.6), Vector2(1.5, 4.5), Vector2(0.8, 2.4), Vector2(0.6, 1.8)]  # gone at x, whole at y: the roofs take over
 # Names show at or below these distances (planet radii), by cell. A village's name waits until the view is near.
-const NAME_RANGE := [0.0, 0.0, 0.012, 0.20, 2.8, 12.0, 0.0, 0.0]
+const NAME_RANGE := [0.0, 0.0, 0.012, 0.16, 2.8, 12.0, 0.0, 0.0]
 const NAME_FONT := [0, 0, 12, 14, 16, 18, 0, 0]
 const RANK_WORDS := ["Farmsteads", "Hamlet", "Village", "Town", "City", "Great city"]
 

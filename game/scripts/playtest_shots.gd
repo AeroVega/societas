@@ -5,6 +5,7 @@
 #   {"shot": "name", "at": "largest"|"group:<id>"|"tier:<level>"|"far"|"latlon:<lat>,<lon>",
 #    "dist": 0.003, "heading": 0.35, "tilt": 40}
 #   {"pan": "name", "at": ..., "dist": ..., "px": [6, 0], "frames": 90}   steadiness while panning
+#   {"time": "name", "at": ..., "dist": ..., "frames": 120}              median frame time (ms) of a still view
 #   {"zoom": "name", "at": ..., "from": 0.0004, "frames": 120}            steadiness while zooming in
 # Steadiness: a fixed ground point is projected each frame. Its screen motion
 # should be smooth, so the RMS of its second difference (px) measures shake.
@@ -69,6 +70,8 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 			await _steadiness(String(step.pan), step, false)
 		elif step.has("zoom"):
 			await _steadiness(String(step.zoom), step, true)
+		elif step.has("time"):
+			await _frame_times(String(step.time), step)
 		elif step.has("print"):
 			_print_groups()
 	var f := FileAccess.open(out_dir.path_join("report.json"), FileAccess.WRITE)
@@ -175,3 +178,27 @@ func _print_groups() -> void:
 	for i in mini(5, groups.size()):
 		var g: Dictionary = groups[i]
 		print("PLAYTEST biggest ", g.get("name", ""), " pop ", int(g.population), " level ", g.get("level", -1), " way ", g.get("way", -1), " id ", g.id)
+
+
+# Median and 95th percentile frame time of a still view (SOCIETAS_NO_GLYPHS=1 leaves the land glyphs off, to measure their cost).
+func _frame_times(label: String, step: Dictionary) -> void:
+	var at := _resolve(String(step.get("at", "largest")))
+	if at == Vector3.ZERO:
+		return
+	if OS.has_environment("SOCIETAS_NO_GLYPHS"):
+		main.society_view.glyphs.enabled = false
+	await _frame_and_settle(at, float(step.get("dist", 0.03)), float(step.get("heading", 0.35)), float(step.get("tilt", 50.0)))
+	for _i in 90:
+		await tree.process_frame   # the glyph layers build a few hundred points a frame
+	var times: Array = []
+	var last := Time.get_ticks_usec()
+	for _i in int(step.get("frames", 150)):
+		await tree.process_frame
+		var now := Time.get_ticks_usec()
+		times.append(float(now - last) / 1000.0)
+		last = now
+	times.sort()
+	var med: float = times[times.size() / 2]
+	var p95: float = times[int(times.size() * 0.95)]
+	_report.append({"time": label, "median_ms": med, "p95_ms": p95})
+	print("PLAYTEST time ", label, " median %.2f ms p95 %.2f ms" % [med, p95], " glyph layers ", main.society_view.glyphs.layer_counts(), " builds ", main.society_view.glyphs.builds)

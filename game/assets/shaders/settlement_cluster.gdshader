@@ -67,7 +67,7 @@ void fragment() {
 	vec4 s = texture(symbol_atlas, uv);
 	float a = s.a;
 	float halo = max(a - (s.r + s.g + s.b) - 0.03, 0.0);
-	vec3 col = (s.r * INK + s.g * tint.rgb + s.b * accent + halo * vec3(0.95, 0.92, 0.82)) / max(a, 1e-4);
+	vec3 col = (s.r * INK + s.g * tint.rgb + s.b * accent + halo * vec3(0.95, 0.92, 0.82)) / max(max(a, s.r + s.g + s.b), 1e-4);
 	ALBEDO = pow(col, vec3(2.2)) * night_mul;   // the inks are written in display colour
 	ALPHA = a * vis * mix(1.0, 0.86, halo / max(a, 1e-4));
 }

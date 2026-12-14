@@ -29,17 +29,17 @@ const FAR_DIST := Vector2(0.30, 0.62)        # the globe takes over (camera dist
 const RESYNC_MS := 20000            # the biomes follow a changing climate: cell facts are read again this often
 
 # A glyph's size as a multiple of the lattice spacing, its opacity and its halo.
-const SIZE_MUL := [0.95, 1.0, 1.0, 1.4, 1.4, 1.1, 1.2, 0.95, 0.85, 1.05, 1.3, 0.85]
-const OPACITY := [0.9, 0.9, 0.9, 0.92, 0.92, 0.8, 0.72, 0.88, 0.82, 0.88, 0.4, 0.65]
+const SIZE_MUL := [0.95, 1.0, 1.0, 1.15, 1.15, 0.85, 1.2, 0.95, 0.85, 1.05, 1.15, 0.85]
+const OPACITY := [0.9, 0.9, 0.9, 0.88, 0.88, 0.7, 0.72, 0.88, 0.82, 0.88, 0.32, 0.65]
 const HALO := [0.0, 0.0, 0.0, 0.35, 0.35, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 const INK := [Vector3(0.06, 0.16, 0.09), Vector3(0.07, 0.17, 0.08), Vector3(0.10, 0.20, 0.08), Vector3(0.25, 0.17, 0.11),
 	Vector3(0.25, 0.17, 0.11), Vector3(0.30, 0.22, 0.12), Vector3(0.50, 0.34, 0.16), Vector3(0.14, 0.26, 0.14),
 	Vector3(0.20, 0.25, 0.10), Vector3(0.22, 0.18, 0.08), Vector3(0.80, 0.92, 0.98), Vector3(0.30, 0.32, 0.15)]
-const LIT := [Vector3(0.20, 0.42, 0.22), Vector3(0.38, 0.58, 0.24), Vector3(0.52, 0.64, 0.22), Vector3(0.78, 0.68, 0.52),
-	Vector3(0.97, 0.97, 0.95), Vector3(0.74, 0.66, 0.42), Vector3(0.95, 0.84, 0.58), Vector3(0.46, 0.62, 0.30),
+const LIT := [Vector3(0.20, 0.42, 0.22), Vector3(0.38, 0.58, 0.24), Vector3(0.52, 0.64, 0.22), Vector3(0.66, 0.57, 0.42),
+	Vector3(0.95, 0.95, 0.93), Vector3(0.52, 0.50, 0.28), Vector3(0.95, 0.84, 0.58), Vector3(0.46, 0.62, 0.30),
 	Vector3(0.58, 0.62, 0.28), Vector3(0.62, 0.62, 0.28), Vector3(0.9, 0.95, 1.0), Vector3(0.62, 0.64, 0.34)]
-const SHADE := [Vector3(0.10, 0.26, 0.15), Vector3(0.20, 0.40, 0.15), Vector3(0.20, 0.46, 0.18), Vector3(0.52, 0.42, 0.34),
-	Vector3(0.56, 0.50, 0.46), Vector3(0.50, 0.42, 0.26), Vector3(0.82, 0.66, 0.40), Vector3(0.28, 0.46, 0.22),
+const SHADE := [Vector3(0.10, 0.26, 0.15), Vector3(0.20, 0.40, 0.15), Vector3(0.20, 0.46, 0.18), Vector3(0.42, 0.34, 0.27),
+	Vector3(0.50, 0.45, 0.42), Vector3(0.36, 0.34, 0.18), Vector3(0.82, 0.66, 0.40), Vector3(0.28, 0.46, 0.22),
 	Vector3(0.38, 0.46, 0.20), Vector3(0.40, 0.46, 0.20), Vector3(0.9, 0.95, 1.0), Vector3(0.45, 0.50, 0.25)]
 # The 3D forests' own tree densities by biome (scenery_view.gd PLANTS), as a chance of a glyph.
 const TREES := {4: 1.05, 8: 0.95, 9: 1.2, 13: 0.9, 14: 1.2}
@@ -56,6 +56,7 @@ var _planet_serial := -1
 var _atlas: Texture2D
 var _quad: ArrayMesh
 var _lit_ms := 0
+var builds := 0                      # layers built so far (the play-test driver reads it)
 
 
 func setup(main_node: Node, society_view: Node) -> void:
@@ -306,17 +307,17 @@ func _pick(info: Array, h: float, r1: float, r2: float, cell_id: int) -> Vector2
 	var rain: float = info[3]
 	var ice: float = info[4]
 	if h < -30.0:
-		return Vector2(G.WAVES, 0.75 + 0.25 * r2) if r1 < 0.045 else Vector2(-1, 0)
+		return Vector2(G.WAVES, 0.75 + 0.25 * r2) if r1 < 0.035 else Vector2(-1, 0)
 	if h < 0.0:
 		return Vector2(-1, 0)
 	var used := _used.has(cell_id)
 	if h >= 1350.0 or elev >= 1500.0:
-		if r1 < 0.5:
+		if r1 < 0.4:
 			var snow := ice > 0.3 or temp - 6.5e-3 * maxf(h - elev, 0.0) < -3.0
 			return Vector2(G.SNOW_PEAK if snow else G.PEAK, 0.85 + 0.55 * clampf((maxf(h, elev) - 1350.0) / 2600.0, 0.0, 1.0))
 		return Vector2(-1, 0)
 	if h >= 520.0 and elev >= 380.0 and biome != 10 and biome != 6:
-		return Vector2(G.HILLS, 0.9 + 0.25 * r2) if r1 < 0.3 else Vector2(-1, 0)
+		return Vector2(G.HILLS, 0.9 + 0.25 * r2) if r1 < 0.2 else Vector2(-1, 0)
 	if h < 10.0 and rain > 650.0 and biome in [7, 8, 11, 12, 13, 14] and r2 < 0.55 and r1 < 0.6:
 		return Vector2(G.MARSH, 0.9 + 0.2 * r1)
 	match biome:
@@ -417,6 +418,7 @@ func _finish(planet_km: float) -> void:
 	l["center"] = _job["center"]
 	l["rho"] = _job["rho"]
 	l["count"] = n
+	builds += 1
 	_job.clear()
 
 
@@ -453,3 +455,10 @@ class RegionViewFrame extends RefCounted:
 
 	func to_km(dir: Vector3, planet_km: float) -> Vector2:
 		return Vector2(dir.dot(east), dir.dot(north)) * planet_km
+
+
+func layer_counts() -> Array:
+	var out := []
+	for level in _layers.keys():
+		out.append([level, _layers[level]["count"], (_layers[level]["inst"] as Node3D).visible])
+	return out

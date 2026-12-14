@@ -52,7 +52,7 @@ void fragment() {
 	vec4 s = texture(glyph_atlas, uv);
 	float a = s.a;
 	float halo = max(a - (s.r + s.g + s.b) - 0.03, 0.0);
-	vec3 col = (s.r * pal_ink[cell] + s.g * pal_lit[cell] + s.b * pal_shade[cell] + halo * vec3(0.96, 0.93, 0.82)) / max(a, 1e-4);
+	vec3 col = (s.r * pal_ink[cell] + s.g * pal_lit[cell] + s.b * pal_shade[cell] + halo * vec3(0.96, 0.93, 0.82)) / max(max(a, s.r + s.g + s.b), 1e-4);
 	float body = a - halo;
 	ALBEDO = pow(col, vec3(2.2)) * night_mul;   // the palette is written in display colour
 	ALPHA = (body + halo * pal_opacity[cell].y) * pal_opacity[cell].x * vis;
