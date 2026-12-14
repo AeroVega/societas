@@ -194,7 +194,7 @@ func _measure(label: String, frames: int) -> void:
 	var sv = main.society_view
 	var counts := {"trees": 0, "rocks": 0, "cover": 0}
 	var all_mmi: Dictionary = sv.scenery._mmi.duplicate()
-	for key in sv.scenery._fmmi:
+	for key in (sv.scenery._fmmi if "_fmmi" in sv.scenery else {}):
 		all_mmi["fine/" + String(key)] = sv.scenery._fmmi[key]
 	for key in all_mmi:
 		var mmi: MultiMeshInstance3D = all_mmi[key]
@@ -206,15 +206,16 @@ func _measure(label: String, frames: int) -> void:
 		var name: String = "trees" if cls == SceneryView.CLASS_TREE else ("cover" if cls == SceneryView.CLASS_COVER else "rocks")
 		counts[name] += mmi.multimesh.instance_count
 	var fine_bands := {}
-	for key in sv.scenery._fmmi:
+	for key in (sv.scenery._fmmi if "_fmmi" in sv.scenery else {}):
 		var fm: MultiMeshInstance3D = sv.scenery._fmmi[key]
 		if fm.visible:
 			var cls_name: String = ["trees", "rocks", "cover", "banks"][SceneryView.class_of(String(key).get_slice("/", 0))]
 			var bk := "%s %s" % [cls_name, String(key).get_file()]
 			fine_bands[bk] = int(fine_bands.get(bk, 0)) + fm.multimesh.instance_count
 	print("PLAYTEST fine buffers ", fine_bands)
-	print("PLAYTEST fine tiles held ", sv.scenery._ftiles.size(), " assigned ", sv.scenery._fassign.size(), " wanted ", sv.scenery._fwanted.size(),
-		" instances ", sv.scenery.fine_instances)
+	if "_ftiles" in sv.scenery:
+		print("PLAYTEST fine tiles held ", sv.scenery._ftiles.size(), " assigned ", sv.scenery._fassign.size(), " wanted ", sv.scenery._fwanted.size(),
+			" instances ", sv.scenery.fine_instances)
 	var times := PackedFloat64Array()
 	var last := Time.get_ticks_usec()
 	for i in frames + 20:
@@ -250,7 +251,7 @@ func _audit(label: String, radius_km: float) -> void:
 		if String(key).ends_with("/CARD"):
 			continue
 		nodes.append(["scenery", String(key), sv.scenery._mmi[key]])
-	for key in sv.scenery._fmmi:
+	for key in (sv.scenery._fmmi if "_fmmi" in sv.scenery else {}):
 		if String(key).ends_with("/CARD"):
 			continue
 		nodes.append(["scenery", String(key), sv.scenery._fmmi[key]])
@@ -265,11 +266,15 @@ func _audit(label: String, radius_km: float) -> void:
 			continue
 		var buf := mm.buffer
 		var box := mm.mesh.get_aabb()
-		var y0 := box.position.y
+		# Places are judged at the model's lowest point over a 3 x 5 grid (a foundation is meant to be in the
+		# ground). Scenery is seated by its origin: judged there, less the sink its placement gives it on purpose.
+		var scenery: bool = entry[0] == "scenery"
+		var y0 := 0.0 if scenery else box.position.y
 		var pts := PackedVector3Array()
 		var owners := PackedInt32Array()
-		var xs := [box.position.x, box.get_center().x, box.end.x]
-		var zs := [box.position.z, box.position.z + box.size.z * 0.25, box.get_center().z, box.position.z + box.size.z * 0.75, box.end.z]
+		var xs := [0.0] if scenery else [box.position.x, box.get_center().x, box.end.x]
+		var zs := [0.0] if scenery else [box.position.z, box.position.z + box.size.z * 0.25, box.get_center().z, box.position.z + box.size.z * 0.75, box.end.z]
+		var allow := PackedFloat32Array()
 		for i in mm.instance_count:
 			var xf := AssetClearance.transform_at(buf, i * 16)
 			if xf.origin.normalized().distance_to(centre) > reach:
@@ -278,6 +283,9 @@ func _audit(label: String, radius_km: float) -> void:
 				for z in zs:
 					pts.append(xf * Vector3(x, y0, z))
 					owners.append(i)
+			if scenery:
+				var sink := 0.08 if SceneryView.class_of(String(entry[1]).get_slice("/", 0)) == SceneryView.CLASS_COVER else 0.3
+				allow.append(sink * xf.basis.x.length() * m_per_unit)
 		if pts.is_empty():
 			continue
 		var dirs := PackedVector3Array()
@@ -298,6 +306,8 @@ func _audit(label: String, radius_km: float) -> void:
 			var shallowest := INF
 			for k in range(i0, i0 + per):
 				var d := (ground[k].length() - pts[k].length()) * m_per_unit
+				if scenery:
+					d -= allow[i0 / per]
 				deepest = maxf(deepest, d)
 				shallowest = minf(shallowest, d)
 			g.n += 1

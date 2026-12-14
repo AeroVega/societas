@@ -2282,8 +2282,8 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 	return true
 
 
-const ROAD_FIT_M := 0.3             # a road piece may stand this far (m) off the drawn ground along its length
-const ROAD_FIT_MIN_M := 6.0         # and is not cut shorter than this
+const ROAD_FIT_M := 0.6             # a road piece may stand this far (m) off the drawn ground along its length
+const ROAD_FIT_MIN_M := 12.0        # and is not cut shorter than this
 
 # A road piece is straight between its two ends, both on the ground; the sampled route can be
 # kilometres between points and the drawn ground (exaggerated, and bent along each terrain tile's
