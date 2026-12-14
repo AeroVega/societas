@@ -34,6 +34,7 @@ func run(main_node: Node) -> int:
 	print("Societas flow test")
 	_check_asset_clearance()
 	_check_river_meanders()
+	_check_river_widths()
 	# A private save folder and settings file: the player's own are never touched.
 	Game.save_dir = "user://test_saves/"
 	Game.settings_path = "user://test_settings.cfg"
@@ -1421,6 +1422,27 @@ func _check_asset_clearance() -> void:
 	for i in shore.size():
 		shore[i].y += 0.5
 	_check(not mask.covers_footprint(shore, 0.02), "the river footprint check leaves clear bank space available")
+
+
+func _check_river_widths() -> void:
+	# Rivers are drawn at their real width: tens of metres for a stream, hundreds for a great river.
+	var stream := SocietyView.river_width_km(1.5)
+	var middling := SocietyView.river_width_km(20.0)
+	var great := SocietyView.river_width_km(490.0)
+	_check(stream > 0.02 and stream < 0.045 and great > 0.4 and great < 0.7 and stream < middling and middling < great,
+		"river width follows flow: a stream is tens of metres across, the biggest rivers hundreds")
+	# A stream wanders a little, in smooth steps, not in a wide belt of straight chords.
+	var a := Vector2.ZERO
+	var b := Vector2(60.0, 0.0)
+	var narrow := RiverMask.meander(a, b, Vector2.RIGHT, Vector2.RIGHT, stream * 0.5, 0.0, 0.0)
+	var belt := 0.0
+	var sharpest := 0.0
+	for i in narrow.size():
+		belt = maxf(belt, absf(narrow[i].y))
+		if i >= 2:
+			sharpest = maxf(sharpest, absf((narrow[i] - narrow[i - 1]).angle_to(narrow[i - 1] - narrow[i - 2])))
+	_check(narrow[0] == a and narrow[-1] == b and belt < 1.0 and belt > 0.1 and sharpest < deg_to_rad(14.0),
+		"a stream's meanders stay within a narrow belt and bend smoothly")
 
 
 func _check_river_meanders() -> void:

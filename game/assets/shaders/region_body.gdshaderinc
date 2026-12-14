@@ -160,7 +160,7 @@ void fragment() {
 		river.wet = 0.0;
 		river.colour = vec3(0.0);
 		river.bank = 0.0;
-		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.012, 0.46);
+		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.0002, 1.0);   // half a pixel, km
 		if (rivers_on && above > -50.0 && known_detail > 0.001) {
 			river = river_surface(v_river_km, river_aa, above, land, v_misc.z);
 			river.coverage *= known_detail;

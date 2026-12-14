@@ -4,6 +4,7 @@
 
 - [No Visible Hexes](no-visible-hexes.md)
 - [Fields That Fit the Land](fields-that-fit-the-land.md)
+- [Rivers at True Scale](rivers-at-true-scale.md)
 - [Graphics Believability](reports/graphics-believability.md)
 - [A Believable Landscape](a-believable-landscape.md)
 - [Far-View Scenery](far-view-scenery.md)
