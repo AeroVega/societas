@@ -2243,6 +2243,7 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 		# route's bearings and refit its height with the houses.
 		var known: Array = _ctx.known
 		pts = _ctx.sim.surface_points(known[0], known[1], pts, _ctx.exag, true)
+		pts = _follow_ground(pts, known)
 		if pts.size() >= 2:
 			var mid := pts[pts.size() / 2]
 			var q := mid * (_planet_km / ROAD_CHUNK_KM)
@@ -2279,6 +2280,52 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 		chunk["bounds"] = (bucket[2] as AABB).grow(2.0 / _planet_km)
 		(job[7] as Array).append(chunk)
 	return true
+
+
+const ROAD_FIT_M := 0.3             # a road piece may stand this far (m) off the drawn ground along its length
+const ROAD_FIT_MIN_M := 6.0         # and is not cut shorter than this
+
+# A road piece is straight between its two ends, both on the ground; the sampled route can be
+# kilometres between points and the drawn ground (exaggerated, and bent along each terrain tile's
+# triangles) leaves a straight piece buried in a rise or floating over a dip. Each piece whose
+# quarter points are off the ground by more than ROAD_FIT_M is cut at the worst of them, down to
+# ROAD_FIT_MIN_M, so every piece follows the ground it is drawn on.
+func _follow_ground(pts: PackedVector3Array, known: Array) -> PackedVector3Array:
+	if pts.size() < 2:
+		return pts
+	var m_per := _planet_km * 1000.0
+	var min_len := ROAD_FIT_MIN_M / m_per
+	var cur := pts
+	for _depth in 9:
+		var probes := PackedVector3Array()
+		for i in cur.size() - 1:
+			for t in [0.25, 0.5, 0.75]:
+				probes.append((cur[i].lerp(cur[i + 1], t)).normalized())
+		var ground: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], probes, _ctx.exag, true)
+		if ground.size() != probes.size():
+			return cur
+		var next := PackedVector3Array()
+		var split := false
+		for i in cur.size() - 1:
+			next.append(cur[i])
+			if cur[i].distance_to(cur[i + 1]) <= 2.0 * min_len:
+				continue
+			var worst := 0.0
+			var at := -1
+			for k in 3:
+				var chord: Vector3 = cur[i].lerp(cur[i + 1], [0.25, 0.5, 0.75][k])
+				var dev := absf(ground[i * 3 + k].length() - chord.length()) * m_per
+				if dev > worst:
+					worst = dev
+					at = k
+			if worst > ROAD_FIT_M:
+				next.append(ground[i * 3 + at])
+				split = true
+		next.append(cur[cur.size() - 1])
+		cur = next
+		if not split:
+			break
+	return cur
 
 
 # A house at the end of a kilometre-long span should interrupt only
