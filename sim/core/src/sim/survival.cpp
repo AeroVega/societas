@@ -280,6 +280,8 @@ void survival_harvest(Ctx &x, const Group &g, double grain) {
 
 void survival_relocate(Ctx &x, Group &g, int cell) {
     Survival &h = g.survival;
+    g.extent.clear();  // Towns and Cities: a place that moves leaves its footprint behind
+    g.rank = 0;
     g.cell = cell;
     g.place = x.world.place_of(cell);
     g.founded_years = x.now;

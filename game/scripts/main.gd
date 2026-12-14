@@ -609,6 +609,26 @@ func _on_film_finished() -> void:
 		name_dialog.open()
 
 
+# Towns and Cities: rename what the pointer is on (a place, a volcano or a fault, else the
+# region of the land under it), in the age of life.
+func rename_under_pointer() -> void:
+	if not locked() or name_dialog.is_open or society_view == null:
+		return
+	var t: Dictionary = society_view.rename_target(get_viewport().get_mouse_position())
+	if t.is_empty():
+		ui.flash("Point at a place, a volcano, a fault or the land to rename it")
+		return
+	rename_thing(t)
+
+
+# Opens the rename dialog for a target {kind, id, where, name, what} (SocietyView.rename_target).
+func rename_thing(t: Dictionary) -> void:
+	if not locked() or name_dialog.is_open:
+		return
+	name_dialog.open_rename(String(t["what"]), String(t["name"]), func(text: String):
+		sim.rename(int(t["kind"]), int(t.get("id", -1)), t.get("where", Vector3.UP), text))
+
+
 func open_naming() -> void:
 	if locked() and not name_dialog.is_open:
 		name_dialog.open()
@@ -1993,6 +2013,8 @@ func do_action(id: String) -> void:
 			load_slot(Game.slot_id("Quicksave"))
 		"developer_mode":
 			toggle_developer_mode()
+		"rename":
+			rename_under_pointer()
 		"help":
 			if ui:
 				ui.toggle_help()

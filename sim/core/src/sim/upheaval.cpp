@@ -217,10 +217,14 @@ VolcanicCold volcanic_cold(uint64_t seed, const GroundMap &g, const std::vector<
     return out;
 }
 
-std::string feature_name(const GroundMap &g, uint64_t seed, UpheavalKind kind, int32_t feature) {
+std::string feature_name(const GroundMap &g, uint64_t seed, UpheavalKind kind, int32_t feature, const NameBook *book) {
     if (!exists(g, kind, feature)) return "the ground";
+    if (book) {
+        const auto it = book->features.find(NameBook::feature_key(static_cast<int32_t>(kind), feature));
+        if (it != book->features.end()) return it->second;
+    }
     const Vec3 &at = g.where(kind, feature);
-    const std::string region = region_name(seed, at);
+    const std::string region = region_name(seed, at, book);
     if (kind == UpheavalKind::Eruption) {
         switch (g.volcanoes[feature].kind) {
             case VolcanoKind::Rift: return "the rift volcano of " + region;
@@ -268,7 +272,7 @@ EasePlan plan_ease(const Society &s, SocietyWorld &world, const Vec3 &where_in, 
     }
     p.km = best;
     p.at = g->where(p.kind, p.feature);
-    p.name = feature_name(*g, world.seed(), p.kind, p.feature);
+    p.name = feature_name(*g, world.seed(), p.kind, p.feature, &world.names());
     const Upheaval next = next_upheaval(world.seed(), *g, s.ground_marks, p.kind, p.feature, now);
     if (next.feature < 0) {
         p.reason = "Nothing is building beneath " + p.name + ".";
@@ -346,6 +350,7 @@ std::vector<GroundSight> ground_sights(const Society &s, const SocietyWorld &wor
         sight.feature = feature;
         sight.at = at;
         sight.volcano_kind = vk;
+        sight.name = feature_name(*g, world.seed(), kind, feature, &world.names());
         const double lead = kind == UpheavalKind::Eruption ? upheaval::kStirYears : upheaval::kTremorYears;
         const Upheaval next = next_upheaval(world.seed(), *g, s.ground_marks, kind, feature, now);
         sight.stirring = next.feature >= 0 && next.years - now <= lead;
@@ -404,7 +409,7 @@ void signs(Ctx &x, const GroundMap &g, UpheavalKind kind, int32_t feature, const
     if (near.empty()) return;  // no one to notice
     double people_near = 0.0;
     for (const size_t i : near) people_near += s.groups[i].population;
-    const std::string name = feature_name(g, x.world.seed(), kind, feature);
+    const std::string name = feature_name(g, x.world.seed(), kind, feature, &x.world.names());
     RecordEntry e;
     e.years = x.now;
     e.kind = RecordKind::Upheaval;
@@ -447,7 +452,7 @@ void strike(Ctx &x, const GroundMap &g, const Upheaval &u) {
     m.told |= 2;
     s.recent_upheavals.push_back(u);
     if (s.recent_upheavals.size() > upheaval::kMaxRecent) s.recent_upheavals.erase(s.recent_upheavals.begin());
-    const std::string name = feature_name(g, world.seed(), u.kind, u.feature);
+    const std::string name = feature_name(g, world.seed(), u.kind, u.feature, &world.names());
     RecordEntry e;
     e.years = x.now;
     e.kind = RecordKind::Upheaval;
@@ -568,7 +573,7 @@ void seasonal_ground(Ctx &x) {
                 e.kind = RecordKind::Upheaval;
                 e.title = "A summer without warmth";
                 e.text = "A thin haze hangs in the sky; the sun is pale and the summer cold.";
-                e.cause = "A great eruption: " + feature_name(*g, world.seed(), UpheavalKind::Eruption, w.cold_volcano) +
+                e.cause = "A great eruption: " + feature_name(*g, world.seed(), UpheavalKind::Eruption, w.cold_volcano, &world.names()) +
                           (!knows_place(s, world, at) ? ", " + km_words(km) + " away, far beyond the land the people know. "
                                            : ". ") +
                           "Its haze veils the sun over half the world, or all of it from the tropics, for a year or two.";

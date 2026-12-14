@@ -8,7 +8,7 @@ When the society covers a continent, the player can still answer the questions a
 
 ## When to start
 
-After [Towns and Cities](towns-and-cities-kickoff.md) has landed, so the ledger can list settlements. If that sprint is slow, start on groups and adopt settlements when they land. News That Scales builds on this sprint.
+After [Towns and Cities](towns-and-cities.md) has landed, so the ledger can list settlements. If that sprint is slow, start on groups and adopt settlements when they land. News That Scales builds on this sprint.
 
 ## Start from the current game
 

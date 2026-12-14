@@ -247,6 +247,8 @@ public:
     const std::vector<int32_t> &reveal_candidates();
     // Sprint 11: each group's settlement level (people.h), in the society's group order.
     std::vector<int32_t> settlement_levels();
+    // Towns and Cities: each footprint cell beyond a place's own, as (index in the society's group order, cell) pairs.
+    std::vector<int32_t> settlement_footprints() const;
     // Each people's look (sim/look.h), in the society's order of peoples; derived, never saved.
     std::vector<PeopleLook> people_looks();
     // Changes whenever the player reshapes the ground (the view rebuilds its close-up terrain).
@@ -304,7 +306,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 29;  // 29: planetwide (the known land beyond the opening's, looks for new land, voyages); 28: mineral finds and extended goods ledgers; 27: climate and cultural callings; 26: Acumen and Great People; 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
+    static constexpr uint32_t kSaveVersion = 30;  // 30: towns and cities (each place's name, rank, roles and footprint); 29: planetwide (the known land beyond the opening's, looks for new land, voyages); 28: mineral finds and extended goods ledgers; 27: climate and cultural callings; 26: Acumen and Great People; 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -342,6 +344,8 @@ private:
     void crust_follows();              // the crust read again after the land changed by a command
     void ease_ground(const Vec3 &where);  // Part 2 (sim/upheaval.h)
     void rename_people(int32_t people, const std::string &name);
+    // Towns and Cities: a place, a region, a volcano, a fault or a Great Person, by the player.
+    void rename(NameKind kind, int32_t id, const Vec3 &where, const std::string &name);
     void update_society();
     void build_society_world();
     void step_part2();

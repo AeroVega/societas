@@ -41,7 +41,7 @@ struct Land {
     Vec3 east, north;
     static constexpr double R = 6371.0;
 
-    Land() {
+    explicit Land(int level = 6) : grid(HexGrid::get(level)) {
         const int n = grid->cell_count();
         east = normalize(cross(Vec3{0.0, 0.0, 1.0}, home));
         north = cross(home, east);

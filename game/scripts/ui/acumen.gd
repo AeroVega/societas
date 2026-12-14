@@ -240,7 +240,7 @@ func _audience(so: Dictionary, home: Dictionary, choice: int) -> String:
 
 func refresh(so: Dictionary) -> void:
 	var i := _choice.selected
-	var key := [so.season, so.acumen, _group, i]
+	var key := [so.season, so.acumen, _group, i, so.lives.map(func(l): return l.name)]   # a rename shows at once
 	if key == _key:
 		return
 	_key = key
@@ -281,6 +281,14 @@ func refresh(so: Dictionary) -> void:
 	for n in range(so.lives.size() - 1, -1, -1):
 		var life: Dictionary = so.lives[n]
 		var age := "Age %d" % life.age if life.age < 72 else "Born %d years ago" % life.age
-		_archive.add_child(UiTheme.button("%s   ·   %s" % [life.name, age], main.show_problem.bind(life.direction)))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var visit := UiTheme.button("%s   ·   %s" % [life.name, age], main.show_problem.bind(life.direction))
+		visit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(visit)
+		# Towns and Cities: the player may rename a Great Person, as a place or a people.
+		row.add_child(UiTheme.button("Rename", main.rename_thing.bind({"kind": 4, "id": int(life.get("index", n)),
+			"where": life.direction, "name": String(life.name), "what": "%s, %s at %s" % [life.name, NAMES[life.calling].to_lower(), life.place]})))
+		_archive.add_child(row)
 		_archive.add_child(UiTheme.note("%s at %s. %d %s. %d communities show this tradition today." %
 			[NAMES[life.calling], life.place, life.taught, "gatherings" if life.calling in [5, 6] else "communities taught", using_now[life.calling]]))

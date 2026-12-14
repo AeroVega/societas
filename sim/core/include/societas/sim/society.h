@@ -221,9 +221,11 @@ enum class RecordKind : int32_t {
     // Knowledge travels.
     Culture = 19,  // a practice taken up or let go, a belief, a chief, speech parting
     // Restless Ground.
-    Upheaval = 20  // a volcano stirs or erupts, the ground shakes, a summer without warmth
+    Upheaval = 20, // a volcano stirs or erupts, the ground shakes, a summer without warmth
+    // Towns and Cities.
+    Settlement = 21  // a place becomes a town or a city, takes in a village, or shrinks
 };
-constexpr int32_t kLastRecordKind = 20;
+constexpr int32_t kLastRecordKind = 21;
 
 // One entry of the record: what happened, where, when and why, what it did
 // to the people, and what it leads to, with the people before and after.
@@ -340,6 +342,9 @@ public:
     double distance_km(int a, int b) const;
     double distance_km(const Vec3 &a, const Vec3 &b) const;
     std::string place_of(int cell);
+    // The names the player gave (a copy of the society's, kept in step by the simulation).
+    void set_names(const NameBook &names) { names_ = names; }
+    const NameBook &names() const { return names_; }
     // The year's weather field (cached per year); with the ground, its cold
     // summers come from the planet's great eruptions (sim/upheaval.h).
     const WeatherYear &year(int32_t year_index);
@@ -411,6 +416,7 @@ private:
     std::vector<float> elevation_;
     double sea_ = 0.0, radius_km_ = 6371.0;
     uint64_t seed_ = 0;
+    NameBook names_;
     Vec3 home_{0.0, 0.0, 1.0};
     std::vector<float> temp_, rain_;
     std::vector<int32_t> salt_cells_;  // sprint 10: salt laid bare (sorted)
@@ -571,6 +577,12 @@ struct Society {
     bool load_reach(ByteReader &r, int cells);
     void save_lives(ByteWriter &w) const;
     bool load_lives(ByteReader &r, int cells);
+    // Towns and Cities (save version 30): each group's name, rank, roles and footprint, and the
+    // names the player gave regions, volcanoes and faults.
+    NameBook names;
+    void save_towns(ByteWriter &w) const;
+    bool load_towns(ByteReader &r, int cells);
+    bool towns_quiet = false;  // not saved: a game from before the ranks works them out without a word
     SharedFire shared_fire;
     Flame flame;
     bool can_light(int id, bool pass) const;

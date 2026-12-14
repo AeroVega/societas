@@ -52,11 +52,22 @@ enum class CommandType : int32_t {
     ThirdPath = 29,   // act: best forecast; text and center: a possible camp
     Inspire = 30,     // act: group, speed_index: calling, rite or envoy mission
     Climate = 31,     // speed_index: WeatherTool, act: wind turn
+    Rename = 32,      // Towns and Cities: the NameKind `act`, `speed_index` (or the region at `brush.center`), is now called `text`
 };
-constexpr int32_t kLastCommandType = 31;
+constexpr int32_t kLastCommandType = 32;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3 };
 constexpr int32_t kLastPlateEdit = 3;
+
+// Towns and Cities: what the player can rename besides a people (RenamePeople) and the species.
+enum class NameKind : int32_t {
+    Place = 0,    // a settlement (a group id)
+    Region = 1,   // the region at a direction (its world-named land: "the open land of Kikeikai")
+    Volcano = 2,  // a volcano (its feature index)
+    Fault = 3,    // a fault (its feature index)
+    Person = 4,   // a Great Person (their place in Society::lives)
+};
+constexpr int32_t kLastNameKind = 4;
 
 struct Command {
     CommandType type = CommandType::SetParams;
@@ -184,6 +195,14 @@ struct Command {
     static Command rename_people(int32_t people, const std::string &name) {
         Command c = of(CommandType::RenamePeople);
         c.speed_index = people;
+        c.text = name;
+        return c;
+    }
+    static Command rename(NameKind kind, int32_t id, const std::string &name, const Vec3 &where = Vec3{0.0, 0.0, 1.0}) {
+        Command c = of(CommandType::Rename);
+        c.act = static_cast<int32_t>(kind);
+        c.speed_index = id;
+        c.brush.center = where;
         c.text = name;
         return c;
     }

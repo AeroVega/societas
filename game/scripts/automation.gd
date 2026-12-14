@@ -35,6 +35,7 @@
 #   --trade-shots=<dir> --save=<path> --stage=<name>  open a walkthrough save paused and capture sprint 11's views (scripts/trade_shots.gd)
 #   --visual-shots=<dir> --save=<path> --stage=<name> [--tag=<name>]  open a walkthrough save paused and capture sprint 13's matched views and clips (scripts/visual_shots.gd)
 #   --town-shots=<dir> --save=<path> --stage=<name>    living town stills, parity, slow check & clips (scripts/town_shots.gd)
+#   --towns-shots=<dir> --save=<path> [--group=<id>]    a town or city close up and its footprint at regional zoom (scripts/towns_shots.gd; --group=-1 picks the highest level)
 #   --culture-shots=<dir> --save=<path>  open a knowledge travels save paused and capture its villages' culture, labels off (scripts/culture_shots.gd)
 #   --slow-shots=<dir> --save=<path> [--earth]  Part 2 at the slow speeds: what moves, and matched frames (scripts/slow_shots.gd)
 #   --promise                  choose a promise when opening a save
@@ -102,6 +103,8 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/trade_shots.gd").new().run(main, opts["trade-shots"], String(opts.get("save", "")), String(opts.get("stage", "")))
 	elif opts.has("visual-shots"):
 		await load("res://scripts/visual_shots.gd").new().run_visual(main, opts["visual-shots"], String(opts.get("save", "")), String(opts.get("stage", "")), String(opts.get("tag", "after")))
+	elif opts.has("towns-shots"):
+		await load("res://scripts/towns_shots.gd").new().run_towns(main, opts["towns-shots"], String(opts.get("save", "")), int(opts.get("group", -1)))
 	elif opts.has("town-shots"):
 		await load("res://scripts/town_shots.gd").new().run_town(main, opts["town-shots"], String(opts.get("save", "")), String(opts.get("stage", "open")))
 	elif opts.has("culture-shots"):

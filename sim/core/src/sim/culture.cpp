@@ -290,13 +290,22 @@ std::string village_words(int n) { return n == 1 ? std::string("one village") : 
 
 // --- Effects on the people's work ---------------------------------------------------------------------
 
-double culture_land(SocietyWorld &world, const Group &g) {
-    const LandYield &y = world.land(g.cell);
+namespace {
+double cell_land(SocietyWorld &world, const Group &g, int cell) {
+    const LandYield &y = world.land(cell);
     double k = y.for_way(g.way);
     if (g.way == Way::Farming && k > 0.0) {
         const double fields = y.fields / std::max(1e-9, y.farm());
         k *= 1.0 + (y.river ? kCanalLand * g.culture.use[kCanals] : 0.0) + kPloughLand * g.culture.use[kPlough] * fields;
     }
+    return k;
+}
+}  // namespace
+
+double culture_land(SocietyWorld &world, const Group &g) {
+    // Towns and Cities: a settlement's footprint is its land, every cell of it.
+    double k = cell_land(world, g, g.cell);
+    for (const int32_t c : g.extent) k += cell_land(world, g, c);
     return k;
 }
 

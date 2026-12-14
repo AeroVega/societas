@@ -277,6 +277,21 @@ struct Group {
     Survival survival;
     // Knowledge travels: what they know how to do, and what war and the chief ask of them (sim/culture.h).
     GroupCulture culture;
+    // Towns and Cities (save version 30, sim/settlements.h): the place's own
+    // name, kept from its founding through every change of size; the cells
+    // it has grown into beyond its own, in the order taken (its footprint is
+    // `cell` and these); its rank and the roles that earned it.
+    std::string name;
+    std::vector<int32_t> extent;
+    int32_t rank = 0;             // SettlementLevel from Town up, or 0 (below a town: settlement_level's own score)
+    int32_t best_rank = 0;        // the highest it has reached
+    uint32_t roles = 0;           // towns::Role bits, as of the last harvest
+    double rank_since = -1.0;     // when it reached its rank
+    double released_years = -1e9; // when it last gave up a cell
+    double rank_wane = -1.0;      // since when it has fallen short of its rank (-1: it hasn't)
+    double trade_avg = 0.0;       // goods in and out a year, averaged over about kMarketYears (a market's memory)
+    bool renamed = false;         // the player named it
+    int footprint() const { return 1 + static_cast<int>(extent.size()); }
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells, bool legacy = false);
@@ -288,9 +303,13 @@ struct Group {
 // draws its houses together), its trade (goods made for others and brought
 // in: a market), and how attached its people are to the place (how long
 // they have lived there, and whether they remember a flood there). Herders
-// and foragers keep camps: a hamlet at most. Nothing in the simulation
-// depends on it.
-enum class SettlementLevel : int32_t { Farmsteads = 0, Hamlet = 1, Village = 2, Town = 3 };
+// and foragers keep camps: a hamlet at most.
+// Towns and Cities: town, city and great city are ranks a place earns by its
+// people and its roles (Group::rank, sim/settlements.h); below a town the
+// score above still decides. Markets grow denser and towns spread along
+// their rivers by rank.
+enum class SettlementLevel : int32_t { Farmsteads = 0, Hamlet = 1, Village = 2, Town = 3, City = 4, GreatCity = 5 };
+constexpr int32_t kLastSettlementLevel = 5;
 SettlementLevel settlement_level(const Group &g, const LandYield &y, double now_years);
 
 // A place in words: the kind of land and the region it lies in ("the coast

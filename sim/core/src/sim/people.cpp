@@ -236,6 +236,8 @@ bool Group::load(ByteReader &r, int cells, bool legacy) {
 }
 
 SettlementLevel settlement_level(const Group &g, const LandYield &y, double now) {
+    if (g.rank >= static_cast<int32_t>(SettlementLevel::Town) && !g.survival.mobile())
+        return static_cast<SettlementLevel>(std::min(g.rank, kLastSettlementLevel));
     if (g.survival.mobile())
         return g.survival.home == Home::Band ? SettlementLevel::Farmsteads : SettlementLevel::Hamlet;
     const double n = std::max(g.population, 1.0);
@@ -248,8 +250,7 @@ SettlementLevel settlement_level(const Group &g, const LandYield &y, double now)
     const double score = std::log10(n) + 0.6 * worked + 0.6 * market + 0.5 * rooted;
     SettlementLevel level = score < 3.1   ? SettlementLevel::Farmsteads
                             : score < 3.8 ? SettlementLevel::Hamlet
-                            : score < 5.4 ? SettlementLevel::Village
-                                          : SettlementLevel::Town;
+                                          : SettlementLevel::Village;  // a town is a rank now (Group::rank)
     if (g.way != Way::Farming && level > SettlementLevel::Hamlet) level = SettlementLevel::Hamlet;
     return g.survival.home == Home::Village ? std::max(level, SettlementLevel::Village) : level;
 }

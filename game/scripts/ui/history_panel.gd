@@ -59,7 +59,8 @@ const KIND_COLOURS := {2: Color(0.55, 0.78, 1.0), 3: Color(1.0, 0.68, 0.30), 5: 
 	13: Color(0.85, 0.75, 1.0), 14: Color(0.45, 0.75, 1.0), 15: Color(1.0, 0.36, 0.30),
 	16: Color(0.98, 0.80, 0.46), 17: Color(0.92, 0.94, 1.0),  # sprint 10: ground reshaped, salt laid bare
 	19: Color(0.62, 0.90, 0.66),  # knowledge travels: what a people took up, believes and how it decides
-	20: Color(1.0, 0.55, 0.30)}  # Restless Ground: a volcano stirs or erupts, the ground shakes
+	20: Color(1.0, 0.55, 0.30),  # Restless Ground: a volcano stirs or erupts, the ground shakes
+	21: Color(0.86, 0.74, 0.50)}  # Towns and Cities: a place grows, ranks up or shrinks
 
 
 func refresh(force := false) -> void:

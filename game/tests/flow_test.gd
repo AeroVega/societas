@@ -686,6 +686,25 @@ func _age_of_life() -> void:
 	main.sim.rename_people(0, "Riverfolk")
 	await _wait_for(func(): return String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", 5.0)
 	_check(String(main.state["society"]["peoples"][0]["name"]) == "the Riverfolk", "a people can be renamed")
+	# Towns and Cities: a place and the land's region can be renamed, and the dialog for it opens.
+	var g0: Dictionary = main.groups()[0]
+	var gid := int(g0["id"])
+	main.sim.rename(0, gid, Vector3.UP, "Testford")
+	await _wait_for(func(): return String(main.sim.get_group(gid).get("name", "")) == "Testford", 5.0)
+	_check(String(main.sim.get_group(gid).get("name", "")) == "Testford", "a place can be renamed")
+	var here: Vector3 = main.sim.cell_center(int(g0["cell"]))
+	var region: Dictionary = main.sim.region_at(here)
+	main.sim.rename(1, -1, here, "Vellmark")
+	await _wait_for(func(): return String(main.sim.region_at(here).get("name", "")) == "Vellmark", 5.0)
+	_check(not region.is_empty() and String(main.sim.region_at(here).get("name", "")) == "Vellmark",
+		"a region can be renamed (it was %s)" % String(region.get("name", "?")))
+	main.rename_thing({"kind": 0, "id": gid, "where": Vector3.UP, "name": "Testford", "what": "Testford, a test"})
+	_check(main.name_dialog.is_open, "the rename dialog opens")
+	var cancel := InputEventAction.new()
+	cancel.action = "cancel"
+	cancel.pressed = true
+	main.name_dialog._input(cancel)
+	_check(not main.name_dialog.is_open, "the rename dialog closes on the cancel key")
 	_check(main.sim.get_voices().size() > 0, "the people's voices are heard")
 	# Sprint 11 (playtest): the time bar keeps its width whatever the date says.
 	var clock_text: String = main.ui._clock.text

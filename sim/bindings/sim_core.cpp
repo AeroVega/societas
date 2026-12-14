@@ -77,6 +77,16 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
     e[K.diverged_since] = g.diverged_since;
     e[K.divergence] = g.divergence;
     e[K.level] = idx < s.settlement_levels.size() ? s.settlement_levels[idx] : 2;
+    // Towns and Cities: the place's own name, its roles (towns::Role bits) and, for a place grown past
+    // its cell, the centres of the cells it has grown into.
+    e[K.name] = String::utf8(g.name.c_str());
+    e[K.roles] = static_cast<int64_t>(g.roles);
+    if (!g.extent.empty()) {
+        PackedVector3Array cells_at;
+        for (const int32_t c : g.extent)
+            if (c >= 0 && c < cells) cells_at.push_back(to_godot(s.grid->center(c)));
+        e[K.footprint] = cells_at;
+    }
     e[K.home] = static_cast<int>(g.survival.home);
     e[K.hearth] = g.survival.fire;
     e[K.insulated] = g.survival.insulated;
@@ -270,6 +280,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_groups"), &SimCore::get_groups);
     ClassDB::bind_method(D_METHOD("get_group", "id"), &SimCore::get_group);
     ClassDB::bind_method(D_METHOD("get_trouble_groups"), &SimCore::get_trouble_groups);
+    ClassDB::bind_method(D_METHOD("get_built_up"), &SimCore::get_built_up);
     ClassDB::bind_method(D_METHOD("get_drifting_groups"), &SimCore::get_drifting_groups);
     ClassDB::bind_method(D_METHOD("get_land_use"), &SimCore::get_land_use);
     ClassDB::bind_method(D_METHOD("step_town_activity", "towns", "bounds", "meshes", "phase", "moving", "planet_km",
@@ -429,6 +440,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_static_method("SimCore", D_METHOD("plate_rules"), &SimCore::plate_rules);
     ClassDB::bind_method(D_METHOD("set_shape_preview", "raise", "step_m"), &SimCore::set_shape_preview);
     ClassDB::bind_method(D_METHOD("rename_people", "people", "name"), &SimCore::rename_people);
+    ClassDB::bind_method(D_METHOD("rename", "kind", "id", "where", "name"), &SimCore::rename);
+    ClassDB::bind_method(D_METHOD("region_at", "direction"), &SimCore::region_at);
     ClassDB::bind_method(D_METHOD("get_voices"), &SimCore::get_voices);
     ClassDB::bind_method(D_METHOD("get_recurring_voices", "with_history", "cell", "role"), &SimCore::get_recurring_voices, DEFVAL(false), DEFVAL(-1), DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("get_recurring_markers", "center", "radius", "focus", "limit"), &SimCore::get_recurring_markers);
@@ -886,6 +899,22 @@ void SimCore::rename_people(int people, const String &name) {
     runner_->push(core::Command::rename_people(people, std::string(name.utf8().get_data())));
 }
 
+void SimCore::rename(int kind, int id, const Vector3 &where, const String &name) {
+    if (kind < 0 || kind > core::kLastNameKind) return;
+    runner_->push(core::Command::rename(static_cast<core::NameKind>(kind), id, std::string(name.utf8().get_data()), to_core(where)));
+}
+
+Dictionary SimCore::region_at(const Vector3 &direction) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    const core::Vec3 d = to_core(direction);
+    if (!s.has_planet || core::length(d) < 1e-9) return {};
+    Dictionary out;
+    out["id"] = core::region_at(d);
+    out["name"] = String::utf8(core::region_name(s.config.seed, d, &s.society.names).c_str());
+    return out;
+}
+
 Array SimCore::get_voices() const {
     Array out;
     const core::Snapshot &s = *held_;
@@ -1073,6 +1102,8 @@ void SimCore::fill_settlement_buffer(const core::Snapshot &s, const std::vector<
         const double level_scale = level == core::SettlementLevel::Farmsteads ? 0.6
                                    : level == core::SettlementLevel::Hamlet   ? 0.8
                                    : level == core::SettlementLevel::Town     ? 1.45
+                                   : level == core::SettlementLevel::City     ? 1.85
+                                   : level == core::SettlementLevel::GreatCity ? 2.3
                                                                               : 1.0;
         const double km = (0.95 + 1.05 * log_pop) * (close ? 1.55 : 1.90) * level_scale;
         const real_t r = static_cast<real_t>(km / planet_km);
@@ -2357,6 +2388,36 @@ Array SimCore::get_trouble_groups() const {
     return out;
 }
 
+// Towns and Cities: the cells every place has grown into, for the regional "built-up" tint. {cells:
+// centres on the unit sphere, levels: each cell's place's rank, own: the place's own cell centre}.
+Dictionary SimCore::get_built_up() const {
+    Dictionary out;
+    PackedVector3Array cells_at;
+    PackedInt32Array levels;
+    PackedVector3Array own;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (s.has_planet && s.grid) {
+        const int cells = s.grid->cell_count();
+        for (size_t i = 0; i < s.society.groups.size(); ++i) {
+            const core::Group &g = s.society.groups[i];
+            if (g.extent.empty() || g.cell < 0 || g.cell >= cells) continue;
+            const int32_t level = i < s.settlement_levels.size() ? s.settlement_levels[i] : 3;
+            const Vector3 core_at = to_godot(s.grid->center(g.cell));
+            for (const int32_t c : g.extent) {
+                if (c < 0 || c >= cells) continue;
+                cells_at.push_back(to_godot(s.grid->center(c)));
+                levels.push_back(level);
+                own.push_back(core_at);
+            }
+        }
+    }
+    out["cells"] = cells_at;
+    out["levels"] = levels;
+    out["own"] = own;
+    return out;
+}
+
 Array SimCore::get_drifting_groups() const {
     Array out;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
@@ -2778,6 +2839,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         life["calling"] = v.calling;
         life["age"] = v.age(so.season);
         life["taught"] = v.taught;
+        life["index"] = static_cast<int>(lives.size());  // what rename() calls it
         lives.push_back(life);
     }
     society["lives"] = lives;
@@ -3570,6 +3632,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
             e["stirring"] = g.stirring;
             e["since_years"] = g.since_years;
             e["last_size"] = g.last_size;
+            e["name"] = String::utf8(g.name.c_str());
             sights.push_back(e);
         }
         d["ground_sights"] = sights;

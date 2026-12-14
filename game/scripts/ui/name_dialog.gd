@@ -2,6 +2,8 @@
 # they are, the circumstances the world handed them (the ones that name the
 # player's own choices first), and a name for them. The name goes to the core
 # (SimCore.name_species) and is saved with the planet.
+# Towns and Cities: the same dialog renames what the world named (open_rename):
+# a place, a region, a volcano or a fault, a Great Person (SimCore.rename).
 class_name NameDialog
 extends Control
 
@@ -12,6 +14,7 @@ var is_open := false
 var _panel: PanelContainer
 var _box: VBoxContainer
 var _edit: LineEdit
+var _on_rename := Callable()   # set while renaming: called with the new name
 
 
 func setup(main_node: Node) -> void:
@@ -35,6 +38,7 @@ func setup(main_node: Node) -> void:
 
 
 func open() -> void:
+	_on_rename = Callable()
 	var state: Dictionary = main.state
 	var sp: Dictionary = state.get("species", {})
 	for c in _box.get_children():
@@ -78,14 +82,61 @@ func open() -> void:
 	_edit.grab_focus.call_deferred()
 
 
+# Renames one thing: `what` says what it is ("Veikim, a city at a confluence"), `current` is its
+# name now, and `done` takes the new one.
+func open_rename(what: String, current: String, done: Callable) -> void:
+	for c in _box.get_children():
+		c.queue_free()
+	_on_rename = done
+	_box.add_child(UiTheme.heading("Rename", UiTheme.FONT_SIZE + 6))
+	_box.add_child(UiTheme.note(what))
+	_edit = LineEdit.new()
+	_edit.max_length = 40
+	_edit.text = current
+	_edit.select_all_on_focus = true
+	_edit.text_submitted.connect(func(_t): _confirm())
+	_box.add_child(_edit)
+	_box.add_child(UiTheme.note("The new name is used from now on; the record keeps what was written before."))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(UiTheme.button("Cancel", _close))
+	var ok := UiTheme.button("Rename", _confirm)
+	ok.custom_minimum_size = Vector2(0, 38)
+	row.add_child(ok)
+	_box.add_child(row)
+	is_open = true
+	visible = true
+	UiMotion.reveal(_panel)
+	_edit.grab_focus.call_deferred()
+
+
 func _confirm() -> void:
 	var text := _edit.text.strip_edges()
 	if text == "":
+		return
+	if _on_rename.is_valid():
+		var done := _on_rename
+		_close()
+		done.call(text)
 		return
 	main.sim.name_species(text)
 	is_open = false
 	UiMotion.conceal(_panel, Vector2(0.5, 0.5), true, func(): visible = false)
 	named.emit(text)
+
+
+func _close() -> void:
+	_on_rename = Callable()
+	is_open = false
+	UiMotion.conceal(_panel, Vector2(0.5, 0.5), true, func(): visible = false)
+
+
+# The cancel key closes a rename (the species must be named), before the name field takes it.
+func _input(event: InputEvent) -> void:
+	if is_open and _on_rename.is_valid() and Controls.pressed(event, "cancel"):
+		_close()
+		get_viewport().set_input_as_handled()
 
 
 # A name to start from, the same for the same planet.

@@ -310,6 +310,7 @@ TEST_CASE("a well supplied market town has room to grow in place") {
     town.population = std::max(10000.0, world.land(town.cell).farm());
     town.well_seasons = people::kSeasons;
     town.econ.last.in[economy::kGrain] = 2.0 * town.population;
+    town.rank = static_cast<int32_t>(SettlementLevel::Town);  // a town is a rank now: its people and a market (sim/settlements.h)
     const double now = town.founded_years + 150.0;
     REQUIRE(settlement_level(town, world.land(town.cell), now) == SettlementLevel::Town);
     CHECK(detail::crowding(world, town) > people::kSplitCrowding);

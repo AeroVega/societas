@@ -12,6 +12,7 @@ namespace societas {
 
 class HexGrid;
 class SocietyWorld;
+struct NameBook;
 struct Society;
 struct Species;
 
@@ -133,7 +134,8 @@ EasePlan plan_ease(const Society &s, SocietyWorld &world, const Vec3 &where, dou
 bool ease_ground(Society &s, SocietyWorld &world, const Species &species, const EasePlan &plan, double now_years);
 
 // In words, for the record and the view.
-std::string feature_name(const GroundMap &g, uint64_t seed, UpheavalKind kind, int32_t feature);
+// The player's name for it, if they gave one (NameBook), else the world's: "the fire mountain of Tavi".
+std::string feature_name(const GroundMap &g, uint64_t seed, UpheavalKind kind, int32_t feature, const NameBook *book = nullptr);
 
 // What the view shows of the ground in the known land.
 struct GroundSight {
@@ -144,6 +146,7 @@ struct GroundSight {
     bool stirring = false;       // its signs are showing
     double since_years = -1.0;   // since its last event (-1: none in the record)
     int32_t last_size = 0;
+    std::string name;            // the player's, or "the fire mountain of Tavi"
 };
 std::vector<GroundSight> ground_sights(const Society &s, const SocietyWorld &world, double now_years, double reach_km);
 

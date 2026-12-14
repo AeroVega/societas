@@ -130,6 +130,9 @@ void trace_land(Ctx &x, Problem &p);
 // After a group is founded where best_land chose: if a story changed the choice, say so.
 void story_turned(Ctx &x, const Group &g);
 
+// Towns and Cities (settlements.cpp): once a year, names, roles, ranks, and footprints that grow and shrink.
+void yearly_settlements(Ctx &x);
+
 // Sprint 11 (economy.cpp): goods, trade and seafaring.
 std::array<double, economy::kKinds> food_parts(const LandYield &y, Way way, bool gathering);
 void econ_begin_season(Group &g);

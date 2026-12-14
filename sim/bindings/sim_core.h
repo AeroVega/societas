@@ -89,6 +89,11 @@ public:
     // and rename a people.
     void move_river(const godot::Vector3 &direction);
     void rename_people(int people, const godot::String &name);
+    // Towns and Cities: rename what the world named. `kind` is a NameKind: 0 a place (a group id),
+    // 1 the region at `where`, 2 a volcano and 3 a fault (feature ids), 4 a Great Person (index in lives).
+    void rename(int kind, int id, const godot::Vector3 &where, const godot::String &name);
+    // The region at a direction: {id, name} (the player's name, or the world's).
+    godot::Dictionary region_at(const godot::Vector3 &direction) const;
     // Sprint 10: raise or lower the ground at a place by `step_m` at its
     // centre, and lay bare salt in a dry hollow. Their previews are tools 3
     // and 4 of set_tool_preview (state.shape_preview, state.reveal_preview);
@@ -233,6 +238,7 @@ public:
     godot::Array get_groups() const;
     godot::Dictionary get_group(int id) const;
     godot::Array get_trouble_groups() const;
+    godot::Dictionary get_built_up() const;
     godot::Array get_drifting_groups() const;
     godot::Dictionary get_land_use() const;
     godot::Array get_groups_for_layout(const godot::PackedInt32Array &ids) const;
