@@ -1,6 +1,6 @@
 # Scripted play-test captures on a paused save: framed shots, plus measured
 # camera steadiness while panning and zooming close to the ground.
-#   --playtest=<dir> --save=<path> [--steps=<json path>] [--hud]
+#   --playtest=<dir> --save=<path> [--steps=<json path>] [--hud | --labels]
 # Without --steps it runs the default tour below. Each step is a dictionary:
 #   {"shot": "name", "at": "largest"|"group:<id>"|"tier:<level>"|"far"|"river:big|mid|small|mouth"|"latlon:<lat>,<lon>",
 #    "dist": 0.003, "heading": 0.35, "tilt": 40}
@@ -8,6 +8,7 @@
 #   "at": "crossing:<kind>[:<n>]" frames the n-th (0 first) largest river of that kind of crossing:
 #   any, ford, ferry, bridge or raft ("crossing:ferry:0:bank" frames the landing on its bank). {"crossings": "name"} prints every crossing the simulation has.
 #   {"pan": "name", "at": ..., "dist": ..., "px": [6, 0], "frames": 90}   steadiness while panning
+#   {"time": "name", "at": ..., "dist": ..., "frames": 120}              median frame time (ms) of a still view
 #   {"zoom": "name", "at": ..., "from": 0.0004, "frames": 120, "steps": 0.06, "toward": [0.7, 0.4]}
 #                                     steadiness while zooming in (toward a screen point, as the wheel does)
 #   {"measure": "name", "at": ..., "dist": ..., "frames": 120}             the shot, plus instance counts and the frame-time median
@@ -34,6 +35,7 @@ const DEFAULT_STEPS := [
 ]
 
 var _hud := false
+var _labels := false   # --labels: the map's names stay on while the panels are hidden
 var _report: Array = []
 
 
@@ -54,6 +56,7 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 		return 1
 	if not _hud:
 		_hide_hud()
+		_labels = opts.has("labels")
 	var steps: Array = DEFAULT_STEPS
 	if opts.has("steps"):
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string(opts.steps))
@@ -99,6 +102,10 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 			await _steadiness(String(step.pan), step, false)
 		elif step.has("zoom"):
 			await _steadiness(String(step.zoom), step, true)
+		elif step.has("time"):
+			await _frame_times(String(step.time), step)
+		elif step.has("print"):
+			_print_groups()
 	var f := FileAccess.open(out_dir.path_join("report.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(_report, "  "))
 	f.close()
@@ -202,6 +209,12 @@ func _resolve(at: String) -> Vector3:
 				return span["dirs"][0]
 		return c.dir
 	return _resolve_site(at)
+
+
+func _shoot(name: String) -> Image:
+	if _labels:
+		main.society_view._overlay.visible = true
+	return await super(name)
 
 
 # Where a step looks: a settlement by rank or id, the largest, the settlement
@@ -469,3 +482,41 @@ func _audit(label: String, radius_km: float) -> void:
 	print("PLAYTEST audit %s | ALL within %.1f km: n %d buried>0.5m %d buried>2m %d floating>0.5m %d" % [
 		label, radius_km, total.n, total.buried05, total.buried2, total.float05])
 	_report.append({"audit": label, "radius_km": radius_km, "groups": groups, "total": total})
+
+
+# {"print": "groups"}: how many settlements there are by way, rank and home, and the biggest few.
+func _print_groups() -> void:
+	var counts := {}
+	var groups: Array = main.sim.get_groups()
+	for g in groups:
+		var k := "way %d level %d home %s" % [int(g.get("way", -1)), int(g.get("level", -1)), str(g.get("home", "-"))]
+		counts[k] = int(counts.get(k, 0)) + 1
+	print("PLAYTEST groups ", groups.size(), " ", JSON.stringify(counts))
+	groups.sort_custom(func(a, b): return a.population > b.population)
+	for i in mini(5, groups.size()):
+		var g: Dictionary = groups[i]
+		print("PLAYTEST biggest ", g.get("name", ""), " pop ", int(g.population), " level ", g.get("level", -1), " way ", g.get("way", -1), " id ", g.id)
+
+
+# Median and 95th percentile frame time of a still view (SOCIETAS_NO_GLYPHS=1 leaves the land glyphs off, to measure their cost).
+func _frame_times(label: String, step: Dictionary) -> void:
+	var at := _resolve(String(step.get("at", "largest")))
+	if at == Vector3.ZERO:
+		return
+	if OS.has_environment("SOCIETAS_NO_GLYPHS"):
+		main.society_view.glyphs.enabled = false
+	await _frame_and_settle(at, float(step.get("dist", 0.03)), float(step.get("heading", 0.35)), float(step.get("tilt", 50.0)))
+	for _i in 90:
+		await tree.process_frame   # the glyph layers build a few hundred points a frame
+	var times: Array = []
+	var last := Time.get_ticks_usec()
+	for _i in int(step.get("frames", 150)):
+		await tree.process_frame
+		var now := Time.get_ticks_usec()
+		times.append(float(now - last) / 1000.0)
+		last = now
+	times.sort()
+	var med: float = times[times.size() / 2]
+	var p95: float = times[int(times.size() * 0.95)]
+	_report.append({"time": label, "median_ms": med, "p95_ms": p95})
+	print("PLAYTEST time ", label, " median %.2f ms p95 %.2f ms" % [med, p95], " glyph layers ", main.society_view.glyphs.layer_counts(), " builds ", main.society_view.glyphs.builds)

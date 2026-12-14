@@ -69,6 +69,7 @@ var _river_clock := 0.0
 var river_passage_key := 0
 var _settle_key := ""
 var _settle_ms := 0
+var _symbol_km := 0.0              # the planet radius the symbols' near fades were last set for (map_symbols.gd)
 var _voices_ms := 0
 # Sprint 7.
 const PEOPLE_COLOURS := [Color(0.95, 0.76, 0.31), Color(0.31, 0.77, 0.85), Color(0.84, 0.36, 0.69), Color(0.91, 0.45, 0.23),
@@ -89,6 +90,8 @@ var _family := preload("res://scripts/ui/flame_map.gd").new()
 var _wind_path := preload("res://scripts/ui/wind_path.gd").new()
 var _overlay: Control              # names and voices, laid out on the screen over their places
 var _names: Array = []             # [{label: Label, anchor: Vector3, weight: float}]
+var glyphs := MapGlyphs.new()                  # the land's hand-inked trees, peaks, dunes and waves for the high views
+var _place_names := SettlementLabels.new()   # towns', cities' and (close in) villages' names on the map
 var _route_key := ""
 var _route_fast_key := ""
 var _route_contacts_ref: Array = []
@@ -330,6 +333,7 @@ func setup(main_node: Node) -> void:
 	_wind_path.setup(self)
 	_overlay.add_child(_family)
 	_family.setup(self)
+	_place_names.setup(self, _overlay)
 	# Sprint 11: goods on the move, and boats.
 	trade = TradeView.new()
 	add_child(trade)
@@ -348,6 +352,8 @@ func setup(main_node: Node) -> void:
 	scenery = SceneryView.new()
 	add_child(scenery)
 	scenery.setup(main)
+	add_child(glyphs)
+	glyphs.setup(main, self)
 	apply_quality()
 
 
@@ -591,6 +597,9 @@ func _frame() -> void:
 func apply_quality() -> void:
 	var rs := GraphicsQuality.range_scale()
 	var pkm := _planet_km()
+	if _settlement_mat != null and not is_equal_approx(pkm, _symbol_km):
+		_symbol_km = pkm
+		MapSymbols.apply(_settlement_mat, pkm)
 	if _marks_mat != null:
 		_marks_mat.set_shader_parameter("planet_km", pkm)
 		_marks_mat.set_shader_parameter("mark_handoff_km", Vector2(540.0, 700.0) * rs)
@@ -614,6 +623,7 @@ func set_lighting(sun: Vector3, day_night: float, motion_on: bool) -> void:
 		_settlement_mat.set_shader_parameter("night_level", night_lvl)
 	if _marks_mat != null:
 		_marks_mat.set_shader_parameter("night_level", night_lvl)
+	glyphs.set_lighting(sun, day_night, night_lvl)
 	if places:
 		places.set_lighting(sun, day_night, night_lvl)
 	if _route_mat != null:
@@ -663,6 +673,8 @@ func _sync_settlements(state: Dictionary) -> void:
 		return
 	_settle_key = key
 	_settle_ms = Time.get_ticks_msec()
+	if not is_equal_approx(_planet_km(), _symbol_km):
+		apply_quality()   # a planet of another size: the symbols' near fades are in planet radii
 	var known := _known()
 	var colours := people_look.cluster_colour_arrays()
 	var tex: ImageTexture = main.sim.sync_settlements_full(_settlements.multimesh, _cluster_tex,
@@ -1837,7 +1849,7 @@ func rename_target(screen: Vector2) -> Dictionary:
 	if cam == null or not visible:
 		return {}
 	var close: bool = main.region_view.close
-	var hit := _nearest_settlement(cam, screen, 18.0 if close else 12.0)
+	var hit := _settlement_at(cam, screen, close)
 	if not hit.is_empty():
 		var g: Dictionary = main.sim.get_group(hit.id)
 		if not g.is_empty() and String(g.get("name", "")) != "":
@@ -2099,6 +2111,8 @@ func _place_labels() -> void:
 		db.position = drect.position
 		db.size = ds
 		taken.append(drect)
+	# The places' own names come first and keep their symbols clear; a people's name finds room around them.
+	_place_names.place(cam, taken)
 	# Names next: a people's name matters more than any one voice.
 	for n in _names:
 		var label: Label = n["label"]
@@ -2353,6 +2367,26 @@ func ruin_at(screen: Vector2) -> Dictionary:
 	return marks[index] if _nearest_settlement(cam, screen, distance).is_empty() else {}
 
 
+# The settlement under the pointer: within a few pixels of its place, or of its map symbol's own
+# size while the symbol shows (a city's wide mark is as easy to point at as a farm's dot).
+func _settlement_at(cam: Camera3D, screen: Vector2, close: bool) -> Dictionary:
+	var reach := 18.0 if close else 12.0
+	var hit := _nearest_settlement(cam, screen, 56.0)
+	if hit.is_empty():
+		return {}
+	if float(hit["dist"]) <= reach:
+		return hit
+	var g: Dictionary = main.sim.get_group(int(hit["id"]))
+	if g.is_empty():
+		return {}
+	var cell := MapSymbols.cell_of(g)
+	var site := village_site(g)
+	var near_km: float = (MapSymbols.NEAR_KM[cell] as Vector2).x
+	if cam.global_position.distance_to(site) * _planet_km() > near_km:   # the symbol is drawn: its own size is the reach
+		reach = maxf(reach, MapSymbols.size_px(g, get_viewport().get_visible_rect().size.y) * 0.95)
+	return hit if float(hit["dist"]) <= reach else {}
+
+
 func _nearest_settlement(cam: Camera3D, screen: Vector2, distance: float) -> Dictionary:
 	return main.sim.nearest_settlement_on_screen(screen, main.rig.view_transform(),
 		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, distance)
@@ -2392,7 +2426,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		return {"icon": "raid" if bool(site.get("burned", false)) else "village", "colour": UiTheme.MUTED,
 			"title": ruin_title(site), "lines": tip_lines}
 	# The nearest settlement within reach of the pointer.
-	var hit := _nearest_settlement(cam, screen, 18.0 if close else 12.0)
+	var hit := _settlement_at(cam, screen, close)
 	if not hit.is_empty():
 		var g: Dictionary = main.sim.get_group(hit.id)
 		if g.is_empty():
