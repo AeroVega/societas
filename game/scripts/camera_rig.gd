@@ -134,13 +134,11 @@ static func fov_at(d: float) -> float:
 	return lerpf(46.0, 40.0, smoothstep(log(0.004), log(0.1), log(maxf(d, 1e-6))))
 
 
-# How low the camera may come over a place: walking height over the detailed
-# patch, the globe's own detail elsewhere, rising smoothly across the patch's edge.
-func min_dist_at(dir: Vector3) -> float:
-	var detail := 0.0
-	if main and main.region_view:
-		detail = main.region_view.detail_at(dir)
-	return exp(lerpf(log(GLOBE_MIN_DIST), log(MIN_DIST), detail))
+# How low the camera may come over a place: walking height anywhere. Terrain streams
+# over all land, known or not (RegionView); what the people know only decides what
+# stands on it, so nothing keeps the player's eye up.
+func min_dist_at(_dir: Vector3) -> float:
+	return MIN_DIST
 
 
 # --- Moving the view -------------------------------------------------------------------
@@ -325,7 +323,7 @@ func surface_at(dir: Vector3) -> Vector3:
 	if main == null or main.sim == null or not main.state.get("has_planet", false):
 		return dir
 	var rv: RegionView = main.region_view
-	var on_patch := rv != null and rv.shown() and rv.detail_at(dir) > 0.01
+	var on_patch := rv != null and rv.terrain_at(dir)
 	var pts: PackedVector3Array = main.sim.surface_points(rv.center if rv else Vector3.UP, rv.radius_km if rv else 0.0,
 		PackedVector3Array([dir.normalized()]), main.globe.exaggeration_now, on_patch)
 	return pts[0] if pts.size() == 1 else dir.normalized()
@@ -455,7 +453,7 @@ func pick(screen_pos: Vector2, radius := 1.0) -> Vector3:
 	var dir := camera.project_ray_normal(screen_pos)
 	# At roof height the sea-level sphere can be kilometres behind
 	# the point being aimed at. Refine against the drawn terrain.
-	if radius == 1.0 and dist < 0.05 and main and main.region_view.close:
+	if radius == 1.0 and dist < 0.05 and main and main.region_view.low:
 		var at := _pivot
 		for i in 5:
 			var up := at.normalized()

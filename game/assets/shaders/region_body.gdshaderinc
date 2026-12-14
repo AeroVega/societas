@@ -93,11 +93,7 @@ void vertex() {
 	float h = CUSTOM0.w;
 	sphere_dir = normalize(VERTEX);
 	v_river_km = rivers_on ? river_local(sphere_dir) : vec2(0.0);
-	float seam_bias = 0.0;
-#ifndef NO_REGION_CUT
-	seam_bias = known_on > 0.0 ? 2e-6 * (1.0 - smoothstep(0.0, 0.25, kn)) : 0.0;
-#endif
-	VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m + seam_bias);
+	VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m);
 	v_elev = h;
 	v_smooth = a.r;
 	v_temp = a.g;
@@ -127,12 +123,9 @@ void vertex() {
 
 void fragment() {
 	vec3 up = normalize(sphere_dir);
+	// Terrain streams over all land whether or not it is known; v_known only washes unknown land.
 #ifndef NO_REGION_CUT
-	if (known_on > 0.0) {
-		if (v_known < 0.02) discard;
-	} else if (angle_to(up, region_dir) >= region_edge(up)) {
-		discard;
-	}
+	if (known_on <= 0.0 && angle_to(up, region_dir) >= region_edge(up)) discard;
 #endif
 
 	float above = v_elev - ocean_level;
@@ -154,6 +147,7 @@ void fragment() {
 	vec3 emit = vec3(0.0);
 
 	if (overlay == 0) {
+		// What the people made (fields, farmland) shows with what they know; the land itself shows everywhere.
 		float known_detail = known_on > 0.0 ? smoothstep(0.05, 0.72, v_known) : 1.0;
 		RiverSurface river;
 		river.coverage = 0.0;
@@ -161,10 +155,8 @@ void fragment() {
 		river.colour = vec3(0.0);
 		river.bank = 0.0;
 		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.0002, 1.0);   // half a pixel, km
-		if (rivers_on && above > -50.0 && known_detail > 0.001) {
+		if (rivers_on && above > -50.0) {
 			river = river_surface(v_river_km, river_aa, above, land, v_misc.z);
-			river.coverage *= known_detail;
-			river.bank *= known_detail;
 		}
 		float view_dist = length(VERTEX);
 		float cam_d_km = view_dist * radius_m * 0.001;
@@ -176,8 +168,8 @@ void fragment() {
 		worked.g *= parcels * known_detail;
 		float canopy_left = 1.0 - woodland_clearance(v_society.g, v_pop_density, parcels);
 		vec2 forest = vec2(smoothstep(0.06, 0.88, v_tree_density) * canopy_left,
-			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on * known_detail);
-		float boulder_gate = smoothstep(boulder_handoff_km.x * 0.75, boulder_handoff_km.y, cam_d_km) * known_detail;
+			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on);
+		float boulder_gate = smoothstep(boulder_handoff_km.x * 0.75, boulder_handoff_km.y, cam_d_km);
 #ifdef PLAIN_GROUND
 		// The Low preset: no kinds and, as on the globe, no fine detail (the
 		// literals let the compiler drop those paths).
@@ -185,7 +177,7 @@ void fragment() {
 		const float detail = 0.0;
 #else
 		GroundMix gm = ground_mix(v_ground0, v_ground1, v_ground2);
-		float detail = known_detail;
+		float detail = 1.0;
 #endif
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
@@ -258,13 +250,13 @@ void fragment() {
 			vec3 tuft = ground_noise(local, 0.16);
 			vec3 dust = ground_noise(local, 0.034);
 			float grain = (tuft.r - 0.5) * 0.65 + (dust.b - 0.5) * 0.36;
-			float weight = land * (1.0 - smoothstep(0.8, 7.0, cam_d_km)) * known_detail * (1.0 - river.coverage);
+			float weight = land * (1.0 - smoothstep(0.8, 7.0, cam_d_km)) * (1.0 - river.coverage);
 			col *= 1.0 + (grain - 0.12) * weight;
 		}
 #endif
 
 		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
-		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend) * known_detail;
+		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend);
 		if (aerial > 0.001) {
 			vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, v_air.x, v_air.y);
 			col = mix(col, sky_haze, aerial * 0.28);
@@ -274,8 +266,13 @@ void fragment() {
 		float sun_h = dot(up, sun_dir);
 		float day_f = smoothstep(-0.12, 0.12, sun_h);
 		float night_f = (1.0 - day_f) * day_night;
+		// From afar the twilight is the globe's own (tinted by the surface, so the sea stays deep):
+		// terrain now streams over every continent and its sea, and a flat glow would show as tiles.
 		vec3 dusk = vec3(0.36, 0.14, 0.025) * (1.0 + 2.0 * v_air.y) * exp(-v_air.x);
-		emit += dusk * day_night * exp(-pow((sun_h + 0.02) / (0.048 + 0.03 * v_air.y), 2.0)) * 0.16;
+		vec3 dusk_near = dusk * day_night * exp(-pow((sun_h + 0.02) / (0.048 + 0.03 * v_air.y), 2.0)) * 0.16;
+		vec3 dusk_globe = vec3(0.42, 0.16, 0.04) * (1.0 + 1.8 * v_air.y) * exp(-v_air.x) * mix(vec3(0.18), col, 0.72)
+			* day_night * exp(-pow((sun_h + 0.015) / (0.095 + 0.035 * v_air.y), 2.0)) * 0.22;
+		emit += mix(dusk_near, dusk_globe, u_zoom_blend);
 		emit += (col * night_level * 0.45 + vec3(0.004, 0.007, 0.016)) * night_f;
 	} else {
 		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);

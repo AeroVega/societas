@@ -829,7 +829,9 @@ struct SocietyView {
         float ratio = 1.0f;       // the last season's flow, relative to normal
         RiverPassage passage = RiverPassage::Dry;
     };
-    std::vector<River> rivers;
+    std::vector<River> rivers;       // the known land's rivers, then the natural rivers of the land beyond
+    std::vector<River> natural;      // every river at a normal flow, kept for rivers on unknown land
+    int64_t natural_generation = -1;  // the world `natural` was drawn from
     // River crossings (sim/crossings.h): where the open routes cross a river, and the bridges peoples built.
     std::vector<RouteCrossing> crossings;
 };

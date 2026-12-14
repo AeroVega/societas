@@ -3116,6 +3116,26 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
         }
     }
     v.crossings = route_crossings(s, world);
+    // The land beyond what the people know still has its rivers, at a normal flow: the player may go and see.
+    if (v.natural_generation != static_cast<int64_t>(world.generation())) {
+        v.natural_generation = static_cast<int64_t>(world.generation());
+        v.natural.clear();
+        for (int c = 0; c < grid.cell_count(); ++c) {
+            if (!d.land[c] || !(d.river(c) || d.lake[c]) || d.receiver[c] < 0) continue;
+            SocietyView::River rv;
+            rv.cell = c;
+            rv.to = d.receiver[c];
+            rv.flow_km3 = d.flow_km3[c];
+            rv.passage = river_reach(d, world.elevation(), c, world.distance_km(c, rv.to), 1.0).passage;
+            v.natural.push_back(rv);
+        }
+    }
+    for (const SocietyView::River &rv : v.natural)
+        if (!std::binary_search(v.cells.begin(), v.cells.end(), rv.cell)) v.rivers.push_back(rv);
+    // By cell, so the planet's rivers keep one order (and the view one geometry key, and no rebuild of every
+    // course) while the known land grows and rivers pass from natural to known.
+    std::sort(v.rivers.begin(), v.rivers.end(),
+              [](const SocietyView::River &a, const SocietyView::River &b) { return a.cell < b.cell; });
     for (const Group &g : s.groups) {
         const auto it = std::lower_bound(v.cells.begin(), v.cells.end(), g.cell);
         if (it == v.cells.end() || *it != g.cell) continue;

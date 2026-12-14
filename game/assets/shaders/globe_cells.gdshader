@@ -25,7 +25,7 @@ void vertex() {
 
 void fragment() {
 	vec3 up = normalize(sphere_dir);
-	if (in_region_cut(up, v_known)) discard;
+	if (in_region_cut(up)) discard;
 	vec3 col = cell_color(cell_id, up);
 	// Relief: facet normal from screen derivatives.
 	vec3 nv = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));

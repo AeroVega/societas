@@ -156,8 +156,6 @@ var _pending := {}              # Vector3i -> true while a worker places it
 var _done := {}                 # results from the workers (under _lock)
 var _lock := Mutex.new()
 var _geo_key := ""
-var _known_key_seen := -1
-var _known_bytes := PackedByteArray()
 var _planet_km := 6371.0
 var _biomes := PackedByteArray()  # texture B (half floats: the biome in the first)
 var _bands_key := ""
@@ -372,7 +370,7 @@ func _process(_delta: float) -> void:
 
 func _step() -> void:
 	var rv = main.region_view
-	if not enabled or not rv.close or main.state.is_empty() or not main.state.get("locked", false) or not main.society_view.visible:
+	if not enabled or not rv.low or main.state.is_empty() or not main.state.get("locked", false) or not main.society_view.visible:
 		if visible:
 			visible = false
 		return
@@ -397,26 +395,8 @@ func _step() -> void:
 		_geo_key = geo
 		_planet_km = main.state.get("params", {}).get("radius_km", 6371.0)
 		_biomes = main.sim.get_texture_b()
-		_known_key_seen = main.sim.get_texture_known_key()
-		_known_bytes = main.sim.get_texture_known()
 		_apply_bands(true)
 	else:
-		var kk: int = main.sim.get_texture_known_key()
-		if kk != _known_key_seen:
-			_known_key_seen = kk
-			_known_bytes = main.sim.get_texture_known()
-			var evict: Array = []
-			for k in _tiles.keys():
-				var tk: Vector3i = k
-				if int(main.sim.tile_known_state(tk.x, 6, tk.y >> 3, tk.z >> 3)) != 2:
-					evict.append(k)
-			for k in evict:
-				_tiles.erase(k)
-				_pending.erase(k)
-			if not evict.is_empty():
-				_bands_key = ""
-				_dirty = true
-			_clear_fine()   # fine tiles were placed over the land known then
 		_apply_bands(false)
 	_collect()
 	if _clearance_seen != main.society_view.places.clearance_serial:
@@ -761,7 +741,7 @@ func _scan_begin(cam: Camera3D) -> void:
 	var l6_list: Array = []
 	for l6 in rv._l6_active.keys():
 		var l6k: Vector3i = l6
-		if int(main.sim.tile_known_state(l6k.x, 6, l6k.y, l6k.z)) != 0:
+		if int(main.sim.tile_terrain_state(l6k.x, 6, l6k.y, l6k.z)) != 0:
 			l6_list.append(l6k)
 	var planes: Array[Plane] = main.rig.frustum()
 	var has_frustum := planes.size() == 6
@@ -898,7 +878,7 @@ func _sample(key: Vector3i) -> void:
 	var ms: Dictionary = main.sim.map_samples(dirs, false)
 	_pending[key] = true
 	var job := {"key": key, "steps": steps, "spacing": spacing, "pts": pts, "cells": ms.get("cells", PackedInt32Array()),
-		"biomes": _biomes, "known": _known_bytes, "planet_km": _planet_km,
+		"biomes": _biomes, "planet_km": _planet_km,
 		"patch_km": 0.0, "center": Vector3.UP, "sim": main.sim, "centre": _fine_centre(key) if fine else _tile_centre(key), "geo": _geo_key,
 		"fine": fine, "tile_n": tile_n,
 		"ground": _ground_cells(), "wetness": GroundKind.wetness(), "variants": _variants_map(),
@@ -1042,7 +1022,6 @@ func _place(job: Dictionary) -> void:
 	var pts: PackedVector3Array = job["pts"]
 	var cells: PackedInt32Array = job["cells"]
 	var biomes: PackedByteArray = job["biomes"]
-	var known: PackedByteArray = job["known"]
 	var ground: PackedByteArray = job["ground"]
 	var wetness: PackedByteArray = job["wetness"]
 	var vmap: Dictionary = job["variants"]
@@ -1080,7 +1059,7 @@ func _place(job: Dictionary) -> void:
 	var hkey_x := key.x * 65537 + key.y
 	for idx in n:
 		var cell: int = cells[idx]
-		if cell < 0 or cell >= known.size() or known[cell] == 0:
+		if cell < 0:
 			continue
 		var h: float = height[idx]
 		if h < 4.0 or wet[idx] == 1:

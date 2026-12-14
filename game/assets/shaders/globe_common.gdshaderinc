@@ -405,16 +405,17 @@ float region_edge(vec3 up) {
 }
 
 // In the close-up view: true where the globe gives way to a resident streamed terrain tile.
-bool in_region_cut(vec3 up, float known_val) {
+bool in_region_cut(vec3 up) {
 	if (region_cut <= 0.0) return false;
 	if (known_on > 0.0) {
-		return tile_cover_on > 0.0 && known_val > 0.03 && tile_covered_inset(up);
+		return tile_cover_on > 0.0 && tile_covered_inset(up);
 	}
 	return region_angle > 0.0 && angle_to(up, region_dir) < region_edge(up) * 0.97;
 }
 
-// The land beyond what the species knows, dimmed under a haze, and from afar
-// a faint contour marks the edge of known land across every continent.
+// The land beyond what the species knows is uncharted: washed to parchment under a light haze,
+// strongest far from known land and fading across the frontier as the people come to know it.
+// From afar a faint contour marks the edge of known land across every continent.
 vec3 region_haze(vec3 col, vec3 up, float known_val) {
 	if (known_on > 0.0) {
 		if (region_dim <= 0.0 && region_ring <= 0.0) return col;
@@ -422,7 +423,9 @@ vec3 region_haze(vec3 col, vec3 up, float known_val) {
 			float n = (value_noise(up * 260.0) - 0.5) * 0.14;
 			float k = clamp(known_val + n, 0.0, 1.0);
 			float beyond = 1.0 - smoothstep(0.08, 0.48, k);
-			col = mix(col, vec3(0.30, 0.33, 0.38) * (0.55 + 0.45 * dot(col, vec3(0.33))), beyond * 0.55 * region_dim);
+			float lum = dot(col, vec3(0.299, 0.587, 0.114));
+			vec3 parchment = mix(vec3(lum), vec3(0.93, 0.83, 0.64) * (0.52 + 0.62 * lum), 0.65);
+			col = mix(col, mix(parchment, vec3(0.80, 0.76, 0.68), 0.15), beyond * 0.5 * region_dim);
 		}
 		if (region_ring > 0.0) {
 			float fw = max(fwidth(known_val), 0.008);

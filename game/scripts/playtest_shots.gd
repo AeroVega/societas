@@ -52,8 +52,10 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 	win.size = Vector2i(WIDTH, HEIGHT)
 	if main._autosave:
 		main._autosave.stop()
+	var load_t0 := Time.get_ticks_msec()
 	if not await _load_save(opts.save):
 		return 1
+	print("PLAYTEST load_ms ", Time.get_ticks_msec() - load_t0, " rivers ", (main.sim.get_rivers().from as PackedVector3Array).size())
 	if not _hud:
 		_hide_hud()
 		_labels = opts.has("labels")
@@ -262,10 +264,57 @@ func _resolve_site(at: String) -> Vector3:
 		return _river_at(at.get_slice(":", 1), biggest.direction)
 	if at.begins_with("biome:"):
 		return _find_biome(int(at.get_slice(":", 1)), groups, biggest)
+	if at == "unknown" or at == "beyond" or at == "frontier":
+		var found := _find_land_for(at)
+		if found != Vector3.ZERO:
+			var nk: Vector3 = main.sim.nearest_known_place(found)
+			print("PLAYTEST ", at, " ", rad_to_deg(found.angle_to(nk)), " deg from known land, detail ", main.region_view.detail_at(found))
+		return found
 	if at.begins_with("latlon:"):
 		var ll := at.get_slice(":", 1).split(",")
 		return load("res://scripts/automation.gd").lat_lon_dir(float(ll[0]), float(ll[1]))
 	return Vector3.ZERO
+
+
+# Land the people do not know: `unknown` is the farthest from known land, `beyond`
+# the nearest just past the frontier, `frontier` known land on the first ring in.
+func _find_land_for(kind: String) -> Vector3:
+	var best := Vector3.ZERO
+	var best_score := INF if kind != "unknown" else -1.0
+	var c := 0
+	while true:
+		var info: Dictionary = main.sim.cell_info(c)
+		if info.is_empty():
+			break
+		c += 7 if kind == "frontier" else 23
+		if not bool(info.get("land", false)) or float(info.get("elevation_m", 0.0)) < 60.0:
+			continue
+		var d: Vector3 = (info["direction"] as Vector3).normalized()
+		var kn: float = main.region_view.detail_at(d)
+		if kind == "frontier":
+			if kn > 0.0 and kn < 0.3 and d.angle_to((main.state.species.direction as Vector3).normalized()) < best_score:
+				best_score = d.angle_to((main.state.species.direction as Vector3).normalized())
+				best = d
+			continue
+		if kn > 0.0:
+			continue
+		var ang := d.angle_to(main.sim.nearest_known_place(d))
+		if kind == "unknown" and ang > best_score or kind == "beyond" and ang > 0.0 and ang < best_score:
+			best_score = ang
+			best = d
+	return best
+
+
+func _frame_median_ms(frames: int) -> float:
+	var dts: Array[float] = []
+	var t_prev := Time.get_ticks_usec()
+	for _i in frames:
+		await tree.process_frame
+		var t := Time.get_ticks_usec()
+		dts.append(float(t - t_prev) / 1000.0)
+		t_prev = t
+	dts.sort()
+	return dts[dts.size() / 2]
 
 
 func _steadiness(label: String, step: Dictionary, zooming: bool) -> void:

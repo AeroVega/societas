@@ -382,15 +382,16 @@ func _age_of_life() -> void:
 			valid_tiles = false
 	_check(terrain._tiles.size() >= 1 and valid_tiles and terrain.mesh_vertex_count == terrain._tiles.size() * terrain.side * terrain.side,
 		"streamed quadtree terrain tiles cover the known land with stitched grids")
-	var unknown_dir := (-main.state["species"]["direction"] as Vector3).normalized()
-	_check(not main.sim.knows_place(unknown_dir) and terrain.detail_at(unknown_dir) == 0.0,
-		"unknown land across the globe reports zero close-up detail")
+	var unknown_dir := _unknown_land_dir()
+	_check(unknown_dir != Vector3.ZERO and not main.sim.knows_place(unknown_dir) and terrain.detail_at(unknown_dir) == 0.0,
+		"unknown land across the globe is not known: no places, routes or tools")
+	_check(terrain.terrain_at(unknown_dir), "yet streamed terrain covers it")
 	var saved_target: Vector3 = main.rig.target
 	var saved_dist: float = main.rig.dist
-	main.rig.frame(unknown_dir, 0.08, main.rig.heading)
+	main.rig.frame(unknown_dir, 0.002, main.rig.heading)
 	terrain.ensure_ready_sync()
-	_check(not terrain.close and terrain._tiles.is_empty(),
-		"framing low over unknown land keeps close detail and terrain tiles off")
+	_check(main.rig.dist < 0.01 and not terrain.close and terrain.low and not terrain._tiles.is_empty(),
+		"the camera comes down low over unknown land: terrain streams, close detail for places stays off")
 	main.rig.frame(saved_target, saved_dist, main.rig.heading)
 	terrain.ensure_ready_sync()
 	var camera: Camera3D = main.rig.camera
@@ -960,7 +961,8 @@ func _age_of_life() -> void:
 		for _i in 3:
 			await tree.process_frame
 		_check(main.region_view.close and main.society_view._settle_key.begins_with("true|%.3f|" % RegionView.EXAGGERATION),
-			"and flying back down places them on the close-up land")
+			"and flying back down places them on the close-up land (close %s key %s dist %.4f target_over_terrain %s)" % [
+				str(main.region_view.close), main.society_view._settle_key, main.rig.dist, str(main.region_view.terrain_at(main.rig.target))])
 	# Sprint 11 review: the pulse on a contact's route runs the way the goods go, and not without them.
 	_check(is_equal_approx(SocietyView.route_flow({"food_ab": 3.0, "food_ba": 0.0}, 0.5), 0.5)
 		and is_equal_approx(SocietyView.route_flow({"food_ab": 0.0, "food_ba": 2.0}, 0.5), -0.5)
@@ -1474,3 +1476,25 @@ func _check_river_meanders() -> void:
 		var hit := mask.nearest(sample)
 		aligned = aligned and hit[0] < 0.0 and hit[4] == 7
 	_check(aligned, "river picking and clearance follow the bends between samples")
+
+
+# Land above the sea that no people know, for the checks of what the player may explore.
+func _unknown_land_dir() -> Vector3:
+	var best := Vector3.ZERO
+	var best_angle := -1.0
+	var c := 0
+	while true:
+		var info: Dictionary = main.sim.cell_info(c)
+		if info.is_empty():
+			break
+		c += 23
+		if not bool(info.get("land", false)) or float(info.get("elevation_m", 0.0)) < 100.0:
+			continue
+		var d: Vector3 = (info["direction"] as Vector3).normalized()
+		if main.sim.knows_place(d):
+			continue
+		var angle := d.angle_to(main.state["species"]["direction"] as Vector3)
+		if angle > best_angle:
+			best_angle = angle
+			best = d
+	return best
