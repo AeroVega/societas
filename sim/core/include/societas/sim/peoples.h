@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -231,8 +232,8 @@ enum class MarkKind : int32_t { Burned = 0, Abandoned = 1, OldVillage = 2 };
 constexpr int32_t kLastMarkKind = 2;
 
 // What ended or scarred the place; only causes the simulation records.
-enum class RuinCause : int32_t { Raid = 0, War = 1, Flood = 2 };
-constexpr int32_t kLastRuinCause = 2;
+enum class RuinCause : int32_t { Raid = 0, War = 1, Flood = 2, Decline = 3 };  // Decline: a town's quarter left as it shrank
+constexpr int32_t kLastRuinCause = 3;
 
 // Sprint "Ruins That Remain": a place marked by what happened there, kept as
 // evidence only (it gives nothing and changes nothing). It is also the ruin's
@@ -316,11 +317,28 @@ SharedOutline shared_outline(const LandUse &land, const HexGrid &grid, int32_t a
 std::string people_name(uint64_t seed, int32_t id);
 // A person's name in the same sound.
 std::string person_name(uint64_t seed, uint64_t key);
+// Towns and Cities: a place's name, given by the people who found it.
+std::string place_name(uint64_t seed, int32_t people, int32_t group);
 // Sprint 11 (playtest): the land is named in regions, in the world's sound:
 // each region is one cell of a coarse grid (level 5, about 220 km across on
 // an Earth-sized planet), so its name depends only on the seed and the place.
 constexpr int kRegionLevel = 5;
-std::string region_name(uint64_t seed, const Vec3 &dir);
+// Towns and Cities: the names the player gave things the world named (a people's and a
+// place's own name live with them): a region, and a volcano or a fault. Saved with the society.
+struct NameBook {
+    std::map<int32_t, std::string> regions;   // a cell of the kRegionLevel grid
+    std::map<int64_t, std::string> features;  // feature_key(kind, feature)
+    std::map<int32_t, std::string> lives;     // a Great Person (their place in Society::lives); their given names are not saved
+    static int64_t feature_key(int32_t kind, int32_t feature) {
+        return (static_cast<int64_t>(kind) << 32) | static_cast<uint32_t>(feature);
+    }
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
+};
+// The region a direction lies in (a cell of the kRegionLevel grid).
+int32_t region_at(const Vec3 &dir);
+// Its name: the player's, or the world's own.
+std::string region_name(uint64_t seed, const Vec3 &dir, const NameBook *book = nullptr);
 
 // What makes a cell slow to cross, in days on easy ground (1 is an easy
 // cell, about 28 km): its parts, so the record can name a barrier.

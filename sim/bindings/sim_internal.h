@@ -93,6 +93,9 @@ struct StateKeys {
     K(beliefs);
     K(polity);
     K(seat);
+    // Towns and Cities.
+    K(roles);
+    K(footprint);
 
     // TownActivity / economy flow fields
     K(stock);

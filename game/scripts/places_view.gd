@@ -392,10 +392,18 @@ static func _pop_tier(g: Dictionary) -> int:
 
 # Population grows the built-up footprint beyond the base homes for each tier.
 static func residential_count(g: Dictionary) -> int:
-	var tier := maxi(clampi(int(g.get("level", 2)), 0, 3), _pop_tier(g))
+	var tier := maxi(clampi(int(g.get("level", 2)), 0, 5), _pop_tier(g))
 	var population := maxf(float(g.get("population", 50.0)), 950.0)
 	var extra := mini(15, floori(log(population / 950.0) * 5.5))
-	return maxi(1, [1, 4, 7, 11][tier] + extra - int(g.get("way", 0) == 0))
+	return maxi(1, HOMES_BASE[tier] + extra - int(g.get("way", 0) == 0))
+
+
+# Homes a settlement's own cell holds by rank (Farmsteads .. Great city). Must match residential_count_of
+# in sim/bindings/sim_places_view.cpp. The ring layout stops at a town's size; cities and great cities
+# pack the extra homes into more lanes (_village) and spread the rest over their footprint (_quarters).
+const HOMES_BASE := [1, 4, 7, 11, 15, 19]
+const QUARTERS_MAX := 14            # footprint cells laid out as quarters (nearest first)
+const QUARTER_HOMES_MAX := 200      # homes over all of a place's quarters
 
 
 # Build up the inner streets first. Use the same population buckets as
@@ -418,7 +426,7 @@ static func quarter_plan(pop_tier: int, plots: int, k: int) -> String:
 # so a change of tier lays the village out again.
 static func craft_tier(g: Dictionary) -> int:
 	var used := int(g.get("practices", 0))
-	var score := int(g.get("polity", 0)) + clampi(int(g.get("level", 2)), 0, 3) - 1
+	var score := int(g.get("polity", 0)) + clampi(int(g.get("level", 2)), 0, 4) - 1
 	for p in 5:
 		score += (used >> p) & 1
 	return 0 if score <= 1 else (2 if score >= 5 else 1)
@@ -673,6 +681,7 @@ class Item:
 	var lift_m := 0.0     # model metres up (boats on the water, posts in it)
 	var trim_height := 0.0  # world-space adjustment after fitting the base
 	var tilt := 0.0       # radians about its length (boats drawn up on a shore)
+	var row := false      # a town's row house (_dense_block): its lane keeps it clear of its neighbours
 
 
 # Plans the layout: each village, the harbours and raided
@@ -849,11 +858,15 @@ func _build_batch() -> void:
 				var gid := int(g["id"])
 				var vlayout := _village(items, chunk, g, c, h_here, unit, biomes, _ctx.get("activity", {}).get(gid, {}))
 				items = _on_land(items, slot)
+				items = _trim_dense(items, vlayout.get("dense", []))
+				vlayout.erase("dense")
 				if vlayout.is_empty():
 					_village_layouts.erase(gid)  # a band or camp: no town for the activity layer
 				else:
 					_finish_village_layout(gid, vlayout, items)
 				list = [chunk]
+				list.append_array(vlayout.get("quarter_chunks", []))
+				vlayout.erase("quarter_chunks")  # the chunks are the slot's now
 			"cache":
 				var g: Dictionary = j[3]
 				var c := _dry_site(g["cache_direction"])
@@ -1096,9 +1109,11 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var biome := SceneryView._biome(biomes, cell)
 	if biome < 0:
 		biome = 8
-	var level := clampi(int(g.get("level", 2)), 0, 3)
+	var level := clampi(int(g.get("level", 2)), 0, 5)
+	var lv3 := mini(level, 3)   # the tables below stop at a town; cities and great cities add homes and quarters
 	var population_tier := _pop_tier(g)
 	var home_tier := maxi(level, population_tier)
+	var ht3 := mini(home_tier, 3)
 	var pop := float(g.get("population", 50.0))
 	var way := int(g.get("way", 0))
 	var empty := float(g.get("stores_years", 1.0)) < 0.08
@@ -1114,7 +1129,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		_early(items, chunk, g, c, f, unit, biome, rot)
 	if home == Home.BAND or home == Home.CAMP:
 		return {}  # bands and camps keep their camp art: no square, boardwalk, lanterns or yard
-	var ring := 1.55 + 0.24 * float([1, 4, 7, 11][home_tier])
+	var ring := 1.55 + 0.24 * float(HOMES_BASE[ht3])
 	var layout := {"id": id, "cell": cell, "biome": biome, "site": c, "square_pos": c, "pop": pop,
 		"storehouse_pos": c, "workshops": [], "homes": [], "act": act}
 
@@ -1122,7 +1137,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	# Knowledge travels: a chief's seat has the great hall where the village hall would stand (the
 	# same 13 x 8 m footprint), and the square, market and storehouse are spaced as for a hall.
 	var seat: bool = g.get("seat", false)
-	var has_hall := seat or ((level >= 2 or pop >= 400.0) and (home == Home.LEGACY or level == 3))
+	var has_hall := seat or ((level >= 2 or pop >= 400.0) and (home == Home.LEGACY or level >= 3))
 	if seat:
 		items.append([chunk, _styled(_item("seats/chief_hall", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, INHABITED), pid)])
 	elif has_hall:
@@ -1183,17 +1198,19 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 					items.append([chunk, _item("cargo/timber_local", c, f, tl_xy.x, tl_xy.y, unit * 1.0, wang, cell, biome, id + gk, 0.0)])
 
 	# Residential homes: mix of town_houses, cottages and huts matching honest settlement size.
-	var base_homes := maxi(1, [1, 4, 7, 11][home_tier] - int(way == 0))
+	var base_homes := maxi(1, HOMES_BASE[ht3] - int(way == 0))
+	var lanes := 3 + maxi(0, home_tier - 3)   # cities pack the extra homes into more lanes
 	var n_homes := residential_count(g)
-	for k in n_homes:
+	var ring_homes := 0 if level >= 3 else n_homes   # a town's rows (_core_rows) stand for its ring
+	for k in ring_homes:
 		var a := rot + TAU * (float(k) + 0.35 * _hash(id, k + 7)) / base_homes
 		var r := ring * (0.82 + 0.42 * _hash(id, k + 31)) if home_tier >= 1 else 0.0
 		if k >= base_homes:
 			var extra := k - base_homes
-			var lane := extra % 3
-			var row := extra / 3
-			a = rot + TAU * float(lane) / 3.0 + (0.11 if row % 2 == 0 else -0.11)
-			r = ring + 1.45 + float(row / 2) * 1.12 + 0.25 * _hash(id, k + 31)
+			var lane := extra % lanes
+			var row := extra / lanes
+			a = rot + TAU * float(lane) / float(lanes) + (0.11 if row % 2 == 0 else -0.11)
+			r = ring + 1.45 + float(row / 2) * (1.12 if home_tier < 4 else 0.9) + 0.25 * _hash(id, k + 31)
 		var vkey := "hut/" + ("worn" if empty and _hash(id, k + 53) < 0.6 else "settled")
 		var hscale := unit * lerpf(0.90, 1.08, _hash(id, k))
 		if home_tier >= 1 and (home_tier >= 2 or k % 2 == 0):
@@ -1241,7 +1258,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 
 	# Additional compact frontages can fit behind the square. Keep the
 	# outer streets in place if terrain or the civic buildings block them.
-	var infill := clampi(n_homes - base_homes, 0, 6)
+	var infill := clampi(n_homes - base_homes, 0, 6) if ring_homes > 0 else 0
 	for block in infill:
 		var a := rot + TAU * (float((block % 2) * 3 + block / 2) + 0.35) / 6.0
 		var r := 2.42 + 0.12 * _hash(id, block + 31)
@@ -1252,9 +1269,20 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		items.append([chunk, frontage])
 		(layout["homes"] as Array).append(frontage.dir)
 
+	var dense: Array = []
+	if level >= 3:   # a town by rank (settlements.h) lays its homes in rows
+		dense.append(_core_rows(items, chunk, g, c, f, unit, level, biome, flags, rot))
+		for it in (dense[0][1] as Array).slice(0, 14):   # the town's activity (walkers, carts) keeps to its nearest homes
+			(layout["homes"] as Array).append((it as Item).dir)
+	var quarters := _quarters(items, chunk, g, c, f, unit, level, biome, flags, dense)
+	if not quarters.is_empty():
+		layout["quarter_chunks"] = quarters
+	if not dense.is_empty():
+		layout["dense"] = dense
+
 	# Granaries where they farm; worn when the stores are nearly gone.
 	if way == 1 or home == Home.VILLAGE:
-		var n_gran: int = [1, 1, 2, 3][level]
+		var n_gran: int = [1, 1, 2, 3][lv3]
 		for k in n_gran:
 			var a := rot + PI + 0.65 * k
 			var r := ring + 0.95
@@ -1263,7 +1291,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			items.append([chunk, _fed(_item(gkey, c, f, cos(a) * r, sin(a) * r, unit * float(GRANARY_SCALE.get(gkey, 1.0)), a, cell, biome, id + k, flags), id)])
 	# Pens where they herd (and one at a farming village of some size), each with the village's herd
 	# in it: most of a village's pens keep its main herd, the rest another of its land's.
-	var n_pens: int = [1, 2, 3, 4][level] if way == 2 else (1 if home == Home.LEGACY and way == 1 and level >= 2 else 0)
+	var n_pens: int = [1, 2, 3, 4][lv3] if way == 2 else (1 if home == Home.LEGACY and way == 1 and level >= 2 else 0)
 	for k in n_pens:
 		var a := rot + 2.2 + 1.0 * k
 		var r := ring + 1.95 + 0.55 * k
@@ -1274,8 +1302,8 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		items.append([chunk, _item(pkey, c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 7 * k, 0)])
 	# Fields around farming villages, by the society's season; walls and terraces between some.
 	if way == 1:
-		var n_fields: int = FIELDS[level]
-		var field_edge := ring + 2.6 + 0.13 * float(n_homes - base_homes)
+		var n_fields: int = FIELDS[lv3]
+		var field_edge := ring + 2.6 + 0.13 * float(mini(n_homes - base_homes, 16))
 		var high := h_here > 900.0
 		# Peoples You Can Tell Apart: where the village uses the canals its square fields stand on a grid
 		# along the canal runs (the first canal's bearing is the grid's axis); where it uses the plough
@@ -1327,11 +1355,159 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 				var wall := "walls/terrace_step" if high else "walls/field_wall"
 				var wr := r + 1.0
 				items.append([chunk, _item(wall, c, f, cos(a) * wr, sin(a) * wr, unit, a + PI * 0.5, cell, biome, k, 0)])
-		if level >= 2 and (home == Home.LEGACY or level == 3) and not (int(g.get("practices", 0)) & (1 << PALISADES)):
+		if level >= 2 and (home == Home.LEGACY or level >= 3) and not (int(g.get("practices", 0)) & (1 << PALISADES)):
 			var ga := rot + PI * 1.5
 			items.append([chunk, _item("walls/gate_wall", c, f, cos(ga) * (ring + 1.2), sin(ga) * (ring + 1.2), unit, ga + PI * 0.5, cell, biome, 3, 0)])
 	_culture(items, chunk, g, c, f, ring, rot, unit, cell, biome)
 	return layout
+
+
+# Towns and Cities: compact blocks of homes in brick-bonded rows along short lanes. `block` lays them
+# around (qx, qy) (layout km from the site) at least `rmin` from it, nearest first. More positions are
+# tried than `want`; _trim_dense keeps the first `want` that _on_land leaves standing, so a home the
+# rivers or slopes refuse is replaced by the next position out (the dry side, the next row).
+const LANE_STEP := 0.85          # along a lane, house to house: wall to wall, as in a town
+const ROW_STEP := 1.2            # lane to lane: the houses back to back, a lane between
+const DENSE_OVER := 1.7          # positions tried per home wanted
+const ROW_CLAIM := 0.5           # the share of its world box a row house claims (see _on_land)
+
+
+func _dense_ctx(g: Dictionary) -> Dictionary:
+	var pid := int(g.get("people", -1))
+	return {"id": int(g["id"]), "cell": int(g["cell"]), "pid": pid, "way": int(g.get("way", 0)), "craft": craft_tier(g),
+		"wall": _ctx.look.wall_kind(pid), "short": int(g.get("stone", 0)) != 0,
+		"empty": float(g.get("stores_years", 1.0)) < 0.08, "gable": _ctx.look.roof_form(pid) == PeopleLook.Roof.GABLE,
+		"river": bool(g.get("on_river", false))}
+
+
+func _dense_block(items: Array, chunk: Dictionary, dctx: Dictionary, c: Vector3, f: Array, unit: float, biome: int,
+		flags: float, qx: float, qy: float, rot: float, want: int, rmin: float, storehouses: bool, seed0: int) -> Array:
+	var tries := ceili(float(want) * DENSE_OVER)
+	var reach := sqrt(float(tries) * LANE_STEP * ROW_STEP / PI) + rmin + 1.0
+	var spots: Array = []   # [distance, Vector2 along/across]
+	var rows := ceili(reach / ROW_STEP)
+	for j in range(-rows, rows + 1):
+		var shift := 0.5 * LANE_STEP if j % 2 != 0 else 0.0
+		for i in range(-ceili(reach / LANE_STEP), ceili(reach / LANE_STEP) + 1):
+			var p := Vector2(float(i) * LANE_STEP + shift, float(j) * ROW_STEP)
+			var d := p.length()
+			# No lane runs through the well and market at the heart of a block; none lies past the reach.
+			if d >= rmin and d <= reach:
+				spots.append([d + 0.35 * _hash(seed0, i * 131 + j + 977), p])
+	spots.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var id: int = dctx.id
+	var ca := cos(rot)
+	var sa := sin(rot)
+	var out: Array = []
+	var heart := _offset(c, f, qx, qy)
+	for k in mini(tries, spots.size()):
+		var p: Vector2 = spots[k][1]
+		var x := qx + ca * p.x - sa * p.y
+		var y := qy + sa * p.x + ca * p.y
+		var key := "hut/worn" if dctx.empty and _hash(seed0, k + 53) < 0.5 else "town_house/cottage"
+		var hscale := unit * lerpf(0.86, 0.98, _hash(seed0, k))
+		if key == "town_house/cottage":
+			if k % 3 == 0:
+				key = "town_house/timber"
+				hscale = unit * lerpf(0.84, 0.96, _hash(seed0, k))
+			elif storehouses and k % 11 == 5:
+				key = "town_house/storehouse"
+				hscale = unit * 0.88
+			elif k % 3 != 2 and dctx.gable:
+				key = "commons/lodge"
+		var hv := odd_home(key, _ctx.otherworld, biome, _hash(seed0, k + 433), _hash(seed0, k + 457))
+		if hv == key:
+			hv = local_home(key, dctx.craft, biome, dctx.wall, dctx.short, dctx.way, _hash(seed0, k + 389))
+		if hv == key:
+			hv = home_variant(key, dctx.craft, 3, biome, dctx.river, _hash(seed0, k + 211))
+		if hv != key:
+			key = hv
+			var sc: Array = HOME_SCALE.get(key, ODD_HOME_SCALE.get(key, []))
+			if not sc.is_empty():
+				hscale = unit * lerpf(sc[0], sc[1], _hash(seed0, k))
+		# The rows run along the lane; the houses on either side turn their doors to it.
+		var it := _fed(_item(_form(key, dctx.pid), c, f, x, y, hscale, rot + (PI * 0.5 if p.y < 0.0 else -PI * 0.5),
+			dctx.cell, biome, seed0 + k + 11, flags), id)
+		it.row = true
+		items.append([chunk, it])
+		out.append(it)
+	return out
+
+
+# After _on_land: of each block's positions keep the first `want` that stand (the nearest first), so the
+# count survives where some were refused.
+func _trim_dense(kept: Array, blocks: Array) -> Array:
+	if blocks.is_empty():
+		return kept
+	var drop := {}
+	var standing := {}
+	for e in kept:
+		standing[(e[1] as Item).get_instance_id()] = true
+	for b in blocks:
+		var n := 0
+		for it in b[1]:
+			if standing.has((it as Item).get_instance_id()):
+				n += 1
+				if n > int(b[0]):
+					drop[(it as Item).get_instance_id()] = true
+	if drop.is_empty():
+		return kept
+	return kept.filter(func(e: Array) -> bool: return not drop.has((e[1] as Item).get_instance_id()))
+
+
+# A town's core: its homes (Town about 24, City 46, Great city 76) packed in rows around the square.
+func _core_rows(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, unit: float, level: int,
+		biome: int, flags: float, rot: float) -> Array:
+	var want: int = [24, 46, 76][clampi(level - 3, 0, 2)] - int(int(g.get("way", 0)) == 0)
+	var made := _dense_block(items, chunk, _dense_ctx(g), c, f, unit, biome, flags, 0.0, 0.0, rot + 0.35, want, 2.7, true, int(g["id"]) * 67)
+	return [want, made]
+
+
+# Towns and Cities: a compact quarter (a hamlet-sized block of rows, nearer the core the bigger) on each
+# cell a place has grown into (the group's `footprint`, unit directions of those cells' centres), the
+# nearest cells first. Each quarter is its own chunk so far quarters cull and take their level of detail
+# by their own distance. Bounded: QUARTERS_MAX quarters and QUARTER_HOMES_MAX homes, laid in the
+# village's own job. The city-art sprint can replace the plain homes here with real streets and civic buildings.
+func _quarters(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, unit: float, level: int,
+		biome: int, flags: float, blocks: Array) -> Array:
+	var feet: PackedVector3Array = g.get("footprint", PackedVector3Array())
+	if feet.is_empty() or level < 3:
+		return []
+	var id := int(g["id"])
+	var dctx := _dense_ctx(g)
+	var to_layout := _planet_km / PLACE_SCALE
+	var order: Array = []
+	for d in feet:
+		var at: Vector3 = (d as Vector3).normalized()
+		order.append([c.angle_to(at), at])
+	order.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var count := mini(order.size(), QUARTERS_MAX)
+	var per_quarter := 12 + 4 * mini(level - 3, 2)   # town 12, city 16, great city 20, thinning outward
+	var budget := QUARTER_HOMES_MAX
+	var chunks: Array = []
+	for qi in count:
+		if budget <= 0:
+			break
+		var qd: Vector3 = order[qi][1]
+		var qx := (qd - c).dot(f[2]) * to_layout
+		var qy := (qd - c).dot(f[1]) * to_layout
+		var qchunk := _chunk(qd, {}, false)
+		chunks.append(qchunk)
+		var n := mini(budget, maxi(5, roundi(float(per_quarter) * lerpf(1.0, 0.5, float(qi) / float(maxi(1, count))))))
+		budget -= n
+		var qid := id * 61 + qi * 7
+		var rot := _hash(qid, 1) * TAU
+		var heart := _offset(c, f, qx, qy)
+		items.append([qchunk, _item("town_props/well", c, f, qx, qy, unit * 1.15, rot, dctx.cell, biome, qid + 3, 0.0)])
+		var lan := _item("town_props/lantern", c, f, qx + 0.9, qy - 0.4, unit * 1.15, 0.0, dctx.cell, biome, qid + 5, float(LANTERN))
+		_face_neg_z(lan, lan.dir, heart)
+		items.append([qchunk, lan])
+		if level >= 4 and qi % 3 == 0:
+			var mkt := _fed(_item("commons/market", c, f, qx - 1.2, qy + 0.9, unit * 1.13, 0.0, dctx.cell, biome, qid + 4, flags), id)
+			mkt.face = heart
+			items.append([qchunk, mkt])
+		blocks.append([n, _dense_block(items, qchunk, dctx, c, f, unit, biome, flags, qx, qy, rot, n, 1.6, false, qid)])
+	return chunks
 
 
 # Square fields on a grid whose axis is `axis` (the first canal's bearing), `n` of them, the
@@ -1470,7 +1646,7 @@ func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array
 			var key := "early/cache" if float(g["stores_years"]) >= 0.08 else "early/cache_empty"
 			items.append([chunk, _item(key, c, f, ca * CAMP_STORE, sa * CAMP_STORE, unit, rot, cell, biome, id, 0)])
 	if g["hearth"]:
-		var off := -2.0 if int(g["level"]) == 3 or g.get("seat", false) else 0.0
+		var off := -2.0 if int(g["level"]) >= 3 or g.get("seat", false) else 0.0
 		items.append([chunk, _item("early/hearth", c, f, ca * off, sa * off, unit * 1.18, rot, cell, biome, id, HEARTH)])
 	var provision: int = g["provision"]
 	if provision != Provision.NONE:
@@ -1479,7 +1655,7 @@ func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array
 		var destination := CAMP_STORE if to_store and home == Home.CAMP else 0.0
 		if to_store and home == Home.VILLAGE:
 			# The first granary of the town layout (_village: ring + 0.95, behind the square).
-			var tier := maxi(clampi(int(g["level"]), 0, 3), _pop_tier(g))
+			var tier := mini(maxi(int(g["level"]), _pop_tier(g)), 3)
 			destination = -(1.55 + 0.24 * float([1, 4, 7, 11][tier]) + 0.95)
 		var start := destination + 2.8 * metres
 		var person := _item("early/" + model, c, f, ca * start, sa * start + 1.3 * metres, unit, rot, cell, biome, id, WALK)
@@ -2096,6 +2272,10 @@ func _on_land(items: Array, slot: String) -> Array:
 		it.trim_height = hi - minf(0.0, radial_low)
 		var xf := Transform3D(basis, base + it.dir * (it.trim_height + it.lift_m * it.scale))
 		var bounds := xf * model
+		if it.row:
+			# A world box round a turned house on a sphere is far wider than the house; its row's spacing
+			# keeps it off its neighbours, so it claims only its middle and still yields to everything else.
+			bounds = AABB(bounds.get_center() - bounds.size * ROW_CLAIM * 0.5, bounds.size * ROW_CLAIM)
 		var plot := it.key.begins_with("crop_field/")
 		var same_plot := plot and plots.has(it.dir)
 		if not same_plot and _solids.overlaps(bounds):

@@ -412,8 +412,16 @@ TEST_CASE("settlement levels follow the people, their land, their trade and how 
     g.survival.home = Home::Village;
     CHECK(level(60.0, 1.0, 0.0) == SettlementLevel::Village);       // even a small village looks settled
     CHECK(level(20000.0, 1.0, 0.0) > SettlementLevel::Hamlet);      // many people
-    CHECK(level(20000.0, 200.0, 2.0) > level(20000.0, 1.0, 0.0)); // long settled and trading: more built up
-    CHECK(level(0.95 * y.farm() / way_labour(Way::Farming), 300.0, 2.0) == SettlementLevel::Town);  // a full, old market
+    // The score only separates places below a village now, and a village home is one at least: age and trade no longer lift a place
+    // above it (a town is a rank, below).
+    CHECK(level(20000.0, 200.0, 2.0) == SettlementLevel::Village);
+    // A full, old market scores a village at most: a town is a rank now (Group::rank), earned by people and roles.
+    CHECK(level(0.95 * y.farm() / way_labour(Way::Farming), 300.0, 2.0) == SettlementLevel::Village);
+    g.rank = static_cast<int32_t>(SettlementLevel::Town);
+    CHECK(level(0.95 * y.farm() / way_labour(Way::Farming), 300.0, 2.0) == SettlementLevel::Town);
+    g.rank = static_cast<int32_t>(SettlementLevel::City);
+    CHECK(level(60.0, 1.0, 0.0) == SettlementLevel::City);
+    g.rank = 0;
     g.way = Way::Herding;
     g.survival.home = Home::Camp;
     CHECK(level(5000.0, 300.0, 2.0) == SettlementLevel::Hamlet);    // herders keep camps

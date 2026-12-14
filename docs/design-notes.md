@@ -80,6 +80,17 @@ Four sprints extended Part 2 together; current rules live in code and their repo
 - **Knowledge Travels.** Villages work out practices from their own trouble or hear of them along open routes, rivers included, and take them up only where they fit. A people's beliefs, speech and way of deciding grow from what befell it and whom it met.
 - **The weather's reach bounded the opening.** The opening's groups settled only within the known land's farthest reach, so every trouble they met was one the player's weather could answer. [The Whole Planet](sprints/the-whole-planet.md) removed that bound: groups now settle anywhere they can reach and live, and the known land follows them.
 
+### Towns and cities (built Dec 13, 2026)
+
+A village that grows becomes a town, a city and rarely a great city, under the name it had as a village. Rules and sources are in `sim/core/include/societas/sim/settlements.h`; the [Towns and Cities](sprints/towns-and-cities.md) report has the measurements.
+
+- **A settlement is a group that grows past one cell.** Food, trade and culture still work on the group; the cells it grows into are its land.
+- **Ranks follow people and roles.** Town: 5,000 people and one role; city: 20,000 and two; great city: 100,000 and three. The roles are market, port, seat of a chief, crossing and shrine. Sources: Bairoch (1988) for the urban threshold, de Vries (1984) and Chandler (1987) for cities, Modelski (2003) for great cities. Bend: a group is a whole district with its farmers, so the counts are the district's, not the walled town's.
+- **Each cell is harder to take than the last (Connie, Dec 13, 2026).** A footprint can reach 37 cells (three rings), but n cells ask 2,000 × n^1.5 people (settled area grows as people to the 2/3: Ortman et al. 2014), a town may hold only its first ring, a city its second and a great city its third, and no larger town may stand within 36 km × √n (Christaller's 1933 spacing). Not every place is bound to become a metropolis; most towns stay at one to seven cells.
+- **Decline leaves ruins.** A place that cannot fill its footprint gives up its outermost cell, one a year, and the empty quarter becomes a ruin. A rank falls only after ten years short.
+- **A market is made by years of trade.** A place becomes a market when its trade averaged over about fifteen years reaches 3,000 goods a year, and stays one while that year's trade or the average holds 2,000: merchants come to a market they know, and keep coming through quiet years. One busy year makes no town, and a run of quiet years unmakes none.
+- **The player may rename what the world named (Connie, Dec 13, 2026).** A place, a region, a volcano, a fault and a Great Person take a new name as a people does. The new name is the one used from then on, in tooltips and in what is written afterwards; what was written before keeps the old name, as history does.
+
 ### A wider world and breathing room
 
 Since [The Whole Planet](sprints/the-whole-planet.md), societies extend their known world as they settle: the land within 150 km of every lived-in place becomes known, and seafaring peoples can cross to other shores. The close-up view still covers only the land within 1,500 km of the homeland. The player should be able to zoom in anywhere the people have reached and see what is happening there (see the [December 13 playtest](reviews/playtest-2026-12-13.md)). Known and occupied are different: a forest, coast, or ocean can be explorable without a settlement.

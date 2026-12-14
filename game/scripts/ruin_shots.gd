@@ -185,7 +185,9 @@ func _view_ruin(m: Dictionary, dist: float, tilt: float, heading: float) -> Vect
 func _drain_layout() -> void:
 	var places = main.society_view.places
 	var t0 := Time.get_ticks_msec()
-	while (not places._jobs.is_empty() or places._slots.is_empty()) and Time.get_ticks_msec() - t0 < 120000:
+	# A snapshot waiting (_due, then _layout_due) is a layout not yet begun: the slots are the last one's.
+	while (not places._due.is_empty() or not places._layout_due.is_empty() or places._task >= 0 or not places._jobs.is_empty()
+			or places._slots.is_empty()) and Time.get_ticks_msec() - t0 < 120000:
 		await tree.process_frame
 
 
@@ -211,9 +213,9 @@ func _tip_shot(name: String, m: Dictionary, at: Vector3) -> void:
 
 func _causes() -> void:
 	await _drain_layout()
-	var names := ["raid", "war", "flood"]
+	var names := ["raid", "war", "flood", "decline"]
 	var tips := {}
-	for cause in 3:
+	for cause in 4:
 		var best: Dictionary = {}
 		for m in _marks():
 			if int(m["cause"]) == cause and int(m["stage"]) <= 2 and (best.is_empty() or float(m["age_years"]) < float(best["age_years"])):
@@ -534,7 +536,17 @@ func _check_once(label: String) -> void:
 func _check() -> void:
 	await _check_once("at the save")
 	var target := float(main.state["era_years"]) + 200.0
-	if await _advance_to(target):
+	var home: Vector3 = main.region_view.target
+	# Two centuries of a large world at the top speed take minutes of wall time; the limit only stops a hang.
+	if await _advance_to(target, 600.0):
+		# A war or an eruption that stopped time took the view to its place, and to orbit when the place
+		# lay outside the close-up: come back to where the check began, as a player would.
+		if not main.region_view.active:
+			main.region_view.enter(false)
+		_shared._camera(home, 0.0035, 0.0, 35.0)
+		# Lay the view out again from the state now: what stood before may be stale, and nothing is queued yet.
+		await _shared._settle()
+		main.society_view.sync(main.state)
 		await _check_once("200 years later")
 	else:
 		print("  FAIL the clock did not reach +200 years")

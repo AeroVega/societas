@@ -985,10 +985,13 @@ void SimRunner::publish(double tick_ms) {
                 hardship_change_ = {};
             }
             snap->publish_ms += ms_since(survey_start);
-            if (sim_->locked())
+            if (sim_->locked()) {
                 snap->settlement_levels = sim_->settlement_levels();
-            else
+                snap->settlement_footprints = sim_->settlement_footprints();
+            } else {
                 snap->settlement_levels.clear();
+                snap->settlement_footprints.clear();
+            }
             if (sim_->locked())
                 snap->people_looks = sim_->people_looks();
             else

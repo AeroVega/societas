@@ -274,6 +274,13 @@ TEST_CASE("a save from an older version is refused with a message") {
     auto legacy = sim.save();
     // No villages yet, so there are no variable-width goods ledgers.
     REQUIRE(sim.society().groups.empty());
+    ByteWriter towns;
+    sim.society().save_towns(towns);
+    legacy.resize(legacy.size() - towns.bytes().size());
+    legacy[8] = 29;
+    Simulation from_reach;
+    REQUIRE(from_reach.load(legacy.data(), legacy.size(), error));
+    CHECK(from_reach.state_hash() == hash);
     ByteWriter reach;
     sim.society().save_reach(reach);
     legacy.resize(legacy.size() - reach.bytes().size());

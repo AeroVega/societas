@@ -66,6 +66,8 @@ const VOICE_SECONDS := 9.0
 const VOICES_SHOWN := 3
 const RECURRING_MARKS_SHOWN := 3
 var _lands: MultiMeshInstance3D
+var _built_up: MultiMeshInstance3D    # Towns and Cities: a warm tint on the cells a town or city has grown into
+var _built_key := 0
 var _marks_mm: MultiMeshInstance3D
 var _cones: MultiMeshInstance3D     # Restless Ground: the volcanoes in and near the known land
 var _plumes: MultiMeshInstance3D    # and the steam over those that stir
@@ -100,19 +102,24 @@ var _recurring_focus_ms := 0
 var _voice_key_seen := -1         # the chronicles' change key last read
 var _names_ms := 0
 var _voice_labels: Array = []     # [{label: Control, anchor: Vector3, until: msec}]
+var _sight_list: Array = []       # Towns and Cities: the volcanoes, and the faults that broke, the pointer can name
+var _sight_points := PackedVector3Array()
 # Restless Ground: each volcano the peoples could know, a low cone on the
 # land (dark rock; fresh from an eruption, darker still), with a pale column
 # of steam over one that stirs. Faults have no mark: the ground looks the same
 # until it breaks.
 func _sync_ground(state: Dictionary) -> void:
 	var cones: Array = []
+	var broken: Array = []   # Towns and Cities: faults that have broken in the record, which the pointer can name
 	for g in state.get("ground_sights", []):
 		if g.get("eruption", false):
 			cones.append(g)
+		elif float(g.get("since_years", -1.0)) >= 0.0:
+			broken.append(g)
 	var close: bool = main.region_view.active
-	var key := "%d|%s|%.3f" % [cones.size(), str(close), _exaggeration()]
-	for g in cones:
-		key += "|%d:%s:%d" % [int(g["feature"]), str(g["stirring"]), int(float(g["since_years"]) / 10.0)]
+	var key := "%d|%d|%s|%.3f" % [cones.size(), broken.size(), str(close), _exaggeration()]
+	for g in cones + broken:
+		key += "|%d:%s:%d:%s" % [int(g["feature"]), str(g["stirring"]), int(float(g["since_years"]) / 10.0), String(g.get("name", ""))]
 	if key == _ground_key:
 		return
 	_ground_key = key
@@ -123,13 +130,16 @@ func _sync_ground(state: Dictionary) -> void:
 	for g in cones:
 		stirring += 1 if g["stirring"] else 0
 	pmm.instance_count = stirring
-	if cones.is_empty():
+	_sight_list = cones + broken
+	_sight_points = PackedVector3Array()
+	if _sight_list.is_empty():
 		return
 	var known: Array = _known()
 	var dirs := PackedVector3Array()
-	for g in cones:
+	for g in _sight_list:
 		dirs.append(g["direction"])
 	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
+	_sight_points = points
 	var base_km := 14.0 if close else 28.0
 	var p := 0
 	for i in cones.size():
@@ -261,6 +271,7 @@ func setup(main_node: Node) -> void:
 	# instead of overlapping opaque halo discs.
 	_lands = _disc_multimesh("PeoplesLand", 0.0)
 	_lands.visible = false
+	_built_up = _disc_multimesh("BuiltUp", 0.42)
 	_marks_mat = ShaderMaterial.new()
 	_marks_mat.shader = load("res://assets/shaders/far_mark.gdshader")
 	_marks_mm = _ring_multimesh("Marks", _marks_mat)
@@ -510,6 +521,7 @@ func _frame() -> void:
 	_sync_marks()
 	_move_traffic()
 	_fade_voices()
+	_fade_built_up()
 	if main.region_view.active and Time.get_ticks_msec() - _recurring_focus_ms >= 500:
 		_recurring_focus_ms = Time.get_ticks_msec()
 		_sync_recurring_voices(main.state)  # follow the close-up pivot even while paused
@@ -709,6 +721,54 @@ func _sync_settlements(state: Dictionary) -> void:
 	# cluster's huts stay for the globe view, and its medallion from orbit.
 	_settlement_mat.set_shader_parameter("huts_shown", 0.0 if places.active() else 1.0)
 	_lands.multimesh.instance_count = 0
+	_sync_built_up(close)
+
+
+# Towns and Cities: from the regional zoom in, each cell a place has grown into (and the cell it grew
+# from) wears a warm tint, so a town's footprint reads on the map. Rebuilt only when the cells change.
+func _sync_built_up(close: bool) -> void:
+	var mm := _built_up.multimesh
+	if not close:
+		_built_key = 0
+		if mm.instance_count != 0:
+			mm.instance_count = 0
+		return
+	var b: Dictionary = main.sim.get_built_up()
+	var cells: PackedVector3Array = b.cells
+	var key := hash([cells, b.levels, _exaggeration()])
+	if key == _built_key:
+		return
+	_built_key = key
+	if cells.is_empty():
+		mm.instance_count = 0
+		return
+	var dirs := PackedVector3Array()
+	var tint := PackedFloat32Array()
+	var seen := {}
+	for i in cells.size():
+		var own: Vector3 = b.own[i]
+		if not seen.has(own):
+			seen[own] = true
+			dirs.append(own)
+			tint.append(1.0)
+		dirs.append(cells[i])
+		tint.append(clampf(0.6 + 0.15 * float(int(b.levels[i]) - 3), 0.6, 1.0))
+	var known := _known()
+	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), true)
+	var lift := 90.0 * _exaggeration() / (_planet_km() * 1000.0)
+	mm.instance_count = dirs.size()
+	for i in dirs.size():
+		mm.set_instance_transform(i, _disc_at(points[i] if i < points.size() else dirs[i], BUILT_UP_KM, lift))
+		mm.set_instance_color(i, Color(0.95, 0.66, 0.30, tint[i]))
+
+
+# The tint is for the map: it fades out as the camera comes down to the houses it would hide.
+func _fade_built_up() -> void:
+	if _built_up.multimesh.instance_count == 0:
+		return
+	var mat := (_built_up.multimesh.mesh as CylinderMesh).material as StandardMaterial3D
+	var km: float = main.region_view.dist * _planet_km()
+	mat.albedo_color.a = 0.42 * smoothstep(BUILT_UP_FADE_KM.x, BUILT_UP_FADE_KM.y, km)
 
 
 # Sprint 13: the society's season (0, 1 and 2 grow, the harvest ends 2, 3 is
@@ -1767,8 +1827,47 @@ static func ruin_on(state: Dictionary, cell: int) -> Dictionary:
 
 # What a ruin is called, by how it ended: "Burned village" where the people stayed and rebuilt, "Village
 # left after a raid" or "Village left in war" where they went, "Old village site" for the flood's.
+# Towns and Cities: what the rename key would rename at a screen point: a place, a volcano or a
+# fault that broke, else the region of the land under it. {kind, id, where, name, what} (a NameKind,
+# as SimCore.rename takes it); empty when the pointer is on nothing it can name.
+func rename_target(screen: Vector2) -> Dictionary:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or not visible:
+		return {}
+	var close: bool = main.region_view.active
+	var hit := _nearest_settlement(cam, screen, 18.0 if close else 12.0)
+	if not hit.is_empty():
+		var g: Dictionary = main.sim.get_group(hit.id)
+		if not g.is_empty() and String(g.get("name", "")) != "":
+			return {"kind": 0, "id": int(g["id"]), "where": Vector3.UP, "name": String(g["name"]),
+				"what": "%s, in %s" % [String(g["name"]), String(g.get("place", ""))]}
+	var sight := _ground_sight_at(screen)
+	if not sight.is_empty():
+		return {"kind": 2 if sight.get("eruption", false) else 3, "id": int(sight["feature"]), "where": sight["direction"],
+			"name": String(sight["name"]), "what": EonFilm._sentence(String(sight["name"]))}
+	var dir: Vector3 = main.pick(screen)
+	if dir == Vector3.ZERO:
+		return {}
+	var r: Dictionary = main.sim.region_at(dir)
+	if r.is_empty():
+		return {}
+	return {"kind": 1, "id": int(r["id"]), "where": dir, "name": String(r["name"]),
+		"what": "%s: the land round the pointer, about 220 km across, as its places and its volcanoes are named" % String(r["name"])}
+
+
+func _ground_sight_at(screen: Vector2) -> Dictionary:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or _sight_list.is_empty() or _sight_points.size() != _sight_list.size():
+		return {}
+	var index := SimCore.nearest_point_on_screen(_sight_points, screen, cam.get_camera_transform(),
+		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, 16.0)
+	return _sight_list[index] if index >= 0 and index < _sight_list.size() else {}
+
+
 static func ruin_title(m: Dictionary) -> String:
 	match int(m.get("cause", 0)):
+		3:
+			return "Quarter left as the town shrank"
 		2:
 			return "Old village site"
 		1:
@@ -1791,6 +1890,15 @@ static func ruin_lines(m: Dictionary) -> Array:
 	if float(m.get("later_years", -1.0)) >= 0.0 and String(m.get("later_people_name", "")) != "":
 		lines.append("Later, %s settled beside it in year %d" % [m["later_people_name"], Game.part2_year(float(m["later_years"]))])
 	return lines
+
+
+# A place's roles (the towns::Role bits: market, port, chief's seat, crossing, shrine) as words.
+static func roles_words(bits: int) -> String:
+	var out: Array = []
+	for i in ROLE_NAMES.size():
+		if bits & (1 << i):
+			out.append(ROLE_NAMES[i])
+	return ", ".join(out)
 
 
 # Quiet markers are independent of settlement labels and open a role's history.
@@ -2104,6 +2212,9 @@ func _sync_river_preview(state: Dictionary) -> void:
 # --- Sprint 9: pins where time stopped, and what the pointer is over --------------------------
 
 const HUNGER_MARK := Color(0.95, 0.36, 0.28)
+const BUILT_UP_FADE_KM := Vector2(70.0, 200.0)   # camera distances over which the tint fades in
+const BUILT_UP_KM := 12.5   # a built-up cell's tint (a disc about a hex cell wide)
+const ROLE_NAMES := ["market", "port", "chief's seat", "crossing", "shrine"]   # towns::Role bits, low to high
 const RUIN_RING := Color(0.80, 0.76, 0.68)          # weathered stone, desaturated: unlike a settlement's warm disc or a trouble badge
 const RUIN_RING_BURNED := Color(0.62, 0.57, 0.52)   # darker where fire took it
 const RUIN_RING_FLOOD := Color(0.72, 0.78, 0.80)    # a little cooler where the water did
@@ -2285,12 +2396,22 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 			return {}
 		var way: int = int(g.get("way", 0))
 		var level := int(g.get("level", 2))
-		var kind: String = ["Farmsteads", "Hamlet", "Village", "Town"][clampi(level, 0, 3)] if way == 1 			else ("Herders' camp" if way == 2 else "Band of foragers")
+		var kind: String = ["Farmsteads", "Hamlet", "Village", "Town", "City", "Great city"][clampi(level, 0, 5)] if way == 1 			else ("Herders' camp" if way == 2 else "Band of foragers")
 		if g.has("home"):
 			kind = ["", "Mobile band", "Seasonal camp", "Village"][int(g["home"])]
-			if int(g["home"]) == PlacesView.Home.VILLAGE and level == 3:
-				kind = "Town"
-		var lines: Array = ["%s of %s · %s people" % [kind, names.get(int(g["people"]), "?"), Part2Hud.num(g["population"])]]
+			if int(g["home"]) == PlacesView.Home.VILLAGE and level >= 3:
+				kind = ["Town", "City", "Great city"][clampi(level - 3, 0, 2)]
+		var people_name: String = names.get(int(g["people"]), "?")
+		var pop_text := "%s people" % Part2Hud.num(g["population"])
+		var roles := roles_words(int(g.get("roles", 0)))
+		var lines: Array = []
+		var place_name := String(g.get("name", ""))
+		if place_name != "":
+			# The title says "Paikain, a city of the Tavi" (names hold "the Tavi"); the line its people and roles.
+			lines.append(pop_text + (" · " + roles if roles != "" else ""))
+			lines.append(EonFilm._sentence(String(g.get("place", ""))) + Controls.text(" · {rename}: rename"))
+		else:
+			lines.append("%s of %s · %s" % [kind, people_name, pop_text])
 		if float(g.get("hunger", 0.0)) > 0.1:
 			lines.append("Hungry now")
 		else:
@@ -2299,7 +2420,8 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 			lines.append("Homes uphill in this district since year %d" % (Game.part2_year(float(g.get("above_flood_years", 0.0)))))
 		lines.append_array(TradeView.village_lines(g, so, main.sim.get_economy(int(g["id"]))))  # sprint 11: what they make and trade
 		return {"people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
-			"title": EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
+			"title": ("%s, %s %s of %s" % [place_name, "an" if kind.to_lower().begins_with("a") else "a", kind.to_lower(), people_name]) if place_name != ""
+				else EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
 	if Game.settings.show_routes:
 		# Sprint 11: a trade route under the pointer.
 		var trade_tip: Dictionary = trade.hover_info(screen, cam, so)
@@ -2318,6 +2440,17 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 						tip["focus"] = {"path": pts, "colour": Color(hot.lerp(Color.WHITE, 0.35), 0.92), "width_km": (1.6 if main.region_view.active else 4.0)}
 					return tip
 				prev = p
+	# Towns and Cities: a volcano, or a fault that broke, by its name.
+	var sight := _ground_sight_at(screen)
+	if not sight.is_empty():
+		var lines: Array = []
+		if sight.get("stirring", false):
+			lines.append("Its signs are showing")
+		var since := float(sight.get("since_years", -1.0))
+		if since >= 0.0:
+			lines.append(("Last erupted %d years ago" if sight.get("eruption", false) else "Last broke %d years ago") % int(since))
+		lines.append(Controls.text("{rename}: rename"))
+		return {"icon": "volcano", "colour": Color(1.0, 0.62, 0.35), "title": EonFilm._sentence(String(sight.get("name", ""))), "lines": lines}
 	# Ground the player reshaped (sprint 10).
 	var land_tip := land_info(main.pick(screen))
 	if not land_tip.is_empty():

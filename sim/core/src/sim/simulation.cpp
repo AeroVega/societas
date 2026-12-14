@@ -1,4 +1,5 @@
 #include "societas/sim/simulation.h"
+#include "societas/sim/settlements.h"
 #include "societas/sim/start.h"
 
 #include <algorithm>
@@ -547,6 +548,10 @@ void Simulation::apply(const Command &raw) {
             break;
         case CommandType::RenamePeople:
             rename_people(command.speed_index, command.text);
+            break;
+        case CommandType::Rename:
+            if (command.act >= 0 && command.act <= kLastNameKind)
+                rename(static_cast<NameKind>(command.act), command.speed_index, command.brush.center, command.text);
             break;
         case CommandType::ShapeLand:
             shape_land(command.brush.center, command.brush.kind != BrushKind::Lower, command.brush.strength);
@@ -1226,6 +1231,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         const Orbit o = orbit();
         climate_->freeze(species_.emerged_years, drivers(o));
         build_society_world();
+        name_places(society_, config_.seed);  // a game from before the names: every place gets its own
     }
     bump_eon_serial();
     aerosols_.clear();  // pictures of the air regrow from the fate within a second
@@ -1575,6 +1581,7 @@ void Simulation::build_society_world() {
     }
     society_world_.set_ground(ground_, society_.ground_marks);
     society_world_.set_overburden(society_);
+    society_world_.set_names(society_.names);
     settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world
 }
 
@@ -1679,6 +1686,16 @@ std::vector<int32_t> Simulation::settlement_levels() {
     out.reserve(society_.groups.size());
     for (const Group &g : society_.groups)
         out.push_back(static_cast<int32_t>(settlement_level(g, society_world_.land(g.cell), era_years_)));
+    return out;
+}
+
+std::vector<int32_t> Simulation::settlement_footprints() const {
+    std::vector<int32_t> out;
+    for (size_t i = 0; i < society_.groups.size(); ++i)
+        for (const int32_t c : society_.groups[i].extent) {
+            out.push_back(static_cast<int32_t>(i));
+            out.push_back(c);
+        }
     return out;
 }
 
@@ -1875,6 +1892,73 @@ void Simulation::rename_people(int32_t id, const std::string &raw) {
     entry.title = "Renamed";
     entry.text = "You call " + before + " the " + name + ".";
     entry.people = id;
+    society_.add(entry);
+}
+
+void Simulation::rename(NameKind kind, int32_t id, const Vec3 &where, const std::string &raw) {
+    if (!locked() || !society_world_.ready()) return;
+    const std::string name = clean_name(raw);
+    if (name.empty()) return;
+    RecordEntry entry;
+    entry.years = era_years_;
+    entry.kind = RecordKind::Named;
+    entry.title = "Renamed";
+    std::string before;
+    switch (kind) {
+        case NameKind::Place: {
+            Group *g = society_.group(id);
+            if (!g || name == g->name) return;
+            before = g->name.empty() ? g->place : g->name;
+            g->name = name;
+            g->renamed = true;
+            entry.people = g->people;
+            entry.has_place = true;
+            entry.place = grid_->center(g->cell);
+            break;
+        }
+        case NameKind::Region: {
+            if (!std::isfinite(where.x) || !std::isfinite(where.y) || !std::isfinite(where.z) || length(where) < 1e-9) return;
+            const int32_t region = region_at(where);
+            before = region_name(config_.seed, where, &society_.names);
+            if (name == before) return;
+            society_.names.regions[region] = name;
+            // The places of the region take the new name; what was written before keeps the old.
+            for (Group &g : society_.groups)
+                if (region_at(grid_->center(g.cell)) == region) {
+                    const size_t at = g.place.rfind(before);
+                    if (at != std::string::npos) g.place.replace(at, before.size(), name);
+                }
+            entry.has_place = true;
+            entry.place = normalize(where);
+            break;
+        }
+        case NameKind::Volcano:
+        case NameKind::Fault: {
+            const GroundMap *g = ground();
+            const bool volcano = kind == NameKind::Volcano;
+            if (!g || id < 0 || id >= static_cast<int32_t>(volcano ? g->volcanoes.size() : g->faults.size())) return;
+            const UpheavalKind uk = volcano ? UpheavalKind::Eruption : UpheavalKind::Quake;
+            before = feature_name(*g, config_.seed, uk, id, &society_.names);
+            if (name == before) return;
+            society_.names.features[NameBook::feature_key(static_cast<int32_t>(uk), id)] = name;
+            entry.has_place = true;
+            entry.place = g->where(uk, id);
+            break;
+        }
+        case NameKind::Person: {
+            if (id < 0 || id >= static_cast<int32_t>(society_.lives.size())) return;
+            GreatPerson &p = society_.lives[static_cast<size_t>(id)];
+            if (name == p.name) return;
+            before = p.name;
+            p.name = name;
+            society_.names.lives[id] = name;
+            entry.has_place = true;
+            entry.place = grid_->center(p.cell);
+            break;
+        }
+    }
+    society_world_.set_names(society_.names);
+    entry.text = "You call " + before + " " + name + ".";
     society_.add(entry);
 }
 

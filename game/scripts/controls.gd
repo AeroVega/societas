@@ -65,6 +65,7 @@ const _PANELS := [
 	["toggle_interface", "Views and panels", "Hide or restore the interface", ["F10"], []],
 	["quicksave", "Game", "Quicksave", ["F5"], []],
 	["quickload", "Game", "Quickload", ["F9"], []],
+	["rename", "Game", "Rename what the pointer is on: a place, a volcano or fault, the land (age of life)", ["R"], []],
 	["developer_mode", "Game", "Developer mode", ["F7"], []],
 ]
 

@@ -233,9 +233,64 @@ std::string people_name(uint64_t seed, int32_t id) { return make_name(seed, 0x9E
 
 std::string person_name(uint64_t seed, uint64_t key) { return make_name(seed, 0x7E50000000ull ^ key, 2, 2); }
 
-std::string region_name(uint64_t seed, const Vec3 &dir) {
-    const int region = HexGrid::get(kRegionLevel)->cell_at(normalize(dir));
+std::string place_name(uint64_t seed, int32_t people, int32_t group) {
+    return make_name(seed, 0x91ACE00000000ull ^ (static_cast<uint64_t>(people) << 32) ^ static_cast<uint64_t>(group), 2, 3);
+}
+
+int32_t region_at(const Vec3 &dir) { return HexGrid::get(kRegionLevel)->cell_at(normalize(dir)); }
+
+std::string region_name(uint64_t seed, const Vec3 &dir, const NameBook *book) {
+    const int32_t region = region_at(dir);
+    if (book) {
+        const auto it = book->regions.find(region);
+        if (it != book->regions.end()) return it->second;
+    }
     return make_name(seed, 0x2E61000000ull + static_cast<uint64_t>(region), 2, 3);
+}
+
+void NameBook::save(ByteWriter &w) const {
+    w.put(static_cast<uint32_t>(regions.size()));
+    for (const auto &[k, v] : regions) {
+        w.put(k);
+        w.put_string(v);
+    }
+    w.put(static_cast<uint32_t>(features.size()));
+    for (const auto &[k, v] : features) {
+        w.put(k);
+        w.put_string(v);
+    }
+    w.put(static_cast<uint32_t>(lives.size()));
+    for (const auto &[k, v] : lives) {
+        w.put(k);
+        w.put_string(v);
+    }
+}
+
+bool NameBook::load(ByteReader &r) {
+    regions.clear();
+    features.clear();
+    lives.clear();
+    const int region_cells = HexGrid::get(kRegionLevel)->cell_count();
+    uint32_t n = 0;
+    if (!r.get(n) || n > static_cast<uint32_t>(region_cells)) return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        int32_t k = 0;
+        std::string v;
+        if (!r.get(k) || k < 0 || k >= region_cells || !r.get_string(v, 256) || v.empty() || !regions.emplace(k, v).second) return false;
+    }
+    if (!r.get(n) || n > 1u << 20) return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        int64_t k = 0;
+        std::string v;
+        if (!r.get(k) || k < 0 || !r.get_string(v, 256) || v.empty() || !features.emplace(k, v).second) return false;
+    }
+    if (!r.get(n) || n > 1u << 20) return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        int32_t k = 0;
+        std::string v;
+        if (!r.get(k) || k < 0 || !r.get_string(v, 256) || v.empty() || !lives.emplace(k, v).second) return false;
+    }
+    return true;
 }
 
 // --- Helpers ----------------------------------------------------------------------------------
@@ -1506,6 +1561,11 @@ LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const st
     for (const Group &g : groups) {
         if (g.cell < 0 || g.cell >= grid.cell_count() || g.population <= 0.0) continue;
         reach.push_back({g.cell, g.people, landuse::kOwn});
+        for (const int32_t c : g.extent) {  // Towns and Cities: the footprint's cells, and the land beside them
+            reach.push_back({c, g.people, landuse::kOwn});
+            for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e)
+                if (land(grid.neighbor(e))) reach.push_back({grid.neighbor(e), g.people, landuse::kReach});
+        }
         ring1.clear();
         for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
             const int k = grid.neighbor(e);

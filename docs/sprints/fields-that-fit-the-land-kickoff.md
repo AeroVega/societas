@@ -8,7 +8,7 @@ From the air, a farming people's land looks farmed: long strips running back fro
 
 ## When to start
 
-After [No Visible Hexes](no-visible-hexes-kickoff.md) (where things sit inside a cell) and [Towns and Cities](towns-and-cities-kickoff.md) (a settlement's footprint) have landed.
+After [No Visible Hexes](no-visible-hexes-kickoff.md) (where things sit inside a cell) and [Towns and Cities](towns-and-cities.md) (a settlement's footprint) have landed.
 
 ## Start from the current game
 

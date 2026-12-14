@@ -57,10 +57,10 @@ inline int pop_tier_of(double pop) {
 }
 
 inline int residential_count_of(int level, double pop, int way) {
-    const int tier = std::max(std::clamp(level, 0, 3), pop_tier_of(pop));
+    const int tier = std::max(std::clamp(level, 0, 5), pop_tier_of(pop));
     const double p = std::max(pop, 950.0);
     const int extra = std::min(15, static_cast<int>(std::floor(std::log(p / 950.0) * 5.5)));
-    static constexpr int kBase[4] = {1, 4, 7, 11};
+    static constexpr int kBase[6] = {1, 4, 7, 11, 15, 19};  // matches PlacesView.HOMES_BASE
     return std::max(1, kBase[tier] + extra - (way == 0 ? 1 : 0));
 }
 
@@ -811,6 +811,8 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
         core::fnv1a(gh, &g.survival.cache_cell, sizeof(g.survival.cache_cell));
         core::fnv1a(gh, &culture_sig, sizeof(culture_sig));
         core::fnv1a(gh, &res_count, sizeof(res_count));
+        // Towns and Cities: the quarters laid on the cells a place has grown into (PlacesView._quarters).
+        for (const int32_t ec : g.extent) core::fnv1a(gh, &ec, sizeof(ec));
 
         // Style sig from snap->people_looks
         core::fnv1a(gh, &g.people, sizeof(g.people));
@@ -866,7 +868,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
                 vd = ov->second.normalized();
             else
                 vd = default_village_dir(*s.grid, g, cells);
-            towns.push_back(TownInfo{vd, g.id, std::max(std::clamp(level, 0, 3), ptier)});
+            towns.push_back(TownInfo{vd, g.id, std::max(std::clamp(level, 0, 5), ptier)});
         }
     }
 
@@ -1246,8 +1248,8 @@ Dictionary SimCore::ruin_placement(const Vector3 &mark_dir, int mark_cell, int r
     std::vector<LivingTown> living;
     living.reserve(so.groups.size());
     if (s.has_planet && s.grid) {
-        static constexpr double kTierReach[4] = {1.55 + 0.24 * 1.0, 1.55 + 0.24 * 4.0, 1.55 + 0.24 * 7.0,
-                                                 1.55 + 0.24 * 11.0};
+        static constexpr double kTierReach[6] = {1.55 + 0.24 * 1.0,  1.55 + 0.24 * 4.0,  1.55 + 0.24 * 7.0,
+                                                 1.55 + 0.24 * 11.0, 1.55 + 0.24 * 15.0, 1.55 + 0.24 * 19.0};
         for (size_t i = 0; i < so.groups.size(); ++i) {
             const core::Group &g = so.groups[i];
             if (g.survival.mobile()) continue;
@@ -1257,7 +1259,7 @@ Dictionary SimCore::ruin_placement(const Vector3 &mark_dir, int mark_cell, int r
             else
                 vp = default_village_dir(*s.grid, g, cells);
             const int lvl = i < s.settlement_levels.size() ? s.settlement_levels[i] : 2;
-            const int tier = std::max(std::clamp(lvl, 0, 3), pop_tier_of(g.population));
+            const int tier = std::max(std::clamp(lvl, 0, 5), pop_tier_of(g.population));
             const double reach = kTierReach[tier] + (g.way == core::Way::Farming ? 4.2 : 2.6);
             living.push_back(LivingTown{vp, reach});
         }
