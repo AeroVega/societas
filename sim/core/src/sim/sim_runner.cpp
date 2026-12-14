@@ -160,6 +160,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     if (sim.locked()) {
         s->score = score_now(sim.society(), sim.era_years());
         s->rivers = sim.society_view_cached().rivers;
+        s->crossings = sim.society_view_cached().crossings;
         const auto &world = sim.society_world();
         for (const auto &g : s->society.groups) {
             s->river_homes.push_back(world.drainage().river(g.cell));

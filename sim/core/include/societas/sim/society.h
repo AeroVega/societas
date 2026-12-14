@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "societas/climate/weather.h"
@@ -12,6 +13,7 @@
 #include "societas/sim/land_tools.h"
 #include "societas/sim/people.h"
 #include "societas/sim/chronicles.h"
+#include "societas/sim/crossings.h"
 #include "societas/sim/myths.h"
 #include "societas/sim/peoples.h"
 #include "societas/sim/river_tool.h"
@@ -391,6 +393,21 @@ public:
         double days = -1.0;
     };
     LandWay land_way(int from, int to);
+    // River crossings (sim/crossings.h). The search for goods charges a crossing where a path
+    // goes in from one bank of a river and out to the other. `services` holds the ferries and
+    // bridges of the network being searched (none: fords and raft crossings only).
+    void set_crossing_services(const CrossingServices *services) {
+        services_ = services;
+        crossing_days_.clear();
+    }
+    // How a river can be crossed at a river cell, and the days it takes.
+    CrossingKind crossing_kind(int cell, const CrossingServices *services) const;
+    double crossing_days(int cell, CrossingKind kind) const;
+    // Days added to a step between two neighbouring cells that crosses a river (0 where it does not).
+    double crossing_extra(int from, int to) const;
+    // The crossings along a path's land edges, in path order.
+    std::vector<RiverCrossing> crossings_along(const std::vector<int32_t> &path, const std::vector<TravelMode> &modes,
+                                               const CrossingServices *services) const;
     // Planetwide: the region (a cell of the level-kRegionLevel grid, about
     // 220 km across on an Earth-sized planet) a cell lies in (cached).
     int32_t region_of(int cell) const;
@@ -410,6 +427,8 @@ public:
     std::vector<Landfall> sea_reach(int from, double max_days);
 
 private:
+    const CrossingServices *services_ = nullptr;
+    mutable std::unordered_map<int32_t, double> crossing_days_;  // by river cell, for the services set
     std::map<int, double> overburden_;
     uint64_t generation_ = 0;
     std::shared_ptr<const HexGrid> grid_;
@@ -582,6 +601,8 @@ struct Society {
     NameBook names;
     void save_towns(ByteWriter &w) const;
     bool load_towns(ByteReader &r, int cells);
+    void save_bridges(ByteWriter &w) const;
+    bool load_bridges(ByteReader &r, int cells);
     bool towns_quiet = false;  // not saved: a game from before the ranks works them out without a word
     SharedFire shared_fire;
     Flame flame;
@@ -681,6 +702,8 @@ struct Society {
     // take along it, and a storm spell forced on every sea crossing (tests and captures).
     std::vector<TradeLink> links;
     std::vector<Route> routes;
+    // The bridges peoples built over rivers (save version 31).
+    std::vector<Bridge> bridges;
     int32_t next_route = 0;
     double storm_until = -1.0;
     double links_years = -1.0;      // when the network was last worked out (-1: never)
@@ -807,6 +830,8 @@ struct SocietyView {
         RiverPassage passage = RiverPassage::Dry;
     };
     std::vector<River> rivers;
+    // River crossings (sim/crossings.h): where the open routes cross a river, and the bridges peoples built.
+    std::vector<RouteCrossing> crossings;
 };
 void build_society_view(SocietyView &view, const Society &s, SocietyWorld &world, double now_years);
 void refresh_trade_geography(Society &s, SocietyWorld &world, const Species &species, double now);

@@ -311,6 +311,8 @@ public:
                                           double near_plane, double px, const godot::Vector3 &ray_origin,
                                           const godot::Vector3 &ray_dir, double ray_angle) const;
     godot::Array get_sea_landings() const;
+    // River crossings (sim/crossings.h): where open routes cross a river and every bridge, as the simulation has them.
+    godot::Array get_river_crossings() const;
     godot::PackedFloat32Array harbour_bearings(const godot::Vector3 &site_dir, double planet_km, double max_km) const;
     godot::Array get_trade_road_edges() const;
     godot::Dictionary build_territory_meshes(const godot::Vector3 &center, double radius_km, double exaggeration,

@@ -150,6 +150,7 @@ struct Snapshot {
     std::vector<EventView> events;
     ScoreSample score;
     std::vector<SocietyView::River> rivers;
+    std::vector<RouteCrossing> crossings;  // where routes cross rivers, and the bridges (sim/crossings.h)
     std::vector<bool> fishing_water;
     std::vector<bool> river_homes;  // same order as society.groups
     int preview_tool = -1;       // the tool previewed (-1: none; 2: moving a river)

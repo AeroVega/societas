@@ -231,6 +231,7 @@ var _route_mat: ShaderMaterial
 var _settlement_mat: ShaderMaterial
 var _marks_mat: ShaderMaterial
 var trade: TradeView               # sprint 11: goods routes and boats
+var crossings: CrossingView        # where routes cross rivers: fords, ferries and bridges
 var places: PlacesView             # sprint 13: the villages, harbours, roads and ruins as models
 var people_look := PeopleLook.new() # each people's colours and forms, and the textures the shaders read (people_look.gd)
 const CLUSTER_W := 256                  # cluster_look: per settlement instance (snapshot group order), wall then roof colour
@@ -333,6 +334,10 @@ func setup(main_node: Node) -> void:
 	trade = TradeView.new()
 	add_child(trade)
 	trade.setup(main, self)
+	# River crossings: the fords, ferries and bridges the simulation says the routes use.
+	crossings = CrossingView.new()
+	add_child(crossings)
+	crossings.setup(main, self)
 	# Sprint 13: places and the land's scenery drawn with models made in Blender.
 	places = PlacesView.new()
 	add_child(places)
@@ -426,6 +431,8 @@ func clear() -> void:
 	_voice_key_seen = -1
 	if trade:
 		trade.clear()
+	if crossings:
+		crossings.clear()
 	people_look.clear()
 	if places:
 		places.clear()
@@ -1007,6 +1014,7 @@ func apply_view_settings() -> void:
 	_overlay.visible = visible and Game.settings.show_labels and not main.interface_hidden
 	_traffic.visible = Game.settings.show_routes
 	trade.set_routes_visible(Game.settings.show_routes)
+	crossings.set_routes_visible(Game.settings.show_routes)
 	_route_mat.set_shader_parameter("show_routes", Game.settings.show_routes)
 	if not Game.settings.show_routes:
 		set_focus({})

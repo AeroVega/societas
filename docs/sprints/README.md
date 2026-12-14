@@ -2,6 +2,7 @@
 
 ## Reports
 
+- [River Crossings](river-crossings.md)
 - [No Visible Hexes](no-visible-hexes.md)
 - [Fields That Fit the Land](fields-that-fit-the-land.md)
 - [Rivers at True Scale](rivers-at-true-scale.md)
