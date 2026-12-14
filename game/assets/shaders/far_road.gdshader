@@ -6,6 +6,7 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_never, blend_mix;
 
 global uniform float u_zoom_blend;
+global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
 
 uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
 uniform float day_night = 1.0;
@@ -28,7 +29,7 @@ void vertex() {
 	} else {
 		vec4 wp = MODEL_MATRIX * vec4(VERTEX, 1.0);
 		v_world_pos = wp.xyz;
-		v_up = normalize(v_world_pos);
+		v_up = normalize(v_world_pos + u_world_origin);
 		v_uv = UV;
 		v_paved = COLOR.a;
 	}

@@ -39,11 +39,12 @@ func directions() -> Array:
 	var f: Array = RegionView.frame_at(at)
 	var p := at
 	var eps := 0.002 * at.length()
-	if cam.is_position_behind(p):
+	var rig: CameraRig = main.rig
+	if rig.behind(p):
 		return []
-	var s0 := cam.unproject_position(p)
-	var n := cam.unproject_position(p + (f[1] as Vector3) * eps) - s0
-	var e := cam.unproject_position(p + (f[2] as Vector3) * eps) - s0
+	var s0 := rig.screen_point(p)
+	var n := rig.screen_point(p + (f[1] as Vector3) * eps) - s0
+	var e := rig.screen_point(p + (f[2] as Vector3) * eps) - s0
 	if n.length() < 1e-3 or e.length() < 1e-3:
 		return []
 	return [n.normalized(), e.normalized()]

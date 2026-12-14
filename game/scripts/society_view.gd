@@ -1839,7 +1839,7 @@ func _ground_sight_at(screen: Vector2) -> Dictionary:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or _sight_list.is_empty() or _sight_points.size() != _sight_list.size():
 		return {}
-	var index := SimCore.nearest_point_on_screen(_sight_points, screen, cam.get_camera_transform(),
+	var index := SimCore.nearest_point_on_screen(_sight_points, screen, main.rig.view_transform(),
 		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, 16.0)
 	return _sight_list[index] if index >= 0 and index < _sight_list.size() else {}
 
@@ -2142,13 +2142,14 @@ static func pointer_ray(cam: Camera3D, screen: Vector2) -> Array:
 	return [cam.project_ray_origin(screen), cam.project_ray_normal(screen), 1.0 / f]
 
 
-func _screen_point(cam: Camera3D, at: Vector3) -> Vector2:
-	if cam.is_position_behind(at):
+func _screen_point(_cam: Camera3D, at: Vector3) -> Vector2:
+	var rig: CameraRig = main.rig
+	if rig.behind(at):
 		return Vector2(-1e9, -1e9)
-	var to_cam := cam.global_position - at
+	var to_cam := rig.eye() - at
 	if at.normalized().dot(to_cam.normalized()) < -0.05:
 		return Vector2(-1e9, -1e9)
-	return cam.unproject_position(at)
+	return rig.screen_point(at)
 
 
 # The river tool's preview: where the river would run, and the bed that would dry.
@@ -2322,7 +2323,7 @@ func ruin_at(screen: Vector2) -> Dictionary:
 	var points := _site_points if close else _mark_points
 	if marks.is_empty() or cam == null:
 		return {}
-	var index := SimCore.nearest_point_on_screen(points, screen, cam.get_camera_transform(),
+	var index := SimCore.nearest_point_on_screen(points, screen, main.rig.view_transform(),
 		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, 15.0 if close else 10.0)
 	if index < 0 or index >= marks.size():
 		return {}
@@ -2331,7 +2332,7 @@ func ruin_at(screen: Vector2) -> Dictionary:
 
 
 func _nearest_settlement(cam: Camera3D, screen: Vector2, distance: float) -> Dictionary:
-	return main.sim.nearest_settlement_on_screen(screen, cam.get_camera_transform(),
+	return main.sim.nearest_settlement_on_screen(screen, main.rig.view_transform(),
 		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, distance)
 
 

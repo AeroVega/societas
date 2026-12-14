@@ -5,7 +5,8 @@
 #   {"shot": "name", "at": "largest"|"group:<id>"|"tier:<level>"|"far"|"latlon:<lat>,<lon>",
 #    "dist": 0.003, "heading": 0.35, "tilt": 40}
 #   {"pan": "name", "at": ..., "dist": ..., "px": [6, 0], "frames": 90}   steadiness while panning
-#   {"zoom": "name", "at": ..., "from": 0.0004, "frames": 120}            steadiness while zooming in
+#   {"zoom": "name", "at": ..., "from": 0.0004, "frames": 120, "steps": 0.06, "toward": [0.7, 0.4]}
+#                                     steadiness while zooming in (toward a screen point, as the wheel does)
 # Steadiness: a fixed ground point is projected each frame. Its screen motion
 # should be smooth, so the RMS of its second difference (px) measures shake.
 extends "res://scripts/world_close_shots.gd"
@@ -132,22 +133,39 @@ func _steadiness(label: String, step: Dictionary, zooming: bool) -> void:
 	var frames := int(step.get("frames", 90))
 	var points := PackedVector2Array()
 	var cams := PackedVector3Array()
+	# Even frames, so time-based easing and per-frame input agree.
+	Engine.max_fps = 30
 	for i in frames:
 		if zooming:
-			rig.zoom(0.06)
+			var toward := Vector3.ZERO
+			if step.has("toward"):
+				var frac: Array = step.toward
+				toward = rig.pick(Vector2(WIDTH * float(frac[0]), HEIGHT * float(frac[1])))
+			rig.zoom(float(step.get("steps", 0.06)), toward)
 		else:
 			rig.pan(Vector2(float(px[0]), float(px[1])))
 		await tree.process_frame
-		points.append(rig.camera.unproject_position(anchor))
-		cams.append(rig.camera.global_position)
-		if i == frames / 2:
-			await _shoot(label)
+		points.append(rig.screen_point(anchor))
+		cams.append(rig.eye())
+	await _shoot(label)
+	Engine.max_fps = 0
+	# Only while the point is on screen: off to the side perspective magnifies everything.
 	var sum := 0.0
 	var worst := 0.0
+	var counted := 0
+	var screen := Rect2(0, 0, WIDTH, HEIGHT)
 	for i in range(2, points.size()):
+		if not (screen.has_point(points[i]) and screen.has_point(points[i - 1]) and screen.has_point(points[i - 2])):
+			continue
 		var j: float = (points[i] - 2.0 * points[i - 1] + points[i - 2]).length()
 		sum += j * j
 		worst = maxf(worst, j)
-	var rms := sqrt(sum / maxf(points.size() - 2, 1))
+		counted += 1
+	var trace := FileAccess.open(out_dir.path_join(label + "_trace.tsv"), FileAccess.WRITE)
+	trace.store_line("frame\tx\ty\teye_km")
+	for i in points.size():
+		trace.store_line("%d\t%.3f\t%.3f\t%.4f" % [i, points[i].x, points[i].y, (cams[i].length() - 1.0) * 6371.0])
+	trace.close()
+	var rms := sqrt(sum / maxf(counted, 1))
 	_report.append({"steadiness": label, "rms_px": rms, "worst_px": worst, "end_dist": rig.dist})
-	print("PLAYTEST steadiness ", label, " rms %.3f px worst %.3f px end dist %.7f" % [rms, worst, rig.dist])
+	print("PLAYTEST steadiness ", label, " rms %.3f px worst %.3f px over %d frames end dist %.7f" % [rms, worst, counted, rig.dist])

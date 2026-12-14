@@ -412,8 +412,8 @@ func _update_streaming(sync_all: bool) -> void:
 
 	var rig: CameraRig = main.rig
 	var cam: Camera3D = rig.camera if rig != null else null
-	var cam_pos := cam.global_position if cam != null and cam.is_inside_tree() else rig.target * (1.0 + rig.dist)
-	var frustum := cam.get_frustum() if cam != null and cam.is_inside_tree() else []
+	var cam_pos := rig.eye() if cam != null and cam.is_inside_tree() else rig.target * (1.0 + rig.dist)
+	var frustum := rig.frustum() if cam != null and cam.is_inside_tree() else []
 	var use_frustum := frustum.size() == 6 and not sync_all
 	var split_factor := float(GraphicsQuality.value("tile_split"))
 	var disp_margin := Globe.EXAGGERATION * 0.002 + 0.02
@@ -814,7 +814,7 @@ func _sync_rain() -> void:
 			var dir: Vector3 = rains[i]["direction"]
 			var f := frame_at(dir)
 			var basis := Basis(f[2], f[0], -(f[1] as Vector3))
-			node.global_transform = Transform3D(basis, dir.normalized() * (1.0 + RAIN_TOP))
+			node.transform = Transform3D(basis, dir.normalized() * (1.0 + RAIN_TOP))
 
 
 const RAIN_TOP := 0.011

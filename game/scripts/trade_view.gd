@@ -529,7 +529,7 @@ func _move(delta: float) -> void:
 	if rk != _ranges_key:
 		_set_ranges()
 	var cam: Camera3D = main.rig.camera
-	var cp := cam.global_position if cam != null else Vector3.ZERO
+	var cp: Vector3 = main.rig.eye() if cam != null else Vector3.ZERO
 	var forward_axis := cam.global_basis.z if cam != null else Vector3.ZERO
 	var show_dots := _lines.visible
 	if not running and drive < 0.0 and _last_move_phase == _phase and _last_move_serial == _move_serial \
@@ -542,7 +542,7 @@ func _move(delta: float) -> void:
 	_last_move_serial = _move_serial
 	_last_move_rk = rk
 	_last_move_dots = show_dots
-	var planes: Array[Plane] = cam.get_frustum() if cam != null else []
+	var planes: Array[Plane] = main.rig.frustum() if cam != null else []
 	var sea_r: float = 1.0 + float(main.state.get("params", {}).get("ocean_level_m", 0.0)) * view._exaggeration() / (planet_km * 1000.0)
 	var known: Array = view._known()
 	var counts: PackedInt32Array = main.sim.step_trade_traffic(
@@ -572,10 +572,10 @@ func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
 	if cam == null or _pair_count == 0:
 		return {}
 	var ray := SocietyView.pointer_ray(cam, screen)
-	var ray_o: Vector3 = ray[0] if not ray.is_empty() else Vector3.ZERO
+	var ray_o: Vector3 = (ray[0] as Vector3) + main.rig.world_origin if not ray.is_empty() else Vector3.ZERO
 	var ray_d: Vector3 = ray[1] if not ray.is_empty() else Vector3.FORWARD
 	var ray_ang: float = 7.0 * float(ray[2]) * 1.01 + 1e-5 if not ray.is_empty() else 0.0
-	var p: Dictionary = main.sim.hover_trade_route(screen, cam.get_camera_transform(), cam.get_camera_projection(),
+	var p: Dictionary = main.sim.hover_trade_route(screen, main.rig.view_transform(), cam.get_camera_projection(),
 		cam.get_viewport().get_visible_rect().size, cam.near, 7.0, ray_o, ray_d, ray_ang)
 	if not p.get("hit", false):
 		return {}

@@ -447,8 +447,8 @@ func _run_measure(view: SocietyView, rv: RegionView, planet_km: float) -> void:
 				rows.append({
 					"dist_radii": d,
 					"dist_km": d * planet_km,
-					"cam_alt_km": (world.rig.camera.global_position.length() - 1.0) * planet_km,
-					"cam_to_target_km": world.rig.camera.global_position.distance_to(world.rig.target) * planet_km,
+					"cam_alt_km": (world.rig.eye().length() - 1.0) * planet_km,
+					"cam_to_target_km": world.rig.eye().distance_to(world.rig.target) * planet_km,
 					"scenery_assign_tiles": view.scenery._assign.size(),
 					"scenery_drawn": view.scenery.instances_drawn,
 					"scenery_families": active_scenery,

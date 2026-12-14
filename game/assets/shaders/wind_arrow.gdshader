@@ -5,6 +5,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled;
 
+global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
 uniform sampler2D data_a : filter_nearest, repeat_disable;
 uniform sampler2D data_b : filter_nearest, repeat_disable;
 uniform int tex_width = 2048;
@@ -32,7 +33,7 @@ void vertex() {
 	vec3 base = up * (1.0 + exaggeration * h / radius_m + 0.004);
 	float len = arrow_scale * clamp(speed / 7.0, 0.2, 1.3);
 	vec3 world = base + fwd * VERTEX.x * len + side * VERTEX.z * len;
-	VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
+	VERTEX = (VIEW_MATRIX * vec4(world - u_world_origin, 1.0)).xyz;
 }
 
 void fragment() {

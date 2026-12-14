@@ -9,6 +9,8 @@ signal snapshot_applied(state: Dictionary)
 
 var sim: RefCounted
 var globe: Globe
+# Everything drawn on the planet, moved so the camera works near the origin (CameraRig.world_origin).
+var world_root: Node3D
 var rig: CameraRig
 var sun_light: DirectionalLight3D
 var world_env: WorldEnvironment
@@ -157,27 +159,30 @@ func _ready() -> void:
 		add_child(label)
 		return
 	_setup_environment()
+	world_root = Node3D.new()
+	world_root.name = "World"
+	add_child(world_root)
 	globe = Globe.new()
 	globe.name = "Globe"
-	add_child(globe)
+	world_root.add_child(globe)
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	add_child(rig)
 	rig.setup(self)
 	moon_view = load("res://scripts/moon_view.gd").new()
 	moon_view.name = "MoonView"
-	add_child(moon_view)
+	world_root.add_child(moon_view)
 	event_view = load("res://scripts/event_view.gd").new()
 	event_view.name = "EventView"
-	add_child(event_view)
+	world_root.add_child(event_view)
 	event_view.setup(self)
 	region_view = RegionView.new()
 	region_view.name = "RegionView"
-	add_child(region_view)
+	world_root.add_child(region_view)
 	region_view.setup(self)
 	society_view = SocietyView.new()
 	society_view.name = "SocietyView"
-	add_child(society_view)
+	world_root.add_child(society_view)
 	society_view.setup(self)
 	_apply_view_settings()
 	templates = Game.templates
@@ -1502,7 +1507,7 @@ func _update_sun() -> void:
 # Synchronizes the real DirectionalLight3D sun, zoom-adaptive SSAO/shadow cascades,
 # and global shader uniforms (u_camera_altitude, u_zoom_blend, u_planet_time).
 func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
-	var altitude := maxf(rig.camera.global_position.length() - 1.0, 0.0015)
+	var altitude := maxf(rig.eye().length() - 1.0, 0.0015)
 	var zoom_blend := clampf(smoothstep(0.06, 0.55, altitude), 0.0, 1.0)
 	RenderingServer.global_shader_parameter_set("u_camera_altitude", altitude)
 	RenderingServer.global_shader_parameter_set("u_zoom_blend", zoom_blend)

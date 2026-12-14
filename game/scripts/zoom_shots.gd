@@ -157,8 +157,8 @@ func _wheel(closer: bool) -> void:
 	var cam: Camera3D = main.rig.camera
 	var at: Vector3 = main.rig.surface_at(_site)
 	var pos := cam.get_viewport().get_visible_rect().size * 0.5
-	if not cam.is_position_behind(at):
-		pos = cam.unproject_position(at)
+	if not main.rig.behind(at):
+		pos = main.rig.screen_point(at)
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_WHEEL_UP if closer else MOUSE_BUTTON_WHEEL_DOWN
 	mb.pressed = true

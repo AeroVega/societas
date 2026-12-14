@@ -35,21 +35,40 @@ const PAN_PER_PX := 0.0022      # radians of ground per pixel of drag, per globe
 const PAN_MAX_PER_PX := 0.0063  # from far out
 const MAX_LAT := deg_to_rad(87.0)  # the poles: heading is measured from north
 const ORBIT_NEAREST := 1.35     # set_view's nearest, from the planet's centre (the old orbit camera's)
+# A float32 point on the unit sphere is good to about 0.4 m on an Earth: too
+# coarse for a camera 115 m from the ground, whose view would shake as it moved.
+# The rig keeps the point it looks at in doubles, and close in the world is
+# drawn about a nearby origin (`world_origin`, under `main.world_root`), so the
+# numbers the GPU sees stay small. Planet-space helpers: eye, screen_point,
+# behind, frustum, view_transform, ray_origin.
+const ORIGIN_DIST := 0.02       # below this distance the world is drawn about world_origin
+const REBASE := 0.0005          # the origin follows when the ground point strays this far (about 3 km)
+const SETTLE_RATE := 14.0       # how fast the pivot's and the clearance's heights follow the ground (1/s)
 
 var main: Node
 var camera: Camera3D
-var target := Vector3(0.0, 0.26, 0.97).normalized()  # what the camera looks at (unit vector)
+# What the camera looks at (unit vector), kept in doubles: see world_origin.
+var target: Vector3:
+	get:
+		return _vec(_t)
+	set(value):
+		_t = _dnorm(_dvec(value))
+var world_origin := Vector3.ZERO  # the planet-space point drawn at the scene's origin
 var heading := 0.0              # 0: north is up the screen
 var dist := 2.2                 # from the ground point looked at, in globe radii
 var tilt_bias := 0.0            # the player's tilt, added to the distance's own
 var dragging := false
 
 var _target_dist := 2.2
-var _target_goal := target      # where a zoom toward the pointer is taking the target
+var _t := _dnorm(PackedFloat64Array([0.0, 0.26, 0.97]))
+var _goal := _t                 # where a zoom toward the pointer is taking the target
+var _pivot_r := 1.0             # the ground's radius under the target, and as shown (smoothed)
+var _pivot_shown := -1.0
+var _clear_shown := -1.0
 var _velocity := Vector2.ZERO   # pan inertia, pixels per second
 var _last_drag_time := 0
 var _fly := {}                  # a flight in progress (fly_to)
-var _pivot := Vector3.ZERO
+var _pivot := Vector3.ZERO      # the point looked at on the ground (float32 copy, for picking)
 var _pivot_key := ""
 var _clear_key := ""
 var _clear_r := 0.0
@@ -86,7 +105,7 @@ func _ready() -> void:
 	camera.near = 0.01
 	camera.far = 100.0
 	add_child(camera)
-	_target_goal = target
+	_goal = _t
 	_apply()
 
 
@@ -151,10 +170,10 @@ func pan(relative: Vector2) -> void:
 	var axis_move: Vector3 = -right * relative.x + fwd * relative.y
 	if axis_move.length() < 1e-9:
 		return
-	var axis: Vector3 = (f[0] as Vector3).cross(axis_move).normalized()
+	var axis := _dnorm(_dvec((f[0] as Vector3).cross(axis_move)))
 	var turn_by := axis_move.length() * step
-	target = _clamp_lat(target.rotated(axis, turn_by))
-	_target_goal = _clamp_lat(_target_goal.rotated(axis, turn_by))
+	_t = _dclamp_lat(_drotate(_t, axis, turn_by))
+	_goal = _dclamp_lat(_drotate(_goal, axis, turn_by))
 
 
 # A held turn key or a right-drag: turns the view about the point looked at,
@@ -173,7 +192,7 @@ func orbit(relative: Vector2) -> void:
 func zoom(steps: float, toward := Vector3.ZERO) -> void:
 	_stop_flight()
 	var from := _target_dist
-	var lowest := min_dist_at(_target_goal)
+	var lowest := min_dist_at(_vec(_goal))
 	_target_dist = clampf(_target_dist * pow(ZOOM_STEP, steps), minf(lowest, from), MAX_DIST)
 	if toward != Vector3.ZERO and _target_dist != from:
 		# The point under the pointer stays under it: the target moves toward
@@ -182,10 +201,10 @@ func zoom(steps: float, toward := Vector3.ZERO) -> void:
 		if share < 0.0:
 			# Going out, less so as the planet comes into view: it ends in the middle.
 			share *= 1.0 - smoothstep(0.4, 1.2, _target_dist)
-		var a := _target_goal.angle_to(toward)
-		if a > 1e-7 and a < 1.2:
-			var axis := _target_goal.cross(toward).normalized()
-			_target_goal = _clamp_lat(_target_goal.rotated(axis, clampf(a * share, -0.6, 0.6)))
+		var to := _dnorm(_dvec(toward))
+		var a := _dangle(_goal, to)
+		if a > 1e-12 and a < 1.2:
+			_goal = _dclamp_lat(_drotate(_goal, _dnorm(_dcross(_goal, to)), clampf(a * share, -0.6, 0.6)))
 
 
 # Instantly: face a direction from yaw and pitch at a distance from the
@@ -201,8 +220,8 @@ func set_view(new_yaw: float, new_pitch: float, new_distance: float) -> void:
 # keeps the distance's own). For scripted shots.
 func frame(at: Vector3, d: float, new_heading: float, new_tilt := NAN) -> void:
 	_stop_flight()
-	target = _clamp_lat(at.normalized())
-	_target_goal = target
+	_t = _dclamp_lat(_dnorm(_dvec(at)))
+	_goal = _t
 	dist = clampf(d, MIN_DIST, MAX_DIST)
 	_target_dist = dist
 	heading = new_heading
@@ -222,7 +241,7 @@ func fly_to(direction: Vector3, to_dist: float, seconds := -1.0) -> void:
 	var to := _clamp_lat(direction.normalized())
 	var d1 := clampf(to_dist, minf(min_dist_at(to), _target_dist), MAX_DIST)
 	var d0 := dist
-	var arc := target.angle_to(to)
+	var arc := _dangle(_t, _dvec(to))
 	# High enough to see both ends at the top of the arc.
 	var peak := maxf(maxf(d0, d1), minf(arc * 1.6, MAX_DIST))
 	# Local hops inside known land stay low; intercontinental flights arc over the globe.
@@ -239,7 +258,7 @@ func fly_to(direction: Vector3, to_dist: float, seconds := -1.0) -> void:
 	var l0 := log(d0)
 	var l1 := log(d1)
 	var lp := log(peak)
-	_fly = {"from": target, "to": to, "l0": l0, "l1": l1, "lc": 2.0 * lp - 0.5 * (l0 + l1), "t": 0.0, "T": seconds}
+	_fly = {"from": _t, "to": _dnorm(_dvec(to)), "l0": l0, "l1": l1, "lc": 2.0 * lp - 0.5 * (l0 + l1), "t": 0.0, "T": seconds}
 
 
 func flying() -> bool:
@@ -250,7 +269,7 @@ func _stop_flight() -> void:
 	if not _fly.is_empty():
 		_fly = {}
 		_target_dist = dist
-		_target_goal = target
+		_goal = _t
 
 
 # The orbit camera's glide to face a direction at a distance from the centre.
@@ -280,8 +299,8 @@ func _process(delta: float) -> void:
 		dist = exp(ld)
 		_target_dist = dist
 		var across := smoothstep(0.0, 1.0, smoothstep(0.0, 1.0, s))
-		target = (_fly["from"] as Vector3).slerp(_fly["to"], across).normalized()
-		_target_goal = target
+		_t = _dslerp(_fly["from"], _fly["to"], across)
+		_goal = _t
 		if s >= 1.0:
 			_fly = {}
 	else:
@@ -295,9 +314,9 @@ func _process(delta: float) -> void:
 		# Panning off the detailed land, the camera rises to the globe's own detail.
 		_target_dist = maxf(_target_dist, min_dist_at(target))
 		dist = exp(lerpf(log(dist), log(_target_dist), k))
-		if target.angle_to(_target_goal) > 1e-7:
-			target = target.slerp(_target_goal, k).normalized()
-	_apply()
+		if _dangle(_t, _goal) > 1e-12:
+			_t = _dslerp(_t, _goal, k)
+	_apply(delta)
 
 
 # The ground under a place as it is drawn (the patch's detail over the patch,
@@ -318,7 +337,7 @@ func _surface_key(dir: Vector3) -> String:
 		str(rv.terrain_revision) if rv else "", str(main.state.get("version", 0)) if main and not main.state.get("locked", false) else ""]
 
 
-func _apply() -> void:
+func _apply(delta := -1.0) -> void:
 	if camera == null:
 		return
 	# The relief flattens as the camera comes down to where things stand.
@@ -327,36 +346,55 @@ func _apply() -> void:
 		if absf(exag - _exaggeration_sent) > 0.01:
 			_exaggeration_sent = exag
 			main.globe.set_exaggeration(exag)
-	var f := RegionView.frame_at(target)
+	var aim := target
+	var f := RegionView.frame_at(aim)
 	var up: Vector3 = f[0]
 	var fwd: Vector3 = (f[1] as Vector3) * cos(heading) + (f[2] as Vector3) * sin(heading)
 	var t := tilt_at(dist)
-	var pivot := target
+	# The heights the camera stands on follow the ground smoothly: a float32
+	# surface sample moves in steps of about 0.4 m, and the drawn ground
+	# changes as tiles refine and the relief's exaggeration eases.
+	var settle := 1.0 if delta < 0.0 else 1.0 - exp(-SETTLE_RATE * delta)
 	if main:
-		var key := _surface_key(target)
+		var key := _surface_key(aim)
 		if key != _pivot_key:
 			_pivot_key = key
-			_pivot = surface_at(target)
-		pivot = _pivot
+			_pivot_r = surface_at(aim).length()
+	else:
+		_pivot_r = 1.0
+	_pivot_shown = _pivot_r if _pivot_shown < 0.0 else lerpf(_pivot_shown, _pivot_r, settle)
+	var pivot := _dscale(_t, _pivot_shown)
+	_pivot = _vec(pivot)
 	var back := up * sin(t) - fwd * cos(t)
-	var pos := pivot + back * dist
+	var pos := PackedFloat64Array([pivot[0] + back.x * dist, pivot[1] + back.y * dist, pivot[2] + back.z * dist])
 	# Never inside a hill: close to the ground, keep above the land under the camera.
 	if main and dist < 0.03:
-		var under := pos.normalized()
-		var key := "%s|%s" % [str(under.snapped(Vector3.ONE * 1e-5)), _pivot_key]
+		var under := _vec(_dnorm(pos))
+		var key := "%s|%s" % [str(under.snapped(Vector3.ONE * 1e-6)), _pivot_key]
 		if key != _clear_key:
 			_clear_key = key
 			_clear_r = surface_at(under).length()
-		var lowest := _clear_r + MIN_DIST * 0.12
-		if pos.length() < lowest:
-			pos = under * lowest
-			back = (pos - pivot).normalized()
+		_clear_shown = _clear_r if _clear_shown < 0.0 or _clear_r > _clear_shown else lerpf(_clear_shown, _clear_r, settle)
+		var lowest := _clear_shown + MIN_DIST * 0.12
+		if _dlen(pos) < lowest:
+			pos = _dscale(_dnorm(pos), lowest)
+			back = Vector3(pos[0] - pivot[0], pos[1] - pivot[1], pos[2] - pivot[2]).normalized()
+	else:
+		_clear_shown = -1.0
+	# Close in, the world is drawn about a point near the ground looked at.
+	var o := Vector3.ZERO
+	if main and dist < ORIGIN_DIST:
+		o = world_origin
+		if o == Vector3.ZERO or Vector3(pivot[0] - o.x, pivot[1] - o.y, pivot[2] - o.z).length() > REBASE:
+			o = _vec(pivot)
+	_set_origin(o)
 	var cam_up := up * cos(t) + fwd * sin(t)
 	var x := cam_up.cross(back)
 	if x.length() < 1e-6:
 		x = fwd.cross(back)
 	x = x.normalized()
-	camera.global_transform = Transform3D(Basis(x, back.cross(x).normalized(), back), pos)
+	var local := Vector3(pos[0] - o.x, pos[1] - o.y, pos[2] - o.z)
+	camera.global_transform = Transform3D(Basis(x, back.cross(x).normalized(), back), local)
 	camera.fov = fov_at(dist)
 	# Godot rejects frustum planes below its float epsilon. Shorten
 	# the far plane down here as well to preserve the inverse projection.
@@ -364,10 +402,56 @@ func _apply() -> void:
 	camera.far = lerpf(2.5, 100.0, smoothstep(0.0002, 0.015, dist))
 
 
+func _set_origin(o: Vector3) -> void:
+	if o == world_origin and (main == null or main.world_root == null or main.world_root.position == -o):
+		return
+	world_origin = o
+	if main and main.world_root:
+		main.world_root.position = -o
+	RenderingServer.global_shader_parameter_set("u_world_origin", o)
+
+
+# --- Planet space ----------------------------------------------------------------------
+# The camera node lives in the drawn space (planet space less world_origin).
+# Code that works with places on the planet uses these instead of the camera's own.
+
+# The camera's position on the planet's scale (planet radii from its centre).
+func eye() -> Vector3:
+	return camera.global_position + world_origin
+
+
+# A planet-space point on the screen, exactly: the subtraction happens before the camera's.
+func screen_point(p: Vector3) -> Vector2:
+	return camera.unproject_position(p - world_origin)
+
+
+func behind(p: Vector3) -> bool:
+	return camera.is_position_behind(p - world_origin)
+
+
+# The view frustum's planes in planet space.
+func frustum() -> Array[Plane]:
+	var out: Array[Plane] = []
+	for p: Plane in camera.get_frustum():
+		out.append(Plane(p.normal, p.d + p.normal.dot(world_origin)))
+	return out
+
+
+# The camera's transform in planet space, for native screen queries.
+func view_transform() -> Transform3D:
+	var xf := camera.get_camera_transform()
+	xf.origin += world_origin
+	return xf
+
+
+func ray_origin(screen_pos: Vector2) -> Vector3:
+	return camera.project_ray_origin(screen_pos) + world_origin
+
+
 # Ray from the camera through a screen point, intersected with the globe.
 # Returns the unit direction on the sphere, or Vector3.ZERO if it misses.
 func pick(screen_pos: Vector2, radius := 1.0) -> Vector3:
-	var origin := camera.project_ray_origin(screen_pos)
+	var origin := ray_origin(screen_pos)
 	var dir := camera.project_ray_normal(screen_pos)
 	# At roof height the sea-level sphere can be kilometres behind
 	# the point being aimed at. Refine against the drawn terrain.
@@ -395,3 +479,68 @@ func pick(screen_pos: Vector2, radius := 1.0) -> Vector3:
 	if t < 0.0:
 		return Vector3.ZERO
 	return (origin + dir * t).normalized()
+
+
+# --- Doubles ----------------------------------------------------------------------------
+# Vector3 is float32; these keep a unit vector to double precision as three floats.
+
+static func _dvec(v: Vector3) -> PackedFloat64Array:
+	return PackedFloat64Array([v.x, v.y, v.z])
+
+
+static func _vec(a: PackedFloat64Array) -> Vector3:
+	return Vector3(a[0], a[1], a[2])
+
+
+static func _dlen(a: PackedFloat64Array) -> float:
+	return sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
+
+
+static func _dscale(a: PackedFloat64Array, k: float) -> PackedFloat64Array:
+	return PackedFloat64Array([a[0] * k, a[1] * k, a[2] * k])
+
+
+static func _dnorm(a: PackedFloat64Array) -> PackedFloat64Array:
+	var l := _dlen(a)
+	return _dscale(a, 1.0 / l) if l > 0.0 else PackedFloat64Array([0.0, 1.0, 0.0])
+
+
+static func _ddot(a: PackedFloat64Array, b: PackedFloat64Array) -> float:
+	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+static func _dcross(a: PackedFloat64Array, b: PackedFloat64Array) -> PackedFloat64Array:
+	return PackedFloat64Array([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]])
+
+
+static func _dangle(a: PackedFloat64Array, b: PackedFloat64Array) -> float:
+	return atan2(_dlen(_dcross(a, b)), _ddot(a, b))
+
+
+# Rotates `a` about the unit `axis` by `angle` (Rodrigues).
+static func _drotate(a: PackedFloat64Array, axis: PackedFloat64Array, angle: float) -> PackedFloat64Array:
+	var c := cos(angle)
+	var s := sin(angle)
+	var kxa := _dcross(axis, a)
+	var kda := _ddot(axis, a) * (1.0 - c)
+	return _dnorm(PackedFloat64Array([a[0] * c + kxa[0] * s + axis[0] * kda,
+		a[1] * c + kxa[1] * s + axis[1] * kda, a[2] * c + kxa[2] * s + axis[2] * kda]))
+
+
+static func _dslerp(a: PackedFloat64Array, b: PackedFloat64Array, t: float) -> PackedFloat64Array:
+	var angle := _dangle(a, b)
+	if angle < 1e-15:
+		return b.duplicate()
+	var axis := _dcross(a, b)
+	if _dlen(axis) < 1e-300:
+		return b.duplicate()
+	return _drotate(a, _dnorm(axis), angle * t)
+
+
+static func _dclamp_lat(d: PackedFloat64Array) -> PackedFloat64Array:
+	var lat := asin(clampf(d[1], -1.0, 1.0))
+	if absf(lat) <= MAX_LAT:
+		return d
+	var lon := atan2(d[0], d[2])
+	var l := signf(lat) * MAX_LAT
+	return PackedFloat64Array([sin(lon) * cos(l), sin(l), cos(lon) * cos(l)])

@@ -218,13 +218,13 @@ func _update(delta: float) -> void:
 			if not is_same(_town_paths[gid].layout, places.town_layouts.get(gid)):
 				_town_paths.erase(gid)
 
-	var cp := cam.global_position
+	var cp: Vector3 = main.rig.eye()
 	var fwd := cam.global_basis.z
 	if not moving and _last_phase == _phase and _last_serial == places.layouts_serial \
 			and _last_rk == rk and _last_geo == geo and cp.distance_to(_last_cam) * planet_km < 13.0 * rs \
 			and fwd.dot(_last_forward) > CameraCull.TURN_DOT:
 		return
-	var planes := cam.get_frustum()
+	var planes: Array[Plane] = main.rig.frustum()
 	var sea: float = 1.0 + float(main.state.params.ocean_level_m) * exag / (planet_km * 1000.0)
 	var cam_moved := _gather_cam == Vector3.ZERO or cp.distance_to(_gather_cam) * planet_km >= 10.0 * rs \
 			or fwd.dot(_gather_forward) <= CameraCull.TURN_DOT

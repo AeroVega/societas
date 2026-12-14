@@ -363,9 +363,9 @@ func _step() -> void:
 		var ts := Time.get_ticks_usec()
 		_scan_step(true)
 		main._prof("scenery_scan", ts)
-	elif now - _scan_ms >= RESCAN_S * 1000.0 or cam.global_position.distance_to(_last_cam) * _planet_km > 8.0:
+	elif now - _scan_ms >= RESCAN_S * 1000.0 or main.rig.eye().distance_to(_last_cam) * _planet_km > 8.0:
 		_scan_ms = now
-		_last_cam = cam.global_position
+		_last_cam = main.rig.eye()
 		var ts := Time.get_ticks_usec()
 		_scan_begin(cam)
 		main._prof("scenery_scan", ts)
@@ -462,7 +462,7 @@ func _scan_begin(cam: Camera3D) -> void:
 		specs.append(sp)
 		max_far = maxf(max_far, float(sp["bands"][int(sp["n"]) - 1]) + float(sp["blend"][int(sp["n"]) - 1]))
 	max_far += TILE_REACH
-	var cam_pos := cam.global_position
+	var cam_pos: Vector3 = main.rig.eye()
 	var cam_alt_km := (cam_pos.length() - 1.0) * _planet_km
 	if cam_alt_km > max_far + TILE_KM or rv == null or rv._l6_active.is_empty():
 		if not _assign.is_empty() or not _wanted.is_empty():
@@ -475,7 +475,7 @@ func _scan_begin(cam: Camera3D) -> void:
 		var l6k: Vector3i = l6
 		if int(main.sim.tile_known_state(l6k.x, 6, l6k.y, l6k.z)) != 0:
 			l6_list.append(l6k)
-	var planes: Array[Plane] = cam.get_frustum()
+	var planes: Array[Plane] = main.rig.frustum()
 	var has_frustum := planes.size() == 6
 	var tile_r := (TILE_REACH * 1.15) / _planet_km
 	var vp := Vector2.ZERO if has_frustum else get_viewport().get_visible_rect().size
@@ -520,9 +520,9 @@ func _scan_step(sliced: bool) -> void:
 					if culled:
 						continue
 				elif d > TILE_KM * 2.5:
-					if cam.is_position_behind(centre):
+					if main.rig.behind(centre):
 						continue
-					var s := cam.unproject_position(centre)
+					var s: Vector2 = main.rig.screen_point(centre)
 					var margin := vp * 0.45
 					if s.x < -margin.x or s.y < -margin.y or s.x > vp.x + margin.x or s.y > vp.y + margin.y:
 						continue

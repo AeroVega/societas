@@ -34,6 +34,7 @@ render_mode cull_disabled, depth_draw_opaque;
 global uniform float u_camera_altitude;
 global uniform float u_zoom_blend;
 global uniform float u_planet_time;
+global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
 
 uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
 uniform int kind = 0;                 // 0 plants, 1 buildings, 2 roads, 3 stone and wood, 4 moored boats, 5 trade boats, 6 opening, 7 ground cover
@@ -106,11 +107,11 @@ void vertex() {
 	v_age = fract(ic.w);
 	v_seed = ((v_flags & (FOOD | STYLED)) != 0) ? fract(ic.z) : ic.z;
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	v_up = normalize(origin);
+	v_up = normalize(origin + u_world_origin);
 	// Scenery tiles are indexed on the sphere. Use the same distance here and
 	// give each instance a stable switch point, shared by its two LODs.
 	// The main camera, not the current one: in the sun's shadow pass the camera is the light, and the bands would hide every caster.
-	float cam_d = distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz, foliage_range ? v_up : origin);
+	float cam_d = distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz + u_world_origin, foliage_range ? v_up : origin + u_world_origin);
 	vec2 jitter = foliage_blend * (2.0 * hash11(v_seed + 0.37) - 1.0);
 	float near_d = lod_near + jitter.x;
 	float far_d = lod_far + jitter.y;

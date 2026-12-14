@@ -2363,7 +2363,7 @@ func _process(_delta: float) -> void:
 		_due = {}
 	for l6 in main.region_view.pop_upgraded_l6():
 		_upgraded_l6_set[l6] = true
-	var focus: Vector3 = main.rig.camera.global_position.normalized()
+	var focus: Vector3 = main.rig.eye().normalized()
 	var moved := _focus == Vector3.ZERO or focus.distance_to(_focus) * _planet_km > RECENTER_KM
 	# Finish a batch before committing another diff. Coalesce intervening snapshots,
 	# including the last one before a pause. Camera movement also wakes the layout.
@@ -2428,14 +2428,14 @@ func _assign_bands(force: bool) -> void:
 	var cam: Camera3D = main.rig.camera
 	if cam == null:
 		return
-	var cp := cam.global_position
+	var cp: Vector3 = main.rig.eye()
 	var fwd := cam.global_basis.z
 	var rs := GraphicsQuality.range_scale()
 	if not force and _scan_eye != Vector3.ZERO \
 			and cp.distance_to(_scan_eye) * _planet_km < 10.0 * rs \
 			and fwd.dot(_scan_forward) > CameraCull.TURN_DOT:
 		return
-	var planes := cam.get_frustum()
+	var planes: Array[Plane] = main.rig.frustum()
 	_scan_eye = cp
 	_scan_forward = fwd
 	_scan_planes = planes

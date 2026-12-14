@@ -48,6 +48,10 @@ environment/ssil/half_size=true
 
 [shader_globals]
 
+u_world_origin={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
 u_camera_altitude={
 "type": "float",
 "value": 2.2
