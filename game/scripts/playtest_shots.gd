@@ -1,6 +1,6 @@
 # Scripted play-test captures on a paused save: framed shots, plus measured
 # camera steadiness while panning and zooming close to the ground.
-#   --playtest=<dir> --save=<path> [--steps=<json path>] [--hud]
+#   --playtest=<dir> --save=<path> [--steps=<json path>] [--hud | --labels]
 # Without --steps it runs the default tour below. Each step is a dictionary:
 #   {"shot": "name", "at": "largest"|"group:<id>"|"tier:<level>"|"far"|"latlon:<lat>,<lon>",
 #    "dist": 0.003, "heading": 0.35, "tilt": 40}
@@ -27,6 +27,7 @@ const DEFAULT_STEPS := [
 ]
 
 var _hud := false
+var _labels := false   # --labels: the map's names stay on while the panels are hidden
 var _report: Array = []
 
 
@@ -47,6 +48,7 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 		return 1
 	if not _hud:
 		_hide_hud()
+		_labels = opts.has("labels")
 	var steps: Array = DEFAULT_STEPS
 	if opts.has("steps"):
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string(opts.steps))
@@ -67,10 +69,18 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 			await _steadiness(String(step.pan), step, false)
 		elif step.has("zoom"):
 			await _steadiness(String(step.zoom), step, true)
+		elif step.has("print"):
+			_print_groups()
 	var f := FileAccess.open(out_dir.path_join("report.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(_report, "  "))
 	f.close()
 	return 0
+
+
+func _shoot(name: String) -> Image:
+	if _labels:
+		main.society_view._overlay.visible = true
+	return await super(name)
 
 
 # Where a step looks: a settlement by rank or id, the largest, the settlement
@@ -151,3 +161,17 @@ func _steadiness(label: String, step: Dictionary, zooming: bool) -> void:
 	var rms := sqrt(sum / maxf(points.size() - 2, 1))
 	_report.append({"steadiness": label, "rms_px": rms, "worst_px": worst, "end_dist": rig.dist})
 	print("PLAYTEST steadiness ", label, " rms %.3f px worst %.3f px end dist %.7f" % [rms, worst, rig.dist])
+
+
+# {"print": "groups"}: how many settlements there are by way, rank and home, and the biggest few.
+func _print_groups() -> void:
+	var counts := {}
+	var groups: Array = main.sim.get_groups()
+	for g in groups:
+		var k := "way %d level %d home %s" % [int(g.get("way", -1)), int(g.get("level", -1)), str(g.get("home", "-"))]
+		counts[k] = int(counts.get(k, 0)) + 1
+	print("PLAYTEST groups ", groups.size(), " ", JSON.stringify(counts))
+	groups.sort_custom(func(a, b): return a.population > b.population)
+	for i in mini(5, groups.size()):
+		var g: Dictionary = groups[i]
+		print("PLAYTEST biggest ", g.get("name", ""), " pop ", int(g.population), " level ", g.get("level", -1), " way ", g.get("way", -1), " id ", g.id)
