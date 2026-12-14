@@ -432,7 +432,9 @@ Connie played the build at `3f7d23d` for about two hours. The findings, their ca
 - Zooming from the globe to close up should be one continuous scroll. Built Dec 13, 2026: [One Continuous Zoom](sprints/one-continuous-zoom.md).
 - Controls should follow standard game layouts.
 - Fields look wrong, both the 3D models and the painting on the land.
-- The game should not feel like it is built on hexagons.
+- The game should not feel like it is built on hexagons. Only developer mode shows raw cells. A settlement has a stable site chosen from local relief, water and flood history.
+- Model metres follow the planet radius. Zoom reveals individual buildings, trees, people, animals and traffic. A small map marker helps the player find the site from far away.
+- Fields share a single terrain pattern at every playable distance where plots resolve. A village can have fields between clusters. Towns reserve their streets and quarters, and building footprints keep out the crops. The simulation supplies farming, irrigation and plough use. Named crop species remain a future simulation decision.
 - Challenges run out fast; the library that earns mana and Acumen needs to grow a great deal, and so do the rewards Acumen buys.
 - A society's technology is not visible.
 

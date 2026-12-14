@@ -6,9 +6,8 @@
 class_name SceneryAssets
 extends RefCounted
 
-# Model metres to km as drawn: the diorama scale the places and the scenery
-# share (a 5 m hut draws 0.6 km across; Sprint 11's huts were 0.4 to 1.7 km).
-const KM_PER_M := 0.12
+# An authored metre occupies a metre along the planet's surface.
+const KM_PER_M := 0.001
 
 const FAMILIES := {
 	"tree_copse": "trees", "tree_conifer": "trees", "tree_broadleaf": "trees", "tree_palm": "trees", "tree_scrub": "trees",
@@ -18,7 +17,7 @@ const FAMILIES := {
 	"tree_spire": "trees", "tree_bladder": "trees", "tree_cushion": "trees", "tree_creeper": "trees", "tree_parasol": "trees",
 	"tree_puffball": "trees", "tree_lantern": "trees", "tree_crystal": "trees", "tree_pipes": "trees", "tree_corkscrew": "trees",
 	"tree_fan": "trees", "tree_hoop": "trees", "oddrock": "rocks",
-	"crop_field": "farm", "livestock_pen": "farm",
+	"livestock_pen": "farm",
 	"hut": "buildings", "hall": "buildings", "granary": "buildings", "warehouse": "buildings",
 	"quarters": "buildings", "commons": "buildings", "workshop": "buildings", "town_house": "buildings",
 	"dock": "harbour",

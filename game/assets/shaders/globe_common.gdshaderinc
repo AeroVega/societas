@@ -293,29 +293,15 @@ float woodland_clearance(float fields, float population, float parcels) {
 }
 
 // The society on the land, in True colour: ground parched or soaked by the
-// season, fields where the people farm in a patchwork that greens, ripens or
-// withers with the crop, and flood water over a river's plain. `fine` is the
-// scale of the field plots (bigger close up).
-vec3 with_society(vec3 col, float land, vec4 g, vec3 up, float fine) {
+// season, and flood water over a river's plain. Farmland has its own
+// district lookup so interpolated neighbours cannot invent a crop.
+vec3 with_society(vec3 col, float land, vec4 g) {
 	if (society_on <= 0.0) return col;
 	float water = g.r;
 	float dry = smoothstep(0.85, 0.35, water) * land;
 	float wet = smoothstep(1.25, 2.0, water) * land;
 	col = mix(col, mix(col, vec3(0.66, 0.55, 0.36), 0.7), dry * 0.8);
 	col = mix(col, col * vec3(0.74, 0.90, 0.76), wet * 0.6);
-	float fields = clamp(g.g * 1.6, 0.0, 1.0) * land;
-	if (fields > 0.005) {
-		float plots = value_noise(up * fine);
-		float strips = step(0.5, fract(dot(up, vec3(0.6, 0.3, 0.74)) * fine * 0.37 + plots * 1.7));
-		float in_field = smoothstep(1.0 - fields, 1.0 - fields + 0.08, value_noise(up * fine * 0.21 + 7.3));
-		float crop = g.b;
-		vec3 ripe = vec3(0.74, 0.66, 0.33);
-		vec3 green = vec3(0.47, 0.58, 0.27);
-		vec3 withered = vec3(0.50, 0.38, 0.24);
-		vec3 field_col = mix(withered, mix(green, ripe, strips * 0.6), smoothstep(0.35, 0.9, crop));
-		field_col = mix(field_col, vec3(0.33, 0.43, 0.47), smoothstep(0.1, 0.5, g.a));
-		col = mix(col, field_col * (0.88 + 0.24 * plots), in_field * 0.8);
-	}
 	col = mix(col, vec3(0.34, 0.41, 0.40), smoothstep(0.05, 0.6, g.a) * land * 0.75);
 	return col;
 }

@@ -106,6 +106,11 @@ func _apply_globe_ground() -> void:
 	main.globe._set_surface("ground_on", 1.0 if on else 0.0)
 
 
+func set_farm_layout(tex: Texture2D) -> void:
+	for m in [_material, _interior_material]:
+		m.set_shader_parameter("farm_layout", tex)
+
+
 func set_people_look(tex: Texture2D) -> void:
 	for m in [_material, _interior_material]:
 		m.set_shader_parameter("people_look", tex)
@@ -127,9 +132,10 @@ func set_scenery_handoffs(forest_km: Vector2, boulder_km: Vector2) -> void:
 		m.set_shader_parameter("boulder_handoff_km", boulder_km)
 
 
-func set_society_season(season: float) -> void:
+func set_society_season(season: float, year: int) -> void:
 	for m in [_material, _interior_material]:
 		m.set_shader_parameter("society_season", season)
+		m.set_shader_parameter("rotation_year", float(year % 4))
 
 
 func set_river_mask(mask: RiverMask) -> void:

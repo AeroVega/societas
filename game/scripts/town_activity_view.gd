@@ -330,7 +330,7 @@ func _get_town_paths(gid: int, layout: Dictionary, known: Array, exag: float, pl
 	if st_pt != Vector3.ZERO:
 		for wdir in ws_list:
 			loc_spans.append(_land_span(dirs, st_pt, (wdir as Vector3).normalized(), planet_km))
-		if st_pt.angle_to(sq_pt) * planet_km > 0.2:
+		if st_pt.angle_to(sq_pt) * planet_km > 0.002:
 			loc_spans.append(_land_span(dirs, st_pt, sq_pt, planet_km))
 		for i in mini(homes.size(), 4):
 			loc_spans.append(_land_span(dirs, st_pt, (homes[i] as Vector3).normalized(), planet_km))

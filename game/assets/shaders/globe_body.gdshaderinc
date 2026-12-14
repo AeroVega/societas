@@ -7,7 +7,7 @@
 
 varying vec4 v_pack_a;     // elevation, temperature, precipitation, ice
 varying vec3 v_pack_b;     // wind east, annual precipitation, seasonal ice range
-varying vec4 v_pack_c;     // annual rainfall before change, selected, annual temp, wind north
+varying vec4 v_pack_c;     // annual rainfall before change, unused, annual temp, wind north
 #define v_elev v_pack_a.x
 #define v_temp v_pack_a.y
 #define v_precip v_pack_a.z
@@ -16,7 +16,6 @@ varying vec4 v_pack_c;     // annual rainfall before change, selected, annual te
 #define v_rain v_pack_b.y
 #define v_season v_pack_b.z
 #define v_rain_before v_pack_c.x
-#define v_selected v_pack_c.y
 #define v_annual_t v_pack_c.z
 #define v_wind_v v_pack_c.w
 varying vec2 v_slope;      // m per km, east and north
@@ -25,7 +24,7 @@ varying vec4 v_air;        // ash, haze, steam, current heat
 varying vec3 v_biome;
 varying vec3 v_life;       // life arrival, potential cover, wet ground
 varying vec4 v_society;    // soil water, fields, crop, flood
-varying float v_herds;     // sprint 10: herding camps (texture G)
+
 varying vec2 v_culture;    // pop density (0..1), frontier/war flag intensity
 varying vec4 v_ground;     // A Richer Landscape: the cell's bare ground (colour, rock share; ground_far)
 varying float v_known;     // Known-land mask (0 unknown, 0.25..1.0 known)
@@ -55,10 +54,9 @@ void vertex() {
 	v_season = d.a;
 	v_rain_before = texelFetch(ripple_base, texel(id), 0).b;
 	v_biome = biome_colour(b.r);
-	v_selected = id == selected_cell ? 1.0 : 0.0;
 	v_life = fetch_f(id);
 	v_society = society_on > 0.0 ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0);
-	v_herds = society_on > 0.0 ? fetch_herds(id) : 0.0;
+
 	if (culture_tex_on > 0.0) {
 		vec4 h = fetch_h(id);
 		float flags = round(h.a * 255.0);
@@ -102,8 +100,8 @@ void fragment() {
 	if (overlay == 0) {
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_elev, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 1400.0, vec2(0.0), 0.0,
-			0.0, ground_mix_far(v_ground, ground_on), 0.0, vec4(0.0), -1
+			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, vec2(0.0), 0.0,
+			0.0, ground_mix_far(v_ground, ground_on), 0.0, -1
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;
@@ -140,8 +138,6 @@ void fragment() {
 	// Rainfall shift ripple on land.
 	if (overlay != 7 && hardship_delta_amount <= 0.001) col = mix(col, ripple_colour(col, v_rain, v_rain_before), land);
 	col = hardship_ripple(col, land, up);
-	// Selected hex highlight.
-	col = mix(col, vec3(1.0, 0.95, 0.55), 0.55 * smoothstep(0.35, 0.9, v_selected));
 	// Region haze & frontier contour outside the known land.
 	col = region_haze(col, up, v_known);
 	// Tool & problem indicators.

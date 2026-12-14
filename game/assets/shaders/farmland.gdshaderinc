@@ -1,0 +1,182 @@
+// See SimCore::sync_farm_layout. All distances on the ground are in km.
+// The cell triplet only finds candidates. Nobody interpolates an address,
+// a compass bearing or the presence of a crop across a district boundary.
+uniform float rotation_year = 0.0;
+uniform sampler2D farm_layout : filter_nearest, repeat_disable;
+
+vec4 farm_record(int i) {
+	return texelFetch(farm_layout, ivec2(i % 1024, i / 1024), 0);
+}
+
+float farm_line(float d, float width, float px) {
+	return (1.0 - smoothstep(max(0.0, width - px), width + px, d)) * min(1.0, width / px);
+}
+
+vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float rain, float slope) {
+	float radius = radius_m * 0.001;
+	int slot = 0;
+	int id = 0;
+	float reach = 0.0;
+	float distance_km = 0.0;
+	for (int k = 0; k < 3; k++) {
+		int c = int((k == 0 ? v_districts.x : (k == 1 ? v_districts.y : v_districts.z)) + 0.5);
+		vec4 lookup = farm_record(c / 4);
+		int index = int(c % 4 == 0 ? lookup.x : (c % 4 == 1 ? lookup.y : (c % 4 == 2 ? lookup.z : lookup.w)));
+		if (index == 0) continue;
+		vec4 district = farm_record(index);
+		float d = length(up - district.xyz) * radius;
+		if (d < district.w) {
+			slot = index;
+			id = c;
+			reach = district.w;
+			distance_km = d;
+			break;
+		}
+	}
+	if (slot == 0) return ground;
+	vec4 state = fetch_g(id);
+	float herds = fetch_herds(id);
+	if (state.g <= 0.0 && herds <= 0.0) return ground;
+	vec4 site = farm_record(slot + 1);
+	vec4 axis = farm_record(slot + 2);
+	vec4 lane = farm_record(slot + 3);
+	vec3 delta = (up - site.xyz) * radius;
+	float d = length(delta);
+	vec4 counts = farm_record(slot + 4);
+	int count = int(counts.w);
+	// Worn earth beneath houses and paths into the square. Use actual
+	// occupied plots. An empty space between two streets stays grass.
+	if (d < 0.10 && px < 0.006) {
+		float wear = 1.0 - smoothstep(0.009, 0.019, d);
+		for (int j = 0; j < int(counts.x); j++) {
+			vec4 house = farm_record(slot + 5 + count + j);
+			vec3 end = (house.xyz - site.xyz) * radius;
+			float t = clamp(dot(delta, end) / max(1e-7, dot(end, end)), 0.0, 1.0);
+			float yard = 1.0 - smoothstep(house.w * 0.53, house.w * 1.2, length(delta - end));
+			float trail = 1.0 - smoothstep(0.00055, 0.0023, length(delta - t * end));
+			wear = max(wear, max(yard, trail * 0.71));
+		}
+		vec3 dirt = mix(ground, vec3(0.29, 0.157, 0.071), 0.62);
+		ground = mix(ground, dirt, wear * (1.0 - smoothstep(0.001, 0.006, px)));
+	}
+	if (d <= site.w) return ground;
+	float clearance = 1.0;
+	for (int j = 0; j < count; j++) {
+		vec4 reserve = farm_record(slot + 5 + j);
+		float gap = length((up - reserve.xyz) * radius) - reserve.w;
+		clearance = min(clearance, smoothstep(0.0, 0.022, gap));
+	}
+	vec2 q = vec2(dot(delta, axis.xyz), dot(delta, cross(site.xyz, axis.xyz)));
+	int flags = int(axis.w);
+	bool canal = (flags & 1) != 0;
+	bool plough = (flags & 2) != 0;
+	bool terrace = (flags & 4) != 0 && slope > 3.0;
+	bool pasture = herds > 0.0;
+	float seed = float(id % 997) * 0.083;
+	vec2 tradition = vec2(0.0);
+	if (people_on > 0.0 && lane.w >= 0.0) {
+		int pid = int(lane.w);
+		tradition = texelFetch(people_look, ivec2(pid % 256, ((pid / 256) % 4) * 10 + 9), 0).rg;
+	}
+	// Rough margins, sheltered pockets and fingers of cultivation. Looser
+	// spacing near the limits of a holding, no regular disks round the towns.
+	float pocket = value_noise(vec3(q * 0.39, seed));
+	float fold = value_noise(vec3(q * 1.08, seed + 4.2));
+	float worked = max(state.g, herds);
+	float valley = value_noise(vec3(q * vec2(0.145, 0.32), seed + 9.1));
+	float suitability = 0.43 * pocket + 0.21 * fold + 0.44 * worked + 0.48 * valley - 0.04;
+	suitability -= 0.40 * distance_km / reach + 0.49 * d / reach;
+	suitability -= 0.32 * smoothstep(28.0, 95.0, slope);
+	suitability = max(suitability, 0.75 * (1.0 - smoothstep(0.2, 1.8, d)));
+	float yard = site.w * (1.0 + 0.38 * value_noise(vec3(q * 16.0, seed)));
+	float edge = clearance * smoothstep(yard, yard + 0.015, d)
+		* (1.0 - smoothstep(0.47 + 0.34 * valley, 0.77 + 0.23 * pocket, distance_km / reach));
+	if (dot(lane.xyz, lane.xyz) > 0.1) {
+		float path = abs(dot(delta, lane.xyz));
+		edge *= mix(smoothstep(0.004, 0.012, path), 1.0, smoothstep(0.12, 0.4, d));
+	}
+	if (suitability < 0.06 || edge <= 0.0) return ground;
+
+	// Split meandering bands at staggered headlands. High farms use actual
+	// height for the cross-strip coordinate, so risers turn with the slope.
+	float width = mix(0.137, 0.163, tradition.y) * (pasture ? 2.1 : 1.0);
+	float run = (plough ? 1.05 : 0.45) + 0.24 * tradition.x + 0.18 * tradition.y;
+	vec2 flat_km = q;
+	if (terrace) {
+		q.y = (altitude - ocean_level) * 0.010 + q.y * 0.14;
+		width = 0.096;
+		run = 0.48;
+	} else {
+		q.y += (pocket - 0.5) * 0.43 + (fold - 0.5) * 0.105 + 0.026 * sin(q.x * 2.3 + seed);
+	}
+	float across = q.y / width + 0.16 * sin(q.y * 15.0 + seed) + seed;
+	float row = floor(across);
+	float row_pick = hash12(vec2(row, seed));
+	float along = (q.x + (fold - 0.5) * 0.17 + 0.038 * sin(q.y * 5.0 + seed))
+		/ (run * (0.67 + row_pick * 0.76)) + row_pick * 7.7;
+	vec2 key = vec2(floor(along), row) + seed;
+	float pick = hash12(key + 2.93);
+	float variety = hash12(key + 16.1);
+	float distant = smoothstep(width * 0.28, width * 1.35, px);
+	float occupancy = smoothstep(0.125, 0.265, suitability - 0.14 * pick);
+	occupancy = mix(occupancy, smoothstep(0.14, 0.39, suitability), distant);
+	if (occupancy <= 0.0) return ground;
+
+	bool wet = !terrace && slope < 9.0 && temp > 14.0 && (rain > 1450.0 || (canal && state.r > 0.86));
+	bool tuber = temp < 11.0 || terrace;
+	bool orchard = !pasture && !wet && temp > 9.0 && variety > 0.86;
+	float season = society_season;
+	float growth = smoothstep(0.05, 1.04, season + (variety - 0.5) * 0.38);
+	float ripe = smoothstep(1.28, 2.34, season + (pick - 0.5) * 0.5);
+	float cut = smoothstep(2.72 + 0.2 * pick, 3.0, season);
+	float health = smoothstep(0.18, 0.95, state.b);
+	vec3 soil = mix(vec3(0.142, 0.082, 0.034), vec3(0.269, 0.155, 0.067), pick);
+	vec3 green = wet ? vec3(0.137, 0.31, 0.085) : vec3(0.191, 0.288, 0.062);
+	vec3 straw = tuber ? vec3(0.325, 0.32, 0.11) : vec3(0.58, 0.389, 0.113);
+	vec3 sprout = mix(green, straw, ripe);
+	vec3 bed = wet ? vec3(0.104, 0.224, 0.205) : soil;
+	vec3 colour = mix(bed, sprout, growth * (0.37 + health * 0.63));
+	colour = mix(colour, mix(soil, straw, 0.47), cut);
+	// A visual rotation. Leave perennial trees and pasture in place.
+	float fallow = step(0.87, fract(pick + rotation_year * 0.25));
+	colour = mix(colour, mix(soil, ground, 0.21), fallow);
+	if (pasture) colour = mix(ground, green, 0.63 - 0.26 * herds);
+	if (orchard) colour = mix(soil, vec3(0.09, 0.187, 0.046), 0.62);
+	vec3 mean = pasture ? mix(ground, green, 0.4) : mix(mix(bed, sprout, growth * health), straw * 0.65, cut);
+	colour = mix(colour * (0.77 + 0.38 * variety), mean, distant);
+
+	vec2 margins = (0.5 - abs(fract(vec2(along, across)) - 0.5)) * vec2(run, width);
+	float side = min(margins.x, margins.y);
+	float detail = 1.0 - distant;
+	if (detail > 0.0) {
+		// Ridges and furrows, crowns in the orchard, cut straw in stooks.
+		float furrow = sin(q.y * (tuber ? 1900.0 : 3100.0)) * (1.0 - smoothstep(0.00035, 0.0011, px));
+		if (!pasture && !orchard) colour *= 1.0 + furrow * (0.19 - 0.08 * growth);
+		vec2 repeat_at = fract(flat_km / (orchard ? 0.009 : 0.016) + row_pick) - 0.5;
+		float crown = 1.0 - smoothstep(0.15, 0.28, length(repeat_at * (orchard ? vec2(1.0) : vec2(2.9, 2.1))));
+		if (orchard) {
+			colour = mix(colour, vec3(0.042, 0.124, 0.028) * (1.0 + repeat_at.x), crown * (1.0 - smoothstep(0.001, 0.006, px)));
+		} else if (!pasture && cut > 0.0 && !tuber) {
+			colour = mix(colour, straw, cut * (1.0 - fallow) * crown * (1.0 - smoothstep(0.0006, 0.003, px)));
+		}
+		vec3 verge = pasture ? vec3(0.165, 0.09, 0.04) : vec3(0.072, 0.121, 0.035);
+		if (wet || terrace) verge = soil * 0.68;
+		float hedge = farm_line(side, pasture ? 0.001 : 0.0035, px);
+		// Hedge crowns break the silhouette of a bank, fence posts punctuate pasture.
+		float hedge_seed = value_noise(vec3(q * 90.0, seed));
+		if (!wet && !terrace && !canal) {
+			float radius_km = pasture ? 0.0016 : 0.003 + 0.004 * hedge_seed;
+			hedge = max(hedge, farm_line(side, radius_km, px) * smoothstep(0.17, 0.44, hedge_seed));
+			verge *= 0.58 + 0.84 * hedge_seed;
+		}
+		colour = mix(colour, verge, hedge * detail);
+		if (terrace) colour *= 1.0 - 0.34 * farm_line(margins.y, 0.006, px);
+		if (canal && !pasture) {
+			float channel = min(margins.y, margins.x + 0.002);
+			colour = mix(colour, vec3(0.056, 0.179, 0.197), farm_line(channel, 0.004, px) * detail);
+		}
+	}
+	colour *= 0.91 + 0.16 * fold + 0.10 * (value_noise(vec3(q * 45.0, seed)) - 0.5) * detail;
+	colour = mix(colour, vec3(0.13, 0.20, 0.18), smoothstep(0.06, 0.62, state.a));
+	return mix(ground, colour, edge * occupancy * mix(0.89, 0.54, distant));
+}

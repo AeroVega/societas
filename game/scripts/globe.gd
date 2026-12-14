@@ -926,11 +926,6 @@ func set_probe(direction: Vector3) -> void:
 		_set_surface("probe_dir", direction.normalized())
 
 
-# Sprint 10: the hex grid faint on the land, stronger while a tool that works on districts is armed.
-func set_hex_grid_opacity(x: float) -> void:
-	_set_surface("hex_grid_opacity", x)
-
-
 func set_map_light(direction: Vector3) -> void:
 	_set_surface("map_light", direction.normalized())
 

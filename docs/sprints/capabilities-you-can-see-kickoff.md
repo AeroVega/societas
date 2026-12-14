@@ -8,7 +8,7 @@ A player can tell what a people knows by looking at its land. Stone walls and ti
 
 ## When to start
 
-After [Fields That Fit the Land](fields-that-fit-the-land-kickoff.md) has landed. Its cities come from [Towns and Cities](towns-and-cities.md).
+After [Fields That Fit the Land](fields-that-fit-the-land.md) has landed. Its cities come from [Towns and Cities](towns-and-cities.md).
 
 ## Start from the current game
 
