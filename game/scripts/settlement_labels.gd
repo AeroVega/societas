@@ -38,7 +38,7 @@ func place(cam: Camera3D, taken: Array[Rect2]) -> void:
 		_clear()
 		return
 	var screen := view.get_viewport().get_visible_rect()
-	var cam_dist: float = cam.global_position.length() - 1.0
+	var cam_dist: float = view.main.rig.eye().length() - 1.0
 	if now - _layout_ms >= LAYOUT_MS:
 		_layout_ms = now
 		_choose(cam, taken, screen, maxf(cam_dist, 1e-5))

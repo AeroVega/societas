@@ -2382,7 +2382,7 @@ func _settlement_at(cam: Camera3D, screen: Vector2, close: bool) -> Dictionary:
 	var cell := MapSymbols.cell_of(g)
 	var site := village_site(g)
 	var near_km: float = (MapSymbols.NEAR_KM[cell] as Vector2).x
-	if cam.global_position.distance_to(site) * _planet_km() > near_km:   # the symbol is drawn: its own size is the reach
+	if main.rig.eye().distance_to(site) * _planet_km() > near_km:   # the symbol is drawn: its own size is the reach
 		reach = maxf(reach, MapSymbols.size_px(g, get_viewport().get_visible_rect().size.y) * 0.95)
 	return hit if float(hit["dist"]) <= reach else {}
 
