@@ -39,12 +39,8 @@ func _quiet() -> void:
 func _views(tag: String) -> void:
 	var home: Vector3 = main.state["species"]["direction"]
 	for v in [["regional", 0.12, 55.0], ["close", 0.035, 52.0]]:
-		if not main.region_view.active:
-			main.region_view.enter(false)
-		main.region_view.target = home.normalized()
-		main.region_view.heading = 0.0
-		main.region_view.tilt = deg_to_rad(v[2])
-		main.region_view._target_dist = v[1]
+		main.come_down(true)
+		main.rig.frame(home.normalized(), v[1], 0.0, deg_to_rad(v[2]))
 		await tree.create_timer(1.8).timeout
 		_quiet()
 		main.ui.visible = false

@@ -243,10 +243,9 @@ func play(state: Dictionary) -> void:
 	_skip_button.visible = true
 	_pause_button.visible = true
 	_pause_button.text = Controls.text("Pause ({pause})")
-	if main.region_view.active:
-		main.region_view.leave()
 	main.globe.set_film_eon(_commit_myr)
 	main.globe.set_life_marker(Vector3.UP, 0.0, 1.0)
+	main.region_view.sync_now()  # the land as it is gives way to the planet's past at once
 	UiMotion.reveal(self, Vector2(0.5, 1.0), false)
 
 
@@ -264,9 +263,9 @@ func skip() -> void:
 	t = total
 	_enter_beat(beats.size() - 1)
 	_update(0.0)
-	if not _region_started:
-		_region_started = true
-		main.region_view.enter(false)
+	# Skipped: a cut to the land, not the last beat's flight down.
+	_region_started = true
+	main.come_down(true, main.region_view.center)
 	_end()
 
 
@@ -284,8 +283,7 @@ func stop() -> void:
 	playing = false
 	visible = false
 	main.globe.set_film_eon(-1.0)
-	if not main.region_view.active:
-		main.sun_hold = Vector3.ZERO
+	main.sun_hold = Vector3.ZERO
 	main.globe.set_life_marker(Vector3.UP, 0.0, 1.0, Palette.LIFE_RING)
 	for milestone in main.state.get("eon", {}).get("milestones", []):
 		if milestone.get("kind", -1) == FIRST_LIFE:
@@ -404,14 +402,18 @@ func _update(delta: float) -> void:
 	var view := _view_for(b, dir, local / length)
 	var g := smoothstep(0.0, 1.0, minf(1.0, local / GLIDE_S))
 	var yaw := lerp_angle(_from.x, view.x, g) + _drift(b) * maxf(0.0, local - GLIDE_S)
-	main.rig.set_view(yaw, lerpf(_from.y, view.y, g), lerpf(_from.z, view.z, g))
-	# The last beat comes down to the homeland from orbit.
+	if not _region_started:
+		main.rig.set_view(yaw, lerpf(_from.y, view.y, g), lerpf(_from.z, view.z, g))
+	# The last beat comes down to the homeland from orbit: one flight, the
+	# land's light coming in as the camera comes down.
 	if b == beats.size() - 1 and not _region_started and local >= length - RegionView.BLEND_S:
 		_region_started = true
-		main.region_view.enter(true)
+		main.sun_hold = Vector3.ZERO
+		if main.region_view.build(main.state):
+			main.rig.fly_to(main.region_view.center, main.LAND_DIST, RegionView.BLEND_S)
 	# Light from the side, as from orbit at dawn: the day side faces the
 	# camera with the terminator in view.
-	if not main.region_view.active:
+	if not _region_started:
 		var cam: Transform3D = main.rig.camera.global_transform
 		var to_cam: Vector3 = cam.origin.normalized()
 		main.sun_hold = (to_cam.rotated(Vector3.UP, deg_to_rad(58.0)) + Vector3.UP * 0.35).normalized()
@@ -487,8 +489,6 @@ func _on_timeline_input(event: InputEvent) -> void:
 		_replay_button.visible = false
 		_pause_button.visible = true
 		_skip_button.visible = true
-		if main.region_view.active:
-			main.region_view.leave()
 		_region_started = false
 	t = float(_starts[best])
 	beat = -1

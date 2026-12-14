@@ -1,32 +1,44 @@
-# The close-up view of the land the species knows (sprint 5): an oblique
-# camera near the ground over a detailed patch of terrain. The core builds the
-# patch (SimCore.get_region_mesh) only over the discovered disc, with seeded
-# detail that depends only on the place, so it is the same on every visit.
-# Beyond it the globe stays at its own detail, dimmed under the haze of the
-# unknown (globe_common: region_haze). It only displays; the simulation runs
+# The land the species knows, close up (sprint 5): a detailed patch of
+# terrain over the discovered disc, built by the core (SimCore.get_region_mesh)
+# with seeded detail that depends only on the place, so it is the same on every
+# visit. One Continuous Zoom: the patch has no camera or mode of its own. It is
+# drawn in the age of life at every distance, in place of the globe's own
+# ground over the known land; the one camera (camera_rig.gd) comes down to it.
+# As the camera comes low over it, `close` turns on and the layers draw their
+# close detail (places, scenery, traffic); the land beyond lies under the haze
+# of the unknown (globe_common: region_haze), which, like the light and the
+# clouds, follows the camera's distance. It only displays; the simulation runs
 # on the globe's cells as before.
 class_name RegionView
 extends Node3D
 
-const EXAGGERATION := 12.0     # relief close up (the globe uses 30 from orbit)
+const EXAGGERATION := 12.0     # relief close up (the globe uses 30 from orbit; CameraRig.exaggeration_at)
 const TILE_QUADS := 44
+const LOD_STRIDES := [2, 4, 8]  # the patch's coarser grids, for far away (_install)
+const LOD_ERROR := 0.15         # a coarser grid's LOD key per unit of its spacing
 const SIDE := 220               # vertices across the patch
-const MIN_DIST := 0.0028        # walking-height camera distance from the pivot, globe radii
-const MAX_DIST := 0.14
-const MIN_TILT := deg_to_rad(12.0)
-const MAX_TILT := deg_to_rad(80.0)
-const BLEND_S := 3.2            # the glide down from orbit
+const MIN_DIST := CameraRig.MIN_DIST
+const BLEND_S := 3.2            # the film's last flight, down from orbit
+# The close detail comes on below CLOSE_IN over the patch and goes off above
+# CLOSE_OUT (or a little past the patch's edge); the haze, the light and the
+# clouds come in between CLOSE_IN and NEAR_TOP.
+const CLOSE_IN := 0.16
+const CLOSE_OUT := 0.2
+const NEAR_TOP := 0.5
 
 var main: Node
-var camera: Camera3D
-var active := false
-var center := Vector3.UP        # the homeland (unit vector, Godot frame)
+var close := false              # the camera is low over the patch: the layers show their close detail
+var center := Vector3.UP        # the patch's centre: the homeland (unit vector, Godot frame)
 var radius_km := 350.0
-var target := Vector3.UP        # what the camera looks at (unit vector)
-var heading := 0.0              # 0 looks north
-var tilt := deg_to_rad(36.0)    # above the horizon
-var dist := 0.07
-var _target_dist := 0.07
+var _shown := false
+var _dim_sent := -1.0
+var _ring_sent := -1.0
+var _near_sent := -1.0
+var _tile_shadows := true       # the patch's tiles cast shadows (only below NEAR_TOP)
+# The relief's exaggeration what stands on the land is placed for: the drawn
+# one when the close detail turned on or off or a zoom last settled. Between,
+# the layers keep their places rather than rebuild with every snapshot.
+var placed_exaggeration := Globe.EXAGGERATION
 var _terrain: Node3D
 var _tiles: Array[MeshInstance3D] = []
 var _tile_indices := {}
@@ -41,11 +53,7 @@ var side := 0                   # vertices across the installed patch (sprint 11
 var _task_arrays: Array = []
 var _task_generation := 0
 var _rebuild_wanted := false    # a rebuild asked for while the worker was busy
-var _pivot := Vector3.ZERO       # the ground under the camera's target, and what it was found for
-var _pivot_key := ""
 var _generation := 0            # bumped by forget(): a new or loaded planet
-var _blend := 1.0
-var _blend_from := Transform3D.IDENTITY
 var _rain_nodes: Array[CPUParticles3D] = []
 var _rain_shown: Array = []
 var mesh_vertex_count := 0
@@ -56,12 +64,6 @@ var _ground_version := -1       # the snapshot version last offered to GroundKin
 
 func setup(main_node: Node) -> void:
 	main = main_node
-	camera = Camera3D.new()
-	camera.name = "RegionCamera"
-	camera.fov = 40.0
-	camera.near = 0.0002
-	camera.far = 100.0
-	add_child(camera)
 	_material = ShaderMaterial.new()
 	_material.shader = _terrain_shader()
 	_interior_material = ShaderMaterial.new()
@@ -187,6 +189,8 @@ func build(state: Dictionary) -> bool:
 		return false
 	side = across
 	main.sim.set_region_patch(center, radius_km, side)  # sprint 11: things stand on the mesh as drawn
+	if _shown:
+		main.globe.set_region(center, angle(), true, 0.0)
 	return true
 
 
@@ -235,12 +239,25 @@ func _install(arrays: Array, key: String, across: int) -> bool:
 			data[Mesh.ARRAY_CUSTOM0] = tile_c0
 			data[Mesh.ARRAY_CUSTOM1] = tile_c1
 			data[Mesh.ARRAY_INDEX] = _indices_for(width, height)
+			# One Continuous Zoom: the patch is drawn from orbit too, where its
+			# full detail is a fraction of a pixel. Coarser grids (every 2nd,
+			# 4th, 8th vertex) let Godot's mesh LOD draw it with fewer, larger
+			# triangles. A key is the error Godot weighs against a pixel;
+			# LOD_ERROR was set by comparing captures (One Continuous Zoom report):
+			# at 0.15 of a grid's spacing the views from 0.75 and 2.2 differ
+			# from the full grid in 0.3% of pixels, and nothing changes below 0.4.
+			var spacing: float = vertices[0].distance_to(vertices[1])
+			var lods := {}
+			for k in LOD_STRIDES:
+				lods[spacing * k * LOD_ERROR] = _indices_for(width, height, k)
 			var mesh := ArrayMesh.new()
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], {}, flags)
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], lods, flags)
 			if used == _tiles.size():
 				var tile := MeshInstance3D.new()
 				_terrain.add_child(tile)
 				_tiles.append(tile)
+				if not _tile_shadows:
+					tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var tile_inst := _tiles[used]
 			tile_inst.mesh = mesh
 			# region_edge(up) lies in [0.965, 1.035] * region_angle.
@@ -260,34 +277,45 @@ func _install(arrays: Array, key: String, across: int) -> bool:
 		var tile: MeshInstance3D = _tiles.pop_back()
 		tile.hide()
 		tile.queue_free()
-	_set_tile_cull_margin(active and _blend < 1.0)
+	_set_tile_cull_margin()
 	mesh_vertex_count = source.size()
 	_built_for = key
 	return true
 
 
-func _indices_for(width: int, height: int) -> PackedInt32Array:
-	var key := Vector2i(width, height)
+# The triangles of a tile's grid, using every `stride`th row and column (and
+# always the last, so the tile's edges stay where its neighbours' are).
+func _indices_for(width: int, height: int, stride := 1) -> PackedInt32Array:
+	var key := Vector3i(width, height, stride)
 	if not _tile_indices.has(key):
+		var rows := _grid_lines(height, stride)
+		var cols := _grid_lines(width, stride)
 		var indices := PackedInt32Array()
-		for row in height - 1:
-			for col in width - 1:
-				var a := row * width + col
-				indices.append_array([a, a + width + 1, a + 1, a, a + width, a + width + 1])
+		for r in rows.size() - 1:
+			for c in cols.size() - 1:
+				var a := rows[r] * width + cols[c]
+				var b := rows[r] * width + cols[c + 1]
+				var d := rows[r + 1] * width + cols[c]
+				var e := rows[r + 1] * width + cols[c + 1]
+				indices.append_array([a, e, b, a, d, e])
 		_tile_indices[key] = indices
 	return _tile_indices[key]
 
 
-func _set_tile_cull_margin(gliding: bool) -> void:
+static func _grid_lines(count: int, stride: int) -> PackedInt32Array:
+	var lines := PackedInt32Array(range(0, count - 1, stride))
+	lines.append(count - 1)
+	return lines
+
+
+# The vertex shader draws the relief at the camera's exaggeration (up to the
+# globe's from orbit): each tile's bounds allow for the tallest.
+func _set_tile_cull_margin() -> void:
 	for tile in _tiles:
-		var margin := 0.0
-		if gliding:
-			var box := tile.mesh.get_aabb()
-			var near := Vector3.ZERO.clamp(box.position, box.end).length()
-			var far := box.position.abs().max(box.end.abs()).length()
-			# The vertex shader exaggerates relief during the glide from orbit.
-			margin = maxf(absf(near - 1.0), absf(far - 1.0)) * (Globe.EXAGGERATION / EXAGGERATION - 1.0)
-		tile.extra_cull_margin = margin
+		var box := tile.mesh.get_aabb()
+		var near := Vector3.ZERO.clamp(box.position, box.end).length()
+		var far := box.position.abs().max(box.end.abs()).length()
+		tile.extra_cull_margin = maxf(absf(near - 1.0), absf(far - 1.0)) * (Globe.EXAGGERATION / EXAGGERATION - 1.0)
 
 
 # A new or loaded planet: the patch, and any grown one still being built,
@@ -308,6 +336,13 @@ func forget() -> void:
 	_tiles.clear()
 	mesh_vertex_count = 0
 	side = 0
+	close = false
+	_shown = false
+	_terrain.hide()
+	placed_exaggeration = Globe.EXAGGERATION
+	for r in _rain_nodes:
+		r.emitting = false
+		r.visible = false
 	main.sim.set_region_patch(Vector3.UP, 0.0, 0)
 
 
@@ -332,7 +367,7 @@ func _poll_task() -> void:
 		radius_km = _task_radius
 		side = _task_side
 		main.sim.set_region_patch(center, radius_km, side)
-		if active:
+		if _shown:
 			main.globe.set_region(center, angle(), true, 0.0)
 		main.society_view.replace()  # things stand on the new mesh
 	if _rebuild_wanted:
@@ -366,51 +401,6 @@ func angle() -> float:
 	return radius_km / planet_km
 
 
-# Into the close-up view; `glide` comes down from the orbit camera.
-func enter(glide := true) -> void:
-	if not build(main.state):
-		return
-	active = true
-	_terrain.show()
-	target = center
-	heading = 0.0
-	tilt = deg_to_rad(36.0)
-	dist = 0.075
-	_target_dist = dist
-	main.globe.set_region(center, angle(), true, 0.0)
-	# The homeland is shown in dramatic late-morning grazing light from the
-	# south-west so mountain ridges and river valleys cast crisp soft shadows.
-	var f := frame_at(center)
-	main.sun_hold = ((f[0] as Vector3) * 0.48 - (f[1] as Vector3) * 0.36 - (f[2] as Vector3) * 0.80).normalized()
-	if glide:
-		_blend_from = main.rig.camera.global_transform
-		_blend = 0.0
-	else:
-		_blend = 1.0
-		main.globe.set_exaggeration(EXAGGERATION)
-		main.globe.set_near(1.0)
-		main.society_view.replace()  # at the close-up exaggeration now, paused or not
-	_set_tile_cull_margin(glide)
-	main.society_view.apply_quality()
-	camera.current = true
-	_apply()
-
-
-func leave() -> void:
-	active = false
-	_terrain.hide()
-	main.globe.set_exaggeration(Globe.EXAGGERATION)
-	main.globe.set_near(0.0)
-	if not (main.film and main.film.playing):
-		main.sun_hold = Vector3.ZERO
-	main.globe.set_region(center, angle(), false, 1.0 if main.state.get("locked", false) else 0.0)
-	main.society_view.replace()  # back at the globe's exaggeration
-	main.rig.camera.current = true
-	for r in _rain_nodes:
-		r.emitting = false
-		r.visible = false
-
-
 # Up, north and east at a place (Godot frame: y is the spin axis).
 static func frame_at(dir: Vector3) -> Array:
 	var up := dir.normalized()
@@ -422,125 +412,101 @@ static func frame_at(dir: Vector3) -> Array:
 	return [up, north, east]
 
 
-# The ground under a place as the patch draws it (the sea flat), so the
-# camera's pivot sits on the land it looks at, not at the homeland's height.
-# Kept while the place, the patch and the exaggeration stay the same.
-func _surface_point(dir: Vector3) -> Vector3:
-	var key := "%s|%s|%.1f|%d|%.3f|%s" % [str(dir), str(center), radius_km, side, main.globe.exaggeration_now, _built_for]
-	if key == _pivot_key:
-		return _pivot
-	var pts: PackedVector3Array = main.sim.surface_points(center, radius_km, PackedVector3Array([dir.normalized()]),
-		main.globe.exaggeration_now, true)
-	_pivot = pts[0] if pts.size() == 1 else dir.normalized()
-	_pivot_key = key
-	return _pivot
-
-
-func _desired() -> Transform3D:
-	var f := frame_at(target)
-	var up: Vector3 = f[0]
-	var fwd: Vector3 = (f[1] as Vector3) * cos(heading) + (f[2] as Vector3) * sin(heading)
-	var pivot := _surface_point(target)
-	var pos := pivot + up * dist * sin(tilt) - fwd * dist * cos(tilt)
-	return Transform3D(Basis.IDENTITY, pos).looking_at(pivot, up)
-
-
-func _apply() -> void:
-	var want := _desired()
-	if _blend < 1.0:
-		var t := smoothstep(0.0, 1.0, _blend)
-		camera.global_transform = _blend_from.interpolate_with(want, t)
-		main.globe.set_exaggeration(lerpf(Globe.EXAGGERATION, EXAGGERATION, t))
-		main.globe.set_near(t)
-	else:
-		camera.global_transform = want
-
-
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	_poll_task()
 	_sync_ground()
-	if not active:
-		return
-	if _blend < 1.0:
-		_blend = minf(1.0, _blend + delta / BLEND_S)
-		if _blend >= 1.0:
-			_set_tile_cull_margin(false)
-			main.globe.set_exaggeration(EXAGGERATION)
-			main.globe.set_near(1.0)
-			main.society_view.replace()
-	dist = lerpf(dist, _target_dist, 1.0 - exp(-8.0 * delta))
-	_apply()
-	_sync_rain()
+	_sync_view()
+	if close:
+		_sync_rain()
 
 
-# --- Input (main.gd forwards mouse input while the view is active) -----------------
-
-func orbit(relative: Vector2) -> void:
-	heading -= relative.x * 0.005
-	tilt = clampf(tilt + relative.y * 0.004, MIN_TILT, MAX_TILT)
-
-
-# Moves the pivot over the ground, kept within reach of the known land.
-func pan(relative: Vector2) -> void:
-	var f := frame_at(target)
-	var fwd: Vector3 = (f[1] as Vector3) * cos(heading) + (f[2] as Vector3) * sin(heading)
-	var right: Vector3 = fwd.cross(f[0])
-	var step := dist * 0.0022
-	var moved: Vector3 = (target + (-right * relative.x + fwd * relative.y) * step).normalized()
-	var limit := angle() * 1.4
-	if moved.angle_to(center) > limit:
-		moved = center.slerp(moved, limit / moved.angle_to(center)).normalized()
-	target = moved
+# Whether the patch is drawn: in the age of life, once built, outside the film
+# (which shows the planet's past, not the land as it is).
+func shown() -> bool:
+	return _shown
 
 
-# Glides the camera's pivot to a place in the known land.
-func look_at_place(dir: Vector3) -> void:
-	var d := dir.normalized()
-	if d.angle_to(center) > angle() * 1.4:
-		d = center.slerp(d, angle() * 1.4 / d.angle_to(center)).normalized()
-	target = d
-	_target_dist = clampf(_target_dist, MIN_DIST, 0.05)
+# How much of the patch's detail lies under a place: 1 on the patch, falling
+# to 0 a third of its reach beyond the edge, where only the globe's own is.
+func detail_at(dir: Vector3) -> float:
+	if not _shown or radius_km <= 0.0:
+		return 0.0
+	var a := angle()
+	return 1.0 - smoothstep(a * 0.95, a * 1.3, dir.angle_to(center))
 
 
-# Fit both ends of a pinned weather transfer above the forecast panel.
-# Keep the compass steady while the player compares winds.
-func frame_weather(source: Vector3, downwind: Vector3) -> void:
-	var mid := source.slerp(downwind, 0.5).normalized()
-	var basis := frame_at(mid)
-	var forward: Vector3 = basis[1] * cos(heading) + basis[2] * sin(heading)
-	var span := source.angle_to(downwind)
-	look_at_place((mid - forward * span * 0.13).normalized())
-	_target_dist = clampf(span * 1.25, MIN_DIST, MAX_DIST)
-	tilt = deg_to_rad(42.0)
+# How near the camera is, 0 from orbit to 1 low over the land: the haze over
+# the unknown, the light and the clouds follow it.
+static func nearness(d: float) -> float:
+	return 1.0 - smoothstep(CLOSE_IN, NEAR_TOP, d)
 
 
-# Reserve space for the list of branches on the right.
-func frame_family(mid: Vector3, radius: float) -> void:
-	var basis := frame_at(mid)
-	var right: Vector3 = basis[2] * cos(heading) - basis[1] * sin(heading)
-	var distance := clampf(maxf(radius * 3.65, 0.009), MIN_DIST, MAX_DIST)
-	look_at_place((mid + right * distance * 0.17).normalized())
-	_target_dist = distance
-	tilt = deg_to_rad(48.0)
+func sync_now() -> void:
+	_sync_view()
 
 
-func zoom(steps: float) -> void:
-	_target_dist = clampf(_target_dist * pow(0.88, steps), MIN_DIST, MAX_DIST)
+# The view each frame: the patch shown or not, the close detail on or off, and
+# the haze, the ring, the light and the clouds by the camera's distance.
+func _sync_view() -> void:
+	# The film shows the planet's past, not the land as it is, until its last flight down.
+	var film_past: bool = main.film != null and main.film.playing and not main.film._region_started
+	var want: bool = bool(main.state.get("locked", false)) and side > 0 and not _tiles.is_empty() and not film_past
+	if want != _shown:
+		_shown = want
+		_terrain.visible = want
+		main.globe.set_region(center, angle(), want, 0.0)
+		_ring_sent = -1.0
+	var rig: CameraRig = main.rig
+	var on_land := rig.target.angle_to(center) < angle() * (1.35 if close else 1.2)
+	var want_close := _shown and on_land and rig.dist < (CLOSE_OUT if close else CLOSE_IN)
+	if want_close != close:
+		_set_close(want_close)
+	var near := nearness(rig.dist) if _shown else 0.0
+	# From high up the relief's shadows on the patch are under a pixel: its
+	# tiles leave the shadow passes, which cost more than drawing them.
+	var shadows := rig.dist < NEAR_TOP
+	if shadows != _tile_shadows:
+		_tile_shadows = shadows
+		for tile in _tiles:
+			tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if _shown:
+		var dim := near
+		var ring := 1.0 - near
+		if absf(dim - _dim_sent) > 0.004 or absf(ring - _ring_sent) > 0.004:
+			_dim_sent = dim
+			_ring_sent = ring
+			main.globe.set_region_view(dim, ring)
+	elif _dim_sent != 0.0:
+		_dim_sent = 0.0
+		main.globe.set_region_view(0.0, 0.0)
+	# The clouds thin as the camera comes down through them, before the age of life too.
+	var through := nearness(rig.dist)
+	if absf(through - _near_sent) > 0.004:
+		_near_sent = through
+		main.globe.set_near(through)
+	# The land is shown in a late-morning light grazing from the south-west, so
+	# ridges and valleys cast soft shadows; it comes in as the camera comes down.
+	var f := frame_at(rig.target)
+	main.land_sun = ((f[0] as Vector3) * 0.48 - (f[1] as Vector3) * 0.36 - (f[2] as Vector3) * 0.80).normalized()
+	main.land_sun_amount = near
+	# What stands on the land away from the close detail was placed at the
+	# relief's exaggeration then; once a zoom settles at another, place it again.
+	var exag: float = main.globe.exaggeration_now
+	if not close and _shown and absf(exag - placed_exaggeration) > 0.5 and absf(rig.dist - rig._target_dist) < rig.dist * 0.01 \
+			and not rig.flying():
+		placed_exaggeration = exag
+		main.society_view.replace()
 
 
-# The place on the globe under a screen point (unit vector), or ZERO.
-func pick(screen_pos: Vector2) -> Vector3:
-	var origin := camera.project_ray_origin(screen_pos)
-	var dir := camera.project_ray_normal(screen_pos)
-	var b := origin.dot(dir)
-	var c := origin.dot(origin) - 1.0
-	var disc := b * b - c
-	if disc < 0.0:
-		return Vector3.ZERO
-	var t := -b - sqrt(disc)
-	if t < 0.0:
-		return Vector3.ZERO
-	return (origin + dir * t).normalized()
+func _set_close(on: bool) -> void:
+	close = on
+	placed_exaggeration = main.globe.exaggeration_now
+	main.society_view.replace()  # close detail on, or the planet's forms back
+	main.society_view.apply_quality()
+	if not on:
+		for r in _rain_nodes:
+			r.emitting = false
+			r.visible = false
 
 
 # --- Rain you can see falling under a paid rain's clouds ---------------------------

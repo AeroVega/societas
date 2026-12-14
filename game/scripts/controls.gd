@@ -34,7 +34,7 @@ const _BASE := [
 	["zoom_in", "Camera", "Zoom in", ["PageUp"], []],
 	["zoom_out", "Camera", "Zoom out", ["PageDown"], []],
 	["focus_home", "Camera", "Back to the homeland (age of life)", ["Home"], []],
-	["toggle_close_up", "Camera", "Close up or the planet (age of life)", ["G"], []],
+	["toggle_close_up", "Camera", "Fly down to the land or out to the planet (age of life)", ["G"], []],
 	["pause", "Time", "Pause or resume", ["Space"], []],
 	["speed_up", "Time", "Faster", ["Equal", "Kp Add"], []],
 	["speed_down", "Time", "Slower", ["Minus", "Kp Subtract"], []],

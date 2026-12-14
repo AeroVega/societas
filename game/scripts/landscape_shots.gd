@@ -78,8 +78,7 @@ func _load_save(save: String) -> bool:
 			printerr("landscape shots: timed out loading ", save, " ", main.state.get("message", ""))
 			return false
 	main.set_paused(true)
-	if not main.region_view.active:
-		main.region_view.enter(false)
+	main.come_down(true)
 	main.society_view.sync(main.state)
 	while main.region_view.side <= 0 or main.society_view.river_mask.is_empty():
 		await tree.process_frame
@@ -105,14 +104,7 @@ func _hide_everything() -> void:
 
 
 func _camera(at: Vector3, dist: float, heading: float, tilt_deg: float) -> void:
-	var rv: RegionView = main.region_view
-	rv.look_at_place(at)
-	rv.target = at
-	rv.dist = dist
-	rv._target_dist = dist
-	rv.heading = heading
-	rv.tilt = deg_to_rad(tilt_deg)
-	rv._apply()
+	main.rig.frame(at, dist, heading, deg_to_rad(tilt_deg))
 
 
 func _idle(obj: Object, names: Array) -> bool:
@@ -133,7 +125,7 @@ func _settle() -> void:
 	for _i in 3:
 		await tree.process_frame
 	if s.has_method("_scan"):
-		s._scan(main.region_view.camera)
+		s._scan(main.rig.camera)
 	if p.has_method("_assign_bands"):
 		p._assign_bands(false)
 	var deadline := Time.get_ticks_msec() + 20000

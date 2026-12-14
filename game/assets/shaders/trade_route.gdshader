@@ -14,6 +14,7 @@ uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
 uniform float day_night = 1.0;
 uniform float motion_on = 1.0;
 uniform bool show_routes = true;
+uniform float fade = 1.0;  // One Continuous Zoom: the close-up routes come in as the camera comes down
 
 varying vec4 v_col;
 varying vec2 v_uv;
@@ -74,7 +75,7 @@ void fragment() {
 	vec3 casing_col = vec3(0.05, 0.04, 0.035);
 	vec3 route_col = v_col.rgb * (light_mod + pulse_boost * mix(0.45, 1.15, u_zoom_blend));
 	vec3 col = mix(casing_col, route_col, core);
-	float alpha = clamp(max(core * 0.92, casing), 0.0, 1.0) * pattern * v_col.a;
+	float alpha = clamp(max(core * 0.92, casing), 0.0, 1.0) * pattern * v_col.a * fade;
 	if (alpha < 0.01) discard;
 
 	ALBEDO = col;

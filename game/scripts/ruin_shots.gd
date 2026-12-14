@@ -198,7 +198,7 @@ func _tip_shot(name: String, m: Dictionary, at: Vector3) -> void:
 	var screen := Vector2(-1.0, -1.0)
 	for i in mini(view._site_list.size(), view._site_points.size()):
 		if _key(view._site_list[i]) == _key(m):
-			screen = view._screen_point(main.region_view.camera, view._site_points[i])
+			screen = view._screen_point(main.rig.camera, view._site_points[i])
 	if screen.x < 0.0:
 		print("  no tip: ", _key(m), " is not under the camera")
 		return
@@ -510,12 +510,12 @@ func _check_once(label: String) -> void:
 			problems.append("drawn mark %s has no site" % _key(m))
 	# 3. Every drawn ruin can be pointed at, and says something.
 	view._sync_old_sites(main.state)
-	_shared._camera(main.region_view.target, 0.0035, 0.0, 35.0)
+	_shared._camera(main.rig.target, 0.0035, 0.0, 35.0)
 	view.sync(main.state)
 	var listed := {}
 	for m in view._site_list:
 		listed[_key(m)] = true
-	if main.region_view.active:
+	if main.region_view.close:
 		for m in drawn:
 			if not listed.has(_key(m)):
 				problems.append("drawn mark %s cannot be pointed at (not in the site list)" % _key(m))
@@ -536,13 +536,12 @@ func _check_once(label: String) -> void:
 func _check() -> void:
 	await _check_once("at the save")
 	var target := float(main.state["era_years"]) + 200.0
-	var home: Vector3 = main.region_view.target
+	var home: Vector3 = main.rig.target
 	# Two centuries of a large world at the top speed take minutes of wall time; the limit only stops a hang.
 	if await _advance_to(target, 600.0):
 		# A war or an eruption that stopped time took the view to its place, and to orbit when the place
 		# lay outside the close-up: come back to where the check began, as a player would.
-		if not main.region_view.active:
-			main.region_view.enter(false)
+		main.come_down(true)
 		_shared._camera(home, 0.0035, 0.0, 35.0)
 		# Lay the view out again from the state now: what stood before may be stale, and nothing is queued yet.
 		await _shared._settle()

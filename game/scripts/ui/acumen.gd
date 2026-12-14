@@ -139,9 +139,9 @@ func _visit() -> void:
 	if not g.is_empty():
 		main.show_problem(g.direction)
 		main.globe.set_selected(g.cell)
-		if main.region_view.active and map_points.size() > 1:
+		if main.region_view.close and map_points.size() > 1:
 			var radius: float = map_points.back().angle
-			main.region_view.frame_family(g.direction, minf(radius, 0.06))
+			main.frame_family(g.direction, minf(radius, 0.06))
 
 
 func _apply() -> void:

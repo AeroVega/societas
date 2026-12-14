@@ -20,8 +20,7 @@ func run_towns(main_node: Node, out_dir: String, save_path: String, group_id: in
 	var feet: PackedVector3Array = g.get("footprint", PackedVector3Array())
 	print("towns shots: group %d \"%s\" level %d, %d people, footprint %d cells, roles %d" % [
 		int(g["id"]), String(g.get("name", "")), int(g.get("level", -1)), int(g["population"]), feet.size(), int(g.get("roles", 0))])
-	if not main.region_view.active:
-		main.region_view.enter(false)
+	main.come_down(true)
 	main.society_view.sync(main.state)
 	await _wait_places_ready()
 	var site: Vector3 = SocietyView.village_direction(g).normalized()

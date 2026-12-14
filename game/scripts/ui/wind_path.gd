@@ -23,7 +23,7 @@ func show_path(data: Dictionary) -> void:
 	visible = not data.is_empty()
 	if not visible:
 		return
-	var near: bool = view.main.region_view.active
+	var near: bool = view.main.region_view.close
 	var scale_now := view._exaggeration()
 	if data != _path or near != _close or not is_equal_approx(_exaggeration, scale_now):
 		_path = data

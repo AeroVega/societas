@@ -104,16 +104,13 @@ func run(main_node: Node, out_dir: String) -> void:
 	await tree.create_timer(0.8).timeout
 	await _shot("homeland_part2_panel")
 	main.ui.visible = false
-	main.region_view.heading = deg_to_rad(40.0)
-	main.region_view.tilt = deg_to_rad(28.0)
-	main.region_view._target_dist = 0.05
+	main.rig.frame(main.rig.target, 0.05, deg_to_rad(40.0), deg_to_rad(28.0))
 	await tree.create_timer(1.0).timeout
 	await _shot("homeland_close")
 	await _measure("homeland view")
 	# A paid rain over the dry plain: its clouds, its rain, its wet ground.
 	var plain: Vector3 = main.state["species"]["plain_direction"]
-	main.region_view.target = plain
-	main.region_view._target_dist = 0.09
+	main.rig.frame(plain, 0.09, main.rig.heading, main.rig.tilt)
 	Game.set_setting("attention", 0)
 	main.sim.rain(plain)
 	main.set_speed(main.part2_speed(0.25))

@@ -166,7 +166,7 @@ func _build_corner() -> void:
 	_mana.custom_minimum_size.x = 76
 	row.add_child(UiIcons.solid(_mana))
 	_view_button = UiIcons.button("planet", "", func(): main.toggle_region_view())
-	Controls.tip(_view_button, "Planet view ({toggle_close_up})")
+	Controls.tip(_view_button, "Fly out to the planet ({toggle_close_up})")
 	row.add_child(UiIcons.solid(_view_button))
 	_view_menu = MenuButton.new()
 	_view_menu.text = "View"
@@ -659,8 +659,8 @@ func update(state: Dictionary, now := false) -> void:
 	var mana: float = so.get("mana", 0.0)
 	_mana_label.text = "%d" % int(mana)
 	_mana.tooltip_text = _mana_tip(so)
-	Controls.tip(_view_button, "Planet view ({toggle_close_up})" if main.region_view.active else "Close up ({toggle_close_up})")
-	(_view_button.get_meta("icon") as UiIcons.IconView).set_kind("planet" if main.region_view.active else "close_view")
+	Controls.tip(_view_button, "Fly out to the planet ({toggle_close_up})" if main.region_view.close else "Fly down to the land ({toggle_close_up})")
+	(_view_button.get_meta("icon") as UiIcons.IconView).set_kind("planet" if main.region_view.close else "close_view")
 	for i in _tools.size():
 		_tools[i].disabled = mana < main.tool_cost(i)
 		_tools[i].set_pressed_no_signal(main.weather_tool == i)
@@ -1389,9 +1389,8 @@ func _update_preview(state: Dictionary) -> void:
 			actions.add_child(cast)
 			actions.add_child(UiTheme.button("See downwind", func(): main.show_problem(pv.downwind)))
 			actions.add_child(UiTheme.button("Both", func():
-				if not main.region_view.active:
-					main.region_view.enter(false)
-				main.region_view.frame_weather(pv.direction, pv.downwind)))
+				main.come_down(true)
+				main.frame_weather(pv.direction, pv.downwind)))
 			actions.add_child(UiTheme.button("Return to source", func(): main.show_problem(pv.direction)))
 			actions.add_child(UiTheme.button("Cancel", func(): main.set_tool(-1)))
 		else:

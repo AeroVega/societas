@@ -14,8 +14,7 @@ func run_town(main_node: Node, out_dir: String, save_path: String, stage: String
 	if not await load_save(save_path):
 		return
 	Game.settings.reduce_motion = false
-	if not main.region_view.active:
-		main.region_view.enter(false)
+	main.come_down(true)
 	main.society_view.sync(main.state)
 	await _wait_places_ready(stage != "slow")
 	if stage in ["clip-open", "clip-storms", "clip-recovered"]:
@@ -109,8 +108,7 @@ func _town_stills(stage: String) -> void:
 		main._forget_planet()
 		await _wait_for(func(): return not main.state.get("busy", true) and main.state.get("locked", false), 60.0)
 		main.set_paused(true)
-		if not main.region_view.active:
-			main.region_view.enter(false)
+		main.come_down(true)
 		main.society_view.sync(main.state)
 		await _wait_places_ready(true)
 		var act_after: Dictionary = main.sim.get_town_activity().get(130, {})

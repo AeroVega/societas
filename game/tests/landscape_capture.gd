@@ -34,7 +34,7 @@ func run(main: Node, output: String, save: String, reference: String, capture_mo
 			return 1
 	print("World ready at year ", world.state.era_years)
 	var rv = world.region_view
-	rv.enter(false)
+	world.come_down(true)
 	if mode != "badges":
 		world.ui.hide()
 	while rv.side <= 0 or world.society_view.river_mask.is_empty():
@@ -163,7 +163,7 @@ func watch_trouble() -> int:
 		if seen.size() == 2:
 			break
 	var clock_held: bool = not world.state.get("paused", true) and int(world.state["speed_index"]) == speed
-	var view_held: bool = rv.target.is_equal_approx(watched) and world.selected_cell == selected 		and is_equal_approx(rv.dist, 0.018) and is_equal_approx(rv.heading, 0.9)
+	var view_held: bool = world.rig.target.is_equal_approx(watched) and world.selected_cell == selected 		and is_equal_approx(world.rig.dist, 0.018) and is_equal_approx(world.rig.heading, 0.9)
 	print("Landscape trouble stages and years ", seen, ", clock held ", clock_held, ", view held ", view_held)
 	if final.is_empty():
 		return 1
@@ -204,13 +204,7 @@ func _prepare_world() -> void:
 
 
 func set_camera(at: Vector3, dist: float, heading: float, tilt: float) -> void:
-	var rv = world.region_view
-	rv.look_at_place(at)
-	rv.dist = dist
-	rv._target_dist = dist
-	rv.heading = heading
-	rv.tilt = deg_to_rad(tilt)
-	rv._apply()
+	world.rig.frame(at, dist, heading, deg_to_rad(tilt))
 
 func shot(name: String, at: Vector3, dist: float, heading: float, tilt: float) -> void:
 	set_camera(at, dist, heading, tilt)

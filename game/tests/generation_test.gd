@@ -62,7 +62,7 @@ func _run() -> void:
 		var destination: int = panel.selected
 		panel._calendar._buttons[lean].pressed.emit()
 		await process_frame
-		_check(main.region_view.target.angle_to(paths[0].timeline[lean].site) < 0.00001
+		_check(main.rig.target.angle_to(paths[0].timeline[lean].site) < 0.00001
 			and main.state.society.flame == watch and main.state.society.mana == mana,
 			"visiting a lean season changes only the camera")
 		_check(panel.selected == destination and panel.map_points().any(func(p): return p.name.contains("% forecast")),

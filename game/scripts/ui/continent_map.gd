@@ -62,8 +62,8 @@ func setup(main_node: Node) -> void:
 
 # Where the player is looking: the close-up view's target, or the place under the middle of the screen.
 func view_point() -> Vector3:
-	if main.region_view.active:
-		return main.region_view.target
+	if main.region_view.close:
+		return main.rig.target
 	var at: Vector3 = main.pick(get_viewport().get_visible_rect().size * 0.5)
 	return at.normalized() if at != Vector3.ZERO else Vector3.ZERO
 
@@ -184,7 +184,7 @@ func _on_input(event: InputEvent) -> void:
 # Moves the view to the place at a map position.
 func look_at_map(p: Vector2) -> void:
 	var d := to_dir(p)
-	if main.region_view.active:
-		main.region_view.look_at_place(d)
+	if main.region_view.close:
+		main.look_at_place(d)
 	else:
 		main.rig.focus_on(d, main.rig.target_distance, 0.8)

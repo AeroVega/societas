@@ -162,9 +162,9 @@ func _listen() -> void:
 		return
 	var region = _world.region_view
 	var fire: Dictionary = so.flame
-	var focus: Vector3 = region.target
+	var focus: Vector3 = _world.rig.target
 	var radius := float(state.params.get("radius_km", 6371.0))
-	var close := clampf(1.0 - float(region.dist) / 0.125, 0.0, 1.0) if region.active else 0.0
+	var close := clampf(1.0 - float(_world.rig.dist) / 0.125, 0.0, 1.0) if region.close else 0.0
 	_target[0] = 0.065 + 0.17 * close
 	_hungry = bool(so.get("any_hungry", false))
 	if close > 0.0:

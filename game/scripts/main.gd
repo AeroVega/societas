@@ -95,6 +95,8 @@ var flow_time := 0.0       # seconds the view has run while time ran: clouds and
 var sun_direction := Vector3.RIGHT  # as shown
 var illustrative_sky := false  # the day shown is illustrative: the real one turns too fast to follow
 var sun_hold := Vector3.ZERO   # tool runs (screenshots): hold the shown sun here; ZERO lets it move
+var land_sun := Vector3.ZERO   # the light low over the land (RegionView), and how much of it the camera's distance takes
+var land_sun_amount := 0.0
 const DISPLAY_DAY_S := 20.0
 const DISPLAY_YEAR_S := 60.0
 var _automation: Node = null
@@ -161,6 +163,7 @@ func _ready() -> void:
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	add_child(rig)
+	rig.setup(self)
 	moon_view = load("res://scripts/moon_view.gd").new()
 	moon_view.name = "MoonView"
 	add_child(moon_view)
@@ -393,8 +396,6 @@ func _forget_planet() -> void:
 	if film and film.playing:
 		film.stop()
 	if region_view:
-		if region_view.active:
-			region_view.leave()
 		region_view.forget()
 	if ui:
 		ui.visible = not interface_hidden
@@ -577,11 +578,9 @@ func _sync_era() -> void:
 		# Entering Part 2, by a commit or a load: whatever stopped time
 		# before (a loaded game's last banner) is history, not news.
 		_interrupt_seen = float(state.get("society", {}).get("interrupt", {}).get("years", -1.0))
-		globe.set_region(state["species"]["direction"], region_view.angle(), region_view.active, 0.0 if region_view.active else 1.0)
 		region_view.build(state)
-	elif region_view.build(state) and region_view.active:
-		# The known land grew: the close-up patch follows it.
-		globe.set_region(state["species"]["direction"], region_view.angle(), true, 0.0)
+	else:
+		region_view.build(state)  # the known land grew: the patch follows it
 	_sync_attention()
 	_sync_interrupt()
 	if was == 0 and _film_on_commit:
@@ -603,8 +602,8 @@ func _on_film_finished() -> void:
 	if ui:
 		ui.visible = not interface_hidden
 		ui.on_part2_started()
-	if not region_view.active:
-		region_view.enter(false)
+	if not region_view.close:
+		come_down(true)
 	if String(state.get("species", {}).get("name", "")) == "":
 		name_dialog.open()
 
@@ -639,15 +638,34 @@ func _on_named(species_name: String) -> void:
 		ui.flash(Controls.text("{pause} lets time run"))
 
 
+# G and the view button (One Continuous Zoom): there is no mode to switch, so
+# this flies: out to see the planet when low over the land, else down to it.
 func toggle_region_view() -> void:
 	if not locked():
 		return
-	if region_view.active:
-		var dir := region_view.target
-		region_view.leave()
-		rig.focus_on(dir, 1.7, 0.01)
+	if region_view.close:
+		rig.fly_to(rig.target, PLANET_DIST)
 	else:
-		region_view.enter(false)
+		come_down(false)
+
+
+const PLANET_DIST := 0.75   # the planet view G flies out to (globe radii above the ground)
+const LAND_DIST := 0.075    # the view of the land a flight comes down to
+
+
+# Down to the homeland's land (or the place looked at, when it is on the land),
+# by a flight or, `instant`, a cut. Returns false before the land is known.
+func come_down(instant := false, at := Vector3.ZERO) -> bool:
+	if not locked() or not region_view.build(state):
+		return false
+	var to := at
+	if to == Vector3.ZERO:
+		to = rig.target if rig.target.angle_to(region_view.center) < region_view.angle() else region_view.center
+	if instant:
+		rig.frame(to, LAND_DIST, rig.heading)
+	else:
+		rig.fly_to(to, LAND_DIST)
+	return true
 
 
 func toggle_history() -> void:
@@ -775,18 +793,38 @@ func show_problem(direction: Vector3) -> void:
 	if direction == Vector3.ZERO:
 		return
 	if locked() and region_view.build(state) and direction.angle_to(region_view.center) < region_view.angle():
-		if not region_view.active:
-			region_view.enter(false)
-		region_view.look_at_place(direction)
+		look_at_place(direction)
 	else:
 		show_place(direction, 1.6)
 
 
-# Turns the view to a place on the planet (from the history).
+# Turns the view to a place on the planet (from the history), at a distance
+# from the planet's centre.
 func show_place(direction: Vector3, distance: float) -> void:
-	if region_view.active:
-		region_view.leave()
 	rig.focus_on(direction, distance)
+
+
+# Flies to a place on the land, no higher than the land's view.
+func look_at_place(direction: Vector3) -> void:
+	rig.fly_to(direction, clampf(rig._target_dist, CameraRig.MIN_DIST, 0.05))
+
+
+# Fit both ends of a pinned weather transfer above the forecast panel.
+# Keep the compass steady while the player compares winds.
+func frame_weather(source: Vector3, downwind: Vector3) -> void:
+	var mid := source.slerp(downwind, 0.5).normalized()
+	var f := RegionView.frame_at(mid)
+	var forward: Vector3 = (f[1] as Vector3) * cos(rig.heading) + (f[2] as Vector3) * sin(rig.heading)
+	var span := source.angle_to(downwind)
+	rig.fly_to((mid - forward * span * 0.13).normalized(), clampf(span * 1.25, CameraRig.MIN_DIST, 0.14))
+
+
+# Fits a family's places, leaving room for the list of branches on the right.
+func frame_family(mid: Vector3, radius: float) -> void:
+	var f := RegionView.frame_at(mid)
+	var right: Vector3 = (f[2] as Vector3) * cos(rig.heading) - (f[1] as Vector3) * sin(rig.heading)
+	var d := clampf(maxf(radius * 3.65, 0.009), CameraRig.MIN_DIST, 0.14)
+	rig.fly_to((mid + right * d * 0.17).normalized(), d)
 
 
 func set_rain_armed(on: bool) -> void:
@@ -1036,10 +1074,8 @@ func set_tool_target(direction: Vector3) -> void:
 	_hover_override = direction.normalized() if direction != Vector3.ZERO else Vector3.ZERO
 
 
-# The place on the globe under a screen point, from whichever camera shows it.
+# The place on the globe under a screen point.
 func pick(screen_pos: Vector2) -> Vector3:
-	if region_view and region_view.active:
-		return region_view.pick(screen_pos)
 	return rig.pick(screen_pos)
 
 
@@ -1309,8 +1345,8 @@ func _process(_delta: float) -> void:
 		var t := Time.get_ticks_usec()
 		_version = sim.fetch_snapshot()
 		state = sim.get_frame_state()
-		if _frame_weather and region_view.active and forecast_ready(state.get("preview", {})):
-			region_view.frame_weather(weather_target, state.preview.downwind)
+		if _frame_weather and region_view.close and forecast_ready(state.get("preview", {})):
+			frame_weather(weather_target, state.preview.downwind)
 			_frame_weather = false
 		Game.year_earth_years = float(state.get("year_earth_years", 1.0))
 		t = _prof("get_state", t)
@@ -1384,7 +1420,7 @@ func speed_years_per_second() -> float:
 # Sprint 12: whether the close-up view lets the real sun move: Part 2, close
 # up, time running at an hour a second or slower (a day takes 24 s or more).
 func locked_view_day_watchable(turns_per_second: float, paused: bool) -> bool:
-	if not state.get("locked", false) or region_view == null or not region_view.active:
+	if not state.get("locked", false) or region_view == null or not region_view.close:
 		return false
 	if film and film.playing:
 		return false
@@ -1439,6 +1475,10 @@ func _update_sun() -> void:
 	var watch_day: bool = locked_view_day_watchable(turns_per_second, paused)
 	if sun_hold != Vector3.ZERO and not watch_day:
 		sun = sun_hold.normalized()
+	elif land_sun_amount > 0.0 and land_sun != Vector3.ZERO and not watch_day:
+		# Low over the land, a held late-morning light, coming in with the camera.
+		var held := sun.lerp(land_sun.normalized(), smoothstep(0.0, 1.0, land_sun_amount))
+		sun = held.normalized() if held.length() > 1e-3 else land_sun.normalized()
 	var day_night := 1.0
 	if ui and not ui.day_night_enabled:
 		day_night = 0.0
@@ -1456,18 +1496,14 @@ func _update_sun() -> void:
 	# Map light for relief shading follows the camera (upper left of the view).
 	# Sprint 10: from whichever camera shows the land, so the close-up view's
 	# relief is lit from the upper left of the screen too.
-	var cam_basis := rig.global_transform.basis
-	if region_view and region_view.active and region_view.camera:
-		cam_basis = region_view.camera.global_transform.basis
+	var cam_basis := rig.camera.global_transform.basis
 	globe.set_map_light((cam_basis.z * 0.8 + cam_basis.y * 0.6 - cam_basis.x * 0.4).normalized())
 
 
 # Synchronizes the real DirectionalLight3D sun, zoom-adaptive SSAO/shadow cascades,
 # and global shader uniforms (u_camera_altitude, u_zoom_blend, u_planet_time).
 func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
-	var altitude := maxf(rig.distance - 1.0, 0.01)
-	if region_view and region_view.active and region_view.camera:
-		altitude = maxf(region_view.camera.global_position.length() - 1.0, 0.0015)
+	var altitude := maxf(rig.camera.global_position.length() - 1.0, 0.0015)
 	var zoom_blend := clampf(smoothstep(0.06, 0.55, altitude), 0.0, 1.0)
 	RenderingServer.global_shader_parameter_set("u_camera_altitude", altitude)
 	RenderingServer.global_shader_parameter_set("u_zoom_blend", zoom_blend)
@@ -1488,11 +1524,9 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			# A Richer Landscape: over the land the cascades follow the camera's distance from what it
 			# looks at, so the near cascades carry the trees' and rocks' long shadows sharply (a texel
 			# of about 10 to 40 m at the close view, instead of about 90 m).
-			var land := 0.0
-			if region_view and region_view.active and region_view.camera:
-				land = 1.0 - smoothstep(0.10, 0.35, altitude)
-				var d: float = region_view.camera.global_position.distance_to(region_view.target)
-				shadow_dist = lerpf(shadow_dist, clampf(d * 3.2, 0.012, 0.5), land)
+			var land := 1.0 - smoothstep(0.10, 0.35, altitude)
+			if land > 0.0:
+				shadow_dist = lerpf(shadow_dist, clampf(rig.dist * 3.2, 0.012, 0.5), land)
 			sun_light.directional_shadow_max_distance = shadow_dist
 			# Four cascades everywhere, two only on Low. The splits blend continuously from the orbit's
 			# to the land's, so nothing switches as the camera comes down.
@@ -1565,8 +1599,8 @@ func _update_cursor() -> void:
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		return
 	var radius_km: float = state.get("params", {}).get("radius_km", 6371.0)
-	var width := 0.0025 * clampf(rig.distance - 1.0, 0.3, 3.0)
-	if region_view.active:
+	var width := 0.0025 * clampf(rig.dist, 0.3, 3.0)
+	if region_view.close:
 		width = 0.0006
 	globe.set_cursor(dir, ring_km / radius_km, width)
 	# The ring turns amber while a stroke presses against gravity's limit.
@@ -1663,13 +1697,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if name_dialog and name_dialog.is_open:
 		return
-	if region_view and region_view.active and _region_input(event):
-		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index in _POINTER_BUTTONS:
 		var mb := event as InputEventMouseButton
 		if mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
 			if mb.pressed:
 				_wheel(mb)
+			return
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			_left_down = mb.pressed
 			if not mb.pressed:
@@ -1730,9 +1763,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mm := event as InputEventMouseMotion
 		if _stroke_open:
 			_apply_brush(mm.position, false)
-		elif (_left_down and not _left_tool) or _right_down or _middle_down:
-			_drag_moved += mm.relative.length()
+		elif _right_down or _middle_down:
+			# Right- or middle-drag turns the view and, close in, tilts it.
 			_right_moved += mm.relative.length()
+			_drag_moved += mm.relative.length()
+			rig.orbit(mm.relative)
+		elif _left_down and not _left_tool:
+			# Left-drag slides the ground with the pointer.
+			_drag_moved += mm.relative.length()
 			rig.drag(mm.relative)
 	elif event.is_pressed() and not event.is_echo():
 		var id := Controls.matched(event)
@@ -1746,69 +1784,12 @@ const _POINTER_BUTTONS := [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_M
 	MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
 
 
-# The homeland's close-up view (Standard Controls): left-drag slides the view
-# over the land, right- or middle-drag turns and tilts it, the wheel comes
-# closer or goes higher; a click inspects, or with a tool armed uses it; a
-# right-click without a drag puts the tool down. Returns true when the event
-# was the view's.
-# Sprint 11 (playtest): with a tool armed, the left button is the tool's
-# alone: a drag after a click never moves the camera.
-func _region_input(event: InputEvent) -> bool:
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			if mb.pressed and weather_tool == SHAPE_TOOL and mb.ctrl_pressed:
-				shape_step_by(1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
-			elif mb.pressed:
-				region_view.zoom(1.0 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0)
-			return true
-		if mb.button_index == MOUSE_BUTTON_LEFT:
-			_left_down = mb.pressed
-			if mb.pressed:
-				_drag_moved = 0.0
-				_left_tool = false
-				if weather_tool >= 0:
-					_cast_tool(mb.position)
-					_drag_moved = 1e9
-					_left_tool = true
-				elif mb.double_click:
-					_focus_at(mb.position)
-			else:
-				if _drag_moved < 4.0:
-					_select_at(mb.position)
-				_left_tool = false
-			return true
-		if mb.button_index == MOUSE_BUTTON_RIGHT:
-			_right_down = mb.pressed
-			if mb.pressed:
-				_right_moved = 0.0
-			elif _right_moved < 4.0:
-				cancel(true)
-			return true
-		if mb.button_index == MOUSE_BUTTON_MIDDLE:
-			_middle_down = mb.pressed
-			return true
-	elif event is InputEventMouseMotion:
-		var mm := event as InputEventMouseMotion
-		if _right_down or _middle_down:
-			_right_moved += mm.relative.length()
-			region_view.orbit(mm.relative)
-		elif _left_down and not _left_tool:
-			_drag_moved += mm.relative.length()
-			region_view.pan(mm.relative)
-		return _left_down or _right_down or _middle_down
-	return false
-
-
-# Double-click: the view turns to face the place (close up, it moves there).
+# Double-click: the view moves to face the place, at the same distance.
 func _focus_at(screen_pos: Vector2) -> void:
 	var dir := pick(screen_pos)
 	if dir == Vector3.ZERO:
 		return
-	if region_view and region_view.active:
-		region_view.look_at_place(dir)
-	else:
-		rig.focus_on(dir, rig.target_distance, 0.6)
+	rig.fly_to(dir, rig._target_dist, 0.6)
 
 
 # Held keys move, turn, tilt and zoom the view, each frame: the camera
@@ -1840,20 +1821,12 @@ func _poll_camera(delta: float) -> void:
 	if move == Vector2.ZERO and turn == 0.0 and tilt == 0.0 and zoom == 0.0:
 		return
 	move = move.limit_length(1.0)
-	if region_view and region_view.active:
-		if move != Vector2.ZERO:
-			region_view.pan(move * CAMERA_PAN_PX * delta)
-		if turn != 0.0 or tilt != 0.0:
-			region_view.orbit(Vector2(-turn * CAMERA_TURN_PX, tilt * CAMERA_TILT_PX) * delta)
-		if zoom != 0.0:
-			region_view.zoom(zoom * CAMERA_ZOOM_STEPS * delta)
-	else:
-		# On the globe, turning and moving sideways both spin it, and tilting looks from higher or lower.
-		var spin := move * CAMERA_PAN_PX + Vector2(turn * CAMERA_TURN_PX, tilt * CAMERA_TILT_PX)
-		if spin != Vector2.ZERO:
-			rig.turn(spin * delta)
-		if zoom != 0.0:
-			rig.zoom(zoom * CAMERA_ZOOM_STEPS * delta)
+	if move != Vector2.ZERO:
+		rig.pan(move * CAMERA_PAN_PX * delta)
+	if turn != 0.0 or tilt != 0.0:
+		rig.orbit(Vector2(-turn * CAMERA_TURN_PX, tilt * CAMERA_TILT_PX) * delta)
+	if zoom != 0.0:
+		rig.zoom(zoom * CAMERA_ZOOM_STEPS * delta)
 
 
 func _held(id: String) -> float:
@@ -1894,7 +1867,8 @@ func _wheel(mb: InputEventMouseButton) -> void:
 	elif weather_tool == SHAPE_TOOL and mb.ctrl_pressed:
 		shape_step_by(1 if up else -1)
 	elif not sideways:
-		rig.zoom(1.0 if up else -1.0)
+		# Toward the point under the pointer, as map apps do.
+		rig.zoom(1.0 if up else -1.0, rig.pick(mb.position))
 
 
 func undo() -> void:
@@ -2089,10 +2063,10 @@ func cancel(from_click: bool) -> void:
 # Home: the homeland close up. Before the age of life, the selected place.
 func focus_home() -> void:
 	if locked():
-		if region_view.active:
-			region_view.look_at_place(region_view.center)
+		if region_view.close:
+			look_at_place(region_view.center)
 		else:
-			region_view.enter(false)
+			come_down(false, region_view.center)
 	elif selected_cell >= 0 and _selected_dir != Vector3.ZERO:
 		rig.focus_on(_selected_dir, rig.target_distance, 0.6)
 
