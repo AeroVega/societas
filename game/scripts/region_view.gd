@@ -1,65 +1,66 @@
-# The land the species knows, close up (sprint 5): a detailed patch of
-# terrain over the discovered disc, built by the core (SimCore.get_region_mesh)
-# with seeded detail that depends only on the place, so it is the same on every
-# visit. One Continuous Zoom: the patch has no camera or mode of its own. It is
-# drawn in the age of life at every distance, in place of the globe's own
-# ground over the known land; the one camera (camera_rig.gd) comes down to it.
-# As the camera comes low over it, `close` turns on and the layers draw their
-# close detail (places, scenery, traffic); the land beyond lies under the haze
-# of the unknown (globe_common: region_haze), which, like the light and the
-# clouds, follows the camera's distance. It only displays; the simulation runs
-# on the globe's cells as before.
+# The land the species knows across the whole globe, streamed close up on a
+# cube-sphere quadtree (levels 3..6) built by the core (SimCore.select_terrain_tiles /
+# build_terrain_tile_arrays) with seeded detail that depends only on the place.
+# Detail follows the people: unknown land stays under the globe's own mesh and haze.
 class_name RegionView
 extends Node3D
 
 const EXAGGERATION := 12.0     # relief close up (the globe uses 30 from orbit; CameraRig.exaggeration_at)
-const TILE_QUADS := 44
-const LOD_STRIDES := [2, 4, 8]  # the patch's coarser grids, for far away (_install)
-const LOD_ERROR := 0.15         # a coarser grid's LOD key per unit of its spacing
-const SIDE := 220               # vertices across the patch
 const MIN_DIST := CameraRig.MIN_DIST
 const BLEND_S := 3.2            # the film's last flight, down from orbit
-# The close detail comes on below CLOSE_IN over the patch and goes off above
-# CLOSE_OUT (or a little past the patch's edge); the haze, the light and the
-# clouds come in between CLOSE_IN and NEAR_TOP.
+# Close detail comes on below CLOSE_IN over known land and goes off above
+# CLOSE_OUT (or over unknown land); haze, light and clouds follow distance.
 const CLOSE_IN := 0.16
 const CLOSE_OUT := 0.2
 const NEAR_TOP := 0.5
+const MAX_IN_FLIGHT := 4
+const MAX_INSTALLS_PER_FRAME := 2
+const COVER_W := 384
+const COVER_H := 64
 
 var main: Node
-var close := false              # the camera is low over the patch: the layers show their close detail
-var center := Vector3.UP        # the patch's centre: the homeland (unit vector, Godot frame)
+var close := false              # camera is low over known land: layers show close detail
+var center := Vector3.UP        # species homeland direction (legacy anchor for film/benchmarks)
 var radius_km := 350.0
 var _shown := false
+var _initialized := false
 var _dim_sent := -1.0
 var _ring_sent := -1.0
 var _near_sent := -1.0
-var _tile_shadows := true       # the patch's tiles cast shadows (only below NEAR_TOP)
-# The relief's exaggeration what stands on the land is placed for: the drawn
-# one when the close detail turned on or off or a zoom last settled. Between,
-# the layers keep their places rather than rebuild with every snapshot.
+var _tile_shadows := true
+# The relief's exaggeration what stands on the land is placed for.
 var placed_exaggeration := Globe.EXAGGERATION
 var _terrain: Node3D
 var _tiles: Array[MeshInstance3D] = []
-var _tile_indices := {}
+var _tile_indices := {}         # stitch_mask -> PackedInt32Array
 var _material: ShaderMaterial
 var _interior_material: ShaderMaterial
-var _built_for := ""            # what the patch was built from (centre, radius, grid)
-var _task := -1                 # a grown patch being built on a worker thread
-var _task_key := ""
-var _task_radius := 0.0
-var _task_side := 0
-var side := 0                   # vertices across the installed patch (sprint 11)
-var _task_arrays: Array = []
-var _task_generation := 0
-var _rebuild_wanted := false    # a rebuild asked for while the worker was busy
+var _built_for := ""
+var side := 0                   # vertices across an active terrain tile
 var _generation := 0            # bumped by forget(): a new or loaded planet
+var mesh_vertex_count := 0
+var terrain_revision := 0
+
+var _grid_generation := -1
+var _land_serial := -1
+var _tile_side_cur := 0
+var _known_key := 0
+var _cache := {}                # int key -> tile entry Dict
+var _in_flight := {}            # int key -> worker task Dict
+var _completed: Array = []
+var _free_nodes: Array[MeshInstance3D] = []
+var _active_nodes := {}         # int key -> MeshInstance3D
+var _l6_active := {}            # Vector3i(face, tx, ty) -> true
+var _upgraded_l6: Array = []    # Array[Vector3i]
+var _drawn_signature := ""
+var _frame_tick := 0
+var _cover_img: Image
+
 var _rain_nodes: Array[CPUParticles3D] = []
 var _rain_shown: Array = []
-var mesh_vertex_count := 0
-var _ground_serial := -1        # GroundKind.serial last bound to the terrain materials
-var _ground_bound := false        # the kinds are bound to the globe (Low still draws it plain)
-var _ground_version := -1       # the snapshot version last offered to GroundKind.request
+var _ground_serial := -1
+var _ground_bound := false
+var _ground_version := -1
 
 
 func setup(main_node: Node) -> void:
@@ -69,18 +70,15 @@ func setup(main_node: Node) -> void:
 	_interior_material = ShaderMaterial.new()
 	_interior_material.shader = _interior_terrain_shader()
 	_terrain = Node3D.new()
-	_terrain.name = "Homeland"
+	_terrain.name = "KnownTerrain"
 	_terrain.hide()
 	add_child(_terrain)
 	main.globe.add_surface_material(_material)
 	main.globe.add_surface_material(_interior_material)
+	_cover_img = Image.create_empty(COVER_W, COVER_H, false, Image.FORMAT_R8)
 	Game.settings_changed.connect(_on_settings_changed)
 
 
-# A Richer Landscape: the Low preset draws the ground as before the sprint,
-# from a build of the terrain shader without the new paths (region_plain), so
-# they cost nothing there. Both builds read the same uniforms, so swapping the
-# shader on the one material keeps every bound value.
 func _terrain_shader() -> Shader:
 	if GraphicsQuality.level() == GraphicsQuality.LOW:
 		return load("res://assets/shaders/region_plain.gdshader")
@@ -103,14 +101,11 @@ func _on_settings_changed() -> void:
 	_apply_globe_ground()
 
 
-# The globe draws the ground kinds from far off (its vertices work out the bare
-# ground's colour) once they are bound; Low keeps the plain ground there too.
 func _apply_globe_ground() -> void:
 	var on := _ground_bound and GraphicsQuality.level() != GraphicsQuality.LOW
 	main.globe._set_surface("ground_on", 1.0 if on else 0.0)
 
 
-# Peoples You Can Tell Apart: each people's colours and field style, read by the ground (people_look.gd).
 func set_people_look(tex: Texture2D) -> void:
 	for m in [_material, _interior_material]:
 		m.set_shader_parameter("people_look", tex)
@@ -152,194 +147,524 @@ func set_river_flow_time(time: float) -> void:
 		m.set_shader_parameter("river_flow_time", time)
 
 
-# Builds the patch for the species' homeland, if it is not built already.
-# Returns whether a patch exists. The known land grows as the people spread
-# (sprint 6); the patch follows it in steps of 100 km, finer as it grows. A
-# grown patch is built on a worker thread and swapped in when ready, so the
-# view never stalls for it; the first is built at once.
+static func tile_key(face: int, level: int, tx: int, ty: int) -> int:
+	return (face << 16) | (level << 12) | (ty << 6) | tx
+
+
+static func key_face(k: int) -> int:
+	return (k >> 16) & 7
+
+
+static func key_level(k: int) -> int:
+	return (k >> 12) & 15
+
+
+static func key_tx(k: int) -> int:
+	return k & 63
+
+
+static func key_ty(k: int) -> int:
+	return (k >> 6) & 63
+
+
+static func parent_key(k: int) -> int:
+	var f := key_face(k)
+	var l := key_level(k) - 1
+	var tx := key_tx(k) >> 1
+	var ty := key_ty(k) >> 1
+	return tile_key(f, l, tx, ty)
+
+
+static func _cube_tile_center_dir(face: int, level: int, tx: int, ty: int) -> Vector3:
+	var n := float(1 << level)
+	var u := -1.0 + (float(tx) + 0.5) * (2.0 / n)
+	var v := -1.0 + (float(ty) + 0.5) * (2.0 / n)
+	var a := tan(u * (PI * 0.25))
+	var b := tan(v * (PI * 0.25))
+	var p := Vector3.ZERO
+	match face:
+		0: p = Vector3(1.0, a, b)
+		1: p = Vector3(-1.0, -a, b)
+		2: p = Vector3(-a, 1.0, b)
+		3: p = Vector3(a, -1.0, b)
+		4: p = Vector3(a, b, 1.0)
+		_: p = Vector3(a, -b, -1.0)
+	var core := p.normalized()
+	return Vector3(core.x, core.z, -core.y)
+
+
+# Initializes/refreshes quadtree streaming state for Part 2. Global land edits or
+# preset detail changes invalidate all cached tiles; frontier expansion only
+# invalidates boundary or newly discovered tiles.
 func build(state: Dictionary) -> bool:
 	var sp: Dictionary = state.get("species", {})
 	if not sp.get("present", false):
 		return false
-	var dir: Vector3 = sp["direction"]
-	var want := maxf(350.0, ceil(float(sp.get("region_km", 350.0)) / 100.0) * 100.0)
-	# Sprint 12: the graphics preset scales the patch's vertices (High as before).
-	var detail: float = GraphicsQuality.value("region_detail")
-	var across := clampi(int(SIDE * sqrt(want / 350.0) * detail), int(SIDE * detail), int(400 * detail))
-	# Sprint 10: the land's serial too, so reshaped ground shows close up.
-	var land_serial: int = int(state.get("society", {}).get("land_serial", 0))
-	var key := "%s|%.1f|%d|%d|%d" % [str(dir), want, state.get("grid_generation", -1), land_serial, across]
-	if key == _built_for and not _tiles.is_empty():
-		return true
-	var grid_tail := "|%d|" % state.get("grid_generation", -1)
-	var same_land := not _tiles.is_empty() and _built_for.begins_with(str(dir) + "|") and _built_for.contains(grid_tail)
-	if same_land:
-		if _task >= 0:
-			_rebuild_wanted = _task_key != key  # built when this one finishes
-		else:
-			_task_key = key
-			_task_radius = want
-			_task_side = across
-			_task_generation = _generation
-			_task = WorkerThreadPool.add_task(func(): _task_arrays = main.sim.get_region_mesh(dir, want, across, EXAGGERATION))
-		return true
-	center = dir
-	radius_km = want
-	if not _install(main.sim.get_region_mesh(center, radius_km, across, EXAGGERATION), key, across):
+	center = sp["direction"]
+	radius_km = maxf(350.0, float(sp.get("region_km", 350.0)))
+	if not bool(state.get("locked", false)):
 		return false
-	side = across
-	main.sim.set_region_patch(center, radius_km, side)  # sprint 11: things stand on the mesh as drawn
-	if _shown:
-		main.globe.set_region(center, angle(), true, 0.0)
+	var want_side := int(GraphicsQuality.value("tile_side"))
+	var gg := int(state.get("grid_generation", -1))
+	var ls := int(state.get("society", {}).get("land_serial", 0))
+	var kk := int(main.sim.get_texture_known_key())
+	if gg != _grid_generation or ls != _land_serial or want_side != _tile_side_cur:
+		_invalidate_all()
+		_grid_generation = gg
+		_land_serial = ls
+		_tile_side_cur = want_side
+		_known_key = kk
+		side = want_side
+	elif kk != _known_key:
+		_known_key = kk
+		_invalidate_known_changes()
+	if not _initialized:
+		ensure_ready_sync()
 	return true
 
 
-func _install(arrays: Array, key: String, across: int) -> bool:
-	var source: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] if arrays[Mesh.ARRAY_VERTEX] != null else PackedVector3Array()
-	if across < 2 or source.size() != across * across:
-		return false
-	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var custom0: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
-	var custom1: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM1]
+func ensure_ready_sync() -> void:
+	if main == null or not bool(main.state.get("locked", false)) or _tile_side_cur <= 0:
+		return
+	_update_streaming(true)
+	_initialized = true
+	_sync_view()
+
+
+func is_settled() -> bool:
+	return _in_flight.is_empty() and _completed.is_empty()
+
+
+func has_l6_tile(face: int, tx: int, ty: int) -> bool:
+	return _l6_active.has(Vector3i(face, tx, ty))
+
+
+func pop_upgraded_l6() -> Array:
+	if _upgraded_l6.is_empty():
+		return []
+	var out := _upgraded_l6.duplicate()
+	_upgraded_l6.clear()
+	return out
+
+
+func _indices_for(stitch_mask: int) -> PackedInt32Array:
+	if not _tile_indices.has(stitch_mask):
+		_tile_indices[stitch_mask] = main.sim.get_terrain_tile_indices(_tile_side_cur, stitch_mask)
+	return _tile_indices[stitch_mask]
+
+
+func _release_active_nodes() -> void:
+	for tile in _active_nodes.values():
+		var node: MeshInstance3D = tile
+		node.hide()
+		_free_nodes.append(node)
+	_active_nodes.clear()
+	_tiles.clear()
+	_l6_active.clear()
+	mesh_vertex_count = 0
+
+
+func _invalidate_all() -> void:
+	_generation += 1
+	_wait_all_tasks()
+	_completed.clear()
+	_cache.clear()
+	_tile_indices.clear()
+	_release_active_nodes()
+	_drawn_signature = ""
+	_initialized = false
+	_upgraded_l6.clear()
+	if main != null and main.sim != null:
+		main.sim.clear_terrain_tiles()
+	if _cover_img != null:
+		_cover_img.fill(Color(0, 0, 0, 1))
+		if main != null and main.globe != null:
+			main.globe.set_tile_cover(_cover_img, false)
+
+
+func _invalidate_known_changes() -> void:
+	var drop: Array[int] = []
+	for k in _cache.keys():
+		var entry: Dictionary = _cache[k]
+		var cur_state := int(main.sim.tile_known_state(entry["face"], entry["level"], entry["tx"], entry["ty"]))
+		if int(entry["known_state"]) != 2 or cur_state != int(entry["known_state"]):
+			drop.append(int(k))
+	for k in drop:
+		_cache.erase(k)
+	if not drop.is_empty():
+		_drawn_signature = ""
+
+
+func _wait_all_tasks() -> void:
+	for job in _in_flight.values():
+		var tid := int(job["task_id"])
+		if tid >= 0:
+			WorkerThreadPool.wait_for_task_completion(tid)
+	_in_flight.clear()
+
+
+func _poll_tasks(wait_all := false) -> void:
+	var done_keys: Array[int] = []
+	for k in _in_flight.keys():
+		var job: Dictionary = _in_flight[k]
+		var tid := int(job["task_id"])
+		if wait_all:
+			WorkerThreadPool.wait_for_task_completion(tid)
+			done_keys.append(int(k))
+		elif WorkerThreadPool.is_task_completed(tid):
+			WorkerThreadPool.wait_for_task_completion(tid)
+			done_keys.append(int(k))
+	for k in done_keys:
+		var job: Dictionary = _in_flight[k]
+		_in_flight.erase(k)
+		_completed.append(job)
+
+
+func _install_completed(budget: int) -> void:
+	var installed := 0
+	while not _completed.is_empty() and installed < budget:
+		var job: Dictionary = _completed.pop_front()
+		if int(job["gen"]) != _generation or int(job["side"]) != _tile_side_cur:
+			continue
+		if int(job["known_state"]) != 2 and int(job["known_key"]) != _known_key:
+			continue
+		var box: Array = job.get("result_box", [])
+		var res: Dictionary = box[0] if not box.is_empty() else {}
+		if res.is_empty():
+			continue
+		var entry := _make_cache_entry(job, res)
+		_cache[int(job["key"])] = entry
+		installed += 1
+
+
+func _make_cache_entry(job: Dictionary, res: Dictionary) -> Dictionary:
+	var arrays: Array = res.get("arrays", [])
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] if arrays.size() == Mesh.ARRAY_MAX and arrays[Mesh.ARRAY_VERTEX] != null else PackedVector3Array()
+	return {
+		"key": int(job["key"]),
+		"face": int(job["face"]),
+		"level": int(job["level"]),
+		"tx": int(job["tx"]),
+		"ty": int(job["ty"]),
+		"known_state": int(job["known_state"]),
+		"side": int(job["side"]),
+		"arrays": arrays,
+		"has_known": bool(res.get("has_known", false)) and not verts.is_empty(),
+		"all_interior": bool(res.get("all_interior", false)),
+		"vcount": verts.size(),
+		"meshes": {},
+		"last_used": _frame_tick,
+	}
+
+
+func _tile_mesh(entry: Dictionary, stitch_mask: int) -> ArrayMesh:
+	var meshes: Dictionary = entry["meshes"]
+	if meshes.has(stitch_mask):
+		return meshes[stitch_mask]
+	var src: Array = entry["arrays"]
+	var data := []
+	data.resize(Mesh.ARRAY_MAX)
+	data[Mesh.ARRAY_VERTEX] = src[Mesh.ARRAY_VERTEX]
+	data[Mesh.ARRAY_NORMAL] = src[Mesh.ARRAY_NORMAL]
+	data[Mesh.ARRAY_CUSTOM0] = src[Mesh.ARRAY_CUSTOM0]
+	data[Mesh.ARRAY_CUSTOM1] = src[Mesh.ARRAY_CUSTOM1]
+	data[Mesh.ARRAY_INDEX] = _indices_for(stitch_mask)
 	var flags := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | \
 		(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
-	# Share border vertices and normals from the original patch. Each tile has
-	# its own bounds, so Godot can cull colour and shadow passes independently.
-	var used := 0
-	var inv_span := 2.0 / float(across - 1)
-	for y in range(0, across - 1, TILE_QUADS):
-		var height := mini(TILE_QUADS, across - 1 - y) + 1
-		var y0 := float(y) * inv_span - 1.0
-		var y1 := float(y + height - 1) * inv_span - 1.0
-		var min_y := 0.0 if (y0 <= 0.0 and y1 >= 0.0) else minf(absf(y0), absf(y1))
-		var max_y := maxf(absf(y0), absf(y1))
-		for x in range(0, across - 1, TILE_QUADS):
-			var width := mini(TILE_QUADS, across - 1 - x) + 1
-			var x0 := float(x) * inv_span - 1.0
-			var x1 := float(x + width - 1) * inv_span - 1.0
-			var min_x := 0.0 if (x0 <= 0.0 and x1 >= 0.0) else minf(absf(x0), absf(x1))
-			var max_x := maxf(absf(x0), absf(x1))
-			var min_r := sqrt(min_x * min_x + min_y * min_y)
-			var max_r := sqrt(max_x * max_x + max_y * max_y)
-			var vertices := PackedVector3Array()
-			var tile_normals := PackedVector3Array()
-			var tile_c0 := PackedFloat32Array()
-			var tile_c1 := PackedFloat32Array()
-			for row in range(y, y + height):
-				var start := row * across + x
-				var end := start + width
-				vertices.append_array(source.slice(start, end))
-				tile_normals.append_array(normals.slice(start, end))
-				tile_c0.append_array(custom0.slice(4 * start, 4 * end))
-				tile_c1.append_array(custom1.slice(4 * start, 4 * end))
-			var data := []
-			data.resize(Mesh.ARRAY_MAX)
-			data[Mesh.ARRAY_VERTEX] = vertices
-			data[Mesh.ARRAY_NORMAL] = tile_normals
-			data[Mesh.ARRAY_CUSTOM0] = tile_c0
-			data[Mesh.ARRAY_CUSTOM1] = tile_c1
-			data[Mesh.ARRAY_INDEX] = _indices_for(width, height)
-			# One Continuous Zoom: the patch is drawn from orbit too, where its
-			# full detail is a fraction of a pixel. Coarser grids (every 2nd,
-			# 4th, 8th vertex) let Godot's mesh LOD draw it with fewer, larger
-			# triangles. A key is the error Godot weighs against a pixel;
-			# LOD_ERROR was set by comparing captures (One Continuous Zoom report):
-			# at 0.15 of a grid's spacing the views from 0.75 and 2.2 differ
-			# from the full grid in 0.3% of pixels, and nothing changes below 0.4.
-			var spacing: float = vertices[0].distance_to(vertices[1])
-			var lods := {}
-			for k in LOD_STRIDES:
-				lods[spacing * k * LOD_ERROR] = _indices_for(width, height, k)
-			var mesh := ArrayMesh.new()
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], lods, flags)
-			if used == _tiles.size():
-				var tile := MeshInstance3D.new()
-				_terrain.add_child(tile)
-				_tiles.append(tile)
-				if not _tile_shadows:
-					tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var tile_inst := _tiles[used]
-			tile_inst.mesh = mesh
-			# region_edge(up) lies in [0.965, 1.035] * region_angle.
-			# Strictly outside tiles discard 100% of fragments; strictly inside tiles
-			# never discard and use the zero-discard interior shader for Early-Z.
-			if min_r > 1.055:
-				tile_inst.visible = false
-				tile_inst.material_override = _material
-			elif max_r < 0.945:
-				tile_inst.visible = true
-				tile_inst.material_override = _interior_material
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], {}, flags)
+	meshes[stitch_mask] = mesh
+	return mesh
+
+
+func _collect_cached_descendants(face: int, level: int, tx: int, ty: int, out: Dictionary) -> void:
+	var cl := level + 1
+	for cy in 2:
+		for cx in 2:
+			var ctx := tx * 2 + cx
+			var cty := ty * 2 + cy
+			if main.sim.tile_known_state(face, cl, ctx, cty) == 0:
+				continue
+			var ck := tile_key(face, cl, ctx, cty)
+			if _cache.has(ck):
+				_cache[ck]["last_used"] = _frame_tick
+				out[ck] = true
+			elif cl < 6:
+				_collect_cached_descendants(face, cl, ctx, cty, out)
+
+
+func _update_streaming(sync_all: bool) -> void:
+	if main == null or not bool(main.state.get("locked", false)) or _tile_side_cur <= 0:
+		return
+	var film_past: bool = main.film != null and main.film.playing and not main.film._region_started
+	if film_past:
+		return
+	_frame_tick += 1
+
+	_poll_tasks(sync_all)
+	_install_completed(100000 if sync_all else MAX_INSTALLS_PER_FRAME)
+
+	var rig: CameraRig = main.rig
+	var cam: Camera3D = rig.camera if rig != null else null
+	var cam_pos := cam.global_position if cam != null and cam.is_inside_tree() else rig.target * (1.0 + rig.dist)
+	var frustum := cam.get_frustum() if cam != null and cam.is_inside_tree() else []
+	var use_frustum := frustum.size() == 6 and not sync_all
+	var split_factor := float(GraphicsQuality.value("tile_split"))
+	var disp_margin := Globe.EXAGGERATION * 0.002 + 0.02
+	var sel: Dictionary = main.sim.select_terrain_tiles(cam_pos, rig.dist, frustum, use_frustum, split_factor, disp_margin)
+
+	var faces: PackedInt32Array = sel.get("faces", PackedInt32Array())
+	var levels: PackedInt32Array = sel.get("levels", PackedInt32Array())
+	var txs: PackedInt32Array = sel.get("txs", PackedInt32Array())
+	var tys: PackedInt32Array = sel.get("tys", PackedInt32Array())
+	var states: PackedByteArray = sel.get("known_states", PackedByteArray())
+	var sel_count := faces.size()
+
+	var missing: Array = []
+	for i in sel_count:
+		var f := faces[i]
+		var l := levels[i]
+		var tx := txs[i]
+		var ty := tys[i]
+		var ks := states[i]
+		var k := tile_key(f, l, tx, ty)
+		if _cache.has(k):
+			_cache[k]["last_used"] = _frame_tick
+			continue
+		if sync_all:
+			var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION)
+			var job := {"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": ks, "side": _tile_side_cur}
+			_cache[k] = _make_cache_entry(job, res)
+		elif not _in_flight.has(k):
+			var cdir := _cube_tile_center_dir(f, l, tx, ty)
+			missing.append({"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": ks, "d2": cam_pos.distance_squared_to(cdir)})
+
+	if not sync_all and not missing.is_empty() and _in_flight.size() < MAX_IN_FLIGHT:
+		missing.sort_custom(func(a, b): return float(a["d2"]) < float(b["d2"]))
+		for m in missing:
+			if _in_flight.size() >= MAX_IN_FLIGHT:
+				break
+			var k := int(m["key"])
+			var f := int(m["face"])
+			var l := int(m["level"])
+			var tx := int(m["tx"])
+			var ty := int(m["ty"])
+			var ks := int(m["known_state"])
+			var result_box := [{}]
+			var job := {
+				"key": k, "face": f, "level": l, "tx": tx, "ty": ty,
+				"known_state": ks, "side": _tile_side_cur, "gen": _generation,
+				"known_key": _known_key, "result_box": result_box, "task_id": -1,
+			}
+			var sim_ref: SimCore = main.sim
+			var build_side := _tile_side_cur
+			job["task_id"] = WorkerThreadPool.add_task(func():
+				result_box[0] = sim_ref.build_terrain_tile_arrays(f, l, tx, ty, build_side, EXAGGERATION)
+			)
+			_in_flight[k] = job
+
+	# Atomic parent fallback: hold back children if any selected descendant of an ancestor isn't cached yet.
+	# While zooming out, keep already-cached finer descendants on screen until the coarser parent builds.
+	var forced_parents := {}
+	var initial_keys := {}
+	for i in sel_count:
+		var f := faces[i]
+		var l := levels[i]
+		var tx := txs[i]
+		var ty := tys[i]
+		var k := tile_key(f, l, tx, ty)
+		if _cache.has(k):
+			initial_keys[k] = true
+		else:
+			var cur_l := l - 1
+			var cur_tx := tx >> 1
+			var cur_ty := ty >> 1
+			var found_anc := false
+			while cur_l >= 3:
+				var anc := tile_key(f, cur_l, cur_tx, cur_ty)
+				if _cache.has(anc):
+					forced_parents[anc] = true
+					_cache[anc]["last_used"] = _frame_tick
+					found_anc = true
+					break
+				cur_l -= 1
+				cur_tx >>= 1
+				cur_ty >>= 1
+			if not found_anc and l < 6:
+				_collect_cached_descendants(f, l, tx, ty, initial_keys)
+
+	var drawn_keys := {}
+	for k in initial_keys.keys():
+		var blocked := false
+		var cur_l := key_level(k) - 1
+		var cur_f := key_face(k)
+		var cur_tx := key_tx(k) >> 1
+		var cur_ty := key_ty(k) >> 1
+		while cur_l >= 3:
+			if forced_parents.has(tile_key(cur_f, cur_l, cur_tx, cur_ty)):
+				blocked = true
+				break
+			cur_l -= 1
+			cur_tx >>= 1
+			cur_ty >>= 1
+		if not blocked:
+			drawn_keys[k] = true
+
+	for anc in forced_parents.keys():
+		var blocked := false
+		var cur_l := key_level(anc) - 1
+		var cur_f := key_face(anc)
+		var cur_tx := key_tx(anc) >> 1
+		var cur_ty := key_ty(anc) >> 1
+		while cur_l >= 3:
+			if forced_parents.has(tile_key(cur_f, cur_l, cur_tx, cur_ty)):
+				blocked = true
+				break
+			cur_l -= 1
+			cur_tx >>= 1
+			cur_ty >>= 1
+		if not blocked:
+			drawn_keys[anc] = true
+
+	var draw_list: Array[Dictionary] = []
+	var key_list := drawn_keys.keys()
+	key_list.sort()
+	var sig_parts := PackedStringArray()
+	for k in key_list:
+		var entry: Dictionary = _cache[k]
+		if bool(entry["has_known"]):
+			draw_list.append(entry)
+			sig_parts.append(str(k))
+	var sig := "|".join(sig_parts)
+
+	if sig != _drawn_signature:
+		_apply_drawn_list(draw_list, sig)
+
+	_evict_lru(drawn_keys)
+
+
+func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
+	_drawn_signature = sig
+	var c_faces := PackedInt32Array()
+	var c_levels := PackedInt32Array()
+	var c_txs := PackedInt32Array()
+	var c_tys := PackedInt32Array()
+	var n := draw_list.size()
+	c_faces.resize(n)
+	c_levels.resize(n)
+	c_txs.resize(n)
+	c_tys.resize(n)
+	for i in n:
+		var e: Dictionary = draw_list[i]
+		c_faces[i] = int(e["face"])
+		c_levels[i] = int(e["level"])
+		c_txs[i] = int(e["tx"])
+		c_tys[i] = int(e["ty"])
+
+	var commit: Dictionary = main.sim.commit_terrain_tiles(c_faces, c_levels, c_txs, c_tys)
+	var stitches: PackedByteArray = commit.get("stitch_masks", PackedByteArray())
+	var cover_bytes: PackedByteArray = commit.get("tile_cover", PackedByteArray())
+	terrain_revision = int(commit.get("revision", terrain_revision))
+
+	var next_nodes := {}
+	var next_tiles: Array[MeshInstance3D] = []
+	var prev_l6 := _l6_active
+	var next_l6 := {}
+	var vsum := 0
+
+	var reuse_keys := {}
+	for e in draw_list:
+		reuse_keys[int(e["key"])] = true
+	for k in _active_nodes.keys():
+		if not reuse_keys.has(k):
+			var old: MeshInstance3D = _active_nodes[k]
+			old.hide()
+			_free_nodes.append(old)
+
+	var shadows: bool = (main.rig.dist < NEAR_TOP) if main.rig != null else true
+	_tile_shadows = shadows
+	for i in n:
+		var e: Dictionary = draw_list[i]
+		var k := int(e["key"])
+		var smask := int(stitches[i]) if i < stitches.size() else 0
+		var node: MeshInstance3D = _active_nodes[k] if _active_nodes.has(k) else null
+		if node == null:
+			if not _free_nodes.is_empty():
+				node = _free_nodes.pop_back()
 			else:
-				tile_inst.visible = true
-				tile_inst.material_override = _material
-			used += 1
-	while _tiles.size() > used:
-		var tile: MeshInstance3D = _tiles.pop_back()
-		tile.hide()
-		tile.queue_free()
-	_set_tile_cull_margin()
-	mesh_vertex_count = source.size()
-	_built_for = key
-	return true
-
-
-# The triangles of a tile's grid, using every `stride`th row and column (and
-# always the last, so the tile's edges stay where its neighbours' are).
-func _indices_for(width: int, height: int, stride := 1) -> PackedInt32Array:
-	var key := Vector3i(width, height, stride)
-	if not _tile_indices.has(key):
-		var rows := _grid_lines(height, stride)
-		var cols := _grid_lines(width, stride)
-		var indices := PackedInt32Array()
-		for r in rows.size() - 1:
-			for c in cols.size() - 1:
-				var a := rows[r] * width + cols[c]
-				var b := rows[r] * width + cols[c + 1]
-				var d := rows[r + 1] * width + cols[c]
-				var e := rows[r + 1] * width + cols[c + 1]
-				indices.append_array([a, e, b, a, d, e])
-		_tile_indices[key] = indices
-	return _tile_indices[key]
-
-
-static func _grid_lines(count: int, stride: int) -> PackedInt32Array:
-	var lines := PackedInt32Array(range(0, count - 1, stride))
-	lines.append(count - 1)
-	return lines
-
-
-# The vertex shader draws the relief at the camera's exaggeration (up to the
-# globe's from orbit): each tile's bounds allow for the tallest.
-func _set_tile_cull_margin() -> void:
-	for tile in _tiles:
-		var box := tile.mesh.get_aabb()
+				node = MeshInstance3D.new()
+				_terrain.add_child(node)
+		var mesh := _tile_mesh(e, smask)
+		node.mesh = mesh
+		node.set_instance_shader_parameter("tile_face", int(e["face"]))
+		node.material_override = _interior_material if bool(e["all_interior"]) else _material
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var box := mesh.get_aabb()
 		var near := Vector3.ZERO.clamp(box.position, box.end).length()
 		var far := box.position.abs().max(box.end.abs()).length()
-		tile.extra_cull_margin = maxf(absf(near - 1.0), absf(far - 1.0)) * (Globe.EXAGGERATION / EXAGGERATION - 1.0)
+		node.extra_cull_margin = maxf(absf(near - 1.0), absf(far - 1.0)) * (Globe.EXAGGERATION / EXAGGERATION - 1.0)
+		node.visible = true
+		next_nodes[k] = node
+		next_tiles.append(node)
+		vsum += int(e["vcount"])
+		if int(e["level"]) == 6:
+			var l6k := Vector3i(int(e["face"]), int(e["tx"]), int(e["ty"]))
+			next_l6[l6k] = true
+			if not prev_l6.has(l6k):
+				_upgraded_l6.append(l6k)
+
+	_active_nodes = next_nodes
+	_tiles = next_tiles
+	_l6_active = next_l6
+	mesh_vertex_count = vsum
+	_built_for = "quadtree:n=%d|side=%d|rev=%d" % [n, _tile_side_cur, terrain_revision]
+
+	if cover_bytes.size() == COVER_W * COVER_H and _cover_img != null:
+		_cover_img.set_data(COVER_W, COVER_H, false, Image.FORMAT_R8, cover_bytes)
+		main.globe.set_tile_cover(_cover_img, _shown)
 
 
-# A new or loaded planet: the patch, and any grown one still being built,
-# belong to the planet before.
+func _evict_lru(drawn_keys: Dictionary) -> void:
+	var cap := int(GraphicsQuality.value("tile_cache"))
+	if _cache.size() <= cap:
+		return
+	var victims: Array = []
+	for k in _cache.keys():
+		if drawn_keys.has(k):
+			continue
+		var e: Dictionary = _cache[k]
+		var lvl := int(e["level"])
+		var score := int(e["last_used"]) + (6 - lvl) * 600
+		victims.append([score, int(k)])
+	victims.sort_custom(func(a, b): return a[0] < b[0])
+	var to_drop := _cache.size() - cap
+	for i in mini(to_drop, victims.size()):
+		_cache.erase(int(victims[i][1]))
+
+
+# A new or loaded planet: cached tiles and active tasks belong to the planet before.
 func forget() -> void:
-	_generation += 1
-	# The old planet's kinds stay unbound until the new planet's are installed.
+	_invalidate_all()
 	GroundKind.forget()
 	_ground_serial = GroundKind.serial
 	_ground_version = -1
 	_ground_bound = false
 	_apply_globe_ground()
-	_rebuild_wanted = false
 	_built_for = ""
-	for tile in _tiles:
-		tile.hide()
-		tile.queue_free()
-	_tiles.clear()
-	mesh_vertex_count = 0
+	_grid_generation = -1
+	_land_serial = -1
+	_tile_side_cur = 0
+	_known_key = 0
 	side = 0
 	close = false
 	_shown = false
+	_initialized = false
 	_terrain.hide()
 	placed_exaggeration = Globe.EXAGGERATION
+	terrain_revision = 0
+	for tile in _free_nodes:
+		tile.queue_free()
+	_free_nodes.clear()
 	for r in _rain_nodes:
 		r.emitting = false
 		r.visible = false
@@ -347,38 +672,10 @@ func forget() -> void:
 
 
 func _exit_tree() -> void:
-	GroundKind.forget()  # waits for its worker
-	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
+	GroundKind.forget()
+	_wait_all_tasks()
 
 
-# A grown patch built on the worker thread: swap it in.
-func _poll_task() -> void:
-	if _task < 0 or not WorkerThreadPool.is_task_completed(_task):
-		return
-	WorkerThreadPool.wait_for_task_completion(_task)
-	_task = -1
-	var arrays := _task_arrays
-	_task_arrays = []
-	if _task_generation != _generation:
-		return  # built for the planet before a new or loaded one
-	if arrays.size() == Mesh.ARRAY_MAX and _install(arrays, _task_key, _task_side):
-		radius_km = _task_radius
-		side = _task_side
-		main.sim.set_region_patch(center, radius_km, side)
-		if _shown:
-			main.globe.set_region(center, angle(), true, 0.0)
-		main.society_view.replace()  # things stand on the new mesh
-	if _rebuild_wanted:
-		# A request that came while the worker was busy (a second paused
-		# stroke): build for the state as it is now.
-		_rebuild_wanted = false
-		build(main.state)
-
-
-# The ground kinds (GroundKind) for Part 2's land, computed on a worker when
-# the land changes and bound to the globe's and the patch's terrain materials.
 func _sync_ground() -> void:
 	GroundKind.poll()
 	if GroundKind.serial != _ground_serial and GroundKind.texture() != null:
@@ -386,13 +683,10 @@ func _sync_ground() -> void:
 		main.globe._set_surface("data_ground", GroundKind.texture())
 		_ground_bound = true
 		_apply_globe_ground()
-	# Only snapshots of the planet main asked for: after a load the old planet's snapshot, or a late
-	# publish of it, must not be classified for the new one (main gates its own syncs the same way).
 	if int(main.state.get("planet_serial", 0)) != main._planet_wanted:
 		return
 	var version: int = int(main.state.get("version", -1))
 	if version != _ground_version and main.state.get("locked", false):
-		# Asked again next frame when it could not start yet.
 		_ground_version = version if GroundKind.request(main.sim, main.state) else -1
 
 
@@ -401,7 +695,6 @@ func angle() -> float:
 	return radius_km / planet_km
 
 
-# Up, north and east at a place (Godot frame: y is the spin axis).
 static func frame_at(dir: Vector3) -> Array:
 	var up := dir.normalized()
 	var north := Vector3.UP - up * up.dot(Vector3.UP)
@@ -413,30 +706,25 @@ static func frame_at(dir: Vector3) -> Array:
 
 
 func _process(_delta: float) -> void:
-	_poll_task()
 	_sync_ground()
+	_update_streaming(false)
 	_sync_view()
 	if close:
 		_sync_rain()
 
 
-# Whether the patch is drawn: in the age of life, once built, outside the film
-# (which shows the planet's past, not the land as it is).
 func shown() -> bool:
 	return _shown
 
 
-# How much of the patch's detail lies under a place: 1 on the patch, falling
-# to 0 a third of its reach beyond the edge, where only the globe's own is.
+# Known-land detail fraction at `dir`: 1 on interior known ground, smoothly
+# fading to 0 across the frontier rings, and strictly 0 on unknown land.
 func detail_at(dir: Vector3) -> float:
-	if not _shown or radius_km <= 0.0:
+	if not _shown or main == null or main.sim == null:
 		return 0.0
-	var a := angle()
-	return 1.0 - smoothstep(a * 0.95, a * 1.3, dir.angle_to(center))
+	return float(main.sim.known_detail_at(dir))
 
 
-# How near the camera is, 0 from orbit to 1 low over the land: the haze over
-# the unknown, the light and the clouds follow it.
 static func nearness(d: float) -> float:
 	return 1.0 - smoothstep(CLOSE_IN, NEAR_TOP, d)
 
@@ -445,25 +733,23 @@ func sync_now() -> void:
 	_sync_view()
 
 
-# The view each frame: the patch shown or not, the close detail on or off, and
-# the haze, the ring, the light and the clouds by the camera's distance.
 func _sync_view() -> void:
-	# The film shows the planet's past, not the land as it is, until its last flight down.
 	var film_past: bool = main.film != null and main.film.playing and not main.film._region_started
-	var want: bool = bool(main.state.get("locked", false)) and side > 0 and not _tiles.is_empty() and not film_past
+	var want: bool = bool(main.state.get("locked", false)) and side > 0 and _initialized and not film_past
 	if want != _shown:
 		_shown = want
 		_terrain.visible = want
+		if _cover_img != null:
+			main.globe.set_tile_cover(_cover_img, want)
 		main.globe.set_region(center, angle(), want, 0.0)
 		_ring_sent = -1.0
 	var rig: CameraRig = main.rig
-	var on_land := rig.target.angle_to(center) < angle() * (1.35 if close else 1.2)
+	var kn := detail_at(rig.target) if rig != null else 0.0
+	var on_land := kn > (0.15 if close else 0.35)
 	var want_close := _shown and on_land and rig.dist < (CLOSE_OUT if close else CLOSE_IN)
 	if want_close != close:
 		_set_close(want_close)
 	var near := nearness(rig.dist) if _shown else 0.0
-	# From high up the relief's shadows on the patch are under a pixel: its
-	# tiles leave the shadow passes, which cost more than drawing them.
 	var shadows := rig.dist < NEAR_TOP
 	if shadows != _tile_shadows:
 		_tile_shadows = shadows
@@ -479,18 +765,13 @@ func _sync_view() -> void:
 	elif _dim_sent != 0.0:
 		_dim_sent = 0.0
 		main.globe.set_region_view(0.0, 0.0)
-	# The clouds thin as the camera comes down through them, before the age of life too.
 	var through := nearness(rig.dist)
 	if absf(through - _near_sent) > 0.004:
 		_near_sent = through
 		main.globe.set_near(through)
-	# The land is shown in a late-morning light grazing from the south-west, so
-	# ridges and valleys cast soft shadows; it comes in as the camera comes down.
 	var f := frame_at(rig.target)
 	main.land_sun = ((f[0] as Vector3) * 0.48 - (f[1] as Vector3) * 0.36 - (f[2] as Vector3) * 0.80).normalized()
 	main.land_sun_amount = near
-	# What stands on the land away from the close detail was placed at the
-	# relief's exaggeration then; once a zoom settles at another, place it again.
 	var exag: float = main.globe.exaggeration_now
 	if not close and _shown and absf(exag - placed_exaggeration) > 0.5 and absf(rig.dist - rig._target_dist) < rig.dist * 0.01 \
 			and not rig.flying():
@@ -501,7 +782,7 @@ func _sync_view() -> void:
 func _set_close(on: bool) -> void:
 	close = on
 	placed_exaggeration = main.globe.exaggeration_now
-	main.society_view.replace()  # close detail on, or the planet's forms back
+	main.society_view.replace()
 	main.society_view.apply_quality()
 	if not on:
 		for r in _rain_nodes:
@@ -512,7 +793,6 @@ func _set_close(on: bool) -> void:
 # --- Rain you can see falling under a paid rain's clouds ---------------------------
 
 func _sync_rain() -> void:
-	# The player's rains only (the clouds of clear skies and the echoes downwind don't rain here).
 	var rains: Array = []
 	for e in main.state.get("society", {}).get("events", []):
 		if float(e.get("rain_mm", 0.0)) > 0.0:
@@ -525,15 +805,13 @@ func _sync_rain() -> void:
 		node.visible = i < rains.size() and float(rains[i].get("clouds", 0.0)) > 0.05
 		node.emitting = on
 		if i < rains.size():
-			# Local y is up at the rain's centre; the streaks start under the
-			# cloud shell and fall to the ground.
 			var dir: Vector3 = rains[i]["direction"]
 			var f := frame_at(dir)
 			var basis := Basis(f[2], f[0], -(f[1] as Vector3))
 			node.global_transform = Transform3D(basis, dir.normalized() * (1.0 + RAIN_TOP))
 
 
-const RAIN_TOP := 0.011  # globe radii above the surface where the streaks begin
+const RAIN_TOP := 0.011
 
 
 func _make_rain() -> CPUParticles3D:
@@ -541,7 +819,7 @@ func _make_rain() -> CPUParticles3D:
 	p.amount = 1200
 	p.lifetime = 1.0
 	p.local_coords = true
-	p.particle_flag_align_y = true  # each streak along its fall
+	p.particle_flag_align_y = true
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	var planet_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
 	var reach: float = SimCore.society_rules()["rain_radius_km"] / planet_km * 0.7

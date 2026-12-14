@@ -2959,6 +2959,7 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     uint64_t key = hash64(static_cast<uint64_t>(s.season) * 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(s.next_event));
     key = hash64(key ^ static_cast<uint64_t>(s.next_group) << 20 ^ static_cast<uint64_t>(s.groups.size()) << 40);
     key = hash64(key ^ static_cast<uint64_t>(std::llround(s.known_km)));
+    key = hash64(key ^ static_cast<uint64_t>(s.known_count) * 0x9E3779B97F4A7C15ull);
     key = hash64(key ^ static_cast<uint64_t>(s.next_river_move) * 0xD1B54A32D192ED03ull);
     // The world it was drawn from: shaped land, salt laid bare, a moved river
     // or another planet rebuild it, between seasons too.
@@ -2969,15 +2970,19 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     v.key = key;
     const HexGrid &grid = world.grid();
     const Drainage &d = world.drainage();
-    if (v.known_km != s.known_km || v.cells.empty()) {
+    if (v.known_km != s.known_km || v.known_count != s.known_count || v.cells.empty()) {
         v.known_km = s.known_km;
-        const int home = grid.cell_at(world.home());
-        const double cell_km = std::sqrt(4.0 * kPi / grid.cell_count()) * world.radius_km();
-        const int reach = static_cast<int>(std::ceil(s.known_km / (0.85 * cell_km))) + 1;
+        v.known_count = s.known_count;
+        const int n = grid.cell_count();
+        const double r_km = std::max(world.radius_km(), 1.0);
+        const double cos_known = std::cos(std::clamp(s.known_km / r_km, 0.0, kPi));
+        const Vec3 home_dir = normalize(world.home());
         v.cells.clear();
-        for (const int c : world.rings(home, reach))
-            if (world.distance_km(home, c) <= s.known_km) v.cells.push_back(c);
-        std::sort(v.cells.begin(), v.cells.end());
+        for (int c = 0; c < n; ++c) {
+            const bool in_known = c < static_cast<int>(s.known.size()) && (s.known[c] & Society::kKnown);
+            if (in_known || (dot(home_dir, grid.center(c)) >= cos_known - 1e-9 && knows_cell(s, world, c)))
+                v.cells.push_back(c);
+        }
         v.signs.clear();
     }
     const bool new_ground = v.signs.empty();

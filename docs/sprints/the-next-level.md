@@ -18,7 +18,7 @@ After these sprints a player should be able to:
 | --- | --- | --- | --- | --- |
 | 1 | [Standard Controls](standard-controls.md) | View | — | 8 |
 | 2 | [One Continuous Zoom](one-continuous-zoom.md) | View | 1 | 7 |
-| 3 | [The Whole World Up Close](the-whole-world-up-close-kickoff.md) | View | 2 | 2 |
+| 3 | [The Whole World Up Close](the-whole-world-up-close.md) | View | 2 | 2 |
 | 4 | [No Visible Hexes](no-visible-hexes-kickoff.md) | View | 3 | 10 |
 | 5 | [Towns and Cities](towns-and-cities.md) | Settlements | — | 3 |
 | 6 | [Fields That Fit the Land](fields-that-fit-the-land-kickoff.md) | Settlements | 4 and 5 | 9 |

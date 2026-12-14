@@ -123,19 +123,20 @@ const BANK_PER_SAMPLE := 6
 
 var main: Node
 var _mmi := {}                  # "<family>/<variant>/<LOD>" -> MultiMeshInstance3D
-var _tiles := {}                # Vector2i -> {"centre": Vector3, "items": {variant key: PackedFloat32Array}}
-var _pending := {}              # Vector2i -> true while a worker places it
+var _tiles := {}                # Vector3i(face, tx, ty) -> {"centre": Vector3, "items": {variant key: PackedFloat32Array}}
+var _pending := {}              # Vector3i -> true while a worker places it
 var _done := {}                 # results from the workers (under _lock)
 var _lock := Mutex.new()
 var _geo_key := ""
-var _frame: Array = []          # up, north, east at the patch centre
+var _known_key_seen := -1
+var _known_bytes := PackedByteArray()
 var _planet_km := 6371.0
 var _biomes := PackedByteArray()  # texture B (half floats: the biome in the first)
 var _bands_key := ""
 var _scan_ms := 0
 var _last_cam := Vector3.ZERO
 var _wanted: Array = []         # tiles to sample, nearest first
-var _assign := {}               # Vector2i -> bitset of the bands its instances may draw
+var _assign := {}               # Vector3i -> bitset of the bands its instances may draw
 var enabled := true
 var instances_drawn := 0
 var _dirty := false
@@ -314,8 +315,8 @@ func _step() -> void:
 	# The ground's placing: the patch, its exaggeration, reshaped land.
 	var so: Dictionary = main.state.get("society", {})
 	# Low places half the ground cover (the job's cover_scale), so a switch to or from Low re-places the tiles.
-	var geo := "%s|%.1f|%d|%.3f|%d|%d|%d|%d|%d" % [str(rv.center), rv.radius_km, rv.side, main.globe.exaggeration_now,
-		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_mask.serial, GroundKind.serial,
+	var geo := "%d|%.3f|%d|%d|%d|%d|%d" % [rv.side, main.globe.exaggeration_now,
+		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_geometry_serial, GroundKind.serial,
 		int(GraphicsQuality.level() == GraphicsQuality.LOW)]
 	# The planet's strangeness re-places the land only when a trait or its quarter-step changes.
 	var ow := Otherworld.profile(main.state)
@@ -324,11 +325,27 @@ func _step() -> void:
 		_otherworld = ow
 		clear()
 		_geo_key = geo
-		_frame = RegionView.frame_at(rv.center)
 		_planet_km = main.state.get("params", {}).get("radius_km", 6371.0)
 		_biomes = main.sim.get_texture_b()
+		_known_key_seen = main.sim.get_texture_known_key()
+		_known_bytes = main.sim.get_texture_known()
 		_apply_bands(true)
 	else:
+		var kk: int = main.sim.get_texture_known_key()
+		if kk != _known_key_seen:
+			_known_key_seen = kk
+			_known_bytes = main.sim.get_texture_known()
+			var evict: Array = []
+			for k in _tiles.keys():
+				var tk: Vector3i = k
+				if int(main.sim.tile_known_state(tk.x, 6, tk.y >> 3, tk.z >> 3)) != 2:
+					evict.append(k)
+			for k in evict:
+				_tiles.erase(k)
+				_pending.erase(k)
+			if not evict.is_empty():
+				_bands_key = ""
+				_dirty = true
 		_apply_bands(false)
 	_collect()
 	if _clearance_seen != main.society_view.places.clearance_serial:
@@ -405,34 +422,29 @@ func _apply_bands(force: bool) -> void:
 	)
 
 
-# Local km (east, north of the patch centre) to a direction.
-func _dir(x: float, y: float) -> Vector3:
-	var up: Vector3 = _frame[0]
-	var r := sqrt(x * x + y * y)
-	if r < 1e-6:
-		return up
-	var a := r / _planet_km
-	return (up * cos(a) + ((_frame[2] as Vector3) * x + (_frame[1] as Vector3) * y) * (sin(a) / r)).normalized()
+static func _cube_dir(face: int, u: float, v: float) -> Vector3:
+	var a := tan(u * (PI * 0.25))
+	var b := tan(v * (PI * 0.25))
+	var p := Vector3.ZERO
+	match face:
+		0: p = Vector3(1.0, a, b)
+		1: p = Vector3(-1.0, -a, b)
+		2: p = Vector3(-a, 1.0, b)
+		3: p = Vector3(a, -1.0, b)
+		4: p = Vector3(a, b, 1.0)
+		_: p = Vector3(a, -b, -1.0)
+	var core := p.normalized()
+	return Vector3(core.x, core.z, -core.y)
 
 
-# Direction to local km (east, north of the patch centre): exact spherical inverse of _dir().
-func _local_km(dir: Vector3) -> Vector2:
-	var up: Vector3 = _frame[0]
-	var d := dir.normalized()
-	var tang := d - up * d.dot(up)
-	var len_t := tang.length()
-	if len_t < 1e-7:
-		return Vector2.ZERO
-	var r := acos(clampf(d.dot(up), -1.0, 1.0)) * _planet_km
-	var unit_t := tang / len_t
-	return Vector2(unit_t.dot(_frame[2] as Vector3), unit_t.dot(_frame[1] as Vector3)) * r
+static func _tile_centre(key: Vector3i) -> Vector3:
+	var u := -1.0 + (float(key.y) + 0.5) * (2.0 / 512.0)
+	var v := -1.0 + (float(key.z) + 0.5) * (2.0 / 512.0)
+	return _cube_dir(key.x, u, v)
 
 
-# Which tiles are wanted, and at which band: those within the far band of the
-# camera that the camera can see, scanning around the sub-camera point so
-# oblique horizon views never clip foreground tiles.
-# The scan runs in slices (a few columns of tiles a frame) so the wider reach costs no one frame a
-# spike; _scan() runs it whole, for the capture drivers.
+# Which tiles are wanted, and at which band: enumerate the 8x8 sub-tiles inside
+# active L6 quadtree tiles within reach that the camera can see.
 func _scan(cam: Camera3D) -> void:
 	_scan_begin(cam)
 	while _sc_on:
@@ -441,7 +453,7 @@ func _scan(cam: Camera3D) -> void:
 
 func _scan_begin(cam: Camera3D) -> void:
 	_sc_on = false
-	var rv = main.region_view
+	var rv: RegionView = main.region_view
 	var rs := GraphicsQuality.range_scale()
 	var specs := []
 	var max_far := 0.0
@@ -452,28 +464,23 @@ func _scan_begin(cam: Camera3D) -> void:
 	max_far += TILE_REACH
 	var cam_pos := cam.global_position
 	var cam_alt_km := (cam_pos.length() - 1.0) * _planet_km
-	if cam_alt_km > max_far + TILE_KM:
+	if cam_alt_km > max_far + TILE_KM or rv == null or rv._l6_active.is_empty():
 		if not _assign.is_empty() or not _wanted.is_empty():
 			_assign.clear()
 			_wanted.clear()
 			_dirty = true
 		return
-	var c_xy := _local_km(cam_pos.normalized())
-	var reach_km := sqrt(maxf(0.0, max_far * max_far - cam_alt_km * cam_alt_km)) + TILE_KM
-	var reach_sq := reach_km * reach_km
-	var i0 := int(floor((c_xy.x - reach_km) / TILE_KM))
-	var i1 := int(floor((c_xy.x + reach_km) / TILE_KM))
-	var j0 := int(floor((c_xy.y - reach_km) / TILE_KM))
-	var j1 := int(floor((c_xy.y + reach_km) / TILE_KM))
-	var patch_lim := float(rv.radius_km) + TILE_KM
-	var patch_lim_sq := patch_lim * patch_lim
+	var l6_list: Array = []
+	for l6 in rv._l6_active.keys():
+		var l6k: Vector3i = l6
+		if int(main.sim.tile_known_state(l6k.x, 6, l6k.y, l6k.z)) != 0:
+			l6_list.append(l6k)
 	var planes: Array[Plane] = cam.get_frustum()
 	var has_frustum := planes.size() == 6
 	var tile_r := (TILE_REACH * 1.15) / _planet_km
 	var vp := Vector2.ZERO if has_frustum else get_viewport().get_visible_rect().size
-	_sc = {"cam": cam, "specs": specs, "max_far": max_far, "cam_pos": cam_pos, "c_xy": c_xy, "reach_sq": reach_sq, "i": i0, "i1": i1,
-		"j0": j0, "j1": j1, "patch_lim_sq": patch_lim_sq, "planes": planes, "has_frustum": has_frustum, "tile_r": tile_r, "vp": vp,
-		"assign": {}, "want": []}
+	_sc = {"cam": cam, "specs": specs, "max_far": max_far, "cam_pos": cam_pos, "l6_list": l6_list, "idx": 0,
+		"planes": planes, "has_frustum": has_frustum, "tile_r": tile_r, "vp": vp, "assign": {}, "want": []}
 	_sc_on = true
 
 
@@ -483,69 +490,57 @@ func _scan_step(sliced: bool) -> void:
 	var specs: Array = _sc["specs"]
 	var max_far: float = _sc["max_far"]
 	var cam_pos: Vector3 = _sc["cam_pos"]
-	var c_xy: Vector2 = _sc["c_xy"]
-	var reach_sq: float = _sc["reach_sq"]
-	var i1: int = _sc["i1"]
-	var j0: int = _sc["j0"]
-	var j1: int = _sc["j1"]
-	var patch_lim_sq: float = _sc["patch_lim_sq"]
+	var l6_list: Array = _sc["l6_list"]
 	var planes: Array[Plane] = _sc["planes"]
 	var has_frustum: bool = _sc["has_frustum"]
 	var tile_r: float = _sc["tile_r"]
 	var vp: Vector2 = _sc["vp"]
 	var assign: Dictionary = _sc["assign"]
 	var want: Array = _sc["want"]
-	for i in range(int(_sc["i"]), i1 + 1):
+	var i: int = int(_sc["idx"])
+	while i < l6_list.size():
 		if sliced and Time.get_ticks_usec() - t0 > SCAN_SLICE_US:
-			_sc["i"] = i
+			_sc["idx"] = i
 			return
-		var cx := (i + 0.5) * TILE_KM
-		var dx := cx - c_xy.x
-		var dx_sq := dx * dx
-		if dx_sq > reach_sq:
-			continue
-		for j in range(j0, j1 + 1):
-			var cy := (j + 0.5) * TILE_KM
-			var dy := cy - c_xy.y
-			if dx_sq + dy * dy > reach_sq:
-				continue
-			if cx * cx + cy * cy > patch_lim_sq:
-				continue
-			var key := Vector2i(i, j)
-			var centre: Vector3 = _tiles[key]["centre"] if _tiles.has(key) else _dir(cx, cy)
-			var d := cam_pos.distance_to(centre) * _planet_km
-			if d > max_far:
-				continue
-			if has_frustum:
-				var culled := false
-				for pl in planes:
-					if pl.distance_to(centre) > tile_r:
-						culled = true
-						break
-				if culled:
+		var l6k: Vector3i = l6_list[i]
+		i += 1
+		for sy in 8:
+			for sx in 8:
+				var key := Vector3i(l6k.x, l6k.y * 8 + sx, l6k.z * 8 + sy)
+				var centre: Vector3 = _tiles[key]["centre"] if _tiles.has(key) else _tile_centre(key)
+				var d := cam_pos.distance_to(centre) * _planet_km
+				if d > max_far:
 					continue
-			elif d > TILE_KM * 2.5:
-				if cam.is_position_behind(centre):
+				if has_frustum:
+					var culled := false
+					for pl in planes:
+						if pl.distance_to(centre) > tile_r:
+							culled = true
+							break
+					if culled:
+						continue
+				elif d > TILE_KM * 2.5:
+					if cam.is_position_behind(centre):
+						continue
+					var s := cam.unproject_position(centre)
+					var margin := vp * 0.45
+					if s.x < -margin.x or s.y < -margin.y or s.x > vp.x + margin.x or s.y > vp.y + margin.y:
+						continue
+				var bands := 0
+				for cls in specs.size():
+					var sp: Dictionary = specs[cls]
+					for band in int(sp["n"]):
+						var bn: float = 0.0 if band == 0 else float(sp["bands"][band - 1]) - float(sp["blend"][band - 1])
+						var be: float = float(sp["bands"][band]) + float(sp["blend"][band])
+						if d + TILE_REACH >= bn and d - TILE_REACH <= be:
+							bands |= 1 << (band + cls * 3)
+				if bands == 0:
 					continue
-				var s := cam.unproject_position(centre)
-				var margin := vp * 0.45
-				if s.x < -margin.x or s.y < -margin.y or s.x > vp.x + margin.x or s.y > vp.y + margin.y:
-					continue
-			var bands := 0
-			for cls in specs.size():
-				var sp: Dictionary = specs[cls]
-				for band in int(sp["n"]):
-					var bn: float = 0.0 if band == 0 else float(sp["bands"][band - 1]) - float(sp["blend"][band - 1])
-					var be: float = float(sp["bands"][band]) + float(sp["blend"][band])
-					if d + TILE_REACH >= bn and d - TILE_REACH <= be:
-						bands |= 1 << (band + cls * 3)
-			if bands == 0:
-				continue
-			if d - TILE_REACH >= FAR_TILE_FRAC * (float(specs[0]["bands"][2]) + float(specs[0]["blend"][2])):
-				bands |= FAR_TILE   # its tree cards draw thinned (the shader thins them by distance as well)
-			assign[key] = bands
-			if not _pending.has(key) and not _tiles.has(key):
-				want.append([d, key])
+				if d - TILE_REACH >= FAR_TILE_FRAC * (float(specs[0]["bands"][2]) + float(specs[0]["blend"][2])):
+					bands |= FAR_TILE
+				assign[key] = bands
+				if not _pending.has(key) and not _tiles.has(key):
+					want.append([d, key])
 	want.sort_custom(func(a, b): return a[0] < b[0])
 	_wanted = want
 	_sc_on = false
@@ -583,7 +578,7 @@ func _request() -> void:
 	var n := 0
 	while n < TILES_PER_FRAME and not _wanted.is_empty():
 		var w: Array = _wanted.pop_front()
-		var key: Vector2i = w[1]
+		var key: Vector3i = w[1]
 		if _pending.has(key) or _tiles.has(key):
 			continue
 		var ts := Time.get_ticks_usec()
@@ -593,27 +588,30 @@ func _request() -> void:
 
 
 # Every LOD uses these same samples. A worker selects and places trees and stones.
-func _sample(key: Vector2i) -> void:
+func _sample(key: Vector3i) -> void:
 	var dirs := PackedVector3Array()
 	var steps := int(round(TILE_KM / SPACING_KM))
 	var spacing := SPACING_KM
-	var x0 := key.x * TILE_KM
-	var y0 := key.y * TILE_KM
+	var u0 := -1.0 + float(key.y) * (2.0 / 512.0)
+	var v0 := -1.0 + float(key.z) * (2.0 / 512.0)
+	var du := (2.0 / 512.0) / float(steps)
+	var dv := (2.0 / 512.0) / float(steps)
+	var ktx := key.x * 131071 + key.y
+	var ktx2 := key.x * 65537 + key.y
 	for gy in steps:
 		for gx in steps:
-			var h := _hash3(key.x * 977 + gx, key.y * 613 + gy, 11)
-			var h2 := _hash3(key.x * 389 + gx, key.y * 211 + gy, 29)
-			dirs.append(_dir(x0 + (gx + 0.15 + 0.7 * h) * spacing, y0 + (gy + 0.15 + 0.7 * h2) * spacing))
-	var rv = main.region_view
-	var pts: PackedVector3Array = main.sim.surface_points(rv.center, rv.radius_km, dirs, main.globe.exaggeration_now, true)
+			var h := _hash3(ktx * 977 + gx, key.z * 613 + gy, 11)
+			var h2 := _hash3(ktx2 * 389 + gx, key.z * 211 + gy, 29)
+			dirs.append(_cube_dir(key.x, u0 + (gx + 0.15 + 0.7 * h) * du, v0 + (gy + 0.15 + 0.7 * h2) * dv))
+	var pts: PackedVector3Array = main.sim.surface_points(Vector3.UP, 0.0, dirs, main.globe.exaggeration_now, true)
 	var ms: Dictionary = main.sim.map_samples(dirs, false)
 	_pending[key] = true
 	var job := {"key": key, "steps": steps, "spacing": spacing, "pts": pts, "cells": ms.get("cells", PackedInt32Array()),
-		"biomes": _biomes, "planet_km": _planet_km,
-		"patch_km": rv.radius_km, "center": rv.center, "sim": main.sim, "centre": _dir(x0 + TILE_KM * 0.5, y0 + TILE_KM * 0.5), "geo": _geo_key,
+		"biomes": _biomes, "known": _known_bytes, "planet_km": _planet_km,
+		"patch_km": 0.0, "center": Vector3.UP, "sim": main.sim, "centre": _tile_centre(key), "geo": _geo_key,
 		"ground": _ground_cells(), "wetness": GroundKind.wetness(), "variants": _variants_map(),
 		"cover_scale": 0.5 if GraphicsQuality.level() == GraphicsQuality.LOW else 1.0,
-		"rivers": main.society_view.river_mask, "sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0)),
+		"sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0)),
 		"exaggeration": main.globe.exaggeration_now, "otherworld": _otherworld}
 	_tasks.append(WorkerThreadPool.add_task(_place.bind(job), false, "scenery tile"))
 
@@ -661,8 +659,9 @@ static func _vnoise(x: float, y: float, cell_km: float, salt: int) -> float:
 
 
 # A hash for a sample of a tile and a purpose (a salt), 0..1.
-static func _hs(key: Vector2i, gx: int, gy: int, salt: int) -> float:
-	return _hash3(key.x * 1031 + gx * 7 + salt * 3, key.y * 1049 + gy * 11 + salt * 5, salt)
+static func _hs(key: Vector3i, gx: int, gy: int, salt: int) -> float:
+	var tx := key.x * 65537 + key.y
+	return _hash3(tx * 1031 + gx * 7 + salt * 3, key.z * 1049 + gy * 11 + salt * 5, salt)
 
 
 # The variant a family places: `want` when the family has it, else one of the family's own by `r`.
@@ -746,16 +745,18 @@ static func _cover_pick(c: Dictionary, vmap: Dictionary, r: float, r2: float) ->
 
 # On a worker: where each tree, stone and bit of ground cover of a tile stands.
 func _place(job: Dictionary) -> void:
-	var key: Vector2i = job["key"]
+	var key: Vector3i = job["key"]
 	var steps: int = job["steps"]
 	var pts: PackedVector3Array = job["pts"]
 	var cells: PackedInt32Array = job["cells"]
 	var biomes: PackedByteArray = job["biomes"]
+	var known: PackedByteArray = job["known"]
 	var ground: PackedByteArray = job["ground"]
 	var wetness: PackedByteArray = job["wetness"]
 	var vmap: Dictionary = job["variants"]
 	var planet_km: float = job["planet_km"]
 	var ow: Dictionary = job["otherworld"]
+	var sim_ref: SimCore = job["sim"]
 	var unit := SceneryAssets.KM_PER_M / planet_km
 	var items := {}
 	var n := pts.size()
@@ -763,11 +764,8 @@ func _place(job: Dictionary) -> void:
 		_finish(job, items)
 		return
 	var spacing: float = job["spacing"]
-	# Sprint 14: land by the ground as drawn (the sample's own point), and clear of the drawn rivers.
-	var rivers: RiverMask = job["rivers"]
 	var sea_m: float = job["sea_m"]
-	var per_m := float(job["exaggeration"]) / (planet_km * 1000.0)   # drawn radius per metre of height
-	# Reuse the ground already sampled for placement for slopes and treelines.
+	var per_m := float(job["exaggeration"]) / (planet_km * 1000.0)
 	var height := PackedFloat32Array()
 	height.resize(n)
 	var wet := PackedByteArray()
@@ -776,67 +774,65 @@ func _place(job: Dictionary) -> void:
 		height[k] = (pts[k].length() - 1.0) / per_m - sea_m
 		wet[k] = 1 if height[k] < DRY_MIN_M else 0
 	var p_tree := spacing * spacing * 0.5
-	var has_rivers := not rivers.is_empty()
+	var km_scale := planet_km * 0.785398163
+	var u_tile := -1.0 + float(key.y) * (2.0 / 512.0)
+	var v_tile := -1.0 + float(key.z) * (2.0 / 512.0)
+	var hkey_x := key.x * 65537 + key.y
 	for idx in n:
+		var cell: int = cells[idx]
+		if cell < 0 or cell >= known.size() or known[cell] == 0:
+			continue
 		var h: float = height[idx]
 		if h < 4.0 or wet[idx] == 1:
-			continue  # the sea and the shore's edge, as the land is drawn
+			continue
 		var gx := idx % steps
 		var gy := idx / steps
-		# Slope (m per km) from the neighbouring samples.
 		var hx: float = height[idx + 1] if gx + 1 < steps else height[idx - 1]
 		var hy: float = height[idx + steps] if gy + 1 < steps else height[idx - steps]
 		var slope := maxf(absf(hx - h), absf(hy - h)) / spacing
-		var cell: int = cells[idx]
 		var biome := _biome(biomes, cell)
-		var r1 := _hash3(key.x * 131 + gx, key.y * 151 + gy, 3)
-		var r2 := _hash3(key.x * 71 + gx, key.y * 97 + gy, 7)
-		var r3 := _hash3(key.x * 53 + gx, key.y * 37 + gy, 13)
+		var r1 := _hash3(hkey_x * 131 + gx, key.z * 151 + gy, 3)
+		var r2 := _hash3(hkey_x * 71 + gx, key.z * 97 + gy, 7)
+		var r3 := _hash3(hkey_x * 53 + gx, key.z * 37 + gy, 13)
 		var at: Vector3 = pts[idx]
 		var up := at.normalized()
 		var side := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
-		# The land's own fields: kind of ground, the dry-lush and young-old swings, glades, shore, river.
-		var px := key.x * TILE_KM + (gx + 0.5) * spacing
-		var py := key.y * TILE_KM + (gy + 0.5) * spacing
+		var px := (u_tile + (float(gx) + 0.5) * (2.0 / 512.0 / float(steps))) * km_scale
+		var py := (v_tile + (float(gy) + 0.5) * (2.0 / 512.0 / float(steps))) * km_scale
 		var lush := _vnoise(px, py, 70.0, 101)
 		if cell >= 0 and cell < wetness.size() and wetness[cell] != 128:
-			lush = 0.7 * float(wetness[cell]) / 255.0 + 0.3 * lush   # the cell's rain against its biome's own range, with the swing of the noise
+			lush = 0.7 * float(wetness[cell]) / 255.0 + 0.3 * lush
 		var stand_age := _vnoise(px, py, 38.0, 103)
 		var glade := _vnoise(px, py, 9.0, 107)
 		var gk: int = ground[cell] if cell >= 0 and cell < ground.size() else GroundKind.LOAM
 		var interior := gx > 0 and gy > 0 and gx + 1 < steps and gy + 1 < steps
 		var dry_all := interior and wet[idx - 1] == 0 and wet[idx + 1] == 0 and wet[idx - steps] == 0 and wet[idx + steps] == 0
 		var shore := h < 10.0 or (interior and not dry_all)
-		var near: Array = rivers.nearest(rivers.local_of(at)) if has_rivers else []
-		var rc: float = near[0] if has_rivers else 1.0e9
+		var near: Array = sim_ref.river_nearest(at)
+		var rc: float = float(near[0])
 		var placed := false
-		# Trees: by the biome, thinner on dry land and in glades, young or old stands by the stand-age field.
 		if PLANTS.has(biome) and slope < 320.0:
 			var spec: Array = PLANTS[biome]
-			# Thinner on steep ground, none on cliffs or above the treeline.
 			var density: float = spec[0]
 			density *= lerpf(0.82, 1.14, lush) * (1.0 - 0.6 * smoothstep(0.76, 0.9, glade))
-			# Moisture supports belts of trees along the bank even on open grassland.
 			if rc < 5.0 and biome in [4, 7, 8, 9, 11]:
 				density = maxf(density, (1.0 - smoothstep(1.0, 5.0, rc)) * (0.6 + 0.55 * lush))
 			if shore and biome in [10, 11, 12, 13, 14]:
 				density = maxf(density, 0.48 * (1.0 - smoothstep(20.0, 105.0, slope)))
 			density *= (1.0 - smoothstep(180.0, 320.0, slope)) * (1.0 - smoothstep(2300.0, 3300.0, h))
 			for t in 2:
-				# Two places a sample: the sample itself, and one beside it on the same ground.
-				var q1 := r1 if t == 0 else _hash3(key.x * 59 + gx, key.y * 83 + gy, 17)
+				var q1 := r1 if t == 0 else _hash3(hkey_x * 59 + gx, key.z * 83 + gy, 17)
 				if q1 >= density * p_tree:
 					continue
-				var q2 := r2 if t == 0 else _hash3(key.x * 31 + gx, key.y * 43 + gy, 19)
-				var q3 := r3 if t == 0 else _hash3(key.x * 17 + gx, key.y * 23 + gy, 23)
+				var q2 := r2 if t == 0 else _hash3(hkey_x * 31 + gx, key.z * 43 + gy, 19)
+				var q3 := r3 if t == 0 else _hash3(hkey_x * 17 + gx, key.z * 23 + gy, 23)
 				var where := at
 				if t == 1:
 					var off := side.rotated(up, q3 * TAU) * (spacing * 0.45 / planet_km) * at.length()
 					where = at + off
-					# The place beside it is a guess at the ground: it needs dry ground all round.
 					if not dry_all:
 						continue
-				if has_rivers and rivers.clearance(rivers.local_of(where)) < TREE_RIVER_KM:
+				if rc < 1.5 and sim_ref.river_clearance(where) < TREE_RIVER_KM:
 					continue
 				var weights: Array = []
 				var total := 0.0
@@ -855,7 +851,6 @@ func _place(job: Dictionary) -> void:
 					if pick <= 0.0 or ei == spec[1].size() - 1:
 						var fam: String = e[0]
 						var variant: String = e[1]
-						# Mixed-age stands along cold valleys and palms on warm, low beaches.
 						if fam == "tree_conifer" and variant == "mature" and q3 < 0.72 and slope < 145.0:
 							fam = "tree_copse"
 							variant = "spruce"
@@ -865,25 +860,22 @@ func _place(job: Dictionary) -> void:
 						var flags := SWAY | CLEARABLE
 						if fam == "tree_broadleaf" and biome in DECIDUOUS_BIOMES:
 							flags |= DECIDUOUS
-						var sp := species_of(fam, biome, rc, _hash3(key.x * 71 + gx, key.y * 97 + gy, 31 + t), ow,
-							_hash3(key.x * 29 + gx, key.y * 61 + gy, 71 + t))
+						var sp := species_of(fam, biome, rc, _hash3(hkey_x * 71 + gx, key.z * 97 + gy, 31 + t), ow,
+							_hash3(hkey_x * 29 + gx, key.z * 61 + gy, 71 + t))
 						if sp > 0:
 							flags |= sp << SPECIES_SHIFT
 							if sp <= 2 and biome in DECIDUOUS_BIOMES:
-								flags |= DECIDUOUS   # birch and willow turn in autumn too
+								flags |= DECIDUOUS
 							elif sp > 5:
-								flags &= ~DECIDUOUS   # an otherworld's growth keeps its colour
+								flags &= ~DECIDUOUS
 						_add(items, "%s/%s" % [fam, variant], where, unit * lerpf(0.80, 1.18, q3), q3 * TAU, cell, biome, q1 / maxf(density * p_tree, 1e-4), flags)
 						placed = true
 						break
 		var tree_here := placed
-		# Stones: boulders on steep and high ground and in the deserts, as before; then the landscape's
-		# own rocks by the kind of ground (outcrops on rock, basalt on volcanic ground, mesas in arid
-		# country, stacks and shelves on the shore, scree below steep slopes and erratics on till).
 		if not placed and (rc >= STONE_RIVER_KM):
 			var dry := 1.0 if biome in [5, 6, 10] else 0.0
 			var p_b := 0.012 + 0.16 * smoothstep(120.0, 420.0, slope) + 0.06 * smoothstep(1500.0, 3000.0, h) + 0.035 * dry
-			var odd_rock := odd_rock_of(ow, biome, _hash3(key.x * 43 + gx, key.y * 47 + gy, 73), _hash3(key.x * 67 + gx, key.y * 19 + gy, 79)) << SPECIES_SHIFT
+			var odd_rock := odd_rock_of(ow, biome, _hash3(hkey_x * 43 + gx, key.z * 47 + gy, 73), _hash3(hkey_x * 67 + gx, key.z * 19 + gy, 79)) << SPECIES_SHIFT
 			if r2 < p_b:
 				_add(items, "boulders/" + ROCKS[int(r3 * 2.999)], at, unit * lerpf(0.7, 1.7, r1), r1 * TAU, cell, biome, r3, (BUFF_PALE if biome in [6, 10] else 0) | odd_rock, 0.3)
 			else:
@@ -927,8 +919,6 @@ func _place(job: Dictionary) -> void:
 					if fam == "arid_rock" or (fam == "outcrop" and gk == GroundKind.SANDSTONE):
 						warm = BUFF_RED if (gk == GroundKind.SANDSTONE or gk == GroundKind.SAND) else BUFF_PALE
 					_add(items, "%s/%s" % [fam, variant], at, unit * lerpf(lo, hi, r1), r1 * TAU, cell, biome, r3, warm | odd_rock, 0.3)
-		# Ground cover: a few places a sample, by the biome's cover, the dry-lush field, glades and the
-		# forest floor. Never on the water; keeps off steep ground; thin where snow lies deep (higher up).
 		var pf: float = COVER_BIOME.get(biome, 0.0)
 		if pf > 0.0 and slope < 340.0 and h < 3400.0:
 			pf *= float(job["cover_scale"]) * 1.5 * (0.55 + 0.9 * lush) * (1.0 - smoothstep(160.0, 340.0, slope)) * (1.0 + 0.7 * smoothstep(0.62, 0.8, glade))
@@ -940,7 +930,7 @@ func _place(job: Dictionary) -> void:
 				var where := at
 				if c > 0:
 					where = at + side.rotated(up, _hs(key, gx, gy, 43 + c * 7) * TAU) * (spacing * 0.5 * _hs(key, gx, gy, 45 + c * 7) / planet_km) * at.length()
-				if has_rivers and c > 0 and rivers.clearance(rivers.local_of(where)) < 0.05:
+				if c > 0 and rc < 1.5 and sim_ref.river_clearance(where) < 0.05:
 					continue
 				if ctx.is_empty():
 					ctx = {"biome": biome, "gk": gk, "h": h, "lush": lush, "glade": glade, "shore": shore, "tree": tree_here,
@@ -951,21 +941,22 @@ func _place(job: Dictionary) -> void:
 				var yaw := _hs(key, gx, gy, 51 + c * 7) * TAU
 				_add(items, "%s/%s" % [pickc[0], pickc[1]], where, unit * lerpf(float(pickc[2]), float(pickc[3]), _hs(key, gx, gy, 53 + c * 7)),
 					yaw, cell, biome, _hs(key, gx, gy, 55 + c * 7), int(pickc[4]), 0.08)
-		# Rivers' banks: stones just outside the water on both banks, reeds where the bank is wet.
-		if has_rivers and rc < 1.4 and (not (vmap.get("bank_stones", []) as Array).is_empty() or not (vmap.get("reeds", []) as Array).is_empty()):
-			var middle: Vector2 = near[2]
-			var away: Vector2 = near[1]
-			var half: float = near[3]
-			var tangent := away.orthogonal()
+		if rc < 1.4 and (not (vmap.get("bank_stones", []) as Array).is_empty() or not (vmap.get("reeds", []) as Array).is_empty()):
+			var middle: Vector3 = near[2]
+			var away: Vector3 = near[1]
+			var half: float = float(near[3])
+			var tangent := away.cross(up).normalized()
+			if tangent.length_squared() < 1e-8:
+				tangent = side
 			var wetbank: bool = lush > 0.4 or gk == GroundKind.ALLUVIUM or gk == GroundKind.PEAT
 			for b in BANK_PER_SAMPLE:
 				var off := BANK_NEAR_KM + (BANK_FAR_KM - BANK_NEAR_KM) * pow(_hs(key, gx, gy, 61 + b * 5), 1.6)
 				var along := (_hs(key, gx, gy, 63 + b * 5) - 0.5) * spacing
-				var lp := middle + away * (half + off) + tangent * along
-				var cl := rivers.clearance(lp)
+				var wdir := (middle + (away * (half + off) + tangent * along) / planet_km).normalized()
+				var cl: float = sim_ref.river_clearance(wdir)
 				if cl < BANK_NEAR_KM * 0.7 or cl > BANK_FAR_KM + 0.1:
-					continue   # on the water, or the bend carried it off the bank
-				var wp := rivers.dir_of(lp) * at.length()
+					continue
+				var wp := wdir * at.length()
 				var kind_r := _hs(key, gx, gy, 65 + b * 5)
 				var yaw_b := _hs(key, gx, gy, 67 + b * 5) * TAU
 				var sd := _hs(key, gx, gy, 69 + b * 5)

@@ -22,18 +22,21 @@ const PRESETS := [
 		"msaa": Viewport.MSAA_DISABLED, "ssao": false, "ssil": false,
 		"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, "ssil_quality": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
 		"scale_3d": 0.75, "region_detail": 0.7, "cloud_detail": 0.5, "scenery_range": 0.65,
+		"tile_side": 33, "tile_cache": 128, "tile_split": 1.6,
 	},
 	{  # Medium.
 		"shadow_atlas": 2048, "soft_shadows": RenderingServer.SHADOW_QUALITY_SOFT_LOW, "shadow_splits": 4,
 		"msaa": Viewport.MSAA_2X, "ssao": true, "ssil": false,
 		"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_LOW, "ssil_quality": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
 		"scale_3d": 1.0, "region_detail": 0.85, "cloud_detail": 0.75, "scenery_range": 0.85,
+		"tile_side": 41, "tile_cache": 192, "tile_split": 1.75,
 	},
 	{  # High: the game as it was drawn before the presets (project.godot's values).
 		"shadow_atlas": 4096, "soft_shadows": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "shadow_splits": 4,
 		"msaa": Viewport.MSAA_4X, "ssao": true, "ssil": true,
 		"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_MEDIUM, "ssil_quality": RenderingServer.ENV_SSIL_QUALITY_LOW,
 		"scale_3d": 1.0, "region_detail": 1.0, "cloud_detail": 1.0, "scenery_range": 1.0,
+		"tile_side": 49, "tile_cache": 256, "tile_split": 1.85,
 	},
 ]
 

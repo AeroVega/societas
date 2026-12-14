@@ -148,6 +148,11 @@ func _process(_delta: float) -> void:
 		return
 	elif opts.has("benchmark"):
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
+	elif opts.has("world-close-shots"):
+		var wc_code: int = await load("res://scripts/world_close_shots.gd").new().run(
+			main, opts["world-close-shots"], String(opts.get("save", "build/planetwide_seed1_y1300.societas")))
+		get_tree().quit(wc_code)
+		return
 	elif opts.has("motion"):
 		await load("res://scripts/motion_capture.gd").new().run(main, opts["motion"], opts.has("reduced"))
 		get_tree().quit()

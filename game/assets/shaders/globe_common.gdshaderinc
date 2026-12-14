@@ -11,8 +11,12 @@ uniform sampler2D data_e : filter_nearest, repeat_disable;  // 8 bits: ash, haze
 uniform sampler2D data_f : filter_nearest, repeat_disable;  // 8 bits: life's arrival (two bytes), its cover, wet ground (fetch_f decodes)
 uniform sampler2D data_g : filter_nearest, repeat_disable;  // 8 bits, Part 2: soil water, fields, crop, flood (fetch_g decodes)
 uniform sampler2D data_h : filter_nearest, repeat_disable;  // 8 bits, Part 2: culture id, secondary id, pop density, territory flags
+uniform sampler2D data_known : filter_nearest, repeat_disable;  // R8, Part 2: 0 unknown, 64..255 known inward fade
+uniform sampler2D tile_cover : filter_nearest, repeat_disable;  // 384x64 R8: active streamed L6 tile coverage (6 faces)
 uniform float society_on = 0.0;  // 1 once the society's texture G is there
 uniform float culture_tex_on = 0.0;  // 1 once per-hex culture/population texture H is active
+uniform float known_on = 0.0;  // 1 once data_known is bound
+uniform float tile_cover_on = 0.0;  // 1 once tile_cover is active
 // Rings on the land (sprint 6): problems the people face, and where a weather
 // tool's moisture goes downwind. xyz: the centre (unit vector), w: the
 // ring's angular radius; the colour's alpha is its strength.
@@ -174,6 +178,10 @@ vec4 fetch_h(int id) {
 	return texelFetch(data_h, texel(id), 0);
 }
 
+float fetch_known(int id) {
+	return known_on > 0.0 ? texelFetch(data_known, texel(id), 0).r : 0.0;
+}
+
 // High nibble of H.a, from the surface alone. Shared by rock models and regional ground.
 vec3 weathering(int mark) {
     if (mark == 1) return vec3(0.86, 0.88, 0.90); // salt crust
@@ -313,28 +321,132 @@ vec3 with_society(vec3 col, float land, vec4 g, vec3 up, float fine) {
 }
 
 
-// The edge of the known region (radians from its centre): ragged, and the
-// same for the globe and the region's patch, so they meet without a seam.
-float region_edge(vec3 up) {
-	return region_angle * (1.0 + 0.07 * (value_noise(up * 260.0) - 0.5));
-}
-
-// In the close-up view: true where the globe gives way to the region patch.
-// The globe gives way a little inside the patch's own edge, so the two
-// overlap along it and no gap opens at grazing angles.
-bool in_region_cut(vec3 up) {
-	return region_cut > 0.0 && region_angle > 0.0 && angle_to(up, region_dir) < region_edge(up) * 0.97;
-}
-
 // The east and north directions at a point of the unit sphere (Y is the spin axis).
 vec3 east_at(vec3 up) {
 	vec3 e = cross(vec3(0.0, 1.0, 0.0), up);
 	return length(e) < 1e-4 ? vec3(1.0, 0.0, 0.0) : normalize(e);
 }
 
+// Equiangular cube-sphere face mapping matching C++ dir_to_cube_face (up_godot -> core frame).
+void dir_to_core_cube(vec3 up_godot, out int face, out vec2 uv) {
+	vec3 c = normalize(vec3(up_godot.x, -up_godot.z, up_godot.y));
+	float ax = abs(c.x);
+	float ay = abs(c.y);
+	float az = abs(c.z);
+	vec2 ab;
+	if (ax >= ay && ax >= az) {
+		if (c.x >= 0.0) { face = 0; ab = vec2(c.y, c.z) / ax; }
+		else { face = 1; ab = vec2(-c.y, c.z) / ax; }
+	} else if (ay >= ax && ay >= az) {
+		if (c.y >= 0.0) { face = 2; ab = vec2(-c.x, c.z) / ay; }
+		else { face = 3; ab = vec2(c.x, c.z) / ay; }
+	} else {
+		if (c.z >= 0.0) { face = 4; ab = vec2(c.x, c.y) / az; }
+		else { face = 5; ab = vec2(c.x, -c.y) / az; }
+	}
+	uv = clamp(atan(ab) * 1.273239545, vec2(-1.0), vec2(1.0));
+}
+
+bool tile_covered_raw(vec3 up_godot) {
+	int f;
+	vec2 uv;
+	dir_to_core_cube(up_godot, f, uv);
+	ivec2 t = clamp(ivec2(floor((uv + 1.0) * 32.0)), ivec2(0), ivec2(63));
+	return texelFetch(tile_cover, ivec2(f * 64 + t.x, t.y), 0).r >= 0.5;
+}
+
+bool tile_covered_inset(vec3 up_godot) {
+	int f;
+	vec2 uv;
+	dir_to_core_cube(up_godot, f, uv);
+	vec2 ft = (uv + 1.0) * 32.0;
+	ivec2 t = clamp(ivec2(floor(ft)), ivec2(0), ivec2(63));
+	if (texelFetch(tile_cover, ivec2(f * 64 + t.x, t.y), 0).r < 0.5) return false;
+	vec2 fr = fract(ft);
+	if (fr.x < 0.008 && t.x > 0 && texelFetch(tile_cover, ivec2(f * 64 + t.x - 1, t.y), 0).r < 0.5) return false;
+	if (fr.x > 0.992 && t.x < 63 && texelFetch(tile_cover, ivec2(f * 64 + t.x + 1, t.y), 0).r < 0.5) return false;
+	if (fr.y < 0.008 && t.y > 0 && texelFetch(tile_cover, ivec2(f * 64 + t.x, t.y - 1), 0).r < 0.5) return false;
+	if (fr.y > 0.992 && t.y < 63 && texelFetch(tile_cover, ivec2(f * 64 + t.x, t.y + 1), 0).r < 0.5) return false;
+	// Across a cube-face seam (~0.008 * 156 km ~ 1.2 km), step a sliver past the face edge.
+	if (1.0 - abs(uv.x) < 0.0005 || 1.0 - abs(uv.y) < 0.0005) {
+		vec3 e_u = east_at(up_godot);
+		vec3 e_v = cross(up_godot, e_u);
+		if (!tile_covered_raw(normalize(up_godot + e_u * 0.0004)) ||
+			!tile_covered_raw(normalize(up_godot - e_u * 0.0004)) ||
+			!tile_covered_raw(normalize(up_godot + e_v * 0.0004)) ||
+			!tile_covered_raw(normalize(up_godot - e_v * 0.0004))) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Sphere-wide distortion-free local km and tangent axes (e0, n0) on cube face `forced_face` (or dominant axis if < 0).
+void cube_local_km(vec3 up_godot, int forced_face, out vec2 lp, out vec3 e0, out vec3 n0) {
+	vec3 c = normalize(vec3(up_godot.x, -up_godot.z, up_godot.y));
+	int face = forced_face;
+	if (face < 0) {
+		float ax = abs(c.x), ay = abs(c.y), az = abs(c.z);
+		if (ax >= ay && ax >= az) face = c.x >= 0.0 ? 0 : 1;
+		else if (ay >= ax && ay >= az) face = c.y >= 0.0 ? 2 : 3;
+		else face = c.z >= 0.0 ? 4 : 5;
+	}
+	vec2 ab;
+	vec3 tu_core;
+	if (face == 0) {
+		float d = max(c.x, 1e-4); ab = vec2(c.y, c.z) / d; tu_core = vec3(0.0, 1.0, 0.0);
+	} else if (face == 1) {
+		float d = max(-c.x, 1e-4); ab = vec2(-c.y, c.z) / d; tu_core = vec3(0.0, -1.0, 0.0);
+	} else if (face == 2) {
+		float d = max(c.y, 1e-4); ab = vec2(-c.x, c.z) / d; tu_core = vec3(-1.0, 0.0, 0.0);
+	} else if (face == 3) {
+		float d = max(-c.y, 1e-4); ab = vec2(c.x, c.z) / d; tu_core = vec3(1.0, 0.0, 0.0);
+	} else if (face == 4) {
+		float d = max(c.z, 1e-4); ab = vec2(c.x, c.y) / d; tu_core = vec3(1.0, 0.0, 0.0);
+	} else {
+		float d = max(-c.z, 1e-4); ab = vec2(c.x, -c.y) / d; tu_core = vec3(1.0, 0.0, 0.0);
+	}
+	vec2 uv = atan(ab) * 1.273239545;
+	lp = uv * (radius_m * 0.001 * 0.785398163);
+	vec3 tu = vec3(tu_core.x, tu_core.z, -tu_core.y);
+	e0 = normalize(tu - up_godot * dot(tu, up_godot));
+	n0 = normalize(cross(up_godot, e0));
+}
+
+// The edge of the known region (radians from its centre): fallback before data_known is bound.
+float region_edge(vec3 up) {
+	return region_angle * (1.0 + 0.07 * (value_noise(up * 260.0) - 0.5));
+}
+
+// In the close-up view: true where the globe gives way to a resident streamed terrain tile.
+bool in_region_cut(vec3 up, float known_val) {
+	if (region_cut <= 0.0) return false;
+	if (known_on > 0.0) {
+		return tile_cover_on > 0.0 && known_val > 0.03 && tile_covered_inset(up);
+	}
+	return region_angle > 0.0 && angle_to(up, region_dir) < region_edge(up) * 0.97;
+}
+
 // The land beyond what the species knows, dimmed under a haze, and from afar
-// a faint ring around the known land.
-vec3 region_haze(vec3 col, vec3 up) {
+// a faint contour marks the edge of known land across every continent.
+vec3 region_haze(vec3 col, vec3 up, float known_val) {
+	if (known_on > 0.0) {
+		if (region_dim <= 0.0 && region_ring <= 0.0) return col;
+		if (region_dim > 0.0) {
+			float n = (value_noise(up * 260.0) - 0.5) * 0.14;
+			float k = clamp(known_val + n, 0.0, 1.0);
+			float beyond = 1.0 - smoothstep(0.08, 0.48, k);
+			col = mix(col, vec3(0.30, 0.33, 0.38) * (0.55 + 0.45 * dot(col, vec3(0.33))), beyond * 0.55 * region_dim);
+		}
+		if (region_ring > 0.0) {
+			float fw = max(fwidth(known_val), 0.008);
+			float core = 1.0 - smoothstep(0.0, fw * 1.4, abs(known_val - 0.28));
+			float halo = (1.0 - smoothstep(0.0, fw * 3.8, abs(known_val - 0.28))) * 0.22;
+			float strength = clamp(core + halo, 0.0, 1.0) * step(0.02, known_val);
+			col = mix(col, vec3(0.98, 0.89, 0.66), strength * 0.38 * region_ring);
+		}
+		return col;
+	}
 	if (region_angle <= 0.0 || (region_dim <= 0.0 && region_ring <= 0.0)) return col;
 	float ang = angle_to(up, region_dir);
 	if (region_dim > 0.0) {
@@ -346,8 +458,7 @@ vec3 region_haze(vec3 col, vec3 up) {
 		col = mix(col, vec3(0.30, 0.33, 0.38) * (0.55 + 0.45 * dot(col, vec3(0.33))), beyond * 0.55 * region_dim);
 	}
 	if (region_ring > 0.0 && abs(ang - region_angle) < 0.03) {
-		// Refined cartographic compass ring around the known world from orbit.
-		float ring_w = clamp(fwidth(ang) * 1.8, 0.0014, 0.004);  // sprint 14: never a broad band at a grazing view
+		float ring_w = clamp(fwidth(ang) * 1.8, 0.0014, 0.004);
 		float core = 1.0 - smoothstep(0.0, ring_w, abs(ang - region_angle));
 		float halo = (1.0 - smoothstep(0.0, ring_w * 4.5, abs(ang - region_angle))) * 0.25;
 		vec3 tangent = up - region_dir * dot(up, region_dir);

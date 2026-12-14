@@ -219,8 +219,12 @@ Dictionary SimCore::build_territory_meshes(const Vector3 &center, double radius_
     String key;
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
-        key = cache_key + vformat("|%d|%.6f|%.6f|%.6f|%.3f", patch_side_, patch_center_.x, patch_center_.y,
-                                  patch_center_.z, patch_radius_km_);
+        if (active_tiles_ && !active_tiles_->entries.empty()) {
+            key = cache_key + vformat("|q:%llu", static_cast<unsigned long long>(active_tiles_->revision));
+        } else {
+            key = cache_key + vformat("|%d|%.6f|%.6f|%.6f|%.3f", patch_side_, patch_center_.x, patch_center_.y,
+                                      patch_center_.z, patch_radius_km_);
+        }
     }
 
     // 1. Wash fan mesh (using wash_mu_ cache)
@@ -541,8 +545,12 @@ Ref<ImageTexture> SimCore::sync_settlements_full(const Ref<MultiMesh> &mm, const
     String full_key;
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
-        full_key = place_key + vformat("|%d|%.6f|%.6f|%.6f|%.3f", patch_side_, patch_center_.x, patch_center_.y,
-                                       patch_center_.z, patch_radius_km_);
+        if (active_tiles_ && !active_tiles_->entries.empty()) {
+            full_key = place_key + vformat("|q:%llu", static_cast<unsigned long long>(active_tiles_->revision));
+        } else {
+            full_key = place_key + vformat("|%d|%.6f|%.6f|%.6f|%.3f", patch_side_, patch_center_.x, patch_center_.y,
+                                           patch_center_.z, patch_radius_km_);
+        }
     }
 
     const int cells = s.grid->cell_count();
@@ -1126,13 +1134,13 @@ Array SimCore::build_far_road_mesh(const Vector3 &known_center, double known_rad
             const Vector3 up = mid.normalized();
             if (has_rmask && !a.is_equal_approx(b)) {
                 const Vector3 rside = (a + b).cross(b - a).normalized() * hw;
-                const Vector2 corners[4] = {
-                    rmask->local_of(a - rside),
-                    rmask->local_of(a + rside),
-                    rmask->local_of(b + rside),
-                    rmask->local_of(b - rside),
+                const Vector3 corners[4] = {
+                    (a - rside).normalized(),
+                    (a + rside).normalized(),
+                    (b + rside).normalized(),
+                    (b - rside).normalized(),
                 };
-                if (rmask->covers_footprint(corners, 0.02f)) continue;
+                if (rmask->covers_footprint_dir(corners, 4, 0.02f)) continue;
             }
             const Vector3 fwd = b - a;
             if (fwd.length_squared() < 1e-16f) continue;
@@ -1204,22 +1212,15 @@ Dictionary SimCore::ruin_placement(const Vector3 &mark_dir, int mark_cell, int r
 
     auto dry_site = [&](const Vector3 &c0) -> Vector3 {
         if (!has_rmask) return c0;
-        const Vector2 p = rmask->local_of(c0);
-        if (rmask->clearance(p) >= kHallReachKm) return c0;
-        const std::vector<Vector2> options = rmask->banks(p, kHallReachKm);
+        if (rmask->clearance_dir(c0) >= kHallReachKm) return c0;
+        const std::vector<Vector3> options = rmask->banks_dir(c0, kHallReachKm);
         std::vector<core::Vec3> dirs;
-        std::vector<Vector3> gdirs;
         dirs.reserve(options.size());
-        gdirs.reserve(options.size());
-        for (const Vector2 &o : options) {
-            const Vector3 gd = rmask->dir_of(o);
-            gdirs.push_back(gd);
-            dirs.push_back(core::normalize(to_core(gd)));
-        }
+        for (const Vector3 &gd : options) dirs.push_back(core::normalize(to_core(gd)));
         const std::vector<core::Vec3> pts =
             place_on_land_snap(s, known_center, known_radius_km, std::move(dirs), exaggeration, true);
-        for (size_t i = 0; i < pts.size() && i < gdirs.size(); ++i) {
-            if ((core::length(pts[i]) - 1.0) / per_m - sea_m >= kDryMinM) return gdirs[i];
+        for (size_t i = 0; i < pts.size() && i < options.size(); ++i) {
+            if ((core::length(pts[i]) - 1.0) / per_m - sea_m >= kDryMinM) return options[i];
         }
         return c0;
     };
@@ -1429,7 +1430,7 @@ Dictionary SimCore::scenery_fit_tile(const Vector3 &known_center, double known_r
             Transform3D xf = transform_from_buf(m);
             const float scale = xf.basis.get_column(0).length();
             const float reach = reach_xy * scale * static_cast<float>(planet_km);
-            if (!ak.reeds && has_rmask && rmask->clearance(rmask->local_of(p)) < reach + 0.02f) continue;
+            if (!ak.reeds && has_rmask && rmask->clearance_dir(p) < reach + 0.02f) continue;
             xf.origin = p - up * (scale * sink);
             const AABB bounds = xf.xform(ak.model);
             if (occupied.overlaps(bounds)) continue;

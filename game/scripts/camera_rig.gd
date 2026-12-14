@@ -225,10 +225,10 @@ func fly_to(direction: Vector3, to_dist: float, seconds := -1.0) -> void:
 	var arc := target.angle_to(to)
 	# High enough to see both ends at the top of the arc.
 	var peak := maxf(maxf(d0, d1), minf(arc * 1.6, MAX_DIST))
-	# From the land to the land, low over it: stay low enough that the close
-	# detail stays on all the way.
+	# Local hops inside known land stay low; intercontinental flights arc over the globe.
 	if main and main.region_view and main.region_view.close and d1 < RegionView.CLOSE_IN \
-			and main.region_view.detail_at(to) > 0.5:
+			and arc < 0.25 and main.region_view.detail_at(to) > 0.5 \
+			and main.region_view.detail_at(target.slerp(to, 0.5).normalized()) > 0.3:
 		peak = minf(peak, maxf(maxf(d0, d1), RegionView.CLOSE_IN * 0.9))
 	if seconds < 0.0:
 		seconds = clampf(0.8 + 0.35 * log(peak / minf(d0, d1)) / log(2.0), 0.6, 3.0)
@@ -306,7 +306,7 @@ func surface_at(dir: Vector3) -> Vector3:
 	if main == null or main.sim == null or not main.state.get("has_planet", false):
 		return dir
 	var rv: RegionView = main.region_view
-	var on_patch := rv != null and rv.shown() and dir.angle_to(rv.center) < rv.angle()
+	var on_patch := rv != null and rv.shown() and rv.detail_at(dir) > 0.01
 	var pts: PackedVector3Array = main.sim.surface_points(rv.center if rv else Vector3.UP, rv.radius_km if rv else 0.0,
 		PackedVector3Array([dir.normalized()]), main.globe.exaggeration_now, on_patch)
 	return pts[0] if pts.size() == 1 else dir.normalized()
@@ -315,7 +315,7 @@ func surface_at(dir: Vector3) -> Vector3:
 func _surface_key(dir: Vector3) -> String:
 	var rv: RegionView = main.region_view if main else null
 	return "%s|%.3f|%s|%s" % [str(dir), main.globe.exaggeration_now if main else 0.0,
-		rv._built_for if rv else "", str(main.state.get("version", 0)) if main and not main.state.get("locked", false) else ""]
+		str(rv.terrain_revision) if rv else "", str(main.state.get("version", 0)) if main and not main.state.get("locked", false) else ""]
 
 
 func _apply() -> void:

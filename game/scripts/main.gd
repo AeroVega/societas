@@ -660,9 +660,10 @@ func come_down(instant := false, at := Vector3.ZERO) -> bool:
 		return false
 	var to := at
 	if to == Vector3.ZERO:
-		to = rig.target if rig.target.angle_to(region_view.center) < region_view.angle() else region_view.center
+		to = rig.target if region_view.detail_at(rig.target) > 0.45 else sim.nearest_known_place(rig.target)
 	if instant:
 		rig.frame(to, LAND_DIST, rig.heading)
+		region_view.ensure_ready_sync()
 	else:
 		rig.fly_to(to, LAND_DIST)
 	return true
@@ -792,7 +793,7 @@ func shape_step_by(delta: int) -> void:
 func show_problem(direction: Vector3) -> void:
 	if direction == Vector3.ZERO:
 		return
-	if locked() and region_view.build(state) and direction.angle_to(region_view.center) < region_view.angle():
+	if locked() and region_view.build(state) and sim.knows_place(direction):
 		look_at_place(direction)
 	else:
 		show_place(direction, 1.6)
@@ -1788,6 +1789,9 @@ const _POINTER_BUTTONS := [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_M
 func _focus_at(screen_pos: Vector2) -> void:
 	var dir := pick(screen_pos)
 	if dir == Vector3.ZERO:
+		return
+	if locked() and not region_view.close and sim.knows_place(dir):
+		come_down(false, dir)
 		return
 	rig.fly_to(dir, rig._target_dist, 0.6)
 

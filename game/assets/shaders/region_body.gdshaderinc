@@ -33,7 +33,9 @@ varying vec4 v_air;
 varying vec4 v_biome4;
 varying vec4 v_life4;
 #define v_biome v_biome4.xyz
+#define v_known v_biome4.w
 #define v_life v_life4.xyz
+instance uniform int tile_face = -1;
 varying vec4 v_society;
 varying vec4 v_stain;
 varying vec3 v_bary;       // 3-cell barycentric weights for anti-aliased hex contour lines
@@ -68,7 +70,7 @@ void vertex() {
 	vec4 soc = vec4(0.0);
 	vec4 stain = vec4(0.0);
 	vec2 style = vec2(0.0);
-	float pop_d = 0.0, border_f = 0.0, herds = 0.0, trees = 0.0, slope = 0.0;
+	float pop_d = 0.0, border_f = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0;
 	vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
@@ -78,6 +80,7 @@ void vertex() {
 		a += w * fetch_a(id);
 		b += w * bi;
 		c += w * ci;
+		kn += w * fetch_known(id);
 		slope += w * length(ci.rg);
 #ifndef PLAIN_GROUND
 		if (ground_on > 0.0) {
@@ -106,7 +109,11 @@ void vertex() {
 	float h = CUSTOM0.w;
 	sphere_dir = normalize(VERTEX);
 	v_river_km = rivers_on ? river_local(sphere_dir) : vec2(0.0);
-	VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m);
+	float seam_bias = 0.0;
+#ifndef NO_REGION_CUT
+	seam_bias = known_on > 0.0 ? 2e-6 * (1.0 - smoothstep(0.0, 0.25, kn)) : 0.0;
+#endif
+	VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m + seam_bias);
 	v_elev = h;
 	v_smooth = a.r;
 	v_temp = a.g;
@@ -120,6 +127,7 @@ void vertex() {
 	v_season = d.a;
 	v_air = e;
 	v_biome = biome;
+	v_known = kn;
 	v_life = life;
 	v_society = soc;
 	v_stain = stain;
@@ -139,7 +147,11 @@ void vertex() {
 void fragment() {
 	vec3 up = normalize(sphere_dir);
 #ifndef NO_REGION_CUT
-	if (angle_to(up, region_dir) >= region_edge(up)) discard;
+	if (known_on > 0.0) {
+		if (v_known < 0.02) discard;
+	} else if (angle_to(up, region_dir) >= region_edge(up)) {
+		discard;
+	}
 #endif
 
 	float above = v_elev - ocean_level;
@@ -161,14 +173,17 @@ void fragment() {
 	vec3 emit = vec3(0.0);
 
 	if (overlay == 0) {
+		float known_detail = known_on > 0.0 ? smoothstep(0.05, 0.72, v_known) : 1.0;
 		RiverSurface river;
 		river.coverage = 0.0;
 		river.wet = 0.0;
 		river.colour = vec3(0.0);
 		river.bank = 0.0;
-		float river_aa = clamp(length(fwidth(v_river_km)) * 0.5, 0.012, 0.46);
-		if (rivers_on && above > -50.0) {
+		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.012, 0.46);
+		if (rivers_on && above > -50.0 && known_detail > 0.001) {
 			river = river_surface(v_river_km, river_aa, above, land, v_misc.z);
+			river.coverage *= known_detail;
+			river.bank *= known_detail;
 		}
 		float view_dist = length(VERTEX);
 		float cam_d_km = view_dist * radius_m * 0.001;
@@ -177,11 +192,11 @@ void fragment() {
 		float parcels = 0.0;
 		if (society_on > 0.0 && (v_society.g > 0.004 || v_pop_density > 0.62)) parcels = working_land(up);
 		vec4 worked = v_society;
-		worked.g *= parcels;
+		worked.g *= parcels * known_detail;
 		float canopy_left = 1.0 - woodland_clearance(v_society.g, v_pop_density, parcels);
 		vec2 forest = vec2(smoothstep(0.06, 0.88, v_tree_density) * canopy_left,
-			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on);
-		float boulder_gate = smoothstep(boulder_handoff_km.x * 0.75, boulder_handoff_km.y, cam_d_km);
+			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on * known_detail);
+		float boulder_gate = smoothstep(boulder_handoff_km.x * 0.75, boulder_handoff_km.y, cam_d_km) * known_detail;
 #ifdef PLAIN_GROUND
 		// The Low preset: no kinds and, as on the globe, no fine detail (the
 		// literals let the compiler drop those paths).
@@ -189,24 +204,25 @@ void fragment() {
 		const float detail = 0.0;
 #else
 		GroundMix gm = ground_mix(v_ground0, v_ground1, v_ground2);
-		const float detail = 1.0;
+		float detail = known_detail;
 #endif
 		vec4 pstyle = vec4(0.0);
 		if (society_on > 0.0 && worked.g > 0.004 && land > 0.001) {
 			float people_a = v_field_style.y;
 			float style_code = v_field_style.x / max(people_a, 1e-3);
 			// The plough runs along the contour (across the ground's fall); flat land takes a fixed heading.
-			vec3 e0 = east_at(region_dir);
-			vec3 n0 = cross(region_dir, e0);
+			vec2 lp_tmp;
+			vec3 e0, n0;
+			cube_local_km(up, tile_face, lp_tmp, e0, n0);
 			vec3 fall = normalize(v_normal) - up * dot(normalize(v_normal), up);
 			vec2 contour = vec2(dot(fall, e0), dot(fall, n0)) * 40.0 + vec2(cos(0.9), sin(0.9));
 			pstyle = vec4(step(0.5, style_code) * step(style_code, 1.5), step(1.5, style_code), atan(contour.y, contour.x) + 1.5708, people_a);
 		}
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, worked, v_herds, 4200.0,
+			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, worked, v_herds * known_detail, 4200.0,
 			forest, river.wet * river.coverage, boulder_gate,
-			gm, detail, pstyle
+			gm, detail, pstyle, tile_face
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;
@@ -218,7 +234,9 @@ void fragment() {
 		// each lit on its sunward side.
 #ifndef PLAIN_GROUND
 		if (river.bank > 0.001) {
-			vec2 lp = local_km(up);
+			vec2 lp;
+			vec3 _e0, _n0;
+			cube_local_km(up, tile_face, lp, _e0, _n0);
 			vec3 grit = ground_noise(lp, 1.8);
 			float near = pattern_shown(lp, 0.10);
 			float cobble = smoothstep(0.54, 0.62, grit.b) * near;
@@ -234,7 +252,9 @@ void fragment() {
 		// Broken bands follow the height contours. Close up, grain separates
 		// from broad washes and the thin outcropping seams resolve.
 		if (v_stain.a > 0.18 && land > 0.0) {
-			vec2 lp = local_km(up);
+			vec2 lp;
+			vec3 _e0, _n0;
+			cube_local_km(up, tile_face, lp, _e0, _n0);
 			vec3 pigment = v_stain.rgb / v_stain.a;
 			vec3 grain = ground_noise(lp, 6.0);
 			float bed = abs(fract(v_elev / 135.0 + grain.r * 0.42) - 0.5);
@@ -260,7 +280,7 @@ void fragment() {
 				// A Richer Landscape: on the land itself the grid shows only while a
 				// tool that works on districts is armed, or where a people's border
 				// runs when seen from farther than the scenery's closest zooms.
-				float px_km = length(fwidth(v_river_km));
+				float px_km = length(fwidth(up)) * (radius_m * 0.001);
 				float border = 0.5 * smoothstep(0.2, 0.6, v_is_border) * smoothstep(0.05, 0.12, px_km);
 				float ink_strength = hex_grid_opacity * mix(0.28, 1.0, land) * (1.0 + 0.45 * v_is_border) * max(armed, border);
 				vec3 contour_ink = mix(col * 0.62, vec3(0.92, 0.86, 0.72), 0.16);
@@ -269,7 +289,7 @@ void fragment() {
 		}
 
 		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
-		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend);
+		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend) * known_detail;
 		if (aerial > 0.001) {
 			vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, v_air.x, v_air.y);
 			col = mix(col, sky_haze, aerial * 0.28);
@@ -286,6 +306,7 @@ void fragment() {
 		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
 	}
 
+	col = region_haze(col, up, v_known);
 	col = apply_surface_indicators(col, up, emit);
 
 	if (pbr_mode < 0.999) {

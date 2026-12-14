@@ -29,12 +29,12 @@ uniform float land_contours = 1.0;
 uniform float land_patterns = 1.0;
 uniform float society_season = 1.0;    // Part 2 crop & deciduous season, 0..4 (default 1.0 on globe)
 
-// A point's place on the local map: km east and north of the known land's
-// centre (a projection flat enough over a region a few thousand km across).
+// A point's place on the cube-sphere map: distortion-free local km on the dominant cube face.
 vec2 local_km(vec3 up) {
-	vec3 e0 = east_at(region_dir);
-	vec3 n0 = cross(region_dir, e0);
-	return vec2(dot(up, e0), dot(up, n0)) * (radius_m * 0.001);
+	vec2 lp;
+	vec3 e0, n0;
+	cube_local_km(up, -1, lp, e0, n0);
+	return lp;
 }
 
 vec2 hash22(vec2 p) {
@@ -86,7 +86,7 @@ float shown_at(float px, float size_km) {
 // wet, grass where it is drier, scattered bushes on dry land, wind-laid
 // ripples in the desert. Strength follows how much plant cover life gives.
 // `bare` (salt crusts, basalt) keeps the dry land's bushes and ripples off.
-vec3 cover_pattern(vec3 col, vec2 lp, float annual_t, float annual_rain, float plants, float h, float bare) {
+vec3 cover_pattern(vec3 col, vec2 lp, float px, float annual_t, float annual_rain, float plants, float h, float bare) {
 	float warm = smoothstep(-4.0, 6.0, annual_t);
 	float forest = smoothstep(700.0, 1300.0, annual_rain) * warm * plants;
 	float grass = smoothstep(220.0, 450.0, annual_rain) * (1.0 - smoothstep(800.0, 1300.0, annual_rain)) * warm * plants;
@@ -101,13 +101,13 @@ vec3 cover_pattern(vec3 col, vec2 lp, float annual_t, float annual_rain, float p
 	}
 	// Grassland: smooth and pale, faint streaks.
 	if (grass > 0.01) {
-		float near = pattern_shown(lp, 0.5);
+		float near = shown_at(px, 0.5);
 		float streak = 0.5 + 0.5 * sin((lp.x * 0.8 + lp.y * 2.6) * 3.0 + 3.0 * sin(lp.x * 0.37 + lp.y * 0.21));
 		col = mix(col, col * vec3(1.06, 1.07, 0.96) * mix(1.0, mix(0.96, 1.03, streak), near), grass * 0.6 * land_patterns);
 	}
 	// Dry land: bushes as scattered dark dots; in the desert, ripples.
 	if (dry > 0.01 && h > 0.0) {
-		float near = pattern_shown(lp, 0.45);
+		float near = shown_at(px, 0.45);
 		if (near > 0.001) {
 			if (plants > 0.001) {
 				vec2 c = cellular(lp / 0.45);
@@ -134,7 +134,7 @@ vec3 cover_pattern(vec3 col, vec2 lp, float annual_t, float annual_rain, float p
 // knows one (region_body.gdshaderinc): x 1 strips (the plough), y 1 a grid (the canals),
 // z the heading (radians, in lp's frame: along the contour), w how much of the ground
 // is a people's (0 elsewhere: the irregular patchwork as before).
-vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land, vec4 pstyle) {
+vec3 farm_pattern(vec3 col, vec2 lp, float px, vec4 soc, float herd_share, float land, vec4 pstyle) {
 	if (society_on <= 0.0) return col;
 	float fields = clamp(soc.g, 0.0, 1.0) * land;
 	float herds = clamp(herd_share, 0.0, 1.0) * land;
@@ -147,8 +147,7 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land, vec
 		float ordered = max(strips, grid);
 		float ang = mix(hash12(block + 4.7) * 3.14159, pstyle.z, ordered);
 		vec2 rl = mat2(vec2(cos(ang), sin(ang)), vec2(-sin(ang), cos(ang))) * lp;
-		float px = max(length(fwidth(lp)), 1e-5);
-		float near = 1.0 - smoothstep(1.3 * 0.25, 1.3 * 0.7, px);
+		float near = shown_at(px, 1.3);
 		float crop = soc.b;
 		float season_ripe = smoothstep(1.3, 2.2, society_season);
 		float is_lean = step(3.0, society_season);
@@ -215,7 +214,7 @@ vec3 farm_pattern(vec3 col, vec2 lp, vec4 soc, float herd_share, float land, vec
 		col = mix(far_tone, near_col, near);
 	}
 	if (herds > 0.004) {
-		float near = pattern_shown(lp, 1.3);
+		float near = shown_at(px, 1.3);
 		// Herds gather in patches of the pasture; each patch a cluster of
 		// specks a few pixels across close up (a stylised herd, not a head count).
 		vec2 herd_patch = cellular(lp / 5.0);
@@ -648,7 +647,8 @@ PlanetSurface evaluate_true_colour_surface(
 		float boulder_gate,
 		GroundMix gm,
 		float detail,
-		vec4 pstyle) {
+		vec4 pstyle,
+		int surface_face) {
 	PlanetSurface s;
 	vec3 tw = triplanar_weights(up);
 
@@ -702,14 +702,19 @@ PlanetSurface evaluate_true_colour_surface(
 		float h = max(elev - ocean_level, 0.0);
 		float steepness = clamp(1.0 - dot(macro_nw, up), 0.0, 1.0);
 		float moisture = smoothstep(120.0, 2200.0, annual_rain);
-		vec3 e0 = east_at(region_dir);
-		vec3 n0 = cross(region_dir, e0);
-		vec2 lp = vec2(dot(up, e0), dot(up, n0)) * (radius_m * 0.001);
-		vec2 dpx = dFdx(lp), dpy = dFdy(lp);
-		float fine_px = max(length(abs(dpx) + abs(dpy)), 1e-5);  // as pattern_shown measures it
-		float px_km = max(mix(sqrt(length(dpx) * length(dpy)), max(length(dpx), length(dpy)), 0.5), 1e-5);
+		vec2 lp;
+		vec3 e0, n0;
+		cube_local_km(up, surface_face, lp, e0, n0);
+		vec3 dux = dFdx(up) * (radius_m * 0.001);
+		vec3 duy = dFdy(up) * (radius_m * 0.001);
+		float fine_px = max(length(vec2(length(dux), length(duy))), 1e-5);
+		float px_km = max(mix(sqrt(length(dux) * length(duy)), max(length(dux), length(duy)), 0.5), 1e-5);
 		vec2 sun2 = vec2(dot(sun_dir, e0), dot(sun_dir, n0));
 		sun2 = sun2 / max(length(sun2), 1e-4);
+		vec3 w_east = east_at(up);
+		vec3 w_north = cross(up, w_east);
+		vec3 wind3 = w_east * wind.x + w_north * wind.y;
+		vec2 wind_loc = vec2(dot(wind3, e0), dot(wind3, n0));
 
 		// A Richer Landscape: the ground kinds, sharpened into ragged patches.
 		float kinds_on = clamp(dot(gm.k0 + gm.k1 + gm.k2, vec4(1.0)) + gm.far_on, 0.0, 1.0);
@@ -777,7 +782,7 @@ PlanetSurface evaluate_true_colour_surface(
 		// salt crusts cracked into polygons, till and shingle strewn with
 		// stones, silt smoothed by floods, ropy dark lava.
 		if (kinds_on > 0.0) {
-			vec2 wd = normalize(wind + vec2(0.31, 0.17));
+			vec2 wd = normalize(wind_loc + vec2(0.31, 0.17));
 			float warp = nk_9.r;
 			// The fine patterns are skipped where they would be under a pixel.
 			float sand = g.k0.z * (1.0 - wet_shore);
@@ -858,7 +863,7 @@ PlanetSurface evaluate_true_colour_surface(
 		}
 
 		// Sprint 10: the cover as a pattern (canopy, grass, bushes, ripples).
-		land_col = cover_pattern(land_col, lp, annual_t, annual_rain, plants, h, kinds_bare);
+		land_col = cover_pattern(land_col, lp, fine_px, annual_t, annual_rain, plants, h, kinds_bare);
 		// Cooler hollows break up sunlit meadows beneath the tree layer.
 		vec3 meadow = mix(vec3(0.48, 0.69, 0.95), vec3(1.04, 0.90, 0.78), smoothstep(0.21, 0.79, n_meso.g));
 		land_col *= mix(vec3(1.0), meadow, clamp(plants * detail, 0.0, 1.0));
@@ -900,7 +905,7 @@ PlanetSurface evaluate_true_colour_surface(
 		// Sprint 10: the season's soil water and floods as before; fields as
 		// parcels around the villages, herds as specks on their pasture.
 		land_col = with_society(land_col, 1.0 - clamp(ice, 0.0, 1.0), vec4(soc.r, 0.0, soc.b, soc.a), up, field_scale);
-		land_col = farm_pattern(land_col, lp, soc, herd_share, 1.0 - clamp(ice, 0.0, 1.0), pstyle);
+		land_col = farm_pattern(land_col, lp, fine_px, soc, herd_share, 1.0 - clamp(ice, 0.0, 1.0), pstyle);
 
 		// Warm beaches keep a pale high-tide line even where grass would hide the sand.
 		if (h < 45.0) {
@@ -930,7 +935,7 @@ PlanetSurface evaluate_true_colour_surface(
 				+ snow_hollow * 0.52 + (1.0 - snow_tone) * 0.16;
 			float rip_near = shown_at(fine_px, 0.22) * detail;
 			if (rip_near > 0.0 && snow_amt > 0.01) {
-				vec2 wdir = normalize(wind + vec2(0.23, 0.11));
+				vec2 wdir = normalize(wind_loc + vec2(0.23, 0.11));
 				float phase = dot(lp, wdir) * (6.2832 / 0.22) + ripple_warp;
 				float amp = smoothstep(0.30, 0.62, snow_tone) * rip_near;
 				// A crest's slope along the wind is cos(phase); its face is lit where

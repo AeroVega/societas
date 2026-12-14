@@ -372,11 +372,26 @@ func _age_of_life() -> void:
 	main.film.skip()
 	_check(main.region_view.mesh_vertex_count > 0, "with close-up terrain over the known land")
 	var terrain: RegionView = main.region_view
-	var triangles := 0
+	var valid_tiles := not terrain._tiles.is_empty()
+	var max_tris := 2 * (terrain.side - 1) * (terrain.side - 1)
+	var min_tris := max_tris - 2 * (terrain.side - 1)
 	for tile in terrain._tiles:
-		triangles += tile.mesh.surface_get_array_index_len(0) / 3
-	_check(terrain._tiles.size() > 1 and triangles == 2 * (terrain.side - 1) * (terrain.side - 1),
-		"cullable terrain tiles cover the original patch without dropping triangles")
+		var tris: int = tile.mesh.surface_get_array_index_len(0) / 3
+		if tris < min_tris or tris > max_tris:
+			valid_tiles = false
+	_check(terrain._tiles.size() >= 1 and valid_tiles and terrain.mesh_vertex_count == terrain._tiles.size() * terrain.side * terrain.side,
+		"streamed quadtree terrain tiles cover the known land with stitched grids")
+	var unknown_dir := (-main.state["species"]["direction"] as Vector3).normalized()
+	_check(not main.sim.knows_place(unknown_dir) and terrain.detail_at(unknown_dir) == 0.0,
+		"unknown land across the globe reports zero close-up detail")
+	var saved_target: Vector3 = main.rig.target
+	var saved_dist: float = main.rig.dist
+	main.rig.frame(unknown_dir, 0.08, main.rig.heading)
+	terrain.ensure_ready_sync()
+	_check(not terrain.close and terrain._tiles.is_empty(),
+		"framing low over unknown land keeps close detail and terrain tiles off")
+	main.rig.frame(saved_target, saved_dist, main.rig.heading)
+	terrain.ensure_ready_sync()
 	var camera: Camera3D = main.rig.camera
 	var planes := camera.get_frustum()
 	var cp := camera.global_position

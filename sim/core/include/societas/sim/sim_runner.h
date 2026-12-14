@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "societas/sim/simulation.h"
+#include "societas/sim/region.h"
 #include "societas/sim/sky.h"
 #include "societas/sim/start.h"
 
@@ -247,6 +248,10 @@ struct Snapshot {
     //     border, bit 2 contested, bit 3 war frontier).
     std::vector<uint8_t> texture_h;
     uint64_t texture_h_key = 0;
+    //   Known (8 bits R8, Part 2 only): 0 = unknown land/sea, 64..255 = known inward ramp.
+    std::vector<uint8_t> texture_known;
+    uint64_t texture_known_key = 0;
+    std::shared_ptr<const KnownTileGrid> known_tiles;
 
     // Explanation of the watched cell (cell < 0 when none), computed on the
     // sim thread so the view never waits for it.
