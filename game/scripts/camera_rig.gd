@@ -341,7 +341,10 @@ func _apply(delta := -1.0) -> void:
 	# The relief flattens as the camera comes down to where things stand.
 	if main and main.globe:
 		var exag := exaggeration_at(dist)
-		if absf(exag - _exaggeration_sent) > 0.01:
+		# Small steps are skipped, but the ends are always reached exactly: what is
+		# placed close up must stand on the patch's own relief, not 12.002.
+		var at_end := exag == RegionView.EXAGGERATION or exag == Globe.EXAGGERATION
+		if absf(exag - _exaggeration_sent) > 0.01 or (at_end and exag != _exaggeration_sent):
 			_exaggeration_sent = exag
 			main.globe.set_exaggeration(exag)
 	var aim := target
