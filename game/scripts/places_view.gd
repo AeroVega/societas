@@ -1609,7 +1609,7 @@ func _ruin_water(at: Vector3, f: Array) -> Array:
 	for i in 8:
 		for k in radii.size():
 			var d := dirs[i * radii.size() + k]
-			if dry[i * radii.size() + k] == 0 or float(_ctx.sim.river_clearance(d)) < 1.2:
+			if dry[i * radii.size() + k] == 0 or float(_ctx.sim.river_clearance(d)) < 1.2 * PLACE_SCALE:
 				return [TAU * i / 8.0, float(radii[k])]
 	return [INF, 0.0]
 
@@ -1938,12 +1938,14 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 			var road_pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], road_dirs, _ctx.exag, true)
 			var r_dry := _dry_points(road_dirs, -0.5)
 			dock_road = road_dirs
+			# 0 dry, 1 over water or low ground (the whole step bridged), 2 crossing a river (only the
+			# water's width is bridged: rivers are drawn at their true width, much narrower than a step).
 			var seg_wet := PackedByteArray()
 			seg_wet.resize(steps)
 			for s in steps:
 				var over_river := _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.0023 / _planet_km)
 				var in_water := r_dry[s] == 0 or r_dry[s + 1] == 0
-				seg_wet[s] = 1 if (over_river or in_water) else 0
+				seg_wet[s] = 1 if in_water else (2 if over_river else 0)
 			var road_u := SceneryAssets.KM_PER_M / _planet_km
 			var s := 0
 			while s < steps:
@@ -1953,12 +1955,25 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 						s_end += 1
 					stretches.append([chunk, "ways/bridge", road_pts[s], road_pts[s_end + 1], road_u, 14.0, 0.95, biome, _hash(id * 131 + s, 77), 0.0])
 					s = s_end + 1
-				else:
-					var seg_key := "town_props/boardwalk" if s < 2 else "ways/paved"
-					var seg_len := 8.0 if s < 2 else 10.0
-					var seg_u := unit * 0.85 if s < 2 else road_u
-					stretches.append([chunk, seg_key, road_pts[s], road_pts[s + 1], seg_u, seg_len, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
-					s += 1
+					continue
+				var seg_key := "town_props/boardwalk" if s < 2 else "ways/paved"
+				var seg_len := 8.0 if s < 2 else 10.0
+				var seg_u := unit * 0.85 if s < 2 else road_u
+				var from_pt: Vector3 = road_pts[s]
+				var to_pt: Vector3 = road_pts[s + 1]
+				if seg_wet[s] == 2:
+					var span := _river_span(road_dirs[s], road_dirs[s + 1], 24)
+					if span.size() == 2:
+						var ends: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1],
+							PackedVector3Array([span[0], span[1]]), _ctx.exag, true)
+						if ends.size() == 2:
+							if ends[0].distance_to(from_pt) > 1e-9:
+								stretches.append([chunk, seg_key, from_pt, ends[0], seg_u, seg_len, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
+							stretches.append([chunk, "ways/bridge", ends[0], ends[1], road_u, 14.0, 0.95, biome, _hash(id * 131 + s, 79), 0.0])
+							from_pt = ends[1]
+				if from_pt.distance_to(to_pt) > 1e-9:
+					stretches.append([chunk, seg_key, from_pt, to_pt, seg_u, seg_len, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
+				s += 1
 
 	_port_layouts[id] = {
 		"port_shore": c,
@@ -2306,6 +2321,23 @@ func _road_span(pieces: Array, a: Vector3, b: Vector3, model: AABB, unit: float,
 func _road_blocked(solids: AssetClearance, box: AABB, up: Vector3) -> bool:
 	var raised := AABB(box.position + up * (0.00075 / _planet_km), box.size)
 	return solids != null and solids.overlaps(box.merge(raised))
+
+
+# The stretch of the road `a`..`b` that crosses a river: its two ends (directions), a little clear of
+# the water, found by walking `parts` short pieces. Empty when no piece meets the water.
+func _river_span(a: Vector3, b: Vector3, parts: int) -> PackedVector3Array:
+	var first := -1
+	var last := -1
+	for k in parts:
+		var p0 := a.slerp(b, float(k) / parts)
+		var p1 := a.slerp(b, float(k + 1) / parts)
+		if _road_over_river(_ctx.sim, p0, p1, 0.0023 / _planet_km):
+			if first < 0:
+				first = k
+			last = k
+	if first < 0:
+		return PackedVector3Array()
+	return PackedVector3Array([a.slerp(b, float(maxi(first - 1, 0)) / parts), a.slerp(b, float(mini(last + 2, parts)) / parts)])
 
 
 # A road ribbon can hit a river even when its centre line stays on the bank.

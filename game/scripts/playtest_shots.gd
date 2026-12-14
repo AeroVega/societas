@@ -2,7 +2,7 @@
 # camera steadiness while panning and zooming close to the ground.
 #   --playtest=<dir> --save=<path> [--steps=<json path>] [--hud]
 # Without --steps it runs the default tour below. Each step is a dictionary:
-#   {"shot": "name", "at": "largest"|"group:<id>"|"tier:<level>"|"far"|"latlon:<lat>,<lon>",
+#   {"shot": "name", "at": "largest"|"group:<id>"|"tier:<level>"|"far"|"river:big|mid|small|mouth"|"latlon:<lat>,<lon>",
 #    "dist": 0.003, "heading": 0.35, "tilt": 40}
 #   {"pan": "name", "at": ..., "dist": ..., "px": [6, 0], "frames": 90}   steadiness while panning
 #   {"zoom": "name", "at": ..., "from": 0.0004, "frames": 120, "steps": 0.06, "toward": [0.7, 0.4]}
@@ -61,9 +61,11 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 				continue
 			await _frame_and_settle(at, float(step.get("dist", 0.003)), float(step.get("heading", 0.35)), float(step.get("tilt", 45.0)))
 			await _shoot(String(step.shot))
+			var median_ms := await _median_frame_ms(60)
 			_report.append({"shot": step.shot, "dist": main.rig.dist, "close": main.region_view.close,
-				"detail": main.region_view.detail_at(at), "tiles": main.region_view._active_nodes.size()})
-			print("PLAYTEST shot ", step.shot, " close ", main.region_view.close, " detail ", main.region_view.detail_at(at))
+				"detail": main.region_view.detail_at(at), "tiles": main.region_view._active_nodes.size(), "median_ms": median_ms})
+			print("PLAYTEST shot ", step.shot, " close ", main.region_view.close, " detail ", main.region_view.detail_at(at),
+				" median_ms %.2f" % median_ms)
 		elif step.has("pan"):
 			await _steadiness(String(step.pan), step, false)
 		elif step.has("zoom"):
@@ -72,6 +74,48 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 	f.store_string(JSON.stringify(_report, "  "))
 	f.close()
 	return 0
+
+
+# The median frame time (ms) over `frames` frames of the unchanged view.
+func _median_frame_ms(frames: int) -> float:
+	var times := PackedFloat64Array()
+	var last := Time.get_ticks_usec()
+	for i in frames:
+		await tree.process_frame
+		var now := Time.get_ticks_usec()
+		times.append((now - last) / 1000.0)
+		last = now
+	times.sort()
+	return times[times.size() / 2]
+
+
+# A drawn river within 900 km of `home` on known land: `big` (the most flow), `mid` (flow near
+# 20 km3), `small` (flow near 2 km3, a stream), each from a reach that stays on land, or `mouth`
+# (the biggest river's last stretch before the sea).
+func _river_at(kind: String, home: Vector3) -> Vector3:
+	var reaches: Dictionary = main.society_view._river_reaches
+	var courses: Array = main.society_view._courses
+	var mouths: PackedByteArray = reaches.mouth if reaches.has("mouth") else main.sim.get_rivers().mouth
+	var want: float = {"big": INF, "mouth": INF, "mid": 20.0, "small": 2.0}.get(kind, 2.0)
+	var best := -1
+	var best_score := INF
+	for i in mini(courses.size(), reaches.flow_km3.size()):
+		var course: PackedVector3Array = courses[i]
+		if course.size() < 3 or (mouths[i] != 0) != (kind == "mouth"):
+			continue
+		var mid: Vector3 = course[course.size() / 2].normalized()
+		if mid.angle_to(home) * 6371.0 > 900.0 or not main.sim.knows_place(mid):
+			continue
+		var flow: float = reaches.flow_km3[i]
+		var score := -flow if want == INF else absf(log(flow / want))
+		if score < best_score:
+			best_score = score
+			best = i
+	if best < 0:
+		return Vector3.ZERO
+	var c: PackedVector3Array = courses[best]
+	print("PLAYTEST river ", kind, " flow ", reaches.flow_km3[best], " reach ", best)
+	return c[c.size() * 2 / 5 if kind == "mouth" else c.size() / 2].normalized()
 
 
 # Where a step looks: a settlement by rank or id, the largest, the settlement
@@ -115,6 +159,8 @@ func _resolve(at: String) -> Vector3:
 				if bool(info.get("land", false)) and main.region_view.detail_at(d) > 0.9:
 					return d
 		return c
+	if at.begins_with("river:"):
+		return _river_at(at.get_slice(":", 1), biggest.direction)
 	if at.begins_with("latlon:"):
 		var ll := at.get_slice(":", 1).split(",")
 		return load("res://scripts/automation.gd").lat_lon_dir(float(ll[0]), float(ll[1]))

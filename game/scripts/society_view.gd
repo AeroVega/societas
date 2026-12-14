@@ -779,6 +779,14 @@ func _sync_rivers() -> void:
 	main.region_view.set_river_state(_river_state_texture)
 
 
+# The channel's width in km for a normal year's flow in km3: hydraulic geometry, about 4.6 times
+# the square root of the discharge in m3/s. A 50 m3/s river is 30 m across, a 15,000 m3/s one
+# (the biggest on seed 1) about 530 m, and the planet's largest nearly a kilometre. From far
+# out the shader draws every river at least a couple of pixels wide.
+static func river_width_km(flow_km3: float) -> float:
+	return 0.024 * sqrt(maxf(flow_km3, 1.5))
+
+
 # Meanders each reach in its own local tangent frame at the reach midpoint, so rivers
 # are distortion-free and deterministic at every latitude and colony across the planet.
 func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: PackedFloat32Array,
@@ -829,8 +837,12 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 			leave = (trunk_dir + (RiverMask.local_of_frame(to[next_r], u, n, e, planet_km) - b).normalized()).normalized()
 		var coast := mouth[i] != 0
 		var end_dir := source.slerp(outlet, 0.5).normalized() if coast else outlet
-		var width := clampf(0.9 + 1.3 * log(maxf(flow[i], 1.5) / 1.5) / log(10.0), 0.9, 5.0)
+		var width := river_width_km(flow[i])
 		var half_km := width * 0.5
+		# The channel changes width along the reach to meet its neighbours, and
+		# flares into an estuary at the sea.
+		var width_in := width * 0.8 if prior < 0 else 0.5 * (width + river_width_km(flow[prior]))
+		var width_out := width * 2.0 if coast else (width if next_r < 0 else 0.5 * (width + river_width_km(flow[next_r])))
 		var phase := source.x * 773.0 + source.z * 439.0
 		var grade := 0.0
 		if elevations.size() == endpoints.size():
@@ -861,7 +873,7 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 					continue
 				_river_seg_a.append(seg_dirs[k])
 				_river_seg_b.append(seg_dirs[k + 1])
-				_river_seg_half.append(half_km)
+				_river_seg_half.append(0.5 * lerpf(width_in, width_out, (dist_acc + sp * 0.5) / total_len))
 				_river_seg_style.append(Vector3(i, dist_acc / total_len, sp / total_len))
 				_river_seg_reach.append(i)
 				dist_acc += sp
@@ -1007,7 +1019,9 @@ func river_at(direction: Vector3) -> Vector3:
 	var index: int = hit[4]
 	var sources: PackedVector3Array = _river_reaches.get("from", PackedVector3Array())
 	var inhabited: PackedByteArray = _river_reaches.get("populated", PackedByteArray())
-	if float(hit[0]) > 1.5 or index < 0 or index >= inhabited.size() or inhabited[index] == 0:
+	# Within a few pixels of the bank: a hair from the screen's own scale at the camera's height.
+	var reach_km := clampf(main.rig.dist * _planet_km() * 0.004, 0.04, 1.5)
+	if float(hit[0]) > reach_km or index < 0 or index >= inhabited.size() or inhabited[index] == 0:
 		return Vector3.ZERO
 	return sources[index]
 

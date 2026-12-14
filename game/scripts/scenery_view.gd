@@ -949,12 +949,16 @@ func _place(job: Dictionary) -> void:
 			if tangent.length_squared() < 1e-8:
 				tangent = side
 			var wetbank: bool = lush > 0.4 or gk == GroundKind.ALLUVIUM or gk == GroundKind.PEAT
+			# Stones and reeds crowd the water's edge of a narrow stream and spread over a wider
+			# band beside a big river.
+			var bank_near := minf(BANK_NEAR_KM, 0.006 + 0.1 * half)
+			var bank_far := minf(BANK_FAR_KM, 0.07 + 0.9 * half)
 			for b in BANK_PER_SAMPLE:
-				var off := BANK_NEAR_KM + (BANK_FAR_KM - BANK_NEAR_KM) * pow(_hs(key, gx, gy, 61 + b * 5), 1.6)
+				var off := bank_near + (bank_far - bank_near) * pow(_hs(key, gx, gy, 61 + b * 5), 1.6)
 				var along := (_hs(key, gx, gy, 63 + b * 5) - 0.5) * spacing
 				var wdir := (middle + (away * (half + off) + tangent * along) / planet_km).normalized()
 				var cl: float = sim_ref.river_clearance(wdir)
-				if cl < BANK_NEAR_KM * 0.7 or cl > BANK_FAR_KM + 0.1:
+				if cl < bank_near * 0.7 or cl > bank_far + 0.1:
 					continue
 				var wp := wdir * at.length()
 				var kind_r := _hs(key, gx, gy, 65 + b * 5)

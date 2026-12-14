@@ -14,6 +14,7 @@ extends RefCounted
 
 const CELL_KM := 12.0
 const SHADER_CELL_KM := 6.0   # tighter shader lookup grid (bounded <= 1024 texels per side)
+const SHADER_PAD_KM := 2.6   # room for the cartographic minimum width of a river seen from far out
 const REACH_KM := 4.0         # farther than this from a bank, the answer is FAR
 const FAR := 1.0e9
 const DATA_WIDTH := 512
@@ -98,28 +99,41 @@ static func meander(a: Vector2, b: Vector2, start: Vector2, finish: Vector2,
 	var side := forward.orthogonal()
 	var s0 := _course_slope(start, forward, side)
 	var s1 := _course_slope(finish, forward, side)
-	var amplitude := minf(length * 0.15, 6.5)
+	# A river wanders in a belt about a dozen channel widths across, with bends
+	# a few hundred widths apart: a small stream curves gently and often, a
+	# great river sweeps wide.
+	var width_km := half_km * 2.0
+	var amplitude := minf(length * 0.15, clampf(width_km * 10.0, 0.35, 6.5))
 	amplitude *= lerpf(0.45, 1.0, 1.0 - smoothstep(1.0, 14.0, grade_m_per_km))
 	amplitude *= 0.83 + 0.17 * sin(phase * 0.73)
-	var cycles := clampf(length / 53.0 + 0.32 * sin(phase * 1.58), 0.65, 1.9)
-	var error := maxf(0.055, half_km * 0.12)
+	var wavelength := clampf(width_km * 300.0, 18.0, 53.0)
+	var cycles := clampf(length / wavelength + 0.32 * sin(phase * 1.58), 0.65, 7.0)
+	var error := maxf(0.008, half_km * 0.12)
 	var out := PackedVector2Array([a])
-	# Start with quarter intervals so inflections cannot hide between samples.
-	for i in 4:
-		var t0 := float(i) / 4.0
-		var t1 := float(i + 1) / 4.0
-		var p1 := b if i == 3 else _course_point(a, axis, side, t1, s0, s1, amplitude, cycles, phase)
-		var p0 := out[-1]
-		var q1 := _course_point(a, axis, side, t0 + 0.0625, s0, s1, amplitude, cycles, phase)
-		var mid := _course_point(a, axis, side, t0 + 0.125, s0, s1, amplitude, cycles, phase)
-		var q3 := _course_point(a, axis, side, t0 + 0.1875, s0, s1, amplitude, cycles, phase)
-		if maxf(q1.distance_to(p0.lerp(mid, 0.5)), q3.distance_to(mid.lerp(p1, 0.5))) > error:
-			out.append_array(PackedVector2Array([q1, mid, q3]))
-		elif maxf(mid.distance_to(p0.lerp(p1, 0.5)),
-				maxf(q1.distance_to(p0.lerp(p1, 0.25)), q3.distance_to(p0.lerp(p1, 0.75)))) > error:
-			out.append(mid)
-		out.append(p1)
+	# Start with six intervals a bend so inflections cannot hide between samples, then
+	# split any interval whose chord strays from the curve by more than `error`.
+	var parts := maxi(4, ceili(cycles * 6.0))
+	for i in parts:
+		var t1 := float(i + 1) / parts
+		var p1 := b if i == parts - 1 else _course_point(a, axis, side, t1, s0, s1, amplitude, cycles, phase)
+		_refine_course(out, a, axis, side, float(i) / parts, t1, out[-1], p1, s0, s1, amplitude, cycles, phase, error, 0)
 	return out
+
+
+# Appends the points between `p0` (at t0) and `p1` (at t1), then `p1`.
+static func _refine_course(out: PackedVector2Array, a: Vector2, axis: Vector2, side: Vector2, t0: float, t1: float,
+		p0: Vector2, p1: Vector2, s0: float, s1: float, amplitude: float, cycles: float, phase: float,
+		error: float, depth: int) -> void:
+	if depth < 6:
+		var tm := (t0 + t1) * 0.5
+		var mid := _course_point(a, axis, side, tm, s0, s1, amplitude, cycles, phase)
+		var q1 := _course_point(a, axis, side, t0 + (t1 - t0) * 0.25, s0, s1, amplitude, cycles, phase)
+		var q3 := _course_point(a, axis, side, t0 + (t1 - t0) * 0.75, s0, s1, amplitude, cycles, phase)
+		if maxf(mid.distance_to(p0.lerp(p1, 0.5)), maxf(q1.distance_to(p0.lerp(p1, 0.25)), q3.distance_to(p0.lerp(p1, 0.75)))) > error:
+			_refine_course(out, a, axis, side, t0, tm, p0, mid, s0, s1, amplitude, cycles, phase, error, depth + 1)
+			_refine_course(out, a, axis, side, tm, t1, mid, p1, s0, s1, amplitude, cycles, phase, error, depth + 1)
+			return
+	out.append(p1)
 
 
 static func _course_slope(direction: Vector2, forward: Vector2, side: Vector2) -> float:
@@ -290,7 +304,7 @@ static func prepare_gpu_data_3d(centre: Vector3, planet_km: float, window_km: fl
 		var half_km := seg_half[i]
 		local_segs.append_array([a.x, a.y, b.x, b.y, half_km])
 		local_styles.append(seg_style[i])
-		var pad := half_km * 1.6 + 0.9
+		var pad := half_km * 1.6 + SHADER_PAD_KM
 		min_x = minf(min_x, minf(a.x, b.x) - pad)
 		max_x = maxf(max_x, maxf(a.x, b.x) + pad)
 		min_y = minf(min_y, minf(a.y, b.y) - pad)
@@ -316,7 +330,7 @@ static func _pack_gpu_data(segs: PackedFloat32Array, styles: PackedVector3Array,
 		var bx := segs[o + 2]
 		var by := segs[o + 3]
 		var half_km := segs[o + 4]
-		var pad := half_km * 1.6 + 0.9
+		var pad := half_km * 1.6 + SHADER_PAD_KM
 		var i0 := int(floor((minf(ax, bx) - pad) / cell_km))
 		var i1 := int(floor((maxf(ax, bx) + pad) / cell_km))
 		var j0 := int(floor((minf(ay, by) - pad) / cell_km))
@@ -411,7 +425,7 @@ func upload_to(material: ShaderMaterial) -> void:
 		var max_y := -INF
 		for i in seg_count:
 			var o := i * 5
-			var pad := _seg[o + 4] * 1.6 + 0.9
+			var pad := _seg[o + 4] * 1.6 + SHADER_PAD_KM
 			min_x = minf(min_x, minf(_seg[o], _seg[o + 2]) - pad)
 			max_x = maxf(max_x, maxf(_seg[o], _seg[o + 2]) + pad)
 			min_y = minf(min_y, minf(_seg[o + 1], _seg[o + 3]) - pad)

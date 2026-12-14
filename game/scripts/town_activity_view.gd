@@ -317,7 +317,7 @@ func _get_town_paths(gid: int, layout: Dictionary, known: Array, exag: float, pl
 				extra_m = 0.78
 			elif i == 1:
 				extra_m = 0.62
-			elif i >= 3 and main.sim.river_clearance(d) < 0.45:
+			elif i >= 3 and main.sim.river_clearance(d) < 0.04:
 				extra_m = 1.4  # cross atop stone bridge arch
 			imp_lifts.append(extra_m)
 		imp_span = [start, dirs.size() - start]
