@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -22,6 +23,10 @@ constexpr double kDetailBaseM = 60.0;         // relief on flat land
 constexpr double kDetailReliefShare = 0.4;    // plus this share of the cells' local relief
 constexpr double kDetailMaxM = 1200.0;
 constexpr double kEdgeFadeStart = 0.8;        // the detail fades out toward the patch's edge, meeting the globe
+
+constexpr int kTileMinLevel = 3;              // 8x8 tiles per cube face (~1,250 km on Earth)
+constexpr int kTileMaxLevel = 6;              // 64x64 tiles per cube face (~156 km on Earth)
+constexpr int kKnownFadeRings = 4;            // inward hex rings over which known terrain meets globe relief
 }  // namespace region
 
 // The three fine cells around a direction and their barycentric weights over
@@ -76,5 +81,92 @@ void region_surfaces_from_heights(const HexGrid &grid, const std::vector<float> 
                                   const Vec3 &center, double radius_km, int side,
                                   const std::vector<float> &patch_heights_m, const std::vector<Vec3> &dirs,
                                   double sea_m, std::vector<double> &out);
+
+// Smooth globe surface height at `dir` (barycentric cell interpolation without detail noise).
+double globe_height_m(const HexGrid &grid, const std::vector<float> &elevation, const Vec3 &dir);
+
+// Canonical cube-sphere quadtree tiles (The Whole World Up Close): deterministic per place,
+// streamed across the whole globe only where land is known.
+struct TerrainTileKey {
+    int face = 0;   // 0..5 (+X, -X, +Y, -Y, +Z, -Z in core frame)
+    int level = 0;  // kTileMinLevel..kTileMaxLevel
+    int tx = 0;
+    int ty = 0;
+
+    bool operator==(const TerrainTileKey &o) const {
+        return face == o.face && level == o.level && tx == o.tx && ty == o.ty;
+    }
+    uint64_t pack() const {
+        return (static_cast<uint64_t>(face & 0x7) << 40) | (static_cast<uint64_t>(level & 0x1F) << 32) |
+               (static_cast<uint64_t>(ty & 0xFFFF) << 16) | static_cast<uint64_t>(tx & 0xFFFF);
+    }
+    static TerrainTileKey unpack(uint64_t v) {
+        return {static_cast<int>((v >> 40) & 0x7), static_cast<int>((v >> 32) & 0x1F),
+                static_cast<int>(v & 0xFFFF), static_cast<int>((v >> 16) & 0xFFFF)};
+    }
+};
+
+// Equiangular cube-sphere mapping in core frame (right-handed, +Z = north).
+Vec3 cube_face_dir(int face, double u, double v);
+void dir_to_cube_face(const Vec3 &dir, int &face, double &u, double &v);
+void tile_uv_bounds(const TerrainTileKey &key, double &u0, double &u1, double &v0, double &v1);
+Vec3 tile_center_dir(const TerrainTileKey &key);
+double tile_angular_radius(const TerrainTileKey &key);
+// Same-level neighbor across edge (0=-u, 1=+u, 2=-v, 3=+v), handling cube-face boundaries.
+TerrainTileKey tile_neighbor(const TerrainTileKey &key, int edge);
+
+// Per-cell known-land mask (0 = strictly unknown, 64..255 = known inward ramp up to kKnownFadeRings).
+std::vector<uint8_t> build_known_mask(const HexGrid &grid, const std::vector<uint8_t> &known_flags,
+                                      const Vec3 &home, double known_km, double planet_radius_km);
+double known_detail_fade(double known01);
+
+// Hierarchical tile known-state lookup (0 = unknown, 1 = boundary known/unknown, 2 = strictly interior known).
+struct KnownTileGrid {
+    std::vector<uint8_t> l6;  // 6 * 64 * 64
+    std::vector<uint8_t> l5;  // 6 * 32 * 32
+    std::vector<uint8_t> l4;  // 6 * 16 * 16
+    std::vector<uint8_t> l3;  // 6 * 8 * 8
+
+    uint8_t tile_state(int face, int level, int tx, int ty) const;
+};
+KnownTileGrid build_known_tile_grid(const HexGrid &grid, const std::vector<uint8_t> &known_mask);
+
+struct TerrainTile {
+    TerrainTileKey key;
+    int side = 0;
+    std::vector<Vec3> dirs;       // side * side unit directions (core frame)
+    std::vector<float> height_m;  // terrain height with detail (sea floor included)
+    std::vector<Vec3> normals;    // displaced surface normals at `exaggeration` (core frame)
+    std::vector<int32_t> cells;   // three fine cells per vertex
+    std::vector<float> weights;   // their barycentric weights
+    std::vector<float> known;     // per-vertex interpolated known fraction [0..1]
+    bool has_known = false;
+    bool all_interior = false;
+    uint64_t fingerprint() const;
+};
+
+TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &elevation,
+                               const std::vector<uint8_t> &known_mask, uint64_t seed,
+                               double planet_radius_km, double sea_m, double exaggeration,
+                               const TerrainTileKey &key, int side);
+
+// Exact two-triangle height lookup matching the rendered tile mesh at cube-face coordinates (u, v).
+double sample_terrain_tile_m(const TerrainTileKey &key, int side, const std::vector<float> &height_m,
+                             double u, double v, double sea_m);
+
+struct SelectedTile {
+    TerrainTileKey key;
+    uint8_t known_state = 0;  // 1 = boundary, 2 = interior
+    uint8_t stitch_mask = 0;  // bit 0=-u, 1=+u, 2=-v, 3=+v when neighbor is coarser (level - 1)
+};
+
+// Selects a 2:1-balanced quadtree cut over known land visible from the camera (`cam_pos` and `frustum_planes`
+// are unit-sphere-scaled vectors in core frame, matching `build_terrain_tile` directions).
+std::vector<SelectedTile> select_terrain_tiles(const KnownTileGrid &known_tiles, const Vec3 &cam_pos, double cam_dist,
+                                               const std::array<std::array<double, 4>, 6> &frustum_planes,
+                                               bool use_frustum, double split_factor, double disp_margin);
+
+// Builds CCW core-frame triangle indices for a `(side x side)` grid with 2:1 edge stitching.
+std::vector<int32_t> build_tile_indices(int side, uint8_t stitch_mask);
 
 }  // namespace societas

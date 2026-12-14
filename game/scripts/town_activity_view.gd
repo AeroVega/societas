@@ -198,8 +198,8 @@ func _update(delta: float) -> void:
 	var rk := "%.1f|%.2f" % [planet_km, rs]
 	if rk != _ranges_key:
 		_set_ranges()
-	var geo := "%s|%.1f|%.3f|%d|%d" % [str(known[0]), float(known[1]), exag,
-		int(main.state.get("society", {}).get("land_serial", 0)), view.river_mask.serial]
+	var geo := "%.3f|%d|%d" % [exag,
+		int(main.state.get("society", {}).get("land_serial", 0)), view.river_geometry_serial]
 	if geo != _cached_geo:
 		_cached_geo = geo
 		_town_paths.clear()
@@ -309,7 +309,6 @@ func _get_town_paths(gid: int, layout: Dictionary, known: Array, exag: float, pl
 			raw.append(pt)
 		raw.append(st_pos)
 		var start := dirs.size()
-		var rivers: RiverMask = view.river_mask
 		for i in raw.size():
 			var d := raw[i].normalized()
 			dirs.append(d)
@@ -318,7 +317,7 @@ func _get_town_paths(gid: int, layout: Dictionary, known: Array, exag: float, pl
 				extra_m = 0.78
 			elif i == 1:
 				extra_m = 0.62
-			elif i >= 3 and not rivers.is_empty() and rivers.clearance(rivers.local_of(d)) < 0.45:
+			elif i >= 3 and main.sim.river_clearance(d) < 0.45:
 				extra_m = 1.4  # cross atop stone bridge arch
 			imp_lifts.append(extra_m)
 		imp_span = [start, dirs.size() - start]

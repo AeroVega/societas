@@ -37,6 +37,17 @@ uint64_t compute_land_use_key(const core::LandUse &lu) {
     return key;
 }
 
+bool knows_place_snap(const core::Snapshot &s, const core::Vec3 &core_dir) {
+    if (!s.has_planet || !s.grid) return false;
+    const int c = s.grid->cell_at(core_dir);
+    if (c < 0 || c >= s.grid->cell_count()) return false;
+    if (s.texture_known.size() >= static_cast<size_t>(s.grid->cell_count()))
+        return s.texture_known[static_cast<size_t>(c)] > 0;
+    if (static_cast<size_t>(c) < s.society.known.size() && (s.society.known[static_cast<size_t>(c)] & core::Society::kKnown))
+        return true;
+    return false;
+}
+
 Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group &g,
                          const std::unordered_map<int, int> &missions) {
     const StateKeys &K = state_keys();
@@ -289,6 +300,13 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_groups_for_layout", "ids"), &SimCore::get_groups_for_layout);
     ClassDB::bind_method(D_METHOD("sync_river_mask", "serial", "centre", "planet_km", "seg_floats", "style_vec"),
                          &SimCore::sync_river_mask);
+    ClassDB::bind_method(D_METHOD("sync_river_mask_global", "serial", "planet_km", "seg_a", "seg_b", "seg_half",
+                                  "seg_reach"),
+                         &SimCore::sync_river_mask_global);
+    ClassDB::bind_method(D_METHOD("river_clearance", "dir"), &SimCore::river_clearance);
+    ClassDB::bind_method(D_METHOD("river_nearest", "dir"), &SimCore::river_nearest);
+    ClassDB::bind_method(D_METHOD("river_banks", "dir", "margin_km"), &SimCore::river_banks);
+    ClassDB::bind_method(D_METHOD("river_covers_footprint", "corners", "margin_km"), &SimCore::river_covers_footprint);
     ClassDB::bind_method(D_METHOD("sync_river_courses", "geo_serial", "passage_serial", "from_dirs", "to_dirs",
                                   "points_flat", "course_starts", "passages"),
                          &SimCore::sync_river_courses);
@@ -453,6 +471,9 @@ void SimCore::_bind_methods() {
                          &SimCore::sync_gpu_textures);
     ClassDB::bind_method(D_METHOD("sync_gpu_texture_g", "tex_g"), &SimCore::sync_gpu_texture_g);
     ClassDB::bind_method(D_METHOD("sync_gpu_texture_h", "tex_h"), &SimCore::sync_gpu_texture_h);
+    ClassDB::bind_method(D_METHOD("get_texture_known"), &SimCore::get_texture_known);
+    ClassDB::bind_method(D_METHOD("get_texture_known_key"), &SimCore::get_texture_known_key);
+    ClassDB::bind_method(D_METHOD("sync_gpu_texture_known", "tex_known"), &SimCore::sync_gpu_texture_known);
     ClassDB::bind_method(D_METHOD("sync_settlement_multimesh", "mm", "surface_points", "exaggeration", "close"),
                          &SimCore::sync_settlement_multimesh);
     ClassDB::bind_method(D_METHOD("get_rivers"), &SimCore::get_rivers);
@@ -470,6 +491,20 @@ void SimCore::_bind_methods() {
                                   "cells", "people", "other", "edge_a", "edge_b", "palette"),
                          &SimCore::territory_wash);
     ClassDB::bind_method(D_METHOD("set_region_patch", "center", "radius_km", "side"), &SimCore::set_region_patch);
+    ClassDB::bind_method(D_METHOD("knows_place", "dir"), &SimCore::knows_place);
+    ClassDB::bind_method(D_METHOD("known_detail_at", "dir"), &SimCore::known_detail_at);
+    ClassDB::bind_method(D_METHOD("nearest_known_place", "dir"), &SimCore::nearest_known_place);
+    ClassDB::bind_method(D_METHOD("tile_known_state", "face", "level", "tx", "ty"), &SimCore::tile_known_state);
+    ClassDB::bind_method(D_METHOD("select_terrain_tiles", "cam_pos", "cam_dist", "frustum_planes", "use_frustum",
+                                  "split_factor", "disp_margin"),
+                         &SimCore::select_terrain_tiles);
+    ClassDB::bind_method(D_METHOD("build_terrain_tile_arrays", "face", "level", "tx", "ty", "side", "exaggeration"),
+                         &SimCore::build_terrain_tile_arrays);
+    ClassDB::bind_method(D_METHOD("get_terrain_tile_indices", "side", "stitch_mask"),
+                         &SimCore::get_terrain_tile_indices);
+    ClassDB::bind_method(D_METHOD("commit_terrain_tiles", "faces", "levels", "txs", "tys"),
+                         &SimCore::commit_terrain_tiles);
+    ClassDB::bind_method(D_METHOD("clear_terrain_tiles"), &SimCore::clear_terrain_tiles);
     ClassDB::bind_static_method("SimCore", D_METHOD("spheres_near_ray", "origin", "direction", "angle", "centres", "radii"),
                                 &SimCore::spheres_near_ray);
     ClassDB::bind_static_method("SimCore", D_METHOD("spheres_in_view", "planes", "eye", "turn_margin", "centres", "radii"),
@@ -976,17 +1011,20 @@ Array SimCore::get_recurring_voices(bool with_history, int cell, int role) const
 }
 
 Array SimCore::get_recurring_markers(Vector3 center, double radius, Vector3 focus, int limit) const {
+    (void)center;
+    (void)radius;
     Array out;
-    if (!held_->grid || !std::isfinite(radius) || radius <= 0.0 || limit <= 0) return out;
-    center = center.normalized();
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.grid || limit <= 0) return out;
     focus = focus.normalized();
-    const double minimum = std::cos(std::min(radius, 3.141592653589793));
     struct Marker { const core::RecurringVoice *voice; Vector3 direction; double score; };
     std::vector<Marker> markers;
-    for (const auto &voice : held_->society.recurring_voices) {
+    for (const auto &voice : s.society.recurring_voices) {
         if (!voice.active) continue;
-        const Vector3 direction = to_godot(held_->grid->center(voice.key.cell));
-        if (direction.dot(center) < minimum) continue;
+        const core::Vec3 core_dir = s.grid->center(voice.key.cell);
+        if (!knows_place_snap(s, core_dir)) continue;
+        const Vector3 direction = to_godot(core_dir);
         markers.push_back({&voice, direction, direction.dot(focus)});
     }
     const size_t count = std::min(markers.size(), static_cast<size_t>(std::min(limit, 64)));
@@ -1066,6 +1104,16 @@ void SimCore::sync_gpu_texture_h(const Ref<ImageTexture> &tex_h) {
     if (!s.has_planet || s.texture_height <= 0 || s.texture_h.empty()) return;
     upload_gpu_channel(gpu_h_, tex_h, s.texture_h.data(), s.texture_h.size(), core::Snapshot::kTextureWidth,
                        s.texture_height, Image::FORMAT_RGBA8);
+}
+
+PackedByteArray SimCore::get_texture_known() const { return to_bytes(held_->texture_known); }
+int64_t SimCore::get_texture_known_key() const { return static_cast<int64_t>(held_->texture_known_key); }
+
+void SimCore::sync_gpu_texture_known(const Ref<ImageTexture> &tex_known) {
+    const core::Snapshot &s = *held_;
+    if (!s.has_planet || s.texture_height <= 0 || s.texture_known.empty()) return;
+    upload_gpu_channel(gpu_known_, tex_known, s.texture_known.data(), s.texture_known.size(),
+                       core::Snapshot::kTextureWidth, s.texture_height, Image::FORMAT_R8);
 }
 
 void SimCore::fill_settlement_buffer(const core::Snapshot &s, const std::vector<Vector3> &pts,
@@ -1635,12 +1683,14 @@ void SimCore::set_region_patch(const Vector3 &center, double radius_km, int side
 std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, const Vector3 &center, double radius_km,
                                                     std::vector<core::Vec3> ds, double exaggeration, bool detail) const {
     if (!s.has_planet || !s.grid) return {};
+    std::shared_ptr<const ActiveTerrainTiles> active_tiles;
     Vector3 patch_center;
     double patch_radius_km = 0.0;
     int patch_side = 0;
     std::shared_ptr<const CachedRegionHeights> cached_heights;
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
+        active_tiles = active_tiles_;
         patch_center = patch_center_;
         patch_radius_km = patch_radius_km_;
         patch_side = patch_side_;
@@ -1649,35 +1699,50 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
     const double R = s.params.radius_km;
     const double sea = s.params.ocean_level_m;
     const double scale = exaggeration / (R * 1000.0);
-    const core::Vec3 c = core::normalize(to_core(center));
-    const double angle_radius = std::max(1e-9, radius_km / R);
-    const bool on_patch = detail && patch_side >= 2 && std::fabs(patch_radius_km - radius_km) < 1e-6 &&
-                          (patch_center - center).length() < 1e-6;
-    const core::Vec3 pc = core::normalize(to_core(patch_center));
     std::vector<double> hs;
-    if (on_patch) {
-        const bool cache_hit = cached_heights && cached_heights->seed == s.config.seed &&
-                               cached_heights->grid_generation == s.grid_generation &&
-                               cached_heights->terrain_serial == s.terrain_serial &&
-                               std::fabs(cached_heights->planet_radius_km - R) < 1e-6 &&
-                               cached_heights->side == patch_side &&
-                               std::fabs(cached_heights->radius_km - patch_radius_km) < 1e-6 &&
-                               (cached_heights->center - patch_center).length() < 1e-6 &&
-                               cached_heights->height_m.size() ==
-                                   static_cast<size_t>(patch_side) * static_cast<size_t>(patch_side);
-        if (cache_hit) {
-            core::region_surfaces_from_heights(*s.grid, s.elevation, R, pc, patch_radius_km, patch_side,
-                                               cached_heights->height_m, ds, sea, hs);
-        } else {
-            core::region_surfaces_m(*s.grid, s.elevation, s.config.seed, R, pc, patch_radius_km, patch_side, ds, sea,
-                                    hs);
+    if (detail && active_tiles && !active_tiles->entries.empty()) {
+        hs.resize(ds.size());
+        for (size_t i = 0; i < ds.size(); ++i) {
+            int f = 0;
+            double u = 0.0, v = 0.0;
+            core::dir_to_cube_face(ds[i], f, u, v);
+            const int tx6 = std::clamp(static_cast<int>(std::floor((u + 1.0) * 32.0)), 0, 63);
+            const int ty6 = std::clamp(static_cast<int>(std::floor((v + 1.0) * 32.0)), 0, 63);
+            const int32_t eidx = active_tiles->slot_l6[(f * 64 + ty6) * 64 + tx6];
+            if (eidx >= 0) {
+                const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
+                hs[i] = core::sample_terrain_tile_m(entry->key, entry->side, entry->height_m, u, v, sea);
+            } else {
+                hs[i] = std::max(core::globe_height_m(*s.grid, s.elevation, ds[i]), sea);
+            }
         }
     } else {
-        std::vector<double> edges(ds.size(), 1.0);
-        if (detail)
-            for (size_t i = 0; i < ds.size(); ++i) edges[i] = std::min(core::angle_between(c, ds[i]) / angle_radius, 1.0);
-        core::region_heights_m(*s.grid, s.elevation, s.config.seed, R, ds, edges, hs);
-        for (double &h : hs) h = std::max(h, sea);
+        const core::Vec3 c = core::normalize(to_core(center));
+        const bool on_patch = detail && patch_side >= 2 && std::fabs(patch_radius_km - radius_km) < 1e-6 &&
+                              (patch_center - center).length() < 1e-6;
+        const core::Vec3 pc = core::normalize(to_core(patch_center));
+        if (on_patch) {
+            const bool cache_hit = cached_heights && cached_heights->seed == s.config.seed &&
+                                   cached_heights->grid_generation == s.grid_generation &&
+                                   cached_heights->terrain_serial == s.terrain_serial &&
+                                   std::fabs(cached_heights->planet_radius_km - R) < 1e-6 &&
+                                   cached_heights->side == patch_side &&
+                                   std::fabs(cached_heights->radius_km - patch_radius_km) < 1e-6 &&
+                                   (cached_heights->center - patch_center).length() < 1e-6 &&
+                                   cached_heights->height_m.size() ==
+                                       static_cast<size_t>(patch_side) * static_cast<size_t>(patch_side);
+            if (cache_hit) {
+                core::region_surfaces_from_heights(*s.grid, s.elevation, R, pc, patch_radius_km, patch_side,
+                                                   cached_heights->height_m, ds, sea, hs);
+            } else {
+                core::region_surfaces_m(*s.grid, s.elevation, s.config.seed, R, pc, patch_radius_km, patch_side, ds, sea,
+                                        hs);
+            }
+        } else {
+            hs.resize(ds.size());
+            for (size_t i = 0; i < ds.size(); ++i)
+                hs[i] = std::max(core::globe_height_m(*s.grid, s.elevation, ds[i]), sea);
+        }
     }
     for (size_t i = 0; i < ds.size(); ++i) ds[i] = ds[i] * (1.0 + scale * hs[i]);
     return ds;
@@ -1719,8 +1784,12 @@ Array SimCore::territory_wash(const Vector3 &center, double radius_km, double ex
     String key;
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
-        key = cache_key + vformat("|%d|%.6f|%.6f|%.6f|%.3f", patch_side_, patch_center_.x, patch_center_.y,
-                                  patch_center_.z, patch_radius_km_);
+        if (active_tiles_ && !active_tiles_->entries.empty()) {
+            key = cache_key + vformat("|q:%llu", static_cast<unsigned long long>(active_tiles_->revision));
+        } else {
+            key = cache_key + vformat("|%d|%.6f|%.6f|%.6f|%.3f", patch_side_, patch_center_.x, patch_center_.y,
+                                      patch_center_.z, patch_radius_km_);
+        }
     }
     std::lock_guard<std::mutex> wlock(wash_mu_);
     if (key != wash_key_) {
@@ -4258,4 +4327,254 @@ double SimCore::soundscape_hearth_presence(const Vector3 &focus, double radius_k
         if (presence > best) best = presence;
     }
     return best;
+}
+
+bool SimCore::knows_place(const Vector3 &dir) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    return knows_place_snap(*snap, core::normalize(to_core(dir)));
+}
+
+double SimCore::known_detail_at(const Vector3 &dir) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid) return 0.0;
+    const int c = s.grid->cell_at(core::normalize(to_core(dir)));
+    if (c < 0 || static_cast<size_t>(c) >= s.texture_known.size()) return 0.0;
+    return static_cast<double>(s.texture_known[static_cast<size_t>(c)]) / 255.0;
+}
+
+Vector3 SimCore::nearest_known_place(const Vector3 &dir) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid) return dir.normalized();
+    const core::Vec3 target = core::normalize(to_core(dir));
+    const int n = s.grid->cell_count();
+    const bool has_tk = s.texture_known.size() >= static_cast<size_t>(n);
+    int best = -1;
+    double best_dot = -2.0;
+    for (int i = 0; i < n; ++i) {
+        const bool kn = has_tk ? (s.texture_known[static_cast<size_t>(i)] > 0)
+                               : (static_cast<size_t>(i) < s.society.known.size() &&
+                                  (s.society.known[static_cast<size_t>(i)] & core::Society::kKnown));
+        if (!kn) continue;
+        const double d = core::dot(target, s.grid->center(i));
+        if (d > best_dot) {
+            best_dot = d;
+            best = i;
+        }
+    }
+    return best >= 0 ? to_godot(s.grid->center(best)) : dir.normalized();
+}
+
+int SimCore::tile_known_state(int face, int level, int tx, int ty) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.known_tiles) return 0;
+    return static_cast<int>(s.known_tiles->tile_state(face, level, tx, ty));
+}
+
+Dictionary SimCore::select_terrain_tiles(const Vector3 &cam_pos, double cam_dist, const Array &frustum_planes,
+                                         bool use_frustum, double split_factor, double disp_margin) const {
+    Dictionary out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.known_tiles) return out;
+    std::array<std::array<double, 4>, 6> planes{};
+    const bool frust = use_frustum && frustum_planes.size() == 6;
+    if (frust) {
+        for (int k = 0; k < 6; ++k) {
+            const Plane pl = frustum_planes[k];
+            const core::Vec3 n = to_core(pl.normal);
+            planes[static_cast<size_t>(k)] = {n.x, n.y, n.z, static_cast<double>(pl.d)};
+        }
+    }
+    const std::vector<core::SelectedTile> selected =
+        core::select_terrain_tiles(*s.known_tiles, to_core(cam_pos), cam_dist, planes, frust, split_factor,
+                                   disp_margin);
+    const int64_t count = static_cast<int64_t>(selected.size());
+    PackedInt32Array faces, levels, txs, tys;
+    PackedByteArray states, stitches;
+    faces.resize(count);
+    levels.resize(count);
+    txs.resize(count);
+    tys.resize(count);
+    states.resize(count);
+    stitches.resize(count);
+    for (int64_t i = 0; i < count; ++i) {
+        const core::SelectedTile &st = selected[static_cast<size_t>(i)];
+        faces.set(i, st.key.face);
+        levels.set(i, st.key.level);
+        txs.set(i, st.key.tx);
+        tys.set(i, st.key.ty);
+        states.set(i, st.known_state);
+        stitches.set(i, st.stitch_mask);
+    }
+    out["faces"] = faces;
+    out["levels"] = levels;
+    out["txs"] = txs;
+    out["tys"] = tys;
+    out["known_states"] = states;
+    out["stitch_masks"] = stitches;
+    return out;
+}
+
+Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int ty, int side, double exaggeration) {
+    Dictionary out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid || side < 3 || side > 256) return out;
+    const core::TerrainTileKey key{face, level, tx, ty};
+    const double R = s.params.radius_km;
+    const double sea = s.params.ocean_level_m;
+    const core::TerrainTile tile = core::build_terrain_tile(*s.grid, s.elevation, s.texture_known, s.config.seed, R,
+                                                            sea, exaggeration, key, side);
+    auto cached = std::make_shared<CachedTileHeights>();
+    cached->seed = s.config.seed;
+    cached->grid_generation = s.grid_generation;
+    cached->terrain_serial = s.terrain_serial;
+    cached->planet_radius_km = R;
+    cached->key = key;
+    cached->side = tile.side;
+    cached->has_known = tile.has_known;
+    cached->all_interior = tile.all_interior;
+    cached->height_m = tile.height_m;
+    {
+        std::lock_guard<std::mutex> lock(patch_mutex_);
+        if (tile_cache_seed_ != s.config.seed || tile_cache_grid_gen_ != s.grid_generation ||
+            tile_cache_terrain_serial_ != s.terrain_serial || std::fabs(tile_cache_planet_km_ - R) > 1e-6) {
+            tile_heights_cache_.clear();
+            tile_cache_seed_ = s.config.seed;
+            tile_cache_grid_gen_ = s.grid_generation;
+            tile_cache_terrain_serial_ = s.terrain_serial;
+            tile_cache_planet_km_ = R;
+        }
+        tile_heights_cache_[key.pack()] = std::move(cached);
+    }
+    Array arrays;
+    arrays.resize(Mesh::ARRAY_MAX);
+    if (tile.has_known) {
+        const int64_t n = static_cast<int64_t>(tile.dirs.size());
+        const double scale = exaggeration / (R * 1000.0);
+        PackedVector3Array vertices, normals;
+        PackedFloat32Array custom0, custom1;
+        vertices.resize(n);
+        normals.resize(n);
+        custom0.resize(n * 4);
+        custom1.resize(n * 4);
+        Vector3 *wv = vertices.ptrw();
+        Vector3 *wn = normals.ptrw();
+        float *wc0 = custom0.ptrw();
+        float *wc1 = custom1.ptrw();
+        for (int64_t v = 0; v < n; ++v) {
+            const size_t uv = static_cast<size_t>(v);
+            const double surf_h = std::max(static_cast<double>(tile.height_m[uv]), sea);
+            wv[v] = to_godot(tile.dirs[uv] * (1.0 + scale * surf_h));
+            wn[v] = to_godot(tile.normals[uv]);
+            wc0[4 * v + 0] = static_cast<float>(tile.cells[3 * uv + 0]);
+            wc0[4 * v + 1] = static_cast<float>(tile.cells[3 * uv + 1]);
+            wc0[4 * v + 2] = static_cast<float>(tile.cells[3 * uv + 2]);
+            wc0[4 * v + 3] = tile.height_m[uv];
+            wc1[4 * v + 0] = tile.weights[3 * uv + 0];
+            wc1[4 * v + 1] = tile.weights[3 * uv + 1];
+            wc1[4 * v + 2] = tile.weights[3 * uv + 2];
+            wc1[4 * v + 3] = 0.0f;
+        }
+        arrays[Mesh::ARRAY_VERTEX] = vertices;
+        arrays[Mesh::ARRAY_NORMAL] = normals;
+        arrays[Mesh::ARRAY_CUSTOM0] = custom0;
+        arrays[Mesh::ARRAY_CUSTOM1] = custom1;
+    }
+    out["arrays"] = arrays;
+    out["has_known"] = tile.has_known;
+    out["all_interior"] = tile.all_interior;
+    out["key"] = static_cast<int64_t>(key.pack());
+    return out;
+}
+
+PackedInt32Array SimCore::get_terrain_tile_indices(int side, int stitch_mask) const {
+    const std::vector<int32_t> raw = core::build_tile_indices(side, static_cast<uint8_t>(stitch_mask));
+    PackedInt32Array out;
+    out.resize(static_cast<int64_t>(raw.size()));
+    int32_t *w = out.ptrw();
+    for (size_t t = 0; t + 2 < raw.size(); t += 3) {
+        w[t + 0] = raw[t + 0];
+        w[t + 1] = raw[t + 2];
+        w[t + 2] = raw[t + 1];
+    }
+    return out;
+}
+
+Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const PackedInt32Array &levels,
+                                         const PackedInt32Array &txs, const PackedInt32Array &tys) {
+    Dictionary out;
+    const int64_t n = std::min<int64_t>({faces.size(), levels.size(), txs.size(), tys.size()});
+    auto next = std::make_shared<ActiveTerrainTiles>();
+    next->slot_l6.fill(-1);
+    std::array<uint8_t, 6 * 64 * 64> level_at_l6{};
+    PackedByteArray cover;
+    cover.resize(6 * 64 * 64);
+    uint8_t *cp = cover.ptrw();
+    std::memset(cp, 0, static_cast<size_t>(cover.size()));
+
+    std::vector<core::TerrainTileKey> committed_keys;
+    committed_keys.reserve(static_cast<size_t>(n));
+    {
+        std::lock_guard<std::mutex> lock(patch_mutex_);
+        next->revision = ++tile_revision_;
+        next->entries.reserve(static_cast<size_t>(n));
+        for (int64_t i = 0; i < n; ++i) {
+            const core::TerrainTileKey key{faces[i], levels[i], txs[i], tys[i]};
+            committed_keys.push_back(key);
+            const auto it = tile_heights_cache_.find(key.pack());
+            if (it == tile_heights_cache_.end() || !it->second) continue;
+            const auto &cached = it->second;
+            const int32_t eidx = static_cast<int32_t>(next->entries.size());
+            next->entries.push_back(cached);
+            const int shift = core::region::kTileMaxLevel - key.level;
+            const int span = 1 << shift;
+            const int x0 = key.tx << shift;
+            const int y0 = key.ty << shift;
+            const uint8_t cval = cached->all_interior ? 255 : 160;
+            for (int y = y0; y < y0 + span && y < 64; ++y) {
+                for (int x = x0; x < x0 + span && x < 64; ++x) {
+                    const int slot_idx = (key.face * 64 + y) * 64 + x;
+                    next->slot_l6[static_cast<size_t>(slot_idx)] = eidx;
+                    level_at_l6[static_cast<size_t>(slot_idx)] = static_cast<uint8_t>(key.level);
+                    cp[y * 384 + key.face * 64 + x] = cval;
+                }
+            }
+        }
+        active_tiles_ = next;
+    }
+
+    PackedByteArray stitches;
+    stitches.resize(n);
+    uint8_t *sp = stitches.ptrw();
+    std::memset(sp, 0, static_cast<size_t>(n));
+    for (int64_t i = 0; i < n; ++i) {
+        const core::TerrainTileKey &k = committed_keys[static_cast<size_t>(i)];
+        if (k.level <= core::region::kTileMinLevel || k.level > core::region::kTileMaxLevel) continue;
+        const int shift = core::region::kTileMaxLevel - k.level;
+        uint8_t mask = 0;
+        for (int edge = 0; edge < 4; ++edge) {
+            const core::TerrainTileKey nb = core::tile_neighbor(k, edge);
+            const int sx = std::clamp(nb.tx << shift, 0, 63);
+            const int sy = std::clamp(nb.ty << shift, 0, 63);
+            const uint8_t nb_l = level_at_l6[static_cast<size_t>((nb.face * 64 + sy) * 64 + sx)];
+            if (nb_l != 0 && nb_l < static_cast<uint8_t>(k.level)) mask |= static_cast<uint8_t>(1u << edge);
+        }
+        sp[i] = mask;
+    }
+
+    out["stitch_masks"] = stitches;
+    out["tile_cover"] = cover;
+    out["revision"] = static_cast<int64_t>(next->revision);
+    return out;
+}
+
+void SimCore::clear_terrain_tiles() {
+    std::lock_guard<std::mutex> lock(patch_mutex_);
+    active_tiles_.reset();
+    tile_heights_cache_.clear();
+    ++tile_revision_;
 }

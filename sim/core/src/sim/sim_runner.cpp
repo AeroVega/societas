@@ -59,6 +59,9 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_g_key = reuse->texture_g_key;
         s->texture_h.swap(reuse->texture_h);
         s->texture_h_key = reuse->texture_h_key;
+        s->texture_known.swap(reuse->texture_known);
+        s->texture_known_key = reuse->texture_known_key;
+        s->known_tiles = std::move(reuse->known_tiles);
     }
     const auto t0 = Clock::now();
     s->version = version;
@@ -516,6 +519,27 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     } else {
         s->texture_h.clear();
         s->texture_h_key = 0;
+    }
+    if (sim.locked() && s->grid) {
+        const Society &so = s->society;
+        uint64_t kn_key = 0xcbf29ce484222325ull;
+        const int64_t kn_vals[4] = {sim.grid_generation(), static_cast<int64_t>(std::llround(so.known_km * 100.0)),
+                                    so.known_count, static_cast<int64_t>(so.known.size())};
+        fnv1a(kn_key, kn_vals, sizeof(kn_vals));
+        fnv1a(kn_key, &s->species.origin, sizeof(s->species.origin));
+        kn_key |= 1u;
+        if (kn_key != s->texture_known_key || s->texture_known.size() != texels || !s->known_tiles) {
+            std::vector<uint8_t> raw_mask =
+                build_known_mask(*s->grid, so.known, s->species.origin, so.known_km, s->params.radius_km);
+            s->known_tiles = std::make_shared<KnownTileGrid>(build_known_tile_grid(*s->grid, raw_mask));
+            s->texture_known.assign(texels, static_cast<uint8_t>(0));
+            std::copy_n(raw_mask.data(), std::min(raw_mask.size(), texels), s->texture_known.data());
+            s->texture_known_key = kn_key;
+        }
+    } else {
+        s->texture_known.clear();
+        s->texture_known_key = 0;
+        s->known_tiles.reset();
     }
     const std::vector<float> &slope_e = climate.fine_slope_east();
     const std::vector<float> &slope_n = climate.fine_slope_north();

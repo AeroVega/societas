@@ -135,7 +135,7 @@ To record them: `godot --path game --resolution 2560x1440 -- --zoom-shots=<dir> 
 - **The close detail is still a switch.** The villages, scenery and traffic of the close-up come on at `CLOSE_IN` and go at `CLOSE_OUT` in one frame, as before (the routes and borders now fade). At 0.16 the patch fills the view and the buildings are a few pixels across, so in the captures the change reads as detail sharpening, not a pop, but it is a threshold, not a blend.
 - **The close switch hitches.** Turning the close detail on rebuilds what stands on the land at once: one frame of 200–250 ms on these saves, and 50–150 ms turning it off. Spreading that build over frames (or building the close placement ahead, while the camera is between 0.2 and 0.16) is the fix; it was not attempted here.
 - **The placement lags the exaggeration between 0.2 and 0.42.** While a zoom moves through that band, what stands on the land keeps the height it was placed at until the zoom settles. Markings can sit a little above or below the drawn ground for that moment.
-- **The globe's coastline is hex-stepped beyond the patch.** That is the globe's own detail, and it is what [The Whole World Up Close](the-whole-world-up-close-kickoff.md) replaces.
+- **The globe's coastline is hex-stepped beyond the patch.** That is the globe's own detail, and it is what [The Whole World Up Close](the-whole-world-up-close.md) replaces.
 - **The land's light follows the target.** The late-morning sun is computed for the point looked at; a long pan low over the land turns the light with it.
 - **Picking aims at the unit sphere.** The wheel and clicks find the place under the pointer on the sphere, not on the raised ground; low over hills the point zoomed toward can be a little off the pointer.
 

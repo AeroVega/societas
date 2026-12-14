@@ -143,6 +143,7 @@ var _biomes_geo := ""
 var _site_cache := {}
 var _solids: AssetClearance
 var clearance_serial := 0
+var _upgraded_l6_set := {}
 var _road_solids: AssetClearance
 var _solid_dirty := false
 var _ranges_key := ""
@@ -343,6 +344,7 @@ func clear() -> void:
 	ruin_sites.clear()
 	ruin_serial += 1
 	_site_cache.clear()
+	_upgraded_l6_set.clear()
 	_solids = null
 	_road_solids = null
 	_solid_dirty = false
@@ -381,8 +383,8 @@ func sync(state: Dictionary) -> void:
 
 func _geo(so: Dictionary) -> String:
 	# The planet's Otherworld key too: a planet turning strange (or Earth-like again) rebuilds its villages.
-	return "%s|%.1f|%.3f|%d|%d|%s" % [str(main.region_view.center), main.region_view.radius_km, main.globe.exaggeration_now,
-		int(so.get("land_serial", 0)), view.river_mask.serial, Otherworld.key(Otherworld.profile(main.state))]
+	return "%.3f|%d|%d|%s" % [main.globe.exaggeration_now,
+		int(so.get("land_serial", 0)), view.river_geometry_serial, Otherworld.key(Otherworld.profile(main.state))]
 
 
 static func _pop_tier(g: Dictionary) -> int:
@@ -742,7 +744,7 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 		_biomes_geo = geo
 		_biomes = main.sim.get_texture_b()
 	_ctx = {"prepare": true, "unit": SceneryAssets.KM_PER_M * PLACE_SCALE / _planet_km, "biomes": _biomes, "activity": {},
-		"sim": main.sim, "known": view._known(), "exag": main.globe.exaggeration_now, "rivers": view.river_mask,
+		"sim": main.sim, "known": view._known(), "exag": main.globe.exaggeration_now,
 		"sea": float(state.params.ocean_level_m), "focus": _focus, "geo": geo, "look": view.people_look.layout_copy(),
 		"otherworld": Otherworld.profile(state)}
 	_publish_at = Time.get_ticks_msec() + (100 if _chunks.is_empty() else PUBLISH_MS)
@@ -1704,16 +1706,17 @@ func _ruin_water(at: Vector3, f: Array) -> Array:
 		for r in radii:
 			dirs.append(_offset(at, f, cos(TAU * i / 8.0) * r, sin(TAU * i / 8.0) * r))
 	var dry := _dry_points(dirs, 0.0)
-	var rivers: RiverMask = _ctx.rivers
 	for i in 8:
 		for k in radii.size():
 			var d := dirs[i * radii.size() + k]
-			if dry[i * radii.size() + k] == 0 or (not rivers.is_empty() and rivers.clearance(rivers.local_of(d)) < 1.2):
+			if dry[i * radii.size() + k] == 0 or float(_ctx.sim.river_clearance(d)) < 1.2:
 				return [TAU * i / 8.0, float(radii[k])]
 	return [INF, 0.0]
 
 
 func _ruin(m: Dictionary, rank: int, items: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
+	if not _ctx.sim.knows_place(m.direction):
+		return
 	var cell := int(m.get("cell", 0))
 	var level := clampi(int(m.get("level", 1)), 0, 3)
 	var n := clampi(int(m.get("homes", 3)), 2, RUIN_HOMES_MAX)
@@ -2014,11 +2017,10 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 			var road_pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], road_dirs, _ctx.exag, true)
 			var r_dry := _dry_points(road_dirs, -0.5)
 			dock_road = road_dirs
-			var rivers: RiverMask = _ctx.rivers
 			var seg_wet := PackedByteArray()
 			seg_wet.resize(steps)
 			for s in steps:
-				var over_river := _road_over_river(rivers, road_dirs[s], road_dirs[s + 1], 0.45 / _planet_km)
+				var over_river := _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.45 / _planet_km)
 				var in_water := r_dry[s] == 0 or r_dry[s + 1] == 0
 				seg_wet[s] = 1 if (over_river or in_water) else 0
 			var road_u := SceneryAssets.KM_PER_M * 1.4 / _planet_km
@@ -2146,12 +2148,10 @@ func _inside_district(g: Dictionary, centre: Vector3) -> Vector3:
 	var home := int(g.get("home", Home.LEGACY))
 	if home in [Home.BAND, Home.CAMP] or g.get("above_flood", false):
 		return _dry_site(centre)
-	var rivers: RiverMask = _ctx.rivers
 	var river := -1
-	if not rivers.is_empty():
-		var origin: Array = rivers.nearest(rivers.local_of(centre))
-		if float(origin[0]) < 5.5:
-			river = int(origin[4])
+	var origin: Array = _ctx.sim.river_nearest(centre)
+	if float(origin[0]) < 5.5:
+		river = int(origin[4])
 	var f := RegionView.frame_at(centre)
 	var cell := int(g["cell"])
 	var phase := TAU * _hash(cell, 139)
@@ -2163,10 +2163,9 @@ func _inside_district(g: Dictionary, centre: Vector3) -> Vector3:
 		var dir := (centre + offset * (km / _planet_km)).normalized()
 		if _ctx.sim.cell_at(dir) != cell:
 			continue
-		if not rivers.is_empty():
-			var bank := rivers.nearest(rivers.local_of(dir))
-			if float(bank[0]) < HALL_REACH_KM or (river >= 0 and (int(bank[4]) != river or float(bank[0]) > 6.5)):
-				continue
+		var bank: Array = _ctx.sim.river_nearest(dir)
+		if float(bank[0]) < HALL_REACH_KM or (river >= 0 and (int(bank[4]) != river or float(bank[0]) > 6.5)):
+			continue
 		options.append(dir)
 	var dry := _dry_points(options, 0.0)
 	for i in options.size():
@@ -2177,19 +2176,13 @@ func _inside_district(g: Dictionary, centre: Vector3) -> Vector3:
 
 func _dry_site(c0: Vector3) -> Vector3:
 	var c := c0
-	var rivers: RiverMask = _ctx.rivers
-	if not rivers.is_empty():
-		var p := rivers.local_of(c0)
-		if rivers.clearance(p) < HALL_REACH_KM:
-			var options := rivers.banks(p, HALL_REACH_KM)
-			var dirs := PackedVector3Array()
-			for o in options:
-				dirs.append(rivers.dir_of(o))
-			var dry := _dry_points(dirs, 0.0)
-			for i in options.size():
-				if dry[i]:
-					c = dirs[i]
-					break
+	if float(_ctx.sim.river_clearance(c0)) < HALL_REACH_KM:
+		var dirs: PackedVector3Array = _ctx.sim.river_banks(c0, HALL_REACH_KM)
+		var dry := _dry_points(dirs, 0.0)
+		for i in dirs.size():
+			if dry[i]:
+				c = dirs[i]
+				break
 	return c
 
 
@@ -2214,7 +2207,6 @@ func _dry_points(dirs: PackedVector3Array, margin_m: float) -> PackedByteArray:
 func _on_land(items: Array, slot: String) -> Array:
 	if items.is_empty():
 		return items
-	var rivers: RiverMask = _ctx.rivers
 	var dirs := PackedVector3Array()
 	var candidates: Array = []
 	for entry in items:
@@ -2224,13 +2216,13 @@ func _on_land(items: Array, slot: String) -> Array:
 		var model: AABB = _model_bounds[it.key]
 		var basis := _item_basis(it)
 		var start := dirs.size()
-		var corners := PackedVector2Array()
+		var corners := PackedVector3Array()
 		for corner in [Vector2(model.position.x, model.position.z), Vector2(model.end.x, model.position.z),
 				Vector2(model.end.x, model.end.z), Vector2(model.position.x, model.end.z)]:
 			var edge: Vector3 = (it.dir + basis.x * corner.x + basis.z * corner.y).normalized()
-			corners.append(rivers.local_of(edge))
+			corners.append(edge)
 			dirs.append(edge)
-		if not rivers.is_empty() and rivers.covers_footprint(corners, 0.035):
+		if _ctx.sim.river_covers_footprint(corners, 0.035):
 			dirs.resize(start)
 			continue
 		for k in 4:
@@ -2402,7 +2394,7 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 				var a := pts[s]
 				var b := pts[s + 1]
 				var model: AABB = _model_bounds.get(key, AABB())
-				if _road_over_river(_ctx.rivers, a, b, maxf(-model.position.x, model.end.x) * unit):
+				if _road_over_river(_ctx.sim, a, b, maxf(-model.position.x, model.end.x) * unit):
 					continue
 				var piece := _stretch_segment(a, b, unit, 10.0, 0.24, 8, _hash(ek, s), 0.0)
 				if piece.is_empty():
@@ -2438,13 +2430,19 @@ func _road_blocked(solids: AssetClearance, box: AABB, up: Vector3) -> bool:
 
 
 # A road ribbon can hit a river even when its centre line stays on the bank.
-static func _road_over_river(mask: RiverMask, a: Vector3, b: Vector3, half_width: float) -> bool:
-	if mask.is_empty() or a.is_equal_approx(b):
+static func _road_over_river(sim: SimCore, a: Vector3, b: Vector3, half_width: float) -> bool:
+	if sim == null or a.is_equal_approx(b):
 		return false
-	var side := (a + b).cross(b - a).normalized() * half_width
-	var corners := PackedVector2Array([mask.local_of(a - side), mask.local_of(a + side),
-		mask.local_of(b + side), mask.local_of(b - side)])
-	return mask.covers_footprint(corners, 0.02)
+	var an := a.normalized()
+	var bn := b.normalized()
+	var cross_v := (an + bn).cross(bn - an)
+	if cross_v.length_squared() < 1e-16:
+		return false
+	var side := cross_v.normalized() * half_width
+	var corners := PackedVector3Array([
+		(an - side).normalized(), (an + side).normalized(),
+		(bn + side).normalized(), (bn - side).normalized()])
+	return sim.river_covers_footprint(corners, 0.02)
 
 
 # One elongated model (road, boardwalk, bridge) spanning `a..b`, stretched along its forward axis.
@@ -2484,6 +2482,8 @@ func _process(_delta: float) -> void:
 			_set_ranges()
 		_layout_due = _due
 		_due = {}
+	for l6 in main.region_view.pop_upgraded_l6():
+		_upgraded_l6_set[l6] = true
 	var focus: Vector3 = main.rig.camera.global_position.normalized()
 	var moved := _focus == Vector3.ZERO or focus.distance_to(_focus) * _planet_km > RECENTER_KM
 	# Finish a batch before committing another diff. Coalesce intervening snapshots,
@@ -2495,6 +2495,20 @@ func _process(_delta: float) -> void:
 		_layout_due = {}
 		_layout(main.state, focus, moved)
 		main._prof("places_layout", start)
+	elif not _upgraded_l6_set.is_empty() and main.region_view.is_settled() and not _chunks.is_empty():
+		var hit_chunk := false
+		for ch in _chunks:
+			var fc := Globe._cube_face_uv(ch["centre"])
+			var tx6 := clampi(int(floor((float(fc[1]) + 1.0) * 32.0)), 0, 63)
+			var ty6 := clampi(int(floor((float(fc[2]) + 1.0) * 32.0)), 0, 63)
+			if _upgraded_l6_set.has(Vector3i(int(fc[0]), tx6, ty6)):
+				hit_chunk = true
+				break
+		_upgraded_l6_set.clear()
+		if hit_chunk:
+			_site_cache.clear()
+			main.sim.places_reset_diff()
+			_layout(main.state, focus, true)
 	if not _chunks.is_empty():
 		var t0 := Time.get_ticks_usec()
 		var now := Time.get_ticks_msec()

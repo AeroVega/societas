@@ -416,7 +416,7 @@ func frame() -> void:
 		middle += p.direction
 	middle = middle.normalized()
 	main.show_problem(middle)
-	if main.region_view.close:
+	if main.region_view.close or (main.locked() and main.sim.knows_place(middle)):
 		var radius := 0.0
 		for p in _map:
 			radius = maxf(radius, middle.angle_to(p.direction))

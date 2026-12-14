@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -141,6 +142,22 @@ public:
                            const godot::Ref<godot::ImageTexture> &tex_f, int mask);
     void sync_gpu_texture_g(const godot::Ref<godot::ImageTexture> &tex_g);
     void sync_gpu_texture_h(const godot::Ref<godot::ImageTexture> &tex_h);
+    godot::PackedByteArray get_texture_known() const;
+    int64_t get_texture_known_key() const;
+    void sync_gpu_texture_known(const godot::Ref<godot::ImageTexture> &tex_known);
+    bool knows_place(const godot::Vector3 &dir) const;
+    double known_detail_at(const godot::Vector3 &dir) const;
+    godot::Vector3 nearest_known_place(const godot::Vector3 &dir) const;
+    int tile_known_state(int face, int level, int tx, int ty) const;
+    godot::Dictionary select_terrain_tiles(const godot::Vector3 &cam_pos, double cam_dist,
+                                           const godot::Array &frustum_planes, bool use_frustum,
+                                           double split_factor, double disp_margin) const;
+    godot::Dictionary build_terrain_tile_arrays(int face, int level, int tx, int ty, int side,
+                                                double exaggeration);
+    godot::PackedInt32Array get_terrain_tile_indices(int side, int stitch_mask) const;
+    godot::Dictionary commit_terrain_tiles(const godot::PackedInt32Array &faces, const godot::PackedInt32Array &levels,
+                                           const godot::PackedInt32Array &txs, const godot::PackedInt32Array &tys);
+    void clear_terrain_tiles();
     // Zero-allocation MultiMesh bulk buffer updater for settlements (12 transform +
     // 4 colour + 4 custom floats per instance uploaded in one MultiMesh::set_buffer).
     void sync_settlement_multimesh(const godot::Ref<godot::MultiMesh> &mm,
@@ -245,6 +262,13 @@ public:
     // Spatial mirrors and C++ accelerated view pipelines.
     void sync_river_mask(int64_t serial, const godot::Vector3 &centre, double planet_km,
                          const godot::PackedFloat32Array &seg_floats, const godot::PackedVector3Array &style_vec);
+    void sync_river_mask_global(int64_t serial, double planet_km, const godot::PackedVector3Array &seg_a,
+                                const godot::PackedVector3Array &seg_b, const godot::PackedFloat32Array &seg_half,
+                                const godot::PackedInt32Array &seg_reach);
+    double river_clearance(const godot::Vector3 &dir) const;
+    godot::Array river_nearest(const godot::Vector3 &dir) const;
+    godot::PackedVector3Array river_banks(const godot::Vector3 &dir, double margin_km) const;
+    bool river_covers_footprint(const godot::PackedVector3Array &corners, double margin_km) const;
     void sync_river_courses(int64_t geo_serial, int64_t passage_serial, const godot::PackedVector3Array &from_dirs,
                             const godot::PackedVector3Array &to_dirs, const godot::PackedVector3Array &points_flat,
                             const godot::PackedInt32Array &course_starts, const godot::PackedByteArray &passages);
@@ -405,14 +429,27 @@ private:
     std::unique_ptr<societas::SimRunner> runner_;
     mutable std::mutex held_mu_;
     std::shared_ptr<const societas::Snapshot> held_;
-    GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_;
+    GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_, gpu_known_;
     GpuTexChannel village_people_tex_, village_food_tex_, river_state_tex_, cluster_look_tex_;
     uint64_t village_people_hash_ = 0, village_food_hash_ = 0, cluster_look_hash_ = 0;
     int cluster_look_rows_ = 0;
     godot::PackedFloat32Array settlement_buffer_;
-    // Sprint 11: the close-up patch the view shows (its centre, reach and
-    // vertices across): surface_points places things on it as drawn.
-    // Guarded: a worker thread places points too (trade view).
+    struct CachedTileHeights {
+        uint64_t seed = 0;
+        int grid_generation = -1;
+        uint64_t terrain_serial = 0;
+        double planet_radius_km = 0.0;
+        societas::TerrainTileKey key{};
+        int side = 0;
+        bool has_known = false;
+        bool all_interior = false;
+        std::vector<float> height_m;
+    };
+    struct ActiveTerrainTiles {
+        uint64_t revision = 0;
+        std::vector<std::shared_ptr<const CachedTileHeights>> entries;
+        std::array<int32_t, 6 * 64 * 64> slot_l6;
+    };
     struct CachedRegionHeights {
         uint64_t seed = 0;
         int grid_generation = -1;
@@ -428,6 +465,13 @@ private:
     double patch_radius_km_ = 0.0;
     int patch_side_ = 0;
     mutable std::shared_ptr<const CachedRegionHeights> patch_heights_;
+    uint64_t tile_cache_seed_ = 0;
+    int tile_cache_grid_gen_ = -1;
+    uint64_t tile_cache_terrain_serial_ = 0;
+    double tile_cache_planet_km_ = 0.0;
+    uint64_t tile_revision_ = 0;
+    std::unordered_map<uint64_t, std::shared_ptr<const CachedTileHeights>> tile_heights_cache_;
+    std::shared_ptr<const ActiveTerrainTiles> active_tiles_;
     // surface_points' rule on core directions: each placed on the land as drawn.
     std::vector<societas::Vec3> place_on_land(const godot::Vector3 &center, double radius_km,
                                               std::vector<societas::Vec3> dirs, double exaggeration,

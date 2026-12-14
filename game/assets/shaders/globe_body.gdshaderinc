@@ -28,6 +28,7 @@ varying vec4 v_society;    // soil water, fields, crop, flood
 varying float v_herds;     // sprint 10: herding camps (texture G)
 varying vec2 v_culture;    // pop density (0..1), frontier/war flag intensity
 varying vec4 v_ground;     // A Richer Landscape: the cell's bare ground (colour, rock share; ground_far)
+varying float v_known;     // Known-land mask (0 unknown, 0.25..1.0 known)
 varying vec3 sphere_dir;
 
 void vertex() {
@@ -73,12 +74,13 @@ void vertex() {
 		ground_weights(id, 1.0, g0, g1, g2);
 		v_ground = ground_far(g0, g1, g2, b.a, c.b);
 	}
+	v_known = fetch_known(id);
 }
 
 void fragment() {
 	vec3 up = normalize(sphere_dir);
 #ifndef NO_REGION_CUT
-	if (in_region_cut(up)) discard;
+	if (in_region_cut(up, v_known)) discard;
 #endif
 
 	float above = v_elev - ocean_level;
@@ -101,7 +103,7 @@ void fragment() {
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_elev, v_annual_t, v_rain, ice,
 			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, v_herds, 1400.0, vec2(0.0), 0.0,
-			0.0, ground_mix_far(v_ground, ground_on), 0.0, vec4(0.0)
+			0.0, ground_mix_far(v_ground, ground_on), 0.0, vec4(0.0), -1
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;
@@ -140,8 +142,8 @@ void fragment() {
 	col = hardship_ripple(col, land, up);
 	// Selected hex highlight.
 	col = mix(col, vec3(1.0, 0.95, 0.55), 0.55 * smoothstep(0.35, 0.9, v_selected));
-	// Region haze & refined compass ring outside the known land.
-	col = region_haze(col, up);
+	// Region haze & frontier contour outside the known land.
+	col = region_haze(col, up, v_known);
 	// Tool & problem indicators.
 	col = apply_surface_indicators(col, up, emit);
 

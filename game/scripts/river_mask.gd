@@ -30,6 +30,9 @@ var _gpu_grid: ImageTexture = null
 var _gpu_segs: ImageTexture = null
 var _gpu_origin := Vector2i.ZERO
 var _gpu_cell_km := CELL_KM
+var _gpu_empty := false
+var gpu_center := Vector3.ZERO
+var has_global := false
 
 
 func setup(centre: Vector3, planet_km: float, new_serial: int) -> void:
@@ -43,7 +46,24 @@ func setup(centre: Vector3, planet_km: float, new_serial: int) -> void:
 
 
 func is_empty() -> bool:
-	return _seg.is_empty()
+	return _seg.is_empty() and not has_global
+
+
+static func local_of_frame(dir: Vector3, up: Vector3, north: Vector3, east: Vector3, planet_km: float) -> Vector2:
+	var d := dir.normalized()
+	var t := Vector2(d.dot(east), d.dot(north))
+	var s := t.length()
+	if s < 1e-9:
+		return Vector2.ZERO
+	return t / s * atan2(s, d.dot(up)) * planet_km
+
+
+static func dir_of_frame(p: Vector2, up: Vector3, north: Vector3, east: Vector3, planet_km: float) -> Vector3:
+	var r := p.length()
+	if r < 1e-6:
+		return up
+	var a := r / planet_km
+	return (up * cos(a) + (east * p.x + north * p.y) * (sin(a) / r)).normalized()
 
 
 # A direction on the planet to km east and north of the centre.
@@ -243,10 +263,143 @@ func pushed(p: Vector2, margin_km: float) -> Vector2:
 	return at
 
 
+# Builds the regional shader lookup textures for a camera-centered window from
+# globe-wide 3D river segments. Safe to execute on a WorkerThreadPool thread.
+static func prepare_gpu_data_3d(centre: Vector3, planet_km: float, window_km: float,
+		seg_a: PackedVector3Array, seg_b: PackedVector3Array,
+		seg_half: PackedFloat32Array, seg_style: PackedVector3Array) -> Dictionary:
+	var up := centre.normalized()
+	var north_v := Vector3.UP - up * up.dot(Vector3.UP)
+	var north := (north_v if north_v.length() >= 1e-5 else Vector3.FORWARD).normalized()
+	var east := north.cross(up)
+	var cos_lim := cos(clampf(window_km / maxf(planet_km, 1.0), 0.01, PI * 0.85))
+	var total := mini(mini(seg_a.size(), seg_b.size()), mini(seg_half.size(), seg_style.size()))
+	var local_segs := PackedFloat32Array()
+	var local_styles := PackedVector3Array()
+	var min_x := INF
+	var min_y := INF
+	var max_x := -INF
+	var max_y := -INF
+	for i in total:
+		var va := seg_a[i]
+		var vb := seg_b[i]
+		if va.dot(up) < cos_lim and vb.dot(up) < cos_lim:
+			continue
+		var a := local_of_frame(va, up, north, east, planet_km)
+		var b := local_of_frame(vb, up, north, east, planet_km)
+		var half_km := seg_half[i]
+		local_segs.append_array([a.x, a.y, b.x, b.y, half_km])
+		local_styles.append(seg_style[i])
+		var pad := half_km * 1.6 + 0.9
+		min_x = minf(min_x, minf(a.x, b.x) - pad)
+		max_x = maxf(max_x, maxf(a.x, b.x) + pad)
+		min_y = minf(min_y, minf(a.y, b.y) - pad)
+		max_y = maxf(max_y, maxf(a.y, b.y) + pad)
+	var seg_count := local_styles.size()
+	if seg_count == 0:
+		return {"empty": true, "up": up, "east": east, "north": north, "center": up}
+	return _pack_gpu_data(local_segs, local_styles, min_x, min_y, max_x, max_y, up, north, east)
+
+
+static func _pack_gpu_data(segs: PackedFloat32Array, styles: PackedVector3Array,
+		min_x: float, min_y: float, max_x: float, max_y: float,
+		up: Vector3, north: Vector3, east: Vector3) -> Dictionary:
+	var seg_count := styles.size()
+	if seg_count == 0:
+		return {"empty": true, "up": up, "east": east, "north": north, "center": up}
+	var cell_km := clampf(maxf(max_x - min_x, max_y - min_y) / 1024.0, SHADER_CELL_KM, CELL_KM)
+	var scells := {}
+	for i in seg_count:
+		var o := i * 5
+		var ax := segs[o]
+		var ay := segs[o + 1]
+		var bx := segs[o + 2]
+		var by := segs[o + 3]
+		var half_km := segs[o + 4]
+		var pad := half_km * 1.6 + 0.9
+		var i0 := int(floor((minf(ax, bx) - pad) / cell_km))
+		var i1 := int(floor((maxf(ax, bx) + pad) / cell_km))
+		var j0 := int(floor((minf(ay, by) - pad) / cell_km))
+		var j1 := int(floor((maxf(ay, by) + pad) / cell_km))
+		for cx in range(i0, i1 + 1):
+			for cy in range(j0, j1 + 1):
+				var k := Vector2i(cx, cy)
+				var list: PackedInt32Array = scells.get(k, PackedInt32Array())
+				list.append(i)
+				scells[k] = list
+	var cells := scells.keys()
+	if cells.is_empty():
+		return {"empty": true, "up": up, "east": east, "north": north, "center": up}
+	var low: Vector2i = cells[0]
+	var high: Vector2i = low
+	for cell: Vector2i in cells:
+		low = low.min(cell)
+		high = high.max(cell)
+	var size := high - low + Vector2i.ONE
+	var grid := PackedFloat32Array()
+	grid.resize(size.x * size.y * 2)
+	var data := PackedFloat32Array()
+	for i in seg_count:
+		var o := i * 5
+		data.append_array([segs[o], segs[o + 1], segs[o + 2], segs[o + 3],
+			segs[o + 4], styles[i].x, styles[i].y, styles[i].z])
+	for cell: Vector2i in cells:
+		var local := cell - low
+		var at := (local.y * size.x + local.x) * 2
+		var indices: PackedInt32Array = scells[cell]
+		grid[at] = float(data.size() / 4)
+		grid[at + 1] = float(indices.size())
+		for index in indices:
+			data.append_array([float(index * 2), 0.0, 0.0, 0.0])
+	var rows := ceili(float(data.size()) / (DATA_WIDTH * 4))
+	data.resize(rows * DATA_WIDTH * 4)
+	var grid_img := Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGF, grid.to_byte_array())
+	var segs_img := Image.create_from_data(DATA_WIDTH, rows, false, Image.FORMAT_RGBAF, data.to_byte_array())
+	return {
+		"empty": false, "grid_img": grid_img, "segs_img": segs_img,
+		"origin": low, "cell_km": cell_km, "up": up, "east": east, "north": north, "center": up,
+	}
+
+
+func apply_prepared_gpu_data(data: Dictionary) -> void:
+	_up = data.get("up", Vector3.UP)
+	_east = data.get("east", Vector3.RIGHT)
+	_north = data.get("north", Vector3.FORWARD)
+	gpu_center = data.get("center", _up)
+	if bool(data.get("empty", true)):
+		_gpu_empty = true
+		return
+	var gimg: Image = data["grid_img"]
+	var simg: Image = data["segs_img"]
+	if _gpu_grid == null or _gpu_grid.get_size() != Vector2(gimg.get_size()):
+		_gpu_grid = ImageTexture.create_from_image(gimg)
+	else:
+		_gpu_grid.update(gimg)
+	if _gpu_segs == null or _gpu_segs.get_size() != Vector2(simg.get_size()):
+		_gpu_segs = ImageTexture.create_from_image(simg)
+	else:
+		_gpu_segs.update(simg)
+	_gpu_origin = data["origin"]
+	_gpu_cell_km = float(data["cell_km"])
+	_gpu_empty = false
+
+
 # The regional terrain shader reads the same capsule union as clearance().
-# Uses a tighter 4 km cell grid padded to exact shader reach (water + bank + AA)
+# Uses a tighter cell grid padded to exact shader reach (water + bank + AA)
 # and caches the GPU textures across materials.
 func upload_to(material: ShaderMaterial) -> void:
+	if has_global:
+		material.set_shader_parameter("rivers_on", not _gpu_empty and _gpu_grid != null)
+		if _gpu_empty or _gpu_grid == null:
+			return
+		material.set_shader_parameter("river_grid", _gpu_grid)
+		material.set_shader_parameter("river_segments", _gpu_segs)
+		material.set_shader_parameter("river_grid_origin", _gpu_origin)
+		material.set_shader_parameter("river_cell_km", _gpu_cell_km)
+		material.set_shader_parameter("river_up", _up)
+		material.set_shader_parameter("river_east", _east)
+		material.set_shader_parameter("river_north", _north)
+		return
 	material.set_shader_parameter("rivers_on", not is_empty())
 	if is_empty():
 		return
@@ -263,57 +416,10 @@ func upload_to(material: ShaderMaterial) -> void:
 			max_x = maxf(max_x, maxf(_seg[o], _seg[o + 2]) + pad)
 			min_y = minf(min_y, minf(_seg[o + 1], _seg[o + 3]) - pad)
 			max_y = maxf(max_y, maxf(_seg[o + 1], _seg[o + 3]) + pad)
-		var cell_km := clampf(maxf(max_x - min_x, max_y - min_y) / 1024.0, SHADER_CELL_KM, CELL_KM)
-		var scells := {}
-		for i in seg_count:
-			var o := i * 5
-			var ax := _seg[o]
-			var ay := _seg[o + 1]
-			var bx := _seg[o + 2]
-			var by := _seg[o + 3]
-			var half_km := _seg[o + 4]
-			# Exact shader reach: half_km + bank_w (0.2 + 0.6 * half_km) + max AA (0.46) + safety margin.
-			var pad := half_km * 1.6 + 0.9
-			var i0 := int(floor((minf(ax, bx) - pad) / cell_km))
-			var i1 := int(floor((maxf(ax, bx) + pad) / cell_km))
-			var j0 := int(floor((minf(ay, by) - pad) / cell_km))
-			var j1 := int(floor((maxf(ay, by) + pad) / cell_km))
-			for cx in range(i0, i1 + 1):
-				for cy in range(j0, j1 + 1):
-					var k := Vector2i(cx, cy)
-					var list: PackedInt32Array = scells.get(k, PackedInt32Array())
-					list.append(i)
-					scells[k] = list
-		var cells := scells.keys()
-		var low: Vector2i = cells[0]
-		var high: Vector2i = low
-		for cell: Vector2i in cells:
-			low = low.min(cell)
-			high = high.max(cell)
-		var size := high - low + Vector2i.ONE
-		var grid := PackedFloat32Array()
-		grid.resize(size.x * size.y * 2)
-		var data := PackedFloat32Array()
-		for i in seg_count:
-			var o := i * 5
-			data.append_array([_seg[o], _seg[o + 1], _seg[o + 2], _seg[o + 3],
-				_seg[o + 4], _style[i].x, _style[i].y, _style[i].z])
-		for cell: Vector2i in cells:
-			var local := cell - low
-			var at := (local.y * size.x + local.x) * 2
-			var indices: PackedInt32Array = scells[cell]
-			grid[at] = float(data.size() / 4)
-			grid[at + 1] = float(indices.size())
-			for index in indices:
-				data.append_array([float(index * 2), 0.0, 0.0, 0.0])
-		var rows := ceili(float(data.size()) / (DATA_WIDTH * 4))
-		data.resize(rows * DATA_WIDTH * 4)
-		_gpu_grid = ImageTexture.create_from_image(
-			Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGF, grid.to_byte_array()))
-		_gpu_segs = ImageTexture.create_from_image(
-			Image.create_from_data(DATA_WIDTH, rows, false, Image.FORMAT_RGBAF, data.to_byte_array()))
-		_gpu_origin = low
-		_gpu_cell_km = cell_km
+		apply_prepared_gpu_data(_pack_gpu_data(_seg, _style, min_x, min_y, max_x, max_y, _up, _north, _east))
+	if _gpu_empty or _gpu_grid == null:
+		material.set_shader_parameter("rivers_on", false)
+		return
 	material.set_shader_parameter("river_grid", _gpu_grid)
 	material.set_shader_parameter("river_segments", _gpu_segs)
 	material.set_shader_parameter("river_grid_origin", _gpu_origin)

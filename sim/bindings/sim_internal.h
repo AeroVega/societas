@@ -187,47 +187,54 @@ godot::Dictionary town_activity_to_dict(const societas::Group &g);
 uint64_t compute_land_use_key(const societas::LandUse &lu);
 
 struct RiverMaskMirror {
-    static constexpr double kCellKm = 12.0;
-    static constexpr double kReachKm = 4.0;
+    static constexpr double kCellKm = 24.0;
+    static constexpr double kReachKm = 6.0;
     static constexpr double kFar = 1.0e9;
 
     struct Segment {
-        float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f, half_km = 0.0f;
+        godot::Vector3 a;
+        godot::Vector3 b;
+        float half_km = 0.0f;
         int32_t reach = -1;
     };
 
     int64_t serial = 0;
-    godot::Vector3 up{0, 1, 0}, north{0, 0, -1}, east{1, 0, 0};
     double planet_km = 6371.0;
+    double step_world = 24.0 / 6371.0;
+    godot::Vector3 up{0, 1, 0}, north{0, 0, -1}, east{1, 0, 0};
     std::vector<Segment> segments;
     std::unordered_map<uint64_t, std::vector<int32_t>> buckets;
 
-    static inline uint64_t cell_key(int32_t x, int32_t y) {
-        return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) |
-               static_cast<uint64_t>(static_cast<uint32_t>(y));
+    static inline uint64_t pack_cell(int32_t x, int32_t y, int32_t z) {
+        return (static_cast<uint64_t>(x & 0x1FFFFF)) |
+               (static_cast<uint64_t>(y & 0x1FFFFF) << 21) |
+               (static_cast<uint64_t>(z & 0x1FFFFF) << 42);
     }
 
     bool is_empty() const { return segments.empty(); }
 
     void rebuild(int64_t new_serial, const godot::Vector3 &centre, double new_planet_km,
                  const godot::PackedFloat32Array &seg_floats, const godot::PackedVector3Array &style_vec);
+    void rebuild_global(int64_t new_serial, double new_planet_km, const godot::PackedVector3Array &seg_a,
+                        const godot::PackedVector3Array &seg_b, const godot::PackedFloat32Array &seg_half,
+                        const godot::PackedInt32Array &seg_reach);
 
     godot::Vector2 local_of(const godot::Vector3 &dir) const;
     godot::Vector3 dir_of(const godot::Vector2 &p) const;
 
-    struct NearestHit {
+    struct NearestDirHit {
         float dist = static_cast<float>(kFar);
-        godot::Vector2 away;
-        godot::Vector2 middle;
+        godot::Vector3 away;
+        godot::Vector3 middle;
         float half_km = 0.0f;
         int32_t reach = -1;
     };
 
-    NearestHit nearest(const godot::Vector2 &p) const;
-    float clearance(const godot::Vector2 &p) const { return nearest(p).dist; }
-    bool covers_footprint(const godot::Vector2 corners[4], float margin) const;
-    godot::Vector2 pushed(const godot::Vector2 &p, float margin_km) const;
-    std::vector<godot::Vector2> banks(const godot::Vector2 &p, float margin_km) const;
+    NearestDirHit nearest_dir(const godot::Vector3 &dir) const;
+    float clearance_dir(const godot::Vector3 &dir) const { return nearest_dir(dir).dist; }
+    bool covers_footprint_dir(const godot::Vector3 *corners, int count, float margin) const;
+    godot::Vector3 pushed_dir(const godot::Vector3 &dir, float margin_km) const;
+    std::vector<godot::Vector3> banks_dir(const godot::Vector3 &dir, float margin_km) const;
 };
 
 struct ClearanceMirror {

@@ -184,7 +184,7 @@ func _on_input(event: InputEvent) -> void:
 # Moves the view to the place at a map position.
 func look_at_map(p: Vector2) -> void:
 	var d := to_dir(p)
-	if main.region_view.close:
+	if main.region_view.close or (main.locked() and main.sim.knows_place(d)):
 		main.look_at_place(d)
 	else:
 		main.rig.focus_on(d, main.rig.target_distance, 0.8)

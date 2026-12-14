@@ -795,6 +795,7 @@ ToolPreview preview_weather(const Society &s, SocietyWorld &world, const Species
 struct SocietyView {
     uint64_t key = 0;             // changes when anything below does
     double known_km = -1.0;       // the cells below are the known land at this reach
+    int32_t known_count = -1;     // and across all discovered colonies (s.known)
     std::vector<int32_t> cells;   // the known land's cells
     std::vector<uint8_t> signs;  // visible weathering only, indexed like cells
     std::vector<uint8_t> rgba;    // four bytes per cell above

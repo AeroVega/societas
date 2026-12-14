@@ -133,7 +133,7 @@ func frame() -> void:
 	var path: PackedVector3Array = _gift.path
 	var mid := path[0].slerp(path[-1], 0.5)
 	main.show_problem(mid)
-	if main.region_view.close:
+	if main.region_view.close or (main.locked() and main.sim.knows_place(mid)):
 		var reach := 0.0
 		for p in path:
 			reach = maxf(reach, mid.angle_to(p))

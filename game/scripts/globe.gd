@@ -52,6 +52,11 @@ var _e_key := -1              # texture E's key as last uploaded (0: it changes 
 var _tex_f: ImageTexture      # life's arrival, its cover, wet ground (sprint 5)
 var _tex_g: ImageTexture      # Part 2: soil water, fields, crops, floods (sprint 6)
 var _tex_h: ImageTexture      # Part 2: zero-alloc per-hex culture id, secondary id, pop density, flags
+var _tex_known: ImageTexture  # Part 2: per-hex known-land inward ramp (0 unknown, 64..255 known)
+var _tile_cover_tex: ImageTexture  # 384x64 R8 active terrain L6 coverage
+var _tile_cover_bytes := PackedByteArray()
+var _tile_cover_on := false
+var _known_key := 0
 var _terrain_noise_tex: ImageTexture
 var _terrain_normal_tex: ImageTexture
 var _water_normal_tex: ImageTexture
@@ -265,7 +270,8 @@ func add_surface_material(m: ShaderMaterial) -> void:
 	_extra.append(m)
 	for key in ["overlay", "night_level", "sun_dir", "day_night", "tau_air", "map_light", "flow_time", "season_cos",
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
-			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_radius", "society_on", "culture_tex_on"]:
+			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_radius",
+			"society_on", "culture_tex_on", "known_on", "tile_cover_on"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
 			m.set_shader_parameter(key, v)
@@ -277,6 +283,10 @@ func add_surface_material(m: ShaderMaterial) -> void:
 			m.set_shader_parameter("data_g", _tex_g)
 		if _tex_h != null:
 			m.set_shader_parameter("data_h", _tex_h)
+		if _tex_known != null:
+			m.set_shader_parameter("data_known", _tex_known)
+		if _tile_cover_tex != null:
+			m.set_shader_parameter("tile_cover", _tile_cover_tex)
 		m.set_shader_parameter("tex_width", tex["width"])
 
 
@@ -313,7 +323,7 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 		land.mesh = tile
 		land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		land.custom_aabb = base_aabb.grow(_disp_headroom)
-		_smooth_tiles.append({"node": land, "base_aabb": base_aabb, "dir": tdir, "ang": tang})
+		_smooth_tiles.append({"node": land, "base_aabb": base_aabb, "dir": tdir, "ang": tang, "cover": _tile_cover_indices(verts)})
 		var cloud := _surface_instance("Cloud%d" % i, _cloud_material, _clouds)
 		cloud.mesh = tile
 		cloud.custom_aabb = base_aabb.grow(0.017) # shell radius 1.016
@@ -483,6 +493,23 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		else:
 			sim.sync_gpu_texture_h(_tex_h)
 		_set_surface("culture_tex_on", 1.0)
+
+	# Known-land mask (Part 2): 0 unknown, 64..255 known inward ramp.
+	var kn_key: int = sim.get_texture_known_key()
+	if kn_key == 0:
+		if _known_key != 0:
+			_set_surface("known_on", 0.0)
+			_known_key = 0
+	elif kn_key != _known_key or _tex_known == null or _tex_known.get_size() != Vector2(w, h):
+		_known_key = kn_key
+		if _tex_known == null or _tex_known.get_size() != Vector2(w, h):
+			var img_kn := Image.create_from_data(w, h, false, Image.FORMAT_R8, sim.get_texture_known())
+			_tex_known = ImageTexture.create_from_image(img_kn)
+			for m in [_smooth_material, _smooth_solid_material, _cells_material] + _extra:
+				m.set_shader_parameter("data_known", _tex_known)
+		else:
+			sim.sync_gpu_texture_known(_tex_known)
+		_set_surface("known_on", 1.0)
 	var params: Dictionary = state.get("params", {})
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)
@@ -742,7 +769,108 @@ func set_region_view(dim: float, ring: float) -> void:
 	_set_surface("region_ring", ring)
 
 
+func set_tile_cover(img: Image, active: bool) -> void:
+	_tile_cover_on = active and img != null
+	if img != null:
+		_tile_cover_bytes = img.get_data()
+		if _tile_cover_tex == null or _tile_cover_tex.get_size() != Vector2(img.get_size()):
+			_tile_cover_tex = ImageTexture.create_from_image(img)
+			_set_surface("tile_cover", _tile_cover_tex)
+		else:
+			_tile_cover_tex.update(img)
+	_set_surface("tile_cover_on", 1.0 if _tile_cover_on else 0.0)
+	_apply_region_tiles()
+
+
+static func _cube_face_uv(up_godot: Vector3) -> Array:
+	var c := Vector3(up_godot.x, -up_godot.z, up_godot.y).normalized()
+	var ax := absf(c.x)
+	var ay := absf(c.y)
+	var az := absf(c.z)
+	var face := 0
+	var a := 0.0
+	var b := 0.0
+	if ax >= ay and ax >= az:
+		if c.x >= 0.0:
+			face = 0; a = c.y / ax; b = c.z / ax
+		else:
+			face = 1; a = -c.y / ax; b = c.z / ax
+	elif ay >= ax and ay >= az:
+		if c.y >= 0.0:
+			face = 2; a = -c.x / ay; b = c.z / ay
+		else:
+			face = 3; a = c.x / ay; b = c.z / ay
+	else:
+		if c.z >= 0.0:
+			face = 4; a = c.x / az; b = c.y / az
+		else:
+			face = 5; a = c.x / az; b = -c.y / az
+	return [face, clampf(atan(a) * 1.273239545, -1.0, 1.0), clampf(atan(b) * 1.273239545, -1.0, 1.0)]
+
+
+static func _tile_cover_indices(verts: PackedVector3Array) -> PackedInt32Array:
+	var seen := {}
+	var pad := 0.015
+	for v in verts:
+		var samples: Array[Vector3] = [v]
+		var fc0 := _cube_face_uv(v)
+		if absf(float(fc0[1])) > 0.98 or absf(float(fc0[2])) > 0.98:
+			var n := v.normalized()
+			var t1 := (Vector3.RIGHT if absf(n.x) < 0.9 else Vector3.UP).cross(n).normalized() * 0.012
+			var t2 := n.cross(t1).normalized() * 0.012
+			samples.append(n + t1)
+			samples.append(n - t1)
+			samples.append(n + t2)
+			samples.append(n - t2)
+		for sv in samples:
+			var fc := _cube_face_uv(sv)
+			var f: int = fc[0]
+			var u: float = fc[1]
+			var w: float = fc[2]
+			var x0 := clampi(int(floor((u - pad + 1.0) * 32.0)), 0, 63)
+			var x1 := clampi(int(floor((u + pad + 1.0) * 32.0)), 0, 63)
+			var y0 := clampi(int(floor((w - pad + 1.0) * 32.0)), 0, 63)
+			var y1 := clampi(int(floor((w + pad + 1.0) * 32.0)), 0, 63)
+			for ty in range(y0, y1 + 1):
+				for tx in range(x0, x1 + 1):
+					seen[ty * 384 + f * 64 + tx] = true
+	var out := PackedInt32Array()
+	out.resize(seen.size())
+	var idx := 0
+	for k in seen.keys():
+		out[idx] = int(k)
+		idx += 1
+	return out
+
+
 func _apply_region_tiles() -> void:
+	if _tile_cover_on and _tile_cover_bytes.size() == 384 * 64:
+		if not _region_cut:
+			for entry in _smooth_tiles:
+				var land: MeshInstance3D = entry["node"]
+				land.visible = true
+				land.material_override = _smooth_solid_material
+			return
+		for entry in _smooth_tiles:
+			var land: MeshInstance3D = entry["node"]
+			var indices: PackedInt32Array = entry.get("cover", PackedInt32Array())
+			var any_cov := false
+			var all_int := not indices.is_empty()
+			for idx in indices:
+				var byte_val: int = _tile_cover_bytes[idx]
+				if byte_val >= 128:
+					any_cov = true
+				if byte_val < 200:
+					all_int = false
+			if not any_cov:
+				land.visible = true
+				land.material_override = _smooth_solid_material
+			elif all_int:
+				land.visible = false
+			else:
+				land.visible = true
+				land.material_override = _smooth_material
+		return
 	if not _region_cut or _region_angle <= 0.0:
 		for entry in _smooth_tiles:
 			var land: MeshInstance3D = entry["node"]

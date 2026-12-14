@@ -8,7 +8,7 @@ The player sees a landscape, not a board. Villages sit where people would build 
 
 ## When to start
 
-After [The Whole World Up Close](the-whole-world-up-close-kickoff.md) has landed, because both change how things are placed on the ground. Fields That Fit the Land depends on this sprint.
+After [The Whole World Up Close](the-whole-world-up-close.md) has landed, because both change how things are placed on the ground. Fields That Fit the Land depends on this sprint.
 
 ## Start from the current game
 

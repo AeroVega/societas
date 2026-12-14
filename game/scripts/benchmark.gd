@@ -52,6 +52,7 @@ const PART2_SEGMENTS := [
 	# One Continuous Zoom: from orbit down to the homeland's villages and back
 	# once a segment, the camera following its goal as it follows the wheel.
 	["Part 2, 1 year/s, zoom from orbit to the land and back", 1.0, "zoom"],
+	["Part 2, 1 year/s, planetwide flight", 1.0, "fly"],
 ]
 
 var main: Node
@@ -207,7 +208,7 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	var undos := 0
 	var last_event := -100.0
 	var events := 0
-	var part2 := sculpt in ["homeland", "orbit", "tool", "river", "close", "regional", "zoom"]
+	var part2 := sculpt in ["homeland", "orbit", "tool", "river", "close", "regional", "zoom", "fly"]
 	if part2:
 		if sculpt == "orbit" and main.region_view.close:
 			main.toggle_region_view()
@@ -215,6 +216,23 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 			main.come_down(true, main.region_view.center)
 		main.set_tool(0 if sculpt == "tool" else (main.RIVER_TOOL if sculpt == "river" else -1))
 	var home: Vector3 = main.state.get("species", {}).get("direction", Vector3.UP)
+	var fly_stops: Array[Vector3] = [home]
+	if sculpt == "fly":
+		var all_groups: Array = main.groups()
+		for _k in 2:
+			var best := Vector3.ZERO
+			var best_d := -1.0
+			for g in all_groups:
+				var gd: Vector3 = g["direction"]
+				var md := 1e9
+				for stp in fly_stops:
+					md = minf(md, stp.angle_to(gd))
+				if md > best_d:
+					best_d = md
+					best = gd
+			if best != Vector3.ZERO and best_d > 0.1:
+				fly_stops.append(best)
+	var fly_leg := -1
 	while true:
 		await tree.process_frame
 		var now := Time.get_ticks_usec()
@@ -254,6 +272,14 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 			if t < 0.05:
 				main.rig.frame(home, 2.0, 0.6)
 			main.rig._target_dist = exp(lerpf(lo, hi, k))
+			continue_overlays(t)
+		elif sculpt == "fly":
+			var leg_dur := maxf(2.0, segment_seconds / float(maxi(1, fly_stops.size())))
+			var leg := mini(int(t / leg_dur), fly_stops.size() - 1)
+			if leg != fly_leg:
+				fly_leg = leg
+				var stop_dir := fly_stops[(leg + 1) % fly_stops.size()]
+				main.rig.fly_to(stop_dir, 0.055, leg_dur * 0.72)
 			continue_overlays(t)
 		elif sculpt == "orbit":
 			main.rig.set_view(atan2(home.x, home.z) + 0.6 * sin(t * TAU / 15.0), asin(home.y) + 0.2 * sin(t * 0.5), 1.8 + 0.6 * sin(t * 0.45))
@@ -337,6 +363,8 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	r["primitives"] = _prim_sum / maxf(1.0, _proc_n)
 	r["gpu_ms"] = _gpu_sum / maxf(1.0, _proc_n)
 	r["render_cpu_ms"] = _render_cpu_sum / maxf(1.0, _proc_n)
+	r["static_memory_mb"] = Performance.get_monitor(Performance.MEMORY_STATIC) / (1024.0 * 1024.0)
+	r["peak_memory_mb"] = Performance.get_monitor(Performance.MEMORY_STATIC_MAX) / (1024.0 * 1024.0)
 	_gpu_sum = 0.0
 	_render_cpu_sum = 0.0
 	_proc_sum = 0.0

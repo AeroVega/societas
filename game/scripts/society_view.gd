@@ -44,12 +44,24 @@ enum RiverPassage { DRY, SHALLOW, RAPIDS, OPEN, LAKE, MOUTH }
 # neighbour; its old site stays on the riverbank.
 const VILLAGE_SHIFT := 0.46
 
+const GPU_RIVER_WINDOW_KM := 2200.0
+const GPU_RIVER_RECENTER_KM := 600.0
+
 var main: Node
 var _settlements: MultiMeshInstance3D
 var _river_geometry_key := ""
 var village_sites := {}              # sprint 14: group id -> where its models stand when that isn't its district's centre (off the river)
 var river_mask := RiverMask.new()   # sprint 14: where the drawn rivers run, for what stands on the land to keep off
 var _mask_serial := 0
+var river_geometry_serial := 0
+var _river_gpu_task := -1
+var _river_gpu_box := [{}]
+var _river_gpu_serial := 0
+var _river_seg_a := PackedVector3Array()
+var _river_seg_b := PackedVector3Array()
+var _river_seg_half := PackedFloat32Array()
+var _river_seg_style := PackedVector3Array()
+var _river_seg_reach := PackedInt32Array()
 var _river_colour_key := ""
 var _courses: Array = []
 var _river_state_texture: ImageTexture
@@ -117,7 +129,8 @@ func _sync_ground(state: Dictionary) -> void:
 		elif float(g.get("since_years", -1.0)) >= 0.0:
 			broken.append(g)
 	var close: bool = main.region_view.close
-	var key := "%d|%d|%s|%.3f" % [cones.size(), broken.size(), str(close), _exaggeration()]
+	var settled_rev: int = main.region_view.terrain_revision if (close and main.region_view.is_settled()) else 0
+	var key := "%d|%d|%s|%.3f|%d" % [cones.size(), broken.size(), str(close), _exaggeration(), settled_rev]
 	for g in cones + broken:
 		key += "|%d:%s:%d:%s" % [int(g["feature"]), str(g["stirring"]), int(float(g["since_years"]) / 10.0), String(g.get("name", ""))]
 	if key == _ground_key:
@@ -338,6 +351,7 @@ func setup(main_node: Node) -> void:
 
 func clear() -> void:
 	_finish_territory(true)
+	_finish_river_gpu(true)
 	_settlements.multimesh.instance_count = 0
 	main.region_view.set_river_mask(RiverMask.new())
 	_courses.clear()
@@ -345,6 +359,13 @@ func clear() -> void:
 	_river_indices.clear()
 	_selected_river = Vector3.ZERO
 	_mask_serial += 1
+	river_geometry_serial += 1
+	_river_gpu_serial += 1
+	_river_seg_a = PackedVector3Array()
+	_river_seg_b = PackedVector3Array()
+	_river_seg_half = PackedFloat32Array()
+	_river_seg_style = PackedVector3Array()
+	_river_seg_reach = PackedInt32Array()
 	river_mask = RiverMask.new()
 	river_mask.serial = _mask_serial
 	_river_geometry_key = ""
@@ -436,7 +457,6 @@ func _forget_placement() -> void:
 	_recurring_key = ""
 	_recurring_layout = "invalid"
 	_settle_key = ""
-	_river_geometry_key = ""
 	_territory_key = ""
 	_route_key = ""
 	_route_fast_key = ""
@@ -511,6 +531,7 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	var t0 := Time.get_ticks_usec()
+	_update_river_window()
 	if main.region_view.close and not river_mask.is_empty() and not main.state.get("paused", true) and not UiMotion.reduced():
 		_river_clock = fposmod(_river_clock + delta, TAU / (48.0 * 0.01))
 		main.region_view.set_river_flow_time(_river_clock)
@@ -724,7 +745,8 @@ func refresh_settlements() -> void:
 func _sync_settlements(state: Dictionary) -> void:
 	var so: Dictionary = state.society
 	var close: bool = main.region_view.close
-	var key := "%s|%.3f|%d|%d" % [str(close), _exaggeration(), so.group_count, people_look.serial]
+	var settled_rev: int = main.region_view.terrain_revision if (close and main.region_view.is_settled()) else 0
+	var key := "%s|%.3f|%d|%d|%d" % [str(close), _exaggeration(), so.group_count, people_look.serial, settled_rev]
 	if key == _settle_key and not state.paused and Time.get_ticks_msec() - _settle_ms < 250:
 		return
 	_settle_key = key
@@ -827,31 +849,75 @@ static func settlement_colour(g: Dictionary) -> Color:
 
 # --- Rivers (close up) ---------------------------------------------------------------------
 
+func _finish_river_gpu(discard: bool) -> void:
+	if _river_gpu_task < 0:
+		return
+	if not discard and not WorkerThreadPool.is_task_completed(_river_gpu_task):
+		return
+	WorkerThreadPool.wait_for_task_completion(_river_gpu_task)
+	_river_gpu_task = -1
+	var box: Dictionary = _river_gpu_box[0] if not _river_gpu_box.is_empty() else {}
+	if not discard and not box.is_empty() and int(box.get("serial", -1)) == _river_gpu_serial:
+		river_mask.apply_prepared_gpu_data(box["data"])
+		main.region_view.set_river_mask(river_mask)
+
+
+func _update_river_window() -> void:
+	_finish_river_gpu(false)
+	if not main.region_view.close or _river_seg_a.is_empty() or not river_mask.has_global:
+		return
+	var pkm := _planet_km()
+	var dist_km: float = main.rig.target.angle_to(river_mask.gpu_center) * pkm
+	if dist_km > GPU_RIVER_WINDOW_KM * 0.75:
+		_finish_river_gpu(true)
+		river_mask.apply_prepared_gpu_data(RiverMask.prepare_gpu_data_3d(
+			main.rig.target, pkm, GPU_RIVER_WINDOW_KM,
+			_river_seg_a, _river_seg_b, _river_seg_half, _river_seg_style))
+		main.region_view.set_river_mask(river_mask)
+	elif _river_gpu_task < 0 and dist_km > GPU_RIVER_RECENTER_KM:
+		var req_serial := _river_gpu_serial
+		var centre: Vector3 = main.rig.target
+		var sa := _river_seg_a
+		var sb := _river_seg_b
+		var sh := _river_seg_half
+		var ss := _river_seg_style
+		var result_box := [{}]
+		_river_gpu_box = result_box
+		_river_gpu_task = WorkerThreadPool.add_task(func():
+			result_box[0] = {"serial": req_serial, "data": RiverMask.prepare_gpu_data_3d(
+				centre, pkm, GPU_RIVER_WINDOW_KM, sa, sb, sh, ss)}
+		, false, "river mask window")
+
+
 func _sync_rivers() -> void:
 	if not main.region_view.close:
+		_finish_river_gpu(false)
 		return
 	var known: Array = _known()
 	var so: Dictionary = main.state.get("society", {})
-	var geo_key := "%s|%.1f|%.3f|%d|%d|%d" % [str(known[0]), known[1], _exaggeration(),
+	var geo_key := "%.3f|%d|%d|%d" % [_exaggeration(),
 		so.get("river_moves_made", 0), so.get("land_serial", 0), main.state.get("grid_generation", 0)]
 	var geometry_key := "%s|%d" % [geo_key, so.river_geometry_key]
 	river_passage_key = hash([geometry_key, so.river_passage_key])
 	if geometry_key != _river_geometry_key:
 		_river_geometry_key = geometry_key
+		_finish_river_gpu(true)
 		var r: Dictionary = main.sim.get_rivers()
 		_river_reaches = r
 		_river_indices.clear()
 		for i in r.from.size():
 			_river_indices[r.from[i]] = i
 		_build_courses(r.from, r.to, r.flow_km3, r.mouth, known)
-		main.sim.sync_river_mask(river_mask.serial, known[0], _planet_km(), river_mask._seg, river_mask._style)
+		main.sim.sync_river_mask_global(river_geometry_serial, _planet_km(),
+			_river_seg_a, _river_seg_b, _river_seg_half, _river_seg_reach)
 		var flat := PackedVector3Array()
 		var starts := PackedInt32Array([0])
 		for course in _courses:
 			flat.append_array(course)
 			starts.append(flat.size())
-		main.sim.sync_river_courses(river_mask.serial, river_passage_key, r.from, r.to, flat, starts, r.passage)
+		main.sim.sync_river_courses(river_geometry_serial, river_passage_key, r.from, r.to, flat, starts, r.passage)
 		_river_colour_key = ""
+	_update_river_window()
 	_river_reaches["populated"] = so.river_populated
 	var colour_key := str(so.river_colour_key)
 	if so.river_count == 0 or colour_key == _river_colour_key:
@@ -861,15 +927,15 @@ func _sync_rivers() -> void:
 	main.region_view.set_river_state(_river_state_texture)
 
 
-# The same centre line puts skiffs on water and keeps scenery off it. The mouth's
-# visible water continues through the shore while its navigable course keeps its endpoint.
+# Meanders each reach in its own local tangent frame at the reach midpoint, so rivers
+# are distortion-free and deterministic at every latitude and colony across the planet.
 func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: PackedFloat32Array,
 		mouth: PackedByteArray, known: Array) -> void:
 	_courses.clear()
 	_mask_serial += 1
-	var mask := RiverMask.new()
+	river_geometry_serial += 1
+	_river_gpu_serial += 1
 	var planet_km := _planet_km()
-	mask.setup(known[0], planet_km, _mask_serial)
 	var lift := RIVER_LIFT_M * _exaggeration() / (planet_km * 1000.0)
 	var upstream := {}
 	var downstream := {}
@@ -883,41 +949,70 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 	var elevations: PackedFloat32Array = main.sim.map_samples(endpoints).get("height_m", PackedFloat32Array())
 	var dirs := PackedVector3Array()
 	var counts := PackedInt32Array()
+	_river_seg_a = PackedVector3Array()
+	_river_seg_b = PackedVector3Array()
+	_river_seg_half = PackedFloat32Array()
+	_river_seg_style = PackedVector3Array()
+	_river_seg_reach = PackedInt32Array()
 	for i in from.size():
 		var source := from[i]
 		var outlet := to[i]
-		var a := mask.local_of(source)
-		var b := mask.local_of(outlet)
+		var mid_dir := (source + outlet).normalized()
+		var f := RegionView.frame_at(mid_dir)
+		var u: Vector3 = f[0]
+		var n: Vector3 = f[1]
+		var e: Vector3 = f[2]
+		var a := RiverMask.local_of_frame(source, u, n, e, planet_km)
+		var b := RiverMask.local_of_frame(outlet, u, n, e, planet_km)
 		var forward := (b - a).normalized()
 		var enter := forward
 		var leave := forward
 		var prior: int = upstream.get(source, -1)
-		var next: int = downstream.get(outlet, -1)
+		var next_r: int = downstream.get(outlet, -1)
 		if prior >= 0:
-			enter = ((a - mask.local_of(from[prior])).normalized() + forward).normalized()
-		if next >= 0:
-			# At confluences, the strongest tributary carries its bend downstream.
+			enter = ((a - RiverMask.local_of_frame(from[prior], u, n, e, planet_km)).normalized() + forward).normalized()
+		if next_r >= 0:
 			var trunk: int = upstream[outlet]
-			var trunk_dir := (b - mask.local_of(from[trunk])).normalized()
-			leave = (trunk_dir + (mask.local_of(to[next]) - b).normalized()).normalized()
+			var trunk_dir := (b - RiverMask.local_of_frame(from[trunk], u, n, e, planet_km)).normalized()
+			leave = (trunk_dir + (RiverMask.local_of_frame(to[next_r], u, n, e, planet_km) - b).normalized()).normalized()
 		var coast := mouth[i] != 0
-		var end_dir := source.slerp(outlet, 0.5) if coast else outlet
+		var end_dir := source.slerp(outlet, 0.5).normalized() if coast else outlet
 		var width := clampf(0.9 + 1.3 * log(maxf(flow[i], 1.5) / 1.5) / log(10.0), 0.9, 5.0)
+		var half_km := width * 0.5
 		var phase := source.x * 773.0 + source.z * 439.0
 		var grade := 0.0
 		if elevations.size() == endpoints.size():
 			grade = absf(elevations[i] - elevations[from.size() + i]) / maxf(1.0, a.distance_to(b))
 		var path := PackedVector3Array()
-		var centreline := RiverMask.meander(a, mask.local_of(end_dir), enter, forward if coast else leave, width * 0.5, phase, grade)
+		var end_2d := RiverMask.local_of_frame(end_dir, u, n, e, planet_km)
+		var centreline := RiverMask.meander(a, end_2d, enter, forward if coast else leave, half_km, phase, grade)
 		for point in centreline:
-			path.append(mask.dir_of(point))
+			path.append(RiverMask.dir_of_frame(point, u, n, e, planet_km))
 		path[0] = source
 		path[-1] = end_dir
 		dirs.append_array(path)
 		counts.append(path.size())
+		var seg_dirs := path.duplicate()
 		if coast:
-			path.append(outlet)
-		mask.add_course(path, width * 0.5, i)
+			seg_dirs.append(outlet)
+		var total_len := 0.0
+		var spans := PackedFloat32Array()
+		for k in seg_dirs.size() - 1:
+			var sp := seg_dirs[k].angle_to(seg_dirs[k + 1]) * planet_km
+			spans.append(sp)
+			total_len += sp
+		if total_len >= 0.001:
+			var dist_acc := 0.0
+			for k in seg_dirs.size() - 1:
+				var sp := spans[k]
+				if sp <= 0.00001:
+					continue
+				_river_seg_a.append(seg_dirs[k])
+				_river_seg_b.append(seg_dirs[k + 1])
+				_river_seg_half.append(half_km)
+				_river_seg_style.append(Vector3(i, dist_acc / total_len, sp / total_len))
+				_river_seg_reach.append(i)
+				dist_acc += sp
 	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), true)
 	var offset := 0
 	for count in counts:
@@ -926,6 +1021,12 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 			points[j] += points[j].normalized() * lift
 		_courses.append(points)
 		offset += count
+	var mask := RiverMask.new()
+	mask.serial = _mask_serial
+	mask.has_global = true
+	mask.apply_prepared_gpu_data(RiverMask.prepare_gpu_data_3d(
+		main.rig.target, planet_km, GPU_RIVER_WINDOW_KM,
+		_river_seg_a, _river_seg_b, _river_seg_half, _river_seg_style))
 	river_mask = mask
 	main.region_view.set_river_mask(mask)
 
@@ -1050,7 +1151,7 @@ func apply_view_settings() -> void:
 func river_at(direction: Vector3) -> Vector3:
 	if not main.region_view.close or river_mask.is_empty():
 		return Vector3.ZERO
-	var hit: Array = river_mask.nearest(river_mask.local_of(direction))
+	var hit: Array = main.sim.river_nearest(direction)
 	var index: int = hit[4]
 	var sources: PackedVector3Array = _river_reaches.get("from", PackedVector3Array())
 	var inhabited: PackedByteArray = _river_reaches.get("populated", PackedByteArray())
@@ -1529,12 +1630,14 @@ var _territory_placement := ""
 
 
 func _placement_key(state: Dictionary) -> String:
-	return "%d|%d|%.4f|%s|%s" % [_placement_serial, int(state.get("grid_generation", 0)),
-		_exaggeration(), str(main.region_view.close), str(_known())]
+	var settled_rev: int = main.region_view.terrain_revision if (main.region_view.close and main.region_view.is_settled()) else 0
+	return "%d|%d|%.4f|%s|%d" % [_placement_serial, int(state.get("grid_generation", 0)),
+		_exaggeration(), str(main.region_view.close), settled_rev]
 
 
 func _exit_tree() -> void:
 	_finish_territory(true)
+	_finish_river_gpu(true)
 
 
 func _finish_territory(discard: bool) -> void:
@@ -2014,7 +2117,7 @@ func _sync_voices(state: Dictionary) -> void:
 		if int(v["id"]) <= _voice_seen:
 			continue
 		var dir: Vector3 = v["direction"]
-		if dir.angle_to(known[0]) * _planet_km() > float(known[1]):
+		if not main.sim.knows_place(dir):
 			continue
 		_show_voice(v, known)
 	_voice_seen = newest

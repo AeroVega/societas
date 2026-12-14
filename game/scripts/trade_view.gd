@@ -377,8 +377,9 @@ func sync(state: Dictionary) -> void:
 	var close := band != 2
 	var now_years: float = state.get("era_years", 0.0)  # sprint 12: society times count from the emergence
 	_check_river_passage()
-	var layout := "%s|%.3f|%d|%d|%d|" % [str(close), view._exaggeration(), so.get("land_serial", 0),
-		so.get("river_moves_made", 0), state.get("grid_generation", 0)]
+	var settled_rev: int = main.region_view.terrain_revision if (close and main.region_view.is_settled()) else 0
+	var layout := "%s|%.3f|%d|%d|%d|%d|" % [str(close), view._exaggeration(), so.get("land_serial", 0),
+		so.get("river_moves_made", 0), state.get("grid_generation", 0), settled_rev]
 	var key := layout + str(so.get("routes_key", 0))
 	if key == _key:
 		if band != _lines_band:
