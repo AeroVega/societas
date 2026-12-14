@@ -49,6 +49,18 @@ Invoke-Stage "1. Source and repository hygiene" {
     }
     Write-Host "  ok    no tracked generated build files ($($tracked.Count) tracked paths checked)"
 
+    # Close in, the world is drawn about CameraRig.world_origin, so the camera's own
+    # position, frustum and projections are in drawn space, not planet space. Views must
+    # use the rig's planet-space helpers (eye, frustum, screen_point, behind, view_transform).
+    $viewFiles = Get-ChildItem (Join-Path $root "game\scripts") -Recurse -File -Include *.gd |
+        Where-Object { $_.Name -ne "camera_rig.gd" }
+    $drawnSpace = $viewFiles | Select-String -Pattern '(cam|camera)\.(global_position|get_frustum\(|unproject_position\(|is_position_behind\(|get_camera_transform\()'
+    if ($drawnSpace) {
+        $drawnSpace | ForEach-Object { Write-Host "  FAIL  $($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+        throw "use the CameraRig planet-space helpers instead of the camera's drawn-space queries"
+    }
+    Write-Host "  ok    views query the camera in planet space ($($viewFiles.Count) scripts checked)"
+
     # Ensure Git LFS binary fixtures and templates are materialized, not pointer stubs.
     $lfsFiles = @()
     $lfsFiles += Get-ChildItem (Join-Path $root "game\assets\templates\*.png") -File
