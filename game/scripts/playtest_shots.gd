@@ -6,7 +6,7 @@
 #    "dist": 0.003, "heading": 0.35, "tilt": 40}
 #   {"advance": 120}                                                      run the simulation this many years, then pause
 #   "at": "crossing:<kind>[:<n>]" frames the n-th (0 first) largest river of that kind of crossing:
-#   any, ford, ferry, bridge or raft. {"crossings": "name"} prints every crossing the simulation has.
+#   any, ford, ferry, bridge or raft ("crossing:ferry:0:bank" frames the landing on its bank). {"crossings": "name"} prints every crossing the simulation has.
 #   {"pan": "name", "at": ..., "dist": ..., "px": [6, 0], "frames": 90}   steadiness while panning
 #   {"zoom": "name", "at": ..., "from": 0.0004, "frames": 120}            steadiness while zooming in
 # Steadiness: a fixed ground point is projected each frame. Its screen motion
@@ -62,7 +62,10 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 				print("PLAYTEST skip ", step.shot, " (no place)")
 				continue
 			await _frame_and_settle(at, float(step.get("dist", 0.003)), float(step.get("heading", 0.35)), float(step.get("tilt", 45.0)))
+			var t0 := Time.get_ticks_usec()
+			main.society_view.crossings._key = ""
 			main.society_view.crossings._refresh()
+			print("PLAYTEST crossings refresh ", step.shot, " ", snappedf((Time.get_ticks_usec() - t0) / 1000.0, 0.01), " ms")
 			for _i in 3:
 				await tree.process_frame
 			await _shoot(String(step.shot))
@@ -134,6 +137,10 @@ func _resolve(at: String) -> Vector3:
 			return Vector3.ZERO
 		var c: Dictionary = list[n]
 		print("PLAYTEST crossing ", at, " cell ", c.cell, " kind ", c.kind, " flow ", snappedf(float(c.flow_km3), 0.1), " width ", snappedf(float(c.width_m), 1.0))
+		if parts.size() > 3 and parts[3] == "bank":
+			var span: Dictionary = main.society_view.crossings._span_of(c, main.society_view._planet_km())
+			if not span.is_empty():
+				return span["dirs"][0]
 		return c.dir
 	return _resolve_site(at)
 

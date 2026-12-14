@@ -18,6 +18,7 @@ const SHOW_KM := 14.0         # crossings this near the camera's focus are model
 const MARK_KM := 400.0        # and marked on the map out to here
 const MODEL_DIST := 0.012     # the camera must be this close (planet radii) for the models
 const MARK_DIST := 0.12
+const MARK_HIDE := 0.0006     # nearer than this the models speak for themselves
 const BANK_MARGIN_M := 5.0    # a bridge reaches this far past the water
 const STONE_STEP_M := 1.5     # stepping stones across a ford
 const FERRY_SECONDS := 50.0   # one return trip of the ferry, while it carries goods
@@ -149,26 +150,26 @@ func _refresh() -> void:
 	var focus: Vector3 = (main.rig.target as Vector3).normalized()
 	var planet_km: float = view._planet_km()
 	var crossings: Array = main.sim.get_river_crossings()
-	var near := []
+	var models := []
+	var marks := []
+	var mark_km := clampf(dist * planet_km * 2.5, 20.0, MARK_KM)
 	for c in crossings:
 		var km := (c.dir as Vector3).angle_to(focus) * planet_km
-		if km <= (SHOW_KM if dist <= MODEL_DIST else MARK_KM):
-			near.append(c)
+		if dist <= MODEL_DIST and km <= SHOW_KM:
+			models.append(c)
+		if dist > MARK_HIDE and km <= mark_km:
+			marks.append(c)
 	var ids := PackedInt32Array()
-	for c in near:
+	for c in models + marks:
 		ids.append(int(c.cell) * 8 + int(c.kind) + (4 if bool(c.busy) else 0))
-	var key := "%s|%d|%d|%s" % [str(hash(ids)), int(log(maxf(dist, 1e-6)) * 3.0), int(view._exaggeration() * 100.0), str(dist <= MODEL_DIST)]
+	var key := "%s|%d|%d|%d" % [str(hash(ids)), int(log(maxf(dist, 1e-6)) * 3.0), int(view._exaggeration() * 100.0), models.size()]
 	if key == _key and focus.angle_to(_focus) * planet_km < SHOW_KM * 0.25:
 		return
 	_key = key
 	_focus = focus
 	_dist = dist
-	if dist <= MODEL_DIST:
-		_build_models(near, planet_km)
-		_build_marks([], planet_km)
-	else:
-		_build_models([], planet_km)
-		_build_marks(near, planet_km)
+	_build_models(models, planet_km)
+	_build_marks(marks, planet_km)
 
 
 func _build_marks(list: Array, planet_km: float) -> void:
@@ -258,7 +259,7 @@ func _build_models(list: Array, planet_km: float) -> void:
 					stones.append_array(_row(basis, p - p.normalized() * 0.15 * unit, float(k), 8.0))
 			Kind.FERRY:
 				var across := (b - a).normalized()
-				var s := unit
+				var s := unit * 3.0   # a jetty, drawn a little large so it reads from the bank
 				landings.append_array(_row(_basis_at(a, across, s), a, 1.0, 8.0))
 				landings.append_array(_row(_basis_at(b, -across, s), b, 2.0, 8.0))
 				_ferries.append([a + across * 7.0 * unit, b - across * 7.0 * unit, mid, bool(c.busy), across, unit, int(c.cell)])
