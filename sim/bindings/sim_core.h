@@ -148,7 +148,7 @@ public:
     bool knows_place(const godot::Vector3 &dir) const;
     double known_detail_at(const godot::Vector3 &dir) const;
     godot::Vector3 nearest_known_place(const godot::Vector3 &dir) const;
-    int tile_known_state(int face, int level, int tx, int ty) const;
+    int tile_terrain_state(int face, int level, int tx, int ty) const;
     godot::Dictionary select_terrain_tiles(const godot::Vector3 &cam_pos, double cam_dist,
                                            const godot::Array &frustum_planes, bool use_frustum,
                                            double split_factor, double disp_margin) const;

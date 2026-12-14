@@ -115,13 +115,11 @@ static func fov_at(d: float) -> float:
 	return lerpf(46.0, 40.0, smoothstep(log(0.004), log(0.1), log(maxf(d, 1e-6))))
 
 
-# How low the camera may come over a place: walking height over the detailed
-# patch, the globe's own detail elsewhere, rising smoothly across the patch's edge.
-func min_dist_at(dir: Vector3) -> float:
-	var detail := 0.0
-	if main and main.region_view:
-		detail = main.region_view.detail_at(dir)
-	return exp(lerpf(log(GLOBE_MIN_DIST), log(MIN_DIST), detail))
+# How low the camera may come over a place: walking height anywhere. Terrain streams
+# over all land, known or not (RegionView); what the people know only decides what
+# stands on it, so nothing keeps the player's eye up.
+func min_dist_at(_dir: Vector3) -> float:
+	return MIN_DIST
 
 
 # --- Moving the view -------------------------------------------------------------------

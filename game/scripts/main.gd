@@ -643,7 +643,7 @@ func _on_named(species_name: String) -> void:
 func toggle_region_view() -> void:
 	if not locked():
 		return
-	if region_view.close:
+	if region_view.low:
 		rig.fly_to(rig.target, PLANET_DIST)
 	else:
 		come_down(false)
@@ -653,14 +653,14 @@ const PLANET_DIST := 0.75   # the planet view G flies out to (globe radii above 
 const LAND_DIST := 0.075    # the view of the land a flight comes down to
 
 
-# Down to the homeland's land (or the place looked at, when it is on the land),
-# by a flight or, `instant`, a cut. Returns false before the land is known.
+# Down to the land looked at (known or not), or the nearest known land when the view is
+# over open sea, by a flight or, `instant`, a cut. Returns false before the land is known.
 func come_down(instant := false, at := Vector3.ZERO) -> bool:
 	if not locked() or not region_view.build(state):
 		return false
 	var to := at
 	if to == Vector3.ZERO:
-		to = rig.target if region_view.detail_at(rig.target) > 0.45 else sim.nearest_known_place(rig.target)
+		to = rig.target if region_view.terrain_at(rig.target) else sim.nearest_known_place(rig.target)
 	if instant:
 		rig.frame(to, LAND_DIST, rig.heading)
 		region_view.ensure_ready_sync()
@@ -1793,7 +1793,7 @@ func _focus_at(screen_pos: Vector2) -> void:
 		if info.has("site"):
 			rig.fly_to(info.site, minf(0.00004, rig._target_dist))
 			return
-	if locked() and not region_view.close and sim.knows_place(dir):
+	if locked() and not region_view.low and region_view.terrain_at(dir):
 		come_down(false, dir)
 		return
 	rig.fly_to(dir, rig._target_dist, 0.6)

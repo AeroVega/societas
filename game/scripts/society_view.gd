@@ -538,7 +538,7 @@ func _process(delta: float) -> void:
 		return
 	var t0 := Time.get_ticks_usec()
 	_update_river_window()
-	if main.region_view.close and not river_mask.is_empty() and not main.state.get("paused", true) and not UiMotion.reduced():
+	if main.region_view.low and not river_mask.is_empty() and not main.state.get("paused", true) and not UiMotion.reduced():
 		_river_clock = fposmod(_river_clock + delta, TAU / (48.0 * 0.01))
 		main.region_view.set_river_flow_time(_river_clock)
 	_frame()
@@ -716,7 +716,7 @@ func _finish_river_gpu(discard: bool) -> void:
 
 func _update_river_window() -> void:
 	_finish_river_gpu(false)
-	if not main.region_view.close or _river_seg_a.is_empty() or not river_mask.has_global:
+	if not main.region_view.low or _river_seg_a.is_empty() or not river_mask.has_global:
 		return
 	var pkm := _planet_km()
 	var dist_km: float = main.rig.target.angle_to(river_mask.gpu_center) * pkm
@@ -766,7 +766,7 @@ func _sync_rivers() -> void:
 			starts.append(flat.size())
 		main.sim.sync_river_courses(river_geometry_serial, river_passage_key, r.from, r.to, flat, starts, r.passage)
 		_river_colour_key = ""
-	if not main.region_view.close:
+	if not main.region_view.low:
 		_finish_river_gpu(false)
 		return
 	_update_river_window()

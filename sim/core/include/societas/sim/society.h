@@ -806,7 +806,9 @@ struct SocietyView {
         float ratio = 1.0f;       // the last season's flow, relative to normal
         RiverPassage passage = RiverPassage::Dry;
     };
-    std::vector<River> rivers;
+    std::vector<River> rivers;       // the known land's rivers, then the natural rivers of the land beyond
+    std::vector<River> natural;      // every river at a normal flow, kept for rivers on unknown land
+    int64_t natural_generation = -1;  // the world `natural` was drawn from
 };
 void build_society_view(SocietyView &view, const Society &s, SocietyWorld &world, double now_years);
 void refresh_trade_geography(Society &s, SocietyWorld &world, const Species &species, double now);

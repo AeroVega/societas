@@ -251,7 +251,11 @@ struct Snapshot {
     //   Known (8 bits R8, Part 2 only): 0 = unknown land/sea, 64..255 = known inward ramp.
     std::vector<uint8_t> texture_known;
     uint64_t texture_known_key = 0;
-    std::shared_ptr<const KnownTileGrid> known_tiles;
+    // The terrain streamed up close: every land cell and its margin of sea (build_terrain_mask), whatever
+    // the people know. Built once for a planet's grid, so it is carried from snapshot to snapshot.
+    std::shared_ptr<const std::vector<uint8_t>> terrain_mask;
+    std::shared_ptr<const KnownTileGrid> terrain_tiles;
+    int terrain_grid_generation = -1;
 
     // Explanation of the watched cell (cell < 0 when none), computed on the
     // sim thread so the view never waits for it.

@@ -544,6 +544,30 @@ std::vector<uint8_t> build_known_mask(const HexGrid &grid, const std::vector<uin
     return mask;
 }
 
+std::vector<uint8_t> build_terrain_mask(const HexGrid &grid, const std::vector<float> &elevation, double sea_m) {
+    const int n = grid.cell_count();
+    std::vector<uint8_t> mask(static_cast<size_t>(n), 0);
+    if (n <= 0 || elevation.size() < static_cast<size_t>(n)) return mask;
+    std::queue<std::pair<int, int>> q;
+    for (int c = 0; c < n; ++c) {
+        if (elevation[static_cast<size_t>(c)] <= sea_m) continue;
+        mask[static_cast<size_t>(c)] = 255;
+        q.push({c, 0});
+    }
+    while (!q.empty()) {
+        const auto [c, ring] = q.front();
+        q.pop();
+        if (ring >= region::kTerrainMarginRings) continue;
+        for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
+            const int nb = grid.neighbor(e);
+            if (mask[static_cast<size_t>(nb)]) continue;
+            mask[static_cast<size_t>(nb)] = 255;
+            q.push({nb, ring + 1});
+        }
+    }
+    return mask;
+}
+
 namespace {
 
 int tile_grid_offset(int face, int level, int tx, int ty) {
