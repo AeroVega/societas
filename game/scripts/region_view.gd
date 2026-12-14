@@ -109,6 +109,9 @@ func _apply_globe_ground() -> void:
 func set_farm_layout(tex: Texture2D) -> void:
 	for m in [_material, _interior_material]:
 		m.set_shader_parameter("farm_layout", tex)
+	# Trees read the same layout, so none stand in a painted field.
+	for m in SceneryAssets.all_materials():
+		m.set_shader_parameter("farm_layout", tex)
 
 
 func set_people_look(tex: Texture2D) -> void:
