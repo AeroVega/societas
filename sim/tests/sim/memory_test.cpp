@@ -744,14 +744,19 @@ TEST_CASE("the opening remembers a moved river's flood, villages rise above the 
         return n;
     };
     const size_t sites = flood_sites();
+    // River crossings: a river now costs days to cross, so the opening's trade and history differ again,
+    // and a village that rose may have died out by year 580. Each that lives stands above the flood line.
+    size_t living = 0;
     for (const Mark &m : s.marks) {
         if (m.kind != MarkKind::OldVillage) continue;
         const Group *g = s.group(m.group);
-        REQUIRE(g != nullptr);
+        if (!g) continue;
+        ++living;
         CHECK(g->cell == m.cell);
         CHECK(g->above_flood());
     }
     REQUIRE(sites > 0);
+    REQUIRE(living > 0);
     // Generations later: the old sites are still there, the villages still above the flood line,
     // and floods since have found their granaries dry. (With rivers as trade routes, granaries
     // above the flood line keep food dry from about year 620, and the first flood the record tells

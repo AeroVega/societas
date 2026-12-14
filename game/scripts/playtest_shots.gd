@@ -4,6 +4,9 @@
 # Without --steps it runs the default tour below. Each step is a dictionary:
 #   {"shot": "name", "at": "largest"|"group:<id>"|"tier:<level>"|"far"|"latlon:<lat>,<lon>",
 #    "dist": 0.003, "heading": 0.35, "tilt": 40}
+#   {"advance": 120}                                                      run the simulation this many years, then pause
+#   "at": "crossing:<kind>[:<n>]" frames the n-th (0 first) largest river of that kind of crossing:
+#   any, ford, ferry, bridge or raft. {"crossings": "name"} prints every crossing the simulation has.
 #   {"pan": "name", "at": ..., "dist": ..., "px": [6, 0], "frames": 90}   steadiness while panning
 #   {"zoom": "name", "at": ..., "from": 0.0004, "frames": 120}            steadiness while zooming in
 # Steadiness: a fixed ground point is projected each frame. Its screen motion
@@ -59,10 +62,18 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 				print("PLAYTEST skip ", step.shot, " (no place)")
 				continue
 			await _frame_and_settle(at, float(step.get("dist", 0.003)), float(step.get("heading", 0.35)), float(step.get("tilt", 45.0)))
+			main.society_view.crossings._refresh()
+			for _i in 3:
+				await tree.process_frame
 			await _shoot(String(step.shot))
+			print("PLAYTEST drawn ", step.shot, " ", JSON.stringify(main.society_view.crossings.report))
 			_report.append({"shot": step.shot, "dist": main.rig.dist, "close": main.region_view.close,
 				"detail": main.region_view.detail_at(at), "tiles": main.region_view._active_nodes.size()})
 			print("PLAYTEST shot ", step.shot, " close ", main.region_view.close, " detail ", main.region_view.detail_at(at))
+		elif step.has("advance"):
+			await _advance(float(step.advance))
+		elif step.has("crossings"):
+			_print_crossings()
 		elif step.has("pan"):
 			await _steadiness(String(step.pan), step, false)
 		elif step.has("zoom"):
@@ -73,9 +84,63 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 	return 0
 
 
+# Runs the simulation on for `years` and pauses it again.
+func _advance(years: float) -> void:
+	var t0 := float(main.state.get("era_years", 0.0))
+	main.set_speed(main.part2_speed(30.0))
+	main.set_paused(false)
+	var deadline := Time.get_ticks_msec() + 600000
+	while float(main.state.get("era_years", 0.0)) - t0 < years and Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		if main.state.get("paused", false):
+			main.set_paused(false)
+	main.set_paused(true)
+	for _i in 10:
+		await tree.process_frame
+	print("PLAYTEST advanced ", float(main.state.get("era_years", 0.0)) - t0, " years")
+
+
+func _crossings_sorted(kind: String) -> Array:
+	var names := {"ford": 0, "ferry": 1, "bridge": 2, "raft": 3}
+	var list: Array = []
+	for c in main.sim.get_river_crossings():
+		if kind == "any" or int(c.kind) == int(names.get(kind, -1)):
+			list.append(c)
+	list.sort_custom(func(a, b): return float(a.flow_km3) * (1.0 + float(a.traffic)) > float(b.flow_km3) * (1.0 + float(b.traffic)))
+	return list
+
+
+func _print_crossings() -> void:
+	var counts := [0, 0, 0, 0]
+	for c in main.sim.get_river_crossings():
+		counts[int(c.kind)] += 1
+	print("PLAYTEST crossings ford ", counts[0], " ferry ", counts[1], " bridge ", counts[2], " raft ", counts[3])
+	for kind in ["bridge", "ferry", "raft", "ford"]:
+		var list := _crossings_sorted(kind)
+		for i in mini(3, list.size()):
+			var c: Dictionary = list[i]
+			var d: Vector3 = c.dir
+			print("PLAYTEST   ", kind, " #", i, " cell ", c.cell, " flow ", snappedf(float(c.flow_km3), 0.1), " km3 width ",
+				snappedf(float(c.width_m), 1.0), " m days ", snappedf(float(c.days), 0.01), " traffic ", snappedf(float(c.traffic), 1.0),
+				" busy ", c.busy, " latlon ", snappedf(rad_to_deg(asin(d.y)), 0.001), ",", snappedf(rad_to_deg(atan2(-d.z, d.x)), 0.001))
+
+
+func _resolve(at: String) -> Vector3:
+	if at.begins_with("crossing:"):
+		var parts := at.split(":")
+		var list := _crossings_sorted(parts[1] if parts.size() > 1 else "any")
+		var n := int(parts[2]) if parts.size() > 2 else 0
+		if n >= list.size():
+			return Vector3.ZERO
+		var c: Dictionary = list[n]
+		print("PLAYTEST crossing ", at, " cell ", c.cell, " kind ", c.kind, " flow ", snappedf(float(c.flow_km3), 0.1), " width ", snappedf(float(c.width_m), 1.0))
+		return c.dir
+	return _resolve_site(at)
+
+
 # Where a step looks: a settlement by rank or id, the largest, the settlement
 # farthest from the homeland, untouched land near home, or a latitude and longitude.
-func _resolve(at: String) -> Vector3:
+func _resolve_site(at: String) -> Vector3:
 	var groups: Array = main.sim.get_groups()
 	if groups.is_empty():
 		return Vector3.ZERO

@@ -2146,6 +2146,30 @@ Dictionary SimCore::hover_trade_route(const Vector2 &screen, const Transform3D &
     return out;
 }
 
+// kind: 0 ford, 1 ferry, 2 bridge, 3 raft crossing (CrossingKind). `dir` is the river cell's centre and `far` the
+// centre of a neighbouring cell on the far bank, so `far - dir` runs across the river there.
+Array SimCore::get_river_crossings() const {
+    Array out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    if (!snap || !snap->has_planet || !snap->grid) return out;
+    const core::HexGrid &grid = *snap->grid;
+    for (const core::RouteCrossing &c : snap->crossings) {
+        Dictionary d;
+        d["cell"] = c.cell;
+        d["dir"] = to_godot(grid.center(c.cell));
+        d["far"] = to_godot(grid.center(c.far));
+        d["kind"] = static_cast<int>(c.kind);
+        d["busy"] = c.busy;
+        d["traffic"] = c.traffic;
+        d["days"] = c.days;
+        d["group"] = c.group;
+        d["flow_km3"] = static_cast<double>(c.flow_km3);
+        d["width_m"] = core::crossings::river_width_m(c.flow_km3);
+        out.push_back(d);
+    }
+    return out;
+}
+
 Array SimCore::get_sea_landings() const {
     Array out;
     std::shared_ptr<TradeViewData> data;

@@ -805,6 +805,32 @@ void append_river_links(Ctx &x, RiverWater &water) {
     }
 }
 
+}  // namespace
+
+// Ferries and bridges by river cell. A village that keeps boats runs a ferry at the river cell it
+// stands on, or at the neighbouring river cell with the most water.
+CrossingServices services_of(const Society &s, SocietyWorld &world) {
+    CrossingServices out;
+    const Drainage &d = world.drainage();
+    const HexGrid &grid = world.grid();
+    auto can_cross = [&](int c) { return d.land[c] && !d.lake[c] && d.river(c) && d.receiver[c] >= 0; };
+    for (const Group &g : s.groups) {
+        if (g.survival.mobile() || !has_river_boats(g)) continue;
+        int at = can_cross(g.cell) ? g.cell : -1;
+        if (at < 0)
+            for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
+                const int k = grid.neighbor(e);
+                if (can_cross(k) && (at < 0 || d.flow_km3[k] > d.flow_km3[at] || (d.flow_km3[k] == d.flow_km3[at] && k < at))) at = k;
+            }
+        if (at >= 0) out.emplace(at, CrossingKind::Ferry);
+    }
+    for (const Bridge &b : s.bridges)
+        if (b.cell >= 0 && b.cell < d.cells && d.river(b.cell) && !d.lake[b.cell]) out[b.cell] = CrossingKind::Bridge;
+    return out;
+}
+
+namespace {
+
 bool path_passable(Ctx &x, const Route &r, RiverWater &water) {
     const Group *from = x.s.group(r.from), *to = x.s.group(r.to);
     if (!from || !to || r.path.empty() || r.path.front() != from->cell || r.path.back() != to->cell ||
@@ -1716,7 +1742,7 @@ void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std
                 if (wet_c && !wet_k) l.port_b = k;
             } else {
                 l.modes.push_back(TravelMode::Land);
-                l.land += d;
+                l.land += d;  // a step across a river carries the days of crossing it (trade_step)
             }
         }
         if (sea_only && l.sea <= 0.0) continue;
@@ -1753,9 +1779,13 @@ void build_links(Ctx &x) {
         const People *p = s.people_of(g.people);
         sails.push_back(p && p->sail_since >= 0.0 && x.world.land(g.cell).coast ? 1 : 0);
     }
+    // The search charges a river crossing at the ferries and bridges there are now.
+    const CrossingServices services = services_of(s, x.world);
+    x.world.set_crossing_services(&services);
     append_surface_links(x, sources, std::vector<uint8_t>(sources.size(), 0), false);
     if (std::any_of(sails.begin(), sails.end(), [](uint8_t sail) { return sail != 0; }))
         append_surface_links(x, sources, sails, true);
+    x.world.set_crossing_services(nullptr);
 }
 
 namespace {
@@ -1773,6 +1803,70 @@ std::string place_of_group(const Society &s, int32_t id) {
 }
 
 }  // namespace
+
+// A people that can gather the labour builds a bridge where goods have crossed a river by ferry or raft
+// in numbers that warrant it (most traffic first, a couple a year at most).
+void build_bridges(Ctx &x) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    const Drainage &d = world.drainage();
+    const CrossingServices services = services_of(s, world);
+    const double cell_km = std::sqrt(4.0 * kPi / world.grid().cell_count()) * world.radius_km();
+    std::map<int32_t, double> traffic;
+    for (const Route &r : s.routes) {
+        if (r.sent_last <= 0.0) continue;
+        for (const RiverCrossing &c : world.crossings_along(r.path, r.modes, &services))
+            if (c.kind == CrossingKind::Raft || c.kind == CrossingKind::Ferry) traffic[c.cell] += r.sent_last;
+    }
+    std::vector<std::pair<double, int32_t>> wanted;
+    for (const auto &[cell, goods] : traffic) {
+        const bool ferried = services.count(cell) != 0;
+        if (goods >= (ferried ? crossings::kBridgeTrafficFerry : crossings::kBridgeTrafficRaft)) wanted.emplace_back(-goods, cell);
+    }
+    std::sort(wanted.begin(), wanted.end());
+    int built = 0;
+    for (const auto &[neg_goods, cell] : wanted) {
+        if (built >= crossings::kBridgesAYear) break;
+        if (std::any_of(s.bridges.begin(), s.bridges.end(), [&](const Bridge &b) { return b.cell == cell; })) continue;
+        const bool great = d.flow_km3[cell] >= crossings::kGreatBridgeKm3;
+        const Group *builder = nullptr;
+        for (const Group &g : s.groups) {
+            if (g.survival.mobile() || g.population < crossings::kBridgeWorkers || g.econ.timber_met < kUpkeepMet) continue;
+            if (world.distance_km(g.cell, cell) > crossings::kBridgeReachCells * cell_km) continue;
+            const People *p = s.people_of(g.people);
+            if (!p || p->culture.coordination < (great ? crossings::kGreatBridgeCoordination : crossings::kBridgeCoordination)) continue;
+            if (great && p->culture.polity == culture::Polity::Bands) continue;
+            if (!builder || g.population > builder->population) builder = &g;
+        }
+        if (!builder) continue;
+        const bool ferried = services.count(cell) != 0;
+        const double was = world.crossing_days(cell, ferried ? CrossingKind::Ferry : CrossingKind::Raft);
+        Bridge b;
+        b.cell = cell;
+        b.group = builder->id;
+        b.people = builder->people;
+        b.years = x.now;
+        RecordEntry e;
+        e.years = x.now;
+        e.kind = RecordKind::Trade;
+        e.title = sentence(who(x, builder->people)) + " bridge the river near " + builder->place;
+        e.text = "Near " + builder->place + " " + who(x, builder->people) + " raise a " + (great ? "great " : "") +
+                 "bridge of timber over a river about " + thousands(std::round(crossings::river_width_m(d.flow_km3[cell]))) +
+                 " metres wide.";
+        e.cause = "Goods worth " + thousands(std::round(-neg_goods)) + " a year had to cross by " + (ferried ? "ferry" : "raft") +
+                  ", taking " + thousands(std::round(was * 10.0) / 10.0) + " days each time, and " + who(x, builder->people) +
+                  " had the labour and the timber to build.";
+        e.effect = "The crossing takes hours now, so traders come this way rather than another.";
+        e.next = "Roads and goods will gather here while the river keeps its course.";
+        e.has_place = true;
+        e.place = world.grid().center(cell);
+        e.people = builder->people;
+        b.record = s.add(e).id;
+        notify(x, kInterruptCulture, e.title, true, e.place, -1);
+        s.bridges.push_back(b);
+        ++built;
+    }
+}
 
 void yearly_trade(Ctx &x) {
     Society &s = x.s;
@@ -1876,7 +1970,9 @@ void yearly_trade(Ctx &x) {
         p.sail_record = s.add(e).id;
         notify(x, kInterruptPeople, e.title, true, e.place, -1);
     }
-    // The network for the year ahead; open routes are laid on it again as they next carry.
+    // Bridges where the traffic warrants them, then the network for the year ahead; open routes are
+    // laid on it again as they next carry.
+    build_bridges(x);
     build_links(x);
     // Salt between peoples, from the salt that went between their villages last year.
     for (People &p : s.peoples) p.salt_traded = false;
@@ -2004,6 +2100,57 @@ void yearly_trade(Ctx &x) {
 }
 
 }  // namespace detail
+
+CrossingServices crossing_services(const Society &s, SocietyWorld &world) { return detail::services_of(s, world); }
+
+std::vector<RouteCrossing> route_crossings(const Society &s, SocietyWorld &world) {
+    const Drainage &d = world.drainage();
+    const HexGrid &grid = world.grid();
+    const CrossingServices services = detail::services_of(s, world);
+    std::map<int32_t, RouteCrossing> by_cell;
+    auto far_of = [&](int cell) {
+        for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e)
+            if (d.land[grid.neighbor(e)] && river_bank(d, grid, cell, grid.neighbor(e)) == 2) return grid.neighbor(e);
+        return -1;
+    };
+    for (const Route &r : s.routes) {
+        if (!r.open) continue;
+        for (size_t i = 0; i + 1 < r.path.size() && i < r.modes.size(); ++i) {
+            if (r.modes[i] != TravelMode::Land) continue;
+            const int cell = river_crossing_cell(d, grid, r.path[i], r.path[i + 1]);
+            if (cell < 0) continue;
+            auto [it, fresh] = by_cell.try_emplace(cell);
+            RouteCrossing &c = it->second;
+            if (fresh) {
+                c.cell = cell;
+                c.far = cell == r.path[i] ? r.path[i + 1] : r.path[i];
+                c.kind = world.crossing_kind(cell, &services);
+                c.days = world.crossing_days(cell, c.kind);
+                c.flow_km3 = d.flow_km3[cell];
+            }
+            c.busy = c.busy || (r.carried_bits & 1u) != 0;
+            c.traffic += r.sent + r.sent_last;
+        }
+    }
+    for (const Bridge &b : s.bridges) {
+        if (b.cell < 0 || b.cell >= d.cells || !d.river(b.cell) || d.lake[b.cell]) continue;
+        auto [it, fresh] = by_cell.try_emplace(b.cell);
+        RouteCrossing &c = it->second;
+        if (fresh) {
+            c.cell = b.cell;
+            c.far = far_of(b.cell);
+            c.days = crossings::kBridgeDays;
+            c.flow_km3 = d.flow_km3[b.cell];
+        }
+        c.kind = CrossingKind::Bridge;
+        c.group = b.group;
+    }
+    std::vector<RouteCrossing> out;
+    out.reserve(by_cell.size());
+    for (auto &[cell, c] : by_cell)
+        if (c.far >= 0) out.push_back(c);
+    return out;
+}
 
 void refresh_trade_geography(Society &s, SocietyWorld &world, const Species &species, double now) {
     detail::Ctx x{s, world, const_cast<Species &>(species), {}, now};

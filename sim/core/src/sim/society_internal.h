@@ -159,6 +159,8 @@ std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *
 void build_links(Ctx &x);
 void seasonal_trade(Ctx &x);
 void yearly_trade(Ctx &x);
+void build_bridges(Ctx &x);  // a people with the labour bridges a river where goods cross by ferry or raft
+CrossingServices services_of(const Society &s, SocietyWorld &world);
 
 // Knowledge travels (culture.cpp): practices, language, belief and political organization.
 double culture_land(SocietyWorld &world, const Group &g);  // the land a group works, with its practices
