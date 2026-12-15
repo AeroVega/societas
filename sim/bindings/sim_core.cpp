@@ -341,6 +341,7 @@ void SimCore::_bind_methods() {
                                   "near_plane", "px", "ray_origin", "ray_dir", "ray_angle"),
                          &SimCore::hover_trade_route);
     ClassDB::bind_method(D_METHOD("get_sea_landings"), &SimCore::get_sea_landings);
+    ClassDB::bind_method(D_METHOD("get_river_crossings"), &SimCore::get_river_crossings);
     ClassDB::bind_method(D_METHOD("harbour_bearings", "site_dir", "planet_km", "max_km"), &SimCore::harbour_bearings);
     ClassDB::bind_method(D_METHOD("get_trade_road_edges"), &SimCore::get_trade_road_edges);
     ClassDB::bind_method(D_METHOD("build_territory_meshes", "center", "radius_km", "exaggeration", "detail", "lift",
@@ -492,7 +493,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("knows_place", "dir"), &SimCore::knows_place);
     ClassDB::bind_method(D_METHOD("known_detail_at", "dir"), &SimCore::known_detail_at);
     ClassDB::bind_method(D_METHOD("nearest_known_place", "dir"), &SimCore::nearest_known_place);
-    ClassDB::bind_method(D_METHOD("tile_known_state", "face", "level", "tx", "ty"), &SimCore::tile_known_state);
+    ClassDB::bind_method(D_METHOD("tile_terrain_state", "face", "level", "tx", "ty"), &SimCore::tile_terrain_state);
     ClassDB::bind_method(D_METHOD("select_terrain_tiles", "cam_pos", "cam_dist", "frustum_planes", "use_frustum",
                                   "split_factor", "disp_margin"),
                          &SimCore::select_terrain_tiles);
@@ -4364,11 +4365,11 @@ Vector3 SimCore::nearest_known_place(const Vector3 &dir) const {
     return best >= 0 ? to_godot(s.grid->center(best)) : dir.normalized();
 }
 
-int SimCore::tile_known_state(int face, int level, int tx, int ty) const {
+int SimCore::tile_terrain_state(int face, int level, int tx, int ty) const {
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     const core::Snapshot &s = *snap;
-    if (!s.known_tiles) return 0;
-    return static_cast<int>(s.known_tiles->tile_state(face, level, tx, ty));
+    if (!s.terrain_tiles) return 0;
+    return static_cast<int>(s.terrain_tiles->tile_state(face, level, tx, ty));
 }
 
 Dictionary SimCore::select_terrain_tiles(const Vector3 &cam_pos, double cam_dist, const Array &frustum_planes,
@@ -4376,7 +4377,7 @@ Dictionary SimCore::select_terrain_tiles(const Vector3 &cam_pos, double cam_dist
     Dictionary out;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     const core::Snapshot &s = *snap;
-    if (!s.has_planet || !s.known_tiles) return out;
+    if (!s.has_planet || !s.terrain_tiles) return out;
     std::array<std::array<double, 4>, 6> planes{};
     const bool frust = use_frustum && frustum_planes.size() == 6;
     if (frust) {
@@ -4387,7 +4388,7 @@ Dictionary SimCore::select_terrain_tiles(const Vector3 &cam_pos, double cam_dist
         }
     }
     const std::vector<core::SelectedTile> selected =
-        core::select_terrain_tiles(*s.known_tiles, to_core(cam_pos), cam_dist, planes, frust, split_factor,
+        core::select_terrain_tiles(*s.terrain_tiles, to_core(cam_pos), cam_dist, planes, frust, split_factor,
                                    disp_margin);
     const int64_t count = static_cast<int64_t>(selected.size());
     PackedInt32Array faces, levels, txs, tys;
@@ -4420,11 +4421,11 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     Dictionary out;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     const core::Snapshot &s = *snap;
-    if (!s.has_planet || !s.grid || side < 3 || side > 256) return out;
+    if (!s.has_planet || !s.grid || !s.terrain_mask || side < 3 || side > 256) return out;
     const core::TerrainTileKey key{face, level, tx, ty};
     const double R = s.params.radius_km;
     const double sea = s.params.ocean_level_m;
-    const core::TerrainTile tile = core::build_terrain_tile(*s.grid, s.elevation, s.texture_known, s.config.seed, R,
+    const core::TerrainTile tile = core::build_terrain_tile(*s.grid, s.elevation, *s.terrain_mask, s.config.seed, R,
                                                             sea, exaggeration, key, side);
     auto cached = std::make_shared<CachedTileHeights>();
     cached->seed = s.config.seed;

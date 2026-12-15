@@ -15,6 +15,7 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabl
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
 
+global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
 uniform float drift = 1.0;   // 0 holds the billows still (reduced motion)
 uniform float width = 0.016; // a puff's radius at the vent (globe radii)
 
@@ -37,7 +38,7 @@ void vertex() {
 	vec3 c_view = (VIEW_MATRIX * vec4(centre, 1.0)).xyz;
 	VERTEX = c_view + vec3(VERTEX.xy * 2.0 * r, 0.0);
 	v_uv = UV * 2.0 - 1.0;
-	vec3 up = normalize(base);
+	vec3 up = normalize(base + u_world_origin);
 	v_up_view = normalize((VIEW_MATRIX * vec4(up, 0.0)).xyz);
 	v_sun_view = normalize((VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz);
 	v_day = mix(1.0, smoothstep(-0.15, 0.18, dot(up, sun_dir)), day_night);

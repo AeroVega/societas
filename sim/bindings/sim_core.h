@@ -148,7 +148,7 @@ public:
     bool knows_place(const godot::Vector3 &dir) const;
     double known_detail_at(const godot::Vector3 &dir) const;
     godot::Vector3 nearest_known_place(const godot::Vector3 &dir) const;
-    int tile_known_state(int face, int level, int tx, int ty) const;
+    int tile_terrain_state(int face, int level, int tx, int ty) const;
     godot::Dictionary select_terrain_tiles(const godot::Vector3 &cam_pos, double cam_dist,
                                            const godot::Array &frustum_planes, bool use_frustum,
                                            double split_factor, double disp_margin) const;
@@ -311,6 +311,8 @@ public:
                                           double near_plane, double px, const godot::Vector3 &ray_origin,
                                           const godot::Vector3 &ray_dir, double ray_angle) const;
     godot::Array get_sea_landings() const;
+    // River crossings (sim/crossings.h): where open routes cross a river and every bridge, as the simulation has them.
+    godot::Array get_river_crossings() const;
     godot::PackedFloat32Array harbour_bearings(const godot::Vector3 &site_dir, double planet_km, double max_km) const;
     godot::Array get_trade_road_edges() const;
     godot::Dictionary build_territory_meshes(const godot::Vector3 &center, double radius_km, double exaggeration,

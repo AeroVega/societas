@@ -9,6 +9,8 @@ signal snapshot_applied(state: Dictionary)
 
 var sim: RefCounted
 var globe: Globe
+# Everything drawn on the planet, moved so the camera works near the origin (CameraRig.world_origin).
+var world_root: Node3D
 var rig: CameraRig
 var sun_light: DirectionalLight3D
 var world_env: WorldEnvironment
@@ -157,27 +159,30 @@ func _ready() -> void:
 		add_child(label)
 		return
 	_setup_environment()
+	world_root = Node3D.new()
+	world_root.name = "World"
+	add_child(world_root)
 	globe = Globe.new()
 	globe.name = "Globe"
-	add_child(globe)
+	world_root.add_child(globe)
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	add_child(rig)
 	rig.setup(self)
 	moon_view = load("res://scripts/moon_view.gd").new()
 	moon_view.name = "MoonView"
-	add_child(moon_view)
+	world_root.add_child(moon_view)
 	event_view = load("res://scripts/event_view.gd").new()
 	event_view.name = "EventView"
-	add_child(event_view)
+	world_root.add_child(event_view)
 	event_view.setup(self)
 	region_view = RegionView.new()
 	region_view.name = "RegionView"
-	add_child(region_view)
+	world_root.add_child(region_view)
 	region_view.setup(self)
 	society_view = SocietyView.new()
 	society_view.name = "SocietyView"
-	add_child(society_view)
+	world_root.add_child(society_view)
 	society_view.setup(self)
 	_apply_view_settings()
 	templates = Game.templates
@@ -643,7 +648,7 @@ func _on_named(species_name: String) -> void:
 func toggle_region_view() -> void:
 	if not locked():
 		return
-	if region_view.close:
+	if region_view.low:
 		rig.fly_to(rig.target, PLANET_DIST)
 	else:
 		come_down(false)
@@ -653,14 +658,14 @@ const PLANET_DIST := 0.75   # the planet view G flies out to (globe radii above 
 const LAND_DIST := 0.075    # the view of the land a flight comes down to
 
 
-# Down to the homeland's land (or the place looked at, when it is on the land),
-# by a flight or, `instant`, a cut. Returns false before the land is known.
+# Down to the land looked at (known or not), or the nearest known land when the view is
+# over open sea, by a flight or, `instant`, a cut. Returns false before the land is known.
 func come_down(instant := false, at := Vector3.ZERO) -> bool:
 	if not locked() or not region_view.build(state):
 		return false
 	var to := at
 	if to == Vector3.ZERO:
-		to = rig.target if region_view.detail_at(rig.target) > 0.45 else sim.nearest_known_place(rig.target)
+		to = rig.target if region_view.terrain_at(rig.target) else sim.nearest_known_place(rig.target)
 	if instant:
 		rig.frame(to, LAND_DIST, rig.heading)
 		region_view.ensure_ready_sync()
@@ -1502,7 +1507,7 @@ func _update_sun() -> void:
 # Synchronizes the real DirectionalLight3D sun, zoom-adaptive SSAO/shadow cascades,
 # and global shader uniforms (u_camera_altitude, u_zoom_blend, u_planet_time).
 func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
-	var altitude := maxf(rig.camera.global_position.length() - 1.0, 0.0015)
+	var altitude := maxf(rig.eye().length() - 1.0, 0.0015)
 	var zoom_blend := clampf(smoothstep(0.06, 0.55, altitude), 0.0, 1.0)
 	RenderingServer.global_shader_parameter_set("u_camera_altitude", altitude)
 	RenderingServer.global_shader_parameter_set("u_zoom_blend", zoom_blend)
@@ -1793,7 +1798,7 @@ func _focus_at(screen_pos: Vector2) -> void:
 		if info.has("site"):
 			rig.fly_to(info.site, minf(0.00004, rig._target_dist))
 			return
-	if locked() and not region_view.close and sim.knows_place(dir):
+	if locked() and not region_view.low and region_view.terrain_at(dir):
 		come_down(false, dir)
 		return
 	rig.fly_to(dir, rig._target_dist, 0.6)

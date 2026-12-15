@@ -605,6 +605,21 @@ void Society::save_appendix(ByteWriter &w) const {
     save_finds(w);
     save_reach(w);
     save_towns(w);
+    save_bridges(w);
+}
+
+void Society::save_bridges(ByteWriter &w) const {
+    w.put(static_cast<uint32_t>(bridges.size()));
+    for (const Bridge &b : bridges) b.save(w);
+}
+
+bool Society::load_bridges(ByteReader &r, int cells) {
+    uint32_t count = 0;
+    if (!r.get(count) || count > static_cast<uint32_t>(std::max(cells, 0))) return false;
+    bridges.assign(count, Bridge{});
+    for (Bridge &b : bridges)
+        if (!b.load(r, cells)) return false;
+    return true;
 }
 
 void Society::save_towns(ByteWriter &w) const {
@@ -856,6 +871,10 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
     }
     if (version >= 30 && !load_towns(r, cells)) {
         error = "corrupt towns";
+        return false;
+    }
+    if (version >= 31 && !load_bridges(r, cells)) {
+        error = "corrupt bridges";
         return false;
     }
     towns_quiet = version < 30;
@@ -1408,7 +1427,66 @@ double SocietyWorld::trade_step(int from, int e, bool sail) {
         if (elevation_[c] > sea_) return travel(c);
         return sail ? economy::kSailDays : std::numeric_limits<double>::infinity();
     };
-    return 0.5 * (days(from) + days(to)) * grid_->neighbor_distance(e) * radius_km_ / cell_km_;
+    return 0.5 * (days(from) + days(to)) * grid_->neighbor_distance(e) * radius_km_ / cell_km_ + crossing_extra(from, to);
+}
+
+// River crossings: a ford where the river is shallow and narrow enough to wade, a bridge or a ferry
+// where a people built or keeps one, and a makeshift raft crossing where neither is (sim/crossings.h).
+CrossingKind SocietyWorld::crossing_kind(int cell, const CrossingServices *services) const {
+    if (services) {
+        const auto it = services->find(cell);
+        if (it != services->end() && it->second == CrossingKind::Bridge) return CrossingKind::Bridge;
+    }
+    const int to = drainage_.receiver[cell];
+    if (to >= 0 && drainage_.flow_km3[cell] < crossings::kFordMaxKm3) {
+        const RiverReach reach = river_reach(drainage_, elevation_, cell, std::max(1.0, distance_km(cell, to)), 1.0);
+        if (reach.depth_m > 0.0 && reach.depth_m < crossings::kFordDepthM) return CrossingKind::Ford;
+    }
+    if (services) {
+        const auto it = services->find(cell);
+        if (it != services->end()) return it->second;
+    }
+    return CrossingKind::Raft;
+}
+
+double SocietyWorld::crossing_days(int cell, CrossingKind kind) const {
+    switch (kind) {
+        case CrossingKind::Ford: return crossings::kFordDays;
+        case CrossingKind::Bridge: return crossings::kBridgeDays;
+        case CrossingKind::Ferry: return crossings::kFerryDays;
+        default: break;
+    }
+    const double flow = std::max(static_cast<double>(drainage_.flow_km3[cell]), crossings::kRaftRefKm3);
+    double days = crossings::kRaftDays + crossings::kRaftPerDecade * std::log10(flow / crossings::kRaftRefKm3);
+    const int to = drainage_.receiver[cell];
+    if (to >= 0 && river_reach(drainage_, elevation_, cell, std::max(1.0, distance_km(cell, to)), 1.0).passage == RiverPassage::Rapids)
+        days += crossings::kRaftRapidsDays;
+    return days;
+}
+
+double SocietyWorld::crossing_extra(int from, int to) const {
+    const int cell = river_crossing_cell(drainage_, *grid_, from, to);
+    if (cell < 0) return 0.0;
+    auto it = crossing_days_.find(cell);
+    if (it == crossing_days_.end()) it = crossing_days_.emplace(cell, crossing_days(cell, crossing_kind(cell, services_))).first;
+    return it->second;
+}
+
+std::vector<RiverCrossing> SocietyWorld::crossings_along(const std::vector<int32_t> &path, const std::vector<TravelMode> &modes,
+                                                         const CrossingServices *services) const {
+    std::vector<RiverCrossing> out;
+    for (size_t i = 0; i + 1 < path.size(); ++i) {
+        if (i >= modes.size() || modes[i] != TravelMode::Land) continue;
+        const int cell = river_crossing_cell(drainage_, *grid_, path[i], path[i + 1]);
+        if (cell < 0 || (!out.empty() && out.back().cell == cell)) continue;
+        RiverCrossing c;
+        c.at = static_cast<int32_t>(cell == path[i] ? i : i + 1);
+        c.cell = cell;
+        c.kind = crossing_kind(cell, services);
+        c.days = crossing_days(cell, c.kind);
+        out.push_back(c);
+    }
+    return out;
 }
 
 const std::vector<int32_t> &SocietyWorld::trade_search(const std::vector<int32_t> &sources, const std::vector<uint8_t> &sails,
@@ -2964,6 +3042,7 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     // The world it was drawn from: shaped land, salt laid bare, a moved river
     // or another planet rebuild it, between seasons too.
     key = hash64(key ^ world.generation() * 0x94D049BB133111EBull);
+    key = hash64(key ^ static_cast<uint64_t>(s.bridges.size()) * 0xBF58476D1CE4E5B9ull ^ static_cast<uint64_t>(s.routes.size()) << 8);
     for (const Group &g : s.groups) key = hash64(key ^ static_cast<uint64_t>(g.cell) * 31u ^ static_cast<uint64_t>(g.way));
     key |= 1u;  // never 0, the empty view's key
     if (key == v.key && !v.cells.empty()) return;
@@ -3036,6 +3115,27 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
             v.rivers.push_back(rv);
         }
     }
+    v.crossings = route_crossings(s, world);
+    // The land beyond what the people know still has its rivers, at a normal flow: the player may go and see.
+    if (v.natural_generation != static_cast<int64_t>(world.generation())) {
+        v.natural_generation = static_cast<int64_t>(world.generation());
+        v.natural.clear();
+        for (int c = 0; c < grid.cell_count(); ++c) {
+            if (!d.land[c] || !(d.river(c) || d.lake[c]) || d.receiver[c] < 0) continue;
+            SocietyView::River rv;
+            rv.cell = c;
+            rv.to = d.receiver[c];
+            rv.flow_km3 = d.flow_km3[c];
+            rv.passage = river_reach(d, world.elevation(), c, world.distance_km(c, rv.to), 1.0).passage;
+            v.natural.push_back(rv);
+        }
+    }
+    for (const SocietyView::River &rv : v.natural)
+        if (!std::binary_search(v.cells.begin(), v.cells.end(), rv.cell)) v.rivers.push_back(rv);
+    // By cell, so the planet's rivers keep one order (and the view one geometry key, and no rebuild of every
+    // course) while the known land grows and rivers pass from natural to known.
+    std::sort(v.rivers.begin(), v.rivers.end(),
+              [](const SocietyView::River &a, const SocietyView::River &b) { return a.cell < b.cell; });
     for (const Group &g : s.groups) {
         const auto it = std::lower_bound(v.cells.begin(), v.cells.end(), g.cell);
         if (it == v.cells.end() || *it != g.cell) continue;

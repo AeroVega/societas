@@ -31,9 +31,51 @@ render_mode cull_disabled, depth_draw_opaque;
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
 
+// Trees give way to the fields the ground paints (farmland.gdshaderinc): the
+// same district record, holding radius and cultivated margin, without the
+// strip pattern. Only the instance's own district is asked.
+uniform sampler2D farm_layout : filter_nearest, repeat_disable;
+
+vec4 field_record(int i) {
+	return texelFetch(farm_layout, ivec2(i % 1024, i / 1024), 0);
+}
+
+bool in_painted_field(vec3 up, int c) {
+	if (c < 0 || textureSize(farm_layout, 0).x < 2) return false;
+	vec4 lookup = field_record(c / 4);
+	int m = c % 4;
+	int index = int(m == 0 ? lookup.x : (m == 1 ? lookup.y : (m == 2 ? lookup.z : lookup.w)));
+	if (index == 0) return false;
+	float radius = radius_m * 0.001;
+	vec4 district = field_record(index);
+	float distance_km = length(up - district.xyz) * radius;
+	float reach = district.w;
+	if (distance_km >= reach) return false;
+	float worked = max(fetch_g(c).g, fetch_herds(c));
+	if (worked <= 0.0) return false;
+	vec4 site = field_record(index + 1);
+	vec4 axis = field_record(index + 2);
+	vec3 delta = (up - site.xyz) * radius;
+	float d = length(delta);
+	if (d <= site.w) return false;
+	vec2 q = vec2(dot(delta, axis.xyz), dot(delta, cross(site.xyz, axis.xyz)));
+	float seed = float(c % 997) * 0.083;
+	float pocket = value_noise(vec3(q * 0.39, seed));
+	float fold = value_noise(vec3(q * 1.08, seed + 4.2));
+	float valley = value_noise(vec3(q * vec2(0.145, 0.32), seed + 9.1));
+	float suitability = 0.43 * pocket + 0.21 * fold + 0.44 * worked + 0.48 * valley - 0.04;
+	suitability -= 0.40 * distance_km / reach + 0.49 * d / reach;
+	suitability = max(suitability, 0.75 * (1.0 - smoothstep(0.2, 1.8, d)));
+	float yard = site.w * (1.0 + 0.38 * value_noise(vec3(q * 16.0, seed)));
+	float edge = smoothstep(yard, yard + 0.015, d)
+		* (1.0 - smoothstep(0.47 + 0.34 * valley, 0.77 + 0.23 * pocket, distance_km / reach));
+	return suitability >= 0.06 && edge > 0.05;
+}
+
 global uniform float u_camera_altitude;
 global uniform float u_zoom_blend;
 global uniform float u_planet_time;
+global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
 
 uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
 uniform int kind = 0;                 // 0 plants, 1 buildings, 2 roads, 3 stone and wood, 4 moored boats, 5 trade boats, 6 opening, 7 ground cover
@@ -51,6 +93,12 @@ uniform sampler2D people_look : source_color, filter_nearest, repeat_disable;
 instance uniform float lod_near = 0.0;
 instance uniform float lod_far = 100.0;
 instance uniform bool foliage_range = false;
+// foliage_range measures from the instance's direction on the unit sphere; the land is drawn exaggerated, so on
+// high ground that distance counts the drawn height as well. The fine scenery (scenery_view.gd FINE_SPECS)
+// measures to the instance itself.
+instance uniform bool true_range = false;
+// A multiplier on the instance's size (the fine tree cards stand a little larger, so a stand's crowns merge into a canopy).
+instance uniform float grow = 1.0;
 instance uniform vec2 foliage_blend = vec2(0.0);
 instance uniform float fade_out = 0.0;
 // A far tree card thins out between these distances (world units; 0 = never): the
@@ -106,11 +154,11 @@ void vertex() {
 	v_age = fract(ic.w);
 	v_seed = ((v_flags & (FOOD | STYLED)) != 0) ? fract(ic.z) : ic.z;
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	v_up = normalize(origin);
+	v_up = normalize(origin + u_world_origin);
 	// Scenery tiles are indexed on the sphere. Use the same distance here and
 	// give each instance a stable switch point, shared by its two LODs.
 	// The main camera, not the current one: in the sun's shadow pass the camera is the light, and the bands would hide every caster.
-	float cam_d = distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz, foliage_range ? v_up : origin);
+	float cam_d = distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz + u_world_origin, (foliage_range && !true_range) ? v_up : origin + u_world_origin);
 	vec2 jitter = foliage_blend * (2.0 * hash11(v_seed + 0.37) - 1.0);
 	float near_d = lod_near + jitter.x;
 	float far_d = lod_far + jitter.y;
@@ -132,6 +180,10 @@ void vertex() {
 			if (v_seed < woodland_clearance(fields, population, pockets)) {
 				scale = 0.0;
 			}
+		}
+		// A few hedgerow trees stay on a field's margins; none stand in the crop.
+		if (scale > 0.0 && fract(v_seed * 13.7) > 0.03 && in_painted_field(v_up, cell)) {
+			scale = 0.0;
 		}
 	}
 	v_people = -1;
@@ -209,7 +261,7 @@ void vertex() {
 		}
 		// Sprint 14: no scale by the camera's height. A model keeps its size on the land at every
 		// zoom (they grew up to 2.4 times from afar before, so places outgrew the trees and fields).
-		VERTEX *= scale;
+		VERTEX *= scale * grow;
 		v_normal_ws = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	}
 }

@@ -69,6 +69,7 @@ var _river_clock := 0.0
 var river_passage_key := 0
 var _settle_key := ""
 var _settle_ms := 0
+var _symbol_km := 0.0              # the planet radius the symbols' near fades were last set for (map_symbols.gd)
 var _voices_ms := 0
 # Sprint 7.
 const PEOPLE_COLOURS := [Color(0.95, 0.76, 0.31), Color(0.31, 0.77, 0.85), Color(0.84, 0.36, 0.69), Color(0.91, 0.45, 0.23),
@@ -89,6 +90,8 @@ var _family := preload("res://scripts/ui/flame_map.gd").new()
 var _wind_path := preload("res://scripts/ui/wind_path.gd").new()
 var _overlay: Control              # names and voices, laid out on the screen over their places
 var _names: Array = []             # [{label: Label, anchor: Vector3, weight: float}]
+var glyphs := MapGlyphs.new()                  # the land's hand-inked trees, peaks, dunes and waves for the high views
+var _place_names := SettlementLabels.new()   # towns', cities' and (close in) villages' names on the map
 var _route_key := ""
 var _route_fast_key := ""
 var _route_contacts_ref: Array = []
@@ -231,6 +234,7 @@ var _route_mat: ShaderMaterial
 var _settlement_mat: ShaderMaterial
 var _marks_mat: ShaderMaterial
 var trade: TradeView               # sprint 11: goods routes and boats
+var crossings: CrossingView        # where routes cross rivers: fords, ferries and bridges
 var places: PlacesView             # sprint 13: the villages, harbours, roads and ruins as models
 var people_look := PeopleLook.new() # each people's colours and forms, and the textures the shaders read (people_look.gd)
 const CLUSTER_W := 256                  # cluster_look: per settlement instance (snapshot group order), wall then roof colour
@@ -329,10 +333,15 @@ func setup(main_node: Node) -> void:
 	_wind_path.setup(self)
 	_overlay.add_child(_family)
 	_family.setup(self)
+	_place_names.setup(self, _overlay)
 	# Sprint 11: goods on the move, and boats.
 	trade = TradeView.new()
 	add_child(trade)
 	trade.setup(main, self)
+	# River crossings: the fords, ferries and bridges the simulation says the routes use.
+	crossings = CrossingView.new()
+	add_child(crossings)
+	crossings.setup(main, self)
 	# Sprint 13: places and the land's scenery drawn with models made in Blender.
 	places = PlacesView.new()
 	add_child(places)
@@ -343,6 +352,8 @@ func setup(main_node: Node) -> void:
 	scenery = SceneryView.new()
 	add_child(scenery)
 	scenery.setup(main)
+	add_child(glyphs)
+	glyphs.setup(main, self)
 	apply_quality()
 
 
@@ -426,6 +437,8 @@ func clear() -> void:
 	_voice_key_seen = -1
 	if trade:
 		trade.clear()
+	if crossings:
+		crossings.clear()
 	people_look.clear()
 	if places:
 		places.clear()
@@ -538,7 +551,7 @@ func _process(delta: float) -> void:
 		return
 	var t0 := Time.get_ticks_usec()
 	_update_river_window()
-	if main.region_view.close and not river_mask.is_empty() and not main.state.get("paused", true) and not UiMotion.reduced():
+	if main.region_view.low and not river_mask.is_empty() and not main.state.get("paused", true) and not UiMotion.reduced():
 		_river_clock = fposmod(_river_clock + delta, TAU / (48.0 * 0.01))
 		main.region_view.set_river_flow_time(_river_clock)
 	_frame()
@@ -584,6 +597,9 @@ func _frame() -> void:
 func apply_quality() -> void:
 	var rs := GraphicsQuality.range_scale()
 	var pkm := _planet_km()
+	if _settlement_mat != null and not is_equal_approx(pkm, _symbol_km):
+		_symbol_km = pkm
+		MapSymbols.apply(_settlement_mat, pkm)
 	if _marks_mat != null:
 		_marks_mat.set_shader_parameter("planet_km", pkm)
 		_marks_mat.set_shader_parameter("mark_handoff_km", Vector2(540.0, 700.0) * rs)
@@ -607,6 +623,7 @@ func set_lighting(sun: Vector3, day_night: float, motion_on: bool) -> void:
 		_settlement_mat.set_shader_parameter("night_level", night_lvl)
 	if _marks_mat != null:
 		_marks_mat.set_shader_parameter("night_level", night_lvl)
+	glyphs.set_lighting(sun, day_night, night_lvl)
 	if places:
 		places.set_lighting(sun, day_night, night_lvl)
 	if _route_mat != null:
@@ -656,6 +673,8 @@ func _sync_settlements(state: Dictionary) -> void:
 		return
 	_settle_key = key
 	_settle_ms = Time.get_ticks_msec()
+	if not is_equal_approx(_planet_km(), _symbol_km):
+		apply_quality()   # a planet of another size: the symbols' near fades are in planet radii
 	var known := _known()
 	var colours := people_look.cluster_colour_arrays()
 	var tex: ImageTexture = main.sim.sync_settlements_full(_settlements.multimesh, _cluster_tex,
@@ -716,7 +735,7 @@ func _finish_river_gpu(discard: bool) -> void:
 
 func _update_river_window() -> void:
 	_finish_river_gpu(false)
-	if not main.region_view.close or _river_seg_a.is_empty() or not river_mask.has_global:
+	if not main.region_view.low or _river_seg_a.is_empty() or not river_mask.has_global:
 		return
 	var pkm := _planet_km()
 	var dist_km: float = main.rig.target.angle_to(river_mask.gpu_center) * pkm
@@ -766,7 +785,7 @@ func _sync_rivers() -> void:
 			starts.append(flat.size())
 		main.sim.sync_river_courses(river_geometry_serial, river_passage_key, r.from, r.to, flat, starts, r.passage)
 		_river_colour_key = ""
-	if not main.region_view.close:
+	if not main.region_view.low:
 		_finish_river_gpu(false)
 		return
 	_update_river_window()
@@ -777,6 +796,14 @@ func _sync_rivers() -> void:
 	_river_colour_key = colour_key
 	_river_state_texture = main.sim.sync_river_state_texture(_river_state_texture)
 	main.region_view.set_river_state(_river_state_texture)
+
+
+# The channel's width in km for a normal year's flow in km3: hydraulic geometry, about 4.6 times
+# the square root of the discharge in m3/s. A 50 m3/s river is 30 m across, a 15,000 m3/s one
+# (the biggest on seed 1) about 530 m, and the planet's largest nearly a kilometre. From far
+# out the shader draws every river at least a couple of pixels wide.
+static func river_width_km(flow_km3: float) -> float:
+	return 0.024 * sqrt(maxf(flow_km3, 1.5))
 
 
 # Meanders each reach in its own local tangent frame at the reach midpoint, so rivers
@@ -829,8 +856,12 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 			leave = (trunk_dir + (RiverMask.local_of_frame(to[next_r], u, n, e, planet_km) - b).normalized()).normalized()
 		var coast := mouth[i] != 0
 		var end_dir := source.slerp(outlet, 0.5).normalized() if coast else outlet
-		var width := clampf(0.9 + 1.3 * log(maxf(flow[i], 1.5) / 1.5) / log(10.0), 0.9, 5.0)
+		var width := river_width_km(flow[i])
 		var half_km := width * 0.5
+		# The channel changes width along the reach to meet its neighbours, and
+		# flares into an estuary at the sea.
+		var width_in := width * 0.8 if prior < 0 else 0.5 * (width + river_width_km(flow[prior]))
+		var width_out := width * 2.0 if coast else (width if next_r < 0 else 0.5 * (width + river_width_km(flow[next_r])))
 		var phase := source.x * 773.0 + source.z * 439.0
 		var grade := 0.0
 		if elevations.size() == endpoints.size():
@@ -861,7 +892,7 @@ func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: Pack
 					continue
 				_river_seg_a.append(seg_dirs[k])
 				_river_seg_b.append(seg_dirs[k + 1])
-				_river_seg_half.append(half_km)
+				_river_seg_half.append(0.5 * lerpf(width_in, width_out, (dist_acc + sp * 0.5) / total_len))
 				_river_seg_style.append(Vector3(i, dist_acc / total_len, sp / total_len))
 				_river_seg_reach.append(i)
 				dist_acc += sp
@@ -995,6 +1026,7 @@ func apply_view_settings() -> void:
 	_overlay.visible = visible and Game.settings.show_labels and not main.interface_hidden
 	_traffic.visible = Game.settings.show_routes
 	trade.set_routes_visible(Game.settings.show_routes)
+	crossings.set_routes_visible(Game.settings.show_routes)
 	_route_mat.set_shader_parameter("show_routes", Game.settings.show_routes)
 	if not Game.settings.show_routes:
 		set_focus({})
@@ -1007,7 +1039,9 @@ func river_at(direction: Vector3) -> Vector3:
 	var index: int = hit[4]
 	var sources: PackedVector3Array = _river_reaches.get("from", PackedVector3Array())
 	var inhabited: PackedByteArray = _river_reaches.get("populated", PackedByteArray())
-	if float(hit[0]) > 1.5 or index < 0 or index >= inhabited.size() or inhabited[index] == 0:
+	# Within a few pixels of the bank: a hair from the screen's own scale at the camera's height.
+	var reach_km := clampf(main.rig.dist * _planet_km() * 0.004, 0.04, 1.5)
+	if float(hit[0]) > reach_km or index < 0 or index >= inhabited.size() or inhabited[index] == 0:
 		return Vector3.ZERO
 	return sources[index]
 
@@ -1815,7 +1849,7 @@ func rename_target(screen: Vector2) -> Dictionary:
 	if cam == null or not visible:
 		return {}
 	var close: bool = main.region_view.close
-	var hit := _nearest_settlement(cam, screen, 18.0 if close else 12.0)
+	var hit := _settlement_at(cam, screen, close)
 	if not hit.is_empty():
 		var g: Dictionary = main.sim.get_group(hit.id)
 		if not g.is_empty() and String(g.get("name", "")) != "":
@@ -1839,7 +1873,7 @@ func _ground_sight_at(screen: Vector2) -> Dictionary:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or _sight_list.is_empty() or _sight_points.size() != _sight_list.size():
 		return {}
-	var index := SimCore.nearest_point_on_screen(_sight_points, screen, cam.get_camera_transform(),
+	var index := SimCore.nearest_point_on_screen(_sight_points, screen, main.rig.view_transform(),
 		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, 16.0)
 	return _sight_list[index] if index >= 0 and index < _sight_list.size() else {}
 
@@ -2077,6 +2111,8 @@ func _place_labels() -> void:
 		db.position = drect.position
 		db.size = ds
 		taken.append(drect)
+	# The places' own names come first and keep their symbols clear; a people's name finds room around them.
+	_place_names.place(cam, taken)
 	# Names next: a people's name matters more than any one voice.
 	for n in _names:
 		var label: Label = n["label"]
@@ -2142,13 +2178,14 @@ static func pointer_ray(cam: Camera3D, screen: Vector2) -> Array:
 	return [cam.project_ray_origin(screen), cam.project_ray_normal(screen), 1.0 / f]
 
 
-func _screen_point(cam: Camera3D, at: Vector3) -> Vector2:
-	if cam.is_position_behind(at):
+func _screen_point(_cam: Camera3D, at: Vector3) -> Vector2:
+	var rig: CameraRig = main.rig
+	if rig.behind(at):
 		return Vector2(-1e9, -1e9)
-	var to_cam := cam.global_position - at
+	var to_cam := rig.eye() - at
 	if at.normalized().dot(to_cam.normalized()) < -0.05:
 		return Vector2(-1e9, -1e9)
-	return cam.unproject_position(at)
+	return rig.screen_point(at)
 
 
 # The river tool's preview: where the river would run, and the bed that would dry.
@@ -2322,7 +2359,7 @@ func ruin_at(screen: Vector2) -> Dictionary:
 	var points := _site_points if close else _mark_points
 	if marks.is_empty() or cam == null:
 		return {}
-	var index := SimCore.nearest_point_on_screen(points, screen, cam.get_camera_transform(),
+	var index := SimCore.nearest_point_on_screen(points, screen, main.rig.view_transform(),
 		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, 15.0 if close else 10.0)
 	if index < 0 or index >= marks.size():
 		return {}
@@ -2330,8 +2367,28 @@ func ruin_at(screen: Vector2) -> Dictionary:
 	return marks[index] if _nearest_settlement(cam, screen, distance).is_empty() else {}
 
 
+# The settlement under the pointer: within a few pixels of its place, or of its map symbol's own
+# size while the symbol shows (a city's wide mark is as easy to point at as a farm's dot).
+func _settlement_at(cam: Camera3D, screen: Vector2, close: bool) -> Dictionary:
+	var reach := 18.0 if close else 12.0
+	var hit := _nearest_settlement(cam, screen, 56.0)
+	if hit.is_empty():
+		return {}
+	if float(hit["dist"]) <= reach:
+		return hit
+	var g: Dictionary = main.sim.get_group(int(hit["id"]))
+	if g.is_empty():
+		return {}
+	var cell := MapSymbols.cell_of(g)
+	var site := village_site(g)
+	var near_km: float = (MapSymbols.NEAR_KM[cell] as Vector2).x
+	if main.rig.eye().distance_to(site) * _planet_km() > near_km:   # the symbol is drawn: its own size is the reach
+		reach = maxf(reach, MapSymbols.size_px(g, get_viewport().get_visible_rect().size.y) * 0.95)
+	return hit if float(hit["dist"]) <= reach else {}
+
+
 func _nearest_settlement(cam: Camera3D, screen: Vector2, distance: float) -> Dictionary:
-	return main.sim.nearest_settlement_on_screen(screen, cam.get_camera_transform(),
+	return main.sim.nearest_settlement_on_screen(screen, main.rig.view_transform(),
 		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, distance)
 
 
@@ -2369,7 +2426,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		return {"icon": "raid" if bool(site.get("burned", false)) else "village", "colour": UiTheme.MUTED,
 			"title": ruin_title(site), "lines": tip_lines}
 	# The nearest settlement within reach of the pointer.
-	var hit := _nearest_settlement(cam, screen, 18.0 if close else 12.0)
+	var hit := _settlement_at(cam, screen, close)
 	if not hit.is_empty():
 		var g: Dictionary = main.sim.get_group(hit.id)
 		if g.is_empty():

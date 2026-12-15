@@ -1609,7 +1609,7 @@ func _ruin_water(at: Vector3, f: Array) -> Array:
 	for i in 8:
 		for k in radii.size():
 			var d := dirs[i * radii.size() + k]
-			if dry[i * radii.size() + k] == 0 or float(_ctx.sim.river_clearance(d)) < 1.2:
+			if dry[i * radii.size() + k] == 0 or float(_ctx.sim.river_clearance(d)) < 1.2 * PLACE_SCALE:
 				return [TAU * i / 8.0, float(radii[k])]
 	return [INF, 0.0]
 
@@ -1938,12 +1938,14 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 			var road_pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], road_dirs, _ctx.exag, true)
 			var r_dry := _dry_points(road_dirs, -0.5)
 			dock_road = road_dirs
+			# 0 dry, 1 over water or low ground (the whole step bridged), 2 crossing a river (only the
+			# water's width is bridged: rivers are drawn at their true width, much narrower than a step).
 			var seg_wet := PackedByteArray()
 			seg_wet.resize(steps)
 			for s in steps:
 				var over_river := _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.0023 / _planet_km)
 				var in_water := r_dry[s] == 0 or r_dry[s + 1] == 0
-				seg_wet[s] = 1 if (over_river or in_water) else 0
+				seg_wet[s] = 1 if in_water else (2 if over_river else 0)
 			var road_u := SceneryAssets.KM_PER_M / _planet_km
 			var s := 0
 			while s < steps:
@@ -1953,12 +1955,25 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 						s_end += 1
 					stretches.append([chunk, "ways/bridge", road_pts[s], road_pts[s_end + 1], road_u, 14.0, 0.95, biome, _hash(id * 131 + s, 77), 0.0])
 					s = s_end + 1
-				else:
-					var seg_key := "town_props/boardwalk" if s < 2 else "ways/paved"
-					var seg_len := 8.0 if s < 2 else 10.0
-					var seg_u := unit * 0.85 if s < 2 else road_u
-					stretches.append([chunk, seg_key, road_pts[s], road_pts[s + 1], seg_u, seg_len, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
-					s += 1
+					continue
+				var seg_key := "town_props/boardwalk" if s < 2 else "ways/paved"
+				var seg_len := 8.0 if s < 2 else 10.0
+				var seg_u := unit * 0.85 if s < 2 else road_u
+				var from_pt: Vector3 = road_pts[s]
+				var to_pt: Vector3 = road_pts[s + 1]
+				if seg_wet[s] == 2:
+					var span := _river_span(road_dirs[s], road_dirs[s + 1], 24)
+					if span.size() == 2:
+						var ends: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1],
+							PackedVector3Array([span[0], span[1]]), _ctx.exag, true)
+						if ends.size() == 2:
+							if ends[0].distance_to(from_pt) > 1e-9:
+								stretches.append([chunk, seg_key, from_pt, ends[0], seg_u, seg_len, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
+							stretches.append([chunk, "ways/bridge", ends[0], ends[1], road_u, 14.0, 0.95, biome, _hash(id * 131 + s, 79), 0.0])
+							from_pt = ends[1]
+				if from_pt.distance_to(to_pt) > 1e-9:
+					stretches.append([chunk, seg_key, from_pt, to_pt, seg_u, seg_len, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
+				s += 1
 
 	_port_layouts[id] = {
 		"port_shore": c,
@@ -2243,6 +2258,7 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 		# route's bearings and refit its height with the houses.
 		var known: Array = _ctx.known
 		pts = _ctx.sim.surface_points(known[0], known[1], pts, _ctx.exag, true)
+		pts = _follow_ground(pts, known)
 		if pts.size() >= 2:
 			var mid := pts[pts.size() / 2]
 			var q := mid * (_planet_km / ROAD_CHUNK_KM)
@@ -2281,6 +2297,52 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 	return true
 
 
+const ROAD_FIT_M := 0.6             # a road piece may stand this far (m) off the drawn ground along its length
+const ROAD_FIT_MIN_M := 12.0        # and is not cut shorter than this
+
+# A road piece is straight between its two ends, both on the ground; the sampled route can be
+# kilometres between points and the drawn ground (exaggerated, and bent along each terrain tile's
+# triangles) leaves a straight piece buried in a rise or floating over a dip. Each piece whose
+# quarter points are off the ground by more than ROAD_FIT_M is cut at the worst of them, down to
+# ROAD_FIT_MIN_M, so every piece follows the ground it is drawn on.
+func _follow_ground(pts: PackedVector3Array, known: Array) -> PackedVector3Array:
+	if pts.size() < 2:
+		return pts
+	var m_per := _planet_km * 1000.0
+	var min_len := ROAD_FIT_MIN_M / m_per
+	var cur := pts
+	for _depth in 9:
+		var probes := PackedVector3Array()
+		for i in cur.size() - 1:
+			for t in [0.25, 0.5, 0.75]:
+				probes.append((cur[i].lerp(cur[i + 1], t)).normalized())
+		var ground: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], probes, _ctx.exag, true)
+		if ground.size() != probes.size():
+			return cur
+		var next := PackedVector3Array()
+		var split := false
+		for i in cur.size() - 1:
+			next.append(cur[i])
+			if cur[i].distance_to(cur[i + 1]) <= 2.0 * min_len:
+				continue
+			var worst := 0.0
+			var at := -1
+			for k in 3:
+				var chord: Vector3 = cur[i].lerp(cur[i + 1], [0.25, 0.5, 0.75][k])
+				var dev := absf(ground[i * 3 + k].length() - chord.length()) * m_per
+				if dev > worst:
+					worst = dev
+					at = k
+			if worst > ROAD_FIT_M:
+				next.append(ground[i * 3 + at])
+				split = true
+		next.append(cur[cur.size() - 1])
+		cur = next
+		if not split:
+			break
+	return cur
+
+
 # A house at the end of a kilometre-long span should interrupt only
 # the last few metres. Split obstructed spans down to short approaches.
 func _road_span(pieces: Array, a: Vector3, b: Vector3, model: AABB, unit: float, seed: float, depth := 0) -> void:
@@ -2306,6 +2368,23 @@ func _road_span(pieces: Array, a: Vector3, b: Vector3, model: AABB, unit: float,
 func _road_blocked(solids: AssetClearance, box: AABB, up: Vector3) -> bool:
 	var raised := AABB(box.position + up * (0.00075 / _planet_km), box.size)
 	return solids != null and solids.overlaps(box.merge(raised))
+
+
+# The stretch of the road `a`..`b` that crosses a river: its two ends (directions), a little clear of
+# the water, found by walking `parts` short pieces. Empty when no piece meets the water.
+func _river_span(a: Vector3, b: Vector3, parts: int) -> PackedVector3Array:
+	var first := -1
+	var last := -1
+	for k in parts:
+		var p0 := a.slerp(b, float(k) / parts)
+		var p1 := a.slerp(b, float(k + 1) / parts)
+		if _road_over_river(_ctx.sim, p0, p1, 0.0023 / _planet_km):
+			if first < 0:
+				first = k
+			last = k
+	if first < 0:
+		return PackedVector3Array()
+	return PackedVector3Array([a.slerp(b, float(maxi(first - 1, 0)) / parts), a.slerp(b, float(mini(last + 2, parts)) / parts)])
 
 
 # A road ribbon can hit a river even when its centre line stays on the bank.
@@ -2363,7 +2442,7 @@ func _process(_delta: float) -> void:
 		_due = {}
 	for l6 in main.region_view.pop_upgraded_l6():
 		_upgraded_l6_set[l6] = true
-	var focus: Vector3 = main.rig.camera.global_position.normalized()
+	var focus: Vector3 = main.rig.eye().normalized()
 	var moved := _focus == Vector3.ZERO or focus.distance_to(_focus) * _planet_km > RECENTER_KM
 	# Finish a batch before committing another diff. Coalesce intervening snapshots,
 	# including the last one before a pause. Camera movement also wakes the layout.
@@ -2428,14 +2507,14 @@ func _assign_bands(force: bool) -> void:
 	var cam: Camera3D = main.rig.camera
 	if cam == null:
 		return
-	var cp := cam.global_position
+	var cp: Vector3 = main.rig.eye()
 	var fwd := cam.global_basis.z
 	var rs := GraphicsQuality.range_scale()
 	if not force and _scan_eye != Vector3.ZERO \
 			and cp.distance_to(_scan_eye) * _planet_km < 10.0 * rs \
 			and fwd.dot(_scan_forward) > CameraCull.TURN_DOT:
 		return
-	var planes := cam.get_frustum()
+	var planes: Array[Plane] = main.rig.frustum()
 	_scan_eye = cp
 	_scan_forward = fwd
 	_scan_planes = planes

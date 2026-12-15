@@ -3,7 +3,8 @@
 # Runs on the Planetwide Seed 1 Y1300 save (default build/planetwide_seed1_y1300.societas):
 #   1. Selects 3 distant settled places across 3 continents (farthest-point sampling > 45 deg apart).
 #   2. Captures cont1_before.png .. cont3_before.png + records vertex counts & active tile keys.
-#   3. Finds an unknown land cell (>100m, far from known land), verifies zero close detail/tiles, saves unknown_land.png.
+#   3. Finds an unknown land cell (>100m, far from known land): terrain tiles stream and the camera comes
+#      down, while places, tools and the close layers stay off (detail 0); saves unknown_land.png.
 #   4. Saves to <dir>/reload_test.societas, forgets & reloads, revisits all 3 continents,
 #      verifies identical vertex counts/tile keys + low pixel diff, saves cont1_after.png .. cont3_after.png.
 #   5. Flies from cont1 (homeland) to cont2 (distant colony) and captures flight stills + frame timings.
@@ -121,7 +122,7 @@ func run(main_node: Node, output_dir: String, save_path: String) -> int:
 	if not unk.is_empty():
 		var udir: Vector3 = unk["dir"]
 		var udist_rad := float(unk["nearest_known_rad"])
-		await _frame_and_settle(udir, 0.06, VIEW_HEADING, VIEW_TILT_DEG)
+		await _frame_and_settle(udir, 0.002, VIEW_HEADING, VIEW_TILT_DEG)
 		for _j in 8:
 			await tree.process_frame
 		var rv: RegionView = main.region_view
@@ -129,23 +130,26 @@ func run(main_node: Node, output_dir: String, save_path: String) -> int:
 		var uf: int = fc[0]
 		var utx := clampi(int(floor((float(fc[1]) + 1.0) * 32.0)), 0, 63)
 		var uty := clampi(int(floor((float(fc[2]) + 1.0) * 32.0)), 0, 63)
-		_check(not rv.close, "unknown land: region_view.close is false")
+		_check(not rv.close, "unknown land: region_view.close (places, tools) is false")
+		_check(rv.low, "unknown land: the camera is low over terrain")
+		_check(main.rig.dist < 0.005, "unknown land: the camera came down (dist %.5f)" % main.rig.dist)
 		_check(rv.detail_at(udir) == 0.0, "unknown land: detail_at == 0.0")
-		_check(main.sim.tile_known_state(uf, 6, utx, uty) == 0, "unknown land: L6 tile_known_state == 0")
-		_check(not rv.has_l6_tile(uf, utx, uty), "unknown land: L6 tile not active")
-		_check(not main.society_view.scenery.visible, "unknown land: scenery hidden")
-		if udist_rad > 0.70:
-			_check(rv._tiles.is_empty(), "far unknown land (%.2f rad from known): _tiles empty" % udist_rad)
+		_check(main.sim.tile_terrain_state(uf, 6, utx, uty) != 0, "unknown land: L6 tile_terrain_state != 0")
+		_check(rv.has_l6_tile(uf, utx, uty), "unknown land: L6 terrain tile is active")
+		_check(rv.mesh_vertex_count > 0 and not rv._tiles.is_empty(), "unknown land: terrain tiles stream")
+		_check(main.society_view.scenery.visible, "unknown land: natural scenery shows")
 		await _shoot("unknown_land")
 		summary["unknown_land"] = {
 			"cell": int(unk["cell"]),
 			"elevation_m": float(unk["elevation_m"]),
 			"nearest_known_deg": rad_to_deg(udist_rad),
 			"tile": "f%d:L6:%d,%d" % [uf, utx, uty],
-			"tile_known_state": main.sim.tile_known_state(uf, 6, utx, uty),
+			"tile_terrain_state": main.sim.tile_terrain_state(uf, 6, utx, uty),
 			"detail_at": rv.detail_at(udir),
 			"close": rv.close,
 			"active_tiles": rv._tiles.size(),
+			"low": rv.low,
+			"verts": rv.mesh_vertex_count,
 			"scenery_visible": main.society_view.scenery.visible,
 		}
 		print("WORLD_CLOSE unknown_land: elev=%.0fm dist_deg=%.1f active_tiles=%d close=%s" % [

@@ -6,6 +6,7 @@ render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabl
 
 uniform vec3 head = vec3(0.0, 0.0, 2.0);
 uniform vec3 tail = vec3(0.0, 0.0, 3.0);
+global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
 uniform float width = 0.03;
 uniform float brightness = 1.0;
 uniform vec3 colour : source_color = vec3(0.78, 0.9, 1.0);
@@ -17,7 +18,7 @@ void vertex() {
 	float across = VERTEX.x * 2.0;  // x in [-0.5, 0.5], y in [0, 1] from head to tail
 	float t = VERTEX.y;
 	vec3 along = tail - head;
-	vec3 centre = head + along * t;
+	vec3 centre = head - u_world_origin + along * t;
 	vec3 cam = INV_VIEW_MATRIX[3].xyz;
 	vec3 side = normalize(cross(normalize(along + vec3(1e-6)), normalize(cam - centre)) + vec3(1e-6));
 	float w = width * mix(1.0, 0.25, t);

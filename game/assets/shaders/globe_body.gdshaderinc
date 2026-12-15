@@ -78,7 +78,7 @@ void vertex() {
 void fragment() {
 	vec3 up = normalize(sphere_dir);
 #ifndef NO_REGION_CUT
-	if (in_region_cut(up, v_known)) discard;
+	if (in_region_cut(up)) discard;
 #endif
 
 	float above = v_elev - ocean_level;

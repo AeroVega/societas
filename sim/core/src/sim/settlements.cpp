@@ -166,6 +166,13 @@ std::vector<uint32_t> roles_of(Ctx &x) {
             // Where rivers meet, or where roads meet a great river (too wide to wade).
             if (inflows >= 2 || (drainage.flow_km3[g.cell] >= kCrossingKm3 && roads[i] >= kRoadsAtRiver)) roles[i] |= kCrossing;
         }
+        // The town at a bridge, or beside one, is a crossing too: the way over the river runs through it.
+        for (const Bridge &b : s.bridges) {
+            bool beside = b.cell == g.cell;
+            for (int e = world.grid().neighbor_begin(g.cell); !beside && e < world.grid().neighbor_end(g.cell); ++e)
+                beside = world.grid().neighbor(e) == b.cell;
+            if (beside) roles[i] |= kCrossing;
+        }
         // A port keeps its role while it is on the coast and its people sail, through a year without a crossing.
         if ((g.roles & kPort) && world.land(g.cell).coast)
             if (const People *p = s.people_of(g.people); p && p->sail_since >= 0.0) roles[i] |= kPort;

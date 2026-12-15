@@ -1,7 +1,9 @@
 # The land the species knows across the whole globe, streamed close up on a
 # cube-sphere quadtree (levels 3..6) built by the core (SimCore.select_terrain_tiles /
 # build_terrain_tile_arrays) with seeded detail that depends only on the place.
-# Detail follows the people: unknown land stays under the globe's own mesh and haze.
+# Terrain streams over all land and the sea beside it, known or not: the camera may come down
+# anywhere. What the people know decides only what stands on it (places, routes, voices, land
+# tools: `close`) and how the land is washed: unknown land is uncharted (see region_haze).
 class_name RegionView
 extends Node3D
 
@@ -20,6 +22,7 @@ const COVER_H := 64
 
 var main: Node
 var close := false              # camera is low over known land: layers show close detail
+var low := false                # camera is low over any land: natural close detail (scenery, rivers) shows
 var center := Vector3.UP        # species homeland direction (legacy anchor for film/benchmarks)
 var radius_km := 350.0
 var _shown := false
@@ -44,7 +47,6 @@ var terrain_revision := 0
 var _grid_generation := -1
 var _land_serial := -1
 var _tile_side_cur := 0
-var _known_key := 0
 var _cache := {}                # int key -> tile entry Dict
 var _in_flight := {}            # int key -> worker task Dict
 var _completed: Array = []
@@ -108,6 +110,9 @@ func _apply_globe_ground() -> void:
 
 func set_farm_layout(tex: Texture2D) -> void:
 	for m in [_material, _interior_material]:
+		m.set_shader_parameter("farm_layout", tex)
+	# Trees read the same layout, so none stand in a painted field.
+	for m in SceneryAssets.all_materials():
 		m.set_shader_parameter("farm_layout", tex)
 
 
@@ -213,17 +218,12 @@ func build(state: Dictionary) -> bool:
 	var want_side := int(GraphicsQuality.value("tile_side"))
 	var gg := int(state.get("grid_generation", -1))
 	var ls := int(state.get("society", {}).get("land_serial", 0))
-	var kk := int(main.sim.get_texture_known_key())
 	if gg != _grid_generation or ls != _land_serial or want_side != _tile_side_cur:
 		_invalidate_all()
 		_grid_generation = gg
 		_land_serial = ls
 		_tile_side_cur = want_side
-		_known_key = kk
 		side = want_side
-	elif kk != _known_key:
-		_known_key = kk
-		_invalidate_known_changes()
 	if not _initialized:
 		ensure_ready_sync()
 	return true
@@ -288,19 +288,6 @@ func _invalidate_all() -> void:
 			main.globe.set_tile_cover(_cover_img, false)
 
 
-func _invalidate_known_changes() -> void:
-	var drop: Array[int] = []
-	for k in _cache.keys():
-		var entry: Dictionary = _cache[k]
-		var cur_state := int(main.sim.tile_known_state(entry["face"], entry["level"], entry["tx"], entry["ty"]))
-		if int(entry["known_state"]) != 2 or cur_state != int(entry["known_state"]):
-			drop.append(int(k))
-	for k in drop:
-		_cache.erase(k)
-	if not drop.is_empty():
-		_drawn_signature = ""
-
-
 func _wait_all_tasks() -> void:
 	for job in _in_flight.values():
 		var tid := int(job["task_id"])
@@ -331,8 +318,6 @@ func _install_completed(budget: int) -> void:
 	while not _completed.is_empty() and installed < budget:
 		var job: Dictionary = _completed.pop_front()
 		if int(job["gen"]) != _generation or int(job["side"]) != _tile_side_cur:
-			continue
-		if int(job["known_state"]) != 2 and int(job["known_key"]) != _known_key:
 			continue
 		var box: Array = job.get("result_box", [])
 		var res: Dictionary = box[0] if not box.is_empty() else {}
@@ -389,7 +374,7 @@ func _collect_cached_descendants(face: int, level: int, tx: int, ty: int, out: D
 		for cx in 2:
 			var ctx := tx * 2 + cx
 			var cty := ty * 2 + cy
-			if main.sim.tile_known_state(face, cl, ctx, cty) == 0:
+			if main.sim.tile_terrain_state(face, cl, ctx, cty) == 0:
 				continue
 			var ck := tile_key(face, cl, ctx, cty)
 			if _cache.has(ck):
@@ -412,8 +397,8 @@ func _update_streaming(sync_all: bool) -> void:
 
 	var rig: CameraRig = main.rig
 	var cam: Camera3D = rig.camera if rig != null else null
-	var cam_pos := cam.global_position if cam != null and cam.is_inside_tree() else rig.target * (1.0 + rig.dist)
-	var frustum := cam.get_frustum() if cam != null and cam.is_inside_tree() else []
+	var cam_pos := rig.eye() if cam != null and cam.is_inside_tree() else rig.target * (1.0 + rig.dist)
+	var frustum := rig.frustum() if cam != null and cam.is_inside_tree() else []
 	var use_frustum := frustum.size() == 6 and not sync_all
 	var split_factor := float(GraphicsQuality.value("tile_split"))
 	var disp_margin := Globe.EXAGGERATION * 0.002 + 0.02
@@ -460,7 +445,7 @@ func _update_streaming(sync_all: bool) -> void:
 			var job := {
 				"key": k, "face": f, "level": l, "tx": tx, "ty": ty,
 				"known_state": ks, "side": _tile_side_cur, "gen": _generation,
-				"known_key": _known_key, "result_box": result_box, "task_id": -1,
+				"result_box": result_box, "task_id": -1,
 			}
 			var sim_ref: SimCore = main.sim
 			var build_side := _tile_side_cur
@@ -660,7 +645,6 @@ func forget() -> void:
 	_grid_generation = -1
 	_land_serial = -1
 	_tile_side_cur = 0
-	_known_key = 0
 	side = 0
 	close = false
 	_shown = false
@@ -723,12 +707,23 @@ func shown() -> bool:
 	return _shown
 
 
-# Known-land detail fraction at `dir`: 1 on interior known ground, smoothly
-# fading to 0 across the frontier rings, and strictly 0 on unknown land.
+# Known-land fraction at `dir`: 1 on interior known ground, smoothly fading to 0 across the
+# frontier rings, and strictly 0 on unknown land. Places, routes, voices and tools follow it;
+# the terrain itself does not (terrain_at).
 func detail_at(dir: Vector3) -> float:
 	if not _shown or main == null or main.sim == null:
 		return 0.0
 	return float(main.sim.known_detail_at(dir))
+
+
+# Whether streamed terrain covers `dir`: all land and a margin of sea, known or not.
+func terrain_at(dir: Vector3) -> bool:
+	if not _shown or main == null or main.sim == null:
+		return false
+	var fc := Globe._cube_face_uv(dir)
+	var tx := clampi(int(floor((float(fc[1]) + 1.0) * 32.0)), 0, 63)
+	var ty := clampi(int(floor((float(fc[2]) + 1.0) * 32.0)), 0, 63)
+	return int(main.sim.tile_terrain_state(int(fc[0]), 6, tx, ty)) != 0
 
 
 static func nearness(d: float) -> float:
@@ -752,6 +747,7 @@ func _sync_view() -> void:
 	var rig: CameraRig = main.rig
 	var kn := detail_at(rig.target) if rig != null else 0.0
 	var on_land := kn > (0.15 if close else 0.35)
+	low = _shown and rig.dist < (CLOSE_OUT if low else CLOSE_IN)
 	var want_close := _shown and on_land and rig.dist < (CLOSE_OUT if close else CLOSE_IN)
 	if want_close != close:
 		_set_close(want_close)
@@ -814,7 +810,7 @@ func _sync_rain() -> void:
 			var dir: Vector3 = rains[i]["direction"]
 			var f := frame_at(dir)
 			var basis := Basis(f[2], f[0], -(f[1] as Vector3))
-			node.global_transform = Transform3D(basis, dir.normalized() * (1.0 + RAIN_TOP))
+			node.transform = Transform3D(basis, dir.normalized() * (1.0 + RAIN_TOP))
 
 
 const RAIN_TOP := 0.011

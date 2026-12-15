@@ -718,7 +718,7 @@ static Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const 
         if (grid.cell_at(to_core(d)) != g.cell) continue;
         const double bank = water ? water->clearance_dir(d) : 100;
         const double h = height(d);
-        if (h < 2 || bank < 0.18) continue;
+        if (h < 2 || bank < 0.06) continue;   // rivers are drawn at true width: stand on the bank, not far from it
         const double hx = height(offset_dir(d, north, east, 0.65, 0, 1, radius));
         const double hy = height(offset_dir(d, north, east, 0, 0.65, 1, radius));
         const double grade = std::hypot(hx - h, hy - h);

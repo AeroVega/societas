@@ -82,7 +82,7 @@ func capture(scene: Node, opts: Dictionary) -> int:
 			if view == "street":
 				var rig: CameraRig = main.rig
 				print("LAND street ", rig.dist, " pivot ", rig._pivot, " position ", rig.camera.position, " site pixel ",
-					rig.camera.unproject_position(rig.surface_at(site)), " homes ", main.society_view.places.town_layouts.get(group.id, {}).get("homes", []).size())
+					rig.screen_point(rig.surface_at(site)), " homes ", main.society_view.places.town_layouts.get(group.id, {}).get("homes", []).size())
 		if not _check_footprints():
 			passed = false
 		if opts.has("reload") and id == String(opts.group).get_slice(",", 0):

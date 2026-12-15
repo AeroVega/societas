@@ -8,6 +8,7 @@ render_mode unshaded, blend_mix, cull_front, depth_draw_never, shadows_disabled;
 
 global uniform float u_camera_altitude;
 global uniform float u_zoom_blend;
+global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
 
 uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
 uniform float day_night = 1.0;
@@ -23,7 +24,7 @@ varying vec3 v_world_pos;
 
 void vertex() {
 	float low_alt = (1.0 - smoothstep(0.028, 0.075, u_camera_altitude)) * (1.0 - smoothstep(0.15, 0.65, u_zoom_blend));
-	vec3 cam_up = normalize(CAMERA_POSITION_WORLD);
+	vec3 cam_up = normalize(CAMERA_POSITION_WORLD + u_world_origin);
 	vec3 sun = normalize(sun_dir);
 	float sun_h = dot(cam_up, sun);
 	float day_lit = mix(1.0, smoothstep(-0.14, 0.22, sun_h), day_night);

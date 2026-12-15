@@ -27,6 +27,7 @@ constexpr double kEdgeFadeStart = 0.8;        // the detail fades out toward the
 constexpr int kTileMinLevel = 3;              // 8x8 tiles per cube face (~1,250 km on Earth)
 constexpr int kTileMaxLevel = 6;              // 64x64 tiles per cube face (~156 km on Earth)
 constexpr int kKnownFadeRings = 4;            // inward hex rings over which known terrain meets globe relief
+constexpr int kTerrainMarginRings = 3;        // hex rings of sea round the land that are streamed as terrain too
 }  // namespace region
 
 // The three fine cells around a direction and their barycentric weights over
@@ -86,7 +87,7 @@ void region_surfaces_from_heights(const HexGrid &grid, const std::vector<float> 
 double globe_height_m(const HexGrid &grid, const std::vector<float> &elevation, const Vec3 &dir);
 
 // Canonical cube-sphere quadtree tiles (The Whole World Up Close): deterministic per place,
-// streamed across the whole globe only where land is known.
+// streamed across the whole globe wherever there is land (and a margin of sea), known or not.
 struct TerrainTileKey {
     int face = 0;   // 0..5 (+X, -X, +Y, -Y, +Z, -Z in core frame)
     int level = 0;  // kTileMinLevel..kTileMaxLevel
@@ -120,7 +121,13 @@ std::vector<uint8_t> build_known_mask(const HexGrid &grid, const std::vector<uin
                                       const Vec3 &home, double known_km, double planet_radius_km);
 double known_detail_fade(double known01);
 
-// Hierarchical tile known-state lookup (0 = unknown, 1 = boundary known/unknown, 2 = strictly interior known).
+// Per-cell terrain coverage (0 = left to the globe's own mesh, 255 = streamed as terrain tiles): every
+// land cell and kTerrainMarginRings rings of sea round it. Knowledge never changes it: the whole planet
+// can be explored up close, and only what stands on the land follows what the people know.
+std::vector<uint8_t> build_terrain_mask(const HexGrid &grid, const std::vector<float> &elevation, double sea_m);
+
+// Hierarchical tile state lookup over a coverage mask (0 = no cell covered, 1 = covered and uncovered
+// cells share the tile, 2 = every cell covered).
 struct KnownTileGrid {
     std::vector<uint8_t> l6;  // 6 * 64 * 64
     std::vector<uint8_t> l5;  // 6 * 32 * 32
@@ -139,8 +146,8 @@ struct TerrainTile {
     std::vector<Vec3> normals;    // displaced surface normals at `exaggeration` (core frame)
     std::vector<int32_t> cells;   // three fine cells per vertex
     std::vector<float> weights;   // their barycentric weights
-    std::vector<float> known;     // per-vertex interpolated known fraction [0..1]
-    bool has_known = false;
+    std::vector<float> known;     // per-vertex interpolated coverage fraction [0..1]
+    bool has_known = false;       // some vertex lies on covered terrain
     bool all_interior = false;
     uint64_t fingerprint() const;
 };
@@ -160,7 +167,7 @@ struct SelectedTile {
     uint8_t stitch_mask = 0;  // bit 0=-u, 1=+u, 2=-v, 3=+v when neighbor is coarser (level - 1)
 };
 
-// Selects a 2:1-balanced quadtree cut over known land visible from the camera (`cam_pos` and `frustum_planes`
+// Selects a 2:1-balanced quadtree cut over the covered terrain visible from the camera (`cam_pos` and `frustum_planes`
 // are unit-sphere-scaled vectors in core frame, matching `build_terrain_tile` directions).
 std::vector<SelectedTile> select_terrain_tiles(const KnownTileGrid &known_tiles, const Vec3 &cam_pos, double cam_dist,
                                                const std::array<std::array<double, 4>, 6> &frustum_planes,
