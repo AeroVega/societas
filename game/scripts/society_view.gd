@@ -211,6 +211,8 @@ var _sites_key := ""
 # Sprint 9: what the pointer can ask about (filled as each layer is placed),
 # and the pins where time stopped for something.
 var _trouble_badges := {}  # group id -> projected button and its current trouble
+var _cluster_badges := []  # News That Scales: regional trouble signs at a distance
+var _cluster_zoom_key := ""
 var _trouble_key := ""
 var _trouble_ms := 0
 var _river_reaches := {}
@@ -947,6 +949,10 @@ func _clear_trouble_badges() -> void:
 	for badge in _trouble_badges.values():
 		(badge["button"] as Button).queue_free()
 	_trouble_badges.clear()
+	for c in _cluster_badges:
+		(c["button"] as Button).queue_free()
+	_cluster_badges.clear()
+	_cluster_zoom_key = ""
 
 
 func _sync_trouble_badges(state: Dictionary) -> void:
@@ -1010,14 +1016,144 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 		button.accessibility_description = "\n".join(lines)
 		var at := anchors[index] if index < anchors.size() else dirs[index]
 		badge["anchor"] = at + at.normalized() * (0.55 / _planet_km() if main.region_view.close else 0.0)
+		badge["dir"] = dirs[index].normalized()
+		badge["icon"] = icon
+		badge["crisis"] = crisis
+		badge["people"] = float(g.get("population", 0.0))
+		badge["place"] = String(g.get("place", ""))
+		badge["cause"] = String(problem.get("cause", ""))
+		badge["followed"] = main.is_followed(1, int(id))
 		badge["info"] = {"icon": icon, "colour": colour, "title": title, "lines": lines}
 		index += 1
+	_cluster_zoom_key = ""  # force regional clusters to refresh on next placement
 
 
 func _inspect_trouble(id: int) -> void:
 	var badge: Dictionary = _trouble_badges.get(id, {})
 	if not badge.is_empty():
 		main.ui.part2.inspect_trouble(badge["button"], badge["info"])
+
+
+func _inspect_cluster(idx: int) -> void:
+	if idx >= 0 and idx < _cluster_badges.size():
+		var c: Dictionary = _cluster_badges[idx]
+		main.ui.part2.inspect_trouble(c["button"], c["info"])
+
+
+# News That Scales: gather nearby trouble badges into regional signs when
+# zoomed out, and split them back into individual place badges as the camera
+# comes closer. Followed places always stay visible on their own.
+func _update_trouble_clusters() -> void:
+	var dist: float = main.rig.dist if main.rig else 0.0
+	var close: bool = main.region_view.close or dist < 0.08
+	var zkey := "close" if close else "%d|%d" % [roundi(dist * 25.0), _trouble_badges.size()]
+	if zkey == _cluster_zoom_key:
+		return
+	_cluster_zoom_key = zkey
+	for b in _trouble_badges.values():
+		b["clustered"] = false
+	for c in _cluster_badges:
+		(c["button"] as Button).visible = false
+	if close or _trouble_badges.size() < 2:
+		return
+	var merge_rad := clampf(dist * 0.14, 0.012, 0.22)
+	var min_dot := cos(merge_rad)
+	var ids: Array = _trouble_badges.keys()
+	ids.sort_custom(func(a, b):
+		var ca := bool(_trouble_badges[a].get("crisis", false))
+		var cb := bool(_trouble_badges[b].get("crisis", false))
+		if ca != cb:
+			return ca
+		return int(a) < int(b))
+	var clusters := []  # Array of {dir, members: Array[Dictionary]}
+	for id in ids:
+		var badge: Dictionary = _trouble_badges[id]
+		if bool(badge.get("followed", false)):
+			continue  # followed places always stand out on their own
+		var d: Vector3 = badge.get("dir", Vector3.UP)
+		var joined := false
+		for cl in clusters:
+			if d.dot(cl["dir"]) >= min_dot:
+				cl["members"].append(badge)
+				joined = true
+				break
+		if not joined:
+			clusters.append({"dir": d, "members": [badge]})
+	var ci := 0
+	for cl in clusters:
+		var members: Array = cl["members"]
+		if members.size() < 2:
+			continue
+		var sum_anchor := Vector3.ZERO
+		var total_people := 0.0
+		var crises := 0
+		var warnings := 0
+		var icon_counts := {}
+		var sample_places: Array = []
+		var worst_cause := ""
+		for m in members:
+			m["clustered"] = true
+			var w := maxf(1.0, float(m.get("people", 1.0)))
+			sum_anchor += (m["anchor"] as Vector3) * w
+			total_people += float(m.get("people", 0.0))
+			if bool(m.get("crisis", false)):
+				crises += 1
+				if worst_cause == "":
+					worst_cause = String(m.get("cause", ""))
+			else:
+				warnings += 1
+			var ic := String(m.get("icon", "sun"))
+			icon_counts[ic] = int(icon_counts.get(ic, 0)) + 1
+			if sample_places.size() < 3:
+				sample_places.append(EonFilm._sentence(String(m.get("place", ""))))
+		if worst_cause == "" and not members.is_empty():
+			worst_cause = String(members[0].get("cause", ""))
+		var top_icon := "sun"
+		var top_n := -1
+		for ic in icon_counts:
+			if int(icon_counts[ic]) > top_n:
+				top_n = int(icon_counts[ic])
+				top_icon = ic
+		var any_crisis := crises > 0
+		var colour := HUNGER_MARK if any_crisis else UiTheme.WARN
+		var count_str := str(members.size())
+		var title := "Regional trouble · %d places · %s" % [members.size(), "Hunger" if any_crisis else "Warning"]
+		var breakdown := []
+		if crises > 0:
+			breakdown.append("%d in hunger" % crises)
+		if warnings > 0:
+			breakdown.append("%d warned" % warnings)
+		var lines: Array = [
+			"%s (%s people)" % [", ".join(breakdown), Part2Hud.short_number(total_people)],
+			worst_cause,
+			"Including: " + ", ".join(sample_places),
+			"Zoom in to see each place.",
+		]
+		while _cluster_badges.size() <= ci:
+			var idx := _cluster_badges.size()
+			var button := UiIcons.button(top_icon, "", _inspect_cluster.bind(idx), count_str, 20.0)
+			UiIcons.solid(button)
+			button.focus_mode = Control.FOCUS_ALL
+			button.set_meta("pin", true)
+			_overlay.add_child(button)
+			_cluster_badges.append({"button": button})
+		var cb: Dictionary = _cluster_badges[ci]
+		var button: Button = cb["button"]
+		var glyph: UiIcons.IconView = button.get_meta("icon")
+		if glyph.kind != top_icon or glyph.colour != colour:
+			glyph.set_kind(top_icon, colour)
+		var lbl: Label = (button.get_child(0) as HBoxContainer).get_child(1)
+		lbl.text = count_str
+		lbl.add_theme_color_override("font_color", colour)
+		button.accessibility_name = title
+		button.accessibility_description = "\n".join(lines)
+		cb["anchor"] = sum_anchor / maxf(1.0, total_people) if total_people > 0.0 else (members[0]["anchor"] as Vector3)
+		cb["info"] = {"icon": top_icon, "colour": colour, "title": title, "lines": lines}
+		cb["active"] = true
+		ci += 1
+	for j in range(ci, _cluster_badges.size()):
+		_cluster_badges[j]["active"] = false
+		(_cluster_badges[j]["button"] as Button).visible = false
 
 
 func apply_view_settings() -> void:
@@ -2055,8 +2191,29 @@ func _place_labels() -> void:
 	var screen := get_viewport().get_visible_rect()
 	_family.reserve_fire(cam, taken)
 	# Trouble is readable with or without settlement names.
+	# At a distance, nearby troubles merge into regional signs; close up, each place stands alone.
+	_update_trouble_clusters()
+	for c in _cluster_badges:
+		var button: Button = c["button"]
+		if not bool(c.get("active", false)):
+			button.visible = false
+			continue
+		var at := _screen_point(cam, c["anchor"])
+		var size := button.get_combined_minimum_size()
+		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
+		button.visible = screen.intersects(rect)
+		if button.visible:
+			for other in taken:
+				if rect.intersects(other.grow(2.0)):
+					rect.position.y = other.position.y - size.y - 3.0
+			button.position = rect.position
+			button.size = size
+			taken.append(rect)
 	for badge in _trouble_badges.values():
 		var button: Button = badge["button"]
+		if bool(badge.get("clustered", false)):
+			button.visible = false
+			continue
 		var at := _screen_point(cam, badge["anchor"])
 		var size := button.get_combined_minimum_size()
 		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
@@ -2396,6 +2553,10 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return {}
+	for c in _cluster_badges:
+		var button: Button = c["button"]
+		if button.is_visible_in_tree() and Rect2(button.position, button.size).has_point(screen):
+			return c["info"]
 	for badge in _trouble_badges.values():
 		var button: Button = badge["button"]
 		if button.is_visible_in_tree() and Rect2(button.position, button.size).has_point(screen):

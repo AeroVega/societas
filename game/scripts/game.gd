@@ -25,7 +25,9 @@ const PAUSE_EVENTS := [
 	"New practices", "Disasters affecting people", "Geological warnings",
 ]
 const ATTENTION_MASK := 1 << 16
-const ATTENTION_DEFAULT := ATTENTION_MASK | (1 << 11) | (1 << 14)
+const ATTENTION_SCALED := 2  # News That Scales: Attention::Problems (scaled to the world)
+const ATTENTION_DEFAULT := ATTENTION_SCALED
+const ATTENTION_LEGACY_DEFAULT := ATTENTION_MASK | (1 << 11) | (1 << 14)
 const VIEW_SETTINGS := ["show_sun", "show_moon", "show_clouds", "show_labels", "show_routes"]
 
 signal settings_changed
@@ -53,8 +55,9 @@ var settings := {
 	"show_clouds": true,
 	"show_labels": true,
 	"show_routes": true,
-	# Part 2 (sprint 6): when time stops by itself.
+	# Part 2 (sprint 6, News That Scales): scaled by default, with per-kind overrides.
 	"attention": ATTENTION_DEFAULT,
+	"news_overrides": {},  # kind (int) -> 1 (Always) or 2 (Never); omitted is 0 (Auto)
 	# Sprint 12: graphics quality (GraphicsQuality.NAMES; High is the game as before).
 	"graphics": 2,
 	# Sprint 12 (owner's decision 4): Part 2 counts the planet's years; this shows Earth years instead.
@@ -205,12 +208,20 @@ func load_settings() -> void:
 	for key in VIEW_SETTINGS:
 		settings[key] = bool(cfg.get_value("view", key, settings[key]))
 	var attention := int(cfg.get_value("game", "attention", ATTENTION_DEFAULT))
-	if attention == 2:
-		# Existing installations commonly stored the former default.
-		attention = ATTENTION_DEFAULT
-	elif attention in [0, 1, 3]:
-		attention = pause_mask(attention)
-	settings.attention = attention if attention >= ATTENTION_MASK and attention < 2 * ATTENTION_MASK else ATTENTION_DEFAULT
+	if attention == ATTENTION_LEGACY_DEFAULT:
+		# Upgrade former War+Upheaval default to News That Scales.
+		attention = ATTENTION_SCALED
+	var valid_att := (attention >= 0 and attention <= 3) or (attention >= ATTENTION_MASK and attention < 2 * ATTENTION_MASK)
+	settings.attention = attention if valid_att else ATTENTION_DEFAULT
+	var overrides = cfg.get_value("game", "news_overrides", {})
+	var clean_overrides := {}
+	if overrides is Dictionary:
+		for k in overrides:
+			var ki := int(k)
+			var mode := int(overrides[k])
+			if ki >= 0 and ki < PAUSE_EVENTS.size() and mode in [1, 2]:
+				clean_overrides[ki] = mode
+	settings.news_overrides = clean_overrides
 	settings.graphics = clampi(int(cfg.get_value("display", "graphics", settings.graphics)), 0, 2)
 	settings.earth_years = bool(cfg.get_value("game", "earth_years", settings.earth_years))
 	var maps = cfg.get_value("interface", "minimaps", settings.minimaps)
@@ -246,6 +257,7 @@ func save_settings() -> void:
 	for key in VIEW_SETTINGS:
 		cfg.set_value("view", key, settings[key])
 	cfg.set_value("game", "attention", settings.attention)
+	cfg.set_value("game", "news_overrides", settings.news_overrides)
 	cfg.set_value("display", "graphics", settings.graphics)
 	cfg.set_value("game", "earth_years", settings.earth_years)
 	cfg.set_value("controls", "preset", settings.controls_preset)
@@ -454,25 +466,80 @@ static func _thousands(v: float) -> String:
 static func pause_mask(value: int) -> int:
 	match value:
 		0: return ATTENTION_MASK
-		1: return ATTENTION_DEFAULT
-		2: return ATTENTION_DEFAULT | (1 << 5) | (1 << 12) | (1 << 15)
+		1: return ATTENTION_LEGACY_DEFAULT
+		2: return ATTENTION_LEGACY_DEFAULT | (1 << 5) | (1 << 12) | (1 << 15)
 		3: return (2 * ATTENTION_MASK - 1) & ~((1 << 0) | (1 << 1) | (1 << 9) | (1 << 10))
 	return value
 
 
+const _MENU_SCALED := 100
+const _MENU_MUTE := 101
+const _MENU_RESET := 102
+
+
+func news_override(kind: int) -> int:
+	var ov: Dictionary = settings.get("news_overrides", {})
+	return int(ov.get(kind, 0))
+
+
+func set_news_override(kind: int, mode: int) -> void:
+	var ov: Dictionary = settings.get("news_overrides", {}).duplicate()
+	if kind == -1:
+		ov.clear()
+	elif mode in [1, 2]:
+		ov[kind] = mode
+	else:
+		ov.erase(kind)
+	set_setting("news_overrides", ov)
+
+
 func setup_pause_menu(menu: MenuButton) -> void:
-	menu.tooltip_text = "Choose which events pause the game, including during fast-forward."
+	menu.tooltip_text = "Events pause when they matter at your world's scale. Followed places and places you acted on always report. Click a kind to override (Auto / Always / Never)."
 	var popup := menu.get_popup()
+	popup.add_check_item("Scaled to world (default)", _MENU_SCALED)
+	popup.add_check_item("Mute all pauses", _MENU_MUTE)
+	popup.add_separator("Overrides (click to cycle Auto / Always / Never)")
 	for i in PAUSE_EVENTS.size():
 		popup.add_check_item(PAUSE_EVENTS[i], i)
+	popup.add_separator()
+	popup.add_item("Reset overrides to Auto", _MENU_RESET)
 	popup.hide_on_checkable_item_selection = false
 	popup.about_to_popup.connect(refresh_pause_menu.bind(popup))
 	popup.id_pressed.connect(func(id: int):
-		set_setting("attention", pause_mask(int(settings.attention)) ^ (1 << id))
+		if id == _MENU_SCALED:
+			set_setting("attention", ATTENTION_SCALED)
+		elif id == _MENU_MUTE:
+			set_setting("attention", 0)
+		elif id == _MENU_RESET:
+			set_setting("attention", ATTENTION_SCALED)
+			set_news_override(-1, 0)
+		elif id >= 0 and id < PAUSE_EVENTS.size():
+			# Switch into scaled mode if a legacy mask was active, then cycle Auto -> Always -> Never -> Auto.
+			if int(settings.attention) >= ATTENTION_MASK or int(settings.attention) == 0:
+				set_setting("attention", ATTENTION_SCALED)
+			var next_mode := (news_override(id) + 1) % 3
+			set_news_override(id, next_mode)
 		refresh_pause_menu(popup))
 
 
 func refresh_pause_menu(popup: PopupMenu) -> void:
-	var mask := pause_mask(int(settings.attention))
+	var att := int(settings.attention)
+	var muted := att == 0 or att == ATTENTION_MASK
+	popup.set_item_checked(popup.get_item_index(_MENU_SCALED), not muted)
+	popup.set_item_checked(popup.get_item_index(_MENU_MUTE), muted)
 	for i in PAUSE_EVENTS.size():
-		popup.set_item_checked(i, (mask & (1 << i)) != 0)
+		var idx := popup.get_item_index(i)
+		var mode := news_override(i)
+		if att >= ATTENTION_MASK:
+			var on := (att & (1 << i)) != 0
+			popup.set_item_text(idx, PAUSE_EVENTS[i] + ("  ·  Always" if on else "  ·  Never"))
+			popup.set_item_checked(idx, on)
+		elif mode == 1:
+			popup.set_item_text(idx, PAUSE_EVENTS[i] + "  ·  Always")
+			popup.set_item_checked(idx, true)
+		elif mode == 2:
+			popup.set_item_text(idx, PAUSE_EVENTS[i] + "  ·  Never")
+			popup.set_item_checked(idx, false)
+		else:
+			popup.set_item_text(idx, PAUSE_EVENTS[i] + "  ·  Auto")
+			popup.set_item_checked(idx, false)

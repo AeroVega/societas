@@ -640,7 +640,12 @@ void Society::save_appendix(ByteWriter &w) const {
     save_capabilities(w);
     save_follows(w);
     save_powers(w);
+    save_news(w);
 }
+
+// News That Scales (save version 35): overrides, rarity history and the live feed.
+void Society::save_news(ByteWriter &w) const { news.save(w); }
+bool Society::load_news(ByteReader &r) { return news.load(r); }
 
 // A Ledger for a Growing World (save version 33): the places and peoples the player follows.
 void Society::save_follows(ByteWriter &w) const {
@@ -992,6 +997,12 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
         error = "corrupt powers";
         return false;
     }
+    news.clear();
+    if (version >= 35 && !load_news(r)) {
+        error = "corrupt news";
+        return false;
+    }
+    if (version < 35) news.first_uses_seen = first_uses.size();
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     towns_quiet = version < 30;
     return true;
@@ -2008,59 +2019,7 @@ void refresh_outlooks(Ctx &x) {
     }
 }
 
-void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec3 &place, int32_t problem) {
-    Society &s = x.s;
-    // Food trouble and raids use the live map/HUD signals in legacy presets.
-    // Individual preferences can pause for these events at any speed.
-    const bool passive = kind == kInterruptWarning || kind == kInterruptCrisis ||
-                         kind == kInterruptRaidWarning || kind == kInterruptRaid;
-    const int32_t attention = static_cast<int32_t>(s.attention);
-    const bool custom = attention >= kAttentionMask;
-    if (passive && !custom) return;
-    const bool crisis = kind == kInterruptWar || kind == kInterruptUpheaval;
-    const bool warning = kind == kInterruptPeace || kind == kInterruptStirring;
-    bool pause = false, slow = false;
-    if (custom) {
-        pause = (attention & (1 << kind)) != 0;
-    } else switch (s.attention) {
-        case Attention::Never: break;
-        case Attention::Crises:
-            pause = crisis;
-            slow = warning;
-            break;
-        case Attention::Problems:
-            pause = crisis || warning || kind == kInterruptHarvest;
-            break;
-        case Attention::Everything: pause = true; break;
-    }
-    // A problem stops time once (its warning, or its crisis if it came
-    // without one), and never twice within a few years, unless asked.
-    const bool repeat = problem >= 0 && s.problem(problem) && s.problem(problem)->alerted;
-    const bool soon = x.now - s.interrupt.years < society::kQuietYears && kind != kInterruptHarvest;
-    // A war's beginning is always told (sprint 9): it is the moment to recognise it.
-    // Nor is an eruption or an earthquake that reached people: they are rare by design.
-    if ((repeat || soon) && kind != kInterruptWar && kind != kInterruptUpheaval) pause = slow = false;
-    if (s.run_to_event) {
-        if (!pause) return;  // neither unselected events nor legacy slowdowns end fast-forward
-        s.run_to_event = false;
-    }
-    if (!pause && !slow) return;
-    // Leave the event that stopped the clock visible if more happen in this step.
-    if (custom && x.req.pause && s.interrupt.paused) return;
-    if (problem >= 0)
-        for (Problem &p : s.problems)
-            if (p.id == problem) p.alerted = true;
-    s.interrupt.years = x.now;
-    s.interrupt.kind = kind;
-    s.interrupt.paused = pause;
-    s.interrupt.text = text;
-    s.interrupt.has_place = has_place;
-    s.interrupt.place = place;
-    s.interrupt.problem = problem;
-    s.interrupt.voice = -1;
-    x.req.pause = x.req.pause || pause;
-    x.req.slow = x.req.slow || slow;
-}
+// `notify` and `notify_event` live in news.cpp (News That Scales).
 
 // Mana in words: whole numbers as before, one decimal when a hard start's scale gives one.
 std::string mana_text(double mana) {
@@ -2095,7 +2054,14 @@ void award(Ctx &x, uint32_t bit, const std::string &why, const Vec3 *place) {
             e.place = *place;
         }
         s.add(e);
-        notify(x, kInterruptMana, e.title, place != nullptr, place ? *place : Vec3{}, -1);
+        news::Event ev;
+        ev.kind = kInterruptMana;
+        ev.text = e.title;
+        ev.has_place = place != nullptr;
+        ev.place = place ? *place : Vec3{};
+        ev.people = s.population();
+        ev.first = news::FirstScope::World;
+        notify_event(x, std::move(ev));
         return;
     }
 }
@@ -2110,7 +2076,11 @@ void award_again(Ctx &x, double mana, const std::string &title, const std::strin
     e.title = "Mana +" + mana_text(mana) + ": " + title;
     e.text = why;
     s.add(e);
-    notify(x, kInterruptMana, e.title, false, Vec3{}, -1);
+    news::Event ev;
+    ev.kind = kInterruptMana;
+    ev.text = e.title;
+    ev.people = s.population() * 0.1;
+    notify_event(x, std::move(ev));
 }
 
 // A hard start's first generation, told when it is over: how it went, set on
@@ -2298,7 +2268,13 @@ void firsts_for(Ctx &x, const Group &g) {
         e.has_place = true;
         e.place = at;
         s.add(e);
-        notify(x, kInterruptSettled, e.title, true, at, -1);
+        news::Event ev;
+        ev.kind = kInterruptSettled;
+        ev.text = e.title;
+        ev.has_place = true;
+        ev.place = at;
+        ev.first = news::FirstScope::World;
+        notify_event(x, std::move(ev));
         award(x, kEarnedBeyond, "The known land grows: new land, new weather, new troubles.", &at);
     }
 }
@@ -2668,15 +2644,45 @@ void update_problems(Ctx &x) {
         }
         // Small troubles show on the land alone, unless they trace back to something the player did
         // (a moved river, sprint 7): the consequences of their own acts are always told.
-        if (any && p.people < significant && p.cause_record < 0) worst = std::min(worst, ProblemStage::Signs);
+        // News That Scales: sub-threshold troubles still report into the feed (or interrupt if followed/acted),
+        // without changing the problem's stage in the simulation.
+        if (any && p.people < significant && p.cause_record < 0) {
+            if (worst >= ProblemStage::Warning && !p.alerted) {
+                news::Event ev;
+                ev.kind = worst == ProblemStage::Crisis ? kInterruptCrisis : kInterruptWarning;
+                ev.text = (worst == ProblemStage::Crisis ? "Hunger at " + p.place : problem_title(p.kind, p.place)) +
+                          ": " + p.cause;
+                ev.has_place = true;
+                ev.place = p.center;
+                ev.problem = p.id;
+                ev.people = p.people;
+                ev.subkind = static_cast<int32_t>(p.kind);
+                ev.place_name = p.place;
+                if (!p.groups.empty()) ev.group_id = p.groups.front();
+                notify_event(x, std::move(ev));
+                p.alerted = true;
+            }
+            worst = std::min(worst, ProblemStage::Signs);
+        }
         if (any && worst == ProblemStage::Warning && p.stage < ProblemStage::Warning) {
             p.stage = ProblemStage::Warning;
             p.warned_years = now;
             p.before_people = p.people;
             p.before_food_year = p.food_year;
             open_record(x, p, false);
-            if (worst < ProblemStage::Crisis)
-                notify(x, kInterruptWarning, problem_title(p.kind, p.place) + ": " + p.cause, true, p.center, p.id);
+            if (worst < ProblemStage::Crisis) {
+                news::Event ev;
+                ev.kind = kInterruptWarning;
+                ev.text = problem_title(p.kind, p.place) + ": " + p.cause;
+                ev.has_place = true;
+                ev.place = p.center;
+                ev.problem = p.id;
+                ev.people = p.people;
+                ev.subkind = static_cast<int32_t>(p.kind);
+                ev.place_name = p.place;
+                if (!p.groups.empty()) ev.group_id = p.groups.front();
+                notify_event(x, std::move(ev));
+            }
         }
         if (any && worst == ProblemStage::Crisis && p.stage < ProblemStage::Crisis) {
             const bool fresh = p.record < 0;
@@ -2705,7 +2711,17 @@ void update_problems(Ctx &x) {
                     tell(e->text, " The land gave too little, and hunger began.");
                 e->updated_years = now;
             }
-            notify(x, kInterruptCrisis, "Hunger at " + p.place + ": " + p.cause, true, p.center, p.id);
+            news::Event ev;
+            ev.kind = kInterruptCrisis;
+            ev.text = "Hunger at " + p.place + ": " + p.cause;
+            ev.has_place = true;
+            ev.place = p.center;
+            ev.problem = p.id;
+            ev.people = p.people;
+            ev.subkind = static_cast<int32_t>(p.kind);
+            ev.place_name = p.place;
+            if (!p.groups.empty()) ev.group_id = p.groups.front();
+            notify_event(x, std::move(ev));
         }
         if (any && p.stage >= ProblemStage::Warning) {
             if (RecordEntry *e = s.entry(p.record)) {
@@ -3183,7 +3199,17 @@ void step_season(Ctx &x) {
                 e.after_people = m.population;
                 const int32_t id = s.add(e).id;
                 if (pr) pr->move_record = id;
-                notify(x, kInterruptMove, e.title, true, at, problem);
+                news::Event ev;
+                ev.kind = kInterruptMove;
+                ev.text = e.title;
+                ev.has_place = true;
+                ev.place = at;
+                ev.problem = problem;
+                ev.group_id = m.id;
+                ev.people_id = m.people;
+                ev.people = m.population;
+                ev.place_name = from_place;
+                notify_event(x, std::move(ev));
             }
             const Group copy = m;
             firsts_for(x, copy);
@@ -3196,6 +3222,7 @@ void step_season(Ctx &x) {
     if (harvest) yearly_trade(x);  // sprint 11: accounts, specialization, seafaring, the network
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     if (harvest) yearly_settlements(x);  // Towns and Cities: ranks, and footprints that grow and shrink
+    if (harvest) news::summarize_capabilities(s, world, to);  // News That Scales: gather village capability spreads
     seasonal_contact(x);
     seasonal_culture(x);  // knowledge travels: the chief's stores to the hungry
     seasonal_ground(x);  // Restless Ground: eruptions, earthquakes and their signs

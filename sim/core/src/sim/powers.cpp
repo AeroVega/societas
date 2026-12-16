@@ -881,7 +881,17 @@ void season_powers(Ctx &x, bool harvest) {
         e.has_place = true;
         e.place = world.grid().center(g.cell);
         s.add(e);
-        notify(x, kInterruptMana, e.title, true, e.place, -1);
+        news::Event ev;
+        ev.kind = kInterruptMana;
+        ev.text = e.title;
+        ev.has_place = true;
+        ev.place = e.place;
+        ev.group_id = g.id;
+        ev.people_id = g.people;
+        ev.people = g.population;
+        ev.place_name = label(g);
+        ev.first = news::FirstScope::Landmass;
+        notify_event(x, std::move(ev));
     }
     // The year's income, from how well the world is doing.
     const Income in = world_income(s);

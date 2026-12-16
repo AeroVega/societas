@@ -233,30 +233,33 @@ TEST_CASE("Part 2 begins at the homeland's spring, with the whole growing season
     }
 }
 
-TEST_CASE("trouble notifications leave the clock alone with legacy presets") {
+TEST_CASE("muted attention and never overrides leave the clock alone") {
     Simulation sim;
     committed(sim);
     Society s = sim.society();
     Species species = sim.species();
     detail::Ctx ctx{s, sim.society_world_mut(), species, {}, 10.0};
-    for (int speed = 0; speed <= society::kLastSpeedIndex; ++speed) {
-        sim.apply(Command::set_speed(speed));
-        sim.apply(Command::set_paused(false));
-        for (int attention = 0; attention <= kLastAttention; ++attention) {
-            s.attention = static_cast<Attention>(attention);
-            for (int event : {kInterruptWarning, kInterruptCrisis, kInterruptRaidWarning, kInterruptRaid}) {
-                detail::notify(ctx, event, "Trouble", true, {}, -1);
-                CHECK_FALSE(ctx.req.pause);
-                CHECK_FALSE(ctx.req.slow);
-                CHECK(s.interrupt.years < 0.0);
-            }
-        }
+    s.attention = Attention::Never;
+    for (int event : {kInterruptWarning, kInterruptCrisis, kInterruptRaidWarning, kInterruptRaid}) {
+        detail::notify(ctx, event, "Trouble", true, {}, -1);
+        CHECK_FALSE(ctx.req.pause);
+        CHECK_FALSE(ctx.req.slow);
+        CHECK(s.interrupt.years < 0.0);
+    }
+    s.attention = Attention::Problems;
+    for (int event : {kInterruptWarning, kInterruptCrisis, kInterruptRaidWarning, kInterruptRaid}) {
+        s.news.set_override(event, news::Override::Never);
+        detail::notify(ctx, event, "Trouble", true, {}, -1);
+        CHECK_FALSE(ctx.req.pause);
+        CHECK_FALSE(ctx.req.slow);
+        CHECK(s.interrupt.years < 0.0);
     }
     s.run_to_event = true;
     detail::notify(ctx, kInterruptWarning, "Trouble", true, {}, -1);
     CHECK_FALSE(ctx.req.pause);
     CHECK(s.run_to_event);
     s.attention = Attention::Crises;
+    s.news.set_override(kInterruptPeace, news::Override::Never);
     detail::notify(ctx, kInterruptPeace, "Peace", true, {}, -1);
     CHECK_FALSE(ctx.req.slow);
     CHECK(s.run_to_event);

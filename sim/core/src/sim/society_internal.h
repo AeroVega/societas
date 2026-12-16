@@ -46,6 +46,7 @@ void put_ids(ByteWriter &w, const std::vector<int32_t> &v);
 bool get_ids(ByteReader &r, std::vector<int32_t> &v);
 
 // Telling the player.
+void notify_event(Ctx &x, news::Event ev);
 void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec3 &place, int32_t problem);
 void award(Ctx &x, uint32_t bit, const std::string &why, const Vec3 *place);
 std::string mana_text(double mana);

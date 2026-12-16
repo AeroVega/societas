@@ -438,6 +438,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_static_method("SimCore", D_METHOD("ledger_rules"), &SimCore::ledger_rules);
     ClassDB::bind_method(D_METHOD("clear_skies", "direction", "turn"), &SimCore::clear_skies, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("set_attention", "level"), &SimCore::set_attention);
+    ClassDB::bind_method(D_METHOD("set_news_override", "kind", "mode"), &SimCore::set_news_override);
     ClassDB::bind_method(D_METHOD("run_to_event"), &SimCore::run_to_event);
     ClassDB::bind_method(D_METHOD("set_tool_preview", "tool", "direction", "turn"), &SimCore::set_tool_preview, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("move_river", "direction"), &SimCore::move_river);
@@ -488,6 +489,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_rivers"), &SimCore::get_rivers);
     ClassDB::bind_method(D_METHOD("get_weather_traces"), &SimCore::get_weather_traces);
     ClassDB::bind_method(D_METHOD("get_record"), &SimCore::get_record);
+    ClassDB::bind_method(D_METHOD("get_news_feed"), &SimCore::get_news_feed);
     ClassDB::bind_method(D_METHOD("get_scores"), &SimCore::get_scores);
     ClassDB::bind_method(D_METHOD("get_trade_routes", "min_carried", "with_closed"), &SimCore::get_trade_routes, DEFVAL(0.0), DEFVAL(true));
     ClassDB::bind_method(D_METHOD("get_economy", "group"), &SimCore::get_economy);
@@ -649,6 +651,7 @@ void SimCore::clear_skies(const Vector3 &direction, int turn) {
     runner_->push(core::Command::clear_skies(core::normalize(to_core(direction)), turn));
 }
 void SimCore::set_attention(int level) { runner_->push(core::Command::set_attention(level)); }
+void SimCore::set_news_override(int kind, int mode) { runner_->push(core::Command::news_override(kind, mode)); }
 void SimCore::run_to_event() { runner_->push(core::Command::of(core::CommandType::RunToEvent)); }
 void SimCore::set_tool_preview(int tool, const Vector3 &direction, int turn) {
     runner_->set_preview(tool, direction.length() > 1e-9 ? core::normalize(to_core(direction)) : core::Vec3{0.0, 0.0, 1.0}, turn);
@@ -1610,6 +1613,37 @@ Array SimCore::get_record() const {
         r["open"] = e.open;
         r["people"] = e.people;
         r["cause_record"] = e.cause_record;
+        out.push_back(r);
+    }
+    return out;
+}
+
+Array SimCore::get_news_feed() const {
+    Array out;
+    const auto &feed = held_->society.news.feed;
+    for (auto it = feed.rbegin(); it != feed.rend(); ++it) {
+        Dictionary r;
+        r["id"] = it->id;
+        r["years"] = it->years;
+        r["first_years"] = it->first_years;
+        r["kind"] = it->kind;
+        r["tier"] = static_cast<int>(it->tier);
+        r["weight"] = it->weight;
+        r["threshold"] = it->threshold;
+        r["followed"] = it->followed;
+        r["acted"] = it->acted;
+        r["paused"] = it->paused;
+        r["slowed"] = it->slowed;
+        r["summary"] = it->summary;
+        r["count"] = it->count;
+        r["people"] = it->people;
+        r["place_name"] = String::utf8(it->place_name.c_str());
+        r["title"] = String::utf8(it->title.c_str());
+        r["has_place"] = it->has_place;
+        r["direction"] = to_godot(it->place);
+        r["problem"] = it->problem;
+        r["group_id"] = it->group_id;
+        r["people_id"] = it->people_id;
         out.push_back(r);
     }
     return out;
@@ -3897,6 +3931,10 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     const uint64_t record_key = s.record_key;
     society["record_key"] = static_cast<int64_t>(record_key);
     society["record_count"] = static_cast<int64_t>(so.record.size());
+    society["news_key"] = static_cast<int64_t>(so.news.feed_key);
+    society["news_always"] = static_cast<int64_t>(so.news.always_mask);
+    society["news_never"] = static_cast<int64_t>(so.news.never_mask);
+    society["news_threshold"] = core::news::threshold(so.population(), so.groups.size());
     Dictionary score;
     score["population"] = s.score.population;
     score["poorest"] = s.score.poorest;
@@ -3910,6 +3948,9 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     interrupt["has_place"] = so.interrupt.has_place;
     interrupt["direction"] = to_godot(so.interrupt.place);
     interrupt["problem"] = so.interrupt.problem;
+    interrupt["weight"] = so.interrupt.weight;
+    interrupt["followed"] = so.interrupt.followed;
+    interrupt["acted"] = so.interrupt.acted;
     // The voice from the place it is about (sprint 7).
     for (const auto &v : so.voices)
         if (v.id == so.interrupt.voice) {

@@ -217,14 +217,30 @@ void tell_rank(Ctx &x, const Group &g, int before, int after) {
                  " ring of districts, if no larger town stands near.";
         const Vec3 at = e.place;
         x.s.add(e);
-        // The record tells of every town; time stops for a city, a great city, and the first town.
-        bool first_town = false;
-        if (after == town && !again) {
-            int towns = 0;
-            for (const Group &o : x.s.groups) towns += o.best_rank >= town;
-            first_town = towns <= 1;
+        // The record tells of every town; weight decides whether it interrupts.
+        int world_at_rank = 0, landmass_at_rank = 0, people_at_rank = 0;
+        const int32_t lm = x.world.landmass(g.cell);
+        for (const Group &o : x.s.groups) {
+            if (o.best_rank < after) continue;
+            ++world_at_rank;
+            if (x.world.landmass(o.cell) == lm) ++landmass_at_rank;
+            if (o.people == g.people) ++people_at_rank;
         }
-        if (!again && (after > town || first_town)) notify(x, kInterruptSettled, e.title, true, at, -1);
+        if (!again && (after > town || world_at_rank <= 1)) {
+            news::Event ev;
+            ev.kind = kInterruptSettled;
+            ev.text = e.title;
+            ev.has_place = true;
+            ev.place = at;
+            ev.group_id = g.id;
+            ev.people_id = g.people;
+            ev.people = g.population;
+            ev.place_name = name;
+            if (world_at_rank <= 1) ev.first = news::FirstScope::World;
+            else if (after > town && landmass_at_rank <= 1) ev.first = news::FirstScope::Landmass;
+            else if (after > town && people_at_rank <= 1) ev.first = news::FirstScope::People;
+            notify_event(x, std::move(ev));
+        }
         return;
     }
     // Down.

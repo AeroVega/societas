@@ -958,7 +958,19 @@ void tell_practice(Ctx &x, People &pp, int p, const Group &g) {
         if (s.voices.size() > chronicles::kKept) s.voices.erase(s.voices.begin());
     }
     c.practice_record[p] = s.add(e).id;
-    notify(x, kInterruptCulture, e.title, true, e.place, -1);
+    int peoples_using = 0;
+    for (const People &op : s.peoples) peoples_using += op.culture.practice_since[p] >= 0.0;
+    news::Event ev;
+    ev.kind = kInterruptCulture;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = e.place;
+    ev.group_id = g.id;
+    ev.people_id = pp.id;
+    ev.subkind = p;
+    ev.place_name = g.place;
+    ev.first = peoples_using <= 1 ? news::FirstScope::World : news::FirstScope::People;
+    notify_event(x, std::move(ev));
 }
 
 void tell_fade(Ctx &x, People &pp, int p, const std::string &why, const Vec3 &where) {
@@ -1368,7 +1380,14 @@ void yearly_culture(Ctx &x) {
                 e.effect = "No works dug together; each village keeps its own.";
             }
             c.polity_record = x.s.add(e).id;
-            notify(x, kInterruptCulture, e.title, true, e.place, -1);
+            news::Event ev;
+            ev.kind = kInterruptCulture;
+            ev.text = e.title;
+            ev.has_place = true;
+            ev.place = e.place;
+            ev.people_id = pp.id;
+            ev.first = news::FirstScope::People;
+            notify_event(x, std::move(ev));
         }
 
         // The chief's share, and the resentment it breeds.

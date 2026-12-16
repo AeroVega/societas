@@ -57,8 +57,9 @@ enum class CommandType : int32_t {
     // at `brush.center`; a pass opens with `flag` and closes without.
     Power = 33,
     Follow = 34,      // A Ledger for a Growing World: follow (`flag`) or stop following the ledger::FollowKind `act`, id `speed_index`
+    NewsOverride = 35, // News That Scales: override InterruptKind `act` (-1 resets all) to news::Override `speed_index`
 };
-constexpr int32_t kLastCommandType = 34;
+constexpr int32_t kLastCommandType = 35;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3 };
 constexpr int32_t kLastPlateEdit = 3;
@@ -234,6 +235,12 @@ struct Command {
     static Command set_attention(int32_t level) {
         Command c = of(CommandType::SetAttention);
         c.act = level;
+        return c;
+    }
+    static Command news_override(int32_t kind, int32_t mode) {
+        Command c = of(CommandType::NewsOverride);
+        c.act = kind;
+        c.speed_index = mode;
         return c;
     }
 };

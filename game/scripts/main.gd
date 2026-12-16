@@ -78,6 +78,7 @@ var _ledger_ms := -100000
 signal ledger_changed
 var ledger_panel: LedgerPanel
 var outliner: Outliner
+var news_feed: NewsFeed
 var _plate_refusal := ""
 var _plate_from := Vector3.ZERO  # where a push or a split began
 var moon_mass := 0.0123      # the moon the player is designing (planet masses)
@@ -182,6 +183,7 @@ var _preview_tool_sent := -2
 var society_view: SocietyView
 var _interrupt_seen := -1.0     # the last interrupt shown
 var _attention_sent := -1
+var _overrides_sent := ""
 var interface_hidden := false
 var _era_seen := -1            # the era last seen for this planet; -1 until its first snapshot
 var _film_on_commit := false   # the commit was sent from here: play the film when it lands
@@ -264,6 +266,11 @@ func _ready() -> void:
 	ui_layer.add_child(outliner)
 	outliner.setup(self)
 	outliner.theme = Game.theme
+	news_feed = NewsFeed.new()
+	news_feed.name = "NewsFeed"
+	ui_layer.add_child(news_feed)
+	news_feed.setup(self)
+	news_feed.theme = Game.theme
 	film = EonFilm.new()
 	film.name = "EonFilm"
 	ui_layer.add_child(film)
@@ -447,6 +454,9 @@ func _forget_planet() -> void:
 	reset_interaction_state()
 	_interrupt_seen = -1.0
 	_attention_sent = -1
+	_overrides_sent = ""
+	if news_feed:
+		news_feed.reset()
 	if society_view:
 		society_view.clear()
 	if film and film.playing:
@@ -490,6 +500,13 @@ func _sync_attention() -> void:
 	if level != _attention_sent:
 		_attention_sent = level
 		sim.set_attention(level)
+	var ov: Dictionary = Game.settings.get("news_overrides", {})
+	var ov_key := str(ov)
+	if ov_key != _overrides_sent:
+		_overrides_sent = ov_key
+		sim.set_news_override(-1, 0)
+		for k in ov:
+			sim.set_news_override(int(k), int(ov[k]))
 
 
 # What stopped time: a banner with what happened and where.

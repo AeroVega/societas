@@ -1135,9 +1135,8 @@ func on_interrupt(it: Dictionary) -> void:
 		var dir: Vector3 = it.get("direction", Vector3.ZERO)
 		if kind != 11:  # a war has its own mark on the land
 			main.society_view.add_pin(dir, pin[0], pin[1], text, pin[2])
-		# The view goes to the place while time waits (not while aiming a tool).
-		if _interrupt_paused and main.weather_tool < 0:
-			main.show_problem(dir)
+		# News That Scales: never move the camera on its own. Click the feed or
+		# map pin to look there.
 	if part2.visible:
 		part2.on_interrupt(it, pin)
 
