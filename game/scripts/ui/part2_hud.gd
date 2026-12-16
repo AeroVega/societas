@@ -57,7 +57,11 @@ var _trend_plot: Control
 var _trend_value: Label
 var _trend_metric: OptionButton
 var _trend_year := -1
-const TOOL_TABS := [0, 0, 1, 2, 2, 2, 3, 3, 3]
+# The dock's tab for each tool. Powers That Grow: weather over years has its
+# own tab (Decades), a spring joins Water, a pass Land, plague and blight Life.
+const TOOL_TABS := [0, 0, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 1, 2, 5, 5]
+const TOOL_ICONS := ["rain", "sun", "river", "sculpt", "salt", "volcano", "sun", "rain", "river",
+	"rain", "sun", "sun", "cold", "spring", "pass", "plague", "blight"]
 const VIEW_TOGGLES := {"show_labels": "Map labels and badges", "show_routes": "Routes",
 	"show_clouds": "Clouds", "show_sun": "Sun", "show_moon": "Moon"}
 var _preview: PanelContainer
@@ -210,7 +214,7 @@ func _build_tools() -> void:
 	_tool_tabs = TabContainer.new()
 	_tool_tabs.use_hidden_tabs_for_min_size = true
 	dock.add_child(_tool_tabs)
-	for category in ["Weather", "Water", "Land", "Climate"]:
+	for category in ["Weather", "Water", "Land", "Climate", "Decades", "Life"]:
 		var row := HBoxContainer.new()
 		row.name = category
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -233,9 +237,32 @@ func _build_tools() -> void:
 	for i in tips.size():
 		var rule: Dictionary = main.weather_rule(6 + i)
 		defs.append([["sun", "rain", "river"][i], rule.name, 6 + i, "", int(rule.cost), tips[i]])
+	# Powers That Grow: weather over years, then a spring, a pass, plague and blight.
+	var decade_tips := [
+		"Ten years with a third more rain over a province. Fields and rivers swell; the air downwind is drier; floods and waterlogging follow too much.",
+		"Ten years with a third of the rain held back. Rivers shrink and fields parch; the water falls downwind.",
+		"Ten years up to 1.2°C warmer. Cold lands gain a longer season; hot, dry lands lose.",
+		"Ten years up to 1.2°C colder. Hot lands gain; cold lands near their limit lose their crops.",
+	]
+	for i in decade_tips.size():
+		var rule: Dictionary = main.weather_rule(9 + i)
+		defs.append([TOOL_ICONS[9 + i], rule.name, 9 + i, "", int(rule.cost), decade_tips[i]])
+	var pw: Dictionary = rules["powers"]
+	defs.append(["spring", "Raise a spring", main.SPRING_TOOL, "", int(pw["spring_cost"]),
+		"Raise a great spring in dry country: deep water rises and runs to the sea as a river. Land along it grows food; the wells of the dry land around it fall."])
+	defs.append(["pass", "A pass", main.PASS_TOOL, "", int(pw["pass_cost"]),
+		"Open a pass through high, rough country (a rockfall cleared), or close one ({tool_flip}). Traders, settlers and raiders all use what it opens."])
+	defs.append(["plague", "Plague", main.PLAGUE_TOOL, "", int(pw["plague_cost"]),
+		"Bring a plague on one place. It kills, worst in crowded towns and cities, and is carried along trade and to near neighbours, weaker at each step. Those it strikes are spared another for a lifetime."])
+	defs.append(["blight", "Blight", main.BLIGHT_TOOL, "", int(pw["blight_cost"]),
+		"Bring a blight on one place's fields: almost half the crop lost for six seasons, carried to farms near by and along trade."])
 	for d in defs:
 		var tool: int = d[2]
-		var label := "%s  %d" % [d[1], d[4]] if int(d[4]) >= 0 else String(d[1])
+		# Powers That Grow: a weather tool's or a power's price grows with the people it touches.
+		var scaled: bool = main.is_weather(tool) or main.is_power(tool)
+		var label := ("%s  %d+" if scaled else "%s  %d") % [d[1], d[4]] if int(d[4]) >= 0 else String(d[1])
+		if scaled:
+			d[5] += " The price shown is over empty land; it grows with the people it touches."
 		var b := UiIcons.button(d[0], "", func(): main.set_tool(tool if main.weather_tool != tool else -1), label, 20.0)
 		# Standard Controls: the tool's slot key, the same slot as its kind of power before the age of life.
 		Controls.tip(b, "{tool_%d}  ·  %s" % [main.slot_of_tool(tool) + 1, d[5]])
@@ -244,7 +271,7 @@ func _build_tools() -> void:
 		_tools.append(b)
 	for tool in rules.tools:
 		_turn_prices.append(float(tool.cost) + float(rules.turn_cost))
-	for tab in [0, 3]:
+	for tab in [0, 3, 4]:
 		var wind := HBoxContainer.new()
 		_tool_tabs.get_child(tab).add_child(wind)
 		wind.add_theme_constant_override("separation", 2)
@@ -872,6 +899,13 @@ func _mana_tip(so: Dictionary) -> String:
 		if (earned >> i) & 1 == 0:
 			next.append("%s +%s" % [String(triggers[i]["title"]), _mana_text(float(triggers[i]["mana"]) * float(so.get("mana_scale", 1.0)))])
 	var text := "Mana: earned from moments in their history"
+	# Powers That Grow: a yearly income by how many live and how well, paid at harvest.
+	var income: Dictionary = so.get("income", {})
+	if not income.is_empty():
+		text += ", and each harvest by how well the world is doing"
+		text += "\nThis year: +%s  (the poorest tenth fed %d%% of their need, %d%% of people sure of food)" % [
+			_mana_text(float(income.get("mana", 0.0))), roundi(float(income.get("poorest", 0.0)) * 100.0),
+			roundi(float(income.get("secure", 0.0)) * 100.0)]
 	if float(so.get("mana_scale", 1.0)) > 1.005:
 		text += " (your start's difficulty pays %.1f times the usual)" % float(so["mana_scale"])
 	if not next.is_empty():
@@ -1278,6 +1312,9 @@ func _update_preview(state: Dictionary) -> void:
 	if tool == main.EASE_TOOL:
 		_ease_preview(state)
 		return
+	if main.is_power(tool):
+		_power_preview(state, tool)
+		return
 	var river: bool = tool == main.RIVER_TOOL
 	var pv: Dictionary = state.get("river_preview", {}) if river else state.get("preview", {})
 	var pinned: bool = main.weather_target != Vector3.ZERO
@@ -1299,7 +1336,7 @@ func _update_preview(state: Dictionary) -> void:
 		c.queue_free()
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
-	head.add_child(UiIcons.view(["rain", "sun", "river", "", "", "", "sun", "rain", "river"][tool], 20, UiTheme.ACCENT))
+	head.add_child(UiIcons.view(TOOL_ICONS[tool], 20, UiTheme.ACCENT))
 	var title := Label.new()
 	title.text = main.tool_name(tool)
 	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
@@ -1322,9 +1359,17 @@ func _update_preview(state: Dictionary) -> void:
 	_preview_box.add_child(head)
 	if tool > main.EASE_TOOL:
 		var rule: Dictionary = main.weather_rule(tool)
-		var moisture := "+%d mm" % rule.rain_mm if rule.rain_mm > 0 else "-%d%% rain" % roundi(rule.hold_share * 100)
-		_preview_box.add_child(_muted("%d months  ·  %d km  ·  %+.1f°C  ·  %s  ·  %s downwind" % [
-			rule.years * 12, rule.radius_km, rule.warm_c, moisture, "Drier" if rule.rain_mm > 0 else "Wetter"]))
+		var moisture := "+%d mm" % rule.rain_mm if rule.rain_mm > 0 else "%+d%% rain" % roundi(-float(rule.hold_share) * 100)
+		var downwind := "Drier" if rule.rain_mm > 0 or float(rule.hold_share) < 0.0 else "Wetter"
+		var span := "%d months" % roundi(rule.years * 12) if rule.years < 2 else "%d years" % roundi(rule.years)
+		if rule.rain_mm == 0 and float(rule.hold_share) == 0.0:
+			_preview_box.add_child(_muted("%s  ·  %d km  ·  %+.1f°C" % [span, rule.radius_km, rule.warm_c]))
+		else:
+			_preview_box.add_child(_muted("%s  ·  %d km  ·  %+.1f°C  ·  %s  ·  %s downwind" % [
+				span, rule.radius_km, rule.warm_c, moisture, downwind]))
+		var price_note := _price_note(state.get("preview", {}))
+		if price_note != "":
+			_preview_box.add_child(_muted(price_note))
 	if main.rain_hover == Vector3.ZERO:
 		_preview_box.add_child(_muted(Controls.text("Point at the land · {cancel} or right-click cancels")))
 	elif turning:
@@ -1506,6 +1551,134 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 			+ ("" if pv.get("affordable", true) else " · not enough mana")))
 	if not UiMotion.is_shown(_preview):
 		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
+
+
+# Powers That Grow: why the price is what it is. Empty when nobody lives in reach.
+func _price_note(pv: Dictionary) -> String:
+	var people := float(pv.get("people", 0.0))
+	var base := float(pv.get("base_cost", 0.0))
+	if not pv.get("valid", false) or people < 1.0 or base <= 0.0:
+		return ""
+	return "%d over empty land · %d here, for the %s people in reach" % [roundi(base), ceili(float(pv.get("cost", base))), num(people)]
+
+
+# Powers That Grow: a spring, a pass, plague or blight, armed. The core's
+# plan: who gains and who pays, the chance each neighbour is struck, the
+# price by the people it touches. What follows is traced in the record.
+func _power_preview(state: Dictionary, tool: int) -> void:
+	var pv: Dictionary = state.get("power_preview", {})
+	var hovering: bool = main.rain_hover != Vector3.ZERO and pv.get("armed", false) and int(pv.get("tool", -1)) == tool
+	var valid: bool = hovering and pv.get("valid", false)
+	var key := "power|%d|%s|%s|%s|%s|%.1f|%s|%s|%d" % [tool, str(hovering), str(valid), str(pv.get("summary", "")),
+		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(pv.get("affordable", false)), str(main.pass_open),
+		hash(pv.get("effects", []))]
+	if key == _preview_key and UiMotion.is_shown(_preview):
+		return
+	_preview_key = key
+	for c in _preview_box.get_children():
+		_preview_box.remove_child(c)
+		c.queue_free()
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	head.add_child(UiIcons.view(TOOL_ICONS[tool], 20, UiTheme.ACCENT))
+	var title := Label.new()
+	title.text = String(pv.get("name", "")) if valid and String(pv.get("name", "")) != "" else main.tool_name(tool)
+	if tool == main.PASS_TOOL:
+		title.text += " · " + ("open" if main.pass_open else "close")
+	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	if tool == main.SPRING_TOOL or tool == main.PASS_TOOL:
+		# Neither fades: said where the player decides.
+		var tag := Label.new()
+		tag.text = "Lasting"
+		tag.add_theme_color_override("font_color", UiTheme.WARN)
+		head.add_child(tag)
+	head.add_child(UiIcons.view("mana", 16, Color(0.72, 0.62, 1.0)))
+	var cost := Label.new()
+	cost.text = "%d" % ceili(float(pv.get("cost", 0.0))) if valid else "%d+" % int(main.tool_cost(tool))
+	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
+	head.add_child(cost)
+	_preview_box.add_child(head)
+	var flip := " · {tool_flip} open or close" if tool == main.PASS_TOOL else ""
+	if not hovering:
+		var where: String = ["Point at dry land", "Point at high, rough ground between two peoples", "Point at a place", "Point at a farming place"][tool - main.SPRING_TOOL]
+		_preview_box.add_child(_muted(Controls.text(where + flip + " · {cancel} cancels")))
+	elif not valid:
+		_preview_box.add_child(_muted("Not here: " + String(pv.get("reason", ""))))
+		_preview_box.add_child(_muted(Controls.text("Nothing is paid" + flip)))
+	else:
+		var text := Label.new()
+		text.text = String(pv.get("summary", ""))
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.custom_minimum_size = Vector2(600, 0)
+		_preview_box.add_child(text)
+		var gaining := 0.0
+		var losing := 0.0
+		for fx in pv.get("effects", []):
+			if fx.get("loses", false):
+				losing += float(fx.people) * float(fx.get("chance", 1.0))
+			else:
+				gaining += float(fx.people)
+		if gaining + losing > 0.0:
+			var parts := PackedStringArray()
+			if gaining > 0.0:
+				parts.append("%s people gain" % num(gaining))
+			if losing > 0.0:
+				parts.append(("%s people in its way" if tool >= main.PLAGUE_TOOL else "%s people pay") % num(losing))
+			var balance := UiTheme.heading("   ·   ".join(parts), 15)
+			balance.add_theme_color_override("font_color", UiTheme.WARN if losing > 0.0 else UiTheme.VALUE)
+			_preview_box.add_child(balance)
+		var shown := 0
+		for fx in pv.get("effects", []):
+			if shown >= 5:
+				break
+			_preview_box.add_child(_power_row(tool, fx))
+			shown += 1
+		var price := _price_note(pv)
+		if price != "":
+			_preview_box.add_child(_muted(price))
+		_preview_box.add_child(_muted(Controls.text("Click to pay" + flip + " · {cancel} cancels")
+			+ ("" if pv.get("affordable", true) else " · not enough mana")))
+	if not UiMotion.is_shown(_preview):
+		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
+
+
+# One place a power reaches, in the units its plan gives: people fed for a
+# spring, days of travel for a pass, the dead for a plague, food for a blight.
+func _power_row(tool: int, fx: Dictionary) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var loses: bool = fx.get("loses", false)
+	row.add_child(UiIcons.view("village", 16, UiTheme.WARN if loses else UiTheme.VALUE))
+	var place := Label.new()
+	place.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var detail := Label.new()
+	detail.add_theme_color_override("font_color", UiTheme.WARN if loses else UiTheme.VALUE)
+	var before := float(fx.get("before", 0.0))
+	var after := float(fx.get("after", 0.0))
+	var chance := float(fx.get("chance", 1.0))
+	place.text = EonFilm._sentence(String(fx.get("place", "")))
+	if String(fx.get("note", "")) != "":
+		place.text = String(fx.note)
+		place.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		place.custom_minimum_size = Vector2(460, 0)
+	match tool:
+		main.SPRING_TOOL:
+			detail.text = "feeds %s → %s" % [num(before), num(after)]
+		main.PASS_TOOL:
+			detail.text = ""
+		_:
+			if chance < 0.999:
+				detail.text = "%d%% chance, %s people" % [roundi(chance * 100.0), num(float(fx.people))]
+			elif tool == main.PLAGUE_TOOL:
+				detail.text = "struck · about %s die at first" % num(maxf(0.0, before - after))
+			else:
+				detail.text = "struck · harvest %d%% lower" % roundi((1.0 - after / maxf(before, 1e-6)) * 100.0)
+	row.add_child(place)
+	if detail.text != "":
+		row.add_child(detail)
+	return row
 
 
 func _muted(text: String) -> Label:

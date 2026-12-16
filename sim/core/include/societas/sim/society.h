@@ -16,6 +16,7 @@
 #include "societas/sim/crossings.h"
 #include "societas/sim/myths.h"
 #include "societas/sim/peoples.h"
+#include "societas/sim/powers.h"
 #include "societas/sim/river_tool.h"
 #include "societas/sim/upheaval.h"
 #include "societas/util/binary_io.h"
@@ -71,11 +72,16 @@ constexpr size_t kMaxEvents = 64;
 
 // --- The player's weather --------------------------------------------------------
 
-enum class WeatherTool : int32_t { Rain = 0, ClearSkies = 1, Thaw = 2, Mist = 3, Monsoon = 4 };
-constexpr int32_t kLastWeatherTool = 4;
-// Dock slots 2..5 are the permanent geography tools.
+// Powers That Grow: weather over years (a wet or dry decade, a warm or cold
+// decade) on the same machinery, at dock slots 9 to 12.
+enum class WeatherTool : int32_t { Rain = 0, ClearSkies = 1, Thaw = 2, Mist = 3, Monsoon = 4,
+                                   WetDecade = 5, DryDecade = 6, WarmDecade = 7, ColdDecade = 8 };
+constexpr int32_t kLastWeatherTool = 8;
+constexpr bool long_weather(WeatherTool t) { return t >= WeatherTool::WetDecade; }
+// Dock slots 2..5 are the permanent geography tools; 13 and up the powers of sim/powers.h.
 constexpr int kWeatherOffset = 4;
 constexpr int weather_index(int dock) { return dock > 5 ? dock - kWeatherOffset : dock; }
+constexpr bool weather_dock(int dock) { return dock == 0 || dock == 1 || (dock >= 6 && dock <= kLastWeatherTool + kWeatherOffset); }
 constexpr double kTurnCost = 2.0;
 constexpr int kTurnDegrees = 60;
 constexpr bool valid_turn(int turn) { return turn >= -1 && turn <= 1; }
@@ -95,7 +101,9 @@ struct ToolRules {
 // tools declares how far it reaches. Every current tool reaches the known land
 // (the homeland and as far as the people have gone); a later tool can declare
 // a wider reach without unpicking a rule shared by all.
-enum class PlayerTool : int32_t { Rain = 0, ClearSkies = 1, MoveRiver = 2, ShapeLand = 3, RevealSalt = 4, EaseGround = 5 };
+enum class PlayerTool : int32_t { Rain = 0, ClearSkies = 1, MoveRiver = 2, ShapeLand = 3, RevealSalt = 4, EaseGround = 5,
+                                  // Powers That Grow.
+                                  Spring = 6, Pass = 7, Plague = 8, Blight = 9 };
 enum class ToolReach : int32_t { KnownLand = 0, Planet = 1 };
 ToolReach tool_reach(PlayerTool tool);
 class SocietyWorld;
@@ -117,6 +125,11 @@ void settle_known_land(Society &s, const SocietyWorld &world);
 // How far downwind a tool's echo falls, in radii of the tool.
 constexpr double kEchoDistance = 3.0;
 const ToolRules &tool_rules(WeatherTool tool);
+// Powers That Grow: what a weather tool costs cast at `where` now: its rules'
+// price scaled by the people under it (sim/powers.h), and the wind's turn.
+// `people` (optional): the people it touches.
+double weather_cost(const Society &s, SocietyWorld &world, WeatherTool tool, const Vec3 &where, int turn,
+                    double *people = nullptr);
 
 // A change to the weather: one the player paid for, or its echo downwind
 // (the moisture it moved). Rain adds water; clear skies hold back a share of
@@ -434,8 +447,24 @@ public:
         double days = 0.0;
     };
     std::vector<Landfall> sea_reach(int from, double max_days);
+    // Planetwide: a landmass's area in km2 (worked out with the landmasses).
+    double landmass_km2(int32_t id) const;
+    // Powers That Grow (sim/powers.h). Great springs: extra flow at a cell,
+    // carried down to the sea, set once after build() (sync_powers); and the
+    // share of a dry district's field water their drawn-down wells take.
+    void set_springs(const std::vector<std::pair<int32_t, double>> &springs);
+    double spring_draw(int cell) const;
+    double spring_draw_with(int cell, int extra_spring) const;  // as if a spring rose at `extra_spring` too
+    const std::vector<std::pair<int32_t, double>> &springs() const { return springs_; }
+    // Passes: a factor on a district's days to cross (1: none).
+    void set_passes(const std::vector<std::pair<int32_t, float>> &factors);
+    const std::vector<std::pair<int32_t, float>> &passes() const { return pass_list_; }
 
 private:
+    std::vector<std::pair<int32_t, double>> springs_;
+    std::vector<float> pass_;                          // per cell, empty: none
+    std::vector<std::pair<int32_t, float>> pass_list_;
+    mutable std::vector<double> landmass_km2_;
     const CrossingServices *services_ = nullptr;
     mutable std::unordered_map<int32_t, double> crossing_days_;  // by river cell, for the services set
     std::map<int, double> overburden_;
@@ -746,6 +775,19 @@ struct Society {
     std::vector<GroundMark> ground_marks;
     std::vector<std::pair<int32_t, double>> upheaval_hits;
     std::vector<Upheaval> recent_upheavals;
+    // Powers That Grow (save version 33, sim/powers.h): the year's income and
+    // all earned so far; each new land reached (a cell on it; the homeland's
+    // first); great springs, passes, plagues and blights, and the places a
+    // plague struck, spared another until the year given.
+    double income_year = 0.0, income_total = 0.0;
+    std::vector<int32_t> lands_reached;
+    std::vector<Spring> springs;
+    std::vector<Pass> passes;
+    std::vector<Outbreak> outbreaks;
+    int32_t next_outbreak = 0;
+    std::vector<std::pair<int32_t, double>> spared;
+    void save_powers(ByteWriter &w) const;
+    bool load_powers(ByteReader &r, int cells);
 
     double population() const;
     const People *people_of(int32_t id) const;
@@ -772,13 +814,19 @@ enum EarnedBit : uint32_t {
     kEarnedBeyond = 1u << 2,
     kEarnedPop1k = 1u << 3,
     kEarnedPop10k = 1u << 4,
-    kEarnedPop50k = 1u << 5,
-    kEarnedPop200k = 1u << 6,
+    kEarnedPop100k = 1u << 5,  // Powers That Grow: each order of magnitude of people
+    kEarnedPop1M = 1u << 6,
     kEarnedHardTimes = 1u << 7,
     // Sprint 7.
     kEarnedPeople = 1u << 8,
     kEarnedTrade = 1u << 9,
     kEarnedMyth = 1u << 10,
+    // Powers That Grow.
+    kEarnedPop10M = 1u << 11,
+    kEarnedPop100M = 1u << 12,
+    kEarnedTown = 1u << 13,
+    kEarnedCity = 1u << 14,
+    kEarnedGreatCity = 1u << 15,
 };
 struct ManaTrigger {
     uint32_t bit;
@@ -829,6 +877,7 @@ struct ToolPreview {
     Vec3 center{0.0, 0.0, 1.0};
     Vec3 downwind{0.0, 0.0, 1.0};
     double cost = 0.0, radius_km = 0.0, years = 0.0;
+    double base_cost = 0.0, people = 0.0;  // Powers That Grow: the rules' price, and the people it touches
     bool affordable = false;
     std::string reason;    // why it can't be cast here (sprint 12: beyond its reach); then not valid
     std::string summary;   // the expected effect in words

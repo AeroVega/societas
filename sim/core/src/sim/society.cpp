@@ -12,6 +12,7 @@
 #include <queue>
 #include <set>
 
+#include "societas/util/check.h"
 #include "societas/util/half.h"
 #include "societas/util/parallel.h"
 #include "societas/util/rng.h"
@@ -136,7 +137,23 @@ const ToolRules &tool_rules(WeatherTool tool) {
     static const ToolRules thaw{"Early thaw", 7.0, 165.0, 0.25, 0.0, 0.15, 5.0, 0.65};
     static const ToolRules mist{"Sea mist", 6.0, 120.0, 0.25, 55.0, 0.0, -2.5, 0.08};
     static const ToolRules monsoon{"Monsoon", 22.0, 420.0, 0.75, 480.0, 0.0, -0.5, 0.35};
+    // Powers That Grow: weather over years, over a province. A wet decade
+    // brings a third more rain for ten years (the air downwind left drier by a
+    // quarter of what fell); a dry decade holds back a third and warms the land
+    // a little, the water falling downwind; a warm or cold decade shifts the
+    // warmth by 1.2 C. Facts first: decade-long rain anomalies of 20 to 40%
+    // (the Sahel's wet 1950s and dry 1970s and 80s, the Dust Bowl) and runs of
+    // years 1 to 1.5 C warmer or colder (the Medieval warm spell, the cold
+    // decades after great eruptions) changed harvests for a generation.
+    static const ToolRules wet{"A wet decade", 40.0, 600.0, 10.0, 0.0, -0.33, 0.0, 0.25};
+    static const ToolRules dry{"A dry decade", 40.0, 600.0, 10.0, 0.0, 0.33, 0.3, 0.25};
+    static const ToolRules warm{"A warm decade", 35.0, 700.0, 10.0, 0.0, 0.0, 1.2, 0.0};
+    static const ToolRules cold{"A cold decade", 35.0, 700.0, 10.0, 0.0, 0.0, -1.2, 0.0};
     switch (tool) {
+        case WeatherTool::WetDecade: return wet;
+        case WeatherTool::DryDecade: return dry;
+        case WeatherTool::WarmDecade: return warm;
+        case WeatherTool::ColdDecade: return cold;
         case WeatherTool::Thaw: return thaw;
         case WeatherTool::Mist: return mist;
         case WeatherTool::Monsoon: return monsoon;
@@ -357,13 +374,19 @@ const std::vector<ManaTrigger> &mana_triggers() {
         {kEarnedBeyond, 15.0, "Beyond the homeland"},
         {kEarnedPop1k, 10.0, "A thousand people"},
         {kEarnedPop10k, 15.0, "Ten thousand people"},
-        {kEarnedPop50k, 20.0, "Fifty thousand people"},
-        {kEarnedPop200k, 25.0, "Two hundred thousand people"},
+        {kEarnedPop100k, 25.0, "A hundred thousand people"},
+        {kEarnedPop1M, 40.0, "A million people"},
         {kEarnedHardTimes, 10.0, "They lived through hard times"},
         // Sprint 7 (in bit order: the view reads them by index).
         {kEarnedPeople, 15.0, "A people of their own"},
         {kEarnedTrade, 10.0, "The first trade between peoples"},
         {kEarnedMyth, 10.0, "A story is told"},
+        // Powers That Grow: history that runs on with the world.
+        {kEarnedPop10M, 60.0, "Ten million people"},
+        {kEarnedPop100M, 90.0, "A hundred million people"},
+        {kEarnedTown, 15.0, "The first town"},
+        {kEarnedCity, 25.0, "The first city"},
+        {kEarnedGreatCity, 40.0, "The first great city"},
     };
     return t;
 }
@@ -407,6 +430,10 @@ RecordEntry &Society::add(RecordEntry e) {
         // other ruin keeps the entry that tells its ending (Ruins That Remain).
         std::vector<int32_t> kept;
         for (const auto &trace : weather_traces) kept.push_back(trace.record);
+        // Powers That Grow: what the springs, passes and outbreaks trace.
+        for (const Spring &sp : springs) kept.push_back(sp.record);
+        for (const Pass &p : passes) kept.push_back(p.record);
+        for (const Outbreak &o : outbreaks) kept.push_back(o.record);
         if (promises.active()) kept.push_back(promises.origin);
         if (!flame.branches.empty()) kept.push_back(flame.origin);
         if (flame.verdict >= 0) kept.push_back(flame.verdict);
@@ -443,6 +470,10 @@ RecordEntry &Society::add(RecordEntry e) {
             const auto discard = std::find_if(record.begin() + 1, record.end(), [&](const RecordEntry &r) {
                 if (r.id == flame.origin || r.id == flame.verdict || r.id == flame.trial.record ||
                     r.id == shared_fire.source || r.id == shared_fire.record) return false;
+                if (std::any_of(springs.begin(), springs.end(), [&](const Spring &x) { return x.record == r.id; }) ||
+                    std::any_of(passes.begin(), passes.end(), [&](const Pass &x) { return x.record == r.id; }) ||
+                    std::any_of(outbreaks.begin(), outbreaks.end(), [&](const Outbreak &x) { return x.record == r.id; }))
+                    return false;
                 return std::none_of(weather_traces.begin(), weather_traces.end(),
                                     [&](const WeatherTrace &trace) { return trace.record == r.id; });
             });
@@ -607,6 +638,7 @@ void Society::save_appendix(ByteWriter &w) const {
     save_towns(w);
     save_bridges(w);
     save_capabilities(w);
+    save_powers(w);
 }
 
 // Capabilities You Can See (save version 32): each village's and people's
@@ -928,6 +960,10 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
         error = "corrupt capabilities";
         return false;
     }
+    if (version >= 33 && !load_powers(r, cells)) {
+        error = "corrupt powers";
+        return false;
+    }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     towns_quiet = version < 30;
     return true;
@@ -1125,6 +1161,10 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
         rain_[c] = std::max(0.0f, half_to_float(normal_rain[c]));
     }
     drainage_ = build_drainage(*grid_, elevation_, sea_, temp_, rain_, radius_km_, diversions);
+    springs_.clear();     // Powers That Grow: set again after the build (sync_powers)
+    pass_.clear();
+    pass_list_.clear();
+    landmass_km2_.clear();
     land_.assign(n, LandYield{});
     land_done_.assign(n, 0);
     point_.clear();
@@ -1211,7 +1251,8 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     const double need = people::kGrainNeedMm;
     // Leached soils under very heavy rain, and thin ones high up.
     const double high = std::clamp(1.0 - (elevation_[c] - sea_ - 1500.0) / 2500.0, 0.3, 1.0);
-    const double water = std::pow(std::min(1.0, y.rain_mm / need), 1.3) * dry_farming(y.rain_mm);
+    // Powers That Grow: a great spring near by draws down the wells of the dry fields.
+    const double water = std::pow(std::min(1.0, y.rain_mm / need), 1.3) * dry_farming(y.rain_mm) * (1.0 - spring_draw(c));
     // Sprint 12 (decision 5): each food as the land's biome allows it.
     const BiomeFood &food = biome_food(y.biome);
     y.fields = y.area_km2 * (1.0 - fp) * people::kFieldDensity * warm * water *
@@ -1430,6 +1471,7 @@ double SocietyWorld::travel(int c) {
     if (travel_[c] < 0.0f) {
         double days = std::max(0.5, travel_parts(c).total());
         if (road(c)) days *= culture::kRoadTravel;
+        if (!pass_.empty()) days = std::max(0.25, days * pass_[static_cast<size_t>(c)]);  // Powers That Grow: a pass
         travel_[c] = static_cast<float>(days);
     }
     return travel_[c];
@@ -1651,6 +1693,74 @@ int32_t SocietyWorld::landmass(int cell) const {
     return cell >= 0 && cell < n ? landmass_[cell] : -1;
 }
 
+double SocietyWorld::landmass_km2(int32_t id) const {
+    if (id < 0 || !grid_) return 0.0;
+    if (landmass_km2_.empty()) {
+        landmass(0);  // the labels, if not yet worked out
+        int32_t most = -1;
+        for (const int32_t l : landmass_) most = std::max(most, l);
+        landmass_km2_.assign(static_cast<size_t>(most + 1), 0.0);
+        for (int c = 0; c < grid_->cell_count(); ++c)
+            if (landmass_[c] >= 0) landmass_km2_[static_cast<size_t>(landmass_[c])] += grid_->area(c) * radius_km_ * radius_km_;
+    }
+    return static_cast<size_t>(id) < landmass_km2_.size() ? landmass_km2_[static_cast<size_t>(id)] : 0.0;
+}
+
+// Powers That Grow: great springs. Their water joins the drainage as extra
+// flow carried down to the sea (route_extra), so a spring in dry country runs
+// as a river; the yields are worked out again with it.
+void SocietyWorld::set_springs(const std::vector<std::pair<int32_t, double>> &springs) {
+    if (!grid_ || springs == springs_) return;
+    // Their water is added to the drainage once: a longer list adds only the
+    // new springs; any other change needs the world built again first.
+    const bool grows = springs.size() > springs_.size() && std::equal(springs_.begin(), springs_.end(), springs.begin());
+    SOCIETAS_CHECK(springs_.empty() || grows, "springs changed without building the world again");
+    const size_t from = springs_.size();
+    for (size_t k = from; k < springs.size(); ++k) {
+        const auto &[cell, km3] = springs[k];
+        springs_.emplace_back(cell, km3);  // kept as given, so the next list can be compared
+        if (cell < 0 || cell >= grid_->cell_count() || !(km3 > 0.0)) continue;
+        const FlowChange fc = route_extra(drainage_, {{cell, km3}});
+        for (size_t i = 0; i < fc.cells.size(); ++i) drainage_.flow_km3[static_cast<size_t>(fc.cells[i])] += fc.km3[i];
+    }
+    generation_ = next_world_generation();
+    const int n = grid_->cell_count();
+    land_.assign(n, LandYield{});
+    land_done_.assign(n, 0);
+    event_flow_.clear();
+    travel_.assign(n, -1.0f);  // a river speeds the crossing
+}
+
+double SocietyWorld::spring_draw_with(int c, int extra) const {
+    if (springs_.empty() && extra < 0) return 0.0;
+    double draw = 0.0;
+    auto one = [&](int at) {
+        if (at < 0 || at >= grid_->cell_count()) return;
+        const double km = distance_km(c, at);
+        if (km >= powers::kSpringDrawKm) return;
+        const double q = 1.0 - km / powers::kSpringDrawKm;
+        draw += powers::kSpringDraw * q * q;
+    };
+    for (const auto &sp : springs_) one(sp.first);
+    if (extra >= 0) one(extra);
+    return std::min(draw, 2.0 * powers::kSpringDraw);
+}
+
+double SocietyWorld::spring_draw(int c) const { return spring_draw_with(c, -1); }
+
+void SocietyWorld::set_passes(const std::vector<std::pair<int32_t, float>> &factors) {
+    if (!grid_ || factors == pass_list_) return;
+    const size_t n = static_cast<size_t>(grid_->cell_count());
+    std::vector<float> now(n, 1.0f);
+    for (const auto &[cell, f] : factors)
+        if (cell >= 0 && static_cast<size_t>(cell) < n && f > 0.0f) now[static_cast<size_t>(cell)] = f;
+    if (pass_.size() != n) pass_.assign(n, 1.0f);
+    for (size_t c = 0; c < n; ++c)
+        if (now[c] != pass_[c] && c < travel_.size()) travel_[c] = -1.0f;
+    pass_ = factors.empty() ? std::vector<float>{} : std::move(now);
+    pass_list_ = factors;
+}
+
 // Planetwide: out from a port over the open sea, as trade_search() sails it,
 // to every shore within `max_days`.
 std::vector<SocietyWorld::Landfall> SocietyWorld::sea_reach(int from, double max_days) {
@@ -1784,7 +1894,7 @@ void update_outlook(Ctx &x, Group &g) {
             const SeasonWeather w = expected_weather(world, g.cell, from, to, s.events, lean ? nullptr : &trend);
             SeasonFood f = season_food(y, g.way, w);
             culture_shield(g, f);
-            expected += cap / 3.0 * f.total;
+            expected += cap / 3.0 * f.total * (1.0 - blight_loss(s, g, s.season + (lean ? k + people::kSeasons - sy : k - sy)));
             dry += f.dry / 3.0;
             flood += f.flood / 3.0;
             cold += f.cold / 3.0;
@@ -2848,8 +2958,9 @@ void step_season(Ctx &x) {
         }
         if (g.way == Way::Farming) {
             if (sy <= people::kHarvestSeason) {
+                // Powers That Grow: a blight takes its share of the crop.
                 const double planted = cap / 3.0 * (g.first_crop ? 0.65 : 1.0) *
-                                       (1 + 0.08 * mineral_share(g, economy::kGuano));
+                                       (1 + 0.08 * mineral_share(g, economy::kGuano)) * (1.0 - blight_loss(s, g, s.season));
                 gained += planted * f.total;
                 gained_natural += planted * fn.total;
                 g.grown += planted * f.total;
@@ -2955,6 +3066,7 @@ void step_season(Ctx &x) {
         g.ate_recent = 0.75 * g.ate_recent + 0.25 * ration;
     }
     if (anyone_hungry) s.last_hunger_years = to;
+    seasonal_outbreaks(x);  // Powers That Grow: plague and blight take their toll and spread
 
     if (harvest) {
         // Crowded groups send some of their people to free land near by.
@@ -3082,7 +3194,8 @@ void step_season(Ctx &x) {
     const struct {
         uint32_t bit;
         double mark;
-    } marks[] = {{kEarnedPop1k, 1000.0}, {kEarnedPop10k, 1e4}, {kEarnedPop50k, 5e4}, {kEarnedPop200k, 2e5}};
+    } marks[] = {{kEarnedPop1k, 1000.0}, {kEarnedPop10k, 1e4}, {kEarnedPop100k, 1e5},
+                 {kEarnedPop1M, 1e6},    {kEarnedPop10M, 1e7}, {kEarnedPop100M, 1e8}};
     for (const auto &m : marks)
         if (pop >= m.mark && !(s.earned & m.bit))
             award(x, m.bit,
@@ -3095,6 +3208,7 @@ void step_season(Ctx &x) {
         award_again(x, kPlentyMana, "A generation of plenty",
                     thousands(society::kPlentyYears) + " years without hunger anywhere: a time they will remember as good.");
     }
+    season_powers(x, harvest);  // Powers That Grow: towns, cities and new lands; the year's income; what the powers did
     // The known land: the disc round the homeland grows to the opening's
     // reach; beyond it, the land round every place a group has lived.
     double far = 0.0;
@@ -3397,6 +3511,10 @@ ToolReach tool_reach(PlayerTool tool) {
         case PlayerTool::ShapeLand:
         case PlayerTool::RevealSalt:
         case PlayerTool::EaseGround:
+        case PlayerTool::Spring:
+        case PlayerTool::Pass:
+        case PlayerTool::Plague:
+        case PlayerTool::Blight:
             return ToolReach::KnownLand;
     }
     return ToolReach::KnownLand;
@@ -3479,15 +3597,30 @@ std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool
             return "Beyond the land the people know: lay bare salt where they live or travel.";
         case PlayerTool::EaseGround:
             return "Beyond the land the people know: ease the ground where they live or travel.";
+        case PlayerTool::Spring:
+            return "Beyond the land the people know: raise a spring where they live or travel.";
+        case PlayerTool::Pass:
+            return "Beyond the land the people know: open or close a pass where they live or travel.";
+        case PlayerTool::Plague:
+        case PlayerTool::Blight:
+            return "Beyond the land the people know.";
     }
     return "Beyond the land the people know.";
+}
+
+double weather_cost(const Society &s, SocietyWorld &world, WeatherTool tool, const Vec3 &where, int turn, double *people) {
+    const ToolRules &r = tool_rules(tool);
+    const double n = world.ready() ? people_within(s, world, normalize(where), r.radius_km) : 0.0;
+    if (people) *people = n;
+    return scaled_cost(r.cost, n) + (turn ? kTurnCost : 0.0);
 }
 
 bool cast_weather(Society &s, SocietyWorld &world, const Species &species, WeatherTool tool, const Vec3 &where,
                   double now, double wind_east, double wind_north, int turn) {
     const ToolRules &r = tool_rules(tool);
-    const double cost = r.cost + (turn ? kTurnCost : 0.0);
-    if (!valid_turn(turn) || !world.ready() || s.mana < cost) return false;
+    if (!valid_turn(turn) || !world.ready()) return false;
+    const double cost = weather_cost(s, world, tool, where, turn);
+    if (s.mana < cost) return false;
     if (!out_of_reach(s, world, r.rain_mm > 0.0 ? PlayerTool::Rain : PlayerTool::ClearSkies, where).empty())
         return false;
     s.mana -= cost;
@@ -3517,9 +3650,10 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
     echo.hold_share = 0.0;
     echo.warm_c = 0.0;
     const int center_cell = world.grid().cell_at(e.center);
-    if (r.rain_mm > 0.0) {
+    if (r.rain_mm > 0.0 || r.hold_share < 0.0) {
         // Air that gave up its water holds less for the land downwind: a
-        // share of whatever rain falls there, not a fixed amount.
+        // share of whatever rain falls there, not a fixed amount (a wet
+        // decade's echo too: its extra rain was drawn from the same air).
         echo.rain_mm = 0.0;
         echo.hold_share = r.downwind_share;
     } else {
@@ -3534,13 +3668,24 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
     const std::string place = world.land(cell).land ? world.place_of(cell) : "the sea near " + place_text(e.center);
     rec.title = std::string(r.name) + " over " + place;
     const double months = r.years * 12.0;
+    const std::string paid = mana_text(cost);
     rec.text = r.rain_mm > 0.0
-                   ? "You called " + thousands(months) + " months of rain over " + place + " (" + thousands(cost) + " mana)."
-                   : "You held back the rain over " + place + " for " + thousands(months) + " months (" +
-                         thousands(cost) + " mana).";
+                   ? "You called " + thousands(months) + " months of rain over " + place + " (" + paid + " mana)."
+                   : "You held back the rain over " + place + " for " + thousands(months) + " months (" + paid + " mana).";
     if (tool >= WeatherTool::Thaw)
         rec.text = "You called " + std::string(r.name) + " for " + thousands(months) +
-                   " months over " + place + " (" + thousands(cost) + " mana).";
+                   " months over " + place + " (" + paid + " mana).";
+    // Powers That Grow: weather over years, in words.
+    if (tool == WeatherTool::WetDecade)
+        rec.text = "You brought a wet decade over " + place + " (" + paid + " mana): a third more rain for ten years, out to " +
+                   thousands(r.radius_km) + " km.";
+    else if (tool == WeatherTool::DryDecade)
+        rec.text = "You brought a dry decade over " + place + " (" + paid + " mana): a third of the rain held back for ten years, out to " +
+                   thousands(r.radius_km) + " km.";
+    else if (tool == WeatherTool::WarmDecade || tool == WeatherTool::ColdDecade)
+        rec.text = "You brought a " + std::string(tool == WeatherTool::WarmDecade ? "warm" : "cold") + " decade over " + place + " (" +
+                   paid + " mana): every season " + (tool == WeatherTool::WarmDecade ? "warmer" : "colder") + " by up to " +
+                   "1.2 C for ten years, out to " + thousands(r.radius_km) + " km.";
     if (turn) rec.text += turn < 0 ? " You turned the wind left." : " You turned the wind right.";
     std::string answers;
     for (const Problem &p : s.problems)
@@ -3551,9 +3696,11 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
                 break;
             }
     rec.cause = answers.empty() ? "Your choice: no warning stood there." : "To answer: " + answers + ".";
-    rec.next = r.rain_mm > 0.0
+    rec.next = r.rain_mm > 0.0 || r.hold_share < 0.0
                    ? "Downwind, " + place_text(echo.center) + " will get less rain: the air has given its water here."
                    : "Downwind, " + place_text(echo.center) + " will get more rain: the water held back falls there.";
+    if (r.rain_mm == 0.0 && r.hold_share == 0.0)
+        rec.next = "Crops near their limit feel a degree most: cold lands gain from warmth and lose to cold; hot lands the reverse.";
     rec.has_place = true;
     rec.place = e.center;
     // Before: the people it answers (the problem's groups), or those under it.
@@ -3592,7 +3739,8 @@ ToolPreview preview_weather(const Society &s0, SocietyWorld &world, const Specie
     pv.center = normalize(where);
     if (!valid_turn(turn)) return ToolPreview{};
     pv.turn = turn;
-    pv.cost = r.cost + (turn ? kTurnCost : 0.0);
+    pv.base_cost = r.cost + (turn ? kTurnCost : 0.0);
+    pv.cost = weather_cost(s0, world, tool, where, turn, &pv.people);
     pv.radius_km = r.radius_km;
     pv.years = r.years;
     pv.affordable = s0.mana >= pv.cost;
@@ -3621,7 +3769,8 @@ ToolPreview preview_weather(const Society &s0, SocietyWorld &world, const Specie
             }
         }
         const bool here = event_falloff(s.events[s.events.size() - 2], world.grid().center(a.cell), world.radius_km()) > 0.0;
-        const bool there = event_falloff(echo, world.grid().center(a.cell), world.radius_km()) > 0.0;
+        const bool echoes = echo.rain_mm != 0.0 || echo.hold_share != 0.0 || echo.warm_c != 0.0;
+        const bool there = echoes && event_falloff(echo, world.grid().center(a.cell), world.radius_km()) > 0.0;
         const bool changed = std::fabs(b.harvest_outlook - a.harvest_outlook) > 0.005 ||
                              std::fabs(b.food_year - a.food_year) > 0.005;
         if (!here && !there && !changed) continue;

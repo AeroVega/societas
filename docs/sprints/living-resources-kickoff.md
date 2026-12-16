@@ -8,7 +8,7 @@ Part of [the next level](the-next-level.md), Agency track, assignment 11. Playte
 
 ## When to start
 
-After [Powers That Grow](powers-that-grow-kickoff.md) has landed. This is the largest design addition in the plan; confirm the direction with Connie before building.
+After [Powers That Grow](powers-that-grow.md) has landed. This is the largest design addition in the plan; confirm the direction with Connie before building.
 
 ## Start from the current game
 
@@ -25,7 +25,7 @@ After [Powers That Grow](powers-that-grow-kickoff.md) has landed. This is the la
 - **Wild ancestors on the map.** A small set of domesticable plants and animals, each with a climate range and a native area decided deterministically at the commit from the planet's biomes and history. Some lands get many, some few.
 - **Domestication from what is there.** Farming and herding begin where the ancestors live and the people's needs push them, and the kind of crop or herd sets yields and the field look.
 - **Spread along routes and latitudes.** Crops and herds travel with migrants and along trade routes, more easily along the same climate (east–west on Earth) than across it.
-- **A power to let them spread.** Using [Powers That Grow](powers-that-grow-kickoff.md)'s rules, the player can let a wild plant or herd cross a barrier into new land, at a mana cost, physically (seed on the wind or a current, a herd over a land bridge or ice), with a preview and a record.
+- **A power to let them spread.** Using [Powers That Grow](powers-that-grow.md)'s rules, the player can let a wild plant or herd cross a barrier into new land, at a mana cost, physically (seed on the wind or a current, a herd over a land bridge or ice), with a preview and a record.
 - **Visible.** Which crops and herds a people has shows in its fields and pastures (coordinate with [Fields That Fit the Land](fields-that-fit-the-land.md)) and in a map view.
 - **Saves**: a version bump.
 

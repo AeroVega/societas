@@ -795,10 +795,18 @@ func _fill_help() -> void:
 	for group in ["Camera", "Time", "Views and panels"]:
 		_help_grid(left, group, rows.get(group, []))
 	var slots: Array = []
-	for i in Controls.TOOL_SLOTS:
+	for i in Controls.TOOL_BANK:
 		var k := Controls.key("tool_%d" % (i + 1))
 		if k != "":
 			slots.append([k, main.tool_slot_name(i, false) + "   ·   " + main.tool_slot_name(i, true)])
+	# Powers That Grow: the second bank holds only the age of life's larger powers, listed on one line.
+	var bank: Array = []
+	for i in range(Controls.TOOL_BANK, Controls.TOOL_SLOTS):
+		var k := Controls.key("tool_%d" % (i + 1))
+		if k != "" and main.tool_slot_name(i, true) != "(empty)":
+			bank.append("%s %s" % [k, main.tool_slot_name(i, true).to_lower()])
+	if not bank.is_empty():
+		slots.append(["", "After: " + ", ".join(bank)])
 	_help_grid(right, "Tool slots: before the age of life · after", slots)
 	_help_grid(right, "Tools", rows.get("Tools", []) + rows.get("Game", []))
 	_help_grid(right, "Mouse", Controls.MOUSE)

@@ -372,7 +372,11 @@ TEST_CASE("the preview tells what the weather will do before it is paid for") {
     const Vec3 at = world.grid().center(g.cell);
     const ToolPreview pv = sim.preview_weather(WeatherTool::Rain, at);
     REQUIRE(pv.valid);
-    CHECK(pv.cost == tool_rules(WeatherTool::Rain).cost);
+    // Powers That Grow: the price is the base price scaled by the people the rain touches.
+    CHECK(pv.base_cost == tool_rules(WeatherTool::Rain).cost);
+    CHECK(pv.people >= g.population);
+    CHECK(pv.cost == doctest::Approx(scaled_cost(pv.base_cost, pv.people)));
+    CHECK(pv.cost > pv.base_cost);
     CHECK(pv.radius_km == tool_rules(WeatherTool::Rain).radius_km);
     CHECK(pv.years == tool_rules(WeatherTool::Rain).years);
     CHECK_FALSE(pv.summary.empty());

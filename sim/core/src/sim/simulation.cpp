@@ -500,6 +500,11 @@ bool Simulation::canonical(Command &c) const {
             if (!locked() || !(length(c.brush.center) >= 1e-9)) return false;
             c.brush.center = normalize(c.brush.center);
             break;
+        case CommandType::Power:
+            if (!locked() || c.act < powers::kSpringTool || c.act > powers::kLastTool || !(length(c.brush.center) >= 1e-9)) return false;
+            c.brush.center = normalize(c.brush.center);
+            if (c.act != powers::kPassTool) c.flag = true;
+            break;
         case CommandType::Brush:
         case CommandType::ShapeLand:
             if (static_cast<int32_t>(c.brush.kind) < 0 || static_cast<int32_t>(c.brush.kind) > kLastBrushKind) return false;
@@ -565,6 +570,9 @@ void Simulation::apply(const Command &raw) {
             break;
         case CommandType::EaseGround:
             ease_ground(command.brush.center);
+            break;
+        case CommandType::Power:
+            use_power(command.act, command.brush.center, command.flag);
             break;
         case CommandType::LightFlame:
         case CommandType::PassFlame:
@@ -1589,6 +1597,7 @@ void Simulation::build_society_world() {
         for (const Society::Road &r : society_.roads) roads.push_back(r.cell);
         society_world_.set_roads(roads);
     }
+    sync_powers(society_, society_world_);  // Powers That Grow: great springs and passes
     settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world
 }
 
@@ -1602,6 +1611,29 @@ void Simulation::ease_ground(const Vec3 &where) {
     const EasePlan plan = societas::plan_ease(society_, society_world_, normalize(where), era_years_);
     if (!societas::ease_ground(society_, society_world_, species_, plan, era_years_)) return;
     land_shaped(society_, society_world_, species_, era_years_);  // the outlooks, with the cold year gone
+    bump_eon_serial();
+}
+
+PowerPlan Simulation::plan_power(int tool, const Vec3 &where, bool open) {
+    if (!locked() || !society_world_.ready()) return PowerPlan{};
+    return societas::plan_power(society_, society_world_, tool, normalize(where), open, era_years_);
+}
+
+void Simulation::use_power(int tool, const Vec3 &where, bool open) {
+    if (!locked() || !society_world_.ready()) return;
+    const PowerPlan plan = societas::plan_power(society_, society_world_, tool, normalize(where), open, era_years_);
+    if (!societas::use_power(society_, society_world_, species_, plan, era_years_)) return;
+    if (tool == powers::kSpringTool) {
+        build_society_world();  // the drainage again, with the spring's water
+        refresh_trade_geography(society_, society_world_, species_, era_years_);
+        societas::land_shaped(society_, society_world_, species_, era_years_);
+    } else if (tool == powers::kPassTool) {
+        sync_powers(society_, society_world_);
+        society_view_ = SocietyView{};
+        refresh_trade_geography(society_, society_world_, species_, era_years_);
+    } else {
+        refresh_outlooks(society_, society_world_, species_, era_years_);
+    }
     bump_eon_serial();
 }
 

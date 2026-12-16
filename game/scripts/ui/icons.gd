@@ -293,6 +293,26 @@ static func draw(ci: CanvasItem, kind: String, rect: Rect2, c: Color) -> void:
 		"sculpt":   # a hand trowel over a ridge
 			_line(ci, r, [[0.1, 0.84], [0.34, 0.54], [0.5, 0.7], [0.62, 0.6], [0.9, 0.84]], c, w)
 			_line(ci, r, [[0.56, 0.42], [0.82, 0.16]], c, w * 1.2)
+		"spring":   # Powers That Grow: water welling up out of the ground, running off
+			_line(ci, r, [[0.1, 0.62], [0.9, 0.62]], c, w)
+			_line(ci, r, [[0.5, 0.62], [0.5, 0.3]], c, w)
+			_arc(ci, r, 0.4, 0.3, 0.1, PI * 1.0, PI * 2.0, c, w * 0.8)
+			_arc(ci, r, 0.6, 0.3, 0.1, PI * 1.0, PI * 2.0, c, w * 0.8)
+			_line(ci, r, [[0.5, 0.62], [0.62, 0.74], [0.56, 0.86], [0.7, 0.92]], c, w * 0.8)
+		"pass":   # a notch between two peaks, a path through it
+			_line(ci, r, [[0.08, 0.84], [0.3, 0.24], [0.44, 0.56], [0.56, 0.56], [0.7, 0.24], [0.92, 0.84]], c, w)
+			_line(ci, r, [[0.5, 0.56], [0.46, 0.7], [0.54, 0.78], [0.5, 0.9]], Color(c, c.a * 0.7), w * 0.8)
+		"plague":   # a sickness carried between places: three dots joined
+			_dot(ci, r, 0.28, 0.7, 0.09, c)
+			_dot(ci, r, 0.72, 0.66, 0.07, c)
+			_dot(ci, r, 0.52, 0.26, 0.11, c)
+			_line(ci, r, [[0.32, 0.62], [0.48, 0.34]], Color(c, c.a * 0.6), w * 0.7)
+			_line(ci, r, [[0.56, 0.34], [0.69, 0.59]], Color(c, c.a * 0.6), w * 0.7)
+		"blight":   # an ear of grain bent over, its grains spotted
+			_line(ci, r, [[0.4, 0.9], [0.44, 0.5], [0.58, 0.26], [0.78, 0.2]], c, w)
+			for p in [[0.5, 0.42], [0.6, 0.3], [0.72, 0.26]]:
+				_dot(ci, r, p[0], p[1] + 0.06, 0.05, c)
+			_line(ci, r, [[0.44, 0.6], [0.28, 0.5]], c, w * 0.8)
 		"acts":   # a comet
 			_dot(ci, r, 0.7, 0.3, 0.1, c)
 			_line(ci, r, [[0.62, 0.38], [0.18, 0.82]], c, w)

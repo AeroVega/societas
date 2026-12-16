@@ -56,7 +56,7 @@ People, groups, culture, trade and conflict are simulated in `sim/core/include/s
 - Practices, beliefs, speech and forms of rule develop through local experience and contact; there is no universal technology ladder.
 - Trouble comes from local conditions and the people's circumstances. Ground events use the deterministic schedule described in [Restless Ground](sprints/restless-ground.md).
 - A kept promise or a successful 25-year watch earns 2 Acumen. Beating both Third Path forecasts earns 1. A birth costs 2 and a rite costs 1. Older saves start with zero Acumen and retain their existing challenges.
-- **Mana comes from their history.** Moments they would remember: the first harvest, the first village by a river, the first to settle beyond the homeland, a thousand people and more, hard times lived through, a generation without hunger. Never enough to fix everything.
+- **Mana comes from their history.** Moments they would remember: the first harvest, the first village by a river, the first to settle beyond the homeland, a thousand people and more, hard times lived through, a generation without hunger. Never enough to fix everything. Since [Powers That Grow](sprints/powers-that-grow.md) (Dec 15, 2026) the moments run on with the world (each order of magnitude of people to 100 million, the first town, city and great city, each new land of continental size reached), and a yearly income follows the scoreboard: how many people the world holds, how well its poorest tenth eat and how secure food has been. Suffering never pays.
 - **The scoreboard measures this people.** Population is everyone; prosperity of the poorest is the food the worst-off place has for the year ahead; happiness is how secure food has been over the last five years. Planetary conditions keep their own names.
 
 ### Peoples that geography sets apart
@@ -150,6 +150,9 @@ What you can change depends on how fast time is moving. When millions of years f
 | Civilization | Centuries to years | No continent moves; economic and human-scale nudges through geography |
 
 Later powers must feel like new tools, not lost ones. Ideas for the civilization era, all still working through the physical world:
+
+Decided Dec 15, 2026 ([Powers That Grow](sprints/powers-that-grow.md)): the civilization's powers are always there, with prices that rise with the people they touch (`(1 + people / 5,000)^0.4` times the base price), rather than unlocked by era. Connie confirmed that the player may bring disease: both a plague that kills in one place and spreads along trade and to near neighbours, and a crop blight, each rare and costly and previewed with who dies or loses and who is likely spared. Built: a wet, dry, warm or cold decade, a great spring, a pass opened or closed, plague and blight. Still ideas: a calm or stormy sailing season, a land bridge or ford, a harbour silted or deepened, a fertile flood.
+
 
 - **Resources:** reveal a seam of iron or copper, or let a gold rush happen in one region.
 - **Fertile land and trade:** open a floodplain or a route at the right moment.
@@ -441,7 +444,7 @@ Connie played the build at `3f7d23d` for about two hours. The findings, their ca
 - Worldbuilding before the age of life needs far more power, drawing on other worldbuilding sandboxes.
 - The player must be able to explore the whole world alongside the people, not only near the homeland.
 - Villages should grow into towns and cities that span many places under one name.
-- The player needs more meaningful ways to direct a society; mana builds up with nothing to spend it on.
+- The player needs more meaningful ways to direct a society; mana builds up with nothing to spend it on. Built Dec 15, 2026: [Powers That Grow](sprints/powers-that-grow.md).
 - Part 2 needs its own data views, not the worldbuilding layers carried over from Part 1.
 - Notifications should narrow to the more meaningful events as a society becomes global.
 - Zooming from the globe to close up should be one continuous scroll. Built Dec 13, 2026: [One Continuous Zoom](sprints/one-continuous-zoom.md).
@@ -459,7 +462,7 @@ Connie played the build at `3f7d23d` for about two hours. The findings, their ca
 - [ ] How do rewards and consequences get triggered, and how are they balanced?
 - [ ] How subtle should the earliest warning signs be before any tools are unlocked? Sprint 6 shows signs on the land first (ground and fields changing colour, rivers low or high, settlements changing colour), then a warning on the interface; whether that is subtle enough, or too subtle, needs players.
 - [ ] Does "acts instead of sliders" cover every slider, including the orbit nudge? The moon-forming impact can replace the spin and tilt sliders; the orbit nudge was asked about on Dec 3 and not settled.
-- [ ] How should mana rewards sustain play beyond the first harvest without encouraging event farming?
+- [ ] How should mana rewards sustain play beyond the first harvest without encouraging event farming? Powers That Grow answers with a yearly income tied to how well the world is doing and milestones that scale; whether it feels right needs a playtest.
 - [ ] Does the eon film need more milestones (complex life, a mass extinction, an ice age) once the simulation can show their causes?
 - [ ] How does the species discover new land, and what does discovery unlock beyond close-up detail? The known land grows round every lived-in place and across the sea with voyages ([The Whole Planet](sprints/the-whole-planet.md)); the close-up terrain still covers only the homeland's 1,500 km.
 - [ ] How often should the chronicles mislead, and should a misleading voice ever be explained before its trouble is over? Sprint 7: about one in ten voices, explained once the trouble ends.

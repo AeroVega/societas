@@ -19,7 +19,10 @@ const MAX_BINDINGS := 2  # a primary and a secondary key per action
 # The ten tool slots: the same slot holds the same kind of power in both
 # parts. 1 to 4 shape the ground; 5 and 6 come from the sky; 7 to 10 reach
 # deeper (Part 1: the moon and the plates) or change the climate (Part 2).
-const TOOL_SLOTS := 10
+# Powers That Grow: a second bank of ten on Ctrl and the number keys holds
+# the civilization-scale powers (Part 2 only).
+const TOOL_BANK := 10
+const TOOL_SLOTS := 20
 
 # [id, group, label, Strategy keys, RTS keys (empty: as Strategy)]
 const _BASE := [
@@ -88,7 +91,7 @@ static func actions() -> Array:
 	if _actions.is_empty():
 		_actions.append_array(_BASE)
 		for i in TOOL_SLOTS:
-			var k := str((i + 1) % 10)
+			var k := ("Ctrl+" if i >= TOOL_BANK else "") + str((i % TOOL_BANK + 1) % 10)
 			_actions.append(["tool_%d" % (i + 1), "Tools", "Tool slot %s" % k, [k], []])
 		_actions.append_array(_TOOL_OPTIONS)
 		_actions.append_array(_VIEWS)

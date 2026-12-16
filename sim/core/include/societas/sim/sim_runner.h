@@ -160,6 +160,7 @@ struct Snapshot {
     RevealPlan reveal_plan;      // sprint 10: whether salt lies here, when that tool is armed
     std::vector<int32_t> reveal_cells;  // sprint 11: where it could, in the known land (that tool armed)
     EasePlan ease_plan;          // Restless Ground: what easing the ground here would do (that tool armed)
+    PowerPlan power_plan;        // Powers That Grow: a spring, a pass, plague or blight (that tool armed)
     std::vector<GroundSight> ground_sights;  // Part 2: the volcanoes and faults the peoples know
     // Restless Ground: the plates and what they make, shared and replaced
     // whole when tectonic_serial changes; the last plate edit's refusal.
