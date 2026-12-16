@@ -117,12 +117,12 @@ TEST_CASE("followed and player-acted places always report, and per-kind override
     Species sp = sim.species();
     REQUIRE(!s.groups.empty());
     // Inflate population to global scale so a single-village warning falls far below the bar.
-    Group &g = s.groups.front();
-    g.population = 5000.0;
-    Group giant = g;
+    s.groups.front().population = 5000.0;
+    Group giant = s.groups.front();
     giant.id = s.next_group++;
     giant.population = 7500000.0;
-    s.groups.push_back(giant);
+    s.groups.push_back(giant);  // may reallocate: take the reference afterwards
+    Group &g = s.groups.front();
     s.attention = Attention::Problems;
     s.news.kind_counts[kInterruptWarning] = 10;
     s.news.last_kind_years[kInterruptWarning] = 9.0;
