@@ -60,6 +60,7 @@ const _PANELS := [
 	["help", "Views and panels", "Help: every control", ["F1", "H"], []],
 	["record", "Views and panels", "The record (age of life)", ["F2", "Y"], []],
 	["chronicles", "Views and panels", "The chronicles (age of life)", ["F3", "L"], []],
+	["ledger", "Views and panels", "The ledger: peoples, places, trade, knowledge (age of life)", ["F8", "K"], []],
 	["flame", "Views and panels", "Carry the flame (age of life)", ["F4", "B"], []],
 	["toggle_minimaps", "Views and panels", "The column of maps (before the age of life)", ["F6"], []],
 	["toggle_interface", "Views and panels", "Hide or restore the interface", ["F10"], []],
@@ -94,6 +95,8 @@ static func actions() -> Array:
 		_actions.append_array(_VIEWS)
 		for i in Globe.OVERLAYS.size():
 			_actions.append(["map_view_%d" % (i + 1), "Views and panels", "Map view: " + Globe.OVERLAYS[i], ["Shift+%d" % ((i + 1) % 10)], []])
+		for i in Globe.SOCIETY_VIEWS.size():
+			_actions.append(["society_view_%d" % (i + 1), "Views and panels", "Society view: " + Globe.SOCIETY_VIEWS[i] + " (age of life)", ["Alt+%d" % (i + 1)], []])
 		_actions.append_array(_PANELS)
 	return _actions
 

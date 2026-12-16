@@ -87,6 +87,7 @@ func setup(main_node: Node) -> void:
 	_build_corner()
 	_build_tools()
 	_build_layer()
+	_build_views()
 	_build_readings()
 	_build_tip()
 
@@ -173,6 +174,9 @@ func _build_corner() -> void:
 	_view_menu.flat = false
 	row.add_child(_view_menu)
 	var popup := _view_menu.get_popup()
+	for i in Globe.SOCIETY_VIEWS.size():
+		popup.add_radio_check_item(Globe.SOCIETY_VIEWS[i], 300 + i)
+	popup.add_separator()
 	for i in Globe.OVERLAYS.size():
 		popup.add_radio_check_item(Globe.OVERLAYS[i], i)
 	popup.add_separator()
@@ -183,6 +187,8 @@ func _build_corner() -> void:
 	popup.id_pressed.connect(func(id: int):
 		if id == 200:
 			main.toggle_interface()
+		elif id >= 300:
+			main.set_overlay(Globe.SOCIETY + id - 300)
 		elif id >= 100:
 			main.toggle_view(VIEW_TOGGLES.keys()[id - 100])
 		else:
@@ -195,7 +201,9 @@ func _build_corner() -> void:
 func refresh_view_menu() -> void:
 	var popup := _view_menu.get_popup()
 	for i in Globe.OVERLAYS.size():
-		popup.set_item_checked(i, i == main.globe.overlay)
+		popup.set_item_checked(popup.get_item_index(i), i == main.globe.overlay)
+	for i in Globe.SOCIETY_VIEWS.size():
+		popup.set_item_checked(popup.get_item_index(300 + i), Globe.SOCIETY + i == main.globe.overlay)
 	for i in VIEW_TOGGLES.size():
 		popup.set_item_checked(popup.get_item_index(100 + i), Game.settings[VIEW_TOGGLES.keys()[i]])
 
@@ -276,7 +284,7 @@ func _build_layer() -> void:
 	_layer = _panel()
 	_layer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
 	_layer.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_layer.offset_bottom = -248
+	_layer.offset_bottom = -292
 	var col := VBoxContainer.new()
 	_layer.add_child(col)
 	var head := HBoxContainer.new()
@@ -289,6 +297,45 @@ func _build_layer() -> void:
 	layer_legend = VBoxContainer.new()
 	col.add_child(layer_legend)
 	_layer.visible = false
+
+
+# A Ledger for a Growing World: the view bar, above the continent map. The society's own
+# views first (Alt+1 to Alt+9), then the planet's physical layers in a menu, then the ledger.
+var _view_bar: PanelContainer
+var _society_buttons: Array[Button] = []
+var _planet_menu: MenuButton
+
+
+func _build_views() -> void:
+	_view_bar = _panel()
+	_view_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
+	_view_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_view_bar.offset_bottom = -240
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	_view_bar.add_child(row)
+	for i in Globe.SOCIETY_VIEWS.size():
+		var v := Globe.SOCIETY + i
+		var b := UiIcons.button(SocietyLegend.ICONS[i], "", func(): main.set_overlay(0 if main.globe.overlay == v else v), "", 17.0)
+		Controls.tip(b, "%s ({society_view_%d})" % [SocietyLegend.TIPS[i], i + 1])
+		b.toggle_mode = true
+		row.add_child(b)
+		_society_buttons.append(b)
+	row.add_child(VSeparator.new())
+	_planet_menu = MenuButton.new()
+	_planet_menu.text = "Planet"
+	_planet_menu.flat = false
+	_planet_menu.tooltip_text = "The planet's own layers: temperature, rainfall, biomes, winds, ice, currents, hardships, plates and where knowledge spread"
+	var popup := _planet_menu.get_popup()
+	for i in Globe.OVERLAYS.size():
+		popup.add_radio_check_item(Globe.OVERLAYS[i], i)
+	popup.about_to_popup.connect(func():
+		for i in Globe.OVERLAYS.size():
+			popup.set_item_checked(i, i == main.globe.overlay))
+	popup.id_pressed.connect(func(id: int): main.set_overlay(id))
+	row.add_child(_planet_menu)
+	row.add_child(Controls.tip(UiIcons.button("ledger", "", func(): main.toggle_ledger(), "Ledger", 17.0),
+		"The ledger ({ledger}): every people, place, trade route and capability, sortable; click a row to go there"))
 
 
 func _build_readings() -> void:
@@ -708,8 +755,12 @@ func update(state: Dictionary, now := false) -> void:
 
 
 func on_overlay_changed(index: int) -> void:
-	_layer_name.text = Globe.OVERLAYS[index] if index < Globe.OVERLAYS.size() else ""
+	_layer_name.text = Globe.overlay_name(index)
 	UiMotion.show_if(_layer, index != 0, Vector2(0.0, 1.0))
+	for i in _society_buttons.size():
+		_society_buttons[i].set_pressed_no_signal(index == Globe.SOCIETY + i)
+	if Globe.is_society(index):
+		SocietyLegend.build(layer_legend, index - Globe.SOCIETY, main)
 
 
 static func num(v) -> String:
@@ -925,6 +976,7 @@ func _update_card(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
 	var key := "%s|%d|%d|%d|%d|%s|%s" % [p["name"], int(p["population"] / 100.0), int(float(p["poorest"]) * 100.0),
 		int(float(p["happiness"]) * 100.0), int(p["groups"]), str(_renaming), str(so.get("myths", []).size())]
+	key += "|f%s" % str(main.follows(0, int(p["id"])))
 	for c in so.get("contacts", []):
 		key += "|%d-%d:%d:%d:%s" % [c["a"], c["b"], c["state"], int(c.get("current", true)), str(c.get("war", false))]
 	var cu: Dictionary = main.sim.get_culture(int(p["id"]))  # knowledge travels: on demand, only while the card is open
@@ -970,6 +1022,16 @@ func _update_card(state: Dictionary) -> void:
 				_card_key = ""
 				_update_card(main.state), "", 16.0))
 	head.add_child(UiIcons.button("show", "Look at them", func(): main.show_problem(p.get("heart", p["direction"])), "", 16.0))
+	# A Ledger for a Growing World: follow them in the outliner.
+	var followed: bool = main.follows(0, id)
+	var star := UiIcons.button("followed" if followed else "follow", "Stop following them" if followed else "Follow them: they stay in the list on the right",
+		func():
+			main.follow(0, id, not main.follows(0, id))
+			_card_key = ""
+			_update_card(main.state), "", 16.0)
+	if followed:
+		(star.get_meta("icon") as UiIcons.IconView).colour = UiTheme.ACCENT
+	head.add_child(star)
 	head.add_child(Controls.tip(UiIcons.button("close", "", func(): pin_people(-1), "", 16.0), "Close ({cancel})"))
 	_card_box.add_child(head)
 	# How they live, and how many.

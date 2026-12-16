@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 
+#include "societas/sim/ledger.h"
 #include "societas/sim/society.h"
 #include "societas/util/vec3.h"
 
@@ -75,27 +76,8 @@ std::vector<uint8_t> map(const std::vector<float> &reach, const std::vector<Orig
                          int width, int height) {
     std::vector<uint8_t> out(static_cast<size_t>(std::max(width, 0)) * std::max(height, 0) * 4, 0);
     if (width <= 0 || height <= 0 || reach.size() != static_cast<size_t>(grid.cell_count())) return out;
-    // Each pixel's cell, cached per grid level and size (as the plates' map does).
-    static std::mutex mutex;
-    static std::map<std::array<int, 3>, std::shared_ptr<const std::vector<int32_t>>> cache;
-    std::shared_ptr<const std::vector<int32_t>> lookup;
-    {
-        std::lock_guard<std::mutex> lock(mutex);
-        auto &slot = cache[{grid.level(), width, height}];
-        if (!slot) {
-            auto cells = std::make_shared<std::vector<int32_t>>(static_cast<size_t>(width) * height);
-            for (int y = 0; y < height; ++y) {
-                const double lat = kPi * (0.5 - (y + 0.5) / height);
-                for (int x = 0; x < width; ++x) {
-                    const double lon = kTwoPi * ((x + 0.5) / width - 0.5);
-                    (*cells)[static_cast<size_t>(y) * width + x] =
-                        grid.cell_at({std::cos(lat) * std::cos(lon), std::cos(lat) * std::sin(lon), std::sin(lat)});
-                }
-            }
-            slot = cells;
-        }
-        lookup = slot;
-    }
+    // Each pixel's cell, cached per grid and size (shared with the society views).
+    const std::shared_ptr<const std::vector<int32_t>> lookup = ledger::map_cells(grid, width, height);
     std::vector<uint8_t> origin(reach.size(), 0);
     for (const Origin &o : at)
         if (o.cell >= 0 && static_cast<size_t>(o.cell) < origin.size()) origin[static_cast<size_t>(o.cell)] = 1;

@@ -607,6 +607,28 @@ void Society::save_appendix(ByteWriter &w) const {
     save_towns(w);
     save_bridges(w);
     save_capabilities(w);
+    save_follows(w);
+}
+
+// A Ledger for a Growing World (save version 33): the places and peoples the player follows.
+void Society::save_follows(ByteWriter &w) const {
+    w.put(static_cast<uint32_t>(follows.size()));
+    for (const ledger::Follow &f : follows) {
+        w.put(static_cast<int32_t>(f.kind));
+        w.put(f.id);
+    }
+}
+
+bool Society::load_follows(ByteReader &r) {
+    uint32_t n = 0;
+    if (!r.get(n) || n > ledger::kMaxFollows) return false;
+    follows.assign(n, ledger::Follow{});
+    for (ledger::Follow &f : follows) {
+        int32_t kind = 0;
+        if (!r.get(kind) || kind < 0 || kind > ledger::kLastFollowKind || !r.get(f.id)) return false;
+        f.kind = static_cast<ledger::FollowKind>(kind);
+    }
+    return true;
 }
 
 // Capabilities You Can See (save version 32): each village's and people's
@@ -926,6 +948,12 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
     }
     if (version >= 32 && !load_capabilities(r, cells)) {
         error = "corrupt capabilities";
+        return false;
+    }
+    follows.clear();
+    past.clear();
+    if (version >= 33 && !load_follows(r)) {
+        error = "corrupt follows";
         return false;
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
@@ -3108,6 +3136,7 @@ void step_season(Ctx &x) {
     if (sy == people::kSeasons - 1) {
         s.scores.push_back(score_now(s, to));
         if (s.scores.size() > society::kMaxScores) s.scores.erase(s.scores.begin());
+        ledger::remember_year(s, to);
     }
 }
 

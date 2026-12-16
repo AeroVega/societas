@@ -58,6 +58,26 @@ const KNOWLEDGE_MAP_SIZE := Vector2i(1024, 512)
 var knowledge_shown := 5
 var knowledge_info: Array = []
 var _knowledge_key := ""
+# A Ledger for a Growing World: the society views' picture (SimCore.society_map) and the
+# ledger's rows (SimCore.ledger_book), each built on a worker thread from the held snapshot,
+# at most every SOCIETY_MIN_MS, and only while a society view shows or the ledger or the
+# outliner needs them. The main thread only uploads the picture.
+const SOCIETY_MAP_SIZE := Vector2i(2048, 1024)
+const SOCIETY_MIN_MS := 400
+var _society_task := -1
+var _society_bytes := PackedByteArray()
+var _society_view_built := -1
+var _society_key := ""
+var _society_ms := -100000
+var _society_tex: ImageTexture
+var ledger_book := {}            # the latest rows (SimCore.ledger_book's columns)
+var _ledger_task := -1
+var _ledger_result := {}
+var _ledger_key := ""
+var _ledger_ms := -100000
+signal ledger_changed
+var ledger_panel: LedgerPanel
+var outliner: Outliner
 var _plate_refusal := ""
 var _plate_from := Vector3.ZERO  # where a push or a split began
 var moon_mass := 0.0123      # the moon the player is designing (planet masses)
@@ -225,6 +245,16 @@ func _ready() -> void:
 	ui_layer.add_child(chronicles_panel)
 	chronicles_panel.setup(self)
 	chronicles_panel.theme = Game.theme
+	ledger_panel = LedgerPanel.new()
+	ledger_panel.name = "Ledger"
+	ui_layer.add_child(ledger_panel)
+	ledger_panel.setup(self)
+	ledger_panel.theme = Game.theme
+	outliner = Outliner.new()
+	outliner.name = "Outliner"
+	ui_layer.add_child(outliner)
+	outliner.setup(self)
+	outliner.theme = Game.theme
 	film = EonFilm.new()
 	film.name = "EonFilm"
 	ui_layer.add_child(film)
@@ -398,6 +428,11 @@ func _forget_planet() -> void:
 	if globe:
 		globe.set_life_marker(Vector3.UP, 0.0, 1.0)
 		globe.set_region(Vector3.UP, 0.0, false, 0.0)
+		if Globe.is_society(globe.overlay):
+			set_overlay(0)  # another planet: its own views, if it has a society
+	ledger_book = {}
+	_ledger_key = ""
+	_society_key = ""
 	_era_seen = -1
 	_film_on_commit = false
 	reset_interaction_state()
@@ -687,6 +722,8 @@ func toggle_history() -> void:
 	ui.part2.close_readings()
 	if UiMotion.is_shown(chronicles_panel):
 		chronicles_panel.toggle()
+	if UiMotion.is_shown(ledger_panel):
+		ledger_panel.toggle()
 	history_panel.toggle()
 
 
@@ -704,6 +741,9 @@ func show_record_chain(record_id: int) -> void:
 # Closes the record, the chronicles or the help, whichever is open; false if none was.
 func close_open_panel() -> bool:
 	# (Shown, not visible: a panel stays visible while it fades out.)
+	if ledger_panel and UiMotion.is_shown(ledger_panel):
+		ledger_panel.toggle()
+		return true
 	if history_panel and UiMotion.is_shown(history_panel):
 		history_panel.toggle()
 		return true
@@ -726,6 +766,8 @@ func toggle_chronicles() -> void:
 	# Shown, not visible: a panel fading out stays visible, and toggling it re-opened it.
 	if UiMotion.is_shown(history_panel):
 		history_panel.toggle()
+	if UiMotion.is_shown(ledger_panel):
+		ledger_panel.toggle()
 	chronicles_panel.toggle()
 
 
@@ -1172,6 +1214,143 @@ func _sync_knowledge(force := false) -> void:
 		ui.on_overlay_changed(Globe.KNOWLEDGE)
 
 
+# A Ledger for a Growing World: the society view's picture. A worker builds it from the
+# held snapshot (sim/ledger.h); the main thread uploads it when it is done. Rebuilt once a
+# year of the society's time (and when the view changes), never more often than SOCIETY_MIN_MS.
+func _sync_society() -> void:
+	if _society_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_society_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_society_task)
+		_society_task = -1
+		_prof_worker("society_build_worker", _society_worker_us)
+		if _society_bytes.size() == SOCIETY_MAP_SIZE.x * SOCIETY_MAP_SIZE.y * 4 and Globe.is_society(globe.overlay):
+			var tu := Time.get_ticks_usec()
+			var image := Image.create_from_data(SOCIETY_MAP_SIZE.x, SOCIETY_MAP_SIZE.y, false, Image.FORMAT_RGBA8, _society_bytes)
+			if _society_tex == null:
+				_society_tex = ImageTexture.create_from_image(image)
+			else:
+				_society_tex.update(image)
+			globe.set_society(_society_tex, _society_view_built)
+			_prof("society_upload", tu)
+		_society_bytes = PackedByteArray()
+	if not Globe.is_society(globe.overlay) or not locked():
+		return
+	var so: Dictionary = state.get("society", {})
+	var view := globe.overlay - Globe.SOCIETY
+	var key := "%d:%d:%d" % [view, int(so.get("year_index", 0)), int(state.get("planet_serial", 0))]
+	var now := Time.get_ticks_msec()
+	if key == _society_key or now - _society_ms < SOCIETY_MIN_MS:
+		return
+	_society_key = key
+	_society_ms = now
+	_society_view_built = view
+	_society_task = WorkerThreadPool.add_task(_build_society.bind(view), false, "society view")
+
+
+func _build_society(view: int) -> void:
+	var t0 := Time.get_ticks_usec()
+	_society_bytes = sim.society_map(view, SOCIETY_MAP_SIZE.x, SOCIETY_MAP_SIZE.y)
+	_society_worker_us = Time.get_ticks_usec() - t0
+
+
+# The ledger's rows, while the ledger or the outliner wants them: rebuilt on a worker once a
+# season of the society's time at most, and never more often than SOCIETY_MIN_MS. Waiting
+# scripts call refresh_ledger_now().
+func ledger_wanted() -> bool:
+	return locked() and ((ledger_panel and UiMotion.is_shown(ledger_panel)) or (outliner and outliner.wants_rows()))
+
+
+func _sync_ledger(force := false) -> void:
+	if _ledger_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_ledger_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_ledger_task)
+		_ledger_task = -1
+		_prof_worker("ledger_build_worker", _ledger_worker_us)
+		var tu := Time.get_ticks_usec()
+		ledger_book = _ledger_result
+		_ledger_result = {}
+		ledger_changed.emit()
+		_prof("ledger_apply", tu)
+	if not force and not ledger_wanted():
+		return
+	var so: Dictionary = state.get("society", {})
+	var key := "%d:%d:%d" % [int(so.get("season", 0)), int(state.get("planet_serial", 0)), int(state.get("version", 0)) if so.get("paused", false) else 0]
+	var now := Time.get_ticks_msec()
+	if not force and (key == _ledger_key or now - _ledger_ms < SOCIETY_MIN_MS):
+		return
+	_ledger_key = key
+	_ledger_ms = now
+	_ledger_task = WorkerThreadPool.add_task(_build_ledger, false, "ledger")
+
+
+func _build_ledger() -> void:
+	var t0 := Time.get_ticks_usec()
+	_ledger_result = sim.ledger_book()
+	_ledger_worker_us = Time.get_ticks_usec() - t0
+
+
+# The rows now, on this thread (scripted runs, and the first open after a load).
+func refresh_ledger_now() -> void:
+	if _ledger_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_ledger_task)
+		_ledger_task = -1
+	ledger_book = sim.ledger_book()
+	_ledger_key = ""
+	ledger_changed.emit()
+
+
+func toggle_ledger() -> void:
+	if interface_hidden or not locked():
+		return
+	ui.part2.close_readings()
+	for p in [history_panel, chronicles_panel]:
+		if UiMotion.is_shown(p):
+			p.toggle()
+	ledger_panel.toggle()
+
+
+# Follows a place (kind 1) or a people (kind 0), or stops (sim/ledger.h); the outliner
+# shows them, and the next snapshot carries the list.
+var _follow_pending := {}  # "kind:id" -> on, sent and not yet in a snapshot
+
+
+func follow(kind: int, id: int, on: bool) -> void:
+	sim.follow(kind, id, on)
+	_follow_pending["%d:%d" % [kind, id]] = on
+
+
+func follows(kind: int, id: int) -> bool:
+	var key := "%d:%d" % [kind, id]
+	var there := false
+	var list: PackedInt32Array = state.get("society", {}).get("follows", PackedInt32Array())
+	for i in range(0, list.size() - 1, 2):
+		if list[i] == kind and list[i + 1] == id:
+			there = true
+	if _follow_pending.has(key):
+		if _follow_pending[key] == there:
+			_follow_pending.erase(key)  # the snapshot has caught up
+		else:
+			return _follow_pending[key]
+	return there
+
+
+# What the player follows, as [kind, id] pairs, including what was just sent.
+func followed() -> Array:
+	var out := []
+	var list: PackedInt32Array = state.get("society", {}).get("follows", PackedInt32Array())
+	for i in range(0, list.size() - 1, 2):
+		if follows(list[i], list[i + 1]):
+			out.append([list[i], list[i + 1]])
+	for key in _follow_pending.keys():
+		var parts: PackedStringArray = String(key).split(":")
+		var pair := [int(parts[0]), int(parts[1])]
+		if _follow_pending.get(key, false) and not out.has(pair):
+			out.append(pair)
+	return out
+
+
 # The years between the knowledge layer's front lines: a round number giving five to ten fronts.
 static func knowledge_step(span: float) -> float:
 	for step in [10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0]:
@@ -1215,9 +1394,14 @@ func _sync_plates() -> void:
 
 
 func set_overlay(index: int) -> void:
+	if Globe.is_society(index) and not locked():
+		return  # the society views are Part 2's
 	globe.set_overlay(index)
 	if index == Globe.KNOWLEDGE:
 		_sync_knowledge(true)
+	if Globe.is_society(index):
+		_society_key = ""  # draw the new view as soon as it is built
+		_society_ms = -100000
 	if ui:
 		if index == Globe.HARDSHIPS and not locked():
 			ui._show_section(0)
@@ -1344,6 +1528,17 @@ var profile := {}
 var profiling := false
 
 
+# A worker's time, recorded on the main thread once its task is done (off the main thread's budget).
+var _society_worker_us := 0
+var _ledger_worker_us := 0
+
+
+func _prof_worker(key: String, us: int) -> void:
+	if profiling:
+		var e: Array = profile.get(key, [0.0, 0.0, 0])
+		profile[key] = [e[0] + us / 1000.0, maxf(e[1], us / 1000.0), e[2] + 1]
+
+
 func _prof(key: String, since: int) -> int:
 	var now := Time.get_ticks_usec()
 	if profiling:
@@ -1428,6 +1623,8 @@ func _process(_delta: float) -> void:
 				ui.flash(("Saved to %s" % path) if state.get("last_save_ok", false) else String(state.get("last_save_message", "")))
 		_ui_pending = true
 	var t2 := Time.get_ticks_usec()
+	_sync_society()
+	_sync_ledger()
 	_poll_camera(_delta)
 	_update_sun()
 	_update_cursor()
@@ -2001,6 +2198,10 @@ func do_action(id: String) -> void:
 	if id.begins_with("map_view_") and id.trim_prefix("map_view_").is_valid_int():
 		set_overlay(int(id.trim_prefix("map_view_")) - 1)
 		return
+	if id.begins_with("society_view_") and id.trim_prefix("society_view_").is_valid_int():
+		var v := Globe.SOCIETY + int(id.trim_prefix("society_view_")) - 1
+		set_overlay(0 if globe.overlay == v else v)
+		return
 	match id:
 		"undo", "redo":
 			if locked():
@@ -2010,6 +2211,8 @@ func do_action(id: String) -> void:
 				undo()
 			else:
 				redo()
+		"ledger":
+			toggle_ledger()
 		"toggle_interface":
 			toggle_interface()
 		"toggle_sun", "toggle_moon", "toggle_clouds":

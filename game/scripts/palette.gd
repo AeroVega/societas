@@ -71,6 +71,50 @@ const CURRENTS := {
 	"land": Color(0.40, 0.39, 0.37),
 }
 
+# A people's colour on the map: their land, chip and card, and the Peoples view.
+const PEOPLE := [Color(0.95, 0.76, 0.31), Color(0.31, 0.77, 0.85), Color(0.84, 0.36, 0.69), Color(0.91, 0.45, 0.23),
+	Color(0.61, 0.48, 0.85), Color(0.50, 0.70, 1.0), Color(1.0, 0.56, 0.64), Color(0.85, 0.70, 0.55),
+	Color(0.25, 0.75, 0.62), Color(0.80, 0.80, 0.35), Color(0.65, 0.65, 0.70), Color(0.95, 0.55, 0.40)]
+
+# A Ledger for a Growing World: Part 2's society views (Globe.SOCIETY_VIEWS,
+# sim/ledger.h). Each view reads a five-colour ramp for its value and a list
+# of kinds for its categories; the legends read the same entries. Land a
+# people uses with nothing to show is SOCIETY_LAND, unknown land and sea stay
+# as the knowledge layer draws them.
+const SOCIETY_LAND := Color(0.34, 0.34, 0.33)
+const GOOD_KINDS := ["food", "salt", "timber and fibre", "metals and ores", "guano"]
+# sim/economy.h's goods, in its order, by the kind the trade view colours them.
+const GOOD_KIND_OF := [0, 0, 0, 1, 2, 2, 3, 3, 4, 3, 3, 3, 3, 3, 0]
+const SOCIETY := {
+	"population": {"ramp": [Color(0.42, 0.40, 0.36), Color(0.93, 0.86, 0.52), Color(0.95, 0.60, 0.25),
+		Color(0.80, 0.22, 0.20), Color(0.38, 0.08, 0.30)]},
+	"settlements": {"kinds": [Color(0.55, 0.52, 0.45), Color(0.70, 0.66, 0.52), Color(0.86, 0.80, 0.55),
+		Color(0.97, 0.72, 0.30), Color(0.95, 0.42, 0.20), Color(0.98, 0.95, 0.88)]},
+	"trade": {"ramp": [Color(0.40, 0.40, 0.40), Color(0.55, 0.55, 0.52), Color(0.75, 0.73, 0.66),
+		Color(0.92, 0.90, 0.82), Color(1.0, 1.0, 0.96)],
+		"kinds": [Color(0.95, 0.80, 0.30), Color(0.92, 0.95, 0.98), Color(0.45, 0.80, 0.42),
+			Color(0.90, 0.50, 0.30), Color(0.70, 0.55, 0.95)]},
+	"food": {"ramp": [Color(0.70, 0.12, 0.10), Color(0.93, 0.48, 0.20), Color(0.95, 0.85, 0.45),
+		Color(0.55, 0.78, 0.45), Color(0.20, 0.55, 0.55)]},
+	"capabilities": {"ramp": [Color(0.40, 0.36, 0.50), Color(0.36, 0.50, 0.80), Color(0.30, 0.68, 0.70),
+		Color(0.70, 0.86, 0.50), Color(0.99, 0.92, 0.55)]},
+	"beliefs": {"kinds": [Color(0.30, 0.62, 0.90), Color(0.88, 0.70, 0.30), Color(0.45, 0.80, 0.50), Color(0.82, 0.30, 0.30)]},
+	"conflict": {"kinds": [Color(0.86, 0.14, 0.12), Color(1.0, 0.55, 0.22), Color(0.98, 0.86, 0.35)]},
+}
+const SOCIETY_KEYS := ["population", "peoples", "settlements", "trade", "food", "capabilities", "beliefs", "speech", "conflict"]
+
+
+# The society view's colours for view v (Globe.SOCIETY_VIEWS order), on a globe material.
+static func apply_society(m: ShaderMaterial, v: int) -> void:
+	var entry: Dictionary = SOCIETY.get(SOCIETY_KEYS[clampi(v, 0, SOCIETY_KEYS.size() - 1)], {})
+	var ramp: Array = entry.get("ramp", [SOCIETY_LAND, SOCIETY_LAND, SOCIETY_LAND, SOCIETY_LAND, SOCIETY_LAND])
+	var kinds: Array = entry.get("kinds", [])
+	var k16 := PackedColorArray()
+	for i in 16:
+		k16.append(kinds[i] if i < kinds.size() else SOCIETY_LAND)
+	m.set_shader_parameter("society_ramp", PackedColorArray(ramp))
+	m.set_shader_parameter("society_kinds", k16)
+
 
 # Sets every palette uniform on a globe material.
 static func apply(m: ShaderMaterial) -> void:
@@ -90,6 +134,10 @@ static func apply(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("life_ring", LIFE_RING)
 	for key in CURRENTS:
 		m.set_shader_parameter("current_" + key, CURRENTS[key])
+	m.set_shader_parameter("people_colors", PackedColorArray(PEOPLE))
+	m.set_shader_parameter("society_land", SOCIETY_LAND)
+	var goods := PackedInt32Array(GOOD_KIND_OF)
+	m.set_shader_parameter("good_kind_of", goods)
 
 
 # True colour entries with a green hue (70 to 170 degrees) and visible

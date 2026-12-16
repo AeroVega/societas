@@ -275,6 +275,37 @@ static func draw(ci: CanvasItem, kind: String, rect: Rect2, c: Color) -> void:
 			for d in [[0.5, 0.08, 0.5, 0.22], [0.5, 0.78, 0.5, 0.92], [0.08, 0.5, 0.22, 0.5], [0.78, 0.5, 0.92, 0.5]]:
 				_line(ci, r, [[d[0], d[1]], [d[2], d[3]]], c, w)
 			_dot(ci, r, 0.5, 0.5, 0.05, c)
+		"ledger":   # a ruled page: the ledger's columns
+			_line(ci, r, [[0.18, 0.16], [0.82, 0.16], [0.82, 0.84], [0.18, 0.84]], c, w, true)
+			for y in [0.36, 0.53, 0.70]:
+				_line(ci, r, [[0.18, y], [0.82, y]], Color(c, c.a * 0.7), w * 0.8)
+			_line(ci, r, [[0.42, 0.16], [0.42, 0.84]], Color(c, c.a * 0.7), w * 0.8)
+		"follow":   # a five-pointed star
+			var pts := []
+			for i in 11:
+				var a := -PI / 2.0 + i * PI / 5.0
+				var rad := 0.38 if i % 2 == 0 else 0.16
+				pts.append([0.5 + rad * cos(a), 0.54 + rad * sin(a)])
+			_line(ci, r, pts, c, w)
+		"followed":   # the star, filled
+			var pts := []
+			for i in 10:
+				var a := -PI / 2.0 + i * PI / 5.0
+				var rad := 0.38 if i % 2 == 0 else 0.16
+				pts.append([0.5 + rad * cos(a), 0.54 + rad * sin(a)])
+			_poly(ci, r, pts, c)
+		"density":   # dots, thicker toward one corner
+			for d in [[0.25, 0.75, 0.05], [0.45, 0.72, 0.06], [0.7, 0.7, 0.08], [0.32, 0.5, 0.05], [0.58, 0.48, 0.07],
+					[0.78, 0.42, 0.09], [0.5, 0.26, 0.06], [0.74, 0.2, 0.08]]:
+				_dot(ci, r, d[0], d[1], d[2], c)
+		"borders":   # two lands sharing an edge
+			_line(ci, r, [[0.14, 0.22], [0.48, 0.16], [0.56, 0.5], [0.44, 0.84], [0.16, 0.78]], c, w, true)
+			_line(ci, r, [[0.56, 0.5], [0.86, 0.3], [0.86, 0.72], [0.44, 0.84]], Color(c, c.a * 0.7), w)
+		"capability":   # a kiln: a dome with a glowing mouth
+			_arc(ci, r, 0.5, 0.7, 0.32, PI, TAU, c, w)
+			_line(ci, r, [[0.16, 0.7], [0.84, 0.7]], c, w)
+			_dot(ci, r, 0.5, 0.6, 0.07, c)
+			_line(ci, r, [[0.5, 0.36], [0.5, 0.16]], Color(c, c.a * 0.6), w * 0.8)
 		"layers":
 			_line(ci, r, [[0.5, 0.2], [0.86, 0.38], [0.5, 0.56], [0.14, 0.38]], c, w, true)
 			_line(ci, r, [[0.14, 0.56], [0.5, 0.74], [0.86, 0.56]], c, w)
