@@ -590,10 +590,13 @@ func _age_of_life() -> void:
 	main.ui.part2.toggle_trends()
 	_check(main.ui.part2._readings.visible and main.ui.part2._trend_body.visible, "Trends opens an annual chart")
 	main.ui.part2.close_readings()
+	Game.set_news_override(-1, 0)  # earlier steps cycled some kinds
 	main.ui._attention_button.get_popup().id_pressed.emit(5)
-	await _wait_for(func(): return main.state["society"]["attention"] == (Game.ATTENTION_MASK | (1 << 5)), 5.0)
-	_check(main.state["society"]["attention"] == (Game.ATTENTION_MASK | (1 << 5)),
-		"the First harvest checkbox sends only that event to the simulation")
+	await _wait_for(func(): return Game.news_override(5) == 1 and main.state["society"]["attention"] == Game.ATTENTION_SCALED, 5.0)
+	_check(Game.news_override(5) == 1 and Game.news_override(4) == 0
+		and main.state["society"]["attention"] == Game.ATTENTION_SCALED,
+		"the First harvest entry overrides only that event, on top of the scaled default")
+	Game.set_news_override(-1, 0)
 	Game.set_setting("attention", 0)
 	Game.set_setting("show_labels", false)
 	Game.set_setting("show_routes", false)
@@ -903,7 +906,7 @@ func _age_of_life() -> void:
 	main.set_tool_target(home)
 	_check(absf(float(main.state["society"]["mana"]) - mana_before) < 1e-6, "previews and refusals cost no mana")
 	# Sprint 11 (playtest): with a tool armed, a click and drag is the tool's; the camera doesn't turn.
-	main.come_down(true)
+	main.come_down(true, home)
 	await tree.process_frame
 	await tree.process_frame
 	_check(main.region_view.close, "the close-up view, for the camera checks")
@@ -1419,9 +1422,10 @@ func _check_far_view() -> void:
 	await _wait_for(func(): return main.state.get("saves_done", 0) > saves0, 10.0)
 	main.load_slot(slot_id)
 	await _wait_for(func(): return main._era_seen == 1 and main.state.get("locked", false) and not main.state.get("busy", true), 30.0)
-	main.come_down(true)
+	var homeland: Vector3 = main.state["species"]["direction"]  # the camera is not moved to news any more
+	main.come_down(true, homeland)
 	main.set_paused(true)
-	main.rig.frame(old_target, 0.085, old_heading, deg_to_rad(18.0))
+	main.rig.frame(homeland, 0.085, old_heading, deg_to_rad(18.0))
 	await _wait_for(func(): return main.society_view.places._chunks.size() > 0, 10.0)
 	_check(main.society_view._settlements.multimesh.instance_count > 0 and main.society_view.places._chunks.size() > 0,
 		"far-zoom save and reopen keeps settlements and places chunks populated")

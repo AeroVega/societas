@@ -1022,7 +1022,7 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 		badge["people"] = float(g.get("population", 0.0))
 		badge["place"] = String(g.get("place", ""))
 		badge["cause"] = String(problem.get("cause", ""))
-		badge["followed"] = main.is_followed(1, int(id))
+		badge["followed"] = main.follows(1, int(id))
 		badge["info"] = {"icon": icon, "colour": colour, "title": title, "lines": lines}
 		index += 1
 	_cluster_zoom_key = ""  # force regional clusters to refresh on next placement
