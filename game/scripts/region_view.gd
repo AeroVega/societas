@@ -775,7 +775,7 @@ func _sync_view() -> void:
 	main.land_sun = ((f[0] as Vector3) * 0.48 - (f[1] as Vector3) * 0.36 - (f[2] as Vector3) * 0.80).normalized()
 	main.land_sun_amount = near
 	var exag: float = main.globe.exaggeration_now
-	if not close and _shown and absf(exag - placed_exaggeration) > 0.5 and absf(rig.dist - rig._target_dist) < rig.dist * 0.01 \
+	if not close and _shown and not is_equal_approx(exag, placed_exaggeration) and absf(rig.dist - rig._target_dist) < rig.dist * 0.01 \
 			and not rig.flying():
 		placed_exaggeration = exag
 		main.society_view.replace()
