@@ -274,6 +274,9 @@ TEST_CASE("a save from an older version is refused with a message") {
     auto legacy = sim.save();
     // No villages yet, so there are no variable-width goods ledgers.
     REQUIRE(sim.society().groups.empty());
+    ByteWriter powers_section;  // Powers That Grow (version 34)
+    sim.society().save_powers(powers_section);
+    legacy.resize(legacy.size() - powers_section.bytes().size());
     ByteWriter follows;
     sim.society().save_follows(follows);
     legacy.resize(legacy.size() - follows.bytes().size());

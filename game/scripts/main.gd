@@ -152,7 +152,16 @@ const REVEAL_TOOL := 4
 # Restless Ground: tool 5 eases the ground (a restless volcano or fault).
 const EASE_TOOL := 5
 # Weather rule indices in dock order. Water and Land have their own previews.
-const WEATHER_SLOTS := [0, 1, -1, -1, -1, -1, 2, 3, 4]
+# Powers That Grow: tools 9 to 12 are weather over years (a wet, dry, warm
+# or cold decade); 13 to 16 a great spring, a pass, plague and blight, with
+# the core's own preview (power_preview). X opens or closes a pass.
+const WEATHER_SLOTS := [0, 1, -1, -1, -1, -1, 2, 3, 4, 5, 6, 7, 8, -1, -1, -1, -1]
+const SPRING_TOOL := 13
+const PASS_TOOL := 14
+const PLAGUE_TOOL := 15
+const BLIGHT_TOOL := 16
+const POWER_NAMES := ["Raise a spring", "Open a pass", "Plague", "Blight"]
+var pass_open := true
 const SHAPE_STEPS := [25.0, 50.0, 100.0, 200.0]
 var shape_raise := true
 var shape_step := 100.0
@@ -775,6 +784,11 @@ static func is_weather(tool: int) -> bool:
 	return tool >= 0 and tool < WEATHER_SLOTS.size() and WEATHER_SLOTS[tool] >= 0
 
 
+# Powers That Grow: a spring, a pass, plague or blight.
+static func is_power(tool: int) -> bool:
+	return tool >= SPRING_TOOL and tool <= BLIGHT_TOOL
+
+
 static var _weather_rules: Array = []
 
 
@@ -800,7 +814,17 @@ func tool_cost(tool: int) -> float:
 		if weather_tool == SHAPE_TOOL and sp.get("valid", false):
 			return float(sp.get("cost", 0.0))
 		return shape_cost_estimate(float(rules["ground"]["min_step_m"]))
+	# Powers That Grow: a price grows with the people a power touches. The
+	# preview has the real one; the dock shows the base (over an empty land).
+	if is_power(tool):
+		var pp: Dictionary = state.get("power_preview", {})
+		if weather_tool == tool and pp.get("armed", false) and pp.get("valid", false):
+			return float(pp.get("cost", 0.0))
+		return float(rules["powers"][["spring_cost", "pass_cost", "plague_cost", "blight_cost"][tool - SPRING_TOOL]])
 	var extra := float(rules["turn_cost"]) if tool == weather_tool and wind_turn != 0 else 0.0
+	var wp: Dictionary = state.get("preview", {})
+	if tool == weather_tool and wp.get("valid", false) and int(wp.get("tool", -1)) == tool and int(wp.get("turn", 0)) == wind_turn:
+		return float(wp.get("cost", 0.0))
 	return float(rules["tools"][WEATHER_SLOTS[tool]]["cost"]) + extra
 
 
@@ -822,6 +846,8 @@ static func tool_name(tool: int) -> String:
 		return "Lay bare salt"
 	if tool == EASE_TOOL:
 		return "Ease the ground"
+	if is_power(tool):
+		return POWER_NAMES[tool - SPRING_TOOL] if tool != PASS_TOOL else "Open or close a pass"
 	return String(weather_rule(tool).name)
 
 
@@ -833,6 +859,17 @@ func set_shape(raise: bool, step_m: float) -> void:
 	_preview_tool_sent = -2  # the preview again, now
 	if ui:
 		ui.on_rain_changed()
+
+
+# Powers That Grow: the pass tool opens (a rockfall cleared) or closes (one brought down); X flips it.
+func set_pass_open(open: bool) -> void:
+	pass_open = open
+	if weather_tool == PASS_TOOL:
+		sim.set_shape_preview(pass_open, shape_step)
+		_preview_tool_sent = -2
+	if ui:
+		ui.on_rain_changed()
+		ui.flash(Controls.text(("Opens a pass" if pass_open else "Closes a pass") + " · {tool_flip} flips it"))
 
 
 func shape_step_by(delta: int) -> void:
@@ -942,6 +979,8 @@ func set_tool(tool: int) -> void:
 	weather_tool = tool
 	if tool == SHAPE_TOOL:
 		sim.set_shape_preview(shape_raise, shape_step)
+	elif tool == PASS_TOOL:
+		sim.set_shape_preview(pass_open, shape_step)  # the core's preview reads "raise" as open
 	if tool < 0:
 		sim.set_tool_preview(-1, Vector3.UP)
 		_preview_tool_sent = -1
@@ -960,6 +999,11 @@ func tool_preview_text() -> String:
 		return river_preview_text()
 	if weather_tool == EASE_TOOL:
 		return String(state.get("ease_preview", {}).get("summary", ""))
+	if is_power(weather_tool):
+		var pp: Dictionary = state.get("power_preview", {})
+		if not pp.get("armed", false) or rain_hover == Vector3.ZERO:
+			return tool_name(weather_tool) + ". Point at the land."
+		return String(pp.get("summary", "")) if pp.get("valid", false) else "Not here: " + String(pp.get("reason", ""))
 	if not is_weather(weather_tool):
 		return ""
 	var t: Dictionary = weather_rule(weather_tool)
@@ -969,6 +1013,15 @@ func tool_preview_text() -> String:
 		head = "%s: %d mana. %d months within %d km, %+.1f°C at the centre. " % [
 			t.name, int(tool_cost(weather_tool)), months, t.radius_km, t.warm_c]
 		head += "Up to %d mm more rain. Drier downwind." % t.rain_mm if t.rain_mm > 0 else "Less rain here, more downwind."
+		# Powers That Grow: weather over years.
+		if float(t.hold_share) < 0.0:
+			head = "%s: %d mana. Ten years with up to %d%% more rain within %d km; drier downwind." % [
+				t.name, int(tool_cost(weather_tool)), roundi(-float(t.hold_share) * 100.0), t.radius_km]
+		elif weather_tool >= 9 and float(t.hold_share) > 0.0:
+			head = "%s: %d mana. Ten years with up to %d%% of the rain held back within %d km; wetter downwind." % [
+				t.name, int(tool_cost(weather_tool)), roundi(float(t.hold_share) * 100.0), t.radius_km]
+		elif weather_tool >= 9:
+			head = "%s: %d mana. Ten years up to %+.1f°C within %d km." % [t.name, int(tool_cost(weather_tool)), t.warm_c, t.radius_km]
 	elif weather_tool == 0:
 		head = "Rain: %d mana. %d months of rain, up to %d mm more at the centre, nothing past %d km; the air downwind gets drier." % [
 			int(tool_cost(weather_tool)), months, int(t["rain_mm"]), int(t["radius_km"])]
@@ -1087,6 +1140,23 @@ func _cast_tool(screen_pos: Vector2) -> void:
 				ui.flash("Not here: " + String(rp.get("reason", "")))
 			return
 		sim.move_river(dir)
+		set_tool(-1)
+		return
+	if is_power(tool):
+		var pp: Dictionary = state.get("power_preview", {})
+		if not pp.get("armed", false) or int(pp.get("tool", -1)) != tool or dir.angle_to(_preview_sent) > 0.01:
+			if ui:
+				ui.flash("Wait for the preview to appear")
+			return
+		if not pp.get("valid", false):
+			if ui:
+				ui.flash("Not here: " + String(pp.get("reason", "")))
+			return
+		if not pp.get("affordable", false):
+			if ui:
+				ui.flash("Not enough mana: %s costs %d" % [String(pp.get("name", tool_name(tool))), int(ceil(float(pp.get("cost", 0.0))))])
+			return
+		sim.use_power(tool, dir, pass_open)
 		set_tool(-1)
 		return
 	_cast_weather(dir)
@@ -1822,6 +1892,13 @@ func _update_cursor() -> void:
 			ring_km = 20.0
 		elif weather_tool == EASE_TOOL:
 			ring_km = float(SimCore.plate_rules()["ease_reach_km"])
+		elif is_power(weather_tool):
+			# A spring's drawn wells; a pass's districts; plague and blight: the near neighbours they reach.
+			var pr: Dictionary = SimCore.society_rules()["powers"]
+			var cells2: int = maxi(1, int(state.get("cell_count", 655362)))
+			var r_km2: float = state.get("params", {}).get("radius_km", 6371.0)
+			ring_km = float(pr["spring_draw_km"]) if weather_tool == SPRING_TOOL else (
+				sqrt(4.0 * PI / float(cells2)) * r_km2 * 1.6 if weather_tool == PASS_TOOL else 140.0)
 		elif weather_tool in [SHAPE_TOOL, REVEAL_TOOL]:
 			# One district (and for the brush its ring): about a district and a half across.
 			var cells: int = maxi(1, int(state.get("cell_count", 655362)))
@@ -2148,7 +2225,9 @@ func redo() -> void:
 const PART1_SLOTS := [["brush", SCULPT], ["brush", SMOOTH], ["brush", ROUGHEN], ["brush", DRAG],
 	["act", 1], ["act", 2], ["act", 3], ["act", PLATE_ACT + PLATE_PUSH], ["act", PLATE_ACT + PLATE_SPLIT],
 	["act", PLATE_ACT + 3]]
-const PART2_SLOTS := [SHAPE_TOOL, REVEAL_TOOL, EASE_TOOL, RIVER_TOOL, 0, 1, 6, 7, 8, -1]
+const PART2_SLOTS := [SHAPE_TOOL, REVEAL_TOOL, EASE_TOOL, RIVER_TOOL, 0, 1, 6, 7, 8, -1,
+	# Powers That Grow: the second bank (Ctrl and a number): weather over years, then the land and life.
+	9, 10, 11, 12, SPRING_TOOL, PASS_TOOL, PLAGUE_TOOL, BLIGHT_TOOL, -1, -1]
 
 
 # The tool slot (0-based) that holds a Part 1 brush or act, or a Part 2 tool; -1 if none.
@@ -2165,7 +2244,8 @@ static func slot_of_tool(tool: int) -> int:
 
 
 const PART1_SLOT_NAMES := ["Sculpt", "Smooth", "Roughen", "Drag", "Icy comet", "Volcanic age",
-	"Moon-forming impact", "Plate push", "Plate split", "Plume"]
+	"Moon-forming impact", "Plate push", "Plate split", "Plume",
+	"(empty)", "(empty)", "(empty)", "(empty)", "(empty)", "(empty)", "(empty)", "(empty)", "(empty)", "(empty)"]
 
 
 # What a slot holds, before the age of life or after it.
@@ -2181,6 +2261,8 @@ func use_slot(slot: int) -> void:
 		if tool >= 0:
 			set_tool(tool if weather_tool != tool else -1)
 		return
+	if slot >= PART1_SLOTS.size():
+		return  # Powers That Grow: the second bank is the age of life's alone
 	var kind: String = PART1_SLOTS[slot][0]
 	var value: int = PART1_SLOTS[slot][1]
 	if kind == "brush":
@@ -2281,6 +2363,8 @@ func flip_tool() -> void:
 			set_wind_turn(0)
 		elif weather_tool == SHAPE_TOOL:
 			set_shape(not shape_raise, shape_step)
+		elif weather_tool == PASS_TOOL:
+			set_pass_open(not pass_open)
 		return
 	if brush_kind < 0 or brush_kind == DRAG:
 		return

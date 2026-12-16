@@ -241,6 +241,8 @@ public:
     // Restless Ground: what easing the ground here would do, and the volcanoes
     // and faults the view shows in and near the known land.
     EasePlan plan_ease(const Vec3 &where);
+    // Powers That Grow: what a spring, a pass, plague or blight (a dock index) would do here.
+    PowerPlan plan_power(int tool, const Vec3 &where, bool open = true);
     std::vector<GroundSight> ground_sights() const;
     const GroundMap *ground() const { return society_world_.ground(); }
     // Sprint 11: where salt can be laid bare in the known land (cached until the land, the salt or the known land changes).
@@ -306,7 +308,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 33;  // 33: a ledger for a growing world (the places and peoples the player follows); 32: capabilities you can see (the capabilities after the first five, roads, where each came first); 31: river crossings (the bridges peoples built); 30: towns and cities (each place's name, rank, roles and footprint); 29: planetwide (the known land beyond the opening's, looks for new land, voyages); 28: mineral finds and extended goods ledgers; 27: climate and cultural callings; 26: Acumen and Great People; 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
+    static constexpr uint32_t kSaveVersion = 34;  // 34: powers that grow (mana income, new lands, springs, passes, plague and blight); 33: a ledger for a growing world (followed places and peoples); 32: capabilities you can see (the capabilities after the first five, roads, where each came first); 31: river crossings (the bridges peoples built); 30: towns and cities (each place's name, rank, roles and footprint); 29: planetwide (the known land beyond the opening's, looks for new land, voyages); 28: mineral finds and extended goods ledgers; 27: climate and cultural callings; 26: Acumen and Great People; 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -343,6 +345,7 @@ private:
     void step_tectonics();             // Part 1: the boundaries rework the land, the crust is read again
     void crust_follows();              // the crust read again after the land changed by a command
     void ease_ground(const Vec3 &where);  // Part 2 (sim/upheaval.h)
+    void use_power(int tool, const Vec3 &where, bool open);  // Powers That Grow (sim/powers.h)
     void rename_people(int32_t people, const std::string &name);
     // Towns and Cities: a place, a region, a volcano, a fault or a Great Person, by the player.
     void rename(NameKind kind, int32_t id, const Vec3 &where, const std::string &name);

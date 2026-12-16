@@ -569,6 +569,9 @@ TEST_CASE("Climate: three casts use the forecast, steer the echo and survive a s
             CHECK(s.events.empty());
             const_cast<Society &>(s).mana = 30;
         }
+        // Powers That Grow: prices follow the people touched, and the decades cost more than a start's mana.
+        if (!sim.preview_weather(tool, c.brush.center, c.act).affordable)
+            const_cast<Society &>(s).mana = sim.preview_weather(tool, c.brush.center, c.act).cost;
         const auto before = sim.state_hash();
         const auto pv = sim.preview_weather(tool, c.brush.center, c.act);
         REQUIRE(pv.valid);
@@ -576,7 +579,7 @@ TEST_CASE("Climate: three casts use the forecast, steer the echo and survive a s
         CHECK(sim.state_hash() == before);
         const double balance = s.mana;
         auto invalid = c;
-        invalid.speed_index = 5;
+        invalid.speed_index = kLastWeatherTool + 1;
         sim.apply(invalid);
         CHECK(sim.state_hash() == before);
         sim.apply(c);
@@ -585,7 +588,9 @@ TEST_CASE("Climate: three casts use the forecast, steer the echo and survive a s
         CHECK(s.events.front().warm_c == rules.warm_c);
         CHECK(s.events.front().radius_km == pv.radius_km);
         CHECK(dot(s.events.back().center, pv.downwind) > 0.999999);
-        CHECK((s.events.back().rain_mm > 0) == (tool == WeatherTool::Thaw));
+        // The echo is wetter exactly when the tool holds rain back (the thaw, a dry decade), and never negative.
+        CHECK((s.events.back().rain_mm > 0) == (rules.hold_share > 0.0 && rules.rain_mm == 0.0));
+        CHECK(s.events.back().rain_mm >= 0.0);
         auto bytes = sim.save();
         std::string error;
         REQUIRE_MESSAGE(restored.load(bytes.data(), bytes.size(), error), error);

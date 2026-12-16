@@ -116,6 +116,8 @@ public:
     // ground, the plates as a picture and as a list, the ground at a place.
     void edit_plates(int edit, const godot::Vector3 &from, const godot::Vector3 &to, double rate_mm);
     void ease_ground(const godot::Vector3 &direction);
+    // Powers That Grow: a spring, a pass (open or closed), plague or blight, by dock index.
+    void use_power(int tool, const godot::Vector3 &direction, bool open);
     godot::PackedByteArray plate_map(int width, int height) const;
     godot::Dictionary plate_info() const;
     godot::PackedByteArray knowledge_map(int k, int width, int height) const;  // Capabilities You Can See

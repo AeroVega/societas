@@ -373,7 +373,9 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     for (const WeatherEvent &e : sim.society().events) {
         const double shown = event_shown(e, sim.era_years(), sim.speed_years_per_second()),
                      ground = event_ground_shown(e, sim.era_years(), sim.speed_years_per_second());
-        if ((shown > 0.0 || ground > 0.0) && (e.rain_mm > 0.0 || e.hold_share > 0.0))
+        // Powers That Grow: weather over years shows in the fields and rivers it
+        // changes (texture G), not as a decade of cloud over the view.
+        if ((shown > 0.0 || ground > 0.0) && (e.rain_mm > 0.0 || e.hold_share > 0.0) && !long_weather(e.tool))
             rain_shapes.push_back({e, std::cos(e.radius_km / s->params.radius_km), shown, ground});
     }
     const int n = sim.grid().cell_count();
@@ -857,7 +859,7 @@ std::vector<uint8_t> SimRunner::save() {
 void SimRunner::set_preview(int tool, const Vec3 &where, int turn) {
     {
         std::lock_guard<std::mutex> lock(preview_mutex_);
-        preview_tool_ = tool < 0 || tool > kLastWeatherTool + kWeatherOffset ? -1 : tool;
+        preview_tool_ = tool < 0 || tool > powers::kLastTool ? -1 : tool;
         preview_at_ = normalize(where);
         preview_turn_ = turn;
     }
@@ -1075,6 +1077,7 @@ void SimRunner::publish(double tick_ms) {
                 snap->reveal_plan = RevealPlan{};
                 snap->reveal_cells.clear();
                 snap->ease_plan = EasePlan{};
+                snap->power_plan = PowerPlan{};
                 if (tool >= 0 && sim_->locked()) {
                     snap->preview_tool = tool;
                     if (tool == kRiverToolIndex)
@@ -1087,7 +1090,9 @@ void SimRunner::publish(double tick_ms) {
                     }
                     else if (tool == upheaval::kEaseToolIndex)
                         snap->ease_plan = sim_->plan_ease(at);
-                    else
+                    else if (tool >= powers::kSpringTool)
+                        snap->power_plan = sim_->plan_power(tool, at, raise);  // a pass opens with the brush's "raise"
+                    else if (weather_dock(tool))
                         snap->preview = sim_->preview_weather(static_cast<WeatherTool>(weather_index(tool)), at, turn);
                 }
             }

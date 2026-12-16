@@ -53,9 +53,12 @@ enum class CommandType : int32_t {
     Inspire = 30,     // act: group, speed_index: calling, rite or envoy mission
     Climate = 31,     // speed_index: WeatherTool, act: wind turn
     Rename = 32,      // Towns and Cities: the NameKind `act`, `speed_index` (or the region at `brush.center`), is now called `text`
-    Follow = 33,      // A Ledger for a Growing World: follow (`flag`) or stop following the ledger::FollowKind `act`, id `speed_index`
+    // Powers That Grow (sim/powers.h): the power `act` (a dock index: a spring, a pass, plague or blight)
+    // at `brush.center`; a pass opens with `flag` and closes without.
+    Power = 33,
+    Follow = 34,      // A Ledger for a Growing World: follow (`flag`) or stop following the ledger::FollowKind `act`, id `speed_index`
 };
-constexpr int32_t kLastCommandType = 33;
+constexpr int32_t kLastCommandType = 34;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3 };
 constexpr int32_t kLastPlateEdit = 3;
@@ -205,6 +208,20 @@ struct Command {
         c.speed_index = id;
         c.brush.center = where;
         c.text = name;
+        return c;
+    }
+    static Command power(int32_t tool, const Vec3 &where, bool open = true) {
+        Command c = of(CommandType::Power);
+        c.act = tool;
+        c.flag = open;
+        c.brush.center = where;
+        return c;
+    }
+    static Command climate(int32_t weather_tool, const Vec3 &where, int turn = 0) {
+        Command c = of(CommandType::Climate);
+        c.speed_index = weather_tool;
+        c.act = turn;
+        c.brush.center = where;
         return c;
     }
     static Command follow(int32_t kind, int32_t id, bool on) {

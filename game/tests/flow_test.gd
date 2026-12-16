@@ -845,8 +845,24 @@ func _age_of_life() -> void:
 	main.set_tool(-1)
 	# Sprint 10: the land brush and the salt tool, in the dock; previewed, and
 	# a refusal costs nothing.
-	_check(main.ui.part2._tools.size() == 9, "the dock holds six original tools and three climate tools")
+	_check(main.ui.part2._tools.size() == 17 and main.ui.part2._tool_tabs.get_tab_count() == 6,
+		"the dock holds six original tools, three climate tools, four decades and four powers in six tabs")
 	var home: Vector3 = main.state["species"]["direction"]
+	# Powers That Grow: a power armed at the homeland is previewed by the core, priced by the people, and shown at the dock.
+	main.weather_tool = main.PLAGUE_TOOL
+	main.set_tool_target(home)
+	var power_ready := func() -> bool:
+		var p: Dictionary = main.state.get("power_preview", {})
+		return p.get("armed", false) and int(p.get("tool", -1)) == main.PLAGUE_TOOL and (p.get("summary", "") != "" or p.get("reason", "") != "")
+	await _wait_for(power_ready, 5.0)
+	var pp: Dictionary = main.state.get("power_preview", {})
+	_check(pp.get("armed", false) and (not pp.get("valid", false) or float(pp.get("cost", 0.0)) >= float(pp.get("base_cost", 1.0))),
+		"a plague is previewed at the homeland, its price at least the base")
+	main.ui.part2.update(main.state, true)
+	await tree.process_frame
+	_check(UiMotion.is_shown(main.ui.part2._preview), "and shows it at the dock")
+	main.set_tool_target(Vector3.ZERO)
+	main.set_tool(-1)
 	var mana_before: float = float(main.state["society"]["mana"])
 	main.weather_tool = main.SHAPE_TOOL  # armed directly: the mana check comes with the click
 	main.set_shape(false, 100.0)

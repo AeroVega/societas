@@ -455,6 +455,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("reveal_salt", "direction"), &SimCore::reveal_salt);
     ClassDB::bind_method(D_METHOD("edit_plates", "edit", "from", "to", "rate_mm"), &SimCore::edit_plates);
     ClassDB::bind_method(D_METHOD("ease_ground", "direction"), &SimCore::ease_ground);
+    ClassDB::bind_method(D_METHOD("use_power", "tool", "direction", "open"), &SimCore::use_power, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("plate_map", "width", "height"), &SimCore::plate_map);
     ClassDB::bind_method(D_METHOD("knowledge_map", "knowledge", "width", "height"), &SimCore::knowledge_map);
     ClassDB::bind_method(D_METHOD("knowledge_info"), &SimCore::knowledge_info);
@@ -669,6 +670,10 @@ void SimCore::edit_plates(int edit, const Vector3 &from, const Vector3 &to, doub
 
 void SimCore::ease_ground(const Vector3 &direction) {
     runner_->push(core::Command::ease_ground(core::normalize(to_core(direction))));
+}
+
+void SimCore::use_power(int tool, const Vector3 &direction, bool open) {
+    runner_->push(core::Command::power(tool, core::normalize(to_core(direction)), open));
 }
 
 PackedByteArray SimCore::plate_map(int width, int height) const {
@@ -2569,6 +2574,21 @@ Dictionary SimCore::society_rules() {
         triggers.push_back(e);
     }
     d["triggers"] = triggers;
+    // Powers That Grow: the new powers' dock indices and base prices, and how prices and income scale.
+    Dictionary pw;
+    pw["spring_tool"] = core::powers::kSpringTool;
+    pw["pass_tool"] = core::powers::kPassTool;
+    pw["plague_tool"] = core::powers::kPlagueTool;
+    pw["blight_tool"] = core::powers::kBlightTool;
+    pw["spring_cost"] = core::powers::kSpringCost;
+    pw["pass_cost"] = core::powers::kPassCost;
+    pw["plague_cost"] = core::powers::kPlagueCost;
+    pw["blight_cost"] = core::powers::kBlightCost;
+    pw["scale_people"] = core::powers::kScalePeople;
+    pw["scale_exponent"] = core::powers::kScaleExponent;
+    pw["spring_draw_km"] = core::powers::kSpringDrawKm;
+    pw["new_land_mana"] = core::powers::kNewLandMana;
+    d["powers"] = pw;
     // Sprint 7: moving a river.
     Dictionary river;
     river["cost"] = core::rivers::kCost;
@@ -3310,6 +3330,55 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     society["run_to_event"] = so.run_to_event;
     society["population"] = so.population();
     society["earned"] = static_cast<int64_t>(so.earned);
+    // Powers That Grow: the income, and the springs, passes and running outbreaks the view draws.
+    {
+        const core::Income in = core::world_income(so);
+        Dictionary income;
+        income["mana"] = in.mana * so.mana_scale;
+        income["poorest"] = in.poorest;
+        income["secure"] = in.secure;
+        income["wellbeing"] = in.wellbeing;
+        income["last_year"] = so.income_year;
+        income["total"] = so.income_total;
+        society["income"] = income;
+        if (s.grid) {
+            Array springs;
+            for (const auto &sp : so.springs)
+                if (sp.cell >= 0 && sp.cell < s.grid->cell_count()) springs.push_back(to_godot(s.grid->center(sp.cell)));
+            society["springs"] = springs;
+            Array passes;
+            for (const auto &p : so.passes) {
+                if (p.cell < 0 || p.cell >= s.grid->cell_count()) continue;
+                Dictionary e;
+                e["direction"] = to_godot(s.grid->center(p.cell));
+                e["open"] = p.open;
+                passes.push_back(e);
+            }
+            society["passes"] = passes;
+            Array outbreaks;
+            for (const auto &o : so.outbreaks) {
+                if (!o.active()) continue;
+                Dictionary e;
+                e["plague"] = o.kind == core::OutbreakKind::Plague;
+                e["place"] = String::utf8(o.place.c_str());
+                e["toll"] = o.toll;
+                e["record"] = o.record;
+                Array struck;
+                const int seasons = o.kind == core::OutbreakKind::Plague ? core::powers::kSickSeasons : core::powers::kBlightSeasons;
+                for (const auto &c : o.cases) {
+                    const core::Group *g = so.group(c.group);
+                    if (!g || g->cell < 0 || g->cell >= s.grid->cell_count()) continue;
+                    Dictionary k;
+                    k["direction"] = to_godot(s.grid->center(g->cell));
+                    k["sick"] = so.season >= c.season && so.season < c.season + seasons;
+                    struck.push_back(k);
+                }
+                e["struck"] = struck;
+                outbreaks.push_back(e);
+            }
+            society["outbreaks"] = outbreaks;
+        }
+    }
     if (s.grid && so.gauge_cell >= 0 && so.gauge_cell < s.grid->cell_count()) {
         Dictionary gauge;
         gauge["direction"] = to_godot(s.grid->center(so.gauge_cell));
@@ -3863,6 +3932,8 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         preview["river_group"] = s.preview.river_group;
         preview["river_change"] = s.preview.river_change;
         preview["cost"] = s.preview.cost;
+        preview["base_cost"] = s.preview.base_cost;
+        preview["people"] = s.preview.people;
         preview["radius_km"] = s.preview.radius_km;
         preview["years"] = s.preview.years;
         preview["affordable"] = s.preview.affordable;
@@ -4014,6 +4085,45 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         ep["groups_near"] = ea.groups_near;
         ep["people_near"] = ea.people_near;
         d["ease_preview"] = ep;
+        // Powers That Grow: a spring, a pass, plague or blight at the pointer.
+        Dictionary pp;
+        const core::PowerPlan &pw = s.power_plan;
+        pp["armed"] = s.preview_tool >= core::powers::kSpringTool && pw.tool == s.preview_tool;
+        pp["tool"] = pw.tool;
+        pp["valid"] = pw.valid;
+        pp["open"] = pw.open;
+        pp["reason"] = String::utf8(pw.reason.c_str());
+        pp["name"] = String::utf8(pw.name.c_str());
+        pp["summary"] = String::utf8(pw.summary.c_str());
+        pp["direction"] = to_godot(pw.center);
+        pp["radius_km"] = pw.radius_km;
+        pp["cost"] = pw.cost;
+        pp["base_cost"] = pw.base_cost;
+        pp["people"] = pw.people;
+        pp["affordable"] = pw.affordable;
+        if (s.grid) {
+            PackedVector3Array cells;
+            for (const int32_t c : pw.cells)
+                if (c >= 0 && c < s.grid->cell_count()) cells.push_back(to_godot(s.grid->center(c)));
+            pp["cells"] = cells;
+        }
+        Array pfx;
+        for (const auto &fx : pw.effects) {
+            Dictionary e;
+            e["group"] = fx.group;
+            e["place"] = String::utf8(fx.place.c_str());
+            e["people"] = fx.people;
+            e["before"] = fx.before;
+            e["after"] = fx.after;
+            e["chance"] = fx.chance;
+            e["loses"] = fx.loses;
+            e["note"] = String::utf8(fx.note.c_str());
+            if (const core::Group *g = s.society.group(fx.group); g && s.grid && g->cell >= 0 && g->cell < s.grid->cell_count())
+                e["direction"] = to_godot(s.grid->center(g->cell));
+            pfx.push_back(e);
+        }
+        pp["effects"] = pfx;
+        d["power_preview"] = pp;
         Array sights;
         for (const core::GroundSight &g : s.ground_sights) {
             Dictionary e;
