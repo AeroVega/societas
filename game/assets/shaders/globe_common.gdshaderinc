@@ -65,7 +65,17 @@ vec3 ripple_colour(vec3 col, float rain_now, float rain_before) {
 uniform float ocean_level = 0.0;
 uniform float radius_m = 6371000.0;
 uniform float exaggeration = 30.0;
-uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall, 3 biomes, 4 winds, 5 ice, 6 ocean currents, 7 hardships, 8 plates, 9 knowledge
+uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall, 3 biomes, 4 winds, 5 ice, 6 ocean currents, 7 hardships, 8 plates, 9 knowledge, 10.. the society views (10 + sim/ledger.h's View)
+// A Ledger for a Growing World: SimCore.society_map, the society view's picture (four bytes a
+// pixel, their meaning by view: sim/ledger.h), read sharp for categories and smooth for amounts;
+// its colours from Palette.SOCIETY (apply_society) and the peoples' colours.
+uniform sampler2D society_map : filter_nearest, repeat_enable;
+uniform sampler2D society_map_soft : filter_linear, repeat_enable;
+uniform vec4 society_ramp[5];
+uniform vec4 society_kinds[16];
+uniform vec4 people_colors[12];
+uniform vec4 society_land = vec4(0.34, 0.34, 0.33, 1.0);
+uniform int good_kind_of[15];
 // Capabilities You Can See: SimCore.knowledge_map (RG the year it arrived + 1 as 16 bits, 0 not
 // yet; B where a place had it first) and the span: the first year, now, years between front lines.
 uniform sampler2D knowledge_map : filter_nearest, repeat_enable;
@@ -593,6 +603,87 @@ vec3 knowledge_colour(float land, vec3 up) {
 	return mix(col, k, land);
 }
 
+// The society views (A Ledger for a Growing World). Land no people uses and
+// the sea are drawn as on the knowledge layer; land a people uses carries the
+// view's value. Amounts read from the smooth picture so they shade across
+// cells; categories read sharp so a people or a belief never blends into
+// another. Hatching (in planet space, so it holds still as the camera moves)
+// marks hunger and war.
+vec3 society_ramp_at(float t) {
+	t = clamp(t, 0.0, 1.0) * 4.0;
+	int i = min(int(t), 3);
+	return mix(society_ramp[i].rgb, society_ramp[i + 1].rgb, t - float(i));
+}
+
+float society_hatch(vec3 up, float width) {
+	float u = dot(up, normalize(vec3(0.7, 0.2, 0.68))) * 2600.0;
+	// Seen from far, the stripes are finer than a pixel: their average, not their shimmer.
+	float w = fwidth(u);
+	return mix(step(1.0 - width, fract(u)), width, smoothstep(0.15, 0.5, w));
+}
+
+vec3 people_colour_of(float code) {
+	int id = int(code * 255.0 + 0.5);
+	return id == 0 ? society_land.rgb : people_colors[(id - 1) % 12].rgb;
+}
+
+vec3 society_colour(float land, vec3 up) {
+	vec2 uv = hardship_uv(up);
+	// The picture's pixels (about 20 km) would show as squares close up: the sharp lookup
+	// wanders by up to a pixel with smooth noise, so edges between kinds follow wavy lines.
+	vec2 texel = 1.0 / vec2(textureSize(society_map, 0));
+	vec3 q = up * 320.0;
+	vec2 warp = vec2(value_noise(q), value_noise(q + vec3(7.3, 1.9, 4.7))) - 0.5;
+	vec4 px = texture(society_map, uv + warp * texel * 1.8);
+	vec4 soft = texture(society_map_soft, uv);
+	vec3 col = mix(hardship_sea(), vec3(0.27, 0.28, 0.29), land);
+	if (px.a < 0.5) return col;
+	vec3 k = society_land.rgb;
+	int view = overlay - 10;
+	if (view == 0) {
+		// Population: people per cell, log scale.
+		if (soft.r > 0.01) k = society_ramp_at(soft.r);
+	} else if (view == 1) {
+		// Peoples: whose land; mixed land striped with the second people; borders darker.
+		k = people_colour_of(px.g);
+		if (px.b > 0.0) k = mix(k, people_colour_of(px.b), society_hatch(up, 0.5));
+		k = mix(k * 0.78, k, 1.0 - px.r * 0.6);
+	} else if (view == 2) {
+		// Settlements: the place's rank, strongest on the place and fading over its reach.
+		int rank = int(px.r * 255.0 + 0.5);
+		if (rank > 0) k = mix(society_land.rgb, society_kinds[clamp(rank - 1, 0, 5)].rgb, 0.35 + 0.65 * soft.b);
+	} else if (view == 3) {
+		// Trade: goods carried through the cell; brighter the more, tinted by the good most carried.
+		if (px.r > 0.0) {
+			int good = clamp(int(px.g * 255.0 + 0.5) - 1, 0, 14);
+			vec3 tint = society_kinds[clamp(good_kind_of[good], 0, 4)].rgb;
+			k = mix(society_ramp_at(px.r), tint, 0.55);
+			if (px.b > 0.5) k = mix(k, vec3(0.55, 0.80, 1.0), 0.25);
+		}
+	} else if (view == 4) {
+		// Food: months ahead, red to teal; hunger hatched.
+		k = society_ramp_at(soft.r);
+		k = mix(k, vec3(0.55, 0.05, 0.05), society_hatch(up, 0.45) * smoothstep(0.05, 0.4, px.b));
+	} else if (view == 5) {
+		// Capabilities: how many a place uses.
+		k = society_ramp_at(soft.r);
+	} else if (view == 6) {
+		// Beliefs: a people's strongest, stronger colour the more firmly held.
+		int b = int(px.g * 255.0 + 0.5);
+		if (b > 0) k = mix(society_land.rgb, society_kinds[clamp(b - 1, 0, 3)].rgb, 0.45 + 0.55 * px.r);
+	} else if (view == 7) {
+		// Speech: each family in the colour of its first people; dark lines where families meet.
+		k = people_colour_of(px.g) * 0.9;
+		k = mix(k, vec3(0.08), px.r * 0.7);
+	} else if (view == 8) {
+		// Conflict: war fronts hatched red, raids orange fading with the years, the threat of raids yellow.
+		k = mix(k, society_kinds[2].rgb, px.b * 0.8);
+		k = mix(k, society_kinds[1].rgb, soft.g);
+		k = mix(k, society_kinds[0].rgb, px.r * (0.55 + 0.45 * society_hatch(up, 0.5)));
+	}
+	return mix(col, k, land);
+}
+
 // The plates layer (Restless Ground): each plate its own muted colour,
 // darker at sea, with streaks drifting the way it moves; the shaking ground
 // warmer; the boundaries by kind; volcanoes and plumes as dots.
@@ -709,6 +800,8 @@ vec3 overlay_colour(float land, float elev, float temp, float precip, float ice,
 		return plate_colour(land, up);
 	} else if (overlay == 9) {
 		return knowledge_colour(land, up);
+	} else if (overlay >= 10) {
+		return society_colour(land, up);
 	} else if (overlay == 6) {
 		return currents_colour(land, ice, up, current, air.a);
 	} else if (overlay == 1) {

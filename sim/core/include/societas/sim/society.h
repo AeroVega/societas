@@ -11,6 +11,7 @@
 #include "societas/hydrology/drainage.h"
 #include "societas/sim/eon.h"
 #include "societas/sim/land_tools.h"
+#include "societas/sim/ledger.h"
 #include "societas/sim/people.h"
 #include "societas/sim/chronicles.h"
 #include "societas/sim/crossings.h"
@@ -775,7 +776,7 @@ struct Society {
     std::vector<GroundMark> ground_marks;
     std::vector<std::pair<int32_t, double>> upheaval_hits;
     std::vector<Upheaval> recent_upheavals;
-    // Powers That Grow (save version 33, sim/powers.h): the year's income and
+    // Powers That Grow (save version 34, sim/powers.h): the year's income and
     // all earned so far; each new land reached (a cell on it; the homeland's
     // first); great springs, passes, plagues and blights, and the places a
     // plague struck, spared another until the year given.
@@ -788,6 +789,13 @@ struct Society {
     std::vector<std::pair<int32_t, double>> spared;
     void save_powers(ByteWriter &w) const;
     bool load_powers(ByteReader &r, int cells);
+    // A Ledger for a Growing World (sim/ledger.h): the places and peoples the
+    // player follows (saved, version 33), and each year's populations for the
+    // ledger's growth columns (derived: a loaded game starts without them).
+    std::vector<ledger::Follow> follows;
+    std::vector<ledger::PastYear> past;
+    void save_follows(ByteWriter &w) const;
+    bool load_follows(ByteReader &r);
 
     double population() const;
     const People *people_of(int32_t id) const;

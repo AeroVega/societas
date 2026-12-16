@@ -8,7 +8,7 @@ When the people are a few hundred, a hungry camp is news. When they are millions
 
 ## When to start
 
-After [A Ledger for a Growing World](a-ledger-for-a-growing-world-kickoff.md) has landed, because the outliner defines the places the player follows.
+After [A Ledger for a Growing World](a-ledger-for-a-growing-world.md) has landed, because the outliner defines the places the player follows.
 
 ## Start from the current game
 

@@ -72,9 +72,7 @@ var _settle_ms := 0
 var _symbol_km := 0.0              # the planet radius the symbols' near fades were last set for (map_symbols.gd)
 var _voices_ms := 0
 # Sprint 7.
-const PEOPLE_COLOURS := [Color(0.95, 0.76, 0.31), Color(0.31, 0.77, 0.85), Color(0.84, 0.36, 0.69), Color(0.91, 0.45, 0.23),
-	Color(0.61, 0.48, 0.85), Color(0.50, 0.70, 1.0), Color(1.0, 0.56, 0.64), Color(0.85, 0.70, 0.55),
-	Color(0.25, 0.75, 0.62), Color(0.80, 0.80, 0.35), Color(0.65, 0.65, 0.70), Color(0.95, 0.55, 0.40)]
+const PEOPLE_COLOURS := Palette.PEOPLE
 const VOICE_SECONDS := 9.0
 const VOICES_SHOWN := 3
 const RECURRING_MARKS_SHOWN := 3

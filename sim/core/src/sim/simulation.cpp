@@ -133,6 +133,7 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     if (t == CommandType::Act && (c.act < 0 || c.act > kLastActKind)) return false;
     if (t == CommandType::SetAttention && !valid_attention(c.act)) return false;
     if (t == CommandType::Plates && (c.act < 0 || c.act > kLastPlateEdit)) return false;
+    if (t == CommandType::Follow && (c.act < 0 || c.act > ledger::kLastFollowKind)) return false;
     if (t == CommandType::SetSpeed && c.speed_index < 0) return false;
     if (!finite_vec(c.brush.center) || !finite_vec(c.brush.from) || !std::isfinite(c.brush.radius_km) ||
         !std::isfinite(c.brush.strength))
@@ -452,6 +453,12 @@ bool Simulation::canonical(Command &c) const {
         case CommandType::SetEarthUnits:
             if (!locked() || c.flag == earth_units_) return false;  // Part 2 only; a no-op is not logged
             break;
+        case CommandType::Follow:
+            // Part 2 only, and only a change (a no-op is not logged).
+            if (!locked() || c.act < 0 || c.act > ledger::kLastFollowKind ||
+                ledger::follows(society_, static_cast<ledger::FollowKind>(c.act), c.speed_index) == c.flag)
+                return false;
+            break;
         case CommandType::ChooseStart:
             // Before the commit only; the direction must point somewhere.
             if (locked() || !(length(c.brush.center) >= 1e-9) || !std::isfinite(length(c.brush.center))) return false;
@@ -553,6 +560,10 @@ void Simulation::apply(const Command &raw) {
             break;
         case CommandType::RenamePeople:
             rename_people(command.speed_index, command.text);
+            break;
+        case CommandType::Follow:
+            if (locked() && command.act >= 0 && command.act <= ledger::kLastFollowKind)
+                ledger::follow(society_, static_cast<ledger::FollowKind>(command.act), command.speed_index, command.flag);
             break;
         case CommandType::Rename:
             if (command.act >= 0 && command.act <= kLastNameKind)
@@ -1174,7 +1185,14 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     }
     std::vector<RecordedCommand> log(static_cast<size_t>(log_count));
     for (auto &rc : log) {
-        if (!read_command(r, rc) || (version == 20 && rc.command.type > CommandType::EaseGround) ||
+        if (!read_command(r, rc)) {
+            error = "corrupt command log";
+            return false;
+        }
+        // Version 33 on main used command 33 for following ledger entries.
+        // Version 34 reserves it for Power and assigns Follow command 34.
+        if (version == 33 && rc.command.type == CommandType::Power) rc.command.type = CommandType::Follow;
+        if ((version == 20 && rc.command.type > CommandType::EaseGround) ||
             (version < 23 && rc.command.type > CommandType::NextSeason) ||
             (version < 27 && (rc.command.type == CommandType::Climate ||
                               (rc.command.type == CommandType::Inspire && rc.command.speed_index >= 5))) ||

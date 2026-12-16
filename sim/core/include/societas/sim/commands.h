@@ -56,8 +56,9 @@ enum class CommandType : int32_t {
     // Powers That Grow (sim/powers.h): the power `act` (a dock index: a spring, a pass, plague or blight)
     // at `brush.center`; a pass opens with `flag` and closes without.
     Power = 33,
+    Follow = 34,      // A Ledger for a Growing World: follow (`flag`) or stop following the ledger::FollowKind `act`, id `speed_index`
 };
-constexpr int32_t kLastCommandType = 33;
+constexpr int32_t kLastCommandType = 34;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3 };
 constexpr int32_t kLastPlateEdit = 3;
@@ -221,6 +222,13 @@ struct Command {
         c.speed_index = weather_tool;
         c.act = turn;
         c.brush.center = where;
+        return c;
+    }
+    static Command follow(int32_t kind, int32_t id, bool on) {
+        Command c = of(CommandType::Follow);
+        c.act = kind;
+        c.speed_index = id;
+        c.flag = on;
         return c;
     }
     static Command set_attention(int32_t level) {

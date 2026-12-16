@@ -662,6 +662,31 @@ func _age_of_life() -> void:
 	_act("chronicles")
 	_check(not UiMotion.is_shown(main.chronicles_panel) and not UiMotion.is_shown(main.history_panel),
 		"and nothing reopens a planetary panel")
+	# A Ledger for a Growing World: the ledger opens on its key with the places listed, Esc closes it,
+	# a followed place stands in the outliner (and in the next snapshot), and a society view is drawn.
+	_act("ledger")
+	_check(UiMotion.is_shown(main.ledger_panel), "the ledger key opens the ledger")
+	await _wait_for(func(): return int(main.ledger_book.get("places", {}).get("count", 0)) > 0, 5.0)
+	var book_places: Dictionary = main.ledger_book.get("places", {})
+	_check(int(book_places.get("count", 0)) == main.groups().size(), "the ledger lists every place")
+	_act("cancel")
+	_check(not UiMotion.is_shown(main.ledger_panel) and not main.pause_menu.is_open, "Esc closes the ledger")
+	if int(book_places.get("count", 0)) > 0:
+		var followed_id := int(book_places.id[0])
+		main.follow(1, followed_id, true)
+		await _wait_for(func(): return Array(main.state.get("society", {}).get("follows", PackedInt32Array())) == [1, followed_id], 5.0)
+		_check(Array(main.state.get("society", {}).get("follows", PackedInt32Array())) == [1, followed_id], "a followed place reaches the snapshot")
+		await tree.process_frame
+		_check(main.outliner.visible and main.outliner._rows.get_child_count() == 1, "and the outliner lists it")
+		main.follow(1, followed_id, false)
+		await _wait_for(func(): return main.followed().is_empty() and main.state.get("society", {}).get("follows", PackedInt32Array()).is_empty(), 5.0)
+		_check(main.followed().is_empty(), "unfollowed, it leaves the list")
+	_act("society_view_1")
+	_check(main.globe.overlay == Globe.SOCIETY, "Alt+1 shows the population view")
+	await _wait_for(func(): return main._society_task < 0 and main._society_tex != null, 10.0)
+	_check(main._society_tex != null and main._society_tex.get_width() == main.SOCIETY_MAP_SIZE.x, "and its picture is built off the main thread")
+	_act("society_view_1")
+	_check(main.globe.overlay == 0, "the same key puts it away")
 	# A game loaded in Part 2: its last stop is history, not news.
 	var gauge_before_save: Dictionary = main.state["society"].get("river_gauge", {}).duplicate()
 	var saves0: int = main.state.get("saves_done", 0)

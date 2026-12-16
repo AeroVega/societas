@@ -18,6 +18,7 @@
 
 #include "societas/sim/globe_mesh.h"
 #include "societas/sim/knowledge.h"
+#include "societas/sim/ledger.h"
 #include "societas/sim/region.h"
 #include "societas/sim/ruins.h"
 #include "societas/util/binary_io.h"
@@ -434,6 +435,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_f"), &SimCore::get_texture_f);
     ClassDB::bind_method(D_METHOD("get_texture_f_key"), &SimCore::get_texture_f_key);
     ClassDB::bind_static_method("SimCore", D_METHOD("society_rules"), &SimCore::society_rules);
+    ClassDB::bind_static_method("SimCore", D_METHOD("ledger_rules"), &SimCore::ledger_rules);
     ClassDB::bind_method(D_METHOD("clear_skies", "direction", "turn"), &SimCore::clear_skies, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("set_attention", "level"), &SimCore::set_attention);
     ClassDB::bind_method(D_METHOD("run_to_event"), &SimCore::run_to_event);
@@ -457,6 +459,9 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("plate_map", "width", "height"), &SimCore::plate_map);
     ClassDB::bind_method(D_METHOD("knowledge_map", "knowledge", "width", "height"), &SimCore::knowledge_map);
     ClassDB::bind_method(D_METHOD("knowledge_info"), &SimCore::knowledge_info);
+    ClassDB::bind_method(D_METHOD("society_map", "view", "width", "height"), &SimCore::society_map);
+    ClassDB::bind_method(D_METHOD("ledger_book"), &SimCore::ledger_book);
+    ClassDB::bind_method(D_METHOD("follow", "kind", "id", "on"), &SimCore::follow);
     ClassDB::bind_method(D_METHOD("plate_info"), &SimCore::plate_info);
     ClassDB::bind_method(D_METHOD("ground_at", "direction"), &SimCore::ground_at);
     ClassDB::bind_static_method("SimCore", D_METHOD("plate_rules"), &SimCore::plate_rules);
@@ -736,6 +741,230 @@ Array SimCore::knowledge_info() const {
     }
     return out;
 }
+
+// A Ledger for a Growing World: one society view's picture (sim/ledger.h's cells, drawn
+// equirectangular, four bytes a pixel). Reads the held snapshot only, so the view runs it on a
+// worker thread.
+PackedByteArray SimCore::society_map(int view, int width, int height) const {
+    PackedByteArray bytes;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid || view < 0 || view >= core::ledger::kViews) return bytes;
+    width = std::clamp(width, 16, 4096);
+    height = std::clamp(height, 8, 2048);
+    const std::vector<uint8_t> cells =
+        core::ledger::cells(s.society, *s.grid, s.settlement_levels, static_cast<core::ledger::View>(view));
+    const std::vector<uint8_t> px = core::ledger::map(cells, *s.grid, width, height);
+    bytes.resize(static_cast<int64_t>(px.size()));
+    std::memcpy(bytes.ptrw(), px.data(), px.size());
+    return bytes;
+}
+
+// The ledger's rows as columns (one packed array a field), so the view sorts and draws
+// thousands of rows without a dictionary per row. Directions are unit vectors (Vector3.ZERO
+// for none); names are the snapshot's labels.
+Dictionary SimCore::ledger_book() const {
+    Dictionary out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid || s.era == core::Era::Worldbuilding) return out;
+    const core::Society &so = s.society;
+    const int cells = s.grid->cell_count();
+    auto dir = [&](int32_t c) { return c >= 0 && c < cells ? to_godot(s.grid->center(c)) : Vector3(); };
+    auto label = [&](int32_t people) { return String::utf8(core::people_label(so, s.species, people).c_str()); };
+    std::unordered_map<int32_t, const core::Group *> by_id;
+    for (const core::Group &g : so.groups) by_id[g.id] = &g;
+    auto place_name = [&](int32_t id) {
+        const auto it = by_id.find(id);
+        return it == by_id.end() ? String() : String::utf8(it->second->name.c_str());
+    };
+    const core::ledger::Book b = core::ledger::book(so, s.species, s.settlement_levels, s.era_years);
+    out["year"] = s.era_years;
+    out["season"] = static_cast<int64_t>(so.season);
+    {
+        const int64_t n = static_cast<int64_t>(b.peoples.size());
+        PackedInt32Array id, camps, villages, towns, cities, way, polity, belief, trading, raiding, war, newest, caps,
+            largest, family;
+        PackedFloat64Array population, growth, growth_years, hungry, newest_years;
+        PackedStringArray name, largest_name;
+        PackedVector3Array heart;
+        for (const auto &r : b.peoples) {
+            id.push_back(r.id);
+            name.push_back(String::utf8(r.name.c_str()));
+            population.push_back(r.population);
+            growth.push_back(r.growth.share);
+            growth_years.push_back(r.growth.years);
+            camps.push_back(r.camps);
+            villages.push_back(r.villages);
+            towns.push_back(r.towns);
+            cities.push_back(r.cities);
+            way.push_back(r.way);
+            polity.push_back(r.polity);
+            belief.push_back(r.belief);
+            trading.push_back(r.trading);
+            raiding.push_back(r.raiding);
+            war.push_back(r.at_war);
+            hungry.push_back(r.hungry);
+            newest.push_back(r.newest);
+            newest_years.push_back(r.newest_years);
+            caps.push_back(r.capabilities);
+            largest.push_back(r.largest);
+            largest_name.push_back(place_name(r.largest));
+            heart.push_back(dir(r.heart));
+            family.push_back(r.family);
+        }
+        Dictionary t;
+        t["count"] = n;
+        t["id"] = id;
+        t["name"] = name;
+        t["population"] = population;
+        t["growth"] = growth;
+        t["growth_years"] = growth_years;
+        t["camps"] = camps;
+        t["villages"] = villages;
+        t["towns"] = towns;
+        t["cities"] = cities;
+        t["way"] = way;
+        t["polity"] = polity;
+        t["belief"] = belief;
+        t["trading"] = trading;
+        t["raiding"] = raiding;
+        t["at_war"] = war;
+        t["hungry"] = hungry;
+        t["newest"] = newest;
+        t["newest_years"] = newest_years;
+        t["capabilities"] = caps;
+        t["largest"] = largest;
+        t["largest_name"] = largest_name;
+        t["direction"] = heart;
+        t["family"] = family;
+        out["peoples"] = t;
+    }
+    {
+        const int64_t n = static_cast<int64_t>(b.places.size());
+        PackedInt32Array id, people, way, rank, trouble, caps;
+        PackedByteArray mobile;
+        PackedFloat64Array population, growth, growth_years, food, hunger, trade;
+        PackedStringArray name, people_name;
+        PackedVector3Array direction;
+        std::unordered_map<int32_t, String> labels;
+        for (const auto &r : b.places) {
+            id.push_back(r.id);
+            name.push_back(String::utf8(r.name.c_str()));
+            people.push_back(r.people);
+            auto [it, fresh] = labels.emplace(r.people, String());
+            if (fresh) it->second = label(r.people);
+            people_name.push_back(it->second);
+            way.push_back(r.way);
+            mobile.push_back(r.mobile ? 1 : 0);
+            rank.push_back(r.rank);
+            direction.push_back(dir(r.cell));
+            population.push_back(r.population);
+            growth.push_back(r.growth.share);
+            growth_years.push_back(r.growth.years);
+            food.push_back(r.food_year);
+            hunger.push_back(r.hunger);
+            trouble.push_back(r.trouble);
+            caps.push_back(r.capabilities);
+            trade.push_back(r.trade);
+        }
+        Dictionary t;
+        t["count"] = n;
+        t["id"] = id;
+        t["name"] = name;
+        t["people"] = people;
+        t["people_name"] = people_name;
+        t["way"] = way;
+        t["mobile"] = mobile;
+        t["rank"] = rank;
+        t["direction"] = direction;
+        t["population"] = population;
+        t["growth"] = growth;
+        t["growth_years"] = growth_years;
+        t["food_year"] = food;
+        t["hunger"] = hunger;
+        t["trouble"] = trouble;
+        t["capabilities"] = caps;
+        t["trade"] = trade;
+        out["places"] = t;
+    }
+    {
+        PackedInt32Array from, to, goods, main_good, routes;
+        PackedFloat64Array carried, days;
+        PackedByteArray sea;
+        PackedStringArray from_name, to_name;
+        PackedVector3Array from_dir, to_dir;
+        for (const auto &r : b.routes) {
+            from.push_back(r.from);
+            to.push_back(r.to);
+            from_name.push_back(place_name(r.from));
+            to_name.push_back(place_name(r.to));
+            goods.push_back(static_cast<int32_t>(r.goods));
+            main_good.push_back(r.main_good);
+            carried.push_back(r.carried);
+            days.push_back(r.days);
+            sea.push_back(r.sea ? 1 : 0);
+            routes.push_back(r.routes);
+            from_dir.push_back(dir(r.from_cell));
+            to_dir.push_back(dir(r.to_cell));
+        }
+        Dictionary t;
+        t["count"] = static_cast<int64_t>(b.routes.size());
+        t["from"] = from;
+        t["to"] = to;
+        t["from_name"] = from_name;
+        t["to_name"] = to_name;
+        t["goods"] = goods;
+        t["main_good"] = main_good;
+        t["carried"] = carried;
+        t["days"] = days;
+        t["sea"] = sea;
+        t["routes"] = routes;
+        t["from_direction"] = from_dir;
+        t["to_direction"] = to_dir;
+        out["routes"] = t;
+    }
+    {
+        PackedInt32Array practice, places, using_now, peoples;
+        PackedFloat64Array first_years, latest_years, latest_people_years;
+        PackedStringArray name, first_people, latest_people, latest_people_new;
+        PackedVector3Array first_dir, latest_dir;
+        for (const auto &r : b.knowledge) {
+            practice.push_back(r.practice);
+            name.push_back(String::utf8(core::culture::practice_name(r.practice)));
+            places.push_back(r.places);
+            using_now.push_back(r.using_now);
+            peoples.push_back(r.peoples);
+            first_years.push_back(r.first_years);
+            first_people.push_back(r.first_people >= 0 ? label(r.first_people) : String());
+            first_dir.push_back(dir(r.first_cell));
+            latest_years.push_back(r.latest_years);
+            latest_people.push_back(r.latest_people >= 0 ? label(r.latest_people) : String());
+            latest_dir.push_back(dir(r.latest_cell));
+            latest_people_new.push_back(r.latest_people_new >= 0 ? label(r.latest_people_new) : String());
+            latest_people_years.push_back(r.latest_people_years);
+        }
+        Dictionary t;
+        t["count"] = static_cast<int64_t>(b.knowledge.size());
+        t["practice"] = practice;
+        t["name"] = name;
+        t["places"] = places;
+        t["using_now"] = using_now;
+        t["peoples"] = peoples;
+        t["first_years"] = first_years;
+        t["first_people"] = first_people;
+        t["first_direction"] = first_dir;
+        t["latest_years"] = latest_years;
+        t["latest_people"] = latest_people;
+        t["latest_direction"] = latest_dir;
+        t["latest_people_new"] = latest_people_new;
+        t["latest_people_years"] = latest_people_years;
+        out["knowledge"] = t;
+    }
+    return out;
+}
+
+void SimCore::follow(int kind, int id, bool on) { runner_->push(core::Command::follow(kind, id, on)); }
 
 // The plates as the view lists them: each plate's middle and its motion
 // there, the plumes, the volcanoes; the serial says when to fetch the map again.
@@ -2285,6 +2514,32 @@ Array SimCore::hardship_presets() {
 
 Vector2 SimCore::hardship_time_range() { return {core::kKindWorldYears, core::kHardWorldYears}; }
 
+Dictionary SimCore::ledger_rules() {
+    Dictionary d;
+    PackedStringArray views, practices, practice_short, beliefs, polities, ways, goods;
+    for (int v = 0; v < core::ledger::kViews; ++v) views.push_back(core::ledger::view_name(static_cast<core::ledger::View>(v)));
+    for (int p = 0; p < core::culture::kPractices; ++p) {
+        practices.push_back(core::culture::practice_name(p));
+        practice_short.push_back(core::culture::practice_short(p));
+    }
+    for (int b = 0; b < core::culture::kBeliefs; ++b) beliefs.push_back(core::culture::belief_name(b));
+    for (int p = 0; p <= core::culture::kLastPolity; ++p) polities.push_back(core::culture::polity_name(static_cast<core::culture::Polity>(p)));
+    for (int w = 0; w <= core::kLastLifeWay; ++w) ways.push_back(core::life_way_name(static_cast<core::LifeWay>(w)));
+    for (int k = 0; k < core::economy::kKinds; ++k) goods.push_back(core::economy::good_name(k));
+    d["views"] = views;
+    d["practices"] = practices;
+    d["practice_short"] = practice_short;
+    d["beliefs"] = beliefs;
+    d["polities"] = polities;
+    d["ways"] = ways;
+    d["goods"] = goods;
+    d["trade_full"] = core::ledger::kTradeFull;
+    d["raid_years"] = core::ledger::kRaidYears;
+    d["max_follows"] = static_cast<int64_t>(core::ledger::kMaxFollows);
+    d["past_years"] = static_cast<int64_t>(core::ledger::kPastYears - 1);
+    return d;
+}
+
 Dictionary SimCore::society_rules() {
     Dictionary d;
     d["turn_cost"] = core::kTurnCost;
@@ -3624,6 +3879,15 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         society["river_count"] = rcount;
         society["river_passage_key"] = static_cast<int64_t>(s.river_passage_key);
         society["river_colour_key"] = static_cast<int64_t>(s.river_colour_key);
+    }
+    {
+        // A Ledger for a Growing World: what the player follows, as (kind, id) pairs.
+        PackedInt32Array follows;
+        for (const auto &f : so.follows) {
+            follows.push_back(static_cast<int32_t>(f.kind));
+            follows.push_back(f.id);
+        }
+        society["follows"] = follows;
     }
     society["voice_key"] = static_cast<int64_t>(s.voice_key);
     society["voice_count"] = static_cast<int64_t>(so.voices.size());

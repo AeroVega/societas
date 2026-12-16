@@ -100,6 +100,55 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 			main.set_overlay(int(step.layer))
 			for _i in 3:
 				await tree.process_frame
+			# A Ledger for a Growing World: a society view's picture is built on a worker; wait for it.
+			var waited := 0
+			while Globe.is_society(int(step.layer)) and (main._society_task >= 0 or main._society_key == "") and waited < 600:
+				await tree.process_frame
+				waited += 1
+			for _i in 3:
+				await tree.process_frame
+		elif step.has("ledger"):
+			# A Ledger for a Growing World: {"ledger": tab} opens the ledger at a tab (-1 closes it),
+			# {"sort": column} sorts it ("down": false for ascending), {"shot": ...} then shoots it.
+			main.refresh_ledger_now()
+			var tab := int(step.ledger)
+			if tab < 0:
+				if UiMotion.is_shown(main.ledger_panel):
+					main.ledger_panel.toggle()
+			else:
+				if not UiMotion.is_shown(main.ledger_panel):
+					main.toggle_ledger()
+				main.ledger_panel.show_tab(tab)
+				if step.has("sort"):
+					main.ledger_panel._table.sort_column = int(step.sort)
+					main.ledger_panel._table.sort_down = bool(step.get("down", true))
+					main.ledger_panel._table.set_rows(main.ledger_panel._table.count)
+			for _i in 30:
+				await tree.process_frame
+			if step.has("ledger_shot"):
+				await _shoot(String(step.ledger_shot))
+		elif step.has("follow"):
+			# {"follow": "people:<id>" | "group:<id>"}: follows it, so the outliner shows it.
+			# "people:top<n>" / "group:top<n>": the n-th largest (0 the largest).
+			var parts := String(step.follow).split(":")
+			var kind := 0 if parts[0] == "people" else 1
+			var id := int(parts[1])
+			if parts[1].begins_with("top"):
+				main.refresh_ledger_now()
+				var t: Dictionary = main.ledger_book.get("peoples" if kind == 0 else "places", {})
+				var order := []
+				for i in int(t.get("count", 0)):
+					order.append(i)
+				order.sort_custom(func(a, b): return t.population[a] > t.population[b])
+				var n := int(parts[1].substr(3))
+				if n >= order.size():
+					print("PLAYTEST skip follow ", step.follow)
+					continue
+				id = t.id[order[n]]
+			main.follow(kind, id, true)
+			main.refresh_ledger_now()
+			for _i in 10:
+				await tree.process_frame
 		elif step.has("night"):
 			_night = bool(step.night)
 			if not _night:
