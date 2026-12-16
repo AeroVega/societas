@@ -246,7 +246,19 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
                    "Durable homes and a larger food store go up around the hearth.",
                    "A lean season proved the site could feed them, and later surpluses paid for foundations and storage.",
                    "They carry more food through shortages here, but have more to lose if the land floods or fails.");
-            notify(x, kInterruptSettled, title, true, x.world.grid().center(g.cell), -1);
+            news::Event ev;
+            ev.kind = kInterruptSettled;
+            ev.text = title;
+            ev.has_place = true;
+            ev.place = x.world.grid().center(g.cell);
+            ev.group_id = g.id;
+            ev.people_id = g.people;
+            ev.people = g.population;
+            ev.place_name = g.place;
+            int villages = 0;
+            for (const Group &o : x.s.groups) villages += o.survival.home == Home::Village;
+            ev.first = villages <= 1 ? news::FirstScope::World : news::FirstScope::None;
+            notify_event(x, std::move(ev));
         }
     }
 
@@ -275,7 +287,17 @@ void survival_harvest(Ctx &x, const Group &g, double grain) {
            "The crop feeds the people who raised it. Other bands still live on what their own land provides.");
     const Vec3 at = x.world.grid().center(g.cell);
     award(x, kEarnedFirstHarvest, "The people remember the first crop they raised and stored.", &at);
-    notify(x, kInterruptHarvest, "The first harvest", true, at, -1);
+    news::Event ev;
+    ev.kind = kInterruptHarvest;
+    ev.text = "The first harvest";
+    ev.has_place = true;
+    ev.place = at;
+    ev.group_id = g.id;
+    ev.people_id = g.people;
+    ev.people = g.population;
+    ev.place_name = g.place;
+    ev.first = news::FirstScope::World;
+    notify_event(x, std::move(ev));
 }
 
 void survival_relocate(Ctx &x, Group &g, int cell) {

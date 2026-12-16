@@ -12,6 +12,7 @@
 #include "societas/sim/eon.h"
 #include "societas/sim/land_tools.h"
 #include "societas/sim/ledger.h"
+#include "societas/sim/news.h"
 #include "societas/sim/people.h"
 #include "societas/sim/chronicles.h"
 #include "societas/sim/crossings.h"
@@ -289,6 +290,10 @@ struct Interrupt {
     Vec3 place{0.0, 0.0, 1.0};
     int32_t problem = -1;
     int32_t voice = -1;    // a voice from the place it is about (sprint 7)
+    // News That Scales (derived, not in Interrupt::save so old saves stay compatible).
+    double weight = 0.0;
+    bool followed = false;
+    bool acted = false;
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };
@@ -796,6 +801,11 @@ struct Society {
     std::vector<ledger::PastYear> past;
     void save_follows(ByteWriter &w) const;
     bool load_follows(ByteReader &r);
+    // News That Scales (sim/news.h, save version 35): per-kind overrides,
+    // rarity history, and the live feed with decade/regional summaries.
+    news::State news;
+    void save_news(ByteWriter &w) const;
+    bool load_news(ByteReader &r);
 
     double population() const;
     const People *people_of(int32_t id) const;

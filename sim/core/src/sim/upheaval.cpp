@@ -429,7 +429,14 @@ void signs(Ctx &x, const GroundMap &g, UpheavalKind kind, int32_t feature, const
     }
     e.effect = sentence(people_words(people_near)) + " live within its reach.";
     m.record = s.add(e).id;
-    notify(x, kInterruptStirring, e.title, true, e.place, -1);
+    news::Event ev;
+    ev.kind = kInterruptStirring;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = e.place;
+    ev.people = people_near;
+    ev.place_name = name;
+    notify_event(x, std::move(ev));
 }
 
 void strike(Ctx &x, const GroundMap &g, const Upheaval &u) {
@@ -526,7 +533,18 @@ void strike(Ctx &x, const GroundMap &g, const Upheaval &u) {
         e.after_people = people - dead;
     }
     m.record = s.add(e).id;
-    if (!near.empty()) notify(x, kInterruptUpheaval, e.title, true, e.place, -1);
+    if (!near.empty()) {
+        news::Event ev;
+        ev.kind = kInterruptUpheaval;
+        ev.text = e.title;
+        ev.has_place = true;
+        ev.place = e.place;
+        ev.people = people;
+        ev.people_id = peoples_hit.empty() ? -1 : peoples_hit.front();
+        ev.place_name = name;
+        if (u.size >= 2) ev.first = news::FirstScope::Landmass;
+        notify_event(x, std::move(ev));
+    }
 }
 
 }  // namespace

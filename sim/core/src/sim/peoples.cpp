@@ -585,7 +585,19 @@ void send_voyagers(Ctx &x) {
             e.place = world.grid().center(v.cell);
             e.people = v.people;
             s.add(e);
-            if (first) notify(x, kInterruptSettled, e.title, true, e.place, -1);
+            if (first) {
+                news::Event ev;
+                ev.kind = kInterruptSettled;
+                ev.text = e.title;
+                ev.has_place = true;
+                ev.place = e.place;
+                ev.group_id = v.id;
+                ev.people_id = v.people;
+                ev.people = v.population;
+                ev.place_name = v.place;
+                ev.first = news::FirstScope::Landmass;
+                notify_event(x, std::move(ev));
+            }
         }
         const Group copy = v;
         firsts_for(x, copy);
@@ -771,7 +783,14 @@ void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_peopl
         if (s.groups[gi].drift_record >= 0) e.cause_record = s.groups[gi].drift_record;  // it grew from the drift the record told of
     s.add(e);
     award(x, kEarnedPeople, "A people of their own: " + name + ". Peoples remember their beginnings.", &np.home);
-    notify(x, kInterruptPeople, e.title, true, np.home, -1);
+    news::Event ev;
+    ev.kind = kInterruptPeople;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = np.home;
+    ev.people_id = np.id;
+    ev.first = s.peoples.size() <= 2 ? news::FirstScope::World : news::FirstScope::People;
+    notify_event(x, std::move(ev));
 }
 
 void open_contact(Ctx &x, Contact &c) {
@@ -803,7 +822,16 @@ void open_contact(Ctx &x, Contact &c) {
     e.has_place = true;
     e.place = world.grid().center(gb->cell);
     c.record = s.add(e).id;
-    notify(x, kInterruptContact, e.title, true, e.place, -1);
+    news::Event ev;
+    ev.kind = kInterruptContact;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = e.place;
+    ev.people_id = c.a;
+    ev.other_people_id = c.b;
+    ev.place_name = gb->place;
+    ev.first = s.contacts.size() <= 1 ? news::FirstScope::World : news::FirstScope::People;
+    notify_event(x, std::move(ev));
 }
 
 }  // namespace
@@ -1141,7 +1169,17 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
         e.people = raider;
         e.open = true;
         c.threat_record = s.add(e).id;
-        notify(x, kInterruptRaidWarning, e.title + ": hunger beside full stores", true, e.place, -1);
+        news::Event ev;
+        ev.kind = kInterruptRaidWarning;
+        ev.text = e.title + ": hunger beside full stores";
+        ev.has_place = true;
+        ev.place = e.place;
+        ev.group_id = rich->id;
+        ev.people_id = target;
+        ev.other_people_id = raider;
+        ev.people = rich->population;
+        ev.place_name = rich->place;
+        notify_event(x, std::move(ev));
         return;
     }
     if (c.threat_record < 0) return;
@@ -1220,7 +1258,17 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
                      ? " With too little food left to stay, its survivors left it empty and fled to " + rich->place + "."
                      : std::string(" Its people stayed and rebuilt."));
     ruins::add_mark(s, std::move(ruin));
-    notify(x, kInterruptRaid, sentence(who(x, raider)) + " raid " + who(x, target) + ": " + e->cause, true, at, -1);
+    news::Event ev;
+    ev.kind = kInterruptRaid;
+    ev.text = sentence(who(x, raider)) + " raid " + who(x, target) + ": " + e->cause;
+    ev.has_place = true;
+    ev.place = at;
+    ev.group_id = rich->id;
+    ev.people_id = target;
+    ev.other_people_id = raider;
+    ev.people = rich->population;
+    ev.place_name = old_place;
+    notify_event(x, std::move(ev));
 }
 
 
@@ -1326,7 +1374,15 @@ void begin_war(Ctx &x, Contact &c, const Shared &sh, int32_t pressed_people, con
     e.people = pressed_people;
     e.open = true;
     c.war_record = s.add(e).id;
-    notify(x, kInterruptWar, e.title, true, sh.middle, -1);
+    news::Event ev;
+    ev.kind = kInterruptWar;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = sh.middle;
+    ev.people_id = c.a;
+    ev.other_people_id = c.b;
+    ev.people = sh.stake;
+    notify_event(x, std::move(ev));
 }
 
 void end_war(Ctx &x, Contact &c, const Shared &sh, const std::string &why) {
@@ -1364,7 +1420,15 @@ void end_war(Ctx &x, Contact &c, const Shared &sh, const std::string &why) {
     e.cause_record = c.war_record;
     s.add(e);
     c.war_record = -1;
-    notify(x, kInterruptPeace, e.title, true, c.war_place, -1);
+    news::Event ev;
+    ev.kind = kInterruptPeace;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = c.war_place;
+    ev.people_id = c.a;
+    ev.other_people_id = c.b;
+    ev.people = c.war_stake;
+    notify_event(x, std::move(ev));
 }
 
 // A village of the weaker side leaves the shared ground: away from the

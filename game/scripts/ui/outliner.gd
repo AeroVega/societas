@@ -143,7 +143,11 @@ func _fill(cell: Dictionary, book: Dictionary) -> void:
 	var r: int = index[id]
 	var people_id := id if kind == 0 else int(t.people[r])
 	sw.color = Palette.PEOPLE[posmod(people_id, Palette.PEOPLE.size())]
-	name_button.text = Part2Hud.chip_name({"name": t.name[r]}) if kind == 0 else String(t.name[r])
+	var label := Part2Hud.chip_name({"name": t.name[r]}) if kind == 0 else String(t.name[r])
+	var now_y := float(main.state.get("era_years", 0.0))
+	if main.news_feed and main.news_feed.has_recent_news(kind, id, now_y):
+		label = "★ " + label
+	name_button.text = label
 	cell.dir = t.direction[r]
 	var growth := ""
 	if float(t.growth_years[r]) > 0.0:

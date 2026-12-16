@@ -487,6 +487,9 @@ TEST_CASE("Promises: fast play and a mid-promise save judge the same seasons") {
     a.society().save_towns(tail);
     a.society().save_bridges(tail);
     a.society().save_capabilities(tail);
+    a.society().save_follows(tail);
+    a.society().save_powers(tail);
+    a.society().save_news(tail);
     bytes[bytes.size() - tail.bytes().size() - 1] = 127;  // invalid founding record
     CHECK_FALSE(b.load(bytes.data(), bytes.size(), error));
     CHECK(a.state_hash() == b.state_hash());
@@ -857,6 +860,9 @@ TEST_CASE("Flame: a third path can beat both forecasts but leave a shore empty")
     rain.society().save_towns(lives);
     rain.society().save_bridges(lives);
     rain.society().save_capabilities(lives);
+    rain.society().save_follows(lives);
+    rain.society().save_powers(lives);
+    rain.society().save_news(lives);
     bytes[bytes.size() - lives.bytes().size() - 1] = 0x7f;  // predicted site must stay on the unit sphere
     CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == intact);

@@ -83,6 +83,7 @@ public:
     // preview arrives in later snapshots under state.preview).
     void clear_skies(const godot::Vector3 &direction, int turn = 0);
     void set_attention(int level);
+    void set_news_override(int kind, int mode);
     void run_to_event();
     void set_tool_preview(int tool, const godot::Vector3 &direction, int turn = 0);
     // Sprint 7: move the river nearest a place through it (the preview is
@@ -176,6 +177,7 @@ public:
     godot::Dictionary get_rivers() const;
     // The record of crises and interventions, and the dials over time.
     godot::Array get_record() const;
+    godot::Array get_news_feed() const;
     godot::Array get_weather_traces() const;
     godot::Dictionary get_scores() const;
     // Sprint 11: on demand, not in every state: open routes that carried at least `min_carried` a

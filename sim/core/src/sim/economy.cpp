@@ -1054,7 +1054,16 @@ void tell_people_trade(Ctx &x, Contact &c, int32_t giver, int32_t taker, double 
     e.people = taker;
     c.trade_record = s.add(e).id;
     award(x, kEarnedTrade, "The first trade between peoples: what one land has, another lacks.", &e.place);
-    notify(x, kInterruptContact, e.title, e.has_place, e.place, -1);
+    news::Event ev;
+    ev.kind = kInterruptContact;
+    ev.text = e.title;
+    ev.has_place = e.has_place;
+    ev.place = e.place;
+    ev.group_id = to.id;
+    ev.people_id = taker;
+    ev.other_people_id = giver;
+    ev.first = news::FirstScope::People;
+    notify_event(x, std::move(ev));
 }
 
 }  // namespace
@@ -1106,7 +1115,15 @@ static void remember_gift(Ctx &x, const Group &from, const Group &to, const Rout
     m.record = s.add(e).id;
     s.voices.push_back(std::move(v));
     if (s.voices.size() > chronicles::kKept) s.voices.erase(s.voices.begin());
-    notify(x, kInterruptContact, e.title, true, e.place, -1);
+    news::Event ev;
+    ev.kind = kInterruptContact;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = e.place;
+    ev.group_id = to.id;
+    ev.people_id = to.people;
+    ev.first = news::FirstScope::World;
+    notify_event(x, std::move(ev));
 }
 
 // Every season: what each village has to spare and lacks, and goods carried
@@ -1866,7 +1883,17 @@ void build_bridges(Ctx &x) {
         e.place = world.grid().center(cell);
         e.people = builder->people;
         b.record = s.add(e).id;
-        notify(x, kInterruptCulture, e.title, true, e.place, -1);
+        news::Event ev;
+        ev.kind = kInterruptCulture;
+        ev.text = e.title;
+        ev.has_place = true;
+        ev.place = e.place;
+        ev.group_id = builder->id;
+        ev.people_id = builder->people;
+        ev.people = builder->population;
+        ev.place_name = builder->place;
+        ev.first = s.bridges.empty() ? news::FirstScope::People : news::FirstScope::None;
+        notify_event(x, std::move(ev));
         s.bridges.push_back(b);
         ++built;
     }
@@ -1972,7 +1999,18 @@ void yearly_trade(Ctx &x) {
         e.place = world.grid().center(port->cell);
         e.people = p.id;
         p.sail_record = s.add(e).id;
-        notify(x, kInterruptPeople, e.title, true, e.place, -1);
+        int sailing = 0;
+        for (const People &op : s.peoples) sailing += op.sail_since >= 0.0;
+        news::Event ev;
+        ev.kind = kInterruptPeople;
+        ev.text = e.title;
+        ev.has_place = true;
+        ev.place = e.place;
+        ev.group_id = port->id;
+        ev.people_id = p.id;
+        ev.place_name = port->place;
+        ev.first = sailing <= 1 ? news::FirstScope::World : news::FirstScope::People;
+        notify_event(x, std::move(ev));
     }
     // Bridges where the traffic warrants them, then the network for the year ahead; open routes are
     // laid on it again as they next carry.

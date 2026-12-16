@@ -134,6 +134,9 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     if (t == CommandType::SetAttention && !valid_attention(c.act)) return false;
     if (t == CommandType::Plates && (c.act < 0 || c.act > kLastPlateEdit)) return false;
     if (t == CommandType::Follow && (c.act < 0 || c.act > ledger::kLastFollowKind)) return false;
+    if (t == CommandType::NewsOverride &&
+        (c.act < -1 || c.act >= news::kKinds || c.speed_index < 0 || c.speed_index > news::kLastOverride))
+        return false;
     if (t == CommandType::SetSpeed && c.speed_index < 0) return false;
     if (!finite_vec(c.brush.center) || !finite_vec(c.brush.from) || !std::isfinite(c.brush.radius_km) ||
         !std::isfinite(c.brush.strength))
@@ -459,6 +462,14 @@ bool Simulation::canonical(Command &c) const {
                 ledger::follows(society_, static_cast<ledger::FollowKind>(c.act), c.speed_index) == c.flag)
                 return false;
             break;
+        case CommandType::NewsOverride:
+            if (c.act < -1 || c.act >= news::kKinds || c.speed_index < 0 || c.speed_index > news::kLastOverride)
+                return false;
+            if (c.act >= 0 && society_.news.override_of(c.act) == static_cast<news::Override>(c.speed_index))
+                return false;
+            if (c.act == -1 && society_.news.always_mask == 0 && society_.news.never_mask == 0)
+                return false;
+            break;
         case CommandType::ChooseStart:
             // Before the commit only; the direction must point somewhere.
             if (locked() || !(length(c.brush.center) >= 1e-9) || !std::isfinite(length(c.brush.center))) return false;
@@ -564,6 +575,11 @@ void Simulation::apply(const Command &raw) {
         case CommandType::Follow:
             if (locked() && command.act >= 0 && command.act <= ledger::kLastFollowKind)
                 ledger::follow(society_, static_cast<ledger::FollowKind>(command.act), command.speed_index, command.flag);
+            break;
+        case CommandType::NewsOverride:
+            if (command.act >= -1 && command.act < news::kKinds &&
+                command.speed_index >= 0 && command.speed_index <= news::kLastOverride)
+                society_.news.set_override(command.act, static_cast<news::Override>(command.speed_index));
             break;
         case CommandType::Rename:
             if (command.act >= 0 && command.act <= kLastNameKind)
