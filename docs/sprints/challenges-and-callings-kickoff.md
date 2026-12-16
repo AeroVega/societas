@@ -29,7 +29,7 @@ After [Powers That Grow](powers-that-grow-kickoff.md) has landed, so challenges 
   - festivals and rites (harvest feasts, rites for the dead, pilgrimages that become routes, sacred groves that keep forests);
   - missions (marriage alliances, trade fairs, refuge for the displaced, a peace council that can end a war);
   - monuments a people raises at a sacred place, which stand as landmarks and later as ruins;
-  - instruments for the player: a census, a trade lens, a seismograph, longer forecasts. Tie these to the views from [A Ledger for a Growing World](a-ledger-for-a-growing-world-kickoff.md) where they exist.
+  - instruments for the player: a census, a trade lens, a seismograph, longer forecasts. Tie these to the views from [A Ledger for a Growing World](a-ledger-for-a-growing-world.md) where they exist.
 - **Data-driven catalogues**, so a later agent can add templates and rewards without touching the engine.
 - **The existing challenges stay** and become entries in the library.
 

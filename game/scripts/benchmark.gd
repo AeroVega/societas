@@ -94,6 +94,7 @@ func run(main_node: Node, out_path: String) -> void:
 			await _load_part2(tree, late)
 		else:
 			await _enter_part2(tree)
+		_reading_tools()
 		for seg in part2_segments:
 			results.append(await _segment(tree, seg[0], seg[1] if seg[1] is int else main.part2_speed(seg[1]), seg[2]))
 	main.set_tool(-1)
@@ -124,6 +125,25 @@ func run(main_node: Node, out_path: String) -> void:
 	f.store_string(JSON.stringify(report, "  "))
 	f.close()
 	print(JSON.stringify(report, "  "))
+
+
+# A Ledger for a Growing World: `--society-view=<0..8>` shows one of Part 2's society views
+# through the segments, and `--follow-top` follows the two largest peoples and the three
+# largest places, so the outliner keeps the ledger's rows building, to time what they cost.
+func _reading_tools() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--society-view="):
+			_part2_overlay = Globe.SOCIETY + clampi(int(a.trim_prefix("--society-view=")), 0, Globe.SOCIETY_VIEWS.size() - 1)
+			main.set_overlay(_part2_overlay)
+			print("benchmark: society view ", Globe.overlay_name(main.globe.overlay))
+		elif a == "--follow-top":
+			main.refresh_ledger_now()
+			for kind in [0, 1]:
+				var t: Dictionary = main.ledger_book.get("peoples" if kind == 0 else "places", {})
+				var order := range(int(t.get("count", 0)))
+				order.sort_custom(func(x, y): return t.population[x] > t.population[y])
+				for i in mini(order.size(), 2 if kind == 0 else 3):
+					main.follow(kind, int(t.id[order[i]]), true)
 
 
 # Commits the world, names the people, calls rain on the plain (so they learn
@@ -374,10 +394,13 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	return r
 
 
-# Part 2 stays in True colour; the overlays are Part 1's instruments.
+# Part 2 stays in True colour, or in the society view --society-view asked for.
+var _part2_overlay := 0
+
+
 func continue_overlays(_t: float) -> void:
-	if main.globe.overlay != 0:
-		main.set_overlay(0)
+	if main.globe.overlay != _part2_overlay:
+		main.set_overlay(_part2_overlay)
 
 
 func _avg(a: Array) -> float:

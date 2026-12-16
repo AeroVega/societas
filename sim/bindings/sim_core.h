@@ -120,6 +120,11 @@ public:
     godot::Dictionary plate_info() const;
     godot::PackedByteArray knowledge_map(int k, int width, int height) const;  // Capabilities You Can See
     godot::Array knowledge_info() const;
+    // A Ledger for a Growing World (sim/ledger.h): a society view's picture, the ledger's rows,
+    // and following a place or a people. Both getters read the held snapshot and may run on a worker thread.
+    godot::PackedByteArray society_map(int view, int width, int height) const;
+    godot::Dictionary ledger_book() const;
+    void follow(int kind, int id, bool on);
     godot::Dictionary ground_at(const godot::Vector3 &direction) const;
     static godot::Dictionary plate_rules();
     void set_shape_preview(bool raise, double step_m);
@@ -242,6 +247,8 @@ public:
     // The rules of Part 2: mana, the tools (cost, reach, length, strength),
     // the speeds, the triggers that earn mana.
     static godot::Dictionary society_rules();
+    // A Ledger for a Growing World: the names the ledger and the society views' legends use, from the core.
+    static godot::Dictionary ledger_rules();
     // Extra rain (mm over the whole rain) at `at` from a rain centred on `center`.
     double rain_total_mm(const godot::Vector3 &center, const godot::Vector3 &at) const;
     void load_bytes(const godot::PackedByteArray &bytes);

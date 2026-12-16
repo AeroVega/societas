@@ -11,6 +11,9 @@ const OVERLAYS := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", 
 const HARDSHIPS := 7
 const PLATES := 8
 const KNOWLEDGE := 9  # Capabilities You Can See: where a capability spread, and when
+# A Ledger for a Growing World: Part 2's society views, overlay SOCIETY + i (sim/ledger.h's View).
+const SOCIETY := 10
+const SOCIETY_VIEWS := ["Population", "Peoples", "Settlements", "Trade", "Food", "Capabilities", "Beliefs", "Speech", "Conflict"]
 const MAX_PLATES := 24
 const CURRENTS := 6
 const ARROW_LEVEL := 4
@@ -531,8 +534,19 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	_cloud_material.set_shader_parameter("lava_radius", 480000.0 / radius_m)
 
 
+# A map view's name, the planet's layers and the society views alike.
+static func overlay_name(index: int) -> String:
+	if index >= SOCIETY and index < SOCIETY + SOCIETY_VIEWS.size():
+		return SOCIETY_VIEWS[index - SOCIETY]
+	return OVERLAYS[index] if index >= 0 and index < OVERLAYS.size() else ""
+
+
+static func is_society(index: int) -> bool:
+	return index >= SOCIETY and index < SOCIETY + SOCIETY_VIEWS.size()
+
+
 func set_overlay(index: int) -> void:
-	overlay = clampi(index, 0, OVERLAYS.size() - 1)
+	overlay = clampi(index, 0, SOCIETY + SOCIETY_VIEWS.size() - 1)
 	_set_surface("overlay", overlay)
 	# Linear light: 0.03 shows as about a fifth of the day side once on screen.
 	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
@@ -569,6 +583,14 @@ func set_plates(texture: Texture2D, spins: PackedVector4Array, radius_km: float)
 func set_knowledge(texture: Texture2D, first_years: float, now_years: float, step_years: float) -> void:
 	_set_surface("knowledge_map", texture)
 	_set_surface("knowledge_span", Vector3(first_years, now_years, maxf(step_years, 1.0)))
+
+
+# A Ledger for a Growing World: a society view's picture (SimCore.society_map) and its colours.
+func set_society(texture: Texture2D, view: int) -> void:
+	_set_surface("society_map", texture)
+	_set_surface("society_map_soft", texture)
+	for m in [_smooth_material, _smooth_solid_material, _cells_material] + _extra:
+		Palette.apply_society(m, view)
 
 
 func set_hardship_map(texture: Texture2D, where: Vector3, layer: int) -> void:
