@@ -105,6 +105,21 @@ Ages are optional descriptions of recognizable patterns, not mandatory steps, da
 
 Earth’s histories can inspire art and examples, but a Western sequence is neither the default route nor the yardstick for success. A maritime network and an inland irrigation society should both be able to thrive without ranking one as less developed. Test two places that develop and remain viable in different ways; a player should recognize the difference from settlements, routes, and daily activity rather than an era score.
 
+### Capabilities
+
+Built Dec 15, 2026 in [Capabilities You Can See](sprints/capabilities-you-can-see.md). Fourteen capabilities share one rule set (`sim/culture.h`): the first five practices (granaries, canals, the plough, palisades, drying racks) and pottery, weaving, copper working, bronze, iron working, the wheel, roads, masonry and terraces. Each one is:
+
+- worked out from a need the simulation measures (spoiled grain, cold, a metal to hand, goods sent out, crowding on high ground);
+- heard along open links;
+- taken up only where it fits the land and its gate allows it (fuel, hands, oxen, ore);
+- dropped when the fit goes.
+
+A few rest on others (copper working and iron working on pottery's kilns, bronze on copper working, roads on the wheel). There is no ladder: iron does not need bronze, and a people can have terraces without the wheel.
+
+Each capability changes a number the simulation uses, and each shows on the land or the globe. The design keeps both small. An effect is a share of a quantity that already exists (spoilage, timber need, travel cost, muster, wall strength, field area). A signal reuses a model, a material or a texture channel the views already draw.
+
+The hook for Great People callings: a calling for capability p teaches through `GroupCulture::teach(p, people)`. That call brings p and everything it rests on, and the culture's own fit and gate decide where the lesson is put to use. `culture::teachable(p)` lists what can be taught. The calling table in `acumen.cpp` still names the first four practices and the drying racks. [Challenges and Callings](sprints/challenges-and-callings-kickoff.md) adds a calling per capability.
+
 ## Steering: nudge toward a living planet
 
 Dec 3, 2026, after the first playtest. In the opening chapters, always ask how the game can nudge the player toward a planet that can host life as we know it. A planet on which a society can never develop is a dead end, not an interesting choice.
@@ -436,7 +451,7 @@ Connie played the build at `3f7d23d` for about two hours. The findings, their ca
 - Model metres follow the planet radius. Zoom reveals individual buildings, trees, people, animals and traffic. A small map marker helps the player find the site from far away.
 - Fields share a single terrain pattern at every playable distance where plots resolve. A village can have fields between clusters. Towns reserve their streets and quarters, and building footprints keep out the crops. The simulation supplies farming, irrigation and plough use. Named crop species remain a future simulation decision.
 - Challenges run out fast; the library that earns mana and Acumen needs to grow a great deal, and so do the rewards Acumen buys.
-- A society's technology is not visible.
+- A society's technology is not visible. Built Dec 15, 2026: [Capabilities You Can See](sprints/capabilities-you-can-see.md).
 
 ## Open questions
 

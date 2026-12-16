@@ -44,7 +44,11 @@ namespace societas {
 namespace look {
 enum Roof : int32_t { kGable = 0, kSteep = 1, kFlat = 2, kRound = 3 };          // silhouette
 enum Wall : int32_t { kDaub = 0, kTimber = 1, kMudbrick = 2, kStone = 3 };     // wall material
-enum Roofing : int32_t { kThatch = 0, kShingle = 1, kTurf = 2, kEarth = 3 };   // roof material
+enum Roofing : int32_t { kThatch = 0, kShingle = 1, kTurf = 2, kEarth = 3, kTile = 4 };   // roof material
+// Capabilities You Can See: a people builds in dressed stone (and roofs with
+// fired tiles, where it also has kilns) once this share of it lives in
+// villages that use masonry (and pottery).
+constexpr double kBuiltShare = 0.3;
 
 constexpr double kKeepForm = 0.35;     // a daughter keeps its parent's roof form until it has drifted this far
 constexpr double kLookYears = 600.0;   // years for a daughter's look to drift all the way (speech takes 800)

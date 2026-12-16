@@ -51,6 +51,13 @@ var plate_rate_mm := 50.0
 const PLATE_MAP_SIZE := Vector2i(1024, 512)
 var plate_info := {}           # SimCore.plate_info, fetched when the plates change
 var _plate_serial := -1
+# Capabilities You Can See: the knowledge layer. Which knowledge it shows (sim/knowledge.h's
+# ids: the practices, then sailing and bridges), what the core says of each, and the key of
+# the picture last sent, so it is redrawn only when the spread or the choice changes.
+const KNOWLEDGE_MAP_SIZE := Vector2i(1024, 512)
+var knowledge_shown := 5
+var knowledge_info: Array = []
+var _knowledge_key := ""
 var _plate_refusal := ""
 var _plate_from := Vector3.ZERO  # where a push or a split began
 var moon_mass := 0.0123      # the moon the player is designing (planet masses)
@@ -1140,6 +1147,44 @@ func _finish_plate(screen_pos: Vector2) -> void:
 	last_edit_ms = Time.get_ticks_msec()
 
 
+# The knowledge layer's picture, while it is showing: fetched again when a place
+# takes the knowledge up (the count of places changes) or the choice does.
+func _sync_knowledge(force := false) -> void:
+	if globe.overlay != Globe.KNOWLEDGE:
+		return
+	knowledge_info = sim.knowledge_info()
+	var k := clampi(knowledge_shown, 0, maxi(knowledge_info.size() - 1, 0))
+	if knowledge_info.is_empty():
+		return
+	var info: Dictionary = knowledge_info[k]
+	var key := "%d:%d" % [k, int(info.get("places", 0))]
+	if key == _knowledge_key and not force:
+		return
+	_knowledge_key = key
+	var bytes: PackedByteArray = sim.knowledge_map(k, KNOWLEDGE_MAP_SIZE.x, KNOWLEDGE_MAP_SIZE.y)
+	if bytes.is_empty():
+		return
+	var image := Image.create_from_data(KNOWLEDGE_MAP_SIZE.x, KNOWLEDGE_MAP_SIZE.y, false, Image.FORMAT_RGBA8, bytes)
+	var first := float(info.get("first_years", 0.0))
+	var now := maxf(float(info.get("latest_years", first)), first + 1.0)
+	globe.set_knowledge(ImageTexture.create_from_image(image), first, now, knowledge_step(now - first))
+	if ui:
+		ui.on_overlay_changed(Globe.KNOWLEDGE)
+
+
+# The years between the knowledge layer's front lines: a round number giving five to ten fronts.
+static func knowledge_step(span: float) -> float:
+	for step in [10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0]:
+		if span / step <= 10.0:
+			return step
+	return 2500.0
+
+
+func show_knowledge(k: int) -> void:
+	knowledge_shown = k
+	_sync_knowledge(true)
+
+
 # The plates' picture and list follow the snapshot's serial; a refused edit
 # says why once.
 func _sync_plates() -> void:
@@ -1171,6 +1216,8 @@ func _sync_plates() -> void:
 
 func set_overlay(index: int) -> void:
 	globe.set_overlay(index)
+	if index == Globe.KNOWLEDGE:
+		_sync_knowledge(true)
 	if ui:
 		if index == Globe.HARDSHIPS and not locked():
 			ui._show_section(0)
@@ -1358,6 +1405,7 @@ func _process(_delta: float) -> void:
 			var rebuilt := globe.sync_grid(sim, state)
 			globe.update_data(sim, state)
 			_sync_plates()
+			_sync_knowledge()
 			t = _prof("textures", t)
 			globe.set_sky(state.get("sky", {}))
 			event_view.sync(state)

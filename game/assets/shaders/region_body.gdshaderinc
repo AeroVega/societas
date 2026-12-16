@@ -11,7 +11,7 @@ uniform vec2 boulder_handoff_km = vec2(157.0, 233.0);
 
 varying vec4 v_pack_a;     // elev, smooth_elev, temp, precip
 varying vec4 v_pack_b;     // ice, wind_u, wind_v, annual_t
-varying vec4 v_pack_c;     // annual_rain, season_ice, pop_density, unused
+varying vec4 v_pack_c;     // annual_rain, season_ice, pop_density, night lights
 #define v_elev v_pack_a.x
 #define v_smooth v_pack_a.y
 #define v_temp v_pack_a.z
@@ -23,6 +23,7 @@ varying vec4 v_pack_c;     // annual_rain, season_ice, pop_density, unused
 #define v_rain v_pack_c.x
 #define v_season v_pack_c.y
 #define v_pop_density v_pack_c.z
+#define v_lights v_pack_c.w
 // (the river's local km and the current share one varying: the shader is at the 32-varying limit)
 varying vec4 v_rc;
 #define v_river_km v_rc.xy
@@ -58,7 +59,7 @@ void vertex() {
 	vec4 soc = vec4(0.0);
 	vec4 stain = vec4(0.0);
 	v_districts = CUSTOM0.xyz;
-	float pop_d = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0;
+	float pop_d = 0.0, lit = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0;
 	vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
@@ -85,6 +86,7 @@ void vertex() {
 		if (culture_tex_on > 0.0) {
 			vec4 h_tex = fetch_h(id);
 			pop_d += w * h_tex.b;
+			lit += w * h_tex.g;
 			float flags = round(h_tex.a * 255.0);
             int mark = int(flags) >> 4;
             if (mark > 0) stain += w * vec4(weathering(mark), 1.0);
@@ -112,6 +114,7 @@ void vertex() {
 	v_society = soc;
 	v_stain = stain;
 	v_pop_density = pop_d;
+	v_lights = lit;
 #ifndef PLAIN_GROUND
 	v_ground0 = g0;
 	v_ground1 = g1;
@@ -273,6 +276,11 @@ void fragment() {
 		vec3 dusk_globe = vec3(0.42, 0.16, 0.04) * (1.0 + 1.8 * v_air.y) * exp(-v_air.x) * mix(vec3(0.18), col, 0.72)
 			* day_night * exp(-pow((sun_h + 0.015) / (0.095 + 0.035 * v_air.y), 2.0)) * 0.22;
 		emit += mix(dusk_near, dusk_globe, u_zoom_blend);
+		// Night lights (Capabilities You Can See), as the globe draws them (globe_body): from afar,
+		// where the tiles stand in for the globe, and fainter regionally, where the villages' own lamps take over.
+		if (culture_tex_on > 0.0 && v_lights > 0.02 && night_f > 0.05) {
+			emit += night_lights(up, v_lights) * land * night_f * mix(0.35, 1.0, u_zoom_blend);
+		}
 		emit += (col * night_level * 0.45 + vec3(0.004, 0.007, 0.016)) * night_f;
 	} else {
 		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);

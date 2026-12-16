@@ -451,13 +451,29 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_g.clear();
         s->texture_g_key = 0;
     }
-    // Texture H (Part 2): per-hex culture ID, secondary culture ID, population density, and flags.
+    // Texture H (Part 2): per-hex culture ID, night lights (Capabilities You Can See; this was
+    // the secondary culture ID, which no shader read), population density, and flags.
     if (sim.locked()) {
         const Society &so = s->society;
         constexpr double kPopNormDenom = 10.819778284410283;  // log(1 + 50000)
         auto density = [&](const Group &g) {
             const double dens = std::clamp(std::log1p(std::max(g.population, 0.0)) / kPopNormDenom, 0.0, 1.0);
             return static_cast<uint8_t>(std::lround(dens * 255.0));
+        };
+        // Capabilities You Can See: the lights a place shows at night, from orbit
+        // (channel G): its people, and what it knows how to do. Kilns make the
+        // lamps, smiths and kilns burn late, and dressed stone and roads mark the
+        // towns that gather people after dark. A band's fire is a spark; a city
+        // with kilns, forges, masons and roads is a blaze.
+        auto lights = [&](const Group &g) {
+            if (g.survival.mobile()) return static_cast<uint8_t>(0);
+            using namespace culture;
+            const auto &u = g.culture.use;
+            const double craft = 0.3 + 0.2 * u[kPottery] + 0.15 * u[kMasonry] +
+                                 0.15 * std::max({u[kCopperWork], u[kBronze], u[kIronWork]}) + 0.1 * u[kRoads] +
+                                 0.1 * u[kWheel];
+            const double dens = std::clamp(std::log1p(std::max(g.population, 0.0)) / kPopNormDenom, 0.0, 1.0);
+            return static_cast<uint8_t>(std::lround(std::clamp(dens * std::min(1.0, craft), 0.0, 1.0) * 255.0));
         };
         // Sprint 12 (F6.4): keyed on exactly what it holds, so it is rebuilt
         // and uploaded when a byte would change, not every season.
@@ -470,8 +486,9 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         fnv1a(h_key, lk.other.data(), lk.other.size() * sizeof(int32_t));
         fnv1a(h_key, lk.edge_inside.data(), lk.edge_inside.size() * sizeof(int32_t));
         for (const auto &g : so.groups) {
-            const int32_t v[3] = {g.cell, g.people, density(g)};
+            const int32_t v[4] = {g.cell, g.people, density(g), lights(g)};
             fnv1a(h_key, v, sizeof(v));
+            fnv1a(h_key, g.extent.data(), g.extent.size() * sizeof(int32_t));
         }
         for (const auto &c : so.contacts)
             if (c.war && c.current) {
@@ -492,7 +509,6 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                 if (cell < 0 || cell >= n) continue;
                 uint8_t *px = &s->texture_h[4 * static_cast<size_t>(cell)];
                 px[0] = encode_id(lu.people[i]);
-                px[1] = encode_id(lu.other[i]);
                 px[3] |= static_cast<uint8_t>(1u | (lu.other[i] >= 0 ? 4u : 0u));
             }
             for (const int32_t bc : lu.edge_inside) {
@@ -513,6 +529,14 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                 const uint8_t val = density(g);
                 if (val > px[2]) px[2] = val;
                 px[3] |= 1u;
+                // A town's lights spread over its footprint.
+                const uint8_t lit = lights(g);
+                if (lit > px[1]) px[1] = lit;
+                for (const int32_t c : g.extent)
+                    if (c >= 0 && c < n) {
+                        uint8_t &e = s->texture_h[4 * static_cast<size_t>(c) + 1];
+                        e = std::max(e, static_cast<uint8_t>(lit * 0.85));
+                    }
             }
             // Only surface weathering crosses to the renderer. Low four bits remain territory flags.
             for (size_t i = 0; i < surface.signs.size(); ++i)

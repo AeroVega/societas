@@ -17,6 +17,7 @@
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 
 #include "societas/sim/globe_mesh.h"
+#include "societas/sim/knowledge.h"
 #include "societas/sim/region.h"
 #include "societas/sim/ruins.h"
 #include "societas/util/binary_io.h"
@@ -337,6 +338,7 @@ void SimCore::_bind_methods() {
                                   "turn_margin", "mm_boats0", "mm_boats1", "mm_wakes", "mm_dots", "mm_wagons0",
                                   "mm_wagons1", "mm_skiffs0", "mm_skiffs1", "mm_skiff_wakes"),
                          &SimCore::step_trade_traffic);
+    ClassDB::bind_method(D_METHOD("set_trade_pack_meshes", "mm0", "mm1", "bounds"), &SimCore::set_trade_pack_meshes);
     ClassDB::bind_method(D_METHOD("hover_trade_route", "screen", "camera", "projection", "viewport_size",
                                   "near_plane", "px", "ray_origin", "ray_dir", "ray_angle"),
                          &SimCore::hover_trade_route);
@@ -452,6 +454,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("edit_plates", "edit", "from", "to", "rate_mm"), &SimCore::edit_plates);
     ClassDB::bind_method(D_METHOD("ease_ground", "direction"), &SimCore::ease_ground);
     ClassDB::bind_method(D_METHOD("plate_map", "width", "height"), &SimCore::plate_map);
+    ClassDB::bind_method(D_METHOD("knowledge_map", "knowledge", "width", "height"), &SimCore::knowledge_map);
+    ClassDB::bind_method(D_METHOD("knowledge_info"), &SimCore::knowledge_info);
     ClassDB::bind_method(D_METHOD("plate_info"), &SimCore::plate_info);
     ClassDB::bind_method(D_METHOD("ground_at", "direction"), &SimCore::ground_at);
     ClassDB::bind_static_method("SimCore", D_METHOD("plate_rules"), &SimCore::plate_rules);
@@ -673,6 +677,59 @@ PackedByteArray SimCore::plate_map(int width, int height) const {
     bytes.resize(static_cast<int64_t>(px.size()));
     std::memcpy(bytes.ptrw(), px.data(), px.size());
     return bytes;
+}
+
+// Capabilities You Can See: the knowledge view's picture for knowledge `k`
+// (culture's practices, then sailing and bridges; sim/knowledge.h).
+PackedByteArray SimCore::knowledge_map(int k, int width, int height) const {
+    PackedByteArray bytes;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid || k < 0 || k >= core::knowledge::kCount) return bytes;
+    width = std::clamp(width, 16, 2048);
+    height = std::clamp(height, 8, 1024);
+    const std::vector<float> reach = core::knowledge::reach(s.society, *s.grid, k);
+    const std::vector<uint8_t> px =
+        core::knowledge::map(reach, core::knowledge::origins(s.society, k), *s.grid, width, height);
+    bytes.resize(static_cast<int64_t>(px.size()));
+    std::memcpy(bytes.ptrw(), px.data(), px.size());
+    return bytes;
+}
+
+// What the knowledge view says about each piece of knowledge: its name, how many
+// places had it, the first (when, where, which people) and the latest year; the
+// serial changes when any of that does.
+Array SimCore::knowledge_info() const {
+    Array out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid) return out;
+    const core::Society &so = s.society;
+    const int cells = s.grid->cell_count();
+    for (int k = 0; k < core::knowledge::kCount; ++k) {
+        const std::vector<core::knowledge::Origin> at = core::knowledge::origins(so, k);
+        Dictionary e;
+        e["id"] = k;
+        e["name"] = String::utf8(core::knowledge::name(k));
+        e["places"] = static_cast<int64_t>(at.size());
+        const auto first = std::min_element(at.begin(), at.end(), [](const auto &a, const auto &b) { return a.years < b.years; });
+        if (first != at.end()) {
+            e["first_years"] = first->years;
+            e["first_direction"] = first->cell >= 0 && first->cell < cells ? to_godot(s.grid->center(first->cell)) : Vector3();
+            e["first_people"] = String::utf8(core::people_label(so, s.species, first->people).c_str());
+            if (first->cell >= 0 && first->cell < cells)
+                e["first_place"] = String::utf8(core::region_name(s.config.seed, s.grid->center(first->cell), &so.names).c_str());
+            float last = first->years;
+            for (const auto &o : at) last = std::max(last, o.years);
+            e["latest_years"] = last;
+        }
+        int64_t using_now = 0;
+        if (k < core::culture::kPractices)
+            for (const auto &g : so.groups) using_now += g.culture.uses(k) ? 1 : 0;
+        e["using_now"] = using_now;
+        out.push_back(e);
+    }
+    return out;
 }
 
 // The plates as the view lists them: each plate's middle and its motion
@@ -3129,11 +3186,12 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         Dictionary e;
         e[K.id] = p.id;
         // Its look, a fixed layout (integers as floats): 0 roof, 1 roof_from, 2 wall, 3 roofing, 4 wash,
-        // 5 hue, 6 trim_light, 7 accent_hue, 8 accent_from, 9 drift, 10..14 practice_from, 15 faith.
+        // 5 hue, 6 trim_light, 7 accent_hue, 8 accent_from, 9 drift, 10..14 practice_from, 15 faith,
+        // 16.. practice_from of the capabilities after the first five (Capabilities You Can See).
         if (const auto lk = looks.find(p.id); lk != looks.end()) {
             const core::PeopleLook &k = *lk->second;
             PackedFloat32Array look;
-            look.resize(16);
+            look.resize(16 + core::culture::kPractices - core::culture::kFirstPractices);
             float *w = look.ptrw();
             w[0] = static_cast<float>(k.roof);
             w[1] = static_cast<float>(k.roof_from);
@@ -3145,7 +3203,9 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
             w[7] = k.accent_hue;
             w[8] = static_cast<float>(k.accent_from);
             w[9] = k.drift;
-            for (int q = 0; q < core::culture::kPractices; ++q) w[10 + q] = static_cast<float>(k.practice_from[static_cast<size_t>(q)]);
+            for (int q = 0; q < core::culture::kPractices; ++q)
+                w[q < core::culture::kFirstPractices ? 10 + q : 16 + q - core::culture::kFirstPractices] =
+                    static_cast<float>(k.practice_from[static_cast<size_t>(q)]);
             w[15] = static_cast<float>(k.faith);
             e[K.look] = look;
         }

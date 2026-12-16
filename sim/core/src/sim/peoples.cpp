@@ -175,7 +175,7 @@ bool Mark::load(ByteReader &r, int cells) {
         return false;
     if (!r.get(c) || c < 0 || c > kLastRuinCause || !r.get(b) || !r.get(material) || material < 0 || material > 3 ||
         !r.get(reclaim) || !(reclaim >= 0.0f && reclaim <= 1.0f) || !r.get(works) || works >= 64u || !r.get(homes) ||
-        homes < 0 || homes > 1000 || !r.get(level) || level < 0 || level > 3 || !get_finite(r, later_years) ||
+        homes < 0 || homes > 1000 || !r.get(level) || level < 0 || level > kLastSettlementLevel || !get_finite(r, later_years) ||
         !r.get(later_people))
         return false;
     kind = static_cast<MarkKind>(k);

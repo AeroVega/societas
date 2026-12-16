@@ -823,6 +823,9 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
     const int cells = s.grid->cell_count();
     const double planet_km = s.params.radius_km;
     const core::GroupsByCell by_cell(so);
+    std::unordered_set<int32_t> road_cells;  // Capabilities You Can See: the roads peoples built
+    road_cells.reserve(so.roads.size());
+    for (const auto &r : so.roads) road_cells.insert(r.cell);
 
     // Group ID -> cell dir map for sea landing ownership & river fallback.
     std::unordered_map<int32_t, Vector3> group_dir_by_id;
@@ -952,6 +955,10 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
         rs.sea_days = r.sea;
         rs.closed_years = r.closed_years;
         rs.closed_why = r.closed_why;
+        {
+            const core::Group *ga = so.group(r.from), *gb = so.group(r.to);
+            rs.carts = ga && gb && ga->culture.uses(core::culture::kWheel) && gb->culture.uses(core::culture::kWheel);
+        }
         rs.from_port = r.from;
         rs.to_port = r.to;
         if (r.sea > 0.0 && !r.path.empty()) {
@@ -1198,11 +1205,13 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
             core::fnv1a(roads_key, &p.a, sizeof(p.a));
             core::fnv1a(roads_key, &p.b, sizeof(p.b));
             core::fnv1a(roads_key, &p.cells_hash, sizeof(p.cells_hash));
-            const uint8_t paved = p.traffic >= 300.0 ? 1 : 0;
-            core::fnv1a(roads_key, &paved, 1);
             for (size_t i = 0; i + 1 < p.cells.size(); ++i) {
                 if (i >= p.modes.size() || p.modes[i] != 0) continue;  // LAND = 0
                 const int32_t c0 = p.cells[i], c1 = p.cells[i + 1];
+                // Capabilities You Can See: a step is paved where a people built a road (Society::roads)
+                // at both its ends; elsewhere the way is a beaten track, however busy.
+                const uint8_t paved = road_cells.count(c0) && road_cells.count(c1) ? 1 : 0;
+                core::fnv1a(roads_key, &paved, 1);
                 const uint64_t ha = static_cast<uint64_t>(std::min(c0, c1));
                 const uint64_t hb = static_cast<uint64_t>(std::max(c0, c1));
                 const uint64_t ek = (ha << 32) | hb;
@@ -1652,8 +1661,8 @@ PackedInt32Array SimCore::step_trade_traffic(
     const Ref<MultiMesh> &mm_wagons1, const Ref<MultiMesh> &mm_skiffs0, const Ref<MultiMesh> &mm_skiffs1,
     const Ref<MultiMesh> &mm_skiff_wakes) {
     PackedInt32Array counts;
-    counts.resize(9);
-    for (int i = 0; i < 9; ++i) counts.set(i, 0);
+    counts.resize(11);
+    for (int i = 0; i < 11; ++i) counts.set(i, 0);
 
     std::shared_ptr<TradeViewData> data;
     {
@@ -1747,7 +1756,7 @@ PackedInt32Array SimCore::step_trade_traffic(
     }
 
     // 2. Sea boats, wagons, and goods dots
-    std::vector<MMInstance> boats0, boats1, wakes, dots, wagons0, wagons1;
+    std::vector<MMInstance> boats0, boats1, wakes, dots, wagons0, wagons1, packs0, packs1;
     const float boat_km = kModelBoatM * kKmPerM;
     const float boat_size = boat_km / static_cast<float>(planet_km);
     const float dot_s = 0.45f / static_cast<float>(planet_km);
@@ -1967,8 +1976,10 @@ PackedInt32Array SimCore::step_trade_traffic(
                 const Transform3D wt = on_path(p.points, at, wagon_s, !forward, 0.001f / static_cast<float>(planet_km), 0.22f);
                 const float d = has_cam ? cam_pos.distance_to(wt.origin) * static_cast<float>(planet_km) : 0.0f;
                 if (has_cam && !includes_frustum(planes, cam_pos, wt.origin, actor_radius, turn_margin)) continue;
+                // The wheel: carts where both ends cart their loads, a pack train where they don't.
+                const bool pack = !r.carts && pack_mm0_.is_valid();
                 if (d <= wagon_far_max && pair_wagons < kDotsMax) {
-                    const AABB box = wt.xform(wagon_bounds);
+                    const AABB box = wt.xform(pack ? pack_bounds_ : wagon_bounds);
                     if (occupied.overlaps(box) || (solids && solids->overlaps(box))) continue;
                     if (has_rmask && rmask->clearance_dir(wt.origin) <
                                          box.size.length() * static_cast<float>(planet_km) * 0.5f)
@@ -1976,8 +1987,8 @@ PackedInt32Array SimCore::step_trade_traffic(
                     occupied.add(0, box);
                     const float wseed = g_hash(r.from * 131 + r.to, j * 7 + r.good);
                     const Color cust(-1.0f, 8.0f, wseed, 0.0f);
-                    if (d <= wagon_lod0_max) wagons0.push_back(MMInstance{wt, cust});
-                    if (d >= wagon_lod1_min) wagons1.push_back(MMInstance{wt, cust});
+                    if (d <= wagon_lod0_max) (pack ? packs0 : wagons0).push_back(MMInstance{wt, cust});
+                    if (d >= wagon_lod1_min) (pack ? packs1 : wagons1).push_back(MMInstance{wt, cust});
                     ++pair_wagons;
                 } else if (show_dots && d > dot_min_km && static_cast<int>(dots.size()) < kDotsMax) {
                     const Vector3 &pt = point;
@@ -2036,6 +2047,8 @@ PackedInt32Array SimCore::step_trade_traffic(
     upload_mm(mm_skiffs0, hulls0, true, mm_scratch_[6]);
     upload_mm(mm_skiffs1, hulls1, true, mm_scratch_[7]);
     upload_mm(mm_skiff_wakes, skiff_wakes, false, mm_scratch_[8]);
+    if (pack_mm0_.is_valid()) upload_mm(pack_mm0_, packs0, true, mm_scratch_[13]);
+    if (pack_mm1_.is_valid()) upload_mm(pack_mm1_, packs1, true, mm_scratch_[14]);
 
     counts.set(0, static_cast<int32_t>(boats0.size()));
     counts.set(1, static_cast<int32_t>(boats1.size()));
@@ -2046,7 +2059,15 @@ PackedInt32Array SimCore::step_trade_traffic(
     counts.set(6, static_cast<int32_t>(hulls0.size()));
     counts.set(7, static_cast<int32_t>(hulls1.size()));
     counts.set(8, static_cast<int32_t>(skiff_wakes.size()));
+    counts.set(9, static_cast<int32_t>(packs0.size()));
+    counts.set(10, static_cast<int32_t>(packs1.size()));
     return counts;
+}
+
+void SimCore::set_trade_pack_meshes(const Ref<MultiMesh> &mm0, const Ref<MultiMesh> &mm1, const AABB &bounds) {
+    pack_mm0_ = mm0;
+    pack_mm1_ = mm1;
+    pack_bounds_ = bounds;
 }
 
 Dictionary SimCore::hover_trade_route(const Vector2 &screen, const Transform3D &camera, const Projection &projection,

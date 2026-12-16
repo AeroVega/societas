@@ -325,6 +325,10 @@ public:
     const HexGrid &grid() const { return *grid_; }
     const Drainage &drainage() const { return drainage_; }
     const std::vector<float> &elevation() const { return elevation_; }
+    // Capabilities You Can See: a cell's height above the sea, and its
+    // steepest drop or rise to a neighbour in metres a kilometre.
+    double height_m(int cell) const { return elevation_[static_cast<size_t>(cell)] - sea_; }
+    double slope_m_per_km(int cell) const;
     double sea() const { return sea_; }
     double radius_km() const { return radius_km_; }
     uint64_t seed() const { return seed_; }
@@ -370,6 +374,11 @@ public:
     // and what makes it so.
     double travel(int cell);
     TravelCost travel_parts(int cell);
+    // Capabilities You Can See: the roads peoples built (a road cell takes
+    // culture::kRoadTravel of its days). Set from the society's roads.
+    void set_roads(const std::vector<int32_t> &cells);
+    size_t road_count() const { return road_count_; }
+    bool road(int cell) const { return cell >= 0 && static_cast<size_t>(cell) < road_.size() && road_[cell]; }
     // The cheapest routes from many cells at once, out to `max_cost`: every
     // cell reached, its cost, the source that reaches it first (an index into
     // `sources`) and the cell it was reached from. Returns the cells reached.
@@ -453,6 +462,8 @@ private:
     WeatherYear year_;
     std::map<int32_t, FlowChange> event_flow_;
     std::vector<float> travel_;      // -1 until worked out
+    std::vector<uint8_t> road_;      // per cell: a road crosses it
+    size_t road_count_ = 0;
     std::vector<double> dist_;       // the last search, per cell (infinity where not reached)
     std::vector<int32_t> owner_, from_, reached_;
     double cell_km_ = 28.0;          // the mean distance between neighbouring cells
@@ -704,6 +715,29 @@ struct Society {
     std::vector<Route> routes;
     // The bridges peoples built over rivers (save version 31).
     std::vector<Bridge> bridges;
+    // Capabilities You Can See (save version 32). The roads peoples built,
+    // one per cell, in the order they were laid; and where each capability
+    // was first used: one entry per capability and cell, in the order it
+    // came (the knowledge view draws its fronts and dates from these).
+    struct Road {
+        int32_t cell = -1, people = -1;
+        float years = 0.0f;
+    };
+    std::vector<Road> roads;
+    struct FirstUse {
+        int32_t cell = -1, people = -1;
+        int16_t practice = 0;
+        float years = 0.0f;
+    };
+    std::vector<FirstUse> first_uses;
+    static constexpr size_t kMaxFirstUses = 400000;
+    // Derived, not saved: per cell, the capabilities logged there (bit per
+    // practice) and whether a road crosses it; rebuilt when the sizes differ.
+    std::vector<uint16_t> first_use_bits;
+    std::vector<uint8_t> road_at;
+    size_t first_use_bits_count = 0, road_at_count = 0;
+    void save_capabilities(ByteWriter &w) const;
+    bool load_capabilities(ByteReader &r, int cells);
     int32_t next_route = 0;
     double storm_until = -1.0;
     double links_years = -1.0;      // when the network was last worked out (-1: never)

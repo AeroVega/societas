@@ -10,7 +10,7 @@ uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover, ocea
 uniform sampler2D data_e : filter_nearest, repeat_disable;  // 8 bits: ash, haze, steam, current heat (fetch_e decodes)
 uniform sampler2D data_f : filter_nearest, repeat_disable;  // 8 bits: life's arrival (two bytes), its cover, wet ground (fetch_f decodes)
 uniform sampler2D data_g : filter_nearest, repeat_disable;  // 8 bits, Part 2: soil water, fields, crop, flood (fetch_g decodes)
-uniform sampler2D data_h : filter_nearest, repeat_disable;  // 8 bits, Part 2: culture id, secondary id, pop density, territory flags
+uniform sampler2D data_h : filter_nearest, repeat_disable;  // 8 bits, Part 2: culture id, night lights, pop density, territory flags
 uniform sampler2D data_known : filter_nearest, repeat_disable;  // R8, Part 2: 0 unknown, 64..255 known inward fade
 uniform sampler2D tile_cover : filter_nearest, repeat_disable;  // 384x64 R8: active streamed L6 tile coverage (6 faces)
 uniform float society_on = 0.0;  // 1 once the society's texture G is there
@@ -65,7 +65,11 @@ vec3 ripple_colour(vec3 col, float rain_now, float rain_before) {
 uniform float ocean_level = 0.0;
 uniform float radius_m = 6371000.0;
 uniform float exaggeration = 30.0;
-uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall, 3 biomes, 4 winds, 5 ice, 6 ocean currents, 7 hardships, 8 plates
+uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall, 3 biomes, 4 winds, 5 ice, 6 ocean currents, 7 hardships, 8 plates, 9 knowledge
+// Capabilities You Can See: SimCore.knowledge_map (RG the year it arrived + 1 as 16 bits, 0 not
+// yet; B where a place had it first) and the span: the first year, now, years between front lines.
+uniform sampler2D knowledge_map : filter_nearest, repeat_enable;
+uniform vec3 knowledge_span = vec3(0.0, 1.0, 100.0);
 uniform sampler2D plate_map : filter_nearest, repeat_enable;  // SimCore.plate_map: plate, boundary on edges, marks, quake hazard
 uniform vec4 plate_spin[24];         // each plate's spin (radians a million years, the view's frame)
 uniform float plate_radius_km = 6371.0;
@@ -171,7 +175,7 @@ float fetch_herds(int id) {
 
 // Texture H (per-hex civilization GPU lookup):
 //   r: primary culture/people id (0 = unclaimed, 1..254 = id + 1)
-//   g: secondary/contested culture id (0 = none)
+//   g: night lights (0..1): population and capabilities (Capabilities You Can See)
 //   b: log-normalized population density (0..1)
 //   a: flags byte (bit 0 land_use, bit 1 border, bit 2 contested, bit 3 war)
 vec4 fetch_h(int id) {
@@ -546,6 +550,49 @@ vec3 hardship_colour(float land, vec3 up) {
 	return col;
 }
 
+// Night lights (Capabilities You Can See): a place's lights at night from texture H's G channel
+// (its people and what it knows how to do; sim_runner.cpp). Lit land shows as points of light, more
+// of them the brighter the place, over a faint glow; bright cities burn whiter.
+vec3 night_lights(vec3 up, float lit) {
+	float n = value_noise(up * 1400.0);
+	float points = smoothstep(0.80 - 0.30 * lit, 0.86 - 0.26 * lit, n);
+	float glow = pow(lit, 1.4) * (0.10 + 0.90 * points);
+	vec3 tint = mix(vec3(1.15, 0.62, 0.24), vec3(1.25, 0.95, 0.62), smoothstep(0.55, 0.9, lit));
+	return tint * glow * 1.4;
+}
+
+// The knowledge layer (Capabilities You Can See): land a capability reached,
+// deep blue where it came first through to warm gold where it came lately,
+// with a line at each front (every knowledge_span.z years) so the spread reads
+// as dated rings; the places that had it as their own are lighter; land it
+// has not reached stays grey.
+float knowledge_year(vec2 uv) {
+	vec4 px = texture(knowledge_map, uv);
+	return floor(px.r * 255.0 + 0.5) * 256.0 + floor(px.g * 255.0 + 0.5) - 1.0;
+}
+
+vec3 knowledge_colour(float land, vec3 up) {
+	vec2 uv = hardship_uv(up);
+	float year = knowledge_year(uv);
+	vec3 col = mix(hardship_sea(), vec3(0.27, 0.28, 0.29), land);
+	if (year < 0.0) return col;
+	float t = clamp((year - knowledge_span.x) / max(1.0, knowledge_span.y - knowledge_span.x), 0.0, 1.0);
+	vec3 early = vec3(0.16, 0.20, 0.58), middle = vec3(0.20, 0.62, 0.62), late = vec3(0.98, 0.80, 0.30);
+	vec3 k = t < 0.5 ? mix(early, middle, t * 2.0) : mix(middle, late, t * 2.0 - 1.0);
+	if (texture(knowledge_map, uv).b > 0.5) k = mix(k, vec3(1.0), 0.35);
+	// A front: a neighbouring texel in another span of years (or not reached).
+	vec2 texel = 1.0 / vec2(textureSize(knowledge_map, 0));
+	float band = floor(year / knowledge_span.z);
+	float edge = 0.0;
+	for (int i = 0; i < 4; i++) {
+		vec2 o = vec2(i == 0 ? 1.0 : (i == 1 ? -1.0 : 0.0), i == 2 ? 1.0 : (i == 3 ? -1.0 : 0.0)) * texel;
+		float y = knowledge_year(uv + o);
+		if (y >= 0.0 && floor(y / knowledge_span.z) != band && y > year) edge = 1.0;
+	}
+	k *= 1.0 - 0.45 * edge;
+	return mix(col, k, land);
+}
+
 // The plates layer (Restless Ground): each plate its own muted colour,
 // darker at sea, with streaks drifting the way it moves; the shaking ground
 // warmer; the boundaries by kind; volcanoes and plumes as dots.
@@ -660,6 +707,8 @@ vec3 overlay_colour(float land, float elev, float temp, float precip, float ice,
 		return hardship_colour(land, up);
 	} else if (overlay == 8) {
 		return plate_colour(land, up);
+	} else if (overlay == 9) {
+		return knowledge_colour(land, up);
 	} else if (overlay == 6) {
 		return currents_colour(land, ice, up, current, air.a);
 	} else if (overlay == 1) {

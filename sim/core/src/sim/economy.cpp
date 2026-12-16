@@ -467,14 +467,15 @@ double mineral_share(const Group &g, int k) {
 void econ_spoil(Group &g, double years) {
     const double m = g.econ.salt_met;
     // Knowledge travels: raised granaries keep grain, drying racks keep fish.
-    const double rate[kKinds] = {(kSpoilGrain + (kSpoilGrainSalted - kSpoilGrain) * m) * granary_spoil(g) * (1 - 0.12 * mineral_share(g, kSulfur)),
+    const double rate[kKinds] = {(kSpoilGrain + (kSpoilGrainSalted - kSpoilGrain) * m) * granary_spoil(g) * pottery_spoil(g) *
+                                     (1 - 0.12 * mineral_share(g, kSulfur)),
                                  kSpoilMeat + (kSpoilMeatSalted - kSpoilMeat) * m,
                                  std::min(kSpoilFish + (kSpoilFishSalted - kSpoilFish) * m, kSpoilFish * drying_spoil(g)),
                                  kSpoilSalt,
                                  kSpoilTimber,
                                  kSpoilFiber,
                                  0, 0, 0.12, 0, 0, 0, 0, 0,
-                                 kSpoilWild + (kSpoilWildSalted - kSpoilWild) * m};
+                                 (kSpoilWild + (kSpoilWildSalted - kSpoilWild) * m) * pottery_spoil(g)};
     double food = 0.0;
     for (int k = 0; k < kKinds; ++k) {
         const double before = g.econ.stock[k];
@@ -579,7 +580,8 @@ static double local_need(const Group &g, const LandYield &y, int k) {
     if (k == kGuano && g.way != Way::Farming) return 0;
     if (k == kLead && y.forage_water <= 0) return 0;
     if (k == kSulfur && g.way != Way::Farming && g.econ.stock[kGrain] <= 0) return 0;
-    if (k == kTimber) return kNeedTimber * (1 - 0.2 * mineral_share(g, kCoal));
+    if (k == kTimber) return kNeedTimber * (1 - 0.2 * mineral_share(g, kCoal)) * needs_timber(g);
+    if (k == kFiber) return kNeedFiber * needs_fiber(g);
     return need_of(k);
 }
 
@@ -596,7 +598,7 @@ void econ_crafts(Ctx &x, Group &g) {
         const int k = kSalt + i;
         rate[i] = k < kCopper ? make_rate(world, g.cell, k) :
                   (worked & (1u << k)) ? 125 * need_of(k) : 0.0;
-        if (k == kTimber) rate[i] *= 1 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron);
+        if (k == kTimber) rate[i] *= (1 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron)) * timber_tools(g);
         need[i] = n * local_need(g, world.land(g.cell), k) * 0.25;
         const double gap = std::max(0.0, n * need_of(k) * (k >= kCopper ? 2.0 : kKeepGoodsYears) - g.econ.stock[k]);
         // What trade brought last year they count on, and make less of themselves;
@@ -700,7 +702,8 @@ bool storm_year(uint64_t seed, int32_t cell, int64_t y) {
 
 double link_weight(const TradeLink &l, int k, bool salted) {
     const Carry &c = carry_of(k, salted);
-    return l.land * c.land + l.river * c.river + l.sea * c.sea +
+    // The wheel: carts lose less of a load overland.
+    return l.land * c.land * (1.0 - culture::kCartLand * l.carts) + l.river * c.river + l.sea * c.sea +
            (l.sea > 0.0 ? 2.0 * c.port : 0.0) + (l.river > 0.0 ? c.port : 0.0);
 }
 
@@ -1119,6 +1122,7 @@ void seasonal_trade(Ctx &x) {
     s.links.erase(std::remove_if(s.links.begin(), s.links.end(), [](const TradeLink &l) { return l.river > 0.0; }), s.links.end());
     RiverWater water(x, s.season, s.season_start_years, s.season_end_years());
     append_river_links(x, water);
+    for (TradeLink &l : s.links) l.carts = static_cast<float>(cart_share(s, l));
     if (n < 2 || s.links.empty()) {
         for (Route &r : s.routes)
             if (r.open) {
@@ -1877,7 +1881,7 @@ void yearly_trade(Ctx &x) {
         const double n = std::max(g.population, 1.0);
         g.econ.salt_met = std::clamp(g.econ.year.used[kSalt] / (n * kNeedSalt), 0.0, 1.0);
         g.econ.timber_met = std::clamp(g.econ.year.used[kTimber] / (n * local_need(g, world.land(g.cell), kTimber)), 0.0, 1.0);
-        g.econ.fiber_met = std::clamp(g.econ.year.used[kFiber] / (n * kNeedFiber), 0.0, 1.0);
+        g.econ.fiber_met = std::clamp(g.econ.year.used[kFiber] / (n * local_need(g, world.land(g.cell), kFiber)), 0.0, 1.0);
         double food_in = 0.0;
         for (const int k : {kGrain, kLivestock, kFish}) food_in += g.econ.year.in[k];
         g.econ.food_in = 0.6 * g.econ.food_in + 0.4 * food_in;

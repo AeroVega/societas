@@ -7,9 +7,10 @@
 class_name Globe
 extends Node3D
 
-const OVERLAYS := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice cover", "Ocean currents", "Hardships", "Plates"]
+const OVERLAYS := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice cover", "Ocean currents", "Hardships", "Plates", "Knowledge"]
 const HARDSHIPS := 7
 const PLATES := 8
+const KNOWLEDGE := 9  # Capabilities You Can See: where a capability spread, and when
 const MAX_PLATES := 24
 const CURRENTS := 6
 const ARROW_LEVEL := 4
@@ -561,6 +562,13 @@ func set_plates(texture: Texture2D, spins: PackedVector4Array, radius_km: float)
 	_set_surface("plate_map", texture)
 	_set_surface("plate_spin", spins)
 	_set_surface("plate_radius_km", radius_km)
+
+
+# Capabilities You Can See: the knowledge layer's picture (SimCore.knowledge_map) and its
+# span of years: the first, now, and the years between the front lines.
+func set_knowledge(texture: Texture2D, first_years: float, now_years: float, step_years: float) -> void:
+	_set_surface("knowledge_map", texture)
+	_set_surface("knowledge_span", Vector3(first_years, now_years, maxf(step_years, 1.0)))
 
 
 func set_hardship_map(texture: Texture2D, where: Vector3, layer: int) -> void:

@@ -792,7 +792,7 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
             int flags = 0;
             if (g.culture.use[core::culture::kCanals] >= core::culture::kShown) flags |= 1;
             if (g.culture.use[core::culture::kPlough] >= core::culture::kShown) flags |= 2;
-            if (s.elevation[g.cell] - s.params.ocean_level_m >= core::ruins::kTerraceHeightM) flags |= 4;
+            if (g.culture.use[core::culture::kTerraces] >= core::culture::kShown) flags |= 4;  // the shader terraces only slopes
             hash(g.cell);
             hash(roads.count(g.cell) ? roads.at(g.cell) : -1);
             hash(flags);

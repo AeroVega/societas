@@ -58,8 +58,27 @@ namespace societas {
 //   campaign: fields went untended and harvests fell.
 namespace culture {
 
-enum Practice : int32_t { kGranaries = 0, kCanals = 1, kPlough = 2, kPalisades = 3, kDrying = 4 };
-constexpr int kPractices = 5;
+// Capabilities You Can See widened the five practices into one list of
+// capabilities, each with a use the rules consume. None is gated by an era:
+// each needs only what the land, its materials and the know-how it rests on
+// give (copper working comes from a kiln's heat, bronze from copper and a
+// second ore, iron from iron and fuel; iron does not need bronze). The first
+// five keep their place in the saved village body; the rest are saved in an
+// appendix (save version 32), so older saves load without them.
+enum Practice : int32_t {
+    kGranaries = 0, kCanals = 1, kPlough = 2, kPalisades = 3, kDrying = 4,
+    kPottery = 5,     // kilns: pots that keep grain and food dry
+    kWeaving = 6,     // looms: more cloth and rope from the same fibre
+    kCopperWork = 7,  // smiths who smelt and shape copper
+    kBronze = 8,      // copper alloyed with a second ore
+    kIronWork = 9,    // bloomeries and smiths who forge iron
+    kWheel = 10,      // the wheel and carts
+    kRoads = 11,      // built roads along the busy ways
+    kMasonry = 12,    // dressed stone and mortar
+    kTerraces = 13,   // terraced fields on high and steep ground
+};
+constexpr int kPractices = 14;
+constexpr int kFirstPractices = 5;   // the practices saved in the village body since save version 14
 const char *practice_name(int p);    // "raised granaries", "canals and flood banks", ...
 const char *practice_short(int p);   // "granaries", "canals", "the plough", "palisades", "drying racks"
 const char *practice_does(int p);    // what it does, in words
@@ -131,6 +150,64 @@ constexpr double kTensionBreaks = 1.0;    // resentment this deep, and the chief
 constexpr double kWarHands = 0.08;        // a front village's hands at war, a season (more with coordination)
 constexpr double kWarHandsCoord = 0.14;
 constexpr double kMuster = 0.3;           // coordination musters this much more strength on the front
+// Capabilities You Can See: what each new capability does. Each is small, and
+// scales with how fully the village uses it (and, for the metals, with the
+// share of its need of the metal it had last year).
+// - Fired pots seal grain and food from damp and vermin: storage losses fell
+//   with pottery wherever it came (the Jomon, the Fertile Crescent, Africa).
+// - The loom makes more cloth and rope from the same fibre than twisting and
+//   plaiting by hand.
+// - Smelting needs a kiln's heat (pottery kilns came first nearly everywhere);
+//   copper edges cut wood and soil better than stone, bronze better still, and
+//   bronze arms carried the day (arsenical bronze from mixed ores came before
+//   tin bronze in several places; the geology has no tin, so lead or a
+//   volcanic sulfide ore stands in for the second ore).
+// - Iron needs ore and a great deal of charcoal or coal; iron axes and hoes
+//   opened forest soils that stone and copper could not (the Bantu
+//   expansion, northern Europe), and a people can come to iron without bronze
+//   (much of sub-Saharan Africa).
+// - Wheeled carts drawn by oxen carry far more than porters or pack animals
+//   for the food they eat (the steppe and Mesopotamia, about 3500 BCE).
+// - Roads (Persia's royal road, the Inca's) were built by peoples with
+//   councils or rulers that could call the labour, along ways already busy.
+// - Dressed stone lasts, and saves timber where timber is short.
+// - Terraces hold the thin soil of slopes and uplands (the Andes, Yemen,
+//   south China, the Mediterranean).
+constexpr double kPotterySpoil = 0.2;     // grain and wild food spoil this share less
+constexpr double kWeavingFiber = 0.25;    // fibre need this share lower
+constexpr double kCopperTimber = 0.10;    // copper working: home timber this share more
+constexpr double kCopperLabour = 0.05;    // and a farmer works this much more land
+constexpr double kBronzeLabour = 0.05;    // bronze: a farmer works this much more land
+constexpr double kBronzeMuster = 0.15;    // and musters this much more strength
+constexpr double kIronTimber = 0.10;      // iron working: home timber this share more
+constexpr double kIronForest = 0.2;       // more farm land where forest stood (by the forest index)
+constexpr double kIronMuster = 0.15;      // and this much more strength
+constexpr double kCartLand = 0.33;        // the wheel: overland losses this share lower on a link both ends cart
+constexpr double kRoadTravel = 0.6;       // roads: a road cell takes this share of the days to cross
+constexpr int kRoadCellsPerYear = 24;     // at most this many new road cells a people builds in a year
+constexpr double kMasonryTimber = 0.25;   // masonry: timber need this share lower
+constexpr double kMasonryWall = 0.15;     // and walls keep this much more of a raid's take and dead
+constexpr double kMetalFrom = 0.15;       // metalworking fits from this share of a village's want of the metal
+constexpr double kMetalFull = 0.5;        // and fits fully here (a steady supply, dug or traded)
+constexpr double kTerraceFields = 0.3;    // terraces: upland fields this share larger
+constexpr double kUplandFrom = 600.0;     // metres above the sea where terraces start to pay
+constexpr double kSteepFrom = 8.0;        // or a slope of this many metres a kilometre
+constexpr double kMasonryVillage = 600.0; // masonry pays in a village this large (full at twice)
+// A capability a Great Person could teach. The calling table in acumen.cpp
+// names the five with callings; Challenges and Callings adds the rest: a
+// calling for capability p teaches through GroupCulture::teach (below), which
+// brings what p rests on with it, and puts it to use where culture's own fit
+// and gate allow (see "Capabilities" in docs/design-notes.md).
+constexpr bool teachable(int p) { return p >= 0 && p < kPractices; }
+// What a capability rests on (bit per practice): a village works it out or
+// takes it up only once it knows these.
+constexpr uint32_t requires_known(int p) {
+    return p == kCopperWork ? 1u << kPottery
+         : p == kBronze     ? 1u << kCopperWork
+         : p == kIronWork   ? 1u << kPottery
+         : p == kRoads      ? 1u << kWheel
+         : 0u;
+}
 }  // namespace culture
 
 // A village's culture (saved with the village).
@@ -148,9 +225,16 @@ struct GroupCulture {
     double seat_days = -1.0;                         // days from the chief's seat, within its reach (-1: beyond it, or no chief)
     GroupCulture() { from.fill(-1); }
     bool knows(int p) const { return (known >> p) & 1u; }
+    // A teacher's lesson: p and all it rests on (culture::requires_known, followed down)
+    // become known, learned from `people`. Returns whether p was new to them.
+    bool teach(int p, int32_t people);
     bool uses(int p) const { return use[p] >= culture::kUsed; }
+    // The village body holds the first kFirstPractices; the capabilities after
+    // them are saved in the society's appendix (save version 32).
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
+    void save_more(ByteWriter &w) const;
+    bool load_more(ByteReader &r);
 };
 
 // A people's culture (saved with the people).
@@ -187,6 +271,9 @@ struct PeopleCulture {
     }
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
+    void save_more(ByteWriter &w) const;   // the capabilities after the first five (save version 32)
+    bool load_more(ByteReader &r);
+    bool load_practices(ByteReader &r, int from, int to);
 };
 
 // Two peoples' speech and memory of each other (saved with their contact).

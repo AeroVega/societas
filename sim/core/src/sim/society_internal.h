@@ -170,6 +170,14 @@ void culture_shield(const Group &g, SeasonFood &f);        // canals keep part o
 double granary_spoil(const Group &g);                      // grain's spoiling, relative
 double drying_spoil(const Group &g);                       // fresh fish's spoiling, relative
 double granary_room(const Group &g);                       // the stores' room, relative
+// Capabilities You Can See (culture.h).
+double pottery_spoil(const Group &g);                      // grain's and wild food's spoiling, relative
+double timber_tools(const Group &g);                       // home timber made, relative (copper and iron working)
+double needs_timber(const Group &g);                       // timber needed, relative (masonry)
+double needs_fiber(const Group &g);                        // fibre needed, relative (weaving)
+double cart_share(const Society &s, const TradeLink &l);   // how fully both ends of a link cart their loads, 0 to 1
+void sync_roads(Society &s, SocietyWorld &world);          // the world's road cells follow the society's roads
+const std::vector<uint16_t> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
 void carry_culture(const Group &from, Group &to);          // migrants: habits go, works stay
 void leave_works(Group &g);                                // a village moved
 void new_people_culture(Ctx &x, int32_t from, int32_t to);

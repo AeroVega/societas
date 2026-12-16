@@ -195,6 +195,9 @@ struct TradeLink {
     int32_t a = -1, b = -1;          // group ids, a < b
     double land = 0.0, river = 0.0, sea = 0.0;  // days of each
     int32_t sailor = -1;             // the people whose boats make the crossing (-1: no sea)
+    // Capabilities You Can See: how fully both ends cart their loads (the
+    // wheel), 0 to 1. Not saved: worked out from the villages each season.
+    float carts = 0.0f;
     int32_t port_a = -1, port_b = -1;  // the coast cells where the sea part begins and ends
     std::vector<int32_t> path;       // its cells, from a's to b's
     std::vector<TravelMode> modes;  // one per edge, in the same order

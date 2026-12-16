@@ -606,7 +606,8 @@ void seasonal_voices(Ctx &x) {
         return a.priority != b.priority ? a.priority > b.priority : a.key < b.key;
     });
     std::vector<int32_t> spoke;
-    int added = 0;
+    // A first-of-its-kind voice this season (culture.cpp, tell_practice) takes one of the places.
+    int added = static_cast<int>(std::count_if(s.voices.begin(), s.voices.end(), [&](const Voice &v) { return v.years == x.now; }));
     for (Candidate &c : cands) {
         if (added >= chronicles::kPerSeason) break;
         if (c.v.text.empty() || std::find(spoke.begin(), spoke.end(), c.v.group) != spoke.end()) continue;

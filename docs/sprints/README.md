@@ -2,6 +2,7 @@
 
 ## Reports
 
+- [Capabilities You Can See](capabilities-you-can-see.md)
 - [The World at True Scale: Play-Test Fixes](true-scale-play-test.md), with [River Crossings](river-crossings.md), [Rivers at True Scale](rivers-at-true-scale.md) and [Map symbols](map-symbols.md)
 - [River Crossings](river-crossings.md)
 - [Map symbols](map-symbols.md)
@@ -47,7 +48,7 @@ Each kickoff is a future agent's assignment, not a claim that the sprint has sta
 [The next level](the-next-level.md) turns the [December 13 playtest](../reviews/playtest-2026-12-13.md) into thirteen assignments on five tracks that can run side by side. Within a track, start each sprint after the one above it has landed on `main`. The plan lists where tracks meet, the rules every assignment follows, the assumptions made until Connie answers the playtest's questions, and where the plan is deliberately open.
 
 - **View:** 1. [Standard Controls](standard-controls.md) → 2. [One Continuous Zoom](one-continuous-zoom.md) → 3. [The Whole World Up Close](the-whole-world-up-close.md) → 4. [No Visible Hexes](no-visible-hexes.md)
-- **Settlements:** 5. [Towns and Cities](towns-and-cities.md) → 6. [Fields That Fit the Land](fields-that-fit-the-land.md) (also after 4) → 7. [Capabilities You Can See](capabilities-you-can-see-kickoff.md)
+- **Settlements:** 5. [Towns and Cities](towns-and-cities.md) → 6. [Fields That Fit the Land](fields-that-fit-the-land.md) (also after 4) → 7. [Capabilities You Can See](capabilities-you-can-see.md)
 - **Information:** 8. [A Ledger for a Growing World](a-ledger-for-a-growing-world-kickoff.md) (after 5) → 9. [News That Scales](news-that-scales-kickoff.md)
 - **Agency:** 10. [Powers That Grow](powers-that-grow-kickoff.md) → 11. [Living Resources](living-resources-kickoff.md) and 12. [Challenges and Callings](challenges-and-callings-kickoff.md)
 - **Genesis:** 13. [A Genesis Worth Playing](a-genesis-worth-playing-kickoff.md)

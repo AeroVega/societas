@@ -8,7 +8,7 @@ There is always a challenge worth taking and something worth buying with what it
 
 ## When to start
 
-After [Powers That Grow](powers-that-grow-kickoff.md) has landed, so challenges pay into the new mana curve. Coordinate with [Capabilities You Can See](capabilities-you-can-see-kickoff.md) on new callings.
+After [Powers That Grow](powers-that-grow-kickoff.md) has landed, so challenges pay into the new mana curve. Coordinate with [Capabilities You Can See](capabilities-you-can-see.md) on new callings.
 
 ## Start from the current game
 
