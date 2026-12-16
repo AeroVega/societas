@@ -77,8 +77,9 @@ void update_outlook(Ctx &x, Group &g);
 void refresh_outlooks(Ctx &x);
 double survival_capacity(const Group &g);
 double survival_need(const Group &g, const LandYield &y, const SeasonWeather &w, int season);
+// `herd`: what the group's herds make of this land's grass (living::herd_factor).
 double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &w, int season,
-                       std::array<double, economy::kKinds> *parts = nullptr);
+                       std::array<double, economy::kKinds> *parts = nullptr, double herd = 1.0);
 void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
 void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
 void survival_moves(Ctx &x);
@@ -133,6 +134,14 @@ void story_turned(Ctx &x, const Group &g);
 
 // Towns and Cities (settlements.cpp): once a year, names, roles, ranks, and footprints that grow and shrink.
 void yearly_settlements(Ctx &x);
+
+// Living Resources (living.cpp): the best kind a group could use on its land,
+// held or growing wild there (*wild: wild only), its factor on fields (0),
+// floodplain (1) or grass (2), taming one, and the year's taming and spread.
+int usable_kind(Ctx &x, const Group &g, bool animal, bool *wild);
+double kind_factor(SocietyWorld &world, int k, int cell, int which);
+void tame(Ctx &x, Group &g, int k, bool wild, std::vector<uint8_t> *people_bits);
+void yearly_living(Ctx &x);
 
 // Sprint 11 (economy.cpp): goods, trade and seafaring.
 std::array<double, economy::kKinds> food_parts(const LandYield &y, Way way, bool gathering);

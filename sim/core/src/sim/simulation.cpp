@@ -521,7 +521,7 @@ bool Simulation::canonical(Command &c) const {
         case CommandType::Power:
             if (!locked() || c.act < powers::kSpringTool || c.act > powers::kLastTool || !(length(c.brush.center) >= 1e-9)) return false;
             c.brush.center = normalize(c.brush.center);
-            if (c.act != powers::kPassTool) c.flag = true;
+            if (c.act != powers::kPassTool && c.act != powers::kSpreadTool) c.flag = true;  // a pass opens or closes; a spread is a plant or a herd
             break;
         case CommandType::Brush:
         case CommandType::ShapeLand:
@@ -1632,6 +1632,7 @@ void Simulation::build_society_world() {
         society_world_.set_roads(roads);
     }
     sync_powers(society_, society_world_);  // Powers That Grow: great springs and passes
+    living::sync_living(society_, society_world_, era_years_);  // Living Resources: the wild ranges on this world
     settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world
 }
 
@@ -1661,6 +1662,9 @@ void Simulation::use_power(int tool, const Vec3 &where, bool open) {
         build_society_world();  // the drainage again, with the spring's water
         refresh_trade_geography(society_, society_world_, species_, era_years_);
         societas::land_shaped(society_, society_world_, species_, era_years_);
+    } else if (tool == powers::kSpreadTool) {
+        living::sync_living(society_, society_world_, era_years_);  // the new wild range
+        society_view_ = SocietyView{};
     } else if (tool == powers::kPassTool) {
         sync_powers(society_, society_world_);
         society_view_ = SocietyView{};

@@ -156,13 +156,16 @@ const EASE_TOOL := 5
 # Powers That Grow: tools 9 to 12 are weather over years (a wet, dry, warm
 # or cold decade); 13 to 16 a great spring, a pass, plague and blight, with
 # the core's own preview (power_preview). X opens or closes a pass.
-const WEATHER_SLOTS := [0, 1, -1, -1, -1, -1, 2, 3, 4, 5, 6, 7, 8, -1, -1, -1, -1]
+# Living Resources: tool 17 lets a wild plant or herd spread (X flips which).
+const WEATHER_SLOTS := [0, 1, -1, -1, -1, -1, 2, 3, 4, 5, 6, 7, 8, -1, -1, -1, -1, -1]
 const SPRING_TOOL := 13
 const PASS_TOOL := 14
 const PLAGUE_TOOL := 15
 const BLIGHT_TOOL := 16
-const POWER_NAMES := ["Raise a spring", "Open a pass", "Plague", "Blight"]
+const SPREAD_TOOL := 17
+const POWER_NAMES := ["Raise a spring", "Open a pass", "Plague", "Blight", "Let wild life spread"]
 var pass_open := true
+var spread_plant := true  # Living Resources: a wild plant (true) or a wild herd
 const SHAPE_STEPS := [25.0, 50.0, 100.0, 200.0]
 var shape_raise := true
 var shape_step := 100.0
@@ -803,7 +806,7 @@ static func is_weather(tool: int) -> bool:
 
 # Powers That Grow: a spring, a pass, plague or blight.
 static func is_power(tool: int) -> bool:
-	return tool >= SPRING_TOOL and tool <= BLIGHT_TOOL
+	return tool >= SPRING_TOOL and tool <= SPREAD_TOOL
 
 
 static var _weather_rules: Array = []
@@ -837,7 +840,7 @@ func tool_cost(tool: int) -> float:
 		var pp: Dictionary = state.get("power_preview", {})
 		if weather_tool == tool and pp.get("armed", false) and pp.get("valid", false):
 			return float(pp.get("cost", 0.0))
-		return float(rules["powers"][["spring_cost", "pass_cost", "plague_cost", "blight_cost"][tool - SPRING_TOOL]])
+		return float(rules["powers"][["spring_cost", "pass_cost", "plague_cost", "blight_cost", "spread_cost"][tool - SPRING_TOOL]])
 	var extra := float(rules["turn_cost"]) if tool == weather_tool and wind_turn != 0 else 0.0
 	var wp: Dictionary = state.get("preview", {})
 	if tool == weather_tool and wp.get("valid", false) and int(wp.get("tool", -1)) == tool and int(wp.get("turn", 0)) == wind_turn:
@@ -887,6 +890,17 @@ func set_pass_open(open: bool) -> void:
 	if ui:
 		ui.on_rain_changed()
 		ui.flash(Controls.text(("Opens a pass" if pass_open else "Closes a pass") + " · {tool_flip} flips it"))
+
+
+# Living Resources: the spread lets in a wild plant or a wild herd; X flips which.
+func set_spread_plant(plant: bool) -> void:
+	spread_plant = plant
+	if weather_tool == SPREAD_TOOL:
+		sim.set_shape_preview(spread_plant, shape_step)  # the core's preview reads "raise" as a plant
+		_preview_tool_sent = -2
+	if ui:
+		ui.on_rain_changed()
+		ui.flash(Controls.text(("A wild plant" if spread_plant else "A wild herd") + " · {tool_flip} flips it"))
 
 
 func shape_step_by(delta: int) -> void:
@@ -998,6 +1012,8 @@ func set_tool(tool: int) -> void:
 		sim.set_shape_preview(shape_raise, shape_step)
 	elif tool == PASS_TOOL:
 		sim.set_shape_preview(pass_open, shape_step)  # the core's preview reads "raise" as open
+	elif tool == SPREAD_TOOL:
+		sim.set_shape_preview(spread_plant, shape_step)
 	if tool < 0:
 		sim.set_tool_preview(-1, Vector3.UP)
 		_preview_tool_sent = -1
@@ -1173,7 +1189,7 @@ func _cast_tool(screen_pos: Vector2) -> void:
 			if ui:
 				ui.flash("Not enough mana: %s costs %d" % [String(pp.get("name", tool_name(tool))), int(ceil(float(pp.get("cost", 0.0))))])
 			return
-		sim.use_power(tool, dir, pass_open)
+		sim.use_power(tool, dir, spread_plant if tool == SPREAD_TOOL else pass_open)
 		set_tool(-1)
 		return
 	_cast_weather(dir)
@@ -1915,7 +1931,8 @@ func _update_cursor() -> void:
 			var cells2: int = maxi(1, int(state.get("cell_count", 655362)))
 			var r_km2: float = state.get("params", {}).get("radius_km", 6371.0)
 			ring_km = float(pr["spring_draw_km"]) if weather_tool == SPRING_TOOL else (
-				sqrt(4.0 * PI / float(cells2)) * r_km2 * 1.6 if weather_tool == PASS_TOOL else 140.0)
+				sqrt(4.0 * PI / float(cells2)) * r_km2 * 1.6 if weather_tool == PASS_TOOL else (
+				float(pr["spread_radius_km"]) if weather_tool == SPREAD_TOOL else 140.0))
 		elif weather_tool in [SHAPE_TOOL, REVEAL_TOOL]:
 			# One district (and for the brush its ring): about a district and a half across.
 			var cells: int = maxi(1, int(state.get("cell_count", 655362)))
@@ -2244,7 +2261,7 @@ const PART1_SLOTS := [["brush", SCULPT], ["brush", SMOOTH], ["brush", ROUGHEN], 
 	["act", PLATE_ACT + 3]]
 const PART2_SLOTS := [SHAPE_TOOL, REVEAL_TOOL, EASE_TOOL, RIVER_TOOL, 0, 1, 6, 7, 8, -1,
 	# Powers That Grow: the second bank (Ctrl and a number): weather over years, then the land and life.
-	9, 10, 11, 12, SPRING_TOOL, PASS_TOOL, PLAGUE_TOOL, BLIGHT_TOOL, -1, -1]
+	9, 10, 11, 12, SPRING_TOOL, PASS_TOOL, PLAGUE_TOOL, BLIGHT_TOOL, SPREAD_TOOL, -1]
 
 
 # The tool slot (0-based) that holds a Part 1 brush or act, or a Part 2 tool; -1 if none.
@@ -2382,6 +2399,8 @@ func flip_tool() -> void:
 			set_shape(not shape_raise, shape_step)
 		elif weather_tool == PASS_TOOL:
 			set_pass_open(not pass_open)
+		elif weather_tool == SPREAD_TOOL:
+			set_spread_plant(not spread_plant)
 		return
 	if brush_kind < 0 or brush_kind == DRAG:
 		return

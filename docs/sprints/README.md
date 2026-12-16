@@ -2,6 +2,7 @@
 
 ## Reports
 
+- [Living Resources](living-resources.md)
 - [News That Scales](news-that-scales.md)
 - [A Ledger for a Growing World](a-ledger-for-a-growing-world.md)
 - [Powers That Grow](powers-that-grow.md)
@@ -53,7 +54,7 @@ Each kickoff is a future agent's assignment, not a claim that the sprint has sta
 - **View:** 1. [Standard Controls](standard-controls.md) → 2. [One Continuous Zoom](one-continuous-zoom.md) → 3. [The Whole World Up Close](the-whole-world-up-close.md) → 4. [No Visible Hexes](no-visible-hexes.md)
 - **Settlements:** 5. [Towns and Cities](towns-and-cities.md) → 6. [Fields That Fit the Land](fields-that-fit-the-land.md) (also after 4) → 7. [Capabilities You Can See](capabilities-you-can-see.md)
 - **Information:** 8. [A Ledger for a Growing World](a-ledger-for-a-growing-world.md) (after 5) → 9. [News That Scales](news-that-scales.md)
-- **Agency:** 10. [Powers That Grow](powers-that-grow.md) → 11. [Living Resources](living-resources-kickoff.md) and 12. [Challenges and Callings](challenges-and-callings-kickoff.md)
+- **Agency:** 10. [Powers That Grow](powers-that-grow.md) → 11. [Living Resources](living-resources.md) and 12. [Challenges and Callings](challenges-and-callings-kickoff.md)
 - **Genesis:** 13. [A Genesis Worth Playing](a-genesis-worth-playing-kickoff.md)
 
 A suggested first wave: Standard Controls, Towns and Cities, Powers That Grow and A Genesis Worth Playing.

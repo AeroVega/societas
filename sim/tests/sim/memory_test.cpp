@@ -79,6 +79,7 @@ Group &add_group(Society &s, SocietyWorld &world, int cell, double people, doubl
     g.cell = cell;
     g.people = people_id;
     g.way = Way::Farming;
+    g.tamed = living::kAll;
     g.population = people;
     g.stores = people * stores_years;
     g.place = world.place_of(cell);

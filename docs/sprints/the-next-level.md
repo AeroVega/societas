@@ -26,7 +26,7 @@ After these sprints a player should be able to:
 | 8 | [A Ledger for a Growing World](a-ledger-for-a-growing-world.md) | Information | 5 | 5 |
 | 9 | [News That Scales](news-that-scales.md) | Information | 8 | 6 |
 | 10 | [Powers That Grow](powers-that-grow.md) | Agency | — | 4 |
-| 11 | [Living Resources](living-resources-kickoff.md) | Agency | 10 | 4, 13 |
+| 11 | [Living Resources](living-resources.md) | Agency | 10 | 4, 13 |
 | 12 | [Challenges and Callings](challenges-and-callings-kickoff.md) | Agency | 10 | 11, 12 |
 | 13 | [A Genesis Worth Playing](a-genesis-worth-playing-kickoff.md) | Genesis | — | 1 |
 

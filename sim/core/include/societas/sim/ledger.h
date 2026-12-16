@@ -30,8 +30,9 @@ enum class View : int32_t {
     Beliefs = 6,       // a people's strongest belief
     Speech = 7,        // speech families: peoples who still understand each other
     Conflict = 8,      // war fronts, raids and the threat of them
+    Crops = 9,         // Living Resources: where each wild ancestor grows, and the crop and herd each place lives by
 };
-constexpr int kViews = 9;
+constexpr int kViews = 10;
 const char *view_name(View v);  // "Population", "Peoples", ...
 
 // Four bytes a cell, in the grid's cell order. A is 255 where the view has
@@ -45,6 +46,8 @@ const char *view_name(View v);  // "Population", "Peoples", ...
 //   Beliefs       R strength of the strongest belief; G the belief + 1 (0 none held)
 //   Speech        R 255 on a border between families; G family code
 //   Conflict      R war (255 on land fought over); G raids (fading over kRaidYears); B the threat of a raid
+//   Crops         R the wild kinds growing there (bit per living::kind, anywhere on the planet); G the crop
+//                 lived by + 1 (0 none); B the herd kept + 1 (0 none); over a place's land out to two cells
 // A people code is id % 254 + 1, as texture H's.
 std::vector<uint8_t> cells(const Society &s, const HexGrid &grid, const std::vector<int32_t> &levels, View v);
 constexpr double kTradeFull = 2000.0;   // goods a year at full strength on the trade view

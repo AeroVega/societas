@@ -122,8 +122,14 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	occupancy = mix(occupancy, smoothstep(0.14, 0.39, suitability), distant);
 	if (occupancy <= 0.0) return ground;
 
-	bool wet = !terrace && slope < 9.0 && temp > 14.0 && (rain > 1450.0 || (canal && state.r > 0.86));
-	bool tuber = temp < 11.0 || terrace;
+	// Living Resources: the crop the village grows (sim/living.h + 1, bits 3 to 5 of the
+	// flags): the marsh grain in flooded paddies, the root crop in mounded beds, the
+	// hot-country grain ripening red. 0: none given, guessed from the climate as before.
+	int crop = (flags >> 3) & 7;
+	bool wet = crop == 3 ? (!terrace && slope < 9.0)
+		: (crop == 0 && !terrace && slope < 9.0 && temp > 14.0 && (rain > 1450.0 || (canal && state.r > 0.86)));
+	bool tuber = crop == 4 || (crop == 0 && (temp < 11.0 || terrace));
+	bool millet = crop == 2;
 	bool orchard = !pasture && !wet && temp > 9.0 && variety > 0.86;
 	float season = society_season;
 	float growth = smoothstep(0.05, 1.04, season + (variety - 0.5) * 0.38);
@@ -132,7 +138,7 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	float health = smoothstep(0.18, 0.95, state.b);
 	vec3 soil = mix(vec3(0.142, 0.082, 0.034), vec3(0.269, 0.155, 0.067), pick);
 	vec3 green = wet ? vec3(0.137, 0.31, 0.085) : vec3(0.191, 0.288, 0.062);
-	vec3 straw = tuber ? vec3(0.325, 0.32, 0.11) : vec3(0.58, 0.389, 0.113);
+	vec3 straw = tuber ? vec3(0.325, 0.32, 0.11) : (millet ? vec3(0.52, 0.255, 0.10) : vec3(0.58, 0.389, 0.113));
 	vec3 sprout = mix(green, straw, ripe);
 	vec3 bed = wet ? vec3(0.104, 0.224, 0.205) : soil;
 	vec3 colour = mix(bed, sprout, growth * (0.37 + health * 0.63));

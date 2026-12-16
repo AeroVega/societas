@@ -440,11 +440,15 @@ TEST_CASE("Acumen: a birth survives a save and changes what farmers know") {
     std::string error;
     REQUIRE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == sim.state_hash());
-    ByteWriter reach;  // towns, the last section, and planetwide before it; corrupt the one before them
+    ByteWriter reach;  // every section after the finds (planetwide's reach onwards); corrupt the one before them
     sim.society().save_reach(reach);
     sim.society().save_towns(reach);
     sim.society().save_bridges(reach);
     sim.society().save_capabilities(reach);
+    sim.society().save_follows(reach);
+    sim.society().save_powers(reach);
+    sim.society().save_news(reach);
+    sim.society().living.save(reach, sim.society().groups);
     bytes[bytes.size() - reach.bytes().size() - 1] = 127;
     CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == sim.state_hash());
@@ -452,6 +456,7 @@ TEST_CASE("Acumen: a birth survives a save and changes what farmers know") {
     auto &g = copy.groups.front();
     g.survival.home = Home::Village;
     g.way = Way::Farming;
+    g.tamed = living::kAll;
     for (int age : {15, 16, 32, 52, 72, 100, 500, 1000}) {
         copy.season = age * people::kSeasons;
         copy.remember(resumed.society_world_mut(), age);

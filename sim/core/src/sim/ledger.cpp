@@ -29,6 +29,7 @@ const char *view_name(View v) {
         case View::Beliefs: return "Beliefs";
         case View::Speech: return "Speech";
         case View::Conflict: return "Conflict";
+        case View::Crops: return "Crops and herds";
     }
     return "";
 }
@@ -357,6 +358,28 @@ std::vector<uint8_t> cells(const Society &s, const HexGrid &grid, const std::vec
                 const double fade = (1.0 - since / kRaidYears) * (step[static_cast<size_t>(c)] == 0 ? 1.0 : 0.6);
                 px(c)[1] = std::max(px(c)[1], byte_of(fade));
                 px(c)[3] = 255;
+            }
+            break;
+        }
+        case View::Crops: {
+            // Wild ranges show everywhere: the player is the god of the physical world.
+            if (s.living.wild.size() == static_cast<size_t>(n))
+                for (int c = 0; c < n; ++c)
+                    if (const uint8_t w = s.living.wild[static_cast<size_t>(c)]) {
+                        px(c)[0] = w;
+                        px(c)[3] = 255;
+                    }
+            std::vector<uint8_t> step;
+            const std::vector<size_t> order = largest_first(s, levels);
+            const std::vector<int32_t> owner = nearest_place(s, grid, order, [](size_t) { return 2; }, step);
+            for (int c = 0; c < n; ++c) {
+                const int32_t gi = owner[static_cast<size_t>(c)];
+                if (gi < 0) continue;
+                const Group &g = s.groups[static_cast<size_t>(gi)];
+                uint8_t *p = px(c);
+                if (g.way == Way::Farming && g.crop >= 0) p[1] = static_cast<uint8_t>(g.crop + 1);
+                if (g.herd >= 0 && (g.way == Way::Herding || g.way == Way::Farming)) p[2] = static_cast<uint8_t>(g.herd + 1);
+                p[3] = 255;
             }
             break;
         }

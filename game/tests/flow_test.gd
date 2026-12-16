@@ -688,6 +688,15 @@ func _age_of_life() -> void:
 	_check(main.globe.overlay == Globe.SOCIETY, "Alt+1 shows the population view")
 	await _wait_for(func(): return main._society_task < 0 and main._society_tex != null, 10.0)
 	_check(main._society_tex != null and main._society_tex.get_width() == main.SOCIETY_MAP_SIZE.x, "and its picture is built off the main thread")
+	# Living Resources: the tenth view, on Alt+0, shows where the wild ancestors grow.
+	_act("society_view_10")
+	_check(main.globe.overlay == Globe.SOCIETY + 9, "Alt+0 shows the crops and herds view")
+	var crops: PackedByteArray = main.sim.society_map(9, 64, 32)
+	var wild_px := 0
+	for i in range(0, crops.size(), 4):
+		wild_px += int(crops[i] > 0 and crops[i + 3] == 255)
+	_check(wild_px > 0, "and wild ancestors grow somewhere on the planet")
+	_act("society_view_1")  # back to the population view, so the same key can put it away
 	_act("society_view_1")
 	_check(main.globe.overlay == 0, "the same key puts it away")
 	# A game loaded in Part 2: its last stop is history, not news.
@@ -848,8 +857,8 @@ func _age_of_life() -> void:
 	main.set_tool(-1)
 	# Sprint 10: the land brush and the salt tool, in the dock; previewed, and
 	# a refusal costs nothing.
-	_check(main.ui.part2._tools.size() == 17 and main.ui.part2._tool_tabs.get_tab_count() == 6,
-		"the dock holds six original tools, three climate tools, four decades and four powers in six tabs")
+	_check(main.ui.part2._tools.size() == 18 and main.ui.part2._tool_tabs.get_tab_count() == 6,
+		"the dock holds six original tools, three climate tools, four decades and five powers in six tabs")
 	var home: Vector3 = main.state["species"]["direction"]
 	# Powers That Grow: a power armed at the homeland is previewed by the core, priced by the people, and shown at the dock.
 	main.weather_tool = main.PLAGUE_TOOL
@@ -864,6 +873,20 @@ func _age_of_life() -> void:
 	main.ui.part2.update(main.state, true)
 	await tree.process_frame
 	_check(UiMotion.is_shown(main.ui.part2._preview), "and shows it at the dock")
+	main.set_tool_target(Vector3.ZERO)
+	main.set_tool(-1)
+	# Living Resources: letting a wild herd spread is previewed by the core too, with a plan or a reason.
+	main.weather_tool = main.SPREAD_TOOL
+	main.set_spread_plant(false)
+	main.set_tool_target(home)
+	var spread_ready := func() -> bool:
+		var p: Dictionary = main.state.get("power_preview", {})
+		return p.get("armed", false) and int(p.get("tool", -1)) == main.SPREAD_TOOL and (p.get("summary", "") != "" or p.get("reason", "") != "")
+	await _wait_for(spread_ready, 5.0)
+	var spread: Dictionary = main.state.get("power_preview", {})
+	_check(spread.get("armed", false) and not spread.get("open", true) and (spread.get("valid", false) == (int(spread.get("kind", -1)) >= 4)),
+		"a herd's spread is previewed at the homeland: a wild herd, or the reason there is none")
+	main.set_spread_plant(true)
 	main.set_tool_target(Vector3.ZERO)
 	main.set_tool(-1)
 	var mana_before: float = float(main.state["society"]["mana"])

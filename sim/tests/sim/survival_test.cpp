@@ -170,6 +170,13 @@ TEST_CASE("opening survival can support a herding village on dry grass") {
     sp.origin = world.grid().center(pasture);
     Society s;
     begin_society(s, world, sp, 0.0, 1.0, 0.0);
+    // Living Resources: wild flocks graze this grass (a band herds only animals it finds or holds).
+    living::Range flocks;
+    flocks.kind = living::kHillFlock;
+    flocks.cell = pasture;
+    flocks.radius_km = 400.0f;
+    s.living.ranges.push_back(flocks);
+    living::sync_living(s, world, 0.0);
     s.attention = Attention::Never;
     run(s, world, sp, 24);
     const Group &g = s.groups.front();

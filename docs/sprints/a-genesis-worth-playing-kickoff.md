@@ -29,7 +29,7 @@ Choose and build a coherent first slice from these, in this rough order:
 - **Erosion over ages.** Run water and ice over the land while Part 1's time runs (or on demand), carving valleys, building deltas and plains, and wearing mountains, from the hydrology the game already has.
 - **Drifting continents.** The roadmap's long-standing goal: plates that move while geological time runs, with the land following.
 - **Climate acts.** Seed or melt ice caps, change the air's makeup by act (a volcanic age exists; add others), steer a warm current by shaping a strait.
-- **An eon history the player can shape.** Turn the film into chapters with pauses where the player can still act at that era's scale: an ice age to soften, an extinction to cause or prevent, where life first comes ashore. If [Living Resources](living-resources-kickoff.md) has landed, let these choices decide where the wild ancestors of crops and herds live.
+- **An eon history the player can shape.** Turn the film into chapters with pauses where the player can still act at that era's scale: an ice age to soften, an extinction to cause or prevent, where life first comes ashore. [Living Resources](living-resources.md) decides where the wild ancestors of crops and herds live in one place, `living::place_ranges`, from the seed and climate; let these choices decide it instead (its report says how).
 - **Compare worlds.** Keep two snapshots and compare their hardships side by side.
 - **Feedback.** Every edit shows its effect on the hardships at once, as the ripple does today.
 

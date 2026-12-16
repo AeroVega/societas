@@ -99,7 +99,7 @@ static func actions() -> Array:
 		for i in Globe.OVERLAYS.size():
 			_actions.append(["map_view_%d" % (i + 1), "Views and panels", "Map view: " + Globe.OVERLAYS[i], ["Shift+%d" % ((i + 1) % 10)], []])
 		for i in Globe.SOCIETY_VIEWS.size():
-			_actions.append(["society_view_%d" % (i + 1), "Views and panels", "Society view: " + Globe.SOCIETY_VIEWS[i] + " (age of life)", ["Alt+%d" % (i + 1)], []])
+			_actions.append(["society_view_%d" % (i + 1), "Views and panels", "Society view: " + Globe.SOCIETY_VIEWS[i] + " (age of life)", ["Alt+%d" % ((i + 1) % 10)], []])
 		_actions.append_array(_PANELS)
 	return _actions
 

@@ -57,6 +57,9 @@ struct StateKeys {
     K(people);
     K(raided_years);
     K(first_crop);
+    K(crop);
+    K(herd);
+    K(tamed);
     K(stores_years);
     K(food_year);
     K(ration_ahead);

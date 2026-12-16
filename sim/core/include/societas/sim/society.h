@@ -11,6 +11,7 @@
 #include "societas/hydrology/drainage.h"
 #include "societas/sim/eon.h"
 #include "societas/sim/land_tools.h"
+#include "societas/sim/living.h"
 #include "societas/sim/ledger.h"
 #include "societas/sim/news.h"
 #include "societas/sim/people.h"
@@ -105,7 +106,9 @@ struct ToolRules {
 // a wider reach without unpicking a rule shared by all.
 enum class PlayerTool : int32_t { Rain = 0, ClearSkies = 1, MoveRiver = 2, ShapeLand = 3, RevealSalt = 4, EaseGround = 5,
                                   // Powers That Grow.
-                                  Spring = 6, Pass = 7, Plague = 8, Blight = 9 };
+                                  Spring = 6, Pass = 7, Plague = 8, Blight = 9,
+                                  // Living Resources.
+                                  Spread = 10 };
 enum class ToolReach : int32_t { KnownLand = 0, Planet = 1 };
 ToolReach tool_reach(PlayerTool tool);
 class SocietyWorld;
@@ -806,6 +809,9 @@ struct Society {
     news::State news;
     void save_news(ByteWriter &w) const;
     bool load_news(ByteReader &r);
+    // Living Resources (sim/living.h, save version 36): the wild ranges, the
+    // first tamed of each kind, and (in the section) each group's kinds.
+    living::State living;
 
     double population() const;
     const People *people_of(int32_t id) const;

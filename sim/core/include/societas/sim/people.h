@@ -291,6 +291,11 @@ struct Group {
     double rank_wane = -1.0;      // since when it has fallen short of its rank (-1: it hasn't)
     double trade_avg = 0.0;       // goods in and out a year, averaged over about kMarketYears (a market's memory)
     bool renamed = false;         // the player named it
+    // Living Resources (save version 36, sim/living.h): the crops and herds it
+    // holds (bit per living::kind), and the crop and herd it lives by on its
+    // own land (derived each year: -1 none).
+    uint8_t tamed = 0;
+    int8_t crop = -1, herd = -1;
     int footprint() const { return 1 + static_cast<int>(extent.size()); }
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;

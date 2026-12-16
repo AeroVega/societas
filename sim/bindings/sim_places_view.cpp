@@ -793,6 +793,8 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
             if (g.culture.use[core::culture::kCanals] >= core::culture::kShown) flags |= 1;
             if (g.culture.use[core::culture::kPlough] >= core::culture::kShown) flags |= 2;
             if (g.culture.use[core::culture::kTerraces] >= core::culture::kShown) flags |= 4;  // the shader terraces only slopes
+            // Living Resources: the crop the fields grow (living::kind + 1, plants only), bits 3 to 5.
+            if (g.way == core::Way::Farming && g.crop >= 0 && g.crop < core::living::kFirstAnimal) flags |= (g.crop + 1) << 3;
             hash(g.cell);
             hash(roads.count(g.cell) ? roads.at(g.cell) : -1);
             hash(flags);

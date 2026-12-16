@@ -67,7 +67,8 @@ constexpr int kSpringTool = 13;
 constexpr int kPassTool = 14;
 constexpr int kPlagueTool = 15;
 constexpr int kBlightTool = 16;
-constexpr int kLastTool = 16;
+constexpr int kSpreadTool = 17;  // Living Resources: let a wild plant or herd spread (sim/living.h)
+constexpr int kLastTool = 17;
 // Raise a spring.
 constexpr double kSpringCost = 30.0;
 constexpr double kSpringKm3 = 2.0;           // a year: a great karst spring, a river at once
@@ -198,6 +199,8 @@ struct PowerPlan {
         std::string note;        // a line of its own, in words
     };
     std::vector<Effect> effects;
+    // Living Resources: the kind let spread, and the range it comes from (sim/living.h).
+    int32_t kind = -1, source = -1;
 };
 
 PowerPlan plan_power(const Society &s, SocietyWorld &world, int tool, const Vec3 &where, bool open, double now_years);
