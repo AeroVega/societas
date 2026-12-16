@@ -22,7 +22,7 @@ After these sprints a player should be able to:
 | 4 | [No Visible Hexes](no-visible-hexes.md) | View | 3 | 10 |
 | 5 | [Towns and Cities](towns-and-cities.md) | Settlements | — | 3 |
 | 6 | [Fields That Fit the Land](fields-that-fit-the-land.md) | Settlements | 4 and 5 | 9 |
-| 7 | [Capabilities You Can See](capabilities-you-can-see-kickoff.md) | Settlements | 6 | 13 |
+| 7 | [Capabilities You Can See](capabilities-you-can-see.md) | Settlements | 6 | 13 |
 | 8 | [A Ledger for a Growing World](a-ledger-for-a-growing-world-kickoff.md) | Information | 5 | 5 |
 | 9 | [News That Scales](news-that-scales-kickoff.md) | Information | 8 | 6 |
 | 10 | [Powers That Grow](powers-that-grow-kickoff.md) | Agency | — | 4 |

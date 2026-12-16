@@ -1582,6 +1582,13 @@ void Simulation::build_society_world() {
     society_world_.set_ground(ground_, society_.ground_marks);
     society_world_.set_overburden(society_);
     society_world_.set_names(society_.names);
+    {
+        // Capabilities You Can See: the roads peoples built speed travel over their cells.
+        std::vector<int32_t> roads;
+        roads.reserve(society_.roads.size());
+        for (const Society::Road &r : society_.roads) roads.push_back(r.cell);
+        society_world_.set_roads(roads);
+    }
     settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world
 }
 

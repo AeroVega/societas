@@ -14,8 +14,9 @@
 # - A harbour with open sea trade has boats moored at its jetty, rocking,
 #   with goods on the quay; a harbour without (idle, or its crossing closed
 #   by storms) has its boats drawn up on the shore, still.
-# - Open land routes are laid as roads: a track, or paved where the route
-#   carries much, each way once however many routes share it (the coloured
+# - Open land routes are laid as roads: a beaten track, or paved where a
+#   people built a road (the roads capability, Society::roads), each way
+#   once however many routes share it (the coloured
 #   line and its moving goods stay the trade's own mark; the road says only
 #   that the way is used).
 # - Ruins That Remain: every mark is a place someone left or burned, drawn as what it has become
@@ -64,7 +65,6 @@ const ROAD_HANDOFF_MAX_KM := 290.0
 const UPLOAD_US := 250              # live LOD0 buffer upload budget a frame (µs)
 const UPLOAD_US_INIT := 1500        # initial load buffer upload budget (µs)
 const ROAD_CHUNK_KM := 40.0         # roads are grouped in chunks of about this size
-const PAVED_TRAFFIC := 300.0        # a route carrying this much a year is paved
 # Longest shader band ends at 850 km. Leave space for model offsets and
 # camera movement before shifting the working set (including while paused).
 const DETAIL_KM := 1200.0
@@ -1087,7 +1087,8 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var pid := int(g.get("people", -1))   # whose look the buildings take (people_look.gd)
 	var craft := craft_tier(g)
 	var people_wall: int = _ctx.look.wall_kind(pid)       # the people's building material
-	var short_of_timber := int(g.get("stone", 0)) != 0      # the village builds in stone for want of timber
+	# The village builds in stone for want of timber, or because its masons dress it (masonry).
+	var short_of_timber := int(g.get("stone", 0)) != 0 or (int(g.get("practices", 0)) & (1 << MASONRY)) != 0
 	# Before the first village: a band's or camp's fire is what makes a place lived in.
 	var flags := FOOD | (INHABITED if home == Home.LEGACY or g.get("hearth", false) else 0)
 	if home != Home.LEGACY:
@@ -1304,7 +1305,8 @@ const ROW_CLAIM := 0.5           # the share of its world box a row house claims
 func _dense_ctx(g: Dictionary) -> Dictionary:
 	var pid := int(g.get("people", -1))
 	return {"id": int(g["id"]), "cell": int(g["cell"]), "pid": pid, "way": int(g.get("way", 0)), "craft": craft_tier(g),
-		"wall": _ctx.look.wall_kind(pid), "short": int(g.get("stone", 0)) != 0,
+		"wall": _ctx.look.wall_kind(pid),
+		"short": int(g.get("stone", 0)) != 0 or (int(g.get("practices", 0)) & (1 << MASONRY)) != 0,
 		"empty": float(g.get("stores_years", 1.0)) < 0.08, "gable": _ctx.look.roof_form(pid) == PeopleLook.Roof.GABLE,
 		"river": bool(g.get("on_river", false))}
 
@@ -1450,6 +1452,16 @@ const GRANARIES := 0
 const PLOUGH := 2
 const PALISADES := 3
 const DRYING := 4
+# Capabilities You Can See (culture.h's Practice): the bits of the snapshot's "practices".
+const POTTERY := 5
+const WEAVING := 6
+const COPPER := 7
+const BRONZE := 8
+const IRON := 9
+const WHEEL := 10
+const ROADS := 11
+const MASONRY := 12
+const TERRACES := 13
 const RUN_M := 8.0                   # one palisade or wall model's length
 const HARBOUR_GAP := 0.5             # radians either side of the way to a harbour the palisade leaves open
 const HARBOUR_NEAR_KM := 120.0       # a sea route's landing this near a village is its harbour
@@ -1504,6 +1516,23 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 			var a := rot + 0.9 + 0.8 * j
 			var r := ring + 0.4
 			items.append([chunk, _styled(_item("works/drying_rack", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0), who)])
+	# Capabilities You Can See: the crafts' yards at the village's edge. Each yard's fire is
+	# the built material's char slot, which glows at night where people live.
+	var crafts := []
+	if used & (1 << POTTERY):
+		crafts.append([POTTERY, "workshop/kiln"])
+	if used & (1 << IRON):
+		crafts.append([IRON, "workshop/bloomery"])
+	if used & ((1 << COPPER) | (1 << BRONZE)):
+		crafts.append([BRONZE if used & (1 << BRONZE) else COPPER, "workshop/smithy"])
+	if used & (1 << WEAVING):
+		crafts.append([WEAVING, "workshop/loom"])
+	for j in crafts.size():
+		var a := rot + 2.35 + 0.62 * j
+		var r := ring + 1.0 + 0.5 * _hash(id, j + 311)
+		var who := pl.practice_style(pid, int(crafts[j][0]))
+		items.append([chunk, _styled(_item(String(crafts[j][1]), c, f, cos(a) * r, sin(a) * r, unit * 0.8, a + PI * 0.5,
+				cell, biome, id + 300 + j, INHABITED), who)])
 	# Stores kept against the lean years: a row of raised stores, or clay ones where timber is short.
 	if used & (1 << GRANARIES):
 		var store := "seats/clay_store" if stone & (1 << GRANARIES) else "seats/raised_store"

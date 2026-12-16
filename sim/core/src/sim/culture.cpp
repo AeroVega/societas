@@ -20,12 +20,16 @@ namespace culture {
 
 const char *practice_name(int p) {
     static const char *n[kPractices] = {"raised granaries", "canals and flood banks", "the plough and draught oxen",
-                                        "palisades", "drying racks"};
+                                        "palisades", "drying racks", "pottery and kilns", "the loom",
+                                        "copper working", "bronze", "iron working", "the wheel and carts",
+                                        "roads", "masonry", "terraced fields"};
     return p >= 0 && p < kPractices ? n[p] : "";
 }
 
 const char *practice_short(int p) {
-    static const char *n[kPractices] = {"granaries", "canals", "the plough", "palisades", "drying racks"};
+    static const char *n[kPractices] = {"granaries", "canals", "the plough", "palisades", "drying racks",
+                                        "pottery", "weaving", "copper", "bronze", "iron", "the wheel", "roads",
+                                        "masonry", "terraces"};
     return p >= 0 && p < kPractices ? n[p] : "";
 }
 
@@ -37,6 +41,15 @@ const char *practice_does(int p) {
         "A wall of stakes around the village: raiders carry off less and kill fewer, and the front holds longer in a war. "
         "It takes timber to keep.",
         "Fish dried and smoked on racks keeps for months without salt.",
+        "Pots fired in kilns keep grain and food from damp and vermin: a fifth less of it spoils.",
+        "On the loom the same fibre gives more cloth and rope: a quarter less of it is needed.",
+        "Smiths smelt the green stone in a kiln's heat: copper edges cut more timber and turn more soil.",
+        "Copper alloyed with a second ore makes a harder metal: better tools, and arms that tell in war.",
+        "Iron smelted with charcoal or coal: iron axes and hoes open forest land to fields, and iron arms tell in war.",
+        "Oxen draw carts: loads carried overland lose a third less on the way between villages that cart them.",
+        "Built roads along the busy ways: travel over the road is nearly twice as fast.",
+        "Dressed stone and mortar: houses and walls need less timber, and the walls hold better.",
+        "Stone-walled terraces hold the thin soil of the hills: more fields on high and steep ground.",
     };
     return p >= 0 && p < kPractices ? n[p] : "";
 }
@@ -74,23 +87,27 @@ using namespace culture;
 // --- Saves ------------------------------------------------------------------------------------------
 
 namespace {
-void put_f(ByteWriter &w, const std::array<float, kPractices> &a) {
-    for (float v : a) w.put(v);
+// The village body holds practices [0, kFirstPractices); the appendix the rest.
+constexpr uint32_t kFirstBits = (1u << kFirstPractices) - 1u;
+void put_f(ByteWriter &w, const std::array<float, kPractices> &a, int from, int to) {
+    for (int i = from; i < to; ++i) w.put(a[static_cast<size_t>(i)]);
 }
-bool get_f(ByteReader &r, std::array<float, kPractices> &a) {
-    for (float &v : a)
-        if (!r.get(v) || !std::isfinite(v) || v < 0.0f || v > 1.5f) return false;
+bool get_f(ByteReader &r, std::array<float, kPractices> &a, int from, int to, float most = 1.5f) {
+    for (int i = from; i < to; ++i) {
+        float &v = a[static_cast<size_t>(i)];
+        if (!r.get(v) || !std::isfinite(v) || v < 0.0f || v > most) return false;
+    }
     return true;
 }
 }  // namespace
 
 void GroupCulture::save(ByteWriter &w) const {
-    put_f(w, use);
-    put_f(w, heard);
-    put_f(w, need);
-    for (int32_t v : from) w.put(v);
-    w.put(known);
-    w.put(stone);
+    put_f(w, use, 0, kFirstPractices);
+    put_f(w, heard, 0, kFirstPractices);
+    put_f(w, need, 0, kFirstPractices);
+    for (int i = 0; i < kFirstPractices; ++i) w.put(from[static_cast<size_t>(i)]);
+    w.put(known & kFirstBits);
+    w.put(stone & kFirstBits);
     w.put(war_hands);
     w.put(war_lost);
     w.put(tribute);
@@ -99,26 +116,77 @@ void GroupCulture::save(ByteWriter &w) const {
 }
 
 bool GroupCulture::load(ByteReader &r) {
-    if (!get_f(r, use) || !get_f(r, heard)) return false;
-    for (float &v : need)
-        if (!r.get(v) || !std::isfinite(v) || v < 0.0f || v > 100.0f) return false;
-    for (int32_t &v : from)
-        if (!r.get(v)) return false;
-    return r.get(known) && known < (1u << kPractices) && r.get(stone) && stone < (1u << kPractices) &&
+    if (!get_f(r, use, 0, kFirstPractices) || !get_f(r, heard, 0, kFirstPractices) ||
+        !get_f(r, need, 0, kFirstPractices, 100.0f))
+        return false;
+    for (int i = 0; i < kFirstPractices; ++i)
+        if (!r.get(from[static_cast<size_t>(i)])) return false;
+    return r.get(known) && known <= kFirstBits && r.get(stone) && stone <= kFirstBits &&
            get_finite(r, war_hands) && get_finite(r, war_lost) && get_finite(r, tribute) && get_finite(r, given) &&
            get_finite(r, seat_days);
 }
+
+void GroupCulture::save_more(ByteWriter &w) const {
+    put_f(w, use, kFirstPractices, kPractices);
+    put_f(w, heard, kFirstPractices, kPractices);
+    put_f(w, need, kFirstPractices, kPractices);
+    for (int i = kFirstPractices; i < kPractices; ++i) w.put(from[static_cast<size_t>(i)]);
+    w.put(known >> kFirstPractices);
+    w.put(stone >> kFirstPractices);
+}
+
+bool GroupCulture::load_more(ByteReader &r) {
+    uint32_t k = 0, st = 0;
+    if (!get_f(r, use, kFirstPractices, kPractices) || !get_f(r, heard, kFirstPractices, kPractices) ||
+        !get_f(r, need, kFirstPractices, kPractices, 100.0f))
+        return false;
+    for (int i = kFirstPractices; i < kPractices; ++i)
+        if (!r.get(from[static_cast<size_t>(i)])) return false;
+    if (!r.get(k) || !r.get(st) || k >= (1u << (kPractices - kFirstPractices)) ||
+        st >= (1u << (kPractices - kFirstPractices)))
+        return false;
+    known = (known & kFirstBits) | (k << kFirstPractices);
+    stone = (stone & kFirstBits) | (st << kFirstPractices);
+    return true;
+}
+
+bool PeopleCulture::load_practices(ByteReader &r, int from, int to) {
+    for (int i = from; i < to; ++i)
+        if (!r.get_string(word[static_cast<size_t>(i)], 64)) return false;
+    for (int i = from; i < to; ++i)
+        if (!r.get(word_from[static_cast<size_t>(i)])) return false;
+    for (int i = from; i < to; ++i)
+        if (!r.get(practice_record[static_cast<size_t>(i)])) return false;
+    for (int i = from; i < to; ++i)
+        if (!get_finite(r, practice_since[static_cast<size_t>(i)])) return false;
+    for (int i = from; i < to; ++i)
+        if (!r.get(learned_from[static_cast<size_t>(i)])) return false;
+    for (int i = from; i < to; ++i)
+        if (!get_finite(r, practice_faded[static_cast<size_t>(i)])) return false;
+    return true;
+}
+
+void PeopleCulture::save_more(ByteWriter &w) const {
+    for (int i = kFirstPractices; i < kPractices; ++i) w.put_string(word[static_cast<size_t>(i)]);
+    for (int i = kFirstPractices; i < kPractices; ++i) w.put(word_from[static_cast<size_t>(i)]);
+    for (int i = kFirstPractices; i < kPractices; ++i) w.put(practice_record[static_cast<size_t>(i)]);
+    for (int i = kFirstPractices; i < kPractices; ++i) w.put(practice_since[static_cast<size_t>(i)]);
+    for (int i = kFirstPractices; i < kPractices; ++i) w.put(learned_from[static_cast<size_t>(i)]);
+    for (int i = kFirstPractices; i < kPractices; ++i) w.put(practice_faded[static_cast<size_t>(i)]);
+}
+
+bool PeopleCulture::load_more(ByteReader &r) { return load_practices(r, kFirstPractices, kPractices); }
 
 void PeopleCulture::save(ByteWriter &w) const {
     for (float v : belief) w.put(v);
     for (int32_t v : belief_record) w.put(v);
     for (double v : belief_since) w.put(v);
-    for (const std::string &s : word) w.put_string(s);
-    for (int32_t v : word_from) w.put(v);
-    for (int32_t v : practice_record) w.put(v);
-    for (double v : practice_since) w.put(v);
-    for (int32_t v : learned_from) w.put(v);
-    for (double v : practice_faded) w.put(v);
+    for (int i = 0; i < kFirstPractices; ++i) w.put_string(word[static_cast<size_t>(i)]);
+    for (int i = 0; i < kFirstPractices; ++i) w.put(word_from[static_cast<size_t>(i)]);
+    for (int i = 0; i < kFirstPractices; ++i) w.put(practice_record[static_cast<size_t>(i)]);
+    for (int i = 0; i < kFirstPractices; ++i) w.put(practice_since[static_cast<size_t>(i)]);
+    for (int i = 0; i < kFirstPractices; ++i) w.put(learned_from[static_cast<size_t>(i)]);
+    for (int i = 0; i < kFirstPractices; ++i) w.put(practice_faded[static_cast<size_t>(i)]);
     w.put(coordination);
     w.put(hierarchy);
     w.put(static_cast<int32_t>(polity));
@@ -140,18 +208,7 @@ bool PeopleCulture::load(ByteReader &r) {
         if (!r.get(v)) return false;
     for (double &v : belief_since)
         if (!get_finite(r, v)) return false;
-    for (std::string &s : word)
-        if (!r.get_string(s, 64)) return false;
-    for (int32_t &v : word_from)
-        if (!r.get(v)) return false;
-    for (int32_t &v : practice_record)
-        if (!r.get(v)) return false;
-    for (double &v : practice_since)
-        if (!get_finite(r, v)) return false;
-    for (int32_t &v : learned_from)
-        if (!r.get(v)) return false;
-    for (double &v : practice_faded)
-        if (!get_finite(r, v)) return false;
+    if (!load_practices(r, 0, kFirstPractices)) return false;
     int32_t pol = 0;
     if (!get_finite(r, coordination) || !get_finite(r, hierarchy) || !r.get(pol) || pol < 0 || pol > kLastPolity ||
         !r.get(seat) || !get_finite(r, tension) || !r.get(polity_record) || !get_finite(r, polity_since) ||
@@ -291,16 +348,82 @@ std::string village_words(int n) { return n == 1 ? std::string("one village") : 
 // --- Effects on the people's work ---------------------------------------------------------------------
 
 namespace {
+// Metal working pays as far as the village had the metal last year.
+double metal(const Group &g, int p) {
+    const int k = p == kIronWork ? economy::kIron : economy::kCopper;
+    return g.culture.use[p] * mineral_share(g, k);
+}
+
+// How far a cell is upland or steep ground, where terraces hold the soil, 0 to 1.
+double terrace_ground(SocietyWorld &world, int cell) {
+    const double h = world.height_m(cell);
+    const double steep = world.slope_m_per_km(cell);
+    return std::clamp(std::max((h - kUplandFrom) / kUplandFrom, (steep - kSteepFrom) / kSteepFrom), 0.0, 1.0);
+}
+
 double cell_land(SocietyWorld &world, const Group &g, int cell) {
     const LandYield &y = world.land(cell);
     double k = y.for_way(g.way);
     if (g.way == Way::Farming && k > 0.0) {
         const double fields = y.fields / std::max(1e-9, y.farm());
-        k *= 1.0 + (y.river ? kCanalLand * g.culture.use[kCanals] : 0.0) + kPloughLand * g.culture.use[kPlough] * fields;
+        k *= 1.0 + (y.river ? kCanalLand * g.culture.use[kCanals] : 0.0) + kPloughLand * g.culture.use[kPlough] * fields +
+             (kIronForest * metal(g, kIronWork) * economy::forest_index(y.rain_mm, y.temp_c) +
+              kTerraceFields * g.culture.use[kTerraces] * terrace_ground(world, cell)) * fields;
     }
     return k;
 }
 }  // namespace
+
+double pottery_spoil(const Group &g) { return 1.0 - kPotterySpoil * g.culture.use[kPottery]; }
+double timber_tools(const Group &g) { return 1.0 + kCopperTimber * metal(g, kCopperWork) + kIronTimber * metal(g, kIronWork); }
+double needs_timber(const Group &g) { return 1.0 - kMasonryTimber * g.culture.use[kMasonry]; }
+double needs_fiber(const Group &g) { return 1.0 - kWeavingFiber * g.culture.use[kWeaving]; }
+
+double cart_share(const Society &s, const TradeLink &l) {
+    const Group *a = s.group(l.a), *b = s.group(l.b);
+    if (!a || !b) return 0.0;
+    return std::min(a->culture.use[kWheel], b->culture.use[kWheel]);
+}
+
+void sync_roads(Society &s, SocietyWorld &world) {
+    if (world.road_count() == s.roads.size()) return;
+    std::vector<int32_t> cells;
+    cells.reserve(s.roads.size());
+    for (const Society::Road &r : s.roads) cells.push_back(r.cell);
+    world.set_roads(cells);
+}
+
+}  // namespace detail
+
+bool GroupCulture::teach(int p, int32_t people) {
+    if (!culture::teachable(p)) return false;
+    const bool fresh = !knows(p);
+    uint32_t bits = 1u << p;  // p and everything under it (bronze: copper working, then pottery)
+    for (uint32_t before = 0; before != bits;) {
+        before = bits;
+        for (int q = 0; q < culture::kPractices; ++q)
+            if ((bits >> q) & 1u) bits |= culture::requires_known(q);
+    }
+    for (int q = 0; q < culture::kPractices; ++q) {
+        if (!((bits >> q) & 1u) || knows(q)) continue;
+        known |= 1u << q;
+        from[static_cast<size_t>(q)] = people;
+        heard[static_cast<size_t>(q)] = 1.0f;
+    }
+    return fresh;
+}
+
+namespace detail {
+
+const std::vector<uint16_t> &first_use_bits(Society &s, int cells) {
+    if (s.first_use_bits.size() != static_cast<size_t>(std::max(cells, 0)) || s.first_use_bits_count != s.first_uses.size()) {
+        s.first_use_bits.assign(static_cast<size_t>(std::max(cells, 0)), 0);
+        for (const Society::FirstUse &f : s.first_uses)
+            if (f.cell >= 0 && f.cell < cells) s.first_use_bits[static_cast<size_t>(f.cell)] |= static_cast<uint16_t>(1u << f.practice);
+        s.first_use_bits_count = s.first_uses.size();
+    }
+    return s.first_use_bits;
+}
 
 double culture_land(SocietyWorld &world, const Group &g) {
     // Towns and Cities: a settlement's footprint is its land, every cell of it.
@@ -310,7 +433,9 @@ double culture_land(SocietyWorld &world, const Group &g) {
 }
 
 double culture_labour(const Group &g) {
-    return g.way == Way::Farming ? 1.0 + kPloughLabour * g.culture.use[kPlough] : 1.0;
+    return g.way == Way::Farming ? 1.0 + kPloughLabour * g.culture.use[kPlough] + kCopperLabour * metal(g, kCopperWork) +
+                                       kBronzeLabour * metal(g, kBronze)
+                                 : 1.0;
 }
 
 double hands_free(const Group &g) { return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands); }
@@ -336,8 +461,10 @@ double granary_room(const Group &g) {
 void carry_culture(const Group &from, Group &to) {
     to.culture = from.culture;
     // Habits travel with the migrants; built works stay with the place.
-    for (const int p : {kGranaries, kPlough, kDrying}) to.culture.use[p] = f01(from.culture.use[p] * kCarryHabit);
-    to.culture.use[kCanals] = to.culture.use[kPalisades] = 0.0f;
+    for (const int p : {kGranaries, kPlough, kDrying, kPottery, kWeaving, kCopperWork, kBronze, kIronWork, kWheel})
+        to.culture.use[p] = f01(from.culture.use[p] * kCarryHabit);
+    // Built works stay with the place: canals, palisades, roads, dressed stone and terraces.
+    for (const int p : {kCanals, kPalisades, kRoads, kMasonry, kTerraces}) to.culture.use[p] = 0.0f;
     to.culture.stone = 0;
     for (float &n : to.culture.need) n *= 0.5f;
     to.culture.war_hands = to.culture.war_lost = to.culture.tribute = to.culture.given = 0.0;
@@ -345,7 +472,7 @@ void carry_culture(const Group &from, Group &to) {
 }
 
 void leave_works(Group &g) {
-    g.culture.use[kCanals] = g.culture.use[kPalisades] = 0.0f;
+    for (const int p : {kCanals, kPalisades, kRoads, kMasonry, kTerraces}) g.culture.use[p] = 0.0f;
     g.culture.stone = 0;
 }
 
@@ -393,12 +520,17 @@ void new_people_culture(Ctx &x, int32_t from, int32_t to) {
 // --- War and raids ----------------------------------------------------------------------------------
 
 double war_muster(const Society &s, const Group &g) {
-    return 1.0 + kMuster * coordination_of(s, g.people) + 0.25 * g.culture.use[kPalisades];
+    return 1.0 + kMuster * coordination_of(s, g.people) + 0.25 * g.culture.use[kPalisades] +
+           kBronzeMuster * metal(g, kBronze) + kIronMuster * metal(g, kIronWork);
 }
 
-double war_shield(const Group &g) { return 1.0 - kPalisadeWar * g.culture.use[kPalisades]; }
-double raid_take_shield(const Group &g) { return 1.0 - kPalisadeRaid * g.culture.use[kPalisades]; }
-double raid_kill_shield(const Group &g) { return 1.0 - kPalisadeKill * g.culture.use[kPalisades]; }
+// Dressed stone makes the walls hold better (masonry adds to the palisade's share, never past 90%).
+double wall_of(const Group &g, double base) {
+    return std::min(0.9, base * g.culture.use[kPalisades] * (1.0 + kMasonryWall / std::max(0.05, base) * g.culture.use[kMasonry]));
+}
+double war_shield(const Group &g) { return 1.0 - wall_of(g, kPalisadeWar); }
+double raid_take_shield(const Group &g) { return 1.0 - wall_of(g, kPalisadeRaid); }
+double raid_kill_shield(const Group &g) { return 1.0 - wall_of(g, kPalisadeKill); }
 
 double raid_reluctance(const Society &s, int32_t raider, int32_t target) {
     const Contact *c = find_contact(s, raider, target);
@@ -573,7 +705,15 @@ struct Year {
     std::vector<uint8_t> livestock;   // per group index: oxen within reach
     std::map<int32_t, double> threat; // per people: how near the last raid or war (0 to 1)
     std::vector<uint8_t> border;      // per group index: linked to a village of another people
+    std::vector<uint8_t> busy;        // per group index: goods passed overland along one of its links this year
 };
+
+double share(const Group &g, int k) { return mineral_share(g, k); }
+double forest_at(const LandYield &y) { return economy::forest_index(y.rain_mm, y.temp_c); }
+// A smith's trade wants a steady supply: from kMetalFrom of the village's want
+// of the metal (its own diggings or trade), full at kMetalFull.
+double metal_fit(double share) { return std::clamp((share - kMetalFrom) / (kMetalFull - kMetalFrom), 0.0, 1.0); }
+double settled_size(const Group &g) { return std::clamp(g.population / (2.0 * kMasonryVillage), 0.0, 1.0); }
 
 double fit_of(Ctx &x, const Group &g, int p, const Year &yr) {
     const LandYield &y = x.world.land(g.cell);
@@ -602,15 +742,64 @@ double fit_of(Ctx &x, const Group &g, int p, const Year &yr) {
             const auto parts = food_parts(y, g.way, false);
             return std::clamp(3.0 * parts[economy::kFish], 0.0, 1.0) * (1.0 - 0.6 * g.econ.salt_met);
         }
+        // Clay is everywhere a village settles, and best by water.
+        case kPottery:
+            return (g.way == Way::Farming ? 1.0 : g.way == Way::Herding ? 0.3 : 0.6) *
+                   (y.river || y.lake_shore ? 1.0 : 0.75);
+        // Fibre to hand, or wool, and cold winters to clothe.
+        case kWeaving:
+            return std::clamp(0.3 + economy::fiber_index(y.rain_mm, y.temp_c) + (g.way == Way::Herding ? 0.3 : 0.0) +
+                                  (y.temp_c < 8.0 ? 0.2 : 0.0),
+                              0.0, 1.0);
+        case kCopperWork: {
+            return metal_fit(share(g, economy::kCopper));
+        }
+        case kBronze: {
+            const double alloy = std::min(share(g, economy::kCopper), std::max(share(g, economy::kLead), share(g, economy::kSulfur)));
+            return metal_fit(alloy);
+        }
+        case kIronWork: {
+            const double fe = share(g, economy::kIron);
+            const bool fuel = share(g, economy::kCoal) > 0.0 || (g.econ.timber_met >= 0.8 && forest_at(y) >= 0.3);
+            return fuel ? metal_fit(fe) : 0.0;
+        }
+        // Carts want open, level ground.
+        case kWheel: {
+            if (g.way == Way::Foraging) return 0.0;
+            const double way = g.way == Way::Farming ? 1.0 : 0.8;
+            return way * (1.0 - 0.6 * forest_at(y)) * (1.0 - std::clamp(x.world.slope_m_per_km(g.cell) / 25.0, 0.0, 0.8));
+        }
+        case kRoads: {
+            const int32_t i = g.id >= 0 && g.id < static_cast<int32_t>(yr.at.size()) ? yr.at[static_cast<size_t>(g.id)] : -1;
+            return g.way == Way::Farming && i >= 0 && yr.busy[static_cast<size_t>(i)] ? 1.0 : 0.0;
+        }
+        // Stone pays in a big village, more where timber is short or the ground is stony.
+        case kMasonry:
+            return g.way == Way::Farming && g.population >= 0.5 * kMasonryVillage
+                       ? settled_size(g) * std::clamp(0.5 + 0.5 * (1.0 - forest_at(y)) + 0.3 * (1.0 - g.econ.timber_met), 0.0, 1.0)
+                       : 0.0;
+        case kTerraces:
+            return g.way == Way::Farming && y.fields > 0.0 ? terrace_ground(x.world, g.cell) : 0.0;
     }
     return 0.0;
 }
 
 // What lets them practise what fits: hands enough for works, oxen for the plough.
 double gate_of(Ctx &x, const Group &g, int p, size_t i, const Year &yr) {
+    const uint32_t needs = requires_known(p);
+    if ((g.culture.known & needs) != needs) return 0.0;
     switch (p) {
         case kCanals: return std::clamp((coordination_of(x.s, g.people) - kWorksFrom) / (kWorksFull - kWorksFrom), 0.0, 1.0);
         case kPlough: return yr.livestock[i] || g.culture.use[kPlough] >= kUsed ? 1.0 : 0.0;
+        // A kiln needs fuel.
+        case kPottery: return std::clamp(g.econ.timber_met + 2.0 * share(g, economy::kCoal), 0.0, 1.0);
+        // Iron wants digging: miners who know how to follow a bed underground.
+        case kIronWork:
+            return g.culture.stone != 0 || g.culture.knows(kCanals) || g.culture.knows(kPlough) || g.culture.knows(kMasonry) ? 1.0 : 0.0;
+        case kWheel: return yr.livestock[i] || g.culture.use[kPlough] >= kUsed || g.culture.use[kWheel] >= kUsed ? 1.0 : 0.0;
+        // Roads and dressed stone take hands no single village gives.
+        case kRoads: return std::clamp((coordination_of(x.s, g.people) - kWorksFrom) / (kWorksFull - kWorksFrom), 0.0, 1.0);
+        case kMasonry: return std::clamp((coordination_of(x.s, g.people) - 0.1) / 0.3, 0.0, 1.0);
         default: return 1.0;
     }
 }
@@ -631,6 +820,17 @@ std::string fade_words(Ctx &x, const Group &g, int p, double fit, double gate) {
         case kDrying:
             return g.econ.salt_met > 0.5 ? std::string("Salt now keeps their fish: the racks stand empty.")
                                          : std::string("Little fish comes in any more.");
+        case kPottery: return "Their kilns went cold: no fuel to fire them.";
+        case kWeaving: return "Little fibre or wool comes to the looms any more.";
+        case kCopperWork: return "No copper comes to their smiths any more.";
+        case kBronze: return "The second ore that made their bronze no longer comes.";
+        case kIronWork: return "No iron, or no fuel to smelt it, comes to their smiths any more.";
+        case kWheel: return "No oxen to draw the carts, or no open ground to roll them.";
+        case kRoads:
+            return gate <= 0.0 ? std::string("Too few hands work together any more to mend the roads.")
+                               : std::string("Goods no longer pass along their ways: the roads grow over.");
+        case kMasonry: return "Their great villages have shrunk: no one dresses stone any more.";
+        case kTerraces: return "They no longer farm the hills.";
     }
     (void)x;
     return "";
@@ -647,6 +847,15 @@ std::string invent_words(Ctx &x, const Group &g, int p) {
         case kPlough: return "Herders' oxen beside their fields, and more land than hands to work it.";
         case kPalisades: return "Raiders and war came to their villages.";
         case kDrying: return "Fish rotted before the lean season, and they had little salt to keep it.";
+        case kPottery: return "Grain and food spoiled in baskets and pits: they learned to fire clay hard enough to keep it.";
+        case kWeaving: return "Short of cloth and rope, they learned to set the threads on a frame.";
+        case kCopperWork: return "Green stone in a kiln's heat ran as metal: their potters' fires taught them to smelt.";
+        case kBronze: return "Copper smelted with a second ore came out harder: their smiths kept the mixture.";
+        case kIronWork: return "Their smiths and miners worked the red rock in charcoal fires until it gave iron.";
+        case kWheel: return "Loads carried far on backs and in sledges: a rolling log taught them the wheel.";
+        case kRoads: return std::string("Goods pass along their ways every year, and enough villages work together to build a road.");
+        case kMasonry: return "A great village short of timber: they learned to cut and set stone.";
+        case kTerraces: return std::string(y.fields > 0.0 ? "Hungry years on thin hill soil" : "Thin hill soil") + ": they walled the slopes to hold it.";
     }
     return "";
 }
@@ -659,6 +868,15 @@ std::string fits_words(Ctx &x, const Group &g, int p) {
         case kPlough: return "they have fields to plough and oxen within reach";
         case kPalisades: return "raiders and war have come near them too";
         case kDrying: return "they live on fish and have little salt";
+        case kPottery: return "they live settled, with clay and fuel to hand";
+        case kWeaving: return "they have fibre or wool to spin";
+        case kCopperWork: return "copper comes to them, and their kilns are hot enough";
+        case kBronze: return "their smiths work copper, and a second ore comes to them";
+        case kIronWork: return "iron and fuel come to them";
+        case kWheel: return "they have oxen and open ground";
+        case kRoads: return "goods pass along their ways, and their villages work together";
+        case kMasonry: return "their village is great and stone is to hand";
+        case kTerraces: return y.fields > 0.0 ? "they farm high or steep ground" : "they live on high ground";
     }
     return "";
 }
@@ -682,7 +900,9 @@ void tell_practice(Ctx &x, People &pp, int p, const Group &g) {
         }
     }
     static const char *verbs[kPractices] = {"build raised granaries", "dig canals and flood banks", "take up the plough",
-                                            "raise palisades", "dry their fish on racks"};
+                                            "raise palisades", "dry their fish on racks", "fire pots in kilns",
+                                            "weave on looms", "work copper", "cast bronze", "smelt iron",
+                                            "build carts", "build roads", "build in dressed stone", "terrace the hills"};
     RecordEntry e;
     e.years = x.now;
     e.kind = RecordKind::Culture;
@@ -704,13 +924,48 @@ void tell_practice(Ctx &x, People &pp, int p, const Group &g) {
     e.has_place = true;
     e.place = x.world.grid().center(g.cell);
     e.people = pp.id;
+    // First of its kind: a capability they worked out themselves gets a voice
+    // from the place, and the record can take the player there. It counts
+    // against the season's few new voices (chronicles::kPerSeason).
+    const auto said_now = std::count_if(s.voices.begin(), s.voices.end(), [&](const Voice &v) { return v.years == x.now; });
+    if (own && p >= kFirstPractices && said_now < chronicles::kPerSeason) {
+        static const char *said[kPractices] = {
+            "", "", "", "", "",
+            "The pots from the new kiln ring when struck. The grain in them stays dry all winter.",
+            "My mother's loom makes in a month the cloth we used to twist in a year.",
+            "We put the green stone in the hottest kiln, and it ran out red. Copper: its edge bites the wood.",
+            "Mix the ores, and the metal comes out hard as stone and bright as the sun.",
+            "Iron from the red rock: an axe of it fells an oak in a morning.",
+            "Two oxen and a cart carry what ten of us could, and it rolls all day.",
+            "We laid stones along the way to the river villages: no more mud to the knees.",
+            "This wall will stand when our grandchildren's grandchildren are old.",
+            "We built the hill into steps, and the rain no longer carries the soil away.",
+        };
+        Voice v;
+        v.id = s.next_voice++;
+        v.years = x.now;
+        v.people = pp.id;
+        v.group = g.id;
+        v.place = e.place;
+        v.where = g.place;
+        v.role = VoiceRole::Elder;
+        v.topic = VoiceTopic::Trade;
+        v.speaker = person_name(x.world.seed(), key_of(x.world.seed(), 0xCA9, static_cast<uint64_t>(g.id), static_cast<uint64_t>(p)));
+        v.text = said[p];
+        v.truth = e.text;
+        e.next = v.text + "   /   " + v.speaker + ", an elder at " + g.place;
+        s.voices.push_back(std::move(v));
+        if (s.voices.size() > chronicles::kKept) s.voices.erase(s.voices.begin());
+    }
     c.practice_record[p] = s.add(e).id;
     notify(x, kInterruptCulture, e.title, true, e.place, -1);
 }
 
 void tell_fade(Ctx &x, People &pp, int p, const std::string &why, const Vec3 &where) {
     PeopleCulture &c = pp.culture;
-    static const char *what[kPractices] = {"granaries", "canals", "ploughs", "palisades", "drying racks"};
+    static const char *what[kPractices] = {"granaries", "canals", "ploughs", "palisades", "drying racks", "kilns",
+                                           "looms", "copper smithies", "bronze foundries", "iron smithies", "carts",
+                                           "roads", "stone works", "terraces"};
     RecordEntry e;
     e.years = x.now;
     e.kind = RecordKind::Culture;
@@ -799,10 +1054,12 @@ void yearly_culture(Ctx &x) {
     struct Edge {
         size_t a, b;
         bool traded;
+        const TradeLink *link;
     };
     std::vector<Edge> edges;
     yr.livestock.assign(s.groups.size(), 0);
     yr.border.assign(s.groups.size(), 0);
+    yr.busy.assign(s.groups.size(), 0);
     for (size_t i = 0; i < s.groups.size(); ++i)
         yr.livestock[i] = s.groups[i].way == Way::Herding || s.groups[i].econ.year.in[economy::kLivestock] > 0.0;
     for (const TradeLink &l : s.links) {
@@ -811,7 +1068,8 @@ void yearly_culture(Ctx &x) {
         const size_t ia = static_cast<size_t>(a - s.groups.data()), ib = static_cast<size_t>(b - s.groups.data());
         if (a->people != b->people) yr.border[ia] = yr.border[ib] = 1;  // open or closed: the border is there
         if (!link_closed(x, l, &yr.at).empty()) continue;
-        edges.push_back({ia, ib, yr.traded.count({std::min(l.a, l.b), std::max(l.a, l.b)}) > 0});
+        edges.push_back({ia, ib, yr.traded.count({std::min(l.a, l.b), std::max(l.a, l.b)}) > 0, &l});
+        if (edges.back().traded && l.land > 0.0 && a->people == b->people) yr.busy[ia] = yr.busy[ib] = 1;
         if (a->way == Way::Herding) yr.livestock[ib] = 1;
         if (b->way == Way::Herding) yr.livestock[ia] = 1;
     }
@@ -837,6 +1095,25 @@ void yearly_culture(Ctx &x) {
             gc.need[kPlough] += static_cast<float>(0.2 + 0.8 * std::max(0.0, 1.0 - crowding(world, g)));
         if (x.now - g.raided_years < 1.01) gc.need[kPalisades] += 0.2f;  // (the raid itself added more)
         if (fit_of(x, g, kDrying, yr) > 0.0) gc.need[kDrying] += static_cast<float>(4.0 * g.econ.year.spoiled[economy::kFish] / n);
+        // Capabilities You Can See: what each new capability's need grows from.
+        gc.need[kPottery] += static_cast<float>(2.0 * (g.econ.year.spoiled[economy::kGrain] + g.econ.year.spoiled[economy::kWild]) / n);
+        gc.need[kWeaving] += static_cast<float>(1.2 * (1.0 - g.econ.fiber_met) + (y.temp_c < 5.0 ? 0.1 : 0.0));
+        gc.need[kCopperWork] += static_cast<float>(0.3 * share(g, economy::kCopper));
+        gc.need[kBronze] += static_cast<float>(0.3 * g.culture.use[kCopperWork] *
+                                               std::min(share(g, economy::kCopper), std::max(share(g, economy::kLead), share(g, economy::kSulfur))) * 2.0);
+        gc.need[kIronWork] += static_cast<float>(0.3 * share(g, economy::kIron));
+        {
+            double sent = 0.0;
+            for (int k = 0; k < economy::kTradeGoods; ++k) sent += g.econ.last.out[k];
+            gc.need[kWheel] += static_cast<float>(std::min(0.3, 3.0 * sent / n) + (yr.livestock[i] && g.way == Way::Farming ? 0.05 : 0.0));
+        }
+        if (yr.busy[i]) gc.need[kRoads] += static_cast<float>(0.3 * (0.3 + coordination_of(s, g.people)));
+        if (g.way == Way::Farming && g.population >= 0.5 * kMasonryVillage)
+            gc.need[kMasonry] += static_cast<float>(settled_size(g) * (0.3 * (1.0 - g.econ.timber_met) + 0.1 * (1.0 - forest_at(y))));
+        if (g.way == Way::Farming) {
+            const double ground = terrace_ground(world, g.cell);
+            gc.need[kTerraces] += static_cast<float>(ground * (0.4 * std::clamp(crowding(world, g) - 0.8, 0.0, 1.0) + (g.econ.hungry_year ? 0.3 : 0.0)));
+        }
         for (float &v : gc.need) v = std::min(v, 5.0f);
     }
     // Hearing: a year of a neighbour's practice along an open link.
@@ -873,7 +1150,8 @@ void yearly_culture(Ctx &x) {
         for (int p = 0; p < kPractices; ++p) {
             const double fit = fit_of(x, g, p, yr);
             const double gate = gate_of(x, g, p, i, yr);
-            if (!gc.knows(p) && fit > 0.2) {
+            const uint32_t rests_on = requires_known(p);
+            if (!gc.knows(p) && fit > 0.2 && (gc.known & rests_on) == rests_on) {
                 const double threshold = kInvent + 0.5 * unit(key_of(world.seed(), 0xC1A, static_cast<uint64_t>(g.id), static_cast<uint64_t>(p)));
                 if (gc.need[p] >= threshold) {
                     gc.known |= 1u << p;
@@ -894,6 +1172,16 @@ void yearly_culture(Ctx &x) {
                 else gc.stone &= ~(1u << p);
             }
         }
+        // Where each capability was first used: the knowledge view's fronts.
+        if (g.cell >= 0 && g.cell < world.grid().cell_count()) {
+            const std::vector<uint16_t> &bits = first_use_bits(s, world.grid().cell_count());
+            for (int p = 0; p < kPractices; ++p) {
+                if (!gc.uses(p) || ((bits[static_cast<size_t>(g.cell)] >> p) & 1u) || s.first_uses.size() >= Society::kMaxFirstUses) continue;
+                s.first_uses.push_back({g.cell, g.people, static_cast<int16_t>(p), static_cast<float>(x.now)});
+                s.first_use_bits[static_cast<size_t>(g.cell)] |= static_cast<uint16_t>(1u << p);
+                s.first_use_bits_count = s.first_uses.size();
+            }
+        }
         // Palisades take timber to keep.
         if (gc.use[kPalisades] > 0.0f && !((gc.stone >> kPalisades) & 1u)) {
             const double want = kPalisadeTimber * economy::kNeedTimber * g.population * gc.use[kPalisades];
@@ -901,6 +1189,36 @@ void yearly_culture(Ctx &x) {
             g.econ.stock[economy::kTimber] -= take;
             g.econ.year.used[economy::kTimber] += take;
         }
+    }
+
+    // Roads: villages of one people that both build roads lay one along the
+    // busy way between them, a few dozen cells a year at most for each people.
+    {
+        const int cells = world.grid().cell_count();
+        if (s.road_at.size() != static_cast<size_t>(cells) || s.road_at_count != s.roads.size()) {
+            s.road_at.assign(static_cast<size_t>(cells), 0);
+            for (const Society::Road &r : s.roads) s.road_at[static_cast<size_t>(r.cell)] = 1;
+            s.road_at_count = s.roads.size();
+        }
+        std::map<int32_t, int> laid;
+        for (const Edge &e : edges) {
+            const Group &a = s.groups[e.a], &b = s.groups[e.b];
+            if (!e.traded || a.people != b.people || !a.culture.uses(kRoads) || !b.culture.uses(kRoads)) continue;
+            const TradeLink &l = *e.link;
+            int &n = laid[a.people];
+            for (size_t k = 0; k < l.path.size() && n < kRoadCellsPerYear; ++k) {
+                const int32_t c = l.path[k];
+                // Over land only: a road ends at the water.
+                const bool land_step = (k < l.modes.size() && l.modes[k] == TravelMode::Land) ||
+                                       (k > 0 && k - 1 < l.modes.size() && l.modes[k - 1] == TravelMode::Land);
+                if (c < 0 || c >= cells || !land_step || s.road_at[static_cast<size_t>(c)]) continue;
+                s.road_at[static_cast<size_t>(c)] = 1;
+                s.roads.push_back({c, a.people, static_cast<float>(x.now)});
+                s.road_at_count = s.roads.size();
+                ++n;
+            }
+        }
+        sync_roads(s, world);
     }
 
     // Each people: what its villages practise, believe, and how they coordinate.

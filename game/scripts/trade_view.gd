@@ -51,6 +51,12 @@ var _river_transfers_lod1: MultiMeshInstance3D
 var _passage_key := 0
 var _wagons: MultiMeshInstance3D  # trade wagons along open land roads (LOD0)
 var _wagons_lod1: MultiMeshInstance3D
+# Capabilities You Can See: where the villages at both ends do not cart their loads (the wheel),
+# goods go by pack train (a travois), never on a wheeled wagon.
+var _packs: MultiMeshInstance3D
+var _packs_lod1: MultiMeshInstance3D
+var _packs_bounds := AABB()
+var _packs_sent := false  # set_trade_pack_meshes waits for the sim
 var drive := -1.0                 # sprint 13 captures: the boats' step a frame while paused (-1: follow time)
 var _dots: MultiMeshInstance3D
 var _key := ""
@@ -189,6 +195,17 @@ func setup(main_node: Node, society_view: Node) -> void:
 		_wagons.multimesh.instance_count = 0
 		_wagons_lod1.multimesh.instance_count = 0
 	_wagon_bounds = AssetClearance.lod_bounds(_wagons, _wagons_lod1)
+	var pack0: Mesh = SceneryAssets.mesh("vehicles/travois/LOD0")
+	if pack0 != null:
+		var pack1: Mesh = SceneryAssets.mesh("vehicles/travois/LOD1")
+		_packs = _multimesh("TradePacks", pack0)
+		_packs_lod1 = _multimesh("TradePacksLOD1", pack1 if pack1 != null else pack0)
+		for node in [_packs, _packs_lod1]:
+			node.multimesh.instance_count = 0
+			node.multimesh.use_colors = false
+			node.multimesh.use_custom_data = true
+			node.material_override = SceneryAssets.material(main, 5)
+		_packs_bounds = AssetClearance.lod_bounds(_packs, _packs_lod1)
 	_set_ranges()
 
 
@@ -233,6 +250,7 @@ func _set_ranges() -> void:
 		[_river_landings, _river_landings_lod1, LANDING_BANDS],
 		[_river_transfers, _river_transfers_lod1, LANDING_BANDS],
 		[_wagons, _wagons_lod1, WAGON_BANDS],
+		[_packs, _packs_lod1, WAGON_BANDS],
 	]:
 		var n0: MultiMeshInstance3D = pair[0]
 		var n1: MultiMeshInstance3D = pair[1]
@@ -357,6 +375,10 @@ func clear() -> void:
 	if _wagons_lod1 != null:
 		_wagons_lod1.multimesh.instance_count = 0
 		_wagons_lod1.visible = false
+	for node in [_packs, _packs_lod1]:
+		if node != null:
+			node.multimesh.instance_count = 0
+			node.visible = false
 
 
 func set_routes_visible(show: bool) -> void:
@@ -512,7 +534,7 @@ func _process(delta: float) -> void:
 func _move(delta: float) -> void:
 	if not view.visible or _pair_count == 0 or view.zoom_band() == 2:
 		_last_move_phase = -1.0
-		for node in [_boats, _boats_lod1, _wakes, _dots, _skiffs, _skiffs_lod1, _skiff_wakes, _wagons, _wagons_lod1]:
+		for node in [_boats, _boats_lod1, _wakes, _dots, _skiffs, _skiffs_lod1, _skiff_wakes, _wagons, _wagons_lod1, _packs, _packs_lod1]:
 			if node != null:
 				node.multimesh.instance_count = 0
 				node.visible = false
@@ -545,6 +567,10 @@ func _move(delta: float) -> void:
 	var planes: Array[Plane] = main.rig.frustum() if cam != null else []
 	var sea_r: float = 1.0 + float(main.state.get("params", {}).get("ocean_level_m", 0.0)) * view._exaggeration() / (planet_km * 1000.0)
 	var known: Array = view._known()
+	if _packs != null and not _packs_sent:
+		# The sim is made after this view's setup: hand it the pack trains' meshes on first use.
+		main.sim.set_trade_pack_meshes(_packs.multimesh, _packs_lod1.multimesh, _packs_bounds)
+		_packs_sent = true
 	var counts: PackedInt32Array = main.sim.step_trade_traffic(
 		_phase, planet_km, rs, sea_r, view._exaggeration(), known[0], known[1], view.zoom_band() == 0,
 		show_dots, _hull0 != null, _sea_hull_bounds, _wagon_bounds, _skiff_bounds,
@@ -564,6 +590,9 @@ func _move(delta: float) -> void:
 	_skiffs.visible = counts[6] > 0
 	_skiffs_lod1.visible = counts[7] > 0
 	_skiff_wakes.visible = counts[8] > 0
+	if _packs != null:
+		_packs.visible = counts.size() > 9 and counts[9] > 0
+		_packs_lod1.visible = counts.size() > 10 and counts[10] > 0
 
 
 # --- The pointer ----------------------------------------------------------------------------

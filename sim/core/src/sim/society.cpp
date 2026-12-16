@@ -606,6 +606,53 @@ void Society::save_appendix(ByteWriter &w) const {
     save_reach(w);
     save_towns(w);
     save_bridges(w);
+    save_capabilities(w);
+}
+
+// Capabilities You Can See (save version 32): each village's and people's
+// capabilities after the first five, the roads, and where each capability came first.
+void Society::save_capabilities(ByteWriter &w) const {
+    w.put(static_cast<uint32_t>(groups.size()));
+    for (const Group &g : groups) g.culture.save_more(w);
+    w.put(static_cast<uint32_t>(peoples.size()));
+    for (const People &p : peoples) p.culture.save_more(w);
+    w.put(static_cast<uint32_t>(roads.size()));
+    for (const Road &road : roads) {
+        w.put(road.cell);
+        w.put(road.people);
+        w.put(road.years);
+    }
+    w.put(static_cast<uint32_t>(first_uses.size()));
+    for (const FirstUse &f : first_uses) {
+        w.put(f.cell);
+        w.put(f.people);
+        w.put(f.practice);
+        w.put(f.years);
+    }
+}
+
+bool Society::load_capabilities(ByteReader &r, int cells) {
+    uint32_t n = 0;
+    if (!r.get(n) || n != groups.size()) return false;
+    for (Group &g : groups)
+        if (!g.culture.load_more(r)) return false;
+    if (!r.get(n) || n != peoples.size()) return false;
+    for (People &p : peoples)
+        if (!p.culture.load_more(r)) return false;
+    if (!r.get(n) || n > static_cast<uint32_t>(std::max(cells, 0))) return false;
+    roads.assign(n, Road{});
+    for (Road &road : roads)
+        if (!r.get(road.cell) || road.cell < 0 || road.cell >= cells || !r.get(road.people) || !r.get(road.years) ||
+            !std::isfinite(road.years))
+            return false;
+    if (!r.get(n) || n > kMaxFirstUses) return false;
+    first_uses.assign(n, FirstUse{});
+    for (FirstUse &f : first_uses)
+        if (!r.get(f.cell) || f.cell < 0 || f.cell >= cells || !r.get(f.people) || !r.get(f.practice) ||
+            f.practice < 0 || f.practice >= culture::kPractices || !r.get(f.years) || !std::isfinite(f.years))
+            return false;
+    first_use_bits_count = road_at_count = static_cast<size_t>(-1);  // rebuilt when next asked
+    return true;
 }
 
 void Society::save_bridges(ByteWriter &w) const {
@@ -877,6 +924,11 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
         error = "corrupt bridges";
         return false;
     }
+    if (version >= 32 && !load_capabilities(r, cells)) {
+        error = "corrupt capabilities";
+        return false;
+    }
+    first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     towns_quiet = version < 30;
     return true;
 }
@@ -1080,6 +1132,8 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
     year_ = WeatherYear{};
     event_flow_.clear();
     travel_.assign(n, -1.0f);
+    road_.assign(n, 0);
+    road_count_ = 0;
     dist_.assign(n, std::numeric_limits<double>::infinity());
     owner_.assign(n, -1);
     from_.assign(n, -1);
@@ -1373,8 +1427,36 @@ TravelCost SocietyWorld::travel_parts(int c) {
 }
 
 double SocietyWorld::travel(int c) {
-    if (travel_[c] < 0.0f) travel_[c] = static_cast<float>(std::max(0.5, travel_parts(c).total()));
+    if (travel_[c] < 0.0f) {
+        double days = std::max(0.5, travel_parts(c).total());
+        if (road(c)) days *= culture::kRoadTravel;
+        travel_[c] = static_cast<float>(days);
+    }
     return travel_[c];
+}
+
+double SocietyWorld::slope_m_per_km(int c) const {
+    const double h = elevation_[static_cast<size_t>(c)];
+    double relief = 0.0;
+    for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e)
+        relief = std::max(relief, std::abs(std::max(static_cast<double>(elevation_[static_cast<size_t>(grid_->neighbor(e))]), sea_) - h));
+    return relief / cell_km_;
+}
+
+void SocietyWorld::set_roads(const std::vector<int32_t> &cells) {
+    if (!grid_) return;
+    const size_t n = static_cast<size_t>(grid_->cell_count());
+    if (road_.size() != n) road_.assign(n, 0);
+    std::vector<uint8_t> now(n, 0);
+    for (const int32_t c : cells)
+        if (c >= 0 && static_cast<size_t>(c) < n) now[static_cast<size_t>(c)] = 1;
+    size_t count = 0;
+    for (size_t c = 0; c < n; ++c) {
+        count += now[c];
+        if (now[c] != road_[c] && c < travel_.size()) travel_[c] = -1.0f;
+    }
+    road_ = std::move(now);
+    road_count_ = count;
 }
 
 double SocietyWorld::step_cost(int from, int e) {

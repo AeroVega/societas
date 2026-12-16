@@ -26,12 +26,15 @@ double wrap01(double v) {
 struct Land {
     double rain = 600.0, temp = 15.0;  // temperate when nothing says otherwise
     bool stone = false;                // most of its villages build in stone
+    // Capabilities You Can See: the share of its people living where stone is
+    // dressed (masonry), and where tiles are fired for the roofs (masonry and pottery).
+    double masonry = 0.0, tiles = 0.0;
 };
 
 Land land_of(const Society &s, SocietyWorld &world, const People &p) {
     const int cells = world.grid().cell_count();
     auto gather = [&](bool settled_only, Land &out) {
-        double w_sum = 0.0, rain = 0.0, temp = 0.0;
+        double w_sum = 0.0, rain = 0.0, temp = 0.0, mason = 0.0, tile = 0.0;
         int villages = 0, stone = 0;
         for (const Group &g : s.groups) {
             if (g.people != p.id || g.cell < 0 || g.cell >= cells) continue;
@@ -44,11 +47,15 @@ Land land_of(const Society &s, SocietyWorld &world, const People &p) {
             temp += w * y.temp_c;
             ++villages;
             stone += g.culture.stone != 0u;
+            mason += w * (g.culture.uses(culture::kMasonry) ? 1.0 : 0.0);
+            tile += w * (g.culture.uses(culture::kMasonry) && g.culture.uses(culture::kPottery) ? 1.0 : 0.0);
         }
         if (villages == 0) return false;
         out.rain = rain / w_sum;
         out.temp = temp / w_sum;
         out.stone = 2 * stone > villages;
+        out.masonry = mason / w_sum;
+        out.tiles = tile / w_sum;
         return true;
     };
     Land land;
@@ -66,7 +73,7 @@ Land land_of(const Society &s, SocietyWorld &world, const People &p) {
 
 look::Wall wall_of(const Land &l) {
     const double forest = economy::forest_index(l.rain, l.temp);
-    if (l.stone || (forest < 0.25 && l.rain >= 350.0)) return look::kStone;
+    if (l.stone || l.masonry >= look::kBuiltShare || (forest < 0.25 && l.rain >= 350.0)) return look::kStone;
     if (forest < 0.25) return look::kMudbrick;
     if (forest >= 0.6 && l.temp < 8.0) return look::kTimber;
     return look::kDaub;
@@ -74,6 +81,8 @@ look::Wall wall_of(const Land &l) {
 
 look::Roofing roofing_of(const Land &l) {
     const double forest = economy::forest_index(l.rain, l.temp);
+    // Fired tiles where kilns and masons work together (not on flat earth roofs in the dry).
+    if (l.tiles >= look::kBuiltShare && l.rain >= 350.0) return look::kTile;
     if (l.temp < 0.0 && l.rain >= 300.0) return look::kTurf;
     if (forest >= 0.5 && l.temp < 6.0) return look::kShingle;
     if (l.rain < 350.0) return look::kEarth;

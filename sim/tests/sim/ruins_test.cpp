@@ -296,11 +296,21 @@ TEST_CASE("a mark with every field set round-trips, and a corrupt one is refused
     CHECK(back.later_years == 77.5);
     CHECK(back.later_people == 2);
     CHECK(back.works == m.works);
-    for (int bad = 0; bad < 3; ++bad) {
+    // A great city's ruin keeps its level (Towns and Cities' levels run to 5; a save with one was refused).
+    Mark city = m;
+    city.level = static_cast<int32_t>(SettlementLevel::GreatCity);
+    ByteWriter cityw;
+    city.save(cityw);
+    Mark city_back;
+    ByteReader cityr(cityw.bytes().data(), cityw.bytes().size());
+    REQUIRE(city_back.load(cityr, 10));
+    CHECK(city_back.level == 5);
+    for (int bad = 0; bad < 4; ++bad) {
         Mark corrupt = m;
         if (bad == 0) corrupt.material = 9;
         if (bad == 1) corrupt.works = 1000u;
         if (bad == 2) corrupt.reclaim = 4.0f;
+        if (bad == 3) corrupt.level = kLastSettlementLevel + 1;
         ByteWriter cw;
         corrupt.save(cw);
         Mark refused;

@@ -701,6 +701,7 @@ const OVERLAY_TIPS := [
 	"Surface currents: the heat a current brings (warm poleward, cold toward the equator); streaks drift with the water",
 	"Hardships: choose what to map in the survey cards",
 	"Plates: each plate its own colour, streaks drifting the way it moves; edges by kind; dark red dots volcanoes, orange dots plumes; warm ground shakes",
+	"Knowledge: where a capability spread and when, coloured from the first places to the latest, with a line at each front",
 ]
 
 
@@ -790,7 +791,7 @@ func _fill_help() -> void:
 		if not rows.has(a[1]):
 			rows[a[1]] = []
 		rows[a[1]].append([keys, a[2]])
-	rows["Views and panels"].push_front([Controls.key("map_view_1") + " … " + Controls.key("map_view_9"), "Map views: " + ", ".join(Globe.OVERLAYS).to_lower()])
+	rows["Views and panels"].push_front([Controls.key("map_view_1") + " … " + Controls.key("map_view_%d" % Globe.OVERLAYS.size()), "Map views: " + ", ".join(Globe.OVERLAYS).to_lower()])
 	for group in ["Camera", "Time", "Views and panels"]:
 		_help_grid(left, group, rows.get(group, []))
 	var slots: Array = []
@@ -1281,12 +1282,49 @@ func on_overlay_changed(index: int) -> void:
 			_word_legend([["ridge", Color(0.35, 0.85, 0.95)], ["rift", Color(0.95, 0.85, 0.35)],
 				["diving plate", Color(0.92, 0.28, 0.55)], ["collision", Color(0.78, 0.48, 0.25)],
 				["sliding", Color(0.92, 0.92, 0.92)], ["volcano", Color(0.45, 0.03, 0.02)], ["plume", Color(1.0, 0.62, 0.10)]])
+		9:
+			_knowledge_legend()
 
 
 # Where a layer's legend goes: under the layer bar in Part 1, in the layer
 # badge in Part 2 (which hides the bar).
 func _legend_box() -> VBoxContainer:
 	return part2.layer_legend if part2 and _state.get("locked", false) else _legend
+
+
+# Capabilities You Can See: the knowledge layer's legend. A choice of what to
+# show (each piece of knowledge some place has had), then when and where it
+# came first, how far it has gone, and the years its colours and lines stand for.
+func _knowledge_legend() -> void:
+	var info: Array = main.knowledge_info
+	var pick := OptionButton.new()
+	pick.add_theme_font_size_override("font_size", FONT_SIZE - 2)
+	for e in info:
+		var places := int(e.get("places", 0))
+		pick.add_item("%s (%s)" % [String(e["name"]), "none yet" if places == 0 else "%d %s" % [places, "place" if places == 1 else "places"]], int(e["id"]))
+		if int(e["id"]) == main.knowledge_shown:
+			pick.select(pick.item_count - 1)
+	pick.item_selected.connect(func(i: int): main.show_knowledge(pick.get_item_id(i)))
+	_legend_box().add_child(pick)
+	var shown: Dictionary = {}
+	for e in info:
+		if int(e["id"]) == main.knowledge_shown:
+			shown = e
+	if not shown.has("first_years"):
+		_legend_note("No one has this yet.")
+		return
+	var first := float(shown["first_years"])
+	var last := maxf(float(shown.get("latest_years", first)), first + 1.0)
+	var y0 := Game.part2_year(first)
+	var y1 := Game.part2_year(last)
+	_legend_note("First: %s, %s, year %d" % [String(shown.get("first_people", "")), String(shown.get("first_place", "")), y0])
+	if int(shown["id"]) < info.size() - 2:  # the capabilities; sailing and bridges are not a village's to use
+		_legend_note("%d villages use it now" % int(shown["using_now"]))
+	var mid := Game.part2_year(0.5 * (first + last))
+	_gradient_legend([float(y0), float(mid), float(y1)], [Color(0.16, 0.20, 0.58), Color(0.20, 0.62, 0.62), Color(0.98, 0.80, 0.30)],
+			"%s it arrived" % Game.part2_year_word())
+	_legend_note("A line at each %d %ss; lighter where a village had it first; grey where it has not reached" % [
+			int(Game.part2_years(main.knowledge_step(last - first))), Game.part2_year_word()])
 
 
 func _word_legend(items: Array) -> void:

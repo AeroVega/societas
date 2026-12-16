@@ -225,7 +225,8 @@ Mark ruin_mark(Ctx &x, const Group &g, RuinCause cause, bool burned, MarkKind ki
     uint32_t works = 0;
     if (g.way == Way::Farming) {
         works |= ruins::kFields;
-        if (world.elevation()[static_cast<size_t>(g.cell)] - world.sea() >= ruins::kTerraceHeightM) works |= ruins::kTerraces;
+        // Capabilities You Can See: terraces are a capability, cut where a village took it up.
+        if (g.culture.uses(culture::kTerraces)) works |= ruins::kTerraces;
     }
     if (g.culture.uses(culture::kCanals)) works |= ruins::kCanal;
     if (g.culture.uses(culture::kPalisades)) works |= ruins::kPalisade;

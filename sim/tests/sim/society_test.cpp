@@ -443,6 +443,8 @@ TEST_CASE("Acumen: a birth survives a save and changes what farmers know") {
     ByteWriter reach;  // towns, the last section, and planetwide before it; corrupt the one before them
     sim.society().save_reach(reach);
     sim.society().save_towns(reach);
+    sim.society().save_bridges(reach);
+    sim.society().save_capabilities(reach);
     bytes[bytes.size() - reach.bytes().size() - 1] = 127;
     CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == sim.state_hash());
@@ -483,6 +485,8 @@ TEST_CASE("Promises: fast play and a mid-promise save judge the same seasons") {
     a.society().save_finds(tail);
     a.society().save_reach(tail);
     a.society().save_towns(tail);
+    a.society().save_bridges(tail);
+    a.society().save_capabilities(tail);
     bytes[bytes.size() - tail.bytes().size() - 1] = 127;  // invalid founding record
     CHECK_FALSE(b.load(bytes.data(), bytes.size(), error));
     CHECK(a.state_hash() == b.state_hash());
@@ -721,7 +725,10 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
     CHECK(trace.changes.back().group == 9);
 }
 
-TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
+// Capabilities You Can See changed this history: the river Lilada's rain spares
+// is now Keivailaim's (group 5), the dry plain that gains is Davaikish (8), and
+// the turned storm falls on the lake shore of Deilaita (9).
+TEST_CASE("Steered weather: rain at Lilada can spare the river at Keivailaim") {
     Simulation sim;
     committed(sim);
     for (int i = 0; i < 800; ++i) sim.apply(Command::of(CommandType::NextSeason));
@@ -733,9 +740,9 @@ TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
     const auto start = sim.save();
     const auto before = sim.state_hash();
     const auto typical = sim.preview_weather(WeatherTool::Rain, at);
-    CHECK(typical.river_group == 2);
-    CHECK(typical.river_change < -0.04);
-    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 2);
+    CHECK(typical.river_group == 5);
+    CHECK(typical.river_change < -0.03);
+    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 5);
     CHECK(sim.state_hash() == before);
     for (int turn : {-1, 0, 1}) {
         Simulation branch;
@@ -750,11 +757,11 @@ TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
                 if (c.group == id) return c.local + c.downwind;
             return 0.0;
         };
-        CHECK(impact(9) > 50.0);
-        if (turn == 0) CHECK(impact(2) < -140.0);
-        else CHECK(impact(2) == 0.0);
-        if (turn == 1) CHECK(impact(8) < -30.0);
-        else CHECK(impact(8) == 0.0);
+        CHECK(impact(8) > 50.0);
+        if (turn == 0) CHECK(impact(5) < -30.0);
+        else CHECK(impact(5) == 0.0);
+        if (turn == 1) CHECK(impact(9) < -30.0);
+        else CHECK(impact(9) == 0.0);
     }
 }
 
@@ -843,6 +850,8 @@ TEST_CASE("Flame: a third path can beat both forecasts but leave a shore empty")
     rain.society().save_finds(lives);
     rain.society().save_reach(lives);
     rain.society().save_towns(lives);
+    rain.society().save_bridges(lives);
+    rain.society().save_capabilities(lives);
     bytes[bytes.size() - lives.bytes().size() - 1] = 0x7f;  // predicted site must stay on the unit sphere
     CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == intact);
@@ -993,24 +1002,34 @@ TEST_CASE("Shared fire: a new village returns food to the homeland over a real r
     std::string error;
     REQUIRE(copy.load(quiet.data(), quiet.size(), error));
     CHECK(copy.state_hash() == sim.state_hash());
-    for (int i = 0; i < 89; ++i) sim.apply(Command::of(CommandType::NextSeason));
-    REQUIRE(m.gifts == 1);
-    CHECK(m.from == 4);
-    CHECK(m.to == 0);
-    CHECK(m.sent > m.arrived);
-    CHECK(m.arrived > 2.0);
-    const auto r = std::find_if(s.routes.begin(), s.routes.end(), [&](const auto &route) { return route.id == m.route; });
-    REQUIRE(r != s.routes.end());
-    CHECK(m.path == r->path);
-    CHECK(m.arrived == doctest::Approx(m.sent * r->delivered));
-    CHECK(m.first_arrived == m.arrived);
-    CHECK(m.first_sent == m.sent);
-    CHECK(std::any_of(s.voices.begin(), s.voices.end(), [](const auto &v) {
-        return v.group == 0 && v.topic == VoiceTopic::Trade && v.text.find("empty bowl") != std::string::npos;
-    }));
-    const auto record = std::find_if(s.record.begin(), s.record.end(), [&](const auto &e) { return e.id == m.record; });
-    REQUIRE(record != s.record.end());
-    CHECK(record->cause_record == m.source);
+    // Capabilities You Can See changed this history: the first gift now comes
+    // from Deilaita (group 7) within a few seasons, and more follow. The first
+    // gift is checked as it arrives.
+    bool first_seen = false;
+    for (int i = 0; i < 89; ++i) {
+        sim.apply(Command::of(CommandType::NextSeason));
+        if (first_seen || m.gifts == 0) continue;
+        first_seen = true;
+        REQUIRE(m.gifts == 1);
+        CHECK(m.member(m.from));
+        CHECK(m.from != 0);
+        CHECK(m.to == 0);
+        CHECK(m.sent > m.arrived);
+        CHECK(m.arrived > 0.0);  // the first gift can be a small top-up (what the homeland wanted that season)
+        const auto r = std::find_if(s.routes.begin(), s.routes.end(), [&](const auto &route) { return route.id == m.route; });
+        REQUIRE(r != s.routes.end());
+        CHECK(m.path == r->path);
+        CHECK(m.arrived == doctest::Approx(m.sent * r->delivered));
+        CHECK(m.first_arrived == m.arrived);
+        CHECK(m.first_sent == m.sent);
+        CHECK(std::any_of(s.voices.begin(), s.voices.end(), [](const auto &v) {
+            return v.group == 0 && v.topic == VoiceTopic::Trade && v.text.find("empty bowl") != std::string::npos;
+        }));
+        const auto record = std::find_if(s.record.begin(), s.record.end(), [&](const auto &e) { return e.id == m.record; });
+        REQUIRE(record != s.record.end());
+        CHECK(record->cause_record == m.source);
+    }
+    REQUIRE(first_seen);
     const auto travelled = sim.save();
     REQUIRE(copy.load(travelled.data(), travelled.size(), error));
     CHECK(copy.state_hash() == sim.state_hash());
@@ -1021,6 +1040,7 @@ TEST_CASE("Shared fire: a new village returns food to the homeland over a real r
     CHECK_FALSE(m.active(s.season));
     CHECK(m.path == first);
     const auto total = m.arrived;
+    CHECK(total > 2.0);  // over its seasons the shared fire carries real food home
     for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
     CHECK(m.arrived == total);
 }

@@ -315,6 +315,7 @@ struct TradeRouteSummary {
     double sea_days = 0.0;
     double closed_years = -1.0;
     std::string closed_why;
+    bool carts = false;  // Capabilities You Can See: both ends cart their loads (the wheel)
 };
 
 // Simulation indices stay in cells and modes. Only the drawn path is denser.

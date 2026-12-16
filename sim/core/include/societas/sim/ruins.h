@@ -39,7 +39,6 @@ enum Works : uint32_t {
     kPalisade = 32,   // a palisade line, or a stone wall (stone-built villages)
 };
 constexpr uint32_t kAllWorks = 63;
-constexpr double kTerraceHeightM = 600.0;  // farming above this height is terraced
 
 struct StageAt {
     Stage stage = kFresh;

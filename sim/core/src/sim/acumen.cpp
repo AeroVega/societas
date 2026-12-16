@@ -131,12 +131,7 @@ void Society::remember(SocietyWorld &world, double now) {
                     continue;
                 }
                 auto &gc = g.culture;
-                if (!gc.knows(p)) {
-                    ++pupils;
-                    gc.known |= 1u << p;
-                    gc.from[p] = home ? home->people : g.people;
-                    gc.heard[p] = 1.0f;
-                }
+                if (gc.teach(p, home ? home->people : g.people)) ++pupils;
                 const auto &land = world.land(g.cell);
                 const bool fits = v.calling == curer ? (land.river || land.coast || land.lake_shore) :
                                   g.way == Way::Farming && (p != culture::kCanals || land.river);

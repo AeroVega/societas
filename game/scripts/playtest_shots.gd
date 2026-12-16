@@ -5,6 +5,11 @@
 #   {"shot": "name", "at": "largest"|"group:<id>"|"tier:<level>"|"far"|"river:big|mid|small|mouth"|"latlon:<lat>,<lon>",
 #    "dist": 0.003, "heading": 0.35, "tilt": 40}
 #   {"advance": 120}                                                      run the simulation this many years, then pause
+#   {"layer": 9, "knowledge": 5}   a map layer (Globe.OVERLAYS index); for the knowledge layer, which knowledge
+#   {"models": "workshop/"}        prints how many of each close-up model with that text in its key are drawn
+#   {"night": true}                 later shots put the sun behind the planet from where they look (city lights);
+#                                   {"night": false} lets it move again
+#   "at": "people:<id>" frames that people's largest village.
 #   "at": "crossing:<kind>[:<n>]" frames the n-th (0 first) largest river of that kind of crossing:
 #   any, ford, ferry, bridge or raft ("crossing:ferry:0:bank" frames the landing on its bank). {"crossings": "name"} prints every crossing the simulation has.
 #   {"pan": "name", "at": ..., "dist": ..., "px": [6, 0], "frames": 90}   steadiness while panning
@@ -37,6 +42,7 @@ const DEFAULT_STEPS := [
 var _hud := false
 var _labels := false   # --labels: the map's names stay on while the panels are hidden
 var _report: Array = []
+var _night := false    # {"night": true}: shots look at the dark side (Capabilities You Can See: city lights)
 
 
 func run_playtest(scene: Node, opts: Dictionary) -> int:
@@ -70,6 +76,8 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 			if at == Vector3.ZERO:
 				print("PLAYTEST skip ", step.shot, " (no place)")
 				continue
+			if _night:
+				main.sun_hold = -at.normalized()
 			await _frame_and_settle(at, float(step.get("dist", 0.003)), float(step.get("heading", 0.35)), float(step.get("tilt", 45.0)))
 			var t0 := Time.get_ticks_usec()
 			main.society_view.crossings._key = ""
@@ -86,6 +94,16 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 			print("PLAYTEST drawn ", step.shot, " ", JSON.stringify(main.society_view.crossings.report))
 		elif step.has("advance"):
 			await _advance(float(step.advance))
+		elif step.has("layer"):
+			if step.has("knowledge"):
+				main.knowledge_shown = int(step.knowledge)
+			main.set_overlay(int(step.layer))
+			for _i in 3:
+				await tree.process_frame
+		elif step.has("night"):
+			_night = bool(step.night)
+			if not _night:
+				main.sun_hold = Vector3.ZERO
 		elif step.has("crossings"):
 			_print_crossings()
 		elif step.has("measure") or step.has("audit"):
@@ -108,6 +126,16 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 			await _frame_times(String(step.time), step)
 		elif step.has("print"):
 			_print_groups()
+		elif step.has("models"):
+			# Capabilities You Can See: how many of each close-up model the places view draws
+			# whose key holds the given text ({"models": "workshop/"}), LOD0 and LOD1 together.
+			var want := String(step.models)
+			var drawn := {}
+			for key in main.society_view.places._mmi:
+				var mmi: MultiMeshInstance3D = main.society_view.places._mmi[key]
+				if String(key).contains(want) and mmi.visible:
+					drawn[key] = mmi.multimesh.visible_instance_count if mmi.multimesh.visible_instance_count >= 0 else mmi.multimesh.instance_count
+			print("PLAYTEST models ", want, " ", JSON.stringify(drawn))
 	var f := FileAccess.open(out_dir.path_join("report.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(_report, "  "))
 	f.close()
@@ -234,6 +262,14 @@ func _resolve_site(at: String) -> Vector3:
 	if at.begins_with("group:"):
 		var g: Dictionary = main.sim.get_group(int(at.get_slice(":", 1)))
 		return Vector3.ZERO if g.is_empty() else main.society_view.village_site(g)
+	if at.begins_with("people:"):
+		# Capabilities You Can See: a people's largest village ({"print": 1} lists the peoples' ids).
+		var pid := int(at.get_slice(":", 1))
+		var best := {}
+		for g in groups:
+			if int(g.get("people", -1)) == pid and (best.is_empty() or g.population > best.population):
+				best = g
+		return Vector3.ZERO if best.is_empty() else main.society_view.village_site(best)
 	if at.begins_with("tier:"):
 		var want := int(at.get_slice(":", 1))
 		for g in groups:
@@ -545,6 +581,8 @@ func _print_groups() -> void:
 	for i in mini(5, groups.size()):
 		var g: Dictionary = groups[i]
 		print("PLAYTEST biggest ", g.get("name", ""), " pop ", int(g.population), " level ", g.get("level", -1), " way ", g.get("way", -1), " id ", g.id)
+	for p in main.state.get("society", {}).get("peoples", []):
+		print("PLAYTEST people ", p.get("id", -1), " ", p.get("name", ""))
 
 
 # Median and 95th percentile frame time of a still view (SOCIETAS_NO_GLYPHS=1 leaves the land glyphs off, to measure their cost).

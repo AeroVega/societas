@@ -2985,6 +2985,75 @@ def workshop(p, lod, kind):
                 p.blob((x, -1.0, 1.45), 0.42, 1, "grain" if k == 0 else "rope", squash=0.65, rough=0.18, smooth=False)
 
 
+def kiln(p, lod):
+    # Capabilities You Can See: a potter's yard (6 x 5 m). A domed updraft kiln of clay
+    # over a stoke-hole that glows at night (char), a smoke vent on top, and the
+    # wares set out to dry on a plank, with a heap of firewood.
+    p.prism([(-3.0, -2.5), (3.0, -2.5), (3.0, 2.5), (-3.0, 2.5)], -0.4, 0.12, "soil", 0.62)
+    p.blob((-0.8, 0.4, 0.2), 1.55, 2 if lod == 0 else 1, "daub", squash=0.95, rough=0.06, smooth=True)
+    p.tube((-0.8, 0.4, 1.4), (-0.8, 0.4, 2.15), 0.42, 0.3, 6 if lod == 0 else 4, "daub", 0.78)
+    p.tube((-0.8, 0.4, 2.1), (-0.8, 0.4, 2.2), 0.28, 0.28, 6 if lod == 0 else 4, "char", 0.5)
+    p.box((-0.8, -1.1, 0.45), (0.8, 0.35, 0.7), "char", 0.6)  # the stoke-hole's fire
+    # Firewood stacked by the kiln.
+    for k in range(3 if lod == 0 else 1):
+        p.tube((-2.6, -1.5 + 0.28 * k, 0.2), (-1.6, -1.5 + 0.28 * k, 0.2), 0.13, 0.13, 4, "bark", 0.7)
+    # Pots drying on a plank.
+    p.box((1.7, 0.3, 0.45), (2.2, 0.7, 0.12), "timber", 0.75)
+    for k in range(4 if lod == 0 else 2):
+        x = 0.9 + k * (1.6 / 3.0 if lod == 0 else 1.6)
+        p.blob((x, 0.3, 0.78), 0.26, 1, "paint" if k % 2 == 0 else "daub", squash=1.2, rough=0.04, smooth=True)
+
+
+def forge(p, lod, kind):
+    # Capabilities You Can See: where metal is worked (6.5 x 5 m). 0: a smithy (copper and
+    # bronze): an open-sided shed over a clay hearth that glows, bellows and an
+    # anvil stone. 1: an iron bloomery: two tall clay shaft furnaces with
+    # glowing tap-holes, a heap of charcoal and a slag heap.
+    p.prism([(-3.25, -2.5), (3.25, -2.5), (3.25, 2.5), (-3.25, 2.5)], -0.4, 0.12, "soil", 0.58)
+    if kind == 0:
+        for sx in (-2.8, 2.8):
+            for sy in (-2.0, 2.0):
+                p.tube((sx, sy, 0.1), (sx, sy, 2.4), 0.14, 0.12, 4, "bark", 0.7)
+        p.gable_roof(0, 0, 6.0, 4.6, 2.3, 3.7, "thatch", over=0.4, shade=0.9)
+        p.box((-1.0, 0.5, 0.5), (1.4, 1.2, 0.8), "stone", 0.75)       # the hearth
+        p.box((-1.0, 0.5, 0.92), (0.8, 0.6, 0.06), "char", 0.6)        # its coals
+        p.tube((-1.0, 1.0, 0.9), (-1.0, 1.1, 3.9), 0.32, 0.24, 4, "daub", 0.8)  # flue through the roof
+        p.blob((0.4, 1.2, 0.55), 0.45, 1, "rope", squash=0.6, rough=0.1)  # skin bellows
+        p.box((1.2, -0.7, 0.35), (0.6, 0.45, 0.6), "rock", 0.7)      # anvil stone
+        if lod == 0:
+            p.box((1.2, -0.7, 0.7), (0.5, 0.2, 0.1), "paint", 0.9)    # a bar of copper on it
+    else:
+        for x in (-1.3, 1.1):
+            p.tube((x, 0.4, 0.0), (x, 0.4, 2.6), 0.75, 0.45, 6 if lod == 0 else 4, "daub", 0.78)
+            p.tube((x, 0.4, 2.55), (x, 0.4, 2.65), 0.4, 0.4, 6 if lod == 0 else 4, "char", 0.5)
+            p.box((x, -0.36, 0.35), (0.45, 0.2, 0.45), "char", 0.6)   # tap-hole
+        p.blob((2.3, -1.4, 0.0), 0.9, 1, "char", squash=0.45, rough=0.25, smooth=False)    # charcoal
+        p.blob((-2.4, -1.5, 0.0), 0.8, 1, "rock", squash=0.4, rough=0.35, smooth=False)    # slag
+        if lod == 0:
+            p.blob((-0.1, 1.5, 0.45), 0.4, 1, "rope", squash=0.6, rough=0.1)    # bellows between the shafts
+
+
+def warp_loom(p, lod):
+    # Capabilities You Can See: weaving. A warp-weighted loom leaning on a post frame under
+    # a lean-to (5 x 3.5 m), cloth half-woven on it, a dyed hank drying on a pole.
+    p.prism([(-2.5, -1.75), (2.5, -1.75), (2.5, 1.75), (-2.5, 1.75)], -0.4, 0.08, "soil", 0.6)
+    for sx in (-2.2, 2.2):
+        p.tube((sx, 1.4, 0.0), (sx, 1.4, 2.6), 0.12, 0.11, 4, "bark", 0.7)
+        p.tube((sx, -1.2, 0.0), (sx, -1.2, 1.8), 0.12, 0.11, 4, "bark", 0.7)
+    p.quad((-2.5, -1.5, 1.75), (2.5, -1.5, 1.75), (2.5, 1.6, 2.6), (-2.5, 1.6, 2.6), "thatch", 0.85, both=True)
+    # The loom: two uprights leaning back, a beam across, the cloth and its weights.
+    for x in (-1.1, 1.1):
+        p.tube((x, 0.1, 0.0), (x, 0.7, 2.2), 0.07, 0.07, 4, "timber", 0.8)
+    p.tube((-1.25, 0.66, 2.1), (1.25, 0.66, 2.1), 0.08, 0.08, 4, "timber", 0.8)
+    p.quad((-0.95, 0.3, 0.75), (0.95, 0.3, 0.75), (0.95, 0.64, 2.05), (-0.95, 0.64, 2.05), "cloth", 0.95, sway=0.2, both=True)
+    if lod == 0:
+        p.quad((-0.95, 0.3, 0.75), (0.95, 0.3, 0.75), (0.95, 0.38, 1.05), (-0.95, 0.38, 1.05), "paint", 0.9, both=True)
+        for k in range(6):
+            p.blob((-0.85 + k * 0.34, 0.24, 0.45), 0.09, 0, "stone", squash=1.0, rough=0.1, smooth=False)
+        p.tube((-2.2, -0.6, 1.5), (-0.6, -1.2, 1.5), 0.04, 0.04, 3, "timber", 0.8)
+        p.quad((-1.8, -0.75, 1.5), (-1.2, -0.97, 1.5), (-1.2, -0.97, 0.9), (-1.8, -0.75, 0.9), "paint", 0.85, sway=0.5, both=True)
+
+
 def town_house(p, lod, kind):
     if kind == 0:
         # Half-timbered town house (6.6 x 5.2 m), slate gable, chimney, stone plinth.
@@ -6855,7 +6924,8 @@ def _families():
                             ("grain_local", T(cargo, 3)), ("timber_local", T(cargo, 4)), ("fish_local", T(cargo, 5)),
                             ("empty_skids", T(cargo, 6))], None),
         "workshop": ("buildings", [("timber", T(workshop, 0)), ("fiber", T(workshop, 1)), ("salt", T(workshop, 2)),
-                                   ("market", T(workshop, 3))], None),
+                                   ("market", T(workshop, 3)), ("kiln", kiln), ("smithy", T(forge, 0)),
+                                   ("bloomery", T(forge, 1)), ("loom", warp_loom)], None),
         "town_house": ("buildings", [("timber", T(town_house, 0)), ("cottage", T(town_house, 1)), ("storehouse", T(town_house, 2))]
                        + [("%s_%s" % (nm, form), (lambda p, lod, k=k, form=form: house_styled(p, lod, k, form)))
                           for k, nm in ((1, "cottage"), (0, "timber"), (2, "storehouse")) for form in ("steep", "flat", "round")]

@@ -9,7 +9,7 @@ The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findi
 - **A god's ledger.** Part 2's own views of peoples, settlements, trade, food, knowledge and conflict, and news whose bar rises as the world grows.
 - **Reasons to act.** Powers and costs that grow with the society, the land's living resources (wild crops and herd animals), a library of challenges generated from the world, and many more uses for Acumen, including instruments that sharpen the player's sight.
 - **A genesis worth playing.** Worldbuilding with the power of the best sandbox games: feature stamps tied to the plates, erosion, drifting continents, direct climate acts and an eon history the player can still shape.
-- **Visible capabilities.** Many capabilities, gained in any order, each with a signal the player can see from every zoom.
+- **More capabilities to see.** [Capabilities You Can See](docs/sprints/capabilities-you-can-see.md) made fourteen visible, gained in any order. Still to come: writing and records, mills, aqueducts and harbour works; smoke over kilns and forges; boats that change shape with what a people knows; and a Great People calling for each capability.
 
 ## 2. Give players a reason to return
 
@@ -64,7 +64,7 @@ The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findi
 
 ## 8. Complete the presentation and product
 
-- Keep the world readable at planetary, regional and close-up scales, and preserve the frame-time budget as activity grows. Rivers should read as one body of water across tributary joins and the coast, and forests and terrain should stay readable farther into the regional view.
+- Keep the world readable at planetary, regional and close-up scales, and preserve the frame-time budget as activity grows. The main thread's cost per village at close range rose about a third in [Capabilities You Can See](docs/sprints/capabilities-you-can-see.md#costs), not yet explained; its report lists what is ruled out and what to test next. Rivers should read as one body of water across tributary joins and the coast, and forests and terrain should stay readable farther into the regional view.
 - Make slow-time viewing and animation work together; new motion must reflect real state and remain legible at the speeds players use.
 - Add audio, music, accessibility work and a fuller settings experience. Revisit cinematic presentation and finer zoom levels as the core map experience matures.
 - Continue playtesting with people beyond the author and use their observations to guide pacing and balance.

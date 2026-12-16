@@ -258,7 +258,8 @@ void release_cell(Ctx &x, Group &g, size_t at, const std::string &why) {
     m.level = static_cast<int32_t>(SettlementLevel::Town);
     m.homes = ruins::homes_for(m.level, g.population / std::max(1, g.footprint() + 1), false);
     m.works &= ~static_cast<uint32_t>(ruins::kTerraces | ruins::kCanal | ruins::kPalisade);
-    if (world.elevation()[static_cast<size_t>(cell)] - world.sea() >= ruins::kTerraceHeightM) m.works |= ruins::kTerraces;
+    if (g.culture.uses(culture::kTerraces) && world.elevation()[static_cast<size_t>(cell)] - world.sea() >= culture::kUplandFrom)
+        m.works |= ruins::kTerraces;
     const std::string name = g.name.empty() ? g.place : g.name;
     m.clue = "A quarter of " + name + ", left in " + town_year(x) + " " + why + ".";
     RecordEntry e = town_entry(x, g, "A quarter of " + name + " stands empty",

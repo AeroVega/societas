@@ -25,7 +25,7 @@ varying vec3 v_biome;
 varying vec3 v_life;       // life arrival, potential cover, wet ground
 varying vec4 v_society;    // soil water, fields, crop, flood
 
-varying vec2 v_culture;    // pop density (0..1), frontier/war flag intensity
+varying vec3 v_culture;    // pop density (0..1), frontier/war flag intensity, night lights (0..1)
 varying vec4 v_ground;     // A Richer Landscape: the cell's bare ground (colour, rock share; ground_far)
 varying float v_known;     // Known-land mask (0 unknown, 0.25..1.0 known)
 varying vec3 sphere_dir;
@@ -61,9 +61,9 @@ void vertex() {
 		vec4 h = fetch_h(id);
 		float flags = round(h.a * 255.0);
 		float is_border = mod(floor(flags / 2.0), 2.0);
-		v_culture = vec2(h.b, is_border);
+		v_culture = vec3(h.b, is_border, h.g);
 	} else {
-		v_culture = vec2(0.0);
+		v_culture = vec3(0.0);
 	}
 	v_annual_t = b.a;
 	v_ground = vec4(0.0);
@@ -122,11 +122,9 @@ void fragment() {
 		float dusk_env = day_night * exp(-pow((sun_h + 0.015) / (0.095 + 0.035 * v_air.y), 2.0));
 		emit += dusk * mix(vec3(0.18), col, 0.72) * dusk_env * 0.22;
 
-		// Night-side civilization hearth lights driven by zero-alloc GPU culture texture H.
-		if (culture_tex_on > 0.0 && v_culture.x > 0.02 && night_f > 0.05) {
-			float cluster = smoothstep(0.45, 0.88, value_noise(up * 520.0));
-			float lights = pow(v_culture.x, 1.3) * (0.45 + 0.55 * cluster) * land * night_f;
-			emit += vec3(1.15, 0.72, 0.30) * lights * 0.65;
+		// Night-side lights (globe_common's night_lights).
+		if (culture_tex_on > 0.0 && v_culture.z > 0.02 && night_f > 0.05) {
+			emit += night_lights(up, v_culture.z) * land * night_f;
 		}
 
 		// Faint starlight silhouette on the night side so continents stay legible.

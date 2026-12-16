@@ -9,6 +9,7 @@
 # look layout (PackedFloat32Array, integers stored as floats):
 #   0 roof  1 roof_from  2 wall  3 roofing  4 wash  5 hue  6 trim_light
 #   7 accent_hue  8 accent_from  9 drift  10..14 practice_from[0..4]  15 faith
+#   16.. practice_from[5..] (the later capabilities)
 # No `look` (an older core, or a people the core has not described): the
 # people gets no colour row (alpha 0, the shader leaves the models in their
 # biome's palette, as before) and the gable roof form.
@@ -19,7 +20,8 @@
 #                 .. 1 lime-white): lightness factor lerp(0.55, 1.15, wash),
 #                 then toward chalk over wash 0.6..1.
 #   roof colour   roofing (ROOF_BASE: thatch straw, shingle dark grey-brown,
-#                 turf green-brown, earth ochre-brown) x a modest lineage
+#                 turf green-brown, earth ochre-brown, fired tile terracotta
+#                 where its villages have kilns and masons) x a modest lineage
 #                 shift from hue (warm/cool +-6%, lightness 0.92..1.08).
 #   trim colour   hue (turns) read along PIGMENTS (madder, ochre, saffron,
 #                 verdigris, woad teal, woad blue, plum, rose: earthy
@@ -70,10 +72,11 @@ const FIELDS_GRID := 2
 
 enum Roof { GABLE, STEEP, FLAT, ROUND }
 enum Wall { DAUB, TIMBER, MUDBRICK, STONE }
-enum Roofing { THATCH, SHINGLE, TURF, EARTH }
+enum Roofing { THATCH, SHINGLE, TURF, EARTH, TILE }
 
 const WALL_BASE := [Color(0.80, 0.68, 0.50), Color(0.52, 0.38, 0.26), Color(0.76, 0.54, 0.38), Color(0.64, 0.63, 0.60)]
-const ROOF_BASE := [Color(0.74, 0.60, 0.34), Color(0.31, 0.27, 0.24), Color(0.36, 0.41, 0.23), Color(0.63, 0.43, 0.27)]
+const ROOF_BASE := [Color(0.74, 0.60, 0.34), Color(0.31, 0.27, 0.24), Color(0.36, 0.41, 0.23), Color(0.63, 0.43, 0.27),
+	Color(0.66, 0.30, 0.20)]
 const CHALK := Color(0.94, 0.92, 0.85)
 const SOOT := Color(0.11, 0.09, 0.08)
 # Hue (turns) -> pigment, looping: madder, ochre, saffron, verdigris, woad teal, woad blue, plum, rose.
@@ -205,8 +208,12 @@ func _sync_looks(peoples: Array) -> bool:
 		if look.size() < LOOK_FIELDS:
 			continue
 		var id := int(p["id"])
+		# practice_from: the first five practices at 10..14, the later capabilities at 16.. (Capabilities You Can See).
+		var pf := PackedInt32Array([int(look[10]), int(look[11]), int(look[12]), int(look[13]), int(look[14])])
+		for q in range(16, look.size()):
+			pf.append(int(look[q]))
 		var e := {"roof": int(look[0]), "roof_from": int(look[1]), "wall": int(look[2]), "roofing": int(look[3]),
-			"faith": int(look[15]), "practice_from": PackedInt32Array([int(look[10]), int(look[11]), int(look[12]), int(look[13]), int(look[14])]),
+			"faith": int(look[15]), "practice_from": pf,
 			"wall_c": wall_colour(int(look[2]), look[4]), "roof_c": roof_colour(int(look[3]), look[5]),
 			"trim_c": trim_colour(look[5], look[6]), "accent_c": pigment(look[7], 1.05)}
 		_by_id[id] = e
@@ -336,7 +343,7 @@ static func wall_colour(wall: int, wash: float) -> Color:
 
 
 static func roof_colour(roofing: int, hue: float) -> Color:
-	var c: Color = ROOF_BASE[clampi(roofing, 0, 3)]
+	var c: Color = ROOF_BASE[clampi(roofing, 0, ROOF_BASE.size() - 1)]
 	var warm := sin(hue * TAU) * 0.06
 	var k := 0.92 + 0.16 * (0.5 + 0.5 * sin(hue * TAU * 2.0))
 	return Color(minf(c.r * (1.0 + warm) * k, 1.0), minf(c.g * k, 1.0), minf(c.b * (1.0 - warm) * k, 1.0))
