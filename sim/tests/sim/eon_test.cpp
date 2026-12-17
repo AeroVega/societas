@@ -402,6 +402,108 @@ TEST_CASE("the history, the species and the lock survive a save") {
     CHECK(replay.eon().milestones.back().years == sim.eon().milestones.back().years);
 }
 
+TEST_CASE("Life ashore shelters one native lineage, once, without teaching or moving the bands") {
+    for (uint64_t seed : {1, 22}) {
+        Simulation sim;
+        make(sim, earthlike(seed));
+        Command act = Command::of(CommandType::Refuge);
+        sim.apply(act);
+        CHECK(sim.command_log().empty());
+        sim.apply(Command::of(CommandType::Commit));
+        const auto offer = sim.refuge();
+        REQUIRE(offer.kinds != 0);
+        const auto &s = sim.society();
+        const auto before = living::wild_at(s, offer.cell);
+        const auto count = s.living.ranges.size();
+        const auto bands = s.groups;
+        CHECK((before & offer.kinds) == 0);
+        act.act = 100;
+        sim.apply(act);
+        CHECK(sim.refuge().kinds == offer.kinds);
+        act.act = 0;
+        while (!(offer.kinds & living::bit(act.act))) ++act.act;
+        sim.apply(act);
+        CHECK(living::wild_at(s, offer.cell) == (before | living::bit(act.act)));
+        REQUIRE(s.living.ranges.size() == count + 1);
+        CHECK(s.living.ranges.back().native());
+        REQUIRE(s.groups.size() == bands.size());
+        for (size_t i = 0; i < bands.size(); ++i) {
+            CHECK(s.groups[i].cell == bands[i].cell);
+            CHECK(s.groups[i].tamed == bands[i].tamed);
+        }
+        const auto hash = sim.state_hash();
+        sim.apply(act);
+        CHECK(sim.state_hash() == hash);
+        const auto bytes = sim.save();
+        Simulation loaded;
+        std::string error;
+        REQUIRE(loaded.load(bytes.data(), bytes.size(), error));
+        CHECK(loaded.state_hash() == hash);
+        CHECK(loaded.refuge().kinds == 0);
+        CHECK(living::wild_at(loaded.society(), offer.cell) == living::wild_at(s, offer.cell));
+        Simulation replay;
+        make(replay, earthlike(seed));
+        for (const auto &entry : sim.command_log()) replay.apply(entry.command);
+        CHECK(replay.state_hash() == hash);
+        Simulation untouched;
+        make(untouched, earthlike(seed));
+        untouched.apply(Command::of(CommandType::Commit));
+        act.act = -1;
+        untouched.apply(act);
+        CHECK(untouched.refuge().kinds == 0);
+        CHECK(untouched.society().living.ranges.size() == count);
+        CHECK(living::wild_at(untouched.society(), offer.cell) == before);
+    }
+}
+
+TEST_CASE("an ice age crossing leaves a wild herd on the far shore") {
+    Simulation sim;
+    make(sim, earthlike(40));
+    sim.apply(Command::of(CommandType::Commit));
+    if (sim.refuge().kinds) {
+        Command decline = Command::of(CommandType::Refuge);
+        decline.act = -1;
+        sim.apply(decline);
+    }
+    REQUIRE(sim.glacial_kind() >= 0);
+    const int kind = sim.glacial_kind(), destination = sim.glacial_to();
+    const auto before = living::wild_at(sim.society(), destination);
+    const auto count = sim.society().living.ranges.size();
+    Command cross = Command::of(CommandType::Glaciation);
+    cross.act = 1;
+    sim.apply(cross);
+    CHECK(sim.glacial_kind() == -1);
+    CHECK(sim.society().living.ranges.size() == count + 1);
+    CHECK(living::wild_at(sim.society(), destination) == (before | living::bit(kind)));
+    const auto hash = sim.state_hash();
+    sim.apply(cross);
+    CHECK(sim.state_hash() == hash);
+    const auto bytes = sim.save();
+    Simulation loaded;
+    std::string error;
+    REQUIRE(loaded.load(bytes.data(), bytes.size(), error));
+    CHECK(loaded.state_hash() == hash);
+    CHECK(living::wild_at(loaded.society(), destination) == living::wild_at(sim.society(), destination));
+    Simulation replay;
+    make(replay, earthlike(40));
+    for (const auto &entry : sim.command_log()) replay.apply(entry.command);
+    CHECK(replay.state_hash() == hash);
+    Simulation declined;
+    make(declined, earthlike(40));
+    declined.apply(Command::of(CommandType::Commit));
+    if (declined.refuge().kinds) {
+        Command leave_refuge = Command::of(CommandType::Refuge);
+        leave_refuge.act = -1;
+        declined.apply(leave_refuge);
+    }
+    const auto unchanged = declined.society().living.ranges.size();
+    cross.act = 0;
+    declined.apply(cross);
+    CHECK(declined.glacial_kind() == -1);
+    CHECK(declined.society().living.ranges.size() == unchanged);
+    CHECK(living::wild_at(declined.society(), destination) == before);
+}
+
 TEST_CASE("wide shallow seas bring oxygen sooner") {
     // The same planet with a higher sea: more of it floods into shallow shelf.
     WorldConfig low = earthlike(3);
@@ -467,4 +569,39 @@ TEST_CASE("the eons' forest is the biome rule's forest, with no closed-canopy ex
     CHECK(differ_from_old > 0);  // the rules differed, so this check could fail
     CHECK(homeland_forest(10.0, 800.0));  // temperate forest, open to the old test
     CHECK_FALSE(homeland_forest(10.0, 500.0));  // grassland
+}
+
+
+TEST_CASE("the last migration changes wild reach once before the first spring") {
+    for (int change : {-1, 0, 1}) {
+        Simulation sim;
+        make(sim, earthlike());
+        sim.apply(Command::of(CommandType::Commit));
+        const int index = sim.herd_range();
+        REQUIRE(index >= 0);
+        Command pass = Command::of(CommandType::HerdPassage);
+        pass.act = change;
+        sim.apply(pass);
+        CHECK(sim.herd_range() == index);
+        Command decline = Command::of(CommandType::Refuge);
+        decline.act = -1;
+        sim.apply(decline);
+        const auto &st = sim.society().living;
+        const auto wild = st.wild;
+        const double before = st.ranges[index].radius_km;
+        sim.apply(pass);
+        CHECK(sim.herd_range() == -1);
+        CHECK(st.ranges[index].radius_km == doctest::Approx(before * (1.0 + change * 0.5)));
+        if (change) CHECK(wild != st.wild);
+        else CHECK(wild == st.wild);
+        const auto hash = sim.state_hash();
+        sim.apply(pass);
+        CHECK(sim.state_hash() == hash);
+        const auto bytes = sim.save();
+        Simulation loaded;
+        std::string error;
+        REQUIRE(loaded.load(bytes.data(), bytes.size(), error));
+        CHECK(loaded.state_hash() == hash);
+        CHECK(loaded.society().living.wild == st.wild);
+    }
 }

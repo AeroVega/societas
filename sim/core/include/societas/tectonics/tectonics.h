@@ -206,6 +206,9 @@ struct UpliftMap {
     std::vector<float> up_h, down_h, speed;  // up_h -1e9 / down_h 1e9 where nothing pulls
     bool ready() const { return !speed.empty(); }
 };
+// Advect plate ownership and relief together, keeping plumes fixed in the mantle.
+void drift_plates(TectonicState &s, const HexGrid &display, std::vector<float> &height, double radius_km,
+                  double sea_m, double myr);
 UpliftMap build_uplift(const TectonicField &f, const HexGrid &display, uint64_t seed);
 // Moves the land `years` toward its targets (heights relative to `sea_m`),
 // within [min_m, max_m]. Returns the number of cells changed.

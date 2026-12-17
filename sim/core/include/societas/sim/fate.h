@@ -62,8 +62,9 @@ enum class ActKind : int32_t {
     Comet = 1,        // an icy comet: water in, a crater, a short warm pulse
     VolcanicAge = 2,  // a volcanic age: carbon dioxide and water vapour for millions of years, a lava province
     MoonImpact = 3,   // a giant impact that makes a moon (once, in Part 1)
+    Erode = 4, Drift = 5, Weathering = 6, Outgas = 7,
 };
-constexpr int32_t kLastActKind = 3;
+constexpr int32_t kLastActKind = 7;
 
 // The moon-forming impact (design notes, sprint 3). Facts first: the Moon is
 // 1.23% of Earth's mass, now 60 Earth radii away; the impact that made it

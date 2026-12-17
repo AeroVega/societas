@@ -2,6 +2,8 @@
 
 ## Reports
 
+- [A Genesis Worth Playing](a-genesis-worth-playing.md) (terrain, climate and two eon choices)
+
 - [Performance Optimization Pass (Rounds 1–2 & Remaining Opportunities)](performance-optimization-pass.md)
 - [Living Resources](living-resources.md)
 - [News That Scales](news-that-scales.md)
@@ -56,7 +58,7 @@ Each kickoff is a future agent's assignment, not a claim that the sprint has sta
 - **Settlements:** 5. [Towns and Cities](towns-and-cities.md) → 6. [Fields That Fit the Land](fields-that-fit-the-land.md) (also after 4) → 7. [Capabilities You Can See](capabilities-you-can-see.md)
 - **Information:** 8. [A Ledger for a Growing World](a-ledger-for-a-growing-world.md) (after 5) → 9. [News That Scales](news-that-scales.md)
 - **Agency:** 10. [Powers That Grow](powers-that-grow.md) → 11. [Living Resources](living-resources.md) and 12. [Challenges and Callings](challenges-and-callings-kickoff.md)
-- **Genesis:** 13. [A Genesis Worth Playing](a-genesis-worth-playing-kickoff.md)
+- **Genesis:** 13. [A Genesis Worth Playing](a-genesis-worth-playing.md)
 
 A suggested first wave: Standard Controls, Towns and Cities, Powers That Grow and A Genesis Worth Playing.
 

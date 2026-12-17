@@ -311,6 +311,14 @@ void place_ranges(State &st, SocietyWorld &world, double now_years, int home_cel
 void sync_living(Society &s, SocietyWorld &world, double now_years);
 Bits wild_at(const Society &s, int cell);
 
+// A single refuge in the opening region, with at most one candidate per
+// ecological use. Only offered during a fresh commit, never on loading a save.
+struct Refuge {
+    int cell = -1;
+    Bits kinds = 0;
+};
+Refuge find_refuge(const Society &s, SocietyWorld &world);
+
 // The best a group's crops do on a cell's fields and floodplain, and its
 // herds on its grass, 0 to about 1.2 (0: nothing it holds grows there).
 double field_factor(SocietyWorld &world, const Group &g, int cell);

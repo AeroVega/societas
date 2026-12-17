@@ -6,7 +6,43 @@
 #include <map>
 #include <queue>
 
+#include "societas/util/parallel.h"
+
 namespace societas {
+
+void erode_land(const HexGrid &grid, const Drainage &d, const std::vector<float> &temperature,
+                std::vector<float> &height, double sea_m, double max_height_m) {
+    // Incision is limited by local relief. Snow-fed valleys also abrade
+    // under moving ice. Read a single surface, then route in drainage order.
+    std::vector<double> cut(d.cells), load(d.cells);
+    parallel_for(d.cells, 16, [&](int begin, int end) {
+        for (int i = begin; i < end; ++i) {
+            const int j = d.receiver[i];
+            if (!d.land[i] || d.lake[i] || j < 0) continue;
+            const double drop = height[i] - std::max(sea_m, static_cast<double>(d.filled_m[j]));
+            if (drop <= 0.0) continue;
+            const double water = std::sqrt(d.flow_km3[i] / drainage::kRiverKm3);
+            const double ice = temperature[i] < 0 ? std::min(1.0, d.rain_mm[i] / 600.0) : 0.0;
+            cut[i] = std::min(0.38 * drop, (35.0 * water + 100.0 * ice) * std::sqrt(drop / 100.0));
+        }
+    });
+    // Grid areas are steradians. Radius squared cancels when converting
+    // sediment volume back to height. Flat reaches and mouths trap more.
+    for (int i : d.order) {
+        const int j = d.receiver[i];
+        if (j < 0) continue;
+        const double volume = load[i] + cut[i] * grid.area(i);
+        const double keep = d.lake[i] ? 1.0 : 0.8 / (1.0 + cut[i] / 20.0);
+        const double deposit = std::min(load[i] * keep, std::max(0.0, max_height_m - height[i]) * grid.area(i));
+        height[i] += static_cast<float>(deposit / grid.area(i) - cut[i]);
+        load[j] += volume - deposit;
+    }
+    parallel_for(d.cells, 16, [&](int begin, int end) {
+        for (int i = begin; i < end; ++i)
+            if (!d.land[i] && load[i] > 0.0)
+                height[i] = static_cast<float>(std::min({max_height_m, sea_m + 10.0, height[i] + load[i] / grid.area(i)}));
+    });
+}
 
 double potential_evaporation_mm(double annual_c) { return std::clamp(300.0 + 50.0 * annual_c, 0.0, 2000.0); }
 

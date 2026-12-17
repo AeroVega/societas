@@ -361,6 +361,17 @@ func _age_of_life() -> void:
 			"each hardship beat is the simulation's own reading")
 	_check(eon_state["film"]["dials"].size() == 4 and float(eon_state["film"]["time_years"]) > 0.0, "the film carries the dials and Time")
 	_check(main.film._clock.text.contains("billion years"), "the film shows how far the eons have run")
+	# Jump to the last moments of greening and take a real offer from the core.
+	main.film.t = float(main.film._starts[4]) - 0.2
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.film.paused and main.film._refuge_row.visible, "Life ashore pauses at a viable refuge")
+	if main.film._refuge_row.get_child_count() > 0:
+		main.film._refuge_row.get_child(0).pressed.emit()
+		_check(await _wait_for(func(): return (not main.state.eon.has("refuge") and
+			String(main.state.eon.milestones[3].cause).contains("sheltered")), 10.0),
+			"the simulation records the sheltered lineage")
+		main.film.toggle_pause()
 	main.film.skip()
 	_check(main.film.done and main.region_view.close, "skipping goes to the species' homeland")
 	_check(main.film._summary.visible and main.film._summary_box.get_child_count() >= 9,
@@ -368,6 +379,7 @@ func _age_of_life() -> void:
 	# The film can be replayed from its own controls, and skipped again.
 	_check(main.film._replay_button.visible and main.film._meet_button.visible, "the film offers Replay and Meet them")
 	main.film.replay()
+	_check(main.film._refuge.is_empty(), "replay cannot shelter a second lineage")
 	_check(main.film.playing and not main.film.done and not main.film._summary.visible and not main.region_view.close,
 		"the film can be replayed")
 	main.film.skip()
@@ -1205,6 +1217,13 @@ func _plates() -> void:
 	main.undo()
 	await _wait_for(func(): return main.plate_info.get("hotspots", []).size() == plumes)
 	_check(main.plate_info.get("hotspots", []).size() == plumes, "Ctrl+Z takes the plume away")
+	main.ui._plate_buttons[main.PLATE_RANGE].pressed.emit()
+	_click(MOUSE_BUTTON_LEFT, true, centre)
+	_check(main.act_kind == main.PLATE_ACT + main.PLATE_RANGE and main._plate_from != Vector3.ZERO,
+		"Draw a range begins a plate cut on press")
+	_act("cancel")
+	_click(MOUSE_BUTTON_LEFT, false, centre)
+	_check(main._plate_from == Vector3.ZERO and main.state.undo_count == undo0, "cancelling a range leaves no edit")
 	main.set_act(main.PLATE_ACT)
 	_click(MOUSE_BUTTON_LEFT, true, centre)
 	_click(MOUSE_BUTTON_LEFT, false, centre)

@@ -41,12 +41,19 @@ const CORE_SMOOTH := 2
 const CORE_ROUGHEN := 4
 var brush_kind := -1  # -1 none, else SCULPT, SMOOTH, ROUGHEN or DRAG
 var act_kind := 0     # 0 none, 1 icy comet, 2 volcanic age, 3 the moon's strike, PLATE_ACT + a plate edit: armed
-const ACT_RADIUS_KM := {1: 140.0, 2: 700.0, 3: 1200.0, 4: 60.0, 5: 60.0, 6: 60.0, 7: 60.0}
-# Restless Ground: the plate tools are acts that can be undone. Push and
-# split take a drag (from where, toward where); weld and plume take a click.
-const PLATE_ACT := 4  # + 0 push, 1 split, 2 weld, 3 plume (SimCore.edit_plates)
+const ACT_RADIUS_KM := {1: 140.0, 2: 700.0, 3: 1200.0, 4: 60.0, 5: 60.0, 6: 60.0, 7: 60.0, 8: 60.0, 9: 60.0}
+# Restless Ground: the plate tools are acts that can be undone. Push, split,
+# range and rift take a drag (from where, toward where); weld and plume take a click.
+const PLATE_ACT := 4  # + 0 push, 1 split, 2 weld, 3 plume, 4 range, 5 rift (SimCore.edit_plates)
 const PLATE_PUSH := 0
 const PLATE_SPLIT := 1
+const PLATE_RANGE := 4
+const PLATE_RIFT := 5
+# Global acts use ActKind ids, separate from the armed pointer tools.
+const ERODE := 4
+const DRIFT := 5
+const WEATHERING := 6
+const OUTGAS := 7
 var plate_rate_mm := 50.0
 const PLATE_MAP_SIZE := Vector2i(1024, 512)
 var plate_info := {}           # SimCore.plate_info, fetched when the plates change
@@ -1238,6 +1245,8 @@ func pick(screen_pos: Vector2) -> Vector3:
 func set_act(kind: int) -> void:
 	_end_stroke()
 	_plate_from = Vector3.ZERO
+	if ui:
+		ui.queue_redraw()
 	act_kind = kind
 	if kind >= PLATE_ACT and globe.overlay != Globe.PLATES:
 		set_overlay(Globe.PLATES)
@@ -1249,13 +1258,23 @@ func set_act(kind: int) -> void:
 		ui.on_act_changed()
 
 
+func geological_pulse(kind: int) -> void:
+	if locked() or state.get("busy", true):
+		return
+	set_act(0)
+	set_brush(-1)
+	_guard_safe_point()
+	sim.act(kind, Vector3.UP)
+	last_edit_ms = Time.get_ticks_msec()
+
+
 func _do_act(screen_pos: Vector2) -> void:
 	var dir := rig.pick(screen_pos)
 	if dir == Vector3.ZERO:
 		return
 	if act_kind >= PLATE_ACT:
 		var edit := act_kind - PLATE_ACT
-		if edit == PLATE_PUSH or edit == PLATE_SPLIT:
+		if edit in [PLATE_PUSH, PLATE_SPLIT, PLATE_RANGE, PLATE_RIFT]:
 			_plate_from = dir  # the edit goes when the button comes up
 		else:
 			sim.edit_plates(edit, dir, dir, plate_rate_mm)
@@ -1276,11 +1295,13 @@ func _do_act(screen_pos: Vector2) -> void:
 	set_act(0)
 
 
-# A push or a split ends where the button comes up. The plate tools stay
+# A push, split, range or rift ends where the button comes up. The plate tools stay
 # armed: plates are shaped in several moves, and each one can be undone.
 func _finish_plate(screen_pos: Vector2) -> void:
 	var from := _plate_from
 	_plate_from = Vector3.ZERO
+	if ui:
+		ui.queue_redraw()
 	var to := rig.pick(screen_pos)
 	if from == Vector3.ZERO or to == Vector3.ZERO or act_kind < PLATE_ACT:
 		return

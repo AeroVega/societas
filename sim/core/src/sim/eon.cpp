@@ -471,8 +471,11 @@ std::vector<const Command *> standing_brushes(const std::vector<RecordedCommand>
                 close();
                 in_stroke = true;
                 break;
-            case CommandType::EndStroke:
             case CommandType::Act:
+                close();
+                if (c.act == static_cast<int>(ActKind::Erode) || c.act == static_cast<int>(ActKind::Drift)) push({});
+                break;
+            case CommandType::EndStroke:
             case CommandType::SetDeveloperMode:
                 close();
                 break;

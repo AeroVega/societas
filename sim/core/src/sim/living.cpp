@@ -469,6 +469,40 @@ void sync_living(Society &s, SocietyWorld &world, double now) {
     }
 }
 
+Refuge find_refuge(const Society &s, SocietyWorld &world) {
+    Refuge best;
+    int most = 0;
+    // Use the first camps as samples of the future homeland. Prefer a site
+    // with several viable lineages. Stable group and kind order break ties.
+    for (const Group &g : s.groups) {
+        const Bits present = wild_at(s, g.cell);
+        Bits kinds = 0;
+        int count = 0;
+        for (Bits family : {kFood, kAnimals, kFibres}) {
+            int pick = -1;
+            double strongest = 0.0;
+            for (int k = 0; k < kWildKinds; ++k) {
+                if (!(family & bit(k)) || (present & bit(k))) continue;
+                const double f = fit_at(world, k, g.cell);
+                if (f >= kHearthFit && f > strongest) {
+                    strongest = f;
+                    pick = k;
+                }
+            }
+            if (pick >= 0) {
+                kinds |= bit(pick);
+                ++count;
+            }
+        }
+        if (count > most) {
+            best = {g.cell, kinds};
+            most = count;
+            if (most == 3) break;
+        }
+    }
+    return best;
+}
+
 Bits wild_at(const Society &s, int cell) {
     return cell >= 0 && static_cast<size_t>(cell) < s.living.wild.size() ? s.living.wild[static_cast<size_t>(cell)] : 0;
 }

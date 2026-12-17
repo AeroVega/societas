@@ -218,6 +218,12 @@ public:
     // and time runs at Part 2's own speeds (society::kSpeeds).
     Era era() const { return era_; }
     bool locked() const { return era_ != Era::Worldbuilding; }
+    int herd_range() const { return herd_range_; }
+    int glacial_kind() const { return glacial_kind_; }
+    int glacial_from() const { return glacial_from_; }
+    int glacial_to() const { return glacial_to_; }
+    int glacial_shelf() const { return glacial_shelf_; }
+    living::Refuge refuge() const { return refuge_; }
     const EonHistory &eon() const { return eon_; }
     const Species &species() const { return species_; }
     const Society &society() const { return society_; }
@@ -309,7 +315,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 39;  // 39: wool as its own good (each ledger's wool, each village's wool met) and sickness by contact (each group's years among keepers and years since each sickness last went round); 38: kinds bred for their land (each group's strains, the first of each); 37: fibre plants and herd sickness (each group's kinds in 16 bits, its sicknesses, the first of each); 36: living resources (wild ranges, first tamed, each group's crops and herds); 35: news that scales (per-kind overrides, rarity history, live feed); 34: powers that grow (mana income, new lands, springs, passes, plague and blight); 33: a ledger for a growing world (followed places and peoples); 32: capabilities you can see (the capabilities after the first five, roads, where each came first); 31: river crossings (the bridges peoples built); 30: towns and cities (each place's name, rank, roles and footprint); 29: planetwide (the known land beyond the opening's, looks for new land, voyages); 28: mineral finds and extended goods ledgers; 27: climate and cultural callings; 26: Acumen and Great People; 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
+    static constexpr uint32_t kSaveVersion = 42;  // 42: glaciation choice; 41: geological acts, rift and migration; 40: refuge; 39: wool as its own good (each ledger's wool, each village's wool met) and sickness by contact (each group's years among keepers and years since each sickness last went round); 38: kinds bred for their land (each group's strains, the first of each); 37: fibre plants and herd sickness (each group's kinds in 16 bits, its sicknesses, the first of each); 36: living resources (wild ranges, first tamed, each group's crops and herds); 35: news that scales (per-kind overrides, rarity history, live feed); 34: powers that grow (mana income, new lands, springs, passes, plague and blight); 33: a ledger for a growing world (followed places and peoples); 32: capabilities you can see (the capabilities after the first five, roads, where each came first); 31: river crossings (the bridges peoples built); 30: towns and cities (each place's name, rank, roles and footprint); 29: planetwide (the known land beyond the opening's, looks for new land, voyages); 28: mineral finds and extended goods ledgers; 27: climate and cultural callings; 26: Acumen and Great People; 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -416,6 +422,9 @@ private:
     LayerTimes layer_times_;
     Era era_ = Era::Worldbuilding;
     EonHistory eon_;
+    living::Refuge refuge_;
+    int herd_range_ = -1;
+    int glacial_kind_ = -1, glacial_from_ = -1, glacial_to_ = -1, glacial_shelf_ = -1;
     Species species_;
     Society society_;
     std::vector<uint16_t> normal_temp_, normal_rain_;

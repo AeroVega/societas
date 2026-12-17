@@ -1,6 +1,7 @@
 #include "societas/sim/simulation.h"
 #include "societas/sim/settlements.h"
 #include "societas/sim/start.h"
+#include "societas/sim/glaciation.h"
 
 #include <algorithm>
 #include <atomic>
@@ -122,6 +123,9 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
     // Sprint 12 (review F11): each type's own fields, checked by what they
     // mean (`act` is an act for Act, an attention for SetAttention).
     const CommandType t = static_cast<CommandType>(type);
+    if (t == CommandType::HerdPassage && (c.act < -1 || c.act > 1)) return false;
+    if (t == CommandType::Glaciation && (c.act < 0 || c.act > 1)) return false;
+    if (t == CommandType::Refuge && (c.act < -1 || c.act >= living::kWildKinds)) return false;
     if ((t == CommandType::Rain || t == CommandType::ClearSkies) && !valid_turn(c.act)) return false;
     if ((t == CommandType::LightFlame || t == CommandType::PassFlame) && c.act < 0) return false;
     if (t == CommandType::ThirdPath && (c.act < 0 || c.act >= Flame::horizon ||
@@ -224,12 +228,13 @@ void Simulation::restore(const UndoStep &step, bool forward) {
     if (step.plates) {
         tectonics_ = forward ? step.plates_after : step.plates_before;
         rebuild_tectonics();
-    } else if (step.terrain) {
+    }
+    if (step.terrain) {
         const std::vector<float> &values = forward ? step.after : step.before;
         for (size_t i = 0; i < step.cells.size(); ++i) elevation_[step.cells[i]] = values[i];
         terrain_dirty_ = true;
-        crust_follows();
-    } else {
+        if (!step.plates) crust_follows();
+    } else if (!step.plates) {
         // Settings come back through the current limits, so undo never
         // steps outside the band either.
         const PlanetParams old = params_;
@@ -361,6 +366,9 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     fate_.ice_reference_m = ice_locked_m();
     era_ = Era::Worldbuilding;
     eon_ = EonHistory{};
+    herd_range_ = -1;
+    refuge_ = {};
+    glacial_kind_ = glacial_from_ = glacial_to_ = glacial_shelf_ = -1;
     species_ = Species{};
     society_ = Society{};
     normal_temp_.clear();
@@ -471,6 +479,19 @@ bool Simulation::canonical(Command &c) const {
             if (c.act == -1 && society_.news.always_mask == 0 && society_.news.never_mask == 0)
                 return false;
             break;
+        case CommandType::HerdPassage:
+            if (!locked() || !paused_ || era_years_ != 0.0 || !species_.name.empty() || refuge_.kinds ||
+                herd_range_ < 0 || c.act < -1 || c.act > 1) return false;
+            break;
+        case CommandType::Glaciation:
+            if (!locked() || !paused_ || era_years_ != 0.0 || !species_.name.empty() || refuge_.kinds ||
+                glacial_kind_ < 0 || c.act < 0 || c.act > 1) return false;
+            break;
+        case CommandType::Refuge:
+            if (!locked() || !paused_ || era_years_ != 0.0 || !species_.name.empty() || !refuge_.kinds ||
+                c.act < -1 || c.act >= living::kWildKinds ||
+                (c.act >= 0 && !(refuge_.kinds & living::bit(c.act)))) return false;
+            break;
         case CommandType::ChooseStart:
             // Before the commit only; the direction must point somewhere.
             if (locked() || !(length(c.brush.center) >= 1e-9) || !std::isfinite(length(c.brush.center))) return false;
@@ -553,7 +574,62 @@ void Simulation::apply(const Command &raw) {
             break;
         case CommandType::ChooseStart:
             break;  // the log holds the choice (has_chosen_start)
+        case CommandType::Refuge:
+            if (command.act >= 0) {
+                living::Range range;
+                range.kind = command.act;
+                range.cell = refuge_.cell;
+                range.radius_km = living::kRangeMinKm;
+                society_.living.ranges.push_back(range);
+                living::sync_living(society_, society_world_, era_years_);
+                society_view_ = SocietyView{};
+                for (Milestone &m : eon_.milestones)
+                    if (m.kind == MilestoneKind::LifeAshore)
+                        m.cause += std::string(" Much later, a refuge at ") + place_text(grid().center(range.cell)) +
+                                   " sheltered " + living::kind(range.kind).wild + ".";
+                bump_eon_serial();
+            }
+            refuge_ = {};
+            break;
+        case CommandType::HerdPassage:
+            if (command.act != 0) {
+                auto &st = society_.living;
+                auto &herd = st.ranges[herd_range_];
+                herd.radius_km *= command.act > 0 ? 1.5f : 0.5f;
+                st.wild_ranges = static_cast<size_t>(-1);
+                living::sync_living(society_, society_world_, era_years_);
+                society_view_ = SocietyView{};
+                for (Milestone &m : eon_.milestones)
+                    if (m.kind == MilestoneKind::ToolUsers)
+                        m.cause += std::string(" The ") + living::kind(herd.kind).name +
+                                   (command.act > 0 ? " spread farther from " : " retreated toward ") +
+                                   place_text(grid().center(herd.cell)) + ".";
+                bump_eon_serial();
+            }
+            herd_range_ = -1;
+            break;
+        case CommandType::Glaciation:
+            if (command.act == 1) {
+                living::Range range;
+                range.kind = glacial_kind_;
+                range.cell = glacial_to_;
+                range.radius_km = living::kRangeMinKm;
+                society_.living.ranges.push_back(range);
+                living::sync_living(society_, society_world_, era_years_);
+                society_view_ = SocietyView{};
+                for (Milestone &m : eon_.milestones)
+                    if (m.kind == MilestoneKind::ToolUsers)
+                        m.cause += std::string(" During an ice age, ") + living::kind(range.kind).wild +
+                                   " crossed an exposed shelf to " + place_text(grid().center(range.cell)) +
+                                   ". The sea rose again, leaving them there.";
+            }
+            glacial_kind_ = glacial_from_ = glacial_to_ = glacial_shelf_ = -1;
+            bump_eon_serial();
+            break;
         case CommandType::NameSpecies:
+            herd_range_ = -1;
+            refuge_ = {};
+            glacial_kind_ = glacial_from_ = glacial_to_ = glacial_shelf_ = -1;
             name_species(command.text);
             break;
         case CommandType::Climate:
@@ -1218,7 +1294,12 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         // Version 33 on main used command 33 for following ledger entries.
         // Version 34 reserves it for Power and assigns Follow command 34.
         if (version == 33 && rc.command.type == CommandType::Power) rc.command.type = CommandType::Follow;
-        if ((version == 20 && rc.command.type > CommandType::EaseGround) ||
+        if ((version < 42 && rc.command.type == CommandType::Glaciation) ||
+            (version < 41 && (rc.command.type == CommandType::HerdPassage || (rc.command.type == CommandType::Act && rc.command.act > 3) ||
+                              (rc.command.type == CommandType::Plates && rc.command.act > 4))) ||
+            (version < 40 && (rc.command.type == CommandType::Refuge ||
+                              (rc.command.type == CommandType::Plates && rc.command.act == static_cast<int>(PlateEdit::Range)))) ||
+            (version == 20 && rc.command.type > CommandType::EaseGround) ||
             (version < 23 && rc.command.type > CommandType::NextSeason) ||
             (version < 27 && (rc.command.type == CommandType::Climate ||
                               (rc.command.type == CommandType::Inspire && rc.command.speed_index >= 5))) ||
@@ -1266,6 +1347,9 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     if (fate_.ice_reference_m < 0.0) fate_.ice_reference_m = ice_locked_m();
     era_ = static_cast<Era>(era);
     eon_ = std::move(eon);
+    herd_range_ = -1;
+    refuge_ = {};
+    glacial_kind_ = glacial_from_ = glacial_to_ = glacial_shelf_ = -1;
     species_ = std::move(species);
     society_ = std::move(society);
     normal_temp_ = std::move(normal_temp);
@@ -1350,6 +1434,51 @@ PlanetParams Simulation::effective_params() const {
 }
 
 void Simulation::act(int32_t kind, const Vec3 &where) {
+    const auto action = static_cast<ActKind>(kind);
+    if (action == ActKind::Weathering || action == ActKind::Outgas) {
+        double &gas = atmosphere_.partial_bar[gas_index("carbon_dioxide")];
+        // As in the long carbon cycle, exposed rock needs liquid water.
+        const double wet = std::clamp(climate_->liquid_ocean_share() / 0.15, 0.0, 1.0);
+        const double next = action == ActKind::Weathering ? std::max(0.0001, gas * (1.0 - 0.5 * wet))
+                                                          : std::min(0.01, gas * 2.0);
+        if (action == ActKind::Weathering ? next >= gas : next <= gas) return;
+        gas = next;
+        ++hardship_edit_;
+        read_fate();
+        return;
+    }
+    if (action == ActKind::Erode || action == ActKind::Drift) {
+        settle();
+        UndoStep step;
+        step.terrain = true;
+        const auto old = elevation_;
+        if (action == ActKind::Drift) {
+            step.plates = true;
+            step.plates_before = tectonics_;
+            drift_plates(tectonics_, *grid_, elevation_, params_.radius_km, params_.ocean_level_m, 5.0);
+            read_crust(tectonics_, *grid_, elevation_, params_.ocean_level_m);
+            step.plates_after = tectonics_;
+            rebuild_tectonics();
+        } else {
+            FineClimate fine;
+            climate_->downscale(elevation_, params_.ocean_level_m, fine);
+            const auto water = build_drainage(*grid_, elevation_, params_.ocean_level_m, fine.annual_temperature_c,
+                                              fine.annual_precipitation_mm, params_.radius_km);
+            erode_land(*grid_, water, fine.annual_temperature_c, elevation_, params_.ocean_level_m, relief().max_height_m);
+            crust_follows();
+        }
+        for (int i = 0; i < grid_->cell_count(); ++i) {
+            if (old[i] == elevation_[i]) continue;
+            step.cells.push_back(i);
+            step.before.push_back(old[i]);
+            step.after.push_back(elevation_[i]);
+        }
+        if (step.cells.empty() && !step.plates) return;
+        terrain_dirty_ = true;
+        ++hardship_edit_;
+        push_undo(std::move(step));
+        return;
+    }
     const Vec3 at = normalize(where);
     BrushStroke s;
     s.center = at;
@@ -1571,6 +1700,39 @@ void Simulation::commit_world() {
     // clock starts at zero at the homeland's spring, a year of four seasons.
     era_years_ = 0.0;
     begin_society(society_, society_world_, species_, 0.0, 1.0, 0.0);
+    refuge_ = living::find_refuge(society_, society_world_);
+    glacial_kind_ = glacial_from_ = glacial_to_ = glacial_shelf_ = -1;
+    const auto connections = glacial_connections(*grid_, elevation_, params_.ocean_level_m, 120.0);
+    double best_glacial_distance = 1e30;
+    for (const auto &bridge : connections) {
+        for (int direction = 0; direction < 2; ++direction) {
+            const int from = direction ? bridge.to : bridge.from;
+            const int to = direction ? bridge.from : bridge.to;
+            for (int kind = living::kFirstAnimal; kind <= living::kColdHerd; ++kind) {
+                if (!(society_.living.wild[from] & living::bit(kind)) ||
+                    (society_.living.wild[to] & living::bit(kind)) ||
+                    living::fit_at(society_world_, kind, to) < living::kWildFit) continue;
+                const double distance = society_world_.distance_km(species_.origin_cell, to);
+                if (distance >= best_glacial_distance) continue;
+                best_glacial_distance = distance;
+                glacial_kind_ = kind;
+                glacial_from_ = from;
+                glacial_to_ = to;
+                glacial_shelf_ = bridge.shelf;
+            }
+        }
+    }
+    // Use an existing wild herd, never the lineage the player can add.
+    double nearest = 1e30;
+    for (int i = 0; i < static_cast<int>(society_.living.ranges.size()); ++i) {
+        const auto &range = society_.living.ranges[i];
+        if (!living::is_animal(range.kind)) continue;
+        const double distance = society_world_.distance_km(species_.origin_cell, range.cell);
+        if (distance < nearest) {
+            nearest = distance;
+            herd_range_ = i;
+        }
+    }
     speed_index_ = society::kSeasonSpeed;  // give the opening's seasonal changes time on screen
     paused_ = true;
     bump_eon_serial();
@@ -1933,6 +2095,28 @@ void Simulation::edit_plates(const Command &c) {
         case PlateEdit::Split:
             ok = split_plate(next, c.brush.from, c.brush.center, params_.radius_km, plate_refusal_);
             break;
+        case PlateEdit::Rift:
+        case PlateEdit::Range: {
+            // Cut the starting plate, then push both sides across the seam in opposite directions.
+            // Work on the copy so even a failed second push leaves no cut.
+            const Vec3 a = c.brush.from, b = c.brush.center;
+            if (!split_plate(next, a, b, params_.radius_km, plate_refusal_)) break;
+            const auto g = HexGrid::get(next.level);
+            const int original = tectonics_.plate[g->cell_at(a)];
+            const int added = static_cast<int>(next.plates.size()) - 1;
+            const Vec3 mid = normalize(a + b), normal = normalize(cross(a, b));
+            auto push_side = [&](int plate, Vec3 toward) {
+                int nearest = -1;
+                for (int i = 0; i < g->cell_count(); ++i)
+                    if (next.plate[i] == plate && (nearest < 0 || dot(mid, g->center(i)) > dot(mid, g->center(nearest))))
+                        nearest = i;
+                const Vec3 at = g->center(nearest);
+                return push_plate(next, at, at + toward, c.brush.strength, params_.radius_km, plate_refusal_);
+            };
+            const double sign = c.act == static_cast<int>(PlateEdit::Range) ? 1.0 : -1.0;
+            ok = push_side(original, normal * sign) && push_side(added, normal * -sign);
+            break;
+        }
         case PlateEdit::Weld:
             ok = weld_plates(next, c.brush.center, plate_refusal_);
             break;

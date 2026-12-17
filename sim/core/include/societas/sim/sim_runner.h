@@ -132,6 +132,9 @@ struct Snapshot {
     double commit_years = -1.0, oxygen_years = 0.0;
     double pressure_before_bar = 0.0, pressure_after_bar = 0.0;
     std::vector<Milestone> milestones;
+    living::Refuge refuge;
+    int herd_range = -1;
+    int glacial_kind = -1, glacial_from = -1, glacial_to = -1, glacial_shelf = -1;
     FilmPlan film;
     std::vector<StorySeed> seeds;
     Species species;
