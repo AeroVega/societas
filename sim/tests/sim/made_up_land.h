@@ -108,7 +108,7 @@ Group &add_group(Society &s, SocietyWorld &world, int cell, double people, doubl
     g.stores = people * stores_years;
     g.place = world.place_of(cell);
     g.well_seasons = 20;
-    g.tamed = living::kAll;  // Living Resources: every crop and herd, as the land's yields assumed before them
+    g.tamed = living::kFoodAndHerds;  // Living Resources: every food crop and herd, as the land's yields assumed before them
     s.groups.push_back(g);
     return s.groups.back();
 }

@@ -554,7 +554,7 @@ TEST_CASE("a landing voice follows its route across two centuries and falls quie
     REQUIRE(v.timber(upstream, downstream));
     Group &g = v.group(upstream);
     g.way = Way::Farming;
-    g.tamed = living::kAll;
+    g.tamed = living::kFoodAndHerds;
     g.season_river = 2.0;
     g.problem = 0;
     Problem p;

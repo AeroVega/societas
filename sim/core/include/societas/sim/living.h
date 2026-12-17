@@ -9,6 +9,7 @@ namespace societas {
 
 class SocietyWorld;
 struct Society;
+enum class Way : int32_t;
 struct Group;
 struct PowerPlan;
 
@@ -18,7 +19,8 @@ struct PowerPlan;
 // Seven wild ancestors, each with a climate it thrives in: four plants (a
 // cool-country grain, a hot-country grain, a marsh grain, a root crop) and
 // three animals (a hill flock, a great grazer that can pull a plough, a
-// cold-country herd). At the commit each gets a few native areas, decided
+// cold-country herd) and two fibre plants (a cool-country fibre, a hot-country
+// one), sown not to eat but for cloth, rope and sails. At the commit each gets a few native areas, decided
 // from the planet's climate and its seed: some lands get several, some none.
 //
 // A group can sow only a crop it holds, or one that grows wild where it lives
@@ -54,17 +56,24 @@ constexpr int kRootCrop = 3;     // yam, taro and manioc's: the wet tropics
 constexpr int kHillFlock = 4;    // sheep and goats': milk and wool on dry hills
 constexpr int kGreatGrazer = 5;  // cattle's: milk, meat and a plough's draught
 constexpr int kColdHerd = 6;     // reindeer and the camelids': cold or high grassland
+constexpr int kCoolFibre = 7;    // flax and hemp's: a fibre of cool, moist lands
+constexpr int kHotFibre = 8;     // cotton's: a fibre of hot lands with a dry season
 // Garden plants: the lesser local plants any settled people may come to tend
 // where no better crop grows (as in eastern North America, New Guinea and
 // Amazonia). They have no wild range of their own: they are everywhere, and
-// poor. The first seven kinds are the wild ancestors with native areas.
-constexpr int kGardenPlants = 7;
-constexpr int kWildKinds = 7;
-constexpr int kKinds = 8;
+// poor. The first nine kinds are the wild ancestors with native areas.
+constexpr int kGardenPlants = 9;
+constexpr int kWildKinds = 9;
+constexpr int kKinds = 10;
 constexpr int kFirstAnimal = 4;
-constexpr uint8_t kPlants = 0x8F;
-constexpr uint8_t kAnimals = 0x70;
-constexpr uint8_t kAll = kPlants | kAnimals;
+using Bits = uint16_t;  // a set of kinds, a bit per kind
+constexpr Bits kFood = 0x20F;    // the plants people eat: the four wild ones and garden plants
+constexpr Bits kFibres = 0x180;
+constexpr Bits kPlants = kFood | kFibres;
+constexpr Bits kAnimals = 0x70;
+constexpr Bits kFoodAndHerds = kFood | kAnimals;  // what the land's yields assumed before Living Resources
+constexpr Bits kAll = kPlants | kAnimals;
+constexpr Bits bit(int k) { return static_cast<Bits>(1u << k); }
 
 struct Kind {
     const char *name;       // "cool-country grain"
@@ -75,17 +84,45 @@ struct Kind {
     double flood_yield;     // on a floodplain
     double herd_yield;      // a herd's food from the land's grass
     bool draught;           // can pull a plough
+    double fibre_yield;     // fibre for cloth, rope and sails (the fibre plants)
     // The climate it thrives in: 0 outside the outer pair, 1 inside the inner (annual means).
     double temp_lo0, temp_lo1, temp_hi1, temp_hi0;
     double rain_lo0, rain_lo1, rain_hi1, rain_hi0;
 };
 const Kind &kind(int k);
-inline bool is_animal(int k) { return k >= kFirstAnimal && k < kWildKinds; }
+inline bool is_animal(int k) { return k >= kFirstAnimal && k <= kColdHerd; }
+inline bool is_fibre(int k) { return k == kCoolFibre || k == kHotFibre; }
 
 // How well a kind grows or grazes in a climate, 0 to 1. A floodplain waters
 // a crop whatever the rain (the marsh grain above all).
 double fit(int k, double temp_c, double rain_mm, bool floodplain);
 double fit_at(SocietyWorld &world, int k, int cell);
+
+// Kinds adapt as they spread. A kind people grow near the edge of where it
+// lives is bred, over generations, for their land: its climate band moves
+// toward theirs, kAdaptRate a year, in steps of kAdaptStep, at most kAdaptMax
+// from its wild climate. The bred kind (its strain) travels with migrants,
+// neighbours and trade, so a kind can creep across climate belts its wild
+// ancestor never could. Facts: maize was bred over thousands of years from a
+// tropical grass to a crop of the long northern summers; wheat and barley
+// spread from the Fertile Crescent to Scandinavia and Tibet (Diamond 1997;
+// critics: day length mattered as much as temperature). Bends: only
+// temperature adapts (it stands for day length and season length too), and a
+// strain shifts the whole band, losing the climate it left behind.
+constexpr double kAdaptRate = 0.02;  // C a year
+constexpr double kAdaptStep = 0.5;   // C
+constexpr double kAdaptMax = 5.0;    // C
+constexpr int kAdaptUnits = 100;     // Group::adapt is in hundredths of a degree
+// How far a group's kind `k` has been bred (C, by steps; 0 for one it doesn't hold);
+// and a strain's (Group::adapt units).
+double shift_of(const Group &g, int k);
+double strain_shift(int16_t adapt);
+// A kind's fit on a cell, its band moved by `shift` C.
+double fit_shifted(SocietyWorld &world, int k, int cell, double shift);
+// A kind's fit on a cell as a group holds it (its strain), or as it grows wild.
+double fit_for(SocietyWorld &world, const Group *g, int k, int cell);
+// The best fit any strain within kAdaptMax could have on a cell.
+double fit_reach(SocietyWorld &world, int k, int cell);
 constexpr double kUseFit = 0.3;   // below this it fails: no one sows or herds it there
 // The land's own yield already follows its climate; a kind's fit only trims
 // it, from kFitFloor of its yield at the edge of where it grows to all of it.
@@ -123,6 +160,39 @@ constexpr size_t kMaxSpreads = 12;
 constexpr double kFollowYears = 30.0;
 constexpr double kFollowReach = 4.0;     // the record counts places within this many of its radii
 
+// Fibre. What a farming village makes a year per hand it gives to fibre
+// (economy::make_rate: wild fibre gives 1.5 to 11.5) rises by kFibreCrop times
+// its best fibre kind's yield and fit: flax and cotton fields gave far more
+// than nettle and bark. Bend: wool is not counted (a herd's fibre would make
+// every herding people a fibre trader; left for later).
+// Facts: flax was sown in the Near East by 9000 years ago; cotton was
+// domesticated four times (the Indus, Africa, Mesoamerica and Peru). Bend: two
+// kinds stand for all fibre plants.
+constexpr double kFibreCrop = 6.0;
+
+// Settling: those who move or settle weigh land by what the crops and herds
+// they hold, or find wild there, would feed it (settle_value), not by what the
+// land could feed with any crop at all.
+
+// Herd sickness. Crowd diseases jumped to people from the animals they kept
+// close (measles from cattle's rinderpest, influenza from pigs and fowl). They
+// need many people living close to last, killed in waves where they first came
+// and left survivors seasoned. Peoples who never kept such herds met them as
+// strangers and lost far more: the Americas lost most of their people after
+// 1492 (McNeill 1976; Crosby 1972; Diamond 1997). Critics: the American
+// collapse owed much to the war, slavery and famine that came with conquest
+// (Jones 2003), and some crowd diseases came from wild animals, not herds.
+// Bends: one sickness per herd animal; it rises only where a place of
+// kSickCrowd keeps that herd, passes along trade and to neighbours, and leaves
+// each place it strikes, and those it founds, seasoned for good.
+constexpr double kSickCrowd = 2000.0;   // people in a place that keeps the herd before its sickness can rise there
+constexpr double kSickRise = 0.002;     // a year, in such a place
+constexpr double kSickTrade = 0.2;      // a year, along an open trade link from a seasoned end
+constexpr double kSickNeighbour = 0.08; // a year, from a seasoned place within kNeighbourKm
+constexpr double kSickKeeper = 0.05;    // the share it kills in a place whose people keep that herd anywhere (they lived with its lesser ills)
+constexpr double kSickStranger = 0.25;  // and of a people who never kept it: strangers to it lose five times as many
+constexpr double kSickMaxShare = 0.5;   // never more than this share of a place
+
 // A wild range: a native area, or one the player let a kind into.
 struct Range {
     int32_t kind = 0;
@@ -142,16 +212,50 @@ struct FirstTame {
     float years = 0.0f;
 };
 
+// The first time each herd's sickness rose, where, and all it has killed since.
+struct FirstSick {
+    int32_t kind = 0, cell = -1, group = -1, people = -1;
+    float years = 0.0f;
+    double dead = 0.0;
+};
+
+// The first time each kind grew where its wild ancestor could not, bred for
+// colder land or for hotter.
+struct FirstBred {
+    int32_t kind = 0, cell = -1, group = -1, people = -1;
+    float years = 0.0f;
+    bool colder = false;
+};
+
+// Goods tell kinds apart. Grain and livestock carry their kind: a grain or
+// livestock route carries the sender's crop or herd, and with it seed and
+// breeding stock (kGoodsSpread a year, times its fit where it arrives) and
+// the herd's sickness (kSickLivestock). Root crops keep badly: a village
+// living by one loses kRootSpoil times as much of its stored grain. Facts:
+// cereals store for years; yams keep months, manioc days unless processed
+// (Scott 2017 argues grain, easy to store, count and tax, made early states).
+// Bends: carrying losses on the road are the same for every kind; a village's
+// grain is its own crop's, whatever it buys.
+constexpr double kGoodsSpread = 0.3;
+constexpr double kSickLivestock = 0.4;
+constexpr double kRootSpoil = 2.0;
+// The kind a route carries: the crop of a grain route's sender, the herd of a
+// livestock route's (-1: neither, or none).
+int goods_kind(const Society &s, int good, int32_t from_group);
+
 struct State {
     std::vector<Range> ranges;
     std::vector<FirstTame> firsts;
-    bool placed = false;        // the native areas are decided
+    std::vector<FirstSick> sicknesses;  // save version 37
+    std::vector<FirstBred> breds;       // save version 38
+    bool placed = false;          // the native areas are decided
+    bool fibres_missing = false;  // a version 36 save: the fibre kinds get their native areas at the next sync
     // Derived, not saved: per cell, the kinds growing wild there (bits); rebuilt by sync.
-    std::vector<uint8_t> wild;
+    std::vector<Bits> wild;
     uint64_t wild_generation = 0;
     size_t wild_ranges = static_cast<size_t>(-1);
     void save(ByteWriter &w, const std::vector<Group> &groups) const;
-    bool load(ByteReader &r, int cells, std::vector<Group> &groups);
+    bool load(ByteReader &r, int cells, std::vector<Group> &groups, uint32_t version);
 };
 
 // Decides the native areas from the world's climate and seed (once, at the
@@ -163,7 +267,7 @@ void place_ranges(State &st, SocietyWorld &world, double now_years, int home_cel
 // The wild bits for this world; a game from before Living Resources gets its
 // native areas, and each farming or herding group the kinds its land takes.
 void sync_living(Society &s, SocietyWorld &world, double now_years);
-uint8_t wild_at(const Society &s, int cell);
+Bits wild_at(const Society &s, int cell);
 
 // The best a group's crops do on a cell's fields and floodplain, and its
 // herds on its grass, 0 to about 1.2 (0: nothing it holds grows there).
@@ -173,8 +277,17 @@ double herd_factor(SocietyWorld &world, const Group &g, int cell);
 // The best of the kinds in `bits` on a cell: its fit times its yield on
 // fields (which 0), floodplain (1) or grass (2); and the kind itself, plant
 // or animal (-1: none grows there).
-double best_factor(SocietyWorld &world, uint8_t bits, int cell, int which);
-int best_kind(SocietyWorld &world, uint8_t bits, int cell, bool animal);
+// `g` (optional): the kinds it holds fit as its strains do.
+double best_factor(SocietyWorld &world, Bits bits, int cell, int which, const Group *g = nullptr);
+int best_kind(SocietyWorld &world, Bits bits, int cell, bool animal, const Group *g = nullptr);
+// The best fibre a farming group's fibre plants give on its own land, 0 to 1;
+// `k` (optional): that fibre kind (-1: none).
+double fibre_factor(SocietyWorld &world, const Group &g, int *k = nullptr);
+// What a cell would feed a group that settled there, by the way of life it
+// would take up (way_for): fields and herds as the crops and herds it holds,
+// or finds wild there, would yield; gathering as the land gives.
+// `way` (optional): that way of life.
+double settle_value(const Society &s, SocietyWorld &world, const Group &g, int cell, Way *way = nullptr);
 // The crop and the herd a group lives by on its own cell (-1: none).
 int crop_of(SocietyWorld &world, const Group &g);
 int herd_of(SocietyWorld &world, const Group &g);
@@ -185,7 +298,7 @@ bool lives_by(const Group &g, int k);
 // The places living by a range's kind (as their crop or herd) within kFollowReach of its radius.
 int living_by(const Society &s, SocietyWorld &world, const Range &r);
 // Kinds as words: "the cool-country grain and the hill flock".
-std::string kinds_words(uint8_t bits);
+std::string kinds_words(Bits bits);
 
 // The power's plan (open: true for a plant, false for a herd).
 PowerPlan plan_spread(const Society &s, SocietyWorld &world, PowerPlan pv, bool plant);

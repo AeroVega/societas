@@ -1,4 +1,5 @@
 // Living Resources (sim/living.h): native areas, taming, spread along trade,
+// fibre, settling by what people hold, herd sickness,
 // the crop's yield, the plough's draught animal, the power that lets a wild
 // kind cross into new land, and the save. Scenarios on the made-up land,
 // native areas on real worlds; diagnostics run whole games (--no-skip).
@@ -20,7 +21,7 @@ using namespace societas::detail;
 
 namespace {
 
-uint8_t bit(int k) { return static_cast<uint8_t>(1u << k); }
+living::Bits bit(int k) { return living::bit(k); }
 
 // A society on the made-up land with no wild ranges at all, knowing the whole land.
 Society bare_society(SocietyWorld &w, const Species &sp, double mana = 1000.0) {
@@ -115,7 +116,7 @@ TEST_CASE("native areas are decided from the planet's climate and its seed") {
         // The homeland has a wild plant whose range covers its start.
         bool home_plant = false;
         for (const living::Range &r : s.living.ranges) {
-            if (living::is_animal(r.kind)) continue;
+            if (living::is_animal(r.kind) || living::is_fibre(r.kind)) continue;
             double in = 0.0, all = 0.0;  // most of the opening's people live where it grows wild
             for (const Group &g : s.groups) {
                 all += g.population;
@@ -192,7 +193,7 @@ TEST_CASE("a village with no crop that fits comes, in time, to tend garden plant
     s.living.ranges.push_back(range_at(living::kCoolGrain, rich, 300.0));
     living::sync_living(s, w, 0.0);
     for (const living::Range &r : s.living.ranges) CHECK(r.kind < living::kWildKinds);
-    for (uint8_t b : s.living.wild) CHECK(((b >> living::kGardenPlants) & 1u) == 0);  // never wild
+    for (living::Bits b : s.living.wild) CHECK(((b >> living::kGardenPlants) & 1u) == 0);  // never wild
     s.groups.clear();
     ready_village(s, w, bare);
     ready_village(s, w, rich);
@@ -212,7 +213,7 @@ TEST_CASE("a village with no crop that fits comes, in time, to tend garden plant
     lean_season(x, g);
     CHECK(g.way == Way::Farming);
     CHECK(g.crop == living::kGardenPlants);
-    CHECK(living::field_factor(w, g, g.cell) < kind_factor(w, living::kCoolGrain, g.cell, 0));
+    CHECK(living::field_factor(w, g, g.cell) < kind_factor(w, g, living::kCoolGrain, g.cell, 0));
     CHECK(living::field_factor(w, g, g.cell) > 0.0);
 }
 
@@ -360,6 +361,296 @@ TEST_CASE("the player can let a wild plant cross into new land, at a price, with
     CHECK(e->effect.find("1 place lives by the cool-country grain") != std::string::npos);
 }
 
+TEST_CASE("a fibre plant adds to the fibre a farming village makes") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);  // 15 C and 600 mm: the cool-country fibre's land, too cool for the hot-country one
+    Species sp = species_at(l);
+    Society s = bare_society(w, sp);
+    Group &g = add_group(s, w, l.at(0.0, 0.0), 500.0, 1.0, 0);
+    REQUIRE(g.way == Way::Farming);
+    const double wild = make_rate(w, g.cell, economy::kFiber);
+    g.tamed = bit(living::kCoolGrain);
+    CHECK(make_rate(w, g.cell, economy::kFiber, &g) == doctest::Approx(wild));
+    const double fields = culture_land(w, g);
+    g.tamed |= bit(living::kCoolFibre);
+    CHECK(make_rate(w, g.cell, economy::kFiber, &g) == doctest::Approx(wild + living::kFibreCrop));
+    CHECK(culture_land(w, g) == doctest::Approx(fields));  // fibre feeds no one
+    CHECK(living::crop_of(w, g) == living::kCoolGrain);
+    g.tamed = bit(living::kCoolFibre);
+    CHECK(living::crop_of(w, g) == -1);  // nor is it the crop they live by
+    g.tamed = bit(living::kCoolGrain) | bit(living::kHotFibre);
+    CHECK(make_rate(w, g.cell, economy::kFiber, &g) == doctest::Approx(wild));  // it fails here
+    // Gatherers and herders sow nothing (wool is not counted).
+    g.tamed = bit(living::kCoolFibre) | bit(living::kHillFlock);
+    g.way = Way::Foraging;
+    CHECK(make_rate(w, g.cell, economy::kFiber, &g) == doctest::Approx(wild));
+    g.way = Way::Herding;
+    CHECK(make_rate(w, g.cell, economy::kFiber, &g) == doctest::Approx(wild));
+    // A fibre plant has wild ranges like any other, and spreads where it fits.
+    CHECK(living::fit(living::kHotFibre, 26.0, 900.0, false) == doctest::Approx(1.0));
+    CHECK(living::fit(living::kCoolFibre, 26.0, 900.0, false) == 0.0);
+}
+
+TEST_CASE("people settle where the crops and herds they hold, or find wild, will feed them") {
+    Land l;
+    // Cool land west of x = -100 km, where only the cool-country grain grows; hot land east of it.
+    for (int c = 0; c < l.grid->cell_count(); ++c) l.temp[c] = l.x(c) < -100.0 ? 5.0f : 29.0f;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = bare_society(w, sp);
+    Ctx x{s, w, sp, {}, 0.0};
+    const int cool = l.at(-330.0, 0.0), hot = l.at(330.0, 0.0);
+    Group &g = add_group(s, w, l.at(0.0, 0.0), 500.0, 1.0, 0);
+    g.tamed = bit(living::kCoolGrain);
+    // The land as their seed makes it: fields where it grows, gathering where it fails.
+    CHECK(living::settle_value(s, w, g, cool) == doctest::Approx(w.land(cool).farm()));
+    CHECK(living::settle_value(s, w, g, hot) == doctest::Approx(w.land(hot).forage));
+    const std::vector<int32_t> taken = {g.cell};
+    const int with_cool = best_land(x, g, taken, 5, 1.0, false, 0);
+    REQUIRE(with_cool >= 0);
+    CHECK(l.x(with_cool) < -100.0);
+    g.tamed = bit(living::kWarmGrain);
+    const int with_warm = best_land(x, g, taken, 5, 1.0, false, 0);
+    REQUIRE(with_warm >= 0);
+    CHECK(l.x(with_warm) > -100.0);
+    // A crop growing wild there counts as theirs: they would tame it.
+    g.tamed = 0;
+    const double before = living::settle_value(s, w, g, hot);
+    s.living.ranges.push_back(range_at(living::kWarmGrain, hot, 300.0));
+    living::sync_living(s, w, 0.0);
+    CHECK(living::settle_value(s, w, s.groups[0], hot) > before);
+}
+
+TEST_CASE("a herd's sickness rises among crowded keepers, passes on, and kills strangers to it most") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = bare_society(w, sp);
+    Ctx x{s, w, sp, {}, 0.0};
+    const living::Bits grazer = bit(living::kGreatGrazer);
+    Group &a = add_group(s, w, l.at(0.0, 0.0), 6000.0, 1.0, 0);  // a crowded place that keeps the great grazer
+    a.tamed = bit(living::kCoolGrain) | grazer;
+    const int32_t other = add_people(s, w.grid().center(l.at(800.0, 0.0)), "Tavi").id;
+    Group &b = add_group(s, w, l.at(800.0, 0.0), 1000.0, 1.0, other);   // strangers to it, a trade link away
+    b.tamed = bit(living::kCoolGrain);
+    Group &c = add_group(s, w, l.at(-150.0, 0.0), 1000.0, 1.0, 0);  // neighbours who keep it too
+    c.tamed = bit(living::kCoolGrain) | grazer;
+    Group &d = add_group(s, w, l.at(0.0, 900.0), 1000.0, 1.0, other);  // out of touch
+    d.tamed = bit(living::kCoolGrain);
+    Group &e = add_group(s, w, l.at(150.0, 0.0), 1000.0, 1.0, 0);  // farmers of the keepers' own people
+    e.tamed = bit(living::kCoolGrain);
+    (void)e;
+    (void)b;
+    (void)c;
+    (void)d;
+    TradeLink ab;
+    ab.a = s.groups[0].id;
+    ab.b = s.groups[1].id;
+    s.links = {ab};
+    // It rises only where many keep the herd close.
+    int rose = -1;
+    double a_before = 0.0;
+    for (int year = 0; year < 5000 && rose < 0; ++year) {
+        s.season = static_cast<int64_t>(year) * people::kSeasons;
+        x.now = year;
+        a_before = s.groups[0].population;
+        yearly_sickness(x);
+        if (s.groups[0].ills) rose = year;
+        CHECK(s.groups[1].ills == 0);
+    }
+    REQUIRE(rose >= 0);
+    CHECK(s.groups[0].ills == grazer);
+    CHECK(s.groups[0].population == doctest::Approx(a_before * (1.0 - living::kSickKeeper)));
+    REQUIRE(s.living.sicknesses.size() == 1);
+    CHECK(s.living.sicknesses[0].kind == living::kGreatGrazer);
+    CHECK(s.living.sicknesses[0].dead == doctest::Approx(a_before * living::kSickKeeper));
+    REQUIRE(last_of(s, RecordKind::Problem));
+    CHECK(last_of(s, RecordKind::Problem)->title == "A sickness from the great grazer");
+    // It passes along trade and to neighbours: lightly among keepers, heavily among strangers.
+    const double b0 = s.groups[1].population, c0 = s.groups[2].population, d0 = s.groups[3].population, e0 = s.groups[4].population;
+    for (int year = rose + 1; year < rose + 200; ++year) {
+        s.season = static_cast<int64_t>(year) * people::kSeasons;
+        x.now = year;
+        yearly_sickness(x);
+    }
+    CHECK(s.groups[1].ills == grazer);
+    CHECK(s.groups[2].ills == grazer);
+    CHECK(s.groups[3].ills == 0);
+    CHECK(s.groups[3].population == doctest::Approx(d0));
+    CHECK(s.groups[1].population == doctest::Approx(b0 * (1.0 - living::kSickStranger)));
+    CHECK(s.groups[2].population == doctest::Approx(c0 * (1.0 - living::kSickKeeper)));
+    CHECK(s.groups[4].ills == grazer);  // their own people's herd: they have lived beside its ills
+    CHECK(s.groups[4].population == doctest::Approx(e0 * (1.0 - living::kSickKeeper)));
+    bool told_tavi = false;
+    for (const RecordEntry &e : s.record) told_tavi = told_tavi || e.title == "The great grazer's sickness reaches the Tavi";
+    CHECK(told_tavi);
+    // The seasoned stay seasoned, and so do those they found.
+    Group &child = found_group(x, s.groups[1], l.at(800.0, 400.0), 0.3, 300.0);
+    CHECK(child.ills == grazer);
+}
+
+TEST_CASE("a game from before the fibre plants keeps its kinds and gains the fibres' native areas") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = bare_society(w, sp);
+    add_group(s, w, l.at(0.0, 0.0), 100.0, 1.0, 0);
+    add_group(s, w, l.at(400.0, 0.0), 100.0, 1.0, 0);
+    // A version-36 living section: one range, garden plants (then kind 7) first tamed, kinds a byte a group.
+    ByteWriter v;
+    v.put<uint8_t>(1);
+    v.put<uint32_t>(1);
+    v.put<int32_t>(living::kCoolGrain);
+    v.put<int32_t>(l.at(0.0, 0.0));
+    v.put(500.0f);
+    v.put(0.0f);
+    v.put<int32_t>(-1);
+    v.put<int32_t>(-1);
+    v.put<int32_t>(0);
+    v.put<uint8_t>(0);
+    v.put<uint32_t>(1);
+    v.put<int32_t>(7);
+    v.put<int32_t>(l.at(400.0, 0.0));
+    v.put<int32_t>(1);
+    v.put<int32_t>(0);
+    v.put(20.0f);
+    v.put<uint32_t>(2);
+    v.put<uint8_t>(0x81);  // the cool-country grain and garden plants
+    v.put<uint8_t>(0x30);  // the hill flock and the great grazer
+    living::State st;
+    ByteReader r(v.bytes().data(), v.bytes().size());
+    REQUIRE(st.load(r, l.grid->cell_count(), s.groups, 36));
+    CHECK(s.groups[0].tamed == (bit(living::kCoolGrain) | bit(living::kGardenPlants)));
+    CHECK(s.groups[1].tamed == (bit(living::kHillFlock) | bit(living::kGreatGrazer)));
+    CHECK(s.groups[0].ills == 0);
+    REQUIRE(st.firsts.size() == 1);
+    CHECK(st.firsts[0].kind == living::kGardenPlants);
+    CHECK(st.fibres_missing);
+    s.living = st;
+    living::sync_living(s, w, 50.0);
+    CHECK_FALSE(s.living.fibres_missing);
+    CHECK(s.living.ranges[0].kind == living::kCoolGrain);
+    for (size_t i = 1; i < s.living.ranges.size(); ++i) CHECK(living::is_fibre(s.living.ranges[i].kind));
+}
+
+TEST_CASE("a kind grown at the edge of its climate is bred for the land, and the bred kind spreads beyond") {
+    Land l;
+    l.band(300.0, 600.0, [&](int c) { l.temp[c] = 3.0f; });    // cool margin, 0 < x < 600 km
+    l.band(1000.0, 800.0, [&](int c) { l.temp[c] = -0.5f; });  // too cold for the wild grain beyond
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = bare_society(w, sp);
+    Ctx x{s, w, sp, {}, 0.0};
+    Group &a = add_group(s, w, l.at(450.0, 0.0), 500.0, 1.0, 0);   // grows it at the cold edge
+    Group &b = add_group(s, w, l.at(620.0, 0.0), 500.0, 1.0, 0);   // beyond where it can grow wild
+    Group &c = add_group(s, w, l.at(-300.0, 0.0), 500.0, 1.0, 0);  // where it thrives
+    for (Group *g : {&a, &b, &c}) g->way = Way::Farming;
+    s.groups[0].tamed = bit(living::kCoolGrain);
+    s.groups[1].tamed = 0;
+    s.groups[2].tamed = bit(living::kCoolGrain);
+    const int cold = s.groups[1].cell;
+    REQUIRE(living::fit_at(w, living::kCoolGrain, cold) < living::kUseFit);
+    REQUIRE(living::fit_reach(w, living::kCoolGrain, cold) >= living::kUseFit);
+    const size_t gi = static_cast<size_t>(living::kCoolGrain);
+    int arrived_b = -1;
+    double a_at_50 = 0.0;
+    for (int year = 0; year < 300; ++year) {
+        s.season = static_cast<int64_t>(year) * people::kSeasons;
+        x.now = year;
+        yearly_living(x);
+        if (year == 50) a_at_50 = living::shift_of(s.groups[0], living::kCoolGrain);
+        if (arrived_b < 0 && (s.groups[1].tamed & bit(living::kCoolGrain))) arrived_b = year;
+    }
+    // Slowly: a step of half a degree in 25 years, toward the land's own climate and no further.
+    CHECK(a_at_50 == doctest::Approx(-1.0));
+    CHECK(living::shift_of(s.groups[0], living::kCoolGrain) == doctest::Approx(3.0 - living::kind(living::kCoolGrain).temp_lo1));
+    CHECK(s.groups[2].adapt[gi] == 0);  // where it thrives it stays as it was
+    // The bred kind crosses into land its wild ancestor never could, and is bred on.
+    INFO("arrived in year " << arrived_b);
+    CHECK(arrived_b >= 75);
+    REQUIRE(arrived_b >= 0);
+    CHECK(s.groups[1].crop == living::kCoolGrain);
+    CHECK(living::shift_of(s.groups[1], living::kCoolGrain) < living::shift_of(s.groups[0], living::kCoolGrain));
+    CHECK(living::fit_for(w, &s.groups[1], living::kCoolGrain, cold) >= living::kUseFit);
+    REQUIRE(s.living.breds.size() == 1);
+    CHECK(s.living.breds[0].kind == living::kCoolGrain);
+    CHECK(s.living.breds[0].colder);
+    bool told = false;
+    for (const RecordEntry &e : s.record) told = told || e.title == "The cool-country grain, bred for colder land";
+    CHECK(told);
+    // Migrants take it as bred.
+    Group &child = found_group(x, s.groups[1], l.at(700.0, 0.0), 0.3, 100.0);
+    CHECK(child.adapt[gi] == s.groups[1].adapt[gi]);
+}
+
+TEST_CASE("grain and livestock carry their kind: seed, stock and sickness go with the goods") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = bare_society(w, sp);
+    Ctx x{s, w, sp, {}, 0.0};
+    const living::Bits grazer = bit(living::kGreatGrazer);
+    Group &a = add_group(s, w, l.at(-600.0, 0.0), 3000.0, 1.0, 0);
+    a.way = Way::Farming;
+    a.tamed = bit(living::kCoolGrain) | grazer;
+    a.ills = grazer;
+    const int32_t other = add_people(s, w.grid().center(l.at(600.0, 0.0)), "Tavi").id;
+    Group &b = add_group(s, w, l.at(600.0, 0.0), 1000.0, 1.0, other);  // far off, no trade link: only the routes
+    b.way = Way::Farming;
+    b.tamed = 0;
+    Group &c = add_group(s, w, l.at(600.0, 600.0), 1000.0, 1.0, other);  // gets only grain
+    c.way = Way::Farming;
+    c.tamed = 0;
+    living::sync_living(s, w, 0.0);
+    CHECK(living::goods_kind(s, economy::kGrain, s.groups[0].id) == living::kCoolGrain);
+    CHECK(living::goods_kind(s, economy::kLivestock, s.groups[0].id) == living::kGreatGrazer);
+    CHECK(living::goods_kind(s, economy::kSalt, s.groups[0].id) == -1);
+    auto route = [&](int32_t id, int good, int32_t to) {
+        Route r;
+        r.id = id;
+        r.from = s.groups[0].id;
+        r.to = to;
+        r.good = good;
+        r.arrived_last = 50.0;
+        return r;
+    };
+    s.routes = {route(1, economy::kGrain, s.groups[1].id), route(2, economy::kLivestock, s.groups[1].id), route(3, economy::kGrain, s.groups[2].id)};
+    for (int year = 0; year < 60; ++year) {
+        s.season = static_cast<int64_t>(year) * people::kSeasons;
+        x.now = year;
+        yearly_living(x);
+    }
+    CHECK((s.groups[1].tamed & bit(living::kCoolGrain)) != 0);  // seed with the grain
+    CHECK((s.groups[1].tamed & grazer) != 0);                   // breeding stock with the livestock
+    CHECK((s.groups[2].tamed & bit(living::kCoolGrain)) != 0);
+    CHECK((s.groups[2].tamed & grazer) == 0);                   // grain brings no herd
+    CHECK(s.groups[1].adapt[static_cast<size_t>(living::kCoolGrain)] == s.groups[0].adapt[static_cast<size_t>(living::kCoolGrain)]);
+    // The herd's sickness rides with the livestock, not with the grain.
+    s.groups[1].ills = s.groups[2].ills = 0;
+    s.groups[1].tamed = s.groups[2].tamed = bit(living::kCoolGrain);
+    for (int year = 60; year < 80; ++year) {
+        s.season = static_cast<int64_t>(year) * people::kSeasons;
+        x.now = year;
+        yearly_sickness(x);
+    }
+    CHECK(s.groups[1].ills == grazer);
+    CHECK(s.groups[2].ills == 0);
+    // A root crop keeps worse than grain.
+    Group roots = s.groups[0], grain = s.groups[0];
+    roots.crop = living::kRootCrop;
+    grain.crop = living::kCoolGrain;
+    roots.econ.stock[economy::kGrain] = grain.econ.stock[economy::kGrain] = 1000.0;
+    econ_spoil(roots, 1.0);
+    econ_spoil(grain, 1.0);
+    CHECK(1000.0 - roots.econ.stock[economy::kGrain] == doctest::Approx(living::kRootSpoil * (1000.0 - grain.econ.stock[economy::kGrain])));
+}
+
 TEST_CASE("the wild ranges, the first tamed and each group's kinds are saved") {
     Land l;
     SocietyWorld w;
@@ -371,7 +662,13 @@ TEST_CASE("the wild ranges, the first tamed and each group's kinds are saved") {
     s.living.ranges.back().from = 0;
     s.living.ranges.back().record = 4;
     s.living.firsts.push_back({living::kRootCrop, l.at(0.0, 0.0), 0, 0, 12.5f});
-    add_group(s, w, l.at(0.0, 0.0), 100.0, 1.0, 0).tamed = bit(living::kRootCrop) | bit(living::kGreatGrazer);
+    s.living.sicknesses.push_back({living::kGreatGrazer, l.at(0.0, 0.0), 0, 0, 40.0f, 1234.5});
+    Group &first = add_group(s, w, l.at(0.0, 0.0), 100.0, 1.0, 0);
+    first.tamed = bit(living::kRootCrop) | bit(living::kGreatGrazer) | bit(living::kHotFibre) | bit(living::kGardenPlants);
+    first.ills = bit(living::kGreatGrazer);
+    first.adapt[static_cast<size_t>(living::kRootCrop)] = -250;
+    first.adapt[static_cast<size_t>(living::kGreatGrazer)] = 75;
+    s.living.breds.push_back({living::kRootCrop, l.at(0.0, 0.0), 0, 0, 80.0f, true});
     add_group(s, w, l.at(400.0, 0.0), 100.0, 1.0, 0).tamed = 0;
     ByteWriter wr;
     s.save(wr);
@@ -385,7 +682,15 @@ TEST_CASE("the wild ranges, the first tamed and each group's kinds are saved") {
     CHECK(t.living.ranges[1].from == 0);
     CHECK(t.living.ranges[1].record == 4);
     CHECK(t.living.firsts.size() == 1);
-    CHECK(t.groups[0].tamed == (bit(living::kRootCrop) | bit(living::kGreatGrazer)));
+    REQUIRE(t.living.sicknesses.size() == 1);
+    CHECK(t.living.sicknesses[0].dead == doctest::Approx(1234.5));
+    CHECK(t.groups[0].tamed ==
+          (bit(living::kRootCrop) | bit(living::kGreatGrazer) | bit(living::kHotFibre) | bit(living::kGardenPlants)));
+    CHECK(t.groups[0].ills == bit(living::kGreatGrazer));
+    CHECK(t.groups[0].adapt[static_cast<size_t>(living::kRootCrop)] == -250);
+    CHECK(t.groups[0].adapt[static_cast<size_t>(living::kGreatGrazer)] == 75);
+    REQUIRE(t.living.breds.size() == 1);
+    CHECK(t.living.breds[0].colder);
     CHECK(t.groups[1].tamed == 0);
     // A range that names a later range as its source is refused.
     t.living.ranges[0].from = 1;
@@ -515,7 +820,7 @@ TEST_CASE("living resources over a long game (diagnostic)" * doctest::skip()) {
         if (g.way != Way::Foraging) continue;
         ++stage[std::clamp(static_cast<int>(g.survival.home) - 1, 0, 2)];
         crop_fits += living::field_factor(w, g, g.cell) > 0.0 || living::flood_factor(w, g, g.cell) > 0.0;
-        const uint8_t wild = static_cast<uint8_t>(living::wild_at(s, g.cell) & living::kPlants);
+        const living::Bits wild = static_cast<living::Bits>(living::wild_at(s, g.cell) & living::kFood);
         wild_fits += living::best_factor(w, wild, g.cell, 0) > 0.0 || living::best_factor(w, wild, g.cell, 1) > 0.0;
         no_fields += w.land(g.cell).fields <= 0.0 && w.land(g.cell).floodplain <= 0.0;
     }
@@ -524,6 +829,50 @@ TEST_CASE("living resources over a long game (diagnostic)" * doctest::skip()) {
     for (const living::FirstTame &f : s.living.firsts)
         std::printf("  first tamed %-20s year %6.0f, %5.0f km from the homeland\n", living::kind(f.kind).name, f.years - start,
                     w.distance_km(home, w.grid().center(f.cell)));
+    // Herd sickness: where each rose, all it killed, and the places seasoned now.
+    for (const living::FirstSick &f : s.living.sicknesses) {
+        int seasoned = 0;
+        for (const Group &g : s.groups) seasoned += (g.ills >> f.kind) & 1u;
+        std::printf("  sickness of the %-17s year %6.0f, %5.0f km from the homeland; %8.0f dead; %d places seasoned\n",
+                    living::kind(f.kind).name, f.years - start, w.distance_km(home, w.grid().center(f.cell)), f.dead, seasoned);
+    }
+    for (const RecordEntry &e : s.record)
+        if (e.kind == RecordKind::Problem && e.title.find("sickness") != std::string::npos)
+            std::printf("    year %6.0f %s: %.0f to %.0f people. %s\n", e.years - start, e.title.c_str(), e.before_people, e.after_people,
+                        e.cause.c_str());
+    // Kinds bred for their land: the first beyond the wild climate, and the places living by a bred kind.
+    for (const living::FirstBred &f : s.living.breds)
+        std::printf("  bred %-20s for %s land: year %6.0f, %5.0f km from the homeland\n", living::kind(f.kind).name, f.colder ? "colder" : "hotter",
+                    f.years - start, w.distance_km(home, w.grid().center(f.cell)));
+    {
+        int bred = 0, beyond = 0;
+        double most = 0.0;
+        for (const Group &g : s.groups)
+            for (const int k : {g.way == Way::Farming ? static_cast<int>(g.crop) : -1, g.way != Way::Foraging ? static_cast<int>(g.herd) : -1}) {
+                if (k < 0 || living::shift_of(g, k) == 0.0) continue;
+                ++bred;
+                beyond += living::fit_at(w, k, g.cell) < living::kUseFit;
+                most = std::max(most, std::fabs(living::shift_of(g, k)));
+            }
+        std::printf("bred: %d crops and herds lived by are bred for their land (%d beyond the wild climate), at most %.1f C\n", bred, beyond, most);
+    }
+    // Fibre: the places that hold a fibre plant, fibre needs met, and the peoples who sail.
+    {
+        int with = 0, farmers = 0;
+        double met_with = 0.0, met_without = 0.0;
+        for (const Group &g : s.groups) {
+            if (g.way != Way::Farming) continue;
+            ++farmers;
+            const bool f = living::fibre_factor(w, g) > 0.0;
+            with += f;
+            (f ? met_with : met_without) += g.econ.fiber_met;
+        }
+        int sailing = 0;
+        for (const People &p : s.peoples) sailing += p.sail_since >= 0.0;
+        std::printf("fibre: %d of %d farming places sow a fibre plant; fibre needs met %.2f with one, %.2f without; %d of %zu peoples sail\n",
+                    with, farmers, with ? met_with / with : 0.0, farmers > with ? met_without / (farmers - with) : 0.0, sailing,
+                    s.peoples.size());
+    }
     for (const RecordEntry &e : s.record)
         if (e.kind == RecordKind::Intervention && e.title.find("The wild") == 0)
             std::printf("  %s: %s\n", e.title.c_str(), e.effect.c_str());
@@ -545,7 +894,7 @@ TEST_CASE("wild ancestors near the homeland, by seed (diagnostic)" * doctest::sk
         if (!sim.locked()) continue;
         SocietyWorld &w = sim.society_world_mut();
         int plants = 0, animals = 0;
-        uint8_t kinds = 0;
+        living::Bits kinds = 0;
         for (const living::Range &r : sim.society().living.ranges) {
             if (w.distance_km(w.home(), w.grid().center(r.cell)) - r.radius_km > people::kMaxKnownKm) continue;
             kinds |= bit(r.kind);

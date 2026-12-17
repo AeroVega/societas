@@ -60,6 +60,9 @@ struct StateKeys {
     K(crop);
     K(herd);
     K(tamed);
+    K(fibre_crop);
+    K(bred);
+    K(ills);
     K(stores_years);
     K(food_year);
     K(ration_ahead);

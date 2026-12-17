@@ -456,7 +456,7 @@ TEST_CASE("Acumen: a birth survives a save and changes what farmers know") {
     auto &g = copy.groups.front();
     g.survival.home = Home::Village;
     g.way = Way::Farming;
-    g.tamed = living::kAll;
+    g.tamed = living::kFoodAndHerds;
     for (int age : {15, 16, 32, 52, 72, 100, 500, 1000}) {
         copy.season = age * people::kSeasons;
         copy.remember(resumed.society_world_mut(), age);
@@ -495,6 +495,7 @@ TEST_CASE("Promises: fast play and a mid-promise save judge the same seasons") {
     a.society().save_follows(tail);
     a.society().save_powers(tail);
     a.society().save_news(tail);
+    a.society().living.save(tail, a.society().groups);
     bytes[bytes.size() - tail.bytes().size() - 1] = 127;  // invalid founding record
     CHECK_FALSE(b.load(bytes.data(), bytes.size(), error));
     CHECK(a.state_hash() == b.state_hash());

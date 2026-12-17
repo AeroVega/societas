@@ -683,13 +683,15 @@ vec3 society_colour(float land, vec3 up) {
 	} else if (view == 9) {
 		// Crops and herds: where each wild ancestor grows, hatched in its colour (two kinds
 		// alternate); a place's crop solid over its land, its herd striped over that.
-		int wild = int(px.r * 255.0 + 0.5);
-		int crop = int(px.g * 255.0 + 0.5);
+		// R: the wild kinds 0 to 6; G: the crop + 1 (low four bits) and the wild fibres 7, 8 (bits 4, 5).
+		int g8 = int(px.g * 255.0 + 0.5);
+		int wild = int(px.r * 255.0 + 0.5) | ((g8 >> 4) << 7);
+		int crop = g8 & 15;
 		int herd = int(px.b * 255.0 + 0.5);
 		if (wild > 0) {
 			int first = -1;
 			int second = -1;
-			for (int b = 0; b < 7; b++) {
+			for (int b = 0; b < 9; b++) {
 				if (((wild >> b) & 1) != 0) {
 					if (first < 0) first = b;
 					else if (second < 0) second = b;
@@ -699,7 +701,7 @@ vec3 society_colour(float land, vec3 up) {
 			if (second >= 0) wk = mix(wk, society_kinds[second].rgb, society_hatch(up * 1.3, 0.5));
 			k = mix(col, wk, 0.30 + 0.45 * society_hatch(up, 0.35));
 		}
-		if (crop > 0) k = society_kinds[clamp(crop - 1, 0, 7)].rgb;
+		if (crop > 0) k = society_kinds[clamp(crop - 1, 0, 9)].rgb;
 		if (herd > 0) k = mix(k, society_kinds[clamp(herd - 1, 0, 6)].rgb, crop > 0 ? 0.55 * society_hatch(up, 0.4) : 0.85);
 	}
 	return mix(col, k, land);

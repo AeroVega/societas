@@ -203,7 +203,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
     // Living Resources: only a herd they hold, or one that runs wild here, can be kept.
     bool wild_herd = false;
     const int herd_kind = h.mobile() && g.way == Way::Foraging ? usable_kind(x, g, true, &wild_herd) : -1;
-    if (herd_kind >= 0 && mobile_way(y, kind_factor(x.world, herd_kind, g.cell, 2)) == Way::Herding && invest(g, 0.02, 0.11)) {
+    if (herd_kind >= 0 && mobile_way(y, kind_factor(x.world, g, herd_kind, g.cell, 2)) == Way::Herding && invest(g, 0.02, 0.11)) {
         tame(x, g, herd_kind, wild_herd, nullptr);
         g.way = Way::Herding;
         g.herd = static_cast<int8_t>(herd_kind);
@@ -277,7 +277,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
     bool wild_crop = false;
     const int crop = usable_kind(x, g, false, &wild_crop);
     if (crop < 0) return;
-    const double grain = y.fields * kind_factor(x.world, crop, g.cell, 0) + y.floodplain * kind_factor(x.world, crop, g.cell, 1);
+    const double grain = y.fields * kind_factor(x.world, g, crop, g.cell, 0) + y.floodplain * kind_factor(x.world, g, crop, g.cell, 1);
     const double herd_food = y.herd * (g.way == Way::Herding ? living::herd_factor(x.world, g, g.cell) : 1.0);
     if (grain > std::max(n * 1.45, y.forage * 0.7) && grain > herd_food &&
         y.rain_mm * w.rain + (y.river ? 160.0 : 0.0) >= people::kDryFarmMinMm && invest(g, 0.035, 0.24)) {

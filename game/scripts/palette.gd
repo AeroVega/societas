@@ -100,10 +100,12 @@ const SOCIETY := {
 		Color(0.70, 0.86, 0.50), Color(0.99, 0.92, 0.55)]},
 	"beliefs": {"kinds": [Color(0.30, 0.62, 0.90), Color(0.88, 0.70, 0.30), Color(0.45, 0.80, 0.50), Color(0.82, 0.30, 0.30)]},
 	"conflict": {"kinds": [Color(0.86, 0.14, 0.12), Color(1.0, 0.55, 0.22), Color(0.98, 0.86, 0.35)]},
-	# Living Resources: each wild ancestor, in sim/living.h's order (cool-country grain, hot-country
-	# grain, marsh grain, root crop, hill flock, great grazer, cold-country herd, garden plants).
+	# Living Resources: each kind, in sim/living.h's order (cool-country grain, hot-country grain,
+	# marsh grain, root crop, hill flock, great grazer, cold-country herd, cool-country fibre,
+	# hot-country fibre, garden plants).
 	"crops": {"kinds": [Color(0.95, 0.80, 0.34), Color(0.93, 0.50, 0.22), Color(0.32, 0.76, 0.62), Color(0.66, 0.42, 0.80),
-		Color(0.90, 0.88, 0.82), Color(0.52, 0.30, 0.18), Color(0.55, 0.74, 0.95), Color(0.56, 0.62, 0.36)]},
+		Color(0.90, 0.88, 0.82), Color(0.52, 0.30, 0.18), Color(0.55, 0.74, 0.95), Color(0.36, 0.46, 0.92),
+		Color(0.95, 0.60, 0.72), Color(0.56, 0.62, 0.36)]},
 }
 const SOCIETY_KEYS := ["population", "peoples", "settlements", "trade", "food", "capabilities", "beliefs", "speech", "conflict", "crops"]
 

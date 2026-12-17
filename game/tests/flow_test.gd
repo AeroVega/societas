@@ -823,6 +823,16 @@ func _age_of_life() -> void:
 	_check(v11.size() >= 3 and String(v11[0]).begins_with("Makes timber, grain") and " | ".join(v11).contains("15% of their food comes by trade"),
 		"a village's pointer says what it makes and what it trades: " + " | ".join(v11))
 	_check(" | ".join(v11).contains("copper") and not " | ".join(v11).contains("iron"), "only traded ore appears")
+	# Living Resources: grain by its kind, what it lives by, how far it is bred, and the sicknesses it came through.
+	var k11 := TradeView.village_lines({"population": 1000.0, "crop": 2, "econ": {"made": made11, "in": in11, "out": out11, "grain_in": 1 << 3}}, so11)
+	var l11 := TradeView.living_lines({"way": 1, "crop": 2, "herd": 5, "fibre_crop": 8, "ills": 1 << 5,
+		"bred": PackedFloat32Array([0.0, 0.0, -1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])})
+	var kt11 := " | ".join(k11) + " | " + " | ".join(l11)
+	_check(String(k11[0]).begins_with("Makes timber, marsh grain") and kt11.contains("Gets grain (root crop)")
+		and kt11.contains("Grows the marsh grain; sows the hot-country fibre for cloth; keeps the great grazer")
+		and kt11.contains("Their marsh grain is bred for land 1.5° colder than its wild kind")
+		and kt11.contains("Came through the great grazer's sickness"),
+		"a place's pointer names its crop, fibre and herd, its grain by kind, its breeding and its sicknesses: " + kt11)
 	main.toggle_chronicles()
 	await tree.process_frame
 	_check(main.chronicles_panel.visible and main.chronicles_panel._box.get_child_count() >= 4, "L opens the chronicles, by place")

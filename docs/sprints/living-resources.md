@@ -2,7 +2,7 @@
 
 Part of [the next level](the-next-level.md), Agency track, assignment 11. Playtest findings 4 ("the player needs more meaningful ways to direct a society") and 13.
 
-The brief this sprint started from is in the history of this file (`living-resources-kickoff.md` at `48bb18d`). Source commit: `48bb18d` (main), branch `t3/living-resources-mechanic`. Built Dec 16, 2026 on Windows (MinGW), Godot 4.7.2. Not committed.
+The brief this sprint started from is in the history of this file (`living-resources-kickoff.md` at `48bb18d`). Source commit: `48bb18d` (main), branch `t3/living-resources-mechanic`. Built Dec 16, 2026 on Windows (MinGW), Godot 4.7.2. The first part is commit `dfaf64d`. The second part (pastures, settling, herd sickness and fibre plants; see [Second part](#second-part-pastures-settling-herd-sickness-and-fibre)) is built on `dfaf64d` and not committed.
 
 Connie's decision, asked in the brief: the mechanic belongs in the game, and the player may spread species. Both yes.
 
@@ -38,7 +38,7 @@ Seven wild ancestors and one stand-in for the land's own plants (`living.h`, `kK
 - **A kind's yield** is measured against the land's own fields, floodplain or herds (`people.h`). Each kind's best use yields 1, as the one universal crop did before this sprint. The others yield less.
 - **Fit trims the yield** by `0.6 + 0.4 × fit` (`fit_share`). The land's own yields already follow its climate, so fit only trims them. A first version multiplied by fit itself and counted climate twice.
 - **A plough** needs a great grazer that fits the land at 0.5 or better.
-- **Fibre crops and disease** are not modelled (see Left for later).
+- **Fibre plants and herd sickness** came in the second part (below).
 
 ## Native areas
 
@@ -207,7 +207,7 @@ The bends, each a choice for play:
 - **The homeland always has one plant,** and it grows where the first people live. On Earth, some people's homelands had none. In the game, a first people with nothing to sow would wait centuries for garden plants.
 - **Spread is fast.** A kind crosses 200 km in about 17 years between neighbours, against Earth's 1 km a year. A game reaches year 1500 in the time Earth took for ten thousand years.
 - **Climate is annual mean temperature and rain.** Day length, frost dates and soil are not modelled. Kinds do not adapt as they spread.
-- **No disease rides with the herds,** though in the book it is half the story of Eurasia's advantage.
+- **Disease rides with the herds** since the second part, with its own bends (below).
 
 ## For Connie
 
@@ -222,7 +222,7 @@ The bends, each a choice for play:
   - let a spread carry a kind people lack entirely, such as an animal to a world without herds (seed 1 has none within 5,000 km);
   - make the reach longer;
   - widen the gap between garden plants and a real crop;
-  - let disease ride with herds.
+  - let disease ride with herds (done in the second part; it changes which peoples suffer, not the spread power's reach).
 
 ## The map view and fields
 
@@ -272,7 +272,7 @@ Older saves load without the section, and the old-save grant above applies. `sim
 **Fields That Fit the Land** and later field work:
 
 - Each group's `crop` and `herd` (−1 for none) are in the group dictionary from `SimCore`. The places view passes the crop to the farm layout.
-- Pastures don't yet show the herd: the hill flock, great grazer and cold-country herd could each have their own animals and fences.
+- Pastures show the herd since the second part (`places_view.gd`, `KIND_HERDS`).
 - The cool-country grain and garden plants could get their own look.
 
 ## Checks
@@ -331,10 +331,168 @@ Older saves load without the section, and the old-save grant above applies. `sim
 
 ## Left for later
 
-- **Pastures don't show the herd.** Only fields show the crop.
-- **Fibre crops** (flax, cotton) are not modelled. The economy's `kFiber` still comes from the land alone.
-- **Disease with herds,** the book's other half, could ride with the great grazer and the hill flock. The plague of Powers That Grow is the machinery to start from.
-- **Kinds don't adapt** to new day lengths or climates as they spread.
+- **Wool is not counted.** A herd gives no fibre (see the second part, and the options in the third).
+- **Sickness rises only from herds.** Crowd sickness from wild animals, and sickness that arises from other causes, are not modelled. Being seasoned never fades, even in a small place cut off for generations.
+- **Only temperature adapts.** Rain tolerance, day length and soil don't.
 - **`X` switches only between plant and herd.** The plan chooses the kind. Letting the player choose a kind would need a picker in the dock.
-- **Where people go doesn't read crops.** Moving and founding (`way_for`, `best_land`, and the ways of life in `peoples.cpp`) still score land as if any crop grew there. The group then lives by what it actually holds. The goods in `economy.h` (`kGrain`, `kLivestock`) don't tell kinds apart either: grain is grain.
-- **A playtest** with a person has not been done. The question for it: do players notice what their world lacks, and want to bring it?
+- **Carrying losses don't tell kinds apart.** A load of root crop loses as much on the road as a load of grain.
+- **A playtest** with a person has not been done. The questions for it: do players notice what their world lacks, and want to bring it? Are herd sickness's toll and frequency right?
+
+## Second part: pastures, settling, herd sickness and fibre
+
+Asked for after the first part was committed (`dfaf64d`): "Pastures show their herd. Where people move and settle considers crops. Chance of diseases riding with herds. Add fibre crops."
+
+### The player experience
+
+- **Pastures show their herd.** A herding village's pens hold the animals of its own herd kind. The hill flock is sheep and goats, the great grazer is cattle, zebu or buffalo by climate, and the cold-country herd is reindeer, camels, yaks or llamas by biome and height. A farming village that keeps no herd keeps only fowl. A village that keeps two kinds may show the second in its lesser pens.
+- **People settle where what they hold will feed them.** Pioneers, voyagers, people fleeing raids, hungry groups and new villages weigh land by what their own crops and herds, or the kinds wild there, would feed. Before, they weighed it as if any crop grew anywhere.
+- **Herd sickness.** Where a crowded place keeps a herd, a sickness from that animal may arise. It passes along trade and to neighbours, killing a twentieth of a place whose people keep that herd, and a quarter of a place whose people never kept it. Each place it reaches is seasoned and not struck again. The record names the first rise ("A sickness from the great grazer") and each people it reaches, and the news warns of it.
+- **Fibre plants.** Two new wild kinds: a cool-country fibre (flax, hemp) and a hot-country fibre (cotton). A farming village that holds one makes far more fibre. They spread like any kind, the spread power can carry them, and the crops and herds view hatches their wild ranges.
+
+### Rules
+
+- **Pens** (`places_view.gd`): `local_pen(way, biome, h, r, herd)` takes the group's herd (`g["herd"]`). `KIND_HERDS` maps each herd kind and biome to its animals; the old mix by land is kept for a herd that isn't known (−2).
+- **Settling** (`living::settle_value`): with no crop or herd held or wild, the land's forage. Otherwise farming value is `fields × best crop factor + floodplain × best floodplain factor + gathering` and herding value `herd × best herd factor + gathering`, for the kinds held or wild in that cell. It chooses the way of life by `way_for`'s thresholds. `best_land` (society.cpp), the hungry move, and the pioneers, voyagers, raid flight and frontier departures in `peoples.cpp` use it. A cheap bound on the land's raw yields skips cells that could never feed the group.
+- **Fibre** (`economy::make_rate`): for `kFiber`, a farming group adds `kFibreCrop (6) × fibre yield × fit_share` of its best fitting fibre kind. Wild fibre gives 1.5 to 11.5 a hand; a fibre crop adds up to 6. `makes_well` and `specialty_of` pass the group, so a fibre village can become a fibre maker.
+- **Herd sickness** (`living.cpp`, `yearly_sickness`, at the end of the yearly living pass):
+  - **Rise:** 0.2% a year in a settled place of at least 2,000 people that keeps an animal fitting its land at 0.3 or better and isn't seasoned to it.
+  - **Spread:** 20% a year along an open trade link from a seasoned place, 8% a year from a seasoned place within 200 km. Draws use the start-of-year state, so the order of places doesn't matter.
+  - **Toll:** 5% where the place's people keep that herd anywhere, 25% where they never did, times Powers That Grow's plague crowding (0.6 for bands to 1.8 for a great city), at most half, never below the smallest group.
+  - **Seasoned:** each group's `ills` bits; a founded group inherits its parent's.
+  - **Told:** the world's first rise per kind, and each people's first arrival, as record entries (a problem, with the people before and after) and a warning in the news.
+
+### Facts and bends
+
+- **Facts:** crowd diseases came to people from the animals they kept close (measles from cattle's rinderpest, influenza from pigs and fowl). They need many people living close, came in waves, and left survivors seasoned. Peoples who never kept such herds lost far more; the Americas lost most of their people after 1492 (McNeill 1976, *Plagues and Peoples*; Crosby 1972, *The Columbian Exchange*; Diamond 1997). Flax was sown in the Near East by 9,000 years ago; cotton was domesticated four times (the Indus, Africa, Mesoamerica and Peru).
+- **Critics:** the American collapse owed much to the war, slavery and famine that came with conquest (Jones 2003), and some crowd diseases came from wild animals, not herds.
+- **Bends:**
+  - one sickness per herd animal, rising only from herds;
+  - "keeping" is per people: a village of a herding people that keeps no herd itself still counts as a keeper. A first version counted per village, and seed 9 lost 2.67 million people, mostly its own farming villages; per people it lost 536,358;
+  - two fibre kinds stand for all fibre plants;
+  - **wool is not counted.** A first version gave the hill flock fibre. Herding peoples then became fibre traders, and knowledge spread along that trade: `culture_test` lines 258 and 304 failed (a people learned the plough and canals). An earlier version limited wool to herders and changed seed 1's opening (its second group holds the hill flock), breaking the scripted seed-1 scenarios. Wool is left for later.
+
+### The save
+
+Version 37. The living section adds:
+
+- the sicknesses told (kind, cell, group, people, years, dead);
+- each group's tamed bits as two bytes (ten kinds), and its `ills` as two bytes.
+
+A version 36 save loads: tamed bit 7 (garden plants) moves to bit 9, a first taming of kind 7 becomes 9, and the fibre plants' native areas are placed on load (`fibres_missing`). Older saves take the first part's path and get every food and herd kind that fits. The near-life fixture was rewritten at version 37.
+
+### The map view
+
+Ledger view 9's **G** byte now holds the crop + 1 in its low four bits and the two wild fibres (cool, hot) in bits 4 and 5; **R** holds the other seven wild kinds. The globe shader rebuilds nine wild bits from both. The palette has blue for the cool-country fibre and pink for the hot-country fibre.
+
+### The runs
+
+To year 1500 (`"living resources over a long game (diagnostic)"`), on the final rules except the optimisations, which don't change results:
+
+| Seed | People | Herd sickness | Fibre |
+| --- | --- | --- | --- |
+| 22 (one people) | 13,873,766 | great grazer from year 418, 11,057 dead; hill flock from 455, 16,979 dead; all 3,500 places seasoned | 605 of 2,868 farming places sow the cool fibre; fibre needs met 0.99 with one, 0.83 without |
+| 1 | 9,369,493 | none: no herds | none within reach (cool fibre 3,688 km away) |
+| 9 (three peoples) | 10,182,093 | cold-country herd from year 1218, 3,009 km from the homeland, 536,358 dead; all 2,307 places seasoned | 1,653 of 1,757 farming places |
+| 24 | 10,667,702 | none: no herds | 1,028 of 1,078 farming places |
+
+Seeds 17 and 5 (no herds) reached 7,516,161 and 7,416,094.
+
+### Timing
+
+Twenty years from the planetwide save at year 1300 (`"years from a save*"`, `SOCIETAS_LOAD`), run alternately with a build of `dfaf64d`:
+
+- before the optimisations: `dfaf64d` 198.9 and 197.9 ms a year, this part 215.1 and 214.5;
+- **final:** `dfaf64d` 197.3 and 198.0 ms a year, this part 213.8 and 209.8, then 197.7 against 211.8. That is about 14 ms a year, 7% slower.
+
+Timing each piece showed settling and fibre cost about nothing and the sickness pass about 12 ms, nearly all of it the neighbour scan. Three optimisation rounds, the limit:
+
+1. skip cells by the land's raw yields: no gain;
+2. skip the scan when no sickness is abroad, and look only at places not yet seasoned against one that is: some gain, noisy;
+3. scan from the smaller side (seasoned or not) with symmetric rings: the final figures.
+
+The cost is reported as a miss to decide on, not cut further.
+
+### Checks
+
+- **Native suite** (`build/sim_tests.exe`, run alone):
+  - **First run:** 435 of 441. Failures: "bronze needs a second ore", "rain called early" (mana 89.9 against 89.8), "watching alone" (a sickness record entry without `has_before`), and the scripted seed-1 scenarios (steered weather, the Flame's third path, the Flame's handoff). A season-by-season trace against `dfaf64d` showed the split at season 19: seed 1's second group holds the hill flock, and wool raised its fibre. Fixes: the entry got its people before and after; wool was limited to herders. The tests were not changed.
+  - **Second run:** 439 of 441. `culture_test` lines 258 and 304 failed: wool made herders fibre traders. Fix: wool dropped. The tests were not changed.
+  - **Third run:** 441 of 441, 62 skipped (diagnostics), before the per-people keeping and the optimisations.
+  - **Final run** (final code): 441 of 441, 62 skipped, 3,094,289 assertions.
+- **New tests** in `living_test.cpp`, 14 of 14 passing on the final code:
+  - a fibre plant adds to a farming village's fibre, not to foragers' or herders', and a hot fibre fails at 15 °C;
+  - people settle where the crops and herds they hold, or find wild, will feed them (a land of two climates; a wild range raises the value);
+  - a herd's sickness rises among crowded keepers, passes on along trade and to neighbours, kills strangers five times as many, spares places out of touch, and is inherited by a founded group;
+  - a version 36 save keeps its kinds and gains the fibres' native areas;
+  - the save round trip carries sicknesses, `ills` and the new kinds' bits.
+- **Smoke and flow test** (`tools/smoke-test.ps1 -NoBuild`, final DLL):
+  - **First try:** failed to parse: a second `COLD_BIOMES` constant in `places_view.gd`. Renamed `YAK_BIOMES`.
+  - **Final:** passed, 528 checks, with "pens keep the village's own herd" and every herd kind's model in the model check.
+- **Not done:** no screenshot of the pens or the view, and no playtest.
+
+### Changed files
+
+- **Core:** `living.h` and `.cpp` (fibre kinds, `settle_value`, `fibre_factor`, herd sickness, the save), `people.h` (`tamed` and `ills` as 16 bits), `society.cpp` and `society_internal.h` (settling, founding, load), `peoples.cpp` (settling), `economy.cpp` (fibre), `ledger.cpp` (view 9), `simulation.h` (version 37).
+- **Bindings:** `sim_core.cpp`, `sim_internal.h` (`ills`; each kind's `fibre`).
+- **Game:** `places_view.gd` (pens), `palette.gd`, `globe_common.gdshaderinc`, `tests/smoke_test.gd`.
+- **Tests:** `living_test.cpp`; `made_up_land.h` and the memory, river trade, settlements, society and trade tests (their hand-made groups hold the food and herd kinds); the near-life fixture.
+- **Docs:** this report, architecture, roadmap, design notes.
+
+## Third part: the place panel, kinds that adapt, and goods by kind
+
+Asked for after the second part: "Sickness and fibre should appear in a place's panel. Kinds should adapt as they spread, and grain and livestock goods should tell kinds apart." The owner accepted the second part's 7% cost; a later session is to win it back. Built on `dfaf64d` with the second part, not committed.
+
+### The player experience
+
+- **The place panel** (the pointer over a place, `TradeView.living_lines` and `village_lines`) now says what the place grows, sows for cloth and keeps ("Grows the marsh grain; sows the hot-country fibre for cloth; keeps the great grazer"), how far a kind it lives by is bred ("Their cool-country grain is bred for land 2° colder than its wild kind"), and which herd sicknesses it came through ("Came through the great grazer's sickness: seasoned against it"). Its goods name their kind: "Makes marsh grain, livestock (great grazer)", "Gets grain (root crop)".
+- **Kinds adapt as they spread.** A kind a place lives by, grown colder or hotter than it thrives, is bred a little each year for that land. The bred kind travels with migrants, neighbours and trade, so a crop can creep across climate belts its wild ancestor never crossed. The record and news tell the first time each kind grows where its wild ancestor could not ("The cool-country grain, bred for colder land").
+- **Grain and livestock carry their kind.** A grain route carries the sender's crop, and with it seed; a livestock route carries its herd, breeding stock and the herd's sickness. A root crop keeps worse in store than grain.
+
+### Rules
+
+- **Breeding** (`yearly_breeding`, after the yearly crops and herds are worked out): for a farming place's crop, a herding or farming place's herd, and a farming place's fibre plant, `Group::adapt` (hundredths of a degree) moves 0.02 °C a year toward the band that would hold the place's mean temperature, never past it, at most 5 °C. The band moves in steps of 0.5 °C (`strain_shift`), so the first step takes 25 years. `fit_for` gives a kind's fit as the group holds it; every use of a group's own kinds goes through it (yields, the crop and herd it lives by, fibre, the plough, settling, sickness).
+- **Strains travel:** a founded group copies its parent's; a kind passed along trade or with goods takes the sender's; a kind learned from neighbours takes, of the coldest and hottest strains within 200 km, the one that fits best. A kind tamed from the wild starts unbred. The neighbour pass now considers kinds whose wild fit is too low but that a strain within 5 °C could grow (`fit_reach`).
+- **Goods** (`living::goods_kind`): an open grain or livestock route that carried this year or last passes the sender's crop or herd to the taker at 30% a year times its fit there (`kGoodsSpread`), and a livestock route from a place seasoned against its herd's sickness passes it at 40% a year (`kSickLivestock`). A village living by the root crop loses twice as much stored grain a year (`kRootSpoil`).
+
+### Facts and bends
+
+- **Facts:** maize was bred over thousands of years from a tropical grass into a crop of long northern summers; wheat and barley reached Scandinavia and Tibet from the Fertile Crescent. Cereals store for years; yams keep for months and manioc for days unless processed. Scott (*Against the Grain*, 2017) argues that grain, easy to store, count and tax, made early states possible.
+- **Bends:** only temperature adapts, standing for day length and season length too; a strain moves its whole band, losing the climate it left; carrying losses on the road are the same for every kind; a village's stored grain counts as its own crop, whatever it buys.
+
+### The save
+
+Version 38. The living section adds the first breds (kind, cell, group, people, year, colder) and, per group, a mask of bred kinds followed by each one's strain. Versions 36 and 37 load with unbred kinds. The near-life fixture was rewritten at version 38.
+
+### The runs
+
+To year 1500, the same diagnostic as before:
+
+| Seed | People (second part) | Bred | Herd sickness |
+| --- | --- | --- | --- |
+| 22 | 14,402,965 (13,873,766) | 746 crops and herds lived by are bred, 173 beyond the wild climate; the cool-country fibre bred for hotter land from year 277, the grain from 291 | great grazer from year 420, 11,784 dead; hill flock from 449, 16,614 dead |
+| 9 | 10,648,332 (10,182,093) | 1,800 bred, 279 beyond the wild climate; the cool-country grain for colder land from year 746; the cold-country herd for hotter land from 1294 | cold-country herd from year 1298, 596,141 dead |
+| 1 | 9,605,589 (9,369,493) | 390 bred, 18 beyond the wild climate; the hot-country grain for colder land from year 779, 992 km from the homeland | none: no herds |
+
+Bred kinds let more land be farmed: each world is 3 to 5% larger by year 1500.
+
+### Timing
+
+Twenty years from the planetwide save at year 1300, alternately with the second part's build: 209.2 and 210.1 ms a year before, 212.3 and 213.0 after, about 3 ms (1.4%) more. No optimisation was needed.
+
+### Checks
+
+- **Native suite** (`build/sim_tests.exe`, run alone): 443 of 443, 62 skipped. Before it, "Promises: fast play and a mid-promise save judge the same seasons" (`society_test.cpp`) failed: it corrupts the byte before a list of the save's later sections, and that list had lacked the living section since the first part. The corrupted byte had landed in the living section by chance, which refused it; the larger section moved it. The list now includes the living section, as the Acumen test's does. Its checks are unchanged.
+- **New tests** in `living_test.cpp`, 16 of 16 with the others:
+  - a kind grown at the edge of its climate is bred for it (half a degree in 25 years, toward the land's own climate and no further), the bred kind reaches a place beyond the wild climate, is told once, and goes with migrants;
+  - grain and livestock routes carry seed, stock and strain, the herd's sickness rides only with livestock, and a root crop spoils twice as fast;
+  - the save round trip carries strains and the first breds.
+- **Smoke and flow test** (`tools/smoke-test.ps1 -NoBuild`, rebuilt DLL): passed, 529 checks, with a new one for the place panel's lines.
+- **Not done:** no screenshot and no playtest.
+
+### Changed files
+
+- **Core:** `living.h` and `.cpp` (strains, `fit_for`, `fit_reach`, `goods_kind`, breeding, goods spread, sickness with livestock, the save), `people.h` (`adapt`, `fibre`), `economy.cpp` (root spoilage), `survival.cpp` and `society_internal.h` (`kind_factor` by strain, `tame` with a strain), `society.cpp` (founding copies strains), `simulation.h` (version 38).
+- **Bindings:** `sim_core.cpp`, `sim_internal.h` (`fibre_crop`, `bred`, each economy's `grain_in` and `livestock_in`).
+- **Game:** `trade_view.gd` (the panel's living lines, goods by kind), `society_view.gd`, `tests/flow_test.gd`.
+- **Tests:** `living_test.cpp`, `society_test.cpp`, the near-life fixture.
+- **Docs:** this report, architecture, roadmap, design notes.

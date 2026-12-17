@@ -70,6 +70,8 @@ void take_cell(std::vector<int32_t> &sorted_cells, int cell);  // a group was fo
 double look_again(uint64_t seed, const Group &g, double now, double since, uint64_t salt);
 bool claimed(const std::vector<int32_t> &sorted_cells, const HexGrid &grid, int cell);
 Way way_for(const Society &s, const LandYield &y);
+// The best free land within `reach` rings for a group to found on, as its crops and herds would feed it (-1: none feeds `min_people`).
+int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int reach, double min_people, bool now_weather, uint64_t salt);
 bool can_found(const Group &from, double share);
 Group &found_group(Ctx &x, Group &from, int cell, double share, double now);
 void firsts_for(Ctx &x, const Group &g);
@@ -139,8 +141,11 @@ void yearly_settlements(Ctx &x);
 // held or growing wild there (*wild: wild only), its factor on fields (0),
 // floodplain (1) or grass (2), taming one, and the year's taming and spread.
 int usable_kind(Ctx &x, const Group &g, bool animal, bool *wild);
-double kind_factor(SocietyWorld &world, int k, int cell, int which);
-void tame(Ctx &x, Group &g, int k, bool wild, std::vector<uint8_t> *people_bits);
+double kind_factor(SocietyWorld &world, const Group &g, int k, int cell, int which);
+// `strain`: the kind as bred where it came from (Group::adapt units; 0 from the wild).
+void tame(Ctx &x, Group &g, int k, bool wild, std::vector<uint16_t> *people_bits, int16_t strain = 0);
+void yearly_sickness(Ctx &x);  // Living Resources: herd sickness rises, passes and kills
+void yearly_breeding(Ctx &x);  // and kinds are bred for the land they are grown on
 void yearly_living(Ctx &x);
 
 // Sprint 11 (economy.cpp): goods, trade and seafaring.
@@ -162,9 +167,10 @@ void econ_crafts(Ctx &x, Group &g);
 void econ_split(Group &from, Group &to, double share);
 double timber_store_factor(const Group &g);
 double timber_growth_factor(const Group &g);
-double make_rate(SocietyWorld &world, int cell, int good);
-bool makes_well(SocietyWorld &world, int cell, int good);
-int specialty_of(SocietyWorld &world, int cell, const std::array<double, economy::kKinds> &asked);
+// `g` (optional): the village making it, whose fibre plants and wool add to the land's fibre (living.h).
+double make_rate(SocietyWorld &world, int cell, int good, const Group *g = nullptr);
+bool makes_well(SocietyWorld &world, int cell, int good, const Group *g = nullptr);
+int specialty_of(SocietyWorld &world, int cell, const std::array<double, economy::kKinds> &asked, const Group *g = nullptr);
 std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *index = nullptr);
 void build_links(Ctx &x);
 void seasonal_trade(Ctx &x);

@@ -71,6 +71,16 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
     e[K.crop] = static_cast<int>(g.crop);
     e[K.herd] = static_cast<int>(g.herd);
     e[K.tamed] = static_cast<int>(g.tamed);
+    e[K.ills] = static_cast<int>(g.ills);  // the herd sicknesses its people have come through (bits by kind)
+    e[K.fibre_crop] = static_cast<int>(g.fibre);  // the fibre plant it sows (-1: none)
+    // How far each kind it holds is bred from its wild climate (C, below 0 for colder land), when any is.
+    bool bred = false;
+    for (const int16_t a : g.adapt) bred = bred || core::living::strain_shift(a) != 0.0;
+    if (bred) {
+        PackedFloat32Array shifts;
+        for (int k = 0; k < core::living::kKinds; ++k) shifts.push_back(static_cast<float>(core::living::shift_of(g, k)));
+        e[K.bred] = shifts;
+    }
     e[K.stores_years] = g.population > 0.0 ? g.stores / g.population : 0.0;
     e[K.food_year] = g.food_year;
     e[K.ration_ahead] = g.ration_ahead;
@@ -1967,6 +1977,16 @@ Dictionary SimCore::get_economy(int group) const {
         ec["salt_met"] = g.econ.salt_met;
         ec["timber_met"] = g.econ.timber_met;
         ec["fiber_met"] = g.econ.fiber_met;
+        // Living Resources: the kinds of grain and livestock that come to them by open routes (bits by kind).
+        int grain_in = 0, livestock_in = 0;
+        for (const core::Route &r : s.society.routes) {
+            if (!r.open || r.to != g.id) continue;
+            const int k = core::living::goods_kind(s.society, r.good, r.from);
+            if (k < 0) continue;
+            (r.good == core::economy::kGrain ? grain_in : livestock_in) |= 1 << k;
+        }
+        ec["grain_in"] = grain_in;
+        ec["livestock_in"] = livestock_in;
         put_flow_fields(ec, g.econ);
     }
     return ec;
@@ -2640,6 +2660,7 @@ Dictionary SimCore::society_rules() {
         e["role"] = String::utf8(kd.role);
         e["animal"] = kd.animal;
         e["draught"] = kd.draught;
+        e["fibre"] = core::living::is_fibre(k);
         kinds.push_back(e);
     }
     d["living_kinds"] = kinds;

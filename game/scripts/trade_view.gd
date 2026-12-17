@@ -686,6 +686,69 @@ static func _days(d: float) -> String:
 
 
 # What a village makes and trades, in a line or two (for its pointer tip).
+# Living Resources: the wild kinds' names, in living::kind order.
+static var _kind_names: Array = []
+
+
+static func kind_name(k: int) -> String:
+	if _kind_names.is_empty():
+		for e in SimCore.society_rules().get("living_kinds", []):
+			_kind_names.append(String(e.get("name", "")))
+	return _kind_names[k] if k >= 0 and k < _kind_names.size() else ""
+
+
+# Kinds by bits, as words: "the marsh grain and the root crop".
+static func kinds_words(bits: int) -> String:
+	var names: Array = []
+	for k in 16:
+		if (bits >> k) & 1 and kind_name(k) != "":
+			names.append("the " + kind_name(k))
+	if names.size() <= 1:
+		return "".join(names)
+	return ", ".join(names.slice(0, names.size() - 1)) + " and " + String(names[-1])
+
+
+# A good as this village has it: grain and livestock by the crop and herd they come from.
+static func good_word(goods: PackedStringArray, k: int, crop: int, herd: int) -> String:
+	if k == 0 and kind_name(crop) != "":
+		return kind_name(crop)
+	if k == 1 and kind_name(herd) != "":
+		return "livestock (%s)" % kind_name(herd)
+	return String(goods[k])
+
+
+# Living Resources, a place's own: the crop, fibre and herd it lives by, how
+# far they are bred for its land, and the herd sicknesses it has come through.
+static func living_lines(g: Dictionary) -> Array:
+	var lines: Array = []
+	var way := int(g.get("way", 0))
+	var parts: Array = []
+	var crop := int(g.get("crop", -1)) if way == 1 else -1
+	var fibre := int(g.get("fibre_crop", -1))
+	var herd := int(g.get("herd", -1)) if way != 0 else -1
+	if crop >= 0:
+		parts.append("grows the " + kind_name(crop))
+	if fibre >= 0:
+		parts.append("sows the %s for cloth" % kind_name(fibre))
+	if herd >= 0:
+		parts.append("keeps the " + kind_name(herd))
+	if not parts.is_empty():
+		lines.append(EonFilm._sentence("; ".join(parts)))
+	var bred: PackedFloat32Array = g.get("bred", PackedFloat32Array())
+	for k in [crop, fibre, herd]:
+		if k >= 0 and k < bred.size() and absf(bred[k]) > 0.0:
+			lines.append("Their %s is bred for land %s° %s than its wild kind" % [kind_name(k), str(snappedf(absf(bred[k]), 0.5)),
+				"colder" if bred[k] < 0.0 else "hotter"])
+	var ills := int(g.get("ills", 0))
+	if ills != 0:
+		var sick: Array = []
+		for k in 16:
+			if (ills >> k) & 1:
+				sick.append("the %s's" % kind_name(k))
+		lines.append("Came through %s sickness: seasoned against it" % " and ".join(sick))
+	return lines
+
+
 static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) -> Array:
 	var ec: Dictionary = econ if not econ.is_empty() else g.get("econ", {})
 	if ec.is_empty():
@@ -707,15 +770,17 @@ static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) 
 	if not order.is_empty():
 		var parts: Array = []
 		for k in order.slice(0, 3):
-			parts.append(String(goods[k]))
+			parts.append(good_word(goods, k, int(g.get("crop", -1)), int(g.get("herd", -1))))
 		lines.append("Makes " + ", ".join(parts))
 	var ins: Array = []
 	var outs: Array = []
 	for k in mini(made.size(), goods.size() - 1):
 		if got.size() > k and got[k] >= 1.0:
-			ins.append(String(goods[k]))
+			# Grain and livestock by the kinds the routes bring.
+			var bits := int(ec.get("grain_in", 0)) if k == 0 else (int(ec.get("livestock_in", 0)) if k == 1 else 0)
+			ins.append(String(goods[k]) + (" (%s)" % kinds_words(bits).replace("the ", "") if bits != 0 else ""))
 		if sent.size() > k and sent[k] >= 1.0:
-			outs.append(String(goods[k]))
+			outs.append(good_word(goods, k, int(g.get("crop", -1)), int(g.get("herd", -1))))
 	if not ins.is_empty() or not outs.is_empty():
 		var t := ""
 		if not ins.is_empty():

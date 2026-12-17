@@ -363,10 +363,12 @@ std::vector<uint8_t> cells(const Society &s, const HexGrid &grid, const std::vec
         }
         case View::Crops: {
             // Wild ranges show everywhere: the player is the god of the physical world.
+            // R: the wild kinds below the fibres (bits 0 to 6); G's high bits: the wild fibres.
             if (s.living.wild.size() == static_cast<size_t>(n))
                 for (int c = 0; c < n; ++c)
-                    if (const uint8_t w = s.living.wild[static_cast<size_t>(c)]) {
-                        px(c)[0] = w;
+                    if (const living::Bits w = s.living.wild[static_cast<size_t>(c)]) {
+                        px(c)[0] = static_cast<uint8_t>(w & 0x7F);
+                        px(c)[1] = static_cast<uint8_t>(((w >> living::kCoolFibre) & 3u) << 4);
                         px(c)[3] = 255;
                     }
             std::vector<uint8_t> step;
@@ -377,7 +379,7 @@ std::vector<uint8_t> cells(const Society &s, const HexGrid &grid, const std::vec
                 if (gi < 0) continue;
                 const Group &g = s.groups[static_cast<size_t>(gi)];
                 uint8_t *p = px(c);
-                if (g.way == Way::Farming && g.crop >= 0) p[1] = static_cast<uint8_t>(g.crop + 1);
+                if (g.way == Way::Farming && g.crop >= 0) p[1] = static_cast<uint8_t>((p[1] & 0xF0) | (g.crop + 1));  // G's low bits: the crop + 1
                 if (g.herd >= 0 && (g.way == Way::Herding || g.way == Way::Farming)) p[2] = static_cast<uint8_t>(g.herd + 1);
                 p[3] = 255;
             }

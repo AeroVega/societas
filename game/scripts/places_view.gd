@@ -529,13 +529,43 @@ const HIGH_HERDS := {3: "yak", 4: "yak", 5: "yak", 7: "yak", 8: "yak", 6: "llama
 const HIGH_GROUND := 900.0     # metres: a village above it keeps the high ground's herd (as its fields terrace)
 const FARM_FOWL := 0.4         # of a farming village's pen, the share that keeps geese
 
+# Living Resources: the herd a village keeps is one of the kinds it holds (sim/living.h: 4 the
+# hill flock, 5 the great grazer, 6 the cold-country herd), shown as the Earth animals nearest
+# its role on that land. Per kind, per biome, [animal, the draw's upper bound] (-1: any other
+# biome); on high ground the cold-country herd is yaks in the cold and llamas in the warm.
+const KIND_HERDS := {
+	4: {6: [["goats", 0.6], ["sheep", 1.0]], 10: [["goats", 1.0]], 11: [["goats", 0.6], ["sheep", 1.0]],
+		12: [["goats", 1.0]], 13: [["goats", 1.0]], 14: [["goats", 1.0]], -1: [["sheep", 0.7], ["goats", 1.0]]},
+	5: {12: [["zebu", 1.0]], 13: [["zebu", 0.5], ["buffalo", 1.0]], 14: [["buffalo", 1.0]], -1: [["cattle", 1.0]]},
+	6: {5: [["bactrians", 1.0]], 6: [["bactrians", 1.0]], 10: [["camels", 1.0]], 11: [["llamas", 1.0]],
+		12: [["camels", 0.5], ["llamas", 1.0]], 13: [["llamas", 1.0]], 14: [["llamas", 1.0]], -1: [["reindeer", 1.0]]},
+}
+const YAK_BIOMES := [3, 4, 5, 6, 7, 8, 9]  # where the cold-country herd on high ground is yaks (llamas elsewhere)
+
+
+# The animals in a pen of the herd kind `herd` (4 to 6) on a biome and height `h`; `r` the pen's hash, 0..1.
+static func kind_pen(herd: int, biome: int, h: float, r: float) -> String:
+	if herd == 6 and h > HIGH_GROUND:
+		return "livestock_pen/" + ("yak" if biome in YAK_BIOMES else "llamas")
+	var mix: Dictionary = KIND_HERDS[herd]
+	for entry in mix.get(biome, mix[-1]):
+		if r < float(entry[1]):
+			return "livestock_pen/" + String(entry[0])
+	return "livestock_pen/settled"
+
 
 # The pen for a village's LifeWay `way` (2 herders), biome and height `h`; `r` the pen's hash, 0..1.
-static func local_pen(way: int, biome: int, h: float, r: float) -> String:
+# `herd`: the herd kind it keeps (Living Resources: 4 to 6; -1 none, so a farm keeps only fowl;
+# -2 not known, so the land's mix).
+static func local_pen(way: int, biome: int, h: float, r: float, herd: int = -2) -> String:
 	if way != 2:
-		if r < FARM_FOWL:
+		if r < FARM_FOWL or herd == -1:
 			return "livestock_pen/geese"
 		r = (r - FARM_FOWL) / (1.0 - FARM_FOWL)
+	if KIND_HERDS.has(herd):
+		return kind_pen(herd, biome, h, r)
+	if herd == -1:
+		return "livestock_pen/settled"
 	if h > HIGH_GROUND and HIGH_HERDS.has(biome) and r < 0.7:
 		return "livestock_pen/" + String(HIGH_HERDS[biome])
 	for entry in HERD_MIX.get(biome, []):
@@ -1256,15 +1286,25 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 				_hash(id, k + 461), _hash(id, k + 467))
 			items.append([chunk, _fed(_item(gkey, c, f, cos(a) * r, sin(a) * r, unit * float(GRANARY_SCALE.get(gkey, 1.0)), a, cell, biome, id + k, flags), id)])
 	# Pens where they herd (and one at a farming village of some size), each with the village's herd
-	# in it: most of a village's pens keep its main herd, the rest another of its land's.
+	# in it: most of a village's pens keep its main herd (Living Resources: the kind it lives by),
+	# the rest another kind it holds, or another of its land's animals of the same kind.
 	var n_pens: int = [1, 2, 3, 4][lv3] if way == 2 else (1 if home == Home.LEGACY and way == 1 and level >= 2 else 0)
+	var herd := int(g.get("herd", -2))
+	var others: Array[int] = []
+	for kind in [4, 5, 6]:
+		if kind != herd and (int(g.get("tamed", 0)) >> kind) & 1:
+			others.append(kind)
 	for k in n_pens:
 		var a := rot + 2.2 + 1.0 * k
 		var r := ring + 1.95 + 0.55 * k
 		var pkey := "livestock_pen/worn"
 		if not empty:
-			var hr := _hash(id, 479) if k == 0 or _hash(id, k + 487) < 0.6 else _hash(id, k + 491)
-			pkey = odd_pen(local_pen(way, biome, h_here, hr), _ctx.otherworld, biome, _hash(id, k + 499), _hash(id, k + 503))
+			var main := k == 0 or _hash(id, k + 487) < 0.6
+			var hr := _hash(id, 479) if main else _hash(id, k + 491)
+			var kind := herd
+			if not main and herd >= 0 and not others.is_empty():
+				kind = others[int(_hash(id, k + 509) * others.size()) % others.size()]
+			pkey = odd_pen(local_pen(way, biome, h_here, hr, kind), _ctx.otherworld, biome, _hash(id, k + 499), _hash(id, k + 503))
 		items.append([chunk, _item(pkey, c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 7 * k, 0)])
 	if way == 1:
 		if level >= 2 and (home == Home.LEGACY or level >= 3) and not (int(g.get("practices", 0)) & (1 << PALISADES)):

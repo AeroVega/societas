@@ -4,7 +4,9 @@
 #include "societas/sim/living.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <unordered_map>
 
@@ -22,25 +24,29 @@ namespace {
 
 // Yields are against the land's own (people.h): each kind's best use is 1, as the one
 // crop of the game before Living Resources was; the others less.
-// name, wild, role, animal, fields, floodplain, herd, draught,
+// name, wild, role, animal, fields, floodplain, herd, draught, fibre,
 // temperature lo0 lo1 hi1 hi0 (C, annual mean), rain lo0 lo1 hi1 hi0 (mm a year).
 const Kind kKindTable[kKinds] = {
     {"cool-country grain", "a wild grass with heavy, brittle seed heads", "a cereal of cool and dry-summer lands", false,
-     1.0, 1.0, 0.0, false, -1.0, 5.0, 16.0, 22.0, 200.0, 300.0, 900.0, 1500.0},
+     1.0, 1.0, 0.0, false, 0.0, -1.0, 5.0, 16.0, 22.0, 200.0, 300.0, 900.0, 1500.0},
     {"hot-country grain", "a tall wild grass that ripens in the heat", "a drought-hardy cereal of hot lands", false,
-     0.9, 0.9, 0.0, false, 10.0, 16.0, 28.0, 33.0, 200.0, 350.0, 1000.0, 1700.0},
+     0.9, 0.9, 0.0, false, 0.0, 10.0, 16.0, 28.0, 33.0, 200.0, 350.0, 1000.0, 1700.0},
     {"marsh grain", "a wild grass of warm marshes and flooded ground", "a cereal of wet, warm land and floodplains", false,
-     1.0, 1.0, 0.0, false, 12.0, 18.0, 30.0, 34.0, 800.0, 1300.0, 4000.0, 6000.0},
+     1.0, 1.0, 0.0, false, 0.0, 12.0, 18.0, 30.0, 34.0, 800.0, 1300.0, 4000.0, 6000.0},
     {"root crop", "a wild vine with a swollen, starchy root", "a root crop of the wet tropics", false,
-     1.0, 0.7, 0.0, false, 4.0, 12.0, 27.0, 31.0, 700.0, 1100.0, 4000.0, 6000.0},
+     1.0, 0.7, 0.0, false, 0.0, 4.0, 12.0, 27.0, 31.0, 700.0, 1100.0, 4000.0, 6000.0},
     {"hill flock", "small wild goats and sheep of rough, dry hills", "milk and wool on dry hills", true,
-     0.0, 0.0, 0.9, false, -6.0, 0.0, 22.0, 30.0, 120.0, 200.0, 800.0, 1400.0},
+     0.0, 0.0, 0.9, false, 0.0, -6.0, 0.0, 22.0, 30.0, 120.0, 200.0, 800.0, 1400.0},
     {"great grazer", "a great wild ox of open grassland", "milk, meat and a plough's draught", true,
-     0.0, 0.0, 1.0, true, -2.0, 4.0, 26.0, 32.0, 250.0, 400.0, 1300.0, 2000.0},
+     0.0, 0.0, 1.0, true, 0.0, -2.0, 4.0, 26.0, 32.0, 250.0, 400.0, 1300.0, 2000.0},
     {"cold-country herd", "a wild deer that crosses the cold grassland in great herds", "milk, meat and hides in the cold", true,
-     0.0, 0.0, 0.8, false, -16.0, -10.0, 4.0, 10.0, 100.0, 180.0, 900.0, 1500.0},
+     0.0, 0.0, 0.8, false, 0.0, -16.0, -10.0, 4.0, 10.0, 100.0, 180.0, 900.0, 1500.0},
+    {"cool-country fibre", "a slender wild plant with a tough, pale stem", "linen and rope from cool, moist lands", false,
+     0.0, 0.0, 0.0, false, 1.0, -2.0, 3.0, 15.0, 21.0, 350.0, 500.0, 1300.0, 2200.0},
+    {"hot-country fibre", "a wild shrub whose seeds sit in a boll of soft down", "cloth from hot lands with a dry season", false,
+     0.0, 0.0, 0.0, false, 1.0, 14.0, 19.0, 30.0, 34.0, 250.0, 500.0, 1600.0, 2600.0},
     {"garden plants", "the land's own seeds, roots and greens", "lesser crops any settled people may come to tend", false,
-     0.65, 0.65, 0.0, false, -2.0, 6.0, 30.0, 36.0, 250.0, 450.0, 4000.0, 7000.0},
+     0.65, 0.65, 0.0, false, 0.0, -2.0, 6.0, 30.0, 36.0, 250.0, 450.0, 4000.0, 7000.0},
 };
 
 double smooth01(double x) {
@@ -62,27 +68,27 @@ std::string label(const Group &g) { return g.name.empty() ? g.place : g.name; }
 const Kind &kind(int k) { return kKindTable[std::clamp(k, 0, kKinds - 1)]; }
 
 // A kind's best on a cell, times its yield, for the kinds in `bits`.
-double best_factor(SocietyWorld &world, uint8_t bits, int cell, int which) {
+double best_factor(SocietyWorld &world, Bits bits, int cell, int which, const Group *g) {
     double best = 0.0;
     for (int k = 0; k < kKinds; ++k) {
         if (!((bits >> k) & 1u)) continue;
         const Kind &kd = kind(k);
         const double y = which == 0 ? kd.field_yield : which == 1 ? kd.flood_yield : kd.herd_yield;
         if (y <= 0.0) continue;
-        const double f = fit_at(world, k, cell);
+        const double f = fit_for(world, g, k, cell);
         if (f < kUseFit) continue;
         best = std::max(best, y * fit_share(f));
     }
     return best;
 }
 
-int best_kind(SocietyWorld &world, uint8_t bits, int cell, bool animal) {
+int best_kind(SocietyWorld &world, Bits bits, int cell, bool animal, const Group *g) {
     int best = -1;
     double best_v = 0.0;
     const LandYield &y = world.land(cell);
     for (int k = 0; k < kKinds; ++k) {
-        if (!((bits >> k) & 1u) || is_animal(k) != animal) continue;
-        const double f = fit_at(world, k, cell);
+        if (!((bits >> k) & 1u) || is_animal(k) != animal || is_fibre(k)) continue;
+        const double f = fit_for(world, g, k, cell);
         if (f < kUseFit) continue;
         const Kind &kd = kind(k);
         const double v = (animal ? kd.herd_yield : y.fields * kd.field_yield + y.floodplain * kd.flood_yield + 1e-6) * fit_share(f);
@@ -110,6 +116,40 @@ double fit_at(SocietyWorld &world, int k, int cell) {
     return fit(k, y.temp_c, y.rain_mm, y.floodplain > 0.0);
 }
 
+double strain_shift(int16_t a) { return std::trunc(static_cast<double>(a) / kAdaptUnits / kAdaptStep) * kAdaptStep; }
+
+double shift_of(const Group &g, int k) {
+    if (k < 0 || k >= kKinds || !((g.tamed >> k) & 1u)) return 0.0;
+    return strain_shift(g.adapt[static_cast<size_t>(k)]);
+}
+
+double fit_shifted(SocietyWorld &world, int k, int cell, double shift) {
+    const LandYield &y = world.land(cell);
+    if (!y.land) return 0.0;
+    return fit(k, y.temp_c - shift, y.rain_mm, y.floodplain > 0.0);
+}
+
+double fit_for(SocietyWorld &world, const Group *g, int k, int cell) {
+    const double shift = g ? shift_of(*g, k) : 0.0;
+    return shift == 0.0 ? fit_at(world, k, cell) : fit_shifted(world, k, cell, shift);
+}
+
+double fit_reach(SocietyWorld &world, int k, int cell) {
+    const LandYield &y = world.land(cell);
+    if (!y.land) return 0.0;
+    const Kind &kd = kind(k);
+    // The temperature nearest the band that a strain within kAdaptMax could see this land as.
+    const double t = std::clamp(std::clamp(y.temp_c, kd.temp_lo1, kd.temp_hi1), y.temp_c - kAdaptMax, y.temp_c + kAdaptMax);
+    return fit(k, t, y.rain_mm, y.floodplain > 0.0);
+}
+
+int goods_kind(const Society &s, int good, int32_t from_group) {
+    if (good != economy::kGrain && good != economy::kLivestock) return -1;
+    const Group *g = s.group(from_group);
+    if (!g) return -1;
+    return good == economy::kGrain ? g->crop : g->herd;
+}
+
 // --- Saves -----------------------------------------------------------------------------------------
 
 void State::save(ByteWriter &w, const std::vector<Group> &groups) const {
@@ -133,11 +173,42 @@ void State::save(ByteWriter &w, const std::vector<Group> &groups) const {
         w.put(f.people);
         w.put(f.years);
     }
+    w.put(static_cast<uint32_t>(sicknesses.size()));
+    for (const FirstSick &f : sicknesses) {
+        w.put(f.kind);
+        w.put(f.cell);
+        w.put(f.group);
+        w.put(f.people);
+        w.put(f.years);
+        w.put(f.dead);
+    }
+    w.put(static_cast<uint32_t>(breds.size()));
+    for (const FirstBred &f : breds) {
+        w.put(f.kind);
+        w.put(f.cell);
+        w.put(f.group);
+        w.put(f.people);
+        w.put(f.years);
+        w.put<uint8_t>(f.colder ? 1 : 0);
+    }
     w.put(static_cast<uint32_t>(groups.size()));
-    for (const Group &g : groups) w.put(g.tamed);
+    for (const Group &g : groups) {
+        w.put(g.tamed);
+        w.put(g.ills);
+        // Version 38: each kind's strain, only those bred.
+        uint16_t bred = 0;
+        for (int k = 0; k < kKinds; ++k)
+            if (g.adapt[static_cast<size_t>(k)] != 0) bred |= bit(k);
+        w.put(bred);
+        for (int k = 0; k < kKinds; ++k)
+            if ((bred >> k) & 1u) w.put(g.adapt[static_cast<size_t>(k)]);
+    }
 }
 
-bool State::load(ByteReader &r, int cells, std::vector<Group> &groups) {
+bool State::load(ByteReader &r, int cells, std::vector<Group> &groups, uint32_t version) {
+    // Version 36 had eight kinds: garden plants were kind 7, and there were no fibres.
+    const bool v36 = version < 37;
+    auto kind_of = [&](int32_t k) { return v36 && k == 7 ? kGardenPlants : k; };
     uint8_t p = 0;
     uint32_t n = 0;
     if (!r.get(p) || p > 1 || !r.get(n) || n > kKinds * kMaxHearths + kMaxSpreads) return false;
@@ -146,7 +217,7 @@ bool State::load(ByteReader &r, int cells, std::vector<Group> &groups) {
     for (size_t i = 0; i < ranges.size(); ++i) {
         Range &x = ranges[i];
         uint8_t told = 0;
-        if (!r.get(x.kind) || x.kind < 0 || x.kind >= kWildKinds || !r.get(x.cell) || x.cell < 0 || x.cell >= cells ||
+        if (!r.get(x.kind) || x.kind < 0 || x.kind >= (v36 ? 7 : kWildKinds) || !r.get(x.cell) || x.cell < 0 || x.cell >= cells ||
             !r.get(x.radius_km) || !std::isfinite(x.radius_km) || x.radius_km <= 0.0f || x.radius_km > 5000.0f || !r.get(x.years) ||
             !std::isfinite(x.years) || !r.get(x.from) || x.from >= static_cast<int32_t>(i) || x.from < -1 || !r.get(x.record) ||
             !r.get(x.living_before) || x.living_before < 0 || !r.get(told) || told > 1)
@@ -155,13 +226,56 @@ bool State::load(ByteReader &r, int cells, std::vector<Group> &groups) {
     }
     if (!r.get(n) || n > kKinds) return false;
     firsts.assign(n, FirstTame{});
-    for (FirstTame &f : firsts)
-        if (!r.get(f.kind) || f.kind < 0 || f.kind >= kKinds || !r.get(f.cell) || f.cell < 0 || f.cell >= cells || !r.get(f.group) ||
-            !r.get(f.people) || !r.get(f.years) || !std::isfinite(f.years))
+    for (FirstTame &f : firsts) {
+        if (!r.get(f.kind) || f.kind < 0 || f.kind >= (v36 ? 8 : kKinds) || !r.get(f.cell) || f.cell < 0 || f.cell >= cells ||
+            !r.get(f.group) || !r.get(f.people) || !r.get(f.years) || !std::isfinite(f.years))
             return false;
+        f.kind = kind_of(f.kind);
+    }
+    sicknesses.clear();
+    if (!v36) {
+        if (!r.get(n) || n > kKinds) return false;
+        sicknesses.assign(n, FirstSick{});
+        for (FirstSick &f : sicknesses)
+            if (!r.get(f.kind) || !is_animal(f.kind) || !r.get(f.cell) || f.cell < 0 || f.cell >= cells || !r.get(f.group) ||
+                !r.get(f.people) || !r.get(f.years) || !std::isfinite(f.years) || !r.get(f.dead) || !std::isfinite(f.dead) || f.dead < 0.0)
+                return false;
+    }
+    breds.clear();
+    if (version >= 38) {
+        if (!r.get(n) || n > 2 * kKinds) return false;
+        breds.assign(n, FirstBred{});
+        for (FirstBred &f : breds) {
+            uint8_t colder = 0;
+            if (!r.get(f.kind) || f.kind < 0 || f.kind >= kKinds || !r.get(f.cell) || f.cell < 0 || f.cell >= cells || !r.get(f.group) ||
+                !r.get(f.people) || !r.get(f.years) || !std::isfinite(f.years) || !r.get(colder) || colder > 1)
+                return false;
+            f.colder = colder != 0;
+        }
+    }
     if (!r.get(n) || n != groups.size()) return false;
-    for (Group &g : groups)
-        if (!r.get(g.tamed) || (g.tamed & ~kAll)) return false;
+    for (Group &g : groups) {
+        g.adapt.fill(0);
+        if (v36) {
+            uint8_t t = 0;
+            if (!r.get(t)) return false;
+            g.tamed = static_cast<Bits>((t & 0x7F) | ((t & 0x80) ? bit(kGardenPlants) : 0));
+            g.ills = 0;
+        } else if (!r.get(g.tamed) || (g.tamed & ~kAll) || !r.get(g.ills) || (g.ills & ~kAnimals)) {
+            return false;
+        }
+        if (version >= 38) {
+            uint16_t bred = 0;
+            if (!r.get(bred) || (bred & ~kAll)) return false;
+            for (int k = 0; k < kKinds; ++k) {
+                if (!((bred >> k) & 1u)) continue;
+                int16_t a = 0;
+                if (!r.get(a) || std::abs(static_cast<int>(a)) > static_cast<int>(kAdaptMax * kAdaptUnits)) return false;
+                g.adapt[static_cast<size_t>(k)] = a;
+            }
+        }
+    }
+    fibres_missing = v36 && placed;
     wild.clear();
     wild_ranges = static_cast<size_t>(-1);
     return true;
@@ -169,20 +283,64 @@ bool State::load(ByteReader &r, int cells, std::vector<Group> &groups) {
 
 // --- Native areas ----------------------------------------------------------------------------------
 
+namespace {
+
+std::vector<int32_t> land_cells(SocietyWorld &world) {
+    const int n = world.grid().cell_count();
+    std::vector<int32_t> land;
+    land.reserve(static_cast<size_t>(n) / 3);
+    for (int c = 0; c < n; ++c)
+        if (world.height_m(c) > 0.0) land.push_back(c);
+    return land;
+}
+
+// A kind's hearths beyond those `chosen` already (the homeland's), up to its
+// seeded count: each where it fits from kHearthFit, apart from the others.
+void place_hearths(State &st, SocietyWorld &world, double now, int k, std::vector<int32_t> chosen, const std::vector<int32_t> &land) {
+    const uint64_t seed = world.seed() ^ 0x11F1A7E5ull;
+    const double u = unit(key_of(seed, 0xC0u, static_cast<uint64_t>(k), 0));
+    const int hearths = u < 0.15 ? 0 : u < 0.55 ? 1 : u < 0.85 ? 2 : 3;
+    for (int h = static_cast<int>(chosen.size()); h < hearths; ++h) {
+        // Weighted by fit, one draw per cell (the largest u^(1/fit) wins): order-free.
+        int best = -1;
+        double best_key = -std::numeric_limits<double>::infinity();
+        for (const int32_t c : land) {
+            const double f = fit(k, world.normal_temp(c), world.normal_rain(c), false);
+            if (f < kHearthFit) continue;
+            bool near = false;
+            for (const int32_t o : chosen) near = near || world.distance_km(c, o) < kHearthApartKm;
+            if (near) continue;
+            const double v = unit(key_of(seed, 0xBEu ^ (static_cast<uint64_t>(k) << 8), static_cast<uint64_t>(h), static_cast<uint64_t>(c)));
+            const double key = std::log(std::max(v, 1e-300)) / f;
+            if (key > best_key) {
+                best_key = key;
+                best = c;
+            }
+        }
+        if (best < 0) break;
+        chosen.push_back(best);
+        Range r;
+        r.kind = k;
+        r.cell = best;
+        r.radius_km = static_cast<float>((kRangeMinKm + (kRangeMaxKm - kRangeMinKm) *
+                                                           unit(key_of(seed, 0x4AD1u, static_cast<uint64_t>(k), static_cast<uint64_t>(h)))) *
+                                         (is_animal(k) ? kAnimalRange : 1.0));
+        r.years = static_cast<float>(now);
+        st.ranges.push_back(r);
+    }
+}
+
+}  // namespace
+
 void place_ranges(State &st, SocietyWorld &world, double now, int home_cell, const std::vector<int32_t> &bands) {
     st.ranges.clear();
     st.firsts.clear();
     st.placed = true;
     st.wild_ranges = static_cast<size_t>(-1);
     if (!world.ready()) return;
-    const HexGrid &grid = world.grid();
-    const int n = grid.cell_count();
+    const int n = world.grid().cell_count();
     const uint64_t seed = world.seed() ^ 0x11F1A7E5ull;
-    // Land cells and their climate once.
-    std::vector<int32_t> land;
-    land.reserve(static_cast<size_t>(n) / 3);
-    for (int c = 0; c < n; ++c)
-        if (world.height_m(c) > 0.0) land.push_back(c);
+    const std::vector<int32_t> land = land_cells(world);
     // The homeland's own: the land that bred tool users has the wild plant
     // that would feed most on its fields, growing where they live.
     int home_kind = -1, home_at = -1;
@@ -227,8 +385,6 @@ void place_ranges(State &st, SocietyWorld &world, double now, int home_cell, con
         if (home_at < 0) home_kind = -1;
     }
     for (int k = 0; k < kWildKinds; ++k) {
-        const double u = unit(key_of(seed, 0xC0u, static_cast<uint64_t>(k), 0));
-        const int hearths = u < 0.15 ? 0 : u < 0.55 ? 1 : u < 0.85 ? 2 : 3;
         std::vector<int32_t> chosen;
         if (k == home_kind) {
             chosen.push_back(home_at);
@@ -239,34 +395,7 @@ void place_ranges(State &st, SocietyWorld &world, double now, int home_cell, con
             r.years = static_cast<float>(now);
             st.ranges.push_back(r);
         }
-        for (int h = static_cast<int>(chosen.size()); h < hearths; ++h) {
-            // Weighted by fit, one draw per cell (the largest u^(1/fit) wins): order-free.
-            int best = -1;
-            double best_key = -std::numeric_limits<double>::infinity();
-            for (const int32_t c : land) {
-                const double f = fit(k, world.normal_temp(c), world.normal_rain(c), false);
-                if (f < kHearthFit) continue;
-                bool near = false;
-                for (const int32_t o : chosen) near = near || world.distance_km(c, o) < kHearthApartKm;
-                if (near) continue;
-                const double v = unit(key_of(seed, 0xBEu ^ (static_cast<uint64_t>(k) << 8), static_cast<uint64_t>(h), static_cast<uint64_t>(c)));
-                const double key = std::log(std::max(v, 1e-300)) / f;
-                if (key > best_key) {
-                    best_key = key;
-                    best = c;
-                }
-            }
-            if (best < 0) break;
-            chosen.push_back(best);
-            Range r;
-            r.kind = k;
-            r.cell = best;
-            r.radius_km = static_cast<float>((kRangeMinKm + (kRangeMaxKm - kRangeMinKm) *
-                                                               unit(key_of(seed, 0x4AD1u, static_cast<uint64_t>(k), static_cast<uint64_t>(h)))) *
-                                             (is_animal(k) ? kAnimalRange : 1.0));
-            r.years = static_cast<float>(now);
-            st.ranges.push_back(r);
-        }
+        place_hearths(st, world, now, k, chosen, land);
     }
 }
 
@@ -275,6 +404,13 @@ void sync_living(Society &s, SocietyWorld &world, double now) {
     State &st = s.living;
     const bool fresh = !st.placed && !s.groups.empty();
     if (fresh) place_ranges(st, world, now, world.grid().cell_at(world.home()));
+    // A game saved before the fibre plants: their native areas, as a new game would have them.
+    if (st.fibres_missing) {
+        st.fibres_missing = false;
+        const std::vector<int32_t> land = land_cells(world);
+        for (const int k : {kCoolFibre, kHotFibre}) place_hearths(st, world, now, k, {}, land);
+        st.wild_ranges = static_cast<size_t>(-1);
+    }
     const int n = world.grid().cell_count();
     if (st.wild.size() != static_cast<size_t>(n) || st.wild_generation != world.generation() || st.wild_ranges != st.ranges.size()) {
         st.wild.assign(static_cast<size_t>(n), 0);
@@ -284,47 +420,90 @@ void sync_living(Society &s, SocietyWorld &world, double now) {
             const int reach = static_cast<int>(std::ceil(r.radius_km / km)) + 1;
             for (const int32_t c : world.rings(r.cell, reach)) {
                 if (world.distance_km(r.cell, c) > r.radius_km) continue;
-                if (fit_at(world, r.kind, c) >= kWildFit) st.wild[static_cast<size_t>(c)] |= static_cast<uint8_t>(1u << r.kind);
+                if (fit_at(world, r.kind, c) >= kWildFit) st.wild[static_cast<size_t>(c)] |= bit(r.kind);
             }
         }
         st.wild_generation = world.generation();
         st.wild_ranges = st.ranges.size();
     }
     // A game from before Living Resources: each farming or herding group
-    // holds the kinds its land takes, as if they had spread to it already.
+    // holds the food crops and herds its land takes, as if they had spread to
+    // it already (the fibre plants it must find).
     if (fresh)
         for (Group &g : s.groups) {
             if (g.way == Way::Foraging) continue;
             for (int k = 0; k < kKinds; ++k)
-                if ((g.way == Way::Farming || is_animal(k)) && fit_at(world, k, g.cell) >= kUseFit) g.tamed |= static_cast<uint8_t>(1u << k);
-            if (g.way == Way::Farming && !(g.tamed & kPlants)) {
+                if (((kFoodAndHerds >> k) & 1u) && (g.way == Way::Farming || is_animal(k)) && fit_at(world, k, g.cell) >= kUseFit)
+                    g.tamed |= bit(k);
+            if (g.way == Way::Farming && !(g.tamed & kFood)) {
                 int best = 0;
                 for (int k = 1; k < kFirstAnimal; ++k)
                     if (fit_at(world, k, g.cell) > fit_at(world, best, g.cell)) best = k;
-                g.tamed |= static_cast<uint8_t>(1u << best);
+                g.tamed |= bit(best);
             }
         }
     for (Group &g : s.groups) {
         g.crop = static_cast<int8_t>(crop_of(world, g));
         g.herd = static_cast<int8_t>(herd_of(world, g));
+        int fibre = -1;
+        fibre_factor(world, g, &fibre);
+        g.fibre = static_cast<int8_t>(fibre);
     }
 }
 
-uint8_t wild_at(const Society &s, int cell) {
+Bits wild_at(const Society &s, int cell) {
     return cell >= 0 && static_cast<size_t>(cell) < s.living.wild.size() ? s.living.wild[static_cast<size_t>(cell)] : 0;
 }
 
 // --- What a group's kinds give -------------------------------------------------------------------
 
-double field_factor(SocietyWorld &world, const Group &g, int cell) { return best_factor(world, g.tamed, cell, 0); }
-double flood_factor(SocietyWorld &world, const Group &g, int cell) { return best_factor(world, g.tamed, cell, 1); }
-double herd_factor(SocietyWorld &world, const Group &g, int cell) { return best_factor(world, g.tamed, cell, 2); }
-int crop_of(SocietyWorld &world, const Group &g) { return g.cell < 0 ? -1 : best_kind(world, g.tamed, g.cell, false); }
-int herd_of(SocietyWorld &world, const Group &g) { return g.cell < 0 ? -1 : best_kind(world, g.tamed, g.cell, true); }
+double field_factor(SocietyWorld &world, const Group &g, int cell) { return best_factor(world, g.tamed, cell, 0, &g); }
+double flood_factor(SocietyWorld &world, const Group &g, int cell) { return best_factor(world, g.tamed, cell, 1, &g); }
+double herd_factor(SocietyWorld &world, const Group &g, int cell) { return best_factor(world, g.tamed, cell, 2, &g); }
+int crop_of(SocietyWorld &world, const Group &g) { return g.cell < 0 ? -1 : best_kind(world, g.tamed, g.cell, false, &g); }
+int herd_of(SocietyWorld &world, const Group &g) { return g.cell < 0 ? -1 : best_kind(world, g.tamed, g.cell, true, &g); }
+
+double fibre_factor(SocietyWorld &world, const Group &g, int *which) {
+    if (which) *which = -1;
+    if (g.cell < 0 || g.way != Way::Farming) return 0.0;
+    double best = 0.0;
+    for (int k = 0; k < kKinds; ++k) {
+        const Kind &kd = kind(k);
+        if (!((g.tamed >> k) & 1u) || kd.fibre_yield <= 0.0) continue;
+        const double f = fit_for(world, &g, k, g.cell);
+        if (f >= kUseFit && kd.fibre_yield * fit_share(f) > best) {
+            best = kd.fibre_yield * fit_share(f);
+            if (which) *which = k;
+        }
+    }
+    return best;
+}
+
+double settle_value(const Society &s, SocietyWorld &world, const Group &g, int cell, Way *way) {
+    const LandYield &y = world.land(cell);
+    Way dummy;
+    Way &w = way ? *way : dummy;
+    w = Way::Foraging;
+    if (!s.cultivation) return y.forage;
+    const Bits bits = static_cast<Bits>(g.tamed | wild_at(s, cell));
+    const double gather = people::kGatherAlongside * y.forage;
+    const double farm = (bits & kFood) ? y.fields * best_factor(world, bits, cell, 0, &g) + y.floodplain * best_factor(world, bits, cell, 1, &g) + gather : 0.0;
+    const double herd = (bits & kAnimals) ? y.herd * best_factor(world, bits, cell, 2, &g) + gather : 0.0;
+    // As way_for chooses (sim/society.cpp), with the land as their kinds make it.
+    if (farm > 1.2 * y.forage && farm >= herd) {
+        w = Way::Farming;
+        return farm;
+    }
+    if (herd > 1.2 * y.forage) {
+        w = Way::Herding;
+        return herd;
+    }
+    return y.forage;
+}
 
 bool draught(SocietyWorld &world, const Group &g) {
     for (int k = kFirstAnimal; k < kKinds; ++k)
-        if (((g.tamed >> k) & 1u) && kind(k).draught && fit_at(world, k, g.cell) >= kPloughFit) return true;
+        if (((g.tamed >> k) & 1u) && kind(k).draught && fit_for(world, &g, k, g.cell) >= kPloughFit) return true;
     return false;
 }
 
@@ -339,7 +518,7 @@ int living_by(const Society &s, SocietyWorld &world, const Range &r) {
     return n;
 }
 
-std::string kinds_words(uint8_t bits) {
+std::string kinds_words(Bits bits) {
     std::vector<std::string> names;
     for (int k = 0; k < kKinds; ++k)
         if ((bits >> k) & 1u) names.push_back(std::string("the ") + kind(k).name);
@@ -353,12 +532,26 @@ std::string kinds_words(uint8_t bits) {
 namespace {
 
 // What a group's land would feed with these kinds: the best of gathering, fields and herds.
-double land_with(SocietyWorld &world, const Group &g, uint8_t bits) {
+double land_with(SocietyWorld &world, const Group &g, Bits bits) {
     const LandYield &y = world.land(g.cell);
     const double gather = people::kGatherAlongside * y.forage;
-    const double farm = y.fields * best_factor(world, bits, g.cell, 0) + y.floodplain * best_factor(world, bits, g.cell, 1) + gather;
-    const double herd = y.herd * best_factor(world, bits, g.cell, 2) + gather;
-    return std::max({y.forage, (bits & kPlants) ? farm : 0.0, (bits & kAnimals) ? herd : 0.0});
+    const double farm = y.fields * best_factor(world, bits, g.cell, 0, &g) + y.floodplain * best_factor(world, bits, g.cell, 1, &g) + gather;
+    const double herd = y.herd * best_factor(world, bits, g.cell, 2, &g) + gather;
+    return std::max({y.forage, (bits & kFood) ? farm : 0.0, (bits & kAnimals) ? herd : 0.0});
+}
+
+// The fibre a group's kinds would give it, as a farmer (0 to 1).
+double fibre_with(SocietyWorld &world, const Group &g, Bits bits) {
+    Group h = g;
+    h.tamed = bits;
+    h.way = Way::Farming;
+    return fibre_factor(world, h);
+}
+
+// Whether a kind would do a group more good than what it holds: more food, or more fibre.
+bool gains(SocietyWorld &world, const Group &g, int k) {
+    const Bits with = static_cast<Bits>(g.tamed | bit(k));
+    return is_fibre(k) ? fibre_with(world, g, with) > fibre_with(world, g, g.tamed) : land_with(world, g, with) > land_with(world, g, g.tamed);
 }
 
 }  // namespace
@@ -378,23 +571,23 @@ PowerPlan plan_spread(const Society &s, SocietyWorld &world, PowerPlan pv, bool 
         pv.reason = "You have let " + thousands(static_cast<double>(kMaxSpreads)) + " wild kinds spread already: the world's life is its own now.";
         return pv;
     }
-    const uint8_t here = wild_at(s, cell);
+    const Bits here = wild_at(s, cell);
     const double reach = plant ? kSeedReachKm : kHerdReachKm;
     int best_k = -1, best_r = -1;
     double best_score = 0.0, best_gap = 0.0;
     bool any_fit = false, any_here = false;
     // The people within the new range who would take a kind up: it grows where they
-    // live and they lack it; those it would feed better count ten times as much.
+    // live and they lack it; those it would do more good (food, or fibre) count ten times as much.
     auto takers = [&](int k) {
-        const uint8_t bit = static_cast<uint8_t>(1u << k);
         double n = 0.0;
         for (const Group &g : s.groups)
-            if (g.population > 0.0 && !(g.tamed & bit) && world.distance_km(cell, g.cell) <= kSpreadRadiusKm &&
+            if (g.population > 0.0 && !(g.tamed & bit(k)) && world.distance_km(cell, g.cell) <= kSpreadRadiusKm &&
                 fit_at(world, k, g.cell) >= kUseFit)
-                n += g.population * (land_with(world, g, g.tamed | bit) > land_with(world, g, g.tamed) ? 1.0 : 0.1);
+                n += g.population * (gains(world, g, k) ? 1.0 : 0.1);
         return n;
     };
-    for (int k = plant ? 0 : kFirstAnimal; k < (plant ? kFirstAnimal : kWildKinds); ++k) {
+    for (int k = 0; k < kWildKinds; ++k) {
+        if (is_animal(k) == plant) continue;
         const double f = fit_at(world, k, cell);
         if (f < kWildFit) continue;
         any_fit = true;
@@ -445,15 +638,18 @@ PowerPlan plan_spread(const Society &s, SocietyWorld &world, PowerPlan pv, bool 
         how = sea ? (cold ? "a herd crossing the strait on winter ice" : "a herd crossing a land bridge the sea bares for a few dry years")
                   : (cold ? "a herd wandering over the high, cold ground in a hard winter" : "a herd wandering across in a run of wet years");
     // Who could take it up: the places in the new range where it would grow.
-    const uint8_t bit = static_cast<uint8_t>(1u << best_k);
+    const Bits kbit = bit(best_k);
+    const bool fibre = is_fibre(best_k);
     std::vector<std::pair<double, const Group *>> gain;
     double people_n = 0.0;
     for (const Group &g : s.groups) {
         if (g.population <= 0.0 || world.distance_km(cell, g.cell) > kSpreadRadiusKm) continue;
-        if (fit_at(world, best_k, g.cell) < kUseFit || (g.tamed & bit)) continue;
+        if (fit_at(world, best_k, g.cell) < kUseFit || (g.tamed & kbit)) continue;
         people_n += g.population;
-        const double before = land_with(world, g, g.tamed), after = land_with(world, g, g.tamed | bit);
-        gain.emplace_back(after - before, &g);
+        const Bits with = static_cast<Bits>(g.tamed | kbit);
+        const double d = fibre ? (fibre_with(world, g, with) - fibre_with(world, g, g.tamed)) * g.population
+                               : land_with(world, g, with) - land_with(world, g, g.tamed);
+        gain.emplace_back(d, &g);
     }
     std::sort(gain.begin(), gain.end(), [](const auto &a, const auto &b) { return a.first > b.first || (a.first == b.first && a.second->id < b.second->id); });
     pv.people = people_n;
@@ -468,9 +664,18 @@ PowerPlan plan_spread(const Society &s, SocietyWorld &world, PowerPlan pv, bool 
         fx.place = label(*g);
         fx.people = g->population;
         fx.before = land_with(world, *g, g->tamed);
-        fx.after = land_with(world, *g, g->tamed | bit);
-        fx.note = d > 0.0 ? std::string("could live by it: land for ") + people_words(fx.after) + " where it feeds " + people_words(fx.before)
-                          : std::string("would gain little from it");
+        fx.after = fibre ? fx.before : land_with(world, *g, static_cast<Bits>(g->tamed | kbit));
+        if (fibre) {
+            const double wild = make_rate(world, g->cell, economy::kFiber);
+            const double sown = wild + kFibreCrop * fibre_with(world, *g, static_cast<Bits>(g->tamed | kbit));
+            const double now_rate = wild + kFibreCrop * fibre_with(world, *g, g->tamed);
+            fx.note = d > 0.0 ? "could sow it for cloth and rope: " + thousands(std::round(10.0 * sown / std::max(now_rate, 0.1)) / 10.0) +
+                                    " times the fibre a hand makes now"
+                              : std::string("has fibre enough");
+        } else {
+            fx.note = d > 0.0 ? std::string("could live by it: land for ") + people_words(fx.after) + " where it feeds " + people_words(fx.before)
+                              : std::string("would gain little from it");
+        }
         pv.effects.push_back(fx);
     }
     pv.summary = sentence(kd.wild) + " (" + kd.role + ") would come from " + thousands(std::round(best_gap / 10.0) * 10.0) +
@@ -479,7 +684,7 @@ PowerPlan plan_spread(const Society &s, SocietyWorld &world, PowerPlan pv, bool 
         pv.summary += "No one there lacks it and could take it up; it will grow wild, waiting for those who come.";
     else
         pv.summary += thousands(static_cast<double>(gain.size())) + (gain.size() == 1 ? " place" : " places") + " (" + people_words(people_n) +
-                      ") could tame it" + (gainers ? ", " + thousands(static_cast<double>(gainers)) + " of them to more food than now." : ".") +
+                      ") could tame it" + (gainers ? ", " + thousands(static_cast<double>(gainers)) + (fibre ? " of them to more cloth and rope than now." : " of them to more food than now.") : ".") +
                       " Whether they do is theirs; those who do will grow and press on their neighbours.";
     // The new range, drawn.
     const double km = cell_km(world);
@@ -531,27 +736,253 @@ void tell_tamed(Ctx &x, const Group &g, int k, bool world_first, bool wild) {
     notify_event(x, std::move(ev));
 }
 
+// Herd sickness: a sickness from the kind `k`'s herds strikes these groups
+// this year; told once for the world (where it rose) and once for each people.
+struct Struck {
+    size_t group;
+    int kind;
+    bool rose;  // it rose here, among their own herds
+};
+
+// The herds each people keeps anywhere (bits by kind), indexed by people id.
+std::vector<living::Bits> peoples_herds(const Society &s) {
+    std::vector<living::Bits> kept(static_cast<size_t>(std::max(s.next_people, 0)), 0);
+    for (const Group &g : s.groups)
+        if (g.people >= 0 && static_cast<size_t>(g.people) < kept.size()) kept[static_cast<size_t>(g.people)] |= g.tamed & living::kAnimals;
+    return kept;
+}
+
+bool keeps(const std::vector<living::Bits> &kept, const Group &g, int k) {
+    return (g.people >= 0 && static_cast<size_t>(g.people) < kept.size() && ((kept[static_cast<size_t>(g.people)] >> k) & 1u)) ||
+           ((g.tamed >> k) & 1u);
+}
+
+void tell_sickness(Ctx &x, const std::vector<Struck> &struck, const std::vector<double> &dead, const std::vector<living::Bits> &kept) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    living::State &st = s.living;
+    // Per people and kind: the dead, the places, and whether any of theirs had it before.
+    struct Told {
+        int32_t people;
+        int kind;
+        double dead = 0.0;
+        int places = 0;
+        size_t first = 0;
+        bool rose = false;
+    };
+    std::vector<Told> told;
+    for (size_t i = 0; i < struck.size(); ++i) {
+        const Struck &k = struck[i];
+        const Group &g = s.groups[k.group];
+        Told *t = nullptr;
+        for (Told &o : told)
+            if (o.people == g.people && o.kind == k.kind) t = &o;
+        if (!t) {
+            told.push_back({g.people, k.kind, 0.0, 0, i, false});
+            t = &told.back();
+        }
+        t->dead += dead[i];
+        ++t->places;
+        t->rose = t->rose || k.rose;
+    }
+    for (const Told &t : told) {
+        const Struck &k = struck[t.first];
+        const Group &g = s.groups[k.group];
+        const living::Kind &kd = living::kind(t.kind);
+        bool world_first = true;
+        for (const living::FirstSick &f : st.sicknesses) world_first = world_first && f.kind != t.kind;
+        // Told once a people: the first year it reaches any of theirs (none is seasoned yet).
+        bool seen = false;
+        for (const Group &o : s.groups) seen = seen || (o.people == t.people && ((o.ills >> t.kind) & 1u));
+        if (world_first) st.sicknesses.push_back({t.kind, g.cell, g.id, g.people, static_cast<float>(x.now), 0.0});
+        if (seen && !world_first) continue;
+        const bool keep = keeps(kept, g, t.kind);
+        const std::string where = g.name.empty() ? g.place : g.name;
+        RecordEntry e;
+        e.years = x.now;
+        e.kind = RecordKind::Problem;
+        e.has_place = true;
+        e.place = world.grid().center(g.cell);
+        e.people = g.people;
+        // The people, before it struck and after.
+        double after = 0.0;
+        for (const Group &o : s.groups) after += o.people == t.people ? o.population : 0.0;
+        e.has_before = e.has_after = true;
+        e.before_people = after + t.dead;
+        e.after_people = after;
+        if (world_first) {
+            e.title = std::string("A sickness from the ") + kd.name;
+            e.text = "At " + where + ", crowded among the " + kd.name + " they keep, " + who(x, g.people) +
+                     " fall sick of a fever their herds gave them. " + sentence(people_words(t.dead)) + " die.";
+            e.cause = "Many people living close beside their herds: a sickness of the animals has learned to pass to people.";
+            e.next = "Those who live through it are seasoned. It will travel along their trade and to their neighbours; those who "
+                     "never kept the " + std::string(kd.name) + " will lose far more.";
+        } else {
+            e.title = std::string("The ") + kd.name + "'s sickness reaches " + who(x, g.people);
+            e.text = "It comes to " + where + (t.places > 1 ? " and " + thousands(static_cast<double>(t.places - 1)) + " more of their places" : "") +
+                     ". " + sentence(people_words(t.dead)) + " die.";
+            e.cause = keep ? "Their people keep the " + std::string(kd.name) + ", and have lived with its lesser ills."
+                           : "Their people have never kept the " + std::string(kd.name) + ": the sickness finds them strangers to it.";
+            e.next = "Those who live through it are seasoned against it.";
+        }
+        s.add(e);
+        news::Event ev;
+        ev.kind = kInterruptWarning;
+        ev.text = e.title;
+        ev.has_place = true;
+        ev.place = e.place;
+        ev.group_id = g.id;
+        ev.people_id = g.people;
+        ev.people = t.dead;
+        ev.place_name = where;
+        ev.first = world_first ? news::FirstScope::World : news::FirstScope::People;
+        notify_event(x, std::move(ev));
+    }
+    for (size_t i = 0; i < struck.size(); ++i)
+        for (living::FirstSick &f : st.sicknesses)
+            if (f.kind == struck[i].kind) f.dead += dead[i];
+}
+
 }  // namespace
 
+// Herd sickness (living.h): rises among crowded herd-keepers, passes along
+// trade and to neighbours, kills, and leaves the struck seasoned.
+void yearly_sickness(Ctx &x) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    const uint64_t seed = world.seed() ^ 0x51C4E55ull;
+    const uint64_t year = static_cast<uint64_t>(s.year_index());
+    std::vector<Struck> struck;
+    // Where it rises.
+    for (size_t i = 0; i < s.groups.size(); ++i) {
+        const Group &g = s.groups[i];
+        if (g.population < living::kSickCrowd || g.survival.mobile()) continue;  // settled and crowded
+        for (int k = living::kFirstAnimal; k <= living::kColdHerd; ++k) {
+            if (!((g.tamed >> k) & 1u) || ((g.ills >> k) & 1u) || living::fit_for(world, &g, k, g.cell) < living::kUseFit) continue;
+            if (unit(key_of(seed, year, static_cast<uint64_t>(g.id), static_cast<uint64_t>(k))) < living::kSickRise)
+                struck.push_back({i, k, true});
+        }
+    }
+    // Where it passes: from those seasoned, as they were at the year's start.
+    bool any = !struck.empty();
+    for (const Group &g : s.groups) any = any || g.ills;
+    if (!any) return;
+    auto already = [&](size_t i, int k) {
+        for (const Struck &q : struck)
+            if (q.group == i && q.kind == k) return true;
+        return false;
+    };
+    std::unordered_map<int32_t, size_t> index;
+    for (size_t i = 0; i < s.groups.size(); ++i) index[s.groups[i].id] = i;
+    for (const TradeLink &l : s.links) {
+        const auto ia = index.find(l.a), ib = index.find(l.b);
+        if (ia == index.end() || ib == index.end()) continue;
+        for (int dir = 0; dir < 2; ++dir) {
+            const size_t fi = dir ? ib->second : ia->second, ti = dir ? ia->second : ib->second;
+            const living::Bits carried = static_cast<living::Bits>(s.groups[fi].ills & ~s.groups[ti].ills);
+            if (!carried || s.groups[ti].population <= 0.0) continue;
+            for (int k = living::kFirstAnimal; k <= living::kColdHerd; ++k) {
+                if (!((carried >> k) & 1u) || already(ti, k)) continue;
+                const double u = unit(key_of(seed ^ 0x7Dull, year, (static_cast<uint64_t>(s.groups[fi].id) << 32) | static_cast<uint32_t>(s.groups[ti].id),
+                                             static_cast<uint64_t>(k)));
+                if (u < living::kSickTrade) struck.push_back({ti, k, false});
+            }
+        }
+    }
+    // With the herds: a livestock route from a seasoned place carries its herd's sickness.
+    for (const Route &r : s.routes) {
+        if (!r.open || r.good != economy::kLivestock || (r.arrived <= 0.0 && r.arrived_last <= 0.0)) continue;
+        const auto fi = index.find(r.from), ti = index.find(r.to);
+        if (fi == index.end() || ti == index.end()) continue;
+        const Group &from = s.groups[fi->second], &to = s.groups[ti->second];
+        const int k = from.herd;
+        if (k < 0 || !((from.ills >> k) & 1u) || ((to.ills >> k) & 1u) || to.population <= 0.0 || already(ti->second, k)) continue;
+        if (unit(key_of(seed ^ 0x11F3ull, year, static_cast<uint64_t>(r.id), static_cast<uint64_t>(k))) < living::kSickLivestock)
+            struck.push_back({ti->second, k, false});
+    }
+    {
+        std::unordered_map<int32_t, living::Bits> seasoned;
+        living::Bits present = 0;  // the sicknesses abroad: only those not yet seasoned against one look about them
+        for (const Group &g : s.groups)
+            if (g.population > 0.0 && g.ills) {
+                seasoned[g.cell] |= g.ills;
+                present |= g.ills;
+            }
+        if (!seasoned.empty()) {
+            const double km = living::cell_km(world);
+            const int reach = std::max(1, static_cast<int>(std::ceil(living::kNeighbourKm / km)));
+            // The seasoned near each place that lacks one of their sicknesses; looked for from
+            // whichever side is fewer (the rings are symmetric, so either finds the same).
+            std::vector<living::Bits> near(s.groups.size(), 0);
+            std::unordered_map<int32_t, std::vector<size_t>> naive_at;
+            for (size_t i = 0; i < s.groups.size(); ++i)
+                if (s.groups[i].population > 0.0 && (present & ~s.groups[i].ills)) naive_at[s.groups[i].cell].push_back(i);
+            size_t naive = 0;
+            for (const auto &entry : naive_at) naive += entry.second.size();
+            if (seasoned.size() < naive) {
+                for (const auto &[c, ills] : seasoned)
+                    for (const int32_t c2 : world.rings(c, reach)) {
+                        const auto it = naive_at.find(c2);
+                        if (it == naive_at.end() || world.distance_km(c, c2) > living::kNeighbourKm) continue;
+                        for (const size_t i : it->second) near[i] |= ills & ~s.groups[i].ills;
+                    }
+            } else {
+                for (const auto &[c, list] : naive_at)
+                    for (const int32_t c2 : world.rings(c, reach)) {
+                        const auto it = seasoned.find(c2);
+                        if (it == seasoned.end() || world.distance_km(c, c2) > living::kNeighbourKm) continue;
+                        for (const size_t i : list) near[i] |= it->second & ~s.groups[i].ills;
+                    }
+            }
+            for (size_t i = 0; i < s.groups.size(); ++i) {
+                const Group &g = s.groups[i];
+                if (!near[i]) continue;
+                for (int k = living::kFirstAnimal; k <= living::kColdHerd; ++k) {
+                    if (!((near[i] >> k) & 1u) || already(i, k)) continue;
+                    if (unit(key_of(seed ^ 0xA1Bull, year, static_cast<uint64_t>(g.id), static_cast<uint64_t>(k))) < living::kSickNeighbour)
+                        struck.push_back({i, k, false});
+                }
+            }
+        }
+    }
+    if (struck.empty()) return;
+    // The toll: light among peoples who keep the herd, heavy among peoples strangers to it.
+    const std::vector<living::Bits> kept = peoples_herds(s);
+    std::vector<double> dead(struck.size(), 0.0);
+    for (size_t j = 0; j < struck.size(); ++j) {
+        Group &g = s.groups[struck[j].group];
+        const int k = struck[j].kind;
+        const bool keep = keeps(kept, g, k);
+        const double share = std::min(living::kSickMaxShare, (keep ? living::kSickKeeper : living::kSickStranger) * plague_crowding(g));
+        const double d = std::clamp(g.population * share, 0.0, std::max(0.0, g.population - people::kMinGroup));
+        g.population -= d;
+        lose_people(s, g, d, 0.0);
+        dead[j] = d;
+    }
+    tell_sickness(x, struck, dead, kept);
+    for (const Struck &q : struck) s.groups[q.group].ills |= living::bit(q.kind);
+}
+
 int usable_kind(Ctx &x, const Group &g, bool animal, bool *wild) {
-    const uint8_t bits = static_cast<uint8_t>(g.tamed | living::wild_at(x.s, g.cell));
-    const int k = living::best_kind(x.world, bits, g.cell, animal);
+    const living::Bits bits = static_cast<living::Bits>(g.tamed | living::wild_at(x.s, g.cell));
+    const int k = living::best_kind(x.world, bits, g.cell, animal, &g);
     if (wild) *wild = k >= 0 && !((g.tamed >> k) & 1u);
     return k;
 }
 
-double kind_factor(SocietyWorld &world, int k, int cell, int which) {
+double kind_factor(SocietyWorld &world, const Group &g, int k, int cell, int which) {
     if (k < 0) return 0.0;
-    const double f = living::fit_at(world, k, cell);
+    const double f = living::fit_for(world, &g, k, cell);
     if (f < living::kUseFit) return 0.0;
     const living::Kind &kd = living::kind(k);
     return living::fit_share(f) * (which == 0 ? kd.field_yield : which == 1 ? kd.flood_yield : kd.herd_yield);
 }
 
-void tame(Ctx &x, Group &g, int k, bool wild, std::vector<uint8_t> *people_bits) {
-    const uint8_t bit = static_cast<uint8_t>(1u << k);
+void tame(Ctx &x, Group &g, int k, bool wild, std::vector<living::Bits> *people_bits, int16_t strain) {
+    const living::Bits bit = living::bit(k);
     if (g.tamed & bit) return;
     g.tamed |= bit;
+    g.adapt[static_cast<size_t>(k)] = wild ? 0 : strain;
     living::State &st = x.s.living;
     bool first = true;
     for (const living::FirstTame &f : st.firsts) first = first && f.kind != k;
@@ -570,6 +1001,66 @@ void tame(Ctx &x, Group &g, int k, bool wild, std::vector<uint8_t> *people_bits)
         (*people_bits)[static_cast<size_t>(g.people)] |= bit;
 }
 
+// Kinds adapt (living.h): each kind a place lives by, grown outside the
+// climate it thrives in, is bred a little each year toward the place's own.
+// The first time a kind grows where its wild ancestor could not is told.
+void yearly_breeding(Ctx &x) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    const int max_units = static_cast<int>(living::kAdaptMax * living::kAdaptUnits);
+    const int rate = static_cast<int>(std::lround(living::kAdaptRate * living::kAdaptUnits));
+    for (Group &g : s.groups) {
+        if (g.population <= 0.0 || g.cell < 0) continue;
+        const int used[3] = {g.way == Way::Farming ? g.crop : -1, g.way != Way::Foraging ? g.herd : -1, g.fibre};
+        const double t = world.land(g.cell).temp_c;
+        for (const int k : used) {
+            if (k < 0) continue;
+            const living::Kind &kd = living::kind(k);
+            int16_t &a = g.adapt[static_cast<size_t>(k)];
+            const double c = static_cast<double>(a) / living::kAdaptUnits;
+            // Toward the band that would hold this land's temperature, never past it.
+            int to = a;
+            if (t < kd.temp_lo1 + c)
+                to = std::max(static_cast<int>(a) - rate, static_cast<int>(std::floor((t - kd.temp_lo1) * living::kAdaptUnits)));
+            else if (t > kd.temp_hi1 + c)
+                to = std::min(static_cast<int>(a) + rate, static_cast<int>(std::ceil((t - kd.temp_hi1) * living::kAdaptUnits)));
+            a = static_cast<int16_t>(std::clamp(to, -max_units, max_units));
+            // Grown where the wild kind could not grow.
+            if (living::fit_at(world, k, g.cell) >= living::kUseFit || living::fit_for(world, &g, k, g.cell) < living::kUseFit) continue;
+            const bool colder = living::shift_of(g, k) < 0.0;
+            bool told = false;
+            for (const living::FirstBred &f : s.living.breds) told = told || (f.kind == k && f.colder == colder);
+            if (told) continue;
+            s.living.breds.push_back({k, g.cell, g.id, g.people, static_cast<float>(x.now), colder});
+            const std::string where = g.name.empty() ? g.place : g.name;
+            RecordEntry e;
+            e.years = x.now;
+            e.kind = RecordKind::Culture;
+            e.has_place = true;
+            e.place = world.grid().center(g.cell);
+            e.people = g.people;
+            e.title = std::string("The ") + kd.name + ", bred for " + (colder ? "colder" : "hotter") + " land";
+            e.text = "At " + where + ", " + who(x, g.people) + (kd.animal ? " keep the " : " grow the ") + kd.name + " where its wild ancestor " +
+                     (kd.animal ? "could never live" : "could never grow") + ": generations of choosing what did best have made it " +
+                     thousands(std::fabs(living::shift_of(g, k))) + " degrees " + (colder ? "hardier to cold" : "fonder of heat") + ".";
+            e.cause = "Kinds grown at the edge of their climate are bred, a little each generation, for the land they are grown on.";
+            e.next = "The bred kind travels with their migrants and their trade, and can go on into land beyond.";
+            s.add(e);
+            news::Event ev;
+            ev.kind = kInterruptCulture;
+            ev.text = e.title;
+            ev.has_place = true;
+            ev.place = e.place;
+            ev.group_id = g.id;
+            ev.people_id = g.people;
+            ev.people = g.population;
+            ev.place_name = where;
+            ev.first = news::FirstScope::World;
+            notify_event(x, std::move(ev));
+        }
+    }
+}
+
 void yearly_living(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
@@ -577,14 +1068,14 @@ void yearly_living(Ctx &x) {
     if (s.groups.empty()) return;
     const uint64_t seed = world.seed() ^ 0x7A3E11ull;
     const uint64_t year = static_cast<uint64_t>(s.year_index());
-    std::vector<uint8_t> people_bits(static_cast<size_t>(std::max(s.next_people, 0)), 0);
+    std::vector<living::Bits> people_bits(static_cast<size_t>(std::max(s.next_people, 0)), 0);
     for (const Group &g : s.groups)
         if (g.people >= 0 && static_cast<size_t>(g.people) < people_bits.size()) people_bits[static_cast<size_t>(g.people)] |= g.tamed;
     // Taming: those who live among a wild kind that fits their land may keep it.
     // Plants are tended by settled people; animals by anyone.
     for (Group &g : s.groups) {
         if (g.population <= 0.0) continue;
-        const uint8_t wild = static_cast<uint8_t>(living::wild_at(s, g.cell) & ~g.tamed);
+        const living::Bits wild = static_cast<living::Bits>(living::wild_at(s, g.cell) & ~g.tamed);
         if (!wild) continue;
         for (int k = 0; k < living::kKinds; ++k) {
             if (!((wild >> k) & 1u)) continue;
@@ -595,30 +1086,62 @@ void yearly_living(Ctx &x) {
         }
     }
     // From neighbours: people learn a kind from those who hold it nearby, as
-    // farming spread by marriage, raids and copying more than by trade.
+    // farming spread by marriage, raids and copying more than by trade. Of the
+    // strains near by, the one that fits their land best.
     {
-        std::unordered_map<int32_t, uint8_t> held;
-        for (const Group &g : s.groups)
-            if (g.population > 0.0 && g.tamed) held[g.cell] |= g.tamed;
+        struct Held {
+            living::Bits bits = 0;
+            std::array<int16_t, living::kKinds> lo{}, hi{};  // the coldest and hottest strain of each kind here
+        };
+        std::unordered_map<int32_t, Held> held;
+        for (const Group &g : s.groups) {
+            if (g.population <= 0.0 || !g.tamed) continue;
+            Held &h = held[g.cell];
+            for (int k = 0; k < living::kKinds; ++k) {
+                if (!((g.tamed >> k) & 1u)) continue;
+                const int16_t a = g.adapt[static_cast<size_t>(k)];
+                const size_t i = static_cast<size_t>(k);
+                if (!((h.bits >> k) & 1u)) h.lo[i] = h.hi[i] = a;
+                h.lo[i] = std::min(h.lo[i], a);
+                h.hi[i] = std::max(h.hi[i], a);
+            }
+            h.bits |= g.tamed;
+        }
         const double km = living::cell_km(world);
         const int reach = std::max(1, static_cast<int>(std::ceil(living::kNeighbourKm / km)));
         for (Group &g : s.groups) {
             if (g.population <= 0.0 || (g.tamed & living::kAll) == living::kAll) continue;
-            uint8_t want = 0;
+            living::Bits want = 0;
             for (int k = 0; k < living::kKinds; ++k)
-                if (!((g.tamed >> k) & 1u) && living::fit_at(world, k, g.cell) >= living::kUseFit) want |= static_cast<uint8_t>(1u << k);
+                if (!((g.tamed >> k) & 1u) && living::fit_reach(world, k, g.cell) >= living::kUseFit) want |= living::bit(k);
             if (!want) continue;
-            uint8_t near = 0;
+            living::Bits near = 0;
+            std::array<double, living::kKinds> best_f{};
+            std::array<int16_t, living::kKinds> best_a{};
             for (const int32_t c : world.rings(g.cell, reach)) {
                 const auto it = held.find(c);
-                if (it == held.end() || !(it->second & want)) continue;
-                if (world.distance_km(g.cell, c) <= living::kNeighbourKm) near |= it->second & want;
+                if (it == held.end() || !(it->second.bits & want)) continue;
+                if (world.distance_km(g.cell, c) > living::kNeighbourKm) continue;
+                const Held &h = it->second;
+                for (int k = 0; k < living::kKinds; ++k) {
+                    if (!(((h.bits & want) >> k) & 1u)) continue;
+                    const size_t i = static_cast<size_t>(k);
+                    for (const int16_t a : {h.lo[i], h.hi[i]}) {
+                        const double sh = living::strain_shift(a);
+                        const double f = sh == 0.0 ? living::fit_at(world, k, g.cell) : living::fit_shifted(world, k, g.cell, sh);
+                        if (f >= living::kUseFit && f > best_f[i]) {
+                            best_f[i] = f;
+                            best_a[i] = a;
+                            near |= living::bit(k);
+                        }
+                    }
+                }
             }
             for (int k = 0; k < living::kKinds; ++k) {
                 if (!((near >> k) & 1u)) continue;
-                const double f = living::fit_at(world, k, g.cell);
+                const double f = best_f[static_cast<size_t>(k)];
                 if (unit(key_of(seed ^ 0x3B9Full, year, static_cast<uint64_t>(g.id), static_cast<uint64_t>(k))) < living::kNeighbourSpread * f)
-                    tame(x, g, k, false, &people_bits);
+                    tame(x, g, k, false, &people_bits, best_a[static_cast<size_t>(k)]);
             }
         }
     }
@@ -628,7 +1151,7 @@ void yearly_living(Ctx &x) {
         if (g.population <= 0.0 || g.survival.home != Home::Village || ((g.tamed >> living::kGardenPlants) & 1u)) continue;
         const LandYield &y = world.land(g.cell);
         if (y.fields <= 0.0 && y.floodplain <= 0.0) continue;
-        const uint8_t plants = static_cast<uint8_t>((g.tamed | living::wild_at(s, g.cell)) & living::kPlants);
+        const living::Bits plants = static_cast<living::Bits>((g.tamed | living::wild_at(s, g.cell)) & living::kFood);
         if (living::best_factor(world, plants, g.cell, 0) > 0.0 || living::best_factor(world, plants, g.cell, 1) > 0.0) continue;
         if (living::fit_at(world, living::kGardenPlants, g.cell) < living::kUseFit) continue;
         if (unit(key_of(seed ^ 0x6A7Dull, year, static_cast<uint64_t>(g.id), 0)) < living::kGardenChance)
@@ -641,22 +1164,39 @@ void yearly_living(Ctx &x) {
         for (int dir = 0; dir < 2; ++dir) {
             const Group &from = dir ? *b : *a;
             Group &to = dir ? *a : *b;
-            const uint8_t carried = static_cast<uint8_t>(from.tamed & ~to.tamed);
+            const living::Bits carried = static_cast<living::Bits>(from.tamed & ~to.tamed);
             if (!carried) continue;
             for (int k = 0; k < living::kKinds; ++k) {
                 if (!((carried >> k) & 1u)) continue;
-                const double f = living::fit_at(world, k, to.cell);
+                const double f = living::fit_shifted(world, k, to.cell, living::shift_of(from, k));
                 if (f < living::kUseFit) continue;
                 const double u = unit(key_of(seed ^ 0x5D1Eull, year, (static_cast<uint64_t>(from.id) << 32) | static_cast<uint32_t>(to.id),
                                              static_cast<uint64_t>(k)));
-                if (u < living::kTradeSpread * f) tame(x, to, k, false, &people_bits);
+                if (u < living::kTradeSpread * f) tame(x, to, k, false, &people_bits, from.adapt[static_cast<size_t>(k)]);
             }
         }
+    }
+    // With the goods: a grain route carries seed of the sender's crop, a
+    // livestock route breeding stock of its herd, to the taker.
+    for (const Route &r : s.routes) {
+        if (!r.open || (r.good != economy::kGrain && r.good != economy::kLivestock) || (r.arrived <= 0.0 && r.arrived_last <= 0.0)) continue;
+        const Group *from = s.group(r.from);
+        Group *to = s.group(r.to);
+        const int k = living::goods_kind(s, r.good, r.from);
+        if (!from || !to || k < 0 || to->population <= 0.0 || ((to->tamed >> k) & 1u)) continue;
+        const double f = living::fit_shifted(world, k, to->cell, living::shift_of(*from, k));
+        if (f < living::kUseFit) continue;
+        if (unit(key_of(seed ^ 0x600Dull, year, static_cast<uint64_t>(r.id), static_cast<uint64_t>(k))) < living::kGoodsSpread * f)
+            tame(x, *to, k, false, &people_bits, from->adapt[static_cast<size_t>(k)]);
     }
     for (Group &g : s.groups) {
         g.crop = static_cast<int8_t>(living::crop_of(world, g));
         g.herd = static_cast<int8_t>(living::herd_of(world, g));
+        int fibre = -1;
+        living::fibre_factor(world, g, &fibre);
+        g.fibre = static_cast<int8_t>(fibre);
     }
+    yearly_breeding(x);
     // What came of the kinds the player let in.
     for (living::Range &r : s.living.ranges) {
         if (r.native() || r.told || x.now - r.years < living::kFollowYears) continue;
@@ -680,6 +1220,7 @@ void yearly_living(Ctx &x) {
         e->open = false;
         e->updated_years = x.now;
     }
+    yearly_sickness(x);
 }
 
 }  // namespace detail

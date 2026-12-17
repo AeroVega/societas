@@ -293,9 +293,15 @@ struct Group {
     bool renamed = false;         // the player named it
     // Living Resources (save version 36, sim/living.h): the crops and herds it
     // holds (bit per living::kind), and the crop and herd it lives by on its
-    // own land (derived each year: -1 none).
-    uint8_t tamed = 0;
+    // own land (derived each year: -1 none). Version 37: the herd sicknesses
+    // its people have come through (a bit per herd kind). Version 38: how far
+    // each kind it holds has been bred from its wild climate, in hundredths of
+    // a degree (living::shift_of; below 0 for colder land).
+    uint16_t tamed = 0;
+    uint16_t ills = 0;
+    std::array<int16_t, 10> adapt{};
     int8_t crop = -1, herd = -1;
+    int8_t fibre = -1;  // the fibre plant a farming place sows (derived each year as crop and herd are; -1 none)
     int footprint() const { return 1 + static_cast<int>(extent.size()); }
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;

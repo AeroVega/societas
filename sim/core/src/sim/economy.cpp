@@ -10,6 +10,7 @@
 #include <unordered_map>
 
 #include "societas/climate/climate.h"
+#include "societas/sim/living.h"
 #include "societas/util/parallel.h"
 #include "societas/util/rng.h"
 #include "society_internal.h"
@@ -467,8 +468,10 @@ double mineral_share(const Group &g, int k) {
 void econ_spoil(Group &g, double years) {
     const double m = g.econ.salt_met;
     // Knowledge travels: raised granaries keep grain, drying racks keep fish.
+    // Living Resources: a root crop keeps worse than grain (living::kRootSpoil).
+    const double root = g.crop == living::kRootCrop ? living::kRootSpoil : 1.0;
     const double rate[kKinds] = {(kSpoilGrain + (kSpoilGrainSalted - kSpoilGrain) * m) * granary_spoil(g) * pottery_spoil(g) *
-                                     (1 - 0.12 * mineral_share(g, kSulfur)),
+                                     (1 - 0.12 * mineral_share(g, kSulfur)) * root,
                                  kSpoilMeat + (kSpoilMeatSalted - kSpoilMeat) * m,
                                  std::min(kSpoilFish + (kSpoilFishSalted - kSpoilFish) * m, kSpoilFish * drying_spoil(g)),
                                  kSpoilSalt,
@@ -532,7 +535,7 @@ double timber_growth_factor(const Group &g) {
 }
 
 // What a hand makes in a year of each non-food good on this land.
-double make_rate(SocietyWorld &world, int cell, int k) {
+double make_rate(SocietyWorld &world, int cell, int k, const Group *g) {
     const LandYield &y = world.land(cell);
     switch (k) {
         case kSalt: {
@@ -543,26 +546,28 @@ double make_rate(SocietyWorld &world, int cell, int k) {
             return 0.0;
         }
         case kTimber: return kTimberBase + kTimberForest * forest_index(y.rain_mm, y.temp_c);
-        case kFiber: return kFiberBase + kFiberTropics * fiber_index(y.rain_mm, y.temp_c);
+        case kFiber:  // Living Resources: what they sow for fibre adds to what the wild gives
+            return kFiberBase + kFiberTropics * fiber_index(y.rain_mm, y.temp_c) +
+                   (g ? living::kFibreCrop * living::fibre_factor(world, *g) : 0.0);
         default: return 0.0;
     }
 }
 
-bool makes_well(SocietyWorld &world, int cell, int k) {
+bool makes_well(SocietyWorld &world, int cell, int k, const Group *g) {
     const double ref = k == kSalt ? kSaltRef : k == kTimber ? kTimberRef : k == kFiber ? kFiberRef : 0.0;
-    return ref > 0.0 && make_rate(world, cell, k) / ref >= kSpecialtyRatio;
+    return ref > 0.0 && make_rate(world, cell, k, g) / ref >= kSpecialtyRatio;
 }
 
 // Of the goods their land makes well, the one others ask them for most (or,
 // when no one asks, the one it makes best).
-int specialty_of(SocietyWorld &world, int cell, const std::array<double, kKinds> &asked) {
+int specialty_of(SocietyWorld &world, int cell, const std::array<double, kKinds> &asked, const Group *g) {
     const int goods[3] = {kSalt, kTimber, kFiber};
     const double refs[3] = {kSaltRef, kTimberRef, kFiberRef};
     int best = -1;
     double best_asked = 0.0, best_r = 0.0;
     for (int i = 0; i < 3; ++i) {
-        if (!makes_well(world, cell, goods[i])) continue;
-        const double r = make_rate(world, cell, goods[i]) / refs[i];
+        if (!makes_well(world, cell, goods[i], g)) continue;
+        const double r = make_rate(world, cell, goods[i], g) / refs[i];
         const double a = asked[goods[i]];
         if (best < 0 || a > best_asked || (a == best_asked && r > best_r)) {
             best = goods[i];
@@ -596,7 +601,7 @@ void econ_crafts(Ctx &x, Group &g) {
     double total = 0.0;
     for (int i = 0; i < kCrafts; ++i) {
         const int k = kSalt + i;
-        rate[i] = k < kCopper ? make_rate(world, g.cell, k) :
+        rate[i] = k < kCopper ? make_rate(world, g.cell, k, &g) :
                   (worked & (1u << k)) ? 125 * need_of(k) : 0.0;
         if (k == kTimber) rate[i] *= (1 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron)) * timber_tools(g);
         need[i] = n * local_need(g, world.land(g.cell), k) * 0.25;
@@ -630,7 +635,7 @@ void econ_crafts(Ctx &x, Group &g) {
     if (g.econ.specialty >= 0) {
         const double spare = std::max(0.0, home - total);
         const double hands = spare + n * g.econ.craft * 0.25;
-        const double made = hands * make_rate(world, g.cell, g.econ.specialty);
+        const double made = hands * make_rate(world, g.cell, g.econ.specialty, &g);
         g.econ.stock[g.econ.specialty] += made;
         g.econ.year.made[g.econ.specialty] += made;
         g.econ.flow.season_made[g.econ.specialty] += made;
@@ -1423,7 +1428,7 @@ void seasonal_trade(Ctx &x) {
         std::vector<uint8_t> makers(n, 0);
         bool any = false, wanting = false;
         for (size_t i = 0; i < n; ++i) {
-            makers[i] = makes_well(x.world, s.groups[i].cell, k) ? 1 : 0;
+            makers[i] = makes_well(x.world, s.groups[i].cell, k, &s.groups[i]) ? 1 : 0;
             any = any || makers[i];
             wanting = wanting || (!has_choice[i][k] && need[i][k] > 1e-6);
         }
@@ -1916,7 +1921,7 @@ void yearly_trade(Ctx &x) {
         // and their food comes; fewer when no one does, or they went hungry.
         g.econ.flow.prev_craft = g.econ.craft;
         g.econ.flow.prev_buys = g.econ.buys;
-        g.econ.specialty = specialty_of(world, g.cell, g.econ.year.asked);
+        g.econ.specialty = specialty_of(world, g.cell, g.econ.year.asked, &g);
         if (g.econ.specialty < 0) {
             g.econ.craft = std::max(0.0, g.econ.craft - kCraftStep);
         } else {
@@ -1956,7 +1961,7 @@ void yearly_trade(Ctx &x) {
         e.text = "At " + g.place + " a " + pct(g.econ.craft) + " share of the hands that worked the land now make " +
                  good_name(k) + " for trade" + (food ? ", and eat " + std::string(good_name(food->good)) + " from " + place_of_group(s, food->from) : std::string()) + ".";
         e.cause = "Their land is good for " + std::string(good_name(k)) + " (a hand makes " +
-                  thousands(std::round(make_rate(world, g.cell, k))) + " people's year of it, against " +
+                  thousands(std::round(make_rate(world, g.cell, k, &g))) + " people's year of it, against " +
                   thousands(k == kTimber ? kTimberRef : k == kFiber ? kFiberRef : kSaltRef) +
                   " on most land), others take what they make, and the food they ask for comes.";
         e.effect = sentence(people_words(g.population)) + " live there; food for " + people_words(g.econ.food_in) +

@@ -1007,7 +1007,7 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
     }
     if (version < 35) news.first_uses_seen = first_uses.size();
     living = living::State{};
-    if (version >= 36 && !living.load(r, cells, groups)) {
+    if (version >= 36 && !living.load(r, cells, groups, version)) {
         error = "corrupt living resources";
         return false;
     }
@@ -2188,8 +2188,11 @@ int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int 
         // Fertile river corridors can support neighboring districts. Elsewhere
         // new founders need room around them for fields or gathering.
         if (same_river ? std::binary_search(taken.begin(), taken.end(), c) : claimed(taken, world.grid(), c)) continue;
-        const Way w = way_for(s, y);
-        double k = y.for_way(w);
+        // Living Resources: the land as the crops and herds they hold, or find wild there, would make it
+        // (never more than the land's own best, so land short of that is passed over first).
+        if (std::max({y.forage, y.farm(), y.herding()}) < min_people) continue;
+        Way w = Way::Foraging;
+        double k = living::settle_value(s, world, from, c, &w);
         if (k < min_people) continue;
         if (now_weather) {
             const SeasonWeather sw = world.season_weather(c, s.year_index(), s.season, s.season_start_years,
@@ -2251,6 +2254,8 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.hungry_seasons = from.hungry_seasons;
     carry_culture(from, g);   // knowledge travels: habits go with them, works stay behind
     g.tamed = from.tamed;     // Living Resources: seed and animals go with them
+    g.ills = from.ills;       // and the herd sicknesses they have come through
+    g.adapt = from.adapt;     // and their kinds as bred for their land
     build_above_flood(x, g);  // sprint 8: where their people remember a flood, above the flood line from the start
     if (s.flame.active() && s.flame.index(from.id) >= 0)
         s.flame.include(g, from.id, s.flame.elapsed + 1);
@@ -3161,16 +3166,23 @@ void step_season(Ctx &x) {
             if (g.survival.mobile() || g.hungry_seasons < people::kHungerSeasonsToMove || !can_found(g, people::kMoveShare)) continue;
             const LandYield &here = world.land(g.cell);
             const SeasonWeather w_here = world.season_weather(g.cell, yi, s.season, from, to, s.events);
-            const double now_here = here.for_way(g.way) * season_food(here, g.way, w_here).total;
+            // Living Resources: their land as they live on it now, with the kinds they hold.
+            const double gather = people::kGatherAlongside * here.forage;
+            const double land_here = g.way == Way::Farming ? here.fields * living::field_factor(world, g, g.cell) +
+                                                                 here.floodplain * living::flood_factor(world, g, g.cell) + gather
+                                     : g.way == Way::Herding ? here.herd * living::herd_factor(world, g, g.cell) + gather
+                                                             : here.forage;
+            const double now_here = land_here * season_food(here, g.way, w_here).total;
             const int target = best_land(x, g, taken, people::kMoveReach, people::kMinGroup * 2.0, true,
                                          static_cast<uint64_t>(s.season) ^ 0x55u);
             if (target < 0) continue;
             const LandYield &there = world.land(target);
-            const Way w = way_for(s, there);
+            Way w = Way::Foraging;
+            const double feeds = living::settle_value(s, world, g, target, &w);
             const SeasonWeather w_there = world.season_weather(target, yi, s.season, from, to, s.events);
-            if (there.for_way(w) * season_food(there, w, w_there).total < 1.3 * now_here * people::kMoveShare) continue;
+            if (feeds * season_food(there, w, w_there).total < 1.3 * now_here * people::kMoveShare) continue;
             // Towns and Cities: no more leave than the land there feeds (a city's hungry go to many places, not one).
-            const double share = std::min(people::kMoveShare, std::max(there.for_way(w), people::kMinGroup * 2.0) / g.population);
+            const double share = std::min(people::kMoveShare, std::max(feeds, people::kMinGroup * 2.0) / g.population);
             if (!can_found(g, share)) continue;
             take_cell(taken, target);
             const double leaving = g.population * share;
