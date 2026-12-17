@@ -22,6 +22,7 @@
 #include "societas/sim/region.h"
 #include "societas/sim/ruins.h"
 #include "societas/util/binary_io.h"
+#include "societas/util/parallel.h"
 
 using namespace godot;
 using namespace societas_bindings;
@@ -324,6 +325,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("step_town_activity", "towns", "bounds", "meshes", "phase", "moving", "planet_km",
                                   "sea", "eye", "planes", "turn_margin"), &SimCore::step_town_activity);
     ClassDB::bind_method(D_METHOD("get_smooth_tiles"), &SimCore::get_smooth_tiles);
+    ClassDB::bind_method(D_METHOD("get_cloud_tiles"), &SimCore::get_cloud_tiles);
     ClassDB::bind_method(D_METHOD("get_groups_for_layout", "ids"), &SimCore::get_groups_for_layout);
     ClassDB::bind_method(D_METHOD("sync_river_mask", "serial", "centre", "planet_km", "seg_floats", "style_vec"),
                          &SimCore::sync_river_mask);
@@ -337,6 +339,13 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("sync_river_courses", "geo_serial", "passage_serial", "from_dirs", "to_dirs",
                                   "points_flat", "course_starts", "passages"),
                          &SimCore::sync_river_courses);
+    ClassDB::bind_method(D_METHOD("build_river_geometry", "serial", "planet_km", "cam_target", "window_km"),
+                         &SimCore::build_river_geometry);
+    ClassDB::bind_method(D_METHOD("prepare_river_gpu_window", "cam_target", "planet_km", "window_km"),
+                         &SimCore::prepare_river_gpu_window);
+    ClassDB::bind_method(D_METHOD("project_river_courses", "geo_serial", "passage_serial", "known_center",
+                                  "known_radius_km", "exaggeration", "lift"),
+                         &SimCore::project_river_courses);
     ClassDB::bind_method(D_METHOD("update_river_passages", "passage_serial", "passages"),
                          &SimCore::update_river_passages);
     ClassDB::bind_method(D_METHOD("sync_river_passages_from_snapshot"), &SimCore::sync_river_passages_from_snapshot);
@@ -381,6 +390,9 @@ void SimCore::_bind_methods() {
                          &SimCore::sync_settlements_full);
     ClassDB::bind_method(D_METHOD("sync_farm_layout"), &SimCore::sync_farm_layout);
     ClassDB::bind_method(D_METHOD("sync_land_sites", "land_serial", "river_moves"), &SimCore::sync_land_sites);
+    ClassDB::bind_method(D_METHOD("get_label_candidates", "cached_key", "known_center", "known_radius_km",
+                                  "exaggeration", "close"),
+                         &SimCore::get_label_candidates);
     ClassDB::bind_method(D_METHOD("land_people_at", "dir"), &SimCore::land_people_at);
     ClassDB::bind_method(D_METHOD("set_village_site", "group_id", "dir"), &SimCore::set_village_site);
     ClassDB::bind_method(D_METHOD("set_village_sites_batch", "ids", "dirs"), &SimCore::set_village_sites_batch);
@@ -410,6 +422,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("scenery_filter_clearances", "tile_bounds", "keys", "bound_pos", "bound_size",
                                   "items_in"),
                          &SimCore::scenery_filter_clearances);
+    ClassDB::bind_method(D_METHOD("build_map_glyphs", "level", "center", "rho", "planet_km"),
+                         &SimCore::build_map_glyphs);
     ClassDB::bind_method(D_METHOD("get_history"), &SimCore::get_history);
     ClassDB::bind_method(D_METHOD("get_texture_a"), &SimCore::get_texture_a);
     ClassDB::bind_method(D_METHOD("get_texture_b"), &SimCore::get_texture_b);
@@ -2062,20 +2076,28 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
     std::vector<double> hs;
     if (detail && active_tiles && !active_tiles->entries.empty()) {
         hs.resize(ds.size());
-        for (size_t i = 0; i < ds.size(); ++i) {
-            int f = 0;
-            double u = 0.0, v = 0.0;
-            core::dir_to_cube_face(ds[i], f, u, v);
-            const int tx6 = std::clamp(static_cast<int>(std::floor((u + 1.0) * 32.0)), 0, 63);
-            const int ty6 = std::clamp(static_cast<int>(std::floor((v + 1.0) * 32.0)), 0, 63);
-            const int32_t eidx = active_tiles->slot_l6[(f * 64 + ty6) * 64 + tx6];
-            if (eidx >= 0) {
-                const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
-                hs[i] = core::sample_terrain_tile_m(entry->key, entry->side, entry->height_m, u, v, sea);
-            } else {
-                hs[i] = std::max(core::globe_height_m(*s.grid, s.elevation, ds[i]), sea);
+        auto eval_tiles = [&](int begin, int end) {
+            for (int i = begin; i < end; ++i) {
+                int f = 0;
+                double u = 0.0, v = 0.0;
+                core::dir_to_cube_face(ds[static_cast<size_t>(i)], f, u, v);
+                const int tx6 = std::clamp(static_cast<int>(std::floor((u + 1.0) * 32.0)), 0, 63);
+                const int ty6 = std::clamp(static_cast<int>(std::floor((v + 1.0) * 32.0)), 0, 63);
+                const int32_t eidx = active_tiles->slot_l6[(f * 64 + ty6) * 64 + tx6];
+                if (eidx >= 0) {
+                    const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
+                    hs[static_cast<size_t>(i)] =
+                        core::sample_terrain_tile_m(entry->key, entry->side, entry->height_m, u, v, sea);
+                } else {
+                    hs[static_cast<size_t>(i)] =
+                        std::max(core::globe_height_m(*s.grid, s.elevation, ds[static_cast<size_t>(i)]), sea);
+                }
             }
-        }
+        };
+        if (ds.size() >= 1024)
+            core::parallel_for(static_cast<int>(ds.size()), core::parallel_threads(), eval_tiles, 512);
+        else
+            eval_tiles(0, static_cast<int>(ds.size()));
     } else {
         const core::Vec3 c = core::normalize(to_core(center));
         const bool on_patch = detail && patch_side >= 2 && std::fabs(patch_radius_km - radius_km) < 1e-6 &&
@@ -2100,8 +2122,15 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
             }
         } else {
             hs.resize(ds.size());
-            for (size_t i = 0; i < ds.size(); ++i)
-                hs[i] = std::max(core::globe_height_m(*s.grid, s.elevation, ds[i]), sea);
+            auto eval_globe = [&](int begin, int end) {
+                for (int i = begin; i < end; ++i)
+                    hs[static_cast<size_t>(i)] =
+                        std::max(core::globe_height_m(*s.grid, s.elevation, ds[static_cast<size_t>(i)]), sea);
+            };
+            if (ds.size() >= 1024)
+                core::parallel_for(static_cast<int>(ds.size()), core::parallel_threads(), eval_globe, 512);
+            else
+                eval_globe(0, static_cast<int>(ds.size()));
         }
     }
     for (size_t i = 0; i < ds.size(); ++i) ds[i] = ds[i] * (1.0 + scale * hs[i]);
@@ -4302,14 +4331,11 @@ Array SimCore::get_mesh_arrays() const {
     return mesh_to_arrays(core::build_globe_mesh(*held_->grid));
 }
 
-// HexGrid emits neighbouring triangles in strips on each of the 20 faces.
-// Keep their order and original cell IDs, but let Godot cull the strips
-// independently for both the camera and each directional shadow cascade.
-Array SimCore::get_smooth_tiles() const {
+namespace {
+Array slice_smooth_tiles(const core::GlobeMesh &globe, int target_tiles) {
     Array tiles;
-    if (!held_->has_planet) return tiles;
-    const auto globe = core::build_smooth_globe_mesh(*held_->grid);
-    const size_t strip = 3 * std::max<size_t>(1024, globe.indices.size() / (3 * 240));
+    if (globe.indices.empty()) return tiles;
+    const size_t strip = 3 * std::max<size_t>(1024, globe.indices.size() / (3 * static_cast<size_t>(target_tiles)));
     std::vector<int> local(globe.center_count, -1);
     for (size_t begin = 0; begin < globe.indices.size(); begin += strip) {
         const size_t end = std::min(begin + strip, globe.indices.size());
@@ -4330,6 +4356,38 @@ Array SimCore::get_smooth_tiles() const {
         for (size_t i = begin; i < end; ++i) local[globe.indices[i]] = -1;
     }
     return tiles;
+}
+}  // namespace
+
+Array SimCore::get_smooth_tiles() const {
+    Array tiles;
+    if (!held_->has_planet || !held_->grid) return tiles;
+    return slice_smooth_tiles(core::build_smooth_globe_mesh(*held_->grid), 40);
+}
+
+Array SimCore::get_cloud_tiles() const {
+    Array tiles;
+    if (!held_->has_planet || !held_->grid) return tiles;
+    const int cloud_level = std::min(held_->grid->level(), 7);
+    if (cloud_level == held_->grid->level()) {
+        return slice_smooth_tiles(core::build_smooth_globe_mesh(*held_->grid), 20);
+    }
+    const auto cloud_grid = core::HexGrid::get(cloud_level);
+    core::GlobeMesh globe = core::build_smooth_globe_mesh(*cloud_grid);
+    const auto &fine_grid = *held_->grid;
+    const int n_coarse = cloud_grid->cell_count();
+    core::parallel_for(
+        n_coarse, core::parallel_threads(),
+        [&](int begin, int end) {
+            for (int c = begin; c < end; ++c) {
+                const float fine_id = static_cast<float>(fine_grid.cell_at(cloud_grid->center(c)));
+                globe.custom[static_cast<size_t>(c) * 4 + 0] = fine_id;
+                globe.custom[static_cast<size_t>(c) * 4 + 1] = fine_id;
+                globe.custom[static_cast<size_t>(c) * 4 + 2] = fine_id;
+            }
+        },
+        1024);
+    return slice_smooth_tiles(globe, 20);
 }
 
 Array SimCore::get_smooth_mesh_arrays() const {
@@ -4428,13 +4486,24 @@ Dictionary SimCore::map_samples(const PackedVector3Array &dirs, bool with_height
     PackedFloat32Array height;
     if (!s.has_planet || !s.grid) return d;
     const double R = s.params.radius_km, sea = s.params.ocean_level_m;
-    cells.resize(dirs.size());
-    if (with_height) height.resize(dirs.size());
-    for (int64_t i = 0; i < dirs.size(); ++i) {
-        const core::Vec3 v = core::normalize(to_core(dirs[i]));
-        cells.set(i, s.grid->cell_at(v));
-        if (with_height) height.set(i, static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, v, 1.0) - sea));
-    }
+    const int64_t n_dirs = dirs.size();
+    cells.resize(n_dirs);
+    if (with_height) height.resize(n_dirs);
+    const Vector3 *dp = dirs.ptr();
+    int32_t *cp = cells.ptrw();
+    float *hp = with_height ? height.ptrw() : nullptr;
+    auto sample = [&](int begin, int end) {
+        for (int i = begin; i < end; ++i) {
+            const core::Vec3 v = core::normalize(to_core(dp[i]));
+            cp[i] = s.grid->cell_at(v);
+            if (with_height)
+                hp[i] = static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, v, 1.0) - sea);
+        }
+    };
+    if (n_dirs >= 512)
+        core::parallel_for(static_cast<int>(n_dirs), core::parallel_threads(), sample, 128);
+    else
+        sample(0, static_cast<int>(n_dirs));
     d["cells"] = cells;
     d["height_m"] = height;
     return d;

@@ -227,6 +227,9 @@ struct RiverMaskMirror {
     void rebuild_global(int64_t new_serial, double new_planet_km, const godot::PackedVector3Array &seg_a,
                         const godot::PackedVector3Array &seg_b, const godot::PackedFloat32Array &seg_half,
                         const godot::PackedInt32Array &seg_reach);
+    void rebuild_global_vecs(int64_t new_serial, double new_planet_km, const std::vector<godot::Vector3> &seg_a,
+                             const std::vector<godot::Vector3> &seg_b, const std::vector<float> &seg_half,
+                             const std::vector<int32_t> &seg_reach);
 
     godot::Vector2 local_of(const godot::Vector3 &dir) const;
     godot::Vector3 dir_of(const godot::Vector2 &p) const;
@@ -270,6 +273,20 @@ struct ClearanceMirror {
                  const godot::PackedVector3Array &sizes);
     void add(int32_t id, const godot::AABB &box);
     bool overlaps(const godot::AABB &box) const;
+};
+
+struct CachedRiverSphere {
+    int64_t serial = 0;
+    double planet_km = 6371.0;
+    std::vector<godot::Vector3> from_dirs;
+    std::vector<godot::Vector3> to_dirs;
+    std::vector<godot::Vector3> course_dirs_flat;
+    std::vector<int32_t> course_starts;
+    std::vector<godot::Vector3> seg_a;
+    std::vector<godot::Vector3> seg_b;
+    std::vector<float> seg_half;
+    std::vector<godot::Vector3> seg_style;
+    std::vector<int32_t> seg_reach;
 };
 
 struct RiverCoursesCache {

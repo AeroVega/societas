@@ -73,6 +73,8 @@ var _b_key := -1
 const G_UPLOAD_MS := 200  # texture G goes up at most five times a second (a season flies by at speed)
 var _f_key := -1
 var _ad_key := -1             # textures A, B, D's key as last uploaded (0: they change every snapshot)
+var _ad_upload_ms := 0
+var _ad_overlay := -1
 var _c_key := -1              # texture C's key (slopes + annual precip: constant across Part 2 weekly seasons)
 var ad_uploads := 0           # how many times A to D went to the GPU (tests and the benchmark)
 var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the film's
@@ -109,6 +111,7 @@ func _ready() -> void:
 
 	# Clouds share the smooth mesh, on a shell above the surface.
 	_cloud_material = _surface_material("res://assets/shaders/clouds.gdshader")
+	_cloud_material.set_shader_parameter("terrain_noise_tex", _terrain_noise_tex)
 	_clouds.name = "Clouds"
 	add_child(_clouds)
 
@@ -328,12 +331,17 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 		land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		land.custom_aabb = base_aabb.grow(_disp_headroom)
 		_smooth_tiles.append({"node": land, "base_aabb": base_aabb, "dir": tdir, "ang": tang, "cover": _tile_cover_indices(verts)})
-		var cloud := _surface_instance("Cloud%d" % i, _cloud_material, _clouds)
-		cloud.mesh = tile
-		cloud.custom_aabb = base_aabb.grow(0.017) # shell radius 1.016
+		i += 1
+	var ci := 0
+	for carrays in sim.get_cloud_tiles():
+		var ctile := _array_mesh(carrays)
+		var cbox := ctile.get_aabb()
+		var cloud := _surface_instance("Cloud%d" % ci, _cloud_material, _clouds)
+		cloud.mesh = ctile
+		cloud.custom_aabb = cbox.grow(0.017) # shell radius 1.016
 		cloud.visible = not _clouds_inside
 		_cloud_tiles.append(cloud)
-		i += 1
+		ci += 1
 	_apply_region_tiles()
 	if raw_cells:
 		_build_cells()
@@ -414,15 +422,19 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	# Sprint 12: A to D only when they changed (the frozen climate between its
 	# weekly seasons, anything paused): 21 MB a snapshot not sent to the GPU.
 	var ad_key: int = sim.get_texture_ad_key()
-	var fresh_ad := ad_key == 0 or ad_key != _ad_key or resized
-	_ad_key = ad_key
+	var ad_changed := ad_key == 0 or ad_key != _ad_key or resized
 	var c_key: int = sim.get_texture_c_key()
 	var fresh_c := c_key == 0 or c_key != _c_key or resized
 	_c_key = c_key
 
 	if resized:
+		var now_r := Time.get_ticks_msec()
+		var fresh_ad := true
+		_ad_key = ad_key
+		_ad_upload_ms = now_r
+		_ad_overlay = overlay
 		_b_key = ad_key
-		_b_upload_ms = Time.get_ticks_msec()
+		_b_upload_ms = now_r
 		var img_a := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_a())
 		var img_b := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_b())
 		var img_c := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_c())
@@ -452,6 +464,13 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		# unless Winds overlay or an active weather event (ad_key == 0) is showing.
 		var now_ms := Time.get_ticks_msec()
 		var paused_now: bool = state.get("paused", false)
+		var ad_interval := 250 if int(state.get("era", 0)) != 0 else 100
+		var ad_due := paused_now or ad_key == 0 or fresh_c or overlay != _ad_overlay or bool(state.get("stroke_limited", false)) or _ad_upload_ms == 0 or now_ms - _ad_upload_ms >= ad_interval
+		var fresh_ad := ad_changed and ad_due
+		if fresh_ad:
+			_ad_key = ad_key
+			_ad_upload_ms = now_ms
+			_ad_overlay = overlay
 		var b_due := paused_now or overlay == 4 or ad_key == 0 or now_ms - _b_upload_ms >= G_UPLOAD_MS
 		var fresh_b := (fresh_ad or ad_key != _b_key) and b_due
 		if fresh_b:

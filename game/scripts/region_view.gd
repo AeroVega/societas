@@ -26,15 +26,19 @@ var low := false                # camera is low over any land: natural close det
 var center := Vector3.UP        # species homeland direction (legacy anchor for film/benchmarks)
 var radius_km := 350.0
 var _shown := false
+var _terrain_vis := false
 var _initialized := false
 var _dim_sent := -1.0
 var _ring_sent := -1.0
 var _near_sent := -1.0
 var _tile_shadows := true
+var _shadow_cam_pos := Vector3(1e9, 0.0, 0.0)
+var _shadow_dist_sent := -1.0
 # The relief's exaggeration what stands on the land is placed for.
 var placed_exaggeration := Globe.EXAGGERATION
 var _terrain: Node3D
 var _tiles: Array[MeshInstance3D] = []
+var _tile_entries: Array[Dictionary] = []
 var _tile_indices := {}         # stitch_mask -> PackedInt32Array
 var _material: ShaderMaterial
 var _interior_material: ShaderMaterial
@@ -266,6 +270,7 @@ func _release_active_nodes() -> void:
 		_free_nodes.append(node)
 	_active_nodes.clear()
 	_tiles.clear()
+	_tile_entries.clear()
 	_l6_active.clear()
 	mesh_vertex_count = 0
 
@@ -331,12 +336,18 @@ func _install_completed(budget: int) -> void:
 func _make_cache_entry(job: Dictionary, res: Dictionary) -> Dictionary:
 	var arrays: Array = res.get("arrays", [])
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] if arrays.size() == Mesh.ARRAY_MAX and arrays[Mesh.ARRAY_VERTEX] != null else PackedVector3Array()
+	var f := int(job["face"])
+	var l := int(job["level"])
+	var tx := int(job["tx"])
+	var ty := int(job["ty"])
 	return {
 		"key": int(job["key"]),
-		"face": int(job["face"]),
-		"level": int(job["level"]),
-		"tx": int(job["tx"]),
-		"ty": int(job["ty"]),
+		"face": f,
+		"level": l,
+		"tx": tx,
+		"ty": ty,
+		"cdir": _cube_tile_center_dir(f, l, tx, ty),
+		"tile_rad": 1.6 / float(1 << l),
 		"known_state": int(job["known_state"]),
 		"side": int(job["side"]),
 		"arrays": arrays,
@@ -388,7 +399,7 @@ func _update_streaming(sync_all: bool) -> void:
 	if main == null or not bool(main.state.get("locked", false)) or _tile_side_cur <= 0:
 		return
 	var film_past: bool = main.film != null and main.film.playing and not main.film._region_started
-	if film_past:
+	if film_past or not _terrain_vis:
 		return
 	_frame_tick += 1
 
@@ -559,6 +570,7 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 
 	var next_nodes := {}
 	var next_tiles: Array[MeshInstance3D] = []
+	var next_entries: Array[Dictionary] = []
 	var prev_l6 := _l6_active
 	var next_l6 := {}
 	var vsum := 0
@@ -572,8 +584,6 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 			old.hide()
 			_free_nodes.append(old)
 
-	var shadows: bool = (main.rig.dist < NEAR_TOP) if main.rig != null else true
-	_tile_shadows = shadows
 	for i in n:
 		var e: Dictionary = draw_list[i]
 		var k := int(e["key"])
@@ -589,7 +599,6 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 		node.mesh = mesh
 		node.set_instance_shader_parameter("tile_face", int(e["face"]))
 		node.material_override = _interior_material if bool(e["all_interior"]) else _material
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var box := mesh.get_aabb()
 		var near := Vector3.ZERO.clamp(box.position, box.end).length()
 		var far := box.position.abs().max(box.end.abs()).length()
@@ -597,6 +606,7 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 		node.visible = true
 		next_nodes[k] = node
 		next_tiles.append(node)
+		next_entries.append(e)
 		vsum += int(e["vcount"])
 		if int(e["level"]) == 6:
 			var l6k := Vector3i(int(e["face"]), int(e["tx"]), int(e["ty"]))
@@ -606,13 +616,15 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 
 	_active_nodes = next_nodes
 	_tiles = next_tiles
+	_tile_entries = next_entries
 	_l6_active = next_l6
 	mesh_vertex_count = vsum
+	_update_tile_shadows(true)
 	_built_for = "quadtree:n=%d|side=%d|rev=%d" % [n, _tile_side_cur, terrain_revision]
 
 	if cover_bytes.size() == COVER_W * COVER_H and _cover_img != null:
 		_cover_img.set_data(COVER_W, COVER_H, false, Image.FORMAT_R8, cover_bytes)
-		main.globe.set_tile_cover(_cover_img, _shown)
+		main.globe.set_tile_cover(_cover_img, _terrain_vis)
 
 
 func _evict_lru(drawn_keys: Dictionary) -> void:
@@ -648,6 +660,7 @@ func forget() -> void:
 	side = 0
 	close = false
 	_shown = false
+	_terrain_vis = false
 	_initialized = false
 	_terrain.hide()
 	placed_exaggeration = Globe.EXAGGERATION
@@ -734,17 +747,51 @@ func sync_now() -> void:
 	_sync_view()
 
 
+func _update_tile_shadows(force: bool) -> void:
+	if _tiles.is_empty():
+		return
+	var rig: CameraRig = main.rig if main != null else null
+	var shadows_on := (rig.dist < NEAR_TOP) if rig != null else true
+	if not shadows_on:
+		if force or _tile_shadows:
+			_tile_shadows = false
+			for tile in _tiles:
+				tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		return
+	var cam_pos := rig.eye() if rig != null else Vector3(0.0, 2.0, 0.0)
+	var altitude := maxf(cam_pos.length() - 1.0, 0.0015)
+	var zoom_blend := clampf(smoothstep(0.06, 0.55, altitude), 0.0, 1.0)
+	var land_f := 1.0 - smoothstep(0.10, 0.35, altitude)
+	var sdist := lerpf(lerpf(0.35, 5.5, zoom_blend), clampf(rig.dist * 3.2, 0.00009, 0.5), land_f)
+	if not force and _tile_shadows and absf(sdist - _shadow_dist_sent) <= sdist * 0.05 \
+			and cam_pos.distance_to(_shadow_cam_pos) <= maxf(sdist * 0.08, 0.001):
+		return
+	_tile_shadows = true
+	_shadow_cam_pos = cam_pos
+	_shadow_dist_sent = sdist
+	var lim_base := sdist * 1.25 + 0.03
+	var n := mini(_tiles.size(), _tile_entries.size())
+	for i in n:
+		var e: Dictionary = _tile_entries[i]
+		var in_range := cam_pos.distance_to(e["cdir"] as Vector3) <= lim_base + float(e["tile_rad"])
+		_tiles[i].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if in_range \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func _sync_view() -> void:
 	var film_past: bool = main.film != null and main.film.playing and not main.film._region_started
 	var want: bool = bool(main.state.get("locked", false)) and side > 0 and _initialized and not film_past
+	var rig: CameraRig = main.rig
+	var want_terrain: bool = want and (rig == null or rig.dist < (0.78 if _terrain_vis else 0.68))
 	if want != _shown:
 		_shown = want
-		_terrain.visible = want
-		if _cover_img != null:
-			main.globe.set_tile_cover(_cover_img, want)
 		main.globe.set_region(center, angle(), want, 0.0)
 		_ring_sent = -1.0
-	var rig: CameraRig = main.rig
+	if want_terrain != _terrain_vis:
+		_terrain_vis = want_terrain
+		_terrain.visible = want_terrain
+		if _cover_img != null:
+			main.globe.set_tile_cover(_cover_img, want_terrain)
 	var kn := detail_at(rig.target) if rig != null else 0.0
 	var on_land := kn > (0.15 if close else 0.35)
 	low = _shown and rig.dist < (CLOSE_OUT if low else CLOSE_IN)
@@ -752,11 +799,7 @@ func _sync_view() -> void:
 	if want_close != close:
 		_set_close(want_close)
 	var near := nearness(rig.dist) if _shown else 0.0
-	var shadows := rig.dist < NEAR_TOP
-	if shadows != _tile_shadows:
-		_tile_shadows = shadows
-		for tile in _tiles:
-			tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_update_tile_shadows(false)
 	if _shown:
 		var dim := near
 		var ring := 1.0 - near

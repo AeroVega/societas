@@ -351,10 +351,14 @@ float contour_mask(float elev_above_sea, out float index_line) {
 	return line * (1.0 - crowd) * step(1.0, e);
 }
 
-// Triplanar projection blend weights from radial/world direction.
+// Triplanar projection blend weights from radial/world direction (sharp octic falloff
+// with smooth soft-thresholding so >70% of pixels fetch a single axis with zero seam).
 vec3 triplanar_weights(vec3 dir) {
 	vec3 a = dir * dir;
-	vec3 w = a * a;
+	vec3 b = a * a;
+	vec3 w = b * b;
+	w /= max(w.x + w.y + w.z, 1e-5);
+	w = max(w - vec3(0.03), vec3(0.0));
 	return w / max(w.x + w.y + w.z, 1e-5);
 }
 
@@ -875,7 +879,7 @@ PlanetSurface evaluate_true_colour_surface(
 		n_land = sample_triplanar_normals_3(terrain_normal_tex, up, macro_nw, tw,
 			24.0, bump_amp * 0.85,
 			mid_w > 0.01, 115.0, bump_amp * 0.70 * mid_w,
-			close_w > 0.01, 440.0, (0.12 + bump_amp * 0.48) * close_w);
+			close_w > 0.06, 440.0, (0.12 + bump_amp * 0.48) * close_w);
 	}
 
 	vec3 water_col = vec3(0.0);

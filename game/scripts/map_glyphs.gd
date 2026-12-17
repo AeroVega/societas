@@ -47,15 +47,15 @@ const TREES := {4: 1.05, 8: 0.95, 9: 1.2, 13: 0.9, 14: 1.2}
 var main: Node
 var view: Node
 var enabled := true
-var _layers := {}                   # level -> {inst, mat, center, rho, count, weight}
-var _job := {}
-var _cells := {}                    # cell -> [biome, elevation, annual temperature, annual rain, ice]
-var _cells_ms := 0
-var _used := {}                     # cells the peoples use
+var _layers := {}                   # level -> {inst, mat, center, rho, count, idle}
 var _planet_serial := -1
 var _atlas: Texture2D
 var _quad: ArrayMesh
 var _lit_ms := 0
+var _task_id := -1
+var _task_serial := 0
+var _task_meta := {}
+var _task_box := [{}]
 var builds := 0                      # layers built so far (the play-test driver reads it)
 
 
@@ -108,12 +108,12 @@ func _process(_delta: float) -> void:
 	if mix_up > 0.0 and lo + 1 < LEVELS:
 		want[lo + 1] = mix_up
 	var exag: float = main.globe.exaggeration_now
+	_poll_task()
 	for level in want.keys():
 		var l: Dictionary = _layers.get(level, {})
 		var rho: float = clampf(WINDOW * d, 0.0004, 1.2)
 		if l.is_empty() or (l["center"] as Vector3).angle_to(rig.target) > 0.28 * float(l["rho"]) or rho > float(l["rho"]) * 1.3:
-			_request(level, rho)
-	_step_job(planet_km)
+			_request(level, rho, planet_km)
 	for level in _layers.keys():
 		var l: Dictionary = _layers[level]
 		var w: float = float(want.get(level, 0.0)) * far
@@ -132,276 +132,61 @@ func _process(_delta: float) -> void:
 
 
 func _drop_all() -> void:
+	_cancel_task()
 	for l in _layers.values():
 		(l["inst"] as Node).queue_free()
 	_layers.clear()
-	_job.clear()
-	_cells.clear()
 
 
-func _request(level: int, rho: float) -> void:
-	if not _job.is_empty():
-		if int(_job["level"]) == level:
-			return
-		# One job at a time, the nearer-to-whole layer first: a job for another level waits its turn.
+func _exit_tree() -> void:
+	_cancel_task()
+
+
+func _cancel_task() -> void:
+	_task_serial += 1
+	if _task_id >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task_id)
+		_task_id = -1
+	_task_meta = {}
+	_task_box = [{}]
+
+
+func _request(level: int, rho: float, planet_km: float) -> void:
+	if _task_id >= 0:
 		return
 	var center: Vector3 = main.rig.target
-	_job = {"level": level, "center": center, "rho": rho, "stage": 0}
+	var serial := _task_serial
+	var sim_ref: SimCore = main.sim
+	var box := [{}]
+	_task_box = box
+	_task_meta = {"level": level, "center": center, "rho": rho, "serial": serial, "planet_km": planet_km}
+	_task_id = WorkerThreadPool.add_task(func():
+		box[0] = sim_ref.build_map_glyphs(level, center, rho, planet_km)
+	, false, "map glyphs")
 
 
-# --- the build -----------------------------------------------------------------------------------
-
-func _step_job(planet_km: float) -> void:
-	if _job.is_empty():
+func _poll_task() -> void:
+	if _task_id < 0 or not WorkerThreadPool.is_task_completed(_task_id):
 		return
-	var now := Time.get_ticks_msec()
-	if now - _cells_ms > RESYNC_MS:
-		_cells.clear()
-		_cells_ms = now
-	var stage: int = _job["stage"]
-	if stage == 0:
-		_make_nodes(planet_km)
-		_job["stage"] = 1
-		_job["at"] = 0
-		var f := RegionViewFrame.new(_job["center"])
-		_job["frame"] = f
-		_job["avoid"] = _avoid_buckets(planet_km, f)
-		_job["land"] = main.sim.get_land_use() if _used.is_empty() or now - _lit_ms > 4000 else {}
-		if not _job["land"].is_empty():
-			_used.clear()
-			for c in _job["land"].get("cells", PackedInt32Array()):
-				_used[int(c)] = true
-			_lit_ms = now
+	WorkerThreadPool.wait_for_task_completion(_task_id)
+	_task_id = -1
+	var meta := _task_meta
+	var res: Dictionary = _task_box[0] if not _task_box.is_empty() else {}
+	_task_meta = {}
+	_task_box = [{}]
+	if int(meta.get("serial", -1)) != _task_serial or res.is_empty():
 		return
-	var nodes: PackedVector3Array = _job["nodes"]
-	var at: int = _job["at"]
-	var end := mini(at + CHUNK, nodes.size())
-	if end > at:
-		_classify(at, end, planet_km)
-		_job["at"] = end
-	if end >= nodes.size():
-		_finish(planet_km)
-
-
-# The lattice nodes of a level in a disc round the centre: rows of latitude spaced by the
-# angular spacing, each row's nodes spaced the same along the parallel, every node jittered by its
-# own hash so the lattice reads as scatter and never as a grid.
-func _make_nodes(planet_km: float) -> void:
-	var level: int = _job["level"]
-	var center: Vector3 = _job["center"]
-	var rho: float = _job["rho"]
-	var s := S0_KM * pow(STEP, level) / planet_km
-	var lat_c := asin(clampf(center.y, -1.0, 1.0))
-	var lon_c := atan2(center.z, center.x)
-	var out := PackedVector3Array()
-	var i0 := int(floor((lat_c - rho) / s))
-	var i1 := int(ceil((lat_c + rho) / s))
-	for i in range(i0, i1 + 1):
-		var lat := (float(i) + 0.5) * s
-		if absf(lat) > deg_to_rad(86.0):
-			continue
-		var cl := cos(lat)
-		var n := maxi(int(round(TAU * cl / s)), 1)
-		var dlon := TAU / float(n)
-		var span := rho / maxf(cl, 0.05)
-		var j0 := int(floor((lon_c - span) / dlon))
-		var j1 := int(ceil((lon_c + span) / dlon))
-		if j1 - j0 > n:
-			j0 = 0
-			j1 = n - 1
-		for j in range(j0, j1 + 1):
-			var h := _hash(level, i, posmod(j, n))
-			var lat_n := lat + ((float(h & 0xFF) / 255.0) - 0.5) * 0.9 * s
-			var lon_n := (float(j) + ((float((h >> 8) & 0xFF) / 255.0) - 0.5) * 0.9 + 0.5) * dlon
-			var cn := cos(lat_n)
-			var dir := Vector3(cn * cos(lon_n), sin(lat_n), cn * sin(lon_n))
-			if dir.angle_to(center) <= rho:
-				out.append(dir)
-				if out.size() >= MAX_NODES:
-					_job["nodes"] = out
-					return
-	_job["nodes"] = out
-
-
-static func _hash(a: int, b: int, c: int) -> int:
-	var x := (a * 73856093) ^ (b * 19349663) ^ (c * 83492791)
-	x = ((x ^ (x >> 13)) * 1274126177) & 0xFFFFFFFF
-	x = (x ^ (x >> 16)) & 0xFFFFFFFF
-	return (x * 2246822519) & 0xFFFFFFFF
-
-
-# Settlements keep room around their symbols: a grid of the places on the tangent plane at the centre.
-func _avoid_buckets(planet_km: float, f) -> Dictionary:
-	var level: int = _job["level"]
-	var spacing := S0_KM * pow(STEP, level)
-	var bucket := spacing * 1.5
-	var rho_km: float = float(_job["rho"]) * planet_km
-	var grid := {}
-	var center: Vector3 = _job["center"]
-	for g: Dictionary in main.groups():
-		var dir: Vector3 = g["direction"]
-		if dir.angle_to(center) > float(_job["rho"]) + 0.02:
-			continue
-		var cell := MapSymbols.cell_of(g)
-		var clear := (0.5 * float(MapSymbols.SIZE[cell]) * PER_SCREEN + 0.55) * spacing
-		var p: Vector2 = f.to_km(dir, planet_km)
-		var key := Vector2i(int(floor(p.x / bucket)), int(floor(p.y / bucket)))
-		if not grid.has(key):
-			grid[key] = []
-		(grid[key] as Array).append(Vector3(p.x, p.y, clear))
-	return {"grid": grid, "bucket": bucket}
-
-
-func _classify(from: int, to: int, planet_km: float) -> void:
-	var nodes: PackedVector3Array = _job["nodes"]
-	var dirs := nodes.slice(from, to)
-	var samples: Dictionary = main.sim.map_samples(dirs, true)
-	var cells: PackedInt32Array = samples.get("cells", PackedInt32Array())
-	var heights: PackedFloat32Array = samples.get("height_m", PackedFloat32Array())
-	if cells.size() != dirs.size():
-		return
-	var level: int = _job["level"]
-	var spacing := S0_KM * pow(STEP, level)
-	var f = _job["frame"]
-	var avoid: Dictionary = _job["avoid"]
-	var grid: Dictionary = avoid["grid"]
-	var bucket: float = avoid["bucket"]
-	var out: Array = _job.get("out", [])
-	for i in dirs.size():
-		var dir := dirs[i]
-		var h: float = heights[i]
-		var cell_id := cells[i]
-		var info: Array = _cell_info(cell_id)
-		if info.is_empty():
-			continue
-		var hh := _hash(level, from + i, 7)
-		var r1 := float(hh & 0xFFFF) / 65535.0
-		var r2 := float((hh >> 16) & 0xFFFF) / 65535.0
-		var pick := _pick(info, h, r1, r2, cell_id)
-		if pick.x < 0.0:
-			continue
-		# Keep clear of the settlements' symbols and of rivers.
-		var p: Vector2 = f.to_km(dir, planet_km)
-		var kx := int(floor(p.x / bucket))
-		var ky := int(floor(p.y / bucket))
-		var blocked := false
-		for dx in range(-1, 2):
-			for dy in range(-1, 2):
-				var list: Array = grid.get(Vector2i(kx + dx, ky + dy), [])
-				for e: Vector3 in list:
-					if Vector2(e.x, e.y).distance_to(p) < e.z:
-						blocked = true
-		if blocked:
-			continue
-		if pick.x < 10.0 and main.sim.river_clearance(dir) < 0.34 * spacing:
-			continue
-		out.append([dir, h, pick.x, pick.y, (hh >> 8) & 1])
-	_job["out"] = out
-
-
-# What stands on a point: [glyph, size scale], or glyph -1.
-func _pick(info: Array, h: float, r1: float, r2: float, cell_id: int) -> Vector2:
-	var biome := int(info[0])
-	var elev: float = info[1]
-	var temp: float = info[2]
-	var rain: float = info[3]
-	var ice: float = info[4]
-	if h < -30.0:
-		return Vector2(G.WAVES, 0.75 + 0.25 * r2) if r1 < 0.035 else Vector2(-1, 0)
-	if h < 0.0:
-		return Vector2(-1, 0)
-	var used := _used.has(cell_id)
-	if h >= 1350.0 or elev >= 1500.0:
-		if r1 < 0.4:
-			var snow := ice > 0.3 or temp - 6.5e-3 * maxf(h - elev, 0.0) < -3.0
-			return Vector2(G.SNOW_PEAK if snow else G.PEAK, 0.85 + 0.55 * clampf((maxf(h, elev) - 1350.0) / 2600.0, 0.0, 1.0))
-		return Vector2(-1, 0)
-	if h >= 520.0 and elev >= 380.0 and biome != 10 and biome != 6:
-		return Vector2(G.HILLS, 0.9 + 0.25 * r2) if r1 < 0.2 else Vector2(-1, 0)
-	if h < 10.0 and rain > 650.0 and biome in [7, 8, 11, 12, 13, 14] and r2 < 0.55 and r1 < 0.6:
-		return Vector2(G.MARSH, 0.9 + 0.2 * r1)
-	match biome:
-		4, 9:
-			return _tree(G.CONIFER, biome, r1, r2, used)
-		8, 13:
-			return _tree(G.BROADLEAF, biome, r1, r2, used)
-		14:
-			var t := _tree(G.BROADLEAF, biome, r1, r2, used)
-			if t.x >= 0.0 and r2 > 0.62:
-				t.x = G.PALM
-			return t
-		11:
-			return Vector2(G.SHRUB, 0.8 + 0.4 * r2) if r1 < 0.26 else Vector2(-1, 0)
-		12:
-			if r1 < 0.2:
-				return Vector2(G.ACACIA, 0.8 + 0.4 * r2)
-			return Vector2(G.TUFTS, 0.9) if r1 < 0.36 else Vector2(-1, 0)
-		7:
-			return Vector2(G.TUFTS, 0.8 + 0.4 * r2) if r1 < (0.1 if used else 0.2) else Vector2(-1, 0)
-		3:
-			return Vector2(G.TUFTS, 0.7 + 0.3 * r2) if r1 < 0.16 else Vector2(-1, 0)
-		10:
-			return Vector2(G.DUNES, 0.9 + 0.3 * r2) if r1 < 0.5 else Vector2(-1, 0)
-		6:
-			return Vector2(G.DUNES, 0.85 + 0.25 * r2) if r1 < 0.28 else Vector2(-1, 0)
-		5:
-			return Vector2(G.TUFTS, 0.7) if r1 < 0.08 else Vector2(-1, 0)
-	return Vector2(-1, 0)
-
-
-# A forest's glyphs follow the 3D forest's own tree density, thinned where a people works the land.
-func _tree(glyph: int, biome: int, r1: float, r2: float, used: bool) -> Vector2:
-	var p := clampf(float(TREES.get(biome, 0.5)) * 0.8, 0.0, 0.92) * (0.4 if used else 1.0)
-	return Vector2(glyph, 0.85 + 0.3 * r2) if r1 < p else Vector2(-1, 0)
-
-
-func _cell_info(cell: int) -> Array:
-	var c = _cells.get(cell)
-	if c != null:
-		return c
-	var info: Dictionary = main.sim.cell_info(cell)
-	if info.is_empty():
-		return []
-	c = [int(info.get("biome", 0)), float(info.get("elevation_m", 0.0)), float(info.get("annual_temperature_c", 10.0)),
-		float(info.get("annual_precipitation_mm", 500.0)), float(info.get("ice", 0.0))]
-	_cells[cell] = c
-	return c
-
-
-# The finished level becomes a layer: a MultiMesh of the glyphs on a fresh material, swapped in whole.
-func _finish(planet_km: float) -> void:
-	var level: int = _job["level"]
-	var out: Array = _job.get("out", [])
-	var spacing_r := S0_KM * pow(STEP, level) / planet_km
-	var n := out.size()
-	var buf := PackedFloat32Array()
-	buf.resize(n * 20)
-	for i in n:
-		var e: Array = out[i]
-		var dir: Vector3 = e[0]
-		var o := i * 20
-		buf[o] = 1.0
-		buf[o + 5] = 1.0
-		buf[o + 10] = 1.0
-		buf[o + 3] = dir.x
-		buf[o + 7] = dir.y
-		buf[o + 11] = dir.z
-		buf[o + 12] = dir.x   # the up vector, for the shader's lift
-		buf[o + 13] = dir.y
-		buf[o + 14] = dir.z
-		buf[o + 15] = 1.0
-		var glyph: int = int(e[2])
-		buf[o + 16] = spacing_r * float(SIZE_MUL[glyph]) * float(e[3])
-		buf[o + 17] = float(glyph)
-		buf[o + 18] = float(e[1])
-		buf[o + 19] = float(e[4])
+	var level := int(meta["level"])
+	var planet_km := float(meta["planet_km"])
+	var n := int(res.get("count", 0))
+	var buf: PackedFloat32Array = res.get("buffer", PackedFloat32Array())
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.use_custom_data = true
 	mm.mesh = _quad
 	mm.instance_count = n
-	if n > 0:
+	if n > 0 and buf.size() == n * 20:
 		mm.buffer = buf
 	var l: Dictionary = _layers.get(level, {})
 	if l.is_empty():
@@ -415,11 +200,10 @@ func _finish(planet_km: float) -> void:
 		l = {"inst": inst, "mat": mat}
 		_layers[level] = l
 	(l["inst"] as MultiMeshInstance3D).multimesh = mm
-	l["center"] = _job["center"]
-	l["rho"] = _job["rho"]
+	l["center"] = meta["center"]
+	l["rho"] = meta["rho"]
 	l["count"] = n
 	builds += 1
-	_job.clear()
 
 
 func _make_material(planet_km: float) -> ShaderMaterial:

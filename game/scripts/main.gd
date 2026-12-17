@@ -1866,8 +1866,9 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 	var near_land := (1.0 - zoom_blend) if (globe.overlay == 0 and day_night > 0.5) else 0.0
 	if sun_light:
 		var pbr_active := day_night > 0.01 and globe.overlay == 0
+		var orbit_shadow_fade := 1.0 - smoothstep(0.48, 0.65, altitude)
 		sun_light.visible = pbr_active
-		sun_light.shadow_enabled = pbr_active
+		sun_light.shadow_enabled = pbr_active and orbit_shadow_fade > 0.001
 		if pbr_active:
 			var up_hint := Vector3.UP if absf(sun.y) < 0.96 else Vector3.RIGHT
 			sun_light.global_transform = Transform3D(Basis.looking_at(-sun, up_hint), sun * 8.0)
@@ -1880,12 +1881,15 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			if land > 0.0:
 				shadow_dist = lerpf(shadow_dist, clampf(rig.dist * 3.2, 0.00009, 0.5), land)
 			sun_light.directional_shadow_max_distance = shadow_dist
-			# Four cascades everywhere, two only on Low. The splits blend continuously from the orbit's
-			# to the land's, so nothing switches as the camera comes down.
-			var want_mode := DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if int(GraphicsQuality.value("shadow_splits")) < 4 \
-				else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			# Four cascades only in true close-up; two splits above 0.025 altitude halves shadow passes.
+			var want_mode := DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS \
+				if (int(GraphicsQuality.value("shadow_splits")) >= 4 and altitude < 0.025) \
+				else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			if sun_light.directional_shadow_mode != want_mode:
 				sun_light.directional_shadow_mode = want_mode
+			var want_blend := altitude < 0.020
+			if sun_light.directional_shadow_blend_splits != want_blend:
+				sun_light.directional_shadow_blend_splits = want_blend
 			var two := want_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			sun_light.directional_shadow_split_1 = lerpf(0.08, 0.34 if two else 0.12, land)
 			sun_light.directional_shadow_split_2 = lerpf(0.22, 0.3, land)
@@ -1895,7 +1899,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			sun_light.directional_shadow_pancake_size = lerpf(20.0, minf(0.01, rig.dist * 1.5), land)
 			sun_light.shadow_bias = lerpf(lerpf(0.014, 0.018, zoom_blend), 0.009, land)
 			sun_light.shadow_normal_bias = lerpf(1.6, 0.32, land)
-			sun_light.shadow_opacity = lerpf(1.0, 0.68, land)
+			sun_light.shadow_opacity = lerpf(1.0, 0.68, land) * orbit_shadow_fade
 			var sky_light: Vector3 = state.get("sky", {}).get("light", Vector3.ONE)
 			var peak := maxf(maxf(sky_light.x, sky_light.y), maxf(sky_light.z, 0.01))
 			# A Richer Landscape: close to the land the sun is warmer and the shadow fill cooler and the
@@ -1908,6 +1912,12 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			)
 	if world_env and world_env.environment:
 		var env := world_env.environment
+		var want_ssao := bool(GraphicsQuality.value("ssao")) and altitude < 0.16
+		if env.ssao_enabled != want_ssao:
+			env.ssao_enabled = want_ssao
+		var want_ssil := bool(GraphicsQuality.value("ssil")) and altitude < 0.024
+		if env.ssil_enabled != want_ssil:
+			env.ssil_enabled = want_ssil
 		env.ssao_radius = clampf(altitude * 0.042, 0.0035, 0.055)
 		env.ssil_radius = clampf(altitude * 0.095, 0.008, 0.12)
 		env.ambient_light_energy = lerpf(0.24, 0.36, near_land) if (globe.overlay == 0 and day_night > 0.5) else 0.0

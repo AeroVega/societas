@@ -285,6 +285,13 @@ public:
     void sync_river_courses(int64_t geo_serial, int64_t passage_serial, const godot::PackedVector3Array &from_dirs,
                             const godot::PackedVector3Array &to_dirs, const godot::PackedVector3Array &points_flat,
                             const godot::PackedInt32Array &course_starts, const godot::PackedByteArray &passages);
+    godot::Dictionary build_river_geometry(int64_t serial, double planet_km, const godot::Vector3 &cam_target,
+                                           double window_km);
+    godot::Dictionary prepare_river_gpu_window(const godot::Vector3 &cam_target, double planet_km,
+                                               double window_km) const;
+    godot::Array project_river_courses(int64_t geo_serial, int64_t passage_serial,
+                                       const godot::Vector3 &known_center, double known_radius_km,
+                                       double exaggeration, double lift);
     bool update_river_passages(int64_t passage_serial, const godot::PackedByteArray &passages);
     bool sync_river_passages_from_snapshot();
     double get_river_ratio(int index) const;
@@ -338,6 +345,8 @@ public:
         const godot::PackedColorArray &wall_colours, const godot::PackedColorArray &roof_colours);
     godot::Ref<godot::ImageTexture> sync_farm_layout();
     godot::Dictionary sync_land_sites(int64_t land_serial, int64_t river_moves);
+    godot::Dictionary get_label_candidates(int64_t cached_key, const godot::Vector3 &known_center,
+                                           double known_radius_km, double exaggeration, bool close) const;
     int land_people_at(const godot::Vector3 &dir) const;
     void set_village_site(int group_id, const godot::Vector3 &dir);
     void set_village_sites_batch(const godot::PackedInt32Array &ids, const godot::PackedVector3Array &dirs);
@@ -372,6 +381,7 @@ public:
                                                 const godot::PackedVector3Array &bound_pos,
                                                 const godot::PackedVector3Array &bound_size,
                                                 const godot::Dictionary &items_in) const;
+    godot::Dictionary build_map_glyphs(int level, const godot::Vector3 &center, double rho, double planet_km) const;
     godot::Dictionary get_history() const;
     godot::PackedByteArray get_texture_a() const;
     godot::PackedByteArray get_texture_b() const;
@@ -386,6 +396,7 @@ public:
     int get_texture_height() const;
     godot::Array get_mesh_arrays() const;         // hex fans: crisp cells (developer mode)
     godot::Array get_smooth_tiles() const;
+    godot::Array get_cloud_tiles() const;
     godot::Array get_smooth_mesh_arrays() const;  // cell-center triangles: no visible hexes
     godot::Dictionary get_map_lookup(int width, int height) const;  // the mini maps: cells and weights per pixel
     godot::Dictionary get_arrow_cells(int level) const;
@@ -445,6 +456,7 @@ private:
     GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_, gpu_known_;
     GpuTexChannel village_people_tex_, village_food_tex_, river_state_tex_, cluster_look_tex_;
     godot::Ref<godot::ImageTexture> farm_layout_;
+    godot::Ref<godot::Image> farm_img_;
     uint64_t farm_key_ = 0;
     uint64_t village_people_hash_ = 0, village_food_hash_ = 0, cluster_look_hash_ = 0;
     int cluster_look_rows_ = 0;
@@ -506,9 +518,11 @@ private:
     std::shared_ptr<const societas_bindings::ClearanceMirror> solid_clearance_;
     std::shared_ptr<const societas_bindings::ClearanceMirror> road_clearance_;
     std::shared_ptr<const societas_bindings::RiverCoursesCache> river_courses_;
+    std::shared_ptr<const societas_bindings::CachedRiverSphere> river_sphere_;
 
     // TradeView caches (worker builds pending_trade_, main commits to active_trade_).
     mutable std::mutex trade_mu_;
+    mutable std::mutex trade_cache_mu_;
     std::shared_ptr<societas_bindings::TradeViewData> pending_trade_;
     std::shared_ptr<societas_bindings::TradeViewData> active_trade_;
     godot::String trade_placed_geo_key_;
@@ -525,6 +539,7 @@ private:
     societas_bindings::ClearanceMirror trade_occupied_;
     societas_bindings::ClearanceMirror town_occupied_;
     std::vector<uint32_t> trade_cand_pairs_;
+    std::vector<uint32_t> trade_far_buckets_;
 
     // Settlements & village site override caches.
     mutable std::mutex settle_mu_;
@@ -533,6 +548,15 @@ private:
     std::unordered_map<uint64_t, godot::Vector3> settle_pos_cache_;
     std::unordered_map<int32_t, godot::Vector3> village_site_overrides_;
     std::unordered_map<int32_t, uint64_t> site_keys_;
+    uint64_t village_site_revision_ = 0;
+    godot::Dictionary land_sites_cache_;
+    bool land_sites_cache_valid_ = false;
+    uint64_t farm_roads_routes_key_ = 0;
+    int farm_roads_cells_ = -1;
+    std::unordered_map<int, int> farm_roads_cache_;
+    std::vector<int32_t> farm_solid_cells_;
+    int64_t farm_solid_serial_ = -1;
+    int farm_solid_cells_n_ = -1;
 
     // PlacesView layout diff.
     societas_bindings::PlacesDiffState places_diff_;

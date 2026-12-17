@@ -12,6 +12,7 @@
 
 #include "societas/sim/region.h"
 #include "societas/sim/ruins.h"
+#include "societas/util/parallel.h"
 
 using namespace godot;
 using namespace societas_bindings;
@@ -768,17 +769,22 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
     hash(solids ? solids->serial : 0);
     // Bearings must survive re-tessellation, camera changes and a reload
     // before the first road mesh arrives. Use the same route endpoints.
-    std::unordered_map<int, int> roads;
-    for (const auto &route : s.society.routes) {
-        if (!route.open) continue;
-        for (size_t j = 0; j < route.modes.size() && j + 1 < route.path.size(); ++j) {
-            if (route.modes[j] != core::TravelMode::Land) continue;
-            const int a = route.path[j], b = route.path[j + 1];
-            if (a < 0 || a >= cells || b < 0 || b >= cells) continue;
-            roads.emplace(a, b);
-            roads.emplace(b, a);
+    if (farm_roads_cells_ != cells || farm_roads_routes_key_ != s.routes_key) {
+        farm_roads_cache_.clear();
+        for (const auto &route : s.society.routes) {
+            if (!route.open) continue;
+            for (size_t j = 0; j < route.modes.size() && j + 1 < route.path.size(); ++j) {
+                if (route.modes[j] != core::TravelMode::Land) continue;
+                const int a = route.path[j], b = route.path[j + 1];
+                if (a < 0 || a >= cells || b < 0 || b >= cells) continue;
+                farm_roads_cache_.emplace(a, b);
+                farm_roads_cache_.emplace(b, a);
+            }
         }
+        farm_roads_routes_key_ = s.routes_key;
+        farm_roads_cells_ = cells;
     }
+    const std::unordered_map<int, int> &roads = farm_roads_cache_;
     {
         std::lock_guard<std::mutex> lock(settle_mu_);
         for (size_t i = 0; i < s.society.groups.size(); ++i) {
@@ -813,11 +819,27 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
     std::unordered_map<int, const Plot *> by_cell;
     for (const auto &p : plots) by_cell[p.cell] = &p;
     if (solids) {
-        for (const auto &entry : solids->entries) {
-            const Vector3 at = entry.box.get_center().normalized();
-            const int cell = grid.cell_at(to_core(at));
+        if (farm_solid_serial_ != solids->serial || farm_solid_cells_n_ != cells ||
+            farm_solid_cells_.size() != solids->entries.size()) {
+            farm_solid_cells_.resize(solids->entries.size());
+            core::parallel_for(
+                static_cast<int>(solids->entries.size()), core::parallel_threads(),
+                [&](int begin, int end) {
+                    for (int si = begin; si < end; ++si) {
+                        const Vector3 at = solids->entries[static_cast<size_t>(si)].box.get_center().normalized();
+                        farm_solid_cells_[static_cast<size_t>(si)] = grid.cell_at(to_core(at));
+                    }
+                },
+                512);
+            farm_solid_serial_ = solids->serial;
+            farm_solid_cells_n_ = cells;
+        }
+        for (size_t si = 0; si < solids->entries.size(); ++si) {
+            const int cell = farm_solid_cells_[si];
             auto it = by_cell.find(cell);
             if (it == by_cell.end()) continue;
+            const auto &entry = solids->entries[si];
+            const Vector3 at = entry.box.get_center().normalized();
             const Plot &p = *it->second;
             const float r = 0.007f + entry.box.size.length() * radius * 0.70f;
             const float offset = at.distance_to(p.site) * radius;
@@ -875,50 +897,93 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
         for (const auto &d : paths) write(Vector3(d.x, d.y, d.z), d.w);
     }
     const int rows = static_cast<int>((data.size() + 4 * width - 1) / (4 * width));
-    Ref<Image> img = Image::create_empty(width, rows, false, Image::FORMAT_RGBAF);
-    std::memcpy(img->ptrw(), data.data(), data.size() * sizeof(float));
+    if (farm_img_.is_null() || farm_img_->get_width() != width || farm_img_->get_height() != rows)
+        farm_img_ = Image::create_empty(width, rows, false, Image::FORMAT_RGBAF);
+    std::memcpy(farm_img_->ptrw(), data.data(), data.size() * sizeof(float));
     if (farm_layout_.is_null() || farm_layout_->get_height() != rows)
-        farm_layout_ = ImageTexture::create_from_image(img);
+        farm_layout_ = ImageTexture::create_from_image(farm_img_);
     else
-        farm_layout_->update(img);
+        farm_layout_->update(farm_img_);
     farm_key_ = key;
     return farm_layout_;
 }
 
 Dictionary SimCore::sync_land_sites(int64_t land_serial, int64_t river_moves) {
     const auto snap = current_snapshot();
-    Dictionary result;
-    if (!snap->grid) return result;
+    if (!snap->grid) return Dictionary();
     std::shared_ptr<const RiverMaskMirror> water;
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
         water = river_mask_;
     }
-    std::lock_guard<std::mutex> lock(settle_mu_);
-    for (const auto &g : snap->society.groups) {
-        if (g.cell < 0 || g.cell >= snap->grid->cell_count()) continue;
-        const int uphill = g.above_flood() ? g.uphill : -1;
-        uint64_t key = core::kFnvOffset;
-        core::fnv1a(key, &g.cell, sizeof(g.cell));
-        core::fnv1a(key, &uphill, sizeof(uphill));
-        core::fnv1a(key, &land_serial, sizeof(land_serial));
-        core::fnv1a(key, &river_moves, sizeof(river_moves));
-        if (site_keys_[g.id] != key) {
-            site_keys_[g.id] = key;
-            village_site_overrides_[g.id] = choose_site(*snap, g, water.get());
-        }
-        result[g.id] = village_site_overrides_.at(g.id);
-    }
-    if (site_keys_.size() != static_cast<size_t>(result.size())) {
-        for (auto it = site_keys_.begin(); it != site_keys_.end();) {
-            if (result.has(it->first)) {
-                ++it;
-            } else {
-                village_site_overrides_.erase(it->first);
-                it = site_keys_.erase(it);
+    const int n_cells = snap->grid->cell_count();
+    const auto &groups = snap->society.groups;
+    struct DirtySite {
+        size_t group_idx;
+        int32_t group_id;
+        uint64_t key;
+        Vector3 site;
+    };
+    std::vector<DirtySite> dirty;
+    std::unordered_set<int32_t> alive_ids;
+    alive_ids.reserve(groups.size() * 2);
+    bool pruned = false;
+    {
+        std::lock_guard<std::mutex> lock(settle_mu_);
+        for (size_t gi = 0; gi < groups.size(); ++gi) {
+            const auto &g = groups[gi];
+            if (g.cell < 0 || g.cell >= n_cells) continue;
+            alive_ids.insert(g.id);
+            const int uphill = g.above_flood() ? g.uphill : -1;
+            uint64_t key = core::kFnvOffset;
+            core::fnv1a(key, &g.cell, sizeof(g.cell));
+            core::fnv1a(key, &uphill, sizeof(uphill));
+            core::fnv1a(key, &land_serial, sizeof(land_serial));
+            core::fnv1a(key, &river_moves, sizeof(river_moves));
+            auto kit = site_keys_.find(g.id);
+            if (kit == site_keys_.end() || kit->second != key) {
+                dirty.push_back(DirtySite{gi, g.id, key, Vector3()});
             }
         }
+        if (site_keys_.size() != alive_ids.size()) {
+            for (auto it = site_keys_.begin(); it != site_keys_.end();) {
+                if (alive_ids.count(it->first)) {
+                    ++it;
+                } else {
+                    village_site_overrides_.erase(it->first);
+                    it = site_keys_.erase(it);
+                    pruned = true;
+                }
+            }
+        }
+        if (dirty.empty() && !pruned && land_sites_cache_valid_) return land_sites_cache_;
     }
+
+    if (!dirty.empty()) {
+        core::parallel_for(
+            static_cast<int>(dirty.size()), core::parallel_threads(),
+            [&](int begin, int end) {
+                for (int i = begin; i < end; ++i) {
+                    DirtySite &d = dirty[static_cast<size_t>(i)];
+                    d.site = choose_site(*snap, groups[d.group_idx], water.get());
+                }
+            },
+            16);
+    }
+
+    std::lock_guard<std::mutex> lock(settle_mu_);
+    for (const DirtySite &d : dirty) {
+        site_keys_[d.group_id] = d.key;
+        village_site_overrides_[d.group_id] = d.site;
+    }
+    if (!dirty.empty() || pruned) ++village_site_revision_;
+    Dictionary result;
+    for (const auto &g : groups) {
+        if (g.cell < 0 || g.cell >= n_cells) continue;
+        result[g.id] = village_site_overrides_.at(g.id);
+    }
+    land_sites_cache_ = result;
+    land_sites_cache_valid_ = true;
     return result;
 }
 
@@ -935,6 +1000,8 @@ int SimCore::land_people_at(const Vector3 &dir) const {
 void SimCore::set_village_site(int group_id, const Vector3 &dir) {
     std::lock_guard<std::mutex> lock(settle_mu_);
     village_site_overrides_[group_id] = dir;
+    land_sites_cache_valid_ = false;
+    ++village_site_revision_;
 }
 
 void SimCore::set_village_sites_batch(const PackedInt32Array &ids, const PackedVector3Array &dirs) {
@@ -949,18 +1016,159 @@ void SimCore::set_village_sites_batch(const PackedInt32Array &ids, const PackedV
         else
             village_site_overrides_[ip[i]] = dp[i];
     }
+    land_sites_cache_valid_ = false;
+    ++village_site_revision_;
 }
 
 void SimCore::erase_village_site(int group_id) {
     std::lock_guard<std::mutex> lock(settle_mu_);
     village_site_overrides_.erase(group_id);
     site_keys_.erase(group_id);
+    land_sites_cache_valid_ = false;
+    ++village_site_revision_;
 }
 
 void SimCore::clear_village_sites() {
     std::lock_guard<std::mutex> lock(settle_mu_);
     village_site_overrides_.clear();
     site_keys_.clear();
+    land_sites_cache_valid_ = false;
+    ++village_site_revision_;
+}
+
+Dictionary SimCore::get_label_candidates(int64_t cached_key, const Vector3 &known_center, double known_radius_km,
+                                         double exaggeration, bool close) const {
+    Dictionary out;
+    const auto snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid) {
+        out["unchanged"] = false;
+        out["key"] = int64_t(0);
+        out["ids"] = PackedInt32Array();
+        out["cells"] = PackedInt32Array();
+        out["names"] = PackedStringArray();
+        out["peoples"] = PackedInt32Array();
+        out["pop_norms"] = PackedFloat32Array();
+        out["anchors"] = PackedVector3Array();
+        return out;
+    }
+
+    static constexpr double kNameRange[8] = {0.0, 0.0, 0.012, 0.16, 2.8, 12.0, 0.0, 0.0};
+    constexpr double kLog10 = 2.302585092994046;
+    const int n_cells = s.grid->cell_count();
+    uint64_t tile_rev = 0;
+    {
+        std::lock_guard<std::mutex> plock(patch_mutex_);
+        if (close && active_tiles_) tile_rev = active_tiles_->revision;
+    }
+
+    uint64_t sig = core::kFnvOffset;
+    const uint64_t close_flag = close ? 1u : 0u;
+    const int64_t exag_q = static_cast<int64_t>(std::llround(exaggeration * 1000.0));
+    core::fnv1a(sig, &s.land_use_key, sizeof(s.land_use_key));
+    core::fnv1a(sig, &s.terrain_serial, sizeof(s.terrain_serial));
+    core::fnv1a(sig, &s.grid_generation, sizeof(s.grid_generation));
+    core::fnv1a(sig, &close_flag, sizeof(close_flag));
+    core::fnv1a(sig, &exag_q, sizeof(exag_q));
+    core::fnv1a(sig, &tile_rev, sizeof(tile_rev));
+
+    struct Cand {
+        int32_t id = 0;
+        int32_t sym_cell = 0;
+        int32_t people = 0;
+        double pop = 0.0;
+        float pop_norm = 0.0f;
+        const std::string *name = nullptr;
+        Vector3 dir;
+    };
+    std::vector<Cand> cands;
+    {
+        std::lock_guard<std::mutex> lock(settle_mu_);
+        core::fnv1a(sig, &village_site_revision_, sizeof(village_site_revision_));
+        const auto &groups = s.society.groups;
+        const size_t n_groups = groups.size();
+        core::fnv1a(sig, &n_groups, sizeof(n_groups));
+        cands.reserve(n_groups / 2);
+        for (size_t gi = 0; gi < n_groups; ++gi) {
+            const core::Group &g = groups[gi];
+            if (g.name.empty() || g.cell < 0 || g.cell >= n_cells) continue;
+            int sym_cell = 2;
+            if (g.survival.home == core::Home::Band) {
+                sym_cell = 7;
+            } else if (g.survival.home == core::Home::Camp || g.way == core::Way::Herding) {
+                sym_cell = 6;
+            } else {
+                const int lvl = gi < s.settlement_levels.size() ? s.settlement_levels[gi] : 2;
+                sym_cell = std::clamp(lvl, 0, 5);
+            }
+            if (kNameRange[sym_cell] <= 0.0) continue;
+
+            Cand c;
+            c.id = g.id;
+            c.sym_cell = sym_cell;
+            c.people = g.people;
+            c.pop = g.population;
+            c.pop_norm = static_cast<float>(std::clamp(std::log(std::max(g.population, 10.0) / 10.0) / kLog10 / 4.0, 0.0, 1.0));
+            c.name = &g.name;
+            auto it = village_site_overrides_.find(g.id);
+            c.dir = it != village_site_overrides_.end() ? it->second : default_village_dir(*s.grid, g, n_cells);
+            cands.push_back(c);
+
+            const int64_t pop_q = static_cast<int64_t>(std::llround(c.pop_norm * 1000.0f));
+            const int32_t meta[4] = {g.id, sym_cell, g.people, static_cast<int32_t>(pop_q)};
+            core::fnv1a(sig, meta, sizeof(meta));
+            core::fnv1a(sig, g.name.data(), g.name.size());
+        }
+    }
+    sig |= 1u;
+    if (cached_key != 0 && static_cast<int64_t>(sig) == cached_key) {
+        out["unchanged"] = true;
+        return out;
+    }
+
+    std::vector<core::Vec3> dirs(cands.size());
+    for (size_t i = 0; i < cands.size(); ++i) dirs[i] = core::normalize(to_core(cands[i].dir));
+    const std::vector<core::Vec3> placed =
+        place_on_land_snap(s, known_center, known_radius_km, std::move(dirs), exaggeration, close);
+
+    std::vector<size_t> order(cands.size());
+    for (size_t i = 0; i < cands.size(); ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        if (cands[a].sym_cell != cands[b].sym_cell) return cands[a].sym_cell > cands[b].sym_cell;
+        return cands[a].pop > cands[b].pop;
+    });
+
+    const int64_t m = static_cast<int64_t>(order.size());
+    PackedInt32Array ids, cells, peoples;
+    PackedStringArray names;
+    PackedFloat32Array pop_norms;
+    PackedVector3Array anchors;
+    ids.resize(m);
+    cells.resize(m);
+    names.resize(m);
+    peoples.resize(m);
+    pop_norms.resize(m);
+    anchors.resize(m);
+    for (int64_t i = 0; i < m; ++i) {
+        const size_t oi = order[static_cast<size_t>(i)];
+        const Cand &c = cands[oi];
+        ids.set(i, c.id);
+        cells.set(i, c.sym_cell);
+        names.set(i, String::utf8(c.name->c_str()));
+        peoples.set(i, c.people);
+        pop_norms.set(i, c.pop_norm);
+        anchors.set(i, oi < placed.size() ? to_godot(placed[oi]) : c.dir);
+    }
+
+    out["unchanged"] = false;
+    out["key"] = static_cast<int64_t>(sig);
+    out["ids"] = ids;
+    out["cells"] = cells;
+    out["names"] = names;
+    out["peoples"] = peoples;
+    out["pop_norms"] = pop_norms;
+    out["anchors"] = anchors;
+    return out;
 }
 
 Dictionary SimCore::nearest_settlement_on_screen(const Vector2 &screen, const Transform3D &camera,
@@ -1798,4 +2006,319 @@ int SimCore::upload_place_multimesh(const Ref<MultiMesh> &mm, const Array &buffe
     }
     mm->set_buffer(place_upload_scratch_);
     return static_cast<int>(count);
+}
+
+namespace {
+
+inline uint32_t glyph_hash(int64_t a, int64_t b, int64_t c) {
+    int64_t x = (a * 73856093LL) ^ (b * 19349663LL) ^ (c * 83492791LL);
+    x = ((x ^ (x >> 13)) * 1274126177LL) & 0xFFFFFFFFLL;
+    x = (x ^ (x >> 16)) & 0xFFFFFFFFLL;
+    return static_cast<uint32_t>((static_cast<uint64_t>(x) * 2246822519ULL) & 0xFFFFFFFFULL);
+}
+
+inline uint64_t pack_2d_cell(int32_t x, int32_t y) {
+    return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint32_t>(y);
+}
+
+}  // namespace
+
+Dictionary SimCore::build_map_glyphs(int level, const Vector3 &center, double rho, double planet_km) const {
+    Dictionary out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    std::shared_ptr<const RiverMaskMirror> rmask;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        rmask = river_mask_;
+    }
+    const size_t need_cells = s.grid ? static_cast<size_t>(s.grid->cell_count()) : 0;
+    if (!s.has_planet || !s.grid || s.elevation.size() < need_cells || s.climate.biome.size() < need_cells ||
+        s.climate.annual_temperature_c.size() < need_cells ||
+        s.climate.annual_precipitation_mm.size() < need_cells || s.climate.ice.size() < need_cells) {
+        out["count"] = 0;
+        out["buffer"] = PackedFloat32Array();
+        return out;
+    }
+
+    constexpr double kS0Km = 2.0;
+    constexpr double kStep = 1.4142135;
+    constexpr double kPerScreen = 22.0;
+    constexpr size_t kMaxNodes = 9000;
+    constexpr float kSizeMul[12] = {0.95f, 1.0f, 1.0f, 1.15f, 1.15f, 0.85f, 1.2f, 0.95f, 0.85f, 1.05f, 1.15f, 0.85f};
+    constexpr float kSymSize[8] = {0.0125f, 0.016f, 0.021f, 0.030f, 0.043f, 0.058f, 0.021f, 0.0165f};
+    const double pkm = std::max(planet_km, 1.0);
+    const Vector3 c_norm = center.length_squared() > 1e-12f ? center.normalized() : Vector3(0, 1, 0);
+
+    // 1. Make lattice nodes inside disc `rho` around `center`.
+    const double spacing = kS0Km * std::pow(kStep, level);
+    const double s_ang = spacing / pkm;
+    const double lat_c = std::asin(std::clamp(static_cast<double>(c_norm.y), -1.0, 1.0));
+    const double lon_c = std::atan2(static_cast<double>(c_norm.z), static_cast<double>(c_norm.x));
+    const double max_lat = 86.0 * (core::kPi / 180.0);
+    const int i0 = static_cast<int>(std::floor((lat_c - rho) / s_ang));
+    const int i1 = static_cast<int>(std::ceil((lat_c + rho) / s_ang));
+
+    std::vector<Vector3> nodes;
+    nodes.reserve(2048);
+    for (int i = i0; i <= i1 && nodes.size() < kMaxNodes; ++i) {
+        const double lat = (static_cast<double>(i) + 0.5) * s_ang;
+        if (std::abs(lat) > max_lat) continue;
+        const double cl = std::cos(lat);
+        const int n_ring = std::max(static_cast<int>(std::llround(core::kTwoPi * cl / s_ang)), 1);
+        const double dlon = core::kTwoPi / static_cast<double>(n_ring);
+        const double span = rho / std::max(cl, 0.05);
+        int j0 = static_cast<int>(std::floor((lon_c - span) / dlon));
+        int j1 = static_cast<int>(std::ceil((lon_c + span) / dlon));
+        if (j1 - j0 > n_ring) {
+            j0 = 0;
+            j1 = n_ring - 1;
+        }
+        for (int j = j0; j <= j1; ++j) {
+            int jm = j % n_ring;
+            if (jm < 0) jm += n_ring;
+            const uint32_t h = glyph_hash(level, i, jm);
+            const double lat_n = lat + ((static_cast<double>(h & 0xFFu) / 255.0) - 0.5) * 0.9 * s_ang;
+            const double lon_n =
+                (static_cast<double>(j) + ((static_cast<double>((h >> 8) & 0xFFu) / 255.0) - 0.5) * 0.9 + 0.5) *
+                dlon;
+            const double cn = std::cos(lat_n);
+            const Vector3 dir(static_cast<float>(cn * std::cos(lon_n)), static_cast<float>(std::sin(lat_n)),
+                              static_cast<float>(cn * std::sin(lon_n)));
+            if (static_cast<double>(dir.angle_to(c_norm)) <= rho) {
+                nodes.push_back(dir);
+                if (nodes.size() >= kMaxNodes) break;
+            }
+        }
+    }
+
+    if (nodes.empty()) {
+        out["count"] = 0;
+        out["buffer"] = PackedFloat32Array();
+        return out;
+    }
+
+    // 2. Frame & settlement avoidance buckets + used land lookup.
+    Vector3 f_up, f_north, f_east;
+    frame_at(c_norm, f_up, f_north, f_east);
+    const double bucket = spacing * 1.5;
+    std::unordered_map<uint64_t, std::vector<Vector3>> avoid;
+    const int n_cells = s.grid->cell_count();
+    for (size_t gi = 0; gi < s.society.groups.size(); ++gi) {
+        const core::Group &g = s.society.groups[gi];
+        if (g.cell < 0 || g.cell >= n_cells) continue;
+        const Vector3 dir = to_godot(s.grid->center(g.cell)).normalized();
+        if (static_cast<double>(dir.angle_to(c_norm)) > rho + 0.02) continue;
+        int sym_cell = 2;
+        if (g.survival.home == core::Home::Band) {
+            sym_cell = 7;
+        } else if (g.survival.home == core::Home::Camp || g.way == core::Way::Herding) {
+            sym_cell = 6;
+        } else {
+            const int lvl = gi < s.settlement_levels.size() ? s.settlement_levels[gi] : 2;
+            sym_cell = std::clamp(lvl, 0, 5);
+        }
+        const float clear =
+            static_cast<float>((0.5 * static_cast<double>(kSymSize[sym_cell]) * kPerScreen + 0.55) * spacing);
+        const Vector2 p(dir.dot(f_east) * static_cast<float>(pkm), dir.dot(f_north) * static_cast<float>(pkm));
+        const int32_t kx = static_cast<int32_t>(std::floor(p.x / bucket));
+        const int32_t ky = static_cast<int32_t>(std::floor(p.y / bucket));
+        avoid[pack_2d_cell(kx, ky)].push_back(Vector3(p.x, p.y, clear));
+    }
+
+    std::vector<uint8_t> used_cell(static_cast<size_t>(n_cells), 0);
+    for (const int32_t lc : s.society.land.cell) {
+        if (lc >= 0 && lc < n_cells) used_cell[static_cast<size_t>(lc)] = 1;
+    }
+
+    // 3. Classify all lattice nodes in parallel.
+    struct GlyphEmit {
+        uint8_t keep = 0;
+        uint8_t glyph = 0;
+        uint8_t flip = 0;
+        float height_m = 0.0f;
+        float scale = 0.0f;
+    };
+    const size_t n_nodes = nodes.size();
+    std::vector<GlyphEmit> emits(n_nodes);
+    const double R = s.params.radius_km;
+    const double sea = s.params.ocean_level_m;
+    const bool has_rmask = rmask && !rmask->is_empty();
+    const float river_clear_req = static_cast<float>(0.34 * spacing);
+    const float spacing_r = static_cast<float>(s_ang);
+
+    auto pick_glyph = [](int biome, float elev, float temp, float rain, float ice, float h, float r1, float r2,
+                         bool used, int &out_glyph, float &out_scale) -> bool {
+        if (h < -30.0f) {
+            if (r1 < 0.035f) {
+                out_glyph = 10;  // WAVES
+                out_scale = 0.75f + 0.25f * r2;
+                return true;
+            }
+            return false;
+        }
+        if (h < 0.0f) return false;
+        if (h >= 1350.0f || elev >= 1500.0f) {
+            if (r1 < 0.4f) {
+                const bool snow = ice > 0.3f || (temp - 6.5e-3f * std::max(h - elev, 0.0f)) < -3.0f;
+                out_glyph = snow ? 4 : 3;  // SNOW_PEAK : PEAK
+                out_scale = 0.85f + 0.55f * std::clamp((std::max(h, elev) - 1350.0f) / 2600.0f, 0.0f, 1.0f);
+                return true;
+            }
+            return false;
+        }
+        if (h >= 520.0f && elev >= 380.0f && biome != 10 && biome != 6) {
+            if (r1 < 0.2f) {
+                out_glyph = 5;  // HILLS
+                out_scale = 0.9f + 0.25f * r2;
+                return true;
+            }
+            return false;
+        }
+        if (h < 10.0f && rain > 650.0f &&
+            (biome == 7 || biome == 8 || biome == 11 || biome == 12 || biome == 13 || biome == 14) && r2 < 0.55f &&
+            r1 < 0.6f) {
+            out_glyph = 7;  // MARSH
+            out_scale = 0.9f + 0.2f * r1;
+            return true;
+        }
+        auto pick_tree = [&](int glyph) -> bool {
+            float dens = 0.5f;
+            if (biome == 4) dens = 1.05f;
+            else if (biome == 8) dens = 0.95f;
+            else if (biome == 9 || biome == 14) dens = 1.2f;
+            else if (biome == 13) dens = 0.9f;
+            const float p = std::clamp(dens * 0.8f, 0.0f, 0.92f) * (used ? 0.4f : 1.0f);
+            if (r1 < p) {
+                out_glyph = glyph;
+                out_scale = 0.85f + 0.3f * r2;
+                return true;
+            }
+            return false;
+        };
+        switch (biome) {
+            case 4:
+            case 9:
+                return pick_tree(0);  // CONIFER
+            case 8:
+            case 13:
+                return pick_tree(1);  // BROADLEAF
+            case 14: {
+                if (pick_tree(1)) {
+                    if (r2 > 0.62f) out_glyph = 2;  // PALM
+                    return true;
+                }
+                return false;
+            }
+            case 11:
+                if (r1 < 0.26f) { out_glyph = 8; out_scale = 0.8f + 0.4f * r2; return true; }
+                return false;
+            case 12:
+                if (r1 < 0.2f) { out_glyph = 9; out_scale = 0.8f + 0.4f * r2; return true; }
+                if (r1 < 0.36f) { out_glyph = 11; out_scale = 0.9f; return true; }
+                return false;
+            case 7:
+                if (r1 < (used ? 0.1f : 0.2f)) { out_glyph = 11; out_scale = 0.8f + 0.4f * r2; return true; }
+                return false;
+            case 3:
+                if (r1 < 0.16f) { out_glyph = 11; out_scale = 0.7f + 0.3f * r2; return true; }
+                return false;
+            case 10:
+                if (r1 < 0.5f) { out_glyph = 6; out_scale = 0.9f + 0.3f * r2; return true; }
+                return false;
+            case 6:
+                if (r1 < 0.28f) { out_glyph = 6; out_scale = 0.85f + 0.25f * r2; return true; }
+                return false;
+            case 5:
+                if (r1 < 0.08f) { out_glyph = 11; out_scale = 0.7f; return true; }
+                return false;
+            default:
+                return false;
+        }
+    };
+
+    core::parallel_for(
+        static_cast<int>(n_nodes), core::parallel_threads(),
+        [&](int begin, int end) {
+            for (int i = begin; i < end; ++i) {
+                const Vector3 &dir = nodes[static_cast<size_t>(i)];
+                const core::Vec3 cv = core::normalize(to_core(dir));
+                const int cid = s.grid->cell_at(cv);
+                if (cid < 0 || cid >= n_cells) continue;
+                const float h = static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, cv, 1.0) - sea);
+                const uint32_t hh = glyph_hash(level, i, 7);
+                const float r1 = static_cast<float>(hh & 0xFFFFu) / 65535.0f;
+                const float r2 = static_cast<float>((hh >> 16) & 0xFFFFu) / 65535.0f;
+                const int biome = static_cast<int>(s.climate.biome[static_cast<size_t>(cid)]);
+                const float elev = s.elevation[static_cast<size_t>(cid)];
+                const float temp = s.climate.annual_temperature_c[static_cast<size_t>(cid)];
+                const float rain = s.climate.annual_precipitation_mm[static_cast<size_t>(cid)];
+                const float ice = s.climate.ice[static_cast<size_t>(cid)];
+                int glyph = -1;
+                float gscale = 0.0f;
+                if (!pick_glyph(biome, elev, temp, rain, ice, h, r1, r2, used_cell[static_cast<size_t>(cid)] != 0, glyph,
+                                gscale))
+                    continue;
+
+                const Vector2 p(dir.dot(f_east) * static_cast<float>(pkm), dir.dot(f_north) * static_cast<float>(pkm));
+                const int32_t kx = static_cast<int32_t>(std::floor(p.x / bucket));
+                const int32_t ky = static_cast<int32_t>(std::floor(p.y / bucket));
+                bool blocked = false;
+                for (int dx = -1; dx <= 1 && !blocked; ++dx) {
+                    for (int dy = -1; dy <= 1 && !blocked; ++dy) {
+                        const auto it = avoid.find(pack_2d_cell(kx + dx, ky + dy));
+                        if (it == avoid.end()) continue;
+                        for (const Vector3 &e : it->second) {
+                            if (Vector2(e.x, e.y).distance_to(p) < e.z) {
+                                blocked = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (blocked) continue;
+                if (glyph < 10 && has_rmask && rmask->clearance_dir(dir) < river_clear_req) continue;
+
+                GlyphEmit &ge = emits[static_cast<size_t>(i)];
+                ge.keep = 1;
+                ge.glyph = static_cast<uint8_t>(glyph);
+                ge.flip = static_cast<uint8_t>((hh >> 8) & 1u);
+                ge.height_m = h;
+                ge.scale = gscale;
+            }
+        },
+        128);
+
+    size_t kept = 0;
+    for (const GlyphEmit &ge : emits) kept += ge.keep;
+    PackedFloat32Array buf;
+    buf.resize(static_cast<int64_t>(kept) * 20);
+    float *w = buf.ptrw();
+    size_t oi = 0;
+    for (size_t i = 0; i < n_nodes; ++i) {
+        const GlyphEmit &ge = emits[i];
+        if (!ge.keep) continue;
+        const Vector3 &dir = nodes[i];
+        float *o = w + oi * 20;
+        std::memset(o, 0, 20 * sizeof(float));
+        o[0] = 1.0f;
+        o[5] = 1.0f;
+        o[10] = 1.0f;
+        o[3] = dir.x;
+        o[7] = dir.y;
+        o[11] = dir.z;
+        o[12] = dir.x;
+        o[13] = dir.y;
+        o[14] = dir.z;
+        o[15] = 1.0f;
+        o[16] = spacing_r * kSizeMul[ge.glyph] * ge.scale;
+        o[17] = static_cast<float>(ge.glyph);
+        o[18] = ge.height_m;
+        o[19] = static_cast<float>(ge.flip);
+        ++oi;
+    }
+
+    out["count"] = static_cast<int>(kept);
+    out["buffer"] = buf;
+    return out;
 }

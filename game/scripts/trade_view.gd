@@ -400,9 +400,10 @@ func sync(state: Dictionary) -> void:
 	var close := band != 2
 	var now_years: float = state.get("era_years", 0.0)  # sprint 12: society times count from the emergence
 	_check_river_passage()
+	var base_layout := "%s|%.3f|%d|%d|%d|" % [str(close), view._exaggeration(), so.get("land_serial", 0),
+		so.get("river_moves_made", 0), state.get("grid_generation", 0)]
 	var settled_rev: int = main.region_view.terrain_revision if (close and main.region_view.is_settled()) else 0
-	var layout := "%s|%.3f|%d|%d|%d|%d|" % [str(close), view._exaggeration(), so.get("land_serial", 0),
-		so.get("river_moves_made", 0), state.get("grid_generation", 0), settled_rev]
+	var layout := "%s%d|" % [base_layout, settled_rev]
 	var key := layout + str(so.get("routes_key", 0))
 	if key == _key:
 		if band != _lines_band:
@@ -411,8 +412,12 @@ func sync(state: Dictionary) -> void:
 		return
 	# Traffic and overlays refresh at most once every two seconds while
 	# time runs. Blocked skiffs stop immediately and edits refresh the layout.
-	if _key.begins_with(layout) and not state.get("paused", false) and Time.get_ticks_msec() - _sync_ms < 2000:
-		return
+	if not state.get("paused", false) and _key.begins_with(base_layout):
+		var dt := Time.get_ticks_msec() - _sync_ms
+		if _key.begins_with(layout) and dt < 2000:
+			return
+		if dt < 1000:
+			return
 	if _task >= 0:
 		return  # one fetch at a time: the next sync asks again when it is in
 	_sync_ms = Time.get_ticks_msec()
@@ -441,19 +446,11 @@ func sync(state: Dictionary) -> void:
 		_task = WorkerThreadPool.add_task(func(): _task_out = _fetch(job), false, "trade routes")
 
 
-# Runs entirely in C++ on the worker thread (reads snapshot + cached geometry).
+# Runs C++ snapshot/geometry prep on the worker thread; ArrayMesh is built on the main thread.
 func _fetch(job: Dictionary) -> Dictionary:
 	var out: Dictionary = main.sim.prepare_trade_view(job["now"], SHOWN_CLOSED_YEARS,
 		job["known"][0], job["known"][1], job["exaggeration"], job["lift"],
 		true, job["band"], job["land_serial"], job["grid_generation"])
-	var arrays: Array = out.get("line_arrays", [])
-	if not arrays.is_empty():
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		out["line_mesh"] = mesh
-	else:
-		out["line_mesh"] = null
-	out.erase("line_arrays")
 	out["serial"] = job["serial"]
 	return out
 
@@ -475,7 +472,13 @@ func _apply_fetch(out: Dictionary) -> void:
 	var band: int = view.zoom_band()
 	_lines_band = band
 	if band == int(out.get("band", -1)):
-		_lines.mesh = out.get("line_mesh", null)
+		var arrays: Array = out.get("line_arrays", [])
+		if not arrays.is_empty():
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			_lines.mesh = mesh
+		else:
+			_lines.mesh = null
 	else:
 		_rebuild_lines(band, view._planet_km())
 

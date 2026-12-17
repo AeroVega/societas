@@ -1955,6 +1955,9 @@ func _process(_delta: float) -> void:
 	_age_notice()
 	if tip_frozen or _route_pinned:
 		return
+	if main.rig != null and main.rig.flying():
+		_set_tip({})
+		return
 	if is_instance_valid(_trouble_button) and _trouble_button.is_visible_in_tree() and _trouble_button.has_focus():
 		_set_tip(main.society_view.hover_info(_trouble_button.get_global_rect().get_center()))
 		_place_tip(_trouble_button.get_global_rect().get_center())
@@ -1966,12 +1969,14 @@ func _process(_delta: float) -> void:
 	var hovered := get_viewport().gui_get_hovered_control()
 	var over_ui := hovered != null and not hovered.has_meta("pin")
 	# Sprint 12 (review F6.6): a still pointer over an unchanged world needs no
-	# new tip, paused or not; while time runs the tip refreshes at most every 400 ms.
+	# new tip, paused or not; while time runs or camera glides, throttle hover queries.
 	var cam := get_viewport().get_camera_3d()
 	var view: Transform3D = cam.global_transform if cam != null else Transform3D()
 	var unchanged: bool = mouse == _last_mouse and main._version == _tip_version and view == _tip_view
-	var recent: bool = Time.get_ticks_msec() - _tip_ms < 400
-	if over_ui or main.weather_tool >= 0 or (mouse == _last_mouse and view == _tip_view and (unchanged or recent)):
+	var now_ms := Time.get_ticks_msec()
+	var throttle_ms := 150 if view != _tip_view else 400
+	var recent: bool = now_ms - _tip_ms < throttle_ms
+	if over_ui or main.weather_tool >= 0 or (mouse == _last_mouse and (unchanged or recent)):
 		if over_ui or main.weather_tool >= 0:
 			_set_tip({})
 			main.society_view.set_focus({})   # sprint 14: nothing under the pointer lights up
@@ -1980,7 +1985,7 @@ func _process(_delta: float) -> void:
 	_last_mouse = mouse
 	_tip_version = main._version
 	_tip_view = view
-	_tip_ms = Time.get_ticks_msec()
+	_tip_ms = now_ms
 	_set_tip(main.society_view.hover_info(mouse))
 	_place_tip(mouse)
 

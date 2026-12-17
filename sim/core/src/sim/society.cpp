@@ -11,6 +11,7 @@
 #include <limits>
 #include <queue>
 #include <set>
+#include <unordered_map>
 
 #include "societas/util/check.h"
 #include "societas/util/half.h"
@@ -2532,6 +2533,20 @@ void update_problems(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     const double now = x.now;
+    std::unordered_map<int32_t, size_t> prob_by_id;
+    prob_by_id.reserve(s.problems.size() * 2 + 16);
+    std::vector<size_t> open_probs, reopenable_probs;
+    open_probs.reserve(64);
+    reopenable_probs.reserve(64);
+    for (size_t pi = 0; pi < s.problems.size(); ++pi) {
+        const Problem &p = s.problems[pi];
+        prob_by_id[p.id] = pi;
+        if (p.stage != ProblemStage::Over)
+            open_probs.push_back(pi);
+        else if (now - p.ended_years <= society::kReopenYears)
+            reopenable_probs.push_back(pi);
+    }
+    bool open_unsorted = false;
     // Each group's issue, attached to an open problem of its kind nearby.
     std::vector<Issue> issues(s.groups.size());
     for (size_t i = 0; i < s.groups.size(); ++i) {
@@ -2539,67 +2554,88 @@ void update_problems(Ctx &x) {
         issues[i] = issue_of(world, s, g);
         if (!issues[i].any) continue;
         const Vec3 at = world.grid().center(g.cell);
-        Problem *home = nullptr;
+        size_t home_idx = SIZE_MAX;
         // Keep its problem while the kind holds; a crisis keeps it whatever the kind.
-        for (Problem &p : s.problems)
-            if (p.id == g.problem && p.stage != ProblemStage::Over &&
-                (p.kind == issues[i].kind || issues[i].stage == ProblemStage::Crisis))
-                home = &p;
-        if (!home) {
+        if (g.problem >= 0) {
+            if (const auto pit = prob_by_id.find(g.problem); pit != prob_by_id.end()) {
+                const Problem &p = s.problems[pit->second];
+                if (p.stage != ProblemStage::Over &&
+                    (p.kind == issues[i].kind || issues[i].stage == ProblemStage::Crisis)) {
+                    home_idx = pit->second;
+                }
+            }
+        }
+        if (home_idx == SIZE_MAX) {
             double best = society::kProblemReachKm;
-            for (Problem &p : s.problems) {
+            for (const size_t pi : open_probs) {
+                const Problem &p = s.problems[pi];
                 if (p.stage == ProblemStage::Over || p.kind != issues[i].kind) continue;
                 const double d = world.distance_km(p.center, at);
                 if (d <= best) {
                     best = d;
-                    home = &p;
+                    home_idx = pi;
                 }
             }
         }
-        if (!home) {
+        if (home_idx == SIZE_MAX) {
             // The same trouble back at the same place soon after: the old story goes on.
             double best = society::kProblemReachKm;
-            for (Problem &p : s.problems) {
-                if (p.stage != ProblemStage::Over || p.kind != issues[i].kind || now - p.ended_years > society::kReopenYears)
+            for (const size_t pi : reopenable_probs) {
+                const Problem &p = s.problems[pi];
+                if (p.stage != ProblemStage::Over || p.kind != issues[i].kind ||
+                    now - p.ended_years > society::kReopenYears)
                     continue;
                 const double d = world.distance_km(p.center, at);
                 if (d <= best) {
                     best = d;
-                    home = &p;
+                    home_idx = pi;
                 }
             }
-            if (home) {
-                home->stage = home->record >= 0 ? ProblemStage::Warning : ProblemStage::Signs;
-                home->ended_years = -1.0;
-                home->quiet = 0;
-                home->crisis_years = -1.0;  // hunger, if it comes, is counted again; the last time already was
-                ++home->returns;
-                if (RecordEntry *e = s.entry(home->record)) {
+            if (home_idx != SIZE_MAX) {
+                Problem &re = s.problems[home_idx];
+                re.stage = re.record >= 0 ? ProblemStage::Warning : ProblemStage::Signs;
+                re.ended_years = -1.0;
+                re.quiet = 0;
+                re.crisis_years = -1.0;  // hunger, if it comes, is counted again; the last time already was
+                ++re.returns;
+                open_probs.push_back(home_idx);
+                open_unsorted = true;
+                if (RecordEntry *e = s.entry(re.record)) {
                     e->open = true;
                     e->has_after = false;
-                    tell(e->text, " It came back " + std::string(home->returns == 1 ? "once" : "again") + " a few years later.");
+                    tell(e->text,
+                         " It came back " + std::string(re.returns == 1 ? "once" : "again") + " a few years later.");
                     e->updated_years = now;
                 }
             }
         }
-        if (!home) {
+        if (home_idx == SIZE_MAX) {
             Problem p;
             p.id = s.next_problem++;
             p.kind = issues[i].kind;
             p.began_years = now;
             p.center = at;
+            home_idx = s.problems.size();
             s.problems.push_back(p);
-            home = &s.problems.back();
+            prob_by_id[p.id] = home_idx;
+            open_probs.push_back(home_idx);
         }
-        if (std::find(home->groups.begin(), home->groups.end(), g.id) == home->groups.end()) home->groups.push_back(g.id);
-        g.problem = home->id;
+        Problem &home = s.problems[home_idx];
+        if (std::find(home.groups.begin(), home.groups.end(), g.id) == home.groups.end()) home.groups.push_back(g.id);
+        g.problem = home.id;
     }
+    if (open_unsorted) std::sort(open_probs.begin(), open_probs.end());
+
     // Sprint 8: stores kept dry above the flood line count toward the flood they belong to.
     for (Group &g : s.groups) {
         if (g.kept_dry <= 0.0) continue;
         Problem *flood = nullptr;
-        for (Problem &p : s.problems)
-            if (p.id == g.problem && p.kind == ProblemKind::Flood && p.stage != ProblemStage::Over) flood = &p;
+        if (g.problem >= 0) {
+            if (const auto pit = prob_by_id.find(g.problem); pit != prob_by_id.end()) {
+                Problem &cand = s.problems[pit->second];
+                if (cand.kind == ProblemKind::Flood && cand.stage != ProblemStage::Over) flood = &cand;
+            }
+        }
         if (flood) {
             flood->kept_dry += g.kept_dry;
         } else if (g.kept_dry >= 1.0 && g.flood_myth >= 0) {
@@ -2620,21 +2656,32 @@ void update_problems(Ctx &x) {
         }
         g.kept_dry = 0.0;
     }
+    // Pre-group s.groups by problem id in ascending order for O(1) problem membership lookups.
+    std::unordered_map<int32_t, std::vector<size_t>> groups_by_prob;
+    groups_by_prob.reserve(open_probs.size() * 2 + 16);
+    for (size_t i = 0; i < s.groups.size(); ++i) {
+        const int32_t pid = s.groups[i].problem;
+        if (pid >= 0) groups_by_prob[pid].push_back(i);
+    }
     // Each open problem: its groups now, its stage, its story. Only a
     // problem that puts enough people at risk warns; smaller ones show on the
     // land alone.
     const double total = s.population();
     const double significant = std::max(society::kWarnPeople, society::kWarnShare * total);
-    for (Problem &p : s.problems) {
+    for (const size_t pi : open_probs) {
+        Problem &p = s.problems[pi];
         if (p.stage == ProblemStage::Over) continue;
         std::vector<int32_t> alive;
         ProblemStage worst = ProblemStage::Signs;
         bool any = false;
         double people_n = 0.0, food = 9.0, outlook = 9.0;
         Vec3 sum{0.0, 0.0, 0.0};
-        for (size_t i = 0; i < s.groups.size(); ++i) {
+        const auto git = groups_by_prob.find(p.id);
+        static const std::vector<size_t> kEmptyIndices;
+        const std::vector<size_t> &p_groups = git != groups_by_prob.end() ? git->second : kEmptyIndices;
+        alive.reserve(p_groups.size());
+        for (const size_t i : p_groups) {
             const Group &g = s.groups[i];
-            if (g.problem != p.id) continue;
             alive.push_back(g.id);
             if (!issues[i].any) continue;
             any = true;
@@ -2652,8 +2699,8 @@ void update_problems(Ctx &x) {
             p.harvest_outlook = outlook;
             p.center = normalize(sum);
             double r = 0.0;
-            for (const Group &g : s.groups)
-                if (g.problem == p.id) r = std::max(r, world.distance_km(p.center, world.grid().center(g.cell)));
+            for (const size_t i : p_groups)
+                r = std::max(r, world.distance_km(p.center, world.grid().center(s.groups[i].cell)));
             p.radius_km = r + 60.0;
             describe(x, p);
         } else {
@@ -2712,11 +2759,13 @@ void update_problems(Ctx &x) {
             p.crisis_years = now;
             // The harvest that came in, for the groups that farm.
             double got = 0.0, w = 0.0;
-            for (const Group &g : s.groups)
-                if (g.problem == p.id && g.way == Way::Farming) {
+            for (const size_t i : p_groups) {
+                const Group &g = s.groups[i];
+                if (g.way == Way::Farming) {
                     got += g.last_harvest_ratio * g.population;
                     w += g.population;
                 }
+            }
             if (RecordEntry *e = s.entry(p.record)) {
                 if (p.kind == ProblemKind::Crowding)
                     tell(e->text, " The harvest was ordinary, but there were too many to feed: hunger began.");
@@ -2752,8 +2801,7 @@ void update_problems(Ctx &x) {
             p.stage = ProblemStage::Over;
             p.ended_years = now;
             p.averted = p.crisis_years < 0.0;
-            for (Group &g : s.groups)
-                if (g.problem == p.id) g.problem = -1;
+            for (const size_t i : p_groups) s.groups[i].problem = -1;
             // Sprint 8: a flood too small to be warned of, that killed enough to be remembered, goes into
             // the record now, so the story it becomes (and any old village site) has a beginning to trace back to.
             if (p.record < 0 && p.kind == ProblemKind::Flood && p.deaths >= myths::kFloodDeaths) {
@@ -3352,12 +3400,17 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     v.rivers.clear();
     // Trace occupied river cells in each direction separately. Downstream
     // towns belong to the main stem, so follow its largest incoming reach.
-    std::set<int32_t> downstream, upstream;
+    const int n_cells = grid.cell_count();
+    std::vector<uint8_t> downstream(static_cast<size_t>(n_cells), 0);
+    std::vector<uint8_t> upstream(static_cast<size_t>(n_cells), 0);
     for (const Group &g : s.groups) {
         if (g.population <= 0.0 || !d.river(g.cell)) continue;
-        for (int c = g.cell; c >= 0 && d.river(c) && downstream.insert(c).second; c = d.receiver[c]) {}
+        for (int c = g.cell; c >= 0 && d.river(c) && !downstream[static_cast<size_t>(c)]; c = d.receiver[c]) {
+            downstream[static_cast<size_t>(c)] = 1;
+        }
         int c = g.cell;
-        while (c >= 0 && upstream.insert(c).second) {
+        while (c >= 0 && !upstream[static_cast<size_t>(c)]) {
+            upstream[static_cast<size_t>(c)] = 1;
             int main = -1;
             for (int j = d.donor_offsets[c]; j < d.donor_offsets[c + 1]; ++j) {
                 const int k = d.donors[j];
@@ -3387,7 +3440,7 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
             rv.cell = c;
             rv.to = r;
             rv.flow_km3 = d.flow_km3[c];
-            rv.populated = downstream.count(c) != 0 || upstream.count(c) != 0;
+            rv.populated = downstream[static_cast<size_t>(c)] != 0 || upstream[static_cast<size_t>(c)] != 0;
             rv.ratio = static_cast<float>(w.river);
             rv.passage = river_reach(d, world.elevation(), c, world.distance_km(c, r), w.river).passage;
             v.rivers.push_back(rv);
@@ -3408,16 +3461,20 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
             v.natural.push_back(rv);
         }
     }
-    for (const SocietyView::River &rv : v.natural)
-        if (!std::binary_search(v.cells.begin(), v.cells.end(), rv.cell)) v.rivers.push_back(rv);
+    std::vector<int32_t> cell_to_view(static_cast<size_t>(n_cells), -1);
+    for (size_t i = 0; i < v.cells.size(); ++i) cell_to_view[static_cast<size_t>(v.cells[i])] = static_cast<int32_t>(i);
+    for (const SocietyView::River &rv : v.natural) {
+        if (rv.cell >= 0 && rv.cell < n_cells && cell_to_view[static_cast<size_t>(rv.cell)] < 0)
+            v.rivers.push_back(rv);
+    }
     // By cell, so the planet's rivers keep one order (and the view one geometry key, and no rebuild of every
     // course) while the known land grows and rivers pass from natural to known.
     std::sort(v.rivers.begin(), v.rivers.end(),
               [](const SocietyView::River &a, const SocietyView::River &b) { return a.cell < b.cell; });
     for (const Group &g : s.groups) {
-        const auto it = std::lower_bound(v.cells.begin(), v.cells.end(), g.cell);
-        if (it == v.cells.end() || *it != g.cell) continue;
-        uint8_t *px = &v.rgba[4 * static_cast<size_t>(it - v.cells.begin())];
+        const int32_t vi = (g.cell >= 0 && g.cell < n_cells) ? cell_to_view[static_cast<size_t>(g.cell)] : -1;
+        if (vi < 0) continue;
+        uint8_t *px = &v.rgba[4 * static_cast<size_t>(vi)];
         const LandYield &y = world.land(g.cell);
         // Sprint 10: green below 0.75 is the share of the land a farming
         // village works; from 0.76 up, a herding camp and how fully its

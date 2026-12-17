@@ -193,6 +193,15 @@ struct Snapshot {
     uint64_t problems_key = 0;
     uint64_t deposits_key = 0;
     uint64_t river_populated_key = 0;
+    uint64_t society_serial = 0;
+    uint64_t society_derived_key = 0;
+    uint64_t sky_key = 0;
+    uint64_t ground_sights_key = 0;
+    uint64_t history_key = 0;
+    uint64_t looks_key = 0;
+    uint64_t footprints_serial = 0;
+    uint64_t texture_e_build_key = 0;
+    double score_era_years = -1.0;
 
     // Per-cell fields on the display grid.
     std::vector<float> elevation;
@@ -273,7 +282,7 @@ struct Snapshot {
 // older snapshot nobody else holds, lends its large buffers, which saves
 // allocating and clearing tens of megabytes each time.
 std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version, int threads = 4,
-                                         std::shared_ptr<Snapshot> reuse = nullptr);
+                                         std::shared_ptr<Snapshot> reuse = nullptr, const Snapshot *prev = nullptr);
 
 // Owns a Simulation on its own thread. Commands go in through a queue and are
 // applied at the next tick boundary; snapshots come out. Thread-safe.
@@ -367,8 +376,15 @@ private:
 
     mutable std::mutex snapshot_mutex_;
     std::shared_ptr<const Snapshot> latest_;
+    std::shared_ptr<const Snapshot> last_published_;
     std::vector<std::shared_ptr<Snapshot>> pool_;  // recently published (sim thread only)
     uint64_t version_ = 0;
+    uint64_t cached_looks_serial_ = 0;
+    double cached_looks_era_ = -1.0;
+    uint64_t cached_footprints_serial_ = 0;
+    std::vector<int32_t> cached_settlement_levels_;
+    std::vector<int32_t> cached_settlement_footprints_;
+    std::vector<PeopleLook> cached_people_looks_;
     std::shared_ptr<const HardshipSurvey> hardships_;
     std::shared_ptr<const HardshipSurvey> before_hardship_edit_;
     Snapshot::HardshipChange hardship_change_;

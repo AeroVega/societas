@@ -79,10 +79,17 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		int index = int(texelFetch(river_segments, river_texel(int(range.x) + i), 0).r);
 		vec4 bounds = texelFetch(river_segments, river_texel(index), 0);
 		vec4 style = texelFetch(river_segments, river_texel(index + 1), 0);
+		float max_r = style.x + 4.0 * aa + 0.002;
+		vec2 seg_lo = min(bounds.xy, bounds.zw) - max_r;
+		vec2 seg_hi = max(bounds.xy, bounds.zw) + max_r;
+		if (km.x < seg_lo.x || km.x > seg_hi.x || km.y < seg_lo.y || km.y > seg_hi.y) continue;
 		vec2 axis = bounds.zw - bounds.xy;
 		float t = clamp(dot(km - bounds.xy, axis) / max(dot(axis, axis), 1e-6), 0.0, 1.0);
+		vec2 delta = km - (bounds.xy + t * axis);
+		float d2 = dot(delta, delta);
+		if (d2 > max_r * max_r) continue;
 		float drawn = river_drawn_half(style.x, aa);
-		float d = length(km - (bounds.xy + t * axis)) - drawn;
+		float d = sqrt(d2) - drawn;
 		if (d < best && d <= aa) {
 			vec2 reach = texelFetch(river_reach_data, river_texel(int(style.y)), 0).rg;
 			if (reach.y > 0.0) {
@@ -163,10 +170,17 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		int index = int(texelFetch(river_segments, river_texel(int(range.x) + i), 0).r);
 		vec4 bounds = texelFetch(river_segments, river_texel(index), 0);
 		vec4 style = texelFetch(river_segments, river_texel(index + 1), 0);
+		float max_r = 1.45 * style.x + 5.35 * aa + 0.005;
+		vec2 seg_lo = min(bounds.xy, bounds.zw) - max_r;
+		vec2 seg_hi = max(bounds.xy, bounds.zw) + max_r;
+		if (km.x < seg_lo.x || km.x > seg_hi.x || km.y < seg_lo.y || km.y > seg_hi.y) continue;
 		vec2 axis = bounds.zw - bounds.xy;
 		float t = clamp(dot(km - bounds.xy, axis) / max(dot(axis, axis), 1e-6), 0.0, 1.0);
+		vec2 delta = km - (bounds.xy + t * axis);
+		float d2 = dot(delta, delta);
+		if (d2 > max_r * max_r) continue;
 		float drawn = river_drawn_half(style.x, aa);
-		float d = length(km - (bounds.xy + t * axis)) - drawn;
+		float d = sqrt(d2) - drawn;
 		if (d < best && d <= aa + river_bank_width(drawn)) {
 			vec2 reach = texelFetch(river_reach_data, river_texel(int(style.y)), 0).rg;
 			if (reach.y > 0.0) {

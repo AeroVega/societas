@@ -2,6 +2,7 @@
 
 ## Reports
 
+- [Performance Optimization Pass (Rounds 1–2 & Remaining Opportunities)](performance-optimization-pass.md)
 - [Living Resources](living-resources.md)
 - [News That Scales](news-that-scales.md)
 - [A Ledger for a Growing World](a-ledger-for-a-growing-world.md)
