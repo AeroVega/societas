@@ -291,10 +291,27 @@ struct Group {
     double rank_wane = -1.0;      // since when it has fallen short of its rank (-1: it hasn't)
     double trade_avg = 0.0;       // goods in and out a year, averaged over about kMarketYears (a market's memory)
     bool renamed = false;         // the player named it
+    // Living Resources (save version 36, sim/living.h): the crops and herds it
+    // holds (bit per living::kind), and the crop and herd it lives by on its
+    // own land (derived each year: -1 none). Version 37: the herd sicknesses
+    // its people have come through (a bit per herd kind). Version 38: how far
+    // each kind it holds has been bred from its wild climate, in hundredths of
+    // a degree (living::shift_of; below 0 for colder land).
+    // Version 39 (living.h, sickness by contact), a byte per herd kind (index
+    // kind - living::kFirstAnimal): years they have lived among keepers of it
+    // (their own herds, their trade, their neighbours; at most 255), and years
+    // since its sickness last went round among them (0: it goes round now).
+    uint16_t tamed = 0;
+    uint16_t ills = 0;
+    std::array<uint8_t, 3> among{};
+    std::array<uint8_t, 3> ill_ago{};
+    std::array<int16_t, 10> adapt{};
+    int8_t crop = -1, herd = -1;
+    int8_t fibre = -1;  // the fibre plant a farming place sows (derived each year as crop and herd are; -1 none)
     int footprint() const { return 1 + static_cast<int>(extent.size()); }
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells, bool legacy = false);
+    bool load(ByteReader &r, int cells, economy::GoodsLayout layout = economy::GoodsLayout::All);
 };
 
 // Sprint 11 (playtest): how built-up a village's place is, for the map:

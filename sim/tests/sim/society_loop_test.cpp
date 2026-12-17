@@ -309,6 +309,7 @@ TEST_CASE("a well supplied market town has room to grow in place") {
     SocietyWorld &world = sim.society_world_mut();
     Group town = sim.society().groups.front();
     town.way = Way::Farming;
+    town.tamed = living::kAll;
     town.survival.home = Home::Village;
     town.population = std::max(10000.0, world.land(town.cell).farm());
     town.well_seasons = people::kSeasons;

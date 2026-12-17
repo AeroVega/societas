@@ -434,6 +434,8 @@ RecordEntry &Society::add(RecordEntry e) {
         for (const Spring &sp : springs) kept.push_back(sp.record);
         for (const Pass &p : passes) kept.push_back(p.record);
         for (const Outbreak &o : outbreaks) kept.push_back(o.record);
+        for (const living::Range &r : living.ranges)  // Living Resources: the kinds the player let spread
+            if (!r.native()) kept.push_back(r.record);
         if (promises.active()) kept.push_back(promises.origin);
         if (!flame.branches.empty()) kept.push_back(flame.origin);
         if (flame.verdict >= 0) kept.push_back(flame.verdict);
@@ -641,6 +643,7 @@ void Society::save_appendix(ByteWriter &w) const {
     save_follows(w);
     save_powers(w);
     save_news(w);
+    living.save(w, groups);
 }
 
 // News That Scales (save version 35): overrides, rarity history and the live feed.
@@ -937,7 +940,7 @@ void Society::save_body(ByteWriter &w) const {
 
 bool Society::load(ByteReader &r, int cells) {
     std::string error;
-    return load_body(r, cells, false) && load_appendix(r, cells, UINT32_MAX, false, error);
+    return load_body(r, cells, economy::GoodsLayout::All) && load_appendix(r, cells, UINT32_MAX, false, error);
 }
 
 bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool before_people, std::string &error) {
@@ -1003,12 +1006,17 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
         return false;
     }
     if (version < 35) news.first_uses_seen = first_uses.size();
+    living = living::State{};
+    if (version >= 36 && !living.load(r, cells, groups, version)) {
+        error = "corrupt living resources";
+        return false;
+    }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     towns_quiet = version < 30;
     return true;
 }
 
-bool Society::load_body(ByteReader &r, int cells, bool legacy) {
+bool Society::load_body(ByteReader &r, int cells, economy::GoodsLayout layout) {
     uint32_t n = 0;
     uint8_t cult = 0, run = 0;
     int32_t att = 0;
@@ -1020,7 +1028,7 @@ bool Society::load_body(ByteReader &r, int cells, bool legacy) {
     if (!r.get(n) || n > static_cast<uint32_t>(std::max(cells, 0))) return false;
     groups.resize(n);
     for (size_t i = 0; i < groups.size(); ++i)
-        if (!groups[i].load(r, cells, legacy) || (i > 0 && groups[i].id <= groups[i - 1].id)) return false;
+        if (!groups[i].load(r, cells, layout) || (i > 0 && groups[i].id <= groups[i - 1].id)) return false;
     finds.clear();
     if (!r.get(next_group) || !get_finite(r, known_km) || known_km < 0.0 || (!groups.empty() && groups.back().id >= next_group))
         return false;
@@ -1919,6 +1927,7 @@ void update_outlook(Ctx &x, Group &g) {
     const double L = s.season_years;
     const double n = std::max(g.population, 1.0);
     const LandYield &y = world.land(g.cell);
+    const double herd = living::herd_factor(world, g, g.cell);  // Living Resources
     if (g.way == Way::Farming) {
         // The growing seasons still ahead before the harvest, this one included;
         // in the lean season, next year's.
@@ -1951,7 +1960,7 @@ void update_outlook(Ctx &x, Group &g) {
         if (g.first_crop) {
             for (int i = 0; i < eating; ++i) {
                 const double from = start + i * L;
-                gathering += survival_gather(g, y, expected_weather(world, g.cell, from, from + L, s.events), (sy + i) % 4);
+                gathering += survival_gather(g, y, expected_weather(world, g.cell, from, from + L, s.events), (sy + i) % 4, nullptr, herd);
             }
         }
         const double before = g.stores + gathering;
@@ -1961,7 +1970,7 @@ void update_outlook(Ctx &x, Group &g) {
         // This season's ration, as they will eat it: stores spread until the
         // harvest (new farmers still gathering live season to season).
         const SeasonWeather next = expected_weather(world, g.cell, start, start + L, s.events);
-        const double wild_now = g.first_crop ? survival_gather(g, y, next, sy) : 0.0;
+        const double wild_now = g.first_crop ? survival_gather(g, y, next, sy, nullptr, herd) : 0.0;
         const double horizon = g.first_crop ? 1.15 : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
         g.ration_ahead = std::clamp((g.stores + wild_now) / (n * 0.25 * horizon * survival_need(g, y, next, sy)), 0.0, 1.0);
     } else {
@@ -1972,7 +1981,7 @@ void update_outlook(Ctx &x, Group &g) {
         for (int i = 0; i < 4; ++i) {
             const double from = start + i * L, to = from + L;
             const SeasonWeather w = expected_weather(world, g.cell, from, to, s.events);
-            const double amount = survival_gather(g, y, w, (sy + i) % 4);
+            const double amount = survival_gather(g, y, w, (sy + i) % 4, nullptr, herd);
             gathered += amount;
             if (i == 0) {
                 now = amount;
@@ -2179,8 +2188,11 @@ int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int 
         // Fertile river corridors can support neighboring districts. Elsewhere
         // new founders need room around them for fields or gathering.
         if (same_river ? std::binary_search(taken.begin(), taken.end(), c) : claimed(taken, world.grid(), c)) continue;
-        const Way w = way_for(s, y);
-        double k = y.for_way(w);
+        // Living Resources: the land as the crops and herds they hold, or find wild there, would make it
+        // (never more than the land's own best, so land short of that is passed over first).
+        if (std::max({y.forage, y.farm(), y.herding()}) < min_people) continue;
+        Way w = Way::Foraging;
+        double k = living::settle_value(s, world, from, c, &w);
         if (k < min_people) continue;
         if (now_weather) {
             const SeasonWeather sw = world.season_weather(c, s.year_index(), s.season, s.season_start_years,
@@ -2241,6 +2253,11 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.problem = from.problem;
     g.hungry_seasons = from.hungry_seasons;
     carry_culture(from, g);   // knowledge travels: habits go with them, works stay behind
+    g.tamed = from.tamed;     // Living Resources: seed and animals go with them
+    g.ills = from.ills;       // and the herd sicknesses they have come through
+    g.among = from.among;     // their years among keepers
+    g.ill_ago = from.ill_ago; // and how long since each sickness went round
+    g.adapt = from.adapt;     // and their kinds as bred for their land
     build_above_flood(x, g);  // sprint 8: where their people remember a flood, above the flood line from the start
     if (s.flame.active() && s.flame.index(from.id) >= 0)
         s.flame.include(g, from.id, s.flame.elapsed + 1);
@@ -2990,8 +3007,9 @@ void step_season(Ctx &x) {
             std::array<double, economy::kKinds> parts{};
             const SeasonWeather natural{w.rain_natural, w.rain_natural, w.river_natural, w.river_natural,
                                         w.warm_natural_c, w.warm_natural_c};
-            gained = survival_gather(g, y, w, sy, &parts);
-            gained_natural = survival_gather(g, y, natural, sy);
+            const double herd = living::herd_factor(world, g, g.cell);  // Living Resources: what its herds make of the grass
+            gained = survival_gather(g, y, w, sy, &parts, herd);
+            gained_natural = survival_gather(g, y, natural, sy, nullptr, herd);
             const double nets = 1 + 0.15 * parts[economy::kFish] * mineral_share(g, economy::kLead);
             gained *= nets;
             gained_natural *= nets;
@@ -3150,16 +3168,23 @@ void step_season(Ctx &x) {
             if (g.survival.mobile() || g.hungry_seasons < people::kHungerSeasonsToMove || !can_found(g, people::kMoveShare)) continue;
             const LandYield &here = world.land(g.cell);
             const SeasonWeather w_here = world.season_weather(g.cell, yi, s.season, from, to, s.events);
-            const double now_here = here.for_way(g.way) * season_food(here, g.way, w_here).total;
+            // Living Resources: their land as they live on it now, with the kinds they hold.
+            const double gather = people::kGatherAlongside * here.forage;
+            const double land_here = g.way == Way::Farming ? here.fields * living::field_factor(world, g, g.cell) +
+                                                                 here.floodplain * living::flood_factor(world, g, g.cell) + gather
+                                     : g.way == Way::Herding ? here.herd * living::herd_factor(world, g, g.cell) + gather
+                                                             : here.forage;
+            const double now_here = land_here * season_food(here, g.way, w_here).total;
             const int target = best_land(x, g, taken, people::kMoveReach, people::kMinGroup * 2.0, true,
                                          static_cast<uint64_t>(s.season) ^ 0x55u);
             if (target < 0) continue;
             const LandYield &there = world.land(target);
-            const Way w = way_for(s, there);
+            Way w = Way::Foraging;
+            const double feeds = living::settle_value(s, world, g, target, &w);
             const SeasonWeather w_there = world.season_weather(target, yi, s.season, from, to, s.events);
-            if (there.for_way(w) * season_food(there, w, w_there).total < 1.3 * now_here * people::kMoveShare) continue;
+            if (feeds * season_food(there, w, w_there).total < 1.3 * now_here * people::kMoveShare) continue;
             // Towns and Cities: no more leave than the land there feeds (a city's hungry go to many places, not one).
-            const double share = std::min(people::kMoveShare, std::max(there.for_way(w), people::kMinGroup * 2.0) / g.population);
+            const double share = std::min(people::kMoveShare, std::max(feeds, people::kMinGroup * 2.0) / g.population);
             if (!can_found(g, share)) continue;
             take_cell(taken, target);
             const double leaving = g.population * share;
@@ -3222,6 +3247,7 @@ void step_season(Ctx &x) {
     if (harvest) yearly_trade(x);  // sprint 11: accounts, specialization, seafaring, the network
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     if (harvest) yearly_settlements(x);  // Towns and Cities: ranks, and footprints that grow and shrink
+    if (harvest) yearly_living(x);       // Living Resources: wild kinds tamed, and crops and herds carried along trade
     if (harvest) news::summarize_capabilities(s, world, to);  // News That Scales: gather village capability spreads
     seasonal_contact(x);
     seasonal_culture(x);  // knowledge travels: the chief's stores to the hungry
@@ -3503,6 +3529,18 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
         s.groups.push_back(g);
     }
     s.start_people = s.population();
+    // Living Resources: where the wild ancestors of crops and herds live, the
+    // homeland's own plant around the opening's bands.
+    Vec3 middle{};
+    std::vector<int32_t> band_cells;
+    for (const Group &g : s.groups) {
+        middle = middle + world.grid().center(g.cell) * g.population;
+        band_cells.push_back(g.cell);
+    }
+    const int start = length(middle) > 1e-9 ? world.grid().cell_at(normalize(middle))
+                                            : (species.plain_cell >= 0 ? species.plain_cell : species.origin_cell);
+    living::place_ranges(s.living, world, now, start, band_cells);
+    living::sync_living(s, world, now);
     // What the choice asks of them, in the record's words.
     std::string asks;
     for (const Circumstance &c : species.circumstances)
@@ -3571,6 +3609,7 @@ ToolReach tool_reach(PlayerTool tool) {
         case PlayerTool::Pass:
         case PlayerTool::Plague:
         case PlayerTool::Blight:
+        case PlayerTool::Spread:
             return ToolReach::KnownLand;
     }
     return ToolReach::KnownLand;
@@ -3660,6 +3699,8 @@ std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool
         case PlayerTool::Plague:
         case PlayerTool::Blight:
             return "Beyond the land the people know.";
+        case PlayerTool::Spread:
+            return "Beyond the land the people know: let wild life spread where they live or travel.";
     }
     return "Beyond the land the people know.";
 }

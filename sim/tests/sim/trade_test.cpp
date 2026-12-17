@@ -398,6 +398,7 @@ TEST_CASE("settlement levels follow the people, their land, their trade and how 
     Group g;
     g.cell = cell;
     g.way = Way::Farming;
+    g.tamed = living::kFoodAndHerds;
     g.founded_years = 0.0;
     auto level = [&](double pop, double age, double traded_pp) {
         g.population = pop;
@@ -423,6 +424,7 @@ TEST_CASE("settlement levels follow the people, their land, their trade and how 
     CHECK(level(60.0, 1.0, 0.0) == SettlementLevel::City);
     g.rank = 0;
     g.way = Way::Herding;
+    g.tamed = living::kFoodAndHerds;
     g.survival.home = Home::Camp;
     CHECK(level(5000.0, 300.0, 2.0) == SettlementLevel::Hamlet);    // herders keep camps
 }

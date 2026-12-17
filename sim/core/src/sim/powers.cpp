@@ -638,13 +638,14 @@ PowerPlan plan_power(const Society &s, SocietyWorld &world, int tool, const Vec3
     if (!world.ready() || tool < powers::kSpringTool || tool > powers::kLastTool) return pv;
     pv.center = normalize(where);
     pv.cell = world.grid().cell_at(pv.center);
-    const PlayerTool kinds[] = {PlayerTool::Spring, PlayerTool::Pass, PlayerTool::Plague, PlayerTool::Blight};
+    const PlayerTool kinds[] = {PlayerTool::Spring, PlayerTool::Pass, PlayerTool::Plague, PlayerTool::Blight, PlayerTool::Spread};
     pv.reason = out_of_reach(s, world, kinds[tool - powers::kSpringTool], pv.center);
     if (!pv.reason.empty()) return pv;
     switch (tool) {
         case powers::kSpringTool: pv = plan_spring(s, world, pv); break;
         case powers::kPassTool: pv = plan_pass(s, world, pv); break;
         case powers::kPlagueTool: pv = plan_outbreak(s, world, pv, OutbreakKind::Plague, now); break;
+        case powers::kSpreadTool: pv = living::plan_spread(s, world, pv, open); break;
         default: pv = plan_outbreak(s, world, pv, OutbreakKind::Blight, now); break;
     }
     pv.affordable = pv.valid && s.mana >= pv.cost;
@@ -668,6 +669,27 @@ bool use_power(Society &s, SocietyWorld &world, const Species &species, const Po
     rec.has_before = true;
     rec.before_people = plan.tool == powers::kPlagueTool || plan.tool == powers::kBlightTool ? plan.effects.front().people : people_n;
     switch (plan.tool) {
+        case powers::kSpreadTool: {
+            // Living Resources: a new wild range where it landed (sim/living.h).
+            if (plan.kind < 0 || plan.source < 0 || static_cast<size_t>(plan.source) >= s.living.ranges.size()) {
+                s.mana += plan.cost;
+                return false;
+            }
+            const living::Kind &kd = living::kind(plan.kind);
+            rec.text = std::string("You let the wild ") + kd.name + " into " + world.place_of(plan.cell) + paid + " " + plan.summary;
+            rec.next = "In " + thousands(living::kFollowYears) + " years: who keeps it.";
+            rec.open = true;
+            living::Range r;
+            r.kind = plan.kind;
+            r.cell = plan.cell;
+            r.radius_km = static_cast<float>(living::kSpreadRadiusKm);
+            r.years = static_cast<float>(now);
+            r.from = plan.source;
+            r.living_before = living::living_by(s, world, r);
+            r.record = s.add(rec).id;
+            s.living.ranges.push_back(r);
+            break;
+        }
         case powers::kSpringTool: {
             rec.text = "You raised a great spring at " + world.place_of(plan.cell) + paid + " " + plan.summary;
             rec.next = "In " + thousands(powers::kFollowYears) + " years: who lives along its water.";

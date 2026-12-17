@@ -21,7 +21,7 @@ bool Society::load_finds(ByteReader &r, int cells) {
     finds.resize(n);
     for (Find &f : finds)
         if (!r.get(f.people) || !people_of(f.people) || !r.get(f.cell) || f.cell < 0 || f.cell >= cells ||
-            !r.get(f.good) || f.good < kCopper || f.good >= kWild) return false;
+            !r.get(f.good) || !is_mineral(f.good)) return false;
     return true;
 }
 

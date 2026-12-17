@@ -688,6 +688,15 @@ func _age_of_life() -> void:
 	_check(main.globe.overlay == Globe.SOCIETY, "Alt+1 shows the population view")
 	await _wait_for(func(): return main._society_task < 0 and main._society_tex != null, 10.0)
 	_check(main._society_tex != null and main._society_tex.get_width() == main.SOCIETY_MAP_SIZE.x, "and its picture is built off the main thread")
+	# Living Resources: the tenth view, on Alt+0, shows where the wild ancestors grow.
+	_act("society_view_10")
+	_check(main.globe.overlay == Globe.SOCIETY + 9, "Alt+0 shows the crops and herds view")
+	var crops: PackedByteArray = main.sim.society_map(9, 64, 32)
+	var wild_px := 0
+	for i in range(0, crops.size(), 4):
+		wild_px += int(crops[i] > 0 and crops[i + 3] == 255)
+	_check(wild_px > 0, "and wild ancestors grow somewhere on the planet")
+	_act("society_view_1")  # back to the population view, so the same key can put it away
 	_act("society_view_1")
 	_check(main.globe.overlay == 0, "the same key puts it away")
 	# A game loaded in Part 2: its last stop is history, not news.
@@ -791,11 +800,11 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return int(main.state.get("speed_index", -1)) == speed_was, 3.0)
 	# Sprint 11: goods, routes and boats.
 	var so11: Dictionary = main.state["society"]
-	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 15 and so11.has("routes_key")
+	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 16 and so11.has("routes_key")
 		and main.sim.get_trade_routes() is Array, "the state carries the goods and a key to the routes, fetched on demand")
 	var g11: Dictionary = main.groups()[0]
 	var e11: Dictionary = main.sim.get_economy(int(g11["id"]))
-	_check((e11.get("made", PackedFloat64Array()) as PackedFloat64Array).size() == 15, "and what each village makes, uses and trades, on demand")
+	_check((e11.get("made", PackedFloat64Array()) as PackedFloat64Array).size() == 16, "and what each village makes, uses and trades, on demand")
 	_check(main.society_view.trade != null and main.society_view.trade.get_parent() == main.society_view, "trade is drawn with the people")
 	var sea_pair := {"a": 1, "b": 2, "open": true, "sea": true, "main_good": 4, "routes": [
 		{"from": 1, "to": 2, "good": 4, "open": true, "arrived_last": 1200.0, "delivered": 0.9, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0},
@@ -814,6 +823,19 @@ func _age_of_life() -> void:
 	_check(v11.size() >= 3 and String(v11[0]).begins_with("Makes timber, grain") and " | ".join(v11).contains("15% of their food comes by trade"),
 		"a village's pointer says what it makes and what it trades: " + " | ".join(v11))
 	_check(" | ".join(v11).contains("copper") and not " | ".join(v11).contains("iron"), "only traded ore appears")
+	# Living Resources: grain by its kind, what it lives by, how far it is bred, and the sicknesses it came through.
+	var k11 := TradeView.village_lines({"population": 1000.0, "crop": 2, "econ": {"made": made11, "in": in11, "out": out11, "grain_in": 1 << 3}}, so11)
+	var l11 := TradeView.living_lines({"way": 1, "crop": 2, "herd": 5, "fibre_crop": 8, "ills": (1 << 5) | (1 << 6),
+		"ill_ago": PackedInt32Array([0, 0, 65]), "exposed": 1 << 4,
+		"bred": PackedFloat32Array([0.0, 0.0, -1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])})
+	var kt11 := " | ".join(k11) + " | " + " | ".join(l11)
+	_check(String(k11[0]).begins_with("Makes timber, marsh grain") and kt11.contains("Gets grain (root crop)")
+		and kt11.contains("Grows the marsh grain; sows the hot-country fibre for cloth; keeps the great grazer")
+		and kt11.contains("Their marsh grain is bred for land 1.5° colder than its wild kind")
+		and kt11.contains("The great grazer's sickness goes round among them")
+		and kt11.contains("Came through the cold-country herd's sickness 65 years ago: those born since have no defence")
+		and kt11.contains("Long among keepers of the hill flock"),
+		"a place's pointer names its crop, fibre and herd, its grain by kind, its breeding and its sicknesses: " + kt11)
 	main.toggle_chronicles()
 	await tree.process_frame
 	_check(main.chronicles_panel.visible and main.chronicles_panel._box.get_child_count() >= 4, "L opens the chronicles, by place")
@@ -848,8 +870,8 @@ func _age_of_life() -> void:
 	main.set_tool(-1)
 	# Sprint 10: the land brush and the salt tool, in the dock; previewed, and
 	# a refusal costs nothing.
-	_check(main.ui.part2._tools.size() == 17 and main.ui.part2._tool_tabs.get_tab_count() == 6,
-		"the dock holds six original tools, three climate tools, four decades and four powers in six tabs")
+	_check(main.ui.part2._tools.size() == 18 and main.ui.part2._tool_tabs.get_tab_count() == 6,
+		"the dock holds six original tools, three climate tools, four decades and five powers in six tabs")
 	var home: Vector3 = main.state["species"]["direction"]
 	# Powers That Grow: a power armed at the homeland is previewed by the core, priced by the people, and shown at the dock.
 	main.weather_tool = main.PLAGUE_TOOL
@@ -864,6 +886,20 @@ func _age_of_life() -> void:
 	main.ui.part2.update(main.state, true)
 	await tree.process_frame
 	_check(UiMotion.is_shown(main.ui.part2._preview), "and shows it at the dock")
+	main.set_tool_target(Vector3.ZERO)
+	main.set_tool(-1)
+	# Living Resources: letting a wild herd spread is previewed by the core too, with a plan or a reason.
+	main.weather_tool = main.SPREAD_TOOL
+	main.set_spread_plant(false)
+	main.set_tool_target(home)
+	var spread_ready := func() -> bool:
+		var p: Dictionary = main.state.get("power_preview", {})
+		return p.get("armed", false) and int(p.get("tool", -1)) == main.SPREAD_TOOL and (p.get("summary", "") != "" or p.get("reason", "") != "")
+	await _wait_for(spread_ready, 5.0)
+	var spread: Dictionary = main.state.get("power_preview", {})
+	_check(spread.get("armed", false) and not spread.get("open", true) and (spread.get("valid", false) == (int(spread.get("kind", -1)) >= 4)),
+		"a herd's spread is previewed at the homeland: a wild herd, or the reason there is none")
+	main.set_spread_plant(true)
 	main.set_tool_target(Vector3.ZERO)
 	main.set_tool(-1)
 	var mana_before: float = float(main.state["society"]["mana"])

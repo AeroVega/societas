@@ -18,8 +18,9 @@ extends Node3D
 
 const GOOD_COLOURS := [Color(0.97, 0.80, 0.36), Color(0.80, 0.56, 0.38), Color(0.56, 0.80, 0.96), Color(0.78, 0.76, 0.86),
 	Color(0.47, 0.72, 0.36), Color(0.78, 0.92, 0.46), Color("bc7751"), Color("a04b32"), Color("efe8c9"),
-	Color("7586a2"), Color("c6d6ec"), Color("ffc451"), Color("494546"), Color("e8dc43"), Color(0.7, 0.7, 0.7)]
+	Color("7586a2"), Color("c6d6ec"), Color("ffc451"), Color("494546"), Color("e8dc43"), Color("f2ead8"), Color(0.7, 0.7, 0.7)]
 const SEA := Color(0.80, 0.92, 1.0)
+const SICK_RETURN := 20  # sim living.h kSickReturn: years after which a sickness that died out can strike again
 const CLOSED := Color(0.75, 0.70, 0.66)
 const BOATS_MAX := 48
 const BOATS_ROUTE := 6
@@ -633,7 +634,7 @@ static func place_short(g: Dictionary) -> String:
 
 
 static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary) -> Dictionary:
-	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wild food"]))
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food"]))
 	var lines: Array = []
 	var open_routes: Array = []
 	var closed_routes: Array = []
@@ -686,11 +687,88 @@ static func _days(d: float) -> String:
 
 
 # What a village makes and trades, in a line or two (for its pointer tip).
+# Living Resources: the wild kinds' names, in living::kind order.
+static var _kind_names: Array = []
+
+
+static func kind_name(k: int) -> String:
+	if _kind_names.is_empty():
+		for e in SimCore.society_rules().get("living_kinds", []):
+			_kind_names.append(String(e.get("name", "")))
+	return _kind_names[k] if k >= 0 and k < _kind_names.size() else ""
+
+
+# Kinds by bits, as words: "the marsh grain and the root crop".
+static func kinds_words(bits: int) -> String:
+	var names: Array = []
+	for k in 16:
+		if (bits >> k) & 1 and kind_name(k) != "":
+			names.append("the " + kind_name(k))
+	if names.size() <= 1:
+		return "".join(names)
+	return ", ".join(names.slice(0, names.size() - 1)) + " and " + String(names[-1])
+
+
+# A good as this village has it: grain and livestock by the crop and herd they come from.
+static func good_word(goods: PackedStringArray, k: int, crop: int, herd: int) -> String:
+	if k == 0 and kind_name(crop) != "":
+		return kind_name(crop)
+	if k == 1 and kind_name(herd) != "":
+		return "livestock (%s)" % kind_name(herd)
+	if String(goods[k]) == "wool" and kind_name(herd) != "":
+		return "wool (%s)" % kind_name(herd)
+	return String(goods[k])
+
+
+# Living Resources, a place's own: the crop, fibre and herd it lives by, how
+# far they are bred for its land, and the herd sicknesses it has come through.
+static func living_lines(g: Dictionary) -> Array:
+	var lines: Array = []
+	var way := int(g.get("way", 0))
+	var parts: Array = []
+	var crop := int(g.get("crop", -1)) if way == 1 else -1
+	var fibre := int(g.get("fibre_crop", -1))
+	var herd := int(g.get("herd", -1)) if way != 0 else -1
+	if crop >= 0:
+		parts.append("grows the " + kind_name(crop))
+	if fibre >= 0:
+		parts.append("sows the %s for cloth" % kind_name(fibre))
+	if herd >= 0:
+		parts.append("keeps the " + kind_name(herd))
+	if not parts.is_empty():
+		lines.append(EonFilm._sentence("; ".join(parts)))
+	var bred: PackedFloat32Array = g.get("bred", PackedFloat32Array())
+	for k in [crop, fibre, herd]:
+		if k >= 0 and k < bred.size() and absf(bred[k]) > 0.0:
+			lines.append("Their %s is bred for land %s° %s than its wild kind" % [kind_name(k), str(snappedf(absf(bred[k]), 0.5)),
+				"colder" if bred[k] < 0.0 else "hotter"])
+	# Sickness by contact: each herd sickness goes round among them, came through lately, or died
+	# out long enough ago that those born since have no defence (sim living.h, kSickReturn).
+	var ills := int(g.get("ills", 0))
+	var ago: PackedInt32Array = g.get("ill_ago", PackedInt32Array())
+	for k in range(4, 7):
+		if not (ills >> k) & 1:
+			continue
+		var years := ago[k - 4] if k - 4 < ago.size() else 0
+		var when := "more than 250 years ago" if years >= 255 else "%d years ago" % years
+		if years == 0:
+			lines.append("The %s's sickness goes round among them: they are seasoned against it" % kind_name(k))
+		elif years < SICK_RETURN:
+			lines.append("Came through the %s's sickness %s: seasoned against it" % [kind_name(k), when])
+		else:
+			lines.append("Came through the %s's sickness %s: those born since have no defence" % [kind_name(k), when])
+	var exposed := int(g.get("exposed", 0))
+	for k in range(4, 7):
+		if (exposed >> k) & 1:
+			lines.append("Long among keepers of the %s: its sickness would strike them lightly" % kind_name(k))
+	return lines
+
+
 static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) -> Array:
 	var ec: Dictionary = econ if not econ.is_empty() else g.get("econ", {})
 	if ec.is_empty():
 		return []
-	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wild food"]))
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food"]))
 	var made: PackedFloat64Array = ec.get("made", PackedFloat64Array())
 	var got: PackedFloat64Array = ec.get("in", PackedFloat64Array())
 	var sent: PackedFloat64Array = ec.get("out", PackedFloat64Array())
@@ -707,15 +785,17 @@ static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) 
 	if not order.is_empty():
 		var parts: Array = []
 		for k in order.slice(0, 3):
-			parts.append(String(goods[k]))
+			parts.append(good_word(goods, k, int(g.get("crop", -1)), int(g.get("herd", -1))))
 		lines.append("Makes " + ", ".join(parts))
 	var ins: Array = []
 	var outs: Array = []
 	for k in mini(made.size(), goods.size() - 1):
 		if got.size() > k and got[k] >= 1.0:
-			ins.append(String(goods[k]))
+			# Grain and livestock by the kinds the routes bring.
+			var bits := int(ec.get("grain_in", 0)) if k == 0 else (int(ec.get("livestock_in", 0)) if k == 1 else 0)
+			ins.append(String(goods[k]) + (" (%s)" % kinds_words(bits).replace("the ", "") if bits != 0 else ""))
 		if sent.size() > k and sent[k] >= 1.0:
-			outs.append(String(goods[k]))
+			outs.append(good_word(goods, k, int(g.get("crop", -1)), int(g.get("herd", -1))))
 	if not ins.is_empty() or not outs.is_empty():
 		var t := ""
 		if not ins.is_empty():

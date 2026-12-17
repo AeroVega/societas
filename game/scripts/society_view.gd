@@ -2614,6 +2614,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 			lines.append("Food for %s ahead" % Part2Hud.months(float(g.get("food_year", 1.0))))
 		if g.get("above_flood", false):
 			lines.append("Homes uphill in this district since year %d" % (Game.part2_year(float(g.get("above_flood_years", 0.0)))))
+		lines.append_array(TradeView.living_lines(g))  # Living Resources: their crops, fibre, herds, breeding and sicknesses
 		lines.append_array(TradeView.village_lines(g, so, main.sim.get_economy(int(g["id"]))))  # sprint 11: what they make and trade
 		return {"site": village_site(g), "people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": ("%s, %s %s of %s" % [place_name, "an" if kind.to_lower().begins_with("a") else "a", kind.to_lower(), people_name]) if place_name != ""

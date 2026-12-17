@@ -261,6 +261,7 @@ struct Fix {
     Group &place(int cell, double pop, int32_t people = 0) {
         Group &g = add_group(s, w, cell, pop, 1.0, people);
         g.way = Way::Farming;
+        g.tamed = living::kFoodAndHerds;
         g.survival.home = Home::Village;
         return g;
     }

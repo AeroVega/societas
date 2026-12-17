@@ -4,7 +4,7 @@
 class_name SocietyLegend
 extends RefCounted
 
-const ICONS := ["density", "borders", "village", "trade", "hunger", "capability", "belief", "speech", "war"]
+const ICONS := ["density", "borders", "village", "trade", "hunger", "capability", "belief", "speech", "war", "sprout"]
 const TIPS := [
 	"Population: where people live, from a few on the edge of a people's land to the crowded heart of a city",
 	"Peoples: whose land it is; striped where two peoples share it",
@@ -15,6 +15,7 @@ const TIPS := [
 	"Beliefs: each people's strongest belief, brighter the more firmly held",
 	"Speech: peoples who still understand each other share a colour; dark lines where speech parts",
 	"Conflict: land fought over in war, places raided lately and ways where raiders threaten",
+	"Crops and herds: where each wild ancestor grows (hatched), and the crop and herd each place lives by",
 ]
 
 static var _rules := {}
@@ -84,6 +85,14 @@ static func build(box: VBoxContainer, view: int, main: Node) -> void:
 			var kinds: Array = Palette.SOCIETY.conflict.kinds
 			_swatches(box, [["war: land fought over", kinds[0]], ["raided (fades over %d years)" % int(Game.part2_years(float(rules().get("raid_years", 60.0)))), kinds[1]],
 				["raiders threaten this way", kinds[2]]], 1)
+		9:
+			var items := []
+			var names: Array = SimCore.society_rules().get("living_kinds", [])
+			var kinds: Array = Palette.SOCIETY.crops.kinds
+			for i in mini(names.size(), kinds.size()):
+				items.append([String(names[i].name), kinds[i]])
+			_swatches(box, items, 2)
+			_note(box, "Solid: the crop a place lives by; striped over it: its herd. Hatched: where the kind grows wild, anywhere on the planet.")
 
 
 # The area of one cell of the society's grid, km².

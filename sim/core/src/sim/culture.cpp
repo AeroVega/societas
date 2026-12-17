@@ -363,7 +363,14 @@ double terrace_ground(SocietyWorld &world, int cell) {
 
 double cell_land(SocietyWorld &world, const Group &g, int cell) {
     const LandYield &y = world.land(cell);
+    // Living Resources: fields yield as the best crop the village holds does on
+    // this land, herds as its best herd (sim/living.h).
     double k = y.for_way(g.way);
+    if (g.way == Way::Farming)
+        k = y.fields * living::field_factor(world, g, cell) + y.floodplain * living::flood_factor(world, g, cell) +
+            people::kGatherAlongside * y.forage;
+    else if (g.way == Way::Herding)
+        k = y.herd * living::herd_factor(world, g, cell) + people::kGatherAlongside * y.forage;
     if (g.way == Way::Farming && k > 0.0) {
         const double fields = y.fields / std::max(1e-9, y.farm());
         k *= 1.0 + (y.river ? kCanalLand * g.culture.use[kCanals] : 0.0) + kPloughLand * g.culture.use[kPlough] * fields +
@@ -378,6 +385,7 @@ double pottery_spoil(const Group &g) { return 1.0 - kPotterySpoil * g.culture.us
 double timber_tools(const Group &g) { return 1.0 + kCopperTimber * metal(g, kCopperWork) + kIronTimber * metal(g, kIronWork); }
 double needs_timber(const Group &g) { return 1.0 - kMasonryTimber * g.culture.use[kMasonry]; }
 double needs_fiber(const Group &g) { return 1.0 - kWeavingFiber * g.culture.use[kWeaving]; }
+double weavers(const Group &g) { return g.culture.use[kWeaving]; }
 
 double cart_share(const Society &s, const TradeLink &l) {
     const Group *a = s.group(l.a), *b = s.group(l.b);
@@ -725,7 +733,8 @@ double fit_of(Ctx &x, const Group &g, int p, const Year &yr) {
             if (g.way != Way::Farming || !y.river) return 0.0;
             return y.floodplain > 0.0 ? 1.0 : std::clamp((900.0 - y.rain_mm) / 500.0, 0.2, 0.7);
         case kPlough:
-            if (g.way != Way::Farming || y.fields <= 0.0) return 0.0;
+            // Living Resources: no plough without an animal to pull it.
+            if (g.way != Way::Farming || y.fields <= 0.0 || !living::draught(x.world, g)) return 0.0;
             return std::clamp(1.5 * y.fields / std::max(1e-9, y.farm()), 0.3, 1.0);
         case kPalisades: {
             const double way = g.way == Way::Farming ? 1.0 : g.way == Way::Herding ? 0.4 : 0.3;

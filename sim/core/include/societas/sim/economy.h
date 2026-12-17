@@ -36,17 +36,38 @@ namespace economy {
 // The goods. Wild food (game and wild plants) is part of a village's food
 // store but isn't traded: it is eaten where it is gathered.
 enum Good : int32_t { kGrain = 0, kLivestock = 1, kFish = 2, kSalt = 3, kTimber = 4, kFiber = 5, kCopper, kIron,
-                      kGuano, kLead, kSilver, kGold, kCoal, kSulfur, kWild };
+                      kGuano, kLead, kSilver, kGold, kCoal, kSulfur, kWool, kWild };
 constexpr int kTradeGoods = kWild;
 constexpr int kKinds = kWild + 1;
 constexpr bool is_food(int k) { return k == kGrain || k == kLivestock || k == kFish || k == kWild; }
+constexpr bool is_mineral(int k) { return k >= kCopper && k <= kSulfur; }
 const char *good_name(int k);
+// The goods a save's ledgers hold: all of them (version 39 on), all but wool
+// (versions 28 to 38), or neither the minerals nor wool (before 28).
+enum class GoodsLayout : uint8_t { All, NoWool, NoMinerals };
 
 // What people need of the non-food goods, a person a year (in "a person's
 // year" of the good: units).
 constexpr double kNeedSalt = 0.5;
 constexpr double kNeedTimber = 1.0;
 constexpr double kNeedFiber = 0.3;
+// Wool (Living Resources, fourth part): its own good, shorn from the hill
+// flock (and, half as well, from the cold-country herd: llama, alpaca, yak and
+// camel hair), not plant fibre. People of cold lands want it to keep warm, and
+// weaving towns work it into cloth whatever their climate, so flock country
+// can live by selling wool to cloth towns far away, as medieval England sold
+// its wool to Flanders and Italy. Facts: wool was England's chief export from
+// the 13th to the 15th century, shipped through the Calais staple to the
+// looms of Flanders (Power 1941, *The Wool Trade in English Medieval
+// History*); sheep were first kept for milk and meat, and woolly fleeces were
+// bred later (by about 6,000 years ago). Bends: every flock gives wool, and
+// cloth is folded into what wool meets.
+constexpr double kNeedWool = 0.25;      // a person a year where winters are coldest
+constexpr double kWoolWarmLand = 18.0;  // C, annual mean: no wool wanted for warmth above this
+constexpr double kWoolColdLand = 4.0;   // C: the full need from here down
+constexpr double kWoolCloth = 0.15;     // a person a year in a town of weavers, at any climate
+constexpr double kWoolMake = 8.0;       // a hand's year of wool from a flock that thrives (times its yield and fit)
+constexpr double kWoolWarmth = 0.12;    // wool clothes keep out this much more of the cold (survival_need's protection)
 double need_of(int k);  // 0 for food (food need is the hunger model's)
 // Off-season work: hands a person gives a year to timber, fiber and salt for
 // their own needs, at no cost in food (the lean season, the evenings).
@@ -58,7 +79,7 @@ constexpr double kTimberForest = 14.0;   // more by how much forest the land car
 constexpr double kFiberBase = 1.5;       // flax, nettle, bark
 constexpr double kFiberTropics = 10.0;
 // A good a village's land makes this many times better than most land is its specialty.
-constexpr double kTimberRef = 8.0, kFiberRef = 5.0, kSaltRef = 25.0;
+constexpr double kTimberRef = 8.0, kFiberRef = 5.0, kSaltRef = 25.0, kWoolRef = 5.0;
 constexpr double kSpecialtyRatio = 1.25;
 // Specialization: hands taken from food work for the specialty, at most this share.
 constexpr double kMaxCraft = 0.5;
@@ -70,7 +91,7 @@ constexpr double kSpoilGrain = 0.10, kSpoilGrainSalted = 0.05;
 constexpr double kSpoilMeat = 0.10, kSpoilMeatSalted = 0.05;      // livestock, kept on the hoof
 constexpr double kSpoilFish = 0.40, kSpoilFishSalted = 0.05;      // fresh fish rots; salted keeps
 constexpr double kSpoilWild = 0.10, kSpoilWildSalted = 0.05;
-constexpr double kSpoilSalt = 0.02, kSpoilTimber = 0.05, kSpoilFiber = 0.10;
+constexpr double kSpoilSalt = 0.02, kSpoilTimber = 0.05, kSpoilFiber = 0.10, kSpoilWool = 0.05;
 // Non-food goods: a village keeps up to this many years of its need, and sells what is beyond.
 constexpr double kKeepGoodsYears = 1.0;
 constexpr double kMaxGoodsYears = 3.0;   // stock beyond this is left to rot (booked as spoiled)
@@ -117,7 +138,7 @@ struct GoodsLedger {
     std::array<double, economy::kKinds> asked{};  // what others asked of them (sent at their end)
     void clear();
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, bool legacy = false);
+    bool load(ByteReader &r, economy::GoodsLayout layout = economy::GoodsLayout::All);
 };
 
 // Presentation-facing supply-chain facts per season, maintained by the
@@ -149,7 +170,7 @@ struct TownFlow {
     uint8_t local_work_shift = 0;
     void clear_season();
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, bool legacy = false);
+    bool load(ByteReader &r, economy::GoodsLayout layout = economy::GoodsLayout::All);
 };
 
 // A village's economy (saved with the village).
@@ -163,12 +184,13 @@ struct GroupEconomy {
     double food_in = 0.0;             // food that came by trade a year, smoothed (person-years)
     // Last year's needs met, 0 to 1 (a new people starts without salt, and with the timber and fiber it needs).
     double salt_met = 0.0, timber_met = 1.0, fiber_met = 1.0;
+    double wool_met = 0.0;            // version 39: wool, like salt, starts unmet (1 where none is wanted)
     bool hungry_year = false;         // hungry in a season this year
     int32_t record = -1;              // the record's entry that told of their specialising
     uint32_t buys = 0;                // goods (bit per good) they leave to trade: an open route brings a good share of what they use
     TownFlow flow;
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, bool legacy = false);
+    bool load(ByteReader &r, economy::GoodsLayout layout = economy::GoodsLayout::All);
 };
 
 class HexGrid;

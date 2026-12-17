@@ -82,9 +82,9 @@ const PEOPLE := [Color(0.95, 0.76, 0.31), Color(0.31, 0.77, 0.85), Color(0.84, 0
 # people uses with nothing to show is SOCIETY_LAND, unknown land and sea stay
 # as the knowledge layer draws them.
 const SOCIETY_LAND := Color(0.34, 0.34, 0.33)
-const GOOD_KINDS := ["food", "salt", "timber and fibre", "metals and ores", "guano"]
+const GOOD_KINDS := ["food", "salt", "timber, fibre and wool", "metals and ores", "guano"]
 # sim/economy.h's goods, in its order, by the kind the trade view colours them.
-const GOOD_KIND_OF := [0, 0, 0, 1, 2, 2, 3, 3, 4, 3, 3, 3, 3, 3, 0]
+const GOOD_KIND_OF := [0, 0, 0, 1, 2, 2, 3, 3, 4, 3, 3, 3, 3, 3, 2, 0]
 const SOCIETY := {
 	"population": {"ramp": [Color(0.42, 0.40, 0.36), Color(0.93, 0.86, 0.52), Color(0.95, 0.60, 0.25),
 		Color(0.80, 0.22, 0.20), Color(0.38, 0.08, 0.30)]},
@@ -100,8 +100,14 @@ const SOCIETY := {
 		Color(0.70, 0.86, 0.50), Color(0.99, 0.92, 0.55)]},
 	"beliefs": {"kinds": [Color(0.30, 0.62, 0.90), Color(0.88, 0.70, 0.30), Color(0.45, 0.80, 0.50), Color(0.82, 0.30, 0.30)]},
 	"conflict": {"kinds": [Color(0.86, 0.14, 0.12), Color(1.0, 0.55, 0.22), Color(0.98, 0.86, 0.35)]},
+	# Living Resources: each kind, in sim/living.h's order (cool-country grain, hot-country grain,
+	# marsh grain, root crop, hill flock, great grazer, cold-country herd, cool-country fibre,
+	# hot-country fibre, garden plants).
+	"crops": {"kinds": [Color(0.95, 0.80, 0.34), Color(0.93, 0.50, 0.22), Color(0.32, 0.76, 0.62), Color(0.66, 0.42, 0.80),
+		Color(0.90, 0.88, 0.82), Color(0.52, 0.30, 0.18), Color(0.55, 0.74, 0.95), Color(0.36, 0.46, 0.92),
+		Color(0.95, 0.60, 0.72), Color(0.56, 0.62, 0.36)]},
 }
-const SOCIETY_KEYS := ["population", "peoples", "settlements", "trade", "food", "capabilities", "beliefs", "speech", "conflict"]
+const SOCIETY_KEYS := ["population", "peoples", "settlements", "trade", "food", "capabilities", "beliefs", "speech", "conflict", "crops"]
 
 
 # The society view's colours for view v (Globe.SOCIETY_VIEWS order), on a globe material.

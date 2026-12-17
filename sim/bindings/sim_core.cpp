@@ -67,6 +67,30 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
     e[K.people] = g.people;
     e[K.raided_years] = g.raided_years;
     e[K.first_crop] = g.first_crop;
+    // Living Resources: the crop and herd it lives by (-1: none), and every kind it holds (bits).
+    e[K.crop] = static_cast<int>(g.crop);
+    e[K.herd] = static_cast<int>(g.herd);
+    e[K.tamed] = static_cast<int>(g.tamed);
+    e[K.ills] = static_cast<int>(g.ills);  // the herd sicknesses it has come through (bits by kind)
+    if (g.ills) {  // years since each last went round there (by herd kind from the first animal; 0: it goes round now)
+        PackedInt32Array ago;
+        for (const uint8_t a : g.ill_ago) ago.push_back(a);
+        e[K.ill_ago] = ago;
+    }
+    // The herds it has long lived among without keeping them (bits by kind): their sicknesses would strike it lightly.
+    int exposed = 0;
+    for (int k = core::living::kFirstAnimal; k <= core::living::kColdHerd; ++k)
+        if (!((g.tamed >> k) & 1u) && core::living::exposed(g, k)) exposed |= 1 << k;
+    e[K.exposed] = exposed;
+    e[K.fibre_crop] = static_cast<int>(g.fibre);  // the fibre plant it sows (-1: none)
+    // How far each kind it holds is bred from its wild climate (C, below 0 for colder land), when any is.
+    bool bred = false;
+    for (const int16_t a : g.adapt) bred = bred || core::living::strain_shift(a) != 0.0;
+    if (bred) {
+        PackedFloat32Array shifts;
+        for (int k = 0; k < core::living::kKinds; ++k) shifts.push_back(static_cast<float>(core::living::shift_of(g, k)));
+        e[K.bred] = shifts;
+    }
     e[K.stores_years] = g.population > 0.0 ? g.stores / g.population : 0.0;
     e[K.food_year] = g.food_year;
     e[K.ration_ahead] = g.ration_ahead;
@@ -136,6 +160,7 @@ Dictionary town_activity_to_dict(const core::Group &g) {
     d[K.salt_met] = g.econ.salt_met;
     d[K.timber_met] = g.econ.timber_met;
     d[K.fiber_met] = g.econ.fiber_met;
+    d[K.wool_met] = g.econ.wool_met;
     put_flow_fields(d, g.econ);
     return d;
 }
@@ -1963,6 +1988,17 @@ Dictionary SimCore::get_economy(int group) const {
         ec["salt_met"] = g.econ.salt_met;
         ec["timber_met"] = g.econ.timber_met;
         ec["fiber_met"] = g.econ.fiber_met;
+        ec["wool_met"] = g.econ.wool_met;
+        // Living Resources: the kinds of grain and livestock that come to them by open routes (bits by kind).
+        int grain_in = 0, livestock_in = 0;
+        for (const core::Route &r : s.society.routes) {
+            if (!r.open || r.to != g.id) continue;
+            const int k = core::living::goods_kind(s.society, r.good, r.from);
+            if (k < 0) continue;
+            (r.good == core::economy::kGrain ? grain_in : livestock_in) |= 1 << k;
+        }
+        ec["grain_in"] = grain_in;
+        ec["livestock_in"] = livestock_in;
         put_flow_fields(ec, g.econ);
     }
     return ec;
@@ -2622,7 +2658,24 @@ Dictionary SimCore::society_rules() {
     pw["scale_exponent"] = core::powers::kScaleExponent;
     pw["spring_draw_km"] = core::powers::kSpringDrawKm;
     pw["new_land_mana"] = core::powers::kNewLandMana;
+    pw["spread_tool"] = core::powers::kSpreadTool;
+    pw["spread_cost"] = core::living::kSpreadCost;
+    pw["spread_radius_km"] = core::living::kSpreadRadiusKm;
     d["powers"] = pw;
+    // Living Resources: the wild ancestors, in living::kind order.
+    Array kinds;
+    for (int k = 0; k < core::living::kKinds; ++k) {
+        const core::living::Kind &kd = core::living::kind(k);
+        Dictionary e;
+        e["name"] = String::utf8(kd.name);
+        e["wild"] = String::utf8(kd.wild);
+        e["role"] = String::utf8(kd.role);
+        e["animal"] = kd.animal;
+        e["draught"] = kd.draught;
+        e["fibre"] = core::living::is_fibre(k);
+        kinds.push_back(e);
+    }
+    d["living_kinds"] = kinds;
     // Sprint 7: moving a river.
     Dictionary river;
     river["cost"] = core::rivers::kCost;
@@ -4142,6 +4195,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         pp["base_cost"] = pw.base_cost;
         pp["people"] = pw.people;
         pp["affordable"] = pw.affordable;
+        pp["kind"] = pw.kind;  // Living Resources: the kind let spread (-1: another power)
         if (s.grid) {
             PackedVector3Array cells;
             for (const int32_t c : pw.cells)

@@ -59,9 +59,10 @@ var _trend_metric: OptionButton
 var _trend_year := -1
 # The dock's tab for each tool. Powers That Grow: weather over years has its
 # own tab (Decades), a spring joins Water, a pass Land, plague and blight Life.
-const TOOL_TABS := [0, 0, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 1, 2, 5, 5]
+# Living Resources: letting a wild plant or herd spread joins Life.
+const TOOL_TABS := [0, 0, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 1, 2, 5, 5, 5]
 const TOOL_ICONS := ["rain", "sun", "river", "sculpt", "salt", "volcano", "sun", "rain", "river",
-	"rain", "sun", "sun", "cold", "spring", "pass", "plague", "blight"]
+	"rain", "sun", "sun", "cold", "spring", "pass", "plague", "blight", "sprout"]
 const VIEW_TOGGLES := {"show_labels": "Map labels and badges", "show_routes": "Routes",
 	"show_clouds": "Clouds", "show_sun": "Sun", "show_moon": "Moon"}
 var _preview: PanelContainer
@@ -264,6 +265,8 @@ func _build_tools() -> void:
 		"Bring a plague on one place. It kills, worst in crowded towns and cities, and is carried along trade and to near neighbours, weaker at each step. Those it strikes are spared another for a lifetime."])
 	defs.append(["blight", "Blight", main.BLIGHT_TOOL, "", int(pw["blight_cost"]),
 		"Bring a blight on one place's fields: almost half the crop lost for six seasons, carried to farms near by and along trade."])
+	defs.append(["sprout", "Let wild life spread", main.SPREAD_TOOL, "", int(pw["spread_cost"]),
+		"Let the wild ancestor of a crop ({tool_flip}: or of a herd) cross into new land: seed on the wind or a current, a herd over a land bridge or winter ice. It grows wild there; whether people tame it is theirs. The Crops and herds view shows where each grows."])
 	for d in defs:
 		var tool: int = d[2]
 		# Powers That Grow: a weather tool's or a power's price grows with the people it touches.
@@ -1633,7 +1636,7 @@ func _power_preview(state: Dictionary, tool: int) -> void:
 	var valid: bool = hovering and pv.get("valid", false)
 	var key := "power|%d|%s|%s|%s|%s|%.1f|%s|%s|%d" % [tool, str(hovering), str(valid), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(pv.get("affordable", false)), str(main.pass_open),
-		hash(pv.get("effects", []))]
+		hash(pv.get("effects", []))] + str(main.spread_plant)
 	if key == _preview_key and UiMotion.is_shown(_preview):
 		return
 	_preview_key = key
@@ -1647,6 +1650,8 @@ func _power_preview(state: Dictionary, tool: int) -> void:
 	title.text = String(pv.get("name", "")) if valid and String(pv.get("name", "")) != "" else main.tool_name(tool)
 	if tool == main.PASS_TOOL:
 		title.text += " · " + ("open" if main.pass_open else "close")
+	elif tool == main.SPREAD_TOOL and not valid:
+		title.text += " · " + ("a plant" if main.spread_plant else "a herd")
 	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
@@ -1662,9 +1667,10 @@ func _power_preview(state: Dictionary, tool: int) -> void:
 	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
 	head.add_child(cost)
 	_preview_box.add_child(head)
-	var flip := " · {tool_flip} open or close" if tool == main.PASS_TOOL else ""
+	var flip := " · {tool_flip} open or close" if tool == main.PASS_TOOL else (" · {tool_flip} plant or herd" if tool == main.SPREAD_TOOL else "")
 	if not hovering:
-		var where: String = ["Point at dry land", "Point at high, rough ground between two peoples", "Point at a place", "Point at a farming place"][tool - main.SPRING_TOOL]
+		var where: String = ["Point at dry land", "Point at high, rough ground between two peoples", "Point at a place", "Point at a farming place",
+			"Point at land beyond a wild kind's range"][tool - main.SPRING_TOOL]
 		_preview_box.add_child(_muted(Controls.text(where + flip + " · {cancel} cancels")))
 	elif not valid:
 		_preview_box.add_child(_muted("Not here: " + String(pv.get("reason", ""))))
@@ -1726,7 +1732,7 @@ func _power_row(tool: int, fx: Dictionary) -> Control:
 		place.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		place.custom_minimum_size = Vector2(460, 0)
 	match tool:
-		main.SPRING_TOOL:
+		main.SPRING_TOOL, main.SPREAD_TOOL:
 			detail.text = "feeds %s → %s" % [num(before), num(after)]
 		main.PASS_TOOL:
 			detail.text = ""

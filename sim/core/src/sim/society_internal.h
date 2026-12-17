@@ -70,6 +70,8 @@ void take_cell(std::vector<int32_t> &sorted_cells, int cell);  // a group was fo
 double look_again(uint64_t seed, const Group &g, double now, double since, uint64_t salt);
 bool claimed(const std::vector<int32_t> &sorted_cells, const HexGrid &grid, int cell);
 Way way_for(const Society &s, const LandYield &y);
+// The best free land within `reach` rings for a group to found on, as its crops and herds would feed it (-1: none feeds `min_people`).
+int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int reach, double min_people, bool now_weather, uint64_t salt);
 bool can_found(const Group &from, double share);
 Group &found_group(Ctx &x, Group &from, int cell, double share, double now);
 void firsts_for(Ctx &x, const Group &g);
@@ -77,8 +79,9 @@ void update_outlook(Ctx &x, Group &g);
 void refresh_outlooks(Ctx &x);
 double survival_capacity(const Group &g);
 double survival_need(const Group &g, const LandYield &y, const SeasonWeather &w, int season);
+// `herd`: what the group's herds make of this land's grass (living::herd_factor).
 double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &w, int season,
-                       std::array<double, economy::kKinds> *parts = nullptr);
+                       std::array<double, economy::kKinds> *parts = nullptr, double herd = 1.0);
 void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
 void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
 void survival_moves(Ctx &x);
@@ -134,6 +137,17 @@ void story_turned(Ctx &x, const Group &g);
 // Towns and Cities (settlements.cpp): once a year, names, roles, ranks, and footprints that grow and shrink.
 void yearly_settlements(Ctx &x);
 
+// Living Resources (living.cpp): the best kind a group could use on its land,
+// held or growing wild there (*wild: wild only), its factor on fields (0),
+// floodplain (1) or grass (2), taming one, and the year's taming and spread.
+int usable_kind(Ctx &x, const Group &g, bool animal, bool *wild);
+double kind_factor(SocietyWorld &world, const Group &g, int k, int cell, int which);
+// `strain`: the kind as bred where it came from (Group::adapt units; 0 from the wild).
+void tame(Ctx &x, Group &g, int k, bool wild, std::vector<uint16_t> *people_bits, int16_t strain = 0);
+void yearly_sickness(Ctx &x);  // Living Resources: herd sickness rises, passes and kills
+void yearly_breeding(Ctx &x);  // and kinds are bred for the land they are grown on
+void yearly_living(Ctx &x);
+
 // Sprint 11 (economy.cpp): goods, trade and seafaring.
 std::array<double, economy::kKinds> food_parts(const LandYield &y, Way way, bool gathering);
 void econ_begin_season(Group &g);
@@ -153,9 +167,12 @@ void econ_crafts(Ctx &x, Group &g);
 void econ_split(Group &from, Group &to, double share);
 double timber_store_factor(const Group &g);
 double timber_growth_factor(const Group &g);
-double make_rate(SocietyWorld &world, int cell, int good);
-bool makes_well(SocietyWorld &world, int cell, int good);
-int specialty_of(SocietyWorld &world, int cell, const std::array<double, economy::kKinds> &asked);
+// Wool wanted a person a year: for warmth in a cold land, and by a town's weavers (economy.h).
+double wool_need(const Group &g, const LandYield &y);
+// `g` (optional): the village making it, whose fibre plants add to the land's fibre and whose flock gives wool (living.h).
+double make_rate(SocietyWorld &world, int cell, int good, const Group *g = nullptr);
+bool makes_well(SocietyWorld &world, int cell, int good, const Group *g = nullptr);
+int specialty_of(SocietyWorld &world, int cell, const std::array<double, economy::kKinds> &asked, const Group *g = nullptr);
 std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *index = nullptr);
 void build_links(Ctx &x);
 void seasonal_trade(Ctx &x);
@@ -176,6 +193,7 @@ double pottery_spoil(const Group &g);                      // grain's and wild f
 double timber_tools(const Group &g);                       // home timber made, relative (copper and iron working)
 double needs_timber(const Group &g);                       // timber needed, relative (masonry)
 double needs_fiber(const Group &g);                        // fibre needed, relative (weaving)
+double weavers(const Group &g);                            // how fully they weave, 0 to 1
 double cart_share(const Society &s, const TradeLink &l);   // how fully both ends of a link cart their loads, 0 to 1
 void sync_roads(Society &s, SocietyWorld &world);          // the world's road cells follow the society's roads
 const std::vector<uint16_t> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there

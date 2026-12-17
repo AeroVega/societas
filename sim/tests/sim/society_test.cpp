@@ -440,11 +440,15 @@ TEST_CASE("Acumen: a birth survives a save and changes what farmers know") {
     std::string error;
     REQUIRE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == sim.state_hash());
-    ByteWriter reach;  // towns, the last section, and planetwide before it; corrupt the one before them
+    ByteWriter reach;  // every section after the finds (planetwide's reach onwards); corrupt the one before them
     sim.society().save_reach(reach);
     sim.society().save_towns(reach);
     sim.society().save_bridges(reach);
     sim.society().save_capabilities(reach);
+    sim.society().save_follows(reach);
+    sim.society().save_powers(reach);
+    sim.society().save_news(reach);
+    sim.society().living.save(reach, sim.society().groups);
     bytes[bytes.size() - reach.bytes().size() - 1] = 127;
     CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == sim.state_hash());
@@ -452,6 +456,7 @@ TEST_CASE("Acumen: a birth survives a save and changes what farmers know") {
     auto &g = copy.groups.front();
     g.survival.home = Home::Village;
     g.way = Way::Farming;
+    g.tamed = living::kFoodAndHerds;
     for (int age : {15, 16, 32, 52, 72, 100, 500, 1000}) {
         copy.season = age * people::kSeasons;
         copy.remember(resumed.society_world_mut(), age);
@@ -490,6 +495,7 @@ TEST_CASE("Promises: fast play and a mid-promise save judge the same seasons") {
     a.society().save_follows(tail);
     a.society().save_powers(tail);
     a.society().save_news(tail);
+    a.society().living.save(tail, a.society().groups);
     bytes[bytes.size() - tail.bytes().size() - 1] = 127;  // invalid founding record
     CHECK_FALSE(b.load(bytes.data(), bytes.size(), error));
     CHECK(a.state_hash() == b.state_hash());
@@ -734,9 +740,12 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
 }
 
 // Capabilities You Can See changed this history: the river Lilada's rain spares
-// is now Keivailaim's (group 5), the dry plain that gains is Davaikish (8), and
-// the turned storm falls on the lake shore of Deilaita (9).
-TEST_CASE("Steered weather: rain at Lilada can spare the river at Keivailaim") {
+// was Keivailaim's (group 5), and the turned storm fell on the lake shore of
+// Deilaita (9). Wool as its own good changed it again (a farming village that
+// keeps the hill flock shears it from season 15): the river is now Paidavai's
+// (group 2), the dry plain that gains is still Davaikish (8), and the turned
+// storm falls on the river valley of Deilaita (7).
+TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
     Simulation sim;
     committed(sim);
     for (int i = 0; i < 800; ++i) sim.apply(Command::of(CommandType::NextSeason));
@@ -748,9 +757,9 @@ TEST_CASE("Steered weather: rain at Lilada can spare the river at Keivailaim") {
     const auto start = sim.save();
     const auto before = sim.state_hash();
     const auto typical = sim.preview_weather(WeatherTool::Rain, at);
-    CHECK(typical.river_group == 5);
+    CHECK(typical.river_group == 2);
     CHECK(typical.river_change < -0.03);
-    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 5);
+    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 2);
     CHECK(sim.state_hash() == before);
     for (int turn : {-1, 0, 1}) {
         Simulation branch;
@@ -766,10 +775,10 @@ TEST_CASE("Steered weather: rain at Lilada can spare the river at Keivailaim") {
             return 0.0;
         };
         CHECK(impact(8) > 50.0);
-        if (turn == 0) CHECK(impact(5) < -30.0);
-        else CHECK(impact(5) == 0.0);
-        if (turn == 1) CHECK(impact(9) < -30.0);
-        else CHECK(impact(9) == 0.0);
+        if (turn == 0) CHECK(impact(2) < -30.0);
+        else CHECK(impact(2) == 0.0);
+        if (turn == 1) CHECK(impact(7) < -30.0);
+        else CHECK(impact(7) == 0.0);
     }
 }
 

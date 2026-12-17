@@ -374,6 +374,8 @@ func _check_wider_world() -> void:
 			for h in [100.0, 2000.0]:
 				for i in 20:
 					chosen[places.local_pen(way, biome, h, (float(i) + 0.5) / 20.0)] = true
+					for herd in [-1, 4, 5, 6]:
+						chosen[places.local_pen(way, biome, h, (float(i) + 0.5) / 20.0, herd)] = true
 	var unbuilt: Array[String] = []
 	for key in chosen:
 		if not SceneryAssets.has(String(key) + "/LOD0") or not SceneryAssets.has(String(key) + "/LOD1"):
@@ -409,6 +411,15 @@ func _check_wider_world() -> void:
 		and places.local_pen(1, 8, 100.0, 0.1) == "livestock_pen/geese" and places.local_pen(2, 8, 100.0, 0.1) == "livestock_pen/cattle"
 		and places.local_pen(2, 1, 100.0, 0.5) == "livestock_pen/settled",
 		"herds follow the land: reindeer, zebu, camels, yaks and llamas on high ground, buffalo, horses, a farm's geese")
+	# Living Resources: a pen keeps the herd kind the village holds (4 the hill flock, 5 the great grazer,
+	# 6 the cold-country herd), as the land's nearest animals; a farm with none keeps fowl.
+	_check(places.local_pen(2, 7, 100.0, 0.3, 4) == "livestock_pen/sheep" and places.local_pen(2, 10, 100.0, 0.3, 4) == "livestock_pen/goats"
+		and places.local_pen(2, 7, 100.0, 0.3, 5) == "livestock_pen/cattle" and places.local_pen(2, 12, 100.0, 0.3, 5) == "livestock_pen/zebu"
+		and places.local_pen(2, 14, 100.0, 0.3, 5) == "livestock_pen/buffalo" and places.local_pen(2, 3, 100.0, 0.3, 6) == "livestock_pen/reindeer"
+		and places.local_pen(2, 5, 100.0, 0.3, 6) == "livestock_pen/bactrians" and places.local_pen(2, 7, 2000.0, 0.3, 6) == "livestock_pen/yak"
+		and places.local_pen(2, 11, 2000.0, 0.3, 6) == "livestock_pen/llamas" and places.local_pen(1, 8, 100.0, 0.9, -1) == "livestock_pen/geese"
+		and places.local_pen(1, 8, 100.0, 0.9, 5) == "livestock_pen/cattle" and places.local_pen(2, 7, 100.0, 0.2, 5) != "livestock_pen/horses",
+		"pens keep the village's own herd: sheep and goats, cattle, zebu and buffalo, reindeer, camels, yaks and llamas")
 
 
 # Otherworlds: a planet's traits from its gravity, air, warmth and sun; an Earth-like planet none (so

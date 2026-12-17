@@ -13,7 +13,7 @@ const PLATES := 8
 const KNOWLEDGE := 9  # Capabilities You Can See: where a capability spread, and when
 # A Ledger for a Growing World: Part 2's society views, overlay SOCIETY + i (sim/ledger.h's View).
 const SOCIETY := 10
-const SOCIETY_VIEWS := ["Population", "Peoples", "Settlements", "Trade", "Food", "Capabilities", "Beliefs", "Speech", "Conflict"]
+const SOCIETY_VIEWS := ["Population", "Peoples", "Settlements", "Trade", "Food", "Capabilities", "Beliefs", "Speech", "Conflict", "Crops and herds"]
 const MAX_PLATES := 24
 const CURRENTS := 6
 const ARROW_LEVEL := 4

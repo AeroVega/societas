@@ -344,6 +344,12 @@ static func draw(ci: CanvasItem, kind: String, rect: Rect2, c: Color) -> void:
 			for p in [[0.5, 0.42], [0.6, 0.3], [0.72, 0.26]]:
 				_dot(ci, r, p[0], p[1] + 0.06, 0.05, c)
 			_line(ci, r, [[0.44, 0.6], [0.28, 0.5]], c, w * 0.8)
+		"sprout":   # a seed on the wind, coming down to sprout: two leaves on a stem
+			_line(ci, r, [[0.08, 0.3], [0.3, 0.2], [0.5, 0.26]], Color(c, c.a * 0.6), w * 0.7)
+			_dot(ci, r, 0.58, 0.3, 0.05, c)
+			_line(ci, r, [[0.5, 0.92], [0.5, 0.56]], c, w)
+			_arc(ci, r, 0.38, 0.6, 0.12, PI * 1.1, PI * 1.9, c, w * 0.9)
+			_arc(ci, r, 0.62, 0.52, 0.12, PI * 1.1, PI * 1.9, c, w * 0.9)
 		"acts":   # a comet
 			_dot(ci, r, 0.7, 0.3, 0.1, c)
 			_line(ci, r, [[0.62, 0.38], [0.18, 0.82]], c, w)
