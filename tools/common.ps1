@@ -1,6 +1,6 @@
 # Shared helpers for the tools scripts. Dot-source it:  . "$PSScriptRoot\common.ps1"
 #
-# Get-GodotPath   finds the Godot 4.7 executable (one place for the lookup).
+# Get-GodotPath   finds the Godot 4.8 executable (one place for the lookup).
 # Invoke-SCons    runs SCons from the repository root with the MinGW flags.
 
 $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -14,7 +14,7 @@ function Get-GodotPath {
     param([switch]$Windowed)
     $candidates = @()
     if ($env:GODOT) { $candidates += $env:GODOT }
-    $candidates += "C:\Program Files (x86)\Godot\Godot_v4.7.2-stable_win64_console.exe"
+    $candidates += "C:\Program Files (x86)\Godot\Godot_v4.8-stable_win64_console.exe"
     foreach ($dir in ($env:PATH -split ";")) {
         if ($dir -and (Test-Path $dir)) {
             $found = Get-ChildItem -Path $dir -Filter "Godot_v*_console.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -23,6 +23,8 @@ function Get-GodotPath {
     }
     foreach ($c in $candidates) {
         if (Test-Path $c) {
+            $version = & $c --version 2>$null | Select-Object -First 1
+            if ($version -notmatch '^(\d+)\.(\d+)' -or [int]$Matches[1] -lt 4 -or ([int]$Matches[1] -eq 4 -and [int]$Matches[2] -lt 8)) { continue }
             if ($Windowed) {
                 $win = $c -replace "_console\.exe$", ".exe"
                 if (Test-Path $win) { return $win }
@@ -30,7 +32,7 @@ function Get-GodotPath {
             return $c
         }
     }
-    throw "Godot not found. Set the GODOT environment variable to Godot_v4.7.2-stable_win64_console.exe."
+    throw "Godot 4.8 or newer not found. Set the GODOT environment variable to Godot_v4.8-stable_win64_console.exe."
 }
 
 # Finds a way to run SCons: scons on the PATH, else the Python launcher.
