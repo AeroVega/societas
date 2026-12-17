@@ -95,7 +95,7 @@ func _fill() -> void:
 	start_value.custom_minimum_size = Vector2(470, 0)
 	grid.add_child(start_value)
 	_box.add_child(grid)
-	_box.add_child(UiTheme.note("After this, nothing above can change: no brushes, no acts, no settings. Your power becomes the weather over one region at a time, paid for with mana."))
+	_box.add_child(UiTheme.note("The land and planet settings lock here. During Life ashore, you can shelter one wild lineage near the first camps. If a shallow crossing and suitable habitat exist, you can help a herd cross during an ice age. You may also change how far a wild herd can migrate. Skip to leave nature alone. Once people arrive, local powers cost mana."))
 	var ready: bool = preview.get("ready", false)
 	if not ready:
 		var why := Label.new()

@@ -58,11 +58,14 @@ enum class CommandType : int32_t {
     Power = 33,
     Follow = 34,      // A Ledger for a Growing World: follow (`flag`) or stop following the ledger::FollowKind `act`, id `speed_index`
     NewsOverride = 35, // News That Scales: override InterruptKind `act` (-1 resets all) to news::Override `speed_index`
+    Refuge = 36,  // Life ashore: shelter a wild kind (act), or leave the land alone (-1)
+    HerdPassage = 37,  // late eons: shorten (-1), keep (0) or extend (1) a migration
+    Glaciation = 38,  // cross the exposed shelf (1), or leave it alone (0)
 };
-constexpr int32_t kLastCommandType = 35;
+constexpr int32_t kLastCommandType = 38;
 
-enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3 };
-constexpr int32_t kLastPlateEdit = 3;
+enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3, Range = 4, Rift = 5 };
+constexpr int32_t kLastPlateEdit = 5;
 
 // Towns and Cities: what the player can rename besides a people (RenamePeople) and the species.
 enum class NameKind : int32_t {

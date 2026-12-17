@@ -7,9 +7,29 @@
 
 #include "doctest/doctest.h"
 #include "societas/sim/simulation.h"
+#include "societas/sim/hardships.h"
+#include "societas/sim/glaciation.h"
 #include "societas/tectonics/tectonics.h"
 
 using namespace societas;
+
+TEST_CASE("a glacial shelf joins separate shores only while the sea is lower") {
+    const auto grid = HexGrid::get(1);
+    std::vector<float> height(grid->cell_count(), -500.0f);
+    const int shelf = 0;
+    const int a = grid->neighbor(grid->neighbor_begin(shelf));
+    const int b = grid->neighbor(grid->neighbor_begin(shelf) + 2);
+    height[a] = height[b] = 100.0f;
+    height[shelf] = -80.0f;
+    auto bridges = glacial_connections(*grid, height, 0.0, 120.0);
+    REQUIRE(bridges.size() == 1);
+    CHECK(bridges[0].shelf == shelf);
+    CHECK(((bridges[0].from == a && bridges[0].to == b) ||
+           (bridges[0].from == b && bridges[0].to == a)));
+    CHECK(glacial_connections(*grid, height, 0.0, 60.0).empty());
+    height[shelf] = 1.0f;
+    CHECK(glacial_connections(*grid, height, 0.0, 120.0).empty());
+}
 
 namespace {
 
@@ -154,6 +174,87 @@ TEST_CASE("the plate edits: push, split, weld and a plume, each refused with a r
                       [](const Volcano &v) { return v.kind == VolcanoKind::Hotspot; }));
 }
 
+TEST_CASE("a sliding step in a continental seam does not punch holes through nearby uplift") {
+    const auto g = HexGrid::get(6);
+    TectonicState s;
+    s.level = 6;
+    s.plates.resize(2);
+    s.continental.assign(g->cell_count(), 1);
+    const Vec3 normal = normalize(Vec3{0.1, 1.0, 0.37});
+    for (int i = 0; i < g->cell_count(); ++i) s.plate.push_back(dot(g->center(i), normal) > 0.0);
+    const Vec3 mid = normalize(cross(normal, Vec3{0, 0, 1}));
+    s.plates[0].spin = spin_toward(mid, mid + normal, 50, 6371);
+    s.plates[1].spin = s.plates[0].spin * -1.0;
+    const auto f = derive_field(s, 6371, 1);
+    int checked = 0, gaps = 0;
+    for (int i = 0; i < g->cell_count(); ++i) {
+        if (f.boundary[i] != static_cast<uint8_t>(Boundary::Collision)) continue;
+        for (int e = g->neighbor_begin(i); e < g->neighbor_end(i); ++e) {
+            const int j = g->neighbor(e);
+            if (s.plate[i] != s.plate[j]) continue;
+            for (int k = g->neighbor_begin(j); k < g->neighbor_end(j); ++k) {
+                const int c = g->neighbor(k);
+                if (s.plate[i] != s.plate[c]) continue;
+                ++checked;
+                if (f.up_w[c] <= 0.0f) ++gaps;
+            }
+        }
+    }
+    CHECK(checked > 0);
+    CHECK(gaps == 0);
+}
+
+TEST_CASE("a drawn range is one undoable split and two pushes with the same hazards and hardships") {
+    Simulation stamp, manual;
+    std::string error;
+    REQUIRE(stamp.create(small_world(), error));
+    REQUIRE(manual.create(small_world(), error));
+    const auto before = stamp.tectonics();
+    const Vec3 at = normalize(Vec3{1.0, 0.2, 0.1});
+    const Vec3 a = normalize(at - Vec3{0.0, 0.0, 0.25});
+    const Vec3 b = normalize(at + Vec3{0.0, 0.0, 0.25});
+    stamp.apply(Command::plates(PlateEdit::Range, a, a));
+    CHECK(stamp.tectonics() == before);
+    stamp.apply(Command::plates(PlateEdit::Range, a, b, 60.0));
+    REQUIRE(stamp.plate_refusal().empty());
+    const auto after = stamp.tectonics();
+    REQUIRE(after.plates.size() == before.plates.size() + 1);
+    stamp.apply(Command::of(CommandType::Undo));
+    CHECK(stamp.tectonics() == before);
+    stamp.apply(Command::of(CommandType::Redo));
+    CHECK(stamp.tectonics() == after);
+    manual.apply(Command::plates(PlateEdit::Split, a, b));
+    const auto g = HexGrid::get(before.level);
+    const int old = before.plate[g->cell_at(a)], added = static_cast<int>(before.plates.size());
+    const Vec3 mid = normalize(a + b), normal = normalize(cross(a, b));
+    for (int side : {old, added}) {
+        int pick = -1;
+        for (int i = 0; i < g->cell_count(); ++i)
+            if (manual.tectonics().plate[i] == side && (pick < 0 || dot(mid, g->center(i)) > dot(mid, g->center(pick))))
+                pick = i;
+        REQUIRE(pick >= 0);
+        const Vec3 here = g->center(pick);
+        manual.apply(Command::plates(PlateEdit::Push, here, here + normal * (side == old ? 1.0 : -1.0), 60.0));
+    }
+    const auto &f = stamp.tectonic_field(), &other = manual.tectonic_field();
+    CHECK(f.boundary == other.boundary);
+    CHECK(f.up_h == other.up_h);
+    CHECK(f.volcanic == other.volcanic);
+    REQUIRE(f.volcanoes.size() == other.volcanoes.size());
+    for (size_t i = 0; i < f.volcanoes.size(); ++i) CHECK(f.volcanoes[i].cell == other.volcanoes[i].cell);
+    int closing = 0;
+    for (int i = 0; i < g->cell_count(); ++i)
+        if (after.plate[i] == added && f.across[i] == old && f.closing_mm[i] > 0) ++closing;
+    CHECK(closing > 0);
+    const auto left = survey_hardships(stamp), right = survey_hardships(manual);
+    for (int i = 0; i < kHardshipCount; ++i)
+        CHECK(left->stage.readings[i].score == right->stage.readings[i].score);
+    const auto bytes = stamp.save();
+    Simulation loaded;
+    REQUIRE(loaded.load(bytes.data(), bytes.size(), error));
+    CHECK(loaded.tectonics() == after);
+}
+
 TEST_CASE("plate edits go through the command log: undone, redone, saved, replayed, and refused once locked") {
     Simulation sim;
     std::string error;
@@ -250,4 +351,74 @@ TEST_CASE("while time runs the boundaries rework the land toward their shapes, w
     MESSAGE(moved << " of " << n << " cells moved more than 50 m in 10 million years");
     CHECK(moved > 0);
     CHECK(moved < n / 2);
+}
+
+
+TEST_CASE("erosion and drift change relief deterministically and undo together with plate ownership") {
+    Simulation a, b;
+    std::string error;
+    REQUIRE(a.create(small_world(), error));
+    REQUIRE(b.create(small_world(), error));
+    for (ActKind kind : {ActKind::Erode, ActKind::Drift}) {
+        const auto before = a.elevation();
+        const auto plates = a.tectonics();
+        const Command cmd = Command::make_act(static_cast<int>(kind), Vec3{1, 0, 0});
+        for (Simulation *s : {&a, &b}) {
+            s->apply(cmd);
+            s->settle();
+        }
+        CHECK(a.state_hash() == b.state_hash());
+        CHECK(a.elevation() != before);
+        if (kind == ActKind::Drift) CHECK(a.tectonics().plate != plates.plate);
+        else {
+            int cut = 0, fill = 0;
+            for (int i = 0; i < a.grid().cell_count(); ++i) {
+                if (a.elevation()[i] < before[i]) ++cut;
+                if (a.elevation()[i] > before[i]) ++fill;
+            }
+            CHECK(cut > 0);
+            CHECK(fill > 0);
+        }
+        a.apply(Command::of(CommandType::Undo));
+        a.settle();
+        CHECK(a.elevation() == before);
+        CHECK(a.tectonics() == plates);
+        a.apply(Command::of(CommandType::Redo));
+        a.settle();
+        CHECK(a.elevation() == b.elevation());
+        CHECK(a.tectonics() == b.tectonics());
+        const auto bytes = a.save();
+        Simulation loaded;
+        REQUIRE(loaded.load(bytes.data(), bytes.size(), error));
+        CHECK(a.state_hash() == loaded.state_hash());
+    }
+}
+
+TEST_CASE("a rift opens its new seam and carbon pulses respect the commit") {
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.create(small_world(), error));
+    Vec3 at = normalize(Vec3{1.0, 0.2, 0.1});
+    const Vec3 a = normalize(at - Vec3{0, 0, 0.25}), b = normalize(at + Vec3{0, 0, 0.25});
+    const int plate = sim.tectonics().plate[sim.tectonic_field().cell_at(a)];
+    const int added = static_cast<int>(sim.tectonics().plates.size());
+    sim.apply(Command::plates(PlateEdit::Rift, a, b, 60));
+    REQUIRE(sim.plate_refusal().empty());
+    const auto &field = sim.tectonic_field();
+    int opening = 0;
+    for (int i = 0; i < field.grid->cell_count(); ++i)
+        if (sim.tectonics().plate[i] == added && field.across[i] == plate && field.closing_mm[i] < 0) ++opening;
+    CHECK(opening > 0);
+    auto pulse = [&](ActKind k) { sim.apply(Command::make_act(static_cast<int>(k), at)); };
+    auto carbon = [&]() { return sim.atmosphere().partial_bar[gas_index("carbon_dioxide")]; };
+    const double air = carbon();
+    pulse(ActKind::Outgas);
+    CHECK(carbon() == 2 * air);
+    pulse(ActKind::Weathering);
+    CHECK(carbon() == air);
+    sim.apply(Command::of(CommandType::Commit));
+    REQUIRE(sim.locked());
+    const auto hash = sim.state_hash();
+    for (ActKind k : {ActKind::Outgas, ActKind::Weathering, ActKind::Drift, ActKind::Erode}) pulse(k);
+    CHECK(sim.state_hash() == hash);
 }

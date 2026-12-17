@@ -28,7 +28,7 @@ After these sprints a player should be able to:
 | 10 | [Powers That Grow](powers-that-grow.md) | Agency | — | 4 |
 | 11 | [Living Resources](living-resources.md) | Agency | 10 | 4, 13 |
 | 12 | [Challenges and Callings](challenges-and-callings-kickoff.md) | Agency | 10 | 11, 12 |
-| 13 | [A Genesis Worth Playing](a-genesis-worth-playing-kickoff.md) | Genesis | — | 1 |
+| 13 | [A Genesis Worth Playing](a-genesis-worth-playing.md) | Genesis | — | 1 |
 
 ### Five tracks that can run side by side
 

@@ -48,6 +48,10 @@ Decided Dec 4, 2026 and prototyped: the player no longer manages every biologica
 - **Powers in Part 2 are local and paid for.** The player can watch or spend mana on local weather and geography tools, including rain, clear skies, land shaping, river moves and salt. The society answers the changed conditions; the player does not direct it.
 - **Detail where the species has been.** Close-up landscape renders only in regions the species has discovered, generated from the place and the seed so it is the same on every visit.
 
+### Shaping the eons (Connie, Dec 17, 2026)
+
+The player can still act during the eons. Keep narrowing the scale as tool users approach. Let players discover what geography changes by playing the same opening two ways. The first chapter choice shelters a wild lineage on suitable ground near the future camps. The people still have to find it and learn to use it. The last migration changes how far one existing herd can range across suitable habitat before the first spring. Neither choice gives people knowledge or moves their camps. Skipping both leaves the unassisted history intact, and replay is for watching. The [Genesis report](sprints/a-genesis-worth-playing.md) records the limits of the model.
+
 ### The society model
 
 People, groups, culture, trade and conflict are simulated in `sim/core/include/societas/sim/`; subsystem reports are indexed in [sprints](sprints/README.md). The current loop follows these rules:
@@ -442,7 +446,7 @@ Decided by Connie on Dec 7, 2026. Current implementation is in the code and spri
 Decided by Connie on Dec 9, 2026, and built the same day in [Restless Ground](sprints/restless-ground.md).
 
 - **Tectonics and volcanism are a Part 1 layer the player edits, and their effects carry into Part 2.** The design of the mechanic was delegated.
-- **Plates as a map.** The planet has a plate map seeded from its terrain, with boundary kinds (ridges, rifts, subduction arcs, collision belts, transforms) and hotspots. The player edits plates and boundaries. There is no live continental drift.
+- **Plates as a map.** The planet has a plate map seeded from its terrain, with boundary kinds (ridges, rifts, subduction arcs, collision belts, transforms) and hotspots. The player edits plates and boundaries. Drift plates moves land in five-million-year steps on demand. Running the clock changes relief along the boundaries without moving the plates.
 - **Tectonics may rework terrain.** Plate edits and boundaries can reshape what the player sculpted while Part 1's time runs.
 - **All four Part 2 effects:** lasting ground (volcanic soils, the hardship reading from real boundaries), local volcanic winters from actual volcanoes, eruptions and earthquakes that hit peoples (built now, ahead of a disasters sprint), and a paid, local Part 2 power over the ground.
 - These follow earlier rules: disasters are rare, conservative, warned of and spaced; Part 2 shows the consequences of Part 1 through play and never names the player's edits.

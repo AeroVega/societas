@@ -457,6 +457,9 @@ void SimCore::_bind_methods() {
     ClassDB::bind_static_method("SimCore", D_METHOD("preset_table"), &SimCore::preset_table);
     ClassDB::bind_static_method("SimCore", D_METHOD("summarize_presets", "choice"), &SimCore::summarize_presets);
     ClassDB::bind_method(D_METHOD("commit"), &SimCore::commit);
+    ClassDB::bind_method(D_METHOD("herd_passage", "change"), &SimCore::herd_passage);
+    ClassDB::bind_method(D_METHOD("glaciation", "cross"), &SimCore::glaciation);
+    ClassDB::bind_method(D_METHOD("choose_refuge", "kind"), &SimCore::choose_refuge);
     ClassDB::bind_method(D_METHOD("name_species", "name"), &SimCore::name_species);
     ClassDB::bind_method(D_METHOD("rain", "direction", "turn"), &SimCore::rain, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("preview_commit"), &SimCore::preview_commit);
@@ -674,13 +677,29 @@ Dictionary SimCore::design_moon(double mass, double distance) const {
 }
 
 void SimCore::act(int kind, const Vector3 &direction) {
-    if (kind < 1 || kind > 2) return;  // the moon goes through moon_impact
+    if (kind < 1 || kind == 3 || kind > core::kLastActKind) return;  // the moon goes through moon_impact
     runner_->push(core::Command::make_act(kind, core::normalize(to_core(direction))));
 }
 
 void SimCore::undo() { runner_->push(core::Command::of(core::CommandType::Undo)); }
 void SimCore::redo() { runner_->push(core::Command::of(core::CommandType::Redo)); }
 
+void SimCore::herd_passage(int change) {
+    auto command = core::Command::of(core::CommandType::HerdPassage);
+    command.act = change;
+    runner_->push(command);
+}
+
+void SimCore::glaciation(bool cross) {
+    auto command = core::Command::of(core::CommandType::Glaciation);
+    command.act = cross ? 1 : 0;
+    runner_->push(command);
+}
+void SimCore::choose_refuge(int kind) {
+    auto command = core::Command::of(core::CommandType::Refuge);
+    command.act = kind;
+    runner_->push(command);
+}
 void SimCore::commit() { runner_->push(core::Command::of(core::CommandType::Commit)); }
 void SimCore::name_species(const String &name) {
     runner_->push(core::Command::name_species(name.utf8().get_data()));
@@ -3227,6 +3246,9 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         core::fnv1a(ek, &s.pressure_after_bar, sizeof(s.pressure_after_bar));
         const size_t eon_sz[4] = {s.milestones.size(), s.seeds.size(), s.film.beats.size(), s.film.dials.size()};
         core::fnv1a(ek, eon_sz, sizeof(eon_sz));
+        core::fnv1a(ek, &s.herd_range, sizeof(s.herd_range));
+        core::fnv1a(ek, &s.glacial_kind, sizeof(s.glacial_kind));
+        core::fnv1a(ek, &s.refuge.kinds, sizeof(s.refuge.kinds));
         core::fnv1a(ek, &s.film.time_years, sizeof(s.film.time_years));
         ek |= 1u;
         if (ek != cache_eon_key_) {
@@ -3257,6 +3279,40 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 seeds.push_back(e);
             }
             eon["milestones"] = milestones;
+            if (s.glacial_kind >= 0 && s.grid) {
+                Dictionary crossing;
+                crossing["name"] = core::living::kind(s.glacial_kind).name;
+                crossing["from"] = to_godot(s.grid->center(s.glacial_from));
+                crossing["to"] = to_godot(s.grid->center(s.glacial_to));
+                crossing["shelf"] = to_godot(s.grid->center(s.glacial_shelf));
+                eon["glaciation"] = crossing;
+            }
+            if (s.herd_range >= 0 && s.grid) {
+                const auto &range = s.society.living.ranges[s.herd_range];
+                Dictionary herd;
+                herd["name"] = core::living::kind(range.kind).name;
+                herd["direction"] = to_godot(s.grid->center(range.cell));
+                herd["radius_km"] = range.radius_km;
+                eon["herd"] = herd;
+            }
+            if (s.refuge.kinds && s.grid) {
+                Dictionary refuge;
+                refuge["direction"] = to_godot(s.grid->center(s.refuge.cell));
+                refuge["radius_km"] = core::living::kRangeMinKm;
+                Array options;
+                for (int k = 0; k < core::living::kWildKinds; ++k) {
+                    if (!(s.refuge.kinds & core::living::bit(k))) continue;
+                    Dictionary option;
+                    const auto &kind = core::living::kind(k);
+                    option["kind"] = k;
+                    option["name"] = kind.name;
+                    option["wild"] = kind.wild;
+                    option["role"] = kind.role;
+                    options.push_back(option);
+                }
+                refuge["options"] = options;
+                eon["refuge"] = refuge;
+            }
             eon["seeds"] = seeds;
             // The hard world's film: what it dwells on, the closing dials and one of the player's choices.
             Dictionary film;

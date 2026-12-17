@@ -65,6 +65,14 @@ var _skip_button: Button
 var _replay_button: Button
 var _meet_button: Button
 var _banner: Label
+var _refuge: Dictionary
+var _refuge_row: HBoxContainer
+var _at_refuge := false
+var _herd: Dictionary
+var _at_herd := false
+var _glaciation: Dictionary
+var _at_glaciation := false
+var _sheltered := ""
 
 
 func setup(main_node: Node) -> void:
@@ -119,6 +127,9 @@ func setup(main_node: Node) -> void:
 	_choice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_choice.add_theme_color_override("font_color", UiTheme.ACCENT)
 	col.add_child(_choice)
+	_refuge_row = HBoxContainer.new()
+	_refuge_row.visible = false
+	col.add_child(_refuge_row)
 
 	# The closing hand-off: the Part 1 dials, each with its story.
 	_summary = PanelContainer.new()
@@ -215,8 +226,17 @@ static func length_of(eon: Dictionary) -> float:
 
 
 # Starts the film from the history in `state` (the core's eon milestones).
-func play(state: Dictionary) -> void:
+func play(state: Dictionary, first_pass := true) -> void:
 	var eon: Dictionary = state.get("eon", {})
+	_refuge = eon.get("refuge", {}) if first_pass else {}
+	_herd = eon.get("herd", {}) if first_pass else {}
+	_glaciation = eon.get("glaciation", {}) if first_pass else {}
+	_at_glaciation = false
+	_at_herd = false
+	_at_refuge = false
+	_refuge_row.visible = false
+	if first_pass:
+		_sheltered = ""
 	beats = plan(eon)
 	if beats.is_empty():
 		return
@@ -252,6 +272,15 @@ func play(state: Dictionary) -> void:
 func toggle_pause() -> void:
 	if not playing:
 		return
+	if _at_refuge:
+		t = float(_starts[beat + 1])
+		_close_refuge()
+	if _at_herd:
+		_close_herd()
+		beat = -1
+	if _at_glaciation:
+		_close_glaciation()
+		beat = -1
 	paused = not paused
 	_pause_button.text = Controls.text("Continue ({pause})" if paused else "Pause ({pause})")
 
@@ -260,6 +289,9 @@ func toggle_pause() -> void:
 func skip() -> void:
 	if not playing:
 		return
+	_close_refuge()
+	_close_glaciation()
+	_close_herd()
 	t = total
 	_enter_beat(beats.size() - 1)
 	_update(0.0)
@@ -270,7 +302,7 @@ func skip() -> void:
 
 
 func replay() -> void:
-	play(main.state)
+	play(main.state, false)
 
 
 func _finish() -> void:
@@ -280,6 +312,9 @@ func _finish() -> void:
 
 # Ends the film's hold on the view: the globe follows the clock again.
 func stop() -> void:
+	_close_refuge()
+	_close_glaciation()
+	_close_herd()
 	playing = false
 	visible = false
 	main.globe.set_film_eon(-1.0)
@@ -372,9 +407,11 @@ func _enter_beat(b: int) -> void:
 			var film: Dictionary = main.state.get("eon", {}).get("film", {})
 			if String(film.get("choice_title", "")) != "":
 				_choice.text = "Your choice: %s. %s" % [film["choice_title"], film["choice_text"]]
+	if b == beats.size() - 1 and not _sheltered.is_empty():
+		_choice.text += ("\n" if not _choice.text.is_empty() else "") + _sheltered
 	_title.text = info["title"]
 	_where.text = _sentence(info["where"])
-	_cause.text = info["cause"]
+	_cause.text = main.state.eon.milestones[4].cause if b == beats.size() - 1 else info["cause"]
 	_banner.visible = b == 0
 	_choice.visible = _choice.text != ""
 	UiMotion.reveal(_card, Vector2(0.0, 1.0))
@@ -385,7 +422,135 @@ static func ring_km(hardship: int) -> float:
 	return 700.0 if hardship == VOLCANIC else 1000.0
 
 
+# Near the end of the greening, hold on a place where one more lineage
+# could survive. The core supplies the site and filters every candidate.
+func _show_refuge() -> void:
+	_at_refuge = true
+	paused = true
+	_pause_button.text = Controls.text("Leave it alone ({pause})")
+	_title.text = "A refuge for wildlife"
+	_age.text = ago_text(_end_years - float(_eon[beat][1]) * 1e6)
+	_where.text = "Near the future first camps"
+	_cause.text = "As climates shift, one more lineage could survive here. Shelter one, or leave the land as it is."
+	_choice.text = "Only suitable ground within %d km can support it." % int(_refuge.radius_km)
+	_choice.visible = true
+	for child in _refuge_row.get_children():
+		child.queue_free()
+	for option in _refuge.options:
+		var button := UiTheme.button(_sentence(option.name), _shelter.bind(option))
+		button.tooltip_text = _sentence(option.wild) + ". If domesticated, " + option.role + "."
+		_refuge_row.add_child(button)
+	_refuge_row.visible = true
+	var dir: Vector3 = _refuge.direction
+	main.globe.set_life_marker(dir, _refuge.radius_km, main.state.params.radius_km, Palette.LIFE_RING)
+	main.rig.set_view(atan2(dir.x, dir.z), asin(clampf(dir.y, -1.0, 1.0)), 1.85)
+	_light_globe()
+
+
+func _shelter(option: Dictionary) -> void:
+	if not _at_refuge or _refuge.is_empty():
+		return
+	main.sim.choose_refuge(option.kind)
+	_sheltered = "Wild %s survives near the first camps." % option.name
+	_title.text = _sentence(option.name)
+	_cause.text = _sentence(option.wild) + " survives here. The people will have to discover its uses."
+	_refuge_row.visible = false
+	_pause_button.text = Controls.text("Continue ({pause})")
+	_refuge = {}
+
+
+func _close_refuge() -> void:
+	if not _refuge.is_empty():
+		main.sim.choose_refuge(-1)
+		_refuge = {}
+	_at_refuge = false
+	_refuge_row.visible = false
+
+
+func _show_herd() -> void:
+	_at_herd = true
+	paused = true
+	_pause_button.text = Controls.text("Leave it alone ({pause})")
+	_title.text = "The last migration"
+	_age.text = "Before the first tool users"
+	_where.text = _sentence(_herd.name)
+	_cause.text = "The nearest wild herd ranges up to %d km from here. Open a passage to new grazing ground or close one and confine the herd." % roundi(_herd.radius_km)
+	_choice.text = "Only suitable ground can sustain them."
+	_choice.visible = true
+	for child in _refuge_row.get_children():
+		child.queue_free()
+	for change in [1, -1]:
+		var reach := roundi(float(_herd.radius_km) * (1.0 + change * 0.5))
+		var action := "Open passage" if change > 0 else "Close passage"
+		_refuge_row.add_child(UiTheme.button("%s (%d km)" % [action, reach], _change_herd.bind(change)))
+	_refuge_row.visible = true
+	var dir: Vector3 = _herd.direction
+	main.globe.set_life_marker(dir, _herd.radius_km, main.state.params.radius_km, Palette.LIFE_RING)
+	main.rig.set_view(atan2(dir.x, dir.z), asin(clampf(dir.y, -1.0, 1.0)), 2.3)
+	_light_globe()
+
+
+func _show_glaciation() -> void:
+	_at_glaciation = true
+	paused = true
+	_pause_button.text = Controls.text("Leave it alone ({pause})")
+	_title.text = "The Great Glaciation"
+	_age.text = "Before the first tool users"
+	_where.text = _sentence(_glaciation.name)
+	_cause.text = "The sea falls as ice gathers. A shelf joins two shores, giving this herd a chance to cross before the sea returns."
+	_choice.text = "The ring marks the destination. Only suitable ground can sustain them."
+	_choice.visible = true
+	for child in _refuge_row.get_children():
+		child.queue_free()
+	_refuge_row.add_child(UiTheme.button("Help the herd cross", _cross_glaciation))
+	_refuge_row.visible = true
+	var dir: Vector3 = _glaciation.to
+	main.globe.set_life_marker(dir, 380.0, main.state.params.radius_km, Palette.LIFE_RING)
+	main.rig.set_view(atan2(dir.x, dir.z), asin(clampf(dir.y, -1.0, 1.0)), 2.3)
+	_light_globe()
+
+
+func _cross_glaciation() -> void:
+	if _glaciation.is_empty():
+		return
+	main.sim.glaciation(true)
+	_cause.text = "The herd crossed. After the sea rose again, it remained on the far shore."
+	_refuge_row.visible = false
+	_pause_button.text = Controls.text("Continue ({pause})")
+	_glaciation = {}
+
+
+func _close_glaciation() -> void:
+	if not _glaciation.is_empty():
+		main.sim.glaciation(false)
+		_glaciation = {}
+	_at_glaciation = false
+	_refuge_row.visible = false
+
+
+func _change_herd(change: int) -> void:
+	if _herd.is_empty():
+		return
+	main.sim.herd_passage(change)
+	var reach := float(_herd.radius_km) * (1.0 + change * 0.5)
+	main.globe.set_life_marker(_herd.direction, reach, main.state.params.radius_km, Palette.LIFE_RING)
+	_cause.text = "The herd can now range up to %d km from here." % roundi(reach)
+	_refuge_row.visible = false
+	_pause_button.text = Controls.text("Continue ({pause})")
+	_herd = {}
+
+
+func _close_herd() -> void:
+	if not _herd.is_empty():
+		main.sim.herd_passage(0)
+		_herd = {}
+	_at_herd = false
+	_refuge_row.visible = false
+
+
 func _update(delta: float) -> void:
+	if _at_refuge or _at_herd or _at_glaciation:
+		return
 	var b := _beat_at(t)
 	if b != beat:
 		_enter_beat(b)
@@ -397,6 +562,15 @@ func _update(delta: float) -> void:
 	var shown := lerpf(span[0], span[1], k)
 	main.globe.set_film_eon(shown)
 	_update_clock(shown)
+	if not _refuge.is_empty() and beats[b].milestone == 3 and local >= length * 0.92:
+		_show_refuge()
+		return
+	if not _glaciation.is_empty() and b == beats.size() - 1 and not done:
+		_show_glaciation()
+		return
+	if not _herd.is_empty() and b == beats.size() - 1 and not done:
+		_show_herd()
+		return
 	# The camera glides to the beat's place, then drifts.
 	var dir: Vector3 = beats[b]["direction"]
 	var view := _view_for(b, dir, local / length)
@@ -414,9 +588,13 @@ func _update(delta: float) -> void:
 	# Light from the side, as from orbit at dawn: the day side faces the
 	# camera with the terminator in view.
 	if not _region_started:
-		var cam: Transform3D = main.rig.camera.global_transform
-		var to_cam: Vector3 = cam.origin.normalized()
-		main.sun_hold = (to_cam.rotated(Vector3.UP, deg_to_rad(58.0)) + Vector3.UP * 0.35).normalized()
+		_light_globe()
+
+
+func _light_globe() -> void:
+	var cam: Transform3D = main.rig.camera.global_transform
+	var to_cam: Vector3 = cam.origin.normalized()
+	main.sun_hold = (to_cam.rotated(Vector3.UP, deg_to_rad(58.0)) + Vector3.UP * 0.35).normalized()
 
 
 # How far the eons have run, and how much longer than the shortest world this
@@ -481,6 +659,15 @@ func _on_timeline_input(event: InputEvent) -> void:
 	for i in _starts.size():
 		if absf(20.0 + w * float(_starts[i]) / total - x) < absf(20.0 + w * float(_starts[best]) / total - x):
 			best = i
+	if _at_glaciation or _at_herd or best == beats.size() - 1:
+		_close_glaciation()
+		_close_herd()
+		paused = false
+		_pause_button.text = Controls.text("Pause ({pause})")
+	if _at_refuge or best > 3:
+		_close_refuge()
+		paused = false
+		_pause_button.text = Controls.text("Pause ({pause})")
 	if done:
 		done = false
 		paused = false

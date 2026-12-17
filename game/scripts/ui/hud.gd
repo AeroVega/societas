@@ -267,7 +267,7 @@ func _build_left_panel() -> void:
 	_part1_boxes.append(box)
 	_commit_button = _button(box, "Begin the age of life…", func(): main.commit_panel.open())
 	_commit_button.custom_minimum_size = Vector2(0, 40)
-	_commit_button.tooltip_text = "Lock the planet and watch billions of years pass, until the first species that makes tools appears."
+	_commit_button.tooltip_text = "Lock the planet, follow life ashore and look for a chance to shelter wildlife before the first tool users appear."
 
 	var summary := VBoxContainer.new()
 	box.add_child(summary)
@@ -332,6 +332,10 @@ func _build_left_panel() -> void:
 	# Developer mode keeps the slider.
 	_ocean_row = [_value_labels["ocean"].get_parent(), _sliders["ocean"]]
 	_build_water_section(box)
+	var air := HBoxContainer.new()
+	box.add_child(air)
+	_button(air, "Weather rock", func(): main.geological_pulse(main.WEATHERING)).tooltip_text = "Bind up to half the airborne carbon dioxide in rock. Run time to cool the climate. Cannot be undone."
+	_button(air, "Release gas", func(): main.geological_pulse(main.OUTGAS)).tooltip_text = "Vent carbon dioxide from the mantle, up to twice the current amount. Run time to warm the climate. Cannot be undone."
 	_readout = Label.new()
 	_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_readout.add_theme_font_size_override("font_size", FONT_SIZE - 2)
@@ -370,6 +374,10 @@ Shift-scroll or {tool_less} {tool_more} size the brush, Ctrl-scroll sets its str
 	box.add_child(undo_row)
 	_relief_note = _note(box, "")
 	_build_plates_section(box)
+	var ages := HBoxContainer.new()
+	box.add_child(ages)
+	_button(ages, "Erode land", func(): main.geological_pulse(main.ERODE)).tooltip_text = "Run one pulse of river and ice erosion. Sediment settles on plains, in lakes and at the coast. Undo reverses the pulse."
+	_button(ages, "Drift plates", func(): main.geological_pulse(main.DRIFT)).tooltip_text = "Move the plates and land by five million years of motion. The clock stays put. Undo restores both."
 
 	# Acts and the moon
 	_build_acts_section(_sections[4])
@@ -419,20 +427,25 @@ const PLATE_TIPS := [
 	"Split: drag along the line where a plate should break in two. The new plate drifts apart from the old.",
 	"Weld: click a plate to join it to the neighbour it shares the longest edge with.",
 	"Plume: click to start a mantle plume (a hotspot) there, or click one to end it. It builds a volcano and a trail of older islands.",
+	"Drag across a plate, then run time. The halves push together to raise mountains on land or volcanic arcs at sea.",
+	"Drag across a plate to pull the halves apart. Run time to open a rift on land or a spreading ridge at sea.",
 ]
 
 
 func _build_plates_section(box: VBoxContainer) -> void:
 	_heading(box, "Plates")
 	var row := HBoxContainer.new()
-	for i in 4:
+	box.add_child(row)
+	for i in PLATE_TIPS.size():
+		if i == main.PLATE_RANGE:
+			row = HBoxContainer.new()
+			box.add_child(row)
 		var kind: int = main.PLATE_ACT + i
-		var b := _button(row, ["Push", "Split", "Weld", "Plume"][i], func(): main.set_act(kind if main.act_kind != kind else 0), true)
+		var b := _button(row, ["Push", "Split", "Weld", "Plume", "Draw a range", "Open a rift"][i], func(): main.set_act(kind if main.act_kind != kind else 0), true)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var slot: int = main.slot_of_act(kind)
 		Controls.tip(b, PLATE_TIPS[i] + ("\nKey: {tool_%d}" % (slot + 1) if slot >= 0 else ""))
 		_plate_buttons.append(b)
-	box.add_child(row)
 	var rules: Dictionary = SimCore.plate_rules()
 	_slider(box, "plate_rate", "Push speed", float(rules["min_rate_mm"]), float(rules["max_rate_mm"]), 1.0,
 		func(v): return "%.0f mm a year" % v,
@@ -518,7 +531,9 @@ func on_act_changed() -> void:
 	if _plate_hint:
 		_plate_hint.visible = plate
 		if plate:
-			_plate_hint.text = ("Drag on the globe" if main.act_kind - main.PLATE_ACT < 2 else "Click the globe") + Controls.text(" · {undo} undoes · {cancel} puts the tool down")
+			var edit: int = main.act_kind - main.PLATE_ACT
+			_plate_hint.text = PLATE_TIPS[edit] if edit >= main.PLATE_RANGE else ("Drag on the globe" if edit < 2 else "Click the globe")
+			_plate_hint.text += Controls.text(" · {undo} undoes · {cancel} puts the tool down")
 
 
 func _water_text(state: Dictionary) -> String:
@@ -971,7 +986,26 @@ func _flush_params() -> void:
 	_last_send_ms = Time.get_ticks_msec()
 
 
+# Show the great-circle stroke while aiming a cut. The simulation
+# extends it to the edges of the starting plate on release.
+func _draw() -> void:
+	if main == null or main._plate_from == Vector3.ZERO or main.act_kind - main.PLATE_ACT not in [main.PLATE_SPLIT, main.PLATE_RANGE, main.PLATE_RIFT]:
+		return
+	var start: Vector3 = main._plate_from
+	var end: Vector3 = main.pick(get_viewport().get_mouse_position())
+	if end == Vector3.ZERO or start.angle_to(end) < 0.001:
+		return
+	var points := PackedVector2Array()
+	var local := get_global_transform_with_canvas().affine_inverse()
+	for i in 33:
+		points.append(local * main.rig.screen_point(start.slerp(end, i / 32.0)))
+	draw_polyline(points, Color(0, 0, 0, 0.7), 5.0, true)
+	draw_polyline(points, UiTheme.ACCENT, 2.5, true)
+
+
 func _process(_delta: float) -> void:
+	if main._plate_from != Vector3.ZERO:
+		queue_redraw()
 	# The panel follows its content down as well as up (a section or a
 	# line that goes away): a container keeps its size otherwise.
 	if _left.visible and _left.size.y > _left.get_combined_minimum_size().y + 0.5:

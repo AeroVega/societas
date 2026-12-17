@@ -64,6 +64,9 @@ public:
     void redo();
     // Part 2 (sprint 5): begin the age of life, name the species, pay for rain.
     void commit();
+    void choose_refuge(int kind);
+    void herd_passage(int change);
+    void glaciation(bool cross);
     void name_species(const godot::String &name);
     void rain(const godot::Vector3 &direction, int turn = 0);
     // {ready, reason, locks: [{id, name, value}], seeds: [{id, title, text, advantage}]} (synchronous).

@@ -13,6 +13,7 @@
 
 #include "societas/grid/grid_mapping.h"
 #include "societas/util/noise.h"
+#include "societas/planet/planet.h"
 #include "societas/util/parallel.h"
 #include "societas/util/rng.h"
 
@@ -72,7 +73,8 @@ std::vector<float> plate_heights(const HexGrid &plates, const HexGrid &display, 
 // Multi-source shortest paths over a grid (km), out to `max_km`. With
 // `same_plate`, paths never cross from one plate to another.
 void spread(const HexGrid &g, double radius_km, const std::vector<int32_t> &sources, double max_km,
-            const std::vector<uint8_t> *same_plate, std::vector<float> &dist, std::vector<int32_t> &from) {
+            const std::vector<uint8_t> *same_plate, std::vector<float> &dist, std::vector<int32_t> &from,
+            bool legacy_features = false) {
     const int n = g.cell_count();
     dist.assign(n, std::numeric_limits<float>::infinity());
     from.assign(n, -1);
@@ -94,7 +96,11 @@ void spread(const HexGrid &g, double radius_km, const std::vector<int32_t> &sour
             if (nd > max_km || nd >= dist[k]) continue;
             dist[k] = static_cast<float>(nd);
             from[k] = from[c];
-            open.push({nd, k});
+            // Queue exactly the stored distance. A double rounded down on
+            // storage otherwise looks stale on pop and stops a whole path.
+            // Keep the original ordering for the hazard map: saves identify
+            // volcanoes by their index in the resulting candidate list.
+            open.push({legacy_features ? nd : dist[k], k});
         }
     }
 }
@@ -421,7 +427,7 @@ TectonicField derive_field(const TectonicState &s, double radius_km, uint64_t se
         }
         if (f.boundary[c] != 0) sources.push_back(c);
     }
-    spread(g, radius_km, sources, 900.0, &s.plate, f.near_km, f.near_cell);
+    spread(g, radius_km, sources, 900.0, &s.plate, f.near_km, f.near_cell, true);
     // The land's targets and the earthquakes, from the nearest boundary on the cell's own plate.
     f.up_w.assign(n, 0.0f);
     f.up_h.assign(n, kNoUp);
@@ -457,9 +463,6 @@ TectonicField derive_field(const TectonicState &s, double radius_km, uint64_t se
         const double fr = rate_factor(closing);
         const double speed = kUpliftMPerMyr * fr;
         switch (kind) {
-            case Boundary::Collision:
-                pull_up(c, gauss(d, 0.0, kCollisionWidthKm), kCollisionM * std::clamp(0.7 + 0.3 * fr, 0.7, 1.3), speed);
-                break;
             case Boundary::Margin:
                 if (f.upper[b]) pull_up(c, gauss(d, kMarginRangeAtKm, kMarginRangeWidthKm), kMarginRangeM, speed);
                 else pull_down(c, gauss(d, kTrenchAtKm, kTrenchWidthKm), kTrenchM, speed);
@@ -490,6 +493,39 @@ TectonicField derive_field(const TectonicState &s, double radius_km, uint64_t se
         const double moving = std::hypot(static_cast<double>(f.closing_mm[b]), static_cast<double>(f.sliding_mm[b]));
         f.quake[c] = static_cast<float>(std::min(1.0, kf * std::exp(-d / kQuakeFalloffKm) *
                                                           std::clamp(moving / kRefRateMm, 0.4, 1.3)));
+    }
+    // Compression extends inland even where a short sliding segment is
+    // closer than the collision. Keep the local fault and its hazard intact.
+    std::vector<int32_t> collisions, source;
+    for (int c : sources)
+        if (static_cast<Boundary>(f.boundary[c]) == Boundary::Collision) collisions.push_back(c);
+    if (!collisions.empty()) {
+        std::vector<float> distance;
+        spread(g, radius_km, collisions, 3.0 * kCollisionWidthKm, &s.plate, distance, source);
+        // Diffuse compression across the belt before sampling it on the
+        // fine grid. This removes the repeating steps of the hex seam.
+        std::vector<double> pressure(n), next(n);
+        for (int i = 0; i < n; ++i)
+            if (source[i] >= 0 && s.continental[i])
+                pressure[i] = gauss(distance[i], 0.0, kCollisionWidthKm) * rate_factor(f.closing_mm[source[i]]);
+        for (int pass = 0; pass < 4; ++pass) {
+            for (int i = 0; i < n; ++i) {
+                if (source[i] < 0 || !s.continental[i]) continue;
+                double sum = 2.0 * pressure[i];
+                for (int e = g.neighbor_begin(i); e < g.neighbor_end(i); ++e)
+                    sum += pressure[g.neighbor(e)];
+                next[i] = sum / (2 + g.neighbor_count(i));
+            }
+            pressure.swap(next);
+        }
+        const GradientNoise folds(hash64(seed ^ 0x37AB5ull));
+        for (int i = 0; i < n; ++i) {
+            if (pressure[i] <= 0.0) continue;
+            const double variation = folds.fbm(g.center(i) * 7.0, 3);
+            const double rate = pressure[i] * std::clamp(1.0 + variation, 0.5, 1.5);
+            const double w = std::min(1.0, rate / 1.25);
+            pull_up(i, w, kCollisionM * w, kUpliftMPerMyr * rate);
+        }
     }
     // Plumes: a shield where the plume is, and older, lower ones downstream of the plate's motion.
     for (const Hotspot &hs : s.hotspots) {
@@ -764,6 +800,84 @@ bool toggle_hotspot(TectonicState &s, const Vec3 &at, double radius_km, std::str
 
 // --- The land, while time runs ---------------------------------------------------------------
 
+void drift_plates(TectonicState &s, const HexGrid &display, std::vector<float> &height, double radius_km,
+                  double sea_m, double myr) {
+    const auto coarse = HexGrid::get(s.level);
+    const auto &mapping = mapping_for(display.level(), s.level);
+    const auto old = s.plate;
+    std::vector<uint32_t> claims(old.size(), 0);
+    // Trace each destination back along each plate's Euler rotation.
+    // Prefer continental crust. Resolve ties by stable plate order.
+    auto origin = [&](const Vec3 &at, int p) {
+        const double speed = length(s.plates[p].spin);
+        if (speed < 1e-12) return at;
+        return rotate(at, normalize(s.plates[p].spin), -myr * speed);
+    };
+    parallel_for(coarse->cell_count(), 16, [&](int begin, int end) {
+        for (int i = begin; i < end; ++i) {
+            int winner = -1;
+            for (int p = 0; p < static_cast<int>(s.plates.size()); ++p) {
+                const int j = coarse->cell_at(origin(coarse->center(i), p));
+                if (old[j] != p) continue;
+                claims[i] |= 1u << p;
+                if (winner < 0 || s.continental[j]) winner = p;
+            }
+            if (winner >= 0) s.plate[i] = static_cast<uint8_t>(winner);
+        }
+    });
+    const auto previous = height;
+    const auto limits = relief_limits(radius_km);
+    std::vector<uint8_t> collision(display.cell_count());
+    parallel_for(display.cell_count(), 16, [&](int begin, int end) {
+        for (int i = begin; i < end; ++i) {
+            const int p = mapping.parent(i);
+            uint32_t candidates = claims[p];
+            for (int e = coarse->neighbor_begin(p); e < coarse->neighbor_end(p); ++e)
+                candidates |= claims[coarse->neighbor(e)];
+            collision[i] = (candidates & (candidates - 1)) != 0;
+            // The higher surface overrides at a collision. Test each
+            // fine sample against its source plate to avoid a stepped rim.
+            float top = static_cast<float>(limits.clamp(sea_m - 2400.0));
+            bool covered = false;
+            for (int k = 0; candidates; ++k, candidates >>= 1) {
+                if (!(candidates & 1u)) continue;
+                const int j = display.cell_at(origin(display.center(i), k));
+                if (old[mapping.parent(j)] != k) continue;
+                if (!covered || previous[j] > top) top = previous[j];
+                covered = true;
+            }
+            height[i] = top;
+        }
+    });
+    // Spread the relief step where overriding sheets meet across the
+    // width of one plate cell. Leave coasts and plate interiors alone.
+    std::vector<float> smooth = height;
+    for (int pass = 0; pass < 6; ++pass) {
+        parallel_for(display.cell_count(), 16, [&](int begin, int end) {
+            for (int i = begin; i < end; ++i) {
+                if (!collision[i] || height[i] <= sea_m) continue;
+                double sum = height[i] * 2.0;
+                int count = 2;
+                for (int e = display.neighbor_begin(i); e < display.neighbor_end(i); ++e) {
+                    const int j = display.neighbor(e);
+                    if (height[j] <= sea_m) continue;
+                    sum += height[j];
+                    ++count;
+                }
+                smooth[i] = static_cast<float>(sum / count);
+            }
+        });
+        height.swap(smooth);
+    }
+    // A completely subducted plate must not occupy an editing slot.
+    for (int p = static_cast<int>(s.plates.size()) - 1; p >= 0 && s.plates.size() > tectonics::kMinPlates; --p) {
+        if (std::find(s.plate.begin(), s.plate.end(), p) != s.plate.end()) continue;
+        s.plates.erase(s.plates.begin() + p);
+        for (auto &id : s.plate)
+            if (id > p) --id;
+    }
+}
+
 UpliftMap build_uplift(const TectonicField &f, const HexGrid &display, uint64_t seed) {
     UpliftMap u;
     if (!f.ready()) return u;
@@ -791,6 +905,10 @@ UpliftMap build_uplift(const TectonicField &f, const HexGrid &display, uint64_t 
             float &t = u.up_h[c];
             if (t <= -2500.0f) continue;
             const double r = noise.fbm(display.center(c) * 18.0, 4);
+            // The same rock texture that sets peaks and passes also
+            // varies how fast they rise, before the target is reached.
+            if (t > 0.0f && u.down_h[c] == kNoDown)
+                u.speed[c] *= static_cast<float>(std::clamp(1.0 + 1.6 * r, 0.35, 1.65));
             t = static_cast<float>(t + r * (500.0 + 0.3 * std::max(0.0, static_cast<double>(t))));
         }
     });

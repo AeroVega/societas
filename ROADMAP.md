@@ -8,7 +8,7 @@ The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findi
 
 - **News that scales.** [A Ledger for a Growing World](docs/sprints/a-ledger-for-a-growing-world.md) gave Part 2 its own views, a ledger and a list of followed places. Still to come: news whose bar rises as the world grows, trends over time beside the ledger's tables, and the Historian as an in-world voice.
 - **Reasons to act.** [Powers That Grow](docs/sprints/powers-that-grow.md) gave the civilization powers and mana income that scale with its people, and [Living Resources](docs/sprints/living-resources.md) gave each world its own wild ancestors of crops, fibre plants and herds, sickness that rides with herds and whose toll follows contact and fades in small, cut-off places, kinds bred for new climates as they spread, grain and livestock that carry their kind, wool as its own good, and the power to let a kind cross a barrier. Still to come: a calm or stormy sailing season, a land bridge or ford, a harbour silted or deepened, a fertile flood, disease that arises on its own from causes other than herds, and costs that depend on a people's beliefs (Miracles with memory); a library of challenges generated from the world; and more uses for Acumen, including instruments that sharpen the player's sight.
-- **A genesis worth playing.** Worldbuilding with the power of the best sandbox games: feature stamps tied to the plates, erosion, drifting continents, direct climate acts and an eon history the player can still shape.
+- **A genesis worth playing.** Worldbuilding with the power of the best sandbox games: plateaus, inland seas and volcanic chains, erosion over running time, ice and current controls, and choices about first landfall and extinction.
 - **More capabilities to see.** [Capabilities You Can See](docs/sprints/capabilities-you-can-see.md) made fourteen visible, gained in any order. Still to come: writing and records, mills, aqueducts and harbour works; smoke over kilns and forges; boats that change shape with what a people knows; and a Great People calling for each capability.
 
 ## 2. Give players a reason to return
@@ -27,7 +27,7 @@ The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findi
 
 ## 3. Extend planetary history
 
-- Let continents move over deep time. The plates are an editable map today: their edges rework the land in Part 1 and set Part 2's volcanoes and earthquakes, but no plate drifts. This is part of a fuller genesis (section 1).
+- Let continents drift continuously as geological time runs. Preserve narrow straits, island chains and mountain passes through repeated motion. This is part of a fuller genesis (section 1).
 - Link clouds and volcanic aerosols back to climate when their modeled effects are clear and testable.
 - Give the eon film more milestones when the simulation can show their causes, including complex life, climate shifts and mass extinctions.
 - Develop multicellular life and evolution that respond to changing conditions. Keep scientific facts and deliberate simplifications clear.

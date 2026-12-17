@@ -1,4 +1,4 @@
-# The hard world's film captures (--film-shots=<dir> --world=<earth|winter|arid|volcanic|locked>):
+# The hard world's film captures (--film-shots=<dir> --world=<earth|winter|arid|volcanic|locked|genesis>):
 # a contrasting world is built, committed with the eons' own pick for the start, and its film
 # is captured at the end of each beat with the interface as the player sees it, then on its
 # closing summary. Prints what the film dwells on (each beat's hardship, score, place and cause),
@@ -70,6 +70,12 @@ func run(main_node: Node, out_dir: String, world: String) -> void:
 	dir = out_dir
 	DirAccess.make_dir_recursive_absolute(dir)
 	Game.set_setting("attention", 0)
+	if world == "genesis":
+		await _genesis()
+		return
+	if world == "glaciation":
+		await _glaciation()
+		return
 	var presets: Dictionary = WORLDS.get(world, {})
 	main.new_planet({"seed": 1, "start_mode": "seeded", "presets": presets})
 	await tree.create_timer(2.0).timeout
@@ -108,3 +114,131 @@ func run(main_node: Node, out_dir: String, world: String) -> void:
 	await tree.create_timer(RegionView.BLEND_S + 0.8).timeout
 	await _shot("%s_summary" % world, 20)
 	print("film shots done: ", world)
+
+
+# A blank sea, a continent and a closing plate boundary. Compare the
+# same view before the stamp and after several million years of uplift.
+func _genesis() -> void:
+	main._autosave.stop()
+	var serial: int = main.state.planet_serial
+	main.new_planet({"seed": 1, "start_mode": "blank", "params": {"ocean_level_m": 1000.0}, "developer_mode": true})
+	if not await _wait_for(func(): return main.state.get("planet_serial", serial) != serial and not main.state.busy):
+		push_error("Blank world did not load")
+		return
+	main.set_paused(true)
+	# Put the cut well inside one large plate, away from existing seams.
+	var at := Vector3.ZERO
+	var largest := 0.0
+	for plate in main.plate_info.plates:
+		if absf(plate.direction.y) < 0.65 and plate.share > largest:
+			at = plate.direction
+			largest = plate.share
+	if at == Vector3.ZERO:
+		push_error("No low-latitude plate")
+		return
+	var east := Vector3.UP.cross(at).normalized()
+	var north := at.cross(east)
+	main.rig.set_view(atan2(at.x, at.z), asin(at.y), 2.65)
+	main.sun_hold = (at - east * 0.75 + north * 0.3).normalized()
+	main.ui._show_section(0)
+	main.set_overlay(0)
+	await _shot("blank")
+	for dab in [Vector3(-0.4, 0.08, 1900), Vector3(-0.21, 0.16, 2500), Vector3(0.05, 0, 2850),
+			Vector3(0.33, -0.1, 2100), Vector3(0.46, -0.27, 1550), Vector3(-0.12, -0.25, 1670),
+			Vector3(0.02, 0.32, 1300), Vector3(0.43, 0.21, 1050)]:
+		main.sim.brush(0, (at + east * dab.x + north * dab.y).normalized(), dab.z, 1900.0)
+	await tree.create_timer(2.0).timeout
+	await _survey_shot("before")
+	var plates: int = main.plate_info.plates.size()
+	main.ui._show_section(3)
+	main.set_act(main.PLATE_ACT + main.PLATE_RANGE)
+	var axis := (east - north * 0.37).normalized()
+	main.sim.edit_plates(main.PLATE_RANGE, (at - axis * 0.12).normalized(),
+		(at + axis * 0.12).normalized(), main.plate_rate_mm)
+	if not await _wait_for(func(): return main.plate_info.plates.size() > plates, 10.0):
+		push_error("Range failed: " + str(main.state.plate_refusal))
+		return
+	await _shot("range")
+	main.set_act(0)
+	main.ui._show_section(0)
+	main.set_overlay(0)
+	main.set_speed(10)
+	main.set_paused(false)
+	var start: float = main.state.time_years
+	if not await _wait_for(func(): return main.state.time_years >= start + 4.0e6, 90.0):
+		push_error("Uplift did not finish")
+		return
+	main.set_paused(true)
+	await tree.create_timer(1.0).timeout
+	await _survey_shot("after")
+	for pulse in [[main.ERODE, "eroded"], [main.DRIFT, "drifted"]]:
+		var count: int = main.state.undo_count
+		var start_ms := Time.get_ticks_msec()
+		main.geological_pulse(pulse[0])
+		if not await _wait_for(func(): return main.state.undo_count > count, 30.0):
+			push_error("No change after " + str(pulse[1]))
+			return
+		print(pulse[1], " command to snapshot ms ", Time.get_ticks_msec() - start_ms)
+		await _survey_shot(pulse[1])
+	main.begin_age_of_life()
+	if not await _wait_for(func(): return main.film.playing, 60.0):
+		push_error("Could not commit the new land")
+		return
+	main.film.t = float(main.film._starts[4]) - 0.6
+	if not await _wait_for(func(): return main.film._at_refuge, 5.0):
+		push_error("No refuge on this world")
+		return
+	await tree.create_timer(0.5).timeout
+	await _shot("refuge")
+	main.film._refuge_row.get_child(0).pressed.emit()
+	if not await _wait_for(func(): return not main.state.eon.has("refuge"), 10.0):
+		push_error("Refuge did not resolve")
+		return
+	await _shot("sheltered")
+	print(main.state.eon.milestones[3].cause)
+	main.film.toggle_pause()
+	main.film.t = float(main.film._starts.back())
+	if await _wait_for(func(): return main.film._at_herd, 3.0):
+		await _shot("migration")
+		main.film._refuge_row.get_child(0).pressed.emit()
+		await _wait_for(func(): return not main.state.eon.has("herd"), 5.0)
+		await _shot("passage")
+	main.film.skip()
+	await tree.create_timer(1.0).timeout
+	await _shot("inheritance")
+
+
+func _glaciation() -> void:
+	main.new_planet({"seed": 40, "start_mode": "seeded", "presets": {}, "grid_level": 5, "climate_level": 3})
+	if not await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", false), 120.0):
+		push_error("Glaciation world did not load")
+		return
+	main.begin_age_of_life()
+	if not await _wait_for(func(): return main.film.playing, 120.0):
+		push_error("Glaciation world could not commit")
+		return
+	main.film._close_refuge()
+	main.film.t = float(main.film._starts.back())
+	main.film.paused = false
+	if not await _wait_for(func(): return main.film._at_glaciation, 20.0):
+		push_error("No glacial crossing offered")
+		return
+	await _shot("glaciation")
+	main.film._cross_glaciation()
+	if not await _wait_for(func(): return not main.state.eon.has("glaciation"), 20.0):
+		push_error("Glacial crossing did not resolve")
+		return
+	await _shot("crossed")
+	main.film.toggle_pause()
+	if not await _wait_for(func(): return main.film._at_herd, 20.0):
+		push_error("The next chapter did not appear")
+		return
+	main.film.skip()
+	await _shot("inheritance")
+
+
+func _survey_shot(label: String) -> void:
+	await _shot(label)
+	print(label, " at ", main.state.time_years, " years")
+	for reading in main.state.hardships.readings:
+		print(reading.name, " ", reading.score)

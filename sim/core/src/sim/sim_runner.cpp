@@ -187,6 +187,12 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->pressure_before_bar = sim.eon().pressure_before_bar;
     s->pressure_after_bar = sim.eon().pressure_after_bar;
     s->milestones = sim.eon().milestones;
+    s->refuge = sim.refuge();
+    s->herd_range = sim.herd_range();
+    s->glacial_kind = sim.glacial_kind();
+    s->glacial_from = sim.glacial_from();
+    s->glacial_to = sim.glacial_to();
+    s->glacial_shelf = sim.glacial_shelf();
     s->film = sim.eon().film;
     s->seeds = sim.eon().seeds;
     s->species = sim.species();

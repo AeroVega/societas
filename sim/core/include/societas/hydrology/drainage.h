@@ -113,6 +113,10 @@ Drainage build_drainage(const HexGrid &grid, const std::vector<float> &elevation
                         const std::vector<float> &normal_temp_c, const std::vector<float> &normal_rain_mm,
                         double radius_km, const std::vector<Diversion> &diversions = {});
 
+// One erosion pulse. Transport sediment by volume along the existing rivers.
+void erode_land(const HexGrid &grid, const Drainage &d, const std::vector<float> &temperature,
+                std::vector<float> &height, double sea_m, double max_height_m);
+
 // Every cell upstream of `cell` (itself included), in no particular order.
 std::vector<int32_t> catchment(const Drainage &d, int cell, size_t limit = 400000);
 
