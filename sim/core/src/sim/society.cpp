@@ -940,7 +940,7 @@ void Society::save_body(ByteWriter &w) const {
 
 bool Society::load(ByteReader &r, int cells) {
     std::string error;
-    return load_body(r, cells, false) && load_appendix(r, cells, UINT32_MAX, false, error);
+    return load_body(r, cells, economy::GoodsLayout::All) && load_appendix(r, cells, UINT32_MAX, false, error);
 }
 
 bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool before_people, std::string &error) {
@@ -1016,7 +1016,7 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
     return true;
 }
 
-bool Society::load_body(ByteReader &r, int cells, bool legacy) {
+bool Society::load_body(ByteReader &r, int cells, economy::GoodsLayout layout) {
     uint32_t n = 0;
     uint8_t cult = 0, run = 0;
     int32_t att = 0;
@@ -1028,7 +1028,7 @@ bool Society::load_body(ByteReader &r, int cells, bool legacy) {
     if (!r.get(n) || n > static_cast<uint32_t>(std::max(cells, 0))) return false;
     groups.resize(n);
     for (size_t i = 0; i < groups.size(); ++i)
-        if (!groups[i].load(r, cells, legacy) || (i > 0 && groups[i].id <= groups[i - 1].id)) return false;
+        if (!groups[i].load(r, cells, layout) || (i > 0 && groups[i].id <= groups[i - 1].id)) return false;
     finds.clear();
     if (!r.get(next_group) || !get_finite(r, known_km) || known_km < 0.0 || (!groups.empty() && groups.back().id >= next_group))
         return false;
@@ -2255,6 +2255,8 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     carry_culture(from, g);   // knowledge travels: habits go with them, works stay behind
     g.tamed = from.tamed;     // Living Resources: seed and animals go with them
     g.ills = from.ills;       // and the herd sicknesses they have come through
+    g.among = from.among;     // their years among keepers
+    g.ill_ago = from.ill_ago; // and how long since each sickness went round
     g.adapt = from.adapt;     // and their kinds as bred for their land
     build_above_flood(x, g);  // sprint 8: where their people remember a flood, above the flood line from the start
     if (s.flame.active() && s.flame.index(from.id) >= 0)

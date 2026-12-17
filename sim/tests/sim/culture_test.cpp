@@ -255,7 +255,11 @@ TEST_CASE("farmers beside herders work out the plough; farmers with no herds nea
     REQUIRE(s.group(lone)->way == Way::Farming);
     run_years(s, w, sp, 40);
     CHECK(uses_of(s, 0, kPlough) >= 1);
-    CHECK(!knows_of(s, 1, kPlough));
+    // The lone farmers never work it out themselves: no oxen near. Since wool became its own
+    // good, the herders sell them wool over the farmers' link, and they may hear of it that way.
+    const Group *lg = s.group(lone);
+    REQUIRE(lg != nullptr);
+    CHECK((!lg->culture.knows(kPlough) || lg->culture.from[kPlough] == 0));
     const RecordEntry *e = culture_entry(s, "take up the plough");
     REQUIRE(e != nullptr);
     CHECK(e->people == 0);

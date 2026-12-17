@@ -136,7 +136,9 @@ double survival_capacity(const Group &g) {
 
 double survival_need(const Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
     const Survival &h = g.survival;
-    const double protection = (h.home == Home::Village ? 0.60 : h.insulated ? 0.44 : 0.12) + (h.fire ? 0.23 : 0.0);
+    // Wool clothes keep out more of the cold (economy.h, kWoolWarmth).
+    const double protection = (h.home == Home::Village ? 0.60 : h.insulated ? 0.44 : 0.12) + (h.fire ? 0.23 : 0.0) +
+                              economy::kWoolWarmth * g.econ.wool_met * (g.econ.year.used[economy::kWool] + g.econ.last.used[economy::kWool] > 0.0 ? 1.0 : 0.0);
     return 1.0 + 0.32 * cold(y, w, sy) * (1.0 - protection);
 }
 

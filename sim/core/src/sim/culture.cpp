@@ -385,6 +385,7 @@ double pottery_spoil(const Group &g) { return 1.0 - kPotterySpoil * g.culture.us
 double timber_tools(const Group &g) { return 1.0 + kCopperTimber * metal(g, kCopperWork) + kIronTimber * metal(g, kIronWork); }
 double needs_timber(const Group &g) { return 1.0 - kMasonryTimber * g.culture.use[kMasonry]; }
 double needs_fiber(const Group &g) { return 1.0 - kWeavingFiber * g.culture.use[kWeaving]; }
+double weavers(const Group &g) { return g.culture.use[kWeaving]; }
 
 double cart_share(const Society &s, const TradeLink &l) {
     const Group *a = s.group(l.a), *b = s.group(l.b);

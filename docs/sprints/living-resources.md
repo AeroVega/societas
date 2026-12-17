@@ -331,8 +331,8 @@ Older saves load without the section, and the old-save grant above applies. `sim
 
 ## Left for later
 
-- **Wool is not counted.** A herd gives no fibre (see the second part, and the options in the third).
-- **Sickness rises only from herds.** Crowd sickness from wild animals, and sickness that arises from other causes, are not modelled. Being seasoned never fades, even in a small place cut off for generations.
+- **Wool is not counted.** A herd gives no fibre (see the second part, and the options in the third). Done in the fourth part: wool is its own good.
+- **Sickness rises only from herds.** Crowd sickness from wild animals, and sickness that arises from other causes, are not modelled. Being seasoned never fades, even in a small place cut off for generations. (The fourth part lets it fade where a sickness dies out.)
 - **Only temperature adapts.** Rain tolerance, day length and soil don't.
 - **`X` switches only between plant and herd.** The plan chooses the kind. Letting the player choose a kind would need a picker in the dock.
 - **Carrying losses don't tell kinds apart.** A load of root crop loses as much on the road as a load of grain.
@@ -495,4 +495,90 @@ Twenty years from the planetwide save at year 1300, alternately with the second 
 - **Bindings:** `sim_core.cpp`, `sim_internal.h` (`fibre_crop`, `bred`, each economy's `grain_in` and `livestock_in`).
 - **Game:** `trade_view.gd` (the panel's living lines, goods by kind), `society_view.gd`, `tests/flow_test.gd`.
 - **Tests:** `living_test.cpp`, `society_test.cpp`, the near-life fixture.
+- **Docs:** this report, architecture, roadmap, design notes.
+
+## Fourth part: wool, and sickness by contact
+
+Asked for after the third part was committed (`15ab380`): "Treat wool as its own good, traded separately from plant fibre, which would allow a wool trade, like medieval England", and "base the toll on contact: a village counts as exposed if it has traded or neighboured with keepers for generations; let immunity fade in small, cut-off places, where a crowd disease can't keep circulating." Built on `15ab380`, not committed.
+
+### The player experience
+
+- **Wool is a good of its own.** A herding or farming village whose herd is the hill flock shears wool (the cold-country herd gives half as much; the great grazer none). People of cold lands want it to keep warm, and a town of weavers wants it at any climate. Flock country can live by selling wool: a village whose flocks thrive can turn its hands to wool, and the record tells of it ("Their flocks thrive and give good wool"). Wool goes along its own routes, coloured with timber and fibre in the trade view. A village's panel says "Makes wool (hill flock)". Wool clothes keep out more of the cold, so a cold village with wool needs a little less food in winter.
+- **Exposure comes from contact.** A village has lived with a herd's lesser ills, and loses a twentieth rather than a quarter to its sickness, if it keeps that herd or has traded or neighboured with keepers of it for 50 years. Before, every village of a people that kept the herd anywhere counted as exposed.
+- **Immunity fades where a sickness dies out.** A herd's sickness keeps going round only among 300,000 or more people joined by trade and neighbourhood. In a smaller or cut-off place it dies out after the outbreak. After 20 years it can strike again, and it kills the share of the place born since it last came (everyone after 60 years). The record tells of a return ("The great grazer's sickness returns to the Isle: after 65 years without it…").
+- **The place panel** says whether a sickness goes round among them, how many years ago they came through it, whether those born since have no defence, and which herds they have long lived among without keeping.
+
+### Rules
+
+- **Wool** (`economy::kWool`, between the minerals and wild food; `is_mineral` now names the minerals):
+  - **Made:** `make_rate` gives `kWoolMake (8) × living::wool_factor`: the herd the village lives by (`herd_of`, from the kinds it holds), `wool_yield` (hill flock 1, cold-country herd 0.5) times `fit_share` of its fit. Foragers make none. The off-season's hands and the specialty work it like salt, timber and fibre.
+  - **Wanted:** `wool_need` = `kNeedWool (0.25) × cold` + `kWoolCloth (0.15) × weavers` in a town or larger, where `cold` runs from 0 at 18 °C mean to 1 at 4 °C. A village keeps and sells wool by this want, not by a flat need.
+  - **Specialty:** `kWoolRef = 5`; a village whose wool rate is 1.25 times that can specialise, as with fibre.
+  - **Spoils** 5% a year; carried like fibre.
+  - **Warmth:** `survival_need`'s protection rises by `kWoolWarmth (0.12) × wool_met` where they have wool in use.
+  - **Met:** `GroupEconomy::wool_met`, 1 where none is wanted.
+- **Exposure** (`living::exposed`): a village keeps the herd, or `Group::among` for it is at least `kExposedYears (50)`. Every `kSickStep (5)` years `among` rises by 5 while the village keeps the herd, or an open trade link or a place within 200 km does, and falls by 5 otherwise (0 to 255).
+- **Persistence** (`reckon_sickness`, every 5 years at the start of the sickness pass): places joined by trade links, or (for bands and herders' camps, which keep no links) by lying within 200 km, form one body. Where a body holds `kEndemicPeople (300,000)` and the sickness goes round in any of its places, its places that came through it within `kSickReturn (20)` years stay seasoned (`Group::ill_ago` = 0). Elsewhere `ill_ago` grows by 5.
+- **Spread and rise** now start only from places where the sickness goes round (`ill_ago` 0) and reach only places open to it: never struck, or struck at least 20 years ago (`living::open_to`).
+- **Toll:** keeper's or stranger's share × plague crowding × `living::unguarded` (`min(1, ill_ago / 60)` for a place that came through it, 1 otherwise), at most half.
+- **Told:** a people's first meeting with a sickness as before; a return when it strikes a people among none of whose places it goes round.
+
+### Facts and bends
+
+- **Facts:** wool was England's chief export from the 13th to the 15th century, shipped through the Calais staple to the looms of Flanders and Italy (Power 1941). Measles needs roughly 250,000 to 500,000 connected people to persist (Bartlett 1957; Black 1966). The Faroe Islands went 65 years without measles; in 1846 it struck about 6,100 of their 7,800 people, sparing the old who had had it in 1781 (Panum 1847).
+- **Bends:**
+  - every flock gives wool, and cloth is folded into what wool meets;
+  - a village shears only the herd it lives by: a farming village whose best herd is the great grazer shears none, even if it holds the flock;
+  - a place's immunity is one cohort that fades evenly;
+  - contact and persistence are reckoned every five years, and a sickness goes round a place it strikes until the next reckoning;
+  - settled places join a body only by trade links (a link joins villages whose reaches meet, so neighbours at peace are joined).
+
+### The save
+
+Version 39. Each ledger and town flow holds wool; each village's economy holds `wool_met`; the living section holds each group's `among` and `ill_ago` (three bytes each). Older saves load with no wool (`economy::GoodsLayout`, which replaces the old `legacy` flag), each sickness they came through going round, and exposure as the old rule judged it (255 years among a herd its people keeps). The near-life fixture was rewritten at version 39.
+
+### The runs
+
+To year 1500 (`"living resources over a long game (diagnostic)"`, which now also prints wool and where each sickness goes round):
+
+| Seed | People (third part) | Herd sickness dead (third part) | Where it goes round | Wool |
+| --- | --- | --- | --- | --- |
+| 22 | 14,531,553 (14,402,965) | great grazer 38,954 (11,784); hill flock 39,119 (16,614) | every one of 3,455 places; 3,414 exposed to the flock, 2,060 keep it | 125 places shear it, 14 live by selling it; 810 open routes (3 by sea, the longest 1,795 km) carried 5,307 last year; wool needs met 0.02 where wanted |
+| 9 | 10,499,813 (10,648,332) | cold-country herd 2,962,254 (596,141) | 2,418 of 2,420 places; 2 where it died out long enough to strike again; 1,631 exposed, 1,394 keep it | 795 places shear it for themselves; no routes; needs met 0.22 |
+| 1 | 9,605,589 (9,605,589) | none: no herds | – | none: no flock |
+
+On seed 9 the cold-country herd was first tamed far from most villages and its sickness rose in year 1298, a few years later, so most places had not lived near keepers for 50 years: they met it as strangers. Under the old rule every village of the keeping people counted as exposed. The default worlds are one connected body by the time any sickness rises, so no return happened in these runs; returns come to small, cut-off places (the new test shows one).
+
+### Timing
+
+Twenty years from a seed-22 save at year 1300 (written by the third part's build), alternately: the third part 315.4, 314.0, 315.0 and 319.6 ms a year; this part 330.2, 331.1, 341.0 and 329.6. That is about 15 ms (5%) more. With temporary switches, wool's want and trade made about 12 ms of it and the five-yearly reckoning about 2 to 3. One optimisation round (computing the wool rate only where wool is wanted) gave no measurable gain and was reverted; a cheap early-out for villages that hold no woolly herd was kept. On the planetwide seed-1 save (no herds): 217.3 and 240.9 against 225.6 and 224.3, within noise. The cost is reported for the owner to decide.
+
+### Checks
+
+- **Native suite** (`build/sim_tests.exe`, run alone):
+  - **First run:** 442 of 446. Failures:
+    - `culture_test` "farmers beside herders work out the plough" (line 258): the herders' wool route to the far farming people runs over a link, and trade over a link speeds hearing, so they hear of the plough;
+    - "the memory … replay the same" and "a short mountain crossing" (saves continue differently): wool read `Group::herd`, which is derived and not saved. Fix: wool comes from `herd_of` on the kinds held;
+    - "Steered weather" (seed 1's scripted opening): seed 1's second village, a farming village at 14.4 °C that holds the hill flock, shears wool for warmth from season 15, and the history moves.
+  - **Fixes to tests:** the culture check now asserts what its title says, that the far farmers never work out the plough themselves (if they know it, they heard it from the first people). The steered-weather scenario was re-pinned to the villages that now play the same roles, as Capabilities You Can See did before: the river Lilada's rain spares is Paidavai's (group 2), the dry plain is still Davaikish (8), and the turned storm falls on Deilaita (7). Its checks are unchanged. The sickness tests' sources were made places where it keeps going round (it now dies out in a small, isolated town).
+  - **Second run:** stopped at `trade_test` (two failures, then a `REQUIRE` in "the timber shore learns to sail"): a version that sheared any woolly kind held made the test villages (which hold every herd) spend their off-season hands on wool, and the cold timber shore met only 0.30 of its fibre need. Fix: a village shears only the herd it lives by.
+  - **Third run** (final rules): 446 of 446, 62 skipped, 3,093,693 assertions. Since then only the early-out for villages with no woolly herd was added, which cannot change a result; `living_test`, `culture_test`, `trade_test` and `memory_test` pass on the final code (58 of 58).
+- **New and changed tests** in `living_test.cpp`:
+  - wool: the hill flock's wool, the cold-country herd's half, none from the great grazer or foragers, wool not fibre; the want of the cold and of a weaving town; a wool route from herders to farmers who keep none;
+  - exposure: neighbours and trade partners of keepers are exposed after 50 years, not after 45, a place out of touch never, and exposure fades once the keepers stop keeping;
+  - persistence: among 350,000 joined keepers the sickness never dies out; in a small pair of villages and on an isle it does; it returns after 30 years to the pair, killing the share born since, and after 65 years to the isle, killing as among strangers, and the record tells of the return;
+  - the herd sickness test now crowds the keepers after 60 years beside the farmers and opens the trade link to the strangers after the rise;
+  - the save round trip carries `among`, `ill_ago`, wool stock and `wool_met`.
+- **Old saves:** the planetwide seed-1 save from Dec 12 loads and runs on this build.
+- **Smoke and flow test** (`tools/smoke-test.ps1 -NoBuild`, final DLL):
+  - **First try:** 2 failures: two flow checks counted fifteen goods. They now count sixteen.
+  - **Final:** passed, 529 checks, including the panel's new sickness lines.
+- **Not done:** no screenshot and no playtest.
+
+### Changed files
+
+- **Core:** `economy.h` and `.cpp` (wool, `GoodsLayout`, `wool_need`), `living.h` and `.cpp` (`wool_factor`, exposure, persistence, the sickness pass and its telling, the save), `people.h` (`among`, `ill_ago`), `people.cpp`, `society.h` and `.cpp` (the layout; founding copies `among` and `ill_ago`), `simulation.h` and `.cpp` (version 39), `culture.cpp` (`weavers`), `survival.cpp` (warmth), `geology.cpp` (`is_mineral`), `society_internal.h`.
+- **Bindings:** `sim_core.cpp`, `sim_internal.h` (`wool_met`, `ill_ago`, `exposed`).
+- **Game:** `trade_view.gd` (wool's colour and word, the panel's sickness lines), `palette.gd` and `globe_common.gdshaderinc` (sixteen goods), `tests/flow_test.gd`.
+- **Tests:** `living_test.cpp`, `culture_test.cpp`, `society_test.cpp`, the near-life fixture.
 - **Docs:** this report, architecture, roadmap, design notes.

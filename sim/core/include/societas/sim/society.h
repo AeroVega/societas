@@ -828,7 +828,7 @@ struct Society {
     bool load(ByteReader &r, int cells);
     // Game files put climate, plates and the command log between these two sections.
     void save_body(ByteWriter &w) const;
-    bool load_body(ByteReader &r, int cells, bool legacy);
+    bool load_body(ByteReader &r, int cells, economy::GoodsLayout layout);
     bool load_appendix(ByteReader &r, int cells, uint32_t version, bool before_people, std::string &error);
 };
 

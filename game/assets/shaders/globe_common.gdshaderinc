@@ -75,7 +75,7 @@ uniform vec4 society_ramp[5];
 uniform vec4 society_kinds[16];
 uniform vec4 people_colors[12];
 uniform vec4 society_land = vec4(0.34, 0.34, 0.33, 1.0);
-uniform int good_kind_of[15];
+uniform int good_kind_of[16];
 // Capabilities You Can See: SimCore.knowledge_map (RG the year it arrived + 1 as 16 bits, 0 not
 // yet; B where a place had it first) and the span: the first year, now, years between front lines.
 uniform sampler2D knowledge_map : filter_nearest, repeat_enable;
@@ -655,7 +655,7 @@ vec3 society_colour(float land, vec3 up) {
 	} else if (view == 3) {
 		// Trade: goods carried through the cell; brighter the more, tinted by the good most carried.
 		if (px.r > 0.0) {
-			int good = clamp(int(px.g * 255.0 + 0.5) - 1, 0, 14);
+			int good = clamp(int(px.g * 255.0 + 0.5) - 1, 0, 15);
 			vec3 tint = society_kinds[clamp(good_kind_of[good], 0, 4)].rgb;
 			k = mix(society_ramp_at(px.r), tint, 0.55);
 			if (px.b > 0.5) k = mix(k, vec3(0.55, 0.80, 1.0), 0.25);

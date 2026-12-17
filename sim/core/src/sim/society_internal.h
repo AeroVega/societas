@@ -167,7 +167,9 @@ void econ_crafts(Ctx &x, Group &g);
 void econ_split(Group &from, Group &to, double share);
 double timber_store_factor(const Group &g);
 double timber_growth_factor(const Group &g);
-// `g` (optional): the village making it, whose fibre plants and wool add to the land's fibre (living.h).
+// Wool wanted a person a year: for warmth in a cold land, and by a town's weavers (economy.h).
+double wool_need(const Group &g, const LandYield &y);
+// `g` (optional): the village making it, whose fibre plants add to the land's fibre and whose flock gives wool (living.h).
 double make_rate(SocietyWorld &world, int cell, int good, const Group *g = nullptr);
 bool makes_well(SocietyWorld &world, int cell, int good, const Group *g = nullptr);
 int specialty_of(SocietyWorld &world, int cell, const std::array<double, economy::kKinds> &asked, const Group *g = nullptr);
@@ -191,6 +193,7 @@ double pottery_spoil(const Group &g);                      // grain's and wild f
 double timber_tools(const Group &g);                       // home timber made, relative (copper and iron working)
 double needs_timber(const Group &g);                       // timber needed, relative (masonry)
 double needs_fiber(const Group &g);                        // fibre needed, relative (weaving)
+double weavers(const Group &g);                            // how fully they weave, 0 to 1
 double cart_share(const Society &s, const TradeLink &l);   // how fully both ends of a link cart their loads, 0 to 1
 void sync_roads(Society &s, SocietyWorld &world);          // the world's road cells follow the society's roads
 const std::vector<uint16_t> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there

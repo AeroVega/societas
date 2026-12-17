@@ -740,9 +740,12 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
 }
 
 // Capabilities You Can See changed this history: the river Lilada's rain spares
-// is now Keivailaim's (group 5), the dry plain that gains is Davaikish (8), and
-// the turned storm falls on the lake shore of Deilaita (9).
-TEST_CASE("Steered weather: rain at Lilada can spare the river at Keivailaim") {
+// was Keivailaim's (group 5), and the turned storm fell on the lake shore of
+// Deilaita (9). Wool as its own good changed it again (a farming village that
+// keeps the hill flock shears it from season 15): the river is now Paidavai's
+// (group 2), the dry plain that gains is still Davaikish (8), and the turned
+// storm falls on the river valley of Deilaita (7).
+TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
     Simulation sim;
     committed(sim);
     for (int i = 0; i < 800; ++i) sim.apply(Command::of(CommandType::NextSeason));
@@ -754,9 +757,9 @@ TEST_CASE("Steered weather: rain at Lilada can spare the river at Keivailaim") {
     const auto start = sim.save();
     const auto before = sim.state_hash();
     const auto typical = sim.preview_weather(WeatherTool::Rain, at);
-    CHECK(typical.river_group == 5);
+    CHECK(typical.river_group == 2);
     CHECK(typical.river_change < -0.03);
-    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 5);
+    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 2);
     CHECK(sim.state_hash() == before);
     for (int turn : {-1, 0, 1}) {
         Simulation branch;
@@ -772,10 +775,10 @@ TEST_CASE("Steered weather: rain at Lilada can spare the river at Keivailaim") {
             return 0.0;
         };
         CHECK(impact(8) > 50.0);
-        if (turn == 0) CHECK(impact(5) < -30.0);
-        else CHECK(impact(5) == 0.0);
-        if (turn == 1) CHECK(impact(9) < -30.0);
-        else CHECK(impact(9) == 0.0);
+        if (turn == 0) CHECK(impact(2) < -30.0);
+        else CHECK(impact(2) == 0.0);
+        if (turn == 1) CHECK(impact(7) < -30.0);
+        else CHECK(impact(7) == 0.0);
     }
 }
 

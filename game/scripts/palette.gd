@@ -82,9 +82,9 @@ const PEOPLE := [Color(0.95, 0.76, 0.31), Color(0.31, 0.77, 0.85), Color(0.84, 0
 # people uses with nothing to show is SOCIETY_LAND, unknown land and sea stay
 # as the knowledge layer draws them.
 const SOCIETY_LAND := Color(0.34, 0.34, 0.33)
-const GOOD_KINDS := ["food", "salt", "timber and fibre", "metals and ores", "guano"]
+const GOOD_KINDS := ["food", "salt", "timber, fibre and wool", "metals and ores", "guano"]
 # sim/economy.h's goods, in its order, by the kind the trade view colours them.
-const GOOD_KIND_OF := [0, 0, 0, 1, 2, 2, 3, 3, 4, 3, 3, 3, 3, 3, 0]
+const GOOD_KIND_OF := [0, 0, 0, 1, 2, 2, 3, 3, 4, 3, 3, 3, 3, 3, 2, 0]
 const SOCIETY := {
 	"population": {"ramp": [Color(0.42, 0.40, 0.36), Color(0.93, 0.86, 0.52), Color(0.95, 0.60, 0.25),
 		Color(0.80, 0.22, 0.20), Color(0.38, 0.08, 0.30)]},

@@ -18,8 +18,9 @@ extends Node3D
 
 const GOOD_COLOURS := [Color(0.97, 0.80, 0.36), Color(0.80, 0.56, 0.38), Color(0.56, 0.80, 0.96), Color(0.78, 0.76, 0.86),
 	Color(0.47, 0.72, 0.36), Color(0.78, 0.92, 0.46), Color("bc7751"), Color("a04b32"), Color("efe8c9"),
-	Color("7586a2"), Color("c6d6ec"), Color("ffc451"), Color("494546"), Color("e8dc43"), Color(0.7, 0.7, 0.7)]
+	Color("7586a2"), Color("c6d6ec"), Color("ffc451"), Color("494546"), Color("e8dc43"), Color("f2ead8"), Color(0.7, 0.7, 0.7)]
 const SEA := Color(0.80, 0.92, 1.0)
+const SICK_RETURN := 20  # sim living.h kSickReturn: years after which a sickness that died out can strike again
 const CLOSED := Color(0.75, 0.70, 0.66)
 const BOATS_MAX := 48
 const BOATS_ROUTE := 6
@@ -633,7 +634,7 @@ static func place_short(g: Dictionary) -> String:
 
 
 static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary) -> Dictionary:
-	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wild food"]))
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food"]))
 	var lines: Array = []
 	var open_routes: Array = []
 	var closed_routes: Array = []
@@ -714,6 +715,8 @@ static func good_word(goods: PackedStringArray, k: int, crop: int, herd: int) ->
 		return kind_name(crop)
 	if k == 1 and kind_name(herd) != "":
 		return "livestock (%s)" % kind_name(herd)
+	if String(goods[k]) == "wool" and kind_name(herd) != "":
+		return "wool (%s)" % kind_name(herd)
 	return String(goods[k])
 
 
@@ -739,13 +742,25 @@ static func living_lines(g: Dictionary) -> Array:
 		if k >= 0 and k < bred.size() and absf(bred[k]) > 0.0:
 			lines.append("Their %s is bred for land %s° %s than its wild kind" % [kind_name(k), str(snappedf(absf(bred[k]), 0.5)),
 				"colder" if bred[k] < 0.0 else "hotter"])
+	# Sickness by contact: each herd sickness goes round among them, came through lately, or died
+	# out long enough ago that those born since have no defence (sim living.h, kSickReturn).
 	var ills := int(g.get("ills", 0))
-	if ills != 0:
-		var sick: Array = []
-		for k in 16:
-			if (ills >> k) & 1:
-				sick.append("the %s's" % kind_name(k))
-		lines.append("Came through %s sickness: seasoned against it" % " and ".join(sick))
+	var ago: PackedInt32Array = g.get("ill_ago", PackedInt32Array())
+	for k in range(4, 7):
+		if not (ills >> k) & 1:
+			continue
+		var years := ago[k - 4] if k - 4 < ago.size() else 0
+		var when := "more than 250 years ago" if years >= 255 else "%d years ago" % years
+		if years == 0:
+			lines.append("The %s's sickness goes round among them: they are seasoned against it" % kind_name(k))
+		elif years < SICK_RETURN:
+			lines.append("Came through the %s's sickness %s: seasoned against it" % [kind_name(k), when])
+		else:
+			lines.append("Came through the %s's sickness %s: those born since have no defence" % [kind_name(k), when])
+	var exposed := int(g.get("exposed", 0))
+	for k in range(4, 7):
+		if (exposed >> k) & 1:
+			lines.append("Long among keepers of the %s: its sickness would strike them lightly" % kind_name(k))
 	return lines
 
 
@@ -753,7 +768,7 @@ static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) 
 	var ec: Dictionary = econ if not econ.is_empty() else g.get("econ", {})
 	if ec.is_empty():
 		return []
-	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wild food"]))
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food"]))
 	var made: PackedFloat64Array = ec.get("made", PackedFloat64Array())
 	var got: PackedFloat64Array = ec.get("in", PackedFloat64Array())
 	var sent: PackedFloat64Array = ec.get("out", PackedFloat64Array())

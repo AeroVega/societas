@@ -800,11 +800,11 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return int(main.state.get("speed_index", -1)) == speed_was, 3.0)
 	# Sprint 11: goods, routes and boats.
 	var so11: Dictionary = main.state["society"]
-	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 15 and so11.has("routes_key")
+	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 16 and so11.has("routes_key")
 		and main.sim.get_trade_routes() is Array, "the state carries the goods and a key to the routes, fetched on demand")
 	var g11: Dictionary = main.groups()[0]
 	var e11: Dictionary = main.sim.get_economy(int(g11["id"]))
-	_check((e11.get("made", PackedFloat64Array()) as PackedFloat64Array).size() == 15, "and what each village makes, uses and trades, on demand")
+	_check((e11.get("made", PackedFloat64Array()) as PackedFloat64Array).size() == 16, "and what each village makes, uses and trades, on demand")
 	_check(main.society_view.trade != null and main.society_view.trade.get_parent() == main.society_view, "trade is drawn with the people")
 	var sea_pair := {"a": 1, "b": 2, "open": true, "sea": true, "main_good": 4, "routes": [
 		{"from": 1, "to": 2, "good": 4, "open": true, "arrived_last": 1200.0, "delivered": 0.9, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0},
@@ -825,13 +825,16 @@ func _age_of_life() -> void:
 	_check(" | ".join(v11).contains("copper") and not " | ".join(v11).contains("iron"), "only traded ore appears")
 	# Living Resources: grain by its kind, what it lives by, how far it is bred, and the sicknesses it came through.
 	var k11 := TradeView.village_lines({"population": 1000.0, "crop": 2, "econ": {"made": made11, "in": in11, "out": out11, "grain_in": 1 << 3}}, so11)
-	var l11 := TradeView.living_lines({"way": 1, "crop": 2, "herd": 5, "fibre_crop": 8, "ills": 1 << 5,
+	var l11 := TradeView.living_lines({"way": 1, "crop": 2, "herd": 5, "fibre_crop": 8, "ills": (1 << 5) | (1 << 6),
+		"ill_ago": PackedInt32Array([0, 0, 65]), "exposed": 1 << 4,
 		"bred": PackedFloat32Array([0.0, 0.0, -1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])})
 	var kt11 := " | ".join(k11) + " | " + " | ".join(l11)
 	_check(String(k11[0]).begins_with("Makes timber, marsh grain") and kt11.contains("Gets grain (root crop)")
 		and kt11.contains("Grows the marsh grain; sows the hot-country fibre for cloth; keeps the great grazer")
 		and kt11.contains("Their marsh grain is bred for land 1.5° colder than its wild kind")
-		and kt11.contains("Came through the great grazer's sickness"),
+		and kt11.contains("The great grazer's sickness goes round among them")
+		and kt11.contains("Came through the cold-country herd's sickness 65 years ago: those born since have no defence")
+		and kt11.contains("Long among keepers of the hill flock"),
 		"a place's pointer names its crop, fibre and herd, its grain by kind, its breeding and its sicknesses: " + kt11)
 	main.toggle_chronicles()
 	await tree.process_frame

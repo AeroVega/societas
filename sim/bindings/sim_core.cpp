@@ -71,7 +71,17 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
     e[K.crop] = static_cast<int>(g.crop);
     e[K.herd] = static_cast<int>(g.herd);
     e[K.tamed] = static_cast<int>(g.tamed);
-    e[K.ills] = static_cast<int>(g.ills);  // the herd sicknesses its people have come through (bits by kind)
+    e[K.ills] = static_cast<int>(g.ills);  // the herd sicknesses it has come through (bits by kind)
+    if (g.ills) {  // years since each last went round there (by herd kind from the first animal; 0: it goes round now)
+        PackedInt32Array ago;
+        for (const uint8_t a : g.ill_ago) ago.push_back(a);
+        e[K.ill_ago] = ago;
+    }
+    // The herds it has long lived among without keeping them (bits by kind): their sicknesses would strike it lightly.
+    int exposed = 0;
+    for (int k = core::living::kFirstAnimal; k <= core::living::kColdHerd; ++k)
+        if (!((g.tamed >> k) & 1u) && core::living::exposed(g, k)) exposed |= 1 << k;
+    e[K.exposed] = exposed;
     e[K.fibre_crop] = static_cast<int>(g.fibre);  // the fibre plant it sows (-1: none)
     // How far each kind it holds is bred from its wild climate (C, below 0 for colder land), when any is.
     bool bred = false;
@@ -150,6 +160,7 @@ Dictionary town_activity_to_dict(const core::Group &g) {
     d[K.salt_met] = g.econ.salt_met;
     d[K.timber_met] = g.econ.timber_met;
     d[K.fiber_met] = g.econ.fiber_met;
+    d[K.wool_met] = g.econ.wool_met;
     put_flow_fields(d, g.econ);
     return d;
 }
@@ -1977,6 +1988,7 @@ Dictionary SimCore::get_economy(int group) const {
         ec["salt_met"] = g.econ.salt_met;
         ec["timber_met"] = g.econ.timber_met;
         ec["fiber_met"] = g.econ.fiber_met;
+        ec["wool_met"] = g.econ.wool_met;
         // Living Resources: the kinds of grain and livestock that come to them by open routes (bits by kind).
         int grain_in = 0, livestock_in = 0;
         for (const core::Route &r : s.society.routes) {

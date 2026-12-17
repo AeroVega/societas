@@ -63,6 +63,8 @@ struct StateKeys {
     K(fibre_crop);
     K(bred);
     K(ills);
+    K(ill_ago);
+    K(exposed);
     K(stores_years);
     K(food_year);
     K(ration_ahead);
@@ -110,6 +112,7 @@ struct StateKeys {
     K(salt_met);
     K(timber_met);
     K(fiber_met);
+    K(wool_met);
     K(imported_stock);
     K(season_made);
     K(season_used);

@@ -163,12 +163,21 @@ constexpr double kFollowReach = 4.0;     // the record counts places within this
 // Fibre. What a farming village makes a year per hand it gives to fibre
 // (economy::make_rate: wild fibre gives 1.5 to 11.5) rises by kFibreCrop times
 // its best fibre kind's yield and fit: flax and cotton fields gave far more
-// than nettle and bark. Bend: wool is not counted (a herd's fibre would make
-// every herding people a fibre trader; left for later).
+// than nettle and bark. Wool is its own good (economy::kWool), not fibre:
+// see wool_factor.
 // Facts: flax was sown in the Near East by 9000 years ago; cotton was
 // domesticated four times (the Indus, Africa, Mesoamerica and Peru). Bend: two
 // kinds stand for all fibre plants.
 constexpr double kFibreCrop = 6.0;
+
+// Wool: what a flock gives for each hand that shears and spins it, relative
+// to the hill flock's (sheep): the cold-country herd half (llama, alpaca, yak
+// and camel hair), the great grazer none.
+constexpr double wool_yield(int k) { return k == kHillFlock ? 1.0 : k == kColdHerd ? 0.5 : 0.0; }
+// The wool a herding or farming group's herd gives on its land, 0 to 1: the
+// herd it lives by (herd_of), its wool yield times its fit (0 for foragers,
+// or when its herd is the great grazer).
+double wool_factor(SocietyWorld &world, const Group &g);
 
 // Settling: those who move or settle weigh land by what the crops and herds
 // they hold, or find wild there, would feed it (settle_value), not by what the
@@ -183,15 +192,48 @@ constexpr double kFibreCrop = 6.0;
 // collapse owed much to the war, slavery and famine that came with conquest
 // (Jones 2003), and some crowd diseases came from wild animals, not herds.
 // Bends: one sickness per herd animal; it rises only where a place of
-// kSickCrowd keeps that herd, passes along trade and to neighbours, and leaves
-// each place it strikes, and those it founds, seasoned for good.
+// kSickCrowd keeps that herd, and passes along trade and to neighbours.
 constexpr double kSickCrowd = 2000.0;   // people in a place that keeps the herd before its sickness can rise there
 constexpr double kSickRise = 0.002;     // a year, in such a place
 constexpr double kSickTrade = 0.2;      // a year, along an open trade link from a seasoned end
 constexpr double kSickNeighbour = 0.08; // a year, from a seasoned place within kNeighbourKm
-constexpr double kSickKeeper = 0.05;    // the share it kills in a place whose people keep that herd anywhere (they lived with its lesser ills)
-constexpr double kSickStranger = 0.25;  // and of a people who never kept it: strangers to it lose five times as many
+constexpr double kSickKeeper = 0.05;    // the share it kills in a place exposed to that herd (they lived with its lesser ills)
+constexpr double kSickStranger = 0.25;  // and in a place that never was: strangers to it lose five times as many
 constexpr double kSickMaxShare = 0.5;   // never more than this share of a place
+
+// Sickness by contact (fourth part). Exposure: a place has lived with a herd's
+// lesser ills, and loses only kSickKeeper to its sickness, if it keeps that
+// herd itself or has traded or neighboured with keepers of it (an open trade
+// link, or a place within kNeighbourKm) for kExposedYears, about two
+// generations. Away from keepers, exposure fades as fast as it came.
+// Persistence: a crowd sickness keeps going round only among kEndemicPeople
+// or more people joined by trade and neighbourhood (measles needs roughly
+// 250,000 to 500,000: Bartlett 1957; Black 1966). There each generation meets
+// it as children, and the place stays seasoned. In a smaller or cut-off place
+// it dies out after the outbreak; children born after it have no defence, so
+// the place can be struck again once kSickReturn years have passed, losing
+// the share of its people born since (all of them after kSickMemory years).
+// The Faroe Islands went 65 years without measles; in 1846 it struck about
+// 6,100 of their 7,800 people, sparing only the old who had had it in 1781
+// (Panum 1847). Bends: a place's people are one age cohort's worth of
+// immunity, fading evenly; contact and persistence are reckoned every
+// kSickStep years, and a sickness goes round a place it strikes until the
+// next reckoning.
+constexpr double kExposedYears = 50.0;
+constexpr double kEndemicPeople = 300000.0;
+constexpr double kSickReturn = 20.0;
+constexpr double kSickMemory = 60.0;
+constexpr int kSickStep = 5;
+constexpr int kAgoNever = 255;  // Group::ill_ago's cap: long ago, or never
+inline size_t herd_slot(int k) { return static_cast<size_t>(k - kFirstAnimal); }
+// Whether a group is exposed to the herd `k` (keeps it, or long among keepers).
+bool exposed(const Group &g, int k);
+// Whether its sickness goes round there now, and whether it could strike there
+// (never met, or long enough ago that many are born since).
+bool going(const Group &g, int k);
+bool open_to(const Group &g, int k);
+// The share of a place with no defence against the herd `k`'s sickness, 0 to 1.
+double unguarded(const Group &g, int k);
 
 // A wild range: a native area, or one the player let a kind into.
 struct Range {

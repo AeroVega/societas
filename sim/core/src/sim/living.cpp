@@ -195,6 +195,8 @@ void State::save(ByteWriter &w, const std::vector<Group> &groups) const {
     for (const Group &g : groups) {
         w.put(g.tamed);
         w.put(g.ills);
+        for (const uint8_t v : g.among) w.put(v);    // version 39
+        for (const uint8_t v : g.ill_ago) w.put(v);
         // Version 38: each kind's strain, only those bred.
         uint16_t bred = 0;
         for (int k = 0; k < kKinds; ++k)
@@ -264,6 +266,14 @@ bool State::load(ByteReader &r, int cells, std::vector<Group> &groups, uint32_t 
         } else if (!r.get(g.tamed) || (g.tamed & ~kAll) || !r.get(g.ills) || (g.ills & ~kAnimals)) {
             return false;
         }
+        g.among.fill(0);
+        g.ill_ago.fill(0);  // before version 39: each sickness they came through still goes round among them
+        if (version >= 39) {
+            for (uint8_t &v : g.among)
+                if (!r.get(v)) return false;
+            for (uint8_t &v : g.ill_ago)
+                if (!r.get(v)) return false;
+        }
         if (version >= 38) {
             uint16_t bred = 0;
             if (!r.get(bred) || (bred & ~kAll)) return false;
@@ -274,6 +284,14 @@ bool State::load(ByteReader &r, int cells, std::vector<Group> &groups, uint32_t 
                 g.adapt[static_cast<size_t>(k)] = a;
             }
         }
+    }
+    if (version < 39) {
+        // Exposure as it was judged before: a place whose people keep a herd anywhere has lived with it.
+        std::unordered_map<int32_t, Bits> kept;
+        for (const Group &g : groups) kept[g.people] |= g.tamed & kAnimals;
+        for (Group &g : groups)
+            for (int k = kFirstAnimal; k <= kColdHerd; ++k)
+                if ((kept[g.people] >> k) & 1u) g.among[herd_slot(k)] = static_cast<uint8_t>(kAgoNever);
     }
     fibres_missing = v36 && placed;
     wild.clear();
@@ -507,6 +525,28 @@ bool draught(SocietyWorld &world, const Group &g) {
     return false;
 }
 
+bool exposed(const Group &g, int k) {
+    return is_animal(k) && (((g.tamed >> k) & 1u) || g.among[herd_slot(k)] >= kExposedYears);
+}
+bool going(const Group &g, int k) { return is_animal(k) && ((g.ills >> k) & 1u) && g.ill_ago[herd_slot(k)] == 0; }
+bool open_to(const Group &g, int k) {
+    return is_animal(k) && (!((g.ills >> k) & 1u) || g.ill_ago[herd_slot(k)] >= kSickReturn);
+}
+double unguarded(const Group &g, int k) {
+    if (!is_animal(k)) return 0.0;
+    return ((g.ills >> k) & 1u) ? std::min(1.0, g.ill_ago[herd_slot(k)] / kSickMemory) : 1.0;
+}
+
+double wool_factor(SocietyWorld &world, const Group &g) {
+    // The herd they live by, worked out from what they hold (saved), not Group::herd (derived
+    // each year and not saved): a loaded game shears as the running one did.
+    if (g.cell < 0 || g.way == Way::Foraging || !(g.tamed & (bit(kHillFlock) | bit(kColdHerd)))) return 0.0;
+    const int k = herd_of(world, g);
+    if (k < 0 || wool_yield(k) <= 0.0) return 0.0;
+    const double f = fit_for(world, &g, k, g.cell);
+    return f >= kUseFit ? wool_yield(k) * fit_share(f) : 0.0;
+}
+
 bool lives_by(const Group &g, int k) {
     return is_animal(k) ? g.way != Way::Foraging && g.herd == k : g.way == Way::Farming && g.crop == k;
 }
@@ -737,27 +777,17 @@ void tell_tamed(Ctx &x, const Group &g, int k, bool world_first, bool wild) {
 }
 
 // Herd sickness: a sickness from the kind `k`'s herds strikes these groups
-// this year; told once for the world (where it rose) and once for each people.
+// this year; told once for the world (where it rose), once for each people it
+// first reaches, and again each time it comes back to a people among whom it
+// had died out.
 struct Struck {
     size_t group;
     int kind;
-    bool rose;  // it rose here, among their own herds
+    bool rose;      // it rose here, among their own herds
+    int ago = living::kAgoNever;  // years since it last went round here (kAgoNever: never)
 };
 
-// The herds each people keeps anywhere (bits by kind), indexed by people id.
-std::vector<living::Bits> peoples_herds(const Society &s) {
-    std::vector<living::Bits> kept(static_cast<size_t>(std::max(s.next_people, 0)), 0);
-    for (const Group &g : s.groups)
-        if (g.people >= 0 && static_cast<size_t>(g.people) < kept.size()) kept[static_cast<size_t>(g.people)] |= g.tamed & living::kAnimals;
-    return kept;
-}
-
-bool keeps(const std::vector<living::Bits> &kept, const Group &g, int k) {
-    return (g.people >= 0 && static_cast<size_t>(g.people) < kept.size() && ((kept[static_cast<size_t>(g.people)] >> k) & 1u)) ||
-           ((g.tamed >> k) & 1u);
-}
-
-void tell_sickness(Ctx &x, const std::vector<Struck> &struck, const std::vector<double> &dead, const std::vector<living::Bits> &kept) {
+void tell_sickness(Ctx &x, const std::vector<Struck> &struck, const std::vector<double> &dead) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     living::State &st = s.living;
@@ -769,6 +799,7 @@ void tell_sickness(Ctx &x, const std::vector<Struck> &struck, const std::vector<
         int places = 0;
         size_t first = 0;
         bool rose = false;
+        int ago = 0;  // the longest it had been away from any of the places it strikes
     };
     std::vector<Told> told;
     for (size_t i = 0; i < struck.size(); ++i) {
@@ -778,12 +809,13 @@ void tell_sickness(Ctx &x, const std::vector<Struck> &struck, const std::vector<
         for (Told &o : told)
             if (o.people == g.people && o.kind == k.kind) t = &o;
         if (!t) {
-            told.push_back({g.people, k.kind, 0.0, 0, i, false});
+            told.push_back({g.people, k.kind, 0.0, 0, i, false, 0});
             t = &told.back();
         }
         t->dead += dead[i];
         ++t->places;
         t->rose = t->rose || k.rose;
+        if (k.ago != living::kAgoNever) t->ago = std::max(t->ago, k.ago);
     }
     for (const Told &t : told) {
         const Struck &k = struck[t.first];
@@ -791,12 +823,18 @@ void tell_sickness(Ctx &x, const std::vector<Struck> &struck, const std::vector<
         const living::Kind &kd = living::kind(t.kind);
         bool world_first = true;
         for (const living::FirstSick &f : st.sicknesses) world_first = world_first && f.kind != t.kind;
-        // Told once a people: the first year it reaches any of theirs (none is seasoned yet).
-        bool seen = false;
-        for (const Group &o : s.groups) seen = seen || (o.people == t.people && ((o.ills >> t.kind) & 1u));
+        // Told once a people when it first reaches any of theirs (none came through it
+        // before), and again when it comes back to them (it goes round none of theirs).
+        bool seen = false, round = false;
+        for (const Group &o : s.groups)
+            if (o.people == t.people) {
+                seen = seen || ((o.ills >> t.kind) & 1u);
+                round = round || living::going(o, t.kind);
+            }
         if (world_first) st.sicknesses.push_back({t.kind, g.cell, g.id, g.people, static_cast<float>(x.now), 0.0});
-        if (seen && !world_first) continue;
-        const bool keep = keeps(kept, g, t.kind);
+        if (!world_first && (round || (seen && t.ago <= 0))) continue;
+        const bool back = seen && !world_first;
+        const bool keep = living::exposed(g, t.kind);
         const std::string where = g.name.empty() ? g.place : g.name;
         RecordEntry e;
         e.years = x.now;
@@ -810,20 +848,28 @@ void tell_sickness(Ctx &x, const std::vector<Struck> &struck, const std::vector<
         e.has_before = e.has_after = true;
         e.before_people = after + t.dead;
         e.after_people = after;
+        const std::string more = t.places > 1 ? " and " + thousands(static_cast<double>(t.places - 1)) + " more of their places" : "";
         if (world_first) {
             e.title = std::string("A sickness from the ") + kd.name;
             e.text = "At " + where + ", crowded among the " + kd.name + " they keep, " + who(x, g.people) +
                      " fall sick of a fever their herds gave them. " + sentence(people_words(t.dead)) + " die.";
             e.cause = "Many people living close beside their herds: a sickness of the animals has learned to pass to people.";
             e.next = "Those who live through it are seasoned. It will travel along their trade and to their neighbours; those who "
-                     "never kept the " + std::string(kd.name) + " will lose far more.";
+                     "never lived near the " + std::string(kd.name) + " will lose far more. Where too few people live joined "
+                     "together, it will die out, and come back to children who never met it.";
+        } else if (back) {
+            e.title = std::string("The ") + kd.name + "'s sickness returns to " + who(x, g.people);
+            e.text = "After " + thousands(static_cast<double>(t.ago)) + (t.ago >= living::kAgoNever ? " years or more" : " years") +
+                     " without it, it comes back to " + where + more + ". " + sentence(people_words(t.dead)) + " die.";
+            e.cause = "Too few people live joined to them by trade and neighbourhood for it to keep going round: it died out "
+                      "among them, and those born since have no defence against it.";
+            e.next = "Those who live through it are seasoned again, until it dies out once more.";
         } else {
             e.title = std::string("The ") + kd.name + "'s sickness reaches " + who(x, g.people);
-            e.text = "It comes to " + where + (t.places > 1 ? " and " + thousands(static_cast<double>(t.places - 1)) + " more of their places" : "") +
-                     ". " + sentence(people_words(t.dead)) + " die.";
-            e.cause = keep ? "Their people keep the " + std::string(kd.name) + ", and have lived with its lesser ills."
-                           : "Their people have never kept the " + std::string(kd.name) + ": the sickness finds them strangers to it.";
-            e.next = "Those who live through it are seasoned against it.";
+            e.text = "It comes to " + where + more + ". " + sentence(people_words(t.dead)) + " die.";
+            e.cause = keep ? "They have long lived among keepers of the " + std::string(kd.name) + ", and with its lesser ills."
+                           : "They have never lived among the " + std::string(kd.name) + ": the sickness finds them strangers to it.";
+            e.next = "Those who live through it are seasoned against it while it goes round among them.";
         }
         s.add(e);
         news::Event ev;
@@ -843,29 +889,144 @@ void tell_sickness(Ctx &x, const std::vector<Struck> &struck, const std::vector<
             if (f.kind == struck[i].kind) f.dead += dead[i];
 }
 
+// Contact and persistence, every kSickStep years (living.h). Each place's
+// years among keepers of each herd grow while it keeps that herd or a trade
+// link or a place within kNeighbourKm does, and shrink otherwise. Places
+// joined by trade links or neighbourhood (a band or herders' camp keeps no
+// links, so it is joined to the places near it) make one body of people: a
+// sickness that goes round anywhere in a body of kEndemicPeople keeps going
+// round all its seasoned places (those where it went round within
+// kSickReturn years); elsewhere it dies out, and each year away adds to how
+// long ago it last went round.
+void reckon_sickness(Ctx &x) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    const size_t n = s.groups.size();
+    if (n == 0) return;
+    std::vector<size_t> up(n);
+    for (size_t i = 0; i < n; ++i) up[i] = i;
+    auto root = [&](size_t i) {
+        while (up[i] != i) i = up[i] = up[up[i]];
+        return i;
+    };
+    auto join = [&](size_t a, size_t b) {
+        a = root(a);
+        b = root(b);
+        if (a != b) up[std::max(a, b)] = std::min(a, b);
+    };
+    std::vector<living::Bits> met(n, 0);  // keepers' herds each place lived among, these years
+    for (size_t i = 0; i < n; ++i) met[i] = s.groups[i].tamed & living::kAnimals;
+    std::unordered_map<int32_t, size_t> index;
+    for (size_t i = 0; i < n; ++i) index[s.groups[i].id] = i;
+    for (const TradeLink &l : s.links) {
+        const auto ia = index.find(l.a), ib = index.find(l.b);
+        if (ia == index.end() || ib == index.end()) continue;
+        join(ia->second, ib->second);
+        met[ia->second] |= s.groups[ib->second].tamed & living::kAnimals;
+        met[ib->second] |= s.groups[ia->second].tamed & living::kAnimals;
+    }
+    // Neighbours: within kNeighbourKm each place meets the keepers' herds; bands
+    // and camps are joined to every place near them, and places on one cell to each other.
+    const GroupsByCell by_cell(s);
+    const double km = living::cell_km(world);
+    const int reach = std::max(1, static_cast<int>(std::ceil(living::kNeighbourKm / km)));
+    std::vector<int32_t> cells;
+    for (const auto &[c, i] : by_cell.at)
+        if (cells.empty() || cells.back() != c) cells.push_back(c);
+    for (const int32_t c : cells) {
+        const auto lo = std::lower_bound(by_cell.at.begin(), by_cell.at.end(), std::make_pair(c, int32_t{-1}));
+        auto hi = lo;
+        living::Bits here = 0;
+        bool roaming = false;
+        for (; hi != by_cell.at.end() && hi->first == c; ++hi) {
+            const Group &g = s.groups[static_cast<size_t>(hi->second)];
+            if (g.population <= 0.0) continue;
+            here |= g.tamed & living::kAnimals;
+            roaming = roaming || g.survival.mobile();
+            if (hi != lo) join(static_cast<size_t>(lo->second), static_cast<size_t>(hi->second));
+        }
+        if (!here && !roaming) continue;  // nothing to give the places near, and joined to them only by links
+        for (const int32_t c2 : world.rings(c, reach)) {
+            if (c2 == c || world.distance_km(c, c2) > living::kNeighbourKm) continue;
+            for (auto it = std::lower_bound(by_cell.at.begin(), by_cell.at.end(), std::make_pair(c2, int32_t{-1}));
+                 it != by_cell.at.end() && it->first == c2; ++it) {
+                const size_t j = static_cast<size_t>(it->second);
+                if (s.groups[j].population <= 0.0) continue;
+                met[j] |= here;
+                if (roaming || s.groups[j].survival.mobile()) join(static_cast<size_t>(lo->second), j);
+            }
+        }
+    }
+    // Each body's people, and the sicknesses going round in it.
+    std::vector<double> people(n, 0.0);
+    std::vector<living::Bits> round(n, 0);
+    for (size_t i = 0; i < n; ++i) {
+        const Group &g = s.groups[i];
+        const size_t r = root(i);
+        people[r] += std::max(0.0, g.population);
+        for (int k = living::kFirstAnimal; k <= living::kColdHerd; ++k)
+            if (living::going(g, k)) round[r] |= living::bit(k);
+    }
+    for (size_t i = 0; i < n; ++i) {
+        Group &g = s.groups[i];
+        const size_t r = root(i);
+        for (int k = living::kFirstAnimal; k <= living::kColdHerd; ++k) {
+            const size_t slot = living::herd_slot(k);
+            const int among = static_cast<int>(g.among[slot]) + (((met[i] >> k) & 1u) ? living::kSickStep : -living::kSickStep);
+            g.among[slot] = static_cast<uint8_t>(std::clamp(among, 0, living::kAgoNever));
+            if (!((g.ills >> k) & 1u)) continue;
+            // Where it keeps going round, the seasoned stay seasoned; a place where it died out
+            // long enough ago must be struck again (yearly_sickness) to be seasoned again.
+            if (((round[r] >> k) & 1u) && people[r] >= living::kEndemicPeople && g.ill_ago[slot] < living::kSickReturn)
+                g.ill_ago[slot] = 0;
+            else
+                g.ill_ago[slot] = static_cast<uint8_t>(std::min(living::kAgoNever, static_cast<int>(g.ill_ago[slot]) + living::kSickStep));
+        }
+    }
+}
+
 }  // namespace
 
 // Herd sickness (living.h): rises among crowded herd-keepers, passes along
-// trade and to neighbours, kills, and leaves the struck seasoned.
+// trade and to neighbours from places where it goes round, kills, and leaves
+// the struck seasoned while it keeps going round among them.
 void yearly_sickness(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     const uint64_t seed = world.seed() ^ 0x51C4E55ull;
     const uint64_t year = static_cast<uint64_t>(s.year_index());
+    if (s.year_index() % living::kSickStep == 0) reckon_sickness(x);
     std::vector<Struck> struck;
     // Where it rises.
     for (size_t i = 0; i < s.groups.size(); ++i) {
         const Group &g = s.groups[i];
         if (g.population < living::kSickCrowd || g.survival.mobile()) continue;  // settled and crowded
         for (int k = living::kFirstAnimal; k <= living::kColdHerd; ++k) {
-            if (!((g.tamed >> k) & 1u) || ((g.ills >> k) & 1u) || living::fit_for(world, &g, k, g.cell) < living::kUseFit) continue;
+            if (!((g.tamed >> k) & 1u) || !living::open_to(g, k) || living::fit_for(world, &g, k, g.cell) < living::kUseFit) continue;
             if (unit(key_of(seed, year, static_cast<uint64_t>(g.id), static_cast<uint64_t>(k))) < living::kSickRise)
                 struck.push_back({i, k, true});
         }
     }
-    // Where it passes: from those seasoned, as they were at the year's start.
+    // Where it passes: from places where it goes round, as they were at the year's start.
+    auto going_bits = [](const Group &g) {
+        living::Bits b = 0;
+        for (int k = living::kFirstAnimal; k <= living::kColdHerd; ++k)
+            if (living::going(g, k)) b |= living::bit(k);
+        return b;
+    };
+    auto open_bits = [](const Group &g) {
+        living::Bits b = 0;
+        for (int k = living::kFirstAnimal; k <= living::kColdHerd; ++k)
+            if (living::open_to(g, k)) b |= living::bit(k);
+        return b;
+    };
+    std::vector<living::Bits> goes(s.groups.size(), 0), open(s.groups.size(), 0);
     bool any = !struck.empty();
-    for (const Group &g : s.groups) any = any || g.ills;
+    for (size_t i = 0; i < s.groups.size(); ++i) {
+        goes[i] = s.groups[i].population > 0.0 ? going_bits(s.groups[i]) : 0;
+        open[i] = s.groups[i].population > 0.0 ? open_bits(s.groups[i]) : 0;
+        any = any || goes[i];
+    }
     if (!any) return;
     auto already = [&](size_t i, int k) {
         for (const Struck &q : struck)
@@ -879,8 +1040,8 @@ void yearly_sickness(Ctx &x) {
         if (ia == index.end() || ib == index.end()) continue;
         for (int dir = 0; dir < 2; ++dir) {
             const size_t fi = dir ? ib->second : ia->second, ti = dir ? ia->second : ib->second;
-            const living::Bits carried = static_cast<living::Bits>(s.groups[fi].ills & ~s.groups[ti].ills);
-            if (!carried || s.groups[ti].population <= 0.0) continue;
+            const living::Bits carried = static_cast<living::Bits>(goes[fi] & open[ti]);
+            if (!carried) continue;
             for (int k = living::kFirstAnimal; k <= living::kColdHerd; ++k) {
                 if (!((carried >> k) & 1u) || already(ti, k)) continue;
                 const double u = unit(key_of(seed ^ 0x7Dull, year, (static_cast<uint64_t>(s.groups[fi].id) << 32) | static_cast<uint32_t>(s.groups[ti].id),
@@ -889,49 +1050,48 @@ void yearly_sickness(Ctx &x) {
             }
         }
     }
-    // With the herds: a livestock route from a seasoned place carries its herd's sickness.
+    // With the herds: a livestock route from a place where its herd's sickness goes round carries it.
     for (const Route &r : s.routes) {
         if (!r.open || r.good != economy::kLivestock || (r.arrived <= 0.0 && r.arrived_last <= 0.0)) continue;
         const auto fi = index.find(r.from), ti = index.find(r.to);
         if (fi == index.end() || ti == index.end()) continue;
-        const Group &from = s.groups[fi->second], &to = s.groups[ti->second];
-        const int k = from.herd;
-        if (k < 0 || !((from.ills >> k) & 1u) || ((to.ills >> k) & 1u) || to.population <= 0.0 || already(ti->second, k)) continue;
+        const int k = s.groups[fi->second].herd;
+        if (k < 0 || !((goes[fi->second] >> k) & 1u) || !((open[ti->second] >> k) & 1u) || already(ti->second, k)) continue;
         if (unit(key_of(seed ^ 0x11F3ull, year, static_cast<uint64_t>(r.id), static_cast<uint64_t>(k))) < living::kSickLivestock)
             struck.push_back({ti->second, k, false});
     }
     {
-        std::unordered_map<int32_t, living::Bits> seasoned;
-        living::Bits present = 0;  // the sicknesses abroad: only those not yet seasoned against one look about them
-        for (const Group &g : s.groups)
-            if (g.population > 0.0 && g.ills) {
-                seasoned[g.cell] |= g.ills;
-                present |= g.ills;
+        std::unordered_map<int32_t, living::Bits> sick;
+        living::Bits present = 0;  // the sicknesses going round: only places open to one look about them
+        for (size_t i = 0; i < s.groups.size(); ++i)
+            if (goes[i]) {
+                sick[s.groups[i].cell] |= goes[i];
+                present |= goes[i];
             }
-        if (!seasoned.empty()) {
+        if (!sick.empty()) {
             const double km = living::cell_km(world);
             const int reach = std::max(1, static_cast<int>(std::ceil(living::kNeighbourKm / km)));
-            // The seasoned near each place that lacks one of their sicknesses; looked for from
+            // The sick near each place open to one of their sicknesses; looked for from
             // whichever side is fewer (the rings are symmetric, so either finds the same).
             std::vector<living::Bits> near(s.groups.size(), 0);
-            std::unordered_map<int32_t, std::vector<size_t>> naive_at;
+            std::unordered_map<int32_t, std::vector<size_t>> open_at;
             for (size_t i = 0; i < s.groups.size(); ++i)
-                if (s.groups[i].population > 0.0 && (present & ~s.groups[i].ills)) naive_at[s.groups[i].cell].push_back(i);
-            size_t naive = 0;
-            for (const auto &entry : naive_at) naive += entry.second.size();
-            if (seasoned.size() < naive) {
-                for (const auto &[c, ills] : seasoned)
+                if (present & open[i]) open_at[s.groups[i].cell].push_back(i);
+            size_t opened = 0;
+            for (const auto &entry : open_at) opened += entry.second.size();
+            if (sick.size() < opened) {
+                for (const auto &[c, ills] : sick)
                     for (const int32_t c2 : world.rings(c, reach)) {
-                        const auto it = naive_at.find(c2);
-                        if (it == naive_at.end() || world.distance_km(c, c2) > living::kNeighbourKm) continue;
-                        for (const size_t i : it->second) near[i] |= ills & ~s.groups[i].ills;
+                        const auto it = open_at.find(c2);
+                        if (it == open_at.end() || world.distance_km(c, c2) > living::kNeighbourKm) continue;
+                        for (const size_t i : it->second) near[i] |= ills & open[i];
                     }
             } else {
-                for (const auto &[c, list] : naive_at)
+                for (const auto &[c, list] : open_at)
                     for (const int32_t c2 : world.rings(c, reach)) {
-                        const auto it = seasoned.find(c2);
-                        if (it == seasoned.end() || world.distance_km(c, c2) > living::kNeighbourKm) continue;
-                        for (const size_t i : list) near[i] |= it->second & ~s.groups[i].ills;
+                        const auto it = sick.find(c2);
+                        if (it == sick.end() || world.distance_km(c, c2) > living::kNeighbourKm) continue;
+                        for (const size_t i : list) near[i] |= it->second & open[i];
                     }
             }
             for (size_t i = 0; i < s.groups.size(); ++i) {
@@ -946,21 +1106,26 @@ void yearly_sickness(Ctx &x) {
         }
     }
     if (struck.empty()) return;
-    // The toll: light among peoples who keep the herd, heavy among peoples strangers to it.
-    const std::vector<living::Bits> kept = peoples_herds(s);
+    // The toll: light where they have long lived among the herd, heavy among strangers
+    // to it; of those born since it last went round, where it died out.
     std::vector<double> dead(struck.size(), 0.0);
     for (size_t j = 0; j < struck.size(); ++j) {
         Group &g = s.groups[struck[j].group];
         const int k = struck[j].kind;
-        const bool keep = keeps(kept, g, k);
-        const double share = std::min(living::kSickMaxShare, (keep ? living::kSickKeeper : living::kSickStranger) * plague_crowding(g));
+        if ((g.ills >> k) & 1u) struck[j].ago = g.ill_ago[living::herd_slot(k)];
+        const double share = std::min(living::kSickMaxShare, (living::exposed(g, k) ? living::kSickKeeper : living::kSickStranger) *
+                                                                 plague_crowding(g) * living::unguarded(g, k));
         const double d = std::clamp(g.population * share, 0.0, std::max(0.0, g.population - people::kMinGroup));
         g.population -= d;
         lose_people(s, g, d, 0.0);
         dead[j] = d;
     }
-    tell_sickness(x, struck, dead, kept);
-    for (const Struck &q : struck) s.groups[q.group].ills |= living::bit(q.kind);
+    tell_sickness(x, struck, dead);
+    for (const Struck &q : struck) {
+        Group &g = s.groups[q.group];
+        g.ills |= living::bit(q.kind);
+        g.ill_ago[living::herd_slot(q.kind)] = 0;
+    }
 }
 
 int usable_kind(Ctx &x, const Group &g, bool animal, bool *wild) {

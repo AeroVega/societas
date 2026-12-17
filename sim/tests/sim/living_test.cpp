@@ -4,6 +4,7 @@
 // kind cross into new land, and the save. Scenarios on the made-up land,
 // native areas on real worlds; diagnostics run whole games (--no-skip).
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -57,6 +58,20 @@ Group &ready_village(Society &s, SocietyWorld &w, int cell) {
 void lean_season(Ctx &x, Group &g) {
     const SeasonWeather sw;
     survival_finish(x, g, x.world.land(g.cell), sw, 3);
+}
+
+// One year of herd sickness, as the yearly pass runs it.
+void sickness_year(Society &s, Ctx &x, int year) {
+    s.season = static_cast<int64_t>(year) * people::kSeasons;
+    x.now = year;
+    yearly_sickness(x);
+}
+
+TradeLink link_of(int32_t a, int32_t b) {
+    TradeLink l;
+    l.a = std::min(a, b);
+    l.b = std::max(a, b);
+    return l;
 }
 
 double env_or(const char *name, double fallback) {
@@ -381,7 +396,7 @@ TEST_CASE("a fibre plant adds to the fibre a farming village makes") {
     CHECK(living::crop_of(w, g) == -1);  // nor is it the crop they live by
     g.tamed = bit(living::kCoolGrain) | bit(living::kHotFibre);
     CHECK(make_rate(w, g.cell, economy::kFiber, &g) == doctest::Approx(wild));  // it fails here
-    // Gatherers and herders sow nothing (wool is not counted).
+    // Gatherers and herders sow nothing (their flock's wool is its own good: see the wool test).
     g.tamed = bit(living::kCoolFibre) | bit(living::kHillFlock);
     g.way = Way::Foraging;
     CHECK(make_rate(w, g.cell, economy::kFiber, &g) == doctest::Approx(wild));
@@ -431,33 +446,38 @@ TEST_CASE("a herd's sickness rises among crowded keepers, passes on, and kills s
     Society s = bare_society(w, sp);
     Ctx x{s, w, sp, {}, 0.0};
     const living::Bits grazer = bit(living::kGreatGrazer);
-    Group &a = add_group(s, w, l.at(0.0, 0.0), 6000.0, 1.0, 0);  // a crowded place that keeps the great grazer
+    Group &a = add_group(s, w, l.at(0.0, 0.0), 1500.0, 1.0, 0);  // a place that keeps the great grazer; crowded later
     a.tamed = bit(living::kCoolGrain) | grazer;
     const int32_t other = add_people(s, w.grid().center(l.at(800.0, 0.0)), "Tavi").id;
-    Group &b = add_group(s, w, l.at(800.0, 0.0), 1000.0, 1.0, other);   // strangers to it, a trade link away
+    Group &b = add_group(s, w, l.at(800.0, 0.0), 1000.0, 1.0, other);   // strangers to it, a trade link away once it has risen
     b.tamed = bit(living::kCoolGrain);
     Group &c = add_group(s, w, l.at(-150.0, 0.0), 1000.0, 1.0, 0);  // neighbours who keep it too
     c.tamed = bit(living::kCoolGrain) | grazer;
     Group &d = add_group(s, w, l.at(0.0, 900.0), 1000.0, 1.0, other);  // out of touch
     d.tamed = bit(living::kCoolGrain);
-    Group &e = add_group(s, w, l.at(150.0, 0.0), 1000.0, 1.0, 0);  // farmers of the keepers' own people
+    Group &e = add_group(s, w, l.at(150.0, 0.0), 1000.0, 1.0, 0);  // farmers beside the keepers
     e.tamed = bit(living::kCoolGrain);
-    (void)e;
+    Group &f = add_group(s, w, l.at(0.0, -400.0), 400000.0, 1.0, 0);  // a great town that trades with them: enough to keep it going round
+    f.tamed = bit(living::kCoolGrain);
     (void)b;
     (void)c;
     (void)d;
-    TradeLink ab;
-    ab.a = s.groups[0].id;
-    ab.b = s.groups[1].id;
-    s.links = {ab};
+    (void)e;
+    (void)f;
+    s.links = {link_of(s.groups[0].id, s.groups[2].id), link_of(s.groups[0].id, s.groups[4].id), link_of(s.groups[0].id, s.groups[5].id)};
+    // Generations beside the keepers: the farmers have lived with the herd's lesser ills.
+    for (int year = 0; year < 60; ++year) sickness_year(s, x, year);
+    for (const Group &g : s.groups) CHECK(g.ills == 0);  // too few close beside the herd for it to rise
+    CHECK(living::exposed(s.groups[4], living::kGreatGrazer));
+    CHECK(!living::exposed(s.groups[1], living::kGreatGrazer));
+    CHECK(!living::exposed(s.groups[3], living::kGreatGrazer));
+    s.groups[0].population = 6000.0;
     // It rises only where many keep the herd close.
     int rose = -1;
     double a_before = 0.0;
-    for (int year = 0; year < 5000 && rose < 0; ++year) {
-        s.season = static_cast<int64_t>(year) * people::kSeasons;
-        x.now = year;
+    for (int year = 60; year < 5000 && rose < 0; ++year) {
         a_before = s.groups[0].population;
-        yearly_sickness(x);
+        sickness_year(s, x, year);
         if (s.groups[0].ills) rose = year;
         CHECK(s.groups[1].ills == 0);
     }
@@ -469,27 +489,215 @@ TEST_CASE("a herd's sickness rises among crowded keepers, passes on, and kills s
     CHECK(s.living.sicknesses[0].dead == doctest::Approx(a_before * living::kSickKeeper));
     REQUIRE(last_of(s, RecordKind::Problem));
     CHECK(last_of(s, RecordKind::Problem)->title == "A sickness from the great grazer");
-    // It passes along trade and to neighbours: lightly among keepers, heavily among strangers.
+    // It passes along trade and to neighbours: lightly among those long beside the herd, heavily among strangers.
+    s.links.push_back(link_of(s.groups[0].id, s.groups[1].id));
     const double b0 = s.groups[1].population, c0 = s.groups[2].population, d0 = s.groups[3].population, e0 = s.groups[4].population;
-    for (int year = rose + 1; year < rose + 200; ++year) {
-        s.season = static_cast<int64_t>(year) * people::kSeasons;
-        x.now = year;
-        yearly_sickness(x);
-    }
+    for (int year = rose + 1; year < rose + 200; ++year) sickness_year(s, x, year);
     CHECK(s.groups[1].ills == grazer);
     CHECK(s.groups[2].ills == grazer);
     CHECK(s.groups[3].ills == 0);
     CHECK(s.groups[3].population == doctest::Approx(d0));
     CHECK(s.groups[1].population == doctest::Approx(b0 * (1.0 - living::kSickStranger)));
     CHECK(s.groups[2].population == doctest::Approx(c0 * (1.0 - living::kSickKeeper)));
-    CHECK(s.groups[4].ills == grazer);  // their own people's herd: they have lived beside its ills
+    CHECK(s.groups[4].ills == grazer);  // they have lived beside its ills
     CHECK(s.groups[4].population == doctest::Approx(e0 * (1.0 - living::kSickKeeper)));
     bool told_tavi = false;
-    for (const RecordEntry &e : s.record) told_tavi = told_tavi || e.title == "The great grazer's sickness reaches the Tavi";
+    for (const RecordEntry &r : s.record) told_tavi = told_tavi || r.title == "The great grazer's sickness reaches the Tavi";
     CHECK(told_tavi);
-    // The seasoned stay seasoned, and so do those they found.
+    // Among so many joined together it keeps going round: the seasoned stay seasoned, and so do those they found.
+    for (const size_t i : {0, 1, 2, 4}) CHECK(living::going(s.groups[i], living::kGreatGrazer));
     Group &child = found_group(x, s.groups[1], l.at(800.0, 400.0), 0.3, 300.0);
     CHECK(child.ills == grazer);
+    CHECK(living::going(child, living::kGreatGrazer));
+}
+
+TEST_CASE("a village counts as exposed to a herd once it has traded or neighboured with its keepers for generations") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = bare_society(w, sp);
+    Ctx x{s, w, sp, {}, 0.0};
+    const int k = living::kHillFlock;
+    Group &keepers = add_group(s, w, l.at(0.0, 0.0), 800.0, 1.0, 0);
+    keepers.tamed = bit(living::kCoolGrain) | bit(k);
+    Group &near = add_group(s, w, l.at(0.0, 150.0), 800.0, 1.0, 0);  // neighbours, no trade
+    near.tamed = bit(living::kCoolGrain);
+    Group &trade = add_group(s, w, l.at(700.0, 0.0), 800.0, 1.0, 0);  // trade partners, far off
+    trade.tamed = bit(living::kCoolGrain);
+    Group &apart = add_group(s, w, l.at(-700.0, 0.0), 800.0, 1.0, 0);  // neither
+    apart.tamed = bit(living::kCoolGrain);
+    (void)near;
+    (void)trade;
+    (void)apart;
+    s.links = {link_of(s.groups[0].id, s.groups[2].id)};
+    CHECK(living::exposed(s.groups[0], k));  // keeping it is exposure enough
+    for (int year = 0; year < 45; ++year) sickness_year(s, x, year);
+    CHECK(!living::exposed(s.groups[1], k));  // 45 years: not yet
+    CHECK(!living::exposed(s.groups[2], k));
+    for (int year = 45; year < 50; ++year) sickness_year(s, x, year);
+    CHECK(living::exposed(s.groups[1], k));  // 50 years: two generations
+    CHECK(living::exposed(s.groups[2], k));
+    CHECK(!living::exposed(s.groups[3], k));
+    CHECK(s.groups[3].among[living::herd_slot(k)] == 0);
+    // Away from the herd, it fades as it came.
+    s.groups[0].tamed = bit(living::kCoolGrain);
+    for (int year = 50; year < 60; ++year) sickness_year(s, x, year);
+    CHECK(!living::exposed(s.groups[1], k));
+    // A stranger loses five times what one long beside the keepers does.
+    Group &g = s.groups[3];
+    g.ills = 0;
+    const double share_stranger = living::kSickStranger * living::unguarded(g, k);
+    g.among[living::herd_slot(k)] = static_cast<uint8_t>(living::kExposedYears);
+    CHECK(living::exposed(g, k));
+    CHECK(share_stranger == doctest::Approx(5.0 * living::kSickKeeper * living::unguarded(g, k)));
+}
+
+TEST_CASE("a herd's sickness keeps going round only among many joined people; a small, cut-off place loses it and meets it again") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = bare_society(w, sp);
+    Ctx x{s, w, sp, {}, 0.0};
+    const living::Bits grazer = bit(living::kGreatGrazer);
+    const size_t slot = living::herd_slot(living::kGreatGrazer);
+    // The mainland: 350,000 keepers joined by trade, among whom the sickness goes round.
+    for (const double xk : {0.0, -300.0}) {
+        Group &m = add_group(s, w, l.at(xk, 0.0), 175000.0, 1.0, 0);
+        m.tamed = bit(living::kCoolGrain) | grazer;
+        m.ills = grazer;
+    }
+    // An isle of 5,000 that came through it once, out of touch with the mainland.
+    const int32_t isle = add_people(s, w.grid().center(l.at(0.0, 900.0)), "Isle").id;
+    Group &i = add_group(s, w, l.at(0.0, 900.0), 5000.0, 1.0, isle);
+    i.tamed = bit(living::kCoolGrain);
+    i.ills = grazer;
+    // Two small villages of keepers, joined to each other: too few to keep it.
+    for (const double yk : {0.0, 150.0}) {
+        Group &p = add_group(s, w, l.at(800.0, yk), 1500.0, 1.0, 0);
+        p.tamed = bit(living::kCoolGrain) | grazer;
+        p.ills = grazer;
+    }
+    s.links = {link_of(s.groups[0].id, s.groups[1].id), link_of(s.groups[3].id, s.groups[4].id)};
+    for (int year = 1; year <= 15; ++year) sickness_year(s, x, year);
+    CHECK(s.groups[0].ill_ago[slot] == 0);  // among so many it never dies out
+    CHECK(s.groups[1].ill_ago[slot] == 0);
+    CHECK(s.groups[2].ill_ago[slot] == 15);  // on the isle it died out after the outbreak
+    CHECK(s.groups[3].ill_ago[slot] == 15);
+    CHECK(!living::open_to(s.groups[2], living::kGreatGrazer));  // too few born since for it to take hold
+    CHECK(living::unguarded(s.groups[2], living::kGreatGrazer) == doctest::Approx(15.0 / living::kSickMemory));
+    // Thirty years on, the small villages meet the mainland's trade: it strikes those born since.
+    for (int year = 16; year <= 30; ++year) sickness_year(s, x, year);
+    CHECK(s.groups[3].ill_ago[slot] == 30);
+    s.links.push_back(link_of(s.groups[0].id, s.groups[3].id));
+    int struck_p = -1;
+    double p_before = 0.0, p_unguarded = 0.0;
+    for (int year = 31; year <= 80 && struck_p < 0; ++year) {
+        p_before = s.groups[3].population;
+        p_unguarded = living::unguarded(s.groups[3], living::kGreatGrazer);
+        sickness_year(s, x, year);
+        if (s.groups[3].ill_ago[slot] == 0) struck_p = year;
+    }
+    REQUIRE(struck_p > 0);
+    CHECK(p_unguarded >= 0.5);
+    CHECK(p_unguarded < 1.0);
+    CHECK(s.groups[3].population == doctest::Approx(p_before * (1.0 - living::kSickKeeper * p_unguarded)));
+    // Sixty-five years without it on the isle, as on the Faroes before 1846: then a ship's
+    // trade brings it, and it strikes nearly everyone, as it would strangers.
+    for (int year = struck_p + 1; year <= 65; ++year) sickness_year(s, x, year);
+    CHECK(s.groups[2].ill_ago[slot] == 65);
+    CHECK(living::unguarded(s.groups[2], living::kGreatGrazer) == doctest::Approx(1.0));
+    s.links.push_back(link_of(s.groups[1].id, s.groups[2].id));
+    int struck_isle = -1;
+    double isle_before = 0.0;
+    for (int year = 66; year <= 120 && struck_isle < 0; ++year) {
+        isle_before = s.groups[2].population;
+        sickness_year(s, x, year);
+        if (s.groups[2].ill_ago[slot] == 0) struck_isle = year;
+    }
+    REQUIRE(struck_isle > 0);
+    CHECK(s.groups[2].population == doctest::Approx(isle_before * (1.0 - living::kSickStranger)));
+    const RecordEntry *told = last_of(s, RecordKind::Problem);
+    REQUIRE(told != nullptr);
+    CHECK(told->title == "The great grazer's sickness returns to the Isle");
+    CHECK(told->text.find("years without it") != std::string::npos);
+    CHECK(s.groups[0].ill_ago[slot] == 0);  // and on the mainland it went round all along
+}
+
+TEST_CASE("wool is its own good: flocks give it, cold lands and weaving towns want it, and it goes by trade") {
+    Land l;
+    for (int c = 0; c < l.grid->cell_count(); ++c) {
+        if (!l.on_land(c)) continue;
+        l.temp[c] = 6.0f;                          // cold winters everywhere
+        if (l.x(c) > 470.0) l.rain[c] = 300.0f;    // dry grass beyond the ridge: herders
+    }
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = bare_society(w, sp);
+    const int pasture = herding_cell(l, w, 560.0, 0.0);
+    REQUIRE(pasture >= 0);
+    Group &h = add_group(s, w, pasture, 600.0, 1.0, 0);
+    REQUIRE(h.way == Way::Herding);
+    const double flock_fit = living::fit_for(w, &h, living::kHillFlock, pasture);
+    REQUIRE(flock_fit >= living::kUseFit);
+    // A flock's wool: the hill flock's in full, the cold-country herd's half, the great grazer's none.
+    h.tamed = bit(living::kHillFlock);
+    CHECK(make_rate(w, pasture, economy::kWool, &h) == doctest::Approx(economy::kWoolMake * living::fit_share(flock_fit)));
+    CHECK(makes_well(w, pasture, economy::kWool, &h));
+    CHECK(make_rate(w, pasture, economy::kFiber, &h) == doctest::Approx(make_rate(w, pasture, economy::kFiber)));  // wool is not fibre
+    CHECK(make_rate(w, pasture, economy::kWool) == 0.0);
+    h.tamed = bit(living::kGreatGrazer);
+    CHECK(make_rate(w, pasture, economy::kWool, &h) == 0.0);
+    h.tamed = bit(living::kColdHerd);
+    const double cold_fit = living::fit_for(w, &h, living::kColdHerd, pasture);
+    CHECK(make_rate(w, pasture, economy::kWool, &h) ==
+          doctest::Approx(cold_fit >= living::kUseFit ? 0.5 * economy::kWoolMake * living::fit_share(cold_fit) : 0.0));
+    // They shear the herd they live by: beside cattle that do better on their grass, no wool.
+    h.tamed = bit(living::kHillFlock) | bit(living::kGreatGrazer);
+    CHECK(make_rate(w, pasture, economy::kWool, &h) ==
+          doctest::Approx(living::herd_of(w, h) == living::kHillFlock ? economy::kWoolMake * living::fit_share(flock_fit) : 0.0));
+    h.tamed = bit(living::kHillFlock);
+    h.way = Way::Foraging;
+    CHECK(make_rate(w, pasture, economy::kWool, &h) == 0.0);
+    h.way = Way::Herding;
+    // Who wants it: the cold, and a town of weavers anywhere.
+    Group &f = add_group(s, w, l.at(300.0, 0.0), 1500.0, 1.0, 0);
+    REQUIRE(f.way == Way::Farming);
+    f.tamed = bit(living::kCoolGrain);
+    const LandYield &cold = w.land(f.cell);
+    CHECK(wool_need(f, cold) == doctest::Approx(economy::kNeedWool * (economy::kWoolWarmLand - cold.temp_c) /
+                                                (economy::kWoolWarmLand - economy::kWoolColdLand)));
+    LandYield warm = cold;
+    warm.temp_c = 25.0;
+    CHECK(wool_need(f, warm) == 0.0);
+    f.rank = static_cast<int32_t>(SettlementLevel::Town);
+    f.culture.use[culture::kWeaving] = 1.0f;
+    CHECK(wool_need(f, warm) == doctest::Approx(economy::kWoolCloth));
+    f.rank = 0;
+    f.culture.use[culture::kWeaving] = 0.0f;
+    // The flock's people sell their wool to the farmers, who keep none.
+    const int32_t herders = s.groups[0].id, farmers = s.groups[1].id;
+    for (int year = 0; year < 20; ++year) {
+        for (Group &g : s.groups) {
+            g.last_split_years = 1e9;
+            g.last_pioneer_years = 1e9;
+        }
+        run(s, w, sp, 1.0);
+    }
+    const Route *wool = nullptr;
+    for (const Route &r : s.routes)
+        if (r.from == herders && r.to == farmers && r.good == economy::kWool) wool = &r;
+    REQUIRE(wool != nullptr);
+    CHECK(wool->total > 0.0);
+    const Group *fg = s.group(farmers);
+    REQUIRE(fg != nullptr);
+    CHECK(fg->econ.last.made[economy::kWool] == 0.0);
+    CHECK(fg->econ.wool_met > 0.0);
+    const Group *hg = s.group(herders);
+    REQUIRE(hg != nullptr);
+    CHECK(hg->econ.last.made[economy::kWool] > 0.0);
 }
 
 TEST_CASE("a game from before the fibre plants keeps its kinds and gains the fibres' native areas") {
@@ -631,7 +839,10 @@ TEST_CASE("grain and livestock carry their kind: seed, stock and sickness go wit
     CHECK((s.groups[2].tamed & bit(living::kCoolGrain)) != 0);
     CHECK((s.groups[2].tamed & grazer) == 0);                   // grain brings no herd
     CHECK(s.groups[1].adapt[static_cast<size_t>(living::kCoolGrain)] == s.groups[0].adapt[static_cast<size_t>(living::kCoolGrain)]);
-    // The herd's sickness rides with the livestock, not with the grain.
+    // The herd's sickness rides with the livestock, not with the grain, from a place where it
+    // goes round (a town of keepers great enough that it never dies out there).
+    s.groups[0].population = 400000.0;
+    s.groups[0].ill_ago.fill(0);
     s.groups[1].ills = s.groups[2].ills = 0;
     s.groups[1].tamed = s.groups[2].tamed = bit(living::kCoolGrain);
     for (int year = 60; year < 80; ++year) {
@@ -651,7 +862,7 @@ TEST_CASE("grain and livestock carry their kind: seed, stock and sickness go wit
     CHECK(1000.0 - roots.econ.stock[economy::kGrain] == doctest::Approx(living::kRootSpoil * (1000.0 - grain.econ.stock[economy::kGrain])));
 }
 
-TEST_CASE("the wild ranges, the first tamed and each group's kinds are saved") {
+TEST_CASE("the wild ranges, the first tamed, each group's kinds and sicknesses, and its wool are saved") {
     Land l;
     SocietyWorld w;
     l.world(w);
@@ -668,6 +879,10 @@ TEST_CASE("the wild ranges, the first tamed and each group's kinds are saved") {
     first.ills = bit(living::kGreatGrazer);
     first.adapt[static_cast<size_t>(living::kRootCrop)] = -250;
     first.adapt[static_cast<size_t>(living::kGreatGrazer)] = 75;
+    first.among = {200, 35, 0};
+    first.ill_ago = {0, 45, 255};
+    first.econ.stock[economy::kWool] = 12.5;
+    first.econ.wool_met = 0.75;
     s.living.breds.push_back({living::kRootCrop, l.at(0.0, 0.0), 0, 0, 80.0f, true});
     add_group(s, w, l.at(400.0, 0.0), 100.0, 1.0, 0).tamed = 0;
     ByteWriter wr;
@@ -689,6 +904,10 @@ TEST_CASE("the wild ranges, the first tamed and each group's kinds are saved") {
     CHECK(t.groups[0].ills == bit(living::kGreatGrazer));
     CHECK(t.groups[0].adapt[static_cast<size_t>(living::kRootCrop)] == -250);
     CHECK(t.groups[0].adapt[static_cast<size_t>(living::kGreatGrazer)] == 75);
+    CHECK(t.groups[0].among == std::array<uint8_t, 3>{200, 35, 0});
+    CHECK(t.groups[0].ill_ago == std::array<uint8_t, 3>{0, 45, 255});
+    CHECK(t.groups[0].econ.stock[economy::kWool] == doctest::Approx(12.5));
+    CHECK(t.groups[0].econ.wool_met == doctest::Approx(0.75));
     REQUIRE(t.living.breds.size() == 1);
     CHECK(t.living.breds[0].colder);
     CHECK(t.groups[1].tamed == 0);
@@ -829,12 +1048,53 @@ TEST_CASE("living resources over a long game (diagnostic)" * doctest::skip()) {
     for (const living::FirstTame &f : s.living.firsts)
         std::printf("  first tamed %-20s year %6.0f, %5.0f km from the homeland\n", living::kind(f.kind).name, f.years - start,
                     w.distance_km(home, w.grid().center(f.cell)));
-    // Herd sickness: where each rose, all it killed, and the places seasoned now.
+    // Herd sickness: where each rose, all it killed, the places where it goes round now, those it
+    // died out in (and those of them open to it again), and the places exposed to its herd.
     for (const living::FirstSick &f : s.living.sicknesses) {
-        int seasoned = 0;
-        for (const Group &g : s.groups) seasoned += (g.ills >> f.kind) & 1u;
-        std::printf("  sickness of the %-17s year %6.0f, %5.0f km from the homeland; %8.0f dead; %d places seasoned\n",
-                    living::kind(f.kind).name, f.years - start, w.distance_km(home, w.grid().center(f.cell)), f.dead, seasoned);
+        int seasoned = 0, going = 0, open = 0, exposed = 0, kept = 0;
+        for (const Group &g : s.groups) {
+            seasoned += (g.ills >> f.kind) & 1u;
+            going += living::going(g, f.kind);
+            open += ((g.ills >> f.kind) & 1u) && living::open_to(g, f.kind);
+            exposed += living::exposed(g, f.kind);
+            kept += (g.tamed >> f.kind) & 1u;
+        }
+        std::printf("  sickness of the %-17s year %6.0f, %5.0f km from the homeland; %8.0f dead; %d places came through it, "
+                    "%d where it goes round, %d where it died out long enough to strike again; %d exposed (%d keep it) of %zu\n",
+                    living::kind(f.kind).name, f.years - start, w.distance_km(home, w.grid().center(f.cell)), f.dead, seasoned, going, open,
+                    exposed, kept, s.groups.size());
+    }
+    // Wool: who makes it, who sells it, and how far the routes carry it.
+    {
+        int makers = 0, specialists = 0, routes = 0, sea = 0;
+        double made = 0.0, carried = 0.0, met = 0.0, want = 0.0;
+        for (const Group &g : s.groups) {
+            makers += g.econ.last.made[economy::kWool] > 0.0;
+            specialists += g.econ.specialty == economy::kWool && g.econ.craft > 0.0;
+            made += g.econ.last.made[economy::kWool];
+            const double need = wool_need(g, w.land(g.cell));
+            if (need > 0.0) {
+                met += g.econ.wool_met * g.population;
+                want += g.population;
+            }
+        }
+        double longest = 0.0;
+        for (const Route &r : s.routes) {
+            if (!r.open || r.good != economy::kWool) continue;
+            ++routes;
+            sea += r.by_sea();
+            carried += r.arrived_last;
+            const Group *a = s.group(r.from), *b = s.group(r.to);
+            if (a && b) longest = std::max(longest, w.distance_km(a->cell, b->cell));
+        }
+        std::printf("wool: %d places shear it (%d live by selling it), %.0f made a year; %d open routes (%d by sea, the longest %.0f km) "
+                    "carried %.0f; wool needs met %.2f where it is wanted\n",
+                    makers, specialists, made, routes, sea, longest, carried, want > 0.0 ? met / want : 0.0);
+        for (const RecordEntry &e : s.record)
+            if (e.kind == RecordKind::Trade && e.title.find("turns to wool") != std::string::npos) {
+                std::printf("  first wool village: year %.0f, %s\n", e.years - start, e.title.c_str());
+                break;
+            }
     }
     for (const RecordEntry &e : s.record)
         if (e.kind == RecordKind::Problem && e.title.find("sickness") != std::string::npos)

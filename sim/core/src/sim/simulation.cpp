@@ -1172,7 +1172,9 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     Society society;
     const size_t coarse_cells = static_cast<size_t>(loaded_climate->coarse().cell_count());
     if (!r.get(era) || era < 0 || era > static_cast<int32_t>(Era::Intelligence) || !eon.load(r, coarse_cells) ||
-        !species.load(r, cells) || !society.load_body(r, static_cast<int>(cells), version < 28) ||
+        !species.load(r, cells) || !society.load_body(r, static_cast<int>(cells), version < 28   ? economy::GoodsLayout::NoMinerals
+                                                                          : version < 39 ? economy::GoodsLayout::NoWool
+                                                                                         : economy::GoodsLayout::All) ||
         (era != 0 && (!eon.committed() || !species.present()))) {
         error = "corrupt history of the eons";
         return false;
