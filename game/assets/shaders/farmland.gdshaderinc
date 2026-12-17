@@ -12,6 +12,10 @@ float farm_line(float d, float width, float px) {
 	return (1.0 - smoothstep(max(0.0, width - px), width + px, d)) * min(1.0, width / px);
 }
 
+float farm_noise(vec2 q, float s) {
+	return texture(terrain_noise_tex, q * 0.18 + vec2(s * 0.37, s * 0.71)).r;
+}
+
 vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float rain, float slope) {
 	float radius = radius_m * 0.001;
 	int slot = 0;
@@ -80,15 +84,15 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	}
 	// Rough margins, sheltered pockets and fingers of cultivation. Looser
 	// spacing near the limits of a holding, no regular disks round the towns.
-	float pocket = value_noise(vec3(q * 0.39, seed));
-	float fold = value_noise(vec3(q * 1.08, seed + 4.2));
+	float pocket = farm_noise(q * 0.39, seed);
+	float fold = farm_noise(q * 1.08, seed + 4.2);
 	float worked = max(state.g, herds);
-	float valley = value_noise(vec3(q * vec2(0.145, 0.32), seed + 9.1));
+	float valley = farm_noise(q * vec2(0.145, 0.32), seed + 9.1);
 	float suitability = 0.43 * pocket + 0.21 * fold + 0.44 * worked + 0.48 * valley - 0.04;
 	suitability -= 0.40 * distance_km / reach + 0.49 * d / reach;
 	suitability -= 0.32 * smoothstep(28.0, 95.0, slope);
 	suitability = max(suitability, 0.75 * (1.0 - smoothstep(0.2, 1.8, d)));
-	float yard = site.w * (1.0 + 0.38 * value_noise(vec3(q * 16.0, seed)));
+	float yard = site.w * (1.0 + 0.38 * farm_noise(q * 16.0, seed));
 	float edge = clearance * smoothstep(yard, yard + 0.015, d)
 		* (1.0 - smoothstep(0.47 + 0.34 * valley, 0.77 + 0.23 * pocket, distance_km / reach));
 	if (dot(lane.xyz, lane.xyz) > 0.1) {
@@ -169,7 +173,7 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		if (wet || terrace) verge = soil * 0.68;
 		float hedge = farm_line(side, pasture ? 0.001 : 0.0035, px);
 		// Hedge crowns break the silhouette of a bank, fence posts punctuate pasture.
-		float hedge_seed = value_noise(vec3(q * 90.0, seed));
+		float hedge_seed = farm_noise(q * 90.0, seed);
 		if (!wet && !terrace && !canal) {
 			float radius_km = pasture ? 0.0016 : 0.003 + 0.004 * hedge_seed;
 			hedge = max(hedge, farm_line(side, radius_km, px) * smoothstep(0.17, 0.44, hedge_seed));
@@ -182,7 +186,7 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 			colour = mix(colour, vec3(0.056, 0.179, 0.197), farm_line(channel, 0.004, px) * detail);
 		}
 	}
-	colour *= 0.91 + 0.16 * fold + 0.10 * (value_noise(vec3(q * 45.0, seed)) - 0.5) * detail;
+	colour *= 0.91 + 0.16 * fold + 0.10 * (farm_noise(q * 45.0, seed) - 0.5) * detail;
 	colour = mix(colour, vec3(0.13, 0.20, 0.18), smoothstep(0.06, 0.62, state.a));
 	return mix(ground, colour, edge * occupancy * mix(0.89, 0.54, distant));
 }

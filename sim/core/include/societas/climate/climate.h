@@ -177,6 +177,7 @@ struct FineClimate {
     // Heat the surface current brings (W/m2): the gyre boundary currents the
     // climate warms and cools coasts with; positive where they run warm.
     std::vector<float> current_heat;
+    bool has_steam = false;
     // Cache tag for static annual/ocean-current fields across weekly frozen steps.
     uint64_t static_annual_serial = 0;
     double static_ocean_level = 0.0;
@@ -327,6 +328,10 @@ private:
     GridMapping mapping_;
     std::vector<double> coarse_area_km2_;
     std::vector<int> rev_;  // for each neighbor entry c->j, the entry j->c
+    std::vector<int> east_nb_, west_nb_;
+    std::vector<double> east_dist_, west_dist_;
+    std::vector<int> nb6_;
+    std::vector<uint8_t> deg_;
     double radius_km_ = 6371.0;
 
     // Terrain-derived (recomputed by update_terrain).
@@ -380,6 +385,12 @@ private:
     int shown_key_ = -2;
     uint64_t shown_serial_ = 0;
     uint64_t annual_serial_ = 0;
+
+    // Persistent scratch buffers reused across climate ticks.
+    std::vector<float> ms_out_rate_, ms_out_total_, ms_evap_, ms_rate_, ms_dry_, ms_cap_;
+    std::vector<double> ms_in_coeff_, ms_in_coeff6_, ms_inv_loss_, ms_inv_loss_cap_;
+    std::vector<uint8_t> st_need_year_;
+    std::vector<float> st_year_wet_;
 };
 
 }  // namespace societas

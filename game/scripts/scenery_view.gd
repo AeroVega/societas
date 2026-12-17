@@ -315,10 +315,10 @@ func _make(key: String, mat: ShaderMaterial, fine := false) -> void:
 		var bounds := mm.mesh.get_aabb()
 		_asset_bounds[base] = bounds.merge(_asset_bounds[base]) if _asset_bounds.has(base) else bounds
 	inst.material_override = mat
-	# Trees and rocks cast the sun's shadows close and at middle range (LOD0 and LOD1); the far
-	# cards and the ground cover do not (their shadow is the ground's own shading).
-	var near_lod := String(key).ends_with("/LOD0") or (String(key).ends_with("/LOD1") and not fine)   # a fine stand's middle band is too many casters
-	var casts := near_lod and class_of(String(key).get_slice("/", 0)) != CLASS_COVER
+	# Close trees and rocks (LOD0) cast the sun's shadows; far LOD1, cards, and ground cover
+	# rely on ground shading and SSAO instead of 4x shadow-pass draw calls.
+	var near_lod := String(key).ends_with("/LOD0")
+	var casts := near_lod and not fine and class_of(String(key).get_slice("/", 0)) != CLASS_COVER
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	inst.visible = false   # shown once it holds instances (_upload)

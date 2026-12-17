@@ -13,6 +13,7 @@ render_mode unshaded, blend_mix, cull_back, depth_draw_never, shadows_disabled;
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
 
+uniform sampler2D terrain_noise_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float shell = 1.016;       // radius of the shell (globe radii)
 uniform float opacity = 1.0;       // fades the shell out of the data overlays
 uniform float drift = 1.0;         // 0 holds the shapes still (reduced motion)
@@ -39,12 +40,32 @@ void vertex() {
 	v_rain = fetch_f(id).z;
 }
 
-float clouds_at(vec3 p) {
-	// Large weather systems, then the ragged detail inside them.
-	float base = fbm(p * 7.0, 3);
-	float detail = fbm(p * 26.0 + vec3(3.1, 7.4, 1.9), 3);
-	float fine = near_detail > 0.0 ? (fbm(p * 140.0 + vec3(5.3, 1.1, 8.7), 3) - 0.5) * 0.35 * near_detail : 0.0;
-	return base * 0.65 + detail * 0.4 + fine;
+vec3 cloud_tri_w(vec3 dir) {
+	vec3 a = dir * dir;
+	vec3 b = a * a;
+	vec3 w = b * b;
+	w /= max(w.x + w.y + w.z, 1e-5);
+	w = max(w - vec3(0.04), vec3(0.0));
+	return w / max(w.x + w.y + w.z, 1e-5);
+}
+
+// Hardware-mipmapped 5-octave FBM noise sampled from terrain_noise_tex instead of 3D lattice loops.
+float cloud_tex(vec3 p, vec3 tw) {
+	vec3 q = p * 0.18;
+	float r = 0.0;
+	if (tw.x > 0.0) r += texture(terrain_noise_tex, q.yz).r * tw.x;
+	if (tw.y > 0.0) r += texture(terrain_noise_tex, q.xz).r * tw.y;
+	if (tw.z > 0.0) r += texture(terrain_noise_tex, q.xy).r * tw.z;
+	return r * 0.875;
+}
+
+float cloud_fine_tex(vec3 p, vec3 tw) {
+	vec3 q = p * 0.18;
+	float r = 0.0;
+	if (tw.x > 0.0) r += texture(terrain_noise_tex, q.yz).b * tw.x;
+	if (tw.y > 0.0) r += texture(terrain_noise_tex, q.xz).b * tw.y;
+	if (tw.z > 0.0) r += texture(terrain_noise_tex, q.xy).b * tw.z;
+	return r * 0.875;
 }
 
 // Over (premultiplied): a layer of colour `c` and coverage `a` on top of `acc`.
@@ -63,13 +84,14 @@ void fragment() {
 	float w = abs(1.0 - 2.0 * ph.x);
 	vec3 pa = up - travel * ph.x * 18.0;
 	vec3 pb = up - travel * ph.y * 18.0 + vec3(0.37, 0.11, 0.53);
+	vec3 tw = cloud_tri_w(up);
 
 	float steam = v_air.z;
 	float ash = v_air.x;
 	float haze = v_air.y;
 
 	// Compute cloud density first with exact hierarchical bounds so clear sky
-	// and solid cloud interiors skip expensive fine 3D noise octaves (identical output).
+	// and solid cloud interiors skip finer noise taps cleanly.
 	float cover = clamp(v_cloud, 0.0, 1.0);
 	float density = 0.0;
 	if (cloud_amount > 0.0) {
@@ -78,17 +100,17 @@ void fragment() {
 		float hi_e = edge + 0.2;
 		float fine_hi = 0.13125 * near_detail + 0.03;
 		float fine_lo = 0.175 * near_detail + 0.03;
-		float base_n = mix(fbm(pa * 7.0, 3), fbm(pb * 7.0, 3), w) * 0.65;
+		float base_n = mix(cloud_tex(pa * 7.0, tw), cloud_tex(pb * 7.0, tw), w) * 0.65;
 		if (base_n + 0.35 + fine_hi > lo_e) {
-			float mid_n = base_n + mix(fbm(pa * 26.0 + vec3(3.1, 7.4, 1.9), 3),
-				fbm(pb * 26.0 + vec3(3.1, 7.4, 1.9), 3), w) * 0.4;
+			float mid_n = base_n + mix(cloud_tex(pa * 26.0 + vec3(3.1, 7.4, 1.9), tw),
+				cloud_tex(pb * 26.0 + vec3(3.1, 7.4, 1.9), tw), w) * 0.4;
 			if (mid_n - fine_lo >= hi_e) {
 				density = 1.0;
 			} else if (mid_n + fine_hi > lo_e) {
 				float fine = near_detail > 0.0 ? (mix(
-					fbm(pa * 140.0 + vec3(5.3, 1.1, 8.7), 3),
-					fbm(pb * 140.0 + vec3(5.3, 1.1, 8.7), 3), w) - 0.5) * 0.35 * near_detail : 0.0;
-				density = smoothstep(lo_e, hi_e, mid_n + fine + 0.06 * (value_noise(pa * 90.0) - 0.5));
+					cloud_fine_tex(pa * 140.0 + vec3(5.3, 1.1, 8.7), tw),
+					cloud_fine_tex(pb * 140.0 + vec3(5.3, 1.1, 8.7), tw), w) - 0.5) * 0.35 * near_detail : 0.0;
+				density = smoothstep(lo_e, hi_e, mid_n + fine + 0.06 * (cloud_fine_tex(pa * 90.0, tw) - 0.5));
 			}
 		}
 	}
@@ -107,7 +129,7 @@ void fragment() {
 		vec4 acc = vec4(0.0);
 		// Steam: low, quick wisps over warm seas.
 		if (steam > 0.002) {
-			float ns = mix(fbm(pa * 48.0 + vec3(1.3), 3), fbm(pb * 48.0 + vec3(4.1), 3), w);
+			float ns = mix(cloud_tex(pa * 48.0 + vec3(1.3), tw), cloud_tex(pb * 48.0 + vec3(4.1), tw), w);
 			float a = smoothstep(0.62 - 0.3 * steam, 0.9, ns) * steam * 0.85;
 			acc = over(acc, vec3(0.93, 0.95, 0.97) * lit_c, a);
 		}
@@ -123,8 +145,8 @@ void fragment() {
 		// Ash: shreds drifting downwind, dense over the vent. Eruption columns
 		// punch through the weather, so the ash lies over the clouds.
 		if (ash > 0.002) {
-			float na = mix(fbm(pa * 15.0 + vec3(7.7), 4), fbm(pb * 15.0 + vec3(2.2), 4), w);
-			float fine = mix(value_noise(pa * 70.0), value_noise(pb * 70.0 + vec3(3.3)), w);
+			float na = mix(cloud_tex(pa * 15.0 + vec3(7.7), tw), cloud_tex(pb * 15.0 + vec3(2.2), tw), w);
+			float fine = mix(cloud_fine_tex(pa * 70.0, tw), cloud_fine_tex(pb * 70.0 + vec3(3.3), tw), w);
 			// Like the clouds: more ash turns more of the noise into plume, with
 			// ragged edges; thick ash near the vent is nearly opaque.
 			float thick = 1.0 - exp(-ash * 1.4);
@@ -142,7 +164,7 @@ void fragment() {
 		// Haze: a milky veil, faintly streaked along the wind, thicker toward
 		// the limb where the eye looks through more of it.
 		if (haze > 0.002) {
-			float nh = mix(value_noise(pa * 9.0), value_noise(pb * 9.0), w);
+			float nh = mix(cloud_tex(pa * 9.0, tw), cloud_tex(pb * 9.0, tw), w);
 			float edge_on = (1.0 - limb) * (1.0 - limb);
 			float path = 0.35 + 3.5 * edge_on;
 			float a = (1.0 - exp(-haze * path * 0.6)) * (0.85 + 0.15 * nh) * 0.5;

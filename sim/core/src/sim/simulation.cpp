@@ -150,7 +150,7 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
 
 }  // namespace
 
-Simulation::Simulation() = default;
+Simulation::Simulation() { bump_society_serial(); }
 Simulation::~Simulation() = default;
 
 void Simulation::rebuild_grid(int level) {
@@ -368,6 +368,7 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     society_world_ = SocietyWorld{};
     rebuild_tectonics();
     bump_eon_serial();
+    bump_society_serial();
     update_life(0.0);
     read_fate();
     return true;
@@ -544,6 +545,7 @@ bool Simulation::canonical(Command &c) const {
 void Simulation::apply(const Command &raw) {
     Command command = raw;
     if (!canonical(command)) return;
+    const bool prev_run_to_event = society_.run_to_event;
     log_.push_back({tick_, command});
     switch (command.type) {
         case CommandType::Commit:
@@ -727,6 +729,12 @@ void Simulation::apply(const Command &raw) {
             paused_ = command.paused;
             if (paused_) society_.run_to_event = false;
             break;
+    }
+    if (locked() &&
+        ((command.type != CommandType::SetSpeed && command.type != CommandType::SetPaused &&
+          command.type != CommandType::SetEarthUnits && command.type != CommandType::SetDeveloperMode) ||
+         society_.run_to_event != prev_run_to_event)) {
+        bump_society_serial();
     }
 }
 
@@ -1278,6 +1286,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         name_places(society_, config_.seed);  // a game from before the names: every place gets its own
     }
     bump_eon_serial();
+    bump_society_serial();
     aerosols_.clear();  // pictures of the air regrow from the fate within a second
     aerosol_dt_ = 0.0;
     update_life(0.0);
@@ -1452,6 +1461,11 @@ void Simulation::bump_eon_serial() {
     eon_serial_ = ++serial;
 }
 
+void Simulation::bump_society_serial() {
+    static std::atomic<uint64_t> serial{1};
+    society_serial_ = serial.fetch_add(1, std::memory_order_relaxed);
+}
+
 // The commit: the planet locks, the eons pass, and the first tool users
 // appear. The plan is worked out from the world as it stands (plan_eons is
 // pure); here it is applied, and the clock jumps to the species' arrival.
@@ -1560,6 +1574,7 @@ void Simulation::commit_world() {
     speed_index_ = society::kSeasonSpeed;  // give the opening's seasonal changes time on screen
     paused_ = true;
     bump_eon_serial();
+    bump_society_serial();
     update_life(0.0);
     read_fate();
     show_season();
@@ -2096,7 +2111,10 @@ void Simulation::update_society() {
     if ((req.pause || req.slow) && speed_index_ > society::kDefaultSpeed) speed_index_ = society::kDefaultSpeed;
     // The rains' clouds and the known land are drawn from the history's serial.
     if (society_.events.size() != events || society_.known_km != known || society_.known_count != known_cells) bump_eon_serial();
-    (void)season;
+    if (society_.season != season || society_.events.size() != events || society_.known_km != known ||
+        society_.known_count != known_cells || req.pause || req.slow) {
+        bump_society_serial();
+    }
 }
 
 }  // namespace societas

@@ -1,4 +1,6 @@
-# Planetary Graphics & GPU Data Pipeline (Godot 4.7 Forward+)
+# Planetary Graphics & GPU Data Pipeline (Godot 4.8 Forward+)
+
+Texture streaming in Godot 4.8 is experimental and remains disabled: the world uses runtime-generated data and noise textures, while its imported map atlases need stable fine detail. These are not suitable streaming candidates. Mesh LODs remain independent. Revisit streaming for large imported 3D textures after measuring VRAM and checking their visual quality; streamed textures require the streamed importer and appropriate shader feedback.
 
 ## Current landscape
 

@@ -226,7 +226,7 @@ public:
     const SocietyWorld &society_world() const { return society_world_; }
     SocietyWorld &society_world_mut() { return society_world_; }
     // Sprint 11 (tests and the walkthrough's saves): storms close every sea crossing for `years`.
-    void storm_the_sea(double years) { close_the_sea(society_, era_years_ + years); }
+    void storm_the_sea(double years) { close_the_sea(society_, era_years_ + years); bump_society_serial(); }
     // What the view draws of the society (texture G and the rivers), brought
     // up to date if a season or the player's weather changed it.
     const SocietyView &society_view();
@@ -261,6 +261,7 @@ public:
     // Changes when the history or the rains change (unique across planets),
     // so views know when life's spread or the rain must be redrawn.
     uint64_t eon_serial() const { return eon_serial_; }
+    uint64_t society_serial() const { return society_serial_; }
     int max_speed_index() const { return locked() ? society::kLastSpeedIndex : kSpeedCount - 1; }
     // The prevailing wind at a place now (m/s, east and north), from the climate.
     void wind_at(const Vec3 &where, double &east, double &north) const;
@@ -359,6 +360,7 @@ private:
     void show_season();  // Part 2: the frozen climate at the season now
     double homeland_spring(double now) const;
     void bump_eon_serial();
+    void bump_society_serial();
     // Parameters with `incoming`'s masked fields, within the current limits;
     // fields outside the mask keep their current values, unclamped (the
     // simulation moves the ocean level beyond the band).
@@ -429,6 +431,7 @@ private:
     uint64_t ground_serial_ = 0;
     int ground_grid_ = -1;
     uint64_t eon_serial_ = 0;
+    uint64_t society_serial_ = 0;
     // The start assessor for the planet state it was built from (derived).
     mutable std::shared_ptr<StartAssessor> start_assessor_;
     mutable uint64_t start_assessor_key_[3] = {0, 0, 0};

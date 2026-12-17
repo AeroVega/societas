@@ -23,7 +23,7 @@ func run_towns(main_node: Node, out_dir: String, save_path: String, group_id: in
 	main.come_down(true)
 	main.society_view.sync(main.state)
 	await _wait_places_ready()
-	var site: Vector3 = SocietyView.village_direction(g).normalized()
+	var site: Vector3 = main.society_view.village_site(g).normalized()
 	var spread := 0.0   # how far the footprint reaches from the place, as an angle
 	var sum := site
 	for d in feet:

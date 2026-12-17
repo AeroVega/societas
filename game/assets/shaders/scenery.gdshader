@@ -173,7 +173,9 @@ void vertex() {
 	int cell = int(round(v_cell));
 	// Land the core has put under fields or under many people is cleared of trees.
 	if (scale > 0.0 && (v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0) {
-		float fields = fetch_g(cell).g;
+		float g_raw = texelFetch(data_g, texel(cell), 0).g;
+		float fields = g_raw < 0.755 ? g_raw / 0.75 : 0.0;
+		float herds = g_raw >= 0.755 ? clamp((g_raw - 0.76) / 0.24, 0.0, 1.0) : 0.0;
 		float population = culture_tex_on > 0.0 ? fetch_h(cell).b : 0.0;
 		if (fields > 0.004 || population > 0.62) {
 			float pockets = working_land(v_up);
@@ -182,7 +184,7 @@ void vertex() {
 			}
 		}
 		// A few hedgerow trees stay on a field's margins; none stand in the crop.
-		if (scale > 0.0 && fract(v_seed * 13.7) > 0.03 && in_painted_field(v_up, cell)) {
+		if (scale > 0.0 && (fields > 0.0 || herds > 0.0) && fract(v_seed * 13.7) > 0.03 && in_painted_field(v_up, cell)) {
 			scale = 0.0;
 		}
 	}

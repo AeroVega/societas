@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <system_error>
+#include <unordered_set>
 
 #include "societas/util/half.h"
 #include "societas/util/parallel.h"
@@ -39,8 +40,19 @@ double ms_since(Clock::time_point t0) { return std::chrono::duration<double, std
 }  // namespace
 
 std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version, int threads,
-                                         std::shared_ptr<Snapshot> reuse) {
+                                         std::shared_ptr<Snapshot> reuse, const Snapshot *prev) {
     auto s = std::make_shared<Snapshot>();
+    const uint64_t soc_serial = sim.society_serial();
+    const uint64_t derived_key =
+        sim.locked()
+            ? (hash64(soc_serial ^ (sim.society_view_cached().key * 0x9E3779B97F4A7C15ull) ^ sim.terrain_serial() ^
+                      (static_cast<uint64_t>(sim.grid_generation()) << 32)) |
+               1u)
+            : 0;
+    const bool reuse_soc_match = (reuse && reuse->society_serial == soc_serial && soc_serial != 0);
+    const bool reuse_derived_match = (sim.locked() && reuse && reuse->society_derived_key == derived_key && derived_key != 0);
+    const bool prev_derived_match =
+        (!reuse_derived_match && sim.locked() && prev && prev->society_derived_key == derived_key && derived_key != 0);
     if (reuse) {
         // Same sizes keep their storage: resizing to them clears nothing.
         s->elevation.swap(reuse->elevation);
@@ -53,6 +65,12 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_ad_key = reuse->texture_ad_key;  // what the lent elevation, climate and A to D hold
         s->texture_c_key = reuse->texture_c_key;
         s->texture_e_key = reuse->texture_e_key;
+        s->texture_e_build_key = reuse->texture_e_build_key;
+        s->settlement_levels.swap(reuse->settlement_levels);
+        s->people_looks.swap(reuse->people_looks);
+        s->looks_key = reuse->looks_key;
+        s->settlement_footprints.swap(reuse->settlement_footprints);
+        s->footprints_serial = reuse->footprints_serial;
         s->texture_f.swap(reuse->texture_f);
         s->texture_f_key = reuse->texture_f_key;  // what the lent buffer holds
         s->texture_g.swap(reuse->texture_g);
@@ -112,7 +130,21 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const Climate &climate = sim.climate();
     s->global_mean_temperature_c = climate.global_mean_temperature();
     s->annual_mean_temperature_c = climate.global_annual_mean_temperature();
-    s->history = sim.history().samples();
+    {
+        const auto &hist_samples = sim.history().samples();
+        uint64_t hist_k = kFnvOffset;
+        const uint64_t hvals[3] = {sim.tick(), static_cast<uint64_t>(hist_samples.size()),
+                                   static_cast<uint64_t>(sim.grid_generation())};
+        fnv1a(hist_k, hvals, sizeof(hvals));
+        hist_k |= 1u;
+        if (reuse && reuse->history_key == hist_k && reuse->history.size() == hist_samples.size())
+            s->history.swap(reuse->history);
+        else if (prev && prev->history_key == hist_k && prev->history.size() == hist_samples.size())
+            s->history = prev->history;
+        else
+            s->history = hist_samples;
+        s->history_key = hist_k;
+    }
     s->ocean_share = climate.ocean_area_share();
     s->liquid_ocean_share = climate.liquid_ocean_share();
     s->fate = sim.fate();
@@ -121,10 +153,25 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->plate_field = sim.tectonic_field_ptr();
     s->tectonic_serial = sim.tectonic_serial();
     s->plate_refusal = sim.plate_refusal();
-    if (sim.locked())
-        s->ground_sights = sim.ground_sights();
-    else
+    if (sim.locked()) {
+        uint64_t gs_k = kFnvOffset;
+        const double gs_era = s->era_years == 0.0 ? 0.0 : s->era_years;
+        const uint64_t gs_u[5] = {soc_serial, s->tectonic_serial, s->terrain_serial,
+                                  static_cast<uint64_t>(s->grid_generation), sim.society_world().generation()};
+        fnv1a(gs_k, gs_u, sizeof(gs_u));
+        fnv1a(gs_k, &gs_era, sizeof(gs_era));
+        gs_k |= 1u;
+        if (reuse && reuse->ground_sights_key == gs_k)
+            s->ground_sights.swap(reuse->ground_sights);
+        else if (prev && prev->ground_sights_key == gs_k)
+            s->ground_sights = prev->ground_sights;
+        else
+            s->ground_sights = sim.ground_sights();
+        s->ground_sights_key = gs_k;
+    } else {
         s->ground_sights.clear();
+        s->ground_sights_key = 0;
+    }
     s->tilt_wander_deg = sim.tilt_wander_deg();
     s->escape_velocity_kms = sim.physics().escape_velocity_kms;
     for (const VolcanicAge &a : sim.fate().ages)
@@ -143,8 +190,9 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->film = sim.eon().film;
     s->seeds = sim.eon().seeds;
     s->species = sim.species();
-    s->society = sim.society();
-    for (const WeatherEvent &e : sim.society().events) {
+    s->society = reuse_soc_match ? std::move(reuse->society) : sim.society();
+    s->society_serial = soc_serial;
+    for (const WeatherEvent &e : s->society.events) {
         Snapshot::EventView v;
         v.id = e.id;
         v.tool = static_cast<int32_t>(e.tool);
@@ -159,31 +207,77 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         v.ground = event_ground_shown(e, sim.era_years(), sim.speed_years_per_second());
         s->events.push_back(v);
     }
-    if (sim.locked()) {
-        s->score = score_now(sim.society(), sim.era_years());
+    // Sprint 9: the land each people uses, for the map's outlines.
+    // (worked out by the society each season; a game just loaded has none yet)
+    if (sim.locked() && s->grid && s->society.land.cell.empty() && !s->society.groups.empty()) {
+        if (prev_derived_match && !prev->society.land.cell.empty())
+            s->society.land = prev->society.land;
+        else
+            s->society.land = land_use(s->society.groups, *s->grid, sim.elevation(), sim.society().sea_level_m);
+    }
+    if (reuse_derived_match || prev_derived_match) {
+        auto copy_derived_scalars = [&](const Snapshot &src) {
+            s->score = src.score_era_years == s->era_years ? src.score : score_now(s->society, s->era_years);
+            s->score_era_years = s->era_years;
+            s->land_use_key = src.land_use_key;
+            s->routes_key = src.routes_key;
+            s->routes_open = src.routes_open;
+            s->routes_by_sea = src.routes_by_sea;
+            s->river_geometry_key = src.river_geometry_key;
+            s->river_passage_key = src.river_passage_key;
+            s->river_colour_key = src.river_colour_key;
+            s->river_populated_key = src.river_populated_key;
+            s->voice_key = src.voice_key;
+            s->recurring_key = src.recurring_key;
+            s->record_key = src.record_key;
+            s->trouble_key = src.trouble_key;
+            s->drifting_key = src.drifting_key;
+            s->marks_key = src.marks_key;
+            s->myths_key = src.myths_key;
+            s->contacts_key = src.contacts_key;
+            s->problems_key = src.problems_key;
+            s->deposits_key = src.deposits_key;
+            s->society_derived_key = derived_key;
+        };
+        if (reuse_derived_match) {
+            s->rivers = std::move(reuse->rivers);
+            s->crossings = std::move(reuse->crossings);
+            s->river_populated = std::move(reuse->river_populated);
+            s->river_homes = std::move(reuse->river_homes);
+            s->fishing_water = std::move(reuse->fishing_water);
+            copy_derived_scalars(*reuse);
+        } else {
+            s->rivers = prev->rivers;
+            s->crossings = prev->crossings;
+            s->river_populated = prev->river_populated;
+            s->river_homes = prev->river_homes;
+            s->fishing_water = prev->fishing_water;
+            copy_derived_scalars(*prev);
+        }
+    } else if (sim.locked()) {
+        s->score = score_now(s->society, s->era_years);
+        s->score_era_years = s->era_years;
         s->rivers = sim.society_view_cached().rivers;
         s->crossings = sim.society_view_cached().crossings;
         const auto &world = sim.society_world();
+        const auto &drain = world.drainage();
+        const auto &grid = world.grid();
+        s->river_homes.reserve(s->society.groups.size());
+        s->fishing_water.reserve(s->society.groups.size());
         for (const auto &g : s->society.groups) {
-            s->river_homes.push_back(world.drainage().river(g.cell));
+            s->river_homes.push_back(drain.river(g.cell));
             bool shore = false;
-            const auto &grid = world.grid();
             for (int i = grid.neighbor_begin(g.cell); i < grid.neighbor_end(g.cell); ++i) {
-                const int n = grid.neighbor(i);
-                if (!world.drainage().land[n] || world.drainage().lake[n]) {
+                const int nb = grid.neighbor(i);
+                if (!drain.land[nb] || drain.lake[nb]) {
                     shore = true;
                     break;
                 }
             }
             s->fishing_water.push_back(shore);
         }
-    }
-    // Sprint 9: the land each people uses, for the map's outlines.
-    // (worked out by the society each season; a game just loaded has none yet)
-    if (sim.locked() && s->grid && s->society.land.cell.empty() && !s->society.groups.empty())
-        s->society.land = land_use(s->society.groups, *s->grid, sim.elevation(), sim.society().sea_level_m);
-    // Precompute view change keys off the main thread.
-    if (sim.locked()) {
+
+        // Precompute view change keys off the main thread.
         const Society &so = s->society;
         const LandUse &lu = so.land;
         uint64_t lu_key = lu.cell.size();
@@ -361,6 +455,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             fnv1a(depkey, dv, sizeof(dv));
         }
         s->deposits_key = depkey | 1u;
+        s->society_derived_key = derived_key;
     }
     // The player's weather: rain's clouds and its rain on the view's fields
     // while it falls, clear skies' open sky. The climate's own fields are
@@ -390,9 +485,22 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         key = rain_shapes.empty() ? (key | 1u) : 0;
         const size_t texels = static_cast<size_t>(Snapshot::kTextureWidth) *
                               ((n + Snapshot::kTextureWidth - 1) / Snapshot::kTextureWidth);
-        const bool fresh = key == 0 || key != s->texture_ad_key || s->elevation.size() != static_cast<size_t>(n) ||
-                           s->climate.temperature_c.size() != static_cast<size_t>(n) ||
-                           s->texture_a.size() != texels * 4 || s->texture_e.size() != texels * 4;
+        bool fresh = key == 0 || key != s->texture_ad_key || s->elevation.size() != static_cast<size_t>(n) ||
+                     s->climate.temperature_c.size() != static_cast<size_t>(n) ||
+                     s->texture_a.size() != texels * 4 || s->texture_b.size() != texels * 4 ||
+                     s->texture_d.size() != texels * 4;
+        if (fresh && key != 0 && prev && prev->texture_ad_key == key &&
+            prev->elevation.size() == static_cast<size_t>(n) &&
+            prev->climate.temperature_c.size() == static_cast<size_t>(n) &&
+            prev->texture_a.size() == texels * 4 && prev->texture_b.size() == texels * 4 &&
+            prev->texture_d.size() == texels * 4) {
+            s->elevation = prev->elevation;
+            s->climate = prev->climate;
+            s->texture_a = prev->texture_a;
+            s->texture_b = prev->texture_b;
+            s->texture_d = prev->texture_d;
+            fresh = false;
+        }
         s->texture_ad_key = key;
         if (fresh) {
             s->elevation = sim.elevation();
@@ -402,7 +510,11 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
 
         uint64_t c_key = hash64(climate.annual_serial() * 0x9E3779B97F4A7C15ull ^ sim.terrain_serial());
         c_key = hash64(c_key ^ (static_cast<uint64_t>(sim.grid_generation()) << 32)) | 1u;
-        const bool fresh_c = c_key != s->texture_c_key || s->texture_c.size() != texels * 4;
+        bool fresh_c = c_key != s->texture_c_key || s->texture_c.size() != texels * 4;
+        if (fresh_c && prev && prev->texture_c_key == c_key && prev->texture_c.size() == texels * 4) {
+            s->texture_c = prev->texture_c;
+            fresh_c = false;
+        }
         s->texture_c_key = c_key;
         s->texture_c_fresh = fresh_c;
     }
@@ -431,6 +543,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         if (sim.locked()) key = hash64(key ^ sim.terrain_serial());
         key = rain_shapes.empty() ? (key | 1u) : 0;
         fresh_f = key == 0 || key != s->texture_f_key || s->texture_f.size() != texels * 4;
+        if (fresh_f && key != 0 && prev && prev->texture_f_key == key && prev->texture_f.size() == texels * 4) {
+            s->texture_f = prev->texture_f;
+            fresh_f = false;
+        }
         s->texture_f_key = key;
     }
     s->texture_f.resize(texels * 4);
@@ -438,16 +554,21 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     if (sim.locked()) {
         const SocietyView &view = sim.society_view_cached();
         if (view.key != s->texture_g_key || s->texture_g.size() != texels * 4) {
-            s->texture_g.resize(texels * 4);
-            for (size_t i = 0; i < texels; ++i) {
-                s->texture_g[4 * i + 0] = 128;
-                s->texture_g[4 * i + 1] = 0;
-                s->texture_g[4 * i + 2] = 128;
-                s->texture_g[4 * i + 3] = 0;
+            if (prev && prev->texture_g_key == view.key && prev->texture_g.size() == texels * 4) {
+                s->texture_g = prev->texture_g;
+                s->texture_g_key = view.key;
+            } else {
+                s->texture_g.resize(texels * 4);
+                for (size_t i = 0; i < texels; ++i) {
+                    s->texture_g[4 * i + 0] = 128;
+                    s->texture_g[4 * i + 1] = 0;
+                    s->texture_g[4 * i + 2] = 128;
+                    s->texture_g[4 * i + 3] = 0;
+                }
+                for (size_t i = 0; i < view.cells.size(); ++i)
+                    std::copy_n(&view.rgba[4 * i], 4, &s->texture_g[4 * static_cast<size_t>(view.cells[i])]);
+                s->texture_g_key = view.key;
             }
-            for (size_t i = 0; i < view.cells.size(); ++i)
-                std::copy_n(&view.rgba[4 * i], 4, &s->texture_g[4 * static_cast<size_t>(view.cells[i])]);
-            s->texture_g_key = view.key;
         }
     } else {
         s->texture_g.clear();
@@ -456,94 +577,134 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     // Texture H (Part 2): per-hex culture ID, night lights (Capabilities You Can See; this was
     // the secondary culture ID, which no shader read), population density, and flags.
     if (sim.locked()) {
-        const Society &so = s->society;
-        constexpr double kPopNormDenom = 10.819778284410283;  // log(1 + 50000)
-        auto density = [&](const Group &g) {
-            const double dens = std::clamp(std::log1p(std::max(g.population, 0.0)) / kPopNormDenom, 0.0, 1.0);
-            return static_cast<uint8_t>(std::lround(dens * 255.0));
-        };
-        // Capabilities You Can See: the lights a place shows at night, from orbit
-        // (channel G): its people, and what it knows how to do. Kilns make the
-        // lamps, smiths and kilns burn late, and dressed stone and roads mark the
-        // towns that gather people after dark. A band's fire is a spark; a city
-        // with kilns, forges, masons and roads is a blaze.
-        auto lights = [&](const Group &g) {
-            if (g.survival.mobile()) return static_cast<uint8_t>(0);
-            using namespace culture;
-            const auto &u = g.culture.use;
-            const double craft = 0.3 + 0.2 * u[kPottery] + 0.15 * u[kMasonry] +
-                                 0.15 * std::max({u[kCopperWork], u[kBronze], u[kIronWork]}) + 0.1 * u[kRoads] +
-                                 0.1 * u[kWheel];
-            const double dens = std::clamp(std::log1p(std::max(g.population, 0.0)) / kPopNormDenom, 0.0, 1.0);
-            return static_cast<uint8_t>(std::lround(std::clamp(dens * std::min(1.0, craft), 0.0, 1.0) * 255.0));
-        };
-        // Sprint 12 (F6.4): keyed on exactly what it holds, so it is rebuilt
-        // and uploaded when a byte would change, not every season.
-        uint64_t h_key = 0xcbf29ce484222325ull;
-        const SocietyView &surface = sim.society_view_cached();
-        fnv1a(h_key, surface.signs.data(), surface.signs.size());
-        const LandUse &lk = so.land;
-        fnv1a(h_key, lk.cell.data(), lk.cell.size() * sizeof(int32_t));
-        fnv1a(h_key, lk.people.data(), lk.people.size() * sizeof(int32_t));
-        fnv1a(h_key, lk.other.data(), lk.other.size() * sizeof(int32_t));
-        fnv1a(h_key, lk.edge_inside.data(), lk.edge_inside.size() * sizeof(int32_t));
-        for (const auto &g : so.groups) {
-            const int32_t v[4] = {g.cell, g.people, density(g), lights(g)};
-            fnv1a(h_key, v, sizeof(v));
-            fnv1a(h_key, g.extent.data(), g.extent.size() * sizeof(int32_t));
-        }
-        for (const auto &c : so.contacts)
-            if (c.war && c.current) {
-                const int32_t v[2] = {c.a, c.b};
-                fnv1a(h_key, v, sizeof(v));
+        if (reuse_derived_match && s->texture_h_key != 0 && s->texture_h.size() == texels * 4) {
+            // Kept via reuse->texture_h swap.
+        } else if (prev_derived_match && prev->texture_h_key != 0 && prev->texture_h.size() == texels * 4) {
+            if (s->texture_h_key != prev->texture_h_key || s->texture_h.size() != texels * 4) {
+                s->texture_h = prev->texture_h;
+                s->texture_h_key = prev->texture_h_key;
             }
-        h_key = hash64(h_key ^ sim.society_world().generation());  // another planet, or reshaped land
-        h_key |= 1u;
-        if (h_key != s->texture_h_key || s->texture_h.size() != texels * 4) {
-            s->texture_h.resize(texels * 4);
-            std::fill(s->texture_h.begin(), s->texture_h.end(), static_cast<uint8_t>(0));
-            auto encode_id = [](int32_t pid) -> uint8_t {
-                return pid < 0 ? 0 : static_cast<uint8_t>((pid % 254) + 1);
+        } else {
+            const Society &so = s->society;
+            constexpr double kPopNormDenom = 10.819778284410283;  // log(1 + 50000)
+            auto density = [&](const Group &g) {
+                const double dens = std::clamp(std::log1p(std::max(g.population, 0.0)) / kPopNormDenom, 0.0, 1.0);
+                return static_cast<uint8_t>(std::lround(dens * 255.0));
             };
-            const LandUse &lu = so.land;
-            for (size_t i = 0; i < lu.cell.size(); ++i) {
-                const int cell = lu.cell[i];
-                if (cell < 0 || cell >= n) continue;
-                uint8_t *px = &s->texture_h[4 * static_cast<size_t>(cell)];
-                px[0] = encode_id(lu.people[i]);
-                px[3] |= static_cast<uint8_t>(1u | (lu.other[i] >= 0 ? 4u : 0u));
-            }
-            for (const int32_t bc : lu.edge_inside) {
-                if (bc >= 0 && bc < n) s->texture_h[4 * static_cast<size_t>(bc) + 3] |= 2u;
-            }
-            for (const auto &c : so.contacts) {
-                if (!c.war || !c.current) continue;
-                for (size_t i = 0; i < lu.cell.size(); ++i) {
-                    const bool shared_pair = lu.shares_at(i, c.a, c.b);
-                    if (shared_pair && lu.cell[i] >= 0 && lu.cell[i] < n)
-                        s->texture_h[4 * static_cast<size_t>(lu.cell[i]) + 3] |= 8u;
-                }
-            }
+            // Capabilities You Can See: the lights a place shows at night, from orbit
+            // (channel G): its people, and what it knows how to do. Kilns make the
+            // lamps, smiths and kilns burn late, and dressed stone and roads mark the
+            // towns that gather people after dark. A band's fire is a spark; a city
+            // with kilns, forges, masons and roads is a blaze.
+            auto lights = [&](const Group &g) {
+                if (g.survival.mobile()) return static_cast<uint8_t>(0);
+                using namespace culture;
+                const auto &u = g.culture.use;
+                const double craft = 0.3 + 0.2 * u[kPottery] + 0.15 * u[kMasonry] +
+                                     0.15 * std::max({u[kCopperWork], u[kBronze], u[kIronWork]}) + 0.1 * u[kRoads] +
+                                     0.1 * u[kWheel];
+                const double dens = std::clamp(std::log1p(std::max(g.population, 0.0)) / kPopNormDenom, 0.0, 1.0);
+                return static_cast<uint8_t>(std::lround(std::clamp(dens * std::min(1.0, craft), 0.0, 1.0) * 255.0));
+            };
+            // Sprint 12 (F6.4): keyed on exactly what it holds, so it is rebuilt
+            // and uploaded when a byte would change, not every season.
+            uint64_t h_key = 0xcbf29ce484222325ull;
+            const SocietyView &surface = sim.society_view_cached();
+            fnv1a(h_key, surface.signs.data(), surface.signs.size());
+            const LandUse &lk = so.land;
+            fnv1a(h_key, lk.cell.data(), lk.cell.size() * sizeof(int32_t));
+            fnv1a(h_key, lk.people.data(), lk.people.size() * sizeof(int32_t));
+            fnv1a(h_key, lk.other.data(), lk.other.size() * sizeof(int32_t));
+            fnv1a(h_key, lk.edge_inside.data(), lk.edge_inside.size() * sizeof(int32_t));
             for (const auto &g : so.groups) {
-                if (g.cell < 0 || g.cell >= n) continue;
-                uint8_t *px = &s->texture_h[4 * static_cast<size_t>(g.cell)];
-                if (px[0] == 0) px[0] = encode_id(g.people);
-                const uint8_t val = density(g);
-                if (val > px[2]) px[2] = val;
-                px[3] |= 1u;
-                // A town's lights spread over its footprint.
-                const uint8_t lit = lights(g);
-                if (lit > px[1]) px[1] = lit;
-                for (const int32_t c : g.extent)
-                    if (c >= 0 && c < n) {
-                        uint8_t &e = s->texture_h[4 * static_cast<size_t>(c) + 1];
-                        e = std::max(e, static_cast<uint8_t>(lit * 0.85));
-                    }
+                const int32_t v[4] = {g.cell, g.people, density(g), lights(g)};
+                fnv1a(h_key, v, sizeof(v));
+                fnv1a(h_key, g.extent.data(), g.extent.size() * sizeof(int32_t));
             }
-            // Only surface weathering crosses to the renderer. Low four bits remain territory flags.
-            for (size_t i = 0; i < surface.signs.size(); ++i)
-                s->texture_h[4 * static_cast<size_t>(surface.cells[i]) + 3] |= surface.signs[i] << 4;
-            s->texture_h_key = h_key;
+            for (const auto &c : so.contacts)
+                if (c.war && c.current) {
+                    const int32_t v[2] = {c.a, c.b};
+                    fnv1a(h_key, v, sizeof(v));
+                }
+            h_key = hash64(h_key ^ sim.society_world().generation());  // another planet, or reshaped land
+            h_key |= 1u;
+            if (h_key != s->texture_h_key || s->texture_h.size() != texels * 4) {
+                s->texture_h.resize(texels * 4);
+                std::fill(s->texture_h.begin(), s->texture_h.end(), static_cast<uint8_t>(0));
+                auto encode_id = [](int32_t pid) -> uint8_t {
+                    return pid < 0 ? 0 : static_cast<uint8_t>((pid % 254) + 1);
+                };
+                const LandUse &lu = so.land;
+                for (size_t i = 0; i < lu.cell.size(); ++i) {
+                    const int cell = lu.cell[i];
+                    if (cell < 0 || cell >= n) continue;
+                    uint8_t *px = &s->texture_h[4 * static_cast<size_t>(cell)];
+                    px[0] = encode_id(lu.people[i]);
+                    px[3] |= static_cast<uint8_t>(1u | (lu.other[i] >= 0 ? 4u : 0u));
+                }
+                for (const int32_t bc : lu.edge_inside) {
+                    if (bc >= 0 && bc < n) s->texture_h[4 * static_cast<size_t>(bc) + 3] |= 2u;
+                }
+                auto pack_pair = [](int32_t a, int32_t b) -> uint64_t {
+                    if (a > b) std::swap(a, b);
+                    return (static_cast<uint64_t>(static_cast<uint32_t>(a)) << 32) | static_cast<uint32_t>(b);
+                };
+                std::unordered_set<uint64_t> war_pairs;
+                for (const auto &c : so.contacts) {
+                    if (c.war && c.current && c.a != c.b && c.a >= 0 && c.b >= 0) war_pairs.insert(pack_pair(c.a, c.b));
+                }
+                if (!war_pairs.empty()) {
+                    const bool has_more = lu.more_begin.size() == lu.cell.size() + 1;
+                    std::vector<int32_t> cell_peoples;
+                    for (size_t i = 0; i < lu.cell.size(); ++i) {
+                        const int cell = lu.cell[i];
+                        if (cell < 0 || cell >= n) continue;
+                        const int32_t p0 = lu.people[i];
+                        const int32_t p1 = lu.other[i];
+                        if (p1 < 0 && (!has_more || lu.more_begin[i] >= lu.more_begin[i + 1])) continue;
+                        bool any_war = (p0 >= 0 && p1 >= 0 && p0 != p1 && war_pairs.count(pack_pair(p0, p1)));
+                        if (!any_war && has_more && lu.more_begin[i] < lu.more_begin[i + 1]) {
+                            cell_peoples.clear();
+                            if (p0 >= 0) cell_peoples.push_back(p0);
+                            if (p1 >= 0) cell_peoples.push_back(p1);
+                            for (int32_t m = lu.more_begin[i]; m < lu.more_begin[i + 1]; ++m) {
+                                if (lu.more[static_cast<size_t>(m)] >= 0)
+                                    cell_peoples.push_back(lu.more[static_cast<size_t>(m)]);
+                            }
+                            for (size_t a = 0; a < cell_peoples.size() && !any_war; ++a) {
+                                for (size_t b = a + 1; b < cell_peoples.size(); ++b) {
+                                    if (cell_peoples[a] != cell_peoples[b] &&
+                                        war_pairs.count(pack_pair(cell_peoples[a], cell_peoples[b]))) {
+                                        any_war = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (any_war) s->texture_h[4 * static_cast<size_t>(cell) + 3] |= 8u;
+                    }
+                }
+                for (const auto &g : so.groups) {
+                    if (g.cell < 0 || g.cell >= n) continue;
+                    uint8_t *px = &s->texture_h[4 * static_cast<size_t>(g.cell)];
+                    if (px[0] == 0) px[0] = encode_id(g.people);
+                    const uint8_t val = density(g);
+                    if (val > px[2]) px[2] = val;
+                    px[3] |= 1u;
+                    // A town's lights spread over its footprint.
+                    const uint8_t lit = lights(g);
+                    if (lit > px[1]) px[1] = lit;
+                    for (const int32_t c : g.extent)
+                        if (c >= 0 && c < n) {
+                            uint8_t &e = s->texture_h[4 * static_cast<size_t>(c) + 1];
+                            e = std::max(e, static_cast<uint8_t>(lit * 0.85));
+                        }
+                }
+                // Only surface weathering crosses to the renderer. Low four bits remain territory flags.
+                for (size_t i = 0; i < surface.signs.size(); ++i)
+                    s->texture_h[4 * static_cast<size_t>(surface.cells[i]) + 3] |= surface.signs[i] << 4;
+                s->texture_h_key = h_key;
+            }
         }
     } else {
         s->texture_h.clear();
@@ -557,6 +718,12 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         fnv1a(kn_key, kn_vals, sizeof(kn_vals));
         fnv1a(kn_key, &s->species.origin, sizeof(s->species.origin));
         kn_key |= 1u;
+        if ((!s->terrain_tiles || s->terrain_grid_generation != s->grid_generation) && prev && prev->terrain_tiles &&
+            prev->terrain_grid_generation == s->grid_generation) {
+            s->terrain_tiles = prev->terrain_tiles;
+            s->terrain_mask = prev->terrain_mask;
+            s->terrain_grid_generation = prev->terrain_grid_generation;
+        }
         if (!s->terrain_tiles || s->terrain_grid_generation != s->grid_generation) {
             auto mask = std::make_shared<std::vector<uint8_t>>(
                 build_terrain_mask(*s->grid, s->elevation, s->params.ocean_level_m));
@@ -565,11 +732,16 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             s->terrain_grid_generation = s->grid_generation;
         }
         if (kn_key != s->texture_known_key || s->texture_known.size() != texels) {
-            std::vector<uint8_t> raw_mask =
-                build_known_mask(*s->grid, so.known, s->species.origin, so.known_km, s->params.radius_km);
-            s->texture_known.assign(texels, static_cast<uint8_t>(0));
-            std::copy_n(raw_mask.data(), std::min(raw_mask.size(), texels), s->texture_known.data());
-            s->texture_known_key = kn_key;
+            if (prev && prev->texture_known_key == kn_key && prev->texture_known.size() == texels) {
+                s->texture_known = prev->texture_known;
+                s->texture_known_key = kn_key;
+            } else {
+                std::vector<uint8_t> raw_mask =
+                    build_known_mask(*s->grid, so.known, s->species.origin, so.known_km, s->params.radius_km);
+                s->texture_known.assign(texels, static_cast<uint8_t>(0));
+                std::copy_n(raw_mask.data(), std::min(raw_mask.size(), texels), s->texture_known.data());
+                s->texture_known_key = kn_key;
+            }
         }
     } else {
         s->texture_known.clear();
@@ -587,24 +759,61 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const std::vector<float> &haze = sim.aerosols().haze();
     const bool air = !sim.aerosols().clear_sky() && ash.size() == static_cast<size_t>(climate.coarse().cell_count());
     // Steam too faint to show in 8 bits doesn't make the texture change.
-    const bool steaming = std::any_of(f.steam.begin(), f.steam.end(), [](float v) { return v >= 0.5f / 255.0f; });
+    const bool steaming = f.has_steam;
     // E as the lent buffer holds it (key and size) is kept like A to D.
     const uint64_t e_key = air || steaming ? 0 : (sim.terrain_serial() | (1ull << 63));
-    const bool fresh_e = e_key == 0 || e_key != s->texture_e_key || fresh_ad;
     s->texture_e_key = e_key;
+    const double mean_ash_val = sim.aerosols().mean_ash() == 0.0 ? 0.0 : sim.aerosols().mean_ash();
+    const double mean_haze_val = sim.aerosols().mean_haze() == 0.0 ? 0.0 : sim.aerosols().mean_haze();
+    uint64_t e_build_k = kFnvOffset;
+    const uint64_t e_u[9] = {
+        sim.tick(), sim.terrain_serial(), static_cast<uint64_t>(sim.grid_generation()), s->texture_ad_key,
+        static_cast<uint64_t>(air ? 1 : 0), static_cast<uint64_t>(steaming ? 1 : 0),
+        static_cast<uint64_t>(sim.fate().ages.size()), static_cast<uint64_t>(sim.fate().strikes.size()),
+        static_cast<uint64_t>(ash.size())};
+    fnv1a(e_build_k, e_u, sizeof(e_u));
+    fnv1a(e_build_k, &mean_ash_val, sizeof(mean_ash_val));
+    fnv1a(e_build_k, &mean_haze_val, sizeof(mean_haze_val));
+    e_build_k |= 1u;
+    bool fresh_e = fresh_ad || s->texture_ad_key == 0 || s->texture_e.size() != texels * 4 ||
+                   s->texture_e_build_key != e_build_k;
+    if (fresh_e && !fresh_ad && s->texture_ad_key != 0 && prev && prev->texture_e_build_key == e_build_k &&
+        prev->texture_e.size() == texels * 4) {
+        s->texture_e = prev->texture_e;
+        fresh_e = false;
+    }
+    s->texture_e_build_key = e_build_k;
     {
-        // The sky reading: the share of the surface under ice and snow.
-        const HexGrid &cg = climate.coarse();
-        const auto &lf = climate.land_share();
-        const auto &sea_ice = climate.sea_ice();
-        const auto &snow = climate.snow();
-        double iced = 0.0, area = 0.0;
-        for (int c = 0; c < cg.cell_count(); ++c) {
-            iced += cg.area(c) * (lf[c] * snow[c] + (1.0f - lf[c]) * sea_ice[c]);
-            area += cg.area(c);
+        uint64_t sky_k = kFnvOffset;
+        const uint64_t cs = climate.shown_serial();
+        const double sky_d[5] = {
+            s->total_bar == 0.0 ? 0.0 : s->total_bar,
+            sim.physics().gravity_ms2 == 0.0 ? 0.0 : sim.physics().gravity_ms2,
+            s->annual_mean_temperature_c == 0.0 ? 0.0 : s->annual_mean_temperature_c,
+            mean_ash_val,
+            mean_haze_val};
+        fnv1a(sky_k, &cs, sizeof(cs));
+        fnv1a(sky_k, sky_d, sizeof(sky_d));
+        sky_k |= 1u;
+        if (reuse && reuse->sky_key == sky_k) {
+            s->sky = reuse->sky;
+        } else if (prev && prev->sky_key == sky_k) {
+            s->sky = prev->sky;
+        } else {
+            // The sky reading: the share of the surface under ice and snow.
+            const HexGrid &cg = climate.coarse();
+            const auto &lf = climate.land_share();
+            const auto &sea_ice = climate.sea_ice();
+            const auto &snow = climate.snow();
+            double iced = 0.0, area = 0.0;
+            for (int c = 0; c < cg.cell_count(); ++c) {
+                iced += cg.area(c) * (lf[c] * snow[c] + (1.0f - lf[c]) * sea_ice[c]);
+                area += cg.area(c);
+            }
+            s->sky = read_sky(s->total_bar, sim.physics().gravity_ms2, s->annual_mean_temperature_c,
+                              sim.aerosols().mean_ash(), sim.aerosols().mean_haze(), area > 0.0 ? iced / area : 0.0);
         }
-        s->sky = read_sky(s->total_bar, sim.physics().gravity_ms2, s->annual_mean_temperature_c,
-                          sim.aerosols().mean_ash(), sim.aerosols().mean_haze(), area > 0.0 ? iced / area : 0.0);
+        s->sky_key = sky_k;
     }
     // Pack in parallel chunks; each thread writes only its own cells.
     const double sea_level = s->params.ocean_level_m;
@@ -969,6 +1178,12 @@ bool SimRunner::handle_queue() {
             if (ok) {
                 sim_ = std::move(next);
                 pool_.clear();  // its buffers' keys describe the planet before
+                last_published_.reset();
+                cached_looks_serial_ = 0;
+                cached_footprints_serial_ = 0;
+                cached_settlement_levels_.clear();
+                cached_settlement_footprints_.clear();
+                cached_people_looks_.clear();
                 hardships_.reset();
                 before_hardship_edit_.reset();
                 hardship_change_ = {};
@@ -1015,7 +1230,7 @@ void SimRunner::publish(double tick_ms) {
         std::lock_guard<std::mutex> lock(sim_mutex_);
         if (has_planet_) {
             if (sim_->locked()) (void)sim_->society_view();
-            snap = build_snapshot(*sim_, ++version_, worker_threads_.load(), take_spare());
+            snap = build_snapshot(*sim_, ++version_, worker_threads_.load(), take_spare(), last_published_.get());
             const auto survey_start = Clock::now();
             // A drag is one edit (like undo). Between edits, let the annual
             // climate settle and update the survey at a slower cadence than
@@ -1046,16 +1261,39 @@ void SimRunner::publish(double tick_ms) {
             }
             snap->publish_ms += ms_since(survey_start);
             if (sim_->locked()) {
-                snap->settlement_levels = sim_->settlement_levels();
-                snap->settlement_footprints = sim_->settlement_footprints();
+                const uint64_t sser = sim_->society_serial();
+                const double sera = sim_->era_years();
+                if (cached_looks_serial_ != sser || cached_looks_era_ != sera) {
+                    cached_settlement_levels_ = sim_->settlement_levels();
+                    cached_people_looks_ = sim_->people_looks();
+                    cached_looks_serial_ = sser;
+                    cached_looks_era_ = sera;
+                }
+                if (cached_footprints_serial_ != sser) {
+                    cached_settlement_footprints_ = sim_->settlement_footprints();
+                    cached_footprints_serial_ = sser;
+                }
+                uint64_t lkey = kFnvOffset;
+                const double sera_n = sera == 0.0 ? 0.0 : sera;
+                fnv1a(lkey, &sser, sizeof(sser));
+                fnv1a(lkey, &sera_n, sizeof(sera_n));
+                lkey |= 1u;
+                if (snap->looks_key != lkey) {
+                    snap->settlement_levels = cached_settlement_levels_;
+                    snap->people_looks = cached_people_looks_;
+                    snap->looks_key = lkey;
+                }
+                if (snap->footprints_serial != sser || sser == 0) {
+                    snap->settlement_footprints = cached_settlement_footprints_;
+                    snap->footprints_serial = sser;
+                }
             } else {
                 snap->settlement_levels.clear();
                 snap->settlement_footprints.clear();
-            }
-            if (sim_->locked())
-                snap->people_looks = sim_->people_looks();
-            else
                 snap->people_looks.clear();
+                snap->looks_key = 0;
+                snap->footprints_serial = 0;
+            }
             {
                 // The preview's settings are copied out under the preview
                 // lock and worked out after it (review F10): the view's
@@ -1097,7 +1335,7 @@ void SimRunner::publish(double tick_ms) {
                 }
             }
             pool_.push_back(snap);
-            if (pool_.size() > 4) pool_.erase(pool_.begin());
+            if (pool_.size() > 6) pool_.erase(pool_.begin());
             const int watched = watched_cell_.load();
             if (watched >= 0 && watched < sim_->grid().cell_count())
                 snap->watched = sim_->climate().explain(watched, sim_->elevation(), sim_->params().ocean_level_m);
@@ -1115,6 +1353,8 @@ void SimRunner::publish(double tick_ms) {
     snap->last_save_message = last_save_message_;
     if (tick_ms > 0.0) last_tick_ms_ = tick_ms;
     snap->tick_ms = last_tick_ms_;
+    if (has_planet_) last_published_ = snap;
+    else last_published_.reset();
     std::lock_guard<std::mutex> lock(snapshot_mutex_);
     latest_ = std::move(snap);
 }

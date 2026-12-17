@@ -45,7 +45,7 @@ The full design is in [docs/design-notes.md](docs/design-notes.md).
 
 ## Technology
 
-- **Godot 4.7** for the game, visuals and UI. The extension is built against the Godot 4.5 API, so it also loads in newer 4.x editors.
+- **Godot 4.8** for the game, visuals and UI. The extension is built against the Godot 4.5 API, so it also loads in newer 4.x editors.
 - **C++ simulation core** loaded as a Godot GDExtension (built with [godot-cpp](https://github.com/godotengine/godot-cpp) and SCons). The simulation is a rules-based climate model: believable and explainable, not real fluid physics.
 - **Windows first.** Releases will be distributed through GitHub Releases, and the game will offer to update itself.
 
@@ -59,7 +59,7 @@ Double-click **Societas.exe** in the repository root. If the game is not on the 
 
 You need:
 
-- [Godot 4.7](https://godotengine.org/download) (standard build, not .NET)
+- [Godot 4.8](https://godotengine.org/download) (standard build, not .NET)
 - Python 3 and [SCons](https://scons.org/) (`pip install scons`)
 - A C++17 compiler: MinGW-w64 (for example via [MSYS2](https://www.msys2.org/) UCRT64)
 - [Git LFS](https://git-lfs.com/)
@@ -87,7 +87,7 @@ Then open `game/project.godot` in Godot and run the project, or use the one-comm
 tools/run-demo.ps1
 ```
 
-It builds the extension if needed and opens the game. Godot is found through the `GODOT` environment variable (point it at `Godot_v4.7.2-stable_win64_console.exe`), then the standard install folder, then the PATH.
+It builds the extension if needed and opens the game. Godot is found through the `GODOT` environment variable (point it at `Godot_v4.8-stable_win64_console.exe`), then the standard install folder, then the PATH.
 
 For a standalone copy to play outside the repo, `tools/export-playtest.ps1` writes `build/playtest/Societas.exe` with its `.pck` and the simulation DLL. Keep the folder's files together. It needs no Godot export templates.
 
