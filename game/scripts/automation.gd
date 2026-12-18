@@ -107,7 +107,7 @@ func _process(_delta: float) -> void:
 	elif opts.has("zoom-shots"):
 		await load("res://scripts/zoom_shots.gd").new().run_zoom(main, opts["zoom-shots"], String(opts.get("save", "")), String(opts.get("stage", "scroll")), int(opts.get("group", -1)))
 	elif opts.has("towns-shots"):
-		await load("res://scripts/towns_shots.gd").new().run_towns(main, opts["towns-shots"], String(opts.get("save", "")), int(opts.get("group", -1)))
+		await load("res://scripts/towns_shots.gd").new().run_towns(main, opts["towns-shots"], String(opts.get("save", "")), int(opts.get("group", -1)), float(opts.get("dist", 0.0105)), float(opts.get("tilt", 42.0)))
 	elif opts.has("town-shots"):
 		await load("res://scripts/town_shots.gd").new().run_town(main, opts["town-shots"], String(opts.get("save", "")), String(opts.get("stage", "open")))
 	elif opts.has("culture-shots"):

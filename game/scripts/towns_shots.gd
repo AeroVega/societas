@@ -1,11 +1,12 @@
 # Towns and Cities captures (--towns-shots=<dir> --save=<path> --group=<id>):
 # one place of the save, framed twice with labels and UI off: close up (towns_<id>_close.png) and at
-# regional zoom, where its footprint shows (towns_<id>_regional.png). --group=-1 picks the place of
+# regional zoom, where its footprint shows (towns_<id>_regional.png). --dist=<radii> and --tilt=<deg> reframe the
+# close shot (0.00024 is street level). --group=-1 picks the place of
 # the highest level (ties by people). Prints the place's id, name, level, people and footprint size.
 extends "res://scripts/town_shots.gd"
 
 
-func run_towns(main_node: Node, out_dir: String, save_path: String, group_id: int) -> void:
+func run_towns(main_node: Node, out_dir: String, save_path: String, group_id: int, close_dist := 0.0105, close_tilt := 42.0) -> void:
 	main = main_node
 	tree = main.get_tree()
 	dir = out_dir
@@ -31,7 +32,7 @@ func run_towns(main_node: Node, out_dir: String, save_path: String, group_id: in
 		sum += (d as Vector3).normalized()
 	var centre := sum.normalized()
 	var tag := "towns_%d" % int(g["id"])
-	await _snap(tag + "_close", site, 0.0105, 25.0, 42.0)
+	await _snap(tag + "_close", site, close_dist, 25.0, close_tilt)
 	await _snap(tag + "_regional", centre, clampf(spread * 5.0 + 0.02, 0.035, 0.12), 20.0, 48.0)
 	print("towns shots done, year %d" % _year())
 
