@@ -24,7 +24,7 @@ def brush_shelter(p, lod):
     p.prism(ring_pts(0, 0, 0.6, 6), -0.1, 0.1, "char", 0.6)
     for k in range(5):
         a = k / 5 * math.tau
-        p.box((math.cos(a) * 0.75, math.sin(a) * 0.75, 0.1), (0.3, 0.3, 0.25), "rock", 0.75)
+        p.box((math.cos(a) * 0.75, math.sin(a) * 0.75, 0.1), (0.3, 0.3, 0.25), "stone", 0.75)
     p.tube((4.0, -2.0, 0.0), (4.0, -2.0, 1.8), 0.05, 0.05, 3, "timber", 0.75, cap=False)
     p.tube((6.0, -2.0, 0.0), (6.0, -2.0, 1.8), 0.05, 0.05, 3, "timber", 0.75, cap=False)
     p.tube((4.0, -2.0, 1.7), (6.0, -2.0, 1.7), 0.04, 0.04, 3, "timber", 0.75, cap=False)
@@ -421,9 +421,9 @@ def quarry(p, lod):
     # A stone quarry: benches cut down into the hillside, blocks squared and stacked, a timber
     # derrick crane to lift them, the masons' lodge where they are dressed.
     # The hill (its own rock, whatever the land), with a notch cut into it.
-    p.prism([(-18.0, -4.0), (-10.0, -6.0), (-9.0, 0.0), (-9.0, 14.0), (-18.0, 14.0)], -0.4, 10.0, "rock", wsh(10.0, 0.55))
-    p.prism([(9.0, 0.0), (10.0, -5.0), (18.0, -3.0), (18.0, 14.0), (9.0, 14.0)], -0.4, 9.0, "rock", wsh(9.0, 0.55))
-    p.prism([(-9.0, 6.0), (9.0, 6.0), (9.0, 14.0), (-9.0, 14.0)], -0.4, 10.0, "rock", wsh(10.0, 0.55))
+    p.prism([(-18.0, -4.0), (-10.0, -6.0), (-9.0, 0.0), (-9.0, 14.0), (-18.0, 14.0)], -0.4, 10.0, "stone", wsh(10.0, 0.55))
+    p.prism([(9.0, 0.0), (10.0, -5.0), (18.0, -3.0), (18.0, 14.0), (9.0, 14.0)], -0.4, 9.0, "stone", wsh(9.0, 0.55))
+    p.prism([(-9.0, 6.0), (9.0, 6.0), (9.0, 14.0), (-9.0, 14.0)], -0.4, 10.0, "stone", wsh(10.0, 0.55))
     with p.made_of("ashlar"):
         # The fresh-cut benches stepping down the notch, pale against the weathered hill.
         for k, (y0, h) in enumerate(((3.0, 7.0), (0.0, 4.4), (-3.0, 1.8))):

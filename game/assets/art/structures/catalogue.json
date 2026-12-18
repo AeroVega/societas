@@ -120,6 +120,28 @@
      188
     ]
    },
+   "hot_spring": {
+    "economy": "heal",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "bone",
+     "glaze",
+     "basalt"
+    ],
+    "purpose": "care",
+    "size": [
+     15.96,
+     14.45,
+     2.2
+    ],
+    "style": "volcanic",
+    "tris": [
+     233,
+     130
+    ]
+   },
    "library": {
     "economy": "learn",
     "era": 3,
@@ -253,6 +275,27 @@
      64
     ]
    },
+   "sweat_lodge": {
+    "economy": "heal",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "hide",
+     "bone"
+    ],
+    "purpose": "care",
+    "size": [
+     5.36,
+     8.91,
+     1.5
+    ],
+    "style": "plains",
+    "tris": [
+     364,
+     68
+    ]
+   },
    "university": {
     "economy": "learn",
     "era": 5,
@@ -317,6 +360,29 @@
     "tris": [
      370,
      216
+    ]
+   },
+   "council_fire": {
+    "economy": "rule",
+    "era": 0,
+    "landmark": true,
+    "materials": [
+     "hide",
+     "tile",
+     "bone",
+     "tar",
+     "logs"
+    ],
+    "purpose": "civic",
+    "size": [
+     12.38,
+     12.38,
+     5.2
+    ],
+    "style": "any",
+    "tris": [
+     502,
+     166
     ]
    },
    "courthouse": {
@@ -714,6 +780,31 @@
      182
     ]
    },
+   "trading_ground": {
+    "economy": "trade",
+    "era": 0,
+    "landmark": true,
+    "materials": [
+     "reed",
+     "hide",
+     "tile",
+     "bone",
+     "lacquer",
+     "basalt",
+     "tar"
+    ],
+    "purpose": "trade",
+    "size": [
+     20.65,
+     16.46,
+     6.01
+    ],
+    "style": "any",
+    "tris": [
+     458,
+     172
+    ]
+   },
    "trading_post": {
     "economy": "trade",
     "era": 5,
@@ -755,6 +846,28 @@
     "tris": [
      502,
      178
+    ]
+   },
+   "dance_ground": {
+    "economy": "faith",
+    "era": 0,
+    "landmark": true,
+    "materials": [
+     "mud",
+     "bone",
+     "lacquer",
+     "logs"
+    ],
+    "purpose": "culture",
+    "size": [
+     17.38,
+     19.06,
+     3.85
+    ],
+    "style": "any",
+    "tris": [
+     484,
+     110
     ]
    },
    "museum": {
@@ -889,6 +1002,25 @@
      222
     ]
    },
+   "bark_lean_to": {
+    "economy": "forage",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "logs"
+    ],
+    "purpose": "home",
+    "size": [
+     13.61,
+     11.79,
+     2.15
+    ],
+    "style": "woodland",
+    "tris": [
+     238,
+     88
+    ]
+   },
    "bark_longhouse": {
     "economy": "farm",
     "era": 1,
@@ -907,6 +1039,26 @@
     "tris": [
      270,
      42
+    ]
+   },
+   "bark_wigwam": {
+    "economy": "forage",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "reed",
+     "hide"
+    ],
+    "purpose": "home",
+    "size": [
+     14.21,
+     8.94,
+     2.76
+    ],
+    "style": "northern woodland",
+    "tris": [
+     428,
+     152
     ]
    },
    "bone_hut": {
@@ -964,6 +1116,26 @@
     "tris": [
      222,
      154
+    ]
+   },
+   "cave_dwelling": {
+    "economy": "hunt",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "bone"
+    ],
+    "purpose": "home",
+    "size": [
+     34.82,
+     29.13,
+     17.69
+    ],
+    "style": "mountain",
+    "tris": [
+     346,
+     146
     ]
    },
    "chalet": {
@@ -1134,6 +1306,26 @@
      88
     ]
    },
+   "grass_huts": {
+    "economy": "forage",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "reed",
+     "bone"
+    ],
+    "purpose": "home",
+    "size": [
+     15.82,
+     15.64,
+     2.99
+    ],
+    "style": "savanna",
+    "tris": [
+     654,
+     200
+    ]
+   },
    "houseboat": {
     "economy": "fish",
     "era": 3,
@@ -1281,6 +1473,26 @@
      120
     ]
    },
+   "pit_house": {
+    "economy": "fish",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "logs"
+    ],
+    "purpose": "home",
+    "size": [
+     16.2,
+     12.0,
+     6.32
+    ],
+    "style": "plateau",
+    "tris": [
+     224,
+     114
+    ]
+   },
    "pueblo": {
     "economy": "farm",
     "era": 2,
@@ -1318,6 +1530,27 @@
     "tris": [
      262,
      90
+    ]
+   },
+   "rock_shelter": {
+    "economy": "hunt",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "tile",
+     "sandstone"
+    ],
+    "purpose": "home",
+    "size": [
+     22.39,
+     14.01,
+     10.45
+    ],
+    "style": "upland",
+    "tris": [
+     418,
+     132
     ]
    },
    "rorbu": {
@@ -1364,6 +1597,25 @@
     "tris": [
      152,
      72
+    ]
+   },
+   "skin_tent": {
+    "economy": "fish",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide"
+    ],
+    "purpose": "home",
+    "size": [
+     11.05,
+     9.84,
+     2.82
+    ],
+    "style": "arctic",
+    "tris": [
+     251,
+     59
     ]
    },
    "snow_house": {
@@ -1471,6 +1723,28 @@
      186
     ]
    },
+   "tipi_camp": {
+    "economy": "hunt",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "tile",
+     "lacquer",
+     "tar"
+    ],
+    "purpose": "home",
+    "size": [
+     19.15,
+     14.28,
+     7.09
+    ],
+    "style": "plains",
+    "tris": [
+     536,
+     169
+    ]
+   },
    "tower_house_mud": {
     "economy": "trade",
     "era": 4,
@@ -1489,6 +1763,26 @@
     "tris": [
      468,
      76
+    ]
+   },
+   "tree_house": {
+    "economy": "forage",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "reed",
+     "bamboo"
+    ],
+    "purpose": "home",
+    "size": [
+     14.83,
+     14.27,
+     21.52
+    ],
+    "style": "rainforest",
+    "tris": [
+     290,
+     106
     ]
    },
    "trullo": {
@@ -1530,6 +1824,44 @@
     "tris": [
      394,
      202
+    ]
+   },
+   "whalebone_house": {
+    "economy": "fish",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "turf",
+     "bone"
+    ],
+    "purpose": "home",
+    "size": [
+     15.04,
+     13.72,
+     3.07
+    ],
+    "style": "arctic coast",
+    "tris": [
+     440,
+     209
+    ]
+   },
+   "windbreak_camp": {
+    "economy": "forage",
+    "era": 0,
+    "landmark": false,
+    "materials": [],
+    "purpose": "home",
+    "size": [
+     19.01,
+     12.91,
+     2.61
+    ],
+    "style": "desert",
+    "tris": [
+     386,
+     146
     ]
    },
    "yurt": {
@@ -1665,6 +1997,23 @@
      360
     ]
    },
+   "medicine_wheel": {
+    "economy": "faith",
+    "era": 0,
+    "landmark": true,
+    "materials": [],
+    "purpose": "faith",
+    "size": [
+     23.66,
+     22.33,
+     1.6
+    ],
+    "style": "plains",
+    "tris": [
+     584,
+     175
+    ]
+   },
    "modern_church": {
     "economy": "faith",
     "era": 7,
@@ -1754,6 +2103,29 @@
      228
     ]
    },
+   "painted_cave": {
+    "economy": "faith",
+    "era": 0,
+    "landmark": true,
+    "materials": [
+     "tile",
+     "bone",
+     "lacquer",
+     "sandstone",
+     "tar"
+    ],
+    "purpose": "faith",
+    "size": [
+     26.7,
+     10.9,
+     11.39
+    ],
+    "style": "upland",
+    "tris": [
+     278,
+     164
+    ]
+   },
    "rock_temple": {
     "economy": "faith",
     "era": 3,
@@ -1771,6 +2143,45 @@
     "tris": [
      499,
      181
+    ]
+   },
+   "sacred_tree": {
+    "economy": "faith",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "tile",
+     "bone"
+    ],
+    "purpose": "faith",
+    "size": [
+     10.45,
+     10.45,
+     11.84
+    ],
+    "style": "any",
+    "tris": [
+     474,
+     98
+    ]
+   },
+   "scaffold_burial": {
+    "economy": "faith",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide"
+    ],
+    "purpose": "faith",
+    "size": [
+     11.5,
+     9.16,
+     4.2
+    ],
+    "style": "plains",
+    "tris": [
+     276,
+     66
     ]
    },
    "shikhara_temple": {
@@ -1813,6 +2224,28 @@
     "style": "east asian",
     "tris": [
      502,
+     196
+    ]
+   },
+   "skull_shrine": {
+    "economy": "faith",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "tile",
+     "bone",
+     "tar",
+     "logs"
+    ],
+    "purpose": "faith",
+    "size": [
+     8.32,
+     8.31,
+     5.26
+    ],
+    "style": "northern woodland",
+    "tris": [
+     358,
      196
     ]
    },
@@ -1918,6 +2351,26 @@
    }
   },
   "farmsteads": {
+   "acorn_granaries": {
+    "economy": "forage",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "reed",
+     "sandstone"
+    ],
+    "purpose": "farm",
+    "size": [
+     12.85,
+     9.84,
+     4.1
+    ],
+    "style": "oak woodland",
+    "tris": [
+     422,
+     163
+    ]
+   },
    "apiary": {
     "economy": "farm",
     "era": 3,
@@ -1957,6 +2410,26 @@
     "tris": [
      414,
      66
+    ]
+   },
+   "cache_platform": {
+    "economy": "hunt",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "logs"
+    ],
+    "purpose": "farm",
+    "size": [
+     8.3,
+     4.02,
+     6.3
+    ],
+    "style": "northern woodland",
+    "tris": [
+     172,
+     98
     ]
    },
    "dairy_shed": {
@@ -2019,6 +2492,63 @@
     "tris": [
      198,
      138
+    ]
+   },
+   "earth_ovens": {
+    "economy": "forage",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "reed",
+     "basalt"
+    ],
+    "purpose": "farm",
+    "size": [
+     17.1,
+     10.96,
+     2.0
+    ],
+    "style": "plateau",
+    "tris": [
+     433,
+     122
+    ]
+   },
+   "game_drive": {
+    "economy": "hunt",
+    "era": 0,
+    "landmark": true,
+    "materials": [],
+    "purpose": "farm",
+    "size": [
+     39.05,
+     44.83,
+     2.1
+    ],
+    "style": "plains",
+    "tris": [
+     812,
+     168
+    ]
+   },
+   "grain_pits": {
+    "economy": "forage",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "mud"
+    ],
+    "purpose": "farm",
+    "size": [
+     16.45,
+     9.33,
+     2.4
+    ],
+    "style": "hill",
+    "tris": [
+     462,
+     83
     ]
    },
    "grain_silos": {
@@ -2144,6 +2674,27 @@
     "tris": [
      138,
      112
+    ]
+   },
+   "shell_midden": {
+    "economy": "fish",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "reed",
+     "turf",
+     "bone"
+    ],
+    "purpose": "farm",
+    "size": [
+     20.0,
+     20.0,
+     3.9
+    ],
+    "style": "coast",
+    "tris": [
+     214,
+     109
     ]
    },
    "terraced_paddies": {
@@ -2399,6 +2950,25 @@
      178
     ]
    },
+   "lookout_tree": {
+    "economy": "war",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "logs"
+    ],
+    "purpose": "defence",
+    "size": [
+     14.7,
+     9.38,
+     20.81
+    ],
+    "style": "woodland",
+    "tris": [
+     254,
+     116
+    ]
+   },
    "martello_tower": {
     "economy": "war",
     "era": 6,
@@ -2547,6 +3117,25 @@
      214
     ]
    },
+   "thorn_boma": {
+    "economy": "war",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "reed"
+    ],
+    "purpose": "defence",
+    "size": [
+     23.17,
+     23.81,
+     2.53
+    ],
+    "style": "savanna",
+    "tris": [
+     514,
+     166
+    ]
+   },
    "watchtower": {
     "economy": "war",
     "era": 3,
@@ -2655,6 +3244,26 @@
      200
     ]
    },
+   "canoe_making": {
+    "economy": "fish",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "basalt",
+     "logs"
+    ],
+    "purpose": "work",
+    "size": [
+     10.71,
+     9.86,
+     1.96
+    ],
+    "style": "woodland",
+    "tris": [
+     361,
+     107
+    ]
+   },
    "charcoal_clamp": {
     "economy": "craft",
     "era": 2,
@@ -2740,6 +3349,27 @@
      134
     ]
    },
+   "fish_weir": {
+    "economy": "fish",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "reed",
+     "glaze",
+     "logs"
+    ],
+    "purpose": "work",
+    "size": [
+     28.0,
+     14.58,
+     1.57
+    ],
+    "style": "river",
+    "tris": [
+     240,
+     124
+    ]
+   },
    "gasworks": {
     "economy": "industry",
     "era": 6,
@@ -2761,6 +3391,71 @@
     "tris": [
      466,
      217
+    ]
+   },
+   "hide_frames": {
+    "economy": "hunt",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "tar",
+     "logs"
+    ],
+    "purpose": "work",
+    "size": [
+     14.18,
+     8.88,
+     2.8
+    ],
+    "style": "plains",
+    "tris": [
+     234,
+     95
+    ]
+   },
+   "knapping_floor": {
+    "economy": "craft",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "bone",
+     "basalt"
+    ],
+    "purpose": "work",
+    "size": [
+     14.1,
+     14.47,
+     1.5
+    ],
+    "style": "any",
+    "tris": [
+     501,
+     184
+    ]
+   },
+   "ochre_pit": {
+    "economy": "craft",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "tile",
+     "bone",
+     "lacquer",
+     "sandstone",
+     "tar"
+    ],
+    "purpose": "work",
+    "size": [
+     17.45,
+     13.8,
+     3.7
+    ],
+    "style": "upland",
+    "tris": [
+     209,
+     121
     ]
    },
    "oil_pumpjack": {
@@ -3131,6 +3826,28 @@
      282
     ]
    },
+   "canoe_landing": {
+    "economy": "fish",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "reed",
+     "glaze",
+     "sandstone",
+     "logs"
+    ],
+    "purpose": "transport",
+    "size": [
+     24.0,
+     17.28,
+     2.11
+    ],
+    "style": "river",
+    "tris": [
+     314,
+     100
+    ]
+   },
    "container_port": {
     "economy": "trade",
     "era": 8,
@@ -3182,6 +3899,26 @@
      176
     ]
    },
+   "log_bridge": {
+    "economy": "forage",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "glaze",
+     "logs"
+    ],
+    "purpose": "transport",
+    "size": [
+     28.0,
+     18.63,
+     3.04
+    ],
+    "style": "woodland",
+    "tris": [
+     178,
+     116
+    ]
+   },
    "railway_station": {
     "economy": "industry",
     "era": 6,
@@ -3226,6 +3963,26 @@
     "tris": [
      246,
      210
+    ]
+   },
+   "trail_cairns": {
+    "economy": "hunt",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "logs"
+    ],
+    "purpose": "transport",
+    "size": [
+     19.91,
+     11.04,
+     4.18
+    ],
+    "style": "tundra",
+    "tris": [
+     352,
+     124
     ]
    },
    "treadwheel_crane": {

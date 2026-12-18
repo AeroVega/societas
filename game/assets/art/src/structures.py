@@ -20,6 +20,7 @@ import structures_work as W
 import structures_civic as C
 import structures_more as M
 import structures_world as X
+import structures_first as F
 
 FOLDER = "structures"
 # Triangle budgets: (LOD0, LOD1) for an ordinary structure and for a landmark (one to a town).
@@ -66,6 +67,17 @@ CATALOGUE = {
         ("container_homes", M.container_homes, 8, "trade", "modern", False),
         ("eco_tower", M.eco_tower, 8, "trade", "modern", True),
         ("arcology", X.arcology, 8, "trade", "modern", True),
+        ("windbreak_camp", F.windbreak_camp, 0, "forage", "desert", False),
+        ("bark_lean_to", F.bark_lean_to, 0, "forage", "woodland", False),
+        ("rock_shelter", F.rock_shelter, 0, "hunt", "upland", False),
+        ("cave_dwelling", F.cave_dwelling, 0, "hunt", "mountain", False),
+        ("whalebone_house", F.whalebone_house, 0, "fish", "arctic coast", False),
+        ("tipi_camp", F.tipi_camp, 0, "hunt", "plains", False),
+        ("bark_wigwam", F.bark_wigwam, 0, "forage", "northern woodland", False),
+        ("grass_huts", F.grass_huts, 0, "forage", "savanna", False),
+        ("tree_house", F.tree_house, 0, "forage", "rainforest", False),
+        ("skin_tent", F.skin_tent, 0, "fish", "arctic", False),
+        ("pit_house", F.pit_house, 0, "fish", "plateau", False),
     ]),
     "industry": ("work", [
         ("charcoal_clamp", W.charcoal_clamp, 2, "craft", "forest", False),
@@ -92,6 +104,11 @@ CATALOGUE = {
         ("dye_works", M.dye_works, 4, "craft", "temperate", False),
         ("shipyard", M.shipyard, 5, "trade", "coast", True),
         ("gasworks", M.gasworks, 6, "industry", "city", True),
+        ("knapping_floor", F.knapping_floor, 0, "craft", "any", False),
+        ("hide_frames", F.hide_frames, 0, "hunt", "plains", False),
+        ("fish_weir", F.fish_weir, 0, "fish", "river", False),
+        ("canoe_making", F.canoe_making, 0, "fish", "woodland", False),
+        ("ochre_pit", F.ochre_pit, 0, "craft", "upland", False),
     ]),
     "farmsteads": ("farm", [
         ("shaduf", W.shaduf, 2, "farm", "river desert", False),
@@ -111,6 +128,12 @@ CATALOGUE = {
         ("winery", M.winery, 3, "farm", "mediterranean", False),
         ("vertical_farm", X.vertical_farm, 8, "farm", "modern", True),
         ("biodome", X.biodome, 8, "farm", "modern", True),
+        ("cache_platform", F.cache_platform, 0, "hunt", "northern woodland", False),
+        ("acorn_granaries", F.acorn_granaries, 0, "forage", "oak woodland", False),
+        ("shell_midden", F.shell_midden, 0, "fish", "coast", False),
+        ("earth_ovens", F.earth_ovens, 0, "forage", "plateau", False),
+        ("game_drive", F.game_drive, 0, "hunt", "plains", True),
+        ("grain_pits", F.grain_pits, 0, "forage", "hill", False),
     ]),
     "civic": ("civic", [
         ("elders_lodge", C.elders_lodge, 1, "rule", "plains", False),
@@ -122,6 +145,7 @@ CATALOGUE = {
         ("courthouse", C.courthouse, 6, "rule", "neoclassical", False),
         ("civic_centre", C.civic_centre, 7, "rule", "modern", True),
         ("moorish_palace", X.moorish_palace, 4, "rule", "andalusian", True),
+        ("council_fire", F.council_fire, 0, "rule", "any", True),
     ]),
     "faith": ("faith", [
         ("standing_stones", C.standing_stones, 1, "faith", "megalithic", True),
@@ -141,6 +165,11 @@ CATALOGUE = {
         ("shikhara_temple", X.shikhara_temple, 3, "faith", "south asian", True),
         ("shinto_shrine", X.shinto_shrine, 3, "faith", "east asian", False),
         ("monastery", X.monastery, 4, "faith", "temperate", True),
+        ("painted_cave", F.painted_cave, 0, "faith", "upland", True),
+        ("skull_shrine", F.skull_shrine, 0, "faith", "northern woodland", False),
+        ("scaffold_burial", F.scaffold_burial, 0, "faith", "plains", False),
+        ("sacred_tree", F.sacred_tree, 0, "faith", "any", False),
+        ("medicine_wheel", F.medicine_wheel, 0, "faith", "plains", True),
     ]),
     "commerce": ("trade", [
         ("market_stalls", C.market_stalls, 2, "trade", "any", False),
@@ -155,6 +184,7 @@ CATALOGUE = {
         ("department_store", C.department_store, 7, "trade", "city", True),
         ("shopping_centre", C.shopping_centre, 8, "trade", "modern", True),
         ("canal_warehouses", X.canal_warehouses, 5, "trade", "lowland", False),
+        ("trading_ground", F.trading_ground, 0, "trade", "any", True),
     ]),
     "care": ("care", [
         ("healer_hut", C.healer_hut, 1, "heal", "forest", False),
@@ -169,6 +199,8 @@ CATALOGUE = {
         ("modern_hospital", C.modern_hospital, 7, "heal", "modern", True),
         ("school_modern", C.school_modern, 7, "learn", "modern", False),
         ("university", X.university, 5, "learn", "temperate", True),
+        ("sweat_lodge", F.sweat_lodge, 0, "heal", "plains", False),
+        ("hot_spring", F.hot_spring, 0, "heal", "volcanic", False),
     ]),
     "forts": ("defence", [
         ("ring_fort", C.ring_fort, 2, "war", "temperate", True),
@@ -185,6 +217,8 @@ CATALOGUE = {
         ("great_wall", X.great_wall, 3, "war", "east asian", True),
         ("kasbah", X.kasbah, 4, "war", "desert", True),
         ("tenshu", X.tenshu, 5, "war", "east asian", True),
+        ("thorn_boma", F.thorn_boma, 0, "war", "savanna", False),
+        ("lookout_tree", F.lookout_tree, 0, "war", "woodland", False),
     ]),
     "transport": ("transport", [
         ("aqueduct", X.aqueduct, 3, "rule", "classical", True),
@@ -194,6 +228,9 @@ CATALOGUE = {
         ("airfield", M.airfield, 7, "trade", "modern", True),
         ("container_port", M.container_port, 8, "trade", "modern", True),
         ("launch_pad", M.launch_pad, 8, "learn", "modern", True),
+        ("canoe_landing", F.canoe_landing, 0, "fish", "river", False),
+        ("log_bridge", F.log_bridge, 0, "forage", "woodland", False),
+        ("trail_cairns", F.trail_cairns, 0, "hunt", "tundra", False),
     ]),
     "culture": ("culture", [
         ("amphitheatre", X.amphitheatre, 3, "rule", "classical", True),
@@ -201,6 +238,7 @@ CATALOGUE = {
         ("museum", X.museum, 6, "learn", "neoclassical", True),
         ("stadium", X.stadium, 7, "industry", "modern", True),
         ("opera_house", X.opera_house, 7, "trade", "modern", True),
+        ("dance_ground", F.dance_ground, 0, "faith", "any", True),
     ]),
 }
 

@@ -309,7 +309,7 @@ def standing_stones(p, lod):
         for s in (-1, 1):
             p.box((cxx + math.cos(a + math.pi / 2) * s * 1.0, cyy + math.sin(a + math.pi / 2) * s * 1.0, 3.0), (0.9, 1.0, 6.2), "stone", 0.82, rot_z=a)
         p.box((cxx, cyy, 6.4), (1.0, 3.4, 0.8), "stone", 0.92, rot_z=a)
-    p.box((0, 2.0, 0.3), (3.0, 1.0, 0.7), "rock", 0.8)
+    p.box((0, 2.0, 0.3), (3.0, 1.0, 0.7), "stone", 0.8)
     p.prism(ring_pts(0, -1.5, 0.8, 8), -0.2, 0.08, "char", 0.6)
 
 
@@ -934,7 +934,7 @@ def healer_hut(p, lod):
         p.tube((x, 2.0 + 0.27 * (k + 0.3), 1.8), (x, 2.0 + 0.27 * (k + 0.3), 1.0), 0.14, 0.06, 4, "leaf2", 0.9, sway=0.3)
     if lod == 0:
         for k in range(4):
-            p.blob((6.5 + 0.3 * k, -0.6, 0.15), 0.22, 1, "rock", squash=0.8, rough=0.2)
+            p.blob((6.5 + 0.3 * k, -0.6, 0.15), 0.22, 1, "stone", squash=0.8, rough=0.2)
 
 
 def bathhouse(p, lod):
