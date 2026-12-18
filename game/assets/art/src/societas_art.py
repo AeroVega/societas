@@ -51,6 +51,24 @@ PREVIEW = [
     (0.150, 0.085, 0.040), (0.170, 0.270, 0.040), (0.680, 0.480, 0.100), (0.450, 0.320, 0.150),
     (0.780, 0.720, 0.520), (0.010, 0.007, 0.006), (0.090, 0.150, 0.033), (0.340, 0.040, 0.020),
 ]
+# Built From Every Age: fixed materials, carried in the corner colour's alpha as 1 - index / 32
+# (alpha 1, index 0: the palette slot alone, as every mesh before them). A material keeps its own
+# colour in every biome; the slot still says what the part is for (roof 6, opening 13, trim 15...).
+# The game's colours, roughness, patterns and flags are MAT_SRGB / MAT_PROP in
+# game/assets/shaders/scenery.gdshader, in this order; the sRGB colours here are for the .blend preview.
+MATERIALS = {
+    "mud": (1, (0.47, 0.36, 0.25)), "reed": (2, (0.66, 0.58, 0.36)), "hide": (3, (0.58, 0.42, 0.28)),
+    "brick": (4, (0.62, 0.28, 0.19)), "plaster": (5, (0.91, 0.88, 0.81)), "ashlar": (6, (0.80, 0.74, 0.62)),
+    "boards": (7, (0.47, 0.33, 0.21)), "ice": (8, (0.82, 0.92, 0.98)), "steel": (9, (0.56, 0.59, 0.63)),
+    "glass": (10, (0.24, 0.34, 0.42)), "gold": (11, (1.00, 0.77, 0.30)), "verdigris": (12, (0.40, 0.66, 0.57)),
+    "slate": (13, (0.28, 0.30, 0.34)), "concrete": (14, (0.67, 0.66, 0.63)), "marble": (15, (0.94, 0.93, 0.90)),
+    "tile": (16, (0.74, 0.35, 0.21)), "turf": (17, (0.34, 0.41, 0.21)), "bone": (18, (0.89, 0.85, 0.73)),
+    "bamboo": (19, (0.72, 0.67, 0.38)), "lacquer": (20, (0.68, 0.13, 0.10)), "glaze": (21, (0.14, 0.43, 0.72)),
+    "jade": (22, (0.23, 0.56, 0.43)), "sandstone": (23, (0.74, 0.46, 0.31)), "basalt": (24, (0.24, 0.23, 0.23)),
+    "iron": (25, (0.56, 0.31, 0.19)), "tar": (26, (0.11, 0.11, 0.12)), "felt": (27, (0.86, 0.82, 0.72)),
+    "bronze": (28, (0.66, 0.45, 0.23)), "solar": (29, (0.10, 0.14, 0.28)), "barn_red": (30, (0.58, 0.14, 0.11)),
+    "logs": (31, (0.42, 0.30, 0.18)),
+}
 
 
 # --- A mesh under construction ---------------------------------------------------------
@@ -66,6 +84,23 @@ class Part:
         # CARD uses it so its few steep faces take the light and the game's
         # snow (which follows the normal) as the many tiers they stand for do.
         self.bend_up = 0.0
+        # The fixed material (MATERIALS) every face painted from now on is made of; None: the palette slot.
+        self.mat = None
+
+    # with p.made_of("brick"): ... paints what it draws in brick (MATERIALS), then goes back.
+    def made_of(self, mat):
+        part = self
+
+        class _Using:
+            def __enter__(self):
+                self.prev = part.mat
+                part.mat = mat
+                return part
+
+            def __exit__(self, *exc):
+                part.mat = self.prev
+                return False
+        return _Using()
 
     # A random stream for a model's plan (where its tiers, lumps and stones go),
     # the same for every LOD of the variant, so LOD0, LOD1 and the CARD share
@@ -75,12 +110,13 @@ class Part:
 
     def paint(self, faces, slot, shade=1.0, sway=0.0, smooth=False):
         s = SLOTS[slot] / 15.0 if isinstance(slot, str) else slot / 15.0
+        a = 1.0 if self.mat is None else 1.0 - MATERIALS[self.mat][0] / 32.0
         for f in faces:
             f.smooth = smooth
             for l in f.loops:
                 sh = shade(l.vert.co) if callable(shade) else shade
                 sw = sway(l.vert.co) if callable(sway) else sway
-                l[self.col] = (s, max(0.0, min(1.0, sh)), max(0.0, min(1.0, sw)), 1.0)
+                l[self.col] = (s, max(0.0, min(1.0, sh)), max(0.0, min(1.0, sw)), a)
         return faces
 
     @staticmethod
@@ -6836,8 +6872,9 @@ HERD_PENS = ("cattle", "zebu", "buffalo", "yak", "sheep", "goats", "horses", "ca
 
 
 def _families():
+    import structures
     T = lambda f, a: (lambda p, lod: f(p, lod, a))
-    return {
+    fams = {
         "quarters": ("buildings", [
             (plan + ("" if roof == "gable" else "_" + roof),
              lambda p, lod, plan=plan, roof=roof: quarter(p, lod, plan, roof))
@@ -6955,6 +6992,13 @@ def _families():
         "seats": ("culture", [("chief_hall", chief_hall), ("council_ring", council_ring), ("raised_store", raised_store),
                               ("clay_store", clay_store)], None),
     }
+    # Built From Every Age: structures across the ages (structures.py), under names of their own.
+    ages = structures.families()
+    clash = sorted(set(fams) & set(ages))
+    if clash:
+        raise ValueError("structures families reuse existing names: " + ", ".join(clash))
+    fams.update(ages)
+    return fams
 
 
 FAMILIES = list(_families().keys())
@@ -6986,7 +7030,31 @@ def _preview_material():
     mul.inputs[0].default_value = 1.0
     nt.links.new(attr.outputs["Color"], sep.inputs[0])
     nt.links.new(sep.outputs[0], ramp.inputs[0])
-    nt.links.new(ramp.outputs[0], mul.inputs[1])
+    # A fixed material (alpha below 1): its own colour in place of the slot's.
+    index = nt.nodes.new("ShaderNodeMath")
+    index.operation = 'MULTIPLY_ADD'
+    index.inputs[1].default_value = -32.0 / 31.0
+    index.inputs[2].default_value = 32.0 / 31.0
+    mramp = nt.nodes.new("ShaderNodeValToRGB")
+    mramp.color_ramp.interpolation = 'CONSTANT'
+    mels = mramp.color_ramp.elements
+    while len(mels) > 1:
+        mels.remove(mels[-1])
+    mels[0].position = 0.0
+    for i, rgb in sorted(MATERIALS.values()):
+        e = mels.new((i - 0.5) / 31.0)
+        e.color = (*(c ** 2.2 for c in rgb), 1.0)
+    is_mat = nt.nodes.new("ShaderNodeMath")
+    is_mat.operation = 'LESS_THAN'
+    is_mat.inputs[1].default_value = 0.99
+    pick = nt.nodes.new("ShaderNodeMixRGB")
+    nt.links.new(attr.outputs["Alpha"], index.inputs[0])
+    nt.links.new(index.outputs[0], mramp.inputs[0])
+    nt.links.new(attr.outputs["Alpha"], is_mat.inputs[0])
+    nt.links.new(is_mat.outputs[0], pick.inputs[0])
+    nt.links.new(ramp.outputs[0], pick.inputs[1])
+    nt.links.new(mramp.outputs[0], pick.inputs[2])
+    nt.links.new(pick.outputs[0], mul.inputs[1])
     nt.links.new(sep.outputs[1], mul.inputs[2])
     nt.links.new(mul.outputs[0], bsdf.inputs["Base Color"])
     bsdf.inputs["Roughness"].default_value = 0.85
@@ -6995,6 +7063,20 @@ def _preview_material():
 
 def _reset():
     bpy.ops.wm.read_homefile(use_empty=True)
+
+
+# Per family and variant, what the last build measured: LOD0's size (x, y, z metres), the fixed
+# materials it is made of and the triangles of LOD0 and LOD1 (for the structures' catalogue).
+MEASURED = {}
+
+
+def _materials_of(mesh):
+    # The MATERIALS a mesh's faces carry (decoded from the "Col" alpha as the shader does), by name.
+    attr = mesh.color_attributes["Col"]
+    vals = [0.0] * (len(attr.data) * 4)
+    attr.data.foreach_get("color", vals)
+    found = {int(round((1.0 - a) * 32.0)) for a in vals[3::4]}
+    return [m for m, (i, _) in sorted(MATERIALS.items(), key=lambda kv: kv[1][0]) if i in found]
 
 
 def build_family(name, root, export=True):
@@ -7021,7 +7103,12 @@ def build_family(name, root, export=True):
             counts["%s_%s" % (vname, tag)] = sum(len(f.vertices) - 2 for f in ob.data.polygons)
             ob.data.materials.append(mat)
             ob.location = (x, lod * 30.0, 0.0)
+            if lod == 0:
+                MEASURED.setdefault(name, {})[vname] = {"size": [round(d, 2) for d in ob.dimensions], "materials": _materials_of(ob.data)}
+        MEASURED.get(name, {}).get(vname, {})["tris"] = [counts.get("%s_LOD%d" % (vname, k), 0) for k in (0, 1)]
         x += 30.0
+    import structures
+    structures.check_budget(name, counts)
     out_dir = os.path.join(root, folder)
     os.makedirs(out_dir, exist_ok=True)
     blend = os.path.join(out_dir, name + ".blend")

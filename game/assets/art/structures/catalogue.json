@@ -1,0 +1,3257 @@
+{
+ "eras": [
+  "foragers",
+  "first farmers",
+  "bronze and first cities",
+  "iron and classical",
+  "castles and cathedrals",
+  "gunpowder and print",
+  "steam and iron",
+  "modern",
+  "glass, steel and sun"
+ ],
+ "families": {
+  "care": {
+   "academy": {
+    "economy": "learn",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "glass",
+     "slate"
+    ],
+    "purpose": "care",
+    "size": [
+     30.6,
+     32.6,
+     21.5
+    ],
+    "style": "temperate",
+    "tris": [
+     478,
+     154
+    ]
+   },
+   "bathhouse": {
+    "economy": "heal",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "glass",
+     "verdigris",
+     "marble",
+     "glaze"
+    ],
+    "purpose": "care",
+    "size": [
+     30.0,
+     23.82,
+     13.4
+    ],
+    "style": "classical",
+    "tris": [
+     568,
+     174
+    ]
+   },
+   "healer_hut": {
+    "economy": "heal",
+    "era": 1,
+    "landmark": false,
+    "materials": [
+     "hide"
+    ],
+    "purpose": "care",
+    "size": [
+     11.26,
+     5.77,
+     5.81
+    ],
+    "style": "forest",
+    "tris": [
+     246,
+     112
+    ]
+   },
+   "hospice": {
+    "economy": "heal",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "glass",
+     "slate",
+     "bronze"
+    ],
+    "purpose": "care",
+    "size": [
+     35.47,
+     22.6,
+     11.4
+    ],
+    "style": "temperate",
+    "tris": [
+     196,
+     118
+    ]
+   },
+   "hospital": {
+    "economy": "heal",
+    "era": 6,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "plaster",
+     "glass",
+     "verdigris",
+     "slate"
+    ],
+    "purpose": "care",
+    "size": [
+     38.8,
+     33.46,
+     21.2
+    ],
+    "style": "temperate",
+    "tris": [
+     272,
+     188
+    ]
+   },
+   "library": {
+    "economy": "learn",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "marble",
+     "tile",
+     "bronze"
+    ],
+    "purpose": "care",
+    "size": [
+     22.8,
+     21.7,
+     14.8
+    ],
+    "style": "classical",
+    "tris": [
+     390,
+     139
+    ]
+   },
+   "lighthouse": {
+    "economy": "sea",
+    "era": 5,
+    "landmark": false,
+    "materials": [
+     "plaster",
+     "steel",
+     "glass",
+     "verdigris",
+     "slate",
+     "lacquer"
+    ],
+    "purpose": "care",
+    "size": [
+     14.8,
+     8.8,
+     37.0
+    ],
+    "style": "coast",
+    "tris": [
+     306,
+     152
+    ]
+   },
+   "modern_hospital": {
+    "economy": "heal",
+    "era": 7,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "glass",
+     "concrete"
+    ],
+    "purpose": "care",
+    "size": [
+     50.4,
+     34.2,
+     35.6
+    ],
+    "style": "modern",
+    "tris": [
+     168,
+     126
+    ]
+   },
+   "observatory": {
+    "economy": "learn",
+    "era": 5,
+    "landmark": false,
+    "materials": [
+     "ashlar",
+     "steel",
+     "glass",
+     "slate",
+     "bronze"
+    ],
+    "purpose": "care",
+    "size": [
+     16.1,
+     8.19,
+     16.6
+    ],
+    "style": "temperate",
+    "tris": [
+     182,
+     100
+    ]
+   },
+   "school_modern": {
+    "economy": "learn",
+    "era": 7,
+    "landmark": false,
+    "materials": [
+     "plaster",
+     "glass",
+     "concrete",
+     "tar"
+    ],
+    "purpose": "care",
+    "size": [
+     45.2,
+     55.0,
+     9.7
+    ],
+    "style": "modern",
+    "tris": [
+     146,
+     68
+    ]
+   },
+   "schoolhouse": {
+    "economy": "learn",
+    "era": 6,
+    "landmark": false,
+    "materials": [
+     "boards",
+     "glass",
+     "tar",
+     "bronze"
+    ],
+    "purpose": "care",
+    "size": [
+     13.62,
+     10.05,
+     9.3
+    ],
+    "style": "prairie",
+    "tris": [
+     124,
+     64
+    ]
+   },
+   "university": {
+    "economy": "learn",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "verdigris",
+     "slate",
+     "turf"
+    ],
+    "purpose": "care",
+    "size": [
+     48.6,
+     42.5,
+     24.8
+    ],
+    "style": "temperate",
+    "tris": [
+     592,
+     208
+    ]
+   }
+  },
+  "civic": {
+   "capitol": {
+    "economy": "rule",
+    "era": 6,
+    "landmark": true,
+    "materials": [
+     "glass",
+     "marble",
+     "bronze"
+    ],
+    "purpose": "civic",
+    "size": [
+     51.0,
+     25.5,
+     39.6
+    ],
+    "style": "neoclassical",
+    "tris": [
+     1065,
+     321
+    ]
+   },
+   "civic_centre": {
+    "economy": "rule",
+    "era": 7,
+    "landmark": true,
+    "materials": [
+     "steel",
+     "glass",
+     "concrete"
+    ],
+    "purpose": "civic",
+    "size": [
+     46.0,
+     34.0,
+     28.1
+    ],
+    "style": "modern",
+    "tris": [
+     370,
+     216
+    ]
+   },
+   "courthouse": {
+    "economy": "rule",
+    "era": 6,
+    "landmark": false,
+    "materials": [
+     "brick",
+     "plaster",
+     "glass",
+     "verdigris",
+     "slate"
+    ],
+    "purpose": "civic",
+    "size": [
+     21.0,
+     22.56,
+     19.7
+    ],
+    "style": "neoclassical",
+    "tris": [
+     367,
+     149
+    ]
+   },
+   "elders_lodge": {
+    "economy": "rule",
+    "era": 1,
+    "landmark": false,
+    "materials": [
+     "turf"
+    ],
+    "purpose": "civic",
+    "size": [
+     14.24,
+     17.54,
+     6.3
+    ],
+    "style": "plains",
+    "tris": [
+     264,
+     109
+    ]
+   },
+   "guildhall": {
+    "economy": "trade",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "ashlar",
+     "glass",
+     "gold",
+     "slate"
+    ],
+    "purpose": "civic",
+    "size": [
+     16.6,
+     12.4,
+     20.6
+    ],
+    "style": "lowland",
+    "tris": [
+     167,
+     95
+    ]
+   },
+   "moorish_palace": {
+    "economy": "rule",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "marble",
+     "glaze",
+     "jade",
+     "sandstone"
+    ],
+    "purpose": "civic",
+    "size": [
+     56.4,
+     44.4,
+     16.6
+    ],
+    "style": "andalusian",
+    "tris": [
+     1840,
+     644
+    ]
+   },
+   "mud_palace": {
+    "economy": "rule",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "mud",
+     "hide"
+    ],
+    "purpose": "civic",
+    "size": [
+     23.8,
+     15.9,
+     13.0
+    ],
+    "style": "sahel",
+    "tris": [
+     422,
+     146
+    ]
+   },
+   "palace": {
+    "economy": "rule",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "glass",
+     "gold",
+     "slate",
+     "marble",
+     "glaze"
+    ],
+    "purpose": "civic",
+    "size": [
+     45.6,
+     35.6,
+     27.0
+    ],
+    "style": "baroque",
+    "tris": [
+     1054,
+     448
+    ]
+   },
+   "town_hall": {
+    "economy": "rule",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "ashlar",
+     "glass",
+     "verdigris",
+     "slate"
+    ],
+    "purpose": "civic",
+    "size": [
+     23.8,
+     10.8,
+     29.9
+    ],
+    "style": "temperate",
+    "tris": [
+     414,
+     236
+    ]
+   }
+  },
+  "commerce": {
+   "bank": {
+    "economy": "trade",
+    "era": 6,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "glass",
+     "gold",
+     "marble",
+     "iron",
+     "bronze"
+    ],
+    "purpose": "trade",
+    "size": [
+     18.8,
+     19.9,
+     14.49
+    ],
+    "style": "neoclassical",
+    "tris": [
+     421,
+     161
+    ]
+   },
+   "canal_warehouses": {
+    "economy": "trade",
+    "era": 5,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "brick",
+     "ashlar",
+     "boards",
+     "slate",
+     "tile",
+     "glaze"
+    ],
+    "purpose": "trade",
+    "size": [
+     28.0,
+     22.1,
+     21.8
+    ],
+    "style": "lowland",
+    "tris": [
+     307,
+     203
+    ]
+   },
+   "caravanserai": {
+    "economy": "trade",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "glaze",
+     "sandstone"
+    ],
+    "purpose": "trade",
+    "size": [
+     44.8,
+     44.88,
+     12.4
+    ],
+    "style": "desert",
+    "tris": [
+     328,
+     212
+    ]
+   },
+   "covered_bazaar": {
+    "economy": "trade",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "plaster",
+     "glaze"
+    ],
+    "purpose": "trade",
+    "size": [
+     35.06,
+     12.25,
+     9.4
+    ],
+    "style": "persian",
+    "tris": [
+     272,
+     120
+    ]
+   },
+   "department_store": {
+    "economy": "trade",
+    "era": 7,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "boards",
+     "glass",
+     "verdigris"
+    ],
+    "purpose": "trade",
+    "size": [
+     33.0,
+     25.0,
+     31.2
+    ],
+    "style": "city",
+    "tris": [
+     372,
+     130
+    ]
+   },
+   "market_hall_iron": {
+    "economy": "trade",
+    "era": 6,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "glass",
+     "iron"
+    ],
+    "purpose": "trade",
+    "size": [
+     36.24,
+     18.12,
+     12.46
+    ],
+    "style": "city",
+    "tris": [
+     180,
+     52
+    ]
+   },
+   "market_stalls": {
+    "economy": "trade",
+    "era": 2,
+    "landmark": false,
+    "materials": [],
+    "purpose": "trade",
+    "size": [
+     15.0,
+     11.33,
+     2.8
+    ],
+    "style": "any",
+    "tris": [
+     744,
+     336
+    ]
+   },
+   "shopfront_row": {
+    "economy": "trade",
+    "era": 6,
+    "landmark": false,
+    "materials": [
+     "brick",
+     "boards",
+     "glass"
+    ],
+    "purpose": "trade",
+    "size": [
+     20.0,
+     11.79,
+     13.15
+    ],
+    "style": "city",
+    "tris": [
+     222,
+     174
+    ]
+   },
+   "shopping_centre": {
+    "economy": "trade",
+    "era": 8,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "glass",
+     "concrete",
+     "tar"
+    ],
+    "purpose": "trade",
+    "size": [
+     70.0,
+     69.2,
+     13.6
+    ],
+    "style": "modern",
+    "tris": [
+     132,
+     72
+    ]
+   },
+   "tavern": {
+    "economy": "trade",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "plaster",
+     "ashlar",
+     "boards",
+     "tile"
+    ],
+    "purpose": "trade",
+    "size": [
+     20.8,
+     9.85,
+     11.55
+    ],
+    "style": "temperate",
+    "tris": [
+     322,
+     104
+    ]
+   },
+   "teahouse": {
+    "economy": "trade",
+    "era": 5,
+    "landmark": false,
+    "materials": [
+     "plaster",
+     "ashlar",
+     "lacquer",
+     "jade"
+    ],
+    "purpose": "trade",
+    "size": [
+     13.8,
+     10.8,
+     9.85
+    ],
+    "style": "east asian",
+    "tris": [
+     326,
+     182
+    ]
+   },
+   "trading_post": {
+    "economy": "trade",
+    "era": 5,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "boards",
+     "logs"
+    ],
+    "purpose": "trade",
+    "size": [
+     22.94,
+     10.63,
+     5.9
+    ],
+    "style": "frontier",
+    "tris": [
+     332,
+     192
+    ]
+   }
+  },
+  "culture": {
+   "amphitheatre": {
+    "economy": "rule",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "sandstone"
+    ],
+    "purpose": "culture",
+    "size": [
+     76.0,
+     62.0,
+     28.4
+    ],
+    "style": "classical",
+    "tris": [
+     502,
+     178
+    ]
+   },
+   "museum": {
+    "economy": "learn",
+    "era": 6,
+    "landmark": true,
+    "materials": [
+     "glass",
+     "verdigris",
+     "marble"
+    ],
+    "purpose": "culture",
+    "size": [
+     56.0,
+     30.0,
+     31.2
+    ],
+    "style": "neoclassical",
+    "tris": [
+     589,
+     193
+    ]
+   },
+   "opera_house": {
+    "economy": "trade",
+    "era": 7,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "glass",
+     "glaze",
+     "sandstone"
+    ],
+    "purpose": "culture",
+    "size": [
+     100.0,
+     80.0,
+     40.4
+    ],
+    "style": "modern",
+    "tris": [
+     282,
+     103
+    ]
+   },
+   "stadium": {
+    "economy": "industry",
+    "era": 7,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "steel",
+     "glass",
+     "concrete",
+     "turf"
+    ],
+    "purpose": "culture",
+    "size": [
+     114.24,
+     85.68,
+     45.9
+    ],
+    "style": "modern",
+    "tris": [
+     464,
+     258
+    ]
+   },
+   "timber_theatre": {
+    "economy": "trade",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "reed",
+     "plaster",
+     "boards",
+     "tile"
+    ],
+    "purpose": "culture",
+    "size": [
+     27.07,
+     27.07,
+     15.3
+    ],
+    "style": "temperate",
+    "tris": [
+     386,
+     162
+    ]
+   }
+  },
+  "dwellings": {
+   "apartment_block": {
+    "economy": "industry",
+    "era": 7,
+    "landmark": false,
+    "materials": [
+     "glass",
+     "concrete"
+    ],
+    "purpose": "home",
+    "size": [
+     26.4,
+     12.5,
+     27.9
+    ],
+    "style": "modern",
+    "tris": [
+     610,
+     70
+    ]
+   },
+   "arcology": {
+    "economy": "trade",
+    "era": 8,
+    "landmark": true,
+    "materials": [
+     "glass",
+     "concrete",
+     "turf",
+     "solar"
+    ],
+    "purpose": "home",
+    "size": [
+     64.11,
+     64.02,
+     82.5
+    ],
+    "style": "modern",
+    "tris": [
+     822,
+     222
+    ]
+   },
+   "bark_longhouse": {
+    "economy": "farm",
+    "era": 1,
+    "landmark": false,
+    "materials": [
+     "reed",
+     "boards"
+    ],
+    "purpose": "home",
+    "size": [
+     24.06,
+     8.72,
+     5.4
+    ],
+    "style": "woodland",
+    "tris": [
+     270,
+     42
+    ]
+   },
+   "bone_hut": {
+    "economy": "hunt",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "bone"
+    ],
+    "purpose": "home",
+    "size": [
+     5.85,
+     6.25,
+     2.9
+    ],
+    "style": "ice age",
+    "tris": [
+     458,
+     218
+    ]
+   },
+   "brick_terrace": {
+    "economy": "industry",
+    "era": 6,
+    "landmark": false,
+    "materials": [
+     "brick",
+     "slate"
+    ],
+    "purpose": "home",
+    "size": [
+     18.96,
+     11.93,
+     9.75
+    ],
+    "style": "temperate",
+    "tris": [
+     274,
+     110
+    ]
+   },
+   "brush_shelter": {
+    "economy": "forage",
+    "era": 0,
+    "landmark": false,
+    "materials": [],
+    "purpose": "home",
+    "size": [
+     12.04,
+     8.4,
+     2.0
+    ],
+    "style": "woodland",
+    "tris": [
+     222,
+     154
+    ]
+   },
+   "chalet": {
+    "economy": "herd",
+    "era": 5,
+    "landmark": false,
+    "materials": [
+     "ashlar",
+     "boards",
+     "logs"
+    ],
+    "purpose": "home",
+    "size": [
+     13.2,
+     11.2,
+     11.6
+    ],
+    "style": "alpine",
+    "tris": [
+     216,
+     80
+    ]
+   },
+   "cliff_dwelling": {
+    "economy": "farm",
+    "era": 2,
+    "landmark": true,
+    "materials": [
+     "mud",
+     "sandstone"
+    ],
+    "purpose": "home",
+    "size": [
+     44.0,
+     21.0,
+     24.4
+    ],
+    "style": "canyon",
+    "tris": [
+     186,
+     166
+    ]
+   },
+   "cob_cottage": {
+    "economy": "farm",
+    "era": 2,
+    "landmark": false,
+    "materials": [
+     "mud"
+    ],
+    "purpose": "home",
+    "size": [
+     9.45,
+     6.0,
+     6.05
+    ],
+    "style": "temperate",
+    "tris": [
+     90,
+     48
+    ]
+   },
+   "container_homes": {
+    "economy": "trade",
+    "era": 8,
+    "landmark": false,
+    "materials": [
+     "steel",
+     "glass",
+     "lacquer",
+     "glaze",
+     "jade",
+     "solar",
+     "barn_red"
+    ],
+    "purpose": "home",
+    "size": [
+     15.1,
+     4.52,
+     8.9
+    ],
+    "style": "modern",
+    "tris": [
+     86,
+     64
+    ]
+   },
+   "courtyard_house": {
+    "economy": "farm",
+    "era": 3,
+    "landmark": false,
+    "materials": [
+     "plaster",
+     "tile"
+    ],
+    "purpose": "home",
+    "size": [
+     13.8,
+     12.8,
+     8.2
+    ],
+    "style": "mediterranean",
+    "tris": [
+     170,
+     102
+    ]
+   },
+   "dugout": {
+    "economy": "forage",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "turf"
+    ],
+    "purpose": "home",
+    "size": [
+     7.0,
+     7.3,
+     2.4
+    ],
+    "style": "cold steppe",
+    "tris": [
+     128,
+     64
+    ]
+   },
+   "eco_tower": {
+    "economy": "trade",
+    "era": 8,
+    "landmark": true,
+    "materials": [
+     "glass",
+     "concrete",
+     "marble",
+     "solar"
+    ],
+    "purpose": "home",
+    "size": [
+     26.24,
+     26.24,
+     73.5
+    ],
+    "style": "modern",
+    "tris": [
+     600,
+     186
+    ]
+   },
+   "glass_tower": {
+    "economy": "trade",
+    "era": 8,
+    "landmark": true,
+    "materials": [
+     "steel",
+     "glass",
+     "concrete"
+    ],
+    "purpose": "home",
+    "size": [
+     24.0,
+     20.05,
+     44.5
+    ],
+    "style": "modern",
+    "tris": [
+     172,
+     88
+    ]
+   },
+   "houseboat": {
+    "economy": "fish",
+    "era": 3,
+    "landmark": false,
+    "materials": [
+     "reed",
+     "boards",
+     "glaze"
+    ],
+    "purpose": "home",
+    "size": [
+     20.0,
+     8.0,
+     2.81
+    ],
+    "style": "river",
+    "tris": [
+     108,
+     46
+    ]
+   },
+   "insula": {
+    "economy": "trade",
+    "era": 3,
+    "landmark": false,
+    "materials": [
+     "brick",
+     "plaster",
+     "boards",
+     "tile"
+    ],
+    "purpose": "home",
+    "size": [
+     17.0,
+     11.85,
+     15.0
+    ],
+    "style": "mediterranean",
+    "tris": [
+     236,
+     104
+    ]
+   },
+   "jettied_house": {
+    "economy": "craft",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "plaster",
+     "ashlar",
+     "slate"
+    ],
+    "purpose": "home",
+    "size": [
+     7.12,
+     10.55,
+     14.0
+    ],
+    "style": "temperate",
+    "tris": [
+     348,
+     78
+    ]
+   },
+   "log_izba": {
+    "economy": "farm",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "boards",
+     "logs"
+    ],
+    "purpose": "home",
+    "size": [
+     10.7,
+     8.0,
+     8.05
+    ],
+    "style": "northern",
+    "tris": [
+     287,
+     66
+    ]
+   },
+   "manor": {
+    "economy": "rule",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "gold",
+     "slate",
+     "marble"
+    ],
+    "purpose": "home",
+    "size": [
+     24.8,
+     23.7,
+     14.36
+    ],
+    "style": "temperate",
+    "tris": [
+     499,
+     185
+    ]
+   },
+   "merchant_house": {
+    "economy": "trade",
+    "era": 5,
+    "landmark": false,
+    "materials": [
+     "brick",
+     "tile"
+    ],
+    "purpose": "home",
+    "size": [
+     5.7,
+     12.3,
+     16.16
+    ],
+    "style": "lowland",
+    "tris": [
+     233,
+     43
+    ]
+   },
+   "nomad_camp": {
+    "economy": "herd",
+    "era": 1,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "tar",
+     "felt"
+    ],
+    "purpose": "home",
+    "size": [
+     28.19,
+     14.63,
+     2.7
+    ],
+    "style": "desert",
+    "tris": [
+     380,
+     120
+    ]
+   },
+   "pueblo": {
+    "economy": "farm",
+    "era": 2,
+    "landmark": true,
+    "materials": [
+     "mud"
+    ],
+    "purpose": "home",
+    "size": [
+     26.0,
+     23.0,
+     11.6
+    ],
+    "style": "desert",
+    "tris": [
+     422,
+     74
+    ]
+   },
+   "reed_house": {
+    "economy": "fish",
+    "era": 1,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "reed"
+    ],
+    "purpose": "home",
+    "size": [
+     8.67,
+     6.32,
+     5.39
+    ],
+    "style": "marsh",
+    "tris": [
+     262,
+     90
+    ]
+   },
+   "rorbu": {
+    "economy": "fish",
+    "era": 5,
+    "landmark": false,
+    "materials": [
+     "boards",
+     "turf",
+     "glaze",
+     "barn_red"
+    ],
+    "purpose": "home",
+    "size": [
+     23.07,
+     11.9,
+     6.6
+    ],
+    "style": "northern",
+    "tris": [
+     178,
+     94
+    ]
+   },
+   "shanty": {
+    "economy": "industry",
+    "era": 7,
+    "landmark": false,
+    "materials": [
+     "plaster",
+     "boards",
+     "concrete",
+     "glaze",
+     "iron",
+     "tar"
+    ],
+    "purpose": "home",
+    "size": [
+     13.5,
+     9.8,
+     6.4
+    ],
+    "style": "city",
+    "tris": [
+     152,
+     72
+    ]
+   },
+   "snow_house": {
+    "economy": "hunt",
+    "era": 0,
+    "landmark": false,
+    "materials": [
+     "ice"
+    ],
+    "purpose": "home",
+    "size": [
+     5.2,
+     6.25,
+     2.55
+    ],
+    "style": "arctic",
+    "tris": [
+     226,
+     53
+    ]
+   },
+   "sod_house": {
+    "economy": "herd",
+    "era": 2,
+    "landmark": false,
+    "materials": [
+     "boards",
+     "turf",
+     "iron"
+    ],
+    "purpose": "home",
+    "size": [
+     11.2,
+     7.8,
+     5.0
+    ],
+    "style": "northern",
+    "tris": [
+     115,
+     57
+    ]
+   },
+   "stilt_fisher": {
+    "economy": "fish",
+    "era": 1,
+    "landmark": false,
+    "materials": [
+     "bamboo"
+    ],
+    "purpose": "home",
+    "size": [
+     10.05,
+     7.18,
+     8.2
+    ],
+    "style": "tropical",
+    "tris": [
+     334,
+     120
+    ]
+   },
+   "suburban_house": {
+    "economy": "trade",
+    "era": 7,
+    "landmark": false,
+    "materials": [
+     "brick",
+     "boards",
+     "glass",
+     "concrete",
+     "tar"
+    ],
+    "purpose": "home",
+    "size": [
+     12.97,
+     14.0,
+     7.35
+    ],
+    "style": "modern",
+    "tris": [
+     196,
+     66
+    ]
+   },
+   "tenement": {
+    "economy": "industry",
+    "era": 6,
+    "landmark": false,
+    "materials": [
+     "brick",
+     "ashlar",
+     "glass",
+     "iron",
+     "tar"
+    ],
+    "purpose": "home",
+    "size": [
+     14.5,
+     12.53,
+     18.95
+    ],
+    "style": "city",
+    "tris": [
+     366,
+     186
+    ]
+   },
+   "tower_house_mud": {
+    "economy": "trade",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "plaster"
+    ],
+    "purpose": "home",
+    "size": [
+     9.05,
+     9.09,
+     23.7
+    ],
+    "style": "mountain desert",
+    "tris": [
+     468,
+     76
+    ]
+   },
+   "trullo": {
+    "economy": "farm",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "plaster",
+     "slate"
+    ],
+    "purpose": "home",
+    "size": [
+     14.2,
+     9.8,
+     8.38
+    ],
+    "style": "mediterranean",
+    "tris": [
+     252,
+     172
+    ]
+   },
+   "tulou": {
+    "economy": "farm",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "mud",
+     "plaster",
+     "tile"
+    ],
+    "purpose": "home",
+    "size": [
+     35.95,
+     35.95,
+     15.4
+    ],
+    "style": "east asian",
+    "tris": [
+     394,
+     202
+    ]
+   },
+   "yurt": {
+    "economy": "herd",
+    "era": 2,
+    "landmark": false,
+    "materials": [
+     "boards",
+     "lacquer",
+     "felt"
+    ],
+    "purpose": "home",
+    "size": [
+     16.21,
+     10.72,
+     3.32
+    ],
+    "style": "steppe",
+    "tris": [
+     412,
+     162
+    ]
+   }
+  },
+  "faith": {
+   "cathedral": {
+    "economy": "faith",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "glass",
+     "verdigris",
+     "slate"
+    ],
+    "purpose": "faith",
+    "size": [
+     78.2,
+     46.6,
+     60.4
+    ],
+    "style": "gothic",
+    "tris": [
+     732,
+     156
+    ]
+   },
+   "chapel": {
+    "economy": "faith",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "ashlar",
+     "glass",
+     "slate",
+     "bronze"
+    ],
+    "purpose": "faith",
+    "size": [
+     16.85,
+     13.0,
+     12.6
+    ],
+    "style": "temperate",
+    "tris": [
+     202,
+     88
+    ]
+   },
+   "columned_temple": {
+    "economy": "faith",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "gold",
+     "marble",
+     "tile"
+    ],
+    "purpose": "faith",
+    "size": [
+     16.4,
+     28.4,
+     13.77
+    ],
+    "style": "classical",
+    "tris": [
+     1276,
+     184
+    ]
+   },
+   "domed_mosque": {
+    "economy": "faith",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "glass",
+     "gold",
+     "marble",
+     "glaze"
+    ],
+    "purpose": "faith",
+    "size": [
+     38.0,
+     54.0,
+     41.4
+    ],
+    "style": "persian",
+    "tris": [
+     902,
+     400
+    ]
+   },
+   "golden_temple": {
+    "economy": "faith",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "glass",
+     "gold",
+     "marble",
+     "glaze"
+    ],
+    "purpose": "faith",
+    "size": [
+     38.0,
+     38.0,
+     17.2
+    ],
+    "style": "south asian",
+    "tris": [
+     556,
+     360
+    ]
+   },
+   "modern_church": {
+    "economy": "faith",
+    "era": 7,
+    "landmark": false,
+    "materials": [
+     "steel",
+     "glass",
+     "concrete"
+    ],
+    "purpose": "faith",
+    "size": [
+     24.2,
+     20.1,
+     30.4
+    ],
+    "style": "modern",
+    "tris": [
+     42,
+     42
+    ]
+   },
+   "monastery": {
+    "economy": "faith",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "slate",
+     "tile",
+     "turf"
+    ],
+    "purpose": "faith",
+    "size": [
+     38.6,
+     36.7,
+     27.4
+    ],
+    "style": "temperate",
+    "tris": [
+     812,
+     245
+    ]
+   },
+   "onion_church": {
+    "economy": "faith",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "glass",
+     "gold",
+     "verdigris",
+     "glaze"
+    ],
+    "purpose": "faith",
+    "size": [
+     14.8,
+     21.0,
+     29.6
+    ],
+    "style": "eastern",
+    "tris": [
+     848,
+     492
+    ]
+   },
+   "pagoda": {
+    "economy": "faith",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "ashlar",
+     "gold",
+     "lacquer",
+     "jade"
+    ],
+    "purpose": "faith",
+    "size": [
+     11.6,
+     11.6,
+     32.2
+    ],
+    "style": "east asian",
+    "tris": [
+     564,
+     228
+    ]
+   },
+   "rock_temple": {
+    "economy": "faith",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "sandstone"
+    ],
+    "purpose": "faith",
+    "size": [
+     40.0,
+     20.0,
+     34.4
+    ],
+    "style": "desert",
+    "tris": [
+     499,
+     181
+    ]
+   },
+   "shikhara_temple": {
+    "economy": "faith",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "gold",
+     "sandstone"
+    ],
+    "purpose": "faith",
+    "size": [
+     34.0,
+     18.3,
+     28.5
+    ],
+    "style": "south asian",
+    "tris": [
+     564,
+     217
+    ]
+   },
+   "shinto_shrine": {
+    "economy": "faith",
+    "era": 3,
+    "landmark": false,
+    "materials": [
+     "reed",
+     "ashlar",
+     "boards",
+     "lacquer",
+     "tar"
+    ],
+    "purpose": "faith",
+    "size": [
+     12.0,
+     29.25,
+     9.07
+    ],
+    "style": "east asian",
+    "tris": [
+     502,
+     196
+    ]
+   },
+   "standing_stones": {
+    "economy": "faith",
+    "era": 1,
+    "landmark": true,
+    "materials": [],
+    "purpose": "faith",
+    "size": [
+     25.37,
+     24.74,
+     7.0
+    ],
+    "style": "megalithic",
+    "tris": [
+     450,
+     242
+    ]
+   },
+   "stave_church": {
+    "economy": "faith",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "tar",
+     "logs"
+    ],
+    "purpose": "faith",
+    "size": [
+     10.0,
+     14.8,
+     21.5
+    ],
+    "style": "northern",
+    "tris": [
+     124,
+     74
+    ]
+   },
+   "step_pyramid": {
+    "economy": "faith",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "ashlar"
+    ],
+    "purpose": "faith",
+    "size": [
+     28.0,
+     28.6,
+     26.4
+    ],
+    "style": "jungle",
+    "tris": [
+     128,
+     88
+    ]
+   },
+   "stupa": {
+    "economy": "faith",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "gold",
+     "sandstone"
+    ],
+    "purpose": "faith",
+    "size": [
+     27.5,
+     27.5,
+     18.8
+    ],
+    "style": "south asian",
+    "tris": [
+     756,
+     320
+    ]
+   },
+   "ziggurat": {
+    "economy": "faith",
+    "era": 2,
+    "landmark": true,
+    "materials": [
+     "mud",
+     "brick",
+     "gold",
+     "glaze"
+    ],
+    "purpose": "faith",
+    "size": [
+     34.0,
+     37.0,
+     21.02
+    ],
+    "style": "river desert",
+    "tris": [
+     82,
+     66
+    ]
+   }
+  },
+  "farmsteads": {
+   "apiary": {
+    "economy": "farm",
+    "era": 3,
+    "landmark": false,
+    "materials": [
+     "reed",
+     "boards"
+    ],
+    "purpose": "farm",
+    "size": [
+     7.12,
+     3.67,
+     2.7
+    ],
+    "style": "temperate",
+    "tris": [
+     462,
+     102
+    ]
+   },
+   "biodome": {
+    "economy": "farm",
+    "era": 8,
+    "landmark": true,
+    "materials": [
+     "steel",
+     "glass",
+     "solar"
+    ],
+    "purpose": "farm",
+    "size": [
+     53.0,
+     34.66,
+     11.41
+    ],
+    "style": "modern",
+    "tris": [
+     414,
+     66
+    ]
+   },
+   "dairy_shed": {
+    "economy": "herd",
+    "era": 7,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "steel",
+     "concrete"
+    ],
+    "purpose": "farm",
+    "size": [
+     44.5,
+     26.4,
+     15.6
+    ],
+    "style": "modern",
+    "tris": [
+     284,
+     210
+    ]
+   },
+   "dovecote": {
+    "economy": "rule",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "ashlar",
+     "boards",
+     "tile"
+    ],
+    "purpose": "farm",
+    "size": [
+     5.8,
+     5.8,
+     10.6
+    ],
+    "style": "temperate",
+    "tris": [
+     320,
+     60
+    ]
+   },
+   "dutch_barn": {
+    "economy": "farm",
+    "era": 6,
+    "landmark": false,
+    "materials": [
+     "steel",
+     "iron"
+    ],
+    "purpose": "farm",
+    "size": [
+     16.25,
+     10.8,
+     7.9
+    ],
+    "style": "temperate",
+    "tris": [
+     198,
+     138
+    ]
+   },
+   "grain_silos": {
+    "economy": "farm",
+    "era": 7,
+    "landmark": false,
+    "materials": [
+     "steel"
+    ],
+    "purpose": "farm",
+    "size": [
+     23.6,
+     9.3,
+     25.3
+    ],
+    "style": "prairie",
+    "tris": [
+     198,
+     126
+    ]
+   },
+   "greenhouse": {
+    "economy": "farm",
+    "era": 6,
+    "landmark": false,
+    "materials": [
+     "brick",
+     "glass",
+     "slate",
+     "iron"
+    ],
+    "purpose": "farm",
+    "size": [
+     18.2,
+     10.96,
+     7.55
+    ],
+    "style": "temperate",
+    "tris": [
+     246,
+     62
+    ]
+   },
+   "noria": {
+    "economy": "farm",
+    "era": 3,
+    "landmark": false,
+    "materials": [
+     "ashlar",
+     "glaze"
+    ],
+    "purpose": "farm",
+    "size": [
+     8.0,
+     18.95,
+     12.9
+    ],
+    "style": "river desert",
+    "tris": [
+     516,
+     140
+    ]
+   },
+   "oast_house": {
+    "economy": "farm",
+    "era": 5,
+    "landmark": false,
+    "materials": [
+     "brick",
+     "boards",
+     "tile"
+    ],
+    "purpose": "farm",
+    "size": [
+     13.7,
+     10.65,
+     12.0
+    ],
+    "style": "temperate",
+    "tris": [
+     124,
+     100
+    ]
+   },
+   "red_barn": {
+    "economy": "farm",
+    "era": 6,
+    "landmark": false,
+    "materials": [
+     "plaster",
+     "verdigris",
+     "concrete",
+     "tar",
+     "barn_red"
+    ],
+    "purpose": "farm",
+    "size": [
+     19.9,
+     18.47,
+     16.1
+    ],
+    "style": "prairie",
+    "tris": [
+     254,
+     94
+    ]
+   },
+   "shaduf": {
+    "economy": "farm",
+    "era": 2,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "glaze"
+    ],
+    "purpose": "farm",
+    "size": [
+     12.2,
+     10.58,
+     5.8
+    ],
+    "style": "river desert",
+    "tris": [
+     138,
+     112
+    ]
+   },
+   "terraced_paddies": {
+    "economy": "farm",
+    "era": 2,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "reed",
+     "glaze"
+    ],
+    "purpose": "farm",
+    "size": [
+     32.0,
+     31.8,
+     8.15
+    ],
+    "style": "east asian",
+    "tris": [
+     704,
+     196
+    ]
+   },
+   "threshing_floor": {
+    "economy": "farm",
+    "era": 2,
+    "landmark": false,
+    "materials": [
+     "ashlar"
+    ],
+    "purpose": "farm",
+    "size": [
+     18.08,
+     9.75,
+     5.17
+    ],
+    "style": "mediterranean",
+    "tris": [
+     164,
+     94
+    ]
+   },
+   "tithe_barn": {
+    "economy": "farm",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "slate"
+    ],
+    "purpose": "farm",
+    "size": [
+     27.0,
+     15.7,
+     11.4
+    ],
+    "style": "temperate",
+    "tris": [
+     186,
+     98
+    ]
+   },
+   "vertical_farm": {
+    "economy": "farm",
+    "era": 8,
+    "landmark": true,
+    "materials": [
+     "steel",
+     "glass",
+     "concrete",
+     "solar"
+    ],
+    "purpose": "farm",
+    "size": [
+     35.0,
+     24.0,
+     48.5
+    ],
+    "style": "modern",
+    "tris": [
+     1224,
+     322
+    ]
+   },
+   "windpump": {
+    "economy": "herd",
+    "era": 6,
+    "landmark": false,
+    "materials": [
+     "boards",
+     "steel",
+     "glaze"
+    ],
+    "purpose": "farm",
+    "size": [
+     10.4,
+     8.5,
+     13.21
+    ],
+    "style": "prairie",
+    "tris": [
+     178,
+     110
+    ]
+   },
+   "winery": {
+    "economy": "farm",
+    "era": 3,
+    "landmark": false,
+    "materials": [
+     "plaster",
+     "boards",
+     "tile"
+    ],
+    "purpose": "farm",
+    "size": [
+     22.43,
+     13.75,
+     5.7
+    ],
+    "style": "mediterranean",
+    "tris": [
+     342,
+     128
+    ]
+   }
+  },
+  "forts": {
+   "barracks": {
+    "economy": "war",
+    "era": 6,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "glass",
+     "slate"
+    ],
+    "purpose": "defence",
+    "size": [
+     44.6,
+     30.6,
+     14.4
+    ],
+    "style": "temperate",
+    "tris": [
+     150,
+     150
+    ]
+   },
+   "bunker": {
+    "economy": "war",
+    "era": 7,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "steel",
+     "concrete",
+     "turf"
+    ],
+    "purpose": "defence",
+    "size": [
+     16.17,
+     18.04,
+     3.6
+    ],
+    "style": "modern",
+    "tris": [
+     106,
+     40
+    ]
+   },
+   "castle": {
+    "economy": "war",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "slate"
+    ],
+    "purpose": "defence",
+    "size": [
+     57.8,
+     57.8,
+     30.4
+    ],
+    "style": "temperate",
+    "tris": [
+     2374,
+     248
+    ]
+   },
+   "city_gate": {
+    "economy": "war",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "lacquer",
+     "iron"
+    ],
+    "purpose": "defence",
+    "size": [
+     40.4,
+     8.8,
+     19.4
+    ],
+    "style": "temperate",
+    "tris": [
+     1032,
+     296
+    ]
+   },
+   "great_wall": {
+    "economy": "war",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "ashlar",
+     "tile"
+    ],
+    "purpose": "defence",
+    "size": [
+     64.0,
+     13.7,
+     18.6
+    ],
+    "style": "east asian",
+    "tris": [
+     616,
+     104
+    ]
+   },
+   "kasbah": {
+    "economy": "war",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "mud",
+     "boards",
+     "glaze",
+     "sandstone"
+    ],
+    "purpose": "defence",
+    "size": [
+     33.94,
+     29.94,
+     18.6
+    ],
+    "style": "desert",
+    "tris": [
+     780,
+     178
+    ]
+   },
+   "martello_tower": {
+    "economy": "war",
+    "era": 6,
+    "landmark": false,
+    "materials": [
+     "ashlar",
+     "iron"
+    ],
+    "purpose": "defence",
+    "size": [
+     14.0,
+     14.04,
+     16.4
+    ],
+    "style": "coast",
+    "tris": [
+     166,
+     62
+    ]
+   },
+   "motte_bailey": {
+    "economy": "war",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "boards",
+     "turf"
+    ],
+    "purpose": "defence",
+    "size": [
+     26.36,
+     43.41,
+     17.7
+    ],
+    "style": "temperate",
+    "tris": [
+     782,
+     284
+    ]
+   },
+   "radar_station": {
+    "economy": "war",
+    "era": 8,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "steel",
+     "glass",
+     "concrete"
+    ],
+    "purpose": "defence",
+    "size": [
+     37.5,
+     14.39,
+     30.4
+    ],
+    "style": "modern",
+    "tris": [
+     322,
+     140
+    ]
+   },
+   "ring_fort": {
+    "economy": "war",
+    "era": 2,
+    "landmark": true,
+    "materials": [
+     "mud",
+     "reed",
+     "turf"
+    ],
+    "purpose": "defence",
+    "size": [
+     39.0,
+     38.41,
+     7.8
+    ],
+    "style": "temperate",
+    "tris": [
+     692,
+     276
+    ]
+   },
+   "star_fort": {
+    "economy": "war",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "mud",
+     "brick",
+     "ashlar",
+     "slate",
+     "turf"
+    ],
+    "purpose": "defence",
+    "size": [
+     101.0,
+     96.06,
+     16.6
+    ],
+    "style": "temperate",
+    "tris": [
+     138,
+     128
+    ]
+   },
+   "stone_keep": {
+    "economy": "war",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "ashlar"
+    ],
+    "purpose": "defence",
+    "size": [
+     16.6,
+     19.5,
+     27.4
+    ],
+    "style": "temperate",
+    "tris": [
+     962,
+     92
+    ]
+   },
+   "tenshu": {
+    "economy": "war",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "ashlar",
+     "gold",
+     "slate",
+     "tar"
+    ],
+    "purpose": "defence",
+    "size": [
+     24.75,
+     24.75,
+     33.4
+    ],
+    "style": "east asian",
+    "tris": [
+     308,
+     214
+    ]
+   },
+   "watchtower": {
+    "economy": "war",
+    "era": 3,
+    "landmark": false,
+    "materials": [
+     "boards"
+    ],
+    "purpose": "defence",
+    "size": [
+     5.53,
+     4.99,
+     13.92
+    ],
+    "style": "forest",
+    "tris": [
+     174,
+     90
+    ]
+   }
+  },
+  "industry": {
+   "adit_mine": {
+    "economy": "mining",
+    "era": 3,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "boards",
+     "basalt",
+     "iron"
+    ],
+    "purpose": "work",
+    "size": [
+     18.0,
+     27.15,
+     6.4
+    ],
+    "style": "hill",
+    "tris": [
+     315,
+     158
+    ]
+   },
+   "blast_furnace": {
+    "economy": "industry",
+    "era": 6,
+    "landmark": true,
+    "materials": [
+     "steel",
+     "basalt",
+     "iron"
+    ],
+    "purpose": "work",
+    "size": [
+     39.0,
+     24.92,
+     30.4
+    ],
+    "style": "temperate",
+    "tris": [
+     423,
+     284
+    ]
+   },
+   "bottle_kiln": {
+    "economy": "craft",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "glass",
+     "slate"
+    ],
+    "purpose": "work",
+    "size": [
+     15.2,
+     11.89,
+     15.6
+    ],
+    "style": "temperate",
+    "tris": [
+     208,
+     128
+    ]
+   },
+   "brickworks": {
+    "economy": "industry",
+    "era": 6,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "brick",
+     "boards",
+     "slate",
+     "tar"
+    ],
+    "purpose": "work",
+    "size": [
+     18.8,
+     16.2,
+     22.4
+    ],
+    "style": "temperate",
+    "tris": [
+     250,
+     200
+    ]
+   },
+   "charcoal_clamp": {
+    "economy": "craft",
+    "era": 2,
+    "landmark": false,
+    "materials": [
+     "turf"
+    ],
+    "purpose": "work",
+    "size": [
+     11.35,
+     6.71,
+     2.53
+    ],
+    "style": "forest",
+    "tris": [
+     326,
+     98
+    ]
+   },
+   "dye_works": {
+    "economy": "craft",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "brick",
+     "boards",
+     "tile",
+     "lacquer",
+     "glaze",
+     "jade",
+     "barn_red"
+    ],
+    "purpose": "work",
+    "size": [
+     17.36,
+     9.14,
+     6.95
+    ],
+    "style": "temperate",
+    "tris": [
+     294,
+     146
+    ]
+   },
+   "factory_sawtooth": {
+    "economy": "industry",
+    "era": 7,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "steel",
+     "glass",
+     "slate"
+    ],
+    "purpose": "work",
+    "size": [
+     36.14,
+     28.04,
+     24.4
+    ],
+    "style": "modern",
+    "tris": [
+     216,
+     174
+    ]
+   },
+   "fish_smokehouse": {
+    "economy": "fish",
+    "era": 2,
+    "landmark": false,
+    "materials": [
+     "boards"
+    ],
+    "purpose": "work",
+    "size": [
+     12.2,
+     12.26,
+     5.5
+    ],
+    "style": "northern",
+    "tris": [
+     734,
+     134
+    ]
+   },
+   "gasworks": {
+    "economy": "industry",
+    "era": 6,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "steel",
+     "slate",
+     "basalt",
+     "iron"
+    ],
+    "purpose": "work",
+    "size": [
+     38.85,
+     31.15,
+     20.4
+    ],
+    "style": "city",
+    "tris": [
+     466,
+     217
+    ]
+   },
+   "oil_pumpjack": {
+    "economy": "mining",
+    "era": 7,
+    "landmark": false,
+    "materials": [
+     "steel",
+     "concrete"
+    ],
+    "purpose": "work",
+    "size": [
+     8.1,
+     8.64,
+     6.32
+    ],
+    "style": "modern",
+    "tris": [
+     166,
+     142
+    ]
+   },
+   "pithead": {
+    "economy": "mining",
+    "era": 6,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "steel",
+     "slate",
+     "basalt",
+     "iron"
+    ],
+    "purpose": "work",
+    "size": [
+     26.83,
+     23.2,
+     26.4
+    ],
+    "style": "temperate",
+    "tris": [
+     446,
+     278
+    ]
+   },
+   "post_mill": {
+    "economy": "farm",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "ashlar",
+     "boards"
+    ],
+    "purpose": "work",
+    "size": [
+     15.08,
+     10.75,
+     15.24
+    ],
+    "style": "lowland",
+    "tris": [
+     236,
+     152
+    ]
+   },
+   "power_station": {
+    "economy": "industry",
+    "era": 7,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "steel",
+     "glass",
+     "concrete"
+    ],
+    "purpose": "work",
+    "size": [
+     40.2,
+     73.3,
+     60.4
+    ],
+    "style": "modern",
+    "tris": [
+     456,
+     212
+    ]
+   },
+   "quarry": {
+    "economy": "mining",
+    "era": 3,
+    "landmark": false,
+    "materials": [
+     "ashlar",
+     "boards"
+    ],
+    "purpose": "work",
+    "size": [
+     36.0,
+     32.05,
+     10.4
+    ],
+    "style": "hill",
+    "tris": [
+     198,
+     150
+    ]
+   },
+   "salt_works": {
+    "economy": "trade",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "brick",
+     "marble",
+     "tile",
+     "glaze"
+    ],
+    "purpose": "work",
+    "size": [
+     22.2,
+     13.88,
+     9.4
+    ],
+    "style": "coast",
+    "tris": [
+     182,
+     102
+    ]
+   },
+   "sawmill": {
+    "economy": "timber",
+    "era": 5,
+    "landmark": false,
+    "materials": [
+     "boards",
+     "glaze",
+     "iron"
+    ],
+    "purpose": "work",
+    "size": [
+     22.04,
+     9.1,
+     5.9
+    ],
+    "style": "forest",
+    "tris": [
+     450,
+     254
+    ]
+   },
+   "shipyard": {
+    "economy": "trade",
+    "era": 5,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "boards",
+     "tile",
+     "glaze"
+    ],
+    "purpose": "work",
+    "size": [
+     32.0,
+     24.3,
+     9.58
+    ],
+    "style": "coast",
+    "tris": [
+     434,
+     166
+    ]
+   },
+   "smithy_stone": {
+    "economy": "craft",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "ashlar",
+     "boards",
+     "slate",
+     "glaze",
+     "iron"
+    ],
+    "purpose": "work",
+    "size": [
+     8.9,
+     7.35,
+     7.35
+    ],
+    "style": "temperate",
+    "tris": [
+     226,
+     104
+    ]
+   },
+   "solar_array": {
+    "economy": "industry",
+    "era": 8,
+    "landmark": false,
+    "materials": [
+     "steel",
+     "concrete",
+     "solar"
+    ],
+    "purpose": "work",
+    "size": [
+     34.54,
+     21.25,
+     2.9
+    ],
+    "style": "modern",
+    "tris": [
+     242,
+     16
+    ]
+   },
+   "tannery": {
+    "economy": "craft",
+    "era": 3,
+    "landmark": false,
+    "materials": [
+     "mud",
+     "hide",
+     "ashlar",
+     "boards"
+    ],
+    "purpose": "work",
+    "size": [
+     14.15,
+     10.2,
+     5.0
+    ],
+    "style": "temperate",
+    "tris": [
+     185,
+     134
+    ]
+   },
+   "textile_mill": {
+    "economy": "industry",
+    "era": 6,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "ashlar",
+     "verdigris",
+     "slate"
+    ],
+    "purpose": "work",
+    "size": [
+     49.16,
+     13.8,
+     34.4
+    ],
+    "style": "temperate",
+    "tris": [
+     432,
+     194
+    ]
+   },
+   "tower_mill": {
+    "economy": "farm",
+    "era": 5,
+    "landmark": false,
+    "materials": [
+     "brick",
+     "boards"
+    ],
+    "purpose": "work",
+    "size": [
+     18.84,
+     7.8,
+     21.82
+    ],
+    "style": "lowland",
+    "tris": [
+     262,
+     106
+    ]
+   },
+   "watermill": {
+    "economy": "farm",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "ashlar",
+     "slate",
+     "glaze"
+    ],
+    "purpose": "work",
+    "size": [
+     12.75,
+     12.0,
+     9.97
+    ],
+    "style": "temperate",
+    "tris": [
+     626,
+     178
+    ]
+   },
+   "wind_turbine": {
+    "economy": "industry",
+    "era": 8,
+    "landmark": false,
+    "materials": [
+     "steel",
+     "concrete",
+     "marble"
+    ],
+    "purpose": "work",
+    "size": [
+     48.49,
+     7.39,
+     78.18
+    ],
+    "style": "modern",
+    "tris": [
+     70,
+     62
+    ]
+   }
+  },
+  "transport": {
+   "airfield": {
+    "economy": "trade",
+    "era": 7,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "steel",
+     "glass",
+     "concrete",
+     "iron",
+     "tar"
+    ],
+    "purpose": "transport",
+    "size": [
+     59.0,
+     70.0,
+     17.8
+    ],
+    "style": "modern",
+    "tris": [
+     195,
+     154
+    ]
+   },
+   "aqueduct": {
+    "economy": "rule",
+    "era": 3,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "tile",
+     "glaze"
+    ],
+    "purpose": "transport",
+    "size": [
+     64.0,
+     32.0,
+     22.3
+    ],
+    "style": "classical",
+    "tris": [
+     872,
+     282
+    ]
+   },
+   "container_port": {
+    "economy": "trade",
+    "era": 8,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "steel",
+     "gold",
+     "concrete",
+     "lacquer",
+     "glaze",
+     "jade",
+     "iron",
+     "tar",
+     "barn_red"
+    ],
+    "purpose": "transport",
+    "size": [
+     60.0,
+     50.0,
+     33.0
+    ],
+    "style": "modern",
+    "tris": [
+     401,
+     217
+    ]
+   },
+   "launch_pad": {
+    "economy": "learn",
+    "era": 8,
+    "landmark": true,
+    "materials": [
+     "plaster",
+     "concrete",
+     "marble",
+     "lacquer",
+     "tar"
+    ],
+    "purpose": "transport",
+    "size": [
+     53.0,
+     30.05,
+     48.5
+    ],
+    "style": "modern",
+    "tris": [
+     428,
+     176
+    ]
+   },
+   "railway_station": {
+    "economy": "industry",
+    "era": 6,
+    "landmark": true,
+    "materials": [
+     "brick",
+     "plaster",
+     "ashlar",
+     "steel",
+     "glass",
+     "slate",
+     "iron"
+    ],
+    "purpose": "transport",
+    "size": [
+     60.0,
+     28.55,
+     19.8
+    ],
+    "style": "city",
+    "tris": [
+     460,
+     310
+    ]
+   },
+   "stone_bridge": {
+    "economy": "trade",
+    "era": 4,
+    "landmark": true,
+    "materials": [
+     "ashlar",
+     "slate",
+     "glaze"
+    ],
+    "purpose": "transport",
+    "size": [
+     68.0,
+     32.0,
+     14.8
+    ],
+    "style": "temperate",
+    "tris": [
+     246,
+     210
+    ]
+   },
+   "treadwheel_crane": {
+    "economy": "trade",
+    "era": 4,
+    "landmark": false,
+    "materials": [
+     "hide",
+     "brick",
+     "ashlar",
+     "boards",
+     "tile",
+     "glaze"
+    ],
+    "purpose": "transport",
+    "size": [
+     28.0,
+     24.0,
+     13.19
+    ],
+    "style": "coast",
+    "tris": [
+     489,
+     253
+    ]
+   }
+  }
+ }
+}
