@@ -290,6 +290,11 @@ func _check_wider_world() -> void:
 				for v in ["young", "mature", "old"]:
 					if SceneryAssets.mesh("%s/%s/LOD0" % [scenery.SPECIES[e[0]], v]) == null:
 						missing.append("SWAPS %d: %s" % [biome, scenery.SPECIES[e[0]]])
+	for key in ["dwellings/brush_shelter", "dwellings/stilt_fisher", "civic/mud_palace",
+			"commerce/market_stalls", "industry/fish_smokehouse", "faith/standing_stones",
+			"forts/watchtower", "transport/treadwheel_crane"]:
+		_check(SceneryAssets.has(key + "/LOD0") and SceneryAssets.has(key + "/LOD1"),
+			"settlement structure has both detail levels: " + key)
 	var kit := ["hut/pit", "hut/stilt", "granary/staddle", "boats/dugout", "boats/reed", "boats/outrigger", "boats/cog",
 		"vehicles/travois", "vehicles/sledge", "vehicles/ox_cart",
 		"hut/earth_dome", "hut/rondavel", "hut/yurt", "hut/hide_tent", "hut/beehive", "granary/mud_hat", "granary/rice_barn",

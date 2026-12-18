@@ -322,30 +322,19 @@ TEST_CASE("a crowded town that is a chief's seat takes one neighbouring cell a y
     CHECK(f.told("becomes a town"));
 }
 
-TEST_CASE("a town keeps to its first ring, and takes a cell a year at most") {
+TEST_CASE("a crowded place works at most one more cell a year regardless of rank") {
     Fix f;
     const int cell = f.plain();
     REQUIRE(cell >= 0);
-    const int32_t id = f.place(cell, 5000.0).id;
-    f.seat(id);
-    CHECK(rank_ring(0) == 0);
-    CHECK(rank_ring(static_cast<int>(SettlementLevel::Town)) == 1);
-    CHECK(rank_ring(static_cast<int>(SettlementLevel::City)) == 2);
-    CHECK(rank_ring(static_cast<int>(SettlementLevel::GreatCity)) == 3);
-    const std::vector<int32_t> ring1 = f.w.rings(cell, 1);
-    size_t taken = 0;
-    for (int year = 0; year < 12; ++year) {
-        f.at(id).population = 400000.0;  // far more people than any footprint of a town asks
-        f.crowd(id);
-        f.year(1000.0 + year);
-        const Group &g = f.at(id);
-        CHECK(g.rank == static_cast<int>(SettlementLevel::Town));  // one role: never a city
-        CHECK(g.extent.size() <= taken + 1);                       // a cell a year at most
-        taken = g.extent.size();
-        for (const int32_t c : g.extent) CHECK(std::find(ring1.begin(), ring1.end(), c) != ring1.end());
-    }
-    CHECK(taken >= 5);  // it does fill its first ring
-    CHECK(taken <= 6);
+    const int32_t id = f.place(cell, 400000.0).id;
+    f.crowd(id);
+    f.year();
+    REQUIRE(f.at(id).rank == 0);
+    REQUIRE(f.at(id).extent.size() == 1);
+    CHECK(f.adjacent(cell, f.at(id).extent.front()));
+    f.crowd(id);
+    f.year(1001.0);
+    CHECK(f.at(id).extent.size() == 2);
 }
 
 TEST_CASE("each cell asks more people than the one before, and a town short of the next cell does not grow") {
@@ -370,143 +359,62 @@ TEST_CASE("each cell asks more people than the one before, and a town short of t
     CHECK(f.at(id).extent.size() == 1);
 }
 
-TEST_CASE("a town takes in a smaller village of its own people on the cell it grows into, and not a village of another") {
-    SUBCASE("a smaller village of its own people becomes a quarter") {
-        Fix f;
-        const int cell = f.plain();
-        REQUIRE(cell >= 0);
-        const int32_t id = f.place(cell, 1.1 * footprint_people(2)).id;
-        f.seat(id);
-        f.crowd(id);
-        std::vector<int32_t> villages;  // on every neighbour, so the one it grows into is one of them
-        for (const int c : f.w.rings(cell, 1))
-            if (c != cell) villages.push_back(f.place(c, 100.0).id);
-        REQUIRE(villages.size() == 6);
-        const double before = f.at(id).population;
-        f.year();
-        const Group &g = f.at(id);
-        REQUIRE(g.extent.size() == 1);
-        int emptied = 0;
-        for (const int32_t v : villages) {
-            if (f.at(v).cell == g.extent[0]) {
-                CHECK(f.at(v).population == 0.0);
-                ++emptied;
-            } else {
-                CHECK(f.at(v).population == 100.0);
-            }
-        }
-        CHECK(emptied == 1);
-        CHECK(g.population == doctest::Approx(before + 100.0));
-        CHECK(f.told("takes in"));
-    }
-    SUBCASE("a village of another people blocks the cells beside it") {
-        Fix f;
-        const int cell = f.plain();
-        REQUIRE(cell >= 0);
-        const int32_t id = f.place(cell, 1.1 * footprint_people(2)).id;
-        f.seat(id);
-        f.crowd(id);
-        add_people(f.s, f.l.grid->center(cell), "Others");
-        const int32_t other = f.s.peoples.back().id;
-        const std::vector<int32_t> ring1 = f.w.rings(cell, 1), ring2 = f.w.rings(cell, 2);
-        int far = -1;
-        for (const int c : ring2)
-            if (std::find(ring1.begin(), ring1.end(), c) == ring1.end()) {
-                far = c;
-                break;
-            }
-        REQUIRE(far >= 0);
-        f.place(far, 100.0, other);
-        f.year();
-        const Group &g = f.at(id);
-        REQUIRE(g.extent.size() == 1);  // the other neighbours are free
-        CHECK_FALSE(f.adjacent(far, g.extent[0]));
-        CHECK(g.extent[0] != far);
-        CHECK(f.told("takes in") == false);
-    }
-}
-
-TEST_CASE("a larger town within central reach keeps a smaller crowded town from growing") {
-    Fix f(7, 150.0f);  // cells about 55 km apart; poor land, so a few thousand people crowd a cell
-    const int a = f.plain();
-    REQUIRE(a >= 0);
-    int b = -1;
-    for (const int c : f.w.rings(a, 1))
-        if (c != a) {
-            b = c;
-            break;
-        }
-    REQUIRE(b >= 0);
-    // The smaller town holds two cells, is crowded and has the people for a third: within
-    // central_km(3) (about 62 km) no larger town may stand.
-    REQUIRE(f.w.distance_km(f.l.grid->center(a), f.l.grid->center(b)) < central_km(3));
-    const int32_t small = f.place(a, 1.1 * footprint_people(3)).id;
-    f.seat(small);
-    int side = -1;  // one of its own neighbours, away from the larger town
-    for (const int c : f.w.rings(a, 1))
-        if (c != a && c != b && !f.adjacent(c, b)) side = c;
-    REQUIRE(side >= 0);
-    f.at(small).extent.push_back(side);
-    REQUIRE(detail::crowding(f.w, f.at(small)) >= people::kSplitCrowding);
-    // The larger holds three cells already, a market, and has not the people for a fourth, so it stays put.
-    const int32_t big = f.place(b, 1.3 * footprint_people(3)).id;
-    f.market(big);
-    for (const int c : f.w.rings(b, 1))  // two of its own neighbours, away from the small town
-        if (c != b && c != a && c != side && !f.adjacent(c, a) && !f.adjacent(c, side) && f.at(big).extent.size() < 2)
-            f.at(big).extent.push_back(c);
-    REQUIRE(f.at(big).extent.size() == 2);
-    REQUIRE(f.at(big).population > f.at(small).population);
-    REQUIRE(f.at(big).population < footprint_people(4));
-    f.year();
-    REQUIRE(f.at(big).rank == static_cast<int>(SettlementLevel::Town));
-    REQUIRE(f.at(small).rank == static_cast<int>(SettlementLevel::Town));
-    CHECK(f.at(big).extent.size() == 2);
-    CHECK(f.at(small).extent.size() == 1);
-    // Where the larger town is gone, the smaller one grows.
-    f.at(big).population = 0.0;
-    f.year();
-    CHECK(f.at(small).extent.size() == 2);
-}
-
-TEST_CASE("a town whose people fall short of its footprint gives up its outermost cell, one a year") {
+TEST_CASE("a short trade route can join a village to town without moving its people") {
     Fix f;
     const int cell = f.plain();
     REQUIRE(cell >= 0);
-    const std::vector<int32_t> ring1 = f.w.rings(cell, 1), ring2 = f.w.rings(cell, 2);
-    std::vector<int32_t> inner, outer;
-    for (const int c : ring1)
-        if (c != cell) inner.push_back(c);
-    for (const int c : ring2)
-        if (std::find(ring1.begin(), ring1.end(), c) == ring1.end()) outer.push_back(c);
-    REQUIRE(inner.size() >= 2);
-    REQUIRE(!outer.empty());
-    const int32_t id = f.place(cell, 8000.0).id;
-    f.seat(id);
-    // Taken in the order: a ring-1 cell, the ring-2 cell, another ring-1 cell.
-    f.at(id).extent = {inner[0], outer[0], inner[1]};
-    REQUIRE(f.at(id).population < towns::kReleaseShare * footprint_people(4));
-    const size_t records = f.s.record.size();
+    const int32_t town = f.place(cell, 6500.0).id;
+    f.seat(town);
+    const int neighbour = f.l.grid->neighbor(f.l.grid->neighbor_begin(cell));
+    const int32_t village = f.place(neighbour, 100.0).id;
+    f.at(village).name = "Old Landing";
+    TradeLink link;
+    link.a = town;
+    link.b = village;
+    link.land = 3.0;
+    f.s.links.push_back(link);
     f.year();
-    REQUIRE(f.at(id).extent.size() == 2);
-    CHECK(f.at(id).extent == std::vector<int32_t>{inner[0], inner[1]});  // the outer ring's cell went
-    int declined = 0;
-    for (const Mark &m : f.s.marks)
-        if (m.cause == RuinCause::Decline) {
-            ++declined;
-            CHECK(m.kind == MarkKind::Abandoned);
-            CHECK(m.cell == outer[0]);
-        }
-    CHECK(declined == 1);
-    CHECK(f.s.record.size() > records);
-    CHECK(f.told("stands empty"));
-    // Of cells of the same ring, the last taken goes.
+    CHECK(f.at(village).town == -1);
+
+    // A shorter route, such as one opened by a crossing, can bring the places together.
+    f.s.links.front().land = 2.0;
+    f.year(1001.0);
+    CHECK(f.at(village).town == town);
+    CHECK(f.at(village).population == 100.0);
+    CHECK(f.at(village).cell == neighbour);
+    CHECK(f.at(village).name == "Old Landing");
+    CHECK(f.at(town).population == 6500.0);
+    CHECK(f.told("joins"));
+
+    ByteWriter w;
+    f.s.save(w);
+    ByteReader reader(w.bytes().data(), w.bytes().size());
+    Society restored;
+    REQUIRE(restored.load(reader, f.l.grid->cell_count()));
+    REQUIRE(restored.group(village));
+    CHECK(restored.group(village)->town == town);
+
+    f.at(town).population = 0.0;
+    f.year(1002.0);
+    CHECK(f.at(village).town == -1);
+    CHECK(f.at(village).cell == neighbour);
+}
+
+TEST_CASE("decline releases the least productive worked land without inventing empty houses") {
+    Fix f;
+    const int cell = f.plain();
+    REQUIRE(cell >= 0);
+    const int32_t id = f.place(cell, 3000.0).id;
+    const int first = f.l.grid->neighbor_begin(cell);
+    f.at(id).extent = {f.l.grid->neighbor(first), f.l.grid->neighbor(first + 1)};
+    const int least = *std::min_element(f.at(id).extent.begin(), f.at(id).extent.end(), [&](int a, int b) {
+        return detail::cell_land(f.w, f.at(id), a) < detail::cell_land(f.w, f.at(id), b);
+    });
     f.year();
     REQUIRE(f.at(id).extent.size() == 1);
-    CHECK(f.at(id).extent[0] == inner[0]);
-    CHECK(f.s.marks.size() == 2);
-    // At two cells, 8,000 people are enough (0.8 of 7,071).
-    f.year();
-    CHECK(f.at(id).extent.size() == 1);
+    CHECK(f.at(id).extent.front() != least);
+    CHECK(f.s.marks.empty());
+    CHECK(f.told("gives up outlying land"));
 }
 
 TEST_CASE("ranks need roles, and hold down to three quarters of the people that earned them") {

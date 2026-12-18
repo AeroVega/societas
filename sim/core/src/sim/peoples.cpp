@@ -1605,7 +1605,11 @@ void seasonal_contact(Ctx &x) {
     const size_t before = s.groups.size();
     s.groups.erase(std::remove_if(s.groups.begin(), s.groups.end(), [](const Group &g) { return g.population <= 0.0; }),
                    s.groups.end());
-    if (s.groups.size() != before) s.land = land_use(s.groups, x.world.grid(), x.world.elevation(), x.world.sea());
+    if (s.groups.size() != before) {
+        for (Group &g : s.groups)
+            if (g.town >= 0 && !s.group(g.town)) g.town = -1;
+        s.land = land_use(s.groups, x.world.grid(), x.world.elevation(), x.world.sea());
+    }
 }
 
 }  // namespace detail

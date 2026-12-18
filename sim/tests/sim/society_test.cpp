@@ -413,6 +413,24 @@ TEST_CASE("Acumen: a promise funds a lifetime across real seasons") {
     }));
 }
 
+// Count from the start of the appendix so later sections cannot shift
+// these corruption checks into unrelated fields.
+static size_t through_flame(const Society &s, size_t save_size, bool include_finds) {
+    ByteWriter appendix;
+    s.save_appendix(appendix);
+    ByteWriter prefix;
+    s.promises.save(prefix);
+    s.save_traces(prefix);
+    s.flame.save(prefix);
+    s.shared_fire.save(prefix);
+    s.flame.trial.save(prefix);
+    if (include_finds) {
+        s.save_lives(prefix);
+        s.save_finds(prefix);
+    }
+    return save_size - appendix.bytes().size() + prefix.bytes().size();
+}
+
 TEST_CASE("Acumen: a birth survives a save and changes what farmers know") {
     Simulation sim, resumed;
     committed(sim);
@@ -440,16 +458,7 @@ TEST_CASE("Acumen: a birth survives a save and changes what farmers know") {
     std::string error;
     REQUIRE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == sim.state_hash());
-    ByteWriter reach;  // every section after the finds (planetwide's reach onwards); corrupt the one before them
-    sim.society().save_reach(reach);
-    sim.society().save_towns(reach);
-    sim.society().save_bridges(reach);
-    sim.society().save_capabilities(reach);
-    sim.society().save_follows(reach);
-    sim.society().save_powers(reach);
-    sim.society().save_news(reach);
-    sim.society().living.save(reach, sim.society().groups);
-    bytes[bytes.size() - reach.bytes().size() - 1] = 127;
+    bytes[through_flame(sim.society(), bytes.size(), true) - 1] = 127;
     CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == sim.state_hash());
     auto &copy = const_cast<Society &>(resumed.society());
@@ -862,17 +871,7 @@ TEST_CASE("Flame: a third path can beat both forecasts but leave a shore empty")
     REQUIRE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == rain.state_hash());
     const auto intact = resumed.state_hash();
-    ByteWriter lives;
-    rain.society().save_lives(lives);
-    rain.society().save_finds(lives);
-    rain.society().save_reach(lives);
-    rain.society().save_towns(lives);
-    rain.society().save_bridges(lives);
-    rain.society().save_capabilities(lives);
-    rain.society().save_follows(lives);
-    rain.society().save_powers(lives);
-    rain.society().save_news(lives);
-    bytes[bytes.size() - lives.bytes().size() - 1] = 0x7f;  // predicted site must stay on the unit sphere
+    bytes[through_flame(rain.society(), bytes.size(), false) - 1] = 0x7f;  // predicted site must stay on the unit sphere
     CHECK_FALSE(resumed.load(bytes.data(), bytes.size(), error));
     CHECK(resumed.state_hash() == intact);
     for (auto *world : {&sim, &rain, &resumed}) {

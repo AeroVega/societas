@@ -655,6 +655,7 @@ void Society::save_appendix(ByteWriter &w) const {
     save_acumen_works(w);
     save_projects(w);
     save_atlas(w);
+    for (const Group &g : groups) w.put(g.town);
 }
 
 // News That Scales (save version 35): overrides, rarity history and the live feed.
@@ -1045,6 +1046,20 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
     if (version >= 48 && !load_atlas(r, cells)) {
         error = "corrupt settlement atlas";
         return false;
+    }
+    if (version >= 49) {
+        for (Group &g : groups) {
+            if (!r.get(g.town) || g.town < -1 || g.town >= next_group || g.town == g.id) {
+                error = "corrupt town districts";
+                return false;
+            }
+        }
+        for (const Group &g : groups) {
+            if (const Group *town = group(g.town); g.town >= 0 && (!town || town->town >= 0)) {
+                error = "corrupt town centre";
+                return false;
+            }
+        }
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     towns_quiet = version < 30;
@@ -2213,9 +2228,12 @@ int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int 
     x.story_chosen = x.story_shunned = -1;
     const std::vector<int32_t> cells = world.rings(from.cell, reach);
     const auto &drainage = world.drainage();
+    // Overland founders consider connected ground before scoring its yield.
     const bool clustered = !now_weather && settlement_level(from, world.land(from.cell), x.now) >= SettlementLevel::Town;
+    if (clustered) world.trade_search({from.cell}, {0}, (reach + 1) * 3.0);
     for (size_t i = 1; i < cells.size(); ++i) {
         const int c = cells[i];
+        if (clustered && world.searched_owner(c) < 0) continue;
         const LandYield &y = world.land(c);
         if (!y.land || !y.settle) continue;
         const bool same_river = clustered && drainage.river(from.cell) && drainage.river(c) &&
@@ -2234,10 +2252,12 @@ int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int 
                                                           s.season_end_years(), s.events);
             k *= season_food(y, w, sw).total;
         }
-        const double ring = world.distance_km(from.cell, c) / 28.0;
         const double jitter = 0.9 + 0.2 * unit(key_of(world.seed(), salt, static_cast<uint64_t>(from.id), c));
         // Their stories draw them to blessed places and keep them from cursed ones (sprint 7).
-        const double plain = k * (1.0 - 0.04 * ring) * jitter;
+        const double distance = world.distance_km(from.cell, c);
+        const double travel = clustered ? 1.0 / (1.0 + 0.16 * world.searched_cost(c))
+                                        : 1.0 - 0.04 * distance / 28.0;
+        const double plain = k * travel * jitter;
         const double score = plain * story_pull(s, world, from.people, c);
         if (score > best_score) {
             best_score = score;
@@ -3215,6 +3235,8 @@ void step_season(Ctx &x) {
     if (anyone_hungry) s.last_hunger_years = to;
     seasonal_outbreaks(x);  // Powers That Grow: plague and blight take their toll and spread
 
+    const CrossingServices movement_services = services_of(s, world);
+    world.set_crossing_services(&movement_services);
     if (harvest) {
         // Crowded groups send some of their people to free land near by.
         // Planetwide: no cap on the groups; the land they can reach and feed on decides.
@@ -3225,6 +3247,7 @@ void step_season(Ctx &x) {
             if (g.survival.mobile() || to < g.split_look_years || crowding(world, g) < people::kSplitCrowding ||
                 to - g.last_split_years < people::kSplitCooldownYears || !can_found(g, people::kSplitShare) || stay_and_grow(world, g, to))
                 continue;
+            if (can_work_more_land(x, g, taken)) continue;
             const int target = best_land(x, g, taken, people::kSplitReach, g.population * people::kSplitShare * 1.5, false,
                                          static_cast<uint64_t>(s.season));
             if (target < 0) {
@@ -3325,6 +3348,7 @@ void step_season(Ctx &x) {
             firsts_for(x, copy);
         }
     }
+    world.set_crossing_services(nullptr);
     // Sprint 7: once a year the routes, the peoples and their contacts; every
     // season, what passes between peoples.
     if (harvest) yearly_peoples(x);

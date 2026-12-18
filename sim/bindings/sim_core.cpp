@@ -63,6 +63,17 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
     e[K.population] = g.population;
     e[K.fishing_water] = idx < s.fishing_water.size() && s.fishing_water[idx];
     e[K.on_river] = idx < s.river_homes.size() && s.river_homes[idx];
+    if (g.cell >= 0 && g.cell < cells && !g.survival.mobile()) {
+        Vector3 toward;
+        double lowest = s.params.ocean_level_m;
+        for (int j = s.grid->neighbor_begin(g.cell); j < s.grid->neighbor_end(g.cell); ++j) {
+            const int neighbour = s.grid->neighbor(j);
+            if (s.elevation[neighbour] > lowest) continue;
+            lowest = s.elevation[neighbour];
+            toward = to_godot(s.grid->center(neighbour));
+        }
+        if (!toward.is_zero_approx()) e["coast_direction"] = toward;
+    }
     e[K.farming] = g.way == core::Way::Farming;
     e[K.way] = static_cast<int>(g.way);
     e[K.people] = g.people;
@@ -119,6 +130,12 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
     // its cell, the centres of the cells it has grown into.
     e[K.name] = String::utf8(g.name.c_str());
     e[K.roles] = static_cast<int64_t>(g.roles);
+    if (g.town >= 0) {
+        if (const core::Group *town = s.society.group(g.town)) {
+            e["town"] = town->id;
+            e["town_name"] = String::utf8(town->name.c_str());
+        }
+    }
     if (!g.extent.empty()) {
         PackedVector3Array cells_at;
         for (const int32_t c : g.extent)
@@ -547,8 +564,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_town_activity"), &SimCore::get_town_activity);
     ClassDB::bind_method(D_METHOD("get_culture", "people"), &SimCore::get_culture);
     ClassDB::bind_method(D_METHOD("get_trade_view", "now_years", "shown_closed_years"), &SimCore::get_trade_view);
-    ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail", "lift"),
-                         &SimCore::surface_points, DEFVAL(0.0));
+    ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail", "lift", "clamp_sea"),
+                         &SimCore::surface_points, DEFVAL(0.0), DEFVAL(true));
     ClassDB::bind_method(D_METHOD("territory_wash", "center", "radius_km", "exaggeration", "detail", "lift", "cache_key",
                                   "cells", "people", "other", "edge_a", "edge_b", "palette"),
                          &SimCore::territory_wash);
@@ -2235,7 +2252,7 @@ void SimCore::set_region_patch(const Vector3 &center, double radius_km, int side
 }
 
 std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, const Vector3 &center, double radius_km,
-                                                    std::vector<core::Vec3> ds, double exaggeration, bool detail) const {
+                                                    std::vector<core::Vec3> ds, double exaggeration, bool detail, bool clamp_sea) const {
     if (!s.has_planet || !s.grid) return {};
     std::shared_ptr<const ActiveTerrainTiles> active_tiles;
     Vector3 patch_center;
@@ -2251,7 +2268,7 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
         cached_heights = patch_heights_;
     }
     const double R = s.params.radius_km;
-    const double sea = s.params.ocean_level_m;
+    const double sea = clamp_sea ? s.params.ocean_level_m : std::numeric_limits<double>::lowest();
     const double scale = exaggeration / (R * 1000.0);
     std::vector<double> hs;
     if (detail && active_tiles && !active_tiles->entries.empty()) {
@@ -2324,11 +2341,13 @@ std::vector<core::Vec3> SimCore::place_on_land(const Vector3 &center, double rad
 }
 
 PackedVector3Array SimCore::surface_points(const Vector3 &center, double radius_km, const PackedVector3Array &dirs,
-                                           double exaggeration, bool detail, double lift) const {
+                                           double exaggeration, bool detail, double lift, bool clamp_sea) const {
     PackedVector3Array out;
     std::vector<core::Vec3> ds(static_cast<size_t>(dirs.size()));
     for (int64_t i = 0; i < dirs.size(); ++i) ds[static_cast<size_t>(i)] = core::normalize(to_core(dirs[i]));
-    const std::vector<core::Vec3> placed = place_on_land(center, radius_km, std::move(ds), exaggeration, detail);
+    const auto snap = current_snapshot();
+    const std::vector<core::Vec3> placed =
+        place_on_land_snap(*snap, center, radius_km, std::move(ds), exaggeration, detail, clamp_sea);
     if (placed.size() != static_cast<size_t>(dirs.size())) return out;
     out.resize(dirs.size());
     Vector3 *w = out.ptrw();
@@ -2784,7 +2803,7 @@ Array SimCore::hardship_presets() {
         const auto &options = core::preset_options(axis);
         for (int i = 0; i < static_cast<int>(options.size()); ++i) {
             if (i != core::earth_like_index(axis))
-                add(String(core::axis_name(axis)) + " · " + String::utf8(options[i].name.c_str()), references[axis][i]);
+                add(String(core::axis_name(axis)) + " Â· " + String::utf8(options[i].name.c_str()), references[axis][i]);
         }
     }
     add("Stacked hard", {0.632, 0.357, 0.541});
@@ -3084,8 +3103,7 @@ Array SimCore::get_trouble_groups() const {
     return out;
 }
 
-// Towns and Cities: the cells every place has grown into, for the regional "built-up" tint. {cells:
-// centres on the unit sphere, levels: each cell's place's rank, own: the place's own cell centre}.
+// Named districts for the regional built-up view, paired with their town centres.
 Dictionary SimCore::get_built_up() const {
     Dictionary out;
     PackedVector3Array cells_at;
@@ -3097,15 +3115,11 @@ Dictionary SimCore::get_built_up() const {
         const int cells = s.grid->cell_count();
         for (size_t i = 0; i < s.society.groups.size(); ++i) {
             const core::Group &g = s.society.groups[i];
-            if (g.extent.empty() || g.cell < 0 || g.cell >= cells) continue;
-            const int32_t level = i < s.settlement_levels.size() ? s.settlement_levels[i] : 3;
-            const Vector3 core_at = to_godot(s.grid->center(g.cell));
-            for (const int32_t c : g.extent) {
-                if (c < 0 || c >= cells) continue;
-                cells_at.push_back(to_godot(s.grid->center(c)));
-                levels.push_back(level);
-                own.push_back(core_at);
-            }
+            const core::Group *town = s.society.group(g.town);
+            if (!town || town->cell < 0 || town->cell >= cells || g.cell < 0 || g.cell >= cells) continue;
+            cells_at.push_back(to_godot(s.grid->center(g.cell)));
+            levels.push_back(town->rank);
+            own.push_back(to_godot(s.grid->center(town->cell)));
         }
     }
     out["cells"] = cells_at;

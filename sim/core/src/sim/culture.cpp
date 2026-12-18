@@ -361,6 +361,8 @@ double terrace_ground(SocietyWorld &world, int cell) {
     return std::clamp(std::max((h - kUplandFrom) / kUplandFrom, (steep - kSteepFrom) / kSteepFrom), 0.0, 1.0);
 }
 
+}  // namespace
+
 double cell_land(SocietyWorld &world, const Group &g, int cell) {
     const LandYield &y = world.land(cell);
     // Living Resources: fields yield as the best crop the village holds does on
@@ -379,7 +381,6 @@ double cell_land(SocietyWorld &world, const Group &g, int cell) {
     }
     return k;
 }
-}  // namespace
 
 double pottery_spoil(const Group &g) { return 1.0 - kPotterySpoil * g.culture.use[kPottery]; }
 double timber_tools(const Group &g) { return 1.0 + kCopperTimber * metal(g, kCopperWork) + kIronTimber * metal(g, kIronWork); }
