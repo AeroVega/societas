@@ -19,4 +19,7 @@ if args and args[0].startswith("--root="):
     root = args.pop(0)[len("--root="):]
 names = societas_art.FAMILIES if (not args or args == ["all"]) else args
 counts = societas_art.build_all(root, names)
+import structures  # noqa: E402
+if any(n in structures.CATALOGUE for n in names):
+    structures.write_catalogue(root, societas_art.MEASURED)
 print("TRIANGLES " + json.dumps(counts))

@@ -33,6 +33,10 @@ const FAMILIES := {
 	"early": "early",
 	# Knowledge travels: what a people does, believes and how it decides (places_view.gd _culture).
 	"defences": "culture", "works": "culture", "shrines": "culture", "seats": "culture",
+	# Built From Every Age: structures by purpose across the ages (structure_catalogue.gd, places_view.gd _signatures).
+	"dwellings": "structures", "industry": "structures", "farmsteads": "structures", "civic": "structures",
+	"faith": "structures", "commerce": "structures", "care": "structures", "forts": "structures",
+	"transport": "structures", "culture": "structures",
 }
 
 const ROCK_FAMILIES := ["boulders", "outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones", "oddrock"]
