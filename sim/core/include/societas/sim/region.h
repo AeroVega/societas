@@ -157,9 +157,15 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                                double planet_radius_km, double sea_m, double exaggeration,
                                const TerrainTileKey &key, int side);
 
+// Raw elevation on the finest unstitched mesh without requiring a resident tile (odd side >= 3).
+double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevation,
+                           const std::vector<uint8_t> &mask, uint64_t seed, double radius_km,
+                           double sea_m, double exaggeration, const Vec3 &dir, int side);
+
 // Exact two-triangle height lookup matching the rendered tile mesh at cube-face coordinates (u, v).
 double sample_terrain_tile_m(const TerrainTileKey &key, int side, const std::vector<float> &height_m,
-                             double u, double v, double sea_m);
+                             double u, double v, double sea_m, double scale = 0.0,
+                             uint8_t stitch_mask = 0, double *elevation_m = nullptr);
 
 struct SelectedTile {
     TerrainTileKey key;

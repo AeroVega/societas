@@ -377,7 +377,7 @@ func sync(state: Dictionary) -> void:
 
 func _geo(so: Dictionary) -> String:
 	# The planet's Otherworld key too: a planet turning strange (or Earth-like again) rebuilds its villages.
-	return "%.3f|%d|%d|%s" % [main.globe.exaggeration_now,
+	return "%.3f|%d|%d|%d|%s" % [main.globe.exaggeration_now, main.region_view.side,
 		int(so.get("land_serial", 0)), view.river_geometry_serial, Otherworld.key(Otherworld.profile(main.state))]
 
 
@@ -783,6 +783,7 @@ class Item:
 	var seed: float
 	var flags: float
 	var lift_m := 0.0     # model metres up (boats on the water, posts in it)
+	var anchor: Vector3     # the surface point used for clearance and drawing
 	var trim_height := 0.0  # world-space adjustment after fitting the base
 	var tilt := 0.0       # radians about its length (boats drawn up on a shore)
 	var row := false      # a town's row house (_dense_block): its lane keeps it clear of its neighbours
@@ -1077,7 +1078,8 @@ func _filter_harbour_items(tagged: Array, slot: String) -> Array:
 		var entry: Array = water_items[i]
 		var it: Item = entry[1]
 		var model: AABB = _model_bounds.get(it.key, AABB())
-		var xf := Transform3D(_item_basis(it), points[i] + it.dir * (it.lift_m * it.scale + it.trim_height))
+		it.anchor = points[i]
+		var xf := Transform3D(_item_basis(it), it.anchor + it.dir * (it.lift_m * it.scale + it.trim_height))
 		var box := xf * model
 		var hull := it.key.begins_with("boats/")
 		var support := it.key in ["dock/quay", "dock/pier", "harbour_props/dock_post"]
@@ -1976,7 +1978,7 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 			var dirs := PackedVector3Array()
 			for i in COAST_PROBES:
 				dirs.append((start.slerp(sea, float(i) / (COAST_PROBES - 1)) + offset).normalized())
-			var dry := _dry_points(dirs, -DRY_MIN_M, false)
+			var dry := _dry_points(dirs, -DRY_MIN_M)
 			for i in range(1, COAST_PROBES):
 				if dry[i - 1] == 0 or dry[i] == 1:
 					continue
@@ -1984,7 +1986,7 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 				var offshore := dirs[i]
 				for step in 15:
 					var mid := (bank + offshore).normalized()
-					if _dry_points(PackedVector3Array([mid]), -DRY_MIN_M, false)[0]:
+					if _dry_points(PackedVector3Array([mid]), -DRY_MIN_M)[0]:
 						bank = mid
 					else:
 						offshore = mid
@@ -2010,7 +2012,7 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 			continue
 		var test_start := _offset(shore, f, -toward.x * 0.72, -toward.y * 0.72)
 		var test_end := _offset(shore, f, toward.x * 1.08, toward.y * 1.08)
-		if _dry_points(PackedVector3Array([test_start, test_end]), -DRY_MIN_M, false) != PackedByteArray([1, 0]):
+		if _dry_points(PackedVector3Array([test_start, test_end]), -DRY_MIN_M) != PackedByteArray([1, 0]):
 			continue
 		var id := int(g.get("id", key))
 		var chunk := _chunk(shore, {}, false)
@@ -2161,7 +2163,7 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		# The shortest option is the dry point verified at siting.
 		var xy := -toward * setback
 		var candidate := _offset(c, f, xy.x, xy.y)
-		if _dry_points(PackedVector3Array([candidate]), -DRY_MIN_M, false)[0] and float(_ctx.sim.river_clearance(candidate)) > 0.003:
+		if _dry_points(PackedVector3Array([candidate]), -DRY_MIN_M)[0] and float(_ctx.sim.river_clearance(candidate)) > 0.003:
 			landing = candidate
 			break
 	if landing != Vector3.ZERO:
@@ -2229,7 +2231,7 @@ func _dry_approach(landing: Vector3, site: Vector3, dist_km: float) -> PackedVec
 		for i in 2 * steps + 1:
 			var t := float(i) / (2.0 * steps)
 			samples.append((landing.slerp(site, t) + side * (bend * dist_km / _planet_km) * sin(t * PI)).normalized())
-		if _dry_points(samples, -DRY_MIN_M, false).has(0):
+		if _dry_points(samples, -DRY_MIN_M).has(0):
 			continue
 		var road := PackedVector3Array()
 		for i in range(0, samples.size(), 2):
@@ -2327,18 +2329,17 @@ func _dry_site(c0: Vector3) -> Vector3:
 
 
 # Whether each point stands on land as the ground is drawn (above the sea by `margin_m`).
-func _dry_points(dirs: PackedVector3Array, margin_m: float, clamp_sea: bool = true) -> PackedByteArray:
+func _dry_points(dirs: PackedVector3Array, margin_m: float) -> PackedByteArray:
 	var out := PackedByteArray()
 	out.resize(dirs.size())
 	if dirs.is_empty():
 		return out
 	var known: Array = _ctx.known
-	var exag: float = _ctx.exag
-	var pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, exag, true, 0.0, clamp_sea)
-	var sea_m := float(_ctx.sea)
-	var per_m := exag / (_planet_km * 1000.0)
-	for i in dirs.size():
-		out[i] = 1 if i < pts.size() and (pts[i].length() - 1.0) / per_m - sea_m >= DRY_MIN_M + margin_m else 0
+	var samples: Array = _ctx.sim.land_samples(known[0], known[1], dirs, _ctx.exag)
+	var heights: PackedFloat32Array = samples[1]
+	var threshold := float(_ctx.sea) + DRY_MIN_M + margin_m
+	for i in heights.size():
+		out[i] = int(heights[i] >= threshold)
 	return out
 
 
@@ -2370,8 +2371,12 @@ func _on_land(items: Array, slot: String) -> Array:
 		dirs.append(it.dir)
 		candidates.append([entry, start, basis, model])
 	var known: Array = _ctx.known
-	var points: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, _ctx.exag, true)
-	var sea: float = 1.0 + (float(_ctx.sea) + DRY_MIN_M) * _ctx.exag / (_planet_km * 1000.0)
+	# Wet vertices are raised to sea level for drawing. The shader uses
+	# the original elevations to decide which part of the triangle is dry.
+	var samples: Array = _ctx.sim.land_samples(known[0], known[1], dirs, _ctx.exag)
+	var points: PackedVector3Array = samples[0]
+	var heights: PackedFloat32Array = samples[1]
+	var dry_min := float(_ctx.sea) + DRY_MIN_M
 	candidates.sort_custom(func(a, b):
 		var first: Item = a[0][1]
 		var second: Item = b[0][1]
@@ -2384,11 +2389,12 @@ func _on_land(items: Array, slot: String) -> Array:
 		if i + 8 >= points.size():
 			continue
 		var base := points[i + 8]
+		it.anchor = base
 		var hi: float = -INF
 		var lo: float = INF
 		var dry := true
 		for j in range(i, i + 9):
-			dry = dry and points[j].length() >= sea
+			dry = dry and heights[j] >= dry_min
 			var height := (points[j] - base).dot(it.dir)
 			hi = maxf(hi, height)
 			lo = minf(lo, height)
@@ -2396,11 +2402,11 @@ func _on_land(items: Array, slot: String) -> Array:
 		if not dry or hi - lo > maxf(model.size.y * it.scale * 0.55, 0.002 / _planet_km):
 			continue
 		var basis: Basis = candidate[2]
-		# Flat props sit on the highest point under their base. Keep the
-		# slight underground parts of authored walls and foundations in contact.
+		# Centre the base across the slope, but never lift its lowest
+		# point clear of the ground at the anchor.
 		var local_up := basis.transposed() * it.dir
 		var radial_low := model.get_support(-local_up).dot(local_up)
-		it.trim_height = 0.5 * (hi + lo) - minf(0.0, radial_low)
+		it.trim_height = minf(0.0, 0.5 * (hi + lo)) - radial_low
 		var xf := Transform3D(basis, base + it.dir * (it.trim_height + it.lift_m * it.scale))
 		var bounds := xf * model
 		if it.row:
@@ -2429,17 +2435,9 @@ static func _placement_priority(key: String) -> int:
 
 
 func _place(items: Array) -> void:
-	if items.is_empty():
-		return
-	var dirs := PackedVector3Array()
-	for e in items:
-		dirs.append((e[1] as Item).dir)
-	var known: Array = _ctx.known
-	var pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, _ctx.exag, true)
-	for i in items.size():
-		var it: Item = items[i][1]
-		var at: Vector3 = pts[i] if i < pts.size() else it.dir
-		_append(items[i][0], it, at)
+	for entry in items:
+		var it: Item = entry[1]
+		_append(entry[0], it, it.anchor)
 
 
 func _item_basis(it: Item) -> Basis:
@@ -2703,7 +2701,9 @@ func _process(_delta: float) -> void:
 		_layout_due = {}
 		_layout(main.state, focus, moved)
 		main._prof("places_layout", start)
-	elif not _upgraded_l6_set.is_empty() and main.region_view.is_settled() and not _chunks.is_empty():
+	# A committed tile is ready for placement even while distant terrain
+	# streams. During a turn the global work queue may never empty.
+	elif not _upgraded_l6_set.is_empty() and not _chunks.is_empty():
 		var hit_chunk := false
 		for ch in _chunks:
 			var fc := Globe._cube_face_uv(ch["centre"])

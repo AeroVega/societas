@@ -564,6 +564,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_town_activity"), &SimCore::get_town_activity);
     ClassDB::bind_method(D_METHOD("get_culture", "people"), &SimCore::get_culture);
     ClassDB::bind_method(D_METHOD("get_trade_view", "now_years", "shown_closed_years"), &SimCore::get_trade_view);
+    ClassDB::bind_method(D_METHOD("land_samples", "center", "radius_km", "directions", "exaggeration"),
+                         &SimCore::land_samples);
     ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail", "lift", "clamp_sea"),
                          &SimCore::surface_points, DEFVAL(0.0), DEFVAL(true));
     ClassDB::bind_method(D_METHOD("territory_wash", "center", "radius_km", "exaggeration", "detail", "lift", "cache_key",
@@ -2252,7 +2254,8 @@ void SimCore::set_region_patch(const Vector3 &center, double radius_km, int side
 }
 
 std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, const Vector3 &center, double radius_km,
-                                                    std::vector<core::Vec3> ds, double exaggeration, bool detail, bool clamp_sea) const {
+                                                    std::vector<core::Vec3> ds, double exaggeration, bool detail, bool clamp_sea,
+                                                    std::vector<double> *elevations) const {
     if (!s.has_planet || !s.grid) return {};
     std::shared_ptr<const ActiveTerrainTiles> active_tiles;
     Vector3 patch_center;
@@ -2273,6 +2276,7 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
     std::vector<double> hs;
     if (detail && active_tiles && !active_tiles->entries.empty()) {
         hs.resize(ds.size());
+        if (elevations) elevations->resize(ds.size());
         auto eval_tiles = [&](int begin, int end) {
             for (int i = begin; i < end; ++i) {
                 int f = 0;
@@ -2283,11 +2287,15 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
                 const int32_t eidx = active_tiles->slot_l6[(f * 64 + ty6) * 64 + tx6];
                 if (eidx >= 0) {
                     const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
-                    hs[static_cast<size_t>(i)] =
-                        core::sample_terrain_tile_m(entry->key, entry->side, entry->height_m, u, v, sea);
+                    double raw = s.params.ocean_level_m;
+                    const double surface = core::sample_terrain_tile_m(entry->key, entry->side, entry->height_m,
+                        u, v, s.params.ocean_level_m, scale, active_tiles->stitches[eidx], &raw);
+                    hs[i] = clamp_sea ? surface : raw;
+                    if (elevations) (*elevations)[i] = raw;
                 } else {
-                    hs[static_cast<size_t>(i)] =
-                        std::max(core::globe_height_m(*s.grid, s.elevation, ds[static_cast<size_t>(i)]), sea);
+                    const double raw = core::globe_height_m(*s.grid, s.elevation, ds[i]);
+                    hs[i] = std::max(raw, sea);
+                    if (elevations) (*elevations)[i] = raw;
                 }
             }
         };
@@ -2310,19 +2318,26 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
                                    (cached_heights->center - patch_center).length() < 1e-6 &&
                                    cached_heights->height_m.size() ==
                                        static_cast<size_t>(patch_side) * static_cast<size_t>(patch_side);
-            if (cache_hit) {
-                core::region_surfaces_from_heights(*s.grid, s.elevation, R, pc, patch_radius_km, patch_side,
-                                                   cached_heights->height_m, ds, sea, hs);
-            } else {
-                core::region_surfaces_m(*s.grid, s.elevation, s.config.seed, R, pc, patch_radius_km, patch_side, ds, sea,
-                                        hs);
-            }
+            auto sample_patch = [&](double floor_m, std::vector<double> &out) {
+                if (cache_hit) {
+                    core::region_surfaces_from_heights(*s.grid, s.elevation, R, pc, patch_radius_km, patch_side,
+                                                       cached_heights->height_m, ds, floor_m, out);
+                } else {
+                    core::region_surfaces_m(*s.grid, s.elevation, s.config.seed, R, pc, patch_radius_km, patch_side,
+                                            ds, floor_m, out);
+                }
+            };
+            sample_patch(sea, hs);
+            if (elevations) sample_patch(std::numeric_limits<double>::lowest(), *elevations);
         } else {
             hs.resize(ds.size());
+            if (elevations) elevations->resize(ds.size());
             auto eval_globe = [&](int begin, int end) {
-                for (int i = begin; i < end; ++i)
-                    hs[static_cast<size_t>(i)] =
-                        std::max(core::globe_height_m(*s.grid, s.elevation, ds[static_cast<size_t>(i)]), sea);
+                for (int i = begin; i < end; ++i) {
+                    const double raw = core::globe_height_m(*s.grid, s.elevation, ds[i]);
+                    hs[i] = std::max(raw, sea);
+                    if (elevations) (*elevations)[i] = raw;
+                }
             };
             if (ds.size() >= 1024)
                 core::parallel_for(static_cast<int>(ds.size()), core::parallel_threads(), eval_globe, 512);
@@ -2356,6 +2371,26 @@ PackedVector3Array SimCore::surface_points(const Vector3 &center, double radius_
         w[i] = lift != 0.0 ? v + v.normalized() * static_cast<real_t>(lift) : v;
     }
     return out;
+}
+
+Array SimCore::land_samples(const Vector3 &center, double radius_km, const PackedVector3Array &dirs,
+                            double exaggeration) const {
+    std::vector<core::Vec3> ds(static_cast<size_t>(dirs.size()));
+    for (int64_t i = 0; i < dirs.size(); ++i) ds[i] = core::normalize(to_core(dirs[i]));
+    std::vector<double> elevations;
+    const auto snap = current_snapshot();
+    const auto placed = place_on_land_snap(*snap, center, radius_km, std::move(ds), exaggeration, true, true, &elevations);
+    PackedVector3Array points;
+    PackedFloat32Array heights;
+    points.resize(placed.size());
+    heights.resize(placed.size());
+    Vector3 *p = points.ptrw();
+    float *h = heights.ptrw();
+    for (size_t i = 0; i < placed.size(); ++i) {
+        p[i] = to_godot(placed[i]);
+        h[i] = static_cast<float>(elevations[i]);
+    }
+    return Array::make(points, heights);
 }
 
 Array SimCore::territory_wash(const Vector3 &center, double radius_km, double exaggeration, bool detail, double lift,
@@ -5397,6 +5432,7 @@ Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const Pa
     uint8_t *cp = cover.ptrw();
     std::memset(cp, 0, static_cast<size_t>(cover.size()));
 
+    std::vector<size_t> source_indices;
     std::vector<core::TerrainTileKey> committed_keys;
     committed_keys.reserve(static_cast<size_t>(n));
     {
@@ -5410,6 +5446,7 @@ Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const Pa
             if (it == tile_heights_cache_.end() || !it->second) continue;
             const auto &cached = it->second;
             const int32_t eidx = static_cast<int32_t>(next->entries.size());
+            source_indices.push_back(i);
             next->entries.push_back(cached);
             const int shift = core::region::kTileMaxLevel - key.level;
             const int span = 1 << shift;
@@ -5425,7 +5462,6 @@ Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const Pa
                 }
             }
         }
-        active_tiles_ = next;
     }
 
     PackedByteArray stitches;
@@ -5445,6 +5481,11 @@ Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const Pa
             if (nb_l != 0 && nb_l < static_cast<uint8_t>(k.level)) mask |= static_cast<uint8_t>(1u << edge);
         }
         sp[i] = mask;
+    }
+    for (size_t i : source_indices) next->stitches.push_back(sp[i]);
+    {
+        std::lock_guard<std::mutex> lock(patch_mutex_);
+        if (next->revision == tile_revision_) active_tiles_ = next;
     }
 
     out["stitch_masks"] = stitches;

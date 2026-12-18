@@ -212,6 +212,9 @@ public:
     godot::PackedVector3Array surface_points(const godot::Vector3 &center, double radius_km,
                                              const godot::PackedVector3Array &directions, double exaggeration,
                                              bool detail, double lift = 0.0, bool clamp_sea = true) const;
+    // Drawn points and raw elevations (metres) from the same terrain snapshot.
+    godot::Array land_samples(const godot::Vector3 &center, double radius_km,
+                              const godot::PackedVector3Array &directions, double exaggeration) const;
     // Planetwide sprint: the land each people uses as triangles, [vertices, colours, uvs,
     // custom0] (the view's territory wash): a fan over each cell of `cells`, tinted
     // palette[people mod size], striped with `other`'s colour where two peoples share it, the
@@ -487,6 +490,7 @@ private:
         uint64_t revision = 0;
         std::vector<std::shared_ptr<const CachedTileHeights>> entries;
         std::array<int32_t, 6 * 64 * 64> slot_l6;
+        std::vector<uint8_t> stitches;  // parallel to entries
     };
     struct CachedRegionHeights {
         uint64_t seed = 0;
@@ -516,7 +520,8 @@ private:
                                               bool detail) const;
     std::vector<societas::Vec3> place_on_land_snap(const societas::Snapshot &s, const godot::Vector3 &center,
                                                    double radius_km, std::vector<societas::Vec3> dirs,
-                                                   double exaggeration, bool detail, bool clamp_sea = true) const;
+                                                   double exaggeration, bool detail, bool clamp_sea = true,
+                                                   std::vector<double> *elevations = nullptr) const;
     // territory_wash's & outline placed points: guarded for worker-thread territory builds.
     mutable std::mutex wash_mu_;
     godot::String wash_key_;

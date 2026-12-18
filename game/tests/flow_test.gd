@@ -394,6 +394,7 @@ func _age_of_life() -> void:
 			valid_tiles = false
 	_check(terrain._tiles.size() >= 1 and valid_tiles and terrain.mesh_vertex_count == terrain._tiles.size() * terrain.side * terrain.side,
 		"streamed quadtree terrain tiles cover the known land with stitched grids")
+	_check_terrain_anchors(terrain)
 	var unknown_dir := _unknown_land_dir()
 	_check(unknown_dir != Vector3.ZERO and not main.sim.knows_place(unknown_dir) and terrain.detail_at(unknown_dir) == 0.0,
 		"unknown land across the globe is not known: no places, routes or tools")
@@ -1517,6 +1518,47 @@ func _check_far_view() -> void:
 	main.rig.frame(old_target, old_dist, old_heading, old_tilt)
 	await tree.process_frame
 	DirAccess.remove_absolute(Game.slot_absolute_path(slot_id))
+
+
+# Use the actual streamed vertex/index buffers as an independent reference.
+func _check_terrain_anchors(terrain: RegionView) -> void:
+	var probes := PackedVector3Array()
+	var raw := PackedFloat32Array()
+	for i in terrain._tiles.size():
+		var arrays: Array = terrain._tile_entries[i].arrays
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var data: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+		var indices: PackedInt32Array = terrain._tiles[i].mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+		for j in [0, indices.size() - 3]:
+			var a := indices[j]
+			var b := indices[j + 1]
+			var c := indices[j + 2]
+			probes.append((verts[a] + verts[b] + verts[c]) / 3.0)
+			raw.append((data[4*a+3] + data[4*b+3] + data[4*c+3]) / 3.0)
+	var samples: Array = main.sim.land_samples(terrain.center, terrain.radius_km, probes, RegionView.EXAGGERATION)
+	var aligned: bool = not probes.is_empty() and samples[0].size() == probes.size() and samples[1].size() == probes.size()
+	for i in probes.size():
+		# Allow for converting planet-scale vertex coordinates to float32.
+		aligned = aligned and probes[i].distance_to(samples[0][i]) < 0.0000005 and absf(raw[i] - samples[1][i]) < 0.25
+	_check(aligned, "asset anchors and shoreline elevations follow the streamed triangles")
+	var rig := CameraRig.new()
+	rig.tilt_bias = -PI
+	var d := CameraRig.MIN_DIST
+	var t := rig.tilt_at(d)
+	var bottom := (d - CameraRig.MIN_NEAR) * sin(t) - CameraRig.MIN_NEAR * cos(t) * tan(deg_to_rad(CameraRig.fov_at(d) * 0.5))
+	_check(bottom > 0.0 and is_equal_approx(rig.tilt_at(0.001), CameraRig.MIN_TILT),
+		"the closest camera keeps the foreground visible and restores free tilt farther out")
+	rig.camera = main.rig.camera
+	rig._near_grade = 0.35
+	var steep := rig.tilt_at(d)
+	var half_height := CameraRig.MIN_NEAR * tan(deg_to_rad(CameraRig.fov_at(d) * 0.5))
+	var size: Vector2 = rig.camera.get_viewport().get_visible_rect().size
+	var reach := d - CameraRig.MIN_NEAR
+	var along := reach * cos(steep) + half_height * sin(steep)
+	var clearance := reach * sin(steep) - half_height * cos(steep)
+	_check(clearance > 0.35 * Vector2(along, half_height * size.x / size.y).length(),
+		"the near plane clears a 35 percent grade even at the lower corners")
+	rig.free()
 
 
 func _check_asset_clearance() -> void:

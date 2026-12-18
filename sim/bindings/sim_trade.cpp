@@ -2463,7 +2463,14 @@ PackedInt32Array SimCore::step_trade_traffic(
                         double hv = sea_m;
                         if (eidx >= 0) {
                             const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
-                            hv = core::sample_terrain_tile_m(entry->key, entry->side, entry->height_m, tu, tv, sea_m);
+                            // A boat needs both a wet pixel and room above the displaced mesh.
+                            double elevation = sea_m;
+                            hv = core::sample_terrain_tile_m(entry->key, entry->side, entry->height_m, tu, tv,
+                                                             sea_m, h_scale, active_tiles->stitches[eidx], &elevation);
+                            if (elevation > sea_m) {
+                                below = false;
+                                break;
+                            }
                         } else {
                             hv = std::max(core::globe_height_m(*s.grid, s.elevation, fd), sea_m);
                         }

@@ -46,7 +46,7 @@
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused), close up at a cell: the sprint 8 walkthrough
 #   --landscape-shots=<dir> [--save=<path>] [--reference=<frames.json>] [--landscape-mode=stills|timing|clip|badges]  matched regional terrain captures
 #   --far-view-shots=<dir> [--save=<path>] [--reference=<camera.json>] [--far-view-mode=measure|timing|clip|stills|reopen|all] [--graphics=0|1|2]  far-view scenery captures and timings
-#   --richer-shots=<dir> --save=<path> [--views=<json>] [--stage=shots|survey] [--graphics=0|1|2]  A Richer Landscape galleries, labels off (scripts/landscape_shots.gd)
+#   --richer-shots=<dir> --save=<path> [--views=<json>] [--stage=shots|survey|orbit] [--group=<id>] [--graphics=0|1|2]  A Richer Landscape galleries, labels off (scripts/landscape_shots.gd)
 #   --ruin-shots=<dir> --save=<path> [--stage=inventory|causes|ageing|resettled|regional|check]  Ruins That Remain: the ruins in a save by cause, age and layer, and the view-side check (scripts/ruin_shots.gd, tools/ruins-that-remain.ps1)
 #   --look-shots=<dir> --save=<path> [--stage=audit|recognition] [--graphics=0|1|2]  Peoples You Can Tell Apart: each people's town at three zooms, and meeting places, labels off (scripts/look_shots.gd)
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
@@ -124,7 +124,7 @@ func _process(_delta: float) -> void:
 		return
 	elif opts.has("richer-shots"):
 		var richer_code: int = await load("res://scripts/landscape_shots.gd").new().run(
-			main, opts["richer-shots"], String(opts.get("save", "")), String(opts.get("views", "")), String(opts.get("stage", "shots")))
+			main, opts["richer-shots"], String(opts.get("save", "")), String(opts.get("views", "")), String(opts.get("stage", "shots")), int(opts.get("group", -1)))
 		get_tree().quit(richer_code)
 		return
 	elif opts.has("look-shots"):

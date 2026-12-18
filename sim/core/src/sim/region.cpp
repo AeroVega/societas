@@ -684,6 +684,20 @@ KnownTileGrid build_known_tile_grid(const HexGrid &grid, const std::vector<uint8
     return out;
 }
 
+static float terrain_vertex(const HexGrid &grid, const std::vector<float> &elevation,
+                            const std::vector<uint8_t> &known_mask, const GradientNoise &noise,
+                            double planet_radius_km, const Vec3 &d, int ids[3], double w[3], double &kn) {
+    const bool valid_mask = known_mask.size() >= static_cast<size_t>(grid.cell_count());
+    cell_weights(grid, d, ids, w);
+    kn = 0.0;
+    if (valid_mask) {
+        for (int k = 0; k < 3; ++k) kn += w[k] * (static_cast<double>(known_mask[ids[k]]) / 255.0);
+    }
+    const double fade = known_detail_fade(kn);
+    const double h = height_with_fade(noise, elevation, planet_radius_km, d, fade, ids, w);
+    return static_cast<float>(h);
+}
+
 TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &elevation,
                                const std::vector<uint8_t> &known_mask, uint64_t seed,
                                double planet_radius_km, double sea_m, double exaggeration,
@@ -725,14 +739,8 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
             const Vec3 d = cube_face_dir(key.face, u, v);
             int ids[3];
             double w[3];
-            cell_weights(grid, d, ids, w);
-            double kn = 0.0;
-            if (valid_mask) {
-                for (int k = 0; k < 3; ++k) kn += w[k] * (static_cast<double>(known_mask[ids[k]]) / 255.0);
-            }
-            const double fade = known_detail_fade(kn);
-            const double h = height_with_fade(noise, elevation, planet_radius_km, d, fade, ids, w);
-            const float hf = static_cast<float>(h);
+            double kn;
+            const float hf = terrain_vertex(grid, elevation, known_mask, noise, planet_radius_km, d, ids, w, kn);
             const double surf_h = std::max(static_cast<double>(hf), sea_m);
             halo_pos[static_cast<size_t>(hj) * static_cast<size_t>(hside) + static_cast<size_t>(hi)] =
                 d * (1.0 + scale * surf_h);
@@ -789,27 +797,94 @@ uint64_t TerrainTile::fingerprint() const {
     return h;
 }
 
-double sample_terrain_tile_m(const TerrainTileKey &key, int side, const std::vector<float> &height_m,
-                             double u, double v, double sea_m) {
-    if (side < 2 || height_m.size() != static_cast<size_t>(side) * static_cast<size_t>(side)) return sea_m;
+template <typename Height>
+static double sample_triangle(const TerrainTileKey &key, int side, Height height,
+                              double u, double v, double sea_m, double scale, uint8_t stitch_mask,
+                              double *elevation_m) {
     double u0, u1, v0, v1;
     tile_uv_bounds(key, u0, u1, v0, v1);
     const double fi = std::clamp((u - u0) / (u1 - u0) * static_cast<double>(side - 1), 0.0, static_cast<double>(side - 1));
     const double fj = std::clamp((v - v0) / (v1 - v0) * static_cast<double>(side - 1), 0.0, static_cast<double>(side - 1));
     const int i0 = std::clamp(static_cast<int>(std::floor(fi)), 0, side - 2);
     const int j0 = std::clamp(static_cast<int>(std::floor(fj)), 0, side - 2);
-    const double fx = fi - i0, fy = fj - j0;
-    const size_t row0 = static_cast<size_t>(j0) * static_cast<size_t>(side);
-    const size_t row1 = row0 + static_cast<size_t>(side);
-    const double ha = std::max(static_cast<double>(height_m[row0 + i0]), sea_m);
-    const double hd = std::max(static_cast<double>(height_m[row1 + i0 + 1]), sea_m);
-    // Exact split along a-d matching build_tile_indices(stitch=0) for interior quads.
-    if (fx >= fy) {
-        const double hb = std::max(static_cast<double>(height_m[row0 + i0 + 1]), sea_m);
-        return ha + fx * (hb - ha) + fy * (hd - hb);
+    // On the cube face, rays project to tan(angle). Undo perspective using
+    // the displaced vertices' depths to recover the shader's barycentrics.
+    const int n = side - 1;
+    const double du = (u1 - u0) / n, dv = (v1 - v0) / n;
+    auto project = [](double x) { return std::tan(x * (kPi * 0.25)); };
+    const double x = project(std::clamp(u, u0, u1)), y = project(std::clamp(v, v0, v1));
+    struct Vertex { double x, y, inv_depth, h; };
+    auto vertex = [&](int i, int j) {
+        const double a = project(u0 + i * du), b = project(v0 + j * dv);
+        const double h = height(i, j, u0 + i * du, v0 + j * dv);
+        return Vertex{a, b, std::sqrt(1 + a*a + b*b) / (1 + scale * std::max(h, sea_m)), h};
+    };
+    auto sample = [&](Vertex a, Vertex b, Vertex c, double wa, double wb, double wc) {
+        wa *= a.inv_depth;
+        wb *= b.inv_depth;
+        wc *= c.inv_depth;
+        const double sum = wa + wb + wc;
+        if (elevation_m) *elevation_m = (wa*a.h + wb*b.h + wc*c.h) / sum;
+        if (scale == 0.0)
+            return (wa*std::max(a.h, sea_m) + wb*std::max(b.h, sea_m) + wc*std::max(c.h, sea_m)) / sum;
+        return (std::sqrt(1 + x*x + y*y) / sum - 1.0) / scale;
+    };
+    // Each stitched fan fits in a 2x2 block. Reuse the mesh topology,
+    // including the corner shared by two stitched edges.
+    if (stitch_mask && n % 2 == 0) {
+        const int ox = i0 & ~1, oy = j0 & ~1;
+        const int mask = stitch_mask & ((ox == 0) | ((ox + 2 == n) << 1) |
+                                        ((oy == 0) << 2) | ((oy + 2 == n) << 3));
+        if (mask) {
+            static const auto fans = [] {
+                std::array<std::vector<int32_t>, 16> blocks;
+                for (int m = 1; m < 16; ++m) blocks[m] = build_tile_indices(3, m);
+                return blocks;
+            }();
+            const auto &idx = fans[mask];
+            auto at = [&](int t) { return vertex(ox + idx[t] % 3, oy + idx[t] / 3); };
+            for (size_t t = 0; t < idx.size(); t += 3) {
+                const auto a = at(t), b = at(t+1), c = at(t+2);
+                const double det = (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x);
+                const double wb = ((x-a.x)*(c.y-a.y) - (y-a.y)*(c.x-a.x)) / det;
+                const double wc = ((b.x-a.x)*(y-a.y) - (b.y-a.y)*(x-a.x)) / det;
+                if (wb >= -1e-10 && wc >= -1e-10 && wb + wc <= 1.0 + 1e-10)
+                    return sample(a, b, c, 1.0 - wb - wc, wb, wc);
+            }
+        }
     }
-    const double hc = std::max(static_cast<double>(height_m[row1 + i0]), sea_m);
-    return ha + fy * (hc - ha) + fx * (hd - hc);
+    const auto a = vertex(i0, j0), d = vertex(i0 + 1, j0 + 1);
+    const double fx = (x - a.x) / (d.x - a.x), fy = (y - a.y) / (d.y - a.y);
+    if (fx >= fy) return sample(a, vertex(i0 + 1, j0), d, 1 - fx, fx - fy, fy);
+    return sample(a, vertex(i0, j0 + 1), d, 1 - fy, fy - fx, fx);
+}
+
+double sample_terrain_tile_m(const TerrainTileKey &key, int side, const std::vector<float> &height_m,
+                             double u, double v, double sea_m, double scale, uint8_t stitch_mask,
+                             double *elevation_m) {
+    if (side < 2 || height_m.size() != static_cast<size_t>(side) * static_cast<size_t>(side)) return sea_m;
+    auto height = [&](int i, int j, double, double) { return height_m[j * side + i]; };
+    return sample_triangle(key, side, height, u, v, sea_m, scale, stitch_mask, elevation_m);
+}
+
+double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevation,
+                           const std::vector<uint8_t> &mask, uint64_t seed, double radius_km,
+                           double sea_m, double exaggeration, const Vec3 &dir, int side) {
+    int face;
+    double u, v;
+    dir_to_cube_face(dir, face, u, v);
+    constexpr int n = 1 << region::kTileMaxLevel;
+    auto index = [](double x) { return std::clamp(int((x + 1) * (n / 2)), 0, n - 1); };
+    const TerrainTileKey key{face, region::kTileMaxLevel, index(u), index(v)};
+    const auto noise = detail_noise(seed);
+    auto height = [&](int, int, double a, double b) {
+        int ids[3];
+        double w[3], coverage;
+        return terrain_vertex(grid, elevation, mask, noise, radius_km, cube_face_dir(face, a, b), ids, w, coverage);
+    };
+    double raw;
+    sample_triangle(key, side, height, u, v, sea_m, exaggeration / (radius_km * 1000), 0, &raw);
+    return raw;
 }
 
 std::vector<SelectedTile> select_terrain_tiles(const KnownTileGrid &known_tiles, const Vec3 &cam_pos, double cam_dist,

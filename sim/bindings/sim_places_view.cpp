@@ -687,6 +687,8 @@ Ref<ImageTexture> SimCore::sync_settlements_full(const Ref<MultiMesh> &mm, const
     return out_tex;
 }
 
+constexpr double kVillageYardKm = 0.070;
+
 // Use the same underlying relief on both sides of a tile handoff. Choosing
 // from resident triangles would move a home when the camera returned.
 static Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const RiverMaskMirror *water) {
@@ -708,7 +710,18 @@ static Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const 
         return core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0)
                - s.params.ocean_level_m;
     };
+    // Keep the broad relief for ranking, but validate the winning yard on
+    // both close-up graphics presets, independently of camera residency.
+    auto clearance = [&](const Vector3 &d) {
+        if (!s.terrain_mask) return height(d);
+        double low = 1e30;
+        for (int side : {33, 41})
+            low = std::min(low, core::terrain_elevation_m(grid, s.elevation, *s.terrain_mask, s.config.seed,
+                radius, s.params.ocean_level_m, 12.0, to_core(d), side) - s.params.ocean_level_m);
+        return low;
+    };
     Vector3 best = origin;
+    int quality = 0;
     double score = -1e30;
     const double phase = (static_cast<uint32_t>(g.cell) * 2654435761u >> 16) * (6.283185307 / 65536);
     const double reach = std::min(g.above_flood() ? 2.0 : 11.5, grid.neighbor_distance(grid.neighbor_begin(g.cell)) * radius * 0.46);
@@ -716,15 +729,31 @@ static Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const 
         if (grid.cell_at(to_core(d)) != g.cell) return;
         const double bank = water ? water->clearance_dir(d) : 100;
         const double h = height(d);
-        if (h < 2 || bank < 0.045) return;
-        const double hx = height(offset_dir(d, north, east, 0.06, 0, 1, radius));
-        const double hy = height(offset_dir(d, north, east, 0, 0.06, 1, radius));
-        const double grade = std::hypot(hx - h, hy - h) / 0.06;
+        if (bank < 0.045 || (h < 2 && quality == 3)) return;
+        // Prefer room for the whole yard and the buildings' bank clearance.
+        // Keep constrained sites eligible on narrow spits and islands.
+        const double hx = height(offset_dir(d, north, east, kVillageYardKm, 0, 1, radius));
+        const double hy = height(offset_dir(d, north, east, 0, kVillageYardKm, 1, radius));
+        const double grade = std::hypot(hx - h, hy - h) / kVillageYardKm;
+        const bool exposed = bank >= kVillageYardKm + 0.035 && hx >= 1.5 && hy >= 1.5 &&
+            (h > 30.0 || (height(offset_dir(d, north, east, -kVillageYardKm, 0, 1, radius)) >= 1.5 &&
+                          height(offset_dir(d, north, east, 0, -kVillageYardKm, 1, radius)) >= 1.5));
         const double distance = origin.distance_to(d) * radius;
         const double access = g.above_flood() ? 0.0 : 4.0 / (1.0 + 3.0 * std::min(bank, shore_km));
-        const double value = access + 1.2 / (1 + std::abs(h - 12) * 0.04) -
+        const double value = (exposed ? 2.0 : 0.0) + access + 1.2 / (1 + std::abs(h - 12) * 0.04) -
                              0.06 * grade - distance * (g.above_flood() ? 1.5 : 0.025);
-        if (value > score) {
+        if (quality == 3 && value <= score) return;
+        const double dry = clearance(d);
+        if (dry <= 0.0) return;
+        bool yard = dry >= 1.5 && bank >= kVillageYardKm + 0.035;
+        for (int i = 0; yard && i < 8; ++i) {
+            const double angle = i * 0.7853981633974483;
+            yard = clearance(offset_dir(d, north, east, kVillageYardKm * std::cos(angle),
+                                        kVillageYardKm * std::sin(angle), 1, radius)) >= 1.5;
+        }
+        const int rank = yard ? (h >= 2 ? 3 : 2) : 1;
+        if (rank > quality || (rank == quality && value > score)) {
+            quality = rank;
             score = value;
             best = d;
         }
@@ -761,6 +790,16 @@ static Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const 
             if (span <= 0.0) continue;
             for (double setback : {0.12, 0.28, 0.55, 1.0, 2.0})
                 consider(dry.lerp(center, std::min(1.0, setback / span)).normalized(), setback);
+        }
+    }
+    // A low island or displaced flood refuge may have no dry candidates
+    // near the original site. Search the rest of the home cell.
+    if (quality < 2) {
+        consider(center, 100.0);
+        for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
+            const auto adjacent = to_godot(grid.center(grid.neighbor(e)));
+            for (float t : {0.15f, 0.30f, 0.45f})
+                consider(center.lerp(adjacent, t).normalized(), 100.0);
         }
     }
     return best;
@@ -822,7 +861,7 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
             if (it == village_site_overrides_.end() || g.cell < 0 || g.cell >= cells) continue;
             const int level = i < s.settlement_levels.size() ? s.settlement_levels[i] : 2;
             // Keep cultivation beyond the core's streets and model reservations.
-            const float yard = level >= 3 ? 0.31f + 0.12f * (level - 3) : 0.070f;
+            const float yard = level >= 3 ? 0.31f + 0.12f * (level - 3) : kVillageYardKm;
             int flags = 0;
             if (g.culture.use[core::culture::kCanals] >= core::culture::kShown) flags |= 1;
             if (g.culture.use[core::culture::kPlough] >= core::culture::kShown) flags |= 2;
@@ -1705,7 +1744,7 @@ Dictionary SimCore::ruin_placement(const Vector3 &mark_dir, int mark_cell, int r
         dirs.reserve(options.size());
         for (const Vector3 &gd : options) dirs.push_back(core::normalize(to_core(gd)));
         const std::vector<core::Vec3> pts =
-            place_on_land_snap(s, known_center, known_radius_km, std::move(dirs), exaggeration, true);
+            place_on_land_snap(s, known_center, known_radius_km, std::move(dirs), exaggeration, true, false);
         for (size_t i = 0; i < pts.size() && i < options.size(); ++i) {
             if ((core::length(pts[i]) - 1.0) / per_m - sea_m >= kDryMinM) return options[i];
         }
@@ -1850,15 +1889,16 @@ Dictionary SimCore::scenery_fit_tile(const Vector3 &known_center, double known_r
     if (core_dirs.empty()) return out;
 
     const size_t total_items = core_dirs.size();
+    std::vector<double> elevations;
     const std::vector<core::Vec3> placed =
-        place_on_land_snap(s, known_center, known_radius_km, std::move(core_dirs), exaggeration, true);
+        place_on_land_snap(s, known_center, known_radius_km, std::move(core_dirs), exaggeration, true, true, &elevations);
     if (placed.size() != total_items) return out;
 
     std::vector<Vector3> points(total_items);
     for (size_t i = 0; i < total_items; ++i) points[i] = to_godot(placed[i]);
 
     const double sea = 1.0 + (sea_m + dry_min_m) * exaggeration / (planet_km * 1000.0);
-    const double shore_limit = sea + 90.0 * exaggeration / (planet_km * 1000.0);
+    const double dry_m = sea_m + dry_min_m;
 
     std::vector<size_t> shore_indices;
     std::vector<core::Vec3> shore_probe;
@@ -1866,8 +1906,7 @@ Dictionary SimCore::scenery_fit_tile(const Vector3 &known_center, double known_r
     for (const ActiveKey &ak : active) {
         const float *sp = ak.source.ptr();
         for (int64_t j = 0; j < ak.count; ++j, ++sample_idx) {
-            const double len = static_cast<double>(points[sample_idx].length());
-            if (len >= sea && len < shore_limit) {
+            if (elevations[sample_idx] >= dry_m && elevations[sample_idx] < dry_m + 90.0) {
                 shore_indices.push_back(sample_idx);
                 append_footprint_dirs_xf(sp + j * 16, ak.model, shore_probe);
             }
@@ -1877,7 +1916,7 @@ Dictionary SimCore::scenery_fit_tile(const Vector3 &known_center, double known_r
     std::vector<uint8_t> shore_rejected(total_items, 0);
     if (!shore_probe.empty()) {
         const std::vector<core::Vec3> edge_ground =
-            place_on_land_snap(s, known_center, known_radius_km, std::move(shore_probe), exaggeration, true);
+            place_on_land_snap(s, known_center, known_radius_km, std::move(shore_probe), exaggeration, true, false);
         for (size_t i = 0; i < edge_ground.size(); ++i) {
             if (core::length(edge_ground[i]) < sea) shore_rejected[shore_indices[i / 5]] = 1;
         }
@@ -1910,9 +1949,9 @@ Dictionary SimCore::scenery_fit_tile(const Vector3 &known_center, double known_r
         for (int64_t j = 0; j < ak.count; ++j) {
             const Vector3 &p = points[at];
             const Vector3 &up = gdirs[at];
-            const uint8_t srej = shore_rejected[at];
+            const bool wet = elevations[at] < dry_m || shore_rejected[at];
             ++at;
-            if (static_cast<double>(p.length()) < sea || srej) continue;
+            if (wet) continue;
             const float *m = sp + j * 16;
             Transform3D xf = transform_from_buf(m);
             const float scale = xf.basis.get_column(0).length();

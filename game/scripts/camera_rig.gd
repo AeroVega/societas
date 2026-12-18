@@ -14,6 +14,7 @@ extends Node3D
 const MIN_DIST := 0.000018      # about 115 m from the target on Earth
 const GLOBE_MIN_DIST := 0.05    # the nearest over the globe's own detail (about 320 km on an Earth)
 const MAX_DIST := 5.0           # the whole planet with room around it
+const MIN_NEAR := 0.000011     # Godot rejects frustum planes below its float epsilon
 const MIN_TILT := deg_to_rad(10.0)
 const MAX_TILT := deg_to_rad(90.0)
 # The tilt the distance gives: LOW_TILT near the ground, rising to straight
@@ -70,6 +71,7 @@ var _last_drag_time := 0
 var _fly := {}                  # a flight in progress (fly_to)
 var _pivot := Vector3.ZERO      # the point looked at on the ground (float32 copy, for picking)
 var _pivot_key := ""
+var _near_grade := 0.0
 var _clear_key := ""
 var _clear_r := 0.0
 var _exaggeration_sent := -1.0
@@ -122,7 +124,21 @@ static func tilt_weight(d: float) -> float:
 
 
 func tilt_at(d: float) -> float:
-	return clampf(auto_tilt(d) + tilt_bias * tilt_weight(d), MIN_TILT, MAX_TILT)
+	# At street level the bottom of the near plane can cut through the
+	# ground. Keep that edge above the tangent plane through the target.
+	var half_height := MIN_NEAR * tan(deg_to_rad(fov_at(d) * 0.5))
+	var reach := maxf(d, MIN_DIST) - MIN_NEAR
+	var clear_tilt := atan2(half_height + 0.0000003, reach)
+	if _near_grade > 0.0 and camera:
+		# The lower corners also extend sideways. Bound the rise in all
+		# directions so orbiting a slope doesn't pump the camera up and down.
+		var size := camera.get_viewport().get_visible_rect().size
+		var half_width := half_height * size.x / maxf(size.y, 1.0)
+		var span := Vector2(reach, half_height).length()
+		var slope := _near_grade * (1.0 - smoothstep(0.00004, 0.00012, d))
+		var rise := slope * Vector2(span, half_width).length()
+		clear_tilt = minf(MAX_TILT, clear_tilt + asin(minf(1.0, rise / span)))
+	return clampf(auto_tilt(d) + tilt_bias * tilt_weight(d), maxf(MIN_TILT, clear_tilt), MAX_TILT)
 
 
 static func exaggeration_at(d: float) -> float:
@@ -329,6 +345,24 @@ func surface_at(dir: Vector3) -> Vector3:
 	return pts[0] if pts.size() == 1 else dir.normalized()
 
 
+# Sample a ring about the pivot once per target or terrain change. Opposite
+# samples cancel radius rounding at the centre. The ring spans the near corners.
+func _ground_grade(up: Vector3, north: Vector3, east: Vector3) -> float:
+	var rv: RegionView = main.region_view
+	if rv == null or not rv.terrain_at(up):
+		return 0.0
+	var dirs := PackedVector3Array()
+	var radius := MIN_NEAR * 1.25
+	for i in 12:
+		var angle := i * TAU / 12.0
+		dirs.append(up + (north * cos(angle) + east * sin(angle)) * radius)
+	var pts: PackedVector3Array = main.sim.surface_points(rv.center, rv.radius_km, dirs, main.globe.exaggeration_now, true)
+	var grade := 0.0
+	for i in pts.size() / 2:
+		grade = maxf(grade, absf((pts[i] - pts[i + 6]).dot(up)) / (2.0 * radius))
+	return grade / cos(PI / 12.0)
+
+
 func _surface_key(dir: Vector3) -> String:
 	var rv: RegionView = main.region_view if main else null
 	return "%s|%.3f|%s|%s" % [str(dir), main.globe.exaggeration_now if main else 0.0,
@@ -351,21 +385,23 @@ func _apply(delta := -1.0) -> void:
 	var f := RegionView.frame_at(aim)
 	var up: Vector3 = f[0]
 	var fwd: Vector3 = (f[1] as Vector3) * cos(heading) + (f[2] as Vector3) * sin(heading)
-	var t := tilt_at(dist)
 	# The heights the camera stands on follow the ground smoothly: a float32
 	# surface sample moves in steps of about 0.4 m, and the drawn ground
 	# changes as tiles refine and the relief's exaggeration eases.
 	var settle := 1.0 if delta < 0.0 else 1.0 - exp(-SETTLE_RATE * delta)
 	if main:
-		var key := _surface_key(aim)
+		var street := dist < 0.00012
+		var key := _surface_key(aim) + ("|street" if street else "")
 		if key != _pivot_key:
 			_pivot_key = key
 			_pivot_r = surface_at(aim).length()
+			_near_grade = _ground_grade(up, f[1], f[2]) if street else 0.0
 	else:
 		_pivot_r = 1.0
 	_pivot_shown = _pivot_r if _pivot_shown < 0.0 else lerpf(_pivot_shown, _pivot_r, settle)
 	var pivot := _dscale(_t, _pivot_shown)
 	_pivot = _vec(pivot)
+	var t := tilt_at(dist)
 	var back := up * sin(t) - fwd * cos(t)
 	var pos := PackedFloat64Array([pivot[0] + back.x * dist, pivot[1] + back.y * dist, pivot[2] + back.z * dist])
 	# Never inside a hill: close to the ground, keep above the land under the camera.
@@ -397,9 +433,8 @@ func _apply(delta := -1.0) -> void:
 	var local := Vector3(pos[0] - o.x, pos[1] - o.y, pos[2] - o.z)
 	camera.global_transform = Transform3D(Basis(x, back.cross(x).normalized(), back), local)
 	camera.fov = fov_at(dist)
-	# Godot rejects frustum planes below its float epsilon. Shorten
-	# the far plane down here as well to preserve the inverse projection.
-	camera.near = clampf(dist * 0.05, 0.000011, 0.01)
+	# Shorten the far plane down here to preserve the inverse projection.
+	camera.near = clampf(dist * 0.05, MIN_NEAR, 0.01)
 	camera.far = lerpf(2.5, 100.0, smoothstep(0.0002, 0.015, dist))
 
 

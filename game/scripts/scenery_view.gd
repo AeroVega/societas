@@ -595,7 +595,14 @@ func _scan_fine(cam: Camera3D) -> void:
 					bands |= 1 << (band + cls * 3)
 		if bands == 0:
 			continue
+		# Wait for the actual ground before fitting near-camera scenery.
+		var mask := _ground_mask(key)
+		if mask < 0:
+			continue
 		assign[key] = bands
+		if _ftiles.has(key) and _ftiles[key].ground_mask != mask:
+			_ftiles.erase(key)
+			_fdirty = true
 		if not _pending.has(key) and not _ftiles.has(key):
 			want.append([d, key])
 	want.sort_custom(func(a, b): return a[0] < b[0])
@@ -807,6 +814,9 @@ func _scan_step(sliced: bool) -> void:
 				if d - TILE_REACH >= FAR_TILE_FRAC * (float(specs[0]["bands"][2]) + float(specs[0]["blend"][2])):
 					bands |= FAR_TILE
 				assign[key] = bands
+				if _tiles.has(key) and _tiles[key].ground_mask != _ground_mask(key):
+					_tiles.erase(key)
+					_dirty = true
 				if not _pending.has(key) and not _tiles.has(key):
 					want.append([d, key])
 	want.sort_custom(func(a, b): return a[0] < b[0])
@@ -855,6 +865,22 @@ func _request() -> void:
 		n += 1
 
 
+# Both grids subdivide level 6 exactly. Only the outer strip of a terrain
+# tile can change when a neighbour switches detail.
+func _ground_mask(key: Vector3i) -> int:
+	var fine := key.x >= FINE_BIT
+	var span := (FINE_TILES if fine else 512) >> 6
+	var parent := Vector3i(key.x - FINE_BIT if fine else key.x, key.y / span, key.z / span)
+	var mask: int = main.region_view._l6_active.get(parent, -1)
+	if mask <= 0:
+		return mask
+	var edge := ceili(float(span) / maxf(1.0, main.region_view.side - 1))
+	var x := key.y % span
+	var y := key.z % span
+	return mask & (int(x < edge) | (int(x >= span - edge) << 1) |
+		(int(y < edge) << 2) | (int(y >= span - edge) << 3))
+
+
 # Every LOD uses these same samples. A worker selects and places trees and stones.
 func _sample(key: Vector3i) -> void:
 	var dirs := PackedVector3Array()
@@ -874,10 +900,11 @@ func _sample(key: Vector3i) -> void:
 			var h := _hash3(ktx * 977 + gx, key.z * 613 + gy, 11)
 			var h2 := _hash3(ktx2 * 389 + gx, key.z * 211 + gy, 29)
 			dirs.append(_cube_dir(face, u0 + (gx + 0.15 + 0.7 * h) * du, v0 + (gy + 0.15 + 0.7 * h2) * dv))
-	var pts: PackedVector3Array = main.sim.surface_points(Vector3.UP, 0.0, dirs, main.globe.exaggeration_now, true)
+	var samples: Array = main.sim.land_samples(Vector3.UP, 0.0, dirs, main.globe.exaggeration_now)
 	var ms: Dictionary = main.sim.map_samples(dirs, false)
 	_pending[key] = true
-	var job := {"key": key, "steps": steps, "spacing": spacing, "pts": pts, "cells": ms.get("cells", PackedInt32Array()),
+	var job := {"key": key, "ground_mask": _ground_mask(key), "steps": steps, "spacing": spacing,
+		"pts": samples[0], "heights": samples[1], "cells": ms.get("cells", PackedInt32Array()),
 		"biomes": _biomes, "planet_km": _planet_km,
 		"patch_km": 0.0, "center": Vector3.UP, "sim": main.sim, "centre": _fine_centre(key) if fine else _tile_centre(key), "geo": _geo_key,
 		"fine": fine, "tile_n": tile_n,
@@ -1038,13 +1065,11 @@ func _place(job: Dictionary) -> void:
 	var fine: bool = job["fine"]
 	var tile_n: float = float(job["tile_n"])
 	var sea_m: float = job["sea_m"]
-	var per_m := float(job["exaggeration"]) / (planet_km * 1000.0)
-	var height := PackedFloat32Array()
-	height.resize(n)
+	var height: PackedFloat32Array = job["heights"]
 	var wet := PackedByteArray()
 	wet.resize(n)
 	for k in n:
-		height[k] = (pts[k].length() - 1.0) / per_m - sea_m
+		height[k] -= sea_m
 		wet[k] = 1 if height[k] < DRY_MIN_M else 0
 	var tries := 4 if fine else 2
 	var p_tree := spacing * spacing / float(tries)
@@ -1354,6 +1379,7 @@ func _finish(job: Dictionary, items: Dictionary) -> void:
 	split_species(tile["items"])
 	tile.centre = job.centre
 	tile.geo = job.geo
+	tile.ground_mask = job.ground_mask
 	tile.fine = job.fine
 	_lock.lock()
 	_done[job.key] = tile
@@ -1400,7 +1426,7 @@ func _collect() -> void:
 	for key in done:
 		_pending.erase(key)
 		var t: Dictionary = done[key]
-		if t["geo"] != _geo_key:
+		if t["geo"] != _geo_key or t.ground_mask != _ground_mask(key):
 			continue
 		_tile_serial += 1
 		t["id"] = _tile_serial

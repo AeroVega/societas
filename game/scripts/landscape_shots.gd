@@ -1,8 +1,9 @@
-# A Richer Landscape captures (--richer-shots=<dir> --save=<path> [--views=<json>] [--stage=shots|survey] [--graphics=0|1|2]):
+# A Richer Landscape captures (--richer-shots=<dir> --save=<path> [--views=<json>] [--stage=shots|survey|orbit] [--graphics=0|1|2]):
 # opens a save paused, hides the interface and every label, then shoots each
 # view of a views file at the window's size, once the scenery has streamed in.
 # The same views against two builds give the before and after galleries.
 #   --stage=shots   (default) writes <dir>/<place>_<view>.png for every view
+#   --stage=orbit   records --group=<id> or the largest settlement at minimum range (30 fps JPEG sequence)
 #   --stage=survey  writes <dir>/survey.csv (the fields on a regular grid over
 #                   the known land) and <dir>/groups.json, for choosing views
 #
@@ -25,7 +26,7 @@ var tree: SceneTree
 var dir := ""
 
 
-func run(main_node: Node, out_dir: String, save_path: String, views_path: String, stage: String) -> int:
+func run(main_node: Node, out_dir: String, save_path: String, views_path: String, stage: String, group_id := -1) -> int:
 	main = main_node
 	tree = main.get_tree()
 	dir = out_dir
@@ -42,6 +43,8 @@ func run(main_node: Node, out_dir: String, save_path: String, views_path: String
 	win.size = Vector2i(WIDTH, HEIGHT)
 	for _i in 10:
 		await tree.process_frame
+	if stage == "orbit":
+		return await _orbit(group_id)
 	if stage == "survey":
 		_survey()
 		return 0
@@ -219,3 +222,54 @@ func _survey() -> void:
 		"step_km": GRID_KM, "groups": groups}))
 	gf.close()
 	print("landscape shots: survey of %d points, %d groups" % [pos.size(), groups.size()])
+
+
+func _orbit(group_id: int) -> int:
+	var town := {}
+	for group in main.groups():
+		if group_id >= 0 and int(group.id) != group_id:
+			continue
+		if float(group.population) > float(town.get("population", 0)):
+			town = group
+	if town.is_empty():
+		return 1
+	main.interface_hidden = true
+	var site: Vector3 = main.society_view.village_site(town)
+	_camera(site, CameraRig.MIN_DIST, 0.0, 38.0)
+	await _settle()
+	print("Orbit at ", site, " distance ", main.rig.dist)
+	const FRAMES := 600
+	for i in FRAMES:
+		main.rig.heading = TAU * i / FRAMES
+		await tree.process_frame
+		await RenderingServer.frame_post_draw
+		if i % 30 == 0:
+			_report_foundations(site, i)
+		var frame := main.get_viewport().get_texture().get_image() as Image
+		if frame.save_jpg(dir.path_join("%04d.jpg" % i), 0.97) != OK:
+			return 1
+	return 0
+
+
+# Compare published model bases against live terrain, without forcing a refit.
+func _report_foundations(site: Vector3, frame: int) -> void:
+	var places: PlacesView = main.society_view.places
+	var bases := PackedVector3Array()
+	for chunk in places._chunks:
+		if chunk.road or chunk.centre.distance_to(site) > 0.00001:
+			continue
+		for key in chunk.items:
+			if not places._model_bounds.has(key):
+				continue
+			var bounds: AABB = places._model_bounds[key]
+			var data: PackedFloat32Array = chunk.items[key]
+			for j in range(0, data.size(), 16):
+				var xf := AssetClearance.transform_at(data, j)
+				bases.append(xf * Vector3(0.0, bounds.position.y, 0.0))
+	var surface: PackedVector3Array = main.sim.surface_points(main.region_view.center,
+		main.region_view.radius_km, bases, main.globe.exaggeration_now, true)
+	var worst := 0.0
+	for j in surface.size():
+		worst = maxf(worst, absf((bases[j] - surface[j]).dot(site)))
+	print("Orbit frame %d, %d bases, max offset %.3f m" % [frame, surface.size(),
+		worst * main.state.params.radius_km * 1000.0])

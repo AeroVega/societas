@@ -361,6 +361,13 @@ TEST_CASE("streamed terrain tiles are deterministic across visits and reload on 
             const double sampled =
                 sample_terrain_tile_m(keys[i], c.side, c.height_m, u0 + vi * du, v0 + vi * dv, sea);
             CHECK(sampled == doctest::Approx(std::max<double>(c.height_m[idx], sea)).epsilon(1e-4));
+            if (keys[i].level != region::kTileMaxLevel) continue;
+            const double u = u0 + (vi + 0.27) * du, v = v0 + (vi + 0.68) * dv;
+            double raw;
+            sample_terrain_tile_m(keys[i], c.side, c.height_m, u, v, sea, 12.0 / (R * 1000), 0, &raw);
+            CHECK(terrain_elevation_m(loaded.grid(), loaded.elevation(), known_mask, loaded.config().seed,
+                                      R, sea, 12.0, cube_face_dir(keys[i].face, u, v), c.side) ==
+                  doctest::Approx(raw).epsilon(1e-7));
         }
     }
 }
@@ -465,4 +472,39 @@ TEST_CASE("nothing is drawn or detailed on unknown land, and tiles follow known 
     CHECK(padded_col.has_known == unpadded_col.has_known);
     CHECK(padded_col.all_interior == unpadded_col.all_interior);
     CHECK(padded_col.fingerprint() == unpadded_col.fingerprint());
+}
+
+TEST_CASE("terrain anchors intersect drawn triangles and retain the shader shoreline across stitches") {
+    constexpr int side = 9;
+    constexpr double scale = 12.0 / 6371000.0;
+    constexpr double sea = 35.0;
+    std::vector<float> heights(side * side);
+    for (int i = 0; i < side * side; ++i) heights[i] = (i * 137 % 511) - 250;
+    for (int face = 0; face < 6; ++face) {
+        TerrainTileKey key{face, 4, 2, 11};
+        double u0, u1, v0, v1;
+        tile_uv_bounds(key, u0, u1, v0, v1);
+        auto vertex = [&](int i) {
+            const double u = u0 + (u1-u0) * (i % side) / (side-1);
+            const double v = v0 + (v1-v0) * (i / side) / (side-1);
+            return cube_face_dir(face, u, v) * (1.0 + scale * std::max<double>(sea, heights[i]));
+        };
+        for (int mask = 0; mask < 16; ++mask) {
+            const auto indices = build_tile_indices(side, mask);
+            int wet_on_slope = 0;
+            for (size_t i = 0; i < indices.size(); i += 3) {
+                const int a = indices[i], b = indices[i+1], c = indices[i+2];
+                const Vec3 p = vertex(a)*0.2 + vertex(b)*0.35 + vertex(c)*0.45;
+                const double raw = heights[a]*0.2 + heights[b]*0.35 + heights[c]*0.45;
+                int f;
+                double u, v, elevation;
+                dir_to_cube_face(normalize(p), f, u, v);
+                const double surface = sample_terrain_tile_m(key, side, heights, u, v, sea, scale, mask, &elevation);
+                REQUIRE(std::abs((1 + surface*scale) - length(p)) < 1e-12);
+                REQUIRE(std::abs(elevation - raw) < 1e-7);
+                if (raw < sea && surface > sea + 1.5) ++wet_on_slope;
+            }
+            CHECK(wet_on_slope > 0);
+        }
+    }
 }

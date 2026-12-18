@@ -56,7 +56,7 @@ var _in_flight := {}            # int key -> worker task Dict
 var _completed: Array = []
 var _free_nodes: Array[MeshInstance3D] = []
 var _active_nodes := {}         # int key -> MeshInstance3D
-var _l6_active := {}            # Vector3i(face, tx, ty) -> true
+var _l6_active := {}            # Vector3i(face, tx, ty) -> stitch mask
 var _upgraded_l6: Array = []    # Array[Vector3i]
 var _drawn_signature := ""
 var _frame_tick := 0
@@ -75,6 +75,8 @@ func setup(main_node: Node) -> void:
 	_material.shader = _terrain_shader()
 	_interior_material = ShaderMaterial.new()
 	_interior_material.shader = _interior_terrain_shader()
+	for m in [_material, _interior_material]:
+		m.set_shader_parameter("mesh_exaggeration", EXAGGERATION)
 	_terrain = Node3D.new()
 	_terrain.name = "KnownTerrain"
 	_terrain.hide()
@@ -610,8 +612,8 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 		vsum += int(e["vcount"])
 		if int(e["level"]) == 6:
 			var l6k := Vector3i(int(e["face"]), int(e["tx"]), int(e["ty"]))
-			next_l6[l6k] = true
-			if not prev_l6.has(l6k):
+			next_l6[l6k] = smask
+			if prev_l6.get(l6k, -1) != smask:
 				_upgraded_l6.append(l6k)
 
 	_active_nodes = next_nodes
