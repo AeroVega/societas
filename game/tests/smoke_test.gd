@@ -168,6 +168,7 @@ func _initialize() -> void:
 	_check_town_assets_and_activity(sim)
 	_check_far_view_assets()
 	_check_landscape_assets()
+	_check_structures()
 	_check_wider_world()
 	_check_otherworlds(state)
 	if _failures == 0:
@@ -544,6 +545,90 @@ func _check_landscape_assets() -> void:
 		and scenery.class_of("grass") == scenery.CLASS_COVER and scenery.class_of("scree") == scenery.CLASS_ROCK,
 		"every landscape family has its class")
 	_check(GroundKind.COUNT == GroundKind.NAMES.size() and GroundKind.SHINGLE == GroundKind.COUNT - 1, "the ground kinds the scenery reads are published")
+
+
+# Built From Every Age: every structure in the catalogue loads at both levels of detail, and a place's
+# era, its homes and the structures it sets up follow what it does, its land and its size.
+func _check_structures() -> void:
+	var missing: Array[String] = []
+	var count := 0
+	for purpose in ["home", "work", "farm", "civic", "faith", "trade", "care", "defence", "transport", "culture"]:
+		for v in StructureCatalogue.entries(purpose):
+			count += 1
+			var fam := String(v.key).get_slice("/", 0)
+			if SceneryAssets.FAMILIES.get(fam, "") != "structures" or not SceneryAssets.has(v.key + "/LOD0") or not SceneryAssets.has(v.key + "/LOD1"):
+				missing.append(String(v.key))
+	_check(count >= 150 and missing.is_empty(), "every catalogued structure loads at LOD0 and LOD1 (%d; missing %s)" % [count, ", ".join(PackedStringArray(missing))])
+	var places: GDScript = load("res://scripts/places_view.gd")
+	var band := {"home": places.Home.BAND, "way": 0}
+	var farmers := {"home": places.Home.VILLAGE, "way": 1, "level": 2, "practices": 0}
+	var copper := {"home": places.Home.VILLAGE, "way": 1, "level": 2, "practices": 1 << places.COPPER}
+	var iron := {"home": places.Home.VILLAGE, "way": 2, "level": 2, "practices": 1 << places.IRON}
+	var city := {"home": places.Home.VILLAGE, "way": 1, "level": 4,
+		"practices": (1 << places.IRON) | (1 << places.MASONRY) | (1 << places.ROADS)}
+	var fishers := {"home": places.Home.VILLAGE, "way": 0, "level": 2, "practices": 1 << places.IRON}
+	_check(places.era_of(band) == 0 and places.era_of(fishers) == 0 and places.era_of(farmers) == 1 and places.era_of(copper) == 2
+		and places.era_of(farmers.merged({"level": 3}, true)) == 2 and places.era_of(iron) == 3 and places.era_of(city) == 4
+		and places.era_of(city.merged({"level": 3}, true)) == 3, "a place's era follows its life way, the metals and works it uses and its size")
+	_check(places.signature_purposes(band, 0).size() == 1 and places.signature_purposes(band.merged({"home": places.Home.CAMP}, true), 0).size() == 2
+		and places.signature_purposes(city, 4).size() == 8 and places.signature_purposes(farmers.merged({"level": 0}, true), 1).size() == 2,
+		"a band sets up its work ground, a camp its store too, and a place more as it grows")
+	# Every pick is of its purpose and age band, never brings its own water, and keeps landmarks for places of some size.
+	var bad: Array[String] = []
+	var no_work: Array[String] = []
+	for biome in range(3, 15):
+		var styles := StructureCatalogue.styles_for(biome, 0.0)
+		for era in 5:
+			for way in 3:
+				for purpose in ["work", "farm", "faith", "care", "culture"]:
+					for i in 8:
+						var r := (float(i) + 0.5) / 8.0
+						var key := StructureCatalogue.pick(purpose, era, styles, places.WORK_ECONOMIES[way], r, false, purpose != "work", 0.0, places.signature_min_era(era, 2))
+						if purpose == "work" and key == "":
+							no_work.append("%d/%d" % [biome, era])
+						if key == "":
+							continue
+						var e: Dictionary = {}
+						for v in StructureCatalogue.entries(purpose):
+							if v.key == key:
+								e = v
+						if e.is_empty() or e.waterside or e.landmark or int(e.era) > era or int(e.era) < era - 1:
+							bad.append(key)
+	_check(bad.is_empty(), "every pick suits its purpose and age, none brings its own water, and no landmark where none is allowed (%s)" % ", ".join(PackedStringArray(bad)))
+	_check(no_work.is_empty(), "every land and age has a work ground to show (none for %s)" % ", ".join(PackedStringArray(no_work)))
+	# A town shows only its own age's: a purpose its age has nothing for is left empty.
+	var town_old: Array[String] = []
+	for biome in range(3, 15):
+		for era in 5:
+			for purpose in ["work", "farm", "faith", "civic", "trade", "care", "culture"]:
+				for i in 4:
+					var key := StructureCatalogue.pick(purpose, era, StructureCatalogue.styles_for(biome, 0.0), [], (float(i) + 0.5) / 4.0, true,
+						purpose not in ["work", "farm"], 0.0, places.signature_min_era(era, 3))
+					for v in StructureCatalogue.entries(purpose):
+						if v.key == key and int(v.era) != era:
+							town_old.append(key)
+	_check(places.signature_min_era(2, 3) == 2 and places.signature_min_era(2, 2) == 1 and places.signature_min_era(0, 1) == 0
+		and town_old.is_empty(), "a village's structures fall back at most one age, a town's none (%s)" % ", ".join(PackedStringArray(town_old)))
+	var arctic := StructureCatalogue.pick("home", 0, StructureCatalogue.styles_for(3, 0.0), ["hunt"], 0.3, false, true, places.ERA_HOME_MAX_M, 0)
+	_check(arctic in ["dwellings/snow_house", "dwellings/bone_hut", "dwellings/skin_tent", "dwellings/whalebone_house"],
+		"a forager's home on the tundra is one of the north's (%s)" % arctic)
+	_check(places.era_home("hut/settled", 1, StructureCatalogue.styles_for(8, 0.0), 1, 0.5, 0.1) == "hut/settled"
+		and places.era_home("hut/worn", 0, StructureCatalogue.styles_for(3, 0.0), 0, 0.5, 0.1) == "hut/worn"
+		and places.era_home("hut/settled", 0, StructureCatalogue.styles_for(3, 0.0), 0, 0.5, 0.9) == "hut/settled"
+		and places.era_home("hut/settled", 0, StructureCatalogue.styles_for(3, 0.0), 0, 0.5, 0.1).begins_with("dwellings/"),
+		"a share of a village's homes is its age's, from its own age only, and a worn hut stays worn")
+	# A town's structures turn aside from its quarters: a quarter on the preferred bearing moves the
+	# structure off it, nearby; with nothing in the way it stands where it was meant to.
+	var free: Vector2 = places._clear_spot(0.0, 8.0, 2.0, [])
+	var quarter := Vector3(9.0, 0.0, 5.7)
+	var moved: Vector2 = places._clear_spot(0.0, 8.0, 2.0, [quarter])
+	var full: Array = []
+	for k in 12:
+		full.append(Vector3(cos(TAU * k / 12.0) * 9.0, sin(TAU * k / 12.0) * 9.0, 5.0))
+	var crowded: Vector2 = places._clear_spot(0.0, 8.0, 2.0, full)
+	_check(free.is_equal_approx(Vector2(8.0, 0.0)) and moved.distance_to(Vector2(9.0, 0.0)) >= 7.7
+		and moved.length() < 8.5 and crowded.is_equal_approx(Vector2(8.0, 0.0)),
+		"a structure turns aside from a quarter on its bearing, and stands where it was meant where every spot is taken (%s %s %s)" % [free, moved, crowded])
 
 
 func _check_scripts_and_scenes() -> void:

@@ -19,6 +19,10 @@
 #   once however many routes share it (the coloured
 #   line and its moving goods stay the trade's own mark; the road says only
 #   that the way is used).
+# - Built From Every Age: the era a place's practices, life way and size show
+#   (era_of) and the purposes it has reached (signature_purposes) choose a share
+#   of its homes and one structure a purpose beyond them from the structures
+#   library (StructureCatalogue), in the traditions its land calls for.
 # - Ruins That Remain: every mark is a place someone left or burned, drawn as what it has become
 #   by the years the simulation gives it. Its houses (as many as it had, up to eight, laid out
 #   like a village of its size) are the models of the people's wall material (timber, daub, mud
@@ -182,6 +186,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	view = society_view
 	name = "Places"
 	SceneryAssets.load_all()
+	StructureCatalogue.load_catalogue()
 	var built := SceneryAssets.material(main, 1)
 	_food_img = Image.create(FOOD_W, FOOD_W, false, Image.FORMAT_R8)
 	_food_tex = ImageTexture.create_from_image(_food_img)
@@ -199,7 +204,8 @@ func setup(main_node: Node, society_view: Node) -> void:
 		if key.ends_with("CARD") or fam == "boulders":
 			continue
 		var mat: ShaderMaterial = stone
-		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "quarters", "commons", "workshop", "seats"]:
+		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "quarters", "commons", "workshop", "seats"] \
+				or StructureCatalogue.FAMILIES.has(fam):
 			mat = built
 		elif fam.begins_with("tree_"):
 			mat = trees
@@ -256,6 +262,8 @@ static func _tier_name(item_key: String) -> String:
 	var fam := item_key.get_slice("/", 0)
 	if fam in ["seats", "hall", "defences", "works", "shrines", "walls", "early", "civic", "faith", "forts", "transport"]:
 		return "landmark"
+	if StructureCatalogue.FAMILIES.has(fam):
+		return "building" if StructureCatalogue.BUILDING_FAMILIES.has(fam) else "landmark"
 	if fam == "dock":
 		return "prop_mid" if item_key.begins_with("dock/crane") else "landmark"
 	if item_key == "commons/hall":
@@ -436,6 +444,86 @@ static func home_variant(vkey: String, craft: int, home_tier: int, biome: int, o
 		if craft <= 1 and home_tier <= 2 and r < 0.3:
 			return "town_house/longhouse"
 	return vkey
+
+
+# Built From Every Age: the age a place's works show (StructureCatalogue's eras), from what it does:
+# bands, camps and foragers 0; farmers and herders 1; a town, or copper or bronze worked, 2; iron
+# worked, or dressed stone and built roads, 3; a city that works iron, dresses stone and builds roads
+# or carts, 4. The simulation has no capability beyond these yet, so the later eras' structures
+# wait for it. Read from the practices in use, the life way, the home and the settlement level, all
+# in the village's layout signature (SimCore::places_diff), so a change of era lays it out again.
+static func era_of(g: Dictionary) -> int:
+	var home: int = g.get("home", Home.LEGACY)
+	if home == Home.BAND or home == Home.CAMP or int(g.get("way", 0)) == 0:
+		return 0
+	var used := int(g.get("practices", 0))
+	var level := int(g.get("level", 2))
+	var era := 1
+	if level >= 3 or used & ((1 << COPPER) | (1 << BRONZE)):
+		era = 2
+	if used & (1 << IRON) or (used & (1 << MASONRY) and used & (1 << ROADS)):
+		era = 3
+	if era == 3 and used & (1 << IRON) and used & (1 << MASONRY) and used & ((1 << ROADS) | (1 << WHEEL)) and level >= 4:
+		era = 4
+	return era
+
+
+# The economies a place's homes and works serve, by its life way (0 foragers, 1 farmers, 2 herders).
+const HOME_ECONOMIES := [["forage", "hunt", "fish"], ["farm", "craft", "trade", "fish"], ["herd", "farm"]]
+const WORK_ECONOMIES := [["hunt", "fish", "craft", "forage"], ["farm", "craft"], ["craft", "herd"]]
+const FOOD_ECONOMIES := [["forage", "hunt", "fish"], ["farm"], ["herd", "farm"]]
+const ERA_HOME_SHARE := 0.35        # of a village's ring homes, the share built as its age builds
+const ERA_HOME_MAX_M := 16.0        # an age's home stands in a home's place only if no wider than this
+const ERA_HOME_FIT_M := 11.0        # and is scaled to about this across
+const WAR_DEAD := 3                 # culture.h Belief kWarDead: a people that honours its war dead keeps a stronghold
+
+
+# A home of the place's age in place of the one its size chose, for a share of its homes (the same
+# place, so the count of homes doesn't change): one of the dwellings its age raised in a tradition its
+# land calls for, never from an older age. `r_people` is the people's own hash (so a people's villages
+# build alike), `r_home` the home's (whether this one is rebuilt).
+static func era_home(vkey: String, era: int, styles: Array, way: int, r_people: float, r_home: float) -> String:
+	if r_home >= ERA_HOME_SHARE or vkey not in ["hut/settled", "town_house/timber", "town_house/cottage", "commons/lodge"]:
+		return vkey
+	var v := StructureCatalogue.pick("home", era, styles, HOME_ECONOMIES[clampi(way, 0, 2)], r_people, false, true, ERA_HOME_MAX_M, era)
+	return v if v != "" else vkey
+
+
+# What a place sets up beyond its homes, one structure a purpose, each [purpose, the economies it
+# serves]: a band its work ground; a camp that too and its food store; a village its work and food,
+# and as it grows and organizes, its faith, council, trade, care, stronghold and gathering place.
+static func signature_purposes(g: Dictionary, era: int) -> Array:
+	var home: int = g.get("home", Home.LEGACY)
+	var way := clampi(int(g.get("way", 0)), 0, 2)
+	var level := clampi(int(g.get("level", 2)), 0, 5)
+	var used := int(g.get("practices", 0))
+	var beliefs := int(g.get("beliefs", 0))
+	var make: Array = (WORK_ECONOMIES[way] as Array).duplicate()
+	if used & (1 << DRYING):
+		make.append("fish")
+	if int(g.get("stone", 0)) != 0 or used & (1 << MASONRY):
+		make.append("mining")
+	var out := [["work", make]]
+	if home == Home.BAND:
+		return out
+	out.append(["farm", FOOD_ECONOMIES[way]])
+	if home == Home.CAMP:
+		return out
+	if beliefs != 0 or level >= 2:
+		out.append(["faith", ["faith"]])
+	if (era == 0 and int(g.get("polity", 0)) >= 1) or level >= 3:
+		out.append(["civic", ["rule"]])
+	if level >= 3 or (era == 0 and level >= 1):
+		out.append(["trade", ["trade"]])
+	if level >= 2:
+		out.append(["care", ["heal", "learn"]])
+	if level >= 1 and (used & (1 << PALISADES) or beliefs & (1 << WAR_DEAD)):
+		out.append(["defence", ["war"]])
+	if level >= 3 or (era == 0 and level >= 1):
+		out.append(["culture", []])
+	if level >= 4:
+		out.append(["work", make])
+	return out
 
 
 # Built From the Land: the homes a village raises in the way its land and its people build, each
@@ -1092,19 +1180,6 @@ func _append_stockpile_yard(items: Array, chunk: Dictionary, id: int, c: Vector3
 
 
 # A village's models: square, storehouse, active stockpiles, workshops, homes and pens.
-static func structure_home(g: Dictionary, biome: int, variant: String) -> String:
-	if variant == "hut/worn":
-		return variant
-	var used := int(g.get("practices", 0))
-	if g.get("on_river", false) and biome in WET_BIOMES:
-		return "dwellings/stilt_fisher"
-	if used & (1 << IRON) and int(g.get("level", 0)) >= 4:
-		return "dwellings/insula" if biome not in WET_BIOMES else "dwellings/courtyard_house"
-	if used & (1 << POTTERY) and biome not in WET_BIOMES:
-		return "dwellings/cob_cottage"
-	return variant
-
-
 func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here: float, unit: float,
 		biomes: PackedByteArray, act: Dictionary) -> Dictionary:
 	var f := RegionView.frame_at(c)
@@ -1138,10 +1213,15 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var short_of_timber := int(g.get("stone", 0)) != 0 or (int(g.get("practices", 0)) & (1 << MASONRY)) != 0
 	# Before the first village: a band's or camp's fire is what makes a place lived in.
 	var flags := FOOD | (INHABITED if home == Home.LEGACY or g.get("hearth", false) else 0)
+	# Built From Every Age: the age its works show, and the traditions its land calls for.
+	var era := era_of(g)
+	var styles := StructureCatalogue.styles_for(biome, h_here)
 	if home != Home.LEGACY:
 		_early(items, chunk, g, c, f, unit, biome, rot)
 	if home == Home.BAND or home == Home.CAMP:
-		return {}  # bands and camps keep their camp art: no square, boardwalk, lanterns or yard
+		# Bands and camps keep their camp art (no square, boardwalk, lanterns or yard) and set up their work ground.
+		_signatures(items, chunk, g, c, f, unit, biome, rot, CAMP_SIGNATURE_R, era, styles, flags)
+		return {}
 	var ring := 1.55 + 0.24 * float(HOMES_BASE[ht3])
 	var layout := {"id": id, "cell": cell, "biome": biome, "site": c, "square_pos": c, "pop": pop,
 		"storehouse_pos": c, "workshops": [], "homes": [], "act": act}
@@ -1244,21 +1324,22 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 				vkey = "commons/lodge"
 		var hv := odd_home(vkey, _ctx.otherworld, biome, _hash(id, k + 433), _hash(id, k + 457))
 		if hv == vkey:
+			hv = era_home(vkey, era, styles, way, _hash(pid if pid >= 0 else id, 613 + k % 3), _hash(id, k + 601))
+		if hv == vkey:
 			hv = local_home(vkey, craft, biome, people_wall, short_of_timber, way, _hash(id, k + 389))
 		if hv == vkey:
 			hv = home_variant(vkey, craft, home_tier, biome, bool(g.get("on_river", false)), _hash(id, k + 211))
-		var customary := hv != vkey
-		if customary:
+		if hv != vkey:
 			vkey = hv
 			var sc: Array = HOME_SCALE.get(vkey, ODD_HOME_SCALE.get(vkey, []))
 			if not sc.is_empty():
 				hscale = unit * lerpf(sc[0], sc[1], _hash(id, k))
+			elif vkey.begins_with("dwellings/"):
+				hscale = unit * minf(1.0, ERA_HOME_FIT_M / maxf(StructureCatalogue.extent_m(vkey), 1.0)) * lerpf(0.92, 1.0, _hash(id, k))
 		if home_tier >= 1 and g.get("farming", false) and k % 2 == 0:
 			var garden := Vector2.from_angle(a + 0.21) * (r + 0.62)
 			items.append([chunk, _item("commons/garden", c, f, garden.x, garden.y,
 				unit * 1.18, a, cell, biome, id * 31 + k, 0)])
-		if not customary and k % 3 == 0 and not empty:
-			vkey = structure_home(g, biome, vkey)
 		var it := _fed(_item(_form(vkey, pid), c, f, cos(a) * r, sin(a) * r, hscale, 0.0, cell, biome, id * 31 + k, flags), id)
 		it.face = c
 		items.append([chunk, it])
@@ -1328,6 +1409,11 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			var ga := rot + PI * 1.5
 			items.append([chunk, _item("walls/gate_wall", c, f, cos(ga) * (ring + 1.2), sin(ga) * (ring + 1.2), unit, ga + PI * 0.5, cell, biome, 3, 0)])
 	_culture(items, chunk, g, c, f, ring, rot, unit, cell, biome)
+	# The structures it sets up beyond its homes: past the pens, or past a town's rows.
+	var sig_r := ring + SIGNATURE_GAP
+	if not dense.is_empty():
+		sig_r = maxf(sig_r, _dense_reach(int(dense[0][0]), 2.7) + 0.6)
+	_signatures(items, chunk, g, c, f, unit, biome, rot, sig_r, era, styles, flags)
 	# Shade trees in small groups on the edge of the yards. They yield
 	# to every structure in the same clearance pass as the houses.
 	var plants: Array = SceneryView.PLANTS.get(biome, [])
@@ -1371,7 +1457,7 @@ func _dense_ctx(g: Dictionary) -> Dictionary:
 func _dense_block(items: Array, chunk: Dictionary, dctx: Dictionary, c: Vector3, f: Array, unit: float, biome: int,
 		flags: float, qx: float, qy: float, rot: float, want: int, rmin: float, storehouses: bool, seed0: int) -> Array:
 	var tries := ceili(float(want) * DENSE_OVER)
-	var reach := sqrt(float(tries) * LANE_STEP * ROW_STEP / PI) + rmin + 1.0
+	var reach := _dense_reach(want, rmin)
 	var spots: Array = []   # [distance, Vector2 along/across]
 	var rows := ceili(reach / ROW_STEP)
 	for j in range(-rows, rows + 1):
@@ -1420,6 +1506,12 @@ func _dense_block(items: Array, chunk: Dictionary, dctx: Dictionary, c: Vector3,
 		items.append([chunk, it])
 		out.append(it)
 	return out
+
+
+# How far a _dense_block of `want` homes from `rmin` reaches (layout units), as it lays them out.
+static func _dense_reach(want: int, rmin: float) -> float:
+	var tries := ceili(float(want) * DENSE_OVER)
+	return sqrt(float(tries) * LANE_STEP * ROW_STEP / PI) + rmin + 1.0
 
 
 # After _on_land: of each block's positions keep the first `want` that stand (the nearest first), so the
@@ -1568,6 +1660,81 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 		var a := rot + PI * 0.75
 		var r := ring * 0.5
 		items.append([chunk, _item("seats/council_ring", c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id, 0)])
+
+
+# Built From Every Age: the structures a place sets up beyond its homes (signature_purposes), each the
+# work of its age in a tradition its land calls for (StructureCatalogue.pick), round the place at `r0`
+# (layout units) plus half the structure's own width, facing it. A people's places choose alike (the
+# draw is the people's hash), so peoples on the same land differ and a people's own villages agree.
+# Landmarks wait for a village of some size; a purpose with nothing of its age falls back at most one
+# age. Each turns aside from a town's quarters and the structures before it (_clear_spot), then yields
+# to the homes and civic buildings in the clearance pass (_on_land).
+const SIGNATURE_GAP := 2.6          # past the ring of homes: beyond the pens (ring + 1.95 + 0.55 k)
+const CAMP_SIGNATURE_R := 1.6       # past a band's or camp's shelters and its cache
+const SIGNATURE_TURNS := 36         # bearings tried round the place for a structure's spot
+const SIGNATURE_STEPS := 4          # rings tried outward when every bearing is taken
+const SIGNATURE_STEP := 2.0         # layout units between those rings
+const SIGNATURE_BACKSTEP := 1       # ages a village's purpose may fall back (a town's none: signature_min_era)
+
+
+# The oldest age a place's structures may come from: a village's may be one age behind it where its own
+# age has nothing for a purpose; a town (level 3 and up) shows only its own age's, or leaves the purpose
+# empty, so a large place never reads as an older one.
+static func signature_min_era(era: int, level: int) -> int:
+	return era if level >= 3 else maxi(0, era - SIGNATURE_BACKSTEP)
+
+
+func _signatures(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, unit: float, biome: int, rot: float,
+		r0: float, era: int, styles: Array, flags: float, taken: Array = []) -> void:
+	# `taken`: discs (x, y, radius in layout units) the structures keep off, such as a town's quarters.
+	var id := int(g["id"])
+	var pid := int(g.get("people", -1))
+	var cell := int(g["cell"])
+	var landmark_ok := int(g.get("level", 2)) >= 2 and int(g.get("home", Home.LEGACY)) != Home.CAMP
+	var wants := signature_purposes(g, era)
+	var n := wants.size()
+	var placed := {}
+	var seen := {}
+	var clear_of := taken.duplicate()
+	for k in n:
+		var purpose := String(wants[k][0])
+		var who := pid if pid >= 0 else id
+		# The draw is the people's for the purpose (a second of a purpose draws again), whatever else the place sets up.
+		var salt := 640 + (purpose.hash() & 0xff) + 300 * int(seen.get(purpose, 0))
+		seen[purpose] = int(seen.get(purpose, 0)) + 1
+		var key := StructureCatalogue.pick(purpose, era, styles, wants[k][1], _hash(who, salt), landmark_ok,
+			purpose not in ["work", "farm"], 0.0, signature_min_era(era, int(g.get("level", 2))))
+		if key == "" or placed.has(key) or not SceneryAssets.has(key + "/LOD0"):
+			continue
+		placed[key] = true
+		var a := rot + 0.4 + TAU * (float(k) + 0.3 * _hash(id, 660 + k)) / float(n)
+		var half := 0.5 * StructureCatalogue.extent_m(key) * PLAN_PER_M
+		var corner := half * sqrt(2.0)
+		var at := _clear_spot(a, r0 + half, corner, clear_of)
+		clear_of.append(Vector3(at.x, at.y, corner))
+		var it := _fed(_item(key, c, f, at.x, at.y, unit, 0.0, cell, biome, id * 53 + k, flags), id)
+		it.face = c
+		items.append([chunk, it])
+
+
+# Where a structure reaching `size` from its middle (layout units) stands nearest bearing `a` at `r`, clear of
+# the discs in `taken` (x, y, radius): the bearings nearest `a` first, then the next ring out. Where none
+# is clear it stands at `a`, and the clearance pass decides.
+static func _clear_spot(a: float, r: float, size: float, taken: Array) -> Vector2:
+	for step in SIGNATURE_STEPS:
+		var rr := r + SIGNATURE_STEP * float(step)
+		for j in SIGNATURE_TURNS:
+			var turn := TAU / float(SIGNATURE_TURNS) * float((j + 1) / 2) * (1.0 if j % 2 == 1 else -1.0)
+			var p := Vector2(cos(a + turn), sin(a + turn)) * rr
+			var clear := true
+			for d in taken:
+				var disc: Vector3 = d
+				if p.distance_to(Vector2(disc.x, disc.y)) < disc.z + size:
+					clear = false
+					break
+			if clear:
+				return p
+	return Vector2(cos(a), sin(a)) * r
 
 
 func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, unit: float, biome: int, rot: float) -> void:

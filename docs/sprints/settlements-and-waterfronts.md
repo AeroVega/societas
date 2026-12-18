@@ -14,7 +14,7 @@ Land sites sample the exposed riverbanks and the shoreline toward wet neighbours
 
 Sea-route harbours use the terrain tile's unclamped heights, which the renderer uses to colour the shoreline. Placement searches from the settlement toward open water and checks alternate approaches where a river mouth blocks the quay. Coastal places with a continuing port role can have an idle harbour during a lull. The quay and pier share a deck height. A short boardwalk links the quay to dry ground, and the road follows a dry approach to the town with bridges at river crossings. River landing models use the actual channel geometry and remain at idle trade landings, with boats in motion and cargo transfer tied to activity.
 
-The library has 188 structures. The live renderer uses suitable shelters, houses, market stalls, halls, smokehouses, shrines, watchtowers and cranes when their terrain, role or practices support them. Later buildings such as rail stations and hospitals require institutions or technologies the current simulation does not model.
+The library has 191 structures after merging PR #74 from main. The live renderer uses suitable shelters, houses, market stalls, halls, smokehouses, shrines, watchtowers and cranes when their terrain, role or practices support them. Later buildings such as rail stations and hospitals require institutions or technologies the current simulation does not model.
 
 
 ## Verification

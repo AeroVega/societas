@@ -10,9 +10,6 @@ extends RefCounted
 const KM_PER_M := 0.001
 
 const FAMILIES := {
-	"dwellings": "structures", "farmsteads": "structures", "industry": "structures",
-	"commerce": "structures", "civic": "structures", "transport": "structures",
-	"faith": "structures", "forts": "structures", "care": "structures", "culture": "structures",
 	"tree_copse": "trees", "tree_conifer": "trees", "tree_broadleaf": "trees", "tree_palm": "trees", "tree_scrub": "trees",
 	# A Wider World: more species for the biomes' tree mixes (scenery_view.gd PLANTS).
 	"tree_birch": "trees", "tree_willow": "trees", "tree_cypress": "trees", "tree_baobab": "trees", "tree_kapok": "trees",
@@ -36,6 +33,10 @@ const FAMILIES := {
 	"early": "early",
 	# Knowledge travels: what a people does, believes and how it decides (places_view.gd _culture).
 	"defences": "culture", "works": "culture", "shrines": "culture", "seats": "culture",
+	# Built From Every Age: structures by purpose across the ages (structure_catalogue.gd, places_view.gd _signatures).
+	"dwellings": "structures", "industry": "structures", "farmsteads": "structures", "civic": "structures",
+	"faith": "structures", "commerce": "structures", "care": "structures", "forts": "structures",
+	"transport": "structures", "culture": "structures",
 }
 
 const ROCK_FAMILIES := ["boulders", "outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones", "oddrock"]

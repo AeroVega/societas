@@ -8,6 +8,7 @@
 #   economy   the living it serves (forage, herd, fish, farm, craft, trade, industry, rule, ...)
 #   style     the building tradition it comes from (northern, steppe, desert, temperate, ...)
 #   landmark  one to a town (a bigger triangle budget)
+#   waterside drawn with its own river or shore (WATERSIDE): the game sets it only on the water
 # and the build adds what it measured: the fixed materials each variant is made of
 # (societas_art.MATERIALS, read from its mesh), its footprint and its triangle counts.
 # The build writes the catalogue to
@@ -29,6 +30,13 @@ LANDMARK_BUDGET = (2600, 800)
 
 ERAS = ["foragers", "first farmers", "bronze and first cities", "iron and classical", "castles and cathedrals",
         "gunpowder and print", "steam and iron", "modern", "glass, steel and sun"]
+
+# Variants drawn with their own stretch of river or shore (a weir, a landing, a mill race, a bridge, a
+# quay): on dry ground their water would lie in a field, so the game places them only on the water.
+WATERSIDE = {
+    "fish_weir", "canoe_landing", "log_bridge", "noria", "sawmill", "shaduf", "watermill", "stone_bridge",
+    "canal_warehouses", "houseboat", "rorbu", "shipyard", "container_port", "treadwheel_crane",
+}
 
 # family -> [(variant, builder, era, economy, style, landmark)]
 CATALOGUE = {
@@ -145,6 +153,7 @@ CATALOGUE = {
         ("courthouse", C.courthouse, 6, "rule", "neoclassical", False),
         ("civic_centre", C.civic_centre, 7, "rule", "modern", True),
         ("moorish_palace", X.moorish_palace, 4, "rule", "andalusian", True),
+        ("council_longhouse", X.council_longhouse, 2, "rule", "tropical", True),
         ("council_fire", F.council_fire, 0, "rule", "any", True),
     ]),
     "faith": ("faith", [
@@ -165,6 +174,7 @@ CATALOGUE = {
         ("shikhara_temple", X.shikhara_temple, 3, "faith", "south asian", True),
         ("shinto_shrine", X.shinto_shrine, 3, "faith", "east asian", False),
         ("monastery", X.monastery, 4, "faith", "temperate", True),
+        ("terrace_sanctuary", X.terrace_sanctuary, 2, "faith", "tropical", True),
         ("painted_cave", F.painted_cave, 0, "faith", "upland", True),
         ("skull_shrine", F.skull_shrine, 0, "faith", "northern woodland", False),
         ("scaffold_burial", F.scaffold_burial, 0, "faith", "plains", False),
@@ -238,6 +248,7 @@ CATALOGUE = {
         ("museum", X.museum, 6, "learn", "neoclassical", True),
         ("stadium", X.stadium, 7, "industry", "modern", True),
         ("opera_house", X.opera_house, 7, "trade", "modern", True),
+        ("ball_court", X.ball_court, 2, "rule", "tropical", True),
         ("dance_ground", F.dance_ground, 0, "faith", "any", True),
     ]),
 }
@@ -266,6 +277,9 @@ def check_budget(family, counts):
 def write_catalogue(root, measured=None):
     # measured: family -> {variant: {"tris": [LOD0, LOD1], "size": [x, y, z], "materials": [...]}} from the
     # build (kept from the last catalogue when absent).
+    unknown = WATERSIDE - {v[0] for _, vs in CATALOGUE.values() for v in vs}
+    if unknown:
+        raise ValueError("WATERSIDE names no variant: " + ", ".join(sorted(unknown)))
     path = os.path.join(root, FOLDER, "catalogue.json")
     old = {}
     if os.path.exists(path):
@@ -275,7 +289,8 @@ def write_catalogue(root, measured=None):
     for name, (purpose, vs) in CATALOGUE.items():
         fam = {}
         for vname, _, era, economy, style, landmark in vs:
-            entry = {"era": era, "purpose": purpose, "economy": economy, "style": style, "landmark": landmark}
+            entry = {"era": era, "purpose": purpose, "economy": economy, "style": style, "landmark": landmark,
+                     "waterside": vname in WATERSIDE}
             m = (measured or {}).get(name, {}).get(vname) or old.get(name, {}).get(vname, {})
             for k in ("materials", "tris", "size"):
                 if k in m:
