@@ -20,11 +20,35 @@ var _place := Vector3.ZERO
 var _history := {}
 var _last_season := -1
 var _selection := -1
+var _board := VBoxContainer.new()
+var _board_summary := UiTheme.note("")
+var _offer_cards: Array[VBoxContainer] = []
+var _active_location: Button
+var _challenge_state := {}
 
 
 func setup(game: Node) -> void:
 	main = game
 	add_theme_constant_override("separation", 7)
+	add_child(_board)
+	_board.add_child(UiTheme.heading("Challenges"))
+	_board.add_child(_board_summary)
+	_active_location = UiTheme.button("Visit challenge", func():
+		main.show_problem(_challenge_state.active.direction))
+	_board.add_child(_active_location)
+	for i in 3:
+		var card := VBoxContainer.new()
+		card.add_child(UiTheme.heading(""))
+		card.add_child(UiTheme.note(""))
+		var actions := HBoxContainer.new()
+		actions.add_child(UiTheme.button("Visit", func():
+			main.show_problem(_challenge_state.offers[i].direction)))
+		actions.add_child(UiTheme.button("Accept", func():
+			main.sim.accept_challenge(_challenge_state.offers[i].id)))
+		card.add_child(actions)
+		_board.add_child(card)
+		_offer_cards.append(card)
+	add_child(UiTheme.heading("Five-year promises"))
 	_art.custom_minimum_size = Vector2(304, 78)
 	_art.draw.connect(_draw_land)
 	add_child(_art)
@@ -47,6 +71,7 @@ func setup(game: Node) -> void:
 
 
 func refresh(so: Dictionary, force := false) -> void:
+	_refresh_challenges(so.get("challenges", {}))
 	var p: Dictionary = so.get("promises", {})
 	if p.is_empty():
 		return
@@ -111,6 +136,49 @@ func refresh(so: Dictionary, force := false) -> void:
 		_terms[2].text = "At least %s people for %d seasons. Today there are %s." % [Part2Hud.num(p.target), p.choices[2].goal, Part2Hud.num(so.population)]
 		advice = "Growth needs food. Look for land where a new river course could support more mouths."
 	_report.text = "%s\n%s in store for %s people. %s" % [EonFilm._sentence(str(group.place)), Part2Hud.months(group.stores_years), Part2Hud.num(group.population), advice]
+
+
+func _refresh_challenges(board: Dictionary) -> void:
+	_board.visible = not board.is_empty()
+	if board.is_empty() or board == _challenge_state:
+		return
+	_challenge_state = board
+	var active: Dictionary = board.active
+	var last: Dictionary = board.last
+	_active_location.visible = not active.is_empty()
+	if not active.is_empty():
+		_board_summary.text = "%s · %s\n%s\n%d of %d seasons counted · %d left" % [
+			active.title, active.target, _challenge_goal(active), board.hits, active.goal,
+			active.seasons - board.elapsed]
+	elif not last.is_empty():
+		_board_summary.text = "%s · %s" % [last.title, "Kept · " + _challenge_reward(last) if board.kept else "Ended"]
+	elif board.offers.is_empty():
+		_board_summary.text = "No challenges are available this season."
+	else:
+		_board_summary.text = ""
+	_board_summary.visible = not _board_summary.text.is_empty()
+	for i in _offer_cards.size():
+		var card := _offer_cards[i]
+		card.visible = active.is_empty() and i < board.offers.size()
+		if not card.visible:
+			continue
+		var offer: Dictionary = board.offers[i]
+		card.get_child(0).text = offer.title
+		card.get_child(1).text = "%s\n%s\n%s · Offer expires in %d seasons" % [
+			offer.target, _challenge_goal(offer), _challenge_reward(offer), offer.expires]
+
+
+static func _challenge_goal(offer: Dictionary) -> String:
+	if offer.get("witness", false):
+		return "%s within %d seasons. Keep the place in view at regional zoom when it happens." % [offer.condition, offer.seasons]
+	return "%s for %d of %d seasons, including the last." % [offer.condition, offer.goal, offer.seasons]
+
+
+static func _challenge_reward(offer: Dictionary) -> String:
+	var reward := "%d mana" % int(offer.mana)
+	if offer.acumen > 0:
+		reward += " + %d Acumen" % int(offer.acumen)
+	return reward
 
 
 func _draw_land() -> void:

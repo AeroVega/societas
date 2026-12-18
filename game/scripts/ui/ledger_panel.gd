@@ -9,7 +9,7 @@
 class_name LedgerPanel
 extends PanelContainer
 
-const TABS := ["Peoples", "Settlements", "Trade", "Knowledge", "Timeline"]
+const TABS := ["Peoples", "Settlements", "Trade", "Knowledge", "Timeline", "Census", "Atlas"]
 const TROUBLE := ["", "warned", "in crisis", "at war", "raided"]
 const TROUBLE_COLOURS := [UiTheme.TEXT, UiTheme.WARN, Color(0.95, 0.36, 0.28), Color(1.0, 0.42, 0.32), Color(1.0, 0.55, 0.35)]
 # Record kinds (sim/society.h RecordKind) as the timeline names them.
@@ -28,6 +28,8 @@ var _book := {}
 var _record: Array = []
 var _record_key := -1
 var _columns_tab := -1
+var _census := {}
+var _atlas := {}
 
 
 func setup(main_node: Node) -> void:
@@ -114,6 +116,13 @@ func _on_rows() -> void:
 	if not visible and not UiMotion.is_shown(self):
 		return
 	_book = main.ledger_book
+	var census_available: bool = main.state.get("society", {}).get("census_season", -1) >= 0
+	_tabs.set_tab_disabled(5, not census_available)
+	_tabs.set_tab_disabled(6, main.state.get("society", {}).get("atlas_season", -1) < 0)
+	if tab == 5:
+		_census = main.sim.get_census()
+	if tab == 6:
+		_atlas = main.sim.get_atlas()
 	if tab == 4:
 		var key := int(main.state.get("society", {}).get("record_key", 0))
 		if key != _record_key or _record.is_empty():
@@ -131,6 +140,10 @@ func _on_rows() -> void:
 func _rows() -> int:
 	if tab == 4:
 		return _record.size()
+	if tab == 5:
+		return int(_census.get("count", 0))
+	if tab == 6:
+		return _atlas.get("changes", []).size()
 	return int(_book.get(["peoples", "places", "routes", "knowledge"][tab], {}).get("count", 0))
 
 
@@ -239,6 +252,36 @@ func _set_columns() -> void:
 				{"title": "What", "width": 260, "text": func(r): return String(_record[r].title), "key": func(r): return String(_record[r].title)},
 				{"title": "What happened", "width": 900, "text": func(r): return String(_record[r].text), "key": func(r): return String(_record[r].text)},
 			], false, 0)
+		5:
+			_table.name_of = func(r): return String(_census.name[r])
+			_table.set_columns([
+				{"title": "District", "width": 310, "text": func(r): return String(_census.name[r]), "key": func(r): return String(_census.name[r])},
+				{"title": "People at count", "width": 150, "right": true, "text": func(r): return Part2Hud.num(_census.population[r]), "key": func(r): return float(_census.population[r])},
+				{"title": "Food reserves", "width": 150, "right": true, "text": func(r): return Part2Hud.months(float(_census.reserves[r])), "key": func(r): return float(_census.reserves[r])},
+			], false, 1)
+		6:
+			_table.name_of = func(r): return _atlas_place(_atlas.changes[r])
+			_table.set_columns([
+				{"title": "District", "width": 310, "text": func(r): return _atlas_place(_atlas.changes[r]), "key": func(r): return _atlas_place(_atlas.changes[r])},
+				{"title": "First survey", "width": 330, "text": func(r): return _atlas_features(_atlas.changes[r].before), "key": func(r): return int(_atlas.changes[r].before)},
+				{"title": "Today", "width": 330, "text": func(r): return _atlas_features(_atlas.changes[r].after), "key": func(r): return int(_atlas.changes[r].after)},
+			], false, 0)
+
+
+static func _atlas_place(row: Dictionary) -> String:
+	if not row.before_name.is_empty() and not row.after_name.is_empty() and row.before_name != row.after_name:
+		return "%s → %s" % [row.before_name, row.after_name]
+	if not row.after_name.is_empty():
+		return row.after_name
+	return row.before_name if not row.before_name.is_empty() else "District %d" % row.cell
+
+
+static func _atlas_features(bits: int) -> String:
+	var names := PackedStringArray()
+	for i in 4:
+		if bits & (1 << i):
+			names.append(["Settlement", "Road", "Coast", "Ruin"][i])
+	return ", ".join(names) if not names.is_empty() else "—"
 
 
 func _num_col(title: String, width: int, table: String, field: String, tip: String) -> Dictionary:
@@ -353,6 +396,8 @@ func _summary_text() -> String:
 			var routes := _t("routes")
 			if int(routes.get("count", 0)) == 0:
 				return "No goods are carried between places yet."
+			if main.state.get("society", {}).get("trade_lens", false):
+				return "Choose a row to visit the route, then inspect it to read the last cargo."
 			return "The %d busiest ways between places. Busiest: %s to %s, %s goods a year." % [int(routes.count),
 				routes.from_name[0], routes.to_name[0], Part2Hud.num(routes.carried[0])]
 		3:
@@ -367,6 +412,16 @@ func _summary_text() -> String:
 				String(k.name[latest]), Game.part2_year_word(), Game.part2_year(float(k.latest_people_years[latest]))]
 		4:
 			return "%d entries in the record, newest first." % _record.size()
+		5:
+			if _census.get("season", -1) < 0:
+				return "Acquire a Census roll in Acumen to begin counting."
+			var since := int(main.state.society.season) - int(_census.season)
+			return "%d districts counted %d seasons ago. Renewed at each harvest." % [_census.count, since]
+		6:
+			if _atlas.get("season", -1) < 0:
+				return "The first survey begins next season."
+			return "%d changed districts since the survey, %d seasons ago." % [
+				_rows(), int(main.state.society.season) - int(_atlas.season)]
 	return ""
 
 
@@ -403,6 +458,10 @@ func _go(r: int) -> void:
 			if _record[r].get("has_place", false):
 				dir = _record[r].direction
 				dist = 0.03
+		5:
+			dir = _census.direction[r]
+		6:
+			dir = _atlas.changes[r].direction
 	if dir == Vector3.ZERO:
 		return
 	toggle()

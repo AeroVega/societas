@@ -17,9 +17,13 @@ A real-time god game on a planetary scale. Start with a lifeless rock, shape its
 
 Build a planet, then decide who you want to help. In Part 2, choose **Make a promise** to protect rations, help villages take root or grow the population. Each choice gives you mana to act. Preview who gains and loses food, then use **Next season** to see how people respond. After twenty seasons the Record tells you whether you kept your word. You can also leave the world to find its own way.
 
+**Challenges.** Open **Challenges** in Part 2 to see up to three offers grounded in the current world. Visit a named place before accepting, and take one challenge at a time. Kept challenges pay mana, and some also pay Acumen. Five-year promises are in the same panel.
+
 **Acumen.** Keep a promise or feed a generation in Carry the Flame to earn 2 Acumen. Beat both Third Path forecasts to earn 1. Open **Acumen** and click an inhabited district. Spend 1 on a rite of hospitality or preparation for lean years, or 2 on the birth of a Great Person. Try a river engineer in a valley with several farming villages. Map labels show who could use the teaching today. At 16 they teach at home, at 32 among their people, and at 52 within 600 km of their birthplace. Revisit their name in Acumen to see how widely the practice is still used.
 
-**New audiences.** Find a community where the teaching can take hold. A fish curer helps fishing villages preserve their catch. A council speaker builds cooperation and a river oracle turns flood memories into rites. Both influence their entire people at 16 and renew that work at 32. For 1 Acumen, send interpreters to make it easier to exchange knowledge or seek reconciliation to clear grievances with peaceful neighbours. Neither mission ends a war.
+**New audiences.** Find a community where the teaching can take hold. A fish curer helps fishing villages preserve their catch. A council speaker builds cooperation and a river oracle turns flood memories into rites. Both influence their entire people at 16 and renew that work at 32. For 1 Acumen, send interpreters to make it easier to exchange knowledge or seek reconciliation to clear grievances with peaceful neighbours. For 8 Acumen, select **Peace council** and choose a war. Both peoples must be weary before they will agree to lay down arms.
+
+**More ways to spend Acumen.** Choose a calling to teach any of the fourteen practices, or sponsor a pilot or bridgewright. A **Reserve charter** links granary settlements for a generation. The **Trade lens** adds the last recorded cargo and its travel losses when you inspect a route on the map.
 
 **Climate.** Early thaw costs 7 Mana and warms the growing season at the expense of local rain. Sea mist costs 6 and cools a smaller area while adding rain. Monsoon costs 22 and brings up to 480 mm of rain over nine months. Pin the forecast before you spend. A monsoon over a headwater can flood farms downstream while drying the land downwind.
 

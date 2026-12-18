@@ -325,6 +325,7 @@ struct RiverCoursesCache {
 };
 
 struct TradeRouteSummary {
+    int32_t id = -1;
     int32_t from = -1;
     int32_t to = -1;
     int32_t good = 0;

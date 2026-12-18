@@ -438,6 +438,12 @@ RecordEntry &Society::add(RecordEntry e) {
         for (const living::Range &r : living.ranges)  // Living Resources: the kinds the player let spread
             if (!r.native()) kept.push_back(r.record);
         if (promises.active()) kept.push_back(promises.origin);
+        if (challenges.origin >= 0) kept.push_back(challenges.origin);
+        for (const auto &charter : reserve_charters) kept.push_back(charter.record);
+        for (const auto &project : projects) {
+            kept.push_back(project.record);
+            if (project.kind == NamesOfDead) kept.push_back(project.b);
+        }
         if (!flame.branches.empty()) kept.push_back(flame.origin);
         if (flame.verdict >= 0) kept.push_back(flame.verdict);
         if (flame.trial.record >= 0) kept.push_back(flame.trial.record);
@@ -645,6 +651,10 @@ void Society::save_appendix(ByteWriter &w) const {
     save_powers(w);
     save_news(w);
     living.save(w, groups);
+    challenges.save(w);
+    save_acumen_works(w);
+    save_projects(w);
+    save_atlas(w);
 }
 
 // News That Scales (save version 35): overrides, rarity history and the live feed.
@@ -966,7 +976,7 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
         error = "corrupt third path";
         return false;
     }
-    if (version >= 26 && (!load_lives(r, cells) ||
+    if (version >= 26 && (!load_lives(r, cells, version >= 45 ? options : 10) ||
                           (before_people && (acumen || !lives.empty())))) {
         error = "corrupt Acumen or Great People";
         return false;
@@ -1010,6 +1020,30 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
     living = living::State{};
     if (version >= 36 && !living.load(r, cells, groups, version)) {
         error = "corrupt living resources";
+        return false;
+    }
+    challenges = {};
+    if (version >= 44 && (!challenges.load(r, *this, cells) || (before_people && challenges.next_id != 0))) {
+        error = "corrupt challenges";
+        return false;
+    }
+    trade_lens = false;
+    reserve_charters.clear();
+    if (version >= 45 && !load_acumen_works(r, before_people)) {
+        error = "corrupt Acumen projects";
+        return false;
+    }
+    projects.clear();
+    census.clear();
+    census_season = -1;
+    if (version >= 46 && !load_projects(r, cells, before_people, version)) {
+        error = "corrupt Acumen projects and census";
+        return false;
+    }
+    atlas.clear();
+    atlas_season = -1;
+    if (version >= 48 && !load_atlas(r, cells)) {
+        error = "corrupt settlement atlas";
         return false;
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
@@ -2262,6 +2296,7 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     build_above_flood(x, g);  // sprint 8: where their people remember a flood, above the flood line from the start
     if (s.flame.active() && s.flame.index(from.id) >= 0)
         s.flame.include(g, from.id, s.flame.elapsed + 1);
+    s.challenges.note_new_home(from.id, g.id);
     s.groups.push_back(g);
     return s.groups.back();
 }
@@ -3086,10 +3121,12 @@ void step_season(Ctx &x) {
         if (w.river > 1.5 && (y.floodplain > 0.0 || y.river)) {
             const double share = 1.0;
             const double soaked = g.stores * 0.4 * std::clamp((w.river - 1.5) / 1.5, 0.0, 1.0) * share;
-            if (g.above_flood())
+            if (g.above_flood()) {
                 g.kept_dry += soaked;
-            else
+                if (soaked > 0.0) s.challenges.witness_event(challenges::Board::Flood, g.id, g.cell, world);
+            } else {
                 econ_take(g, soaked, false);
+            }
         }
         // Eating: stores spread over the seasons until food comes again.
         const double n = std::max(g.population, 1.0);
@@ -3310,6 +3347,9 @@ void step_season(Ctx &x) {
         }
     }
     ++s.season;
+    s.reserve_charters.erase(std::remove_if(s.reserve_charters.begin(), s.reserve_charters.end(), [&](const auto &charter) {
+        return charter.until <= s.season;
+    }), s.reserve_charters.end());
     s.remember(world, to);
     s.season_start_years = to;
     refresh_outlooks(x);
@@ -3338,6 +3378,8 @@ void step_season(Ctx &x) {
                     thousands(society::kPlentyYears) + " years without hunger anywhere: a time they will remember as good.");
     }
     season_powers(x, harvest);  // Powers That Grow: towns, cities and new lands; the year's income; what the powers did
+    s.season_projects(world, to, harvest, &x.species);
+    s.challenges.season(s, world, to);
     // The known land: the disc round the homeland grows to the opening's
     // reach; beyond it, the land round every place a group has lived.
     double far = 0.0;
@@ -3635,6 +3677,7 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     settle_known_land(s, world);  // planetwide: the land round the first bands
     refresh_outlooks(x);
     s.scores.push_back(score_now(s, now));
+    s.challenges.refresh(s, world);
 }
 
 ClockRequest advance_society(Society &s, SocietyWorld &world, Species &species, double now) {

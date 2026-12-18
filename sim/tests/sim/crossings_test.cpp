@@ -233,6 +233,16 @@ TEST_CASE("a people with the labour bridges a river where goods cross it in numb
     r.society.routes.back().sent_last = 10.0;
     detail::build_bridges(ctx);
     CHECK(r.society.bridges.empty());
+    // A bridgewright helps at a busy ferry below its usual threshold.
+    Society taught = r.society;
+    const bool ferried = detail::services_of(taught, r.world).count(cell) != 0;
+    taught.routes.back().sent_last = 0.85 * (ferried ? crossings::kBridgeTrafficFerry : crossings::kBridgeTrafficRaft);
+    taught.acumen = Society::cost(Society::bridgewright);
+    taught.inspire(from, Society::bridgewright, r.world.grid(), 0.0);
+    taught.season += 64;
+    detail::Ctx taught_ctx{taught, r.world, r.species, {}, 50.0};
+    detail::build_bridges(taught_ctx);
+    CHECK_FALSE(taught.bridges.empty());
     // Enough of both.
     r.society.routes.back().sent_last = 5000.0;
     const size_t records = r.society.record.size();

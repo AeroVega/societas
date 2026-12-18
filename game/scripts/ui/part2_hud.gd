@@ -69,6 +69,7 @@ var _preview: PanelContainer
 var _preview_box: VBoxContainer
 var _preview_key := ""
 var _forecast_sites: Array = []
+var _watched_flow := 0
 var _layer: PanelContainer
 var layer_legend: VBoxContainer   # the HUD builds a layer's legend here in Part 2
 var _layer_name: Label
@@ -390,7 +391,7 @@ func _build_readings() -> void:
 	_weather_button.add_theme_color_override("font_color", Color("81d9d0"))
 	row.add_child(_weather_button)
 	_weather_button.hide()
-	_promise_button = UiTheme.button("Make a promise", toggle_promises)
+	_promise_button = UiTheme.button("Challenges", toggle_promises)
 	row.add_child(_promise_button)
 	_promise_button.add_theme_color_override("font_color", UiTheme.ACCENT)
 	_promise_button.tooltip_text = "Choose what matters over the next five years and draw mana to help."
@@ -635,7 +636,7 @@ func toggle_promises() -> void:
 	_open_readings(false)
 	_trend_body.hide()
 	_promises.show()
-	_reading_title.text = "Five years  /  One promise"
+	_reading_title.text = "Challenges and promises"
 	_promises.refresh(main.state.society, true)
 
 
@@ -729,6 +730,10 @@ func update(state: Dictionary, now := false) -> void:
 		return
 	_update_ms = Time.get_ticks_msec()
 	var so: Dictionary = state.get("society", {})
+	var watched := int(so.get("river_watcher", 0))
+	if watched != 0 and watched != _watched_flow:
+		main.ui.flash("River watcher reports %s downstream" % ("high water" if watched > 0 else "low water"))
+	_watched_flow = watched
 	_update_strip(state)
 	_update_card(state)
 	_update_alerts(state)
@@ -760,13 +765,16 @@ func update(state: Dictionary, now := false) -> void:
 	_update_acumen(so)
 	_promise_button.visible = not p.is_empty()
 	if not p.is_empty():
-		_promise_button.text = "Make a promise"
+		_promise_button.text = "Challenges"
 		if p.current >= 0:
 			var v: Dictionary = p.choices[p.current]
 			var status := "Kept" if v.kept else "Broken"
 			if p.elapsed < p.duration:
 				status = "%d/%d  ·  %d left" % [v.hits, v.goal, p.duration - p.elapsed]
 			_promise_button.text = "%s   /   %s" % [v.name, status]
+		var active: Dictionary = so.get("challenges", {}).get("active", {})
+		if not active.is_empty():
+			_promise_button.text = "Challenge   /   %s" % active.title
 	if _readings.visible:
 		if _bowl.visible:
 			_bowl.refresh(so)

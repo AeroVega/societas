@@ -1,5 +1,9 @@
 # Architecture and repository layout
 
+The Part 2 challenge board lives in `sim/core/src/sim/challenges.cpp`. Definitions for its live offers are in `challenge_catalogue.inc`, and Godot displays the native board in `game/scripts/ui/promises.gd`.
+
+Acumen work orders live in `sim/core/src/sim/acumen_projects.cpp`, `sim/core/src/sim/acumen_journeys.cpp` and `sim/core/src/sim/acumen_finish.cpp`. The society view renders their built monuments and ruins from the native snapshot. The Atlas ledger page compares a saved first survey with that snapshot.
+
 For the technical decisions behind it (planet grid, simulation model, threading), see [technical-design.md](technical-design.md).
 
 Societas is a Godot game (`game/`) driven by a C++ planetary simulation (`sim/`). The simulation runs independently and Godot draws what it produces. See [design-notes.md](design-notes.md) for the design behind this.

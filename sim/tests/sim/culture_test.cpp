@@ -512,6 +512,53 @@ TEST_CASE("war takes hands from the fields on both sides, and changes how both d
     }
 }
 
+TEST_CASE("a peace council charges once and ends only the named war between weary peoples") {
+    Front f;
+    REQUIRE(f.contact() != nullptr);
+    for (int season = 0; season < 12 && !f.contact()->war; ++season) f.hungry_season();
+    REQUIRE(f.contact()->war);
+    Contact &c = f.s.contacts.front();
+    const int record = c.war_record;
+    REQUIRE(f.s.entry(record) != nullptr);
+    const double now = f.s.season_end_years() + 8.0;
+    f.s.acumen = Society::peace_council_cost;
+    auto convene = [&](int id) { return f.s.hold_peace_council(id, f.w, f.sp, now); };
+    CHECK_FALSE(convene(record));
+    CHECK(f.s.acumen == Society::peace_council_cost);
+    // Set a late-war front directly so the fixture can exercise each side's threshold.
+    c.war_seasons = 2 * war::kMaxSeasons / 3;
+    c.war_strength_a = c.war_strength_b = 1000.0;
+    c.war_deaths_a = 100.0;
+    c.war_deaths_b = 99.0;
+    CHECK_FALSE(convene(record));
+    std::swap(c.war_deaths_a, c.war_deaths_b);
+    CHECK_FALSE(convene(record));
+    c.war_deaths_a = 100.0;
+    c.current = false;
+    CHECK_FALSE(convene(record));
+    c.current = true;
+    CHECK_FALSE(convene(record + 1));
+    --f.s.acumen;
+    CHECK_FALSE(convene(record));
+    ++f.s.acumen;
+    CHECK(c.war);
+    CHECK(f.s.entry(record)->open);
+    REQUIRE(convene(record));
+    CHECK_FALSE(c.war);
+    CHECK(c.war_ended_years == now);
+    CHECK(c.last_raid_years == now);
+    CHECK(c.culture.grudge_a > 0.0);
+    CHECK(c.culture.grudge_b > 0.0);
+    CHECK(f.s.acumen == 0);
+    CHECK_FALSE(f.s.entry(record)->open);
+    REQUIRE(f.s.record.back().kind == RecordKind::War);
+    CHECK(f.s.record.back().cause_record == record);
+    CHECK(f.s.record.back().text.find("council") != std::string::npos);
+    f.s.acumen = Society::peace_council_cost;
+    CHECK_FALSE(convene(record));
+    CHECK(f.s.acumen == Society::peace_council_cost);
+}
+
 TEST_CASE("migrants carry their habits, not their works") {
     Land l;
     SocietyWorld w;

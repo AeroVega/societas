@@ -113,6 +113,9 @@ public:
     static godot::Array flame_futures(const godot::PackedByteArray &bytes, int32_t group);
     void climate(int32_t tool, const godot::Vector3 &direction, int turn);
     void inspire(int32_t group, int32_t choice);
+    void hold_peace_council(int32_t war_record);
+    void accept_challenge(int32_t id);
+    void observe_challenge(int32_t cell);
     void make_promise(int32_t choice);
     void reveal_salt(const godot::Vector3 &direction);
     // Restless Ground: Part 1's plate edits (edit: 0 push, 1 split, 2 weld,
@@ -186,6 +189,11 @@ public:
     // Sprint 11: on demand, not in every state: open routes that carried at least `min_carried` a
     // year (0: all), and closed ones on the map for a while (with `with_closed`; else only by sea).
     godot::Array get_trade_routes(double min_carried = 0.0, bool with_closed = true) const;
+    godot::Dictionary get_trade_manifest(int id) const;
+    godot::Dictionary get_reserve_charter(int id) const;
+    godot::Dictionary get_acumen_project(int group, int kind) const;
+    godot::Dictionary get_census() const;
+    godot::Dictionary get_atlas() const;
     // Planetwide sprint: the routes (as get_trade_routes(0, true)) and the pairs of villages
     // they join, which the view drew and laid out from: {routes, pairs: {key: {a, b, sea,
     // routes, path, wet, modes, open, traffic, main_good, main_amount, sig, wet_first,

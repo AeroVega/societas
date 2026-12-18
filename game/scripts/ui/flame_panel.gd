@@ -164,9 +164,13 @@ func _process(_delta: float) -> void:
 				_map.append({"id": -2 - i, "parent": v.from_group, "direction": v.new_site,
 					"name": ("Stay" if i == 0 else "Pass") + "   ·   " + _short(v.new_place) + " in season %d" % v.new_season, "chosen": false,
 					"lit": false, "lost": false, "risk": false, "future": true})
-	if _fire.forecast < 0 and _result[0].seasons == _fire.horizon and _result[1].seasons == _fire.horizon:
-		_best = maxi(_result[0].fed, _result[1].fed)
-		_prediction = _result[0] if _result[0].has("new_site") else _result[1]
+	if _fire.forecast < 0 and _result[0].seasons >= _fire.horizon and _result[1].seasons >= _fire.horizon:
+		_best = maxi(_result[0].trial_fed, _result[1].trial_fed)
+		_prediction = {}
+		for path in _result:
+			if path.has("new_site") and path.new_season <= _fire.horizon:
+				_prediction = path
+				break
 		if _best < _fire.horizon:
 			_trial.text = "Beat both   ·   Feed %d of %d seasons" % [_best + 1, _fire.horizon]
 			_trial.tooltip_text = "Take the Third Path once this generation. Keep or pass the fire, change the weather or try another intervention. Time stops for the verdict."
@@ -174,6 +178,8 @@ func _process(_delta: float) -> void:
 	if _map.size() > _kin.size():
 		frame()
 	_outlook.text = "\n".join(lines)
+	if _result[0].seasons > _fire.horizon:
+		_outlook.text += "\nThe extended watch assumes no further help. The Third Path uses the first eight seasons."
 	_outlook.tooltip_text = "The low is the smallest family ration. Dashed paths show the first new band in each future."
 	_art.hide()
 	_forecast_map = _map

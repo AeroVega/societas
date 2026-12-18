@@ -615,11 +615,12 @@ void econ_crafts(Ctx &x, Group &g) {
     const uint32_t worked = prospect(x, g);
     double want_hands[kCrafts] = {}, rate[kCrafts] = {}, need[kCrafts] = {};
     double total = 0.0;
+    const double grove = x.s.active_project(Society::SacredGrove, g.id) ? 0.8 : 1.0;
     for (int i = 0; i < kCrafts; ++i) {
         const int k = kSalt + i;
         rate[i] = !is_mineral(k) ? make_rate(world, g.cell, k, &g) :
                   (worked & (1u << k)) ? 125 * need_of(k) : 0.0;
-        if (k == kTimber) rate[i] *= (1 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron)) * timber_tools(g);
+        if (k == kTimber) rate[i] *= (1 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron)) * timber_tools(g) * grove;
         need[i] = n * local_need(g, world.land(g.cell), k) * 0.25;
         // Wool they keep by their own want of it (none in a warm land without weavers).
         const double keep = k == kWool ? local_need(g, world.land(g.cell), k) : need_of(k);
@@ -653,7 +654,7 @@ void econ_crafts(Ctx &x, Group &g) {
     if (g.econ.specialty >= 0) {
         const double spare = std::max(0.0, home - total);
         const double hands = spare + n * g.econ.craft * 0.25;
-        const double made = hands * make_rate(world, g.cell, g.econ.specialty, &g);
+        const double made = hands * make_rate(world, g.cell, g.econ.specialty, &g) * (g.econ.specialty == kTimber ? grove : 1.0);
         g.econ.stock[g.econ.specialty] += made;
         g.econ.year.made[g.econ.specialty] += made;
         g.econ.flow.season_made[g.econ.specialty] += made;
@@ -748,8 +749,10 @@ bool storm_year(uint64_t seed, int32_t cell, int64_t y) {
 double link_weight(const TradeLink &l, int k, bool salted) {
     const Carry &c = carry_of(k, salted);
     // The wheel: carts lose less of a load overland.
-    return l.land * c.land * (1.0 - culture::kCartLand * l.carts) + l.river * c.river + l.sea * c.sea +
-           (l.sea > 0.0 ? 2.0 * c.port : 0.0) + (l.river > 0.0 ? c.port : 0.0);
+    const double handling = l.common_measure ? 0.75 : 1.0;
+    const double port = ((l.sea > 0.0 ? 2.0 : 0.0) + (l.river > 0.0 ? 1.0 : 0.0)) * c.port;
+    const double packing = (l.common_measure ? 0.9 : 1.0) * (l.maintained_approach ? 0.9 : 1.0);
+    return l.land * c.land * (1.0 - culture::kCartLand * l.carts) * packing + l.river * c.river + l.sea * c.sea + port * handling;
 }
 
 bool has_river_boats(const Group &g) {
@@ -1424,7 +1427,15 @@ void seasonal_trade(Ctx &x) {
     s.links.erase(std::remove_if(s.links.begin(), s.links.end(), [](const TradeLink &l) { return l.river > 0.0; }), s.links.end());
     RiverWater water(x, s.season, s.season_start_years, s.season_end_years());
     append_river_links(x, water);
-    for (TradeLink &l : s.links) l.carts = static_cast<float>(cart_share(s, l));
+    for (TradeLink &l : s.links) {
+        l.carts = static_cast<float>(cart_share(s, l));
+        l.common_measure = s.common_measure(l.a, l.b);
+        l.maintained_approach = l.land > 0.0 && std::any_of(s.projects.begin(), s.projects.end(), [&](const auto &p) {
+            return p.kind == Society::BridgeAid && p.reading == 1 &&
+                   ((p.site == l.a && p.a == l.b) || (p.site == l.b && p.a == l.a)) &&
+                   std::find(l.path.begin(), l.path.end(), p.b) != l.path.end();
+        });
+    }
     if (n < 2 || s.links.empty()) {
         for (Route &r : s.routes)
             if (r.open) {
@@ -1853,13 +1864,21 @@ void seasonal_trade(Ctx &x) {
             lay_route(x, *r, a.c.links);
         }
         r->delivered = 1.0 - a.c.loss;
+        const bool first_ship = r->by_sea() && s.challenges.watches_first_ship(to.id) &&
+            std::none_of(s.routes.begin(), s.routes.end(), [&](const Route &other) {
+                return other.to == to.id && other.by_sea() && other.total > 0.0;
+            });
         r->sent += sent;
         r->arrived += arrived;
         r->total += arrived;
+        r->cargo_years = x.now;
+        r->cargo_sent = sent;
+        r->cargo_arrived = arrived;
         r->carried_bits |= 1u;
         current[pack_pair_i32(to.id, a.good)] = static_cast<size_t>(r - s.routes.data());
         if (a.c.gift) remember_gift(x, from, to, *r, sent, arrived);
         if (r->by_sea()) {
+            s.challenges.witness_event(challenges::Board::Arrival, to.id, to.cell, x.world, from.id, first_ship);
             from.econ.flow.season_sea_out[a.good] += sent;
             to.econ.flow.season_sea_in[a.good] += arrived;
             int32_t embark_cell = -1, land_cell = -1;
@@ -1912,6 +1931,95 @@ void seasonal_trade(Ctx &x) {
             carry(a);
             food_left[a.to] = std::max(0.0, food_left[a.to] - (got[a.to][a.good] - before));
         }
+    }
+    // A charter is a last resort, after ordinary deliveries. Keep six months
+    // of food at the donor and carry only grain that actually exists.
+    for (const auto &charter : s.reserve_charters) {
+        for (int32_t id : charter.members) {
+            if (id >= static_cast<int32_t>(net.index.size())) continue;
+            const int32_t to = net.index[id];
+            if (to < 0 || s.groups[to].survival.mobile() || food_left[to] <= 1e-6) continue;
+            Ask best;
+            double delivered = 0.0;
+            for (int32_t from_id : charter.members) {
+                if (from_id == id || from_id >= static_cast<int32_t>(net.index.size())) continue;
+                const int32_t from = net.index[from_id];
+                if (from < 0 || food_left[from] > 1e-6) continue;
+                const auto &g = s.groups[from];
+                if (g.people != s.groups[to].people || g.survival.mobile() || !g.culture.uses(culture::kGranaries)) continue;
+                const double spare = std::min(g.econ.stock[kGrain], g.stores - 0.5 * g.population);
+                if (spare <= 1e-6) continue;
+                Choice option;
+                option.supplier = from;
+                option.hops = {from_id, id};
+                option.links = hop_links(x, net, option.hops, kGrain, true);
+                if (option.links.empty()) continue;
+                option.loss = route_loss(x, option.links, kGrain, true);
+                if (option.loss >= 1.0 - kMinDelivered) continue;
+                const double credit = std::min(food_left[to], spare * (1.0 - option.loss));
+                if (credit <= delivered) continue;
+                delivered = credit;
+                best = {to, std::move(option), kGrain, credit / (1.0 - option.loss)};
+            }
+            if (delivered <= 1e-6) continue;
+            carry(best);
+            food_left[to] -= delivered;
+            RecordEntry e;
+            e.kind = RecordKind::Trade;
+            e.years = x.now;
+            e.cause_record = charter.record;
+            e.title = "Grain from the reserve";
+            e.text = s.groups[best.c.supplier].place + " sent " +
+                     thousands(std::round(delivered * 12.0)) + " person-months of grain after travel losses to " +
+                     s.groups[to].place + ".";
+            e.has_place = true;
+            e.place = x.world.grid().center(s.groups[to].cell);
+            s.add(e);
+        }
+    }
+    for (auto &mission : s.projects) {
+        if (mission.reading || (mission.kind != Society::SeedFleet && mission.kind != Society::RefugeCompact)) continue;
+        Group *source = group_of(mission.site), *target = group_of(mission.a);
+        if (!source || !target || source->survival.mobile() || target->survival.mobile()) continue;
+        const bool seeds = mission.kind == Society::SeedFleet;
+        const int crop = source->crop;
+        if (seeds && (crop < 0 || (target->tamed & (1u << crop)) ||
+                      kind_factor(x.world, *source, crop, target->cell, 0) < 0.45)) continue;
+        const auto former = std::find_if(s.routes.begin(), s.routes.end(), [&](const Route &r) {
+            return r.from == source->id && r.to == target->id && r.good == kGrain && r.open && (!seeds || r.by_sea());
+        });
+        if (former == s.routes.end()) continue;
+        Choice option;
+        option.supplier = net.index[source->id];
+        option.hops = former->hops;
+        option.links = hop_links(x, net, option.hops, kGrain, true);
+        if (option.links.empty()) continue;
+        if (seeds && std::none_of(option.links.begin(), option.links.end(),
+            [&](int link) { return s.links[link].sea > 0.0; })) continue;
+        option.loss = route_loss(x, option.links, kGrain, true);
+        if (option.loss >= 1.0 - kMinDelivered) continue;
+        const int receiver = net.index[target->id];
+        const double spare = std::min(source->econ.stock[kGrain], source->stores - 0.75 * source->population);
+        const double wanted = seeds ? std::max(1.0, target->population / 120.0) : food_left[receiver];
+        const double sent = std::min(spare, wanted / (1.0 - option.loss));
+        if (sent <= 1e-6) continue;
+        if (seeds && sent * (1.0 - option.loss) < wanted - 1e-6) continue;
+        const double before = got[receiver][kGrain];
+        carry({receiver, std::move(option), kGrain, sent});
+        const double arrived = got[receiver][kGrain] - before;
+        if (arrived <= 1e-6) continue;
+        food_left[receiver] = std::max(0.0, food_left[receiver] - arrived);
+        if (seeds) tame(x, *target, crop, false, nullptr, source->adapt[crop]);
+        mission.reading = 1;
+        RecordEntry e;
+        e.kind = RecordKind::Trade;
+        e.years = x.now;
+        e.title = seeds ? "The seed fleet lands" : "Grain for the displaced";
+        e.text = source->place + " delivered " + mana_text(arrived * 12.0) + " person-months of grain to " + target->place + ".";
+        e.cause_record = mission.record;
+        e.has_place = true;
+        e.place = x.world.grid().center(target->cell);
+        s.add(e);
     }
     {
         std::vector<Ask> asks;
@@ -2174,7 +2282,14 @@ void build_bridges(Ctx &x) {
     std::vector<std::pair<double, int32_t>> wanted;
     for (const auto &[cell, goods] : traffic) {
         const bool ferried = services.count(cell) != 0;
-        if (goods >= (ferried ? crossings::kBridgeTrafficFerry : crossings::kBridgeTrafficRaft)) wanted.emplace_back(-goods, cell);
+        const double threshold = ferried ? crossings::kBridgeTrafficFerry : crossings::kBridgeTrafficRaft;
+        if (goods < threshold * 0.75) continue;
+        const bool taught = goods < threshold && std::any_of(s.lives.begin(), s.lives.end(), [&](const GreatPerson &teacher) {
+            const auto age = teacher.age(s.season);
+            return teacher.calling == Society::bridgewright && age >= 16 && age < GreatPerson::lifetime &&
+                   s.group(teacher.group) && world.distance_km(teacher.cell, cell) <= crossings::kBridgeReachCells * cell_km;
+        });
+        if (goods >= threshold || taught) wanted.emplace_back(-goods, cell);
     }
     std::sort(wanted.begin(), wanted.end());
     int built = 0;
@@ -2209,6 +2324,8 @@ void build_bridges(Ctx &x) {
         e.cause = "Goods worth " + thousands(std::round(-neg_goods)) + " a year had to cross by " + (ferried ? "ferry" : "raft") +
                   ", taking " + thousands(std::round(was * 10.0) / 10.0) + " days each time, and " + who(x, builder->people) +
                   " had the labour and the timber to build.";
+        if (-neg_goods < (ferried ? crossings::kBridgeTrafficFerry : crossings::kBridgeTrafficRaft))
+            e.cause += " A bridgewright helped the builders make the crossing viable at this level of traffic.";
         e.effect = "The crossing takes hours now, so traders come this way rather than another.";
         e.next = "Roads and goods will gather here while the river keeps its course.";
         e.has_place = true;
@@ -2310,7 +2427,13 @@ void yearly_trade(Ctx &x) {
             if (g.people == p.id && world.land(g.cell).coast && g.population >= kMinBoatPeople &&
                 g.econ.timber_met >= kBoatMet && g.econ.fiber_met >= kBoatMet && (!port || g.population > port->population))
                 port = &g;
-        p.boat_years = port ? p.boat_years + 1.0 : std::max(0.0, p.boat_years - 1.0);
+        const bool taught = port && std::any_of(s.lives.begin(), s.lives.end(), [&](const GreatPerson &teacher) {
+            const auto age = teacher.age(s.season);
+            if (teacher.calling != Society::pilot || age < 16 || age >= GreatPerson::lifetime) return false;
+            const auto *home = s.group(teacher.group);
+            return home && home->people == p.id;
+        });
+        p.boat_years = port ? p.boat_years + (taught ? 2.0 : 1.0) : std::max(0.0, p.boat_years - 1.0);
         if (!port || p.boat_years < kBoatYears) continue;
         p.sail_since = x.now;
         auto from_where = [&](int k) {
@@ -2325,8 +2448,10 @@ void yearly_trade(Ctx &x) {
         e.kind = RecordKind::Trade;
         e.title = sentence(who(x, p.id)) + " sail out of sight of land";
         e.text = "At " + port->place + " " + who(x, p.id) + " build boats that cross open water, with sails and rope.";
-        e.cause = "For " + thousands(kBoatYears) + " years they have had timber" + from_where(kTimber) + " and fiber" +
-                  from_where(kFiber) + " for rope and sails at a coast they fish.";
+        e.cause = taught ? "A pilot helped them practise with seaworthy boats, using timber" + from_where(kTimber) +
+                              " and fiber" + from_where(kFiber) + "." :
+                  "For " + thousands(kBoatYears) + " years they have had timber" + from_where(kTimber) + " and fiber" +
+                      from_where(kFiber) + " for rope and sails at a coast they fish.";
         e.effect = "The sea is a road for them now: goods go by boat to villages they know across the water, losing little on the way.";
         e.next = "Their boats need timber and fiber to be kept; storms close the sea some years.";
         e.has_place = true;

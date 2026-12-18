@@ -220,6 +220,8 @@ struct TradeLink {
     // Capabilities You Can See: how fully both ends cart their loads (the
     // wheel), 0 to 1. Not saved: worked out from the villages each season.
     float carts = 0.0f;
+    bool common_measure = false;    // working agreement for this season, derived
+    bool maintained_approach = false;  // joint bridge crews worked this link
     int32_t port_a = -1, port_b = -1;  // the coast cells where the sea part begins and ends
     std::vector<int32_t> path;       // its cells, from a's to b's
     std::vector<TravelMode> modes;  // one per edge, in the same order
@@ -243,6 +245,7 @@ struct Route {
     double sent = 0.0, arrived = 0.0;           // this year
     double sent_last = 0.0, arrived_last = 0.0; // the last full year
     double total = 0.0;              // all that ever arrived
+    double cargo_years = -1.0, cargo_sent = 0.0, cargo_arrived = 0.0;  // last actual season of deliveries
     uint32_t carried_bits = 0;       // the last 32 seasons: 1 where it carried
     int32_t record = -1;             // the record's entry for a sea route's first cargo (-2: told with another good)
     int32_t storm_record = -1;       // the record's entry for storms that closed it

@@ -74,7 +74,7 @@ The first-use log (`Society::first_uses`, saved) records each village's first us
 
 ## Great People
 
-The calling table in `acumen.cpp` still names the first four practices and the drying racks. This sprint leaves the hook [Challenges and Callings](challenges-and-callings-kickoff.md) needs:
+The calling table in `acumen.cpp` still names the first four practices and the drying racks. This sprint leaves the hook [Challenges and Callings](challenges-and-callings.md) needs:
 
 - `GroupCulture::teach(p, people)` teaches capability p and everything it rests on (bronze brings copper working and pottery). `acumen.cpp` now teaches through it, and nothing changes for the first five, which rest on nothing.
 - `culture::teachable(p)` lists what a calling may teach.
@@ -280,5 +280,5 @@ Each item says where to start.
 - **Smoke over kilns and forges.** The fires glow at night, but no smoke column is drawn. The eruption plume shader works in globe radii, so smoke at village scale needs its own small effect, probably in `places_view.gd` next to the craft yards.
 - **Boats that change with knowledge.** Sailing changes where boats go, not how they look; they keep the sprint 11 hulls (`trade_view.gd` `_boats`, `vehicles/` art). A hull per tradition would follow the pack-train pattern: `set_trade_pack_meshes` and the `pack` choice in `step_trade_traffic`.
 - **The remaining capabilities** from "Considered and dropped": writing and records, mills, aqueducts and harbour works. Each needs something in the economy or the land that it changes before it is worth adding (the brief's rule). The roadmap's "More capabilities to see" carries them.
-- **A Great People calling per capability.** The calling table in `acumen.cpp` still names only the first five practices. The hook is ready: `GroupCulture::teach(p, people)` brings a capability with what it rests on, and `culture::teachable(p)` lists what may be taught. The work belongs to [Challenges and Callings](challenges-and-callings-kickoff.md).
+- **A Great People calling per capability.** The calling table in `acumen.cpp` still names only the first five practices. The hook is ready: `GroupCulture::teach(p, people)` brings a capability with what it rests on, and `culture::teachable(p)` lists what may be taught. The work belongs to [Challenges and Callings](challenges-and-callings.md).
 - **The knowledge view's two extra layers** (sailing and bridges) have no village count in the legend, because "using now" covers only the fourteen capabilities (`hud.gd` `_knowledge_legend`).

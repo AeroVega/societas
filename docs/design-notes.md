@@ -60,6 +60,7 @@ People, groups, culture, trade and conflict are simulated in `sim/core/include/s
 - Practices, beliefs, speech and forms of rule develop through local experience and contact; there is no universal technology ladder.
 - Trouble comes from local conditions and the people's circumstances. Ground events use the deterministic schedule described in [Restless Ground](sprints/restless-ground.md).
 - A kept promise or a successful 25-year watch earns 2 Acumen. Beating both Third Path forecasts earns 1. A birth costs 2 and a rite costs 1. Older saves start with zero Acumen and retain their existing challenges.
+- A peace council may end a single existing war once both peoples are weary. It costs 8 Acumen and follows the ordinary consequences of peace for borders, grievances and trade.
 - **Mana comes from their history.** Moments they would remember: the first harvest, the first village by a river, the first to settle beyond the homeland, a thousand people and more, hard times lived through, a generation without hunger. Never enough to fix everything. Since [Powers That Grow](sprints/powers-that-grow.md) (Dec 15, 2026) the moments run on with the world (each order of magnitude of people to 100 million, the first town, city and great city, each new land of continental size reached), and a yearly income follows the scoreboard: how many people the world holds, how well its poorest tenth eat and how secure food has been. Suffering never pays.
 - **The scoreboard measures this people.** Population is everyone; prosperity of the poorest is the food the worst-off place has for the year ahead; happiness is how secure food has been over the last five years. Planetary conditions keep their own names.
 
@@ -122,7 +123,7 @@ A few rest on others (copper working and iron working on pottery's kilns, bronze
 
 Each capability changes a number the simulation uses, and each shows on the land or the globe. The design keeps both small. An effect is a share of a quantity that already exists (spoilage, timber need, travel cost, muster, wall strength, field area). A signal reuses a model, a material or a texture channel the views already draw.
 
-The hook for Great People callings: a calling for capability p teaches through `GroupCulture::teach(p, people)`. That call brings p and everything it rests on, and the culture's own fit and gate decide where the lesson is put to use. `culture::teachable(p)` lists what can be taught. The calling table in `acumen.cpp` still names the first four practices and the drying racks. [Challenges and Callings](sprints/challenges-and-callings-kickoff.md) adds a calling per capability.
+The Great People callings for practices teach through `GroupCulture::teach(p, people)`. That call brings p and everything it rests on, and the culture's own fit and gate decide where the lesson is put to use. `culture::teachable(p)` lists the fourteen practices. The pilot and bridgewright support the existing sailing and crossing systems. [Challenges and Callings](sprints/challenges-and-callings.md)
 
 ## Steering: nudge toward a living planet
 
