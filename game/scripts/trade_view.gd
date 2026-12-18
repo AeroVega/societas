@@ -625,6 +625,23 @@ func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
 			if not gd.is_empty():
 				groups[gid] = gd
 	var tip := route_info(p, groups, so)
+	if so.get("trade_lens", false):
+		var manifests: Array[Dictionary] = []
+		for r in p.get("routes", []):
+			var cargo: Dictionary = main.sim.get_trade_manifest(r.id)
+			if not cargo.is_empty():
+				cargo["good"] = r.good
+				manifests.append(cargo)
+		manifests.sort_custom(func(x, y): return x.years > y.years)
+		if not manifests.is_empty():
+			var cargo := manifests[0]
+			var goods: PackedStringArray = so.goods
+			tip.lines.append("Last %s cargo · year %d" % [goods[cargo.good], Game.part2_year(cargo.years)])
+			tip.lines.append(" → ".join(cargo.stops))
+			tip.lines.append("%.1f sent · %.1f arrived · %.1f lost" % [
+				cargo.sent, cargo.arrived, maxf(0.0, cargo.sent - cargo.arrived)])
+		else:
+			tip.lines.append("The trade lens has no cargo record for this route yet.")
 	var lit: Color = SEA if p.get("has_wet", false) and p["open"] else (GOOD_COLOURS[clampi(int(p["main_good"]), 0, GOOD_COLOURS.size() - 1)] if p["open"] else CLOSED)
 	tip["focus"] = {"path": p["points"], "colour": Color(lit.lerp(Color.WHITE, 0.3), 0.95), "width_km": 1.2 if view.zoom_band() == 0 else 2.6}
 	return tip

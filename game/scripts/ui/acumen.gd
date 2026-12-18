@@ -2,8 +2,56 @@
 extends VBoxContainer
 
 const NAMES := ["Keeper of grain", "River engineer", "Maker of ploughs", "Lean years", "Guest right",
-	"Council speaker", "River oracle", "Fish curer", "Interpreters", "Reconciliation"]
-const BIRTHS := [0, 1, 2, 5, 6, 7]
+	"Council speaker", "River oracle", "Fish curer", "Interpreters", "Reconciliation",
+	"Potter", "Weaver", "Coppersmith", "Bronze founder", "Ironworker", "Wheelwright",
+	"Road surveyor", "Mason", "Terrace builder", "Palisade builder", "Reserve charter", "Trade lens",
+	"Pilot of the open sea", "Bridgewright", "Harvest feast", "Market truce", "Trade fair",
+	"Census roll", "River watcher", "Longer forecast", "Seismograph", "Flood stair", "Stone circle of seasons",
+	"Beacon on the point", "Bridge of names", "The house of shared grain", "Pilgrimage", "Alliance by marriage",
+	"Seed fleet", "Joint water council", "Common harbour", "Return of the tide charts", "Refuge compact",
+	"Orchard keeper", "Keeper of weights", "Names of the dead", "Seed exchange", "Sacred grove",
+	"Spring inspection", "Mutual aid at the bridge", "Settlement atlas"]
+const BIRTHS := [0, 1, 2, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 22, 23]
+const PRACTICES := [0, 1, 2, -1, -1, -1, -1, 4, -1, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 3]
+const RESERVE_CHARTER := 20
+const TRADE_LENS := 21
+const PILOT := 22
+const BRIDGEWRIGHT := 23
+const HARVEST_FEAST := 24
+const CENSUS_ROLL := 27
+const SEISMOGRAPH := 30
+const FLOOD_STAIR := 31
+const SETTLEMENT_ATLAS := 50
+const PEACE_COUNCIL := 51
+const PROJECT_EFFECTS := [
+	"Serve real grain at a feast and bring nearby traders together.",
+	"Pause raids between two trading peoples for four years. A war ends the agreement.",
+	"Convene a fair and build familiarity if at least two cargoes make the gathering possible.",
+	"Open Census in the Ledger to compare population and reserves at the latest count.",
+	"Watch for high or low water in the gauge's downstream districts.",
+	"See up to sixteen seasons in Carry the Flame. The later seasons depend on today's assumptions.",
+	"Observe faults and volcanoes within 400 km of the station. Check the Record for changes in unrest.",
+	"Build a lasting flood landmark and record later high water at its stairs.",
+	"Build an observatory. Its keepers enter each year's harvest in the Record.",
+	"Raise a harbour beacon. Keepers set aside timber in years when ships actually call.",
+	"Two trading peoples dedicate a real crossing and keep both communities in its history.",
+	"Raise a public granary and begin a generation of grain sharing among its connected settlements.",
+	"Send a recurring party with its own provisions to a sacred place on a working route.",
+	"Families hold visits and strengthen reciprocal hospitality while the routes stay open.",
+	"Carry seed grain by sea. The receiving community may grow the crop where the land fits.",
+	"Two communities use real timber to maintain the canals they already know.",
+	"Build and maintain a shared landing on an active sea passage.",
+	"Send pilots with supplies on a real sailing link and share practical knowledge with its other shore.",
+	"Send grain to a community that recently had to leave its home, through a working route.",
+	"Train growers to select a local strain. Their planting stock can spread with trade.",
+	"Teach two trading places a common measure to reduce packing and handling losses.",
+	"Raise a memorial to an event in the Record and let later elders retell it.",
+	"Let two farms exchange real seed at harvest where the plants suit both fields.",
+	"Protect a stand at a place the people hold sacred. The village cuts less timber there.",
+	"Give crews timber to maintain canals at the start of the growing year.",
+	"Both partners supply timber for the bridge approaches, reducing overland cargo losses while the crews keep working.",
+	"Save a survey, then compare settlement names, roads, coast and ruins in the Atlas tab.",
+]
 const EFFECTS := [
 	"Raise granaries. Settled farmers can store 30% more grain and lose less to spoilage.",
 	"Build canals and banks. River farms gain land and can avert up to 55% of losses from floods and low water.",
@@ -21,6 +69,8 @@ const MODELS := [preload("res://assets/art/acumen/harvest.glb"),
 var main: Node
 var _group := -1
 var _choice := OptionButton.new()
+var _council := OptionButton.new()
+var _wars: Array[Dictionary] = []
 var _target := UiTheme.note("")
 var _effects := UiTheme.note("")
 var _terms := UiTheme.note("")
@@ -75,9 +125,13 @@ func setup(game: Node) -> void:
 	_target.add_theme_color_override("font_color", UiTheme.TEXT)
 	add_child(_target)
 	for i in NAMES.size():
-		_choice.add_item(("Birth  ·  " if i in BIRTHS else "Envoys  ·  " if i >= 8 else "Rite  ·  ") + NAMES[i])
+		_choice.add_item(("Birth  ·  " if i in BIRTHS else "Envoys  ·  " if _is_envoy(i) else "Rite  ·  " if i < 8 else "") + NAMES[i])
+	_choice.add_item("Envoys  ·  Peace council")
 	_choice.item_selected.connect(func(_i): refresh(main.state.society))
 	add_child(_choice)
+	_council.item_selected.connect(func(_i): _council_terms(main.state.society))
+	_council.hide()
+	add_child(_council)
 	_find = UiTheme.button("Find a community", _find_home)
 	add_child(_find)
 	add_child(_effects)
@@ -145,7 +199,16 @@ func _visit() -> void:
 
 
 func _apply() -> void:
-	main.sim.inspire(_group, _choice.selected)
+	if _choice.selected == PEACE_COUNCIL:
+		if _council.selected < 0:
+			return
+		main.sim.hold_peace_council(_wars[_council.selected].war_record)
+	elif _choice.selected == TRADE_LENS:
+		main.sim.inspire(-1, TRADE_LENS)
+	elif (_choice.selected >= CENSUS_ROLL and _choice.selected < SEISMOGRAPH) or _choice.selected == SETTLEMENT_ATLAS:
+		main.sim.inspire(-1, _choice.selected)
+	else:
+		main.sim.inspire(_group, _choice.selected)
 	_spend.disabled = true
 	_key.clear()
 
@@ -157,7 +220,13 @@ static func _in_use(g: Dictionary, action: int) -> bool:
 		return g.council
 	if action == 6:
 		return bool(g.beliefs & 1)
-	return bool(g.practices & (1 << (4 if action == 7 else action)))
+	if action == PILOT:
+		return g.get("sailing", false)
+	return action < PRACTICES.size() and PRACTICES[action] >= 0 and bool(g.practices & (1 << PRACTICES[action]))
+
+
+static func _is_envoy(action: int) -> bool:
+	return action == 8 or action == 9
 
 
 static func _fits(g: Dictionary, action: int) -> bool:
@@ -165,7 +234,11 @@ static func _fits(g: Dictionary, action: int) -> bool:
 		return g.home == 3 and (g.on_river or g.fishing_water)
 	if action in [0, 1, 2]:
 		return g.farming and g.home == 3 and (action != 1 or g.on_river)
-	return true
+	if action == PILOT:
+		return g.fishing_water
+	if action == BRIDGEWRIGHT:
+		return g.home == 3 and g.on_river
+	return action < 10 or g.home == 3
 
 
 # Cycle through homes that could benefit today. A future village is still a valid
@@ -173,6 +246,43 @@ static func _fits(g: Dictionary, action: int) -> bool:
 func _find_home() -> void:
 	var so: Dictionary = main.state.society
 	var action := _choice.selected
+	if action == SEISMOGRAPH:
+		var station: Dictionary = main.sim.get_acumen_project(_group, action)
+		if station.has("station"):
+			main.show_problem(station.station)
+		return
+	if (action >= HARVEST_FEAST and action < CENSUS_ROLL) or (action >= FLOOD_STAIR and action < PEACE_COUNCIL):
+		for g in main.groups():
+			if g.home == 3 and main.sim.get_acumen_project(g.id, action).available:
+				select_home(g.id)
+				return
+		main.ui.flash("No community is ready for this project this season")
+		return
+	if action == RESERVE_CHARTER:
+		for g in main.groups():
+			if _in_use(g, 0) and main.sim.get_reserve_charter(g.id).available:
+				select_home(g.id)
+				return
+		main.ui.flash("No connected granary settlements are ready to charter")
+		return
+	if action == PEACE_COUNCIL:
+		var ready := {}
+		for link in so.contacts:
+			if link.council_ready:
+				ready[link.a] = true
+				ready[link.b] = true
+		for g in main.groups():
+			if ready.has(g.people):
+				select_home(g.id)
+				for index in _wars.size():
+					if _wars[index].council_ready:
+						_council.select(index)
+						_council_terms(so)
+						main.show_problem(_wars[index].war_place)
+						break
+				return
+		main.ui.flash("No war here can end through a council this season")
+		return
 	var sites := []
 	for g in main.groups():
 		if not (int(g.inspire) & (1 << action)):
@@ -191,7 +301,7 @@ func _audience(so: Dictionary, home: Dictionary, choice: int) -> String:
 	if home.is_empty():
 		return ""
 	var partners := {}
-	if choice >= 8:
+	if _is_envoy(choice):
 		for link in so.contacts:
 			if home.people in [link.a, link.b] and (link.missions & (1 << choice)):
 				partners[link.a if link.b == home.people else link.b] = true
@@ -200,7 +310,7 @@ func _audience(so: Dictionary, home: Dictionary, choice: int) -> String:
 	var nearby := []
 	for g in main.groups():
 		var angle: float = home.direction.angle_to(g.direction)
-		if choice >= 8:
+		if _is_envoy(choice):
 			if not partners.has(g.people) and g.id != home.id:
 				continue
 		elif g.people != home.people and (choice not in BIRTHS or angle > so.teaching_angle):
@@ -212,12 +322,14 @@ func _audience(so: Dictionary, home: Dictionary, choice: int) -> String:
 		var label := "Birthplace" if g.id == home.id else ("Age 32" if g.people == home.people else "Age 52")
 		if choice in [5, 6] and g.people == home.people and g.id != home.id:
 			label = "Age 16"
-		if choice >= 8:
+		if _is_envoy(choice):
 			label = "Envoys" if g.id == home.id else "Partner"
 		elif choice not in BIRTHS:
 			label = "Gather here" if g.id == home.id else "Shares the rite"
 		elif _in_use(g, choice):
 			label += "  /  In use"
+		elif fit and choice >= 10:
+			label += "  /  Could learn"
 		elif fit:
 			label += "  /  Ready"
 		elif choice == 7:
@@ -225,17 +337,62 @@ func _audience(so: Dictionary, home: Dictionary, choice: int) -> String:
 		elif choice == 1 and not g.on_river:
 			label += "  /  No river"
 		else:
-			label += "  /  Needs fields"
+			label += "  /  Needs suitable ground" if choice >= 10 else "  /  Needs fields"
 		nearby.append({"id": g.id, "parent": home.id if g.id != home.id else -1,
 			"name": label, "chosen": g.id == home.id, "direction": main.society_view.village_site(g),
 			"lit": false, "lost": false, "risk": false, "angle": angle, "teaching": true})
 	nearby.sort_custom(func(a, b): return a.angle < b.angle)
 	map_points = nearby.slice(0, 12)
-	if choice >= 8:
+	if _is_envoy(choice):
 		return "One neighbouring people can take part." if partners.size() == 1 else "%d neighbouring peoples can take part." % partners.size()
 	if choice not in BIRTHS:
 		return "The rite reaches %d communities today." % reachable
-	return "Today, %d of %d communities in reach could take up this work." % [ready, reachable]
+	return "Today, %d of %d communities in reach could learn." % [ready, reachable]
+
+
+func _council_choices(so: Dictionary, home: Dictionary) -> void:
+	var previous := -1
+	if _council.selected >= 0:
+		previous = _wars[_council.selected].war_record
+	_council.clear()
+	_wars.clear()
+	if not home.is_empty():
+		var names := {}
+		for p in so.peoples:
+			names[p.id] = Part2Hud.people_name(p)
+		var selected := -1
+		for link in so.contacts:
+			if not link.war or home.people not in [link.a, link.b]:
+				continue
+			_wars.append(link)
+			_council.add_item("%s and %s" % [names.get(link.a, "People"), names.get(link.b, "People")])
+			if link.war_record == previous:
+				selected = _wars.size() - 1
+		if not _wars.is_empty():
+			_council.select(maxi(0, selected))
+	_council.visible = not _wars.is_empty()
+	_council_terms(so)
+
+
+func _council_terms(so: Dictionary) -> void:
+	var price: int = so.peace_council_cost
+	_spend.text = "Convene council  ·  %d Acumen" % price
+	_find.text = "Find a war ready for a council"
+	_find.show()
+	_find.disabled = false
+	_effects.text = "Both peoples must be weary. Peace leaves the land where it stands, and trade can return after a generation."
+	_spend.disabled = true
+	if _council.selected < 0:
+		_terms.text = "Choose a community whose people are at war."
+		return
+	var war: Dictionary = _wars[_council.selected]
+	if not war.council_ready:
+		_terms.text = "A council needs years of fighting and heavy losses on both sides."
+	elif so.acumen < price:
+		_terms.text = "Both sides are ready. You have %d of the %d Acumen needed." % [so.acumen, price]
+	else:
+		_terms.text = "Both sides are ready to lay down arms."
+		_spend.disabled = false
 
 
 func refresh(so: Dictionary) -> void:
@@ -245,27 +402,76 @@ func refresh(so: Dictionary) -> void:
 		return
 	_key = key
 	for j in _models.size():
-		_models[j].visible = j == [0, 1, 0, 2, 2, 2, 1, 1, 2, 2][i]
+		_models[j].visible = j == ([0, 1, 0, 2, 2, 2, 1, 1, 2, 2][i] if i < 10 else 2)
 	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var g := _current()
 	_target.text = "No community here. Browse for another home."
 	if not g.is_empty():
 		_target.text = "%s\n%s people  ·  %s  ·  %s stored" % [EonFilm._sentence(g.place),
 			Part2Hud.num(g.population), "Farming" if g.farming else "No fields", Part2Hud.months(g.stores_years)]
-	_effects.text = EFFECTS[i] + " " + _audience(so, g, i)
-	_find.text = "Find a peaceful contact" if i >= 8 else "Find a new audience"
-	_find.disabled = so.acumen < so.costs[i]
-	if i in [5, 6]:
-		_effects.text += "\nAt 16 they influence their whole people. At 32 they renew that work. At 52 they reach peoples within 600 km of their birthplace."
-	elif i in BIRTHS:
-		_effects.text += "\nAt 16 they teach at home, at 32 across their people, at 52 within 600 km of their birthplace. The map shows today's homes."
-	_spend.text = "%s  ·  %d Acumen" % ["Begin a life" if i in BIRTHS else "Send envoys" if i >= 8 else "Hold rite", so.costs[i]]
-	_spend.disabled = g.is_empty() or not (int(g.inspire) & (1 << i))
-	_terms.text = "Keep a promise or feed a generation for +%d Acumen. Beat both Third Path forecasts for +1." % so.acumen_reward
-	if so.acumen >= so.costs[i] and _spend.disabled and not g.is_empty():
-		_terms.text = "A Great Person already lives here." if i in BIRTHS else "This people already holds that belief."
-		if i >= 8:
-			_terms.text = "No peaceful neighbour needs this intervention."
+	if i == PEACE_COUNCIL:
+		map_points = []
+		_council_choices(so, g)
+	elif i >= HARVEST_FEAST:
+		map_points = []
+		_council.hide()
+		_find.visible = i < CENSUS_ROLL or (i >= FLOOD_STAIR and i < SETTLEMENT_ATLAS)
+		_find.text = "Find a community"
+		_find.disabled = so.acumen < so.costs[i]
+		_effects.text = PROJECT_EFFECTS[i - HARVEST_FEAST]
+		var plan: Dictionary = main.sim.get_acumen_project(_group, i)
+		_terms.text = plan.text
+		if i == SEISMOGRAPH and plan.has("station"):
+			_find.show()
+			_find.disabled = false
+			_find.text = "Visit station"
+			_terms.text = "No recent ground signals near the station." if plan.signals.is_empty() else "\n".join(plan.signals)
+		_spend.text = "%s  ·  %d Acumen" % [NAMES[i], so.costs[i]]
+		_spend.disabled = not plan.available
+	elif i == RESERVE_CHARTER or i == TRADE_LENS:
+		map_points = []
+		_council.hide()
+		_find.visible = i == RESERVE_CHARTER
+		_find.text = "Find connected granaries"
+		_find.disabled = so.acumen < so.costs[i]
+		_spend.text = "%s  ·  %d Acumen" % ["Charter reserves" if i == RESERVE_CHARTER else "Acquire trade lens", so.costs[i]]
+		if i == RESERVE_CHARTER:
+			var charter: Dictionary = main.sim.get_reserve_charter(_group)
+			_effects.text = "For a generation, connected granary settlements send spare grain after ordinary trade. Donors keep six months of food."
+			_spend.disabled = not charter.available
+			_terms.text = "Choose connected settlements with granaries and secure food." if charter.members.is_empty() else ", ".join(charter.members)
+			if charter.has("remaining"):
+				_terms.text += "\n%d seasons left on this charter." % charter.remaining
+		else:
+			_effects.text = "Inspect a trade route to see its last cargo, its intermediate stops, and what was lost on the way."
+			_terms.text = "The lens is ready. Select a route on the map." if so.trade_lens else ""
+			_spend.disabled = so.trade_lens or so.acumen < so.costs[i]
+	else:
+		_find.show()
+		_council.hide()
+		var effect: String = EFFECTS[i] if i < EFFECTS.size() else so.calling_effects[i]
+		if i == PILOT:
+			map_points = []
+			effect = "From age 16, the pilot helps their people practise sailing twice as fast at a port with timber and fibre."
+		elif i == BRIDGEWRIGHT:
+			map_points = []
+			effect = "From age 16, the bridgewright helps nearby river crossings justify construction with less traffic. The builders still need timber and labour."
+		else:
+			effect += " " + _audience(so, g, i)
+		_effects.text = effect
+		_find.text = "Find a peaceful contact" if _is_envoy(i) else "Find a new audience"
+		_find.disabled = so.acumen < so.costs[i]
+		if i in [5, 6]:
+			_effects.text += "\nAt 16 they influence their whole people. At 32 they renew that work. At 52 they reach peoples within 600 km of their birthplace."
+		elif i in BIRTHS and i != PILOT and i != BRIDGEWRIGHT:
+			_effects.text += "\nAt 16 they teach at home, at 32 across their people, at 52 within 600 km of their birthplace. The map shows today's homes."
+		_spend.text = "%s  ·  %d Acumen" % ["Begin a life" if i in BIRTHS else "Send envoys" if _is_envoy(i) else "Hold rite", so.costs[i]]
+		_spend.disabled = g.is_empty() or not (int(g.inspire) & (1 << i))
+		_terms.text = "Some challenges pay Acumen. Keep a promise or feed a generation for +%d. Beat both Third Path forecasts for +1." % so.acumen_reward
+		if so.acumen >= so.costs[i] and _spend.disabled and not g.is_empty():
+			_terms.text = "A Great Person already lives here." if i in BIRTHS else "This people already holds that belief."
+			if _is_envoy(i):
+				_terms.text = "No peaceful neighbour needs this intervention."
 	var using_now := {}
 	for action in BIRTHS:
 		using_now[action] = 0
@@ -290,5 +496,8 @@ func refresh(so: Dictionary) -> void:
 		row.add_child(UiTheme.button("Rename", main.rename_thing.bind({"kind": 4, "id": int(life.get("index", n)),
 			"where": life.direction, "name": String(life.name), "what": "%s, %s at %s" % [life.name, NAMES[life.calling].to_lower(), life.place]})))
 		_archive.add_child(row)
-		_archive.add_child(UiTheme.note("%s at %s. %d %s. %d communities show this tradition today." %
-			[NAMES[life.calling], life.place, life.taught, "gatherings" if life.calling in [5, 6] else "communities taught", using_now[life.calling]]))
+		if life.calling in [PILOT, BRIDGEWRIGHT]:
+			_archive.add_child(UiTheme.note("%s at %s. Active from age 16 to 72." % [NAMES[life.calling], life.place]))
+		else:
+			_archive.add_child(UiTheme.note("%s at %s. %d %s. %d communities show this tradition today." %
+				[NAMES[life.calling], life.place, life.taught, "gatherings" if life.calling in [5, 6] else "communities taught", using_now[life.calling]]))

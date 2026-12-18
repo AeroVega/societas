@@ -61,8 +61,11 @@ enum class CommandType : int32_t {
     Refuge = 36,  // Life ashore: shelter a wild kind (act), or leave the land alone (-1)
     HerdPassage = 37,  // late eons: shorten (-1), keep (0) or extend (1) a migration
     Glaciation = 38,  // cross the exposed shelf (1), or leave it alone (0)
+    PeaceCouncil = 39,  // act: the Record entry of the specific war
+    AcceptChallenge = 40,  // act: unique offer id
+    ObserveChallenge = 41, // act: watched cell, or -1 when the player looks away
 };
-constexpr int32_t kLastCommandType = 38;
+constexpr int32_t kLastCommandType = 41;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3, Range = 4, Rift = 5 };
 constexpr int32_t kLastPlateEdit = 5;

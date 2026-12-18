@@ -131,6 +131,8 @@ var _recurring_focus_ms := 0
 var _voice_key_seen := -1         # the chronicles' change key last read
 var _names_ms := 0
 var _voice_labels: Array = []     # [{label: Control, anchor: Vector3, until: msec}]
+var _landmark_labels: Dictionary = {}
+var _landmark_block: BoxMesh
 var _sight_list: Array = []       # Towns and Cities: the volcanoes, and the faults that broke, the pointer can name
 var _sight_points := PackedVector3Array()
 # Restless Ground: each volcano the peoples could know, a low cone on the
@@ -581,6 +583,7 @@ func sync(state: Dictionary) -> void:
 	if town_activity:
 		town_activity.sync(state)
 	_sync_land_marks(state)
+	_sync_landmark_labels(state)
 	_sync_ground(state)
 	_sync_old_sites(state)
 	_sync_voices(state)
@@ -2366,6 +2369,103 @@ func _fade_voices() -> void:
 # Lays the names and voices out on the screen over their places: hidden on
 # the far side of the globe, and never on top of one another (the bigger
 # people's name, and the newer voice, win).
+func _sync_landmark_labels(state: Dictionary) -> void:
+	var active := {}
+	var marks: Array = state.get("society", {}).get("landmarks", [])
+	var places_at := PackedVector3Array()
+	for mark in marks:
+		places_at.append(mark.direction)
+	var points := PackedVector3Array()
+	if not places_at.is_empty():
+		var known := _known()
+		points = main.sim.surface_points(known[0], known[1], places_at, _exaggeration(), main.region_view.close)
+	for i in marks.size():
+		var mark: Dictionary = marks[i]
+		var id: int = mark.record
+		active[id] = true
+		if not _landmark_labels.has(id):
+			var button := UiTheme.button("", func(): main.show_record_chain(id), true)
+			_overlay.add_child(button)
+			if _landmark_block == null:
+				_landmark_block = BoxMesh.new()
+				var stone := StandardMaterial3D.new()
+				stone.albedo_color = Color("b5a480")
+				stone.roughness = 0.94
+				_landmark_block.material = stone
+			_landmark_labels[id] = {"button": button}
+		var label: Dictionary = _landmark_labels[id]
+		var marker: Button = label.button
+		marker.text = "Ruins · " + String(mark.name) if mark.ruin else "◆ " + String(mark.name)
+		var at: Vector3 = points[i] if i < points.size() else mark.direction
+		label.direction = at
+		var key := Vector2i(int(mark.kind), int(mark.ruin))
+		if label.get("shape") != key:
+			if label.has("mesh"):
+				label.mesh.queue_free()
+			label.mesh = _landmark_body(key.x, mark.ruin)
+			label.shape = key
+			add_child(label.mesh)
+		var marker_mesh: Node3D = label.mesh
+		marker_mesh.transform = _disc_at(at, 0.044, 0.0)
+		marker_mesh.visible = main.region_view.close
+	for id in _landmark_labels.keys():
+		if not active.has(id):
+			_landmark_labels[id].button.queue_free()
+			_landmark_labels[id].mesh.queue_free()
+			_landmark_labels.erase(id)
+
+
+func _landmark_body(kind: int, ruin: bool) -> Node3D:
+	var body := Node3D.new()
+	var parts: Array[Vector3] = []
+	if ruin:
+		parts = [Vector3(-0.25, 0.14, 0.12), Vector3(0.2, 0.08, -0.15)]
+	else:
+		match kind:
+			0: # flood stair
+				for i in 4:
+					parts.append(Vector3(0, 0.13 + 0.13 * i, (i - 1.5) * 0.20))
+			1: # stone circle
+				for i in 8:
+					var angle := TAU * i / 8.0
+					parts.append(Vector3(cos(angle) * 0.43, 0.33, sin(angle) * 0.43))
+			2: # beacon tower
+				parts = [Vector3(0, 0.98, 0)]
+			3: # the paired crossing markers
+				parts = [Vector3(-0.45, 0.62, 0), Vector3(0.45, 0.62, 0)]
+			4: # public grain house
+				parts = [Vector3(-0.25, 0.57, 0), Vector3(0.25, 0.57, 0)]
+			14: # memorial stones
+				parts = [Vector3(-0.26, 0.40, 0), Vector3(0, 0.65, 0), Vector3(0.26, 0.40, 0)]
+			16: # protected trees
+				var crown := SphereMesh.new()
+				crown.radius = 0.19
+				crown.height = 0.43
+				crown.radial_segments = 8
+				crown.rings = 4
+				var leaves := StandardMaterial3D.new()
+				leaves.albedo_color = Color("435c38")
+				leaves.roughness = 1.0
+				crown.material = leaves
+				for at in [Vector3(-0.28, 0.47, 0.10), Vector3(0.25, 0.50, 0.13), Vector3(0.02, 0.53, -0.23)]:
+					var tree := MeshInstance3D.new()
+					tree.mesh = crown
+					tree.position = at
+					body.add_child(tree)
+					parts.append(Vector3(at.x, 0.42, at.z))
+			_: # shared landing
+				parts = [Vector3(0, 0.18, -0.35), Vector3(0, 0.18, 0.18)]
+	for part in parts:
+		var block := MeshInstance3D.new()
+		block.mesh = _landmark_block
+		block.position = Vector3(part.x, part.y * 0.5, part.z)
+		var broad := ruin or kind == 0 or kind == 4 or kind == 9
+		var thickness := 0.065 if kind == 16 else 0.19
+		block.scale = Vector3(0.43 if broad else thickness, part.y, 0.33 if broad else thickness)
+		body.add_child(block)
+	return body
+
+
 func _place_labels() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
@@ -2373,6 +2473,16 @@ func _place_labels() -> void:
 	var taken: Array[Rect2] = []
 	var screen := get_viewport().get_visible_rect()
 	_family.reserve_fire(cam, taken)
+	for place in _landmark_labels.values():
+		var landmark: Button = place.button
+		var point := _screen_point(cam, place.direction)
+		landmark.visible = main.rig.distance < 0.10 and screen.has_point(point)
+		if landmark.visible:
+			var size := landmark.get_combined_minimum_size()
+			var rect := Rect2(point - Vector2(size.x * 0.5, size.y + 36.0), size)
+			landmark.position = rect.position
+			landmark.size = size
+			taken.append(rect)
 	# Trouble is readable with or without settlement names.
 	# At a distance, nearby troubles merge into regional signs; close up, each place stands alone.
 	_update_trouble_clusters()

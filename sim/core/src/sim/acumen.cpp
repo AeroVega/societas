@@ -4,12 +4,16 @@
 
 namespace societas {
 namespace {
-constexpr int practices[] = {culture::kGranaries, culture::kCanals, culture::kPlough, -1, -1, -1, -1, culture::kDrying};
+constexpr int practices[] = {culture::kGranaries, culture::kCanals, culture::kPlough, -1, -1, -1, -1, culture::kDrying,
+    -1, -1, culture::kPottery, culture::kWeaving, culture::kCopperWork, culture::kBronze, culture::kIronWork,
+    culture::kWheel, culture::kRoads, culture::kMasonry, culture::kTerraces, culture::kPalisades};
 constexpr int speaker = 5, oracle = 6, curer = 7;
 std::string calling_work(int i) {
     if (i == speaker) return "the art of council";
     if (i == oracle) return "the rites of the river";
-    return culture::practice_name(practices[i]);
+    if (i == Society::pilot) return "open-water seamanship";
+    if (i == Society::bridgewright) return "the building of bridges";
+    return culture::practice_name(Society::calling_practice(i));
 }
 
 bool partner(const Contact &c, int people) {
@@ -26,6 +30,36 @@ std::string given_name(size_t n) {
 }
 }  // namespace
 
+int Society::calling_practice(int i) {
+    return i >= 0 && i < static_cast<int>(std::size(practices)) ? practices[i] : -1;
+}
+
+bool Society::charter_candidate(const Group &g) {
+    return !g.survival.mobile() && g.culture.uses(culture::kGranaries) && g.food_year >= 0.8;
+}
+
+std::vector<int32_t> Society::charter_members(int32_t id) const {
+    const auto *host = group(id);
+    if (!host || !charter_candidate(*host)) return {};
+    auto pledged = [&](int32_t member) {
+        return std::any_of(reserve_charters.begin(), reserve_charters.end(), [&](const ReserveCharter &charter) {
+            return season < charter.until && std::find(charter.members.begin(), charter.members.end(), member) != charter.members.end();
+        });
+    };
+    if (pledged(id)) return {};
+    std::vector<int32_t> members{id};
+    for (const auto &link : links) {
+        if (link.a != id && link.b != id) continue;
+        const auto *g = group(link.a == id ? link.b : link.a);
+        if (!g || g->people != host->people || !charter_candidate(*g) || pledged(g->id) ||
+            std::find(members.begin(), members.end(), g->id) != members.end()) continue;
+        members.push_back(g->id);
+        if (members.size() == 4) break;
+    }
+    if (members.size() < 2) return {};
+    return members;
+}
+
 int Society::envoy_options(const Contact &c) {
     if (!c.current || c.war) return 0;
     int mask = 0;
@@ -41,7 +75,10 @@ int Society::inspiration_options(const Group &g, const People *p, int missions) 
         auto it = lives.rbegin();
         for (; it != lives.rend() && it->age(season) < GreatPerson::lifetime; ++it)
             if (it->group == g.id) break;
-        if (it == lives.rend() || it->age(season) >= GreatPerson::lifetime) options = 7 | (1 << speaker) | (1 << oracle) | (1 << curer);
+        if (it == lives.rend() || it->age(season) >= GreatPerson::lifetime) {
+            for (int i = 0; i < Society::options; ++i)
+                if (is_birth(i) && acumen >= cost(i)) options |= 1 << i;
+        }
     }
     if (p && acumen >= cost(3))
         for (int i = 3; i < 5; ++i)
@@ -52,10 +89,13 @@ int Society::inspiration_options(const Group &g, const People *p, int missions) 
 
 bool Society::can_inspire(int id, int choice) const {
     if (choice < 0 || choice >= options) return false;
+    if (choice >= HarvestFeast) return acumen >= cost(choice) && plan_project(id, choice).ready;
+    if (choice == trade_lens_instrument) return !trade_lens && acumen >= cost(choice);
+    if (choice == reserve_charter) return acumen >= cost(choice) && reserve_charters.size() < 64 && !charter_members(id).empty();
     const auto *g = group(id);
     if (!g) return false;
     int missions = 0;
-    if (choice >= 8)
+    if (choice == 8 || choice == 9)
         for (const auto &c : contacts)
             if (partner(c, g->people)) missions |= envoy_options(c);
     return inspiration_options(*g, people_of(g->people), missions) & (1 << choice);
@@ -63,14 +103,33 @@ bool Society::can_inspire(int id, int choice) const {
 
 void Society::inspire(int id, int choice, const HexGrid &grid, double now) {
     if (!can_inspire(id, choice)) return;
-    const Group &g = *group(id);
+    if (choice >= HarvestFeast) {
+        begin_project(id, choice, grid, now);
+        return;
+    }
     acumen -= cost(choice);
     RecordEntry e;
     e.kind = RecordKind::Intervention;
     e.years = now;
+    e.cause = "You spent " + std::to_string(cost(choice)) + " Acumen.";
+    if (choice == trade_lens_instrument) {
+        trade_lens = true;
+        e.title = "The trade lens";
+        e.text = "You can now read the last cargo, its stops and its losses when you inspect a trade route.";
+        add(e);
+        return;
+    }
+    const Group &g = *group(id);
     e.has_place = true;
     e.place = grid.center(g.cell);
-    if (is_birth(choice)) {
+    if (choice == reserve_charter) {
+        auto members = charter_members(id);
+        e.title = "A reserve charter at " + g.place;
+        e.text = std::to_string(members.size()) + " settlements promise to send spare grain to one another for a generation. "
+                 "Each donor keeps at least six months of food.";
+        reserve_charters.push_back({season + 100, add(e).id, std::move(members)});
+        return;
+    } else if (is_birth(choice)) {
         lives.push_back({id, g.cell, choice, season, given_name(lives.size()), g.place});
         e.title = lives.back().name + " is born";
         e.text = "At " + g.place + ", a child will grow up to teach " +
@@ -102,7 +161,7 @@ void Society::remember(SocietyWorld &world, double now) {
         if ((season - v.born) % people::kSeasons) continue;
         const auto age = v.age(season);
         if (age != 16 && age != 32 && age != 52 && age != 72 && age != 100 && age != 500 && age != 1000) continue;
-        const int p = practices[v.calling];
+        const int p = calling_practice(v.calling);
         const Group *home = group(v.group);
         const bool teaching = age < GreatPerson::lifetime;
         RecordEntry e;
@@ -117,6 +176,7 @@ void Society::remember(SocietyWorld &world, double now) {
                 // First at home, then among their people, finally across borders near the birthplace.
                 if (g.id != v.group && !(age >= 32 && home && g.people == home->people) &&
                     !(age == 52 && world.distance_km(g.cell, v.cell) <= GreatPerson::reach_km)) continue;
+                if (v.calling == pilot || v.calling == bridgewright) continue;
                 if (p < 0) {
                     auto *people = people_of(g.people);
                     if (!people) continue;
@@ -135,12 +195,14 @@ void Society::remember(SocietyWorld &world, double now) {
                 const auto &land = world.land(g.cell);
                 const bool fits = v.calling == curer ? (land.river || land.coast || land.lake_shore) :
                                   g.way == Way::Farming && (p != culture::kCanals || land.river);
-                if (!g.survival.mobile() && fits && gc.use[p] < 1.0f) {
+                if (v.calling < 10 && !g.survival.mobile() && fits && gc.use[p] < 1.0f) {
                     gc.use[p] = 1.0f;
                     ++works;
                 }
             }
             // For society-wide teachings, count gatherings, including renewals.
+            if (age == 52 && pupils > 0 && home)
+                challenges.witness_event(challenges::Board::Lesson, home->id, v.cell, world);
             v.taught += pupils;
             e.title = v.name + " at " + std::to_string(age);
             const char *lesson[] = {
@@ -155,12 +217,18 @@ void Society::remember(SocietyWorld &world, double now) {
                      " new communities. " + std::to_string(works) + " put the work into full use.";
             if (v.calling == curer && works) e.text += " Fish hangs above the smoke, safe for the lean season.";
             else if (works) e.text += std::string(" ") + lesson[v.calling];
-            if (p < 0) {
+            if (v.calling == pilot || v.calling == bridgewright) {
+                e.text = v.calling == pilot ? "The pilot helps ports with timber and fibre learn open-water seamanship faster."
+                    : "The bridgewright helps nearby settlements plan crossings where traffic and materials can support one.";
+            } else if (p < 0) {
                 e.text = std::to_string(pupils) + (v.calling == speaker ?
                     " councils now pool labour for common works. Their authority depends on what they achieve." :
                     " peoples renew their river rites. Floods teach them to work together to protect their fields.");
             }
             if (!home) e.text += " The community of their childhood is gone.";
+        } else if (v.calling == pilot || v.calling == bridgewright) {
+            e.title = age == GreatPerson::lifetime ? v.name + " dies at 72" : "Remembering " + v.name;
+            e.text = "Born at " + v.place + ", " + v.name + " taught " + work + ".";
         } else {
             e.title = age == GreatPerson::lifetime ? v.name + " dies at 72" :
                       std::to_string(age) + " years since the birth of " + v.name;
@@ -192,7 +260,7 @@ void Society::save_lives(ByteWriter &w) const {
     }
 }
 
-bool Society::load_lives(ByteReader &r, int cells) {
+bool Society::load_lives(ByteReader &r, int cells, int calling_limit) {
     uint32_t count;
     if (!r.get(acumen) || acumen < 0 || acumen > 100000000 || !r.get(count) || count > max_lives) return false;
     lives.clear();
@@ -200,13 +268,50 @@ bool Society::load_lives(ByteReader &r, int cells) {
         GreatPerson v{};
         if (!r.get(v.group) || v.group < 0 || v.group >= next_group ||
             !r.get(v.cell) || v.cell < 0 || v.cell >= cells ||
-            !r.get(v.calling) || v.calling < 0 || v.calling >= options || !is_birth(v.calling) ||
+            !r.get(v.calling) || v.calling < 0 || v.calling >= calling_limit || !is_birth(v.calling) ||
             !r.get(v.born) || v.born < 0 || v.born > season || (i && v.born < lives.back().born) ||
             !r.get_string(v.place, 4096) || !r.get(v.taught) || v.taught < 0 ||
             v.taught > 3 * std::max(cells, 0)) return false;
         v.name = given_name(i);
         lives.push_back(v);
     }
+    return true;
+}
+
+void Society::save_acumen_works(ByteWriter &w) const {
+    w.put<uint8_t>(trade_lens);
+    w.put<uint32_t>(static_cast<uint32_t>(reserve_charters.size()));
+    for (const auto &charter : reserve_charters) {
+        w.put(charter.until);
+        w.put(charter.record);
+        detail::put_ids(w, charter.members);
+    }
+    for (const auto &route : routes) {
+        w.put(route.cargo_years);
+        w.put(route.cargo_sent);
+        w.put(route.cargo_arrived);
+    }
+}
+
+bool Society::load_acumen_works(ByteReader &r, bool before_people) {
+    uint32_t count = 0;
+    if (!detail::get_bool(r, trade_lens) || !r.get(count) || count > 64 || (before_people && (trade_lens || count))) return false;
+    reserve_charters.resize(count);
+    std::vector<int32_t> seen;
+    for (auto &charter : reserve_charters) {
+        if (!r.get(charter.until) || charter.until <= season || charter.until - season > 100 ||
+            !r.get(charter.record) || charter.record < 0 || charter.record >= next_record ||
+            !detail::get_ids(r, charter.members) || charter.members.size() < 2 || charter.members.size() > 4) return false;
+        for (int member : charter.members) {
+            if (member < 0 || member >= next_group || std::find(seen.begin(), seen.end(), member) != seen.end()) return false;
+            seen.push_back(member);
+        }
+    }
+    for (auto &route : routes)
+        if (!detail::get_finite(r, route.cargo_years) || route.cargo_years < -1.0 ||
+            !detail::get_finite(r, route.cargo_sent) || route.cargo_sent < 0.0 ||
+            !detail::get_finite(r, route.cargo_arrived) || route.cargo_arrived < 0.0 || route.cargo_arrived > route.cargo_sent)
+            return false;
     return true;
 }
 }  // namespace societas

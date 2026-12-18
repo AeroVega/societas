@@ -1207,13 +1207,14 @@ void yearly_breeding(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     const int max_units = static_cast<int>(living::kAdaptMax * living::kAdaptUnits);
-    const int rate = static_cast<int>(std::lround(living::kAdaptRate * living::kAdaptUnits));
+    const int base_rate = static_cast<int>(std::lround(living::kAdaptRate * living::kAdaptUnits));
     for (Group &g : s.groups) {
         if (g.population <= 0.0 || g.cell < 0) continue;
         const int used[3] = {g.way == Way::Farming ? g.crop : -1, g.way != Way::Foraging ? g.herd : -1, g.fibre};
         const double t = world.land(g.cell).temp_c;
         for (const int k : used) {
             if (k < 0) continue;
+            const int rate = k == g.crop && s.active_project(Society::OrchardKeeper, g.id) ? 2 * base_rate : base_rate;
             const living::Kind &kd = living::kind(k);
             int16_t &a = g.adapt[static_cast<size_t>(k)];
             const double c = static_cast<double>(a) / living::kAdaptUnits;

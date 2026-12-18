@@ -132,7 +132,13 @@ bool read_command(ByteReader &r, RecordedCommand &rc) {
         (!c.text.empty() && std::abs(length(c.brush.center) - 1.0) > 1e-5))) return false;
     if (t == CommandType::Climate && (!valid_turn(c.act) || c.speed_index < 2 ||
         c.speed_index > kLastWeatherTool || !(length(c.brush.center) >= 1e-9))) return false;
-    if (t == CommandType::Inspire && (c.act < 0 || c.speed_index < 0 || c.speed_index >= Society::options)) return false;
+    if (t == CommandType::Inspire && (c.act < -1 || (c.act < 0 && c.speed_index != Society::trade_lens_instrument &&
+        c.speed_index != Society::CensusRoll && c.speed_index != Society::RiverWatcher && c.speed_index != Society::LongerForecast &&
+        c.speed_index != Society::SettlementAtlas) ||
+        c.speed_index < 0 || c.speed_index >= Society::options)) return false;
+    if (t == CommandType::PeaceCouncil && c.act < 0) return false;
+    if (t == CommandType::AcceptChallenge && c.act < 0) return false;
+    if (t == CommandType::ObserveChallenge && c.act < -1) return false;
     if (t == CommandType::Promise && !Promises::valid(c.act)) return false;
     if (t == CommandType::Act && (c.act < 0 || c.act > kLastActKind)) return false;
     if (t == CommandType::SetAttention && !valid_attention(c.act)) return false;
@@ -530,6 +536,16 @@ bool Simulation::canonical(Command &c) const {
         case CommandType::Inspire:
             if (!locked() || !society_.can_inspire(c.act, c.speed_index)) return false;
             break;
+        case CommandType::PeaceCouncil:
+            if (!locked() || society_.peace_council_target(c.act) < 0) return false;
+            break;
+        case CommandType::AcceptChallenge:
+            if (!locked() || !society_.challenges.available(society_, c.act)) return false;
+            break;
+        case CommandType::ObserveChallenge:
+            if (!locked() || society_.challenges.active.id < 0 || !society_.challenges.active.witness() ||
+                c.act < -1 || c.act >= grid().cell_count() || c.act == society_.challenges.observed_cell) return false;
+            break;
         case CommandType::Promise:
             if (!locked() || society_.groups.empty() || !society_.promises.available(c.act)) return false;
             break;
@@ -567,6 +583,8 @@ void Simulation::apply(const Command &raw) {
     Command command = raw;
     if (!canonical(command)) return;
     const bool prev_run_to_event = society_.run_to_event;
+    const double prior_mana = society_.mana;
+    const int prior_acumen = society_.acumen;
     log_.push_back({tick_, command});
     switch (command.type) {
         case CommandType::Commit:
@@ -706,6 +724,15 @@ void Simulation::apply(const Command &raw) {
             society_.inspire(command.act, command.speed_index, grid(), era_years_);
             bump_eon_serial();
             break;
+        case CommandType::PeaceCouncil:
+            society_.hold_peace_council(command.act, society_world_, species_, era_years_);
+            break;
+        case CommandType::AcceptChallenge:
+            society_.challenges.accept(society_, society_world_, command.act, era_years_);
+            break;
+        case CommandType::ObserveChallenge:
+            society_.challenges.observed_cell = command.act;
+            return;  // no gameplay or view state changes until an event is observed
         case CommandType::Promise:
             society_.begin_promise(command.act, era_years_);
             bump_eon_serial();
@@ -806,6 +833,7 @@ void Simulation::apply(const Command &raw) {
             if (paused_) society_.run_to_event = false;
             break;
     }
+    if (society_.mana < prior_mana || society_.acumen < prior_acumen) society_.challenges.note_spending();
     if (locked() &&
         ((command.type != CommandType::SetSpeed && command.type != CommandType::SetPaused &&
           command.type != CommandType::SetEarthUnits && command.type != CommandType::SetDeveloperMode) ||
@@ -1294,7 +1322,14 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         // Version 33 on main used command 33 for following ledger entries.
         // Version 34 reserves it for Power and assigns Follow command 34.
         if (version == 33 && rc.command.type == CommandType::Power) rc.command.type = CommandType::Follow;
-        if ((version < 42 && rc.command.type == CommandType::Glaciation) ||
+        if ((version < 48 && rc.command.type == CommandType::Inspire && rc.command.speed_index >= Society::OrchardKeeper) ||
+            (version < 47 && (rc.command.type == CommandType::ObserveChallenge ||
+                              (rc.command.type == CommandType::Inspire && rc.command.speed_index >= Society::FloodStair))) ||
+            (version < 46 && rc.command.type == CommandType::Inspire && rc.command.speed_index >= Society::HarvestFeast) ||
+            (version < 45 && rc.command.type == CommandType::Inspire && rc.command.speed_index >= 10) ||
+            (version < 44 && rc.command.type == CommandType::AcceptChallenge) ||
+            (version < 43 && rc.command.type == CommandType::PeaceCouncil) ||
+            (version < 42 && rc.command.type == CommandType::Glaciation) ||
             (version < 41 && (rc.command.type == CommandType::HerdPassage || (rc.command.type == CommandType::Act && rc.command.act > 3) ||
                               (rc.command.type == CommandType::Plates && rc.command.act > 4))) ||
             (version < 40 && (rc.command.type == CommandType::Refuge ||
@@ -1368,6 +1403,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         climate_->freeze(species_.emerged_years, drivers(o));
         build_society_world();
         name_places(society_, config_.seed);  // a game from before the names: every place gets its own
+        if (version < 44) society_.challenges.refresh(society_, society_world_);
     }
     bump_eon_serial();
     bump_society_serial();

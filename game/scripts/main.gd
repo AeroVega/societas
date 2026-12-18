@@ -189,6 +189,7 @@ var rain_armed: bool:
 var rain_hover := Vector3.ZERO  # where the armed tool would fall (the pointer on the globe)
 var _preview_sent := Vector3.ZERO
 var _hover_override := Vector3.ZERO  # scripted runs aim the tool without a pointer (set_tool_target)
+var _witness_state := Vector3i(-1, -1, -2)
 var _preview_tool_sent := -2
 var society_view: SocietyView
 var _interrupt_seen := -1.0     # the last interrupt shown
@@ -1686,6 +1687,13 @@ func groups() -> Array:
 func _process(_delta: float) -> void:
 	if sim == null:
 		return
+	var watch: Dictionary = state.get("society", {}).get("challenges", {}).get("active", {})
+	if watch.get("witness", false) and rig != null and not state.get("busy", false):
+		var cell: int = sim.cell_at(rig.target) if rig.distance <= 0.06 else -1
+		var observation := Vector3i(int(state.get("planet_serial", 0)), int(watch.id), cell)
+		if observation != _witness_state:
+			_witness_state = observation
+			sim.observe_challenge(cell)
 	if _ui_pending:
 		# The frame after a snapshot's textures went up: the people on the
 		# land and the interface follow it (split so no frame does both; a

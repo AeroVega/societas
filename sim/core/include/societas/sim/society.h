@@ -1,4 +1,5 @@
 #pragma once
+#include "societas/sim/challenges.h"
 #include <array>
 #include <cstdint>
 #include <map>
@@ -625,16 +626,95 @@ struct GreatPerson {
 };
 
 struct Society {
+    struct ReserveCharter {
+        int64_t until = 0;
+        int32_t record = -1;
+        std::vector<int32_t> members;
+    };
+    std::vector<ReserveCharter> reserve_charters;
+    bool trade_lens = false;
+    static constexpr int reserve_charter = 20, trade_lens_instrument = 21, pilot = 22, bridgewright = 23;
+    enum ProjectKind {
+        HarvestFeast = 24, MarketTruce, TradeFair, CensusRoll, RiverWatcher, LongerForecast, Seismograph,
+        FloodStair, StoneCircle, Beacon, BridgeNames, SharedGrainHouse, Pilgrimage,
+        MarriageAlliance, SeedFleet, WaterCouncil, CommonHarbour, TideCharts, RefugeCompact,
+        OrchardKeeper, KeeperOfWeights, NamesOfDead, SeedExchange, SacredGrove, SpringInspection, BridgeAid, SettlementAtlas
+    };
+    struct AcumenProject {
+        int32_t kind = -1, site = -1, a = -1, b = -1, record = -1;
+        int64_t started = 0;
+        int32_t reading = 0;
+    };
+    struct CensusDistrict {
+        int32_t id = -1, cell = -1;
+        double population = 0.0, reserves = 0.0;
+        std::string name;
+    };
+    std::vector<AcumenProject> projects;
+    std::vector<CensusDistrict> census;
+    int64_t census_season = -1;
+    struct AtlasSite {
+        int32_t cell = -1;
+        uint8_t features = 0;  // settlement, road, coast, ruin
+        std::string name;
+    };
+    enum AtlasFeature : uint8_t { AtlasHome = 1, AtlasRoad = 2, AtlasCoast = 4, AtlasRuin = 8 };
+    std::vector<AtlasSite> atlas;
+    int64_t atlas_season = -1;
+    std::vector<AtlasSite> survey_atlas(const HexGrid &grid, const std::vector<float> &elevation) const;
+    void save_atlas(ByteWriter &w) const;
+    bool load_atlas(ByteReader &r, int cells);
+    struct ProjectPlan {
+        bool ready = false;
+        int32_t a = -1, b = -1;
+        std::string text;
+    };
+    const AcumenProject *project(int kind) const;
+    ProjectPlan plan_project(int32_t id, int kind) const;
+    static const char *project_name(int kind);
+    static bool landmark_kind(int kind);
+    ProjectPlan plan_work(int32_t id, int kind) const;
+    ProjectPlan plan_craft(int32_t id, int kind) const;
+    bool season_craft(AcumenProject &p, SocietyWorld &world, double now, bool harvest, Species *species);
+    bool active_project(int kind, int32_t group) const;
+    bool common_measure(int32_t a, int32_t b) const;
+    bool season_work(AcumenProject &p, SocietyWorld &world, double now, bool harvest, Species *species);
+    void begin_project(int32_t id, int kind, const HexGrid &grid, double now);
+    bool market_truce(int32_t a, int32_t b) const;
+    void survey_districts();
+    void season_projects(SocietyWorld &world, double now, bool harvest, Species *species = nullptr);
+    void save_projects(ByteWriter &w) const;
+    bool load_projects(ByteReader &r, int cells, bool before_people, uint32_t version);
+    challenges::Board challenges;
     int32_t acumen = 0;
     std::vector<GreatPerson> lives;
     static constexpr int reward = 2;
-    static constexpr int options = 10;
-    static constexpr bool is_birth(int i) { return (i >= 0 && i < 3) || (i >= 5 && i <= 7); }
-    static constexpr int cost(int i) { return is_birth(i) ? 2 : 1; }
+    static constexpr int options = SettlementAtlas + 1;
+    static constexpr bool is_birth(int i) {
+        return (i >= 0 && i < 3) || (i >= 5 && i <= 7) || (i >= 10 && i < 20) || i == pilot || i == bridgewright;
+    }
+    static constexpr int cost(int i) {
+        if (i == LongerForecast || i == SettlementAtlas) return 4;
+        if (i == StoneCircle || i == Beacon || i == MarriageAlliance || i == SeedFleet || i == WaterCouncil) return 4;
+        if (i == BridgeNames || i == SharedGrainHouse || i == CommonHarbour) return 5;
+        if (i == NamesOfDead || i == SeedExchange || i == SpringInspection) return 2;
+        if (i >= FloodStair) return 3;
+        if (i == reserve_charter || i == pilot || i == bridgewright || i == RiverWatcher || i == Seismograph) return 3;
+        return is_birth(i) || i == trade_lens_instrument || i == MarketTruce || i == TradeFair || i == CensusRoll ? 2 : 1;
+    }
+    static int calling_practice(int i);
+    static bool charter_candidate(const Group &g);
+    std::vector<int32_t> charter_members(int32_t group) const;
+    void save_acumen_works(ByteWriter &w) const;
+    bool load_acumen_works(ByteReader &r, bool before_people);
     static int envoy_options(const Contact &c);
     int inspiration_options(const Group &g, const People *p, int missions) const;
     bool can_inspire(int id, int choice) const;
     void inspire(int id, int choice, const HexGrid &grid, double now);
+    static constexpr int peace_council_cost = 8;
+    static bool ready_for_peace_council(const Contact &war);
+    int peace_council_target(int32_t war_record) const;
+    bool hold_peace_council(int32_t war_record, SocietyWorld &world, Species &species, double now);
     void remember(SocietyWorld &world, double now);
     void save_appendix(ByteWriter &w) const;
     void save_finds(ByteWriter &w) const;
@@ -644,7 +724,7 @@ struct Society {
     void save_reach(ByteWriter &w) const;
     bool load_reach(ByteReader &r, int cells);
     void save_lives(ByteWriter &w) const;
-    bool load_lives(ByteReader &r, int cells);
+    bool load_lives(ByteReader &r, int cells, int calling_limit = options);
     // Towns and Cities (save version 30): each group's name, rank, roles and footprint, and the
     // names the player gave regions, volcanoes and faults.
     NameBook names;

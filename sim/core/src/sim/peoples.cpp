@@ -559,6 +559,7 @@ void send_voyagers(Ctx &x) {
         g.last_split_years = x.now;
         take_cell(taken, best);
         Group &v = found_group(x, s.groups[i], best, voyages::kShare, x.now);
+        s.challenges.note_landfall(s.groups[i].id, v.id, first);
         v.last_pioneer_years = x.now;
         v.voyage_look_years = x.now + voyages::kPortCooldownYears;
         ++sent;
@@ -1387,13 +1388,13 @@ void begin_war(Ctx &x, Contact &c, const Shared &sh, int32_t pressed_people, con
     notify_event(x, std::move(ev));
 }
 
-void end_war(Ctx &x, Contact &c, const Shared &sh, const std::string &why) {
+void end_war(Ctx &x, Contact &c, int32_t shared_cells, const std::string &why) {
     Society &s = x.s;
     c.war = false;
     c.war_ended_years = x.now;
     c.last_raid_years = x.now;  // no trade for a generation after
     c.pressed_a = c.pressed_b = 0;
-    c.war_cells = static_cast<int32_t>(sh.cells.size());
+    c.war_cells = shared_cells;
     const double years = x.now - c.war_since;
     after_war(x, c);  // knowledge travels: what the war changed in how each side decides and what it remembers
     if (RecordEntry *open = s.entry(c.war_record)) {
@@ -1519,7 +1520,7 @@ void war_season(Ctx &x, Contact &c, const LandUse &lu) {
     if (sh.cells.empty() || fa.empty() || fb.empty()) {
         // One side no longer works the shared land.
         const bool a_holds = !fa.empty() && (fb.empty() || people_in(fa) >= people_in(fb));
-        end_war(x, c, sh, sentence(who(x, a_holds ? c.a : c.b)) + " hold the land; " + who(x, a_holds ? c.b : c.a) +
+        end_war(x, c, c.war_cells, sentence(who(x, a_holds ? c.a : c.b)) + " hold the land; " + who(x, a_holds ? c.b : c.a) +
                               " have left it");
         return;
     }
@@ -1560,9 +1561,9 @@ void war_season(Ctx &x, Contact &c, const LandUse &lu) {
         at_ease = at_ease && g->food_year >= war::kAtEase && g->hunger < war::kHungry && g->outlook_crowd < war::kCrowded;
     c.war_eased = at_ease ? c.war_eased + 1 : 0;
     if (c.war_eased >= war::kEasedSeasons)
-        end_war(x, c, sh, who(x, c.war_by) + " are at ease again: the hunger that drove them to it has passed");
+        end_war(x, c, c.war_cells, who(x, c.war_by) + " are at ease again: the hunger that drove them to it has passed");
     else if (c.war_seasons >= war::kMaxSeasons)
-        end_war(x, c, sh, "both sides are worn out, and the shared land is still shared");
+        end_war(x, c, c.war_cells, "both sides are worn out, and the shared land is still shared");
 }
 
 }  // namespace
@@ -1578,7 +1579,7 @@ void seasonal_contact(Ctx &x) {
         if (!c.current) {
             if (c.war) {
                 // Out of reach of each other: the war ends where it stands.
-                end_war(x, c, Shared{}, "they no longer reach each other");
+                end_war(x, c, 0, "they no longer reach each other");
             }
             continue;
         }
@@ -1592,7 +1593,7 @@ void seasonal_contact(Ctx &x) {
         if (ma.empty() || mb.empty()) continue;  // (a village left in a war: the market moves with the routes next year)
         // Sprint 11: the food that came between them this season came along the trade network.
         const double to_b = c.season_ab, to_a = c.season_ba;
-        if (c.cost <= peoples::kRaidCost) {
+        if (c.cost <= peoples::kRaidCost && !s.market_truce(c.a, c.b)) {
             raid_check(x, c, ma, mb, true, to_a);
             raid_check(x, c, mb, ma, false, to_b);
         }
@@ -1608,6 +1609,32 @@ void seasonal_contact(Ctx &x) {
 }
 
 }  // namespace detail
+
+bool Society::ready_for_peace_council(const Contact &c) {
+    constexpr double weary_loss = 0.10;
+    return c.war && c.current && c.war_record >= 0 && c.war_seasons >= 2 * war::kMaxSeasons / 3 &&
+           c.war_strength_a > 0.0 && c.war_strength_b > 0.0 &&
+           c.war_deaths_a >= weary_loss * c.war_strength_a && c.war_deaths_b >= weary_loss * c.war_strength_b;
+}
+
+int Society::peace_council_target(int32_t war_record) const {
+    if (war_record < 0 || acumen < peace_council_cost) return -1;
+    const auto it = std::find_if(contacts.begin(), contacts.end(), [war_record](const Contact &c) {
+        return c.war_record == war_record && ready_for_peace_council(c);
+    });
+    return it == contacts.end() ? -1 : static_cast<int>(it - contacts.begin());
+}
+
+bool Society::hold_peace_council(int32_t war_record, SocietyWorld &world, Species &species, double now) {
+    const int target = peace_council_target(war_record);
+    if (target < 0) return false;
+    Contact &c = contacts[target];
+    acumen -= peace_council_cost;
+    Ctx x{*this, world, species, {}, now};
+    end_war(x, c, c.war_cells, "both weary peoples agree to lay down arms at a council you convened for " +
+                              std::to_string(peace_council_cost) + " Acumen");
+    return true;
+}
 
 }  // namespace societas
 

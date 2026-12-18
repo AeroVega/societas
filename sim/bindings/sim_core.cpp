@@ -143,6 +143,7 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
         const auto found = missions.find(g.people);
         e[K.inspire] = so.inspiration_options(g, gp, found == missions.end() ? 0 : found->second);
         e[K.council] = gp && gp->culture.coordination >= core::culture::kEldersFrom;
+        e["sailing"] = gp && gp->sail_since >= 0.0;
         e[K.practices] = shown;
         e[K.stone] = static_cast<int64_t>(g.culture.stone);
         e[K.beliefs] = held;
@@ -494,6 +495,9 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("next_season"), &SimCore::next_season);
     ClassDB::bind_method(D_METHOD("climate", "tool", "direction", "turn"), &SimCore::climate);
     ClassDB::bind_method(D_METHOD("inspire", "group", "choice"), &SimCore::inspire);
+    ClassDB::bind_method(D_METHOD("hold_peace_council", "war_record"), &SimCore::hold_peace_council);
+    ClassDB::bind_method(D_METHOD("accept_challenge", "id"), &SimCore::accept_challenge);
+    ClassDB::bind_method(D_METHOD("observe_challenge", "cell"), &SimCore::observe_challenge);
     ClassDB::bind_method(D_METHOD("make_promise", "choice"), &SimCore::make_promise);
     ClassDB::bind_method(D_METHOD("reveal_salt", "direction"), &SimCore::reveal_salt);
     ClassDB::bind_method(D_METHOD("edit_plates", "edit", "from", "to", "rate_mm"), &SimCore::edit_plates);
@@ -534,6 +538,11 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_news_feed"), &SimCore::get_news_feed);
     ClassDB::bind_method(D_METHOD("get_scores"), &SimCore::get_scores);
     ClassDB::bind_method(D_METHOD("get_trade_routes", "min_carried", "with_closed"), &SimCore::get_trade_routes, DEFVAL(0.0), DEFVAL(true));
+    ClassDB::bind_method(D_METHOD("get_trade_manifest", "id"), &SimCore::get_trade_manifest);
+    ClassDB::bind_method(D_METHOD("get_reserve_charter", "id"), &SimCore::get_reserve_charter);
+    ClassDB::bind_method(D_METHOD("get_acumen_project", "group", "kind"), &SimCore::get_acumen_project);
+    ClassDB::bind_method(D_METHOD("get_census"), &SimCore::get_census);
+    ClassDB::bind_method(D_METHOD("get_atlas"), &SimCore::get_atlas);
     ClassDB::bind_method(D_METHOD("get_economy", "group"), &SimCore::get_economy);
     ClassDB::bind_method(D_METHOD("get_town_activity"), &SimCore::get_town_activity);
     ClassDB::bind_method(D_METHOD("get_culture", "people"), &SimCore::get_culture);
@@ -1168,12 +1177,15 @@ Array SimCore::flame_futures(const PackedByteArray &bytes, int32_t group) {
         double lowest = 1.0;
         std::string place;
         Array timeline;
-        for (int i = 0; i < core::Flame::horizon && s.flame.active(); ++i) {
+        const int horizon = s.project(core::Society::LongerForecast) ? 2 * core::Flame::horizon : core::Flame::horizon;
+        int trial_fed = 0;
+        for (int i = 0; i < horizon && s.flame.active(); ++i) {
             const int before = s.flame.fed;
             const auto homes = s.flame.branches.size();
             path->apply(core::Command::of(core::CommandType::NextSeason));
             Dictionary season;
             season["fed"] = s.flame.fed > before;
+            if (i < core::Flame::horizon && s.flame.fed > before) ++trial_fed;
             season["camp"] = s.flame.branches.size() > homes;
             // A new camp starts eating next season. The overall verdict remains
             // authoritative even if a hungry branch disappeared during this step.
@@ -1200,6 +1212,7 @@ Array SimCore::flame_futures(const PackedByteArray &bytes, int32_t group) {
         result["timeline"] = timeline;
         result["seasons"] = s.flame.elapsed - start;
         result["fed"] = s.flame.fed - fed;
+        result["trial_fed"] = trial_fed;
         result["lowest"] = lowest;
         result["place"] = String::utf8(place.c_str());
         result["branches"] = static_cast<int>(s.flame.branches.size());
@@ -1269,9 +1282,27 @@ void SimCore::inspire(int32_t group, int32_t choice) {
     runner_->push(c);
 }
 
+void SimCore::hold_peace_council(int32_t war_record) {
+    auto c = core::Command::of(core::CommandType::PeaceCouncil);
+    c.act = war_record;
+    runner_->push(c);
+}
+
 void SimCore::make_promise(int32_t choice) {
     core::Command c = core::Command::of(core::CommandType::Promise);
     c.act = choice;
+    runner_->push(c);
+}
+
+void SimCore::accept_challenge(int32_t id) {
+    auto c = core::Command::of(core::CommandType::AcceptChallenge);
+    c.act = id;
+    runner_->push(c);
+}
+
+void SimCore::observe_challenge(int32_t cell) {
+    auto c = core::Command::of(core::CommandType::ObserveChallenge);
+    c.act = cell;
     runner_->push(c);
 }
 
@@ -1806,6 +1837,136 @@ static Dictionary trade_route_dict(const core::Snapshot &s, const core::Route &r
 
 // Sprint 11: the routes goods take (open, and closed ones for a while), each with its cells and
 // which of them are sea.
+Dictionary SimCore::get_trade_manifest(int id) const {
+    const auto snap = current_snapshot();
+    const auto &so = snap->society;
+    if (!so.trade_lens) return {};
+    const auto route = std::find_if(so.routes.begin(), so.routes.end(), [id](const auto &r) { return id == r.id; });
+    if (route == so.routes.end() || route->cargo_years < 0.0) return {};
+    PackedStringArray stops;
+    for (int gid : route->hops) {
+        const auto *g = so.group(gid);
+        stops.push_back(g ? String::utf8((g->name.empty() ? g->place : g->name).c_str()) : String("a former settlement"));
+    }
+    Dictionary result;
+    result["years"] = route->cargo_years;
+    result["sent"] = route->cargo_sent;
+    result["arrived"] = route->cargo_arrived;
+    result["stops"] = stops;
+    return result;
+}
+
+Dictionary SimCore::get_acumen_project(int group, int kind) const {
+    const auto snap = current_snapshot();
+    const auto &so = snap->society;
+    const auto plan = so.plan_project(group, kind);
+    Dictionary d;
+    d["available"] = plan.ready && so.acumen >= core::Society::cost(kind);
+    d["text"] = String::utf8(plan.text.c_str());
+    if (kind == core::Society::StoneCircle && plan.ready && snap->grid) {
+        const auto *host = so.group(group);
+        const auto at = snap->grid->center(plan.a);
+        const bool sacred = host && std::any_of(so.myths.begin(), so.myths.end(), [&](const auto &m) {
+            return m.people == host->people && m.blessed &&
+                   std::acos(std::clamp(core::dot(at, m.place), -1.0, 1.0)) * snap->params.radius_km <= std::max(1.0, m.radius_km);
+        });
+        if (!sacred) {
+            d["available"] = false;
+            d["text"] = "Choose the settlement at the sacred site.";
+        }
+    }
+    if (kind == core::Society::Seismograph && snap->grid) {
+        if (const auto *p = so.project(kind)) {
+            d["station"] = to_godot(snap->grid->center(p->a));
+            PackedStringArray signals;
+            const auto at = snap->grid->center(p->a);
+            for (const auto &g : snap->ground_sights) {
+                if (std::acos(std::clamp(core::dot(at, g.at), -1.0, 1.0)) * snap->params.radius_km > 400.0) continue;
+                if (g.stirring || g.since_years >= 0.0)
+                    signals.push_back(String::utf8(g.name.c_str()) + (g.stirring ? " (stirring)" : " (previous event)"));
+            }
+            d["signals"] = signals;
+        }
+    }
+    return d;
+}
+
+Dictionary SimCore::get_census() const {
+    const auto snap = current_snapshot();
+    const auto &so = snap->society;
+    Dictionary d;
+    d["season"] = so.census_season;
+    d["count"] = static_cast<int64_t>(so.census.size());
+    if (so.census_season < 0 || !snap->grid) return d;
+    PackedStringArray names;
+    PackedFloat64Array population, reserves;
+    PackedVector3Array directions;
+    for (const auto &row : so.census) {
+        names.push_back(String::utf8(row.name.c_str()));
+        population.push_back(row.population);
+        reserves.push_back(row.reserves);
+        directions.push_back(to_godot(snap->grid->center(row.cell)));
+    }
+    d["name"] = names;
+    d["population"] = population;
+    d["reserves"] = reserves;
+    d["direction"] = directions;
+    return d;
+}
+
+Dictionary SimCore::get_atlas() const {
+    const auto snap = current_snapshot();
+    const auto &so = snap->society;
+    Dictionary result;
+    result["season"] = so.atlas_season;
+    if (so.atlas_season < 0 || !snap->grid) return result;
+    const auto survey = so.survey_atlas(*snap->grid, snap->elevation);
+    Array changed;
+    size_t i = 0, j = 0;
+    while (i < so.atlas.size() || j < survey.size()) {
+        const auto *past = i < so.atlas.size() ? &so.atlas[i] : nullptr;
+        const auto *now = j < survey.size() ? &survey[j] : nullptr;
+        if (past && now && past->cell < now->cell) now = nullptr;
+        if (past && now && now->cell < past->cell) past = nullptr;
+        if (past) ++i;
+        if (now) ++j;
+        if (past && now && past->features == now->features && past->name == now->name) continue;
+        Dictionary row;
+        const auto cell = past ? past->cell : now->cell;
+        row["before"] = past ? past->features : 0;
+        row["after"] = now ? now->features : 0;
+        row["before_name"] = past ? String::utf8(past->name.c_str()) : String();
+        row["after_name"] = now ? String::utf8(now->name.c_str()) : String();
+        row["direction"] = to_godot(snap->grid->center(cell));
+        row["cell"] = cell;
+        changed.push_back(row);
+    }
+    result["changes"] = changed;
+    result["surveyed"] = static_cast<int64_t>(so.atlas.size());
+    return result;
+}
+
+Dictionary SimCore::get_reserve_charter(int id) const {
+    const auto snap = current_snapshot();
+    const auto &so = snap->society;
+    Dictionary result;
+    auto members = so.charter_members(id);
+    result["available"] = so.can_inspire(id, core::Society::reserve_charter);
+    for (const auto &charter : so.reserve_charters) {
+        if (std::find(charter.members.begin(), charter.members.end(), id) == charter.members.end()) continue;
+        result["remaining"] = charter.until - so.season;
+        members = charter.members;
+        break;
+    }
+    PackedStringArray names;
+    for (int gid : members) {
+        const auto *g = so.group(gid);
+        if (g) names.push_back(String::utf8((g->name.empty() ? g->place : g->name).c_str()));
+    }
+    result["members"] = names;
+    return result;
+}
+
 Array SimCore::get_trade_routes(double min_carried, bool with_closed) const {
     Array routes;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
@@ -3399,9 +3560,33 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     society["teaching_angle"] = core::GreatPerson::reach_km / s.params.radius_km;
     society["acumen"] = so.acumen;
     society["acumen_reward"] = core::Society::reward;
-    Array costs, lives;
-    for (int i = 0; i < core::Society::options; ++i) costs.push_back(core::Society::cost(i));
+    Array costs, lives, effects;
+    for (int i = 0; i < core::Society::options; ++i) {
+        costs.push_back(core::Society::cost(i));
+        const int p = core::Society::calling_practice(i);
+        effects.push_back(p >= 0 ? core::culture::practice_does(p) : "");
+    }
     society["costs"] = costs;
+    society["calling_effects"] = effects;
+    society["trade_lens"] = so.trade_lens;
+    society["census_season"] = so.census_season;
+    society["atlas_season"] = so.atlas_season;
+    const auto *watcher = so.project(core::Society::RiverWatcher);
+    society["river_watcher"] = watcher ? watcher->reading : 0;
+    society["longer_forecast"] = so.project(core::Society::LongerForecast) != nullptr;
+    Array landmarks;
+    for (const auto &p : so.projects) {
+        if (!core::Society::landmark_kind(p.kind) || p.reading == 0 || !s.grid) continue;
+        Dictionary mark;
+        mark["record"] = p.record;
+        mark["name"] = core::Society::project_name(p.kind);
+        mark["kind"] = p.kind - core::Society::FloodStair;
+        mark["ruin"] = p.reading == 2;
+        mark["direction"] = to_godot(s.grid->center(p.a));
+        landmarks.push_back(mark);
+    }
+    society["landmarks"] = landmarks;
+    society["peace_council_cost"] = core::Society::peace_council_cost;
     for (const auto &v : so.lives) {
         Dictionary life;
         life["name"] = String::utf8(v.name.c_str());
@@ -3437,6 +3622,34 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     }
     vows["choices"] = choices;
     society["promises"] = vows;
+    const auto &board = so.challenges;
+    auto challenge = [&](const core::challenges::Offer &o) {
+        Dictionary item;
+        if (o.id < 0) return item;
+        item["id"] = o.id;
+        item["title"] = o.terms().title;
+        item["condition"] = o.terms().condition;
+        item["witness"] = o.witness();
+        item["target"] = String::utf8(o.target.c_str());
+        item["seasons"] = o.terms().seasons;
+        item["goal"] = o.terms().goal;
+        item["expires"] = std::max<int64_t>(0, o.expires - so.season);
+        item["mana"] = o.mana;
+        item["acumen"] = o.acumen;
+        const auto *g = so.group(o.a);
+        item["direction"] = to_godot(s.grid->center(g && !o.fixed_observation() ? g->cell : o.cell));
+        return item;
+    };
+    Dictionary challenges;
+    Array offers;
+    for (const auto &o : board.offers) offers.push_back(challenge(o));
+    challenges["offers"] = offers;
+    challenges["active"] = challenge(board.active);
+    challenges["last"] = challenge(board.last);
+    challenges["hits"] = board.hits;
+    challenges["elapsed"] = board.elapsed;
+    challenges["kept"] = board.kept;
+    society["challenges"] = challenges;
     const auto &fire = so.flame;
     Dictionary flame;
     flame["origin"] = fire.origin;
@@ -3763,6 +3976,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 e["traffic"] = std::max(c.carried_last, c.food_ab + c.food_ba);
                 // Sprint 9: war, and the shared land it is fought over (its outline).
                 e["war"] = c.war;
+                e["council_ready"] = core::Society::ready_for_peace_council(c);
                 e["war_since"] = c.war_since;
                 e["war_ended_years"] = c.war_ended_years;
                 e["war_seasons"] = c.war_seasons;

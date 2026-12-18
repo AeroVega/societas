@@ -251,6 +251,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
         h.provision = Provision::Stored;
         if (h.work >= kVillageWork) {
             h.home = Home::Village;
+            x.s.challenges.witness_event(challenges::Board::Hearth, g.id, g.cell, x.world);
             const std::string title = "A permanent village at " + g.place;
             record(x, g, RecordKind::Settled, title,
                    "Durable homes and a larger food store go up around the hearth.",
@@ -383,6 +384,27 @@ void survival_moves(Ctx &x) {
                                      ? std::max(0.0, stores - kPackYears) * (h.preserve ? 0.75 : 0.45) : 0.0;
         double best = stay + 0.035;
         int target = here;
+        auto pact = std::find_if(s.projects.begin(), s.projects.end(), [&](const auto &p) {
+            return p.kind == Society::RefugeCompact && p.a == g.id && p.reading == 0;
+        });
+        Group *host = pact == s.projects.end() ? nullptr : s.group(pact->site);
+        if (host && (host->survival.mobile() || host->population <= 0.0 || host->hunger > 0.1)) host = nullptr;
+        if (host && host->people != g.people) {
+            const int a = std::min(host->people, g.people), b = std::max(host->people, g.people);
+            if (std::none_of(s.contacts.begin(), s.contacts.end(), [&](const auto &c) {
+                    return c.a == a && c.b == b && c.current && !c.war &&
+                           x.now - c.last_raid_years >= peoples::kRaidYears;
+                })) host = nullptr;
+        }
+        const double aid = host ? std::max(0.0, std::min({g.population * 0.125, host->econ.stock[economy::kGrain],
+                                                       host->stores - 0.75 * host->population})) : 0.0;
+        auto offered_near = [&](int cell) {
+            if (aid <= 0.0) return false;
+            const auto &grid = world.grid();
+            for (int e = grid.neighbor_begin(host->cell); e < grid.neighbor_end(host->cell); ++e)
+                if (grid.neighbor(e) == cell) return true;
+            return false;
+        };
         Group traveller;
         traveller.population = g.population;
         traveller.survival.home = Home::Band;
@@ -399,13 +421,16 @@ void survival_moves(Ctx &x) {
             const double food = survival_gather(traveller, there, weather, sy, nullptr, herd) / g.population;
             const double score = food + std::min(stores, kPackYears) + can_cache + stored_at(g, cell) / g.population -
                                  0.25 * survival_need(traveller, there, weather, sy) - 0.26 * flood(there, weather) -
-                                 0.12 * cold(there, weather, sy) - 0.006 * world.searched_cost(cell);
+                                 0.12 * cold(there, weather, sy) - 0.006 * world.searched_cost(cell) +
+                                 (offered_near(cell) ? aid / g.population : 0.0);
             if (score > best) {
                 best = score;
                 target = cell;
             }
         }
         if (target == here) continue;
+        const bool welcomed = offered_near(target);
+        const double travel = welcomed ? world.searched_cost(target) : 0.0;
         const double recovered = stored_at(g, target);
         const std::string from = g.place;
         const bool had_camp = h.home == Home::Camp;
@@ -420,6 +445,29 @@ void survival_moves(Ctx &x) {
         }
         econ_take(g, excess - left, false);
         survival_relocate(x, g, target);
+        if (welcomed) {
+            double &grain = host->econ.stock[economy::kGrain];
+            host->econ.flow.imported_stock[economy::kGrain] *= (grain - aid) / grain;
+            grain -= aid;
+            host->stores -= aid;
+            host->econ.year.out[economy::kGrain] += aid;
+            g.econ.stock[economy::kGrain] += aid;
+            g.econ.flow.imported_stock[economy::kGrain] += aid;
+            g.econ.year.in[economy::kGrain] += aid;
+            g.stores += aid;
+            pact->reading = 1;
+            RecordEntry e;
+            e.kind = RecordKind::Moved;
+            e.years = x.now;
+            e.title = "The displaced find refuge";
+            e.text = "The band from " + from + " chose a camp near " + host->place + " after about " +
+                     mana_text(travel) + " days on foot. Its hosts provided " + mana_text(aid * 12.0) +
+                     " person-months of grain.";
+            e.cause_record = pact->record;
+            e.has_place = true;
+            e.place = world.grid().center(target);
+            s.add(e);
+        }
         taken.erase(here);
         taken.insert(target);
         if (left > 0.0)

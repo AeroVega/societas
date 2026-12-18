@@ -1534,6 +1534,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
         }
 
         TradeRouteSummary rs;
+        rs.id = r.id;
         rs.from = r.from;
         rs.to = r.to;
         rs.good = r.good;
@@ -2756,6 +2757,7 @@ Dictionary SimCore::hover_trade_route(const Vector2 &screen, const Transform3D &
     for (uint32_t ri = hp.route_begin; ri < hp.route_end; ++ri) {
         const TradeRouteSummary &r = data->routes[ri];
         Dictionary rd_entry;
+        rd_entry["id"] = r.id;
         rd_entry["from"] = r.from;
         rd_entry["to"] = r.to;
         rd_entry["good"] = r.good;
