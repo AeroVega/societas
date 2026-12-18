@@ -31,7 +31,8 @@
     "tris": [
      478,
      154
-    ]
+    ],
+    "waterside": false
    },
    "bathhouse": {
     "economy": "heal",
@@ -54,7 +55,8 @@
     "tris": [
      568,
      174
-    ]
+    ],
+    "waterside": false
    },
    "healer_hut": {
     "economy": "heal",
@@ -73,7 +75,8 @@
     "tris": [
      246,
      112
-    ]
+    ],
+    "waterside": false
    },
    "hospice": {
     "economy": "heal",
@@ -95,7 +98,8 @@
     "tris": [
      196,
      118
-    ]
+    ],
+    "waterside": false
    },
    "hospital": {
     "economy": "heal",
@@ -118,7 +122,8 @@
     "tris": [
      272,
      188
-    ]
+    ],
+    "waterside": false
    },
    "hot_spring": {
     "economy": "heal",
@@ -140,7 +145,8 @@
     "tris": [
      233,
      130
-    ]
+    ],
+    "waterside": false
    },
    "library": {
     "economy": "learn",
@@ -161,7 +167,8 @@
     "tris": [
      390,
      139
-    ]
+    ],
+    "waterside": false
    },
    "lighthouse": {
     "economy": "sea",
@@ -185,7 +192,8 @@
     "tris": [
      306,
      152
-    ]
+    ],
+    "waterside": false
    },
    "modern_hospital": {
     "economy": "heal",
@@ -206,7 +214,8 @@
     "tris": [
      168,
      126
-    ]
+    ],
+    "waterside": false
    },
    "observatory": {
     "economy": "learn",
@@ -229,7 +238,8 @@
     "tris": [
      182,
      100
-    ]
+    ],
+    "waterside": false
    },
    "school_modern": {
     "economy": "learn",
@@ -251,7 +261,8 @@
     "tris": [
      146,
      68
-    ]
+    ],
+    "waterside": false
    },
    "schoolhouse": {
     "economy": "learn",
@@ -273,7 +284,8 @@
     "tris": [
      124,
      64
-    ]
+    ],
+    "waterside": false
    },
    "sweat_lodge": {
     "economy": "heal",
@@ -294,7 +306,8 @@
     "tris": [
      364,
      68
-    ]
+    ],
+    "waterside": false
    },
    "university": {
     "economy": "learn",
@@ -316,7 +329,8 @@
     "tris": [
      592,
      208
-    ]
+    ],
+    "waterside": false
    }
   },
   "civic": {
@@ -339,7 +353,8 @@
     "tris": [
      1065,
      321
-    ]
+    ],
+    "waterside": false
    },
    "civic_centre": {
     "economy": "rule",
@@ -360,7 +375,8 @@
     "tris": [
      370,
      216
-    ]
+    ],
+    "waterside": false
    },
    "council_fire": {
     "economy": "rule",
@@ -383,7 +399,35 @@
     "tris": [
      502,
      166
-    ]
+    ],
+    "waterside": false
+   },
+   "council_longhouse": {
+    "economy": "rule",
+    "era": 2,
+    "landmark": true,
+    "materials": [
+     "mud",
+     "reed",
+     "boards",
+     "tile",
+     "bamboo",
+     "basalt",
+     "tar",
+     "logs"
+    ],
+    "purpose": "civic",
+    "size": [
+     20.0,
+     26.4,
+     13.6
+    ],
+    "style": "tropical",
+    "tris": [
+     552,
+     320
+    ],
+    "waterside": false
    },
    "courthouse": {
     "economy": "rule",
@@ -406,7 +450,8 @@
     "tris": [
      367,
      149
-    ]
+    ],
+    "waterside": false
    },
    "elders_lodge": {
     "economy": "rule",
@@ -425,7 +470,8 @@
     "tris": [
      264,
      109
-    ]
+    ],
+    "waterside": false
    },
    "guildhall": {
     "economy": "trade",
@@ -448,7 +494,8 @@
     "tris": [
      167,
      95
-    ]
+    ],
+    "waterside": false
    },
    "moorish_palace": {
     "economy": "rule",
@@ -471,7 +518,8 @@
     "tris": [
      1840,
      644
-    ]
+    ],
+    "waterside": false
    },
    "mud_palace": {
     "economy": "rule",
@@ -491,7 +539,8 @@
     "tris": [
      422,
      146
-    ]
+    ],
+    "waterside": false
    },
    "palace": {
     "economy": "rule",
@@ -515,7 +564,8 @@
     "tris": [
      1054,
      448
-    ]
+    ],
+    "waterside": false
    },
    "town_hall": {
     "economy": "rule",
@@ -538,7 +588,8 @@
     "tris": [
      414,
      236
-    ]
+    ],
+    "waterside": false
    }
   },
   "commerce": {
@@ -564,7 +615,8 @@
     "tris": [
      421,
      161
-    ]
+    ],
+    "waterside": false
    },
    "canal_warehouses": {
     "economy": "trade",
@@ -589,7 +641,8 @@
     "tris": [
      307,
      203
-    ]
+    ],
+    "waterside": true
    },
    "caravanserai": {
     "economy": "trade",
@@ -610,7 +663,8 @@
     "tris": [
      328,
      212
-    ]
+    ],
+    "waterside": false
    },
    "covered_bazaar": {
     "economy": "trade",
@@ -631,7 +685,8 @@
     "tris": [
      272,
      120
-    ]
+    ],
+    "waterside": false
    },
    "department_store": {
     "economy": "trade",
@@ -653,7 +708,8 @@
     "tris": [
      372,
      130
-    ]
+    ],
+    "waterside": false
    },
    "market_hall_iron": {
     "economy": "trade",
@@ -674,7 +730,8 @@
     "tris": [
      180,
      52
-    ]
+    ],
+    "waterside": false
    },
    "market_stalls": {
     "economy": "trade",
@@ -691,7 +748,8 @@
     "tris": [
      744,
      336
-    ]
+    ],
+    "waterside": false
    },
    "shopfront_row": {
     "economy": "trade",
@@ -712,7 +770,8 @@
     "tris": [
      222,
      174
-    ]
+    ],
+    "waterside": false
    },
    "shopping_centre": {
     "economy": "trade",
@@ -734,7 +793,8 @@
     "tris": [
      132,
      72
-    ]
+    ],
+    "waterside": false
    },
    "tavern": {
     "economy": "trade",
@@ -756,7 +816,8 @@
     "tris": [
      322,
      104
-    ]
+    ],
+    "waterside": false
    },
    "teahouse": {
     "economy": "trade",
@@ -778,7 +839,8 @@
     "tris": [
      326,
      182
-    ]
+    ],
+    "waterside": false
    },
    "trading_ground": {
     "economy": "trade",
@@ -803,7 +865,8 @@
     "tris": [
      458,
      172
-    ]
+    ],
+    "waterside": false
    },
    "trading_post": {
     "economy": "trade",
@@ -824,7 +887,8 @@
     "tris": [
      332,
      192
-    ]
+    ],
+    "waterside": false
    }
   },
   "culture": {
@@ -846,7 +910,33 @@
     "tris": [
      502,
      178
-    ]
+    ],
+    "waterside": false
+   },
+   "ball_court": {
+    "economy": "rule",
+    "era": 2,
+    "landmark": true,
+    "materials": [
+     "mud",
+     "reed",
+     "plaster",
+     "sandstone",
+     "basalt",
+     "tar"
+    ],
+    "purpose": "culture",
+    "size": [
+     17.0,
+     40.0,
+     7.7
+    ],
+    "style": "tropical",
+    "tris": [
+     390,
+     255
+    ],
+    "waterside": false
    },
    "dance_ground": {
     "economy": "faith",
@@ -868,7 +958,8 @@
     "tris": [
      484,
      110
-    ]
+    ],
+    "waterside": false
    },
    "museum": {
     "economy": "learn",
@@ -889,7 +980,8 @@
     "tris": [
      589,
      193
-    ]
+    ],
+    "waterside": false
    },
    "opera_house": {
     "economy": "trade",
@@ -911,7 +1003,8 @@
     "tris": [
      282,
      103
-    ]
+    ],
+    "waterside": false
    },
    "stadium": {
     "economy": "industry",
@@ -934,7 +1027,8 @@
     "tris": [
      464,
      258
-    ]
+    ],
+    "waterside": false
    },
    "timber_theatre": {
     "economy": "trade",
@@ -956,7 +1050,8 @@
     "tris": [
      386,
      162
-    ]
+    ],
+    "waterside": false
    }
   },
   "dwellings": {
@@ -978,7 +1073,8 @@
     "tris": [
      610,
      70
-    ]
+    ],
+    "waterside": false
    },
    "arcology": {
     "economy": "trade",
@@ -1000,7 +1096,8 @@
     "tris": [
      822,
      222
-    ]
+    ],
+    "waterside": false
    },
    "bark_lean_to": {
     "economy": "forage",
@@ -1019,7 +1116,8 @@
     "tris": [
      238,
      88
-    ]
+    ],
+    "waterside": false
    },
    "bark_longhouse": {
     "economy": "farm",
@@ -1039,7 +1137,8 @@
     "tris": [
      270,
      42
-    ]
+    ],
+    "waterside": false
    },
    "bark_wigwam": {
     "economy": "forage",
@@ -1059,7 +1158,8 @@
     "tris": [
      428,
      152
-    ]
+    ],
+    "waterside": false
    },
    "bone_hut": {
     "economy": "hunt",
@@ -1079,7 +1179,8 @@
     "tris": [
      458,
      218
-    ]
+    ],
+    "waterside": false
    },
    "brick_terrace": {
     "economy": "industry",
@@ -1099,7 +1200,8 @@
     "tris": [
      274,
      110
-    ]
+    ],
+    "waterside": false
    },
    "brush_shelter": {
     "economy": "forage",
@@ -1116,7 +1218,8 @@
     "tris": [
      222,
      154
-    ]
+    ],
+    "waterside": false
    },
    "cave_dwelling": {
     "economy": "hunt",
@@ -1136,7 +1239,8 @@
     "tris": [
      346,
      146
-    ]
+    ],
+    "waterside": false
    },
    "chalet": {
     "economy": "herd",
@@ -1157,7 +1261,8 @@
     "tris": [
      216,
      80
-    ]
+    ],
+    "waterside": false
    },
    "cliff_dwelling": {
     "economy": "farm",
@@ -1177,7 +1282,8 @@
     "tris": [
      186,
      166
-    ]
+    ],
+    "waterside": false
    },
    "cob_cottage": {
     "economy": "farm",
@@ -1196,7 +1302,8 @@
     "tris": [
      90,
      48
-    ]
+    ],
+    "waterside": false
    },
    "container_homes": {
     "economy": "trade",
@@ -1221,7 +1328,8 @@
     "tris": [
      86,
      64
-    ]
+    ],
+    "waterside": false
    },
    "courtyard_house": {
     "economy": "farm",
@@ -1241,7 +1349,8 @@
     "tris": [
      170,
      102
-    ]
+    ],
+    "waterside": false
    },
    "dugout": {
     "economy": "forage",
@@ -1261,7 +1370,8 @@
     "tris": [
      128,
      64
-    ]
+    ],
+    "waterside": false
    },
    "eco_tower": {
     "economy": "trade",
@@ -1283,7 +1393,8 @@
     "tris": [
      600,
      186
-    ]
+    ],
+    "waterside": false
    },
    "glass_tower": {
     "economy": "trade",
@@ -1304,7 +1415,8 @@
     "tris": [
      172,
      88
-    ]
+    ],
+    "waterside": false
    },
    "grass_huts": {
     "economy": "forage",
@@ -1324,7 +1436,8 @@
     "tris": [
      654,
      200
-    ]
+    ],
+    "waterside": false
    },
    "houseboat": {
     "economy": "fish",
@@ -1345,7 +1458,8 @@
     "tris": [
      108,
      46
-    ]
+    ],
+    "waterside": true
    },
    "insula": {
     "economy": "trade",
@@ -1367,7 +1481,8 @@
     "tris": [
      236,
      104
-    ]
+    ],
+    "waterside": false
    },
    "jettied_house": {
     "economy": "craft",
@@ -1388,7 +1503,8 @@
     "tris": [
      348,
      78
-    ]
+    ],
+    "waterside": false
    },
    "log_izba": {
     "economy": "farm",
@@ -1408,7 +1524,8 @@
     "tris": [
      287,
      66
-    ]
+    ],
+    "waterside": false
    },
    "manor": {
     "economy": "rule",
@@ -1430,7 +1547,8 @@
     "tris": [
      499,
      185
-    ]
+    ],
+    "waterside": false
    },
    "merchant_house": {
     "economy": "trade",
@@ -1450,7 +1568,8 @@
     "tris": [
      233,
      43
-    ]
+    ],
+    "waterside": false
    },
    "nomad_camp": {
     "economy": "herd",
@@ -1471,7 +1590,8 @@
     "tris": [
      380,
      120
-    ]
+    ],
+    "waterside": false
    },
    "pit_house": {
     "economy": "fish",
@@ -1491,7 +1611,8 @@
     "tris": [
      224,
      114
-    ]
+    ],
+    "waterside": false
    },
    "pueblo": {
     "economy": "farm",
@@ -1510,7 +1631,8 @@
     "tris": [
      422,
      74
-    ]
+    ],
+    "waterside": false
    },
    "reed_house": {
     "economy": "fish",
@@ -1530,7 +1652,8 @@
     "tris": [
      262,
      90
-    ]
+    ],
+    "waterside": false
    },
    "rock_shelter": {
     "economy": "hunt",
@@ -1551,7 +1674,8 @@
     "tris": [
      418,
      132
-    ]
+    ],
+    "waterside": false
    },
    "rorbu": {
     "economy": "fish",
@@ -1573,7 +1697,8 @@
     "tris": [
      178,
      94
-    ]
+    ],
+    "waterside": true
    },
    "shanty": {
     "economy": "industry",
@@ -1597,7 +1722,8 @@
     "tris": [
      152,
      72
-    ]
+    ],
+    "waterside": false
    },
    "skin_tent": {
     "economy": "fish",
@@ -1616,7 +1742,8 @@
     "tris": [
      251,
      59
-    ]
+    ],
+    "waterside": false
    },
    "snow_house": {
     "economy": "hunt",
@@ -1635,7 +1762,8 @@
     "tris": [
      226,
      53
-    ]
+    ],
+    "waterside": false
    },
    "sod_house": {
     "economy": "herd",
@@ -1656,7 +1784,8 @@
     "tris": [
      115,
      57
-    ]
+    ],
+    "waterside": false
    },
    "stilt_fisher": {
     "economy": "fish",
@@ -1675,7 +1804,8 @@
     "tris": [
      334,
      120
-    ]
+    ],
+    "waterside": false
    },
    "suburban_house": {
     "economy": "trade",
@@ -1698,7 +1828,8 @@
     "tris": [
      196,
      66
-    ]
+    ],
+    "waterside": false
    },
    "tenement": {
     "economy": "industry",
@@ -1721,7 +1852,8 @@
     "tris": [
      366,
      186
-    ]
+    ],
+    "waterside": false
    },
    "tipi_camp": {
     "economy": "hunt",
@@ -1743,7 +1875,8 @@
     "tris": [
      536,
      169
-    ]
+    ],
+    "waterside": false
    },
    "tower_house_mud": {
     "economy": "trade",
@@ -1763,7 +1896,8 @@
     "tris": [
      468,
      76
-    ]
+    ],
+    "waterside": false
    },
    "tree_house": {
     "economy": "forage",
@@ -1783,7 +1917,8 @@
     "tris": [
      290,
      106
-    ]
+    ],
+    "waterside": false
    },
    "trullo": {
     "economy": "farm",
@@ -1803,7 +1938,8 @@
     "tris": [
      252,
      172
-    ]
+    ],
+    "waterside": false
    },
    "tulou": {
     "economy": "farm",
@@ -1824,7 +1960,8 @@
     "tris": [
      394,
      202
-    ]
+    ],
+    "waterside": false
    },
    "whalebone_house": {
     "economy": "fish",
@@ -1845,7 +1982,8 @@
     "tris": [
      440,
      209
-    ]
+    ],
+    "waterside": false
    },
    "windbreak_camp": {
     "economy": "forage",
@@ -1862,7 +2000,8 @@
     "tris": [
      386,
      146
-    ]
+    ],
+    "waterside": false
    },
    "yurt": {
     "economy": "herd",
@@ -1883,7 +2022,8 @@
     "tris": [
      412,
      162
-    ]
+    ],
+    "waterside": false
    }
   },
   "faith": {
@@ -1907,7 +2047,8 @@
     "tris": [
      732,
      156
-    ]
+    ],
+    "waterside": false
    },
    "chapel": {
     "economy": "faith",
@@ -1929,7 +2070,8 @@
     "tris": [
      202,
      88
-    ]
+    ],
+    "waterside": false
    },
    "columned_temple": {
     "economy": "faith",
@@ -1950,7 +2092,8 @@
     "tris": [
      1276,
      184
-    ]
+    ],
+    "waterside": false
    },
    "domed_mosque": {
     "economy": "faith",
@@ -1973,7 +2116,8 @@
     "tris": [
      902,
      400
-    ]
+    ],
+    "waterside": false
    },
    "golden_temple": {
     "economy": "faith",
@@ -1995,7 +2139,8 @@
     "tris": [
      556,
      360
-    ]
+    ],
+    "waterside": false
    },
    "medicine_wheel": {
     "economy": "faith",
@@ -2012,7 +2157,8 @@
     "tris": [
      584,
      175
-    ]
+    ],
+    "waterside": false
    },
    "modern_church": {
     "economy": "faith",
@@ -2033,7 +2179,8 @@
     "tris": [
      42,
      42
-    ]
+    ],
+    "waterside": false
    },
    "monastery": {
     "economy": "faith",
@@ -2055,7 +2202,8 @@
     "tris": [
      812,
      245
-    ]
+    ],
+    "waterside": false
    },
    "onion_church": {
     "economy": "faith",
@@ -2078,7 +2226,8 @@
     "tris": [
      848,
      492
-    ]
+    ],
+    "waterside": false
    },
    "pagoda": {
     "economy": "faith",
@@ -2101,7 +2250,8 @@
     "tris": [
      564,
      228
-    ]
+    ],
+    "waterside": false
    },
    "painted_cave": {
     "economy": "faith",
@@ -2124,7 +2274,8 @@
     "tris": [
      278,
      164
-    ]
+    ],
+    "waterside": false
    },
    "rock_temple": {
     "economy": "faith",
@@ -2143,7 +2294,8 @@
     "tris": [
      499,
      181
-    ]
+    ],
+    "waterside": false
    },
    "sacred_tree": {
     "economy": "faith",
@@ -2163,7 +2315,8 @@
     "tris": [
      474,
      98
-    ]
+    ],
+    "waterside": false
    },
    "scaffold_burial": {
     "economy": "faith",
@@ -2182,7 +2335,8 @@
     "tris": [
      276,
      66
-    ]
+    ],
+    "waterside": false
    },
    "shikhara_temple": {
     "economy": "faith",
@@ -2202,7 +2356,8 @@
     "tris": [
      564,
      217
-    ]
+    ],
+    "waterside": false
    },
    "shinto_shrine": {
     "economy": "faith",
@@ -2225,7 +2380,8 @@
     "tris": [
      502,
      196
-    ]
+    ],
+    "waterside": false
    },
    "skull_shrine": {
     "economy": "faith",
@@ -2247,7 +2403,8 @@
     "tris": [
      358,
      196
-    ]
+    ],
+    "waterside": false
    },
    "standing_stones": {
     "economy": "faith",
@@ -2264,7 +2421,8 @@
     "tris": [
      450,
      242
-    ]
+    ],
+    "waterside": false
    },
    "stave_church": {
     "economy": "faith",
@@ -2284,7 +2442,8 @@
     "tris": [
      124,
      74
-    ]
+    ],
+    "waterside": false
    },
    "step_pyramid": {
     "economy": "faith",
@@ -2304,7 +2463,8 @@
     "tris": [
      128,
      88
-    ]
+    ],
+    "waterside": false
    },
    "stupa": {
     "economy": "faith",
@@ -2325,7 +2485,31 @@
     "tris": [
      756,
      320
-    ]
+    ],
+    "waterside": false
+   },
+   "terrace_sanctuary": {
+    "economy": "faith",
+    "era": 2,
+    "landmark": true,
+    "materials": [
+     "reed",
+     "turf",
+     "bamboo",
+     "basalt"
+    ],
+    "purpose": "faith",
+    "size": [
+     25.32,
+     24.58,
+     13.71
+    ],
+    "style": "tropical",
+    "tris": [
+     562,
+     276
+    ],
+    "waterside": false
    },
    "ziggurat": {
     "economy": "faith",
@@ -2347,7 +2531,8 @@
     "tris": [
      82,
      66
-    ]
+    ],
+    "waterside": false
    }
   },
   "farmsteads": {
@@ -2369,7 +2554,8 @@
     "tris": [
      422,
      163
-    ]
+    ],
+    "waterside": false
    },
    "apiary": {
     "economy": "farm",
@@ -2389,7 +2575,8 @@
     "tris": [
      462,
      102
-    ]
+    ],
+    "waterside": false
    },
    "biodome": {
     "economy": "farm",
@@ -2410,7 +2597,8 @@
     "tris": [
      414,
      66
-    ]
+    ],
+    "waterside": false
    },
    "cache_platform": {
     "economy": "hunt",
@@ -2430,7 +2618,8 @@
     "tris": [
      172,
      98
-    ]
+    ],
+    "waterside": false
    },
    "dairy_shed": {
     "economy": "herd",
@@ -2451,7 +2640,8 @@
     "tris": [
      284,
      210
-    ]
+    ],
+    "waterside": false
    },
    "dovecote": {
     "economy": "rule",
@@ -2472,7 +2662,8 @@
     "tris": [
      320,
      60
-    ]
+    ],
+    "waterside": false
    },
    "dutch_barn": {
     "economy": "farm",
@@ -2492,7 +2683,8 @@
     "tris": [
      198,
      138
-    ]
+    ],
+    "waterside": false
    },
    "earth_ovens": {
     "economy": "forage",
@@ -2513,7 +2705,8 @@
     "tris": [
      433,
      122
-    ]
+    ],
+    "waterside": false
    },
    "game_drive": {
     "economy": "hunt",
@@ -2530,7 +2723,8 @@
     "tris": [
      812,
      168
-    ]
+    ],
+    "waterside": false
    },
    "grain_pits": {
     "economy": "forage",
@@ -2549,7 +2743,8 @@
     "tris": [
      462,
      83
-    ]
+    ],
+    "waterside": false
    },
    "grain_silos": {
     "economy": "farm",
@@ -2568,7 +2763,8 @@
     "tris": [
      198,
      126
-    ]
+    ],
+    "waterside": false
    },
    "greenhouse": {
     "economy": "farm",
@@ -2590,7 +2786,8 @@
     "tris": [
      246,
      62
-    ]
+    ],
+    "waterside": false
    },
    "noria": {
     "economy": "farm",
@@ -2610,7 +2807,8 @@
     "tris": [
      516,
      140
-    ]
+    ],
+    "waterside": true
    },
    "oast_house": {
     "economy": "farm",
@@ -2631,7 +2829,8 @@
     "tris": [
      124,
      100
-    ]
+    ],
+    "waterside": false
    },
    "red_barn": {
     "economy": "farm",
@@ -2654,7 +2853,8 @@
     "tris": [
      254,
      94
-    ]
+    ],
+    "waterside": false
    },
    "shaduf": {
     "economy": "farm",
@@ -2674,7 +2874,8 @@
     "tris": [
      138,
      112
-    ]
+    ],
+    "waterside": true
    },
    "shell_midden": {
     "economy": "fish",
@@ -2695,7 +2896,8 @@
     "tris": [
      214,
      109
-    ]
+    ],
+    "waterside": false
    },
    "terraced_paddies": {
     "economy": "farm",
@@ -2716,7 +2918,8 @@
     "tris": [
      704,
      196
-    ]
+    ],
+    "waterside": false
    },
    "threshing_floor": {
     "economy": "farm",
@@ -2735,7 +2938,8 @@
     "tris": [
      164,
      94
-    ]
+    ],
+    "waterside": false
    },
    "tithe_barn": {
     "economy": "farm",
@@ -2755,7 +2959,8 @@
     "tris": [
      186,
      98
-    ]
+    ],
+    "waterside": false
    },
    "vertical_farm": {
     "economy": "farm",
@@ -2777,7 +2982,8 @@
     "tris": [
      1224,
      322
-    ]
+    ],
+    "waterside": false
    },
    "windpump": {
     "economy": "herd",
@@ -2798,7 +3004,8 @@
     "tris": [
      178,
      110
-    ]
+    ],
+    "waterside": false
    },
    "winery": {
     "economy": "farm",
@@ -2819,7 +3026,8 @@
     "tris": [
      342,
      128
-    ]
+    ],
+    "waterside": false
    }
   },
   "forts": {
@@ -2842,7 +3050,8 @@
     "tris": [
      150,
      150
-    ]
+    ],
+    "waterside": false
    },
    "bunker": {
     "economy": "war",
@@ -2864,7 +3073,8 @@
     "tris": [
      106,
      40
-    ]
+    ],
+    "waterside": false
    },
    "castle": {
     "economy": "war",
@@ -2884,7 +3094,8 @@
     "tris": [
      2374,
      248
-    ]
+    ],
+    "waterside": false
    },
    "city_gate": {
     "economy": "war",
@@ -2905,7 +3116,8 @@
     "tris": [
      1032,
      296
-    ]
+    ],
+    "waterside": false
    },
    "great_wall": {
     "economy": "war",
@@ -2926,7 +3138,8 @@
     "tris": [
      616,
      104
-    ]
+    ],
+    "waterside": false
    },
    "kasbah": {
     "economy": "war",
@@ -2948,7 +3161,8 @@
     "tris": [
      780,
      178
-    ]
+    ],
+    "waterside": false
    },
    "lookout_tree": {
     "economy": "war",
@@ -2967,7 +3181,8 @@
     "tris": [
      254,
      116
-    ]
+    ],
+    "waterside": false
    },
    "martello_tower": {
     "economy": "war",
@@ -2987,7 +3202,8 @@
     "tris": [
      166,
      62
-    ]
+    ],
+    "waterside": false
    },
    "motte_bailey": {
     "economy": "war",
@@ -3007,7 +3223,8 @@
     "tris": [
      782,
      284
-    ]
+    ],
+    "waterside": false
    },
    "radar_station": {
     "economy": "war",
@@ -3029,7 +3246,8 @@
     "tris": [
      322,
      140
-    ]
+    ],
+    "waterside": false
    },
    "ring_fort": {
     "economy": "war",
@@ -3050,7 +3268,8 @@
     "tris": [
      692,
      276
-    ]
+    ],
+    "waterside": false
    },
    "star_fort": {
     "economy": "war",
@@ -3073,7 +3292,8 @@
     "tris": [
      138,
      128
-    ]
+    ],
+    "waterside": false
    },
    "stone_keep": {
     "economy": "war",
@@ -3092,7 +3312,8 @@
     "tris": [
      962,
      92
-    ]
+    ],
+    "waterside": false
    },
    "tenshu": {
     "economy": "war",
@@ -3115,7 +3336,8 @@
     "tris": [
      308,
      214
-    ]
+    ],
+    "waterside": false
    },
    "thorn_boma": {
     "economy": "war",
@@ -3134,7 +3356,8 @@
     "tris": [
      514,
      166
-    ]
+    ],
+    "waterside": false
    },
    "watchtower": {
     "economy": "war",
@@ -3153,7 +3376,8 @@
     "tris": [
      174,
      90
-    ]
+    ],
+    "waterside": false
    }
   },
   "industry": {
@@ -3177,7 +3401,8 @@
     "tris": [
      315,
      158
-    ]
+    ],
+    "waterside": false
    },
    "blast_furnace": {
     "economy": "industry",
@@ -3198,7 +3423,8 @@
     "tris": [
      423,
      284
-    ]
+    ],
+    "waterside": false
    },
    "bottle_kiln": {
     "economy": "craft",
@@ -3219,7 +3445,8 @@
     "tris": [
      208,
      128
-    ]
+    ],
+    "waterside": false
    },
    "brickworks": {
     "economy": "industry",
@@ -3242,7 +3469,8 @@
     "tris": [
      250,
      200
-    ]
+    ],
+    "waterside": false
    },
    "canoe_making": {
     "economy": "fish",
@@ -3262,7 +3490,8 @@
     "tris": [
      361,
      107
-    ]
+    ],
+    "waterside": false
    },
    "charcoal_clamp": {
     "economy": "craft",
@@ -3281,7 +3510,8 @@
     "tris": [
      326,
      98
-    ]
+    ],
+    "waterside": false
    },
    "dye_works": {
     "economy": "craft",
@@ -3306,7 +3536,8 @@
     "tris": [
      294,
      146
-    ]
+    ],
+    "waterside": false
    },
    "factory_sawtooth": {
     "economy": "industry",
@@ -3328,7 +3559,8 @@
     "tris": [
      216,
      174
-    ]
+    ],
+    "waterside": false
    },
    "fish_smokehouse": {
     "economy": "fish",
@@ -3347,7 +3579,8 @@
     "tris": [
      734,
      134
-    ]
+    ],
+    "waterside": false
    },
    "fish_weir": {
     "economy": "fish",
@@ -3368,7 +3601,8 @@
     "tris": [
      240,
      124
-    ]
+    ],
+    "waterside": true
    },
    "gasworks": {
     "economy": "industry",
@@ -3391,7 +3625,8 @@
     "tris": [
      466,
      217
-    ]
+    ],
+    "waterside": false
    },
    "hide_frames": {
     "economy": "hunt",
@@ -3412,7 +3647,8 @@
     "tris": [
      234,
      95
-    ]
+    ],
+    "waterside": false
    },
    "knapping_floor": {
     "economy": "craft",
@@ -3433,7 +3669,8 @@
     "tris": [
      501,
      184
-    ]
+    ],
+    "waterside": false
    },
    "ochre_pit": {
     "economy": "craft",
@@ -3456,7 +3693,8 @@
     "tris": [
      209,
      121
-    ]
+    ],
+    "waterside": false
    },
    "oil_pumpjack": {
     "economy": "mining",
@@ -3476,7 +3714,8 @@
     "tris": [
      166,
      142
-    ]
+    ],
+    "waterside": false
    },
    "pithead": {
     "economy": "mining",
@@ -3499,7 +3738,8 @@
     "tris": [
      446,
      278
-    ]
+    ],
+    "waterside": false
    },
    "post_mill": {
     "economy": "farm",
@@ -3519,7 +3759,8 @@
     "tris": [
      236,
      152
-    ]
+    ],
+    "waterside": false
    },
    "power_station": {
     "economy": "industry",
@@ -3541,7 +3782,8 @@
     "tris": [
      456,
      212
-    ]
+    ],
+    "waterside": false
    },
    "quarry": {
     "economy": "mining",
@@ -3561,7 +3803,8 @@
     "tris": [
      198,
      150
-    ]
+    ],
+    "waterside": false
    },
    "salt_works": {
     "economy": "trade",
@@ -3584,7 +3827,8 @@
     "tris": [
      182,
      102
-    ]
+    ],
+    "waterside": false
    },
    "sawmill": {
     "economy": "timber",
@@ -3605,7 +3849,8 @@
     "tris": [
      450,
      254
-    ]
+    ],
+    "waterside": true
    },
    "shipyard": {
     "economy": "trade",
@@ -3627,7 +3872,8 @@
     "tris": [
      434,
      166
-    ]
+    ],
+    "waterside": true
    },
    "smithy_stone": {
     "economy": "craft",
@@ -3650,7 +3896,8 @@
     "tris": [
      226,
      104
-    ]
+    ],
+    "waterside": false
    },
    "solar_array": {
     "economy": "industry",
@@ -3671,7 +3918,8 @@
     "tris": [
      242,
      16
-    ]
+    ],
+    "waterside": false
    },
    "tannery": {
     "economy": "craft",
@@ -3693,7 +3941,8 @@
     "tris": [
      185,
      134
-    ]
+    ],
+    "waterside": false
    },
    "textile_mill": {
     "economy": "industry",
@@ -3715,7 +3964,8 @@
     "tris": [
      432,
      194
-    ]
+    ],
+    "waterside": false
    },
    "tower_mill": {
     "economy": "farm",
@@ -3735,7 +3985,8 @@
     "tris": [
      262,
      106
-    ]
+    ],
+    "waterside": false
    },
    "watermill": {
     "economy": "farm",
@@ -3756,7 +4007,8 @@
     "tris": [
      626,
      178
-    ]
+    ],
+    "waterside": true
    },
    "wind_turbine": {
     "economy": "industry",
@@ -3777,7 +4029,8 @@
     "tris": [
      70,
      62
-    ]
+    ],
+    "waterside": false
    }
   },
   "transport": {
@@ -3803,7 +4056,8 @@
     "tris": [
      195,
      154
-    ]
+    ],
+    "waterside": false
    },
    "aqueduct": {
     "economy": "rule",
@@ -3824,7 +4078,8 @@
     "tris": [
      872,
      282
-    ]
+    ],
+    "waterside": false
    },
    "canoe_landing": {
     "economy": "fish",
@@ -3846,7 +4101,8 @@
     "tris": [
      314,
      100
-    ]
+    ],
+    "waterside": true
    },
    "container_port": {
     "economy": "trade",
@@ -3874,7 +4130,8 @@
     "tris": [
      401,
      217
-    ]
+    ],
+    "waterside": true
    },
    "launch_pad": {
     "economy": "learn",
@@ -3897,7 +4154,8 @@
     "tris": [
      428,
      176
-    ]
+    ],
+    "waterside": false
    },
    "log_bridge": {
     "economy": "forage",
@@ -3917,7 +4175,8 @@
     "tris": [
      178,
      116
-    ]
+    ],
+    "waterside": true
    },
    "railway_station": {
     "economy": "industry",
@@ -3942,7 +4201,8 @@
     "tris": [
      460,
      310
-    ]
+    ],
+    "waterside": false
    },
    "stone_bridge": {
     "economy": "trade",
@@ -3963,7 +4223,8 @@
     "tris": [
      246,
      210
-    ]
+    ],
+    "waterside": true
    },
    "trail_cairns": {
     "economy": "hunt",
@@ -3983,7 +4244,8 @@
     "tris": [
      352,
      124
-    ]
+    ],
+    "waterside": false
    },
    "treadwheel_crane": {
     "economy": "trade",
@@ -4007,7 +4269,8 @@
     "tris": [
      489,
      253
-    ]
+    ],
+    "waterside": true
    }
   }
  }

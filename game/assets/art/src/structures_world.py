@@ -807,3 +807,213 @@ def opera_house(p, lod):
     if lod == 0:
         shell(18.0, 0.0, 24.0, 7.0, 18.0)
     water(p, [(-50.0, 30.0), (50.0, 30.0), (50.0, 44.0), (-50.0, 44.0)])
+
+
+# --- The tropics in the age of the first cities ---------------------------------------------------
+# The island and river-forest chiefdoms of the bronze age built their faith, rule and gatherings in
+# earth, stone, timber and thatch: terraced sanctuaries of standing stones, great houses raised on
+# posts under saddle roofs, courts of earth and lime for the ball game.
+
+def saddle_roof(p, lod, cx, cy, X, Y, ze, zr, ce, cr, slot="thatch"):
+    # A saddle roof along x centred on (cx, cy): the ridge (zr at the middle) and the eaves (ze, at
+    # y = cy +- Y) rise toward the ends by cr and ce at x = cx +- X, so the gables jut up like prows.
+    # Returns the ridge height at an offset along x.
+    n = 8 if lod == 0 else 4
+    xs = [-X + 2 * X * i / n for i in range(n + 1)]
+    E = lambda x, sy: (cx + x, cy + sy * Y, ze + ce * (x / X) ** 2)
+    R = lambda x: (cx + x, cy, zr + cr * (x / X) ** 2)
+    for x0, x1 in zip(xs, xs[1:]):
+        p.quad(E(x0, -1), E(x1, -1), R(x1), R(x0), slot, 0.96)
+        p.quad(E(x1, 1), E(x0, 1), R(x0), R(x1), slot, 0.88)
+        p.quad(R(x0), R(x1), E(x1, -1), E(x0, -1), slot, 0.35)
+        p.quad(R(x1), R(x0), E(x0, 1), E(x1, 1), slot, 0.35)
+    return lambda x: zr + cr * (x / X) ** 2
+
+
+def ridge_house(p, lod, cx, cy, w, d, fz, h, X, rise, prow):
+    # A house raised on posts (floor at fz) with walls of split bamboo under a thatched saddle roof
+    # whose ends sweep up `prow`; its gable triangles in the people's colours, its door to -y.
+    xs = (-w / 2 + 0.2, 0.0, w / 2 - 0.2) if lod == 0 else (-w / 2 + 0.2, w / 2 - 0.2)
+    for x in xs:
+        for y in (-d / 2 + 0.2, d / 2 - 0.2):
+            p.tube((cx + x, cy + y, -0.4), (cx + x, cy + y, fz), 0.16, 0.14, 4 if lod == 0 else 3, "timber", wsh(fz, 0.45), cap=False)
+    p.box((cx, cy, fz), (w + 0.4, d + 0.4, 0.24), "timber", 0.78)
+    with p.made_of("bamboo"):
+        p.prism([(cx + a, cy + b) for a, b in _rect(w, d)], fz, fz + h, "timber", wsh(fz + h, 0.55, fz), top=False)
+    with p.made_of("reed"):
+        ridge = saddle_roof(p, lod, cx, cy, X, d / 2 + 0.9, fz + h - 0.15, fz + h + rise, prow * 0.6, prow)
+    for sx in (-1, 1):
+        x = sx * w / 2
+        p.tri((cx + x, cy - d / 2, fz + h), (cx + x, cy + d / 2, fz + h), (cx + x, cy, ridge(x) - 0.1), "paint", 0.85, both=True)
+    yf = cy - d / 2 - 0.03
+    p.quad((cx - 0.5, yf, fz + 0.15), (cx + 0.5, yf, fz + 0.15), (cx + 0.5, yf, fz + 1.55), (cx - 0.5, yf, fz + 1.55), "char", 0.5)
+    return ridge
+
+
+def _menhir(p, x, y, h, z=0.0, a=0.0, lean=0.0):
+    # A standing stone of dark rock on ground at z, a little out of true.
+    with p.made_of("basalt"):
+        p.box((x, y, z + h / 2 - 0.15), (0.55, 0.4, h + 0.3), "stone", 0.8, rot_z=a, tilt=(lean, 'X'))
+
+
+def terrace_sanctuary(p, lod):
+    # A terraced sanctuary of the forest islands (28 m): three terraces of earth faced with dark
+    # stone climb to a shrine house under a saddle roof, standing stones in rows on each terrace for
+    # the ancestors, a stair up the middle, spirit poles with streamers, a great tree behind, an
+    # offering stone at the foot.
+    W, D, rise, shrink = 24.0, 20.0, 1.5, 3.0
+    for i in range(3):
+        w, d = W - 2 * shrink * i, D - 2 * shrink * i
+        z0, z1 = (-0.4 if i == 0 else i * rise), (i + 1) * rise
+        with p.made_of("basalt"):
+            block(p, 0, 2.0, w, d, z0, z1, "stone", wsh(z1, 0.6, z0), top=False)
+        with p.made_of("turf"):
+            p.prism([(a, b + 2.0) for a, b in _rect(w, d)], z1 - 0.02, z1 + 0.02, "soil", 0.9)
+    H = 3 * rise
+    # The stair from the ground to the top terrace's front, in steps of stone.
+    y0, y1 = -8.3, -2.0
+    with p.made_of("basalt"):
+        if lod == 0:
+            n = 9
+            for k in range(n):
+                p.box((0, y0 + (k + 0.5) * (y1 - y0) / n, (k + 0.5) * H / n - 0.2), (2.4, (y1 - y0) / n + 0.02, H / n + 0.4), "stone",
+                      0.9 - 0.04 * (k % 2))
+        else:
+            p.quad((-1.2, y0, 0.0), (1.2, y0, 0.0), (1.2, y1, H + 0.02), (-1.2, y1, H + 0.02), "stone", 0.9)
+    # Standing stones in rows on the two lower terraces' fronts, two great ones flanking the shrine.
+    rows = ((8, 10.5, -6.5, rise), (5, 7.5, -3.5, 2 * rise)) if lod == 0 else ((4, 10.5, -6.5, rise),)
+    for n, half, y, z in rows:
+        for k in range(n):
+            x = -half + 2 * half * (k + 0.5) / n
+            if abs(x) < 1.8:
+                continue
+            _menhir(p, x, y, 1.4 + 0.3 * ((k * 7) % 3), z=z, a=0.2 * k, lean=0.06 * ((k % 3) - 1))
+    for s in (-1, 1):
+        _menhir(p, s * 3.6, -1.0, 3.2, z=H, a=0.3 * s)
+    # The shrine house on the top terrace.
+    ridge_house(p, lod, 0.0, 3.5, 4.8, 3.2, H + 1.4, 1.6, 3.6, 1.8, 1.6)
+    # Spirit poles with streamers either side of the stair head.
+    for s in (-1, 1):
+        p.tube((s * 1.9, -0.6, H - 0.2), (s * 1.9, -0.6, H + 6.0), 0.08, 0.06, 4 if lod == 0 else 3, "timber", 0.8, cap=False)
+        p.box((s * 1.9 + 0.35, -0.6, H + 5.2), (0.7, 0.04, 1.4), "cloth", 0.95, sway=0.5)
+    # The great tree behind.
+    p.tube((-9.5, 10.0, -0.3), (-9.5, 10.0, 9.0), 0.9, 0.5, 7 if lod == 0 else 5, "bark", wsh(9.0, 0.55))
+    p.blob((-9.5, 10.0, 10.5), 4.2, 1 if lod == 0 else 0, "leaf", squash=0.7, rough=0.25, sway=0.15)
+    if lod == 0:
+        p.blob((-7.0, 8.5, 9.0), 3.0, 1, "leaf2", squash=0.7, rough=0.25, sway=0.15)
+    # The offering stone at the foot of the stair.
+    with p.made_of("basalt"):
+        p.box((0, -10.6, 0.25), (2.2, 1.2, 0.5), "stone", 0.75)
+    if lod == 0:
+        for k in range(3):
+            p.box((-0.6 + 0.6 * k, -10.6, 0.6), (0.3, 0.3, 0.2), "paint" if k % 2 else "crop", 0.9)
+
+
+
+def council_longhouse(p, lod):
+    # The great house where a chief and the lineage heads sit in council (24 m): a long hall raised
+    # high on posts under a saddle roof whose ends sweep up like prows, its gables painted, a
+    # veranda and a notched-log stair at the front, carved posts either side; before it a plaza of
+    # beaten earth with a ring of stone seats round a flat stone table, and a slit drum on its frame
+    # to call the council.
+    fz = 2.6
+    ridge = ridge_house(p, lod, 0.0, 4.0, 14.0, 6.0, fz, 2.4, 10.0, 4.2, 4.0)
+    for sx in (-1, 1):
+        # Props under the jutting prows.
+        x = sx * 8.6
+        p.tube((x, 4.0, -0.4), (x, 4.0, ridge(x) - 0.2), 0.16, 0.13, 4 if lod == 0 else 3, "timber", 0.7, cap=False)
+    # The veranda and its stair.
+    with p.made_of("boards"):
+        p.box((0.0, -0.4, fz - 0.5), (6.0, 2.8, 0.22), "timber", 0.82)
+        for x in (-2.8, 2.8):
+            p.tube((x, -1.6, -0.4), (x, -1.6, fz - 0.4), 0.12, 0.12, 4, "timber", 0.7, cap=False)
+    with p.made_of("logs"):
+        p.tube((0.4, -5.2, -0.2), (0.0, -1.8, fz - 0.3), 0.2, 0.18, 5 if lod == 0 else 3, "timber", 0.8)
+    if lod == 0:
+        for k in range(5):
+            t = (k + 0.5) / 5
+            p.box((0.4 - 0.4 * t, -5.2 + 3.4 * t, (fz - 0.1) * t), (0.6, 0.22, 0.08), "char", 0.55)
+    # Carved posts with painted bands.
+    for s in (-1, 1):
+        x = s * 3.6
+        p.tube((x, -2.2, -0.4), (x, -2.2, 6.4), 0.22, 0.18, 6 if lod == 0 else 4, "timber", wsh(6.4, 0.55), cap=False)
+        for k, mat in enumerate(("tile", "tar", "tile")):
+            if lod != 0 and k == 1:
+                continue
+            with p.made_of(mat):
+                p.tube((x, -2.2, 2.6 + k * 1.1), (x, -2.2, 3.1 + k * 1.1), 0.24, 0.22, 6 if lod == 0 else 4, "paint", 0.95, cap=False)
+    # The plaza, the seats and the table stone.
+    with p.made_of("mud"):
+        p.prism(ring_pts(0.0, -11.0, 7.5, 12 if lod == 0 else 8), -0.2, 0.03, "soil", 0.9)
+    n = 9 if lod == 0 else 5
+    for k in range(n):
+        a = math.pi * 0.15 + math.pi * 0.7 * k / (n - 1) + math.pi
+        x, y = math.cos(a) * 5.2, -11.0 + math.sin(a) * 5.2
+        with p.made_of("basalt"):
+            p.box((x, y, 0.2), (1.1, 0.6, 0.45), "stone", 0.78, rot_z=a + math.pi / 2)
+    with p.made_of("basalt"):
+        for x in (-0.7, 0.7):
+            p.box((x, -11.0, 0.3), (0.35, 0.9, 0.7), "stone", 0.7)
+        p.box((0.0, -11.0, 0.75), (2.4, 1.5, 0.25), "stone", 0.85)
+    # The slit drum on its frame.
+    with p.made_of("logs"):
+        p.tube((5.0, -4.0, 0.9), (8.4, -4.0, 0.9), 0.5, 0.45, 8 if lod == 0 else 5, "timber", 0.85)
+        for x in (5.6, 7.8):
+            for sy in (-1, 1):
+                p.tube((x, -4.0 + sy * 0.6, -0.2), (x, -4.0 - sy * 0.1, 0.8), 0.07, 0.07, 3, "timber", 0.75, cap=False)
+    p.quad((5.4, -4.12, 1.36), (8.0, -4.12, 1.36), (8.0, -3.88, 1.36), (5.4, -3.88, 1.36), "char", 0.4)
+
+
+def ball_court(p, lod):
+    # A court for the ball game (40 m): a long alley of beaten earth between two banks whose lime-
+    # plastered faces slope down to it (where the ball is struck off the hip), flat tops where the
+    # crowd stands under thatched shades, wider end zones closed by low walls, a stepped shrine
+    # platform at the head with its house, three marker stones set in the alley, the rubber ball.
+    L = 11.0
+    with p.made_of("mud"):
+        p.prism(_rect(4.0, 2 * L), -0.2, 0.04, "soil", 0.85)
+        for s in (-1, 1):
+            p.prism([(a, s * (L + 2.6) + b) for a, b in _rect(14.0, 5.2)], -0.2, 0.04, "soil", 0.8)
+    sec = [(2.0, -0.3), (2.0, 0.9), (5.0, 3.0), (8.0, 3.0), (8.5, -0.3)]
+    for sx in (-1, 1):
+        P = lambda u, z, y: (sx * u, y, z)
+        for (u0, z0), (u1, z1) in zip(sec, sec[1:]):
+            mat = "mud" if z0 == z1 else "plaster"
+            with p.made_of(mat):
+                a, b, c, d = P(u0, z0, -L), P(u1, z1, -L), P(u1, z1, L), P(u0, z0, L)
+                if sx > 0:
+                    p.quad(a, b, c, d, "daub" if mat == "plaster" else "soil", 0.75 + 0.2 * (z1 > z0) if mat == "plaster" else 0.85)
+                else:
+                    p.quad(d, c, b, a, "daub" if mat == "plaster" else "soil", 0.75 + 0.2 * (z1 > z0) if mat == "plaster" else 0.85)
+        with p.made_of("plaster"):
+            for y in (-L, L):
+                pts = [P(u, z, y) for u, z in sec]
+                poly(p, pts if (sx > 0) == (y > 0) else pts[::-1], "daub", 0.7)
+        # Shades on the bank top.
+        for y in ((-5.5, 5.5) if lod == 0 else (0.0,)):
+            for u in (5.6, 7.6):
+                for dy in (-1.6, 1.6):
+                    p.tube((sx * u, y + dy, 2.9), (sx * u, y + dy, 5.0), 0.07, 0.07, 3, "timber", 0.75, cap=False)
+            with p.made_of("reed"):
+                gable(p, sx * 6.6, y, 2.6, 4.0, 5.0, 1.1, over=0.4, slot="thatch", ends="thatch", across=True)
+    # The end zones' low walls.
+    with p.made_of("mud"):
+        for s in (-1, 1):
+            y = s * (L + 5.2)
+            block(p, 0, y, 14.0, 0.6, -0.3, 1.2, "daub", 0.8)
+            for x in (-7.0, 7.0):
+                block(p, x, s * (L + 2.6), 0.6, 5.2, -0.3, 1.2, "daub", 0.8)
+    # The shrine platform at the head and its house.
+    with p.made_of("sandstone"):
+        steps(p, 0, L + 9.0, 9.0, 7.0, 3, 1.0, 1.0, "stone", front=2.0)
+    with p.made_of("reed"):
+        block(p, 0, L + 9.0, 3.4, 2.4, 3.0, 4.8, "daub", wsh(4.8, 0.6, 3.0), top=False)
+        cone(p, 0, L + 9.0, 4.7, 2.6, 2.6, "thatch", n=8 if lod == 0 else 5)
+    p.quad((-0.5, L + 7.77, 3.0), (0.5, L + 7.77, 3.0), (0.5, L + 7.77, 4.3), (-0.5, L + 7.77, 4.3), "char", 0.5)
+    # The markers and the ball.
+    with p.made_of("basalt"):
+        for y in ((-L * 0.6, 0.0, L * 0.6) if lod == 0 else (0.0,)):
+            cylinder(p, 0, y, -0.1, 0.07, 0.6, "stone", n=8, shade=0.7)
+    if lod == 0:
+        with p.made_of("tar"):
+            p.blob((0.8, -3.0, 0.25), 0.22, 0, "char", squash=1.0, rough=0.05)
