@@ -254,13 +254,13 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 
 static func _tier_name(item_key: String) -> String:
 	var fam := item_key.get_slice("/", 0)
-	if fam in ["seats", "hall", "defences", "works", "shrines", "walls", "early"]:
+	if fam in ["seats", "hall", "defences", "works", "shrines", "walls", "early", "civic", "faith", "forts", "transport"]:
 		return "landmark"
 	if fam == "dock":
 		return "prop_mid" if item_key.begins_with("dock/crane") else "landmark"
 	if item_key == "commons/hall":
 		return "landmark"
-	if fam in ["hut", "quarters", "commons", "town_house", "granary", "warehouse"]:
+	if fam in ["hut", "quarters", "commons", "town_house", "granary", "warehouse", "dwellings", "farmsteads", "commerce", "industry", "care", "culture"]:
 		return "building"
 	if fam in ["ruins", "abandoned"]:
 		return "ruin"
@@ -388,10 +388,8 @@ static func residential_count(g: Dictionary) -> int:
 
 # Homes a settlement's own cell holds by rank (Farmsteads .. Great city). Must match residential_count_of
 # in sim/bindings/sim_places_view.cpp. The ring layout stops at a town's size; cities and great cities
-# pack the extra homes into more lanes (_village) and spread the rest over their footprint (_quarters).
+# pack the extra homes into more lanes at the built site.
 const HOMES_BASE := [1, 4, 7, 11, 15, 19]
-const QUARTERS_MAX := 14            # footprint cells laid out as quarters (nearest first)
-const QUARTER_HOMES_MAX := 200      # homes over all of a place's quarters
 
 
 # Build up the inner streets first. Use the same population buckets as
@@ -860,8 +858,6 @@ func _build_batch() -> void:
 				else:
 					_finish_village_layout(gid, vlayout, items)
 				list = [chunk]
-				list.append_array(vlayout.get("quarter_chunks", []))
-				vlayout.erase("quarter_chunks")  # the chunks are the slot's now
 			"cache":
 				var g: Dictionary = j[3]
 				var c := _dry_site(g["cache_direction"])
@@ -993,7 +989,7 @@ func _filter_harbour_items(tagged: Array, slot: String) -> Array:
 		var entry: Array = water_items[i]
 		var it: Item = entry[1]
 		var model: AABB = _model_bounds.get(it.key, AABB())
-		var xf := Transform3D(_item_basis(it), points[i] + it.dir * it.lift_m * it.scale)
+		var xf := Transform3D(_item_basis(it), points[i] + it.dir * (it.lift_m * it.scale + it.trim_height))
 		var box := xf * model
 		var hull := it.key.begins_with("boats/")
 		var support := it.key in ["dock/quay", "dock/pier", "harbour_props/dock_post"]
@@ -1096,6 +1092,19 @@ func _append_stockpile_yard(items: Array, chunk: Dictionary, id: int, c: Vector3
 
 
 # A village's models: square, storehouse, active stockpiles, workshops, homes and pens.
+static func structure_home(g: Dictionary, biome: int, variant: String) -> String:
+	if variant == "hut/worn":
+		return variant
+	var used := int(g.get("practices", 0))
+	if g.get("on_river", false) and biome in WET_BIOMES:
+		return "dwellings/stilt_fisher"
+	if used & (1 << IRON) and int(g.get("level", 0)) >= 4:
+		return "dwellings/insula" if biome not in WET_BIOMES else "dwellings/courtyard_house"
+	if used & (1 << POTTERY) and biome not in WET_BIOMES:
+		return "dwellings/cob_cottage"
+	return variant
+
+
 func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here: float, unit: float,
 		biomes: PackedByteArray, act: Dictionary) -> Dictionary:
 	var f := RegionView.frame_at(c)
@@ -1113,6 +1122,14 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var way := int(g.get("way", 0))
 	var empty := float(g.get("stores_years", 1.0)) < 0.08
 	var rot := _hash(id, 1) * TAU
+	var shore: Vector3 = g.get("coast_direction", Vector3.ZERO)
+	if g.get("on_river", false):
+		var bank: Array = _ctx.sim.river_nearest(c)
+		if float(bank[0]) <= 0.45:
+			shore = bank[2]
+	if shore != Vector3.ZERO:
+		var waterward := shore - c
+		rot = atan2(waterward.dot(f[1]), waterward.dot(f[2])) + PI * 0.5
 	var home: int = g.get("home", Home.LEGACY)
 	var pid := int(g.get("people", -1))   # whose look the buildings take (people_look.gd)
 	var craft := craft_tier(g)
@@ -1135,7 +1152,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var seat: bool = g.get("seat", false)
 	var has_hall := seat or ((level >= 2 or pop >= 400.0) and (home == Home.LEGACY or level >= 3))
 	if seat:
-		items.append([chunk, _styled(_item("seats/chief_hall", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, INHABITED), pid)])
+		items.append([chunk, _styled(_item("civic/mud_palace" if level >= 4 and int(g.get("practices", 0)) & (1 << MASONRY) else "seats/chief_hall", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, INHABITED), pid)])
 	elif has_hall:
 		items.append([chunk, _fed(_item("commons/hall" if _ctx.look.roof_form(pid) == PeopleLook.Roof.GABLE else _form("hall/settled", pid), c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, flags), id)])
 	if (seat or has_hall) and SceneryAssets.has("town_props/banner/LOD0"):
@@ -1149,7 +1166,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		items.append([chunk, _item("town_props/well", c, f, well_xy.x, well_xy.y, unit * 1.15, rot, cell, biome, id + 3, 0.0)])
 		layout["square_pos"] = _offset(c, f, well_xy.x * 0.5, well_xy.y * 0.5)
 		var mkt_xy := Vector2(cos(rot - 0.85), sin(rot - 0.85)) * (1.68 if has_hall else 1.12)
-		var mkt := _fed(_item("commons/market", c, f, mkt_xy.x, mkt_xy.y, unit * 1.13, 0.0, cell, biome, id + 4, flags), id)
+		var mkt := _fed(_item("commerce/market_stalls" if int(g.get("roles", 0)) & 1 else "commons/market", c, f, mkt_xy.x, mkt_xy.y, unit * 1.13, 0.0, cell, biome, id + 4, flags), id)
 		mkt.face = c
 		items.append([chunk, mkt])
 		var lan_xy := Vector2(cos(rot + 0.1), sin(rot + 0.1)) * 0.92
@@ -1230,7 +1247,8 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			hv = local_home(vkey, craft, biome, people_wall, short_of_timber, way, _hash(id, k + 389))
 		if hv == vkey:
 			hv = home_variant(vkey, craft, home_tier, biome, bool(g.get("on_river", false)), _hash(id, k + 211))
-		if hv != vkey:
+		var customary := hv != vkey
+		if customary:
 			vkey = hv
 			var sc: Array = HOME_SCALE.get(vkey, ODD_HOME_SCALE.get(vkey, []))
 			if not sc.is_empty():
@@ -1239,6 +1257,8 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			var garden := Vector2.from_angle(a + 0.21) * (r + 0.62)
 			items.append([chunk, _item("commons/garden", c, f, garden.x, garden.y,
 				unit * 1.18, a, cell, biome, id * 31 + k, 0)])
+		if not customary and k % 3 == 0 and not empty:
+			vkey = structure_home(g, biome, vkey)
 		var it := _fed(_item(_form(vkey, pid), c, f, cos(a) * r, sin(a) * r, hscale, 0.0, cell, biome, id * 31 + k, flags), id)
 		it.face = c
 		items.append([chunk, it])
@@ -1270,9 +1290,6 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		dense.append(_core_rows(items, chunk, g, c, f, unit, level, biome, flags, rot))
 		for it in (dense[0][1] as Array).slice(0, 14):   # the town's activity (walkers, carts) keeps to its nearest homes
 			(layout["homes"] as Array).append((it as Item).dir)
-	var quarters := _quarters(items, chunk, g, c, f, unit, level, biome, flags, dense)
-	if not quarters.is_empty():
-		layout["quarter_chunks"] = quarters
 	if not dense.is_empty():
 		layout["dense"] = dense
 
@@ -1434,57 +1451,6 @@ func _core_rows(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: A
 	return [want, made]
 
 
-# Towns and Cities: a compact quarter (a hamlet-sized block of rows, nearer the core the bigger) on each
-# cell a place has grown into (the group's `footprint`, unit directions of those cells' centres), the
-# nearest cells first. Each quarter is its own chunk so far quarters cull and take their level of detail
-# by their own distance. Bounded: QUARTERS_MAX quarters and QUARTER_HOMES_MAX homes, laid in the
-# village's own job. The city-art sprint can replace the plain homes here with real streets and civic buildings.
-func _quarters(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, unit: float, level: int,
-		biome: int, flags: float, blocks: Array) -> Array:
-	var feet: PackedVector3Array = g.get("footprint", PackedVector3Array())
-	if feet.is_empty() or level < 3:
-		return []
-	var id := int(g["id"])
-	var dctx := _dense_ctx(g)
-	var to_layout := 1.0 / PLACE_SCALE
-	var order: Array = []
-	for d in feet:
-		var at: Vector3 = (d as Vector3).normalized()
-		order.append([c.angle_to(at), at])
-	order.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	var count := mini(order.size(), QUARTERS_MAX)
-	var per_quarter := 12 + 4 * mini(level - 3, 2)   # town 12, city 16, great city 20, thinning outward
-	var budget := QUARTER_HOMES_MAX
-	var chunks: Array = []
-	for qi in count:
-		if budget <= 0:
-			break
-		var qd: Vector3 = order[qi][1]
-		# Footprint growth supplies bearings and capacity. Build adjoining
-		# streets instead of scattering tiny blocks tens of kilometres apart.
-		var bearing := atan2((qd - c).dot(f[1]), (qd - c).dot(f[2]))
-		var reach := (0.085 + qi * 0.009) * to_layout
-		var qx := cos(bearing) * reach
-		var qy := sin(bearing) * reach
-		var qchunk := _chunk(_offset(c, f, qx, qy), {}, false)
-		chunks.append(qchunk)
-		var n := mini(budget, maxi(5, roundi(float(per_quarter) * lerpf(1.0, 0.5, float(qi) / float(maxi(1, count))))))
-		budget -= n
-		var qid := id * 61 + qi * 7
-		var rot := _hash(qid, 1) * TAU
-		var heart := _offset(c, f, qx, qy)
-		items.append([qchunk, _item("town_props/well", c, f, qx, qy, unit * 1.15, rot, dctx.cell, biome, qid + 3, 0.0)])
-		var lan := _item("town_props/lantern", c, f, qx + 0.9, qy - 0.4, unit * 1.15, 0.0, dctx.cell, biome, qid + 5, float(LANTERN))
-		_face_neg_z(lan, lan.dir, heart)
-		items.append([qchunk, lan])
-		if level >= 4 and qi % 3 == 0:
-			var mkt := _fed(_item("commons/market", c, f, qx - 1.2, qy + 0.9, unit * 1.13, 0.0, dctx.cell, biome, qid + 4, flags), id)
-			mkt.face = heart
-			items.append([qchunk, mkt])
-		blocks.append([n, _dense_block(items, qchunk, dctx, c, f, unit, biome, flags, qx, qy, rot, n, 1.6, false, qid)])
-	return chunks
-
-
 # Knowledge travels: a village shows what its people do, believe and how they
 # decide, so the player reads it from the ground (sim/culture.h). Nothing is
 # drawn for what a village only knows of: only what it uses.
@@ -1542,6 +1508,11 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 			var section := _item(key, c, f, cos(a) * wall_r, sin(a) * wall_r, unit * s, a, cell, biome, id + k, 0)
 			section.row = true  # adjoining runs deliberately meet at the ends
 			items.append([chunk, _styled(section, who)])
+		if kind == "defences/stone_wall" and used & (1 << IRON) and level >= 3:
+			var a := ga + PI * 0.5
+			var r := wall_r - 0.55
+			items.append([chunk, _styled(_item("forts/watchtower", c, f,
+				cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 291, 0), who)])
 	# The plough at work in the fields.
 	if used & (1 << PLOUGH) and way == 1:
 		var who := pl.practice_style(pid, PLOUGH)
@@ -1555,7 +1526,8 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 		for j in 1 + mini(level, 2):
 			var a := rot + 0.9 + 0.8 * j
 			var r := ring + 0.4
-			items.append([chunk, _styled(_item("works/drying_rack", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0), who)])
+			var key := "industry/fish_smokehouse" if j == 0 and level >= 2 and g.get("fishing_water", false) and used & (1 << POTTERY) else "works/drying_rack"
+			items.append([chunk, _styled(_item(key, c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0), who)])
 	# Capabilities You Can See: the crafts' yards at the village's edge. Each yard's fire is
 	# the built material's char slot, which glows at night where people live.
 	var crafts := []
@@ -1589,7 +1561,8 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 			# pl.faith(pid) (PeopleLook.faith; always -1 in "Peoples You Can Tell Apart"). Nothing is drawn for it yet.
 			var a := rot + 0.35 + 1.55 * b
 			var r := ring * 0.55 + 0.4
-			items.append([chunk, _item(SHRINES[b], c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + b, 0)])
+			var shrine: String = "faith/standing_stones" if b == 1 else SHRINES[b]
+			items.append([chunk, _item(shrine, c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + b, 0)])
 	# How they decide: the elders' ring in each village of some size (a chief's seat has its hall).
 	if int(g.get("polity", 0)) == 1 and level >= 1:
 		var a := rot + PI * 0.75
@@ -1606,7 +1579,11 @@ func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array
 	var metres := PLAN_PER_M
 	if home != Home.VILLAGE:
 		var n := 2 if home == Home.BAND else 3
-		var shelter := "early/banked" if g["insulated"] else "early/hide"
+		var shelter := "dwellings/brush_shelter"
+		if g["insulated"]:
+			shelter = "early/banked"
+		elif biome == 8 or biome == 9:
+			shelter = "dwellings/bark_lean_to"
 		for k in n:
 			var a := rot + 1.2 + k * TAU / float(n + 1)
 			var r := 5.9 * metres
@@ -1815,40 +1792,59 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 		_ctx.activity[entry.group.id] = entry.activity
 	if landings.is_empty():
 		return
-	# Sample 12 points toward water and use _dry_points (rendered shoreline rule).
-	var dirs := PackedVector3Array()
-	for key in landings:
-		var e: Dictionary = landings[key]
-		for s in 12:
-			dirs.append((e["land"] as Vector3).slerp(e["sea"], s / 11.0))
-	var dry := _dry_points(dirs, 0.10 - DRY_MIN_M)
+	# Try parallel approaches around a river mouth. A quay needs dry
+	# ground on the landward side and enough room to clear the channel.
+	const COAST_PROBES := 48
+	const COAST_OFFSETS_KM := [0.0, -0.18, 0.18, -0.5, 0.5, -1.0, 1.0]
 	var known: Array = _ctx.known
-	var li := 0
 	for key in landings:
 		var e: Dictionary = landings[key]
+		var g: Dictionary = by_id.get(e.group_id, {})
+		var start: Vector3 = _site_of(g) if not g.is_empty() else e.land
+		var sea: Vector3 = e.sea
+		var across := start.cross(sea).normalized()
 		var shore := Vector3.ZERO
-		for s in 12:
-			var at := li * 12 + s
-			if at < dry.size() and dry[at] == 1:
-				shore = dirs[at]
-		li += 1
-		# A model-sized quay needs the actual waterline. Refine the last
-		# dry sample to about a metre, even on a wide coastal shelf.
-		if shore == Vector3.ZERO or dry[li * 12 - 1] == 1:
+		for km: float in COAST_OFFSETS_KM:
+			var offset := across * (km / _planet_km)
+			var dirs := PackedVector3Array()
+			for i in COAST_PROBES:
+				dirs.append((start.slerp(sea, float(i) / (COAST_PROBES - 1)) + offset).normalized())
+			var dry := _dry_points(dirs, -DRY_MIN_M, false)
+			for i in range(1, COAST_PROBES):
+				if dry[i - 1] == 0 or dry[i] == 1:
+					continue
+				var bank := dirs[i - 1]
+				var offshore := dirs[i]
+				for step in 15:
+					var mid := (bank + offshore).normalized()
+					if _dry_points(PackedVector3Array([mid]), -DRY_MIN_M, false)[0]:
+						bank = mid
+					else:
+						offshore = mid
+				var approach := bank.slerp(dirs[0], minf(1.0, 0.04 / maxf(bank.angle_to(dirs[0]) * _planet_km, 0.04)))
+				if float(_ctx.sim.river_clearance(bank)) >= 0.025 and float(_ctx.sim.river_clearance(approach)) >= 0.025:
+					shore = bank
+				break
+			if shore != Vector3.ZERO:
+				break
+		if shore == Vector3.ZERO:
 			continue
-		var offshore: Vector3 = e.sea
-		for step in 15:
-			var mid := (shore + offshore).normalized()
-			if _dry_points(PackedVector3Array([mid]), 0.10 - DRY_MIN_M)[0]:
-				shore = mid
-			else:
-				offshore = mid
 		var f := RegionView.frame_at(shore)
 		var to_sea: Vector3 = (e["sea"] as Vector3) - shore
 		var toward := Vector2(to_sea.dot(f[2]), to_sea.dot(f[1])).normalized()
+		var probes := PackedVector3Array([_offset(shore, f, -1.2, 0.0), _offset(shore, f, 1.2, 0.0),
+			_offset(shore, f, 0.0, -1.2), _offset(shore, f, 0.0, 1.2)])
+		var relief: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], probes, _ctx.exag, true, 0.0, false)
+		if relief.size() == 4:
+			var downhill := Vector2(relief[0].length() - relief[1].length(), relief[2].length() - relief[3].length())
+			if downhill.length_squared() > 1e-16:
+				toward = downhill.normalized()
 		if toward == Vector2.ZERO:
 			continue
-		var g: Dictionary = by_id.get(e.group_id, {})
+		var test_start := _offset(shore, f, -toward.x * 0.72, -toward.y * 0.72)
+		var test_end := _offset(shore, f, toward.x * 1.08, toward.y * 1.08)
+		if _dry_points(PackedVector3Array([test_start, test_end]), -DRY_MIN_M, false) != PackedByteArray([1, 0]):
+			continue
 		var id := int(g.get("id", key))
 		var chunk := _chunk(shore, {}, false)
 		list.append(chunk)
@@ -1871,10 +1867,11 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 
 	# Anchors relative to coastline (shore at 0, seaward +toward).
 	var shore_pt := toward * 0.15
-	var quay_xy := -toward * 0.25
+	var quay_xy := -toward * 0.30
 	var quay_pt := _offset(c, f, quay_xy.x, quay_xy.y)
-	var pier_xy := shore_pt + toward * 0.85
-	var pier_tip := _offset(c, f, (shore_pt + toward * 1.9).x, (shore_pt + toward * 1.9).y)
+	# Its 10 m deck extends 5 m either way. Overlap the quay's seawall.
+	var pier_xy := toward * 0.57
+	var pier_tip := _offset(c, f, toward.x * 1.17, toward.y * 1.17)
 	var wh_xy := quay_xy - toward * 1.25 + side * 1.2
 	var wh_pt := _offset(c, f, wh_xy.x, wh_xy.y)
 	# Probe which side of the quay is drier for the boathouse & storm beached boats.
@@ -1898,6 +1895,11 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 
 	var pier := _item("dock/pier", c, f, pier_xy.x, pier_xy.y, unit * 1.05, 0.0, cell, biome, id + 1, 0.0)
 	pier.face = pier_tip
+	# Use a common deck elevation for the overlapping meshes.
+	var deck_points: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1],
+		PackedVector3Array([quay.dir, pier.dir]), _ctx.exag, true)
+	if deck_points.size() == 2:
+		pier.trim_height = deck_points[0].length() - deck_points[1].length() - 0.18 * unit
 	items.append([chunk, pier, true])
 
 	for k in 3:
@@ -1928,7 +1930,9 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 	var pout_arr: PackedFloat64Array = act.get("port_sea_out", PackedFloat64Array())
 	var port_flow := _sum_arr(pin_arr) + _sum_arr(pout_arr)
 	if busy:
-		var crane := _item("dock/crane", c, f, crane_xy.x, crane_xy.y, unit * 1.0, 0.0, cell, biome, id + 6, float(SWAY))
+		var used := int(g.get("practices", 0))
+		var crane_key := "transport/treadwheel_crane" if used & (1 << IRON) and used & (1 << WHEEL) else "dock/crane"
+		var crane := _item(crane_key, c, f, crane_xy.x, crane_xy.y, unit * 1.0, 0.0, cell, biome, id + 6, float(SWAY))
 		crane.lift_m = 0.55
 		_face_neg_z(crane, crane.dir, _offset(c, f, crane_xy.x + toward.x, crane_xy.y + toward.y))
 		items.append([chunk, crane, true])
@@ -1983,54 +1987,42 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		sk.lift_m = 0.62
 		items.append([chunk, sk, true])
 
-	# 3. Connecting dock-to-town road (boardwalk -> paved road + stone bridge over river_mask).
+	# 3. The first boardwalk joins the deck to verified dry ground.
 	var dock_road := PackedVector3Array()
-	if not g.is_empty():
+	var landing := Vector3.ZERO
+	for setback: float in [1.26, 1.74, 2.7, 3.9, 0.72]:
+		# The shortest option is the dry point verified at siting.
+		var xy := -toward * setback
+		var candidate := _offset(c, f, xy.x, xy.y)
+		if _dry_points(PackedVector3Array([candidate]), -DRY_MIN_M, false)[0] and float(_ctx.sim.river_clearance(candidate)) > 0.003:
+			landing = candidate
+			break
+	if landing != Vector3.ZERO:
+		var ramp: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1],
+			PackedVector3Array([quay_pt, landing]), _ctx.exag, true)
+		if ramp.size() == 2:
+			# Boardwalk top is 0.14 m above its model origin.
+			var deck_end := ramp[0] + quay_pt * (0.65 - 0.14) * unit
+			stretches.append([chunk, "town_props/boardwalk", deck_end, ramp[1], unit, 8.0, 0.0, biome, _hash(id, 77), 0.0])
+			dock_road = PackedVector3Array([quay_pt, landing])
+	if not g.is_empty() and not dock_road.is_empty():
 		var site := _site_of(g)
-		var q_approach := _offset(c, f, (quay_xy - toward * 0.55).x, (quay_xy - toward * 0.55).y)
-		var dist_km := q_approach.angle_to(site) * _planet_km
-		if dist_km > 0.8 and dist_km <= 34.0:
-			var steps := clampi(int(ceil(dist_km / 0.6)), 6, 60)
-			var road_dirs := PackedVector3Array()
-			# Follow the drier side of the approach. A smooth offset keeps
-			# the harbour road from cutting a ruler line across the fields.
-			var side_dir := q_approach.cross(site).normalized()
-			var midpoint := (q_approach + site).normalized()
-			var side_step := side_dir * (dist_km * 0.115 / _planet_km)
-			var options := PackedVector3Array([(midpoint + side_step).normalized(), (midpoint - side_step).normalized()])
-			var heights: PackedFloat32Array = _ctx.sim.map_samples(options).get("height_m", PackedFloat32Array())
-			if heights.size() == 2 and heights[1] > heights[0]:
-				side_step = -side_step
-			for s in steps + 1:
-				var t := float(s) / steps
-				road_dirs.append((q_approach.slerp(site, t) + side_step * sin(t * PI)).normalized())
+		var dist_km := landing.angle_to(site) * _planet_km
+		var known_road := _dry_approach(landing, site, dist_km)
+		if not known_road.is_empty():
+			dock_road.append_array(known_road.slice(1))
+			var road_dirs := known_road
+			var steps := road_dirs.size() - 1
 			var road_pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], road_dirs, _ctx.exag, true)
-			var r_dry := _dry_points(road_dirs, -0.5)
-			dock_road = road_dirs
-			# 0 dry, 1 over water or low ground (the whole step bridged), 2 crossing a river (only the
-			# water's width is bridged: rivers are drawn at their true width, much narrower than a step).
-			var seg_wet := PackedByteArray()
-			seg_wet.resize(steps)
-			for s in steps:
-				var over_river := _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.0023 / _planet_km)
-				var in_water := r_dry[s] == 0 or r_dry[s + 1] == 0
-				seg_wet[s] = 1 if in_water else (2 if over_river else 0)
 			var road_u := SceneryAssets.KM_PER_M / _planet_km
 			var s := 0
 			while s < steps:
-				if seg_wet[s] == 1:
-					var s_end := s
-					while s_end + 1 < steps and seg_wet[s_end + 1] == 1:
-						s_end += 1
-					stretches.append([chunk, "ways/bridge", road_pts[s], road_pts[s_end + 1], road_u, 14.0, 0.95, biome, _hash(id * 131 + s, 77), 0.0])
-					s = s_end + 1
-					continue
 				var seg_key := "town_props/boardwalk" if s < 2 else "ways/paved"
 				var seg_len := 8.0 if s < 2 else 10.0
 				var seg_u := unit * 0.85 if s < 2 else road_u
 				var from_pt: Vector3 = road_pts[s]
 				var to_pt: Vector3 = road_pts[s + 1]
-				if seg_wet[s] == 2:
+				if _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.0023 / _planet_km):
 					var span := _river_span(road_dirs[s], road_dirs[s + 1], 24)
 					if span.size() == 2:
 						var ends: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1],
@@ -2055,6 +2047,28 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		"port_sea_in": pin_arr,
 		"port_sea_out": pout_arr,
 	}
+
+
+# Pick a continuous dry approach; avoid leaving disconnected road pieces
+# when an inlet cuts the straight-line path.
+func _dry_approach(landing: Vector3, site: Vector3, dist_km: float) -> PackedVector3Array:
+	if dist_km < 0.004 or dist_km > 34.0:
+		return PackedVector3Array()
+	var steps := clampi(ceili(dist_km / 0.06), 2, 120)
+	var side := landing.cross(site).normalized()
+	# Probe each midpoint as well as the eventual mesh endpoints.
+	for bend: float in [0.0, 0.08, -0.08, 0.18, -0.18, 0.32, -0.32]:
+		var samples := PackedVector3Array()
+		for i in 2 * steps + 1:
+			var t := float(i) / (2.0 * steps)
+			samples.append((landing.slerp(site, t) + side * (bend * dist_km / _planet_km) * sin(t * PI)).normalized())
+		if _dry_points(samples, -DRY_MIN_M, false).has(0):
+			continue
+		var road := PackedVector3Array()
+		for i in range(0, samples.size(), 2):
+			road.append(samples[i])
+		return road
+	return PackedVector3Array()
 
 
 func _place_stretches(stretches: Array) -> void:
@@ -2146,14 +2160,14 @@ func _dry_site(c0: Vector3) -> Vector3:
 
 
 # Whether each point stands on land as the ground is drawn (above the sea by `margin_m`).
-func _dry_points(dirs: PackedVector3Array, margin_m: float) -> PackedByteArray:
+func _dry_points(dirs: PackedVector3Array, margin_m: float, clamp_sea: bool = true) -> PackedByteArray:
 	var out := PackedByteArray()
 	out.resize(dirs.size())
 	if dirs.is_empty():
 		return out
 	var known: Array = _ctx.known
 	var exag: float = _ctx.exag
-	var pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, exag, true)
+	var pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, exag, true, 0.0, clamp_sea)
 	var sea_m := float(_ctx.sea)
 	var per_m := exag / (_planet_km * 1000.0)
 	for i in dirs.size():

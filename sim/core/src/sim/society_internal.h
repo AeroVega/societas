@@ -136,6 +136,7 @@ void story_turned(Ctx &x, const Group &g);
 
 // Towns and Cities (settlements.cpp): once a year, names, roles, ranks, and footprints that grow and shrink.
 void yearly_settlements(Ctx &x);
+bool can_work_more_land(Ctx &x, const Group &g, const std::vector<int32_t> &taken);
 
 // Living Resources (living.cpp): the best kind a group could use on its land,
 // held or growing wild there (*wild: wild only), its factor on fields (0),
@@ -181,6 +182,7 @@ void build_bridges(Ctx &x);  // a people with the labour bridges a river where g
 CrossingServices services_of(const Society &s, SocietyWorld &world);
 
 // Knowledge travels (culture.cpp): practices, language, belief and political organization.
+double cell_land(SocietyWorld &world, const Group &g, int cell);
 double culture_land(SocietyWorld &world, const Group &g);  // the land a group works, with its practices
 double culture_labour(const Group &g);                     // a worker's food, relative to way_labour
 double hands_free(const Group &g);                         // the share of hands on their own food

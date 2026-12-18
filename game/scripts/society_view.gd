@@ -2910,6 +2910,8 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 			lines.append("Hungry now")
 		else:
 			lines.append("Food for %s ahead" % Part2Hud.months(float(g.get("food_year", 1.0))))
+		if g.has("town_name"):
+			lines.append("District of " + String(g.town_name))
 		if g.get("above_flood", false):
 			lines.append("Homes uphill in this district since year %d" % (Game.part2_year(float(g.get("above_flood_years", 0.0)))))
 		lines.append_array(TradeView.living_lines(g))  # Living Resources: their crops, fibre, herds, breeding and sicknesses

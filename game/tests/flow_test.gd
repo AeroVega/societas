@@ -858,19 +858,32 @@ func _age_of_life() -> void:
 	var flow: PackedFloat32Array = r.get("flow_km3", PackedFloat32Array())
 	var found := false
 	var mana_now: float = main.state["society"]["mana"]
-	main.weather_tool = main.RIVER_TOOL  # armed directly: the mana check comes with the click
+	var origin: Vector3 = main.state["species"]["direction"]
+	var nearby: Array[int] = []
 	for i in from.size():
-		if found or flow[i] < float(rules["river"]["min_flow_km3"]):
-			continue
+		if flow[i] >= float(rules["river"]["min_flow_km3"]):
+			nearby.append(i)
+	# The river list now spans the planet, but this new society can only
+	# preview a diversion near home. Try the closest reaches first.
+	nearby.sort_custom(func(a: int, b: int) -> bool: return from[a].dot(origin) > from[b].dot(origin))
+	main.weather_tool = main.RIVER_TOOL  # armed directly: the mana check comes with the click
+	var deadline := Time.get_ticks_msec() + 20000
+	for i in nearby:
+		if found or Time.get_ticks_msec() >= deadline:
+			break
 		var p: Vector3 = from[i]
 		var east := Vector3.UP.cross(p).normalized()
 		for k in 6:
+			if Time.get_ticks_msec() >= deadline:
+				break
 			var side := east.rotated(p, k * TAU / 6.0)
 			var target := (p + side * 60.0 / 6371.0).normalized()
+			var previous: int = main._version
 			main.set_tool_target(target)
-			await _wait_for(func(): return main.state.get("river_preview", {}).get("armed", false), 3.0)
-			await tree.process_frame
-			if main.state["river_preview"].get("valid", false):
+			var preview_ready := func() -> bool:
+				return main._version != previous and main.state.get("river_preview", {}).get("armed", false)
+			var published := await _wait_for(preview_ready, 2.0)
+			if published and main.state["river_preview"].get("valid", false):
 				found = true
 				break
 	_check(found, "the river tool finds land beside a river")

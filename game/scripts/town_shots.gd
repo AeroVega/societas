@@ -21,6 +21,8 @@ func run_town(main_node: Node, out_dir: String, save_path: String, stage: String
 		await _town_clip(stage)
 	elif stage == "slow":
 		await _slow_check()
+	elif stage == "waterfront":
+		await _waterfront_still()
 	else:
 		await _town_stills(stage)
 	print("town shots done (%s), year %d" % [stage, _year()])
@@ -79,6 +81,51 @@ func _snap(file_name: String, target: Vector3, dist: float, heading: float, tilt
 	_hide_all_ui()
 	await _still_shot(file_name)
 	main.ui.visible = true
+
+
+# Focus a real port in the loaded world instead of relying on settlement IDs
+# from an earlier timeline.
+func _waterfront_still() -> void:
+	var places: PlacesView = main.society_view.places
+	await _wait_for(func(): return not main.sim.get_sea_landings().is_empty(), 15.0)
+	var best: Dictionary = {}
+	for landing in main.sim.get_sea_landings():
+		if landing.group_id < 0:
+			continue
+		if best.is_empty() or float(landing.amount) > float(best.amount):
+			best = landing
+	if best.is_empty():
+		print("Waterfront capture has no sea landings in this save.")
+		return
+	var group_id := int(best.group_id)
+	await look(best.land, 0.005, 45.0, 38.0)
+	await _wait_places_ready(true)
+	var layout: Dictionary = places.town_layouts.get(group_id, {})
+	if not layout.has("port_shore"):
+		push_error("Waterfront capture did not render the quay for group %d." % group_id)
+		return
+	var shore: Vector3 = layout.port_shore
+	var sea: Vector3 = best.sea
+	var site: Vector3 = layout.get("site", shore)
+	var km: float = main.state.get("params", {}).get("radius_km", 6371.0)
+	var road: PackedVector3Array = layout.get("dock_road", PackedVector3Array())
+	var quay: Vector3 = layout.quay_pos
+	var tip: Vector3 = layout.pier_tip
+	var known: Array = main.society_view._known()
+	var exag: float = main.globe.exaggeration_now
+	var sea_radius := 1.0 + float(main.state.params.ocean_level_m) * exag / (km * 1000.0)
+	var tip_surface: PackedVector3Array = main.sim.surface_points(known[0], known[1],
+		PackedVector3Array([tip]), exag, true, 0.0, false)
+	if road.size() < 3 or road[0].distance_to(quay) * km > 0.001 or road[-1].distance_to(site) * km > 0.001:
+		push_error("Waterfront capture found no continuous approach between the town and quay.")
+	if tip_surface.size() != 1 or tip_surface[0].length() >= sea_radius:
+		push_error("Waterfront capture found the pier tip on dry land.")
+	print("Waterfront group %d: %.2f km from homes to quay; %d approach points" % [
+		group_id, site.angle_to(shore) * km, road.size()])
+	var heading := _bearing_deg(sea, shore) + 35.0
+	await _snap("waterfront_port_%d" % group_id, shore, 0.000045, heading, 39.0)
+	var distance := maxf(site.angle_to(shore) * 1.5, 0.00013)
+	await _snap("waterfront_approach_%d" % group_id, site.slerp(shore, 0.5), distance, heading, 38.0)
 
 
 func _town_stills(stage: String) -> void:

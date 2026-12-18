@@ -2,6 +2,8 @@
 
 ## Reports
 
+- [Settlements and Waterfronts](settlements-and-waterfronts.md)
+
 - [A Genesis Worth Playing](a-genesis-worth-playing.md) (terrain, climate and two eon choices)
 
 - [Performance Optimization Pass (Rounds 1–2 & Remaining Opportunities)](performance-optimization-pass.md)

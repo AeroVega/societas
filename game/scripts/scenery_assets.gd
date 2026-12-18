@@ -10,6 +10,9 @@ extends RefCounted
 const KM_PER_M := 0.001
 
 const FAMILIES := {
+	"dwellings": "structures", "farmsteads": "structures", "industry": "structures",
+	"commerce": "structures", "civic": "structures", "transport": "structures",
+	"faith": "structures", "forts": "structures", "care": "structures", "culture": "structures",
 	"tree_copse": "trees", "tree_conifer": "trees", "tree_broadleaf": "trees", "tree_palm": "trees", "tree_scrub": "trees",
 	# A Wider World: more species for the biomes' tree mixes (scenery_view.gd PLANTS).
 	"tree_birch": "trees", "tree_willow": "trees", "tree_cypress": "trees", "tree_baobab": "trees", "tree_kapok": "trees",

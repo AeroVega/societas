@@ -208,10 +208,10 @@ public:
     // detailed terrain around `center` (within `radius_km`), or the globe's
     // smooth surface (detail false), at `exaggeration`.
     void set_region_patch(const godot::Vector3 &center, double radius_km, int side);
-    // `lift` raises each point along its own up (globe radii).
+    // `lift` raises each point along its own up (globe radii). Coast tests can sample unclamped relief.
     godot::PackedVector3Array surface_points(const godot::Vector3 &center, double radius_km,
                                              const godot::PackedVector3Array &directions, double exaggeration,
-                                             bool detail, double lift = 0.0) const;
+                                             bool detail, double lift = 0.0, bool clamp_sea = true) const;
     // Planetwide sprint: the land each people uses as triangles, [vertices, colours, uvs,
     // custom0] (the view's territory wash): a fan over each cell of `cells`, tinted
     // palette[people mod size], striped with `other`'s colour where two peoples share it, the
@@ -516,7 +516,7 @@ private:
                                               bool detail) const;
     std::vector<societas::Vec3> place_on_land_snap(const societas::Snapshot &s, const godot::Vector3 &center,
                                                    double radius_km, std::vector<societas::Vec3> dirs,
-                                                   double exaggeration, bool detail) const;
+                                                   double exaggeration, bool detail, bool clamp_sea = true) const;
     // territory_wash's & outline placed points: guarded for worker-thread territory builds.
     mutable std::mutex wash_mu_;
     godot::String wash_key_;

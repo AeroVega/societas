@@ -87,7 +87,7 @@ Four sprints extended Part 2 together; current rules live in code and their repo
 
 ### Towns and cities (built Dec 13, 2026)
 
-A village that grows becomes a town, a city and rarely a great city, under the name it had as a village. Rules and sources are in `sim/core/include/societas/sim/settlements.h`; the [Towns and Cities](sprints/towns-and-cities.md) report has the measurements.
+A village can become a town, city or great city under the name it had at founding. Rank describes a place's people and roles. The land it works can spread independently of rank. A smaller village on a short land or river trade link can become a district of a larger town of the same people. The district keeps its name, homes, reserves and work. See [Settlements and Waterfronts](sprints/settlements-and-waterfronts.md) for the current rules and [Towns and Cities](sprints/towns-and-cities.md) for the original measurements.
 
 - **A settlement is a group that grows past one cell.** Food, trade and culture still work on the group; the cells it grows into are its land.
 - **Ranks follow people and roles.** Town: 5,000 people and one role; city: 20,000 and two; great city: 100,000 and three. The roles are market, port, seat of a chief, crossing and shrine. Sources: Bairoch (1988) for the urban threshold, de Vries (1984) and Chandler (1987) for cities, Modelski (2003) for great cities. Bend: a group is a whole district with its farmers, so the counts are the district's, not the walled town's.

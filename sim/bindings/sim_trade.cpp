@@ -9,6 +9,7 @@
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/mesh.hpp>
 
+#include "societas/sim/settlements.h"
 #include "societas/sim/region.h"
 #include "societas/util/parallel.h"
 
@@ -1964,6 +1965,10 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
             Vector3 side = cell_dir.cross(water.normalized() - cell_dir).normalized();
             Vector3 land = land_in;
             if (land == Vector3()) {
+                const auto site = nodes.find(cell_id);
+                if (site != nodes.end()) land = site->second;
+            }
+            if (land == Vector3()) {
                 float best = 1e10f;
                 for (const Vector3 &vd : all_village_dirs) {
                     const float d2 = cell_dir.distance_squared_to(vd);
@@ -1979,7 +1984,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
 
         std::vector<Vector3> edge_pts;
         for (const TradePairEntry &p : data->pairs) {
-            if (!p.open || p.modes.empty()) continue;
+            if (p.modes.empty()) continue;
             bool has_river = false;
             for (uint8_t m : p.modes)
                 if (m == 1) {
@@ -1995,7 +2000,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
                     tr[dir] += rr.arrived_last + rr.arrived;
                 }
             }
-            if (tr[0] + tr[1] < 1.0) continue;
+            const bool active = p.open && tr[0] + tr[1] >= 1.0;
             size_t i = 0;
             while (i < p.modes.size()) {
                 if (p.modes[i] != 1) {
@@ -2021,7 +2026,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
                 RiverRunEntry run;
                 run.traffic[0] = tr[0];
                 run.traffic[1] = tr[1];
-                run.active = true;
+                run.active = active;
                 run.cell_dirs.assign(p.path_dirs.begin() + first, p.path_dirs.begin() + std::min(i + 1, p.path_dirs.size()));
                 run.points = pts;
                 const Vector3 rsum = pts.front() + pts.back();
@@ -2030,12 +2035,12 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
                 for (const Vector3 &rp : pts) rreach = std::max(rreach, rp.distance_to(run.mid));
                 run.reach = rreach;
                 if (first < p.cells.size())
-                    add_rlanding(p.cells[first], p.path_dirs[first], pts[1],
-                                 first > 0 ? p.path_dirs[first - 1] : Vector3(), first > 0);
+                    add_rlanding(p.cells[first], pts.front(), pts[1],
+                                 first > 0 ? p.path_dirs[first - 1] : Vector3(), active && first > 0);
                 if (i < p.cells.size())
-                    add_rlanding(p.cells[i], p.path_dirs[i], pts[pts.size() - 2],
-                                 i + 1 < p.path_dirs.size() ? p.path_dirs[i + 1] : Vector3(), i < p.modes.size());
-                data->river_runs.push_back(std::move(run));
+                    add_rlanding(p.cells[i], pts.back(), pts[pts.size() - 2],
+                                 i + 1 < p.path_dirs.size() ? p.path_dirs[i + 1] : Vector3(), active && i < p.modes.size());
+                if (active) data->river_runs.push_back(std::move(run));
             }
         }
         if (!r_landings.empty() && rmask && !rmask->is_empty()) {
@@ -2051,11 +2056,13 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
             for (const auto &kv : r_landings) {
                 const RLanding &rl = kv.second;
                 const auto shore = rmask->nearest_dir(rl.cell + rl.outward * 0.00001f);
-                const Vector3 bank = (rl.cell + rl.outward * (shore.half_km / static_cast<float>(planet_km))).normalized();
-                const Vector3 cargo = (bank + rl.outward * (metre * 4.5f)).normalized();
+                if (shore.away.is_zero_approx()) continue;
+                const Vector3 outward = shore.away.dot(rl.outward) < 0.0f ? -shore.away : shore.away;
+                const Vector3 bank = (shore.middle + outward * (shore.half_km / static_cast<float>(planet_km))).normalized();
+                const Vector3 cargo = (bank + outward * (metre * 4.5f)).normalized();
                 l_dirs.push_back(core::normalize(to_core(bank)));
                 l_dirs.push_back(core::normalize(to_core(cargo)));
-                l_meta.push_back(PlaceMeta{rl.outward, rl.transfer});
+                l_meta.push_back(PlaceMeta{outward, rl.transfer});
             }
             const std::vector<core::Vec3> ground =
                 place_on_land_snap(s, known_center, known_radius_km, std::move(l_dirs), exaggeration, true);
@@ -2806,8 +2813,10 @@ Array SimCore::get_sea_landings() const {
         std::lock_guard<std::mutex> lock(trade_mu_);
         data = active_trade_;
     }
-    if (!data) return out;
-    for (const SeaLandingEntry &e : data->sea_landings) {
+    std::unordered_set<int32_t> ports, landing_cells;
+    if (data) for (const SeaLandingEntry &e : data->sea_landings) {
+        ports.insert(e.group_id);
+        landing_cells.insert(e.land_cell);
         Dictionary d;
         d["cell"] = e.land_cell;
         d["land"] = e.land_dir;
@@ -2818,6 +2827,36 @@ Array SimCore::get_sea_landings() const {
         d["amount"] = e.amount;
         d["goods_mask"] = static_cast<int64_t>(e.goods_mask);
         out.push_back(d);
+    }
+    // A recognised port keeps a quay through a lull between voyages.
+    const auto snap = current_snapshot();
+    if (snap->grid) {
+        const auto &grid = *snap->grid;
+        std::lock_guard<std::mutex> lock(settle_mu_);
+        for (const core::Group &g : snap->society.groups) {
+            if (!(g.roles & core::towns::kPort) || ports.count(g.id) || landing_cells.count(g.cell)) continue;
+            const Vector3 land = to_godot(grid.center(g.cell));
+            const auto site = village_site_overrides_.find(g.id);
+            const Vector3 from = site == village_site_overrides_.end() ? land : site->second;
+            Vector3 sea;
+            for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
+                const int c = grid.neighbor(e);
+                if (snap->elevation[c] > snap->params.ocean_level_m) continue;
+                const Vector3 d = to_godot(grid.center(c));
+                if (sea.is_zero_approx() || d.distance_squared_to(from) < sea.distance_squared_to(from)) sea = d;
+            }
+            if (sea.is_zero_approx()) continue;
+            Dictionary d;
+            d["cell"] = g.cell;
+            d["land"] = land;
+            d["sea"] = sea;
+            d["group_id"] = g.id;
+            d["busy"] = false;
+            d["storm_closed"] = false;
+            d["amount"] = 0.0;
+            d["goods_mask"] = 0;
+            out.push_back(d);
+        }
     }
     return out;
 }

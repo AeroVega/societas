@@ -712,27 +712,56 @@ static Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const 
     double score = -1e30;
     const double phase = (static_cast<uint32_t>(g.cell) * 2654435761u >> 16) * (6.283185307 / 65536);
     const double reach = std::min(g.above_flood() ? 2.0 : 11.5, grid.neighbor_distance(grid.neighbor_begin(g.cell)) * radius * 0.46);
-    for (int i = 0; i < 18; ++i) {
-        const double angle = phase + i * 2.39996323;
-        const double r = reach * std::sqrt((i + 0.4) / 18.0);
-        const Vector3 d = offset_dir(origin, north, east, r * std::cos(angle), r * std::sin(angle), 1, radius);
-        if (grid.cell_at(to_core(d)) != g.cell) continue;
+    auto consider = [&](const Vector3 &d, double shore_km) {
+        if (grid.cell_at(to_core(d)) != g.cell) return;
         const double bank = water ? water->clearance_dir(d) : 100;
         const double h = height(d);
-        if (h < 2 || bank < 0.06) continue;   // rivers are drawn at true width: stand on the bank, not far from it
-        const double hx = height(offset_dir(d, north, east, 0.65, 0, 1, radius));
-        const double hy = height(offset_dir(d, north, east, 0, 0.65, 1, radius));
-        const double grade = std::hypot(hx - h, hy - h);
-        const double value = 4.0 / (1 + bank) + 1.2 / (1 + std::abs(h - 12) * 0.04)
-                             - 0.075 * grade - (g.above_flood() ? r * 2 : 0);
+        if (h < 2 || bank < 0.045) return;
+        const double hx = height(offset_dir(d, north, east, 0.06, 0, 1, radius));
+        const double hy = height(offset_dir(d, north, east, 0, 0.06, 1, radius));
+        const double grade = std::hypot(hx - h, hy - h) / 0.06;
+        const double distance = origin.distance_to(d) * radius;
+        const double access = g.above_flood() ? 0.0 : 4.0 / (1.0 + 3.0 * std::min(bank, shore_km));
+        const double value = access + 1.2 / (1 + std::abs(h - 12) * 0.04) -
+                             0.06 * grade - distance * (g.above_flood() ? 1.5 : 0.025);
         if (value > score) {
             score = value;
             best = d;
         }
+    };
+    consider(origin, 100.0);
+    for (int i = 0; i < 18; ++i) {
+        const double angle = phase + i * 2.39996323;
+        const double r = reach * std::sqrt((i + 0.4) / 18.0);
+        const Vector3 d = offset_dir(origin, north, east, r * std::cos(angle), r * std::sin(angle), 1, radius);
+        consider(d, 100.0);
+        if (!water || g.above_flood()) continue;
+        const auto river = water->nearest_dir(d);
+        if (river.dist > 3.0 || river.away.is_zero_approx()) continue;
+        for (double setback : {0.07, 0.16, 0.35}) {
+            for (double side : {1.0, -1.0})
+                consider((river.middle + river.away * (side * (river.half_km + setback) / radius)).normalized(), 100.0);
+        }
     }
-    if (score < -1e20 && water) {
-        for (const auto &d : water->banks_dir(origin, 0.25f))
-            if (grid.cell_at(to_core(d)) == g.cell && height(d) > 2) return d;
+    // Trace real coastlines toward each wet neighbour. A coastal cell can
+    // have its buildable shore well outside the spiral around its centre.
+    if (!g.above_flood() && height(center) > 0.0) {
+        for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
+            const int neighbour = grid.neighbor(e);
+            if (s.elevation[neighbour] > s.params.ocean_level_m) continue;
+            Vector3 wet = to_godot(grid.center(neighbour));
+            Vector3 dry = center;
+            if (height(wet) > 0.0) continue;
+            for (int i = 0; i < 16; ++i) {
+                const Vector3 mid = (wet + dry).normalized();
+                if (height(mid) > 0.0) dry = mid;
+                else wet = mid;
+            }
+            const double span = dry.distance_to(center) * radius;
+            if (span <= 0.0) continue;
+            for (double setback : {0.12, 0.28, 0.55, 1.0, 2.0})
+                consider(dry.lerp(center, std::min(1.0, setback / span)).normalized(), setback);
+        }
     }
     return best;
 }
@@ -792,8 +821,7 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
             const auto it = village_site_overrides_.find(g.id);
             if (it == village_site_overrides_.end() || g.cell < 0 || g.cell >= cells) continue;
             const int level = i < s.settlement_levels.size() ? s.settlement_levels[i] : 2;
-            // Adjoining quarters reach 202 m from the square before their
-            // own streets. Leave a verge beyond the last street.
+            // Keep cultivation beyond the core's streets and model reservations.
             const float yard = level >= 3 ? 0.31f + 0.12f * (level - 3) : 0.070f;
             int flags = 0;
             if (g.culture.use[core::culture::kCanals] >= core::culture::kShown) flags |= 1;
@@ -809,6 +837,13 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
             hash(yard);
             hash(site_keys_[g.id]);
             plots.push_back({g.cell, flags, g.people, it->second, yard});
+            for (int c : g.extent) {
+                if (c < 0 || c >= cells) continue;
+                const Vector3 at = to_godot(grid.center(c));
+                hash(c);
+                hash(roads.count(c) ? roads.at(c) : -1);
+                plots.push_back({c, flags, g.people, at, 0.0f});
+            }
         }
     }
     if (farm_layout_.is_valid() && farm_key_ == key) return farm_layout_;
@@ -1345,8 +1380,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
         core::fnv1a(gh, &g.survival.cache_cell, sizeof(g.survival.cache_cell));
         core::fnv1a(gh, &culture_sig, sizeof(culture_sig));
         core::fnv1a(gh, &res_count, sizeof(res_count));
-        // Towns and Cities: the quarters laid on the cells a place has grown into (PlacesView._quarters).
-        for (const int32_t ec : g.extent) core::fnv1a(gh, &ec, sizeof(ec));
+        core::fnv1a(gh, &g.roles, sizeof(g.roles));
 
         // Style sig from snap->people_looks
         core::fnv1a(gh, &g.people, sizeof(g.people));

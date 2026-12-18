@@ -282,7 +282,8 @@ struct Group {
     // it has grown into beyond its own, in the order taken (its footprint is
     // `cell` and these); its rank and the roles that earned it.
     std::string name;
-    std::vector<int32_t> extent;
+    std::vector<int32_t> extent;  // additional worked land
+    int32_t town = -1;  // centre this named district belongs to, if any
     int32_t rank = 0;             // SettlementLevel from Town up, or 0 (below a town: settlement_level's own score)
     int32_t best_rank = 0;        // the highest it has reached
     uint32_t roles = 0;           // towns::Role bits, as of the last harvest
