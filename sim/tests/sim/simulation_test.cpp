@@ -274,6 +274,18 @@ TEST_CASE("a save from an older version is refused with a message") {
     auto legacy = sim.save();
     // No villages yet, so there are no variable-width goods ledgers.
     REQUIRE(sim.society().groups.empty());
+    ByteWriter atlas_section;
+    sim.society().save_atlas(atlas_section);
+    legacy.resize(legacy.size() - atlas_section.bytes().size());
+    ByteWriter projects_section;
+    sim.society().save_projects(projects_section);
+    legacy.resize(legacy.size() - projects_section.bytes().size());
+    ByteWriter acumen_section;
+    sim.society().save_acumen_works(acumen_section);
+    legacy.resize(legacy.size() - acumen_section.bytes().size());
+    ByteWriter challenges_section;
+    sim.society().challenges.save(challenges_section);
+    legacy.resize(legacy.size() - challenges_section.bytes().size());
     ByteWriter living_section;  // Living Resources (version 36)
     sim.society().living.save(living_section, sim.society().groups);
     legacy.resize(legacy.size() - living_section.bytes().size());
