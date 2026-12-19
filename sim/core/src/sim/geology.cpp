@@ -131,12 +131,20 @@ uint32_t prospect(Ctx &x, Group &g) {
         std::any_of(g.econ.last.out.begin(), g.econ.last.out.end(), [](double n) { return n > 0; });
     auto visit = [&](int c) {
         if (!knows_cell(x.s, world, c)) return;
-        double flow = 1;
-        if (world.drainage().river(c))
-            flow = c == g.cell ? g.season_river :
-                world.season_weather(c, x.s.year_index(), x.s.season, x.s.season_start_years,
-                                     x.s.season_end_years(), x.s.events).river;
-        const auto rock = world.outcrop(c, flow);
+        const auto rock = [&] {
+            if (c != g.cell && x.near_rock) {
+                const auto &near = *x.near_rock;
+                const auto it = std::lower_bound(near.begin(), near.end(), c,
+                                                 [](const auto &p, int32_t cell) { return p.first < cell; });
+                if (it != near.end() && it->first == c) return it->second;
+            }
+            double flow = 1;
+            if (world.drainage().river(c))
+                flow = c == g.cell ? g.season_river :
+                    world.season_weather(c, x.s.year_index(), x.s.season, x.s.season_start_years,
+                                         x.s.season_end_years(), x.s.events).river;
+            return world.outcrop(c, flow);
+        }();
         const int k = rock.good;
         if (k < kCopper) return;
         const double cover = rock.cover;

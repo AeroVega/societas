@@ -2,6 +2,7 @@
 
 ## Reports
 
+- [Simulation Pace](simulation-pace.md) (why time falls behind on large worlds, and the choices for keeping up)
 - [Settlements and Waterfronts](settlements-and-waterfronts.md)
 
 - [A Genesis Worth Playing](a-genesis-worth-playing.md) (terrain, climate and two eon choices)

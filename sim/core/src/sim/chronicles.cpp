@@ -410,7 +410,9 @@ void seasonal_voices(Ctx &x) {
     std::vector<Candidate> cands;
 
     // Troubles: each group in one speaks of it, as it sees it.
+    // (Simulation Pace, path 3: no voice comes from an aggregate's villages.)
     for (const Group &g : s.groups) {
+        if (g.merged) continue;
         const Problem *p = s.problem(g.problem);
         if (!p || p->stage == ProblemStage::Over) continue;
         const VoiceTopic t = topic_of(world, *p, g);
@@ -440,7 +442,7 @@ void seasonal_voices(Ctx &x) {
     }
     // A raid's victims, and hunger beside full stores on either side of a route.
     for (const Group &g : s.groups) {
-        if (x.now - g.raided_years > 1.0 || spoke_lately(s, g.id, VoiceTopic::Raided, x.now, 2.0)) continue;
+        if (g.merged || x.now - g.raided_years > 1.0 || spoke_lately(s, g.id, VoiceTopic::Raided, x.now, 2.0)) continue;
         const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g.id), 0x5A1Dull);
         Candidate c;
         c.key = key;
@@ -564,6 +566,12 @@ void seasonal_voices(Ctx &x) {
         cands.push_back(std::move(c));
     }
 
+    if (s.aggregates.any)
+        cands.erase(std::remove_if(cands.begin(), cands.end(), [&](const Candidate &c) {
+                        const Group *g = s.group(c.v.group);
+                        return g && g->merged;
+                    }),
+                    cands.end());
     const auto roles = recurring_voice_roles(s);
     reconcile_recurring_voices(x, roles);
 
@@ -680,10 +688,12 @@ void seasonal_voices(Ctx &x) {
     double last_calm = -1e9;
     for (const Voice &v : s.voices)
         if (v.topic == VoiceTopic::Plenty) last_calm = std::max(last_calm, v.years);
-    if (added == 0 && x.now - last_calm >= chronicles::kQuietEvery && !s.groups.empty()) {
-        const Group *g = &s.groups.front();
-        for (const Group &gg : s.groups)
-            if (gg.population > g->population) g = &gg;
+    // (The largest village in full: an aggregate's villages speak no voices.)
+    const Group *calm = nullptr;
+    for (const Group &gg : s.groups)
+        if (!gg.merged && (!calm || gg.population > calm->population)) calm = &gg;
+    if (added == 0 && x.now - last_calm >= chronicles::kQuietEvery && calm) {
+        const Group *g = calm;
         const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g->id), 0xCA1Bull);
         Voice v = base(x, *g, VoiceTopic::Plenty, VoiceRole::Elder, key);
         const bool full = g->food_year >= 1.2;

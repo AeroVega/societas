@@ -407,12 +407,35 @@ void send_pioneers(Ctx &x) {
     int sent = 0;
     const size_t n_groups = s.groups.size();
     std::vector<int32_t> taken = group_cells(s);  // kept sorted as pioneers settle
+    const auto may_send = [&](const Group &g) {
+        return !(g.survival.mobile() || x.now < g.pioneer_look_years || crowding(world, g) < people::kSplitCrowding ||
+                 x.now - g.last_pioneer_years < peoples::kPioneerCooldownYears ||
+                 x.now - g.last_split_years < 1.0 || !can_found(g, peoples::kPioneerShare) || stay_and_grow(world, g, x.now));
+    };
+    // Simulation Pace: the searches out from every village that may send
+    // pioneers, on the worker threads, before the villages take their turns
+    // in order. The ground's costs don't change in between, so each is the
+    // search the village would make in turn: every cell reached, in order,
+    // with its days. (A village whose near land turns out free wastes its.)
+    std::vector<int32_t> senders;
+    std::vector<int32_t> sender_of(n_groups, -1);
+    for (size_t i = 0; i < n_groups; ++i)
+        if (may_send(s.groups[i])) {
+            sender_of[i] = static_cast<int32_t>(senders.size());
+            senders.push_back(static_cast<int32_t>(i));
+        }
+    std::vector<std::vector<std::pair<int32_t, double>>> routes(senders.size());
+    parallel_for(static_cast<int>(senders.size()), 64, [&](int begin, int end) {
+        const SocietyWorld::ThreadSearch own(world);
+        for (int k = begin; k < end; ++k) {
+            const std::vector<int32_t> &reached = world.search({s.groups[senders[k]].cell}, peoples::kPioneerCost);
+            routes[k].reserve(reached.size());
+            for (const int32_t c : reached) routes[k].emplace_back(c, world.searched_cost(c));
+        }
+    }, 4);
     for (size_t i = 0; i < n_groups && sent < peoples::kPioneersPerYear; ++i) {
         Group &g = s.groups[i];
-        if (g.survival.mobile() || x.now < g.pioneer_look_years || crowding(world, g) < people::kSplitCrowding ||
-            x.now - g.last_pioneer_years < peoples::kPioneerCooldownYears ||
-            x.now - g.last_split_years < 1.0 || !can_found(g, peoples::kPioneerShare) || stay_and_grow(world, g, x.now))
-            continue;
+        if (!may_send(g)) continue;
         const double need = g.population * peoples::kPioneerShare * 1.5;
         // Only where the near land is full.
         bool near_free = false;
@@ -426,15 +449,18 @@ void send_pioneers(Ctx &x) {
         }
         if (near_free) continue;
         // The best free land a route reaches.
-        const std::vector<int32_t> reached = world.search({g.cell}, peoples::kPioneerCost);
+        std::vector<std::pair<int32_t, double>> searched;
+        if (sender_of[i] < 0) {  // (not foreseen above)
+            for (const int32_t c : world.search({g.cell}, peoples::kPioneerCost)) searched.emplace_back(c, world.searched_cost(c));
+        }
+        const std::vector<std::pair<int32_t, double>> &reached = sender_of[i] >= 0 ? routes[sender_of[i]] : searched;
         int best = -1, plain_best = -1;
         double best_score = 0.0, best_cost = 0.0, plain_score = 0.0;
-        for (const int32_t c : reached) {
+        for (const auto &[c, cost] : reached) {
             const LandYield &y = world.land(c);
             if (!y.land || !y.settle || claimed(taken, world.grid(), c) || std::max({y.forage, y.farm(), y.herding()}) < need) continue;
             const double k = living::settle_value(s, world, g, c);  // Living Resources: as their crops and herds make it
             if (k < need) continue;
-            const double cost = world.searched_cost(c);
             const double jitter = 0.9 + 0.2 * unit(key_of(world.seed(), 0x91013Eull ^ static_cast<uint64_t>(s.season),
                                                           static_cast<uint64_t>(g.id), static_cast<uint64_t>(c)));
             const double plain = k * (1.0 - cost / (1.5 * peoples::kPioneerCost)) * jitter;
@@ -458,12 +484,14 @@ void send_pioneers(Ctx &x) {
             if (story_pull(s, world, g.people, best) > 1.0) x.story_chosen = best;
             if (story_pull(s, world, g.people, plain_best) < 1.0) x.story_shunned = plain_best;
         }
+        world.search({g.cell}, peoples::kPioneerCost);  // again, for its way back
         const std::vector<int32_t> path = world.path_back(best);
         g.last_pioneer_years = x.now;
         g.last_split_years = x.now;
         const std::string from_place = g.place;
         take_cell(taken, best);
         Group &p = found_group(x, s.groups[i], best, peoples::kPioneerShare, x.now);
+        settle_in_aggregate(s, world, s.groups[i], p);
         p.last_pioneer_years = x.now;
         ++sent;
         story_turned(x, p);
@@ -559,6 +587,7 @@ void send_voyagers(Ctx &x) {
         g.last_split_years = x.now;
         take_cell(taken, best);
         Group &v = found_group(x, s.groups[i], best, voyages::kShare, x.now);
+        settle_in_aggregate(s, world, s.groups[i], v);
         s.challenges.note_landfall(s.groups[i].id, v.id, first);
         v.last_pioneer_years = x.now;
         v.voyage_look_years = x.now + voyages::kPortCooldownYears;
@@ -910,6 +939,7 @@ void yearly_peoples(Ctx &x) {
         std::vector<int32_t> touched;
         using Item = std::pair<double, int32_t>;
         for (int a = begin; a < end; ++a) {
+            if (s.groups[a].merged) continue;  // (see below: an aggregate's villages)
             for (const int32_t t : touched) d[t] = std::numeric_limits<double>::infinity();
             touched.clear();
             std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
@@ -935,6 +965,25 @@ void yearly_peoples(Ctx &x) {
     }, 64);
     for (size_t a = 0; a < n; ++a)
         for (const int32_t ga : joins[a]) uf.join(static_cast<int32_t>(a), ga);
+    // Simulation Pace, path 3: an aggregate's villages search for no one (the
+    // searches above are symmetric, so each still joins the villages in full
+    // it touches). Among themselves, a people's villages in the same or
+    // neighbouring aggregate regions stay one people.
+    if (s.aggregates.any) {
+        std::map<std::pair<int32_t, int32_t>, int32_t> first;  // (region, people) -> a village there
+        for (size_t i = 0; i < n; ++i) {
+            if (!s.groups[i].merged) continue;
+            const auto key = std::make_pair(world.region_of(s.groups[i].cell), s.groups[i].people);
+            const auto [it, fresh] = first.emplace(key, static_cast<int32_t>(i));
+            if (!fresh) uf.join(it->second, static_cast<int32_t>(i));
+        }
+        const HexGrid &regions = world.regions();
+        for (const auto &[key, i] : first)
+            for (int e = regions.neighbor_begin(key.first); e < regions.neighbor_end(key.first); ++e) {
+                const auto it = first.find({regions.neighbor(e), key.second});
+                if (it != first.end()) uf.join(i, it->second);
+            }
+    }
 
     // Each people's heart is its biggest cluster; the others are apart, and
     // a cluster apart for a century becomes a people of its own.
@@ -962,6 +1011,8 @@ void yearly_peoples(Ctx &x) {
     for (const auto &[root, members] : clusters) practice[root] = practice_of(x, members);
     for (const auto &[root, members] : clusters) {
         const int32_t p = s.groups[members.front()].people;
+        // An aggregate's villages, alone: how apart they are waits for the view.
+        if (std::all_of(members.begin(), members.end(), [&](int32_t gi) { return s.groups[gi].merged; })) continue;
         if (heart[p] == root) {
             for (const int32_t gi : members) {
                 s.groups[gi].apart_since = -1.0;
@@ -1568,10 +1619,27 @@ void war_season(Ctx &x, Contact &c, const LandUse &lu) {
 
 }  // namespace
 
+// Sprint 9: the land each people works, for the wars and the map. Simulation
+// Pace: worked out again only when a place, its people, its way (herds reach
+// farther), its footprint or the ground changed; otherwise it is the same.
+void refresh_land(Society &s, const SocietyWorld &world) {
+    std::vector<int64_t> key;
+    key.reserve(s.groups.size() * 2 + 2);
+    key.push_back(static_cast<int64_t>(world.generation()));
+    key.push_back(static_cast<int64_t>(std::llround(world.sea() * 1000.0)));
+    for (const Group &g : s.groups) {
+        key.push_back((static_cast<int64_t>(g.cell) << 32) | static_cast<uint32_t>(g.people));
+        key.push_back((static_cast<int64_t>(g.extent.size()) << 2) | (g.way == Way::Herding ? 2 : 0) | (g.population > 0.0 ? 1 : 0));
+        for (const int32_t c : g.extent) key.push_back(c);
+    }
+    if (key == s.land_key) return;
+    s.land = land_use(s.groups, world.grid(), world.elevation(), world.sea());
+    s.land_key = std::move(key);
+}
+
 void seasonal_contact(Ctx &x) {
     Society &s = x.s;
-    // Sprint 9: the land each people works, once a season, for the wars and the map.
-    s.land = land_use(s.groups, x.world.grid(), x.world.elevation(), x.world.sea());
+    refresh_land(s, x.world);
     const LandUse &lu = s.land;
     for (Group &g : s.groups) g.culture.war_hands = 0.0;  // the war seasons below call them up again
     seasonal_trade(x);  // sprint 11: goods between villages, of one people or of peoples at peace
@@ -1608,7 +1676,7 @@ void seasonal_contact(Ctx &x) {
     if (s.groups.size() != before) {
         for (Group &g : s.groups)
             if (g.town >= 0 && !s.group(g.town)) g.town = -1;
-        s.land = land_use(s.groups, x.world.grid(), x.world.elevation(), x.world.sea());
+        refresh_land(s, x.world);
     }
 }
 

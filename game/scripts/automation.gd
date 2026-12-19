@@ -39,6 +39,7 @@
 #   --zoom-shots=<dir> --save=<path> --stage=scroll|slow|edge|goto|timing [--group=<id>]  One Continuous Zoom: orbit to a village and back by the wheel (scripts/zoom_shots.gd)
 #   --culture-shots=<dir> --save=<path>  open a knowledge travels save paused and capture its villages' culture, labels off (scripts/culture_shots.gd)
 #   --slow-shots=<dir> --save=<path> [--earth]  Part 2 at the slow speeds: what moves, and matched frames (scripts/slow_shots.gd)
+#   --pace-check=<seconds> --save=<path> [--speed=<index>] [--zoom=<globe radii>] [--home]  Part 2's simulated years a second in the running game (scripts/pace_check.gd)
 #   --promise                  choose a promise when opening a save
 #   --bowl                     open the first gift from the previous generation
 #   --flame                    open the generation in progress when loading a save
@@ -114,6 +115,8 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/culture_shots.gd").new().run_culture(main, opts["culture-shots"], String(opts.get("save", "")))
 	elif opts.has("slow-shots"):
 		await load("res://scripts/slow_shots.gd").new().run_slow(main, opts["slow-shots"], String(opts.get("save", "")), opts.has("earth"))
+	elif opts.has("pace-check"):
+		await load("res://scripts/pace_check.gd").new().run_pace(main, float(opts["pace-check"]), String(opts.get("save", "")), int(opts.get("speed", -1)), float(opts.get("zoom", -1.0)), opts.has("home"))
 	elif opts.has("open"):
 		await _open_save()
 		return  # the player plays on

@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -21,9 +23,11 @@
 #include "societas/sim/myths.h"
 #include "societas/sim/peoples.h"
 #include "societas/sim/powers.h"
+#include "societas/sim/aggregates.h"
 #include "societas/sim/river_tool.h"
 #include "societas/sim/upheaval.h"
 #include "societas/util/binary_io.h"
+#include "societas/util/cell_once.h"
 #include "societas/util/vec3.h"
 
 namespace societas {
@@ -377,6 +381,8 @@ public:
     // The year's weather field (cached per year); with the ground, its cold
     // summers come from the planet's great eruptions (sim/upheaval.h).
     const WeatherYear &year(int32_t year_index);
+    // Between seasons (one thread, no readers): keep only the latest years' fields.
+    void trim_years();
     // Restless Ground: the ground the plates made, and the marks on its calendar.
     void set_ground(std::shared_ptr<const GroundMap> ground, const std::vector<GroundMark> &marks);
     void sync_ground(const std::vector<GroundMark> &marks);
@@ -390,7 +396,7 @@ public:
                                  const SeasonWeather *expect = nullptr);
     // The river's answer to one event (annualised extra flow, km3 a year), cached.
     const FlowChange &event_flow(const WeatherEvent &e);
-    void forget_event(int32_t id) { event_flow_.erase(id); }
+    void forget_event(int32_t id);
     // Cells within reach of a cell, nearest rings first.
     std::vector<int32_t> rings(int cell, int reach) const;
     // Sprint 7: how slow a cell is to cross, in days on easy ground (cached),
@@ -407,17 +413,33 @@ public:
     // `sources`) and the cell it was reached from. Returns the cells reached.
     // The results stay until the next search.
     const std::vector<int32_t> &search(const std::vector<int32_t> &sources, double max_cost);
-    double searched_cost(int cell) const { return dist_[cell]; }
-    int32_t searched_owner(int cell) const { return owner_[cell]; }
+    double searched_cost(int cell) const { return scratch().dist[cell]; }
+    int32_t searched_owner(int cell) const { return scratch().owner[cell]; }
+    // Simulation Pace: searches on a worker thread. While one of these lives,
+    // this thread's searches (and the results read back) use the thread's own
+    // scratch space, so many threads can search the world at once; others
+    // keep the shared one. Make one inside each parallel_for chunk.
+    class ThreadSearch {
+    public:
+        explicit ThreadSearch(const SocietyWorld &world);
+        ~ThreadSearch();
+        ThreadSearch(const ThreadSearch &) = delete;
+        ThreadSearch &operator=(const ThreadSearch &) = delete;
+
+    private:
+        const SocietyWorld *was_world_;
+        void *was_scratch_;
+    };
     // The cost of stepping from a cell to its neighbour (neighbour entry `e`).
     double step_cost(int from, int e);
     // From a reached cell back to its source, the source last.
     std::vector<int32_t> path_back(int cell) const;
     // Sprint 11: the same search for goods. Sea cells are closed to a source
     // that doesn't sail (`sails`, per source), and a short run under sail to
-    // one that does; the results stay as for search().
+    // one that does; the results stay as for search(). With `stop_at`, the
+    // search ends once that cell's days are final (the rest are left partial).
     const std::vector<int32_t> &trade_search(const std::vector<int32_t> &sources, const std::vector<uint8_t> &sails,
-                                             double max_cost);
+                                             double max_cost, int stop_at = -1);
     // A step by trade from a cell to its neighbour (entry `e`), under sail where it is sea.
     double trade_step(int from, int e, bool sail);
     // The way between two cells over land only, in days (-1: none within 80 days).
@@ -430,7 +452,7 @@ public:
     // bridges of the network being searched (none: fords and raft crossings only).
     void set_crossing_services(const CrossingServices *services) {
         services_ = services;
-        crossing_days_.clear();
+        crossing_days_.reset(grid_ ? static_cast<size_t>(grid_->cell_count()) : 0);
     }
     // How a river can be crossed at a river cell, and the days it takes.
     CrossingKind crossing_kind(int cell, const CrossingServices *services) const;
@@ -476,7 +498,7 @@ private:
     std::vector<std::pair<int32_t, float>> pass_list_;
     mutable std::vector<double> landmass_km2_;
     const CrossingServices *services_ = nullptr;
-    mutable std::unordered_map<int32_t, double> crossing_days_;  // by river cell, for the services set
+    mutable CellOnce<double> crossing_days_;  // by river cell, for the services set
     std::map<int, double> overburden_;
     uint64_t generation_ = 0;
     std::shared_ptr<const HexGrid> grid_;
@@ -493,21 +515,67 @@ private:
     std::shared_ptr<const GroundMap> ground_;  // Restless Ground
     std::vector<GroundMark> ground_marks_;
     Drainage drainage_;
-    std::vector<LandYield> land_;
-    std::vector<uint8_t> land_done_;
+    // Simulation Pace (path 1): every cache below may be read from many
+    // threads at once (the season's parallel passes); each fills a cell or an
+    // entry once, whichever thread asks first, with the same value.
+    CellOnce<LandYield> land_;
     // Per cell (filled when first asked): where it and its river's
     // catchment sit in the weather grid.
-    std::map<int32_t, WeatherPoint> point_, basin_point_;
-    WeatherYear year_;
-    std::map<int32_t, FlowChange> event_flow_;
-    std::vector<float> travel_;      // -1 until worked out
+    CellOnce<WeatherPoint> point_, basin_point_;
+    // The years' weather fields, by year (cleared with the ground; trimmed by
+    // trim_years() between seasons, never while anyone reads).
+    struct YearCache {
+        std::mutex mu;
+        std::map<int32_t, std::unique_ptr<WeatherYear>> by_index;
+        std::atomic<const WeatherYear *> last{nullptr};
+    };
+    // A copied world starts with no years' fields (they are worked out again, the same).
+    struct YearCacheHolder {
+        std::unique_ptr<YearCache> p = std::make_unique<YearCache>();
+        YearCacheHolder() = default;
+        YearCacheHolder(YearCacheHolder &&) noexcept = default;
+        YearCacheHolder &operator=(YearCacheHolder &&) noexcept = default;
+        YearCacheHolder(const YearCacheHolder &) {}
+        YearCacheHolder &operator=(const YearCacheHolder &) {
+            p = std::make_unique<YearCache>();
+            return *this;
+        }
+        YearCache *operator->() const { return p.get(); }
+    } years_;
+    void clear_years();
+    struct EventFlows {
+        std::shared_mutex mu;
+        std::map<int32_t, FlowChange> by_id;
+    };
+    struct EventFlowsHolder {
+        std::unique_ptr<EventFlows> p = std::make_unique<EventFlows>();
+        EventFlowsHolder() = default;
+        EventFlowsHolder(EventFlowsHolder &&) noexcept = default;
+        EventFlowsHolder &operator=(EventFlowsHolder &&) noexcept = default;
+        EventFlowsHolder(const EventFlowsHolder &o) { p->by_id = o.p->by_id; }
+        EventFlowsHolder &operator=(const EventFlowsHolder &o) {
+            if (this != &o) {
+                p = std::make_unique<EventFlows>();
+                p->by_id = o.p->by_id;
+            }
+            return *this;
+        }
+        EventFlows *operator->() const { return p.get(); }
+    } event_flow_;
+    CellOnce<float> travel_;
     std::vector<uint8_t> road_;      // per cell: a road crosses it
     size_t road_count_ = 0;
-    std::vector<double> dist_;       // the last search, per cell (infinity where not reached)
-    std::vector<int32_t> owner_, from_, reached_;
+    // The last search, per cell: its cost (infinity where not reached), the
+    // source that reached it and the cell it was reached from; and the cells
+    // reached. Only the reached cells are ever other than clear.
+    struct SearchScratch {
+        std::vector<double> dist;
+        std::vector<int32_t> owner, from, reached;
+        void fit(size_t n);  // clear, `n` cells long
+    };
+    mutable SearchScratch scratch_;  // the shared one
+    SearchScratch &scratch() const;  // this thread's (see ThreadSearch)
     double cell_km_ = 28.0;          // the mean distance between neighbouring cells
-    mutable std::vector<uint32_t> seen_;  // rings(): the call that last saw each cell
-    mutable uint32_t seen_stamp_ = 0;
     const WeatherPoint &point(int cell);
     const WeatherPoint &basin_point(int cell);
 };
@@ -632,6 +700,7 @@ struct Society {
         std::vector<int32_t> members;
     };
     std::vector<ReserveCharter> reserve_charters;
+    Aggregates aggregates;  // Simulation Pace, path 3: regions far from the view (sim/aggregates.h; not saved)
     bool trade_lens = false;
     static constexpr int reserve_charter = 20, trade_lens_instrument = 21, pilot = 22, bridgewright = 23;
     enum ProjectKind {
@@ -814,6 +883,7 @@ struct Society {
     // Sprint 9: the land each people works, worked out each season (derived,
     // not saved: a loaded game works it out for its first snapshot).
     LandUse land;
+    std::vector<int64_t> land_key;  // not saved: what `land` was worked out from (Simulation Pace: unchanged, it is kept)
     double route_years = -1.0;      // when the routes were last worked out
     std::vector<Myth> myths;
     int32_t next_myth = 0;

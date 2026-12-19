@@ -2310,6 +2310,15 @@ void Simulation::cast_weather(WeatherTool tool, const Vec3 &where, int turn) {
 
 // The society lives season by season (sim/society.h); it may ask time to
 // stop or slow for what happened.
+void Simulation::set_view(bool on, const Vec3 &where, double reach_rad) {
+    const double reach_km = society_world_.ready() ? std::max(0.0, reach_rad) * society_world_.radius_km() : 0.0;
+    if (!on && !society_.aggregates.view_set) return;
+    if (on && society_.aggregates.view_set && dot(society_.aggregates.view, normalize(where)) > 1.0 - 1e-12 &&
+        aggregates::near_km_for(reach_km) == society_.aggregates.near_km)
+        return;
+    aggregates::set_view(society_, society_world_, on, where, reach_km);
+}
+
 void Simulation::update_society() {
     const size_t events = society_.events.size();
     const double known = society_.known_km;

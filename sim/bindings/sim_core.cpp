@@ -504,6 +504,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_news_override", "kind", "mode"), &SimCore::set_news_override);
     ClassDB::bind_method(D_METHOD("run_to_event"), &SimCore::run_to_event);
     ClassDB::bind_method(D_METHOD("set_tool_preview", "tool", "direction", "turn"), &SimCore::set_tool_preview, DEFVAL(0));
+    ClassDB::bind_method(D_METHOD("set_view", "direction", "reach"), &SimCore::set_view, DEFVAL(0.0));
     ClassDB::bind_method(D_METHOD("move_river", "direction"), &SimCore::move_river);
     ClassDB::bind_method(D_METHOD("shape_land", "direction", "raise", "step_m"), &SimCore::shape_land);
     ClassDB::bind_method(D_METHOD("light_flame", "group", "pass"), &SimCore::light_flame);
@@ -749,6 +750,10 @@ void SimCore::set_news_override(int kind, int mode) { runner_->push(core::Comman
 void SimCore::run_to_event() { runner_->push(core::Command::of(core::CommandType::RunToEvent)); }
 void SimCore::set_tool_preview(int tool, const Vector3 &direction, int turn) {
     runner_->set_preview(tool, direction.length() > 1e-9 ? core::normalize(to_core(direction)) : core::Vec3{0.0, 0.0, 1.0}, turn);
+}
+
+void SimCore::set_view(const Vector3 &direction, double reach) {
+    if (direction.length() > 1e-9) runner_->set_view(true, core::normalize(to_core(direction)), reach);
 }
 
 void SimCore::move_river(const Vector3 &direction) {
@@ -4687,6 +4692,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         for (const char *n : core::kSpeedNames) speed_names.push_back(n);
     d["speed_names"] = speed_names;
     d["speed_years_per_second"] = s.speed_years_per_second;
+    d["achieved_years_per_second"] = s.achieved_years_per_second;  // the pace time really keeps (-1: not known)
 
     Dictionary times;
     times["tick_ms"] = s.tick_ms;

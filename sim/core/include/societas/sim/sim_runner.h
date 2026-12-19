@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -128,6 +129,11 @@ struct Snapshot {
     Era era = Era::Worldbuilding;
     int max_speed_index = kSpeedCount - 1;
     double speed_years_per_second = 1.0 / 12.0;
+    // The pace time actually keeps, in the same years a second, measured over
+    // the last second or so of running time (-1: not known yet, or paused). A
+    // large world can take longer than a tick's share of a second to simulate,
+    // and then the clock falls behind the speed chosen.
+    double achieved_years_per_second = -1.0;
     bool earth_units = false;  // the slow speeds count Earth's units (Options)
     double commit_years = -1.0, oxygen_years = 0.0;
     double pressure_before_bar = 0.0, pressure_after_bar = 0.0;
@@ -321,6 +327,9 @@ public:
     // The cell whose explanation each snapshot carries (-1 for none). Setting
     // it publishes a fresh snapshot soon, even while paused.
     void set_watched_cell(int cell);
+    // Simulation Pace, path 3: the point the camera looks at (sim/aggregates.h);
+    // off: every region in full. Applied before the next tick.
+    void set_view(bool on, const Vec3 &where, double reach_rad = 0.0);
     // A weather tool to preview at a place in each snapshot (tool -1: none).
     void set_preview(int tool, const Vec3 &where, int turn = 0);
     // Sprint 10: the land brush's direction and depth for its preview.
@@ -398,6 +407,17 @@ private:
     bool last_save_ok_ = false;
     std::string last_save_path_, last_save_message_;
 
+    // The pace measure (sim thread): the clock and the wall time where its
+    // window began, the speed it measures, and the last full window's pace.
+    struct Pace {
+        double clock = 0.0;
+        std::chrono::steady_clock::time_point wall{};
+        int speed = -1;
+        bool open = false;
+        double achieved = -1.0;
+    } pace_;
+    void measure_pace(bool time_runs);
+
     std::atomic<bool> running_{false};
     std::atomic<bool> busy_{false};
     std::atomic<int> publish_interval_{2};
@@ -408,6 +428,10 @@ private:
     int preview_tool_ = -1;
     int preview_turn_ = 0;
     Vec3 preview_at_{0.0, 0.0, 1.0};
+    bool view_on_ = false;  // under preview_mutex_
+    Vec3 view_at_{0.0, 0.0, 1.0};
+    double view_reach_ = 0.0;  // radians
+    void apply_view();  // under sim_mutex_
     bool preview_raise_ = true;
     double preview_step_m_ = ground::kDefaultStepM;
     std::thread thread_;

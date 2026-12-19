@@ -459,6 +459,9 @@ public:
     // Synchronous queries (wait for the current tick).
     godot::Dictionary explain(int cell);
     void set_watched_cell(int cell);
+    // Simulation Pace, path 3: the point the camera looks at, and how far over the ground the
+    // screen reaches from it (radians); regions far beyond are simulated as aggregates.
+    void set_view(const godot::Vector3 &direction, double reach = 0.0);
     godot::Dictionary get_watched_explanation() const;
     godot::PackedByteArray save_bytes();
     // Saves on the sim thread to an absolute path (see SimRunner::save_to_file).

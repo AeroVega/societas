@@ -8,6 +8,7 @@
 
 #include "society_internal.h"
 #include "societas/sim/ruins.h"
+#include "societas/util/parallel.h"
 
 namespace societas {
 
@@ -289,30 +290,44 @@ bool needs_land(const Group &g, double now) {
            g.population >= footprint_people(g.footprint() + 1) && now - g.released_years >= kRegrowYears;
 }
 
-int pick_field(Ctx &x, const Group &g, const std::vector<int32_t> &taken) {
-    SocietyWorld &world = x.world;
+// The land a place could take on next, before others' claims: each cell in
+// ring order with its worth. Safe on a worker thread (under a ThreadSearch).
+std::vector<std::pair<int32_t, double>> field_choices(SocietyWorld &world, const Group &g) {
     const HexGrid &grid = world.grid();
     const auto holds = [&](int c) {
         return c == g.cell || std::find(g.extent.begin(), g.extent.end(), c) != g.extent.end();
     };
     world.trade_search({g.cell}, {0}, 6.0);
-    int best = -1;
-    double best_score = 0.0;
+    std::vector<std::pair<int32_t, double>> out;
     for (int c : world.rings(g.cell, kMaxRing)) {
-        if (std::binary_search(taken.begin(), taken.end(), c) || world.searched_owner(c) < 0) continue;
+        if (world.searched_owner(c) < 0) continue;
         const LandYield &land = world.land(c);
         if (!land.land || !land.settle) continue;
         bool adjoining = false;
         for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e)
             if (holds(grid.neighbor(e))) adjoining = true;
         if (!adjoining) continue;
-        const double score = cell_land(world, g, c) / (1.0 + world.searched_cost(c));
+        out.emplace_back(c, cell_land(world, g, c) / (1.0 + world.searched_cost(c)));
+    }
+    return out;
+}
+
+// The best of them no one has taken (-1: none).
+int best_field(const std::vector<std::pair<int32_t, double>> &choices, const std::vector<int32_t> &taken) {
+    int best = -1;
+    double best_score = 0.0;
+    for (const auto &[c, score] : choices) {
+        if (std::binary_search(taken.begin(), taken.end(), c)) continue;
         if (score > best_score) {
             best_score = score;
             best = c;
         }
     }
     return best;
+}
+
+int pick_field(Ctx &x, const Group &g, const std::vector<int32_t> &taken) {
+    return best_field(field_choices(x.world, g), taken);
 }
 
 }  // namespace
@@ -373,9 +388,17 @@ void yearly_settlements(Ctx &x) {
     const CrossingServices services = services_of(s, world);
     world.set_crossing_services(&services);
     std::vector<int32_t> taken = group_cells(s);
-    for (size_t i : growing) {
-        Group &g = s.groups[i];
-        const int field = pick_field(x, g, taken);
+    // Simulation Pace: each place's choices on the worker threads (a place's
+    // own land and the ground don't change before its turn), then the claims
+    // in order, each seeing those before it.
+    std::vector<std::vector<std::pair<int32_t, double>>> choices(growing.size());
+    parallel_for(static_cast<int>(growing.size()), 64, [&](int begin, int end) {
+        const SocietyWorld::ThreadSearch own(world);
+        for (int k = begin; k < end; ++k) choices[k] = field_choices(world, s.groups[growing[k]]);
+    }, 8);
+    for (size_t k = 0; k < growing.size(); ++k) {
+        Group &g = s.groups[growing[k]];
+        const int field = best_field(choices[k], taken);
         if (field < 0) continue;
         g.extent.push_back(field);
         take_cell(taken, field);

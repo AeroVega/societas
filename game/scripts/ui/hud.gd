@@ -40,6 +40,8 @@ var _legend_overlay := 0
 var _legend_annual := false
 var _clock: Label
 var _speed_label: Label
+var _pace_behind := false  # the label shows the pace kept, not the speed chosen
+const PACE_BEHIND_COLOUR := Color(1.0, 0.72, 0.3)
 var _history_ms := 0
 var _pause_button: Button
 var _overlay_buttons: Array[Button] = []
@@ -654,6 +656,7 @@ func _build_time_bar() -> void:
 	_speed_label.clip_text = true
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_speed_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_speed_label.mouse_filter = Control.MOUSE_FILTER_PASS  # its tip explains a pace that falls behind
 	row.add_child(_speed_label)
 	row.add_child(Controls.tip(UiIcons.button("faster", "", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, main.max_speed_index()))), "Faster ({speed_up})"))
 	# Part 2: fast-forward and choose when time pauses.
@@ -1057,10 +1060,12 @@ func _on_snapshot(state: Dictionary) -> void:
 	_sliders["day"].editable = not p["tidally_locked"] and _day_limits().y > _day_limits().x
 
 	var speed_names: PackedStringArray = state.get("speed_names", SimCore.speed_names())
-	_speed_label.text = speed_names[clampi(int(state["speed_index"]), 0, speed_names.size() - 1)]
+	var speed_name: String = speed_names[clampi(int(state["speed_index"]), 0, speed_names.size() - 1)]
 	# Part 2's slow speeds count the planet's own day unless the Earth setting is on.
 	if state.get("locked", false) and int(state["speed_index"]) < 5 and bool(state.get("earth_units", false)):
-		_speed_label.text = _speed_label.text.replace("1 ", "1 Earth ")
+		speed_name = speed_name.replace("1 ", "1 Earth ")
+	_show_pace(speed_name, float(state.get("speed_years_per_second", 0.0)),
+		float(state.get("achieved_years_per_second", -1.0)), bool(state.get("paused", false)))
 	(_pause_button.get_meta("icon") as UiIcons.IconView).set_kind("play" if state["paused"] else "pause")
 	_clock.text = _clock_text(state)
 	_readout.text = _readout_text(state)
@@ -1662,3 +1667,30 @@ func on_settings_changed() -> void:
 	# Developer mode changes the readouts; the limits follow with the next snapshot.
 	if _state.get("has_planet", false):
 		_readout.text = _readout_text(_state)
+
+
+# The time bar's speed: the speed chosen, or, when a large world can't keep up
+# with it, the pace time really keeps (in amber, the chosen speed in the tip).
+# Hysteresis keeps the label from flickering around the threshold.
+func _show_pace(speed_name: String, wanted: float, achieved: float, paused: bool) -> void:
+	var behind := not paused and wanted >= 1.0 and achieved >= 0.0
+	if behind:
+		behind = achieved < (0.9 if _pace_behind else 0.8) * wanted
+	_pace_behind = behind
+	if not behind:
+		_speed_label.text = speed_name
+		_speed_label.remove_theme_color_override("font_color")
+		_speed_label.tooltip_text = ""
+		return
+	_speed_label.text = "%s years/s" % _pace_text(achieved)
+	_speed_label.add_theme_color_override("font_color", PACE_BEHIND_COLOUR)
+	_speed_label.tooltip_text = "Set to %s. The world is too busy to keep that pace: time is running at %s years a second." % [
+		speed_name, _pace_text(achieved)]
+
+
+static func _pace_text(years: float) -> String:
+	if years >= 100.0:
+		return String.num_int64(roundi(years))
+	if years >= 10.0:
+		return "%.0f" % years
+	return "%.1f" % years
