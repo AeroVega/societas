@@ -65,6 +65,7 @@ The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findi
 ## 8. Complete the presentation and product
 
 - Keep the world readable at planetary, regional and close-up scales, and preserve the frame-time budget as activity grows. The main thread's cost per village at close range rose about a third in [Capabilities You Can See](docs/sprints/capabilities-you-can-see.md#costs), not yet explained; its report lists what is ruled out and what to test next. Rivers should read as one body of water across tributary joins and the coast, and forests and terrain should stay readable farther into the regional view.
+- Keep the fast speeds true as worlds fill. Land beyond what the screen shows now lives as aggregates, but on a 3,000-village world seen over its homeland the game still runs at only 4.3 to 5.6 years/s (3.4 before): a village in full costs about 80 µs a year, the land within about 1,150 km of the view stays in full, and an aggregated village still passes through the challenges, problems, peoples and trade bookkeeping ([Simulation Pace](docs/sprints/simulation-pace.md#path-3-far-regions-as-aggregates)).
 - Make slow-time viewing and animation work together; new motion must reflect real state and remain legible at the speeds players use.
 - Add audio, music, accessibility work and a fuller settings experience. Revisit cinematic presentation and finer zoom levels as the core map experience matures.
 - Continue playtesting with people beyond the author and use their observations to guide pacing and balance.

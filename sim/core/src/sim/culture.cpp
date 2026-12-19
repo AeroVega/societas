@@ -938,7 +938,8 @@ void tell_practice(Ctx &x, People &pp, int p, const Group &g) {
     // from the place, and the record can take the player there. It counts
     // against the season's few new voices (chronicles::kPerSeason).
     const auto said_now = std::count_if(s.voices.begin(), s.voices.end(), [&](const Voice &v) { return v.years == x.now; });
-    if (own && p >= kFirstPractices && said_now < chronicles::kPerSeason) {
+    // (Simulation Pace, path 3: an aggregate's villages keep the record, not a voice.)
+    if (own && p >= kFirstPractices && said_now < chronicles::kPerSeason && !g.merged) {
         static const char *said[kPractices] = {
             "", "", "", "", "",
             "The pots from the new kiln ring when struck. The grain in them stays dry all winter.",

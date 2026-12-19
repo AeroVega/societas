@@ -1,4 +1,5 @@
 #include "society_internal.h"
+#include "societas/util/parallel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -359,9 +360,73 @@ void survival_moves(Ctx &x) {
             it = outlooks.emplace(cell, world.season_weather(cell, 0, 0, x.now, x.now + s.season_years, s.events, true)).first;
         return it->second;
     };
-    for (Group &g : s.groups) {
+    // Simulation Pace: each band's search out from its camp, on the worker
+    // threads. A band's camp and the ground's costs don't change before its
+    // turn below (only its own move changes its camp), so each is the same as
+    // searched in turn. Every cell reached, in the search's order, and its days.
+    std::vector<int32_t> mover_of(s.groups.size(), -1);
+    std::vector<int32_t> movers;
+    for (size_t i = 0; i < s.groups.size(); ++i)
+        if (s.groups[i].survival.mobile() && !s.groups[i].merged) {  // an aggregate's bands stay where they are
+            mover_of[i] = static_cast<int32_t>(movers.size());
+            movers.push_back(static_cast<int32_t>(i));
+        }
+    std::vector<std::vector<std::pair<int32_t, double>>> reach(movers.size());
+    parallel_for(static_cast<int>(movers.size()), 64, [&](int begin, int end) {
+        const SocietyWorld::ThreadSearch own(world);
+        for (int m = begin; m < end; ++m) {
+            // The society's usual foot travel costs account for which ridges and waters a band can cross.
+            const std::vector<int32_t> &reached = world.search({s.groups[movers[m]].cell}, 12.0);
+            reach[m].reserve(reached.size());
+            for (const int32_t c : reached) reach[m].emplace_back(c, world.searched_cost(c));
+        }
+    }, 8);
+    // Then the season's outlook at every cell a band could camp on, side by
+    // side, and what each band would find at each: these read only the ground
+    // and the band itself, which no other band's move changes. Which cells are
+    // free, and a host's offer, are weighed in turn below.
+    struct Camp {
+        int32_t cell;
+        double days, food, need, flood, cold, stored;
+    };
+    std::vector<int32_t> slot(static_cast<size_t>(world.grid().cell_count()), -1);
+    std::vector<int32_t> camp_cells;
+    for (const auto &r : reach)
+        for (const auto &[c, days] : r)
+            if (slot[c] < 0 && world.land(c).settle) {
+                slot[c] = static_cast<int32_t>(camp_cells.size());
+                camp_cells.push_back(c);
+            }
+    std::vector<SeasonWeather> camp_weather(camp_cells.size());
+    parallel_for(static_cast<int>(camp_cells.size()), 64, [&](int begin, int end) {
+        for (int j = begin; j < end; ++j)
+            camp_weather[j] = world.season_weather(camp_cells[j], 0, 0, x.now, x.now + s.season_years, s.events, true);
+    }, 64);
+    std::vector<std::vector<Camp>> camps(movers.size());
+    parallel_for(static_cast<int>(movers.size()), 64, [&](int begin, int end) {
+        for (int m = begin; m < end; ++m) {
+            const Group &g = s.groups[movers[m]];
+            Group traveller;
+            traveller.population = g.population;
+            traveller.survival.home = Home::Band;
+            traveller.tamed = g.tamed;
+            camps[m].reserve(reach[m].size());
+            for (const auto &[cell, days] : reach[m]) {
+                const LandYield &there = world.land(cell);
+                if (!there.settle) continue;
+                const SeasonWeather &weather = camp_weather[slot[cell]];
+                const double herd = living::herd_factor(world, traveller, cell);
+                traveller.way = g.way == Way::Herding ? mobile_way(there, herd) : Way::Foraging;
+                camps[m].push_back(Camp{cell, days, survival_gather(traveller, there, weather, sy, nullptr, herd) / g.population,
+                                        survival_need(traveller, there, weather, sy), flood(there, weather),
+                                        cold(there, weather, sy), stored_at(g, cell)});
+            }
+        }
+    }, 8);
+    for (size_t gi = 0; gi < s.groups.size(); ++gi) {
+        Group &g = s.groups[gi];
         Survival &h = g.survival;
-        if (!h.mobile()) continue;
+        if (!h.mobile() || g.merged) continue;
         const int here = g.cell;
         const LandYield &land = world.land(here);
         const SeasonWeather w = outlook(here);
@@ -405,32 +470,21 @@ void survival_moves(Ctx &x) {
                 if (grid.neighbor(e) == cell) return true;
             return false;
         };
-        Group traveller;
-        traveller.population = g.population;
-        traveller.survival.home = Home::Band;
-        traveller.tamed = g.tamed;
-        // The society's usual foot travel costs account for which ridges and waters a band can cross.
-        const std::vector<int32_t> reached = world.search({here}, 12.0);
-        for (int cell : reached) {
-            if (taken.count(cell)) continue;
-            const LandYield &there = world.land(cell);
-            if (!there.settle) continue;
-            const SeasonWeather &weather = outlook(cell);
-            const double herd = living::herd_factor(world, traveller, cell);
-            traveller.way = g.way == Way::Herding ? mobile_way(there, herd) : Way::Foraging;
-            const double food = survival_gather(traveller, there, weather, sy, nullptr, herd) / g.population;
-            const double score = food + std::min(stores, kPackYears) + can_cache + stored_at(g, cell) / g.population -
-                                 0.25 * survival_need(traveller, there, weather, sy) - 0.26 * flood(there, weather) -
-                                 0.12 * cold(there, weather, sy) - 0.006 * world.searched_cost(cell) +
-                                 (offered_near(cell) ? aid / g.population : 0.0);
+        double target_days = 0.0;
+        for (const Camp &c : camps[mover_of[gi]]) {
+            if (taken.count(c.cell)) continue;
+            const double score = c.food + std::min(stores, kPackYears) + can_cache + c.stored / g.population -
+                                 0.25 * c.need - 0.26 * c.flood - 0.12 * c.cold - 0.006 * c.days +
+                                 (offered_near(c.cell) ? aid / g.population : 0.0);
             if (score > best) {
                 best = score;
-                target = cell;
+                target = c.cell;
+                target_days = c.days;
             }
         }
         if (target == here) continue;
         const bool welcomed = offered_near(target);
-        const double travel = welcomed ? world.searched_cost(target) : 0.0;
+        const double travel = welcomed ? target_days : 0.0;
         const double recovered = stored_at(g, target);
         const std::string from = g.place;
         const bool had_camp = h.home == Home::Camp;

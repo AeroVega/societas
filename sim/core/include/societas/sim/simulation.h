@@ -227,6 +227,10 @@ public:
     const EonHistory &eon() const { return eon_; }
     const Species &species() const { return species_; }
     const Society &society() const { return society_; }
+    // Simulation Pace, path 3: the point the camera looks at (sim/aggregates.h).
+    // Simulation Pace, path 3: the point the camera looks at, and how far over the ground
+    // the screen reaches from it (radians; 0 for a close view). Far regions live as aggregates.
+    void set_view(bool on, const Vec3 &where, double reach_rad = 0.0);
     // The world the society lives on: the normals, rivers and the land's
     // yields (derived from saved state; rebuilt at the commit and on load).
     const SocietyWorld &society_world() const { return society_world_; }

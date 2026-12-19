@@ -1071,6 +1071,27 @@ std::vector<uint8_t> SimRunner::save() {
     return sim_->save();
 }
 
+void SimRunner::set_view(bool on, const Vec3 &where, double reach_rad) {
+    std::lock_guard<std::mutex> lock(preview_mutex_);
+    view_on_ = on;
+    view_at_ = normalize(where);
+    view_reach_ = reach_rad;
+}
+
+void SimRunner::apply_view() {
+    bool on = false;
+    Vec3 at;
+    double reach = 0.0;
+    {
+        std::lock_guard<std::mutex> lock(preview_mutex_);
+        on = view_on_;
+        at = view_at_;
+        reach = view_reach_;
+    }
+    // Every tick: a new planet or a loaded game starts with no view of its own.
+    if (has_planet_) sim_->set_view(on, at, reach);
+}
+
 void SimRunner::set_preview(int tool, const Vec3 &where, int turn) {
     {
         std::lock_guard<std::mutex> lock(preview_mutex_);
@@ -1359,10 +1380,34 @@ void SimRunner::publish(double tick_ms) {
     snap->last_save_message = last_save_message_;
     if (tick_ms > 0.0) last_tick_ms_ = tick_ms;
     snap->tick_ms = last_tick_ms_;
+    snap->achieved_years_per_second = snap->paused ? -1.0 : pace_.achieved;
     if (has_planet_) last_published_ = snap;
     else last_published_.reset();
     std::lock_guard<std::mutex> lock(snapshot_mutex_);
     latest_ = std::move(snap);
+}
+
+// The pace time keeps: the clock's advance over at least a second of wall time.
+// Reset whenever time stops, the speed changes or the clock jumps (a load, a
+// new planet), so the figure always describes the speed now chosen.
+void SimRunner::measure_pace(bool time_runs) {
+    const double clock = sim_->locked() ? sim_->era_years() : sim_->time_years();
+    const auto now = Clock::now();
+    const int speed = sim_->speed_index();
+    const bool changed = !time_runs || speed != pace_.speed || clock < pace_.clock;
+    if (changed || !pace_.open) {
+        pace_.open = time_runs;
+        pace_.speed = speed;
+        pace_.clock = clock;
+        pace_.wall = now;
+        if (changed) pace_.achieved = -1.0;
+        return;
+    }
+    const double seconds = std::chrono::duration<double>(now - pace_.wall).count();
+    if (seconds < 1.0) return;
+    pace_.achieved = (clock - pace_.clock) / seconds;
+    pace_.clock = clock;
+    pace_.wall = now;
 }
 
 void SimRunner::loop() {
@@ -1373,6 +1418,10 @@ void SimRunner::loop() {
     while (running_.load()) {
         if (busy_.load() && !was_busy) publish();  // let the view show progress
         was_busy = busy_.load();
+        {
+            std::lock_guard<std::mutex> lock(sim_mutex_);
+            apply_view();  // before the player's commands, so a tool near the view finds its region in full
+        }
         bool changed = handle_queue();
         bool time_runs = false;
         uint64_t tick = 0;
@@ -1385,6 +1434,7 @@ void SimRunner::loop() {
                 tick_ms = ms_since(t0);
                 time_runs = !sim_->paused();
                 tick = sim_->tick();
+                measure_pace(time_runs);
                 // The simulation stopped time itself (Part 2's attention): the
                 // view must see the pause, though no command asked for it.
                 if (was_running && !time_runs) changed = true;
@@ -1411,6 +1461,7 @@ void SimRunner::run_ticks_now(int n) {
     handle_queue();
     {
         std::lock_guard<std::mutex> lock(sim_mutex_);
+        apply_view();
         if (has_planet_)
             for (int i = 0; i < n; ++i) sim_->step();
     }

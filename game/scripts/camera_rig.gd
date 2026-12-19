@@ -489,6 +489,31 @@ func ray_origin(screen_pos: Vector2) -> Vector3:
 	return camera.project_ray_origin(screen_pos) + world_origin
 
 
+# How far the screen reaches over the ground from the point looked at
+# (radians): the farthest of its corners and edges' middles on the globe, or
+# the horizon where one looks past it. The simulation keeps the land this far
+# from the view in full (Simulation Pace, sim/aggregates.h).
+func reach() -> float:
+	if camera == null:
+		return 0.0
+	var size := camera.get_viewport().get_visible_rect().size
+	var e := eye()
+	var horizon := acos(clampf(1.0 / maxf(e.length(), 1.0), 0.0, 1.0)) + e.normalized().angle_to(target)
+	var far := 0.0
+	for fx: float in [0.0, 0.5, 1.0]:
+		for fy: float in [0.0, 0.5, 1.0]:
+			if fx == 0.5 and fy == 0.5:
+				continue
+			var at := Vector2(fx * size.x, fy * size.y)
+			var origin := ray_origin(at)
+			var dir := camera.project_ray_normal(at)
+			var b := origin.dot(dir)
+			var disc := b * b - (origin.dot(origin) - 1.0)
+			var t := -b - sqrt(disc) if disc >= 0.0 else -1.0
+			far = maxf(far, horizon if t < 0.0 else (origin + dir * t).normalized().angle_to(target))
+	return minf(far, horizon)
+
+
 # Ray from the camera through a screen point, intersected with the globe.
 # Returns the unit direction on the sphere, or Vector3.ZERO if it misses.
 func pick(screen_pos: Vector2, radius := 1.0) -> Vector3:

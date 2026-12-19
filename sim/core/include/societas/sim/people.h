@@ -309,6 +309,9 @@ struct Group {
     std::array<int16_t, 10> adapt{};
     int8_t crop = -1, herd = -1;
     int8_t fibre = -1;  // the fibre plant a farming place sows (derived each year as crop and herd are; -1 none)
+    // Simulation Pace, path 3 (not saved; set each season, sim/aggregates.h):
+    // its region lies far from the player's view and is simulated as one.
+    bool merged = false;
     int footprint() const { return 1 + static_cast<int>(extent.size()); }
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;

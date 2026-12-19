@@ -22,6 +22,10 @@ struct Ctx {
     // the pioneers; written into the record once the group is founded there).
     int32_t story_chosen = -1;    // the cell chosen because a story drew them
     int32_t story_shunned = -1;   // the cell they would have chosen, had a story not kept them away
+    // Simulation Pace: during a season's pass over the groups, the rock each
+    // cell beside a group shows with this season's river (prospect()'s view
+    // of a neighbouring cell), by cell, sorted (worked out side by side first).
+    const std::vector<std::pair<int32_t, SocietyWorld::Outcrop>> *near_rock = nullptr;
 };
 
 // Words.
@@ -74,6 +78,7 @@ Way way_for(const Society &s, const LandYield &y);
 int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int reach, double min_people, bool now_weather, uint64_t salt);
 bool can_found(const Group &from, double share);
 Group &found_group(Ctx &x, Group &from, int cell, double share, double now);
+void settle_in_aggregate(const Society &s, const SocietyWorld &world, const Group &from, Group &n);
 void firsts_for(Ctx &x, const Group &g);
 void update_outlook(Ctx &x, Group &g);
 void refresh_outlooks(Ctx &x);

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <optional>
 #include <queue>
 #include <unordered_map>
 #include <unordered_set>
@@ -811,7 +812,7 @@ void append_river_links(Ctx &x, RiverWater &water) {
 
     for (size_t gi = 0; gi < s.groups.size(); ++gi) {
         const Group &g = s.groups[gi];
-        if (g.survival.mobile()) continue;  // bands and camps keep no boats on the river
+        if (g.survival.mobile() || g.merged) continue;  // bands and camps keep no boats on the river, nor an aggregate's villages
         if (d.river(g.cell) || d.lake[g.cell] ||
             std::any_of(d.donors.begin() + d.donor_offsets[g.cell], d.donors.begin() + d.donor_offsets[g.cell + 1],
                         [&](int c) { return d.river(c) || d.lake[c]; })) {
@@ -1255,6 +1256,7 @@ Best2 nearest_other_people(const Ctx &x, const Net &net, const std::vector<uint8
 // A route's way through the network now, as the links between its hops (empty if one is closed or gone).
 std::vector<int32_t> hop_links(const Ctx &x, const Net &net, const std::vector<int32_t> &hops, int good, bool salted) {
     std::vector<int32_t> out;
+    out.reserve(hops.size());
     for (size_t h = 0; h + 1 < hops.size(); ++h) {
         const int32_t a = hops[h], b = hops[h + 1];
         if (a < 0 || b < 0 || a >= static_cast<int32_t>(net.index.size()) || b >= static_cast<int32_t>(net.index.size()))
@@ -1421,8 +1423,16 @@ void seasonal_trade(Ctx &x) {
     for (Contact &c : s.contacts) c.season_ab = c.season_ba = 0.0;
     for (Group &g : s.groups) econ_follow(g);
     const size_t n = s.groups.size();
+    // Simulation Pace, path 3: an aggregate's villages trade by no route; the
+    // routes they had wait, unaged, for their region to come back in full.
+    auto frozen = [&](const Route &r) {
+        if (!s.aggregates.any) return false;
+        const Group *a = s.group(r.from), *b = s.group(r.to);
+        return (a && a->merged) || (b && b->merged);
+    };
     // Routes age by a season. The network is worked out once a year (and at once the first time).
-    for (Route &r : s.routes) r.carried_bits <<= 1;
+    for (Route &r : s.routes)
+        if (!frozen(r)) r.carried_bits <<= 1;
     if (s.links_years < 0.0) build_links(x);
     s.links.erase(std::remove_if(s.links.begin(), s.links.end(), [](const TradeLink &l) { return l.river > 0.0; }), s.links.end());
     RiverWater water(x, s.season, s.season_start_years, s.season_end_years());
@@ -1438,7 +1448,7 @@ void seasonal_trade(Ctx &x) {
     }
     if (n < 2 || s.links.empty()) {
         for (Route &r : s.routes)
-            if (r.open) {
+            if (r.open && !frozen(r)) {
                 r.open = false;
                 r.closed_years = x.now;
                 r.closed_why = "the way is gone";
@@ -1462,6 +1472,7 @@ void seasonal_trade(Ctx &x) {
     std::vector<std::array<double, kKinds>> avail(n), need(n);
     for (size_t i = 0; i < n; ++i) {
         Group &g = s.groups[i];
+        if (g.merged) continue;  // an aggregate's village neither gives nor asks
         const double pop = std::max(g.population, 1.0);
         const double keep = std::min(peoples::kKeepYears, 0.8 * way_store_years(g.way));
         const double spare = std::max(0.0, g.stores - pop * keep);
@@ -1501,8 +1512,13 @@ void seasonal_trade(Ctx &x) {
     } searches[4 + kCrafts] = {{kGrain, true}, {kLivestock, true}, {kFish, true}, {kFish, false}};
     for (int q = 0; q < kCrafts; ++q) searches[4 + q] = {kSalt + q, true};
     auto path_of = [&](const Best &b, int32_t i, Option &o) {
-        std::vector<int32_t> hops_idx{i};
+        size_t len = 1;
+        for (int32_t j = i; b.prev[j] >= 0; j = b.prev[j]) ++len;
+        std::vector<int32_t> hops_idx;
+        hops_idx.reserve(len);
+        hops_idx.push_back(i);
         o.links.clear();
+        o.links.reserve(len - 1);
         for (int32_t j = i; b.prev[j] >= 0; j = b.prev[j]) {
             o.links.push_back(b.via[j]);
             hops_idx.push_back(b.prev[j]);
@@ -1510,6 +1526,7 @@ void seasonal_trade(Ctx &x) {
         std::reverse(o.links.begin(), o.links.end());
         std::reverse(hops_idx.begin(), hops_idx.end());
         o.hops.clear();
+        o.hops.reserve(hops_idx.size());
         for (const int32_t h : hops_idx) o.hops.push_back(s.groups[h].id);
     };
     auto path_of2 = [&](const Best2 &b, int32_t i, int slot, Option &o) {
@@ -1527,6 +1544,7 @@ void seasonal_trade(Ctx &x) {
         std::reverse(o.links.begin(), o.links.end());
         std::reverse(hops_idx.begin(), hops_idx.end());
         o.hops.clear();
+        o.hops.reserve(hops_idx.size());
         for (const int32_t h : hops_idx) o.hops.push_back(s.groups[h].id);
     };
     auto supplies = [&](size_t i, int q) {
@@ -1585,7 +1603,7 @@ void seasonal_trade(Ctx &x) {
                     o.loss = b2.dist[i][slot];
                     o.salted = searches[q].salted;
                     path_of2(b2, static_cast<int32_t>(i), slot, o);
-                    food_opts[i][q] = o;
+                    food_opts[i][q] = std::move(o);
                     continue;
                 }
                 const Best &b = job.b;
@@ -1595,7 +1613,7 @@ void seasonal_trade(Ctx &x) {
                 o.supplier = b.owner[i];
                 o.loss = b.dist[i];
                 path_of(b, static_cast<int32_t>(i), o);
-                goods_opts[i][q - 4] = o;
+                goods_opts[i][q - 4] = std::move(o);
             }
     }, 64);
     // Food from a trading partner: a village this one sent goods to in the last two years.
@@ -1610,12 +1628,14 @@ void seasonal_trade(Ctx &x) {
         if (std::find(partners[i].begin(), partners[i].end(), j) == partners[i].end()) partners[i].push_back(j);
         sent_by[pack_pair_i32(i, j)] = &r.hops;
     }
-    for (size_t i = 0; i < n; ++i) {
+    // Each village reads the network and the routes and writes only its own options: side by side.
+    parallel_for(static_cast<int>(n), 16, [&](int begin, int end) {
+    for (size_t i = static_cast<size_t>(begin); i < static_cast<size_t>(end); ++i) {
         if (need[i][kWild] <= 1e-6) continue;
         for (const int32_t j : partners[i]) {
             // The way back along the route they send by.
-            std::vector<int32_t> hops = *sent_by[pack_pair_i32(static_cast<int32_t>(i), j)];
-            std::reverse(hops.begin(), hops.end());
+            const std::vector<int32_t> &sent_hops = *sent_by.find(pack_pair_i32(static_cast<int32_t>(i), j))->second;
+            const std::vector<int32_t> hops(sent_hops.rbegin(), sent_hops.rend());
             for (int q = 0; q < 4; ++q) {
                 if (!supplies(static_cast<size_t>(j), q)) continue;
                 const std::vector<int32_t> links = hop_links(x, net, hops, searches[q].good, searches[q].salted);
@@ -1628,10 +1648,11 @@ void seasonal_trade(Ctx &x) {
                 o.salted = searches[q].salted;
                 o.links = links;
                 o.hops = hops;
-                food_opts[i][q] = o;
+                food_opts[i][q] = std::move(o);
             }
         }
     }
+    }, 64);
     // Where no ordinary offer reaches a former keeper of the flame, try
     // other keepers. Same freight, weather, reserves and capacity as trade.
     // One multi-source search per commodity, independent of family size.
@@ -1671,7 +1692,8 @@ void seasonal_trade(Ctx &x) {
     for (size_t ri = 0; ri < s.routes.size(); ++ri)
         if (s.routes[ri].open) current[pack_pair_i32(s.routes[ri].to, s.routes[ri].good)] = ri;
     using Choice = Option;
-    auto choose = [&](int32_t i, int good, const Option &o, int q) -> Choice {
+    // Consumes `o` (the options are not read again after the choice).
+    auto choose = [&](int32_t i, int good, Option &o, int q) -> Choice {
         (void)q;
         const Group &g = s.groups[i];
         auto it = current.find(pack_pair_i32(g.id, good));
@@ -1681,7 +1703,7 @@ void seasonal_trade(Ctx &x) {
             const bool allowed = si >= 0 && (!is_food(good) || s.groups[si].people != g.people ||
                                              std::find(partners[i].begin(), partners[i].end(), si) != partners[i].end());
             const bool salted = si >= 0 && s.groups[si].econ.salt_met >= 0.5;
-            const std::vector<int32_t> links = hop_links(x, net, r.hops, good, salted);
+            std::vector<int32_t> links = hop_links(x, net, r.hops, good, salted);
             const double loss = links.empty() ? 1.0 : route_loss(x, links, good, salted);
             if (allowed && avail[si][good] >= 1.0 && !links.empty() && loss < 1.0 - kMinDelivered &&
                 (o.supplier < 0 || loss <= o.loss + kSwitchMargin)) {
@@ -1689,12 +1711,12 @@ void seasonal_trade(Ctx &x) {
                 c.supplier = si;
                 c.loss = loss;
                 c.salted = salted;
-                c.links = links;
+                c.links = std::move(links);
                 c.hops = r.hops;
                 return c;
             }
         }
-        return o;
+        return std::move(o);
     };
     // Requests, filled supplier by supplier in proportion; food in up to three
     // passes (the least lost first), the other goods in one.
@@ -1716,21 +1738,21 @@ void seasonal_trade(Ctx &x) {
             const int good = q < 3 ? searches[q].good : kFish;
             if (q == 3 && has_choice[i][kFish]) {
                 // Fresh fish only if it beats salted fish.
-                const Choice c = choose(static_cast<int32_t>(i), kFish, food_opts[i][3], 3);
-                if (c.supplier >= 0 && c.loss < chosen[i][kFish].loss) chosen[i][kFish] = c;
+                Choice c = choose(static_cast<int32_t>(i), kFish, food_opts[i][3], 3);
+                if (c.supplier >= 0 && c.loss < chosen[i][kFish].loss) chosen[i][kFish] = std::move(c);
                 continue;
             }
-            const Choice c = choose(static_cast<int32_t>(i), good, food_opts[i][q], q);
+            Choice c = choose(static_cast<int32_t>(i), good, food_opts[i][q], q);
             if (c.supplier >= 0) {
-                chosen[i][good] = c;
+                chosen[i][good] = std::move(c);
                 has_choice[i][good] = 1;
             }
         }
         for (int q = 0; q < kCrafts; ++q) {
             const int good = searches[q + 4].good;
-            const Choice c = choose(static_cast<int32_t>(i), good, goods_opts[i][q], q + 4);
+            Choice c = choose(static_cast<int32_t>(i), good, goods_opts[i][q], q + 4);
             if (c.supplier >= 0) {
-                chosen[i][good] = c;
+                chosen[i][good] = std::move(c);
                 has_choice[i][good] = 1;
             }
         }
@@ -1738,16 +1760,26 @@ void seasonal_trade(Ctx &x) {
     }, 64);
     // A want no one can meet reaches the nearest village whose land makes the
     // good well: they hear of it, and may turn their hands to it.
-    for (const int k : {kSalt, kTimber, kFiber, kWool}) {
-        std::vector<uint8_t> makers(n, 0);
-        bool any = false, wanting = false;
-        for (size_t i = 0; i < n; ++i) {
-            makers[i] = makes_well(x.world, s.groups[i].cell, k, &s.groups[i]) ? 1 : 0;
-            any = any || makers[i];
-            wanting = wanting || (!has_choice[i][k] && need[i][k] > 1e-6);
+    // Simulation Pace: the four goods' searches side by side (reads only), heard in order.
+    const int heard_goods[4] = {kSalt, kTimber, kFiber, kWool};
+    std::array<std::optional<Best>, 4> heard;
+    parallel_for(4, 4, [&](int begin, int end) {
+        for (int j = begin; j < end; ++j) {
+            const int k = heard_goods[j];
+            std::vector<uint8_t> makers(n, 0);
+            bool any = false, wanting = false;
+            for (size_t i = 0; i < n; ++i) {
+                makers[i] = makes_well(x.world, s.groups[i].cell, k, &s.groups[i]) ? 1 : 0;
+                any = any || makers[i];
+                wanting = wanting || (!has_choice[i][k] && need[i][k] > 1e-6);
+            }
+            if (any && wanting) heard[j] = nearest(x, net, makers, k, true);
         }
-        if (!any || !wanting) continue;
-        const Best b = nearest(x, net, makers, k, true);
+    }, 1);
+    for (int j = 0; j < 4; ++j) {
+        if (!heard[j]) continue;
+        const int k = heard_goods[j];
+        const Best &b = *heard[j];
         for (size_t i = 0; i < n; ++i)
             if (!has_choice[i][k] && need[i][k] > 1e-6 && b.owner[i] >= 0 && b.owner[i] != static_cast<int32_t>(i))
                 s.groups[b.owner[i]].econ.year.asked[k] += need[i][k] / std::max(1e-9, 1.0 - b.dist[i]);
@@ -1794,7 +1826,8 @@ void seasonal_trade(Ctx &x) {
                 std::max(0.0, avail[static_cast<size_t>(supplier)][good] - total);
         }
     };
-    auto carry = [&](const Ask &a) {
+    // `same_way`: whether the route already runs the way asked (-1: find out here).
+    auto carry = [&](const Ask &a, int8_t same_way = -1) {
         if (a.want <= 1e-9) return;
         Group &from = s.groups[a.c.supplier];
         Group &to = s.groups[a.to];
@@ -1851,7 +1884,7 @@ void seasonal_trade(Ctx &x) {
             r->closed_years = -1.0;
             r->closed_why.clear();
         }
-        if (r->hops == a.c.hops && follows_links(x, *r, a.c.links)) {
+        if (same_way >= 0 ? same_way != 0 : (r->hops == a.c.hops && follows_links(x, *r, a.c.links))) {
             // Planetwide: the same way as last season; only the days along it may have changed.
             r->land = r->river = r->sea = 0.0;
             for (const int32_t li : a.c.links) {
@@ -1911,6 +1944,23 @@ void seasonal_trade(Ctx &x) {
                 if (arrived >= 1.0) c->last_trade_years = x.now;
         }
     };
+    // Simulation Pace: whether each ask's route already runs the way asked,
+    // side by side (reads only). Asks of one batch go to different routes (one
+    // per village and good), and carrying one changes no other's way.
+    auto same_ways = [&](const std::vector<Ask> &asks) {
+        std::vector<int8_t> out(asks.size(), -1);
+        parallel_for(static_cast<int>(asks.size()), 16, [&](int begin, int end) {
+            for (int j = begin; j < end; ++j) {
+                const Ask &a = asks[j];
+                if (a.want <= 1e-9) continue;
+                const auto f = by_key.find(RouteKey{s.groups[a.c.supplier].id, s.groups[a.to].id, a.good});
+                if (f == by_key.end()) continue;
+                const Route &r = s.routes[f->second];
+                out[j] = r.hops == a.c.hops && follows_links(x, r, a.c.links) ? 1 : 0;
+            }
+        }, 64);
+        return out;
+    };
     // Food: the least lost kind first, the rest of the need from the next.
     for (int pass = 0; pass < 3; ++pass) {
         std::vector<Ask> asks;
@@ -1922,13 +1972,15 @@ void seasonal_trade(Ctx &x) {
             std::stable_sort(kinds.begin(), kinds.end(), [&](int p, int q) { return chosen[i][p].loss < chosen[i][q].loss; });
             if (pass >= static_cast<int>(kinds.size())) continue;
             const int k = kinds[pass];
-            asks.push_back(Ask{static_cast<int32_t>(i), chosen[i][k], k, food_left[i]});
+            asks.push_back(Ask{static_cast<int32_t>(i), std::move(chosen[i][k]), k, food_left[i]});  // later passes read only its loss
         }
         if (asks.empty()) break;
         fill(asks);
-        for (const Ask &a : asks) {
+        const std::vector<int8_t> same = same_ways(asks);
+        for (size_t j = 0; j < asks.size(); ++j) {
+            const Ask &a = asks[j];
             const double before = got[a.to][a.good];
-            carry(a);
+            carry(a, same[j]);
             food_left[a.to] = std::max(0.0, food_left[a.to] - (got[a.to][a.good] - before));
         }
     }
@@ -2025,13 +2077,15 @@ void seasonal_trade(Ctx &x) {
         std::vector<Ask> asks;
         for (size_t i = 0; i < n; ++i)
             for (int k = kSalt; k < kTradeGoods; ++k)
-                if (has_choice[i][k] && need[i][k] > 1e-6) asks.push_back(Ask{static_cast<int32_t>(i), chosen[i][k], k, need[i][k]});
+                if (has_choice[i][k] && need[i][k] > 1e-6) asks.push_back(Ask{static_cast<int32_t>(i), std::move(chosen[i][k]), k, need[i][k]});
         fill(asks);
-        for (const Ask &a : asks) carry(a);
+        const std::vector<int8_t> same = same_ways(asks);
+        for (size_t j = 0; j < asks.size(); ++j) carry(asks[j], same[j]);
     }
     // What each village now leaves to trade: a good an open route brings a good share of.
     for (size_t i = 0; i < n; ++i) {
         Group &g = s.groups[i];
+        if (g.merged) continue;  // what it leaves to trade is as it was
         g.econ.buys = 0;
         for (int k = kSalt; k < kTradeGoods; ++k) {
             auto it = current.find(pack_pair_i32(g.id, k));
@@ -2051,7 +2105,7 @@ void seasonal_trade(Ctx &x) {
     parallel_for(static_cast<int>(s.routes.size()), 16, [&](int begin, int end) {
         for (int ri = begin; ri < end; ++ri) {
             const Route &r = s.routes[ri];
-            if (!r.open || gone(r)) continue;
+            if (!r.open || gone(r) || frozen(r)) continue;
             ways[ri] = hop_links(x, net, r.hops, r.good, s.groups[net.index[r.from]].econ.salt_met >= 0.5);
             if (r.river > 0.0 && (r.carried_bits & 1u) == 0u) follows[ri] = follows_links(x, r, ways[ri]) ? 1 : 0;
         }
@@ -2065,6 +2119,7 @@ void seasonal_trade(Ctx &x) {
             r.closed_why = "a village at its end is gone";
             continue;
         }
+        if (frozen(r)) continue;
         // A way that closed (storms, war, a village gone) closes its routes at once; a route that
         // carried nothing for a year closes too.
         const Group &from = s.groups[net.index[r.from]];
@@ -2236,7 +2291,7 @@ void build_links(Ctx &x) {
     sources.reserve(s.groups.size());
     sails.reserve(s.groups.size());
     for (const Group &g : s.groups) {
-        sources.push_back(g.survival.mobile() ? -1 : g.cell);  // bands and camps keep no links
+        sources.push_back(g.survival.mobile() || g.merged ? -1 : g.cell);  // bands and camps keep no links, nor an aggregate's villages
         const People *p = s.people_of(g.people);
         sails.push_back(p && p->sail_since >= 0.0 && x.world.land(g.cell).coast ? 1 : 0);
     }
@@ -2353,6 +2408,10 @@ void yearly_trade(Ctx &x) {
     SocietyWorld &world = x.world;
     // The year's accounts close; what they met of their needs sets next year's stores and boats.
     for (Group &g : s.groups) {
+        if (g.merged) {  // an aggregate's village keeps last year's accounts
+            g.econ.year.clear();
+            continue;
+        }
         econ_follow(g);
         const double n = std::max(g.population, 1.0);
         g.econ.salt_met = std::clamp(g.econ.year.used[kSalt] / (n * kNeedSalt), 0.0, 1.0);

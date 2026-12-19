@@ -12,6 +12,7 @@ var globe: Globe
 # Everything drawn on the planet, moved so the camera works near the origin (CameraRig.world_origin).
 var world_root: Node3D
 var rig: CameraRig
+var _view_sent_ms := -100000
 var sun_light: DirectionalLight3D
 var world_env: WorldEnvironment
 var ui: Control
@@ -1687,6 +1688,10 @@ func groups() -> Array:
 func _process(_delta: float) -> void:
 	if sim == null:
 		return
+	# Simulation Pace, path 3: the simulation keeps regions far from here as aggregates.
+	if rig != null and Time.get_ticks_msec() - _view_sent_ms >= 250:
+		_view_sent_ms = Time.get_ticks_msec()
+		sim.set_view(rig.target, rig.reach())
 	var watch: Dictionary = state.get("society", {}).get("challenges", {}).get("active", {})
 	if watch.get("witness", false) and rig != null and not state.get("busy", false):
 		var cell: int = sim.cell_at(rig.target) if rig.distance <= 0.06 else -1
