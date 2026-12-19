@@ -251,10 +251,13 @@ func _orbit(group_id: int) -> int:
 	return 0
 
 
-# Compare published model bases against live terrain, without forcing a refit.
+# Compare published model bases against live terrain, without forcing a refit. SimCore.ground_gaps
+# measures in doubles, against the tile triangles as drawn and against the modelled ground.
 func _report_foundations(site: Vector3, frame: int) -> void:
 	var places: PlacesView = main.society_view.places
-	var bases := PackedVector3Array()
+	var bases := 0
+	var worst := 0.0
+	var worst_model := 0.0
 	for chunk in places._chunks:
 		if chunk.road or chunk.centre.distance_to(site) > 0.00001:
 			continue
@@ -263,13 +266,16 @@ func _report_foundations(site: Vector3, frame: int) -> void:
 				continue
 			var bounds: AABB = places._model_bounds[key]
 			var data: PackedFloat32Array = chunk.items[key]
+			var offsets := PackedInt32Array()
+			var anchors := PackedVector3Array()
 			for j in range(0, data.size(), 16):
-				var xf := AssetClearance.transform_at(data, j)
-				bases.append(xf * Vector3(0.0, bounds.position.y, 0.0))
-	var surface: PackedVector3Array = main.sim.surface_points(main.region_view.center,
-		main.region_view.radius_km, bases, main.globe.exaggeration_now, true)
-	var worst := 0.0
-	for j in surface.size():
-		worst = maxf(worst, absf((bases[j] - surface[j]).dot(site)))
-	print("Orbit frame %d, %d bases, max offset %.3f m" % [frame, surface.size(),
-		worst * main.state.params.radius_km * 1000.0])
+				offsets.append(j)
+				anchors.append(chunk.centre)  # a chunk stores its models about its centre
+			var gaps: PackedFloat64Array = main.sim.ground_gaps(data, offsets, anchors,
+				PackedVector3Array([Vector3(0.0, bounds.position.y, 0.0)]), main.globe.exaggeration_now)
+			for j in range(0, gaps.size(), 2):
+				bases += 1
+				worst_model = maxf(worst_model, absf(gaps[j]))
+				worst = maxf(worst, absf(gaps[j + 1] if not is_nan(gaps[j + 1]) else gaps[j]))
+	print("Orbit frame %d, %d bases, max offset %.3f m (%.3f m from the modelled ground)" % [frame, bases,
+		worst, worst_model])

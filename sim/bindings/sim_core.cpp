@@ -341,7 +341,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_drifting_groups"), &SimCore::get_drifting_groups);
     ClassDB::bind_method(D_METHOD("get_land_use"), &SimCore::get_land_use);
     ClassDB::bind_method(D_METHOD("step_town_activity", "towns", "bounds", "meshes", "phase", "moving", "planet_km",
-                                  "sea", "eye", "planes", "turn_margin"), &SimCore::step_town_activity);
+                                  "sea", "eye", "planes", "turn_margin", "anchor"), &SimCore::step_town_activity,
+                         DEFVAL(Vector3()));
     ClassDB::bind_method(D_METHOD("get_smooth_tiles"), &SimCore::get_smooth_tiles);
     ClassDB::bind_method(D_METHOD("get_cloud_tiles"), &SimCore::get_cloud_tiles);
     ClassDB::bind_method(D_METHOD("get_groups_for_layout", "ids"), &SimCore::get_groups_for_layout);
@@ -389,8 +390,8 @@ void SimCore::_bind_methods() {
                                   "known_center", "known_radius_km", "close", "show_dots", "has_hull0",
                                   "sea_hull_bounds", "wagon_bounds", "skiff_bounds", "cam_pos", "frustum_planes",
                                   "turn_margin", "mm_boats0", "mm_boats1", "mm_wakes", "mm_dots", "mm_wagons0",
-                                  "mm_wagons1", "mm_skiffs0", "mm_skiffs1", "mm_skiff_wakes"),
-                         &SimCore::step_trade_traffic);
+                                  "mm_wagons1", "mm_skiffs0", "mm_skiffs1", "mm_skiff_wakes", "anchor"),
+                         &SimCore::step_trade_traffic, DEFVAL(Vector3()));
     ClassDB::bind_method(D_METHOD("set_trade_pack_meshes", "mm0", "mm1", "bounds"), &SimCore::set_trade_pack_meshes);
     ClassDB::bind_method(D_METHOD("hover_trade_route", "screen", "camera", "projection", "viewport_size",
                                   "near_plane", "px", "ray_origin", "ray_dir", "ray_angle"),
@@ -427,7 +428,9 @@ void SimCore::_bind_methods() {
                          &SimCore::continent_map_image_with_villages);
     ClassDB::bind_method(D_METHOD("places_reset_diff"), &SimCore::places_reset_diff);
     ClassDB::bind_method(D_METHOD("places_diff", "geo_key", "focus", "range_km"), &SimCore::places_diff);
-    ClassDB::bind_method(D_METHOD("upload_place_multimesh", "mm", "buffers"), &SimCore::upload_place_multimesh);
+    ClassDB::bind_method(D_METHOD("upload_place_multimesh", "mm", "buffers", "offsets"), &SimCore::upload_place_multimesh,
+                         DEFVAL(PackedVector3Array()));
+    ClassDB::bind_static_method("SimCore", D_METHOD("offset_instances", "buffer", "offset"), &SimCore::offset_instances);
     ClassDB::bind_method(D_METHOD("build_far_road_mesh", "planet_km"), &SimCore::build_far_road_mesh);
     ClassDB::bind_method(D_METHOD("ruin_placement", "mark_dir", "mark_cell", "rank", "extent", "rot", "toward_dir",
                                   "planet_km", "place_scale", "compute_way", "near_limit", "road_limit",
@@ -435,10 +438,10 @@ void SimCore::_bind_methods() {
                          &SimCore::ruin_placement);
     ClassDB::bind_method(D_METHOD("scenery_fit_tile", "known_center", "known_radius_km", "exaggeration", "sea_m",
                                   "dry_min_m", "planet_km", "ordered_keys", "bound_pos", "bound_size", "broad_flags",
-                                  "reeds_flags", "items_in"),
+                                  "reeds_flags", "items_in", "anchor"),
                          &SimCore::scenery_fit_tile);
     ClassDB::bind_method(D_METHOD("scenery_filter_clearances", "tile_bounds", "keys", "bound_pos", "bound_size",
-                                  "items_in"),
+                                  "items_in", "anchor"),
                          &SimCore::scenery_filter_clearances);
     ClassDB::bind_method(D_METHOD("build_map_glyphs", "level", "center", "rho", "planet_km"),
                          &SimCore::build_map_glyphs);
@@ -566,6 +569,11 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_trade_view", "now_years", "shown_closed_years"), &SimCore::get_trade_view);
     ClassDB::bind_method(D_METHOD("land_samples", "center", "radius_km", "directions", "exaggeration"),
                          &SimCore::land_samples);
+    ClassDB::bind_method(D_METHOD("ground_gaps", "xforms", "offsets", "anchors", "locals", "exaggeration"), &SimCore::ground_gaps);
+    ClassDB::bind_method(D_METHOD("set_placement_audit", "on"), &SimCore::set_placement_audit);
+    ClassDB::bind_method(D_METHOD("placement_rounding", "center", "radius_km", "directions", "lifts", "origins", "anchors",
+                                  "exaggeration"),
+                         &SimCore::placement_rounding);
     ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail", "lift", "clamp_sea"),
                          &SimCore::surface_points, DEFVAL(0.0), DEFVAL(true));
     ClassDB::bind_method(D_METHOD("territory_wash", "center", "radius_km", "exaggeration", "detail", "lift", "cache_key",
@@ -2382,15 +2390,102 @@ Array SimCore::land_samples(const Vector3 &center, double radius_km, const Packe
     const auto placed = place_on_land_snap(*snap, center, radius_km, std::move(ds), exaggeration, true, true, &elevations);
     PackedVector3Array points;
     PackedFloat32Array heights;
+    PackedFloat64Array radii;
     points.resize(placed.size());
     heights.resize(placed.size());
+    radii.resize(placed.size());
     Vector3 *p = points.ptrw();
     float *h = heights.ptrw();
+    double *r = radii.ptrw();
     for (size_t i = 0; i < placed.size(); ++i) {
         p[i] = to_godot(placed[i]);
         h[i] = static_cast<float>(elevations[i]);
+        r[i] = core::length(placed[i]);
     }
-    return Array::make(points, heights);
+    return Array::make(points, heights, radii);
+}
+
+PackedFloat64Array SimCore::ground_gaps(const PackedFloat32Array &xforms, const PackedInt32Array &offsets,
+                                       const PackedVector3Array &anchors, const PackedVector3Array &locals,
+                                       double exaggeration) const {
+    PackedFloat64Array out;
+    if (!anchors.is_empty() && anchors.size() != offsets.size()) return out;
+    const auto snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid || locals.is_empty()) return out;
+    std::shared_ptr<const ActiveTerrainTiles> active_tiles;
+    {
+        std::lock_guard<std::mutex> lock(patch_mutex_);
+        active_tiles = active_tiles_;
+    }
+    const double R = s.params.radius_km;
+    const double sea = s.params.ocean_level_m;
+    const double scale = exaggeration / (R * 1000.0);
+    const double m_per_unit = R * 1000.0;
+    const float *x = xforms.ptr();
+    const int64_t n_locals = locals.size();
+    out.resize(offsets.size() * n_locals * 2);
+    double *w = out.ptrw();
+    for (int64_t i = 0; i < offsets.size(); ++i) {
+        const int64_t o = offsets[i];
+        if (o < 0 || o + 12 > xforms.size()) return PackedFloat64Array();
+        const Vector3 a = anchors.is_empty() ? Vector3() : anchors[i];
+        for (int64_t k = 0; k < n_locals; ++k) {
+            const double lx = locals[k].x, ly = locals[k].y, lz = locals[k].z;
+            const double gx = double(x[o]) * lx + double(x[o + 1]) * ly + double(x[o + 2]) * lz + double(x[o + 3]) + double(a.x);
+            const double gy = double(x[o + 4]) * lx + double(x[o + 5]) * ly + double(x[o + 6]) * lz + double(x[o + 7]) + double(a.y);
+            const double gz = double(x[o + 8]) * lx + double(x[o + 9]) * ly + double(x[o + 10]) * lz + double(x[o + 11]) + double(a.z);
+            const core::Vec3 p{gx, -gz, gy};  // to_core, without rounding to float32 on the way
+            const double r = core::length(p);
+            const core::Vec3 d = p / r;
+            double model = std::max(core::globe_height_m(*s.grid, s.elevation, d), sea);
+            double drawn = std::numeric_limits<double>::quiet_NaN();
+            if (active_tiles && !active_tiles->entries.empty() && scale != 0.0) {
+                int f = 0;
+                double u = 0.0, v = 0.0;
+                core::dir_to_cube_face(d, f, u, v);
+                const int tx6 = std::clamp(static_cast<int>(std::floor((u + 1.0) * 32.0)), 0, 63);
+                const int ty6 = std::clamp(static_cast<int>(std::floor((v + 1.0) * 32.0)), 0, 63);
+                const int32_t eidx = active_tiles->slot_l6[(f * 64 + ty6) * 64 + tx6];
+                if (eidx >= 0) {
+                    const auto &e = active_tiles->entries[static_cast<size_t>(eidx)];
+                    const uint8_t stitch = active_tiles->stitches[static_cast<size_t>(eidx)];
+                    model = core::sample_terrain_tile_m(e->key, e->side, e->height_m, u, v, sea, scale, stitch);
+                    drawn = core::sample_terrain_tile_m(e->key, e->side, e->height_m, u, v, sea, scale, stitch,
+                                                        nullptr, true);
+                }
+            }
+            const int64_t at = (i * n_locals + k) * 2;
+            w[at] = (1.0 + scale * model - r) * m_per_unit;
+            w[at + 1] = std::isnan(drawn) ? drawn : (1.0 + scale * drawn - r) * m_per_unit;
+        }
+    }
+    return out;
+}
+
+PackedFloat64Array SimCore::placement_rounding(const Vector3 &center, double radius_km, const PackedVector3Array &dirs,
+                                              const PackedFloat64Array &lifts, const PackedVector3Array &origins,
+                                              const PackedVector3Array &anchors, double exaggeration) const {
+    PackedFloat64Array out;
+    const int64_t n = dirs.size();
+    if (lifts.size() != n || origins.size() != n || (!anchors.is_empty() && anchors.size() != n)) return out;
+    std::vector<core::Vec3> ds(static_cast<size_t>(n));
+    for (int64_t i = 0; i < n; ++i) ds[static_cast<size_t>(i)] = core::normalize(to_core(dirs[i]));
+    const auto snap = current_snapshot();
+    const std::vector<core::Vec3> ground = place_on_land_snap(*snap, center, radius_km, ds, exaggeration, true, true);
+    if (ground.size() != static_cast<size_t>(n)) return out;
+    const double m_per_unit = snap->params.radius_km * 1000.0;
+    out.resize(n * 2);
+    double *w = out.ptrw();
+    for (int64_t i = 0; i < n; ++i) {
+        const core::Vec3 &d = ds[static_cast<size_t>(i)];
+        const core::Vec3 meant = ground[static_cast<size_t>(i)] + d * lifts[i];
+        const core::Vec3 stored = to_core(origins[i]) + (anchors.is_empty() ? core::Vec3{} : to_core(anchors[i]));
+        const core::Vec3 e = stored - meant;
+        w[2 * i] = core::dot(e, d) * m_per_unit;
+        w[2 * i + 1] = core::length(e) * m_per_unit;
+    }
+    return out;
 }
 
 Array SimCore::territory_wash(const Vector3 &center, double radius_km, double exaggeration, bool detail, double lift,
@@ -5381,10 +5476,12 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
         Vector3 *wn = normals.ptrw();
         float *wc0 = custom0.ptrw();
         float *wc1 = custom1.ptrw();
+        // Relative to the anchor, subtracted in doubles: float32 planet space would round the ground to 0.4 m.
+        const core::Vec3 anchor = core::terrain_tile_anchor(key);
         for (int64_t v = 0; v < n; ++v) {
             const size_t uv = static_cast<size_t>(v);
             const double surf_h = std::max(static_cast<double>(tile.height_m[uv]), sea);
-            wv[v] = to_godot(tile.dirs[uv] * (1.0 + scale * surf_h));
+            wv[v] = to_godot(tile.dirs[uv] * (1.0 + scale * surf_h) - anchor);
             wn[v] = to_godot(tile.normals[uv]);
             wc0[4 * v + 0] = static_cast<float>(tile.cells[3 * uv + 0]);
             wc0[4 * v + 1] = static_cast<float>(tile.cells[3 * uv + 1]);
@@ -5401,6 +5498,7 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
         arrays[Mesh::ARRAY_CUSTOM1] = custom1;
     }
     out["arrays"] = arrays;
+    out["anchor"] = to_godot(core::terrain_tile_anchor(key));
     out["has_known"] = tile.has_known;
     out["all_interior"] = tile.all_interior;
     out["key"] = static_cast<int64_t>(key.pack());

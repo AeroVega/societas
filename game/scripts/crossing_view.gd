@@ -37,6 +37,9 @@ var _key := ""
 var _focus := Vector3.ZERO
 var _show_marks := true
 var _dist := 0.0
+# The models are drawn about this anchor (the floating origin when they were built, exact in float32),
+# where float32 holds millimetres; rebuilt about a new one past SceneryView.REANCHOR.
+var _draw_at := Vector3.ZERO
 var _mask_serial := -1
 var report: Array = []        # what was last drawn, for captures and checks
 
@@ -163,8 +166,12 @@ func _refresh() -> void:
 	for c in models + marks:
 		ids.append(int(c.cell) * 8 + int(c.kind) + (4 if bool(c.busy) else 0))
 	var key := "%s|%d|%d|%d" % [str(hash(ids)), int(log(maxf(dist, 1e-6)) * 3.0), int(view._exaggeration() * 100.0), models.size()]
-	if key == _key and focus.angle_to(_focus) * planet_km < SHOW_KM * 0.25:
+	var origin: Vector3 = main.rig.world_origin
+	var reanchor := origin != Vector3.ZERO and origin.distance_to(_draw_at) > SceneryView.REANCHOR
+	if key == _key and focus.angle_to(_focus) * planet_km < SHOW_KM * 0.25 and not reanchor:
 		return
+	if reanchor:
+		_draw_at = origin
 	_key = key
 	_focus = focus
 	_dist = dist
@@ -229,6 +236,7 @@ func _build_models(list: Array, planet_km: float) -> void:
 		for p in span["dirs"]:
 			dirs.append(p)
 	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, exag, true) if not dirs.is_empty() else PackedVector3Array()
+	var at0 := _draw_at
 	for i in list.size():
 		var c: Dictionary = list[i]
 		var span: Dictionary = spans[i]
@@ -244,7 +252,7 @@ func _build_models(list: Array, planet_km: float) -> void:
 			"api_width_m": c.width_m})
 		match kind:
 			Kind.BRIDGE:
-				bridges.append_array(PlacesView._stretch_segment(a, b, unit, 14.0, 0.95, 1, float(c.cell % 97), 0.0))
+				bridges.append_array(SimCore.offset_instances(PlacesView._stretch_segment(a, b, unit, 14.0, 0.95, 1, float(c.cell % 97), 0.0), -at0))
 			Kind.FORD:
 				var count := clampi(int(ceil(width_m / STONE_STEP_M)), 3, 90)
 				var line := PackedVector3Array()
@@ -256,13 +264,15 @@ func _build_models(list: Array, planet_km: float) -> void:
 				for k in line.size():
 					var p: Vector3 = line[k]
 					var basis := _basis_at(p, (b - a).normalized(), s * (0.8 + 0.4 * fmod(float(k * 31 + c.cell), 3.0) / 3.0))
-					stones.append_array(_row(basis, p - p.normalized() * 0.15 * unit, float(k), 8.0))
+					stones.append_array(_row(basis, p - p.normalized() * 0.15 * unit - at0, float(k), 8.0))
 			Kind.FERRY:
 				var across := (b - a).normalized()
 				var s := unit * 3.0   # a jetty, drawn a little large so it reads from the bank
-				landings.append_array(_row(_basis_at(a, across, s), a, 1.0, 8.0))
-				landings.append_array(_row(_basis_at(b, -across, s), b, 2.0, 8.0))
+				landings.append_array(_row(_basis_at(a, across, s), a - at0, 1.0, 8.0))
+				landings.append_array(_row(_basis_at(b, -across, s), b - at0, 2.0, 8.0))
 				_ferries.append([a + across * 7.0 * unit, b - across * 7.0 * unit, mid, bool(c.busy), across, unit, int(c.cell)])
+	for node in [_bridges, _stones, _landings, _boats]:
+		node.position = at0
 	_bridges.multimesh.instance_count = int(bridges.size() / 16.0)
 	if bridges.size() > 0:
 		_bridges.multimesh.buffer = bridges
@@ -308,11 +318,13 @@ func _move_ferries(now_ms: int) -> void:
 			t = 1.0 - absf(2.0 * phase - 1.0)
 			t = t * t * (3.0 - 2.0 * t)
 		var p := a.lerp(b, t)
+		# Along the crossing about the anchor: in planet space float32 would step the boat by 0.4 m.
+		var local := (a - _boats.position).lerp(b - _boats.position, t)
 		var up := p.normalized()
 		var across: Vector3 = f[4]
 		var forward := across if (not bool(f[3]) or fmod(float(now_ms) / 1000.0 / FERRY_SECONDS, 1.0) < 0.5) else -across
 		var basis := _basis_at(p, forward, float(f[5]))
-		mm.set_instance_transform(i, Transform3D(basis, p + up * 0.1 * float(f[5])))
+		mm.set_instance_transform(i, Transform3D(basis, local + up * 0.1 * float(f[5])))
 		mm.set_instance_custom_data(i, Color(-1.0, 8.0, float(i) * 0.37, 0.0))
 
 

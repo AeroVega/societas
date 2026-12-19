@@ -508,3 +508,54 @@ TEST_CASE("terrain anchors intersect drawn triangles and retain the shader shore
         }
     }
 }
+
+TEST_CASE("tile vertices stored about the tile's anchor keep the drawn ground on the model to the millimetre") {
+    constexpr int side = 9;
+    constexpr double R_m = 6371000.0;
+    constexpr double scale = 1.0 / R_m;
+    constexpr double sea = 0.0;
+    std::vector<float> heights(side * side);
+    for (int i = 0; i < side * side; ++i) heights[i] = 40.0f + static_cast<float>(i * 137 % 511);
+    double worst_anchored = 0.0, worst_planet_space = 0.0;
+    for (int face = 0; face < 6; ++face) {
+        const TerrainTileKey key{face, region::kTileMaxLevel, 17, 40};
+        const Vec3 anchor = terrain_tile_anchor(key);
+        // The anchor is exact in float32, so the engine holds it as computed.
+        CHECK(anchor.x == static_cast<double>(static_cast<float>(anchor.x)));
+        CHECK(anchor.y == static_cast<double>(static_cast<float>(anchor.y)));
+        CHECK(anchor.z == static_cast<double>(static_cast<float>(anchor.z)));
+        double u0, u1, v0, v1;
+        tile_uv_bounds(key, u0, u1, v0, v1);
+        auto modelled = [&](int i) {
+            const double u = u0 + (u1-u0) * (i % side) / (side-1);
+            const double v = v0 + (v1-v0) * (i / side) / (side-1);
+            return cube_face_dir(face, u, v) * (1.0 + scale * std::max<double>(sea, heights[i]));
+        };
+        auto f32 = [](const Vec3 &p) {
+            return Vec3{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)};
+        };
+        // As build_terrain_tile_arrays stores a vertex (and the engine adds the node's anchor back).
+        auto stored = [&](int i) { return anchor + f32(modelled(i) - anchor); };
+        for (int mask : {0, 5}) {
+            const auto indices = build_tile_indices(side, mask);
+            for (size_t i = 0; i < indices.size(); i += 3) {
+                const Vec3 p = stored(indices[i])*0.2 + stored(indices[i+1])*0.35 + stored(indices[i+2])*0.45;
+                int f;
+                double u, v;
+                dir_to_cube_face(normalize(p), f, u, v);
+                const double drawn = sample_terrain_tile_m(key, side, heights, u, v, sea, scale, mask, nullptr, true);
+                const double model = sample_terrain_tile_m(key, side, heights, u, v, sea, scale, mask);
+                // Measured in doubles, the point is on the drawn triangle to well under a millimetre.
+                REQUIRE(std::abs((1 + drawn*scale) - length(p)) * R_m < 1e-4);
+                worst_anchored = std::max(worst_anchored, std::abs(drawn - model));
+                // The same corners rounded in planet space, as tiles were once stored.
+                const Vec3 q = f32(modelled(indices[i]))*0.2 + f32(modelled(indices[i+1]))*0.35 + f32(modelled(indices[i+2]))*0.45;
+                const Vec3 m = modelled(indices[i])*0.2 + modelled(indices[i+1])*0.35 + modelled(indices[i+2])*0.45;
+                worst_planet_space = std::max(worst_planet_space, std::abs(length(q) - length(m)) * R_m);
+            }
+        }
+    }
+    CHECK(worst_anchored < 0.005);
+    // Planet-space float32 parts from the model by its step at the planet's radius (0.38 to 0.76 m).
+    CHECK(worst_planet_space > 0.01);
+}

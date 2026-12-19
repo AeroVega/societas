@@ -411,6 +411,11 @@ void tile_uv_bounds(const TerrainTileKey &key, double &u0, double &u1, double &v
     v1 = v0 + step;
 }
 
+Vec3 terrain_tile_anchor(const TerrainTileKey &key) {
+    const Vec3 c = tile_center_dir(key);
+    return {static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.z)};
+}
+
 Vec3 tile_center_dir(const TerrainTileKey &key) {
     double u0, u1, v0, v1;
     tile_uv_bounds(key, u0, u1, v0, v1);
@@ -800,7 +805,7 @@ uint64_t TerrainTile::fingerprint() const {
 template <typename Height>
 static double sample_triangle(const TerrainTileKey &key, int side, Height height,
                               double u, double v, double sea_m, double scale, uint8_t stitch_mask,
-                              double *elevation_m) {
+                              double *elevation_m, bool float32_vertices = false) {
     double u0, u1, v0, v1;
     tile_uv_bounds(key, u0, u1, v0, v1);
     const double fi = std::clamp((u - u0) / (u1 - u0) * static_cast<double>(side - 1), 0.0, static_cast<double>(side - 1));
@@ -813,11 +818,17 @@ static double sample_triangle(const TerrainTileKey &key, int side, Height height
     const double du = (u1 - u0) / n, dv = (v1 - v0) / n;
     auto project = [](double x) { return std::tan(x * (kPi * 0.25)); };
     const double x = project(std::clamp(u, u0, u1)), y = project(std::clamp(v, v0, v1));
-    struct Vertex { double x, y, inv_depth, h; };
+    struct Vertex { double x, y, inv_depth, h; int i, j; };
     auto vertex = [&](int i, int j) {
         const double a = project(u0 + i * du), b = project(v0 + j * dv);
         const double h = height(i, j, u0 + i * du, v0 + j * dv);
-        return Vertex{a, b, std::sqrt(1 + a*a + b*b) / (1 + scale * std::max(h, sea_m)), h};
+        return Vertex{a, b, std::sqrt(1 + a*a + b*b) / (1 + scale * std::max(h, sea_m)), h, i, j};
+    };
+    // The vertex as build_terrain_tile_arrays stores it: float32, about the tile's anchor.
+    const Vec3 anchor = float32_vertices ? terrain_tile_anchor(key) : Vec3{};
+    auto stored = [&](const Vertex &p) {
+        const Vec3 d = cube_face_dir(key.face, u0 + p.i * du, v0 + p.j * dv) * (1.0 + scale * std::max(p.h, sea_m)) - anchor;
+        return anchor + Vec3{static_cast<float>(d.x), static_cast<float>(d.y), static_cast<float>(d.z)};
     };
     auto sample = [&](Vertex a, Vertex b, Vertex c, double wa, double wb, double wc) {
         wa *= a.inv_depth;
@@ -827,6 +838,13 @@ static double sample_triangle(const TerrainTileKey &key, int side, Height height
         if (elevation_m) *elevation_m = (wa*a.h + wb*b.h + wc*c.h) / sum;
         if (scale == 0.0)
             return (wa*std::max(a.h, sea_m) + wb*std::max(b.h, sea_m) + wc*std::max(c.h, sea_m)) / sum;
+        if (float32_vertices) {
+            // Intersect the ray from the centre with the plane of the triangle as stored.
+            const Vec3 pa = stored(a), pb = stored(b), pc = stored(c);
+            const Vec3 nrm = cross(pb - pa, pc - pa);
+            const Vec3 ray = cube_face_dir(key.face, std::clamp(u, u0, u1), std::clamp(v, v0, v1));
+            return (dot(nrm, pa) / dot(nrm, ray) - 1.0) / scale;
+        }
         return (std::sqrt(1 + x*x + y*y) / sum - 1.0) / scale;
     };
     // Each stitched fan fits in a 2x2 block. Reuse the mesh topology,
@@ -861,10 +879,10 @@ static double sample_triangle(const TerrainTileKey &key, int side, Height height
 
 double sample_terrain_tile_m(const TerrainTileKey &key, int side, const std::vector<float> &height_m,
                              double u, double v, double sea_m, double scale, uint8_t stitch_mask,
-                             double *elevation_m) {
+                             double *elevation_m, bool float32_vertices) {
     if (side < 2 || height_m.size() != static_cast<size_t>(side) * static_cast<size_t>(side)) return sea_m;
     auto height = [&](int i, int j, double, double) { return height_m[j * side + i]; };
-    return sample_triangle(key, side, height, u, v, sea_m, scale, stitch_mask, elevation_m);
+    return sample_triangle(key, side, height, u, v, sea_m, scale, stitch_mask, elevation_m, float32_vertices);
 }
 
 double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevation,

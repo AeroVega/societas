@@ -36,6 +36,7 @@ varying vec4 v_life4;
 #define v_known v_biome4.w
 #define v_life v_life4.xyz
 instance uniform int tile_face = -1;
+instance uniform vec3 tile_anchor;  // planet-space point VERTEX is relative to (RegionView: terrain_tile_anchor)
 varying vec4 v_society;
 varying vec4 v_stain;
 #ifndef PLAIN_GROUND
@@ -94,13 +95,14 @@ void vertex() {
 		}
 	}
 	float h = CUSTOM0.w;
-	sphere_dir = normalize(VERTEX);
+	sphere_dir = normalize(VERTEX + tile_anchor);
 	v_river_km = rivers_on ? river_local(sphere_dir) : vec2(0.0);
-	// At close range the mesh already has the exact displaced positions.
-	// Subtract the floating origin before rotating into view. Combining the
-	// two transforms first loses sub-metre detail as the camera turns.
+	// At close range the mesh already has the exact displaced positions, as
+	// offsets from the tile's anchor. Add the anchor less the floating origin
+	// (both small) before rotating into view. Combining the two transforms
+	// first loses sub-metre detail as the camera turns.
 	if (exaggeration != mesh_exaggeration) {
-		VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m);
+		VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m) - tile_anchor;
 	}
 	VERTEX += MODEL_MATRIX[3].xyz;
 	MODELVIEW_MATRIX = VIEW_MATRIX;

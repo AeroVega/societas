@@ -688,6 +688,12 @@ Ref<ImageTexture> SimCore::sync_settlements_full(const Ref<MultiMesh> &mm, const
 }
 
 constexpr double kVillageYardKm = 0.070;
+// Close up the land is drawn with its relief exaggerated (RegionView.EXAGGERATION), and the buildings
+// stand on the land as drawn. A village's yard is first choice only where its drawn grade stays within
+// kSiteMaxGrade (rise over run), as the layout keeps each building's footprint (PlacesView.MAX_GRADE):
+// the plinths that level the buildings then stay low.
+constexpr double kCloseRelief = 12.0;
+constexpr double kSiteMaxGrade = 0.10;
 
 // Use the same underlying relief on both sides of a tile handoff. Choosing
 // from resident triangles would move a home when the camera returned.
@@ -729,7 +735,7 @@ static Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const 
         if (grid.cell_at(to_core(d)) != g.cell) return;
         const double bank = water ? water->clearance_dir(d) : 100;
         const double h = height(d);
-        if (bank < 0.045 || (h < 2 && quality == 3)) return;
+        if (bank < 0.045 || (h < 2 && quality >= 3)) return;
         // Prefer room for the whole yard and the buildings' bank clearance.
         // Keep constrained sites eligible on narrow spits and islands.
         const double hx = height(offset_dir(d, north, east, kVillageYardKm, 0, 1, radius));
@@ -742,19 +748,25 @@ static Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const 
         const double access = g.above_flood() ? 0.0 : 4.0 / (1.0 + 3.0 * std::min(bank, shore_km));
         const double value = (exposed ? 2.0 : 0.0) + access + 1.2 / (1 + std::abs(h - 12) * 0.04) -
                              0.06 * grade - distance * (g.above_flood() ? 1.5 : 0.025);
-        if (quality == 3 && value <= score) return;
+        if (quality == 4 && value <= score) return;
         const double dry = clearance(d);
         if (dry <= 0.0) return;
         bool yard = dry >= 1.5 && bank >= kVillageYardKm + 0.035;
+        double rise = 0.0;  // the drawn yard's greatest rise or fall from its middle, metres
         for (int i = 0; yard && i < 8; ++i) {
             const double angle = i * 0.7853981633974483;
-            yard = clearance(offset_dir(d, north, east, kVillageYardKm * std::cos(angle),
-                                        kVillageYardKm * std::sin(angle), 1, radius)) >= 1.5;
+            const double edge = clearance(offset_dir(d, north, east, kVillageYardKm * std::cos(angle),
+                                                     kVillageYardKm * std::sin(angle), 1, radius));
+            yard = edge >= 1.5;
+            rise = std::max(rise, std::abs(edge - dry) * kCloseRelief);
         }
-        const int rank = yard ? (h >= 2 ? 3 : 2) : 1;
-        if (rank > quality || (rank == quality && value > score)) {
+        const bool level = rise <= kSiteMaxGrade * kVillageYardKm * 1000.0;
+        // A level yard above the floods first, then a steep one above them, then any yard.
+        const int rank = yard ? (h >= 2 ? (level ? 4 : 3) : 2) : 1;
+        const double worth = rank == 3 ? value - rise : value;  // of the steep yards, the least steep
+        if (rank > quality || (rank == quality && worth > score)) {
             quality = rank;
-            score = value;
+            score = worth;
             best = d;
         }
     };
@@ -1848,7 +1860,8 @@ Dictionary SimCore::scenery_fit_tile(const Vector3 &known_center, double known_r
                                      double sea_m, double dry_min_m, double planet_km,
                                      const PackedStringArray &ordered_keys, const PackedVector3Array &bound_pos,
                                      const PackedVector3Array &bound_size, const PackedByteArray &broad_flags,
-                                     const PackedByteArray &reeds_flags, const Dictionary &items_in) const {
+                                     const PackedByteArray &reeds_flags, const Dictionary &items_in,
+                                     const Vector3 &anchor) const {
     Dictionary out;
     out["items"] = items_in;
     out["bounds"] = AABB();
@@ -1936,6 +1949,14 @@ Dictionary SimCore::scenery_fit_tile(const Vector3 &known_center, double known_r
     bool has_box = false;
     Dictionary out_items;
     std::vector<float> buf;
+    // The origins are stored relative to `anchor` (the tile's centre, exact in float32), subtracted in
+    // doubles: in planet space float32 would round them to 0.4 m. While the playtest audit asks
+    // (set_placement_audit): how far the stored origin sits from the origin meant in doubles, the
+    // radial part and the whole distance in metres.
+    const core::Vec3 core_anchor = to_core(anchor);
+    const bool audit = placement_audit_.load();
+    std::vector<double> rounding;
+    const double m_per_unit = planet_km * 1000.0;
 
     for (const ActiveKey &ak : active) {
         const float *sp = ak.source.ptr();
@@ -1966,9 +1987,17 @@ Dictionary SimCore::scenery_fit_tile(const Vector3 &known_center, double known_r
             const size_t prev = buf.size();
             buf.resize(prev + 16);
             std::memcpy(buf.data() + prev, m, 16 * sizeof(float));
-            buf[prev + 3] = xf.origin.x;
-            buf[prev + 7] = xf.origin.y;
-            buf[prev + 11] = xf.origin.z;
+            const core::Vec3 d = core::normalize(to_core(up));
+            const core::Vec3 meant = placed[at - 1] - d * (static_cast<double>(scale) * sink);
+            const Vector3 local = to_godot(meant - core_anchor);
+            buf[prev + 3] = local.x;
+            buf[prev + 7] = local.y;
+            buf[prev + 11] = local.z;
+            if (audit) {
+                const core::Vec3 e = core_anchor + to_core(local) - meant;
+                rounding.push_back(core::dot(e, d) * m_per_unit);
+                rounding.push_back(core::length(e) * m_per_unit);
+            }
         }
         PackedFloat32Array res;
         res.resize(static_cast<int64_t>(buf.size()));
@@ -1978,12 +2007,18 @@ Dictionary SimCore::scenery_fit_tile(const Vector3 &known_center, double known_r
 
     out["items"] = out_items;
     out["bounds"] = has_box ? tile_box : AABB();
+    if (audit) {
+        PackedFloat64Array rounded;
+        rounded.resize(static_cast<int64_t>(rounding.size()));
+        if (!rounding.empty()) std::memcpy(rounded.ptrw(), rounding.data(), rounding.size() * sizeof(double));
+        out["rounding"] = rounded;
+    }
     return out;
 }
 
 Dictionary SimCore::scenery_filter_clearances(const AABB &tile_bounds, const PackedStringArray &keys,
                                               const PackedVector3Array &bound_pos, const PackedVector3Array &bound_size,
-                                              const Dictionary &items_in) const {
+                                              const Dictionary &items_in, const Vector3 &anchor) const {
     Dictionary out;
     std::shared_ptr<const ClearanceMirror> solids, roads;
     {
@@ -2016,7 +2051,9 @@ Dictionary SimCore::scenery_filter_clearances(const AABB &tile_bounds, const Pac
             filtered_buf.reserve(static_cast<size_t>(cnt * 16));
             for (int64_t j = 0; j < cnt; ++j) {
                 const float *m = sp + j * 16;
-                const AABB box = transform_from_buf(m).xform(model);
+                Transform3D xf = transform_from_buf(m);
+                xf.origin += anchor;  // the clearances are in planet space; the tile's origins about its anchor
+                const AABB box = xf.xform(model);
                 if ((solid_hit && solids->overlaps(box)) || (road_hit && roads->overlaps(box))) continue;
                 const size_t prev = filtered_buf.size();
                 filtered_buf.resize(prev + 16);
@@ -2054,7 +2091,18 @@ Dictionary SimCore::scenery_filter_clearances(const AABB &tile_bounds, const Pac
     return out;
 }
 
-int SimCore::upload_place_multimesh(const Ref<MultiMesh> &mm, const Array &buffers) {
+PackedFloat32Array SimCore::offset_instances(const PackedFloat32Array &buffer, const Vector3 &offset) {
+    PackedFloat32Array out = buffer;
+    float *w = out.ptrw();
+    for (int64_t i = 0; i + 16 <= out.size(); i += 16) {
+        w[i + 3] += offset.x;
+        w[i + 7] += offset.y;
+        w[i + 11] += offset.z;
+    }
+    return out;
+}
+
+int SimCore::upload_place_multimesh(const Ref<MultiMesh> &mm, const Array &buffers, const PackedVector3Array &offsets) {
     if (mm.is_null()) return 0;
     int64_t total_floats = 0;
     const int64_t nb = buffers.size();
@@ -2074,6 +2122,14 @@ int SimCore::upload_place_multimesh(const Ref<MultiMesh> &mm, const Array &buffe
         const int64_t sz = arr.size();
         if (sz > 0 && off + sz <= want) {
             std::memcpy(dst + off, arr.ptr(), static_cast<size_t>(sz) * sizeof(float));
+            if (i < offsets.size() && offsets[i] != Vector3()) {
+                const Vector3 d = offsets[i];
+                for (int64_t k = off; k + 16 <= off + sz; k += 16) {
+                    dst[k + 3] += d.x;
+                    dst[k + 7] += d.y;
+                    dst[k + 11] += d.z;
+                }
+            }
             off += sz;
         }
     }

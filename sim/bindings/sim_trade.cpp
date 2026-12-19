@@ -45,12 +45,15 @@ inline float fposmod_f(float x, float y) {
     return r;
 }
 
+// The pose at `x` along the path, in planet space. With `local`, also its origin less `anchor`,
+// interpolated about the anchor: in planet space float32 steps 0.4 m, so a mover would jump along.
 Transform3D on_path(const std::vector<Vector3> &pts, float x, float size, bool back, float lane_offset_world,
-                    float lift_factor) {
+                    float lift_factor, const Vector3 &anchor = Vector3(), Vector3 *local = nullptr) {
     const int max_k = static_cast<int>(pts.size()) - 2;
     const int k = std::clamp(static_cast<int>(x), 0, max_k);
     const float t = x - static_cast<float>(k);
     Vector3 p = pts[static_cast<size_t>(k)].lerp(pts[static_cast<size_t>(k + 1)], t);
+    Vector3 pl = (pts[static_cast<size_t>(k)] - anchor).lerp(pts[static_cast<size_t>(k + 1)] - anchor, t);
     const Vector3 up = p.normalized();
     Vector3 fwd = pts[static_cast<size_t>(k + 1)] - pts[static_cast<size_t>(k)];
     if (back) fwd = -fwd;
@@ -58,7 +61,11 @@ Transform3D on_path(const std::vector<Vector3> &pts, float x, float size, bool b
     fwd.normalize();
     if (fwd.length_squared() < 1e-8f) fwd = up.cross(Vector3(0, 1, 0)).normalized();
     const Vector3 right = fwd.cross(up).normalized();
-    if (lane_offset_world != 0.0f) p += right * lane_offset_world;
+    if (lane_offset_world != 0.0f) {
+        p += right * lane_offset_world;
+        pl += right * lane_offset_world;
+    }
+    if (local) *local = pl + up * (size * lift_factor);
     Basis basis;
     basis.set_column(0, right * size);
     basis.set_column(1, up * size);
@@ -2149,7 +2156,7 @@ Array SimCore::build_trade_line_arrays(int band, double planet_km) const {
 // range. Keep the actor order stable: it decides who gets a clear spot.
 PackedInt32Array SimCore::step_town_activity(const Array &towns, const Array &bounds, const Array &meshes,
     double phase, bool moving, double planet_km, double sea, const Vector3 &eye, const Array &planes,
-    double turn_margin) {
+    double turn_margin, const Vector3 &anchor) {
     PackedInt32Array counts;
     if (bounds.size() != 5 || meshes.size() != 10 || planet_km <= 0) return counts;
     std::shared_ptr<const RiverMaskMirror> rivers;
@@ -2222,6 +2229,8 @@ PackedInt32Array SimCore::step_town_activity(const Array &towns, const Array &bo
                 const int j = static_cast<int>(at);
                 const float f = at - j;
                 Vector3 p = pts[j].lerp(pts[j + 1], f);
+                // Also about the anchor, where float32 doesn't step the walker along by 0.4 m.
+                Vector3 pl = (pts[j] - anchor).lerp(pts[j + 1] - anchor, f);
                 const Vector3 up = p.normalized();
                 Vector3 forward = pts[j + 1] - pts[j];
                 if (back) forward = -forward;
@@ -2232,7 +2241,9 @@ PackedInt32Array SimCore::step_town_activity(const Array &towns, const Array &bo
                 const float lift = port && lifts.size() == pts.size() ? lifts[j] + (lifts[j + 1] - lifts[j]) * f : 0;
                 const float bob = cart ? 0.04 : (moving ? std::abs(std::sin((phase * gait + k * stride) *
                     6.283185307179586)) * (kind == 4 ? 0.12 : 0.14) : 0.0);
-                p += right * (lane * 4.0 * unit) + up * (lift * unit + bob * scale);
+                const Vector3 shift = right * (lane * 4.0 * unit) + up * (lift * unit + bob * scale);
+                p += shift;
+                pl += shift;
                 if (!includes_frustum(frustum, eye, p, 1.5 / planet_km, turn_margin)) continue;
                 const Transform3D xf(Basis(right * scale, up * scale, -forward * scale), p);
                 const AABB box = xf.xform(model);
@@ -2240,7 +2251,7 @@ PackedInt32Array SimCore::step_town_activity(const Array &towns, const Array &bo
                 if (!port && (p.length() <= sea || (rivers && !rivers->is_empty() &&
                     rivers->clearance_dir(p) < box.size.length() * planet_km * 0.5))) continue;
                 occupied.add(0, box);
-                const MMInstance actor{xf, Color(-1, biome, g_hash(gid * 131 + k, seed), 0)};
+                const MMInstance actor{Transform3D(xf.basis, pl), Color(-1, biome, g_hash(gid * 131 + k, seed), 0)};
                 if (near_lod) batches[kind * 2].push_back(actor);
                 if (far_lod) batches[kind * 2 + 1].push_back(actor);
                 ++total;
@@ -2273,7 +2284,7 @@ PackedInt32Array SimCore::step_trade_traffic(
     const Array &frustum_planes, double turn_margin, const Ref<MultiMesh> &mm_boats0, const Ref<MultiMesh> &mm_boats1,
     const Ref<MultiMesh> &mm_wakes, const Ref<MultiMesh> &mm_dots, const Ref<MultiMesh> &mm_wagons0,
     const Ref<MultiMesh> &mm_wagons1, const Ref<MultiMesh> &mm_skiffs0, const Ref<MultiMesh> &mm_skiffs1,
-    const Ref<MultiMesh> &mm_skiff_wakes) {
+    const Ref<MultiMesh> &mm_skiff_wakes, const Vector3 &anchor) {
     PackedInt32Array counts;
     counts.resize(11);
     for (int i = 0; i < 11; ++i) counts.set(i, 0);
@@ -2333,7 +2344,8 @@ PackedInt32Array SimCore::step_trade_traffic(
                     const float progress = smoothstep01(ph);
                     const float t = dir == 0 ? progress : 1.0f - progress;
                     const float clamp_t = std::clamp(t, 0.015f, 0.985f) * static_cast<float>(run.points.size() - 1);
-                    const Transform3D pose = on_path(run.points, clamp_t, boat_m * 8.0f, dir != 0, 0.0f, 0.15f);
+                    Vector3 local;
+                    const Transform3D pose = on_path(run.points, clamp_t, boat_m * 8.0f, dir != 0, 0.0f, 0.15f, anchor, &local);
                     const float d = has_cam ? static_cast<float>(cam_pos.distance_to(pose.origin)) * static_cast<float>(planet_km) : 0.0f;
                     if (d > far_max || (has_cam && !includes_frustum(planes, cam_pos, pose.origin, actor_radius, turn_margin)))
                         continue;
@@ -2361,9 +2373,10 @@ PackedInt32Array SimCore::step_trade_traffic(
                     if (!afloat) continue;
                     occupied.add(0, box);
                     const Color cust(-1.0f, 8.0f, sd, 0.0f);
-                    if (d <= lod0_max) hulls0.push_back(MMInstance{scaled, cust});
-                    if (d >= lod1_min) hulls1.push_back(MMInstance{scaled, cust});
-                    skiff_wakes.push_back(MMInstance{pose, Color(1, 1, 1, 1)});
+                    const Transform3D scaled_l(scaled.basis, local), pose_l(pose.basis, local);
+                    if (d <= lod0_max) hulls0.push_back(MMInstance{scaled_l, cust});
+                    if (d >= lod1_min) hulls1.push_back(MMInstance{scaled_l, cust});
+                    skiff_wakes.push_back(MMInstance{pose_l, Color(1, 1, 1, 1)});
                 }
             }
         }
@@ -2502,10 +2515,12 @@ PackedInt32Array SimCore::step_trade_traffic(
                 }
                 if (!below) continue;
                 occupied.add(0, box);
-                wakes.push_back(MMInstance{bt, Color(1, 1, 1, 1)});
+                // Set on the sea's radius in planet space; drawn about the anchor.
+                const Vector3 local = bt.origin - anchor;
+                wakes.push_back(MMInstance{Transform3D(bt.basis, local), Color(1, 1, 1, 1)});
                 const float sd = g_hash(p.a * 73 + p.b, j * 13);
                 const Color cust(-1.0f, 8.0f, sd, 0.0f);
-                const Transform3D &boat_xf = has_hull0 ? hb : bt;
+                const Transform3D boat_xf((has_hull0 ? hb : bt).basis, local);
                 if (d <= boat_lod0_max) boats0.push_back(MMInstance{boat_xf, cust});
                 if (d >= boat_lod1_min) boats1.push_back(MMInstance{boat_xf, cust});
             }
@@ -2589,12 +2604,14 @@ PackedInt32Array SimCore::step_trade_traffic(
                         const float d = has_cam ? cam_pos.distance_to(point) * static_cast<float>(planet_km) : 0.0f;
                         if (d > dot_min_km && (!has_cam || includes_frustum(planes, cam_pos, point, actor_radius, turn_margin))) {
                             dots.push_back(MMInstance{
-                                Transform3D(Basis().scaled(Vector3(dot_s, dot_s, dot_s)), point + point.normalized() * dot_s), col});
+                                Transform3D(Basis().scaled(Vector3(dot_s, dot_s, dot_s)), point + point.normalized() * dot_s - anchor), col});
                         }
                     }
                     continue;
                 }
-                const Transform3D wt = on_path(p.points, at, wagon_s, !forward, 0.001f / static_cast<float>(planet_km), 0.22f);
+                Vector3 local;
+                const Transform3D wt = on_path(p.points, at, wagon_s, !forward, 0.001f / static_cast<float>(planet_km), 0.22f,
+                                               anchor, &local);
                 const float d = has_cam ? cam_pos.distance_to(wt.origin) * static_cast<float>(planet_km) : 0.0f;
                 if (has_cam && !includes_frustum(planes, cam_pos, wt.origin, actor_radius, turn_margin)) continue;
                 // The wheel: carts where both ends cart their loads, a pack train where they don't.
@@ -2608,13 +2625,14 @@ PackedInt32Array SimCore::step_trade_traffic(
                     occupied.add(0, box);
                     const float wseed = g_hash(r.from * 131 + r.to, j * 7 + r.good);
                     const Color cust(-1.0f, 8.0f, wseed, 0.0f);
-                    if (d <= wagon_lod0_max) (pack ? packs0 : wagons0).push_back(MMInstance{wt, cust});
-                    if (d >= wagon_lod1_min) (pack ? packs1 : wagons1).push_back(MMInstance{wt, cust});
+                    const Transform3D wt_l(wt.basis, local);
+                    if (d <= wagon_lod0_max) (pack ? packs0 : wagons0).push_back(MMInstance{wt_l, cust});
+                    if (d >= wagon_lod1_min) (pack ? packs1 : wagons1).push_back(MMInstance{wt_l, cust});
                     ++pair_wagons;
                 } else if (show_dots && d > dot_min_km && static_cast<int>(dots.size()) < kDotsMax) {
                     const Vector3 &pt = point;
                     dots.push_back(MMInstance{
-                        Transform3D(Basis().scaled(Vector3(dot_s, dot_s, dot_s)), pt + pt.normalized() * dot_s), col});
+                        Transform3D(Basis().scaled(Vector3(dot_s, dot_s, dot_s)), pt + pt.normalized() * dot_s - anchor), col});
                 }
             }
         }
@@ -2651,7 +2669,7 @@ PackedInt32Array SimCore::step_trade_traffic(
                         const float d = cam_pos.distance_to(pt) * static_cast<float>(planet_km);
                         if (d <= dot_min_km) continue;
                         dots.push_back(MMInstance{
-                            Transform3D(Basis().scaled(Vector3(dot_s, dot_s, dot_s)), pt + pt.normalized() * dot_s), col});
+                            Transform3D(Basis().scaled(Vector3(dot_s, dot_s, dot_s)), pt + pt.normalized() * dot_s - anchor), col});
                     }
                 }
             }

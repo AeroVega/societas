@@ -139,6 +139,7 @@ func _check_footprints() -> bool:
 			var model: AABB = places._model_bounds[key]
 			for i in range(0, buf.size(), 16):
 				var xf := AssetClearance.transform_at(buf, i)
+				xf.origin += chunk.centre  # a chunk stores its models about its centre
 				var cell: int = main.sim.cell_at(xf.origin.normalized())
 				if land[cell * 4 + 1] == 0 or land[cell * 4 + 1] > 191:
 					continue

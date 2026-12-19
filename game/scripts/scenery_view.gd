@@ -71,6 +71,12 @@ const RESCAN_S := 0.25
 const REBUILD_SLICE_US := 250
 const SCAN_SLICE_US := 200          # a frame's share of the tile scan
 const REBUILD_S := 0.23             # new tiles and band changes are drawn at most this often
+# Each tile's instances are stored about the tile's centre (exact in float32) and each mesh's node
+# stands at a draw anchor near the camera's floating origin, the tiles shifted to it as they are
+# joined: the GPU then sums small numbers, good to millimetres, where planet-space float32 is good
+# to 0.4 m. When the floating origin moves this far (planet radii, about 13 km) from the anchor,
+# everything is joined again about the new one.
+const REANCHOR := 0.002
 const UPLOAD_US := 300             # buffer uploads a frame (µs)
 const MAX_TILES := 2600             # tiles held before the farthest out of sight are forgotten
 
@@ -176,6 +182,7 @@ var _far_commit_ms := 0
 var _tasks: Array = []              # worker task ids, each waited for once finished
 var _rb := {}                       # a sliced rebuild under way
 var _up := {}                       # the buffer being joined for upload
+var _draw_at := Vector3.ZERO        # the draw anchor (see REANCHOR)
 var _sc_on := false              # a sliced scan is under way
 var _sc := {}
 static var _variants_cache := {}
@@ -404,6 +411,15 @@ func _step() -> void:
 		_bands_key = ""
 		_rb.clear()
 		_dirty = true
+		_fsig = ""
+		_fdirty = true
+	var origin: Vector3 = main.rig.world_origin
+	if origin != Vector3.ZERO and origin.distance_to(_draw_at) > REANCHOR:
+		_draw_at = origin
+		_bands_key = ""
+		_rb.clear()
+		_dirty = true
+		_mk_sig.clear()
 		_fsig = ""
 		_fdirty = true
 	var cam: Camera3D = main.rig.camera
@@ -652,6 +668,7 @@ func _rebuild_fine() -> void:
 		var bands: int = _fassign[k]
 		var tile: Dictionary = _ftiles[k]
 		var tile_bounds: AABB = tile["bounds"]
+		var anchor: Vector3 = tile["centre"]
 		var t := _tile_for_draw(tile)
 		for item in t["items"]:
 			var meta: Array = _fitem_meta.get(item, [])
@@ -670,10 +687,11 @@ func _rebuild_fine() -> void:
 				if not _fmmi.has(mk):
 					continue
 				if not bufs.has(mk):
-					bufs[mk] = [[], tile_bounds]
+					bufs[mk] = [[], tile_bounds, PackedVector3Array()]
 				else:
 					bufs[mk][1] = (bufs[mk][1] as AABB).merge(tile_bounds)
 				bufs[mk][0].append(src)
+				bufs[mk][2].append(anchor - _draw_at)
 	var total := 0
 	for mk in _fmmi:
 		var mmi: MultiMeshInstance3D = _fmmi[mk]
@@ -683,15 +701,12 @@ func _rebuild_fine() -> void:
 				mm.instance_count = 0
 			mmi.visible = false
 			continue
-		var b := PackedFloat32Array()
-		for part in bufs[mk][0]:
-			b.append_array(part)
-		var count := b.size() / 16
-		if mm.instance_count != count:
-			mm.instance_count = count
+		mmi.position = _draw_at
+		var count: int = main.sim.upload_place_multimesh(mm, bufs[mk][0], bufs[mk][2])
 		if count > 0:
-			mm.buffer = b
-			mmi.custom_aabb = (bufs[mk][1] as AABB).grow(0.002)
+			var box: AABB = bufs[mk][1]
+			box.position -= _draw_at
+			mmi.custom_aabb = box.grow(0.002)
 		mmi.visible = count > 0
 		total += count
 	fine_instances = total
@@ -1375,7 +1390,7 @@ func _finish(job: Dictionary, items: Dictionary) -> void:
 	var meta: Dictionary = _fit_meta_fine if job.fine else _fit_meta
 	var tile: Dictionary = job.sim.scenery_fit_tile(job.center, job.patch_km, job.exaggeration,
 		job.sea_m, DRY_MIN_M, job.planet_km, meta.models, meta.positions, meta.sizes,
-		meta.broad, meta.reeds, items)
+		meta.broad, meta.reeds, items, job.centre)
 	split_species(tile["items"])
 	tile.centre = job.centre
 	tile.geo = job.geo
@@ -1391,7 +1406,7 @@ func _tile_for_draw(tile: Dictionary) -> Dictionary:
 	if tile.has("draw") and tile.draw_revision == _clearance_seen:
 		return tile.draw
 	var draw: Dictionary = main.sim.scenery_filter_clearances(tile.bounds, _fit_meta.models,
-		_fit_meta.positions, _fit_meta.sizes, tile.items)
+		_fit_meta.positions, _fit_meta.sizes, tile.items, tile.centre)
 	tile.draw_revision = _clearance_seen
 	if not draw.filtered and tile.has("draw") and not tile.draw.filtered:
 		return tile.draw
@@ -1472,6 +1487,7 @@ func _rebuild_if_changed() -> void:
 		if t.is_empty():
 			continue
 		var tile_bounds: AABB = t["bounds"]
+		var anchor: Vector3 = t["centre"]
 		t = _tile_for_draw(t)
 		for item in t["items"]:
 			var meta: Array = _item_meta.get(item, [])
@@ -1485,23 +1501,24 @@ func _rebuild_if_changed() -> void:
 					continue
 				var mk: String = meta[band + 1]
 				if not bufs.has(mk):
-					bufs[mk] = [[], [], tile_bounds, true]
+					bufs[mk] = [[], [], tile_bounds, true, []]
 				else:
 					bufs[mk][2] = (bufs[mk][2] as AABB).merge(tile_bounds)
 				var thin: bool = band == 2 and (bands & FAR_TILE) != 0 and (t["far"] as Dictionary).has(item)
 				bufs[mk][0].append(t["far"][item] if thin else t["items"][item])
 				bufs[mk][1].append(t["id"] * 2 + (1 if thin else 0))
+				bufs[mk][4].append(anchor)
 	_rb["i"] = i
 	if i >= keys.size():
 		for mk in _mmi:
-			var e: Array = bufs.get(mk, [[], [], AABB(), false])
+			var e: Array = bufs.get(mk, [[], [], AABB(), false, []])
 			var sig_mk := "%d:%d" % [hash(e[1]), (e[1] as Array).size()]
 			if _up.get("mk", "") == mk:
 				_up = {}   # a join under way holds the old tiles
-			if sig_mk == _mk_sig.get(mk, "-"):
+			if sig_mk == _mk_sig.get(mk, "-") and (_mmi[mk] as Node3D).position == _draw_at:
 				_uploads.erase(mk)
 				continue  # the same tiles at the same band: the buffer stands
-			_uploads[mk] = [sig_mk, e[0], e[2], e[3]]
+			_uploads[mk] = [sig_mk, e[0], e[2], e[3], e[4]]
 		_rb = {}
 	main._prof("scenery_rebuild", ts)
 
@@ -1517,12 +1534,16 @@ func _upload() -> void:
 			var mk: String = _uploads.keys()[0]
 			var upload: Array = _uploads[mk]
 			_uploads.erase(mk)
-			_up = {"mk": mk, "sig": upload[0], "parts": upload[1], "bounds": upload[2], "has_bounds": upload[3], "i": 0, "b": PackedFloat32Array()}
+			_up = {"mk": mk, "sig": upload[0], "parts": upload[1], "bounds": upload[2], "has_bounds": upload[3],
+				"anchors": upload[4], "at": _draw_at, "i": 0, "b": PackedFloat32Array()}
 		var parts: Array = _up["parts"]
+		var anchors: Array = _up["anchors"]
+		var at: Vector3 = _up["at"]
 		var b: PackedFloat32Array = _up["b"]   # (packed arrays copy on access: join into a local)
 		var i: int = _up["i"]
 		while i < parts.size() and Time.get_ticks_usec() - ts < UPLOAD_US:
-			b.append_array(parts[i])
+			# Both anchors are float32 and near each other: their difference is exact.
+			b.append_array(SimCore.offset_instances(parts[i], (anchors[i] as Vector3) - at))
 			i += 1
 		if i < parts.size():
 			_up["b"] = b
@@ -1536,10 +1557,13 @@ func _upload() -> void:
 		instances_drawn += count - mm.instance_count
 		if mm.instance_count != count:
 			mm.instance_count = count
+		mmi.position = at
 		if count > 0:
 			mm.buffer = b
 			if bool(_up["has_bounds"]):
-				mmi.custom_aabb = (_up["bounds"] as AABB).grow(0.002)
+				var box: AABB = _up["bounds"]
+				box.position -= at
+				mmi.custom_aabb = box.grow(0.002)
 		# Hide empty MultiMeshes so culling never pays a draw call for an unused variant/LOD.
 		mmi.visible = count > 0
 		_up = {}

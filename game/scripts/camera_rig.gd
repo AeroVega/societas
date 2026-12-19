@@ -40,8 +40,13 @@ const ORBIT_NEAREST := 1.35     # set_view's nearest, from the planet's centre (
 # coarse for a camera 115 m from the ground, whose view would shake as it moved.
 # The rig keeps the point it looks at in doubles, and close in the world is
 # drawn about a nearby origin (`world_origin`, under `main.world_root`), so the
-# numbers the GPU sees stay small. Planet-space helpers: eye, screen_point,
-# behind, frustum, view_transform, ray_origin.
+# numbers the GPU sees stay small. What is drawn close up never holds planet-space
+# positions itself, which float32 would round to 0.4 m: each terrain tile's
+# vertices are offsets from its anchor (the node's position), and the models'
+# buffers offsets from a draw anchor near world_origin (SceneryView.REANCHOR).
+# Anchors and world_origin are float32 values near each other, so the engine's
+# sum of the two is exact. Planet-space helpers: eye, screen_point, behind,
+# frustum, view_transform, ray_origin.
 const ORIGIN_DIST := 0.02       # below this distance the world is drawn about world_origin
 const REBASE := 0.0005          # the origin follows when the ground point strays this far (about 3 km)
 const SETTLE_RATE := 14.0       # how fast the pivot's and the clearance's heights follow the ground (1/s)
