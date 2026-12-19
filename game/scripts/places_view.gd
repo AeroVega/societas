@@ -174,6 +174,7 @@ var _min_road_d := 0.0
 var _biomes := PackedByteArray()    # texture B, fetched again when the ground changes
 var _biomes_geo := ""
 var _solids: AssetClearance
+var _structure_solids: AssetClearance
 var clearance_serial := 0
 var _upgraded_l6_set := {}
 var _road_solids: AssetClearance
@@ -187,6 +188,8 @@ var _planet_km := 6371.0
 var _far_roads_dirty := false
 var _far_roads: MeshInstance3D
 var _far_road_mat: ShaderMaterial
+var _near_roads: MeshInstance3D
+var _near_road_mat: ShaderMaterial
 var _slots := {}                    # completed chunks by slot
 var _jobs: Array = []               # slots to lay out again: [slot, sig, kind, data, distance, ...]
 var _task := -1
@@ -265,6 +268,15 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_far_roads.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	_far_roads.visible = false
 	add_child(_far_roads)
+	_near_road_mat = ShaderMaterial.new()
+	_near_road_mat.shader = load("res://assets/shaders/road.gdshader")
+	_near_roads = MeshInstance3D.new()
+	_near_roads.name = "NearRoads"
+	_near_roads.material_override = _near_road_mat
+	_near_roads.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_near_roads.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+	_near_roads.visible = false
+	add_child(_near_roads)
 	_empty_sig = str(hash(PackedInt32Array())) + ":0"
 	_set_ranges()
 
@@ -381,12 +393,16 @@ func clear() -> void:
 	if _far_roads != null:
 		_far_roads.mesh = null
 		_far_roads.visible = false
+	if _near_roads != null:
+		_near_roads.mesh = null
+		_near_roads.visible = false
 	_mk_sig.clear()
 	harbours.clear()
 	ruin_sites.clear()
 	ruin_serial += 1
 	_upgraded_l6_set.clear()
 	_solids = null
+	_structure_solids = null
 	_road_solids = null
 	_solid_dirty = false
 	clearance_serial += 1
@@ -821,6 +837,7 @@ static func _hash(a: int, b: int) -> float:
 class Item:
 	var key: String
 	var dir: Vector3
+	var at := Vector2.ZERO  # where it stands in layout units east and north of its site (the streets are planned in this plane)
 	var scale: float
 	var face: Vector3     # a direction it faces (its door, its bow), or ZERO for its yaw
 	var yaw: float
@@ -846,6 +863,8 @@ func _remove_slot(slot: String) -> void:
 	_slots.erase(slot)
 	if _solids != null:
 		_solids.remove(slot)
+	if _structure_solids != null:
+		_structure_solids.remove(slot)
 		_solid_dirty = true
 	_chunks_dirty = true
 
@@ -947,6 +966,7 @@ func _prepare_jobs() -> void:
 	for j in _jobs:
 		if j[2] == "village" or j[2] == "cache":
 			j[3] = groups[j[3]]
+	_ctx["road_edges"] = _ctx.sim.get_trade_road_edges()
 	_jobs.sort_custom(func(a, b):
 		# Completed building footprints guide the ruins beside them and the road placement.
 		var ra := _job_rank(String(a[2]))
@@ -967,8 +987,11 @@ func _build_batch() -> void:
 		var slot: String = j[0]
 		if _solids == null:
 			_solids = AssetClearance.new(6.0 / _planet_km)
+		if _structure_solids == null:
+			_structure_solids = AssetClearance.new(6.0 / _planet_km)
 		if j[2] != "roads":
 			_solids.remove(slot)
+			_structure_solids.remove(slot)
 			_solid_dirty = true
 		var items: Array = []       # [chunk, Item]
 		var stretches: Array = []   # [chunk, key, a, b, width_unit, model_len_m, lift_m, biome, seed, flags]
@@ -993,6 +1016,7 @@ func _build_batch() -> void:
 				if vlayout.is_empty():
 					_village_layouts.erase(gid)  # a band or camp: no town for the activity layer
 				else:
+					items = _streets(items, chunk, g, c, unit, stretches)
 					_finish_village_layout(gid, vlayout, items)
 				list = [chunk]
 			"cache":
@@ -1052,6 +1076,8 @@ func _build_batch() -> void:
 		var tmask := 0
 		for k in ch["items"]:
 			tmask |= int(_tier_bit.get(k, 0))
+		if (ch["road_geo"][0] as PackedVector3Array).size() > 0:
+			tmask |= 1 << TIERS.keys().find("road")
 		tier_masks[ci] = tmask
 	var harbours_copy := _ports.duplicate()
 	var harbour_layouts_copy := _port_layouts.duplicate()
@@ -1078,7 +1104,8 @@ func _build_batch() -> void:
 # A chunk: what it holds, where (its distance picks its band), and a serial that names it.
 func _chunk(centre: Vector3, items: Dictionary, road: bool) -> Dictionary:
 	_serial += 1
-	return {"centre": centre, "items": items, "road": road, "id": _serial, "bounds": AABB(centre, Vector3.ZERO)}
+	return {"centre": centre, "items": items, "road": road, "id": _serial, "bounds": AABB(centre, Vector3.ZERO),
+		"road_geo": [PackedVector3Array(), PackedVector3Array(), PackedVector2Array(), PackedColorArray()]}
 
 
 func _finish_village_layout(gid: int, vlayout: Dictionary, kept_items: Array) -> void:
@@ -1146,6 +1173,7 @@ func _filter_harbour_items(tagged: Array, slot: String) -> Array:
 		kept.append(entry)
 		# Deck dressing needs a clear space from natural scenery and passing traffic.
 		_solids.add(slot, box)
+		_structure_solids.add(slot, box)
 	return [land, kept]
 
 
@@ -1291,8 +1319,6 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		var bn_xy := Vector2(cos(rot + 1.5), sin(rot + 1.5)) * 0.95
 		items.append([chunk, _styled(_item("town_props/banner", c, f, bn_xy.x, bn_xy.y, unit * 1.1, rot, cell, biome, id + 6, 0.0), pid)])
 	if home_tier >= 1:
-		var bw := _item("town_props/boardwalk", c, f, cos(rot + 0.9) * 0.45, sin(rot + 0.9) * 0.45, unit * 0.9, rot + 0.9, cell, biome, id + 2, 0.0)
-		items.append([chunk, bw])
 		var well_xy := Vector2(cos(rot + 2.05), sin(rot + 2.05)) * 0.85
 		items.append([chunk, _item("town_props/well", c, f, well_xy.x, well_xy.y, unit * 1.15, rot, cell, biome, id + 3, 0.0)])
 		layout["square_pos"] = _offset(c, f, well_xy.x * 0.5, well_xy.y * 0.5)
@@ -1300,6 +1326,10 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		var mkt := _fed(_item("commerce/market_stalls" if int(g.get("roles", 0)) & 1 else "commons/market", c, f, mkt_xy.x, mkt_xy.y, unit * 1.13, 0.0, cell, biome, id + 4, flags), id)
 		mkt.face = c
 		items.append([chunk, mkt])
+		var bw_xy := mkt_xy * 0.48
+		var bw := _item("town_props/boardwalk", c, f, bw_xy.x, bw_xy.y, unit * 0.9, 0.0, cell, biome, id + 2, 0.0)
+		bw.face = mkt.dir
+		items.append([chunk, bw])
 		var lan_xy := Vector2(cos(rot + 0.1), sin(rot + 0.1)) * 0.92
 		var lan := _item("town_props/lantern", c, f, lan_xy.x, lan_xy.y, unit * 1.18, 0.0, cell, biome, id + 5, float(LANTERN))
 		_face_neg_z(lan, lan.dir, c)
@@ -1594,6 +1624,299 @@ func _core_rows(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: A
 	return [want, made]
 
 
+# Streets: how a place's buildings meet. Homes, stores and workshops used to stand round a square and
+# along their rows with bare ground between them, each placed on its own. Now a street joins every
+# doorstep to the nearest it can reach without crossing a wall, so a place reads as one connected
+# thing: footpaths in a village (the ways models' ruts and grass strip, narrowed), paved lanes in a
+# town or where a people built roads. The plan is made after the clearance pass, from the buildings
+# that were kept, in layout units about the site, so a house the land refused leaves no path to nothing.
+# It is a minimum spanning tree over the doorsteps, the square and the gates of a wall, each link kept
+# only where a straight way clears every wall by STREET_CLEAR. Trees, gardens and fences that stand
+# on a street give way to it. The streets carry no state of their own.
+const STREET_OUT := 0.21            # a doorstep stands this far (layout units) off the wall it belongs to
+const STREET_CLEAR := 0.10          # a street keeps this far from any wall
+const STREET_LINK := 7.0            # no link is longer than this
+const STREET_PIECE := 1.2           # a link is laid in pieces about this long (10 m), each fitted to the ground
+const STREET_MERGE := 0.2           # doorsteps this close are one node
+const STREET_TESTS := 6000          # visibility tests a place may spend (a place the walls cut apart stops here)
+const STREET_FAMILIES := ["hut", "hall", "granary", "warehouse", "town_house", "quarters", "workshop", "seats", "livestock_pen"]
+const STREET_YIELD := {"town_props/fence": 0.2, "commons/garden": 0.55}   # props that give way to a street, with their reach
+const STREET_TREE_REACH := 0.4
+
+
+static func _street_building(key: String) -> bool:
+	var fam := key.get_slice("/", 0)
+	if fam == "commons":
+		return key != "commons/garden"
+	return fam in STREET_FAMILIES or StructureCatalogue.FAMILIES.has(fam)
+
+
+# One wall's footprint as the streets see it: [middle, model x axis, model z axis, half size], in layout units.
+func _street_wall(it: Item, f: Array, unit: float) -> Array:
+	var model: AABB = _model_bounds.get(it.key, AABB())
+	if model.size == Vector3.ZERO:
+		return []
+	var basis := _item_basis(it)
+	var ex := _plan_axis(f, basis.x)
+	var ez := _plan_axis(f, basis.z)
+	var k := it.scale / unit * PLAN_PER_M   # model metres to layout units
+	var mid := it.at + ex * (model.get_center().x * k) + ez * (model.get_center().z * k)
+	return [mid, ex, ez, Vector2(model.size.x, model.size.z) * 0.5 * k]
+
+
+static func _plan_axis(f: Array, v: Vector3) -> Vector2:
+	var n := v.normalized()
+	var axis := Vector2(n.dot(f[2]), n.dot(f[1]))
+	return axis.normalized() if axis.length_squared() > 1e-12 else Vector2.RIGHT
+
+
+# Whether a way from a to b clears every wall by `margin`.
+static func _street_free(a: Vector2, b: Vector2, walls: Array, margin: float) -> bool:
+	for w: Array in walls:
+		var mid: Vector2 = w[0]
+		var half: Vector2 = w[3]
+		if mid.distance_to(Geometry2D.get_closest_point_to_segment(mid, a, b)) > half.length() + margin:
+			continue
+		var ex: Vector2 = w[1]
+		var ez: Vector2 = w[2]
+		var pa := Vector2((a - mid).dot(ex), (a - mid).dot(ez))
+		var pb := Vector2((b - mid).dot(ex), (b - mid).dot(ez))
+		if _segment_in_box(pa, pb, half + Vector2(margin, margin)):
+			return false
+	return true
+
+
+static func _street_inside(p: Vector2, walls: Array, margin: float) -> bool:
+	for w: Array in walls:
+		var mid: Vector2 = w[0]
+		var half: Vector2 = w[3]
+		if p.distance_to(mid) > half.length() + margin:
+			continue
+		var ex: Vector2 = w[1]
+		var ez: Vector2 = w[2]
+		var q := Vector2((p - mid).dot(ex), (p - mid).dot(ez))
+		if absf(q.x) < half.x + margin and absf(q.y) < half.y + margin:
+			return true
+	return false
+
+
+# Whether the segment pa..pb meets the box centred on the origin with half sizes `h`.
+static func _segment_in_box(pa: Vector2, pb: Vector2, h: Vector2) -> bool:
+	var d := pb - pa
+	var t0 := 0.0
+	var t1 := 1.0
+	for i in 2:
+		if absf(d[i]) < 1e-9:
+			if absf(pa[i]) > h[i]:
+				return false
+			continue
+		var ta := (-h[i] - pa[i]) / d[i]
+		var tb := (h[i] - pa[i]) / d[i]
+		t0 = maxf(t0, minf(ta, tb))
+		t1 = minf(t1, maxf(ta, tb))
+		if t0 > t1:
+			return false
+	return true
+
+
+static func _uf_find(parent: Array, x: int) -> int:
+	while int(parent[x]) != x:
+		parent[x] = parent[int(parent[x])]
+		x = int(parent[x])
+	return x
+
+
+# Incoming trade road directions (unit 2D vectors in the local east/north plane) that terminate near `c`.
+func _road_approaches(c: Vector3, f: Array) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var edges: Array = _ctx.get("road_edges", [])
+	if edges.is_empty():
+		return out
+	var max_ang := 10.0 / _planet_km
+	for e: Array in edges:
+		var da: Vector3 = e[1]
+		var db: Vector3 = e[2]
+		var pts: PackedVector3Array = e[4]
+		if pts.size() < 2:
+			continue
+		var toward := Vector3.ZERO
+		if da.angle_to(c) < max_ang:
+			toward = pts[1] - c
+		elif db.angle_to(c) < max_ang:
+			toward = pts[pts.size() - 2] - c
+		else:
+			continue
+		var v := Vector2(toward.dot(f[2]), toward.dot(f[1]))
+		if v.length_squared() < 1e-12:
+			continue
+		v = v.normalized()
+		var dup := false
+		for prev in out:
+			if prev.dot(v) > 0.92:
+				dup = true
+				break
+		if not dup:
+			out.append(v)
+	return out
+
+
+# The streets of one place: lays them into `stretches` and returns `items` without what stands on them.
+func _streets(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, unit: float, stretches: Array) -> Array:
+	var f := RegionView.frame_at(c)
+	var id := int(g["id"])
+	var level := int(g.get("level", 2))
+	var biome := maxi(0, SceneryView._biome(_ctx["biomes"], int(g["cell"])))
+	var walls: Array = []
+	var doors: Array = []
+	var gates: Array = []
+	var hub := Vector2.ZERO
+	for e: Array in items:
+		var it: Item = e[1]
+		var fam := it.key.get_slice("/", 0)
+		if (fam == "defences" or fam == "walls") and it.key.contains("gate"):
+			gates.append(it.at)
+			continue
+		var is_wall := fam == "defences" or fam == "walls"
+		if not (is_wall or it.key == "town_props/well" or _street_building(it.key)):
+			continue
+		var wall := _street_wall(it, f, unit)
+		if wall.is_empty():
+			continue
+		walls.append(wall)
+		if is_wall or it.key == "town_props/well":
+			continue
+		# Its door is the side it faces, or where it has none (pens, stores) the side toward the square.
+		var mid: Vector2 = wall[0]
+		var ex: Vector2 = wall[1]
+		var ez: Vector2 = wall[2]
+		var half: Vector2 = wall[3]
+		var d := ez
+		if it.face == Vector3.ZERO and not it.row and mid.length() > 0.5:
+			d = -mid.normalized()
+		doors.append(mid + d * (absf(d.dot(ex)) * half.x + absf(d.dot(ez)) * half.y + STREET_OUT))
+	var nodes := PackedVector2Array()
+	var candidates: Array = []
+	if not _street_inside(hub, walls, STREET_CLEAR):
+		candidates.append(hub)
+	candidates.append_array(gates)
+	candidates.append_array(doors)
+	for p: Vector2 in candidates:
+		if _street_inside(p, walls, STREET_CLEAR * 0.5):
+			continue
+		var fresh := true
+		for q in nodes:
+			if p.distance_to(q) < STREET_MERGE:
+				fresh = false
+				break
+		if fresh:
+			nodes.append(p)
+	var approach_start := nodes.size()
+	for v: Vector2 in _road_approaches(c, f):
+		var perp := Vector2(-v.y, v.x)
+		var proj_r := 2.0
+		for w: Array in walls:
+			var mid: Vector2 = w[0]
+			var half: Vector2 = w[3]
+			var reach := half.length()
+			if absf(mid.dot(perp)) < reach + 1.2:
+				proj_r = maxf(proj_r, mid.dot(v) + reach)
+		var ap := v * (proj_r + 1.1)
+		for _step in 3:
+			if not _street_inside(ap, walls, STREET_CLEAR * 0.5):
+				break
+			ap += v * 0.9
+		if _street_inside(ap, walls, STREET_CLEAR * 0.5):
+			continue
+		var fresh := true
+		for q in nodes:
+			if ap.distance_to(q) < STREET_MERGE:
+				fresh = false
+				break
+		if fresh:
+			nodes.append(ap)
+	var n := nodes.size()
+	if n < 2:
+		return items
+	var pairs: Array = []
+	for i in n:
+		for j in range(i + 1, n):
+			var span := nodes[i].distance_to(nodes[j])
+			var max_span := STREET_LINK * 2.0 if (i >= approach_start or j >= approach_start) else STREET_LINK
+			if span <= max_span:
+				pairs.append([span, i, j])
+	pairs.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var parent: Array = []
+	for i in n:
+		parent.append(i)
+	var links: Array = []
+	var tests := 0
+	for pr: Array in pairs:
+		var ri := _uf_find(parent, pr[1])
+		var rj := _uf_find(parent, pr[2])
+		if ri == rj:
+			continue
+		tests += 1
+		if tests > STREET_TESTS:
+			break
+		if _street_free(nodes[pr[1]], nodes[pr[2]], walls, STREET_CLEAR):
+			parent[ri] = rj
+			links.append(pr)
+	if links.is_empty():
+		return items
+
+	var pave := level >= 3 or (level >= 2 and (int(g.get("practices", 0)) & (1 << ROADS)) != 0)
+	var half_m := 1.45 if pave else 1.15
+	var dirs := PackedVector3Array()
+	var spans: Array = []   # [first dir index, count, is_approach]
+	for l: Array in links:
+		var a := nodes[l[1]]
+		var b := nodes[l[2]]
+		var pieces := maxi(1, ceili(float(l[0]) / STREET_PIECE))
+		spans.append([dirs.size(), pieces + 1, int(l[1]) >= approach_start or int(l[2]) >= approach_start])
+		for k in pieces + 1:
+			var p := a.lerp(b, float(k) / pieces)
+			dirs.append(_offset(c, f, p.x, p.y))
+	var dry := _dry_points(dirs, 0.0)
+	var half_dir := half_m / (_planet_km * 1000.0)
+	for s in spans.size():
+		var first: int = spans[s][0]
+		var cnt: int = spans[s][1]
+		var run := PackedVector3Array()
+		for k in cnt:
+			var i := first + k
+			var ok := dry[i] != 0
+			if ok and k > 0 and _road_over_river(_ctx.sim, dirs[i - 1], dirs[i], half_dir):
+				if run.size() >= 2:
+					_append_road_ribbon(chunk, run, half_m, pave, 0.92 if pave else (0.86 if spans[s][2] else 0.68), true, true)
+				run.clear()
+				continue
+			if ok:
+				run.append(dirs[i])
+			else:
+				if run.size() >= 2:
+					_append_road_ribbon(chunk, run, half_m, pave, 0.92 if pave else (0.86 if spans[s][2] else 0.68), true, true)
+				run.clear()
+		if run.size() >= 2:
+			_append_road_ribbon(chunk, run, half_m, pave, 0.92 if pave else (0.86 if spans[s][2] else 0.68), true, true)
+	# Trees, gardens and fences that stand on a street give way to it.
+	var reach := half_m * PLAN_PER_M
+	return items.filter(func(e: Array) -> bool:
+		var it: Item = e[1]
+		var pad := -1.0
+		if it.key.begins_with("tree_"):
+			pad = STREET_TREE_REACH
+		elif STREET_YIELD.has(it.key):
+			pad = float(STREET_YIELD[it.key])
+		if pad < 0.0:
+			return true
+		for l: Array in links:
+			var a := nodes[l[1]]
+			var b := nodes[l[2]]
+			if it.at.distance_to(Geometry2D.get_closest_point_to_segment(it.at, a, b)) < reach + pad:
+				return false
+		return true)
+
+
 # Knowledge travels: a village shows what its people do, believe and how they
 # decide, so the player reads it from the ground (sim/culture.h). Nothing is
 # drawn for what a village only knows of: only what it uses.
@@ -1641,9 +1964,16 @@ func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Arr
 		var who := pl.practice_style(pid, PALISADES)
 		var s := TAU * wall_r / (float(n) * run_km)  # stretch the runs to close the ring
 		var gaps := Array(_ctx.sim.harbour_bearings(c, _planet_km, HARBOUR_NEAR_KM))  # A Living Town: the dock road and boardwalk stay open
+		var road_angles: Array[float] = []
+		for v: Vector2 in _road_approaches(c, f):
+			road_angles.append(atan2(v.y, v.x))
+		if not road_angles.is_empty():
+			ga = road_angles[0]
 		for k in n:
 			var a := ga + TAU * float(k) / n
 			if gaps.any(func(b: float) -> bool: return absf(angle_difference(a, b)) < HARBOUR_GAP):
+				continue
+			if k > 0 and road_angles.any(func(b: float) -> bool: return absf(angle_difference(a, b)) < 0.22):
 				continue
 			var key := kind
 			if k == 0 and kind == "defences/palisade":
@@ -2234,25 +2564,46 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 			var road_pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], road_dirs, _ctx.exag, true)
 			var road_u := SceneryAssets.KM_PER_M / _planet_km
 			var s := 0
+			var harbour_run := PackedVector3Array()
 			while s < steps:
-				var seg_key := "town_props/boardwalk" if s < 2 else "ways/paved"
-				var seg_len := 8.0 if s < 2 else 10.0
-				var seg_u := unit * 0.85 if s < 2 else road_u
 				var from_pt: Vector3 = road_pts[s]
 				var to_pt: Vector3 = road_pts[s + 1]
-				if _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.0023 / _planet_km):
-					var span := _river_span(road_dirs[s], road_dirs[s + 1], 24)
-					if span.size() == 2:
-						var ends: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1],
-							PackedVector3Array([span[0], span[1]]), _ctx.exag, true)
-						if ends.size() == 2:
-							if ends[0].distance_to(from_pt) > 1e-9:
-								stretches.append([chunk, seg_key, from_pt, ends[0], seg_u, seg_len, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
-							stretches.append([chunk, "ways/bridge", ends[0], ends[1], road_u, 14.0, 0.95, biome, _hash(id * 131 + s, 79), 0.0])
-							from_pt = ends[1]
-				if from_pt.distance_to(to_pt) > 1e-9:
-					stretches.append([chunk, seg_key, from_pt, to_pt, seg_u, seg_len, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
+				if s < 2:
+					if _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.0023 / _planet_km):
+						var span := _river_span(road_dirs[s], road_dirs[s + 1], 24)
+						if span.size() == 2:
+							var ends: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1],
+								PackedVector3Array([span[0], span[1]]), _ctx.exag, true)
+							if ends.size() == 2:
+								if ends[0].distance_to(from_pt) > 1e-9:
+									stretches.append([chunk, "town_props/boardwalk", from_pt, ends[0], unit * 0.85, 8.0, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
+								stretches.append([chunk, "ways/bridge", ends[0], ends[1], road_u, 14.0, 0.95, biome, _hash(id * 131 + s, 79), 0.0])
+								from_pt = ends[1]
+					if from_pt.distance_to(to_pt) > 1e-9:
+						stretches.append([chunk, "town_props/boardwalk", from_pt, to_pt, unit * 0.85, 8.0, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
+				else:
+					if _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.0023 / _planet_km):
+						var span := _river_span(road_dirs[s], road_dirs[s + 1], 24)
+						if span.size() == 2:
+							var ends: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1],
+								PackedVector3Array([span[0], span[1]]), _ctx.exag, true)
+							if ends.size() == 2:
+								if ends[0].distance_to(from_pt) > 1e-9:
+									harbour_run.append(road_dirs[s])
+									harbour_run.append(span[0])
+								if harbour_run.size() >= 2:
+									_append_road_ribbon(chunk, harbour_run, 1.6, true, 0.92, true, true)
+								harbour_run.clear()
+								stretches.append([chunk, "ways/bridge", ends[0], ends[1], road_u, 14.0, 0.95, biome, _hash(id * 131 + s, 79), 0.0])
+								harbour_run.append(span[1])
+								s += 1
+								continue
+					if harbour_run.is_empty():
+						harbour_run.append(road_dirs[s])
+					harbour_run.append(road_dirs[s + 1])
 				s += 1
+			if harbour_run.size() >= 2:
+				_append_road_ribbon(chunk, harbour_run, 1.6, true, 0.92, true, true)
 
 	_port_layouts[id] = {
 		"port_shore": c,
@@ -2299,7 +2650,7 @@ func _place_stretches(stretches: Array) -> void:
 		var k := String(st[1])
 		var model: AABB = _model_bounds.get(k, AABB())
 		var box := AssetClearance.transform_at(arr, 0) * model
-		if k == "ways/paved" and _road_blocked(_solids, box, (st[2] + st[3]).normalized()):
+		if k == "ways/paved" and st.size() < 11 and _road_blocked(_structure_solids, box, (st[2] + st[3]).normalized()):
 			continue
 		# Include the full bridge and its height, not just the centre of the harbour.
 		var bounds := AABB(st[2], Vector3.ZERO).expand(st[3]).grow(2.0 / _planet_km)
@@ -2342,6 +2693,7 @@ func _item(key: String, c: Vector3, f: Array, x: float, y: float, s: float, yaw:
 	var it := Item.new()
 	it.key = key
 	it.dir = _offset(c, f, x, y) if (x != 0.0 or y != 0.0) else c
+	it.at = Vector2(x, y)
 	# Pens contain animals authored at 1.3x, and figures are 2.4 m tall.
 	var metres := SceneryAssets.KM_PER_M / _planet_km
 	if key.begins_with("livestock_pen/"):
@@ -2489,6 +2841,8 @@ func _on_land(items: Array, slot: String) -> Array:
 		if _solids.overlaps(bounds):
 			continue
 		_solids.add(slot, bounds)
+		if not it.key.begins_with("tree_") and it.key != "commons/garden" and it.key != "town_props/fence":
+			_structure_solids.add(slot, bounds)
 		kept.append(entry)
 	return kept
 
@@ -2678,36 +3032,34 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 			var q := mid * (_planet_km / ROAD_CHUNK_KM)
 			var bk := "%d_%d_%d" % [int(floor(q.x)), int(floor(q.y)), int(floor(q.z))]
 			if not buckets.has(bk):
-				buckets[bk] = [Vector3.ZERO, {}, AABB(mid, Vector3.ZERO)]
+				buckets[bk] = [Vector3.ZERO, [], AABB(mid, Vector3.ZERO), false]
 			var bucket: Array = buckets[bk]
 			bucket[0] = (bucket[0] as Vector3) + mid
 			var bounds: AABB = bucket[2]
 			for pt in pts:
 				bounds = bounds.expand(pt)
 			bucket[2] = bounds
-			var key := "ways/" + ("paved" if e[3] else "track")
-			var pieces: Dictionary = bucket[1]   # key -> [PackedFloat32Array] (joined at the end:
-			if not pieces.has(key):              # a packed array read from a dictionary is a copy)
-				pieces[key] = []
-			var model: AABB = _model_bounds.get(key, AABB())
+			var paved := bool(e[3])
+			var half_m := 2.4 if paved else 2.0
+			var runs: Array = bucket[1]
+			var cur := PackedVector3Array()
 			for s in pts.size() - 1:
-				_road_span(pieces[key], pts[s], pts[s + 1], model, unit, _hash(ek, s))
+				_collect_road_runs(runs, cur, pts[s], pts[s + 1], half_m, unit)
+			if cur.size() >= 2:
+				runs.append(cur)
+			bucket[3] = bool(bucket[3]) or paved
 		i += 1
 	job[6] = i
 	_far_roads_dirty = true
 	_solid_dirty = true
 	for bk in buckets:
 		var bucket: Array = buckets[bk]
-		var items := {}
-		var pieces: Dictionary = bucket[1]
-		var centre := (bucket[0] as Vector3).normalized()
-		for key in pieces:
-			var arr := PackedFloat32Array()
-			for piece in pieces[key]:
-				arr.append_array(piece)
-			items[key] = SimCore.offset_instances(arr, -centre)
-		var chunk := _chunk(centre, items, true)
+		var chunk := _chunk((bucket[0] as Vector3).normalized(), {}, true)
 		chunk["bounds"] = (bucket[2] as AABB).grow(2.0 / _planet_km)
+		var paved := bool(bucket[3])
+		var half_m := 2.4 if paved else 2.0
+		for run: PackedVector3Array in bucket[1]:
+			_append_road_ribbon(chunk, run, half_m, paved, 0.92, true, true)
 		(job[7] as Array).append(chunk)
 	return true
 
@@ -2758,6 +3110,146 @@ func _follow_ground(pts: PackedVector3Array, known: Array) -> PackedVector3Array
 	return cur
 
 
+# Collects continuous unobstructed spans of a trade road into `runs`, breaking at rivers
+# and buildings (subdividing near buildings so the road reaches right up to the perimeter).
+func _collect_road_runs(runs: Array, cur: PackedVector3Array, a: Vector3, b: Vector3, half_m: float, unit: float, depth := 0) -> void:
+	var half_dir := half_m / (_planet_km * 1000.0)
+	if _road_over_river(_ctx.sim, a, b, half_dir):
+		if cur.size() >= 2:
+			runs.append(cur.duplicate())
+		cur.clear()
+		return
+	var mid := (a + b) * 0.5
+	var up := mid.normalized()
+	var along := b - a
+	if along.length_squared() < 1e-16:
+		return
+	var side := up.cross(along.normalized()).normalized() * half_dir
+	var box := AABB(a - side, Vector3.ZERO).expand(a + side).expand(b - side).expand(b + side)
+	if _road_blocked(_structure_solids, box, up):
+		if depth < 7 and a.distance_to(b) > 20.0 * unit:
+			_collect_road_runs(runs, cur, a, mid, half_m, unit, depth + 1)
+			_collect_road_runs(runs, cur, mid, b, half_m, unit, depth + 1)
+		else:
+			if cur.size() >= 2:
+				runs.append(cur.duplicate())
+			cur.clear()
+		return
+	if cur.is_empty():
+		cur.append(a)
+	cur.append(b)
+	_road_solids.add("roads", box.merge(AABB(box.position + up * (0.22 * unit), box.size)))
+
+
+# Builds a continuous, terrain-conforming mitered ribbon mesh for a polyline of ground directions
+# into `chunk["road_geo"]`, with 3 cross-section vertices (left, crown, right) per station.
+func _append_road_ribbon(chunk: Dictionary, pts_in: PackedVector3Array, half_m: float, paved: bool,
+		opacity: float, cap_start: bool, cap_end: bool) -> void:
+	if pts_in.size() < 2:
+		return
+	var m_per := _planet_km * 1000.0
+	var unit := SceneryAssets.KM_PER_M / _planet_km
+	var half_dir := half_m / m_per
+	var dirs := PackedVector3Array()
+	for p in pts_in:
+		var n := p.normalized()
+		if dirs.is_empty() or dirs[dirs.size() - 1].distance_to(n) * m_per > 0.25:
+			dirs.append(n)
+	if dirs.size() < 2:
+		return
+	# Insert 1.6 m taper stations at capped ends so open endpoints feather out smoothly.
+	var taper := 1.6 / m_per
+	if cap_start:
+		var d0 := dirs[0].distance_to(dirs[1])
+		if d0 > taper * 1.5:
+			dirs.insert(1, dirs[0].lerp(dirs[1], taper / d0).normalized())
+	if cap_end:
+		var last := dirs.size() - 1
+		var d1 := dirs[last - 1].distance_to(dirs[last])
+		if d1 > taper * 1.5:
+			dirs.insert(last, dirs[last].lerp(dirs[last - 1], taper / d1).normalized())
+	var m := dirs.size()
+	var sample_dirs := PackedVector3Array()
+	sample_dirs.resize(m * 3)
+	var dists := PackedFloat32Array()
+	dists.resize(m)
+	var cum := 0.0
+	for k in m:
+		if k > 0:
+			cum += dirs[k - 1].distance_to(dirs[k]) * m_per
+		dists[k] = cum
+		var up := dirs[k]
+		var fwd := Vector3.ZERO
+		if k > 0:
+			var t0 := dirs[k] - dirs[k - 1]
+			t0 -= up * t0.dot(up)
+			if t0.length_squared() > 1e-16:
+				fwd += t0.normalized()
+		if k + 1 < m:
+			var t1 := dirs[k + 1] - dirs[k]
+			t1 -= up * t1.dot(up)
+			if t1.length_squared() > 1e-16:
+				fwd += t1.normalized()
+		if fwd.length_squared() < 1e-16:
+			fwd = (dirs[1] - dirs[0]) if m > 1 else Vector3.FORWARD
+		fwd = (fwd - up * fwd.dot(up)).normalized()
+		var side := up.cross(fwd).normalized() * half_dir
+		sample_dirs[k * 3] = (up - side).normalized()
+		sample_dirs[k * 3 + 1] = up
+		sample_dirs[k * 3 + 2] = (up + side).normalized()
+	var known: Array = _ctx.known
+	var ground: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], sample_dirs, _ctx.exag, true)
+	if ground.size() != sample_dirs.size():
+		return
+	var geo: Array = chunk["road_geo"]
+	var verts: PackedVector3Array = geo[0]
+	var norms: PackedVector3Array = geo[1]
+	var uvs: PackedVector2Array = geo[2]
+	var cols: PackedColorArray = geo[3]
+	var bounds: AABB = chunk["bounds"]
+	var edge_lift := (0.02 if paved else 0.015) * unit
+	var crown_lift := (0.06 if paved else 0.045) * unit
+	var pval := 1.0 if paved else 0.0
+	var base := verts.size()
+	var add_count := (m - 1) * 12
+	verts.resize(base + add_count)
+	norms.resize(base + add_count)
+	uvs.resize(base + add_count)
+	cols.resize(base + add_count)
+	var idx := base
+	for k in m - 1:
+		var u0 := dirs[k]
+		var u1 := dirs[k + 1]
+		var l0 := ground[k * 3] + u0 * edge_lift
+		var c0 := ground[k * 3 + 1] + u0 * crown_lift
+		var r0 := ground[k * 3 + 2] + u0 * edge_lift
+		var l1 := ground[(k + 1) * 3] + u1 * edge_lift
+		var c1 := ground[(k + 1) * 3 + 1] + u1 * crown_lift
+		var r1 := ground[(k + 1) * 3 + 2] + u1 * edge_lift
+		bounds = bounds.expand(l0).expand(r0).expand(l1).expand(r1)
+		var f0 := 0.0 if (cap_start and k == 0) else 1.0
+		var f1 := 0.0 if (cap_end and k + 1 == m - 1) else 1.0
+		var col0 := Color(pval, f0, half_m, opacity)
+		var col1 := Color(pval, f1, half_m, opacity)
+		var v0 := dists[k]
+		var v1 := dists[k + 1]
+		# Left half (UV.x: -1 -> 0)
+		verts[idx] = l0; norms[idx] = u0; uvs[idx] = Vector2(-1.0, v0); cols[idx] = col0; idx += 1
+		verts[idx] = c0; norms[idx] = u0; uvs[idx] = Vector2(0.0, v0); cols[idx] = col0; idx += 1
+		verts[idx] = c1; norms[idx] = u1; uvs[idx] = Vector2(0.0, v1); cols[idx] = col1; idx += 1
+		verts[idx] = l0; norms[idx] = u0; uvs[idx] = Vector2(-1.0, v0); cols[idx] = col0; idx += 1
+		verts[idx] = c1; norms[idx] = u1; uvs[idx] = Vector2(0.0, v1); cols[idx] = col1; idx += 1
+		verts[idx] = l1; norms[idx] = u1; uvs[idx] = Vector2(-1.0, v1); cols[idx] = col1; idx += 1
+		# Right half (UV.x: 0 -> +1)
+		verts[idx] = c0; norms[idx] = u0; uvs[idx] = Vector2(0.0, v0); cols[idx] = col0; idx += 1
+		verts[idx] = r0; norms[idx] = u0; uvs[idx] = Vector2(1.0, v0); cols[idx] = col0; idx += 1
+		verts[idx] = r1; norms[idx] = u1; uvs[idx] = Vector2(1.0, v1); cols[idx] = col1; idx += 1
+		verts[idx] = c0; norms[idx] = u0; uvs[idx] = Vector2(0.0, v0); cols[idx] = col0; idx += 1
+		verts[idx] = r1; norms[idx] = u1; uvs[idx] = Vector2(1.0, v1); cols[idx] = col1; idx += 1
+		verts[idx] = c1; norms[idx] = u1; uvs[idx] = Vector2(0.0, v1); cols[idx] = col1; idx += 1
+	chunk["bounds"] = bounds
+
+
 # A house at the end of a kilometre-long span should interrupt only
 # the last few metres. Split obstructed spans down to short approaches.
 func _road_span(pieces: Array, a: Vector3, b: Vector3, model: AABB, unit: float, seed: float, depth := 0) -> void:
@@ -2769,7 +3261,7 @@ func _road_span(pieces: Array, a: Vector3, b: Vector3, model: AABB, unit: float,
 		return
 	var box := AssetClearance.transform_at(piece, 0) * model
 	var up := (a + b).normalized()
-	if _road_blocked(_solids, box, up):
+	if _road_blocked(_structure_solids, box, up):
 		if depth < 7 and a.distance_to(b) > 24.0 * unit:
 			var mid := (a + b) * 0.5
 			_road_span(pieces, a, mid, model, unit, seed, depth + 1)
@@ -2910,10 +3402,42 @@ func apply_quality() -> void:
 
 
 func set_lighting(sun: Vector3, day_night: float, night_lvl := 0.03) -> void:
-	if _far_road_mat != null:
-		_far_road_mat.set_shader_parameter("sun_dir", sun)
-		_far_road_mat.set_shader_parameter("day_night", day_night)
-		_far_road_mat.set_shader_parameter("night_level", night_lvl)
+	for mat in [_far_road_mat, _near_road_mat]:
+		if mat != null:
+			(mat as ShaderMaterial).set_shader_parameter("sun_dir", sun)
+			(mat as ShaderMaterial).set_shader_parameter("day_night", day_night)
+			(mat as ShaderMaterial).set_shader_parameter("night_level", night_lvl)
+
+
+func _rebuild_near_roads(mid_list: Array) -> void:
+	if _near_roads == null:
+		return
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var cols := PackedColorArray()
+	for entry: Array in mid_list:
+		var geo: Array = entry[0]["road_geo"]
+		if (geo[0] as PackedVector3Array).is_empty():
+			continue
+		verts.append_array(geo[0])
+		norms.append_array(geo[1])
+		uvs.append_array(geo[2])
+		cols.append_array(geo[3])
+	if verts.is_empty():
+		_near_roads.mesh = null
+		_near_roads.visible = false
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_near_roads.mesh = mesh
+	_near_roads.visible = true
 
 
 func _rebuild_far_roads(arrays: Array) -> void:
@@ -2986,6 +3510,7 @@ func _assign_bands(force: bool) -> void:
 	_near = near
 	if mid_changed:
 		_by_key = _batches_from_list(mid_list)
+		_rebuild_near_roads(mid_list)
 	if near_changed:
 		_near_by_key = _batches_from_list(near_list)
 	if force:
@@ -3135,6 +3660,7 @@ func _set_ranges() -> void:
 		inst.set_instance_shader_parameter("lod_far", (d0 if lod0 else d1) / _planet_km)
 		inst.set_instance_shader_parameter("foliage_blend", Vector2(0.0 if lod0 else b0, b0 if lod0 else b1) / _planet_km)
 		inst.set_instance_shader_parameter("fade_out", 0.0 if lod0 else fo / _planet_km)
-	if _far_road_mat != null:
-		_far_road_mat.set_shader_parameter("planet_km", _planet_km)
-		_far_road_mat.set_shader_parameter("road_handoff_km", Vector2(ROAD_HANDOFF_MIN_KM, ROAD_HANDOFF_MAX_KM) * rs)
+	for mat in [_far_road_mat, _near_road_mat]:
+		if mat != null:
+			(mat as ShaderMaterial).set_shader_parameter("planet_km", _planet_km)
+			(mat as ShaderMaterial).set_shader_parameter("road_handoff_km", Vector2(ROAD_HANDOFF_MIN_KM, ROAD_HANDOFF_MAX_KM) * rs)
