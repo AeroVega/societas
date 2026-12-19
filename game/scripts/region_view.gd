@@ -56,7 +56,7 @@ var _in_flight := {}            # int key -> worker task Dict
 var _completed: Array = []
 var _free_nodes: Array[MeshInstance3D] = []
 var _active_nodes := {}         # int key -> MeshInstance3D
-var _l6_active := {}            # Vector3i(face, tx, ty) -> true
+var _l6_active := {}            # Vector3i(face, tx, ty) -> stitch mask
 var _upgraded_l6: Array = []    # Array[Vector3i]
 var _drawn_signature := ""
 var _frame_tick := 0
@@ -75,6 +75,8 @@ func setup(main_node: Node) -> void:
 	_material.shader = _terrain_shader()
 	_interior_material = ShaderMaterial.new()
 	_interior_material.shader = _interior_terrain_shader()
+	for m in [_material, _interior_material]:
+		m.set_shader_parameter("mesh_exaggeration", EXAGGERATION)
 	_terrain = Node3D.new()
 	_terrain.name = "KnownTerrain"
 	_terrain.hide()
@@ -351,6 +353,7 @@ func _make_cache_entry(job: Dictionary, res: Dictionary) -> Dictionary:
 		"known_state": int(job["known_state"]),
 		"side": int(job["side"]),
 		"arrays": arrays,
+		"anchor": res.get("anchor", Vector3.ZERO),  # the vertices are stored relative to it
 		"has_known": bool(res.get("has_known", false)) and not verts.is_empty(),
 		"all_interior": bool(res.get("all_interior", false)),
 		"vcount": verts.size(),
@@ -597,9 +600,15 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 				_terrain.add_child(node)
 		var mesh := _tile_mesh(e, smask)
 		node.mesh = mesh
+		# The node holds the anchor and the mesh the small offsets from it: Godot's float32 sums the
+		# anchor and the floating origin exactly when they lie close, so the ground keeps its millimetres.
+		var anchor: Vector3 = e["anchor"]
+		node.position = anchor
 		node.set_instance_shader_parameter("tile_face", int(e["face"]))
+		node.set_instance_shader_parameter("tile_anchor", anchor)
 		node.material_override = _interior_material if bool(e["all_interior"]) else _material
 		var box := mesh.get_aabb()
+		box.position += anchor
 		var near := Vector3.ZERO.clamp(box.position, box.end).length()
 		var far := box.position.abs().max(box.end.abs()).length()
 		node.extra_cull_margin = maxf(absf(near - 1.0), absf(far - 1.0)) * (Globe.EXAGGERATION / EXAGGERATION - 1.0)
@@ -610,8 +619,8 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 		vsum += int(e["vcount"])
 		if int(e["level"]) == 6:
 			var l6k := Vector3i(int(e["face"]), int(e["tx"]), int(e["ty"]))
-			next_l6[l6k] = true
-			if not prev_l6.has(l6k):
+			next_l6[l6k] = smask
+			if prev_l6.get(l6k, -1) != smask:
 				_upgraded_l6.append(l6k)
 
 	_active_nodes = next_nodes

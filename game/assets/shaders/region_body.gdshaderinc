@@ -6,6 +6,7 @@
 #include "res://assets/shaders/river_water.gdshaderinc"
 
 uniform float tree_density[16];
+uniform float mesh_exaggeration;
 uniform vec2 forest_handoff_km = vec2(136.0, 200.0);
 uniform vec2 boulder_handoff_km = vec2(157.0, 233.0);
 
@@ -35,6 +36,7 @@ varying vec4 v_life4;
 #define v_known v_biome4.w
 #define v_life v_life4.xyz
 instance uniform int tile_face = -1;
+instance uniform vec3 tile_anchor;  // planet-space point VERTEX is relative to (RegionView: terrain_tile_anchor)
 varying vec4 v_society;
 varying vec4 v_stain;
 #ifndef PLAIN_GROUND
@@ -93,9 +95,17 @@ void vertex() {
 		}
 	}
 	float h = CUSTOM0.w;
-	sphere_dir = normalize(VERTEX);
+	sphere_dir = normalize(VERTEX + tile_anchor);
 	v_river_km = rivers_on ? river_local(sphere_dir) : vec2(0.0);
-	VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m);
+	// At close range the mesh already has the exact displaced positions, as
+	// offsets from the tile's anchor. Add the anchor less the floating origin
+	// (both small) before rotating into view. Combining the two transforms
+	// first loses sub-metre detail as the camera turns.
+	if (exaggeration != mesh_exaggeration) {
+		VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m) - tile_anchor;
+	}
+	VERTEX += MODEL_MATRIX[3].xyz;
+	MODELVIEW_MATRIX = VIEW_MATRIX;
 	v_elev = h;
 	v_smooth = a.r;
 	v_temp = a.g;

@@ -112,6 +112,10 @@ Vec3 cube_face_dir(int face, double u, double v);
 void dir_to_cube_face(const Vec3 &dir, int &face, double &u, double &v);
 void tile_uv_bounds(const TerrainTileKey &key, double &u0, double &u1, double &v0, double &v1);
 Vec3 tile_center_dir(const TerrainTileKey &key);
+// The point a drawn tile's vertices are stored relative to: its centre direction, each component
+// rounded to float32 so the engine holds it exactly. Vertices are stored as float32(p - anchor),
+// to well under a millimetre on a level-6 tile, where float32 planet space is good to 0.4 m.
+Vec3 terrain_tile_anchor(const TerrainTileKey &key);
 double tile_angular_radius(const TerrainTileKey &key);
 // Same-level neighbor across edge (0=-u, 1=+u, 2=-v, 3=+v), handling cube-face boundaries.
 TerrainTileKey tile_neighbor(const TerrainTileKey &key, int edge);
@@ -157,9 +161,18 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                                double planet_radius_km, double sea_m, double exaggeration,
                                const TerrainTileKey &key, int side);
 
+// Raw elevation on the finest unstitched mesh without requiring a resident tile (odd side >= 3).
+double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevation,
+                           const std::vector<uint8_t> &mask, uint64_t seed, double radius_km,
+                           double sea_m, double exaggeration, const Vec3 &dir, int side);
+
 // Exact two-triangle height lookup matching the rendered tile mesh at cube-face coordinates (u, v).
+// With float32_vertices (and a nonzero scale), the triangle's corners are first rounded as
+// build_terrain_tile_arrays stores them (float32, about terrain_tile_anchor): the ground as drawn.
 double sample_terrain_tile_m(const TerrainTileKey &key, int side, const std::vector<float> &height_m,
-                             double u, double v, double sea_m);
+                             double u, double v, double sea_m, double scale = 0.0,
+                             uint8_t stitch_mask = 0, double *elevation_m = nullptr,
+                             bool float32_vertices = false);
 
 struct SelectedTile {
     TerrainTileKey key;

@@ -239,9 +239,13 @@ func _update(delta: float) -> void:
 		_last_geo = geo
 		_gather(places, cp, planes, known, exag, planet_km, rs)
 	_last_phase = _phase
+	# The walkers and carts are drawn about the floating origin (exact in float32): about it the core
+	# moves them smoothly, where in planet space float32 would step them along by 0.4 m.
+	var anchor: Vector3 = main.rig.world_origin
 	var counts: PackedInt32Array = main.sim.step_town_activity(_candidates, _actor_bounds, _meshes,
-		_phase, moving, planet_km, sea, cp, planes, CameraCull.TURN_MARGIN)
+		_phase, moving, planet_km, sea, cp, planes, CameraCull.TURN_MARGIN, anchor)
 	for i in counts.size():
+		_actor_nodes[i].position = anchor
 		_actor_nodes[i].visible = counts[i] > 0
 
 

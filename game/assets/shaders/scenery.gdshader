@@ -218,6 +218,8 @@ void vertex() {
 	v_age = fract(ic.w);
 	v_seed = ((v_flags & (FOOD | STYLED)) != 0) ? fract(ic.z) : ic.z;
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	// Rotate the already rebased instance origin, as the terrain does.
+	MODELVIEW_MATRIX[3] = VIEW_MATRIX * vec4(origin, 1.0);
 	v_up = normalize(origin + u_world_origin);
 	// Scenery tiles are indexed on the sphere. Use the same distance here and
 	// give each instance a stable switch point, shared by its two LODs.

@@ -394,6 +394,7 @@ func _age_of_life() -> void:
 			valid_tiles = false
 	_check(terrain._tiles.size() >= 1 and valid_tiles and terrain.mesh_vertex_count == terrain._tiles.size() * terrain.side * terrain.side,
 		"streamed quadtree terrain tiles cover the known land with stitched grids")
+	_check_terrain_anchors(terrain)
 	var unknown_dir := _unknown_land_dir()
 	_check(unknown_dir != Vector3.ZERO and not main.sim.knows_place(unknown_dir) and terrain.detail_at(unknown_dir) == 0.0,
 		"unknown land across the globe is not known: no places, routes or tools")
@@ -1497,6 +1498,11 @@ func _check_far_view() -> void:
 	await _wait_for(func(): return main.society_view.places._chunks.size() > 0, 10.0)
 	_check(main.society_view._settlements.multimesh.instance_count > 0 and main.society_view.places._chunks.size() > 0,
 		"far-zoom save and reopen keeps settlements and places chunks populated")
+	# Close up, every model buffer holds small offsets about an anchor exact in float32, never
+	# planet-space positions, which float32 rounds to 0.4 m: the land and what stands on it part.
+	main.rig.frame(homeland, 0.0008, old_heading, deg_to_rad(30.0))
+	var anchored_ok := await _wait_for(func(): return _unanchored(view) == "", 30.0)
+	_check(anchored_ok, "close up, places, scenery and terrain draw about anchors near the floating origin (%s)" % _unanchored(view))
 
 	# The ground kinds depend only on the save: a second load gives the same bytes.
 	await _wait_for(func(): return not GroundKind.cells().is_empty(), 30.0)
@@ -1517,6 +1523,105 @@ func _check_far_view() -> void:
 	main.rig.frame(old_target, old_dist, old_heading, old_tilt)
 	await tree.process_frame
 	DirAccess.remove_absolute(Game.slot_absolute_path(slot_id))
+
+
+# What isn't drawn about an anchor near the floating origin, or "" when everything is (and some
+# places and scenery are drawn). Buffers about an anchor hold offsets of at most a few hundred km
+# (under 0.1 planet radii); planet-space positions lie about 1 from the centre.
+func _unanchored(view: SocietyView) -> String:
+	var origin: Vector3 = main.rig.world_origin
+	if origin == Vector3.ZERO:
+		return "no floating origin yet"
+	var drawn := {"places": 0, "scenery": 0}
+	var nodes: Array = []
+	for k in view.places._mmi:
+		nodes.append(["places", k, view.places._mmi[k]])
+	for k in view.scenery._mmi:
+		nodes.append(["scenery", k, view.scenery._mmi[k]])
+	for k in view.scenery._fmmi:
+		nodes.append(["scenery", k, view.scenery._fmmi[k]])
+	for e in nodes:
+		var mmi: MultiMeshInstance3D = e[2]
+		if not mmi.visible or mmi.multimesh.instance_count == 0:
+			continue
+		if mmi.position.distance_to(origin) > SceneryView.REANCHOR * 1.5:
+			return "%s %s drawn about a point %.4f from the origin" % [e[0], e[1], mmi.position.distance_to(origin)]
+		var local := mmi.multimesh.get_instance_transform(0).origin
+		if local.length() > 0.1:
+			return "%s %s holds planet-space positions" % [e[0], e[1]]
+		drawn[e[0]] += 1
+	for tile in main.region_view._tiles:
+		if tile.visible and tile.position == Vector3.ZERO:
+			return "a terrain tile drawn about the planet's centre"
+	if drawn.places == 0 or drawn.scenery == 0:
+		return "nothing drawn yet: %s" % drawn
+	return ""
+
+
+# Use the actual streamed vertex/index buffers as an independent reference.
+func _check_terrain_anchors(terrain: RegionView) -> void:
+	var probes := PackedVector3Array()
+	var raw := PackedFloat32Array()
+	for i in terrain._tiles.size():
+		var arrays: Array = terrain._tile_entries[i].arrays
+		var anchor: Vector3 = terrain._tile_entries[i].anchor
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var data: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+		var indices: PackedInt32Array = terrain._tiles[i].mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+		for j in [0, indices.size() - 3]:
+			var a := indices[j]
+			var b := indices[j + 1]
+			var c := indices[j + 2]
+			probes.append(anchor + (verts[a] + verts[b] + verts[c]) / 3.0)
+			raw.append((data[4*a+3] + data[4*b+3] + data[4*c+3]) / 3.0)
+	var samples: Array = main.sim.land_samples(terrain.center, terrain.radius_km, probes, RegionView.EXAGGERATION)
+	var aligned: bool = not probes.is_empty() and samples[0].size() == probes.size() and samples[1].size() == probes.size()
+	for i in probes.size():
+		# Allow for the probe's own sum in float32 planet space.
+		aligned = aligned and probes[i].distance_to(samples[0][i]) < 0.0000005 and absf(raw[i] - samples[1][i]) < 0.25
+	_check(aligned, "asset anchors and shoreline elevations follow the streamed triangles")
+	# A point on a streamed vertex is on the ground as drawn, and the drawn ground is the model's: tiles
+	# hold their vertices about an anchor, so float32 doesn't round them to the 0.4 m of planet space.
+	# SimCore.ground_gaps measures both in doubles.
+	var xforms := PackedFloat32Array()
+	var offsets := PackedInt32Array()
+	var anchors := PackedVector3Array()
+	var finest := PackedByteArray()
+	var at_anchor := not terrain._tiles.is_empty()
+	for i in terrain._tiles.size():
+		anchors.append(terrain._tile_entries[i].anchor)
+		finest.append(int(terrain._tile_entries[i].level == 6))
+		at_anchor = at_anchor and terrain._tiles[i].position == terrain._tile_entries[i].anchor
+		var verts: PackedVector3Array = terrain._tile_entries[i].arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = terrain._tiles[i].mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+		var v := verts[indices[indices.size() / 2]]
+		offsets.append(xforms.size())
+		xforms.append_array(PackedFloat32Array([1e-7, 0, 0, v.x, 0, 1e-7, 0, v.y, 0, 0, 1e-7, v.z, 0, 0, 0, 0]))
+	var gaps: PackedFloat64Array = main.sim.ground_gaps(xforms, offsets, anchors, PackedVector3Array([Vector3.ZERO]), RegionView.EXAGGERATION)
+	var on_ground := not offsets.is_empty() and gaps.size() == offsets.size() * 2
+	for j in range(0, gaps.size(), 2):
+		# The finest tiles (about 150 km) keep their vertices to millimetres; coarser ones stand far off.
+		var close_tile := finest[j / 2] == 1
+		on_ground = on_ground and absf(gaps[j + 1]) < 0.001 and (not close_tile or absf(gaps[j] - gaps[j + 1]) < 0.01)
+	_check(at_anchor and on_ground, "each tile is drawn at its anchor; a point on its vertex is on the drawn ground to the millimetre, and on a finest tile on the modelled ground to the centimetre")
+	var rig := CameraRig.new()
+	rig.tilt_bias = -PI
+	var d := CameraRig.MIN_DIST
+	var t := rig.tilt_at(d)
+	var bottom := (d - CameraRig.MIN_NEAR) * sin(t) - CameraRig.MIN_NEAR * cos(t) * tan(deg_to_rad(CameraRig.fov_at(d) * 0.5))
+	_check(bottom > 0.0 and is_equal_approx(rig.tilt_at(0.001), CameraRig.MIN_TILT),
+		"the closest camera keeps the foreground visible and restores free tilt farther out")
+	rig.camera = main.rig.camera
+	rig._near_grade = 0.35
+	var steep := rig.tilt_at(d)
+	var half_height := CameraRig.MIN_NEAR * tan(deg_to_rad(CameraRig.fov_at(d) * 0.5))
+	var size: Vector2 = rig.camera.get_viewport().get_visible_rect().size
+	var reach := d - CameraRig.MIN_NEAR
+	var along := reach * cos(steep) + half_height * sin(steep)
+	var clearance := reach * sin(steep) - half_height * cos(steep)
+	_check(clearance > 0.35 * Vector2(along, half_height * size.x / size.y).length(),
+		"the near plane clears a 35 percent grade even at the lower corners")
+	rig.free()
 
 
 func _check_asset_clearance() -> void:

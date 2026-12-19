@@ -575,6 +575,8 @@ func _move(delta: float) -> void:
 		# The sim is made after this view's setup: hand it the pack trains' meshes on first use.
 		main.sim.set_trade_pack_meshes(_packs.multimesh, _packs_lod1.multimesh, _packs_bounds)
 		_packs_sent = true
+	# The movers are drawn about the floating origin (exact in float32), where they move smoothly.
+	var anchor: Vector3 = main.rig.world_origin
 	var counts: PackedInt32Array = main.sim.step_trade_traffic(
 		_phase, planet_km, rs, sea_r, view._exaggeration(), known[0], known[1], view.zoom_band() == 0,
 		show_dots, _hull0 != null, _sea_hull_bounds, _wagon_bounds, _skiff_bounds,
@@ -582,7 +584,10 @@ func _move(delta: float) -> void:
 		_boats.multimesh, _boats_lod1.multimesh, _wakes.multimesh, _dots.multimesh,
 		_wagons.multimesh if _wagons != null else null,
 		_wagons_lod1.multimesh if _wagons_lod1 != null else null,
-		_skiffs.multimesh, _skiffs_lod1.multimesh, _skiff_wakes.multimesh)
+		_skiffs.multimesh, _skiffs_lod1.multimesh, _skiff_wakes.multimesh, anchor)
+	for node in [_boats, _boats_lod1, _wakes, _dots, _wagons, _wagons_lod1, _skiffs, _skiffs_lod1, _skiff_wakes, _packs, _packs_lod1]:
+		if node != null:
+			(node as Node3D).position = anchor
 	_boats.visible = counts[0] > 0
 	_boats_lod1.visible = counts[1] > 0
 	_wakes.visible = counts[2] > 0

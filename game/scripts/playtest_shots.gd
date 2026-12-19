@@ -10,6 +10,7 @@
 #   {"night": true}                 later shots put the sun behind the planet from where they look (city lights);
 #                                   {"night": false} lets it move again
 #   "at": "people:<id>" frames that people's largest village.
+#   "at": "plinth:<n>" frames the n-th plinth drawn close up (frame a place nearby first).
 #   "at": "crossing:<kind>[:<n>]" frames the n-th (0 first) largest river of that kind of crossing:
 #   any, ford, ferry, bridge or raft ("crossing:ferry:0:bank" frames the landing on its bank). {"crossings": "name"} prints every crossing the simulation has.
 #   {"pan": "name", "at": ..., "dist": ..., "px": [6, 0], "frames": 90}   steadiness while panning
@@ -58,6 +59,8 @@ func run_playtest(scene: Node, opts: Dictionary) -> int:
 	win.size = Vector2i(WIDTH, HEIGHT)
 	if main._autosave:
 		main._autosave.stop()
+	PlacesView.log_placements = true  # the audits report what float32 origins cost the placed models
+	main.sim.set_placement_audit(true)
 	var load_t0 := Time.get_ticks_msec()
 	if not await _load_save(opts.save):
 		return 1
@@ -355,6 +358,14 @@ func _resolve_site(at: String) -> Vector3:
 			var nk: Vector3 = main.sim.nearest_known_place(found)
 			print("PLAYTEST ", at, " ", rad_to_deg(found.angle_to(nk)), " deg from known land, detail ", main.region_view.detail_at(found))
 		return found
+	if at.begins_with("plinth:"):
+		# The n-th plinth drawn close up (a levelled building on a slope), once a place nearby is framed.
+		var mmi: MultiMeshInstance3D = main.society_view.places._mmi.get(PlacesView.PLINTH_KEY + "/LOD0")
+		var n := int(at.get_slice(":", 1))
+		if mmi == null or mmi.multimesh == null or mmi.multimesh.instance_count <= n:
+			return Vector3.ZERO
+		var buf := mmi.multimesh.buffer
+		return (mmi.position + AssetClearance.transform_at(buf, n * (buf.size() / mmi.multimesh.instance_count)).origin).normalized()
 	if at.begins_with("latlon:"):
 		var ll := at.get_slice(":", 1).split(",")
 		return load("res://scripts/automation.gd").lat_lon_dir(float(ll[0]), float(ll[1]))
@@ -515,11 +526,111 @@ func _measure(label: String, frames: int) -> void:
 		" places ", sv.places.instances_drawn, " median %.2f ms p95 %.2f ms" % [med, p95])
 
 
-# Where each placed instance's base stands against the ground as drawn (SimCore.surface_points on the
-# same active tiles and exaggeration). For every instance within `radius_km` of the camera target, the
-# base plane (the model's lowest point) is sampled on a 3 x 5 grid; a footprint
-# point is `buried` by how far the ground is above it, `floating` when all of them are above the ground.
-# The intended seat of a tree or stone is 0.3 m below its origin, so 0.5 m is the threshold printed.
+# Where a model actually meets the ground: its box's footprint in a 3 x 5 grid, and in each cell the
+# lowest vertex within 0.5 m of the model's base. Cells with no geometry that low are left out, so a
+# stone ring or a drive's walls is judged where it stands, not at the empty corners of its box.
+var _bases := {}
+func _base_points(mesh: Mesh) -> PackedVector3Array:
+	if _bases.has(mesh):
+		return _bases[mesh]
+	var box := mesh.get_aabb()
+	var low := {}
+	for surf in mesh.get_surface_count():
+		var verts: PackedVector3Array = mesh.surface_get_arrays(surf)[Mesh.ARRAY_VERTEX]
+		for v in verts:
+			if v.y > box.position.y + 0.5:
+				continue
+			var cell := Vector2i(clampi(int((v.x - box.position.x) / maxf(box.size.x, 1e-6) * 3.0), 0, 2),
+				clampi(int((v.z - box.position.z) / maxf(box.size.z, 1e-6) * 5.0), 0, 4))
+			if not low.has(cell) or v.y < (low[cell] as Vector3).y:
+				low[cell] = v
+	var out := PackedVector3Array(low.values())
+	if out.is_empty():
+		out.append(Vector3(box.get_center().x, box.position.y, box.get_center().z))
+	_bases[mesh] = out
+	return out
+
+
+# What storing planet-space origins in float32 moved the placed models, against the origins their
+# placement meant in doubles: places as PlacesView logged them while laid out this run, scenery as its
+# held tiles were fitted. Radial: positive is stored higher. Origins more than 5 m from the meaning are
+# models anchored to something other than the ground under their direction, and are counted apart.
+func _rounding_report(label: String) -> void:
+	var by := {}
+	# The same placements against today's ground: a change is the ground moving under a laid-out model
+	# (the streamed tiles refined or coarsened since), not rounding.
+	var dirs := PackedVector3Array()
+	var lifts := PackedFloat64Array()
+	var origins := PackedVector3Array()
+	var anchors := PackedVector3Array()
+	for e in PlacesView.placement_log:
+		dirs.append(e[3])
+		lifts.append(e[4])
+		origins.append(e[5])
+		anchors.append(e[6])
+	var known: Array = main.society_view._known()
+	var now: PackedFloat64Array = main.sim.placement_rounding(known[0], known[1], dirs, lifts, origins, anchors, main.globe.exaggeration_now)
+	var moved := {}
+	var lift_span := {}
+	for i in PlacesView.placement_log.size():
+		var e: Array = PlacesView.placement_log[i]
+		var fam := "places " + String(e[0]).get_slice("/", 0)
+		if not by.has(fam):
+			by[fam] = [PackedFloat64Array(), PackedFloat64Array()]
+		by[fam][0].append(e[1])
+		by[fam][1].append(e[2])
+		if now.size() == dirs.size() * 2 and e[2] <= 5.0:
+			moved[fam] = maxf(moved.get(fam, 0.0), absf(now[i * 2] - e[1]))
+		var lift_m: float = float(e[4]) * main.state.params.radius_km * 1000.0
+		var span: Vector2 = lift_span.get(fam, Vector2(INF, -INF))
+		lift_span[fam] = Vector2(minf(span.x, lift_m), maxf(span.y, lift_m))
+	var sv = main.society_view
+	var scen := [PackedFloat64Array(), PackedFloat64Array()]
+	for tiles in [sv.scenery._tiles, sv.scenery._ftiles]:
+		for key in tiles:
+			var r: PackedFloat64Array = tiles[key].get("rounding", PackedFloat64Array())
+			for i in range(0, r.size(), 2):
+				scen[0].append(r[i])
+				scen[1].append(r[i + 1])
+	by["scenery (held tiles)"] = scen
+	var names := by.keys()
+	names.sort()
+	for fam in names:
+		var radial: PackedFloat64Array = by[fam][0]
+		var whole: PackedFloat64Array = by[fam][1]
+		var mags := PackedFloat64Array()
+		var whole_kept := PackedFloat64Array()
+		var signed_sum := 0.0
+		var elsewhere := 0
+		for i in radial.size():
+			if whole[i] > 5.0:
+				elsewhere += 1
+				continue
+			mags.append(absf(radial[i]))
+			whole_kept.append(whole[i])
+			signed_sum += radial[i]
+		if mags.is_empty():
+			print("PLAYTEST rounding %s | %s: n 0 (%d anchored elsewhere)" % [label, fam, elsewhere])
+			continue
+		mags.sort()
+		whole_kept.sort()
+		print("PLAYTEST rounding %s | %s: n %d radial |median| %.3f m p99 %.3f m max %.3f m mean %+.3f m, whole max %.3f m (%d anchored elsewhere)" % [
+			label, fam, mags.size(), mags[mags.size() / 2], mags[mini(mags.size() - 1, int(mags.size() * 0.99))],
+			mags[mags.size() - 1], signed_sum / mags.size(), whole_kept[whole_kept.size() - 1], elsewhere])
+		if moved.has(fam):
+			print("PLAYTEST rounding %s | %s: origins meant %.2f to %.2f m off the ground; the ground under them has moved up to %.3f m since they were laid out" % [
+				label, fam, lift_span[fam].x, lift_span[fam].y, moved[fam]])
+
+
+# Where each placed instance's base stands against the ground as drawn. For every instance within
+# `radius_km` of the camera target, SimCore.ground_gaps measures in doubles: the base point is taken
+# through the float32 transform the MultiMesh holds, and the ground is the streamed tile's triangle as
+# its float32 vertices draw it (and, separately, the modelled ground the placement aims at, whose
+# difference is the vertices' rounding). Places are judged where their geometry meets the ground
+# (_base_points); a model is `buried` by how far the ground stands above its deepest point, `floating`
+# when any of its points stands more than 0.5 m above the ground. Scenery is judged at its origin,
+# less the sink its placement gives it on purpose (0.3 m for a tree or stone), so 0.5 m is the
+# threshold printed.
 func _audit(label: String, radius_km: float) -> void:
 	var sv = main.society_view
 	var planet_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
@@ -538,6 +649,8 @@ func _audit(label: String, radius_km: float) -> void:
 			continue
 		nodes.append(["scenery", String(key), sv.scenery._fmmi[key]])
 	for key in sv.places._mmi:
+		if String(key).begins_with(PlacesView.PLINTH_KEY):
+			continue  # meant to be in the ground: judged with the building it levels
 		nodes.append(["places", String(key), sv.places._mmi[key]])
 	for n: MultiMeshInstance3D in sv.town_activity._actor_nodes:
 		nodes.append(["activity", String(n.name), n])
@@ -547,74 +660,111 @@ func _audit(label: String, radius_km: float) -> void:
 		if mm == null or mm.mesh == null or mm.instance_count == 0:
 			continue
 		var buf := mm.buffer
+		var stride := buf.size() / mm.instance_count  # 12 floats of transform, then any colour and custom data
 		var box := mm.mesh.get_aabb()
-		# Places are judged at the model's lowest point over a 3 x 5 grid (a foundation is meant to be in the
-		# ground). Scenery is seated by its origin: judged there, less the sink its placement gives it on purpose.
-		var scenery: bool = entry[0] == "scenery"
-		var y0 := 0.0 if scenery else box.position.y
-		var pts := PackedVector3Array()
-		var owners := PackedInt32Array()
-		var xs := [0.0] if scenery else [box.position.x, box.get_center().x, box.end.x]
-		var zs := [0.0] if scenery else [box.position.z, box.position.z + box.size.z * 0.25, box.get_center().z, box.position.z + box.size.z * 0.75, box.end.z]
-		var allow := PackedFloat32Array()
+		var scenery: bool = entry[0] == "scenery" or String(entry[1]).begins_with("tree_")  # trees stand on their trunks
+		# A levelled building stands clear of the downhill ground on its plinth: only burying counts.
+		var levelled: bool = entry[0] == "places" and sv.places._feet.has(String(entry[1]).get_base_dir())
+		var locals := PackedVector3Array([Vector3.ZERO]) if scenery else _base_points(mm.mesh)
+		var offsets := PackedInt32Array()
+		var anchors := PackedVector3Array()
+		var allow := PackedFloat64Array()
+		# The buffers hold origins about the node's position (its draw anchor, under the floating origin's root).
+		var anchor := mmi.position
 		for i in mm.instance_count:
-			var xf := AssetClearance.transform_at(buf, i * 16)
-			if xf.origin.normalized().distance_to(centre) > reach:
+			var xf := AssetClearance.transform_at(buf, i * stride)
+			if (anchor + xf.origin).normalized().distance_to(centre) > reach:
 				continue
-			for x in xs:
-				for z in zs:
-					pts.append(xf * Vector3(x, y0, z))
-					owners.append(i)
+			offsets.append(i * stride)
+			anchors.append(anchor)
 			if scenery:
 				var sink := 0.08 if SceneryView.class_of(String(entry[1]).get_slice("/", 0)) == SceneryView.CLASS_COVER else 0.3
 				allow.append(sink * xf.basis.x.length() * m_per_unit)
-		if pts.is_empty():
+		if offsets.is_empty():
 			continue
-		var dirs := PackedVector3Array()
-		dirs.resize(pts.size())
-		for k in pts.size():
-			dirs[k] = pts[k].normalized()
-		var ground: PackedVector3Array = main.sim.surface_points(Vector3.UP, 0.0, dirs, exag, true)
+		var gaps: PackedFloat64Array = main.sim.ground_gaps(buf, offsets, anchors, locals, exag)
+		if gaps.size() != offsets.size() * locals.size() * 2:
+			push_error("audit %s: ground_gaps returned %d values" % [entry[1], gaps.size()])
+			continue
 		var fam := String(entry[1]).get_slice("/", 0)
 		var gname: String = "%s %s" % [entry[0], ("trees" if fam.begins_with("tree_") else fam) if entry[0] == "scenery" else fam]
 		if entry[0] == "scenery":
 			var cls := SceneryView.class_of(fam)
 			gname = "scenery " + ["trees", "rocks", "cover", "bank stones"][cls]
-		var g: Dictionary = groups.get(gname, {"n": 0, "buried05": 0, "buried2": 0, "float05": 0, "worst": 0.0, "worst_key": ""})
-		var per := xs.size() * zs.size()
-		var i0 := 0
-		while i0 < pts.size():
+		var g: Dictionary = groups.get(gname, {"n": 0, "buried05": 0, "buried2": 0, "float05": 0, "worst": 0.0, "worst_key": "",
+			"model_worst": 0.0, "rounding": 0.0, "off_tiles": 0, "outliers": []})
+		var per := locals.size()
+		for j in offsets.size():
 			var deepest := -INF
 			var shallowest := INF
-			for k in range(i0, i0 + per):
-				var d := (ground[k].length() - pts[k].length()) * m_per_unit
-				if scenery:
-					d -= allow[i0 / per]
-				deepest = maxf(deepest, d)
-				shallowest = minf(shallowest, d)
+			var model_deepest := -INF
+			var sink: float = allow[j] if scenery else 0.0
+			var off_tiles := false
+			for k in per:
+				var model := gaps[(j * per + k) * 2] - sink
+				var drawn := gaps[(j * per + k) * 2 + 1] - sink
+				if is_nan(drawn):
+					off_tiles = true
+					drawn = model
+				g.rounding = maxf(g.rounding, absf(drawn - model))
+				model_deepest = maxf(model_deepest, model)
+				deepest = maxf(deepest, drawn)
+				shallowest = minf(shallowest, drawn)
 			g.n += 1
+			if off_tiles:
+				g.off_tiles += 1
 			if deepest > 0.5:
 				g.buried05 += 1
 			if deepest > 2.0:
 				g.buried2 += 1
-			if shallowest < -0.5:
+			if shallowest < -0.5 and not levelled:
 				g.float05 += 1
+			g.model_worst = maxf(g.model_worst, model_deepest)
+			if (deepest > 0.5 or (shallowest < -0.5 and not levelled)) and g.outliers.size() < 8:
+				var xf := AssetClearance.transform_at(buf, offsets[j])
+				var pts := PackedFloat64Array()
+				for k in per:
+					pts.append(gaps[(j * per + k) * 2 + 1] - sink)
+				g.outliers.append("%s scale %.2f box y %.2f..%.2f m, %.0f m from the target, sink %.2f m, drawn %s, model-drawn %.3f m" % [
+					entry[1], xf.basis.x.length() * m_per_unit, box.position.y, box.end.y,
+					(anchor + xf.origin).normalized().distance_to(centre) * m_per_unit, sink,
+					str(Array(pts).map(func(v): return snappedf(v, 0.01))), model_deepest - deepest])
 			if deepest > g.worst:
 				g.worst = deepest
 				g.worst_key = String(entry[1])
-			i0 += per
 		groups[gname] = g
 	var names := groups.keys()
 	names.sort()
 	var total := {"n": 0, "buried05": 0, "buried2": 0, "float05": 0}
 	for gname in names:
 		var g: Dictionary = groups[gname]
-		print("PLAYTEST audit %s | %s: n %d buried>0.5m %d buried>2m %d floating>0.5m %d worst %.1f m (%s)" % [
-			label, gname, g.n, g.buried05, g.buried2, g.float05, g.worst, g.worst_key])
+		print("PLAYTEST audit %s | %s: n %d buried>0.5m %d buried>2m %d floating>0.5m %d worst %.3f m (%s) vs model %.3f m, vertex rounding up to %.3f m, off tiles %d" % [
+			label, gname, g.n, g.buried05, g.buried2, g.float05, g.worst, g.worst_key, g.model_worst, g.rounding, g.off_tiles])
+		for line in g.outliers:
+			print("PLAYTEST audit %s |   outlier %s" % [label, line])
 		for k in total:
 			total[k] += g[k]
 	print("PLAYTEST audit %s | ALL within %.1f km: n %d buried>0.5m %d buried>2m %d floating>0.5m %d" % [
 		label, radius_km, total.n, total.buried05, total.buried2, total.float05])
+	var depths := PackedFloat64Array()
+	var pmmi: MultiMeshInstance3D = sv.places._mmi.get(PlacesView.PLINTH_KEY + "/LOD0")
+	if pmmi and pmmi.multimesh and pmmi.multimesh.instance_count > 0:
+		var pbuf := pmmi.multimesh.buffer
+		var pstride := pbuf.size() / pmmi.multimesh.instance_count
+		for i in pmmi.multimesh.instance_count:
+			var pxf := AssetClearance.transform_at(pbuf, i * pstride)
+			if (pmmi.position + pxf.origin).normalized().distance_to(centre) <= reach:
+				depths.append(pxf.basis.y.length() * m_per_unit)
+	depths.sort()
+	var levelled_keys: Array = sv.places._feet.keys()
+	levelled_keys.sort()
+	print("PLAYTEST audit %s | levelled on plinths when on a slope: %s" % [label, ", ".join(levelled_keys)])
+	if depths.is_empty():
+		print("PLAYTEST audit %s | plinths: none within %.1f km" % [label, radius_km])
+	else:
+		print("PLAYTEST audit %s | plinths: %d within %.1f km, depth median %.2f m, max %.2f m (%.2f m of it below the downhill ground)" % [
+			label, depths.size(), radius_km, depths[depths.size() / 2], depths[depths.size() - 1], PlacesView.PLINTH_FOOT_M - PlacesView.PLINTH_TOP_M])
+	_rounding_report(label)
 	_report.append({"audit": label, "radius_km": radius_km, "groups": groups, "total": total})
 
 

@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -212,6 +213,33 @@ public:
     godot::PackedVector3Array surface_points(const godot::Vector3 &center, double radius_km,
                                              const godot::PackedVector3Array &directions, double exaggeration,
                                              bool detail, double lift = 0.0, bool clamp_sea = true) const;
+    // Drawn points and raw elevations (metres) from the same terrain snapshot, and each point's distance
+    // from the planet's centre in doubles (the float32 points are good to 0.4 m: placements needing
+    // better take the direction and this radius).
+    godot::Array land_samples(const godot::Vector3 &center, double radius_km,
+                              const godot::PackedVector3Array &directions, double exaggeration) const;
+    // How far the ground stands above points on placed models, in metres, measured in doubles. `xforms`
+    // holds MultiMesh transforms (rows of the basis, the origin in columns 3, 7 and 11) starting at each
+    // of `offsets`, relative to `anchors[i]` (the node's position; empty: the planet's centre); every
+    // model-space point of `locals` is taken through each. Two values per pair, instance-major: against
+    // the modelled ground, then against the streamed tile's triangle as stored (NaN off the streamed
+    // tiles). Positive: the point is buried.
+    godot::PackedFloat64Array ground_gaps(const godot::PackedFloat32Array &xforms, const godot::PackedInt32Array &offsets,
+                                          const godot::PackedVector3Array &anchors, const godot::PackedVector3Array &locals,
+                                          double exaggeration) const;
+    // How far each stored (float32) origin, relative to `anchors[i]` (empty: the planet's centre), sits
+    // from the origin its placement meant, in metres, the intent taken in doubles: the modelled ground
+    // along `directions[i]`, raised by `lifts[i]` (planet radii) along it. Two values per origin: the
+    // radial part (positive: stored higher) and the whole distance. The audit's measure of what the
+    // stored positions cost a placed model.
+    // While on, scenery_fit_tile adds "rounding" to each tile it fits: per kept instance, how far
+    // rounding its origin to float32 moved it from the origin meant (radial part, whole distance, metres).
+    void set_placement_audit(bool on) { placement_audit_ = on; }
+    godot::PackedFloat64Array placement_rounding(const godot::Vector3 &center, double radius_km,
+                                                 const godot::PackedVector3Array &directions,
+                                                 const godot::PackedFloat64Array &lifts,
+                                                 const godot::PackedVector3Array &origins,
+                                                 const godot::PackedVector3Array &anchors, double exaggeration) const;
     // Planetwide sprint: the land each people uses as triangles, [vertices, colours, uvs,
     // custom0] (the view's territory wash): a fan over each cell of `cells`, tinted
     // palette[people mod size], striped with `other`'s colour where two peoples share it, the
@@ -326,7 +354,8 @@ public:
     godot::Array build_trade_line_arrays(int band, double planet_km) const;
     godot::PackedInt32Array step_town_activity(const godot::Array &towns, const godot::Array &bounds,
         const godot::Array &meshes, double phase, bool moving, double planet_km, double sea,
-        const godot::Vector3 &eye, const godot::Array &planes, double turn_margin);
+        const godot::Vector3 &eye, const godot::Array &planes, double turn_margin,
+        const godot::Vector3 &anchor = godot::Vector3());
     godot::PackedInt32Array step_trade_traffic(
         double phase, double planet_km, double range_scale, double sea_r, double exaggeration,
         const godot::Vector3 &known_center, double known_radius_km, bool close, bool show_dots, bool has_hull0,
@@ -336,7 +365,7 @@ public:
         const godot::Ref<godot::MultiMesh> &mm_wakes, const godot::Ref<godot::MultiMesh> &mm_dots,
         const godot::Ref<godot::MultiMesh> &mm_wagons0, const godot::Ref<godot::MultiMesh> &mm_wagons1,
         const godot::Ref<godot::MultiMesh> &mm_skiffs0, const godot::Ref<godot::MultiMesh> &mm_skiffs1,
-        const godot::Ref<godot::MultiMesh> &mm_skiff_wakes);
+        const godot::Ref<godot::MultiMesh> &mm_skiff_wakes, const godot::Vector3 &anchor = godot::Vector3());
     godot::Dictionary hover_trade_route(const godot::Vector2 &screen, const godot::Transform3D &camera,
                                           const godot::Projection &projection, const godot::Vector2 &viewport_size,
                                           double near_plane, double px, const godot::Vector3 &ray_origin,
@@ -375,7 +404,12 @@ public:
                                                                double tint) const;
     void places_reset_diff();
     godot::Dictionary places_diff(const godot::String &geo_key, const godot::Vector3 &focus, double range_km);
-    int upload_place_multimesh(const godot::Ref<godot::MultiMesh> &mm, const godot::Array &buffers);
+    // Joins instance buffers (16 floats each) into `mm`, adding `offsets[i]` (if given) to the origins of
+    // buffers[i]: each buffer is stored about its own anchor, and offsets[i] is that anchor less the node's.
+    int upload_place_multimesh(const godot::Ref<godot::MultiMesh> &mm, const godot::Array &buffers,
+                               const godot::PackedVector3Array &offsets = godot::PackedVector3Array());
+    // A copy of an instance buffer (16 floats each) with `offset` added to every origin.
+    static godot::PackedFloat32Array offset_instances(const godot::PackedFloat32Array &buffer, const godot::Vector3 &offset);
     godot::Array build_far_road_mesh(double planet_km);
     godot::Dictionary ruin_placement(const godot::Vector3 &mark_dir, int mark_cell, int rank, double extent,
                                      double rot, const godot::Vector3 &toward_dir, double planet_km,
@@ -387,11 +421,12 @@ public:
                                        const godot::PackedStringArray &ordered_keys,
                                        const godot::PackedVector3Array &bound_pos,
                                        const godot::PackedVector3Array &bound_size, const godot::PackedByteArray &broad_flags,
-                                       const godot::PackedByteArray &reeds_flags, const godot::Dictionary &items_in) const;
+                                       const godot::PackedByteArray &reeds_flags, const godot::Dictionary &items_in,
+                                       const godot::Vector3 &anchor) const;
     godot::Dictionary scenery_filter_clearances(const godot::AABB &tile_bounds, const godot::PackedStringArray &keys,
                                                 const godot::PackedVector3Array &bound_pos,
                                                 const godot::PackedVector3Array &bound_size,
-                                                const godot::Dictionary &items_in) const;
+                                                const godot::Dictionary &items_in, const godot::Vector3 &anchor) const;
     godot::Dictionary build_map_glyphs(int level, const godot::Vector3 &center, double rho, double planet_km) const;
     godot::Dictionary get_history() const;
     godot::PackedByteArray get_texture_a() const;
@@ -487,6 +522,7 @@ private:
         uint64_t revision = 0;
         std::vector<std::shared_ptr<const CachedTileHeights>> entries;
         std::array<int32_t, 6 * 64 * 64> slot_l6;
+        std::vector<uint8_t> stitches;  // parallel to entries
     };
     struct CachedRegionHeights {
         uint64_t seed = 0;
@@ -499,6 +535,7 @@ private:
         std::vector<float> height_m;
     };
     mutable std::mutex patch_mutex_;
+    std::atomic<bool> placement_audit_{false};  // scenery_fit_tile records its float32 rounding (playtest audit)
     godot::Vector3 patch_center_;
     double patch_radius_km_ = 0.0;
     int patch_side_ = 0;
@@ -516,7 +553,8 @@ private:
                                               bool detail) const;
     std::vector<societas::Vec3> place_on_land_snap(const societas::Snapshot &s, const godot::Vector3 &center,
                                                    double radius_km, std::vector<societas::Vec3> dirs,
-                                                   double exaggeration, bool detail, bool clamp_sea = true) const;
+                                                   double exaggeration, bool detail, bool clamp_sea = true,
+                                                   std::vector<double> *elevations = nullptr) const;
     // territory_wash's & outline placed points: guarded for worker-thread territory builds.
     mutable std::mutex wash_mu_;
     godot::String wash_key_;
