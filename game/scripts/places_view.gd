@@ -84,6 +84,31 @@ const PUBLISH_MS := 550
 const PLAN_PER_M := 0.12
 const PLACE_SCALE := SceneryAssets.KM_PER_M / PLAN_PER_M
 const DRY_MIN_M := 1.5              # land is where the drawn ground stands this far above the sea
+const TREE_SINK_M := 0.3            # a tree's origin below the ground, in model metres (SceneryView._add's sink)
+# Close up the relief is drawn exaggerated, and a model stands on the land as drawn. Nothing but a tree
+# stands where the drawn ground under it climbs more than MAX_GRADE (rise over its footprint's diagonal;
+# sim_places_view.cpp's kSiteMaxGrade keeps whole yards to it too). A building is then made level: its
+# floor at the uphill ground, PLINTH_TOP_M into it, on a plinth of packed earth that reaches PLINTH_FOOT_M
+# below the downhill ground, so the plinth is never taller than a tenth of the building is long.
+const MAX_GRADE := 0.10
+const PLINTH_TOP_M := 0.05
+const PLINTH_FOOT_M := 0.3
+const PLINTH_KEY := "plinth/earth"
+# The buildings to level: a model of these families at least PLINTH_MIN_H tall whose base fills
+# PLINTH_COVER of its footprint (walls all round: not a threshing floor, a fence or a stone ring).
+const PLINTH_FAMILIES := ["hut", "quarters", "commons", "town_house", "granary", "warehouse", "hall", "seats",
+	"dwellings", "farmsteads", "commerce", "industry", "care", "civic", "culture"]
+const PLINTH_MIN_H := 2.0
+# Layouts that lie on or are dug into the ground, whatever their props: never put on a plinth.
+const PLINTH_NEVER := ["culture/amphitheatre", "culture/ball_court", "culture/dance_ground", "culture/stadium",
+	"civic/council_fire", "commerce/trading_ground", "commerce/market_stalls", "seats/council_ring",
+	"dwellings/cliff_dwelling", "dwellings/dugout", "dwellings/pit_house", "dwellings/rock_shelter",
+	"dwellings/windbreak_camp", "dwellings/nomad_camp", "dwellings/tipi_camp", "dwellings/grass_huts",
+	"farmsteads/earth_ovens", "farmsteads/grain_pits", "farmsteads/shell_midden", "farmsteads/terraced_paddies",
+	"farmsteads/threshing_floor", "farmsteads/apiary", "industry/adit_mine", "industry/ochre_pit",
+	"industry/hide_frames", "industry/solar_array", "industry/salt_works"]
+const RIGID_RELIEF := 0.35          # what isn't levelled is set into the slope: buried uphill at most this share of its height
+const PLINTH_COVER := 0.7
 
 const INHABITED := 1
 const LEAN := 2
@@ -114,6 +139,14 @@ const WET_BIOMES := [9, 14]             # temperate and tropical rainforest: sti
 const TROPICAL_BIOMES := [12, 13, 14]   # savanna, seasonal and tropical forest: outrigger canoes
 const ARID_BIOMES := [5, 6, 10, 11]     # the deserts and shrubland: reed boats
 
+# The playtest audit's log of placements: when `log_placements` is on, _append measures how far each
+# model's stored origin (float32, about its chunk's centre) sits from the origin meant in doubles
+# (SimCore.placement_rounding, on the ground of its own layout) and records it by family key: [key,
+# radial m, whole distance m, direction, lift, origin, chunk centre], so the audit can ask again on the
+# ground drawn later.
+static var log_placements := false
+static var placement_log: Array = []
+static var _log_lock := Mutex.new()
 var main: Node
 var view: Node                      # the society view
 var _mmi := {}                      # "<family>/<variant>/<LOD>" -> MultiMeshInstance3D
@@ -133,6 +166,7 @@ var _pending: Array = []            # mesh keys still to upload after a layout
 var _pending_set := {}              # O(1) membership for _pending
 var _empty_sig := ""                # cached signature for empty chunk list
 var _model_bounds := {}             # base model key -> bounds shared by both levels of detail
+var _feet := {}                     # base model key of a building to level -> [its base's footprint (Rect2, x and z), its lowest y]
 var _tier_lod1_nodes := {}          # "prop_fine" | "prop_mid" | "road" -> Array[MultiMeshInstance3D]
 var _initial_upload := false
 var _min_town_d := 0.0
@@ -170,6 +204,9 @@ var _ctx := {}                      # the snapshot's pieces the jobs use
 var _chunks_dirty := false
 var _serial := 0
 var _mk_sig := {}                   # mesh key -> the chunks its buffer holds
+# Chunks store their models about their centre (exact in float32); each mesh's node stands at this
+# draw anchor near the floating origin, the chunks shifted to it as they're joined (SceneryView.REANCHOR).
+var _draw_at := Vector3.ZERO
 var enabled := true
 var instances_drawn := 0
 var ruin_sites := {}                # ruin_key -> where its models stand (beside a living place, not under it), for the pointer
@@ -219,6 +256,9 @@ func setup(main_node: Node, society_view: Node) -> void:
 		elif fam == "early":
 			mat = SceneryAssets.material(main, 6)
 		_make(key, mat)
+	var plinth := _plinth_mesh()
+	_make(PLINTH_KEY + "/LOD0", stone, plinth)
+	_make(PLINTH_KEY + "/LOD1", stone, plinth)
 	_far_road_mat = ShaderMaterial.new()
 	_far_road_mat.shader = load("res://assets/shaders/far_road.gdshader")
 	_far_roads = MeshInstance3D.new()
@@ -241,14 +281,14 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_set_ranges()
 
 
-func _make(key: String, mat: ShaderMaterial) -> void:
+func _make(key: String, mat: ShaderMaterial, mesh: Mesh = null) -> void:
 	var inst := MultiMeshInstance3D.new()
 	inst.name = key.replace("/", "_")
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = false
 	mm.use_custom_data = true
-	mm.mesh = SceneryAssets.mesh(key)
+	mm.mesh = mesh if mesh else SceneryAssets.mesh(key)
 	inst.multimesh = mm
 	inst.material_override = mat
 	inst.visible = false
@@ -262,6 +302,10 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 		bounds = bounds.merge(_model_bounds[base_key])
 	_model_bounds[base_key] = bounds
 	_tier_bit[base_key] = 1 << TIERS.keys().find(_tier_name(base_key))
+	if key.ends_with("LOD0") and base_key.get_slice("/", 0) in PLINTH_FAMILIES and not base_key in PLINTH_NEVER and mm.mesh.get_aabb().size.y >= PLINTH_MIN_H:
+		var feet := _footing(mm.mesh)
+		if feet.size() > 0:
+			_feet[base_key] = feet
 	if key.ends_with("LOD1"):
 		var t := _tier_name(key.substr(0, key.length() - 5))
 		if t in ["prop_fine", "prop_mid", "road"]:
@@ -272,6 +316,8 @@ func _make(key: String, mat: ShaderMaterial) -> void:
 
 static func _tier_name(item_key: String) -> String:
 	var fam := item_key.get_slice("/", 0)
+	if fam == "plinth":
+		return "building"
 	if fam in ["seats", "hall", "defences", "works", "shrines", "walls", "early", "civic", "faith", "forts", "transport"]:
 		return "landmark"
 	if StructureCatalogue.FAMILIES.has(fam):
@@ -393,7 +439,7 @@ func sync(state: Dictionary) -> void:
 
 func _geo(so: Dictionary) -> String:
 	# The planet's Otherworld key too: a planet turning strange (or Earth-like again) rebuilds its villages.
-	return "%.3f|%d|%d|%s" % [main.globe.exaggeration_now,
+	return "%.3f|%d|%d|%d|%s" % [main.globe.exaggeration_now, main.region_view.side,
 		int(so.get("land_serial", 0)), view.river_geometry_serial, Otherworld.key(Otherworld.profile(main.state))]
 
 
@@ -800,9 +846,12 @@ class Item:
 	var seed: float
 	var flags: float
 	var lift_m := 0.0     # model metres up (boats on the water, posts in it)
+	var anchor: Vector3     # the surface point used for clearance and drawing (float32: good to 0.4 m)
+	var ground_r := 0.0     # its distance from the planet's centre in doubles (0: draw at `anchor`)
 	var trim_height := 0.0  # world-space adjustment after fitting the base
 	var tilt := 0.0       # radians about its length (boats drawn up on a shore)
 	var row := false      # a town's row house (_dense_block): its lane keeps it clear of its neighbours
+	var plinth := 0.0     # the depth of the plinth levelling it, planet radii (0: none)
 
 
 # Plans the layout: each village, the harbours and raided
@@ -1104,7 +1153,9 @@ func _filter_harbour_items(tagged: Array, slot: String) -> Array:
 		var entry: Array = water_items[i]
 		var it: Item = entry[1]
 		var model: AABB = _model_bounds.get(it.key, AABB())
-		var xf := Transform3D(_item_basis(it), points[i] + it.dir * (it.lift_m * it.scale + it.trim_height))
+		it.anchor = points[i]
+		it.ground_r = 0.0
+		var xf := Transform3D(_item_basis(it), it.anchor + it.dir * (it.lift_m * it.scale + it.trim_height))
 		var box := xf * model
 		var hull := it.key.begins_with("boats/")
 		var support := it.key in ["dock/quay", "dock/pier", "harbour_props/dock_post"]
@@ -2306,7 +2357,7 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 			var dirs := PackedVector3Array()
 			for i in COAST_PROBES:
 				dirs.append((start.slerp(sea, float(i) / (COAST_PROBES - 1)) + offset).normalized())
-			var dry := _dry_points(dirs, -DRY_MIN_M, false)
+			var dry := _dry_points(dirs, -DRY_MIN_M)
 			for i in range(1, COAST_PROBES):
 				if dry[i - 1] == 0 or dry[i] == 1:
 					continue
@@ -2314,7 +2365,7 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 				var offshore := dirs[i]
 				for step in 15:
 					var mid := (bank + offshore).normalized()
-					if _dry_points(PackedVector3Array([mid]), -DRY_MIN_M, false)[0]:
+					if _dry_points(PackedVector3Array([mid]), -DRY_MIN_M)[0]:
 						bank = mid
 					else:
 						offshore = mid
@@ -2340,7 +2391,7 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 			continue
 		var test_start := _offset(shore, f, -toward.x * 0.72, -toward.y * 0.72)
 		var test_end := _offset(shore, f, toward.x * 1.08, toward.y * 1.08)
-		if _dry_points(PackedVector3Array([test_start, test_end]), -DRY_MIN_M, false) != PackedByteArray([1, 0]):
+		if _dry_points(PackedVector3Array([test_start, test_end]), -DRY_MIN_M) != PackedByteArray([1, 0]):
 			continue
 		var id := int(g.get("id", key))
 		var chunk := _chunk(shore, {}, false)
@@ -2491,7 +2542,7 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		# The shortest option is the dry point verified at siting.
 		var xy := -toward * setback
 		var candidate := _offset(c, f, xy.x, xy.y)
-		if _dry_points(PackedVector3Array([candidate]), -DRY_MIN_M, false)[0] and float(_ctx.sim.river_clearance(candidate)) > 0.003:
+		if _dry_points(PackedVector3Array([candidate]), -DRY_MIN_M)[0] and float(_ctx.sim.river_clearance(candidate)) > 0.003:
 			landing = candidate
 			break
 	if landing != Vector3.ZERO:
@@ -2580,7 +2631,7 @@ func _dry_approach(landing: Vector3, site: Vector3, dist_km: float) -> PackedVec
 		for i in 2 * steps + 1:
 			var t := float(i) / (2.0 * steps)
 			samples.append((landing.slerp(site, t) + side * (bend * dist_km / _planet_km) * sin(t * PI)).normalized())
-		if _dry_points(samples, -DRY_MIN_M, false).has(0):
+		if _dry_points(samples, -DRY_MIN_M).has(0):
 			continue
 		var road := PackedVector3Array()
 		for i in range(0, samples.size(), 2):
@@ -2605,7 +2656,7 @@ func _place_stretches(stretches: Array) -> void:
 		var bounds := AABB(st[2], Vector3.ZERO).expand(st[3]).grow(2.0 / _planet_km)
 		chunk["bounds"] = (chunk["bounds"] as AABB).merge(bounds)
 		var prev: PackedFloat32Array = store.get(k, PackedFloat32Array())
-		prev.append_array(arr)
+		prev.append_array(SimCore.offset_instances(arr, -(chunk["centre"] as Vector3)))
 		store[k] = prev
 
 
@@ -2679,18 +2730,17 @@ func _dry_site(c0: Vector3) -> Vector3:
 
 
 # Whether each point stands on land as the ground is drawn (above the sea by `margin_m`).
-func _dry_points(dirs: PackedVector3Array, margin_m: float, clamp_sea: bool = true) -> PackedByteArray:
+func _dry_points(dirs: PackedVector3Array, margin_m: float) -> PackedByteArray:
 	var out := PackedByteArray()
 	out.resize(dirs.size())
 	if dirs.is_empty():
 		return out
 	var known: Array = _ctx.known
-	var exag: float = _ctx.exag
-	var pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, exag, true, 0.0, clamp_sea)
-	var sea_m := float(_ctx.sea)
-	var per_m := exag / (_planet_km * 1000.0)
-	for i in dirs.size():
-		out[i] = 1 if i < pts.size() and (pts[i].length() - 1.0) / per_m - sea_m >= DRY_MIN_M + margin_m else 0
+	var samples: Array = _ctx.sim.land_samples(known[0], known[1], dirs, _ctx.exag)
+	var heights: PackedFloat32Array = samples[1]
+	var threshold := float(_ctx.sea) + DRY_MIN_M + margin_m
+	for i in heights.size():
+		out[i] = int(heights[i] >= threshold)
 	return out
 
 
@@ -2722,8 +2772,15 @@ func _on_land(items: Array, slot: String) -> Array:
 		dirs.append(it.dir)
 		candidates.append([entry, start, basis, model])
 	var known: Array = _ctx.known
-	var points: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, _ctx.exag, true)
-	var sea: float = 1.0 + (float(_ctx.sea) + DRY_MIN_M) * _ctx.exag / (_planet_km * 1000.0)
+	# Wet vertices are raised to sea level for drawing. The shader uses
+	# the original elevations to decide which part of the triangle is dry.
+	var samples: Array = _ctx.sim.land_samples(known[0], known[1], dirs, _ctx.exag)
+	var points: PackedVector3Array = samples[0]
+	var heights: PackedFloat32Array = samples[1]
+	# The ground's heights in doubles: float32 points differ by up to 0.4 m of rounding. Over a
+	# building's footprint the sphere's own curve is a tenth of a millimetre.
+	var radii: PackedFloat64Array = samples[2]
+	var dry_min := float(_ctx.sea) + DRY_MIN_M
 	candidates.sort_custom(func(a, b):
 		var first: Item = a[0][1]
 		var second: Item = b[0][1]
@@ -2736,23 +2793,45 @@ func _on_land(items: Array, slot: String) -> Array:
 		if i + 8 >= points.size():
 			continue
 		var base := points[i + 8]
+		it.anchor = base
+		it.ground_r = radii[i + 8]
 		var hi: float = -INF
 		var lo: float = INF
 		var dry := true
 		for j in range(i, i + 9):
-			dry = dry and points[j].length() >= sea
-			var height := (points[j] - base).dot(it.dir)
+			dry = dry and heights[j] >= dry_min
+			var height := radii[j] - radii[i + 8]
 			hi = maxf(hi, height)
 			lo = minf(lo, height)
 		var model: AABB = candidate[3]
+		var tree := it.key.begins_with("tree_")
 		if not dry or hi - lo > maxf(model.size.y * it.scale * 0.55, 0.002 / _planet_km):
 			continue
+		if not tree and hi - lo > MAX_GRADE * Vector2(model.size.x, model.size.z).length() * it.scale:
+			continue
+		if not tree and not _feet.has(it.key) and hi - lo > RIGID_RELIEF * model.size.y * it.scale:
+			continue
 		var basis: Basis = candidate[2]
-		# Flat props sit on the highest point under their base. Keep the
-		# slight underground parts of authored walls and foundations in contact.
-		var local_up := basis.transposed() * it.dir
-		var radial_low := model.get_support(-local_up).dot(local_up)
-		it.trim_height = 0.5 * (hi + lo) - minf(0.0, radial_low)
+		it.plinth = 0.0
+		if tree:
+			# A tree stands on its trunk, as SceneryView seats it: the origin at the ground under it,
+			# sunk by TREE_SINK_M. Its roots (and a lower LOD's) reach below the origin to be buried,
+			# so seating its lowest point on the ground would hold the trunk in the air.
+			it.trim_height = -TREE_SINK_M * it.scale
+		elif _feet.has(it.key):
+			# Level: the base at the uphill ground, a plinth below it down into the downhill ground.
+			var m := 1.0 / (_planet_km * 1000.0)
+			var feet: Array = _feet[it.key]
+			it.trim_height = hi - PLINTH_TOP_M * m - float(feet[1]) * it.scale
+			if hi - lo > PLINTH_TOP_M * m:
+				it.plinth = hi - lo + (PLINTH_FOOT_M - PLINTH_TOP_M) * m
+		else:
+			# Anything else rigid (a stone ring, a drive's fences, a prop) is set into the slope: its
+			# lowest point on the lowest ground under it, so it is buried uphill and never hangs
+			# over the ground downhill. The limits above keep that burial shallow.
+			var local_up := basis.transposed() * it.dir
+			var radial_low := model.get_support(-local_up).dot(local_up)
+			it.trim_height = lo - radial_low
 		var xf := Transform3D(basis, base + it.dir * (it.trim_height + it.lift_m * it.scale))
 		var bounds := xf * model
 		if it.row:
@@ -2766,6 +2845,60 @@ func _on_land(items: Array, slot: String) -> Array:
 			_structure_solids.add(slot, bounds)
 		kept.append(entry)
 	return kept
+
+
+# Where a building's base meets the ground: the footprint (x and z) of its vertices within half a
+# metre of its lowest, and that lowest y. Empty unless the base fills PLINTH_COVER of a 4 x 4 grid
+# over its footprint (walls all round, not a stone ring or a drive's two fences).
+static func _footing(mesh: Mesh) -> Array:
+	if mesh == null:
+		return []
+	var low := INF
+	var verts := PackedVector3Array()
+	for surf in mesh.get_surface_count():
+		var v: PackedVector3Array = mesh.surface_get_arrays(surf)[Mesh.ARRAY_VERTEX]
+		verts.append_array(v)
+	for v in verts:
+		low = minf(low, v.y)
+	var base := PackedVector3Array()
+	var lo2 := Vector2(INF, INF)
+	var hi2 := Vector2(-INF, -INF)
+	for v in verts:
+		if v.y <= low + 0.5:
+			base.append(v)
+			lo2 = Vector2(minf(lo2.x, v.x), minf(lo2.y, v.z))
+			hi2 = Vector2(maxf(hi2.x, v.x), maxf(hi2.y, v.z))
+	if base.size() < 4 or hi2.x - lo2.x < 0.5 or hi2.y - lo2.y < 0.5:
+		return []
+	var cells := {}
+	for v in base:
+		cells[Vector2i(clampi(int((v.x - lo2.x) / (hi2.x - lo2.x) * 4.0), 0, 3),
+			clampi(int((v.z - lo2.y) / (hi2.y - lo2.y) * 4.0), 0, 3))] = true
+	if cells.size() < PLINTH_COVER * 16.0:
+		return []
+	return [Rect2(lo2, hi2 - lo2), low]
+
+
+# The plinth: a unit block (x and z -0.5..0.5, y 0 down to -1) of packed earth in the local soil's colour
+# (palette slot SOIL), its sides splayed a little toward the ground so it reads as a terrace.
+static func _plinth_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var flare := 0.04
+	var top := [Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, -0.5), Vector3(0.5, 0, 0.5), Vector3(-0.5, 0, 0.5)]
+	var bottom := [Vector3(-0.5 - flare, -1, -0.5 - flare), Vector3(0.5 + flare, -1, -0.5 - flare),
+		Vector3(0.5 + flare, -1, 0.5 + flare), Vector3(-0.5 - flare, -1, 0.5 + flare)]
+	var slot := float(SceneryPalette.SOIL) / 15.0
+	var quads := [[top[0], top[3], top[2], top[1], 1.0]]
+	for k in 4:
+		quads.append([top[k], top[(k + 1) % 4], bottom[(k + 1) % 4], bottom[k], 0.82])
+	for q in quads:
+		var n: Vector3 = ((q[1] as Vector3) - (q[0] as Vector3)).cross((q[2] as Vector3) - (q[0] as Vector3)).normalized()
+		st.set_color(Color(slot, q[4], 0.0, 1.0))
+		st.set_normal(n)
+		for idx in [0, 2, 1, 0, 3, 2]:  # clockwise seen from outside: Godot's front faces
+			st.add_vertex(q[idx])
+	return st.commit()
 
 
 static func _placement_priority(key: String) -> int:
@@ -2783,17 +2916,9 @@ static func _placement_priority(key: String) -> int:
 
 
 func _place(items: Array) -> void:
-	if items.is_empty():
-		return
-	var dirs := PackedVector3Array()
-	for e in items:
-		dirs.append((e[1] as Item).dir)
-	var known: Array = _ctx.known
-	var pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, _ctx.exag, true)
-	for i in items.size():
-		var it: Item = items[i][1]
-		var at: Vector3 = pts[i] if i < pts.size() else it.dir
-		_append(items[i][0], it, at)
+	for entry in items:
+		var it: Item = entry[1]
+		_append(entry[0], it, it.anchor)
 
 
 func _item_basis(it: Item) -> Basis:
@@ -2820,10 +2945,30 @@ func _item_basis(it: Item) -> Basis:
 
 func _append(chunk: Dictionary, it: Item, at: Vector3) -> void:
 	var basis := _item_basis(it)
-	var o := at + at.normalized() * (it.lift_m * it.scale + it.trim_height)
+	var lift := it.lift_m * it.scale + it.trim_height
+	var centre: Vector3 = chunk["centre"]
+	# Stored about the chunk's centre. From the ground's radius, in doubles (GDScript's float) to the
+	# one rounding at the end: in planet space float32 is good to 0.4 m, about the centre to a millimetre.
+	var o: Vector3
+	if it.ground_r > 0.0 and at == it.anchor:
+		var dx := float(it.dir.x)
+		var dy := float(it.dir.y)
+		var dz := float(it.dir.z)
+		var r := (it.ground_r + lift) / sqrt(dx * dx + dy * dy + dz * dz)
+		o = Vector3(dx * r - float(centre.x), dy * r - float(centre.y), dz * r - float(centre.z))
+	else:
+		o = at + at.normalized() * lift - centre
+	if log_placements:
+		var known: Array = _ctx.known
+		var r: PackedFloat64Array = _ctx.sim.placement_rounding(known[0], known[1], PackedVector3Array([it.dir]),
+			PackedFloat64Array([lift]), PackedVector3Array([o]), PackedVector3Array([centre]), _ctx.exag)
+		if r.size() == 2:
+			_log_lock.lock()
+			placement_log.append([it.key, r[0], r[1], it.dir, lift, o, centre])
+			_log_lock.unlock()
 	var store: Dictionary = chunk["items"]
 	var model: AABB = _model_bounds.get(it.key, AABB())
-	var bounds := Transform3D(basis, o) * model
+	var bounds := Transform3D(basis, o + centre) * model
 	chunk["bounds"] = (chunk["bounds"] as AABB).merge(bounds)
 	if not store.has(it.key):
 		store[it.key] = PackedFloat32Array()
@@ -2833,6 +2978,25 @@ func _append(chunk: Dictionary, it: Item, at: Vector3) -> void:
 		basis.x.z, basis.y.z, basis.z.z, o.z,
 		float(it.cell), float(it.biome), it.seed, it.flags])
 	store[it.key] = a
+	if it.plinth > 0.0 and _feet.has(it.key):
+		# The unit plinth (_plinth_mesh) under the base's footprint, from the base down by it.plinth.
+		var feet: Array = _feet[it.key]
+		var r: Rect2 = feet[0]
+		var under := Transform3D(Basis.from_scale(Vector3(r.size.x, it.plinth / it.scale, r.size.y)),
+			Vector3(r.get_center().x, float(feet[1]), r.get_center().y))
+		var pxf := Transform3D(basis, o) * under
+		var pbox := pxf * AABB(Vector3(-0.6, -1.0, -0.6), Vector3(1.2, 1.0, 1.2))
+		pbox.position += centre
+		chunk["bounds"] = (chunk["bounds"] as AABB).merge(pbox)
+		if not store.has(PLINTH_KEY):
+			store[PLINTH_KEY] = PackedFloat32Array()
+		var pa: PackedFloat32Array = store[PLINTH_KEY]
+		var pb := pxf.basis
+		pa.append_array([pb.x.x, pb.y.x, pb.z.x, pxf.origin.x,
+			pb.x.y, pb.y.y, pb.z.y, pxf.origin.y,
+			pb.x.z, pb.y.z, pb.z.z, pxf.origin.z,
+			float(it.cell), float(it.biome), it.seed, 0.0])
+		store[PLINTH_KEY] = pa
 
 
 # Lays the roads of the open land routes, each way once however many routes
@@ -3196,7 +3360,9 @@ func _process(_delta: float) -> void:
 		_layout_due = {}
 		_layout(main.state, focus, moved)
 		main._prof("places_layout", start)
-	elif not _upgraded_l6_set.is_empty() and main.region_view.is_settled() and not _chunks.is_empty():
+	# A committed tile is ready for placement even while distant terrain
+	# streams. During a turn the global work queue may never empty.
+	elif not _upgraded_l6_set.is_empty() and not _chunks.is_empty():
 		var hit_chunk := false
 		for ch in _chunks:
 			var fc := Globe._cube_face_uv(ch["centre"])
@@ -3209,6 +3375,15 @@ func _process(_delta: float) -> void:
 		if hit_chunk:
 			main.sim.places_reset_diff()
 			_layout(main.state, focus, true)
+	var origin: Vector3 = main.rig.world_origin
+	if origin != Vector3.ZERO and origin.distance_to(_draw_at) > SceneryView.REANCHOR:
+		# Join every mesh again about a draw anchor near the camera.
+		_draw_at = origin
+		_mk_sig.clear()
+		for mk in _mmi:
+			if not _pending_set.has(mk):
+				_pending_set[mk] = true
+				_pending.append(mk)
 	if not _chunks.is_empty():
 		var t0 := Time.get_ticks_usec()
 		var now := Time.get_ticks_msec()
@@ -3435,10 +3610,13 @@ func _fill(mk: String, chunks: Array, rs := -1.0) -> bool:
 		return false
 	_mk_sig[mk] = sig
 	var bufs: Array = []
+	var offsets := PackedVector3Array()
 	var box := AABB()
 	var has_box := false
 	for ch in chunks:
 		bufs.append((ch["items"] as Dictionary)[k])
+		# Both float32 and near each other: the difference is exact.
+		offsets.append((ch["centre"] as Vector3) - _draw_at)
 		var cb: AABB = ch["bounds"]
 		if has_box:
 			box = box.merge(cb)
@@ -3446,11 +3624,13 @@ func _fill(mk: String, chunks: Array, rs := -1.0) -> bool:
 			box = cb
 			has_box = true
 	var prev_count := mm.instance_count
-	var count: int = main.sim.upload_place_multimesh(mm, bufs)
+	var count: int = main.sim.upload_place_multimesh(mm, bufs, offsets)
+	inst.position = _draw_at
 	instances_drawn += count - prev_count
 	var rs_val := rs if rs > 0.0 else GraphicsQuality.range_scale()
 	inst.visible = count > 0 and _tier_visible(mk, rs_val)
 	if count > 0 and has_box:
+		box.position -= _draw_at
 		inst.custom_aabb = box.grow(0.002)
 	return true
 

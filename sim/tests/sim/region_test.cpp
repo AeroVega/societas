@@ -361,6 +361,13 @@ TEST_CASE("streamed terrain tiles are deterministic across visits and reload on 
             const double sampled =
                 sample_terrain_tile_m(keys[i], c.side, c.height_m, u0 + vi * du, v0 + vi * dv, sea);
             CHECK(sampled == doctest::Approx(std::max<double>(c.height_m[idx], sea)).epsilon(1e-4));
+            if (keys[i].level != region::kTileMaxLevel) continue;
+            const double u = u0 + (vi + 0.27) * du, v = v0 + (vi + 0.68) * dv;
+            double raw;
+            sample_terrain_tile_m(keys[i], c.side, c.height_m, u, v, sea, 12.0 / (R * 1000), 0, &raw);
+            CHECK(terrain_elevation_m(loaded.grid(), loaded.elevation(), known_mask, loaded.config().seed,
+                                      R, sea, 12.0, cube_face_dir(keys[i].face, u, v), c.side) ==
+                  doctest::Approx(raw).epsilon(1e-7));
         }
     }
 }
@@ -465,4 +472,90 @@ TEST_CASE("nothing is drawn or detailed on unknown land, and tiles follow known 
     CHECK(padded_col.has_known == unpadded_col.has_known);
     CHECK(padded_col.all_interior == unpadded_col.all_interior);
     CHECK(padded_col.fingerprint() == unpadded_col.fingerprint());
+}
+
+TEST_CASE("terrain anchors intersect drawn triangles and retain the shader shoreline across stitches") {
+    constexpr int side = 9;
+    constexpr double scale = 12.0 / 6371000.0;
+    constexpr double sea = 35.0;
+    std::vector<float> heights(side * side);
+    for (int i = 0; i < side * side; ++i) heights[i] = (i * 137 % 511) - 250;
+    for (int face = 0; face < 6; ++face) {
+        TerrainTileKey key{face, 4, 2, 11};
+        double u0, u1, v0, v1;
+        tile_uv_bounds(key, u0, u1, v0, v1);
+        auto vertex = [&](int i) {
+            const double u = u0 + (u1-u0) * (i % side) / (side-1);
+            const double v = v0 + (v1-v0) * (i / side) / (side-1);
+            return cube_face_dir(face, u, v) * (1.0 + scale * std::max<double>(sea, heights[i]));
+        };
+        for (int mask = 0; mask < 16; ++mask) {
+            const auto indices = build_tile_indices(side, mask);
+            int wet_on_slope = 0;
+            for (size_t i = 0; i < indices.size(); i += 3) {
+                const int a = indices[i], b = indices[i+1], c = indices[i+2];
+                const Vec3 p = vertex(a)*0.2 + vertex(b)*0.35 + vertex(c)*0.45;
+                const double raw = heights[a]*0.2 + heights[b]*0.35 + heights[c]*0.45;
+                int f;
+                double u, v, elevation;
+                dir_to_cube_face(normalize(p), f, u, v);
+                const double surface = sample_terrain_tile_m(key, side, heights, u, v, sea, scale, mask, &elevation);
+                REQUIRE(std::abs((1 + surface*scale) - length(p)) < 1e-12);
+                REQUIRE(std::abs(elevation - raw) < 1e-7);
+                if (raw < sea && surface > sea + 1.5) ++wet_on_slope;
+            }
+            CHECK(wet_on_slope > 0);
+        }
+    }
+}
+
+TEST_CASE("tile vertices stored about the tile's anchor keep the drawn ground on the model to the millimetre") {
+    constexpr int side = 9;
+    constexpr double R_m = 6371000.0;
+    constexpr double scale = 1.0 / R_m;
+    constexpr double sea = 0.0;
+    std::vector<float> heights(side * side);
+    for (int i = 0; i < side * side; ++i) heights[i] = 40.0f + static_cast<float>(i * 137 % 511);
+    double worst_anchored = 0.0, worst_planet_space = 0.0;
+    for (int face = 0; face < 6; ++face) {
+        const TerrainTileKey key{face, region::kTileMaxLevel, 17, 40};
+        const Vec3 anchor = terrain_tile_anchor(key);
+        // The anchor is exact in float32, so the engine holds it as computed.
+        CHECK(anchor.x == static_cast<double>(static_cast<float>(anchor.x)));
+        CHECK(anchor.y == static_cast<double>(static_cast<float>(anchor.y)));
+        CHECK(anchor.z == static_cast<double>(static_cast<float>(anchor.z)));
+        double u0, u1, v0, v1;
+        tile_uv_bounds(key, u0, u1, v0, v1);
+        auto modelled = [&](int i) {
+            const double u = u0 + (u1-u0) * (i % side) / (side-1);
+            const double v = v0 + (v1-v0) * (i / side) / (side-1);
+            return cube_face_dir(face, u, v) * (1.0 + scale * std::max<double>(sea, heights[i]));
+        };
+        auto f32 = [](const Vec3 &p) {
+            return Vec3{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)};
+        };
+        // As build_terrain_tile_arrays stores a vertex (and the engine adds the node's anchor back).
+        auto stored = [&](int i) { return anchor + f32(modelled(i) - anchor); };
+        for (int mask : {0, 5}) {
+            const auto indices = build_tile_indices(side, mask);
+            for (size_t i = 0; i < indices.size(); i += 3) {
+                const Vec3 p = stored(indices[i])*0.2 + stored(indices[i+1])*0.35 + stored(indices[i+2])*0.45;
+                int f;
+                double u, v;
+                dir_to_cube_face(normalize(p), f, u, v);
+                const double drawn = sample_terrain_tile_m(key, side, heights, u, v, sea, scale, mask, nullptr, true);
+                const double model = sample_terrain_tile_m(key, side, heights, u, v, sea, scale, mask);
+                // Measured in doubles, the point is on the drawn triangle to well under a millimetre.
+                REQUIRE(std::abs((1 + drawn*scale) - length(p)) * R_m < 1e-4);
+                worst_anchored = std::max(worst_anchored, std::abs(drawn - model));
+                // The same corners rounded in planet space, as tiles were once stored.
+                const Vec3 q = f32(modelled(indices[i]))*0.2 + f32(modelled(indices[i+1]))*0.35 + f32(modelled(indices[i+2]))*0.45;
+                const Vec3 m = modelled(indices[i])*0.2 + modelled(indices[i+1])*0.35 + modelled(indices[i+2])*0.45;
+                worst_planet_space = std::max(worst_planet_space, std::abs(length(q) - length(m)) * R_m);
+            }
+        }
+    }
+    CHECK(worst_anchored < 0.005);
+    // Planet-space float32 parts from the model by its step at the planet's radius (0.38 to 0.76 m).
+    CHECK(worst_planet_space > 0.01);
 }
