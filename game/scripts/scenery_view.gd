@@ -884,6 +884,8 @@ func _request() -> void:
 # tile can change when a neighbour switches detail.
 func _ground_mask(key: Vector3i) -> int:
 	var fine := key.x >= FINE_BIT
+	if Game.world_surface:
+		return main.region_view.ground_stamp(key.x - FINE_BIT if fine else key.x, 14 if fine else 9, key.y, key.z)
 	var span := (FINE_TILES if fine else 512) >> 6
 	var parent := Vector3i(key.x - FINE_BIT if fine else key.x, key.y / span, key.z / span)
 	var mask: int = main.region_view._l6_active.get(parent, -1)

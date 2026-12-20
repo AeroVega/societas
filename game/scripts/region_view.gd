@@ -59,6 +59,10 @@ var _active_nodes := {}         # int key -> MeshInstance3D
 var _l6_active := {}            # Vector3i(face, tx, ty) -> stitch mask
 var _upgraded_l6: Array = []    # Array[Vector3i]
 var _drawn_signature := ""
+var _ground_keys := {}  # subtree signatures for refitting just the scenery above a changed tile
+var tile_builds := 0
+var tiles_installed := 0
+var _waiting := false
 var _frame_tick := 0
 var _cover_img: Image
 
@@ -165,23 +169,24 @@ func set_river_flow_time(time: float) -> void:
 
 
 static func tile_key(face: int, level: int, tx: int, ty: int) -> int:
-	return (face << 16) | (level << 12) | (ty << 6) | tx
+	# Same 64-bit address as TerrainTileKey.pack(), including sub-kilometre tiles.
+	return (face << 40) | (level << 32) | (ty << 16) | tx
 
 
 static func key_face(k: int) -> int:
-	return (k >> 16) & 7
+	return (k >> 40) & 7
 
 
 static func key_level(k: int) -> int:
-	return (k >> 12) & 15
+	return (k >> 32) & 31
 
 
 static func key_tx(k: int) -> int:
-	return k & 63
+	return k & 65535
 
 
 static func key_ty(k: int) -> int:
-	return (k >> 6) & 63
+	return (k >> 16) & 65535
 
 
 static func parent_key(k: int) -> int:
@@ -244,7 +249,7 @@ func ensure_ready_sync() -> void:
 
 
 func is_settled() -> bool:
-	return _in_flight.is_empty() and _completed.is_empty()
+	return not _waiting and _in_flight.is_empty() and _completed.is_empty()
 
 
 func has_l6_tile(face: int, tx: int, ty: int) -> bool:
@@ -282,6 +287,8 @@ func _invalidate_all() -> void:
 	_wait_all_tasks()
 	_completed.clear()
 	_cache.clear()
+	_waiting = false
+	_ground_keys.clear()
 	_tile_indices.clear()
 	_release_active_nodes()
 	_drawn_signature = ""
@@ -333,6 +340,7 @@ func _install_completed(budget: int) -> void:
 		var entry := _make_cache_entry(job, res)
 		_cache[int(job["key"])] = entry
 		installed += 1
+		tiles_installed += 1
 
 
 func _make_cache_entry(job: Dictionary, res: Dictionary) -> Dictionary:
@@ -407,7 +415,7 @@ func _update_streaming(sync_all: bool) -> void:
 	_frame_tick += 1
 
 	_poll_tasks(sync_all)
-	_install_completed(100000 if sync_all else MAX_INSTALLS_PER_FRAME)
+	_install_completed(100000 if sync_all else (8 if Game.world_surface else MAX_INSTALLS_PER_FRAME))
 
 	var rig: CameraRig = main.rig
 	var cam: Camera3D = rig.camera if rig != null else null
@@ -440,33 +448,11 @@ func _update_streaming(sync_all: bool) -> void:
 			var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION)
 			var job := {"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": ks, "side": _tile_side_cur}
 			_cache[k] = _make_cache_entry(job, res)
+			tile_builds += 1
+			tiles_installed += 1
 		elif not _in_flight.has(k):
 			var cdir := _cube_tile_center_dir(f, l, tx, ty)
 			missing.append({"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": ks, "d2": cam_pos.distance_squared_to(cdir)})
-
-	if not sync_all and not missing.is_empty() and _in_flight.size() < MAX_IN_FLIGHT:
-		missing.sort_custom(func(a, b): return float(a["d2"]) < float(b["d2"]))
-		for m in missing:
-			if _in_flight.size() >= MAX_IN_FLIGHT:
-				break
-			var k := int(m["key"])
-			var f := int(m["face"])
-			var l := int(m["level"])
-			var tx := int(m["tx"])
-			var ty := int(m["ty"])
-			var ks := int(m["known_state"])
-			var result_box := [{}]
-			var job := {
-				"key": k, "face": f, "level": l, "tx": tx, "ty": ty,
-				"known_state": ks, "side": _tile_side_cur, "gen": _generation,
-				"result_box": result_box, "task_id": -1,
-			}
-			var sim_ref: SimCore = main.sim
-			var build_side := _tile_side_cur
-			job["task_id"] = WorkerThreadPool.add_task(func():
-				result_box[0] = sim_ref.build_terrain_tile_arrays(f, l, tx, ty, build_side, EXAGGERATION)
-			)
-			_in_flight[k] = job
 
 	# Atomic parent fallback: hold back children if any selected descendant of an ancestor isn't cached yet.
 	# While zooming out, keep already-cached finer descendants on screen until the coarser parent builds.
@@ -531,6 +517,60 @@ func _update_streaming(sync_all: bool) -> void:
 		if not blocked:
 			drawn_keys[anc] = true
 
+	if Game.world_surface and rig.dist < 0.065:
+		var cut: Array = main.sim.surface_cut(PackedInt64Array(drawn_keys.keys()), PackedInt64Array(_cache.keys()), rig.target, rig.dist)
+		var wanted: PackedInt64Array = cut[1]
+		for k in wanted:
+			if _cache.has(k):
+				_cache[k]["last_used"] = _frame_tick
+			elif not _in_flight.has(k):
+				var l := key_level(k)
+				var f := key_face(k)
+				var tx := key_tx(k)
+				var ty := key_ty(k)
+				var job := {"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": 2, "side": _tile_side_cur}
+				if sync_all:
+					var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION)
+					_cache[k] = _make_cache_entry(job, res)
+					tile_builds += 1
+					tiles_installed += 1
+				else:
+					# Finish shallow sibling sets first. Keep room for new base tiles.
+					job.d2 = 0.00025 * (l - 6) + rig.target.distance_squared_to(_cube_tile_center_dir(f, l, tx, ty))
+					missing.append(job)
+		if sync_all and not wanted.is_empty():
+			cut = main.sim.surface_cut(PackedInt64Array(drawn_keys.keys()), PackedInt64Array(_cache.keys()), rig.target, rig.dist)
+		drawn_keys.clear()
+		for k in cut[0]:
+			drawn_keys[k] = true
+
+	_waiting = Game.world_surface and not missing.is_empty()
+	var capacity := 8 if Game.world_surface else MAX_IN_FLIGHT
+	if not sync_all and not missing.is_empty() and _in_flight.size() < capacity:
+		missing.sort_custom(func(a, b): return float(a["d2"]) < float(b["d2"]))
+		for m in missing:
+			if _in_flight.size() >= capacity:
+				break
+			var k := int(m["key"])
+			var f := int(m["face"])
+			var l := int(m["level"])
+			var tx := int(m["tx"])
+			var ty := int(m["ty"])
+			var ks := int(m["known_state"])
+			var result_box := [{}]
+			var job := {
+				"key": k, "face": f, "level": l, "tx": tx, "ty": ty,
+				"known_state": ks, "side": _tile_side_cur, "gen": _generation,
+				"result_box": result_box, "task_id": -1,
+			}
+			var sim_ref: SimCore = main.sim
+			var build_side := _tile_side_cur
+			job["task_id"] = WorkerThreadPool.add_task(func():
+				result_box[0] = sim_ref.build_terrain_tile_arrays(f, l, tx, ty, build_side, EXAGGERATION)
+			)
+			_in_flight[k] = job
+			tile_builds += 1
+
 	var draw_list: Array[Dictionary] = []
 	var key_list := drawn_keys.keys()
 	key_list.sort()
@@ -575,6 +615,7 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 	var next_tiles: Array[MeshInstance3D] = []
 	var next_entries: Array[Dictionary] = []
 	var prev_l6 := _l6_active
+	_ground_keys.clear()
 	var next_l6 := {}
 	var vsum := 0
 
@@ -617,11 +658,21 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 		next_tiles.append(node)
 		next_entries.append(e)
 		vsum += int(e["vcount"])
-		if int(e["level"]) == 6:
-			var l6k := Vector3i(int(e["face"]), int(e["tx"]), int(e["ty"]))
-			next_l6[l6k] = smask
-			if prev_l6.get(l6k, -1) != smask:
-				_upgraded_l6.append(l6k)
+		if int(e["level"]) >= 6:
+			if Game.world_surface:
+				var part := k
+				var stamp := hash([k, smask])
+				while key_level(part) >= 6:
+					_ground_keys[part] = int(_ground_keys.get(part, 0)) ^ stamp
+					part = parent_key(part)
+			var shift := int(e["level"]) - 6
+			var root := Vector3i(int(e["face"]), int(e["tx"]) >> shift, int(e["ty"]) >> shift)
+			next_l6[root] = smask
+	for root: Vector3i in next_l6:
+		if Game.world_surface:
+			next_l6[root] = _ground_keys[tile_key(root.x, 6, root.y, root.z)]
+		if prev_l6.get(root, -1) != next_l6[root]:
+			_upgraded_l6.append(root)
 
 	_active_nodes = next_nodes
 	_tiles = next_tiles
@@ -636,8 +687,19 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 		main.globe.set_tile_cover(_cover_img, _terrain_vis)
 
 
+func ground_stamp(face: int, level: int, x: int, y: int) -> int:
+	var k := tile_key(face, level, x, y)
+	while key_level(k) >= 6:
+		if _ground_keys.has(k):
+			return _ground_keys[k]
+		k = parent_key(k)
+	return -1
+
+
 func _evict_lru(drawn_keys: Dictionary) -> void:
 	var cap := int(GraphicsQuality.value("tile_cache"))
+	if Game.world_surface:
+		cap += 512  # fine leaves and the ancestors needed while zooming back out
 	if _cache.size() <= cap:
 		return
 	var victims: Array = []
@@ -646,11 +708,14 @@ func _evict_lru(drawn_keys: Dictionary) -> void:
 			continue
 		var e: Dictionary = _cache[k]
 		var lvl := int(e["level"])
-		var score := int(e["last_used"]) + (6 - lvl) * 600
+		if Game.world_surface and int(e["last_used"]) == _frame_tick:
+			continue
+		var score := int(e["last_used"]) + maxi(0, 6 - lvl) * 600
 		victims.append([score, int(k)])
 	victims.sort_custom(func(a, b): return a[0] < b[0])
 	var to_drop := _cache.size() - cap
 	for i in mini(to_drop, victims.size()):
+		main.sim.discard_terrain_tile(int(victims[i][1]))
 		_cache.erase(int(victims[i][1]))
 
 
@@ -799,6 +864,11 @@ func _sync_view() -> void:
 	if want_terrain != _terrain_vis:
 		_terrain_vis = want_terrain
 		_terrain.visible = want_terrain
+		if Game.world_surface and not want_terrain:
+			_wait_all_tasks()
+			_waiting = false
+			_completed.clear()
+			_apply_drawn_list([], "")
 		if _cover_img != null:
 			main.globe.set_tile_cover(_cover_img, want_terrain)
 	var kn := detail_at(rig.target) if rig != null else 0.0

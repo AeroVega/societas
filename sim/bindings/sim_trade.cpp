@@ -2470,9 +2470,7 @@ PackedInt32Array SimCore::step_trade_traffic(
                         int tf = 0;
                         double tu = 0.0, tv = 0.0;
                         core::dir_to_cube_face(fd, tf, tu, tv);
-                        const int tx6 = std::clamp(static_cast<int>(std::floor((tu + 1.0) * 32.0)), 0, 63);
-                        const int ty6 = std::clamp(static_cast<int>(std::floor((tv + 1.0) * 32.0)), 0, 63);
-                        const int32_t eidx = active_tiles->slot_l6[(tf * 64 + ty6) * 64 + tx6];
+                        const int32_t eidx = active_tiles->find(tf, tu, tv);
                         double hv = sea_m;
                         if (eidx >= 0) {
                             const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
