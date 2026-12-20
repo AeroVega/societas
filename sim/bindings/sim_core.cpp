@@ -2304,7 +2304,7 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
                     const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
                     double raw = s.params.ocean_level_m;
                     const double surface = core::sample_terrain_tile_m(entry->key, entry->side, entry->height_m,
-                        u, v, s.params.ocean_level_m, scale, active_tiles->stitches[eidx], &raw);
+                        u, v, s.params.ocean_level_m, scale, active_tiles->stitches[eidx], &raw, entry->world_surface && entry->exaggeration == exaggeration);
                     hs[i] = clamp_sea ? surface : raw;
                     if (elevations) (*elevations)[i] = raw;
                 } else {
@@ -5463,6 +5463,7 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     cached->planet_radius_km = R;
     cached->key = key;
     cached->side = tile.side;
+    cached->world_surface = world_surface;
     cached->has_known = tile.has_known;
     cached->all_interior = tile.all_interior;
     cached->height_m = tile.height_m;

@@ -527,6 +527,7 @@ private:
         godot::PackedVector3Array vertices;
         godot::AABB bounds;
         double exaggeration = 0;
+        bool world_surface = false;
         bool has_known = false;
         bool all_interior = false;
         std::vector<float> height_m;

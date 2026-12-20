@@ -55,6 +55,25 @@ varying vec3 sphere_dir;
 
 #include "res://assets/shaders/farmland.gdshaderinc"
 
+uniform vec3 approach[16];
+uniform int approach_count = 0;
+uniform vec4 bridge_deck;
+uniform vec3 bridge_start;
+
+// Measure in the tangent plane at each segment. Painted into the actual
+// triangles, so the track follows the bank even through an LOD change.
+float distance_to_track(vec3 up) {
+	float best = 1.0;
+	for (int i = 1; i < approach_count; ++i) {
+		vec3 a = approach[i - 1];
+		vec3 ab = approach[i] - a;
+		vec3 v = up - a;
+		vec3 d = v - ab * clamp(dot(v, ab) / max(dot(ab, ab), 1e-16), 0.0, 1.0);
+		best = min(best, dot(d, d));
+	}
+	return sqrt(best) * radius_m;
+}
+
 void vertex() {
 	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0), e = vec4(0.0);
 	vec3 biome = vec3(0.0), life = vec3(0.0);
@@ -252,7 +271,9 @@ void fragment() {
 			vec3 rock = mix(vec3(0.133, 0.089, 0.058), ground_rock(gm, vec3(0.225, 0.151, 0.097)), 0.24);
 			vec3 slope = mix(col * vec3(0.78, 0.91, 0.82), rock * (0.92 + 0.09 * strata), steep);
 			float lip = smoothstep(0.06, 0.22, grade) * river.bank;
-			slope = mix(slope, vec3(0.24, 0.142, 0.072) * (0.96 + 0.08 * strata), lip);
+			float reeds = texture(terrain_noise_tex, v_river_km * 12.0).g;
+			slope *= 1.0 - river.bank * (0.16 + 0.28 * reeds);
+			slope = mix(slope, vec3(0.24, 0.142, 0.072) * (0.50 + 0.42 * reeds + 0.08 * strata), lip);
 			col = mix(col, slope, land * (1.0 - smoothstep(0.17, 0.85, ice)));
 			final_nw = normalize(mix(final_nw, macro_nw, steep * 0.68));
 		}
@@ -261,9 +282,35 @@ void fragment() {
 			float show = land * known_detail * (1.0 - smoothstep(0.02, 0.4, ice)) * (1.0 - river.bank);
 			col = mix(col, farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z), show * grow);
 		}
+		if (world_surface && approach_count > 1 && cam_d_km < 10.0 && known_detail > 0.0) {
+			float d = distance_to_track(up);
+			float aa = max(0.5, pixel_km * 1000.0);
+			float brush = texture(terrain_noise_tex, v_river_km * 24.0).g;
+			float wear = 1.0 - smoothstep(1.7 - aa, 2.5 + aa + brush, d);
+			vec3 earth = mix(vec3(0.16, 0.094, 0.048), vec3(0.36, 0.23, 0.105) * (0.84 + 0.31 * brush), wear);
+			float edge = 1.0 - smoothstep(3.0 - aa, 5.3 + aa, d);
+			col = mix(col, earth, edge * land * known_detail * (1.0 - smoothstep(2.5, 10.0, cam_d_km)));
+		}
 		if (river.coverage > 0.0) {
 			float chart = world_surface ? smoothstep(240.0, 980.0, cam_d_km) : 0.0;
-			col = mix(col, river.colour, river.coverage * (1.0 - chart));
+			vec3 water = river.colour;
+			if (world_surface) {
+				// Cooler reflected sky and a quieter band of shallow water.
+				float shallows = smoothstep(0.18, 0.38, water.g);
+				water = mix(water, vec3(0.023, 0.117, 0.132), 0.26 + 0.35 * shallows);
+			}
+			// At metre scale the sun cascades can lose the narrow deck.
+			// Project its actual span onto the channel under the current sun.
+			if (world_surface && bridge_deck.w > 0.0 && cam_d_km < 3.0) {
+				vec3 sun = sun_dir - up * dot(up, sun_dir);
+				vec3 v = (up - bridge_start) * radius_m + sun * bridge_deck.w / max(dot(up, sun_dir), 0.17);
+				vec3 ab = bridge_deck.xyz * radius_m;
+				ab -= up * dot(up, ab);
+				float d = length(v - ab * clamp(dot(v, ab) / max(dot(ab, ab), 0.001), 0.0, 1.0));
+				float penumbra = smoothstep(1.1, 3.4 + pixel_km * 1000.0, d);
+				water *= mix(1.0, 0.43 + 0.57 * penumbra, smoothstep(0.07, 0.25, dot(up, sun_dir)));
+			}
+			col = mix(col, water, river.coverage * (1.0 - chart));
 			float wet = river.coverage * river.wet;
 			final_nw = normalize(mix(final_nw, up, wet * 0.9));
 			rough = mix(rough, world_surface ? 0.76 : 0.60, wet);

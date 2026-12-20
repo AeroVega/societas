@@ -3115,6 +3115,11 @@ func _follow_ground(pts: PackedVector3Array, known: Array) -> PackedVector3Array
 func _collect_road_runs(runs: Array, cur: PackedVector3Array, a: Vector3, b: Vector3, half_m: float, unit: float, depth := 0) -> void:
 	var half_dir := half_m / (_planet_km * 1000.0)
 	if _road_over_river(_ctx.sim, a, b, half_dir):
+		if Game.world_surface and depth < 7 and a.distance_to(b) > 14.0 * unit:
+			var halfway := a.lerp(b, 0.5).normalized()
+			_collect_road_runs(runs, cur, a, halfway, half_m, unit, depth + 1)
+			_collect_road_runs(runs, cur, halfway, b, half_m, unit, depth + 1)
+			return
 		if cur.size() >= 2:
 			runs.append(cur.duplicate())
 		cur.clear()
@@ -3295,7 +3300,7 @@ func _river_span(a: Vector3, b: Vector3, parts: int) -> PackedVector3Array:
 
 
 # A road ribbon can hit a river even when its centre line stays on the bank.
-static func _road_over_river(sim: SimCore, a: Vector3, b: Vector3, half_width: float) -> bool:
+static func _road_over_river(sim: SimCore, a: Vector3, b: Vector3, half_width: float, clearance_km := 0.02) -> bool:
 	if sim == null or a.distance_squared_to(b) < 1e-16:
 		return false
 	var an := a.normalized()
@@ -3307,7 +3312,7 @@ static func _road_over_river(sim: SimCore, a: Vector3, b: Vector3, half_width: f
 	var corners := PackedVector3Array([
 		(an - side).normalized(), (an + side).normalized(),
 		(bn + side).normalized(), (bn - side).normalized()])
-	return sim.river_covers_footprint(corners, 0.02)
+	return sim.river_covers_footprint(corners, clearance_km)
 
 
 # One elongated model (road, boardwalk, bridge) spanning `a..b`, stretched along its forward axis.
@@ -3373,7 +3378,8 @@ func _process(_delta: float) -> void:
 				break
 		_upgraded_l6_set.clear()
 		if hit_chunk:
-			main.sim.places_reset_diff()
+			if not Game.world_surface:
+				main.sim.places_reset_diff()
 			_layout(main.state, focus, true)
 	var origin: Vector3 = main.rig.world_origin
 	if origin != Vector3.ZERO and origin.distance_to(_draw_at) > SceneryView.REANCHOR:

@@ -15,6 +15,7 @@ var stops := []
 var frames := []
 var mode: String
 
+
 func replay(scene: Node, args: Dictionary) -> int:
 	main = scene
 	tree = main.get_tree()
@@ -65,13 +66,14 @@ func replay(scene: Node, args: Dictionary) -> int:
 		[120, "region", 1.0, 230.0, -0.45, 53.0],
 		[240, "valley", 0.55, 7.2, -0.58, 14.0],
 		[320, "approach", 0.0, 1.4, -0.18, 21.0],
-		[390, "town", 0.0, 0.188, -0.14, 16.0],
+		[390, "town", 0.0, 0.188, -0.14, 20.0],
 		[450, "lane", 0.48, 0.47, -0.22, 24.0],
-		[540, "ground", 1.0, 0.219, -1.75, 17.0],
-		[590, "bank", 1.0, CameraRig.MIN_DIST * km, -2.62, 61.0],
+		[540, "ground", 1.0, 0.244, -2.62, 15.0],
+		[590, "bank", 1.0, CameraRig.MIN_DIST * km, -3.08, 61.0],
 		[700, "return", 1.0, 15.0, -2.26, 39.0],
 		[870, "orbit", 1.0, 2.34 * km, -0.45, 90.0]]
 	if mode == "play":
+		main.sun_hold = Vector3.ZERO
 		_pose(240)
 		return -1
 	Game.settings.show_routes = false
@@ -107,19 +109,42 @@ func _pose(frame: int) -> void:
 
 
 func _stills() -> void:
+	var poses := FileAccess.open(out_dir.path_join("poses.csv"), FileAccess.WRITE)
+	poses.store_line("frame,name,tick,target,range_km,bearing,tilt,fov,sun,origin,camera,tiles,vertices,settled")
 	for stop in stops.slice(0, 8):
 		_pose(stop[0])
 		print("SURFACE loading ", stop[1])
-		for j in 320:
+		var stable := 0
+		for j in 650:
 			await tree.process_frame
-			if j >= 24 and (not rv.low or (rv.is_settled() and _idle(main.society_view.places, IDLE_PROPS.places) and _idle(main.society_view.scenery, IDLE_PROPS.scenery))):
+			var places = main.society_view.places
+			var ready := not rv._terrain_vis or rv.is_settled()
+			if rv.close:
+				ready = ready and _idle(places, IDLE_PROPS.places) and places._task < 0 and (places._chunks.is_empty() or places._upgraded_l6_set.is_empty())
+			stable = stable + 1 if ready else 0
+			if j >= 36 and stable >= 14 and (not rv.low or _idle(main.society_view.scenery, IDLE_PROPS.scenery)):
 				break
+		_check(not rv._terrain_vis or rv.is_settled(), "terrain settled at " + stop[1])
 		_pose(stop[0])
 		main.society_view.crossings._refresh()
 		await tree.process_frame
 		print("SURFACE ", stop[1], " ", rv._active_nodes.size(), " tiles ", rv.mesh_vertex_count,
 			" vertices ", rv.tiles_installed, " installs, settled ", rv.is_settled(), " tilt ", rad_to_deg(rig.tilt_at(rig.dist)))
 		await _shoot(stop[1])
+		poses.store_csv_line(PackedStringArray([stop[0], stop[1], main.state.tick, rig.target, rig.dist * km,
+			rig.heading, rad_to_deg(rig.tilt_at(rig.dist)), rig.camera.fov, main.sun_direction, rig.world_origin,
+			rig.camera.global_transform, rv._active_nodes.size(), rv.mesh_vertex_count, rv.is_settled()]))
+		if stop[1] == "bank":
+			_probe()
+			if Game.world_surface:
+				_edges()
+			for layer in [1, Globe.KNOWLEDGE, 0]:
+				main.set_overlay(layer)
+				for i in 5:
+					await tree.process_frame
+				_check(main.globe.overlay == layer, "overlay %d" % layer)
+				if layer != 0:
+					await _shoot("overlay%d" % layer)
 		if stop[1] == "town":
 			var audit = load("res://scripts/playtest_shots.gd").new()
 			audit.main = main
@@ -129,7 +154,86 @@ func _stills() -> void:
 			print("SURFACE homes ", layout.get("homes", []).size())
 
 
+# Check the first hit separately from the camera fallback. Reprojection
+# includes the public API's float32 conversion of a unit planet direction.
+func _probe() -> void:
+	var cam := rig.camera
+	var size := cam.get_viewport().get_visible_rect().size
+	var clearance := INF
+	var max_error := 0.0
+	var hits := 0
+	var picked := 0
+	for i in 9:
+		for j in 9:
+			var pixel := size * Vector2(i / 8.0, j / 8.0)
+			var p := cam.project_position(pixel, cam.near) + rig.world_origin
+			clearance = minf(clearance, (p - rig.surface_at(p.normalized())).dot(p.normalized()) * km * 1000.0)
+			if main.sim.surface_hit(rig.world_origin, cam.project_ray_origin(pixel), cam.project_ray_normal(pixel),
+					main.globe.exaggeration_now, cam.far) != Vector3.ZERO:
+				hits += 1
+			var d := rig.pick(pixel)
+			if d != Vector3.ZERO:
+				picked += 1
+				max_error = maxf(max_error, rig.screen_point(rig.surface_at(d)).distance_to(pixel))
+	print("SURFACE bank grid 81 hits ", hits, " picks ", picked, " max pixels ", max_error, " min near clearance m ", clearance)
+	_check(clearance > 0.0 and picked == 81, "bank clearance and picks")
+	if Game.world_surface:
+		_check(hits == 81, "bank triangle hits")
+	var section := PackedVector3Array()
+	for offset in [-0.032, -0.010, 0.0, 0.010, 0.032]:
+		var lateral: float = signf(offset) * (span.half_km + absf(offset))
+		section.append((centre + span.across * lateral / km).normalized())
+	var radii: PackedFloat64Array = main.sim.land_samples(rv.center, rv.radius_km, section, main.globe.exaggeration_now)[2]
+	var heights := []
+	for r in radii:
+		heights.append(snappedf((r - radii[2]) * km * 1000.0, 0.01))
+	print("SURFACE cross section m ", heights, " trail points ", rv._material.get_shader_parameter("approach_count"))
+
+
+func _edges() -> void:
+	var knots := {}
+	var paired := 0
+	var mixed := 0
+	var worst := 0.0
+	var finest := 0
+	for e in rv._tile_entries:
+		if e.level < 6:
+			continue
+		finest = maxi(finest, e.level)
+		var vertices: PackedVector3Array = e.arrays[Mesh.ARRAY_VERTEX]
+		var n: int = e.side - 1
+		for edge in 4:
+			for i in n:
+				var x: int = [i, n, n - i, 0][edge]
+				var y: int = [0, i, n, n - i][edge]
+				var key := Vector3i(e.face, (e.tx * n + x) << (16 - e.level), (e.ty * n + y) << (16 - e.level))
+				var v := vertices[x + e.side * y]
+				if knots.has(key):
+					var a: Array = knots[key]
+					paired += 1
+					mixed += int(a[2] != e.level)
+					var delta: Vector3 = (a[0] - e.anchor) + (a[1] - v)
+					worst = maxf(worst, delta.length() * km * 1000.0)
+				else:
+					knots[key] = [e.anchor, v, e.level]
+	print("SURFACE seams paired ", paired, " mixed ", mixed, " worst m ", worst, " finest ", finest)
+	_check(mixed > 0 and worst < 0.05, "coincident edge samples within 5 cm")
+
+
+func _bottom_clearance() -> float:
+	var cam := rig.camera
+	var size := cam.get_viewport().get_visible_rect().size
+	var gap := INF
+	for i in 9:
+		var p := cam.project_position(size * Vector2(i / 8.0, 1.0), cam.near) + rig.world_origin
+		gap = minf(gap, (p - rig.surface_at(p.normalized())).dot(p.normalized()) * km * 1000.0)
+	return gap
+
+
 func _fly() -> void:
+	var minimum := INF
+	var worst := -1
+	var clips := 0
 	for lap in (2 if mode == "timing" else 1):
 		var last := Time.get_ticks_usec()
 		for i in 871:
@@ -137,11 +241,20 @@ func _fly() -> void:
 			await tree.process_frame
 			if mode == "clip":
 				await _shoot("%04d" % i)
+				if rig.dist < 0.001:
+					var gap := _bottom_clearance()
+					if gap < minimum:
+						minimum = gap
+						worst = i
+					clips += int(gap <= 0.0)
 				continue
 			var now := Time.get_ticks_usec()
 			frames.append([lap, i, rig.dist, (now - last) * 0.001, rv._active_nodes.size(), rv.mesh_vertex_count,
 				rv.terrain_revision, rv.tile_builds, rv.tiles_installed, rv._in_flight.size(), main.society_view.scenery._pending.size()])
 			last = now
+	if mode == "clip":
+		print("SURFACE bottom edge minimum m ", minimum, " frame ", worst, " clipped frames ", clips)
+		_check(clips == 0, "near plane above ground through flight")
 	if not frames.is_empty():
 		var file := FileAccess.open(out_dir.path_join("frames.csv"), FileAccess.WRITE)
 		file.store_line("lap,frame,distance,ms,tiles,vertices,revision,builds,installs,jobs,scenery_pending")

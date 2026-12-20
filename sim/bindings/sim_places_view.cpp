@@ -1350,6 +1350,26 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
         site_overrides = village_site_overrides_;
     }
 
+    // A finer tile under one village shouldn't rebuild every village
+    // within 1,200 km. Include the actual leaf and its seam pattern in
+    // each layout signature. A course or quality change still changes geo.
+    std::shared_ptr<const ActiveTerrainTiles> ground;
+    {
+        std::lock_guard<std::mutex> lock(patch_mutex_);
+        if (active_tiles_ && !active_tiles_->entries.empty() && active_tiles_->entries.front()->world_surface)
+            ground = active_tiles_;
+    }
+    const auto ground_key = [&](uint64_t &hash, const Vector3 &dir) {
+        if (!ground) return;
+        int face;
+        double u, v;
+        core::dir_to_cube_face(to_core(dir), face, u, v);
+        const int i = ground->find(face, u, v);
+        if (i < 0) return;
+        const uint64_t key = (ground->entries[i]->key.pack() << 4) | ground->stitches[i];
+        core::fnv1a(hash, &key, sizeof(key));
+    };
+
     std::unordered_map<int32_t, const core::PeopleLook *> looks;
     looks.reserve(s.people_looks.size());
     for (const auto &k : s.people_looks) looks[k.people] = &k;
@@ -1381,6 +1401,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
             if (nearby(cache)) {
                 uint64_t ch = geo_h;
                 core::fnv1a(ch, &g.survival.cache_cell, sizeof(g.survival.cache_cell));
+                ground_key(ch, cache);
                 next_caches[g.id] = ch;
                 const auto old = places_diff_.cache_sigs.find(g.id);
                 if (old == places_diff_.cache_sigs.end() || old->second != ch) {
@@ -1473,6 +1494,9 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
             core::fnv1a(gh, &bits, sizeof(bits));
         }
 
+        const auto site = site_overrides.find(g.id);
+        const Vector3 vd = site == site_overrides.end() ? centre : site->second.normalized();
+        ground_key(gh, vd);
         next_groups[g.id] = gh;
         const auto old_g = places_diff_.group_sigs.find(g.id);
         if (old_g == places_diff_.group_sigs.end() || old_g->second != gh) {
@@ -1482,11 +1506,6 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
         }
 
         if (!g.survival.mobile()) {
-            Vector3 vd;
-            if (auto ov = site_overrides.find(g.id); ov != site_overrides.end())
-                vd = ov->second.normalized();
-            else
-                vd = default_village_dir(*s.grid, g, cells);
             towns.push_back(TownInfo{vd, g.id, std::max(std::clamp(level, 0, 5), ptier)});
         }
     }
@@ -1584,6 +1603,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
             core::fnv1a(rh, &tw.id, sizeof(tw.id));
             core::fnv1a(rh, &tw.tier, sizeof(tw.tier));
         }
+        ground_key(rh, at);
         next_ruins[slot] = rh;
         const auto old_r = places_diff_.ruin_sigs.find(slot);
         if (old_r == places_diff_.ruin_sigs.end() || old_r->second != rh) {

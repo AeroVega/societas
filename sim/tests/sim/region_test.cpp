@@ -254,7 +254,7 @@ TEST_CASE("cube-sphere mapping and cross-face tile neighbors agree across all ed
         if (edge == 2) return cube_face_dir(k.face, um, v0);
         return cube_face_dir(k.face, um, v1);
     };
-    for (int lvl : {3, 4, 5, 6}) {
+    for (int lvl : {3, 4, 5, 6, 7, 11, 15, 16}) {
         const int n = 1 << lvl;
         for (int f = 0; f < 6; ++f) {
             for (int e = 0; e < 4; ++e) {
@@ -320,6 +320,41 @@ TEST_CASE("stitched tile index buffers cover the full grid without cracks or odd
             else CHECK(rev != dir_edges.end());
         }
     }
+}
+
+TEST_CASE("channel relief keeps parent knots, the water grade and the simulation intact") {
+    Simulation sim;
+    planet(sim);
+    const HexGrid &grid = sim.grid();
+    const double radius = sim.params().radius_km;
+    constexpr double sea = 0;
+    const std::vector<float> flat(grid.cell_count(), 450.f);
+    const std::vector<uint8_t> known(grid.cell_count(), 255);
+    const Vec3 middle = cube_face_dir(0, 0, 0);
+    auto river = [&](const Vec3 &d) {
+        const double km = radius * length(middle - d);
+        return ChannelSample{km - 0.050, 0.050, 450.0};
+    };
+    auto tile = [&](int level, int x, const ChannelQuery &sample) {
+        return build_terrain_tile(grid, flat, known, 31, radius, sea, 12.0,
+                                  {0, level, x, 1 << (level - 1)}, 41, sample);
+    };
+    const auto base = tile(16, 32768, {});
+    const auto fine = tile(16, 32768, river);
+    const auto coarse = tile(15, 16384, river);
+    const auto next = tile(16, 32769, river);
+    REQUIRE(fine.height_m.size() == 41 * 41);
+    CHECK(fine.height_m.front() == 438.f);
+    CHECK(fine.height_m[1] == fine.height_m.front());
+    CHECK(fine.height_m[40] > fine.height_m.front());
+    for (int y = 0; y <= 40; ++y) {
+        CHECK(fine.height_m[41 * y + 40] == next.height_m[41 * y]);
+        for (int x = 0; y % 2 == 0 && x <= 40; x += 2)
+            CHECK(fine.height_m[41 * y + x] == coarse.height_m[41 * (y / 2) + x / 2]);
+    }
+    CHECK(tile(16, 32768, river).fingerprint() == fine.fingerprint());
+    CHECK(tile(16, 32768, {}).fingerprint() == base.fingerprint());
+    CHECK(fine.fingerprint() != base.fingerprint());
 }
 
 TEST_CASE("streamed terrain tiles are deterministic across visits and reload on multiple continents") {

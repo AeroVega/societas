@@ -1,5 +1,5 @@
 # The land the species knows across the whole globe, streamed close up on a
-# cube-sphere quadtree (levels 3..6) built by the core (SimCore.select_terrain_tiles /
+# cube-sphere quadtree (levels 3..6, extending to 16 with --world-surface) built by the core (SimCore.select_terrain_tiles /
 # build_terrain_tile_arrays) with seeded detail that depends only on the place.
 # Terrain streams over all land and the sea beside it, known or not: the camera may come down
 # anywhere. What the people know decides only what stands on it (places, routes, voices, land
@@ -171,6 +171,16 @@ func set_river_mask(mask: RiverMask) -> void:
 	mask.upload_to(_interior_material)
 
 
+func set_approach(path: PackedVector3Array, deck := Vector4.ZERO, deck_at := Vector3.ZERO) -> void:
+	var count := path.size()
+	path.resize(16)
+	for m in [_material, _interior_material]:
+		m.set_shader_parameter("approach", path)
+		m.set_shader_parameter("approach_count", count)
+		m.set_shader_parameter("bridge_deck", deck)
+		m.set_shader_parameter("bridge_start", deck_at)
+
+
 func set_river_state(state: ImageTexture) -> void:
 	for m in [_material, _interior_material]:
 		m.set_shader_parameter("river_reach_data", state)
@@ -338,6 +348,13 @@ func _poll_tasks(wait_all := false) -> void:
 		var job: Dictionary = _in_flight[k]
 		_in_flight.erase(k)
 		_completed.append(job)
+
+
+func _pending_install(key: int) -> bool:
+	for job in _completed:
+		if job.key == key:
+			return true
+	return false
 
 
 func _install_completed(budget: int) -> void:
@@ -558,13 +575,17 @@ func _update_streaming(sync_all: bool) -> void:
 			drawn_keys[k] = true
 
 	_waiting = Game.world_surface and not missing.is_empty()
-	var capacity := 8 if Game.world_surface else MAX_IN_FLIGHT
+	# The old two-install budget can leave completed jobs queued. Reserve
+	# their slots and keys until publication instead of building them again.
+	var capacity := (8 if Game.world_surface else MAX_IN_FLIGHT) - _completed.size()
 	if not sync_all and not missing.is_empty() and _in_flight.size() < capacity:
 		missing.sort_custom(func(a, b): return float(a["d2"]) < float(b["d2"]))
 		for m in missing:
 			if _in_flight.size() >= capacity:
 				break
 			var k := int(m["key"])
+			if _pending_install(k):
+				continue
 			var f := int(m["face"])
 			var l := int(m["level"])
 			var tx := int(m["tx"])
@@ -581,7 +602,7 @@ func _update_streaming(sync_all: bool) -> void:
 			var surface := Game.world_surface
 			job["task_id"] = WorkerThreadPool.add_task(func():
 				result_box[0] = sim_ref.build_terrain_tile_arrays(f, l, tx, ty, build_side, EXAGGERATION, surface)
-			)
+			, surface)
 			_in_flight[k] = job
 			tile_builds += 1
 
@@ -736,6 +757,8 @@ func _evict_lru(drawn_keys: Dictionary) -> void:
 # A new or loaded planet: cached tiles and active tasks belong to the planet before.
 func forget() -> void:
 	_invalidate_all()
+	_course_serial = -1
+	main.globe._set_surface("basins_on", false)
 	GroundKind.forget()
 	_ground_serial = GroundKind.serial
 	_ground_version = -1
