@@ -54,8 +54,14 @@ func setup(main_node: Node, society_view: Node) -> void:
 	var roads := SceneryAssets.material(main, 2)
 	var stone := SceneryAssets.material(main, 3)
 	var craft := SceneryAssets.material(main, 5)
-	_bridges = _make("Bridges", SceneryAssets.mesh("ways/bridge/LOD0"), roads, true)
-	var pier := BoxMesh.new()
+	var bay := "ways/arcade/LOD0" if Game.world_surface else "ways/bridge/LOD0"
+	_bridges = _make("Bridges", SceneryAssets.mesh(bay), roads, true)
+	var pier := CylinderMesh.new()
+	pier.height = 1.0
+	pier.top_radius = 0.5
+	pier.bottom_radius = 0.62
+	pier.radial_segments = 8
+	pier.rings = 1
 	var masonry := StandardMaterial3D.new()
 	masonry.albedo_color = Color("917660")
 	masonry.roughness = 0.94
@@ -287,18 +293,14 @@ func _build_models(list: Array, planet_km: float) -> void:
 					var start := a.lerp(b, float(j) / bays)
 					var end := a.lerp(b, float(j + 1) / bays)
 					var segment := PlacesView._stretch_segment(start, end, unit, 14.0, 0.95, 1, float(c.cell % 97), 0.0)
-					if Game.world_surface and bays > 1 and not segment.is_empty():
-						# Reduce the crown of each short arch on a long deck.
-						for row in [1, 5, 9]:
-							segment[row] *= 0.60
 					bridges.append_array(SimCore.offset_instances(segment, -at0))
 					if j > 0:
 						var foot: Vector3 = main.rig.surface_at(start.normalized())
 						var basis := _basis_at(start, (b - a).normalized(), unit)
 						var height := maxf(0.0, (start - foot).dot(start.normalized()) / unit)
-						basis.x *= 4.6
+						basis.x *= 5.2
 						basis.y *= height + 1.5
-						basis.z *= 1.8
+						basis.z *= 2.35
 						piers.append(Transform3D(basis, (foot - at0).lerp(start - at0, 0.5)))
 			Kind.FORD:
 				var count := clampi(int(ceil(width_m / STONE_STEP_M)), 3, 90)

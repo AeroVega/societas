@@ -184,11 +184,40 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	if (detail > 0.0) {
 		// Ridges and furrows, crowns in the orchard, cut straw in stooks.
 		float furrow = sin(q.y * (tuber ? 1900.0 : 3100.0)) * (1.0 - smoothstep(0.00035, 0.0011, px));
+		float clumps = farm_noise(q * 103.0, seed);
+		float close_crop = world_surface ? 1.0 - smoothstep(0.00065, 0.002, px) : 0.0;
+		if (close_crop > 0.0) {
+			// Uneven emergence, turns at the headland and dry gaps between raised rows.
+			float blades = farm_noise(q * vec2(117.0, 265.0), seed);
+			float tuft = hash12(floor(flat_km * vec2(2700.0, 3500.0)) + seed);
+			blades += (tuft - 0.5) * (1.0 - smoothstep(0.00009, 0.00026, px));
+			float head = 1.0 - smoothstep(0.0, 0.012, margins.x);
+			float phase = (q.y + 0.0014 * head * head) * (tuber ? 1900.0 : 3100.0);
+			float row = sin(phase + 1.4 * clumps + 0.58 * blades);
+			float cover = smoothstep(0.24, 0.67, clumps * 0.55 + blades * 0.45);
+			if (!pasture && !orchard) {
+				float gaps = smoothstep(0.27, 0.98, -row) * (1.0 - smoothstep(0.00027, 0.0009, px));
+				colour = mix(colour, bed, gaps * growth * (1.0 - cut) * (0.73 - 0.44 * cover) * close_crop);
+				furrow = row * (1.0 - smoothstep(0.00035, 0.0011, px));
+			}
+			colour *= 1.0 + close_crop * (0.48 * (cover - 0.5) + 0.61 * (blades - 0.5));
+			colour = mix(colour, soil, smoothstep(0.68, 1.04, head + (clumps - 0.5) * 0.7) * 0.43 * close_crop);
+		}
 		if (!pasture && !orchard) colour *= 1.0 + furrow * (0.19 - 0.08 * growth);
 		vec2 repeat_at = fract(flat_km / (orchard ? 0.009 : 0.016) + row_pick) - 0.5;
 		float crown = 1.0 - smoothstep(0.15, 0.28, length(repeat_at * (orchard ? vec2(1.0) : vec2(2.9, 2.1))));
 		if (orchard) {
-			colour = mix(colour, vec3(0.042, 0.124, 0.028) * (1.0 + repeat_at.x), crown * (1.0 - smoothstep(0.001, 0.006, px)));
+			float orchard_fade = 1.0 - smoothstep(0.001, 0.006, px);
+			if (world_surface) {
+				float tree = hash12(floor(flat_km / 0.009 + row_pick) + seed);
+				repeat_at += vec2(tree - 0.5, fract(tree * 9.1) - 0.5) * 0.13;
+				float radius_tree = 0.17 + 0.082 * tree + 0.14 * (clumps - 0.5);
+				float blur = clamp(px / 0.009, 0.039, 0.18);
+				crown = 1.0 - smoothstep(radius_tree - blur, radius_tree + blur, length(repeat_at));
+				float shade = 1.0 - smoothstep(0.08, 0.31, length(repeat_at + vec2(0.13, 0.06)));
+				colour *= 1.0 - 0.48 * shade * orchard_fade;
+			}
+			colour = mix(colour, vec3(0.042, 0.124, 0.028) * (1.0 + repeat_at.x), crown * orchard_fade);
 		} else if (!pasture && cut > 0.0 && !tuber) {
 			colour = mix(colour, straw, cut * (1.0 - fallow) * crown * (1.0 - smoothstep(0.0006, 0.003, px)));
 		}

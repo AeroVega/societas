@@ -295,7 +295,7 @@ func _check_wider_world() -> void:
 			"forts/watchtower", "transport/treadwheel_crane"]:
 		_check(SceneryAssets.has(key + "/LOD0") and SceneryAssets.has(key + "/LOD1"),
 			"settlement structure has both detail levels: " + key)
-	var kit := ["hut/pit", "hut/stilt", "granary/staddle", "boats/dugout", "boats/reed", "boats/outrigger", "boats/cog",
+	var kit := ["reeds/osier", "ways/arcade", "hut/pit", "hut/stilt", "granary/staddle", "boats/dugout", "boats/reed", "boats/outrigger", "boats/cog",
 		"vehicles/travois", "vehicles/sledge", "vehicles/ox_cart",
 		"hut/earth_dome", "hut/rondavel", "hut/yurt", "hut/hide_tent", "hut/beehive", "granary/mud_hat", "granary/rice_barn",
 		"town_house/adobe", "town_house/sahel", "town_house/windcatcher", "town_house/plank", "town_house/upswept",
