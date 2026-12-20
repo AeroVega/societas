@@ -1,0 +1,57 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+Vulkan 1.4.367 - Forward+ - Using Device #0: AMD - AMD Radeon RX 9070 XT
+SURFACE year 1160.0 crossing 86213 group 6 site (0.168612, -0.22278, -0.960177) km 2.20553814028972 width m 102.707095444202 heading -1.99157195736117 replacement true
+SURFACE loading globe
+SURFACE globe 0 tiles 0 vertices 0 installs, settled true tilt 90.0
+SURFACE loading region
+SURFACE region 148 tiles 248788 vertices 161 installs, settled true tilt 53.0
+SURFACE loading valley
+SURFACE valley 253 tiles 425293 vertices 342 installs, settled true tilt 14.0
+SURFACE loading approach
+SURFACE approach 324 tiles 544644 vertices 442 installs, settled true tilt 21.0
+SURFACE loading town
+SURFACE town 348 tiles 584988 vertices 474 installs, settled true tilt 20.0
+SURFACE site cell 86213 above_flood false gap km 0.15996868908405
+SURFACE yard above channel m 7.41032278838238
+PLAYTEST audit town | activity LocalCarts: n 1 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.196 m (LocalCarts) vs model 0.195 m, vertex rounding up to 0.000 m, off tiles 0
+PLAYTEST audit town | activity LocalPorters: n 4 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.224 m (LocalPorters) vs model 0.223 m, vertex rounding up to 0.001 m, off tiles 0
+PLAYTEST audit town | activity Villagers: n 6 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.122 m (Villagers) vs model 0.122 m, vertex rounding up to 0.000 m, off tiles 0
+PLAYTEST audit town | places care: n 2 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.000 m () vs model 0.000 m, vertex rounding up to 0.001 m, off tiles 0
+PLAYTEST audit town | places cargo: n 6 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.183 m (cargo/fish_local/LOD0) vs model 0.184 m, vertex rounding up to 0.001 m, off tiles 0
+PLAYTEST audit town | places commons: n 6 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.236 m (commons/market/LOD0) vs model 0.237 m, vertex rounding up to 0.000 m, off tiles 0
+PLAYTEST audit town | places early: n 2 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.093 m (early/hearth/LOD1) vs model 0.093 m, vertex rounding up to 0.000 m, off tiles 0
+PLAYTEST audit town | places faith: n 2 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.478 m (faith/skull_shrine/LOD0) vs model 0.478 m, vertex rounding up to 0.000 m, off tiles 0
+PLAYTEST audit town | places farmsteads: n 2 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.315 m (farmsteads/cache_platform/LOD0) vs model 0.315 m, vertex rounding up to 0.000 m, off tiles 0
+PLAYTEST audit town | places industry: n 2 buried>0.5m 2 buried>2m 0 floating>0.5m 0 worst 0.777 m (industry/ochre_pit/LOD0) vs model 0.777 m, vertex rounding up to 0.001 m, off tiles 0
+PLAYTEST audit town |   outlier industry/ochre_pit/LOD0 scale 1.00 box y -0.30..3.40 m, 66 m from the target, sink 0.00 m, drawn [0.54, 0.66, 0.78, 0.74, 0.4, 0.23, 0.16, 0.2, 0.22, 0.7, 0.35, 0.59, 0.51, 0.59, 0.21], model-drawn 0.000 m
+PLAYTEST audit town |   outlier industry/ochre_pit/LOD1 scale 1.00 box y -0.30..3.40 m, 66 m from the target, sink 0.00 m, drawn [0.54, 0.76, 0.7, 0.4, 0.17, 0.24, 0.51, 0.65, 0.61, 0.3, 0.34, 0.59, 0.37, 0.22], model-drawn -0.000 m
+PLAYTEST audit town | places quarters: n 30 buried>0.5m 8 buried>2m 0 floating>0.5m 0 worst 0.577 m (quarters/row_round/LOD1) vs model 0.577 m, vertex rounding up to 0.001 m, off tiles 0
+PLAYTEST audit town |   outlier quarters/row_round/LOD0 scale 0.94 box y -0.50..7.50 m, 35 m from the target, sink 0.00 m, drawn [0.11, 0.04, 0.19, 0.26, 0.58, 0.42, 0.51, -0.29, 0.03], model-drawn -0.000 m
+PLAYTEST audit town |   outlier quarters/row_round/LOD0 scale 0.87 box y -0.50..7.50 m, 29 m from the target, sink 0.00 m, drawn [0.52, 0.43, 0.3, 0.39, 0.13, 0.26, 0.03, 0.07, -0.18], model-drawn -0.000 m
+PLAYTEST audit town |   outlier quarters/row_round/LOD0 scale 0.92 box y -0.50..7.50 m, 47 m from the target, sink 0.00 m, drawn [0.05, 0.03, 0.2, 0.22, 0.55, 0.38, 0.53, -0.33, 0.0], model-drawn 0.000 m
+PLAYTEST audit town |   outlier quarters/row_round/LOD0 scale 0.87 box y -0.50..7.50 m, 34 m from the target, sink 0.00 m, drawn [0.04, 0.09, 0.24, 0.2, 0.5, 0.35, 0.55, -0.32, -0.01], model-drawn -0.000 m
+PLAYTEST audit town |   outlier quarters/row_round/LOD1 scale 0.94 box y -0.50..7.50 m, 35 m from the target, sink 0.00 m, drawn [0.11, 0.04, 0.19, 0.26, 0.58, 0.51], model-drawn -0.000 m
+PLAYTEST audit town |   outlier quarters/row_round/LOD1 scale 0.87 box y -0.50..7.50 m, 29 m from the target, sink 0.00 m, drawn [0.52, 0.43, 0.3, 0.39, 0.13, 0.03], model-drawn -0.000 m
+PLAYTEST audit town |   outlier quarters/row_round/LOD1 scale 0.92 box y -0.50..7.50 m, 47 m from the target, sink 0.00 m, drawn [0.05, 0.03, 0.2, 0.22, 0.55, 0.53], model-drawn 0.000 m
+PLAYTEST audit town |   outlier quarters/row_round/LOD1 scale 0.87 box y -0.50..7.50 m, 34 m from the target, sink 0.00 m, drawn [0.04, 0.09, 0.24, 0.2, 0.5, 0.55], model-drawn -0.000 m
+PLAYTEST audit town | places town_house: n 6 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.433 m (town_house/fieldstone/LOD0) vs model 0.433 m, vertex rounding up to 0.001 m, off tiles 0
+PLAYTEST audit town | places town_props: n 12 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.276 m (town_props/fence/LOD0) vs model 0.276 m, vertex rounding up to 0.001 m, off tiles 0
+PLAYTEST audit town | places tree_conifer: n 8 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.000 m (tree_conifer/old/LOD0) vs model 0.000 m, vertex rounding up to 0.000 m, off tiles 0
+PLAYTEST audit town | places workshop: n 4 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.475 m (workshop/timber/LOD0) vs model 0.475 m, vertex rounding up to 0.000 m, off tiles 0
+PLAYTEST audit town | scenery bank stones: n 18 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.001 m (bank_stones/pebbles/LOD0) vs model 0.001 m, vertex rounding up to 0.001 m, off tiles 0
+PLAYTEST audit town | scenery cover: n 592 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.001 m (grass/tuft/LOD0) vs model 0.001 m, vertex rounding up to 0.001 m, off tiles 0
+PLAYTEST audit town | scenery trees: n 230 buried>0.5m 0 buried>2m 0 floating>0.5m 0 worst 0.001 m (tree_conifer/mature/LOD0) vs model 0.001 m, vertex rounding up to 0.001 m, off tiles 0
+PLAYTEST audit town | ALL within 0.1 km: n 933 buried>0.5m 10 buried>2m 0 floating>0.5m 0
+PLAYTEST audit town | levelled on plinths when on a slope: care/healer_hut, care/hospice, care/hot_spring, care/lighthouse, care/school_modern, civic/civic_centre, civic/council_longhouse, civic/elders_lodge, civic/moorish_palace, commerce/caravanserai, culture/timber_theatre, dwellings/bark_lean_to, dwellings/bark_longhouse, dwellings/bark_wigwam, dwellings/bone_hut, dwellings/brick_terrace, dwellings/brush_shelter, dwellings/courtyard_house, dwellings/manor, dwellings/shanty, dwellings/skin_tent, dwellings/snow_house, dwellings/trullo, dwellings/tulou, dwellings/whalebone_house, dwellings/yurt, farmsteads/acorn_granaries, farmsteads/biodome, farmsteads/grain_silos, farmsteads/oast_house, farmsteads/tithe_barn, farmsteads/vertical_farm, farmsteads/windpump, farmsteads/winery, granary/abandoned, granary/helix_silo, granary/mud_hat, granary/settled, granary/worn, hall/abandoned, hall/settled_round, hut/beehive, hut/earth_dome, hut/ring, hut/stilt, industry/blast_furnace, industry/bottle_kiln, industry/brickworks, industry/dye_works, industry/fish_smokehouse, industry/gasworks, industry/pithead, industry/power_station, industry/sawmill, industry/shipyard, industry/tannery, quarters/arcade, quarters/arcade_flat, quarters/arcade_round, quarters/arcade_steep, quarters/court, quarters/court_flat, quarters/court_round, quarters/court_steep, town_house/buttress_dome, town_house/cellular, town_house/chimney_mound, town_house/cottage_round, town_house/longhouse_round, town_house/membrane, town_house/saddle, town_house/storehouse_round, town_house/timber_round, town_house/two_storey_round
+PLAYTEST audit town | plinths: 8 within 0.1 km, depth median 0.80 m, max 0.87 m (0.25 m of it below the downhill ground)
+SURFACE homes 18
+SURFACE loading lane
+SURFACE lane 357 tiles 600117 vertices 546 installs, settled true tilt 24.0
+SURFACE loading ground
+SURFACE ground 354 tiles 595074 vertices 626 installs, settled true tilt 15.0
+SURFACE loading bank
+SURFACE bank 354 tiles 595074 vertices 626 installs, settled true tilt 61.0
+SURFACE bank grid 81 hits 81 picks 81 max pixels 3.11254978179932 min near clearance m 19.3622724686975
+SURFACE cross section m [5.11, 3.86, 0.0, 4.56, 5.35] trail points 16
+SURFACE seams paired 21100 mixed 5158 worst m 0.00419558698855 finest 16
+SURFACE END failures 0
