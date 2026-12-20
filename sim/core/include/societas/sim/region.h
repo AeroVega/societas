@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "societas/grid/hex_grid.h"
@@ -156,10 +157,19 @@ struct TerrainTile {
     uint64_t fingerprint() const;
 };
 
+// A read-only query into the view's meander segments. No channel data is
+// persisted, and simulation callers never opt into the presentation profile.
+struct ChannelSample {
+    double bank_km = 1e9;
+    double half_km = 0;
+    double bed_m = 0;
+};
+using ChannelQuery = std::function<ChannelSample(const Vec3 &)>;
+
 TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &elevation,
                                const std::vector<uint8_t> &known_mask, uint64_t seed,
                                double planet_radius_km, double sea_m, double exaggeration,
-                               const TerrainTileKey &key, int side);
+                               const TerrainTileKey &key, int side, const ChannelQuery &channel = {});
 
 // Raw elevation on the finest unstitched mesh without requiring a resident tile (odd side >= 3).
 double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevation,

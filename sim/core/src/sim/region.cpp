@@ -470,7 +470,8 @@ TerrainTileKey tile_neighbor(const TerrainTileKey &key, int edge) {
     adj = normalize(adj);
 
     const Vec3 p_edge = cube_face_dir(key.face, ue, ve);
-    const Vec3 p_in = normalize(p_edge + adj * 1e-4);
+    // Stay within the first row, including the fine tiles beside cube corners.
+    const Vec3 p_in = normalize(p_edge + adj * std::min(1e-4, 0.1 / n));
     int nface = 0;
     double nu = 0.0, nv = 0.0;
     dir_to_cube_face(p_in, nface, nu, nv);
@@ -478,8 +479,8 @@ TerrainTileKey tile_neighbor(const TerrainTileKey &key, int edge) {
     const double step = 2.0 / static_cast<double>(n);
     const double half = 0.5 * step;
     // Pull whichever coordinate sits right on the crossed cube edge inward to the center of the border row/col.
-    if (1.0 - std::fabs(nu) < 1e-3) nu = std::copysign(1.0 - half, nu);
-    if (1.0 - std::fabs(nv) < 1e-3) nv = std::copysign(1.0 - half, nv);
+    if (1.0 - std::fabs(nu) < 0.5 * half) nu = std::copysign(1.0 - half, nu);
+    if (1.0 - std::fabs(nv) < 0.5 * half) nv = std::copysign(1.0 - half, nv);
 
     const int ntx = std::clamp(static_cast<int>(std::floor((nu + 1.0) * 0.5 * n)), 0, n - 1);
     const int nty = std::clamp(static_cast<int>(std::floor((nv + 1.0) * 0.5 * n)), 0, n - 1);
@@ -689,6 +690,56 @@ KnownTileGrid build_known_tile_grid(const HexGrid &grid, const std::vector<uint8
     return out;
 }
 
+// Relief at a place, independent of camera, tile level and visit order.
+// Interpolate roughness from the cells themselves. Switching the third
+// corner of a triangle must not introduce a cliff on its opposite edge.
+static double landscape(const HexGrid &grid, const std::vector<float> &z, const GradientNoise &noise,
+                        double radius, double sea, const Vec3 &d, const int ids[3], const double w[3],
+                        const ChannelQuery &channel) {
+    double base = 0, relief = 0;
+    for (int i = 0; i < 3; ++i) {
+        const int c = ids[i];
+        base += z[c] * w[i];
+        double range = 0;
+        for (int j = grid.neighbor_begin(c); j < grid.neighbor_end(c); ++j)
+            range = std::max(range, std::abs(double(z[c]) - z[grid.neighbor(j)]));
+        relief += w[i] * range;
+    }
+    if (base <= sea) return base;
+    const double coast = smooth01((base - sea) / 90.0);
+    const Vec3 p = d * (radius / region::kDetailWavelengthKm);
+    const double hills = smooth01((relief - 100) / 1350.0);
+    const double amplitude = std::min(720.0, region::kDetailBaseM + 0.29 * relief);
+    const double rolling = noise.fbm(p, 6);
+    const double ridges = noise.ridged(p * 1.7 + Vec3{3.1, 7.4, 1.9}, 5);
+    const double upland = amplitude * ((1 - hills) * rolling + hills * 1.35 * (ridges - 0.39));
+    const double ground = base + coast * upland;
+    const auto water = channel(d);
+    if (water.bank_km >= 5.9) return ground;
+
+    // Lower the channel relative to its shoulders. The flat apron is wide
+    // on slow plains. An incised reach leaves less room for fields. Shape
+    // the spur spacing with the same seed in 3-D so folds cross tile edges.
+    const double x = std::max(0.0, water.bank_km);
+    const double size = smooth01(water.half_km / 0.09);
+    const double bench = (0.36 + 0.42 * size) * (1 - 0.56 * hills);
+    const double bars = noise.fbm(p * 86.0, 3);
+    const double bank = (0.21 + 0.36 * size) * smooth01(x / ((0.010 + 0.009 * size) * (1 + bars * 0.68)));
+    const double shelf = bank + (0.32 + size) * smooth01(x / bench);
+    // Incision alternates with tributary fans. Break the valley wall
+    // along its length, keeping the waterline and the low apron continuous.
+    const double ribs = noise.ridged(p * 14.0 + Vec3{0.7, 3.2, 1.3}, 4);
+    const double fold = noise.fbm(p * 7.0, 4);
+    const double spur = smooth01((x - bench * (1.07 + fold)) / (1.45 + 2.2 * ribs));
+    const double flank = (18 + 27 * size + 60 * hills) * (0.09 + ribs * ribs * 1.6) * spur;
+    const double merge = smooth01((x - 1.5) / 4.4);
+    const double unfurl = smooth01((x - bench * (1 + 0.8 * fold)) / (3.2 + fold));
+    const double floor = water.bed_m + (base - water.bed_m) * unfurl;
+    const double cut = std::clamp((floor - sea) * 0.23, 0.0, 12.0 + 30 * hills);
+    const double valley = floor - cut + shelf + coast * (flank + (upland * 0.34 + bars * 2.0) * spur);
+    return valley + (ground - valley) * merge;
+}
+
 static float terrain_vertex(const HexGrid &grid, const std::vector<float> &elevation,
                             const std::vector<uint8_t> &known_mask, const GradientNoise &noise,
                             double planet_radius_km, const Vec3 &d, int ids[3], double w[3], double &kn) {
@@ -706,7 +757,7 @@ static float terrain_vertex(const HexGrid &grid, const std::vector<float> &eleva
 TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &elevation,
                                const std::vector<uint8_t> &known_mask, uint64_t seed,
                                double planet_radius_km, double sea_m, double exaggeration,
-                               const TerrainTileKey &key, int side) {
+                               const TerrainTileKey &key, int side, const ChannelQuery &channel) {
     TerrainTile tile;
     tile.key = key;
     side = std::max(3, side);
@@ -745,7 +796,16 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
             int ids[3];
             double w[3];
             double kn;
-            const float hf = terrain_vertex(grid, elevation, known_mask, noise, planet_radius_km, d, ids, w, kn);
+            float hf;
+            if (channel) {
+                cell_weights(grid, d, ids, w);
+                kn = 0;
+                if (valid_mask)
+                    for (int k = 0; k < 3; ++k) kn += w[k] * (known_mask[ids[k]] / 255.0);
+                hf = static_cast<float>(landscape(grid, elevation, noise, planet_radius_km, sea_m, d, ids, w, channel));
+            } else {
+                hf = terrain_vertex(grid, elevation, known_mask, noise, planet_radius_km, d, ids, w, kn);
+            }
             const double surf_h = std::max(static_cast<double>(hf), sea_m);
             halo_pos[static_cast<size_t>(hj) * static_cast<size_t>(hside) + static_cast<size_t>(hi)] =
                 d * (1.0 + scale * surf_h);

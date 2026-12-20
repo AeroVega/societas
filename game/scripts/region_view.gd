@@ -70,6 +70,7 @@ var _rain_nodes: Array[CPUParticles3D] = []
 var _rain_shown: Array = []
 var _ground_serial := -1
 var _ground_bound := false
+var _course_serial := -1
 var _ground_version := -1
 
 
@@ -87,6 +88,7 @@ func setup(main_node: Node) -> void:
 	add_child(_terrain)
 	main.globe.add_surface_material(_material)
 	main.globe.add_surface_material(_interior_material)
+	main.globe._set_surface("world_surface", Game.world_surface)
 	_cover_img = Image.create_empty(COVER_W, COVER_H, false, Image.FORMAT_R8)
 	Game.settings_changed.connect(_on_settings_changed)
 
@@ -154,6 +156,17 @@ func set_society_season(season: float, year: int) -> void:
 
 
 func set_river_mask(mask: RiverMask) -> void:
+	# A GPU window recenter keeps its serial. A changed course invalidates
+	# the terrain generation before any of its old jobs can be published.
+	if Game.world_surface and mask.serial != _course_serial:
+		_course_serial = mask.serial
+		var chart: Image = main.sim.basin_map() if mask.has_global else null
+		main.globe._set_surface("basins_on", chart != null)
+		if chart != null:
+			main.globe._set_surface("basins", ImageTexture.create_from_image(chart))
+		if not _cache.is_empty() or not is_settled():
+			_invalidate_all()
+			_initialized = side > 0
 	mask.upload_to(_material)
 	mask.upload_to(_interior_material)
 
@@ -445,7 +458,7 @@ func _update_streaming(sync_all: bool) -> void:
 			_cache[k]["last_used"] = _frame_tick
 			continue
 		if sync_all:
-			var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION)
+			var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION, Game.world_surface)
 			var job := {"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": ks, "side": _tile_side_cur}
 			_cache[k] = _make_cache_entry(job, res)
 			tile_builds += 1
@@ -530,7 +543,7 @@ func _update_streaming(sync_all: bool) -> void:
 				var ty := key_ty(k)
 				var job := {"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": 2, "side": _tile_side_cur}
 				if sync_all:
-					var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION)
+					var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION, Game.world_surface)
 					_cache[k] = _make_cache_entry(job, res)
 					tile_builds += 1
 					tiles_installed += 1
@@ -565,8 +578,9 @@ func _update_streaming(sync_all: bool) -> void:
 			}
 			var sim_ref: SimCore = main.sim
 			var build_side := _tile_side_cur
+			var surface := Game.world_surface
 			job["task_id"] = WorkerThreadPool.add_task(func():
-				result_box[0] = sim_ref.build_terrain_tile_arrays(f, l, tx, ty, build_side, EXAGGERATION)
+				result_box[0] = sim_ref.build_terrain_tile_arrays(f, l, tx, ty, build_side, EXAGGERATION, surface)
 			)
 			_in_flight[k] = job
 			tile_builds += 1
@@ -865,9 +879,9 @@ func _sync_view() -> void:
 		_terrain_vis = want_terrain
 		_terrain.visible = want_terrain
 		if Game.world_surface and not want_terrain:
-			_wait_all_tasks()
+			_poll_tasks(true)
+			_install_completed(_completed.size())
 			_waiting = false
-			_completed.clear()
 			_apply_drawn_list([], "")
 		if _cover_img != null:
 			main.globe.set_tile_cover(_cover_img, want_terrain)

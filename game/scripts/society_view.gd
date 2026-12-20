@@ -560,7 +560,10 @@ func sync(state: Dictionary) -> void:
 	var river_moves := int(state.society.get("river_moves_made", 0))
 	_land_tools_dirty = true
 	if not low_now:
-		_rivers_pending = true
+		if Game.world_surface:
+			_sync_rivers()
+		else:
+			_rivers_pending = true
 		_sites_pending = true
 		_farms_pending = true
 		var so_r: Dictionary = state.get("society", {})

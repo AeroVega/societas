@@ -588,11 +588,12 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("select_terrain_tiles", "cam_pos", "cam_dist", "frustum_planes", "use_frustum",
                                   "split_factor", "disp_margin"),
                          &SimCore::select_terrain_tiles);
+    ClassDB::bind_method(D_METHOD("basin_map"), &SimCore::basin_map);
     ClassDB::bind_method(D_METHOD("surface_cut", "roots", "resident", "target", "distance"), &SimCore::surface_cut);
     ClassDB::bind_method(D_METHOD("discard_terrain_tile", "key"), &SimCore::discard_terrain_tile);
     ClassDB::bind_method(D_METHOD("surface_hit", "origin", "offset", "ray", "exaggeration", "limit"), &SimCore::surface_hit);
-    ClassDB::bind_method(D_METHOD("build_terrain_tile_arrays", "face", "level", "tx", "ty", "side", "exaggeration"),
-                         &SimCore::build_terrain_tile_arrays);
+    ClassDB::bind_method(D_METHOD("build_terrain_tile_arrays", "face", "level", "tx", "ty", "side", "exaggeration", "world_surface"),
+                         &SimCore::build_terrain_tile_arrays, DEFVAL(false));
     ClassDB::bind_method(D_METHOD("get_terrain_tile_indices", "side", "stitch_mask"),
                          &SimCore::get_terrain_tile_indices);
     ClassDB::bind_method(D_METHOD("commit_terrain_tiles", "faces", "levels", "txs", "tys"),
@@ -5434,7 +5435,7 @@ Dictionary SimCore::select_terrain_tiles(const Vector3 &cam_pos, double cam_dist
     return out;
 }
 
-Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int ty, int side, double exaggeration) {
+Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int ty, int side, double exaggeration, bool world_surface) {
     Dictionary out;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     const core::Snapshot &s = *snap;
@@ -5444,8 +5445,17 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     const core::TerrainTileKey key{face, level, tx, ty};
     const double R = s.params.radius_km;
     const double sea = s.params.ocean_level_m;
+    core::ChannelQuery channel;
+    if (world_surface) {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        channel = [mask = river_mask_](const core::Vec3 &dir) {
+            if (!mask) return core::ChannelSample{};
+            const auto hit = mask->nearest_dir(to_godot(dir));
+            return core::ChannelSample{hit.dist, hit.half_km, hit.bed_m};
+        };
+    }
     const core::TerrainTile tile = core::build_terrain_tile(*s.grid, s.elevation, *s.terrain_mask, s.config.seed, R,
-                                                            sea, exaggeration, key, side);
+                                                            sea, exaggeration, key, side, channel);
     auto cached = std::make_shared<CachedTileHeights>();
     cached->seed = s.config.seed;
     cached->grid_generation = s.grid_generation;

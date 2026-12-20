@@ -1,3 +1,26 @@
+// The same drainage and elevation hierarchy on the orbital and streamed meshes.
+uniform bool world_surface = false;
+uniform bool basins_on = false;
+uniform sampler2D basins : filter_linear_mipmap, repeat_enable;
+
+vec3 regional_colour(vec3 colour, vec3 up, vec3 normal_ws, float land, float above, float ice, float km) {
+	float high = smoothstep(65.0, 960.0, km);
+	float shade = dot(normal_ws - up, sun_dir);
+	float coast = 1.0 - smoothstep(0.0, 145.0, abs(above));
+	float ridges = smoothstep(340.0, 2700.0, above);
+	vec3 ground = colour * mix(vec3(0.88, 0.96, 0.92), vec3(0.88, 0.79, 0.74), ridges);
+	ground = mix(ground, vec3(0.25, 0.29, 0.32), 0.21 * ridges);
+	ground *= clamp(1.0 + shade * 1.15, 0.63, 1.31);
+	ground = mix(ground, vec3(0.64, 0.54, 0.34), 0.36 * coast);
+	if (basins_on && km > 240.0) {
+		vec2 uv = vec2(0.5 + atan(up.z, up.x) / (2.0 * PI), 0.5 - asin(clamp(up.y, -1.0, 1.0)) / PI);
+		float ink = textureLod(basins, uv, clamp(log2(km / 7400.0), 0.0, 2.5)).r;
+		ground = mix(ground, vec3(0.017, 0.135, 0.17), smoothstep(0.06, 0.75, ink) * smoothstep(240.0, 980.0, km));
+	}
+	vec3 water = mix(colour * vec3(0.65, 0.78, 0.91), vec3(0.026, 0.27, 0.32), coast * 0.66);
+	return mix(colour, mix(water, ground, land), high * (1.0 - smoothstep(0.2, 0.9, ice)));
+}
+
 // Shared spatial-shader surface synthesis for the planetary globe (globe.gdshader)
 // and regional close-up patch (region.gdshader):
 //   - World-space triplanar FastNoiseLite + multi-octave procedural terrain detail
@@ -1075,6 +1098,10 @@ void apply_planet_directional_light(
 	// Direct shadowed grazing relief + subtle sky-scatter fill in shadow troughs.
 	float direct_diff = ndotl * atten;
 	float sky_bounce = 0.075 * smoothstep(-0.22, 0.55, dot(normal_vs, light_vs)) * (0.45 + 0.55 * atten);
+	if (world_surface) {
+		// Cool skylight separates overlapping slopes even in the sun's shadow.
+		diffuse_out += sun_irrad * vec3(0.070, 0.103, 0.152) * (1.0 - ndotl * 0.8) * term * pbr_mode;
+	}
 	diffuse_out += sun_irrad * (direct_diff + sky_bounce) * term * pbr_mode;
 
 	// GGX microfacet specular (crisp solar glint across water ripples & ice/ridge sheen).

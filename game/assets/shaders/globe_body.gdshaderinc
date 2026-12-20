@@ -104,6 +104,9 @@ void fragment() {
 			0.0, ground_mix_far(v_ground, ground_on), 0.0, -1
 		);
 		col = surf.albedo;
+		if (world_surface) {
+			col = regional_colour(col, up, macro_nw, land, above, ice, length(VERTEX) * radius_m * 0.001);
+		}
 		final_nw = surf.normal_ws;
 		rough = surf.roughness;
 		spec = surf.specular;

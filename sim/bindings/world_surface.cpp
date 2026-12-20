@@ -7,15 +7,15 @@
 using namespace godot;
 using namespace societas_bindings;
 namespace core = societas;
-using Key = core::TerrainTileKey;
+using SurfaceKey = core::TerrainTileKey;
 
 namespace {
 constexpr int kRoot = core::region::kTileMaxLevel;
 constexpr int kFinest = 16;  // 153 m across on Earth, 3.8 m intervals on High
 
-Key parent(const Key &k) { return {k.face, k.level - 1, k.tx >> 1, k.ty >> 1}; }
+SurfaceKey parent(const SurfaceKey &k) { return {k.face, k.level - 1, k.tx >> 1, k.ty >> 1}; }
 
-Key at(int face, int level, double u, double v) {
+SurfaceKey at(int face, int level, double u, double v) {
     const int n = 1 << level;
     auto index = [n](double x) { return std::clamp(int((x + 1.0) * (n / 2)), 0, n - 1); };
     return {face, level, index(u), index(v)};
@@ -23,7 +23,7 @@ Key at(int face, int level, double u, double v) {
 }  // namespace
 
 int SimCore::ActiveTerrainTiles::find(int face, double u, double v) const {
-    const Key k = at(face, kRoot, u, v);
+    const SurfaceKey k = at(face, kRoot, u, v);
     const int root = slot_l6[(face * 64 + k.ty) * 64 + k.tx];
     if (root != -2) return root;
     for (int l = kRoot + 1; l <= kFinest; ++l) {
@@ -40,24 +40,24 @@ int SimCore::ActiveTerrainTiles::find(int face, double u, double v) const {
 Array SimCore::surface_cut(const PackedInt64Array &roots, const PackedInt64Array &resident,
                            const Vector3 &target, double distance) const {
     std::unordered_set<uint64_t> drawn, ready;
-    std::vector<Key> queue;
+    std::vector<SurfaceKey> queue;
     PackedInt64Array wanted, leaves;
     for (auto id : resident) ready.insert(id);
     for (auto id : roots) {
-        const Key k = Key::unpack(id);
+        const SurfaceKey k = SurfaceKey::unpack(id);
         if (k.face >= 6 || k.level < 3 || k.level > kRoot ||
             k.tx >= (1 << k.level) || k.ty >= (1 << k.level)) continue;
         if (drawn.insert(k.pack()).second && k.level == kRoot) queue.push_back(k);
     }
     const auto focus = core::normalize(to_core(target));
     for (size_t i = 0; i < queue.size(); ++i) {
-        const Key k = queue[i];
+        const SurfaceKey k = queue[i];
         if (k.level >= kFinest) continue;
         const double span = core::kPi * 0.5 / (1 << k.level);
         if (distance > 2.4 * span || core::length(core::tile_center_dir(k) - focus) > 1.55 * span) continue;
         bool split = drawn.count(k.pack()) != 0;
         for (int j = 0; j < 4; ++j) {
-            const Key child{k.face, k.level + 1, 2 * k.tx + j % 2, 2 * k.ty + j / 2};
+            const SurfaceKey child{k.face, k.level + 1, 2 * k.tx + j % 2, 2 * k.ty + j / 2};
             wanted.push_back(child.pack());
             queue.push_back(child);
             if (!ready.count(child.pack())) split = false;
@@ -120,4 +120,47 @@ Vector3 SimCore::surface_hit(const Vector3 &origin, const Vector3 &offset, const
         }
     }
     return best < limit ? to_godot(core::normalize(eye + dir * best)) : Vector3{};
+}
+
+// A distant, antialiased cartographic footprint. Rasterise the actual
+// segments once per course revision, with longitude wrapping at the seam.
+Ref<Image> SimCore::basin_map() const {
+    std::shared_ptr<const RiverMaskMirror> mask;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        mask = river_mask_;
+    }
+    if (!mask || mask->is_empty()) return {};
+    constexpr int width = 2048, height = width / 2;
+    PackedByteArray bytes;
+    bytes.resize(width * height);
+    bytes.fill(0);
+    uint8_t *p = bytes.ptrw();
+    auto uv = [](const Vector3 &d) {
+        return Vector2(width * (0.5 + std::atan2(d.z, d.x) / core::kTwoPi),
+                       height * (0.5 - std::asin(std::clamp(d.y, -1.f, 1.f)) / core::kPi));
+    };
+    for (const auto &s : mask->segments) {
+        if (s.half_km < 0.025f) continue;
+        const auto a = uv(s.a);
+        auto delta = uv(s.b) - a;
+        delta.x = std::remainder(delta.x, float(width));
+        const float weight = std::clamp(std::log2(s.half_km / 0.022f) * 0.36f, 0.f, 1.f);
+        const int steps = std::max(1, int(std::ceil(delta.length() * 2)));
+        for (int i = 0; i <= steps; ++i) {
+            const Vector2 c = a + delta * (float(i) / steps);
+            for (int y = int(c.y) - 2; y <= int(c.y) + 2; ++y) {
+                if (y < 0 || y >= height) continue;
+                for (int x = int(c.x) - 2; x <= int(c.x) + 2; ++x) {
+                    const float r = c.distance_to(Vector2(x + 0.5f, y + 0.5f));
+                    const float ink = std::clamp(1.f + weight * 1.4f - r, 0.f, 1.f);
+                    auto &pixel = p[y * width + ((x + width) % width)];
+                    pixel = std::max(pixel, uint8_t(255 * ink * weight));
+                }
+            }
+        }
+    }
+    auto map = Image::create_from_data(width, height, false, Image::FORMAT_R8, bytes);
+    map->generate_mipmaps();
+    return map;
 }

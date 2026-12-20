@@ -115,6 +115,11 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/culture_shots.gd").new().run_culture(main, opts["culture-shots"], String(opts.get("save", "")))
 	elif opts.has("slow-shots"):
 		await load("res://scripts/slow_shots.gd").new().run_slow(main, opts["slow-shots"], String(opts.get("save", "")), opts.has("earth"))
+	elif opts.has("surface-replay"):
+		var code: int = await load("res://tests/surface_replay.gd").new().replay(main, opts)
+		if code >= 0:
+			get_tree().quit(code)
+		return
 	elif opts.has("pace-check"):
 		await load("res://scripts/pace_check.gd").new().run_pace(main, float(opts["pace-check"]), String(opts.get("save", "")), int(opts.get("speed", -1)), float(opts.get("zoom", -1.0)), opts.has("home"))
 	elif opts.has("open"):

@@ -350,6 +350,7 @@ RiverMaskMirror::NearestDirHit RiverMaskMirror::nearest_dir(const Vector3 &dir) 
         if (d < out.dist) {
             out.dist = d;
             out.middle = q;
+            out.bed_m = s.start_m + double(t) * (s.end_m - s.start_m);
             out.half_km = s.half_km;
             out.reach = s.reach;
             Vector3 away = p - q * p.dot(q);
@@ -1141,6 +1142,20 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     auto next_mask = std::make_shared<RiverMaskMirror>();
     next_mask->rebuild_global_vecs(serial, sphere->planet_km, sphere->seg_a, sphere->seg_b, sphere->seg_half,
                                    sphere->seg_reach);
+    // Grade along the same arc length the shader uses for flow. Ease into
+    // shared nodes so a cell junction doesn't put adjacent lots on a ramp.
+    for (size_t i = 0; i < next_mask->segments.size(); ++i) {
+        auto &seg = next_mask->segments[i];
+        const auto &reach = reaches[seg.reach];
+        const Vector3 style = sphere->seg_style[i];
+        auto level = [&](double t) {
+            const double a = cell_height[reach.cell], b = cell_height[reach.to];
+            const double f = t * t * (3 - 2 * t);
+            return static_cast<float>(sea + a + (b - a) * f);
+        };
+        seg.start_m = level(style.y);
+        seg.end_m = level(style.y + style.z);
+    }
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
         river_sphere_ = sphere;

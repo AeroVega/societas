@@ -170,13 +170,14 @@ public:
     godot::Dictionary select_terrain_tiles(const godot::Vector3 &cam_pos, double cam_dist,
                                            const godot::Array &frustum_planes, bool use_frustum,
                                            double split_factor, double disp_margin) const;
+    godot::Ref<godot::Image> basin_map() const;
     godot::Array surface_cut(const godot::PackedInt64Array &roots, const godot::PackedInt64Array &resident,
                              const godot::Vector3 &target, double distance) const;
     void discard_terrain_tile(int64_t key);
     godot::Vector3 surface_hit(const godot::Vector3 &origin, const godot::Vector3 &offset,
                                const godot::Vector3 &ray, double exaggeration, double limit) const;
     godot::Dictionary build_terrain_tile_arrays(int face, int level, int tx, int ty, int side,
-                                                double exaggeration);
+                                                double exaggeration, bool world_surface = false);
     godot::PackedInt32Array get_terrain_tile_indices(int side, int stitch_mask) const;
     godot::Dictionary commit_terrain_tiles(const godot::PackedInt32Array &faces, const godot::PackedInt32Array &levels,
                                            const godot::PackedInt32Array &txs, const godot::PackedInt32Array &tys);

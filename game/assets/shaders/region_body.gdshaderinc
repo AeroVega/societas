@@ -178,7 +178,14 @@ void fragment() {
 		float parcels = 0.0;
 		if (society_on > 0.0 && (v_society.g > 0.004 || v_pop_density > 0.62)) parcels = working_land(up);
 		vec4 worked = v_society;
-		worked.g *= parcels * known_detail;
+		float grade = length(cross(macro_nw, up));
+		float grow = 1.0;
+		if (world_surface) {
+			grow = 1.0 - smoothstep(0.055, 0.19, grade);
+			grow *= 1.0 - smoothstep(0.34, 0.83, v_society.a) * 0.6;
+			grow *= 1.0 - smoothstep(0.20, 0.77, river.bank);
+		}
+		worked.g *= parcels * known_detail * grow;
 		float canopy_left = 1.0 - woodland_clearance(v_society.g, v_pop_density, parcels);
 		vec2 forest = vec2(smoothstep(0.06, 0.88, v_tree_density) * canopy_left,
 			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on);
@@ -239,17 +246,28 @@ void fragment() {
 			float show = smoothstep(0.18, 0.76, v_stain.a) * land * (1.0 - ice);
 			col = mix(col, pigment * (0.7 + 0.5 * grain.b), show * patch * 0.82);
 		}
+		if (world_surface) {
+			float steep = smoothstep(0.14, 0.48, grade);
+			float strata = sin(0.12 * v_elev + 4.0 * value_noise(up * 1400.0));
+			vec3 rock = mix(vec3(0.133, 0.089, 0.058), ground_rock(gm, vec3(0.225, 0.151, 0.097)), 0.24);
+			vec3 slope = mix(col * vec3(0.78, 0.91, 0.82), rock * (0.92 + 0.09 * strata), steep);
+			float lip = smoothstep(0.06, 0.22, grade) * river.bank;
+			slope = mix(slope, vec3(0.24, 0.142, 0.072) * (0.96 + 0.08 * strata), lip);
+			col = mix(col, slope, land * (1.0 - smoothstep(0.17, 0.85, ice)));
+			final_nw = normalize(mix(final_nw, macro_nw, steep * 0.68));
+		}
 		float pixel_km = max(0.0001, length(fwidth(up)) * radius_m * 0.0005);
 		if (society_on > 0.0 && known_detail > 0.001 && land > 0.0 && (v_society.g > 0.0 || v_herds > 0.0)) {
 			float show = land * known_detail * (1.0 - smoothstep(0.02, 0.4, ice)) * (1.0 - river.bank);
-			col = mix(col, farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z), show);
+			col = mix(col, farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z), show * grow);
 		}
 		if (river.coverage > 0.0) {
-			col = mix(col, river.colour, river.coverage);
+			float chart = world_surface ? smoothstep(240.0, 980.0, cam_d_km) : 0.0;
+			col = mix(col, river.colour, river.coverage * (1.0 - chart));
 			float wet = river.coverage * river.wet;
 			final_nw = normalize(mix(final_nw, up, wet * 0.9));
-			rough = mix(rough, 0.60, wet);
-			spec = mix(spec, 0.24, wet);
+			rough = mix(rough, world_surface ? 0.76 : 0.60, wet);
+			spec = mix(spec, world_surface ? 0.082 : 0.24, wet);
 		}
 
 		// Grain, clumps of grass and exposed earth at walking scale.
@@ -268,6 +286,12 @@ void fragment() {
 		}
 #endif
 
+		if (world_surface) {
+			col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
+			float veil = (1.0 - exp(-cam_d_km / 22.0)) * (1.0 - smoothstep(0.003, 0.055, view_dist));
+			emit += vec3(0.058, 0.095, 0.142) * veil * smoothstep(0.02, 0.46, dot(up, sun_dir)) * pbr_mode;
+			col *= 1.0 - veil * 0.24;
+		}
 		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
 		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend);
 		if (aerial > 0.001) {

@@ -205,6 +205,7 @@ struct RiverMaskMirror {
         godot::Vector3 b;
         float half_km = 0.0f;
         int32_t reach = -1;
+        float start_m = 0, end_m = 0;
     };
 
     int64_t serial = 0;
@@ -238,6 +239,7 @@ struct RiverMaskMirror {
         float dist = static_cast<float>(kFar);
         godot::Vector3 away;
         godot::Vector3 middle;
+        double bed_m = 0;
         float half_km = 0.0f;
         int32_t reach = -1;
     };
