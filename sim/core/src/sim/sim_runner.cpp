@@ -79,6 +79,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_h_key = reuse->texture_h_key;
         s->texture_known.swap(reuse->texture_known);
         s->texture_known_key = reuse->texture_known_key;
+        s->texture_lake.swap(reuse->texture_lake);
+        s->texture_lake_key = reuse->texture_lake_key;
         s->terrain_mask = std::move(reuse->terrain_mask);
         s->terrain_tiles = std::move(reuse->terrain_tiles);
         s->terrain_grid_generation = reuse->terrain_grid_generation;
@@ -749,9 +751,65 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                 s->texture_known_key = kn_key;
             }
         }
+        // Build the lake & inland sea GPU texture (RGBAH) whenever drainage changes.
+        const Drainage &drain = sim.society_world().drainage();
+        const uint64_t lake_key = drain.built() ? (drain.fingerprint() | 1u) : 0u;
+        if (lake_key == 0u) {
+            s->texture_lake.clear();
+            s->texture_lake_key = 0;
+        } else if (lake_key != s->texture_lake_key || s->texture_lake.size() != texels * 4) {
+            if (prev && prev->texture_lake_key == lake_key && prev->texture_lake.size() == texels * 4) {
+                s->texture_lake = prev->texture_lake;
+                s->texture_lake_key = lake_key;
+            } else {
+                const HexGrid &g = *s->grid;
+                const int n_cells = g.cell_count();
+                s->texture_lake.assign(texels * 4, 0);
+                auto put_lake = [&](int c, float surf, float sal, float log_area, float pres) {
+                    uint16_t *p = &s->texture_lake[static_cast<size_t>(c) * 4];
+                    p[0] = float_to_half(surf);
+                    p[1] = float_to_half(sal);
+                    p[2] = float_to_half(log_area);
+                    p[3] = float_to_half(pres);
+                };
+                for (int c = 0; c < n_cells && static_cast<size_t>(c) < texels; ++c) {
+                    if (drain.lake[c]) {
+                        const WaterBody *wb = drain.water_body_at(c);
+                        const float surf = wb ? static_cast<float>(wb->surface_m) : drain.filled_m[c];
+                        const float sal = wb ? static_cast<float>(wb->salinity) : 0.0f;
+                        const float la = static_cast<float>(std::log10(std::max(1.0, wb ? wb->area_km2 : 1000.0)));
+                        put_lake(c, surf, sal, la, 1.0f);
+                    } else if (c < static_cast<int>(drain.salt_pan.size()) && drain.salt_pan[c]) {
+                        const WaterBody *wb = drain.water_body_at(c);
+                        const float la = static_cast<float>(std::log10(std::max(1.0, wb ? wb->area_km2 : 500.0)));
+                        put_lake(c, s->elevation[c], 1.0f, la, 0.25f);
+                    } else {
+                        // Carry an adjacent standing-water lake's flat surface level onto
+                        // dry bank/island cells (elev >= surface_m) so triangles crossing
+                        // the shore clip cleanly against the rising terrain slope.
+                        const float h = s->elevation[c];
+                        const WaterBody *best_wb = nullptr;
+                        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
+                            const int k = g.neighbor(e);
+                            if (!drain.lake[k]) continue;
+                            const WaterBody *wb = drain.water_body_at(k);
+                            if (!wb || h < static_cast<float>(wb->surface_m)) continue;
+                            if (!best_wb || wb->area_km2 > best_wb->area_km2) best_wb = wb;
+                        }
+                        if (best_wb) {
+                            const float la = static_cast<float>(std::log10(std::max(1.0, best_wb->area_km2)));
+                            put_lake(c, static_cast<float>(best_wb->surface_m), static_cast<float>(best_wb->salinity), la, 0.0f);
+                        }
+                    }
+                }
+                s->texture_lake_key = lake_key;
+            }
+        }
     } else {
         s->texture_known.clear();
         s->texture_known_key = 0;
+        s->texture_lake.clear();
+        s->texture_lake_key = 0;
         s->terrain_tiles.reset();
         s->terrain_mask.reset();
     }

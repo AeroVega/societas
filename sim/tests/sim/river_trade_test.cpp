@@ -627,3 +627,47 @@ TEST_CASE("a granary voice ends when the village stops using the practice") {
     CHECK_FALSE(v.society.recurring_voices[0].active);
     CHECK(v.society.record.back().cause == "The village no longer uses raised granaries.");
 }
+
+TEST_CASE("large lakes grant shore harbor status and allow sailing across water regardless of salinity") {
+    Land l;
+    const auto &g = l.grid;
+    for (int c = 0; c < g->cell_count(); ++c) {
+        if (!l.on_land(c)) continue;
+        const double km = angle_between(g->center(c), l.home) * Land::R;
+        l.elev[c] = 600.0f;
+        l.temp[c] = 12.0f;
+        l.rain[c] = 1500.0f;
+        if (km < 380.0) l.elev[c] = static_cast<float>(600.0 - 500.0 * (1.0 - km / 380.0));
+    }
+    SocietyWorld w;
+    l.world(w);
+    const Drainage &d = w.drainage();
+    int lake_cell = -1, shore_cell = -1;
+    for (int c = 0; c < g->cell_count(); ++c) {
+        if (!d.large_lake(c)) continue;
+        for (int e = g->neighbor_begin(c); e < g->neighbor_end(c); ++e) {
+            const int k = g->neighbor(e);
+            if (d.land[k] && !d.lake[k]) {
+                lake_cell = c;
+                shore_cell = k;
+                break;
+            }
+        }
+        if (shore_cell >= 0) break;
+    }
+    REQUIRE(lake_cell >= 0);
+    REQUIRE(shore_cell >= 0);
+    const LandYield ly = w.land(shore_cell);
+    CHECK(ly.lake_shore);
+    CHECK(ly.large_lake_shore);
+    // Freshwater Great Lake shore should NOT be a salt source.
+    CHECK(!d.salt_lake(lake_cell));
+    CHECK(!ly.salt);
+    // Without sailing, crossing into the large lake is blocked; with sailing, it uses open-water sail cost.
+    int e_to_lake = -1;
+    for (int e = g->neighbor_begin(shore_cell); e < g->neighbor_end(shore_cell); ++e)
+        if (g->neighbor(e) == lake_cell) e_to_lake = e;
+    REQUIRE(e_to_lake >= 0);
+    CHECK(std::isinf(w.trade_step(shore_cell, e_to_lake, false)));
+    CHECK(std::isfinite(w.trade_step(shore_cell, e_to_lake, true)));
+}

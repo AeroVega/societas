@@ -251,8 +251,8 @@ int32_t resolve_port_group(const Society &s, const HexGrid &grid, int32_t dry_ce
     return best ? best->id : fallback_group;
 }
 
-void route_port_cells(const Route &r, const std::vector<float> &elevation, double sea_m, int32_t &embark_cell,
-                      int32_t &land_cell) {
+void route_port_cells_with_drainage(const Route &r, const std::vector<float> &elevation, double sea_m,
+                                    int32_t &embark_cell, int32_t &land_cell, const Drainage *drainage) {
     embark_cell = -1;
     land_cell = -1;
     if (!r.by_sea() || r.path.empty()) return;
@@ -261,7 +261,8 @@ void route_port_cells(const Route &r, const std::vector<float> &elevation, doubl
     const int ec = static_cast<int>(elevation.size());
     for (int i = 0; i < n; ++i) {
         const int32_t c = r.path[static_cast<size_t>(i)];
-        if (c >= 0 && c < ec && elevation[c] <= sea_m) {
+        const bool is_water = (c >= 0 && c < ec && elevation[c] <= sea_m) || (drainage && drainage->large_lake(c));
+        if (is_water) {
             if (first < 0) first = i;
             last = i;
         }
@@ -270,6 +271,11 @@ void route_port_cells(const Route &r, const std::vector<float> &elevation, doubl
         embark_cell = r.path[static_cast<size_t>(first - 1)];
         land_cell = r.path[static_cast<size_t>(last + 1)];
     }
+}
+
+void route_port_cells(const Route &r, const std::vector<float> &elevation, double sea_m, int32_t &embark_cell,
+                      int32_t &land_cell) {
+    route_port_cells_with_drainage(r, elevation, sea_m, embark_cell, land_cell, nullptr);
 }
 
 void TradeLink::save(ByteWriter &w) const {
@@ -813,7 +819,14 @@ void append_river_links(Ctx &x, RiverWater &water) {
     for (size_t gi = 0; gi < s.groups.size(); ++gi) {
         const Group &g = s.groups[gi];
         if (g.survival.mobile() || g.merged) continue;  // bands and camps keep no boats on the river, nor an aggregate's villages
-        if (d.river(g.cell) || d.lake[g.cell] ||
+        bool near_lake = false;
+        for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
+            if (d.lake[grid.neighbor(e)] != 0) {
+                near_lake = true;
+                break;
+            }
+        }
+        if (d.river(g.cell) || d.lake[g.cell] || near_lake ||
             std::any_of(d.donors.begin() + d.donor_offsets[g.cell], d.donors.begin() + d.donor_offsets[g.cell + 1],
                         [&](int c) { return d.river(c) || d.lake[c]; })) {
             cell_groups[g.cell].push_back(gi);
@@ -869,9 +882,20 @@ void append_river_links(Ctx &x, RiverWater &water) {
         const int eb = grid.neighbor_begin(cell), ee = grid.neighbor_end(cell);
         for (int e = eb; e < ee; ++e) {
             const int to = grid.neighbor(e);
+            double step = 0.0;
             const int source = d.receiver[cell] == to ? cell : (d.receiver[to] == cell ? to : -1);
-            if (source < 0) continue;
-            const double step = water.days(source);
+            if (source >= 0) {
+                step = water.days(source);
+            } else if ((d.lake[cell] && d.lake[to] && d.lake_id[cell] >= 0 && d.lake_id[cell] == d.lake_id[to]) ||
+                       (d.lake[cell] && !d.lake[to] && cell_groups.count(to)) ||
+                       (!d.lake[cell] && d.lake[to] && cell_groups.count(cell))) {
+                // Direct crossing between neighboring cells of the same lake (or a
+                // lakeside settlement stepping onto/off the lake) bridges river inlets,
+                // outlets, and opposite-shore settlements without following the
+                // priority-flood receiver tree.
+                const double cell_km = std::sqrt(4.0 * kPi / grid.cell_count()) * x.world.radius_km();
+                step = 0.30 * x.world.distance_km(cell, to) / cell_km;
+            }
             if (step <= 0.0 || dist_u + step > kLinkReach) continue;
             auto [it, inserted] = node_of.emplace(to, static_cast<int32_t>(node_cell.size()));
             if (inserted) {
@@ -1915,7 +1939,7 @@ void seasonal_trade(Ctx &x) {
             from.econ.flow.season_sea_out[a.good] += sent;
             to.econ.flow.season_sea_in[a.good] += arrived;
             int32_t embark_cell = -1, land_cell = -1;
-            route_port_cells(*r, x.world.elevation(), x.world.sea(), embark_cell, land_cell);
+            route_port_cells_with_drainage(*r, x.world.elevation(), x.world.sea(), embark_cell, land_cell, &x.world.drainage());
             const int32_t ep = resolve_port_group(s, x.world.grid(), embark_cell, from.id, &by_cell);
             const int32_t lp = resolve_port_group(s, x.world.grid(), land_cell, to.id, &by_cell);
             if (Group *ge = group_of(ep)) ge->econ.flow.port_sea_out[a.good] += sent;
@@ -2162,7 +2186,7 @@ void seasonal_trade(Ctx &x) {
         }
         if (Group *from = group_of(r.from)) from->econ.flow.sea_closed_by_storm = 1;
         int32_t embark_cell = -1, land_cell = -1;
-        route_port_cells(r, x.world.elevation(), x.world.sea(), embark_cell, land_cell);
+        route_port_cells_with_drainage(r, x.world.elevation(), x.world.sea(), embark_cell, land_cell, &x.world.drainage());
         const int32_t ep = resolve_port_group(s, x.world.grid(), embark_cell, r.from, &by_cell);
         const int32_t lp = resolve_port_group(s, x.world.grid(), land_cell, r.to, &by_cell);
         if (Group *ge = group_of(ep)) ge->econ.flow.sea_closed_by_storm = 1;
@@ -2220,14 +2244,16 @@ void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std
     };
     std::map<std::pair<int32_t, int32_t>, Meet> best;
     const double sea = world.sea();
+    const Drainage &drain = world.drainage();
+    auto is_open_water = [&](int c) { return world.elevation()[c] <= sea || drain.large_lake(c); };
     for (const int32_t c : reached) {
         const int32_t oc = world.searched_owner(c);
         for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
             const int k = grid.neighbor(e);
             const int32_t ok = world.searched_owner(k);
             if (ok < 0 || ok <= oc) continue;
-            // The step between two reaches: by sea only for a people who sails.
-            const bool wet = world.elevation()[c] <= sea || world.elevation()[k] <= sea;
+            // The step between two reaches: by water (sea or large lake) only for a people who sails.
+            const bool wet = is_open_water(c) || is_open_water(k);
             if (wet && !sails[oc] && !sails[ok]) continue;
             const double step = world.trade_step(c, e, true);
             const double cost = world.searched_cost(c) + step + world.searched_cost(k);
@@ -2250,7 +2276,7 @@ void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std
             while (e < grid.neighbor_end(c) && grid.neighbor(e) != k) ++e;
             if (e >= grid.neighbor_end(c)) continue;
             const double d = world.trade_step(c, e, true);
-            const bool wet_c = world.elevation()[c] <= sea, wet_k = world.elevation()[k] <= sea;
+            const bool wet_c = is_open_water(c), wet_k = is_open_water(k);
             if (wet_c || wet_k) {
                 l.modes.push_back(TravelMode::Sea);
                 l.sea += d;
@@ -2482,10 +2508,12 @@ void yearly_trade(Ctx &x) {
     for (People &p : s.peoples) {
         if (p.sail_since >= 0.0) continue;
         const Group *port = nullptr;
-        for (const Group &g : s.groups)
-            if (g.people == p.id && world.land(g.cell).coast && g.population >= kMinBoatPeople &&
+        for (const Group &g : s.groups) {
+            const LandYield ly = world.land(g.cell);
+            if (g.people == p.id && (ly.coast || ly.large_lake_shore) && g.population >= kMinBoatPeople &&
                 g.econ.timber_met >= kBoatMet && g.econ.fiber_met >= kBoatMet && (!port || g.population > port->population))
                 port = &g;
+        }
         const bool taught = port && std::any_of(s.lives.begin(), s.lives.end(), [&](const GreatPerson &teacher) {
             const auto age = teacher.age(s.season);
             if (teacher.calling != Society::pilot || age < 16 || age >= GreatPerson::lifetime) return false;

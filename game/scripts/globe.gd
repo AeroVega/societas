@@ -60,6 +60,8 @@ var _tex_f: ImageTexture      # life's arrival, its cover, wet ground (sprint 5)
 var _tex_g: ImageTexture      # Part 2: soil water, fields, crops, floods (sprint 6)
 var _tex_h: ImageTexture      # Part 2: zero-alloc per-hex culture id, secondary id, pop density, flags
 var _tex_known: ImageTexture  # Part 2: per-hex known-land inward ramp (0 unknown, 64..255 known)
+var _tex_lake: ImageTexture   # Part 2: per-hex lake surface (m), salinity, log10(area_km2), presence
+var _lake_key := 0
 var _tile_cover_tex: ImageTexture  # 384x64 R8 active terrain L6 coverage
 var _tile_cover_bytes := PackedByteArray()
 var _tile_cover_on := false
@@ -285,7 +287,7 @@ func add_surface_material(m: ShaderMaterial) -> void:
 	for key in ["overlay", "night_level", "sun_dir", "day_night", "tau_air", "map_light", "flow_time", "season_cos",
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
 			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_radius",
-			"society_on", "culture_tex_on", "known_on", "tile_cover_on"]:
+			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
 			m.set_shader_parameter(key, v)
@@ -299,6 +301,8 @@ func add_surface_material(m: ShaderMaterial) -> void:
 			m.set_shader_parameter("data_h", _tex_h)
 		if _tex_known != null:
 			m.set_shader_parameter("data_known", _tex_known)
+		if _tex_lake != null:
+			m.set_shader_parameter("data_lake", _tex_lake)
 		if _tile_cover_tex != null:
 			m.set_shader_parameter("tile_cover", _tile_cover_tex)
 		m.set_shader_parameter("tex_width", tex["width"])
@@ -540,6 +544,22 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		else:
 			sim.sync_gpu_texture_known(_tex_known)
 		_set_surface("known_on", 1.0)
+	# Lakes & inland seas (Part 2): RGBAH (surface_m, salinity, log10(area_km2), presence).
+	var lk_key: int = sim.get_texture_lake_key()
+	if lk_key == 0:
+		if _lake_key != 0:
+			_set_surface("lake_on", 0.0)
+			_lake_key = 0
+	elif lk_key != _lake_key or _tex_lake == null or _tex_lake.get_size() != Vector2(w, h):
+		_lake_key = lk_key
+		if _tex_lake == null or _tex_lake.get_size() != Vector2(w, h):
+			var img_lk := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_lake())
+			_tex_lake = ImageTexture.create_from_image(img_lk)
+			for m in [_smooth_material, _smooth_solid_material, _cells_material] + _extra:
+				m.set_shader_parameter("data_lake", _tex_lake)
+		else:
+			sim.sync_gpu_texture_lake(_tex_lake)
+		_set_surface("lake_on", 1.0)
 	var params: Dictionary = state.get("params", {})
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)

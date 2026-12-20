@@ -121,6 +121,7 @@ void vertex() {
 		}
 	}
 	float h = CUSTOM0.w;
+	float raw_h = h;
 	sphere_dir = normalize(VERTEX + tile_anchor);
 	v_river_km = rivers_on ? river_local(sphere_dir) : vec2(0.0);
 	// At close range the mesh already has the exact displaced positions, as
@@ -132,7 +133,7 @@ void vertex() {
 	}
 	VERTEX += MODEL_MATRIX[3].xyz;
 	MODELVIEW_MATRIX = VIEW_MATRIX;
-	v_elev = h;
+	v_elev = raw_h;
 	v_smooth = a.r;
 	v_temp = a.g;
 	v_precip = a.b;
@@ -239,6 +240,19 @@ void fragment() {
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
+
+		// Lakes, inland seas, and dry salt pans (zero extra varyings: read directly from v_districts).
+		if (lake_on > 0.0 && land > 0.001) {
+			vec4 lk_best = vec4(0.0);
+			for (int i = 0; i < 3; i++) {
+				vec4 lki = fetch_lake(int(v_districts[i] + 0.5));
+				if (lki.a > lk_best.a || (lki.a == lk_best.a && lki.b > lk_best.b)) lk_best = lki;
+			}
+			if (lk_best.a > 0.02) {
+				apply_lake_surface(up, view_ws, vec2(v_wind_u, v_wind_v), v_air, ice, v_elev, lk_best, land,
+					col, final_nw, rough, spec);
+			}
+		}
 
 		// The banks: a band of wet, darker ground strewn with rounded cobbles,
 		// each lit on its sunward side.

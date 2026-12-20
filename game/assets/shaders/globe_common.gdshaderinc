@@ -12,10 +12,12 @@ uniform sampler2D data_f : filter_nearest, repeat_disable;  // 8 bits: life's ar
 uniform sampler2D data_g : filter_nearest, repeat_disable;  // 8 bits, Part 2: soil water, fields, crop, flood (fetch_g decodes)
 uniform sampler2D data_h : filter_nearest, repeat_disable;  // 8 bits, Part 2: culture id, night lights, pop density, territory flags
 uniform sampler2D data_known : filter_nearest, repeat_disable;  // R8, Part 2: 0 unknown, 64..255 known inward fade
+uniform sampler2D data_lake : filter_nearest, repeat_disable;   // RGBAH, Part 2: surface_m, salinity, log10(area_km2), presence
 uniform sampler2D tile_cover : filter_nearest, repeat_disable;  // 384x64 R8: active streamed L6 tile coverage (6 faces)
 uniform float society_on = 0.0;  // 1 once the society's texture G is there
 uniform float culture_tex_on = 0.0;  // 1 once per-hex culture/population texture H is active
 uniform float known_on = 0.0;  // 1 once data_known is bound
+uniform float lake_on = 0.0;   // 1 once data_lake is bound
 uniform float tile_cover_on = 0.0;  // 1 once tile_cover is active
 // Rings on the land (sprint 6): problems the people face, and where a weather
 // tool's moisture goes downwind. xyz: the centre (unit vector), w: the
@@ -190,6 +192,11 @@ float fetch_herds(int id) {
 //   a: flags byte (bit 0 land_use, bit 1 border, bit 2 contested, bit 3 war)
 vec4 fetch_h(int id) {
 	return texelFetch(data_h, texel(id), 0);
+}
+
+vec4 fetch_lake(int id) {
+	if (lake_on <= 0.0) return vec4(0.0);
+	return texelFetch(data_lake, texel(id), 0);
 }
 
 float fetch_known(int id) {
