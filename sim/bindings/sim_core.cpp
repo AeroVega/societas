@@ -5498,6 +5498,40 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
             wc1[4 * v + 2] = tile.weights[3 * uv + 2];
             wc1[4 * v + 3] = 0.0f;
         }
+        // Ground texture coordinates: metres on the tile's cube face, as the shaders' cube_local_km
+        // measures them, worked out in doubles. Float32 planet space rounds the ground to 0.4 m, too
+        // coarse for detail a few millimetres across. Each tile subtracts whole multiples of
+        // kGroundWrapM near its anchor. Every texture period divides it, so the tiles still match.
+        {
+            constexpr double kGroundWrapM = 4096.0;
+            const auto face_metres = [&](const core::Vec3 &dir, double &x, double &y) {
+                const core::Vec3 c = core::normalize(dir);
+                double d = 1e-4, a = 0.0, b = 0.0;
+                switch (face) {
+                case 0: d = std::max(c.x, 1e-4); a = c.y; b = c.z; break;
+                case 1: d = std::max(-c.x, 1e-4); a = -c.y; b = c.z; break;
+                case 2: d = std::max(c.y, 1e-4); a = -c.x; b = c.z; break;
+                case 3: d = std::max(-c.y, 1e-4); a = c.x; b = c.z; break;
+                case 4: d = std::max(c.z, 1e-4); a = c.x; b = c.y; break;
+                default: d = std::max(-c.z, 1e-4); a = c.x; b = -c.y; break;
+                }
+                x = std::atan(a / d) * R * 1000.0;
+                y = std::atan(b / d) * R * 1000.0;
+            };
+            double ax = 0.0, ay = 0.0;
+            face_metres(core::tile_center_dir(key), ax, ay);
+            const double ox = std::floor(ax / kGroundWrapM) * kGroundWrapM;
+            const double oy = std::floor(ay / kGroundWrapM) * kGroundWrapM;
+            PackedVector2Array uvs;
+            uvs.resize(n);
+            Vector2 *wu = uvs.ptrw();
+            for (int64_t v = 0; v < n; ++v) {
+                double x = 0.0, y = 0.0;
+                face_metres(tile.dirs[static_cast<size_t>(v)], x, y);
+                wu[v] = Vector2(static_cast<real_t>(x - ox), static_cast<real_t>(y - oy));
+            }
+            arrays[Mesh::ARRAY_TEX_UV] = uvs;
+        }
         cached->vertices = vertices;
         cached->exaggeration = exaggeration;
         cached->bounds = AABB(vertices[0], Vector3());

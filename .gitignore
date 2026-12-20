@@ -26,3 +26,6 @@ runtime.partial/
 # Blender backups and the art generator's bytecode
 *.blend1
 __pycache__/
+
+# The surface texture bake's intermediate renders (game/assets/art/src/surface_textures.py)
+game/assets/textures/.work/

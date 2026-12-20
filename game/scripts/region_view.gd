@@ -411,6 +411,8 @@ func _tile_mesh(entry: Dictionary, stitch_mask: int) -> ArrayMesh:
 	data[Mesh.ARRAY_NORMAL] = src[Mesh.ARRAY_NORMAL]
 	data[Mesh.ARRAY_CUSTOM0] = src[Mesh.ARRAY_CUSTOM0]
 	data[Mesh.ARRAY_CUSTOM1] = src[Mesh.ARRAY_CUSTOM1]
+	# The ground's metres on its cube face, for the close surface detail (surface_detail.gdshaderinc).
+	data[Mesh.ARRAY_TEX_UV] = src[Mesh.ARRAY_TEX_UV]
 	data[Mesh.ARRAY_INDEX] = _indices_for(stitch_mask)
 	var flags := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | \
 		(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)

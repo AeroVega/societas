@@ -16,6 +16,9 @@ const SOCIETY := 10
 const SOCIETY_VIEWS := ["Population", "Peoples", "Settlements", "Trade", "Food", "Capabilities", "Beliefs", "Speech", "Conflict", "Crops and herds"]
 const MAX_PLATES := 24
 const CURRENTS := 6
+# Close-range surface detail, twenty layers each (surface_detail.gdshaderinc).
+const SURFACE_ALBEDO := preload("res://assets/textures/surface_albedo.png")
+const SURFACE_NORMAL := preload("res://assets/textures/surface_normal.png")
 const ARROW_LEVEL := 4
 const EXAGGERATION := 30.0
 
@@ -239,6 +242,10 @@ func _build_procedural_noise_textures() -> void:
 
 
 func _bind_procedural_textures(m: ShaderMaterial) -> void:
+	# The close-range surface detail (surface_detail.gdshaderinc), built in Blender by
+	# game/assets/art/src/surface_textures.py; a shader without the uniforms ignores them.
+	m.set_shader_parameter("surface_albedo", SURFACE_ALBEDO)
+	m.set_shader_parameter("surface_normal", SURFACE_NORMAL)
 	m.set_shader_parameter("terrain_noise_tex", _terrain_noise_tex)
 	m.set_shader_parameter("terrain_normal_tex", _terrain_normal_tex)
 	m.set_shader_parameter("water_normal_tex", _water_normal_tex)

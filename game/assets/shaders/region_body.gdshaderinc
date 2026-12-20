@@ -4,6 +4,7 @@
 #include "res://assets/shaders/globe_common.gdshaderinc"
 #include "res://assets/shaders/planet_surface.gdshaderinc"
 #include "res://assets/shaders/river_water.gdshaderinc"
+#include "res://assets/shaders/surface_detail.gdshaderinc"
 
 uniform float tree_density[16];
 uniform float mesh_exaggeration;
@@ -47,10 +48,12 @@ varying vec4 v_ground2;    // kinds 8-10, volcanic influence
 uniform sampler2D people_look : source_color, filter_nearest, repeat_disable;  // people_look.gd: bands of 10 rows (wall, roof, ..., style)
 uniform float people_on = 0.0;
 varying flat vec3 v_districts;
-varying vec3 v_misc;      // tree density, herding camps (texture G), slope (m per km)
+// (w: the ground's east metres for surface_detail, and v_normal.w its north metres: the mesh's UV,
+// worked out in doubles per tile; two spare components, the shader is at the varying limit)
+varying vec4 v_misc;      // tree density, herding camps (texture G), slope (m per km)
 #define v_tree_density v_misc.x
 #define v_herds v_misc.y
-varying vec3 v_normal;
+varying vec4 v_normal;
 varying vec3 sphere_dir;
 
 #include "res://assets/shaders/farmland.gdshaderinc"
@@ -149,8 +152,8 @@ void vertex() {
 	v_ground1 = g1;
 	v_ground2 = g2;
 #endif
-	v_misc = vec3(trees, herds, slope);
-	v_normal = NORMAL;
+	v_misc = vec4(trees, herds, slope, UV.x);
+	v_normal = vec4(NORMAL, UV.y);
 }
 
 void fragment() {
@@ -167,7 +170,7 @@ void fragment() {
 	float peak_t = v_annual_t - 6.5e-3 * max(v_elev - v_smooth, 0.0);
 	ice = max(ice, land * smoothstep(0.0, -6.0, peak_t));
 
-	vec3 macro_nw = normalize(mix(up, normalize(v_normal), land));
+	vec3 macro_nw = normalize(mix(up, normalize(v_normal.xyz), land));
 	vec3 view_ws = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 	float pbr_mode = day_night * float(overlay == 0);
 
@@ -282,6 +285,7 @@ void fragment() {
 			float show = land * known_detail * (1.0 - smoothstep(0.02, 0.4, ice)) * (1.0 - river.bank);
 			col = mix(col, farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z), show * grow);
 		}
+		float track_wear = 0.0;
 		if (world_surface && approach_count > 1 && cam_d_km < 10.0 && known_detail > 0.0) {
 			float d = distance_to_track(up);
 			float aa = max(0.5, pixel_km * 1000.0);
@@ -290,6 +294,7 @@ void fragment() {
 			vec3 earth = mix(vec3(0.16, 0.094, 0.048), vec3(0.36, 0.23, 0.105) * (0.84 + 0.31 * brush), wear);
 			float edge = 1.0 - smoothstep(3.0 - aa, 5.3 + aa, d);
 			col = mix(col, earth, edge * land * known_detail * (1.0 - smoothstep(2.5, 10.0, cam_d_km)));
+			track_wear = edge * known_detail;
 		}
 		if (river.coverage > 0.0) {
 			float chart = world_surface ? smoothstep(240.0, 980.0, cam_d_km) : 0.0;
@@ -330,6 +335,51 @@ void fragment() {
 			float grain = (tuft.r - 0.5) * 0.65 + (dust.b - 0.5) * 0.36;
 			float weight = land * (1.0 - smoothstep(0.8, 7.0, cam_d_km)) * (1.0 - river.coverage);
 			col *= 1.0 + (grain - 0.12) * weight;
+		}
+#endif
+
+		// Close-range surface detail (surface_detail.gdshaderinc): grass blades, clods, pebbles, cracked
+		// mud, leaf litter and rock, modelled in Blender, chosen from what the ground already shows
+		// here. It only modulates that colour, so the biome, season and fields still decide it.
+#ifndef PLAIN_GROUND
+		vec2 ground_m = vec2(v_misc.w, v_normal.w);
+		vec2 gm_dx = dFdx(ground_m);
+		vec2 gm_dy = dFdy(ground_m);
+		vec3 pos_dx = dFdx(VERTEX);
+		vec3 pos_dy = dFdy(VERTEX);
+		float sd_on = sd_fade(max(length(gm_dx), length(gm_dy))) * land * (1.0 - river.coverage);
+		if (sd_on > 0.001) {
+			vec4 cover = surf.cover;
+			float open_ground = 1.0 - cover.x;
+			float lush = smoothstep(300.0, 900.0, v_rain) * smoothstep(-2.0, 8.0, v_annual_t);
+			float under_trees = clamp(forest.x * 1.3, 0.0, 1.0);
+			float kinds = dot(gm.k0 + gm.k1 + gm.k2, vec4(1.0));
+			float rock_kind = gm.k1.x + gm.k1.y + gm.k1.z + gm.k1.w;
+			float steep = max(cover.z, world_surface ? smoothstep(0.14, 0.48, grade) : 0.0);
+			float tilled = clamp(worked.g * 1.5, 0.0, 1.0);
+			float bare_bank = river.bank * open_ground;  // grass on a bank keeps its own texture
+			vec4 w0 = vec4(
+				cover.x * lush * (1.0 - under_trees),                                   // grass
+				cover.x * (1.0 - lush) * (1.0 - under_trees) + 0.4 * tilled,             // dry grass, stubble
+				open_ground * (gm.k0.x + max(1.0 - kinds, 0.0)) + 0.6 * tilled + 1.5 * track_wear,  // soil
+				open_ground * (gm.k0.z + gm.k0.w) + cover.w * (1.0 - gm.k2.z));          // sand
+			vec4 w1 = vec4(
+				max(steep, open_ground * rock_kind),                                      // rock
+				open_ground * (gm.k2.z + 0.7 * gm.k2.x) + cover.w * gm.k2.z + 0.45 * bare_bank,  // gravel
+				open_ground * (0.8 * gm.k2.y + 0.5 * gm.k0.y) + 0.7 * bare_bank,           // mud
+				0.0);
+			vec2 w2 = vec2(cover.x * under_trees, cover.x * gm.k0.y * 0.8);              // litter, moss
+			float bare_snow = 1.0 - cover.y;
+			w0 *= bare_snow;
+			w1 *= bare_snow;
+			w2 *= bare_snow;
+			w1.w = cover.y;
+			SurfaceDetail sd = ground_detail(ground_m, gm_dx, gm_dy, w0, w1, w2);
+			col *= mix(vec3(1.0), sd.tint * mix(1.0, sd.ao, 0.5), sd_on);
+			rough = mix(rough, sd.rough, 0.5 * sd_on);
+			vec3 n_view = normalize((VIEW_MATRIX * vec4(final_nw, 0.0)).xyz);
+			vec3 bent = sd_perturb_view(n_view, pos_dx, pos_dy, gm_dx, gm_dy, sd.slope * sd_on);
+			final_nw = normalize((INV_VIEW_MATRIX * vec4(bent, 0.0)).xyz);
 		}
 #endif
 
