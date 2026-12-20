@@ -16,7 +16,7 @@ float farm_noise(vec2 q, float s) {
 	return texture(terrain_noise_tex, q * 0.18 + vec2(s * 0.37, s * 0.71)).r;
 }
 
-vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float rain, float slope) {
+vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float rain, float slope, float aerial_weight) {
 	float radius = radius_m * 0.001;
 	int slot = 0;
 	int id = 0;
@@ -167,6 +167,18 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		colour = mix(colour, ground, 0.22 + 0.29 * variety);
 	}
 	float side = min(margins.x, margins.y);
+	if (aerial_weight > 0.0) {
+		// Resolve shorter plots within long holdings and broken hedgerows
+		// along the headlands. Keep the crop, harvest and irrigation layout.
+		float plots = 2.0 + floor(3.0 * pick);
+		float strip = along * plots;
+		float plot = hash12(key + floor(fract(along) * plots) * 1.71);
+		float divide = abs(fract(strip + 0.5) - 0.5) * run / plots;
+		float margin = min(side, divide);
+		float hedge = farm_line(margin, 0.007, px) * smoothstep(0.31, 0.63, farm_noise(q * 9.0, seed));
+		vec3 tilled = colour * mix(0.69, 1.19, plot);
+		colour = mix(colour, mix(tilled, vec3(0.031, 0.055, 0.017), hedge), aerial_weight * (1.0 - distant));
+	}
 	float detail = 1.0 - distant;
 	if (detail > 0.0) {
 		// Ridges and furrows, crowns in the orchard, cut straw in stooks.

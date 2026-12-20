@@ -3,6 +3,10 @@
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
 #include "res://assets/shaders/planet_surface.gdshaderinc"
+uniform bool aerial_detail = false;
+#ifndef PLAIN_GROUND
+#include "res://assets/shaders/aerial_land.gdshaderinc"
+#endif
 #include "res://assets/shaders/river_water.gdshaderinc"
 #include "res://assets/shaders/surface_detail.gdshaderinc"
 
@@ -156,7 +160,10 @@ void vertex() {
 	v_normal = vec4(NORMAL, UV.y);
 }
 
+varying float aerial_blend;
+
 void fragment() {
+	aerial_blend = 0.0;
 	vec3 up = normalize(sphere_dir);
 	// Terrain streams over all land whether or not it is known; v_known only washes unknown land.
 #ifndef NO_REGION_CUT
@@ -189,12 +196,16 @@ void fragment() {
 		river.wet = 0.0;
 		river.colour = vec3(0.0);
 		river.bank = 0.0;
+		river.fringe = 0.0;
 		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.0002, 1.0);   // half a pixel, km
 		if (rivers_on && above > -50.0) {
 			river = river_surface(v_river_km, river_aa, above, land, v_misc.z);
 		}
 		float view_dist = length(VERTEX);
 		float cam_d_km = view_dist * radius_m * 0.001;
+		if (world_surface && aerial_detail) {
+			aerial_blend = smoothstep(0.9, 3.2, cam_d_km) * (1.0 - smoothstep(38.0, 105.0, cam_d_km));
+		}
 		// The terrain's own forest and stones take over past the instanced
 		// trees' and boulders' far edge (scenery_view sets the handoffs).
 		float parcels = 0.0;
@@ -283,7 +294,7 @@ void fragment() {
 		float pixel_km = max(0.0001, length(fwidth(up)) * radius_m * 0.0005);
 		if (society_on > 0.0 && known_detail > 0.001 && land > 0.0 && (v_society.g > 0.0 || v_herds > 0.0)) {
 			float show = land * known_detail * (1.0 - smoothstep(0.02, 0.4, ice)) * (1.0 - river.bank);
-			col = mix(col, farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z), show * grow);
+			col = mix(col, farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z, aerial_blend), show * grow);
 		}
 		float track_wear = 0.0;
 		if (world_surface && approach_count > 1 && cam_d_km < 10.0 && known_detail > 0.0) {
@@ -303,6 +314,14 @@ void fragment() {
 				// Cooler reflected sky and a quieter band of shallow water.
 				float shallows = smoothstep(0.18, 0.38, water.g);
 				water = mix(water, vec3(0.023, 0.117, 0.132), 0.26 + 0.35 * shallows);
+				if (aerial_blend > 0.0 && river.wet > 0.0) {
+					vec3 sky = sample_ocean_sky(reflect(-view_ws, up), up, sun_dir, v_air.x, v_air.y);
+					float grazing = pow(1.0 - clamp(dot(view_ws, up), 0.0, 1.0), 4.0);
+					vec3 channel = mix(water * 0.36, vec3(0.048, 0.075, 0.058), 0.58);
+					float glint = smoothstep(0.24, 0.72, texture(terrain_noise_tex, v_river_km * 1.7).r);
+					vec3 reflected = mix(channel, sky, 0.08 + (0.21 + 0.32 * glint) * grazing);
+					water = mix(water, reflected * (1.0 - 0.66 * river.fringe), aerial_blend);
+				}
 			}
 			// At metre scale the sun cascades can lose the narrow deck.
 			// Project its actual span onto the channel under the current sun.
@@ -347,6 +366,12 @@ void fragment() {
 		vec2 gm_dy = dFdy(ground_m);
 		vec3 pos_dx = dFdx(VERTEX);
 		vec3 pos_dy = dFdy(VERTEX);
+		if (aerial_blend > 0.0) {
+			float ground = land * max(1.0 - river.coverage, river.fringe) * (1.0 - smoothstep(0.05, 0.65, ice));
+			aerial_land(up, macro_nw, mat3(INV_VIEW_MATRIX) * pos_dx * radius_m,
+				mat3(INV_VIEW_MATRIX) * pos_dy * radius_m, grade, river.fringe, surf.cover.x,
+				v_tree_density, clamp(worked.g * 2.0, 0.0, 1.0), aerial_blend * ground, col, final_nw);
+		}
 		float sd_on = sd_fade(max(length(gm_dx), length(gm_dy))) * land * (1.0 - river.coverage);
 		if (sd_on > 0.001) {
 			vec4 cover = surf.cover;
@@ -386,7 +411,10 @@ void fragment() {
 		if (world_surface) {
 			col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
 			float veil = (1.0 - exp(-cam_d_km / 22.0)) * (1.0 - smoothstep(0.003, 0.055, view_dist));
-			emit += vec3(0.058, 0.095, 0.142) * veil * smoothstep(0.02, 0.46, dot(up, sun_dir)) * pbr_mode;
+			float forward = pow(max(0.0, dot(-view_ws, sun_dir)), 6.0);
+			vec3 air = mix(vec3(0.058, 0.095, 0.142), vec3(0.046, 0.069, 0.097)
+				+ vec3(0.24, 0.156, 0.082) * forward, aerial_blend);
+			emit += air * veil * smoothstep(0.02, 0.46, dot(up, sun_dir)) * pbr_mode;
 			col *= 1.0 - veil * 0.24;
 		}
 		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
@@ -440,8 +468,13 @@ void fragment() {
 }
 
 void light() {
+	vec3 glint = vec3(0.0);
 	apply_planet_directional_light(
 		normalize(sphere_dir), v_air.xy, NORMAL, VIEW, LIGHT, LIGHT_COLOR, ATTENUATION,
-		ROUGHNESS, SPECULAR_AMOUNT, DIFFUSE_LIGHT, SPECULAR_LIGHT
+		ROUGHNESS, SPECULAR_AMOUNT, DIFFUSE_LIGHT, glint
 	);
+	// Rough terrain scatters grazing highlights across the canopy. Keep
+	// the broad reflection from washing out the slopes facing the sun.
+	float scatter = aerial_blend * smoothstep(0.48, 0.88, ROUGHNESS);
+	SPECULAR_LIGHT += glint * (1.0 - 0.76 * scatter);
 }

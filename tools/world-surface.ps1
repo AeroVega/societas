@@ -54,5 +54,15 @@ if ($Mode -eq "Pace") {
     $flags += @("--surface-replay=$output", "--crossing=$Crossing", "--mode=$($Mode.ToLowerInvariant())")
     Write-Host "Replay output in $output"
 }
+$capture = $Mode -in @("Stills", "Detail", "Overlays", "Clip")
+if ($capture) {
+    New-Item -ItemType Directory -Force -Path $output | Out-Null
+    $log = Join-Path $output "godot.log"
+    $engine += @("--log-file", $log)
+}
 & $godot @engine -- @flags
-exit $LASTEXITCODE
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+# Godot can render a fallback material and still exit successfully.
+if ($capture -and (Select-String -LiteralPath $log -Pattern "SHADER ERROR:|Shader compilation failed" -Quiet)) {
+    throw "Shader compilation failed during $Mode. See $log"
+}
