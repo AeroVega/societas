@@ -33,7 +33,9 @@ struct RiverSurface {
 // is widened to a cartographic line about 2 px across, so the map still reads
 // from far out; the quadrature sum hands over to the true width as the camera
 // descends, with no step.
-float river_drawn_half(float true_half, float aa) {
+float river_drawn_half(float widest, float radius_change, float t, float aa) {
+	// The bounds use the larger endpoint. The signed change runs downstream.
+	float true_half = widest - max(radius_change, 0.0) + t * radius_change;
 	// The line weighs more for a bigger river (about 2 px for a stream, 5 px for a great river), so
 	// the map keeps its hierarchy.
 	float line = aa * (1.5 + 0.3 * clamp(log2(true_half / 0.015), 0.0, 5.0));
@@ -78,7 +80,8 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	float stream = 0.0;
 	vec2 state = vec2(0.0);
 	for (int i = 0; i < count; i++) {
-		int index = int(texelFetch(river_segments, river_texel(int(range.x) + i), 0).r);
+		vec2 entry = texelFetch(river_segments, river_texel(int(range.x) + i), 0).rg;
+		int index = int(entry.x);
 		vec4 bounds = texelFetch(river_segments, river_texel(index), 0);
 		vec4 style = texelFetch(river_segments, river_texel(index + 1), 0);
 		float max_r = style.x + 4.0 * aa + 0.002;
@@ -90,7 +93,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		vec2 delta = km - (bounds.xy + t * axis);
 		float d2 = dot(delta, delta);
 		if (d2 > max_r * max_r) continue;
-		float drawn = river_drawn_half(style.x, aa);
+		float drawn = river_drawn_half(style.x, entry.y, t, aa);
 		float d = sqrt(d2) - drawn;
 		if (d < best && d <= aa) {
 			vec2 reach = texelFetch(river_reach_data, river_texel(int(style.y)), 0).rg;
@@ -171,7 +174,8 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	float reach_km = 1.0;
 	vec2 state = vec2(0.0);
 	for (int i = 0; i < count; i++) {
-		int index = int(texelFetch(river_segments, river_texel(int(range.x) + i), 0).r);
+		vec2 entry = texelFetch(river_segments, river_texel(int(range.x) + i), 0).rg;
+		int index = int(entry.x);
 		vec4 bounds = texelFetch(river_segments, river_texel(index), 0);
 		vec4 style = texelFetch(river_segments, river_texel(index + 1), 0);
 		float max_r = 1.45 * style.x + 5.35 * aa + 0.005 + belt;
@@ -183,7 +187,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		vec2 delta = km - (bounds.xy + t * axis);
 		float d2 = dot(delta, delta);
 		if (d2 > max_r * max_r) continue;
-		float drawn = river_drawn_half(style.x, aa);
+		float drawn = river_drawn_half(style.x, entry.y, t, aa);
 		float d = sqrt(d2) - drawn;
 		if (d < best && d <= aa + river_bank_width(drawn) + belt) {
 			vec2 reach = texelFetch(river_reach_data, river_texel(int(style.y)), 0).rg;
@@ -211,7 +215,10 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		// A broken gallery of trees can spread farther out onto the floodplain.
 		vec3 grove = texture(terrain_noise_tex, km * 0.68).rgb;
 		float spread = min(belt, width * 4.2) * smoothstep(0.32, 0.72, grove.r);
-		float overhang = min(width * 0.46, 0.024) * smoothstep(0.32, 0.65, grove.b);
+		// At close range resolve individual crowns instead of projecting a
+		// whole clump out over the water. Never cover a narrow channel.
+		float crown = mix(0.004, 0.016, smoothstep(0.001, 0.005, aa));
+		float overhang = min(width * 0.32, crown) * smoothstep(0.32, 0.65, grove.b);
 		river.fringe = (1.0 - smoothstep(0.25 * spread, bank_w + spread, best))
 			* smoothstep(-overhang - aa, aa - overhang, best) * coast * land;
 	}

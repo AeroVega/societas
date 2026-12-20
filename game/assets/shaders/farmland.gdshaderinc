@@ -175,7 +175,8 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		float plot = hash12(key + floor(fract(along) * plots) * 1.71);
 		float divide = abs(fract(strip + 0.5) - 0.5) * run / plots;
 		float margin = min(side, divide);
-		float hedge = farm_line(margin, 0.007, px) * smoothstep(0.31, 0.63, farm_noise(q * 9.0, seed));
+		float hedge_width = mix(0.0018, 0.006, smoothstep(0.001, 0.006, px));
+		float hedge = farm_line(margin, hedge_width, px) * smoothstep(0.31, 0.63, farm_noise(q * 9.0, seed));
 		vec3 tilled = colour * mix(0.69, 1.19, plot);
 		colour = mix(colour, mix(tilled, vec3(0.031, 0.055, 0.017), hedge), aerial_weight * (1.0 - distant));
 	}

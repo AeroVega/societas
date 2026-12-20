@@ -203,9 +203,8 @@ void fragment() {
 		}
 		float view_dist = length(VERTEX);
 		float cam_d_km = view_dist * radius_m * 0.001;
-		if (world_surface && aerial_detail) {
-			aerial_blend = smoothstep(0.9, 3.2, cam_d_km) * (1.0 - smoothstep(38.0, 105.0, cam_d_km));
-		}
+		float valley = world_surface && aerial_detail ? 1.0 - smoothstep(38.0, 105.0, cam_d_km) : 0.0;
+		aerial_blend = smoothstep(0.18, 0.94, cam_d_km) * valley;
 		// The terrain's own forest and stones take over past the instanced
 		// trees' and boulders' far edge (scenery_view sets the handoffs).
 		float parcels = 0.0;
@@ -288,6 +287,11 @@ void fragment() {
 			float reeds = texture(terrain_noise_tex, v_river_km * 12.0).g;
 			slope *= 1.0 - river.bank * (0.16 + 0.28 * reeds);
 			slope = mix(slope, vec3(0.24, 0.142, 0.072) * (0.50 + 0.42 * reeds + 0.08 * strata), lip);
+			if (valley > 0.0 && lip > 0.0) {
+				float grass = smoothstep(0.24, 0.69, reeds) * smoothstep(0.03, 0.28, surf.cover.x);
+				vec3 verge = mix(vec3(0.105, 0.073, 0.045), vec3(0.077, 0.099, 0.029), grass);
+				slope = mix(slope, verge * (0.64 + 0.62 * reeds), lip * valley);
+			}
 			col = mix(col, slope, land * (1.0 - smoothstep(0.17, 0.85, ice)));
 			final_nw = normalize(mix(final_nw, macro_nw, steep * 0.68));
 		}
@@ -310,17 +314,28 @@ void fragment() {
 		if (river.coverage > 0.0) {
 			float chart = world_surface ? smoothstep(240.0, 980.0, cam_d_km) : 0.0;
 			vec3 water = river.colour;
+			vec3 water_n = up;
 			if (world_surface) {
 				// Cooler reflected sky and a quieter band of shallow water.
 				float shallows = smoothstep(0.18, 0.38, water.g);
 				water = mix(water, vec3(0.023, 0.117, 0.132), 0.26 + 0.35 * shallows);
-				if (aerial_blend > 0.0 && river.wet > 0.0) {
-					vec3 sky = sample_ocean_sky(reflect(-view_ws, up), up, sun_dir, v_air.x, v_air.y);
-					float grazing = pow(1.0 - clamp(dot(view_ws, up), 0.0, 1.0), 4.0);
-					vec3 channel = mix(water * 0.36, vec3(0.048, 0.075, 0.058), 0.58);
+				if (valley > 0.0 && river.wet > 0.0) {
+					// Use the same sky at the bridge and in the distance. The
+					// mipmapped ripples disappear as their footprint shrinks.
+					if (cam_d_km < 2.0) {
+						vec2 drift = vec2(0.008, 0.017) * river_flow_time;
+						vec2 river_ripple = texture(water_normal_tex, v_river_km * 37.0 + drift).rg - 0.5;
+						river_ripple += texture(water_normal_tex, v_river_km * 83.0 - drift.yx).rg - 0.5;
+						water_n = normalize(up + (river_east * river_ripple.x + river_north * river_ripple.y)
+							* 0.48 * (1.0 - smoothstep(0.7, 2.0, cam_d_km)));
+					}
+					vec3 sky = sample_ocean_sky(reflect(-view_ws, water_n), up, sun_dir, v_air.x, v_air.y);
+					float grazing = pow(1.0 - clamp(dot(view_ws, water_n), 0.0, 1.0), 4.0);
+					vec3 channel = mix(water * vec3(0.52, 0.36, 0.41), vec3(0.048, 0.075, 0.058), 0.46);
 					float glint = smoothstep(0.24, 0.72, texture(terrain_noise_tex, v_river_km * 1.7).r);
 					vec3 reflected = mix(channel, sky, 0.08 + (0.21 + 0.32 * glint) * grazing);
-					water = mix(water, reflected * (1.0 - 0.66 * river.fringe), aerial_blend);
+					// Only cast the canopy's shade while its crowns are visible.
+					water = mix(water, reflected * (1.0 - 0.58 * river.fringe * aerial_blend), valley);
 				}
 			}
 			// At metre scale the sun cascades can lose the narrow deck.
@@ -336,7 +351,7 @@ void fragment() {
 			}
 			col = mix(col, water, river.coverage * (1.0 - chart));
 			float wet = river.coverage * river.wet;
-			final_nw = normalize(mix(final_nw, up, wet * 0.9));
+			final_nw = normalize(mix(final_nw, water_n, wet * (0.9 + 0.1 * valley)));
 			rough = mix(rough, world_surface ? 0.76 : 0.60, wet);
 			spec = mix(spec, world_surface ? 0.082 : 0.24, wet);
 		}

@@ -141,11 +141,12 @@ Ref<Image> SimCore::basin_map() const {
                        height * (0.5 - std::asin(std::clamp(d.y, -1.f, 1.f)) / core::kPi));
     };
     for (const auto &s : mask->segments) {
-        if (s.half_km < 0.025f) continue;
+        const float half = (s.half_km.x + s.half_km.y) * 0.5f;
+        if (half < 0.025f) continue;
         const auto a = uv(s.a);
         auto delta = uv(s.b) - a;
         delta.x = std::remainder(delta.x, float(width));
-        const float weight = std::clamp(std::log2(s.half_km / 0.022f) * 0.36f, 0.f, 1.f);
+        const float weight = std::clamp(std::log2(half / 0.022f) * 0.36f, 0.f, 1.f);
         const int steps = std::max(1, int(std::ceil(delta.length() * 2)));
         for (int i = 0; i <= steps; ++i) {
             const Vector2 c = a + delta * (float(i) / steps);

@@ -21,9 +21,9 @@ void aerial_land(vec3 up, vec3 base, vec3 dx, vec3 dy, float grade, float bank,
 	// Let stands follow damp hollows and the banks, leaving open pasture
 	// and broken clearings. Sample up-sun to shade the ground behind trees.
 	float habitat = clamp(plants, 0.0, 1.0) * (1.0 - exposed);
-	float density = trees * habitat * (1.0 - farm);
-	float stand = smoothstep(0.54, 0.75, patch.r * 0.5 + spur.r * 0.3 + rock.r * 0.2 + 0.24 * density);
-	stand *= smoothstep(0.01, 0.24, density);
+	float density = trees * habitat * (1.0 - 0.86 * farm);
+	float stand = smoothstep(0.51, 0.70, patch.r * 0.43 + spur.r * 0.33 + rock.r * 0.24 + 0.24 * density);
+	stand *= smoothstep(0.01, 0.19, density);
 	stand = max(stand, smoothstep(0.08, 0.76, bank) * smoothstep(0.02, 0.26, plants));
 	vec3 sunward = sun_dir - up * dot(sun_dir, up);
 	vec3 crowns = sample_triplanar_rgb(terrain_noise_tex, p, w, 1.0 / 215.0);
@@ -46,6 +46,8 @@ void aerial_land(vec3 up, vec3 base, vec3 dx, vec3 dy, float grade, float bank,
 	ground *= 1.0 + exposed * (ridge - 0.55) * 1.1;
 	ground *= 1.0 - 0.54 * shadow;
 	ground *= 1.0 - 0.38 * stand;
-	vec3 foliage = mix(vec3(0.018, 0.038, 0.019), vec3(0.105, 0.138, 0.042), crowns.r);
+	vec3 foliage = mix(vec3(0.012, 0.031, 0.018), vec3(0.096, 0.13, 0.046), crowns.r);
+	// Keep groups of crowns distinct once the individual leaves mip away.
+	foliage *= 0.58 + 0.74 * rock.r;
 	colour = mix(colour, mix(ground, foliage, leaf), weight);
 }

@@ -358,8 +358,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("sync_river_courses", "geo_serial", "passage_serial", "from_dirs", "to_dirs",
                                   "points_flat", "course_starts", "passages"),
                          &SimCore::sync_river_courses);
-    ClassDB::bind_method(D_METHOD("build_river_geometry", "serial", "planet_km", "cam_target", "window_km"),
-                         &SimCore::build_river_geometry);
+    ClassDB::bind_method(D_METHOD("build_river_geometry", "serial", "planet_km", "cam_target", "window_km", "world_surface"),
+                         &SimCore::build_river_geometry, DEFVAL(false));
     ClassDB::bind_method(D_METHOD("prepare_river_gpu_window", "cam_target", "planet_km", "window_km"),
                          &SimCore::prepare_river_gpu_window);
     ClassDB::bind_method(D_METHOD("project_river_courses", "geo_serial", "passage_serial", "known_center",

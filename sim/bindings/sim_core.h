@@ -332,7 +332,7 @@ public:
                             const godot::PackedVector3Array &to_dirs, const godot::PackedVector3Array &points_flat,
                             const godot::PackedInt32Array &course_starts, const godot::PackedByteArray &passages);
     godot::Dictionary build_river_geometry(int64_t serial, double planet_km, const godot::Vector3 &cam_target,
-                                           double window_km);
+                                           double window_km, bool world_surface);
     godot::Dictionary prepare_river_gpu_window(const godot::Vector3 &cam_target, double planet_km,
                                                double window_km) const;
     godot::Array project_river_courses(int64_t geo_serial, int64_t passage_serial,
