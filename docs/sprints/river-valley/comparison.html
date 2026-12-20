@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Libam at year 1160 · Societas</title>
+<style>
+body{margin:0;color:var(--foreground,CanvasText);font:14px/1.45 var(--font-sans,system-ui);color-scheme:light dark}
+main{max-width:1280px;margin:auto}
+nav,section{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:8px 0}
+button{font:inherit;padding:6px 12px;cursor:pointer;color:inherit;background:transparent;border:1px solid var(--border,GrayText);border-radius:var(--radius,7px)}
+button[aria-pressed=true]{background:var(--foreground,CanvasText);color:var(--background,Canvas)}
+figure{position:relative;margin:0;aspect-ratio:16/9;overflow:hidden;border-radius:var(--radius,8px)}
+img{position:absolute;inset:0;width:100%;height:auto}
+.a{clip-path:inset(0 0 0 var(--split))}
+i{position:absolute;inset:0 auto 0 var(--split);width:2px;background:white;box-shadow:0 0 4px #0008;pointer-events:none}
+input{flex:1;min-width:80px;accent-color:var(--primary,teal);cursor:ew-resize}
+small{color:var(--muted-foreground,GrayText);font-size:13px}
+@media(max-width:450px){button{font-size:12px;padding:5px 7px}}
+</style></head>
+<body><main>
+<nav aria-label="Camera position"><button aria-pressed="false">Region</button><button aria-pressed="false">Approach</button><button aria-pressed="true">Crossing</button><button aria-pressed="false">Town</button></nav>
+<figure style="--split:100%"><div hidden><img src="b_region.png" alt="Valley · region"><img class="a" src="a_region.png" alt="Live · region"></div>
+<div hidden><img src="b_approach.png" alt="Valley · approach"><img class="a" src="a_approach.png" alt="Live · approach"></div>
+<div><img src="b_crossing.png" alt="Valley · crossing"><img class="a" src="a_crossing.png" alt="Live · crossing"></div>
+<div hidden><img src="b_town.png" alt="Valley · town"><img class="a" src="a_town.png" alt="Live · town"></div><i hidden></i></figure>
+<section aria-label="Compare"><button id="a">A · Live</button><input type="range" min="0" max="100" value="100" aria-label="Reveal valley terrain"><button id="b">B · Valley</button></section>
+<small>Libam · Year 1160 · Drag the slider to compare, or click A or B for the full view.</small>
+</main><script>
+const views = document.querySelectorAll('figure div'), buttons = document.querySelectorAll('nav button')
+buttons.forEach((btn,i) => btn.onclick = () => {
+ views.forEach((view,j) => view.hidden = i !== j)
+ buttons.forEach((b,j) => b.setAttribute('aria-pressed',i === j))
+})
+const range = document.querySelector('input')
+function show(value) {
+ range.value = 100 - value
+ document.querySelector('figure').style.setProperty('--split',range.value + '%')
+ document.querySelector('i').hidden = value == 0 || value == 100
+ document.getElementById('a').setAttribute('aria-pressed',value == 100)
+ document.getElementById('b').setAttribute('aria-pressed',value == 0)
+}
+range.oninput = () => show(100 - range.value)
+document.getElementById('a').onclick = () => show(100)
+document.getElementById('b').onclick = () => show(0)
+show(0)
+</script></body></html>

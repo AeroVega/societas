@@ -59,6 +59,7 @@ var _active_nodes := {}         # int key -> MeshInstance3D
 var _l6_active := {}            # Vector3i(face, tx, ty) -> stitch mask
 var _upgraded_l6: Array = []    # Array[Vector3i]
 var _drawn_signature := ""
+var valley_tile := {}  # Opt-in replacement for one tile's interior (valley_slice.gd).
 var _frame_tick := 0
 var _cover_img: Image
 
@@ -152,6 +153,8 @@ func set_society_season(season: float, year: int) -> void:
 func set_river_mask(mask: RiverMask) -> void:
 	mask.upload_to(_material)
 	mask.upload_to(_interior_material)
+	if not valley_tile.is_empty():
+		mask.upload_to(valley_tile.material)
 
 
 func set_river_state(state: ImageTexture) -> void:
@@ -162,6 +165,8 @@ func set_river_state(state: ImageTexture) -> void:
 func set_river_flow_time(time: float) -> void:
 	for m in [_material, _interior_material]:
 		m.set_shader_parameter("river_flow_time", time)
+	if not valley_tile.is_empty():
+		valley_tile.material.set_shader_parameter("river_flow_time", time)
 
 
 static func tile_key(face: int, level: int, tx: int, ty: int) -> int:
@@ -374,6 +379,13 @@ func _tile_mesh(entry: Dictionary, stitch_mask: int) -> ArrayMesh:
 	data[Mesh.ARRAY_CUSTOM0] = src[Mesh.ARRAY_CUSTOM0]
 	data[Mesh.ARRAY_CUSTOM1] = src[Mesh.ARRAY_CUSTOM1]
 	data[Mesh.ARRAY_INDEX] = _indices_for(stitch_mask)
+	if src[Mesh.ARRAY_INDEX] != null:
+		data[Mesh.ARRAY_TEX_UV] = src[Mesh.ARRAY_TEX_UV]
+		# build_tile_indices emits the unstitched interior first. Keep its
+		# live boundary fans even when the neighbour changes LOD.
+		var live: PackedInt32Array = data[Mesh.ARRAY_INDEX]
+		var interior: PackedInt32Array = src[Mesh.ARRAY_INDEX]
+		data[Mesh.ARRAY_INDEX] = interior + live.slice(6 * (side - 3) * (side - 3))
 	var flags := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | \
 		(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 	var mesh := ArrayMesh.new()
@@ -548,6 +560,15 @@ func _update_streaming(sync_all: bool) -> void:
 	_evict_lru(drawn_keys)
 
 
+func _install_surface(node: MeshInstance3D, entry: Dictionary, stitch: int) -> void:
+	if not valley_tile.is_empty() and entry.key == valley_tile.key:
+		node.mesh = _tile_mesh(valley_tile, stitch)
+		node.material_override = valley_tile.material
+	else:
+		node.mesh = _tile_mesh(entry, stitch)
+		node.material_override = _interior_material if entry.all_interior else _material
+
+
 func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 	_drawn_signature = sig
 	var c_faces := PackedInt32Array()
@@ -598,16 +619,14 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 			else:
 				node = MeshInstance3D.new()
 				_terrain.add_child(node)
-		var mesh := _tile_mesh(e, smask)
-		node.mesh = mesh
+		_install_surface(node, e, smask)
 		# The node holds the anchor and the mesh the small offsets from it: Godot's float32 sums the
 		# anchor and the floating origin exactly when they lie close, so the ground keeps its millimetres.
 		var anchor: Vector3 = e["anchor"]
 		node.position = anchor
 		node.set_instance_shader_parameter("tile_face", int(e["face"]))
 		node.set_instance_shader_parameter("tile_anchor", anchor)
-		node.material_override = _interior_material if bool(e["all_interior"]) else _material
-		var box := mesh.get_aabb()
+		var box := node.mesh.get_aabb()
 		box.position += anchor
 		var near := Vector3.ZERO.clamp(box.position, box.end).length()
 		var far := box.position.abs().max(box.end.abs()).length()
@@ -656,6 +675,7 @@ func _evict_lru(drawn_keys: Dictionary) -> void:
 
 # A new or loaded planet: cached tiles and active tasks belong to the planet before.
 func forget() -> void:
+	valley_tile = {}
 	_invalidate_all()
 	GroundKind.forget()
 	_ground_serial = GroundKind.serial

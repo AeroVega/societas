@@ -911,6 +911,8 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 		"sim": main.sim, "known": view._known(), "exag": main.globe.exaggeration_now,
 		"sea": float(state.params.ocean_level_m), "focus": _focus, "geo": geo, "look": view.people_look.layout_copy(),
 		"otherworld": Otherworld.profile(state)}
+	if not main.region_view.valley_tile.is_empty():
+		_ctx["valley"] = main.region_view.valley_tile.frontage
 	_publish_at = Time.get_ticks_msec() + (100 if _chunks.is_empty() else PUBLISH_MS)
 	# The jobs run from the next frame (_process).
 
@@ -1376,6 +1378,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var lanes := 3 + maxi(0, home_tier - 3)   # cities pack the extra homes into more lanes
 	var n_homes := residential_count(g)
 	var ring_homes := 0 if level >= 3 else n_homes   # a town's rows (_core_rows) stand for its ring
+	var street_axis: Vector2 = _ctx.get("valley", {}).get(id, Vector2.ZERO)
 	for k in ring_homes:
 		var a := rot + TAU * (float(k) + 0.35 * _hash(id, k + 7)) / base_homes
 		var r := ring * (0.82 + 0.42 * _hash(id, k + 31)) if home_tier >= 1 else 0.0
@@ -1385,6 +1388,18 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			var row := extra / lanes
 			a = rot + TAU * float(lane) / float(lanes) + (0.11 if row % 2 == 0 else -0.11)
 			r = ring + 1.45 + float(row / 2) * (1.12 if home_tier < 4 else 0.9) + 0.25 * _hash(id, k + 31)
+		# The trial village grew along the approach. Leave room for the
+		# market, with more plots on the bridge side of the square.
+		var door := c
+		if street_axis != Vector2.ZERO:
+			var row := k / 2
+			var side := 1 if k % 2 == 0 else -1
+			var distance := (2.38 + floorf(row / 2.0) * 1.43) * (1.0 if row % 2 == 0 else -1.0)
+			var street := street_axis * (distance + 0.32 * _hash(id, k + 13))
+			var lot := street + street_axis.orthogonal() * side * (1.01 + 0.39 * _hash(id, k + 15))
+			door = _offset(c, f, street.x, street.y)
+			a = lot.angle()
+			r = lot.length()
 		var vkey := "hut/" + ("worn" if empty and _hash(id, k + 53) < 0.6 else "settled")
 		var hscale := unit * lerpf(0.90, 1.08, _hash(id, k))
 		if home_tier >= 1 and (home_tier >= 2 or k % 2 == 0):
@@ -1422,7 +1437,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			items.append([chunk, _item("commons/garden", c, f, garden.x, garden.y,
 				unit * 1.18, a, cell, biome, id * 31 + k, 0)])
 		var it := _fed(_item(_form(vkey, pid), c, f, cos(a) * r, sin(a) * r, hscale, 0.0, cell, biome, id * 31 + k, flags), id)
-		it.face = c
+		it.face = door
 		items.append([chunk, it])
 		(layout["homes"] as Array).append(it.dir)
 		if home_tier >= 1 and k % 3 == 1:
@@ -1440,6 +1455,10 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	for block in infill:
 		var a := rot + TAU * (float((block % 2) * 3 + block / 2) + 0.35) / 6.0
 		var r := 2.42 + 0.12 * _hash(id, block + 31)
+		if street_axis != Vector2.ZERO:
+			var inset := street_axis * (block % 3 - 1) * 1.7 + street_axis.orthogonal() * (3.36 if block < 3 else -3.36)
+			a = inset.angle()
+			r = inset.length()
 		var row_key := _form("quarters/row", pid)
 		var frontage := _fed(_item(row_key, c, f, cos(a) * r, sin(a) * r, unit * 0.74,
 			0.0, cell, biome, id * 37 + block, flags), id)

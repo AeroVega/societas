@@ -595,6 +595,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("commit_terrain_tiles", "faces", "levels", "txs", "tys"),
                          &SimCore::commit_terrain_tiles);
     ClassDB::bind_method(D_METHOD("clear_terrain_tiles"), &SimCore::clear_terrain_tiles);
+    ClassDB::bind_method(D_METHOD("prepare_valley", "cell", "site", "exaggeration"), &SimCore::prepare_valley);
+    ClassDB::bind_method(D_METHOD("show_valley", "enabled"), &SimCore::show_valley);
     ClassDB::bind_static_method("SimCore", D_METHOD("spheres_near_ray", "origin", "direction", "angle", "centres", "radii"),
                                 &SimCore::spheres_near_ray);
     ClassDB::bind_static_method("SimCore", D_METHOD("spheres_in_view", "planes", "eye", "turn_margin", "centres", "radii"),
@@ -2271,6 +2273,7 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
                                                     std::vector<double> *elevations) const {
     if (!s.has_planet || !s.grid) return {};
     std::shared_ptr<const ActiveTerrainTiles> active_tiles;
+    std::shared_ptr<const Valley> valley;
     Vector3 patch_center;
     double patch_radius_km = 0.0;
     int patch_side = 0;
@@ -2278,6 +2281,7 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
         active_tiles = active_tiles_;
+        if (show_valley_) valley = valley_;
         patch_center = patch_center_;
         patch_radius_km = patch_radius_km_;
         patch_side = patch_side_;
@@ -2301,6 +2305,11 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
                 if (eidx >= 0) {
                     const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
                     double raw = s.params.ocean_level_m;
+                    if (valley && sample_valley(*valley, *entry, ds[i], scale, raw)) {
+                        hs[i] = raw;
+                        if (elevations) (*elevations)[i] = raw;
+                        continue;
+                    }
                     const double surface = core::sample_terrain_tile_m(entry->key, entry->side, entry->height_m,
                         u, v, s.params.ocean_level_m, scale, active_tiles->stitches[eidx], &raw);
                     hs[i] = clamp_sea ? surface : raw;
@@ -2419,9 +2428,11 @@ PackedFloat64Array SimCore::ground_gaps(const PackedFloat32Array &xforms, const 
     const core::Snapshot &s = *snap;
     if (!s.has_planet || !s.grid || locals.is_empty()) return out;
     std::shared_ptr<const ActiveTerrainTiles> active_tiles;
+    std::shared_ptr<const Valley> valley;
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
         active_tiles = active_tiles_;
+        if (show_valley_) valley = valley_;
     }
     const double R = s.params.radius_km;
     const double sea = s.params.ocean_level_m;
@@ -2458,6 +2469,7 @@ PackedFloat64Array SimCore::ground_gaps(const PackedFloat32Array &xforms, const 
                     model = core::sample_terrain_tile_m(e->key, e->side, e->height_m, u, v, sea, scale, stitch);
                     drawn = core::sample_terrain_tile_m(e->key, e->side, e->height_m, u, v, sea, scale, stitch,
                                                         nullptr, true);
+                    if (valley && sample_valley(*valley, *e, d, scale, drawn)) model = drawn;
                 }
             }
             const int64_t at = (i * n_locals + k) * 2;
@@ -5600,6 +5612,8 @@ Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const Pa
 
 void SimCore::clear_terrain_tiles() {
     std::lock_guard<std::mutex> lock(patch_mutex_);
+    valley_.reset();
+    show_valley_ = false;
     active_tiles_.reset();
     tile_heights_cache_.clear();
     ++tile_revision_;

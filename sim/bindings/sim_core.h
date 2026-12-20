@@ -43,6 +43,8 @@ protected:
 
 public:
     SimCore();
+    godot::Dictionary prepare_valley(int cell, const godot::Vector3 &site, double exaggeration);
+    void show_valley(bool enabled);
     ~SimCore() override;
 
     // Lifecycle and commands (asynchronous; applied on the sim thread).
@@ -538,6 +540,11 @@ private:
         std::vector<float> height_m;
     };
     mutable std::mutex patch_mutex_;
+    struct Valley;
+    std::shared_ptr<const Valley> valley_;
+    bool show_valley_ = false;
+    static bool sample_valley(const Valley &valley, const CachedTileHeights &tile,
+                              const societas::Vec3 &ray, double scale, double &height);
     std::atomic<bool> placement_audit_{false};  // scenery_fit_tile records its float32 rounding (playtest audit)
     godot::Vector3 patch_center_;
     double patch_radius_km_ = 0.0;

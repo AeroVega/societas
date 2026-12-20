@@ -365,6 +365,12 @@ func _ground_grade(up: Vector3, north: Vector3, east: Vector3) -> float:
 	var grade := 0.0
 	for i in pts.size() / 2:
 		grade = maxf(grade, absf((pts[i] - pts[i + 6]).dot(up)) / (2.0 * radius))
+	# Opposite banks cancel in the central difference. In the trial, also
+	# clear the largest one-sided rise above the channel at the pivot.
+	if not rv.valley_tile.is_empty() and up.distance_to(rv.valley_tile.center) * rv.valley_tile.meters < 10000.0:
+		var pivot := surface_at(up)
+		for point in pts:
+			grade = maxf(grade, (point - pivot).dot(up) / radius)
 	return grade / cos(PI / 12.0)
 
 
@@ -522,6 +528,15 @@ func pick(screen_pos: Vector2, radius := 1.0) -> Vector3:
 	# At roof height the sea-level sphere can be kilometres behind
 	# the point being aimed at. Refine against the drawn terrain.
 	if radius == 1.0 and dist < 0.05 and main and main.region_view.low:
+		var trial: Dictionary = main.region_view.valley_tile
+		if not trial.is_empty() and main.region_view._active_nodes.has(trial.key):
+			# A tangent-plane iteration can skip the near lip of a steep bank.
+			var local: Vector3 = camera.project_ray_origin(screen_pos) + (world_origin - trial.anchor)
+			var hit: Dictionary = trial.picker.intersect_ray(local * trial.meters, dir)
+			if not hit.is_empty():
+				var ground: Vector3 = (trial.anchor + hit.position / trial.meters).normalized()
+				if ground.distance_to(trial.center) * trial.meters < 10000.0:
+					return ground
 		var at := _pivot
 		for i in 5:
 			var up := at.normalized()

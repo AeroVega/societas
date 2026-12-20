@@ -54,6 +54,26 @@ varying vec3 v_normal;
 varying vec3 sphere_dir;
 
 #include "res://assets/shaders/farmland.gdshaderinc"
+#ifdef VALLEY
+uniform vec3 valley_center;
+uniform vec3 valley_across;
+uniform vec3 valley_town;
+uniform int lot_count;
+uniform vec2 lots[24];
+
+// Compacted earth is part of the surface. The bends start beyond each
+// abutment, keeping the first stretch square to the water.
+float approach_distance(vec2 p, vec2 end) {
+	float turn = 143.0;
+	if (p.y < turn && p.x < 42.0) return abs(p.x);
+	if (p.x < 85.0 && p.y >= turn) return abs(length(p - vec2(85.0, turn)) - 85.0);
+	vec2 a = vec2(85.0, 228.0);
+	vec2 ab = end - a;
+	float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);
+	float bend = sin(t * 10.0) * 12.0 * sin(t * 3.14159);
+	return length(p - a - t * ab - vec2(0.0, bend));
+}
+#endif
 
 void vertex() {
 	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0), e = vec4(0.0);
@@ -121,6 +141,9 @@ void vertex() {
 	v_biome = biome;
 	v_known = kn;
 	v_life = life;
+#ifdef VALLEY
+	v_life4.w = CUSTOM1.w;
+#endif
 	v_society = soc;
 	v_stain = stain;
 	v_pop_density = pop_d;
@@ -170,6 +193,15 @@ void fragment() {
 		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.0002, 1.0);   // half a pixel, km
 		if (rivers_on && above > -50.0) {
 			river = river_surface(v_river_km, river_aa, above, land, v_misc.z);
+#ifdef VALLEY
+			// UV.x is signed metres above the wet margin, UV.y the local
+			// weathering. Keep the live subpixel line at mapping distances.
+			float wet_aa = max(0.15, river_aa * 1000.0);
+			float carve = v_life4.w * (1.0 - smoothstep(4.0, 14.0, wet_aa));
+			river.coverage *= 1.0 - carve * smoothstep(-wet_aa, wet_aa, UV.x);
+			river.colour = mix(river.colour, vec3(0.038, 0.195, 0.163),
+				carve * smoothstep(-14.0, 0.0, UV.x) * 0.65);
+#endif
 		}
 		float view_dist = length(VERTEX);
 		float cam_d_km = view_dist * radius_m * 0.001;
@@ -240,10 +272,63 @@ void fragment() {
 			col = mix(col, pigment * (0.7 + 0.5 * grain.b), show * patch * 0.82);
 		}
 		float pixel_km = max(0.0001, length(fwidth(up)) * radius_m * 0.0005);
+#ifdef VALLEY
+		float grade = 1.0 - clamp(dot(up, macro_nw), 0.0, 1.0);
+		float cut = v_life4.w * smoothstep(0.018, 0.095, grade) * (1.0 - ice);
+		vec3 strata = mix(vec3(0.15, 0.10, 0.072), vec3(0.37, 0.26, 0.17),
+			0.54 + (0.17 * sin(v_elev * 8.0) + 0.24 * sin(v_elev * 2.6)) * (1.0 - smoothstep(0.0005, 0.003, pixel_km)));
+		col = mix(col, strata, cut * 0.76);
+		final_nw = normalize(mix(final_nw, macro_nw, cut * 0.72));
+		// Round the steepest facets like the shoulders of the hills.
+		final_nw = normalize(mix(final_nw, up, 0.34 * cut));
+		float shore = v_life4.w * (1.0 - smoothstep(14.0, 44.0 + UV.y * 18.0, UV.x));
+		float layers = sin(v_elev * 28.0 + UV.y * 3.0) * (1.0 - smoothstep(0.0004, 0.002, pixel_km));
+		vec3 earth = mix(vec3(0.078, 0.050, 0.038), vec3(0.32, 0.204, 0.113),
+			smoothstep(0.0, 16.0, UV.x) + UV.y * 0.46 + layers * 0.09);
+		col = mix(col, earth, shore * (0.66 + 0.25 * cut));
+#endif
 		if (society_on > 0.0 && known_detail > 0.001 && land > 0.0 && (v_society.g > 0.0 || v_herds > 0.0)) {
 			float show = land * known_detail * (1.0 - smoothstep(0.02, 0.4, ice)) * (1.0 - river.bank);
+#ifdef VALLEY
+			show *= 1.0 - v_life4.w * max(smoothstep(0.006, 0.021, grade),
+				1.0 - smoothstep(46.0, 83.0 + UV.y * 24.0, UV.x));
+#endif
 			col = mix(col, farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z), show);
 		}
+#ifdef VALLEY
+		float contact = 0.0;
+		if (v_life4.w > 0.0) {
+			vec3 along = cross(valley_across, valley_center);
+			vec3 local = (up - valley_center) * radius_m;
+			vec2 p = vec2(dot(local, along), dot(local, valley_across));
+			vec3 to_town = (valley_town - valley_center) * radius_m;
+			vec2 town = vec2(dot(to_town, along), dot(to_town, -valley_across));
+			float road = p.y < 0.0 ? approach_distance(vec2(p.x, -p.y), town)
+				: abs(p.x - 0.44 * max(p.y - 110.0, 0.0) * smoothstep(110.0, 450.0, p.y));
+			float aa = max(0.45, pixel_km * 1000.0);
+			float apron = 1.0 - smoothstep(3.0, 9.0 + aa, road);
+			float bed = 1.0 - smoothstep(3.0 - aa, 3.5 + aa, road);
+			float wear = smoothstep(65.0, 72.0, abs(p.y)) * smoothstep(4.0, 18.0, length(local - to_town))
+				* (1.0 - smoothstep(650.0, 1300.0, p.y));
+			col = mix(col, vec3(0.31, 0.218, 0.122), apron * wear * 0.67);
+			col = mix(col, vec3(0.37, 0.25, 0.135), bed * wear * 0.93);
+			// Soft contact under the five bays and occupied plots. Use the
+			// same sun as the cascades, which lose metre-scale shadows here.
+			vec2 light_slope = vec2(dot(sun_dir, along), dot(sun_dir, valley_across)) / max(0.2, dot(up, sun_dir));
+			vec2 deck = p + light_slope * clamp(7.0 - UV.x * 0.4, 0.0, 7.0);
+			contact = (1.0 - smoothstep(2.7, 5.0 + aa, abs(deck.x))) * (1.0 - smoothstep(54.0, 72.0, abs(deck.y)));
+			vec2 plot = p - vec2(town.x, -town.y);
+			if (length(plot) < 116.0 && aa < 4.0) {
+				for (int i = 0; i < lot_count; i++) {
+					vec2 base = plot - lots[i];
+					vec2 shadow = light_slope * 5.0;
+					float t = clamp(-dot(base, shadow) / max(0.01, dot(shadow, shadow)), 0.0, 1.0);
+					contact = max(contact, 1.0 - smoothstep(1.9, 5.6 + aa, length(base + t * shadow)));
+				}
+			}
+			contact *= 1.0 - smoothstep(1.2, 4.0, aa);
+		}
+#endif
 		if (river.coverage > 0.0) {
 			col = mix(col, river.colour, river.coverage);
 			float wet = river.coverage * river.wet;
@@ -251,6 +336,9 @@ void fragment() {
 			rough = mix(rough, 0.60, wet);
 			spec = mix(spec, 0.24, wet);
 		}
+#ifdef VALLEY
+		col *= mix(vec3(1.0), vec3(0.38, 0.46, 0.57), contact);
+#endif
 
 		// Grain, clumps of grass and exposed earth at walking scale.
 		// Use a metre-scale repeat here so the last five octaves of

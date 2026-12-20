@@ -2,6 +2,8 @@
 
 ## Reports
 
+- [Libam river valley](river-valley.md) (playable A/B comparison of terrain and placement)
+
 - [Simulation Pace](simulation-pace.md) (why time falls behind on large worlds, and the choices for keeping up)
 - [Settlements and Waterfronts](settlements-and-waterfronts.md)
 

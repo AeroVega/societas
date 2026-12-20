@@ -252,6 +252,8 @@ func _build_models(list: Array, planet_km: float) -> void:
 			"api_width_m": c.width_m})
 		match kind:
 			Kind.BRIDGE:
+				if main.region_view.valley_tile.get("bridge_cell", -1) == c.cell:
+					continue
 				bridges.append_array(SimCore.offset_instances(PlacesView._stretch_segment(a, b, unit, 14.0, 0.95, 1, float(c.cell % 97), 0.0), -at0))
 			Kind.FORD:
 				var count := clampi(int(ceil(width_m / STONE_STEP_M)), 3, 90)

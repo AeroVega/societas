@@ -52,6 +52,7 @@
 #   --look-shots=<dir> --save=<path> [--stage=audit|recognition] [--graphics=0|1|2]  Peoples You Can Tell Apart: each people's town at three zooms, and meeting places, labels off (scripts/look_shots.gd)
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
+#   --valley [--capture-valley=<dir> [--flight]]  paused Libam A/B comparison, stills or flight
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
 extends Node
 
@@ -81,6 +82,11 @@ func _process(_delta: float) -> void:
 	if _frames_ready < int(opts.get("settle", "30")):
 		return
 	_busy = true
+	if opts.has("valley"):
+		var slice = load("res://scripts/valley_slice.gd").new()
+		add_child(slice)
+		await slice.start(main, opts)
+		return
 	if opts.has("shot"):
 		await _single_shot()
 	elif opts.has("shots"):
