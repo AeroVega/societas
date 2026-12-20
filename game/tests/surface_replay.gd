@@ -111,7 +111,7 @@ func _pose(frame: int) -> void:
 func _stills() -> void:
 	var poses := FileAccess.open(out_dir.path_join("poses.csv"), FileAccess.WRITE)
 	poses.store_line("frame,name,tick,target,range_km,bearing,tilt,fov,sun,origin,camera,tiles,vertices,settled")
-	for stop in stops.slice(0, 8):
+	for stop in stops.slice(0, 2 if mode == "overlays" else 8):
 		_pose(stop[0])
 		print("SURFACE loading ", stop[1])
 		var stable := 0
@@ -138,20 +138,46 @@ func _stills() -> void:
 			_probe()
 			if Game.world_surface:
 				_edges()
-			for layer in [1, Globe.KNOWLEDGE, 0]:
+		if stop[1] == "region":
+			for layer in [1, Globe.KNOWLEDGE, Globe.SOCIETY, 0]:
 				main.set_overlay(layer)
+				if Globe.is_society(layer):
+					# The map is built by a worker. Selecting the layer does
+					# not mean its texture has been uploaded yet.
+					var deadline := Time.get_ticks_msec() + 10000
+					while (main._society_task >= 0 or main._society_tex == null or main._society_view_built != layer - Globe.SOCIETY) and Time.get_ticks_msec() < deadline:
+						await tree.process_frame
+					_check(main._society_task < 0 and main._society_tex != null and main._society_view_built == layer - Globe.SOCIETY, "population texture ready")
 				for i in 5:
 					await tree.process_frame
 				_check(main.globe.overlay == layer, "overlay %d" % layer)
 				if layer != 0:
 					await _shoot("overlay%d" % layer)
 		if stop[1] == "town":
+			_check_site()
 			var audit = load("res://scripts/playtest_shots.gd").new()
 			audit.main = main
 			audit.tree = tree
 			audit._audit("town", 0.15)
 			var layout: Dictionary = main.society_view.places._village_layouts.get(site_id, {})
 			print("SURFACE homes ", layout.get("homes", []).size())
+
+
+# Test the settlement against the water beside it, not the crossing which
+# may be kilometres upstream. Report displayed metres, not flood predictions.
+func _check_site() -> void:
+	for g in main.sim.get_groups():
+		if g.id != site_id:
+			continue
+		_check(main.society_view.village_site(g) == site, "same village site at orbit and town")
+		var water: Array = main.sim.river_nearest(site)
+		print("SURFACE site cell ", g.cell, " above_flood ", g.above_flood, " gap km ", water[0])
+		if water[4] >= 0:
+			var points := PackedVector3Array([site, water[2]])
+			var radii: PackedFloat64Array = main.sim.land_samples(rv.center, rv.radius_km, points, main.globe.exaggeration_now)[2]
+			print("SURFACE yard above channel m ", (radii[0] - radii[1]) * km * 1000.0)
+		return
+	_fail("missing settlement at town")
 
 
 # Check the first hit separately from the camera fallback. Reprojection

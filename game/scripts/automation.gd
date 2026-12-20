@@ -1,5 +1,5 @@
 # Scripted runs driven by command-line user arguments (after "--"):
-#   --surface-replay=<dir> --save=<path> --crossing=<cell> --mode=play|stills|timing|clip [--world-surface]
+#   --surface-replay=<dir> --save=<path> --crossing=<cell> --mode=play|stills|overlays|timing|clip [--world-surface]
 #   --shot=<png path>          capture one screenshot when the planet is ready, then quit
 #   --overlay=<0..6>           overlay for --shot
 #   --load=<save file path>    load this save first, for --shot

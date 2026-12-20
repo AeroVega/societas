@@ -959,6 +959,13 @@ func _sync_rivers() -> void:
 					"courses": courses,
 				}
 			, false, "river geometry build")
+	# The globe uses the sphere mask and its atlas. Projecting all the
+	# boat and highlight paths for each change in orbital relief blocks
+	# zooming. Resolve them once on entering the close band, even if paused.
+	if Game.world_surface and not main.region_view.low:
+		_rivers_pending = true
+		_finish_river_gpu(false)
+		return
 	if place_key != _river_place_key and sphere_key == _river_geometry_key:
 		_river_place_key = place_key
 		var lift := RIVER_LIFT_M * exag / (_planet_km() * 1000.0)

@@ -3,7 +3,7 @@
 param(
     [ValidateSet("Libam", "Kilapash", "Vataivei")]
     [string]$Case = "Libam",
-    [ValidateSet("Play", "Stills", "Clip", "Timing", "Pace", "Contract", "Explore")]
+    [ValidateSet("Play", "Stills", "Overlays", "Clip", "Timing", "Pace", "Contract", "Explore")]
     [string]$Mode = "Play",
     [switch]$Legacy,
     [switch]$Prepare,
