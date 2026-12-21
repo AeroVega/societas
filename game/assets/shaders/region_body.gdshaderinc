@@ -241,19 +241,6 @@ void fragment() {
 		spec = surf.specular;
 		ao = surf.ao;
 
-		// Lakes, inland seas, and dry salt pans (zero extra varyings: read directly from v_districts).
-		if (lake_on > 0.0 && land > 0.001) {
-			vec4 lk_best = vec4(0.0);
-			for (int i = 0; i < 3; i++) {
-				vec4 lki = fetch_lake(int(v_districts[i] + 0.5));
-				if (lki.a > lk_best.a || (lki.a == lk_best.a && lki.b > lk_best.b)) lk_best = lki;
-			}
-			if (lk_best.a > 0.02) {
-				apply_lake_surface(up, view_ws, vec2(v_wind_u, v_wind_v), v_air, ice, v_elev, lk_best, land,
-					col, final_nw, rough, spec);
-			}
-		}
-
 		// The banks: a band of wet, darker ground strewn with rounded cobbles,
 		// each lit on its sunward side.
 #ifndef PLAIN_GROUND
@@ -500,6 +487,22 @@ void fragment() {
 
 		if (world_surface) {
 			col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
+		}
+		// Lakes, inland seas, and dry salt pans (zero extra varyings: read directly from v_districts).
+		// Laid over every ground layer above (slopes, fields, tracks, surface detail), so none of
+		// them shows through standing water; the veil and aerial perspective below still apply.
+		if (lake_on > 0.0 && land > 0.001) {
+			vec4 lk_best = vec4(0.0);
+			for (int i = 0; i < 3; i++) {
+				vec4 lki = fetch_lake(int(v_districts[i] + 0.5));
+				if (lki.a > lk_best.a || (lki.a == lk_best.a && lki.b > lk_best.b)) lk_best = lki;
+			}
+			if (lk_best.a > 0.02) {
+				apply_lake_surface(up, view_ws, vec2(v_wind_u, v_wind_v), v_air, ice, v_elev, lk_best, land,
+					col, final_nw, rough, spec);
+			}
+		}
+		if (world_surface) {
 			float veil = (1.0 - exp(-cam_d_km / 22.0)) * (1.0 - smoothstep(0.003, 0.055, view_dist));
 			float forward = pow(max(0.0, dot(-view_ws, sun_dir)), 6.0);
 			vec3 air = mix(vec3(0.058, 0.095, 0.142), vec3(0.046, 0.069, 0.097)
