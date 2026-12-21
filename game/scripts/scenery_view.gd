@@ -225,7 +225,7 @@ static func class_spec(cls: int, rs: float, fine := false) -> Dictionary:
 		if _high_foliage():
 			if cls == CLASS_TREE:
 				sp = {"bands": [0.36, 1.4, 3.2], "blend": [0.06, 0.2, 0.3], "fade": 0.5, "cards": true}
-			elif cls == CLASS_COVER:
+			elif cls == CLASS_COVER or cls == CLASS_BANK:
 				sp = {"bands": [0.19, 0.66, 0.66], "blend": [0.04, 0.09, 0.09], "fade": 0.16, "cards": false}
 	elif GraphicsQuality.level() == GraphicsQuality.LOW:
 		sp = LOW_SPECS[cls]   # Low keeps its own reach: Far-View's for trees and rocks (the far cards are what its horizon views pay for), the old 26 and 70 km for cover and banks
@@ -287,8 +287,15 @@ func setup(main_node: Node) -> void:
 	# their cores (FINE_CORE of the crown, at its base), and crowns overlap a little as they do in a stand.
 	var core_positions := positions.duplicate()
 	var core_sizes := sizes.duplicate()
+	# The native reeds mask exempts shoreline models from the 20 m
+	# river setback. Keep the ordinary mask on the other presets.
+	var margin_models := reeds.duplicate()
 	for n in keys.size():
 		var family := String(keys[n]).get_slice("/", 0)
+		# Single trees have already passed TREE_RIVER_KM at their roots.
+		# Keep the wider buffer for stands with offsets from the origin.
+		if family in ["bank_stones", "tree_conifer", "tree_broadleaf", "tree_palm"]:
+			margin_models[n] = 1
 		# A thicket can interlock above the bank. Fit by the root clumps so
 		# the large tilted bounding boxes don't space bushes like fence posts.
 		var fraction := FINE_CORE if class_of(family) == CLASS_TREE else 1.0
@@ -298,7 +305,7 @@ func setup(main_node: Node) -> void:
 			var sz: Vector3 = sizes[n]
 			core_sizes[n] = sz * fraction
 			core_positions[n] = (positions[n] as Vector3) + Vector3(sz.x, 0.0, sz.z) * ((1.0 - fraction) * 0.5)
-	_fit_meta_fine = {"models": _fit_meta.models, "positions": core_positions, "sizes": core_sizes, "broad": broad, "reeds": reeds}
+	_fit_meta_fine = {"models": _fit_meta.models, "positions": core_positions, "sizes": core_sizes, "broad": broad, "reeds": reeds, "margin_models": margin_models}
 	_apply_bands(true)
 
 
@@ -1203,6 +1210,9 @@ func _place(job: Dictionary) -> void:
 						if fam == "tree_conifer" and variant == "mature" and q3 < 0.72 and slope < 145.0:
 							fam = "tree_copse"
 							variant = "spruce"
+						elif job["rich_cover"] and biome in [13, 14] and rc < 0.042 and q2 < 0.36:
+							fam = "tree_palm"
+							variant = "old" if q3 > 0.6 else "mature"
 						elif shore and biome in [10, 11, 12, 13, 14] and q3 < 0.68:
 							fam = "tree_palm"
 							variant = "mature"
@@ -1323,6 +1333,27 @@ func _place(job: Dictionary) -> void:
 			# band beside a big river.
 			var bank_near := minf(BANK_NEAR_KM, 0.006 + 0.1 * half)
 			var bank_far := minf(BANK_FAR_KM, 0.07 + 0.9 * half)
+			# Scours leave stretches of bare bank between bars of stones.
+			# The long axis of each group follows the local river tangent.
+			if job["rich_cover"] and rc >= 0.0 and rc < 0.032:
+				var bar := smoothstep(0.25, 0.66, _vnoise(px, py, 0.047, 359))
+				var yaw := atan2(tangent.dot(up.cross(-side)), tangent.dot(-side))
+				for b in int(8 * bar):
+					var salt := 373 + 5 * b
+					var sd := _hs(key, gx, gy, salt)
+					var off := 0.0005 + 0.005 * sd * sd
+					var along := (_hs(key, gx, gy, salt + 1) - 0.5) * spacing
+					var root := (middle + (away * (half + off) + tangent * along) / planet_km).normalized()
+					var cl: float = sim_ref.river_clearance(root)
+					if cl < 0.0 or cl > 0.006:
+						continue
+					var size := _hs(key, gx, gy, salt + 2)
+					var stone := "pebbles" if size < 0.25 else ("cobbles" if size < 0.72 else "boulders")
+					if stone not in vmap.get("bank_stones", []):
+						continue
+					var scale_m := lerpf(0.91, 2.08, _hs(key, gx, gy, salt + 3))
+					_add(items, "bank_stones/" + stone, root * at.length(), unit * scale_m,
+						yaw + 0.9 * (_hs(key, gx, gy, salt + 4) - 0.5), cell, biome, sd, 0, 0.3)
 			# Seed short stands along the nearest bank. The tangent follows a bend, so
 			# recheck each root against the actual channel before fitting it to land.
 			if job["rich_cover"] and rc >= 0.0 and rc < 0.036 and biome in [4, 7, 8, 9, 11, 12, 13, 14]:
@@ -1336,7 +1367,7 @@ func _place(job: Dictionary) -> void:
 					var cl: float = sim_ref.river_clearance(root)
 					if cl < 0.001 or cl > 0.018:
 						continue
-					var variant := "osier" if cl > 0.004 else ("reeds" if sd < 0.13 else "cattail")
+					var variant := "osier" if cl > (0.002 if biome in [13, 14] else 0.004) else ("reeds" if sd < 0.13 else "cattail")
 					if not variant in vmap.get("reeds", []):
 						continue
 					var scale_m := lerpf(0.64, 1.82, _hs(key, gx, gy, salt + 2))
@@ -1454,7 +1485,7 @@ func _finish(job: Dictionary, items: Dictionary) -> void:
 	var meta: Dictionary = _fit_meta_fine if job.fine else _fit_meta
 	var tile: Dictionary = job.sim.scenery_fit_tile(job.center, job.patch_km, job.exaggeration,
 		job.sea_m, DRY_MIN_M, job.planet_km, meta.models, meta.positions, meta.sizes,
-		meta.broad, meta.reeds, items, job.centre)
+		meta.broad, meta.margin_models if job.rich_cover else meta.reeds, items, job.centre)
 	split_species(tile["items"])
 	tile.centre = job.centre
 	tile.geo = job.geo

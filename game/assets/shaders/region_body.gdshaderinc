@@ -192,13 +192,7 @@ void fragment() {
 	if (overlay == 0) {
 		// What the people made (fields, farmland) shows with what they know; the land itself shows everywhere.
 		float known_detail = known_on > 0.0 ? smoothstep(0.05, 0.72, v_known) : 1.0;
-		RiverSurface river;
-		river.coverage = 0.0;
-		river.wet = 0.0;
-		river.colour = vec3(0.0);
-		river.bank = 0.0;
-		river.fringe = 0.0;
-		river.reflection = 0.0;
+		RiverSurface river = dry_ground();
 		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.0002, 1.0);   // half a pixel, km
 		if (rivers_on && above > -50.0) {
 			river = river_surface(v_river_km, river_aa, above, land, v_misc.z);
@@ -316,10 +310,17 @@ void fragment() {
 			col = mix(col, earth, edge * land * known_detail * (1.0 - smoothstep(2.5, 10.0, cam_d_km)));
 			track_wear = edge * known_detail;
 		}
+		// Wrapped at 4096 m by the terrain builder. Derive the footprint
+		// before branching so both banks and water have valid mip levels.
+		vec2 ground_m = vec2(v_misc.w, v_normal.w);
+		vec2 gm_dx = dFdx(ground_m);
+		vec2 gm_dy = dFdy(ground_m);
 		if (river.coverage > 0.0) {
 			float chart = world_surface ? smoothstep(240.0, 980.0, cam_d_km) : 0.0;
 			vec3 water = river.colour;
 			vec3 water_n = up;
+			float exposed = 0.0;
+			float facets = 0.0;
 			if (world_surface) {
 				// Cooler reflected sky and a quieter band of shallow water.
 				float shallows = smoothstep(0.18, 0.38, water.g);
@@ -329,10 +330,15 @@ void fragment() {
 					// mipmapped ripples disappear as their footprint shrinks.
 					if (cam_d_km < 2.0) {
 						vec2 drift = vec2(0.008, 0.017) * river_flow_time;
-						vec2 river_ripple = texture(water_normal_tex, v_river_km * 37.0 + drift).rg - 0.5;
-						river_ripple += texture(water_normal_tex, v_river_km * 83.0 - drift.yx).rg - 0.5;
+						// Crossing wave trains break up the reflected silhouettes.
+						mat2 waves = mat2(vec2(2.0, 3.0), vec2(-1.0, 5.0)) / 128.0;
+						vec2 river_ripple = textureGrad(water_normal_tex, waves * ground_m + drift,
+							waves * gm_dx, waves * gm_dy).rg - 0.5;
+						river_ripple += textureGrad(water_normal_tex, ground_m / 16.0 - drift.yx,
+							gm_dx / 16.0, gm_dy / 16.0).rg - 0.5;
+						facets = clamp(dot(river_ripple, vec2(1.15, 0.8)), -0.23, 0.31);
 						water_n = normalize(up + (river_east * river_ripple.x + river_north * river_ripple.y)
-							* 0.48 * (1.0 - smoothstep(0.7, 2.0, cam_d_km)));
+							* 0.35 * (1.0 - smoothstep(0.7, 2.0, cam_d_km)));
 					}
 					vec3 sky = sample_ocean_sky(reflect(-view_ws, water_n), up, sun_dir, v_air.x, v_air.y);
 					float grazing = pow(1.0 - clamp(dot(view_ws, water_n), 0.0, 1.0), 4.0);
@@ -347,9 +353,32 @@ void fragment() {
 					vec3 edge_reflection = vec3(0.023, 0.052, 0.031) * (0.54 + glint);
 					water = mix(water, edge_reflection, trees * valley * river.reflection);
 					if (frost > 0.0) {
-						float shelf = smoothstep(0.09, 0.78, river.fringe * (0.65 + 0.55 * glint));
 						vec3 deep = vec3(0.017, 0.050, 0.088) * (0.64 + 0.73 * glint);
-						water = mix(water, mix(deep, vec3(0.48, 0.57, 0.64), shelf), frost);
+						water = mix(water, deep, frost);
+					}
+					water *= 1.0 + facets * (1.0 - smoothstep(0.7, 2.0, cam_d_km));
+					// Bars sit inside the true channel. Keep their outline fixed
+					// to the planet as the river grid recentres or the water moves.
+					float reach = min(9.0, 0.24 * river.margin_m.y);
+					float aa_m = river_aa * 1000.0;
+					if (reach > aa_m && -river.margin_m.x < reach + 3.0 && cam_d_km < 4.0) {
+						vec3 site = up * radius_m;
+						float bend = value_noise(site / 27.0);
+						float tongue = value_noise(site / 6.0);
+						vec3 grit = textureGrad(terrain_noise_tex, ground_m / 16.0, gm_dx / 16.0, gm_dy / 16.0).rgb;
+						float gravel = smoothstep(0.16, 0.79, grit.g);
+						float deposit = smoothstep(0.28, 0.78, 0.48 * bend + 0.39 * tongue + 0.13 * gravel);
+						float edge_m = river.margin_m.x + reach * deposit;
+						float fade = (1.0 - smoothstep(1.0, 4.0, cam_d_km)) * smoothstep(aa_m, 3.0 * aa_m, reach);
+						fade *= smoothstep(-3.0, 0.0, river.margin_m.x + reach);
+						exposed = fade * smoothstep(-aa_m, aa_m, edge_m);
+						vec3 stone = mix(vec3(0.048, 0.037, 0.025), vec3(0.15, 0.11, 0.082), gravel);
+						stone = mix(stone, vec3(0.48, 0.57, 0.64), frost * smoothstep(0.21, 0.54, gravel));
+						SurfaceDetail pebbles = sd_fetch(ground_m / 4.0, gm_dx / 4.0, gm_dy / 4.0, SD_GRAVEL);
+						stone *= pebbles.tint * pebbles.ao * (0.74 + 0.54 * grit.b);
+						float bed = smoothstep(-2.8, 0.3, edge_m) * fade;
+						water = mix(water, stone * vec3(0.38, 0.54, 0.62), 0.64 * bed);
+						water = mix(water, stone * (0.58 + 0.54 * tongue), exposed);
 					}
 				}
 			}
@@ -365,9 +394,10 @@ void fragment() {
 				water *= mix(1.0, 0.43 + 0.57 * penumbra, smoothstep(0.07, 0.25, dot(up, sun_dir)));
 			}
 			col = mix(col, water, river.coverage * (1.0 - chart));
-			float wet = river.coverage * river.wet;
+			float wet = river.coverage * river.wet * (1.0 - exposed);
 			final_nw = normalize(mix(final_nw, water_n, wet * (0.9 + 0.1 * valley)));
-			rough = mix(rough, world_surface ? 0.76 : 0.60, wet);
+			float mirror = valley * (1.0 - smoothstep(0.65, 1.25, cam_d_km));
+			rough = mix(rough, world_surface ? mix(0.76, 0.14, mirror) : 0.60, wet);
 			spec = mix(spec, world_surface ? 0.082 : 0.24, wet);
 		}
 
@@ -410,9 +440,6 @@ void fragment() {
 		// mud, leaf litter and rock, modelled in Blender, chosen from what the ground already shows
 		// here. It only modulates that colour, so the biome, season and fields still decide it.
 #ifndef PLAIN_GROUND
-		vec2 ground_m = vec2(v_misc.w, v_normal.w);
-		vec2 gm_dx = dFdx(ground_m);
-		vec2 gm_dy = dFdy(ground_m);
 		vec3 pos_dx = dFdx(VERTEX);
 		vec3 pos_dy = dFdy(VERTEX);
 		if (aerial_blend > 0.0) {

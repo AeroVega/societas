@@ -442,10 +442,11 @@ void fragment() {
 		float near_leaf = 1.0 - smoothstep(0.14, 0.75, length(fwidth(model_pos)));
 		if (near_leaf > 0.0) {
 			float fleck = value_noise(model_pos * 2.8 + vec3(v_seed * 4.1));
+			fleck = mix(fleck, value_noise(model_pos * 6.5), 0.35 * near_leaf);
 			col *= mix(1.0, 0.48 + 0.98 * smoothstep(0.22, 0.79, fleck), near_leaf);
 			// Gaps are anchored to the branches. Dissolve the smallest holes
 			// before a leaf cluster shrinks below a pixel.
-			if (crown && fleck < 0.30 * near_leaf) discard;
+			if (fleck < 0.355 * near_leaf) discard;
 		}
 	}
 	// Leaves turn in autumn and thin in the lean season (broadleaf trees of the temperate biomes).
@@ -536,7 +537,7 @@ void fragment() {
 			// Snow rests on the crown's tiers (the same ice as the ground beneath), not on bark.
 			float pocket = value_noise(model_pos * 1.65 + vec3(v_seed));
 			facing = slot == 0 ? 0.0 : smoothstep(0.11, 0.81, up_d + 0.53 * (pocket - 0.5));
-			cover = mix(0.21, 0.63, hash11(v_seed * 13.0 + 0.7)) * smoothstep(0.28, 0.69, pocket);
+			cover = mix(0.15, 0.46, hash11(v_seed * 13.0 + 0.7)) * smoothstep(0.34, 0.71, pocket);
 		} else if (kind == 7) {
 			facing = slot == 0 ? 0.0 : facing;
 			cover = 0.3;   // low growth shows through the snow

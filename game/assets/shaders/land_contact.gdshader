@@ -1,9 +1,11 @@
-// Short-range occlusion for the continuous surface. Work in camera-relative
+// Short-range occlusion and river reflections. Work in camera-relative
 // metres so the same kernel covers a doorway on planets of different sizes.
 shader_type spatial;
 render_mode unshaded, blend_mix, fog_disabled, cull_disabled, depth_draw_never, depth_test_disabled;
 
 uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
+uniform sampler2D scene_colour : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+uniform sampler2D surface_data : hint_normal_roughness_texture, repeat_disable, filter_nearest;
 uniform float metres;
 uniform vec3 sun_ws;
 uniform vec3 up_ws;
@@ -17,6 +19,55 @@ vec3 position_m(vec2 uv, mat4 inv_proj) {
 	float depth = textureLod(scene_depth, uv, 0.0).r;
 	vec4 v = inv_proj * vec4(uv * 2.0 - 1.0, depth, 1.0);
 	return v.xyz * (metres / max(v.w, 1e-7));
+}
+
+// Trace a reflection in the opaque scene. Return confidence separately so
+// an off-screen tree or a missed ray leaves the sky reflection intact.
+vec4 reflected_scene(vec3 p, vec3 normal_vs, vec3 up, mat4 proj, mat4 inv_proj, float pixel_m) {
+	vec3 ray = reflect(normalize(p), normal_vs);
+	if (dot(ray, up) < 0.015) return vec4(0.0);
+	float front = 0.0;
+	for (int i = 1; i <= 48; i++) {
+		float t = float(i) / 48.0;
+		float reach = 0.18 + t * (7.0 + 106.0 * t);
+		vec3 q = p + ray * reach;
+		vec4 clip = proj * vec4(q / metres, 1.0);
+		if (clip.w <= 0.0) break;
+		vec2 uv = 0.5 + 0.5 * clip.xy / clip.w;
+		vec2 border = min(uv, 1.0 - uv);
+		if (min(border.x, border.y) <= 0.0) break;
+		vec3 hit = position_m(uv, inv_proj);
+		if (hit.z < q.z) {
+			front = reach;
+			continue;
+		}
+		// Refine across the first depth crossing to resolve slim bridge
+		// piers. Reject foreground silhouettes and the water surface itself.
+		float back = reach;
+		for (int j = 0; j < 4; j++) {
+			float mid = (front + back) * 0.5;
+			vec3 m = p + ray * mid;
+			vec4 c = proj * vec4(m / metres, 1.0);
+			vec2 sample_uv = 0.5 + 0.5 * c.xy / c.w;
+			vec3 h = position_m(sample_uv, inv_proj);
+			if (h.z >= m.z) {
+				back = mid;
+				hit = h;
+				uv = sample_uv;
+			} else {
+				front = mid;
+			}
+		}
+		float gap = hit.z - (p.z + ray.z * back);
+		float confident = 1.0 - smoothstep(0.48, 1.9 + 2.0 * pixel_m, gap);
+		confident *= smoothstep(0.12, 0.55, dot(hit - p, up));
+		confident *= smoothstep(0.0, 0.055, min(border.x, border.y)) * (1.0 - smoothstep(65.0, 113.0, back));
+		if (confident > 0.0) {
+			vec3 colour = textureLod(scene_colour, uv, 0.85 + 0.017 * back).rgb;
+			return vec4(colour, confident);
+		}
+	}
+	return vec4(0.0);
 }
 
 void fragment() {
@@ -54,6 +105,19 @@ void fragment() {
 		float dist = length(offset);
 		cavity += smoothstep(0.30, 0.84, dot(offset, up) / max(0.01, dist)) * (1.0 - smoothstep(1.0, 5.0, dist));
 	}
-	ALBEDO = vec3(0.008, 0.013, 0.022);
-	ALPHA = fade * min(0.73, 0.49 * shade + 0.085 * cavity);
+	float occlusion = fade * min(0.73, 0.49 * shade + 0.085 * cavity);
+	vec4 surface = textureLod(surface_data, SCREEN_UV, 0.0);
+	vec3 n = normalize(surface.xyz * 2.0 - 1.0);
+	vec4 reflected = vec4(0.0);
+	// Only smooth, upward-facing surfaces receive this local reflection.
+	if (surface.a < 0.18 && dot(n, up) > 0.94) {
+		vec3 water_n = normalize(mix(up, n, 0.52));
+		reflected = reflected_scene(p, water_n, up, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, pixel_m);
+		float grazing = 1.0 - clamp(dot(-normalize(p), water_n), 0.0, 1.0);
+		reflected.a *= fade * (1.0 - smoothstep(0.15, 0.18, surface.a)) * (0.44 + 0.36 * grazing * grazing);
+	}
+	float mirror = reflected.a * (1.0 - occlusion);
+	float alpha = occlusion + mirror;
+	ALBEDO = (vec3(0.008, 0.013, 0.022) * occlusion + reflected.rgb * vec3(0.74, 0.86, 0.90) * mirror) / max(alpha, 0.0001);
+	ALPHA = alpha;
 }

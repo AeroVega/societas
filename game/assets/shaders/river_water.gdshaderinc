@@ -26,6 +26,7 @@ struct RiverSurface {
 	vec3 colour;
 	float bank;      // A Richer Landscape: 0 to 1 on the wet, stony band along both banks
 	float reflection; // rippled margin of the channel under the trees
+	vec2 margin_m;   // signed distance to bank (negative in water), half-width
 	float fringe;    // aerial tree cover, including crowns overhanging the channel
 };
 
@@ -56,10 +57,7 @@ vec2 river_stream_km(vec4 bounds, vec4 style, float t) {
 	return vec2((style.z + t * style.w) * reach_km, reach_km);
 }
 
-#ifdef PLAIN_GROUND
-// The Low preset (region_plain.gdshader): the river as it was drawn before A
-// Richer Landscape, with no banks, churn or fringe.
-RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float slope) {
+RiverSurface dry_ground() {
 	RiverSurface river;
 	river.coverage = 0.0;
 	river.wet = 0.0;
@@ -67,6 +65,15 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	river.bank = 0.0;
 	river.fringe = 0.0;
 	river.reflection = 0.0;
+	river.margin_m = vec2(0.0);
+	return river;
+}
+
+#ifdef PLAIN_GROUND
+// The Low preset (region_plain.gdshader): the river as it was drawn before A
+// Richer Landscape, with no banks, churn or fringe.
+RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float slope) {
+	RiverSurface river = dry_ground();
 	ivec2 cell = ivec2(floor(km / river_cell_km)) - river_grid_origin;
 	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, textureSize(river_grid, 0)))) {
 		return river;
@@ -153,13 +160,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 // `slope` is the ground's slope (m per km): where it is steep the water runs
 // white. Saturated turquoise at the margins, deeper blue in the channel.
 RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float slope) {
-	RiverSurface river;
-	river.coverage = 0.0;
-	river.wet = 0.0;
-	river.colour = vec3(0.0);
-	river.bank = 0.0;
-	river.fringe = 0.0;
-	river.reflection = 0.0;
+	RiverSurface river = dry_ground();
 	float belt = world_surface && aerial_detail ? 0.22 : 0.0;
 	ivec2 cell = ivec2(floor(km / river_cell_km)) - river_grid_origin;
 	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, textureSize(river_grid, 0)))) {
@@ -211,6 +212,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	// The bank: a band of wet ground and stones either side, a little more
 	// than half the river's half width.
 	float coast = smoothstep(-6.0, 3.0, above_sea);   // a river runs on into the shallows at its mouth
+	river.margin_m = vec2(best, width) * 1000.0;
 	float bank_w = river_bank_width(width);
 	river.bank = (1.0 - smoothstep(bank_w * 0.6, bank_w, best)) * coast * land;
 	if (belt > 0.0) {

@@ -385,6 +385,12 @@ def _conifer_tier(p, rng, z_tip, r, stretch, spire, npts, lod, t, age):
                     point = end - Vector((0, 0, r * (0.16 + 0.08 * ((k + j) % 3))))
                     p.tri(at, end, point, "leaf2", shade, sway)
                     p.tri(at, point, at.lerp(tip, 0.53), "leaf", shade, sway)
+                    if j >= 2:
+                        for i in range(3):
+                            root = end.lerp(point, i * 0.31)
+                            tuft = root + out * (0.17 * reach) + side * (0.09 * sign * r)
+                            tuft.z -= r * (0.05 + 0.06 * ((i + k) % 3))
+                            p.tri(root, tuft, root.lerp(at, 0.28), "leaf2", shade, sway)
 
 
 def conifer(p, lod, age):
@@ -431,6 +437,30 @@ def _crown_shade(cz, rz, ctr, rad, squash):
         crown = _clamp01((co.z - (cz - rz)) / (1.7 * rz))
         return (0.5 + 0.5 * local) * (0.5 + 0.5 * crown)
     return f
+
+
+def _leaf_sprays(p, lumps, squash, count, length, sway):
+    # Fold each blade along its midrib. Place fans on the shell with a
+    # separate seed so adding leaves never moves a branch or changes another LOD.
+    rng = p.plan(931)
+    for c, rad, slot in lumps:
+        phase = rng.uniform(0, math.tau)
+        size = min(length, rad * 0.68)
+        for j in range(count):
+            a = phase + j * 2.39996
+            z = rng.uniform(-0.62, 0.98)
+            reach = math.sqrt(1.0 - z * z)
+            root = c + Vector((reach * math.cos(a), reach * math.sin(a), z * squash)) * rad * 0.83
+            for k in range(5):
+                angle = a + (k - 2) * 0.63
+                span = size * rng.uniform(0.74, 1.24)
+                out = Vector((math.cos(angle), math.sin(angle), z * 0.65 + rng.uniform(-0.35, 0.65)))
+                across = Vector((-out.y, out.x, 0.0)) * (span * 0.27)
+                tip = root + out * span
+                centre = root.lerp(tip, 0.46) - Vector((0, 0, span * 0.12))
+                tint = "leaf2" if k % 2 else slot
+                p.tri(root, tip, centre + across, tint, 0.97, sway)
+                p.tri(root, centre - across, tip, tint, 0.81, sway)
 
 
 def broadleaf(p, lod, age):
@@ -506,6 +536,8 @@ def broadleaf(p, lod, age):
             tip = c + Vector((math.cos(a), math.sin(a), rng.uniform(-0.44, 0.63))) * (rad * 0.84)
             p.blob(tip, rad * rng.uniform(0.27, 0.52), 1, slot, squash=0.71, rough=0.38,
                    shade=shade, sway=sway)
+    if not lod:
+        _leaf_sprays(p, lumps, squash, 7, 0.62, sway)
     if age == 2 and lod == 0:
         # Exposed roots.
         for k in range(4):
@@ -614,8 +646,10 @@ def _bush(p, lod, rng, rx, rz, n0, n1, z0=0.0):
             a = turn + j / (n1 - 1) * math.tau
             lumps.append((Vector((math.cos(a) * rx * 0.5, math.sin(a) * rx * 0.5, cz - rz * 0.08)), rx * 0.6,
                           "leaf" if j % 2 else "leaf2"))
+    sq = rz / rx * 0.95
+    if not lod:
+        _leaf_sprays(p, lumps, sq, 4, 0.39, 0.45)
     for c, rad, slot in lumps:
-        sq = rz / rx * 0.95
         p.blob(c, rad, 1, slot, squash=sq, rough=0.22, sway=lambda co: 0.15 + 0.45 * _clamp01((co.z - z0) / rz),
                shade=lambda co, c=c, rad=rad, sq=sq: (0.55 + 0.45 * _clamp01((co.z - c.z + rad * sq) / (2 * rad * sq)))
                * (0.55 + 0.45 * _clamp01((co.z - z0) / rz)))
@@ -673,6 +707,8 @@ def scrub(p, lod, age):
     else:
         layer = [(Vector((math.cos(turn + j / 3 * math.tau) * 1.8, math.sin(turn + j / 3 * math.tau) * 1.8, crown_z + 0.1)), 2.75,
                   "leaf2" if j else "leaf") for j in range(3)]
+    if not lod:
+        _leaf_sprays(p, layer, 0.24, 9, 0.51, 0.5)
     for c, rad, slot in layer:
         p.blob(c, rad, 1, slot, squash=0.24, rough=0.2, sway=0.5,
                shade=lambda co, c=c, rad=rad: 0.4 + 0.6 * _clamp01((co.z - c.z + rad * 0.24) / (rad * 0.48)) ** 0.8)
@@ -1777,17 +1813,18 @@ def grass(p, lod, kind):
 def osier(p, lod):
     # Low willow scrub on the upper bank. Keep the same rooted base at both distances.
     sway = tip_sway(0, 2.5)
-    if lod:
-        p.blob((0, 0, 1.0), 1.66, 1, "leaf", squash=0.67, rough=0.4, shade=ground_ao(2), sway=sway)
-        return
-    # A shaded heart surrounded by fans of leafy shoots, 80 triangles in all.
-    p.blob((0, 0, 0.81), 1.21, 1, "leaf", squash=0.79, rough=0.29, shade=ground_ao(2, 0.32), sway=sway)
+    # At the second distance retain the forked outline within 20 triangles.
+    if not lod:
+        p.blob((0, 0, 0.81), 1.07, 1, "leaf", squash=0.79, rough=0.29, shade=ground_ao(2, 0.32), sway=sway)
     rng = p.plan(19)
     for i in range(12):
         a = i * 2.39996
         h = rng.uniform(1.6, 2.6)
         lean = rng.uniform(0.24, 0.84)
         root = (0.33 * math.cos(a), 0.33 * math.sin(a), -0.09)
+        if lod:
+            _blade(p, root, a, lean, h, 1.57, "leaf2" if i % 3 else "leaf", 2 if i < 4 else 1)
+            continue
         _blade(p, root, a, lean, h, 0.75, "leaf", 2, lo=0.24)
         for side in (-1, 1):
             _blade(p, root, a + 0.26 * side, lean, h * rng.uniform(0.86, 1.17), 0.43, "leaf2", 1)
@@ -3768,6 +3805,12 @@ def spruce_stand(p, lod):
                     p.tri(a, b, m, slot, shade)
                     p.tri(a, m, tip, slot, shade * 0.85)
                     p.tri(m, b, tip, slot, shade * 0.8)
+                    # Fingered ends on the lower boughs of each spruce.
+                    for q in range(3):
+                        edge = Vector(a).lerp(Vector(b), 0.12 + 0.29 * q)
+                        drape = edge - Vector((x, y, edge.z + r * (0.78 + 0.28 * q)))
+                        p.tri(edge.lerp(Vector(m), 0.52), edge + drape * 0.28,
+                              edge.lerp(Vector(b), 0.31), slot, shade, 0.32)
                 else:
                     p.tri(a, b, tip, slot, shade)
 
@@ -4040,6 +4083,8 @@ def birch(p, lod, age):
         if age:
             lumps.append((Vector((math.cos(turn) * rx * 0.4, math.sin(turn) * rx * 0.4, cz)), rx * 0.6, "leaf2"))
     _draw_lumps(p, lumps, cz, rz, squash=1.25, rough=0.24)
+    if not lod:
+        _leaf_sprays(p, lumps, 1.25, 9, 0.48, 0.52)
 
 
 # Willows: height, crown radius, crown half-height, trunk radius, fork height.
@@ -4073,6 +4118,7 @@ def willow(p, lod, age):
     if lod == 0:
         lumps = _shell_lumps(rng, [6, 14, 18][age], cz, R, rz, 0.26, 0.34, turn, zlo=0.0)
         _draw_lumps(p, lumps, cz, rz, squash=0.62)
+        _leaf_sprays(p, lumps, 0.62, 9, 0.54, 0.49)
         # The curtain: tapered ribbons hanging from the dome's rim, bowing out and in.
         n = [12, 24, 28][age]
         for s in range(n):
@@ -4239,6 +4285,8 @@ def kapok(p, lod, age):
                   "leaf2" if j else "leaf") for j in range(3)]
         sq = 0.36
     _draw_lumps(p, lumps, cz, CT, squash=sq)
+    if not lod:
+        _leaf_sprays(p, lumps, sq, 16, 0.91, 0.32)
     # Break the broad roof into uneven clusters overhanging the buttresses.
     for c, rad, slot in lumps:
         for k in range(2 if lod else 6):
