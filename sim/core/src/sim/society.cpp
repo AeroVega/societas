@@ -1377,20 +1377,17 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     y.flow_km3 = flow_km3;
     y.river = flow_km3 >= drainage::kRiverKm3;
     const bool lake = drainage_.lake[c] != 0;
-    const bool has_bodies = !drainage_.water_bodies.empty();
-    bool salt_lake_source = false;
     for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
         const int k = g.neighbor(e);
         if (elevation_[k] <= sea_) y.coast = true;
         else if (drainage_.lake[k]) {
             y.lake_shore = true;
             if (drainage_.large_lake(k)) y.large_lake_shore = true;
-            if (has_bodies ? drainage_.salt_lake(k) : (y.rain_mm < 500.0)) salt_lake_source = true;
         }
     }
     y.settle = !lake && y.temp_c > -4.0 && y.biome != kBiomeIceSheet;
     if (lake) {
-        y.salt = has_bodies ? drainage_.salt_lake(c) : (y.rain_mm < 500.0);
+        y.salt = y.rain_mm < drainage::kSaltLakeRainMm;
         return y;
     }
     const double fp = floodplain_share_for(flow_km3);
@@ -1416,12 +1413,9 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
         y.floodplain *= 1.0 + 0.5 * upheaval::kSoilYield * soil;
         y.forage = (y.forage - y.forage_water) * (1.0 + upheaval::kSoilWild * soil) + y.forage_water;
     }
-    // Salt: boiled or dried from the sea on any coast, or scraped from a standing
-    // salt lake's or inland sea's shore (derived from closed-basin hydrology).
-    // Dry closed hollows (`salt_pan`) hold buried salt until revealed by the player.
-    y.salt = y.coast || salt_lake_source;
-    // Sprint 10: salt laid bare in a dry hollow.
-    if (std::binary_search(salt_cells_.begin(), salt_cells_.end(), c)) y.salt = true;
+    // Salt: boiled or dried from the sea on any coast, or scraped from a salt
+    // lake's shore in dry country (a lake with no outlet turns salt).
+    y.salt = y.coast || ((y.lake_shore || lake) && y.rain_mm < drainage::kSaltLakeRainMm);
     // Sprint 10: salt laid bare in a dry hollow.
     if (std::binary_search(salt_cells_.begin(), salt_cells_.end(), c)) y.salt = true;
     return y;

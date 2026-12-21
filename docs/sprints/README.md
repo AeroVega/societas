@@ -5,7 +5,7 @@
 - [World presentation](world-presentation.md) (draft migration, matched flights, ground checks and timing)
 
 - [Simulation Pace](simulation-pace.md) (why time falls behind on large worlds, and the choices for keeping up)
-- [Lakes and Inland Seas](lakes-and-inland-seas.md) (connected water bodies, endorheic equilibrium, globe/region lake rendering, and cross-lake river/sea trade bridging)
+- [Lakes and Inland Seas](lakes-and-inland-seas.md) (connected water bodies, lake and salt-pan rendering, and boats and river routes across large lakes)
 - [Settlements and Waterfronts](settlements-and-waterfronts.md)
 
 - [A Genesis Worth Playing](a-genesis-worth-playing.md) (terrain, climate and two eon choices)

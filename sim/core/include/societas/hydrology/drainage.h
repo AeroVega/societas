@@ -33,44 +33,43 @@ constexpr double kGreatRiverKm3 = 40.0;
 constexpr double kLakeDepthM = 2.0;        // a hollow filled at least this deep can hold a lake
 constexpr double kLargeLakeKm2 = 25000.0;  // size threshold for Great Lakes, Inland Seas, waves, and full harbors
 constexpr double kSalinityThreshold = 0.5; // salinity >= 0.5 classifies a water body as salty (SaltLake / InlandSea)
+constexpr double kSaltLakeRainMm = 500.0;  // a lake in country drier than this turns salt, and its shore gives salt
 constexpr double kFuOmega = 2.6;           // the Budyko curve's shape (Fu's parameter; 2.6 is a common global fit)
 constexpr double kFillStepM = 0.01;        // the slope given to filled hollows, so they drain to their rim
 constexpr double kFloodplainMin = 0.03, kFloodplainMax = 0.25;  // share of a river cell that is floodplain
 }  // namespace drainage
 
-// Classification of connected standing-water bodies and dry salt pans.
-// Size + salinity determine the kind; size alone (area_km2 >= kLargeLakeKm2)
-// determines waves and full harbors.
+// A water body: connected lake cells (Drainage::lake), classified for the view
+// and for boats. Size + salinity determine the kind; size alone
+// (area_km2 >= kLargeLakeKm2) determines waves and full harbors.
 enum class WaterBodyKind : uint8_t {
     None = 0,
     Lake,       // small, fresh
     SaltLake,   // small, salty
     GreatLake,  // large, fresh
     InlandSea,  // large, salty
-    SaltPan,    // closed arid hollow too shallow to hold standing water
 };
 
 struct WaterBody {
     int32_t id = -1;
     WaterBodyKind kind = WaterBodyKind::None;
-    bool closed = false;          // endorheic: equilibrium sits below the spill rim
-    double surface_m = 0.0;       // equilibrium water surface elevation (m)
+    bool closed = false;          // endorheic: the air takes all that flows in
+    double surface_m = 0.0;       // water surface elevation (m): the hollow's spill level
     double floor_m = 0.0;         // lowest cell elevation inside the body (m)
     double rim_m = 0.0;           // lowest spill rim elevation of the depression (m)
     double area_km2 = 0.0;        // total submerged surface area (km2)
     double volume_km3 = 0.0;      // submerged water volume (km3)
     double max_depth_m = 0.0;     // surface_m - floor_m
     double mean_depth_m = 0.0;    // area-weighted mean depth (m)
-    double salinity = 0.0;        // 0.0 (fresh) .. 1.0 (hypersaline / salt pan)
+    double salinity = 0.0;        // 0.0 (fresh), 0.5 (salty) .. 1.0 (hypersaline)
     double inflow_km3 = 0.0;      // annual land inflow into the body (km3/yr)
     double evap_km3 = 0.0;        // annual net evaporation loss (km3/yr)
-    double outflow_km3 = 0.0;     // annual outflow spilling past the rim (km3/yr; 0 if closed)
-    int32_t outlet_cell = -1;     // rim cell where water spills (or lowest cell if closed)
-    std::vector<int32_t> cells;   // submerged cells (or pan floor cells for SaltPan)
+    double outflow_km3 = 0.0;     // annual outflow leaving the body (km3/yr; 0 if closed)
+    int32_t outlet_cell = -1;     // the cell whose water leaves the body
+    std::vector<int32_t> cells;   // the lake cells
 
-    bool standing_water() const { return kind != WaterBodyKind::None && kind != WaterBodyKind::SaltPan; }
-    bool large() const { return standing_water() && area_km2 >= drainage::kLargeLakeKm2; }
-    bool salty() const { return kind == WaterBodyKind::SaltLake || kind == WaterBodyKind::InlandSea || kind == WaterBodyKind::SaltPan; }
+    bool large() const { return kind != WaterBodyKind::None && area_km2 >= drainage::kLargeLakeKm2; }
+    bool salty() const { return kind == WaterBodyKind::SaltLake || kind == WaterBodyKind::InlandSea; }
 };
 
 // Potential evaporation, mm a year, from the annual mean temperature: a
@@ -105,11 +104,9 @@ struct Drainage {
     // and the flow leaving the cell (km3 a year, after a lake's evaporation).
     std::vector<float> rain_mm, pet_mm, runoff_mm, flow_km3;
     std::vector<uint8_t> lake;  // 1 where water stands in a hollow
-    std::vector<uint8_t> salt_pan;  // 1 where a dry closed arid hollow holds a salt pan
     std::vector<uint8_t> land;  // 1 above the sea
-    std::vector<int32_t> lake_id;  // index into water_bodies, or -1 outside standing water / salt pan
-    std::vector<float> lake_surface_m;  // water surface elevation for submerged lake cells (m)
-    std::vector<WaterBody> water_bodies;  // connected lakes, inland seas, and salt pans
+    std::vector<int32_t> lake_id;  // index into water_bodies, or -1 off the lakes
+    std::vector<WaterBody> water_bodies;  // connected lakes and inland seas
     // Each cell's catchment (itself and all it gathers from): its area, its
     // mean rain and potential evaporation, and where its runoff comes from
     // (the runoff-weighted mean direction), so a river's year can follow the

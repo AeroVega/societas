@@ -8,6 +8,7 @@
 #include <system_error>
 #include <unordered_set>
 
+#include "societas/sim/land_tools.h"
 #include "societas/util/half.h"
 #include "societas/util/parallel.h"
 #include "societas/util/rng.h"
@@ -772,16 +773,51 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                     p[2] = float_to_half(log_area);
                     p[3] = float_to_half(pres);
                 };
-                for (int c = 0; c < n_cells && static_cast<size_t>(c) < texels; ++c) {
+                // Salt pans: the dry hollows that hold salt (the rule the land tools
+                // and the hardships use), each sized by its connected pan cells so
+                // the far view fades small ones as it fades small lakes.
+                const std::vector<float> &ground = sim.society_world().elevation();
+                const int n_drain = std::min(n_cells, drain.cells);
+                const double r2 = sim.params().radius_km * sim.params().radius_km;
+                std::vector<uint8_t> pan(static_cast<size_t>(n_cells), 0);
+                for (int c = 0; c < n_drain; ++c)
+                    pan[c] = drain.land[c] && !drain.lake[c] &&
+                             holds_salt(drain.filled_m[c] - ground[c], drain.rain_mm[c], drain.pet_mm[c]);
+                std::vector<float> pan_km2(static_cast<size_t>(n_cells), 0.0f);
+                {
+                    std::vector<uint8_t> seen(static_cast<size_t>(n_cells), 0);
+                    std::vector<int> stack, members;
+                    for (int c = 0; c < n_cells; ++c) {
+                        if (!pan[c] || seen[c]) continue;
+                        double km2 = 0.0;
+                        members.clear();
+                        stack.assign(1, c);
+                        seen[c] = 1;
+                        while (!stack.empty()) {
+                            const int at = stack.back();
+                            stack.pop_back();
+                            members.push_back(at);
+                            km2 += g.area(at) * r2;
+                            for (int e = g.neighbor_begin(at); e < g.neighbor_end(at); ++e) {
+                                const int k = g.neighbor(e);
+                                if (pan[k] && !seen[k]) {
+                                    seen[k] = 1;
+                                    stack.push_back(k);
+                                }
+                            }
+                        }
+                        for (const int m : members) pan_km2[m] = static_cast<float>(km2);
+                    }
+                }
+                for (int c = 0; c < n_drain && static_cast<size_t>(c) < texels; ++c) {
                     if (drain.lake[c]) {
                         const WaterBody *wb = drain.water_body_at(c);
                         const float surf = wb ? static_cast<float>(wb->surface_m) : drain.filled_m[c];
                         const float sal = wb ? static_cast<float>(wb->salinity) : 0.0f;
                         const float la = static_cast<float>(std::log10(std::max(1.0, wb ? wb->area_km2 : 1000.0)));
                         put_lake(c, surf, sal, la, 1.0f);
-                    } else if (c < static_cast<int>(drain.salt_pan.size()) && drain.salt_pan[c]) {
-                        const WaterBody *wb = drain.water_body_at(c);
-                        const float la = static_cast<float>(std::log10(std::max(1.0, wb ? wb->area_km2 : 500.0)));
+                    } else if (pan[c]) {
+                        const float la = static_cast<float>(std::log10(std::max(1.0f, pan_km2[c])));
                         put_lake(c, s->elevation[c], 1.0f, la, 0.25f);
                     } else {
                         // Carry an adjacent standing-water lake's flat surface level onto

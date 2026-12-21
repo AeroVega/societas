@@ -1,91 +1,79 @@
 # Lakes and Inland Seas
 
-Status: implemented (branch `t3/brainstorm-lakes-inland-seas`, base `eb68e51`).
+Status: implemented as an additive layer over the existing lakes (branch `t3/brainstorm-lakes-inland-seas`).
+The equilibrium lake levels first planned here are deferred (see [Why equilibrium levels wait](#why-equilibrium-levels-wait)).
 
 ## Goal
 
-Turn lakes from isolated drainage cell flags into connected water bodies and endorheic inland seas that:
+Turn lakes from isolated drainage cell flags into connected water bodies that:
 
-1. **Look good on the globe and up close** (Priority 1): flat water surfaces clipped against the interpolated terrain heightfield, organic shorelines, natural islands, zoom-out culling for small lakes, size-scaled waves, fresh vs. salty/alkali tints, salt-crust rings, and seasonal ice.
-2. **Play a real role in settlements, trade, and harbors** (Priority 2): shoreline fishing/water/salt, boat-building & full harbors on large bodies regardless of salinity, cross-lake sailing links, river-to-lake-to-river bridging, and natural portages between lakes, rivers, and oceans.
-3. **Follow climate-normal equilibrium inside `Drainage`** (Priority 3): each closed depression finds its equilibrium surface level from climate normals (`inflow == net evaporation`), stays steady while normals hold, and moves its shoreline whenever climate changes.
+1. **Look good on the globe and up close** (priority 1): flat water surfaces clipped against the terrain, organic shorelines, natural islands, zoom-out culling for small lakes, size-scaled waves, fresh and salty tints, salt-crust rings, dry salt pans and seasonal ice.
+2. **Play a real role in settlements, trade and harbors** (priority 2): boat-building and full harbors on large lakes whatever their salt, sailing across them, and river routes that cross a lake between its inlets, its outlet and its shore villages.
+3. **Follow the climate's equilibrium** (priority 3): deferred. Closed basins would settle below their rim and swallow their rivers, and shores would move with the climate.
 
 ## Classification
 
-- **Size + salinity** classifies the water body:
-  - Small + fresh → `Lake`
-  - Small + salty → `SaltLake`
-  - Large + fresh → `GreatLake`
-  - Large + salty → `InlandSea`
-  - Dry / too shallow (`max_depth < kLakeDepthM`) → `SaltPan`
-- **Size only** governs **waves and full harbors** (`area_km2 >= kLargeLakeKm2`).
+`Drainage::water_bodies` joins touching lake cells (`Drainage::lake`) into bodies.
+
+- **Size and salt** set the kind:
+  - Small and fresh: `Lake`
+  - Small and salty: `SaltLake`
+  - Large and fresh: `GreatLake`
+  - Large and salty: `InlandSea`
+- **Size alone** governs waves and full harbors (`area_km2 >= drainage::kLargeLakeKm2`, 25,000 km2).
+- **Salt** follows the rule the shores already use: a lake in country drier than `drainage::kSaltLakeRainMm` (500 mm) is salt, so a lake looks salty where its shore gives salt.
+- **Salt pans** are the dry hollows that hold salt by `holds_salt` (the rule the land tools and the hardship survey use for buried salt). They are drawn as alkali flats and give no salt until the player reveals it.
 
 ## Architecture
 
-### 1. Hydrology (`sim/core/include/societas/hydrology/drainage.h`, `sim/core/src/hydrology/drainage.cpp`)
+### 1. Hydrology (`drainage.h`, `drainage.cpp`)
 
-- Add `WaterBodyKind` and `WaterBody` to `Drainage`, plus per-cell `lake_id` (`-1` when not submerged) and `lake_surface_m` (water surface elevation for submerged cells, and carried onto adjacent dry bank cells `elev >= surface_m` for clean flat-plane shoreline clipping).
-- Keep priority-flood for pit-filling, spill rims, and flow order.
-- Identify connected depressions (cells where `filled_m - elev > 0`, grouped via union-find across neighbors in the same depression).
-- For each depression, binary-search equilibrium water level `L` in `[floor_m, rim_m]`:
-  - `inflow_from_land` = cumulative runoff entering the depression from outside its submerged footprint.
-  - `net_evap(L)` = sum of `(pet - rain) * area` over submerged cells (`elev < L`).
-  - If `inflow_from_land >= net_evap(rim_m)` → open (exorheic) lake at `L = rim_m`; excess water spills out the rim cell.
-  - Otherwise → closed (endorheic) basin stabilizing at `L < rim_m`; zero outflow leaves the rim. Cells between `L` and `rim_m` remain dry land or `SaltPan`; higher terrain inside the basin naturally remains islands.
-- Salinity derives from whether the basin is closed and its evaporative concentration (`closed ? clamp(net_evap / max(inflow, 1e-6), 0.25, 1.0) : 0.0`, with `salty` threshold at `>= 0.5`).
-- `d.large_lake(c)` and `d.salt_lake(c)` expose clean helpers used by society, trade, and rendering (one source of truth).
-- `Drainage::fingerprint()` mixes `lake_id` and `water_bodies` metadata so caches refresh when climate shifts move a lake level.
+- The lake mask, the fills and the flows are unchanged: a hollow filled at least `kLakeDepthM` deep holds a lake where water reaches it, and the lake loses what the air takes beyond its rain. Every other system reads these, so they stay the one source of truth.
+- After the flows, touching lake cells are joined (union-find, rooted at the smallest cell for a stable order). Each `WaterBody` records its cells, area, surface (the hollow's spill level, the highest fill among its cells), floor, volume, depths, inflow, evaporation, outlet and outflow. A body is `closed` when the air takes all that flows in.
+- `lake_id` maps each cell to its body. `large_lake(c)` and `salt_lake(c)` answer for a cell.
+- `Drainage::fingerprint()` mixes `lake_id` and each body's kind, surface and salinity, so the lake texture refreshes when the lakes change.
 
-### 2. Trade Bridging, Ports, and Settlements (`society.cpp`, `economy.cpp`)
+### 2. Trade, ports and settlements (`society.cpp`, `economy.cpp`)
 
-- **Salinity & salt sources:** `SocietyWorld::land` uses `drainage_.salt_lake(c)` (falling back to dry-rain check only when lake bodies are absent) instead of hardcoding `rain_mm < 500.0`.
-- **Full harbors & sailing unlock:** Settlements on the shore of a large lake or inland sea (`d.large_lake(neighbor)`) count as ports for `boat_years` and open-water sailing unlock, regardless of salinity.
-- **Cross-lake sailing links & portages:**
-  - `SocietyWorld::trade_step` treats `d.large_lake(c)` as navigable water (`economy::kSailDays`) when `sail` is true, instead of returning `infinity`.
-  - `append_surface_links` treats `wet = elevation <= sea || d.large_lake(c)` so ports on opposite shores of a Great Lake or Inland Sea get direct `TravelMode::Sea` links with real `port_a`/`port_b` transfers, and land bridges naturally become portages between lakes, rivers, and oceans.
-- **River-to-lake-to-river bridging:**
-  - `append_river_links` steps between any adjacent cells belonging to the same lake (`d.lake_id[cell] >= 0 && d.lake_id[cell] == d.lake_id[to]`), not just the single `d.receiver` tree edge, so river routes enter at any inlet, cross the lake directly, and exit at the outlet or reach any lakeside village.
-- **Save compatibility:** `TravelMode` stays `{Land, River, Sea}`, so existing save files remain fully compatible without a schema bump.
+- `LandYield::large_lake_shore` marks a shore on a large lake or inland sea. Such a shore counts as a port for boat-building, so a people on a great lake can learn to sail.
+- `SocietyWorld::trade_step` treats a large lake as open water (`economy::kSailDays`) for a people who sails, and as impassable for one who does not.
+- `append_surface_links` and the sea-route port cells treat large lakes as open water, so ports on opposite shores get direct `TravelMode::Sea` links.
+- `append_river_links` steps between neighbouring cells of the same lake, and between a lake and a lakeside village, so river routes cross a lake from any inlet to its outlet or to any village on its shore.
+- `TravelMode` stays `{Land, River, Sea}`, so saves need no new version.
 
-### 3. Globe & Region Rendering (`sim_core.cpp`, `globe.gd`, shaders)
+### 3. Globe and region rendering (`sim_runner.cpp`, `sim_core.cpp`, `globe.gd`, shaders)
 
-- Add `data_lake` (`RGBAH`, keyed zero-alloc sync matching `data_g`/`data_h`/`data_known`):
-  - `r`: `surface_m` (water surface elevation, propagated to dry rim/island neighbor cells where `elev >= surface_m` so the flat water sheet cleanly clips against slopes).
-  - `g`: `salinity` (`0.0` fresh to `1.0` hypersaline/salt pan).
-  - `b`: `log10(max(1.0, area_km2))` (drives wave strength and zoom-out LOD culling).
-  - `a`: `presence` (`1.0` standing water, `0.25` dry salt pan, `0.0` dry land).
-- **Flat water surface & islands:**
-  - `globe_body.gdshaderinc` and `region_body.gdshaderinc` lift submerged lake vertices to `max(elev, lake_surface_m)` while preserving raw `v_elev` for exact fragment depth `water_level - v_elev`.
-  - `region_body.gdshaderinc` reads `v_districts` directly in `fragment()` (zero new varyings, preserving the existing varying budget!).
-- **Zoom-out culling:** Fade out small lakes smoothly at high `u_camera_altitude` using `area_km2` so far orbital views remain clean without noisy speckles; large lakes and inland seas stay crisp from orbit.
-- **Visual cues:** Beer-Lambert depth shading, fresh blue-green vs. salty turquoise-mineral tint, pale salt-crust ring just above salty shorelines, alkali tint for dry salt pans, size-scaled waves and shore foam, and seasonal ice cover.
-- **River interior cleanup:** Skip drawing meandering river lines across interior lake-to-lake cells in `society.cpp` / `society_view.gd` where a water sheet covers them (keeping inlet and outlet reaches intact).
+- `data_lake` (`RGBAH`, keyed and synced like `data_known`):
+  - `r`: the water surface (m), also carried onto dry bank and island cells next to a lake (`elev >= surface_m`) so the flat sheet clips cleanly against rising ground.
+  - `g`: salinity (0 fresh, 0.5 to 1 salty).
+  - `b`: `log10(area_km2)` of the body (or of the connected salt pan), for wave strength and the far fade.
+  - `a`: presence (1 standing water, 0.25 salt pan, 0 bank).
+- `globe_body.gdshaderinc` lifts lake vertices to the surface. `region_body.gdshaderinc` reads the three district cells' lake texels in `fragment()` (no new varyings) and keeps the raw `v_elev` for depth.
+- In the close-up region the lake is drawn after the ground layers (slopes, fields, tracks, surface detail) and `regional_colour`, matching the globe's order, so none of them shows through standing water; the haze and aerial perspective still apply on top.
+- Beer-Lambert depth tint, fresh blue-green or mineral turquoise, a salt-crust ring above salty shores, alkali salt pans, size-scaled waves and foam, seasonal ice, and a far fade for small lakes.
+- River ribbons skip the interior edges of a lake.
 
-## Verification Results
+## Why equilibrium levels wait
 
-### Builds
-- `scons extension` (`game/bin/societas_sim.windows.template_debug.x86_64.dll`): **succeeded** (exit 0).
-- `scons tests` (`build/sim_tests.exe`): **succeeded** (exit 0).
+The first version of this sprint replaced the lake rule with equilibrium levels. Each depression found the level at which inflow equals evaporation, and closed basins held their water below the rim with no outflow. It worked as hydrology, but it changed the world, not only its lakes:
 
-### Native C++ unit tests (`build/sim_tests.exe`)
-- `drainage_test.cpp`: **7/7 passed** (209,161 assertions), including the new connected `WaterBody` classification, endorheic equilibrium below rim, climate-shift level/area change, hyper-arid `SaltPan`, and island preservation tests.
-- `river_trade_test.cpp`, `trade_test.cpp`, `crossings_test.cpp`, `save_test.cpp`: **passed** (33/33 cases, 4,103 assertions on initial run; `river_trade_test.cpp` later gained the new `large_lake_shore` / sailing-access test and passed in the combined run).
-- `land_tools_test.cpp`, `hardships_test.cpp`, `settlements_test.cpp`, `start_test.cpp`: **passed** in the combined run after preserving buried dry-hollow `reveal_salt` behavior (dry `salt_pan` cells render as alkali flats without auto-granting `y.salt` before the player uses `reveal_salt`).
-- `society_test.cpp` (combined run total: **99/103 cases passed, 266,791/266,805 assertions**): **4 Seed 1 pinned-outcome failures** remain (not weakened or altered):
-  1. `Steered weather: rain at Lilada can spare the river at Paidavai` (`impact(7)` = `0.079545` instead of `-30` / `0.0`).
-  2. `Flame: a third path can beat both forecasts but leave a shore empty` (`trial.score()` `4` vs `6`, `acumen` `0` vs `1`, `rain.flame.trial.score()` `5` vs `8`, `new_camp()` `true` vs `false`).
-  3. `Flame: the timing of the handoff changes the next generation` (`fire.fed` `75/79/76` vs `84/90/88`, `s.mana` `62.9501` vs `74.9501`).
-  4. `Shared fire: a new village returns food to the homeland over a real route` (`m.from` `0` vs `!= 0`, `m.to` `3` vs `0`, missing `"empty bowl"` voice).
-  - Earlier check confirmed shallow `< kLakeDepthM` flats were **not** the cause; Seed 1's 200-year deterministic trajectory shifted because basin equilibrium hydrology, freshwater-vs-salt lake sources, and lake-shore trade links changed the underlying world rules.
+- The hardship survey reads the drainage's fresh water and salt (`hardships.cpp`) to judge how hard a world is, and that judgement sets how long the eons run before the first tool users (`plan_eons`).
+- On seed 1 the new lakes and salt moved the arrival by about 2 million years. A different commit moment settles a different climate, so rain, rivers and harvests changed across the planet.
+- The scripted seed-1 openings in `society_test.cpp` then failed: the Flame's goal of 90 fed became out of reach at any handoff timing (72 to 79), the shared fire's first gift went from the homeland outward instead of home, and steered weather fell on other villages.
 
-### Godot smoke, flow, and Vulkan shader checks
-- `tools/smoke-test.ps1 -NoBuild` (Godot 4.8.stable): **`smoke_test.gd` PASS** and **`flow_test.gd` PASS** (zero script or parse errors).
-- Vulkan 1.4.367 Forward+ visual captures (`AMD Radeon RX 9070 XT`):
-  - Part 1 default globe (`--shot`): rendered cleanly with zero shader or script errors.
-  - Part 2 `peoples_apart_y1100.societas` (`--load ... --shot`, including after deepening lake/salt-lake palette and softening salt-crust rim & Fresnel): rendered cleanly with zero shader or script errors.
-  - Note: `docs/sprints/a-believable-landscape/landscape-y401.societas` was rejected as save version 14 (current build loads versions 20–49), so `peoples_apart_y1100.societas` was used instead.
+The additive version keeps the lake mask, fills, flows and salt rule exactly as they were. Seed 1 commits at the same moment with the same state hash as before the sprint, and the scripted openings are unchanged. Equilibrium levels remain on the [roadmap](../../ROADMAP.md): they need the openings re-authored with them.
 
-## Known Limits & Remaining Work
-- The 4 Seed 1 deterministic `society_test.cpp` tests need review/recalibration once the maintainer confirms the intended world-level impact of the new basin hydrology and freshwater-vs-salt lake rules.
-- `data_lake` currently builds from `world.drainage()` in Part 2 (`sim.locked()`); Part 1 planetary preview does not yet build a separate drainage lake mask.
-- Close-up lake island and portage visual polish captures (with a custom close-up camera positioned directly over a confirmed `WaterBody` shoreline) and named-lake chronicle entries are natural follow-ups.
+## Verification
+
+- `drainage_test.cpp`: the new case checks that every body's cells are lake cells with its id, that every lake cell is in a body, that kinds follow size and salt, that `closed` matches zero outflow, that a wet basin holds one open, fresh great lake with a dry island standing above it, and that a dry basin's lakes are salty.
+- `river_trade_test.cpp`: a great lake's shore is a lake shore and a large-lake shore, gives no salt, blocks a people who cannot sail and opens to one who can.
+- `society_test.cpp`: all 23 cases pass unchanged; seed 1 commits at 4,435,354,588 years with `main`'s state hash.
+- Godot smoke and flow tests pass. They run headless, so they do not compile or show the lake shaders.
+
+## Known limits and remaining work
+
+- Equilibrium lake levels (see above).
+- On a level-6 grid a single cell is about 12,000 km2, so any two-cell lake counts as large there; the game's finer grids draw the line closer to real great lakes.
+- The lake shaders have not been looked at in a windowed run since the close-up reorder; a capture over a known great lake, salt lake and salt pan is the next visual check.
+- Part 1's planet preview builds no lake texture.
+- Named lakes in the chronicle are a natural follow-up.

@@ -228,71 +228,62 @@ TEST_CASE("rivers on a real planet: they gather from the climate's rain, the sam
     CHECK(total / rain < 0.6);
 }
 
-TEST_CASE("water bodies classify by size and salinity, stabilize below rim when arid, shift with climate, and keep islands") {
+// Lakes and inland seas: the lakes the drainage already holds, joined into
+// bodies and classified for the view and for boats, without changing them.
+TEST_CASE("water bodies join the lakes, classify them by size and salt, and keep islands dry") {
     const auto g = HexGrid::get(6);
     auto elev = slope_world(*g);
     const Vec3 at = normalize(Vec3{0.3, 0.2, 0.4});
-    // Carve a wide, deep basin (radius ~380 km) with a high central island cell.
+    // A wide, deep basin (radius ~380 km) with a high island cell in the middle.
     for (int c = 0; c < g->cell_count(); ++c) {
         const double km = angle_between(g->center(c), at) * kR;
         if (km < 380.0) elev[c] -= static_cast<float>(1200.0 * (1.0 - km / 380.0));
     }
     const int island = g->cell_at(at);
-    const float island_h = elev[island] + 1500.0f;
-    elev[island] = island_h;
+    elev[island] += 1500.0f;
 
-    // Wet climate: overflows rim -> open freshwater GreatLake with an island sticking out.
+    auto check_bodies = [&](const Drainage &d) {
+        size_t in_bodies = 0;
+        for (const WaterBody &wb : d.water_bodies) {
+            CHECK(wb.id == d.lake_id[wb.cells.front()]);
+            for (const int32_t c : wb.cells) {
+                CHECK(d.lake[c] == 1);
+                CHECK(d.lake_id[c] == wb.id);
+                CHECK(wb.surface_m >= elev[c] + drainage::kLakeDepthM);
+            }
+            in_bodies += wb.cells.size();
+            const bool salty = wb.salinity >= drainage::kSalinityThreshold;
+            CHECK(wb.salty() == salty);
+            CHECK(wb.large() == (wb.area_km2 >= drainage::kLargeLakeKm2));
+            CHECK(wb.kind == (wb.large() ? (salty ? WaterBodyKind::InlandSea : WaterBodyKind::GreatLake)
+                                         : (salty ? WaterBodyKind::SaltLake : WaterBodyKind::Lake)));
+            CHECK(wb.closed == (wb.outflow_km3 <= 0.0));
+        }
+        CHECK(in_bodies == static_cast<size_t>(std::count(d.lake.begin(), d.lake.end(), 1)));
+    };
+
+    // Wet country: one open, fresh great lake, with the island standing out of it.
     std::vector<float> temp_wet(g->cell_count(), 12.0f), rain_wet(g->cell_count(), 1500.0f);
     const Drainage wet = build_drainage(*g, elev, 0.0, temp_wet, rain_wet, kR);
-    REQUIRE(!wet.water_bodies.empty());
-    // Find the basin's standing-water body.
-    const WaterBody *wet_wb = nullptr;
-    for (const WaterBody &wb : wet.water_bodies) {
-        if (wb.standing_water() && wb.area_km2 >= drainage::kLargeLakeKm2 &&
-            (!wet_wb || wb.area_km2 > wet_wb->area_km2))
-            wet_wb = &wb;
-    }
-    REQUIRE(wet_wb != nullptr);
-    CHECK(wet_wb->kind == WaterBodyKind::GreatLake);
-    CHECK(!wet_wb->closed);
-    CHECK(wet_wb->large());
-    CHECK(wet_wb->salinity == 0.0);
-    CHECK(wet_wb->outflow_km3 > 0.0);
-    // The raised center cell stays dry as an island inside the lake.
+    check_bodies(wet);
+    const WaterBody *great = nullptr;
+    for (const WaterBody &wb : wet.water_bodies)
+        if (!great || wb.area_km2 > great->area_km2) great = &wb;
+    REQUIRE(great != nullptr);
+    CHECK(great->kind == WaterBodyKind::GreatLake);
+    CHECK_FALSE(great->closed);
+    CHECK(great->outflow_km3 > 0.0);
+    CHECK(great->salinity == 0.0);
     CHECK(wet.lake[island] == 0);
     CHECK(wet.lake_id[island] == -1);
-    CHECK(elev[island] > wet_wb->surface_m);
+    CHECK(elev[island] > great->surface_m);
 
-    // Semi-arid climate with moderate rain: stabilizes strictly below rim -> closed salty lake / InlandSea.
+    // Dry country: what water stands turns salt, by the same rain as the shores' salt.
     std::vector<float> temp_dry(g->cell_count(), 20.0f), rain_dry(g->cell_count(), 480.0f);
     const Drainage dry = build_drainage(*g, elev, 0.0, temp_dry, rain_dry, kR);
-    const WaterBody *dry_wb = nullptr;
-    for (const WaterBody &wb : dry.water_bodies) {
-        if (wb.standing_water() && (!dry_wb || wb.area_km2 > dry_wb->area_km2))
-            dry_wb = &wb;
-    }
-    REQUIRE(dry_wb != nullptr);
-    CHECK(dry_wb->closed);
-    CHECK(dry_wb->surface_m < dry_wb->rim_m);
-    CHECK(dry_wb->outflow_km3 == 0.0);
-    CHECK(dry_wb->salinity >= drainage::kSalinityThreshold);
-    if (dry_wb->area_km2 >= drainage::kLargeLakeKm2) {
-        CHECK(dry_wb->kind == WaterBodyKind::InlandSea);
-        CHECK(dry_wb->large());
-    } else {
-        CHECK(dry_wb->kind == WaterBodyKind::SaltLake);
-        CHECK(!dry_wb->large());
-    }
-    // Climate shift: wetter climate raises equilibrium level and grows area.
-    CHECK(wet_wb->surface_m > dry_wb->surface_m);
-    CHECK(wet_wb->area_km2 > dry_wb->area_km2);
+    check_bodies(dry);
+    for (const WaterBody &wb : dry.water_bodies) CHECK(wb.salty());
     CHECK(wet.fingerprint() != dry.fingerprint());
-
-    // Hyper-arid scorching desert: basin dries into a SaltPan (no standing water).
-    std::vector<float> temp_pan(g->cell_count(), 26.0f), rain_pan(g->cell_count(), 220.0f);
-    const Drainage arid_pan = build_drainage(*g, elev, 0.0, temp_pan, rain_pan, kR);
-    bool has_pan = false;
-    for (const WaterBody &wb : arid_pan.water_bodies)
-        if (wb.kind == WaterBodyKind::SaltPan) has_pan = true;
-    CHECK(has_pan);
+    MESSAGE("wet: " << wet.water_bodies.size() << " bodies, largest " << great->area_km2 << " km2; dry: "
+                    << dry.water_bodies.size() << " bodies");
 }
