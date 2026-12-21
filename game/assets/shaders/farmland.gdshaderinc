@@ -113,6 +113,13 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	} else {
 		q.y += (pocket - 0.5) * 0.43 + (fold - 0.5) * 0.105 + 0.026 * sin(q.x * 2.3 + seed);
 	}
+	if (world_surface && !terrace) {
+		// Bend long edges with the bench but retain each holding's own axes.
+		q.y += (altitude - ocean_level) * 0.004;
+		width *= 0.51;
+		run *= 0.74;
+		edge *= smoothstep(0.12, 0.42, pocket * 0.65 + fold * 0.35);
+	}
 	float across = q.y / width + 0.16 * sin(q.y * 15.0 + seed) + seed;
 	float row = floor(across);
 	float row_pick = hash12(vec2(row, seed));
@@ -156,6 +163,9 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	colour = mix(colour * (0.77 + 0.38 * variety), mean, distant);
 
 	vec2 margins = (0.5 - abs(fract(vec2(along, across)) - 0.5)) * vec2(run, width);
+	if (world_surface) {
+		colour = mix(colour, ground, 0.22 + 0.29 * variety);
+	}
 	float side = min(margins.x, margins.y);
 	float detail = 1.0 - distant;
 	if (detail > 0.0) {
@@ -183,7 +193,7 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		if (terrace) colour *= 1.0 - 0.34 * farm_line(margins.y, 0.006, px);
 		if (canal && !pasture) {
 			float channel = min(margins.y, margins.x + 0.002);
-			colour = mix(colour, vec3(0.056, 0.179, 0.197), farm_line(channel, 0.004, px) * detail);
+			colour = mix(colour, vec3(0.056, 0.179, 0.197), farm_line(channel, world_surface ? 0.00135 : 0.004, px) * detail);
 		}
 	}
 	colour *= 0.91 + 0.16 * fold + 0.10 * (farm_noise(q * 45.0, seed) - 0.5) * detail;

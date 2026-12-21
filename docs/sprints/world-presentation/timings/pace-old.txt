@@ -1,0 +1,12 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+Vulkan 1.4.367 - Forward+ - Using Device #0: AMD - AMD Radeon RX 9070 XT
+
+Societas renders with vulkan (forward_plus)
+land shots: loaded year 1301
+PACE t= 1 s: chosen 30.0 years/s, achieved -1.0 years/s, time bar '30 years/s', year 1306, tick 94 ms, publish 19 ms, reach 243 km
+PACE t= 2 s: chosen 30.0 years/s, achieved 7.6 years/s, time bar '7.6 years/s', year 1314, tick 102 ms, publish 16 ms, reach 243 km
+PACE t= 3 s: chosen 30.0 years/s, achieved 6.96 years/s, time bar '7.0 years/s', year 1322, tick 112 ms, publish 20 ms, reach 243 km
+PACE t= 4 s: chosen 30.0 years/s, achieved 7.46 years/s, time bar '7.5 years/s', year 1328, tick 122 ms, publish 17 ms, reach 243 km
+PACE t= 5 s: chosen 30.0 years/s, achieved 7.24 years/s, time bar '7.2 years/s', year 1336, tick 99 ms, publish 14 ms, reach 243 km
+PACE t= 6 s: chosen 30.0 years/s, achieved 7.09 years/s, time bar '7.1 years/s', year 1342, tick 137 ms, publish 22 ms, reach 243 km
+PACE overall: 41.0 years in 6.0 s = 6.89 years/s with 2275 villages; the view at -17.7, 129.1 (lat, lon), distance 0.002

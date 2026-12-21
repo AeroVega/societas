@@ -365,6 +365,10 @@ func _ground_grade(up: Vector3, north: Vector3, east: Vector3) -> float:
 	var grade := 0.0
 	for i in pts.size() / 2:
 		grade = maxf(grade, absf((pts[i] - pts[i + 6]).dot(up)) / (2.0 * radius))
+	if Game.world_surface:
+		var centre := surface_at(up)
+		for point in pts:
+			grade = maxf(grade, (point - centre).dot(up) / radius)
 	return grade / cos(PI / 12.0)
 
 
@@ -522,6 +526,11 @@ func pick(screen_pos: Vector2, radius := 1.0) -> Vector3:
 	# At roof height the sea-level sphere can be kilometres behind
 	# the point being aimed at. Refine against the drawn terrain.
 	if radius == 1.0 and dist < 0.05 and main and main.region_view.low:
+		if Game.world_surface:
+			var hit: Vector3 = main.sim.surface_hit(world_origin, camera.project_ray_origin(screen_pos),
+				dir, main.globe.exaggeration_now, camera.far)
+			if hit != Vector3.ZERO:
+				return hit
 		var at := _pivot
 		for i in 5:
 			var up := at.normalized()

@@ -27,6 +27,8 @@ const REFRESH_MS := 1500
 var main: Node
 var view: Node
 var _bridges: MultiMeshInstance3D
+var _piers: MultiMeshInstance3D
+var _revision := -1
 var _stones: MultiMeshInstance3D
 var _landings: MultiMeshInstance3D
 var _boats: MultiMeshInstance3D
@@ -53,6 +55,15 @@ func setup(main_node: Node, society_view: Node) -> void:
 	var stone := SceneryAssets.material(main, 3)
 	var craft := SceneryAssets.material(main, 5)
 	_bridges = _make("Bridges", SceneryAssets.mesh("ways/bridge/LOD0"), roads, true)
+	var pier := BoxMesh.new()
+	var masonry := StandardMaterial3D.new()
+	masonry.albedo_color = Color("917660")
+	masonry.roughness = 0.94
+	pier.material = masonry
+	_piers = _make("BridgePiers", pier, null, false)
+	if Game.world_surface:
+		_piers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_bridges.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_stones = _make("FordStones", SceneryAssets.mesh("bank_stones/cobbles/LOD0"), stone, true)
 	_landings = _make("FerryLandings", SceneryAssets.mesh("river_craft/landing/LOD0"), craft, true)
 	_boats = _make("FerryBoats", SceneryAssets.mesh("river_craft/skiff/LOD0"), craft, true)
@@ -126,7 +137,9 @@ func clear() -> void:
 	_last_ms = -100000
 	_ferries.clear()
 	report = []
-	for node in [_bridges, _stones, _landings, _boats, _marks]:
+	if Game.world_surface and main and main.region_view:
+		main.region_view.set_approach(PackedVector3Array())
+	for node in [_bridges, _stones, _landings, _boats, _marks, _piers]:
 		if node != null:
 			node.multimesh.instance_count = 0
 
@@ -136,7 +149,8 @@ func _process(_delta: float) -> void:
 		return
 	var now := Time.get_ticks_msec()
 	_move_ferries(now)
-	if now - _last_ms < REFRESH_MS:
+	var changed: bool = Game.world_surface and main.rig.dist < MODEL_DIST and _revision != main.region_view.terrain_revision
+	if not changed and now - _last_ms < REFRESH_MS:
 		return
 	_last_ms = now
 	_refresh()
@@ -152,6 +166,7 @@ func _refresh() -> void:
 		return
 	var focus: Vector3 = (main.rig.target as Vector3).normalized()
 	var planet_km: float = view._planet_km()
+	_revision = main.region_view.terrain_revision
 	var crossings: Array = main.sim.get_river_crossings()
 	var models := []
 	var marks := []
@@ -166,6 +181,8 @@ func _refresh() -> void:
 	for c in models + marks:
 		ids.append(int(c.cell) * 8 + int(c.kind) + (4 if bool(c.busy) else 0))
 	var key := "%s|%d|%d|%d" % [str(hash(ids)), int(log(maxf(dist, 1e-6)) * 3.0), int(view._exaggeration() * 100.0), models.size()]
+	if Game.world_surface and not models.is_empty():
+		key += "|%d" % _revision
 	var origin: Vector3 = main.rig.world_origin
 	var reanchor := origin != Vector3.ZERO and origin.distance_to(_draw_at) > SceneryView.REANCHOR
 	if key == _key and focus.angle_to(_focus) * planet_km < SHOW_KM * 0.25 and not reanchor:
@@ -222,7 +239,11 @@ func _build_models(list: Array, planet_km: float) -> void:
 	var bridges := PackedFloat32Array()
 	var stones := PackedFloat32Array()
 	var landings := PackedFloat32Array()
-	var boats_xf := []
+	var piers: Array[Transform3D] = []
+	var trail := PackedVector3Array()
+	var deck := Vector4.ZERO
+	var deck_at := Vector3.ZERO
+	var nearest := INF
 	_ferries.clear()
 	report = []
 	var spans := []
@@ -250,9 +271,35 @@ func _build_models(list: Array, planet_km: float) -> void:
 		var width_m: float = float(span["half_km"]) * 2000.0
 		report.append({"cell": c.cell, "kind": kind, "busy": c.busy, "width_m": width_m, "flow_km3": c.flow_km3,
 			"api_width_m": c.width_m})
+		if Game.world_surface and kind != Kind.RAFT and mid.angle_to(_focus) < nearest:
+			nearest = mid.angle_to(_focus)
+			trail = _approach(span, planet_km)
+			deck = Vector4.ZERO
+			if kind == Kind.BRIDGE:
+				var clearance := maxf(0.0, (a.lerp(b, 0.5) - mid).dot(mid.normalized()) / unit)
+				var axis := b - a
+				deck_at = a.normalized()
+				deck = Vector4(axis.x, axis.y, axis.z, 1.0 + clearance)
 		match kind:
 			Kind.BRIDGE:
-				bridges.append_array(SimCore.offset_instances(PlacesView._stretch_segment(a, b, unit, 14.0, 0.95, 1, float(c.cell % 97), 0.0), -at0))
+				var bays := maxi(1, ceili(a.distance_to(b) / (unit * 19.0))) if Game.world_surface else 1
+				for j in bays:
+					var start := a.lerp(b, float(j) / bays)
+					var end := a.lerp(b, float(j + 1) / bays)
+					var segment := PlacesView._stretch_segment(start, end, unit, 14.0, 0.95, 1, float(c.cell % 97), 0.0)
+					if Game.world_surface and bays > 1 and not segment.is_empty():
+						# Reduce the crown of each short arch on a long deck.
+						for row in [1, 5, 9]:
+							segment[row] *= 0.60
+					bridges.append_array(SimCore.offset_instances(segment, -at0))
+					if j > 0:
+						var foot: Vector3 = main.rig.surface_at(start.normalized())
+						var basis := _basis_at(start, (b - a).normalized(), unit)
+						var height := maxf(0.0, (start - foot).dot(start.normalized()) / unit)
+						basis.x *= 4.6
+						basis.y *= height + 1.5
+						basis.z *= 1.8
+						piers.append(Transform3D(basis, (foot - at0).lerp(start - at0, 0.5)))
 			Kind.FORD:
 				var count := clampi(int(ceil(width_m / STONE_STEP_M)), 3, 90)
 				var line := PackedVector3Array()
@@ -260,6 +307,8 @@ func _build_models(list: Array, planet_km: float) -> void:
 					var t := (float(k) + 0.5) / count
 					var jitter := (fmod(float(c.cell * 7 + k * 13), 5.0) - 2.0) * 0.12
 					line.append(a.lerp(b, t) + (b - a).normalized().cross(a.normalized()) * jitter * unit)
+				if Game.world_surface:
+					line = main.sim.surface_points(known[0], known[1], line, exag, true)
 				var s := unit * 1.1
 				for k in line.size():
 					var p: Vector3 = line[k]
@@ -271,6 +320,13 @@ func _build_models(list: Array, planet_km: float) -> void:
 				landings.append_array(_row(_basis_at(a, across, s), a - at0, 1.0, 8.0))
 				landings.append_array(_row(_basis_at(b, -across, s), b - at0, 2.0, 8.0))
 				_ferries.append([a + across * 7.0 * unit, b - across * 7.0 * unit, mid, bool(c.busy), across, unit, int(c.cell)])
+	if Game.world_surface:
+		main.region_view.set_approach(trail, deck, deck_at)
+		_piers.position = at0
+		_piers.multimesh.instance_count = piers.size()
+		for i in piers.size():
+			_piers.multimesh.set_instance_transform(i, piers[i])
+			_piers.multimesh.set_instance_color(i, Color.WHITE)
 	for node in [_bridges, _stones, _landings, _boats]:
 		node.position = at0
 	_bridges.multimesh.instance_count = int(bridges.size() / 16.0)
@@ -321,6 +377,8 @@ func _move_ferries(now_ms: int) -> void:
 		# Along the crossing about the anchor: in planet space float32 would step the boat by 0.4 m.
 		var local := (a - _boats.position).lerp(b - _boats.position, t)
 		var up := p.normalized()
+		if Game.world_surface:
+			local += up * (main.rig.surface_at(up) - p).dot(up)
 		var across: Vector3 = f[4]
 		var forward := across if (not bool(f[3]) or fmod(float(now_ms) / 1000.0 / FERRY_SECONDS, 1.0) < 0.5) else -across
 		var basis := _basis_at(p, forward, float(f[5]))
@@ -351,8 +409,49 @@ func _span_of(c: Dictionary, planet_km: float) -> Dictionary:
 	if across.dot(axis) < 0.0:
 		across = -across
 	half_km = maxf(half_km, float(beside[3]) if int(beside[4]) == int(hit[4]) else half_km)
-	var reach := (half_km + BANK_MARGIN_M * SceneryAssets.KM_PER_M) / planet_km
+	var margin := BANK_MARGIN_M
+	if Game.world_surface:
+		margin = 23.0 if c.kind == Kind.BRIDGE else 1.0
+	var reach := (half_km + margin * SceneryAssets.KM_PER_M) / planet_km
 	return {
 		"dirs": [(middle - across * reach).normalized(), (middle + across * reach).normalized(), middle],
 		"half_km": half_km, "across": across,
 	}
+
+
+# Local wear between a nearby settlement and the nearer end of a real
+# crossing. Never extend the trade graph or draw a second water crossing.
+func _approach(span: Dictionary, km: float) -> PackedVector3Array:
+	var centre: Vector3 = span.dirs[2]
+	var site := Vector3.ZERO
+	var limit := 4.0 / km
+	for point: Vector3 in view.village_sites.values():
+		var gap := centre.angle_to(point)
+		if gap < limit:
+			site = point
+			limit = gap
+	var path := PackedVector3Array()
+	if site == Vector3.ZERO:
+		return path
+	var across: Vector3 = span.across
+	var side := int((site - centre).dot(across) > 0.0)
+	var lip: Vector3 = span.dirs[side]
+	var away := (lip - centre).normalized()
+	var turn := (lip + away * minf(0.086 / km, limit * 0.4)).normalized()
+	var start := site.move_toward(turn, minf(0.042 / km, limit * 0.15))
+	for i in 15:
+		var t := i / 14.0
+		# Approach through an easy bend, tangent to the landing at the end.
+		var elbow := turn + away * minf(0.057 / km, limit * 0.16)
+		var curve := start.lerp(elbow, t).lerp(elbow.lerp(turn, t), t)
+		var bend := away * (0.013 / km * sin(t * TAU * 1.5) * sin(t * PI))
+		var d := (curve + bend).normalized()
+		var hit: Array = main.sim.river_nearest(d)
+		if hit[0] < 0.035:
+			d = (d + (hit[1] as Vector3) * (0.035 - float(hit[0])) / km).normalized()
+		path.append(d)
+	path.append((lip + away * 0.004 / km).normalized())
+	for i in range(1, path.size()):
+		if PlacesView._road_over_river(main.sim, path[i - 1], path[i], 0.002 / km, 0.001):
+			return PackedVector3Array()
+	return path

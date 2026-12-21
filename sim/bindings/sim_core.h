@@ -17,6 +17,7 @@
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/packed_int64_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/projection.hpp>
@@ -169,8 +170,14 @@ public:
     godot::Dictionary select_terrain_tiles(const godot::Vector3 &cam_pos, double cam_dist,
                                            const godot::Array &frustum_planes, bool use_frustum,
                                            double split_factor, double disp_margin) const;
+    godot::Ref<godot::Image> basin_map() const;
+    godot::Array surface_cut(const godot::PackedInt64Array &roots, const godot::PackedInt64Array &resident,
+                             const godot::Vector3 &target, double distance) const;
+    void discard_terrain_tile(int64_t key);
+    godot::Vector3 surface_hit(const godot::Vector3 &origin, const godot::Vector3 &offset,
+                               const godot::Vector3 &ray, double exaggeration, double limit) const;
     godot::Dictionary build_terrain_tile_arrays(int face, int level, int tx, int ty, int side,
-                                                double exaggeration);
+                                                double exaggeration, bool world_surface = false);
     godot::PackedInt32Array get_terrain_tile_indices(int side, int stitch_mask) const;
     godot::Dictionary commit_terrain_tiles(const godot::PackedInt32Array &faces, const godot::PackedInt32Array &levels,
                                            const godot::PackedInt32Array &txs, const godot::PackedInt32Array &tys);
@@ -517,6 +524,10 @@ private:
         double planet_radius_km = 0.0;
         societas::TerrainTileKey key{};
         int side = 0;
+        godot::PackedVector3Array vertices;
+        godot::AABB bounds;
+        double exaggeration = 0;
+        bool world_surface = false;
         bool has_known = false;
         bool all_interior = false;
         std::vector<float> height_m;
@@ -525,6 +536,9 @@ private:
         uint64_t revision = 0;
         std::vector<std::shared_ptr<const CachedTileHeights>> entries;
         std::array<int32_t, 6 * 64 * 64> slot_l6;
+        // Slot -2 denotes a refined root. Only those roots need a sparse lookup.
+        std::unordered_map<uint64_t, int32_t> leaves;
+        int find(int face, double u, double v) const;
         std::vector<uint8_t> stitches;  // parallel to entries
     };
     struct CachedRegionHeights {

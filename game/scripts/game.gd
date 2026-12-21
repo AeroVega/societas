@@ -91,6 +91,7 @@ func part2_year_word() -> String:
 
 # What the main scene should start with: {"new": config} or {"load": path}.
 var _pending: Dictionary = {}
+var world_surface := false  # presentation only, never written to player settings or saves
 var automated := false  # started by a tool script (benchmark, screenshots, review kit)
 # Where saves and settings live. Test runs point these elsewhere, so they never
 # touch the player's own files.
@@ -111,6 +112,9 @@ func _ready() -> void:
 	theme = UiTheme.build()
 	add_child(UiMotion.new())  # every control answers with motion (scripts/ui/motion.gd)
 	var args := OS.get_cmdline_user_args()
+	world_surface = args.has("--world-surface")
+	if world_surface:
+		args.remove_at(args.find("--world-surface"))
 	for a in args:
 		if a.begins_with("--ui-shot="):
 			ui_shot = a.trim_prefix("--ui-shot=")
