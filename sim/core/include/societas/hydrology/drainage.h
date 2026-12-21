@@ -28,13 +28,49 @@ namespace societas {
 // and the flow is then recomputed from the directions: sprint 7's river tool
 // sets diversions.
 namespace drainage {
-constexpr double kRiverKm3 = 1.5;      // normal flow that makes a river (about 50 m3/s)
+constexpr double kRiverKm3 = 1.5;          // normal flow that makes a river (about 50 m3/s)
 constexpr double kGreatRiverKm3 = 40.0;
-constexpr double kLakeDepthM = 2.0;    // a hollow filled at least this deep can hold a lake
-constexpr double kFuOmega = 2.6;       // the Budyko curve's shape (Fu's parameter; 2.6 is a common global fit)
-constexpr double kFillStepM = 0.01;    // the slope given to filled hollows, so they drain to their rim
+constexpr double kLakeDepthM = 2.0;        // a hollow filled at least this deep can hold a lake
+constexpr double kLargeLakeKm2 = 25000.0;  // size threshold for Great Lakes, Inland Seas, waves, and full harbors
+constexpr double kSalinityThreshold = 0.5; // salinity >= 0.5 classifies a water body as salty (SaltLake / InlandSea)
+constexpr double kSaltLakeRainMm = 500.0;  // a lake in country drier than this turns salt, and its shore gives salt
+constexpr double kFuOmega = 2.6;           // the Budyko curve's shape (Fu's parameter; 2.6 is a common global fit)
+constexpr double kFillStepM = 0.01;        // the slope given to filled hollows, so they drain to their rim
 constexpr double kFloodplainMin = 0.03, kFloodplainMax = 0.25;  // share of a river cell that is floodplain
 }  // namespace drainage
+
+// A water body: connected lake cells (Drainage::lake), classified for the view
+// and for boats. Size + salinity determine the kind; size alone
+// (area_km2 >= kLargeLakeKm2) determines waves and full harbors.
+enum class WaterBodyKind : uint8_t {
+    None = 0,
+    Lake,       // small, fresh
+    SaltLake,   // small, salty
+    GreatLake,  // large, fresh
+    InlandSea,  // large, salty
+};
+
+struct WaterBody {
+    int32_t id = -1;
+    WaterBodyKind kind = WaterBodyKind::None;
+    bool closed = false;          // endorheic: the air takes all that flows in
+    double surface_m = 0.0;       // water surface elevation (m): the hollow's spill level
+    double floor_m = 0.0;         // lowest cell elevation inside the body (m)
+    double rim_m = 0.0;           // lowest spill rim elevation of the depression (m)
+    double area_km2 = 0.0;        // total submerged surface area (km2)
+    double volume_km3 = 0.0;      // submerged water volume (km3)
+    double max_depth_m = 0.0;     // surface_m - floor_m
+    double mean_depth_m = 0.0;    // area-weighted mean depth (m)
+    double salinity = 0.0;        // 0.0 (fresh), 0.5 (salty) .. 1.0 (hypersaline)
+    double inflow_km3 = 0.0;      // annual land inflow into the body (km3/yr)
+    double evap_km3 = 0.0;        // annual net evaporation loss (km3/yr)
+    double outflow_km3 = 0.0;     // annual outflow leaving the body (km3/yr; 0 if closed)
+    int32_t outlet_cell = -1;     // the cell whose water leaves the body
+    std::vector<int32_t> cells;   // the lake cells
+
+    bool large() const { return kind != WaterBodyKind::None && area_km2 >= drainage::kLargeLakeKm2; }
+    bool salty() const { return kind == WaterBodyKind::SaltLake || kind == WaterBodyKind::InlandSea; }
+};
 
 // Potential evaporation, mm a year, from the annual mean temperature: a
 // rule of thumb, about 300 mm at 0 C, 800 mm at 10 C and 1,550 mm at 25 C,
@@ -69,6 +105,8 @@ struct Drainage {
     std::vector<float> rain_mm, pet_mm, runoff_mm, flow_km3;
     std::vector<uint8_t> lake;  // 1 where water stands in a hollow
     std::vector<uint8_t> land;  // 1 above the sea
+    std::vector<int32_t> lake_id;  // index into water_bodies, or -1 off the lakes
+    std::vector<WaterBody> water_bodies;  // connected lakes and inland seas
     // Each cell's catchment (itself and all it gathers from): its area, its
     // mean rain and potential evaporation, and where its runoff comes from
     // (the runoff-weighted mean direction), so a river's year can follow the
@@ -82,6 +120,19 @@ struct Drainage {
 
     bool built() const { return cells > 0; }
     bool river(int c) const { return flow_km3[c] >= drainage::kRiverKm3; }
+    const WaterBody *water_body_at(int c) const {
+        if (c < 0 || c >= static_cast<int>(lake_id.size())) return nullptr;
+        const int32_t id = lake_id[c];
+        return (id >= 0 && id < static_cast<int32_t>(water_bodies.size())) ? &water_bodies[id] : nullptr;
+    }
+    bool large_lake(int c) const {
+        const WaterBody *wb = water_body_at(c);
+        return wb && wb->large();
+    }
+    bool salt_lake(int c) const {
+        const WaterBody *wb = water_body_at(c);
+        return wb && wb->salty();
+    }
     // The share of a cell that is floodplain: none off a river, more on a big one.
     double floodplain_share(int c) const;
     // Larger catchments average away more of a local rain anomaly.

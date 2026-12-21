@@ -163,6 +163,9 @@ public:
     godot::PackedByteArray get_texture_known() const;
     int64_t get_texture_known_key() const;
     void sync_gpu_texture_known(const godot::Ref<godot::ImageTexture> &tex_known);
+    godot::PackedByteArray get_texture_lake() const;
+    int64_t get_texture_lake_key() const;
+    void sync_gpu_texture_lake(const godot::Ref<godot::ImageTexture> &tex_lake);
     bool knows_place(const godot::Vector3 &dir) const;
     double known_detail_at(const godot::Vector3 &dir) const;
     godot::Vector3 nearest_known_place(const godot::Vector3 &dir) const;
@@ -509,7 +512,7 @@ private:
     std::unique_ptr<societas::SimRunner> runner_;
     mutable std::mutex held_mu_;
     std::shared_ptr<const societas::Snapshot> held_;
-    GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_, gpu_known_;
+    GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_, gpu_known_, gpu_lake_;
     GpuTexChannel village_people_tex_, village_food_tex_, river_state_tex_, cluster_look_tex_;
     godot::Ref<godot::ImageTexture> farm_layout_;
     godot::Ref<godot::Image> farm_img_;

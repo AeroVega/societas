@@ -1380,11 +1380,14 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
         const int k = g.neighbor(e);
         if (elevation_[k] <= sea_) y.coast = true;
-        else if (drainage_.lake[k]) y.lake_shore = true;
+        else if (drainage_.lake[k]) {
+            y.lake_shore = true;
+            if (drainage_.large_lake(k)) y.large_lake_shore = true;
+        }
     }
     y.settle = !lake && y.temp_c > -4.0 && y.biome != kBiomeIceSheet;
     if (lake) {
-        y.salt = y.rain_mm < 500.0;
+        y.salt = y.rain_mm < drainage::kSaltLakeRainMm;
         return y;
     }
     const double fp = floodplain_share_for(flow_km3);
@@ -1412,7 +1415,7 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     }
     // Salt: boiled or dried from the sea on any coast, or scraped from a salt
     // lake's shore in dry country (a lake with no outlet turns salt).
-    y.salt = y.coast || ((y.lake_shore || lake) && y.rain_mm < 500.0);
+    y.salt = y.coast || ((y.lake_shore || lake) && y.rain_mm < drainage::kSaltLakeRainMm);
     // Sprint 10: salt laid bare in a dry hollow.
     if (std::binary_search(salt_cells_.begin(), salt_cells_.end(), c)) y.salt = true;
     return y;
@@ -1714,7 +1717,8 @@ const std::vector<int32_t> &SocietyWorld::search(const std::vector<int32_t> &sou
 double SocietyWorld::trade_step(int from, int e, bool sail) {
     const int to = grid_->neighbor(e);
     auto days = [&](int c) {
-        if (drainage_.lake[c]) return std::numeric_limits<double>::infinity();
+        if (drainage_.lake[c])
+            return (sail && drainage_.large_lake(c)) ? economy::kSailDays : std::numeric_limits<double>::infinity();
         if (elevation_[c] > sea_) return travel(c);
         return sail ? economy::kSailDays : std::numeric_limits<double>::infinity();
     };
@@ -3797,6 +3801,8 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
             px[3] = byte((w.river - 1.5) / 1.0);
             const int r = d.receiver[c];
             if (r < 0) continue;
+            // Skip interior lake-to-lake edges so river ribbons don't draw across flat lake sheets.
+            if (d.lake[c] && d.lake[r] && d.lake_id[c] >= 0 && d.lake_id[c] == d.lake_id[r]) continue;
             SocietyView::River rv;
             rv.cell = c;
             rv.to = r;
@@ -3814,6 +3820,8 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
         v.natural.clear();
         for (int c = 0; c < grid.cell_count(); ++c) {
             if (!d.land[c] || !(d.river(c) || d.lake[c]) || d.receiver[c] < 0) continue;
+            const int r = d.receiver[c];
+            if (d.lake[c] && d.lake[r] && d.lake_id[c] >= 0 && d.lake_id[c] == d.lake_id[r]) continue;
             SocietyView::River rv;
             rv.cell = c;
             rv.to = d.receiver[c];

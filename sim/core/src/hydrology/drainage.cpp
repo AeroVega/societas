@@ -91,6 +91,12 @@ uint64_t Drainage::fingerprint() const {
     mix(receiver.data(), receiver.size() * sizeof(int32_t));
     mix(flow_km3.data(), flow_km3.size() * sizeof(float));
     mix(lake.data(), lake.size());
+    mix(lake_id.data(), lake_id.size() * sizeof(int32_t));
+    for (const WaterBody &wb : water_bodies) {
+        mix(&wb.kind, sizeof(wb.kind));
+        mix(&wb.surface_m, sizeof(wb.surface_m));
+        mix(&wb.salinity, sizeof(wb.salinity));
+    }
     return h;
 }
 
@@ -126,6 +132,7 @@ Drainage build_drainage(const HexGrid &g, const std::vector<float> &elev, double
     d.flow_km3.assign(n, 0.0f);
     d.lake.assign(n, 0);
     d.land.assign(n, 0);
+    d.lake_id.assign(n, -1);
     for (int c = 0; c < n; ++c) d.land[c] = elev[c] > sea ? 1 : 0;
     auto land = [&](int c) { return d.land[c] != 0; };
 
@@ -284,6 +291,82 @@ Drainage build_drainage(const HexGrid &g, const std::vector<float> &elev, double
             to.z += b.z;
             to.w += b.w;
         }
+    }
+
+    // Water bodies: the lakes above, joined where they touch, and classified by
+    // size and salt for the view and for boats. They describe the lakes and
+    // change none of them: the lake cells, the fills and the flows stay as the
+    // rest of the world reads them.
+    std::vector<int32_t> parent(n, -1);
+    for (int c = 0; c < n; ++c)
+        if (d.lake[c]) parent[c] = c;
+    auto root_of = [&](int x) {
+        int r = x;
+        while (parent[r] != r) r = parent[r];
+        while (parent[x] != r) {
+            const int next = parent[x];
+            parent[x] = r;
+            x = next;
+        }
+        return r;
+    };
+    for (int c = 0; c < n; ++c) {
+        if (!d.lake[c]) continue;
+        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
+            const int k = g.neighbor(e);
+            if (!d.lake[k]) continue;
+            const int a = root_of(c), b = root_of(k);
+            if (a != b) parent[std::max(a, b)] = std::min(a, b);  // the smallest cell is the root: a stable order
+        }
+    }
+    for (int c = 0; c < n; ++c) {
+        if (!d.lake[c]) continue;
+        const int r = root_of(c);
+        if (d.lake_id[r] < 0) {
+            d.lake_id[r] = static_cast<int32_t>(d.water_bodies.size());
+            d.water_bodies.emplace_back();
+            d.water_bodies.back().id = d.lake_id[r];
+        }
+        d.lake_id[c] = d.lake_id[r];
+        d.water_bodies[d.lake_id[c]].cells.push_back(c);
+    }
+    for (WaterBody &wb : d.water_bodies) {
+        double rain_km2 = 0.0, outlet_flow = -1.0;
+        wb.surface_m = -1e30;
+        wb.floor_m = 1e30;
+        for (const int32_t c : wb.cells) {
+            const double area_km2 = g.area(c) * r2;
+            wb.area_km2 += area_km2;
+            rain_km2 += d.rain_mm[c] * area_km2;
+            wb.surface_m = std::max(wb.surface_m, static_cast<double>(d.filled_m[c]));
+            wb.floor_m = std::min(wb.floor_m, static_cast<double>(elev[c]));
+            wb.inflow_km3 += d.runoff_mm[c] * area_km2 * 1e-6;
+            wb.evap_km3 += std::max(0.0, static_cast<double>(d.pet_mm[c] - d.rain_mm[c])) * area_km2 * 1e-6;
+            for (int k = d.donor_offsets[c]; k < d.donor_offsets[c + 1]; ++k)
+                if (d.lake_id[d.donors[k]] != wb.id) wb.inflow_km3 += d.flow_km3[d.donors[k]];
+            const int r = d.receiver[c];
+            const bool leaves = r < 0 || d.lake_id[r] != wb.id;
+            if (leaves && d.flow_km3[c] > outlet_flow) {
+                outlet_flow = d.flow_km3[c];
+                wb.outlet_cell = c;
+            }
+        }
+        wb.rim_m = wb.surface_m;  // a hollow fills to the level it spills at
+        for (const int32_t c : wb.cells) wb.volume_km3 += (wb.surface_m - elev[c]) * g.area(c) * r2 * 1e-3;
+        wb.max_depth_m = wb.surface_m - wb.floor_m;
+        wb.mean_depth_m = wb.area_km2 > 0.0 ? wb.volume_km3 * 1000.0 / wb.area_km2 : 0.0;
+        wb.outflow_km3 = std::max(0.0, outlet_flow);
+        wb.closed = wb.outflow_km3 <= 0.0;  // the air takes all that comes in
+        // Salt by the same rule as the shores' salt (dry country), so a lake
+        // looks salty where its shore gives salt.
+        const double mean_rain = wb.area_km2 > 0.0 ? rain_km2 / wb.area_km2 : 0.0;
+        wb.salinity = mean_rain < drainage::kSaltLakeRainMm
+                          ? 0.5 + 0.5 * std::clamp(1.0 - mean_rain / drainage::kSaltLakeRainMm, 0.0, 1.0)
+                          : 0.0;
+        const bool large = wb.area_km2 >= drainage::kLargeLakeKm2;
+        const bool salty = wb.salinity >= drainage::kSalinityThreshold;
+        wb.kind = large ? (salty ? WaterBodyKind::InlandSea : WaterBodyKind::GreatLake)
+                        : (salty ? WaterBodyKind::SaltLake : WaterBodyKind::Lake);
     }
     return d;
 }

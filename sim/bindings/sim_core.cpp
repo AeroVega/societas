@@ -551,6 +551,9 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_known"), &SimCore::get_texture_known);
     ClassDB::bind_method(D_METHOD("get_texture_known_key"), &SimCore::get_texture_known_key);
     ClassDB::bind_method(D_METHOD("sync_gpu_texture_known", "tex_known"), &SimCore::sync_gpu_texture_known);
+    ClassDB::bind_method(D_METHOD("get_texture_lake"), &SimCore::get_texture_lake);
+    ClassDB::bind_method(D_METHOD("get_texture_lake_key"), &SimCore::get_texture_lake_key);
+    ClassDB::bind_method(D_METHOD("sync_gpu_texture_lake", "tex_lake"), &SimCore::sync_gpu_texture_lake);
     ClassDB::bind_method(D_METHOD("sync_settlement_multimesh", "mm", "surface_points", "exaggeration", "close"),
                          &SimCore::sync_settlement_multimesh);
     ClassDB::bind_method(D_METHOD("get_rivers"), &SimCore::get_rivers);
@@ -1532,6 +1535,16 @@ void SimCore::sync_gpu_texture_known(const Ref<ImageTexture> &tex_known) {
     if (!s.has_planet || s.texture_height <= 0 || s.texture_known.empty()) return;
     upload_gpu_channel(gpu_known_, tex_known, s.texture_known.data(), s.texture_known.size(),
                        core::Snapshot::kTextureWidth, s.texture_height, Image::FORMAT_R8);
+}
+
+PackedByteArray SimCore::get_texture_lake() const { return to_bytes(held_->texture_lake); }
+int64_t SimCore::get_texture_lake_key() const { return static_cast<int64_t>(held_->texture_lake_key); }
+
+void SimCore::sync_gpu_texture_lake(const Ref<ImageTexture> &tex_lake) {
+    const core::Snapshot &s = *held_;
+    if (!s.has_planet || s.texture_height <= 0 || s.texture_lake.empty()) return;
+    upload_gpu_channel(gpu_lake_, tex_lake, s.texture_lake.data(), s.texture_lake.size() * sizeof(uint16_t),
+                       core::Snapshot::kTextureWidth, s.texture_height, Image::FORMAT_RGBAH);
 }
 
 void SimCore::fill_settlement_buffer(const core::Snapshot &s, const std::vector<Vector3> &pts,

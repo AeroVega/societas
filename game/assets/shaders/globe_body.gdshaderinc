@@ -27,6 +27,7 @@ varying vec4 v_society;    // soil water, fields, crop, flood
 
 varying vec3 v_culture;    // pop density (0..1), frontier/war flag intensity, night lights (0..1)
 varying vec4 v_ground;     // A Richer Landscape: the cell's bare ground (colour, rock share; ground_far)
+varying vec4 v_lake;       // Lakes & inland seas: surface_m, salinity, log10(area_km2), presence
 varying float v_known;     // Known-land mask (0 unknown, 0.25..1.0 known)
 varying vec3 sphere_dir;
 
@@ -36,9 +37,11 @@ void vertex() {
 	vec4 b = fetch_b(id);
 	vec4 c = fetch_c(id);
 	vec4 d = fetch_d(id);
+	vec4 lk = fetch_lake(id);
 	v_air = fetch_e(id);
 	sphere_dir = normalize(VERTEX);
-	VERTEX = sphere_dir * (1.0 + exaggeration * max(a.r, ocean_level) / radius_m);
+	float disp_h = (lk.a > 0.5) ? max(a.r, lk.r) : a.r;
+	VERTEX = sphere_dir * (1.0 + exaggeration * max(disp_h, ocean_level) / radius_m);
 	vec3 east = east_at(sphere_dir);
 	vec3 north = cross(sphere_dir, east);
 	NORMAL = normalize(sphere_dir - exaggeration * 1e-3 * (c.r * east + c.g * north));
@@ -73,6 +76,7 @@ void vertex() {
 		v_ground = ground_far(g0, g1, g2, b.a, c.b);
 	}
 	v_known = fetch_known(id);
+	v_lake = lk;
 }
 
 void fragment() {
@@ -111,6 +115,12 @@ void fragment() {
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
+
+		// Lakes, inland seas, and dry salt pans clipped flat against raw v_elev.
+		if (lake_on > 0.0) {
+			apply_lake_surface(up, view_ws, vec2(v_wind_u, v_wind_v), v_air, ice, v_elev, v_lake, land,
+				col, final_nw, rough, spec);
+		}
 
 		// Erupting provinces: dark basalt + HDR lava fissures that bloom softly at night.
 		vec4 lava = lava_at(up);

@@ -1024,6 +1024,128 @@ PlanetSurface evaluate_true_colour_surface(
 	return s;
 }
 
+// Shared lake, inland sea, and salt-pan shading (globe and close-up region).
+// `lake` packs (surface_m, salinity 0..1, log10(area_km2), presence: 1 water, 0.25 salt pan).
+// Flat water is clipped against raw terrain elevation `elev`, so curved shorelines
+// and high-ground islands emerge naturally inside every basin.
+void apply_lake_surface(
+		vec3 up,
+		vec3 view_ws,
+		vec2 wind,
+		vec4 air,
+		float ice,
+		float elev,
+		vec4 lake,
+		float land,
+		inout vec3 col,
+		inout vec3 final_nw,
+		inout float rough,
+		inout float spec) {
+	if (land <= 0.001 || lake.a <= 0.02) return;
+
+	// Zoom-out culling: tiny lakes fade out smoothly from far orbit so continents
+	// never look speckled with noisy dots; Great Lakes and Inland Seas stay crisp.
+	float far_vis = mix(1.0, smoothstep(3.55, 4.25, lake.b), smoothstep(0.32, 0.88, u_zoom_blend));
+	if (far_vis <= 0.005) return;
+
+	// Dry salt pan / alkali playa (presence ~ 0.25).
+	if (lake.a < 0.5) {
+		vec3 tw = triplanar_weights(up);
+		float grain = sample_triplanar_scalar(terrain_noise_tex, up, tw, mix(180.0, 28.0, u_zoom_blend));
+		vec3 alkali = mix(vec3(0.68, 0.67, 0.62), vec3(0.84, 0.82, 0.76), smoothstep(0.25, 0.78, grain));
+		float pan_cov = smoothstep(0.05, 0.22, lake.a) * land * far_vis * (1.0 - smoothstep(0.35, 0.85, ice));
+		col = mix(col, alkali, pan_cov * 0.85);
+		rough = mix(rough, 0.78, pan_cov * 0.7);
+		spec = mix(spec, 0.22, pan_cov * 0.5);
+		return;
+	}
+
+	float depth_m = lake.r - elev;
+	float sal = clamp(lake.g, 0.0, 1.0);
+	float size_w = smoothstep(3.6, 4.4, lake.b);  // waves & foam scale strictly by size, not salinity
+
+	// Pale salt-crust ring on the dry bank just above a salty lake or inland sea.
+	if (sal >= 0.4 && depth_m <= 0.0 && depth_m > -32.0) {
+		float crust = (1.0 - smoothstep(0.0, 32.0, -depth_m)) * smoothstep(0.35, 0.85, sal) * land * far_vis;
+		crust *= (1.0 - smoothstep(0.25, 0.75, ice));
+		col = mix(col, vec3(0.76, 0.74, 0.67), crust * 0.42);
+		rough = mix(rough, 0.82, crust * 0.5);
+	}
+
+	// Standing water mask: require non-trivial basin presence so water never bleeds
+	// over ridges into adjacent lower valleys, and anti-alias the shoreline edge.
+	float pres_gate = smoothstep(0.08, 0.35, lake.a);
+	float shore_aa = max(fwidth(depth_m), 0.75);
+	float water_cov = clamp(depth_m / shore_aa + 0.5, 0.0, 1.0) * pres_gate * land * far_vis;
+	if (water_cov <= 0.005) return;
+
+	float dpos = max(depth_m, 0.0);
+	float lake_ice = clamp(ice, 0.0, 1.0);
+
+	// Beer-Lambert depth tint matching ocean value range: deep blue-green for fresh
+	// lakes, mineral turquoise-teal for salty lakes & inland seas.
+	float shallow_w = exp(-dpos / 55.0);
+	float deep_w = exp(-dpos / 240.0);
+	vec3 fresh_shallow = vec3(0.055, 0.25, 0.30);
+	vec3 fresh_deep = vec3(0.012, 0.085, 0.19);
+	vec3 salt_shallow = vec3(0.10, 0.34, 0.36);
+	vec3 salt_deep = vec3(0.020, 0.14, 0.24);
+	vec3 c_shallow = mix(fresh_shallow, salt_shallow, sal);
+	vec3 c_deep = mix(fresh_deep, salt_deep, sal);
+	vec3 wcol = mix(c_deep, c_shallow, shallow_w * 0.78 + 0.22 * deep_w);
+
+	// Animated dual-layer wave normals (stronger on Great Lakes & Inland Seas).
+	vec3 tw = triplanar_weights(up);
+	vec3 n_lake = up;
+	float wind_rough = clamp(length(wind) / 14.0, 0.0, 1.0);
+	float ripple_amp = mix(0.05, 0.20, size_w) * mix(1.0, 0.45, u_zoom_blend) * (0.6 + 0.6 * wind_rough) * (1.0 - lake_ice);
+	float anim_t = u_planet_time * current_shimmer;
+	if (ripple_amp > 0.001) {
+		vec3 east = east_at(up);
+		vec3 north = cross(up, east);
+		vec3 flow_dir = east * (wind.x * 0.04 + 0.18) + north * (wind.y * 0.04 + 0.12);
+		float s_a = mix(340.0, 32.0, u_zoom_blend);
+		float s_b = mix(720.0, 68.0, u_zoom_blend);
+		vec3 pa = up + flow_dir * (anim_t * mix(0.00016, 0.0011, u_zoom_blend));
+		vec3 pb = up - flow_dir.yzx * (anim_t * mix(0.00012, 0.0009, u_zoom_blend)) + vec3(0.29, 0.41, 0.17);
+		n_lake = sample_triplanar_water_2(water_normal_tex, pa, pb, up, tw, s_a, ripple_amp, s_b, ripple_amp * 0.7);
+	}
+
+	// Fresnel sky reflection.
+	if (lake_ice < 0.999) {
+		float ndotv = clamp(dot(n_lake, view_ws), 0.0, 1.0);
+		float omv = 1.0 - ndotv;
+		float omv2 = omv * omv;
+		float fresnel = 0.02 + 0.98 * (omv2 * omv2 * omv);
+		vec3 refl_dir = reflect(-view_ws, n_lake);
+		vec3 sky_refl = sample_ocean_sky(refl_dir, up, sun_dir, air.x, air.y);
+		wcol = mix(wcol, sky_refl, clamp(fresnel * 0.48, 0.0, 0.56) * (1.0 - lake_ice));
+	}
+
+	// Subtle shoreline surf foam on large lakes & inland seas when zoomed in.
+	float foam = 0.0;
+	float foam_zoom = (1.0 - smoothstep(0.18, 0.65, u_zoom_blend)) * size_w;
+	if (foam_zoom > 0.01 && dpos < 32.0) {
+		float sn = clamp(dpos / 32.0, 0.0, 1.0);
+		float fn = sample_triplanar_scalar(terrain_noise_tex, up + vec3(anim_t * 0.00015), tw, mix(520.0, 140.0, u_zoom_blend));
+		foam = (1.0 - smoothstep(0.0, 0.25, sn)) * smoothstep(0.38, 0.78, fn) * foam_zoom * (1.0 - lake_ice);
+		wcol = mix(wcol, vec3(0.88, 0.93, 0.95), foam * 0.8);
+	}
+
+	// Seasonal ice cover over frozen lakes.
+	if (lake_ice > 0.001) {
+		float ice_n = sample_triplanar_scalar(terrain_noise_tex, up, tw, 58.0);
+		wcol = mix(wcol, tc_sea_ice.rgb * mix(0.92, 1.04, ice_n), lake_ice);
+	}
+
+	col = mix(col, wcol, water_cov);
+	final_nw = normalize(mix(final_nw, n_lake, water_cov));
+	float w_rough = mix(0.08 + 0.09 * wind_rough * size_w, 0.52, max(foam * 0.7, lake_ice));
+	rough = clamp(mix(rough, w_rough, water_cov), 0.06, 0.96);
+	float w_spec = mix(0.88, 0.36, max(foam * 0.6, lake_ice));
+	spec = mix(spec, w_spec, water_cov);
+}
+
 // Overlay indicators (brush ring, shockwave, weather/problem marks, probe, first-life ring).
 // Separated from terrain lighting so rings remain crisp on both day and night sides.
 vec3 apply_surface_indicators(vec3 col, vec3 up, inout vec3 glow_out) {

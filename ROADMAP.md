@@ -29,6 +29,7 @@ The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findi
 
 - Let continents drift continuously as geological time runs. Preserve narrow straits, island chains and mountain passes through repeated motion. This is part of a fuller genesis (section 1).
 - Link clouds and volcanic aerosols back to climate when their modeled effects are clear and testable.
+- Let lakes find their own level from the climate: closed basins that settle below their rim, rivers that end in inland seas, and shores that move as the climate changes. The drainage feeds the hardship survey that times the species' arrival, so this reshapes every world's opening; it needs its scripted opening scenarios re-authored with it (see [Lakes and Inland Seas](docs/sprints/lakes-and-inland-seas.md)).
 - Give the eon film more milestones when the simulation can show their causes, including complex life, climate shifts and mass extinctions.
 - Develop multicellular life and evolution that respond to changing conditions. Keep scientific facts and deliberate simplifications clear.
 

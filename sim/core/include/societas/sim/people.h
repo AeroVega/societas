@@ -133,7 +133,7 @@ struct LandYield {
     double floodplain = 0.0;      // by floodplain fields
     double herd = 0.0;            // by herds on the land's grass (sprint 7)
     double flow_km3 = 0.0;        // the river through it in a normal year
-    bool river = false, lake_shore = false, coast = false;
+    bool river = false, lake_shore = false, large_lake_shore = false, coast = false;
     bool salt = false;            // a source of salt: a coast, or a salt lake in dry country (sprint 7)
     double farm() const;          // a farming group's land: its fields, its floodplain and some gathering
     double herding() const;       // a herding group's land: its pasture and some gathering

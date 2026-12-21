@@ -227,3 +227,63 @@ TEST_CASE("rivers on a real planet: they gather from the climate's rain, the sam
     CHECK(total / rain > 0.15);
     CHECK(total / rain < 0.6);
 }
+
+// Lakes and inland seas: the lakes the drainage already holds, joined into
+// bodies and classified for the view and for boats, without changing them.
+TEST_CASE("water bodies join the lakes, classify them by size and salt, and keep islands dry") {
+    const auto g = HexGrid::get(6);
+    auto elev = slope_world(*g);
+    const Vec3 at = normalize(Vec3{0.3, 0.2, 0.4});
+    // A wide, deep basin (radius ~380 km) with a high island cell in the middle.
+    for (int c = 0; c < g->cell_count(); ++c) {
+        const double km = angle_between(g->center(c), at) * kR;
+        if (km < 380.0) elev[c] -= static_cast<float>(1200.0 * (1.0 - km / 380.0));
+    }
+    const int island = g->cell_at(at);
+    elev[island] += 1500.0f;
+
+    auto check_bodies = [&](const Drainage &d) {
+        size_t in_bodies = 0;
+        for (const WaterBody &wb : d.water_bodies) {
+            CHECK(wb.id == d.lake_id[wb.cells.front()]);
+            for (const int32_t c : wb.cells) {
+                CHECK(d.lake[c] == 1);
+                CHECK(d.lake_id[c] == wb.id);
+                CHECK(wb.surface_m >= elev[c] + drainage::kLakeDepthM);
+            }
+            in_bodies += wb.cells.size();
+            const bool salty = wb.salinity >= drainage::kSalinityThreshold;
+            CHECK(wb.salty() == salty);
+            CHECK(wb.large() == (wb.area_km2 >= drainage::kLargeLakeKm2));
+            CHECK(wb.kind == (wb.large() ? (salty ? WaterBodyKind::InlandSea : WaterBodyKind::GreatLake)
+                                         : (salty ? WaterBodyKind::SaltLake : WaterBodyKind::Lake)));
+            CHECK(wb.closed == (wb.outflow_km3 <= 0.0));
+        }
+        CHECK(in_bodies == static_cast<size_t>(std::count(d.lake.begin(), d.lake.end(), 1)));
+    };
+
+    // Wet country: one open, fresh great lake, with the island standing out of it.
+    std::vector<float> temp_wet(g->cell_count(), 12.0f), rain_wet(g->cell_count(), 1500.0f);
+    const Drainage wet = build_drainage(*g, elev, 0.0, temp_wet, rain_wet, kR);
+    check_bodies(wet);
+    const WaterBody *great = nullptr;
+    for (const WaterBody &wb : wet.water_bodies)
+        if (!great || wb.area_km2 > great->area_km2) great = &wb;
+    REQUIRE(great != nullptr);
+    CHECK(great->kind == WaterBodyKind::GreatLake);
+    CHECK_FALSE(great->closed);
+    CHECK(great->outflow_km3 > 0.0);
+    CHECK(great->salinity == 0.0);
+    CHECK(wet.lake[island] == 0);
+    CHECK(wet.lake_id[island] == -1);
+    CHECK(elev[island] > great->surface_m);
+
+    // Dry country: what water stands turns salt, by the same rain as the shores' salt.
+    std::vector<float> temp_dry(g->cell_count(), 20.0f), rain_dry(g->cell_count(), 480.0f);
+    const Drainage dry = build_drainage(*g, elev, 0.0, temp_dry, rain_dry, kR);
+    check_bodies(dry);
+    for (const WaterBody &wb : dry.water_bodies) CHECK(wb.salty());
+    CHECK(wet.fingerprint() != dry.fingerprint());
+    MESSAGE("wet: " << wet.water_bodies.size() << " bodies, largest " << great->area_km2 << " km2; dry: "
+                    << dry.water_bodies.size() << " bodies");
+}
