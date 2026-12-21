@@ -430,7 +430,7 @@ bool in_region_cut(vec3 up) {
 // The land beyond what the species knows is uncharted: washed to parchment under a light haze,
 // strongest far from known land and fading across the frontier as the people come to know it.
 // From afar a faint contour marks the edge of known land across every continent.
-vec3 region_haze(vec3 col, vec3 up, float known_val) {
+vec3 region_haze(vec3 col, vec3 up, float known_val, float natural) {
 	if (known_on > 0.0) {
 		if (region_dim <= 0.0 && region_ring <= 0.0) return col;
 		if (region_dim > 0.0) {
@@ -439,7 +439,11 @@ vec3 region_haze(vec3 col, vec3 up, float known_val) {
 			float beyond = 1.0 - smoothstep(0.08, 0.48, k);
 			float lum = dot(col, vec3(0.299, 0.587, 0.114));
 			vec3 parchment = mix(vec3(lum), vec3(0.93, 0.83, 0.64) * (0.52 + 0.62 * lum), 0.65);
-			col = mix(col, mix(parchment, vec3(0.80, 0.76, 0.68), 0.15), beyond * 0.5 * region_dim);
+			// Keep unknown land muted at close range without bleaching a dark
+			// channel or a shaded forest to the brightness of the paper.
+			vec3 wash = mix(parchment, vec3(0.80, 0.76, 0.68), 0.15);
+			wash = mix(wash, vec3(0.79, 0.86, 0.94) * lum, natural);
+			col = mix(col, wash, beyond * 0.5 * region_dim);
 		}
 		if (region_ring > 0.0) {
 			float fw = max(fwidth(known_val), 0.008);

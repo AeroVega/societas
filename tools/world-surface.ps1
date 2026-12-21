@@ -3,7 +3,7 @@
 param(
     [ValidateSet("Libam", "Kilapash", "Vataivei")]
     [string]$Case = "Libam",
-    [ValidateSet("Play", "Stills", "Detail", "Overlays", "Clip", "Timing", "Pace", "Contract", "Explore")]
+    [ValidateSet("Play", "Stills", "Detail", "Biomes", "Overlays", "Clip", "Timing", "Pace", "Contract", "Explore")]
     [string]$Mode = "Play",
     [switch]$Legacy,
     [switch]$Prepare,
@@ -54,7 +54,7 @@ if ($Mode -eq "Pace") {
     $flags += @("--surface-replay=$output", "--crossing=$Crossing", "--mode=$($Mode.ToLowerInvariant())")
     Write-Host "Replay output in $output"
 }
-$capture = $Mode -in @("Stills", "Detail", "Overlays", "Clip")
+$capture = $Mode -in @("Stills", "Detail", "Biomes", "Overlays", "Clip")
 if ($capture) {
     New-Item -ItemType Directory -Force -Path $output | Out-Null
     $log = Join-Path $output "godot.log"

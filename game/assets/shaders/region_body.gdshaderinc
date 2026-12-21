@@ -185,6 +185,7 @@ void fragment() {
 	vec3 final_nw = macro_nw;
 	float rough = 0.85;
 	float spec = 0.20;
+	float natural_haze = 0.0;
 	float ao = 1.0;
 	vec3 emit = vec3(0.0);
 
@@ -197,6 +198,7 @@ void fragment() {
 		river.colour = vec3(0.0);
 		river.bank = 0.0;
 		river.fringe = 0.0;
+		river.reflection = 0.0;
 		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.0002, 1.0);   // half a pixel, km
 		if (rivers_on && above > -50.0) {
 			river = river_surface(v_river_km, river_aa, above, land, v_misc.z);
@@ -204,6 +206,7 @@ void fragment() {
 		float view_dist = length(VERTEX);
 		float cam_d_km = view_dist * radius_m * 0.001;
 		float valley = world_surface && aerial_detail ? 1.0 - smoothstep(38.0, 105.0, cam_d_km) : 0.0;
+		natural_haze = valley;
 		aerial_blend = smoothstep(0.18, 0.94, cam_d_km) * valley;
 		// The terrain's own forest and stones take over past the instanced
 		// trees' and boulders' far edge (scenery_view sets the handoffs).
@@ -298,7 +301,9 @@ void fragment() {
 		float pixel_km = max(0.0001, length(fwidth(up)) * radius_m * 0.0005);
 		if (society_on > 0.0 && known_detail > 0.001 && land > 0.0 && (v_society.g > 0.0 || v_herds > 0.0)) {
 			float show = land * known_detail * (1.0 - smoothstep(0.02, 0.4, ice)) * (1.0 - river.bank);
-			col = mix(col, farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z, aerial_blend), show * grow);
+			vec3 fields = farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z, aerial_blend,
+				view_ws, final_nw, valley * show * grow);
+			col = mix(col, fields, show * grow);
 		}
 		float track_wear = 0.0;
 		if (world_surface && approach_count > 1 && cam_d_km < 10.0 && known_detail > 0.0) {
@@ -336,6 +341,16 @@ void fragment() {
 					vec3 reflected = mix(channel, sky, 0.08 + (0.21 + 0.32 * glint) * grazing);
 					// Only cast the canopy's shade while its crowns are visible.
 					water = mix(water, reflected * (1.0 - 0.58 * river.fringe * aerial_blend), valley);
+					// Cold reaches reflect the shaded banks and broken shelves of snow.
+					float frost = valley * smoothstep(0.32, 0.91, ice);
+					float trees = forest.x * canopy_left * (1.0 - frost);
+					vec3 edge_reflection = vec3(0.023, 0.052, 0.031) * (0.54 + glint);
+					water = mix(water, edge_reflection, trees * valley * river.reflection);
+					if (frost > 0.0) {
+						float shelf = smoothstep(0.09, 0.78, river.fringe * (0.65 + 0.55 * glint));
+						vec3 deep = vec3(0.017, 0.050, 0.088) * (0.64 + 0.73 * glint);
+						water = mix(water, mix(deep, vec3(0.48, 0.57, 0.64), shelf), frost);
+					}
 				}
 			}
 			// At metre scale the sun cascades can lose the narrow deck.
@@ -369,6 +384,25 @@ void fragment() {
 			float grain = (tuft.r - 0.5) * 0.65 + (dust.b - 0.5) * 0.36;
 			float weight = land * (1.0 - smoothstep(0.8, 7.0, cam_d_km)) * (1.0 - river.coverage);
 			col *= 1.0 + (grain - 0.12) * weight;
+			if (valley > 0.0) {
+				// Wind streaks cross dry gravel fans. In snowy woodland keep
+				// room in the highlights for the sunlit edges of drifts.
+				float dry = (1.0 - smoothstep(155.0, 480.0, v_rain)) * (1.0 - ice);
+				float snow = smoothstep(0.15, 0.94, ice);
+				float stand = forest.x * (1.0 - snow);
+				float close_land = weight * valley;
+				vec3 wash = ground_noise(local, 0.82);
+				float gravel = smoothstep(0.53, 0.79, wash.r + 0.42 * (tuft.b - 0.5) + 0.36 * (dust.r - 0.5));
+				float wind = ground_noise(local * vec2(0.43, 1.63), 0.11).g;
+				vec3 sand = mix(vec3(0.42, 0.225, 0.094), vec3(0.26, 0.143, 0.073), gravel);
+				float sand_ripple = sin(local.y * 1380.0 + 13.0 * wind + 2.4 * dust.b);
+				float ridges = (1.0 - smoothstep(0.00024, 0.00082, pixel_km)) * (1.0 - gravel);
+				sand *= 0.58 + 0.21 * wind + 0.42 * wash.g + 0.22 * dust.b + 0.058 * sand_ripple * ridges;
+				sand *= 1.0 - 0.39 * gravel * smoothstep(0.58, 0.81, dust.g);
+				col = mix(col, sand, close_land * dry * 0.85 * (1.0 - grade));
+				col *= mix(vec3(1.0), vec3(0.38, 0.29, 0.43), close_land * stand * 0.78 * canopy_left);
+				col = mix(col, col * vec3(0.45, 0.58, 0.76) * (0.83 + 0.26 * wind), close_land * snow);
+			}
 		}
 #endif
 
@@ -460,7 +494,7 @@ void fragment() {
 		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
 	}
 
-	col = region_haze(col, up, v_known);
+	col = region_haze(col, up, v_known, natural_haze);
 	col = apply_surface_indicators(col, up, emit);
 
 	if (pbr_mode < 0.999) {

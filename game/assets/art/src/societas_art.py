@@ -354,52 +354,37 @@ def _conifer_plan(age, n):
 
 
 def _conifer_tier(p, rng, z_tip, r, stretch, spire, npts, lod, t, age):
-    # One branch tier: a star of drooping points around the trunk. Its top is
-    # a shallow cone (about 26 degrees: the game's snow lies on it, white)
-    # breaking into points bent down at about 72 degrees (green, the snow
-    # sliding off); its underside (LOD0) is dark.
-    f = 0.72 + 0.28 * t                   # lower tiers sit deeper in the crown's shade
-    rise = (1.7 if spire else 0.32) * r * stretch
-    droop = 0.95 * r * stretch
-    z_mid = z_tip + droop
-    zt = z_mid + rise
+    # Each bough folds down either side of its spine, leaving sky between
+    # neighbouring tips. The upper faces collect snow, the hanging shoots
+    # beneath stay dark. Vary the angle and reach on the same plan at both LODs.
+    f = 0.72 + 0.28 * t
+    rise = r * stretch * (2.5 if spire else 1.26)
     rot = rng.uniform(0.0, math.tau)
-    tips, notches, mids = [], [], []
+    shade = lambda co: f * (0.46 + 0.54 * _clamp01(math.hypot(co.x, co.y) / r))
+    sway = lambda co: (0.2 + 0.5 * t) * _clamp01(math.hypot(co.x, co.y) / r)
     for k in range(npts):
         a = rot + k / npts * math.tau
-        rr = r * rng.uniform(0.78, 1.13)
-        if age == 2 and rng.random() < 0.22:
-            rr *= 0.6  # old: a broken branch
-        dz = droop * rng.uniform(0.64, 1.09)
-        tips.append(p.bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, z_mid - dz)))
-        a2 = a + math.pi / npts
-        notches.append(p.bm.verts.new((math.cos(a2) * r * 0.86, math.sin(a2) * r * 0.86, z_mid - droop * 0.42)))
-        mids.append(p.bm.verts.new((math.cos(a) * r * 0.7, math.sin(a) * r * 0.7, z_mid)))
-    apex = p.bm.verts.new((rng.uniform(-0.04, 0.04) * r, rng.uniform(-0.04, 0.04) * r, zt))
-    shade = lambda co: f * (0.46 + 0.54 * _clamp01(math.hypot(co.x, co.y) / max(r, 1e-3)) ** 0.8)
-    sway = lambda co: (0.2 + 0.5 * t) * _clamp01(math.hypot(co.x, co.y) / max(r, 1e-3))
-    _ring_fan(p, mids, apex, "leaf", shade, sway)
-    outer = []
-    for k in range(npts):
-        m0, m1 = mids[k], mids[(k + 1) % npts]
-        t0, n0, t1 = tips[k], notches[k], tips[(k + 1) % npts]
-        outer += [p.bm.faces.new((m0, t0, n0)), p.bm.faces.new((m0, n0, m1)), p.bm.faces.new((m1, n0, t1))]
-    p.paint(outer, "leaf2", shade, sway)
-    if lod == 0:
-        rim = [v for pair in zip(tips, notches) for v in pair]
-        _ring_fan(p, rim, (0.0, 0.0, z_mid - droop * 0.1), "leaf", 0.3 * f, sway, down=True)
-        # Short sprays fork out and drop at the tips. Vary their spread without
-        # consuming the random stream that determines the next tier.
-        for i, tip in enumerate(tips):
-            v = tip.co
-            for j in range(3):
-                sprig = mids[i].co.lerp(v, 0.13 + 0.29 * j)
-                for side in (-1, 1):
-                    spread = side * (0.12 + 0.041 * ((i + j + side) % 4))
-                    end = sprig + Vector((-v.y * spread + v.x * 0.21, v.x * spread + v.y * 0.21, -r * 0.2))
-                    point = end + Vector((0, 0, -r * (0.12 + 0.06 * (i % 3))))
-                    p.tri(sprig, end, point, "leaf2", shade, sway, both=True)
-                    p.tri(sprig, point, sprig.lerp(v, 0.63), "leaf", shade, sway, both=True)
+        out = Vector((math.cos(a), math.sin(a), 0.0))
+        side = Vector((-out.y, out.x, 0.0))
+        reach = r * rng.uniform(0.81, 1.16)
+        if age == 2 and rng.random() < 0.18:
+            reach *= 0.6
+        base = Vector((0, 0, z_tip + rise))
+        tip = out * reach + Vector((0, 0, z_tip + rise * rng.uniform(-0.02, 0.32)))
+        elbow = base.lerp(tip, 0.55) + Vector((0, 0, r * 0.14))
+        for sign in (-1, 1):
+            edge = elbow + side * (sign * r * 2.6 / npts) - Vector((0, 0, r * 0.24))
+            left, right = (elbow, edge) if sign > 0 else (edge, elbow)
+            p.tri(base, left, right, "leaf", shade, sway)
+            p.tri(right, left, tip, "leaf2", shade, sway)
+            if not lod:
+                for j in range(4):
+                    at = base.lerp(elbow, 0.48 + 0.26 * j) if j < 2 else elbow.lerp(tip, (j - 2) * 0.41)
+                    spread = sign * (0.34 - 0.047 * j) * r
+                    end = at + side * spread + out * (0.34 * reach) - Vector((0, 0, 0.26 * r))
+                    point = end - Vector((0, 0, r * (0.16 + 0.08 * ((k + j) % 3))))
+                    p.tri(at, end, point, "leaf2", shade, sway)
+                    p.tri(at, point, at.lerp(tip, 0.53), "leaf", shade, sway)
 
 
 def conifer(p, lod, age):
@@ -418,7 +403,7 @@ def conifer(p, lod, age):
             for k in range(4):
                 p.tri(ring[k], ring[(k + 1) % 4], (0.0, 0.0, zt), "leaf2", (0.74 + 0.08 * i) * [1.0, 0.84, 0.94, 0.76][k])
         return
-    n = [[4, 3], [7, 5], [7, 5]][age][lod]
+    n = [[7, 4], [13, 8], [14, 8]][age][lod]
     tiers = _conifer_plan(age, n)
     p.tube((0, 0, -0.4), (0, 0, H * 0.8), trunk_r, trunk_r * 0.3, 5 if lod == 0 else 4, "bark",
            lambda co: 0.32 + 0.33 * _clamp01(co.z / (base + 1.5)), cap=False)
@@ -4254,6 +4239,13 @@ def kapok(p, lod, age):
                   "leaf2" if j else "leaf") for j in range(3)]
         sq = 0.36
     _draw_lumps(p, lumps, cz, CT, squash=sq)
+    # Break the broad roof into uneven clusters overhanging the buttresses.
+    for c, rad, slot in lumps:
+        for k in range(2 if lod else 6):
+            angle = turn + k * 2.4 + rng.uniform(-0.28, 0.28)
+            tuft = c + Vector((math.cos(angle), math.sin(angle), rng.uniform(-0.42, 0.44))) * rad * 0.86
+            p.blob(tuft, rad * rng.uniform(0.35, 0.7), 1, slot, squash=0.69, rough=0.36,
+                   shade=_crown_shade(cz, CT, c, rad, sq), sway=0.32)
 
 
 # Homes.

@@ -337,6 +337,14 @@ void vertex() {
 				VERTEX.y += 0.07 * sin(journey * 50.0) * sin(journey * PI);
 			}
 		}
+		// Individual trees vary in crown spread and lean. The same seed at
+		// all distances keeps the stem planted across detail transitions.
+		if (kind == 0) {
+			float habit = hash11(v_seed * 77.0);
+			float tropics = step(12.5, ic.y);
+			VERTEX.xz *= mix(0.88, 1.26, habit) + tropics * 0.21;
+			VERTEX.xz += max(VERTEX.y, 0.0) * vec2(habit - 0.5, hash11(habit * 3.6) - 0.5) * 0.135;
+		}
 		// Sprint 14: no scale by the camera's height. A model keeps its size on the land at every
 		// zoom (they grew up to 2.4 times from afar before, so places outgrew the trees and fields).
 		VERTEX *= scale * grow;
@@ -424,10 +432,20 @@ void fragment() {
 	if (crown || (kind == 7 && (slot == 1 || slot == 2))) {
 		float lightness = dot(col, vec3(0.27, 0.62, 0.11));
 		col = mix(col, lightness * vec3(0.60, 0.69, 0.29), 0.73);
+		if (row == 4 || row == 9) {
+			col *= mix(vec3(0.42, 0.64, 0.84), vec3(0.78, 0.87, 0.91), vary);
+		} else if (row == 5 || row == 6 || row == 10 || row == 12) {
+			col *= vec3(1.29, 0.93, 0.61);
+		} else if (row == 13 || row == 14) {
+			col *= mix(vec3(0.52, 0.72, 1.14), vec3(1.08, 0.94, 0.96), vary);
+		}
 		float near_leaf = 1.0 - smoothstep(0.14, 0.75, length(fwidth(model_pos)));
 		if (near_leaf > 0.0) {
 			float fleck = value_noise(model_pos * 2.8 + vec3(v_seed * 4.1));
-			col *= mix(1.0, 0.57 + 0.81 * smoothstep(0.22, 0.79, fleck), near_leaf);
+			col *= mix(1.0, 0.48 + 0.98 * smoothstep(0.22, 0.79, fleck), near_leaf);
+			// Gaps are anchored to the branches. Dissolve the smallest holes
+			// before a leaf cluster shrinks below a pixel.
+			if (crown && fleck < 0.30 * near_leaf) discard;
 		}
 	}
 	// Leaves turn in autumn and thin in the lean season (broadleaf trees of the temperate biomes).
@@ -516,8 +534,9 @@ void fragment() {
 		float cover = 0.9;
 		if (kind == 0) {
 			// Snow rests on the crown's tiers (the same ice as the ground beneath), not on bark.
-			facing = slot == 0 ? 0.0 : smoothstep(0.32, 0.83, up_d + 0.24 * (v_shade - 0.5));
-			cover = mix(0.24, 0.62, hash11(v_seed * 13.0 + 0.7));
+			float pocket = value_noise(model_pos * 1.65 + vec3(v_seed));
+			facing = slot == 0 ? 0.0 : smoothstep(0.11, 0.81, up_d + 0.53 * (pocket - 0.5));
+			cover = mix(0.21, 0.63, hash11(v_seed * 13.0 + 0.7)) * smoothstep(0.28, 0.69, pocket);
 		} else if (kind == 7) {
 			facing = slot == 0 ? 0.0 : facing;
 			cover = 0.3;   // low growth shows through the snow

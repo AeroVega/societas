@@ -938,7 +938,7 @@ func _sample(key: Vector3i) -> void:
 		"biomes": _biomes, "planet_km": _planet_km,
 		"patch_km": 0.0, "center": Vector3.UP, "sim": main.sim, "centre": _fine_centre(key) if fine else _tile_centre(key), "geo": _geo_key,
 		"fine": fine, "tile_n": tile_n,
-		"river_groves": fine and _high_foliage(),
+		"rich_cover": fine and _high_foliage(),
 		"ground": _ground_cells(), "wetness": GroundKind.wetness(), "variants": _variants_map(),
 		"cover_scale": 0.5 if GraphicsQuality.level() == GraphicsQuality.LOW else 1.0,
 		"sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0)),
@@ -1152,6 +1152,8 @@ func _place(job: Dictionary) -> void:
 			# Fine tiles stand at the biome's real stand density; the riparian and shore thickening scales with it.
 			var dscale := (float(FINE_DENSITY.get(biome, density)) * tree_scale / maxf(density, 1e-4)) if fine else 1.0
 			density *= dscale
+			if job["rich_cover"] and biome in [5, 6, 10]:
+				density *= 3.5
 			if fine:
 				density *= lerpf(0.55, 1.4, _vnoise(px, py, 0.12, 113)) * lerpf(0.7, 1.3, _vnoise(px, py, 0.8, 127)) * (1.0 - 0.85 * smoothstep(0.76, 0.9, glade))
 			else:
@@ -1160,6 +1162,8 @@ func _place(job: Dictionary) -> void:
 				density = maxf(density, (1.0 - smoothstep(1.0, 5.0, rc)) * (0.6 + 0.55 * lush) * dscale)
 			if shore and biome in [10, 11, 12, 13, 14]:
 				density = maxf(density, 0.48 * dscale * (1.0 - smoothstep(20.0, 105.0, slope)))
+			if job["rich_cover"] and biome in [13, 14]:
+				density *= 1.42
 			density *= (1.0 - smoothstep(180.0, 320.0, slope)) * (1.0 - smoothstep(2300.0, 3300.0, h))
 			for t in tries:
 				var salt := (t - 1) * 3
@@ -1169,7 +1173,7 @@ func _place(job: Dictionary) -> void:
 				var q2 := r2 if t == 0 else _hash3(hkey_x * 31 + gx, key.z * 43 + gy, 19 + salt)
 				var q3 := r3 if t == 0 else _hash3(hkey_x * 17 + gx, key.z * 23 + gy, 23 + salt)
 				var where := at
-				if t == 1:
+				if t == 1 or (job["rich_cover"] and biome in FOREST_BIOMES and t > 1):
 					var off := side.rotated(up, q3 * TAU) * (spacing * 0.45 / planet_km) * at.length()
 					where = at + off
 					if not dry_all:
@@ -1193,6 +1197,9 @@ func _place(job: Dictionary) -> void:
 					if pick <= 0.0 or ei == spec[1].size() - 1:
 						var fam: String = e[0]
 						var variant: String = e[1]
+						if job["rich_cover"] and biome in [6, 10] and q3 < 0.42:
+							fam = "tree_scrub"
+							variant = "old"
 						if fam == "tree_conifer" and variant == "mature" and q3 < 0.72 and slope < 145.0:
 							fam = "tree_copse"
 							variant = "spruce"
@@ -1201,7 +1208,7 @@ func _place(job: Dictionary) -> void:
 							variant = "mature"
 						var flags := SWAY | CLEARABLE
 						# Keep occasional trees along the water when fields clear the floodplain.
-						if job["river_groves"] and rc < 0.043 and q3 < 0.38 and fam == "tree_broadleaf":
+						if job["rich_cover"] and rc < 0.043 and q3 < 0.38 and fam == "tree_broadleaf":
 							flags = SWAY
 						if fam == "tree_broadleaf" and biome in DECIDUOUS_BIOMES:
 							flags |= DECIDUOUS
@@ -1269,6 +1276,17 @@ func _place(job: Dictionary) -> void:
 		if pf > 0.0 and slope < 340.0 and h < 3400.0:
 			pf *= float(job["cover_scale"]) * 1.5 * (0.55 + 0.9 * lush) * (1.0 - smoothstep(160.0, 340.0, slope)) * (1.0 + 0.7 * smoothstep(0.62, 0.8, glade))
 			pf *= (1.25 if tree_here else 1.0) * (1.0 - smoothstep(2400.0, 3400.0, h))
+			# Clumps with bare ground between them in arid districts, more
+			# low growth beneath a wet forest canopy.
+			var cover_size := 1.0
+			if job["rich_cover"]:
+				var patch := _vnoise(px, py, 0.041, 241)
+				if biome in [5, 6, 10]:
+					pf *= lerpf(0.25, 8.0, smoothstep(0.41, 0.75, patch))
+					cover_size = 1.85
+				elif biome in FOREST_BIOMES:
+					pf *= lerpf(0.55, 1.8, patch)
+					cover_size = 1.75 if biome in [13, 14] else 1.32
 			var ctx := {}
 			for c in ((COVER_FINE_PER_SAMPLE if fine else COVER_PER_SAMPLE) if dry_all else 1):
 				if _hs(key, gx, gy, 41 + c * 7) >= pf:
@@ -1278,6 +1296,12 @@ func _place(job: Dictionary) -> void:
 					where = at + side.rotated(up, _hs(key, gx, gy, 43 + c * 7) * TAU) * (spacing * 0.5 * _hs(key, gx, gy, 45 + c * 7) / planet_km) * at.length()
 				if c > 0 and rc < 1.5 and sim_ref.river_clearance(where) < 0.05:
 					continue
+				if job["rich_cover"] and biome in [13, 14] and c < 5 and rc > 0.024:
+					# A lower layer of spreading shrubs occupies the gaps beneath palms.
+					var seed := _hs(key, gx, gy, 311 + c)
+					_add(items, "tree_scrub/mature", where, unit * lerpf(1.65, 3.1, seed),
+						TAU * seed, cell, biome, seed, SWAY | CLEARABLE)
+					continue
 				if ctx.is_empty():
 					ctx = {"biome": biome, "gk": gk, "h": h, "lush": lush, "glade": glade, "shore": shore, "tree": tree_here,
 						"patch": _vnoise(px, py, 5.0, 109)}
@@ -1285,7 +1309,7 @@ func _place(job: Dictionary) -> void:
 				if pickc.is_empty():
 					continue
 				var yaw := _hs(key, gx, gy, 51 + c * 7) * TAU
-				_add(items, "%s/%s" % [pickc[0], pickc[1]], where, unit * minf(1.0, lerpf(float(pickc[2]), float(pickc[3]), _hs(key, gx, gy, 53 + c * 7))),
+				_add(items, "%s/%s" % [pickc[0], pickc[1]], where, unit * minf(cover_size, lerpf(float(pickc[2]), float(pickc[3]), _hs(key, gx, gy, 53 + c * 7))),
 					yaw, cell, biome, _hs(key, gx, gy, 55 + c * 7), int(pickc[4]), 0.08)
 		if rc < (0.7 if fine else 1.4) and (not (vmap.get("bank_stones", []) as Array).is_empty() or not (vmap.get("reeds", []) as Array).is_empty()):
 			var middle: Vector3 = near[2]
@@ -1301,7 +1325,7 @@ func _place(job: Dictionary) -> void:
 			var bank_far := minf(BANK_FAR_KM, 0.07 + 0.9 * half)
 			# Seed short stands along the nearest bank. The tangent follows a bend, so
 			# recheck each root against the actual channel before fitting it to land.
-			if job["river_groves"] and rc >= 0.0 and rc < 0.036 and biome in [4, 7, 8, 9, 11, 12, 13, 14]:
+			if job["rich_cover"] and rc >= 0.0 and rc < 0.036 and biome in [4, 7, 8, 9, 11, 12, 13, 14]:
 				var thicket := smoothstep(0.33, 0.64, _vnoise(px, py, 0.038, 161))
 				for b in int(32 * thicket):
 					var salt := 193 + 5 * b
@@ -1316,6 +1340,8 @@ func _place(job: Dictionary) -> void:
 					if not variant in vmap.get("reeds", []):
 						continue
 					var scale_m := lerpf(0.64, 1.82, _hs(key, gx, gy, salt + 2))
+					if biome in [13, 14] and variant == "osier":
+						scale_m *= 1.85
 					_add(items, "reeds/" + variant, root * at.length(), unit * scale_m,
 						TAU * _hs(key, gx, gy, salt + 3), cell, biome, sd, SWAY, 0.08)
 			for b in BANK_PER_SAMPLE:

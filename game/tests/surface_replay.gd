@@ -81,6 +81,8 @@ func replay(scene: Node, args: Dictionary) -> int:
 			[60, "close-roofs", 0.0, near, 0.9, 38.0],
 			[120, "close-fields", 0.35, near, -1.2, 11.0],
 			[180, "close-bank", 1.0, near, -2.62, 12.0]]
+	if mode == "biomes":
+		_biome_stops()
 	if mode == "play":
 		main.sun_hold = Vector3.ZERO
 		_pose(240)
@@ -104,7 +106,52 @@ func replay(scene: Node, args: Dictionary) -> int:
 	return int(not _failures.is_empty())
 
 
+# Sample the loaded world's own cover and climate. Choose a snowy boreal
+# cell, a hot desert (prefer a village), and a lowland rainforest.
+func _biome_stops() -> void:
+	var a: PackedByteArray = main.sim.get_texture_a()
+	var b: PackedByteArray = main.sim.get_texture_b()
+	var d: PackedByteArray = main.sim.get_texture_d()
+	var villages := {}
+	for g in main.sim.get_groups():
+		villages[g.cell] = main.society_view.village_site(g)
+	var best := {}
+	var scores := {}
+	var labels := {4: "boreal", 10: "desert", 14: "rainforest"}
+	for i in int(main.state.cell_count):
+		var biome := roundi(b.decode_half(i * 8))
+		if not labels.has(biome):
+			continue
+		var height := a.decode_half(i * 8) - float(main.state.params.ocean_level_m)
+		if height < 50.0:
+			continue
+		var score := -absf(height - 280.0) * 0.0001
+		if biome == 4:
+			var hemisphere := signf(main.sim.cell_center(i).y)
+			score += a.decode_half(i * 8 + 6) + d.decode_half(i * 8 + 6) * main.globe.season_cos * hemisphere
+		elif biome == 10 and villages.has(i):
+			score += 1.0
+		if score > scores.get(biome, -INF):
+			best[biome] = i
+			scores[biome] = score
+	stops.clear()
+	for biome in labels:
+		_check(best.has(biome), "fixture contains " + labels[biome])
+		if best.has(biome):
+			var i: int = best[biome]
+			var target: Vector3 = villages[i] if biome == 10 and villages.has(i) else main.sim.cell_center(i)
+			print("SURFACE biome ", labels[biome], " cell ", i, " score ", scores[biome])
+			stops.append([stops.size(), labels[biome], 0.0, 0.285, 0.55, 31.0, target])
+
+
 func _pose(frame: int) -> void:
+	if mode == "biomes":
+		if frame < stops.size():
+			var target: Vector3 = stops[frame][6]
+			var basis := RegionView.frame_at(target)
+			main.sun_hold = (target * 0.55 - basis[1] * 0.8 + basis[2] * 0.27).normalized()
+			rig.frame(target, stops[frame][3] / km, stops[frame][4], deg_to_rad(stops[frame][5]))
+		return
 	for i in range(1, stops.size()):
 		var a: Array = stops[i - 1]
 		var b: Array = stops[i]

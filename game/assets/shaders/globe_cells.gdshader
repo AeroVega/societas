@@ -33,5 +33,5 @@ void fragment() {
 	vec3 nw = normalize((INV_VIEW_MATRIX * vec4(nv, 0.0)).xyz);
 	col = lit(col, nw, up, fetch_e(cell_id).xy);
 	if (cell_id == selected_cell) col = mix(col, vec3(1.0, 0.95, 0.55), 0.55);
-	ALBEDO = region_haze(col, up, v_known);
+	ALBEDO = region_haze(col, up, v_known, 0.0);
 }
