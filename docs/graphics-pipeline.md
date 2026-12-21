@@ -41,6 +41,16 @@ The ground and its rocks and plants follow a decoration-only field, the [ground 
 
 See the [sprint report](sprints/a-richer-landscape.md).
 
+## Close-range surface textures
+
+At the closest zoom (about 115 m from the target) a screen pixel covers 5 to 20 cm, finer than any procedural pattern of the ground or the models. Twenty seamless materials fill that range: grass, dry grass, soil, sand, rock, gravel, mud, snow, leaf litter and moss for the ground; bark, foliage, wood, thatch, plaster, cloth, stone, clay, metal and weave for the models.
+
+- **Source**: `game/assets/art/src/surface_textures.py` builds them in Blender (background or from a live Blender through the MCP add-on; the header gives both commands). Grass blades, pebbles, leaves, twigs and straw are scattered geometry; soil, rock, plaster and the like are shading whose noise runs on a 4D torus, so each tile repeats without a seam. An orthographic camera renders albedo, normal, height, occlusion and roughness; the script packs them into `game/assets/textures/surface_albedo.png` and `surface_normal.png` (20 layers of 512², imported as BPTC `Texture2DArray`s) and `surface_layers.json`. Colour and occlusion are stored over their own layer mean, so a layer adds contrast and, once mipmapped, leaves the game's colour as it was. Intermediate renders go to the ignored `game/assets/textures/.work/`.
+- **Shaders**: `surface_detail.gdshaderinc` holds the layer table (period in metres, colour and relief strength) and the sampling. The ground (`region_body.gdshaderinc`) picks its two heaviest layers from what the ground already knows (plants, lushness, tree cover, ground kind, tilled fields, worn tracks, river banks, cliffs, beaches, snow; `PlanetSurface.cover`) and joins them along their reliefs. Each layer is read twice: a rotated sample four times its period for the patches and, when close, its own tile, which adds only its fine grain so a tile never repeats as a lattice. The models (`scenery.gdshader`) map palette slots and fixed materials to a layer and project it triplanar in model metres.
+- **Coordinates**: the terrain tiles carry metres on their cube face as UVs (`SimCore::build_terrain_tile_arrays`), computed in doubles and wrapped by 4096 m, which every period divides; float32 planet positions round the ground to 0.4 m.
+- **Presets**: `"surface_detail"` (`u_surface_detail`) is off on Low, whose ground is `region_plain` anyway, and on for Medium and High. The detail fades out past the pixel size where it would show, so the far views do no texture work for it. On the Libam timing flight (High, 1280×720, four runs alternating on and off on one build, Dec 20 2026), the close frames took 12.86 and 12.99 ms on average with the textures and 12.65 ms twice without (about 0.2 to 0.35 ms); the middle distances and the whole flight differed by less than the run-to-run noise.
+- **Checking**: `tools/world-surface.ps1 -Mode Detail` shoots four closest-zoom stops (town, roofs, fields, river bank), each with and without the textures from the same frame.
+
 ## A Wider World
 
 More kinds of model, chosen where the game already places one, so the count of placed models does not change; only which model stands there.

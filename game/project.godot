@@ -65,3 +65,7 @@ u_planet_time={
 "type": "float",
 "value": 0.0
 }
+u_surface_detail={
+"type": "float",
+"value": 1.0
+}

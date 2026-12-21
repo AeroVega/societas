@@ -72,6 +72,15 @@ func replay(scene: Node, args: Dictionary) -> int:
 		[590, "bank", 1.0, CameraRig.MIN_DIST * km, -3.08, 61.0],
 		[700, "return", 1.0, 15.0, -2.26, 39.0],
 		[870, "orbit", 1.0, 2.34 * km, -0.45, 90.0]]
+	if mode == "detail":
+		# The closest zoom, tilted low, for the surface detail (surface_detail.gdshaderinc): the town,
+		# the fields toward the river and the bank by the crossing.
+		var near := CameraRig.MIN_DIST * km
+		stops = [
+			[0, "close-town", 0.0, near, -0.14, 13.0],
+			[60, "close-roofs", 0.0, near, 0.9, 38.0],
+			[120, "close-fields", 0.35, near, -1.2, 11.0],
+			[180, "close-bank", 1.0, near, -2.62, 12.0]]
 	if mode == "play":
 		main.sun_hold = Vector3.ZERO
 		_pose(240)
@@ -111,7 +120,7 @@ func _pose(frame: int) -> void:
 func _stills() -> void:
 	var poses := FileAccess.open(out_dir.path_join("poses.csv"), FileAccess.WRITE)
 	poses.store_line("frame,name,tick,target,range_km,bearing,tilt,fov,sun,origin,camera,tiles,vertices,settled")
-	for stop in stops.slice(0, 2 if mode == "overlays" else 8):
+	for stop in stops.slice(0, 2 if mode == "overlays" else (stops.size() if mode == "detail" else 8)):
 		_pose(stop[0])
 		print("SURFACE loading ", stop[1])
 		var stable := 0
@@ -131,6 +140,11 @@ func _stills() -> void:
 		print("SURFACE ", stop[1], " ", rv._active_nodes.size(), " tiles ", rv.mesh_vertex_count,
 			" vertices ", rv.tiles_installed, " installs, settled ", rv.is_settled(), " tilt ", rad_to_deg(rig.tilt_at(rig.dist)))
 		await _shoot(stop[1])
+		if mode == "detail":
+			# The same frame without the close-range textures, for a like-for-like comparison.
+			RenderingServer.global_shader_parameter_set("u_surface_detail", 0.0)
+			await _shoot(stop[1] + "-plain")
+			RenderingServer.global_shader_parameter_set("u_surface_detail", GraphicsQuality.value("surface_detail"))
 		poses.store_csv_line(PackedStringArray([stop[0], stop[1], main.state.tick, rig.target, rig.dist * km,
 			rig.heading, rad_to_deg(rig.tilt_at(rig.dist)), rig.camera.fov, main.sun_direction, rig.world_origin,
 			rig.camera.global_transform, rv._active_nodes.size(), rv.mesh_vertex_count, rv.is_settled()]))

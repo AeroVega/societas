@@ -511,6 +511,7 @@ vec3 sample_triplanar_water_2(sampler2D tex, vec3 pa, vec3 pb, vec3 base_n, vec3
 // Surface output bundle produced by evaluate_planet_surface().
 struct PlanetSurface {
 	vec3 albedo;
+	vec4 cover;   // plants, snow, cliffs, beach: what the close detail (surface_detail.gdshaderinc) draws on
 	vec3 normal_ws;
 	float roughness;
 	float specular;
@@ -581,6 +582,8 @@ PlanetSurface evaluate_true_colour_surface(
 	float cliff_mask = 0.0;
 	float snow_amt = 0.0;
 	float crevice = 1.0;
+	float cover_plants = 0.0;
+	float cover_beach = 0.0;
 	if (land > 0.001) {
 		// Fused active-axis triplanar noise fetch: issues macro, meso, and micro taps in parallel.
 		bool want_micro = close_w > 0.005;
@@ -690,6 +693,7 @@ PlanetSurface evaluate_true_colour_surface(
 			land_col = rock;
 		}
 
+		cover_beach = beach_mask;
 		// The bare ground's own texture by kind: sand ripples across the wind,
 		// salt crusts cracked into polygons, till and shingle strewn with
 		// stones, silt smoothed by floods, ropy dark lava.
@@ -740,6 +744,7 @@ PlanetSurface evaluate_true_colour_surface(
 		float veg_ground = 1.0 - 0.9 * g.k0.w - 0.5 * g.k2.z - 0.3 * g.k2.x - 0.25 * g.k0.z
 			- 0.85 * g.k1.w * (1.0 - moisture);
 		float plants = veg_cover * veg_slope * veg_ground;
+		cover_plants = plants;
 		// What the kinds add to the scree and the bumps further down, taken
 		// now so the kind weights need not be held past the plants.
 		float kinds_rock = 0.4 * (g.k2.x + g.k1.z + g.k1.w);
@@ -1014,6 +1019,7 @@ PlanetSurface evaluate_true_colour_surface(
 	s.specular = mix(water_spec, land_spec, land);
 
 	s.ao = mix(1.0, crevice, land);
+	s.cover = vec4(cover_plants, snow_amt, cliff_mask, cover_beach) * land;
 	s.emission = vec3(0.0);
 	return s;
 }

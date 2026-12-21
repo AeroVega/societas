@@ -39,6 +39,7 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque;
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
+#include "res://assets/shaders/surface_detail.gdshaderinc"
 
 // Trees give way to the fields the ground paints (farmland.gdshaderinc): the
 // same district record, holding radius and cultivated margin, without the
@@ -161,14 +162,19 @@ const int MAT_GLASS = 10;
 
 varying vec2 v_sry;   // palette slot, palette row (the biome)
 varying flat int v_mat;   // the fixed material (0: the palette slot)
-varying float v_shade;
 varying vec3 model_pos;
 varying flat int v_flags;
-varying float v_age;
-varying float v_seed;
-varying float v_cell;
+// The baked shade and the instance's age, seed and district share one varying (the shader is at the
+// varying limit since the close detail's normal and basis).
+varying vec4 v_pack;
+#define v_shade v_pack.x
+#define v_age v_pack.y
+#define v_seed v_pack.z
+#define v_cell v_pack.w
 varying vec3 v_up;
 varying vec3 v_normal_ws;
+varying vec3 v_model_n;   // the model-space normal and the model's turn into the world, for the close detail
+varying mat3 v_basis;
 varying flat int v_people;      // the people this item shows (-1: none)
 varying flat vec3 v_wall;
 varying flat vec3 v_roof_c;
@@ -265,6 +271,8 @@ void vertex() {
 		v_shade = 0.0;
 		model_pos = vec3(0.0);
 		v_normal_ws = v_up;
+		v_model_n = vec3(0.0, 1.0, 0.0);
+		v_basis = mat3(1.0);
 		VERTEX = vec3(0.0);
 	} else {
 		float v_slot = floor(COLOR.r * 15.0 + 0.5);
@@ -333,6 +341,8 @@ void vertex() {
 		// zoom (they grew up to 2.4 times from afar before, so places outgrew the trees and fields).
 		VERTEX *= scale * grow;
 		v_normal_ws = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		v_model_n = NORMAL;
+		v_basis = mat3(normalize(MODEL_MATRIX[0].xyz), normalize(MODEL_MATRIX[1].xyz), normalize(MODEL_MATRIX[2].xyz));
 	}
 }
 
@@ -443,6 +453,25 @@ void fragment() {
 		float reed = hash11(floor(tile) + floor(course) * 14.0);
 		col *= mix(1.0, (0.53 + 0.46 * seam) * (0.74 + reed * 0.32), detail);
 	}
+	// Close-range surface detail (surface_detail.gdshaderinc): bark, leaves, planks, thatch, daub,
+	// stone, cloth and the rest, modelled in Blender, laid on in the model's own metres by what each
+	// face is made of. It only modulates the colour above, so the people's colours and every state
+	// below still show; from afar it is not drawn.
+	int detail_layer = model_layer(slot, mat, kind);
+	vec3 mp_dx = dFdx(model_pos);
+	vec3 mp_dy = dFdy(model_pos);
+	float sd_on = detail_layer >= 0 ? sd_fade_model(max(length(mp_dx), length(mp_dy))) : 0.0;
+	float sd_rough = 0.85;
+	if (sd_on > 0.001) {
+		vec3 n_model = normalize(v_model_n);
+		vec3 n_bent;
+		SurfaceDetail sd = model_detail(model_pos, mp_dx, mp_dy, n_model, detail_layer, n_bent);
+		col *= mix(vec3(1.0), sd.tint * mix(1.0, sd.ao, 0.6), sd_on);
+		vec3 n_world = normalize(v_basis * mix(n_model, n_bent, sd_on));
+		vec3 n_view = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
+		NORMAL = FRONT_FACING ? n_view : -n_view;
+		sd_rough = sd.rough;
+	}
 	// A left place: grey, grown over on top; charred where it burned.
 	float left = ((v_flags & ABANDONED) != 0) ? 1.0 : 0.0;
 	if (left > 0.0) {
@@ -549,7 +578,7 @@ void fragment() {
 		emit += (slot == 15 ? vec3(1.2, 0.25, 0.052) : vec3(1.6, 0.88, 0.19)) *
 			(0.81 + 0.19 * sin(u_planet_time * 8.0 + v_seed * 6.0));
 	}
-	ROUGHNESS = mat > 0 ? mprop.x : (slot == 12 ? 0.7 : 0.88);
+	ROUGHNESS = mix(mat > 0 ? mprop.x : (slot == 12 ? 0.7 : 0.88), sd_rough, 0.5 * sd_on);
 	SPECULAR = mat > 0 ? mix(0.12, 0.6, 1.0 - mprop.x) : 0.12;
 	METALLIC = mat > 0 ? mprop.y : 0.0;
 	EMISSION = emit;
