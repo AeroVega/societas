@@ -203,7 +203,7 @@ struct RiverMaskMirror {
     struct Segment {
         godot::Vector3 a;
         godot::Vector3 b;
-        float half_km = 0.0f;
+        godot::Vector2 half_km;  // radius at each endpoint
         int32_t reach = -1;
         float start_m = 0, end_m = 0;
     };
@@ -229,7 +229,7 @@ struct RiverMaskMirror {
                         const godot::PackedVector3Array &seg_b, const godot::PackedFloat32Array &seg_half,
                         const godot::PackedInt32Array &seg_reach);
     void rebuild_global_vecs(int64_t new_serial, double new_planet_km, const std::vector<godot::Vector3> &seg_a,
-                             const std::vector<godot::Vector3> &seg_b, const std::vector<float> &seg_half,
+                             const std::vector<godot::Vector3> &seg_b, const std::vector<godot::Vector2> &seg_half,
                              const std::vector<int32_t> &seg_reach);
 
     godot::Vector2 local_of(const godot::Vector3 &dir) const;
@@ -286,7 +286,7 @@ struct CachedRiverSphere {
     std::vector<int32_t> course_starts;
     std::vector<godot::Vector3> seg_a;
     std::vector<godot::Vector3> seg_b;
-    std::vector<float> seg_half;
+    std::vector<godot::Vector2> seg_half;
     std::vector<godot::Vector3> seg_style;
     std::vector<int32_t> seg_reach;
 };

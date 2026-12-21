@@ -140,7 +140,7 @@ void fragment() {
 	if (overlay != 7 && hardship_delta_amount <= 0.001) col = mix(col, ripple_colour(col, v_rain, v_rain_before), land);
 	col = hardship_ripple(col, land, up);
 	// Region haze & frontier contour outside the known land.
-	col = region_haze(col, up, v_known);
+	col = region_haze(col, up, v_known, 0.0);
 	// Tool & problem indicators.
 	col = apply_surface_indicators(col, up, emit);
 

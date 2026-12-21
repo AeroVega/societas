@@ -893,6 +893,7 @@ func _sync_rivers() -> void:
 	var exag := _exaggeration()
 	var place_key := "%.3f|%s" % [exag, sphere_key]
 	river_passage_key = hash([place_key, so.river_passage_key])
+	var surface := Game.world_surface
 	var paused_now: bool = main.state.get("paused", false)
 	var now_ms := Time.get_ticks_msec()
 	if sphere_key != _river_geometry_key:
@@ -916,7 +917,7 @@ func _sync_rivers() -> void:
 			_river_gpu_serial += 1
 			var pkm := _planet_km()
 			var built: Dictionary = main.sim.build_river_geometry(
-				river_geometry_serial, pkm, main.rig.target, GPU_RIVER_WINDOW_KM)
+				river_geometry_serial, pkm, main.rig.target, GPU_RIVER_WINDOW_KM, surface)
 			_has_river_segments = bool(built.get("has_segments", false))
 			var mask := RiverMask.new()
 			mask.serial = _mask_serial
@@ -941,7 +942,7 @@ func _sync_rivers() -> void:
 			_river_build_box = result_box
 			_river_build_task = WorkerThreadPool.add_task(func():
 				var r: Dictionary = sim_ref.get_rivers()
-				var built: Dictionary = sim_ref.build_river_geometry(req_geo_serial, pkm, cam_target, GPU_RIVER_WINDOW_KM)
+				var built: Dictionary = sim_ref.build_river_geometry(req_geo_serial, pkm, cam_target, GPU_RIVER_WINDOW_KM, surface)
 				var courses: Array = sim_ref.project_river_courses(
 					req_geo_serial, req_passage_key, known_center, known_radius, exag, lift)
 				var indices := {}

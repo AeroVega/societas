@@ -14,6 +14,7 @@ var world_root: Node3D
 var rig: CameraRig
 var _view_sent_ms := -100000
 var sun_light: DirectionalLight3D
+var _land_contact: MeshInstance3D
 var world_env: WorldEnvironment
 var ui: Control
 var state: Dictionary = {}
@@ -397,6 +398,19 @@ func _setup_environment() -> void:
 	sun_light.shadow_normal_bias = 1.6
 	sun_light.shadow_blur = 2.0
 	add_child(sun_light)
+	if Game.world_surface:
+		_land_contact = MeshInstance3D.new()
+		_land_contact.name = "LandContact"
+		var quad := QuadMesh.new()
+		quad.size = Vector2(2, 2)
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://assets/shaders/land_contact.gdshader")
+		quad.material = mat
+		_land_contact.mesh = quad
+		_land_contact.extra_cull_margin = 16.0
+		_land_contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_land_contact.visible = false
+		add_child(_land_contact)
 	GraphicsQuality.apply(get_viewport(), env, sun_light)
 
 	_add_starfield()
@@ -1901,6 +1915,16 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 	if sun_light:
 		var pbr_active := day_night > 0.01 and globe.overlay == 0
 		var orbit_shadow_fade := 1.0 - smoothstep(0.48, 0.65, altitude)
+		if _land_contact:
+			var metres := float(state.get("params", {}).get("radius_km", 6371.0)) * 1000.0
+			var strength := (1.0 - smoothstep(650.0, 1250.0, rig.dist * metres)) * smoothstep(0.04, 0.24, rig.target.dot(sun))
+			_land_contact.visible = pbr_active and GraphicsQuality.level() == GraphicsQuality.HIGH and strength > 0.001
+			if _land_contact.visible:
+				var mat := _land_contact.mesh.material as ShaderMaterial
+				mat.set_shader_parameter("metres", metres)
+				mat.set_shader_parameter("sun_ws", sun)
+				mat.set_shader_parameter("up_ws", rig.target)
+				mat.set_shader_parameter("strength", strength * day_night)
 		sun_light.visible = pbr_active
 		sun_light.shadow_enabled = pbr_active and orbit_shadow_fade > 0.001
 		if pbr_active:

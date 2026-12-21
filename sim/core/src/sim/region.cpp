@@ -731,7 +731,13 @@ static double landscape(const HexGrid &grid, const std::vector<float> &z, const 
     const double ribs = noise.ridged(p * 14.0 + Vec3{0.7, 3.2, 1.3}, 4);
     const double fold = noise.fbm(p * 7.0, 4);
     const double spur = smooth01((x - bench * (1.07 + fold)) / (1.45 + 2.2 * ribs));
-    const double flank = (18 + 27 * size + 60 * hills) * (0.09 + ribs * ribs * 1.6) * spur;
+    // Cut smaller gullies through the flanks. Warp the drainage lines with
+    // the broader folds and let them die into the flat floodplain. Evaluate
+    // in sphere space so the silhouettes survive changes of tile and zoom.
+    const Vec3 ravines = p * 32.0 + Vec3{fold, bars * 0.12, rolling};
+    const double gully = 1 - smooth01(std::abs(noise.fbm(ravines, 3)) / 0.19);
+    const double flank = (18 + 27 * size + 60 * hills) * (0.09 + ribs * ribs * 1.6)
+                         * (1 - 0.29 * gully) * spur;
     const double merge = smooth01((x - 1.5) / 4.4);
     const double unfurl = smooth01((x - bench * (1 + 0.8 * fold)) / (3.2 + fold));
     const double floor = water.bed_m + (base - water.bed_m) * unfurl;

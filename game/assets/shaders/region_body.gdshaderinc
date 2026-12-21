@@ -3,6 +3,10 @@
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
 #include "res://assets/shaders/planet_surface.gdshaderinc"
+uniform bool aerial_detail = false;
+#ifndef PLAIN_GROUND
+#include "res://assets/shaders/aerial_land.gdshaderinc"
+#endif
 #include "res://assets/shaders/river_water.gdshaderinc"
 #include "res://assets/shaders/surface_detail.gdshaderinc"
 
@@ -156,7 +160,10 @@ void vertex() {
 	v_normal = vec4(NORMAL, UV.y);
 }
 
+varying float aerial_blend;
+
 void fragment() {
+	aerial_blend = 0.0;
 	vec3 up = normalize(sphere_dir);
 	// Terrain streams over all land whether or not it is known; v_known only washes unknown land.
 #ifndef NO_REGION_CUT
@@ -178,23 +185,23 @@ void fragment() {
 	vec3 final_nw = macro_nw;
 	float rough = 0.85;
 	float spec = 0.20;
+	float natural_haze = 0.0;
 	float ao = 1.0;
 	vec3 emit = vec3(0.0);
 
 	if (overlay == 0) {
 		// What the people made (fields, farmland) shows with what they know; the land itself shows everywhere.
 		float known_detail = known_on > 0.0 ? smoothstep(0.05, 0.72, v_known) : 1.0;
-		RiverSurface river;
-		river.coverage = 0.0;
-		river.wet = 0.0;
-		river.colour = vec3(0.0);
-		river.bank = 0.0;
+		RiverSurface river = dry_ground();
 		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.0002, 1.0);   // half a pixel, km
 		if (rivers_on && above > -50.0) {
 			river = river_surface(v_river_km, river_aa, above, land, v_misc.z);
 		}
 		float view_dist = length(VERTEX);
 		float cam_d_km = view_dist * radius_m * 0.001;
+		float valley = world_surface && aerial_detail ? 1.0 - smoothstep(38.0, 105.0, cam_d_km) : 0.0;
+		natural_haze = valley;
+		aerial_blend = smoothstep(0.18, 0.94, cam_d_km) * valley;
 		// The terrain's own forest and stones take over past the instanced
 		// trees' and boulders' far edge (scenery_view sets the handoffs).
 		float parcels = 0.0;
@@ -277,13 +284,20 @@ void fragment() {
 			float reeds = texture(terrain_noise_tex, v_river_km * 12.0).g;
 			slope *= 1.0 - river.bank * (0.16 + 0.28 * reeds);
 			slope = mix(slope, vec3(0.24, 0.142, 0.072) * (0.50 + 0.42 * reeds + 0.08 * strata), lip);
+			if (valley > 0.0 && lip > 0.0) {
+				float grass = smoothstep(0.24, 0.69, reeds) * smoothstep(0.03, 0.28, surf.cover.x);
+				vec3 verge = mix(vec3(0.105, 0.073, 0.045), vec3(0.077, 0.099, 0.029), grass);
+				slope = mix(slope, verge * (0.64 + 0.62 * reeds), lip * valley);
+			}
 			col = mix(col, slope, land * (1.0 - smoothstep(0.17, 0.85, ice)));
 			final_nw = normalize(mix(final_nw, macro_nw, steep * 0.68));
 		}
 		float pixel_km = max(0.0001, length(fwidth(up)) * radius_m * 0.0005);
 		if (society_on > 0.0 && known_detail > 0.001 && land > 0.0 && (v_society.g > 0.0 || v_herds > 0.0)) {
 			float show = land * known_detail * (1.0 - smoothstep(0.02, 0.4, ice)) * (1.0 - river.bank);
-			col = mix(col, farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z), show * grow);
+			vec3 fields = farmland(col, up, pixel_km, v_elev, v_annual_t, v_rain, v_misc.z, aerial_blend,
+				view_ws, final_nw, valley * show * grow);
+			col = mix(col, fields, show * grow);
 		}
 		float track_wear = 0.0;
 		if (world_surface && approach_count > 1 && cam_d_km < 10.0 && known_detail > 0.0) {
@@ -296,13 +310,77 @@ void fragment() {
 			col = mix(col, earth, edge * land * known_detail * (1.0 - smoothstep(2.5, 10.0, cam_d_km)));
 			track_wear = edge * known_detail;
 		}
+		// Wrapped at 4096 m by the terrain builder. Derive the footprint
+		// before branching so both banks and water have valid mip levels.
+		vec2 ground_m = vec2(v_misc.w, v_normal.w);
+		vec2 gm_dx = dFdx(ground_m);
+		vec2 gm_dy = dFdy(ground_m);
 		if (river.coverage > 0.0) {
 			float chart = world_surface ? smoothstep(240.0, 980.0, cam_d_km) : 0.0;
 			vec3 water = river.colour;
+			vec3 water_n = up;
+			float exposed = 0.0;
+			float facets = 0.0;
 			if (world_surface) {
 				// Cooler reflected sky and a quieter band of shallow water.
 				float shallows = smoothstep(0.18, 0.38, water.g);
 				water = mix(water, vec3(0.023, 0.117, 0.132), 0.26 + 0.35 * shallows);
+				if (valley > 0.0 && river.wet > 0.0) {
+					// Use the same sky at the bridge and in the distance. The
+					// mipmapped ripples disappear as their footprint shrinks.
+					if (cam_d_km < 2.0) {
+						vec2 drift = vec2(0.008, 0.017) * river_flow_time;
+						// Crossing wave trains break up the reflected silhouettes.
+						mat2 waves = mat2(vec2(2.0, 3.0), vec2(-1.0, 5.0)) / 128.0;
+						vec2 river_ripple = textureGrad(water_normal_tex, waves * ground_m + drift,
+							waves * gm_dx, waves * gm_dy).rg - 0.5;
+						river_ripple += textureGrad(water_normal_tex, ground_m / 16.0 - drift.yx,
+							gm_dx / 16.0, gm_dy / 16.0).rg - 0.5;
+						facets = clamp(dot(river_ripple, vec2(1.15, 0.8)), -0.23, 0.31);
+						water_n = normalize(up + (river_east * river_ripple.x + river_north * river_ripple.y)
+							* 0.35 * (1.0 - smoothstep(0.7, 2.0, cam_d_km)));
+					}
+					vec3 sky = sample_ocean_sky(reflect(-view_ws, water_n), up, sun_dir, v_air.x, v_air.y);
+					float grazing = pow(1.0 - clamp(dot(view_ws, water_n), 0.0, 1.0), 4.0);
+					vec3 channel = mix(water * vec3(0.52, 0.36, 0.41), vec3(0.048, 0.075, 0.058), 0.46);
+					float glint = smoothstep(0.24, 0.72, texture(terrain_noise_tex, v_river_km * 1.7).r);
+					vec3 reflected = mix(channel, sky, 0.08 + (0.21 + 0.32 * glint) * grazing);
+					// Only cast the canopy's shade while its crowns are visible.
+					water = mix(water, reflected * (1.0 - 0.58 * river.fringe * aerial_blend), valley);
+					// Cold reaches reflect the shaded banks and broken shelves of snow.
+					float frost = valley * smoothstep(0.32, 0.91, ice);
+					float trees = forest.x * canopy_left * (1.0 - frost);
+					vec3 edge_reflection = vec3(0.023, 0.052, 0.031) * (0.54 + glint);
+					water = mix(water, edge_reflection, trees * valley * river.reflection);
+					if (frost > 0.0) {
+						vec3 deep = vec3(0.017, 0.050, 0.088) * (0.64 + 0.73 * glint);
+						water = mix(water, deep, frost);
+					}
+					water *= 1.0 + facets * (1.0 - smoothstep(0.7, 2.0, cam_d_km));
+					// Bars sit inside the true channel. Keep their outline fixed
+					// to the planet as the river grid recentres or the water moves.
+					float reach = min(9.0, 0.24 * river.margin_m.y);
+					float aa_m = river_aa * 1000.0;
+					if (reach > aa_m && -river.margin_m.x < reach + 3.0 && cam_d_km < 4.0) {
+						vec3 site = up * radius_m;
+						float bend = value_noise(site / 27.0);
+						float tongue = value_noise(site / 6.0);
+						vec3 grit = textureGrad(terrain_noise_tex, ground_m / 16.0, gm_dx / 16.0, gm_dy / 16.0).rgb;
+						float gravel = smoothstep(0.16, 0.79, grit.g);
+						float deposit = smoothstep(0.28, 0.78, 0.48 * bend + 0.39 * tongue + 0.13 * gravel);
+						float edge_m = river.margin_m.x + reach * deposit;
+						float fade = (1.0 - smoothstep(1.0, 4.0, cam_d_km)) * smoothstep(aa_m, 3.0 * aa_m, reach);
+						fade *= smoothstep(-3.0, 0.0, river.margin_m.x + reach);
+						exposed = fade * smoothstep(-aa_m, aa_m, edge_m);
+						vec3 stone = mix(vec3(0.048, 0.037, 0.025), vec3(0.15, 0.11, 0.082), gravel);
+						stone = mix(stone, vec3(0.48, 0.57, 0.64), frost * smoothstep(0.21, 0.54, gravel));
+						SurfaceDetail pebbles = sd_fetch(ground_m / 4.0, gm_dx / 4.0, gm_dy / 4.0, SD_GRAVEL);
+						stone *= pebbles.tint * pebbles.ao * (0.74 + 0.54 * grit.b);
+						float bed = smoothstep(-2.8, 0.3, edge_m) * fade;
+						water = mix(water, stone * vec3(0.38, 0.54, 0.62), 0.64 * bed);
+						water = mix(water, stone * (0.58 + 0.54 * tongue), exposed);
+					}
+				}
 			}
 			// At metre scale the sun cascades can lose the narrow deck.
 			// Project its actual span onto the channel under the current sun.
@@ -316,9 +394,10 @@ void fragment() {
 				water *= mix(1.0, 0.43 + 0.57 * penumbra, smoothstep(0.07, 0.25, dot(up, sun_dir)));
 			}
 			col = mix(col, water, river.coverage * (1.0 - chart));
-			float wet = river.coverage * river.wet;
-			final_nw = normalize(mix(final_nw, up, wet * 0.9));
-			rough = mix(rough, world_surface ? 0.76 : 0.60, wet);
+			float wet = river.coverage * river.wet * (1.0 - exposed);
+			final_nw = normalize(mix(final_nw, water_n, wet * (0.9 + 0.1 * valley)));
+			float mirror = valley * (1.0 - smoothstep(0.65, 1.25, cam_d_km));
+			rough = mix(rough, world_surface ? mix(0.76, 0.14, mirror) : 0.60, wet);
 			spec = mix(spec, world_surface ? 0.082 : 0.24, wet);
 		}
 
@@ -335,6 +414,25 @@ void fragment() {
 			float grain = (tuft.r - 0.5) * 0.65 + (dust.b - 0.5) * 0.36;
 			float weight = land * (1.0 - smoothstep(0.8, 7.0, cam_d_km)) * (1.0 - river.coverage);
 			col *= 1.0 + (grain - 0.12) * weight;
+			if (valley > 0.0) {
+				// Wind streaks cross dry gravel fans. In snowy woodland keep
+				// room in the highlights for the sunlit edges of drifts.
+				float dry = (1.0 - smoothstep(155.0, 480.0, v_rain)) * (1.0 - ice);
+				float snow = smoothstep(0.15, 0.94, ice);
+				float stand = forest.x * (1.0 - snow);
+				float close_land = weight * valley;
+				vec3 wash = ground_noise(local, 0.82);
+				float gravel = smoothstep(0.53, 0.79, wash.r + 0.42 * (tuft.b - 0.5) + 0.36 * (dust.r - 0.5));
+				float wind = ground_noise(local * vec2(0.43, 1.63), 0.11).g;
+				vec3 sand = mix(vec3(0.42, 0.225, 0.094), vec3(0.26, 0.143, 0.073), gravel);
+				float sand_ripple = sin(local.y * 1380.0 + 13.0 * wind + 2.4 * dust.b);
+				float ridges = (1.0 - smoothstep(0.00024, 0.00082, pixel_km)) * (1.0 - gravel);
+				sand *= 0.58 + 0.21 * wind + 0.42 * wash.g + 0.22 * dust.b + 0.058 * sand_ripple * ridges;
+				sand *= 1.0 - 0.39 * gravel * smoothstep(0.58, 0.81, dust.g);
+				col = mix(col, sand, close_land * dry * 0.85 * (1.0 - grade));
+				col *= mix(vec3(1.0), vec3(0.38, 0.29, 0.43), close_land * stand * 0.78 * canopy_left);
+				col = mix(col, col * vec3(0.45, 0.58, 0.76) * (0.83 + 0.26 * wind), close_land * snow);
+			}
 		}
 #endif
 
@@ -342,11 +440,14 @@ void fragment() {
 		// mud, leaf litter and rock, modelled in Blender, chosen from what the ground already shows
 		// here. It only modulates that colour, so the biome, season and fields still decide it.
 #ifndef PLAIN_GROUND
-		vec2 ground_m = vec2(v_misc.w, v_normal.w);
-		vec2 gm_dx = dFdx(ground_m);
-		vec2 gm_dy = dFdy(ground_m);
 		vec3 pos_dx = dFdx(VERTEX);
 		vec3 pos_dy = dFdy(VERTEX);
+		if (aerial_blend > 0.0) {
+			float ground = land * max(1.0 - river.coverage, river.fringe) * (1.0 - smoothstep(0.05, 0.65, ice));
+			aerial_land(up, macro_nw, mat3(INV_VIEW_MATRIX) * pos_dx * radius_m,
+				mat3(INV_VIEW_MATRIX) * pos_dy * radius_m, grade, river.fringe, surf.cover.x,
+				v_tree_density, clamp(worked.g * 2.0, 0.0, 1.0), aerial_blend * ground, col, final_nw);
+		}
 		float sd_on = sd_fade(max(length(gm_dx), length(gm_dy))) * land * (1.0 - river.coverage);
 		if (sd_on > 0.001) {
 			vec4 cover = surf.cover;
@@ -386,7 +487,10 @@ void fragment() {
 		if (world_surface) {
 			col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
 			float veil = (1.0 - exp(-cam_d_km / 22.0)) * (1.0 - smoothstep(0.003, 0.055, view_dist));
-			emit += vec3(0.058, 0.095, 0.142) * veil * smoothstep(0.02, 0.46, dot(up, sun_dir)) * pbr_mode;
+			float forward = pow(max(0.0, dot(-view_ws, sun_dir)), 6.0);
+			vec3 air = mix(vec3(0.058, 0.095, 0.142), vec3(0.046, 0.069, 0.097)
+				+ vec3(0.24, 0.156, 0.082) * forward, aerial_blend);
+			emit += air * veil * smoothstep(0.02, 0.46, dot(up, sun_dir)) * pbr_mode;
 			col *= 1.0 - veil * 0.24;
 		}
 		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
@@ -417,7 +521,7 @@ void fragment() {
 		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
 	}
 
-	col = region_haze(col, up, v_known);
+	col = region_haze(col, up, v_known, natural_haze);
 	col = apply_surface_indicators(col, up, emit);
 
 	if (pbr_mode < 0.999) {
@@ -440,8 +544,13 @@ void fragment() {
 }
 
 void light() {
+	vec3 glint = vec3(0.0);
 	apply_planet_directional_light(
 		normalize(sphere_dir), v_air.xy, NORMAL, VIEW, LIGHT, LIGHT_COLOR, ATTENUATION,
-		ROUGHNESS, SPECULAR_AMOUNT, DIFFUSE_LIGHT, SPECULAR_LIGHT
+		ROUGHNESS, SPECULAR_AMOUNT, DIFFUSE_LIGHT, glint
 	);
+	// Rough terrain scatters grazing highlights across the canopy. Keep
+	// the broad reflection from washing out the slopes facing the sun.
+	float scatter = aerial_blend * smoothstep(0.48, 0.88, ROUGHNESS);
+	SPECULAR_LIGHT += glint * (1.0 - 0.76 * scatter);
 }

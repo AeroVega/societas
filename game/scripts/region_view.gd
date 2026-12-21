@@ -82,6 +82,7 @@ func setup(main_node: Node) -> void:
 	_interior_material.shader = _interior_terrain_shader()
 	for m in [_material, _interior_material]:
 		m.set_shader_parameter("mesh_exaggeration", EXAGGERATION)
+		m.set_shader_parameter("aerial_detail", GraphicsQuality.level() == GraphicsQuality.HIGH)
 	_terrain = Node3D.new()
 	_terrain.name = "KnownTerrain"
 	_terrain.hide()
@@ -112,6 +113,8 @@ func _on_settings_changed() -> void:
 	var interior := _interior_terrain_shader()
 	if _interior_material.shader != interior:
 		_interior_material.shader = interior
+	for m in [_material, _interior_material]:
+		m.set_shader_parameter("aerial_detail", GraphicsQuality.level() == GraphicsQuality.HIGH)
 	_apply_globe_ground()
 
 

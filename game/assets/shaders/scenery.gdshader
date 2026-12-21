@@ -337,6 +337,14 @@ void vertex() {
 				VERTEX.y += 0.07 * sin(journey * 50.0) * sin(journey * PI);
 			}
 		}
+		// Individual trees vary in crown spread and lean. The same seed at
+		// all distances keeps the stem planted across detail transitions.
+		if (kind == 0) {
+			float habit = hash11(v_seed * 77.0);
+			float tropics = step(12.5, ic.y);
+			VERTEX.xz *= mix(0.88, 1.26, habit) + tropics * 0.21;
+			VERTEX.xz += max(VERTEX.y, 0.0) * vec2(habit - 0.5, hash11(habit * 3.6) - 0.5) * 0.135;
+		}
 		// Sprint 14: no scale by the camera's height. A model keeps its size on the land at every
 		// zoom (they grew up to 2.4 times from afar before, so places outgrew the trees and fields).
 		VERTEX *= scale * grow;
@@ -420,6 +428,27 @@ void fragment() {
 			col *= mix(vec3(0.36, 0.65, 0.87), vec3(0.70, 0.88, 0.79), tone);
 		}
 	}
+	// Group leaf clusters in model space so the dapple stays attached as branches move.
+	if (crown || (kind == 7 && (slot == 1 || slot == 2))) {
+		float lightness = dot(col, vec3(0.27, 0.62, 0.11));
+		col = mix(col, lightness * vec3(0.60, 0.69, 0.29), 0.73);
+		if (row == 4 || row == 9) {
+			col *= mix(vec3(0.42, 0.64, 0.84), vec3(0.78, 0.87, 0.91), vary);
+		} else if (row == 5 || row == 6 || row == 10 || row == 12) {
+			col *= vec3(1.29, 0.93, 0.61);
+		} else if (row == 13 || row == 14) {
+			col *= mix(vec3(0.52, 0.72, 1.14), vec3(1.08, 0.94, 0.96), vary);
+		}
+		float near_leaf = 1.0 - smoothstep(0.14, 0.75, length(fwidth(model_pos)));
+		if (near_leaf > 0.0) {
+			float fleck = value_noise(model_pos * 2.8 + vec3(v_seed * 4.1));
+			fleck = mix(fleck, value_noise(model_pos * 6.5), 0.35 * near_leaf);
+			col *= mix(1.0, 0.48 + 0.98 * smoothstep(0.22, 0.79, fleck), near_leaf);
+			// Gaps are anchored to the branches. Dissolve the smallest holes
+			// before a leaf cluster shrinks below a pixel.
+			if (fleck < 0.355 * near_leaf) discard;
+		}
+	}
 	// Leaves turn in autumn and thin in the lean season (broadleaf trees of the temperate biomes).
 	// Each tree turns red, orange or gold, and a few turn late or hold their green.
 	if ((v_flags & DECIDUOUS) != 0 && (slot == 1 || slot == 2)) {
@@ -439,7 +468,7 @@ void fragment() {
 	vec3 nws0 = normalize(v_normal_ws);
 	if (crown) {
 		float under = smoothstep(0.55, -0.6, dot(nws0, v_up));
-		col *= mix(1.1, 0.47, under);
+		col *= mix(1.03, 0.68, under);
 		col *= mix(vec3(0.64, 0.79, 0.88), vec3(1.18, 1.04, 0.87), smoothstep(0.35, 0.94, v_shade));
 	}
 	bool built = kind == 1;
@@ -506,8 +535,9 @@ void fragment() {
 		float cover = 0.9;
 		if (kind == 0) {
 			// Snow rests on the crown's tiers (the same ice as the ground beneath), not on bark.
-			facing = slot == 0 ? 0.0 : smoothstep(0.32, 0.83, up_d + 0.24 * (v_shade - 0.5));
-			cover = mix(0.24, 0.62, hash11(v_seed * 13.0 + 0.7));
+			float pocket = value_noise(model_pos * 1.65 + vec3(v_seed));
+			facing = slot == 0 ? 0.0 : smoothstep(0.11, 0.81, up_d + 0.53 * (pocket - 0.5));
+			cover = mix(0.15, 0.46, hash11(v_seed * 13.0 + 0.7)) * smoothstep(0.34, 0.71, pocket);
 		} else if (kind == 7) {
 			facing = slot == 0 ? 0.0 : facing;
 			cover = 0.3;   // low growth shows through the snow
@@ -525,6 +555,9 @@ void fragment() {
 	vec3 emit = col * v_shade * vec3(0.20, 0.22, 0.26) * day;  // skylight fill, so shaded sides aren't black
 	emit += col * night_level * 0.35 * night;
 	if (crown) {
+		// Transmitted light softens the backs of the leaf clusters.
+		float backlight = 1.0 - smoothstep(-0.28, 0.52, dot(nws, sun));
+		emit += (col * 0.32 + vec3(0.009, 0.014, 0.006)) * backlight * day;
 		// A soft sunlit rim on the sun's side, warm, so crowns lift off the ground behind them.
 		float rim = pow(1.0 - clamp(dot(nws, -CAMERA_DIRECTION_WORLD), 0.0, 1.0), 2.5);
 		emit += col * vec3(1.0, 0.84, 0.58) * rim * smoothstep(-0.1, 0.5, dot(nws, sun)) * 0.45 * day;
@@ -535,8 +568,8 @@ void fragment() {
 		bool lived = (v_flags & INHABITED) != 0;
 		bool glass = (mflags & 2) != 0;
 		if (lived && slot == 13) {
-			// A doorway glows a little by day; glass only shows its light after dark.
-			emit += vec3(1.35, 0.61, 0.14) * ((glass ? 0.03 : 0.32) + 1.15 * night);
+			// A recess catches very little daylight. Warm light takes over at dusk.
+			emit += vec3(1.35, 0.61, 0.14) * ((glass ? 0.012 : 0.026) + 1.15 * night);
 		} else if (lived && glass) {
 			// A wall of glass: some of its panes lit at night, room by room.
 			vec2 pane = floor(vec2(model_pos.x + model_pos.z, model_pos.y) / vec2(1.6, 1.5));

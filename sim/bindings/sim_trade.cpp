@@ -272,12 +272,12 @@ void RiverMaskMirror::rebuild_global(int64_t new_serial, double new_planet_km, c
     const int64_t n_seg = std::min<int64_t>({seg_a.size(), seg_b.size(), seg_half.size()});
     std::vector<Vector3> va(static_cast<size_t>(n_seg));
     std::vector<Vector3> vb(static_cast<size_t>(n_seg));
-    std::vector<float> vh(static_cast<size_t>(n_seg));
+    std::vector<Vector2> vh(static_cast<size_t>(n_seg));
     std::vector<int32_t> vr(static_cast<size_t>(seg_reach.size()));
     if (n_seg > 0) {
         std::memcpy(va.data(), seg_a.ptr(), static_cast<size_t>(n_seg) * sizeof(Vector3));
         std::memcpy(vb.data(), seg_b.ptr(), static_cast<size_t>(n_seg) * sizeof(Vector3));
-        std::memcpy(vh.data(), seg_half.ptr(), static_cast<size_t>(n_seg) * sizeof(float));
+        for (int64_t i = 0; i < n_seg; ++i) vh[i] = Vector2(seg_half[i], seg_half[i]);
     }
     if (!vr.empty()) std::memcpy(vr.data(), seg_reach.ptr(), vr.size() * sizeof(int32_t));
     rebuild_global_vecs(new_serial, new_planet_km, va, vb, vh, vr);
@@ -285,7 +285,7 @@ void RiverMaskMirror::rebuild_global(int64_t new_serial, double new_planet_km, c
 
 void RiverMaskMirror::rebuild_global_vecs(int64_t new_serial, double new_planet_km,
                                           const std::vector<Vector3> &seg_a, const std::vector<Vector3> &seg_b,
-                                          const std::vector<float> &seg_half, const std::vector<int32_t> &seg_reach) {
+                                          const std::vector<Vector2> &seg_half, const std::vector<int32_t> &seg_reach) {
     serial = new_serial;
     planet_km = std::max(new_planet_km, 1.0);
     step_world = kCellKm / planet_km;
@@ -300,7 +300,7 @@ void RiverMaskMirror::rebuild_global_vecs(int64_t new_serial, double new_planet_
         s.half_km = seg_half[k];
         s.reach = k < n_r ? seg_reach[k] : -1;
         segments[k] = s;
-        const double pad = (static_cast<double>(s.half_km) + kReachKm) / planet_km;
+        const double pad = (static_cast<double>(std::max(s.half_km.x, s.half_km.y)) + kReachKm) / planet_km;
         const int x0 = static_cast<int>(std::floor((std::min(s.a.x, s.b.x) - pad) / step_world));
         const int x1 = static_cast<int>(std::floor((std::max(s.a.x, s.b.x) + pad) / step_world));
         const int y0 = static_cast<int>(std::floor((std::min(s.a.y, s.b.y) - pad) / step_world));
@@ -346,12 +346,13 @@ RiverMaskMirror::NearestDirHit RiverMaskMirror::nearest_dir(const Vector3 &dir) 
         const float t = ab2 > 1e-16f ? std::clamp((p - s.a).dot(ab) / ab2, 0.0f, 1.0f) : 0.0f;
         const Vector3 q = (s.a + ab * t).normalized();
         const float dist_pq = static_cast<float>(std::atan2(p.cross(q).length(), p.dot(q)) * planet_km);
-        const float d = dist_pq - s.half_km;
+        const float half = s.half_km.x + t * (s.half_km.y - s.half_km.x);
+        const float d = dist_pq - half;
         if (d < out.dist) {
             out.dist = d;
             out.middle = q;
             out.bed_m = s.start_m + double(t) * (s.end_m - s.start_m);
-            out.half_km = s.half_km;
+            out.half_km = half;
             out.reach = s.reach;
             Vector3 away = p - q * p.dot(q);
             if (away.length_squared() > 1e-14f) {
@@ -410,7 +411,7 @@ bool RiverMaskMirror::covers_footprint_dir(const Vector3 *corners, int count, fl
                     seen.push_back(idx);
                     const Segment &s = segments[static_cast<size_t>(idx)];
                     const Vector2 a = to2d(s.a), b = to2d(s.b);
-                    const float width = s.half_km + margin;
+                    const float width = std::max(s.half_km.x, s.half_km.y) + margin;
                     if (point_in_quad_2d(a, c2) || point_in_quad_2d(b, c2)) return true;
                     const float w2 = width * width;
                     for (int k = 0; k < 4; ++k) {
@@ -717,20 +718,20 @@ inline Vector2 course_point(const Vector2 &a, const Vector2 &axis, float axis_le
     return a + axis * t + side * (join + amplitude * env * env * bends);
 }
 
-void refine_course(std::vector<Vector2> &out, const Vector2 &a, const Vector2 &axis, float axis_len,
-                   const Vector2 &side, float t0, float t1, const Vector2 &p0, const Vector2 &p1, float s0, float s1,
-                   float amplitude, float cycles, float phase, float error, int depth) {
+template <class Sample>
+void refine_course(std::vector<Vector2> &out, const Sample &sample, float t0, float t1,
+                   Vector2 p0, Vector2 p1, float error, int depth) {
     if (depth < 6) {
         const float tm = (t0 + t1) * 0.5f;
-        const Vector2 mid = course_point(a, axis, axis_len, side, tm, s0, s1, amplitude, cycles, phase);
-        const Vector2 q1 = course_point(a, axis, axis_len, side, t0 + (t1 - t0) * 0.25f, s0, s1, amplitude, cycles, phase);
-        const Vector2 q3 = course_point(a, axis, axis_len, side, t0 + (t1 - t0) * 0.75f, s0, s1, amplitude, cycles, phase);
+        const Vector2 mid = sample(tm);
+        const Vector2 q1 = sample(t0 + (t1 - t0) * 0.25f);
+        const Vector2 q3 = sample(t0 + (t1 - t0) * 0.75f);
         const float d_mid = mid.distance_to(p0.lerp(p1, 0.5f));
         const float d_q1 = q1.distance_to(p0.lerp(p1, 0.25f));
         const float d_q3 = q3.distance_to(p0.lerp(p1, 0.75f));
         if (std::max(d_mid, std::max(d_q1, d_q3)) > error) {
-            refine_course(out, a, axis, axis_len, side, t0, tm, p0, mid, s0, s1, amplitude, cycles, phase, error, depth + 1);
-            refine_course(out, a, axis, axis_len, side, tm, t1, mid, p1, s0, s1, amplitude, cycles, phase, error, depth + 1);
+            refine_course(out, sample, t0, tm, p0, mid, error, depth + 1);
+            refine_course(out, sample, tm, t1, mid, p1, error, depth + 1);
             return;
         }
     }
@@ -738,7 +739,7 @@ void refine_course(std::vector<Vector2> &out, const Vector2 &a, const Vector2 &a
 }
 
 void meander_course(const Vector2 &a, const Vector2 &b, const Vector2 &start, const Vector2 &finish, float half_km,
-                    float phase, float grade_m_per_km, std::vector<Vector2> &out) {
+                    float phase, float grade_m_per_km, bool world_surface, std::vector<Vector2> &out) {
     out.clear();
     const Vector2 axis = b - a;
     const float length = axis.length();
@@ -757,15 +758,29 @@ void meander_course(const Vector2 &a, const Vector2 &b, const Vector2 &start, co
     amplitude *= 0.83f + 0.17f * std::sin(phase * 0.73f);
     const float wavelength = std::clamp(width_km * 300.0f, 18.0f, 53.0f);
     const float cycles = std::clamp(length / wavelength + 0.32f * std::sin(phase * 1.58f), 0.65f, 7.0f);
+    // A second scale of bends within the floodplain. Limit the number of
+    // segments on long reaches and leave small streams on the coarse course.
+    const float strength = world_surface ? smoothstep_f(0.045f, 0.095f, width_km) : 0.0f;
+    const float waves = strength > 0 ? std::min(18.0f, length / std::clamp(width_km * 29, 3.1f, 9.0f)) : 0;
+    const auto sample = [&](float t) {
+        Vector2 centre = course_point(a, axis, length, side, t, s0, s1, amplitude, cycles, phase);
+        if (waves > 0) {
+            const float angle = 6.2831853f * waves * t;
+            const float bend = std::sin(angle + phase + 0.94f * std::sin(angle * 0.43f - phase))
+                             + 0.31f * std::sin(angle * 1.69f - phase);
+            // Preserve position and tangent at confluences and crossings.
+            const float fade = smoothstep_f(0, 1.7f, std::min(t, 1 - t) * length);
+            centre += side * (strength * fade * amplitude * 0.15f * bend);
+        }
+        return centre;
+    };
     const float error = std::max(0.008f, half_km * 0.12f);
     out.push_back(a);
-    const int parts = std::max(4, static_cast<int>(std::ceil(cycles * 6.0f)));
+    const int parts = std::max(4, static_cast<int>(std::ceil(std::max(cycles * 6.0f, waves * 4.0f))));
     for (int i = 0; i < parts; ++i) {
         const float t1 = static_cast<float>(i + 1) / static_cast<float>(parts);
-        const Vector2 p1 =
-            (i == parts - 1) ? b : course_point(a, axis, length, side, t1, s0, s1, amplitude, cycles, phase);
-        refine_course(out, a, axis, length, side, static_cast<float>(i) / static_cast<float>(parts), t1, out.back(),
-                      p1, s0, s1, amplitude, cycles, phase, error, 0);
+        const Vector2 p1 = (i == parts - 1) ? b : sample(t1);
+        refine_course(out, sample, static_cast<float>(i) / parts, t1, out.back(), p1, error, 0);
     }
 }
 
@@ -789,6 +804,7 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
     const size_t total = std::min({sphere.seg_a.size(), sphere.seg_b.size(), sphere.seg_half.size(), sphere.seg_style.size()});
     std::vector<float> local_segs;
     std::vector<Vector3> local_styles;
+    std::vector<float> width_deltas;
     float min_x = 1e30f, min_y = 1e30f, max_x = -1e30f, max_y = -1e30f;
 
     for (size_t i = 0; i < total; ++i) {
@@ -797,7 +813,9 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
         if (va.dot(up) < cos_lim && vb.dot(up) < cos_lim) continue;
         const Vector2 a = local_of_frame(va, up, north, east, pkm);
         const Vector2 b = local_of_frame(vb, up, north, east, pkm);
-        const float half_km = sphere.seg_half[i];
+        const Vector2 radii = sphere.seg_half[i];
+        const float half_km = std::max(radii.x, radii.y);
+        width_deltas.push_back(radii.y - radii.x);
         local_segs.push_back(a.x);
         local_segs.push_back(a.y);
         local_segs.push_back(b.x);
@@ -907,8 +925,11 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
             grid_ptr[at] = static_cast<float>(data.size() / 4);
             grid_ptr[at + 1] = static_cast<float>(cnt);
             for (int32_t node = cell_head[idx]; node >= 0; node = node_next[static_cast<size_t>(node)]) {
-                data.push_back(static_cast<float>(node_seg[static_cast<size_t>(node)] * 2));
-                data.push_back(0.0f);
+                // Keep the larger radius in the bounds. The list entry has a spare
+                // channel for the signed change in radius, zero for legacy capsules.
+                const int32_t index = node_seg[static_cast<size_t>(node)];
+                data.push_back(static_cast<float>(index * 2));
+                data.push_back(width_deltas[index]);
                 data.push_back(0.0f);
                 data.push_back(0.0f);
             }
@@ -934,7 +955,8 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
 
 }  // namespace
 
-Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const Vector3 &cam_target, double window_km) {
+Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const Vector3 &cam_target,
+                                        double window_km, bool world_surface) {
     Dictionary out;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     const core::Snapshot &s = *snap;
@@ -1024,7 +1046,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
         std::vector<Vector3> course_dirs;
         std::vector<Vector3> seg_a;
         std::vector<Vector3> seg_b;
-        std::vector<float> seg_half;
+        std::vector<Vector2> seg_half;
         std::vector<Vector3> seg_style;
     };
     std::vector<ReachOut> per_reach(reaches.size());
@@ -1078,7 +1100,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                                              cell_height[static_cast<size_t>(rs.to)]) /
                                     std::max(1.0f, a.distance_to(b));
                 const Vector2 end_2d = local_of_frame(end_dir, up, north, east, pkm);
-                meander_course(a, end_2d, enter, coast ? forward : leave, half_km, phase, grade, centreline);
+                meander_course(a, end_2d, enter, coast ? forward : leave, half_km, phase, grade, world_surface, centreline);
 
                 ReachOut &ro = per_reach[static_cast<size_t>(i)];
                 ro.course_dirs.resize(centreline.size());
@@ -1097,14 +1119,28 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                     total_len += sp;
                 }
                 if (total_len >= 0.001) {
+                    // Sample both ends so adjoining segments agree even where
+                    // the channel narrows. Ease back to the flow width at nodes.
+                    auto radius_at = [&](double distance) {
+                        const float t = static_cast<float>(distance / total_len);
+                        const float radius = 0.5f * (width_in + (width_out - width_in) * t);
+                        const float fade = smoothstep_f(0, 1.2f, static_cast<float>(std::min(distance, total_len - distance)));
+                        const float angle = static_cast<float>(distance) * 6.2831853f / std::clamp(width * 22, 2.4f, 8.0f);
+                        return radius * (1 + fade * (0.23f * std::sin(angle + phase) + 0.13f * std::sin(angle * 1.87f - phase)));
+                    };
                     double dist_acc = 0.0;
                     for (size_t k = 0; k + 1 < seg_dirs.size(); ++k) {
                         const float sp = spans[k];
                         if (sp <= 0.00001f) continue;
                         ro.seg_a.push_back(seg_dirs[k]);
                         ro.seg_b.push_back(seg_dirs[k + 1]);
-                        const float t_mid = static_cast<float>((dist_acc + sp * 0.5) / total_len);
-                        ro.seg_half.push_back(0.5f * (width_in + (width_out - width_in) * t_mid));
+                        if (world_surface) {
+                            ro.seg_half.emplace_back(radius_at(dist_acc), radius_at(dist_acc + sp));
+                        } else {
+                            const float t_mid = static_cast<float>((dist_acc + sp * 0.5) / total_len);
+                            const float radius = 0.5f * (width_in + (width_out - width_in) * t_mid);
+                            ro.seg_half.emplace_back(radius, radius);
+                        }
                         ro.seg_style.push_back(Vector3(static_cast<float>(i), static_cast<float>(dist_acc / total_len),
                                                        static_cast<float>(sp / total_len)));
                         dist_acc += sp;

@@ -277,8 +277,12 @@ func _check_far_view_assets() -> void:
 # homes and craft load (the two new house types in all four roof forms), and the craft tier picks them.
 func _check_wider_world() -> void:
 	var missing: Array[String] = []
-	for fam in ["tree_birch", "tree_willow", "tree_cypress", "tree_baobab", "tree_kapok"]:
-		for v in ["young", "mature", "old"]:
+	var trees_checked := 0
+	for fam in ["tree_birch", "tree_willow", "tree_cypress", "tree_baobab", "tree_kapok",
+			"tree_broadleaf", "tree_conifer", "tree_palm", "tree_scrub", "tree_copse"]:
+		var ages := ["spruce"] if fam == "tree_copse" else ["young", "mature", "old"]
+		for v in ages:
+			trees_checked += 1
 			for band in ["LOD0", "LOD1", "CARD"]:
 				var m: Mesh = SceneryAssets.mesh("%s/%s/%s" % [fam, v, band])
 				if m == null or m.get_surface_count() == 0:
@@ -295,7 +299,8 @@ func _check_wider_world() -> void:
 			"forts/watchtower", "transport/treadwheel_crane"]:
 		_check(SceneryAssets.has(key + "/LOD0") and SceneryAssets.has(key + "/LOD1"),
 			"settlement structure has both detail levels: " + key)
-	var kit := ["hut/pit", "hut/stilt", "granary/staddle", "boats/dugout", "boats/reed", "boats/outrigger", "boats/cog",
+	var kit := ["reeds/osier", "bank_stones/pebbles", "bank_stones/cobbles", "bank_stones/boulders",
+		"ways/arcade", "hut/pit", "hut/stilt", "granary/staddle", "boats/dugout", "boats/reed", "boats/outrigger", "boats/cog",
 		"vehicles/travois", "vehicles/sledge", "vehicles/ox_cart",
 		"hut/earth_dome", "hut/rondavel", "hut/yurt", "hut/hide_tent", "hut/beehive", "granary/mud_hat", "granary/rice_barn",
 		"town_house/adobe", "town_house/sahel", "town_house/windcatcher", "town_house/plank", "town_house/upswept",
@@ -307,7 +312,7 @@ func _check_wider_world() -> void:
 		for band in ["LOD0", "LOD1"]:
 			if SceneryAssets.mesh("%s/%s" % [k, band]) == null:
 				missing.append("%s/%s" % [k, band])
-	_check(missing.is_empty(), "a wider world's trees, homes and craft load (%d models)" % (15 + kit.size()))
+	_check(missing.is_empty(), "a wider world's trees, homes and craft load (%d models)" % (trees_checked + kit.size()))
 	if not missing.is_empty():
 		print("    missing: ", ", ".join(PackedStringArray(missing)))
 	# The species ride through the fit as flag bits and are split out after it: every tree kept, bits cleared.

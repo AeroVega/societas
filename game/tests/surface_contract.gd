@@ -73,6 +73,42 @@ func _partial_cut() -> void:
 	_check(sim.surface_cut(roots, ready, focus, 1.0)[0].size() == 2, "coarsen on ascent")
 
 
+# Compare the shader's packed taper with the mask that places models and
+# carves terrain. Sample inside long segments to avoid junctions.
+func _check_channel_widths(sim: SimCore, gpu: Dictionary, km: float) -> void:
+	if gpu.empty:
+		_check(false, "missing river geometry in the fixture's home region")
+		return
+	var grid: PackedFloat32Array = gpu.grid_img.get_data().to_float32_array()
+	var data: PackedFloat32Array = gpu.segs_img.get_data().to_float32_array()
+	var seen := {}
+	var checked := 0
+	for cell in range(0, grid.size(), 2):
+		for i in int(grid[cell + 1]):
+			var entry := 4 * (int(grid[cell]) + i)
+			var delta := data[entry + 1]
+			var index := 4 * int(data[entry])
+			if absf(delta) < 0.003 or seen.has(index):
+				continue
+			seen[index] = true
+			var a := Vector2(data[index], data[index + 1])
+			var b := Vector2(data[index + 2], data[index + 3])
+			if a.distance_to(b) < 0.3:
+				continue
+			for t in [0.25, 0.75]:
+				var dir := RiverMask.dir_of_frame(a.lerp(b, t), gpu.up, gpu.north, gpu.east, km)
+				var hit := sim.river_nearest(dir)
+				if hit[4] != int(data[index + 5]):
+					continue
+				var expected: float = data[index + 4] - maxf(delta, 0.0) + t * delta
+				_check(absf(hit[3] - expected) < 0.001, "render and placement radii agree within one metre")
+				checked += 1
+			if checked >= 32:
+				print("SURFACE channel radius samples ", checked)
+				return
+	_check(checked > 0, "sampled a tapered river segment")
+
+
 func _run(data: PackedByteArray, replacement: bool) -> PackedByteArray:
 	var sim := SimCore.new()
 	sim.load_bytes(data)
@@ -87,10 +123,11 @@ func _run(data: PackedByteArray, replacement: bool) -> PackedByteArray:
 	var km: float = state.params.radius_km
 	sim.set_view(home, 0.002)
 	sim.set_attention(0)
-	sim.build_river_geometry(1, km, home, 500)
+	var rivers := sim.build_river_geometry(1, km, home, 500, replacement)
 	sim.sync_land_sites(state.society.land_serial, state.society.river_moves_made)
 	if replacement:
 		_check(sim.basin_map() != null, "missing drainage map")
+		_check_channel_widths(sim, rivers.gpu, km)
 	var level := 16 if replacement else 6
 	var fc: Array = load("res://scripts/globe.gd")._cube_face_uv(home)
 	var n := 1 << level

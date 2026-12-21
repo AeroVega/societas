@@ -354,40 +354,43 @@ def _conifer_plan(age, n):
 
 
 def _conifer_tier(p, rng, z_tip, r, stretch, spire, npts, lod, t, age):
-    # One branch tier: a star of drooping points around the trunk. Its top is
-    # a shallow cone (about 26 degrees: the game's snow lies on it, white)
-    # breaking into points bent down at about 72 degrees (green, the snow
-    # sliding off); its underside (LOD0) is dark.
-    f = 0.72 + 0.28 * t                   # lower tiers sit deeper in the crown's shade
-    rise = (1.7 if spire else 0.32) * r * stretch
-    droop = 0.95 * r * stretch
-    z_mid = z_tip + droop
-    zt = z_mid + rise
+    # Each bough folds down either side of its spine, leaving sky between
+    # neighbouring tips. The upper faces collect snow, the hanging shoots
+    # beneath stay dark. Vary the angle and reach on the same plan at both LODs.
+    f = 0.72 + 0.28 * t
+    rise = r * stretch * (2.5 if spire else 1.26)
     rot = rng.uniform(0.0, math.tau)
-    tips, notches, mids = [], [], []
+    shade = lambda co: f * (0.46 + 0.54 * _clamp01(math.hypot(co.x, co.y) / r))
+    sway = lambda co: (0.2 + 0.5 * t) * _clamp01(math.hypot(co.x, co.y) / r)
     for k in range(npts):
         a = rot + k / npts * math.tau
-        rr = r * rng.uniform(0.95, 1.04)
-        if age == 2 and rng.random() < 0.22:
-            rr *= 0.6  # old: a broken branch
-        dz = droop * rng.uniform(0.92, 1.08)
-        tips.append(p.bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, z_mid - dz)))
-        a2 = a + math.pi / npts
-        notches.append(p.bm.verts.new((math.cos(a2) * r * 0.86, math.sin(a2) * r * 0.86, z_mid - droop * 0.42)))
-        mids.append(p.bm.verts.new((math.cos(a) * r * 0.7, math.sin(a) * r * 0.7, z_mid)))
-    apex = p.bm.verts.new((rng.uniform(-0.04, 0.04) * r, rng.uniform(-0.04, 0.04) * r, zt))
-    shade = lambda co: f * (0.46 + 0.54 * _clamp01(math.hypot(co.x, co.y) / max(r, 1e-3)) ** 0.8)
-    sway = lambda co: (0.2 + 0.5 * t) * _clamp01(math.hypot(co.x, co.y) / max(r, 1e-3))
-    _ring_fan(p, mids, apex, "leaf", shade, sway)
-    outer = []
-    for k in range(npts):
-        m0, m1 = mids[k], mids[(k + 1) % npts]
-        t0, n0, t1 = tips[k], notches[k], tips[(k + 1) % npts]
-        outer += [p.bm.faces.new((m0, t0, n0)), p.bm.faces.new((m0, n0, m1)), p.bm.faces.new((m1, n0, t1))]
-    p.paint(outer, "leaf2", shade, sway)
-    if lod == 0:
-        rim = [v for pair in zip(tips, notches) for v in pair]
-        _ring_fan(p, rim, (0.0, 0.0, z_mid - droop * 0.1), "leaf", 0.3 * f, sway, down=True)
+        out = Vector((math.cos(a), math.sin(a), 0.0))
+        side = Vector((-out.y, out.x, 0.0))
+        reach = r * rng.uniform(0.81, 1.16)
+        if age == 2 and rng.random() < 0.18:
+            reach *= 0.6
+        base = Vector((0, 0, z_tip + rise))
+        tip = out * reach + Vector((0, 0, z_tip + rise * rng.uniform(-0.02, 0.32)))
+        elbow = base.lerp(tip, 0.55) + Vector((0, 0, r * 0.14))
+        for sign in (-1, 1):
+            edge = elbow + side * (sign * r * 2.6 / npts) - Vector((0, 0, r * 0.24))
+            left, right = (elbow, edge) if sign > 0 else (edge, elbow)
+            p.tri(base, left, right, "leaf", shade, sway)
+            p.tri(right, left, tip, "leaf2", shade, sway)
+            if not lod:
+                for j in range(4):
+                    at = base.lerp(elbow, 0.48 + 0.26 * j) if j < 2 else elbow.lerp(tip, (j - 2) * 0.41)
+                    spread = sign * (0.34 - 0.047 * j) * r
+                    end = at + side * spread + out * (0.34 * reach) - Vector((0, 0, 0.26 * r))
+                    point = end - Vector((0, 0, r * (0.16 + 0.08 * ((k + j) % 3))))
+                    p.tri(at, end, point, "leaf2", shade, sway)
+                    p.tri(at, point, at.lerp(tip, 0.53), "leaf", shade, sway)
+                    if j >= 2:
+                        for i in range(3):
+                            root = end.lerp(point, i * 0.31)
+                            tuft = root + out * (0.17 * reach) + side * (0.09 * sign * r)
+                            tuft.z -= r * (0.05 + 0.06 * ((i + k) % 3))
+                            p.tri(root, tuft, root.lerp(at, 0.28), "leaf2", shade, sway)
 
 
 def conifer(p, lod, age):
@@ -406,7 +409,7 @@ def conifer(p, lod, age):
             for k in range(4):
                 p.tri(ring[k], ring[(k + 1) % 4], (0.0, 0.0, zt), "leaf2", (0.74 + 0.08 * i) * [1.0, 0.84, 0.94, 0.76][k])
         return
-    n = [[4, 3], [7, 5], [7, 5]][age][lod]
+    n = [[7, 4], [13, 8], [14, 8]][age][lod]
     tiers = _conifer_plan(age, n)
     p.tube((0, 0, -0.4), (0, 0, H * 0.8), trunk_r, trunk_r * 0.3, 5 if lod == 0 else 4, "bark",
            lambda co: 0.32 + 0.33 * _clamp01(co.z / (base + 1.5)), cap=False)
@@ -434,6 +437,30 @@ def _crown_shade(cz, rz, ctr, rad, squash):
         crown = _clamp01((co.z - (cz - rz)) / (1.7 * rz))
         return (0.5 + 0.5 * local) * (0.5 + 0.5 * crown)
     return f
+
+
+def _leaf_sprays(p, lumps, squash, count, length, sway):
+    # Fold each blade along its midrib. Place fans on the shell with a
+    # separate seed so adding leaves never moves a branch or changes another LOD.
+    rng = p.plan(931)
+    for c, rad, slot in lumps:
+        phase = rng.uniform(0, math.tau)
+        size = min(length, rad * 0.68)
+        for j in range(count):
+            a = phase + j * 2.39996
+            z = rng.uniform(-0.62, 0.98)
+            reach = math.sqrt(1.0 - z * z)
+            root = c + Vector((reach * math.cos(a), reach * math.sin(a), z * squash)) * rad * 0.83
+            for k in range(5):
+                angle = a + (k - 2) * 0.63
+                span = size * rng.uniform(0.74, 1.24)
+                out = Vector((math.cos(angle), math.sin(angle), z * 0.65 + rng.uniform(-0.35, 0.65)))
+                across = Vector((-out.y, out.x, 0.0)) * (span * 0.27)
+                tip = root + out * span
+                centre = root.lerp(tip, 0.46) - Vector((0, 0, span * 0.12))
+                tint = "leaf2" if k % 2 else slot
+                p.tri(root, tip, centre + across, tint, 0.97, sway)
+                p.tri(root, centre - across, tip, tint, 0.81, sway)
 
 
 def broadleaf(p, lod, age):
@@ -472,7 +499,7 @@ def broadleaf(p, lod, age):
                 tip = Vector((math.cos(b) * rx * 0.62, math.sin(b) * rx * 0.62, cz + rz * rng.uniform(-0.05, 0.35)))
                 p.tube(end, tip, trunk_r * 0.3, trunk_r * 0.12, 4, "bark", 0.5, cap=False)
     if lod == 0:
-        # Many small lumps over the crown's shell, a few big dark ones filling it.
+        # Spread the foliage around the forked limbs, with gaps over the crotches.
         n = [9, 30, 38][age]
         lumps = []
         for i in range(n):
@@ -480,8 +507,9 @@ def broadleaf(p, lod, age):
             z = 1.0 - 1.55 * k          # 1 (top) down to -0.55 (the crown's flatter underside)
             rr = math.sqrt(max(0.0, 1.0 - z * z))
             a = turn + i * 2.39996 + rng.uniform(-0.2, 0.2)
-            c = Vector((math.cos(a) * rr * rx * 0.74, math.sin(a) * rr * rx * 0.74, cz + z * rz * 0.72))
-            lumps.append((c, rx * rng.uniform(0.29, 0.39), "leaf2" if z + rng.uniform(-0.35, 0.35) > 0.05 else "leaf"))
+            spread = rr * rx * (0.78 + 0.15 * math.cos(n_limbs * (a - turn)))
+            c = Vector((math.cos(a) * spread, math.sin(a) * spread, cz + (z * 0.74 + rng.uniform(-0.21, 0.17)) * rz))
+            lumps.append((c, rx * rng.uniform(0.22, 0.36), "leaf2" if z + rng.uniform(-0.35, 0.35) > 0.05 else "leaf"))
         for j in range(3 if age else 1):
             a = turn + j * 2.1
             c = Vector((math.cos(a) * rx * 0.25, math.sin(a) * rx * 0.25, cz - rz * 0.05))
@@ -497,10 +525,19 @@ def broadleaf(p, lod, age):
                 a = turn + (j + 0.5) / m * math.tau
                 lumps.append((Vector((math.cos(a) * rx * 0.56, math.sin(a) * rx * 0.56, cz - rz * 0.12)), rx * 0.6,
                               "leaf" if j % 2 else "leaf2"))
-    squash = 0.86
+    squash = 0.70
+    sway = lambda co: 0.25 + 0.5 * _clamp01((co.z - cz + rz) / (2 * rz))
     for c, rad, slot in lumps:
-        p.blob(c, rad, 1, slot, squash=squash, rough=0.2, shade=_crown_shade(cz, rz, c, rad, squash),
-               sway=lambda co: 0.25 + 0.5 * _clamp01((co.z - cz + rz) / (2 * rz)))
+        shade = _crown_shade(cz, rz, c, rad, squash)
+        p.blob(c, rad, 1, slot, squash=squash, rough=0.32, shade=shade, sway=sway)
+        # Break the outline of each large branch with overlapping leaf clusters.
+        for j in range(2 if lod else 8):
+            a = rng.random() * math.tau
+            tip = c + Vector((math.cos(a), math.sin(a), rng.uniform(-0.44, 0.63))) * (rad * 0.84)
+            p.blob(tip, rad * rng.uniform(0.27, 0.52), 1, slot, squash=0.71, rough=0.38,
+                   shade=shade, sway=sway)
+    if not lod:
+        _leaf_sprays(p, lumps, squash, 7, 0.62, sway)
     if age == 2 and lod == 0:
         # Exposed roots.
         for k in range(4):
@@ -609,8 +646,10 @@ def _bush(p, lod, rng, rx, rz, n0, n1, z0=0.0):
             a = turn + j / (n1 - 1) * math.tau
             lumps.append((Vector((math.cos(a) * rx * 0.5, math.sin(a) * rx * 0.5, cz - rz * 0.08)), rx * 0.6,
                           "leaf" if j % 2 else "leaf2"))
+    sq = rz / rx * 0.95
+    if not lod:
+        _leaf_sprays(p, lumps, sq, 4, 0.39, 0.45)
     for c, rad, slot in lumps:
-        sq = rz / rx * 0.95
         p.blob(c, rad, 1, slot, squash=sq, rough=0.22, sway=lambda co: 0.15 + 0.45 * _clamp01((co.z - z0) / rz),
                shade=lambda co, c=c, rad=rad, sq=sq: (0.55 + 0.45 * _clamp01((co.z - c.z + rad * sq) / (2 * rad * sq)))
                * (0.55 + 0.45 * _clamp01((co.z - z0) / rz)))
@@ -668,6 +707,8 @@ def scrub(p, lod, age):
     else:
         layer = [(Vector((math.cos(turn + j / 3 * math.tau) * 1.8, math.sin(turn + j / 3 * math.tau) * 1.8, crown_z + 0.1)), 2.75,
                   "leaf2" if j else "leaf") for j in range(3)]
+    if not lod:
+        _leaf_sprays(p, layer, 0.24, 9, 0.51, 0.5)
     for c, rad, slot in layer:
         p.blob(c, rad, 1, slot, squash=0.24, rough=0.2, sway=0.5,
                shade=lambda co, c=c, rad=rad: 0.4 + 0.6 * _clamp01((co.z - c.z + rad * 0.24) / (rad * 0.48)) ** 0.8)
@@ -744,12 +785,23 @@ def pen(p, lod, state):
     # (gaps, sagging), abandoned (a few leaning posts, grown over).
     if state == 0:
         fence_ring(p, lod, 6.0, 14 if lod == 0 else 8)
-        p.box((3.0, 3.6, 1.0), (3.6, 2.2, 0.1), "timber", 0.7)  # shelter roof
-        p.box((3.0, 3.6, 1.0), (3.6, 2.2, 0.1), "thatch", 1.0, tilt=(0.25, 'X'))
+        p.box((3.0, 3.6, 1.14), (3.95, 2.56, 0.21), "thatch", tilt=(-0.25, 'X'))
+        if not lod:
+            for x in (1.4, 2.2, 3.0, 3.8, 4.6):
+                p.box((x, 3.6, 1.0), (0.12, 2.68, 0.13), "timber", 0.69, tilt=(-0.25, 'X'))
+            for z in (0.23, 0.5, 0.77):
+                p.box((3.0, 4.6, z), (3.34, 0.08, 0.23), "timber", 0.73)
         for dx in (-1.6, 1.6):
             p.tube((3.0 + dx, 2.6, 0), (3.0 + dx, 2.6, 1.3), 0.08, 0.08, 4, "timber", 0.7)
             p.tube((3.0 + dx, 4.6, 0), (3.0 + dx, 4.6, 0.8), 0.08, 0.08, 4, "timber", 0.7)
-        p.box((-2.0, -1.5, 0.25), (1.8, 0.5, 0.5), "timber", 0.8)
+        p.box((-2.0, -1.5, 0.2), (1.8, 0.5, 0.4), "timber", 0.68)
+        if not lod:
+            for y in (-1.73, -1.27):
+                p.box((-2, y, 0.51), (1.88, 0.08, 0.28), "timber")
+            for x in (-2.86, -1.14):
+                p.box((x, -1.5, 0.52), (0.09, 0.44, 0.24), "timber")
+            for x in (-2.52, -2.0, -1.48):
+                p.blob((x, -1.5, 0.54), 0.25, 1, "thatch", squash=0.8, stretch=(1.6, 0.85))
         p.quad((-2.0, 0, 0.02), (2.0, 0, 0.02), (2.0, 4.0, 0.02), (-2.0, 4.0, 0.02), "soil", 0.75)
     elif state == 1:
         fence_ring(p, lod, 6.0, 14 if lod == 0 else 8, gaps=(3, 9), lean=0.25)
@@ -915,9 +967,18 @@ def granary(p, lod, state):
     roof_top = 1.0 + h + 2.6 - (0.5 if state == 1 else 0.0)
     p.tube((0, 0, 1.0 + h - 0.35), ((0.25 if state == 1 else 0.0), 0, roof_top), r * 1.38, 0.12, seg, "thatch", ground_ao(roof_top, 0.7))
     if lod == 0:
-        p.box((0, -r - 0.02, 1.9), (0.8, 0.05, 1.0), "timber", 0.45)  # hatch
-        p.tube((0.0, -r - 1.4, 0.0), (0.0, -r - 0.2, 1.9), 0.06, 0.06, 3, "timber", 0.7)  # ladder rails
-        p.tube((0.5, -r - 1.4, 0.0), (0.5, -r - 0.2, 1.9), 0.06, 0.06, 3, "timber", 0.7)
+        for k in range(1, 6):
+            t = k / 6
+            z = 1 + h - 0.35 + t * (roof_top - 1 - h + 0.35)
+            radius = r * 1.38 * (1 - t) + 0.12 * t
+            x = 0.25 * t if state == 1 else 0.0
+            p.tube((x, 0, z - 0.07), (x, 0, z + 0.17), radius + 0.18, radius - 0.18,
+                   seg, "thatch", 0.76 + 0.04 * k, cap=False)
+        for k in range(1, 7):
+            p.box((0, -r - 1.4 + k * 1.2 / 7, k * 1.9 / 7), (0.62, 0.09, 0.08), "timber")
+        p.box((0, -r - 0.07, 1.9), (0.8, 0.09, 1.0), "timber", 0.45)  # hatch
+        p.tube((-0.25, -r - 1.4, 0.0), (-0.25, -r - 0.2, 1.9), 0.06, 0.06, 3, "timber", 0.7)  # ladder rails
+        p.tube((0.25, -r - 1.4, 0.0), (0.25, -r - 0.2, 1.9), 0.06, 0.06, 3, "timber", 0.7)
         if state == 1:
             p.quad((0.6, -0.5, 4.0), (1.6, -0.2, 3.5), (1.6, 0.6, 3.5), (0.6, 0.3, 4.0), "moss", 0.8)
 
@@ -1170,6 +1231,35 @@ def paved(p, lod):
                 y1 = y0 + L / rows - 0.08
                 p.quad((x0 + 0.04, y0, 0.05), (x1, y0, 0.05), (x1, y1, 0.05), (x0 + 0.04, y1, 0.05), "stone",
                        0.8 + 0.2 * p.rng.random())
+
+
+def arcade(p, lod):
+    # A repeating 14 m bay. The deck and coping meet flush at each joint.
+    n = 6 if lod else 16
+    p.box((0, 0, 0.87), (4.28, 14, 0.26), "stone")
+    for side in (-1, 1):
+        x = side * 1.95
+        p.box((x, 0, 1.11), (0.29, 14, 0.23), "stone", 0.78)
+        p.box((x, 0, 1.77), (0.13, 14, 0.14), "timber", 0.74)
+        for j in range(4):
+            p.box((x, -5.25 + j * 3.5, 1.48), (0.22, 0.22, 0.7), "stone")
+    for i in range(n):
+        a, b = i * math.pi / n, (i + 1) * math.pi / n
+        y0, y1 = -7 * math.cos(a), -7 * math.cos(b)
+        z0, z1 = -2.85 + 3.04 * math.sin(a), -2.85 + 3.04 * math.sin(b)
+        p.quad((-2, y0, z0), (-2, y1, z1), (2, y1, z1), (2, y0, z0), "stone", 0.47)
+        for x in (-2, 2):
+            points = [(x, y0, z0), (x, y1, z1), (x, y1, 0.75), (x, y0, 0.75)]
+            if x < 0:
+                points.reverse()
+            p.quad(*points, "stone", 0.73)
+            if not lod:
+                # Individual facing stones follow the curve of the soffit.
+                xx = x * 1.024
+                face = [(xx, y0, z0), (xx, y1, z1), (xx, y1, z1 + 0.49), (xx, y0, z0 + 0.49)]
+                if x < 0:
+                    face.reverse()
+                p.quad(*face, "stone", 0.89 + 0.05 * (i % 3))
 
 
 def bridge(p, lod):
@@ -1718,6 +1808,26 @@ def grass(p, lod, kind):
             top = Vector(r) + Vector((math.cos(a) * h * 0.2, math.sin(a) * h * 0.2, h * 1.0))
             p.quad(top + Vector((0.06, 0, -0.25)), top + Vector((-0.06, 0, -0.25)), top + Vector((-0.04, 0, 0.08)),
                    top + Vector((0.04, 0, 0.08)), "grain", 1.0, 1.0)
+
+
+def osier(p, lod):
+    # Low willow scrub on the upper bank. Keep the same rooted base at both distances.
+    sway = tip_sway(0, 2.5)
+    # At the second distance retain the forked outline within 20 triangles.
+    if not lod:
+        p.blob((0, 0, 0.81), 1.07, 1, "leaf", squash=0.79, rough=0.29, shade=ground_ao(2, 0.32), sway=sway)
+    rng = p.plan(19)
+    for i in range(12):
+        a = i * 2.39996
+        h = rng.uniform(1.6, 2.6)
+        lean = rng.uniform(0.24, 0.84)
+        root = (0.33 * math.cos(a), 0.33 * math.sin(a), -0.09)
+        if lod:
+            _blade(p, root, a, lean, h, 1.57, "leaf2" if i % 3 else "leaf", 2 if i < 4 else 1)
+            continue
+        _blade(p, root, a, lean, h, 0.75, "leaf", 2, lo=0.24)
+        for side in (-1, 1):
+            _blade(p, root, a + 0.26 * side, lean, h * rng.uniform(0.86, 1.17), 0.43, "leaf2", 1)
 
 
 def reeds(p, lod, kind):
@@ -3695,6 +3805,12 @@ def spruce_stand(p, lod):
                     p.tri(a, b, m, slot, shade)
                     p.tri(a, m, tip, slot, shade * 0.85)
                     p.tri(m, b, tip, slot, shade * 0.8)
+                    # Fingered ends on the lower boughs of each spruce.
+                    for q in range(3):
+                        edge = Vector(a).lerp(Vector(b), 0.12 + 0.29 * q)
+                        drape = edge - Vector((x, y, edge.z + r * (0.78 + 0.28 * q)))
+                        p.tri(edge.lerp(Vector(m), 0.52), edge + drape * 0.28,
+                              edge.lerp(Vector(b), 0.31), slot, shade, 0.32)
                 else:
                     p.tri(a, b, tip, slot, shade)
 
@@ -3817,7 +3933,12 @@ def quarter(p, lod, plan, roof):
         if not lod:
             for dx in (-1, 1):
                 p.box((x + dx * (w / 2 - 0.12), front, h / 2), (0.18, 0.23, h), "bark")
+                p.box((x + dx * 0.48, front - 0.11, 1.16), (0.13, 0.18, 1.86), "timber")
+                p.tube((x + dx * 0.48, front - 0.15, 1.69),
+                       (x + dx * 0.48, front - 0.81, 2.08), 0.06, 0.05, 4, "timber")
             p.box((x, front - 0.18, 0.15), (1.28, 0.52, 0.36), "stone")
+            p.box((x, front - 0.12, 2.08), (1.32, 0.23, 0.19), "timber", 0.69)
+            p.box((x, front - 0.53, 2.2), (1.63, 1.15, 0.14), "thatch", shade, tilt=(0.21, 'X'))
         if roof == "flat":
             p.box((x, y, h), (w + 0.21, d + 0.28, 0.22), "thatch", 0.68)
             for side in (-1, 1):
@@ -3962,6 +4083,8 @@ def birch(p, lod, age):
         if age:
             lumps.append((Vector((math.cos(turn) * rx * 0.4, math.sin(turn) * rx * 0.4, cz)), rx * 0.6, "leaf2"))
     _draw_lumps(p, lumps, cz, rz, squash=1.25, rough=0.24)
+    if not lod:
+        _leaf_sprays(p, lumps, 1.25, 9, 0.48, 0.52)
 
 
 # Willows: height, crown radius, crown half-height, trunk radius, fork height.
@@ -3995,6 +4118,7 @@ def willow(p, lod, age):
     if lod == 0:
         lumps = _shell_lumps(rng, [6, 14, 18][age], cz, R, rz, 0.26, 0.34, turn, zlo=0.0)
         _draw_lumps(p, lumps, cz, rz, squash=0.62)
+        _leaf_sprays(p, lumps, 0.62, 9, 0.54, 0.49)
         # The curtain: tapered ribbons hanging from the dome's rim, bowing out and in.
         n = [12, 24, 28][age]
         for s in range(n):
@@ -4161,6 +4285,15 @@ def kapok(p, lod, age):
                   "leaf2" if j else "leaf") for j in range(3)]
         sq = 0.36
     _draw_lumps(p, lumps, cz, CT, squash=sq)
+    if not lod:
+        _leaf_sprays(p, lumps, sq, 16, 0.91, 0.32)
+    # Break the broad roof into uneven clusters overhanging the buttresses.
+    for c, rad, slot in lumps:
+        for k in range(2 if lod else 6):
+            angle = turn + k * 2.4 + rng.uniform(-0.28, 0.28)
+            tuft = c + Vector((math.cos(angle), math.sin(angle), rng.uniform(-0.42, 0.44))) * rad * 0.86
+            p.blob(tuft, rad * rng.uniform(0.35, 0.7), 1, slot, squash=0.69, rough=0.36,
+                   shade=_crown_shade(cz, CT, c, rad, sq), sway=0.32)
 
 
 # Homes.
@@ -6927,7 +7060,7 @@ def _families():
         "harbour_props": ("props", [("rope_coil", lambda p, lod: rope_coil(p, lod)), ("basket", lambda p, lod: basket(p, lod)),
                                     ("dock_post", lambda p, lod: dock_post(p, lod))], None),
         "ways": ("ways", [("track", lambda p, lod: track(p, lod)), ("paved", lambda p, lod: paved(p, lod)),
-                          ("bridge", lambda p, lod: bridge(p, lod))], None),
+                          ("bridge", lambda p, lod: bridge(p, lod)), ("arcade", arcade)], None),
         "walls": ("walls", [("field_wall", T(stone_wall, 0)), ("terrace_step", T(stone_wall, 1)), ("gate_wall", T(stone_wall, 2))], None),
         "boulders": ("rocks", [("rounded", T(boulder, 0)), ("slab", T(boulder, 1)), ("split", T(boulder, 2))], "lod2"),
         # A Richer Landscape: rocks (LOD0, LOD1, CARD) and ground cover (LOD0, LOD1; the terrain is its far form).
@@ -6941,7 +7074,7 @@ def _families():
         "grass": ("ground", [("tuft", T(grass, 0)), ("meadow", T(grass, 1)), ("dry", T(grass, 2))], None),
         "shrub": ("ground", [("heather", T(shrub, 0)), ("bare", T(shrub, 1)), ("flowering", T(shrub, 2))], None),
         "flowers": ("ground", [("lupin", T(flowers, 0)), ("meadow", T(flowers, 1)), ("red", T(flowers, 2))], None),
-        "reeds": ("ground", [("reeds", T(reeds, 0)), ("rushes", T(reeds, 1)), ("cattail", T(reeds, 2))], None),
+        "reeds": ("ground", [("reeds", T(reeds, 0)), ("rushes", T(reeds, 1)), ("cattail", T(reeds, 2)), ("osier", osier)], None),
         "cactus": ("ground", [("column", T(cactus, 0)), ("prickly", T(cactus, 1)), ("barrel", T(cactus, 2))], None),
         "deadwood": ("ground", [("trunk", T(deadwood, 0)), ("driftwood", T(deadwood, 1)), ("stump", T(deadwood, 2))], None),
         "ruins": ("ruins", [("collapsed_wall", T(ruin, 0)), ("overgrown_foundation", T(ruin, 1)), ("fallen_hearth", T(ruin, 2))]

@@ -25,6 +25,9 @@ struct RiverSurface {
 	float wet;
 	vec3 colour;
 	float bank;      // A Richer Landscape: 0 to 1 on the wet, stony band along both banks
+	float reflection; // rippled margin of the channel under the trees
+	vec2 margin_m;   // signed distance to bank (negative in water), half-width
+	float fringe;    // aerial tree cover, including crowns overhanging the channel
 };
 
 // Rivers are drawn at their true width (a few metres to a kilometre). `aa` is
@@ -32,7 +35,9 @@ struct RiverSurface {
 // is widened to a cartographic line about 2 px across, so the map still reads
 // from far out; the quadrature sum hands over to the true width as the camera
 // descends, with no step.
-float river_drawn_half(float true_half, float aa) {
+float river_drawn_half(float widest, float radius_change, float t, float aa) {
+	// The bounds use the larger endpoint. The signed change runs downstream.
+	float true_half = widest - max(radius_change, 0.0) + t * radius_change;
 	// The line weighs more for a bigger river (about 2 px for a stream, 5 px for a great river), so
 	// the map keeps its hierarchy.
 	float line = aa * (1.5 + 0.3 * clamp(log2(true_half / 0.015), 0.0, 5.0));
@@ -52,15 +57,23 @@ vec2 river_stream_km(vec4 bounds, vec4 style, float t) {
 	return vec2((style.z + t * style.w) * reach_km, reach_km);
 }
 
-#ifdef PLAIN_GROUND
-// The Low preset (region_plain.gdshader): the river as it was drawn before A
-// Richer Landscape, with no banks, churn or fringe.
-RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float slope) {
+RiverSurface dry_ground() {
 	RiverSurface river;
 	river.coverage = 0.0;
 	river.wet = 0.0;
 	river.colour = vec3(0.0);
 	river.bank = 0.0;
+	river.fringe = 0.0;
+	river.reflection = 0.0;
+	river.margin_m = vec2(0.0);
+	return river;
+}
+
+#ifdef PLAIN_GROUND
+// The Low preset (region_plain.gdshader): the river as it was drawn before A
+// Richer Landscape, with no banks, churn or fringe.
+RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float slope) {
+	RiverSurface river = dry_ground();
 	ivec2 cell = ivec2(floor(km / river_cell_km)) - river_grid_origin;
 	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, textureSize(river_grid, 0)))) {
 		return river;
@@ -76,7 +89,8 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	float stream = 0.0;
 	vec2 state = vec2(0.0);
 	for (int i = 0; i < count; i++) {
-		int index = int(texelFetch(river_segments, river_texel(int(range.x) + i), 0).r);
+		vec2 entry = texelFetch(river_segments, river_texel(int(range.x) + i), 0).rg;
+		int index = int(entry.x);
 		vec4 bounds = texelFetch(river_segments, river_texel(index), 0);
 		vec4 style = texelFetch(river_segments, river_texel(index + 1), 0);
 		float max_r = style.x + 4.0 * aa + 0.002;
@@ -88,7 +102,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		vec2 delta = km - (bounds.xy + t * axis);
 		float d2 = dot(delta, delta);
 		if (d2 > max_r * max_r) continue;
-		float drawn = river_drawn_half(style.x, aa);
+		float drawn = river_drawn_half(style.x, entry.y, t, aa);
 		float d = sqrt(d2) - drawn;
 		if (d < best && d <= aa) {
 			vec2 reach = texelFetch(river_reach_data, river_texel(int(style.y)), 0).rg;
@@ -146,11 +160,8 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 // `slope` is the ground's slope (m per km): where it is steep the water runs
 // white. Saturated turquoise at the margins, deeper blue in the channel.
 RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float slope) {
-	RiverSurface river;
-	river.coverage = 0.0;
-	river.wet = 0.0;
-	river.colour = vec3(0.0);
-	river.bank = 0.0;
+	RiverSurface river = dry_ground();
+	float belt = world_surface && aerial_detail ? 0.22 : 0.0;
 	ivec2 cell = ivec2(floor(km / river_cell_km)) - river_grid_origin;
 	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, textureSize(river_grid, 0)))) {
 		return river;
@@ -167,10 +178,11 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	float reach_km = 1.0;
 	vec2 state = vec2(0.0);
 	for (int i = 0; i < count; i++) {
-		int index = int(texelFetch(river_segments, river_texel(int(range.x) + i), 0).r);
+		vec2 entry = texelFetch(river_segments, river_texel(int(range.x) + i), 0).rg;
+		int index = int(entry.x);
 		vec4 bounds = texelFetch(river_segments, river_texel(index), 0);
 		vec4 style = texelFetch(river_segments, river_texel(index + 1), 0);
-		float max_r = 1.45 * style.x + 5.35 * aa + 0.005;
+		float max_r = 1.45 * style.x + 5.35 * aa + 0.005 + belt;
 		vec2 seg_lo = min(bounds.xy, bounds.zw) - max_r;
 		vec2 seg_hi = max(bounds.xy, bounds.zw) + max_r;
 		if (km.x < seg_lo.x || km.x > seg_hi.x || km.y < seg_lo.y || km.y > seg_hi.y) continue;
@@ -179,9 +191,9 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		vec2 delta = km - (bounds.xy + t * axis);
 		float d2 = dot(delta, delta);
 		if (d2 > max_r * max_r) continue;
-		float drawn = river_drawn_half(style.x, aa);
+		float drawn = river_drawn_half(style.x, entry.y, t, aa);
 		float d = sqrt(d2) - drawn;
-		if (d < best && d <= aa + river_bank_width(drawn)) {
+		if (d < best && d <= aa + river_bank_width(drawn) + belt) {
 			vec2 reach = texelFetch(river_reach_data, river_texel(int(style.y)), 0).rg;
 			if (reach.y > 0.0) {
 				best = d;
@@ -200,8 +212,21 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	// The bank: a band of wet ground and stones either side, a little more
 	// than half the river's half width.
 	float coast = smoothstep(-6.0, 3.0, above_sea);   // a river runs on into the shallows at its mouth
+	river.margin_m = vec2(best, width) * 1000.0;
 	float bank_w = river_bank_width(width);
 	river.bank = (1.0 - smoothstep(bank_w * 0.6, bank_w, best)) * coast * land;
+	if (belt > 0.0) {
+		// The channel and the strip of wet ground stay at their true widths.
+		// A broken gallery of trees can spread farther out onto the floodplain.
+		vec3 grove = texture(terrain_noise_tex, km * 0.68).rgb;
+		float spread = min(belt, width * 4.2) * smoothstep(0.32, 0.72, grove.r);
+		// At close range resolve individual crowns instead of projecting a
+		// whole clump out over the water. Never cover a narrow channel.
+		float crown = mix(0.004, 0.016, smoothstep(0.001, 0.005, aa));
+		float overhang = min(width * 0.32, crown) * smoothstep(0.32, 0.65, grove.b);
+		river.fringe = (1.0 - smoothstep(0.25 * spread, bank_w + spread, best))
+			* smoothstep(-overhang - aa, aa - overhang, best) * coast * land;
+	}
 	if (best > aa) {
 		return river;
 	}
@@ -271,6 +296,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	float edge = smoothstep(0.74, 0.97, bank) * smoothstep(0.34, 0.73, shoal);
 	foam = max(foam * interior, edge * 0.78);
 	if (world_surface) {
+		river.reflection = smoothstep(0.40, 0.98, bank + 0.21 * (n - 0.5) + 0.08 * wave_ripple);
 		float sand = smoothstep(0.65 + 0.19 * n, 1.0, bank);
 		water = mix(water * vec3(0.78, 0.86, 0.90), vec3(0.21, 0.30, 0.22), sand * 0.74);
 		foam *= mix(0.24, 0.89, fast) * (0.28 + 0.72 * n);

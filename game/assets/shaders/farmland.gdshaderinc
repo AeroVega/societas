@@ -16,7 +16,8 @@ float farm_noise(vec2 q, float s) {
 	return texture(terrain_noise_tex, q * 0.18 + vec2(s * 0.37, s * 0.71)).r;
 }
 
-vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float rain, float slope) {
+vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float rain, float slope, float aerial_weight,
+		vec3 view_ws, inout vec3 field_normal, float relief_weight) {
 	float radius = radius_m * 0.001;
 	int slot = 0;
 	int id = 0;
@@ -167,15 +168,96 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		colour = mix(colour, ground, 0.22 + 0.29 * variety);
 	}
 	float side = min(margins.x, margins.y);
+	if (aerial_weight > 0.0) {
+		// Resolve shorter plots within long holdings and broken hedgerows
+		// along the headlands. Keep the crop, harvest and irrigation layout.
+		float plots = 2.0 + floor(3.0 * pick);
+		float strip = along * plots;
+		float plot = hash12(key + floor(fract(along) * plots) * 1.71);
+		float divide = abs(fract(strip + 0.5) - 0.5) * run / plots;
+		float margin = min(side, divide);
+		float hedge_width = mix(0.0018, 0.006, smoothstep(0.001, 0.006, px));
+		float hedge = farm_line(margin, hedge_width, px) * smoothstep(0.31, 0.63, farm_noise(q * 9.0, seed));
+		vec3 tilled = colour * mix(0.69, 1.19, plot);
+		colour = mix(colour, mix(tilled, vec3(0.031, 0.055, 0.017), hedge), aerial_weight * (1.0 - distant));
+	}
 	float detail = 1.0 - distant;
 	if (detail > 0.0) {
 		// Ridges and furrows, crowns in the orchard, cut straw in stooks.
 		float furrow = sin(q.y * (tuber ? 1900.0 : 3100.0)) * (1.0 - smoothstep(0.00035, 0.0011, px));
+		float clumps = farm_noise(q * 103.0, seed);
+		float close_crop = world_surface ? 1.0 - smoothstep(0.00065, 0.002, px) : 0.0;
+		if (close_crop > 0.0) {
+			// Uneven emergence, turns at the headland and dry gaps between raised rows.
+			float blades = farm_noise(q * vec2(117.0, 265.0), seed);
+			float tuft = hash12(floor(flat_km * vec2(2700.0, 3500.0)) + seed);
+			blades += (tuft - 0.5) * (1.0 - smoothstep(0.00009, 0.00026, px));
+			float head = 1.0 - smoothstep(0.0, 0.012, margins.x);
+			float phase = (q.y + 0.0014 * head * head) * (tuber ? 1900.0 : 3100.0);
+			float row = sin(phase + 1.4 * clumps + 0.58 * blades);
+			float cover = smoothstep(0.24, 0.67, clumps * 0.55 + blades * 0.45);
+			if (!pasture && !orchard) {
+				float gaps = smoothstep(0.27, 0.98, -row) * (1.0 - smoothstep(0.00027, 0.0009, px));
+				colour = mix(colour, bed, gaps * growth * (1.0 - cut) * (0.73 - 0.44 * cover) * close_crop);
+				furrow = row * (1.0 - smoothstep(0.00035, 0.0011, px));
+				// Trace a short height field through the standing crop in row space.
+				// The nearest leaves hide the furrow behind them at a grazing angle.
+				float stand = growth * (1.0 - cut) * (1.0 - fallow) * (0.55 + 0.45 * health);
+				// Worked beds retain a low ridge of earth or stubble after harvest.
+				float relief = relief_weight * mix(0.40, 1.0, stand) * (1.0 - fallow) * (1.0 - smoothstep(0.00037, 0.0011, px))
+					* smoothstep(0.002, 0.007, side);
+				if (relief > 0.001) {
+					vec3 across_ws = cross(site.xyz, axis.xyz);
+					float height_m = mix(0.14, tuber ? 0.46 : (millet ? 1.46 : 0.96), stand);
+					float freq = tuber ? 1.9 : 3.1;
+					float offset = dot(view_ws, across_ws) * height_m / max(0.16, dot(view_ws, up));
+					float base = phase + 1.4 * clumps + 0.58 * blades;
+					float level = 0.0;
+					for (int i = 0; i < 12; i++) {
+						float layer = 1.0 - float(i) / 12.0;
+						float row_height = smoothstep(-0.87, 0.72, sin(base + freq * offset * layer));
+						float top = row_height * (0.58 + 0.32 * cover + 0.16 * blades);
+						level = max(level, layer * smoothstep(layer - 0.095, layer + 0.015, top));
+					}
+					float surface_phase = base + freq * offset * level;
+					float tilt = cos(surface_phase) * (1.0 - smoothstep(0.55, 1.0, abs(sin(surface_phase))));
+					float sunlight_phase = dot(sun_dir, across_ws) * height_m * freq / max(0.19, dot(sun_dir, up));
+					float blocked = smoothstep(-0.64, 0.79, sin(surface_phase + sunlight_phase * (1.0 - level)));
+					vec3 raised = mix(bed * 0.62, mix(colour, sprout, stand) * (0.55 + 0.68 * level), smoothstep(0.0, 0.46, level));
+					raised *= 1.0 - 0.46 * blocked * (1.0 - level);
+					colour = mix(colour, raised, 0.85 * relief);
+					field_normal = normalize(field_normal - across_ws * tilt * 0.62 * relief * edge * occupancy);
+				}
+			}
+			colour *= 1.0 + close_crop * (0.48 * (cover - 0.5) + 0.61 * (blades - 0.5));
+			colour = mix(colour, soil, smoothstep(0.68, 1.04, head + (clumps - 0.5) * 0.7) * 0.43 * close_crop);
+		}
 		if (!pasture && !orchard) colour *= 1.0 + furrow * (0.19 - 0.08 * growth);
 		vec2 repeat_at = fract(flat_km / (orchard ? 0.009 : 0.016) + row_pick) - 0.5;
 		float crown = 1.0 - smoothstep(0.15, 0.28, length(repeat_at * (orchard ? vec2(1.0) : vec2(2.9, 2.1))));
 		if (orchard) {
-			colour = mix(colour, vec3(0.042, 0.124, 0.028) * (1.0 + repeat_at.x), crown * (1.0 - smoothstep(0.001, 0.006, px)));
+			float orchard_fade = 1.0 - smoothstep(0.001, 0.006, px);
+			if (world_surface) {
+				// The crown sits above the grass. Its shadow follows the sun and
+				// its apparent position follows the camera, both in orchard metres.
+				vec3 across_ws = cross(site.xyz, axis.xyz);
+				vec2 view_shift = vec2(dot(view_ws, axis.xyz), dot(view_ws, across_ws)) / max(0.26, dot(up, view_ws));
+				vec2 shade_shift = vec2(dot(sun_dir, axis.xyz), dot(sun_dir, across_ws)) / max(0.24, dot(up, sun_dir));
+				vec2 grid = flat_km / 0.009 + row_pick;
+				vec2 canopy = grid + view_shift * (0.27 * relief_weight);
+				float tree = hash12(floor(canopy) + seed);
+				repeat_at = fract(canopy) - 0.5;
+				repeat_at += vec2(tree - 0.5, fract(tree * 9.1) - 0.5) * 0.13;
+				float radius_tree = 0.17 + 0.082 * tree + 0.14 * (clumps - 0.5);
+				float blur = clamp(px / 0.009, 0.039, 0.18);
+				crown = 1.0 - smoothstep(radius_tree - blur, radius_tree + blur, length(repeat_at));
+				vec2 shadow = fract(grid + shade_shift * 0.27) - 0.5;
+				float shade = 1.0 - smoothstep(0.08, 0.31, length(shadow));
+				vec3 slope_ws = axis.xyz * repeat_at.x + across_ws * repeat_at.y;
+				field_normal = normalize(field_normal + slope_ws * 3.7 * crown * orchard_fade * relief_weight * edge * occupancy);
+				colour *= 1.0 - 0.48 * shade * orchard_fade;
+			}
+			colour = mix(colour, vec3(0.042, 0.124, 0.028) * (1.0 + repeat_at.x), crown * orchard_fade);
 		} else if (!pasture && cut > 0.0 && !tuber) {
 			colour = mix(colour, straw, cut * (1.0 - fallow) * crown * (1.0 - smoothstep(0.0006, 0.003, px)));
 		}
