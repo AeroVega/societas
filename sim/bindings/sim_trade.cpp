@@ -1488,9 +1488,189 @@ static Array trade_line_arrays_from_data(const TradeViewData &data, int band, do
     return out;
 }
 
+constexpr int kTradeLineChunks = 24;
+
+inline int trade_chunk_of_dir(const Vector3 &d) {
+    const float ax = std::fabs(d.x), ay = std::fabs(d.y), az = std::fabs(d.z);
+    int face = 0;
+    float u = 0.0f, v = 0.0f;
+    if (ax >= ay && ax >= az) {
+        face = d.x >= 0.0f ? 0 : 1;
+        u = ax > 1e-9f ? d.y / ax : 0.0f;
+        v = ax > 1e-9f ? d.z / ax : 0.0f;
+    } else if (ay >= az) {
+        face = d.y >= 0.0f ? 2 : 3;
+        u = ay > 1e-9f ? d.x / ay : 0.0f;
+        v = ay > 1e-9f ? d.z / ay : 0.0f;
+    } else {
+        face = d.z >= 0.0f ? 4 : 5;
+        u = az > 1e-9f ? d.x / az : 0.0f;
+        v = az > 1e-9f ? d.y / az : 0.0f;
+    }
+    return face * 4 + (u >= 0.0f ? 1 : 0) + (v >= 0.0f ? 2 : 0);
+}
+
+static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int band, double planet_km,
+                                              const PackedInt64Array &prev_hashes) {
+    Dictionary out;
+    PackedInt64Array hashes;
+    hashes.resize(kTradeLineChunks);
+    int64_t *hp = hashes.ptrw();
+    std::memset(hp, 0, kTradeLineChunks * sizeof(int64_t));
+    Array dirty;
+    if (band == 2 || data.pairs.empty()) {
+        for (int c = 0; c < kTradeLineChunks; ++c) {
+            const int64_t prev = c < prev_hashes.size() ? prev_hashes[c] : -1;
+            if (prev != 0) {
+                Array entry;
+                entry.push_back(c);
+                entry.push_back(static_cast<int64_t>(0));
+                entry.push_back(Array());
+                entry.push_back(AABB());
+                dirty.push_back(entry);
+            }
+        }
+        out["hashes"] = hashes;
+        out["dirty"] = dirty;
+        return out;
+    }
+    struct ChunkBuf {
+        std::vector<Vector3> verts;
+        std::vector<Color> cols;
+        std::vector<int32_t> idx;
+        Vector3 bmin = Vector3(1e30f, 1e30f, 1e30f);
+        Vector3 bmax = Vector3(-1e30f, -1e30f, -1e30f);
+    };
+    std::array<ChunkBuf, kTradeLineChunks> chunks;
+    const float inv_km = 1.0f / static_cast<float>(planet_km);
+    const double log10 = std::log(10.0);
+    std::unordered_set<uint64_t> painted;
+    std::unordered_set<uint64_t> painted_sea;
+    for (const TradePairEntry &p : data.pairs) {
+        const size_t n = p.points.size();
+        if (n < 2) continue;
+        if (band == 1 && p.open && p.traffic < 10.0) continue;
+        const float raw_w =
+            (band == 0 ? 0.105f : 0.55f) *
+            (1.0f + 0.3f * std::clamp(static_cast<float>(std::log1p(p.traffic) / log10 - 1.0), 0.0f, 3.0f));
+        // Quantize width to 0.025 km steps so minor seasonal volume ticks keep chunk hashes stable.
+        const float width_km = std::round(raw_w * 40.0f) * 0.025f;
+        const float half_w = 0.5f * width_km * inv_km;
+        Color col = p.open ? kGoodColours[std::clamp(p.main_good, 0, 14)] : kClosedColour;
+        col.a = p.open ? (band == 0 ? kRestAlpha * 0.65f : kRestAlpha) : kRestAlpha * 0.6f;
+        const Color sea_col(kSeaColour.r, kSeaColour.g, kSeaColour.b, col.a);
+
+        auto emit_seg = [&](const Vector3 &a, const Vector3 &b, const Color &c) {
+            ChunkBuf &cb = chunks[static_cast<size_t>(trade_chunk_of_dir(a))];
+            const Vector3 cross = a.normalized().cross(b - a);
+            const float len = cross.length();
+            const Vector3 side = len > 1e-12f ? cross * (half_w / len) : Vector3();
+            const Vector3 v0 = a - side, v1 = a + side, v2 = b - side, v3 = b + side;
+            const int32_t base = static_cast<int32_t>(cb.verts.size());
+            cb.verts.push_back(v0);
+            cb.verts.push_back(v1);
+            cb.verts.push_back(v2);
+            cb.verts.push_back(v3);
+            cb.cols.push_back(c);
+            cb.cols.push_back(c);
+            cb.cols.push_back(c);
+            cb.cols.push_back(c);
+            cb.idx.push_back(base + 0);
+            cb.idx.push_back(base + 1);
+            cb.idx.push_back(base + 2);
+            cb.idx.push_back(base + 1);
+            cb.idx.push_back(base + 3);
+            cb.idx.push_back(base + 2);
+            for (const Vector3 &v : {v0, v1, v2, v3}) {
+                cb.bmin.x = std::min(cb.bmin.x, v.x);
+                cb.bmin.y = std::min(cb.bmin.y, v.y);
+                cb.bmin.z = std::min(cb.bmin.z, v.z);
+                cb.bmax.x = std::max(cb.bmax.x, v.x);
+                cb.bmax.y = std::max(cb.bmax.y, v.y);
+                cb.bmax.z = std::max(cb.bmax.z, v.z);
+            }
+        };
+
+        const size_t step = (kWaySteps >= 2) ? 2 : 1;
+        for (size_t i = 0; i + 1 < n; i += step) {
+            const size_t next_i = std::min(i + step, n - 1);
+            const uint8_t mode = i / kWaySteps < p.modes.size() ? p.modes[i / kWaySteps] : 0;
+            if (mode == 1) continue;  // RIVER
+            const bool at_sea = mode == 2;
+            if (p.open && i % kWaySteps == 0) {
+                const size_t j = i / kWaySteps;
+                const int a = p.cells[j], b = p.cells[j + 1];
+                const uint64_t key = (uint64_t(std::min(a, b)) << 32) | uint32_t(std::max(a, b));
+                auto &set_ref = at_sea ? painted_sea : painted;
+                if (!set_ref.insert(key).second) {
+                    i += kWaySteps - step;
+                    continue;
+                }
+            }
+            const Vector3 pa = p.points[i] * (1.0f + 0.035f * inv_km);
+            const Vector3 pb = p.points[next_i] * (1.0f + 0.035f * inv_km);
+            if (!p.open) {
+                const double seg_km = static_cast<double>(pa.distance_to(pb)) * planet_km;
+                const int n_sub = std::max(2, std::min(8, static_cast<int>(std::llround(seg_km / 10.0))));
+                for (int si = 0; si < n_sub; si += 2) {
+                    const float u0 = static_cast<float>(si) / n_sub;
+                    const float u1 = static_cast<float>(si + 1) / n_sub;
+                    emit_seg(pa.lerp(pb, u0), pa.lerp(pb, u1), col);
+                }
+            } else {
+                emit_seg(pa, pb, at_sea ? sea_col : col);
+            }
+        }
+    }
+
+    for (int c = 0; c < kTradeLineChunks; ++c) {
+        const ChunkBuf &cb = chunks[static_cast<size_t>(c)];
+        int64_t chash = 0;
+        if (!cb.verts.empty()) {
+            uint64_t h = 0xcbf29ce484222325ull;
+            const size_t nv = cb.verts.size();
+            core::fnv1a(h, &nv, sizeof(nv));
+            core::fnv1a(h, cb.verts.data(), nv * sizeof(Vector3));
+            core::fnv1a(h, cb.cols.data(), cb.cols.size() * sizeof(Color));
+            chash = static_cast<int64_t>(h | 1ull);
+        }
+        hp[c] = chash;
+        const int64_t prev = c < prev_hashes.size() ? prev_hashes[c] : -1;
+        if (chash == prev) continue;
+        Array arr;
+        AABB box;
+        if (!cb.verts.empty()) {
+            PackedVector3Array verts;
+            PackedColorArray cols;
+            PackedInt32Array indices;
+            verts.resize(static_cast<int64_t>(cb.verts.size()));
+            cols.resize(static_cast<int64_t>(cb.cols.size()));
+            indices.resize(static_cast<int64_t>(cb.idx.size()));
+            std::memcpy(verts.ptrw(), cb.verts.data(), cb.verts.size() * sizeof(Vector3));
+            std::memcpy(cols.ptrw(), cb.cols.data(), cb.cols.size() * sizeof(Color));
+            std::memcpy(indices.ptrw(), cb.idx.data(), cb.idx.size() * sizeof(int32_t));
+            arr.resize(Mesh::ARRAY_MAX);
+            arr[Mesh::ARRAY_VERTEX] = verts;
+            arr[Mesh::ARRAY_COLOR] = cols;
+            arr[Mesh::ARRAY_INDEX] = indices;
+            box = AABB(cb.bmin, cb.bmax - cb.bmin).grow(0.01f);
+        }
+        Array entry;
+        entry.push_back(c);
+        entry.push_back(chash);
+        entry.push_back(arr);
+        entry.push_back(box);
+        dirty.push_back(entry);
+    }
+    out["hashes"] = hashes;
+    out["dirty"] = dirty;
+    return out;
+}
+
 Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_years, const Vector3 &known_center,
                                        double known_radius_km, double exaggeration, double lift, bool close, int band,
-                                       int64_t land_serial, int grid_generation) {
+                                       int64_t land_serial, int grid_generation,
+                                       const PackedInt64Array &prev_chunk_hashes) {
     Dictionary summary;
     if (!close) {
         std::lock_guard<std::mutex> lock(trade_mu_);
@@ -2189,12 +2369,10 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
         }
     }
 
-    uint64_t line_hash = 0;
-    Array line_arrays = trade_line_arrays_from_data(*data, band, planet_km, &line_hash);
+    Dictionary line_chunks = trade_line_chunks_from_data(*data, band, planet_km, prev_chunk_hashes);
     summary["pair_count"] = static_cast<int>(data->pairs.size());
     summary["route_count"] = static_cast<int>(data->routes.size());
-    summary["line_arrays"] = line_arrays;
-    summary["line_hash"] = static_cast<int64_t>(line_hash);
+    summary["line_chunks"] = line_chunks;
     summary["band"] = band;
     {
         std::lock_guard<std::mutex> lock(trade_mu_);
@@ -2203,14 +2381,17 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
     return summary;
 }
 
-int SimCore::commit_trade_view(const Ref<MultiMesh> &mm_landings, const Ref<MultiMesh> &mm_landings1,
-                               const Ref<MultiMesh> &mm_transfers, const Ref<MultiMesh> &mm_transfers1) {
+Dictionary SimCore::commit_trade_view_step(const Ref<MultiMesh> &mm_landings, const Ref<MultiMesh> &mm_landings1,
+                                           const Ref<MultiMesh> &mm_transfers, const Ref<MultiMesh> &mm_transfers1,
+                                           int step_mask) {
+    Dictionary out;
     std::shared_ptr<TradeViewData> active;
     {
         std::lock_guard<std::mutex> lock(trade_mu_);
-        // Defer destroying the old active_trade_ (thousands of route/road vectors) to the worker thread.
-        retiring_trade_ = std::move(active_trade_);
-        active_trade_ = std::move(pending_trade_);
+        if ((step_mask & 1) != 0) {
+            retiring_trade_ = std::move(active_trade_);
+            active_trade_ = std::move(pending_trade_);
+        }
         active = active_trade_;
     }
     auto hash_xfs = [](const std::vector<Transform3D> &xfs) -> uint64_t {
@@ -2230,28 +2411,49 @@ int SimCore::commit_trade_view(const Ref<MultiMesh> &mm_landings, const Ref<Mult
         upload_mm(mm, insts, true, mm_scratch_[12]);
     };
     if (!active) {
-        dock_mm_hash_ = 0;
-        cargo_mm_hash_ = 0;
-        std::vector<Transform3D> empty;
-        upload_river_xf(mm_landings, empty, 19);
-        upload_river_xf(mm_landings1, empty, 19);
-        upload_river_xf(mm_transfers, empty, 31);
-        upload_river_xf(mm_transfers1, empty, 31);
-        return 0;
+        const bool docks_dirty = dock_mm_hash_ != 0;
+        const bool cargo_dirty = cargo_mm_hash_ != 0;
+        if ((step_mask & 2) != 0 && docks_dirty) {
+            dock_mm_hash_ = 0;
+            std::vector<Transform3D> empty;
+            upload_river_xf(mm_landings, empty, 19);
+            upload_river_xf(mm_landings1, empty, 19);
+        }
+        if ((step_mask & 4) != 0 && cargo_dirty) {
+            cargo_mm_hash_ = 0;
+            std::vector<Transform3D> empty;
+            upload_river_xf(mm_transfers, empty, 31);
+            upload_river_xf(mm_transfers1, empty, 31);
+        }
+        out["pair_count"] = 0;
+        out["docks_dirty"] = docks_dirty && ((step_mask & 2) == 0);
+        out["cargo_dirty"] = cargo_dirty && ((step_mask & 4) == 0);
+        return out;
     }
     const uint64_t dh = hash_xfs(active->dock_transforms);
-    if (dh != dock_mm_hash_) {
+    const uint64_t ch = hash_xfs(active->cargo_transforms);
+    const bool docks_dirty = dh != dock_mm_hash_;
+    const bool cargo_dirty = ch != cargo_mm_hash_;
+    if ((step_mask & 2) != 0 && docks_dirty) {
         dock_mm_hash_ = dh;
         upload_river_xf(mm_landings, active->dock_transforms, 19);
         upload_river_xf(mm_landings1, active->dock_transforms, 19);
     }
-    const uint64_t ch = hash_xfs(active->cargo_transforms);
-    if (ch != cargo_mm_hash_) {
+    if ((step_mask & 4) != 0 && cargo_dirty) {
         cargo_mm_hash_ = ch;
         upload_river_xf(mm_transfers, active->cargo_transforms, 31);
         upload_river_xf(mm_transfers1, active->cargo_transforms, 31);
     }
-    return static_cast<int>(active->pairs.size());
+    out["pair_count"] = static_cast<int>(active->pairs.size());
+    out["docks_dirty"] = docks_dirty && ((step_mask & 2) == 0);
+    out["cargo_dirty"] = cargo_dirty && ((step_mask & 4) == 0);
+    return out;
+}
+
+int SimCore::commit_trade_view(const Ref<MultiMesh> &mm_landings, const Ref<MultiMesh> &mm_landings1,
+                               const Ref<MultiMesh> &mm_transfers, const Ref<MultiMesh> &mm_transfers1) {
+    Dictionary r = commit_trade_view_step(mm_landings, mm_landings1, mm_transfers, mm_transfers1, 7);
+    return static_cast<int>(r["pair_count"]);
 }
 
 void SimCore::clear_trade_view() {
@@ -2276,6 +2478,22 @@ Array SimCore::build_trade_line_arrays(int band, double planet_km) const {
     }
     if (!data) return Array();
     return trade_line_arrays_from_data(*data, band, planet_km);
+}
+
+Dictionary SimCore::build_trade_line_chunks(int band, double planet_km,
+                                            const PackedInt64Array &prev_chunk_hashes) const {
+    std::shared_ptr<TradeViewData> data;
+    {
+        std::lock_guard<std::mutex> lock(trade_mu_);
+        data = active_trade_;
+    }
+    if (!data) {
+        Dictionary empty;
+        empty["hashes"] = PackedInt64Array();
+        empty["dirty"] = Array();
+        return empty;
+    }
+    return trade_line_chunks_from_data(*data, band, planet_km, prev_chunk_hashes);
 }
 
 // TownActivityView supplies terrain-fitted paths and the detail levels in

@@ -36,9 +36,17 @@ const LANDING_BANDS := [540.0, 1400.0, 35.0, 100.0, 110.0]
 const WAGON_BANDS := [660.0, 760.0, 40.0, 55.0, 45.0]
 enum TravelMode { LAND, RIVER, SEA }
 
+const TRADE_LINE_CHUNKS := 24
+const TRADE_UPLOAD_US := 1500      # per-frame budget for sliced trade chunk & dock uploads when running
+
 var main: Node
 var view: Node            # the society view (its zoom band, ground placing and screen helpers)
 var _lines: MeshInstance3D
+var _line_chunks: Array[MeshInstance3D] = []
+var _chunk_hashes := PackedInt64Array()
+var _pending_line_chunks: Array = []
+var _pending_docks := false
+var _pending_cargo := false
 var _boats: MultiMeshInstance3D
 var _boats_lod1: MultiMeshInstance3D
 var _wakes: MultiMeshInstance3D   # sprint 13: the foam a moving trade boat leaves
@@ -136,6 +144,17 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_lines.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_lines)
+	_chunk_hashes.resize(TRADE_LINE_CHUNKS)
+	_chunk_hashes.fill(0)
+	_line_chunks.clear()
+	for ci in TRADE_LINE_CHUNKS:
+		var ch := MeshInstance3D.new()
+		ch.name = "TradeRoutes_%d" % ci
+		ch.material_override = mat
+		ch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ch.visible = false
+		_lines.add_child(ch)
+		_line_chunks.append(ch)
 	_boats = _multimesh("Boats", _boat_mesh())
 	_boats_lod1 = _multimesh("BoatsLOD1", _boat_mesh())
 	var hull0: Mesh = SceneryAssets.mesh("boats/sailing/LOD0")
@@ -360,7 +379,9 @@ func clear() -> void:
 	_pairs_cache_key = -999999
 	if main != null and main.sim != null:
 		main.sim.clear_trade_view()
-	_lines.mesh = null
+	_clear_line_chunks()
+	_pending_docks = false
+	_pending_cargo = false
 	_boats.multimesh.instance_count = 0
 	_boats_lod1.multimesh.instance_count = 0
 	_wakes.multimesh.instance_count = 0
@@ -389,11 +410,24 @@ func set_routes_visible(show: bool) -> void:
 	_dots.visible = show and _dots.multimesh.instance_count > 0
 
 
+func _clear_line_chunks() -> void:
+	_pending_line_chunks.clear()
+	_chunk_hashes.fill(0)
+	_lines.mesh = null
+	for ch in _line_chunks:
+		ch.mesh = null
+		ch.visible = false
+
+
 func forget_layout() -> void:
 	_key = ""
 	_fetch_serial += 1
 	_lines_band = -1
 	_lines_hash = 0
+	_pending_line_chunks.clear()
+	_chunk_hashes.fill(0)
+	_pending_docks = false
+	_pending_cargo = false
 	_move_serial += 1
 
 
@@ -431,8 +465,9 @@ func sync(state: Dictionary) -> void:
 		_fetch_serial += 1  # a fetch still out is for the close view: it is dropped
 		main.sim.clear_trade_view()
 		_pair_count = 0
-		_lines.mesh = null
-		_lines_hash = 0
+		_clear_line_chunks()
+		_pending_docks = false
+		_pending_cargo = false
 		for node in [_river_landings, _river_landings_lod1, _river_transfers, _river_transfers_lod1]:
 			if node != null:
 				node.multimesh.instance_count = 0
@@ -444,7 +479,7 @@ func sync(state: Dictionary) -> void:
 	var job := {"now": now_years, "known": known, "planet_km": planet_km, "exaggeration": exaggeration,
 		"lift": 20.0 * exaggeration / (planet_km * 1000.0), "band": band,
 		"land_serial": int(so.get("land_serial", 0)), "grid_generation": int(state.get("grid_generation", 0)),
-		"serial": _fetch_serial}
+		"serial": _fetch_serial, "prev_hashes": _chunk_hashes.duplicate()}
 	if state.get("paused", false):
 		_apply_fetch(_fetch(job))
 	else:
@@ -455,56 +490,100 @@ func sync(state: Dictionary) -> void:
 func _fetch(job: Dictionary) -> Dictionary:
 	var out: Dictionary = main.sim.prepare_trade_view(job["now"], SHOWN_CLOSED_YEARS,
 		job["known"][0], job["known"][1], job["exaggeration"], job["lift"],
-		true, job["band"], job["land_serial"], job["grid_generation"])
+		true, job["band"], job["land_serial"], job["grid_generation"], job["prev_hashes"])
 	out["serial"] = job["serial"]
 	return out
+
+
+func _apply_chunk_entry(entry: Array) -> void:
+	var ci: int = int(entry[0])
+	if ci < 0 or ci >= _line_chunks.size():
+		return
+	var chash: int = int(entry[1])
+	var arrays: Array = entry[2]
+	var box: AABB = entry[3]
+	var node: MeshInstance3D = _line_chunks[ci]
+	_chunk_hashes[ci] = chash
+	if arrays.is_empty():
+		node.mesh = null
+		node.visible = false
+	else:
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		node.mesh = mesh
+		node.custom_aabb = box
+		node.visible = true
+
+
+func _sync_river_visibility() -> void:
+	for node in [_river_landings, _river_landings_lod1, _river_transfers, _river_transfers_lod1]:
+		if node != null:
+			node.visible = _pair_count > 0 and node.multimesh.instance_count > 0
 
 
 func _apply_fetch(out: Dictionary) -> void:
 	if int(out.get("serial", -1)) != _fetch_serial:
 		_key = ""  # placed for a layout since forgotten: fetch again
 		return
-	_pair_count = main.sim.commit_trade_view(
+	var paused: bool = bool(main.state.get("paused", false))
+	var step_mask := 7 if paused else 1
+	var cinfo: Dictionary = main.sim.commit_trade_view_step(
 		_river_landings.multimesh, _river_landings_lod1.multimesh,
-		_river_transfers.multimesh, _river_transfers_lod1.multimesh)
-	for node in [_river_landings, _river_landings_lod1, _river_transfers, _river_transfers_lod1]:
-		if node != null:
-			node.visible = _pair_count > 0 and node.multimesh.instance_count > 0
+		_river_transfers.multimesh, _river_transfers_lod1.multimesh, step_mask)
+	_pair_count = int(cinfo.get("pair_count", 0))
+	_pending_docks = bool(cinfo.get("docks_dirty", false))
+	_pending_cargo = bool(cinfo.get("cargo_dirty", false))
+	if paused or _pair_count == 0:
+		_sync_river_visibility()
 	_move_serial += 1
 	if _pair_count == 0:
-		_lines.mesh = null
-		_lines_hash = 0
+		_clear_line_chunks()
 		return
 	var band: int = view.zoom_band()
 	_lines_band = band
-	if band == int(out.get("band", -1)):
-		var lhash: int = int(out.get("line_hash", 0))
-		if lhash != 0 and lhash == _lines_hash and _lines.mesh != null:
-			return
-		_lines_hash = lhash
-		var arrays: Array = out.get("line_arrays", [])
-		if not arrays.is_empty():
-			var mesh := ArrayMesh.new()
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-			_lines.mesh = mesh
-		else:
-			_lines.mesh = null
+	var lc: Dictionary = out.get("line_chunks", {}) if band == int(out.get("band", -1)) \
+		else main.sim.build_trade_line_chunks(band, view._planet_km(), _chunk_hashes)
+	var dirty: Array = lc.get("dirty", [])
+	if paused:
+		_pending_line_chunks.clear()
+		for entry in dirty:
+			_apply_chunk_entry(entry)
 	else:
-		_lines_hash = 0
-		_rebuild_lines(band, view._planet_km())
+		_pending_line_chunks = dirty
+
+
+func _drain_uploads() -> void:
+	var t0 := Time.get_ticks_usec()
+	if _pending_docks:
+		_pending_docks = false
+		main.sim.commit_trade_view_step(
+			_river_landings.multimesh, _river_landings_lod1.multimesh,
+			_river_transfers.multimesh, _river_transfers_lod1.multimesh, 2)
+		_sync_river_visibility()
+		if Time.get_ticks_usec() - t0 >= TRADE_UPLOAD_US:
+			return
+	if _pending_cargo:
+		_pending_cargo = false
+		main.sim.commit_trade_view_step(
+			_river_landings.multimesh, _river_landings_lod1.multimesh,
+			_river_transfers.multimesh, _river_transfers_lod1.multimesh, 4)
+		_sync_river_visibility()
+		if Time.get_ticks_usec() - t0 >= TRADE_UPLOAD_US:
+			return
+	if not _pending_line_chunks.is_empty():
+		var entry: Array = _pending_line_chunks.pop_front()
+		_apply_chunk_entry(entry)
 
 
 func _rebuild_lines(band: int, planet_km: float) -> void:
-	_set_lines(main.sim.build_trade_line_arrays(band, planet_km))
-
-
-func _set_lines(arrays: Array) -> void:
-	if arrays.is_empty():
-		_lines.mesh = null
-		return
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_lines.mesh = mesh
+	var lc: Dictionary = main.sim.build_trade_line_chunks(band, planet_km, _chunk_hashes)
+	var dirty: Array = lc.get("dirty", [])
+	if bool(main.state.get("paused", false)):
+		_pending_line_chunks.clear()
+		for entry in dirty:
+			_apply_chunk_entry(entry)
+	else:
+		_pending_line_chunks = dirty
 
 
 func _check_river_passage() -> void:
@@ -541,6 +620,9 @@ func _process(delta: float) -> void:
 		var out := _task_out
 		_task_out = {}
 		_apply_fetch(out)
+		t0 = main._prof("trade_apply", t0)
+	if _pending_docks or _pending_cargo or not _pending_line_chunks.is_empty():
+		_drain_uploads()
 		t0 = main._prof("trade_apply", t0)
 	_move(delta)
 	main._prof("trade_frame", t0)

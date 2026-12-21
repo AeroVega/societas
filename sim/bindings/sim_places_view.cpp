@@ -2220,6 +2220,235 @@ Array SimCore::merge_road_meshes(const Array &geos, const PackedVector3Array &of
     return out;
 }
 
+void SimCore::sync_place_chunk_index(const PackedInt32Array &key_tier_bits, const PackedInt32Array &chunk_ids,
+                                     const PackedVector3Array &centres, const PackedFloat32Array &radii,
+                                     const PackedInt32Array &tier_masks, const PackedByteArray &flags,
+                                     const PackedInt32Array &chunk_key_starts, const PackedInt32Array &chunk_keys) {
+    PlaceBandIndex &pb = place_bands_;
+    const int32_t kcount = static_cast<int32_t>(key_tier_bits.size());
+    if (kcount != pb.key_count) {
+        pb.key_count = kcount;
+        pb.key_tier_bit.assign(key_tier_bits.ptr(), key_tier_bits.ptr() + kcount);
+        pb.prev_mid_sig.assign(static_cast<size_t>(kcount), 0ull);
+        pb.prev_near_sig.assign(static_cast<size_t>(kcount), 0ull);
+        pb.mid_buckets.resize(static_cast<size_t>(kcount));
+        pb.near_buckets.resize(static_cast<size_t>(kcount));
+    } else if (kcount > 0) {
+        std::memcpy(pb.key_tier_bit.data(), key_tier_bits.ptr(), static_cast<size_t>(kcount) * sizeof(int32_t));
+    }
+    const int64_t n = std::min<int64_t>({chunk_ids.size(), centres.size(), radii.size(), tier_masks.size(), flags.size()});
+    pb.chunk_ids.assign(chunk_ids.ptr(), chunk_ids.ptr() + n);
+    pb.centres.assign(centres.ptr(), centres.ptr() + n);
+    pb.radii.assign(radii.ptr(), radii.ptr() + n);
+    pb.tier_masks.assign(tier_masks.ptr(), tier_masks.ptr() + n);
+    pb.flags.assign(flags.ptr(), flags.ptr() + n);
+    pb.chunk_key_starts.assign(chunk_key_starts.ptr(), chunk_key_starts.ptr() + chunk_key_starts.size());
+    pb.chunk_keys.assign(chunk_keys.ptr(), chunk_keys.ptr() + chunk_keys.size());
+}
+
+void SimCore::reset_place_band_sigs(bool clear_all) {
+    PlaceBandIndex &pb = place_bands_;
+    std::fill(pb.prev_mid_sig.begin(), pb.prev_mid_sig.end(), 0ull);
+    std::fill(pb.prev_near_sig.begin(), pb.prev_near_sig.end(), 0ull);
+    if (clear_all) {
+        pb.chunk_ids.clear();
+        pb.centres.clear();
+        pb.radii.clear();
+        pb.tier_masks.clear();
+        pb.flags.clear();
+        pb.chunk_key_starts.clear();
+        pb.chunk_keys.clear();
+        pb.prev_mid.clear();
+        pb.prev_near.clear();
+    }
+}
+
+Dictionary SimCore::assign_place_bands(const Array &planes, const Vector3 &eye, double turn_margin, double planet_km,
+                                       const PackedFloat32Array &limits_km, const PackedFloat32Array &lod0_in_km,
+                                       const PackedFloat32Array &lod0_out_km, const PackedFloat32Array &lod1_min_km,
+                                       double near_road_km, bool force, bool initial) {
+    Dictionary out;
+    PlaceBandIndex &pb = place_bands_;
+    const size_t n = pb.chunk_ids.size();
+    const int64_t tcount = std::min<int64_t>({limits_km.size(), lod0_in_km.size(), lod0_out_km.size(), lod1_min_km.size()});
+    std::vector<Plane> ps;
+    ps.reserve(static_cast<size_t>(planes.size()));
+    for (int64_t k = 0; k < planes.size(); ++k) {
+        if (planes[k].get_type() == Variant::PLANE) ps.push_back(planes[k]);
+    }
+
+    const float *lim = limits_km.ptr();
+    const float *in_lim = lod0_in_km.ptr();
+    const float *out_lim = lod0_out_km.ptr();
+    const float *min_lim = lod1_min_km.ptr();
+    float max_lim_km = 0.0f;
+    for (int64_t t = 0; t < tcount; ++t) max_lim_km = std::max(max_lim_km, lim[t]);
+
+    std::unordered_map<int32_t, int32_t> mid_map;
+    std::unordered_map<int32_t, int32_t> near_map;
+    mid_map.reserve(256);
+    near_map.reserve(256);
+    std::vector<std::pair<int32_t, int32_t>> mid_list;
+    std::vector<std::pair<int32_t, int32_t>> near_list;
+    std::vector<int32_t> road_indices;
+    mid_list.reserve(256);
+    near_list.reserve(256);
+    road_indices.reserve(128);
+
+    double min_town_d = std::numeric_limits<double>::infinity();
+    double min_road_d = std::numeric_limits<double>::infinity();
+
+    for (size_t i = 0; i < n; ++i) {
+        const int32_t avail = pb.tier_masks[i];
+        if (avail == 0) continue;
+        const Vector3 &c = pb.centres[i];
+        const double r = static_cast<double>(pb.radii[i]);
+        const double dist = eye.distance_to(c);
+        const double near_km = std::max(0.0, dist - r) * planet_km;
+        if (near_km > static_cast<double>(max_lim_km)) continue;
+        int32_t mask = 0;
+        for (int64_t t = 0; t < tcount; ++t) {
+            if ((avail & (1 << t)) && near_km <= static_cast<double>(lim[t])) mask |= (1 << t);
+        }
+        if (mask == 0) continue;
+        const double margin = r + dist * turn_margin;
+        bool inside = true;
+        for (const Plane &pl : ps) {
+            if (pl.distance_to(c) > margin) {
+                inside = false;
+                break;
+            }
+        }
+        if (!inside) continue;
+
+        const uint8_t fl = pb.flags[i];
+        if ((fl & 2u) != 0 && near_km <= near_road_km) {
+            road_indices.push_back(static_cast<int32_t>(i));
+        }
+        if ((fl & 1u) != 0) {
+            if (near_km < min_road_d) min_road_d = near_km;
+        } else {
+            if (near_km < min_town_d) min_town_d = near_km;
+        }
+
+        const int32_t id = pb.chunk_ids[i];
+        const bool was_near = pb.prev_near.find(id) != pb.prev_near.end();
+        const double ch_diam_km = r * 2.0 * planet_km;
+        int32_t near_mask = 0;
+        int32_t mid_mask = 0;
+        for (int64_t t = 0; t < tcount; ++t) {
+            const int32_t bit = 1 << t;
+            if ((mask & bit) == 0) continue;
+            if (near_km <= static_cast<double>(was_near ? out_lim[t] : in_lim[t])) near_mask |= bit;
+            if (near_km + ch_diam_km >= static_cast<double>(min_lim[t])) mid_mask |= bit;
+        }
+        if (mid_mask != 0) {
+            mid_map.emplace(id, mid_mask);
+            mid_list.emplace_back(static_cast<int32_t>(i), mid_mask);
+        }
+        if (near_mask != 0) {
+            near_map.emplace(id, near_mask);
+            near_list.emplace_back(static_cast<int32_t>(i), near_mask);
+        }
+    }
+
+    const bool mid_changed = force || initial || (mid_map != pb.prev_mid);
+    const bool near_changed = force || initial || (near_map != pb.prev_near);
+
+    out["min_town_d"] = min_town_d;
+    out["min_road_d"] = min_road_d;
+    out["mid_changed"] = mid_changed;
+    out["near_changed"] = near_changed;
+    if (!mid_changed && !near_changed) {
+        return out;
+    }
+
+    if (mid_changed) pb.prev_mid = std::move(mid_map);
+    if (near_changed) pb.prev_near = std::move(near_map);
+
+    if (initial) {
+        std::fill(pb.prev_mid_sig.begin(), pb.prev_mid_sig.end(), 0ull);
+        std::fill(pb.prev_near_sig.begin(), pb.prev_near_sig.end(), 0ull);
+    }
+
+    const size_t kc = static_cast<size_t>(pb.key_count);
+    const size_t n_starts = pb.chunk_key_starts.size();
+    const size_t n_ckeys = pb.chunk_keys.size();
+
+    auto build_dirty = [&](const std::vector<std::pair<int32_t, int32_t>> &list,
+                           std::vector<std::vector<int32_t>> &buckets,
+                           std::vector<uint64_t> &prev_sigs,
+                           PackedInt32Array &dirty_keys_out,
+                           Array &dirty_chunks_out) {
+        for (size_t k = 0; k < kc; ++k) buckets[k].clear();
+        for (const auto &entry : list) {
+            const size_t ci = static_cast<size_t>(entry.first);
+            const int32_t mask = entry.second;
+            if (ci + 1 >= n_starts) continue;
+            const int32_t kb = pb.chunk_key_starts[ci];
+            const int32_t ke = pb.chunk_key_starts[ci + 1];
+            for (int32_t p = kb; p < ke && static_cast<size_t>(p) < n_ckeys; ++p) {
+                const int32_t kid = pb.chunk_keys[static_cast<size_t>(p)];
+                if (kid < 0 || static_cast<size_t>(kid) >= kc) continue;
+                if ((mask & pb.key_tier_bit[static_cast<size_t>(kid)]) == 0) continue;
+                buckets[static_cast<size_t>(kid)].push_back(entry.first);
+            }
+        }
+        std::vector<int32_t> dkeys;
+        dkeys.reserve(64);
+        for (size_t k = 0; k < kc; ++k) {
+            const auto &b = buckets[k];
+            uint64_t sig = 1ull;  // sentinel for empty list (distinct from 0 = never-uploaded)
+            if (!b.empty()) {
+                uint64_t h = static_cast<uint64_t>(pb.chunk_ids[static_cast<size_t>(b[0])]) * 1000003ull;
+                for (size_t j = 1; j < b.size(); ++j) {
+                    h = h * 31ull + static_cast<uint64_t>(pb.chunk_ids[static_cast<size_t>(b[j])]);
+                }
+                sig = (h ^ (static_cast<uint64_t>(b.size()) << 40)) | 2ull;
+            }
+            if (sig == prev_sigs[k]) continue;
+            prev_sigs[k] = sig;
+            dkeys.push_back(static_cast<int32_t>(k));
+            PackedInt32Array arr;
+            arr.resize(static_cast<int64_t>(b.size()));
+            if (!b.empty()) std::memcpy(arr.ptrw(), b.data(), b.size() * sizeof(int32_t));
+            dirty_chunks_out.push_back(arr);
+        }
+        dirty_keys_out.resize(static_cast<int64_t>(dkeys.size()));
+        if (!dkeys.empty()) std::memcpy(dirty_keys_out.ptrw(), dkeys.data(), dkeys.size() * sizeof(int32_t));
+    };
+
+    if (mid_changed) {
+        PackedInt32Array dmk;
+        Array dmc;
+        build_dirty(mid_list, pb.mid_buckets, pb.prev_mid_sig, dmk, dmc);
+        out["dirty_mid_keys"] = dmk;
+        out["dirty_mid_chunks"] = dmc;
+        PackedInt32Array ridx;
+        ridx.resize(static_cast<int64_t>(road_indices.size()));
+        if (!road_indices.empty()) std::memcpy(ridx.ptrw(), road_indices.data(), road_indices.size() * sizeof(int32_t));
+        out["road_indices"] = ridx;
+        PackedInt32Array mids;
+        mids.resize(static_cast<int64_t>(mid_list.size()));
+        int32_t *mw = mids.ptrw();
+        for (size_t i = 0; i < mid_list.size(); ++i) mw[i] = pb.chunk_ids[static_cast<size_t>(mid_list[i].first)];
+        out["mid_ids"] = mids;
+    }
+    if (near_changed) {
+        PackedInt32Array dnk;
+        Array dnc;
+        build_dirty(near_list, pb.near_buckets, pb.prev_near_sig, dnk, dnc);
+        out["dirty_near_keys"] = dnk;
+        out["dirty_near_chunks"] = dnc;
+        PackedInt32Array nids;
+        nids.resize(static_cast<int64_t>(near_list.size()));
+        int32_t *nw = nids.ptrw();
+        for (size_t i = 0; i < near_list.size(); ++i) nw[i] = pb.chunk_ids[static_cast<size_t>(near_list[i].first)];
+        out["near_ids"] = nids;
+    }
+    return out;
+}
+
 namespace {
 
 inline uint32_t glyph_hash(int64_t a, int64_t b, int64_t c) {
