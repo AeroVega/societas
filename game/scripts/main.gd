@@ -176,6 +176,9 @@ const POWER_NAMES := ["Raise a spring", "Open a pass", "Plague", "Blight", "Let 
 var pass_open := true
 var spread_plant := true  # Living Resources: a wild plant (true) or a wild herd
 const SHAPE_STEPS := [25.0, 50.0, 100.0, 200.0]
+# Sandbox's broad brush: deeper strokes reach more rings (land_tools.h kBroadRings).
+const BROAD_STEPS := [25.0, 50.0, 100.0, 200.0, 300.0, 500.0, 800.0, 1000.0]
+const BROAD_RINGS := [0, 0, 0, 0, 1, 2, 3, 4]
 var shape_raise := true
 var shape_step := 100.0
 var weather_tool := -1
@@ -505,6 +508,12 @@ func set_params(params: Dictionary) -> void:
 
 
 func set_speed(index: int) -> void:
+	if jumping():
+		if ui:
+			ui.flash("A generation is passing. Pause to stop it where it is.")
+		return
+	if locked() and index > max_speed_index() and play_mode() == MODE_CHRONICLES and ui:
+		ui.flash("Chronicles runs up to a year a second. A longer jump is earned: see Generations.")
 	sim.set_speed(clampi(index, 0, max_speed_index()))
 
 
@@ -551,6 +560,10 @@ func set_paused(paused: bool) -> void:
 
 
 func toggle_pause() -> void:
+	# A generation passing keeps the clock until it ends; the pause key stops it where it is.
+	if jumping():
+		stop_generation_jump()
+		return
 	if state.get("paused", false) and ui:
 		ui.hide_interrupt()
 	set_paused(not state.get("paused", false))
@@ -649,6 +662,13 @@ func begin_age_of_life() -> void:
 	_film_on_commit = true
 
 
+# Sandbox and Chronicles: the moment the people emerged, before the player chose how to go on.
+# Loaded, it offers the choice again, so the same world can be played either way.
+func save_emergence() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
+	sim.save_to_file(Game.slot_absolute_path(Game.EMERGENCE_SLOT), "The first tool users", Game.now_text(), "")
+
+
 func has_before_life_save() -> bool:
 	return FileAccess.file_exists(Game.slot_path(Game.BEFORE_LIFE_SLOT))
 
@@ -695,6 +715,18 @@ func _sync_era() -> void:
 		film.play(state)
 	elif was == -1 and ui:
 		ui.on_part2_started()
+		_offer_mode_after_load.call_deferred()
+
+
+# A game opened in Part 2: the emergence save asks for the name and the mode again; a game saved
+# before the modes is offered the choice (it keeps its old rules until then).
+func _offer_mode_after_load() -> void:
+	if not locked() or name_dialog.is_open or (film and film.playing):
+		return
+	if String(state.get("species", {}).get("name", "")) == "":
+		name_dialog.open()
+	elif int(state.get("society", {}).get("mode", 0)) == MODE_CLASSIC:
+		name_dialog.open_mode_choice()
 
 
 func _on_film_finished() -> void:
@@ -746,6 +778,12 @@ func toggle_region_view() -> void:
 		rig.fly_to(rig.target, PLANET_DIST)
 	else:
 		come_down(false)
+
+
+# Sandbox and Chronicles (sim/modes.h PlayMode).
+const MODE_SANDBOX := 1
+const MODE_CHRONICLES := 2
+const MODE_CLASSIC := 3
 
 
 const PLANET_DIST := 0.75   # the planet view G flies out to (globe radii above the ground)
@@ -842,6 +880,8 @@ static func weather_rule(tool: int) -> Dictionary:
 
 
 func tool_cost(tool: int) -> float:
+	if free_play():
+		return 0.0
 	var rules: Dictionary = SimCore.society_rules()
 	if tool == RIVER_TOOL:
 		return float(rules["river"]["cost"])
@@ -897,8 +937,9 @@ static func tool_name(tool: int) -> String:
 # Sprint 10: the land brush's direction (X) and depth ([ and ]).
 func set_shape(raise: bool, step_m: float) -> void:
 	shape_raise = raise
-	shape_step = clampf(step_m, SHAPE_STEPS[0], SHAPE_STEPS[-1])
-	sim.set_shape_preview(shape_raise, shape_step)
+	var steps := shape_steps()
+	shape_step = clampf(step_m, steps[0], steps[-1])
+	sim.set_shape_preview(shape_raise, shape_step, shape_rings())
 	_preview_tool_sent = -2  # the preview again, now
 	if ui:
 		ui.on_rain_changed()
@@ -927,10 +968,58 @@ func set_spread_plant(plant: bool) -> void:
 
 
 func shape_step_by(delta: int) -> void:
-	var i := SHAPE_STEPS.find(shape_step)
+	var steps := shape_steps()
+	var i := steps.find(shape_step)
 	if i < 0:
 		i = 2
-	set_shape(shape_raise, SHAPE_STEPS[clampi(i + delta, 0, SHAPE_STEPS.size() - 1)])
+	set_shape(shape_raise, steps[clampi(i + delta, 0, steps.size() - 1)])
+
+
+func shape_steps() -> Array:
+	return BROAD_STEPS if mode_rules().get("broad_land", false) else SHAPE_STEPS
+
+
+# Sandbox: how many rings beyond the first a stroke of this depth reaches.
+func shape_rings() -> int:
+	if not mode_rules().get("broad_land", false):
+		return 0
+	var i := BROAD_STEPS.find(shape_step)
+	return BROAD_RINGS[i] if i >= 0 else 0
+
+
+# --- Sandbox and Chronicles -------------------------------------------------------------------
+
+# The rules of the mode the world is played in (the core enforces them; the interface follows).
+func mode_rules() -> Dictionary:
+	return state.get("society", {}).get("rules", {})
+
+
+func play_mode() -> int:
+	return int(state.get("society", {}).get("mode", 0))
+
+
+# Sandbox: nothing is paid for, so nothing is out of reach for want of Mana or Acumen.
+func free_play() -> bool:
+	return locked() and not bool(mode_rules().get("pays", true))
+
+
+func jumping() -> bool:
+	return bool(state.get("society", {}).get("jump", {}).get("running", false))
+
+
+func take_generation_jump() -> void:
+	var j: Dictionary = state.get("society", {}).get("jump", {})
+	if not j.get("can", false):
+		if ui:
+			ui.flash(String(j.get("why", "")) if String(j.get("why", "")) != "" else String(j.get("qualification", "")))
+		return
+	set_tool(-1)
+	sim.generation_jump(true)
+
+
+func stop_generation_jump() -> void:
+	if jumping():
+		sim.generation_jump(false)
 
 
 # Turns the view to a place where the people live (a problem, a record
@@ -1010,7 +1099,7 @@ func set_wind_turn(turn: int) -> void:
 	if not is_weather(weather_tool) or turn < -1 or turn > 1:
 		return
 	var rules: Dictionary = SimCore.society_rules()
-	if turn != 0 and state.society.mana < rules.tools[WEATHER_SLOTS[weather_tool]].cost + rules.turn_cost:
+	if turn != 0 and not free_play() and state.society.mana < rules.tools[WEATHER_SLOTS[weather_tool]].cost + rules.turn_cost:
 		ui.flash("Turning the wind costs %d extra mana" % rules.turn_cost)
 		return
 	wind_turn = turn
@@ -1032,7 +1121,7 @@ func set_tool(tool: int) -> void:
 		tool = -1
 	weather_tool = tool
 	if tool == SHAPE_TOOL:
-		sim.set_shape_preview(shape_raise, shape_step)
+		sim.set_shape_preview(shape_raise, shape_step, shape_rings())
 	elif tool == PASS_TOOL:
 		sim.set_shape_preview(pass_open, shape_step)  # the core's preview reads "raise" as open
 	elif tool == SPREAD_TOOL:
@@ -1161,7 +1250,7 @@ func _cast_tool(screen_pos: Vector2) -> void:
 			if ui:
 				ui.flash("Not enough mana: this stroke costs %d" % int(ceil(float(sp.get("cost", 0.0)))))
 			return
-		sim.shape_land(dir, shape_raise, shape_step)
+		sim.shape_land(dir, shape_raise, shape_step, shape_rings())
 		return
 	if tool == REVEAL_TOOL:
 		var vp: Dictionary = state.get("reveal_preview", {})
@@ -2410,7 +2499,7 @@ func do_action(id: String) -> void:
 		"pause":
 			toggle_pause()
 		"speed_up":
-			set_speed(mini(int(state.get("speed_index", 1 if locked() else 3)) + 1, max_speed_index()))
+			set_speed(int(state.get("speed_index", 1 if locked() else 3)) + 1)
 		"speed_down":
 			set_speed(maxi(int(state.get("speed_index", 1 if locked() else 3)) - 1, 0))
 		"run_to_event":

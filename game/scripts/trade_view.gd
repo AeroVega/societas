@@ -728,6 +728,10 @@ func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
 			if not gd.is_empty():
 				groups[gid] = gd
 	var tip := route_info(p, groups, so)
+	# Sandbox and Chronicles: the pinned route opens from both ends (Part2Hud.pin_route).
+	tip["pair_a"] = int(p["a"])
+	tip["pair_b"] = int(p["b"])
+	tip["pair_points"] = p.get("points", PackedVector3Array())
 	if so.get("trade_lens", false):
 		var manifests: Array[Dictionary] = []
 		for r in p.get("routes", []):

@@ -221,6 +221,7 @@ void raided(Ctx &x, Group &target, int32_t raider, double killed);
 void after_war(Ctx &x, Contact &c);
 
 // Powers That Grow (powers.cpp).
+void season_play(Ctx &x);  // Sandbox and Chronicles: interventions judged, resource edits told (modes.cpp)
 void season_powers(Ctx &x, bool harvest);  // towns, cities and new lands each season; the income at the harvest; what springs and passes did
 void seasonal_outbreaks(Ctx &x);           // plague and blight: the toll, the spread, the end
 double plague_crowding(const Group &g);    // how hard a plague strikes a place, relative to a village

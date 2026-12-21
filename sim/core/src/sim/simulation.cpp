@@ -461,9 +461,41 @@ bool Simulation::canonical(Command &c) const {
                 break;
         }
     }
+    // A generation passing: the clock is the jump's until it ends or is stopped.
+    if (society_.play.jump.running()) {
+        switch (c.type) {
+            case CommandType::SetSpeed:
+            case CommandType::SetPaused:
+            case CommandType::RunToEvent:
+            case CommandType::NextSeason:
+            case CommandType::FlameYear:
+            case CommandType::ChooseMode:
+                return false;
+            default:
+                break;
+        }
+    }
     switch (c.type) {
         case CommandType::SetSpeed:
             c.speed_index = std::clamp(c.speed_index, 0, max_speed_index());
+            break;
+        case CommandType::ChooseMode:
+            // Once, when societies emerge (or on a game saved before the modes): never back and forth.
+            if (!locked() || society_.rules().chosen || (c.act != static_cast<int32_t>(PlayMode::Sandbox) &&
+                                                         c.act != static_cast<int32_t>(PlayMode::Chronicles)))
+                return false;
+            break;
+        case CommandType::EditResource:
+            if (!locked() || !society_world_.ready() || c.act < 0 || c.act > static_cast<int32_t>(ResourceKind::Stock) ||
+                !(length(c.brush.center) >= 1e-9) || c.brush.radius_km < 0.0 || c.brush.radius_km > resources::kMaxRings ||
+                c.text.size() > 12)
+                return false;
+            c.brush.center = normalize(c.brush.center);
+            c.brush.radius_km = std::floor(c.brush.radius_km);
+            break;
+        case CommandType::GenerationJump:
+            if (!locked() || (c.act != 0 && c.act != 1)) return false;
+            if (c.act == 0 ? !society_.play.jump.running() : (!can_jump(society_) || society_.flame.active())) return false;
             break;
         case CommandType::SetAttention:
             if (!valid_attention(c.act)) c.act = std::clamp<int32_t>(c.act, 0, kLastAttention);
@@ -585,6 +617,7 @@ void Simulation::apply(const Command &raw) {
     const bool prev_run_to_event = society_.run_to_event;
     const double prior_mana = society_.mana;
     const int prior_acumen = society_.acumen;
+    const int32_t prior_record = society_.next_record;
     log_.push_back({tick_, command});
     switch (command.type) {
         case CommandType::Commit:
@@ -682,7 +715,9 @@ void Simulation::apply(const Command &raw) {
                 rename(static_cast<NameKind>(command.act), command.speed_index, command.brush.center, command.text);
             break;
         case CommandType::ShapeLand:
-            shape_land(command.brush.center, command.brush.kind != BrushKind::Lower, command.brush.strength);
+            // Older logs carry a brush's radius here; only Sandbox reads it, as rings.
+            shape_land(command.brush.center, command.brush.kind != BrushKind::Lower, command.brush.strength,
+                       std::clamp(static_cast<int>(command.brush.radius_km), 0, ground::kBroadRings));
             break;
         case CommandType::RevealSalt:
             reveal_salt(command.brush.center);
@@ -733,6 +768,37 @@ void Simulation::apply(const Command &raw) {
         case CommandType::ObserveChallenge:
             society_.challenges.observed_cell = command.act;
             return;  // no gameplay or view state changes until an event is observed
+        case CommandType::ChooseMode:
+            society_.mode = static_cast<PlayMode>(command.act);
+            speed_index_ = std::min(speed_index_, max_speed_index());
+            bump_eon_serial();
+            break;
+        case CommandType::EditResource: {
+            int group = -1;
+            if (!command.text.empty()) group = std::atoi(command.text.c_str());
+            const ResourcePlan plan = societas::plan_resource(
+                society_, society_world_, static_cast<ResourceKind>(command.act), command.speed_index, command.flag,
+                command.brush.center, static_cast<int>(command.brush.radius_km), command.brush.strength, group, era_years_);
+            // The rules hold where the edit is made, whatever the interface offered: an edit the
+            // mode refuses, or one not paid for, changes nothing and is not kept in the log.
+            if (!plan.valid || !plan.affordable || !societas::edit_resource(society_, society_world_, plan, era_years_)) {
+                log_.pop_back();
+                return;
+            }
+            sources_changed();
+            break;
+        }
+        case CommandType::GenerationJump:
+            if (command.act == 1) {
+                begin_jump(society_, society_world_, era_years_, modes::kJumpYears);
+                society_.run_to_event = false;
+                speed_index_ = society::kLastSpeedIndex;
+                paused_ = false;
+                bump_eon_serial();
+            } else {
+                finish_jump();
+            }
+            break;
         case CommandType::Promise:
             society_.begin_promise(command.act, era_years_);
             bump_eon_serial();
@@ -745,7 +811,7 @@ void Simulation::apply(const Command &raw) {
         case CommandType::RunToEvent:
             if (!locked()) break;
             society_.run_to_event = true;
-            speed_index_ = society::kLastSpeedIndex;
+            speed_index_ = max_speed_index();  // Chronicles: no faster than a year a second
             paused_ = false;
             break;
         case CommandType::SetParams: {
@@ -834,6 +900,30 @@ void Simulation::apply(const Command &raw) {
             break;
     }
     if (society_.mana < prior_mana || society_.acumen < prior_acumen) society_.challenges.note_spending();
+    // Sandbox and Chronicles: an act on the world is followed for two years, to see whether it held.
+    switch (command.type) {
+        case CommandType::Rain:
+        case CommandType::ClearSkies:
+        case CommandType::Climate:
+        case CommandType::MoveRiver:
+        case CommandType::ShapeLand:
+        case CommandType::RevealSalt:
+        case CommandType::EaseGround:
+        case CommandType::Power:
+        case CommandType::Inspire:
+        case CommandType::PeaceCouncil:
+        case CommandType::EditResource:
+            for (int32_t id = prior_record; id < society_.next_record; ++id) {
+                const RecordEntry *e = society_.entry(id);
+                if (e && e->has_place) {
+                    follow_intervention(society_, society_world_, id, era_years_);
+                    break;
+                }
+            }
+            break;
+        default:
+            break;
+    }
     if (locked() &&
         ((command.type != CommandType::SetSpeed && command.type != CommandType::SetPaused &&
           command.type != CommandType::SetEarthUnits && command.type != CommandType::SetDeveloperMode) ||
@@ -887,9 +977,53 @@ void Simulation::step_part2() {
     auto t0 = Clock::now();
     show_season();
     layer_times_.climate_ms = ms_since(t0);
+    if (society_.play.jump.running()) {
+        // A generation passing: the real simulation at the top speed, never past the jump's end.
+        const double end = society_.play.jump.to_years;
+        advance_to(std::min(end, era_years_ + tick_dt_years()));
+        if (era_years_ >= end - 1e-9 || society_.groups.empty()) finish_jump();
+        return;
+    }
     if (paused_) return;
     // The era clock in planet years; the planet's age follows from it.
     advance_to(era_years_ + tick_dt_years());
+}
+
+void Simulation::finish_jump() {
+    if (!society_.play.jump.running()) return;
+    end_jump(society_, society_world_, era_years_);
+    // Back to ordinary time, stopped, so the player can look at what changed.
+    speed_index_ = std::min(society::kDefaultSpeed, max_speed_index());
+    paused_ = true;
+    society_.run_to_event = false;
+    bump_eon_serial();
+    bump_society_serial();
+}
+
+void Simulation::sources_changed() {
+    society_world_.set_sources(source_edits(society_));
+    living::sync_living(society_, society_world_, era_years_);  // the editor's wild kinds
+    refresh_outlooks(society_, society_world_, species_, era_years_);
+    society_view_ = SocietyView{};
+    bump_eon_serial();
+}
+
+RouteStory Simulation::route_story(int a, int b) {
+    if (!locked() || !society_world_.ready()) return RouteStory{};
+    return societas::route_story(society_, society_world_, a, b, era_years_);
+}
+
+ResourceSite Simulation::resource_site(const Vec3 &where, int rings) {
+    if (!locked() || !society_world_.ready() || !(length(where) >= 1e-9)) return ResourceSite{};
+    return societas::resource_site(society_, society_world_, normalize(where), rings, era_years_);
+}
+
+ResourcePlan Simulation::plan_resource(int kind, int good, bool add, const Vec3 &where, int rings, double amount, int group) {
+    if (!locked() || !society_world_.ready() || kind < 0 || kind > static_cast<int>(ResourceKind::Stock) ||
+        !(length(where) >= 1e-9))
+        return ResourcePlan{};
+    return societas::plan_resource(society_, society_world_, static_cast<ResourceKind>(kind), good, add, normalize(where),
+                                   std::clamp(rings, 0, resources::kMaxRings), amount, group, era_years_);
 }
 
 void Simulation::advance_to(double years) {
@@ -1322,7 +1456,8 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         // Version 33 on main used command 33 for following ledger entries.
         // Version 34 reserves it for Power and assigns Follow command 34.
         if (version == 33 && rc.command.type == CommandType::Power) rc.command.type = CommandType::Follow;
-        if ((version < 48 && rc.command.type == CommandType::Inspire && rc.command.speed_index >= Society::OrchardKeeper) ||
+        if ((version < 50 && rc.command.type > CommandType::ObserveChallenge) ||
+            (version < 48 && rc.command.type == CommandType::Inspire && rc.command.speed_index >= Society::OrchardKeeper) ||
             (version < 47 && (rc.command.type == CommandType::ObserveChallenge ||
                               (rc.command.type == CommandType::Inspire && rc.command.speed_index >= Society::FloodStair))) ||
             (version < 46 && rc.command.type == CommandType::Inspire && rc.command.speed_index >= Society::HarvestFeast) ||
@@ -1366,6 +1501,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     time_years_ = time;
     era_years_ = era == 0 ? 0.0 : era_years;
     speed_index_ = std::max(0, std::min(era != 0 ? society::kLastSpeedIndex : kSpeedCount - 1, static_cast<int>(speed)));
+    // (Chronicles' cap on the speed is applied below, once the society is in place.)
     earth_units_ = false;  // a view setting: the view sends it again
     paused_ = paused != 0;
     atmosphere_last_ = atmo_last;
@@ -1387,6 +1523,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     glacial_kind_ = glacial_from_ = glacial_to_ = glacial_shelf_ = -1;
     species_ = std::move(species);
     society_ = std::move(society);
+    if (version < 50 && species_.name.empty()) society_.mode = PlayMode::Unchosen;  // the choice comes with the name
     normal_temp_ = std::move(normal_temp);
     normal_rain_ = std::move(normal_rain);
     tectonics_ = std::move(plates);
@@ -1404,6 +1541,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         build_society_world();
         name_places(society_, config_.seed);  // a game from before the names: every place gets its own
         if (version < 44) society_.challenges.refresh(society_, society_world_);
+        speed_index_ = std::min(speed_index_, max_speed_index());
     }
     bump_eon_serial();
     bump_society_serial();
@@ -1839,6 +1977,7 @@ void Simulation::build_society_world() {
     society_world_.set_ground(ground_, society_.ground_marks);
     society_world_.set_overburden(society_);
     society_world_.set_names(society_.names);
+    society_world_.set_sources(source_edits(society_));  // the resource editor's forests, deposits, salt and fish
     {
         // Capabilities You Can See: the roads peoples built speed travel over their cells.
         std::vector<int32_t> roads;
@@ -1968,9 +2107,9 @@ void Simulation::move_river(const Vec3 &where) {
     bump_eon_serial();
 }
 
-ShapePlan Simulation::plan_shape(const Vec3 &where, bool raise, double step_m) {
+ShapePlan Simulation::plan_shape(const Vec3 &where, bool raise, double step_m, int rings) {
     if (!locked() || !society_world_.ready()) return ShapePlan{};
-    return societas::plan_shape(society_, society_world_, normalize(where), raise, step_m);
+    return societas::plan_shape(society_, society_world_, normalize(where), raise, step_m, rings);
 }
 
 std::vector<int32_t> Simulation::settlement_levels() {
@@ -2014,9 +2153,9 @@ RevealPlan Simulation::plan_reveal(const Vec3 &where) {
 
 // Sprint 10: the land brush. The plan is worked out again here, so what is
 // paid for is what the land allows now, not what a preview saw.
-void Simulation::shape_land(const Vec3 &where, bool raise, double step_m) {
+void Simulation::shape_land(const Vec3 &where, bool raise, double step_m, int rings) {
     if (!locked() || !society_world_.ready()) return;
-    const ShapePlan plan = societas::plan_shape(society_, society_world_, normalize(where), raise, step_m);
+    const ShapePlan plan = societas::plan_shape(society_, society_world_, normalize(where), raise, step_m, rings);
     const std::vector<float> flow_before = society_world_.drainage().flow_km3;
     // Owner's decision 2: the rain follows the new ground. The slopes the
     // change can touch are its districts and their neighbours.
@@ -2324,7 +2463,18 @@ void Simulation::update_society() {
     const double known = society_.known_km;
     const int32_t known_cells = society_.known_count;
     const int64_t season = society_.season;
-    const ClockRequest req = advance_society(society_, society_world_, species_, era_years_);
+    ClockRequest req = advance_society(society_, society_world_, species_, era_years_);
+    if (society_.play.jump.running()) {
+        // The jump does not stop for news: the seasons a pause held back run now, and the
+        // report tells what happened.
+        int guard = 0;
+        while (era_years_ >= society_.season_end_years() && guard++ < 64) {
+            const ClockRequest more = advance_society(society_, society_world_, species_, era_years_);
+            req.slow = req.slow || more.slow;
+        }
+        req.pause = false;
+        req.slow = false;
+    }
     if (req.pause) {
         paused_ = true;
         // The society stopped at the season that asked; a fast tick may have

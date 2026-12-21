@@ -57,6 +57,11 @@ constexpr size_t kMaxEdits = 400;       // strokes kept (the record of each)
 constexpr double kKm2MPerMana = 40000.0;  // ground moved (km2 times m) a mana buys
 constexpr double kLapseCPerM = 0.0065;  // a district's normal warmth follows its height (6.5 C a km)
 constexpr double kTraceYears = 300.0;   // a route through, or a village on, changed ground this long after is traced back
+// Sandbox's broad brush (sim/modes.h, ModeRules::broad_land): more rings, kilometres, no cap on the districts.
+constexpr int kBroadRings = 4;          // rings beyond the first (five in all: about 2,000 km across on an Earth-sized planet)
+constexpr double kBroadMaxStepM = 1000.0;
+constexpr double kBroadMaxChangeM = 3000.0;
+constexpr size_t kMaxEditCells = 128;   // districts one stroke can hold (the broad brush's five rings: 91)
 // Reveal.
 constexpr double kRevealCost = 15.0;
 constexpr double kHollowM = 1.0;        // the hollow's depth below its rim, at least
@@ -134,7 +139,8 @@ struct Deposit {
 // Each district's change from Part 1's height, from the strokes made.
 std::vector<std::pair<int32_t, double>> land_changes(const Society &s);
 
-ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, bool raise, double step_m);
+// `rings`: Sandbox's broad brush reaches this many rings beyond the first (ignored in the other modes).
+ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, bool raise, double step_m, int rings = 0);
 // Pays and records the stroke and changes `elevation` (and the normal
 // warmth, half floats). The world must then be rebuilt and `land_shaped` called.
 bool shape_land(Society &s, SocietyWorld &world, const Species &species, const ShapePlan &plan,

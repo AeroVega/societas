@@ -58,7 +58,7 @@ std::string years_words(double years) {
 RiverPlan plan_river(const Society &s, SocietyWorld &world, const Vec3 &where) {
     RiverPlan p;
     p.cost = rivers::kCost;
-    p.affordable = s.mana >= p.cost;
+    p.affordable = s.can_pay(p.cost);
     if (!world.ready()) {
         p.reason = "The world is not ready.";
         return p;
@@ -218,8 +218,8 @@ RiverPlan plan_river(const Society &s, SocietyWorld &world, const Vec3 &where) {
 }
 
 bool move_river(Society &s, SocietyWorld &world, const Species &species, const RiverPlan &plan, double now) {
-    if (!plan.valid || s.mana < plan.cost) return false;
-    s.mana -= plan.cost;
+    if (!plan.valid || !s.can_pay(plan.cost)) return false;
+    s.pay(plan.cost);
     for (const Diversion &n : plan.diversions) {
         s.diversions.erase(std::remove_if(s.diversions.begin(), s.diversions.end(), [&](const Diversion &v) { return v.cell == n.cell; }),
                            s.diversions.end());

@@ -12,6 +12,7 @@
 
 #include "societas/sim/powers.h"
 #include "societas/sim/society.h"
+#include "societas/sim/play.h"
 #include "society_internal.h"
 
 namespace societas {
@@ -430,7 +431,8 @@ void sync_living(Society &s, SocietyWorld &world, double now) {
         st.wild_ranges = static_cast<size_t>(-1);
     }
     const int n = world.grid().cell_count();
-    if (st.wild.size() != static_cast<size_t>(n) || st.wild_generation != world.generation() || st.wild_ranges != st.ranges.size()) {
+    if (st.wild.size() != static_cast<size_t>(n) || st.wild_generation != world.generation() || st.wild_ranges != st.ranges.size() ||
+        st.wild_edits != s.play.edits.size()) {
         st.wild.assign(static_cast<size_t>(n), 0);
         const double km = living::cell_km(world);
         for (const Range &r : st.ranges) {
@@ -441,8 +443,10 @@ void sync_living(Society &s, SocietyWorld &world, double now) {
                 if (fit_at(world, r.kind, c) >= kWildFit) st.wild[static_cast<size_t>(c)] |= bit(r.kind);
             }
         }
+        apply_wild_edits(s, world, st.wild);  // Sandbox and Chronicles: wild kinds brought or taken away
         st.wild_generation = world.generation();
         st.wild_ranges = st.ranges.size();
+        st.wild_edits = s.play.edits.size();
     }
     // A game from before Living Resources: each farming or herding group
     // holds the food crops and herds its land takes, as if they had spread to

@@ -2,6 +2,8 @@
 
 ## Reports
 
+- [Sandbox and Chronicles](sandbox-and-chronicles.md) (two ways to play Part 2, the resource editor, following trade and earned generation jumps)
+
 - [World presentation](world-presentation.md) (draft migration, matched flights, ground checks and timing)
 
 - [Simulation Pace](simulation-pace.md) (why time falls behind on large worlds, and the choices for keeping up)

@@ -100,6 +100,7 @@ func run(main_node: Node, out_dir: String) -> void:
 	main.film._finish()
 	await tree.create_timer(0.5).timeout
 	await _shot("naming", 20)
+	main.name_dialog._pick_mode(NameDialog.SANDBOX)
 	main.name_dialog._confirm()
 	await tree.create_timer(0.8).timeout
 	await _shot("homeland_part2_panel")

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <map>
 
+#include "societas/sim/play.h"
 #include "societas/sim/society.h"
 #include "societas/util/half.h"
 #include "society_internal.h"
@@ -39,17 +40,17 @@ void LandEdit::save(ByteWriter &w) const {
 
 bool LandEdit::load(ByteReader &r, int n_cells) {
     if (!r.get(id) || !get_finite(r, years) || !r.get(record) || !r.get(center) || !get_bool(r, raise) ||
-        !get_finite(r, step_m) || !get_finite(r, cost) || !get_ids(r, cells) || !r.get_array(delta_m, 64) ||
+        !get_finite(r, step_m) || !get_finite(r, cost) || !get_ids(r, cells) || !r.get_array(delta_m, ground::kMaxEditCells) ||
         !get_finite(r, days_before) || !get_finite(r, days_after) || !r.get(route_record) || !r.get(settle_record) || !get_bool(r, route_before) ||
         !get_ids(r, water_lost) || !get_ids(r, water_gained))
         return false;
     for (const auto *v : {&water_lost, &water_gained})
         for (const int32_t c : *v)
             if (c < 0 || c >= n_cells) return false;
-    if (cells.size() != delta_m.size() || cells.size() > 64) return false;
+    if (cells.size() != delta_m.size() || cells.size() > ground::kMaxEditCells) return false;
     for (size_t i = 0; i < cells.size(); ++i)
         if (cells[i] < 0 || cells[i] >= n_cells || !std::isfinite(delta_m[i]) ||
-            std::fabs(delta_m[i]) > ground::kMaxStepM + 1.0)
+            std::fabs(delta_m[i]) > ground::kBroadMaxStepM + 1.0)
             return false;
     return center >= 0 && center < n_cells && cost >= 0.0;
 }
@@ -132,10 +133,15 @@ double crossing_days(SocietyWorld &world, int c, const std::vector<int32_t> &cel
 
 }  // namespace
 
-ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, bool raise, double step_m) {
+ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, bool raise, double step_m, int rings) {
     ShapePlan p;
     p.raise = raise;
-    p.step_m = std::clamp(std::isfinite(step_m) ? step_m : ground::kDefaultStepM, ground::kMinStepM, ground::kMaxStepM);
+    // Sandbox: the broad brush. Every other mode keeps the one district and its ring.
+    const bool broad = s.rules().broad_land;
+    const double max_step = broad ? ground::kBroadMaxStepM : ground::kMaxStepM;
+    const double max_change = broad ? ground::kBroadMaxChangeM : ground::kMaxChangeM;
+    const int reach = 1 + (broad ? std::clamp(rings, 0, ground::kBroadRings) : 0);
+    p.step_m = std::clamp(std::isfinite(step_m) ? step_m : ground::kDefaultStepM, ground::kMinStepM, max_step);
     if (!world.ready()) {
         p.reason = "The world is not ready.";
         return p;
@@ -159,8 +165,18 @@ ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, b
     }
     const auto changes = land_changes(s);
     const double sign = raise ? 1.0 : -1.0;
+    // The centre, then ring after ring outward; each ring moves by less (the first by kRingShare).
     std::vector<int32_t> cells{c0};
-    for (int e = g.neighbor_begin(c0); e < g.neighbor_end(c0); ++e) cells.push_back(g.neighbor(e));
+    std::vector<int> ring_of{0};
+    for (size_t at = 0; at < cells.size(); ++at) {
+        if (ring_of[at] >= reach) continue;
+        for (int e = g.neighbor_begin(cells[at]); e < g.neighbor_end(cells[at]); ++e) {
+            const int n = g.neighbor(e);
+            if (std::find(cells.begin(), cells.end(), n) != cells.end()) continue;
+            cells.push_back(n);
+            ring_of.push_back(ring_of[at] + 1);
+        }
+    }
     const double r2 = world.radius_km() * world.radius_km();
     int used = static_cast<int>(changes.size());
     int added = 0;
@@ -168,14 +184,14 @@ ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, b
     for (size_t i = 0; i < cells.size(); ++i) {
         const int c = cells[i];
         if (!d.land[c]) continue;  // the sea stays
-        const double share = i == 0 ? 1.0 : ground::kRingShare;
+        const double fall = 1.0 - static_cast<double>(ring_of[i]) / (reach + 1.0);  // one ring: kRingShare (a half) at the ring
         const double now_m = world.elevation()[c] - sea;
         const double was = change_of(changes, c);
         const double part1_m = now_m - was;
-        double want = sign * p.step_m * share;
-        // Bounds: Part 1's height +- kMaxChangeM; land stays above the shore.
-        double lo = std::max(part1_m - ground::kMaxChangeM, ground::kShoreM);
-        double hi = part1_m + ground::kMaxChangeM;
+        double want = sign * p.step_m * fall;
+        // Bounds: Part 1's height +- the mode's change; land stays above the shore.
+        double lo = std::max(part1_m - max_change, ground::kShoreM);
+        double hi = part1_m + max_change;
         lo = std::min(lo, now_m);  // never forced past where it stands
         hi = std::max(hi, now_m);
         double target = std::clamp(now_m + want, lo, hi);
@@ -207,28 +223,28 @@ ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, b
     p.cells_used = used;
     p.cells_after = used + added;
     if (p.cells.empty() || p.cells.front() != c0) {
-        p.reason = raise ? "This ground is already as high as it can be raised: " + metres(ground::kMaxChangeM) +
+        p.reason = raise ? "This ground is already as high as it can be raised: " + metres(max_change) +
                                " above the land as it was."
-                         : "This ground can't go lower: at most " + metres(ground::kMaxChangeM) +
+                         : "This ground can't go lower: at most " + metres(max_change) +
                                " below the land as it was, and never into the sea.";
         p.cells.clear();
         return p;
     }
-    if (p.cells_after > ground::kMaxCells) {
+    if (!broad && p.cells_after > ground::kMaxCells) {
         p.reason = "You have reshaped " + thousands(used) + " districts: the land takes at most " +
                    thousands(ground::kMaxCells) + " changed in all.";
         p.cells.clear();
         return p;
     }
     p.cost = p.moved_km2m / ground::kKm2MPerMana;
-    p.affordable = s.mana >= p.cost - 1e-9;
+    p.affordable = s.can_pay(p.cost);
     p.days_before = world.travel(c0);
     p.days_after = crossing_days(world, c0, p.cells, p.after_m);
     p.river = d.river(c0);
     const double centre_change = p.after_m.front() - p.before_m.front();
     std::string sum = std::string(raise ? "Raise " : "Lower ") + world.place_of(c0) + " by " + metres(std::fabs(centre_change)) +
                       " (from " + metres(p.before_m.front()) + " to " + metres(p.after_m.front()) + "), the ground around it by up to " +
-                      metres(p.step_m * ground::kRingShare) + ".";
+                      metres(p.step_m * (1.0 - 1.0 / (reach + 1.0))) + (reach > 1 ? " over " + thousands(reach) + " rings." : ".");
     if (std::fabs(p.days_after - p.days_before) >= 0.05)
         sum += " Crossing it: " + days_words(p.days_before) + " → " + days_words(p.days_after) + ".";
     if (p.river) sum += " A river runs here: its water will find the lowest way again.";
@@ -239,8 +255,8 @@ ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, b
 
 bool shape_land(Society &s, SocietyWorld &world, const Species &species, const ShapePlan &plan,
                 std::vector<float> &elevation, std::vector<uint16_t> &normal_temp, double now) {
-    if (!plan.valid || s.mana < plan.cost - 1e-9 || plan.cells.empty()) return false;
-    s.mana = std::max(0.0, s.mana - plan.cost);
+    if (!plan.valid || !s.can_pay(plan.cost) || plan.cells.empty()) return false;
+    s.pay(plan.cost);
     const double sea = world.sea();
     LandEdit ed;
     ed.id = s.next_land_edit++;
@@ -286,7 +302,7 @@ bool shape_land(Society &s, SocietyWorld &world, const Species &species, const S
 
 RevealPlan plan_reveal(const Society &s, SocietyWorld &world, const Vec3 &where) {
     RevealPlan p;
-    p.affordable = s.mana >= p.cost;
+    p.affordable = s.can_pay(p.cost);
     if (!world.ready()) {
         p.reason = "The world is not ready.";
         return p;
@@ -380,8 +396,8 @@ std::vector<int32_t> reveal_candidates(const Society &s, SocietyWorld &world, do
 }
 
 bool reveal_salt(Society &s, SocietyWorld &world, const Species &species, const RevealPlan &plan, double now) {
-    if (!plan.valid || s.mana < plan.cost) return false;
-    s.mana -= plan.cost;
+    if (!plan.valid || !s.can_pay(plan.cost)) return false;
+    const double paid = s.pay(plan.cost);
     Deposit dep;
     dep.id = s.next_deposit++;
     dep.cell = plan.cell;
@@ -394,7 +410,7 @@ bool reveal_salt(Society &s, SocietyWorld &world, const Species &species, const 
     e.kind = RecordKind::Deposit;
     const std::string place = world.place_of(plan.cell);
     e.title = "Salt laid bare in " + place;
-    e.text = "You laid bare the salt of " + place + " (" + thousands(plan.cost) + " mana).";
+    e.text = "You laid bare the salt of " + place + " (" + paid_words(s, paid) + ").";
     e.cause = plan.reason;
     e.effect = plan.nearest_km >= 0.0
                    ? "The nearest village is " + thousands(std::round(plan.nearest_km / 10.0) * 10.0) + " km away."

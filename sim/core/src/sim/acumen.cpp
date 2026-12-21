@@ -70,28 +70,28 @@ int Society::envoy_options(const Contact &c) {
 
 int Society::inspiration_options(const Group &g, const People *p, int missions) const {
     int options = 0;
-    if (acumen >= cost(0) && lives.size() < max_lives) {
+    if (can_pay_acumen(cost(0)) && lives.size() < max_lives) {
         // Lives are chronological. Only the most recent generation can still be teaching.
         auto it = lives.rbegin();
         for (; it != lives.rend() && it->age(season) < GreatPerson::lifetime; ++it)
             if (it->group == g.id) break;
         if (it == lives.rend() || it->age(season) >= GreatPerson::lifetime) {
             for (int i = 0; i < Society::options; ++i)
-                if (is_birth(i) && acumen >= cost(i)) options |= 1 << i;
+                if (is_birth(i) && can_pay_acumen(cost(i))) options |= 1 << i;
         }
     }
-    if (p && acumen >= cost(3))
+    if (p && can_pay_acumen(cost(3)))
         for (int i = 3; i < 5; ++i)
             if (p->culture.belief[rites[i - 3]] < culture::kBeliefHeld) options |= 1 << i;
-    if (p && acumen >= cost(8)) options |= missions;
+    if (p && can_pay_acumen(cost(8))) options |= missions;
     return options;
 }
 
 bool Society::can_inspire(int id, int choice) const {
     if (choice < 0 || choice >= options) return false;
-    if (choice >= HarvestFeast) return acumen >= cost(choice) && plan_project(id, choice).ready;
-    if (choice == trade_lens_instrument) return !trade_lens && acumen >= cost(choice);
-    if (choice == reserve_charter) return acumen >= cost(choice) && reserve_charters.size() < 64 && !charter_members(id).empty();
+    if (choice >= HarvestFeast) return can_pay_acumen(cost(choice)) && plan_project(id, choice).ready;
+    if (choice == trade_lens_instrument) return !trade_lens && can_pay_acumen(cost(choice));
+    if (choice == reserve_charter) return can_pay_acumen(cost(choice)) && reserve_charters.size() < 64 && !charter_members(id).empty();
     const auto *g = group(id);
     if (!g) return false;
     int missions = 0;
@@ -107,11 +107,11 @@ void Society::inspire(int id, int choice, const HexGrid &grid, double now) {
         begin_project(id, choice, grid, now);
         return;
     }
-    acumen -= cost(choice);
+    pay_acumen(cost(choice));
     RecordEntry e;
     e.kind = RecordKind::Intervention;
     e.years = now;
-    e.cause = "You spent " + std::to_string(cost(choice)) + " Acumen.";
+    e.cause = free_play() ? "Your choice (free in Sandbox)." : "You spent " + std::to_string(cost(choice)) + " Acumen.";
     if (choice == trade_lens_instrument) {
         trade_lens = true;
         e.title = "The trade lens";
@@ -152,7 +152,7 @@ void Society::inspire(int id, int choice, const HexGrid &grid, double now) {
         e.title = culture::belief_name(b);
         e.text = "A vow made at " + g.place + " spreads among their people. " + culture::belief_does(b);
     }
-    e.cause = "You spent " + std::to_string(cost(choice)) + " Acumen.";
+    e.cause = free_play() ? "Your choice (free in Sandbox)." : "You spent " + std::to_string(cost(choice)) + " Acumen.";
     add(e);
 }
 

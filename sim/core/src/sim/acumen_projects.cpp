@@ -127,15 +127,15 @@ void Society::survey_districts() {
 
 void Society::begin_project(int32_t id, int kind, const HexGrid &grid, double now) {
     const auto plan = plan_project(id, kind);
-    if (!plan.ready || acumen < cost(kind)) return;
-    acumen -= cost(kind);
+    if (!plan.ready || !can_pay_acumen(cost(kind))) return;
+    pay_acumen(cost(kind));
     Group *host = permanent(kind) ? nullptr : group(id);
     RecordEntry e;
     e.kind = RecordKind::Intervention;
     e.years = now;
     e.title = project_name(kind);
     e.text = plan.text;
-    e.cause = "You spent " + std::to_string(cost(kind)) + " Acumen.";
+    e.cause = free_play() ? "Your choice (free in Sandbox)." : "You spent " + std::to_string(cost(kind)) + " Acumen.";
     if (host) {
         e.has_place = true;
         e.place = grid.center(host->cell);

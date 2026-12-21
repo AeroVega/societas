@@ -658,7 +658,7 @@ func _build_time_bar() -> void:
 	_speed_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_speed_label.mouse_filter = Control.MOUSE_FILTER_PASS  # its tip explains a pace that falls behind
 	row.add_child(_speed_label)
-	row.add_child(Controls.tip(UiIcons.button("faster", "", func(): main.set_speed(mini(_state.get("speed_index", 3) + 1, main.max_speed_index()))), "Faster ({speed_up})"))
+	row.add_child(Controls.tip(UiIcons.button("faster", "", func(): main.set_speed(int(_state.get("speed_index", 3)) + 1)), "Faster ({speed_up})"))
 	# Part 2: fast-forward and choose when time pauses.
 	_skip_button = UiIcons.button("skip", "", func(): main.run_to_event())
 	Controls.tip(_skip_button, "Fast-forward to the next event allowed by the bell settings ({run_to_event})")

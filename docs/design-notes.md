@@ -52,6 +52,10 @@ Decided Dec 4, 2026 and prototyped: the player no longer manages every biologica
 
 The player can still act during the eons. Keep narrowing the scale as tool users approach. Let players discover what geography changes by playing the same opening two ways. The first chapter choice shelters a wild lineage on suitable ground near the future camps. The people still have to find it and learn to use it. The last migration changes how far one existing herd can range across suitable habitat before the first spring. Neither choice gives people knowledge or moves their camps. Skipping both leaves the unassisted history intact, and replay is for watching. The [Genesis report](sprints/a-genesis-worth-playing.md) records the limits of the model.
 
+### Two ways to play Part 2 (built Dec 21, 2026)
+
+At the owner's request, the player chooses how to go on when the first tool users appear. The choice is made in the naming dialog, and both modes continue on the same planet. **Sandbox** keeps the freedom of worldbuilding: every tool is free, land shaping reaches whole regions, any resource can be added or removed, including what villages hold, and time runs at any speed. **Chronicles** is human-centred: Mana pays for small, precise changes to the land, Acumen for what people do together, time runs at up to a year a second, and an intervention that holds for two years earns a 30-year jump that the player takes when they choose. In both modes the player changes conditions, not people: they can put gold in the mountain, but not dictate the gold rush. The rules live in the simulation core and are checked where commands execute. Older saves load as Classic, with the old rules, until the player chooses. See [Sandbox and Chronicles](sprints/sandbox-and-chronicles.md).
+
 ### The society model
 
 People, groups, culture, trade and conflict are simulated in `sim/core/include/societas/sim/`; subsystem reports are indexed in [sprints](sprints/README.md). The current loop follows these rules:

@@ -274,6 +274,9 @@ TEST_CASE("a save from an older version is refused with a message") {
     auto legacy = sim.save();
     // No villages yet, so there are no variable-width goods ledgers.
     REQUIRE(sim.society().groups.empty());
+    ByteWriter play_section;  // Sandbox and Chronicles (version 50)
+    sim.society().save_play(play_section);
+    legacy.resize(legacy.size() - play_section.bytes().size());
     ByteWriter atlas_section;
     sim.society().save_atlas(atlas_section);
     legacy.resize(legacy.size() - atlas_section.bytes().size());

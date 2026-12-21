@@ -5,6 +5,7 @@
 
 #include "societas/grid/hex_grid.h"
 #include "societas/sim/eon.h"
+#include "societas/sim/play.h"
 #include "societas/sim/peoples.h"
 #include "societas/sim/society.h"
 #include "societas/util/rng.h"
@@ -285,7 +286,7 @@ EasePlan plan_ease(const Society &s, SocietyWorld &world, const Vec3 &where_in, 
     const double charge = std::clamp(1.0 - (next.years - now) / interval, 0.0, 1.0);
     const double base = p.kind == UpheavalKind::Eruption ? upheaval::kEaseVolcanoCost : upheaval::kEaseFaultCost;
     p.cost = std::round(base * (0.5 + 0.5 * charge) * (next.size >= 2 ? 1.5 : 1.0));
-    p.affordable = s.mana >= p.cost;
+    p.affordable = s.can_pay(p.cost);
     const double reach = p.kind == UpheavalKind::Eruption ? g->volcanoes[p.feature].ash_km : g->faults[p.feature].reach_km;
     for (const Group &grp : s.groups) {
         if (g->distance_km(p.kind, p.feature, world.grid().center(grp.cell)) > reach) continue;
@@ -304,10 +305,10 @@ EasePlan plan_ease(const Society &s, SocietyWorld &world, const Vec3 &where_in, 
 bool ease_ground(Society &s, SocietyWorld &world, const Species &species, const EasePlan &plan, double now) {
     (void)species;
     const GroundMap *g = world.ground();
-    if (!plan.valid || !g || s.mana < plan.cost) return false;
+    if (!plan.valid || !g || !s.can_pay(plan.cost)) return false;
     const Upheaval next = next_upheaval(world.seed(), *g, s.ground_marks, plan.kind, plan.feature, now);
     if (next.feature < 0) return false;
-    s.mana -= plan.cost;
+    const double paid = s.pay(plan.cost);
     RecordEntry e;
     e.years = now;
     e.kind = RecordKind::Ground;
@@ -315,15 +316,15 @@ bool ease_ground(Society &s, SocietyWorld &world, const Species &species, const 
     e.place = plan.at;
     if (plan.kind == UpheavalKind::Eruption) {
         e.title = "A vent opened on " + plan.name;
-        e.text = "You opened a vent on the flank of " + plan.name + " (" + thousands(plan.cost) +
-                 " mana). Its pressure bleeds away in a small eruption: steam, a little ash, a slow tongue of lava.";
+        e.text = "You opened a vent on the flank of " + plan.name + " (" + paid_words(s, paid) +
+                 "). Its pressure bleeds away in a small eruption: steam, a little ash, a slow tongue of lava.";
         e.cause = "Magma was gathering beneath it: " + std::string(next.size >= 2 ? "a great eruption" : "an eruption") +
                   " would have come.";
         e.next = "The mountain is quiet again for now; the pressure will build once more, over centuries.";
     } else {
         e.title = "The fault crept at " + plan.name;
-        e.text = "You let the fault at " + plan.name + " creep (" + thousands(plan.cost) +
-                 " mana): a season of small tremors, and the strain is gone.";
+        e.text = "You let the fault at " + plan.name + " creep (" + paid_words(s, paid) +
+                 "): a season of small tremors, and the strain is gone.";
         e.cause = "Strain was building on the fault: a strong earthquake would have come.";
         e.next = "The fault is quiet again for now; the plates keep moving, and the strain will build once more.";
     }

@@ -127,7 +127,7 @@ bool Society::season_craft(AcumenProject &p, SocietyWorld &world, double now, bo
                     return m.people == g->people && m.blessed &&
                            world.distance_km(m.place, site) <= std::max(1.0, m.radius_km);
                 });
-                if (!sacred || economy::forest_index(land.rain_mm, land.temp_c) < 0.30) return cancel(p.a);
+                if (!sacred || land.forest < 0.30) return cancel(p.a);
             }
             p.reading = 1;
             log(project_name(p.kind), p.kind == SacredGrove

@@ -376,7 +376,7 @@ double cell_land(SocietyWorld &world, const Group &g, int cell) {
     if (g.way == Way::Farming && k > 0.0) {
         const double fields = y.fields / std::max(1e-9, y.farm());
         k *= 1.0 + (y.river ? kCanalLand * g.culture.use[kCanals] : 0.0) + kPloughLand * g.culture.use[kPlough] * fields +
-             (kIronForest * metal(g, kIronWork) * economy::forest_index(y.rain_mm, y.temp_c) +
+             (kIronForest * metal(g, kIronWork) * y.forest +
               kTerraceFields * g.culture.use[kTerraces] * terrace_ground(world, cell)) * fields;
     }
     return k;
@@ -718,7 +718,7 @@ struct Year {
 };
 
 double share(const Group &g, int k) { return mineral_share(g, k); }
-double forest_at(const LandYield &y) { return economy::forest_index(y.rain_mm, y.temp_c); }
+double forest_at(const LandYield &y) { return y.forest; }
 // A smith's trade wants a steady supply: from kMetalFrom of the village's want
 // of the metal (its own diggings or trade), full at kMetalFull.
 double metal_fit(double share) { return std::clamp((share - kMetalFrom) / (kMetalFull - kMetalFrom), 0.0, 1.0); }
@@ -1190,7 +1190,7 @@ void yearly_culture(Ctx &x) {
                 gc.use[p] = f01(std::max(target, gc.use[p] - kFadePerYear * (p == kPalisades ? 1.5 : 1.0)));
             // Built of what the land gives: stone where timber is short.
             if (before < 0.01f && gc.use[p] >= 0.01f && (p == kPalisades || p == kGranaries)) {
-                const bool short_of_timber = economy::forest_index(y.rain_mm, y.temp_c) < 0.25 || g.econ.timber_met < 0.6;
+                const bool short_of_timber = y.forest < 0.25 || g.econ.timber_met < 0.6;
                 if (short_of_timber) gc.stone |= 1u << p;
                 else gc.stone &= ~(1u << p);
             }

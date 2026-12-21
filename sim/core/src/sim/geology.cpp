@@ -34,6 +34,12 @@ void SocietyWorld::set_overburden(const Society &s) {
 // change its grade. River gravel and the thickness of cover follow today's water.
 SocietyWorld::Outcrop SocietyWorld::outcrop(int c, double river_ratio) {
     if (!drainage_.land[c]) return {};
+    // Sandbox and Chronicles: a bed the player laid (close under the surface,
+    // its stain showing) or took away. Finding it is still the people's work.
+    if (const SourceEdit *edit = source(c); edit && edit->mineral != -1) {
+        if (edit->mineral < 0) return {};
+        return {edit->mineral, edit->mineral, -12.0};
+    }
     auto change = [&](int i) {
         auto it = overburden_.find(i);
         return it == overburden_.end() ? 0.0 : it->second;

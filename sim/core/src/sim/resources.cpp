@@ -1,0 +1,608 @@
+// Sandbox and Chronicles: the resource editor (sim/play.h). Natural sources
+// (forest, ore, salt, fishing grounds, wild kinds) change the land the people
+// work; goods (Sandbox only) change what a village holds. Neither decides
+// what people do next: they still have to find a bed, reach it, know how to
+// work it and want what it gives, and trade carries what others ask for.
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+#include "societas/sim/play.h"
+#include "society_internal.h"
+
+namespace societas {
+
+using namespace detail;
+using namespace economy;
+
+namespace {
+
+std::string name_of(const Group &g) { return g.name.empty() ? g.place : g.name; }
+
+double district_km(const SocietyWorld &world) {
+    return 1.0746 * std::sqrt(4.0 * kPi / world.grid().cell_count()) * world.radius_km();
+}
+
+const char *mineral_sign(int k) {
+    switch (k) {
+        case kCopper: return "green-stained rock";
+        case kIron: return "rust-red bands in the rock";
+        case kGuano: return "white crusts on the cliffs";
+        case kLead: return "blue-grey veins";
+        case kSilver: return "bright veins";
+        case kGold: return "flecks in the river gravel";
+        case kCoal: return "a dark seam";
+        case kSulfur: return "a yellow crust round the vents";
+        default: return "a stain in the rock";
+    }
+}
+
+std::string pct_words(double share) { return thousands(std::round(100.0 * share)) + "%"; }
+
+std::string forest_words(double f) {
+    if (f >= 0.75) return "deep forest (" + pct_words(f) + ")";
+    if (f >= 0.45) return "woodland (" + pct_words(f) + ")";
+    if (f >= 0.15) return "scattered trees (" + pct_words(f) + ")";
+    return "almost bare (" + pct_words(f) + ")";
+}
+
+// A good's word for an amount: "41 timber, half a year of what they use".
+std::string stock_words(const Group &g, int k) {
+    const double held = g.econ.stock[static_cast<size_t>(k)];
+    std::string t = thousands(std::round(held)) + (is_food(k) ? " person-years" : " units");
+    const double use = std::max(0.0, g.econ.last.used[static_cast<size_t>(k)]);
+    if (use > 0.5) t += ", " + months_words(held / use) + " of what they use";
+    return t;
+}
+
+// The groups whose land the cells are part of: living on them or beside them.
+std::vector<const Group *> local_groups(const Society &s, const SocietyWorld &world, const std::vector<int32_t> &cells) {
+    std::vector<int32_t> near = cells;
+    const HexGrid &g = world.grid();
+    for (const int32_t c : cells)
+        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) near.push_back(g.neighbor(e));
+    std::sort(near.begin(), near.end());
+    near.erase(std::unique(near.begin(), near.end()), near.end());
+    std::vector<const Group *> out;
+    for (const Group &grp : s.groups) {
+        bool on = std::binary_search(near.begin(), near.end(), grp.cell);
+        for (const int32_t c : grp.extent) on = on || std::binary_search(near.begin(), near.end(), c);
+        if (on) out.push_back(&grp);
+    }
+    std::sort(out.begin(), out.end(), [](const Group *a, const Group *b) { return a->population > b->population; });
+    return out;
+}
+
+int good_for(ResourceKind kind, int good) {
+    switch (kind) {
+        case ResourceKind::Forest: return kTimber;
+        case ResourceKind::Salt: return kSalt;
+        case ResourceKind::Fish: return kFish;
+        case ResourceKind::Deposit: return good;
+        case ResourceKind::Stock: return good;
+        case ResourceKind::Wild:
+            if (living::is_fibre(good)) return kFiber;
+            return living::is_animal(good) ? kLivestock : kGrain;
+    }
+    return -1;
+}
+
+double base_cost(ResourceKind k) {
+    switch (k) {
+        case ResourceKind::Forest: return resources::kForestCost;
+        case ResourceKind::Deposit: return resources::kDepositCost;
+        case ResourceKind::Salt: return resources::kSaltCost;
+        case ResourceKind::Fish: return resources::kFishCost;
+        case ResourceKind::Wild: return resources::kWildCost;
+        default: return 0.0;
+    }
+}
+
+// The edits' sum at a cell for one kind (what the world reads now).
+const SourceEdit *edit_at(const SocietyWorld &world, int cell) { return world.source(cell); }
+
+}  // namespace
+
+std::vector<std::pair<int32_t, SourceEdit>> source_edits(const Society &s) {
+    std::map<int32_t, SourceEdit> by;
+    for (const ResourceEdit &e : s.play.edits) {
+        if (!natural_source(e.kind) || e.kind == ResourceKind::Wild) continue;
+        for (const int32_t c : e.cells) {
+            SourceEdit &x = by[c];
+            switch (e.kind) {
+                case ResourceKind::Forest:
+                    x.forest = static_cast<float>(std::clamp(x.forest + e.amount, -1.0, 1.0));
+                    break;
+                case ResourceKind::Fish:
+                    x.fish = static_cast<float>(std::clamp(x.fish + e.amount, -1.0, resources::kMaxFish - 1.0));
+                    break;
+                case ResourceKind::Deposit:
+                    x.mineral = static_cast<int8_t>(e.add ? e.good : -2);
+                    break;
+                case ResourceKind::Salt:
+                    x.salt = static_cast<int8_t>(e.add ? 1 : -1);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+    return {by.begin(), by.end()};
+}
+
+void apply_wild_edits(const Society &s, SocietyWorld &world, std::vector<living::Bits> &wild) {
+    for (const ResourceEdit &e : s.play.edits) {
+        if (e.kind != ResourceKind::Wild) continue;
+        for (const int32_t c : e.cells) {
+            if (c < 0 || static_cast<size_t>(c) >= wild.size()) continue;
+            if (!e.add) wild[static_cast<size_t>(c)] &= static_cast<living::Bits>(~living::bit(e.good));
+            else if (living::fit_at(world, e.good, c) >= living::kWildFit) wild[static_cast<size_t>(c)] |= living::bit(e.good);
+        }
+    }
+}
+
+ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind kind, int32_t good, bool add, const Vec3 &where,
+                           int rings, double amount, int32_t group_id, double now) {
+    (void)now;
+    ResourcePlan p;
+    p.kind = kind;
+    p.good = good;
+    p.add = add;
+    if (!world.ready() || !(length(where) > 1e-9)) {
+        p.reason = "The world is not ready.";
+        return p;
+    }
+    const ModeRules rules = s.rules();
+    const HexGrid &grid = world.grid();
+    p.center = normalize(where);
+    p.cell = grid.cell_at(p.center);
+    p.rings = rules.broad_land ? std::clamp(rings, 0, resources::kMaxRings) : 0;
+    if (const std::string far = out_of_reach(s, world, PlayerTool::Resources, p.center); !far.empty()) {
+        p.reason = far;
+        return p;
+    }
+    const LandYield &y0 = world.land(p.cell);
+    const std::string here = world.place_of(p.cell);
+    // The cells it reaches. Salt taken away takes the shore round it too (a
+    // coast's salt comes from every cell beside the sea).
+    const int reach = kind == ResourceKind::Salt && !add ? std::max(1, p.rings) : p.rings;
+    if (kind == ResourceKind::Wild) {
+        const int r = static_cast<int>(std::ceil(resources::kWildRadiusKm / district_km(world))) + p.rings;
+        for (const int32_t c : world.rings(p.cell, r))
+            if (world.distance_km(p.cell, c) <= resources::kWildRadiusKm + p.rings * district_km(world) && world.land(c).land)
+                p.cells.push_back(c);
+    } else if (kind != ResourceKind::Stock) {
+        for (const int32_t c : world.rings(p.cell, reach))
+            if (world.land(c).land) p.cells.push_back(c);
+    }
+    const auto local = local_groups(s, world, kind == ResourceKind::Stock ? std::vector<int32_t>{p.cell} : p.cells);
+    p.group = local.empty() ? -1 : local.front()->id;
+    const int k = good_for(kind, good);
+
+    auto refuse = [&](std::string why) {
+        p.reason = std::move(why);
+        p.cells.clear();
+        return p;
+    };
+
+    switch (kind) {
+        case ResourceKind::Forest: {
+            if (!y0.land || !y0.settle) return refuse("Point at dry land: forest grows on land, not on lakes or ice.");
+            p.amount = add ? resources::kForestStep : -1.0;  // planting thickens the cover a step; clearing takes it all
+            const double after = std::clamp(y0.forest + p.amount, 0.0, 1.0);
+            if (add && y0.forest >= 0.98) return refuse("This land is already deep forest.");
+            if (!add && y0.forest <= 0.03) return refuse("There is no forest here to clear.");
+            p.name = std::string(add ? "Plant forest at " : "Clear the forest at ") + here;
+            p.before = forest_words(y0.forest);
+            p.after = forest_words(after);
+            const double rate0 = kTimberBase + kTimberForest * y0.forest, rate1 = kTimberBase + kTimberForest * after;
+            p.summary = std::string(add ? "Trees take the land: " : "The trees go: ") + "a hand here cuts " + thousands(std::round(rate0)) +
+                        " timber a year now, " + thousands(std::round(rate1)) + " after. Timber builds their granaries and houses, "
+                        "and boats where there is fibre too. What they cut, and whom they sell it to, is theirs.";
+            break;
+        }
+        case ResourceKind::Deposit: {
+            if (!is_mineral(good)) return refuse("Choose a mineral: copper, iron, guano, lead, silver, gold, coal or sulfur.");
+            if (!y0.land) return refuse("Point at land: a bed of ore lies under the ground.");
+            const SocietyWorld::Outcrop rock = world.outcrop(p.cell);
+            if (add && rock.good == good) return refuse(std::string("A workable bed of ") + good_name(good) + " already lies here.");
+            if (!add && rock.good < kCopper) return refuse("No workable ore lies under this ground.");
+            if (!add) p.good = rock.good;
+            p.name = add ? std::string("Lay ") + good_name(good) + " under " + here
+                         : std::string("Take away the ") + good_name(rock.good) + " under " + here;
+            p.before = rock.good >= kCopper ? std::string("a workable bed of ") + good_name(rock.good) : "no workable ore";
+            p.after = add ? std::string("a bed of ") + good_name(good) + " close under the surface, " + mineral_sign(good) + " showing"
+                          : "no workable ore";
+            p.summary = add ? std::string("It is not a mine. People must find it (those who dig and those who trade look harder), "
+                                          "have a use for it or a buyer, and the skill to work it.")
+                            : std::string("Whoever works it now loses it: they keep what they have dug, and must buy more or do without.");
+            break;
+        }
+        case ResourceKind::Salt: {
+            if (!y0.land) return refuse("Point at land.");
+            bool any = false;
+            for (const int32_t c : p.cells) any = any || world.land(c).salt;
+            if (add && y0.salt) return refuse("Salt is already at hand here.");
+            if (!add && !any) return refuse("There is no salt source here.");
+            p.name = std::string(add ? "Open a salt pan at " : "Take away the salt at ") + here;
+            p.before = any ? "a source of salt" : "no salt";
+            p.after = add ? "a source of salt" : "no salt";
+            p.summary = add ? "Salt keeps meat and fish and halves grain's spoiling. Villages beside it may work it; trade may carry it far."
+                            : "Salt pans flood and fail along this shore. Those who boiled or scraped salt here must buy it.";
+            break;
+        }
+        case ResourceKind::Fish: {
+            if (!(y0.forage_water > 0.0)) return refuse("Point at a river bank, a lake shore or a coast: fish need water.");
+            const SourceEdit *ed = edit_at(world, p.cell);
+            const double now_f = std::clamp(1.0 + (ed ? ed->fish : 0.0), 0.0, resources::kMaxFish);
+            p.amount = add ? resources::kFishStep : -resources::kFishStep;
+            const double next = std::clamp(now_f + p.amount, 0.0, resources::kMaxFish);
+            if (add && now_f >= resources::kMaxFish - 1e-6) return refuse("These waters are already as rich as they can be.");
+            if (!add && now_f <= 1e-6) return refuse("The fish are already gone from these waters.");
+            p.name = std::string(add ? "Bring fish to the waters of " : "Empty the waters of ") + here;
+            p.before = now_f <= 0.0 ? "no fish" : now_f < 1.5 ? "ordinary fishing" : "rich fishing (" + pct_words(now_f) + ")";
+            p.after = next <= 0.0 ? "no fish" : next < 1.5 ? "ordinary fishing" : "rich fishing (" + pct_words(next) + ")";
+            p.summary = add ? "Fishers here catch more; a catch they can dry or salt can be traded."
+                            : "The shoals leave. Fishers here must farm, herd, gather or move.";
+            break;
+        }
+        case ResourceKind::Wild: {
+            if (good < 0 || good >= living::kWildKinds) return refuse("Choose a wild kind.");
+            if (!y0.land) return refuse("Point at land.");
+            const bool wild_here = (living::wild_at(s, p.cell) & living::bit(good)) != 0;
+            const living::Kind &kd = living::kind(good);
+            if (add && wild_here) return refuse(std::string("The wild ") + kd.name + " already grows here.");
+            if (!add && !wild_here) return refuse(std::string("The wild ") + kd.name + " does not grow here.");
+            if (add && living::fit_at(world, good, p.cell) < living::kWildFit)
+                return refuse(std::string("The wild ") + kd.name + " would not live here: the land is too " +
+                              (y0.temp_c < kd.temp_lo1 ? "cold" : y0.temp_c > kd.temp_hi1 ? "hot" : y0.rain_mm < kd.rain_lo1 ? "dry" : "wet") + ".");
+            int fits = 0;
+            for (const int32_t c : p.cells) fits += add ? living::fit_at(world, good, c) >= living::kWildFit : 1;
+            p.name = std::string(add ? "Bring the wild " : "Take the wild ") + kd.name + (add ? " to " : " from ") + here;
+            p.before = wild_here ? std::string("the wild ") + kd.name + " grows here" : std::string("no wild ") + kd.name;
+            p.after = add ? std::string("the wild ") + kd.name + " in " + thousands(fits) + " districts round it"
+                          : std::string("no wild ") + kd.name + " within " + thousands(std::round(resources::kWildRadiusKm)) + " km";
+            p.summary = add ? std::string("It grows wild: ") + kd.wild + ". Whether anyone tames it is theirs."
+                            : "The wild stands go. Whatever people already sow or keep of it stays theirs.";
+            break;
+        }
+        case ResourceKind::Stock: {
+            if (!rules.edit_stocks)
+                return refuse("In Chronicles, what a village holds changes only by its own work and trade. "
+                              "Change the land instead: a forest, a bed of ore, the fish in its waters.");
+            if (good < 0 || good >= kKinds) return refuse("Choose a good.");
+            const Group *g = group_id >= 0 ? s.group(group_id) : (local.empty() ? nullptr : local.front());
+            if (!g) return refuse("Point at a village: goods belong to the people who hold them.");
+            p.group = g->id;
+            p.cells = {g->cell};
+            const double held = g->econ.stock[static_cast<size_t>(good)];
+            double n = std::isfinite(amount) && amount > 0.0 ? amount : std::max(10.0, 0.5 * g->population * (is_food(good) ? 1.0 : std::max(0.1, need_of(good))));
+            n = std::min(n, resources::kStockMax);
+            if (!add) n = std::min(n, held);
+            if (!add && n <= 1e-6) return refuse(sentence(name_of(*g)) + " holds no " + good_name(good) + ".");
+            p.amount = add ? n : -n;
+            p.name = std::string(add ? "Give " : "Take ") + thousands(std::round(n)) + " " + good_name(good) + (add ? " to " : " from ") + name_of(*g);
+            p.before = stock_words(*g, good);
+            p.after = thousands(std::round(held + p.amount)) + (is_food(good) ? " person-years" : " units");
+            p.summary = add ? "It is theirs: they eat it, use it, keep it or sell it as they would their own."
+                            : "It is gone from their stores. They make it again, buy it, or go without.";
+            break;
+        }
+    }
+
+    // Who it touches: those who work the land here, and those who buy from them.
+    for (const Group *g : local) {
+        if (p.affected.size() >= 6) break;
+        ResourcePlan::Affected a;
+        a.group = g->id;
+        a.place = name_of(*g);
+        a.people = g->population;
+        a.loses = !add;
+        switch (kind) {
+            case ResourceKind::Forest:
+                a.how = add ? "more timber close at hand" : "less timber close at hand (" + pct_words(g->econ.timber_met) + " of their need met last year)";
+                break;
+            case ResourceKind::Deposit:
+                a.maybe = add;
+                a.how = add ? std::string("may find the ") + good_name(good) + (g->culture.stone || g->culture.knows(culture::kCanals) ||
+                                                                                    g->culture.knows(culture::kPlough)
+                                                                                    ? " (they dig: likelier)" : " (they rarely dig: in time)")
+                            : "loses the bed it could work";
+                break;
+            case ResourceKind::Salt:
+                a.how = add ? "salt close at hand" : "loses its salt (" + pct_words(g->econ.salt_met) + " of its need met last year)";
+                break;
+            case ResourceKind::Fish:
+                a.how = add ? "a richer catch" : "loses its fishing";
+                break;
+            case ResourceKind::Wild:
+                a.maybe = add;
+                a.how = add ? "could tame it, if it suits their way of life" : "loses the wild stands (what they hold stays)";
+                break;
+            case ResourceKind::Stock:
+                a.how = add ? "holds more" : "holds less";
+                break;
+        }
+        p.affected.push_back(std::move(a));
+    }
+    if (k >= 0) {
+        // Those who buy it from them now.
+        for (const Route &r : s.routes) {
+            if (p.affected.size() >= 9) break;
+            if (!r.open || r.good != k || r.arrived_last < 1.0) continue;
+            if (std::none_of(local.begin(), local.end(), [&](const Group *g) { return g->id == r.from; })) continue;
+            const Group *to = s.group(r.to);
+            if (!to || std::any_of(p.affected.begin(), p.affected.end(), [&](const auto &a) { return a.group == to->id; })) continue;
+            ResourcePlan::Affected a;
+            a.group = to->id;
+            a.place = name_of(*to);
+            a.people = to->population;
+            a.loses = !add;
+            a.maybe = add;
+            a.how = std::string("buys ") + good_name(k) + " from " + (s.group(r.from) ? name_of(*s.group(r.from)) : "them") + " (" +
+                    thousands(std::round(r.arrived_last)) + " a year)";
+            p.affected.push_back(std::move(a));
+        }
+        // Taken away: their trade partners who make it well could sell it to them.
+        if (!add && kind != ResourceKind::Stock && !local.empty()) {
+            const int32_t main = local.front()->id;
+            for (const TradeLink &l : s.links) {
+                if (p.affected.size() >= 10) break;
+                if (l.a != main && l.b != main) continue;
+                const Group *other = s.group(l.a == main ? l.b : l.a);
+                if (!other || std::any_of(p.affected.begin(), p.affected.end(), [&](const auto &a) { return a.group == other->id; })) continue;
+                const bool makes = k == kTimber ? world.land(other->cell).forest >= 0.45
+                                   : k == kSalt  ? world.land(other->cell).salt
+                                   : k == kFish  ? world.land(other->cell).forage_water > 0.0
+                                                 : other->econ.year.made[static_cast<size_t>(k)] + other->econ.last.made[static_cast<size_t>(k)] > 0.0;
+                if (!makes) continue;
+                ResourcePlan::Affected a;
+                a.group = other->id;
+                a.place = name_of(*other);
+                a.people = other->population;
+                a.maybe = true;
+                a.how = std::string("could sell them ") + good_name(k) + " (a trade partner, " +
+                        thousands(std::round(l.land + l.river + l.sea)) + " days away)";
+                p.affected.push_back(std::move(a));
+            }
+        }
+    }
+    if (p.affected.empty() && kind != ResourceKind::Stock)
+        p.summary += " No one works this land yet.";
+
+    const int n_cells = std::max<int>(1, static_cast<int>(kind == ResourceKind::Wild ? 1 : p.cells.size()));
+    p.cost = rules.pays ? base_cost(kind) * (kind == ResourceKind::Wild ? 1.0 + p.rings : static_cast<double>(n_cells)) : 0.0;
+    p.affordable = s.can_pay(p.cost);
+    p.valid = true;
+    return p;
+}
+
+bool edit_resource(Society &s, SocietyWorld &world, const ResourcePlan &plan, double now) {
+    if (!plan.valid || !s.can_pay(plan.cost) || s.play.edits.size() >= modes::kMaxEdits) return false;
+    const double paid = s.pay(plan.cost);
+    ResourceEdit e;
+    e.id = s.play.next_edit++;
+    e.cell = plan.cell;
+    e.kind = plan.kind;
+    e.good = plan.good;
+    e.add = plan.add;
+    e.amount = plan.amount;
+    e.rings = plan.rings;
+    e.group = plan.group;
+    e.years = now;
+    e.cost = paid;
+    e.cells = plan.cells;
+    const Group *g = s.group(plan.group);
+    e.place = g ? name_of(*g) : world.place_of(plan.cell);
+    if (plan.kind == ResourceKind::Stock) {
+        Group *v = s.group(plan.group);
+        if (!v) return false;
+        const size_t k = static_cast<size_t>(plan.good);
+        const double before = v->econ.stock[k];
+        v->econ.stock[k] = std::max(0.0, before + plan.amount);
+        const double moved = v->econ.stock[k] - before;
+        v->econ.year.other[k] += moved;
+        if (is_food(plan.good)) v->stores = std::max(0.0, v->stores + moved);
+        v->econ.flow.imported_stock[k] = std::min(v->econ.flow.imported_stock[k], v->econ.stock[k]);
+    }
+    RecordEntry rec;
+    rec.years = now;
+    rec.kind = RecordKind::Intervention;
+    rec.title = plan.name;
+    rec.text = sentence(plan.before) + " → " + plan.after + ". " + plan.summary;
+    rec.cause = "Your choice (" + paid_words(s, paid) + ").";
+    rec.has_place = true;
+    rec.place = plan.center;
+    if (g) {
+        rec.has_before = true;
+        rec.before_people = g->population;
+        rec.people = g->people;
+    }
+    std::string who;
+    for (size_t i = 0; i < plan.affected.size() && i < 4; ++i)
+        who += (i ? (i + 1 == std::min<size_t>(plan.affected.size(), 4) ? " and " : ", ") : "") + plan.affected[i].place;
+    rec.effect = who.empty() ? "No one works this land yet." : "It touches " + who + ".";
+    rec.next = plan.kind == ResourceKind::Deposit && plan.add ? "Whether anyone finds it, and what they do with it, is theirs."
+                                                              : "What they do about it is theirs.";
+    e.record = s.add(rec).id;
+    s.play.edits.push_back(std::move(e));
+    (void)world;
+    return true;
+}
+
+ResourceSite resource_site(const Society &s, SocietyWorld &world, const Vec3 &where, int rings, double now) {
+    ResourceSite site;
+    if (!world.ready() || !(length(where) > 1e-9)) {
+        site.reason = "The world is not ready.";
+        return site;
+    }
+    site.center = normalize(where);
+    site.cell = world.grid().cell_at(site.center);
+    site.place = world.place_of(site.cell);
+    if (const std::string far = out_of_reach(s, world, PlayerTool::Resources, site.center); !far.empty()) {
+        site.reason = far;
+        return site;
+    }
+    const LandYield &y = world.land(site.cell);
+    const auto local = local_groups(s, world, {site.cell});
+    const Group *g = local.empty() ? nullptr : local.front();
+    if (g) {
+        site.group = g->id;
+        site.group_name = name_of(*g);
+    }
+    auto row = [&](ResourceKind kind, int good, std::string label, std::string state, bool present, bool can_add = true) {
+        ResourceRow r;
+        r.kind = kind;
+        r.good = good;
+        r.label = std::move(label);
+        r.state = std::move(state);
+        r.present = present;
+        if (can_add) r.add = plan_resource(s, world, kind, good, true, site.center, rings, 0.0, site.group, now);
+        r.remove = plan_resource(s, world, kind, good, false, site.center, rings, 0.0, site.group, now);
+        site.rows.push_back(std::move(r));
+    };
+    if (y.land) {
+        row(ResourceKind::Forest, -1, "Forest", forest_words(y.forest), y.forest >= 0.15);
+        const SocietyWorld::Outcrop rock = world.outcrop(site.cell);
+        for (int k = kCopper; k <= kSulfur; ++k) {
+            const bool here = rock.good == k;
+            std::string state = here ? "a workable bed" : rock.sign == k ? "a stain, but thin" : "none";
+            if (here) {
+                const bool found = std::any_of(s.finds.begin(), s.finds.end(), [&](const Society::Find &f) { return f.cell == site.cell && f.good == k; });
+                state += found ? ", found and known" : ", not yet found";
+            }
+            row(ResourceKind::Deposit, k, sentence(good_name(k)), state, here);
+        }
+        row(ResourceKind::Salt, -1, "Salt", y.salt ? "a source of salt" : "none", y.salt);
+    }
+    if (y.forage_water > 0.0) {
+        const SourceEdit *ed = world.source(site.cell);
+        const double f = std::clamp(1.0 + (ed ? ed->fish : 0.0), 0.0, resources::kMaxFish);
+        row(ResourceKind::Fish, -1, "Fish", f <= 0.0 ? "emptied" : f < 1.5 ? "ordinary" : "rich (" + pct_words(f) + ")", f > 0.0);
+    }
+    if (y.land) {
+        const living::Bits wild = living::wild_at(s, site.cell);
+        for (int k = 0; k < living::kWildKinds; ++k) {
+            const bool here = (wild & living::bit(k)) != 0;
+            const double fit = living::fit_at(world, k, site.cell);
+            row(ResourceKind::Wild, k, std::string("Wild ") + living::kind(k).name,
+                here ? "grows wild here" : fit >= living::kWildFit ? "could grow here" : "can't live here", here);
+        }
+    }
+    if (g) {
+        for (int k = 0; k < kKinds; ++k) {
+            const double held = g->econ.stock[static_cast<size_t>(k)];
+            row(ResourceKind::Stock, k, sentence(good_name(k)) + " held", stock_words(*g, k), held > 0.5);
+        }
+    }
+    site.valid = true;
+    return site;
+}
+
+// --- A route, from both ends ------------------------------------------------------------
+
+RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t b, double now) {
+    RouteStory st;
+    const Group *ga = s.group(a), *gb = s.group(b);
+    if (!ga || !gb || a == b || !world.ready()) return st;
+    auto end_of = [&](const Group &g, RouteEnd &e) {
+        e.group = g.id;
+        e.place = name_of(g);
+        e.people = g.population;
+        e.level = g.rank >= static_cast<int>(SettlementLevel::Town) ? g.rank
+                                                                   : static_cast<int>(settlement_level(g, world.land(g.cell), now));
+        e.where = world.grid().center(g.cell);
+    };
+    end_of(*ga, st.a);
+    end_of(*gb, st.b);
+    st.title = st.a.place + " and " + st.b.place;
+    const Route *biggest = nullptr;
+    for (const Route &r : s.routes) {
+        const bool ab = r.from == a && r.to == b, ba = r.from == b && r.to == a;
+        if (!(ab || ba) || !r.open) continue;
+        if (!biggest || r.arrived_last > biggest->arrived_last) biggest = &r;
+        const Group &giver = ab ? *ga : *gb, &taker = ab ? *gb : *ga;
+        RouteEnd &give_end = ab ? st.a : st.b, &take_end = ab ? st.b : st.a;
+        const size_t k = static_cast<size_t>(r.good);
+        const std::string good = good_name(r.good);
+        // The taker: how much of what they use this brings, and who else sells it to them.
+        const double used = std::max(0.0, taker.econ.last.used[k]);
+        double others = 0.0;
+        int other_sellers = 0;
+        for (const Route &o : s.routes)
+            if (o.open && o.to == taker.id && o.good == r.good && o.id != r.id) {
+                others += o.arrived_last;
+                ++other_sellers;
+            }
+        std::string t = "Takes " + thousands(std::round(r.arrived_last)) + " " + good + " a year from " + name_of(giver);
+        if (used > 0.5) t += ": " + pct_words(std::min(1.0, r.arrived_last / used)) + " of what they use";
+        t += ".";
+        if (other_sellers == 0)
+            t += taker.econ.last.made[k] > 0.5 ? " They make some themselves; no one else sells it to them."
+                                               : " No one else sells it to them: without it they go without.";
+        else
+            t += " " + thousands(other_sellers) + (other_sellers == 1 ? " other seller brings " : " other sellers bring ") +
+                 thousands(std::round(others)) + " more.";
+        take_end.lines.push_back(t);
+        // The giver: what share of what they make leaves this way.
+        const double made = std::max(0.0, giver.econ.last.made[k]);
+        std::string g = "Sends " + thousands(std::round(r.sent_last)) + " " + good + " a year to " + name_of(taker);
+        if (made > 0.5) g += ": " + pct_words(std::min(1.0, r.sent_last / made)) + " of what they make";
+        g += ".";
+        if (r.delivered < 0.97) g += " " + pct_words(1.0 - r.delivered) + " is lost on the way.";
+        give_end.lines.push_back(g);
+    }
+    for (RouteEnd *e : {&st.a, &st.b})
+        if (e->lines.empty()) e->lines.push_back("Nothing goes from here on this way now.");
+    // The way: the link between them, or the biggest route's own.
+    const std::vector<int32_t> *cells = nullptr;
+    for (const TradeLink &l : s.links)
+        if ((l.a == a && l.b == b) || (l.a == b && l.b == a)) {
+            cells = &l.path;
+            st.land_days = l.land;
+            st.river_days = l.river;
+            st.sea_days = l.sea;
+            if (l.a == b && !l.path.empty()) {
+                for (auto it = l.path.rbegin(); it != l.path.rend(); ++it) st.path.push_back(world.grid().center(*it));
+                cells = nullptr;
+            }
+            break;
+        }
+    if (biggest) {
+        st.route = biggest->id;
+        st.from = biggest->from;
+        st.to = biggest->to;
+        st.good = biggest->good;
+        st.amount = biggest->arrived_last;
+        st.delivered = biggest->delivered;
+        st.cargo_years = biggest->cargo_years;
+        st.cargo = std::string(good_name(biggest->good)) + " from " + name_of(*s.group(biggest->from)) + " to " +
+                   name_of(*s.group(biggest->to));
+        if (!cells && st.path.empty()) {
+            st.land_days = biggest->land;
+            st.river_days = biggest->river;
+            st.sea_days = biggest->sea;
+            const bool reversed = biggest->from == b;
+            if (reversed)
+                for (auto it = biggest->path.rbegin(); it != biggest->path.rend(); ++it) st.path.push_back(world.grid().center(*it));
+            else
+                cells = &biggest->path;
+        }
+    }
+    if (cells)
+        for (const int32_t c : *cells) st.path.push_back(world.grid().center(c));
+    if (st.path.empty()) {
+        st.path.push_back(st.a.where);
+        st.path.push_back(st.b.where);
+    }
+    // What they said lately, at each end (newest first).
+    for (auto it = s.voices.rbegin(); it != s.voices.rend(); ++it) {
+        RouteEnd *e = it->group == a ? &st.a : it->group == b ? &st.b : nullptr;
+        if (!e || e->said.size() >= 3) continue;
+        e->said.push_back({it->text, it->speaker, it->years});
+    }
+    st.valid = true;
+    return st;
+}
+
+}  // namespace societas

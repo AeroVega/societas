@@ -1200,11 +1200,12 @@ void SimRunner::set_preview(int tool, const Vec3 &where, int turn) {
     wake_.notify_all();
 }
 
-void SimRunner::set_shape_preview(bool raise, double step_m) {
+void SimRunner::set_shape_preview(bool raise, double step_m, int rings) {
     {
         std::lock_guard<std::mutex> lock(preview_mutex_);
         preview_raise_ = raise;
         preview_step_m_ = step_m;
+        preview_rings_ = rings;
     }
     force_publish_.store(true);
     {
@@ -1220,6 +1221,24 @@ void SimRunner::set_watched_cell(int cell) {
         std::lock_guard<std::mutex> lock(wake_mutex_);
     }
     wake_.notify_all();
+}
+
+ResourceSite SimRunner::resource_site(const Vec3 &where, int rings) {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_) return ResourceSite{};
+    return sim_->resource_site(where, rings);
+}
+
+RouteStory SimRunner::route_story(int a, int b) {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_) return RouteStory{};
+    return sim_->route_story(a, b);
+}
+
+ResourcePlan SimRunner::plan_resource(int kind, int good, bool add, const Vec3 &where, int rings, double amount, int group) {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_) return ResourcePlan{};
+    return sim_->plan_resource(kind, good, add, where, rings, amount, group);
 }
 
 Explanation SimRunner::explain(int cell) {
@@ -1423,6 +1442,7 @@ void SimRunner::publish(double tick_ms) {
                 Vec3 at{0.0, 0.0, 1.0};
                 bool raise = true;
                 double step_m = ground::kDefaultStepM;
+                int rings = 0;
                 {
                     std::lock_guard<std::mutex> lock(preview_mutex_);
                     tool = preview_tool_;
@@ -1430,6 +1450,7 @@ void SimRunner::publish(double tick_ms) {
                     at = preview_at_;
                     raise = preview_raise_;
                     step_m = preview_step_m_;
+                    rings = preview_rings_;
                 }
                 snap->river_plan = RiverPlan{};
                 snap->shape_plan = ShapePlan{};
@@ -1442,7 +1463,7 @@ void SimRunner::publish(double tick_ms) {
                     if (tool == kRiverToolIndex)
                         snap->river_plan = sim_->plan_river(at);
                     else if (tool == ground::kShapeToolIndex)
-                        snap->shape_plan = sim_->plan_shape(at, raise, step_m);
+                        snap->shape_plan = sim_->plan_shape(at, raise, step_m, rings);
                     else if (tool == ground::kRevealToolIndex) {
                         snap->reveal_plan = sim_->plan_reveal(at);
                         snap->reveal_cells = sim_->reveal_candidates();

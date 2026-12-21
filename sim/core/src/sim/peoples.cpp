@@ -1690,7 +1690,7 @@ bool Society::ready_for_peace_council(const Contact &c) {
 }
 
 int Society::peace_council_target(int32_t war_record) const {
-    if (war_record < 0 || acumen < peace_council_cost) return -1;
+    if (war_record < 0 || !can_pay_acumen(peace_council_cost)) return -1;
     const auto it = std::find_if(contacts.begin(), contacts.end(), [war_record](const Contact &c) {
         return c.war_record == war_record && ready_for_peace_council(c);
     });
@@ -1701,7 +1701,7 @@ bool Society::hold_peace_council(int32_t war_record, SocietyWorld &world, Specie
     const int target = peace_council_target(war_record);
     if (target < 0) return false;
     Contact &c = contacts[target];
-    acumen -= peace_council_cost;
+    pay_acumen(peace_council_cost);
     Ctx x{*this, world, species, {}, now};
     end_war(x, c, c.war_cells, "both weary peoples agree to lay down arms at a council you convened for " +
                               std::to_string(peace_council_cost) + " Acumen");

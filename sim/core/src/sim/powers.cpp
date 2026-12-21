@@ -8,6 +8,7 @@
 #include <limits>
 #include <unordered_map>
 
+#include "societas/sim/play.h"
 #include "societas/sim/society.h"
 #include "society_internal.h"
 
@@ -648,14 +649,14 @@ PowerPlan plan_power(const Society &s, SocietyWorld &world, int tool, const Vec3
         case powers::kSpreadTool: pv = living::plan_spread(s, world, pv, open); break;
         default: pv = plan_outbreak(s, world, pv, OutbreakKind::Blight, now); break;
     }
-    pv.affordable = pv.valid && s.mana >= pv.cost;
+    pv.affordable = pv.valid && s.can_pay(pv.cost);
     return pv;
 }
 
 bool use_power(Society &s, SocietyWorld &world, const Species &species, const PowerPlan &plan, double now) {
     (void)species;
-    if (!plan.valid || s.mana < plan.cost || plan.cell < 0) return false;
-    s.mana -= plan.cost;
+    if (!plan.valid || !s.can_pay(plan.cost) || plan.cell < 0) return false;
+    const double taken = s.pay(plan.cost);
     RecordEntry rec;
     rec.years = now;
     rec.kind = RecordKind::Intervention;
@@ -663,7 +664,7 @@ bool use_power(Society &s, SocietyWorld &world, const Species &species, const Po
     rec.has_place = true;
     rec.place = plan.center;
     rec.cause = "Your choice.";
-    const std::string paid = " (" + mana_text(plan.cost) + " mana).";
+    const std::string paid = " (" + paid_words(s, taken) + ").";
     double people_n = 0.0;
     for (const auto &fx : plan.effects) people_n += fx.people;
     rec.has_before = true;
@@ -672,7 +673,7 @@ bool use_power(Society &s, SocietyWorld &world, const Species &species, const Po
         case powers::kSpreadTool: {
             // Living Resources: a new wild range where it landed (sim/living.h).
             if (plan.kind < 0 || plan.source < 0 || static_cast<size_t>(plan.source) >= s.living.ranges.size()) {
-                s.mana += plan.cost;
+                s.mana += taken;
                 return false;
             }
             const living::Kind &kd = living::kind(plan.kind);
@@ -722,7 +723,7 @@ bool use_power(Society &s, SocietyWorld &world, const Species &species, const Po
             const bool plague = plan.tool == powers::kPlagueTool;
             const Group *g = group_at(s, world, plan.center, 0.5 * cell_km(world) + 1.0);
             if (!g) {
-                s.mana += plan.cost;
+                s.mana += taken;
                 return false;
             }
             rec.text = std::string(plague ? "You brought a plague on " : "You brought a blight on the fields of ") + label(*g) + paid + " " +

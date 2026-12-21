@@ -52,6 +52,14 @@ var _balance := -1
 var _ages := []
 var _promise_button: Button
 var _promises := preload("res://scripts/ui/promises.gd").new()
+# Sandbox and Chronicles: the generation's jump, the resource editor, a route from both ends.
+var _generations := preload("res://scripts/ui/generations.gd").new()
+var _gen_button: Button
+var _resources := preload("res://scripts/ui/resource_editor.gd").new()
+var _res_button: Button
+var _route := preload("res://scripts/ui/route_page.gd").new()
+var _mode_button: Button
+var _jump_seen := -1
 var _trend_body: VBoxContainer
 var _trend_plot: Control
 var _trend_value: Label
@@ -171,6 +179,9 @@ func _build_corner() -> void:
 	_mana_label.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
 	_mana_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
 	_mana.custom_minimum_size.x = 76
+	_mode_button = UiIcons.solid(UiTheme.button("", _on_mode_button))
+	_mode_button.hide()
+	row.add_child(_mode_button)
 	row.add_child(UiIcons.solid(_mana))
 	_view_button = UiIcons.button("planet", "", func(): main.toggle_region_view())
 	Controls.tip(_view_button, "Fly out to the planet ({toggle_close_up})")
@@ -400,6 +411,14 @@ func _build_readings() -> void:
 	_acumen_button.add_theme_color_override("font_color", Color("ffce83"))
 	_acumen_button.tooltip_text = "Earn Acumen through challenges. Choose a birthplace for a Great Person or hold a rite."
 	row.add_child(_acumen_button)
+	_res_button = UiIcons.solid(UiTheme.button("Resources", toggle_resources))
+	_res_button.add_theme_color_override("font_color", Color("a8d8a0"))
+	_res_button.tooltip_text = "Add or take away what the land holds at a place: forest, ore, salt, fish, wild plants and herds."
+	row.add_child(_res_button)
+	_gen_button = UiIcons.solid(UiTheme.button("Generations", toggle_generations))
+	_gen_button.add_theme_color_override("font_color", Color("b9c8ff"))
+	_gen_button.tooltip_text = "What you did and whether it held, and a jump of a generation."
+	row.add_child(_gen_button)
 	_readings = _panel()
 	_readings.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
 	_readings.offset_top = 162
@@ -435,6 +454,10 @@ func _build_readings() -> void:
 	column.add_child(_promises)
 	_promises.setup(main)
 	_promises.hide()
+	for page in [_generations, _resources, _route]:
+		column.add_child(page)
+		page.setup(main)
+		page.hide()
 	_river_body = VBoxContainer.new()
 	column.add_child(_river_body)
 	_river_text = UiTheme.note("")
@@ -469,6 +492,7 @@ func readings_open() -> bool:
 
 
 func close_readings() -> void:
+	_route.stop_follow()
 	if _acumen.visible:
 		main.globe.set_selected(-1)
 		_acumen.hide()
@@ -582,8 +606,32 @@ func toggle_weather() -> void:
 
 
 # Announce crossings even when several years pass between HUD updates.
+# Sandbox and Chronicles: the mode's badge, the Generations button, and the jump's end.
+func _update_mode(so: Dictionary) -> void:
+	var mode := int(so.get("mode", 0))
+	_mode_button.visible = mode != 0
+	_mode_button.text = ["", "Sandbox", "Chronicles", "Choose a mode"][clampi(mode, 0, 3)]
+	_mode_button.tooltip_text = ["", "Sandbox: every tool free, every speed, the broad land brush and stock edits. Click for Generations.",
+		"Chronicles: Mana for the land, Acumen for the people, ordinary speeds, jumps earned. Click for Generations.",
+		"This game was saved before Sandbox and Chronicles and keeps its old rules. Click to choose."][clampi(mode, 0, 3)]
+	var j: Dictionary = so.get("jump", {})
+	if j.get("running", false):
+		_gen_button.text = "A generation passes…"
+	elif j.get("can", false) and j.get("earned", false):
+		_gen_button.text = "Generations  ·  ready"
+	else:
+		_gen_button.text = "Generations"
+	# A jump ended: time is stopped; show what changed.
+	var jumps := int(j.get("jumps", 0))
+	if _jump_seen >= 0 and jumps > _jump_seen and not j.get("running", false):
+		if not (_readings.visible and _generations.visible):
+			toggle_generations()
+		main.ui.flash("%d years have passed. Here is what changed." % int(round(float(j.get("report_years", 0.0)) - float(j.get("report_from", 0.0)))))
+	_jump_seen = jumps
+
+
 func _update_acumen(so: Dictionary) -> void:
-	_acumen_button.text = "Acumen  %d" % so.acumen
+	_acumen_button.text = "Acumen  free" if main.free_play() else "Acumen  %d" % so.acumen
 	var notice := ""
 	if _balance >= 0 and so.acumen > _balance:
 		notice = "+%d Acumen. Choose a birthplace or hold a rite." % (so.acumen - _balance)
@@ -626,7 +674,57 @@ func toggle_acumen() -> void:
 
 
 func pick_community(direction: Vector3) -> bool:
-	return _acumen.pick(direction)
+	return _resources.pick(direction) or _acumen.pick(direction)
+
+
+func toggle_generations() -> void:
+	if _readings.visible and _generations.visible:
+		close_readings()
+		return
+	_open_readings(false)
+	_trend_body.hide()
+	_generations.show()
+	_reading_title.text = "Generations"
+	_generations.refresh(main.state.society, true)
+
+
+func toggle_resources() -> void:
+	if _readings.visible and _resources.visible:
+		close_readings()
+		return
+	var at: Vector3 = main.sim.cell_center(main.selected_cell) if main.selected_cell >= 0 else main.rig.target
+	open_resources(at)
+
+
+func open_resources(at: Vector3) -> void:
+	main.set_tool(-1)
+	_open_readings(false)
+	_trend_body.hide()
+	_resources.show()
+	_reading_title.text = "Resources"
+	_resources.begin(at)
+	_resources.refresh(main.state.society)
+
+
+# From a route's page: the Acumen panel at one end, with a project chosen.
+func open_acumen_at(group: int, choice: int) -> void:
+	var g: Dictionary = main.sim.get_group(group)
+	if g.is_empty():
+		return
+	main.set_tool(-1)
+	_open_readings(false)
+	_trend_body.hide()
+	_acumen.show()
+	_reading_title.text = "Acumen  /  Great People & rites"
+	_acumen.begin(int(g.cell))
+	_acumen.select_choice(choice)
+
+
+func _on_mode_button() -> void:
+	if main.play_mode() == main.MODE_CLASSIC:
+		main.name_dialog.open_mode_choice()
+	else:
+		toggle_generations()
 
 
 func toggle_promises() -> void:
@@ -669,6 +767,10 @@ func _open_readings(river: bool) -> void:
 	_weather.hide()
 	_flame.hide()
 	_bowl.hide()
+	_generations.hide()
+	_resources.hide()
+	_route.hide()
+	_route.stop_follow()
 	_river_body.visible = river
 	_trend_body.visible = not river
 	_reading_title.text = "River gauge" if river else "Trends"
@@ -739,8 +841,10 @@ func update(state: Dictionary, now := false) -> void:
 	_update_alerts(state)
 	_watch_wars(so)
 	var mana: float = so.get("mana", 0.0)
-	_mana_label.text = "%d" % int(mana)
-	_mana.tooltip_text = _mana_tip(so)
+	var free: bool = main.free_play()
+	_mana_label.text = "Free" if free else "%d" % int(mana)
+	_mana.tooltip_text = "Sandbox: every tool and every Acumen choice is free. Mana and Acumen are not spent." if free else _mana_tip(so)
+	_update_mode(so)
 	Controls.tip(_view_button, "Fly out to the planet ({toggle_close_up})" if main.region_view.close else "Fly down to the land ({toggle_close_up})")
 	(_view_button.get_meta("icon") as UiIcons.IconView).set_kind("planet" if main.region_view.close else "close_view")
 	for i in _tools.size():
@@ -751,7 +855,7 @@ func update(state: Dictionary, now := false) -> void:
 	var steering: bool = main.is_weather(main.weather_tool)
 	for i in _wind_buttons.size():
 		var button := _wind_buttons[i]
-		button.disabled = not steering or (i % 3 != 1 and mana < _turn_prices[main.WEATHER_SLOTS[main.weather_tool]])
+		button.disabled = not steering or (i % 3 != 1 and not free and mana < _turn_prices[main.WEATHER_SLOTS[main.weather_tool]])
 		button.set_pressed_no_signal(steering and i % 3 == main.wind_turn + 1)
 	_update_preview(state)
 	_update_fire(so)
@@ -786,6 +890,12 @@ func update(state: Dictionary, now := false) -> void:
 			_acumen.refresh(so)
 		elif _promises.visible:
 			_promises.refresh(so)
+		elif _generations.visible:
+			_generations.refresh(so)
+		elif _resources.visible:
+			_resources.refresh(so)
+		elif _route.visible:
+			pass
 		elif _river_body.visible:
 			_refresh_river(state)
 		else:
@@ -1933,6 +2043,16 @@ var _route_pinned := false
 
 func pin_route(at: Vector2, info: Dictionary) -> void:
 	close_readings()
+	# Sandbox and Chronicles: the route from both ends, with its cargo to follow.
+	if info.has("pair_a") and _route.open(int(info["pair_a"]), int(info["pair_b"]), info.get("pair_points", PackedVector3Array())):
+		_set_tip({})
+		_open_readings(false)
+		_trend_body.hide()
+		_route.show()
+		_reading_title.text = "Route"
+		main.society_view.set_focus({"path": _route._points, "colour": Color(1.0, 0.86, 0.55, 0.95), "width_km": 2.4})
+		_route_pinned = true
+		return
 	_set_tip(info)
 	_place_tip(at)
 	_route_pinned = true
@@ -1945,7 +2065,7 @@ func show_tip_at(at: Vector2) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _route_pinned and event.is_pressed():
+	if _route_pinned and event.is_pressed() and not (_route.visible and _readings.visible):
 		_route_pinned = false
 		_set_tip({})
 
@@ -1961,7 +2081,9 @@ func _process(_delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_age_notice()
-	if tip_frozen or _route_pinned:
+	if _route.following:
+		_route.step_follow()
+	if tip_frozen or _route_pinned or _route.following:
 		return
 	if main.rig != null and main.rig.flying():
 		_set_tip({})
