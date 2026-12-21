@@ -127,12 +127,16 @@ func _end_box(e: Dictionary) -> Control:
 	box.add_child(head)
 	for line in e.get("lines", []):
 		box.add_child(UiTheme.note(String(line)))
-	for v in e.get("said", []):
-		var l := UiTheme.note("\"%s\"  %s, year %d" % [String(v["text"]), String(v["speaker"]), Game.part2_year(float(v["years"]))])
+	var said: Array = e.get("said", [])
+	if not said.is_empty() and not bool(said[0].get("own", true)):
+		box.add_child(UiTheme.note("No one here has spoken of late. Their own people nearby:"))
+	for v in said:
+		var who := String(v["speaker"]) + ("" if bool(v.get("own", true)) else " at " + String(v.get("where", "")))
+		var l := UiTheme.note("\"%s\"  %s, year %d" % [String(v["text"]), who, Game.part2_year(float(v["years"]))])
 		l.add_theme_color_override("font_color", UiTheme.VALUE)
 		box.add_child(l)
-	if e.get("said", []).is_empty():
-		box.add_child(UiTheme.note("No one here has spoken of late."))
+	if said.is_empty():
+		box.add_child(UiTheme.note("No one here, or of their people nearby, has spoken of late."))
 	return box
 
 

@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <unordered_set>
 
+#include "societas/planet/planet.h"
 #include "societas/sim/play.h"
 #include "societas/sim/society.h"
 #include "societas/util/half.h"
@@ -159,7 +161,7 @@ ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, b
         p.reason = far;
         return p;
     }
-    if (s.land_edits.size() >= ground::kMaxEdits) {
+    if (s.land_edits.size() >= (broad ? ground::kBroadMaxEdits : ground::kMaxEdits)) {
         p.reason = "The land has been reshaped as often as it can be.";
         return p;
     }
@@ -168,15 +170,17 @@ ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, b
     // The centre, then ring after ring outward; each ring moves by less (the first by kRingShare).
     std::vector<int32_t> cells{c0};
     std::vector<int> ring_of{0};
+    std::unordered_set<int32_t> seen{c0};
     for (size_t at = 0; at < cells.size(); ++at) {
         if (ring_of[at] >= reach) continue;
         for (int e = g.neighbor_begin(cells[at]); e < g.neighbor_end(cells[at]); ++e) {
             const int n = g.neighbor(e);
-            if (std::find(cells.begin(), cells.end(), n) != cells.end()) continue;
+            if (!seen.insert(n).second) continue;
             cells.push_back(n);
             ring_of.push_back(ring_of[at] + 1);
         }
     }
+    const double top_m = relief_limits(world.radius_km()).max_height_m - sea;  // gravity: rock stands no higher
     const double r2 = world.radius_km() * world.radius_km();
     int used = static_cast<int>(changes.size());
     int added = 0;
@@ -191,7 +195,7 @@ ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, b
         double want = sign * p.step_m * fall;
         // Bounds: Part 1's height +- the mode's change; land stays above the shore.
         double lo = std::max(part1_m - max_change, ground::kShoreM);
-        double hi = part1_m + max_change;
+        double hi = std::min(part1_m + max_change, top_m);
         lo = std::min(lo, now_m);  // never forced past where it stands
         hi = std::max(hi, now_m);
         double target = std::clamp(now_m + want, lo, hi);
@@ -244,7 +248,11 @@ ShapePlan plan_shape(const Society &s, SocietyWorld &world, const Vec3 &where, b
     const double centre_change = p.after_m.front() - p.before_m.front();
     std::string sum = std::string(raise ? "Raise " : "Lower ") + world.place_of(c0) + " by " + metres(std::fabs(centre_change)) +
                       " (from " + metres(p.before_m.front()) + " to " + metres(p.after_m.front()) + "), the ground around it by up to " +
-                      metres(p.step_m * (1.0 - 1.0 / (reach + 1.0))) + (reach > 1 ? " over " + thousands(reach) + " rings." : ".");
+                      metres(p.step_m * (1.0 - 1.0 / (reach + 1.0))) +
+                      (reach > 1 ? " over " + thousands(reach) + " rings, about " +
+                                       thousands(std::round((2.0 * reach + 1.0) * 1.0746 * std::sqrt(4.0 * kPi / g.cell_count()) *
+                                                            world.radius_km() / 10.0) * 10.0) + " km across."
+                                 : ".");
     if (std::fabs(p.days_after - p.days_before) >= 0.05)
         sum += " Crossing it: " + days_words(p.days_before) + " → " + days_words(p.days_after) + ".";
     if (p.river) sum += " A river runs here: its water will find the lowest way again.";

@@ -57,11 +57,18 @@ constexpr size_t kMaxEdits = 400;       // strokes kept (the record of each)
 constexpr double kKm2MPerMana = 40000.0;  // ground moved (km2 times m) a mana buys
 constexpr double kLapseCPerM = 0.0065;  // a district's normal warmth follows its height (6.5 C a km)
 constexpr double kTraceYears = 300.0;   // a route through, or a village on, changed ground this long after is traced back
-// Sandbox's broad brush (sim/modes.h, ModeRules::broad_land): more rings, kilometres, no cap on the districts.
-constexpr int kBroadRings = 4;          // rings beyond the first (five in all: about 2,000 km across on an Earth-sized planet)
-constexpr double kBroadMaxStepM = 1000.0;
-constexpr double kBroadMaxChangeM = 3000.0;
-constexpr size_t kMaxEditCells = 128;   // districts one stroke can hold (the broad brush's five rings: 91)
+// Sandbox's broad brush (sim/modes.h, ModeRules::broad_land): geological scale. Its
+// reach is set apart from its height: up to 30 rings beyond the centre (2,791
+// districts, about 1,700 km across on an Earth-sized planet at the usual grid),
+// two kilometres a stroke, six from the land Part 1 left, never above the
+// height gravity lets rock stand (planet.h, ReliefLimits) and with no cap on
+// the districts changed in all. The shore still holds: land stays land and the
+// sea floor stays sea.
+constexpr int kBroadRings = 30;
+constexpr double kBroadMaxStepM = 2000.0;
+constexpr double kBroadMaxChangeM = 6000.0;
+constexpr size_t kMaxEditCells = 2800;  // districts one stroke can hold (the broad brush's 31 rings: 2,791)
+constexpr size_t kBroadMaxEdits = 2000; // Sandbox: strokes kept (Chronicles keeps kMaxEdits)
 // Reveal.
 constexpr double kRevealCost = 15.0;
 constexpr double kHollowM = 1.0;        // the hollow's depth below its rim, at least

@@ -1685,7 +1685,7 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 	var hovering: bool = main.rain_hover != Vector3.ZERO and pv.get("armed", false)
 	var key := "%d|%s|%s|%s|%s|%.1f|%s|%s" % [tool, str(hovering), str(pv.get("valid", false)), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(main.shape_raise), str(main.shape_step)]
-	key += "|%d" % (pv.get("eligible", PackedVector3Array()) as PackedVector3Array).size()
+	key += "|%d|%d" % [(pv.get("eligible", PackedVector3Array()) as PackedVector3Array).size(), main.shape_rings()]
 	if key == _preview_key and UiMotion.is_shown(_preview):
 		return
 	_preview_key = key
@@ -1709,13 +1709,30 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
 	head.add_child(cost)
 	_preview_box.add_child(head)
+	if shape and main.mode_rules().get("broad_land", false):
+		# Sandbox: how wide, apart from how high: a district up to a mountain range.
+		var reach := HBoxContainer.new()
+		reach.add_theme_constant_override("separation", 6)
+		var rings: int = main.shape_rings()
+		var words := Label.new()
+		words.text = "Reach: one district and its ring" if rings == 0 else "Reach: %d rings beyond the centre" % (rings + 1)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		reach.add_child(words)
+		var narrower := UiTheme.button("Narrower", func(): main.shape_reach_by(-1))
+		narrower.disabled = rings <= 0
+		reach.add_child(narrower)
+		var wider := UiTheme.button("Wider", func(): main.shape_reach_by(1))
+		wider.disabled = rings >= main.BROAD_REACH[-1]
+		reach.add_child(wider)
+		_preview_box.add_child(reach)
 	if not shape:
 		# Sprint 11 (playtest): where it can be done, before a place is picked.
 		var places := (pv.get("eligible", PackedVector3Array()) as PackedVector3Array).size()
 		_preview_box.add_child(_muted("Outlined in white: the %d %s in the known land where salt lies in a dry closed hollow" % [places, "place" if places == 1 else "places"]
 			if places > 0 else "Nowhere in the known land holds salt in a dry closed hollow"))
 	if not hovering:
-		_preview_box.add_child(_muted(Controls.text("Point at the land · " + ("{tool_flip} raise or lower · {tool_less} {tool_more} how far · " if shape else "") + "{cancel} cancels")))
+		var wide := " · Shift-scroll how wide" if shape and main.mode_rules().get("broad_land", false) else ""
+		_preview_box.add_child(_muted(Controls.text("Point at the land · " + ("{tool_flip} raise or lower · {tool_less} {tool_more} how far" + wide + " · " if shape else "") + "{cancel} cancels")))
 	elif not pv.get("valid", false):
 		_preview_box.add_child(_muted(("Not here: " if shape else "No salt here: ") + String(pv.get("reason", ""))))
 		_preview_box.add_child(_muted(Controls.text("Nothing is paid" + (" · {tool_flip} raise or lower · {tool_less} {tool_more} how far" if shape else ""))))

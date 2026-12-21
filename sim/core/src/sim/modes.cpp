@@ -51,6 +51,9 @@ const char *resource_kind_name(ResourceKind k) {
         case ResourceKind::Salt: return "salt";
         case ResourceKind::Fish: return "fishing ground";
         case ResourceKind::Wild: return "wild kind";
+        case ResourceKind::Soil: return "soil";
+        case ResourceKind::Game: return "game";
+        case ResourceKind::Kept: return "kept kind";
         default: return "goods";
     }
 }
@@ -126,6 +129,7 @@ bool ResourceEdit::load(ByteReader &r, int n_cells) {
     switch (kind) {
         case ResourceKind::Deposit: return economy::is_mineral(good);
         case ResourceKind::Wild: return good >= 0 && good < living::kWildKinds;
+        case ResourceKind::Kept: return good >= 0 && good < living::kKinds;
         case ResourceKind::Stock: return good >= 0 && good < economy::kKinds && std::fabs(amount) <= resources::kStockMax;
         default: return std::fabs(amount) <= 4.0;
     }
@@ -144,6 +148,21 @@ void ModesState::save(ByteWriter &w) const {
         w.put(v.state);
         w.put_string(v.outcome);
         w.put(v.judged_years);
+        w.put(static_cast<uint8_t>(v.aim));
+        w.put(v.target);
+        w.put(v.other);
+        w.put(v.span);
+        w.put<uint8_t>(v.need ? 1 : 0);
+        w.put(v.years);
+        w.put(v.fed);
+        w.put(v.harvest);
+        w.put(v.made);
+        w.put(v.trade);
+        w.put(v.reach_km);
+        w.put(v.practices);
+        w.put(v.keepers);
+        put_ids(w, v.cells);
+        w.put_string(v.question);
     }
     w.put(ready_record);
     w.put(jumps);
@@ -179,17 +198,27 @@ void ModesState::save(ByteWriter &w) const {
     w.put(static_cast<uint32_t>(edits.size()));
     for (const ResourceEdit &e : edits) e.save(w);
     w.put(next_edit);
+    w.put<uint8_t>(classic_kept ? 1 : 0);
 }
 
 bool ModesState::load(ByteReader &r, int cells, int32_t next_record) {
     uint32_t n = 0;
     if (!r.get(n) || n > modes::kMaxWatches * 4) return false;
     watches.assign(n, Watch{});
-    for (Watch &v : watches)
+    for (Watch &v : watches) {
+        uint8_t aim = 0;
         if (!r.get(v.record) || v.record >= next_record || !r.get(v.group) || !r.get(v.cell) || v.cell < -1 || v.cell >= cells ||
             !r.get(v.season) || !get_finite(r, v.people) || !r.get_string(v.place, 4096) || !r.get_string(v.what, 4096) ||
-            !r.get(v.state) || v.state > 2 || !r.get_string(v.outcome, 8192) || !get_finite(r, v.judged_years))
+            !r.get(v.state) || v.state > 2 || !r.get_string(v.outcome, 8192) || !get_finite(r, v.judged_years) ||
+            !r.get(aim) || aim > kLastAim || !r.get(v.target) || !r.get(v.other) || !r.get(v.span) || v.span < 1 ||
+            v.span > modes::kTeachSeasons || !get_bool(r, v.need) || !get_finite(r, v.years) || !get_finite(r, v.fed) ||
+            !get_finite(r, v.harvest) || !get_finite(r, v.made) || !get_finite(r, v.trade) || !get_finite(r, v.reach_km) ||
+            !r.get(v.practices) || !r.get(v.keepers) || !get_ids(r, v.cells) || !r.get_string(v.question, 4096))
             return false;
+        v.aim = static_cast<Aim>(aim);
+        for (const int32_t c : v.cells)
+            if (c < 0 || c >= cells) return false;
+    }
     if (!r.get(ready_record) || ready_record >= next_record || !r.get(jumps) || jumps < 0 || !get_finite(r, jump.from_years) ||
         !get_finite(r, jump.to_years) || !r.get(jump.record) || !r.get(jump.watch_record))
         return false;
@@ -217,7 +246,7 @@ bool ModesState::load(ByteReader &r, int cells, int32_t next_record) {
     edits.assign(n, ResourceEdit{});
     for (ResourceEdit &e : edits)
         if (!e.load(r, cells)) return false;
-    return r.get(next_edit) && next_edit >= 0;
+    return r.get(next_edit) && next_edit >= 0 && get_bool(r, classic_kept);
 }
 
 void Society::save_play(ByteWriter &w) const {
@@ -306,7 +335,10 @@ int good_of(const ResourceEdit &e) {
         case ResourceKind::Fish: return economy::kFish;
         case ResourceKind::Deposit: return e.good;
         case ResourceKind::Stock: return e.good;
+        case ResourceKind::Soil: return economy::kGrain;
+        case ResourceKind::Game: return economy::kWild;
         case ResourceKind::Wild:
+        case ResourceKind::Kept:
             if (living::is_fibre(e.good)) return economy::kFiber;
             return living::is_animal(e.good) ? economy::kLivestock : economy::kGrain;
     }
@@ -329,23 +361,118 @@ std::vector<const Group *> groups_at(const Society &s, const SocietyWorld &world
 
 }  // namespace
 
-void follow_intervention(Society &s, SocietyWorld &world, int32_t record, double now) {
+namespace {
+
+// A community in want, or about to be: in trouble as the game warns of it (a
+// warning or a crisis, not only signs), hungry, short of food, or facing a bad year.
+bool in_want(const Group &g) {
+    const ProblemStage stage = group_trouble_stage(g);
+    return stage == ProblemStage::Warning || stage == ProblemStage::Crisis || g.hunger > 0.02 || g.ate_recent < modes::kNeedFed ||
+           std::max({g.outlook_dry, g.outlook_flood, g.outlook_cold}) >= 0.1;
+}
+
+int practices_of(const Group &g) {
+    int n = 0;
+    for (int k = 0; k < culture::kPractices; ++k) n += g.culture.uses(k) ? 1 : 0;
+    return n;
+}
+
+// A good made in a year by the places on or beside some districts.
+double made_near(const Society &s, const SocietyWorld &world, const std::vector<int32_t> &cells, int good) {
+    if (good < 0 || good >= economy::kKinds) return 0.0;
+    double made = 0.0;
+    for (const Group *g : groups_at(s, world, cells)) made += g->econ.last.made[static_cast<size_t>(good)];
+    return made;
+}
+
+// Places within `km` of a cell that keep a living kind.
+int keepers_near(const Society &s, SocietyWorld &world, int cell, double km, int kind) {
+    if (cell < 0 || kind < 0 || kind >= living::kWildKinds) return 0;
+    const Vec3 at = world.grid().center(cell);
+    int n = 0;
+    for (const Group &g : s.groups)
+        if ((g.tamed >> kind) & 1u && world.distance_km(at, world.grid().center(g.cell)) <= km) ++n;
+    return n;
+}
+
+const Group *community(const Society &s, const Watch &w) {
+    if (const Group *g = s.group(w.group)) return g;
+    if (w.cell >= 0)
+        for (const Group &other : s.groups)
+            if (other.cell == w.cell) return &other;
+    return nullptr;
+}
+
+bool war_since(const Society &s, int32_t people, double years) {
+    for (const Contact &c : s.contacts)
+        if (c.war && c.war_since >= years && (c.a == people || c.b == people)) return true;
+    return false;
+}
+
+std::string good_word(int good) { return good >= 0 && good < economy::kKinds ? economy::good_name(good) : "it"; }
+
+std::string question_of(const Society &s, const Watch &w) {
+    const std::string &at = w.place;
+    switch (w.aim) {
+        case Aim::Relief:
+            return w.need ? "Will " + at + " come through its lean time fed?"
+                          : at + " was not in want. Will its harvest or its people grow?";
+        case Aim::Goods:
+            return w.other == 1 ? "Will the places there make more " + good_word(w.target) + "?"
+                                : "Will they make less " + good_word(w.target) + " there, and live on without it?";
+        case Aim::Find: return "Will anyone find the " + good_word(w.target) + " within fifteen years?";
+        case Aim::Taken:
+            return "Will a place near " + at + " come to keep the " + std::string(living::kind(w.target).name) +
+                   " within fifteen years?";
+        case Aim::Trade: return w.other == 1 ? "Will trade at " + at + " grow?" : "Will trade at " + at + " fall?";
+        case Aim::Harm: return "Will it take hold at " + at + "?";
+        case Aim::People: return "Will " + at + " stay fed and at peace, and gain by it?";
+        case Aim::Teach:
+            return w.target >= 0 && static_cast<size_t>(w.target) < s.lives.size()
+                       ? "Will " + s.lives[static_cast<size_t>(w.target)].name + " live to teach at 16?"
+                       : "Will they live to teach?";
+        case Aim::Peace: return "Will the peace hold for two years?";
+        default: return "Will " + at + " still stand two years on?";
+    }
+}
+
+}  // namespace
+
+int resource_good(const ResourceEdit &e) { return good_of(e); }
+
+void follow_intervention(Society &s, SocietyWorld &world, int32_t record, Watch w, double now) {
     const RecordEntry *e = s.entry(record);
     if (!e || !e->has_place || !world.ready()) return;
     const int cell = world.grid().cell_at(e->place);
-    Watch w;
     w.record = record;
     w.cell = cell;
     w.season = s.season;
+    w.years = now;
     w.what = e->title;
-    if (const Group *g = nearest_group(s, world, cell, 3.0 * 1.0746 * std::sqrt(4.0 * kPi / world.grid().cell_count()) * world.radius_km())) {
+    w.state = 0;
+    w.span = w.aim == Aim::Find || w.aim == Aim::Taken ? modes::kFindSeasons
+             : w.aim == Aim::Teach                     ? modes::kTeachSeasons
+                                                       : modes::kHoldSeasons;
+    if (w.cells.empty()) w.cells.push_back(cell);
+    const Group *g = nullptr;
+    if (w.aim == Aim::Teach && w.target >= 0 && static_cast<size_t>(w.target) < s.lives.size())
+        g = s.group(s.lives[static_cast<size_t>(w.target)].group);
+    if (!g) g = nearest_group(s, world, cell, 3.0 * 1.0746 * std::sqrt(4.0 * kPi / world.grid().cell_count()) * world.radius_km());
+    if (g) {
         w.group = g->id;
         w.people = g->population;
         w.place = name_of(*g);
+        w.fed = g->ate_recent;
+        w.harvest = g->last_harvest;
+        w.trade = g->trade_avg;
+        w.practices = practices_of(*g);
+        w.need = in_want(*g);
     } else {
         w.place = world.place_of(cell);
     }
-    (void)now;
+    if (w.aim == Aim::Goods) w.made = made_near(s, world, w.cells, w.target);
+    if (w.aim == Aim::Taken) w.keepers = keepers_near(s, world, cell, w.reach_km, w.target);
+    w.question = question_of(s, w);
     // The oldest settled ones make room first, then the oldest followed.
     while (s.play.watches.size() >= modes::kMaxWatches) {
         auto old = std::find_if(s.play.watches.begin(), s.play.watches.end(), [](const Watch &v) { return v.state != 0; });
@@ -353,6 +480,126 @@ void follow_intervention(Society &s, SocietyWorld &world, int32_t record, double
     }
     s.play.watches.push_back(std::move(w));
 }
+
+namespace {
+
+// Whether a watch has shown what it was for: 0 not yet, 1 held, 2 did not hold (with the outcome in words).
+int judge(Society &s, SocietyWorld &world, Watch &w) {
+    const int64_t age = s.season - w.season;
+    const bool due = age >= w.span;
+    const Group *g = community(s, w);
+    const std::string at = g ? name_of(*g) : w.place;
+    const auto out = [&](int state, std::string text) {
+        w.outcome = std::move(text);
+        return state;
+    };
+    const std::string after = thousands(std::max<double>(1.0, std::round((s.season - w.season) / 4.0)));
+    switch (w.aim) {
+        case Aim::Find:
+            for (const Society::Find &f : s.finds)
+                if (f.good == w.target && std::find(w.cells.begin(), w.cells.end(), f.cell) != w.cells.end())
+                    return out(1, "The " + good_word(w.target) + " you laid at " + w.place + " was found, " + after + " years after.");
+            return due ? out(2, "No one found the " + good_word(w.target) + " at " + w.place + " in fifteen years.") : 0;
+        case Aim::Taken: {
+            const int n = keepers_near(s, world, w.cell, w.reach_km, w.target);
+            const std::string kind = living::kind(w.target).name;
+            if (n > w.keepers)
+                return out(1, thousands(n) + (n == 1 ? " place" : " places") + " near " + w.place + " keep the " + kind + " now (" +
+                                  thousands(w.keepers) + " when you acted).");
+            return due ? out(2, "No place near " + w.place + " took up the " + kind + " in fifteen years.") : 0;
+        }
+        case Aim::Teach: {
+            if (w.target < 0 || static_cast<size_t>(w.target) >= s.lives.size()) return out(2, "They did not live to teach.");
+            const GreatPerson &p = s.lives[static_cast<size_t>(w.target)];
+            if (!s.group(p.group)) return out(2, sentence(p.name) + "'s home at " + p.place + " is gone.");
+            if (p.age(s.season) >= 16)
+                return out(1, sentence(p.name) + " teaches at " + p.place + " now" +
+                                  (p.taught > 0 ? ": " + thousands(p.taught) + " have learned from them." : "."));
+            return due ? out(2, sentence(p.name) + " did not live to teach.") : 0;
+        }
+        case Aim::Peace: {
+            for (const Contact &c : s.contacts)
+                if (c.a == w.target && c.b == w.other && c.war)
+                    return out(2, "War broke out between them again, " + after + " years after the council.");
+            return due ? out(1, "The peace between them has held for two years.") : 0;
+        }
+        default:
+            break;
+    }
+    if (!due) return 0;
+    if (w.aim == Aim::Harm) {
+        if (!g) return out(1, "No one lives at " + w.place + " now.");
+        const bool hurt = (w.people > 0.0 && g->population <= modes::kHarmLoss * w.people) ||
+                          (w.harvest > 0.0 && g->last_harvest <= modes::kHarmLoss * w.harvest);
+        return out(hurt ? 1 : 2, sentence(at) + (hurt ? " has " : " shrugged it off: ") + people_words(g->population) + " now, " +
+                                     people_words(w.people) + " when you acted.");
+    }
+    if (!g) return out(2, "No one lives at " + w.place + " two years on.");
+    const double share = w.people > 0.0 ? g->population / w.people : 1.0;
+    const std::string then = " (" + people_words(w.people) + " when you acted)";
+    if (share < modes::kHoldShare)
+        return out(2, sentence(at) + " shrank to " + people_words(g->population) + " from " + people_words(w.people) + " within two years.");
+    switch (w.aim) {
+        case Aim::Relief:
+            if (w.need) {
+                if (g->ate_recent >= modes::kCameThrough && share >= modes::kSteadyShare)
+                    return out(1, sentence(at) + " came through its lean time: they ate " + pct(g->ate_recent) +
+                                      " of their need last year, and number " + people_words(g->population) + then + ".");
+                return out(2, sentence(at) + (share < modes::kSteadyShare ? " lost people all the same: " : " went hungry all the same: ") +
+                                  "they ate " + pct(g->ate_recent) + " of their need last year, and number " +
+                                  people_words(g->population) + then + ".");
+            }
+            if (w.harvest > 0.0 && g->last_harvest >= modes::kHarvestGain * w.harvest)
+                return out(1, sentence(at) + " harvests " + pct(g->last_harvest / w.harvest - 1.0) + " more than when you acted.");
+            if (share >= modes::kGrowth && g->ate_recent >= 0.9)
+                return out(1, sentence(at) + " grew to " + people_words(g->population) + " from " + people_words(w.people) + ".");
+            return out(2, sentence(at) + " was not in want when you acted, and nothing changed there that shows: " +
+                              people_words(g->population) + " now" + then + ".");
+        case Aim::Goods: {
+            const double made = made_near(s, world, w.cells, w.target);
+            const std::string k = good_word(w.target);
+            const std::string amounts = thousands(std::round(made)) + " a year, from " + thousands(std::round(w.made)) + " when you acted";
+            if (w.other == 1)
+                return made >= modes::kGoodsGain * w.made && made > w.made + 1.0
+                           ? out(1, "The places there make more " + k + ": " + amounts + ".")
+                           : out(2, "The places there make no more " + k + " than before: " + amounts + ".");
+            if (w.made <= 1.0) return out(2, "No one there made " + k + ", so taking it changed nothing for anyone.");
+            return made <= modes::kGoodsLoss * w.made
+                       ? out(1, "They make less " + k + " there (" + amounts + "), and " + at + " lives on: " +
+                                    people_words(g->population) + then + ".")
+                       : out(2, "They still make " + k + " there: " + amounts + ".");
+        }
+        case Aim::Trade: {
+            const bool opened = w.other == 1;
+            const bool moved = opened ? g->trade_avg >= (1.0 + modes::kTradeChange) * w.trade && g->trade_avg > w.trade + 1.0
+                                      : g->trade_avg <= (1.0 - modes::kTradeChange) * w.trade && w.trade > 1.0;
+            const std::string amounts = thousands(std::round(g->trade_avg)) + " goods a year, from " + thousands(std::round(w.trade));
+            return out(moved ? 1 : 2, "Trade at " + at + (moved ? (opened ? " grew: " : " fell: ") : " hardly changed: ") + amounts + ".");
+        }
+        case Aim::People: {
+            if (share < modes::kSteadyShare || g->ate_recent < 0.9)
+                return out(2, sentence(at) + " did not stay steady: they ate " + pct(g->ate_recent) + " of their need, and number " +
+                                  people_words(g->population) + then + ".");
+            if (war_since(s, g->people, w.years)) return out(2, sentence(at) + "'s people went to war since.");
+            std::string gain;
+            if (g->trade_avg >= 1.05 * w.trade && g->trade_avg > w.trade + 1.0)
+                gain = "its trade grew to " + thousands(std::round(g->trade_avg)) + " goods a year";
+            else if (practices_of(*g) > w.practices)
+                gain = "it took up a new practice";
+            else if (share >= 1.03)
+                gain = "it grew to " + people_words(g->population);
+            else if (g->ate_recent >= w.fed + 0.05)
+                gain = "it eats better (" + pct(g->ate_recent) + " of its need)";
+            return gain.empty() ? out(2, sentence(at) + " is steady, but nothing it gained shows yet" + then + ".")
+                                : out(1, sentence(at) + " is steady, and " + gain + ".");
+        }
+        default:
+            return out(share >= modes::kHoldShare ? 1 : 2,
+                       sentence(at) + " still stands two years on: " + people_words(g->population) + then + ".");
+    }
+}
+
+}  // namespace
 
 bool can_jump(const Society &s, std::string *why) {
     auto say = [&](const char *t) {
@@ -371,13 +618,14 @@ std::string jump_qualification(const Society &s) {
     if (!s.rules().earned_jump || s.play.jump_ready()) return "";
     const Watch *next = nullptr;
     for (const Watch &w : s.play.watches)
-        if (w.state == 0 && (!next || w.season < next->season)) next = &w;
+        if (w.state == 0 && (!next || w.season + w.span < next->season + next->span)) next = &w;
     if (!next)
-        return "Change something for a community (spend Mana on the land or Acumen on its people) and see it hold for two "
-               "years. Then you may let a generation pass.";
-    const int64_t left = std::max<int64_t>(0, next->season + modes::kHoldSeasons - s.season);
-    return "Following \"" + next->what + "\" at " + next->place + ": " + thousands(static_cast<double>(left)) +
-           (left == 1 ? " season" : " seasons") + " until it shows whether it held.";
+        return "Change something for a community (spend Mana on the land or Acumen on its people) and see it make the "
+               "difference you made it for. Then you may let a generation pass.";
+    const int64_t left = std::max<int64_t>(0, next->season + next->span - s.season);
+    const bool early = next->aim == Aim::Find || next->aim == Aim::Taken || next->aim == Aim::Teach || next->aim == Aim::Peace;
+    return "Following \"" + next->what + "\" at " + next->place + ". " + next->question + " " + (early ? "At most " : "") +
+           thousands(static_cast<double>(left)) + (left == 1 ? " season" : " seasons") + " until it shows.";
 }
 
 namespace detail {
@@ -387,23 +635,13 @@ void season_play(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     for (Watch &w : s.play.watches) {
-        if (w.state != 0 || s.season - w.season < modes::kHoldSeasons) continue;
-        const Group *g = s.group(w.group);
-        if (!g && w.cell >= 0)
-            for (const Group &other : s.groups)
-                if (other.cell == w.cell) g = &other;
-        const bool held = g && (w.people <= 0.0 || g->population >= modes::kHoldShare * w.people);
-        w.state = held ? 1 : 2;
+        if (w.state != 0) continue;
+        const int state = judge(s, world, w);
+        if (state == 0) continue;
+        const bool held = state == 1;
+        const Group *g = community(s, w);
+        w.state = static_cast<uint8_t>(state);
         w.judged_years = x.now;
-        if (held) {
-            w.outcome = sentence(name_of(*g)) + " still stands two years on: " + people_words(g->population) +
-                        (w.people > 0.0 ? " (" + people_words(w.people) + " when you acted)." : ".");
-        } else if (g) {
-            w.outcome = sentence(name_of(*g)) + " shrank to " + people_words(g->population) + " from " + people_words(w.people) +
-                        " within two years.";
-        } else {
-            w.outcome = "No one lives at " + w.place + " two years on.";
-        }
         RecordEntry e;
         e.years = x.now;
         e.kind = RecordKind::Milestone;
@@ -413,8 +651,11 @@ void season_play(Ctx &x) {
         e.has_place = true;
         e.place = world.grid().center(g ? g->cell : std::max(0, w.cell));
         if (held && s.mode == PlayMode::Chronicles) {
-            s.acumen = std::min(100000000, s.acumen + modes::kHeldAcumen);
-            e.effect = "You earned " + std::to_string(modes::kHeldAcumen) + " Acumen.";
+            // A plague or a blight can earn a generation's passing, never Acumen.
+            if (w.aim != Aim::Harm) {
+                s.acumen = std::min(100000000, s.acumen + modes::kHeldAcumen);
+                e.effect = "You earned " + std::to_string(modes::kHeldAcumen) + " Acumen.";
+            }
             if (!s.play.jump_ready()) {
                 s.play.ready_record = w.record;
                 e.next = "A generation can pass when you choose: open Generations to let thirty years go by.";
@@ -427,7 +668,7 @@ void season_play(Ctx &x) {
 
     // What came of the resource edits: a bed found, trade that changed, a shortage.
     for (ResourceEdit &ed : s.play.edits) {
-        if (x.now - ed.years > 40.0 || ed.kind == ResourceKind::Wild) continue;
+        if (x.now - ed.years > 40.0 || ed.kind == ResourceKind::Wild || ed.kind == ResourceKind::Kept) continue;
         const int k = good_of(ed);
         if (k < 0) continue;
         const RecordEntry *origin = s.entry(ed.record);

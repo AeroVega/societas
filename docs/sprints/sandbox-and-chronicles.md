@@ -4,7 +4,7 @@ Branch `t3/sandbox-chronicles-gameplay`, from `main` at f48d829 (Dec 21, 2026).
 
 Part Two now has two ways to play the same simulated world. Part One and the eons are unchanged. When the first tool users appear, the naming dialog asks **How will you go on?** and offers two cards. The **Begin** button stays disabled until the player picks one.
 
-- **Sandbox.** Every tool is free: no Mana, no Acumen and nothing to earn. The land brush reaches whole regions, and the resource editor can also change what villages hold. Time runs at any Part 2 speed, up to 30 years a second, and a generation's jump is always available. The people still answer through the simulation.
+- **Sandbox.** Every tool is free: no Mana, no Acumen and nothing to earn. Tools work anywhere on the planet, the land brush reaches the scale of a mountain range, and the resource editor can also change what villages hold, sow and keep. Time runs at any Part 2 speed, up to 30 years a second, and a generation's jump is always available. The people still answer through the simulation.
 - **Chronicles.** The player follows peoples across the planet without picking a nation, hears their voices and traces their trade. Mana pays for small, precise changes to the land; Acumen pays for what people do together. Time is paused or runs at up to a year a second. An intervention that holds earns a jump of a generation.
 
 ## How the rules are enforced
@@ -13,7 +13,8 @@ The mode is part of the simulation's state (`Society::mode`, `sim/core/include/s
 
 - **Paying.** Every Mana and Acumen payment goes through `Society::can_pay`, `pay`, `can_pay_acumen` and `pay_acumen`. In Sandbox the price is zero, and no command is refused for lack of Mana or Acumen. This covers rain, clear skies, climate, river moves, land shaping, salt, powers, Acumen projects, the peace council and the resource editor. The wind turn is free too.
 - **Speed.** `Simulation::max_speed_index` caps Chronicles at index 6 (a year a second) except while a jump runs. The cap also applies after loading and after the mode is chosen, so neither path can carry a faster speed into Chronicles.
-- **Choosing.** `ChooseMode` (command 42) is accepted once, from Unchosen or Classic, and only after the commit. It is replayed with the command log, so the choice survives a reload.
+- **Choosing.** `ChooseMode` (command 42) is accepted once, from Unchosen or Classic, and only after the commit. It is replayed with the command log, so the choice survives a reload. A Classic game may also choose to keep the old rules (see Save compatibility).
+- **Land.** In Sandbox the land brush's reach is set apart from its height: one district and its ring up to 31 rings (about 2,800 districts, roughly 1,700 km across at the usual grid), up to 2,000 m a stroke and 6,000 m from the land Part 1 left. Gravity's height limit (`relief_limits`) still holds, and so does the shore: land stays land and the sea floor stays sea. Shift-scroll, or **Narrower** and **Wider** in the tool's panel, set the reach. Sandbox tools also work outside the land the people know; a region far from the camera still has to be brought into view first, because it is simulated as an aggregate there. Chronicles keeps the one-district brush (200 m a stroke, 500 m in all).
 - **Jumps.** `GenerationJump` (command 44) starts only when `can_jump` agrees. While a jump runs, pause, speed changes, run-to-event, next season and Flame steps are refused, and so is a new mode choice.
 
 ## Resource editor
@@ -27,9 +28,12 @@ Open **Resources** in Part 2 and click any place. The editor keeps natural sourc
 | Salt | A salt source (spring or pan) | 12 | free |
 | Fish | Fishing waters | 8 | free |
 | Wild | A wild crop or herd ancestor | 10 | free |
+| Soil | The soil's richness: fields, floodplain and pasture give half again as much, or half as much | 10 | free |
+| Game | Game and wild plants: what gathering on the land gives (not the water's catch) | 6 | free |
 | Stock | Goods a village holds in its stores | refused | free |
+| Kept | A crop or herd a village sows or keeps | refused | free |
 
-A forest is not a timber stockpile, and a deposit is not a shipment. A natural source changes what people can *work*; they still have to find, work and trade it through the normal economy, prospecting and living-resources code. Only Stock edits change what a village holds, and they are Sandbox only: in Chronicles the command is refused and is not added to the log. Prices are the base price scaled by the people affected, like the other civilization powers. In Sandbox the broad brush covers up to three rings.
+A forest is not a timber stockpile, and a deposit is not a shipment. A natural source changes what people can *work*; they still have to find, work and trade it through the normal economy, prospecting and living-resources code. Every good the economy has now has a natural source in the editor: grain (soil, wild crops), livestock and wool (wild herds), fibre (wild fibre plants), wild food (game), fish, salt, timber and each mineral. What people own (Stock and Kept) changes only in Sandbox: in Chronicles the command is refused and is not added to the log. Removing a wild kind leaves what villages already keep of it; in Sandbox, **Kept** takes it from them too, and a herding village that loses its herd may starve or change its way of life. Prices are the base price for each district changed. In Sandbox the editor reaches up to three rings.
 
 Before the player commits, the plan shows the before and after state, the price, the places affected and why they are affected (for example: makes timber here, buys from here, or could sell to them). Every edit is followed by a watch (see below), and the Record reports what came of it: a deposit found, a new route or a shortage.
 
@@ -41,14 +45,32 @@ Hovering over a trade route on the map pins it. Clicking it opens the **route pa
 
 - **The way.** The route by land, river or sea and its days of travel.
 - **The cargo.** The last cargo: its good, amount, how much arrived and the year it was sent.
-- **Both ends.** At each end, the settlement's level, what it takes from or gives to the route, its other sellers, the share of goods lost on the way, and recent voices from that community. Each end has a Visit button.
+- **Both ends.** At each end, the settlement's level, what it takes from or gives to the route, its other sellers, the share of goods lost on the way, and recent voices from that community. Each end has a Visit button. An end where no one has spoken lately shows up to two of the nearest recent voices of its own people within 400 km, marked as said nearby and where; the two ends never show the same voice.
 - **The choices.** The Acumen projects that fit a route (Market truce, Keeper of weights, Mutual aid, Trade fair) at each end, and the resource editor for each end.
 
 **Follow the cargo** moves the camera along the route's path, and shows the destination's lines when it arrives. Every line comes from the economy's records and the chronicles; nothing on the page is invented for it.
 
 ## Earned generation jumps
 
-In Chronicles, each intervention (weather, climate, river, land, salt, ground, powers, Acumen projects, peace councils and resource edits) is followed by a watch for 8 seasons (two years). It **holds** if the community it touched still has at least half of its people at the end. The first hold earns a jump and gives +1 Acumen. **Generations** shows the qualification, the watches and their outcomes. The player chooses when to jump; the game never forces it.
+Each intervention (weather, climate, river, land, salt, ground, powers, Acumen projects, peace councils and resource edits) is followed by a watch. A watch knows what its intervention was for and records the community as it was when the player acted. It **holds** only if the intervention made that difference and the community kept at least half its people:
+
+| Aim | Interventions | Holds when | Judged after |
+| --- | --- | --- | --- |
+| Relief | rain, clear skies, climate, a river moved, land shaped, ground eased, a great spring | A community that was in want (a warning or crisis, hunger, eating under 97% of its need, or a bad-year outlook) ate at least 95% of its need and kept 90% of its people. One that was not in want harvested 15% more or grew 6%. | 2 years |
+| Goods | forest, salt, fish, soil, game, a deposit taken, stores | Added: the places on and beside it make 10% more of the good. Taken: they make at least 25% less and the community lives on. If no one made it, nothing changed and it does not hold. | 2 years |
+| Find | a deposit laid | Someone finds it. | up to 15 years |
+| Taken | a wild kind let in (the spread power or the editor) | A place nearby comes to keep it. | up to 15 years |
+| Trade | a pass opened or closed | The community's trade rises (or falls) 10%. | 2 years |
+| Harm | plague, blight | It took hold: the community lost 5% of its people or harvest. It never earns Acumen. | 2 years |
+| People | Acumen rites, envoys, works and charters, a village's kept kinds | The community stays fed, at peace and 90% strong, and gains in trade, people, food or a practice. | 2 years |
+| Teach | a Great Person born | They live to teach, at 16. | up to 18 years |
+| Peace | a peace council | The two peoples stay at peace. | 2 years |
+
+In Chronicles, the first intervention that holds earns a jump, and each one that holds gives +1 Acumen (except Harm). **Generations** shows the question each watch is waiting to answer, the seasons left and the outcome. The player chooses when to jump; the game never forces it.
+
+On the seed 1 and seed 22 busy saves, 99 of 1,701 and 300 of 2,833 places count as in want. In the diagnostic `interventions judged by what they were for, on a saved world (diagnostic)`:
+- Seed 1: rain over Vaikin, which was in want, held (96% of its need eaten, 34,400 of 35,200 people). Rain over well-fed Deipeitin did not hold. Clearing Kilaka's forest held (timber 102,323 → 56,334, Kilaka at 44,000). Planting forest where no one cut timber did not hold. Copper laid at Teikeiva was found after 12 years.
+- Seed 22: rain over Hibirish, which was in want, did not hold (it ate 86% of its need and fell from 120,300 to 99,000 people).
 
 A jump runs the real simulation for exactly 30 years at one year per tick. It ends paused, at a year a second, with a **What changed** report. The report gives people before and after and up to seven concrete changes, each with a Visit button and a voice where one exists: routes opened or lost, places that grew, shrank, were founded or emptied, practices that spread, and records from that time. Some outcomes are losses. In Sandbox a jump is always available and can be stopped early with **Stop here** or Space.
 
@@ -56,10 +78,14 @@ A jump runs the real simulation for exactly 30 years at one year per tick. It en
 
 The save version is now 50. The play section (mode, watches, source edits and jump state) is written last.
 
-- **Saves from versions 20 to 49 still load.** A save whose species is named loads as **Classic**: it keeps its Mana, Acumen, speed and Record, and plays by the old rules (paid tools, all speeds). A small badge in the corner reads Classic; clicking it, or loading the save, offers the choice of Sandbox or Chronicles, which the player can decline. Nothing is reinterpreted until the player chooses.
+- **Saves from versions 20 to 49 still load.** A save whose species is named loads as **Classic**: it keeps its Mana, Acumen, speed and Record, and plays by the old rules (paid tools, all speeds). A small badge in the corner reads Classic. Loading the save offers the choice of Sandbox or Chronicles. **Keep the old rules** records that choice in the game (`ModesState::classic_kept`), so loading it again doesn't ask; the badge still offers the choice later. Nothing is reinterpreted until the player chooses.
 - **A save from before the naming** loads as Unchosen and opens the naming dialog with the mode choice.
 - Saves older than version 20 were already refused, and still are.
 - The emergence moment is saved to the slot **The first tool users** when the player confirms the name, so either mode can be tried from the same world.
+
+## The Record
+
+The Record holds 240 entries. While it is full, it now keeps the resource edits of the last 40 years, the interventions being followed, and what came of them (a bed found, a new route, a shortage, held or not), so a busy world no longer pushes that news out before the player can read it.
 
 ## Readability
 
@@ -114,21 +140,20 @@ Typical report entries:
 
 ## Limits
 
-- **Held** means that the community survived with at least half its people. It does not mean the intervention helped. A watch can hold while its community does worse than it would have without it.
-- On busy worlds, a "deposit found" Record entry can be pruned by the 240-record cap before the player reads it, although the find itself happens and its watch records survive.
+- A watch compares the community with itself when the player acted, not with a world where the player did nothing. Rain before a drought that would have passed anyway can hold, and a community that grows for other reasons can make a People watch hold. The Relief, People and Trade measures read places simulated in full; a far region simulated as an aggregate may not move them.
+- The chronicles keep only 120 voices planetwide, so on the busy saves only 143 of 22,418 route ends (seed 1) and 523 of 39,210 (seed 22) have a recent voice of their own. With the nearby fallback, 61% and 72% of ends have one. Many borrowed voices are the same few lines (crowding, a dry year) from different speakers.
 - **Follow the cargo** moves the camera along the route's path; it does not track a single caravan or boat model.
-- Removing a Wild kind removes it from the land but does not untame herds or crops that people already keep.
-- Clicking the Classic badge, or loading an old save, opens the mode choice. Declining keeps Classic rules for that session.
+- Sandbox's land brush keeps the shore: it can't raise the sea floor into new land or sink land under the sea. A stroke that would lift ground past 6 km above Part 1's land, or past gravity's limit, is cut there. Sandbox keeps up to 2,000 strokes.
 - Major crossings get no extra emphasis, and settlement readability was not changed.
 
 ## Playtest steps
 
 1. Start a **New game**, commit the world and let the eons run. When the naming dialog appears, type a name. **Begin** stays disabled until you pick **Sandbox** or **Chronicles**.
-2. Pick **Sandbox**. The corner badge reads Sandbox and the Mana box reads Free. Press `R` and click near the homeland: the rain falls and costs nothing. Open the land tool and raise its step past 300 m: the brush now covers rings, so you can reshape a region.
-3. Open **Resources** and click a village. Plant or clear a forest, lay a deposit, add or remove stores. Read the plan before you commit: before and after, and who is affected.
+2. Pick **Sandbox**. The corner badge reads Sandbox and the Mana box reads Free. Press `R` and click near the homeland: the rain falls and costs nothing. Open the land tool, press **Wider** (or Shift-scroll) until the reach reads 31 rings, raise the height to 2,000 m and click: a range rises across a large part of the continent.
+3. Open **Resources** and click a village. Plant or clear a forest, lay a deposit, enrich or wear out the soil, add or take game, add or remove stores, and take a crop or herd from the village under **Kept**. Read the plan before you commit: before and after, and who is affected.
 4. Open **Generations** and choose **Let 30 years pass**. Watch the progress bar. The game stops paused at a year a second with **What changed**; use the Visit buttons.
 5. **Load game** and open **The first tool users**. Name the species again, choose **Chronicles** this time and press **Begin**.
 6. Try the speed keys: nothing goes faster than a year a second, and the message points you to Generations. Open **Resources**: forest and deposit edits have a Mana price, and stores say why they cannot be edited.
 7. Hover over a trade route and click it. Read both ends and their voices, then press **Follow the cargo**. Use a choice at the far end: an Acumen project or Resources.
-8. Make one paid intervention, such as clearing a forest at a timber town or laying gold in a mountain near a village. Open **Generations**: it is followed, with seasons left. Let two years pass at ordinary speed. If it holds, you get +1 Acumen and the button reads **Generations · ready**. Jump when you choose, then read what changed and visit it.
-9. Save, quit and load both games. Each keeps its mode, Mana or freedom, and its watches. Load an older save: it plays as Classic until you accept the offered choice.
+8. Make one paid intervention, such as rain over a village with a drought warning, clearing a forest at a timber town or laying gold in a mountain near a village. Open **Generations**: each watch shows the question it is waiting to answer and the seasons left. Also try one that should make no difference, such as rain over a well-fed village: it should not hold. When one holds, you get +1 Acumen and the button reads **Generations · ready**. Jump when you choose, then read what changed and visit it.
+9. Save, quit and load both games. Each keeps its mode, Mana or freedom, and its watches. Load an older save: it plays as Classic until you choose. Choose **Keep the old rules** and load it again: it doesn't ask.

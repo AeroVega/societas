@@ -38,7 +38,7 @@ The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findi
 - Extend the land, river and sea network from district scale toward real crossings: fords, bridges, seasonal lake levels, ice and tidal bars, and roads the people build.
 - Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
 - Model how canals, terraces and fallow rotations change the land and its yields over generations.
-- Measure whether an intervention helped, not only whether its community survived, before it earns a Chronicles generation's jump; make a busy world's 30-year jump faster than its current 4 to 9 seconds.
+- Judge a Chronicles intervention against the world without it (a counterfactual), not only against the community as it was; give route ends voices of their own about their trade; let Sandbox raise new land from the sea and sink land under it; make a busy world's 30-year jump faster than its current 4 to 9 seconds.
 - Develop capabilities along multiple viable paths shaped by geography and contact. Use ages to describe what players see, never as a mandatory sequence or a global unlock.
 - Extend the economy and conflict systems when they create meaningful choices about geography and history.
 

@@ -92,8 +92,10 @@ struct RouteEnd {
     struct Said {
         std::string text, speaker;
         double years = 0.0;
+        bool own = true;              // said here; false: by their own people nearby (an end no one here spoke from)
+        std::string where;            // where it was said
     };
-    std::vector<Said> said;           // their recent voices (at most three)
+    std::vector<Said> said;           // their recent voices (at most three), or their people's nearest (at most two)
 };
 struct RouteStory {
     bool valid = false;
@@ -112,9 +114,12 @@ RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t
 
 // --- Interventions followed ----------------------------------------------------------------
 
-// The player's act told in `record` (with a place): followed for
-// modes::kHoldSeasons to see whether it held.
-void follow_intervention(Society &s, SocietyWorld &world, int32_t record, double now_years);
+// The player's act told in `record` (with a place): followed until it shows
+// whether it held. `aim` says what it was for (its aim, target, other, cells
+// and reach); the rest of the watch is filled in from the world now.
+void follow_intervention(Society &s, SocietyWorld &world, int32_t record, Watch aim, double now_years);
+// The good an edit is about (timber for a forest, the mineral for a deposit, ...).
+int resource_good(const ResourceEdit &e);
 
 // --- The generation's jump -----------------------------------------------------------------
 

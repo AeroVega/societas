@@ -177,8 +177,10 @@ var pass_open := true
 var spread_plant := true  # Living Resources: a wild plant (true) or a wild herd
 const SHAPE_STEPS := [25.0, 50.0, 100.0, 200.0]
 # Sandbox's broad brush: deeper strokes reach more rings (land_tools.h kBroadRings).
-const BROAD_STEPS := [25.0, 50.0, 100.0, 200.0, 300.0, 500.0, 800.0, 1000.0]
-const BROAD_RINGS := [0, 0, 0, 0, 1, 2, 3, 4]
+const BROAD_STEPS := [25.0, 50.0, 100.0, 200.0, 300.0, 500.0, 800.0, 1000.0, 1500.0, 2000.0]
+# Sandbox: how wide a stroke reaches, in rings beyond the first (up to a range of mountains or a basin).
+const BROAD_REACH := [0, 1, 2, 4, 8, 16, 30]
+var shape_reach := 0
 var shape_raise := true
 var shape_step := 100.0
 var weather_tool := -1
@@ -725,7 +727,7 @@ func _offer_mode_after_load() -> void:
 		return
 	if String(state.get("species", {}).get("name", "")) == "":
 		name_dialog.open()
-	elif int(state.get("society", {}).get("mode", 0)) == MODE_CLASSIC:
+	elif int(state.get("society", {}).get("mode", 0)) == MODE_CLASSIC and not state.get("society", {}).get("classic_kept", false):
 		name_dialog.open_mode_choice()
 
 
@@ -979,12 +981,20 @@ func shape_steps() -> Array:
 	return BROAD_STEPS if mode_rules().get("broad_land", false) else SHAPE_STEPS
 
 
-# Sandbox: how many rings beyond the first a stroke of this depth reaches.
+# Sandbox: how many rings beyond the first a stroke reaches (set apart from its height).
 func shape_rings() -> int:
+	return shape_reach if mode_rules().get("broad_land", false) else 0
+
+
+func shape_reach_by(delta: int) -> void:
 	if not mode_rules().get("broad_land", false):
-		return 0
-	var i := BROAD_STEPS.find(shape_step)
-	return BROAD_RINGS[i] if i >= 0 else 0
+		return
+	var i := BROAD_REACH.find(shape_reach)
+	shape_reach = BROAD_REACH[clampi((i if i >= 0 else 0) + delta, 0, BROAD_REACH.size() - 1)]
+	sim.set_shape_preview(shape_raise, shape_step, shape_rings())
+	_preview_tool_sent = -2
+	if ui:
+		ui.on_rain_changed()
 
 
 # --- Sandbox and Chronicles -------------------------------------------------------------------
@@ -2397,6 +2407,8 @@ func _wheel(mb: InputEventMouseButton) -> void:
 		set_brush_strength(brush_strength[brush_kind] + (0.05 if up else -0.05))
 	elif weather_tool == SHAPE_TOOL and mb.ctrl_pressed:
 		shape_step_by(1 if up else -1)
+	elif weather_tool == SHAPE_TOOL and (mb.shift_pressed or sideways) and mode_rules().get("broad_land", false):
+		shape_reach_by(1 if up else -1)
 	elif not sideways:
 		# Toward the point under the pointer, as map apps do.
 		rig.zoom(1.0 if up else -1.0, rig.pick(mb.position))

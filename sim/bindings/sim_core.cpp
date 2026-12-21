@@ -873,6 +873,8 @@ Dictionary SimCore::route_story(int a, int b) {
             x["text"] = String::utf8(v.text.c_str());
             x["speaker"] = String::utf8(v.speaker.c_str());
             x["years"] = v.years;
+            x["own"] = v.own;
+            x["where"] = String::utf8(v.where.c_str());
             said.push_back(x);
         }
         o["said"] = said;
@@ -3248,6 +3250,8 @@ Dictionary SimCore::society_rules() {
     costs[static_cast<int>(core::ResourceKind::Salt)] = core::resources::kSaltCost;
     costs[static_cast<int>(core::ResourceKind::Fish)] = core::resources::kFishCost;
     costs[static_cast<int>(core::ResourceKind::Wild)] = core::resources::kWildCost;
+    costs[static_cast<int>(core::ResourceKind::Soil)] = core::resources::kSoilCost;
+    costs[static_cast<int>(core::ResourceKind::Game)] = core::resources::kGameCost;
     modes["resource_costs"] = costs;
     Array resource_kinds;
     for (int k = 0; k <= core::kLastResourceKind; ++k)
@@ -4081,10 +4085,13 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
             e["direction"] = s.grid && w.cell >= 0 && w.cell < s.grid->cell_count() ? to_godot(s.grid->center(w.cell)) : Vector3();
             e["state"] = static_cast<int>(w.state);
             e["outcome"] = String::utf8(w.outcome.c_str());
-            e["seasons_left"] = static_cast<int64_t>(std::max<int64_t>(0, w.season + core::modes::kHoldSeasons - so.season));
+            e["seasons_left"] = static_cast<int64_t>(std::max<int64_t>(0, w.season + w.span - so.season));
+            e["question"] = String::utf8(w.question.c_str());
+            e["aim"] = static_cast<int>(w.aim);
             watches.push_back(e);
         }
         society["watches"] = watches;
+        society["classic_kept"] = so.play.classic_kept;
         const core::Jump &j = so.play.jump;
         Dictionary jump;
         std::string why;

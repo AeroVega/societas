@@ -96,7 +96,7 @@ func _fill_watches(so: Dictionary) -> void:
 		c.queue_free()
 	var watches: Array = so.get("watches", [])
 	if watches.is_empty():
-		_watch_box.add_child(UiTheme.note("Nothing yet. Rain, a river moved, a forest planted, a Great Person, a project: whatever you do at a place is followed here for two years."))
+		_watch_box.add_child(UiTheme.note("Nothing yet. Rain, a river moved, a forest planted, a Great Person, a project: whatever you do at a place is followed here until it shows whether it made the difference it was for."))
 		return
 	for i in range(watches.size() - 1, maxi(-1, watches.size() - 7), -1):
 		var w: Dictionary = watches[i]
@@ -109,7 +109,8 @@ func _fill_watches(so: Dictionary) -> void:
 		text.custom_minimum_size.x = 220
 		var words := String(w.get("what", ""))
 		if state == 0:
-			text.text = "%s\nat %s · %d seasons to go" % [words, String(w.get("place", "")), int(w.get("seasons_left", 0))]
+			var left := int(w.get("seasons_left", 0))
+			text.text = "%s\n%s\n%d %s to go" % [words, String(w.get("question", "")), left, "season" if left == 1 else "seasons"]
 		else:
 			text.text = "%s\n%s" % [words, String(w.get("outcome", ""))]
 			text.add_theme_color_override("font_color", Color(0.62, 0.90, 0.70) if state == 1 else UiTheme.WARN)

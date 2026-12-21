@@ -1,10 +1,16 @@
 # Sandbox and Chronicles: the resource editor (sim/play.h). One place on the
 # map, everything the simulation treats as a resource there, and for each an
-# edit up or down. Natural sources (forest, ore, salt, fish, the wild kinds)
-# change the land; people still have to find, reach, work and want them.
-# Goods a village already holds are edited only in Sandbox. Every edit is
-# planned by the core first: what it costs, who it touches, before and after.
+# edit up or down. Natural sources (forest, ore, salt, soil, game, fish, the
+# wild kinds) change the land; people still have to find, reach, work and want
+# them. What a village owns (its stores, the crops it sows and the herds it
+# keeps) is edited only in Sandbox. Every edit is planned by the core first:
+# what it costs, who it touches, before and after.
 extends VBoxContainer
+
+# ResourceKind (sim/modes.h).
+const KIND_WILD := 4
+const KIND_STOCK := 5
+const KIND_KEPT := 8
 
 var main: Node
 var _where := Vector3.ZERO
@@ -118,33 +124,36 @@ func _read() -> void:
 		var kind := int(r["kind"])
 		var add: Dictionary = r["add"]
 		var remove: Dictionary = r["remove"]
-		# The wild kinds that can't live here and aren't here are left out: there is nothing to do.
-		if kind == 4 and not r["present"] and not add.get("valid", false):
+		# The wild and kept kinds that can't live here and aren't here are left out: there is nothing to do.
+		if kind in [KIND_WILD, KIND_KEPT] and not r["present"] and not add.get("valid", false):
+			continue
+		# What people own changes only in Sandbox; Chronicles says so once, below.
+		if kind in [KIND_STOCK, KIND_KEPT] and not free:
 			continue
 		var s := _section(kind)
 		if s != section:
 			section = s
 			_rows.add_child(UiTheme.heading(s, UiTheme.FONT_SIZE))
-			if kind == 5 and not free:
-				pass
 		_rows.add_child(_row(r))
 	if not free and _site.get("group", -1) >= 0:
-		_rows.add_child(UiTheme.heading("What the village holds", UiTheme.FONT_SIZE))
-		_rows.add_child(UiTheme.note("In Chronicles, goods change only by their own work and trade. Change the land, or help them with Acumen."))
+		_rows.add_child(UiTheme.heading("What the village owns", UiTheme.FONT_SIZE))
+		_rows.add_child(UiTheme.note("In Chronicles, what they hold, sow and keep changes only by their own work and trade. Change the land, or help them with Acumen."))
 	# A plan shown stays current: read again for the same edit.
 	if not _plan.is_empty():
 		_show_plan(main.sim.plan_resource(int(_plan["kind"]), int(_plan["good"]), bool(_plan["add"]), _where, _rings,
-			absf(float(_plan.get("amount", 0.0))) if int(_plan["kind"]) == 5 else 0.0, int(_plan.get("group", -1))))
+			absf(float(_plan.get("amount", 0.0))) if int(_plan["kind"]) == KIND_STOCK else 0.0, int(_plan.get("group", -1))))
 
 
 func _section(kind: int) -> String:
 	match kind:
-		0, 1, 2, 3:
-			return "The land"
-		4:
+		KIND_WILD:
 			return "Wild plants and herds"
-		_:
+		KIND_KEPT:
+			return "What the village sows and keeps"
+		KIND_STOCK:
 			return "What the village holds"
+		_:
+			return "The land"
 
 
 func _row(r: Dictionary) -> Control:
@@ -213,7 +222,7 @@ func _do() -> void:
 	if _plan.is_empty() or not _plan.get("valid", false) or not _plan.get("affordable", false):
 		return
 	var kind := int(_plan["kind"])
-	var amount := absf(float(_plan.get("amount", 0.0))) if kind == 5 else 0.0
+	var amount := absf(float(_plan.get("amount", 0.0))) if kind == KIND_STOCK else 0.0
 	_waiting = int(main.state.get("society", {}).get("resource_edits", 0))
 	main.sim.edit_resource(kind, int(_plan["good"]), bool(_plan["add"]), _where, _rings, amount, int(_plan.get("group", -1)))
 	main.ui.flash(String(_plan.get("name", "")) + ". Watch what they make of it.")

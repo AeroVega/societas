@@ -481,12 +481,16 @@ bool Simulation::canonical(Command &c) const {
             break;
         case CommandType::ChooseMode:
             // Once, when societies emerge (or on a game saved before the modes): never back and forth.
-            if (!locked() || society_.rules().chosen || (c.act != static_cast<int32_t>(PlayMode::Sandbox) &&
-                                                         c.act != static_cast<int32_t>(PlayMode::Chronicles)))
+            // A game saved before the modes may also keep its old rules (Classic), and is asked no more on load.
+            if (!locked() || society_.rules().chosen) return false;
+            if (c.act == static_cast<int32_t>(PlayMode::Classic)) {
+                if (society_.mode != PlayMode::Classic || society_.play.classic_kept) return false;
+            } else if (c.act != static_cast<int32_t>(PlayMode::Sandbox) && c.act != static_cast<int32_t>(PlayMode::Chronicles)) {
                 return false;
+            }
             break;
         case CommandType::EditResource:
-            if (!locked() || !society_world_.ready() || c.act < 0 || c.act > static_cast<int32_t>(ResourceKind::Stock) ||
+            if (!locked() || !society_world_.ready() || c.act < 0 || c.act > kLastResourceKind ||
                 !(length(c.brush.center) >= 1e-9) || c.brush.radius_km < 0.0 || c.brush.radius_km > resources::kMaxRings ||
                 c.text.size() > 12)
                 return false;
@@ -618,6 +622,16 @@ void Simulation::apply(const Command &raw) {
     const double prior_mana = society_.mana;
     const int prior_acumen = society_.acumen;
     const int32_t prior_record = society_.next_record;
+    const size_t prior_lives = society_.lives.size(), prior_ranges = society_.living.ranges.size(),
+                 prior_edits = society_.play.edits.size();
+    int32_t peace_a = -1, peace_b = -1;  // a peace council's two peoples
+    if (command.type == CommandType::PeaceCouncil && locked()) {
+        const int t = society_.peace_council_target(command.act);
+        if (t >= 0) {
+            peace_a = society_.contacts[static_cast<size_t>(t)].a;
+            peace_b = society_.contacts[static_cast<size_t>(t)].b;
+        }
+    }
     log_.push_back({tick_, command});
     switch (command.type) {
         case CommandType::Commit:
@@ -769,6 +783,7 @@ void Simulation::apply(const Command &raw) {
             society_.challenges.observed_cell = command.act;
             return;  // no gameplay or view state changes until an event is observed
         case CommandType::ChooseMode:
+            if (command.act == static_cast<int32_t>(PlayMode::Classic)) society_.play.classic_kept = true;
             society_.mode = static_cast<PlayMode>(command.act);
             speed_index_ = std::min(speed_index_, max_speed_index());
             bump_eon_serial();
@@ -900,30 +915,84 @@ void Simulation::apply(const Command &raw) {
             break;
     }
     if (society_.mana < prior_mana || society_.acumen < prior_acumen) society_.challenges.note_spending();
-    // Sandbox and Chronicles: an act on the world is followed for two years, to see whether it held.
+    // Sandbox and Chronicles: an act on the world is followed until it shows whether it made
+    // the difference it was made for (modes.h, Aim).
+    Watch aim;
+    bool follows = true;
     switch (command.type) {
         case CommandType::Rain:
         case CommandType::ClearSkies:
         case CommandType::Climate:
         case CommandType::MoveRiver:
         case CommandType::ShapeLand:
-        case CommandType::RevealSalt:
         case CommandType::EaseGround:
+            aim.aim = Aim::Relief;
+            break;
+        case CommandType::RevealSalt:
+            aim.aim = Aim::Goods;
+            aim.target = economy::kSalt;
+            aim.other = 1;
+            break;
         case CommandType::Power:
+            if (command.act == powers::kPlagueTool || command.act == powers::kBlightTool) {
+                aim.aim = Aim::Harm;
+            } else if (command.act == powers::kPassTool) {
+                aim.aim = Aim::Trade;
+                aim.other = command.flag ? 1 : 0;
+            } else if (command.act == powers::kSpreadTool && society_.living.ranges.size() > prior_ranges) {
+                aim.aim = Aim::Taken;
+                aim.target = society_.living.ranges.back().kind;
+                aim.reach_km = living::kSpreadRadiusKm;
+            } else {
+                aim.aim = Aim::Relief;  // a great spring
+            }
+            break;
         case CommandType::Inspire:
+            if (Society::is_birth(command.speed_index) && society_.lives.size() > prior_lives) {
+                aim.aim = Aim::Teach;
+                aim.target = static_cast<int32_t>(society_.lives.size() - 1);
+            } else {
+                aim.aim = Aim::People;
+            }
+            break;
         case CommandType::PeaceCouncil:
+            aim.aim = Aim::Peace;
+            aim.target = peace_a;
+            aim.other = peace_b;
+            break;
         case CommandType::EditResource:
-            for (int32_t id = prior_record; id < society_.next_record; ++id) {
-                const RecordEntry *e = society_.entry(id);
-                if (e && e->has_place) {
-                    follow_intervention(society_, society_world_, id, era_years_);
-                    break;
+            if (society_.play.edits.size() > prior_edits) {
+                const ResourceEdit &ed = society_.play.edits.back();
+                aim.cells = ed.cells;
+                if (ed.kind == ResourceKind::Deposit && ed.add) {
+                    aim.aim = Aim::Find;
+                    aim.target = ed.good;
+                } else if (ed.kind == ResourceKind::Stock) {
+                    aim.aim = Aim::People;  // what a village holds: does it leave them better off?
+                    aim.cells.clear();
+                } else if (ed.kind == ResourceKind::Wild && ed.add) {
+                    aim.aim = Aim::Taken;
+                    aim.target = ed.good;
+                    aim.reach_km = resources::kWildRadiusKm * (1 + ed.rings) + 100.0;
+                } else {
+                    aim.aim = Aim::Goods;
+                    aim.target = resource_good(ed);
+                    aim.other = ed.add ? 1 : 0;
                 }
             }
             break;
         default:
+            follows = false;
             break;
     }
+    if (follows)
+        for (int32_t id = prior_record; id < society_.next_record; ++id) {
+            const RecordEntry *e = society_.entry(id);
+            if (e && e->has_place) {
+                follow_intervention(society_, society_world_, id, std::move(aim), era_years_);
+                break;
+            }
+        }
     if (locked() &&
         ((command.type != CommandType::SetSpeed && command.type != CommandType::SetPaused &&
           command.type != CommandType::SetEarthUnits && command.type != CommandType::SetDeveloperMode) ||
@@ -1019,7 +1088,7 @@ ResourceSite Simulation::resource_site(const Vec3 &where, int rings) {
 }
 
 ResourcePlan Simulation::plan_resource(int kind, int good, bool add, const Vec3 &where, int rings, double amount, int group) {
-    if (!locked() || !society_world_.ready() || kind < 0 || kind > static_cast<int>(ResourceKind::Stock) ||
+    if (!locked() || !society_world_.ready() || kind < 0 || kind > kLastResourceKind ||
         !(length(where) >= 1e-9))
         return ResourcePlan{};
     return societas::plan_resource(society_, society_world_, static_cast<ResourceKind>(kind), good, add, normalize(where),

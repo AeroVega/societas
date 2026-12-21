@@ -128,6 +128,37 @@ TEST_CASE("modes: both branches from the same emergence save keep their own rule
         CHECK(ch.society().mana == doctest::Approx(1.0));
     }
 
+    SUBCASE("Sandbox shapes land at a geological scale; Chronicles keeps the small brush") {
+        const Vec3 at = sb.species().origin;
+        const ShapePlan wide = sb.plan_shape(at, true, ground::kBroadMaxStepM, ground::kBroadRings);
+        const ShapePlan small = ch.plan_shape(at, true, ground::kBroadMaxStepM, ground::kBroadRings);
+        REQUIRE(wide.valid);
+        REQUIRE(small.valid);
+        CHECK(wide.step_m == ground::kBroadMaxStepM);
+        CHECK(small.step_m == ground::kMaxStepM);
+        CHECK(small.cells.size() <= 7);
+        CHECK(wide.cells.size() > 500);  // the land within 31 rings (the sea stays as it is)
+        MESSAGE("a 31-ring stroke moves " << wide.cells.size() << " districts: " << wide.summary);
+        // Gravity: a stroke repeated never lifts rock past the height it can stand at.
+        const double top = relief_limits(sb.params().radius_km).max_height_m;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 6; ++i) sb.apply(Command::shape_land(at, true, ground::kBroadMaxStepM, ground::kBroadRings));
+        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        MESSAGE("six 31-ring strokes took " << secs << " s");
+        float highest = -1e9f;
+        for (const int32_t c : wide.cells) highest = std::max(highest, sb.elevation()[c]);
+        CHECK(highest <= top + 1.0);
+        // Three strokes lift the centre the 6 km Sandbox allows above Part 1's land; the rest are refused there.
+        CHECK(sb.society().land_edits.size() == 3);
+        // And anywhere on the planet, not only the land the people know.
+        int far = -1;
+        for (int c = 0; c < sb.grid().cell_count() && far < 0; ++c)
+            if (!out_of_reach(ch.society(), ch.society_world(), PlayerTool::ShapeLand, sb.grid().center(c)).empty() &&
+                out_of_reach(sb.society(), sb.society_world(), PlayerTool::ShapeLand, sb.grid().center(c)).empty())
+                far = c;
+        CHECK(far >= 0);
+    }
+
     SUBCASE("Acumen: free in Sandbox, paid and refused when short in Chronicles") {
         mut(sb).acumen = 0;
         mut(ch).acumen = 0;
@@ -182,6 +213,28 @@ TEST_CASE("modes: a game saved before the modes keeps its rules and its progress
     CHECK_FALSE(old.society().rules().earned_jump);
     CHECK(old.speed_index() == society::kLastSpeedIndex);  // its speed is kept
     CHECK(old.society().record.size() == sim.society().record.size());
+    // The player may keep the old rules: the game says so in its save, and asks no more on load.
+    CHECK_FALSE(old.society().play.classic_kept);
+    old.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Classic)));
+    CHECK(old.play_mode() == PlayMode::Classic);
+    CHECK(old.society().play.classic_kept);
+    const size_t log = old.command_log().size();
+    old.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Classic)));  // once is enough
+    CHECK(old.command_log().size() == log);
+    {
+        Simulation again;
+        reopen(old.save(), again);
+        CHECK(again.society().play.classic_kept);
+        CHECK(again.play_mode() == PlayMode::Classic);
+    }
+    // A new game can't take the old rules.
+    {
+        Simulation fresh;
+        committed(fresh);
+        fresh.apply(Command::name_species("Tavi"));
+        fresh.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Classic)));
+        CHECK(fresh.play_mode() == PlayMode::Unchosen);
+    }
     // Choosing later works, once.
     old.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Chronicles)));
     CHECK(old.play_mode() == PlayMode::Chronicles);
@@ -286,6 +339,86 @@ TEST_CASE("resources: goods are edited only in Sandbox; sources in both, Chronic
         for (const ResourceRow &r : after.rows)
             if (r.kind == ResourceKind::Deposit) CHECK_FALSE(r.present);
     }
+
+    SUBCASE("every good has a source: soil feeds fields and herds, game feeds gathering; both come back after a save") {
+        const int cell = sb.grid().cell_at(at);
+        const LandYield y0 = sb.society_world_mut().land(cell);
+        const double farmed0 = y0.fields + y0.floodplain + y0.herd, gathered0 = y0.forage - y0.forage_water;
+        // Every good the economy trades or eats has a source the editor can change, or is held.
+        for (int k = 0; k < economy::kKinds; ++k) {
+            bool sourced = false;
+            for (int kind = 0; kind <= kLastResourceKind && !sourced; ++kind) {
+                ResourceEdit e;
+                e.kind = static_cast<ResourceKind>(kind);
+                for (int good = -1; good < std::max(economy::kKinds, living::kKinds) && !sourced; ++good) {
+                    e.good = good;
+                    sourced = natural_source(e.kind) && resource_good(e) == k &&
+                              (e.kind != ResourceKind::Deposit || economy::is_mineral(good)) &&
+                              (e.kind != ResourceKind::Wild || (good >= 0 && good < living::kWildKinds));
+                }
+            }
+            INFO("good " << economy::good_name(k));
+            CHECK((sourced || k == economy::kWool));  // wool: from the herds (a wild herd's flock, kept)
+        }
+        const ResourcePlan cp = ch.plan_resource(static_cast<int>(ResourceKind::Soil), -1, true, at, 0);
+        const ResourcePlan sp = sb.plan_resource(static_cast<int>(ResourceKind::Soil), -1, true, at, 0);
+        REQUIRE(cp.valid);
+        REQUIRE(sp.valid);
+        CHECK(cp.cost == doctest::Approx(resources::kSoilCost));
+        CHECK(sp.cost == 0.0);
+        sb.apply(Command::edit_resource(static_cast<int>(ResourceKind::Soil), -1, true, at, 0));
+        const LandYield y1 = sb.society_world_mut().land(cell);
+        CHECK(y1.fields + y1.floodplain + y1.herd == doctest::Approx(farmed0 * (1.0 + resources::kSoilStep)));
+        CHECK(y1.forage == doctest::Approx(y0.forage));
+        // Worn out twice: below where it began, as a removal must be.
+        sb.apply(Command::edit_resource(static_cast<int>(ResourceKind::Soil), -1, false, at, 0));
+        sb.apply(Command::edit_resource(static_cast<int>(ResourceKind::Soil), -1, false, at, 0));
+        const LandYield y2 = sb.society_world_mut().land(cell);
+        CHECK(y2.fields + y2.floodplain + y2.herd == doctest::Approx(farmed0 * (1.0 - resources::kSoilStep)));
+        // Game: the land's gathering, not the water's catch.
+        sb.apply(Command::edit_resource(static_cast<int>(ResourceKind::Game), -1, false, at, 0));
+        const LandYield y3 = sb.society_world_mut().land(cell);
+        CHECK(y3.forage - y3.forage_water == doctest::Approx(gathered0 * (1.0 - resources::kGameStep)));
+        CHECK(y3.forage_water == doctest::Approx(y0.forage_water));
+        Simulation again;
+        reopen(sb.save(), again);
+        const LandYield y4 = again.society_world_mut().land(cell);
+        CHECK(y4.fields == doctest::Approx(y3.fields));
+        CHECK(y4.forage == doctest::Approx(y3.forage));
+    }
+
+    SUBCASE("what people keep is theirs: taken or given only in Sandbox, and a wild kind taken leaves it") {
+        const Group &v = *sb.society().group(gid);
+        int kept = -1;
+        for (int k = 0; k < living::kKinds && kept < 0; ++k)
+            if ((v.tamed >> k) & 1u) kept = k;
+        REQUIRE(kept >= 0);
+        // Chronicles refuses, at execution too.
+        const ResourcePlan cp = ch.plan_resource(static_cast<int>(ResourceKind::Kept), kept, false, at, 0);
+        CHECK_FALSE(cp.valid);
+        const uint64_t before = ch.state_hash();
+        ch.apply(Command::edit_resource(static_cast<int>(ResourceKind::Kept), kept, false, at, 0));
+        CHECK(ch.state_hash() == before);
+        // Sandbox: the wild stands go first, and the village still keeps its own.
+        if (sb.plan_resource(static_cast<int>(ResourceKind::Wild), kept, false, at, 0).valid) {
+            sb.apply(Command::edit_resource(static_cast<int>(ResourceKind::Wild), kept, false, at, 0));
+            CHECK(((sb.society().group(gid)->tamed >> kept) & 1u) == 1u);
+        }
+        const ResourcePlan sp = sb.plan_resource(static_cast<int>(ResourceKind::Kept), kept, false, at, 0);
+        REQUIRE(sp.valid);
+        CHECK(sp.cost == 0.0);
+        sb.apply(Command::edit_resource(static_cast<int>(ResourceKind::Kept), kept, false, at, 0));
+        CHECK(((sb.society().group(gid)->tamed >> kept) & 1u) == 0u);
+        // And given back.
+        if (sb.plan_resource(static_cast<int>(ResourceKind::Kept), kept, true, at, 0).valid) {
+            sb.apply(Command::edit_resource(static_cast<int>(ResourceKind::Kept), kept, true, at, 0));
+            CHECK(((sb.society().group(gid)->tamed >> kept) & 1u) == 1u);
+        }
+        Simulation again;
+        reopen(sb.save(), again);
+        CHECK(again.society().group(gid)->tamed == sb.society().group(gid)->tamed);
+        CHECK(again.state_hash() == sb.state_hash());
+    }
 }
 
 TEST_CASE("resources: a town that loses its forest adapts through the simulation, nothing scripted") {
@@ -340,18 +473,49 @@ TEST_CASE("the generation's jump: earned in Chronicles, free in Sandbox, 30 real
         ch.apply(Command::generation_jump(true));
         CHECK_FALSE(ch.jumping());
         CHECK(ch.state_hash() == before);
-        // An intervention: a forest planted beside the biggest village.
-        const Group &g = biggest(ch);
-        const Vec3 at = ch.grid().center(g.cell);
         mut(ch).mana = 500.0;
-        ResourcePlan plan = ch.plan_resource(static_cast<int>(ResourceKind::Forest), -1, true, at, 0);
-        if (!plan.valid) plan = ch.plan_resource(static_cast<int>(ResourceKind::Forest), -1, false, at, 0);
-        REQUIRE(plan.valid);
-        ch.apply(Command::edit_resource(static_cast<int>(ResourceKind::Forest), -1, plan.add, at, 0));
-        REQUIRE(ch.society().play.watches.size() == 1);
         const int acumen = ch.society().acumen;
+        // Holding means making the difference it was made for. First, a forest taken where
+        // no one lives on or beside it: nothing changes for anyone, so it earns nothing.
+        const HexGrid &grid = ch.grid();
+        std::vector<char> lived(static_cast<size_t>(grid.cell_count()), 0);
+        for (const Group &g : ch.society().groups) {
+            lived[static_cast<size_t>(g.cell)] = 1;
+            for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) lived[static_cast<size_t>(grid.neighbor(e))] = 1;
+        }
+        int idle = -1;
+        for (int c = 0; c < grid.cell_count() && idle < 0; ++c) {
+            if (lived[static_cast<size_t>(c)]) continue;
+            bool beside = false;
+            for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) beside = beside || lived[static_cast<size_t>(grid.neighbor(e))];
+            if (!beside && ch.plan_resource(static_cast<int>(ResourceKind::Forest), -1, false, grid.center(c), 0).valid) idle = c;
+        }
+        const Group *maker = nullptr;
+        for (const Group &g : ch.society().groups)
+            if (ch.plan_resource(static_cast<int>(ResourceKind::Forest), -1, false, grid.center(g.cell), 0).valid &&
+                (!maker || g.econ.last.made[economy::kTimber] > maker->econ.last.made[economy::kTimber]))
+                maker = &g;
+        REQUIRE(idle >= 0);
+        REQUIRE(maker);
+        REQUIRE(maker->econ.last.made[economy::kTimber] > 10.0);
+        const Vec3 idle_at = grid.center(idle), maker_at = grid.center(maker->cell);
+        ch.apply(Command::edit_resource(static_cast<int>(ResourceKind::Forest), -1, false, idle_at, 0));
+        REQUIRE(ch.society().play.watches.size() == 1);
+        CHECK(ch.society().play.watches.front().aim == Aim::Goods);
+        CHECK_FALSE(ch.society().play.watches.front().question.empty());
         run_years(ch, 2.5);
-        const Watch &w = ch.society().play.watches.front();
+        {
+            const Watch &w = ch.society().play.watches.front();
+            INFO("watch state " << int(w.state) << ": " << w.outcome);
+            CHECK(w.state == 2);  // made no difference: did not hold
+            CHECK(ch.society().acumen == acumen);
+            CHECK_FALSE(ch.society().play.jump_ready());
+        }
+        // Then the forest of the place that makes the most timber: it makes less, and lives on.
+        ch.apply(Command::edit_resource(static_cast<int>(ResourceKind::Forest), -1, false, maker_at, 0));
+        REQUIRE(ch.society().play.watches.size() == 2);
+        run_years(ch, 2.5);
+        const Watch &w = ch.society().play.watches.back();
         INFO("watch state " << int(w.state) << ": " << w.outcome);
         REQUIRE(w.state == 1);  // held
         CHECK(ch.society().acumen == acumen + modes::kHeldAcumen);
@@ -578,4 +742,145 @@ TEST_CASE("resource edits on a saved world, followed (diagnostic)" * doctest::sk
     }
     std::printf("record: %zu entries, from year %.0f\n", sim.society().record.size(),
                 sim.society().record.size() > 1 ? sim.society().record[1].years : 0.0);
+}
+
+// Interventions judged on the save SOCIETAS_LOAD (run with --no-skip): how
+// many places are in want, and what becomes of rain where they are and where
+// they aren't, a forest cleared and planted, and ore laid, in Chronicles.
+TEST_CASE("interventions judged by what they were for, on a saved world (diagnostic)" * doctest::skip()) {
+    const char *path = std::getenv("SOCIETAS_LOAD");
+    REQUIRE(path);
+    std::vector<uint8_t> bytes;
+    if (FILE *fp = std::fopen(path, "rb")) {
+        uint8_t buf[1 << 16];
+        for (size_t n; (n = std::fread(buf, 1, sizeof(buf), fp)) > 0;) bytes.insert(bytes.end(), buf, buf + n);
+        std::fclose(fp);
+    }
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.load(bytes.data(), bytes.size(), error));
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Chronicles)));
+    mut(sim).mana = 10000.0;
+    int want = 0, problem = 0, hungry = 0, short_fed = 0, outlook = 0, harvest = 0;
+    const Group *wanting = nullptr, *easy = nullptr;
+    for (const Group &g : sim.society().groups) {
+        const ProblemStage st = group_trouble_stage(g);
+        const bool p = st == ProblemStage::Warning || st == ProblemStage::Crisis, h = g.hunger > 0.02,
+                   f = g.ate_recent < modes::kNeedFed, hv = g.harvest_outlook < 0.9,
+                   o = std::max({g.outlook_dry, g.outlook_flood, g.outlook_cold}) >= 0.1;
+        problem += p;
+        hungry += h;
+        short_fed += f;
+        harvest += hv;
+        outlook += o;
+        const bool w = p || h || f || o;
+        want += w;
+        if (w && g.population > 200 && (!wanting || g.population > wanting->population)) wanting = &g;
+        if (!w && (!easy || g.population > easy->population)) easy = &g;
+    }
+    std::printf("%zu places: %d in want (problem %d, hungry %d, ate <%.0f%% %d, poor harvest outlook %d, bad-year outlook %d)\n",
+                sim.society().groups.size(), want, problem, hungry, modes::kNeedFed * 100.0, short_fed, harvest, outlook);
+    const Group *maker = nullptr, *hamlet = nullptr;
+    for (const Group &g : sim.society().groups) {
+        if (!maker || g.econ.last.made[economy::kTimber] > maker->econ.last.made[economy::kTimber]) maker = &g;
+        if (g.population > 100 && g.population < 600 && (!hamlet || g.econ.last.made[economy::kTimber] < hamlet->econ.last.made[economy::kTimber]))
+            hamlet = &g;
+    }
+    std::vector<std::pair<const char *, Vec3>> acts;
+    if (wanting) acts.push_back({"rain where they are in want", sim.grid().center(wanting->cell)});
+    if (easy) acts.push_back({"rain where they are not", sim.grid().center(easy->cell)});
+    const Vec3 maker_at = maker ? sim.grid().center(maker->cell) : Vec3{};
+    const Vec3 hamlet_at = hamlet ? sim.grid().center(hamlet->cell) : Vec3{};
+    for (const auto &[what, at] : acts) {
+        sim.apply(Command::rain(at));
+        std::printf("%s: %zu watches\n", what, sim.society().play.watches.size());
+    }
+    if (maker) sim.apply(Command::edit_resource(static_cast<int>(ResourceKind::Forest), -1, false, maker_at, 0));
+    if (hamlet) sim.apply(Command::edit_resource(static_cast<int>(ResourceKind::Forest), -1, true, hamlet_at, 0));
+    if (hamlet) sim.apply(Command::edit_resource(static_cast<int>(ResourceKind::Deposit), economy::kCopper, true, hamlet_at, 0));
+    for (const Watch &w : sim.society().play.watches)
+        std::printf("  following \"%s\" at %s (aim %d, need %d): %s\n", w.what.c_str(), w.place.c_str(), static_cast<int>(w.aim),
+                    w.need ? 1 : 0, w.question.c_str());
+    run_years(sim, 2.25);
+    for (const Watch &w : sim.society().play.watches)
+        std::printf("  two years on, \"%s\": state %d: %s\n", w.what.c_str(), w.state, w.outcome.c_str());
+    std::printf("ready: %d, acumen %d\n", sim.society().play.jump_ready() ? 1 : 0, sim.society().acumen);
+    run_years(sim, 13.0);
+    for (const Watch &w : sim.society().play.watches)
+        if (w.aim == Aim::Find) std::printf("  fifteen years on, \"%s\": state %d: %s\n", w.what.c_str(), w.state, w.outcome.c_str());
+}
+
+TEST_CASE("resources: what came of an edit stays in a full record while it is recent") {
+    Simulation sim;
+    committed(sim);
+    sim.apply(Command::name_species("Tavi"));
+    sim.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Sandbox)));
+    run_years(sim, 6.0);
+    const Vec3 at = sim.grid().center(biggest(sim).cell);
+    int mineral = -1;
+    for (int k : {economy::kCopper, economy::kIron, economy::kSilver, economy::kGold, economy::kLead})
+        if (mineral < 0 && sim.plan_resource(static_cast<int>(ResourceKind::Deposit), k, true, at, 0).valid) mineral = k;
+    REQUIRE(mineral >= 0);
+    sim.apply(Command::edit_resource(static_cast<int>(ResourceKind::Deposit), mineral, true, at, 0));
+    REQUIRE(!sim.society().play.edits.empty());
+    Society &s = mut(sim);
+    const int32_t edit = s.play.edits.back().record;
+    RecordEntry news;
+    news.years = sim.era_years();
+    news.kind = RecordKind::Deposit;
+    news.title = "Found";
+    news.cause_record = edit;
+    const int32_t found = s.add(news).id;
+    // A busy world: many more entries than the record holds, all newer.
+    for (size_t i = 0; i < 2 * society::kMaxRecord; ++i) {
+        RecordEntry filler;
+        filler.years = sim.era_years();
+        filler.kind = RecordKind::Trade;
+        filler.title = "Cargo";
+        s.add(filler);
+    }
+    CHECK(s.entry(edit) != nullptr);
+    CHECK(s.entry(found) != nullptr);
+    CHECK(s.record.size() <= society::kMaxRecord);
+}
+
+// How often a route's end has something said there (SOCIETAS_LOAD, --no-skip).
+TEST_CASE("route ends with voices, on a saved world (diagnostic)" * doctest::skip()) {
+    const char *path = std::getenv("SOCIETAS_LOAD");
+    REQUIRE(path);
+    std::vector<uint8_t> bytes;
+    if (FILE *fp = std::fopen(path, "rb")) {
+        uint8_t buf[1 << 16];
+        for (size_t n; (n = std::fread(buf, 1, sizeof(buf), fp)) > 0;) bytes.insert(bytes.end(), buf, buf + n);
+        std::fclose(fp);
+    }
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.load(bytes.data(), bytes.size(), error));
+    std::vector<const Route *> routes;
+    for (const Route &r : sim.society().routes)
+        if (r.open && r.arrived_last > 0.0) routes.push_back(&r);
+    std::sort(routes.begin(), routes.end(), [](const Route *a, const Route *b) { return a->arrived_last > b->arrived_last; });
+    int ends = 0, own = 0, any = 0, both = 0, shown = 0;
+    for (const Route *r : routes) {
+        const RouteStory st = sim.route_story(r->from, r->to);
+        if (!st.valid) continue;
+        ++shown;
+        int with = 0;
+        for (const RouteEnd *e : {&st.a, &st.b}) {
+            ++ends;
+            const bool from_here = std::any_of(e->said.begin(), e->said.end(), [](const auto &v) { return v.own; });
+            own += from_here;
+            any += !e->said.empty();
+            with += !e->said.empty();
+        }
+        both += with == 2;
+        if (shown <= 3)
+            for (const RouteEnd *e : {&st.a, &st.b})
+                for (const auto &v : e->said)
+                    std::printf("  %s: \"%s\" (%s%s)\n", e->place.c_str(), v.text.c_str(), v.speaker.c_str(), v.own ? "" : ", nearby");
+    }
+    std::printf("%d routes, %zu voices kept: %d of %d ends heard from their own place, %d with a voice at all; %d routes heard at both ends\n",
+                shown, sim.society().voices.size(), own, ends, any, both);
 }

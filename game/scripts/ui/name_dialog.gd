@@ -24,9 +24,10 @@ var _ok: Button
 
 const SANDBOX := 1
 const CHRONICLES := 2
+const CLASSIC := 3
 const MODE_TEXT := {
-	SANDBOX: "Sandbox\n\nEvery tool is free: no Mana, no Acumen, nothing to earn.\nReshape whole regions; add or take away any resource, even what villages hold.\nTime runs at any speed, up to 30 years a second.\nThe people still answer in their own way.",
-	CHRONICLES: "Chronicles\n\nFollow peoples across the planet: hear them, trace their trade.\nMana makes small, precise changes to the land; Acumen helps people do things together.\nTime runs paused or up to a year a second.\nAn intervention that holds earns a jump of a generation.",
+	SANDBOX: "Sandbox\n\nEvery tool is free: no Mana, no Acumen, nothing to earn.\nRaise ranges and sink basins anywhere; add or take away any resource, even what villages hold, sow and keep.\nTime runs at any speed, up to 30 years a second.\nThe people still answer in their own way.",
+	CHRONICLES: "Chronicles\n\nFollow peoples across the planet: hear them, trace their trade.\nMana makes small, precise changes to the land; Acumen helps people do things together.\nTime runs paused or up to a year a second.\nAn intervention that makes the difference it was for earns a jump of a generation.",
 }
 
 
@@ -111,7 +112,16 @@ func open_mode_choice() -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_END
 	row.add_theme_constant_override("separation", 8)
-	row.add_child(UiTheme.button("Not now", _close))
+	var asked: bool = main.state.get("society", {}).get("classic_kept", false)
+	if asked:
+		row.add_child(UiTheme.button("Not now", _close))
+	else:
+		# Kept with the game: loading it again doesn't ask. The corner badge still offers the choice.
+		var keep := UiTheme.button("Keep the old rules", func():
+			main.sim.choose_mode(CLASSIC)
+			_close())
+		keep.tooltip_text = "This game won't ask again when you load it. Click Classic in the corner to choose later."
+		row.add_child(keep)
 	_ok = UiTheme.button("Play this way", _confirm)
 	_ok.custom_minimum_size = Vector2(0, 38)
 	_ok.disabled = true

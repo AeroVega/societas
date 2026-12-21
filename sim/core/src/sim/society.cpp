@@ -475,6 +475,19 @@ RecordEntry &Society::add(RecordEntry e) {
         for (const Watch &w : play.watches) kept.push_back(w.record);
         if (play.ready_record >= 0) kept.push_back(play.ready_record);
         if (play.jump.record >= 0) kept.push_back(play.jump.record);
+        // The resource edits of the last 40 years, and what came of them and of the interventions
+        // followed (a bed found, a new route, a shortage, held or not): the news a busy world
+        // would otherwise push out before the player reads it.
+        {
+            std::vector<int32_t> causes;
+            for (const ResourceEdit &ed : play.edits)
+                if (ed.record >= 0 && e.years - ed.years <= 40.0) causes.push_back(ed.record);
+            for (const Watch &w : play.watches) causes.push_back(w.record);
+            kept.insert(kept.end(), causes.begin(), causes.end());
+            std::sort(causes.begin(), causes.end());
+            for (const RecordEntry &at : record)
+                if (at.cause_record >= 0 && std::binary_search(causes.begin(), causes.end(), at.cause_record)) kept.push_back(at.id);
+        }
         for (const Mark &m : marks) {
             int32_t id = m.record;
             for (int hop = 0; hop < (m.kind == MarkKind::OldVillage ? 6 : 1) && id >= 0; ++hop) {
@@ -1184,7 +1197,7 @@ bool Society::load_body(ByteReader &r, int cells, economy::GoodsLayout layout) {
         if (!m.load(r, cells)) return false;
     if (!r.get(next_river_move)) return false;
     // Sprint 10.
-    if (!r.get(n) || n > ground::kMaxEdits) return false;
+    if (!r.get(n) || n > ground::kBroadMaxEdits) return false;
     land_edits.resize(n);
     for (LandEdit &e : land_edits)
         if (!e.load(r, cells)) return false;
@@ -1431,6 +1444,15 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
         y.forage += y.forage_water * (fish - 1.0);
         y.forage_water *= fish;
     }
+    // The editor's soil (fields, floodplain, pasture) and game (gathering on the land, not the water's catch).
+    if (edit && edit->soil != 0.0f) {
+        const double soil = std::max(0.0, 1.0 + edit->soil);
+        y.fields *= soil;
+        y.floodplain *= soil;
+        y.herd *= soil;
+    }
+    if (edit && edit->game != 0.0f)
+        y.forage = (y.forage - y.forage_water) * std::max(0.0, 1.0 + edit->game) + y.forage_water;
     // Restless Ground: ash weathers into rich soil near volcanoes (andisols).
     if (ground_ && c < static_cast<int>(ground_->soil.size()) && ground_->soil[c] > 0.0f) {
         const double soil = ground_->soil[c];
@@ -4165,7 +4187,7 @@ std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool
     // the camera near it to use a tool there (its villages are then in full).
     if (aggregates::merged_at(s, world, where))
         return "Too far from the view: bring the camera nearer to use a tool here.";
-    if (knows_place(s, world, where)) return "";
+    if (s.free_play() || knows_place(s, world, where)) return "";  // Sandbox: anywhere on the planet
     switch (tool) {
         case PlayerTool::Rain:
         case PlayerTool::ClearSkies:
