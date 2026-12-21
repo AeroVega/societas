@@ -923,6 +923,8 @@ void Simulation::apply(const Command &raw) {
         case CommandType::Rain:
         case CommandType::ClearSkies:
         case CommandType::Climate:
+            aim.aim = Aim::Weather;  // judged against the same seasons without it
+            break;
         case CommandType::MoveRiver:
         case CommandType::ShapeLand:
         case CommandType::EaseGround:

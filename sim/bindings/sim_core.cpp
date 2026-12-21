@@ -878,6 +878,12 @@ Dictionary SimCore::route_story(int a, int b) {
             said.push_back(x);
         }
         o["said"] = said;
+        if (!e.trader.text.empty()) {
+            Dictionary t;
+            t["text"] = String::utf8(e.trader.text.c_str());
+            t["speaker"] = String::utf8(e.trader.speaker.c_str());
+            o["trader"] = t;
+        }
         return o;
     };
     d["a"] = end(st.a);

@@ -67,6 +67,7 @@ bool stay_and_grow(SocietyWorld &world, const Group &g, double now);
 // group (new groups settle only on land no group's district touches).
 std::vector<int32_t> group_cells(const Society &s);
 void take_cell(std::vector<int32_t> &sorted_cells, int cell);  // a group was founded there: keep the cells sorted
+void refresh_land(Society &s, const SocietyWorld &world);   // the land each people works (peoples.cpp), after places come or go
 // Planetwide: a group that looked for new land and found none looks again
 // after a quarter of the time since `since` (when it last sent people away,
 // or was founded), people::kLookAgainYears to kLookAgainMaxYears, and a

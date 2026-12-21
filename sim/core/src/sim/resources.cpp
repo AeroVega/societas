@@ -711,6 +711,50 @@ RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t
                 cells = &biggest->path;
         }
     }
+    if (biggest) {
+        // Each end's trader on the main cargo: the taker and the giver, in their own words, from the numbers.
+        const Route &r = *biggest;
+        const size_t k = static_cast<size_t>(r.good);
+        const std::string good = good_name(r.good);
+        const Group &giver = r.from == a ? *ga : *gb, &taker = r.from == a ? *gb : *ga;
+        const double years = std::max(0.0, now - r.since);
+        const std::string lost = r.delivered < 0.9 ? " Of every load, " + pct_words(1.0 - r.delivered) + " is lost on the way." : "";
+        const std::string fresh = years < 6.0 ? " It only began " + (years < 1.5 ? std::string("last year") : thousands(std::round(years)) + " years ago") + "."
+                                              : "";
+        {
+            const double used = std::max(0.0, taker.econ.last.used[k]);
+            const double share = used > 0.5 ? std::min(1.0, r.arrived_last / used) : 0.0;
+            int others = 0;
+            for (const Route &o : s.routes) others += o.open && o.to == taker.id && o.good == r.good && o.id != r.id;
+            std::string t;
+            if (share >= 0.5 && others == 0)
+                t = (share >= 0.97 ? "All the " + good + " we use comes from " + name_of(giver) + "."
+                                   : "Most of the " + good + " we use comes from " + name_of(giver) + " (" + pct_words(share) + ").") +
+                    " If that way closes, no one else sells it to us.";
+            else if (share > 0.0)
+                t = name_of(giver) + " brings us " + pct_words(share) + " of the " + good + " we use" +
+                    (others > 0 ? "; " + thousands(others) + (others == 1 ? " other place sells" : " other places sell") + " to us too."
+                                : taker.econ.last.made[k] > 0.5 ? ". The rest we make ourselves." : ". No one else sells it to us.");
+            else
+                t = "We take " + thousands(std::round(r.arrived_last)) + " " + good + " a year from " + name_of(giver) + ".";
+            t += fresh + lost;
+            RouteEnd &e = r.from == a ? st.b : st.a;
+            e.trader = {t, person_name(world.seed(), key_of(world.seed(), static_cast<uint64_t>(taker.id), static_cast<uint64_t>(r.id), 0x7EAD)) + ", trader",
+                        now, true, name_of(taker)};
+        }
+        {
+            const double made = std::max(0.0, giver.econ.last.made[k]);
+            const double share = made > 0.5 ? std::min(1.0, r.sent_last / made) : 0.0;
+            std::string t = share > 0.0 ? pct_words(share) + " of the " + good + " we make goes to " + name_of(taker) + "." +
+                                              (share >= 0.5 ? " They are our best buyer." : "")
+                                        : "We send " + thousands(std::round(r.sent_last)) + " " + good + " a year to " + name_of(taker) + ".";
+            t += fresh;
+            if (r.delivered < 0.9) t += " We lose " + pct_words(1.0 - r.delivered) + " of it before it gets there.";
+            RouteEnd &e = r.from == a ? st.a : st.b;
+            e.trader = {t, person_name(world.seed(), key_of(world.seed(), static_cast<uint64_t>(giver.id), static_cast<uint64_t>(r.id), 0x7EAD)) + ", trader",
+                        now, true, name_of(giver)};
+        }
+    }
     if (cells)
         for (const int32_t c : *cells) st.path.push_back(world.grid().center(c));
     if (st.path.empty()) {

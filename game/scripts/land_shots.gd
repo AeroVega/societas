@@ -12,6 +12,12 @@
 #                    river valley and laid bare in a dry basin 830 km west
 #                    (171120); each before and after from the same camera,
 #                    the previews, then 40 years on: what the pointer says
+#   --stage=shore:<sunk cell>:<raised cell>
+#                    Sandbox crosses the shore: the save is played as
+#                    Sandbox, a lived coast is lowered under the sea (a
+#                    stroke over three rings) and a sea floor raised into
+#                    land (one stroke over six); each before and after from
+#                    the same camera, then five years on
 extends RefCounted
 
 const NOTCH_CELL := 174285
@@ -121,6 +127,9 @@ func run(main_node: Node, out_dir: String, save_path: String, stage: String) -> 
 		await _tools()
 	if stage == "relief":
 		await _relief()
+	if stage.begins_with("shore:"):
+		var parts := stage.split(":")
+		await _shore(int(parts[1]), int(parts[2]))
 	print("land shots done, year %d" % _year())
 
 
@@ -323,3 +332,55 @@ func _relief() -> void:
 			main.globe._set_surface("land_patterns", mode[2])
 			await _shot("relief_%s_%s" % [v[0], mode[3]], 12)
 		main.ui.visible = true
+
+
+# A broad stroke as Sandbox makes it, with its reach in rings.
+func _broad(dir: Vector3, raise: bool, rings: int) -> void:
+	var serial: int = int(main.state["society"].get("land_serial", 0))
+	main.sim.shape_land(dir, raise, 2000.0, rings)
+	await _wait_for(func(): return int(main.state["society"].get("land_serial", 0)) > serial, 10.0)
+
+
+func _shore_views(dir: Vector3, tag: String) -> void:
+	await look(dir, 0.10, 0.0, 45.0)
+	quiet()
+	main.ui.visible = false
+	await _shot(tag + "_regional", 30)
+	await look(dir, 0.04, 0.0, 50.0)
+	quiet()
+	await _shot(tag + "_close", 30)
+	main.ui.visible = true
+
+
+func _shore(sink_cell: int, rise_cell: int) -> void:
+	# A save from before the name is asked for it: named here, so the dialog
+	# doesn't cover the views (and no emergence save is written over the player's).
+	await tree.create_timer(1.0).timeout
+	if String(main.state.get("species", {}).get("name", "")) == "":
+		main.sim.name_species("Kamivi")
+	main.sim.choose_mode(1)  # Sandbox
+	if main.name_dialog.is_open:
+		main.name_dialog._close()
+	await _wait_for(func(): return int(main.state["society"].get("mode", 0)) == 1, 6.0)
+	print("shore: mode %d" % int(main.state["society"].get("mode", 0)))
+	var sink := _dir(sink_cell)
+	var rise := _dir(rise_cell)
+	await _shore_views(sink, "shore_sink_before")
+	for i in 4:
+		await _broad(sink, false, 3)
+	print("shore: sunk, %d strokes" % int(main.state["society"].get("land_serial", 0)))
+	await _shore_views(sink, "shore_sink_after")
+	await _shore_views(rise, "shore_rise_before")
+	await _broad(rise, true, 6)
+	print("shore: raised, %d strokes" % int(main.state["society"].get("land_serial", 0)))
+	await _shore_views(rise, "shore_rise_after")
+	var end: float = float(main.state["era_years"]) + 5.0
+	main.set_paused(false)
+	await _wait_for(func(): return float(main.state["era_years"]) >= end, 240.0)
+	main.set_paused(true)
+	await tree.create_timer(1.5).timeout
+	await _shore_views(sink, "shore_sink_later")
+	await _shore_views(rise, "shore_rise_later")
+	for e in main.sim.get_record():
+		if String(e.get("title", "")).begins_with("The water took"):
+			print("  record: ", String(e.get("text", "")))

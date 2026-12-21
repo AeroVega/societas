@@ -96,6 +96,10 @@ struct RouteEnd {
         std::string where;            // where it was said
     };
     std::vector<Said> said;           // their recent voices (at most three), or their people's nearest (at most two)
+    // Their trader on this route's main cargo, as it stands now: every word from the route's own
+    // numbers (what arrives, what share of their use or make it is, who else sells, what is lost,
+    // how long it has run). Empty when nothing moves between them.
+    Said trader;
 };
 struct RouteStory {
     bool valid = false;

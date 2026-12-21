@@ -38,6 +38,7 @@ void run_years(Simulation &sim, double years) {
 }
 
 Society &mut(Simulation &sim) { return const_cast<Society &>(sim.society()); }
+SocietyWorld &land_of(Simulation &sim) { return const_cast<SocietyWorld &>(sim.society_world()); }
 
 void reopen(const std::vector<uint8_t> &bytes, Simulation &into) {
     std::string error;
@@ -137,7 +138,7 @@ TEST_CASE("modes: both branches from the same emergence save keep their own rule
         CHECK(wide.step_m == ground::kBroadMaxStepM);
         CHECK(small.step_m == ground::kMaxStepM);
         CHECK(small.cells.size() <= 7);
-        CHECK(wide.cells.size() > 500);  // the land within 31 rings (the sea stays as it is)
+        CHECK(wide.cells.size() > 500);  // the ground within 31 rings, the sea floor too when raising
         MESSAGE("a 31-ring stroke moves " << wide.cells.size() << " districts: " << wide.summary);
         // Gravity: a stroke repeated never lifts rock past the height it can stand at.
         const double top = relief_limits(sb.params().radius_km).max_height_m;
@@ -787,6 +788,17 @@ TEST_CASE("interventions judged by what they were for, on a saved world (diagnos
         if (g.population > 100 && g.population < 600 && (!hamlet || g.econ.last.made[economy::kTimber] < hamlet->econ.last.made[economy::kTimber]))
             hamlet = &g;
     }
+    // Weather where it answers the trouble: rain on the worst drought outlook, clear skies on the worst flood.
+    const Group *dry = nullptr, *wet = nullptr;
+    for (const Group &g : sim.society().groups) {
+        if (g.population < 200) continue;
+        if (g.outlook_dry > 0.05 && (!dry || g.outlook_dry > dry->outlook_dry)) dry = &g;
+        if (g.outlook_flood > 0.05 && (!wet || g.outlook_flood > wet->outlook_flood)) wet = &g;
+    }
+    std::printf("worst drought outlook: %s %.2f; worst flood outlook: %s %.2f\n", dry ? dry->place.c_str() : "-",
+                dry ? dry->outlook_dry : 0.0, wet ? wet->place.c_str() : "-", wet ? wet->outlook_flood : 0.0);
+    if (dry) sim.apply(Command::rain(sim.grid().center(dry->cell)));
+    if (wet) sim.apply(Command::clear_skies(sim.grid().center(wet->cell)));
     std::vector<std::pair<const char *, Vec3>> acts;
     if (wanting) acts.push_back({"rain where they are in want", sim.grid().center(wanting->cell)});
     if (easy) acts.push_back({"rain where they are not", sim.grid().center(easy->cell)});
@@ -862,7 +874,7 @@ TEST_CASE("route ends with voices, on a saved world (diagnostic)" * doctest::ski
     for (const Route &r : sim.society().routes)
         if (r.open && r.arrived_last > 0.0) routes.push_back(&r);
     std::sort(routes.begin(), routes.end(), [](const Route *a, const Route *b) { return a->arrived_last > b->arrived_last; });
-    int ends = 0, own = 0, any = 0, both = 0, shown = 0;
+    int ends = 0, own = 0, any = 0, both = 0, shown = 0, traders = 0;
     for (const Route *r : routes) {
         const RouteStory st = sim.route_story(r->from, r->to);
         if (!st.valid) continue;
@@ -878,9 +890,255 @@ TEST_CASE("route ends with voices, on a saved world (diagnostic)" * doctest::ski
         both += with == 2;
         if (shown <= 3)
             for (const RouteEnd *e : {&st.a, &st.b})
+                std::printf("  %s's %s: \"%s\"\n", e->place.c_str(), e->trader.speaker.c_str(), e->trader.text.c_str());
+        traders += !st.a.trader.text.empty() + !st.b.trader.text.empty();
+        if (shown <= 3)
+            for (const RouteEnd *e : {&st.a, &st.b})
                 for (const auto &v : e->said)
                     std::printf("  %s: \"%s\" (%s%s)\n", e->place.c_str(), v.text.c_str(), v.speaker.c_str(), v.own ? "" : ", nearby");
     }
-    std::printf("%d routes, %zu voices kept: %d of %d ends heard from their own place, %d with a voice at all; %d routes heard at both ends\n",
-                shown, sim.society().voices.size(), own, ends, any, both);
+    std::printf("%d routes, %zu voices kept: %d of %d ends heard from their own place, %d with a voice at all; %d routes heard at both ends; %d ends with a trader\n",
+                shown, sim.society().voices.size(), own, ends, any, both, traders);
+}
+
+TEST_CASE("weather is judged against the same seasons without it") {
+    Simulation sim;
+    committed(sim);
+    sim.apply(Command::name_species("Tavi"));
+    sim.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Chronicles)));
+    run_years(sim, 6.0);
+    mut(sim).mana = 1000.0;
+    const Group &g = biggest(sim);
+    sim.apply(Command::rain(sim.grid().center(g.cell)));
+    REQUIRE(sim.society().play.watches.size() == 1);
+    CHECK(sim.society().play.watches.front().aim == Aim::Weather);
+    const int32_t record = sim.society().play.watches.front().record;
+    run_years(sim, 2.5);
+    const Watch &w = sim.society().play.watches.front();
+    INFO("state " << int(w.state) << ", credit " << w.credit << ": " << w.outcome);
+    REQUIRE(w.state != 0);
+    // The watch reads the trace's own reckoning (food with the weather, less without it).
+    double traced = 0.0;
+    bool found = false;
+    for (const WeatherTrace &t : sim.society().weather_traces)
+        if (t.record == record)
+            for (const WeatherTrace::Change &c : t.changes)
+                if (c.group == w.group) {
+                    traced = c.local + c.downwind;
+                    found = true;
+                }
+    if (found) CHECK(w.credit == doctest::Approx(traced));
+    const bool gave = w.credit / (std::max(1.0, w.people) * 12.0) >= modes::kWeatherGain;
+    CHECK((w.state == 1) == gave);
+    CHECK(w.outcome.find("without it") != std::string::npos);
+}
+
+TEST_CASE("a route's two ends each have a trader speaking of it, from its numbers") {
+    Simulation sim;
+    committed(sim);
+    sim.apply(Command::name_species("Tavi"));
+    run_years(sim, 20.0);
+    // A route between two real villages, as the trade would leave it (seed 3 trades little this early).
+    std::vector<const Group *> live;
+    for (const Group &g : sim.society().groups)
+        if (g.population > 0.0) live.push_back(&g);
+    REQUIRE(live.size() >= 2);
+    Route made;
+    made.id = mut(sim).next_route++;
+    made.from = live[0]->id;
+    made.to = live[1]->id;
+    made.good = 0;
+    made.open = true;
+    made.since = sim.era_years() - 2.0;
+    made.sent_last = 60.0;
+    made.arrived_last = 50.0;
+    made.delivered = 50.0 / 60.0;
+    made.path = {live[0]->cell, live[1]->cell};
+    made.modes = {TravelMode::Land};
+    mut(sim).routes.push_back(made);
+    const Route *r = &mut(sim).routes.back();
+    const RouteStory st = sim.route_story(r->from, r->to);
+    REQUIRE(st.valid);
+    const RouteEnd &from = st.a.group == r->from ? st.a : st.b, &to = st.a.group == r->from ? st.b : st.a;
+    REQUIRE_FALSE(from.trader.text.empty());
+    REQUIRE_FALSE(to.trader.text.empty());
+    // Each names the other end, and the good; the two are different people.
+    CHECK(from.trader.text.find(to.place) != std::string::npos);
+    CHECK(to.trader.text.find(from.place) != std::string::npos);
+    CHECK(from.trader.text.find(economy::good_name(r->good)) != std::string::npos);
+    CHECK(from.trader.speaker != to.trader.speaker);
+    // Its losses and its youth are the route's own numbers.
+    CHECK(to.trader.text.find("Of every load, 17% is lost") != std::string::npos);
+    CHECK(from.trader.text.find("We lose 17%") != std::string::npos);
+    CHECK(from.trader.text.find("only began") != std::string::npos);
+    MESSAGE(from.place << ": " << from.trader.text << " / " << to.place << ": " << to.trader.text);
+}
+
+TEST_CASE("Sandbox crosses the shore: the sea floor rises into land, and a coast sunk moves its people") {
+    Simulation sb;
+    committed(sb);
+    sb.apply(Command::name_species("Tavi"));
+    sb.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Sandbox)));
+    run_years(sb, 30.0);
+    const double sea = sb.society_world().sea();
+    const auto dry = [&](int c) { return land_of(sb).land(c).settle; };
+    const auto all_dry = [&]() {
+        for (const Group &g : sb.society().groups)
+            if (g.population > 0.0 && !dry(g.cell)) return false;
+        return true;
+    };
+    REQUIRE(all_dry());
+
+    // A lived coast, sunk: the strokes go under the sea and its people move.
+    const Group *coast = nullptr;
+    for (const Group &g : sb.society().groups)
+        if (g.population > 0.0 && land_of(sb).land(g.cell).coast && (!coast || g.population > coast->population))
+            coast = &g;
+    REQUIRE(coast);
+    const int32_t id = coast->id;
+    const int was = coast->cell;
+    const Vec3 at = sb.grid().center(was);
+    // Chronicles keeps the shore: the same strokes stop above the sea.
+    Simulation ch;
+    reopen(sb.save(), ch);
+    mut(ch).mode = PlayMode::Chronicles;
+    const ShapePlan held = ch.plan_shape(at, false, ground::kBroadMaxStepM, ground::kBroadRings);
+    if (held.valid)
+        for (const float h : held.after_m) CHECK(h >= ground::kShoreM - 0.01);
+    // Lowered until it is under the sea (a stroke at sea lowers nothing more: only raising works there).
+    for (int i = 0; i < 4; ++i) sb.apply(Command::shape_land(at, false, ground::kBroadMaxStepM, 3));
+    REQUIRE_FALSE(sb.society().land_edits.empty());
+    CHECK(sb.elevation()[was] <= sea);
+    CHECK_FALSE(land_of(sb).land(was).land);
+    CHECK(all_dry());
+    // Moved to dry ground, or gone into their kin's village (an emptied place goes at once).
+    const Group *moved = sb.society().group(id);
+    if (moved) CHECK(moved->cell != was);
+    for (const Group &g : sb.society().groups) CHECK(g.population > 0.0);
+    bool told = false;
+    for (const RecordEntry &e : sb.society().record)
+        if (e.title.find("The water took") != std::string::npos && e.cause_record == sb.society().land_edits.front().record) told = true;
+    CHECK(told);
+    MESSAGE("sunk: " << sb.society().land_edits.front().cells.size() << " districts; "
+                     << (moved ? moved->place + ", " + std::to_string(moved->population) + " people" : std::string("joined their kin")));
+
+    // The sea floor raised: a shallow sea a few rings off a coast becomes land.
+    int shallow = -1;
+    for (int c = 0; c < sb.grid().cell_count() && shallow < 0; ++c)
+        if (!land_of(sb).land(c).land && sb.elevation()[c] > sea - 1500.0 && sb.elevation()[c] < sea - 200.0 &&
+            out_of_reach(sb.society(), sb.society_world(), PlayerTool::ShapeLand, sb.grid().center(c)).empty())
+            shallow = c;
+    REQUIRE(shallow >= 0);
+    CHECK_FALSE(ch.plan_shape(sb.grid().center(shallow), true, ground::kBroadMaxStepM, 4).valid);
+    const ShapePlan up = sb.plan_shape(sb.grid().center(shallow), true, ground::kBroadMaxStepM, 4);
+    REQUIRE(up.valid);
+    CHECK(up.summary.find("from the sea") != std::string::npos);
+    MESSAGE("raised: " << up.summary);
+    sb.apply(Command::shape_land(sb.grid().center(shallow), true, ground::kBroadMaxStepM, 4));
+    CHECK(sb.elevation()[shallow] > sea);
+    CHECK(land_of(sb).land(shallow).land);
+
+    // The world goes on, and keeps through a save.
+    run_years(sb, 5.0);
+    CHECK(all_dry());
+    Simulation back;
+    reopen(sb.save(), back);
+    CHECK(back.elevation()[shallow] == sb.elevation()[shallow]);
+    CHECK(back.elevation()[was] == sb.elevation()[was]);
+    CHECK(land_of(back).land(shallow).land);
+    CHECK(back.save() == sb.save());
+}
+
+// The shore crossed on the save SOCIETAS_LOAD (run with --no-skip), in
+// Sandbox: the biggest coastal place sunk under the sea, an island raised off
+// the homeland, each stroke timed, then five years run.
+TEST_CASE("the shore crossed on a saved world (diagnostic)" * doctest::skip()) {
+    const char *path = std::getenv("SOCIETAS_LOAD");
+    REQUIRE(path);
+    std::vector<uint8_t> bytes;
+    if (FILE *fp = std::fopen(path, "rb")) {
+        uint8_t buf[1 << 16];
+        for (size_t n; (n = std::fread(buf, 1, sizeof(buf), fp)) > 0;) bytes.insert(bytes.end(), buf, buf + n);
+        std::fclose(fp);
+    }
+    Simulation sim;
+    std::string error;
+    REQUIRE(sim.load(bytes.data(), bytes.size(), error));
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Sandbox)));
+    const double sea = sim.society_world().sea();
+    const auto wet = [&]() {
+        int n = 0;
+        for (const Group &g : sim.society().groups) n += g.population > 0.0 && !land_of(sim).land(g.cell).settle;
+        return n;
+    };
+    const auto timed = [&](const Vec3 &at, bool raise, int rings) {
+        const auto t0 = std::chrono::steady_clock::now();
+        sim.apply(Command::shape_land(at, raise, ground::kBroadMaxStepM, rings));
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    };
+    REQUIRE(wet() == 0);
+    const Group *coast = nullptr;
+    for (const Group &g : sim.society().groups)
+        if (g.population > 0.0 && land_of(sim).land(g.cell).coast && (!coast || g.population > coast->population)) coast = &g;
+    REQUIRE(coast);
+    const int32_t id = coast->id;
+    const int was = coast->cell;
+    const std::string name = coast->place;
+    const double people_before = sim.society().population();
+    std::printf("sinking %s at district %d (%.0f people, rank %d, %zu districts)\n", name.c_str(), was, coast->population, coast->rank,
+                coast->extent.size() + 1);
+    const ShapePlan down = sim.plan_shape(sim.grid().center(was), false, ground::kBroadMaxStepM, 3);
+    std::printf("  plan: %s\n", down.summary.c_str());
+    double secs = 0.0;
+    for (int i = 0; i < 4; ++i) secs += timed(sim.grid().center(was), false, 3);
+    const Group *g = sim.society().group(id);
+    std::printf("  4 strokes (%zu taken): %.2f s; centre %.0f m; %d places on water; %s now at %s (%.0f people)\n",
+                sim.society().land_edits.size(), secs, sim.elevation()[was] - sea, wet(), name.c_str(), g ? g->place.c_str() : "joined their kin",
+                g ? g->population : 0.0);
+    int told = 0;
+    for (const RecordEntry &e : sim.society().record)
+        if (e.title.find("The water took") != std::string::npos) {
+            ++told;
+            if (told <= 6) std::printf("  record: %s\n", e.text.c_str());
+        }
+    std::printf("  %d places moved or lost; people %.0f -> %.0f\n", told, people_before, sim.society().population());
+    CHECK(wet() == 0);
+    // An island off the homeland: the nearest shallow sea to the origin.
+    int shallow = -1;
+    double best = 1e18;
+    for (int c = 0; c < sim.grid().cell_count(); ++c)
+        if (!land_of(sim).land(c).land && sim.elevation()[c] > sea - 1500.0 && sim.elevation()[c] < sea - 300.0) {
+            const double km = angle_between(sim.grid().center(c), sim.species().origin);
+            if (km < best) {
+                best = km;
+                shallow = c;
+            }
+        }
+    REQUIRE(shallow >= 0);
+    const ShapePlan up = sim.plan_shape(sim.grid().center(shallow), true, ground::kBroadMaxStepM, 6);
+    std::printf("raising district %d: %s\n", shallow, up.summary.c_str());
+    secs = timed(sim.grid().center(shallow), true, 6);
+    std::printf("  1 stroke: %.2f s; centre %.0f m; land now: %d\n", secs, sim.elevation()[shallow] - sea,
+                int(land_of(sim).land(shallow).land));
+    const auto t0 = std::chrono::steady_clock::now();
+    run_years(sim, 5.0);
+    std::printf("five years: %.1f s; %d places on water; %zu places\n",
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), wet(), sim.society().groups.size());
+    CHECK(wet() == 0);
+    int on_new = 0;
+    for (const Group &o : sim.society().groups)
+        if (o.population > 0.0)
+            for (size_t i = 0; i < up.cells.size(); ++i)
+                if (up.cells[i] == o.cell && up.before_m[i] <= 0.0f) ++on_new;
+    std::map<int32_t, int> per_cell;
+    for (const Group &o : sim.society().groups)
+        if (o.population > 0.0) ++per_cell[o.cell];
+    int shared = 0;
+    for (const auto &[c, n] : per_cell) shared += n > 1 ? n : 0;
+    std::printf("  places on the risen land: %d; places sharing a district anywhere: %d\n", on_new, shared);
+    Simulation back;
+    const std::vector<uint8_t> saved = sim.save();
+    REQUIRE(back.load(saved.data(), saved.size(), error));
+    CHECK(back.save() == saved);
 }

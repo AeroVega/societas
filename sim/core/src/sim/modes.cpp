@@ -159,6 +159,7 @@ void ModesState::save(ByteWriter &w) const {
         w.put(v.made);
         w.put(v.trade);
         w.put(v.reach_km);
+        w.put(v.credit);
         w.put(v.practices);
         w.put(v.keepers);
         put_ids(w, v.cells);
@@ -212,7 +213,7 @@ bool ModesState::load(ByteReader &r, int cells, int32_t next_record) {
             !r.get(v.state) || v.state > 2 || !r.get_string(v.outcome, 8192) || !get_finite(r, v.judged_years) ||
             !r.get(aim) || aim > kLastAim || !r.get(v.target) || !r.get(v.other) || !r.get(v.span) || v.span < 1 ||
             v.span > modes::kTeachSeasons || !get_bool(r, v.need) || !get_finite(r, v.years) || !get_finite(r, v.fed) ||
-            !get_finite(r, v.harvest) || !get_finite(r, v.made) || !get_finite(r, v.trade) || !get_finite(r, v.reach_km) ||
+            !get_finite(r, v.harvest) || !get_finite(r, v.made) || !get_finite(r, v.trade) || !get_finite(r, v.reach_km) || !get_finite(r, v.credit) ||
             !r.get(v.practices) || !r.get(v.keepers) || !get_ids(r, v.cells) || !r.get_string(v.question, 4096))
             return false;
         v.aim = static_cast<Aim>(aim);
@@ -414,6 +415,8 @@ std::string good_word(int good) { return good >= 0 && good < economy::kKinds ? e
 std::string question_of(const Society &s, const Watch &w) {
     const std::string &at = w.place;
     switch (w.aim) {
+        case Aim::Weather:
+            return "Will the weather give " + at + " more food than the seasons would have without it?";
         case Aim::Relief:
             return w.need ? "Will " + at + " come through its lean time fed?"
                           : at + " was not in want. Will its harvest or its people grow?";
@@ -540,6 +543,18 @@ int judge(Society &s, SocietyWorld &world, Watch &w) {
     if (share < modes::kHoldShare)
         return out(2, sentence(at) + " shrank to " + people_words(g->population) + " from " + people_words(w.people) + " within two years.");
     switch (w.aim) {
+        case Aim::Weather: {
+            const double year = std::max(1.0, w.people) * 12.0;  // a year's food for them, in person-months
+            const double share = w.credit / year;
+            const std::string gave = thousands(std::round(std::fabs(w.credit) / 12.0)) + " person-years of food (" +
+                                     pct(std::fabs(share)) + " of a year's need)";
+            if (share >= modes::kWeatherGain)
+                return out(1, "Against the same seasons without it, the weather gave " + at + " " + gave +
+                                  (w.need ? "; they came through eating " + pct(g->ate_recent) + " of their need." : "."));
+            if (w.credit < 0.0)
+                return out(2, "Against the same seasons without it, the weather cost " + at + " " + gave + ".");
+            return out(2, "Against the same seasons without it, the weather made little difference at " + at + ": " + gave + ".");
+        }
         case Aim::Relief:
             if (w.need) {
                 if (g->ate_recent >= modes::kCameThrough && share >= modes::kSteadyShare)
@@ -636,6 +651,13 @@ void season_play(Ctx &x) {
     SocietyWorld &world = x.world;
     for (Watch &w : s.play.watches) {
         if (w.state != 0) continue;
+        // Weather: the food it gave, against the same seasons without it, as the trace reckons it
+        // (copied each season: the oldest traces make way for new casts).
+        if (w.aim == Aim::Weather)
+            for (const WeatherTrace &t : s.weather_traces)
+                if (t.record == w.record)
+                    for (const WeatherTrace::Change &c : t.changes)
+                        if (c.group == w.group) w.credit = c.local + c.downwind;
         const int state = judge(s, world, w);
         if (state == 0) continue;
         const bool held = state == 1;

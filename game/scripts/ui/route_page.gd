@@ -127,6 +127,11 @@ func _end_box(e: Dictionary) -> Control:
 	box.add_child(head)
 	for line in e.get("lines", []):
 		box.add_child(UiTheme.note(String(line)))
+	if e.has("trader"):
+		var trader: Dictionary = e["trader"]
+		var said_now: Label = UiTheme.note("\"%s\"  %s, of this way now" % [String(trader["text"]), String(trader["speaker"])])
+		said_now.add_theme_color_override("font_color", UiTheme.ACCENT)
+		box.add_child(said_now)
 	var said: Array = e.get("said", [])
 	if not said.is_empty() and not bool(said[0].get("own", true)):
 		box.add_child(UiTheme.note("No one here has spoken of late. Their own people nearby:"))

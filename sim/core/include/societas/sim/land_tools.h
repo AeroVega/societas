@@ -93,6 +93,7 @@ struct ShapePlan {
     // district is to cross (days on easy ground), before and after.
     double days_before = 0.0, days_after = 0.0;
     bool river = false;                // a river runs through the centre: the water will find its way again
+    std::string place;                 // the centre in words ("the sea floor off ..." when it is under the sea)
     std::string summary;
 };
 

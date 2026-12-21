@@ -61,6 +61,7 @@ constexpr double kGoodsGain = 1.1;        // a good made this much more (or made
 constexpr double kGoodsLoss = 0.75;       // or this much less, after a removal
 constexpr double kTradeChange = 0.1;      // trade through a pass this much higher (opened) or lower (closed)
 constexpr double kHarmLoss = 0.95;        // a plague or blight took hold: people (or harvest) at most this share
+constexpr double kWeatherGain = 0.02;     // weather gave them at least this share of a year's food, beyond the weather they'd have had
 constexpr int kHeldAcumen = 1;            // what an intervention that held earns in Chronicles
 constexpr size_t kMaxWatches = 12;        // interventions followed at once (the oldest settled ones go first)
 constexpr size_t kMaxReport = 7;          // concrete changes shown after a jump
@@ -166,7 +167,12 @@ struct SourceEdit {
 // What an intervention was for, and so how the game judges whether it held.
 // Holding means it made the difference it was made for, and that the
 // difference lasted, not only that the community is still there:
-// - Relief (weather, climate, a river, the land, a spring): a community in
+// - Weather (rain, clear skies, the climate tools): judged against the same
+//   seasons without it. The game already reckons each village's food with
+//   and without the player's weather (WeatherTrace, credit_events); it holds
+//   if that weather gave the community at least 2% of a year's food more
+//   than they would have had, whether or not they were in want.
+// - Relief (a river, the land, ground eased, a spring): a community in
 //   want comes through it fed, with nine in ten of its people; one that was
 //   not in want harvests a sixth more or grows by 6%.
 // - Goods (a forest, salt, fish, ore or stores, added or taken away): the
@@ -180,8 +186,8 @@ struct SourceEdit {
 //   peace and nine in ten strong, and gains in trade, people, food or a practice.
 // - Teach (a Great Person born): they live to teach, at 16.
 // - Peace (a peace council): the two peoples stay at peace for two years.
-enum class Aim : uint8_t { Survive = 0, Relief, Goods, Find, Taken, Trade, Harm, People, Teach, Peace };
-constexpr int32_t kLastAim = 9;
+enum class Aim : uint8_t { Survive = 0, Relief, Goods, Find, Taken, Trade, Harm, People, Teach, Peace, Weather };
+constexpr int32_t kLastAim = 10;
 
 // An intervention the player made at a place, followed until it shows whether it held.
 struct Watch {
@@ -202,6 +208,7 @@ struct Watch {
     bool need = false;          // Relief: in want when the player acted
     double years = 0.0;         // when it was made
     double fed = 1.0, harvest = 0.0, made = 0.0, trade = 0.0, reach_km = 0.0;
+    double credit = 0.0;        // Weather: person-months of food it gave the community (with less the seasons without it)
     int32_t practices = 0, keepers = 0;
     std::vector<int32_t> cells; // Goods, Find: the districts changed
     std::string question;       // what the game is waiting to see, in words
