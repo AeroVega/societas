@@ -46,6 +46,13 @@ void vertex() {
 	v_up = normalize(v_world_pos + u_world_origin);
 	v_uv = UV;
 	v_data = COLOR;
+	// Pull slightly along the view ray toward the camera to prevent terrain z-fighting
+	// across all zoom levels without shifting screen-space projection.
+	vec3 to_cam = CAMERA_POSITION_WORLD - wp.xyz;
+	float cam_d = length(to_cam);
+	float m_per = max(planet_km, 1.0) * 1000.0;
+	float pull = clamp(cam_d * 0.0012, 0.02 / m_per, 180.0 / m_per);
+	VERTEX += transpose(mat3(MODEL_MATRIX)) * ((to_cam / max(cam_d, 1e-9)) * pull);
 }
 
 void fragment() {

@@ -420,6 +420,9 @@ public:
                                const godot::PackedVector3Array &offsets = godot::PackedVector3Array());
     // A copy of an instance buffer (16 floats each) with `offset` added to every origin.
     static godot::PackedFloat32Array offset_instances(const godot::PackedFloat32Array &buffer, const godot::Vector3 &offset);
+    // Merges per-chunk road ribbon geometry arrays [verts, norms, uvs, cols] into one ArrayMesh array,
+    // offsetting each chunk's chunk-local vertices by `offsets[i]` (chunk.centre - draw_at).
+    static godot::Array merge_road_meshes(const godot::Array &geos, const godot::PackedVector3Array &offsets);
     godot::Array build_far_road_mesh(double planet_km);
     godot::Dictionary ruin_placement(const godot::Vector3 &mark_dir, int mark_cell, int rank, double extent,
                                      double rot, const godot::Vector3 &toward_dir, double planet_km,
@@ -587,6 +590,8 @@ private:
     std::shared_ptr<const societas_bindings::ClearanceMirror> solid_clearance_;
     std::shared_ptr<const societas_bindings::ClearanceMirror> road_clearance_;
     std::shared_ptr<const societas_bindings::RiverCoursesCache> river_courses_;
+    std::shared_ptr<const std::vector<uint8_t>> river_passages_;
+    int64_t river_passage_serial_ = 0;
     std::shared_ptr<const societas_bindings::CachedRiverSphere> river_sphere_;
 
     // TradeView caches (worker builds pending_trade_, main commits to active_trade_).
@@ -594,6 +599,9 @@ private:
     mutable std::mutex trade_cache_mu_;
     std::shared_ptr<societas_bindings::TradeViewData> pending_trade_;
     std::shared_ptr<societas_bindings::TradeViewData> active_trade_;
+    std::shared_ptr<societas_bindings::TradeViewData> retiring_trade_;
+    uint64_t dock_mm_hash_ = 0;
+    uint64_t cargo_mm_hash_ = 0;
     godot::String trade_placed_geo_key_;
     std::unordered_map<uint64_t, std::vector<godot::Vector3>> trade_placed_cache_;
     mutable std::array<godot::PackedFloat32Array, 15> mm_scratch_;

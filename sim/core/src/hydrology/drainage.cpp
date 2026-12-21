@@ -83,6 +83,7 @@ double Drainage::relative_flow(int c, double rain_factor) const {
 }
 
 uint64_t Drainage::fingerprint() const {
+    if (cached_fingerprint_ != 0) return cached_fingerprint_;
     uint64_t h = 1469598103934665603ull;
     auto mix = [&](const void *p, size_t n) {
         const auto *b = static_cast<const uint8_t *>(p);
@@ -97,7 +98,8 @@ uint64_t Drainage::fingerprint() const {
         mix(&wb.surface_m, sizeof(wb.surface_m));
         mix(&wb.salinity, sizeof(wb.salinity));
     }
-    return h;
+    cached_fingerprint_ = h ? h : 1ull;
+    return cached_fingerprint_;
 }
 
 namespace {
@@ -368,6 +370,8 @@ Drainage build_drainage(const HexGrid &g, const std::vector<float> &elev, double
         wb.kind = large ? (salty ? WaterBodyKind::InlandSea : WaterBodyKind::GreatLake)
                         : (salty ? WaterBodyKind::SaltLake : WaterBodyKind::Lake);
     }
+    d.cached_fingerprint_ = 0;
+    (void)d.fingerprint();
     return d;
 }
 

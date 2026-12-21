@@ -140,6 +140,7 @@ struct Drainage {
     // Flow relative to a normal year under the catchment's rain factor.
     double relative_flow(int c, double rain_factor) const;
     uint64_t fingerprint() const;
+    mutable uint64_t cached_fingerprint_ = 0;
 };
 
 // A reach is the directed receiver edge of a district. Radii and elevations

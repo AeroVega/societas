@@ -5,14 +5,14 @@
 class_name TownActivityView
 extends Node3D
 
-const CART_LOD0_KM := 65.0
-const CART_LOD1_KM := 190.0
-const CART_BLEND0_KM := 10.0
+const CART_LOD0_KM := 390.0
+const CART_LOD1_KM := 460.0
+const CART_BLEND0_KM := 25.0
 const CART_BLEND1_KM := 35.0
 const CART_FADE_KM := 30.0
-const PERSON_LOD0_KM := 50.0
-const PERSON_LOD1_KM := 140.0
-const PERSON_BLEND0_KM := 8.0
+const PERSON_LOD0_KM := 300.0
+const PERSON_LOD1_KM := 360.0
+const PERSON_BLEND0_KM := 20.0
 const PERSON_BLEND1_KM := 25.0
 const PERSON_FADE_KM := 25.0
 
@@ -41,6 +41,7 @@ var _last_forward := Vector3.ZERO
 var _gather_cam := Vector3.ZERO
 var _gather_forward := Vector3.ZERO
 var _last_phase := -1.0
+var _step_ms := 0
 var _last_serial := -1
 var _last_rk := ""
 var _last_geo := ""
@@ -220,10 +221,14 @@ func _update(delta: float) -> void:
 
 	var cp: Vector3 = main.rig.eye()
 	var fwd := cam.global_basis.z
-	if not moving and _last_phase == _phase and _last_serial == places.layouts_serial \
-			and _last_rk == rk and _last_geo == geo and cp.distance_to(_last_cam) * planet_km < 13.0 * rs \
-			and fwd.dot(_last_forward) > CameraCull.TURN_DOT:
+	var cam_still := cp.distance_to(_last_cam) * planet_km < 13.0 * rs and fwd.dot(_last_forward) > CameraCull.TURN_DOT
+	var state_same := _last_serial == places.layouts_serial and _last_rk == rk and _last_geo == geo
+	if not moving and _last_phase == _phase and state_same and cam_still:
 		return
+	var now_ms := Time.get_ticks_msec()
+	if moving and drive < 0.0 and _last_phase >= 0.0 and state_same and cam_still and now_ms - _step_ms < 33:
+		return
+	_step_ms = now_ms
 	var planes: Array[Plane] = main.rig.frustum()
 	var sea: float = 1.0 + float(main.state.params.ocean_level_m) * exag / (planet_km * 1000.0)
 	var cam_moved := _gather_cam == Vector3.ZERO or cp.distance_to(_gather_cam) * planet_km >= 10.0 * rs \
@@ -261,11 +266,21 @@ func _gather(places: PlacesView, cp: Vector3, planes: Array[Plane], known: Array
 	var person_lod1_min := maxf(0.0, (PERSON_LOD0_KM - PERSON_BLEND0_KM - 20.0) * rs)
 
 	var visible_towns := SimCore.spheres_in_view(planes, cp, CameraCull.TURN_MARGIN, _town_centres, _town_radii)
+	var ranked: Array = []
 	for i in visible_towns[0]:
 		var site := _town_centres[i]
-		var town_d := cp.distance_to(site) * planet_km
-		if site == Vector3.ZERO or town_d > cart_cull:
+		if site == Vector3.ZERO:
 			continue
+		var town_d := cp.distance_to(site) * planet_km
+		if town_d > cart_cull:
+			continue
+		ranked.append([town_d, i])
+	if ranked.size() > 24:
+		ranked.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+		ranked.resize(24)
+	for entry: Array in ranked:
+		var town_d: float = entry[0]
+		var i: int = entry[1]
 		var gid: int = _town_ids[i]
 		var layout: Dictionary = places.town_layouts[gid]
 		var paths: Dictionary = _get_town_paths(gid, layout, known, exag, planet_km)

@@ -431,6 +431,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("upload_place_multimesh", "mm", "buffers", "offsets"), &SimCore::upload_place_multimesh,
                          DEFVAL(PackedVector3Array()));
     ClassDB::bind_static_method("SimCore", D_METHOD("offset_instances", "buffer", "offset"), &SimCore::offset_instances);
+    ClassDB::bind_static_method("SimCore", D_METHOD("merge_road_meshes", "geos", "offsets"), &SimCore::merge_road_meshes);
     ClassDB::bind_method(D_METHOD("build_far_road_mesh", "planet_km"), &SimCore::build_far_road_mesh);
     ClassDB::bind_method(D_METHOD("ruin_placement", "mark_dir", "mark_cell", "rank", "extent", "rot", "toward_dir",
                                   "planet_km", "place_scale", "compute_way", "near_limit", "road_limit",

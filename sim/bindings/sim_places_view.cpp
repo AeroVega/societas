@@ -2157,6 +2157,69 @@ int SimCore::upload_place_multimesh(const Ref<MultiMesh> &mm, const Array &buffe
     return static_cast<int>(count);
 }
 
+Array SimCore::merge_road_meshes(const Array &geos, const PackedVector3Array &offsets) {
+    Array out;
+    const int64_t n = geos.size();
+    if (n <= 0) return out;
+    int64_t total_verts = 0;
+    for (int64_t i = 0; i < n; ++i) {
+        const Array geo = geos[i];
+        if (geo.size() < 4) continue;
+        const PackedVector3Array v = geo[0];
+        total_verts += v.size();
+    }
+    if (total_verts <= 0) return out;
+    PackedVector3Array verts, norms;
+    PackedVector2Array uvs;
+    PackedColorArray cols;
+    verts.resize(total_verts);
+    norms.resize(total_verts);
+    uvs.resize(total_verts);
+    cols.resize(total_verts);
+    Vector3 *wv = verts.ptrw();
+    Vector3 *wn = norms.ptrw();
+    Vector2 *wu = uvs.ptrw();
+    Color *wc = cols.ptrw();
+    const Vector3 *off_ptr = offsets.ptr();
+    const int64_t n_off = offsets.size();
+    int64_t dst = 0;
+    for (int64_t i = 0; i < n; ++i) {
+        const Array geo = geos[i];
+        if (geo.size() < 4) continue;
+        const PackedVector3Array gv = geo[0];
+        const int64_t sz = gv.size();
+        if (sz <= 0 || dst + sz > total_verts) continue;
+        const PackedVector3Array gn = geo[1];
+        const PackedVector2Array gu = geo[2];
+        const PackedColorArray gc = geo[3];
+        const Vector3 *sv = gv.ptr();
+        const Vector3 off = (i < n_off) ? off_ptr[i] : Vector3();
+        if (off == Vector3()) {
+            std::memcpy(wv + dst, sv, static_cast<size_t>(sz) * sizeof(Vector3));
+        } else {
+            for (int64_t k = 0; k < sz; ++k) {
+                wv[dst + k] = sv[k] + off;
+            }
+        }
+        if (gn.size() == sz) std::memcpy(wn + dst, gn.ptr(), static_cast<size_t>(sz) * sizeof(Vector3));
+        if (gu.size() == sz) std::memcpy(wu + dst, gu.ptr(), static_cast<size_t>(sz) * sizeof(Vector2));
+        if (gc.size() == sz) std::memcpy(wc + dst, gc.ptr(), static_cast<size_t>(sz) * sizeof(Color));
+        dst += sz;
+    }
+    if (dst < total_verts) {
+        verts.resize(dst);
+        norms.resize(dst);
+        uvs.resize(dst);
+        cols.resize(dst);
+    }
+    out.resize(Mesh::ARRAY_MAX);
+    out[Mesh::ARRAY_VERTEX] = verts;
+    out[Mesh::ARRAY_NORMAL] = norms;
+    out[Mesh::ARRAY_TEX_UV] = uvs;
+    out[Mesh::ARRAY_COLOR] = cols;
+    return out;
+}
+
 namespace {
 
 inline uint32_t glyph_hash(int64_t a, int64_t b, int64_t c) {

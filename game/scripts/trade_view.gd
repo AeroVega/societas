@@ -30,10 +30,10 @@ const SHOWN_CLOSED_YEARS := 10.0
 const REST_ALPHA := 0.38           # a line's opacity at rest
 const MODEL_BOAT_M := 14.0         # the sailing hull's length at the model's scale
 const RIVER_BOATS_MAX := 32
-const BOAT_BANDS := [130.0, 1800.0, 20.0, 120.0, 140.0]
-const SKIFF_BANDS := [110.0, 1200.0, 18.0, 90.0, 100.0]
-const LANDING_BANDS := [90.0, 1400.0, 15.0, 100.0, 110.0]
-const WAGON_BANDS := [110.0, 360.0, 18.0, 55.0, 45.0]
+const BOAT_BANDS := [780.0, 1800.0, 45.0, 120.0, 140.0]
+const SKIFF_BANDS := [660.0, 1200.0, 40.0, 90.0, 100.0]
+const LANDING_BANDS := [540.0, 1400.0, 35.0, 100.0, 110.0]
+const WAGON_BANDS := [660.0, 760.0, 40.0, 55.0, 45.0]
 enum TravelMode { LAND, RIVER, SEA }
 
 var main: Node
@@ -62,6 +62,7 @@ var drive := -1.0                 # sprint 13 captures: the boats' step a frame 
 var _dots: MultiMeshInstance3D
 var _key := ""
 var _lines_band := -1
+var _lines_hash := 0
 var _ranges_key := ""
 var _pair_count := 0
 var _phase := 0.0
@@ -94,6 +95,7 @@ var pairs_cache: Dictionary:
 		_pairs_cache_val = v
 		_pairs_cache_key = int(main.state.get("society", {}).get("routes_key", 0)) if main != null else -1
 var _ms := 0
+var _move_ms := 0
 var _move_serial := 0
 var _last_move_phase := -1.0
 var _last_move_cam := Vector3.ZERO
@@ -391,6 +393,7 @@ func forget_layout() -> void:
 	_key = ""
 	_fetch_serial += 1
 	_lines_band = -1
+	_lines_hash = 0
 	_move_serial += 1
 
 
@@ -399,7 +402,8 @@ func sync(state: Dictionary) -> void:
 	var band: int = view.zoom_band()
 	var close := band != 2
 	var now_years: float = state.get("era_years", 0.0)  # sprint 12: society times count from the emergence
-	_check_river_passage()
+	if close:
+		_check_river_passage()
 	var base_layout := "%s|%.3f|%d|%d|%d|" % [str(close), view._exaggeration(), so.get("land_serial", 0),
 		so.get("river_moves_made", 0), state.get("grid_generation", 0)]
 	var settled_rev: int = main.region_view.terrain_revision if (close and main.region_view.is_settled()) else 0
@@ -410,13 +414,13 @@ func sync(state: Dictionary) -> void:
 			_lines_band = band
 			_rebuild_lines(band, view._planet_km())
 		return
-	# Traffic and overlays refresh at most once every two seconds while
+	# Traffic and overlays refresh at most once every three seconds while
 	# time runs. Blocked skiffs stop immediately and edits refresh the layout.
 	if not state.get("paused", false) and _key.begins_with(base_layout):
 		var dt := Time.get_ticks_msec() - _sync_ms
-		if _key.begins_with(layout) and dt < 2000:
+		if _key.begins_with(layout) and dt < 3000:
 			return
-		if dt < 1000:
+		if dt < 1500:
 			return
 	if _task >= 0:
 		return  # one fetch at a time: the next sync asks again when it is in
@@ -428,6 +432,7 @@ func sync(state: Dictionary) -> void:
 		main.sim.clear_trade_view()
 		_pair_count = 0
 		_lines.mesh = null
+		_lines_hash = 0
 		for node in [_river_landings, _river_landings_lod1, _river_transfers, _river_transfers_lod1]:
 			if node != null:
 				node.multimesh.instance_count = 0
@@ -468,10 +473,15 @@ func _apply_fetch(out: Dictionary) -> void:
 	_move_serial += 1
 	if _pair_count == 0:
 		_lines.mesh = null
+		_lines_hash = 0
 		return
 	var band: int = view.zoom_band()
 	_lines_band = band
 	if band == int(out.get("band", -1)):
+		var lhash: int = int(out.get("line_hash", 0))
+		if lhash != 0 and lhash == _lines_hash and _lines.mesh != null:
+			return
+		_lines_hash = lhash
 		var arrays: Array = out.get("line_arrays", [])
 		if not arrays.is_empty():
 			var mesh := ArrayMesh.new()
@@ -480,6 +490,7 @@ func _apply_fetch(out: Dictionary) -> void:
 		else:
 			_lines.mesh = null
 	else:
+		_lines_hash = 0
 		_rebuild_lines(band, view._planet_km())
 
 
@@ -558,10 +569,15 @@ func _move(delta: float) -> void:
 	var cp: Vector3 = main.rig.eye() if cam != null else Vector3.ZERO
 	var forward_axis := cam.global_basis.z if cam != null else Vector3.ZERO
 	var show_dots := _lines.visible
-	if not running and drive < 0.0 and _last_move_phase == _phase and _last_move_serial == _move_serial \
-			and _last_move_rk == rk and _last_move_dots == show_dots and cp.distance_to(_last_move_cam) * planet_km < 18.0 * rs \
-			and forward_axis.dot(_last_move_forward) > CameraCull.TURN_DOT:
+	var cam_still := cp.distance_to(_last_move_cam) * planet_km < 18.0 * rs \
+			and forward_axis.dot(_last_move_forward) > CameraCull.TURN_DOT
+	var state_same := _last_move_serial == _move_serial and _last_move_rk == rk and _last_move_dots == show_dots
+	if not running and drive < 0.0 and _last_move_phase == _phase and state_same and cam_still:
 		return
+	var now_ms := Time.get_ticks_msec()
+	if running and drive < 0.0 and _last_move_phase >= 0.0 and state_same and cam_still and now_ms - _move_ms < 33:
+		return
+	_move_ms = now_ms
 	_last_move_phase = _phase
 	_last_move_cam = cp
 	_last_move_forward = forward_axis

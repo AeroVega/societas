@@ -23,10 +23,10 @@ const SPACING_KM := 1.2             # the sampling grid inside a tile (up to two
 # texture carries them farther).
 enum { CLASS_TREE, CLASS_ROCK, CLASS_COVER, CLASS_BANK }
 const CLASS_SPECS := [
-	{"bands": [24.0, 72.0, 270.0], "blend": [5.0, 15.0, 40.0], "fade": 40.0, "cards": true},    # trees (were 168 km out)
-	{"bands": [24.0, 74.0, 274.0], "blend": [5.0, 15.0, 40.0], "fade": 40.0, "cards": true},    # rocks (were 175 km out)
-	{"bands": [28.0, 86.0, 86.0], "blend": [5.0, 14.0, 14.0], "fade": 24.0, "cards": false},      # ground cover
-	{"bands": [28.0, 86.0, 86.0], "blend": [5.0, 14.0, 14.0], "fade": 24.0, "cards": false},    # bank stones
+	{"bands": [144.0, 200.0, 270.0], "blend": [12.0, 20.0, 40.0], "fade": 40.0, "cards": true},    # trees (6x LOD0 reach)
+	{"bands": [144.0, 200.0, 274.0], "blend": [12.0, 20.0, 40.0], "fade": 40.0, "cards": true},    # rocks (6x LOD0 reach)
+	{"bands": [168.0, 186.0, 186.0], "blend": [12.0, 18.0, 18.0], "fade": 24.0, "cards": false},   # ground cover (6x LOD0 reach)
+	{"bands": [168.0, 186.0, 186.0], "blend": [12.0, 18.0, 18.0], "fade": 24.0, "cards": false},   # bank stones (6x LOD0 reach)
 ]
 # True-scale scenery: the coarse tiles above place about a tree for every square km (each tile is
 # sampled on a 1.2 km grid), which suits a far view and leaves a forest bare at street height. The
@@ -41,10 +41,10 @@ const FINE_PER_FRAME := 2           # fine tiles sampled a frame
 const FINE_MAX := 400               # fine tiles held before the farthest are forgotten
 const FINE_REBUILD_S := 0.12        # the fine buffers are rebuilt at most this often
 const FINE_SPECS := [
-	{"bands": [0.18, 1.4, 3.2], "blend": [0.04, 0.2, 0.3], "fade": 0.5, "cards": true},    # trees
-	{"bands": [0.25, 1.2, 2.6], "blend": [0.04, 0.2, 0.3], "fade": 0.5, "cards": true},    # rocks
-	{"bands": [0.10, 0.30, 0.30], "blend": [0.02, 0.05, 0.05], "fade": 0.10, "cards": false},  # ground cover
-	{"bands": [0.10, 0.30, 0.30], "blend": [0.02, 0.05, 0.05], "fade": 0.10, "cards": false},  # bank stones
+	{"bands": [1.08, 1.8, 3.2], "blend": [0.14, 0.25, 0.3], "fade": 0.5, "cards": true},    # trees (6x LOD0 reach)
+	{"bands": [1.50, 2.0, 2.8], "blend": [0.16, 0.25, 0.3], "fade": 0.5, "cards": true},    # rocks (6x LOD0 reach)
+	{"bands": [0.60, 0.80, 0.80], "blend": [0.06, 0.08, 0.08], "fade": 0.12, "cards": false},  # ground cover (6x LOD0 reach)
+	{"bands": [0.60, 0.80, 0.80], "blend": [0.06, 0.08, 0.08], "fade": 0.12, "cards": false},  # bank stones (6x LOD0 reach)
 ]
 # Trees per km2 of fine land by biome row (the family mixes are PLANTS'): a forest stands at about
 # one tree to a 13 m square, open woodland and savanna far fewer.
@@ -59,18 +59,18 @@ const FAR_TILE := 1 << 12          # in a tile's band bits: it lies far out, its
 const FAR_TILE_FRAC := 0.8
 const FAR_COMMIT_MS := 1500
 const LOW_SPECS := [
-	{"bands": [24.0, 72.0, 168.0], "blend": [5.0, 15.0, 32.0], "fade": 30.0, "cards": true},
-	{"bands": [24.0, 74.0, 175.0], "blend": [5.0, 15.0, 32.0], "fade": 30.0, "cards": true},
-	{"bands": [26.0, 70.0, 70.0], "blend": [5.0, 12.0, 12.0], "fade": 22.0, "cards": false},      # ground cover
-	{"bands": [26.0, 70.0, 70.0], "blend": [5.0, 12.0, 12.0], "fade": 22.0, "cards": false},      # bank stones
+	{"bands": [144.0, 156.0, 168.0], "blend": [12.0, 16.0, 32.0], "fade": 30.0, "cards": true},
+	{"bands": [144.0, 158.0, 175.0], "blend": [12.0, 16.0, 32.0], "fade": 30.0, "cards": true},
+	{"bands": [156.0, 168.0, 168.0], "blend": [12.0, 16.0, 16.0], "fade": 22.0, "cards": false},      # ground cover
+	{"bands": [156.0, 168.0, 168.0], "blend": [12.0, 16.0, 16.0], "fade": 22.0, "cards": false},      # bank stones
 ]
 const FAR_THIN_KM := 150.0          # the far tree card thins out from here to its outer edge (scenery.gdshader thin_range)
 const TILE_REACH := TILE_KM * 0.73     # tile diagonal from its centre, including placement jitter
 const TILES_PER_FRAME := 1          # sampled per frame (the core's calls run on the main thread)
-const RESCAN_S := 0.25
+const RESCAN_S := 0.35
 const REBUILD_SLICE_US := 250
 const SCAN_SLICE_US := 200          # a frame's share of the tile scan
-const REBUILD_S := 0.23             # new tiles and band changes are drawn at most this often
+const REBUILD_S := 0.35             # new tiles and band changes are drawn at most this often
 # Each tile's instances are stored about the tile's centre (exact in float32) and each mesh's node
 # stands at a draw anchor near the camera's floating origin, the tiles shifted to it as they are
 # joined: the GPU then sums small numbers, good to millimetres, where planet-space float32 is good
@@ -201,6 +201,8 @@ var _fsig := ""
 var _frebuild_ms := 0
 var _fitem_meta := {}
 var fine_instances := 0              # fine instances held in the buffers
+var _shadow_casters: Array[MultiMeshInstance3D] = []
+var _shadows_low_alt := true
 
 
 # The class of a family: how it is placed, banded and drawn.
@@ -224,9 +226,9 @@ static func class_spec(cls: int, rs: float, fine := false) -> Dictionary:
 		sp = FINE_SPECS[cls]
 		if _high_foliage():
 			if cls == CLASS_TREE:
-				sp = {"bands": [0.36, 1.4, 3.2], "blend": [0.06, 0.2, 0.3], "fade": 0.5, "cards": true}
+				sp = {"bands": [2.16, 2.6, 3.4], "blend": [0.24, 0.25, 0.3], "fade": 0.5, "cards": true}
 			elif cls == CLASS_COVER or cls == CLASS_BANK:
-				sp = {"bands": [0.19, 0.66, 0.66], "blend": [0.04, 0.09, 0.09], "fade": 0.16, "cards": false}
+				sp = {"bands": [1.14, 1.35, 1.35], "blend": [0.10, 0.12, 0.12], "fade": 0.18, "cards": false}
 	elif GraphicsQuality.level() == GraphicsQuality.LOW:
 		sp = LOW_SPECS[cls]   # Low keeps its own reach: Far-View's for trees and rocks (the far cards are what its horizon views pay for), the old 26 and 70 km for cover and banks
 	var b: Array = sp["bands"]
@@ -482,12 +484,23 @@ func apply_quality() -> void:
 	_dirty = true
 
 
+func set_shadow_altitude(altitude: float) -> void:
+	var want := altitude < 0.035
+	if want == _shadows_low_alt:
+		return
+	_shadows_low_alt = want
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for inst in _shadow_casters:
+		inst.cast_shadow = mode
+
+
 func _apply_bands(force: bool) -> void:
 	var rs := GraphicsQuality.range_scale()
 	var sk := "%.1f|%.2f" % [_planet_km, rs]
 	if not force and sk == _band_spec_key:
 		return
 	_band_spec_key = sk
+	_shadow_casters.clear()
 	for key in _fmmi:
 		_set_band_params(_fmmi[key], String(key), rs, true)
 	for key in _mmi:
@@ -508,7 +521,9 @@ func _set_band_params(instance: MultiMeshInstance3D, key: String, rs: float, fin
 	var band := ["LOD0", "LOD1", "CARD"].find(key.get_file())
 	# Refresh casters with the distance bands on every preset change.
 	var casts := band == 0 and ((not fine and cls != CLASS_COVER) or (cls == CLASS_TREE and _high_foliage()))
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if casts:
+		_shadow_casters.append(instance)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (casts and _shadows_low_alt) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var last: int = int(spec["n"]) - 1
 	var near := 0.0 if band == 0 else float(bands[band - 1])
 	var near_blend := 0.0 if band == 0 else float(blends[band - 1])

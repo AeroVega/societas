@@ -45,9 +45,15 @@ render_mode cull_disabled, depth_draw_opaque;
 // same district record, holding radius and cultivated margin, without the
 // strip pattern. Only the instance's own district is asked.
 uniform sampler2D farm_layout : filter_nearest, repeat_disable;
+uniform sampler2D terrain_noise_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform float shadow_max_dist = 100.0;
 
 vec4 field_record(int i) {
 	return texelFetch(farm_layout, ivec2(i % 1024, i / 1024), 0);
+}
+
+float field_noise_2d(vec2 q, float s) {
+	return textureLod(terrain_noise_tex, q * 0.18 + vec2(s * 0.37, s * 0.71), 0.0).r;
 }
 
 bool in_painted_field(vec3 up, int c) {
@@ -70,13 +76,13 @@ bool in_painted_field(vec3 up, int c) {
 	if (d <= site.w) return false;
 	vec2 q = vec2(dot(delta, axis.xyz), dot(delta, cross(site.xyz, axis.xyz)));
 	float seed = float(c % 997) * 0.083;
-	float pocket = value_noise(vec3(q * 0.39, seed));
-	float fold = value_noise(vec3(q * 1.08, seed + 4.2));
-	float valley = value_noise(vec3(q * vec2(0.145, 0.32), seed + 9.1));
+	float pocket = field_noise_2d(q * 0.39, seed);
+	float fold = field_noise_2d(q * 1.08, seed + 4.2);
+	float valley = field_noise_2d(q * vec2(0.145, 0.32), seed + 9.1);
 	float suitability = 0.43 * pocket + 0.21 * fold + 0.44 * worked + 0.48 * valley - 0.04;
 	suitability -= 0.40 * distance_km / reach + 0.49 * d / reach;
 	suitability = max(suitability, 0.75 * (1.0 - smoothstep(0.2, 1.8, d)));
-	float yard = site.w * (1.0 + 0.38 * value_noise(vec3(q * 16.0, seed)));
+	float yard = site.w * (1.0 + 0.38 * field_noise_2d(q * 16.0, seed));
 	float edge = smoothstep(yard, yard + 0.015, d)
 		* (1.0 - smoothstep(0.47 + 0.34 * valley, 0.77 + 0.23 * pocket, distance_km / reach));
 	return suitability >= 0.06 && edge > 0.05;
@@ -176,10 +182,9 @@ varying vec3 v_normal_ws;
 varying vec3 v_model_n;   // the model-space normal and the model's turn into the world, for the close detail
 varying mat3 v_basis;
 varying flat int v_people;      // the people this item shows (-1: none)
-varying flat vec3 v_wall;
-varying flat vec3 v_roof_c;
-varying flat vec3 v_trim;
-varying flat vec3 v_accent;
+varying flat vec3 v_own_col;    // matching people_look colour for this vertex's slot
+varying flat float v_ice_val;   // hoisted per-instance seasonal ice
+varying flat int v_wmark;       // hoisted per-instance rock weathering mark
 
 float hash11(float p) {
 	p = fract(p * 0.1031);
@@ -235,6 +240,9 @@ void vertex() {
 	float near_d = lod_near + jitter.x;
 	float far_d = lod_far + jitter.y;
 	float scale = (cam_d >= near_d && cam_d < far_d) ? 1.0 : 0.0;
+	if (scale > 0.0 && distance(INV_VIEW_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz) > 0.0005 && cam_d > shadow_max_dist) {
+		scale = 0.0;
+	}
 	if (scale > 0.0 && fade_out > 0.0) {
 		scale *= 1.0 - smoothstep(max(near_d, far_d - fade_out), far_d, cam_d);
 	}
@@ -261,10 +269,9 @@ void vertex() {
 		}
 	}
 	v_people = -1;
-	v_wall = vec3(0.0);
-	v_roof_c = vec3(0.0);
-	v_trim = vec3(0.0);
-	v_accent = vec3(0.0);
+	v_own_col = vec3(0.0);
+	v_ice_val = 0.0;
+	v_wmark = 0;
 	v_mat = 0;
 	if (scale <= 0.0) {
 		v_sry = vec2(0.0);
@@ -276,11 +283,18 @@ void vertex() {
 		VERTEX = vec3(0.0);
 	} else {
 		float v_slot = floor(COLOR.r * 15.0 + 0.5);
+		int slot_i = int(v_slot);
 		v_mat = clamp(int(round((1.0 - COLOR.a) * 32.0)), 0, 31);
 		v_shade = COLOR.g;
 		model_pos = VERTEX;
 		float sway = COLOR.b;
 		v_sry = vec2(v_slot, ic.y);
+		if (cell >= 0) {
+			v_ice_val = season_ice(fetch_a(cell).a, fetch_d(cell).a, v_up);
+			if (kind == 3 && (slot_i == 3 || slot_i == 4) && culture_tex_on > 0.0) {
+				v_wmark = int(round(fetch_h(cell).a * 255.0)) >> 4;
+			}
+		}
 		if ((v_flags & FOOD) != 0) {
 			// The village's outlook, live: no relayout when it changes.
 			int gid = int(floor(ic.z));
@@ -292,16 +306,22 @@ void vertex() {
 			v_people = int(floor(ic.z));
 		}
 		if (v_people >= 0 && (kind == 1 || kind == 3)) {
-			int px = v_people % 256;
-			int py = ((v_people / 256) % 4) * 10;   // PeopleLook.ROWS
-			vec4 w = texelFetch(people_look, ivec2(px, py), 0);
-			if (w.a < 0.5) {
-				v_people = -1;
+			int look_row = -1;
+			if (slot_i == 7 || (slot_i == 5 && kind == 1 && v_mat == 0)) look_row = 0;
+			else if (slot_i == 6) look_row = 1;
+			else if (slot_i == 15) look_row = 2;
+			else if (slot_i == 12) look_row = 3;
+			if (look_row >= 0) {
+				int px = v_people % 256;
+				int py = ((v_people / 256) % 4) * 10;   // PeopleLook.ROWS
+				vec4 picked = texelFetch(people_look, ivec2(px, py + look_row), 0);
+				if (picked.a < 0.5) {
+					v_people = -1;
+				} else {
+					v_own_col = picked.rgb;
+				}
 			} else {
-				v_wall = w.rgb;
-				v_roof_c = texelFetch(people_look, ivec2(px, py + 1), 0).rgb;
-				v_trim = texelFetch(people_look, ivec2(px, py + 2), 0).rgb;
-				v_accent = texelFetch(people_look, ivec2(px, py + 3), 0).rgb;
+				v_people = -1;
 			}
 		} else {
 			v_people = -1;
@@ -382,16 +402,13 @@ void fragment() {
 	// act on the result below, so they still win.
 	// A fixed material keeps its own colour, unless it takes paint (and then not on the roof).
 	if (v_people >= 0 && (mat == 0 || ((mflags & 1) != 0 && slot != 6))) {
-		vec3 own = vec3(0.0);
 		float amount = 0.0;
 		// Seen from the middle zoom (the LOD1 band) the models are small: the people's colour takes over more.
 		float far_look = lod_near > 0.0 ? 0.16 : 0.0;
-		if (slot == 7) { own = v_wall; amount = 0.78 + far_look; }
-		else if (slot == 6) { own = v_roof_c; amount = 0.78 + far_look; }
-		else if (slot == 15) { own = v_trim; amount = 0.88; }
-		else if (slot == 12) { own = v_accent; amount = 0.88; }
-		else if (slot == 5 && kind == 1 && mat == 0) { own = v_wall; amount = 0.30; }   // timber walls and beams take the wall's lightness
-		col = mix(col, own * mix(0.86, 1.12, vary), amount);
+		if (slot == 7 || slot == 6) { amount = 0.78 + far_look; }
+		else if (slot == 15 || slot == 12) { amount = 0.88; }
+		else if (slot == 5 && kind == 1 && mat == 0) { amount = 0.30; }   // timber walls and beams take the wall's lightness
+		col = mix(col, v_own_col * mix(0.86, 1.12, vary), amount);
 	}
 
 	// Lupin and heather bloom: the paint slot, purple (a poppy keeps the palette's red).
@@ -408,14 +425,11 @@ void fragment() {
 		vec3 buff = dir / dot(dir, vec3(0.3, 0.59, 0.11)) * l * (red ? 1.15 : 1.1);
 		col = mix(col, buff, red ? 0.9 : 0.3);
 	}
-	if (kind == 3 && (slot == 3 || slot == 4) && v_cell >= 0.0 && culture_tex_on > 0.0) {
-		int mark = int(round(fetch_h(cell).a * 255.0)) >> 4;
-		if (mark > 0) {
-			float layer = mark == 4 ? model_pos.x : model_pos.y;
-			float vein = abs(fract(layer * 3.0 + v_seed + 0.07 * sin(model_pos.z * 18.0)) - 0.5);
-			float width = mark == 7 ? 0.035 : 0.13;
-			col = mix(col, weathering(mark), 0.8 * (1.0 - smoothstep(width, width + 0.05, vein)));
-		}
+	if (v_wmark > 0) {
+		float layer = v_wmark == 4 ? model_pos.x : model_pos.y;
+		float vein = abs(fract(layer * 3.0 + v_seed + 0.07 * sin(model_pos.z * 18.0)) - 0.5);
+		float width = v_wmark == 7 ? 0.035 : 0.13;
+		col = mix(col, weathering(v_wmark), 0.8 * (1.0 - smoothstep(width, width + 0.05, vein)));
 	}
 	bool crown = kind == 0 && (slot == 1 || slot == 2);
 	// Tree to tree: broadleaf crowns run from yellow-green to deep green by the tree's seed,
@@ -528,8 +542,8 @@ void fragment() {
 	// Preserve the -1 sentinel for spans without a cell. Truncating -0.5
 	// to zero gave tropical roads the snow cover of district zero.
 	vec3 nws = normalize(v_normal_ws);
-	if (cell >= 0) {
-		float ice = season_ice(fetch_a(cell).a, fetch_d(cell).a, v_up);
+	if (cell >= 0 && v_ice_val > 0.15) {
+		float ice = v_ice_val;
 		float up_d = dot(nws, v_up);
 		float facing = smoothstep(0.25, 0.75, up_d);
 		float cover = 0.9;

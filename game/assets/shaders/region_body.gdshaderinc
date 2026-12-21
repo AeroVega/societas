@@ -87,7 +87,7 @@ void vertex() {
 	vec4 soc = vec4(0.0);
 	vec4 stain = vec4(0.0);
 	v_districts = CUSTOM0.xyz;
-	float pop_d = 0.0, lit = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0;
+	float pop_d = 0.0, lit = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0, lk_max = 0.0;
 	vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
@@ -98,6 +98,7 @@ void vertex() {
 		b += w * bi;
 		c += w * ci;
 		kn += w * fetch_known(id);
+		if (lake_on > 0.0) lk_max = max(lk_max, fetch_lake(id).a);
 		slope += w * length(ci.rg);
 #ifndef PLAIN_GROUND
 		if (ground_on > 0.0) {
@@ -147,7 +148,7 @@ void vertex() {
 	v_air = e;
 	v_biome = biome;
 	v_known = kn;
-	v_life = life;
+	v_life4 = vec4(life, lk_max);
 	v_society = soc;
 	v_stain = stain;
 	v_pop_density = pop_d;
@@ -488,10 +489,11 @@ void fragment() {
 		if (world_surface) {
 			col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
 		}
-		// Lakes, inland seas, and dry salt pans (zero extra varyings: read directly from v_districts).
+		// Lakes, inland seas, and dry salt pans (zero extra varyings: read directly from v_districts,
+		// gated by vertex-hoisted v_life4.w so dry terrain skips all three lake texture fetches).
 		// Laid over every ground layer above (slopes, fields, tracks, surface detail), so none of
 		// them shows through standing water; the veil and aerial perspective below still apply.
-		if (lake_on > 0.0 && land > 0.001) {
+		if (lake_on > 0.0 && land > 0.001 && v_life4.w > 0.02) {
 			vec4 lk_best = vec4(0.0);
 			for (int i = 0; i < 3; i++) {
 				vec4 lki = fetch_lake(int(v_districts[i] + 0.5));

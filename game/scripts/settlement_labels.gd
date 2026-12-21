@@ -8,7 +8,7 @@
 class_name SettlementLabels
 extends RefCounted
 
-const LAYOUT_MS := 100
+const LAYOUT_MS := 150
 const MAX_NAMES := 44
 const FADE_PER_S := 7.0
 const INK := Color(0.055, 0.04, 0.03, 0.92)
@@ -18,6 +18,7 @@ var overlay: Control
 var _shown := {}                    # group id -> {label, anchor, offset, alpha, want, cell}
 var _cands: Array = []              # [{id, cell, name, anchor, size_px, people}], larger places first
 var _cands_key_int := 0
+var _cands_guard := ""
 var _size_cache := {}
 var _layout_ms := -10000
 var _last_ms := 0
@@ -69,6 +70,7 @@ func _clear() -> void:
 	_shown.clear()
 	_cands.clear()
 	_cands_key_int = 0
+	_cands_guard = ""
 	_size_cache.clear()
 
 
@@ -76,6 +78,11 @@ func _clear() -> void:
 # with where each stands on the ground. Rebuilt when the groups, their names or the planet's land change.
 func _refresh_candidates() -> void:
 	var main: Node = view.main
+	var guard := "%d|%d|%.3f|%d" % [int(main.state.get("version", -1)), int(main.region_view.close),
+		view._exaggeration(), int(main.region_view.terrain_revision)]
+	if guard == _cands_guard and not _cands.is_empty():
+		return
+	_cands_guard = guard
 	var known: Array = view._known()
 	var res: Dictionary = main.sim.get_label_candidates(
 		_cands_key_int, known[0], known[1], view._exaggeration(), main.region_view.close)
@@ -108,6 +115,8 @@ func _choose(cam: Camera3D, taken: Array[Rect2], screen: Rect2, cam_dist: float)
 	var blocked: Array[Rect2] = []
 	var font: Font = ThemeDB.fallback_font
 	var screen_h := screen.size.y
+	var cam_dir: Vector3 = view.main.rig.eye().normalized()
+	var min_dot := 0.25 if cam_dist < 0.25 else 0.0
 	if _size_cache.size() > 4096:
 		_size_cache.clear()
 	for c in _cands:
@@ -116,7 +125,10 @@ func _choose(cam: Camera3D, taken: Array[Rect2], screen: Rect2, cam_dist: float)
 		var cell: int = c["cell"]
 		if cam_dist > float(MapSymbols.NAME_RANGE[cell]):
 			continue
-		var p: Vector2 = view._screen_point(cam, c["anchor"])
+		var anchor: Vector3 = c["anchor"]
+		if anchor.dot(cam_dir) <= min_dot:
+			continue
+		var p: Vector2 = view._screen_point(cam, anchor)
 		if p.x < -1e8 or not screen.grow(-4.0).has_point(p):
 			continue
 		var sym := float(MapSymbols.SIZE[cell]) * screen_h * lerpf(0.9, 1.14, float(c["pop_norm"]))
