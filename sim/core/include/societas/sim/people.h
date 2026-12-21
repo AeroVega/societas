@@ -135,6 +135,7 @@ struct LandYield {
     double flow_km3 = 0.0;        // the river through it in a normal year
     bool river = false, lake_shore = false, large_lake_shore = false, coast = false;
     bool salt = false;            // a source of salt: a coast, or a salt lake in dry country (sprint 7)
+    double forest = 0.0;          // how much forest the land carries, 0 to 1 (economy::forest_index, and the player's edits)
     double farm() const;          // a farming group's land: its fields, its floodplain and some gathering
     double herding() const;       // a herding group's land: its pasture and some gathering
     double for_way(Way w) const { return w == Way::Farming ? farm() : w == Way::Herding ? herding() : forage; }

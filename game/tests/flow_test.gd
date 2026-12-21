@@ -429,9 +429,17 @@ func _age_of_life() -> void:
 	# Sprint 12 (review F13): open, the naming takes every click, so the HUD behind it can't be used.
 	_check(main.name_dialog.mouse_filter == Control.MOUSE_FILTER_STOP, "and the interface behind it waits for the name")
 	main.name_dialog._edit.text = "Flowfolk"
+	# Sandbox and Chronicles: the name waits for a choice of how to go on.
+	main.name_dialog._confirm()
+	await tree.create_timer(0.3).timeout
+	_check(main.name_dialog.is_open and main.state["species"]["name"] == "", "naming waits until Sandbox or Chronicles is chosen")
+	main.name_dialog._pick_mode(NameDialog.SANDBOX)
 	main.name_dialog._confirm()
 	await _wait_for(func(): return main.state["species"]["name"] == "Flowfolk", 5.0)
 	_check(main.state["species"]["name"] == "Flowfolk", "the species takes its name")
+	await _wait_for(func(): return int(main.state["society"].get("mode", 0)) == NameDialog.SANDBOX, 5.0)
+	_check(int(main.state["society"].get("mode", 0)) == NameDialog.SANDBOX, "and the world goes on as Sandbox")
+	_check(FileAccess.file_exists(Game.slot_path(Game.EMERGENCE_SLOT)), "the moment before the choice is kept as a save")
 	# The commit may move a place that the eons left short of the floor; the record then says so plainly.
 	var moved: bool = main.state["species"]["direction"].angle_to(chosen_at) >= 0.03
 	var start_text: String = ""
@@ -527,7 +535,11 @@ func _age_of_life() -> void:
 	_check(hud._weather.is_visible_in_tree() and main.sim.get_weather_traces().size() == 1 and
 		main.weather_target == Vector3.ZERO, "casting opens this weather's history and releases the pin")
 	hud.close_readings()
-	_check(is_equal_approx(main.state["society"]["mana"], mana_before_rain - rules["tools"][0]["cost"]), "rain costs mana")
+	# The walkthrough plays Sandbox (chosen at the naming): the same rain, free. Chronicles' prices
+	# are checked where they are charged, in the core (sim/tests/sim/modes_test.cpp).
+	_check(is_equal_approx(main.state["society"]["mana"], mana_before_rain), "in Sandbox the rain is free: no mana spent")
+	_check(main.ui.part2._mana_label.text == "Free" and main.ui.part2._mode_button.text == "Sandbox",
+		"the HUD says Sandbox, and Free where the mana was")
 	_check(main.state["society"]["events"].size() == 2 and not main.state["society"]["events"][1]["player"],
 		"and moves moisture downwind")
 	main.set_speed(main.part2_speed(1.0))
@@ -891,7 +903,7 @@ func _age_of_life() -> void:
 	_check(main.tool_preview_text().begins_with("Move a river") and main.state["river_preview"].get("summary", "") != "",
 		"moving a river is previewed: the new course, the old bed, the cost")
 	if mana_now < float(rules["river"]["cost"]):
-		_check(main.tool_preview_text().contains("Not enough mana"), "and refused without the mana")
+		_check(not main.tool_preview_text().contains("Not enough mana"), "and in Sandbox never refused for want of mana")
 	main.set_tool_target(Vector3.ZERO)
 	main.set_tool(-1)
 	# Sprint 10: the land brush and the salt tool, in the dock; previewed, and
@@ -1076,6 +1088,7 @@ func _age_of_life() -> void:
 		and SocietyView.route_flow({"food_ab": 3.0}, 0.0) == 0.0,
 		"a route's pulse follows the goods' way, both ways stays put, none is still")
 	main.set_tool_target(Vector3.ZERO)
+	await _check_modes(hud)
 	# Time still belongs to the player when a generation is in motion.
 	hud.close_readings()
 	_act("flame")
@@ -1091,6 +1104,7 @@ func _age_of_life() -> void:
 	_check(main.state.paused and main.state.society.flame.elapsed <= 4, "a year step stops within four seasons")
 	hud.close_readings()
 	_check(hud.fire_sites().is_empty(), "closing the watch restores the unobstructed map")
+	await _check_chronicles_branch(hud)
 	# Back to the designed world, to begin again.
 	# Review B9: nothing armed or held carries over to the loaded world.
 	main.act_kind = 1
@@ -1389,6 +1403,82 @@ func _events_on_the_planet() -> void:
 	_check(main.state["fate"]["comets"] == comets + 1, "and the act lands with it")
 	await _wait_for(func(): return main.state.get("events", {}).get("strikes", []).size() == 1, 5.0)
 	_check(main.state.get("events", {}).get("strikes", []).size() == 1, "the strike is kept where it struck")
+
+
+# Sandbox and Chronicles: the resource editor at the homeland, then a generation passing and its report.
+func _check_modes(hud: Part2Hud) -> void:
+	var home: Vector3 = main.state["species"]["direction"]
+	hud.open_resources(home)
+	await tree.process_frame
+	_check(hud._resources.is_visible_in_tree() and hud._resources._rows.get_child_count() > 3,
+		"the resource editor reads what lies at the homeland")
+	var site: Dictionary = main.sim.resource_site(home, 0)
+	var plan := {}
+	for r in site.get("rows", []):
+		if int(r["kind"]) == 0:
+			plan = r["add"] if r["add"].get("valid", false) else r["remove"]
+	_check(plan.get("valid", false) and float(plan.get("cost", 1.0)) == 0.0, "a forest edit is planned there, free in Sandbox")
+	var edits := int(main.state.society.get("resource_edits", 0))
+	hud._resources._show_plan(plan)
+	hud._resources._do()
+	await _wait_for(func(): return int(main.state.society.get("resource_edits", 0)) == edits + 1, 5.0)
+	_check(int(main.state.society.get("resource_edits", 0)) == edits + 1, "and made")
+	_check(main.state.society.get("watches", []).size() >= 1, "and followed, to see whether it holds")
+	hud.close_readings()
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	var j: Dictionary = main.state.society.jump
+	_check(j.get("can", false), "Sandbox can let a generation pass at once")
+	var from := float(main.state.era_years)
+	hud.toggle_generations()
+	main.take_generation_jump()
+	await _wait_for(func(): return main.jumping(), 5.0)
+	_check(main.jumping(), "the jump begins")
+	main.set_speed(3)  # refused: the jump keeps the clock
+	await _wait_for(func(): return not main.jumping(), 240.0)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	_check(not main.jumping() and main.state.get("paused", false) and absf(float(main.state.era_years) - from - 30.0) < 0.01,
+		"thirty years pass, and time stops at their end (%.2f years)" % (float(main.state.era_years) - from))
+	_check(int(main.state.speed_index) == int(SimCore.society_rules()["default_speed"]), "back at ordinary speed")
+	hud.update(main.state, true)
+	_check(hud._generations.is_visible_in_tree() and hud._generations._report_head.visible, "the report of what changed is shown")
+	hud.close_readings()
+
+
+# The same emergence played the other way: the save kept at the naming offers the choice again.
+func _check_chronicles_branch(hud: Part2Hud) -> void:
+	hud.close_readings()
+	main.load_slot(Game.EMERGENCE_SLOT)
+	await _wait_for(func(): return main.name_dialog.is_open, 20.0)
+	_check(main.name_dialog.is_open and String(main.state["species"]["name"]) == "",
+		"the emergence save asks for the name and the mode again")
+	main.name_dialog._edit.text = "Chronfolk"
+	main.name_dialog._pick_mode(NameDialog.CHRONICLES)
+	main.name_dialog._confirm()
+	await _wait_for(func(): return int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES, 5.0)
+	_check(int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES and main.state["species"]["name"] == "Chronfolk",
+		"and the same world goes on as Chronicles")
+	main.set_speed(9)
+	await _wait_for(func(): return int(main.state.get("max_speed_index", 9)) == 6, 5.0)
+	await tree.create_timer(0.3).timeout
+	_check(int(main.state["max_speed_index"]) == 6 and int(main.state["speed_index"]) <= 6,
+		"Chronicles runs no faster than a year a second")
+	hud.update(main.state, true)
+	_check(hud._mana_label.text != "Free" and hud._mode_button.text == "Chronicles", "the HUD shows its Mana, and Chronicles")
+	var j: Dictionary = main.state["society"]["jump"]
+	_check(not j.get("can", true) and String(j.get("qualification", "")) != "", "a jump must be earned first, and the page says how")
+	main.take_generation_jump()
+	await tree.create_timer(0.5).timeout
+	_check(not main.jumping(), "asking for it early changes nothing")
+	var g: Dictionary = main.groups()[0]
+	var plan: Dictionary = main.sim.plan_resource(5, 0, true, g["direction"], 0, 10.0, int(g["id"]))
+	_check(not plan.get("valid", true) and String(plan.get("reason", "")).contains("Chronicles"),
+		"Chronicles refuses to edit what a village holds, and says why")
+	var forest := {}
+	for r in main.sim.resource_site(g["direction"], 0).get("rows", []):
+		if int(r["kind"]) == 0:
+			forest = r["add"] if r["add"].get("valid", false) else r["remove"]
+	_check(forest.get("valid", false) and float(forest.get("cost", 0.0)) > 0.0, "while a forest there has a Mana price")
 
 
 func _check_landscape_view() -> void:

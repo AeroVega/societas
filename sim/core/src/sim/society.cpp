@@ -1,6 +1,7 @@
 #include "societas/sim/society.h"
 
 #include "society_internal.h"
+#include "societas/sim/play.h"
 #include "societas/sim/settlements.h"
 #include "societas/sim/start.h"
 
@@ -470,6 +471,23 @@ RecordEntry &Society::add(RecordEntry e) {
             kept.push_back(origin->cause_record);
         }
         if (shared_fire.record >= 0) kept.push_back(shared_fire.record);
+        // Sandbox and Chronicles: the interventions followed, the jump earned and the one under way.
+        for (const Watch &w : play.watches) kept.push_back(w.record);
+        if (play.ready_record >= 0) kept.push_back(play.ready_record);
+        if (play.jump.record >= 0) kept.push_back(play.jump.record);
+        // The resource edits of the last 40 years, and what came of them and of the interventions
+        // followed (a bed found, a new route, a shortage, held or not): the news a busy world
+        // would otherwise push out before the player reads it.
+        {
+            std::vector<int32_t> causes;
+            for (const ResourceEdit &ed : play.edits)
+                if (ed.record >= 0 && e.years - ed.years <= 40.0) causes.push_back(ed.record);
+            for (const Watch &w : play.watches) causes.push_back(w.record);
+            kept.insert(kept.end(), causes.begin(), causes.end());
+            std::sort(causes.begin(), causes.end());
+            for (const RecordEntry &at : record)
+                if (at.cause_record >= 0 && std::binary_search(causes.begin(), causes.end(), at.cause_record)) kept.push_back(at.id);
+        }
         for (const Mark &m : marks) {
             int32_t id = m.record;
             for (int hop = 0; hop < (m.kind == MarkKind::OldVillage ? 6 : 1) && id >= 0; ++hop) {
@@ -674,6 +692,7 @@ void Society::save_appendix(ByteWriter &w) const {
     save_projects(w);
     save_atlas(w);
     for (const Group &g : groups) w.put(g.town);
+    save_play(w);  // version 50: Sandbox or Chronicles, the interventions followed, the jump, the resource edits
 }
 
 // News That Scales (save version 35): overrides, rarity history and the live feed.
@@ -1079,6 +1098,17 @@ bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool bef
             }
         }
     }
+    if (version >= 50) {
+        if (!load_play(r, cells)) {
+            error = "corrupt play mode";
+            return false;
+        }
+    } else {
+        // A game saved before the modes keeps its rules (Classic) until the player picks one;
+        // a world still before its people chooses when they emerge.
+        mode = before_people || groups.empty() ? PlayMode::Unchosen : PlayMode::Classic;
+        play = ModesState{};
+    }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     towns_quiet = version < 30;
     return true;
@@ -1167,7 +1197,7 @@ bool Society::load_body(ByteReader &r, int cells, economy::GoodsLayout layout) {
         if (!m.load(r, cells)) return false;
     if (!r.get(next_river_move)) return false;
     // Sprint 10.
-    if (!r.get(n) || n > ground::kMaxEdits) return false;
+    if (!r.get(n) || n > ground::kBroadMaxEdits) return false;
     land_edits.resize(n);
     for (LandEdit &e : land_edits)
         if (!e.load(r, cells)) return false;
@@ -1386,8 +1416,12 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
         }
     }
     y.settle = !lake && y.temp_c > -4.0 && y.biome != kBiomeIceSheet;
+    // Sandbox and Chronicles: the resource editor's forest, fishing grounds and salt (sim/modes.h).
+    const SourceEdit *edit = source(c);
+    y.forest = std::clamp(economy::forest_index(y.rain_mm, y.temp_c) + (edit ? edit->forest : 0.0), 0.0, 1.0);
     if (lake) {
         y.salt = y.rain_mm < drainage::kSaltLakeRainMm;
+        if (edit && edit->salt != 0) y.salt = edit->salt > 0;
         return y;
     }
     const double fp = floodplain_share_for(flow_km3);
@@ -1405,6 +1439,20 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     y.herd = y.area_km2 * (1.0 - fp) * people::kHerdDensity * grass_index(y.rain_mm, y.temp_c) * high * food.livestock;
     y.forage_water = (y.river || y.lake_shore || y.coast) ? y.area_km2 * people::kWaterDensity * food.fish : 0.0;
     y.forage = y.area_km2 * people::kForageDensity * food_index(y.temp_c, y.rain_mm) * food.wild + y.forage_water;
+    if (edit && edit->fish != 0.0f && y.forage_water > 0.0) {
+        const double fish = std::clamp(1.0 + edit->fish, 0.0, resources::kMaxFish);
+        y.forage += y.forage_water * (fish - 1.0);
+        y.forage_water *= fish;
+    }
+    // The editor's soil (fields, floodplain, pasture) and game (gathering on the land, not the water's catch).
+    if (edit && edit->soil != 0.0f) {
+        const double soil = std::max(0.0, 1.0 + edit->soil);
+        y.fields *= soil;
+        y.floodplain *= soil;
+        y.herd *= soil;
+    }
+    if (edit && edit->game != 0.0f)
+        y.forage = (y.forage - y.forage_water) * std::max(0.0, 1.0 + edit->game) + y.forage_water;
     // Restless Ground: ash weathers into rich soil near volcanoes (andisols).
     if (ground_ && c < static_cast<int>(ground_->soil.size()) && ground_->soil[c] > 0.0f) {
         const double soil = ground_->soil[c];
@@ -1418,7 +1466,24 @@ LandYield SocietyWorld::yield_with_flow(int c, double flow_km3) const {
     y.salt = y.coast || ((y.lake_shore || lake) && y.rain_mm < drainage::kSaltLakeRainMm);
     // Sprint 10: salt laid bare in a dry hollow.
     if (std::binary_search(salt_cells_.begin(), salt_cells_.end(), c)) y.salt = true;
+    if (edit && edit->salt != 0) y.salt = edit->salt > 0;
     return y;
+}
+
+void SocietyWorld::set_sources(std::vector<std::pair<int32_t, SourceEdit>> sources) {
+    std::sort(sources.begin(), sources.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    sources_ = std::move(sources);
+    if (!grid_) return;
+    // The yields read the sources; the drainage and the travel don't.
+    generation_ = next_world_generation();
+    land_.reset(static_cast<size_t>(grid_->cell_count()));
+}
+
+const SourceEdit *SocietyWorld::source(int cell) const {
+    if (sources_.empty()) return nullptr;
+    const auto it = std::lower_bound(sources_.begin(), sources_.end(), cell,
+                                     [](const std::pair<int32_t, SourceEdit> &e, int c) { return e.first < c; });
+    return it != sources_.end() && it->first == cell ? &it->second : nullptr;
 }
 
 std::string SocietyWorld::place_of(int c) {
@@ -3703,6 +3768,7 @@ void step_season(Ctx &x) {
     season_powers(x, harvest);  // Powers That Grow: towns, cities and new lands; the year's income; what the powers did
     s.season_projects(world, to, harvest, &x.species);
     s.challenges.season(s, world, to);
+    season_play(x);  // Sandbox and Chronicles: the interventions followed, the resource edits' news
     // The known land: the disc round the homeland grows to the opening's
     // reach; beyond it, the land round every place a group has lived.
     double far = 0.0;
@@ -4037,6 +4103,7 @@ ToolReach tool_reach(PlayerTool tool) {
         case PlayerTool::Plague:
         case PlayerTool::Blight:
         case PlayerTool::Spread:
+        case PlayerTool::Resources:
             return ToolReach::KnownLand;
     }
     return ToolReach::KnownLand;
@@ -4120,7 +4187,7 @@ std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool
     // the camera near it to use a tool there (its villages are then in full).
     if (aggregates::merged_at(s, world, where))
         return "Too far from the view: bring the camera nearer to use a tool here.";
-    if (knows_place(s, world, where)) return "";
+    if (s.free_play() || knows_place(s, world, where)) return "";  // Sandbox: anywhere on the planet
     switch (tool) {
         case PlayerTool::Rain:
         case PlayerTool::ClearSkies:
@@ -4142,6 +4209,8 @@ std::string out_of_reach(const Society &s, const SocietyWorld &world, PlayerTool
             return "Beyond the land the people know.";
         case PlayerTool::Spread:
             return "Beyond the land the people know: let wild life spread where they live or travel.";
+        case PlayerTool::Resources:
+            return "Beyond the land the people know: change what the land holds where they live or travel.";
     }
     return "Beyond the land the people know.";
 }
@@ -4158,10 +4227,10 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
     const ToolRules &r = tool_rules(tool);
     if (!valid_turn(turn) || !world.ready()) return false;
     const double cost = weather_cost(s, world, tool, where, turn);
-    if (s.mana < cost) return false;
+    if (!s.can_pay(cost)) return false;
     if (!out_of_reach(s, world, r.rain_mm > 0.0 ? PlayerTool::Rain : PlayerTool::ClearSkies, where).empty())
         return false;
-    s.mana -= cost;
+    const double taken = s.pay(cost);
     WeatherEvent e;
     e.id = s.next_event++;
     e.tool = tool;
@@ -4206,23 +4275,23 @@ bool cast_weather(Society &s, SocietyWorld &world, const Species &species, Weath
     const std::string place = world.land(cell).land ? world.place_of(cell) : "the sea near " + place_text(e.center);
     rec.title = std::string(r.name) + " over " + place;
     const double months = r.years * 12.0;
-    const std::string paid = mana_text(cost);
+    const std::string paid = paid_words(s, taken);
     rec.text = r.rain_mm > 0.0
-                   ? "You called " + thousands(months) + " months of rain over " + place + " (" + paid + " mana)."
-                   : "You held back the rain over " + place + " for " + thousands(months) + " months (" + paid + " mana).";
+                   ? "You called " + thousands(months) + " months of rain over " + place + " (" + paid + ")."
+                   : "You held back the rain over " + place + " for " + thousands(months) + " months (" + paid + ").";
     if (tool >= WeatherTool::Thaw)
         rec.text = "You called " + std::string(r.name) + " for " + thousands(months) +
-                   " months over " + place + " (" + paid + " mana).";
+                   " months over " + place + " (" + paid + ").";
     // Powers That Grow: weather over years, in words.
     if (tool == WeatherTool::WetDecade)
-        rec.text = "You brought a wet decade over " + place + " (" + paid + " mana): a third more rain for ten years, out to " +
+        rec.text = "You brought a wet decade over " + place + " (" + paid + "): a third more rain for ten years, out to " +
                    thousands(r.radius_km) + " km.";
     else if (tool == WeatherTool::DryDecade)
-        rec.text = "You brought a dry decade over " + place + " (" + paid + " mana): a third of the rain held back for ten years, out to " +
+        rec.text = "You brought a dry decade over " + place + " (" + paid + "): a third of the rain held back for ten years, out to " +
                    thousands(r.radius_km) + " km.";
     else if (tool == WeatherTool::WarmDecade || tool == WeatherTool::ColdDecade)
         rec.text = "You brought a " + std::string(tool == WeatherTool::WarmDecade ? "warm" : "cold") + " decade over " + place + " (" +
-                   paid + " mana): every season " + (tool == WeatherTool::WarmDecade ? "warmer" : "colder") + " by up to " +
+                   paid + "): every season " + (tool == WeatherTool::WarmDecade ? "warmer" : "colder") + " by up to " +
                    "1.2 C for ten years, out to " + thousands(r.radius_km) + " km.";
     if (turn) rec.text += turn < 0 ? " You turned the wind left." : " You turned the wind right.";
     std::string answers;
@@ -4281,7 +4350,7 @@ ToolPreview preview_weather(const Society &s0, SocietyWorld &world, const Specie
     pv.cost = weather_cost(s0, world, tool, where, turn, &pv.people);
     pv.radius_km = r.radius_km;
     pv.years = r.years;
-    pv.affordable = s0.mana >= pv.cost;
+    pv.affordable = s0.can_pay(pv.cost);
     pv.reason = out_of_reach(s0, world, r.rain_mm > 0.0 ? PlayerTool::Rain : PlayerTool::ClearSkies, where);
     if (!pv.reason.empty()) {
         pv.valid = false;

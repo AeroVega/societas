@@ -296,6 +296,7 @@ struct State {
     std::vector<Bits> wild;
     uint64_t wild_generation = 0;
     size_t wild_ranges = static_cast<size_t>(-1);
+    size_t wild_edits = static_cast<size_t>(-1);  // the resource editor's edits the mask was built with (sim/play.h)
     void save(ByteWriter &w, const std::vector<Group> &groups) const;
     bool load(ByteReader &r, int cells, std::vector<Group> &groups, uint32_t version);
 };

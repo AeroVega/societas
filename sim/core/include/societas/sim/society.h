@@ -20,6 +20,7 @@
 #include "societas/sim/people.h"
 #include "societas/sim/chronicles.h"
 #include "societas/sim/crossings.h"
+#include "societas/sim/modes.h"
 #include "societas/sim/myths.h"
 #include "societas/sim/peoples.h"
 #include "societas/sim/powers.h"
@@ -113,7 +114,9 @@ enum class PlayerTool : int32_t { Rain = 0, ClearSkies = 1, MoveRiver = 2, Shape
                                   // Powers That Grow.
                                   Spring = 6, Pass = 7, Plague = 8, Blight = 9,
                                   // Living Resources.
-                                  Spread = 10 };
+                                  Spread = 10,
+                                  // Sandbox and Chronicles: the resource editor (sim/play.h).
+                                  Resources = 11 };
 enum class ToolReach : int32_t { KnownLand = 0, Planet = 1 };
 ToolReach tool_reach(PlayerTool tool);
 class SocietyWorld;
@@ -491,8 +494,14 @@ public:
     // Passes: a factor on a district's days to cross (1: none).
     void set_passes(const std::vector<std::pair<int32_t, float>> &factors);
     const std::vector<std::pair<int32_t, float>> &passes() const { return pass_list_; }
+    // Sandbox and Chronicles: the resource editor's changes to natural sources
+    // (sim/modes.h), by cell, sorted. The yields start again; the drainage stays.
+    void set_sources(std::vector<std::pair<int32_t, SourceEdit>> sources);
+    const SourceEdit *source(int cell) const;
+    const std::vector<std::pair<int32_t, SourceEdit>> &sources() const { return sources_; }
 
 private:
+    std::vector<std::pair<int32_t, SourceEdit>> sources_;
     std::vector<std::pair<int32_t, double>> springs_;
     std::vector<float> pass_;                          // per cell, empty: none
     std::vector<std::pair<int32_t, float>> pass_list_;
@@ -756,6 +765,22 @@ struct Society {
     bool load_projects(ByteReader &r, int cells, bool before_people, uint32_t version);
     challenges::Board challenges;
     int32_t acumen = 0;
+    // Sandbox and Chronicles (sim/modes.h, save version 50): how this world is
+    // played, and what that play has followed and earned. Every paid command
+    // asks can_pay and pays through these, so a mode's rules hold wherever a
+    // command executes.
+    PlayMode mode = PlayMode::Unchosen;
+    ModesState play;
+    ModeRules rules() const { return mode_rules(mode); }
+    bool free_play() const { return !rules().pays; }
+    bool can_pay(double cost) const { return free_play() || mana >= cost - 1e-9; }
+    double pay(double cost);  // takes the Mana (none in Sandbox); returns what was taken
+    bool can_pay_acumen(int n) const { return free_play() || acumen >= n; }
+    void pay_acumen(int n) {
+        if (!free_play()) acumen -= n;
+    }
+    void save_play(ByteWriter &w) const;
+    bool load_play(ByteReader &r, int cells);
     std::vector<GreatPerson> lives;
     static constexpr int reward = 2;
     static constexpr int options = SettlementAtlas + 1;

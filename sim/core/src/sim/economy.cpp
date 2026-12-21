@@ -565,7 +565,7 @@ double make_rate(SocietyWorld &world, int cell, int k, const Group *g) {
                 if (world.land(grid.neighbor(e)).salt) return kSaltMake;
             return 0.0;
         }
-        case kTimber: return kTimberBase + kTimberForest * forest_index(y.rain_mm, y.temp_c);
+        case kTimber: return kTimberBase + kTimberForest * y.forest;
         case kFiber:  // Living Resources: what they sow for fibre adds to what the wild gives
             return kFiberBase + kFiberTropics * fiber_index(y.rain_mm, y.temp_c) +
                    (g ? living::kFibreCrop * living::fibre_factor(world, *g) : 0.0);

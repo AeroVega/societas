@@ -159,6 +159,7 @@ func _enter_part2(tree: SceneTree) -> void:
 	await tree.process_frame
 	if main.name_dialog.is_open:
 		main.name_dialog._edit.text = "Benchfolk"
+		main.name_dialog._pick_mode(NameDialog.SANDBOX)  # every speed, as before the modes
 		main.name_dialog._confirm()
 	main._attention_sent = -1
 	while not main.state.get("locked", false):

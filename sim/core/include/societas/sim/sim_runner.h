@@ -338,7 +338,11 @@ public:
     // A weather tool to preview at a place in each snapshot (tool -1: none).
     void set_preview(int tool, const Vec3 &where, int turn = 0);
     // Sprint 10: the land brush's direction and depth for its preview.
-    void set_shape_preview(bool raise, double step_m);
+    void set_shape_preview(bool raise, double step_m, int rings = 0);
+    // Sandbox and Chronicles: the resource editor's place and one edit's plan (synchronous).
+    ResourceSite resource_site(const Vec3 &where, int rings);
+    RouteStory route_story(int a, int b);
+    ResourcePlan plan_resource(int kind, int good, bool add, const Vec3 &where, int rings, double amount, int group);
 
     // Synchronous queries; they wait for the current tick to finish.
     std::vector<uint8_t> save();
@@ -439,6 +443,7 @@ private:
     void apply_view();  // under sim_mutex_
     bool preview_raise_ = true;
     double preview_step_m_ = ground::kDefaultStepM;
+    int preview_rings_ = 0;
     std::thread thread_;
     std::condition_variable wake_;
     std::mutex wake_mutex_;

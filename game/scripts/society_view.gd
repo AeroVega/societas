@@ -3263,23 +3263,21 @@ const LOWERED := Color(0.58, 0.82, 1.0)
 const SALT := Color(0.96, 0.97, 1.0)
 
 
-# Ground the player reshaped keeps a thin outline in the land's own colours
-# (warm where raised, cool where cut), so the change can be pointed at; the
-# relief and the contour lines show what changed. While the brush is armed,
-# the districts it would move are outlined brighter (the centre most); while
-# the salt tool is armed, the district under the pointer, green where salt
-# lies and red where it doesn't. Salt laid bare: a white crystal mark.
+# Ground the player reshaped carries no mark: the relief and the contour
+# lines show what changed, and the pointer over it says how (land_info).
+# While the brush is armed, the districts it would move are outlined (the
+# centre brightest); while the salt tool is armed, the district under the
+# pointer, green where salt lies and red where it doesn't. Salt laid bare: a white crystal mark.
 func _sync_land_tools(state: Dictionary) -> void:
 	if _land_lines == null:
 		_land_lines = _line_instance("LandTools")
 	var so: Dictionary = state.get("society", {})
-	var changed: Array = so.get("land_changed", [])
 	var close: bool = main.region_view.close
 	var sp: Dictionary = state.get("shape_preview", {})
 	var vp: Dictionary = state.get("reveal_preview", {})
 	var shape_on: bool = main.weather_tool == main.SHAPE_TOOL and sp.get("armed", false) and main.rain_hover != Vector3.ZERO
 	var reveal_on: bool = main.weather_tool == main.REVEAL_TOOL and vp.get("armed", false) and main.rain_hover != Vector3.ZERO
-	var key := "%d|%s|%.3f|%d" % [int(so.get("land_serial", 0)), str(close), _exaggeration(), changed.size()]
+	var key := "%d|%s|%.3f" % [int(so.get("land_serial", 0)), str(close), _exaggeration()]
 	if shape_on:
 		key += "|s%s%s%s" % [str(sp.get("direction", Vector3.ZERO)), str(sp.get("valid", false)), str(sp.get("raise", true))]
 	if reveal_on:
@@ -3318,10 +3316,6 @@ func _sync_land_tools(state: Dictionary) -> void:
 		for i in placed.size():
 			placed[i] = placed[i] + placed[i].normalized() * lift
 		_ribbon(placed, width_km, col, verts, cols, false)
-	for c in changed:
-		var up: bool = float(c["delta_m"]) > 0.0
-		var col := Color(RAISED if up else LOWERED, 0.55)
-		outline.call(c["corners"], col, 0.7 if close else 1.6)
 	if shape_on:
 		var corners: Array = sp.get("corners", [])
 		var col: Color = (RAISED if sp.get("raise", true) else LOWERED) if sp.get("valid", false) else HUNGER_MARK

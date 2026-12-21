@@ -155,6 +155,15 @@ func begin(cell: int) -> void:
 	_visit()
 
 
+# Sandbox and Chronicles: a route's page opens a project here, chosen.
+func select_choice(choice: int) -> void:
+	if choice < 0 or choice >= _choice.item_count:
+		return
+	_choice.select(choice)
+	_key.clear()
+	refresh(main.state.society)
+
+
 func _current() -> Dictionary:
 	return main.sim.get_group(_group)
 
@@ -375,8 +384,8 @@ func _council_choices(so: Dictionary, home: Dictionary) -> void:
 
 
 func _council_terms(so: Dictionary) -> void:
-	var price: int = so.peace_council_cost
-	_spend.text = "Convene council  ·  %d Acumen" % price
+	var price: int = so.peace_council_cost if _pays(so) else 0
+	_spend.text = "Convene council  ·  %s" % _price(so, so.peace_council_cost)
 	_find.text = "Find a war ready for a council"
 	_find.show()
 	_find.disabled = false
@@ -393,6 +402,19 @@ func _council_terms(so: Dictionary) -> void:
 	else:
 		_terms.text = "Both sides are ready to lay down arms."
 		_spend.disabled = false
+
+
+# Sandbox and Chronicles: in Sandbox nothing is paid (the simulation charges nothing there either).
+static func _pays(so: Dictionary) -> bool:
+	return bool(so.get("rules", {}).get("pays", true))
+
+
+static func _cost(so: Dictionary, i: int) -> int:
+	return int(so.costs[i]) if _pays(so) else 0
+
+
+static func _price(so: Dictionary, n: int) -> String:
+	return "%d Acumen" % n if _pays(so) else "free in Sandbox"
 
 
 func refresh(so: Dictionary) -> void:
@@ -417,7 +439,7 @@ func refresh(so: Dictionary) -> void:
 		_council.hide()
 		_find.visible = i < CENSUS_ROLL or (i >= FLOOD_STAIR and i < SETTLEMENT_ATLAS)
 		_find.text = "Find a community"
-		_find.disabled = so.acumen < so.costs[i]
+		_find.disabled = so.acumen < _cost(so, i)
 		_effects.text = PROJECT_EFFECTS[i - HARVEST_FEAST]
 		var plan: Dictionary = main.sim.get_acumen_project(_group, i)
 		_terms.text = plan.text
@@ -426,15 +448,15 @@ func refresh(so: Dictionary) -> void:
 			_find.disabled = false
 			_find.text = "Visit station"
 			_terms.text = "No recent ground signals near the station." if plan.signals.is_empty() else "\n".join(plan.signals)
-		_spend.text = "%s  ·  %d Acumen" % [NAMES[i], so.costs[i]]
+		_spend.text = "%s  ·  %s" % [NAMES[i], _price(so, so.costs[i])]
 		_spend.disabled = not plan.available
 	elif i == RESERVE_CHARTER or i == TRADE_LENS:
 		map_points = []
 		_council.hide()
 		_find.visible = i == RESERVE_CHARTER
 		_find.text = "Find connected granaries"
-		_find.disabled = so.acumen < so.costs[i]
-		_spend.text = "%s  ·  %d Acumen" % ["Charter reserves" if i == RESERVE_CHARTER else "Acquire trade lens", so.costs[i]]
+		_find.disabled = so.acumen < _cost(so, i)
+		_spend.text = "%s  ·  %s" % ["Charter reserves" if i == RESERVE_CHARTER else "Acquire trade lens", _price(so, so.costs[i])]
 		if i == RESERVE_CHARTER:
 			var charter: Dictionary = main.sim.get_reserve_charter(_group)
 			_effects.text = "For a generation, connected granary settlements send spare grain after ordinary trade. Donors keep six months of food."
@@ -445,7 +467,7 @@ func refresh(so: Dictionary) -> void:
 		else:
 			_effects.text = "Inspect a trade route to see its last cargo, its intermediate stops, and what was lost on the way."
 			_terms.text = "The lens is ready. Select a route on the map." if so.trade_lens else ""
-			_spend.disabled = so.trade_lens or so.acumen < so.costs[i]
+			_spend.disabled = so.trade_lens or so.acumen < _cost(so, i)
 	else:
 		_find.show()
 		_council.hide()
@@ -460,15 +482,15 @@ func refresh(so: Dictionary) -> void:
 			effect += " " + _audience(so, g, i)
 		_effects.text = effect
 		_find.text = "Find a peaceful contact" if _is_envoy(i) else "Find a new audience"
-		_find.disabled = so.acumen < so.costs[i]
+		_find.disabled = so.acumen < _cost(so, i)
 		if i in [5, 6]:
 			_effects.text += "\nAt 16 they influence their whole people. At 32 they renew that work. At 52 they reach peoples within 600 km of their birthplace."
 		elif i in BIRTHS and i != PILOT and i != BRIDGEWRIGHT:
 			_effects.text += "\nAt 16 they teach at home, at 32 across their people, at 52 within 600 km of their birthplace. The map shows today's homes."
-		_spend.text = "%s  ·  %d Acumen" % ["Begin a life" if i in BIRTHS else "Send envoys" if _is_envoy(i) else "Hold rite", so.costs[i]]
+		_spend.text = "%s  ·  %s" % ["Begin a life" if i in BIRTHS else "Send envoys" if _is_envoy(i) else "Hold rite", _price(so, so.costs[i])]
 		_spend.disabled = g.is_empty() or not (int(g.inspire) & (1 << i))
 		_terms.text = "Some challenges pay Acumen. Keep a promise or feed a generation for +%d. Beat both Third Path forecasts for +1." % so.acumen_reward
-		if so.acumen >= so.costs[i] and _spend.disabled and not g.is_empty():
+		if so.acumen >= _cost(so, i) and _spend.disabled and not g.is_empty():
 			_terms.text = "A Great Person already lives here." if i in BIRTHS else "This people already holds that belief."
 			if _is_envoy(i):
 				_terms.text = "No peaceful neighbour needs this intervention."

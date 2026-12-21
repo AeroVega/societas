@@ -520,7 +520,15 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_tool_preview", "tool", "direction", "turn"), &SimCore::set_tool_preview, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("set_view", "direction", "reach"), &SimCore::set_view, DEFVAL(0.0));
     ClassDB::bind_method(D_METHOD("move_river", "direction"), &SimCore::move_river);
-    ClassDB::bind_method(D_METHOD("shape_land", "direction", "raise", "step_m"), &SimCore::shape_land);
+    ClassDB::bind_method(D_METHOD("shape_land", "direction", "raise", "step_m", "rings"), &SimCore::shape_land, DEFVAL(0));
+    ClassDB::bind_method(D_METHOD("choose_mode", "mode"), &SimCore::choose_mode);
+    ClassDB::bind_method(D_METHOD("edit_resource", "kind", "good", "add", "direction", "rings", "amount", "group"),
+                         &SimCore::edit_resource);
+    ClassDB::bind_method(D_METHOD("generation_jump", "start"), &SimCore::generation_jump);
+    ClassDB::bind_method(D_METHOD("resource_site", "direction", "rings"), &SimCore::resource_site);
+    ClassDB::bind_method(D_METHOD("route_story", "a", "b"), &SimCore::route_story);
+    ClassDB::bind_method(D_METHOD("plan_resource", "kind", "good", "add", "direction", "rings", "amount", "group"),
+                         &SimCore::plan_resource);
     ClassDB::bind_method(D_METHOD("light_flame", "group", "pass"), &SimCore::light_flame);
     ClassDB::bind_method(D_METHOD("third_path", "forecast", "site", "place"), &SimCore::third_path);
     ClassDB::bind_method(D_METHOD("flame_year"), &SimCore::flame_year);
@@ -547,7 +555,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("plate_info"), &SimCore::plate_info);
     ClassDB::bind_method(D_METHOD("ground_at", "direction"), &SimCore::ground_at);
     ClassDB::bind_static_method("SimCore", D_METHOD("plate_rules"), &SimCore::plate_rules);
-    ClassDB::bind_method(D_METHOD("set_shape_preview", "raise", "step_m"), &SimCore::set_shape_preview);
+    ClassDB::bind_method(D_METHOD("set_shape_preview", "raise", "step_m", "rings"), &SimCore::set_shape_preview, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("rename_people", "people", "name"), &SimCore::rename_people);
     ClassDB::bind_method(D_METHOD("rename", "kind", "id", "where", "name"), &SimCore::rename);
     ClassDB::bind_method(D_METHOD("region_at", "direction"), &SimCore::region_at);
@@ -781,8 +789,150 @@ void SimCore::move_river(const Vector3 &direction) {
     runner_->push(core::Command::move_river(core::normalize(to_core(direction))));
 }
 
-void SimCore::shape_land(const Vector3 &direction, bool raise, double step_m) {
-    runner_->push(core::Command::shape_land(core::normalize(to_core(direction)), raise, step_m));
+void SimCore::shape_land(const Vector3 &direction, bool raise, double step_m, int rings) {
+    runner_->push(core::Command::shape_land(core::normalize(to_core(direction)), raise, step_m, rings));
+}
+
+void SimCore::choose_mode(int mode) { runner_->push(core::Command::choose_mode(mode)); }
+
+void SimCore::edit_resource(int kind, int good, bool add, const Vector3 &direction, int rings, double amount, int group) {
+    if (!direction.is_finite() || direction.length_squared() == 0.0) return;
+    runner_->push(core::Command::edit_resource(kind, good, add, core::normalize(to_core(direction)), rings, amount, group));
+}
+
+void SimCore::generation_jump(bool start) { runner_->push(core::Command::generation_jump(start)); }
+
+namespace {
+
+Dictionary resource_plan_to_dict(const core::ResourcePlan &p, const core::HexGrid *grid) {
+    Dictionary d;
+    d["valid"] = p.valid;
+    d["reason"] = String::utf8(p.reason.c_str());
+    d["kind"] = static_cast<int>(p.kind);
+    d["good"] = p.good;
+    d["add"] = p.add;
+    d["cell"] = p.cell;
+    d["direction"] = to_godot(p.center);
+    d["rings"] = p.rings;
+    d["amount"] = p.amount;
+    d["group"] = p.group;
+    d["cost"] = p.cost;
+    d["affordable"] = p.affordable;
+    d["name"] = String::utf8(p.name.c_str());
+    d["before"] = String::utf8(p.before.c_str());
+    d["after"] = String::utf8(p.after.c_str());
+    d["summary"] = String::utf8(p.summary.c_str());
+    PackedVector3Array cells;
+    if (grid)
+        for (int32_t c : p.cells)
+            if (c >= 0 && c < grid->cell_count()) cells.push_back(to_godot(grid->center(c)));
+    d["cells"] = cells;
+    Array affected;
+    for (const auto &a : p.affected) {
+        Dictionary e;
+        e["group"] = a.group;
+        e["place"] = String::utf8(a.place.c_str());
+        e["people"] = a.people;
+        e["how"] = String::utf8(a.how.c_str());
+        e["loses"] = a.loses;
+        e["maybe"] = a.maybe;
+        affected.push_back(e);
+    }
+    d["affected"] = affected;
+    return d;
+}
+
+}  // namespace
+
+Dictionary SimCore::plan_resource(int kind, int good, bool add, const Vector3 &direction, int rings, double amount, int group) {
+    if (!direction.is_finite() || direction.length_squared() == 0.0) return {};
+    const core::ResourcePlan p = runner_->plan_resource(kind, good, add, to_core(direction), rings, amount, group);
+    const auto snap = held_;
+    return resource_plan_to_dict(p, snap && snap->grid ? snap->grid.get() : nullptr);
+}
+
+Dictionary SimCore::route_story(int a, int b) {
+    const core::RouteStory st = runner_->route_story(a, b);
+    Dictionary d;
+    d["valid"] = st.valid;
+    if (!st.valid) return d;
+    d["title"] = String::utf8(st.title.c_str());
+    auto end = [](const core::RouteEnd &e) {
+        Dictionary o;
+        o["group"] = e.group;
+        o["place"] = String::utf8(e.place.c_str());
+        o["people"] = e.people;
+        o["level"] = e.level;
+        o["direction"] = to_godot(e.where);
+        PackedStringArray lines;
+        for (const std::string &l : e.lines) lines.push_back(String::utf8(l.c_str()));
+        o["lines"] = lines;
+        Array said;
+        for (const auto &v : e.said) {
+            Dictionary x;
+            x["text"] = String::utf8(v.text.c_str());
+            x["speaker"] = String::utf8(v.speaker.c_str());
+            x["years"] = v.years;
+            x["own"] = v.own;
+            x["where"] = String::utf8(v.where.c_str());
+            said.push_back(x);
+        }
+        o["said"] = said;
+        if (!e.trader.text.empty()) {
+            Dictionary t;
+            t["text"] = String::utf8(e.trader.text.c_str());
+            t["speaker"] = String::utf8(e.trader.speaker.c_str());
+            o["trader"] = t;
+        }
+        return o;
+    };
+    d["a"] = end(st.a);
+    d["b"] = end(st.b);
+    PackedVector3Array path;
+    for (const core::Vec3 &p : st.path) path.push_back(to_godot(p));
+    d["path"] = path;
+    d["land_days"] = st.land_days;
+    d["river_days"] = st.river_days;
+    d["sea_days"] = st.sea_days;
+    d["route"] = st.route;
+    d["from"] = st.from;
+    d["to"] = st.to;
+    d["good"] = st.good;
+    d["amount"] = st.amount;
+    d["delivered"] = st.delivered;
+    d["cargo_years"] = st.cargo_years;
+    d["cargo"] = String::utf8(st.cargo.c_str());
+    return d;
+}
+
+Dictionary SimCore::resource_site(const Vector3 &direction, int rings) {
+    if (!direction.is_finite() || direction.length_squared() == 0.0) return {};
+    const core::ResourceSite site = runner_->resource_site(to_core(direction), rings);
+    const auto snap = held_;
+    const core::HexGrid *grid = snap && snap->grid ? snap->grid.get() : nullptr;
+    Dictionary d;
+    d["valid"] = site.valid;
+    d["reason"] = String::utf8(site.reason.c_str());
+    d["cell"] = site.cell;
+    d["direction"] = to_godot(site.center);
+    d["place"] = String::utf8(site.place.c_str());
+    d["group"] = site.group;
+    d["group_name"] = String::utf8(site.group_name.c_str());
+    Array rows;
+    for (const core::ResourceRow &r : site.rows) {
+        Dictionary e;
+        e["kind"] = static_cast<int>(r.kind);
+        e["good"] = r.good;
+        e["label"] = String::utf8(r.label.c_str());
+        e["state"] = String::utf8(r.state.c_str());
+        e["present"] = r.present;
+        e["natural"] = core::natural_source(r.kind);
+        e["add"] = resource_plan_to_dict(r.add, grid);
+        e["remove"] = resource_plan_to_dict(r.remove, grid);
+        rows.push_back(e);
+    }
+    d["rows"] = rows;
+    return d;
 }
 
 void SimCore::edit_plates(int edit, const Vector3 &from, const Vector3 &to, double rate_mm) {
@@ -1363,7 +1513,7 @@ void SimCore::reveal_salt(const Vector3 &direction) {
     runner_->push(core::Command::reveal_salt(core::normalize(to_core(direction))));
 }
 
-void SimCore::set_shape_preview(bool raise, double step_m) { runner_->set_shape_preview(raise, step_m); }
+void SimCore::set_shape_preview(bool raise, double step_m, int rings) { runner_->set_shape_preview(raise, step_m, rings); }
 
 void SimCore::rename_people(int people, const String &name) {
     runner_->push(core::Command::rename_people(people, std::string(name.utf8().get_data())));
@@ -1924,7 +2074,7 @@ Dictionary SimCore::get_acumen_project(int group, int kind) const {
     const auto &so = snap->society;
     const auto plan = so.plan_project(group, kind);
     Dictionary d;
-    d["available"] = plan.ready && so.acumen >= core::Society::cost(kind);
+    d["available"] = plan.ready && so.can_pay_acumen(core::Society::cost(kind));
     d["text"] = String::utf8(plan.text.c_str());
     if (kind == core::Society::StoneCircle && plan.ready && snap->grid) {
         const auto *host = so.group(group);
@@ -3085,8 +3235,35 @@ Dictionary SimCore::society_rules() {
     ground["max_change_m"] = core::ground::kMaxChangeM;
     ground["max_cells"] = core::ground::kMaxCells;
     ground["km2m_per_mana"] = core::ground::kKm2MPerMana;
+    ground["broad_rings"] = core::ground::kBroadRings;
+    ground["broad_max_step_m"] = core::ground::kBroadMaxStepM;
+    ground["broad_max_change_m"] = core::ground::kBroadMaxChangeM;
     ground["reveal_cost"] = core::ground::kRevealCost;
     d["ground"] = ground;
+    // Sandbox and Chronicles.
+    Dictionary modes;
+    modes["sandbox"] = static_cast<int>(core::PlayMode::Sandbox);
+    modes["chronicles"] = static_cast<int>(core::PlayMode::Chronicles);
+    modes["classic"] = static_cast<int>(core::PlayMode::Classic);
+    modes["chronicles_top_speed"] = core::modes::kChroniclesTopSpeed;
+    modes["jump_years"] = core::modes::kJumpYears;
+    modes["hold_seasons"] = core::modes::kHoldSeasons;
+    modes["held_acumen"] = core::modes::kHeldAcumen;
+    modes["max_rings"] = core::resources::kMaxRings;
+    Dictionary costs;
+    costs[static_cast<int>(core::ResourceKind::Forest)] = core::resources::kForestCost;
+    costs[static_cast<int>(core::ResourceKind::Deposit)] = core::resources::kDepositCost;
+    costs[static_cast<int>(core::ResourceKind::Salt)] = core::resources::kSaltCost;
+    costs[static_cast<int>(core::ResourceKind::Fish)] = core::resources::kFishCost;
+    costs[static_cast<int>(core::ResourceKind::Wild)] = core::resources::kWildCost;
+    costs[static_cast<int>(core::ResourceKind::Soil)] = core::resources::kSoilCost;
+    costs[static_cast<int>(core::ResourceKind::Game)] = core::resources::kGameCost;
+    modes["resource_costs"] = costs;
+    Array resource_kinds;
+    for (int k = 0; k <= core::kLastResourceKind; ++k)
+        resource_kinds.push_back(String(core::resource_kind_name(static_cast<core::ResourceKind>(k))));
+    modes["resource_kinds"] = resource_kinds;
+    d["modes"] = modes;
     d["again_mana"] = core::kHardTimesAgainMana;
     d["plenty_mana"] = core::kPlentyMana;
     d["plenty_years"] = core::society::kPlentyYears;
@@ -3205,7 +3382,7 @@ Array SimCore::get_groups() const {
     if (!s.has_planet) return groups;
     const core::Society &so = s.society;
     std::unordered_map<int, int> missions;
-    if (so.acumen >= core::Society::cost(8)) {
+    if (so.can_pay_acumen(core::Society::cost(8))) {
         for (const auto &link : so.contacts) {
             const int mask = core::Society::envoy_options(link);
             missions[link.a] |= mask;
@@ -3227,7 +3404,7 @@ Dictionary SimCore::get_group(int id) const {
     for (size_t i = 0; i < so.groups.size(); ++i) {
         if (so.groups[i].id != id) continue;
         std::unordered_map<int, int> missions;
-        if (so.acumen >= core::Society::cost(8)) {
+        if (so.can_pay_acumen(core::Society::cost(8))) {
             for (const auto &link : so.contacts) {
                 const int mask = core::Society::envoy_options(link);
                 missions[link.a] |= mask;
@@ -3252,7 +3429,7 @@ Array SimCore::get_trouble_groups() const {
         if (g.problem < 0) continue;
         const int stage = static_cast<int>(core::group_trouble_stage(g));
         if (stage != 1 && stage != 2) continue;
-        if (!built_missions && so.acumen >= core::Society::cost(8)) {
+        if (!built_missions && so.can_pay_acumen(core::Society::cost(8))) {
             for (const auto &link : so.contacts) {
                 const int mask = core::Society::envoy_options(link);
                 missions[link.a] |= mask;
@@ -3301,7 +3478,7 @@ Array SimCore::get_drifting_groups() const {
     for (size_t i = 0; i < so.groups.size(); ++i) {
         const core::Group &g = so.groups[i];
         if (g.apart_since < 0.0 || g.diverged_since < 0.0) continue;
-        if (!built_missions && so.acumen >= core::Society::cost(8)) {
+        if (!built_missions && so.can_pay_acumen(core::Society::cost(8))) {
             for (const auto &link : so.contacts) {
                 const int mask = core::Society::envoy_options(link);
                 missions[link.a] |= mask;
@@ -3891,6 +4068,72 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     society["run_to_event"] = so.run_to_event;
     society["population"] = so.population();
     society["earned"] = static_cast<int64_t>(so.earned);
+    // Sandbox and Chronicles: the mode, its rules, the interventions followed and the generation's jump.
+    {
+        const core::ModeRules rules = so.rules();
+        society["mode"] = static_cast<int>(so.mode);
+        society["mode_name"] = String(core::play_mode_name(so.mode));
+        Dictionary r;
+        r["pays"] = rules.pays;
+        r["top_speed"] = rules.top_speed;
+        r["broad_land"] = rules.broad_land;
+        r["earned_jump"] = rules.earned_jump;
+        r["edit_stocks"] = rules.edit_stocks;
+        r["chosen"] = rules.chosen;
+        society["rules"] = r;
+        Array watches;
+        for (const core::Watch &w : so.play.watches) {
+            Dictionary e;
+            e["record"] = w.record;
+            e["group"] = w.group;
+            e["what"] = String::utf8(w.what.c_str());
+            e["place"] = String::utf8(w.place.c_str());
+            e["direction"] = s.grid && w.cell >= 0 && w.cell < s.grid->cell_count() ? to_godot(s.grid->center(w.cell)) : Vector3();
+            e["state"] = static_cast<int>(w.state);
+            e["outcome"] = String::utf8(w.outcome.c_str());
+            e["seasons_left"] = static_cast<int64_t>(std::max<int64_t>(0, w.season + w.span - so.season));
+            e["question"] = String::utf8(w.question.c_str());
+            e["aim"] = static_cast<int>(w.aim);
+            watches.push_back(e);
+        }
+        society["watches"] = watches;
+        society["classic_kept"] = so.play.classic_kept;
+        const core::Jump &j = so.play.jump;
+        Dictionary jump;
+        std::string why;
+        jump["can"] = core::can_jump(so, &why) && !so.flame.active();
+        jump["why"] = String::utf8(why.c_str());
+        jump["qualification"] = String::utf8(core::jump_qualification(so).c_str());
+        jump["ready"] = so.play.jump_ready();
+        jump["earned"] = rules.earned_jump;
+        jump["running"] = j.running();
+        jump["from"] = j.from_years;
+        jump["to"] = j.to_years;
+        jump["years"] = core::modes::kJumpYears;
+        jump["jumps"] = so.play.jumps;
+        jump["report_from"] = j.report_from;
+        jump["report_years"] = j.report_years;
+        jump["people_before"] = j.report_people_before;
+        jump["people_after"] = j.report_people_after;
+        Array report;
+        for (const core::JumpChange &c : j.report) {
+            Dictionary e;
+            e["kind"] = c.kind;
+            e["title"] = String::utf8(c.title.c_str());
+            e["text"] = String::utf8(c.text.c_str());
+            e["voice"] = String::utf8(c.voice.c_str());
+            e["speaker"] = String::utf8(c.speaker.c_str());
+            e["has_place"] = c.has_place;
+            e["direction"] = to_godot(c.place);
+            e["group"] = c.group;
+            e["record"] = c.record;
+            e["hopeful"] = c.hopeful;
+            report.push_back(e);
+        }
+        jump["report"] = report;
+        society["jump"] = jump;
+        society["resource_edits"] = static_cast<int64_t>(so.play.edits.size());
+    }
     // Powers That Grow: the income, and the springs, passes and running outbreaks the view draws.
     {
         const core::Income in = core::world_income(so);
@@ -3989,7 +4232,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     const int cells = s.grid ? s.grid->cell_count() : 0;
     if (include_bulk) {
         std::unordered_map<int, int> missions;
-        if (so.acumen >= core::Society::cost(8)) {
+        if (so.can_pay_acumen(core::Society::cost(8))) {
             for (const auto &link : so.contacts) {
                 const int mask = core::Society::envoy_options(link);
                 missions[link.a] |= mask;

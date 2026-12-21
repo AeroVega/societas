@@ -105,7 +105,15 @@ public:
     // centre, and lay bare salt in a dry hollow. Their previews are tools 3
     // and 4 of set_tool_preview (state.shape_preview, state.reveal_preview);
     // the brush's direction and depth for its preview go by set_shape_preview.
-    void shape_land(const godot::Vector3 &direction, bool raise, double step_m);
+    void shape_land(const godot::Vector3 &direction, bool raise, double step_m, int rings = 0);
+    // Sandbox and Chronicles (sim/modes.h, sim/play.h).
+    void choose_mode(int mode);
+    void edit_resource(int kind, int good, bool add, const godot::Vector3 &direction, int rings, double amount, int group);
+    void generation_jump(bool start);
+    godot::Dictionary resource_site(const godot::Vector3 &direction, int rings);
+    godot::Dictionary route_story(int a, int b);
+    godot::Dictionary plan_resource(int kind, int good, bool add, const godot::Vector3 &direction, int rings, double amount,
+                                    int group);
     void next_season();
     void light_flame(int32_t group, bool pass);
     void flame_year();
@@ -138,7 +146,7 @@ public:
     void follow(int kind, int id, bool on);
     godot::Dictionary ground_at(const godot::Vector3 &direction) const;
     static godot::Dictionary plate_rules();
-    void set_shape_preview(bool raise, double step_m);
+    void set_shape_preview(bool raise, double step_m, int rings = 0);
     // The chronicles: the latest voices, oldest first.
     godot::Array get_voices() const;
     godot::Array get_recurring_voices(bool with_history = false, int cell = -1, int role = -1) const;

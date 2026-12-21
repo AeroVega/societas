@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -20,6 +21,7 @@
 #include "societas/sim/history.h"
 #include "societas/sim/life.h"
 #include "societas/sim/look.h"
+#include "societas/sim/play.h"
 #include "societas/sim/society.h"
 #include "societas/tectonics/tectonics.h"
 #include "societas/terrain/terrain.h"
@@ -246,13 +248,20 @@ public:
     // What moving the river nearest `where` through it would do (sprint 7).
     RiverPlan plan_river(const Vec3 &where);
     // Sprint 10: what a stroke of the land brush, or laying bare salt, would do here.
-    ShapePlan plan_shape(const Vec3 &where, bool raise, double step_m);
+    ShapePlan plan_shape(const Vec3 &where, bool raise, double step_m, int rings = 0);
     RevealPlan plan_reveal(const Vec3 &where);
     // Restless Ground: what easing the ground here would do, and the volcanoes
     // and faults the view shows in and near the known land.
     EasePlan plan_ease(const Vec3 &where);
     // Powers That Grow: what a spring, a pass, plague or blight (a dock index) would do here.
     PowerPlan plan_power(int tool, const Vec3 &where, bool open = true);
+    // Sandbox and Chronicles (sim/modes.h, sim/play.h): the resource editor's place and plans.
+    ResourceSite resource_site(const Vec3 &where, int rings = 0);
+    ResourcePlan plan_resource(int kind, int good, bool add, const Vec3 &where, int rings = 0, double amount = 0.0,
+                               int group = -1);
+    RouteStory route_story(int a, int b);
+    PlayMode play_mode() const { return society_.mode; }
+    bool jumping() const { return society_.play.jump.running(); }
     std::vector<GroundSight> ground_sights() const;
     const GroundMap *ground() const { return society_world_.ground(); }
     // Sprint 11: where salt can be laid bare in the known land (cached until the land, the salt or the known land changes).
@@ -272,7 +281,12 @@ public:
     // so views know when life's spread or the rain must be redrawn.
     uint64_t eon_serial() const { return eon_serial_; }
     uint64_t society_serial() const { return society_serial_; }
-    int max_speed_index() const { return locked() ? society::kLastSpeedIndex : kSpeedCount - 1; }
+    // Part 2's fastest speed: Chronicles stops at a year a second, except during an earned jump.
+    int max_speed_index() const {
+        if (!locked()) return kSpeedCount - 1;
+        if (society_.play.jump.running()) return society::kLastSpeedIndex;
+        return std::min(society::kLastSpeedIndex, society_.rules().top_speed);
+    }
     // The prevailing wind at a place now (m/s, east and north), from the climate.
     void wind_at(const Vec3 &where, double &east, double &north) const;
 
@@ -319,7 +333,7 @@ public:
     // moved rivers. Older saves are refused with a message (backwards
     // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
     // lists them.
-    static constexpr uint32_t kSaveVersion = 49;  // 49: named town districts; 48: remaining projects and the settlement atlas; 47: witness commands and lasting works; 46: Acumen projects and census; 45: expanded Acumen catalogue, charters and cargo records; 44: challenge board; 43: peace council command; 42: glaciation choice; 41: geological acts, rift and migration; 40: refuge; 39: wool as its own good (each ledger's wool, each village's wool met) and sickness by contact (each group's years among keepers and years since each sickness last went round); 38: kinds bred for their land (each group's strains, the first of each); 37: fibre plants and herd sickness (each group's kinds in 16 bits, its sicknesses, the first of each); 36: living resources (wild ranges, first tamed, each group's crops and herds); 35: news that scales (per-kind overrides, rarity history, live feed); 34: powers that grow (mana income, new lands, springs, passes, plague and blight); 33: a ledger for a growing world (followed places and peoples); 32: capabilities you can see (the capabilities after the first five, roads, where each came first); 31: river crossings (the bridges peoples built); 30: towns and cities (each place's name, rank, roles and footprint); 29: planetwide (the known land beyond the opening's, looks for new land, voyages); 28: mineral finds and extended goods ledgers; 27: climate and cultural callings; 26: Acumen and Great People; 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
+    static constexpr uint32_t kSaveVersion = 50;  // 50: Sandbox or Chronicles (the mode, the interventions followed, the generation's jump, the resource edits); 49: named town districts; 48: remaining projects and the settlement atlas; 47: witness commands and lasting works; 46: Acumen projects and census; 45: expanded Acumen catalogue, charters and cargo records; 44: challenge board; 43: peace council command; 42: glaciation choice; 41: geological acts, rift and migration; 40: refuge; 39: wool as its own good (each ledger's wool, each village's wool met) and sickness by contact (each group's years among keepers and years since each sickness last went round); 38: kinds bred for their land (each group's strains, the first of each); 37: fibre plants and herd sickness (each group's kinds in 16 bits, its sicknesses, the first of each); 36: living resources (wild ranges, first tamed, each group's crops and herds); 35: news that scales (per-kind overrides, rarity history, live feed); 34: powers that grow (mana income, new lands, springs, passes, plague and blight); 33: a ledger for a growing world (followed places and peoples); 32: capabilities you can see (the capabilities after the first five, roads, where each came first); 31: river crossings (the bridges peoples built); 30: towns and cities (each place's name, rank, roles and footprint); 29: planetwide (the known land beyond the opening's, looks for new land, voyages); 28: mineral finds and extended goods ledgers; 27: climate and cultural callings; 26: Acumen and Great People; 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -349,7 +363,7 @@ private:
     void name_species(const std::string &name);
     void cast_weather(WeatherTool tool, const Vec3 &where, int turn);
     void move_river(const Vec3 &where);
-    void shape_land(const Vec3 &where, bool raise, double step_m);
+    void shape_land(const Vec3 &where, bool raise, double step_m, int rings = 0);
     void reveal_salt(const Vec3 &where);
     void edit_plates(const Command &command);
     void rebuild_tectonics();          // the field and the land's targets, from the state
@@ -362,6 +376,8 @@ private:
     void rename(NameKind kind, int32_t id, const Vec3 &where, const std::string &name);
     void update_society();
     void build_society_world();
+    void sources_changed();  // the resource editor's natural sources, set again on the world
+    void finish_jump();      // a jump's end: the report, ordinary speed, paused
     void step_part2();
     void advance_to(double years);
     bool canonical(Command &c) const;

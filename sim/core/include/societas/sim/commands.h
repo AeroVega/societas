@@ -64,8 +64,15 @@ enum class CommandType : int32_t {
     PeaceCouncil = 39,  // act: the Record entry of the specific war
     AcceptChallenge = 40,  // act: unique offer id
     ObserveChallenge = 41, // act: watched cell, or -1 when the player looks away
+    // Sandbox and Chronicles (sim/modes.h).
+    ChooseMode = 42,     // act: the PlayMode chosen when societies emerge (or on an older save)
+    // The resource editor (sim/play.h): add (`flag`) or remove the ResourceKind `act` at `brush.center`;
+    // `speed_index` the good (a mineral, a wild kind or a stock), `brush.strength` an amount (stocks),
+    // `brush.radius_km` the rings around the place (Sandbox), `text` the group id of a stock edit.
+    EditResource = 43,
+    GenerationJump = 44,  // act 1: take the earned jump (a generation, run by the real simulation); 0: stop it early
 };
-constexpr int32_t kLastCommandType = 41;
+constexpr int32_t kLastCommandType = 44;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3, Range = 4, Rift = 5 };
 constexpr int32_t kLastPlateEdit = 5;
@@ -102,6 +109,31 @@ struct Command {
         Command c;
         c.type = CommandType::Brush;
         c.brush = b;
+        return c;
+    }
+    static Command choose_mode(int32_t mode) {
+        Command c;
+        c.type = CommandType::ChooseMode;
+        c.act = mode;
+        return c;
+    }
+    static Command edit_resource(int32_t kind, int32_t good, bool add, const Vec3 &where, int32_t rings = 0,
+                                 double amount = 0.0, int32_t group = -1) {
+        Command c;
+        c.type = CommandType::EditResource;
+        c.act = kind;
+        c.speed_index = good;
+        c.flag = add;
+        c.brush.center = where;
+        c.brush.radius_km = rings;
+        c.brush.strength = amount;
+        c.text = group >= 0 ? std::to_string(group) : std::string();
+        return c;
+    }
+    static Command generation_jump(bool start) {
+        Command c;
+        c.type = CommandType::GenerationJump;
+        c.act = start ? 1 : 0;
         return c;
     }
     static Command set_speed(int index) {
@@ -191,11 +223,13 @@ struct Command {
         c.brush.center = where;
         return c;
     }
-    static Command shape_land(const Vec3 &where, bool raise, double step_m) {
+    // `rings`: Sandbox's broad brush (land_tools.h); the other modes ignore it.
+    static Command shape_land(const Vec3 &where, bool raise, double step_m, int rings = 0) {
         Command c = of(CommandType::ShapeLand);
         c.brush.center = where;
         c.brush.kind = raise ? BrushKind::Raise : BrushKind::Lower;
         c.brush.strength = step_m;
+        c.brush.radius_km = rings;
         return c;
     }
     static Command reveal_salt(const Vec3 &where) {

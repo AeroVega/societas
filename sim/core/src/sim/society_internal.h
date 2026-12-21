@@ -67,6 +67,7 @@ bool stay_and_grow(SocietyWorld &world, const Group &g, double now);
 // group (new groups settle only on land no group's district touches).
 std::vector<int32_t> group_cells(const Society &s);
 void take_cell(std::vector<int32_t> &sorted_cells, int cell);  // a group was founded there: keep the cells sorted
+void refresh_land(Society &s, const SocietyWorld &world);   // the land each people works (peoples.cpp), after places come or go
 // Planetwide: a group that looked for new land and found none looks again
 // after a quarter of the time since `since` (when it last sent people away,
 // or was founded), people::kLookAgainYears to kLookAgainMaxYears, and a
@@ -221,6 +222,7 @@ void raided(Ctx &x, Group &target, int32_t raider, double killed);
 void after_war(Ctx &x, Contact &c);
 
 // Powers That Grow (powers.cpp).
+void season_play(Ctx &x);  // Sandbox and Chronicles: interventions judged, resource edits told (modes.cpp)
 void season_powers(Ctx &x, bool harvest);  // towns, cities and new lands each season; the income at the harvest; what springs and passes did
 void seasonal_outbreaks(Ctx &x);           // plague and blight: the toll, the spread, the end
 double plague_crowding(const Group &g);    // how hard a plague strikes a place, relative to a village
