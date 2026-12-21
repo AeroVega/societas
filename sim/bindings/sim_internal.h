@@ -296,11 +296,9 @@ struct RiverCoursesCache {
         godot::Vector3 from;
         godot::Vector3 to;
         int32_t reach_index = -1;
-        uint8_t passage = 0;
         std::vector<godot::Vector3> points;
     };
     int64_t geometry_serial = 0;
-    int64_t passage_serial = 0;
     std::vector<CourseEdge> edges;
     // Key by quantized endpoint pair to match river_path(a, b) lookup fast.
     struct EdgeKey {
@@ -322,8 +320,8 @@ struct RiverCoursesCache {
     };
     std::unordered_map<EdgeKey, size_t, EdgeKeyHash> by_endpoints;
     static EdgeKey make_key(const godot::Vector3 &a, const godot::Vector3 &b);
-    bool find_path(const godot::Vector3 &a, const godot::Vector3 &b, std::vector<godot::Vector3> &out,
-                   bool &reversed) const;
+    bool find_path(const godot::Vector3 &a, const godot::Vector3 &b, const std::vector<uint8_t> *passages,
+                   std::vector<godot::Vector3> &out, bool &reversed) const;
 };
 
 struct TradeRouteSummary {

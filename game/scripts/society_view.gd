@@ -268,6 +268,7 @@ var _placement_serial := 0   # counts _forget_placement: the territory's placed 
 var _territory_key := ""
 var _traffic_phase := 0.0          # how far the dots have travelled (follows time: still when paused)
 var _traffic_ms := 0
+var _traffic_upload_ms := 0
 const TRAFFIC_DOTS_MAX := 96       # all routes together
 const TRAFFIC_DOTS_ROUTE := 8
 const PINS_SHOWN := 4
@@ -689,6 +690,13 @@ func apply_quality() -> void:
 		town_activity.apply_quality()
 	if trade:
 		trade.apply_quality()
+
+
+func set_shadow_altitude(altitude: float) -> void:
+	if places:
+		places.set_shadow_altitude(altitude)
+	if scenery:
+		scenery.set_shadow_altitude(altitude)
 
 
 func set_lighting(sun: Vector3, day_night: float, motion_on: bool) -> void:
@@ -1393,12 +1401,14 @@ func _sync_marks() -> void:
 	if main.weather_tool >= 0 and main.rain_hover != Vector3.ZERO:
 		marks.append({"direction": main.rain_hover, "angle": 6.0 / planet_km, "color": Color(1.0, 1.0, 1.0, 0.9)})  # a tool's own feedback stays plain
 	# Where a weather tool's moved moisture would go.
-	var pv: Dictionary = main.state.get("preview", {})
-	var path: Dictionary = main.ui.part2.weather_path(pv) if main.ui else {}
-	if main.is_weather(main.weather_tool) and not path.is_empty():
-		var wetter: bool = not path.rain
-		var col := Color(0.45, 0.70, 1.0, 1.7) if wetter else Color(0.95, 0.62, 0.30, 1.7)  # (alpha above 1: with the fill)
-		marks.append({"direction": pv["downwind"], "angle": float(pv["radius_km"]) / planet_km, "color": col})
+	var path: Dictionary = {}
+	if main.is_weather(main.weather_tool):
+		var pv: Dictionary = main.state.get("preview", {})
+		path = main.ui.part2.weather_path(pv) if main.ui else {}
+		if not path.is_empty():
+			var wetter: bool = not path.rain
+			var col := Color(0.45, 0.70, 1.0, 1.7) if wetter else Color(0.95, 0.62, 0.30, 1.7)  # (alpha above 1: with the fill)
+			marks.append({"direction": pv["downwind"], "angle": float(pv["radius_km"]) / planet_km, "color": col})
 	_wind_path.show_path(path)
 	_family.show_line(main.ui.part2.fire_sites() if main.ui else [], main.ui.part2.gift_journey() if main.ui else {})
 	main.globe.set_marks(marks)
@@ -1788,12 +1798,15 @@ func _move_traffic() -> void:
 	if running and not UiMotion.reduced():
 		# Sprint 11: a steady pace on screen whatever the speed (traffic, not travellers), a little quicker fast.
 		_traffic_phase += dt * 0.05 * (1.0 + 0.25 * clampf(log(main.speed_years_per_second() / 0.25) / log(3.3), 0.0, 4.0))
+	if running and not _traffic_key.is_empty() and _traffic_key[0] == _route_serial and _traffic_key[1] == 0 and now - _traffic_upload_ms < 33:
+		return
 	# Sprint 12 (review F6.6): the dots stand still while paused; write them
 	# only when the routes, the zoom or the phase changed.
 	var key := [_route_serial, zoom_band(), _traffic_phase, UiMotion.reduced()]
 	if key == _traffic_key:
 		return
 	_traffic_key = key
+	_traffic_upload_ms = now
 	var plan: Array = []  # [points, count, a_to_b share]
 	var total := 0
 	for r in _route_lines:
@@ -2481,18 +2494,27 @@ func _place_labels() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	var cam_dir: Vector3 = main.rig.eye().normalized()
 	var taken: Array[Rect2] = []
 	var screen := get_viewport().get_visible_rect()
 	_family.reserve_fire(cam, taken)
 	for place in _landmark_labels.values():
 		var landmark: Button = place.button
-		var point := _screen_point(cam, place.direction)
-		landmark.visible = main.rig.distance < 0.10 and screen.has_point(point)
+		var pdir: Vector3 = place.direction
+		if main.rig.distance >= 0.10 or pdir.dot(cam_dir) <= 0.0:
+			landmark.visible = false
+			continue
+		var point := _screen_point(cam, pdir)
+		landmark.visible = screen.has_point(point)
 		if landmark.visible:
-			var size := landmark.get_combined_minimum_size()
+			var size: Vector2 = place.get("size", Vector2.ZERO)
+			if size == Vector2.ZERO:
+				size = landmark.get_combined_minimum_size()
+				place["size"] = size
 			var rect := Rect2(point - Vector2(size.x * 0.5, size.y + 36.0), size)
 			landmark.position = rect.position
-			landmark.size = size
+			if landmark.size != size:
+				landmark.size = size
 			taken.append(rect)
 	# Trouble is readable with or without settlement names.
 	# At a distance, nearby troubles merge into regional signs; close up, each place stands alone.
@@ -2502,7 +2524,14 @@ func _place_labels() -> void:
 		if not bool(c.get("active", false)):
 			button.visible = false
 			continue
-		var at := _screen_point(cam, c["anchor"])
+		var anchor: Vector3 = c["anchor"]
+		if anchor.dot(cam_dir) <= 0.0:
+			button.visible = false
+			continue
+		var at := _screen_point(cam, anchor)
+		if at.x < -1e8:
+			button.visible = false
+			continue
 		var size := button.get_combined_minimum_size()
 		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
 		button.visible = screen.intersects(rect)
@@ -2511,15 +2540,26 @@ func _place_labels() -> void:
 				if rect.intersects(other.grow(2.0)):
 					rect.position.y = other.position.y - size.y - 3.0
 			button.position = rect.position
-			button.size = size
+			if button.size != size:
+				button.size = size
 			taken.append(rect)
 	for badge in _trouble_badges.values():
 		var button: Button = badge["button"]
 		if bool(badge.get("clustered", false)):
 			button.visible = false
 			continue
-		var at := _screen_point(cam, badge["anchor"])
-		var size := button.get_combined_minimum_size()
+		var anchor: Vector3 = badge["anchor"]
+		if anchor.dot(cam_dir) <= 0.0:
+			button.visible = false
+			continue
+		var at := _screen_point(cam, anchor)
+		if at.x < -1e8:
+			button.visible = false
+			continue
+		var size: Vector2 = badge.get("size", Vector2.ZERO)
+		if size == Vector2.ZERO:
+			size = button.get_combined_minimum_size()
+			badge["size"] = size
 		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
 		button.visible = screen.intersects(rect)
 		if button.visible:
@@ -2528,7 +2568,8 @@ func _place_labels() -> void:
 				if rect.intersects(other.grow(2.0)):
 					rect.position.y = other.position.y - size.y - 3.0
 			button.position = rect.position
-			button.size = size
+			if button.size != size:
+				button.size = size
 			taken.append(rect)
 	for mark in _recurring_marks:
 		var button: Button = mark["button"]
@@ -2558,18 +2599,20 @@ func _place_labels() -> void:
 		b.size = bs
 		taken.append(brect)
 	# Wars, peoples drifting apart and salt laid bare, by their places.
-	for d in _war_badges + _drift + _deposit_badges:
-		var db: Control = d["badge"]
-		var dp := _screen_point(cam, d["anchor"])
-		if dp.x < -1e8:
-			db.visible = false
-			continue
-		db.visible = true
-		var ds := db.get_combined_minimum_size()
-		var drect := Rect2(dp - Vector2(ds.x * 0.5, ds.y + 30.0), ds)
-		db.position = drect.position
-		db.size = ds
-		taken.append(drect)
+	for group_list in [_war_badges, _drift, _deposit_badges]:
+		for d in group_list:
+			var db: Control = d["badge"]
+			var dp := _screen_point(cam, d["anchor"])
+			if dp.x < -1e8:
+				db.visible = false
+				continue
+			db.visible = true
+			var ds := db.get_combined_minimum_size()
+			var drect := Rect2(dp - Vector2(ds.x * 0.5, ds.y + 30.0), ds)
+			db.position = drect.position
+			if db.size != ds:
+				db.size = ds
+			taken.append(drect)
 	# The places' own names come first and keep their symbols clear; a people's name finds room around them.
 	_place_names.place(cam, taken)
 	# Names next: a people's name matters more than any one voice.

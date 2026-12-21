@@ -75,6 +75,8 @@ var _g_upload_ms := 0
 var _h_upload_ms := 0
 var _b_upload_ms := 0
 var _b_key := -1
+var _d_upload_ms := 0
+var _globe_tile_shadows := true
 const G_UPLOAD_MS := 200  # texture G goes up at most five times a second (a season flies by at speed)
 var _f_key := -1
 var _ad_key := -1             # textures A, B, D's key as last uploaded (0: they change every snapshot)
@@ -339,7 +341,7 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 		var tang := acos(clampf(min_dot, -1.0, 1.0)) + 0.002
 		var land := _surface_instance("Land%d" % i, _smooth_solid_material, _smooth)
 		land.mesh = tile
-		land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _globe_tile_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		land.custom_aabb = base_aabb.grow(_disp_headroom)
 		_smooth_tiles.append({"node": land, "base_aabb": base_aabb, "dir": tdir, "ang": tang, "cover": _tile_cover_indices(verts)})
 		i += 1
@@ -478,16 +480,20 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		var ad_interval := 250 if int(state.get("era", 0)) != 0 else 100
 		var ad_due := paused_now or ad_key == 0 or fresh_c or overlay != _ad_overlay or bool(state.get("stroke_limited", false)) or _ad_upload_ms == 0 or now_ms - _ad_upload_ms >= ad_interval
 		var fresh_ad := ad_changed and ad_due
+		var d_due := paused_now or ad_key == 0 or overlay == 5 or overlay == 6 or overlay != _ad_overlay or _d_upload_ms == 0 or now_ms - _d_upload_ms >= 200
+		var fresh_d := ad_changed and d_due
 		if fresh_ad:
 			_ad_key = ad_key
 			_ad_upload_ms = now_ms
 			_ad_overlay = overlay
+		if fresh_d:
+			_d_upload_ms = now_ms
 		var b_due := paused_now or overlay == 4 or ad_key == 0 or now_ms - _b_upload_ms >= G_UPLOAD_MS
 		var fresh_b := (fresh_ad or ad_key != _b_key) and b_due
 		if fresh_b:
 			_b_key = ad_key
 			_b_upload_ms = now_ms
-		var mask := (9 if fresh_ad else 0) | (2 if fresh_b else 0) | (4 if fresh_c else 0) | (16 if fresh_e else 0) | (32 if fresh_f else 0)
+		var mask := (1 if fresh_ad else 0) | (2 if fresh_b else 0) | (4 if fresh_c else 0) | (8 if fresh_d else 0) | (16 if fresh_e else 0) | (32 if fresh_f else 0)
 		if mask != 0:
 			sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, mask)
 		ad_uploads += 1 if fresh_ad else 0
@@ -919,6 +925,17 @@ static func _tile_cover_indices(verts: PackedVector3Array) -> PackedInt32Array:
 	return out
 
 
+func set_shadow_altitude(altitude: float) -> void:
+	# Globe tiles need not cast shadows at orbital altitude or while RegionView covers near terrain.
+	var want := altitude < 0.42 and not _region_cut
+	if want == _globe_tile_shadows:
+		return
+	_globe_tile_shadows = want
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for entry in _smooth_tiles:
+		(entry["node"] as MeshInstance3D).cast_shadow = mode
+
+
 func _apply_region_tiles() -> void:
 	if _tile_cover_on and _tile_cover_bytes.size() == 384 * 64:
 		if not _region_cut:
@@ -1008,11 +1025,14 @@ func set_map_light(direction: Vector3) -> void:
 
 var _marks_sent: Array[Vector4] = []
 var _mark_colors_sent: Array[Vector4] = []
+var _marks_count_sent := 0
 
 
 # Rings on the land (sprint 6): [{direction, angle (radians), color}], at most
 # 12. Set only when they change; the shader makes them breathe.
 func set_marks(marks: Array) -> void:
+	if marks.is_empty() and _marks_count_sent == 0:
+		return
 	var dirs: Array[Vector4] = []
 	var colors: Array[Vector4] = []
 	for m in marks.slice(0, 12):
@@ -1023,13 +1043,15 @@ func set_marks(marks: Array) -> void:
 	while dirs.size() < 12:
 		dirs.append(Vector4.ZERO)
 		colors.append(Vector4.ZERO)
-	if dirs == _marks_sent and colors == _mark_colors_sent:
+	var cnt := mini(marks.size(), 12)
+	if cnt == _marks_count_sent and dirs == _marks_sent and colors == _mark_colors_sent:
 		return
+	_marks_count_sent = cnt
 	_marks_sent = dirs
 	_mark_colors_sent = colors
 	_set_surface("marks", dirs)
 	_set_surface("mark_colors", colors)
-	_set_surface("mark_count", mini(marks.size(), 12))
+	_set_surface("mark_count", cnt)
 
 
 func set_cursor(direction: Vector3, angle: float, width: float) -> void:

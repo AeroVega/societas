@@ -355,13 +355,21 @@ public:
     godot::Dictionary prepare_trade_view(double now_years, double shown_closed_years,
                                          const godot::Vector3 &known_center, double known_radius_km,
                                          double exaggeration, double lift, bool close, int band,
-                                         int64_t land_serial, int grid_generation);
+                                         int64_t land_serial, int grid_generation,
+                                         const godot::PackedInt64Array &prev_chunk_hashes = godot::PackedInt64Array());
     int commit_trade_view(const godot::Ref<godot::MultiMesh> &mm_landings,
                           const godot::Ref<godot::MultiMesh> &mm_landings1,
                           const godot::Ref<godot::MultiMesh> &mm_transfers,
                           const godot::Ref<godot::MultiMesh> &mm_transfers1);
+    godot::Dictionary commit_trade_view_step(const godot::Ref<godot::MultiMesh> &mm_landings,
+                                             const godot::Ref<godot::MultiMesh> &mm_landings1,
+                                             const godot::Ref<godot::MultiMesh> &mm_transfers,
+                                             const godot::Ref<godot::MultiMesh> &mm_transfers1,
+                                             int step_mask);
     void clear_trade_view();
     godot::Array build_trade_line_arrays(int band, double planet_km) const;
+    godot::Dictionary build_trade_line_chunks(int band, double planet_km,
+                                              const godot::PackedInt64Array &prev_chunk_hashes = godot::PackedInt64Array()) const;
     godot::PackedInt32Array step_town_activity(const godot::Array &towns, const godot::Array &bounds,
         const godot::Array &meshes, double phase, bool moving, double planet_km, double sea,
         const godot::Vector3 &eye, const godot::Array &planes, double turn_margin,
@@ -420,6 +428,26 @@ public:
                                const godot::PackedVector3Array &offsets = godot::PackedVector3Array());
     // A copy of an instance buffer (16 floats each) with `offset` added to every origin.
     static godot::PackedFloat32Array offset_instances(const godot::PackedFloat32Array &buffer, const godot::Vector3 &offset);
+    // Merges per-chunk road ribbon geometry arrays [verts, norms, uvs, cols] into one ArrayMesh array,
+    // offsetting each chunk's chunk-local vertices by `offsets[i]` (chunk.centre - draw_at).
+    static godot::Array merge_road_meshes(const godot::Array &geos, const godot::PackedVector3Array &offsets);
+    // C++ PlacesView chunk index & band assignment (replaces per-frame GDScript dictionary loops).
+    void sync_place_chunk_index(const godot::PackedInt32Array &key_tier_bits,
+                                const godot::PackedInt32Array &chunk_ids,
+                                const godot::PackedVector3Array &centres,
+                                const godot::PackedFloat32Array &radii,
+                                const godot::PackedInt32Array &tier_masks,
+                                const godot::PackedByteArray &flags,
+                                const godot::PackedInt32Array &chunk_key_starts,
+                                const godot::PackedInt32Array &chunk_keys);
+    void reset_place_band_sigs(bool clear_all = false);
+    godot::Dictionary assign_place_bands(const godot::Array &planes, const godot::Vector3 &eye,
+                                         double turn_margin, double planet_km,
+                                         const godot::PackedFloat32Array &limits_km,
+                                         const godot::PackedFloat32Array &lod0_in_km,
+                                         const godot::PackedFloat32Array &lod0_out_km,
+                                         const godot::PackedFloat32Array &lod1_min_km,
+                                         double near_road_km, bool force, bool initial);
     godot::Array build_far_road_mesh(double planet_km);
     godot::Dictionary ruin_placement(const godot::Vector3 &mark_dir, int mark_cell, int rank, double extent,
                                      double rot, const godot::Vector3 &toward_dir, double planet_km,
@@ -587,6 +615,8 @@ private:
     std::shared_ptr<const societas_bindings::ClearanceMirror> solid_clearance_;
     std::shared_ptr<const societas_bindings::ClearanceMirror> road_clearance_;
     std::shared_ptr<const societas_bindings::RiverCoursesCache> river_courses_;
+    std::shared_ptr<const std::vector<uint8_t>> river_passages_;
+    int64_t river_passage_serial_ = 0;
     std::shared_ptr<const societas_bindings::CachedRiverSphere> river_sphere_;
 
     // TradeView caches (worker builds pending_trade_, main commits to active_trade_).
@@ -594,6 +624,9 @@ private:
     mutable std::mutex trade_cache_mu_;
     std::shared_ptr<societas_bindings::TradeViewData> pending_trade_;
     std::shared_ptr<societas_bindings::TradeViewData> active_trade_;
+    std::shared_ptr<societas_bindings::TradeViewData> retiring_trade_;
+    uint64_t dock_mm_hash_ = 0;
+    uint64_t cargo_mm_hash_ = 0;
     godot::String trade_placed_geo_key_;
     std::unordered_map<uint64_t, std::vector<godot::Vector3>> trade_placed_cache_;
     mutable std::array<godot::PackedFloat32Array, 15> mm_scratch_;
@@ -627,8 +660,26 @@ private:
     int64_t farm_solid_serial_ = -1;
     int farm_solid_cells_n_ = -1;
 
-    // PlacesView layout diff.
+    // PlacesView layout diff & C++ band index.
     societas_bindings::PlacesDiffState places_diff_;
+    struct PlaceBandIndex {
+        int32_t key_count = 0;
+        std::vector<int32_t> key_tier_bit;
+        std::vector<int32_t> chunk_ids;
+        std::vector<godot::Vector3> centres;
+        std::vector<float> radii;
+        std::vector<int32_t> tier_masks;
+        std::vector<uint8_t> flags;
+        std::vector<int32_t> chunk_key_starts;
+        std::vector<int32_t> chunk_keys;
+        std::unordered_map<int32_t, int32_t> prev_mid;
+        std::unordered_map<int32_t, int32_t> prev_near;
+        std::vector<uint64_t> prev_mid_sig;
+        std::vector<uint64_t> prev_near_sig;
+        std::vector<std::vector<int32_t>> mid_buckets;
+        std::vector<std::vector<int32_t>> near_buckets;
+    };
+    PlaceBandIndex place_bands_;
 
     godot::PackedFloat32Array place_upload_scratch_;
 

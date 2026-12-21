@@ -380,12 +380,17 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("sync_river_state_texture", "tex"), &SimCore::sync_river_state_texture);
     ClassDB::bind_method(D_METHOD("prepare_trade_view", "now_years", "shown_closed_years", "known_center",
                                   "known_radius_km", "exaggeration", "lift", "close", "band", "land_serial",
-                                  "grid_generation"),
-                         &SimCore::prepare_trade_view);
+                                  "grid_generation", "prev_chunk_hashes"),
+                         &SimCore::prepare_trade_view, DEFVAL(PackedInt64Array()));
     ClassDB::bind_method(D_METHOD("commit_trade_view", "mm_landings", "mm_landings1", "mm_transfers", "mm_transfers1"),
                          &SimCore::commit_trade_view);
+    ClassDB::bind_method(D_METHOD("commit_trade_view_step", "mm_landings", "mm_landings1", "mm_transfers",
+                                  "mm_transfers1", "step_mask"),
+                         &SimCore::commit_trade_view_step);
     ClassDB::bind_method(D_METHOD("clear_trade_view"), &SimCore::clear_trade_view);
     ClassDB::bind_method(D_METHOD("build_trade_line_arrays", "band", "planet_km"), &SimCore::build_trade_line_arrays);
+    ClassDB::bind_method(D_METHOD("build_trade_line_chunks", "band", "planet_km", "prev_chunk_hashes"),
+                         &SimCore::build_trade_line_chunks, DEFVAL(PackedInt64Array()));
     ClassDB::bind_method(D_METHOD("step_trade_traffic", "phase", "planet_km", "range_scale", "sea_r", "exaggeration",
                                   "known_center", "known_radius_km", "close", "show_dots", "has_hull0",
                                   "sea_hull_bounds", "wagon_bounds", "skiff_bounds", "cam_pos", "frustum_planes",
@@ -431,6 +436,15 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("upload_place_multimesh", "mm", "buffers", "offsets"), &SimCore::upload_place_multimesh,
                          DEFVAL(PackedVector3Array()));
     ClassDB::bind_static_method("SimCore", D_METHOD("offset_instances", "buffer", "offset"), &SimCore::offset_instances);
+    ClassDB::bind_static_method("SimCore", D_METHOD("merge_road_meshes", "geos", "offsets"), &SimCore::merge_road_meshes);
+    ClassDB::bind_method(D_METHOD("sync_place_chunk_index", "key_tier_bits", "chunk_ids", "centres", "radii",
+                                  "tier_masks", "flags", "chunk_key_starts", "chunk_keys"),
+                         &SimCore::sync_place_chunk_index);
+    ClassDB::bind_method(D_METHOD("reset_place_band_sigs", "clear_all"), &SimCore::reset_place_band_sigs,
+                         DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("assign_place_bands", "planes", "eye", "turn_margin", "planet_km", "limits_km",
+                                  "lod0_in_km", "lod0_out_km", "lod1_min_km", "near_road_km", "force", "initial"),
+                         &SimCore::assign_place_bands);
     ClassDB::bind_method(D_METHOD("build_far_road_mesh", "planet_km"), &SimCore::build_far_road_mesh);
     ClassDB::bind_method(D_METHOD("ruin_placement", "mark_dir", "mark_cell", "rank", "extent", "rot", "toward_dir",
                                   "planet_km", "place_scale", "compute_way", "near_limit", "road_limit",

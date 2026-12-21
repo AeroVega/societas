@@ -1912,9 +1912,13 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 		globe.set_horizon_altitude(altitude)
 
 	var near_land := (1.0 - zoom_blend) if (globe.overlay == 0 and day_night > 0.5) else 0.0
+	if globe:
+		globe.set_shadow_altitude(altitude)
+	if society_view:
+		society_view.set_shadow_altitude(altitude)
 	if sun_light:
 		var pbr_active := day_night > 0.01 and globe.overlay == 0
-		var orbit_shadow_fade := 1.0 - smoothstep(0.48, 0.65, altitude)
+		var orbit_shadow_fade := 1.0 - smoothstep(0.30, 0.44, altitude)
 		if _land_contact:
 			var metres := float(state.get("params", {}).get("radius_km", 6371.0)) * 1000.0
 			var strength := (1.0 - smoothstep(650.0, 1250.0, rig.dist * metres)) * smoothstep(0.04, 0.24, rig.target.dot(sun))
@@ -1937,15 +1941,17 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			# of about 10 to 40 m at the close view, instead of about 90 m).
 			var land := 1.0 - smoothstep(0.10, 0.35, altitude)
 			if land > 0.0:
-				shadow_dist = lerpf(shadow_dist, clampf(rig.dist * 3.2, 0.00009, 0.5), land)
+				shadow_dist = lerpf(shadow_dist, clampf(rig.dist * 2.8, 0.00009, 0.35), land)
 			sun_light.directional_shadow_max_distance = shadow_dist
-			# Four cascades only in true close-up; two splits above 0.025 altitude halves shadow passes.
+			for m in SceneryAssets.all_materials():
+				(m as ShaderMaterial).set_shader_parameter("shadow_max_dist", shadow_dist * 1.15)
+			# Four cascades only in true close-up; two splits above 0.014 altitude halves shadow passes.
 			var want_mode := DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS \
-				if (int(GraphicsQuality.value("shadow_splits")) >= 4 and altitude < 0.025) \
+				if (int(GraphicsQuality.value("shadow_splits")) >= 4 and altitude < 0.014) \
 				else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			if sun_light.directional_shadow_mode != want_mode:
 				sun_light.directional_shadow_mode = want_mode
-			var want_blend := altitude < 0.020
+			var want_blend := altitude < 0.014
 			if sun_light.directional_shadow_blend_splits != want_blend:
 				sun_light.directional_shadow_blend_splits = want_blend
 			var two := want_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -1970,7 +1976,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			)
 	if world_env and world_env.environment:
 		var env := world_env.environment
-		var want_ssao := bool(GraphicsQuality.value("ssao")) and altitude < 0.16
+		var want_ssao := bool(GraphicsQuality.value("ssao")) and altitude < 0.055
 		if env.ssao_enabled != want_ssao:
 			env.ssao_enabled = want_ssao
 		var want_ssil := bool(GraphicsQuality.value("ssil")) and altitude < 0.024

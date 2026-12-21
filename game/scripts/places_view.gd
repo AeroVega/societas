@@ -51,19 +51,19 @@ class_name PlacesView
 extends Node3D
 
 const TIERS := {
-	"landmark":      [115.0, 680.0, 18.0, 80.0, 90.0],
-	"building":      [105.0, 580.0, 16.0, 75.0, 85.0],
-	"ruin":          [110.0, 680.0, 18.0, 80.0, 90.0],
-	"field":         [115.0, 520.0, 18.0, 70.0, 80.0],
-	"road":          [ 80.0, 275.0, 14.0, 45.0, 45.0],
-	"boats_harbour": [120.0, 760.0, 18.0, 90.0, 90.0],
-	"prop_mid":      [ 85.0, 270.0, 14.0, 40.0, 45.0],
-	"prop_fine":     [ 70.0, 185.0, 12.0, 30.0, 35.0],
+	"landmark":      [690.0, 920.0, 45.0, 80.0, 90.0],
+	"building":      [630.0, 820.0, 40.0, 75.0, 85.0],
+	"ruin":          [660.0, 880.0, 45.0, 80.0, 90.0],
+	"field":         [690.0, 840.0, 45.0, 70.0, 80.0],
+	"road":          [480.0, 600.0, 32.0, 45.0, 45.0],
+	"boats_harbour": [720.0, 960.0, 45.0, 90.0, 90.0],
+	"prop_mid":      [510.0, 620.0, 32.0, 40.0, 45.0],
+	"prop_fine":     [420.0, 500.0, 28.0, 30.0, 35.0],
 }
-const NEAR_EDGE_KM := 115.0
-const ROAD_EDGE_KM := 85.0
-const NEAR_IN := 1.32               # a chunk joins the near buffers inside this many times its LOD0 distance
-const NEAR_OUT := 1.55              # and leaves them beyond this
+const NEAR_EDGE_KM := 720.0
+const ROAD_EDGE_KM := 510.0
+const NEAR_IN := 1.05               # a chunk joins the near buffers inside this many times its LOD0 distance
+const NEAR_OUT := 1.12              # and leaves them beyond this
 const ROAD_HANDOFF_MIN_KM := 195.0
 const ROAD_HANDOFF_MAX_KM := 290.0
 const UPLOAD_US := 250              # live LOD0 buffer upload budget a frame (µs)
@@ -159,15 +159,27 @@ var _centres := PackedVector3Array()
 var _radii := PackedFloat32Array()
 var _tier_masks := PackedInt32Array()
 var _tier_bit := {}
+var _key_to_id := {}                # base item key -> dense integer id for C++ PlaceBandIndex
+var _id_to_key := PackedStringArray()
+var _id_to_lod0_mk := PackedStringArray()
+var _id_to_lod1_mk := PackedStringArray()
+var _key_tier_bits := PackedInt32Array()
 var _mid := {}                      # chunk ids in the padded view for LOD1
-var _by_key := {}                   # "family/variant" -> the visible chunks that hold it (LOD1)
-var _near_by_key := {}              # and the near chunks that hold it (for LOD0 buffers)
+var _by_key := {}                   # "family/variant" -> PackedInt32Array of visible chunk indices (LOD1)
+var _near_by_key := {}              # and the near chunk indices (for LOD0 buffers)
 var _pending: Array = []            # mesh keys still to upload after a layout
 var _pending_set := {}              # O(1) membership for _pending
+const NEAR_ROAD_BUCKETS := 16
+var _pending_far_roads: Array = []  # deferred ArrayMesh arrays for _far_roads (avoids stacking uploads)
+var _pending_near_road_buckets: Array = []  # queued [bucket_idx, PackedInt32Array, sig] for sliced near-road rebuilds
+var _near_road_buckets: Array[MeshInstance3D] = []
+var _near_road_sigs := PackedStringArray()
 var _empty_sig := ""                # cached signature for empty chunk list
 var _model_bounds := {}             # base model key -> bounds shared by both levels of detail
 var _feet := {}                     # base model key of a building to level -> [its base's footprint (Rect2, x and z), its lowest y]
 var _tier_lod1_nodes := {}          # "prop_fine" | "prop_mid" | "road" -> Array[MultiMeshInstance3D]
+var _shadow_lod0_nodes: Array[MultiMeshInstance3D] = []
+var _shadows_low_alt := true
 var _initial_upload := false
 var _min_town_d := 0.0
 var _min_road_d := 0.0
@@ -190,6 +202,7 @@ var _far_roads: MeshInstance3D
 var _far_road_mat: ShaderMaterial
 var _near_roads: MeshInstance3D
 var _near_road_mat: ShaderMaterial
+var _near_roads_sig := ""
 var _slots := {}                    # completed chunks by slot
 var _jobs: Array = []               # slots to lay out again: [slot, sig, kind, data, distance, ...]
 var _task := -1
@@ -261,6 +274,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_make(PLINTH_KEY + "/LOD1", stone, plinth)
 	_far_road_mat = ShaderMaterial.new()
 	_far_road_mat.shader = load("res://assets/shaders/far_road.gdshader")
+	_far_road_mat.render_priority = 1
 	_far_roads = MeshInstance3D.new()
 	_far_roads.name = "FarRoads"
 	_far_roads.material_override = _far_road_mat
@@ -270,13 +284,26 @@ func setup(main_node: Node, society_view: Node) -> void:
 	add_child(_far_roads)
 	_near_road_mat = ShaderMaterial.new()
 	_near_road_mat.shader = load("res://assets/shaders/road.gdshader")
+	_near_road_mat.render_priority = 1
 	_near_roads = MeshInstance3D.new()
 	_near_roads.name = "NearRoads"
 	_near_roads.material_override = _near_road_mat
 	_near_roads.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_near_roads.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
-	_near_roads.visible = false
+	_near_roads.visible = true
 	add_child(_near_roads)
+	_near_road_sigs.resize(NEAR_ROAD_BUCKETS)
+	_near_road_sigs.fill("")
+	_near_road_buckets.clear()
+	for bi in NEAR_ROAD_BUCKETS:
+		var bnode := MeshInstance3D.new()
+		bnode.name = "NearRoads_%d" % bi
+		bnode.material_override = _near_road_mat
+		bnode.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bnode.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+		bnode.visible = false
+		_near_roads.add_child(bnode)
+		_near_road_buckets.append(bnode)
 	_empty_sig = str(hash(PackedInt32Array())) + ":0"
 	_set_ranges()
 
@@ -301,7 +328,15 @@ func _make(key: String, mat: ShaderMaterial, mesh: Mesh = null) -> void:
 	if _model_bounds.has(base_key):
 		bounds = bounds.merge(_model_bounds[base_key])
 	_model_bounds[base_key] = bounds
-	_tier_bit[base_key] = 1 << TIERS.keys().find(_tier_name(base_key))
+	var tbit := 1 << TIERS.keys().find(_tier_name(base_key))
+	_tier_bit[base_key] = tbit
+	if not _key_to_id.has(base_key):
+		var kid := _id_to_key.size()
+		_key_to_id[base_key] = kid
+		_id_to_key.append(base_key)
+		_id_to_lod0_mk.append(base_key + "/LOD0")
+		_id_to_lod1_mk.append(base_key + "/LOD1")
+		_key_tier_bits.append(tbit)
 	if key.ends_with("LOD0") and base_key.get_slice("/", 0) in PLINTH_FAMILIES and not base_key in PLINTH_NEVER and mm.mesh.get_aabb().size.y >= PLINTH_MIN_H:
 		var feet := _footing(mm.mesh)
 		if feet.size() > 0:
@@ -369,6 +404,7 @@ func clear() -> void:
 	_focus = Vector3.ZERO
 	_layout_due = {}
 	main.sim.places_reset_diff()
+	main.sim.reset_place_band_sigs(true)
 	main.sim.sync_solid_clearance(clearance_serial, 6.0 / _planet_km, PackedVector3Array(), PackedVector3Array())
 	main.sim.sync_road_clearance(clearance_serial, 6.0 / _planet_km, PackedVector3Array(), PackedVector3Array())
 	_chunks.clear()
@@ -387,15 +423,19 @@ func clear() -> void:
 	_near_by_key.clear()
 	_pending.clear()
 	_pending_set.clear()
+	_pending_far_roads.clear()
+	_pending_near_road_buckets.clear()
 	_initial_upload = false
 	_biomes_geo = ""
 	_far_roads_dirty = false
 	if _far_roads != null:
 		_far_roads.mesh = null
 		_far_roads.visible = false
-	if _near_roads != null:
-		_near_roads.mesh = null
-		_near_roads.visible = false
+	for bnode in _near_road_buckets:
+		bnode.mesh = null
+		bnode.visible = false
+	_near_road_sigs.fill("")
+	_near_roads_sig = ""
 	_mk_sig.clear()
 	harbours.clear()
 	ruin_sites.clear()
@@ -930,21 +970,29 @@ func _work() -> void:
 			_new_ruins.clear()
 			ruin_serial += 1
 		if not _published.is_empty():
+			var was_empty := _chunks.is_empty()
 			_chunks = _published.chunks
 			_centres = _published.centres
 			_radii = _published.radii
 			_tier_masks = _published.tier_masks
-			clearance_serial += 1
-			view.sync_farms()
+			main.sim.sync_place_chunk_index(_key_tier_bits, _published.chunk_ids, _centres, _radii,
+				_tier_masks, _published.flags, _published.chunk_key_starts, _published.chunk_keys)
+			if bool(_published.get("solid_dirty", false)):
+				clearance_serial += 1
+				view.sync_farms()
+			elif was_empty:
+				view.sync_farms()
 			harbours = _published.harbours
 			_harbour_layouts = _published.harbour_layouts
 			town_layouts = _published.town_layouts
 			layouts_serial += 1
-			if _published.has("roads_mesh"):
-				var rmesh: ArrayMesh = _published.roads_mesh
-				_far_roads.mesh = rmesh
-				_far_roads.visible = rmesh != null
-			_assign_bands(true)
+			if _published.has("roads_arrays"):
+				if was_empty or main.state.get("paused", false):
+					_pending_far_roads.clear()
+					_rebuild_far_roads(_published.roads_arrays)
+				else:
+					_pending_far_roads = _published.roads_arrays
+			_assign_bands(true, was_empty)
 			_published = {}
 			_publish_at = Time.get_ticks_msec() + PUBLISH_MS
 		main._prof("places_work", t0)
@@ -1065,25 +1113,47 @@ func _build_batch() -> void:
 	var centres := PackedVector3Array()
 	var radii := PackedFloat32Array()
 	var tier_masks := PackedInt32Array()
-	centres.resize(chunks.size())
-	radii.resize(chunks.size())
-	tier_masks.resize(chunks.size())
-	for ci in chunks.size():
+	var chunk_ids := PackedInt32Array()
+	var flags := PackedByteArray()
+	var chunk_key_starts := PackedInt32Array()
+	var chunk_keys := PackedInt32Array()
+	var nc := chunks.size()
+	centres.resize(nc)
+	radii.resize(nc)
+	tier_masks.resize(nc)
+	chunk_ids.resize(nc)
+	flags.resize(nc)
+	chunk_key_starts.resize(nc + 1)
+	var road_tbit := 1 << TIERS.keys().find("road")
+	var kbuf: Array[int] = []
+	for ci in nc:
 		var ch: Dictionary = chunks[ci]
 		var bounds: AABB = ch.bounds
 		centres[ci] = bounds.get_center()
 		radii[ci] = bounds.size.length() * 0.5
+		chunk_ids[ci] = int(ch["id"])
+		var has_rg := (ch["road_geo"][0] as PackedVector3Array).size() > 0
+		flags[ci] = (1 if bool(ch["road"]) else 0) | (2 if has_rg else 0)
+		chunk_key_starts[ci] = kbuf.size()
 		var tmask := 0
 		for k in ch["items"]:
 			tmask |= int(_tier_bit.get(k, 0))
-		if (ch["road_geo"][0] as PackedVector3Array).size() > 0:
-			tmask |= 1 << TIERS.keys().find("road")
+			if _key_to_id.has(k):
+				kbuf.append(int(_key_to_id[k]))
+		if has_rg:
+			tmask |= road_tbit
 		tier_masks[ci] = tmask
+	chunk_key_starts[nc] = kbuf.size()
+	chunk_keys.resize(kbuf.size())
+	for ki in kbuf.size():
+		chunk_keys[ki] = kbuf[ki]
 	var harbours_copy := _ports.duplicate()
 	var harbour_layouts_copy := _port_layouts.duplicate()
 	var merged_town_layouts := _build_town_layouts(_village_layouts, harbour_layouts_copy)
 	_published = {"chunks": chunks, "centres": centres, "radii": radii, "tier_masks": tier_masks,
-		"harbours": harbours_copy, "harbour_layouts": harbour_layouts_copy, "town_layouts": merged_town_layouts}
+		"chunk_ids": chunk_ids, "flags": flags, "chunk_key_starts": chunk_key_starts, "chunk_keys": chunk_keys,
+		"harbours": harbours_copy, "harbour_layouts": harbour_layouts_copy, "town_layouts": merged_town_layouts,
+		"solid_dirty": _solid_dirty}
 	if _solid_dirty and _solids != null:
 		var boxes := _solids.export_boxes()
 		_ctx.sim.sync_solid_clearance(clearance_serial + 1, 6.0 / _planet_km, boxes[0], boxes[1])
@@ -1092,13 +1162,7 @@ func _build_batch() -> void:
 		_far_roads_dirty = false
 		var boxes := _road_solids.export_boxes()
 		_ctx.sim.sync_road_clearance(clearance_serial + 1, 6.0 / _planet_km, boxes[0], boxes[1])
-		var road_arrays: Array = _ctx.sim.build_far_road_mesh(_planet_km)
-		if road_arrays.is_empty():
-			_published["roads_mesh"] = null
-		else:
-			var rmesh := ArrayMesh.new()
-			rmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, road_arrays)
-			_published["roads_mesh"] = rmesh
+		_published["roads_arrays"] = _ctx.sim.build_far_road_mesh(_planet_km)
 
 
 # A chunk: what it holds, where (its distance picks its band), and a serial that names it.
@@ -3064,8 +3128,8 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 	return true
 
 
-const ROAD_FIT_M := 0.6             # a road piece may stand this far (m) off the drawn ground along its length
-const ROAD_FIT_MIN_M := 12.0        # and is not cut shorter than this
+const ROAD_FIT_M := 0.25            # a road piece may stand this far (m) off the drawn ground along its length
+const ROAD_FIT_MIN_M := 10.0        # and is not cut shorter than this
 
 # A road piece is straight between its two ends, both on the ground; the sampled route can be
 # kilometres between points and the drawn ground (exaggerated, and bent along each terrain tile's
@@ -3203,8 +3267,9 @@ func _append_road_ribbon(chunk: Dictionary, pts_in: PackedVector3Array, half_m: 
 		sample_dirs[k * 3 + 1] = up
 		sample_dirs[k * 3 + 2] = (up + side).normalized()
 	var known: Array = _ctx.known
-	var ground: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], sample_dirs, _ctx.exag, true)
-	if ground.size() != sample_dirs.size():
+	var samples: Array = _ctx.sim.land_samples(known[0], known[1], sample_dirs, _ctx.exag)
+	var radii: PackedFloat64Array = samples[2]
+	if radii.size() != sample_dirs.size():
 		return
 	var geo: Array = chunk["road_geo"]
 	var verts: PackedVector3Array = geo[0]
@@ -3212,7 +3277,11 @@ func _append_road_ribbon(chunk: Dictionary, pts_in: PackedVector3Array, half_m: 
 	var uvs: PackedVector2Array = geo[2]
 	var cols: PackedColorArray = geo[3]
 	var bounds: AABB = chunk["bounds"]
-	var edge_lift := (0.02 if paved else 0.015) * unit
+	var centre: Vector3 = chunk["centre"]
+	var cx := float(centre.x)
+	var cy := float(centre.y)
+	var cz := float(centre.z)
+	var edge_lift := (0.025 if paved else 0.02) * unit
 	var crown_lift := (0.06 if paved else 0.045) * unit
 	var pval := 1.0 if paved else 0.0
 	var base := verts.size()
@@ -3221,17 +3290,28 @@ func _append_road_ribbon(chunk: Dictionary, pts_in: PackedVector3Array, half_m: 
 	norms.resize(base + add_count)
 	uvs.resize(base + add_count)
 	cols.resize(base + add_count)
+	var local_pts := PackedVector3Array()
+	local_pts.resize(m * 3)
+	for k in m:
+		for s_i in 3:
+			var si := k * 3 + s_i
+			var sd := sample_dirs[si]
+			var lift := crown_lift if s_i == 1 else edge_lift
+			var r := radii[si] + lift
+			var lp := Vector3(float(sd.x) * r - cx, float(sd.y) * r - cy, float(sd.z) * r - cz)
+			local_pts[si] = lp
+			if s_i != 1:
+				bounds = bounds.expand(lp + centre)
 	var idx := base
 	for k in m - 1:
 		var u0 := dirs[k]
 		var u1 := dirs[k + 1]
-		var l0 := ground[k * 3] + u0 * edge_lift
-		var c0 := ground[k * 3 + 1] + u0 * crown_lift
-		var r0 := ground[k * 3 + 2] + u0 * edge_lift
-		var l1 := ground[(k + 1) * 3] + u1 * edge_lift
-		var c1 := ground[(k + 1) * 3 + 1] + u1 * crown_lift
-		var r1 := ground[(k + 1) * 3 + 2] + u1 * edge_lift
-		bounds = bounds.expand(l0).expand(r0).expand(l1).expand(r1)
+		var l0 := local_pts[k * 3]
+		var c0 := local_pts[k * 3 + 1]
+		var r0 := local_pts[k * 3 + 2]
+		var l1 := local_pts[(k + 1) * 3]
+		var c1 := local_pts[(k + 1) * 3 + 1]
+		var r1 := local_pts[(k + 1) * 3 + 2]
 		var f0 := 0.0 if (cap_start and k == 0) else 1.0
 		var f1 := 0.0 if (cap_end and k + 1 == m - 1) else 1.0
 		var col0 := Color(pval, f0, half_m, opacity)
@@ -3386,18 +3466,20 @@ func _process(_delta: float) -> void:
 		# Join every mesh again about a draw anchor near the camera.
 		_draw_at = origin
 		_mk_sig.clear()
-		for mk in _mmi:
-			if not _pending_set.has(mk):
-				_pending_set[mk] = true
-				_pending.append(mk)
+		_near_roads_sig = ""
+		_near_road_sigs.fill("")
+		_pending_near_road_buckets.clear()
+		main.sim.reset_place_band_sigs(false)
+		if not _chunks.is_empty():
+			_assign_bands(true, false)
 	if not _chunks.is_empty():
 		var t0 := Time.get_ticks_usec()
 		var now := Time.get_ticks_msec()
-		if now - _scan_ms >= 100:
+		if now - _scan_ms >= 150:
 			_scan_ms = now
 			_assign_bands(false)
 		main._prof("places", t0)
-	if not _pending.is_empty():
+	if not _pending.is_empty() or not _pending_far_roads.is_empty() or not _pending_near_road_buckets.is_empty():
 		_upload()
 
 
@@ -3415,35 +3497,93 @@ func set_lighting(sun: Vector3, day_night: float, night_lvl := 0.03) -> void:
 			(mat as ShaderMaterial).set_shader_parameter("night_level", night_lvl)
 
 
-func _rebuild_near_roads(mid_list: Array) -> void:
-	if _near_roads == null:
+func _rebuild_near_road_bucket(bi: int, indices: PackedInt32Array, sig: String) -> void:
+	if bi < 0 or bi >= _near_road_buckets.size():
 		return
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	var cols := PackedColorArray()
-	for entry: Array in mid_list:
-		var geo: Array = entry[0]["road_geo"]
-		if (geo[0] as PackedVector3Array).is_empty():
+	var node: MeshInstance3D = _near_road_buckets[bi]
+	if sig == _near_road_sigs[bi]:
+		return
+	_near_road_sigs[bi] = sig
+	var nr := indices.size()
+	if nr == 0:
+		node.mesh = null
+		node.visible = false
+		return
+	var geos: Array = []
+	var offsets := PackedVector3Array()
+	geos.resize(nr)
+	offsets.resize(nr)
+	var valid := 0
+	var nc := _chunks.size()
+	var box := AABB()
+	var has_box := false
+	for i in nr:
+		var ci := indices[i]
+		if ci < 0 or ci >= nc:
 			continue
-		verts.append_array(geo[0])
-		norms.append_array(geo[1])
-		uvs.append_array(geo[2])
-		cols.append_array(geo[3])
-	if verts.is_empty():
-		_near_roads.mesh = null
-		_near_roads.visible = false
+		var ch: Dictionary = _chunks[ci]
+		geos[valid] = ch["road_geo"]
+		offsets[valid] = (ch["centre"] as Vector3) - _draw_at
+		var cb: AABB = ch["bounds"]
+		if has_box:
+			box = box.merge(cb)
+		else:
+			box = cb
+			has_box = true
+		valid += 1
+	if valid == 0:
+		node.mesh = null
+		node.visible = false
 		return
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = norms
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	arrays[Mesh.ARRAY_COLOR] = cols
+	if valid < nr:
+		geos.resize(valid)
+		offsets.resize(valid)
+	var arrays: Array = SimCore.merge_road_meshes(geos, offsets)
+	if arrays.is_empty():
+		node.mesh = null
+		node.visible = false
+		return
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_near_roads.mesh = mesh
-	_near_roads.visible = true
+	node.position = _draw_at
+	node.mesh = mesh
+	if has_box:
+		box.position -= _draw_at
+		node.custom_aabb = box.grow(0.005)
+	node.visible = true
+
+
+func _queue_near_roads(road_indices: PackedInt32Array, immediate: bool) -> void:
+	if _near_roads == null:
+		return
+	var buckets: Array = []
+	buckets.resize(NEAR_ROAD_BUCKETS)
+	for bi in NEAR_ROAD_BUCKETS:
+		buckets[bi] = []
+	var nc := _chunks.size()
+	for i in road_indices.size():
+		var ci := road_indices[i]
+		if ci < 0 or ci >= nc:
+			continue
+		var c: Vector3 = _chunks[ci]["centre"]
+		var bi := (int(floor((c.x + 2.0) * 64.0)) & 3) | ((int(floor((c.y + 2.0) * 64.0)) & 3) << 2)
+		(buckets[bi] as Array).append(ci)
+	_pending_near_road_buckets.clear()
+	for bi in NEAR_ROAD_BUCKETS:
+		var list: Array = buckets[bi]
+		var nr := list.size()
+		var h: int = 0
+		for j in nr:
+			var cid: int = int(_chunks[int(list[j])]["id"])
+			h = cid * 1000003 if j == 0 else h * 31 + cid
+		var sig := "%d:%d:%.4f,%.4f,%.4f" % [h, nr, _draw_at.x, _draw_at.y, _draw_at.z]
+		if sig == _near_road_sigs[bi]:
+			continue
+		var arr := PackedInt32Array(list)
+		if immediate:
+			_rebuild_near_road_bucket(bi, arr, sig)
+		else:
+			_pending_near_road_buckets.append([bi, arr, sig])
 
 
 func _rebuild_far_roads(arrays: Array) -> void:
@@ -3457,9 +3597,9 @@ func _rebuild_far_roads(arrays: Array) -> void:
 	_far_roads.visible = true
 
 
-# Keep layout and bounds in memory. Upload only chunks around the view,
-# using the existing near-distance hysteresis for the more detailed meshes.
-func _assign_bands(force: bool) -> void:
+# Keep layout and bounds in memory. Frustum culling, tier hysteresis, bucket grouping,
+# and dirty-key signature detection all run in C++ (SimCore.assign_place_bands).
+func _assign_bands(force: bool, initial := false) -> void:
 	var cam: Camera3D = main.rig.camera
 	if cam == null:
 		return
@@ -3474,89 +3614,81 @@ func _assign_bands(force: bool) -> void:
 	_scan_eye = cp
 	_scan_forward = fwd
 	_scan_planes = planes
-	var mid := {}
-	var near := {}
-	var mid_list: Array = []
-	var near_list: Array = []
-	var min_town_d := INF
-	var min_road_d := INF
-	# Use the nearest possible point of each chunk, plus padding for movement
-	# between scans. Skip only tiers fully beyond their shader's far blend.
+	var near_road_lim := ROAD_HANDOFF_MAX_KM * rs + 45.0
+	var tier_vals := TIERS.values()
+	var n_tiers := tier_vals.size()
 	var limits := PackedFloat32Array()
-	for spec in TIERS.values():
-		limits.append((float(spec[1]) + float(spec[3])) * rs + 45.0)
-	var visible_chunks := SimCore.filter_place_chunks(planes, cp, CameraCull.TURN_MARGIN, _centres, _radii, _tier_masks, limits, _planet_km)
-	var indices: PackedInt32Array = visible_chunks[0]
-	var masks: PackedInt32Array = visible_chunks[1]
-	var distances: PackedFloat32Array = visible_chunks[2]
-	for i in indices.size():
-		var ch: Dictionary = _chunks[indices[i]]
-		var id: int = ch.id
-		var mask: int = masks[i]
-		var d: float = distances[i]
-		mid[id] = mask
-		mid_list.append([ch, mask])
-		var is_road: bool = ch["road"]
-		if is_road:
-			min_road_d = minf(min_road_d, d)
-		else:
-			min_town_d = minf(min_town_d, d)
-		var edge: float = (ROAD_EDGE_KM if is_road else NEAR_EDGE_KM) * rs
-		if d < edge * (NEAR_OUT if _near.has(id) else NEAR_IN):
-			near[id] = mask
-			near_list.append([ch, mask])
-	_min_town_d = min_town_d
-	_min_road_d = min_road_d
+	var lod0_in_lim := PackedFloat32Array()
+	var lod0_out_lim := PackedFloat32Array()
+	var lod1_min_lim := PackedFloat32Array()
+	limits.resize(n_tiers)
+	lod0_in_lim.resize(n_tiers)
+	lod0_out_lim.resize(n_tiers)
+	lod1_min_lim.resize(n_tiers)
+	for ti in n_tiers:
+		var spec: Array = tier_vals[ti]
+		var d0 := float(spec[0]) * rs
+		var d1 := float(spec[1]) * rs
+		var b0 := float(spec[2]) * rs
+		var b1 := float(spec[3]) * rs
+		limits[ti] = d1 + b1 + 45.0
+		lod0_in_lim[ti] = (d0 + b0) * NEAR_IN + 35.0
+		lod0_out_lim[ti] = (d0 + b0) * NEAR_OUT + 45.0
+		lod1_min_lim[ti] = maxf(0.0, d0 - b0 - 45.0)
+	var res: Dictionary = main.sim.assign_place_bands(planes, cp, CameraCull.TURN_MARGIN, _planet_km,
+		limits, lod0_in_lim, lod0_out_lim, lod1_min_lim, near_road_lim, force, initial)
+	_min_town_d = float(res.get("min_town_d", INF))
+	_min_road_d = float(res.get("min_road_d", INF))
 	_update_tier_visibility(rs)
-	var mid_changed := force or mid != _mid
-	var near_changed := force or near != _near
+	var mid_changed: bool = bool(res.get("mid_changed", false))
+	var near_changed: bool = bool(res.get("near_changed", false))
 	if not mid_changed and not near_changed:
 		return
-	_mid = mid
-	_near = near
-	if mid_changed:
-		_by_key = _batches_from_list(mid_list)
-		_rebuild_near_roads(mid_list)
-	if near_changed:
-		_near_by_key = _batches_from_list(near_list)
-	if force:
+	if initial:
 		_initial_upload = true
 		_pending.clear()
 		_pending_set.clear()
-	for mk in _mmi:
-		var is_lod0 := (mk as String).ends_with("LOD0")
-		if not (near_changed if is_lod0 else mid_changed):
-			continue
-		var k := (mk as String).substr(0, (mk as String).length() - 5)
-		var by: Dictionary = _near_by_key if is_lod0 else _by_key
-		if not by.has(k) and _mk_sig.get(mk, "-") == _empty_sig:
-			continue
-		if not _pending_set.has(mk):
-			_pending_set[mk] = true
-			_pending.append(mk)
-
-
-func _batches_from_list(entries: Array) -> Dictionary:
-	var batches := {}
-	for entry in entries:
-		var ch: Dictionary = entry[0]
-		var mask: int = entry[1]
-		for k in ch["items"]:
-			if (mask & int(_tier_bit[k])) == 0:
-				continue
-			if not batches.has(k):
-				batches[k] = []
-			(batches[k] as Array).append(ch)
-	return batches
+	if mid_changed:
+		var mid_ids: PackedInt32Array = res.get("mid_ids", PackedInt32Array())
+		_mid.clear()
+		for id in mid_ids:
+			_mid[id] = true
+		var ridx: PackedInt32Array = res.get("road_indices", PackedInt32Array())
+		_queue_near_roads(ridx, initial or bool(main.state.get("paused", false)))
+		var dmk: PackedInt32Array = res.get("dirty_mid_keys", PackedInt32Array())
+		var dmc: Array = res.get("dirty_mid_chunks", [])
+		for i in dmk.size():
+			var kid: int = dmk[i]
+			var k: String = _id_to_key[kid]
+			_by_key[k] = dmc[i]
+			var mk: String = _id_to_lod1_mk[kid]
+			if _mmi.has(mk) and not _pending_set.has(mk):
+				_pending_set[mk] = true
+				_pending.append(mk)
+	if near_changed:
+		var near_ids: PackedInt32Array = res.get("near_ids", PackedInt32Array())
+		_near.clear()
+		for id in near_ids:
+			_near[id] = true
+		var dnk: PackedInt32Array = res.get("dirty_near_keys", PackedInt32Array())
+		var dnc: Array = res.get("dirty_near_chunks", [])
+		for i in dnk.size():
+			var kid: int = dnk[i]
+			var k: String = _id_to_key[kid]
+			_near_by_key[k] = dnc[i]
+			var mk: String = _id_to_lod0_mk[kid]
+			if _mmi.has(mk) and not _pending_set.has(mk):
+				_pending_set[mk] = true
+				_pending.append(mk)
 
 
 func _tier_max_km(tier: String, rs: float) -> float:
 	if tier == "prop_fine":
-		return (185.0 + 30.0 + 25.0) * rs
+		return (500.0 + 30.0 + 25.0) * rs
 	if tier == "prop_mid":
-		return (270.0 + 40.0 + 25.0) * rs
+		return (620.0 + 40.0 + 25.0) * rs
 	if tier == "road":
-		return (275.0 + 45.0 + 35.0) * rs
+		return (600.0 + 45.0 + 35.0) * rs
 	return 1e9
 
 
@@ -3584,34 +3716,56 @@ func _update_tier_visibility(rs: float) -> void:
 # Uploads the pending buffers smoothly (capped by key count & budget during motion).
 func _upload() -> void:
 	var t0 := Time.get_ticks_usec()
+	if not _pending_far_roads.is_empty():
+		var far_arr := _pending_far_roads
+		_pending_far_roads = []
+		_rebuild_far_roads(far_arr)
+		if not _initial_upload:
+			main._prof("places_upload", t0)
+			return
+	if not _pending_near_road_buckets.is_empty():
+		var entry: Array = _pending_near_road_buckets.pop_front()
+		_rebuild_near_road_bucket(int(entry[0]), entry[1], String(entry[2]))
+		if not _initial_upload:
+			main._prof("places_upload", t0)
+			return
 	var budget := UPLOAD_US_INIT if _initial_upload else UPLOAD_US
 	var max_items := 999 if _initial_upload else 2
 	var uploaded := 0
 	var rs := GraphicsQuality.range_scale()
+	var empty_idx := PackedInt32Array()
 	while not _pending.is_empty() and uploaded < max_items and (uploaded == 0 or Time.get_ticks_usec() - t0 < budget):
 		var mk: String = _pending.pop_front()
 		_pending_set.erase(mk)
 		var k := mk.substr(0, mk.length() - 5)
 		var by: Dictionary = _near_by_key if mk.ends_with("LOD0") else _by_key
-		if _fill(mk, by.get(k, []), rs):
+		if _fill(mk, by.get(k, empty_idx), rs):
 			uploaded += 1
 	if _pending.is_empty():
 		_initial_upload = false
 	main._prof("places_upload", t0)
 
 
-# Fills one mesh's buffer from chunks (unless it already holds just those). Returns true if GPU buffer changed.
-func _fill(mk: String, chunks: Array, rs := -1.0) -> bool:
+# Fills one mesh's buffer from chunk indices (unless it already holds just those). Returns true if GPU buffer changed.
+func _fill(mk: String, chunk_indices: PackedInt32Array, rs := -1.0) -> bool:
 	var inst := _mmi[mk] as MultiMeshInstance3D
 	var mm := inst.multimesh
 	var k := mk.substr(0, mk.length() - 5)
+	var n := chunk_indices.size()
+	var nc := _chunks.size()
 	var sig := _empty_sig
-	if not chunks.is_empty():
-		var ids := PackedInt32Array()
-		ids.resize(chunks.size())
-		for i in chunks.size():
-			ids[i] = chunks[i]["id"]
-		sig = str(hash(ids)) + ":" + str(ids.size())
+	if n > 0:
+		var h: int = 0
+		var valid := 0
+		for i in n:
+			var ci := chunk_indices[i]
+			if ci < 0 or ci >= nc:
+				continue
+			var cid: int = int(_chunks[ci]["id"])
+			h = cid * 1000003 if valid == 0 else h * 31 + cid
+			valid += 1
+		if valid > 0:
+			sig = "%d:%d" % [h, valid]
 	if sig == _mk_sig.get(mk, "-"):
 		return false
 	_mk_sig[mk] = sig
@@ -3619,8 +3773,15 @@ func _fill(mk: String, chunks: Array, rs := -1.0) -> bool:
 	var offsets := PackedVector3Array()
 	var box := AABB()
 	var has_box := false
-	for ch in chunks:
-		bufs.append((ch["items"] as Dictionary)[k])
+	for i in n:
+		var ci := chunk_indices[i]
+		if ci < 0 or ci >= nc:
+			continue
+		var ch: Dictionary = _chunks[ci]
+		var items: Dictionary = ch["items"]
+		if not items.has(k):
+			continue
+		bufs.append(items[k])
 		# Both float32 and near each other: the difference is exact.
 		offsets.append((ch["centre"] as Vector3) - _draw_at)
 		var cb: AABB = ch["bounds"]
@@ -3641,10 +3802,21 @@ func _fill(mk: String, chunks: Array, rs := -1.0) -> bool:
 	return true
 
 
+func set_shadow_altitude(altitude: float) -> void:
+	var want := altitude < 0.035 and GraphicsQuality.level() == GraphicsQuality.HIGH
+	if want == _shadows_low_alt:
+		return
+	_shadows_low_alt = want
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for inst in _shadow_lod0_nodes:
+		inst.cast_shadow = mode
+
+
 # Each node's distance band in world units (lod_near, lod_far, foliage_blend, fade_out).
 func _set_ranges() -> void:
 	var rs := GraphicsQuality.range_scale()
 	_ranges_key = "%.1f|%.2f" % [_planet_km, rs]
+	_shadow_lod0_nodes.clear()
 	for mk in _mmi:
 		var key := String(mk)
 		var item_key := key.substr(0, key.length() - 5)
@@ -3656,12 +3828,14 @@ func _set_ranges() -> void:
 		var b1 := float(spec[3]) * rs
 		var fo := float(spec[4]) * rs
 		var inst: MultiMeshInstance3D = _mmi[mk]
-		# Only close architecture casts on High. Keep crowds, fields, distant
+		# Only close architecture casts on High at close altitude. Keep crowds, fields, distant
 		# buffers and small props out of the shadow passes.
 		var building := item_key.begins_with("tree_") or item_key.get_slice("/", 0) in ["quarters", "commons", "hall", "hut", "seats", "town_house", "granary", "warehouse"]
 		var detailed := lod0 and building and GraphicsQuality.level() == GraphicsQuality.HIGH
+		if detailed:
+			_shadow_lod0_nodes.append(inst)
 		inst.lod_bias = 4.0 if detailed else 1.0
-		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if detailed else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (detailed and _shadows_low_alt) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		inst.set_instance_shader_parameter("lod_near", 0.0 if lod0 else d0 / _planet_km)
 		inst.set_instance_shader_parameter("lod_far", (d0 if lod0 else d1) / _planet_km)
 		inst.set_instance_shader_parameter("foliage_blend", Vector2(0.0 if lod0 else b0, b0 if lod0 else b1) / _planet_km)

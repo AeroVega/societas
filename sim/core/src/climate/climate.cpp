@@ -1497,7 +1497,8 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                     out.biome[f] = static_cast<uint8_t>(
                         classify_biome(false, out.annual_temperature_c[f], out.annual_precipitation_mm[f], ice));
                     out.cloud[f] = static_cast<float>(cl);
-                    const float steam_val = static_cast<float>(steam_from_sea(t) * (1.0 - std::clamp(ice, 0.0, 1.0)));
+                    const float steam_val =
+                        t > 32.0 ? static_cast<float>(steam_from_sea(t) * (1.0 - std::clamp(ice, 0.0, 1.0))) : 0.0f;
                     out.steam[f] = steam_val;
                     if (steam_val >= 0.5f / 255.0f) chunk_steam = true;
                     out.temperature_c[f] = static_cast<float>(t);
@@ -1516,11 +1517,12 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
         float t_land, t_ocean, annual_t_land, annual_t_ocean, precip, annual_precip, ice_ocean;
         float wind_u, wind_v, upslope, swing_land, swing_ocean, cloud;
         float current_u, current_v, current_wm2, year_u, year_v;
-        double year_upslope;
+        float year_upslope;
     };
-    std::vector<CoarseFullCell> cf(nc);
+    thread_local std::vector<CoarseFullCell> cf;
+    if (static_cast<int>(cf.size()) != nc) cf.resize(nc);
     for (int c = 0; c < nc; ++c) {
-        const double yu = year_u[c], yv = year_v[c];
+        const float yu = year_u[c], yv = year_v[c];
         cf[c] = {t_land_[c],
                  t_ocean_[c],
                  annual_t_land_[c],
@@ -1537,99 +1539,106 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                  current_u_[c],
                  current_v_[c],
                  current_wm2_[c],
-                 year_u[c],
-                 year_v[c],
-                 (yu * grad_e_[c] + yv * grad_n_[c]) * 1e-3};
+                 yu,
+                 yv,
+                 (yu * grad_e_[c] + yv * grad_n_[c]) * 1e-3f};
     }
+    const float lapse_f = static_cast<float>(lapse);
+    const float ocean_f = static_cast<float>(ocean_level);
+    const float days_f = static_cast<float>(kDaysPerYear);
+    const CoarseFullCell *cf_data = cf.data();
     parallel_for(nf, threads, [&](int b, int e) {
         bool chunk_steam = false;
         for (int f = b; f < e; ++f) {
-            const double h = elev[f] - ocean_level;
+            const float h = elev[f] - ocean_f;
             const int c0 = mapping_.interp_cell(f, 0);
             const int c1 = mapping_.interp_cell(f, 1);
             const int c2 = mapping_.interp_cell(f, 2);
-            const double w0 = mapping_.interp_weight(f, 0);
-            const double w1 = mapping_.interp_weight(f, 1);
-            const double w2 = mapping_.interp_weight(f, 2);
-            const CoarseFullCell &s0 = cf[c0], &s1 = cf[c1], &s2 = cf[c2];
-            if (h > 0.0) {
-                const double t = (w0 * s0.t_land + w1 * s1.t_land + w2 * s2.t_land) - lapse * h;
-                const double ta = (w0 * s0.annual_t_land + w1 * s1.annual_t_land + w2 * s2.annual_t_land) - lapse * h;
-                double p = w0 * s0.precip + w1 * s1.precip + w2 * s2.precip;
-                double pa = w0 * s0.annual_precip + w1 * s1.annual_precip + w2 * s2.annual_precip;
-                const double u = w0 * s0.wind_u + w1 * s1.wind_u + w2 * s2.wind_u;
-                const double v = w0 * s0.wind_v + w1 * s1.wind_v + w2 * s2.wind_v;
-                const double up_c = w0 * s0.upslope + w1 * s1.upslope + w2 * s2.upslope;
-                const double sw = w0 * s0.swing_land + w1 * s1.swing_land + w2 * s2.swing_land;
-                const double cl = w0 * s0.cloud + w1 * s1.cloud + w2 * s2.cloud;
-                const double yu = w0 * s0.year_u + w1 * s1.year_u + w2 * s2.year_u;
-                const double yv = w0 * s0.year_v + w1 * s1.year_v + w2 * s2.year_v;
-                const double yup_c = w0 * s0.year_upslope + w1 * s1.year_upslope + w2 * s2.year_upslope;
-                const double up_f = (u * fine_grad_e_[f] + v * fine_grad_n_[f]) * 1e-3;
-                const double oro = std::clamp(1.0 + 6.0 * (up_f - up_c), 0.35, 2.5);
-                const double oro_year = orographic_factor(f, yu, yv, yup_c);
-                const double wet = std::clamp(0.25 + pa / 1.2, 0.0, 1.0);
-                double ice = seasonal_mean_ramp(0.5, 6.0, t, sw) * wet;
-                double season = 0.0;
-                if (ta < -10.0) {
-                    ice = 1.0;
+            const float w0 = mapping_.interp_weight(f, 0);
+            const float w1 = mapping_.interp_weight(f, 1);
+            const float w2 = mapping_.interp_weight(f, 2);
+            const CoarseFullCell &s0 = cf_data[c0], &s1 = cf_data[c1], &s2 = cf_data[c2];
+            if (h > 0.0f) {
+                const float t = (w0 * s0.t_land + w1 * s1.t_land + w2 * s2.t_land) - lapse_f * h;
+                const float ta = (w0 * s0.annual_t_land + w1 * s1.annual_t_land + w2 * s2.annual_t_land) - lapse_f * h;
+                float p = w0 * s0.precip + w1 * s1.precip + w2 * s2.precip;
+                float pa = w0 * s0.annual_precip + w1 * s1.annual_precip + w2 * s2.annual_precip;
+                const float u = w0 * s0.wind_u + w1 * s1.wind_u + w2 * s2.wind_u;
+                const float v = w0 * s0.wind_v + w1 * s1.wind_v + w2 * s2.wind_v;
+                const float up_c = w0 * s0.upslope + w1 * s1.upslope + w2 * s2.upslope;
+                const float sw = w0 * s0.swing_land + w1 * s1.swing_land + w2 * s2.swing_land;
+                const float cl = w0 * s0.cloud + w1 * s1.cloud + w2 * s2.cloud;
+                const float yu = w0 * s0.year_u + w1 * s1.year_u + w2 * s2.year_u;
+                const float yv = w0 * s0.year_v + w1 * s1.year_v + w2 * s2.year_v;
+                const float yup_c = w0 * s0.year_upslope + w1 * s1.year_upslope + w2 * s2.year_upslope;
+                const float up_f = (u * fine_grad_e_[f] + v * fine_grad_n_[f]) * 1e-3f;
+                const float oro = std::clamp(1.0f + 6.0f * (up_f - up_c), 0.35f, 2.5f);
+                const float yup_f = (yu * fine_grad_e_[f] + yv * fine_grad_n_[f]) * 1e-3f;
+                const float oro_year = std::clamp(1.0f + 6.0f * (yup_f - yup_c), 0.35f, 2.5f);
+                const float wet = std::clamp(0.25f + pa / 1.2f, 0.0f, 1.0f);
+                float ice = static_cast<float>(seasonal_mean_ramp(0.5, 6.0, t, sw)) * wet;
+                float season = 0.0f;
+                if (ta < -10.0f) {
+                    ice = 1.0f;
                 } else if (annual_) {
-                    const double winter = std::clamp((0.5 - (t - std::fabs(sw))) / 6.0, 0.0, 1.0) * wet;
-                    const double summer = std::clamp((0.5 - (t + std::fabs(sw))) / 6.0, 0.0, 1.0) * wet;
-                    season = 0.5 * (winter - summer);
+                    const float asw = std::fabs(sw);
+                    const float winter = std::clamp((0.5f - (t - asw)) / 6.0f, 0.0f, 1.0f) * wet;
+                    const float summer = std::clamp((0.5f - (t + asw)) / 6.0f, 0.0f, 1.0f) * wet;
+                    season = 0.5f * (winter - summer);
                 }
-                out.cloud[f] = static_cast<float>(cl);
+                out.cloud[f] = cl;
                 out.current_east[f] = 0.0f;
                 out.current_north[f] = 0.0f;
-                out.ice_season[f] = static_cast<float>(season);
+                out.ice_season[f] = season;
                 out.steam[f] = 0.0f;
                 out.current_heat[f] = 0.0f;
-                p *= oro * kDaysPerYear;
-                pa *= oro_year * kDaysPerYear;
-                out.temperature_c[f] = static_cast<float>(t);
-                out.annual_temperature_c[f] = static_cast<float>(ta);
-                out.precipitation_mm_yr[f] = static_cast<float>(p);
-                out.annual_precipitation_mm[f] = static_cast<float>(pa);
-                out.ice[f] = static_cast<float>(ice);
-                out.wind_east[f] = static_cast<float>(u);
-                out.wind_north[f] = static_cast<float>(v);
-                out.biome[f] = static_cast<uint8_t>(classify_biome(true, ta, pa, ta < -10.0 ? 1.0 : 0.0));
+                p *= oro * days_f;
+                pa *= oro_year * days_f;
+                out.temperature_c[f] = t;
+                out.annual_temperature_c[f] = ta;
+                out.precipitation_mm_yr[f] = p;
+                out.annual_precipitation_mm[f] = pa;
+                out.ice[f] = ice;
+                out.wind_east[f] = u;
+                out.wind_north[f] = v;
+                out.biome[f] = static_cast<uint8_t>(classify_biome(true, ta, pa, ta < -10.0f ? 1.0 : 0.0));
             } else {
-                const double t = w0 * s0.t_ocean + w1 * s1.t_ocean + w2 * s2.t_ocean;
-                const double ta = w0 * s0.annual_t_ocean + w1 * s1.annual_t_ocean + w2 * s2.annual_t_ocean;
-                double p = w0 * s0.precip + w1 * s1.precip + w2 * s2.precip;
-                double pa = w0 * s0.annual_precip + w1 * s1.annual_precip + w2 * s2.annual_precip;
-                const double ice = w0 * s0.ice_ocean + w1 * s1.ice_ocean + w2 * s2.ice_ocean;
-                const double u = w0 * s0.wind_u + w1 * s1.wind_u + w2 * s2.wind_u;
-                const double v = w0 * s0.wind_v + w1 * s1.wind_v + w2 * s2.wind_v;
-                const double cl = w0 * s0.cloud + w1 * s1.cloud + w2 * s2.cloud;
-                const double cu = w0 * s0.current_u + w1 * s1.current_u + w2 * s2.current_u;
-                const double cv = w0 * s0.current_v + w1 * s1.current_v + w2 * s2.current_v;
-                const double heat = w0 * s0.current_wm2 + w1 * s1.current_wm2 + w2 * s2.current_wm2;
-                double season = 0.0;
+                const float t = w0 * s0.t_ocean + w1 * s1.t_ocean + w2 * s2.t_ocean;
+                const float ta = w0 * s0.annual_t_ocean + w1 * s1.annual_t_ocean + w2 * s2.annual_t_ocean;
+                float p = w0 * s0.precip + w1 * s1.precip + w2 * s2.precip;
+                float pa = w0 * s0.annual_precip + w1 * s1.annual_precip + w2 * s2.annual_precip;
+                const float ice = w0 * s0.ice_ocean + w1 * s1.ice_ocean + w2 * s2.ice_ocean;
+                const float u = w0 * s0.wind_u + w1 * s1.wind_u + w2 * s2.wind_u;
+                const float v = w0 * s0.wind_v + w1 * s1.wind_v + w2 * s2.wind_v;
+                const float cl = w0 * s0.cloud + w1 * s1.cloud + w2 * s2.cloud;
+                const float cu = w0 * s0.current_u + w1 * s1.current_u + w2 * s2.current_u;
+                const float cv = w0 * s0.current_v + w1 * s1.current_v + w2 * s2.current_v;
+                const float heat = w0 * s0.current_wm2 + w1 * s1.current_wm2 + w2 * s2.current_wm2;
+                float season = 0.0f;
                 if (annual_) {
-                    const double sw_o = w0 * s0.swing_ocean + w1 * s1.swing_ocean + w2 * s2.swing_ocean;
-                    const double winter = std::clamp((-1.0 - (t - std::fabs(sw_o))) / 8.0, 0.0, 1.0);
-                    const double summer = std::clamp((-1.0 - (t + std::fabs(sw_o))) / 8.0, 0.0, 1.0);
-                    season = 0.5 * (winter - summer);
+                    const float asw = std::fabs(w0 * s0.swing_ocean + w1 * s1.swing_ocean + w2 * s2.swing_ocean);
+                    const float winter = std::clamp((-1.0f - (t - asw)) / 8.0f, 0.0f, 1.0f);
+                    const float summer = std::clamp((-1.0f - (t + asw)) / 8.0f, 0.0f, 1.0f);
+                    season = 0.5f * (winter - summer);
                 }
-                out.cloud[f] = static_cast<float>(cl);
-                out.current_east[f] = static_cast<float>(cu);
-                out.current_north[f] = static_cast<float>(cv);
-                out.ice_season[f] = static_cast<float>(season);
-                const float steam_val = static_cast<float>(steam_from_sea(t) * (1.0 - std::clamp(ice, 0.0, 1.0)));
+                out.cloud[f] = cl;
+                out.current_east[f] = cu;
+                out.current_north[f] = cv;
+                out.ice_season[f] = season;
+                const float steam_val =
+                    t > 32.0f ? static_cast<float>(steam_from_sea(t) * (1.0 - std::clamp<double>(ice, 0.0, 1.0))) : 0.0f;
                 out.steam[f] = steam_val;
                 if (steam_val >= 0.5f / 255.0f) chunk_steam = true;
-                out.current_heat[f] = static_cast<float>(heat);
-                p *= kDaysPerYear;
-                pa *= kDaysPerYear;
-                out.temperature_c[f] = static_cast<float>(t);
-                out.annual_temperature_c[f] = static_cast<float>(ta);
-                out.precipitation_mm_yr[f] = static_cast<float>(p);
-                out.annual_precipitation_mm[f] = static_cast<float>(pa);
-                out.ice[f] = static_cast<float>(ice);
-                out.wind_east[f] = static_cast<float>(u);
-                out.wind_north[f] = static_cast<float>(v);
+                out.current_heat[f] = heat;
+                p *= days_f;
+                pa *= days_f;
+                out.temperature_c[f] = t;
+                out.annual_temperature_c[f] = ta;
+                out.precipitation_mm_yr[f] = p;
+                out.annual_precipitation_mm[f] = pa;
+                out.ice[f] = ice;
+                out.wind_east[f] = u;
+                out.wind_north[f] = v;
                 out.biome[f] = static_cast<uint8_t>(classify_biome(false, ta, pa, ice));
             }
         }
