@@ -171,6 +171,7 @@ func _initialize() -> void:
 	_check_structures()
 	_check_wider_world()
 	_check_otherworlds(state)
+	_check_flight_stability()
 	if _failures == 0:
 		print("PASS")
 		quit(0)
@@ -646,3 +647,58 @@ func _check_scripts_and_scenes() -> void:
 	_check(bad.is_empty() and paths.size() >= 30, "all GDScript files and scenes load cleanly (%d checked)" % paths.size())
 	for path in bad:
 		print("    failed to load: ", path)
+
+
+func _check_flight_stability() -> void:
+	# 1. PlacesView._footing accepts low-poly 4-corner buildings and rejects narrow fences/incomplete bases.
+	var places: GDScript = load("res://scripts/places_view.gd")
+	_check(places.PLINTH_MAX_GRADE > places.MAX_GRADE and places.PLINTH_MAX_GRADE >= 0.25,
+		"plinth-levelled buildings allow valley slopes steeper than MAX_GRADE")
+	var make_mesh := func(verts: PackedVector3Array) -> ArrayMesh:
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		return m
+	var box_verts := PackedVector3Array([
+		Vector3(-3, 0, -2), Vector3(3, 0, -2), Vector3(3, 0, 2),
+		Vector3(-3, 0, -2), Vector3(3, 0, 2), Vector3(-3, 0, 2),
+		Vector3(-3, 5, -2), Vector3(3, 5, -2), Vector3(0, 7, 0),
+	])
+	var foot: Array = places._footing(make_mesh.call(box_verts))
+	_check(foot.size() == 2 and (foot[0] as Rect2).size.is_equal_approx(Vector2(6, 4)) and absf(float(foot[1])) < 1e-5,
+		"low-poly 4-corner building gets a plinth footing")
+	var fence_verts := PackedVector3Array([
+		Vector3(-3, 0, -0.1), Vector3(3, 0, -0.1), Vector3(3, 0, 0.1),
+		Vector3(-3, 0, -0.1), Vector3(3, 0, 0.1), Vector3(-3, 0, 0.1),
+	])
+	_check(places._footing(make_mesh.call(fence_verts)).is_empty(),
+		"narrow fence strip does not get a plinth footing")
+	var three_corner_verts := PackedVector3Array([
+		Vector3(-3, 0, -2), Vector3(3, 0, -2), Vector3(-3, 0, 2),
+	])
+	_check(places._footing(make_mesh.call(three_corner_verts)).is_empty(),
+		"incomplete 3-corner base does not get a plinth footing")
+	# 2. RegionView.ground_stamp isolates active leaves from unrelated sibling splits in the same L6 cell.
+	var rv_script: GDScript = load("res://scripts/region_view.gd")
+	var rv = rv_script.new()
+	var leaf_a: int = rv_script.tile_key(0, 10, 4, 4)
+	var leaf_b: int = rv_script.tile_key(0, 10, 5, 4)
+	rv._l6_active[Vector3i(0, 0, 0)] = 1
+	rv._ground_leaves[leaf_a] = 111
+	rv._ground_leaves[leaf_b] = 222
+	var s_before: int = rv.ground_stamp(0, 14, 4 << 4, 4 << 4)
+	# Simulate sibling leaf_b splitting into 4 children at L11.
+	rv._ground_leaves.erase(leaf_b)
+	for cy in 2:
+		for cx in 2:
+			rv._ground_leaves[rv_script.tile_key(0, 11, 10 + cx, 8 + cy)] = 333 + cy * 2 + cx
+	var s_after: int = rv.ground_stamp(0, 14, 4 << 4, 4 << 4)
+	_check(s_before == 111 and s_after == 111,
+		"ground_stamp for a tile stays stable when an unrelated sibling splits")
+	_check(rv.ground_stamp(0, 9, 2, 2) == 0,
+		"ground_stamp returns 0 when terrain under a coarse tile has already refined finer")
+	_check(rv.ground_stamp(0, 9, 100, 100) == -1,
+		"ground_stamp returns -1 outside any active L6 cell")
+	rv.free()

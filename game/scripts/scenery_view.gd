@@ -458,7 +458,8 @@ func _step() -> void:
 		_fsig = ""
 		_fdirty = true
 	var origin: Vector3 = main.rig.world_origin
-	if origin != Vector3.ZERO and origin.distance_to(_draw_at) > REANCHOR:
+	if origin != _draw_at and (origin == Vector3.ZERO or origin.distance_to(_draw_at) > REANCHOR):
+		var big_jump := _draw_at == Vector3.ZERO or origin == Vector3.ZERO or origin.distance_to(_draw_at) > 0.05
 		_draw_at = origin
 		_bands_key = ""
 		_rb.clear()
@@ -466,6 +467,9 @@ func _step() -> void:
 		_mk_sig.clear()
 		_fsig = ""
 		_fdirty = true
+		if big_jump:
+			# Flush existing buffers to the new floating origin immediately so scenery stays locked to u_world_origin.
+			_reanchor_existing_nodes(origin)
 	var cam: Camera3D = main.rig.camera
 	if cam == null:
 		return
@@ -562,7 +566,7 @@ func _set_band_params(instance: MultiMeshInstance3D, key: String, rs: float, fin
 		near = float(fs["bands"][edge])
 		near_blend = float(fs["blend"][edge])
 	instance.set_instance_shader_parameter("foliage_range", true)
-	instance.set_instance_shader_parameter("true_range", fine)
+	instance.set_instance_shader_parameter("true_range", true)
 	instance.set_instance_shader_parameter("grow", FINE_CARD_GROW if (fine and cls == CLASS_TREE and band == 2) else 1.0)
 	instance.set_instance_shader_parameter("lod_near", near / _planet_km)
 	instance.set_instance_shader_parameter("lod_far", float(bands[band]) / _planet_km)
@@ -682,10 +686,8 @@ func _scan_fine(cam: Camera3D) -> void:
 		if mask < 0:
 			continue
 		assign[key] = bands
-		if _ftiles.has(key) and _ftiles[key].ground_mask != mask:
-			_ftiles.erase(key)
-			_fdirty = true
-		if not _pending.has(key) and not _ftiles.has(key):
+		var stale: bool = _ftiles.has(key) and _ftiles[key].ground_mask != mask
+		if not _pending.has(key) and (not _ftiles.has(key) or stale):
 			want.append([d, key])
 	want.sort_custom(func(a, b): return a[0] < b[0])
 	_fwanted = want
@@ -862,10 +864,22 @@ func _scan_step(sliced: bool) -> void:
 			return
 		var l6k: Vector3i = l6_list[i]
 		i += 1
+		var sub_keys: Array[Vector3i] = []
+		var sub_dirs := PackedVector3Array()
+		sub_keys.resize(64)
+		sub_dirs.resize(64)
+		var si := 0
 		for sy in 8:
 			for sx in 8:
-				var key := Vector3i(l6k.x, l6k.y * 8 + sx, l6k.z * 8 + sy)
-				var centre: Vector3 = _tiles[key]["centre"] if _tiles.has(key) else _tile_centre(key)
+				var skey := Vector3i(l6k.x, l6k.y * 8 + sx, l6k.z * 8 + sy)
+				sub_keys[si] = skey
+				sub_dirs[si] = _tile_centre(skey)
+				si += 1
+		var sub_where: PackedVector3Array = main.sim.surface_points(Vector3.UP, 0.0, sub_dirs, main.globe.exaggeration_now, true)
+		var use_surf := sub_where.size() == 64
+		for idx in 64:
+				var key: Vector3i = sub_keys[idx]
+				var centre: Vector3 = sub_where[idx] if use_surf else sub_dirs[idx]
 				var d := cam_pos.distance_to(centre) * _planet_km
 				if d > max_far:
 					continue
@@ -897,10 +911,9 @@ func _scan_step(sliced: bool) -> void:
 				if d - TILE_REACH >= FAR_TILE_FRAC * (float(specs[0]["bands"][2]) + float(specs[0]["blend"][2])):
 					bands |= FAR_TILE
 				assign[key] = bands
-				if _tiles.has(key) and _tiles[key].ground_mask != _ground_mask(key):
-					_tiles.erase(key)
-					_dirty = true
-				if not _pending.has(key) and not _tiles.has(key):
+				var gmask := _ground_mask(key)
+				var stale: bool = _tiles.has(key) and gmask >= 0 and _tiles[key].ground_mask != gmask
+				if not _pending.has(key) and (not _tiles.has(key) or stale):
 					want.append([d, key])
 	want.sort_custom(func(a, b): return a[0] < b[0])
 	_wanted = want
@@ -1616,8 +1629,10 @@ func _collect() -> void:
 	for key in done:
 		_pending.erase(key)
 		var t: Dictionary = done[key]
-		if t["geo"] != _geo_key or t.ground_mask != _ground_mask(key):
+		if t["geo"] != _geo_key:
 			continue
+		# Keep displaying the latest completed tile even if a sibling or stitch mask changed during sampling;
+		# the next scan will schedule a background refresh without ever leaving a bare hole.
 		_tile_serial += 1
 		t["id"] = _tile_serial
 		if (key as Vector3i).x >= FINE_BIT:
@@ -1700,6 +1715,26 @@ func _rebuild_if_changed() -> void:
 
 # Uploads the changed buffers, joining each one's parts a slice at a time: a long frame lets
 # the GPU slow its clock, and the frames after it pay for that.
+func _reanchor_existing_nodes(new_at: Vector3) -> void:
+	# Shift resident buffers so mmi.position stays exact in float32 around the new floating origin
+	# immediately on ORIGIN_DIST crossings instead of waiting for sliced rebuilds.
+	for dict in [_mmi, _fmmi]:
+		for k in dict:
+			var mmi: MultiMeshInstance3D = dict[k]
+			var mm: MultiMesh = mmi.multimesh
+			if mm == null or mm.instance_count == 0:
+				mmi.position = new_at
+				continue
+			var delta := mmi.position - new_at
+			if delta == Vector3.ZERO:
+				continue
+			mm.buffer = SimCore.offset_instances(mm.buffer, delta)
+			var box := mmi.custom_aabb
+			box.position += delta
+			mmi.custom_aabb = box
+			mmi.position = new_at
+
+
 func _upload() -> void:
 	var ts := Time.get_ticks_usec()
 	while Time.get_ticks_usec() - ts < UPLOAD_US:

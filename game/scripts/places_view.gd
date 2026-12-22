@@ -91,8 +91,9 @@ const TREE_SINK_M := 0.3            # a tree's origin below the ground, in model
 # floor at the uphill ground, PLINTH_TOP_M into it, on a plinth of packed earth that reaches PLINTH_FOOT_M
 # below the downhill ground, so the plinth is never taller than a tenth of the building is long.
 const MAX_GRADE := 0.10
+const PLINTH_MAX_GRADE := 0.28      # levelled buildings sit on a packed-earth terrace plinth, so they survive valley slopes
 const PLINTH_TOP_M := 0.05
-const PLINTH_FOOT_M := 0.3
+const PLINTH_FOOT_M := 0.35
 const PLINTH_KEY := "plinth/earth"
 # The buildings to level: a model of these families at least PLINTH_MIN_H tall whose base fills
 # PLINTH_COVER of its footprint (walls all round: not a threshing floor, a fence or a stone ring).
@@ -191,6 +192,7 @@ var clearance_serial := 0
 var _upgraded_l6_set := {}
 var _road_solids: AssetClearance
 var _solid_dirty := false
+var _last_solid_sig := ""
 var _ranges_key := ""
 var _scan_ms := 0
 var _scan_eye := Vector3.ZERO
@@ -976,9 +978,13 @@ func _work() -> void:
 			_tier_masks = _published.tier_masks
 			main.sim.sync_place_chunk_index(_key_tier_bits, _published.chunk_ids, _centres, _radii,
 				_tier_masks, _published.flags, _published.chunk_key_starts, _published.chunk_keys)
-			if bool(_published.get("solid_dirty", false)):
-				clearance_serial += 1
-				view.sync_farms()
+			if _published.has("solid_boxes"):
+				var sb: Array = _published.solid_boxes
+				var ssig := "%d:%d:%d" % [(sb[0] as PackedVector3Array).size(), hash(sb[0]), hash(sb[1])]
+				if ssig != _last_solid_sig:
+					_last_solid_sig = ssig
+					clearance_serial += 1
+					view.sync_farms()
 			elif was_empty:
 				view.sync_farms()
 			harbours = _published.harbours
@@ -1156,6 +1162,7 @@ func _build_batch() -> void:
 	if _solid_dirty and _solids != null:
 		var boxes := _solids.export_boxes()
 		_ctx.sim.sync_solid_clearance(clearance_serial + 1, 6.0 / _planet_km, boxes[0], boxes[1])
+		_published["solid_boxes"] = boxes
 		_solid_dirty = false
 	if _far_roads_dirty:
 		_far_roads_dirty = false
@@ -2867,11 +2874,14 @@ func _on_land(items: Array, slot: String) -> Array:
 			lo = minf(lo, height)
 		var model: AABB = candidate[3]
 		var tree := it.key.begins_with("tree_")
-		if not dry or hi - lo > maxf(model.size.y * it.scale * 0.55, 0.002 / _planet_km):
+		var levelled := _feet.has(it.key)
+		var max_rel := maxf(model.size.y * it.scale * (0.75 if levelled else 0.55), 0.002 / _planet_km)
+		if not dry or hi - lo > max_rel:
 			continue
-		if not tree and hi - lo > MAX_GRADE * Vector2(model.size.x, model.size.z).length() * it.scale:
+		var grade_lim := PLINTH_MAX_GRADE if levelled else MAX_GRADE
+		if not tree and hi - lo > grade_lim * Vector2(model.size.x, model.size.z).length() * it.scale:
 			continue
-		if not tree and not _feet.has(it.key) and hi - lo > RIGID_RELIEF * model.size.y * it.scale:
+		if not tree and not levelled and hi - lo > RIGID_RELIEF * model.size.y * it.scale:
 			continue
 		var basis: Basis = candidate[2]
 		it.plinth = 0.0
@@ -2910,8 +2920,9 @@ func _on_land(items: Array, slot: String) -> Array:
 
 
 # Where a building's base meets the ground: the footprint (x and z) of its vertices within half a
-# metre of its lowest, and that lowest y. Empty unless the base fills PLINTH_COVER of a 4 x 4 grid
-# over its footprint (walls all round, not a stone ring or a drive's two fences).
+# metre of its lowest, and that lowest y. Low-poly walls often have vertices only at their outer
+# corners, so require base vertices across all four quadrants of the footprint (not a single post or
+# fence line) rather than expecting vertices inside 70% of a 4 x 4 grid.
 static func _footing(mesh: Mesh) -> Array:
 	if mesh == null:
 		return []
@@ -2930,13 +2941,14 @@ static func _footing(mesh: Mesh) -> Array:
 			base.append(v)
 			lo2 = Vector2(minf(lo2.x, v.x), minf(lo2.y, v.z))
 			hi2 = Vector2(maxf(hi2.x, v.x), maxf(hi2.y, v.z))
-	if base.size() < 4 or hi2.x - lo2.x < 0.5 or hi2.y - lo2.y < 0.5:
+	if base.size() < 4 or hi2.x - lo2.x < 1.0 or hi2.y - lo2.y < 1.0:
 		return []
-	var cells := {}
+	var mid := (lo2 + hi2) * 0.5
+	var quads := 0
 	for v in base:
-		cells[Vector2i(clampi(int((v.x - lo2.x) / (hi2.x - lo2.x) * 4.0), 0, 3),
-			clampi(int((v.z - lo2.y) / (hi2.y - lo2.y) * 4.0), 0, 3))] = true
-	if cells.size() < PLINTH_COVER * 16.0:
+		var q := (1 if v.x >= mid.x else 0) | (2 if v.z >= mid.y else 0)
+		quads |= 1 << q
+	if quads != 15:
 		return []
 	return [Rect2(lo2, hi2 - lo2), low]
 
@@ -3279,8 +3291,8 @@ func _append_road_ribbon(chunk: Dictionary, pts_in: PackedVector3Array, half_m: 
 	var cx := float(centre.x)
 	var cy := float(centre.y)
 	var cz := float(centre.z)
-	var edge_lift := (0.025 if paved else 0.02) * unit
-	var crown_lift := (0.06 if paved else 0.045) * unit
+	var edge_lift := (0.08 if paved else 0.065) * unit
+	var crown_lift := (0.14 if paved else 0.115) * unit
 	var pval := 1.0 if paved else 0.0
 	var base := verts.size()
 	var add_count := (m - 1) * 12
@@ -3458,8 +3470,8 @@ func _process(_delta: float) -> void:
 		if hit_chunk:
 			_layout(main.state, focus, true)
 	var origin: Vector3 = main.rig.world_origin
-	if origin != Vector3.ZERO and origin.distance_to(_draw_at) > SceneryView.REANCHOR:
-		# Join every mesh again about a draw anchor near the camera.
+	if (origin != _draw_at) and (origin == Vector3.ZERO or origin.distance_to(_draw_at) > SceneryView.REANCHOR):
+		var big_jump := _draw_at == Vector3.ZERO or origin == Vector3.ZERO or origin.distance_to(_draw_at) > 0.05
 		_draw_at = origin
 		_mk_sig.clear()
 		_near_roads_sig = ""
@@ -3467,7 +3479,11 @@ func _process(_delta: float) -> void:
 		_pending_near_road_buckets.clear()
 		main.sim.reset_place_band_sigs(false)
 		if not _chunks.is_empty():
-			_assign_bands(true, false)
+			_assign_bands(true, big_jump)
+			if big_jump:
+				# Entering or leaving floating-origin mode shifts u_world_origin across the whole planet;
+				# flush all queued MultiMeshes now so none stay stranded at the old origin (cam_d >> lod_far).
+				_flush_uploads()
 	if not _chunks.is_empty():
 		var t0 := Time.get_ticks_usec()
 		var now := Time.get_ticks_msec()
@@ -3668,6 +3684,7 @@ func _assign_bands(force: bool, initial := false) -> void:
 			_near[id] = true
 		var dnk: PackedInt32Array = res.get("dirty_near_keys", PackedInt32Array())
 		var dnc: Array = res.get("dirty_near_chunks", [])
+		var near_batch: Array = []
 		for i in dnk.size():
 			var kid: int = dnk[i]
 			var k: String = _id_to_key[kid]
@@ -3675,7 +3692,11 @@ func _assign_bands(force: bool, initial := false) -> void:
 			var mk: String = _id_to_lod0_mk[kid]
 			if _mmi.has(mk) and not _pending_set.has(mk):
 				_pending_set[mk] = true
-				_pending.append(mk)
+				near_batch.append(mk)
+		if not near_batch.is_empty():
+			# Prioritize close-up LOD0 keys ahead of distant LOD1 updates so buildings and plinths appear together.
+			near_batch.append_array(_pending)
+			_pending = near_batch
 
 
 func _tier_max_km(tier: String, rs: float) -> float:
@@ -3712,6 +3733,17 @@ func _update_tier_visibility(rs: float) -> void:
 # Uploads the pending buffers smoothly (capped by key count & budget during motion).
 func _upload() -> void:
 	var t0 := Time.get_ticks_usec()
+	# Upload close-up LOD0 keys together in one frame so buildings and their terrace plinths never arrive
+	# separated by dozens of frames; keep distant LOD1 keys sliced to avoid upload spikes.
+	var rs := GraphicsQuality.range_scale()
+	var empty_idx := PackedInt32Array()
+	var did_near := false
+	while not _pending.is_empty() and String(_pending[0]).ends_with("LOD0"):
+		var mk_n: String = _pending.pop_front()
+		_pending_set.erase(mk_n)
+		var kn := mk_n.substr(0, mk_n.length() - 5)
+		if _fill(mk_n, _near_by_key.get(kn, empty_idx), rs):
+			did_near = true
 	if not _pending_far_roads.is_empty():
 		var far_arr := _pending_far_roads
 		_pending_far_roads = []
@@ -3726,10 +3758,8 @@ func _upload() -> void:
 			main._prof("places_upload", t0)
 			return
 	var budget := UPLOAD_US_INIT if _initial_upload else UPLOAD_US
-	var max_items := 999 if _initial_upload else 2
+	var max_items := 999 if _initial_upload else (0 if did_near else 2)
 	var uploaded := 0
-	var rs := GraphicsQuality.range_scale()
-	var empty_idx := PackedInt32Array()
 	while not _pending.is_empty() and uploaded < max_items and (uploaded == 0 or Time.get_ticks_usec() - t0 < budget):
 		var mk: String = _pending.pop_front()
 		_pending_set.erase(mk)
@@ -3740,6 +3770,25 @@ func _upload() -> void:
 	if _pending.is_empty():
 		_initial_upload = false
 	main._prof("places_upload", t0)
+
+
+func _flush_uploads() -> void:
+	var rs := GraphicsQuality.range_scale()
+	var empty_idx := PackedInt32Array()
+	if not _pending_far_roads.is_empty():
+		var far_arr := _pending_far_roads
+		_pending_far_roads = []
+		_rebuild_far_roads(far_arr)
+	while not _pending_near_road_buckets.is_empty():
+		var entry: Array = _pending_near_road_buckets.pop_front()
+		_rebuild_near_road_bucket(int(entry[0]), entry[1], String(entry[2]))
+	while not _pending.is_empty():
+		var mk: String = _pending.pop_front()
+		_pending_set.erase(mk)
+		var k := mk.substr(0, mk.length() - 5)
+		var by: Dictionary = _near_by_key if mk.ends_with("LOD0") else _by_key
+		_fill(mk, by.get(k, empty_idx), rs)
+	_initial_upload = false
 
 
 # Fills one mesh's buffer from chunk indices (unless it already holds just those). Returns true if GPU buffer changed.
