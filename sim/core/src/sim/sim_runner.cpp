@@ -41,7 +41,8 @@ double ms_since(Clock::time_point t0) { return std::chrono::duration<double, std
 }  // namespace
 
 std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version, int threads,
-                                         std::shared_ptr<Snapshot> reuse, const Snapshot *prev) {
+                                         std::shared_ptr<Snapshot> reuse, const Snapshot *prev,
+                                         bool refresh_seasonal_ad) {
     auto s = std::make_shared<Snapshot>();
     const uint64_t soc_serial = sim.society_serial();
     const uint64_t derived_key =
@@ -495,6 +496,18 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         key = rain_shapes.empty() ? (key | 1u) : 0;
         const size_t texels = static_cast<size_t>(Snapshot::kTextureWidth) *
                               ((n + Snapshot::kTextureWidth - 1) / Snapshot::kTextureWidth);
+        // When Part 2 seasonal downscale is throttled to match the GPU upload cadence,
+        // reuse the previous snapshot's downscaled seasonal textures (zero downscale, and
+        // zero copy once pool spares hold the same key).
+        if (!refresh_seasonal_ad && key != 0 && prev && prev->texture_ad_key != 0 &&
+            prev->terrain_serial == s->terrain_serial && prev->grid_generation == s->grid_generation &&
+            prev->annual_climate == s->annual_climate &&
+            prev->elevation.size() == static_cast<size_t>(n) &&
+            prev->climate.temperature_c.size() == static_cast<size_t>(n) &&
+            prev->texture_a.size() == texels * 4 && prev->texture_b.size() == texels * 4 &&
+            prev->texture_d.size() == texels * 4) {
+            key = prev->texture_ad_key;
+        }
         bool fresh = key == 0 || key != s->texture_ad_key || s->elevation.size() != static_cast<size_t>(n) ||
                      s->climate.temperature_c.size() != static_cast<size_t>(n) ||
                      s->texture_a.size() != texels * 4 || s->texture_b.size() != texels * 4 ||
@@ -830,7 +843,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const double mean_haze_val = sim.aerosols().mean_haze() == 0.0 ? 0.0 : sim.aerosols().mean_haze();
     uint64_t e_build_k = kFnvOffset;
     const uint64_t e_u[9] = {
-        sim.tick(), sim.terrain_serial(), static_cast<uint64_t>(sim.grid_generation()), s->texture_ad_key,
+        air ? sim.tick() : 0ull, sim.terrain_serial(), static_cast<uint64_t>(sim.grid_generation()), s->texture_ad_key,
         static_cast<uint64_t>(air ? 1 : 0), static_cast<uint64_t>(steaming ? 1 : 0),
         static_cast<uint64_t>(sim.fate().ages.size()), static_cast<uint64_t>(sim.fate().strikes.size()),
         static_cast<uint64_t>(ash.size())};
@@ -995,6 +1008,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
 
 SimRunner::SimRunner() : sim_(std::make_unique<Simulation>()) {
     latest_ = std::make_shared<Snapshot>();
+    latest_preview_ = std::make_shared<PreviewSnapshot>();
     worker_threads_.store(parallel_threads());
 }
 
@@ -1122,6 +1136,11 @@ std::shared_ptr<const Snapshot> SimRunner::latest() const {
     return latest_;
 }
 
+std::shared_ptr<const PreviewSnapshot> SimRunner::latest_preview() const {
+    std::lock_guard<std::mutex> lock(preview_snap_mutex_);
+    return latest_preview_;
+}
+
 std::vector<uint8_t> SimRunner::save() {
     std::lock_guard<std::mutex> lock(sim_mutex_);
     if (!has_planet_) return {};
@@ -1156,7 +1175,7 @@ void SimRunner::set_preview(int tool, const Vec3 &where, int turn) {
         preview_at_ = normalize(where);
         preview_turn_ = turn;
     }
-    force_publish_.store(true);
+    preview_dirty_.store(true);
     {
         std::lock_guard<std::mutex> lock(wake_mutex_);
     }
@@ -1170,7 +1189,7 @@ void SimRunner::set_shape_preview(bool raise, double step_m, int rings) {
         preview_step_m_ = step_m;
         preview_rings_ = rings;
     }
-    force_publish_.store(true);
+    preview_dirty_.store(true);
     {
         std::lock_guard<std::mutex> lock(wake_mutex_);
     }
@@ -1282,6 +1301,7 @@ bool SimRunner::handle_queue() {
                 sim_ = std::move(next);
                 pool_.clear();  // its buffers' keys describe the planet before
                 last_published_.reset();
+                has_ad_downscale_wall_ = false;
                 cached_looks_serial_ = 0;
                 cached_footprints_serial_ = 0;
                 cached_settlement_levels_.clear();
@@ -1312,7 +1332,9 @@ bool SimRunner::handle_queue() {
 }
 
 std::shared_ptr<Snapshot> SimRunner::take_spare() {
-    for (auto it = pool_.begin(); it != pool_.end(); ++it) {
+    // Prefer the most recent spare so reuse_soc_match, reuse_derived_match, and
+    // texture_ad_key hit on intra-season snapshots instead of recycling the oldest stale entry.
+    for (auto it = pool_.rbegin(); it != pool_.rend(); ++it) {
         // Only the pool holds it: neither latest_ nor any view does, and no
         // one can reach it again.
         if (it->use_count() == 1) {
@@ -1320,20 +1342,88 @@ std::shared_ptr<Snapshot> SimRunner::take_spare() {
             // buffers happen before we write them.
             std::atomic_thread_fence(std::memory_order_acquire);
             std::shared_ptr<Snapshot> spare = std::move(*it);
-            pool_.erase(it);
+            pool_.erase(std::next(it).base());
             return spare;
         }
     }
     return nullptr;
 }
 
+PreviewSnapshot SimRunner::compute_preview_locked() {
+    // The preview's settings are copied out under the preview
+    // lock and worked out after it (review F10): the view's
+    // set_preview never waits for a plan or a preview.
+    int tool = -1, turn = 0;
+    Vec3 at{0.0, 0.0, 1.0};
+    bool raise = true;
+    double step_m = ground::kDefaultStepM;
+    int rings = 0;
+    {
+        std::lock_guard<std::mutex> lock(preview_mutex_);
+        tool = preview_tool_;
+        turn = preview_turn_;
+        at = preview_at_;
+        raise = preview_raise_;
+        step_m = preview_step_m_;
+        rings = preview_rings_;
+    }
+    PreviewSnapshot pv;
+    pv.planet_serial = planet_serial_;
+    if (tool >= 0 && has_planet_ && sim_->locked()) {
+        pv.preview_tool = tool;
+        if (tool == kRiverToolIndex)
+            pv.river_plan = sim_->plan_river(at);
+        else if (tool == ground::kShapeToolIndex)
+            pv.shape_plan = sim_->plan_shape(at, raise, step_m, rings);
+        else if (tool == ground::kRevealToolIndex) {
+            pv.reveal_plan = sim_->plan_reveal(at);
+            pv.reveal_cells = sim_->reveal_candidates();
+        } else if (tool == upheaval::kEaseToolIndex)
+            pv.ease_plan = sim_->plan_ease(at);
+        else if (tool >= powers::kSpringTool)
+            pv.power_plan = sim_->plan_power(tool, at, raise);  // a pass opens with the brush's "raise"
+        else if (weather_dock(tool))
+            pv.preview = sim_->preview_weather(static_cast<WeatherTool>(weather_index(tool)), at, turn);
+    }
+    return pv;
+}
+
+void SimRunner::publish_preview() {
+    auto pv = std::make_shared<PreviewSnapshot>();
+    {
+        std::lock_guard<std::mutex> lock(sim_mutex_);
+        apply_view();
+        *pv = compute_preview_locked();
+    }
+    pv->version = ++preview_version_;
+    std::lock_guard<std::mutex> lock(preview_snap_mutex_);
+    latest_preview_ = std::move(pv);
+}
+
 void SimRunner::publish(double tick_ms) {
     std::shared_ptr<Snapshot> snap;
+    std::shared_ptr<PreviewSnapshot> pv_out;
+    preview_dirty_.store(false);
     {
         std::lock_guard<std::mutex> lock(sim_mutex_);
         if (has_planet_) {
             if (sim_->locked()) (void)sim_->society_view();
-            snap = build_snapshot(*sim_, ++version_, worker_threads_.load(), take_spare(), last_published_.get());
+            bool refresh_ad = true;
+            if (sim_->locked() && !sim_->paused() && last_published_ && last_published_->texture_ad_key != 0 &&
+                has_ad_downscale_wall_ && last_ad_terrain_serial_ == sim_->terrain_serial() &&
+                last_ad_grid_generation_ == sim_->grid_generation() && last_ad_annual_ == sim_->annual_climate()) {
+                const double min_ms = sim_->speed_years_per_second() >= 2.5 ? 550.0 : 300.0;
+                refresh_ad = ms_since(last_ad_downscale_wall_) >= min_ms;
+            }
+            snap = build_snapshot(*sim_, ++version_, worker_threads_.load(), take_spare(), last_published_.get(),
+                                  refresh_ad);
+            if (snap->texture_ad_fresh || !has_ad_downscale_wall_ || snap->texture_ad_key == 0) {
+                last_ad_downscale_wall_ = Clock::now();
+                has_ad_downscale_wall_ = true;
+                last_ad_terrain_serial_ = snap->terrain_serial;
+                last_ad_grid_generation_ = snap->grid_generation;
+                last_ad_annual_ = snap->annual_climate;
+            }
             const auto survey_start = Clock::now();
             // A drag is one edit (like undo). Between edits, let the annual
             // climate settle and update the survey at a slower cadence than
@@ -1398,46 +1488,16 @@ void SimRunner::publish(double tick_ms) {
                 snap->footprints_serial = 0;
             }
             {
-                // The preview's settings are copied out under the preview
-                // lock and worked out after it (review F10): the view's
-                // set_preview never waits for a plan or a preview.
-                int tool = -1, turn = 0;
-                Vec3 at{0.0, 0.0, 1.0};
-                bool raise = true;
-                double step_m = ground::kDefaultStepM;
-                int rings = 0;
-                {
-                    std::lock_guard<std::mutex> lock(preview_mutex_);
-                    tool = preview_tool_;
-                    turn = preview_turn_;
-                    at = preview_at_;
-                    raise = preview_raise_;
-                    step_m = preview_step_m_;
-                    rings = preview_rings_;
-                }
-                snap->river_plan = RiverPlan{};
-                snap->shape_plan = ShapePlan{};
-                snap->reveal_plan = RevealPlan{};
-                snap->reveal_cells.clear();
-                snap->ease_plan = EasePlan{};
-                snap->power_plan = PowerPlan{};
-                if (tool >= 0 && sim_->locked()) {
-                    snap->preview_tool = tool;
-                    if (tool == kRiverToolIndex)
-                        snap->river_plan = sim_->plan_river(at);
-                    else if (tool == ground::kShapeToolIndex)
-                        snap->shape_plan = sim_->plan_shape(at, raise, step_m, rings);
-                    else if (tool == ground::kRevealToolIndex) {
-                        snap->reveal_plan = sim_->plan_reveal(at);
-                        snap->reveal_cells = sim_->reveal_candidates();
-                    }
-                    else if (tool == upheaval::kEaseToolIndex)
-                        snap->ease_plan = sim_->plan_ease(at);
-                    else if (tool >= powers::kSpringTool)
-                        snap->power_plan = sim_->plan_power(tool, at, raise);  // a pass opens with the brush's "raise"
-                    else if (weather_dock(tool))
-                        snap->preview = sim_->preview_weather(static_cast<WeatherTool>(weather_index(tool)), at, turn);
-                }
+                PreviewSnapshot pv = compute_preview_locked();
+                snap->preview_tool = pv.preview_tool;
+                snap->preview = pv.preview;
+                snap->river_plan = pv.river_plan;
+                snap->shape_plan = pv.shape_plan;
+                snap->reveal_plan = pv.reveal_plan;
+                snap->reveal_cells = pv.reveal_cells;
+                snap->ease_plan = pv.ease_plan;
+                snap->power_plan = pv.power_plan;
+                pv_out = std::make_shared<PreviewSnapshot>(std::move(pv));
             }
             pool_.push_back(snap);
             if (pool_.size() > 6) pool_.erase(pool_.begin());
@@ -1447,7 +1507,14 @@ void SimRunner::publish(double tick_ms) {
         } else {
             snap = std::make_shared<Snapshot>();
             snap->version = ++version_;
+            pv_out = std::make_shared<PreviewSnapshot>();
+            pv_out->planet_serial = planet_serial_;
         }
+    }
+    if (pv_out) {
+        pv_out->version = ++preview_version_;
+        std::lock_guard<std::mutex> lock(preview_snap_mutex_);
+        latest_preview_ = std::move(pv_out);
     }
     snap->busy = busy_.load();
     snap->planet_serial = planet_serial_;
@@ -1494,6 +1561,16 @@ void SimRunner::loop() {
     double tick_ms = 0.0;
     bool was_busy = false;
     while (running_.load()) {
+        // An early wake solely for a tool preview updates only the lightweight
+        // PreviewSnapshot without running an extra tick or full build_snapshot().
+        if (Clock::now() < next && queued_.load() == 0 && !force_publish_.load() && !busy_.load()) {
+            if (preview_dirty_.exchange(false)) publish_preview();
+            std::unique_lock<std::mutex> lock(wake_mutex_);
+            wake_.wait_until(lock, next, [this] {
+                return !running_.load() || queued_.load() > 0 || force_publish_.load() || preview_dirty_.load();
+            });
+            continue;
+        }
         if (busy_.load() && !was_busy) publish();  // let the view show progress
         was_busy = busy_.load();
         {
@@ -1521,6 +1598,8 @@ void SimRunner::loop() {
         if (force_publish_.exchange(false)) changed = true;
         if (changed || (time_runs && tick % kPublishInterval == 0)) {
             publish(tick_ms);
+        } else if (preview_dirty_.exchange(false)) {
+            publish_preview();
         }
         next += period;
         const auto now = Clock::now();
@@ -1529,8 +1608,9 @@ void SimRunner::loop() {
         // once (the predicate used to check only for stopping, so every wake
         // went back to sleep until the next tick).
         std::unique_lock<std::mutex> lock(wake_mutex_);
-        wake_.wait_until(lock, next,
-                         [this] { return !running_.load() || queued_.load() > 0 || force_publish_.load(); });
+        wake_.wait_until(lock, next, [this] {
+            return !running_.load() || queued_.load() > 0 || force_publish_.load() || preview_dirty_.load();
+        });
     }
 }
 

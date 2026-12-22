@@ -2226,46 +2226,56 @@ namespace detail {
 
 namespace {
 
+// Deterministic hash of river crossing services (ferries + bridges) for surface-link caching.
+uint64_t hash_crossing_services(const CrossingServices &services) {
+    std::vector<std::pair<int32_t, uint8_t>> entries;
+    entries.reserve(services.size());
+    for (const auto &[cell, kind] : services) entries.emplace_back(cell, static_cast<uint8_t>(kind));
+    std::sort(entries.begin(), entries.end());
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (const auto &[cell, kind] : entries) {
+        h ^= static_cast<uint64_t>(static_cast<uint32_t>(cell)) | (static_cast<uint64_t>(kind) << 32);
+        h *= 0x100000001b3ull;
+    }
+    return h | 1u;
+}
+
 // Use the same land search and costs for portages and all-land trade. Keep
 // land links independently of sailing, so a shorter sea crossing can close
 // without erasing a viable land way.
-void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std::vector<uint8_t> &sails, bool sea_only) {
+void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std::vector<int32_t> &source_ids,
+                          const std::vector<int32_t> &source_peoples, const std::vector<uint8_t> &sails,
+                          const CrossingServices &services, uint64_t services_hash, bool sea_only) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     const HexGrid &grid = world.grid();
-    const std::vector<int32_t> &reached = world.trade_search(sources, sails, kLinkReach);
-    struct Meet {
-        double cost;
-        int32_t u, v;
-    };
-    std::map<std::pair<int32_t, int32_t>, Meet> best;
     const double sea = world.sea();
     const Drainage &drain = world.drainage();
     auto is_open_water = [&](int c) { return world.elevation()[c] <= sea || drain.large_lake(c); };
-    for (const int32_t c : reached) {
-        const int32_t oc = world.searched_owner(c);
-        for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
-            const int k = grid.neighbor(e);
-            const int32_t ok = world.searched_owner(k);
-            if (ok < 0 || ok <= oc) continue;
-            // The step between two reaches: by water (sea or large lake) only for a people who sails.
-            const bool wet = is_open_water(c) || is_open_water(k);
-            if (wet && !sails[oc] && !sails[ok]) continue;
-            const double step = world.trade_step(c, e, true);
-            const double cost = world.searched_cost(c) + step + world.searched_cost(k);
-            if (cost > kLinkReach) continue;
-            auto it = best.find({oc, ok});
-            if (it == best.end() || cost < it->second.cost) best[{oc, ok}] = Meet{cost, c, k};
-        }
+    auto &cache = world.trade_link_cache(sea_only ? 1 : 0);
+    const uint64_t wgen = world.generation();
+    const uint64_t rrev = world.road_revision();
+    const uint64_t pser = world.pass_serial();
+    const auto &added_roads = world.added_roads();
+    const int n_cells = grid.cell_count();
+
+    // 1. Exact cache hit: world, roads, passes, crossings, and active sources unchanged.
+    if (cache.valid && cache.world_gen == wgen && cache.road_revision == rrev && cache.pass_serial == pser &&
+        cache.road_cursor == added_roads.size() && cache.services_hash == services_hash &&
+        cache.source_cells == sources && cache.source_ids == source_ids &&
+        (!sea_only || (cache.sails == sails && cache.source_peoples == source_peoples))) {
+        s.links.insert(s.links.end(), cache.links.begin(), cache.links.end());
+        return;
     }
-    for (const auto &[key, m] : best) {
-        TradeLink l;
-        std::vector<int32_t> pa = world.path_back(m.u);
+
+    auto build_one_link = [&](int32_t oa, int32_t ob, const SocietyWorld::TradeLinkCache::Meet &m,
+                              TradeLink &l) -> bool {
+        l = TradeLink{};
+        std::vector<int32_t> pa;
+        for (int32_t cur = m.u; cur >= 0; cur = cache.from[static_cast<size_t>(cur)]) pa.push_back(cur);
         std::reverse(pa.begin(), pa.end());
-        const std::vector<int32_t> pb = world.path_back(m.v);
-        pa.insert(pa.end(), pb.begin(), pb.end());
-        const Group &ga = s.groups[key.first], &gb = s.groups[key.second];
-        // Days by land, river and sea, step by step.
+        for (int32_t cur = m.v; cur >= 0; cur = cache.from[static_cast<size_t>(cur)]) pa.push_back(cur);
+        const Group &ga = s.groups[static_cast<size_t>(oa)], &gb = s.groups[static_cast<size_t>(ob)];
         for (size_t i = 0; i + 1 < pa.size(); ++i) {
             const int c = pa[i], k = pa[i + 1];
             int e = grid.neighbor_begin(c);
@@ -2280,12 +2290,11 @@ void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std
                 if (wet_c && !wet_k) l.port_b = k;
             } else {
                 l.modes.push_back(TravelMode::Land);
-                l.land += d;  // a step across a river carries the days of crossing it (trade_step)
+                l.land += d;
             }
         }
-        if (sea_only && l.sea <= 0.0) continue;
-        if (l.sea > 0.0) l.sailor = sails[key.first] ? ga.people : gb.people;
-        // Ids in order: a < b, the path from a.
+        if (sea_only && l.sea <= 0.0) return false;
+        if (l.sea > 0.0) l.sailor = sails[static_cast<size_t>(oa)] ? ga.people : gb.people;
         if (ga.id < gb.id) {
             l.a = ga.id;
             l.b = gb.id;
@@ -2297,8 +2306,274 @@ void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std
             std::swap(l.port_a, l.port_b);
         }
         l.path = std::move(pa);
-        s.links.push_back(std::move(l));
+        return true;
+    };
+
+    // 2. Incremental monotone Voronoi update when only new sources, new roads, and/or
+    // new/upgraded bridges & ferries were added (all strictly cost-decreasing).
+    bool can_incremental = cache.valid && cache.world_gen == wgen && cache.road_revision == rrev &&
+                           cache.pass_serial == pser && cache.road_cursor <= added_roads.size() &&
+                           cache.dist.size() == static_cast<size_t>(n_cells) &&
+                           sources.size() >= cache.source_cells.size();
+    std::vector<int32_t> new_indices;
+    std::vector<int32_t> cheaper_cells;
+    if (can_incremental) {
+        // Check crossing services: every previous ferry/bridge must remain at equal or better rank.
+        if (cache.services_hash != services_hash) {
+            auto rank = [](CrossingKind k) {
+                return k == CrossingKind::Bridge ? 2 : (k == CrossingKind::Ferry ? 1 : 0);
+            };
+            for (const auto &[cell, prev_kind] : cache.services) {
+                auto it = services.find(cell);
+                if (it == services.end() || rank(it->second) < rank(prev_kind)) {
+                    can_incremental = false;
+                    break;
+                }
+            }
+            if (can_incremental) {
+                for (const auto &[cell, cur_kind] : services) {
+                    auto it = cache.services.find(cell);
+                    if (it == cache.services.end() || rank(cur_kind) > rank(it->second))
+                        cheaper_cells.push_back(cell);
+                }
+            }
+        }
+        if (can_incremental && cache.road_cursor < added_roads.size()) {
+            const size_t n_new_roads = added_roads.size() - cache.road_cursor;
+            if (n_new_roads > 128) {
+                can_incremental = false;
+            } else {
+                for (size_t ri = cache.road_cursor; ri < added_roads.size(); ++ri)
+                    cheaper_cells.push_back(added_roads[ri]);
+            }
+        }
+        if (can_incremental && cheaper_cells.size() > 160) can_incremental = false;
     }
+    if (can_incremental) {
+        const size_t prev_n = cache.source_cells.size();
+        for (size_t i = 0; i < prev_n; ++i) {
+            if (cache.source_ids[i] != source_ids[i]) {
+                can_incremental = false;
+                break;
+            }
+            const int32_t old_c = cache.source_cells[i];
+            const int32_t new_c = sources[i];
+            if (old_c >= 0) {
+                if (new_c != old_c || (sea_only && (cache.sails[i] != sails[i] || cache.source_peoples[i] != source_peoples[i]))) {
+                    can_incremental = false;
+                    break;
+                }
+            } else if (new_c >= 0) {
+                if (new_c >= n_cells || cache.dist[static_cast<size_t>(new_c)] == 0.0) {
+                    can_incremental = false;
+                    break;
+                }
+                new_indices.push_back(static_cast<int32_t>(i));
+            }
+        }
+        if (can_incremental) {
+            for (size_t i = prev_n; i < sources.size(); ++i) {
+                if (sources[i] >= 0) {
+                    if (sources[i] >= n_cells || cache.dist[static_cast<size_t>(sources[i])] == 0.0) {
+                        can_incremental = false;
+                        break;
+                    }
+                    new_indices.push_back(static_cast<int32_t>(i));
+                }
+            }
+        }
+        if (new_indices.size() > 64) can_incremental = false;
+    }
+
+    if (can_incremental) {
+        cache.source_cells = sources;
+        cache.source_ids = source_ids;
+        cache.road_cursor = added_roads.size();
+        cache.services_hash = services_hash;
+        cache.services = services;
+        if (sea_only) {
+            cache.sails = sails;
+            cache.source_peoples = source_peoples;
+        }
+        cache.owner_cells.resize(sources.size());
+        if (new_indices.empty() && cheaper_cells.empty()) {
+            // Only inactive/mobile/merged groups were appended; links are identical.
+            s.links.insert(s.links.end(), cache.links.begin(), cache.links.end());
+            return;
+        }
+        std::vector<int32_t> dirty_cells;
+        dirty_cells.reserve((new_indices.size() + cheaper_cells.size()) * 64);
+        std::vector<uint8_t> affected(sources.size(), 0);
+        world.trade_search_incremental(cache, new_indices, cheaper_cells, sources, sails, kLinkReach, dirty_cells,
+                                       affected);
+        std::sort(dirty_cells.begin(), dirty_cells.end());
+        dirty_cells.erase(std::unique(dirty_cells.begin(), dirty_cells.end()), dirty_cells.end());
+        for (size_t o = 0; o < affected.size(); ++o) {
+            if (!affected[o]) continue;
+            auto &vec = cache.owner_cells[o];
+            vec.erase(std::remove_if(vec.begin(), vec.end(), [&](int32_t c) {
+                          return cache.owner[static_cast<size_t>(c)] != static_cast<int32_t>(o);
+                      }),
+                      vec.end());
+        }
+        // Only push dirty cells whose owner actually changed (already in owner_cells if same owner).
+        std::vector<uint8_t> in_owner_cells(static_cast<size_t>(n_cells), 0);
+        for (size_t o = 0; o < affected.size(); ++o) {
+            if (!affected[o]) continue;
+            for (const int32_t c : cache.owner_cells[o]) in_owner_cells[static_cast<size_t>(c)] = 1;
+        }
+        for (const int32_t c : dirty_cells) {
+            const int32_t o = cache.owner[static_cast<size_t>(c)];
+            if (o >= 0 && !in_owner_cells[static_cast<size_t>(c)]) {
+                cache.owner_cells[static_cast<size_t>(o)].push_back(c);
+                in_owner_cells[static_cast<size_t>(c)] = 1;
+            }
+        }
+        auto is_affected_pair = [&](uint64_t pk) {
+            const uint32_t oa = static_cast<uint32_t>(pk >> 32);
+            const uint32_t ob = static_cast<uint32_t>(pk & 0xFFFFFFFFu);
+            return (oa < affected.size() && affected[oa]) || (ob < affected.size() && affected[ob]);
+        };
+        for (auto it = cache.best.begin(); it != cache.best.end();) {
+            if (is_affected_pair(it->first))
+                it = cache.best.erase(it);
+            else
+                ++it;
+        }
+        std::vector<uint64_t> touched;
+        for (size_t o = 0; o < affected.size(); ++o) {
+            if (!affected[o]) continue;
+            for (const int32_t c : cache.owner_cells[o]) {
+                const int32_t oc = cache.owner[static_cast<size_t>(c)];
+                for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
+                    const int k = grid.neighbor(e);
+                    const int32_t ok = cache.owner[static_cast<size_t>(k)];
+                    if (ok < 0 || ok == oc) continue;
+                    if (oc > ok && affected[static_cast<size_t>(ok)]) continue;
+                    const int32_t lo = oc < ok ? oc : ok;
+                    const int32_t hi = oc < ok ? ok : oc;
+                    const int32_t u = oc < ok ? c : k;
+                    const int32_t v = oc < ok ? k : c;
+                    const bool wet = is_open_water(u) || is_open_water(v);
+                    if (wet && !sails[static_cast<size_t>(lo)] && !sails[static_cast<size_t>(hi)]) continue;
+                    int ue = e;
+                    if (oc > ok) {
+                        ue = grid.neighbor_begin(u);
+                        while (ue < grid.neighbor_end(u) && grid.neighbor(ue) != v) ++ue;
+                        if (ue >= grid.neighbor_end(u)) continue;
+                    }
+                    const double step = world.trade_step(u, ue, true);
+                    const double cost = cache.dist[static_cast<size_t>(u)] + step + cache.dist[static_cast<size_t>(v)];
+                    if (cost > kLinkReach) continue;
+                    const uint64_t pk = pack_pair_i32(lo, hi);
+                    auto it = cache.best.find(pk);
+                    if (it == cache.best.end()) {
+                        cache.best.emplace(pk, SocietyWorld::TradeLinkCache::Meet{cost, u, v});
+                        touched.push_back(pk);
+                    } else if (cost < it->second.cost) {
+                        it->second = SocietyWorld::TradeLinkCache::Meet{cost, u, v};
+                    }
+                }
+            }
+        }
+        std::sort(touched.begin(), touched.end());
+        std::vector<uint64_t> new_keys;
+        std::vector<TradeLink> new_links;
+        new_keys.reserve(touched.size());
+        new_links.reserve(touched.size());
+        for (const uint64_t pk : touched) {
+            const int32_t lo = static_cast<int32_t>(pk >> 32);
+            const int32_t hi = static_cast<int32_t>(pk & 0xFFFFFFFFu);
+            TradeLink l;
+            if (build_one_link(lo, hi, cache.best[pk], l)) {
+                new_keys.push_back(pk);
+                new_links.push_back(std::move(l));
+            }
+        }
+        // Linear merge of surviving unchanged links + sorted newly built links (zero extra copies).
+        std::vector<uint64_t> merged_keys;
+        std::vector<TradeLink> merged_links;
+        merged_keys.reserve(cache.link_keys.size() + new_keys.size());
+        merged_links.reserve(cache.links.size() + new_links.size());
+        size_t i = 0, j = 0;
+        while (i < cache.link_keys.size() || j < new_keys.size()) {
+            while (i < cache.link_keys.size() && is_affected_pair(cache.link_keys[i])) ++i;
+            if (i < cache.link_keys.size() && (j >= new_keys.size() || cache.link_keys[i] < new_keys[j])) {
+                merged_keys.push_back(cache.link_keys[i]);
+                merged_links.push_back(std::move(cache.links[i]));
+                ++i;
+            } else if (j < new_keys.size()) {
+                merged_keys.push_back(new_keys[j]);
+                merged_links.push_back(std::move(new_links[j]));
+                ++j;
+            }
+        }
+        cache.link_keys = std::move(merged_keys);
+        cache.links = std::move(merged_links);
+        s.links.insert(s.links.end(), cache.links.begin(), cache.links.end());
+        return;
+    }
+
+    // 3. Full rebuild directly into cache (no scratch -> cache copy, single TradeLink list).
+    world.trade_search_into(cache, sources, sails, kLinkReach);
+    cache.world_gen = wgen;
+    cache.road_revision = rrev;
+    cache.pass_serial = pser;
+    cache.road_cursor = added_roads.size();
+    cache.services_hash = services_hash;
+    cache.services = services;
+    cache.source_cells = sources;
+    cache.source_ids = source_ids;
+    if (sea_only) {
+        cache.sails = sails;
+        cache.source_peoples = source_peoples;
+    } else {
+        cache.sails.clear();
+        cache.source_peoples.clear();
+    }
+    cache.owner_cells.assign(sources.size(), {});
+    for (const int32_t c : cache.reached) {
+        const int32_t oc = cache.owner[static_cast<size_t>(c)];
+        if (oc >= 0 && static_cast<size_t>(oc) < cache.owner_cells.size())
+            cache.owner_cells[static_cast<size_t>(oc)].push_back(c);
+    }
+    cache.best.clear();
+    for (const int32_t c : cache.reached) {
+        const int32_t oc = cache.owner[static_cast<size_t>(c)];
+        for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
+            const int k = grid.neighbor(e);
+            const int32_t ok = cache.owner[static_cast<size_t>(k)];
+            if (ok < 0 || ok <= oc) continue;
+            const bool wet = is_open_water(c) || is_open_water(k);
+            if (wet && !sails[static_cast<size_t>(oc)] && !sails[static_cast<size_t>(ok)]) continue;
+            const double step = world.trade_step(c, e, true);
+            const double cost = cache.dist[static_cast<size_t>(c)] + step + cache.dist[static_cast<size_t>(k)];
+            if (cost > kLinkReach) continue;
+            const uint64_t pk = pack_pair_i32(oc, ok);
+            auto it = cache.best.find(pk);
+            if (it == cache.best.end() || cost < it->second.cost)
+                cache.best[pk] = SocietyWorld::TradeLinkCache::Meet{cost, c, k};
+        }
+    }
+    std::vector<uint64_t> keys;
+    keys.reserve(cache.best.size());
+    for (const auto &[pk, _] : cache.best) keys.push_back(pk);
+    std::sort(keys.begin(), keys.end());
+    cache.link_keys.clear();
+    cache.links.clear();
+    cache.link_keys.reserve(keys.size());
+    cache.links.reserve(keys.size());
+    for (const uint64_t pk : keys) {
+        const int32_t oa = static_cast<int32_t>(pk >> 32);
+        const int32_t ob = static_cast<int32_t>(pk & 0xFFFFFFFFu);
+        TradeLink l;
+        if (build_one_link(oa, ob, cache.best[pk], l)) {
+            cache.link_keys.push_back(pk);
+            cache.links.push_back(std::move(l));
+        }
+    }
+    cache.valid = true;
+    s.links.insert(s.links.end(), cache.links.begin(), cache.links.end());
 }
 
 }  // namespace
@@ -2308,21 +2583,27 @@ void build_links(Ctx &x) {
     s.links.clear();
     s.links_years = x.now;
     if (s.groups.size() < 2) return;
-    std::vector<int32_t> sources;
+    std::vector<int32_t> sources, source_ids, source_peoples;
     std::vector<uint8_t> sails;
     sources.reserve(s.groups.size());
+    source_ids.reserve(s.groups.size());
+    source_peoples.reserve(s.groups.size());
     sails.reserve(s.groups.size());
     for (const Group &g : s.groups) {
         sources.push_back(g.survival.mobile() || g.merged ? -1 : g.cell);  // bands and camps keep no links, nor an aggregate's villages
+        source_ids.push_back(g.id);
+        source_peoples.push_back(g.people);
         const People *p = s.people_of(g.people);
         sails.push_back(p && p->sail_since >= 0.0 && x.world.land(g.cell).coast ? 1 : 0);
     }
     // The search charges a river crossing at the ferries and bridges there are now.
     const CrossingServices services = services_of(s, x.world);
+    const uint64_t services_hash = hash_crossing_services(services);
     x.world.set_crossing_services(&services);
-    append_surface_links(x, sources, std::vector<uint8_t>(sources.size(), 0), false);
+    append_surface_links(x, sources, source_ids, source_peoples, std::vector<uint8_t>(sources.size(), 0), services,
+                         services_hash, false);
     if (std::any_of(sails.begin(), sails.end(), [](uint8_t sail) { return sail != 0; }))
-        append_surface_links(x, sources, sails, true);
+        append_surface_links(x, sources, source_ids, source_peoples, sails, services, services_hash, true);
     x.world.set_crossing_services(nullptr);
 }
 

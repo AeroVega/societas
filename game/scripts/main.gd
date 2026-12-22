@@ -113,6 +113,7 @@ const DRAG_MAX_KM := 2500.0     # the drag brush's largest reach: each stroke re
 var selected_cell := -1
 
 var _version := -1
+var _preview_version := -1
 var _left_down := false
 # Sprint 11 (playtest): a left press that a tool or an act took is the tool's:
 # dragging on with it never moves the camera.
@@ -1319,6 +1320,7 @@ func _cast_rain(screen_pos: Vector2) -> void:
 # without the pointer; ZERO gives the pointer back.
 func set_tool_target(direction: Vector3) -> void:
 	_hover_override = direction.normalized() if direction != Vector3.ZERO else Vector3.ZERO
+	_preview_asked_ms = 0
 
 
 # The place on the globe under a screen point.
@@ -1806,6 +1808,7 @@ func _process(_delta: float) -> void:
 	elif sim.latest_version() != _version:
 		var t := Time.get_ticks_usec()
 		_version = sim.fetch_snapshot()
+		_preview_version = sim.latest_preview_version()
 		state = sim.get_frame_state()
 		if _frame_weather and region_view.close and forecast_ready(state.get("preview", {})):
 			frame_weather(weather_target, state.preview.downwind)
@@ -1838,6 +1841,16 @@ func _process(_delta: float) -> void:
 				var path: String = state.get("last_save_path", "")
 				ui.flash(("Saved to %s" % path) if state.get("last_save_ok", false) else String(state.get("last_save_message", "")))
 		_ui_pending = true
+	elif sim.latest_preview_version() != _preview_version:
+		var pv: Dictionary = sim.fetch_preview()
+		_preview_version = int(pv.get("version", _preview_version))
+		if pv.has("preview"):
+			for k in ["preview", "river_preview", "shape_preview", "reveal_preview", "ease_preview", "power_preview"]:
+				state[k] = pv[k]
+			if _frame_weather and region_view.close and forecast_ready(state.get("preview", {})):
+				frame_weather(weather_target, state.preview.downwind)
+				_frame_weather = false
+			_ui_pending = true
 	var t2 := Time.get_ticks_usec()
 	_sync_society()
 	_sync_ledger()

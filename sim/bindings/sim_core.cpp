@@ -328,6 +328,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("load_bytes", "bytes"), &SimCore::load_bytes);
     ClassDB::bind_method(D_METHOD("run_ticks_now", "ticks"), &SimCore::run_ticks_now);
     ClassDB::bind_method(D_METHOD("latest_version"), &SimCore::latest_version);
+    ClassDB::bind_method(D_METHOD("latest_preview_version"), &SimCore::latest_preview_version);
+    ClassDB::bind_method(D_METHOD("fetch_preview"), &SimCore::fetch_preview);
     ClassDB::bind_method(D_METHOD("planet_requested"), &SimCore::planet_requested);
     ClassDB::bind_method(D_METHOD("fetch_snapshot"), &SimCore::fetch_snapshot);
     ClassDB::bind_method(D_METHOD("get_state"), &SimCore::get_state);
@@ -602,7 +604,10 @@ void SimCore::_bind_methods() {
     ClassDB::bind_static_method("SimCore", D_METHOD("build_info"), &SimCore::build_info);
 }
 
-SimCore::SimCore() : runner_(std::make_unique<core::SimRunner>()) { held_ = runner_->latest(); }
+SimCore::SimCore() : runner_(std::make_unique<core::SimRunner>()) {
+    held_ = runner_->latest();
+    held_preview_ = runner_->latest_preview();
+}
 
 SimCore::~SimCore() {
     if (runner_) runner_->stop();
@@ -2978,13 +2983,242 @@ void SimCore::load_bytes(const PackedByteArray &bytes) {
 void SimCore::run_ticks_now(int ticks) { runner_->run_ticks_now(ticks); }
 
 int64_t SimCore::latest_version() const { return static_cast<int64_t>(runner_->latest()->version); }
+int64_t SimCore::latest_preview_version() const { return static_cast<int64_t>(runner_->latest_preview()->version); }
 int64_t SimCore::planet_requested() const { return static_cast<int64_t>(runner_->planet_requested()); }
 
 int64_t SimCore::fetch_snapshot() {
     auto next = runner_->latest();
+    auto next_pv = runner_->latest_preview();
     std::lock_guard<std::mutex> lock(held_mu_);
     held_ = std::move(next);
+    held_preview_ = std::move(next_pv);
     return static_cast<int64_t>(held_->version);
+}
+
+void SimCore::fill_preview_dicts(Dictionary &d, const core::PreviewSnapshot &pv, const core::Snapshot &s) const {
+    const int cells = s.grid ? s.grid->cell_count() : 0;
+    // A weather tool's preview at the pointer, when one is armed.
+    Dictionary preview;
+    preview["turn"] = pv.preview.turn;
+    preview["tool"] = pv.preview_tool;
+    preview["valid"] = pv.preview.valid;
+    preview["reason"] = String::utf8(pv.preview.reason.c_str());
+    if (pv.preview.valid) {
+        preview["direction"] = to_godot(pv.preview.center);
+        preview["downwind"] = to_godot(pv.preview.downwind);
+        preview["river_group"] = pv.preview.river_group;
+        preview["river_change"] = pv.preview.river_change;
+        preview["cost"] = pv.preview.cost;
+        preview["base_cost"] = pv.preview.base_cost;
+        preview["people"] = pv.preview.people;
+        preview["radius_km"] = pv.preview.radius_km;
+        preview["years"] = pv.preview.years;
+        preview["affordable"] = pv.preview.affordable;
+        preview["summary"] = String::utf8(pv.preview.summary.c_str());
+        Array effects;
+        for (const auto &fx : pv.preview.effects) {
+            Dictionary e;
+            e["group"] = fx.group;
+            e["place"] = String::utf8(fx.place.c_str());
+            e["people"] = fx.people;
+            e["before"] = fx.before;
+            e["after"] = fx.after;
+            e["food_before"] = fx.food_before;
+            e["food_after"] = fx.food_after;
+            e["downwind"] = fx.downwind;
+            e["floods"] = fx.floods;
+            effects.push_back(e);
+        }
+        preview["effects"] = effects;
+    }
+    d["preview"] = preview;
+    // Sprint 7: what moving a river would do, while that tool is armed.
+    Dictionary rp;
+    const core::RiverPlan &plan = pv.river_plan;
+    rp["armed"] = pv.preview_tool == core::kRiverToolIndex;
+    rp["valid"] = plan.valid;
+    rp["reason"] = String::utf8(plan.reason.c_str());
+    rp["cost"] = plan.cost;
+    rp["affordable"] = plan.affordable;
+    if (plan.valid && s.grid) {
+        auto dirs = [&](const std::vector<int32_t> &cs) {
+            PackedVector3Array a;
+            for (const int32_t c : cs)
+                if (c >= 0 && c < cells) a.push_back(to_godot(s.grid->center(c)));
+            return a;
+        };
+        rp["from"] = to_godot(s.grid->center(plan.from));
+        rp["target"] = to_godot(s.grid->center(plan.target));
+        std::vector<int32_t> course{plan.from};
+        course.insert(course.end(), plan.new_course.begin(), plan.new_course.end());
+        rp["new_course"] = dirs(course);
+        std::vector<int32_t> old{plan.from};
+        old.insert(old.end(), plan.old_course.begin(), plan.old_course.end());
+        rp["old_course"] = dirs(old);
+        rp["flow_km3"] = plan.flow_km3;
+        rp["watered"] = plan.watered;
+        rp["dried"] = plan.dried;
+        rp["summary"] = String::utf8(plan.summary.c_str());
+        Array effects;
+        for (const auto &fx : plan.effects) {
+            Dictionary e;
+            e["group"] = fx.group;
+            e["place"] = String::utf8(fx.place.c_str());
+            e["people"] = fx.people;
+            e["before"] = fx.before;
+            e["after"] = fx.after;
+            effects.push_back(e);
+        }
+        rp["effects"] = effects;
+    }
+    d["river_preview"] = rp;
+    // Sprint 10: the land brush's and the salt reveal's previews.
+    {
+        Dictionary sp;
+        const core::ShapePlan &splan = pv.shape_plan;
+        sp["armed"] = pv.preview_tool == core::ground::kShapeToolIndex;
+        sp["valid"] = splan.valid;
+        sp["reason"] = String::utf8(splan.reason.c_str());
+        sp["raise"] = splan.raise;
+        sp["step_m"] = splan.step_m;
+        sp["cost"] = splan.cost;
+        sp["affordable"] = splan.affordable;
+        sp["limited"] = splan.limited;
+        sp["cells_used"] = splan.cells_used;
+        sp["cells_after"] = splan.cells_after;
+        sp["days_before"] = splan.days_before;
+        sp["days_after"] = splan.days_after;
+        sp["river"] = splan.river;
+        sp["summary"] = String::utf8(splan.summary.c_str());
+        if (splan.center >= 0 && splan.center < cells) sp["direction"] = to_godot(s.grid->center(splan.center));
+        PackedVector3Array dirs;
+        PackedFloat32Array before, after;
+        Array corners;
+        for (size_t i = 0; i < splan.cells.size(); ++i) {
+            const int c = splan.cells[i];
+            dirs.push_back(to_godot(s.grid->center(c)));
+            before.push_back(splan.before_m[i]);
+            after.push_back(splan.after_m[i]);
+            PackedVector3Array corner;
+            const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
+            for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
+            corners.push_back(corner);
+        }
+        sp["cells"] = dirs;
+        sp["before_m"] = before;
+        sp["after_m"] = after;
+        sp["corners"] = corners;
+        d["shape_preview"] = sp;
+        Dictionary vp;
+        const core::RevealPlan &rv = pv.reveal_plan;
+        vp["armed"] = pv.preview_tool == core::ground::kRevealToolIndex;
+        vp["valid"] = rv.valid;
+        vp["already"] = rv.already;
+        vp["reason"] = String::utf8(rv.reason.c_str());
+        vp["summary"] = String::utf8(rv.summary.c_str());
+        vp["cost"] = rv.cost;
+        vp["affordable"] = rv.affordable;
+        vp["hollow_m"] = rv.hollow_m;
+        vp["rain_mm"] = rv.rain_mm;
+        vp["pet_mm"] = rv.pet_mm;
+        vp["nearest_km"] = rv.nearest_km;
+        if (rv.cell >= 0 && rv.cell < cells) {
+            vp["direction"] = to_godot(s.grid->center(rv.cell));
+            PackedVector3Array corner;
+            const int b = s.grid->neighbor_begin(rv.cell), n = s.grid->neighbor_count(rv.cell);
+            for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
+            vp["corners"] = corner;
+        }
+        // Sprint 11 (playtest): where salt can be laid bare, by the same rule.
+        PackedVector3Array eligible;
+        Array eligible_corners;
+        for (const int32_t c : pv.reveal_cells) {
+            if (c < 0 || c >= cells) continue;
+            eligible.push_back(to_godot(s.grid->center(c)));
+            PackedVector3Array corner;
+            const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
+            for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
+            eligible_corners.push_back(corner);
+        }
+        vp["eligible"] = eligible;
+        vp["eligible_corners"] = eligible_corners;
+        d["reveal_preview"] = vp;
+        // Restless Ground: easing the ground, and what the peoples see of it.
+        Dictionary ep;
+        const core::EasePlan &ea = pv.ease_plan;
+        ep["armed"] = pv.preview_tool == core::upheaval::kEaseToolIndex;
+        ep["valid"] = ea.valid;
+        ep["reason"] = String::utf8(ea.reason.c_str());
+        ep["summary"] = String::utf8(ea.summary.c_str());
+        ep["name"] = String::utf8(ea.name.c_str());
+        ep["eruption"] = ea.kind == core::UpheavalKind::Eruption;
+        ep["feature"] = ea.feature;
+        ep["direction"] = to_godot(ea.at);
+        ep["km"] = ea.km;
+        ep["next_years"] = ea.next_years;
+        ep["size"] = ea.size;
+        ep["cost"] = ea.cost;
+        ep["affordable"] = ea.affordable;
+        ep["groups_near"] = ea.groups_near;
+        ep["people_near"] = ea.people_near;
+        d["ease_preview"] = ep;
+        // Powers That Grow: a spring, a pass, plague or blight at the pointer.
+        Dictionary pp;
+        const core::PowerPlan &pw = pv.power_plan;
+        pp["armed"] = pv.preview_tool >= core::powers::kSpringTool && pw.tool == pv.preview_tool;
+        pp["tool"] = pw.tool;
+        pp["valid"] = pw.valid;
+        pp["open"] = pw.open;
+        pp["reason"] = String::utf8(pw.reason.c_str());
+        pp["name"] = String::utf8(pw.name.c_str());
+        pp["summary"] = String::utf8(pw.summary.c_str());
+        pp["direction"] = to_godot(pw.center);
+        pp["radius_km"] = pw.radius_km;
+        pp["cost"] = pw.cost;
+        pp["base_cost"] = pw.base_cost;
+        pp["people"] = pw.people;
+        pp["affordable"] = pw.affordable;
+        pp["kind"] = pw.kind;  // Living Resources: the kind let spread (-1: another power)
+        if (s.grid) {
+            PackedVector3Array pcells;
+            for (const int32_t c : pw.cells)
+                if (c >= 0 && c < s.grid->cell_count()) pcells.push_back(to_godot(s.grid->center(c)));
+            pp["cells"] = pcells;
+        }
+        Array pfx;
+        for (const auto &fx : pw.effects) {
+            Dictionary e;
+            e["group"] = fx.group;
+            e["place"] = String::utf8(fx.place.c_str());
+            e["people"] = fx.people;
+            e["before"] = fx.before;
+            e["after"] = fx.after;
+            e["chance"] = fx.chance;
+            e["loses"] = fx.loses;
+            e["note"] = String::utf8(fx.note.c_str());
+            if (const core::Group *g = s.society.group(fx.group); g && s.grid && g->cell >= 0 && g->cell < s.grid->cell_count())
+                e["direction"] = to_godot(s.grid->center(g->cell));
+            pfx.push_back(e);
+        }
+        pp["effects"] = pfx;
+        d["power_preview"] = pp;
+    }
+}
+
+Dictionary SimCore::fetch_preview() {
+    auto next_pv = runner_->latest_preview();
+    std::shared_ptr<const core::Snapshot> snap;
+    {
+        std::lock_guard<std::mutex> lock(held_mu_);
+        held_preview_ = next_pv;
+        snap = held_;
+    }
+    Dictionary d;
+    d["version"] = static_cast<int64_t>(next_pv->version);
+    if (snap && snap->has_planet && next_pv->planet_serial == snap->planet_serial) {
+        fill_preview_dicts(d, *next_pv, *snap);
+    }
+    return d;
 }
 
 Dictionary SimCore::get_state() const { return build_state_impl(true); }
@@ -4321,211 +4555,27 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         }
     society["interrupt"] = interrupt;
     d["society"] = society;
-    // A weather tool's preview at the pointer, when one is armed.
-    Dictionary preview;
-    preview["turn"] = s.preview.turn;
-    preview["tool"] = s.preview_tool;
-    preview["valid"] = s.preview.valid;
-    preview["reason"] = String::utf8(s.preview.reason.c_str());
-    if (s.preview.valid) {
-        preview["direction"] = to_godot(s.preview.center);
-        preview["downwind"] = to_godot(s.preview.downwind);
-        preview["river_group"] = s.preview.river_group;
-        preview["river_change"] = s.preview.river_change;
-        preview["cost"] = s.preview.cost;
-        preview["base_cost"] = s.preview.base_cost;
-        preview["people"] = s.preview.people;
-        preview["radius_km"] = s.preview.radius_km;
-        preview["years"] = s.preview.years;
-        preview["affordable"] = s.preview.affordable;
-        preview["summary"] = String::utf8(s.preview.summary.c_str());
-        Array effects;
-        for (const auto &fx : s.preview.effects) {
-            Dictionary e;
-            e["group"] = fx.group;
-            e["place"] = String::utf8(fx.place.c_str());
-            e["people"] = fx.people;
-            e["before"] = fx.before;
-            e["after"] = fx.after;
-            e["food_before"] = fx.food_before;
-            e["food_after"] = fx.food_after;
-            e["downwind"] = fx.downwind;
-            e["floods"] = fx.floods;
-            effects.push_back(e);
-        }
-        preview["effects"] = effects;
-    }
-    d["preview"] = preview;
-    // Sprint 7: what moving a river would do, while that tool is armed.
-    Dictionary rp;
-    const core::RiverPlan &plan = s.river_plan;
-    rp["armed"] = s.preview_tool == core::kRiverToolIndex;
-    rp["valid"] = plan.valid;
-    rp["reason"] = String::utf8(plan.reason.c_str());
-    rp["cost"] = plan.cost;
-    rp["affordable"] = plan.affordable;
-    if (plan.valid && s.grid) {
-        auto dirs = [&](const std::vector<int32_t> &cs) {
-            PackedVector3Array a;
-            for (const int32_t c : cs)
-                if (c >= 0 && c < cells) a.push_back(to_godot(s.grid->center(c)));
-            return a;
-        };
-        rp["from"] = to_godot(s.grid->center(plan.from));
-        rp["target"] = to_godot(s.grid->center(plan.target));
-        std::vector<int32_t> course{plan.from};
-        course.insert(course.end(), plan.new_course.begin(), plan.new_course.end());
-        rp["new_course"] = dirs(course);
-        std::vector<int32_t> old{plan.from};
-        old.insert(old.end(), plan.old_course.begin(), plan.old_course.end());
-        rp["old_course"] = dirs(old);
-        rp["flow_km3"] = plan.flow_km3;
-        rp["watered"] = plan.watered;
-        rp["dried"] = plan.dried;
-        rp["summary"] = String::utf8(plan.summary.c_str());
-        Array effects;
-        for (const auto &fx : plan.effects) {
-            Dictionary e;
-            e["group"] = fx.group;
-            e["place"] = String::utf8(fx.place.c_str());
-            e["people"] = fx.people;
-            e["before"] = fx.before;
-            e["after"] = fx.after;
-            effects.push_back(e);
-        }
-        rp["effects"] = effects;
-    }
-    d["river_preview"] = rp;
-    // Sprint 10: the land brush's and the salt reveal's previews.
     {
-        Dictionary sp;
-        const core::ShapePlan &plan = s.shape_plan;
-        sp["armed"] = s.preview_tool == core::ground::kShapeToolIndex;
-        sp["valid"] = plan.valid;
-        sp["reason"] = String::utf8(plan.reason.c_str());
-        sp["raise"] = plan.raise;
-        sp["step_m"] = plan.step_m;
-        sp["cost"] = plan.cost;
-        sp["affordable"] = plan.affordable;
-        sp["limited"] = plan.limited;
-        sp["cells_used"] = plan.cells_used;
-        sp["cells_after"] = plan.cells_after;
-        sp["days_before"] = plan.days_before;
-        sp["days_after"] = plan.days_after;
-        sp["river"] = plan.river;
-        sp["summary"] = String::utf8(plan.summary.c_str());
-        if (plan.center >= 0 && plan.center < cells) sp["direction"] = to_godot(s.grid->center(plan.center));
-        PackedVector3Array dirs;
-        PackedFloat32Array before, after;
-        Array corners;
-        for (size_t i = 0; i < plan.cells.size(); ++i) {
-            const int c = plan.cells[i];
-            dirs.push_back(to_godot(s.grid->center(c)));
-            before.push_back(plan.before_m[i]);
-            after.push_back(plan.after_m[i]);
-            PackedVector3Array corner;
-            const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
-            for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
-            corners.push_back(corner);
+        std::shared_ptr<const core::PreviewSnapshot> pv;
+        {
+            std::lock_guard<std::mutex> lock(held_mu_);
+            pv = held_preview_;
         }
-        sp["cells"] = dirs;
-        sp["before_m"] = before;
-        sp["after_m"] = after;
-        sp["corners"] = corners;
-        d["shape_preview"] = sp;
-        Dictionary vp;
-        const core::RevealPlan &rv = s.reveal_plan;
-        vp["armed"] = s.preview_tool == core::ground::kRevealToolIndex;
-        vp["valid"] = rv.valid;
-        vp["already"] = rv.already;
-        vp["reason"] = String::utf8(rv.reason.c_str());
-        vp["summary"] = String::utf8(rv.summary.c_str());
-        vp["cost"] = rv.cost;
-        vp["affordable"] = rv.affordable;
-        vp["hollow_m"] = rv.hollow_m;
-        vp["rain_mm"] = rv.rain_mm;
-        vp["pet_mm"] = rv.pet_mm;
-        vp["nearest_km"] = rv.nearest_km;
-        if (rv.cell >= 0 && rv.cell < cells) {
-            vp["direction"] = to_godot(s.grid->center(rv.cell));
-            PackedVector3Array corner;
-            const int b = s.grid->neighbor_begin(rv.cell), n = s.grid->neighbor_count(rv.cell);
-            for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
-            vp["corners"] = corner;
+        if (pv && pv->version > 0 && pv->planet_serial == s.planet_serial) {
+            fill_preview_dicts(d, *pv, s);
+        } else {
+            core::PreviewSnapshot fallback;
+            fallback.planet_serial = s.planet_serial;
+            fallback.preview_tool = s.preview_tool;
+            fallback.preview = s.preview;
+            fallback.river_plan = s.river_plan;
+            fallback.shape_plan = s.shape_plan;
+            fallback.reveal_plan = s.reveal_plan;
+            fallback.reveal_cells = s.reveal_cells;
+            fallback.ease_plan = s.ease_plan;
+            fallback.power_plan = s.power_plan;
+            fill_preview_dicts(d, fallback, s);
         }
-        // Sprint 11 (playtest): where salt can be laid bare, by the same rule.
-        PackedVector3Array eligible;
-        Array eligible_corners;
-        for (const int32_t c : s.reveal_cells) {
-            if (c < 0 || c >= cells) continue;
-            eligible.push_back(to_godot(s.grid->center(c)));
-            PackedVector3Array corner;
-            const int b = s.grid->neighbor_begin(c), n = s.grid->neighbor_count(c);
-            for (int k = 0; k < n; ++k) corner.push_back(to_godot(s.grid->corner(s.grid->cell_corner(b + k))));
-            eligible_corners.push_back(corner);
-        }
-        vp["eligible"] = eligible;
-        vp["eligible_corners"] = eligible_corners;
-        d["reveal_preview"] = vp;
-        // Restless Ground: easing the ground, and what the peoples see of it.
-        Dictionary ep;
-        const core::EasePlan &ea = s.ease_plan;
-        ep["armed"] = s.preview_tool == core::upheaval::kEaseToolIndex;
-        ep["valid"] = ea.valid;
-        ep["reason"] = String::utf8(ea.reason.c_str());
-        ep["summary"] = String::utf8(ea.summary.c_str());
-        ep["name"] = String::utf8(ea.name.c_str());
-        ep["eruption"] = ea.kind == core::UpheavalKind::Eruption;
-        ep["feature"] = ea.feature;
-        ep["direction"] = to_godot(ea.at);
-        ep["km"] = ea.km;
-        ep["next_years"] = ea.next_years;
-        ep["size"] = ea.size;
-        ep["cost"] = ea.cost;
-        ep["affordable"] = ea.affordable;
-        ep["groups_near"] = ea.groups_near;
-        ep["people_near"] = ea.people_near;
-        d["ease_preview"] = ep;
-        // Powers That Grow: a spring, a pass, plague or blight at the pointer.
-        Dictionary pp;
-        const core::PowerPlan &pw = s.power_plan;
-        pp["armed"] = s.preview_tool >= core::powers::kSpringTool && pw.tool == s.preview_tool;
-        pp["tool"] = pw.tool;
-        pp["valid"] = pw.valid;
-        pp["open"] = pw.open;
-        pp["reason"] = String::utf8(pw.reason.c_str());
-        pp["name"] = String::utf8(pw.name.c_str());
-        pp["summary"] = String::utf8(pw.summary.c_str());
-        pp["direction"] = to_godot(pw.center);
-        pp["radius_km"] = pw.radius_km;
-        pp["cost"] = pw.cost;
-        pp["base_cost"] = pw.base_cost;
-        pp["people"] = pw.people;
-        pp["affordable"] = pw.affordable;
-        pp["kind"] = pw.kind;  // Living Resources: the kind let spread (-1: another power)
-        if (s.grid) {
-            PackedVector3Array cells;
-            for (const int32_t c : pw.cells)
-                if (c >= 0 && c < s.grid->cell_count()) cells.push_back(to_godot(s.grid->center(c)));
-            pp["cells"] = cells;
-        }
-        Array pfx;
-        for (const auto &fx : pw.effects) {
-            Dictionary e;
-            e["group"] = fx.group;
-            e["place"] = String::utf8(fx.place.c_str());
-            e["people"] = fx.people;
-            e["before"] = fx.before;
-            e["after"] = fx.after;
-            e["chance"] = fx.chance;
-            e["loses"] = fx.loses;
-            e["note"] = String::utf8(fx.note.c_str());
-            if (const core::Group *g = s.society.group(fx.group); g && s.grid && g->cell >= 0 && g->cell < s.grid->cell_count())
-                e["direction"] = to_godot(s.grid->center(g->cell));
-            pfx.push_back(e);
-        }
-        pp["effects"] = pfx;
-        d["power_preview"] = pp;
         Array sights;
         for (const core::GroundSight &g : s.ground_sights) {
             Dictionary e;
